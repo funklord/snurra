@@ -53,6 +53,8 @@ int main(int argc, char **argv) {
 	const QString settings = cache.path() + QStringLiteral("/config");
 	QDir().mkpath(settings);
 	qputenv("XDG_CONFIG_HOME", settings.toLocal8Bit());
+	/* And the person's data -- hot cues (tile.h) -- in the same place. */
+	qputenv("XDG_DATA_HOME", (cache.path() + QStringLiteral("/data")).toLocal8Bit());
 	/* No session bus: a tile playing a film offscreen asks the portal to
 	 * keep the screen on (tile.cpp), and a run on the person's desktop
 	 * would hold their real one. The test that wants a bus starts its own. */

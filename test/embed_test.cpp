@@ -120,6 +120,7 @@ private slots:
 	void a_deck_is_scratched_on_its_waveform();
 	void a_jog_wheel_scratches_and_nudges();
 	void a_filter_is_turned_on_the_strip_or_a_controller();
+	void hot_cues_are_set_gone_to_and_kept();
 	void the_master_shapes_all_that_goes_out();
 	void the_master_section_opens_and_closes();
 	void the_players_master_opens_from_its_bar();
@@ -1750,11 +1751,11 @@ void embed_test::a_mixxx_mappings_plain_bindings_move_the_decks() {
 		bindings.bind(QStringLiteral("pads/ch2/cc7"), QStringLiteral("ch_2_tempo"), snurra_control_kind::absolute);
 		bindings.bind(QStringLiteral("*/ch16/cc1"), QStringLiteral("crossfader"), snurra_control_kind::absolute);
 		QStringList skipped;
-		QCOMPARE(bindings.import_mixxx(mapping, &skipped), 9);
+		QCOMPARE(bindings.import_mixxx(mapping, &skipped), 10);
 		QVERIFY(bindings.lines().contains(QStringLiteral("*/ch1/cc9 -> ch_1_tempo (absolute, inverted)")));
 		QVERIFY(skipped.contains(QStringLiteral("[Channel1] jog: a script's")));
-		QVERIFY(skipped.contains(QStringLiteral("[Channel1] hotcue_1_activate: snurra has no such control")));
-		QCOMPARE(skipped.size(), 2);
+		QCOMPARE(skipped.size(), 1);
+		QCOMPARE(bindings.control_for(QStringLiteral("Test/ch1/note1")), QStringLiteral("ch_1_hotcue_1"));
 		snurra_control_kind jog_kind = snurra_control_kind::absolute;
 		QCOMPARE(bindings.control_for(QStringLiteral("Test/ch2/cc19"), &jog_kind), QStringLiteral("ch_2_jog"));
 		QCOMPARE(jog_kind, snurra_control_kind::relative);
@@ -2841,6 +2842,99 @@ void embed_test::a_filter_is_turned_on_the_strip_or_a_controller() {
 	/* And the strip shows what the controller did. */
 	turn(127);
 	QTRY_COMPARE_WITH_TIMEOUT(knob->value(), 100, 2000);
+}
+
+/*
+ * Hot cues on a deck (snurra_tile::hot_cue): an 8 s WAV with a kept grid
+ * at 120 BPM, playing; its first pad pressed sets a cue on the nearest
+ * beat; played on, the controller's pad bound to it takes the track back
+ * there, playing on; another clears it. A second pad set is kept: a deck
+ * view opened afresh on the same file has it.
+ */
+void embed_test::hot_cues_are_set_gone_to_and_kept() {
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("controllers"));
+	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("controllers")); });
+	{
+		snurra_bindings bindings;
+		bindings.bind(QStringLiteral("pads/ch1/note60"), QStringLiteral("ch_1_hotcue_1"), snurra_control_kind::button);
+		bindings.bind(QStringLiteral("pads/ch1/note61"), QStringLiteral("ch_1_hotcue_1_clear"), snurra_control_kind::button);
+		bindings.save();
+	}
+	QTemporaryDir dir;
+	const QString path = dir.filePath(QStringLiteral("cues.wav"));
+	{
+		QFile file(path);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav_of(8 * 48000, [](int i) { return (i / 2400) % 2 ? 12000 : 0; }));
+	}
+	snurra_beat_grid grid;
+	grid.rate = 48000;
+	grid.period = 24000;
+	grid.first = 0;
+	snurra_cache_beats(path, -1, grid);
+	snurra_media media;
+	media.path = path;
+	qint64 kept_second = -1;
+	{
+		snurra_dj dj;
+		dj.resize(1200, 900);
+		dj.show();
+		QVERIFY(QTest::qWaitForWindowExposed(&dj));
+		QVERIFY(dj.load(0, media));
+		QVERIFY(dj.take_controllers());
+		snurra_tile *tile = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChild<snurra_tile *>();
+		QVERIFY(tile);
+		QToolButton *first = nullptr, *second = nullptr;
+		for (QToolButton *pad : tile->findChildren<QToolButton *>()) {
+			if (pad->accessibleName() == QLatin1String("Hot cue 1")) first = pad;
+			if (pad->accessibleName() == QLatin1String("Hot cue 2")) second = pad;
+		}
+		QVERIFY(first && second && first->isVisible());
+		QCOMPARE(first->property("snurra_control").toString(), QStringLiteral("ch_1_hotcue_1"));
+		QTRY_VERIFY_WITH_TIMEOUT(tile->state().duration_us > 0, 3000);
+		tile->set_playing(true);
+		QTest::qWait(1300);
+		const int rate = tile->deck()->rate();
+		auto at = [tile, rate] { return double(tile->deck()->position_at(snurra_clock_us())) / rate; };
+		const double pressed = at();
+		first->click();
+		const qint64 set = tile->hot_cue_us(0);
+		qInfo("pressed at %.3f s, set at %.3f s", pressed, set / 1e6);
+		QVERIFY(set >= 0);
+		QCOMPARE(set % 500000, 0);   /* on a beat */
+		QVERIFY(std::abs(set / 1e6 - pressed) <= 0.26);
+		QTest::qWait(1500);
+		QVERIFY(at() > set / 1e6 + 1);
+
+		snurra_controller *controller = dj.findChild<snurra_controller *>();
+		QVERIFY(controller);
+		qint64 when = snurra_clock_us();
+		auto pad = [&](int number) {
+			snurra_midi_event made;
+			made.port = QStringLiteral("pads");
+			made.kind = snurra_midi_event::note_on;
+			made.number = number;
+			made.value = 100;
+			made.at_us = (when += 2000000);
+			controller->take(made);
+		};
+		pad(60);
+		QTRY_VERIFY_WITH_TIMEOUT(std::abs(at() - set / 1e6) < 0.3, 2000);
+		QVERIFY(tile->playing());
+		pad(61);
+		QCOMPARE(tile->hot_cue_us(0), -1);
+		second->click();
+		kept_second = tile->hot_cue_us(1);
+		QVERIFY(kept_second >= 0);
+	}
+	snurra_dj again;
+	again.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&again));
+	QVERIFY(again.load(0, media));
+	snurra_tile *tile = again.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChild<snurra_tile *>();
+	QVERIFY(tile);
+	QCOMPARE(tile->hot_cue_us(1), kept_second);
+	QCOMPARE(tile->hot_cue_us(0), -1);
 }
 
 /*

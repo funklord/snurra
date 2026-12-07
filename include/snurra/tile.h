@@ -229,6 +229,19 @@ public:
 	/* The cue (a CDJ's, Traktor's): paused, it is set where the track
 	 * stands; playing, the track goes back to it and stops. */
 	void cue();
+
+	/* Hot cues (Traktor's, Mixxx's, a CDJ's): eight places in a track,
+	 * kept with it -- in the person's data, not the cache, since they are
+	 * made by hand -- by its path and sound track, so it opens with them
+	 * anywhere. Pressed where none is set, one is set where the track is
+	 * heard, on the nearest beat where it has a grid; pressed where one
+	 * is, the track goes there, playing on as it was. */
+	static constexpr int HOT_CUES = 8;
+	void hot_cue(int index);
+	void clear_hot_cue(int index);
+	qint64 hot_cue_us(int index) const { return index >= 0 && index < HOT_CUES ? m_hot_cues[index] : -1; }
+	/* Their pads, a row of eight: a deck's (the deck view sets them). */
+	void set_hot_cue_pads(bool shown);
 	/* Chapters, a mix's tracklist (source.h): how many, the title of the
 	 * one playing, and mplayer's ! and @ stepping between them. */
 	int chapter_count() const { return int(m_chapters.size()); }
@@ -430,6 +443,10 @@ private:
 	QToolButton *m_cue = nullptr;
 	std::vector<snurra_chapter> m_chapters;
 	int m_chapter_shown = -1;
+	qint64 m_hot_cues[HOT_CUES] = { -1, -1, -1, -1, -1, -1, -1, -1 };
+	QWidget *m_pads = nullptr;
+	QToolButton *m_pad[HOT_CUES] = {};
+	void show_hot_cues();
 	/* A host's name's chapters, read on a thread of their own
 	 * (snurra_chapters_of_name); stopped and joined when the tile goes. */
 	std::thread m_chapters_reader;

@@ -1928,6 +1928,11 @@ void snurra_dj_private::name_controls(int deck) {
 	/* The deck's own socket: a cue button on a controller is a plug with
 	 * a fixed place (sec 3f). */
 	control_widget(decks[deck]->listen, slot + QStringLiteral("listen"));
+	/* Its hot cues' pads, a deck's, each learned as a controller's pad. */
+	tile->set_hot_cue_pads(true);
+	for (QToolButton *pad : tile->findChildren<QToolButton *>())
+		if (pad->accessibleName().startsWith(QLatin1String("Hot cue ")))
+			control_widget(pad, slot + QStringLiteral("hotcue_") + pad->accessibleName().section(QLatin1Char(' '), 2));
 	/* Its strip on the mixer, learned there as a DJ mixer's knobs. */
 	if (mixer && deck < mixer->deck_count()) {
 		const snurra_mixer::strip &strip = mixer->strip_of(deck);
@@ -2016,6 +2021,13 @@ void snurra_dj_private::apply(const QString &control, snurra_control_kind kind, 
 		else if (what == QLatin1String("key_lock")) tile->set_key_lock(!tile->key_lock());
 		else if (what == QLatin1String("cue")) tile->cue();
 		else emit tile->sync_requested(tile);
+		return;
+	}
+	if (what.startsWith(QLatin1String("hotcue_"))) {
+		if (off) return;   /* on the press */
+		const int index = what.section(QLatin1Char('_'), 1, 1).toInt() - 1;
+		if (what.endsWith(QLatin1String("_clear"))) tile->clear_hot_cue(index);
+		else tile->hot_cue(index);
 		return;
 	}
 	if (what == QLatin1String("filter")) {

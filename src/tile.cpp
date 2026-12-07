@@ -22,6 +22,7 @@
 #include <QWheelEvent>
 #include <QPointer>
 #include <QSettings>
+#include <QStandardPaths>
 #include <QPainter>
 #include <QRandomGenerator>
 #include <QSlider>
@@ -49,6 +50,29 @@
 #include "snurra/subtitles.h"
 #include "snurra/palette.h"
 #include "snurra/video.h"
+
+namespace {
+/* Where hot cues are kept: the person's data -- set by hand, they are not
+ * a cache's to lose -- by the track's kept key (beats.h), with no stamp:
+ * a file retagged keeps its places. */
+QString hot_cue_file() {
+	return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/snurra/hot-cues.ini");
+}
+
+void keep_hot_cues(const QString &source, int audio_track, const qint64 (&cues)[snurra_tile::HOT_CUES]) {
+	if (!QFileInfo(source).isFile() && !snurra_name_lasts(source)) return;
+	QSettings kept(hot_cue_file(), QSettings::IniFormat);
+	QStringList value;
+	bool any = false;
+	for (qint64 at : cues) {
+		value << QString::number(at);
+		any = any || at >= 0;
+	}
+	/* None left: nothing kept, rather than eight blanks. */
+	if (any) kept.setValue(snurra_kept_key(source, audio_track), value);
+	else kept.remove(snurra_kept_key(source, audio_track));
+}
+}   // namespace
 
 /*
  * The EQ as one line (the holder, 2026-11-18: "a line where segments of it
@@ -395,6 +419,13 @@ public:
 		update();
 	}
 
+	/* Hot cues, as fractions of the track, -1 for none: a numbered flag
+	 * each, as Traktor's. */
+	void set_hot_cues(const QList<double> &at) {
+		m_hot_at = at;
+		update();
+	}
+
 	/* A loop, as fractions of the track; from >= to for none: a band. */
 	void set_loop(double from, double to) {
 		m_loop_from = from;
@@ -494,6 +525,23 @@ protected:
 			QColor band(0x40, 0xc0, 0x60);
 			band.setAlpha(70);
 			painter.fillRect(QRectF(m_loop_from * width(), 0, (m_loop_to - m_loop_from) * width(), height()), band);
+		}
+		for (int i = 0; i < m_hot_at.size(); ++i) {
+			if (m_hot_at[i] < 0) continue;
+			QPainter painter(this);
+			const double x = m_hot_at[i] * width();
+			const QColor flag(0x30, 0xa0, 0xf0);
+			painter.setPen(QPen(flag, 1));
+			painter.drawLine(QPointF(x, 0), QPointF(x, height()));
+			QFont small = painter.font();
+			small.setPointSizeF(small.pointSizeF() * 0.75);
+			painter.setFont(small);
+			const QString number = QString::number(i + 1);
+			const QRectF box(x, height() - QFontMetricsF(small).height(), QFontMetricsF(small).horizontalAdvance(number) + 4,
+			                 QFontMetricsF(small).height());
+			painter.fillRect(box, flag);
+			painter.setPen(Qt::white);
+			painter.drawText(box, Qt::AlignCenter, number);
 		}
 		if (m_cue_at >= 0) {
 			QPainter painter(this);
@@ -766,6 +814,7 @@ private:
 	QList<QPointF> m_envelope;
 	QString m_note;
 	double m_cue_at = -1;
+	QList<double> m_hot_at;
 	double m_loop_from = 0;
 	double m_loop_to = 0;
 	QList<double> m_chapter_starts;
@@ -1156,6 +1205,13 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 			        Qt::QueuedConnection);
 		});
 	}
+	/* Its hot cues, as they were left (keep_hot_cues). */
+	if (QFileInfo(state.source).isFile() || snurra_name_lasts(state.source)) {
+		const QStringList kept = QSettings(hot_cue_file(), QSettings::IniFormat)
+		                                 .value(snurra_kept_key(state.source, state.audio_track))
+		                                 .toStringList();
+		for (int i = 0; i < HOT_CUES && i < kept.size(); ++i) m_hot_cues[i] = kept[i].toLongLong();
+	}
 	m_title->setObjectName(QStringLiteral("snurra-handle"));
 	m_title->setCursor(Qt::OpenHandCursor);
 	m_title->setToolTip(state.source);
@@ -1277,6 +1333,28 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 	m_loop->setToolTip(tr("Loop the jump's step from the beat just played; again, play on"));
 	where->addWidget(m_loop);
 	strip->addLayout(where);
+	/* Hot cues' pads, a deck's: shown by the deck view. A press sets or
+	 * goes there; a right-click clears. */
+	m_pads = new QWidget(m_controls);
+	m_pads->setObjectName(QStringLiteral("snurra-hot-cues"));
+	QHBoxLayout *pads = new QHBoxLayout(m_pads);
+	pads->setContentsMargins(0, 0, 0, 0);
+	pads->setSpacing(1);
+	for (int i = 0; i < HOT_CUES; ++i) {
+		QToolButton *pad = new QToolButton(m_pads);
+		pad->setText(QString::number(i + 1));
+		pad->setAccessibleName(tr("Hot cue %1").arg(i + 1));
+		pad->setToolTip(tr("Hot cue %1: set it here, or go to it; a right-click clears it").arg(i + 1));
+		pad->setContextMenuPolicy(Qt::CustomContextMenu);
+		pad->setMinimumWidth(1);
+		pad->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+		connect(pad, &QToolButton::clicked, this, [this, i] { hot_cue(i); });
+		connect(pad, &QWidget::customContextMenuRequested, this, [this, i] { clear_hot_cue(i); });
+		pads->addWidget(pad);
+		m_pad[i] = pad;
+	}
+	m_pads->hide();
+	strip->addWidget(m_pads);
 	/* The controls everywhere are snurra's own (controls.h). */
 	snurra_fader *level = new snurra_fader(Qt::Horizontal, m_controls);
 	level->set_compact(true);
@@ -2165,6 +2243,46 @@ void snurra_tile::cue() {
 	show_cue();
 }
 
+void snurra_tile::hot_cue(int index) {
+	if (index < 0 || index >= HOT_CUES) return;
+	if (m_hot_cues[index] >= 0) {
+		seek(m_hot_cues[index]);
+		return;
+	}
+	int64_t frame = frame_now();
+	/* On the beat, as a DJ program's quantize: where the grid has one. */
+	if (m_grid.valid()) frame = std::max<int64_t>(0, std::llround(m_grid.first + std::round((double(frame) - m_grid.first) / m_grid.period) * m_grid.period));
+	m_hot_cues[index] = frames_to_us(frame, m_deck->rate());
+	keep_hot_cues(m_state.source, m_state.audio_track, m_hot_cues);
+	show_hot_cues();
+}
+
+void snurra_tile::clear_hot_cue(int index) {
+	if (index < 0 || index >= HOT_CUES || m_hot_cues[index] < 0) return;
+	m_hot_cues[index] = -1;
+	keep_hot_cues(m_state.source, m_state.audio_track, m_hot_cues);
+	show_hot_cues();
+}
+
+void snurra_tile::set_hot_cue_pads(bool shown) {
+	if (m_pads) m_pads->setVisible(shown);
+}
+
+void snurra_tile::show_hot_cues() {
+	QList<double> at;
+	for (int i = 0; i < HOT_CUES; ++i) {
+		at << (m_hot_cues[i] >= 0 && m_state.duration_us > 0 ? double(m_hot_cues[i]) / double(m_state.duration_us) : -1.0);
+		if (m_pad[i]) {
+			/* A set one lit, as a controller's pad. */
+			QFont font = m_pad[i]->font();
+			font.setBold(m_hot_cues[i] >= 0);
+			m_pad[i]->setFont(font);
+			m_pad[i]->setAutoRaise(m_hot_cues[i] < 0);
+		}
+	}
+	m_waveform->set_hot_cues(at);
+}
+
 /*
  * A beat loop (a DJ's): from the beat at or before where it is heard --
  * where it is, with no beat -- the jump's step long. Kept by keep_loop
@@ -2627,6 +2745,7 @@ void snurra_tile::tick() {
 		show_envelope();
 		show_cue();
 		show_chapters();
+		show_hot_cues();
 		set_beats(m_grid);
 	}
 	/* The chapter playing, said after the name: a mix's track. */

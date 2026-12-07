@@ -1709,6 +1709,27 @@ strip's knob and a controller's turning deck A's, the strip following
 control, it fails). Not yet: a filter in a player's own panel, and
 other effects.
 
+**Hot cues, built 2026-12-07** -- the other thing every DJ program has
+and snurra lacked (Traktor's, rekordbox's, Mixxx's; 31 of the 132
+mappings Mixxx 2.5 installs bind `hotcue_1_activate`). Eight a track
+(`snurra_tile::hot_cue`): pressed where none is set, one is set where
+the track is heard, on the nearest beat where it has a grid (a DJ
+program's quantize); pressed where one is, the track goes there and
+plays on as it was; a right-click clears. Kept with the track -- by
+its kept key (beats.h), path and sound track -- in the person's data,
+`hot-cues.ini` under `$XDG_DATA_HOME/snurra`, not the cache: set by
+hand, they are not a cache's to lose; and with no stamp, so a file
+retagged keeps its places. A deck shows them as a row of eight pads
+(a window's tiles do not), each learned as `ch_N_hotcue_K`, and as
+numbered flags on the waveform; a Mixxx mapping's `hotcue_K_activate`
+and `hotcue_K_clear` import as them. Tested in
+`hot_cues_are_set_gone_to_and_kept` (a WAV with a kept 120 BPM grid,
+pressed at 1.204 s and set at 1.000; played on, the controller's pad
+takes it back and it plays on; cleared; a second kept into a new deck
+view; without keeping, or without the snap, it fails). The suite keeps
+its own `XDG_DATA_HOME` since. Not yet: hot cues on a controller's
+lights, and coloured or named cues.
+
 **The holder's third trial, 2026-11-25 -- open:** "good work, couldn't
 figure out how to do scratching at all there are quite a few duplicated
 controls, and if we want that expanded EQ on each channel we should open

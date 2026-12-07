@@ -279,7 +279,11 @@ static QString mixxx_control(const QString &group, const QString &key) {
 			{ QStringLiteral("filterMid"), QStringLiteral("eq_mid") },
 			{ QStringLiteral("filterHigh"), QStringLiteral("eq_high") },
 		};
-		const QString what = deck.value(key);
+		QString what = deck.value(key);
+		/* Hot cues, eight: set or go to, and clear. */
+		static const QRegularExpression hot(QStringLiteral("^hotcue_([1-8])_(activate|clear)$"));
+		if (const QRegularExpressionMatch cue = hot.match(key); cue.hasMatch())
+			what = QStringLiteral("hotcue_") + cue.captured(1) + (cue.captured(2) == QLatin1String("clear") ? QStringLiteral("_clear") : QString());
 		return what.isEmpty() ? QString() : QStringLiteral("ch_%1_").arg(match.captured(1)) + what;
 	}
 	/* The quick effect's knob, a mapping's per-channel filter (27 of
@@ -308,7 +312,7 @@ static QString mixxx_control(const QString &group, const QString &key) {
 static bool pressed_control(const QString &control) {
 	for (const char *end : { "_play", "_cue", "_listen", "_sync", "_load", "_key_lock" })
 		if (control.endsWith(QLatin1String(end))) return true;
-	return control == QLatin1String("browse_next") || control == QLatin1String("browse_prev");
+	return control == QLatin1String("browse_next") || control == QLatin1String("browse_prev") || control.contains(QLatin1String("_hotcue_"));
 }
 
 int snurra_bindings::import_mixxx(const QByteArray &xml, QStringList *skipped) {
