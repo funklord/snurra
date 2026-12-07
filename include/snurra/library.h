@@ -73,6 +73,10 @@ public:
 	 * check for one played tonight -- read again whenever another process
 	 * marks one (the file looked at every two seconds). */
 	void show_marks();
+	/* `paths` marked played now, or their played mark cleared: by hand,
+	 * from a right-click on the chosen tunes -- one previewed and not
+	 * played, or played somewhere else. */
+	void mark_played(const QStringList &paths, bool played);
 
 	/* The tunes chosen in the list, as full paths. */
 	QStringList chosen() const;

@@ -3068,6 +3068,26 @@ void embed_test::a_track_heard_is_marked_played_in_the_browser() {
 	const QPixmap blank = model->index(row_of(QStringLiteral("down")), 0).data(Qt::DecorationRole).value<QPixmap>();
 	QVERIFY(!check.isNull() && check.size() == blank.size());
 	QVERIFY(check.toImage() != blank.toImage());
+
+	/* By hand, from the right-click on the chosen tunes: "Played" on for
+	 * the one with its fader down, then off again for the one heard. */
+	QTreeView *view = browser->findChild<QTreeView *>();
+	auto right_click = [&](const QString &name) {
+		view->selectionModel()->select(model->index(row_of(name), 0),
+		                               QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+		QTimer::singleShot(100, [] {
+			QMenu *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+			if (!menu) return;
+			if (QAction *played = menu->findChild<QAction *>(QStringLiteral("snurra-mark-played"))) played->trigger();
+			menu->close();
+		});
+		emit view->customContextMenuRequested(view->visualRect(model->index(row_of(name), 0)).center());
+	};
+	right_click(QStringLiteral("down"));
+	QCOMPARE(model->index(row_of(QStringLiteral("down")), 0).data(marks_role).toString(), QStringLiteral("played"));
+	right_click(QStringLiteral("heard"));
+	QVERIFY(model->index(row_of(QStringLiteral("heard")), 0).data(marks_role).toString().isEmpty());
+	QVERIFY(!snurra_played_at(a).isValid());
 }
 
 /*

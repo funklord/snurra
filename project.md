@@ -862,7 +862,11 @@ does the same with a tile's playback:
   (the store's set, read and clear; two decks, the one heard marked and
   shown, the one with its fader down not; counting the silent one, or
   never reading the file again, fails it). Assumed, not asked: twenty
-  seconds, and twelve hours. Not yet: clearing a mark by hand, sorting
+  seconds, and twelve hours. **By hand too** (the same day): a
+  right-click on the chosen tunes has "Played", checked where all of
+  them are, which marks them or clears it -- for a track previewed and
+  not played, or played somewhere else (driven through the real menu in
+  the same test; with the action not wired, it fails). Not yet: sorting
   by marks, and other kinds.
   **The key** (2026-11-13, sec 3e's "not yet"; Traktor shows it, for
   mixing in key): found in the same reading as the beat, so Find tempos

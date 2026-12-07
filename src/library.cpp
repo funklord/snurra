@@ -16,6 +16,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QLocale>
+#include <QMenu>
 #include <QPainter>
 #include <QPixmap>
 #include <QTimer>
@@ -183,6 +184,22 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 	m_view->setSortingEnabled(true);
 	m_view->sortByColumn(FOLDER, Qt::AscendingOrder);   /* the folders' order first */
 	m_view->setDragDropMode(QAbstractItemView::DragOnly);
+	/* A right-click on the chosen tunes: their played mark, by hand. */
+	m_view->setContextMenuPolicy(Qt::CustomContextMenu);
+	connect(m_view, &QWidget::customContextMenuRequested, this, [this](const QPoint &at) {
+		const QStringList paths = chosen();
+		if (paths.isEmpty()) return;
+		bool all_played = true;
+		for (const QString &path : paths) all_played = all_played && snurra_played_lately(snurra_played_at(path));
+		QMenu menu(this);
+		QAction *played = menu.addAction(tr("Played"));
+		played->setObjectName(QStringLiteral("snurra-mark-played"));
+		played->setCheckable(true);
+		played->setChecked(all_played);
+		played->setToolTip(tr("Marked as played tonight: a check before the name"));
+		connect(played, &QAction::toggled, this, [this, paths](bool on) { mark_played(paths, on); });
+		menu.exec(m_view->viewport()->mapToGlobal(at));
+	});
 	/* The name takes the room, the folder a fixed share: names were cut to
 	 * a dozen letters beside an empty folder column (seen 2026-11-13). */
 	m_view->header()->setStretchLastSection(false);
@@ -607,6 +624,14 @@ void snurra_library::show_marks_of(QStandardItem *name, const QHash<QString, QMa
 		painter.drawPolyline(QPolygonF{ QPointF(size * 0.15, size * 0.55), QPointF(size * 0.4, size * 0.8), QPointF(size * 0.85, size * 0.2) });
 	}
 	name->setData(check, Qt::DecorationRole);
+}
+
+void snurra_library::mark_played(const QStringList &paths, bool played) {
+	for (const QString &path : paths) {
+		if (played) snurra_mark_played(path);
+		else snurra_clear_mark(path, QStringLiteral("played"));
+	}
+	show_marks();
 }
 
 void snurra_library::show_marks() {
