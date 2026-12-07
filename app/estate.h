@@ -10,6 +10,7 @@
 #include <mutex>
 #include <vector>
 
+#include "snurra/beats.h"
 #include "snurra/source.h"
 
 extern "C" {
@@ -100,6 +101,25 @@ private:
 /* A "fuzznet:ROOT"'s catalogued name, asked of the node once; empty for
  * another name, or where the node does not say. */
 QString snurra_estate_title(const QString &name);
+
+/*
+ * The estate's music (fuzznet's music catalogue, its secs 1449, 1457):
+ * what each tune says of itself, and what the host holding it heard --
+ * tempo, first beat, key, loudness, peak -- as text the way it was
+ * asserted, empty where nothing was. Asked of the node in one call.
+ */
+struct snurra_estate_tune {
+	QString name;       /* fuzznet:ROOT */
+	QString title, artist;
+	QString bpm, beat, key, loudness, peak;
+};
+std::vector<snurra_estate_tune> snurra_estate_music(QString *error);
+/* A tune's grid from what its host heard, at `rate`: false where it heard
+ * neither a tempo nor a key. */
+bool snurra_estate_grid(const snurra_estate_tune &tune, int rate, snurra_beat_grid &grid);
+/* The grid for a fuzznet:ROOT from the catalogue, kept a minute a process
+ * (snurra_set_heard_grids; installed by snurra_estate_install). */
+bool snurra_estate_heard(const QString &name, int rate, snurra_beat_grid &grid);
 
 /* Has snurra_open_source open "fuzznet:ROOT" names as snurra_estate_bytes,
  * and snurra_title_of call them by their catalogued names. */

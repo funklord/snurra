@@ -815,6 +815,13 @@ void beats_test::keys_are_named_on_the_camelot_wheel() {
 	QVERIFY(snurra_key_order(21) < snurra_key_order(0));   /* 8A, then 8B */
 	QVERIFY(snurra_key_order(0) < snurra_key_order(7));    /* 8B, then 9B */
 	QVERIFY(snurra_key_order(-1) > snurra_key_order(4));   /* none, last */
+	/* And read back, as the estate's catalogue gives a key: every one,
+	 * the wheel's part alone, and nothing for what is not a key. */
+	for (int key = 0; key < 24; ++key) QCOMPARE(snurra_key_parse(snurra_key_name(key)), key);
+	QCOMPARE(snurra_key_parse(QStringLiteral("8a")), 21);
+	QCOMPARE(snurra_key_parse(QString()), -1);
+	QCOMPARE(snurra_key_parse(QStringLiteral("13A Am")), -1);
+	QCOMPARE(snurra_key_parse(QStringLiteral("Am")), -1);
 }
 
 /*

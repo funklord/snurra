@@ -10,6 +10,7 @@
 #include <cmath>
 #include <complex>
 #include <memory>
+#include <mutex>
 #include <vector>
 
 #include "snurra/source.h"
@@ -711,7 +712,21 @@ QString snurra_key_name(int key, int semitones) {
 	        .arg(key < 12 ? QString() : QStringLiteral("m"));
 }
 
-bool snurra_cached_beats(const QString &path, int audio_track, int rate, snurra_beat_grid &grid) {
+int snurra_key_parse(const QString &name) {
+	/* The Camelot part decides, the name after it being the same key. */
+	const QString camelot = name.trimmed().section(QLatin1Char(' '), 0, 0).toUpper();
+	for (int key = 0; key < 24; ++key)
+		if (camelot == QStringLiteral("%1%2").arg(camelot_number(key)).arg(key < 12 ? QLatin1Char('B') : QLatin1Char('A')))
+			return key;
+	return -1;
+}
+
+namespace {
+
+std::mutex heard_lock;
+snurra_heard_grids heard_set;
+
+bool kept_beats(const QString &path, int audio_track, int rate, snurra_beat_grid &grid) {
 	if (!QFileInfo(path).isFile() && !snurra_name_lasts(path)) return false;
 	QSettings kept(snurra_kept_file(), QSettings::IniFormat);
 	const QStringList value = kept.value(snurra_kept_key(path, audio_track)).toString().split(QLatin1Char(' '));
@@ -730,6 +745,25 @@ bool snurra_cached_beats(const QString &path, int audio_track, int rate, snurra_
 	grid.loudness = value.at(9).toDouble(&grid.loudness_known);
 	grid.peak = value.at(10).toDouble();
 	return true;
+}
+
+}   // namespace
+
+void snurra_set_heard_grids(snurra_heard_grids heard) {
+	std::lock_guard<std::mutex> hold(heard_lock);
+	heard_set = std::move(heard);
+}
+
+bool snurra_cached_beats(const QString &path, int audio_track, int rate, snurra_beat_grid &grid) {
+	if (kept_beats(path, audio_track, rate, grid)) return true;
+	/* What a host heard is of the file's default sound. */
+	if (audio_track > 0) return false;
+	snurra_heard_grids heard;
+	{
+		std::lock_guard<std::mutex> hold(heard_lock);
+		heard = heard_set;
+	}
+	return heard && heard(path, rate, grid);
 }
 
 void snurra_cache_beats(const QString &path, int audio_track, const snurra_beat_grid &grid) {

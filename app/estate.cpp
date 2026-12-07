@@ -1,6 +1,7 @@
 #include "estate.h"
 
 #include <QCoreApplication>
+#include <QElapsedTimer>
 #include <QHash>
 #include <QPointer>
 #include <QTimer>
@@ -9,6 +10,7 @@
 #include <cstring>
 #include <thread>
 
+#include "snurra/fingerprint.h"
 #include "snurra/library.h"
 
 QByteArray snurra_estate_socket() {
@@ -158,6 +160,92 @@ QString snurra_estate_title(const QString &name) {
 	return title;
 }
 
+std::vector<snurra_estate_tune> snurra_estate_music(QString *error) {
+	std::vector<snurra_estate_tune> tunes;
+	fzn_rpc_t call;
+	fzn_rpc_init(&call);
+	if (fzn_rpc_set_node_socket(&call, snurra_estate_socket().constData()) != 0) {
+		if (error) *error = QStringLiteral("no socket for the node");
+		return tunes;
+	}
+	fzn_rpc_music_list_t all{};
+	if (fzn_rpc_music_list(&call, &all) != FZN_RPC_OK && error) *error = QString::fromUtf8(call.error);
+	/* Each field NUL-terminated by the call; read no further than its room. */
+	auto text = [](const char *field, size_t room) { return QString::fromUtf8(field, int(qstrnlen(field, uint(room)))); };
+	for (size_t i = 0; i < all.count; ++i) {
+		const fzn_rpc_music_entry_t &entry = all.entries[i];
+		snurra_estate_tune tune;
+		tune.name = snurra_estate_name(entry.root);
+		tune.title = text(entry.title, sizeof entry.title);
+		tune.artist = text(entry.artist, sizeof entry.artist);
+		tune.bpm = text(entry.bpm, sizeof entry.bpm);
+		tune.beat = text(entry.beat, sizeof entry.beat);
+		tune.key = text(entry.key, sizeof entry.key);
+		tune.loudness = text(entry.loudness, sizeof entry.loudness);
+		tune.peak = text(entry.peak, sizeof entry.peak);
+		tunes.push_back(tune);
+	}
+	fzn_rpc_music_list_release(&all);
+	return tunes;
+}
+
+bool snurra_estate_grid(const snurra_estate_tune &tune, int rate, snurra_beat_grid &grid) {
+	bool has_bpm = false, has_beat = false;
+	const double bpm = tune.bpm.toDouble(&has_bpm);
+	const double beat = tune.beat.toDouble(&has_beat);
+	const int key = snurra_key_parse(tune.key);
+	if (!(has_bpm && bpm > 0) && key < 0) return false;
+	grid = snurra_beat_grid{};
+	grid.rate = rate;
+	/* fuzznet's message 20261126T0713Z: a beat is 60 * rate / bpm frames,
+	 * from beat * rate. */
+	if (has_bpm && bpm > 0) {
+		grid.period = 60.0 * rate / bpm;
+		grid.first = has_beat ? beat * rate : 0;
+	}
+	grid.key = key;
+	grid.loudness = tune.loudness.toDouble(&grid.loudness_known);
+	grid.peak = tune.peak.toDouble();
+	return true;
+}
+
+bool snurra_estate_heard(const QString &name, int rate, snurra_beat_grid &grid) {
+	uint8_t root[FZN_RPC_BLOB_HASH_LEN];
+	if (!snurra_estate_root(name, root)) return false;
+	/* The whole catalogue in one call, kept a minute: a tile asks for its
+	 * tunes one by one, and the node has no call for one tune's facts.
+	 * Only what a grid needs is kept, not the call's 2.6 KB a row. */
+	struct heard_tune {
+		QString bpm, beat, key, loudness, peak;
+	};
+	static std::mutex lock;
+	static QHash<QString, heard_tune> known;
+	static QElapsedTimer asked;
+	std::lock_guard<std::mutex> hold(lock);
+	/* Asked again after a minute, or after five seconds for a tune not
+	 * known or not heard yet: a node hears a tune some seconds after it
+	 * is stored. */
+	const auto had = known.constFind(name);
+	const bool unheard = had == known.constEnd() || (had->bpm.isEmpty() && had->key.isEmpty());
+	if (!asked.isValid() || asked.elapsed() > 60000 || (unheard && asked.elapsed() > 5000)) {
+		QString error;
+		const std::vector<snurra_estate_tune> tunes = snurra_estate_music(&error);
+		known.clear();
+		for (const snurra_estate_tune &tune : tunes)
+			known.insert(tune.name, heard_tune{ tune.bpm, tune.beat, tune.key, tune.loudness, tune.peak });
+		asked.start();
+	}
+	const auto found = known.constFind(name);
+	if (found == known.constEnd()) return false;
+	snurra_estate_tune tune;
+	tune.bpm = found->bpm;
+	tune.beat = found->beat;
+	tune.key = found->key;
+	tune.loudness = found->loudness;
+	tune.peak = found->peak;
+	return snurra_estate_grid(tune, rate, grid);
+}
+
 void snurra_estate_install(snurra_bytes_resolver other) {
 	snurra_set_bytes_resolver([other](const QString &name) -> std::shared_ptr<snurra_bytes> {
 		uint8_t root[FZN_RPC_BLOB_HASH_LEN];
@@ -171,6 +259,11 @@ void snurra_estate_install(snurra_bytes_resolver other) {
 		uint8_t root[FZN_RPC_BLOB_HASH_LEN];
 		return snurra_estate_root(name, root);
 	});
+	/* What the host holding a tune heard, where nothing is kept here: the
+	 * estate's one analysis rather than every player's (the holder in
+	 * fuzznet's session, 2026-11-26: "Snurra should use our
+	 * browser/catalog"). */
+	snurra_set_heard_grids(snurra_estate_heard);
 }
 
 void snurra_estate_offer(snurra_library *library) {
@@ -182,11 +275,16 @@ void snurra_estate_offer(snurra_library *library) {
 		std::thread([to] {
 			QString error;
 			const std::vector<snurra_estate_file> files = snurra_estate_list(&error);
+			/* A tune's own title and artist, where its tags gave them. */
+			QHash<QString, snurra_estate_tune> music;
+			for (const snurra_estate_tune &tune : snurra_estate_music(nullptr)) music.insert(tune.name, tune);
 			std::vector<snurra_library_entry> rows;
 			for (const snurra_estate_file &file : files) {
 				snurra_library_entry row;
 				row.name = snurra_estate_name(reinterpret_cast<const uint8_t *>(file.root.constData()));
-				row.title = file.name;
+				const snurra_estate_tune tune = music.value(row.name);
+				row.title = tune.title.isEmpty() ? file.name : snurra_shown_title(file.name, tune.title);
+				row.artist = tune.artist;
 				row.where = file.here ? QCoreApplication::translate("estate", "on this host")
 				                      : QCoreApplication::translate("estate", "on %n other host(s)", nullptr, file.holders);
 				rows.push_back(row);

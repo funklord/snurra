@@ -94,6 +94,21 @@ QString snurra_kept_key(const QString &path, int audio_track);
 QString snurra_kept_stamp(const QString &path);
 
 bool snurra_cached_beats(const QString &path, int audio_track, int rate, snurra_beat_grid &grid);
+
+/*
+ * Grids heard somewhere else (project.md sec 3, the estate): a host
+ * answering for names it knows -- the player, for a fuzznet:ROOT, from the
+ * catalogue the host holding the file heard it into. Asked by
+ * snurra_cached_beats where nothing is kept, for a name's default sound
+ * only; true with `grid` at `rate` where it knows one. None by default,
+ * so a consumer of the library analyses as before.
+ */
+using snurra_heard_grids = std::function<bool(const QString &name, int rate, snurra_beat_grid &grid)>;
+void snurra_set_heard_grids(snurra_heard_grids heard);
+
+/* A key as snurra_key_name writes it -- "8A Am", or the Camelot part
+ * alone -- back to 0 to 23; -1 for anything else. */
+int snurra_key_parse(const QString &name);
 void snurra_cache_beats(const QString &path, int audio_track, const snurra_beat_grid &grid);
 
 /* The same on a thread of its own, over a source of its own, as

@@ -324,6 +324,42 @@ and everything above it knows nothing of SFTP or fuzznet.
       and the cache keeps those by the name alone, and the library fills
       a host's rows from it as it does a folder's. Without the estate's
       word the grid is not kept and the test fails.
+    - **Heard where the bytes are** (2026-12-07; fuzznet's inbox
+      20261126T0014Z, T0505Z, T0713Z, its secs 1449, 1457-1462).
+      fuzznet now runs snurra's own detector, ported to C at analysis
+      5, on the host holding a tune, and puts tempo, first beat, key,
+      loudness and peak on its music catalogue; the holder said in
+      fuzznet's session (2026-11-26), "Snurra should use our
+      browser/catalog". **Decided: the catalogue is a fuzznet tune's
+      grid.** The library core asks a host for grids it heard
+      elsewhere (`snurra_set_heard_grids`) where `beats.ini` keeps
+      none, for a name's default sound only; the player answers for a
+      `fuzznet:ROOT` from `fzn_rpc_music_list` (`snurra_estate_heard`):
+      period 60 x rate / bpm, first beat x rate, the key by
+      `snurra_key_parse` of the "8A Am" text, loudness and peak as
+      heard. So a deck, a tile, the BPM and Key columns and Find tempos
+      take an estate tune's grid with no decode and no analysis here.
+      The node has no call for one tune's facts, so the whole list is
+      asked and kept a minute a process, only the five words a row
+      (the call's rows are 2.6 KB each), asked again after five
+      seconds for a tune not heard yet. The library's estate rows take
+      a tune's tag title, its YouTube ID kept, and artist from the
+      same list. Rejected: asserting snurra's own grids into the
+      catalogue (fuzznet's first message) -- fuzznet hears every tune
+      itself now, once, where the bytes are, and the player is then a
+      reader; and hosting fuzznet's `gui/music_view` as the browser,
+      which would put fuzznet's GUI and its estate stack into a player
+      meant to be tiny -- snurra's own browser shows the same rows.
+      `beats.ini` stays for files on disk and is read first, so a grid
+      found here before is not replaced. Tested against the real node
+      (`a_tunes_grid_comes_from_what_its_host_heard`: a 120 BPM kick
+      from a quarter second, heard by the node in some 250 ms, given at
+      44100 as 120.00 BPM from 0.248 s; without the heard grids
+      installed it fails). Not tested: the rows' title and artist.
+      **The beatmap's file ending** (fuzznet's question, inbox
+      20261126T1722Z): snurra writes no beat grid as a file of its own
+      -- `beats.ini` keeps all of a host's in one, and a fuzznet tune's
+      is the catalogue's -- so there is no ending for fuzznet to link.
     - **Open, an intermittent crossfade, 2026-11-14**:
       `a_tile_pulled_out_crosses_over_in_step_without_a_gap` measured the
       gains summing to 0.56 once in a full suite and 0.94 once alone, at

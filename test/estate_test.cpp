@@ -60,10 +60,11 @@ private slots:
 	void no_node_says_so_and_lists_nothing();
 	void the_library_lists_the_estate_beside_the_folder();
 	void a_file_on_another_host_plays_as_it_arrives();
+	void a_tunes_grid_comes_from_what_its_host_heard();
 
 private:
 	/* A WAV stored on the node and catalogued as `title`: its root. */
-	QByteArray catalogue(const QString &title, const QByteArray &wav);
+	QByteArray catalogue(const QString &title, const QByteArray &wav, const QByteArray &kind = "audio");
 	QTemporaryDir m_dir{ QStringLiteral("/tmp/snurra-estate.XXXXXX") };   /* short: a socket path is */
 	QProcess m_node;
 	QString m_socket;
@@ -222,7 +223,7 @@ void estate_test::a_catalogued_file_is_listed_and_played_from_the_node() {
 	qInfo("sought to five places, back and forth: the node's frames are the file's");
 }
 
-QByteArray estate_test::catalogue(const QString &title, const QByteArray &wav) {
+QByteArray estate_test::catalogue(const QString &title, const QByteArray &wav, const QByteArray &kind) {
 	const QString path = m_dir.filePath(title + QStringLiteral(".wav"));
 	QFile file(path);
 	if (!file.open(QIODevice::WriteOnly)) return QByteArray();
@@ -241,7 +242,7 @@ QByteArray estate_test::catalogue(const QString &title, const QByteArray &wav) {
 	memcpy(entry.root, added.root, sizeof entry.root);
 	memcpy(entry.content_key, added.key, sizeof entry.content_key);
 	entry.size = added.byte_len;
-	const QByteArray name = title.toUtf8(), kind("audio");
+	const QByteArray name = title.toUtf8();
 	memcpy(entry.name, name.constData(), size_t(std::min<qsizetype>(name.size(), 255)));
 	entry.name_len = size_t(std::min<qsizetype>(name.size(), 255));
 	memcpy(entry.kind, kind.constData(), size_t(kind.size()));
@@ -398,6 +399,62 @@ void estate_test::a_file_on_another_host_plays_as_it_arrives() {
 int run_estate_tests(int argc, char **argv) {
 	estate_test test;
 	return QTest::qExec(&test, argc, argv);
+}
+
+
+/*
+ * What the host holding a tune heard (fuzznet's music catalogue, its sec
+ * 1457): a kick at 120 BPM, its first beat at a quarter second, stored as
+ * music; once the node has heard it, its grid comes from the catalogue --
+ * nothing kept here, nothing analysed here -- at the rate asked. Without
+ * the estate's heard grids nothing is found and it fails.
+ */
+void estate_test::a_tunes_grid_comes_from_what_its_host_heard() {
+	if (!qEnvironmentVariable("SNURRA_ESTATE_ROOT").isEmpty()) QSKIP("one host's test");
+	const int first = RATE / 4, period = RATE / 2;
+	const QByteArray wav = wav_of(20 * RATE, [=](int i) {
+		if (i < first) return 0;
+		const double t = double((i - first) % period) / RATE;
+		return int(24000 * std::exp(-t * 18) * std::sin(2 * M_PI * 55 * t));
+	});
+	const QByteArray root = catalogue(QStringLiteral("Kick 120"), wav, "audio/wav");
+	QCOMPARE(root.size(), 32);
+	const QString name = snurra_estate_name(reinterpret_cast<const uint8_t *>(root.constData()));
+
+	/* The node hears it on its own, in a child, a tune at a time. */
+	snurra_estate_tune heard;
+	QElapsedTimer waited;
+	waited.start();
+	while (waited.elapsed() < 60000) {
+		QString error;
+		for (const snurra_estate_tune &tune : snurra_estate_music(&error))
+			if (tune.name == name) heard = tune;
+		if (!heard.bpm.isEmpty()) break;
+		QTest::qWait(250);
+	}
+	qInfo("the node heard it after %lld ms: bpm %s, beat %s, key \"%s\", loudness %s, peak %s", waited.elapsed(),
+	      qPrintable(heard.bpm), qPrintable(heard.beat), qPrintable(heard.key), qPrintable(heard.loudness),
+	      qPrintable(heard.peak));
+	QVERIFY2(!heard.bpm.isEmpty(), "the node never heard the tune");
+
+	snurra_estate_install();
+	snurra_beat_grid grid;
+	waited.restart();
+	bool found = false;
+	while (!(found = snurra_cached_beats(name, -1, 44100, grid)) && waited.elapsed() < 15000) QTest::qWait(250);
+	QVERIFY2(found, "no grid for the tune the node heard");
+	QCOMPARE(grid.rate, 44100);
+	QVERIFY2(std::abs(grid.bpm() - 120) < 0.1, qPrintable(QString::number(grid.bpm())));
+	/* At 44100, the quarter second the tune began its beat at. */
+	QVERIFY2(std::abs(grid.first - 0.25 * 44100) < 0.02 * 44100, qPrintable(QString::number(grid.first)));
+	/* The level match's numbers, as heard. */
+	QVERIFY(grid.loudness_known);
+	QCOMPARE(grid.loudness, heard.loudness.toDouble());
+	QCOMPARE(grid.peak, heard.peak.toDouble());
+	QVERIFY(grid.peak > 0);
+	/* A sound other than the default is not what the host heard. */
+	snurra_beat_grid other;
+	QVERIFY(!snurra_cached_beats(name, 1, 44100, other));
 }
 
 #include "estate_test.moc"
