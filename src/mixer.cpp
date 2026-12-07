@@ -96,6 +96,10 @@ void snurra_mixer::set_deck_count(int count) {
 		one.high = dial(tr("HI"), tr("high"), KILL_STEP, 100);
 		one.mid = dial(tr("MID"), tr("mid"), KILL_STEP, 100);
 		one.low = dial(tr("LOW"), tr("low"), KILL_STEP, 100);
+		/* A DJ mixer's one-knob filter, under the EQ as Traktor's and
+		 * Mixxx's: left a low pass, right a high pass, the middle none. */
+		one.filter = dial(tr("FILTER"), tr("filter"), -100, 100);
+		one.filter->setToolTip(tr("Filter: left cuts the highs, right the lows; a double-click puts it back"));
 		/* The drawn EQ -- every band, not three -- opened by hand: rarely
 		 * wanted, so hidden until asked for, as Traktor's (2026-11-25). */
 		one.eq = new QToolButton(one.box);
@@ -126,6 +130,9 @@ void snurra_mixer::set_deck_count(int count) {
 			tile->set_eq(db_of(s.low->value()), db_of(s.mid->value()), db_of(s.high->value()));
 		};
 		for (QDial *knob : { one.high, one.mid, one.low }) connect(knob, &QDial::valueChanged, this, eq);
+		connect(one.filter, &QDial::valueChanged, this, [this, deck](int at) {
+			if (snurra_tile *tile = tile_of ? tile_of(deck) : nullptr) tile->set_filter(float(at) / 100.0f);
+		});
 		connect(one.gain, &QDial::valueChanged, this, [this, deck](int db) {
 			if (snurra_tile *tile = tile_of ? tile_of(deck) : nullptr) tile->set_gain_db(float(db));
 		});
@@ -288,7 +295,7 @@ void snurra_mixer::refresh() {
 		const strip &one = m_strips[deck];
 		snurra_tile *tile = tile_of ? tile_of(int(deck)) : nullptr;
 		for (QWidget *control : { static_cast<QWidget *>(one.gain), static_cast<QWidget *>(one.high), static_cast<QWidget *>(one.mid),
-		                          static_cast<QWidget *>(one.low), static_cast<QWidget *>(one.fader) })
+		                          static_cast<QWidget *>(one.low), static_cast<QWidget *>(one.filter), static_cast<QWidget *>(one.fader) })
 			control->setEnabled(tile != nullptr);
 		one.cue->setEnabled(tile != nullptr && has_headphones && has_headphones());
 		auto show = [](QAbstractSlider *control, int value) {
@@ -310,6 +317,7 @@ void snurra_mixer::refresh() {
 		show(one.low, step_of(state.eq.part[0]));
 		show(one.mid, step_of(state.eq.part[1]));
 		show(one.high, step_of(state.eq.part[2]));
+		show(one.filter, int(std::lround(tile->filter() * 100)));
 		show(one.fader, state.level);
 	}
 }

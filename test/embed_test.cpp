@@ -119,6 +119,7 @@ private slots:
 	void the_waveforms_layout_is_kept_as_chosen();
 	void a_deck_is_scratched_on_its_waveform();
 	void a_jog_wheel_scratches_and_nudges();
+	void a_filter_is_turned_on_the_strip_or_a_controller();
 	void the_master_shapes_all_that_goes_out();
 	void the_master_section_opens_and_closes();
 	void the_players_master_opens_from_its_bar();
@@ -1731,6 +1732,7 @@ void embed_test::a_mixxx_mappings_plain_bindings_move_the_decks() {
    <control><group>[EqualizerRack1_[Channel1]_Effect1]</group><key>parameter1</key><status>0xB0</status><midino>16</midino></control>
    <control><group>[Channel1]</group><key>jog</key><status>0xB0</status><midino>0x20</midino><options><Script-Binding/></options></control>
    <control><group>[Channel2]</group><key>jog</key><status>0xB1</status><midino>0x13</midino><options><spread64/></options></control>
+   <control><group>[QuickEffectRack1_[Channel1]]</group><key>super1</key><status>0xB0</status><midino>0x21</midino><options><normal/></options></control>
    <control><group>[Channel1]</group><key>hotcue_1_activate</key><status>0x90</status><midino>0x01</midino><options><normal/></options></control>
   </controls>
   <outputs>
@@ -1748,7 +1750,7 @@ void embed_test::a_mixxx_mappings_plain_bindings_move_the_decks() {
 		bindings.bind(QStringLiteral("pads/ch2/cc7"), QStringLiteral("ch_2_tempo"), snurra_control_kind::absolute);
 		bindings.bind(QStringLiteral("*/ch16/cc1"), QStringLiteral("crossfader"), snurra_control_kind::absolute);
 		QStringList skipped;
-		QCOMPARE(bindings.import_mixxx(mapping, &skipped), 8);
+		QCOMPARE(bindings.import_mixxx(mapping, &skipped), 9);
 		QVERIFY(bindings.lines().contains(QStringLiteral("*/ch1/cc9 -> ch_1_tempo (absolute, inverted)")));
 		QVERIFY(skipped.contains(QStringLiteral("[Channel1] jog: a script's")));
 		QVERIFY(skipped.contains(QStringLiteral("[Channel1] hotcue_1_activate: snurra has no such control")));
@@ -1756,6 +1758,7 @@ void embed_test::a_mixxx_mappings_plain_bindings_move_the_decks() {
 		snurra_control_kind jog_kind = snurra_control_kind::absolute;
 		QCOMPARE(bindings.control_for(QStringLiteral("Test/ch2/cc19"), &jog_kind), QStringLiteral("ch_2_jog"));
 		QCOMPARE(jog_kind, snurra_control_kind::relative);
+		QCOMPARE(bindings.control_for(QStringLiteral("Test/ch1/cc33")), QStringLiteral("ch_1_filter"));
 		/* An earlier import's binding is gone, the learned one stays. */
 		QVERIFY(bindings.control_for(QStringLiteral("any/ch16/cc1")).isEmpty());
 		QCOMPARE(bindings.control_for(QStringLiteral("pads/ch2/cc7")), QStringLiteral("ch_2_tempo"));
@@ -2781,6 +2784,63 @@ void embed_test::a_jog_wheel_scratches_and_nudges() {
 	const double ahead = double(sound->position_at(to_us)) / rate - from - double(to_us - from_us) / 1e6;
 	QVERIFY(!sound->held_by_hand());
 	QVERIFY2(std::abs(ahead - 0.09) < 0.02, qPrintable(QString::number(ahead)));
+}
+
+/*
+ * A DJ mixer's filter on the decks (snurra_deck::set_filter): the strip's
+ * FILTER knob, learned there as ch_1_filter, turns deck A's; a controller's
+ * knob bound to it does the same, its middle step caught as none.
+ */
+void embed_test::a_filter_is_turned_on_the_strip_or_a_controller() {
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("controllers"));
+	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("controllers")); });
+	{
+		snurra_bindings bindings;
+		bindings.bind(QStringLiteral("pads/ch1/cc30"), QStringLiteral("ch_1_filter"), snurra_control_kind::absolute);
+		bindings.save();
+	}
+	snurra_dj dj;
+	dj.resize(1200, 900);
+	dj.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&dj));
+	snurra_media media;
+	media.path = QStringLiteral("tone:440");
+	QVERIFY(dj.load(0, media));
+	QVERIFY(dj.take_controllers());
+	snurra_tile *tile = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChild<snurra_tile *>();
+	QVERIFY(tile);
+	QWidget *strip = dj.findChild<QWidget *>(QStringLiteral("snurra-strip-a"));
+	QVERIFY(strip);
+	QDial *knob = nullptr;
+	for (QDial *dial : strip->findChildren<QDial *>())
+		if (dial->accessibleName() == QLatin1String("Deck A filter")) knob = dial;
+	QVERIFY(knob && knob->isVisible());
+	QCOMPARE(knob->property("snurra_control").toString(), QStringLiteral("ch_1_filter"));
+	knob->setValue(-50);
+	QCOMPARE(tile->filter(), -0.5f);
+	QCOMPARE(tile->deck()->filter(), -0.5f);
+
+	snurra_controller *controller = dj.findChild<snurra_controller *>();
+	QVERIFY(controller);
+	qint64 at = snurra_clock_us();
+	auto turn = [&](int value) {
+		snurra_midi_event made;
+		made.port = QStringLiteral("pads");
+		made.kind = snurra_midi_event::cc;
+		made.number = 30;
+		made.value = value;
+		made.at_us = (at += 2000000);
+		controller->take(made);
+	};
+	turn(127);
+	QCOMPARE(tile->filter(), 1.0f);
+	turn(0);
+	QCOMPARE(tile->filter(), -1.0f);
+	turn(64);
+	QCOMPARE(tile->filter(), 0.0f);
+	/* And the strip shows what the controller did. */
+	turn(127);
+	QTRY_COMPARE_WITH_TIMEOUT(knob->value(), 100, 2000);
 }
 
 /*

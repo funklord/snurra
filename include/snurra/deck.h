@@ -199,6 +199,18 @@ public:
 	/* Any layout of bands (eq.h). A new layout is heard once the old has
 	 * faded out to the dry track and the new in, 10 ms each way. */
 	void set_eq(const snurra_eq &eq);
+	/*
+	 * A DJ mixer's filter, one knob (Traktor's and Mixxx's quick filter):
+	 * -1 to 0 a low pass swept down from the top of hearing to 80 Hz, 0
+	 * to 1 a high pass swept up from 20 Hz to 8 kHz, each a second-order
+	 * Butterworth; within 0.02 of the middle, none, so a deck untouched
+	 * is exact. Heard from the next period, faded in and out over 10 ms;
+	 * across the middle the one fades out before the other comes in.
+	 */
+	void set_filter(float position) { m_filter.store(std::clamp(position, -1.0f, 1.0f), std::memory_order_relaxed); }
+	float filter() const { return m_filter.load(std::memory_order_relaxed); }
+	/* Its corner for a knob's `position`, Hz: 0 for none. */
+	static double filter_corner(float position);
 
 	/* The gain the last fade asked ends at: a crossfader's, held. */
 	float fade_to() const { return m_fade_to.load(std::memory_order_relaxed); }
@@ -331,6 +343,13 @@ private:
 	float m_eq_gain[SNURRA_EQ_BANDS] = { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 };
 	float m_eq_wet = 0;
 	quint16 m_eq_layout = snurra_eq::THREE;   /* the callback's: the layout m_eq is made for */
+	std::atomic<float> m_filter{ 0 };
+	/* The callback's: the filter's section, whether it is a high pass,
+	 * the corner it is made for, and how much of it is heard. */
+	snurra_isolator::biquad_t m_filter_section;
+	bool m_filter_high = false;
+	double m_filter_made = 0;
+	float m_filter_wet = 0;
 	std::atomic<float> m_tempo{ 1 };
 	std::atomic<bool> m_key_lock{ false };
 	/* The history (start_t::history_seconds): a ring of played frames,

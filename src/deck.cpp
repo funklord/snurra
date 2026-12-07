@@ -418,6 +418,14 @@ bool snurra_deck::next_frame(float &left, float &right) {
 	}
 }
 
+double snurra_deck::filter_corner(float position) {
+	const double away = std::abs(double(position));
+	if (away < 0.02) return 0;
+	/* Even steps of the knob, even steps of pitch: an exponential sweep. */
+	const double along = (std::min(away, 1.0) - 0.02) / 0.98;
+	return position < 0 ? 20000.0 * std::pow(80.0 / 20000.0, along) : 20.0 * std::pow(8000.0 / 20.0, along);
+}
+
 void snurra_deck::set_eq(float low_db, float mid_db, float high_db) {
 	snurra_eq eq;
 	eq.set_part(0, low_db);
@@ -711,6 +719,31 @@ void snurra_deck::render_add(float *out, int frames, int64_t present_us) {
 		for (float &gain : m_eq_gain) gain = 1;
 	}
 	const float eq_step = 100.0f / float(m_rate);   /* the whole way in 10 ms */
+	/* The filter asked: its kind and corner. Another kind waits for this
+	 * one to fade out; a corner moved is made anew each period, the
+	 * section's state kept, as a knob turned sweeps it. */
+	const float filter_asked = m_filter.load(std::memory_order_relaxed);
+	const double corner = filter_corner(filter_asked);
+	const bool filter_high = filter_asked > 0;
+	if (corner > 0 && filter_high != m_filter_high && m_filter_wet == 0) {
+		m_filter_high = filter_high;
+		m_filter_made = 0;
+	}
+	const bool filter_heard = corner > 0 && filter_high == m_filter_high;
+	/* From the dry track it starts at rest. */
+	if (filter_heard && m_filter_wet == 0) m_filter_section.rest();
+	if (filter_heard && corner != m_filter_made) {
+		const double w = 2 * M_PI * std::min(corner, 0.45 * m_rate) / m_rate;
+		const double cw = std::cos(w), alpha = std::sin(w) / (2 * M_SQRT1_2);
+		const double a0 = 1 + alpha;
+		snurra_isolator::biquad_t &f = m_filter_section;
+		f.b0 = (m_filter_high ? (1 + cw) / 2 : (1 - cw) / 2) / a0;
+		f.b1 = (m_filter_high ? -(1 + cw) : 1 - cw) / a0;
+		f.b2 = f.b0;
+		f.a1 = -2 * cw / a0;
+		f.a2 = (1 - alpha) / a0;
+		m_filter_made = corner;
+	}
 	const envelope_snapshot &envelope = envelope_now();
 	int segment = -1;
 	const float trim = m_trim.load(std::memory_order_relaxed);
@@ -795,6 +828,11 @@ void snurra_deck::render_add(float *out, int frames, int64_t present_us) {
 				m_eq_gain[band] += std::clamp(eq_target[band] - m_eq_gain[band], -eq_step, eq_step);
 			left += m_eq_wet * (m_eq.run(left, 0, m_eq_gain) - left);
 			right += m_eq_wet * (m_eq.run(right, 1, m_eq_gain) - right);
+		}
+		if (filter_heard || m_filter_wet > 0) {
+			m_filter_wet += std::clamp((filter_heard ? 1.0f : 0.0f) - m_filter_wet, -eq_step, eq_step);
+			left += m_filter_wet * (float(m_filter_section.run(left, 0)) - left);
+			right += m_filter_wet * (float(m_filter_section.run(right, 1)) - right);
 		}
 		out[2 * i] += gain * left;
 		out[2 * i + 1] += gain * right;

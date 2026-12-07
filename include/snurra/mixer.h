@@ -80,6 +80,7 @@ public:
 		QDial *high = nullptr;
 		QDial *mid = nullptr;
 		QDial *low = nullptr;
+		QDial *filter = nullptr;
 		QSlider *fader = nullptr;
 		QToolButton *cue = nullptr;
 		QToolButton *eq = nullptr;

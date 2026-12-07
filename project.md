@@ -1683,6 +1683,32 @@ exists. One master, two views of it, as the window and the decks are
 two views of one set. Building it needs 3b first: the master EQ applied
 once to the player's sum.
 
+**A channel's filter, built 2026-12-07** -- the one effect every DJ
+mixer has (Traktor's and Mixxx's quick filter, a Pioneer mixer's colour
+knob), and toward the holder's "decks need to look more like modern DJ
+software" and "maybe ... FX". A FILTER knob under each strip's EQ:
+left of the middle a low pass swept from 20 kHz down to 80 Hz, right a
+high pass from 20 Hz up to 8 kHz, each a second-order Butterworth, the
+sweep exponential so even turns are even steps of pitch; within 0.02
+of the middle, none, so an untouched deck stays exact; faded over 10 ms
+in and out, and across the middle the one fades out before the other
+comes in (`snurra_deck::set_filter`). The channel's, live, not kept in
+the tile's state -- a performance's sweep, as the crossfader's -- so a
+tile handed to another process starts unfiltered. On a controller it is
+`ch_N_filter`, learned on the strip's knob (the strip's EQ knobs and
+fader are learnable there now too), its middle step caught as none; a
+Mixxx mapping's `[QuickEffectRack1_[ChannelN]] super1` imports as it
+(27 of the 132 mappings Mixxx 2.5 installs bind one). Tested: a tone at
+the corner 3.01 dB down and an octave on 12.4, the passed side
+untouched, the dead zone bit for bit the unfiltered deck, a turn across
+the middle never stepping more than the tone does (with the fade taken
+out it steps 0.197 against 0.027, and fails)
+(`the_filter_sweeps_low_or_high_and_leaves_the_middle_exact`); the
+strip's knob and a controller's turning deck A's, the strip following
+(`a_filter_is_turned_on_the_strip_or_a_controller`; without the
+control, it fails). Not yet: a filter in a player's own panel, and
+other effects.
+
 **The holder's third trial, 2026-11-25 -- open:** "good work, couldn't
 figure out how to do scratching at all there are quite a few duplicated
 controls, and if we want that expanded EQ on each channel we should open

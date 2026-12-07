@@ -143,6 +143,11 @@ public:
 	 * by hand, on top of the level match's trim, before the fader. */
 	void set_gain_db(float db);
 	float gain_db() const { return m_gain_db; }
+	/* A DJ mixer's filter, -1 low pass to 1 high pass, 0 none
+	 * (snurra_deck::set_filter): the channel's, live, not kept in the
+	 * tile's state -- a performance's sweep, as the crossfader's. */
+	void set_filter(float position) { m_deck->set_filter(position); }
+	float filter() const { return m_deck->filter(); }
 	void toggle_mute();
 
 	/* Jumps (project.md sec 4): back or forward by the track's step --

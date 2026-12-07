@@ -282,6 +282,11 @@ static QString mixxx_control(const QString &group, const QString &key) {
 		const QString what = deck.value(key);
 		return what.isEmpty() ? QString() : QStringLiteral("ch_%1_").arg(match.captured(1)) + what;
 	}
+	/* The quick effect's knob, a mapping's per-channel filter (27 of
+	 * Mixxx 2.5's 132): snurra's filter. */
+	static const QRegularExpression quick(QStringLiteral("^\\[QuickEffectRack1_\\[Channel(\\d)\\]\\]$"));
+	match = quick.match(group);
+	if (match.hasMatch()) return key == QLatin1String("super1") ? QStringLiteral("ch_%1_filter").arg(match.captured(1)) : QString();
 	match = equalizer.match(group);
 	if (match.hasMatch()) {
 		const QString band = key == QLatin1String("parameter1") ? QStringLiteral("eq_low")

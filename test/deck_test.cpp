@@ -143,6 +143,7 @@ private slots:
 	void a_tempo_without_key_lock_reads_between_the_frames();
 	void key_lock_keeps_the_pitch_as_the_tempo_moves();
 	void the_eq_cuts_its_band_and_leaves_the_rest();
+	void the_filter_sweeps_low_or_high_and_leaves_the_middle_exact();
 	void the_eq_splits_into_more_bands_and_is_heard_as_drawn();
 	void a_trim_is_there_from_the_start_and_eased_into_later();
 	void a_nudge_bends_without_a_gap();
@@ -705,6 +706,95 @@ void deck_test::the_eq_cuts_its_band_and_leaves_the_rest() {
 		qInfo("%d Hz through the bands at unity: %.3f dB", hz, in);
 		QVERIFY2(std::abs(in) < 0.01, qPrintable(QStringLiteral("%1 Hz through the bands at unity at %2 dB").arg(hz).arg(in)));
 	}
+}
+
+/*
+ * A DJ mixer's filter (snurra_deck::set_filter): left of the middle a low
+ * pass, right a high pass, second-order Butterworth -- a tone at the
+ * corner 3 dB down, an octave past it some 12 dB, one far on the passed
+ * side untouched; the middle's dead zone leaves the deck bit for bit as
+ * with no filter; and turned across the middle while playing, it never
+ * steps more than a period's ramp would.
+ */
+void deck_test::the_filter_sweeps_low_or_high_and_leaves_the_middle_exact() {
+	auto level = [this](int hz, float position) {
+		snurra_deck::start_t start = start_for(nullptr, QStringLiteral("tone:%1").arg(hz));
+		start.fallback_length = RATE * 20;
+		snurra_deck deck(start);
+		deck.set_filter(position);
+		int64_t present = snurra_clock_us();
+		play(deck, present, 2000, [](const std::vector<rendered_t> &b) { return advanced_by(b) > RATE / 5; });
+		const std::vector<rendered_t> blocks = play(deck, present, 4000, [](const std::vector<rendered_t> &b) { return advanced_by(b) > RATE / 2; });
+		double sum = 0;
+		int64_t n = 0;
+		for (const rendered_t &block : blocks)
+			for (int64_t i = 0; i < block.advanced; ++i, ++n) sum += double(block.samples[size_t(2 * i)]) * block.samples[size_t(2 * i)];
+		return 10 * std::log10(sum / double(n) / (0.2 * 0.2 / 2));
+	};
+	/* A knob's position for a corner, by the deck's own sweep. */
+	auto position_for = [](double hz, bool high) {
+		float lo = high ? 0.02f : -1.0f, hi = high ? 1.0f : -0.02f;
+		for (int i = 0; i < 60; ++i) {
+			const float mid = (lo + hi) / 2;
+			const bool past = high ? snurra_deck::filter_corner(mid) > hz : snurra_deck::filter_corner(mid) < hz;
+			(past == high ? hi : lo) = mid;
+		}
+		return (lo + hi) / 2;
+	};
+	QCOMPARE(snurra_deck::filter_corner(0.01f), 0.0);
+	QVERIFY(std::abs(snurra_deck::filter_corner(-1) - 80) < 0.01);
+	QVERIFY(std::abs(snurra_deck::filter_corner(1) - 8000) < 0.01);
+	const float low_1k = position_for(1000, false), high_1k = position_for(1000, true);
+	const double low_at = level(1000, low_1k), low_octave = level(2000, low_1k), low_passed = level(100, low_1k);
+	const double high_at = level(1000, high_1k), high_octave = level(500, high_1k), high_passed = level(8000, high_1k);
+	qInfo("low pass at 1 kHz: 1 kHz %.2f dB, 2 kHz %.1f dB, 100 Hz %.2f dB; high pass at 1 kHz: 1 kHz %.2f dB, 500 Hz %.1f dB, 8 kHz %.2f dB",
+	      low_at, low_octave, low_passed, high_at, high_octave, high_passed);
+	QVERIFY(std::abs(low_at + 3.01) < 0.3);
+	QVERIFY(std::abs(low_octave + 12.3) < 1);
+	QVERIFY(std::abs(low_passed) < 0.1);
+	QVERIFY(std::abs(high_at + 3.01) < 0.3);
+	QVERIFY(std::abs(high_octave + 12.3) < 1);
+	QVERIFY(std::abs(high_passed) < 0.1);
+
+	/* The dead zone: the very samples a deck with no filter gives. */
+	auto samples = [this](float position) {
+		snurra_deck::start_t start = start_for(nullptr, QStringLiteral("tone:440"));
+		start.fallback_length = RATE * 20;
+		snurra_deck deck(start);
+		deck.set_filter(position);
+		int64_t present = snurra_clock_us();
+		std::vector<float> all;
+		for (const rendered_t &block : play(deck, present, 2000, [](const std::vector<rendered_t> &b) { return advanced_by(b) > RATE / 4; }))
+			all.insert(all.end(), block.samples.begin(), block.samples.begin() + 2 * block.advanced);
+		return all;
+	};
+	const std::vector<float> none = samples(0), dead = samples(0.015f);
+	QCOMPARE(dead.size(), none.size());
+	QVERIFY(dead == none);
+
+	/* Turned across the middle while playing: from a low pass at 200 Hz
+	 * to a high pass at 2 kHz on a tone near 1 kHz, every frame's step
+	 * small. Not 1 kHz itself, whose cycles fill a period exactly, so a
+	 * switch at a period's start would always meet a zero crossing. */
+	snurra_deck::start_t start = start_for(nullptr, QStringLiteral("tone:1030"));
+	start.fallback_length = RATE * 20;
+	snurra_deck deck(start);
+	deck.set_filter(position_for(200, false));
+	int64_t present = snurra_clock_us();
+	std::vector<float> heard;
+	auto take = [&](int64_t frames) {
+		for (const rendered_t &block : play(deck, present, 2000, [frames](const std::vector<rendered_t> &b) { return advanced_by(b) > frames; }))
+			for (int64_t i = 0; i < block.advanced; ++i) heard.push_back(block.samples[size_t(2 * i)]);
+	};
+	take(RATE / 5);
+	deck.set_filter(position_for(2000, true));
+	take(RATE / 5);
+	float biggest = 0;
+	for (size_t i = 1; i < heard.size(); ++i) biggest = std::max(biggest, std::abs(heard[i] - heard[i - 1]));
+	/* The tone at 0.2 moves at most 2 pi 1030 / 48000 0.2 a frame. */
+	const float tone_step = float(2 * M_PI * 1030 / RATE * 0.2);
+	qInfo("across the middle: biggest step a frame %.4f, the tone's own %.4f", double(biggest), double(tone_step));
+	QVERIFY(biggest < tone_step * 1.5f);
 }
 
 /*

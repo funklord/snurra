@@ -1928,6 +1928,15 @@ void snurra_dj_private::name_controls(int deck) {
 	/* The deck's own socket: a cue button on a controller is a plug with
 	 * a fixed place (sec 3f). */
 	control_widget(decks[deck]->listen, slot + QStringLiteral("listen"));
+	/* Its strip on the mixer, learned there as a DJ mixer's knobs. */
+	if (mixer && deck < mixer->deck_count()) {
+		const snurra_mixer::strip &strip = mixer->strip_of(deck);
+		control_widget(strip.high, slot + QStringLiteral("eq_high"));
+		control_widget(strip.mid, slot + QStringLiteral("eq_mid"));
+		control_widget(strip.low, slot + QStringLiteral("eq_low"));
+		control_widget(strip.filter, slot + QStringLiteral("filter"));
+		control_widget(strip.fader, slot + QStringLiteral("level"));
+	}
 	/* The deck itself, where its tile leaves room: its load. */
 	control_widget(decks[deck], slot + QStringLiteral("load"));
 }
@@ -2007,6 +2016,12 @@ void snurra_dj_private::apply(const QString &control, snurra_control_kind kind, 
 		else if (what == QLatin1String("key_lock")) tile->set_key_lock(!tile->key_lock());
 		else if (what == QLatin1String("cue")) tile->cue();
 		else emit tile->sync_requested(tile);
+		return;
+	}
+	if (what == QLatin1String("filter")) {
+		/* Its middle caught: a knob a step either side of centre is none. */
+		const double from = relative ? double(tile->filter()) + step * 0.02 : std::abs(at - 0.5) < 1.0 / 127 ? 0.0 : at * 2 - 1;
+		tile->set_filter(float(std::clamp(from, -1.0, 1.0)));
 		return;
 	}
 	if (what == QLatin1String("level")) {
