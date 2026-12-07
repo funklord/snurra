@@ -15,6 +15,36 @@ class QTimer;
 class snurra_output;
 
 /*
+ * The master section's sound (project.md sec 3f, e): the sum through an
+ * EQ of three parts -- the decks' own isolator -- a level eased over some
+ * 10 ms so a turn does not click, and a limiter whose ceiling is full
+ * scale: it takes off at once what would go over and gives it back over
+ * some 100 ms, and never touches a sum that stays under. Flat and at
+ * full, the EQ and the level are not run at all. The engine's callback
+ * runs one; a render of a set runs its own (render.h), so a file is the
+ * set as the room heard it.
+ */
+struct snurra_master_settings {
+	float level = 1.0f;
+	float db[3] = { 0, 0, 0 };   /* low, mid, high; SNURRA_EQ_KILL a kill */
+	bool limiter = true;
+};
+
+class snurra_master_stage {
+public:
+	/* `out` stereo, interleaved, in place; `peak` the loudest sent, and
+	 * `least` the most the limiter took off (a gain), for a meter. */
+	void run(float *out, int frames, int rate, const snurra_master_settings &asked, float &peak, float &least);
+
+private:
+	snurra_isolator m_eq;
+	float m_gain[SNURRA_EQ_BANDS] = {};
+	float m_now = 1.0f;          /* the level, eased */
+	float m_limit_gain = 1.0f;   /* the limiter's, now */
+	bool m_made = false;
+};
+
+/*
  * The mixer (project.md sec 3a, Mixxx's EngineMixer): every deck summed
  * into one output, inside the output's callback. One per process; a tile
  * is a deck in it.
@@ -58,6 +88,7 @@ public:
 	float master_eq(int part) const { return part >= 0 && part < 3 ? m_master_db[size_t(part)].load(std::memory_order_relaxed) : 0.0f; }
 	void set_limiter(bool on) { m_limiter.store(on, std::memory_order_relaxed); }
 	bool limiter() const { return m_limiter.load(std::memory_order_relaxed); }
+	snurra_master_settings master_settings() const;
 	/* The loudest sample sent out, and the most the limiter took off (a
 	 * gain, 1 for nothing), since asked last: for a meter. */
 	float take_master_peak() { return m_master_peak.exchange(0.0f, std::memory_order_relaxed); }
@@ -93,11 +124,7 @@ private:
 	std::atomic<bool> m_limiter{ true };
 	std::atomic<float> m_master_peak{ 0.0f };
 	std::atomic<float> m_master_reduction{ 1.0f };
-	snurra_isolator m_master_eq;           /* the callback's */
-	float m_master_gain[SNURRA_EQ_BANDS] = {};
-	float m_master_now = 1.0f;             /* the level, eased */
-	float m_limit_gain = 1.0f;             /* the limiter's, now */
-	bool m_master_made = false;
+	snurra_master_stage m_master_stage;   /* the callback's */
 	void master(float *out, int frames);
 	std::unique_ptr<snurra_output> m_output;
 	bool m_running = false;

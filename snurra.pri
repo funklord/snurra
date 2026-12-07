@@ -45,6 +45,7 @@ SOURCES += \
     $$SNURRA_ROOT/src/node.cpp \
     $$SNURRA_ROOT/src/output.cpp \
     $$SNURRA_ROOT/src/peaks.cpp \
+    $$SNURRA_ROOT/src/render.cpp \
     $$SNURRA_ROOT/src/deck_waves.cpp \
     $$SNURRA_ROOT/src/deck_head.cpp \
     $$SNURRA_ROOT/src/mixer.cpp \
@@ -75,6 +76,7 @@ HEADERS += \
     $$SNURRA_ROOT/include/snurra/node.h \
     $$SNURRA_ROOT/include/snurra/output.h \
     $$SNURRA_ROOT/include/snurra/peaks.h \
+    $$SNURRA_ROOT/include/snurra/render.h \
     $$SNURRA_ROOT/include/snurra/deck_waves.h \
     $$SNURRA_ROOT/include/snurra/deck_head.h \
     $$SNURRA_ROOT/include/snurra/mixer.h \

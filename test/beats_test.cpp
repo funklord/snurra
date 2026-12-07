@@ -17,6 +17,7 @@
 #include <QUrlQuery>
 #include <QStandardPaths>
 #include <QTemporaryDir>
+#include <QProgressDialog>
 #include <QtTest>
 
 #include <memory>
@@ -28,6 +29,7 @@
 #include "snurra/beats.h"
 #include "snurra/deck.h"
 #include "snurra/timeline.h"
+#include "snurra/render.h"
 #include "snurra/tile_state.h"
 #include "snurra/fingerprint.h"
 #include "snurra/library.h"
@@ -124,6 +126,7 @@ private slots:
 	void a_timeline_places_its_tiles();
 	void channels_are_seated_so_none_overlaps();
 	void a_player_sounds_as_its_tiles();
+	void a_set_renders_to_flac_as_it_plays();
 	void a_nested_tracks_eq_is_the_decks();
 	void a_players_waveform_is_its_mix();
 	void a_players_tracks_are_analysed_in_its_tile();
@@ -341,6 +344,113 @@ void beats_test::channels_are_seated_so_none_overlaps() {
 	seated = both.seat();
 	QCOMPARE(seated.channel[1], 0);
 	QCOMPARE(seated.conflicts, std::vector<int>{ 1 });
+}
+
+/*
+ * A player's set rendered to FLAC (snurra_render_set; the holder,
+ * 2026-12-07): the ramp train above, rendered and read back, is the
+ * timeline's own samples to the 24 bits kept, every frame of it; through
+ * a master at half level, half of them; and a render stopped by its
+ * progress leaves no file.
+ */
+void beats_test::a_set_renders_to_flac_as_it_plays() {
+	std::vector<snurra_tile_state> player(2);
+	for (int i = 0; i < 2; ++i) {
+		player[size_t(i)].source = QStringLiteral("snurra-test:ramp");
+		player[size_t(i)].duration_us = 2000000;
+		player[size_t(i)].column = i;
+	}
+	player[1].overlap_us = 500000;
+	player[1].level = 50;
+	player[1].tempo = 2;
+	player[1].key_lock = false;
+	std::unique_ptr<snurra_source> timeline = snurra_open_timeline(player, RATE);
+	const int64_t length = timeline->length();
+	std::vector<float> heard(size_t(2 * length));
+	QCOMPARE(int64_t(timeline->read(heard.data(), int(length))), length);
+
+	QTemporaryDir dir;
+	auto rendered = [&](const snurra_master_settings &master, const QString &name) {
+		const QString path = dir.filePath(name);
+		QString error;
+		double last = 0;
+		const bool made = snurra_render_set(player, path, master, RATE, [&last](double done) {
+			last = done;
+			return true;
+		}, &error);
+		std::vector<float> back;
+		if (!made) {
+			qWarning("render: %s", qPrintable(error));
+			return back;
+		}
+		[&] { QCOMPARE(last, 1.0); }();
+		std::unique_ptr<snurra_source> file = snurra_open_source(path, RATE, 0);
+		if (!file) return back;
+		back.resize(size_t(2 * (length + RATE)));
+		int64_t got = 0;
+		for (int n; (n = file->read(back.data() + 2 * got, int(length + RATE - got))) > 0;) got += n;
+		back.resize(size_t(2 * got));
+		return back;
+	};
+	const double step = 1.0 / 8388608.0;
+	/* The ramp's right channel is 1, so the crossing sums past full
+	 * scale: unlimited and at half level, every sample is the timeline's
+	 * halved; and the left, the ramp's index, is the timeline's at full. */
+	snurra_master_settings open;
+	open.limiter = false;
+	const std::vector<float> plain = rendered(open, QStringLiteral("set.flac"));
+	QCOMPARE(int64_t(plain.size() / 2), length);
+	double worst = 0;
+	for (size_t i = 0; i < plain.size(); i += 2) worst = std::max(worst, std::abs(double(plain[i]) - double(heard[i])));
+	qInfo("rendered %lld frames, the left worst %.3g from the timeline (a 24-bit step is %.3g)", qlonglong(length), worst, step);
+	QVERIFY(worst <= step);
+	snurra_master_settings half = open;
+	half.level = 0.5f;
+	const std::vector<float> quiet = rendered(half, QStringLiteral("half.flac"));
+	QCOMPARE(quiet.size(), plain.size());
+	/* Past the level's 10 ms easing, half of every sample. */
+	double off = 0;
+	for (size_t i = size_t(2 * RATE / 50); i < quiet.size(); ++i) off = std::max(off, std::abs(double(quiet[i]) - 0.5 * double(heard[i])));
+	QVERIFY2(off <= step, qPrintable(QString::number(off)));
+	/* As the room hears it, the limiter on: never past full scale, where
+	 * the timeline goes past it. */
+	const std::vector<float> limited = rendered(snurra_master_settings{}, QStringLiteral("limited.flac"));
+	float loudest = 0, timeline_loudest = 0;
+	for (float v : limited) loudest = std::max(loudest, std::abs(v));
+	for (float v : heard) timeline_loudest = std::max(timeline_loudest, std::abs(v));
+	qInfo("loudest: the timeline %.3f, the render %.3f", double(timeline_loudest), double(loudest));
+	QVERIFY(timeline_loudest > 1.05f);
+	QVERIFY(loudest <= 1.0f);
+
+	const QString stopped = dir.filePath(QStringLiteral("stopped.flac"));
+	QString why;
+	QVERIFY(!snurra_render_set(player, stopped, snurra_master_settings{}, RATE, [](double) { return false; }, &why));
+	QCOMPARE(why, QStringLiteral("stopped"));
+	QVERIFY(!QFileInfo::exists(stopped));
+
+	/* A window's set is its tiles' states: the same two tracks added to a
+	 * window render as the player they make. */
+	snurra_node node;
+	for (const snurra_tile_state &one : player) node.add_tile(one);
+	const std::vector<snurra_tile_state> set = node.set_states();
+	QCOMPARE(int(set.size()), 2);
+	const QString window = dir.filePath(QStringLiteral("window.flac"));
+	QVERIFY(snurra_render_set(set, window, open, RATE, nullptr, &why));
+	std::unique_ptr<snurra_source> made = snurra_open_source(window, RATE, 0);
+	QVERIFY(made);
+	QCOMPARE(made->length(), snurra_open_timeline(set, RATE)->length());
+	QCOMPARE(made->length(), length);
+
+	/* And the window's own "Render the set to FLAC...", the file given
+	 * rather than asked: the set rendered on its thread, the progress
+	 * shown, then gone. */
+	const QString chosen = dir.filePath(QStringLiteral("chosen.flac"));
+	node.render_set(chosen);
+	QVERIFY(node.findChild<QProgressDialog *>());
+	QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(chosen) && !node.findChild<QProgressDialog *>(), 20000);
+	std::unique_ptr<snurra_source> by_menu = snurra_open_source(chosen, RATE, 0);
+	QVERIFY(by_menu);
+	QCOMPARE(by_menu->length(), length);
 }
 
 /*

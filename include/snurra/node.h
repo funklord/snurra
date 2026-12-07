@@ -84,6 +84,14 @@ public:
 	 * opens the decks and takes it whole onto deck A, unfolded across
 	 * them, gapless; this window then goes. Empty, the decks just open. */
 	void open_decks();
+	/* The set this window plays, as its tiles' states: what a render of
+	 * it reads (render.h). */
+	std::vector<snurra_tile_state> set_states() const;
+	/* "Render the set to FLAC...": a file chosen, the set rendered on a
+	 * thread of its own through this window's master, a progress that
+	 * can stop it (project.md sec 3, the holder, 2026-12-07). Given a
+	 * path, that file, without asking. */
+	void render_set(const QString &to = QString());
 
 	/* A view of the player the deck view at `decks` plays (project.md sec
 	 * 3f: both views open at once): its tracks as this window's tiles,

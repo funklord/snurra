@@ -142,16 +142,30 @@ and everything above it knows nothing of SFTP or fuzznet.
   where the variable is set. Dark, set by `SNURRA_THEME`, since an
   offscreen run has no desktop to follow.
 
-- **Recording or exporting a mix -- the holder's (asked 2026-12-07).**
-  Every DJ program records its master output to a file, and a set
-  prepared in the player view could be rendered to one faster than it
-  plays; snurra does neither, so a mix made in it cannot be shared as a
-  file. Sec 3a sets recording beside broadcasting as "each a decision of
-  its own, not a default", so it waits for the holder. Best guess:
-  render a player's set to FLAC from its timeline (the timeline is
-  already a source, sec 3f step 2), and record the deck view's master
-  to a file while a button is on; a few hundred lines, through FFmpeg's
-  encoder already linked. Blocks only itself.
+- ~~Recording or exporting a mix.~~ **Settled by the holder 2026-12-07,
+  "yes, render a player's set to FLAC", and built the same day.** A
+  window's right-click menu has "Render the set to FLAC...": its tiles'
+  states (`snurra_node::set_states`) read through the timeline source,
+  as a deck plays a whole player -- every track at its tempo, key, EQ,
+  level, envelope and level match, the trains crossing at their
+  overlaps -- then through the window's master section as it is set
+  (EQ, level, limiter), into 24-bit stereo FLAC at the engine's rate,
+  through FFmpeg's encoder (`snurra_render_set`, render.h), as fast as
+  it decodes, on a thread of its own with a progress that stops it; a
+  file stopped or failed is removed, and the window closing stops the
+  render and waits for it to. The master's processing moved into a
+  stage of its own (`snurra_master_stage`, engine.h) that the engine's
+  callback and a render each run, so a file is the set as the room
+  heard it. Recording the deck view's master live was the other half of
+  the question and was not asked for; not built. Tested in
+  `a_set_renders_to_flac_as_it_plays`: the ramp train rendered and read
+  back is the timeline's own samples to half a 24-bit step; at half
+  master level, half of them; with the limiter on, under full scale
+  where the timeline goes to 1.118; a stopped render leaves no file; a
+  window's tiles render as the player they make, and the window's own
+  render, given its file, shows its progress and makes it (with the
+  master left out of the render, it fails). Not dithered to 24 bits;
+  the menu's file dialog itself is Qt's and untested.
 
 - ~~The decoding and output backend.~~ **Settled 2026-11-12 by building
   it:** FFmpeg's libraries decode into snurra's own engine (sec 3a, 4),
