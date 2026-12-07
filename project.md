@@ -286,7 +286,12 @@ and everything above it knows nothing of SFTP or fuzznet.
       (2026-11-18), four runs at 20 % loss played the middle after 9.6,
       10.2, 10.9 and 11.7 s, the whole file there with it -- the 24 s
       silence gone. What is left is fuzznet's: a whole span resent for
-      one missing piece (its sec 1164). The pin needed `wire/status.c`,
+      one missing piece (its sec 1164). **And the rest, fuzznet 7901c44e
+      (inbox 20261202T0107Z, its sec 1601):** a fetch placed leaves in
+      turns of 4096 and said which it held only at a turn's end, so a
+      read saw nothing placed during one. Pinned at 38454f28
+      (2026-12-07), four runs at 20 % loss played the middle after 2.5,
+      6.4, 3.3 and 3.3 s, where the last pin's took 9.6 to 11.7. The pin needed `wire/status.c`,
       the generated `situ.c`, `status.c` and `files_local.c` beside
       `local/`; and the glob over `local/` is in the qmake stamp now, which
       a new `rpc_binary.c` had slipped past. fuzznet then renamed its
