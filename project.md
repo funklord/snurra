@@ -1707,7 +1707,14 @@ out it steps 0.197 against 0.027, and fails)
 strip's knob and a controller's turning deck A's, the strip following
 (`a_filter_is_turned_on_the_strip_or_a_controller`; without the
 control, it fails). Not yet: a filter in a player's own panel, and
-other effects.
+other effects. **The mixer owes its height now** (2026-12-07): it
+reported a minimum of nothing, to owe no width beside the decks and
+hide on a phone upright, so the deck view could be made 500 px tall
+with the strip's knobs drawn over their labels; it owes its height
+while shown, and the view asks some 700 (measured in Xvfb). Tiles
+loaded after the view is shown can still ask more than the window then
+has -- at the offscreen platform's own 720 px screen the strip still
+overlapped, so `make screenshots` gives it a 1600 x 1200 screen.
 
 **Hot cues, built 2026-12-07** -- the other thing every DJ program has
 and snurra lacked (Traktor's, rekordbox's, Mixxx's; 31 of the 132

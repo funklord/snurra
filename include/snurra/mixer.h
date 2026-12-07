@@ -90,7 +90,13 @@ public:
 
 protected:
 	bool eventFilter(QObject *watched, QEvent *event) override;
-	QSize minimumSizeHint() const override { return QSize(0, 0); }
+	/* No width owed, so the decks beside it keep theirs and a phone upright
+	 * hides it (eventFilter); but its height, while shown: owing none, the
+	 * deck view could be made 500 px tall with the strip's knobs drawn over
+	 * their labels; owing it, the view asks some 700 (measured in Xvfb,
+	 * 2026-12-07). Tiles loaded after the view is shown can still ask
+	 * more than the window then has. */
+	QSize minimumSizeHint() const override { return QSize(0, isHidden() ? 0 : QWidget::minimumSizeHint().height()); }
 
 private:
 	void refresh();

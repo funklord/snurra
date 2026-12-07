@@ -14,6 +14,7 @@ run's own, removed with it: the person's are never read or written.
 Bounded: each snurra is given 60 s and then killed.
 """
 
+import json
 import math
 import os
 import struct
@@ -65,14 +66,21 @@ def main(argv):
 		tune(second, 128, 49.0, 24)
 		runtime = os.path.join(scratch, "run")
 		os.mkdir(runtime, 0o700)
-		env = dict(os.environ, QT_QPA_PLATFORM="offscreen", SNURRA_CACHE=os.path.join(scratch, "cache"),
+		# A screen of 1600 x 1200: the offscreen platform's own is 720 px
+		# tall, under what the deck view needs, and squeezed its mixer.
+		screen = os.path.join(scratch, "screen.json")
+		with open(screen, "w") as f:
+			json.dump({"screens": [{"name": "shot", "x": 0, "y": 0, "width": 1600, "height": 1200,
+			                        "logicalDpiX": 96, "logicalDpiY": 96}]}, f)
+		env = dict(os.environ, QT_QPA_PLATFORM="offscreen:configfile=" + screen, SNURRA_CACHE=os.path.join(scratch, "cache"),
 		           XDG_CONFIG_HOME=os.path.join(scratch, "config"), XDG_CACHE_HOME=os.path.join(scratch, "cache"),
+		           XDG_DATA_HOME=os.path.join(scratch, "data"),
 		           XDG_RUNTIME_DIR=runtime, SNURRA_RUNTIME_DIR=runtime, HOME=scratch,
 		           SNURRA_THEME="dark", SNURRA_OUTPUT="null")
 		# The player with the two as a train, and the DJ player with one on
 		# each deck.
 		shots = [("player.png", ["--geometry", "720x260+0+0", first, second]),
-		         ("dj.png", ["--dj", "--geometry", "1100x640+0+0", first, second])]
+		         ("dj.png", ["--dj", "--geometry", "1100x760+0+0", first, second])]
 		for picture, arguments in shots:
 			target = os.path.join(out_dir, picture)
 			env["SNURRA_SCREENSHOT"] = target
