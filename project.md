@@ -129,6 +129,19 @@ and everything above it knows nothing of SFTP or fuzznet.
   `debian/copyright` says `License: UNDECIDED`, in the words beerssh's
   and hull's use.
 
+- **The README's pictures** (claude-guidelines, inbox 20261126T2151Z;
+  harmonization.md, *Show it*): `make screenshots` writes
+  `doc/screenshot/player.png` and `dj.png` from the current build --
+  `tool/screenshot.py` makes two demo tunes (kick, bass, chord, 124 and
+  128 BPM), runs snurra headless on them as a train and on the DJ
+  player's decks, with a cache, settings and runtime directory of its
+  own so nothing of the person's is read or shown, and snurra grabs its
+  largest window itself when `$SNURRA_SCREENSHOT` names a file (four
+  seconds in, for the waveforms). An offscreen platform has no screen for
+  anything outside to grab, hence the hook in `main`; it costs a timer only
+  where the variable is set. Dark, set by `SNURRA_THEME`, since an
+  offscreen run has no desktop to follow.
+
 - ~~The decoding and output backend.~~ **Settled 2026-11-12 by building
   it:** FFmpeg's libraries decode into snurra's own engine (sec 3a, 4),
   since `QMediaPlayer` cannot be a deck in a mixer and libmpv is not

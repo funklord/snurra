@@ -14,6 +14,7 @@
 #   make android    the player for Android (a Qt kit, NDK, SDK, JDK); and
 #                   android-install, -run, -log, -uninstall, -check from
 #                   tool/android.mk
+#   make screenshots  the README's pictures, into doc/screenshot/
 #   make style      the style gate: its own suite, whitespace, indentation, the docs
 #   make hooks      install the commit-msg hook
 #   make help       this list
@@ -232,6 +233,14 @@ install: $(BIN)
 # The files install wrote, by name, and the ones it replaced.
 uninstall:
 	rm -f $(INSTALLED) $(INSTALLED_BEFORE)
+
+# --- the README's pictures -----------------------------------------------------
+# Made from the current build on demo tunes made for it, headless, never by
+# hand (claude-guidelines' harmonization.md, *Show it*); overwritten when
+# what they show changes, committed under doc/screenshot/. Bounded inside
+# (60 s a picture) and here.
+screenshots: $(BIN)
+	timeout -k 10 300 python3 tool/screenshot.py $(BIN) doc/screenshot
 
 # --- the Debian package ------------------------------------------------------
 # dpkg-buildpackage driving debian/rules (claude-guidelines'
@@ -479,5 +488,5 @@ hooks:
 help:
 	@sed -n '/^# TARGETS/,/^#$$/p' $(firstword $(MAKEFILE_LIST)) | sed 's/^# \{0,1\}//'
 
-.PHONY: all deb deb-clean version-check man-check tests-build test test-estate-loss fuzznetd fuzznetd-faults check-mk install uninstall android android-staged-fresh android-ffmpeg-fresh style style-tool hooks help FORCE
+.PHONY: all screenshots deb deb-clean version-check man-check tests-build test test-estate-loss fuzznetd fuzznetd-faults check-mk install uninstall android android-staged-fresh android-ffmpeg-fresh style style-tool hooks help FORCE
 FORCE:

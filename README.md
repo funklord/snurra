@@ -11,6 +11,14 @@ file is a small tile that opens where it was clicked; tiles snap
 together into one window, and pull apart again, without a gap in the
 sound.
 
+![Two tunes played as a train in one snurra window: their waveforms side
+by side under a ruler of bars, the crossfade between them drawn as a
+curve, and the transport, level, tempo, key and EQ below](doc/screenshot/player.png)
+
+![The DJ player: two decks with their tempo, key and waveforms, a mixer
+strip of gain and EQ knobs between them, a crossfader, and the music
+browser listing each tune's BPM and key](doc/screenshot/dj.png)
+
 It is also a library. Programs that need to play something -- a terminal
 showing a file on an SSH host, a file-sharing tool playing what is still
 arriving -- link snurra rather than handing the file to another program.
@@ -59,6 +67,7 @@ libasound2-dev libxcb1-dev`.
     make install    # under /usr/local, or PREFIX
     make deb        # a Debian package, in build/deb
 
+    make screenshots  # the pictures above, from the current build
     make style      # the style gate
 
 ## Copyright

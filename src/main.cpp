@@ -218,6 +218,21 @@ int main(int argc, char *argv[]) {
 	for (int size : {16, 22, 32, 48, 64, 128}) compiled_in.addFile(QStringLiteral(":/icon/%1.png").arg(size), QSize(size, size));
 	QApplication::setWindowIcon(QIcon::fromTheme(QStringLiteral("se.vibes.snurra"), compiled_in));
 	quit_on_signals(app);
+	/* The README's picture (tool/screenshot.py, `make screenshots`): the
+	 * largest window shown, grabbed into the file $SNURRA_SCREENSHOT
+	 * names four seconds after start -- time for the waveforms to be
+	 * read -- and then the process ends, with 3 if nothing was written. */
+	const QString screenshot = qEnvironmentVariable("SNURRA_SCREENSHOT");
+	if (!screenshot.isEmpty()) {
+		QTimer::singleShot(4000, &app, [screenshot] {
+			QWidget *largest = nullptr;
+			for (QWidget *window : QApplication::topLevelWidgets()) {
+				const int area = window->width() * window->height();
+				if (window->isVisible() && (!largest || area > largest->width() * largest->height())) largest = window;
+			}
+			QCoreApplication::exit(largest && largest->grab().save(screenshot) ? 0 : 3);
+		});
+	}
 	/* "fuzznet:ROOT" opened from the user's node, in this process and in
 	 * every tile process it starts, each running this same main. */
 	snurra_estate_install(stdin_resolver);
