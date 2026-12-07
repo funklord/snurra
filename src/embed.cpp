@@ -3,6 +3,7 @@
 #include <QLocalServer>
 #include <QLocalSocket>
 #include <QProcess>
+#include <QMessageBox>
 #include <QTimer>
 #include <QUuid>
 #include <QHash>
@@ -34,6 +35,7 @@
 
 #include "snurra/beats.h"
 #include "snurra/clock.h"
+#include "snurra/render.h"
 #include "snurra/deck.h"
 #include "snurra/engine.h"
 #include "snurra/library.h"
@@ -543,6 +545,7 @@ public:
 	double light_value(const QString &control) const;
 	bool unfold(int deck);
 	bool fold();
+	std::vector<snurra_tile_state> set_now() const;
 	void to_window(int deck, const QPoint &at);
 	void end_score();
 	int64_t score_time(qint64 us) const;
@@ -830,18 +833,7 @@ void snurra_dj_private::handle(QLocalSocket *socket, const snurra_wire::message 
 		/* "player" presses: a window seeing the count rise comes forward. */
 		is.deck = raise_count;
 		if (score) {
-			std::vector<snurra_tile_state> now = score->states;
-			for (int deck = 0; deck < decks.size() && deck < int(score->on_deck.size()); ++deck) {
-				const int track = score->on_deck[size_t(deck)];
-				if (track < 0 || !decks[deck]->tile) continue;
-				const snurra_tile_state held = decks[deck]->tile->state();
-				snurra_tile_state &kept = now[size_t(track)];
-				kept.eq = held.eq;
-				kept.tempo = held.tempo;
-				kept.key_lock = held.key_lock;
-				kept.key_shift = held.key_shift;
-			}
-			for (snurra_tile_state &one : now) {
+			for (snurra_tile_state &one : set_now()) {
 				one.playing = false;
 				is.states << one;
 			}
@@ -1137,6 +1129,34 @@ bool snurra_dj_private::unfold(int deck) {
  * did. From there a pull out of the window takes the player whole, and
  * an empty window unpacks it into tiles again.
  */
+/* The unfolded player's tracks as they stand: what a hand has changed on
+ * a deck -- its EQ, tempo, key lock and key -- in the track it holds, as
+ * keep_moves would write it. None unfolded, none. */
+std::vector<snurra_tile_state> snurra_dj_private::set_now() const {
+	if (!score) return {};
+	std::vector<snurra_tile_state> now = score->states;
+	for (int deck = 0; deck < decks.size() && deck < int(score->on_deck.size()); ++deck) {
+		const int track = score->on_deck[size_t(deck)];
+		if (track < 0 || !decks[deck]->tile) continue;
+		const snurra_tile_state held = decks[deck]->tile->state();
+		snurra_tile_state &kept = now[size_t(track)];
+		kept.eq = held.eq;
+		kept.tempo = held.tempo;
+		kept.key_lock = held.key_lock;
+		kept.key_shift = held.key_shift;
+	}
+	return now;
+}
+
+bool snurra_dj::render_set(const QString &to) {
+	std::vector<snurra_tile_state> set = d->set_now();
+	if (set.empty()) return false;
+	for (snurra_tile_state &one : set) one.playing = false;
+	if (!d->engine) d->engine = shared_engine();
+	snurra_render_asked(this, set, d->engine->master_settings(), d->engine->rate(), QFileInfo(set.front().source).completeBaseName(), to);
+	return true;
+}
+
 bool snurra_dj_private::fold() {
 	if (!score || score->states.empty()) return false;
 	const int rate = engine->rate();
@@ -1781,6 +1801,20 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 		d->mixer->set_master_open(open);
 	});
 	fader->insertWidget(1, master);
+	/* The set these decks play, to a file (render.h): the player
+	 * unfolded here, as a window's "Render the set to FLAC...". */
+	QToolButton *render = new QToolButton(this);
+	render->setObjectName(QStringLiteral("snurra-render"));
+	render->setText(tr("render"));
+	render->setAutoRaise(true);
+	render->setAccessibleName(tr("Render the set to FLAC"));
+	render->setToolTip(tr("The player unfolded on these decks, as it plays, into one FLAC file"));
+	connect(render, &QToolButton::clicked, this, [this] {
+		if (!render_set())
+			QMessageBox::information(this, tr("Render the set to FLAC"),
+			                         tr("No player is on the decks: a set is rendered from a player, opened here from its window."));
+	});
+	fader->insertWidget(2, render);
 	column->addLayout(fader);
 	d->browser = new snurra_library(QString(), this);
 	d->browser->setWindowFlags(Qt::Widget);

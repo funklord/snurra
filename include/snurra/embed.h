@@ -169,6 +169,11 @@ public:
 	 * them. False where the deck holds no player, or one needing more than
 	 * four decks at once. A tune loaded by hand ends it. */
 	bool unfold(int deck);
+	/* The set these decks play -- the player unfolded on them, with what
+	 * a hand has changed on a deck in the track it holds -- rendered to a
+	 * FLAC file through their master (render.h): `to`, else asked. False,
+	 * with nothing done, where no player is unfolded. The decks' "render". */
+	bool render_set(const QString &to = QString());
 	/* (7) Whether a player handed onto a deck unfolds across the decks by
 	 * itself once it has faded in -- the default, one player or its decks
 	 * with no nesting on screen (sec 3f, 2026-11-24). Off, it stays on its

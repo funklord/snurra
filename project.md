@@ -165,7 +165,16 @@ and everything above it knows nothing of SFTP or fuzznet.
   window's tiles render as the player they make, and the window's own
   render, given its file, shows its progress and makes it (with the
   master left out of the render, it fails). Not dithered to 24 bits;
-  the menu's file dialog itself is Qt's and untested.
+  the menu's file dialog itself is Qt's and untested. **From the decks
+  too** (the same day; one set, shown as the player or as the decks): a
+  "render" button beside "player" and "MASTER" renders the player
+  unfolded there, as it stands -- what a hand has changed on a deck in
+  the track it holds, as a following window is told -- through the
+  decks' master; with no player unfolded it says so. The dialog, thread
+  and progress are one piece both views call (`snurra_render_asked`).
+  Tested in `the_decks_render_the_player_unfolded_on_them` (nothing to
+  render before; a player of two tones handed over and unfolded makes a
+  file as long as its own timeline).
 
 - ~~The decoding and output backend.~~ **Settled 2026-11-12 by building
   it:** FFmpeg's libraries decode into snurra's own engine (sec 3a, 4),

@@ -21,10 +21,6 @@
 #include <QToolButton>
 #include <QMenu>
 #include <QMessageBox>
-#include <QDir>
-#include <QFileDialog>
-#include <QProgressDialog>
-#include <QStandardPaths>
 #include <QScreen>
 #include <QGuiApplication>
 #include <QLocalServer>
@@ -38,9 +34,6 @@
 #include <QWindow>
 
 #include <algorithm>
-#include <atomic>
-#include <memory>
-#include <thread>
 
 #if SNURRA_XCB
 #include <xcb/xcb.h>
@@ -1791,56 +1784,8 @@ std::vector<snurra_tile_state> snurra_node::set_states() const {
 void snurra_node::render_set(const QString &to) {
 	const std::vector<snurra_tile_state> states = set_states();
 	if (states.empty()) return;
-	const QString first = m_tiles.first()->title();
-	const QString folder = QStandardPaths::writableLocation(QStandardPaths::MusicLocation);
-	const QString path = !to.isEmpty() ? to
-	                                   : QFileDialog::getSaveFileName(this, tr("Render the set to FLAC"),
-	                                                                  QDir(folder).filePath(QFileInfo(first).completeBaseName() + QStringLiteral(" (set).flac")),
-	                                                                  tr("FLAC (*.flac)"));
-	if (path.isEmpty()) return;
-	const snurra_master_settings master = m_engine ? m_engine->master_settings() : snurra_master_settings{};
-	const int rate = m_engine ? m_engine->rate() : 48000;
-	/* On a thread of its own, told the share done and whether to stop,
-	 * the dialog polling both: no call into the window from it. */
-	struct shared {
-		std::atomic<int> permille{ 0 };
-		std::atomic<bool> stop{ false };
-		std::atomic<bool> finished{ false };
-		bool made = false;
-		QString error;
-	};
-	auto run = std::make_shared<shared>();
-	QProgressDialog *dialog = new QProgressDialog(tr("Rendering %1").arg(QFileInfo(path).fileName()), tr("Stop"), 0, 1000, this);
-	dialog->setAttribute(Qt::WA_DeleteOnClose);
-	dialog->setWindowModality(Qt::WindowModal);
-	dialog->setMinimumDuration(0);
-	std::thread([run, states, path, master, rate] {
-		run->made = snurra_render_set(states, path, master, rate, [run](double done) {
-			run->permille.store(int(done * 1000));
-			return !run->stop.load();
-		}, &run->error);
-		run->finished.store(true, std::memory_order_release);
-	}).detach();
-	QTimer *poll = new QTimer(dialog);
-	connect(dialog, &QProgressDialog::canceled, dialog, [run] { run->stop.store(true); });
-	/* The window going -- the process ending with it -- stops the render
-	 * and waits for it to remove what it began: a block is some 0.1 s of
-	 * the set, so the wait is short. */
-	connect(dialog, &QObject::destroyed, [run] {
-		run->stop.store(true);
-		for (int waited = 0; !run->finished.load(std::memory_order_acquire) && waited < 5000; waited += 5)
-			std::this_thread::sleep_for(std::chrono::milliseconds(5));
-	});
-	connect(poll, &QTimer::timeout, this, [this, run, dialog, path] {
-		if (!run->finished.load(std::memory_order_acquire)) {
-			dialog->setValue(run->permille.load());
-			return;
-		}
-		dialog->close();
-		if (!run->made && run->error != QLatin1String("stopped"))
-			QMessageBox::warning(this, tr("Render the set to FLAC"), tr("%1 was not made: %2").arg(path, run->error));
-	});
-	poll->start(100);
+	snurra_render_asked(this, states, m_engine ? m_engine->master_settings() : snurra_master_settings{},
+	                    m_engine ? m_engine->rate() : 48000, QFileInfo(m_tiles.first()->title()).completeBaseName(), to);
 }
 
 void snurra_node::open_decks() {

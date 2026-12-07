@@ -58,6 +58,8 @@
 #include "snurra/midi.h"
 #include "snurra/tile_state.h"
 #include "snurra/timeline.h"
+#include "snurra/render.h"
+#include <QProgressDialog>
 #include "snurra/wire.h"
 #include "snurra/node.h"
 #include "snurra/beats.h"
@@ -119,6 +121,7 @@ private slots:
 	void the_waveforms_layout_is_kept_as_chosen();
 	void a_deck_is_scratched_on_its_waveform();
 	void a_jog_wheel_scratches_and_nudges();
+	void the_decks_render_the_player_unfolded_on_them();
 	void a_filter_is_turned_on_the_strip_or_a_controller();
 	void hot_cues_are_set_gone_to_and_kept();
 	void the_master_shapes_all_that_goes_out();
@@ -2944,6 +2947,56 @@ void embed_test::hot_cues_are_set_gone_to_and_kept() {
 	QVERIFY(tile);
 	QCOMPARE(tile->hot_cue_us(1), kept_second);
 	QCOMPARE(tile->hot_cue_us(0), -1);
+}
+
+/*
+ * The set rendered from the decks (render.h; one set, two views): with
+ * nothing unfolded there is nothing to render; a player of two tones
+ * handed over and unfolded, the decks' render makes a file as long as
+ * that player's own timeline.
+ */
+void embed_test::the_decks_render_the_player_unfolded_on_them() {
+	QTemporaryDir runtime;
+	qputenv("SNURRA_RUNTIME_DIR", runtime.path().toLocal8Bit());
+	auto no_runtime = qScopeGuard([] { qunsetenv("SNURRA_RUNTIME_DIR"); });
+	snurra_dj dj;
+	dj.show();
+	QVERIFY(dj.listen());
+	QTemporaryDir dir;
+	const QString path = dir.filePath(QStringLiteral("decks.flac"));
+	QVERIFY(!dj.render_set(path));
+	dj.set_unfold_on_arrival(false);
+	snurra_wire::message offer;
+	offer.type = snurra_wire::OFFER;
+	offer.token = QStringLiteral("by hand");
+	offer.deck = 0;
+	const qint64 now = snurra_clock_us();
+	std::vector<snurra_tile_state> player;
+	for (int i = 0; i < 2; ++i) {
+		snurra_tile_state tone;
+		tone.source = QStringLiteral("tone:%1").arg(330 + 110 * i);
+		tone.duration_us = 3000000;
+		tone.column = i;
+		tone.overlap_us = i == 1 ? 1000000 : -1;
+		tone.sampled_at_us = now;
+		offer.states << tone;
+		player.push_back(tone);
+	}
+	{
+		QLocalSocket giver;
+		giver.connectToServer(dj.socket_path());
+		QVERIFY(giver.waitForConnected(2000));
+		giver.write(snurra_wire::encode(offer));
+		giver.flush();
+		QTest::qWait(100);
+	}
+	QTRY_COMPARE_WITH_TIMEOUT(dj.loaded(0), QStringLiteral("2 tracks"), 3000);
+	QVERIFY(dj.unfold(0));
+	QVERIFY(dj.render_set(path));
+	QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(path) && !dj.findChild<QProgressDialog *>(), 20000);
+	std::unique_ptr<snurra_source> made = snurra_open_source(path, 48000, 0);
+	QVERIFY(made);
+	QCOMPARE(made->length(), snurra_open_timeline(player, 48000)->length());
 }
 
 /*
