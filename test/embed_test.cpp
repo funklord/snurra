@@ -118,6 +118,7 @@ private slots:
 	void the_decks_waveforms_scroll_stacked_above_them();
 	void the_waveforms_layout_is_kept_as_chosen();
 	void a_deck_is_scratched_on_its_waveform();
+	void a_jog_wheel_scratches_and_nudges();
 	void the_master_shapes_all_that_goes_out();
 	void the_master_section_opens_and_closes();
 	void the_players_master_opens_from_its_bar();
@@ -1729,6 +1730,7 @@ void embed_test::a_mixxx_mappings_plain_bindings_move_the_decks() {
    <control><group>[Channel1]</group><key>rate</key><status>0xB0</status><midino>0x09</midino><options><invert/></options></control>
    <control><group>[EqualizerRack1_[Channel1]_Effect1]</group><key>parameter1</key><status>0xB0</status><midino>16</midino></control>
    <control><group>[Channel1]</group><key>jog</key><status>0xB0</status><midino>0x20</midino><options><Script-Binding/></options></control>
+   <control><group>[Channel2]</group><key>jog</key><status>0xB1</status><midino>0x13</midino><options><spread64/></options></control>
    <control><group>[Channel1]</group><key>hotcue_1_activate</key><status>0x90</status><midino>0x01</midino><options><normal/></options></control>
   </controls>
   <outputs>
@@ -1746,11 +1748,14 @@ void embed_test::a_mixxx_mappings_plain_bindings_move_the_decks() {
 		bindings.bind(QStringLiteral("pads/ch2/cc7"), QStringLiteral("ch_2_tempo"), snurra_control_kind::absolute);
 		bindings.bind(QStringLiteral("*/ch16/cc1"), QStringLiteral("crossfader"), snurra_control_kind::absolute);
 		QStringList skipped;
-		QCOMPARE(bindings.import_mixxx(mapping, &skipped), 7);
+		QCOMPARE(bindings.import_mixxx(mapping, &skipped), 8);
 		QVERIFY(bindings.lines().contains(QStringLiteral("*/ch1/cc9 -> ch_1_tempo (absolute, inverted)")));
 		QVERIFY(skipped.contains(QStringLiteral("[Channel1] jog: a script's")));
 		QVERIFY(skipped.contains(QStringLiteral("[Channel1] hotcue_1_activate: snurra has no such control")));
 		QCOMPARE(skipped.size(), 2);
+		snurra_control_kind jog_kind = snurra_control_kind::absolute;
+		QCOMPARE(bindings.control_for(QStringLiteral("Test/ch2/cc19"), &jog_kind), QStringLiteral("ch_2_jog"));
+		QCOMPARE(jog_kind, snurra_control_kind::relative);
 		/* An earlier import's binding is gone, the learned one stays. */
 		QVERIFY(bindings.control_for(QStringLiteral("any/ch16/cc1")).isEmpty());
 		QCOMPARE(bindings.control_for(QStringLiteral("pads/ch2/cc7")), QStringLiteral("ch_2_tempo"));
@@ -2665,6 +2670,117 @@ void embed_test::a_deck_is_scratched_on_its_waveform() {
 	QTest::qWait(500);
 	const double on = double(tile->deck()->position_at(snurra_clock_us())) / rate;
 	QVERIFY2(on > back + 0.3, qPrintable(QStringLiteral("let go at %1, then %2").arg(back).arg(on)));
+}
+
+/*
+ * A controller's jog wheel (project.md sec 3f, c3 step 4), learned on deck
+ * A's waveform over a real ALSA port: its touch, a note, binds beside its
+ * turn, an encoder about 64, rather than in its place. A 4 s WAV playing
+ * some two seconds in: touched, the deck is held, and a turn back of 128
+ * ticks -- a whole turn, 1.8 s of the record -- takes it back; let go, it
+ * plays on. Untouched, a turn forward of 64 ticks nudges it 0.09 s ahead
+ * of where its clock would have it, played out over the next moments
+ * rather than jumped.
+ */
+void embed_test::a_jog_wheel_scratches_and_nudges() {
+	snd_seq_t *sender = nullptr;
+	if (snd_seq_open(&sender, "default", SND_SEQ_OPEN_OUTPUT, 0) < 0) QSKIP("no ALSA sequencer");
+	auto close_sender = qScopeGuard([sender] { snd_seq_close(sender); });
+	snd_seq_set_client_name(sender, "snurra test jog");
+	const int out = snd_seq_create_simple_port(sender, "jog", SND_SEQ_PORT_CAP_READ | SND_SEQ_PORT_CAP_NO_EXPORT,
+	                                           SND_SEQ_PORT_TYPE_MIDI_GENERIC);
+	QVERIFY(out >= 0);
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("controllers"));
+	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("controllers")); });
+	auto send = [sender, out](snd_seq_event_type_t type, int number, int value) {
+		snd_seq_event_t event;
+		snd_seq_ev_clear(&event);
+		snd_seq_ev_set_source(&event, out);
+		snd_seq_ev_set_subs(&event);
+		snd_seq_ev_set_direct(&event);
+		if (type == SND_SEQ_EVENT_CONTROLLER) snd_seq_ev_set_controller(&event, 0, number, value);
+		else if (type == SND_SEQ_EVENT_NOTEON) snd_seq_ev_set_noteon(&event, 0, number, value);
+		else snd_seq_ev_set_noteoff(&event, 0, number, 0);
+		snd_seq_event_output_direct(sender, &event);
+	};
+
+	QTemporaryDir dir;
+	const QString path = dir.filePath(QStringLiteral("jog.wav"));
+	{
+		QFile file(path);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav_of(4 * 48000, [](int i) { return (i / 2400) % 2 ? 12000 : 0; }));
+	}
+	snurra_dj dj;
+	dj.resize(1200, 900);
+	dj.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&dj));
+	snurra_media media;
+	media.path = path;
+	QVERIFY(dj.load(0, media));
+	QVERIFY(dj.take_controllers());
+	snurra_midi_in *in = dj.findChild<snurra_midi_in *>();
+	QVERIFY(in);
+	QVERIFY(snd_seq_connect_to(sender, out, in->client(), in->port()) >= 0);
+	QWidget *place = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"));
+	snurra_tile *tile = place->findChild<snurra_tile *>();
+	QVERIFY(tile);
+	QWidget *record = nullptr;
+	for (QWidget *widget : tile->findChildren<QWidget *>())
+		if (widget->accessibleName() == QLatin1String("Waveform")) record = widget;
+	QVERIFY(record && record->isVisible());
+	QCOMPARE(record->property("snurra_control").toString(), QStringLiteral("ch_1_jog"));
+
+	/* Learned: the touch, then the turn. */
+	const QString port = QStringLiteral("snurra test jog:jog/ch1/");
+	QTest::mousePress(record, Qt::LeftButton, Qt::AltModifier, record->rect().center());
+	send(SND_SEQ_EVENT_NOTEON, 54, 127);
+	send(SND_SEQ_EVENT_NOTEOFF, 54, 0);
+	QTest::qWait(50);
+	QTest::mouseRelease(record, Qt::LeftButton, Qt::AltModifier, record->rect().center());
+	QTest::mousePress(record, Qt::LeftButton, Qt::AltModifier, record->rect().center());
+	for (int i = 0; i < 12; ++i) {
+		send(SND_SEQ_EVENT_CONTROLLER, 16, i % 2 ? 65 : 66);
+		QTest::qWait(10);
+	}
+	QTest::mouseRelease(record, Qt::LeftButton, Qt::AltModifier, record->rect().center());
+	snurra_bindings kept;
+	kept.load();
+	QVERIFY2(kept.control_for(port + QStringLiteral("note54")) == QLatin1String("ch_1_jog_touch"),
+	         qPrintable(kept.lines().join(QLatin1Char('|'))));
+	snurra_control_kind kind = snurra_control_kind::absolute;
+	QVERIFY2(kept.control_for(port + QStringLiteral("cc16"), &kind) == QLatin1String("ch_1_jog"),
+	         qPrintable(kept.lines().join(QLatin1Char('|'))));
+	QCOMPARE(kind, snurra_control_kind::relative);
+
+	/* Learning turned the record a little; from where it is now. */
+	tile->set_playing(true);
+	QTest::qWait(2000);
+	snurra_deck *sound = tile->deck();
+	const int rate = sound->rate();
+	auto at = [sound, rate] { return double(sound->position_at(snurra_clock_us())) / rate; };
+	const double before = at();
+	QVERIFY2(before > 1.5, qPrintable(QString::number(before)));
+	send(SND_SEQ_EVENT_NOTEON, 54, 127);
+	QTRY_VERIFY_WITH_TIMEOUT(sound->held_by_hand(), 2000);
+	for (int i = 0; i < 128; ++i) send(SND_SEQ_EVENT_CONTROLLER, 16, 63);   /* one back, each */
+	QTest::qWait(400);
+	const double back = at();
+	QVERIFY2(std::abs(back - (before - 1.8)) < 0.15, qPrintable(QStringLiteral("held at %1, from %2").arg(back).arg(before)));
+	send(SND_SEQ_EVENT_NOTEOFF, 54, 0);
+	QTRY_VERIFY_WITH_TIMEOUT(!sound->held_by_hand(), 2000);
+	QTest::qWait(300);
+	QVERIFY2(at() > back + 0.15, qPrintable(QStringLiteral("let go at %1, then %2").arg(back).arg(at())));
+
+	/* Untouched and playing: a nudge, the hand never on it. */
+	const qint64 from_us = snurra_clock_us();
+	const double from = double(sound->position_at(from_us)) / rate;
+	for (int i = 0; i < 64; ++i) send(SND_SEQ_EVENT_CONTROLLER, 16, 65);
+	QTest::qWait(1500);
+	const qint64 to_us = snurra_clock_us();
+	const double ahead = double(sound->position_at(to_us)) / rate - from - double(to_us - from_us) / 1e6;
+	QVERIFY(!sound->held_by_hand());
+	QVERIFY2(std::abs(ahead - 0.09) < 0.02, qPrintable(QString::number(ahead)));
 }
 
 /*

@@ -308,6 +308,12 @@ public:
 	 * track in `fine_of`. */
 	std::unique_ptr<snurra_peaks> fine;
 	QString fine_of;
+	/* A controller's jog wheel (sec 3f, c3 step 4): touched, where the
+	 * hand has the record, a track frame; and the let-go of a turn made
+	 * without a touch. */
+	bool jog_touched = false;
+	double jog_hand = 0;
+	QTimer *jog_release = nullptr;
 
 protected:
 	void dragEnterEvent(QDragEnterEvent *event) override {
@@ -533,6 +539,7 @@ public:
 		if (controller) controller->name_widget(widget, name);
 	}
 	void apply(const QString &control, snurra_control_kind kind, const snurra_midi_event &event);
+	void jog(int deck, bool touch, bool off, int step);
 	double light_value(const QString &control) const;
 	bool unfold(int deck);
 	bool fold();
@@ -1913,6 +1920,10 @@ void snurra_dj_private::name_controls(int deck) {
 		else if (said == QLatin1String("EQ")) control_widget(widget, slot + QStringLiteral("eq"));
 		else if (said == QLatin1String("Key lock")) control_widget(widget, slot + QStringLiteral("key_lock"));
 		else if (said == QLatin1String("Play") || said == QLatin1String("Pause")) control_widget(widget, slot + QStringLiteral("play"));
+		/* The record itself: a jog wheel, its turn and, learned the same
+		 * way, its touch (snurra_controller names a button learned here
+		 * the jog's touch). */
+		else if (said == QLatin1String("Waveform")) control_widget(widget, slot + QStringLiteral("jog"));
 	}
 	/* The deck's own socket: a cue button on a controller is a plug with
 	 * a fixed place (sec 3f). */
@@ -1980,6 +1991,10 @@ void snurra_dj_private::apply(const QString &control, snurra_control_kind kind, 
 	const QString what = control.section(QLatin1Char('_'), 2);
 	snurra_tile *tile = deck >= 0 && deck < decks.size() ? decks[deck]->tile : nullptr;
 	if (!tile) return;
+	if (what == QLatin1String("jog") || what == QLatin1String("jog_touch")) {
+		jog(deck, what == QLatin1String("jog_touch"), off, relative ? step : 0);
+		return;
+	}
 	if (what == QLatin1String("listen")) {
 		if (off || listeners.empty()) return;
 		const int chosen = std::min(chosen_listener, int(listeners.size()) - 1);
@@ -2012,6 +2027,58 @@ void snurra_dj_private::apply(const QString &control, snurra_control_kind kind, 
 		}
 		tile->set_eq(db[0], db[1], db[2]);
 	}
+}
+
+/*
+ * A controller's jog wheel (project.md sec 3f, c3 step 4), as Mixxx's and
+ * Traktor's: touched, the hand is on the platter and a turn scratches --
+ * the deck held, the record moved with the wheel; untouched, a turn
+ * nudges a deck that plays (a bend, as a turntable's platter edge) and
+ * moves one that does not, held while it turns and let go a moment after
+ * the last tick. A tick is 1/128 of a turn, a turn 1.8 s of the record --
+ * a 33 1/3 record's -- as Mixxx's default for a wheel of 128 ticks.
+ */
+void snurra_dj_private::jog(int i, bool touch, bool off, int step) {
+	dj_deck *deck = i >= 0 && i < decks.size() ? decks[i] : nullptr;
+	snurra_tile *tile = deck ? deck->tile.data() : nullptr;
+	if (!tile) return;
+	snurra_deck *sound = tile->deck();
+	const double rate = std::max(1, sound->rate());
+	auto take_hold = [&] {
+		if (sound->held_by_hand()) return;
+		deck->jog_hand = double(sound->position_at(snurra_clock_us()));
+		sound->set_hand(deck->jog_hand);
+		sound->hold(true);
+	};
+	if (touch) {
+		deck->jog_touched = !off;
+		if (deck->jog_release) deck->jog_release->stop();
+		if (!off) take_hold();
+		else sound->hold(false);
+		return;
+	}
+	if (step == 0) return;
+	constexpr double SECONDS_A_TICK = 1.8 / 128;
+	const double frames = step * SECONDS_A_TICK * rate;
+	if (!deck->jog_touched && tile->playing()) {
+		/* A tenth of the record's move, played over the next moments:
+		 * a wheel given a push draws the beat ahead, not jumps it. */
+		sound->bend(int64_t(std::lround(frames / 10)));
+		return;
+	}
+	take_hold();
+	deck->jog_hand = std::max(0.0, deck->jog_hand + frames);
+	sound->set_hand(deck->jog_hand);
+	if (deck->jog_touched) return;
+	if (!deck->jog_release) {
+		deck->jog_release = new QTimer(deck);
+		deck->jog_release->setSingleShot(true);
+		deck->jog_release->setInterval(120);
+		QObject::connect(deck->jog_release, &QTimer::timeout, deck, [deck] {
+			if (deck->tile && !deck->jog_touched) deck->tile->deck()->hold(false);
+		});
+	}
+	deck->jog_release->start();
 }
 
 /*

@@ -1619,7 +1619,25 @@ gives its decks six seconds of history to scratch through
 tiles get none. Tested in `a_deck_is_scratched_on_its_waveform` (a WAV
 playing two seconds in, pressed and dragged a quarter of the lane right,
 held near its start; let go, playing on; with the decks given no history
-to hold by, it fails). Not yet: (4), a controller's jog wheel.
+to hold by, it fails). **Step (4) built 2026-12-07: a controller's jog
+wheel**, as Mixxx's and Traktor's behave. Learned on a deck's own
+waveform (`ch_N_jog`): an encoder moved there binds as the turn, and a
+note -- a touch-sensitive platter's touch -- binds beside it as
+`ch_N_jog_touch` rather than replacing it, the one place a learn names
+by what was moved. Touched, the deck is held and a turn moves the record
+with the wheel; untouched, a turn bends a playing deck (`bend`, a tenth
+of the record's move, played out over the next moments) and moves a
+paused one, held while it turns and let go 120 ms after the last tick.
+A tick is 1/128 of a turn and a turn 1.8 s of the record -- a 33 1/3
+record's, Mixxx's default for 128-tick wheels; a wheel of another count
+scratches faster or slower than its platter, a setting not yet offered.
+Tested over a real ALSA port (`a_jog_wheel_scratches_and_nudges`: both
+learned on deck A's waveform; touched, 128 ticks back take a playing WAV
+back 1.8 s and let go it plays on; untouched, 64 ticks ahead put it
+0.09 s ahead of its clock without a hold; without the touch's own name,
+or with the bend left out, it fails). A Mixxx mapping's plain `jog`
+(five of the mappings Mixxx 2.5 installs) imports as `ch_N_jog`, its
+nudge; a mapping's scratch is script, so a touch is learned.
 
 **(e) Where the master section goes -- the holder's, a proposal
 (2026-11-25).** The holder: "we need to decide where the master section

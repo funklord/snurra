@@ -272,6 +272,9 @@ static QString mixxx_control(const QString &group, const QString &key) {
 			{ QStringLiteral("beatsync"), QStringLiteral("sync") },
 			{ QStringLiteral("sync_enabled"), QStringLiteral("sync") },
 			{ QStringLiteral("keylock"), QStringLiteral("key_lock") },
+			/* A plain jog (five of Mixxx 2.5's mappings): its nudge and
+			 * its move of a paused deck; a scratch needs the touch. */
+			{ QStringLiteral("jog"), QStringLiteral("jog") },
 			{ QStringLiteral("filterLow"), QStringLiteral("eq_low") },
 			{ QStringLiteral("filterMid"), QStringLiteral("eq_mid") },
 			{ QStringLiteral("filterHigh"), QStringLiteral("eq_high") },
@@ -831,7 +834,11 @@ void snurra_controller::finish(bool final) {
 	if (found.state == snurra_midi_learn::verdict::waiting) return;
 	if (found.state == snurra_midi_learn::verdict::clear) {
 		/* Named for this player, unless it is the deck view's. */
-		const QString control = m_player.isEmpty() ? m_learning : m_player + QLatin1Char(':') + m_learning;
+		QString control = m_player.isEmpty() ? m_learning : m_player + QLatin1Char(':') + m_learning;
+		/* A jog wheel's touch is a button learned on the same record as
+		 * its turn, and bound beside it rather than in its place. */
+		if (control.endsWith(QLatin1String("_jog")) && found.kind == snurra_control_kind::button)
+			control += QStringLiteral("_touch");
 		m_bindings.load();   /* another player may have learned since */
 		m_bindings.bind(found.control, control, found.kind);
 		m_bindings.save();
