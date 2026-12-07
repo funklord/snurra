@@ -2278,7 +2278,6 @@ void snurra_tile::show_hot_cues() {
 			QFont font = m_pad[i]->font();
 			font.setBold(m_hot_cues[i] >= 0);
 			m_pad[i]->setFont(font);
-			m_pad[i]->setAutoRaise(m_hot_cues[i] < 0);
 		}
 	}
 	m_waveform->set_hot_cues(at);

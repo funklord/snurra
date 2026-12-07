@@ -73,7 +73,10 @@ void snurra_mixer::set_deck_count(int count) {
 		name->setAlignment(Qt::AlignHCenter);
 		name->setStyleSheet(QStringLiteral("color: %1;").arg(snurra_deck_waves::colour_of(deck).name()));
 		column->addWidget(name);
-		const int size = fontMetrics().height() * 2;
+		/* A knob a line and three quarters across: at two lines the strip's
+		 * five knobs and fader asked 373 px, and at 768 px a deck view
+		 * had none to spare for them (the audit, 2026-12-08). */
+		const int size = fontMetrics().height() * 7 / 4;
 		auto dial = [&](const QString &label, const QString &accessible, int from, int to) {
 			QLabel *text = new QLabel(label, one.box);
 			QFont small = text->font();
@@ -332,6 +335,10 @@ bool snurra_mixer::eventFilter(QObject *watched, QEvent *event) {
 		const bool room = static_cast<QResizeEvent *>(event)->size().width() >= needed;
 		if (room != !isHidden()) {
 			setVisible(room);
+			/* Its minimum height comes and goes with it (mixer.h): said, or
+			 * the deck view keeps the layout it made without it, and the
+			 * strip is squeezed under its knobs' height. */
+			updateGeometry();
 			if (on_shown) on_shown(room);
 		}
 	}

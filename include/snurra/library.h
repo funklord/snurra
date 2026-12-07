@@ -141,6 +141,7 @@ private:
 	QHash<QString, QStandardItem *> m_items;   /* by path: the name's item */
 	QDateTime m_marks_seen;                     /* the marks file's time when last read */
 	void show_marks_of(QStandardItem *name, const QHash<QString, QMap<QString, QString>> &all);
+	void set_status(const QString &text);   /* the line under the list, whole in its tooltip */
 };
 
 #endif

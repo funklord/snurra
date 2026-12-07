@@ -177,6 +177,9 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 	m_view->setModel(m_filter);
 	m_view->setRootIsDecorated(false);
 	m_view->setUniformRowHeights(true);
+	/* Three rows at least, not Qt's default: in the deck view the decks
+	 * above are what must not be squeezed, and the list gives way first. */
+	m_view->setMinimumHeight(fontMetrics().height() * 4);
 	m_view->setSelectionMode(QAbstractItemView::ExtendedSelection);
 	m_view->setSelectionBehavior(QAbstractItemView::SelectRows);
 	m_view->setEditTriggers(QAbstractItemView::NoEditTriggers);
@@ -206,14 +209,21 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 	m_view->header()->setSectionResizeMode(NAME, QHeaderView::Stretch);
 	for (int column : { ARTIST, BPM, KEY, FOLDER }) {
 		m_view->header()->setSectionResizeMode(column, QHeaderView::Interactive);
-		const int letters = column == BPM ? 4 : column == KEY ? 5 : 12;
+		/* A key is "12A Dbm": seven, or it was cut to "12A D...". */
+		const int letters = column == BPM ? 4 : column == KEY ? 7 : 12;
 		m_view->header()->resizeSection(column, fontMetrics().horizontalAdvance(QLatin1Char('M')) * letters);
 	}
 	fit_columns();
 	m_status = new QLabel(this);
-	/* Wrapped: a long folder's line otherwise set the window's least width,
-	 * wider than a phone (seen 2026-11-13). */
-	m_status->setWordWrap(true);
+	/* Owing no width: a long folder's line otherwise set the window's least
+	 * width, wider than a phone (seen 2026-11-13). Clipped rather than
+	 * wrapped, its whole text in the tooltip: a wrapped label is laid out
+	 * height for width, which put the whole deck view on Qt's
+	 * height-for-width path, where the browser kept its share while the
+	 * decks above went under their least height -- the mixer's knobs over
+	 * their labels at 768 px (the audit, 2026-12-08). */
+	m_status->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+	m_status->setMinimumWidth(1);
 	snurra_mute(m_status);
 
 	QHBoxLayout *top = new QHBoxLayout;
@@ -506,7 +516,7 @@ void snurra_library::identify(const QStringList &paths) {
 	m_identify->setEnabled(false);
 	m_prints_stop = false;
 	m_asking = int(paths.size());
-	m_status->setText(tr("Identifying %n tune(s) through AcoustID ...", nullptr, int(paths.size())));
+	set_status(tr("Identifying %n tune(s) through AcoustID ...", nullptr, int(paths.size())));
 	QPointer<snurra_library> self(this);
 	m_prints = std::thread([this, paths, self] {
 		for (const QString &path : paths) {
@@ -522,9 +532,9 @@ void snurra_library::identify(const QStringList &paths) {
 						tags.title = identity.title;
 						tags.artist = identity.artist;
 						self->tagged({ { path, tags } });
-						self->m_status->setText(tr("AcoustID: %1 -- %2").arg(identity.title, identity.artist));
+						self->set_status(tr("AcoustID: %1 -- %2").arg(identity.title, identity.artist));
 					} else {
-						self->m_status->setText(tr("%1: %2").arg(QFileInfo(path).fileName(), error));
+						self->set_status(tr("%1: %2").arg(QFileInfo(path).fileName(), error));
 					}
 					if (--self->m_asking <= 0) {
 						self->m_identifying = false;
@@ -626,6 +636,11 @@ void snurra_library::show_marks_of(QStandardItem *name, const QHash<QString, QMa
 	name->setData(check, Qt::DecorationRole);
 }
 
+void snurra_library::set_status(const QString &text) {
+	m_status->setText(text);
+	m_status->setToolTip(text);
+}
+
 void snurra_library::mark_played(const QStringList &paths, bool played) {
 	for (const QString &path : paths) {
 		if (played) snurra_mark_played(path);
@@ -667,11 +682,11 @@ void snurra_library::found(const QStringList &paths, bool last) {
 void snurra_library::say() {
 	const QString where = QDir::toNativeSeparators(m_folder);
 	if (m_scanning) {
-		m_status->setText(tr("Looking in %1 ... %2 so far").arg(where).arg(m_model->rowCount()));
+		set_status(tr("Looking in %1 ... %2 so far").arg(where).arg(m_model->rowCount()));
 	} else if (m_model->rowCount() == 0) {
-		m_status->setText(tr("No music in %1 -- choose another folder, or drop files on a snurra.").arg(where));
+		set_status(tr("No music in %1 -- choose another folder, or drop files on a snurra.").arg(where));
 	} else {
-		m_status->setText(tr("%1 of %2 in %3 -- double-click to play, drag out to place").arg(m_filter->rowCount())
+		set_status(tr("%1 of %2 in %3 -- double-click to play, drag out to place").arg(m_filter->rowCount())
 		                          .arg(m_model->rowCount())
 		                          .arg(where));
 	}

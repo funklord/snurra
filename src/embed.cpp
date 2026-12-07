@@ -241,13 +241,22 @@ public:
 		/* Its head, as Traktor's (sec 3f step 2): what plays, its tempo,
 		 * key and time left, play, cue and sync. */
 		head = new snurra_deck_head(name.isEmpty() ? 0 : name.at(0).toLatin1() - 'A', this);
+		/* Its own height and no more: a deck given more spread it into
+		 * gaps between the head's rows. */
+		head->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
 		column->addWidget(head);
+		/* What is rarely pressed, on one row under the head rather than a
+		 * line each (the audit, 2026-12-08: at 768 px the deck's own
+		 * controls were pushed off its bottom): the way out and back on
+		 * the left, the plug and the crossfader side on the right. */
+		QHBoxLayout *tools = new QHBoxLayout;
+		tools->setContentsMargins(0, 0, 0, 0);
+		column->addLayout(tools);
 		/* Its side of the crossfader: left, right or thru. */
 		side = new QToolButton(this);
 		side->setAccessibleName(QObject::tr("Crossfader side"));
 		side->setToolTip(QObject::tr("Which side of the crossfader this deck is on, or thru, out of its reach"));
 		side->setAutoRaise(true);
-		column->addWidget(side, 0, Qt::AlignRight);
 		/* The plug's socket here: a listener's headphones hear this deck. */
 		listen = new QToolButton(this);
 		listen->setText(QObject::tr("listen"));
@@ -256,21 +265,18 @@ public:
 		listen->setCheckable(true);
 		listen->setAutoRaise(true);
 		listen->hide();
-		column->addWidget(listen, 0, Qt::AlignRight);
 		/* A deck in a player unfolded: gather it back into one deck. */
 		fold = new QToolButton(this);
 		fold->setText(QObject::tr("Fold back into one deck"));
 		fold->setAccessibleName(fold->text());
 		fold->setAutoRaise(true);
 		fold->hide();
-		column->addWidget(fold, 0, Qt::AlignLeft);
 		/* A deck holding a whole player: spread it over the decks. */
 		unfold = new QToolButton(this);
 		unfold->setText(QObject::tr("Unfold across the decks"));
 		unfold->setAccessibleName(unfold->text());
 		unfold->setAutoRaise(true);
 		unfold->hide();
-		column->addWidget(unfold, 0, Qt::AlignLeft);
 		/* The way back (sec 3f): what the deck holds into a window of its
 		 * own -- an unfolded player gathered first. */
 		out = new QToolButton(this);
@@ -280,12 +286,19 @@ public:
 		out->setToolTip(QObject::tr("What this deck plays, into a player window of its own -- a player spread over the decks gathered first"));
 		out->setAutoRaise(true);
 		out->hide();
-		column->addWidget(out, 0, Qt::AlignLeft);
+		tools->addWidget(out);
+		tools->addWidget(fold);
+		tools->addWidget(unfold);
+		tools->addStretch(1);
+		tools->addWidget(listen);
+		tools->addWidget(side);
 		empty = new QLabel(QObject::tr("Deck %1 -- double-click a tune below, or drop one here").arg(name), this);
 		empty->setAlignment(Qt::AlignCenter);
 		empty->setWordWrap(true);
 		snurra_mute(empty);
 		column->addWidget(empty);
+		/* What height is left, under the deck's tile (`place`). */
+		column->addStretch(0);
 	}
 	std::function<void(const QString &path)> on_drop;
 	/* A tile of a window dropped here, as the drag carries it: its
@@ -1722,7 +1735,7 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 	};
 	column->addWidget(d->waves, 2);
 	d->grid = new QGridLayout;
-	column->addLayout(d->grid);
+	column->addLayout(d->grid, 1);
 	/* The mixer between the decks (sec 3f step 3): each strip the deck's
 	 * tile's own gain, EQ and fader, its cue the chosen headphones. */
 	d->mixer = new snurra_mixer(this);
@@ -1781,7 +1794,8 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 	player->setText(tr("player"));
 	player->setAccessibleName(tr("The player view"));
 	player->setToolTip(tr("The player these decks play, in its window: brought forward, or opened"));
-	player->setAutoRaise(true);
+	/* Framed: flat, the bar's words read as labels (the audit,
+	 * 2026-12-08). */
 	connect(player, &QToolButton::clicked, this, [this] { show_player(); });
 	fader->insertWidget(0, player);
 	/* The master section, opened and closed by hand (the holder,
@@ -1792,7 +1806,6 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 	master->setObjectName(QStringLiteral("snurra-master-toggle"));
 	master->setText(tr("MASTER"));
 	master->setCheckable(true);
-	master->setAutoRaise(true);
 	master->setAccessibleName(tr("The master section"));
 	master->setToolTip(tr("The master: level, EQ and limiter of all that is sent out, with a meter"));
 	connect(master, &QToolButton::toggled, this, [this](bool open) {
@@ -1806,7 +1819,6 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 	QToolButton *render = new QToolButton(this);
 	render->setObjectName(QStringLiteral("snurra-render"));
 	render->setText(tr("render"));
-	render->setAutoRaise(true);
 	render->setAccessibleName(tr("Render the set to FLAC"));
 	render->setToolTip(tr("The player unfolded on these decks, as it plays, into one FLAC file"));
 	connect(render, &QToolButton::clicked, this, [this] {
@@ -1904,7 +1916,9 @@ void snurra_dj_private::install(int deck, snurra_tile *tile, const QString &name
 #else
 	place->out->setVisible(server != nullptr);
 #endif
-	place->column->addWidget(tile);
+	/* The deck's spare height to its tile -- its waveform -- not to gaps
+	 * between the head's rows. */
+	place->column->insertWidget(place->column->count() - 1, tile, 1);
 	tile->show();
 	snurra_dj *dj = q;
 	QObject::connect(tile, &snurra_tile::failed, dj, [dj, name] {
@@ -2441,7 +2455,6 @@ bool snurra_dj::take_controllers() {
 	learn->setAccessibleName(tr("Learn controller bindings"));
 	learn->setToolTip(tr("On: press a control, then move the hardware control meant for it"));
 	learn->setCheckable(true);
-	learn->setAutoRaise(true);
 	if (QLayout *fader = d->crossfader->parentWidget()->layout())
 		if (QBoxLayout *column = qobject_cast<QBoxLayout *>(fader))
 			for (int i = 0; i < column->count(); ++i)

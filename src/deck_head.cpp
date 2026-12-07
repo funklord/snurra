@@ -130,7 +130,11 @@ void snurra_deck_head::set_tile(snurra_tile *tile) {
 		snurra_tags tags;
 		/* The file's own tags, once: a local file, never a stream. */
 		if (QFileInfo(source).isFile()) tags = snurra_read_tags(source);
-		m_title->setText(tags.title.isEmpty() ? tile->title() : tags.title);
+		/* A file's name without its ending, as the browser lists it. */
+		QString title = tags.title.isEmpty() ? tile->title() : tags.title;
+		if (tags.title.isEmpty() && QFileInfo(source).isFile() && title == QFileInfo(source).fileName())
+			title = QFileInfo(source).completeBaseName();
+		m_title->setText(title);
 		m_artist->setText(tags.artist);
 	}
 	for (QToolButton *one : { m_play, m_cue, m_sync }) one->setEnabled(tile != nullptr);

@@ -1845,6 +1845,39 @@ of its own. Built either way the rest of the master stands; the
 holder's word after trying the master section decides whether the line
 moves.
 
+**A usability walk, 2026-12-08** (the holder: "go through the UI to
+find gaps and issues with usability"): the deck view grabbed headless
+at 1600 x 1000, two and four decks, empty, and at a 1366 x 768 laptop's
+size, each looked at. Found and put right:
+- **At 768 px the mixer's knobs were drawn over their labels and a
+  deck's own controls cut off at its bottom** while the browser below
+  kept empty rows. The cause was not the space: the browser's status
+  line was a word-wrapped label, which puts a whole layout on Qt's
+  height-for-width path, and there the decks were given less than
+  their least height. It is clipped now, its text whole in its tooltip
+  (it owes no width, as the wrap was for: a phone's). With it the deck
+  row honours its least height; a strip knob is 1.75 lines rather than
+  2 (the strip asked 373 px, 338 now); the browser's list may shrink to
+  three rows before the decks do; the deck row shares spare height
+  rather than holding its full preference.
+- **A deck's head spread into gaps** and spent a line each on "Into a
+  window" and its crossfader side: those share one row under the head
+  now, the head keeps its own height, and spare height goes below the
+  deck's tile.
+- **The head showed the file's ending** ("Night Drive.wav") where the
+  browser shows "Night Drive": the ending is dropped where there is no
+  tag title.
+- **"player", "MASTER", "render" and "learn" read as labels**, flat:
+  framed as buttons now; and the hot cues' eight pads, flat until set,
+  read as a row of numbers: framed always, a set one bold.
+- **The Key column cut "12A Dbm" to "12A D..."**: seven letters wide.
+Noted, not changed: at 1600 x 1000 the channel faders are short, since
+the waveforms and the browser take the spare height first (Qt shares
+height below what each prefers by its own rule, and two attempts to
+weigh it toward the decks changed nothing measurable, so neither was
+kept); a deck's tile repeats the title the head shows; "key" and "in
+key" say little without their tooltips.
+
 **The holder's answers, 2026-11-25:** "1. where the master section goes
 is irrelevant at this point, just make it contain the controls we need,
 and make it open/close. 2. not readable maximized is the waveform not
