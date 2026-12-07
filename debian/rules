@@ -1,0 +1,33 @@
+#!/usr/bin/make -f
+#
+# The version comes from the VERSION file at the root; `make version-check`
+# gates debian/changelog against it. dh_shlibdeps computes Depends from the
+# linked binary, so no dependency list is kept by hand.
+
+%:
+	dh $@
+
+# The package is built in its own tree, DEB_BUILD_DIR (build-deb/ at the
+# root), so a package build and a plain one never rebuild each other's
+# objects, and a second `make deb` compiles nothing. Handed over in the
+# environment, not on make's command line, where it would reach the
+# Makefiles qmake writes as an override. dpkg's CPPFLAGS, CXXFLAGS and
+# LDFLAGS reach qmake through the Makefile, -O filtered out: the level is
+# snurra.pro's -Os (project.md sec 2).
+DEB_BUILD_DIR ?= build-deb
+BUILD_ENV = BUILD_DIR=$(DEB_BUILD_DIR) PREFIX=/usr
+
+override_dh_auto_build:
+	$(BUILD_ENV) $(MAKE)
+
+override_dh_auto_install:
+	$(BUILD_ENV) $(MAKE) install DESTDIR=$(CURDIR)/debian/snurra
+
+# The suite is not run while packaging: it wants a display, a real fuzznetd
+# and minutes, and `make test` is what gates this tree.
+override_dh_auto_test:
+
+# For dpkg-buildpackage run directly; `make deb` passes -nc and does not
+# clean. The package's own tree and nothing else: never the plain build.
+override_dh_auto_clean:
+	DEB_BUILD_DIR=$(DEB_BUILD_DIR) $(MAKE) deb-clean

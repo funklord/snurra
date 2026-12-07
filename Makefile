@@ -6,8 +6,11 @@
 #                   a real fuzznetd built from the vendored fuzznet
 #   make test-estate-loss  the estate's two hosts over a lossy link
 #   make check-mk   build the player from snurra.mk alone, and run the tests on it
-#   make install    the player, its desktop entry and its icons, under PREFIX
-#                   (/usr/local) and DESTDIR; make uninstall removes them
+#   make install    the player, its desktop entry, its icons and its manual
+#                   page, under PREFIX (/usr/local) and DESTDIR; make
+#                   uninstall removes them
+#   make deb        the Debian package, in $(DEB_DIR) (build/deb), built in
+#                   build-deb/; lintian must pass
 #   make android    the player for Android (a Qt kit, NDK, SDK, JDK); and
 #                   android-install, -run, -log, -uninstall, -check from
 #                   tool/android.mk
@@ -76,9 +79,32 @@ $(QTKIT_PROBE):
 	git submodule update --init --depth 1 qtkit
 	@test -f $@ || { echo "snurra: qtkit could not be fetched" >&2; exit 1; }
 
-$(BUILD_DIR)/Makefile: snurra.pro snurra.pri app/fuzznet.pri | $(FUZZNET_PROBE) $(QTKIT_PROBE)
+# What a build hands qmake from the environment, ADDED to what snurra.pro
+# says (claude-guidelines' debian-packaging): dh puts Debian's CPPFLAGS,
+# CFLAGS, CXXFLAGS and LDFLAGS there -- -g, the hardening, _FORTIFY_SOURCE,
+# relro -- and a Makefile qmake writes reads none of them. -O is filtered
+# out, the level being snurra.pro's -Os. Read from the environment in the
+# recipe, so no quote in a flag can end a shell string. A plain build has
+# none, and hands nothing. On make's command line a CXXFLAGS would replace
+# the generated Makefile's whole line, -fPIC and every -D, so it is refused.
+ifneq ($(filter command,$(origin CFLAGS) $(origin CXXFLAGS)),)
+$(error CFLAGS or CXXFLAGS on the command line would replace qmake's own; set it in the environment instead)
+endif
+export SNURRA_HANDED_CFLAGS := $(strip $(filter-out -O%,$(CPPFLAGS) $(CFLAGS)))
+export SNURRA_HANDED_CXXFLAGS := $(strip $(filter-out -O%,$(CPPFLAGS) $(CXXFLAGS)))
+export SNURRA_HANDED_LFLAGS := $(strip $(LDFLAGS))
+QMAKE_ARGS = CONFIG+=release $(QMAKE_DIRS) "QMAKE_CFLAGS+=$$SNURRA_HANDED_CFLAGS" \
+             "QMAKE_CXXFLAGS+=$$SNURRA_HANDED_CXXFLAGS" "QMAKE_LFLAGS+=$$SNURRA_HANDED_LFLAGS"
+# The handed flags are the stamp: an object depends on its sources, not on
+# the flags it was compiled with, so a change of them writes a new Makefile
+# and cleans, as a change of snurra.pro does. Written only when they change.
+$(BUILD_DIR)/flags.list: FORCE
+	@mkdir -p $(@D); printf '%s\n' "$$SNURRA_HANDED_CFLAGS" "$$SNURRA_HANDED_CXXFLAGS" "$$SNURRA_HANDED_LFLAGS" > $@.new
+	@if cmp -s $@.new $@; then rm -f $@.new; else mv $@.new $@; fi
+
+$(BUILD_DIR)/Makefile: snurra.pro snurra.pri app/fuzznet.pri $(BUILD_DIR)/flags.list | $(FUZZNET_PROBE) $(QTKIT_PROBE)
 	mkdir -p $(BUILD_DIR)
-	cd $(BUILD_DIR) && $(QMAKE) $(CURDIR)/snurra.pro CONFIG+=release $(QMAKE_DIRS)
+	cd $(BUILD_DIR) && $(QMAKE) $(CURDIR)/snurra.pro $(QMAKE_ARGS)
 	@# qmake's rules depend on sources alone, so a change to the flags,
 	@# defines or libraries -- snurra.pri's, say -- left objects and the
 	@# binary built the old way standing (measured 2026-11-12: Qt
@@ -106,7 +132,7 @@ GLOBBED_SOURCES = $(sort $(wildcard $(FUZZNET_DIR)/local/*.c))
 	@mkdir -p $(@D); { grep -H '^#include "' $(INCLUDE_SOURCES); printf '%s\n' $(GLOBBED_SOURCES) $(QMAKE_DIRS); } > $@.new || true
 	@if cmp -s $@.new $@; then rm -f $@.new; else mv $@.new $@; fi
 $(BUILD_DIR)/qmake.stamp: $(BUILD_DIR)/includes.list $(BUILD_DIR)/Makefile
-	cd $(BUILD_DIR) && $(QMAKE) $(CURDIR)/snurra.pro CONFIG+=release $(QMAKE_DIRS)
+	cd $(BUILD_DIR) && $(QMAKE) $(CURDIR)/snurra.pro $(QMAKE_ARGS)
 	touch $@
 
 $(BIN): $(BUILD_DIR)/Makefile $(BUILD_DIR)/qmake.stamp FORCE
@@ -157,7 +183,7 @@ fuzznetd-faults: $(MONOCYPHER_PROBE) FORCE | $(FUZZNET_PROBE)
 test-estate-loss: tests-build fuzznetd-faults
 	timeout -k 10 1000 python3 test/estate_two_hosts.py $(FUZZNETD_FAULTS) ./$(TEST_BIN) --loss 20
 
-test: $(BIN) tests-build fuzznetd
+test: $(BIN) tests-build fuzznetd man-check
 	@[ -x $(TEST_BIN) ] || { echo "test: no test binary at $(TEST_BIN)" >&2; exit 1; }
 	@[ -x $(FUZZNETD) ] || { echo "test: no fuzznetd at $(FUZZNETD)" >&2; exit 1; }
 	SNURRA_FUZZNETD=$(FUZZNETD) timeout -k 10 $(TEST_TIMEOUT) ./$(TEST_BIN)
@@ -179,7 +205,8 @@ ID = se.vibes.snurra
 ICON_SIZES = 16 22 32 48 64 128
 APPS = $(DESTDIR)$(PREFIX)/share/applications
 HICOLOR = $(DESTDIR)$(PREFIX)/share/icons/hicolor
-INSTALLED = $(DESTDIR)$(PREFIX)/bin/snurra $(APPS)/$(ID).desktop $(HICOLOR)/scalable/apps/$(ID).svg \
+MAN1 = $(DESTDIR)$(PREFIX)/share/man/man1
+INSTALLED = $(DESTDIR)$(PREFIX)/bin/snurra $(MAN1)/snurra.1 $(APPS)/$(ID).desktop $(HICOLOR)/scalable/apps/$(ID).svg \
             $(foreach n,$(ICON_SIZES),$(HICOLOR)/$(n)x$(n)/apps/$(ID).png)
 # What an install before 2026-11-25 wrote, under the name the id replaced:
 # removed on install too, so a menu does not show snurra twice.
@@ -187,6 +214,7 @@ INSTALLED_BEFORE = $(APPS)/snurra.desktop $(HICOLOR)/scalable/apps/snurra.svg
 
 install: $(BIN)
 	install -D -m 0755 $(BIN) $(DESTDIR)$(PREFIX)/bin/snurra
+	install -D -m 0644 packaging/snurra.1 $(MAN1)/snurra.1
 	install -D -m 0644 packaging/$(ID).desktop $(APPS)/$(ID).desktop
 	install -D -m 0644 packaging/$(ID).svg $(HICOLOR)/scalable/apps/$(ID).svg
 	for n in $(ICON_SIZES); do \
@@ -204,6 +232,66 @@ install: $(BIN)
 # The files install wrote, by name, and the ones it replaced.
 uninstall:
 	rm -f $(INSTALLED) $(INSTALLED_BEFORE)
+
+# --- the Debian package ------------------------------------------------------
+# dpkg-buildpackage driving debian/rules (claude-guidelines'
+# debian-packaging), the package collected into DEB_DIR. -nc, so the build
+# is not cleaned first and make decides what is stale, in the package's own
+# tree (DEB_BUILD_DIR): a second `make deb` compiles nothing. The stamp goes
+# because with it dh skips the whole build sequence and packages what was
+# there; debian/.debhelper because dh_strip collects every build's debug
+# file there and only the skipped clean emptied it. `make deb-clean deb` is
+# the package from clean.
+DEB_DIR ?= $(BUILD_DIR)/deb
+DEB_BUILD_DIR ?= build-deb
+DEB_FILES = ../snurra_$(VERSION)_*.deb ../snurra-dbgsym_$(VERSION)_*.deb \
+            ../snurra_$(VERSION)_*.buildinfo ../snurra_$(VERSION)_*.changes
+
+deb: version-check
+	@test -n "$(DEB_DIR)" || { echo "deb: DEB_DIR is empty, refusing" >&2; exit 1; }
+	rm -f debian/debhelper-build-stamp
+	rm -rf debian/.debhelper
+	DEB_BUILD_DIR=$(DEB_BUILD_DIR) dpkg-buildpackage -b -us -uc -nc
+	@mkdir -p $(DEB_DIR)
+	@for f in $(DEB_FILES); do [ -e "$$f" ] && mv -f "$$f" $(DEB_DIR)/ || true; done
+	@ls -1 $(DEB_DIR)/*.deb
+	@# Any lintian error or warning fails the target; an override goes in
+	@# debian/snurra.lintian-overrides with its reason. Its absence is said.
+	@if command -v lintian >/dev/null; then \
+		lintian --fail-on error,warning $(DEB_DIR)/snurra_$(VERSION)_*.deb || exit 1; \
+		echo "deb: lintian clean"; \
+	else \
+		echo "deb: lintian is not installed, so the package was NOT checked"; \
+	fi
+
+# The package build's tree, by name, and nothing else: what a bare
+# dpkg-buildpackage cleans with (debian/rules), never the plain build.
+deb-clean:
+	@case "$(DEB_BUILD_DIR)" in ""|/*|*..*) echo "deb-clean: unsafe DEB_BUILD_DIR '$(DEB_BUILD_DIR)'" >&2; exit 1;; esac
+	rm -rf $(DEB_BUILD_DIR)
+
+# VERSION is the one place the version lives; the changelog must agree.
+version-check:
+	@file=$$(cat VERSION 2>/dev/null); \
+	changelog=$$(dpkg-parsechangelog -SVersion 2>/dev/null || sed -n '1s/^[^(]*(\([^)]*\)).*/\1/p' debian/changelog); \
+	if [ -z "$$file" ] || [ -z "$$changelog" ]; then \
+		echo "version-check: nothing to compare (VERSION '$$file', debian/changelog '$$changelog')" >&2; exit 1; \
+	fi; \
+	if [ "$$file" != "$$changelog" ]; then \
+		echo "version-check: VERSION says $$file, debian/changelog $$changelog: add a changelog entry" >&2; exit 1; \
+	fi; \
+	echo "version-check: $$file, in step"
+
+# The manual page is written by hand, so it is held to the program: every
+# long option --help names must be in it, and nothing it names may be gone.
+man-check: $(BIN)
+	@help=$$(QT_QPA_PLATFORM=offscreen timeout 20 ./$(BIN) --help | grep -o -- '--[a-z][a-z-]*' | sort -u); \
+	page=$$(sed 's/\\-/-/g' packaging/snurra.1 | grep -o -- '--[a-z][a-z-]*' | sort -u); \
+	[ -n "$$help" ] || { echo "man-check: --help named no option" >&2; exit 1; }; \
+	missing=; for o in $$help; do echo "$$page" | grep -qxF -- "$$o" || missing="$$missing $$o"; done; \
+	extra=; for o in $$page; do echo "$$help" | grep -qxF -- "$$o" || extra="$$extra $$o"; done; \
+	[ -z "$$missing$$extra" ] || { echo "man-check: snurra.1 lacks [$$missing], names gone [$$extra]" >&2; exit 1; }; \
+	echo "man-check: $$(echo "$$help" | wc -l) options, all in snurra.1"
 
 # --- Android -----------------------------------------------------------------
 # The player on Android, as BeerSSH's tile will first run (project.md sec
@@ -391,5 +479,5 @@ hooks:
 help:
 	@sed -n '/^# TARGETS/,/^#$$/p' $(firstword $(MAKEFILE_LIST)) | sed 's/^# \{0,1\}//'
 
-.PHONY: all tests-build test test-estate-loss fuzznetd fuzznetd-faults check-mk install uninstall android android-staged-fresh android-ffmpeg-fresh style style-tool hooks help FORCE
+.PHONY: all deb deb-clean version-check man-check tests-build test test-estate-loss fuzznetd fuzznetd-faults check-mk install uninstall android android-staged-fresh android-ffmpeg-fresh style style-tool hooks help FORCE
 FORCE:

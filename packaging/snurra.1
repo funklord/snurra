@@ -1,0 +1,137 @@
+.\" snurra's manual page, written by hand. `make man-check` (part of
+.\" `make test`) holds it to the program: every long option --help names
+.\" must be here, and no option here may be gone from --help.
+.TH SNURRA 1 2026-12-07 "snurra" "User Commands"
+.SH NAME
+snurra \- a tiny media player that mixes
+.SH SYNOPSIS
+.B snurra
+[\fIoptions\fR] [\fIfile\fR...]
+.SH DESCRIPTION
+.B snurra
+plays sound and video. A file opens as a tile, where it was clicked;
+several files play as a train, one after the next; tiles side by side
+are mixed, with a crossfade from one to the next. With
+.B \-\-dj
+it opens as a DJ player instead, with two or four decks, a mixer
+between them and the music under them.
+.PP
+A \fIfile\fR may be a path, a URL FFmpeg can open, or a name with a
+scheme of snurra's own, such as \fBfuzznet:\fIROOT\fR for a file in the
+user's fuzznet estate.
+.PP
+Options follow mplayer's names where they do the same thing, with one
+dash or two.
+.SH OPTIONS
+.SS Playing
+.TP
+.BI \-\-ss " time" "\fR, \fP" \-\-start " time"
+Start there: seconds, m:ss or h:mm:ss.
+.TP
+.BI \-\-endpos " time"
+Stop this long after the start (after \fB\-\-ss\fR), and end.
+.TP
+.BR \-\-nosound ", " \-\-mute
+Start muted.
+.TP
+.B \-\-novideo
+Keep the picture closed.
+.TP
+.BI \-\-volume " per-cent"
+The level, 0 to 100.
+.TP
+.BI \-\-speed " factor"
+The speed, 0.25 to 4.
+.TP
+.B \-\-paused
+Open without playing.
+.TP
+.BI \-\-playlist " file"
+Play the files a playlist names (.m3u, .pls), as a train.
+.TP
+.BI \-\-loop " times"
+Play it all this many times; 0 for ever.
+.TP
+.B \-\-shuffle
+Play the files in a random order.
+.TP
+.BR \-\-audiofile ", " \-\-audio\-file " \fIfile\fR"
+The sound, from a file or URL of its own beside the picture's.
+.TP
+.BI \-\-sub " file"
+Subtitle files, comma-separated, before those beside the file.
+.TP
+.BI \-\-chapters\-file " file"
+A tracklist for the first file, in FFmpeg's metadata format, as
+chapters.
+.TP
+.BI \-\-output " spec"
+Where to play: \fBalsa:\fIdevice\fR, \fBaaudio\fR[\fB:exclusive\fR],
+\fBqt\fR, or \fBnull\fR.
+.SS The window
+.TP
+.BR \-\-fs ", " \-\-full\-screen
+Show the picture full screen.
+.TP
+.B \-\-ontop
+Keep the window above others.
+.TP
+.BI \-\-geometry " place"
+Where the window opens: +x+y, x:y, or WxH+x+y.
+.TP
+.BI \-\-layout " look"
+The look: \fBdrawers\fR (the normal one, where the window system can),
+or \fBsquare\fR.
+.SS The DJ player
+.TP
+.B \-\-dj
+Open the DJ player: two decks, a crossfader and the music under them.
+.TP
+.BI \-\-decks " count"
+The DJ player's decks: 2 or 4.
+.TP
+.BI \-\-listen " spec"
+Headphones for the DJ player, on this output (as \fB\-\-output\fR):
+each deck's \(lqlisten\(rq plugs them in there.
+.TP
+.BI \-\-name " player"
+This player's name for controllers, as an emergency mix's: its play
+and stop on buttons of their own.
+.TP
+.BI \-\-import\-mapping " file"
+Bind a controller as a Mixxx mapping (.midi.xml) does, its plain
+bindings only.
+.TP
+.BI \-\-follow " socket"
+Show the player a deck view plays, following it.
+.SS Between snurra's own processes
+These are given by one snurra to another when a tile moves between
+windows; they are not meant to be typed.
+.TP
+.BI \-\-adopt " socket"
+Take a tile from this socket.
+.TP
+.BI \-\-token " token"
+The handover's token.
+.TP
+.BI \-\-index " n"
+Which tile.
+.TP
+.BI \-\-at " x,y"
+Where, as x,y.
+.SS Other
+.TP
+.BR \-h ", " \-\-help
+Show the options.
+.TP
+.B \-\-help\-all
+Show the options, with Qt's own.
+.TP
+.B \-\-version
+Say which snurra this is, and whose.
+.SH FILES
+.TP
+.I ~/.cache/snurra/beats.ini
+Each file's beat grid and key, once analysed.
+.SH SEE ALSO
+.BR mplayer (1)

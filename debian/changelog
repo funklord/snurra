@@ -1,0 +1,7 @@
+snurra (0.1.0) unstable; urgency=medium
+
+  * Initial packaging through debhelper. The version comes from the
+    VERSION file at the root; `make version-check` fails the build when
+    this changelog disagrees with it.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Mon, 07 Dec 2026 17:30:50 +0000

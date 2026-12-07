@@ -1,0 +1,20 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: snurra
+Source: local
+
+Files: *
+Copyright: 2026 Nabeel Sowan <nabeel@vibes.se>
+License: UNDECIDED
+ No licence is declared for this source tree, and that is deliberate rather
+ than an oversight: the copyright holder is developing this unlicensed until
+ it is complete, and will settle the terms then. Under copyright law the
+ default in that situation is that no rights are granted, so packages built
+ from this tree are for local use and are not distributable as they stand.
+ .
+ Do not add any licence here to satisfy a lint warning or to match a
+ sibling project.
+
+Files: fuzznet/* qtkit/* monocypher/*
+Copyright: their respective authors
+License: see each subdirectory
+ Vendored as git submodules, each under the terms its own tree states.

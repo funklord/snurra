@@ -1,0 +1,19 @@
+Source: snurra
+Section: sound
+Priority: optional
+Maintainer: Nabeel Sowan <nabeel@vibes.se>
+Build-Depends: debhelper-compat (= 13), qt6-base-dev, qt6-base-dev-tools,
+               qt6-multimedia-dev, libavformat-dev, libavcodec-dev,
+               libswresample-dev, libavutil-dev, libasound2-dev,
+               libxcb1-dev, pkgconf, git
+Rules-Requires-Root: no
+
+Package: snurra
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: tiny media player that mixes
+ A small graphical player for sound and video: a file opens as a tile
+ where it was clicked, several play as a train one after the next, and
+ tiles side by side are mixed, with a crossfade between them. The same
+ player opens as a DJ player with two or four decks, a mixer between
+ them, beat grids and key lock, and MIDI controllers.

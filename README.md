@@ -56,6 +56,9 @@ libasound2-dev libxcb1-dev`.
 
     make test       # every suite: timing, codecs, the deck, video, beats (some need ffmpeg)
 
+    make install    # under /usr/local, or PREFIX
+    make deb        # a Debian package, in build/deb
+
     make style      # the style gate
 
 ## Copyright

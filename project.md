@@ -107,19 +107,27 @@ and everything above it knows nothing of SFTP or fuzznet.
 
 ## 3. Open -- the holder's, or to settle with the first code
 
-- **`make deb` -- missing, to build next** (the holder, 2026-11-25:
-  "snurra has no make deb? aren't you following guidelines?"). snurra
-  installs with `make install` (PREFIX, DESTDIR, the desktop entry
-  `se.vibes.snurra` and its icons, 7764565) but builds no package. Do it
-  by the `debian-packaging` skill: which tool to drive, what DESTDIR must
-  carry, and the package landing in `DEB_DIR`, defaulting to
-  `$(BUILD_DIR)/deb` (harmonization.md's inventory). The package holds
-  `/usr/bin/snurra`, the `.desktop` and the SVG and six PNGs, and leaves
-  the icon cache and desktop database to dpkg's triggers (no postinst);
-  its dependencies are the FFmpeg, ALSA, xcb and Qt 6 Widgets, Network
-  and DBus libraries the player links. Missed until now because no run
-  checked the inventory's rows against this tree; noted at the weekly
-  stop (98 %).
+- ~~`make deb` -- missing.~~ **Built 2026-12-07** (the holder,
+  2026-11-25: "snurra has no make deb? aren't you following
+  guidelines?"), by the `debian-packaging` skill: `dpkg-buildpackage -b
+  -us -uc -nc` driving a `dh` `debian/rules`, the package collected into
+  `DEB_DIR` (`build/deb`) and lintian run on it, any error or warning
+  failing the target. Built in its own tree, `build-deb/`, so `make` and
+  `make deb` never rebuild each other's objects; `deb-clean` removes that
+  tree and nothing else, and is what a bare `dpkg-buildpackage` cleans
+  with. dpkg's `CPPFLAGS`, `CFLAGS`, `CXXFLAGS` and `LDFLAGS` reach qmake
+  added to snurra.pro's (`QMAKE_CXXFLAGS+=` and the rest, `-O` filtered
+  out so `-Os` stays), and are a stamp, `flags.list`: a change of them
+  writes a new Makefile and cleans, as a change of snurra.pro does. The
+  package holds `/usr/bin/snurra`, its manual page, the `.desktop` and the
+  SVG and six PNGs; the icon cache and desktop database are dpkg's
+  triggers' (no postinst), Depends is `dh_shlibdeps`'. The suite is not
+  run by the package build (a display, a node, minutes). **The manual
+  page** (`packaging/snurra.1`) is written by hand, as fmake's is, and
+  held to the program by `make man-check`, part of `make test`: every long
+  option `--help` names must be in it, and none it names may be gone.
+  `debian/copyright` says `License: UNDECIDED`, in the words beerssh's
+  and hull's use.
 
 - ~~The decoding and output backend.~~ **Settled 2026-11-12 by building
   it:** FFmpeg's libraries decode into snurra's own engine (sec 3a, 4),

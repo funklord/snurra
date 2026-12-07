@@ -5,3 +5,10 @@
 __pycache__/
 /.claude/go.md
 .qmake.stash
+/build-deb/
+/debian/snurra/
+/debian/.debhelper/
+/debian/files
+/debian/*.substvars
+/debian/*.debhelper.log
+/debian/debhelper-build-stamp
