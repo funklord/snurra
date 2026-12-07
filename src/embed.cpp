@@ -1961,6 +1961,9 @@ double snurra_dj_private::light_value(const QString &control) const {
 	if (!tile) return 0;
 	if (what == QLatin1String("play")) return tile->playing() ? 1 : 0;
 	if (what == QLatin1String("key_lock")) return tile->key_lock() ? 1 : 0;
+	/* A pad lit while its hot cue is set. */
+	if (what.startsWith(QLatin1String("hotcue_")) && !what.endsWith(QLatin1String("_clear")))
+		return tile->hot_cue_us(what.section(QLatin1Char('_'), 1, 1).toInt() - 1) >= 0 ? 1 : 0;
 	return 0;
 }
 

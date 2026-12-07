@@ -142,6 +142,17 @@ and everything above it knows nothing of SFTP or fuzznet.
   where the variable is set. Dark, set by `SNURRA_THEME`, since an
   offscreen run has no desktop to follow.
 
+- **Recording or exporting a mix -- the holder's (asked 2026-12-07).**
+  Every DJ program records its master output to a file, and a set
+  prepared in the player view could be rendered to one faster than it
+  plays; snurra does neither, so a mix made in it cannot be shared as a
+  file. Sec 3a sets recording beside broadcasting as "each a decision of
+  its own, not a default", so it waits for the holder. Best guess:
+  render a player's set to FLAC from its timeline (the timeline is
+  already a source, sec 3f step 2), and record the deck view's master
+  to a file while a button is on; a few hundred lines, through FFmpeg's
+  encoder already linked. Blocks only itself.
+
 - ~~The decoding and output backend.~~ **Settled 2026-11-12 by building
   it:** FFmpeg's libraries decode into snurra's own engine (sec 3a, 4),
   since `QMediaPlayer` cannot be a deck in a mixer and libmpv is not
@@ -1734,8 +1745,12 @@ and `hotcue_K_clear` import as them. Tested in
 pressed at 1.204 s and set at 1.000; played on, the controller's pad
 takes it back and it plays on; cleared; a second kept into a new deck
 view; without keeping, or without the snap, it fails). The suite keeps
-its own `XDG_DATA_HOME` since. Not yet: hot cues on a controller's
-lights, and coloured or named cues.
+its own `XDG_DATA_HOME` since. **On a controller's lights** too (the
+same day): a pad bound to a hot cue is lit while it is set, and a Mixxx
+mapping's `hotcue_K_enabled` output lights it (24 of the 132 installed
+mappings have one); tested in `a_mappings_lights_show_the_deck_playing`
+(dark, set and lit, cleared and dark; with the light's state left at
+none, it fails). Not yet: coloured or named cues.
 
 **The holder's third trial, 2026-11-25 -- open:** "good work, couldn't
 figure out how to do scratching at all there are quite a few duplicated

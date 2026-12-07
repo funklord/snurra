@@ -1842,6 +1842,7 @@ void embed_test::a_mappings_lights_show_the_deck_playing() {
    <output><group>[Channel1]</group><key>play_indicator</key><status>0x90</status><midino>0x3B</midino><on>0x7F</on><off>0x01</off><minimum>0.5</minimum></output>
    <output><group>[Channel1]</group><key>keylock</key><status>0x90</status><midino>0x3C</midino><off>0xFF</off><minimum>0.5</minimum></output>
    <output><group>[Channel1]</group><key>vu_meter</key><status>0xB0</status><midino>0x20</midino><minimum>0.1</minimum></output>
+   <output><group>[Channel1]</group><key>hotcue_3_enabled</key><status>0x90</status><midino>0x3D</midino><on>0x7F</on><off>0x00</off><minimum>0.5</minimum></output>
   </outputs>
  </controller>
 </MixxxControllerPreset>
@@ -1853,7 +1854,7 @@ void embed_test::a_mappings_lights_show_the_deck_playing() {
 		QStringList skipped;
 		QCOMPARE(bindings.import_mixxx(mapping, &skipped), 1);
 		QCOMPARE(skipped, QStringList{ QStringLiteral("[Channel1] vu_meter: a light snurra has no state for") });
-		QCOMPARE(bindings.lights().size(), 2);
+		QCOMPARE(bindings.lights().size(), 3);
 		bindings.save();
 	}
 	snurra_dj dj;
@@ -1871,13 +1872,14 @@ void embed_test::a_mappings_lights_show_the_deck_playing() {
 	QVERIFY(a);
 	/* The last velocity the pad was sent for note 0x3B, -1 for none; and
 	 * for the key lock's 0x3C, whose off sends nothing. */
-	int light = -1, lock = -1;
+	int light = -1, lock = -1, hot = -1;
 	auto read_lights = [&] {
 		snd_seq_event_t *event = nullptr;
 		while (snd_seq_event_input(controller_seq, &event) >= 0 && event)
 			if (event->type == SND_SEQ_EVENT_NOTEON && event->data.note.channel == 0) {
 				if (event->data.note.note == 0x3b) light = event->data.note.velocity;
 				if (event->data.note.note == 0x3c) lock = event->data.note.velocity;
+				if (event->data.note.note == 0x3d) hot = event->data.note.velocity;
 			}
 		return light;
 	};
@@ -1899,6 +1901,13 @@ void embed_test::a_mappings_lights_show_the_deck_playing() {
 	/* Key lock on by default (2026-11-25): its light shows it from the
 	 * start, no press needed. */
 	QTRY_COMPARE_WITH_TIMEOUT((read_lights(), lock), 0x7f, 2000);
+	/* A hot cue's pad: dark while unset, lit once set, dark cleared. */
+	a->clear_hot_cue(2);
+	QTRY_COMPARE_WITH_TIMEOUT((read_lights(), hot), 0, 2000);
+	a->hot_cue(2);
+	QTRY_COMPARE_WITH_TIMEOUT((read_lights(), hot), 0x7f, 2000);
+	a->clear_hot_cue(2);
+	QTRY_COMPARE_WITH_TIMEOUT((read_lights(), hot), 0, 2000);
 }
 
 /*

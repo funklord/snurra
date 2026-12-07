@@ -446,14 +446,19 @@ int snurra_bindings::import_mixxx(const QByteArray &xml, QStringList *skipped) {
 		if (!m_bound.contains(index)) ++bound_count;
 		m_bound.insert(index, bound{ control, kind, inverted });
 	}
-	/* The lights: a deck's play, its plug and its key lock, the states
-	 * snurra has to show. */
+	/* The lights: a deck's play, its plug, its key lock and its hot cues
+	 * set, the states snurra has to show. */
 	m_lights.clear();
+	static const QRegularExpression enabled(QStringLiteral("^hotcue_([1-8])_enabled$"));
+	static const QRegularExpression hot_light(QStringLiteral("_hotcue_[1-8]$"));
 	for (const control_t &c : shown) {
-		const QString control = mixxx_control(c.group, c.key == QLatin1String("play_indicator") ? QStringLiteral("play") : c.key);
+		const QRegularExpressionMatch cue = enabled.match(c.key);
+		const QString control = mixxx_control(c.group, c.key == QLatin1String("play_indicator") ? QStringLiteral("play")
+		                                               : cue.hasMatch() ? QStringLiteral("hotcue_%1_activate").arg(cue.captured(1))
+		                                                                : c.key);
 		const int message = c.status & 0xf0;
 		if (!control.endsWith(QLatin1String("_play")) && !control.endsWith(QLatin1String("_listen"))
-		    && !control.endsWith(QLatin1String("_key_lock"))) {
+		    && !control.endsWith(QLatin1String("_key_lock")) && !hot_light.match(control).hasMatch()) {
 			skip(c, QStringLiteral("a light snurra has no state for"));
 			continue;
 		}
