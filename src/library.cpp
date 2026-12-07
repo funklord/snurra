@@ -1,4 +1,5 @@
 #include "snurra/library.h"
+#include "snurra/marks.h"
 
 #include <QAbstractItemView>
 #include <QApplication>
@@ -14,6 +15,10 @@
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
+#include <QLocale>
+#include <QPainter>
+#include <QPixmap>
+#include <QTimer>
 #include <QMimeData>
 #include <QNetworkAccessManager>
 #include <QPointer>
@@ -38,6 +43,8 @@ namespace {
 
 constexpr int PATH_ROLE = Qt::UserRole + 1;   /* the full path, on the name */
 constexpr int KEY_ROLE = Qt::UserRole + 2;    /* the key (beats.h), on the key */
+constexpr int TIP_ROLE = Qt::UserRole + 3;    /* the name's tooltip before its marks are said */
+constexpr int MARKS_ROLE = Qt::UserRole + 4;  /* the kinds of mark shown, for a test or a sort */
 /* The list's columns. */
 enum { NAME, ARTIST, BPM, KEY, FOLDER, COLUMNS };
 constexpr int LISTED_MOST = 50000;            /* tunes listed */
@@ -155,6 +162,14 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 	QPushButton *choose = new QPushButton(tr("Folder..."), this);
 	m_model = new QStandardItemModel(0, COLUMNS, this);
 	m_model->setHorizontalHeaderLabels({ tr("Name"), tr("Artist"), tr("BPM"), tr("Key"), tr("Folder") });
+	/* Marks another process made -- a tile counting its track as played
+	 * -- shown when the file changes, looked at every two seconds. */
+	QTimer *marks = new QTimer(this);
+	marks->setInterval(2000);
+	connect(marks, &QTimer::timeout, this, [this] {
+		if (QFileInfo(snurra_marks_file()).lastModified() != m_marks_seen) show_marks();
+	});
+	marks->start();
 	m_filter = new library_filter(this);
 	m_filter->setSourceModel(m_model);
 	m_view = new library_view(this, this);
@@ -263,11 +278,14 @@ void snurra_library::set_entries(const QString &source, const std::vector<snurra
 
 void snurra_library::add_entries(const std::vector<snurra_library_entry> &entries) {
 	m_filter->setDynamicSortFilter(false);
+	const auto marks = snurra_marks_by_key();
 	for (const snurra_library_entry &entry : entries) {
 		if (m_items.contains(entry.name)) continue;
 		QStandardItem *name = new QStandardItem(entry.title.isEmpty() ? entry.name : entry.title);
 		name->setData(entry.name, PATH_ROLE);
+		name->setData(entry.title, TIP_ROLE);
 		name->setToolTip(entry.title);
+		show_marks_of(name, marks);
 		m_items.insert(entry.name, name);
 		m_model->appendRow({ name, new QStandardItem(entry.artist), new QStandardItem(), new QStandardItem(), new QStandardItem(entry.where) });
 	}
@@ -548,6 +566,55 @@ void snurra_library::fit_columns() {
 	header->resizeSection(ARTIST, narrow ? std::max(letter * 4, (width - letter * (4 + 5)) / 4) : letter * 12);
 }
 
+/*
+ * The marks (marks.h) as a small sign before the name, the decoration's
+ * place, one glyph a kind: a check, in the text's colour dimmed, for a
+ * tune played within the night -- small, so a list of names stays a list
+ * of names. Said in the tooltip too, with when.
+ */
+void snurra_library::show_marks_of(QStandardItem *name, const QHash<QString, QMap<QString, QString>> &all) {
+	if (!name) return;
+	const QString path = name->data(PATH_ROLE).toString();
+	const QMap<QString, QString> marks = all.value(snurra_kept_key(path, -1));
+	const QDateTime played = QDateTime::fromString(marks.value(QStringLiteral("played")), Qt::ISODate);
+	const bool lately = snurra_played_lately(played);
+	QString tip = name->data(TIP_ROLE).toString();
+	if (lately) tip += QLatin1Char('\n') + tr("Played at %1").arg(QLocale().toString(played.toLocalTime().time(), QLocale::ShortFormat));
+	name->setToolTip(tip);
+	name->setData(lately ? QStringLiteral("played") : QString(), MARKS_ROLE);
+	const int size = std::max(8, fontMetrics().height() * 2 / 3);
+	/* Unmarked, a blank of the same size, so every name starts at one
+	 * place whether or not the one above it is marked. */
+	static QPixmap blank;
+	if (blank.isNull() || blank.height() != size) {
+		blank = QPixmap(size, size);
+		blank.fill(Qt::transparent);
+	}
+	if (!lately) {
+		name->setData(blank, Qt::DecorationRole);
+		name->setData(QString(), MARKS_ROLE);
+		return;
+	}
+	static QPixmap check;
+	if (check.isNull() || check.height() != size) {
+		check = QPixmap(size, size);
+		check.fill(Qt::transparent);
+		QPainter painter(&check);
+		painter.setRenderHint(QPainter::Antialiasing);
+		QColor ink = palette().color(QPalette::Text);
+		ink.setAlphaF(0.55f);
+		painter.setPen(QPen(ink, std::max(1.5, size / 7.0), Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+		painter.drawPolyline(QPolygonF{ QPointF(size * 0.15, size * 0.55), QPointF(size * 0.4, size * 0.8), QPointF(size * 0.85, size * 0.2) });
+	}
+	name->setData(check, Qt::DecorationRole);
+}
+
+void snurra_library::show_marks() {
+	m_marks_seen = QFileInfo(snurra_marks_file()).lastModified();
+	const auto all = snurra_marks_by_key();
+	for (QStandardItem *name : std::as_const(m_items)) show_marks_of(name, all);
+}
+
 void snurra_library::found(const QStringList &paths, bool last) {
 	const QDir root(m_folder);
 	m_filter->setDynamicSortFilter(false);
@@ -555,11 +622,16 @@ void snurra_library::found(const QStringList &paths, bool last) {
 		const QFileInfo info(path);
 		QStandardItem *name = new QStandardItem(info.completeBaseName());
 		name->setData(path, PATH_ROLE);
+		name->setData(path, TIP_ROLE);
 		name->setToolTip(path);
 		QString where = root.relativeFilePath(info.absolutePath());
 		if (where == QLatin1String(".")) where.clear();
 		m_items.insert(path, name);
 		m_model->appendRow({ name, new QStandardItem(), new QStandardItem(), new QStandardItem(), new QStandardItem(where) });
+	}
+	if (!paths.isEmpty()) {
+		const auto all = snurra_marks_by_key();
+		for (const QString &path : paths) show_marks_of(m_items.value(path), all);
 	}
 	m_filter->sort(m_filter->sortColumn() < 0 ? FOLDER : m_filter->sortColumn(), m_filter->sortOrder());
 	m_filter->setDynamicSortFilter(true);

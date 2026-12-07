@@ -59,6 +59,7 @@
 #include "snurra/tile_state.h"
 #include "snurra/timeline.h"
 #include "snurra/render.h"
+#include "snurra/marks.h"
 #include <QProgressDialog>
 #include "snurra/wire.h"
 #include "snurra/node.h"
@@ -122,6 +123,7 @@ private slots:
 	void a_deck_is_scratched_on_its_waveform();
 	void a_jog_wheel_scratches_and_nudges();
 	void the_decks_render_the_player_unfolded_on_them();
+	void a_track_heard_is_marked_played_in_the_browser();
 	void a_filter_is_turned_on_the_strip_or_a_controller();
 	void hot_cues_are_set_gone_to_and_kept();
 	void the_master_shapes_all_that_goes_out();
@@ -2997,6 +2999,75 @@ void embed_test::the_decks_render_the_player_unfolded_on_them() {
 	std::unique_ptr<snurra_source> made = snurra_open_source(path, 48000, 0);
 	QVERIFY(made);
 	QCOMPARE(made->length(), snurra_open_timeline(player, 48000)->length());
+}
+
+/*
+ * Marks (marks.h; the holder, 2026-12-07: "mark played tracks in the
+ * browser -- small mark, we may need other types of marks too"). The
+ * store: a kind set, read back, cleared; a name that is neither a file
+ * nor lasting is not marked; "played" counts for twelve hours. Then on
+ * the decks: two 3 s WAVs, A heard and B playing with its fader down;
+ * once A has been heard for half its length it is marked played, and its
+ * row in the browser beside them shows the mark -- a sign before the
+ * name, "Played at" in its tooltip -- while B's shows none.
+ */
+void embed_test::a_track_heard_is_marked_played_in_the_browser() {
+	QTemporaryDir dir;
+	const QString a = dir.filePath(QStringLiteral("heard.wav"));
+	const QString b = dir.filePath(QStringLiteral("down.wav"));
+	for (const QString &path : { a, b }) {
+		QFile file(path);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav_of(3 * 48000, [](int i) { return (i / 60) % 2 ? 8000 : -8000; }));
+	}
+	snurra_set_mark(a, QStringLiteral("other"), QStringLiteral("x"));
+	QCOMPARE(snurra_marks_of(a).value(QStringLiteral("other")), QStringLiteral("x"));
+	snurra_clear_mark(a, QStringLiteral("other"));
+	QVERIFY(snurra_marks_of(a).isEmpty());
+	snurra_set_mark(QStringLiteral("tone:440"), QStringLiteral("played"), QStringLiteral("now"));
+	QVERIFY(snurra_marks_of(QStringLiteral("tone:440")).isEmpty());
+	const QDateTime now = QDateTime::currentDateTimeUtc();
+	QVERIFY(snurra_played_lately(now.addSecs(-11 * 3600), now));
+	QVERIFY(!snurra_played_lately(now.addSecs(-13 * 3600), now));
+	QVERIFY(!snurra_played_lately(QDateTime(), now));
+
+	snurra_dj dj;
+	dj.resize(1200, 900);
+	dj.set_browser_folder(dir.path());
+	dj.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&dj));
+	snurra_library *browser = dj.findChild<snurra_library *>();
+	QTRY_COMPARE_WITH_TIMEOUT(browser->shown().size(), 2, 5000);
+	snurra_media media;
+	media.path = a;
+	QVERIFY(dj.load(0, media));
+	media.path = b;
+	QVERIFY(dj.load(1, media));
+	snurra_tile *heard = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChild<snurra_tile *>();
+	snurra_tile *down = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-b"))->findChild<snurra_tile *>();
+	QVERIFY(heard && down);
+	down->set_level(0);
+	heard->set_playing(true);
+	down->set_playing(true);
+	QTRY_VERIFY_WITH_TIMEOUT(snurra_played_lately(snurra_played_at(a)), 5000);
+	QTest::qWait(1000);
+	QVERIFY(!snurra_played_at(b).isValid());
+	QAbstractItemModel *model = browser->findChild<QTreeView *>()->model();
+	auto row_of = [&](const QString &name) {
+		for (int row = 0; row < model->rowCount(); ++row)
+			if (model->index(row, 0).data().toString() == name) return row;
+		return -1;
+	};
+	/* The marks said by kind (UserRole + 4, library.cpp's), the sign a
+	 * check where played and a blank of its size where not. */
+	const int marks_role = Qt::UserRole + 4;
+	QTRY_COMPARE_WITH_TIMEOUT(model->index(row_of(QStringLiteral("heard")), 0).data(marks_role).toString(), QStringLiteral("played"), 5000);
+	QVERIFY(model->index(row_of(QStringLiteral("heard")), 0).data(Qt::ToolTipRole).toString().contains(QLatin1String("Played at")));
+	QVERIFY(model->index(row_of(QStringLiteral("down")), 0).data(marks_role).toString().isEmpty());
+	const QPixmap check = model->index(row_of(QStringLiteral("heard")), 0).data(Qt::DecorationRole).value<QPixmap>();
+	const QPixmap blank = model->index(row_of(QStringLiteral("down")), 0).data(Qt::DecorationRole).value<QPixmap>();
+	QVERIFY(!check.isNull() && check.size() == blank.size());
+	QVERIFY(check.toImage() != blank.toImage());
 }
 
 /*

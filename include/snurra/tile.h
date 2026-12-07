@@ -444,6 +444,12 @@ private:
 	std::vector<snurra_chapter> m_chapters;
 	int m_chapter_shown = -1;
 	qint64 m_hot_cues[HOT_CUES] = { -1, -1, -1, -1, -1, -1, -1, -1 };
+	/* How long it has been heard -- playing, and some of it reaching the
+	 * mix -- toward marking it played (marks.h), and whether it is. */
+	qint64 m_heard_ms = 0;
+	QElapsedTimer m_heard_since;
+	bool m_marked_played = false;
+	void notice_played();
 	QWidget *m_pads = nullptr;
 	QToolButton *m_pad[HOT_CUES] = {};
 	void show_hot_cues();

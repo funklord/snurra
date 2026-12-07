@@ -42,6 +42,7 @@ SOURCES += \
     $$SNURRA_ROOT/src/fingerprint.cpp \
     $$SNURRA_ROOT/src/library.cpp \
     $$SNURRA_ROOT/src/marker.cpp \
+    $$SNURRA_ROOT/src/marks.cpp \
     $$SNURRA_ROOT/src/node.cpp \
     $$SNURRA_ROOT/src/output.cpp \
     $$SNURRA_ROOT/src/peaks.cpp \
@@ -73,6 +74,7 @@ HEADERS += \
     $$SNURRA_ROOT/include/snurra/engine.h \
     $$SNURRA_ROOT/include/snurra/library.h \
     $$SNURRA_ROOT/include/snurra/marker.h \
+    $$SNURRA_ROOT/include/snurra/marks.h \
     $$SNURRA_ROOT/include/snurra/node.h \
     $$SNURRA_ROOT/include/snurra/output.h \
     $$SNURRA_ROOT/include/snurra/peaks.h \

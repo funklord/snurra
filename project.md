@@ -843,6 +843,27 @@ does the same with a tile's playback:
   A header clicked sorts by its column, as a DJ's browser does: Name and
   Artist by their words, BPM by number with tunes that have none last
   whichever way, Folder -- the first order -- by path; ties by path.
+  **Marks, 2026-12-07** (the holder: "mark played tracks in the
+  browser -- small mark, we may need other types of marks too"): a
+  track's marks are kinds by word, each with a value, kept by its kept
+  key in the person's data, `marks.ini` under `$XDG_DATA_HOME/snurra`
+  beside the hot cues, so every snurra process sees what another marked
+  (`marks.h`); a reader passes over a kind it does not know, so more
+  can join. The first, **played**: a tile marks its track once heard --
+  playing, and some of it reaching the mix, so a deck cued in
+  headphones with its fader down does not count -- for twenty seconds,
+  or half of a shorter one, its value the moment (UTC). The browser
+  shows a small dimmed check before the name of a track played within
+  the last twelve hours (a night's set; last week's does not hide what
+  is still to play), "Played at 21:43" in its tooltip; unmarked rows
+  get a blank of the same size, so the names stay in one column. It
+  looks at the marks file every two seconds and reads it again when it
+  changed. Tested in `a_track_heard_is_marked_played_in_the_browser`
+  (the store's set, read and clear; two decks, the one heard marked and
+  shown, the one with its fader down not; counting the silent one, or
+  never reading the file again, fails it). Assumed, not asked: twenty
+  seconds, and twelve hours. Not yet: clearing a mark by hand, sorting
+  by marks, and other kinds.
   **The key** (2026-11-13, sec 3e's "not yet"; Traktor shows it, for
   mixing in key): found in the same reading as the beat, so Find tempos
   finds both and `beats.ini` keeps both (an entry kept before keys is

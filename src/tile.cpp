@@ -50,6 +50,7 @@
 #include "snurra/subtitles.h"
 #include "snurra/palette.h"
 #include "snurra/video.h"
+#include "snurra/marks.h"
 
 namespace {
 /* Where hot cues are kept: the person's data -- set by hand, they are not
@@ -2734,8 +2735,28 @@ void snurra_tile::follow_player_beat() {
 	set_beats(mapped);
 }
 
+/*
+ * A track counts as played (marks.h) once it has been heard -- playing,
+ * and some of it reaching the mix, so a deck cued in headphones with its
+ * fader down does not count -- for twenty seconds, or half of one
+ * shorter: what a DJ program's history takes as played, near enough.
+ * Once a tile; a player's whole mix is no one track.
+ */
+void snurra_tile::notice_played() {
+	const bool heard = m_state.playing && m_state.player.empty() && m_deck->heard_gain() > 0.01f;
+	if (heard && m_heard_since.isValid()) m_heard_ms += m_heard_since.elapsed();
+	if (heard) m_heard_since.restart();
+	else m_heard_since.invalidate();
+	if (m_marked_played) return;
+	const qint64 enough = m_state.duration_us > 0 ? std::min<qint64>(20000, m_state.duration_us / 2000) : 20000;
+	if (m_heard_ms < enough) return;
+	m_marked_played = true;
+	snurra_mark_played(m_state.source);
+}
+
 void snurra_tile::tick() {
 	follow_player_beat();
+	notice_played();
 	if (m_heard && m_heard->isVisible()) m_heard->setValue(int(std::lround(100 * std::min(1.0f, m_deck->heard_gain()))));
 	/* The length once the source has said it; a dummy until then. */
 	const int64_t length = m_deck->length();

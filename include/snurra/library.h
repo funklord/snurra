@@ -4,6 +4,7 @@
 #include <QPoint>
 #include <QStringList>
 #include <QHash>
+#include <QDateTime>
 #include <QWidget>
 
 #include <atomic>
@@ -68,6 +69,11 @@ public:
 	 * written into a file or its name. */
 	void identify(const QStringList &paths);
 	bool identifying() const { return m_identifying; }
+	/* Each tune's marks (marks.h) as a small sign before its name -- a
+	 * check for one played tonight -- read again whenever another process
+	 * marks one (the file looked at every two seconds). */
+	void show_marks();
+
 	/* The tunes chosen in the list, as full paths. */
 	QStringList chosen() const;
 	/* The choice moved `by` rows down the list (up where negative), or to
@@ -129,6 +135,8 @@ private:
 	int m_generation = 0;
 	bool m_narrow = false;   /* Folder hidden and Artist narrowed, for the name's sake */
 	QHash<QString, QStandardItem *> m_items;   /* by path: the name's item */
+	QDateTime m_marks_seen;                     /* the marks file's time when last read */
+	void show_marks_of(QStandardItem *name, const QHash<QString, QMap<QString, QString>> &all);
 };
 
 #endif
