@@ -116,6 +116,11 @@ struct snurra_estate_tune {
 	QByteArray tracklist;   /* its tracklist's root (32 bytes), or empty */
 };
 std::vector<snurra_estate_tune> snurra_estate_music(QString *error);
+/* One tune's row, by its fuzznet:ROOT name: 1 with it, 0 where the node
+ * has it as no tune, -1 where the node could not be asked, -2 where the
+ * node is from before the call (fuzznet d9773b5d) and only the whole
+ * catalogue can say. */
+int snurra_estate_music_one(const QString &name, snurra_estate_tune &tune, QString *error);
 /* A tune's grid from what its host heard, at `rate`: false where it heard
  * neither a tempo nor a key. */
 bool snurra_estate_grid(const snurra_estate_tune &tune, int rate, snurra_beat_grid &grid);

@@ -377,10 +377,15 @@ and everything above it knows nothing of SFTP or fuzznet.
       `snurra_key_parse` of the "8A Am" text, loudness and peak as
       heard. So a deck, a tile, the BPM and Key columns and Find tempos
       take an estate tune's grid with no decode and no analysis here.
-      The node has no call for one tune's facts, so the whole list is
-      asked and kept a minute a process, only the five words a row
-      (the call's rows are 2.6 KB each), asked again after five
-      seconds for a tune not heard yet. The library's estate rows take
+      A tune's facts are asked of the node by its root alone
+      (`fzn_rpc_music_one`, which fuzznet added at snurra's asking,
+      d9773b5d, inbox 20261207T2038Z), kept a minute a process, asked
+      again after five seconds for a tune not heard yet or none at
+      all; the browser's listing, which asks for the whole catalogue
+      each minute anyway, fills the same copy. A node from before the
+      call is asked for the whole catalogue instead. (Until the call
+      came, every tile process asked for the whole catalogue, 2.6 KB a
+      row, to find one tune.) The library's estate rows take
       a tune's tag title, its YouTube ID kept, and artist from the
       same list. Rejected: asserting snurra's own grids into the
       catalogue (fuzznet's first message) -- fuzznet hears every tune
@@ -410,9 +415,8 @@ nothing more. Not tested: the rows' title and artist (a WAV has no tags).
       bytes, as the waveform has one (`snurra_source::chapters`). They
       appear when read. fuzznet links a sheet only to a tune whose kind
       is `audio/`, so a `.webm` set keeps only what its container says.
-      The catalogue's copy in a player is asked again a second after a
-      name it did not list and five seconds after a tune lacking what is
-      wanted, so a browser's rows share one call. Tested against the
+      A tune lacking its tracklist is asked again after five seconds,
+      as one lacking its tempo is. Tested against the
       node (`a_sets_tracklist_comes_from_the_estate`: `Set.wav` and
       `Set.cue` stored, linked by the node, two tracks with their
       performers and a start at 4 s and 37 frames, and a tile showing

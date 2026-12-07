@@ -439,6 +439,12 @@ void estate_test::a_tunes_grid_comes_from_what_its_host_heard() {
 	      qPrintable(heard.bpm), qPrintable(heard.beat), qPrintable(heard.key), qPrintable(heard.loudness),
 	      qPrintable(heard.peak));
 	QVERIFY2(!heard.bpm.isEmpty(), "the node never heard the tune");
+	/* And asked alone, by its root: the same row. */
+	snurra_estate_tune alone;
+	QString why;
+	QCOMPARE(snurra_estate_music_one(name, alone, &why), 1);
+	QCOMPARE(alone.bpm, heard.bpm);
+	QCOMPARE(alone.beat, heard.beat);
 
 	snurra_estate_install();
 	snurra_beat_grid grid;
@@ -491,7 +497,11 @@ void estate_test::a_sets_tracklist_comes_from_the_estate() {
 	const QByteArray sheet = "PERFORMER \"Someone\"\nTITLE \"A set\"\nFILE \"Set.wav\" WAVE\n"
 	                         "  TRACK 01 AUDIO\n    TITLE \"Opening\"\n    INDEX 01 00:00:00\n"
 	                         "  TRACK 02 AUDIO\n    TITLE \"Peak\"\n    PERFORMER \"Other\"\n    INDEX 01 00:04:37\n";
-	QCOMPARE(catalogue(QStringLiteral("Set.cue"), sheet, "text/plain").size(), 32);
+	const QByteArray sheet_root = catalogue(QStringLiteral("Set.cue"), sheet, "text/plain");
+	QCOMPARE(sheet_root.size(), 32);
+	/* A sheet is no tune, asked alone. */
+	snurra_estate_tune not_one;
+	QCOMPARE(snurra_estate_music_one(snurra_estate_name(reinterpret_cast<const uint8_t *>(sheet_root.constData())), not_one, nullptr), 0);
 	const QString name = snurra_estate_name(reinterpret_cast<const uint8_t *>(set.constData()));
 	bool linked = false;
 	QElapsedTimer waited;

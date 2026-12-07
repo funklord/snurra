@@ -162,6 +162,26 @@ QString snurra_estate_title(const QString &name) {
 	return title;
 }
 
+namespace {
+/* A row of the music catalogue as the player keeps it. */
+snurra_estate_tune tune_of(const fzn_rpc_music_entry_t &entry) {
+	/* Each field NUL-terminated by the call; read no further than its room. */
+	auto text = [](const char *field, size_t room) { return QString::fromUtf8(field, int(qstrnlen(field, uint(room)))); };
+	snurra_estate_tune tune;
+	tune.name = snurra_estate_name(entry.root);
+	tune.title = text(entry.title, sizeof entry.title);
+	tune.artist = text(entry.artist, sizeof entry.artist);
+	tune.bpm = text(entry.bpm, sizeof entry.bpm);
+	tune.beat = text(entry.beat, sizeof entry.beat);
+	tune.key = text(entry.key, sizeof entry.key);
+	tune.loudness = text(entry.loudness, sizeof entry.loudness);
+	tune.peak = text(entry.peak, sizeof entry.peak);
+	tune.file_name = text(entry.name, sizeof entry.name);
+	if (entry.has_tracklist) tune.tracklist = QByteArray(reinterpret_cast<const char *>(entry.tracklist), sizeof entry.tracklist);
+	return tune;
+}
+}   // namespace
+
 std::vector<snurra_estate_tune> snurra_estate_music(QString *error) {
 	std::vector<snurra_estate_tune> tunes;
 	fzn_rpc_t call;
@@ -172,25 +192,31 @@ std::vector<snurra_estate_tune> snurra_estate_music(QString *error) {
 	}
 	fzn_rpc_music_list_t all{};
 	if (fzn_rpc_music_list(&call, &all) != FZN_RPC_OK && error) *error = QString::fromUtf8(call.error);
-	/* Each field NUL-terminated by the call; read no further than its room. */
-	auto text = [](const char *field, size_t room) { return QString::fromUtf8(field, int(qstrnlen(field, uint(room)))); };
-	for (size_t i = 0; i < all.count; ++i) {
-		const fzn_rpc_music_entry_t &entry = all.entries[i];
-		snurra_estate_tune tune;
-		tune.name = snurra_estate_name(entry.root);
-		tune.title = text(entry.title, sizeof entry.title);
-		tune.artist = text(entry.artist, sizeof entry.artist);
-		tune.bpm = text(entry.bpm, sizeof entry.bpm);
-		tune.beat = text(entry.beat, sizeof entry.beat);
-		tune.key = text(entry.key, sizeof entry.key);
-		tune.loudness = text(entry.loudness, sizeof entry.loudness);
-		tune.peak = text(entry.peak, sizeof entry.peak);
-		tune.file_name = text(entry.name, sizeof entry.name);
-		if (entry.has_tracklist) tune.tracklist = QByteArray(reinterpret_cast<const char *>(entry.tracklist), sizeof entry.tracklist);
-		tunes.push_back(tune);
-	}
+	for (size_t i = 0; i < all.count; ++i) tunes.push_back(tune_of(all.entries[i]));
 	fzn_rpc_music_list_release(&all);
 	return tunes;
+}
+
+int snurra_estate_music_one(const QString &name, snurra_estate_tune &tune, QString *error) {
+	uint8_t root[FZN_RPC_BLOB_HASH_LEN];
+	if (!snurra_estate_root(name, root)) return 0;
+	fzn_rpc_t call;
+	fzn_rpc_init(&call);
+	if (fzn_rpc_set_node_socket(&call, snurra_estate_socket().constData()) != 0) {
+		if (error) *error = QStringLiteral("no socket for the node");
+		return -1;
+	}
+	fzn_rpc_music_list_t one{};
+	const int asked = fzn_rpc_music_one(&call, root, &one);
+	if (asked != FZN_RPC_OK) {
+		if (error) *error = QString::fromUtf8(call.error);
+		fzn_rpc_music_list_release(&one);
+		return asked == FZN_RPC_ERR_MALFORMED ? -2 : -1;
+	}
+	const int found = one.count > 0 ? 1 : 0;
+	if (found) tune = tune_of(one.entries[0]);
+	fzn_rpc_music_list_release(&one);
+	return found;
 }
 
 bool snurra_estate_grid(const snurra_estate_tune &tune, int rate, snurra_beat_grid &grid) {
@@ -221,35 +247,51 @@ struct heard_tune {
 	QString bpm, beat, key, loudness, peak;
 	QString file_name;
 	QByteArray tracklist;
+	bool music = true;     /* false: asked, and the node has it as no tune */
+	QElapsedTimer asked;   /* when the node last said */
 };
 std::mutex heard_lock;
 QHash<QString, heard_tune> heard_known;
-QElapsedTimer heard_asked;
 
-void remember(const std::vector<snurra_estate_tune> &tunes) {
-	heard_known.clear();
-	for (const snurra_estate_tune &tune : tunes)
-		heard_known.insert(tune.name, heard_tune{ tune.bpm, tune.beat, tune.key, tune.loudness, tune.peak, tune.file_name,
-		                                          tune.tracklist });
-	heard_asked.start();
+heard_tune heard_from(const snurra_estate_tune &tune) {
+	heard_tune heard{ tune.bpm, tune.beat, tune.key, tune.loudness, tune.peak, tune.file_name, tune.tracklist, true, {} };
+	heard.asked.start();
+	return heard;
 }
 
-/* What the catalogue says of `name`, asked of the node when last asked a
- * minute ago; a second ago for a name it did not list (just stored, or
- * not music -- a browser's rows ask for each, and get one call between
- * them); five seconds ago for one `lacking` something -- a node hears a
- * tune, and links its companions, some seconds after it is stored. Under
- * heard_lock. */
+/* The whole catalogue, as the browser's listing has it. */
+void remember(const std::vector<snurra_estate_tune> &tunes) {
+	heard_known.clear();
+	for (const snurra_estate_tune &tune : tunes) heard_known.insert(tune.name, heard_from(tune));
+}
+
+/* What the catalogue says of `name`, asked of the node -- that tune
+ * alone, by its root (fuzznet d9773b5d, fzn_rpc_music_one) -- when not
+ * asked yet, last asked a minute ago, or five seconds ago where it was no
+ * tune or `lacking` something: a node hears a tune, and links its
+ * companions, some seconds after it is stored. A node from before that
+ * call is asked for the whole catalogue instead. Under heard_lock. */
 bool heard_of(const QString &name, heard_tune &tune, const std::function<bool(const heard_tune &)> &lacking) {
 	const auto had = heard_known.constFind(name);
-	const qint64 since = heard_asked.isValid() ? heard_asked.elapsed() : INT64_MAX;
-	const bool stale = since > 60000 || (had == heard_known.constEnd() ? since > 1000 : lacking(*had) && since > 5000);
+	const bool stale = had == heard_known.constEnd() || had->asked.elapsed() > 60000
+	                   || ((!had->music || lacking(*had)) && had->asked.elapsed() > 5000);
 	if (stale) {
 		QString error;
-		remember(snurra_estate_music(&error));
+		snurra_estate_tune one;
+		const int found = snurra_estate_music_one(name, one, &error);
+		if (found == 1) heard_known.insert(name, heard_from(one));
+		else if (found == 0 || found == -1) {
+			/* No tune, or no answer: said so, and asked again later. */
+			heard_tune none;
+			none.music = false;
+			none.asked.start();
+			heard_known.insert(name, none);
+		} else {
+			remember(snurra_estate_music(&error));
+		}
 	}
 	const auto found = heard_known.constFind(name);
-	if (found == heard_known.constEnd()) return false;
+	if (found == heard_known.constEnd() || !found->music) return false;
 	tune = *found;
 	return true;
 }
