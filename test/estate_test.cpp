@@ -17,6 +17,8 @@
 #include "estate.h"
 #include "snurra/beats.h"
 #include "snurra/library.h"
+#include "snurra/node.h"
+#include "snurra/tile.h"
 #include "snurra/source.h"
 
 #include <QAbstractItemModel>
@@ -61,6 +63,7 @@ private slots:
 	void the_library_lists_the_estate_beside_the_folder();
 	void a_file_on_another_host_plays_as_it_arrives();
 	void a_tunes_grid_comes_from_what_its_host_heard();
+	void a_sets_tracklist_comes_from_the_estate();
 
 private:
 	/* A WAV stored on the node and catalogued as `title`: its root. */
@@ -467,6 +470,83 @@ void estate_test::a_tunes_grid_comes_from_what_its_host_heard() {
 	};
 	QTRY_VERIFY_WITH_TIMEOUT(row_of(QStringLiteral("Kick 120")) >= 0, 10000);
 	QCOMPARE(model->index(row_of(QStringLiteral("Kick 120")), 2).data().toString(), QStringLiteral("120.0"));
+}
+
+/*
+ * A set's tracklist (fuzznet's sec 1472; its inbox 20261126T1722Z): "Set.wav"
+ * and "Set.cue" stored side by side, the node links the sheet to the tune
+ * as its tracklist, and a fuzznet:ROOT tile shows the sheet's tracks as its
+ * chapters -- read off the UI thread, fetched by root. And a Matroska mix
+ * with chapters of its own and no sheet: its container's, read through a
+ * second reader of the node's bytes. Without the estate's chapters
+ * resolver the first fails; without a source's chapters, the second.
+ */
+void estate_test::a_sets_tracklist_comes_from_the_estate() {
+	if (!qEnvironmentVariable("SNURRA_ESTATE_ROOT").isEmpty()) QSKIP("one host's test");
+	snurra_estate_install();
+	const QByteArray set = catalogue(QStringLiteral("Set.wav"), wav_of(10 * RATE, [](int i) {
+		return int(8000 * std::sin(2 * M_PI * 330 * i / double(RATE)));
+	}), "audio/wav");
+	QCOMPARE(set.size(), 32);
+	const QByteArray sheet = "PERFORMER \"Someone\"\nTITLE \"A set\"\nFILE \"Set.wav\" WAVE\n"
+	                         "  TRACK 01 AUDIO\n    TITLE \"Opening\"\n    INDEX 01 00:00:00\n"
+	                         "  TRACK 02 AUDIO\n    TITLE \"Peak\"\n    PERFORMER \"Other\"\n    INDEX 01 00:04:37\n";
+	QCOMPARE(catalogue(QStringLiteral("Set.cue"), sheet, "text/plain").size(), 32);
+	const QString name = snurra_estate_name(reinterpret_cast<const uint8_t *>(set.constData()));
+	bool linked = false;
+	QElapsedTimer waited;
+	waited.start();
+	while (!linked && waited.elapsed() < 30000) {
+		for (const snurra_estate_tune &tune : snurra_estate_music(nullptr))
+			if (tune.name == name && tune.tracklist.size() == 32) linked = true;
+		if (!linked) QTest::qWait(250);
+	}
+	QVERIFY2(linked, "the node never linked the sheet to the tune");
+	/* The player's own view of the catalogue is a few seconds behind the
+	 * node's at most. */
+	std::vector<snurra_chapter> read;
+	waited.restart();
+	while ((read = snurra_chapters_of_name(name, {})).empty() && waited.elapsed() < 10000) QTest::qWait(250);
+	QCOMPARE(int(read.size()), 2);
+	QCOMPARE(read[0].start_us, 0);
+	QCOMPARE(read[0].title, QStringLiteral("Someone - Opening"));
+	QCOMPARE(read[1].start_us, qint64(4) * 1000000 + 37 * 1000000 / 75);
+	QCOMPARE(read[1].title, QStringLiteral("Other - Peak"));
+	{
+		snurra_node node;
+		snurra_tile_state state;
+		state.source = name;
+		state.duration_us = 10000000;
+		snurra_tile *tile = node.add_tile(state);
+		node.show();
+		QTRY_COMPARE_WITH_TIMEOUT(tile->chapter_count(), 2, 10000);
+	}
+
+	const QString ffmpeg = QStandardPaths::findExecutable(QStringLiteral("ffmpeg"));
+	if (ffmpeg.isEmpty()) QSKIP("no ffmpeg for the Matroska mix");
+	const QString meta = m_dir.filePath(QStringLiteral("mix-chapters.txt"));
+	{
+		QFile file(meta);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(";FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND=3000\ntitle=One\n"
+		           "[CHAPTER]\nTIMEBASE=1/1000\nSTART=3000\nEND=6000\ntitle=Two\n");
+	}
+	const QString mix = m_dir.filePath(QStringLiteral("mix.mka"));
+	QProcess make;
+	make.start(ffmpeg, { QStringLiteral("-v"), QStringLiteral("error"), QStringLiteral("-y"), QStringLiteral("-f"), QStringLiteral("lavfi"),
+	                     QStringLiteral("-i"), QStringLiteral("sine=d=6"), QStringLiteral("-i"), meta, QStringLiteral("-map_metadata"),
+	                     QStringLiteral("1"), QStringLiteral("-map_chapters"), QStringLiteral("1"), QStringLiteral("-c:a"),
+	                     QStringLiteral("flac"), mix });
+	QVERIFY(make.waitForFinished(30000) && make.exitCode() == 0);
+	QFile made(mix);
+	QVERIFY(made.open(QIODevice::ReadOnly));
+	const QByteArray mix_root = catalogue(QStringLiteral("Mix.mka"), made.readAll(), "audio/x-matroska");
+	QCOMPARE(mix_root.size(), 32);
+	const std::vector<snurra_chapter> inside =
+	        snurra_chapters_of_name(snurra_estate_name(reinterpret_cast<const uint8_t *>(mix_root.constData())), {});
+	QCOMPARE(int(inside.size()), 2);
+	QVERIFY(qAbs(inside[1].start_us - 3000000) < 30000);
+	QCOMPARE(inside[1].title, QStringLiteral("Two"));
 }
 
 #include "estate_test.moc"

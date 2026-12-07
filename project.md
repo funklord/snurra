@@ -372,6 +372,28 @@ and everything above it knows nothing of SFTP or fuzznet.
 listing thread, which asks for the catalogue anyway, fills the same
 cache, so the rows' BPM and key, read on the UI thread, ask the node
 nothing more. Not tested: the rows' title and artist (a WAV has no tags).
+      **A set's tracklist, 2026-12-07** (fuzznet's companions, its sec
+      1472): a tile of a `fuzznet:ROOT` had no chapters at all -- the
+      tile reads them only from a file here, "a URL's or a host's bytes
+      not opened twice". Now a host's name (one that lasts) has them read
+      on a thread of the tile's own (`snurra_chapters_of_name`): the
+      tracklist the catalogue links to the tune, fetched by its root and
+      read as a cue sheet or FFmpeg's metadata by its first line
+      (`snurra_estate_tracklist`, installed as
+      `snurra_set_chapters_resolver`), else the container's own chapters
+      -- a hydra mix in Matroska -- from a second reader of the node's
+      bytes, as the waveform has one (`snurra_source::chapters`). They
+      appear when read. fuzznet links a sheet only to a tune whose kind
+      is `audio/`, so a `.webm` set keeps only what its container says.
+      The catalogue's copy in a player is asked again a second after a
+      name it did not list and five seconds after a tune lacking what is
+      wanted, so a browser's rows share one call. Tested against the
+      node (`a_sets_tracklist_comes_from_the_estate`: `Set.wav` and
+      `Set.cue` stored, linked by the node, two tracks with their
+      performers and a start at 4 s and 37 frames, and a tile showing
+      both; a Matroska mix's two chapters through the node's bytes;
+      without the resolver the first fails, without a source's chapters
+      the second).
       **The beatmap's file ending** (fuzznet's question, inbox
       20261126T1722Z): snurra writes no beat grid as a file of its own
       -- `beats.ini` keeps all of a host's in one, and a fuzznet tune's

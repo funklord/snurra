@@ -1137,6 +1137,25 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 	if (!state.chapters.isEmpty())
 		for (const auto &given : state.chapters) m_chapters.push_back(snurra_chapter{ given.first, given.second });
 	else if (QFileInfo(state.source).isFile()) m_chapters = snurra_read_chapters(state.source);
+	else if (snurra_name_lasts(state.source)) {
+		/* A host's bytes (the estate's): its tracklist kept beside it, or
+		 * the container's own, read off this thread by a reader of its
+		 * own, as the waveform's is, and shown when they come. */
+		const QString name = state.source;
+		m_chapters_reader = std::thread([this, name] {
+			std::vector<snurra_chapter> found = snurra_chapters_of_name(name, [this] { return m_chapters_stop.load(); });
+			if (found.empty() || m_chapters_stop.load()) return;
+			QMetaObject::invokeMethod(
+			        this,
+			        [this, found] {
+				        if (!m_chapters.empty()) return;
+				        m_chapters = found;
+				        m_chapter_shown = -2;   /* said again at the next tick */
+				        show_chapters();
+			        },
+			        Qt::QueuedConnection);
+		});
+	}
 	m_title->setObjectName(QStringLiteral("snurra-handle"));
 	m_title->setCursor(Qt::OpenHandCursor);
 	m_title->setToolTip(state.source);
@@ -1986,6 +2005,8 @@ void snurra_tile::read_peaks(std::shared_ptr<snurra_bytes> bytes) {
 }
 
 snurra_tile::~snurra_tile() {
+	m_chapters_stop.store(true);
+	if (m_chapters_reader.joinable()) m_chapters_reader.join();
 	hold_screen_awake(false);
 	m_peaks.reset();   /* before the deck can go: the waveform first */
 	m_video.reset();   /* its reader, joined */

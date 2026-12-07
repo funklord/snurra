@@ -110,8 +110,10 @@ QString snurra_estate_title(const QString &name);
  */
 struct snurra_estate_tune {
 	QString name;       /* fuzznet:ROOT */
+	QString file_name;  /* as catalogued: "set.mp3" */
 	QString title, artist;
 	QString bpm, beat, key, loudness, peak;
+	QByteArray tracklist;   /* its tracklist's root (32 bytes), or empty */
 };
 std::vector<snurra_estate_tune> snurra_estate_music(QString *error);
 /* A tune's grid from what its host heard, at `rate`: false where it heard
@@ -120,6 +122,12 @@ bool snurra_estate_grid(const snurra_estate_tune &tune, int rate, snurra_beat_gr
 /* The grid for a fuzznet:ROOT from the catalogue, kept a minute a process
  * (snurra_set_heard_grids; installed by snurra_estate_install). */
 bool snurra_estate_heard(const QString &name, int rate, snurra_beat_grid &grid);
+/* A tune's tracklist from the file the catalogue names as its companion
+ * (fuzznet's sec 1472: a .cue, or FFmpeg's metadata, beside it where its
+ * bytes are), fetched here and read as chapters; waits for its bytes until
+ * `stop` says or 20 s pass (snurra_set_chapters_resolver; installed by
+ * snurra_estate_install). */
+std::vector<snurra_chapter> snurra_estate_tracklist(const QString &name, const std::function<bool()> &stop);
 
 /* Has snurra_open_source open "fuzznet:ROOT" names as snurra_estate_bytes,
  * and snurra_title_of call them by their catalogued names. */

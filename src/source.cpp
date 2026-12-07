@@ -32,6 +32,9 @@ extern "C" {
 #include <libswresample/swresample.h>
 }
 
+/* A container's chapters, in order, from the sound's zero. */
+static std::vector<snurra_chapter> chapters_in(const AVFormatContext *format);
+
 namespace {
 
 /* What every generated source shares: a length, a position, and a sample
@@ -157,6 +160,7 @@ public:
 	}
 
 	void set_interrupt(std::function<bool()> interrupted) override { m_interrupted = std::move(interrupted); }
+	std::vector<snurra_chapter> chapters() const override { return chapters_in(m_format); }
 
 	/* The decoder and resampler for stream `index`, the one read from here
 	 * on; what came before is closed. */
@@ -796,10 +800,9 @@ snurra_tags snurra_read_tags(const QString &path) {
 	return tags;
 }
 
-std::vector<snurra_chapter> snurra_read_chapters(const QString &path) {
+static std::vector<snurra_chapter> chapters_in(const AVFormatContext *format) {
 	std::vector<snurra_chapter> chapters;
-	AVFormatContext *format = nullptr;
-	if (snurra_avformat_open(&format, path) < 0) return chapters;
+	if (!format) return chapters;
 	/* The sound's zero, which a deck counts from. */
 	int64_t origin_us = 0;
 	for (unsigned i = 0; i < format->nb_streams; ++i) {
@@ -816,8 +819,15 @@ std::vector<snurra_chapter> snurra_read_chapters(const QString &path) {
 		if (const AVDictionaryEntry *title = av_dict_get(chapter->metadata, "title", nullptr, 0)) one.title = QString::fromUtf8(title->value);
 		chapters.push_back(one);
 	}
-	avformat_close_input(&format);
 	std::sort(chapters.begin(), chapters.end(), [](const snurra_chapter &a, const snurra_chapter &b) { return a.start_us < b.start_us; });
+	return chapters;
+}
+
+std::vector<snurra_chapter> snurra_read_chapters(const QString &path) {
+	AVFormatContext *format = nullptr;
+	if (snurra_avformat_open(&format, path) < 0) return {};
+	std::vector<snurra_chapter> chapters = chapters_in(format);
+	avformat_close_input(&format);
 	if (chapters.empty()) {
 		const QFileInfo info(path);
 		const QString beside = info.dir().filePath(info.completeBaseName() + QStringLiteral(".cue"));
@@ -891,7 +901,33 @@ bool snurra_drop_offers(const QMimeData *mime) {
 namespace {
 std::mutex resolver_lock;
 snurra_bytes_resolver resolver_set;
+snurra_chapters_resolver chapters_set;
 }   // namespace
+
+void snurra_set_chapters_resolver(snurra_chapters_resolver resolver) {
+	std::lock_guard<std::mutex> hold(resolver_lock);
+	chapters_set = std::move(resolver);
+}
+
+std::vector<snurra_chapter> snurra_chapters_of_name(const QString &name, const std::function<bool()> &stop) {
+	if (name.isEmpty() || QFileInfo(name).isFile() || snurra_is_url(name)) return {};
+	snurra_chapters_resolver chapters;
+	snurra_bytes_resolver resolver;
+	{
+		std::lock_guard<std::mutex> hold(resolver_lock);
+		chapters = chapters_set;
+		resolver = resolver_set;
+	}
+	if (chapters)
+		if (std::vector<snurra_chapter> kept = chapters(name, stop); !kept.empty()) return kept;
+	if (!resolver) return {};
+	std::shared_ptr<snurra_bytes> bytes = resolver(name);
+	if (!bytes) return {};
+	/* Opened as a deck's would be, the rate being anything: only its
+	 * container is asked. */
+	std::unique_ptr<snurra_source> reader = snurra_open_source(std::move(bytes), name, 48000, stop);
+	return reader ? reader->chapters() : std::vector<snurra_chapter>{};
+}
 
 QString snurra_source_of(const QString &name) {
 	if (snurra_is_url(name)) return name;

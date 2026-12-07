@@ -1,6 +1,8 @@
 #include "estate.h"
 
 #include <QCoreApplication>
+#include <QDir>
+#include <QTemporaryFile>
 #include <QElapsedTimer>
 #include <QHash>
 #include <QPointer>
@@ -183,6 +185,8 @@ std::vector<snurra_estate_tune> snurra_estate_music(QString *error) {
 		tune.key = text(entry.key, sizeof entry.key);
 		tune.loudness = text(entry.loudness, sizeof entry.loudness);
 		tune.peak = text(entry.peak, sizeof entry.peak);
+		tune.file_name = text(entry.name, sizeof entry.name);
+		if (entry.has_tracklist) tune.tracklist = QByteArray(reinterpret_cast<const char *>(entry.tracklist), sizeof entry.tracklist);
 		tunes.push_back(tune);
 	}
 	fzn_rpc_music_list_release(&all);
@@ -215,6 +219,8 @@ namespace {
  * what a grid needs is kept, not the call's 2.6 KB a row. */
 struct heard_tune {
 	QString bpm, beat, key, loudness, peak;
+	QString file_name;
+	QByteArray tracklist;
 };
 std::mutex heard_lock;
 QHash<QString, heard_tune> heard_known;
@@ -223,35 +229,90 @@ QElapsedTimer heard_asked;
 void remember(const std::vector<snurra_estate_tune> &tunes) {
 	heard_known.clear();
 	for (const snurra_estate_tune &tune : tunes)
-		heard_known.insert(tune.name, heard_tune{ tune.bpm, tune.beat, tune.key, tune.loudness, tune.peak });
+		heard_known.insert(tune.name, heard_tune{ tune.bpm, tune.beat, tune.key, tune.loudness, tune.peak, tune.file_name,
+		                                          tune.tracklist });
 	heard_asked.start();
+}
+
+/* What the catalogue says of `name`, asked of the node when last asked a
+ * minute ago; a second ago for a name it did not list (just stored, or
+ * not music -- a browser's rows ask for each, and get one call between
+ * them); five seconds ago for one `lacking` something -- a node hears a
+ * tune, and links its companions, some seconds after it is stored. Under
+ * heard_lock. */
+bool heard_of(const QString &name, heard_tune &tune, const std::function<bool(const heard_tune &)> &lacking) {
+	const auto had = heard_known.constFind(name);
+	const qint64 since = heard_asked.isValid() ? heard_asked.elapsed() : INT64_MAX;
+	const bool stale = since > 60000 || (had == heard_known.constEnd() ? since > 1000 : lacking(*had) && since > 5000);
+	if (stale) {
+		QString error;
+		remember(snurra_estate_music(&error));
+	}
+	const auto found = heard_known.constFind(name);
+	if (found == heard_known.constEnd()) return false;
+	tune = *found;
+	return true;
 }
 }   // namespace
 
 bool snurra_estate_heard(const QString &name, int rate, snurra_beat_grid &grid) {
 	uint8_t root[FZN_RPC_BLOB_HASH_LEN];
 	if (!snurra_estate_root(name, root)) return false;
-	QHash<QString, heard_tune> &known = heard_known;
-	QElapsedTimer &asked = heard_asked;
-	std::lock_guard<std::mutex> hold(heard_lock);
-	/* Asked again after a minute, or after five seconds for a tune not
-	 * known or not heard yet: a node hears a tune some seconds after it
-	 * is stored. */
-	const auto had = known.constFind(name);
-	const bool unheard = had == known.constEnd() || (had->bpm.isEmpty() && had->key.isEmpty());
-	if (!asked.isValid() || asked.elapsed() > 60000 || (unheard && asked.elapsed() > 5000)) {
-		QString error;
-		remember(snurra_estate_music(&error));
+	heard_tune heard;
+	{
+		std::lock_guard<std::mutex> hold(heard_lock);
+		if (!heard_of(name, heard, [](const heard_tune &t) { return t.bpm.isEmpty() && t.key.isEmpty(); })) return false;
 	}
-	const auto found = known.constFind(name);
-	if (found == known.constEnd()) return false;
 	snurra_estate_tune tune;
-	tune.bpm = found->bpm;
-	tune.beat = found->beat;
-	tune.key = found->key;
-	tune.loudness = found->loudness;
-	tune.peak = found->peak;
+	tune.bpm = heard.bpm;
+	tune.beat = heard.beat;
+	tune.key = heard.key;
+	tune.loudness = heard.loudness;
+	tune.peak = heard.peak;
 	return snurra_estate_grid(tune, rate, grid);
+}
+
+std::vector<snurra_chapter> snurra_estate_tracklist(const QString &name, const std::function<bool()> &stop) {
+	uint8_t root[FZN_RPC_BLOB_HASH_LEN];
+	if (!snurra_estate_root(name, root)) return {};
+	heard_tune tune;
+	{
+		std::lock_guard<std::mutex> hold(heard_lock);
+		if (!heard_of(name, tune, [](const heard_tune &t) { return t.tracklist.isEmpty(); })
+		    || tune.tracklist.size() != FZN_RPC_BLOB_HASH_LEN)
+			return {};
+	}
+	/* Its bytes, whole: a sheet is a few kilobytes, fetched here if it is
+	 * held elsewhere, as a tune's are when played. */
+	snurra_estate_bytes bytes(reinterpret_cast<const uint8_t *>(tune.tracklist.constData()));
+	constexpr int64_t MOST = 1024 * 1024;
+	QByteArray text;
+	QElapsedTimer waited;
+	waited.start();
+	for (int64_t at = 0;;) {
+		const int64_t size = bytes.size();
+		if (size > MOST) return {};
+		if (size >= 0 && at >= size) break;
+		uint8_t piece[4096];
+		const int64_t got = bytes.read(at, piece, sizeof piece);
+		if (got < 0) break;
+		if (got > 0) {
+			text.append(reinterpret_cast<const char *>(piece), qsizetype(got));
+			at += got;
+			if (at > MOST) return {};
+			continue;
+		}
+		if ((stop && stop()) || waited.elapsed() > 20000) return {};
+		bytes.want(at);
+		bytes.wait(100);
+	}
+	/* Read as the file it is: FFmpeg's metadata by its first line, else a
+	 * cue sheet, whose FILE names the tune as it was catalogued. */
+	const bool ffmetadata = text.startsWith(";FFMETADATA");
+	QTemporaryFile file(QDir::tempPath() + (ffmetadata ? QStringLiteral("/snurra-tracklist-XXXXXX.ffmetadata")
+	                                                   : QStringLiteral("/snurra-tracklist-XXXXXX.cue")));
+	if (!file.open() || file.write(text) != text.size() || !file.flush()) return {};
+	return ffmetadata ? snurra_read_chapters(file.fileName()) : snurra_read_cue(file.fileName(), tune.file_name);
 }
 
 void snurra_estate_install(snurra_bytes_resolver other) {
@@ -272,6 +333,8 @@ void snurra_estate_install(snurra_bytes_resolver other) {
 	 * fuzznet's session, 2026-11-26: "Snurra should use our
 	 * browser/catalog"). */
 	snurra_set_heard_grids(snurra_estate_heard);
+	/* And a tune's tracklist kept beside it, as its chapters. */
+	snurra_set_chapters_resolver(snurra_estate_tracklist);
 }
 
 void snurra_estate_offer(snurra_library *library) {

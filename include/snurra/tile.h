@@ -6,8 +6,10 @@
 #include <QPointer>
 #include <QWidget>
 
+#include <atomic>
 #include <functional>
 #include <memory>
+#include <thread>
 
 #include "snurra/beats.h"
 #include "snurra/deck.h"
@@ -423,6 +425,10 @@ private:
 	QToolButton *m_cue = nullptr;
 	std::vector<snurra_chapter> m_chapters;
 	int m_chapter_shown = -1;
+	/* A host's name's chapters, read on a thread of their own
+	 * (snurra_chapters_of_name); stopped and joined when the tile goes. */
+	std::thread m_chapters_reader;
+	std::atomic<bool> m_chapters_stop{ false };
 	QString m_title_base;   /* the title before a chapter's is added */
 	int chapter_at(qint64 us) const;
 	void show_chapters();

@@ -52,6 +52,17 @@ public:
 };
 
 /*
+ * A file's chapters -- a mix's tracklist, as hydra's saved mixes carry it
+ * in Matroska and MP4 -- each from its start, in microseconds from the
+ * sound's zero (the deck's), with its title. In order; none for a file
+ * without.
+ */
+struct snurra_chapter {
+	qint64 start_us = 0;
+	QString title;
+};
+
+/*
  * Decoded audio, stereo float at the engine's rate, read in order from a
  * position. Used only by a deck's reader thread, never by the callback,
  * so it may block, allocate and do I/O (project.md sec 3a).
@@ -96,6 +107,9 @@ public:
 		(void)track;
 		return false;
 	}
+	/* The chapters its container says it has (snurra_chapter), as
+	 * snurra_read_chapters reads a file's; none by default. */
+	virtual std::vector<snurra_chapter> chapters() const { return {}; }
 };
 
 /*
@@ -212,17 +226,19 @@ struct snurra_tags {
 };
 snurra_tags snurra_read_tags(const QString &path);
 
-/*
- * A file's chapters -- a mix's tracklist, as hydra's saved mixes carry it
- * in Matroska and MP4 -- each from its start, in microseconds from the
- * sound's zero (the deck's), with its title. In order; none for a file
- * without.
- */
-struct snurra_chapter {
-	qint64 start_us = 0;
-	QString title;
-};
 std::vector<snurra_chapter> snurra_read_chapters(const QString &path);
+
+/*
+ * The chapters of a name no file has -- a host's (snurra_set_bytes_resolver)
+ * -- for a tile that would show them: a tracklist the host keeps beside it
+ * (snurra_set_chapters_resolver: the estate's tracklist companion), else
+ * the container's own, read from a second reader of the host's bytes.
+ * Blocks while the bytes arrive, until `stop` says to give up; call it off
+ * the UI thread. None for a file or a URL, whose are read as before.
+ */
+std::vector<snurra_chapter> snurra_chapters_of_name(const QString &name, const std::function<bool()> &stop);
+using snurra_chapters_resolver = std::function<std::vector<snurra_chapter>(const QString &name, const std::function<bool()> &stop)>;
+void snurra_set_chapters_resolver(snurra_chapters_resolver resolver);
 
 /* A cue sheet's tracks for the file `audio` names, as chapters: INDEX 01
  * (minutes:seconds:frames, 75 a second), titled "PERFORMER - TITLE" (or
