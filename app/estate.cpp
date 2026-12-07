@@ -209,19 +209,31 @@ bool snurra_estate_grid(const snurra_estate_tune &tune, int rate, snurra_beat_gr
 	return true;
 }
 
+namespace {
+/* The whole catalogue in one call, kept a minute: a tile asks for its
+ * tunes one by one, and the node has no call for one tune's facts. Only
+ * what a grid needs is kept, not the call's 2.6 KB a row. */
+struct heard_tune {
+	QString bpm, beat, key, loudness, peak;
+};
+std::mutex heard_lock;
+QHash<QString, heard_tune> heard_known;
+QElapsedTimer heard_asked;
+
+void remember(const std::vector<snurra_estate_tune> &tunes) {
+	heard_known.clear();
+	for (const snurra_estate_tune &tune : tunes)
+		heard_known.insert(tune.name, heard_tune{ tune.bpm, tune.beat, tune.key, tune.loudness, tune.peak });
+	heard_asked.start();
+}
+}   // namespace
+
 bool snurra_estate_heard(const QString &name, int rate, snurra_beat_grid &grid) {
 	uint8_t root[FZN_RPC_BLOB_HASH_LEN];
 	if (!snurra_estate_root(name, root)) return false;
-	/* The whole catalogue in one call, kept a minute: a tile asks for its
-	 * tunes one by one, and the node has no call for one tune's facts.
-	 * Only what a grid needs is kept, not the call's 2.6 KB a row. */
-	struct heard_tune {
-		QString bpm, beat, key, loudness, peak;
-	};
-	static std::mutex lock;
-	static QHash<QString, heard_tune> known;
-	static QElapsedTimer asked;
-	std::lock_guard<std::mutex> hold(lock);
+	QHash<QString, heard_tune> &known = heard_known;
+	QElapsedTimer &asked = heard_asked;
+	std::lock_guard<std::mutex> hold(heard_lock);
 	/* Asked again after a minute, or after five seconds for a tune not
 	 * known or not heard yet: a node hears a tune some seconds after it
 	 * is stored. */
@@ -229,11 +241,7 @@ bool snurra_estate_heard(const QString &name, int rate, snurra_beat_grid &grid) 
 	const bool unheard = had == known.constEnd() || (had->bpm.isEmpty() && had->key.isEmpty());
 	if (!asked.isValid() || asked.elapsed() > 60000 || (unheard && asked.elapsed() > 5000)) {
 		QString error;
-		const std::vector<snurra_estate_tune> tunes = snurra_estate_music(&error);
-		known.clear();
-		for (const snurra_estate_tune &tune : tunes)
-			known.insert(tune.name, heard_tune{ tune.bpm, tune.beat, tune.key, tune.loudness, tune.peak });
-		asked.start();
+		remember(snurra_estate_music(&error));
 	}
 	const auto found = known.constFind(name);
 	if (found == known.constEnd()) return false;
@@ -277,7 +285,14 @@ void snurra_estate_offer(snurra_library *library) {
 			const std::vector<snurra_estate_file> files = snurra_estate_list(&error);
 			/* A tune's own title and artist, where its tags gave them. */
 			QHash<QString, snurra_estate_tune> music;
-			for (const snurra_estate_tune &tune : snurra_estate_music(nullptr)) music.insert(tune.name, tune);
+			const std::vector<snurra_estate_tune> tunes = snurra_estate_music(nullptr);
+			for (const snurra_estate_tune &tune : tunes) music.insert(tune.name, tune);
+			/* And what each was heard as, so the rows' BPM and key, read
+			 * on the UI thread, ask the node nothing more. */
+			{
+				std::lock_guard<std::mutex> hold(heard_lock);
+				remember(tunes);
+			}
 			std::vector<snurra_library_entry> rows;
 			for (const snurra_estate_file &file : files) {
 				snurra_library_entry row;

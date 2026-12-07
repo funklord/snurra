@@ -368,7 +368,10 @@ and everything above it knows nothing of SFTP or fuzznet.
       (`a_tunes_grid_comes_from_what_its_host_heard`: a 120 BPM kick
       from a quarter second, heard by the node in some 250 ms, given at
       44100 as 120.00 BPM from 0.248 s; without the heard grids
-      installed it fails). Not tested: the rows' title and artist.
+      installed it fails; its row in the browser shows 120.0). The browser's
+listing thread, which asks for the catalogue anyway, fills the same
+cache, so the rows' BPM and key, read on the UI thread, ask the node
+nothing more. Not tested: the rows' title and artist (a WAV has no tags).
       **The beatmap's file ending** (fuzznet's question, inbox
       20261126T1722Z): snurra writes no beat grid as a file of its own
       -- `beats.ini` keeps all of a host's in one, and a fuzznet tune's

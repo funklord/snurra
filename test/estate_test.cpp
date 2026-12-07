@@ -455,6 +455,18 @@ void estate_test::a_tunes_grid_comes_from_what_its_host_heard() {
 	/* A sound other than the default is not what the host heard. */
 	snurra_beat_grid other;
 	QVERIFY(!snurra_cached_beats(name, 1, 44100, other));
+	/* And its row in the browser, as heard: no key found in a kick. */
+	QTemporaryDir empty;
+	snurra_library library(empty.path());
+	snurra_estate_offer(&library);
+	QAbstractItemModel *model = library.findChild<QTreeView *>()->model();
+	auto row_of = [&](const QString &title) {
+		for (int row = 0; row < model->rowCount(); ++row)
+			if (model->index(row, 0).data().toString() == title) return row;
+		return -1;
+	};
+	QTRY_VERIFY_WITH_TIMEOUT(row_of(QStringLiteral("Kick 120")) >= 0, 10000);
+	QCOMPARE(model->index(row_of(QStringLiteral("Kick 120")), 2).data().toString(), QStringLiteral("120.0"));
 }
 
 #include "estate_test.moc"
