@@ -298,8 +298,16 @@ public:
 		column->addWidget(empty);
 		/* What height is left, under the deck's tile (`place`). */
 		column->addStretch(0);
+		/* Its tile's hot cue pads, where the layout puts them apart from
+		 * the tile: lent while it holds one (seat_pads). */
+		QWidget *pads_part = new QWidget(this);
+		pads_part->setObjectName(QStringLiteral("snurra-deck-pads"));
+		pads_part->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
+		pads = new QHBoxLayout(pads_part);
+		pads->setContentsMargins(0, 0, 0, 0);
 		/* Each a slot of the deck's own layout (lay_out). */
 		parts = head->parts();
+		parts.insert(QStringLiteral("pads"), pads_part);
 		parts.insert(QStringLiteral("tempo"), tempo);
 		parts.insert(QStringLiteral("tools"), tools_part);
 		parts.insert(QStringLiteral("tile"), tile_part);
@@ -315,7 +323,15 @@ public:
 		if (placed.isEmpty() || !arranged.apply(this, ui, parts, error, QStringLiteral("decks"))) return false;
 		placed_parts = placed;
 		tempo->setVisible(tempo_wanted && placed.contains(QStringLiteral("tempo")));
+		seat_pads();
 		return true;
+	}
+	/* The tile's pads into the "pads" part where the layout has one, else
+	 * back in the tile. */
+	void seat_pads() {
+		if (!tile) return;
+		if (placed_parts.contains(QStringLiteral("pads"))) tile->lend_hot_cue_pads(pads);
+		else tile->take_hot_cue_pads_back();
 	}
 	/* The tempo fader shown beside the mixer (on_shown), where the
 	 * deck's layout has a place for it. */
@@ -339,6 +355,7 @@ public:
 	QVBoxLayout *column;   /* the tile part's: the text while empty, the tile */
 	snurra_deck_head *head;
 	QHash<QString, QWidget *> parts;
+	QHBoxLayout *pads;   /* the "pads" part's */
 	snurra_layout arranged;
 	QStringList placed_parts;
 	bool tempo_wanted = true;
@@ -642,7 +659,7 @@ public:
 		QHBoxLayout *row = new QHBoxLayout(deck);
 		QVBoxLayout *column = new QVBoxLayout;
 		row->addLayout(column, 1);
-		for (const char *name : { "title", "bpm", "key", "time", "transport", "tools", "tile" })
+		for (const char *name : { "title", "bpm", "key", "time", "transport", "tools", "tile", "pads" })
 			column->addWidget(deck->parts.value(QLatin1String(name)), QByteArray(name) == "tile" ? 1 : 0);
 		row->addWidget(deck->tempo);
 		deck->placed_parts = deck->parts.keys();
@@ -805,6 +822,7 @@ public:
 		deck->name.clear();
 		tile->disconnect();
 		tile->deck()->stop_reading();
+		tile->take_hot_cue_pads_back();
 		tile->hide();
 		tile->deleteLater();
 		deck->empty->show();
@@ -1660,6 +1678,7 @@ void snurra_dj_private::detach(int deck) {
 	place->head->set_tile(nullptr);
 	place->name.clear();
 	tile->disconnect();
+	tile->take_hot_cue_pads_back();
 	tile->hide();
 	tile->deleteLater();
 	place->unfold->hide();
@@ -2109,6 +2128,7 @@ void snurra_dj_private::install(int deck, snurra_tile *tile, const QString &name
 	 * between the head's rows. */
 	place->column->insertWidget(place->column->count() - 1, tile, 1);
 	tile->show();
+	place->seat_pads();
 	snurra_dj *dj = q;
 	QObject::connect(tile, &snurra_tile::failed, dj, [dj, name] {
 		emit dj->failed(name, snurra_dj::tr("snurra cannot play %1: it is not sound or video it can read.").arg(name));
@@ -2167,7 +2187,8 @@ void snurra_dj_private::name_controls(int deck) {
 	control_widget(decks[deck]->listen, slot + QStringLiteral("listen"));
 	/* Its hot cues' pads, a deck's, each learned as a controller's pad. */
 	tile->set_hot_cue_pads(true);
-	for (QToolButton *pad : tile->findChildren<QToolButton *>())
+	/* The deck's, not only the tile's: its layout may hold them apart. */
+	for (QToolButton *pad : decks[deck]->findChildren<QToolButton *>())
 		if (pad->accessibleName().startsWith(QLatin1String("Hot cue ")))
 			control_widget(pad, slot + QStringLiteral("hotcue_") + pad->accessibleName().section(QLatin1Char(' '), 2));
 	/* Its strip on the mixer, learned there as a DJ mixer's knobs. */

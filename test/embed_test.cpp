@@ -3126,11 +3126,16 @@ void embed_test::the_decks_take_a_layout_from_a_designer_file() {
 	QHash<QString, QWidget *> parts;
 	const QStringList every{ "bpm", "key", "tempo", "tile", "time", "title", "tools", "transport" };
 	for (const QString &name : every) parts.insert(name, new QWidget(&scratch));
+	parts.insert(QStringLiteral("pads"), new QWidget(&scratch));
 	for (const QString &builtin : snurra_dj::builtin_layouts()) {
 		QString why;
 		QStringList placed = snurra_layout::placed(snurra_dj::layout_file(builtin), parts, &why, QStringLiteral("decks"));
 		placed.sort();
-		QVERIFY2(placed == every, qPrintable(builtin + QStringLiteral(": ") + placed.join(QLatin1Char(',')) + QLatin1Char(' ') + why));
+		/* The pads apart only in Traktor's: in the others, in the tile. */
+		QStringList expected = every;
+		if (builtin == QLatin1String("traktor")) expected << QStringLiteral("pads");
+		expected.sort();
+		QVERIFY2(placed == expected, qPrintable(builtin + QStringLiteral(": ") + placed.join(QLatin1Char(',')) + QLatin1Char(' ') + why));
 	}
 	QString why;
 	QVERIFY(snurra_layout::placed("<ui><widget", named, &why).isEmpty());
@@ -3254,6 +3259,29 @@ void embed_test::the_decks_take_a_layout_from_a_designer_file() {
 		auto top = [&dj](QWidget *w) { return w->mapTo(&dj, QPoint(0, 0)).y(); };
 		QTRY_VERIFY(transport->isVisible() && tile_part->isVisible());
 		QTRY_VERIFY2(top(transport) < top(tile_part), qPrintable(QStringLiteral("%1 %2").arg(top(transport)).arg(top(tile_part))));
+		/* The hot cue pads: in the tile in snurra's; in Traktor's, lent
+		 * to the deck's "pads" part, under the tile and over the
+		 * transport, and given back to the tile in snurra's again. */
+		snurra_tile *held = a->findChild<snurra_tile *>();
+		QWidget *pads_part = part("pads");
+		QWidget *hot = a->findChild<QWidget *>(QStringLiteral("snurra-hot-cues"));
+		QVERIFY(held && pads_part && hot);
+		QVERIFY(held->isAncestorOf(hot));
+		dj.choose_layout(QStringLiteral("traktor"));
+		QVERIFY(!held->isAncestorOf(hot));
+		QVERIFY(pads_part->isAncestorOf(hot));
+		QTRY_VERIFY(hot->isVisible());
+		QTRY_VERIFY(top(hot) > top(tile_part) + tile_part->height() - 1 && top(hot) < top(transport));
+		/* Loaded again there: the old tile's pads go with it, the new
+		 * one's take their place. */
+		QVERIFY(dj.load(0, media));
+		QTRY_COMPARE(a->findChildren<QWidget *>(QStringLiteral("snurra-hot-cues")).size(), 1);
+		held = a->findChild<snurra_tile *>();
+		hot = a->findChild<QWidget *>(QStringLiteral("snurra-hot-cues"));
+		QVERIFY(pads_part->isAncestorOf(hot) && held);
+		dj.choose_layout(QStringLiteral("snurra"));
+		QVERIFY(held->isAncestorOf(hot));
+		QTRY_VERIFY(hot->isVisible());
 		dj.choose_layout(QStringLiteral("traktor"));
 		QTRY_VERIFY(transport->isVisible());
 		QTRY_VERIFY2(top(transport) > top(tile_part), qPrintable(QStringLiteral("%1 %2").arg(top(transport)).arg(top(tile_part))));

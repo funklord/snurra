@@ -1355,7 +1355,9 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 		m_pad[i] = pad;
 	}
 	m_pads->hide();
+	m_pads_at = strip->count();
 	strip->addWidget(m_pads);
+	m_pads_in = strip;
 	/* The controls everywhere are snurra's own (controls.h). */
 	snurra_fader *level = new snurra_fader(Qt::Horizontal, m_controls);
 	level->set_compact(true);
@@ -2096,6 +2098,7 @@ snurra_tile::~snurra_tile() {
 		delete m_above.data();
 		delete m_controls.data();
 	}
+	if (m_pads_lent) delete m_pads.data();
 	if (m_owner) m_owner->retire(m_deck);
 }
 
@@ -2266,14 +2269,32 @@ void snurra_tile::clear_hot_cue(int index) {
 }
 
 void snurra_tile::set_hot_cue_pads(bool shown) {
+	m_pads_shown = shown;
 	if (m_pads) m_pads->setVisible(shown);
+}
+
+void snurra_tile::lend_hot_cue_pads(QBoxLayout *to) {
+	if (!m_pads || !to || (m_pads_lent && to->indexOf(m_pads) >= 0)) return;
+	if (!m_pads_lent) m_pads_in->removeWidget(m_pads);
+	m_pads_lent = true;
+	to->addWidget(m_pads);
+	m_pads->setVisible(m_pads_shown);
+}
+
+void snurra_tile::take_hot_cue_pads_back() {
+	if (!m_pads || !m_pads_lent) return;
+	m_pads_lent = false;
+	/* Where they were, in the controls. */
+	m_pads->setParent(m_controls);
+	m_pads_in->insertWidget(m_pads_at, m_pads);
+	m_pads->setVisible(m_pads_shown);
 }
 
 void snurra_tile::show_hot_cues() {
 	QList<double> at;
 	for (int i = 0; i < HOT_CUES; ++i) {
 		at << (m_hot_cues[i] >= 0 && m_state.duration_us > 0 ? double(m_hot_cues[i]) / double(m_state.duration_us) : -1.0);
-		if (m_pad[i]) {
+		if (m_pads && m_pad[i]) {
 			/* A set one lit, as a controller's pad. */
 			QFont font = m_pad[i]->font();
 			font.setBold(m_hot_cues[i] >= 0);

@@ -21,6 +21,7 @@ class QLabel;
 class QTimer;
 class QVBoxLayout;
 class QSlider;
+class QBoxLayout;
 class QToolButton;
 class snurra_bytes;
 class snurra_deck;
@@ -242,6 +243,12 @@ public:
 	qint64 hot_cue_us(int index) const { return index >= 0 && index < HOT_CUES ? m_hot_cues[index] : -1; }
 	/* Their pads, a row of eight: a deck's (the deck view sets them). */
 	void set_hot_cue_pads(bool shown);
+	/* Lent to a deck whose layout places them apart from the tile (the
+	 * "pads" part), as a window takes the drawers out: still the tile's,
+	 * shown and hidden by it, and gone with it; given back, they are in
+	 * the controls where they were. */
+	void lend_hot_cue_pads(QBoxLayout *to);
+	void take_hot_cue_pads_back();
 	/* Chapters, a mix's tracklist (source.h): how many, the title of the
 	 * one playing, and mplayer's ! and @ stepping between them. */
 	int chapter_count() const { return int(m_chapters.size()); }
@@ -450,7 +457,11 @@ private:
 	QElapsedTimer m_heard_since;
 	bool m_marked_played = false;
 	void notice_played();
-	QWidget *m_pads = nullptr;
+	QPointer<QWidget> m_pads;   /* a deck's layout may hold them (lend_hot_cue_pads) */
+	QBoxLayout *m_pads_in = nullptr;
+	int m_pads_at = 0;   /* their place there */
+	bool m_pads_lent = false;
+	bool m_pads_shown = false;
 	QToolButton *m_pad[HOT_CUES] = {};
 	void show_hot_cues();
 	/* A host's name's chapters, read on a thread of their own

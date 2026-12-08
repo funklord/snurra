@@ -2200,9 +2200,23 @@ with the mixer shown, and a deck added afterwards is laid out the same;
 a file whose decks hold nothing has snurra's deck; compact then
 snurra's shows the waveforms again (without the memory of what was
 hidden it fails, and without laying out at once it fails, in 9 runs of 10).
-**Not yet, and where it stops:** the tile's own rows -- its waveform,
-transport, hot cues, level, tempo, keys and EQ -- are one part, the
-tile, which the player's windows share; Traktor's stripe waveform, its
+**The hot cue pads, a ninth part (the same day):** `pads`, where a
+deck's layout places it, takes the tile's row of eight pads out of the
+tile, lent as a window takes a tile's drawers out -- still the tile's,
+shown and hidden by it, given back when a layout no longer places them
+or the deck lets the tile go, and deleted with it; a layout without it
+keeps them in the tile, so every layout made before reads as it did.
+Traktor's places them under the tile, over the transport. A controller
+finds them in the deck, not only in its tile. Tested in the same test:
+in snurra's in the tile, in Traktor's in the part between the tile and
+the transport, back in the tile in snurra's again, and a track loaded
+again in Traktor's leaves one row of pads (without the lending it
+fails; without giving them back at unload and deleting them with the
+tile, two rows stay).
+**Not yet, and where it stops:** the tile's other rows -- its waveform,
+transport, loop, level, tempo, keys and EQ -- are one part, the tile,
+which the player's windows share, laid out as rows of a layout rather
+than widgets of their own; Traktor's stripe waveform, its
 FX units, and a browser with a folder tree beside the list, are not
 snurra's yet. Mixxx's default skins arrange as snurra's own does.
 
