@@ -2333,8 +2333,39 @@ suite: the deck view's destructor hides the lanes after its own state has
 gone, and their hiding said so into it -- a read of freed memory, which
 AddressSanitizer names in the jump test's teardown every time. The deck
 view now drops the lanes' hooks first; under ASan, clean.
-**Not yet, and where it stops:** Traktor's FX units are not snurra's.
-Mixxx's default skins arrange as snurra's own does.
+**Effects (the holder, 2026-12-08: "we want all the standard FX found
+in most DJ software and the stuff typically done on units like RMX1000
+and its follow ups and copies").** Step 1, the unit (`snurra_fx`,
+fx.h): one effect at a time on a stereo stream, worked in place in the
+callback, which never allocates -- its record of what came in and its
+delay line, four seconds each (a bar at 60 BPM), are made with it, off
+the callback. Its times are in beats, a beat as long as it is told and
+its steps on the grid's phase where one is known. Sixteen kinds, the
+set common to Traktor's, Serato's, rekordbox's and a DJM's beat effects
+and to the RMX-1000's scene, X-pad and release effects: echo, ping-pong,
+reverb (Freeverb's), flanger, phaser, a swept resonant filter, a gate
+(the "transformer"), roll, bit crusher, ring modulator, drive, vinyl
+brake, backspin, noise, siren, and spiral (an echo whose repeats rise).
+Each has an amount and one knob of its own. They are heard three ways:
+echoes, reverb, noise and siren are added to the sound; roll, brake and
+backspin replace it while held, the stream going on underneath, as a
+mixer's slip roll -- a roll starting at the step it was pressed in, from
+the record; the rest blend by the amount. In and out glide over 10 ms;
+an echo's or a reverb's tail rings on when it is turned off, until it is
+under hearing for half a second; off, the sound is passed by exactly.
+Tested offline in `the_effects_do_what_they_say` (an echo's click
+repeated half a beat on whole and then fainter, ringing on when off; a
+reverb's tail; a gate open and shut on the beat; a roll repeating its
+step and the stream after it; a brake slowing a tone to nothing, a
+backspin gone after its beat; a crusher's four steps; noise and siren
+over silence; the rest changing the sound and bounded; every kind
+passing the sound by exactly once off; with the gate inverted, it
+fails). Next: the unit after each deck's fader, as a DJM's beat effects
+sit, so a tail rings on after the fader closes or the deck stops; then
+on screen, X-pad holds and release effects; then one on the master, as
+an RMX-1000 sits.
+**Not yet, and where it stops:** Mixxx's default skins arrange as
+snurra's own does.
 
 **2 or 4 decks**, a choice in the view: two layouts of slots. **Where
 the decks sit, 2026-11-20** (built; `snurra_dj::arrange`, and a deck's
