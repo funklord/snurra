@@ -2074,6 +2074,16 @@ snurra_dj::~snurra_dj() {
 	 * freed `d` -- a crash on closing the decks mid-handover, found when
 	 * a test returned early (2026-11-24). */
 	for (QLocalSocket *socket : findChildren<QLocalSocket *>()) socket->disconnect();
+	/* And the waveforms' hooks, which reach into `d`: QWidget's
+	 * destructor hides the lanes after `d` has gone, and their hiding
+	 * says so (on_window) -- a read of the freed `d`, which crashed one
+	 * run of the suite (2026-12-08). */
+	if (d->waves) {
+		d->waves->fill = nullptr;
+		d->waves->on_window = nullptr;
+		d->waves->on_hold = nullptr;
+		d->waves->on_hand = nullptr;
+	}
 	if (d->server) {
 		d->server->disconnect();
 		delete d->server;

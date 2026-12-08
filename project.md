@@ -2312,7 +2312,11 @@ it; hidden -- a layout without the lanes, as compact -- they say none,
 and the box goes. Tested in `the_decks_waveforms_scroll_stacked_above_them`
 (two seconds of four around the playhead: the stripe drawn with the lanes
 shown and with them hidden differs, and only inside the stretch; with
-hiding left unsaid, it fails).
+hiding left unsaid, it fails). Its first version crashed one run of the
+suite: the deck view's destructor hides the lanes after its own state has
+gone, and their hiding said so into it -- a read of freed memory, which
+AddressSanitizer names in the jump test's teardown every time. The deck
+view now drops the lanes' hooks first; under ASan, clean.
 **Not yet, and where it stops:** Traktor's FX units are not snurra's.
 Mixxx's default skins arrange as snurra's own does.
 
