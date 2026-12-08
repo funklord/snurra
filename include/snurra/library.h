@@ -5,6 +5,7 @@
 #include <QStringList>
 #include <QHash>
 #include <QDateTime>
+#include <QTreeView>
 #include <QWidget>
 
 #include <atomic>
@@ -99,6 +100,8 @@ public:
 
 signals:
 	void play_requested(const QString &path);
+	/* Its folder, chosen anywhere (set_folder). */
+	void folder_changed(const QString &folder);
 
 protected:
 	void resizeEvent(class QResizeEvent *event) override;
@@ -143,6 +146,29 @@ private:
 	QDateTime m_marks_seen;                     /* the marks file's time when last read */
 	void show_marks_of(QStandardItem *name, const QHash<QString, QMap<QString, QString>> &all);
 	void set_status(const QString &text);   /* the line under the list, whole in its tooltip */
+};
+
+/*
+ * The folders beside a library, as Traktor's browser has its tree (the
+ * holder, 2026-12-08: "at least one of the layouts to look like
+ * traktor"): the file system's folders, the library's own shown and
+ * opened to; one pressed becomes the library's folder, kept for the next
+ * start as "Folder..." keeps it. A slot of the deck view ("folders"),
+ * placed by the layouts that want it.
+ */
+class snurra_library_folders : public QTreeView {
+public:
+	explicit snurra_library_folders(snurra_library *library, QWidget *parent = nullptr);
+	QSize sizeHint() const override;
+
+protected:
+	void showEvent(QShowEvent *event) override;
+
+private:
+	void show_folder(const QString &folder);
+	snurra_library *m_library;
+	class QFileSystemModel *m_model = nullptr;
+	QString m_showing;   /* the folder opened to, as the model reads its way there */
 };
 
 #endif

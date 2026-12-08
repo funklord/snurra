@@ -1938,6 +1938,7 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 	/* Let go over nothing, a tune is not a new player here: the decks are. */
 	d->browser->on_dropped_nowhere = nullptr;
 	d->slot_widgets.insert(QStringLiteral("browser"), d->browser);
+	d->slot_widgets.insert(QStringLiteral("folders"), new snurra_library_folders(d->browser, this));
 	connect(d->crossfader, &QSlider::valueChanged, this, [this](int value) {
 		d->position = value / 100.0;
 		d->apply_crossfader();
@@ -1992,6 +1993,7 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 		/* Not even snurra's own file (a build without its resource): the
 		 * parts in a plain column, in its order, rather than nowhere. */
 		QVBoxLayout *column = new QVBoxLayout(this);
+		d->slot_widgets.value(QStringLiteral("folders"))->hide();
 		for (const char *name : { "set", "waves", "decks", "buttons", "crossfader", "browser" })
 			column->addWidget(d->slot_widgets.value(QLatin1String(name)), QByteArray(name) == "browser" ? 3 : QByteArray(name) == "waves" ? 2 : 0);
 	}

@@ -2227,9 +2227,28 @@ their tiles out as before. Tested in the same test: in Traktor's the
 jumps, the loop and the pads in their parts and the EQ in the tile,
 and back in snurra's the rows in their order again (giving a row back
 at the end instead, or lending only the pads, fails it).
+**The browser's folders, a slot of the view (the same day):** `folders`
+is the file system's folders as a tree (`snurra_library_folders`),
+opened to the browser's folder and following it; one pressed becomes
+the browser's folder, kept as "Folder..." keeps it. Traktor's places it
+left of the browser, the width between them dragged by a handle; the
+other layouts leave it out. The file system is read only once the tree
+is first shown: the model watches every folder it has read and re-reads
+one on each change, on the main thread, and made at once in every deck
+view it re-read /tmp as other tests' files came and went there, slow
+enough that a deck playing missed being marked played (in the suite,
+after the render test; not alone). Shown, it watches the folders on the
+way to the music, a home directory's few hundred entries at most where
+music is kept in one; a music folder inside a directory of thousands
+-- /tmp here held 10,737 -- is read slowly. Rejected: rooting the tree
+at the home directory, which would leave music on other disks
+(/media, /mnt) out of reach. Tested in
+`the_decks_take_a_layout_from_a_designer_file`: hidden in snurra's; in
+Traktor's left of the browser, opened to its folder and in sight, a
+folder pressed becoming the browser's, and the browser's folder set
+elsewhere followed (without the press reaching the browser, it fails).
 **Not yet, and where it stops:** the waveform and the tile's title row
-stay the tile; Traktor's stripe waveform, its
-FX units, and a browser with a folder tree beside the list, are not
+stay the tile; Traktor's stripe waveform and its FX units are not
 snurra's yet. Mixxx's default skins arrange as snurra's own does.
 
 **2 or 4 decks**, a choice in the view: two layouts of slots. **Where

@@ -10,6 +10,7 @@
 #include <QDrag>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QFileSystemModel>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QKeyEvent>
@@ -299,6 +300,7 @@ void snurra_library::set_folder(const QString &folder, bool remember) {
 	m_items.clear();
 	for (const std::vector<snurra_library_entry> &entries : std::as_const(m_entries)) add_entries(entries);
 	scan();
+	emit folder_changed(m_folder);
 }
 
 void snurra_library::set_entries(const QString &source, const std::vector<snurra_library_entry> &entries) {
@@ -707,4 +709,59 @@ void snurra_library::say() {
 		                          .arg(m_model->rowCount())
 		                          .arg(where));
 	}
+}
+
+snurra_library_folders::snurra_library_folders(snurra_library *library, QWidget *parent) : QTreeView(parent), m_library(library) {
+	setObjectName(QStringLiteral("snurra-folders"));
+	setAccessibleName(tr("Folders"));
+	setHeaderHidden(true);
+	setUniformRowHeights(true);
+	setFocusPolicy(Qt::NoFocus);
+	connect(this, &QTreeView::clicked, this, [this](const QModelIndex &index) {
+		const QString path = m_model ? m_model->filePath(index) : QString();
+		if (!path.isEmpty() && path != m_library->folder()) m_library->set_folder(path, true);
+	});
+	connect(library, &snurra_library::folder_changed, this, [this](const QString &folder) {
+		if (m_model) show_folder(folder);
+	});
+}
+
+/*
+ * The file system read only once the tree is seen: the model watches each
+ * folder it has read, and re-reads one on every change on the main
+ * thread -- hidden in every layout but Traktor's, it had a deck view
+ * re-reading /tmp as files came and went there, slow enough that a deck
+ * playing missed being marked played (2026-12-08).
+ */
+void snurra_library_folders::showEvent(QShowEvent *event) {
+	QTreeView::showEvent(event);
+	if (m_model) return;
+	m_model = new QFileSystemModel(this);
+	/* Folders only, the hidden ones left out, as a file manager's tree. */
+	m_model->setFilter(QDir::AllDirs | QDir::NoDotAndDotDot);
+	m_model->setRootPath(QDir::rootPath());
+	setModel(m_model);
+	setRootIndex(m_model->index(QDir::rootPath()));
+	for (int column = 1; column < m_model->columnCount(); ++column) hideColumn(column);
+	/* The model reads folders on a thread of its own: opened to the
+	 * library's once each folder on the way there is read. */
+	connect(m_model, &QFileSystemModel::directoryLoaded, this, [this](const QString &loaded) {
+		if (!m_showing.isEmpty() && (m_showing == loaded || m_showing.startsWith(loaded + QLatin1Char('/')) || loaded == QDir::rootPath()))
+			show_folder(m_showing);
+	});
+	show_folder(m_library->folder());
+}
+
+QSize snurra_library_folders::sizeHint() const {
+	/* A folder's name or two, not the half of the browser a tree asks. */
+	return QSize(fontMetrics().horizontalAdvance(QLatin1Char('M')) * 14, QTreeView::sizeHint().height());
+}
+
+void snurra_library_folders::show_folder(const QString &folder) {
+	m_showing = folder;
+	const QModelIndex at = m_model->index(folder);
+	if (!at.isValid()) return;
+	for (QModelIndex up = at.parent(); up.isValid(); up = up.parent()) expand(up);
+	setCurrentIndex(at);
+	scrollTo(at, QAbstractItemView::PositionAtCenter);
 }

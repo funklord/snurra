@@ -41,6 +41,7 @@
 #include <QGridLayout>
 #include <QProgressBar>
 #include <QFileInfo>
+#include <QFileSystemModel>
 #include <QtTest>
 
 #include <alsa/asoundlib.h>
@@ -3111,7 +3112,7 @@ void embed_test::the_decks_take_a_layout_from_a_designer_file() {
 	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("decks/layout")); });
 	QHash<QString, QWidget *> named;
 	QWidget scratch;
-	for (const char *name : { "set", "waves", "decks", "buttons", "crossfader", "browser", "mixer" }) named.insert(QLatin1String(name), new QWidget(&scratch));
+	for (const char *name : { "set", "waves", "decks", "buttons", "crossfader", "browser", "mixer", "folders" }) named.insert(QLatin1String(name), new QWidget(&scratch));
 	for (const QString &builtin : snurra_dj::builtin_layouts()) {
 		QString why;
 		QStringList placed = snurra_layout::placed(snurra_dj::layout_file(builtin), named, &why);
@@ -3119,6 +3120,8 @@ void embed_test::the_decks_take_a_layout_from_a_designer_file() {
 		const QStringList expected = builtin == QLatin1String("compact") ? QStringList{ "browser", "buttons", "crossfader", "decks", "set" }
 		                             : builtin == QLatin1String("side")
 		                                     ? QStringList{ "browser", "buttons", "crossfader", "decks", "mixer", "set", "waves" }
+		                             : builtin == QLatin1String("traktor")
+		                                     ? QStringList{ "browser", "buttons", "crossfader", "decks", "folders", "set", "waves" }
 		                                     : QStringList{ "browser", "buttons", "crossfader", "decks", "set", "waves" };
 		QVERIFY2(placed == expected, qPrintable(builtin + QStringLiteral(": ") + placed.join(QLatin1Char(',')) + QLatin1Char(' ') + why));
 	}
@@ -3186,7 +3189,10 @@ void embed_test::the_decks_take_a_layout_from_a_designer_file() {
 		QSplitter *parts = qobject_cast<QSplitter *>(waves->parentWidget());
 		QVERIFY(parts);
 		QCOMPARE(parts->orientation(), Qt::Vertical);
-		QCOMPARE(qobject_cast<QSplitter *>(browser->parentWidget()), parts);
+		/* The browser with its folders, in a splitter of their own in it. */
+		QSplitter *browsing = qobject_cast<QSplitter *>(browser->parentWidget());
+		QVERIFY(browsing && browsing->orientation() == Qt::Horizontal);
+		QCOMPARE(qobject_cast<QSplitter *>(browsing->parentWidget()), parts);
 		QVERIFY(parts->isAncestorOf(decks));
 		QVERIFY(!parts->isAncestorOf(buttons));
 		QVERIFY(waves->isVisible() && browser->isVisible() && decks->isVisible() && buttons->isVisible());
@@ -3195,6 +3201,26 @@ void embed_test::the_decks_take_a_layout_from_a_designer_file() {
 		QCOMPARE(QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("decks/layout")).toString(),
 		         QStringLiteral("traktor"));
 
+		/* Traktor's folder tree beside the browser: shown there only,
+		 * and a folder pressed is the browser's folder. */
+		QTreeView *folders = dj.findChild<QTreeView *>(QStringLiteral("snurra-folders"));
+		QVERIFY(folders);
+		QTRY_VERIFY(folders->isVisible());
+		QTRY_VERIFY(folders->mapTo(&dj, QPoint(0, 0)).x() < browser->mapTo(&dj, QPoint(0, 0)).x());
+		QCOMPARE(folders->mapTo(&dj, QPoint(0, 0)).y(), browser->mapTo(&dj, QPoint(0, 0)).y());
+		const QString was = browser->folder();
+		QFileSystemModel *files = qobject_cast<QFileSystemModel *>(folders->model());
+		QVERIFY(files);
+		QTRY_VERIFY(files->index(dir.path()).isValid());
+		QTRY_COMPARE(files->filePath(folders->currentIndex()), was);
+		/* Opened to it, in sight, not only chosen behind closed folders. */
+		QTRY_VERIFY(folders->viewport()->rect().intersects(folders->visualRect(folders->currentIndex())));
+		folders->scrollTo(files->index(dir.path()));
+		QTRY_VERIFY(folders->visualRect(files->index(dir.path())).isValid());
+		QTest::mouseClick(folders->viewport(), Qt::LeftButton, {}, folders->visualRect(files->index(dir.path())).center());
+		QCOMPARE(browser->folder(), QDir(dir.path()).absolutePath());
+		browser->set_folder(was);
+		QTRY_COMPARE(files->filePath(folders->currentIndex()), was);
 		/* The mixer apart (the "mixer" slot, 2026-12-08): out of the
 		 * decks' grid, the decks closed up side by side; back between them
 		 * in a layout that does not place it. */
@@ -3243,6 +3269,7 @@ void embed_test::the_decks_take_a_layout_from_a_designer_file() {
 		dj.choose_layout(QStringLiteral("compact"));
 		dj.choose_layout(QStringLiteral("snurra"));
 		QVERIFY(waves->isVisible());
+		QVERIFY(!folders->isVisible());
 
 		/* A deck's own parts (the holder, 2026-12-08): laid out as the
 		 * layout's "decks" holds one deck. snurra's: the transport in the
