@@ -40,6 +40,7 @@ SOURCES += \
     $$SNURRA_ROOT/src/embed.cpp \
     $$SNURRA_ROOT/src/engine.cpp \
     $$SNURRA_ROOT/src/fingerprint.cpp \
+    $$SNURRA_ROOT/src/layout.cpp \
     $$SNURRA_ROOT/src/library.cpp \
     $$SNURRA_ROOT/src/marker.cpp \
     $$SNURRA_ROOT/src/marks.cpp \
@@ -63,6 +64,8 @@ SOURCES += \
     $$SNURRA_ROOT/src/video.cpp \
     $$SNURRA_ROOT/src/wire.cpp
 
+RESOURCES += $$SNURRA_ROOT/layout/layout.qrc
+
 HEADERS += \
     $$SNURRA_ROOT/include/snurra/beats.h \
     $$SNURRA_ROOT/include/snurra/bytes_input.h \
@@ -72,6 +75,7 @@ HEADERS += \
     $$SNURRA_ROOT/include/snurra/fingerprint.h \
     $$SNURRA_ROOT/include/snurra/embed.h \
     $$SNURRA_ROOT/include/snurra/engine.h \
+    $$SNURRA_ROOT/include/snurra/layout.h \
     $$SNURRA_ROOT/include/snurra/library.h \
     $$SNURRA_ROOT/include/snurra/marker.h \
     $$SNURRA_ROOT/include/snurra/marks.h \

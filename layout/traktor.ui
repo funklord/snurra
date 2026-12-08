@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+ The deck view laid out as Traktor's: a bar of buttons across the top as
+ its header, then, each part's height dragged by the handles between
+ them, the waveforms stacked full width, the decks with the mixer
+ between them and the crossfader under it, and the browser at the bottom.
+ Slots as in snurra.ui.
+-->
+<ui version="4.0">
+ <class>traktor</class>
+ <widget class="QWidget" name="traktor">
+  <property name="geometry">
+   <rect><x>0</x><y>0</y><width>1280</width><height>800</height></rect>
+  </property>
+  <property name="windowTitle">
+   <string>snurra, laid out as Traktor</string>
+  </property>
+  <layout class="QVBoxLayout" name="column" stretch="0,0,1">
+   <item>
+    <layout class="QHBoxLayout" name="header" stretch="0,1">
+     <item>
+      <widget class="QWidget" name="buttons" native="true"/>
+     </item>
+     <item>
+      <spacer name="header_rest">
+       <property name="orientation">
+        <enum>Qt::Horizontal</enum>
+       </property>
+      </spacer>
+     </item>
+    </layout>
+   </item>
+   <item>
+    <widget class="QWidget" name="set" native="true"/>
+   </item>
+   <item>
+    <widget class="QSplitter" name="parts">
+     <property name="orientation">
+      <enum>Qt::Vertical</enum>
+     </property>
+     <widget class="QWidget" name="waves" native="true"/>
+     <widget class="QWidget" name="deck_area" native="true">
+      <layout class="QVBoxLayout" name="deck_column" stretch="1,0">
+       <property name="leftMargin"><number>0</number></property>
+       <property name="topMargin"><number>0</number></property>
+       <property name="rightMargin"><number>0</number></property>
+       <property name="bottomMargin"><number>0</number></property>
+       <item>
+        <widget class="QWidget" name="decks" native="true"/>
+       </item>
+       <item>
+        <widget class="QWidget" name="crossfader" native="true"/>
+       </item>
+      </layout>
+     </widget>
+     <widget class="QWidget" name="browser" native="true"/>
+    </widget>
+   </item>
+  </layout>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>

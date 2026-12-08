@@ -60,6 +60,8 @@
 #include "snurra/timeline.h"
 #include "snurra/render.h"
 #include "snurra/marks.h"
+#include "snurra/layout.h"
+#include <QSplitter>
 #include <QProgressDialog>
 #include "snurra/wire.h"
 #include "snurra/node.h"
@@ -124,6 +126,7 @@ private slots:
 	void a_jog_wheel_scratches_and_nudges();
 	void the_decks_render_the_player_unfolded_on_them();
 	void a_track_heard_is_marked_played_in_the_browser();
+	void the_decks_take_a_layout_from_a_designer_file();
 	void a_filter_is_turned_on_the_strip_or_a_controller();
 	void hot_cues_are_set_gone_to_and_kept();
 	void the_master_shapes_all_that_goes_out();
@@ -2080,6 +2083,8 @@ void embed_test::the_decks_sit_as_the_person_arranged_them() {
 		 * player's timeline strip came above it, 2026-11-21). */
 		QGridLayout *grid = nullptr;
 		QLayout *view = place->parentWidget()->layout();
+		/* Or the decks' slot's own layout (layout.h, 2026-12-08). */
+		grid = qobject_cast<QGridLayout *>(view);
 		for (int i = 0; view && i < view->count() && !grid; ++i) grid = qobject_cast<QGridLayout *>(view->itemAt(i)->layout());
 		if (!grid) return QPoint(-1, -1);
 		int row = -1, column = -1, rows = 0, columns = 0;
@@ -3088,6 +3093,116 @@ void embed_test::a_track_heard_is_marked_played_in_the_browser() {
 	right_click(QStringLiteral("heard"));
 	QVERIFY(model->index(row_of(QStringLiteral("heard")), 0).data(marks_role).toString().isEmpty());
 	QVERIFY(!snurra_played_at(a).isValid());
+}
+
+/*
+ * The deck view's layouts (layout.h; the holder, 2026-12-08: "at least
+ * one of the layouts to look like traktor ... maybe the qt designer could
+ * be used to create custom layouts?"). Every built-in places each of the
+ * six slots once; a file that is not XML, or names a slot twice, is
+ * refused, the view as it was. Switched to Traktor's, the waveforms, the
+ * decks and the browser are in one splitter, the buttons above it, the
+ * same widgets as before -- a deck loaded stays loaded -- and the choice
+ * is kept for the next deck view; a layout of the person's own, here one
+ * without the waveforms, hides them; Default writes nothing.
+ */
+void embed_test::the_decks_take_a_layout_from_a_designer_file() {
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("decks/layout"));
+	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("decks/layout")); });
+	QHash<QString, QWidget *> named;
+	QWidget scratch;
+	for (const char *name : { "set", "waves", "decks", "buttons", "crossfader", "browser" }) named.insert(QLatin1String(name), new QWidget(&scratch));
+	for (const QString &builtin : snurra_dj::builtin_layouts()) {
+		QString why;
+		QStringList placed = snurra_layout::placed(snurra_dj::layout_file(builtin), named, &why);
+		placed.sort();
+		const QStringList expected = builtin == QLatin1String("compact")
+		                                     ? QStringList{ "browser", "buttons", "crossfader", "decks", "set" }
+		                                     : QStringList{ "browser", "buttons", "crossfader", "decks", "set", "waves" };
+		QVERIFY2(placed == expected, qPrintable(builtin + QStringLiteral(": ") + placed.join(QLatin1Char(',')) + QLatin1Char(' ') + why));
+	}
+	QString why;
+	QVERIFY(snurra_layout::placed("<ui><widget", named, &why).isEmpty());
+	QVERIFY2(why.contains(QLatin1String("not a .ui file")), qPrintable(why));
+	const QByteArray twice = "<ui version=\"4.0\"><widget class=\"QWidget\" name=\"top\"><layout class=\"QVBoxLayout\">"
+	                         "<item><widget class=\"QWidget\" name=\"waves\"/></item><item><widget class=\"QWidget\" name=\"waves\"/></item>"
+	                         "</layout></widget></ui>";
+	QVERIFY(snurra_layout::placed(twice, named, &why).isEmpty());
+	QVERIFY2(why.contains(QLatin1String("placed twice")), qPrintable(why));
+
+	QTemporaryDir dir;
+	const QString path = dir.filePath(QStringLiteral("deck.wav"));
+	{
+		QFile file(path);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav(48000));
+	}
+	{
+		snurra_dj dj;
+		dj.resize(1200, 900);
+		dj.show();
+		QVERIFY(QTest::qWaitForWindowExposed(&dj));
+		QCOMPARE(dj.layout_name(), QStringLiteral("snurra"));
+		snurra_media media;
+		media.path = path;
+		QVERIFY(dj.load(0, media));
+		snurra_deck_waves *waves = dj.findChild<snurra_deck_waves *>(QStringLiteral("snurra-deck-waves"));
+		snurra_library *browser = dj.findChild<snurra_library *>();
+		QWidget *decks = dj.findChild<QWidget *>(QStringLiteral("snurra-slot-decks"));
+		QWidget *buttons = dj.findChild<QWidget *>(QStringLiteral("snurra-slot-buttons"));
+		QVERIFY(waves && browser && decks && buttons);
+		QVERIFY(!qobject_cast<QSplitter *>(waves->parentWidget()));
+
+		/* A broken file: refused, the view as it was. */
+		const QString broken = dir.filePath(QStringLiteral("broken.ui"));
+		{
+			QFile file(broken);
+			QVERIFY(file.open(QIODevice::WriteOnly));
+			file.write("<ui><widget");
+		}
+		QVERIFY(!dj.set_layout(broken, &why));
+		QCOMPARE(dj.layout_name(), QStringLiteral("snurra"));
+		QVERIFY(waves->isVisible());
+
+		dj.choose_layout(QStringLiteral("traktor"));
+		QCOMPARE(dj.layout_name(), QStringLiteral("traktor"));
+		QSplitter *parts = qobject_cast<QSplitter *>(waves->parentWidget());
+		QVERIFY(parts);
+		QCOMPARE(parts->orientation(), Qt::Vertical);
+		QCOMPARE(qobject_cast<QSplitter *>(browser->parentWidget()), parts);
+		QVERIFY(parts->isAncestorOf(decks));
+		QVERIFY(!parts->isAncestorOf(buttons));
+		QVERIFY(waves->isVisible() && browser->isVisible() && decks->isVisible() && buttons->isVisible());
+		QVERIFY(buttons->mapTo(&dj, QPoint(0, 0)).y() < waves->mapTo(&dj, QPoint(0, 0)).y());
+		QCOMPARE(dj.loaded(0), QStringLiteral("deck.wav"));
+		QCOMPARE(QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("decks/layout")).toString(),
+		         QStringLiteral("traktor"));
+
+		/* The person's own, saved from the built-in and edited: without
+		 * the waveforms, which are hidden, not gone. */
+		QByteArray own = snurra_dj::layout_file(QStringLiteral("snurra"));
+		own.replace("<item>\n    <widget class=\"QWidget\" name=\"waves\" native=\"true\"/>\n   </item>\n", "");
+		QVERIFY(!own.contains("name=\"waves\""));
+		const QString mine = dir.filePath(QStringLiteral("mine.ui"));
+		{
+			QFile file(mine);
+			QVERIFY(file.open(QIODevice::WriteOnly));
+			file.write(own);
+		}
+		dj.choose_layout(mine);
+		QCOMPARE(dj.layout_name(), mine);
+		QVERIFY(!waves->isVisible());
+		QVERIFY(dj.findChild<snurra_deck_waves *>(QStringLiteral("snurra-deck-waves")) == waves);
+		QVERIFY(decks->isVisible() && browser->isVisible());
+	}
+	/* Kept: the next deck view opens in it. */
+	{
+		snurra_dj again;
+		QVERIFY(again.layout_name().endsWith(QLatin1String("mine.ui")));
+		again.choose_layout(QString());
+		QCOMPARE(again.layout_name(), QStringLiteral("snurra"));
+		QVERIFY(!QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).contains(QStringLiteral("decks/layout")));
+	}
 }
 
 /*

@@ -3,8 +3,9 @@
 #     SNURRA_DIR = path/to/snurra
 #     include $(SNURRA_DIR)/snurra.mk
 #
-# and then compile $(SNURRA_SRCS) and the moc output of $(SNURRA_MOC_HDRS)
-# with -I$(SNURRA_INCLUDE), $(SNURRA_DEFINES), C++17, Qt Widgets and
+# and then compile $(SNURRA_SRCS), the moc output of $(SNURRA_MOC_HDRS) and
+# the rcc output of $(SNURRA_QRC) (`rcc --name snurra_layout`: the decks'
+# built-in layouts, layout.h) with -I$(SNURRA_INCLUDE), $(SNURRA_DEFINES), C++17, Qt Widgets and
 # Network, and `pkg-config --cflags --libs $(SNURRA_PKGS)`. Set
 # SNURRA_QT_AUDIO=1 before the include for the QAudioSink output, which
 # brings Qt Multimedia (Qt6Multimedia among the packages).
@@ -23,6 +24,8 @@ SNURRA_INCLUDE  := $(SNURRA_DIR)/include
 # below), nor output_aaudio.cpp (Android's, which builds through qmake).
 SNURRA_SRCS     := $(filter-out $(SNURRA_DIR)/src/main.cpp $(SNURRA_DIR)/src/output_qt.cpp $(SNURRA_DIR)/src/output_aaudio.cpp,$(wildcard $(SNURRA_DIR)/src/*.cpp))
 SNURRA_HDRS     := $(wildcard $(SNURRA_INCLUDE)/snurra/*.h)
+SNURRA_QRC      := $(SNURRA_DIR)/layout/layout.qrc
+SNURRA_QRC_DEPS := $(wildcard $(SNURRA_DIR)/layout/*.ui)
 SNURRA_PKGS     := libavformat libavcodec libswresample libavutil alsa xcb Qt6DBus
 SNURRA_DEFINES  := -DSNURRA_ALSA=1 -DSNURRA_XCB=1 -DSNURRA_DBUS=1
 ifeq ($(SNURRA_QT_AUDIO),1)

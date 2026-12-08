@@ -2103,6 +2103,50 @@ example.")
   which ALSA's sequencer allows, or one passing it on over the wire -- is
   settled with step 6.
 
+**The view's layout from a Qt Designer file, 2026-12-08.** The holder, the same day: "We need at least one of the layouts to look
+like traktor, and some other software. Maybe the qt designer could be
+used to create custom layouts? or a modification of it?", and "Layouts
+are only for the deck view." **Built:** the deck view is six slots --
+`set` (an unfolded player's timeline), `waves` (the waveforms stacked),
+`decks` (the decks with the mixer between them, arranged as the person
+arranged them), `buttons` (player, MASTER, render, layout, learn),
+`crossfader` (with its sides' letters and the headphones' chooser) and
+`browser` -- and a layout puts them in place (`snurra_layout`,
+layout.h). **A layout is a .ui file as Qt Designer writes it**: box,
+grid and form layouts with their stretches, vertical or horizontal
+splitters (heights dragged by hand, as Traktor's browser), spacers,
+plain containers, and each slot an empty QWidget named after it; a slot
+a layout leaves out is hidden, never gone, and a file that is no layout
+or names a slot twice is refused with the view as it was. Built in, as
+files in `layout/` carried as a resource: `snurra` (as before), `traktor`
+(buttons across the top as its header, then a splitter of the waveforms,
+the decks with the crossfader under the mixer, and the browser),
+`serato` (the decks above the waveforms, as Serato DJ's), and
+`compact` (no waveforms, for a small screen). The decks' "layout" menu
+chooses one, opens a file of the person's own ("From a file..."), and
+saves the one in use to edit in Designer ("Save this layout to edit in
+Qt Designer..."); the choice is kept as `decks/layout`, Default writing
+nothing. Qt's own uic accepts all four built-ins.
+**Rejected:** Qt's UiTools loader (QUiLoader) -- 546 KB more, linked
+into the player and every program that compiles snurra.pri, to read
+far more than a layout needs, and it would make Designer's own widget
+classes appear in the view; a modified Designer -- a second program to
+keep, where the stock one already writes what is needed. snurra reads
+the subset itself over QtCore's XML reader (some 250 lines).
+Tested in `the_decks_take_a_layout_from_a_designer_file`: each built-in
+places its slots once; a broken file and a slot placed twice are
+refused; switched to Traktor's, the waveforms, decks and browser share
+one vertical splitter under the buttons, the loaded deck stays loaded,
+and the choice is kept for the next deck view; the person's own file
+without the waveforms hides them; Default removes the key (with unplaced
+slots left showing, or the choice not kept, it fails).
+**Not yet, and where it stops:** a slot is as fine as it goes -- the
+decks and the mixer are one slot, so a layout cannot put the mixer
+apart from the decks or rearrange a deck's own controls (Traktor's
+transport row at a deck's foot, its stripe waveform); Traktor's FX
+units, and a browser with a folder tree beside the list, are not
+snurra's yet. Mixxx's default skins arrange as snurra's own does.
+
 **2 or 4 decks**, a choice in the view: two layouts of slots. **Where
 the decks sit, 2026-11-20** (built; `snurra_dj::arrange`, and a deck's
 right-click menu): by default two to a row, A and B above C and D; or as

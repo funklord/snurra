@@ -49,6 +49,9 @@ snurra_mixer::snurra_mixer(QWidget *parent) : QWidget(parent) {
 		if (isVisible()) refresh();
 	});
 	tick->start();
+	/* The view it was made in: its width says whether there is room,
+	 * wherever a layout puts the mixer inside it (layout.h). */
+	m_room = parent;
 	if (parent) parent->installEventFilter(this);
 }
 
@@ -330,7 +333,7 @@ bool snurra_mixer::eventFilter(QObject *watched, QEvent *event) {
 	 * the tiles have the same controls, and two decks need every pixel of
 	 * 412 (a deck's button was a pixel short with the strips hidden). Room
 	 * is the strips and two decks of 300 beside them. */
-	if (watched == parentWidget() && event->type() == QEvent::Resize) {
+	if (watched == m_room && event->type() == QEvent::Resize) {
 		const int needed = int(m_strips.size()) * (fontMetrics().height() * 2 + 4) + 8 + 2 * 300;
 		const bool room = static_cast<QResizeEvent *>(event)->size().width() >= needed;
 		if (room != !isHidden()) {

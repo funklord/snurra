@@ -4,6 +4,7 @@
 #include <QLocalSocket>
 #include <QProcess>
 #include <QMessageBox>
+#include <QFileDialog>
 #include <QTimer>
 #include <QUuid>
 #include <QHash>
@@ -36,6 +37,7 @@
 #include "snurra/beats.h"
 #include "snurra/clock.h"
 #include "snurra/render.h"
+#include "snurra/layout.h"
 #include "snurra/deck.h"
 #include "snurra/engine.h"
 #include "snurra/library.h"
@@ -590,6 +592,12 @@ public:
 	QSlider *crossfader = nullptr;
 	QLabel *left_side = nullptr, *right_side = nullptr;   /* which decks each end sends */
 	QComboBox *headphones = nullptr;   /* which listener a "listen" moves, with two or more */
+	/* The view's parts by slot name, the layout placing them, its name
+	 * (layout.h), and the buttons' row. */
+	QHash<QString, QWidget *> slot_widgets;
+	snurra_layout layout;
+	QString layout_now;
+	QHBoxLayout *buttons = nullptr;
 	snurra_library *browser = nullptr;
 	double position = 0;
 
@@ -1683,7 +1691,15 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 	/* Decks are scratched: six seconds of each kept to scratch back
 	 * through (some 2.3 MB a deck at 48 kHz). */
 	snurra_tile::set_scratch_seconds(6);
-	QVBoxLayout *column = new QVBoxLayout(this);
+	/* The view's parts, each a slot a layout puts in its place (layout.h;
+	 * sec 3f, step 6): the set, the waveforms, the decks with their
+	 * mixer, the crossfader, the buttons, the browser. */
+	auto slot = [this](const char *name) {
+		QWidget *one = new QWidget(this);
+		one->setObjectName(QStringLiteral("snurra-slot-") + QLatin1String(name));
+		d->slot_widgets.insert(QLatin1String(name), one);
+		return one;
+	};
 	d->set_view = new snurra_dj_set_view(this);
 	d->set_view->fill = [this](std::vector<snurra_dj_set_view::track> &tracks, int64_t &now) {
 		if (!d->score) return;
@@ -1718,7 +1734,8 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 	set_row->addWidget(d->set_view, 1);
 	set_row->addWidget(d->set_window, 0, Qt::AlignTop);
 	d->show_set(false);
-	column->addLayout(set_row);
+	set_row->setContentsMargins(0, 0, 0, 0);
+	slot("set")->setLayout(set_row);
 	/* The decks' waveforms stacked full width above them, as Traktor's
 	 * (the holder's trial, 2026-11-24). */
 	d->waves = new snurra_deck_waves(this);
@@ -1733,9 +1750,9 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 		snurra_deck *sound = d->decks[deck]->tile->deck();
 		sound->set_hand(seconds * sound->rate());
 	};
-	column->addWidget(d->waves, 2);
-	d->grid = new QGridLayout;
-	column->addLayout(d->grid, 1);
+	d->slot_widgets.insert(QStringLiteral("waves"), d->waves);
+	d->grid = new QGridLayout(slot("decks"));
+	d->grid->setContentsMargins(0, 0, 0, 0);
 	/* The mixer between the decks (sec 3f step 3): each strip the deck's
 	 * tile's own gain, EQ and fader, its cue the chosen headphones. */
 	d->mixer = new snurra_mixer(this);
@@ -1759,7 +1776,13 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 		}
 	};
 	set_deck_count(2);
-	QHBoxLayout *fader = new QHBoxLayout;
+	QHBoxLayout *fader = new QHBoxLayout(slot("crossfader"));
+	fader->setContentsMargins(0, 0, 0, 0);
+	d->buttons = new QHBoxLayout(slot("buttons"));
+	/* Its buttons' own width: a layout giving the slot a whole row spread
+	 * them across it. */
+	d->slot_widgets.value(QStringLiteral("buttons"))->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
+	d->buttons->setContentsMargins(0, 0, 0, 0);
 	/* A DJ fader, horizontal and long, its home the middle. */
 	snurra_fader *crossfader = new snurra_fader(Qt::Horizontal, this);
 	crossfader->set_home(0);
@@ -1768,9 +1791,11 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 	d->crossfader->setAccessibleName(tr("Crossfader"));
 	d->crossfader->setRange(-100, 100);
 	d->crossfader->setMaximumWidth(fontMetrics().horizontalAdvance(QLatin1Char('M')) * 24);
-	fader->addStretch(1);
 	d->left_side = new QLabel(this);
 	d->right_side = new QLabel(this);
+	/* Centred in its slot however wide a layout makes it: its sides'
+	 * letters beside it, not at the slot's far ends. */
+	fader->addStretch(1);
 	fader->addWidget(d->left_side);
 	fader->addWidget(d->crossfader, 2);
 	fader->addWidget(d->right_side);
@@ -1797,7 +1822,7 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 	/* Framed: flat, the bar's words read as labels (the audit,
 	 * 2026-12-08). */
 	connect(player, &QToolButton::clicked, this, [this] { show_player(); });
-	fader->insertWidget(0, player);
+	d->buttons->addWidget(player);
 	/* The master section, opened and closed by hand (the holder,
 	 * 2026-11-25: "just make it contain the controls we need, and make it
 	 * open/close"). Its engine made when first opened, if no deck has
@@ -1813,7 +1838,7 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 		d->mixer->set_master(d->engine.get());
 		d->mixer->set_master_open(open);
 	});
-	fader->insertWidget(1, master);
+	d->buttons->addWidget(master);
 	/* The set these decks play, to a file (render.h): the player
 	 * unfolded here, as a window's "Render the set to FLAC...". */
 	QToolButton *render = new QToolButton(this);
@@ -1826,13 +1851,12 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 			QMessageBox::information(this, tr("Render the set to FLAC"),
 			                         tr("No player is on the decks: a set is rendered from a player, opened here from its window."));
 	});
-	fader->insertWidget(2, render);
-	column->addLayout(fader);
+	d->buttons->addWidget(render);
 	d->browser = new snurra_library(QString(), this);
 	d->browser->setWindowFlags(Qt::Widget);
 	/* Let go over nothing, a tune is not a new player here: the decks are. */
 	d->browser->on_dropped_nowhere = nullptr;
-	column->addWidget(d->browser, 3);
+	d->slot_widgets.insert(QStringLiteral("browser"), d->browser);
 	connect(d->crossfader, &QSlider::valueChanged, this, [this](int value) {
 		d->position = value / 100.0;
 		d->apply_crossfader();
@@ -1842,6 +1866,93 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 		media.path = path;
 		load(d->idle_deck(), media);
 	});
+	/* Its layout (layout.h): the one the person chose, kept; else, or
+	 * where that one can no longer be read, snurra's own. */
+	QToolButton *layout = new QToolButton(this);
+	layout->setObjectName(QStringLiteral("snurra-layout"));
+	layout->setText(tr("layout"));
+	layout->setAccessibleName(tr("The decks' layout"));
+	layout->setToolTip(tr("Where the decks, the waveforms, the mixer and the browser sit: snurra's, Traktor's, Serato's, or one made in Qt Designer"));
+	layout->setPopupMode(QToolButton::InstantPopup);
+	QMenu *layouts = new QMenu(layout);
+	connect(layouts, &QMenu::aboutToShow, this, [this, layouts] {
+		layouts->clear();
+		const QString chosen = QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("decks/layout")).toString();
+		auto one = [&](const QString &text, const QString &which) {
+			QAction *pick = layouts->addAction(text);
+			pick->setCheckable(true);
+			pick->setChecked(which == chosen);
+			connect(pick, &QAction::triggered, this, [this, which] { choose_layout(which); });
+		};
+		one(tr("Default (snurra's)"), QString());
+		one(tr("snurra's"), QStringLiteral("snurra"));
+		one(tr("As Traktor"), QStringLiteral("traktor"));
+		one(tr("As Serato DJ"), QStringLiteral("serato"));
+		one(tr("Compact"), QStringLiteral("compact"));
+		if (!chosen.isEmpty() && !builtin_layouts().contains(chosen)) one(QFileInfo(chosen).fileName(), chosen);
+		layouts->addSeparator();
+		connect(layouts->addAction(tr("From a file...")), &QAction::triggered, this, [this] {
+			const QString path = QFileDialog::getOpenFileName(this, tr("A layout made in Qt Designer"), QString(), tr("Qt Designer forms (*.ui)"));
+			if (!path.isEmpty()) choose_layout(path);
+		});
+		connect(layouts->addAction(tr("Save this layout to edit in Qt Designer...")), &QAction::triggered, this, [this] {
+			const QString path = QFileDialog::getSaveFileName(this, tr("Save the layout"), d->layout_now + QStringLiteral(".ui"),
+			                                                  tr("Qt Designer forms (*.ui)"));
+			QFile out(path);
+			if (path.isEmpty() || !out.open(QIODevice::WriteOnly)) return;
+			out.write(layout_file(d->layout_now));
+		});
+	});
+	layout->setMenu(layouts);
+	d->buttons->addWidget(layout);
+	const QString kept = QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("decks/layout")).toString();
+	if ((kept.isEmpty() || !set_layout(kept)) && !set_layout(QStringLiteral("snurra"))) {
+		/* Not even snurra's own file (a build without its resource): the
+		 * parts in a plain column, in its order, rather than nowhere. */
+		QVBoxLayout *column = new QVBoxLayout(this);
+		for (const char *name : { "set", "waves", "decks", "buttons", "crossfader", "browser" })
+			column->addWidget(d->slot_widgets.value(QLatin1String(name)), QByteArray(name) == "browser" ? 3 : QByteArray(name) == "waves" ? 2 : 0);
+	}
+}
+
+QStringList snurra_dj::builtin_layouts() {
+	return { QStringLiteral("snurra"), QStringLiteral("traktor"), QStringLiteral("serato"), QStringLiteral("compact") };
+}
+
+QByteArray snurra_dj::layout_file(const QString &which) {
+	QFile file(builtin_layouts().contains(which) ? QStringLiteral(":/snurra/layout/%1.ui").arg(which) : which);
+	/* A layout is a few kilobytes; a file far past that is not one. */
+	if (!file.open(QIODevice::ReadOnly) || file.size() > 1024 * 1024) return QByteArray();
+	return file.readAll();
+}
+
+bool snurra_dj::set_layout(const QString &which, QString *error) {
+	const QByteArray ui = layout_file(which);
+	QString why;
+	if (ui.isEmpty()) why = tr("%1 could not be read").arg(which);
+	else if (d->layout.apply(this, ui, d->slot_widgets, &why)) {
+		d->layout_now = which;
+		return true;
+	}
+	if (error) *error = why;
+	return false;
+}
+
+QString snurra_dj::layout_name() const {
+	return d->layout_now;
+}
+
+void snurra_dj::choose_layout(const QString &which) {
+	QSettings settings(QStringLiteral("snurra"), QStringLiteral("snurra"));
+	/* "Default" is a choice too: the key's absence, following the build. */
+	const QString applied = which.isEmpty() ? QStringLiteral("snurra") : which;
+	QString why;
+	if (!set_layout(applied, &why)) {
+		QMessageBox::warning(this, tr("Layout"), tr("%1 is not a layout snurra can use: %2").arg(applied, why));
+		return;
+	}
+	if (which.isEmpty()) settings.remove(QStringLiteral("decks/layout"));
+	else settings.setValue(QStringLiteral("decks/layout"), which);
 }
 
 snurra_dj::~snurra_dj() {
@@ -2455,11 +2566,7 @@ bool snurra_dj::take_controllers() {
 	learn->setAccessibleName(tr("Learn controller bindings"));
 	learn->setToolTip(tr("On: press a control, then move the hardware control meant for it"));
 	learn->setCheckable(true);
-	if (QLayout *fader = d->crossfader->parentWidget()->layout())
-		if (QBoxLayout *column = qobject_cast<QBoxLayout *>(fader))
-			for (int i = 0; i < column->count(); ++i)
-				if (QBoxLayout *row = qobject_cast<QBoxLayout *>(column->itemAt(i)->layout()))
-					if (row->indexOf(d->crossfader) >= 0) row->addWidget(learn);
+	d->buttons->addWidget(learn);
 	connect(learn, &QToolButton::toggled, this, [this](bool on) {
 		if (d->controller) d->controller->set_learning(on);
 	});

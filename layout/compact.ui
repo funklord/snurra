@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+ The deck view for a small screen: no waveforms, the buttons and the
+ crossfader on one row, the decks, and the browser. Slots as in
+ snurra.ui; a slot left out of a layout is hidden, never gone.
+-->
+<ui version="4.0">
+ <class>compact</class>
+ <widget class="QWidget" name="compact">
+  <property name="geometry">
+   <rect><x>0</x><y>0</y><width>1024</width><height>600</height></rect>
+  </property>
+  <property name="windowTitle">
+   <string>snurra, compact</string>
+  </property>
+  <layout class="QVBoxLayout" name="column" stretch="0,0,1,1">
+   <item>
+    <layout class="QHBoxLayout" name="bar" stretch="0,1,2,1">
+     <item>
+      <widget class="QWidget" name="buttons" native="true"/>
+     </item>
+     <item>
+      <spacer name="before_crossfader">
+       <property name="orientation">
+        <enum>Qt::Horizontal</enum>
+       </property>
+      </spacer>
+     </item>
+     <item>
+      <widget class="QWidget" name="crossfader" native="true"/>
+     </item>
+     <item>
+      <spacer name="after_crossfader">
+       <property name="orientation">
+        <enum>Qt::Horizontal</enum>
+       </property>
+      </spacer>
+     </item>
+    </layout>
+   </item>
+   <item>
+    <widget class="QWidget" name="set" native="true"/>
+   </item>
+   <item>
+    <widget class="QWidget" name="decks" native="true"/>
+   </item>
+   <item>
+    <widget class="QWidget" name="browser" native="true"/>
+   </item>
+  </layout>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>

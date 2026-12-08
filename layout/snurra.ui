@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+ snurra's deck view as snurra lays it out (project.md sec 3f): the set
+ when one is unfolded, the waveforms stacked full width, the decks with
+ their mixer between them, the buttons and the crossfader on one row, the
+ browser under them. Open it in Qt Designer to make a layout of your own:
+ each empty widget named after a slot, set, waves, decks, buttons,
+ crossfader, browser, is where that part goes; everything else is
+ layouts, splitters and spacers. Save it, and choose it in the decks'
+ "layout" menu with "From a file...".
+-->
+<ui version="4.0">
+ <class>snurra</class>
+ <widget class="QWidget" name="snurra">
+  <property name="geometry">
+   <rect><x>0</x><y>0</y><width>1280</width><height>800</height></rect>
+  </property>
+  <property name="windowTitle">
+   <string>snurra</string>
+  </property>
+  <layout class="QVBoxLayout" name="column" stretch="0,2,1,0,3">
+   <item>
+    <widget class="QWidget" name="set" native="true"/>
+   </item>
+   <item>
+    <widget class="QWidget" name="waves" native="true"/>
+   </item>
+   <item>
+    <widget class="QWidget" name="decks" native="true"/>
+   </item>
+   <item>
+    <layout class="QHBoxLayout" name="bar" stretch="0,1,2,1">
+     <item>
+      <widget class="QWidget" name="buttons" native="true"/>
+     </item>
+     <item>
+      <spacer name="before_crossfader">
+       <property name="orientation">
+        <enum>Qt::Horizontal</enum>
+       </property>
+      </spacer>
+     </item>
+     <item>
+      <widget class="QWidget" name="crossfader" native="true"/>
+     </item>
+     <item>
+      <spacer name="after_crossfader">
+       <property name="orientation">
+        <enum>Qt::Horizontal</enum>
+       </property>
+      </spacer>
+     </item>
+    </layout>
+   </item>
+   <item>
+    <widget class="QWidget" name="browser" native="true"/>
+   </item>
+  </layout>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>

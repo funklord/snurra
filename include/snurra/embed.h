@@ -179,6 +179,20 @@ public:
 	 * with no nesting on screen (sec 3f, 2026-11-24). Off, it stays on its
 	 * deck until unfold() is called: a host driving the decks itself. */
 	void set_unfold_on_arrival(bool on);
+
+	/* (6) Where the view's parts sit (layout.h; sec 3f step 6): a
+	 * built-in -- "snurra", "traktor", "serato", "compact" -- or the path
+	 * of a .ui file made in Qt Designer, its slots named set, waves,
+	 * decks, buttons, crossfader and browser. False, the view as it was,
+	 * where the file is no layout. choose_layout() is the person's choice
+	 * from the "layout" menu, kept (decks/layout; empty for the default,
+	 * which writes nothing), with a failure said. */
+	bool set_layout(const QString &which, QString *error = nullptr);
+	void choose_layout(const QString &which);
+	QString layout_name() const;
+	static QStringList builtin_layouts();
+	/* A layout's file: a built-in's from the program, else the file. */
+	static QByteArray layout_file(const QString &which);
 	/* (8) The player view: the window following these decks brought
 	 * forward, or one started where none follows (sec 3f, 2026-11-25). */
 	void show_player();

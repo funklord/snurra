@@ -104,6 +104,7 @@ private:
 	std::vector<strip> m_strips;
 	master_strip m_master;
 	snurra_engine *m_engine = nullptr;
+	QWidget *m_room = nullptr;   /* the view whose width it watches */
 	class QHBoxLayout *m_row;
 };
 
