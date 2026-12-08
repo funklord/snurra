@@ -1,0 +1,215 @@
+#include "snurra/fx_panel.h"
+
+#include <QComboBox>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QTimer>
+#include <QToolButton>
+#include <QVBoxLayout>
+
+#include "snurra/controls.h"
+#include "snurra/deck.h"
+
+namespace {
+/* What each kind is called on screen, by kind. */
+QString label_of(snurra_fx::kind_t kind) {
+	switch (kind) {
+	case snurra_fx::none: return QObject::tr("None");
+	case snurra_fx::echo: return QObject::tr("Echo");
+	case snurra_fx::ping_pong: return QObject::tr("Ping-pong");
+	case snurra_fx::reverb: return QObject::tr("Reverb");
+	case snurra_fx::flanger: return QObject::tr("Flanger");
+	case snurra_fx::phaser: return QObject::tr("Phaser");
+	case snurra_fx::filter: return QObject::tr("Filter sweep");
+	case snurra_fx::gate: return QObject::tr("Gate");
+	case snurra_fx::roll: return QObject::tr("Roll");
+	case snurra_fx::crush: return QObject::tr("Crush");
+	case snurra_fx::ring: return QObject::tr("Ring");
+	case snurra_fx::drive: return QObject::tr("Drive");
+	case snurra_fx::brake: return QObject::tr("Brake");
+	case snurra_fx::backspin: return QObject::tr("Backspin");
+	case snurra_fx::noise: return QObject::tr("Noise");
+	case snurra_fx::siren: return QObject::tr("Siren");
+	case snurra_fx::spiral: return QObject::tr("Spiral");
+	}
+	return QString();
+}
+
+const QList<QPair<QString, float>> BEATS{ { QStringLiteral("1/16"), 0.0625f }, { QStringLiteral("1/8"), 0.125f },
+	                                  { QStringLiteral("1/4"), 0.25f },    { QStringLiteral("1/2"), 0.5f },
+	                                  { QStringLiteral("1"), 1.0f },       { QStringLiteral("2"), 2.0f },
+	                                  { QStringLiteral("4"), 4.0f },       { QStringLiteral("8"), 8.0f } };
+}
+
+snurra_fx_panel::snurra_fx_panel(QWidget *parent) : QWidget(parent) {
+	setObjectName(QStringLiteral("snurra-fx"));
+	setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
+	/* Never what holds its deck wide: at a phone's width its controls
+	 * narrow, their words cut, rather than keep the mixer from hiding
+	 * (2026-12-08: nine pads' words had held each deck 540 px wide). */
+	setMinimumWidth(1);
+	QVBoxLayout *rows = new QVBoxLayout(this);
+	rows->setContentsMargins(0, 0, 0, 0);
+	rows->setSpacing(2);
+	const int line = fontMetrics().height();
+
+	/* The unit: which, on, how much, its knob, its beats. */
+	QHBoxLayout *unit = new QHBoxLayout;
+	unit->setSpacing(4);
+	m_kind = new QComboBox(this);
+	m_kind->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+	m_kind->setMinimumContentsLength(4);
+	m_kind->setAccessibleName(tr("Effect"));
+	m_kind->setToolTip(tr("The effect, after the deck's fader as a DJ mixer's beat effects"));
+	for (int k = 1; k < snurra_fx::KINDS; ++k) {
+		const snurra_fx::kind_t kind = snurra_fx::kind_t(k);
+		/* Roll, brake and backspin are the pads' below. */
+		if (snurra_fx::replaces(kind)) continue;
+		m_kind->addItem(label_of(kind), k);
+	}
+	m_on = new QToolButton(this);
+	m_on->setText(tr("FX"));
+	m_on->setAccessibleName(tr("Effect on"));
+	m_on->setToolTip(tr("The effect on or off; an echo or a reverb rings on when it is turned off"));
+	m_on->setCheckable(true);
+	m_amount = new snurra_knob(this);
+	m_amount->setAccessibleName(tr("Effect amount"));
+	m_amount->setToolTip(tr("How much of the effect: dry to wet, or its level"));
+	m_amount->setRange(0, 100);
+	m_amount->setValue(50);
+	m_amount->set_home(50);
+	m_param = new snurra_knob(this);
+	m_param->setAccessibleName(tr("Effect knob"));
+	m_param->setToolTip(tr("The effect's own knob: how long an echo rings, a room's size, a gate's opening, ..."));
+	m_param->setRange(0, 100);
+	m_param->setValue(50);
+	m_param->set_home(50);
+	for (snurra_knob *knob : { m_amount, m_param }) knob->setFixedSize(line * 2, line * 2);
+	m_beats = new QComboBox(this);
+	m_beats->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+	m_beats->setMinimumContentsLength(3);
+	m_beats->setAccessibleName(tr("Effect beats"));
+	m_beats->setToolTip(tr("Its time in beats: an echo's, a sweep's, a gate's step"));
+	for (const auto &beats : BEATS) m_beats->addItem(beats.first, beats.second);
+	m_beats->setCurrentIndex(4);   /* a beat */
+	unit->addWidget(m_on);
+	unit->addWidget(m_kind, 1);
+	unit->addWidget(m_amount);
+	unit->addWidget(m_param);
+	unit->addWidget(m_beats);
+	rows->addLayout(unit);
+
+	/* The pads: rolls and a gate while held, then the release effects. */
+	QHBoxLayout *pads = new QHBoxLayout;
+	pads->setSpacing(2);
+	auto pad = [this, pads](const QString &text, const QString &name, const QString &tip) {
+		QToolButton *one = new QToolButton(this);
+		one->setText(text);
+		one->setAccessibleName(name);
+		one->setToolTip(tip);
+		/* Its words' width where there is room, narrower where not. */
+		one->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+		one->setMinimumWidth(1);
+		pads->addWidget(one);
+		return one;
+	};
+	QLabel *rolls = new QLabel(tr("roll"), this);
+	rolls->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+	pads->addWidget(rolls);
+	for (int b = 0; b <= 4; ++b) {
+		const QString fraction = BEATS[b].first;
+		const float beats = BEATS[b].second;
+		QToolButton *roll = pad(fraction, tr("Roll %1").arg(fraction),
+		                        tr("Held, the last %1 of a beat again and again; the track plays on underneath").arg(fraction));
+		connect(roll, &QToolButton::pressed, this, [this, beats] { hold(snurra_fx::roll, beats, true); });
+		connect(roll, &QToolButton::released, this, [this, beats] { hold(snurra_fx::roll, beats, false); });
+	}
+	QToolButton *gate = pad(tr("gate"), tr("Gate"), tr("Held, the sound cut on and off each eighth of a beat"));
+	connect(gate, &QToolButton::pressed, this, [this] { hold(snurra_fx::gate, 0.125f, true); });
+	connect(gate, &QToolButton::released, this, [this] { hold(snurra_fx::gate, 0.125f, false); });
+	QToolButton *brake = pad(tr("brake"), tr("Brake"), tr("The record slowed to a stop over two beats, and the deck stopped"));
+	connect(brake, &QToolButton::clicked, this, [this] { release(snurra_fx::brake); });
+	QToolButton *spin = pad(tr("spin"), tr("Backspin"), tr("The record spun back over a beat, and the deck stopped"));
+	connect(spin, &QToolButton::clicked, this, [this] { release(snurra_fx::backspin); });
+	QToolButton *echo_out = pad(tr("echo out"), tr("Echo out"), tr("The last beat echoed as the deck stops, ringing on after it"));
+	connect(echo_out, &QToolButton::clicked, this, [this] { release(snurra_fx::echo); });
+	rows->addLayout(pads);
+
+	m_release_end = new QTimer(this);
+	m_release_end->setSingleShot(true);
+
+	connect(m_kind, &QComboBox::currentIndexChanged, this, &snurra_fx_panel::apply);
+	connect(m_on, &QToolButton::toggled, this, &snurra_fx_panel::apply);
+	connect(m_amount, &QDial::valueChanged, this, &snurra_fx_panel::apply);
+	connect(m_param, &QDial::valueChanged, this, &snurra_fx_panel::apply);
+	connect(m_beats, &QComboBox::currentIndexChanged, this, &snurra_fx_panel::apply);
+}
+
+void snurra_fx_panel::bind(snurra_deck *deck) {
+	if (deck) bind([deck](int unit) -> snurra_fx & { return deck->fx(unit); }, [deck] { return deck->has_fx(); });
+	else bind(nullptr, nullptr);
+}
+
+void snurra_fx_panel::bind(std::function<snurra_fx &(int unit)> unit, std::function<bool()> made) {
+	m_release_end->stop();
+	m_release_end->disconnect();
+	m_unit = std::move(unit);
+	m_made = std::move(made);
+	++m_binding;
+	apply();
+}
+
+/* What is set, onto the deck's first unit -- made only once an effect is
+ * first turned on, so a deck never touched pays nothing. */
+void snurra_fx_panel::apply() {
+	if (!m_unit || (!m_on->isChecked() && !(m_made && m_made()))) return;
+	snurra_fx &fx = m_unit(0);
+	fx.set_kind(snurra_fx::kind_t(m_kind->currentData().toInt()));
+	fx.set_amount(float(m_amount->value()) / 100.0f);
+	fx.set_param(float(m_param->value()) / 100.0f);
+	fx.set_beats(m_beats->currentData().toFloat());
+	fx.set_on(m_on->isChecked());
+}
+
+void snurra_fx_panel::hold(snurra_fx::kind_t kind, float beats, bool on) {
+	if (!m_unit) return;
+	m_release_end->stop();
+	snurra_fx &pads = m_unit(1);
+	if (on) {
+		pads.set_kind(kind);
+		pads.set_beats(beats);
+		pads.set_amount(1);
+		pads.set_param(0.5f);
+	}
+	pads.set_on(on);
+}
+
+/*
+ * A release effect: on now, and after its beats the deck stopped and the
+ * effect let go -- a brake's or a backspin's silence ends with the deck
+ * stopped, an echo out's repeats ring on after it.
+ */
+void snurra_fx_panel::release(snurra_fx::kind_t kind) {
+	if (!m_unit) return;
+	const float beats = kind == snurra_fx::brake ? 2.0f : 1.0f;
+	snurra_fx &pads = m_unit(1);
+	pads.set_kind(kind);
+	pads.set_beats(beats);
+	pads.set_amount(1);
+	pads.set_param(kind == snurra_fx::echo ? 0.7f : 0.5f);
+	pads.set_on(true);
+	const double seconds = beat_seconds ? beat_seconds() : 0.5;
+	m_release_end->stop();
+	m_release_end->disconnect();
+	connect(m_release_end, &QTimer::timeout, this, [this] {
+		/* The deck stopped first, the pad let go once it is silent: the
+		 * other way round, the track glided back in for the 10 ms the pad
+		 * takes to go. */
+		if (on_stop) on_stop();
+		const int binding = m_binding;
+		QTimer::singleShot(60, this, [this, binding] {
+			if (m_binding == binding && m_unit) m_unit(1).set_on(false);
+		});
+	});
+	m_release_end->start(int(1000 * beats * (seconds > 0 ? seconds : 0.5)));
+}

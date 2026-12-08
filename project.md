@@ -2360,10 +2360,52 @@ step and the stream after it; a brake slowing a tone to nothing, a
 backspin gone after its beat; a crusher's four steps; noise and siren
 over silence; the rest changing the sound and bounded; every kind
 passing the sound by exactly once off; with the gate inverted, it
-fails). Next: the unit after each deck's fader, as a DJM's beat effects
-sit, so a tail rings on after the fader closes or the deck stops; then
-on screen, X-pad holds and release effects; then one on the master, as
-an RMX-1000 sits.
+fails). **Step 2, in the deck:** two units after the deck's fader, in a
+row, as an RMX-1000's sections -- the effect chosen and turned on, then
+the pads' -- where a DJM's beat effects sit, so an echo or a reverb
+rings on after the fader closes or the deck stops. They are made at the
+first asking, off the callback; a deck never touched has none and pays
+nothing. Once it has one, its frames always go through them (a roll
+pressed begins at the step it was pressed in, which a unit knows only
+from what it has been given), and off they pass the frames by exactly.
+A beat is the tile's grid's at the deck's tempo, given to the deck in its
+own frames; with no grid, 120 BPM. Tested in
+`a_decks_echo_rings_on_after_it_stops` (a tenth of a second of tone,
+the deck stopped after it, the echo a quarter second on heard, and
+nothing without it; with the units left out of the callback, it fails).
+**Step 3, on screen:** a deck part of its own, `fx` (`snurra_fx_panel`),
+a Traktor effect unit's row -- on, which effect, its amount and its own
+knob, its beats -- over an RMX's pads: rolls held at a sixteenth to a
+beat, a gate held at an eighth, and the release effects: a vinyl brake
+over two beats, a backspin over one, and an echo out, each ending with
+the deck stopped (the deck first, the pad let go 60 ms later, or the
+track glided back in for the pad's 10 ms). Roll, brake and backspin are
+the pads', not in the effect list. The panel keeps its settings while
+tracks come and go and gives them to each deck loaded. snurra's,
+Serato's and the side layouts place it under the deck's tools,
+Traktor's over each deck where its units sit; compact leaves it out.
+Each control is learnable on a controller by name (`ch_N_fx_on`,
+`fx_amount`, `fx_knob`, `roll_1_16` to `roll_1`, `fx_gate`, `fx_brake`,
+`fx_backspin`, `fx_echo_out`), a pad held for as long as its key is.
+Tested in `a_decks_effects_are_on_its_panel` (nothing made until an
+effect is first turned on; the unit taking the panel's choice; a roll
+held and let go; a brake stopping the deck after its beats; the names;
+hidden in compact; with the brake's end not stopping the deck, it
+fails). The panel never holds its deck wide: its pads are short words
+that may be cut and its lists narrow, so at a phone's width the mixer
+still hides (its first version, nine pads' words, held each deck some
+540 px wide and three tests of the narrow view failed). **Step 4, the
+master:** two more units over the whole mix before the master section
+(`snurra_engine::master_fx`), where an RMX-1000 sits between a mixer
+and its amplifier, on the beat of the deck the room hears most --
+playing, its gain the highest -- kept a few times a second. Its panel is
+a slot of the view, `master_fx`: in the header beside the buttons in
+Traktor's, Serato's and the side layout, at the end of snurra's row of
+buttons, left out of compact. Its release effects end the set: every
+deck stopped. Tested in `the_master_shapes_all_that_goes_out` (none
+made until asked; a gate open half of each step takes a tone to
+1/sqrt(2) of its level, off it is back; with the engine not running
+them, it fails).
 **Not yet, and where it stops:** Mixxx's default skins arrange as
 snurra's own does.
 

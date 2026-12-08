@@ -1,4 +1,5 @@
 #include "snurra/deck.h"
+#include "snurra/fx.h"
 
 #include <algorithm>
 #include <complex>
@@ -615,6 +616,18 @@ void snurra_deck::render_held(float *out, int frames, int64_t present_us) {
 	m_published_sequence.fetch_add(1, std::memory_order_release);
 }
 
+snurra_fx &snurra_deck::fx(int unit) {
+	unit = std::clamp(unit, 0, FX_UNITS - 1);
+	if (!m_fx_owned[unit]) {
+		/* The frames' room before either unit is seen: the callback finds
+		 * it made once it finds a unit. */
+		if (m_fx_frames.empty()) m_fx_frames.assign(size_t(2 * FX_FRAMES), 0.0f);
+		m_fx_owned[unit] = std::make_unique<snurra_fx>(m_rate);
+		m_fx[unit].store(m_fx_owned[unit].get(), std::memory_order_release);
+	}
+	return *m_fx_owned[unit];
+}
+
 void snurra_deck::render_add(float *out, int frames, int64_t present_us) {
 	/* A hand on the platter: the scratch, and nothing of the rest. */
 	if (m_hand_on.load(std::memory_order_acquire) && !m_history.empty()) {
@@ -775,6 +788,23 @@ void snurra_deck::render_add(float *out, int frames, int64_t present_us) {
 		m_stretch.reset(m_position);
 	}
 	const int64_t first = m_speed ? int64_t(std::floor(m_stretch.position())) : m_position;
+	/* Through its effect units, once it has one: the deck's frames
+	 * gathered first, the units run over them, then added in. Always, not
+	 * only while one is on: a roll pressed begins at the step it was
+	 * pressed in, which a unit knows only from what it has been given.
+	 * Off, a unit passes the frames by exactly. */
+	snurra_fx *units[FX_UNITS];
+	bool through_fx = false;
+	for (int u = 0; u < FX_UNITS; ++u) {
+		units[u] = m_fx[u].load(std::memory_order_acquire);
+		through_fx = through_fx || units[u];
+	}
+	through_fx = through_fx && frames <= FX_FRAMES;
+	float *const sum = out;
+	if (through_fx) {
+		out = m_fx_frames.data();
+		std::fill(out, out + 2 * frames, 0.0f);
+	}
 	int64_t advanced = 0;
 	float last_gain = 0;
 	for (int i = 0; i < frames; ++i) {
@@ -858,6 +888,16 @@ void snurra_deck::render_add(float *out, int frames, int64_t present_us) {
 		m_tail_from = 0;
 	}
 
+	if (through_fx) {
+		/* A beat as long as it is heard: the grid's, at the tempo. */
+		const double period = m_beat_period.load(std::memory_order_relaxed);
+		const double beat = period > 0 ? period / std::max(0.25, double(tempo)) : 0;
+		const double phase = period > 0 ? (double(first) - m_beat_first.load(std::memory_order_relaxed)) / period : -1;
+		for (snurra_fx *unit : units)
+			if (unit) unit->process(out, frames, beat, phase < 0 && period > 0 ? phase + std::ceil(-phase) : phase);
+		for (int i = 0; i < 2 * frames; ++i) sum[i] += out[i];
+		out = sum;
+	}
 	m_heard_gain.store(advanced > 0 ? last_gain : 0.0f, std::memory_order_relaxed);
 	m_published_sequence.fetch_add(1, std::memory_order_acq_rel);
 	m_published_frame.store(first, std::memory_order_relaxed);

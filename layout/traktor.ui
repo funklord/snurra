@@ -5,7 +5,7 @@
  them, the waveforms stacked full width, the decks with the mixer
  between them and the crossfader under it, and the browser at the bottom,
  the folders beside it, its width dragged by a handle.
- A deck as Traktor's: its title and numbers along the top, its waveform
+ A deck as Traktor's: its effect unit over it, its title and numbers, its waveform
  and controls, where it is and its loop, its hot cue pads, and cue,
  play, sync and the jumps along the bottom with the tile's own bar (its
  file's name, to drag it by, and close), the tempo fader at its side.
@@ -22,9 +22,12 @@
   </property>
   <layout class="QVBoxLayout" name="column" stretch="0,0,1">
    <item>
-    <layout class="QHBoxLayout" name="header" stretch="0,1">
+    <layout class="QHBoxLayout" name="header" stretch="0,0,1">
      <item>
       <widget class="QWidget" name="buttons" native="true"/>
+     </item>
+     <item>
+      <widget class="QWidget" name="master_fx" native="true"/>
      </item>
      <item>
       <spacer name="header_rest">
@@ -58,7 +61,10 @@
           <property name="rightMargin"><number>2</number></property>
           <property name="bottomMargin"><number>2</number></property>
           <item>
-           <layout class="QVBoxLayout" name="deck_parts" stretch="0,0,1,0,0,0">
+           <layout class="QVBoxLayout" name="deck_parts" stretch="0,0,0,1,0,0,0">
+            <item>
+             <widget class="QWidget" name="fx" native="true"/>
+            </item>
             <item>
              <layout class="QHBoxLayout" name="deck_head" stretch="1,0,0,0">
               <item>

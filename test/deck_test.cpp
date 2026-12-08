@@ -156,6 +156,7 @@ private slots:
 	void the_waveform_shows_where_it_is_loud();
 	void a_waveforms_bands_hear_low_mid_and_high();
 	void the_effects_do_what_they_say();
+	void a_decks_echo_rings_on_after_it_stops();
 	void a_waveform_closed_while_reading_stops_at_once();
 	void a_waveform_from_bytes_fills_as_far_as_they_are_here();
 
@@ -1406,6 +1407,46 @@ void deck_test::the_effects_do_what_they_say() {
 		QVERIFY(!fx.active());
 		QCOMPARE(snurra_fx::kind_named(snurra_fx::word(snurra_fx::kind_t(k))), snurra_fx::kind_t(k));
 	}
+}
+
+/*
+ * The unit after a deck's fader (deck.h), as a DJM's beat effects sit: a
+ * tenth of a second of tone, the deck stopped just after it, and the
+ * echo a quarter second on still heard -- where without it, silence.
+ */
+void deck_test::a_decks_echo_rings_on_after_it_stops() {
+	const QByteArray wav = wav_of(RATE * 2, [](int i) { return i < RATE / 10 ? int(12000 * std::sin(2 * M_PI * 1000.0 * i / RATE)) : 0; });
+	float heard[2] = { 0, 0 };
+	for (int with = 0; with < 2; ++with) {
+		auto bytes = std::make_shared<memory_bytes>(wav);
+		bytes->arrive(0, wav.size());
+		snurra_deck deck(start_for(bytes, QStringLiteral("burst.wav")));
+		if (with) {
+			deck.set_beat_grid(0, RATE / 2.0);   /* 120 BPM */
+			snurra_fx &fx = deck.fx();
+			fx.set_kind(snurra_fx::echo);
+			fx.set_beats(0.5f);   /* a quarter second */
+			fx.set_amount(1);
+			fx.set_on(true);
+		}
+		int64_t present = snurra_clock_us();
+		std::vector<rendered_t> blocks = play(deck, present, 2000, [](const std::vector<rendered_t> &b) { return b.back().advanced > 0; });
+		QVERIFY2(blocks.back().advanced > 0, "the deck never played");
+		/* From its first frame: stopped at 0.15 s, then a second more. */
+		std::vector<float> after(blocks.back().samples);
+		while (int(after.size() / 2) < RATE * 3 / 20) {
+			const rendered_t block = render(deck, present);
+			after.insert(after.end(), block.samples.begin(), block.samples.end());
+		}
+		deck.set_playing(false);
+		while (int(after.size() / 2) < RATE * 6 / 5) {
+			const rendered_t block = render(deck, present);
+			after.insert(after.end(), block.samples.begin(), block.samples.end());
+		}
+		for (int i = RATE * 27 / 100; i < RATE * 33 / 100; ++i) heard[with] = std::max(heard[with], std::abs(after[size_t(2 * i)]));
+	}
+	QVERIFY2(heard[0] < 1e-4f, qPrintable(QStringLiteral("without: %1").arg(heard[0])));
+	QVERIFY2(heard[1] > 0.1f, qPrintable(QStringLiteral("with the echo: %1").arg(heard[1])));
 }
 
 void deck_test::a_waveform_closed_while_reading_stops_at_once() {

@@ -1717,6 +1717,13 @@ void snurra_tile::set_gain_db(float db) {
 
 void snurra_tile::set_beats(const snurra_beat_grid &grid) {
 	m_grid = grid;
+	/* The deck's effects keep to it, in the deck's own frames. */
+	if (grid.valid() && grid.rate > 0) {
+		const double to_deck = double(m_deck->rate()) / double(grid.rate);
+		m_deck->set_beat_grid(double(grid.first) * to_deck, double(grid.period) * to_deck);
+	} else {
+		m_deck->set_beat_grid(0, 0);
+	}
 	m_match_trim = loudness_matched() ? snurra_loudness_gain(grid, SNURRA_LOUDNESS_REFERENCE) : 1.0f;
 	m_deck->set_trim(m_match_trim * std::pow(10.0f, m_gain_db / 20));
 	show_beat();

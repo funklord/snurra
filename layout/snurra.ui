@@ -5,11 +5,12 @@
  their mixer between them, the buttons and the crossfader on one row, the
  browser under them. Open it in Qt Designer to make a layout of your own:
  each empty widget named after a slot, set, waves, decks, buttons,
- crossfader, browser, folders (the browser's folder tree), mixer, is
+ crossfader, browser, folders (the browser's folder tree), mixer,
+ master_fx (effects over the whole mix), is
  where that part goes; everything else is
  layouts, splitters and spacers. Inside "decks" is one deck, laid out the
  same way from its own parts: title, bpm, key, time, transport, tools,
- tile and tempo, and the tile's own rows, each apart from the tile
+ tile, tempo and fx (its effects), and the tile's own rows, each apart from the tile
  where placed and in it where not: bar (its name and close), waveform,
  jump, position, pads, level, speed, keys and eq; every deck is laid out so, and a layout whose
  "decks" holds nothing has snurra's. Save it, and choose it in the decks'
@@ -39,7 +40,7 @@
       <property name="rightMargin"><number>2</number></property>
       <property name="bottomMargin"><number>2</number></property>
       <item>
-       <layout class="QVBoxLayout" name="deck_parts" stretch="0,0,1">
+       <layout class="QVBoxLayout" name="deck_parts" stretch="0,0,0,1">
         <item>
          <layout class="QGridLayout" name="head" columnstretch="1,0,0">
           <property name="horizontalSpacing"><number>8</number></property>
@@ -65,6 +66,9 @@
          <widget class="QWidget" name="tools" native="true"/>
         </item>
         <item>
+         <widget class="QWidget" name="fx" native="true"/>
+        </item>
+        <item>
          <widget class="QWidget" name="tile" native="true"/>
         </item>
        </layout>
@@ -76,7 +80,7 @@
     </widget>
    </item>
    <item>
-    <layout class="QHBoxLayout" name="bar" stretch="0,1,2,1">
+    <layout class="QHBoxLayout" name="bar" stretch="0,1,2,1,0">
      <item>
       <widget class="QWidget" name="buttons" native="true"/>
      </item>
@@ -96,6 +100,9 @@
         <enum>Qt::Horizontal</enum>
        </property>
       </spacer>
+     </item>
+     <item>
+      <widget class="QWidget" name="master_fx" native="true"/>
      </item>
     </layout>
    </item>

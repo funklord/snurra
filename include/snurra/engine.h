@@ -55,6 +55,8 @@ private:
  * may be told to leave at a time to come, which is how a handover's giver
  * keeps sounding through its fade after its tile has gone from the window.
  */
+class snurra_fx;
+
 class snurra_engine : public QObject {
 	Q_OBJECT
 
@@ -74,6 +76,18 @@ public:
 
 	/* Decks still to retire or delete: the process must not end yet. */
 	bool busy() const { return !m_retiring.isEmpty() || !m_graveyard.isEmpty(); }
+
+	/* ---- the master's effects (fx.h; any thread) ----
+	 * Two units over the whole mix before the master section, where an
+	 * RMX-1000 sits between a mixer and its amplifier: made at the first
+	 * asking, off the callback. Their beat falls at `at_us` on the shared
+	 * clock and lasts `seconds`; 0, none, and they count 120 BPM. */
+	snurra_fx &master_fx(int unit);
+	bool has_master_fx() const;
+	void set_master_beat(int64_t at_us, double seconds) {
+		m_master_beat_at.store(at_us, std::memory_order_relaxed);
+		m_master_beat_seconds.store(seconds, std::memory_order_relaxed);
+	}
 
 	/* ---- the master (project.md sec 3f, e; any thread) ----
 	 * What every deck's sum goes through on its way out: an EQ of three
@@ -125,6 +139,10 @@ private:
 	std::atomic<float> m_master_peak{ 0.0f };
 	std::atomic<float> m_master_reduction{ 1.0f };
 	snurra_master_stage m_master_stage;   /* the callback's */
+	std::unique_ptr<snurra_fx> m_master_fx_owned[2];
+	std::atomic<snurra_fx *> m_master_fx[2] = {};
+	std::atomic<int64_t> m_master_beat_at{ 0 };
+	std::atomic<double> m_master_beat_seconds{ 0 };
 	void master(float *out, int frames);
 	std::unique_ptr<snurra_output> m_output;
 	bool m_running = false;

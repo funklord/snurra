@@ -1,5 +1,7 @@
 #include "snurra/embed.h"
 
+#include <QAbstractButton>
+#include <QDial>
 #include <QLocalServer>
 #include <QLocalSocket>
 #include <QProcess>
@@ -46,6 +48,7 @@
 #include "snurra/subtitles.h"
 #include "snurra/tile.h"
 #include "snurra/deck_waves.h"
+#include "snurra/fx_panel.h"
 #include "snurra/wave_style.h"
 #include "snurra/deck_head.h"
 #include "snurra/mixer.h"
@@ -316,6 +319,9 @@ public:
 		/* Each a slot of the deck's own layout (lay_out). */
 		parts.insert(QStringLiteral("tempo"), tempo);
 		parts.insert(QStringLiteral("tools"), tools_part);
+		/* Its effects (fx_panel.h), a part of its own for the layouts. */
+		effects = new snurra_fx_panel(this);
+		parts.insert(QStringLiteral("fx"), effects);
 		parts.insert(QStringLiteral("tile"), tile_part);
 	}
 	/*
@@ -364,6 +370,7 @@ public:
 	snurra_deck_head *head;
 	QHash<QString, QWidget *> parts;
 	QHash<QString, QVBoxLayout *> rows;   /* the tile's rows' parts, by name */
+	snurra_fx_panel *effects = nullptr;
 	snurra_layout arranged;
 	QStringList placed_parts;
 	bool tempo_wanted = true;
@@ -611,6 +618,10 @@ public:
 	/* ---- controllers (sec 3f, step 6) ---- */
 	snurra_controller *controller = nullptr;
 	void name_controls(int deck);
+	/* The beat of the deck the room hears most -- playing, its fader and
+	 * crossfader up the furthest -- as when one fell on the shared clock
+	 * and how long it is; 0 seconds for none. */
+	void leading_beat(int64_t &at_us, double &seconds) const;
 	void control_widget(QWidget *widget, const QString &name) {
 		if (controller) controller->name_widget(widget, name);
 	}
@@ -667,7 +678,7 @@ public:
 		QHBoxLayout *row = new QHBoxLayout(deck);
 		QVBoxLayout *column = new QVBoxLayout;
 		row->addLayout(column, 1);
-		deck->placed_parts = QStringList{ "title", "bpm", "key", "time", "transport", "tools", "tile" };
+		deck->placed_parts = QStringList{ "title", "bpm", "key", "time", "transport", "tools", "fx", "tile" };
 		for (const QString &name : deck->placed_parts) column->addWidget(deck->parts.value(name), name == QLatin1String("tile") ? 1 : 0);
 		row->addWidget(deck->tempo);
 		deck->placed_parts << QStringLiteral("tempo");
@@ -829,6 +840,7 @@ public:
 		snurra_tile *tile = deck->tile;
 		deck->tile = nullptr;
 		deck->head->set_tile(nullptr);
+		deck->effects->bind(nullptr);
 		deck->name.clear();
 		tile->disconnect();
 		tile->deck()->stop_reading();
@@ -1686,6 +1698,7 @@ void snurra_dj_private::detach(int deck) {
 	snurra_tile *tile = place->tile;
 	place->tile = nullptr;
 	place->head->set_tile(nullptr);
+	place->effects->bind(nullptr);
 	place->name.clear();
 	tile->disconnect();
 	for (const QString &name : snurra_tile::row_names()) tile->take_row_back(name);
@@ -1944,6 +1957,44 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 	d->browser->on_dropped_nowhere = nullptr;
 	d->slot_widgets.insert(QStringLiteral("browser"), d->browser);
 	d->slot_widgets.insert(QStringLiteral("folders"), new snurra_library_folders(d->browser, this));
+	/* Effects over the whole mix, as an RMX-1000 between the mixer and
+	 * the amplifier (engine.h): a slot of the view. Its release effects
+	 * end the set -- every deck stopped -- and its beat is the leading
+	 * deck's. */
+	{
+		snurra_fx_panel *master_fx = new snurra_fx_panel(this);
+		master_fx->setObjectName(QStringLiteral("snurra-master-fx"));
+		master_fx->bind(
+		        [this](int unit) -> snurra_fx & {
+			        if (!d->engine) d->engine = shared_engine();
+			        return d->engine->master_fx(unit);
+		        },
+		        [this] { return d->engine && d->engine->has_master_fx(); });
+		master_fx->on_stop = [this] {
+			for (dj_deck *deck : d->decks)
+				if (deck->tile) deck->tile->set_playing(false);
+		};
+		master_fx->beat_seconds = [this] {
+			double seconds = 0;
+			int64_t at = 0;
+			d->leading_beat(at, seconds);
+			return seconds > 0 ? seconds : 0.5;
+		};
+		d->slot_widgets.insert(QStringLiteral("master_fx"), master_fx);
+		/* The master's beat kept on the leading deck's, while it has any
+		 * effect: a few times a second is near enough for its phase,
+		 * which the engine carries on from the clock between. */
+		QTimer *beat = new QTimer(this);
+		beat->setInterval(250);
+		connect(beat, &QTimer::timeout, this, [this] {
+			if (!d->engine || !d->engine->has_master_fx()) return;
+			double seconds = 0;
+			int64_t at = 0;
+			d->leading_beat(at, seconds);
+			d->engine->set_master_beat(at, seconds);
+		});
+		beat->start();
+	}
 	connect(d->crossfader, &QSlider::valueChanged, this, [this](int value) {
 		d->position = value / 100.0;
 		d->apply_crossfader();
@@ -2138,6 +2189,21 @@ void snurra_dj_private::install(int deck, snurra_tile *tile, const QString &name
 	tile->set_picture_closed_at_first(true);
 	place->tile = tile;
 	place->head->set_tile(tile);
+	/* Its effects onto the deck's sound; a release effect's end stops
+	 * this tile, and a beat is its grid's at its tempo. */
+	place->effects->bind(tile->deck());
+	{
+		QPointer<snurra_tile> held = tile;
+		place->effects->on_stop = [held] {
+			if (held) held->set_playing(false);
+		};
+		place->effects->beat_seconds = [held]() -> double {
+			if (!held) return 0.5;
+			const snurra_beat_grid grid = held->beats();
+			if (!grid.valid() || grid.rate <= 0) return 0.5;
+			return grid.period / grid.rate / std::max(0.25, double(held->deck()->tempo()));
+		};
+	}
 	tile->set_waveform_colour(snurra_deck_waves::colour_of(deck));
 	tile->set_on_mixer(mixer && !mixer->isHidden());
 	place->show_tempo(mixer && !mixer->isHidden());
@@ -2213,6 +2279,16 @@ void snurra_dj_private::name_controls(int deck) {
 		 * way, its touch (snurra_controller names a button learned here
 		 * the jog's touch). */
 		else if (said == QLatin1String("Waveform")) control_widget(widget, slot + QStringLiteral("jog"));
+		/* Its effects: the unit's on and knobs, and each pad. */
+		else if (said == QLatin1String("Effect on")) control_widget(widget, slot + QStringLiteral("fx_on"));
+		else if (said == QLatin1String("Effect amount")) control_widget(widget, slot + QStringLiteral("fx_amount"));
+		else if (said == QLatin1String("Effect knob")) control_widget(widget, slot + QStringLiteral("fx_knob"));
+		else if (said.startsWith(QLatin1String("Roll ")))
+			control_widget(widget, slot + QStringLiteral("roll_") + said.mid(5).replace(QLatin1Char('/'), QLatin1Char('_')));
+		else if (said == QLatin1String("Gate")) control_widget(widget, slot + QStringLiteral("fx_gate"));
+		else if (said == QLatin1String("Brake")) control_widget(widget, slot + QStringLiteral("fx_brake"));
+		else if (said == QLatin1String("Backspin")) control_widget(widget, slot + QStringLiteral("fx_backspin"));
+		else if (said == QLatin1String("Echo out")) control_widget(widget, slot + QStringLiteral("fx_echo_out"));
 	}
 	/* The deck's own socket: a cue button on a controller is a plug with
 	 * a fixed place (sec 3f). */
@@ -2234,6 +2310,29 @@ void snurra_dj_private::name_controls(int deck) {
 	}
 	/* The deck itself, where its tile leaves room: its load. */
 	control_widget(decks[deck], slot + QStringLiteral("load"));
+}
+
+void snurra_dj_private::leading_beat(int64_t &at_us, double &seconds) const {
+	at_us = 0;
+	seconds = 0;
+	float loudest = 0;
+	for (dj_deck *deck : decks) {
+		snurra_tile *tile = deck->tile;
+		if (!tile || !tile->playing()) continue;
+		const snurra_beat_grid grid = tile->beats();
+		snurra_deck *sound = tile->deck();
+		if (!grid.valid() || grid.rate <= 0 || sound->heard_gain() <= loudest) continue;
+		loudest = sound->heard_gain();
+		const int64_t now = snurra_clock_us();
+		const double rate = std::max(1, sound->rate());
+		const double tempo = std::max(0.25, double(sound->tempo()));
+		/* The grid in the deck's frames, and where the deck is in it. */
+		const double period = double(grid.period) * rate / grid.rate;
+		const double first = double(grid.first) * rate / grid.rate;
+		const double into = (double(sound->position_at(now)) - first) / period;
+		seconds = period / rate / tempo;
+		at_us = now - int64_t(std::llround((into - std::floor(into)) * seconds * 1e6));
+	}
 }
 
 /* A deck's state for a light on the controller: playing, a listener's
@@ -2321,6 +2420,42 @@ void snurra_dj_private::apply(const QString &control, snurra_control_kind kind, 
 		const int index = what.section(QLatin1Char('_'), 1, 1).toInt() - 1;
 		if (what.endsWith(QLatin1String("_clear"))) tile->clear_hot_cue(index);
 		else tile->hot_cue(index);
+		return;
+	}
+	/* Its effects (fx_panel.h), through the panel's own controls, so the
+	 * screen shows what the controller did. */
+	if (what.startsWith(QLatin1String("fx_")) || what.startsWith(QLatin1String("roll_"))) {
+		snurra_fx_panel *panel = decks[deck]->effects;
+		auto named = [panel](const QString &said) -> QWidget * {
+			for (QWidget *one : panel->findChildren<QWidget *>())
+				if (one->accessibleName() == said) return one;
+			return nullptr;
+		};
+		if (what == QLatin1String("fx_amount") || what == QLatin1String("fx_knob")) {
+			if (auto *knob = qobject_cast<QDial *>(named(what == QLatin1String("fx_amount") ? QStringLiteral("Effect amount") : QStringLiteral("Effect knob"))))
+				knob->setValue(relative ? knob->value() + step : int(std::lround(at * 100)));
+			return;
+		}
+		if (what == QLatin1String("fx_on")) {
+			if (!off)
+				if (auto *on = qobject_cast<QAbstractButton *>(named(QStringLiteral("Effect on")))) on->toggle();
+			return;
+		}
+		/* A pad held while it is held, a release effect on the press. */
+		const QString said = what.startsWith(QLatin1String("roll_")) ? QStringLiteral("Roll ") + what.mid(5).replace(QLatin1Char('_'), QLatin1Char('/'))
+		                     : what == QLatin1String("fx_gate")      ? QStringLiteral("Gate")
+		                     : what == QLatin1String("fx_brake")     ? QStringLiteral("Brake")
+		                     : what == QLatin1String("fx_backspin")  ? QStringLiteral("Backspin")
+		                                                             : QStringLiteral("Echo out");
+		auto *pad = qobject_cast<QAbstractButton *>(named(said));
+		if (!pad) return;
+		if (said.startsWith(QLatin1String("Roll ")) || said == QLatin1String("Gate")) {
+			pad->setDown(!off);
+			if (off) emit pad->released();
+			else emit pad->pressed();
+		} else if (!off) {
+			pad->click();
+		}
 		return;
 	}
 	if (what == QLatin1String("filter")) {

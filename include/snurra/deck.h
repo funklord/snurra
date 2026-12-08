@@ -83,6 +83,8 @@ struct snurra_isolator {
 	void rest();
 };
 
+class snurra_fx;
+
 class snurra_deck {
 public:
 	struct start_t {
@@ -211,6 +213,26 @@ public:
 	float filter() const { return m_filter.load(std::memory_order_relaxed); }
 	/* Its corner for a knob's `position`, Hz: 0 for none. */
 	static double filter_corner(float position);
+
+	/*
+	 * Its effect unit (fx.h), after the fader as a DJM mixer's beat
+	 * effects sit, so an echo or a reverb rings on when the fader closes
+	 * or the deck stops. Made at the first asking, off the callback, and
+	 * kept with the deck; until then the deck pays nothing for it.
+	 */
+	/* Two units, in a row, as an RMX-1000's sections: 0 the effect
+	 * chosen and turned on, 1 the pads' -- a roll or a gate while held,
+	 * a release effect -- after it. */
+	static constexpr int FX_UNITS = 2;
+	snurra_fx &fx(int unit = 0);
+	bool has_fx() const { return m_fx[0].load(std::memory_order_acquire) || m_fx[1].load(std::memory_order_acquire); }
+	/* Its beat, in the track's frames at the deck's rate: where one falls
+	 * and how long one is. The effects keep to it; none (a period of 0),
+	 * they count 120 BPM of their own. */
+	void set_beat_grid(double first, double period) {
+		m_beat_first.store(first, std::memory_order_relaxed);
+		m_beat_period.store(period, std::memory_order_relaxed);
+	}
 
 	/* The gain the last fade asked ends at: a crossfader's, held. */
 	float fade_to() const { return m_fade_to.load(std::memory_order_relaxed); }
@@ -347,6 +369,15 @@ private:
 	/* The callback's: the filter's section, whether it is a high pass,
 	 * the corner it is made for, and how much of it is heard. */
 	snurra_isolator::biquad_t m_filter_section;
+	/* The effect unit, once asked for, and where the deck's frames are
+	 * gathered for it: as many as a period of FX_FRAMES; a longer period
+	 * goes by it dry. */
+	static constexpr int FX_FRAMES = 16384;
+	std::unique_ptr<snurra_fx> m_fx_owned[FX_UNITS];
+	std::atomic<snurra_fx *> m_fx[FX_UNITS] = {};
+	std::vector<float> m_fx_frames;
+	std::atomic<double> m_beat_first{ 0 };
+	std::atomic<double> m_beat_period{ 0 };
 	bool m_filter_high = false;
 	double m_filter_made = 0;
 	float m_filter_wet = 0;

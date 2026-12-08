@@ -1,4 +1,7 @@
 #include "snurra/engine.h"
+#include "snurra/fx.h"
+
+#include <cmath>
 
 #include <QTimer>
 
@@ -87,9 +90,29 @@ void snurra_engine::retire(snurra_deck *deck, int64_t at_us) {
 	if (busy()) m_sweeper->start();
 }
 
+snurra_fx &snurra_engine::master_fx(int unit) {
+	unit = unit <= 0 ? 0 : 1;
+	if (!m_master_fx_owned[unit]) {
+		m_master_fx_owned[unit] = std::make_unique<snurra_fx>(m_output ? m_output->rate() : 48000);
+		m_master_fx[unit].store(m_master_fx_owned[unit].get(), std::memory_order_release);
+	}
+	return *m_master_fx_owned[unit];
+}
+
+bool snurra_engine::has_master_fx() const {
+	return m_master_fx[0].load(std::memory_order_acquire) || m_master_fx[1].load(std::memory_order_acquire);
+}
+
 void snurra_engine::render(float *out, int frames, int64_t present_us) {
 	for (std::atomic<snurra_deck *> &slot : m_slots)
 		if (snurra_deck *deck = slot.load(std::memory_order_acquire)) deck->render_add(out, frames, present_us);
+	/* The master's effects, over the whole mix, on its beat. */
+	const double seconds = m_master_beat_seconds.load(std::memory_order_relaxed);
+	const int rate = m_output ? m_output->rate() : 48000;
+	const double phase = seconds > 0 ? double(present_us - m_master_beat_at.load(std::memory_order_relaxed)) / 1e6 / seconds : -1;
+	for (std::atomic<snurra_fx *> &slot : m_master_fx)
+		if (snurra_fx *unit = slot.load(std::memory_order_acquire))
+			unit->process(out, frames, seconds * rate, phase < 0 && seconds > 0 ? phase + std::ceil(-phase) : phase);
 	master(out, frames);
 	m_cycles.fetch_add(1, std::memory_order_release);
 }

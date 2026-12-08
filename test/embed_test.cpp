@@ -53,6 +53,8 @@
 #include "snurra/embed.h"
 #include "snurra/deck_waves.h"
 #include "snurra/wave_style.h"
+#include "snurra/fx.h"
+#include "snurra/deck.h"
 #include "snurra/deck_head.h"
 #include "snurra/mixer.h"
 #include "snurra/controls.h"
@@ -137,6 +139,7 @@ private slots:
 	void the_waveforms_draw_cheaply_and_zoom_out_to_the_set();
 	void a_waveforms_look_is_chosen_and_kept();
 	void the_lanes_mark_cues_and_loops_as_traktors_do();
+	void a_decks_effects_are_on_its_panel();
 	void the_players_waveform_is_fine_and_cheap_maximized();
 	void a_decks_head_shows_its_tempo_key_and_time_left();
 	void the_mixer_strips_are_each_decks_own();
@@ -2498,6 +2501,81 @@ void embed_test::the_lanes_mark_cues_and_loops_as_traktors_do() {
 }
 
 /*
+ * A deck's effects on screen (fx_panel.h): nothing made for a deck
+ * never touched; the effect chosen and turned on is its first unit, the
+ * knobs its amount; a roll pad held is its second unit, let go off; a
+ * brake ends with the deck stopped; each learnable on a controller by its
+ * name; and the panel a part of the layout, compact's leaving it out.
+ */
+void embed_test::a_decks_effects_are_on_its_panel() {
+	snurra_dj dj;
+	dj.resize(1200, 900);
+	dj.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&dj));
+	snurra_media media;
+	media.path = QStringLiteral("tone:440");
+	QVERIFY(dj.load(0, media));
+	QWidget *place = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"));
+	QWidget *panel = place->findChild<QWidget *>(QStringLiteral("snurra-fx"));
+	snurra_tile *tile = place->findChild<snurra_tile *>();
+	QVERIFY(panel && tile);
+	QTRY_VERIFY(panel->isVisible());
+	snurra_deck *deck = tile->deck();
+	QVERIFY(!deck->has_fx());
+	auto named = [panel](const QString &said) -> QWidget * {
+		for (QWidget *one : panel->findChildren<QWidget *>())
+			if (one->accessibleName() == said) return one;
+		return nullptr;
+	};
+	auto *kind = qobject_cast<QComboBox *>(named(QStringLiteral("Effect")));
+	auto *on = qobject_cast<QToolButton *>(named(QStringLiteral("Effect on")));
+	auto *amount = qobject_cast<QDial *>(named(QStringLiteral("Effect amount")));
+	auto *roll = qobject_cast<QToolButton *>(named(QStringLiteral("Roll 1/4")));
+	auto *brake = qobject_cast<QToolButton *>(named(QStringLiteral("Brake")));
+	QVERIFY(kind && on && amount && roll && brake);
+	kind->setCurrentIndex(kind->findData(int(snurra_fx::reverb)));
+	QVERIFY(!deck->has_fx());   /* chosen, not yet on: still nothing */
+	QTest::mouseClick(on, Qt::LeftButton);
+	QVERIFY(deck->has_fx());
+	QCOMPARE(deck->fx(0).kind(), snurra_fx::reverb);
+	QVERIFY(deck->fx(0).on());
+	amount->setValue(80);
+	QCOMPARE(deck->fx(0).amount(), 0.8f);
+	QTest::mouseClick(on, Qt::LeftButton);
+	QVERIFY(!deck->fx(0).on());
+
+	QTest::mousePress(roll, Qt::LeftButton);
+	QCOMPARE(deck->fx(1).kind(), snurra_fx::roll);
+	QCOMPARE(deck->fx(1).beats(), 0.25f);
+	QVERIFY(deck->fx(1).on());
+	QTest::mouseRelease(roll, Qt::LeftButton);
+	QVERIFY(!deck->fx(1).on());
+
+	/* A brake: two beats -- a second, with no grid -- and stopped. */
+	tile->set_playing(true);
+	QVERIFY(tile->playing());
+	QTest::mouseClick(brake, Qt::LeftButton);
+	QCOMPARE(deck->fx(1).kind(), snurra_fx::brake);
+	QVERIFY(deck->fx(1).on());
+	QTest::qWait(500);
+	QVERIFY(tile->playing());
+	QTRY_VERIFY_WITH_TIMEOUT(!tile->playing(), 2000);
+	QTRY_VERIFY_WITH_TIMEOUT(!deck->fx(1).on(), 1000);
+
+	/* Learnable, by name. */
+	if (dj.take_controllers()) {
+		QCOMPARE(on->property("snurra_control").toString(), QStringLiteral("ch_1_fx_on"));
+		QCOMPARE(roll->property("snurra_control").toString(), QStringLiteral("ch_1_roll_1_4"));
+		QCOMPARE(brake->property("snurra_control").toString(), QStringLiteral("ch_1_fx_brake"));
+	}
+
+	dj.choose_layout(QStringLiteral("compact"));
+	QTRY_VERIFY(!panel->isVisible());
+	dj.choose_layout(QString());
+	QTRY_VERIFY(panel->isVisible());
+}
+
+/*
  * How every waveform looks (wave_style.h): nothing kept until chosen;
  * coloured by where its sound sits, a low column red and a high one blue
  * in the spectrum, a column's own colour in the plain look; and chosen,
@@ -2805,6 +2883,25 @@ void embed_test::the_master_shapes_all_that_goes_out() {
 	QTest::qWait(300);
 	const float said = engine.take_master_peak();
 	QVERIFY2(qAbs(said - 0.2f) < 0.02f, qPrintable(QString::number(said)));
+	/* Its effects (fx.h), over the whole mix as an RMX-1000's: none made
+	 * until asked; a gate open half of each step takes the level to a
+	 * half's power, 1/sqrt(2) of it; off again, the tone as it was. */
+	QVERIFY(!engine.has_master_fx());
+	engine.set_master_beat(snurra_clock_us(), 0.5);
+	snurra_fx &gate = engine.master_fx(0);
+	QVERIFY(engine.has_master_fx());
+	gate.set_kind(snurra_fx::gate);
+	gate.set_beats(0.25f);
+	gate.set_param(0.5f);
+	gate.set_amount(1);
+	gate.set_on(true);
+	QTest::qWait(500);
+	QVERIFY(heard(rms, peak));
+	QVERIFY2(qAbs(rms - plain / std::sqrt(2.0)) < 0.015, qPrintable(QStringLiteral("gated: %1 of %2").arg(rms).arg(plain)));
+	gate.set_on(false);
+	QTest::qWait(500);
+	QVERIFY(heard(rms, peak));
+	QVERIFY2(qAbs(rms - plain) < 0.01, qPrintable(QStringLiteral("let go: %1 of %2").arg(rms).arg(plain)));
 	engine.retire(deck);
 }
 
