@@ -2119,6 +2119,7 @@ void snurra_dj_private::install(int deck, snurra_tile *tile, const QString &name
 	tile->set_picture_closed_at_first(true);
 	place->tile = tile;
 	place->head->set_tile(tile);
+	tile->set_waveform_colour(snurra_deck_waves::colour_of(deck));
 	tile->set_on_mixer(mixer && !mixer->isHidden());
 	place->show_tempo(mixer && !mixer->isHidden());
 	place->name = name;
@@ -2706,7 +2707,7 @@ void snurra_dj_private::fill_wave(int i, snurra_deck_waves::deck &where) {
 			QPointer<snurra_deck_waves> to = waves;
 			deck->fine = std::make_unique<snurra_peaks>(
 			        source, tile->deck()->rate(), snurra_peaks::per_second(snurra_deck_waves::COLUMNS_A_SECOND),
-			        [to, i](int first, const std::vector<float> &values) {
+			        [to, i](int first, const std::vector<snurra_peak> &values) {
 				        QMetaObject::invokeMethod(
 				                to, [to, i, first, values] {
 					                if (to) to->set_peaks(i, first, values);

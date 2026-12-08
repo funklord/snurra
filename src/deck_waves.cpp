@@ -1,4 +1,5 @@
 #include "snurra/deck_waves.h"
+#include "snurra/wave_style.h"
 
 #include <QContextMenuEvent>
 #include <QMouseEvent>
@@ -40,6 +41,12 @@ snurra_deck_waves::snurra_deck_waves(QWidget *parent) : QWidget(parent) {
 	frame->start();
 	setCursor(Qt::OpenHandCursor);
 	m_layout = layout_named(QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("decks/waveforms")).toString());
+	/* A look chosen anywhere: every lane drawn again in it. */
+	connect(&snurra_wave_style::shared(), &snurra_wave_style::changed, this, [this] {
+		++m_style;
+		m_stale = true;
+		update();
+	});
 }
 
 void snurra_deck_waves::set_deck_count(int count) {
@@ -59,10 +66,10 @@ void snurra_deck_waves::set_deck_count(int count) {
 	update();
 }
 
-void snurra_deck_waves::set_peaks(int deck, int first, const std::vector<float> &values) {
+void snurra_deck_waves::set_peaks(int deck, int first, const std::vector<snurra_peak> &values) {
 	if (deck < 0 || deck >= int(m_peaks.size()) || first < 0) return;
-	std::vector<float> &peaks = m_peaks[size_t(deck)];
-	if (peaks.size() < size_t(first) + values.size()) peaks.resize(size_t(first) + values.size(), 0.0f);
+	std::vector<snurra_peak> &peaks = m_peaks[size_t(deck)];
+	if (peaks.size() < size_t(first) + values.size()) peaks.resize(size_t(first) + values.size());
 	std::copy(values.begin(), values.end(), peaks.begin() + first);
 	if (m_pyramid.size() < m_peaks.size()) m_pyramid.resize(m_peaks.size());
 	m_pyramid[size_t(deck)].clear();   /* built again when next drawn */
@@ -215,17 +222,14 @@ void snurra_deck_waves::paint_lane(QPainter &painter, int i, const deck &where, 
 		 * pixel: one or two read for each, at any zoom. */
 		const double per_pixel = COLUMNS_A_SECOND / pixels_a_second;
 		const int level = per_pixel <= 2 ? 0 : int(std::floor(std::log2(per_pixel)));
-		const std::vector<float> &peaks = level_of(i, level);
+		const std::vector<snurra_peak> &peaks = level_of(i, level);
 		const double scale = std::ldexp(1.0, level);
 		/* Past the playhead the track is heard; ahead of it to come: the
 		 * colour full ahead, dimmer behind -- opaque, mixed with the ground
 		 * beforehand: a colour drawn at 45 % was blended at every pixel. */
 		const QColor ahead = colour_of(i);
 		const QColor ground = palette().color(QPalette::Base);
-		const QColor behind = QColor::fromRgbF(0.45f * ahead.redF() + 0.55f * ground.redF(), 0.45f * ahead.greenF() + 0.55f * ground.greenF(),
-		                                       0.45f * ahead.blueF() + 0.55f * ground.blueF());
-		const double centre = across / 2.0;
-		const double half = (across - 4) / 2.0;
+		const snurra_wave_style &style = snurra_wave_style::shared();
 		/*
 		 * Kept, not drawn again each frame (the holder, 2026-11-25: "still
 		 * having poor performance"): each lane is two images, the track
@@ -243,46 +247,41 @@ void snurra_deck_waves::paint_lane(QPainter &painter, int i, const deck &where, 
 		const int span_px = int(std::ceil(along)) + 2;
 		const int64_t origin = int64_t(std::floor(exact - middle)) - 1;
 		const int thick = std::max(1, int(std::ceil(across)));
-		auto column_peak = [&](int64_t g) {
+		/* The column under pixel g of the track, false past its ends. */
+		auto column_peak = [&](int64_t g, snurra_peak &made) {
 			const double from = double(g) * per_pixel / scale;
-			if (from < 0 || int(from) >= int(peaks.size())) return -1.0;
+			if (from < 0 || int(from) >= int(peaks.size())) return false;
 			const double to = from + per_pixel / scale;
-			float loudest = 0;
 			if (per_pixel / scale >= 1) {
-				for (int c = int(from); c <= int(to) && c < int(peaks.size()); ++c) loudest = std::max(loudest, peaks[size_t(c)]);
+				made = peaks[size_t(from)];
+				for (int c = int(from) + 1; c <= int(to) && c < int(peaks.size()); ++c) made = snurra_peak::loudest(made, peaks[size_t(c)]);
 			} else {
 				/* Zoomed in past a column a pixel: from one column's peak
-				 * to the next, not in steps. */
+				 * to the next, not in steps; its bands the nearer's. */
 				const int c = int(std::floor(from));
 				const int d = std::min(int(peaks.size()) - 1, c + 1);
 				const float t = float(std::clamp(from - c, 0.0, 1.0));
-				loudest = peaks[size_t(c)] + (peaks[size_t(d)] - peaks[size_t(c)]) * t;
+				made = peaks[size_t(t < 0.5f ? c : d)];
+				made.all = peaks[size_t(c)].all + (peaks[size_t(d)].all - peaks[size_t(c)].all) * t;
 			}
-			return std::max(0.5, std::min(1.0, double(loudest)) * half);
+			return true;
 		};
-		/* Columns [first, last) of the images, from scratch. */
+		/* Columns [first, last) of the images, from scratch: ahead in the
+		 * look's colours, behind the same dimmed toward the ground. */
 		auto draw = [&](int first, int last) {
 			for (QImage *image : { &cache.ahead, &cache.behind }) {
 				QPainter on(image);
 				on.fillRect(QRect(first, 0, last - first, image->height()), ground);
-				QPolygonF shape;
-				std::vector<std::pair<int, double>> edge;
-				for (int x = first; x < last; ++x) {
-					const double h = column_peak(cache.origin + x);
-					if (h >= 0) edge.emplace_back(x, h);
-				}
-				if (edge.empty()) continue;
-				for (const auto &at : edge) shape << QPointF(at.first, centre - at.second) << QPointF(at.first + 1, centre - at.second);
-				for (auto at = edge.rbegin(); at != edge.rend(); ++at)
-					shape << QPointF(at->first + 1, centre + at->second) << QPointF(at->first, centre + at->second);
-				on.setPen(Qt::NoPen);
-				on.setBrush(image == &cache.ahead ? ahead : behind);
-				on.drawPolygon(shape);
+				const double strength = image == &cache.ahead ? 1.0 : 0.45;
+				snurra_peak peak;
+				for (int x = first; x < last; ++x)
+					if (column_peak(cache.origin + x, peak))
+						style.paint_column(on, x, 1, 2, across - 4, peak, 1.0f, ahead, ground, strength);
 			}
 		};
 		const bool peaks_moved = cache.generation != m_generation_of(i);
 		const bool whole = cache.ahead.width() != span_px || cache.ahead.height() != thick || cache.pixels_a_second != pixels_a_second
-		                   || cache.ground != ground || std::llabs(origin - cache.origin) >= span_px
+		                   || cache.ground != ground || cache.style != m_style || std::llabs(origin - cache.origin) >= span_px
 		                   || (peaks_moved && (!cache.drawn.isValid() || cache.drawn.elapsed() > 250));
 		if (whole) {
 			cache.ahead = QImage(span_px, thick, QImage::Format_RGB32);
@@ -290,6 +289,7 @@ void snurra_deck_waves::paint_lane(QPainter &painter, int i, const deck &where, 
 			cache.origin = origin;
 			cache.pixels_a_second = pixels_a_second;
 			cache.ground = ground;
+			cache.style = m_style;
 			cache.generation = m_generation_of(i);
 			cache.drawn.start();
 			draw(0, span_px);
@@ -328,21 +328,21 @@ void snurra_deck_waves::paint_lane(QPainter &painter, int i, const deck &where, 
 	painter.fillRect(QRectF(middle - 1, 0, 2, across), text);
 }
 
-const std::vector<float> &snurra_deck_waves::level_of(int deck, int level) {
-	const std::vector<float> &peaks = m_peaks[size_t(deck)];
+const std::vector<snurra_peak> &snurra_deck_waves::level_of(int deck, int level) {
+	const std::vector<snurra_peak> &peaks = m_peaks[size_t(deck)];
 	if (level <= 0) return peaks;
 	if (m_pyramid.size() < m_peaks.size()) m_pyramid.resize(m_peaks.size());
-	std::vector<std::vector<float>> &levels = m_pyramid[size_t(deck)];
+	std::vector<std::vector<snurra_peak>> &levels = m_pyramid[size_t(deck)];
 	/* Built when asked after new peaks; while a file is still being read,
 	 * a quarter second at most out of date rather than built at each
 	 * piece. */
 	if (levels.empty() || (m_built.isValid() && m_built.elapsed() > 250 && levels.front().size() != (peaks.size() + 1) / 2)) {
 		levels.clear();
-		const std::vector<float> *below = &peaks;
+		const std::vector<snurra_peak> *below = &peaks;
 		while (below->size() > 1) {
-			std::vector<float> up((below->size() + 1) / 2);
+			std::vector<snurra_peak> up((below->size() + 1) / 2);
 			for (size_t j = 0; j < up.size(); ++j)
-				up[j] = std::max((*below)[2 * j], 2 * j + 1 < below->size() ? (*below)[2 * j + 1] : 0.0f);
+				up[j] = 2 * j + 1 < below->size() ? snurra_peak::loudest((*below)[2 * j], (*below)[2 * j + 1]) : (*below)[2 * j];
 			levels.push_back(std::move(up));
 			below = &levels.back();
 		}
@@ -374,6 +374,9 @@ void snurra_deck_waves::contextMenuEvent(QContextMenuEvent *event) {
 		action->setChecked(chosen == choice.second);
 		connect(action, &QAction::triggered, this, [this, value = choice.second] { choose_layout(value); });
 	}
+	/* And how every waveform looks. */
+	menu.addSeparator();
+	snurra_wave_style::shared().add_menus(&menu);
 	menu.exec(event->globalPos());
 }
 

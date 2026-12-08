@@ -1325,8 +1325,8 @@ void video_test::a_files_waveform_is_kept_until_it_changes() {
 		std::vector<float> columns(10, -1);
 		std::atomic<int> done{ 0 };
 		{
-			snurra_peaks peaks(path, 48000, 10, [&](int first, const std::vector<float> &values) {
-				for (size_t i = 0; i < values.size(); ++i) columns[size_t(first) + i] = values[i];
+			snurra_peaks peaks(path, 48000, 10, [&](int first, const std::vector<snurra_peak> &values) {
+				for (size_t i = 0; i < values.size(); ++i) columns[size_t(first) + i] = values[i].all;
 				done += int(values.size());
 			});
 			QElapsedTimer waited;
@@ -1344,7 +1344,7 @@ void video_test::a_files_waveform_is_kept_until_it_changes() {
 	}
 	const std::vector<float> first = read();
 	QVERIFY2(first[0] > 0.4f && first[9] < 0.01f, qPrintable(QStringLiteral("%1 .. %2").arg(first[0]).arg(first[9])));
-	QVERIFY(QFileInfo::exists(qEnvironmentVariable("SNURRA_CACHE") + QStringLiteral("/peaks/") + snurra_kept_key(path, -1) + QStringLiteral("-10")));
+	QVERIFY(QFileInfo::exists(qEnvironmentVariable("SNURRA_CACHE") + QStringLiteral("/peaks/") + snurra_kept_key(path, -1) + QStringLiteral("-10b")));
 
 	QVERIFY(write(false));
 	{
@@ -1445,8 +1445,8 @@ void video_test::a_stem_file_is_a_stack_of_its_stems() {
 		std::vector<float> columns(100, -1);
 		std::atomic<int> done{ 0 };
 		{
-			snurra_peaks peaks(path, 48000, 100, [&](int first, const std::vector<float> &values) {
-				for (size_t i = 0; i < values.size(); ++i) columns[size_t(first) + i] = values[i];
+			snurra_peaks peaks(path, 48000, 100, [&](int first, const std::vector<snurra_peak> &values) {
+				for (size_t i = 0; i < values.size(); ++i) columns[size_t(first) + i] = values[i].all;
 				done += int(values.size());
 			}, k);
 			QTRY_COMPARE_WITH_TIMEOUT(done.load(), 100, 10000);

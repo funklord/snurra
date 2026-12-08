@@ -565,8 +565,8 @@ void beats_test::a_players_waveform_is_its_mix() {
 	std::atomic<int> filled{ 0 };
 	{
 		snurra_peaks peaks([&player](std::function<bool()> stopped) { return snurra_open_timeline(player, RATE, std::move(stopped)); },
-		                   16, [&columns, &filled](int first, const std::vector<float> &values) {
-			                   for (size_t i = 0; i < values.size(); ++i) columns[size_t(first) + i] = values[i];
+		                   16, [&columns, &filled](int first, const std::vector<snurra_peak> &values) {
+			                   for (size_t i = 0; i < values.size(); ++i) columns[size_t(first) + i] = values[i].all;
 			                   filled += int(values.size());
 		                   });
 		QTRY_COMPARE_WITH_TIMEOUT(filled.load(), 16, 5000);

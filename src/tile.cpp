@@ -1,4 +1,5 @@
 #include "snurra/tile.h"
+#include "snurra/wave_style.h"
 #include "snurra/controls.h"
 #include "snurra/source.h"
 
@@ -376,15 +377,24 @@ public:
 		setFixedHeight(fontMetrics().height() * 3);
 		setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
 		setCursor(Qt::IBeamCursor);
+		connect(&snurra_wave_style::shared(), &snurra_wave_style::changed, this, [this] {
+			++m_style;
+			update();
+		});
 	}
 
 	/* Columns [first, first + values) of `columns`, as they are read. */
-	void set_peaks(int columns, int first, const std::vector<float> &values) {
-		if (int(m_peaks.size()) != columns) m_peaks.assign(size_t(columns), -1.0f);
+	void set_peaks(int columns, int first, const std::vector<snurra_peak> &values) {
+		if (int(m_peaks.size()) != columns) {
+			snurra_peak unread;
+			unread.all = -1;
+			m_peaks.assign(size_t(columns), unread);
+		}
 		for (size_t i = 0; i < values.size() && first + int(i) < columns; ++i) {
 			m_peaks[size_t(first) + i] = values[i];
-			m_loudest = qMax(m_loudest, values[i]);
+			m_loudest = qMax(m_loudest, values[i].all);
 		}
+		m_drawn_size = QSize();   /* drawn again */
 		update();
 	}
 
@@ -655,51 +665,13 @@ protected:
 		const QColor ahead((3 * ground.red() + 2 * text.red()) / 5, (3 * ground.green() + 2 * text.green()) / 5,
 		                   (3 * ground.blue() + 2 * text.blue()) / 5);
 		if (!m_peaks.empty()) {
-			/* A line a pixel, the loudest of the columns under it, scaled
-			 * to the loudest read so far -- a shape to see, as Mixxx's
-			 * visual gain gives: a quiet master, or a tone at an eighth of
-			 * full scale, was otherwise two pixels of flat line. Not yet
-			 * read, a baseline. */
-			const float scale = 1.0f / qMax(m_loudest, 1e-3f);
-			const int w = qMax(1, width());
-			const int columns = int(m_peaks.size());
-			/* Two outlines, what was played and what is to come, each
-			 * filled once -- a line a pixel, its pen changed at each, was
-			 * the cost; and where a column spans pixels, the edge runs
-			 * from one column's peak to the next, not in steps. */
-			std::vector<QPointF> heard, to_come;
-			for (int x = 0; x < w; ++x) {
-				float loudest = -1;
-				const double at = (x + 0.5) * columns / w - 0.5;
-				if (double(columns) >= w) {
-					const int from = int(int64_t(x) * columns / w);
-					const int to = qMax(from + 1, int(int64_t(x + 1) * columns / w));
-					for (int c = from; c < to && c < columns; ++c) loudest = qMax(loudest, m_peaks[size_t(c)]);
-				} else {
-					const int c = qBound(0, int(std::floor(at)), columns - 1);
-					const int d = qMin(columns - 1, c + 1);
-					const float t = float(qBound(0.0, at - c, 1.0));
-					const float a = m_peaks[size_t(c)], b = m_peaks[size_t(d)];
-					loudest = a < 0 || b < 0 ? qMax(a, b) : a + (b - a) * t;
-				}
-				const double half = loudest < 0 ? 0.5 : qMin(1.0f, loudest * scale) * (h - 2) / 2.0 + 0.5;
-				((x + 0.5) / w <= m_fraction ? heard : to_come).push_back(QPointF(x, half));
-			}
-			auto outline = [&painter, h](const std::vector<QPointF> &edge, const QColor &colour) {
-				if (edge.empty()) return;
-				QPolygonF shape;
-				shape.reserve(int(edge.size()) * 4);
-				for (const QPointF &at : edge) shape << QPointF(at.x(), h / 2.0 - at.y()) << QPointF(at.x() + 1, h / 2.0 - at.y());
-				for (auto at = edge.rbegin(); at != edge.rend(); ++at)
-					shape << QPointF(at->x() + 1, h / 2.0 + at->y()) << QPointF(at->x(), h / 2.0 + at->y());
-				painter.setPen(Qt::NoPen);
-				painter.setBrush(colour);
-				painter.drawPolygon(shape);
-			};
-			outline(heard, played);
-			outline(to_come, ahead);
-			painter.setPen(palette().color(QPalette::Text));
+			/* The waveform as drawn whole (draw_whole), played up to the
+			 * playhead and to come after it. */
+			if (m_drawn_size != size() || m_drawn_style != m_style || m_drawn_palette != palette()) draw_whole();
 			const int at = int(m_fraction * width());
+			painter.drawImage(QRect(0, 0, at, h), m_played_drawn, QRect(0, 0, at, h));
+			painter.drawImage(QRect(at, 0, width() - at, h), m_ahead_drawn, QRect(at, 0, width() - at, h));
+			painter.setPen(palette().color(QPalette::Text));
 			painter.drawLine(at, 0, at, h);
 			return;
 		}
@@ -805,8 +777,25 @@ protected:
 
 private:
 	QList<double> m_bars;
-	std::vector<float> m_peaks;   /* -1: not read yet */
+public:
+	void set_colour(const QColor &colour) {
+		m_colour = colour;
+		m_drawn_size = QSize();
+		update();
+	}
+
+private:
+	QColor m_colour;   /* its deck's, or none */
+	std::vector<snurra_peak> m_peaks;   /* all -1: not read yet */
 	float m_loudest = 0;
+	/* The waveform drawn whole, what is to come and what was played, kept
+	 * until the peaks, the size, the look or the palette change. */
+	QImage m_ahead_drawn, m_played_drawn;
+	QSize m_drawn_size;
+	int m_drawn_style = -1;
+	QPalette m_drawn_palette;
+	int m_style = 0;   /* the look, counted as it is chosen */
+	void draw_whole();
 	double m_fraction = 0;
 	QString m_message;
 	double m_beat_first = 0;
@@ -831,6 +820,81 @@ private:
 	int m_grabbed = -1;
 	bool m_outside = false;
 };
+
+/*
+ * Every column once, in the look chosen (wave_style.h), into two images:
+ * what is to come, and what was played. A column a pixel, the loudest of
+ * the columns under it, scaled to the loudest read so far -- a shape to
+ * see, as Mixxx's visual gain gives: a quiet master, or a tone at an
+ * eighth of full scale, was otherwise two pixels of flat line; where a
+ * column spans pixels, from one column's peak to the next, not in steps.
+ * Not yet read, a baseline. The plain look is the deck's colour where
+ * the tile is on one, dimmed where played; in a window, this waveform's
+ * own two: the palette's highlight played, a muted one to come; any other look is to come in its colours and played dimmed, as
+ * Traktor's stripe greys what has gone by. Drawn again only as the peaks,
+ * the size, the look or the palette change: a frame is two images and a
+ * line.
+ */
+void snurra_waveform::draw_whole() {
+	const QSize at = size();
+	m_drawn_size = at;
+	m_drawn_style = m_style;
+	m_drawn_palette = palette();
+	for (QImage *image : { &m_ahead_drawn, &m_played_drawn }) {
+		*image = QImage(at, QImage::Format_ARGB32_Premultiplied);
+		image->fill(Qt::transparent);
+	}
+	const snurra_wave_style &style = snurra_wave_style::shared();
+	const QColor highlight = palette().color(QPalette::Highlight);
+	/* What is to come, plain: two fifths of the way from the ground to the
+	 * text, so it stands off the ground in any palette. Mid did only in
+	 * snurra's own dark one; a host's -- hydra's, qtkit's -- makes Mid
+	 * darker than its window, and the waveform all but vanished. */
+	const QColor ground = palette().color(QPalette::Window);
+	const QColor text = palette().color(QPalette::WindowText);
+	const QColor muted((3 * ground.red() + 2 * text.red()) / 5, (3 * ground.green() + 2 * text.green()) / 5,
+	                   (3 * ground.blue() + 2 * text.blue()) / 5);
+	const bool plain = style.colours() == snurra_wave_style::deck;
+	const float scale = 1.0f / qMax(m_loudest, 1e-3f);
+	const int w = qMax(1, at.width());
+	const int h = at.height();
+	const int columns = int(m_peaks.size());
+	QPainter ahead(&m_ahead_drawn), played(&m_played_drawn);
+	for (int x = 0; x < w; ++x) {
+		snurra_peak peak;
+		peak.all = -1;
+		const double place = (x + 0.5) * columns / w - 0.5;
+		if (double(columns) >= w) {
+			const int from = int(int64_t(x) * columns / w);
+			const int to = qMax(from + 1, int(int64_t(x + 1) * columns / w));
+			for (int c = from; c < to && c < columns; ++c)
+				peak = peak.all < 0 ? m_peaks[size_t(c)] : m_peaks[size_t(c)].all < 0 ? peak : snurra_peak::loudest(peak, m_peaks[size_t(c)]);
+		} else {
+			const int c = qBound(0, int(std::floor(place)), columns - 1);
+			const int d = qMin(columns - 1, c + 1);
+			const float t = float(qBound(0.0, place - c, 1.0));
+			const snurra_peak &a = m_peaks[size_t(c)], &b = m_peaks[size_t(d)];
+			peak = t < 0.5f ? a : b;
+			peak.all = a.all < 0 || b.all < 0 ? qMax(a.all, b.all) : a.all + (b.all - a.all) * t;
+		}
+		if (peak.all < 0) {
+			/* Not read yet: the baseline. */
+			ahead.fillRect(QRectF(x, h / 2.0 - 0.5, 1, 1), muted);
+			played.fillRect(QRectF(x, h / 2.0 - 0.5, 1, 1), highlight);
+			continue;
+		}
+		if (plain && m_colour.isValid()) {
+			style.paint_column(ahead, x, 1, 0, h, peak, scale, m_colour, ground, 1);
+			style.paint_column(played, x, 1, 0, h, peak, scale, m_colour, ground, 0.4);
+		} else if (plain) {
+			style.paint_column(ahead, x, 1, 0, h, peak, scale, muted, ground, 1);
+			style.paint_column(played, x, 1, 0, h, peak, scale, highlight, ground, 1);
+		} else {
+			style.paint_column(ahead, x, 1, 0, h, peak, scale, muted, ground, 1);
+			style.paint_column(played, x, 1, 0, h, peak, scale, muted, ground, 0.4);
+		}
+	}
+}
 
 /*
  * A picture, as large as fits and centred on black. `pts` is a property --
@@ -2088,7 +2152,7 @@ void snurra_tile::read_peaks(std::shared_ptr<snurra_bytes> bytes) {
 	 * 2026-11-25, "not granular"). 16 KB a track, kept. */
 	constexpr int COLUMNS = 4096;
 	QPointer<snurra_waveform> waveform = m_waveform;
-	auto piece = [waveform](int first, const std::vector<float> &values) {
+	auto piece = [waveform](int first, const std::vector<snurra_peak> &values) {
 		QMetaObject::invokeMethod(
 		        waveform, [waveform, first, values] {
 			        if (waveform) waveform->set_peaks(COLUMNS, first, values);
@@ -2102,7 +2166,7 @@ void snurra_tile::read_peaks(std::shared_ptr<snurra_bytes> bytes) {
 		const int rate = m_deck->rate();
 		m_peaks = std::make_unique<snurra_peaks>(
 		        [player, rate](std::function<bool()> stopped) { return snurra_open_timeline(player, rate, std::move(stopped)); },
-		        COLUMNS, piece);
+		        COLUMNS, piece, rate);
 		return;
 	}
 	if (bytes) m_peaks = std::make_unique<snurra_peaks>(std::move(bytes), m_state.source, m_deck->rate(), COLUMNS, piece);
@@ -2291,6 +2355,10 @@ void snurra_tile::clear_hot_cue(int index) {
 	m_hot_cues[index] = -1;
 	keep_hot_cues(m_state.source, m_state.audio_track, m_hot_cues);
 	show_hot_cues();
+}
+
+void snurra_tile::set_waveform_colour(const QColor &colour) {
+	m_waveform->set_colour(colour);
 }
 
 void snurra_tile::set_hot_cue_pads(bool shown) {

@@ -2266,8 +2266,47 @@ order, the two went back under them and it failed); and in
 `a_window_has_one_bar_for_its_tiles`, the row hidden in a window and
 shown while a listener's button is on it (with the hiding taken out,
 it fails).
-**Not yet, and where it stops:** Traktor's stripe waveform and its FX
-units are not snurra's yet. Mixxx's default skins arrange as snurra's own does.
+**How a waveform looks, chosen (the holder, the same day: "make the
+stripe waveform like traktor's, we want several choices of looks and
+renderers"):** every waveform -- a tile's, which is a deck's stripe, the
+whole track a deck wide, and the deck view's scrolling lanes -- is drawn
+in one look, chosen on the lanes' right-click menu: its **colours** and
+its **shape** (`snurra_wave_style`, wave_style.h), kept as
+`waveform/colours` and `waveform/shape` only where chosen, "Default"
+writing nothing. Colours: the deck's own (A blue, B orange, ...; a
+window's tile its palette's two, as before), spectrum (Traktor's: where
+the sound sits, low red through yellow and green to high blue, the
+default), red-green-blue for low-mid-high mixed (Mixxx's RGB), and two
+palettes of the spectrum's place, infrared and ultraviolet. Shapes:
+filled (mirrored about the middle, the default), three bands (each
+band mirrored, the widest under, as Mixxx's filtered and Rekordbox's
+three-band), bars (a gap after every two pixels) and half (rising from
+the bottom, as Serato's and Rekordbox's). Colouring by sound needs the
+sound split, so **a peak is a column of four** (`snurra_peak`, peaks.h):
+the loudest sample, as before, and the loudest of each band of the
+channels' mean, split at the EQ's own 250 Hz and 4 kHz by
+Linkwitz-Riley pairs -- so a low killed on the EQ is the low the
+waveform shows; Mixxx splits at 600 Hz, rejected for that reason. A
+band is a byte, the square root of its level: a column is eight bytes
+where it was four, kept so (the cache's files are named `-<columns>b`;
+the old one, four bytes a column, is removed when the new is written), so a three
+hour set's scrolling peaks are some 8.6 MB a deck where they were 4.3.
+Where the sound sits is weighed by those square roots, so a hi-hat's
+quiet top counts against a kick's loud bottom more nearly as an ear
+weighs them (chosen, not measured against the levels themselves). A tile's waveform is drawn whole into two images, to
+come and played, again only when its peaks, size, look or palette
+change; played is dimmed toward the ground, as Traktor's stripe greys
+what has gone by, except in a window's plain look, whose played part is
+its highlight as before. Tested in
+`a_waveforms_bands_hear_low_mid_and_high` (80 Hz, 1 kHz and 9 kHz, each
+in its own band by far, and kept and read back with them; with the low
+filter swapped for the high, it fails) and
+`a_waveforms_look_is_chosen_and_kept` (nothing kept untouched; a low
+column red and a high one blue in the spectrum; a lane and a tile drawn
+again when the look is chosen, the half shape empty above the middle;
+with either not drawn again, it fails).
+**Not yet, and where it stops:** Traktor's FX units are not snurra's.
+Mixxx's default skins arrange as snurra's own does.
 
 **2 or 4 decks**, a choice in the view: two layouts of slots. **Where
 the decks sit, 2026-11-20** (built; `snurra_dj::arrange`, and a deck's

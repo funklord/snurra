@@ -245,6 +245,10 @@ public:
 	qint64 hot_cue_us(int index) const { return index >= 0 && index < HOT_CUES ? m_hot_cues[index] : -1; }
 	/* Their pads, a row of eight: a deck's (the deck view sets them). */
 	void set_hot_cue_pads(bool shown);
+	/* The colour its deck is known by (deck_waves.h), its waveform's in
+	 * the plain look (wave_style.h): to come in it, played dimmed. An
+	 * invalid one, a window's tile: the palette's own two. */
+	void set_waveform_colour(const QColor &colour);
 	/*
 	 * Its rows, each of which a deck whose layout places it apart from
 	 * the tile is lent (project.md sec 3f), as a window takes the drawers

@@ -11,6 +11,8 @@
 #include <functional>
 #include <vector>
 
+#include "snurra/peaks.h"
+
 /*
  * The deck view's waveforms (project.md sec 3f, the holder's trial of
  * 2026-11-24: "the decks need to look more like modern DJ software",
@@ -42,7 +44,7 @@ public:
 	void set_deck_count(int count);
 	int deck_count() const { return int(m_peaks.size()); }
 	/* A deck's peaks, `first` on: the columns read so far. */
-	void set_peaks(int deck, int first, const std::vector<float> &values);
+	void set_peaks(int deck, int first, const std::vector<snurra_peak> &values);
 	void clear_peaks(int deck);
 	/* How many columns a deck has, as read so far. */
 	int columns(int deck) const { return deck >= 0 && deck < int(m_peaks.size()) ? int(m_peaks[size_t(deck)].size()) : 0; }
@@ -88,13 +90,13 @@ protected:
 	QSize sizeHint() const override;
 
 private:
-	std::vector<std::vector<float>> m_peaks;
+	std::vector<std::vector<snurra_peak>> m_peaks;
 	double m_span = 8;
 	layout_t m_layout = stacked;
 	/* Each deck's peaks halved again and again, each entry the loudest of
 	 * the two below: what a pixel reads zoomed out (empty until drawn). */
-	std::vector<std::vector<std::vector<float>>> m_pyramid;
-	const std::vector<float> &level_of(int deck, int level);
+	std::vector<std::vector<std::vector<snurra_peak>>> m_pyramid;
+	const std::vector<snurra_peak> &level_of(int deck, int level);
 	QElapsedTimer m_built;
 	std::vector<double> m_last;   /* each deck's place at the last frame */
 	bool m_stale = true;
@@ -105,9 +107,11 @@ private:
 		double pixels_a_second = 0;
 		QColor ground;
 		int generation = -1;          /* of the peaks drawn */
+		int style = -1;               /* of the waveforms' look drawn (wave_style.h) */
 		QElapsedTimer drawn;          /* when drawn whole */
 	};
 	std::vector<lane_cache> m_cache;
+	int m_style = 0;                  /* the look, counted as it is chosen */
 	std::vector<int> m_generations;   /* each deck's peaks, counted as they change */
 	int m_generation_of(int deck) const { return deck < int(m_generations.size()) ? m_generations[size_t(deck)] : 0; }
 	void bump_generation(int deck) {

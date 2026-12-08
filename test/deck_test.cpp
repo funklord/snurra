@@ -21,6 +21,7 @@
 #include <thread>
 #include <vector>
 
+#include "snurra/beats.h"
 #include "snurra/clock.h"
 #include "snurra/deck.h"
 #include "snurra/peaks.h"
@@ -152,6 +153,7 @@ private slots:
 	void an_envelope_is_heard_on_the_tracks_own_frames();
 	void an_equal_power_fade_keeps_its_quarter_circle();
 	void the_waveform_shows_where_it_is_loud();
+	void a_waveforms_bands_hear_low_mid_and_high();
 	void a_waveform_closed_while_reading_stops_at_once();
 	void a_waveform_from_bytes_fills_as_far_as_they_are_here();
 
@@ -1120,6 +1122,14 @@ static QByteArray wav_of(int frames, level_t level) {
 	return wav + pcm;
 }
 
+namespace {
+std::vector<float> alls(const std::vector<snurra_peak> &peaks) {
+	std::vector<float> made;
+	for (const snurra_peak &one : peaks) made.push_back(one.all);
+	return made;
+}
+}
+
 void deck_test::the_waveform_shows_where_it_is_loud() {
 	/*
 	 * Silent, half scale, quarter scale, silent -- a second each, read as
@@ -1137,21 +1147,82 @@ void deck_test::the_waveform_shows_where_it_is_loud() {
 	std::unique_ptr<snurra_source> source = snurra_open_source(path, RATE, 0);
 	QCOMPARE(source->length(), int64_t(RATE * 4));
 	int next = 0;
-	const std::vector<float> peaks
-	        = snurra_peaks_of(*source, source->length(), 8, [&next](int first, const std::vector<float> &values) {
+	const std::vector<snurra_peak> read
+	        = snurra_peaks_of(*source, source->length(), 8, [&next](int first, const std::vector<snurra_peak> &values) {
 		          if (first != next) return false;
 		          next += int(values.size());
 		          return true;
 	          });
 	QCOMPARE(next, 8);
 	const std::vector<float> expected{ 0, 0, 0.5f, 0.5f, 0.25f, 0.25f, 0, 0 };
-	QCOMPARE(peaks, expected);
+	QCOMPARE(alls(read), expected);
 
 	/* A piece that says stop stops it. */
 	std::unique_ptr<snurra_source> again = snurra_open_source(path, RATE, 0);
-	const std::vector<float> stopped
-	        = snurra_peaks_of(*again, again->length(), 1024, [](int, const std::vector<float> &) { return false; });
+	const std::vector<snurra_peak> stopped
+	        = snurra_peaks_of(*again, again->length(), 1024, [](int, const std::vector<snurra_peak> &) { return false; });
 	QVERIFY2(stopped.size() < 1024, "a piece's stop was not heeded");
+}
+
+/*
+ * The bands a waveform is coloured by (wave_style.h): a second of 80 Hz,
+ * one of 1 kHz and one of 9 kHz, at the same level, each faded in and
+ * out, read as three
+ * columns -- each loudest in its own band, the EQ's (250 Hz and 4 kHz),
+ * by far; and kept beside the file with them, the second read the same
+ * as the first.
+ */
+void deck_test::a_waveforms_bands_hear_low_mid_and_high() {
+	const QString path = m_dir.filePath(QStringLiteral("bands.wav"));
+	QFile file(path);
+	QVERIFY(file.open(QIODevice::WriteOnly));
+	file.write(wav_of(RATE * 3, [](int i) {
+		const int second = i / RATE;
+		const double hz = second == 0 ? 80 : second == 1 ? 1000 : 9000;
+		/* Faded in and out over its second: a tone stopped dead rings in
+		 * the band of the next. */
+		const double fade = std::sin(M_PI * double(i % RATE) / RATE);
+		return int(12000 * fade * fade * std::sin(2 * M_PI * hz * i / RATE));
+	}));
+	file.close();
+	std::unique_ptr<snurra_source> source = snurra_open_source(path, RATE, 0);
+	const std::vector<snurra_peak> read = snurra_peaks_of(*source, source->length(), 3, [](int, const std::vector<snurra_peak> &) { return true; }, RATE);
+	QCOMPARE(int(read.size()), 3);
+	auto said = [](const snurra_peak &one) { return QStringLiteral("low %1 mid %2 high %3").arg(one.low).arg(one.mid).arg(one.high); };
+	const uint8_t full = snurra_peak::band(12000.0f / 32768.0f);
+	/* Each column's own band near the level, the others far under it --
+	 * a byte being a square root, under a third is under a tenth. */
+	const uint8_t own[3] = { read[0].low, read[1].mid, read[2].high };
+	const uint8_t others[3] = { std::max(read[0].mid, read[0].high), std::max(read[1].low, read[1].high), std::max(read[2].low, read[2].mid) };
+	for (int c = 0; c < 3; ++c) {
+		QVERIFY2(qAbs(int(own[c]) - int(full)) < 12, qPrintable(QStringLiteral("column %1: %2, full %3").arg(c).arg(said(read[size_t(c)])).arg(full)));
+		QVERIFY2(others[c] * 3 < own[c], qPrintable(QStringLiteral("column %1: %2").arg(c).arg(said(read[size_t(c)]))));
+	}
+
+	/* Kept, and read back whole. */
+	auto through = [&path]() {
+		std::vector<snurra_peak> columns(3);
+		std::atomic<int> done{ 0 };
+		{
+			snurra_peaks reading(path, RATE, 3, [&](int first, const std::vector<snurra_peak> &values) {
+				for (size_t i = 0; i < values.size(); ++i) columns[size_t(first) + i] = values[i];
+				done += int(values.size());
+			});
+			QElapsedTimer waited;
+			waited.start();
+			while (done.load() < 3 && waited.elapsed() < 10000) QTest::qWait(10);
+		}
+		return columns;
+	};
+	const std::vector<snurra_peak> first = through();
+	const QDir kept(QFileInfo(snurra_kept_file()).absolutePath() + QStringLiteral("/peaks"));
+	QStringList files;
+	for (const QString &name : kept.entryList(QDir::Files))
+		if (name.endsWith(QStringLiteral("-3b"))) files << name;
+	QVERIFY2(!files.isEmpty(), qPrintable(kept.entryList(QDir::Files).join(QLatin1Char(' '))));
+	const std::vector<snurra_peak> again = through();
+	QVERIFY(first == read);
+	QVERIFY(again == read);
 }
 
 void deck_test::a_waveform_closed_while_reading_stops_at_once() {
@@ -1166,7 +1237,7 @@ void deck_test::a_waveform_closed_while_reading_stops_at_once() {
 	QElapsedTimer timer;
 	{
 		snurra_peaks reading(path, RATE, 1024,
-		                     [&columns](int, const std::vector<float> &values) { columns += int(values.size()); });
+		                     [&columns](int, const std::vector<snurra_peak> &values) { columns += int(values.size()); });
 		QTRY_VERIFY_WITH_TIMEOUT(columns.load() > 0, 5000);
 		timer.start();
 	}
@@ -1193,9 +1264,9 @@ void deck_test::a_waveform_from_bytes_fills_as_far_as_they_are_here() {
 	bytes->arrive(0, 44 + int64_t(RATE) * 2 * 4);
 	std::mutex lock;
 	std::vector<float> peaks(8, -1.0f);
-	auto piece = [&](int first, const std::vector<float> &values) {
+	auto piece = [&](int first, const std::vector<snurra_peak> &values) {
 		std::lock_guard<std::mutex> hold(lock);
-		for (size_t i = 0; i < values.size(); ++i) peaks[size_t(first) + i] = values[i];
+		for (size_t i = 0; i < values.size(); ++i) peaks[size_t(first) + i] = values[i].all;
 	};
 	auto read = [&] {
 		std::lock_guard<std::mutex> hold(lock);
@@ -1217,7 +1288,7 @@ void deck_test::a_waveform_from_bytes_fills_as_far_as_they_are_here() {
 	stalled->arrive(0, 44 + int64_t(RATE) * 4);
 	QElapsedTimer timer;
 	{
-		snurra_peaks waiting(stalled, QStringLiteral("loud.wav"), RATE, 8, [](int, const std::vector<float> &) {});
+		snurra_peaks waiting(stalled, QStringLiteral("loud.wav"), RATE, 8, [](int, const std::vector<snurra_peak> &) {});
 		QTest::qWait(300);
 		timer.start();
 	}

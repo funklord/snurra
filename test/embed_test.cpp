@@ -52,6 +52,7 @@
 #include "snurra/engine.h"
 #include "snurra/embed.h"
 #include "snurra/deck_waves.h"
+#include "snurra/wave_style.h"
 #include "snurra/deck_head.h"
 #include "snurra/mixer.h"
 #include "snurra/controls.h"
@@ -134,6 +135,7 @@ private slots:
 	void the_master_section_opens_and_closes();
 	void the_players_master_opens_from_its_bar();
 	void the_waveforms_draw_cheaply_and_zoom_out_to_the_set();
+	void a_waveforms_look_is_chosen_and_kept();
 	void the_players_waveform_is_fine_and_cheap_maximized();
 	void a_decks_head_shows_its_tempo_key_and_time_left();
 	void the_mixer_strips_are_each_decks_own();
@@ -2415,7 +2417,7 @@ void embed_test::the_players_waveform_is_fine_and_cheap_maximized() {
 	for (QWidget *one : tile->findChildren<QWidget *>())
 		if (one->accessibleName() == QLatin1String("Waveform")) waveform = one;
 	QVERIFY(waveform);
-	const QString kept = qEnvironmentVariable("SNURRA_CACHE") + QStringLiteral("/peaks/") + snurra_kept_key(path, -1) + QStringLiteral("-4096");
+	const QString kept = qEnvironmentVariable("SNURRA_CACHE") + QStringLiteral("/peaks/") + snurra_kept_key(path, -1) + QStringLiteral("-4096b");
 	QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(kept), 10000);
 	waveform->resize(1900, 200);
 	QImage shot(waveform->size(), QImage::Format_RGB32);
@@ -2430,6 +2432,91 @@ void embed_test::the_players_waveform_is_fine_and_cheap_maximized() {
 }
 
 /*
+ * How every waveform looks (wave_style.h): nothing kept until chosen;
+ * coloured by where its sound sits, a low column red and a high one blue
+ * in the spectrum, a column's own colour in the plain look; and chosen,
+ * kept and every waveform drawn again in it -- the deck view's lanes
+ * and a tile's.
+ */
+void embed_test::a_waveforms_look_is_chosen_and_kept() {
+	snurra_wave_style &style = snurra_wave_style::shared();
+	QSettings kept(QStringLiteral("snurra"), QStringLiteral("snurra"));
+	QVERIFY(!kept.contains(QStringLiteral("waveform/colours")) && !kept.contains(QStringLiteral("waveform/shape")));
+	QCOMPARE(style.colours(), snurra_wave_style::spectrum);
+	QCOMPARE(style.shape(), snurra_wave_style::filled);
+	snurra_peak low, high;
+	low.all = high.all = 0.5f;
+	low.low = 200;
+	high.high = 200;
+	const QColor base(0x80, 0x80, 0x80), ground(Qt::black);
+	auto said = [](const QColor &c) { return qPrintable(c.name()); };
+	QVERIFY2(style.colour_of(low, base, ground).red() > 2 * style.colour_of(low, base, ground).blue(), said(style.colour_of(low, base, ground)));
+	QVERIFY2(style.colour_of(high, base, ground).blue() > 2 * style.colour_of(high, base, ground).red(), said(style.colour_of(high, base, ground)));
+	/* Played, dimmed toward the ground. */
+	QVERIFY(style.colour_of(low, base, ground, 0.4).red() < style.colour_of(low, base, ground).red());
+
+	/* A lane of low columns, then the look chosen: drawn again. */
+	snurra_deck_waves waves;
+	waves.set_deck_count(1);
+	waves.resize(400, 80);
+	waves.set_peaks(0, 0, std::vector<snurra_peak>(size_t(20 * snurra_deck_waves::COLUMNS_A_SECOND), low));
+	waves.fill = [](int, snurra_deck_waves::deck &where) {
+		where.loaded = true;
+		where.seconds = 5;
+	};
+	auto lane_pixel = [&waves] {
+		QImage shot(waves.size(), QImage::Format_RGB32);
+		waves.render(&shot);
+		return shot.pixelColor(300, 40);   /* to come, on the middle line */
+	};
+	const QColor spectrum = lane_pixel();
+	QVERIFY2(spectrum.red() > 2 * spectrum.blue(), said(spectrum));
+	style.choose_colours(QStringLiteral("deck"));
+	QCOMPARE(kept.value(QStringLiteral("waveform/colours")).toString(), QStringLiteral("deck"));
+	const QColor plain = lane_pixel();
+	QVERIFY2(plain == snurra_deck_waves::colour_of(0), said(plain));
+	style.choose_shape(QStringLiteral("half"));
+	QCOMPARE(kept.value(QStringLiteral("waveform/shape")).toString(), QStringLiteral("half"));
+	/* Half: nothing above the middle of the lane, colour at its foot. */
+	{
+		QImage shot(waves.size(), QImage::Format_RGB32);
+		waves.render(&shot);
+		QVERIFY2(shot.pixelColor(300, 8) != snurra_deck_waves::colour_of(0), said(shot.pixelColor(300, 8)));
+		QVERIFY2(shot.pixelColor(300, 74) == snurra_deck_waves::colour_of(0), said(shot.pixelColor(300, 74)));
+	}
+
+	/* A tile's waveform, a low tone's, follows the look too. */
+	QTemporaryDir dir;
+	const QString path = dir.filePath(QStringLiteral("low.wav"));
+	QFile file(path);
+	QVERIFY(file.open(QIODevice::WriteOnly));
+	file.write(make_wav_of(48000 * 2, [](int i) { return int(12000 * std::sin(2 * M_PI * 80.0 * i / 48000)); }));
+	file.close();
+	style.choose_shape(QString());
+	style.choose_colours(QString());
+	QVERIFY(!kept.contains(QStringLiteral("waveform/colours")) && !kept.contains(QStringLiteral("waveform/shape")));
+	snurra_node node;
+	snurra_tile *tile = node.add_tile(placed(path, 0, 0));
+	QWidget *wave = waveform_of(tile);
+	QVERIFY(wave);
+	const QString kept_peaks = qEnvironmentVariable("SNURRA_CACHE") + QStringLiteral("/peaks/") + snurra_kept_key(path, -1) + QStringLiteral("-4096b");
+	QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(kept_peaks), 10000);
+	/* Its own width, as its tile lays it out: three quarters along. */
+	auto tile_pixel = [wave] {
+		QImage shot(wave->size(), QImage::Format_ARGB32);
+		shot.fill(Qt::black);
+		wave->render(&shot);
+		return shot.pixelColor(wave->width() * 3 / 4, wave->height() / 2);
+	};
+	QTRY_VERIFY_WITH_TIMEOUT(tile_pixel().red() > 2 * tile_pixel().blue(), 3000);
+	style.choose_colours(QStringLiteral("ultraviolet"));
+	const QColor violet = tile_pixel();
+	QVERIFY2(violet.blue() > violet.green() && violet.red() > violet.green(), said(violet));
+	style.choose_colours(QString());
+	QVERIFY(!kept.contains(QStringLiteral("waveform/colours")));
+}
+
+/*
  * The waveforms' cost and reach (the holder, 2026-11-25: "they still have
  * bad performance, can't zoom out enough (we have following tracks)"):
  * four decks of a three hour set's peaks, a hundred columns a second,
@@ -2440,8 +2527,13 @@ void embed_test::the_waveforms_draw_cheaply_and_zoom_out_to_the_set() {
 	snurra_deck_waves waves;
 	waves.set_deck_count(4);
 	const int columns = 3 * 3600 * snurra_deck_waves::COLUMNS_A_SECOND;
-	std::vector<float> peaks(static_cast<size_t>(columns));
-	for (int i = 0; i < columns; ++i) peaks[size_t(i)] = float(0.5 + 0.5 * std::sin(i * 0.37));
+	std::vector<snurra_peak> peaks(static_cast<size_t>(columns));
+	for (int i = 0; i < columns; ++i) {
+		peaks[size_t(i)].all = float(0.5 + 0.5 * std::sin(i * 0.37));
+		peaks[size_t(i)].low = snurra_peak::band(peaks[size_t(i)].all);
+		peaks[size_t(i)].mid = uint8_t(i % 200);
+		peaks[size_t(i)].high = uint8_t(i * 7 % 256);
+	}
 	for (int deck = 0; deck < 4; ++deck) waves.set_peaks(deck, 0, peaks);
 	/* Playing: each frame drawn a sixtieth of a second later, as a
 	 * screen at 60 Hz shows it. */
@@ -3513,7 +3605,7 @@ void embed_test::the_decks_waveforms_scroll_stacked_above_them() {
 	QVERIFY(dj.load(0, media));
 	QTRY_COMPARE_WITH_TIMEOUT(waves->columns(0), 400, 5000);
 	QCOMPARE(waves->columns(1), 0);
-	QVERIFY(QFileInfo::exists(qEnvironmentVariable("SNURRA_CACHE") + QStringLiteral("/peaks/") + snurra_kept_key(path, -1) + QStringLiteral("-400")));
+	QVERIFY(QFileInfo::exists(qEnvironmentVariable("SNURRA_CACHE") + QStringLiteral("/peaks/") + snurra_kept_key(path, -1) + QStringLiteral("-400b")));
 	snurra_deck_waves::deck where, empty;
 	waves->fill(0, where);
 	waves->fill(1, empty);
