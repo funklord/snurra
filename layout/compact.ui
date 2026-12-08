@@ -2,8 +2,9 @@
 <!--
  The deck view for a small screen: no waveforms, the buttons and the
  crossfader on one row, the decks, and the browser; a deck's head on one
- line, its title, numbers and buttons, its tools at its foot, to leave
- its tile the height. Slots as in snurra.ui; a slot left out of a layout
+ line, its title, numbers and buttons, its tools at its foot beside the
+ tile's own bar (its file's name and close), to leave its tile the
+ height. Slots as in snurra.ui; a slot left out of a layout
  is hidden, never gone.
 -->
 <ui version="4.0">
@@ -75,7 +76,14 @@
          <widget class="QWidget" name="tile" native="true"/>
         </item>
         <item>
-         <widget class="QWidget" name="tools" native="true"/>
+         <layout class="QHBoxLayout" name="deck_foot" stretch="1,1">
+          <item>
+           <widget class="QWidget" name="bar" native="true"/>
+          </item>
+          <item>
+           <widget class="QWidget" name="tools" native="true"/>
+          </item>
+         </layout>
         </item>
        </layout>
       </item>

@@ -1607,8 +1607,9 @@ key shift, a master level -- small; a fader for what is thrown far and
 watched -- long, vertical for a channel's fader (home: full), horizontal
 for the crossfader (home: the middle). In a window's compact panel the
 level and the tempo are faders too, compact (a line and a half thick),
-horizontal as the panel runs. Not yet: a tempo fader on the deck itself,
-vertical and long, as Traktor's (step 2b). The seek bar is not a fader
+horizontal as the panel runs. A deck has its own tempo fader too,
+vertical and long at its edge, as Traktor's (1a0f3a6; a slot of the
+deck's layout, `tempo`). The seek bar is not a fader
 and stays as it is. Tested in
 `the_knob_and_the_fader_move_by_the_hand_not_the_press` (a press alone
 moves neither, a drag moves them by the hand, a double-click puts them
@@ -2247,9 +2248,26 @@ at the home directory, which would leave music on other disks
 Traktor's left of the browser, opened to its folder and in sight, a
 folder pressed becoming the browser's, and the browser's folder set
 elsewhere followed (without the press reaching the browser, it fails).
-**Not yet, and where it stops:** the waveform and the tile's title row
-stay the tile; Traktor's stripe waveform and its FX units are not
-snurra's yet. Mixxx's default skins arrange as snurra's own does.
+**The waveform and the tile's own bar too (the holder, the same day:
+"make the waveform and title row slots too"):** `waveform` and `bar`
+(the file's name, which drags the tile, the video's button and close)
+are lent as the other rows are, and given back over the controls, the
+bar over the waveform. The waveform keeps its one height (sec 3b)
+wherever it goes, so the deck's spare height stays the tile's part's.
+Traktor's puts the waveform under the deck's title and the bar at its
+foot beside the jumps; compact's at its foot beside the tools, a line
+of each deck's height given back. The bar is a widget of its own now, so in a
+window, whose bar has its buttons, it is hidden while nothing on it is
+shown rather than left a gap of the column's spacing. Tested in the same
+test: in Traktor's both in their parts, the waveform between the title
+and the tile, the bar at the foot; back in snurra's, the bar over the
+waveform over the controls (without the controls among the rows'
+order, the two went back under them and it failed); and in
+`a_window_has_one_bar_for_its_tiles`, the row hidden in a window and
+shown while a listener's button is on it (with the hiding taken out,
+it fails).
+**Not yet, and where it stops:** Traktor's stripe waveform and its FX
+units are not snurra's yet. Mixxx's default skins arrange as snurra's own does.
 
 **2 or 4 decks**, a choice in the view: two layouts of slots. **Where
 the decks sit, 2026-11-20** (built; `snurra_dj::arrange`, and a deck's

@@ -246,14 +246,15 @@ public:
 	/* Their pads, a row of eight: a deck's (the deck view sets them). */
 	void set_hot_cue_pads(bool shown);
 	/*
-	 * Its controls' rows, each of which a deck whose layout places it
-	 * apart from the tile is lent (project.md sec 3f), as a window takes
-	 * the drawers out: still the tile's, shown and hidden by it, and gone
-	 * with it; given back, a row is in the controls where it was. By name,
-	 * in order: "jump" (play, cue, the jumps), "position" (where it is,
-	 * the envelope, the loop), "pads" (hot cues), "level", "speed" (the
-	 * tempo and the beat heard), "keys" (key lock, shift, key sync, sync)
-	 * and "eq".
+	 * Its rows, each of which a deck whose layout places it apart from
+	 * the tile is lent (project.md sec 3f), as a window takes the drawers
+	 * out: still the tile's, shown and hidden by it, and gone with it;
+	 * given back, a row is where it was. By name, in order: "bar" (its
+	 * name, which drags it, the video's button and close), "waveform",
+	 * and the controls' "jump" (play, cue, the jumps), "position" (where
+	 * it is, the envelope, the loop), "pads" (hot cues), "level", "speed"
+	 * (the tempo and the beat heard), "keys" (key lock, shift, key sync,
+	 * sync) and "eq".
 	 */
 	static QStringList row_names();
 	void lend_row(const QString &name, QBoxLayout *to);
@@ -412,6 +413,8 @@ private:
 	QPointer<QWidget> m_controls;   /* the downward drawer */
 	bool m_drawers_out = false;
 	QHBoxLayout *m_top = nullptr;
+	QWidget *m_bar = nullptr;   /* the title row, m_top's */
+	void fit_bar();
 	std::unique_ptr<snurra_video> m_video;
 	snurra_video_view *m_view = nullptr;
 	QToolButton *m_maximize = nullptr;
@@ -467,11 +470,13 @@ private:
 	bool m_marked_played = false;
 	void notice_played();
 	QPointer<QWidget> m_pads;
-	/* The controls' rows (lend_row), their strip, and its widgets in
-	 * order, for a row given back. */
+	/* The rows (lend_row), each with the layout it is at home in and its
+	 * stretch there, and the widgets in order, for a row given back. */
 	struct row_t {
 		QString name;
 		QPointer<QWidget> widget;
+		QBoxLayout *home = nullptr;
+		int stretch = 0;
 		bool lent = false;
 	};
 	std::vector<row_t> m_rows;

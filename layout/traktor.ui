@@ -7,8 +7,9 @@
  the folders beside it, its width dragged by a handle.
  A deck as Traktor's: its title and numbers along the top, its waveform
  and controls, where it is and its loop, its hot cue pads, and cue,
- play, sync and the jumps along the bottom, the tempo fader at its
- side. Slots as in snurra.ui.
+ play, sync and the jumps along the bottom with the tile's own bar (its
+ file's name, to drag it by, and close), the tempo fader at its side.
+ Slots as in snurra.ui.
 -->
 <ui version="4.0">
  <class>traktor</class>
@@ -57,7 +58,7 @@
           <property name="rightMargin"><number>2</number></property>
           <property name="bottomMargin"><number>2</number></property>
           <item>
-           <layout class="QVBoxLayout" name="deck_parts" stretch="0,1,0,0,0">
+           <layout class="QVBoxLayout" name="deck_parts" stretch="0,0,1,0,0,0">
             <item>
              <layout class="QHBoxLayout" name="deck_head" stretch="1,0,0,0">
               <item>
@@ -75,6 +76,9 @@
              </layout>
             </item>
             <item>
+             <widget class="QWidget" name="waveform" native="true"/>
+            </item>
+            <item>
              <widget class="QWidget" name="tile" native="true"/>
             </item>
             <item>
@@ -84,12 +88,15 @@
              <widget class="QWidget" name="pads" native="true"/>
             </item>
             <item>
-             <layout class="QHBoxLayout" name="deck_foot" stretch="0,0,1">
+             <layout class="QHBoxLayout" name="deck_foot" stretch="0,0,1,0">
               <item>
                <widget class="QWidget" name="transport" native="true"/>
               </item>
               <item>
                <widget class="QWidget" name="jump" native="true"/>
+              </item>
+              <item>
+               <widget class="QWidget" name="bar" native="true"/>
               </item>
               <item>
                <widget class="QWidget" name="tools" native="true"/>

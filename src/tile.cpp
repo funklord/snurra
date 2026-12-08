@@ -1171,7 +1171,11 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 	m_above->hide();
 	column->addWidget(m_above);
 
-	QHBoxLayout *top = new QHBoxLayout;
+	/* The title row, a widget a deck's layout may take (lend_row). */
+	m_bar = new QWidget(this);
+	m_bar->setObjectName(QStringLiteral("snurra-row-bar"));
+	QHBoxLayout *top = new QHBoxLayout(m_bar);
+	top->setContentsMargins(0, 0, 0, 0);
 	m_top = top;
 	/* A stem's lane says which stem it is. */
 	const QStringList stems = snurra_stem_names(state.source);
@@ -1242,7 +1246,10 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 	close->setIcon(style()->standardIcon(QStyle::SP_TitleBarCloseButton));
 	close->setAccessibleName(tr("Close"));
 	top->addWidget(close);
-	column->addLayout(top);
+	column->addWidget(m_bar);
+	m_rows.push_back({ QStringLiteral("bar"), m_bar, column, 0 });
+	m_order.push_back(m_above);
+	m_order.push_back(m_bar);
 
 	m_waveform = new snurra_waveform(state.source, this);
 	m_waveform->setAccessibleName(tr("Waveform"));
@@ -1255,12 +1262,15 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 		emit shift_requested(this, qint64(snurra_frames_to_us(std::llround(frames), m_deck->rate())), done, snap);
 	};
 	column->addWidget(m_waveform, 1);
+	m_rows.push_back({ QStringLiteral("waveform"), m_waveform, column, 1 });
+	m_order.push_back(m_waveform);
 
 	/* The downward drawer: the controls (sec 3c). */
 	m_controls = new QWidget(this);
 	m_controls->setObjectName(QStringLiteral("snurra-controls"));
 	m_controls->setAttribute(Qt::WA_StyledBackground);
 	m_controls->setStyleSheet(drawer_style(m_controls->objectName()));
+	m_order.push_back(m_controls);   /* what the bar and waveform go back over */
 	QVBoxLayout *strip = new QVBoxLayout(m_controls);
 	strip->setContentsMargins(2, 2, 2, 4);
 	strip->setSpacing(2);
@@ -1274,7 +1284,7 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 		inner->setSpacing(strip->spacing());
 		row->setLayout(inner);
 		strip->addWidget(row);
-		m_rows.push_back({ QLatin1String(name), row });
+		m_rows.push_back({ QLatin1String(name), row, strip, 0 });
 		m_order.push_back(row);
 	};
 	QHBoxLayout *transport = new QHBoxLayout;
@@ -1369,7 +1379,7 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 	}
 	m_pads->hide();
 	strip->addWidget(m_pads);
-	m_rows.push_back({ QStringLiteral("pads"), m_pads });
+	m_rows.push_back({ QStringLiteral("pads"), m_pads, strip, 0 });
 	m_order.push_back(m_pads);
 	/* The controls everywhere are snurra's own (controls.h). */
 	snurra_fader *level = new snurra_fader(Qt::Horizontal, m_controls);
@@ -2288,7 +2298,8 @@ void snurra_tile::set_hot_cue_pads(bool shown) {
 }
 
 QStringList snurra_tile::row_names() {
-	return { QStringLiteral("jump"), QStringLiteral("position"), QStringLiteral("pads"), QStringLiteral("level"),
+	return { QStringLiteral("bar"),   QStringLiteral("waveform"), QStringLiteral("jump"),
+		 QStringLiteral("position"), QStringLiteral("pads"), QStringLiteral("level"),
 		 QStringLiteral("speed"), QStringLiteral("keys"), QStringLiteral("eq") };
 }
 
@@ -2297,9 +2308,9 @@ void snurra_tile::lend_row(const QString &name, QBoxLayout *to) {
 		if (row.name != name || !row.widget || !to || (row.lent && to->indexOf(row.widget) >= 0)) continue;
 		/* Shown or hidden as the tile had it, wherever it goes. */
 		const bool shown = !row.widget->isHidden();
-		if (!row.lent) m_strip->removeWidget(row.widget);
+		if (!row.lent) row.home->removeWidget(row.widget);
 		row.lent = true;
-		to->addWidget(row.widget);
+		to->addWidget(row.widget, row.stretch);
 		row.widget->setVisible(shown);
 	}
 }
@@ -2309,18 +2320,18 @@ void snurra_tile::take_row_back(const QString &name) {
 		if (row.name != name || !row.widget || !row.lent) continue;
 		row.lent = false;
 		const bool shown = !row.widget->isHidden();
-		row.widget->setParent(m_controls);
-		/* Where it was: before the first of those after it still here. */
-		int at = m_strip->count();
+		row.widget->setParent(row.home->parentWidget());
+		/* Where it was: before the first of those after it still there. */
+		int at = row.home->count();
 		bool after = false;
 		for (QWidget *one : m_order) {
 			if (one == row.widget) after = true;
-			else if (after && one && m_strip->indexOf(one) >= 0) {
-				at = m_strip->indexOf(one);
+			else if (after && one && row.home->indexOf(one) >= 0) {
+				at = row.home->indexOf(one);
 				break;
 			}
 		}
-		m_strip->insertWidget(at, row.widget);
+		row.home->insertWidget(at, row.widget, row.stretch);
 		row.widget->setVisible(shown);
 	}
 }
@@ -2428,6 +2439,13 @@ void snurra_tile::show_cue() {
 
 void snurra_tile::set_listen_available(bool available) {
 	if (m_listen) m_listen->setVisible(available);
+	fit_bar();
+}
+
+/* The title row only while something on it is: in a window, where the
+ * window's bar has its buttons, it would be a gap above the waveform. */
+void snurra_tile::fit_bar() {
+	m_bar->setVisible(m_bar_shown || (m_listen && !m_listen->isHidden()));
 }
 
 void snurra_tile::set_show_heard(bool show) {
@@ -2706,6 +2724,7 @@ void snurra_tile::set_bar_shown(bool shown) {
 	m_pull->setVisible(shown);
 	m_close->setVisible(shown);
 	if (m_video_toggle) m_video_toggle->setVisible(shown);
+	fit_bar();
 	m_waveform->set_name(shown ? QString() : m_title->text());
 	if (shown) {
 		m_waveform->on_drag = nullptr;

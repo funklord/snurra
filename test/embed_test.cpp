@@ -446,6 +446,14 @@ void embed_test::a_window_has_one_bar_for_its_tiles() {
 		QLabel *handle = tile->findChild<QLabel *>(QStringLiteral("snurra-handle"));
 		QVERIFY(handle && !handle->isVisible());
 		QVERIFY(bar->geometry().bottom() < tile->geometry().top());
+		/* Its own title row gone with what was on it, not left a gap
+		 * over the waveform; back while a listener's button is on it. */
+		QWidget *row = tile->findChild<QWidget *>(QStringLiteral("snurra-row-bar"));
+		QVERIFY(row && row->isHidden());
+		tile->set_listen_available(true);
+		QVERIFY(!row->isHidden());
+		tile->set_listen_available(false);
+		QVERIFY(row->isHidden());
 	}
 	QLabel *said = bar->findChild<QLabel *>(QStringLiteral("snurra-bar-title"));
 	QVERIFY(said);
@@ -3137,7 +3145,10 @@ void embed_test::the_decks_take_a_layout_from_a_designer_file() {
 		/* The tile's rows apart only in Traktor's: in the others, in the
 		 * tile. */
 		QStringList expected = every;
-		if (builtin == QLatin1String("traktor")) expected << QStringLiteral("pads") << QStringLiteral("jump") << QStringLiteral("position");
+		if (builtin == QLatin1String("traktor"))
+			expected << QStringLiteral("pads") << QStringLiteral("jump") << QStringLiteral("position") << QStringLiteral("waveform")
+			         << QStringLiteral("bar");
+		if (builtin == QLatin1String("compact")) expected << QStringLiteral("bar");
 		expected.sort();
 		QVERIFY2(placed == expected, qPrintable(builtin + QStringLiteral(": ") + placed.join(QLatin1Char(',')) + QLatin1Char(' ') + why));
 	}
@@ -3310,6 +3321,21 @@ void embed_test::the_decks_take_a_layout_from_a_designer_file() {
 		QTRY_COMPARE(top(jumps) + jumps->height() / 2 > top(transport), true);
 		QTRY_VERIFY(hot->isVisible());
 		QTRY_VERIFY(top(hot) > top(tile_part) + tile_part->height() - 1 && top(hot) < top(transport));
+		/* Its waveform over the tile, under the deck's title; its own bar
+		 * -- the name it is dragged by, and close -- at the foot. */
+		auto waveform_of = [](QWidget *in) -> QWidget * {
+			for (QWidget *one : in->findChildren<QWidget *>())
+				if (one->accessibleName() == QLatin1String("Waveform")) return one;
+			return nullptr;
+		};
+		QWidget *wave = waveform_of(a);
+		QWidget *handle = a->findChild<QWidget *>(QStringLiteral("snurra-handle"));
+		QVERIFY(wave && handle);
+		QVERIFY(part("waveform")->isAncestorOf(wave) && part("bar")->isAncestorOf(handle));
+		QVERIFY(!held->isAncestorOf(wave) && !held->isAncestorOf(handle));
+		QTRY_VERIFY(wave->isVisible() && handle->isVisible());
+		QTRY_VERIFY(top(wave) > top(title) && top(wave) < top(tile_part));
+		QTRY_COMPARE(top(handle) + handle->height() / 2 > top(transport), true);
 		/* Loaded again there: the old tile's pads go with it, the new
 		 * one's take their place. */
 		QVERIFY(dj.load(0, media));
@@ -3326,6 +3352,12 @@ void embed_test::the_decks_take_a_layout_from_a_designer_file() {
 		loop = a->findChild<QWidget *>(QStringLiteral("snurra-loop"));
 		QVERIFY(held->isAncestorOf(jumps) && held->isAncestorOf(loop));
 		QTRY_VERIFY(top(jumps) < top(loop) && top(loop) < top(hot));
+		/* The bar over the waveform, the waveform over the controls. */
+		wave = waveform_of(held);
+		handle = held->findChild<QWidget *>(QStringLiteral("snurra-handle"));
+		QVERIFY(wave && handle);
+		QTRY_VERIFY(handle->isVisible() && wave->isVisible());
+		QTRY_VERIFY(top(handle) < top(wave) && top(wave) < top(jumps));
 		dj.choose_layout(QStringLiteral("traktor"));
 		QTRY_VERIFY(transport->isVisible());
 		QTRY_VERIFY2(top(transport) > top(tile_part), qPrintable(QStringLiteral("%1 %2").arg(top(transport)).arg(top(tile_part))));
