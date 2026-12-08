@@ -3350,6 +3350,21 @@ void embed_test::the_decks_take_a_layout_from_a_designer_file() {
 		QTRY_VERIFY(top(transport) < top(tile_part));
 		dj.choose_layout(mine);
 	}
+	/* Opened in Traktor's at 1400 wide, the browser shows its folder:
+	 * narrow while the view first laid itself out, it had kept the
+	 * narrow columns, fitted at the browser's resize before its list
+	 * followed (2026-12-08). */
+	{
+		const QString kept = QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("decks/layout")).toString();
+		QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).setValue(QStringLiteral("decks/layout"), QStringLiteral("traktor"));
+		snurra_dj wide;
+		wide.resize(1400, 900);
+		wide.show();
+		QVERIFY(QTest::qWaitForWindowExposed(&wide));
+		QTreeView *list = wide.findChild<snurra_library *>()->findChild<QTreeView *>();
+		QTRY_VERIFY2(!list->header()->isSectionHidden(4), qPrintable(QString::number(list->viewport()->width())));
+		QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).setValue(QStringLiteral("decks/layout"), kept);
+	}
 	/* Kept: the next deck view opens in it. */
 	{
 		snurra_dj again;

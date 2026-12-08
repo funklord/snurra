@@ -102,6 +102,7 @@ signals:
 
 protected:
 	void resizeEvent(class QResizeEvent *event) override;
+	bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
 	void fit_columns();

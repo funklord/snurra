@@ -214,6 +214,12 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 		m_view->header()->resizeSection(column, fontMetrics().horizontalAdvance(QLatin1Char('M')) * letters);
 	}
 	fit_columns();
+	/* Fitted to the list's own width as it changes: at the browser's
+	 * resize the list has not been laid out yet, so a browser that was
+	 * narrow while the deck view first laid itself out kept the narrow
+	 * columns at full width, Folder hidden (Traktor's layout, 1400 px,
+	 * 2026-12-08). */
+	m_view->viewport()->installEventFilter(this);
 	m_status = new QLabel(this);
 	/* Owing no width: a long folder's line otherwise set the window's least
 	 * width, wider than a phone (seen 2026-11-13). Clipped rather than
@@ -571,6 +577,11 @@ void snurra_library::stop_scan() {
 void snurra_library::resizeEvent(QResizeEvent *event) {
 	QWidget::resizeEvent(event);
 	fit_columns();
+}
+
+bool snurra_library::eventFilter(QObject *watched, QEvent *event) {
+	if (m_view && watched == m_view->viewport() && event->type() == QEvent::Resize) fit_columns();
+	return QWidget::eventFilter(watched, event);
 }
 
 /*
