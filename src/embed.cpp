@@ -206,11 +206,6 @@ public:
 		 * the hand, as Technics' and CDJs' run; +-16 %, the middle 0 and
 		 * caught within half a per cent, a double-click back to it. Beside
 		 * the mixer it is the deck's tempo, the panel's not shown. */
-		QHBoxLayout *row = new QHBoxLayout(this);
-		row->setContentsMargins(2, 2, 2, 2);
-		column = new QVBoxLayout;
-		column->setContentsMargins(0, 0, 0, 0);
-		row->addLayout(column, 1);
 		tempo = new snurra_fader(Qt::Vertical, this);
 		tempo->setObjectName(QStringLiteral("snurra-deck-tempo"));
 		tempo->setAccessibleName(QObject::tr("Deck %1 tempo").arg(name));
@@ -221,7 +216,6 @@ public:
 		/* No width owed where there is no room: it hides with the mixer
 		 * (a phone upright), so it asks nothing of the narrowest view. */
 		tempo->setMinimumWidth(1);
-		row->addWidget(tempo);
 		QObject::connect(tempo, &QSlider::valueChanged, this, [this](int step) {
 			if (!tile) return;
 			if (tempo->isSliderDown() && std::abs(step) <= 5) step = 0;
@@ -242,17 +236,16 @@ public:
 		/* Its head, as Traktor's (sec 3f step 2): what plays, its tempo,
 		 * key and time left, play, cue and sync. */
 		head = new snurra_deck_head(name.isEmpty() ? 0 : name.at(0).toLatin1() - 'A', this);
-		/* Its own height and no more: a deck given more spread it into
-		 * gaps between the head's rows. */
-		head->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
-		column->addWidget(head);
-		/* What is rarely pressed, on one row under the head rather than a
-		 * line each (the audit, 2026-12-08: at 768 px the deck's own
-		 * controls were pushed off its bottom): the way out and back on
-		 * the left, the plug and the crossfader side on the right. */
-		QHBoxLayout *tools = new QHBoxLayout;
+		/* What is rarely pressed, on one row rather than a line each (the
+		 * audit, 2026-12-08: at 768 px the deck's own controls were pushed
+		 * off its bottom), wherever the deck's layout puts the row: the
+		 * way out and back on the left, the plug and the crossfader side
+		 * on the right. */
+		QWidget *tools_part = new QWidget(this);
+		tools_part->setObjectName(QStringLiteral("snurra-deck-tools"));
+		tools_part->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
+		QHBoxLayout *tools = new QHBoxLayout(tools_part);
 		tools->setContentsMargins(0, 0, 0, 0);
-		column->addLayout(tools);
 		/* Its side of the crossfader: left, right or thru. */
 		side = new QToolButton(this);
 		side->setAccessibleName(QObject::tr("Crossfader side"));
@@ -293,13 +286,42 @@ public:
 		tools->addStretch(1);
 		tools->addWidget(listen);
 		tools->addWidget(side);
-		empty = new QLabel(QObject::tr("Deck %1 -- double-click a tune below, or drop one here").arg(name), this);
+		/* Where its tile goes, and what is said while it has none. */
+		QWidget *tile_part = new QWidget(this);
+		tile_part->setObjectName(QStringLiteral("snurra-deck-tile"));
+		column = new QVBoxLayout(tile_part);
+		column->setContentsMargins(0, 0, 0, 0);
+		empty = new QLabel(QObject::tr("Deck %1 -- double-click a tune below, or drop one here").arg(name), tile_part);
 		empty->setAlignment(Qt::AlignCenter);
 		empty->setWordWrap(true);
 		snurra_mute(empty);
 		column->addWidget(empty);
 		/* What height is left, under the deck's tile (`place`). */
 		column->addStretch(0);
+		/* Each a slot of the deck's own layout (lay_out). */
+		parts = head->parts();
+		parts.insert(QStringLiteral("tempo"), tempo);
+		parts.insert(QStringLiteral("tools"), tools_part);
+		parts.insert(QStringLiteral("tile"), tile_part);
+	}
+	/*
+	 * The deck's parts as the layout file arranges one deck: the layout
+	 * inside its "decks" slot (layout.h), where it has one, else snurra's
+	 * own deck. Parts it leaves out are hidden; false, the deck as it was,
+	 * where `ui` has no deck in it.
+	 */
+	bool lay_out(const QByteArray &ui, QString *error) {
+		const QStringList placed = snurra_layout::placed(ui, parts, error, QStringLiteral("decks"));
+		if (placed.isEmpty() || !arranged.apply(this, ui, parts, error, QStringLiteral("decks"))) return false;
+		placed_parts = placed;
+		tempo->setVisible(tempo_wanted && placed.contains(QStringLiteral("tempo")));
+		return true;
+	}
+	/* The tempo fader shown beside the mixer (on_shown), where the
+	 * deck's layout has a place for it. */
+	void show_tempo(bool shown) {
+		tempo_wanted = shown;
+		tempo->setVisible(shown && placed_parts.contains(QStringLiteral("tempo")));
 	}
 	/* Eight lines at least, an empty deck's room, and what its controls
 	 * need beyond that. A fixed least height had told the layout eight
@@ -314,8 +336,12 @@ public:
 	/* A tile of a window dropped here, as the drag carries it: its
 	 * process's socket and its index there (snurra_wire::TILE_MIME). */
 	std::function<void(const QString &giver, int index)> on_tile_drop;
-	QVBoxLayout *column;
+	QVBoxLayout *column;   /* the tile part's: the text while empty, the tile */
 	snurra_deck_head *head;
+	QHash<QString, QWidget *> parts;
+	snurra_layout arranged;
+	QStringList placed_parts;
+	bool tempo_wanted = true;
 	snurra_fader *tempo;
 	QToolButton *side;
 	QToolButton *listen;
@@ -606,6 +632,21 @@ public:
 	bool mixer_apart = false;   /* the layout places the mixer as a slot of its own */
 	snurra_layout layout;
 	QString layout_now;
+	QByteArray deck_ui;   /* the file whose "decks" lays out one deck, empty for snurra's */
+	/* A deck's parts as the layout's file has one deck, else as snurra's
+	 * has it; a build without even that has them in a column. */
+	void arrange_deck(dj_deck *deck) {
+		QString why;
+		if (!deck_ui.isEmpty() && deck->lay_out(deck_ui, &why)) return;
+		if (deck->lay_out(snurra_dj::layout_file(QStringLiteral("snurra")), &why) || deck->layout()) return;
+		QHBoxLayout *row = new QHBoxLayout(deck);
+		QVBoxLayout *column = new QVBoxLayout;
+		row->addLayout(column, 1);
+		for (const char *name : { "title", "bpm", "key", "time", "transport", "tools", "tile" })
+			column->addWidget(deck->parts.value(QLatin1String(name)), QByteArray(name) == "tile" ? 1 : 0);
+		row->addWidget(deck->tempo);
+		deck->placed_parts = deck->parts.keys();
+	}
 	QHBoxLayout *buttons = nullptr;
 	snurra_library *browser = nullptr;
 	double position = 0;
@@ -1784,7 +1825,7 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 	d->mixer->on_shown = [this](bool shown) {
 		for (dj_deck *deck : d->decks) {
 			if (deck->tile) deck->tile->set_on_mixer(shown);
-			deck->tempo->setVisible(shown);
+			deck->show_tempo(shown);
 		}
 	};
 	set_deck_count(2);
@@ -1962,6 +2003,9 @@ bool snurra_dj::set_layout(const QString &which, QString *error) {
 	const bool mixer_hidden = d->mixer->isHidden();
 	if (!apart && d->mixer->parentWidget() != decks) d->mixer->setParent(decks);
 	if (d->layout.apply(this, ui, named, &why)) {
+		/* And each deck as the file lays out one, where it does. */
+		d->deck_ui = ui;
+		for (dj_deck *deck : d->decks) d->arrange_deck(deck);
 		d->mixer_apart = apart;
 		d->place_decks();
 		d->mixer->setVisible(!mixer_hidden);
@@ -2046,7 +2090,7 @@ void snurra_dj_private::install(int deck, snurra_tile *tile, const QString &name
 	place->tile = tile;
 	place->head->set_tile(tile);
 	tile->set_on_mixer(mixer && !mixer->isHidden());
-	place->tempo->setVisible(mixer && !mixer->isHidden());
+	place->show_tempo(mixer && !mixer->isHidden());
 	place->name = name;
 	place->empty->hide();
 	/* One player or its decks (sec 3f, 2026-11-24): a player on a deck
@@ -2714,6 +2758,7 @@ void snurra_dj::set_deck_count(int count) {
 			socket->connectToServer(giver);
 		};
 		d->decks << deck;
+		d->arrange_deck(deck);
 		/* The arrangements, from any deck's menu. */
 		deck->setContextMenuPolicy(Qt::CustomContextMenu);
 		connect(deck, &QWidget::customContextMenuRequested, this, [this, deck](const QPoint &at) {

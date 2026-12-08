@@ -66,12 +66,34 @@ std::unique_ptr<node> read(const QByteArray &ui, QString *error) {
 		if (error) *error = QStringLiteral("not a .ui file: %1 (line %2)").arg(reader.errorString()).arg(reader.lineNumber());
 		return nullptr;
 	}
-	if (!root || root->tag != QLatin1String("ui") || !root->child(QStringLiteral("widget"))
-	    || !root->child(QStringLiteral("widget"))->child(QStringLiteral("layout"))) {
+	if (!root || root->tag != QLatin1String("ui") || !root->child(QStringLiteral("widget"))) {
 		if (error) *error = QStringLiteral("not a layout: a .ui file whose top widget has a layout is");
 		return nullptr;
 	}
 	return root;
+}
+
+/* The widget whose layout is the one laid out: the top one, or the one
+ * named `inside` wherever it is -- none where it has no layout. */
+const node *top_of(const node &at, const QString &inside) {
+	if (inside.isEmpty()) {
+		const node *top = at.child(QStringLiteral("widget"));
+		return top && top->child(QStringLiteral("layout")) ? top : nullptr;
+	}
+	if (at.tag == QLatin1String("widget") && at.attributes.value(QStringLiteral("name")) == inside)
+		return at.child(QStringLiteral("layout")) ? &at : nullptr;
+	for (const auto &one : at.children)
+		if (const node *found = top_of(*one, inside)) return found;
+	return nullptr;
+}
+
+const node *top_or_say(const node *root, const QString &inside, QString *error) {
+	if (!root) return nullptr;
+	const node *top = top_of(*root, inside);
+	if (!top && error)
+		*error = inside.isEmpty() ? QStringLiteral("not a layout: a .ui file whose top widget has a layout is")
+		                          : QStringLiteral("nothing laid out inside \"%1\"").arg(inside);
+	return top;
 }
 
 /* The slots `widget` and what it holds name, each once. */
@@ -166,6 +188,10 @@ public:
 		else made = grid = new QGridLayout;   /* QGridLayout, and a QFormLayout read as its grid */
 		made->setObjectName(at.attributes.value(QStringLiteral("name")));
 		if (const node *spacing = at.property(QStringLiteral("spacing"))) made->setSpacing(spacing->text.toInt());
+		if (grid) {
+			if (const node *across = at.property(QStringLiteral("horizontalSpacing"))) grid->setHorizontalSpacing(across->text.toInt());
+			if (const node *down = at.property(QStringLiteral("verticalSpacing"))) grid->setVerticalSpacing(down->text.toInt());
+		}
 		/* Margins only as the file sets them: a layout's own are the
 		 * style's, resolved once it is on its widget, and setting what a
 		 * fresh layout reports set them to nothing. */
@@ -227,36 +253,56 @@ private:
 };
 }   // namespace
 
-QStringList snurra_layout::placed(const QByteArray &ui, const QHash<QString, QWidget *> &named, QString *error) {
+QStringList snurra_layout::placed(const QByteArray &ui, const QHash<QString, QWidget *> &named, QString *error, const QString &inside) {
 	std::unique_ptr<node> root = read(ui, error);
 	QStringList found;
-	if (!root) return found;
-	if (!collect(*root->child(QStringLiteral("widget")), named, found, error)) return QStringList();
+	const node *top = top_or_say(root.get(), inside, error);
+	if (!top) return found;
+	/* What the top widget's own layout holds: a slot named `inside` is
+	 * the frame, not one of its own slots. */
+	for (const auto &one : top->children)
+		if (!collect(*one, named, found, error)) return QStringList();
 	return found;
 }
 
-bool snurra_layout::apply(QWidget *host, const QByteArray &ui, const QHash<QString, QWidget *> &named, QString *error) {
+bool snurra_layout::apply(QWidget *host, const QByteArray &ui, const QHash<QString, QWidget *> &named, QString *error, const QString &inside) {
 	std::unique_ptr<node> root = read(ui, error);
 	QStringList found;
-	if (!root || !collect(*root->child(QStringLiteral("widget")), named, found, error)) return false;
+	const node *top = top_or_say(root.get(), inside, error);
+	if (!top) return false;
+	for (const auto &one : top->children)
+		if (!collect(*one, named, found, error)) return false;
 	/* Each slot back on the host -- hidden by the move, so whether it was
 	 * hidden by its own choice is kept -- and the old arrangement gone. */
 	QHash<QWidget *, bool> hidden;
 	for (QWidget *slot : named) {
-		hidden.insert(slot, slot->isHidden());
+		/* Hidden because the last layout left it out is not its own
+		 * choice: compact, without the waveforms, then snurra's had
+		 * kept them hidden (2026-12-08). */
+		bool ours = false;
+		for (const QPointer<QWidget> &one : std::as_const(m_left_out)) ours = ours || one == slot;
+		hidden.insert(slot, slot->isHidden() && !ours);
 		slot->setParent(host);
 	}
+	m_left_out.clear();
 	delete host->layout();
 	for (const QPointer<QWidget> &one : std::as_const(m_made))
 		if (one) delete one.data();
 	m_made.clear();
 	builder build(named, m_made);
-	host->setLayout(build.layout(*root->child(QStringLiteral("widget"))->child(QStringLiteral("layout")), host));
+	host->setLayout(build.layout(*top->child(QStringLiteral("layout")), host));
 	/* Shown now, not at Qt's next turn of the event loop: a layout
 	 * switched is whole when this returns. */
 	for (const QPointer<QWidget> &one : std::as_const(m_made))
 		if (one) one->show();
-	for (auto it = named.constBegin(); it != named.constEnd(); ++it)
-		it.value()->setVisible(build.placed.contains(it.key()) && !hidden.value(it.value()));
+	for (auto it = named.constBegin(); it != named.constEnd(); ++it) {
+		const bool placed = build.placed.contains(it.key());
+		it.value()->setVisible(placed && !hidden.value(it.value()));
+		if (!placed && !hidden.value(it.value())) m_left_out << it.value();
+	}
+	/* And laid out now: a host whose size the switch did not change is
+	 * sent nothing that would, and a deck switched from Traktor's to
+	 * compact kept Traktor's places in two runs of six (2026-12-08). */
+	host->layout()->activate();
 	return true;
 }

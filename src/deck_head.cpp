@@ -9,6 +9,7 @@
 
 #include <QFileInfo>
 #include <QGridLayout>
+#include <QHBoxLayout>
 #include <QLabel>
 #include <QStyle>
 #include <QTimer>
@@ -16,15 +17,28 @@
 
 #include <cmath>
 
-snurra_deck_head::snurra_deck_head(int deck, QWidget *parent) : QWidget(parent), m_deck(deck) {
+snurra_deck_head::snurra_deck_head(int deck, QWidget *parent) : QObject(parent), m_deck(deck) {
 	setObjectName(QStringLiteral("snurra-deck-head"));
-	QGridLayout *grid = new QGridLayout(this);
-	grid->setContentsMargins(0, 0, 0, 0);
-	grid->setHorizontalSpacing(8);
-	grid->setVerticalSpacing(0);
+	auto part = [this, parent](const char *name) {
+		QWidget *one = new QWidget(parent);
+		one->setObjectName(QStringLiteral("snurra-deck-") + QLatin1String(name));
+		/* Its own height and no more: a deck given more spreads it into
+		 * its tile, not into gaps between the head's rows. */
+		one->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
+		m_parts.insert(QLatin1String(name), one);
+		return one;
+	};
+	QWidget *title_part = part("title");
+	QWidget *bpm_part = part("bpm");
+	QWidget *key_part = part("key");
+	QWidget *time_part = part("time");
+	QWidget *transport_part = part("transport");
+	/* Where a layout gives the title room, it takes it; the numbers keep
+	 * what they show. */
+	title_part->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Maximum);
 
-	m_letter = new QLabel(QString(QChar(QLatin1Char(char('A' + deck)))), this);
-	QFont big = font();
+	m_letter = new QLabel(QString(QChar(QLatin1Char(char('A' + deck)))), title_part);
+	QFont big = title_part->font();
 	big.setBold(true);
 	big.setPointSizeF(big.pointSizeF() * 1.6);
 	m_letter->setFont(big);
@@ -32,36 +46,53 @@ snurra_deck_head::snurra_deck_head(int deck, QWidget *parent) : QWidget(parent),
 	m_letter->setStyleSheet(QStringLiteral("color: %1;").arg(colour.name()));
 	m_letter->setAccessibleName(tr("Deck %1").arg(m_letter->text()));
 
-	m_title = new QLabel(this);
-	QFont bold = font();
+	m_title = new QLabel(title_part);
+	QFont bold = title_part->font();
 	bold.setBold(true);
 	m_title->setFont(bold);
 	m_title->setTextFormat(Qt::PlainText);
 	m_title->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-	m_artist = new QLabel(this);
+	m_artist = new QLabel(title_part);
 	m_artist->setTextFormat(Qt::PlainText);
 	m_artist->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
 	m_artist->setForegroundRole(QPalette::PlaceholderText);
+	QGridLayout *named = new QGridLayout(title_part);
+	named->setContentsMargins(0, 0, 0, 0);
+	named->setHorizontalSpacing(8);
+	named->setVerticalSpacing(0);
+	named->addWidget(m_letter, 0, 0, 2, 1, Qt::AlignVCenter);
+	named->addWidget(m_title, 0, 1);
+	named->addWidget(m_artist, 1, 1);
+	named->setColumnStretch(1, 1);
 
-	m_bpm = new QLabel(this);
+	m_bpm = new QLabel(bpm_part);
 	m_bpm->setFont(big);
 	m_bpm->setAccessibleName(tr("Tempo, beats a minute"));
 	m_bpm->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-	m_key = new QLabel(this);
+	m_key = new QLabel(key_part);
 	m_key->setAccessibleName(tr("Key as heard"));
 	m_key->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-	m_tempo = new QLabel(this);
+	m_tempo = new QLabel(key_part);
 	m_tempo->setAccessibleName(tr("Tempo moved"));
 	m_tempo->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-	m_left = new QLabel(this);
+	m_left = new QLabel(time_part);
 	QFont time = big;
 	time.setBold(false);
 	m_left->setFont(time);
 	m_left->setAccessibleName(tr("Time left"));
 	m_left->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+	auto alone = [](QWidget *in, QWidget *one) {
+		QHBoxLayout *row = new QHBoxLayout(in);
+		row->setContentsMargins(0, 0, 0, 0);
+		row->addWidget(one);
+		return row;
+	};
+	alone(bpm_part, m_bpm);
+	alone(key_part, m_key)->addWidget(m_tempo);
+	alone(time_part, m_left);
 
-	auto button = [this](const QString &text, const QString &name) {
-		QToolButton *one = new QToolButton(this);
+	auto button = [transport_part](const QString &text, const QString &name) {
+		QToolButton *one = new QToolButton(transport_part);
 		one->setText(text);
 		one->setAccessibleName(name);
 		one->setToolTip(name);
@@ -69,7 +100,7 @@ snurra_deck_head::snurra_deck_head(int deck, QWidget *parent) : QWidget(parent),
 		return one;
 	};
 	m_play = button(QString(), tr("Play or pause"));
-	m_play->setIcon(style()->standardIcon(QStyle::SP_MediaPlay));
+	m_play->setIcon(transport_part->style()->standardIcon(QStyle::SP_MediaPlay));
 	m_cue = button(tr("CUE"), tr("Cue: set it paused, back to it playing"));
 	m_sync = button(tr("SYNC"), tr("Sync: this deck's beat to the other's"));
 	connect(m_play, &QToolButton::clicked, this, [this] {
@@ -83,29 +114,9 @@ snurra_deck_head::snurra_deck_head(int deck, QWidget *parent) : QWidget(parent),
 	connect(m_sync, &QToolButton::clicked, this, [this] {
 		if (m_tile) m_tile->request_sync();
 	});
-
-	/* Row 0: letter, title, BPM, time left; row 1: artist, key and tempo,
-	 * the buttons. As Traktor's head: what is playing left, its numbers
-	 * right. */
-	grid->addWidget(m_letter, 0, 0, 2, 1, Qt::AlignVCenter);
-	grid->addWidget(m_title, 0, 1);
-	grid->addWidget(m_artist, 1, 1);
-	grid->addWidget(m_bpm, 0, 2);
-	QWidget *numbers = new QWidget(this);
-	QHBoxLayout *row = new QHBoxLayout(numbers);
-	row->setContentsMargins(0, 0, 0, 0);
-	row->addWidget(m_key);
-	row->addWidget(m_tempo);
-	grid->addWidget(numbers, 1, 2);
-	grid->addWidget(m_left, 0, 3);
-	QWidget *buttons = new QWidget(this);
-	QHBoxLayout *press = new QHBoxLayout(buttons);
-	press->setContentsMargins(0, 0, 0, 0);
-	press->addWidget(m_cue);
+	QHBoxLayout *press = alone(transport_part, m_cue);
 	press->addWidget(m_play);
 	press->addWidget(m_sync);
-	grid->addWidget(buttons, 1, 3);
-	grid->setColumnStretch(1, 1);
 
 	/* Its text is what a label prefers, never what it needs: on a phone's
 	 * width (412 upright) two heads share the row, and a loaded deck's
@@ -115,7 +126,11 @@ snurra_deck_head::snurra_deck_head(int deck, QWidget *parent) : QWidget(parent),
 	QTimer *tick = new QTimer(this);
 	tick->setInterval(100);
 	connect(tick, &QTimer::timeout, this, [this] {
-		if (isVisible()) refresh();
+		for (QWidget *one : std::as_const(m_parts))
+			if (one->isVisible()) {
+				refresh();
+				return;
+			}
 	});
 	tick->start();
 	refresh();
@@ -148,7 +163,7 @@ void snurra_deck_head::refresh() {
 		m_key->clear();
 		m_tempo->clear();
 		m_left->clear();
-		m_play->setIcon(style()->standardIcon(QStyle::SP_MediaPlay));
+		m_play->setIcon(m_play->style()->standardIcon(QStyle::SP_MediaPlay));
 		return;
 	}
 	const snurra_beat_grid grid = tile->beats();
@@ -166,7 +181,7 @@ void snurra_deck_head::refresh() {
 	} else {
 		m_left->clear();
 	}
-	m_play->setIcon(style()->standardIcon(tile->playing() ? QStyle::SP_MediaPause : QStyle::SP_MediaPlay));
+	m_play->setIcon(m_play->style()->standardIcon(tile->playing() ? QStyle::SP_MediaPause : QStyle::SP_MediaPlay));
 }
 
 QString snurra_deck_head::bpm_text() const { return m_bpm->text(); }

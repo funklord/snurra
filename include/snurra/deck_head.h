@@ -1,8 +1,12 @@
 #ifndef SNURRA_DECK_HEAD_H
 #define SNURRA_DECK_HEAD_H
 
+#include <QHash>
+#include <QObject>
 #include <QPointer>
-#include <QWidget>
+#include <QString>
+
+class QWidget;
 
 class QLabel;
 class QToolButton;
@@ -16,11 +20,21 @@ class snurra_tile;
  * time left, and play, cue and sync. Read from the deck's tile ten times a
  * second; its buttons are the tile's own play, cue and sync, so what they
  * do is what a tile does.
+ *
+ * Its parts are widgets of `parent`'s, each a slot a deck's layout places
+ * (layout.h; the holder, 2026-12-08: "make a deck's own controls slots
+ * for layouts"): "title" -- the letter, title and artist -- "bpm", "key"
+ * -- the key heard and how far the tempo is moved -- "time", left, and
+ * "transport", cue, play and sync. The head itself is no widget: what it
+ * owns is where the layout put it.
  */
-class snurra_deck_head : public QWidget {
+class snurra_deck_head : public QObject {
 	Q_OBJECT
 public:
-	snurra_deck_head(int deck, QWidget *parent = nullptr);
+	snurra_deck_head(int deck, QWidget *parent);
+
+	/* Its parts by slot name. */
+	QHash<QString, QWidget *> parts() const { return m_parts; }
 
 	/* The tile the deck holds, or none. */
 	void set_tile(snurra_tile *tile);
@@ -34,6 +48,7 @@ private:
 	void refresh();
 
 	int m_deck;
+	QHash<QString, QWidget *> m_parts;
 	QPointer<snurra_tile> m_tile;
 	QLabel *m_letter;
 	QLabel *m_title;

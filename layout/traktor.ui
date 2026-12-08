@@ -4,7 +4,9 @@
  its header, then, each part's height dragged by the handles between
  them, the waveforms stacked full width, the decks with the mixer
  between them and the crossfader under it, and the browser at the bottom.
- Slots as in snurra.ui.
+ A deck as Traktor's: its title and numbers along the top, its waveform
+ and controls, and cue, play and sync along the bottom, the tempo fader
+ at its side. Slots as in snurra.ui.
 -->
 <ui version="4.0">
  <class>traktor</class>
@@ -46,7 +48,50 @@
        <property name="rightMargin"><number>0</number></property>
        <property name="bottomMargin"><number>0</number></property>
        <item>
-        <widget class="QWidget" name="decks" native="true"/>
+        <widget class="QWidget" name="decks" native="true">
+         <layout class="QHBoxLayout" name="deck" stretch="1,0">
+          <property name="leftMargin"><number>2</number></property>
+          <property name="topMargin"><number>2</number></property>
+          <property name="rightMargin"><number>2</number></property>
+          <property name="bottomMargin"><number>2</number></property>
+          <item>
+           <layout class="QVBoxLayout" name="deck_parts" stretch="0,1,0">
+            <item>
+             <layout class="QHBoxLayout" name="deck_head" stretch="1,0,0,0">
+              <item>
+               <widget class="QWidget" name="title" native="true"/>
+              </item>
+              <item>
+               <widget class="QWidget" name="bpm" native="true"/>
+              </item>
+              <item>
+               <widget class="QWidget" name="key" native="true"/>
+              </item>
+              <item>
+               <widget class="QWidget" name="time" native="true"/>
+              </item>
+             </layout>
+            </item>
+            <item>
+             <widget class="QWidget" name="tile" native="true"/>
+            </item>
+            <item>
+             <layout class="QHBoxLayout" name="deck_foot" stretch="0,1">
+              <item>
+               <widget class="QWidget" name="transport" native="true"/>
+              </item>
+              <item>
+               <widget class="QWidget" name="tools" native="true"/>
+              </item>
+             </layout>
+            </item>
+           </layout>
+          </item>
+          <item>
+           <widget class="QWidget" name="tempo" native="true"/>
+          </item>
+         </layout>
+        </widget>
        </item>
        <item>
         <widget class="QWidget" name="crossfader" native="true"/>

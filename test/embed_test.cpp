@@ -1506,7 +1506,7 @@ void embed_test::a_controller_learned_by_holding_moves_the_deck() {
 	 * listener in there, and out again. */
 	QCOMPARE(dj.add_listener(QStringLiteral("null")), 0);
 	QToolButton *socket = nullptr;
-	for (QToolButton *button : place->findChildren<QToolButton *>(QString(), Qt::FindDirectChildrenOnly))
+	for (QToolButton *button : place->findChild<QWidget *>(QStringLiteral("snurra-deck-tools"))->findChildren<QToolButton *>(QString(), Qt::FindDirectChildrenOnly))
 		if (button->accessibleName() == QLatin1String("Listen here")) socket = button;
 	QVERIFY(socket && socket->isVisible());
 	QCOMPARE(socket->property("snurra_control").toString(), QStringLiteral("ch_1_listen"));
@@ -2025,7 +2025,7 @@ void embed_test::each_deck_has_its_side_of_the_crossfader() {
 	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("decks")); });
 	auto side_button = [](snurra_dj &dj, int deck) {
 		QWidget *place = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-%1").arg(QChar(QLatin1Char(char('a' + deck)))));
-		for (QToolButton *button : place->findChildren<QToolButton *>(QString(), Qt::FindDirectChildrenOnly))
+		for (QToolButton *button : place->findChild<QWidget *>(QStringLiteral("snurra-deck-tools"))->findChildren<QToolButton *>(QString(), Qt::FindDirectChildrenOnly))
 			if (button->accessibleName() == QLatin1String("Crossfader side")) return button;
 		return static_cast<QToolButton *>(nullptr);
 	};
@@ -2369,7 +2369,7 @@ void embed_test::a_decks_head_shows_its_tempo_key_and_time_left() {
 	QVERIFY(empty->bpm_text().isEmpty() && empty->left_text().isEmpty());
 	snurra_tile *tile = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChild<snurra_tile *>();
 	QToolButton *play = nullptr;
-	for (QToolButton *button : head->findChildren<QToolButton *>())
+	for (QToolButton *button : dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChildren<QToolButton *>())
 		if (button->accessibleName() == QLatin1String("Play or pause")) play = button;
 	QVERIFY(play && play->isEnabled());
 	play->click();
@@ -3122,6 +3122,16 @@ void embed_test::the_decks_take_a_layout_from_a_designer_file() {
 		                                     : QStringList{ "browser", "buttons", "crossfader", "decks", "set", "waves" };
 		QVERIFY2(placed == expected, qPrintable(builtin + QStringLiteral(": ") + placed.join(QLatin1Char(',')) + QLatin1Char(' ') + why));
 	}
+	/* And inside each one's decks, one deck: all its parts. */
+	QHash<QString, QWidget *> parts;
+	const QStringList every{ "bpm", "key", "tempo", "tile", "time", "title", "tools", "transport" };
+	for (const QString &name : every) parts.insert(name, new QWidget(&scratch));
+	for (const QString &builtin : snurra_dj::builtin_layouts()) {
+		QString why;
+		QStringList placed = snurra_layout::placed(snurra_dj::layout_file(builtin), parts, &why, QStringLiteral("decks"));
+		placed.sort();
+		QVERIFY2(placed == every, qPrintable(builtin + QStringLiteral(": ") + placed.join(QLatin1Char(',')) + QLatin1Char(' ') + why));
+	}
 	QString why;
 	QVERIFY(snurra_layout::placed("<ui><widget", named, &why).isEmpty());
 	QVERIFY2(why.contains(QLatin1String("not a .ui file")), qPrintable(why));
@@ -3222,6 +3232,78 @@ void embed_test::the_decks_take_a_layout_from_a_designer_file() {
 		QVERIFY(!waves->isVisible());
 		QVERIFY(dj.findChild<snurra_deck_waves *>(QStringLiteral("snurra-deck-waves")) == waves);
 		QVERIFY(decks->isVisible() && browser->isVisible());
+		/* Left out by the last layout is not hidden by choice: placed
+		 * again, shown again (compact then snurra's kept them hidden). */
+		dj.choose_layout(QStringLiteral("compact"));
+		dj.choose_layout(QStringLiteral("snurra"));
+		QVERIFY(waves->isVisible());
+
+		/* A deck's own parts (the holder, 2026-12-08): laid out as the
+		 * layout's "decks" holds one deck. snurra's: the transport in the
+		 * head, above the tile; Traktor's: under it; compact's: the head
+		 * one line. */
+		QWidget *a = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"));
+		auto part = [a](const char *name) { return a->findChild<QWidget *>(QStringLiteral("snurra-deck-") + QLatin1String(name)); };
+		QWidget *transport = part("transport");
+		QWidget *tile_part = part("tile");
+		QWidget *title = part("title");
+		QWidget *tools = part("tools");
+		QWidget *fader = a->findChild<QWidget *>(QStringLiteral("snurra-deck-tempo"));
+		QVERIFY(transport && tile_part && title && tools && fader);
+		QVERIFY(tile_part->isAncestorOf(a->findChild<snurra_tile *>()));
+		auto top = [&dj](QWidget *w) { return w->mapTo(&dj, QPoint(0, 0)).y(); };
+		QTRY_VERIFY(transport->isVisible() && tile_part->isVisible());
+		QTRY_VERIFY2(top(transport) < top(tile_part), qPrintable(QStringLiteral("%1 %2").arg(top(transport)).arg(top(tile_part))));
+		dj.choose_layout(QStringLiteral("traktor"));
+		QTRY_VERIFY(transport->isVisible());
+		QTRY_VERIFY2(top(transport) > top(tile_part), qPrintable(QStringLiteral("%1 %2").arg(top(transport)).arg(top(tile_part))));
+		dj.choose_layout(QStringLiteral("compact"));
+		QTRY_VERIFY(transport->isVisible());
+		QTRY_VERIFY2(top(transport) + transport->height() / 2 > top(title) && top(transport) + transport->height() / 2 < top(title) + title->height(),
+		             qPrintable(QStringLiteral("transport %1+%2, title %3+%4").arg(top(transport)).arg(transport->height()).arg(top(title)).arg(title->height())));
+		/* The person's deck without its tools or its tempo fader: hidden,
+		 * and the fader stays so with the mixer shown; a deck added later
+		 * is laid out the same. */
+		QByteArray bare = snurra_dj::layout_file(QStringLiteral("snurra"));
+		for (const char *name : { "tools", "tempo" }) {
+			const QByteArray line = QByteArray("<widget class=\"QWidget\" name=\"") + name + "\" native=\"true\"/>";
+			QVERIFY(bare.contains(line));
+			bare.replace(line, "<spacer/>");
+		}
+		const QString lean = dir.filePath(QStringLiteral("lean.ui"));
+		{
+			QFile file(lean);
+			QVERIFY(file.open(QIODevice::WriteOnly));
+			file.write(bare);
+		}
+		dj.choose_layout(lean);
+		QCOMPARE(dj.layout_name(), lean);
+		QVERIFY(!tools->isVisible() && !fader->isVisible());
+		QVERIFY(transport->isVisible() && tile_part->isVisible());
+		dj.set_deck_count(4);
+		QWidget *d = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-d"));
+		QVERIFY(d);
+		QTRY_VERIFY(d->findChild<QWidget *>(QStringLiteral("snurra-deck-transport"))->isVisible());
+		QVERIFY(!d->findChild<QWidget *>(QStringLiteral("snurra-deck-tools"))->isVisible());
+		/* Back to snurra's: all of it again, the fader beside the mixer. */
+		dj.choose_layout(QStringLiteral("snurra"));
+		QVERIFY(tools->isVisible());
+		QCOMPARE(fader->isVisible(), mixer->isVisible());
+		dj.set_deck_count(2);
+		/* A file whose decks hold nothing: snurra's deck. */
+		dj.choose_layout(QStringLiteral("compact"));
+		const QString plain = dir.filePath(QStringLiteral("plain.ui"));
+		{
+			QFile file(plain);
+			QVERIFY(file.open(QIODevice::WriteOnly));
+			file.write("<ui version=\"4.0\"><widget class=\"QWidget\" name=\"top\"><layout class=\"QVBoxLayout\">"
+			           "<item><widget class=\"QWidget\" name=\"decks\"/></item></layout></widget></ui>");
+		}
+		dj.choose_layout(plain);
+		QCOMPARE(dj.layout_name(), plain);
+		QTRY_VERIFY(transport->isVisible() && tools->isVisible());
+		QTRY_VERIFY(top(transport) < top(tile_part));
+		dj.choose_layout(mine);
 	}
 	/* Kept: the next deck view opens in it. */
 	{
@@ -3463,7 +3545,7 @@ void embed_test::a_listener_hears_the_deck_its_plug_is_in() {
 	QCOMPARE(listener, 0);
 	QToolButton *listen = nullptr;
 	/* The deck's own socket, not its tile's (shown only in a window). */
-	for (QToolButton *button : dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChildren<QToolButton *>(QString(), Qt::FindDirectChildrenOnly))
+	for (QToolButton *button : dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChild<QWidget *>(QStringLiteral("snurra-deck-tools"))->findChildren<QToolButton *>(QString(), Qt::FindDirectChildrenOnly))
 		if (button->accessibleName() == QLatin1String("Listen here")) listen = button;
 	QVERIFY2(listen && listen->isVisible(), "no socket on deck A");
 

@@ -26,16 +26,25 @@
  * A name that is no slot and holds nothing is an empty space. False, with
  * nothing changed and the reason in `error`, for a file that is not a
  * layout or names a slot twice.
+ *
+ * `inside` names a widget of the file -- a slot of it, as a rule -- whose
+ * own layout is the one laid out, in place of the top widget's: a deck's
+ * own parts are laid out inside the view's "decks" slot, as Designer
+ * shows one deck there. Where that widget has no layout, the file has
+ * nothing to lay out and says so.
  */
 class snurra_layout {
 public:
-	bool apply(QWidget *host, const QByteArray &ui, const QHash<QString, QWidget *> &named, QString *error);
+	bool apply(QWidget *host, const QByteArray &ui, const QHash<QString, QWidget *> &named, QString *error,
+	           const QString &inside = QString());
 	/* The slots `ui` places, by name, without building anything: what a
 	 * check of a file says before it is used. */
-	static QStringList placed(const QByteArray &ui, const QHash<QString, QWidget *> &named, QString *error);
+	static QStringList placed(const QByteArray &ui, const QHash<QString, QWidget *> &named, QString *error,
+	                          const QString &inside = QString());
 
 private:
 	QList<QPointer<QWidget>> m_made;   /* containers made by the last apply, gone at the next */
+	QList<QPointer<QWidget>> m_left_out;   /* slots it hid, shown again where the next places them */
 };
 
 #endif

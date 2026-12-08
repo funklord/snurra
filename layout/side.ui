@@ -47,7 +47,48 @@
        <property name="rightMargin"><number>0</number></property>
        <property name="bottomMargin"><number>0</number></property>
        <item>
-        <widget class="QWidget" name="decks" native="true"/>
+        <widget class="QWidget" name="decks" native="true">
+         <layout class="QHBoxLayout" name="deck" stretch="1,0">
+          <property name="leftMargin"><number>2</number></property>
+          <property name="topMargin"><number>2</number></property>
+          <property name="rightMargin"><number>2</number></property>
+          <property name="bottomMargin"><number>2</number></property>
+          <item>
+           <layout class="QVBoxLayout" name="deck_parts" stretch="0,0,1">
+            <item>
+             <layout class="QGridLayout" name="head" columnstretch="1,0,0">
+              <property name="horizontalSpacing"><number>8</number></property>
+              <property name="verticalSpacing"><number>0</number></property>
+              <item row="0" column="0" rowspan="2">
+               <widget class="QWidget" name="title" native="true"/>
+              </item>
+              <item row="0" column="1">
+               <widget class="QWidget" name="bpm" native="true"/>
+              </item>
+              <item row="1" column="1">
+               <widget class="QWidget" name="key" native="true"/>
+              </item>
+              <item row="0" column="2">
+               <widget class="QWidget" name="time" native="true"/>
+              </item>
+              <item row="1" column="2">
+               <widget class="QWidget" name="transport" native="true"/>
+              </item>
+             </layout>
+            </item>
+            <item>
+             <widget class="QWidget" name="tools" native="true"/>
+            </item>
+            <item>
+             <widget class="QWidget" name="tile" native="true"/>
+            </item>
+           </layout>
+          </item>
+          <item>
+           <widget class="QWidget" name="tempo" native="true"/>
+          </item>
+         </layout>
+        </widget>
        </item>
        <item>
         <layout class="QVBoxLayout" name="mixer_column" stretch="1,0">

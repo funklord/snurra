@@ -2169,10 +2169,41 @@ before, 187 after). Tested in the same test: between the decks in
 column 1 with deck B in 2; in `side` out of the grid, to the right of
 deck B, B in column 1; back in Traktor's, between again (with the decks
 not closing up, or the mixer not lifted out, it fails).
-**Not yet, and where it stops:** a deck's own controls are not slots,
-so a layout cannot rearrange them (Traktor's transport row at a deck's
-foot, its stripe waveform); Traktor's FX
-units, and a browser with a folder tree beside the list, are not
+**A deck's own controls, slots of a deck's layout (2026-12-08, the
+holder: "make a deck's own controls slots for layouts"):** a deck is
+eight parts -- `title` (its letter, title and artist), `bpm`, `key` (the
+key heard and how far the tempo is moved), `time` (left), `transport`
+(cue, play, sync), `tools` (into a window, fold, unfold, listen, the
+crossfader side), `tile` (the track's waveform and controls, or what an
+empty deck says) and `tempo` (the fader) -- and **the layout inside the
+file's `decks` slot is one deck**, laid out the same way and given to
+every deck, so Designer shows a deck where the decks go. A file whose
+`decks` holds nothing has snurra's deck; parts left out are hidden, and
+the tempo fader stays hidden when the mixer shows. Each built-in now
+carries its deck: snurra's as before (the head's two rows, the transport
+under the time), Traktor's with the title and numbers along the top and
+cue, play and sync along its foot under the waveform, compact's head on
+one line and its tools at its foot (on the head's line too, they left
+the title five letters at 1400 px). Rejected: a deck layout in a file of its own -- a second file
+to choose and keep in step, where one file already says where the decks
+go. It brought a fault to light in the view's layouts too: a slot
+hidden because the last layout left it out was read as hidden by its
+own choice, so compact (no waveforms) then snurra's kept the waveforms
+hidden; a layout now remembers what it hid. And a deck switched from
+Traktor's to compact kept Traktor's places in two runs of six, its
+size unchanged and so nothing laying it out again; a layout put in is
+laid out at once. Tested in `the_decks_take_a_layout_from_a_designer_file`:
+every built-in's deck places all eight parts; the transport above the
+tile in snurra's, under it in Traktor's, beside the title in compact's;
+a deck without tools or the fader hides them, the fader staying hidden
+with the mixer shown, and a deck added afterwards is laid out the same;
+a file whose decks hold nothing has snurra's deck; compact then
+snurra's shows the waveforms again (without the memory of what was
+hidden it fails, and without laying out at once it fails, in 9 runs of 10).
+**Not yet, and where it stops:** the tile's own rows -- its waveform,
+transport, hot cues, level, tempo, keys and EQ -- are one part, the
+tile, which the player's windows share; Traktor's stripe waveform, its
+FX units, and a browser with a folder tree beside the list, are not
 snurra's yet. Mixxx's default skins arrange as snurra's own does.
 
 **2 or 4 decks**, a choice in the view: two layouts of slots. **Where
