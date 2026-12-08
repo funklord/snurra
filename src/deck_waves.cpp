@@ -33,6 +33,12 @@ snurra_deck_waves::snurra_deck_waves(QWidget *parent) : QWidget(parent) {
 			if (fill) fill(i, where);
 			const double at = where.loaded ? where.seconds : -1;
 			if (at != m_last[size_t(i)]) moved = true;
+			/* A mark set, moved or cleared while it stands still. */
+			double marks = where.cue * 3 + where.loop_from * 5 + where.loop_to * 11;
+			for (int h = 0; h < 8; ++h) marks += where.hot[h] * (h + 13);
+			m_last_marks.resize(m_peaks.size(), 0);
+			if (marks != m_last_marks[size_t(i)]) moved = true;
+			m_last_marks[size_t(i)] = marks;
 			if (on_window) on_window(i, where.loaded ? at - m_span / 2 : 0, where.loaded ? at + m_span / 2 : 0);
 			m_last[size_t(i)] = at;
 		}
@@ -225,9 +231,7 @@ void snurra_deck_waves::paint_lane(QPainter &painter, int i, const deck &where, 
 		const int level = per_pixel <= 2 ? 0 : int(std::floor(std::log2(per_pixel)));
 		const std::vector<snurra_peak> &peaks = level_of(i, level);
 		const double scale = std::ldexp(1.0, level);
-		/* Past the playhead the track is heard; ahead of it to come: the
-		 * colour full ahead, dimmer behind -- opaque, mixed with the ground
-		 * beforehand: a colour drawn at 45 % was blended at every pixel. */
+		/* The deck's colour, for the plain look (wave_style.h). */
 		const QColor ahead = colour_of(i);
 		const QColor ground = palette().color(QPalette::Base);
 		const snurra_wave_style &style = snurra_wave_style::shared();
@@ -267,18 +271,16 @@ void snurra_deck_waves::paint_lane(QPainter &painter, int i, const deck &where, 
 			}
 			return true;
 		};
-		/* Columns [first, last) of the images, from scratch: ahead in the
-		 * look's colours, behind the same dimmed toward the ground. */
+		/* Columns [first, last) of the image, from scratch, in the look's
+		 * colours: what has played as bright as what is to come, as
+		 * Traktor's (the holder, 2026-12-08, "make the scrolling waveforms
+		 * look like traktor's too"). */
 		auto draw = [&](int first, int last) {
-			for (QImage *image : { &cache.ahead, &cache.behind }) {
-				QPainter on(image);
-				on.fillRect(QRect(first, 0, last - first, image->height()), ground);
-				const double strength = image == &cache.ahead ? 1.0 : 0.45;
-				snurra_peak peak;
-				for (int x = first; x < last; ++x)
-					if (column_peak(cache.origin + x, peak))
-						style.paint_column(on, x, 1, 2, across - 4, peak, 1.0f, ahead, ground, strength);
-			}
+			QPainter on(&cache.ahead);
+			on.fillRect(QRect(first, 0, last - first, cache.ahead.height()), ground);
+			snurra_peak peak;
+			for (int x = first; x < last; ++x)
+				if (column_peak(cache.origin + x, peak)) style.paint_column(on, x, 1, 2, across - 4, peak, 1.0f, ahead, ground, 1);
 		};
 		const bool peaks_moved = cache.generation != m_generation_of(i);
 		const bool whole = cache.ahead.width() != span_px || cache.ahead.height() != thick || cache.pixels_a_second != pixels_a_second
@@ -286,7 +288,6 @@ void snurra_deck_waves::paint_lane(QPainter &painter, int i, const deck &where, 
 		                   || (peaks_moved && (!cache.drawn.isValid() || cache.drawn.elapsed() > 250));
 		if (whole) {
 			cache.ahead = QImage(span_px, thick, QImage::Format_RGB32);
-			cache.behind = QImage(span_px, thick, QImage::Format_RGB32);
 			cache.origin = origin;
 			cache.pixels_a_second = pixels_a_second;
 			cache.ground = ground;
@@ -296,20 +297,56 @@ void snurra_deck_waves::paint_lane(QPainter &painter, int i, const deck &where, 
 			draw(0, span_px);
 		} else if (origin != cache.origin) {
 			const int64_t moved = origin - cache.origin;
-			for (QImage *image : { &cache.ahead, &cache.behind })
-				for (int y = 0; y < image->height(); ++y) {
-					uchar *row = image->scanLine(y);
-					if (moved > 0) std::memmove(row, row + 4 * moved, size_t(4 * (span_px - moved)));
-					else std::memmove(row - 4 * moved, row, size_t(4 * (span_px + moved)));
-				}
+			for (int y = 0; y < cache.ahead.height(); ++y) {
+				uchar *row = cache.ahead.scanLine(y);
+				if (moved > 0) std::memmove(row, row + 4 * moved, size_t(4 * (span_px - moved)));
+				else std::memmove(row - 4 * moved, row, size_t(4 * (span_px + moved)));
+			}
 			cache.origin = origin;
 			if (moved > 0) draw(int(span_px - moved), span_px);
 			else draw(0, int(-moved));
 		}
 		/* Column 0 of the images is on screen at origin - exact + middle. */
 		const double offset = double(cache.origin) - exact + middle;
-		painter.drawImage(QRectF(0, 0, middle, across), cache.behind, QRectF(-offset, 0, middle, across));
-		painter.drawImage(QRectF(middle, 0, along - middle, across), cache.ahead, QRectF(middle - offset, 0, along - middle, across));
+		painter.drawImage(QRectF(0, 0, along, across), cache.ahead, QRectF(-offset, 0, along, across));
+		/* Its marks, as its stripe shows them (tile.cpp): a loop playing
+		 * a green band, the hot cues a blue line each numbered at its
+		 * foot, the cue an orange point at the top. */
+		auto x_of = [&](double seconds) { return middle + (seconds - where.seconds) * pixels_a_second; };
+		if (where.loop_to > where.loop_from) {
+			QColor band(0x40, 0xc0, 0x60);
+			band.setAlpha(70);
+			const double left = std::max(0.0, x_of(where.loop_from)), right = std::min(along, x_of(where.loop_to));
+			if (right > left) painter.fillRect(QRectF(left, 0, right - left, across), band);
+		}
+		QFont small = painter.font();
+		small.setPointSizeF(small.pointSizeF() * 0.75);
+		const QFontMetricsF metrics(small);
+		for (int h = 0; h < 8; ++h) {
+			if (where.hot[h] < 0) continue;
+			const double x = x_of(where.hot[h]);
+			if (x < -20 || x > along + 1) continue;
+			const QColor flag(0x30, 0xa0, 0xf0);
+			painter.fillRect(QRectF(x, 0, 1, across), flag);
+			const QString number = QString::number(h + 1);
+			const QRectF box(x, across - metrics.height(), metrics.horizontalAdvance(number) + 4, metrics.height());
+			painter.fillRect(box, flag);
+			painter.setFont(small);
+			painter.setPen(Qt::white);
+			painter.drawText(box, Qt::AlignCenter, number);
+		}
+		if (where.cue >= 0) {
+			const double x = x_of(where.cue);
+			if (x >= -10 && x <= along + 10) {
+				const double size = std::max(4.0, across / 8.0);
+				painter.save();
+				painter.setRenderHint(QPainter::Antialiasing);
+				painter.setPen(Qt::NoPen);
+				painter.setBrush(QColor(0xf0, 0xa0, 0x30));
+				painter.drawPolygon(QPolygonF{ QPointF(x - size, 0), QPointF(x + size, 0), QPointF(x, size * 1.4) });
+				painter.restore();
+			}
+		}
 		/* Beats, and bars of four taller, as the grid places them. */
 		if (where.beat > 0 && where.beat * pixels_a_second >= 4) {
 			const double left = where.seconds - middle / pixels_a_second;
@@ -325,8 +362,8 @@ void snurra_deck_waves::paint_lane(QPainter &painter, int i, const deck &where, 
 			}
 		}
 	}
-	/* The playhead, across the lane. */
-	painter.fillRect(QRectF(middle - 1, 0, 2, across), text);
+	/* The playhead, across the lane: red, as Traktor's. */
+	painter.fillRect(QRectF(middle - 1, 0, 2, across), QColor(0xe8, 0x30, 0x30));
 }
 
 const std::vector<snurra_peak> &snurra_deck_waves::level_of(int deck, int level) {

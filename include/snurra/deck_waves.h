@@ -37,6 +37,11 @@ public:
 		double beat = 0;      /* seconds a beat, 0 for none */
 		double first = 0;     /* a beat, in seconds into the track */
 		bool playing = false;
+		/* Its marks, in seconds into the track, -1 for none: the cue, the
+		 * hot cues, and a loop playing (from < to). */
+		double cue = -1;
+		double hot[8] = { -1, -1, -1, -1, -1, -1, -1, -1 };
+		double loop_from = 0, loop_to = 0;
 	};
 
 	explicit snurra_deck_waves(QWidget *parent = nullptr);
@@ -104,10 +109,11 @@ private:
 	const std::vector<snurra_peak> &level_of(int deck, int level);
 	QElapsedTimer m_built;
 	std::vector<double> m_last;   /* each deck's place at the last frame */
+	std::vector<double> m_last_marks;   /* and its marks, summed to see them change */
 	bool m_stale = true;
 	/* Each lane's images kept between frames (paint_lane). */
 	struct lane_cache {
-		QImage ahead, behind;
+		QImage ahead;   /* the track drawn, played and to come alike, as Traktor's */
 		int64_t origin = 0;           /* the track's pixel column at image column 0 */
 		double pixels_a_second = 0;
 		QColor ground;

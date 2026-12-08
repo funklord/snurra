@@ -136,6 +136,7 @@ private slots:
 	void the_players_master_opens_from_its_bar();
 	void the_waveforms_draw_cheaply_and_zoom_out_to_the_set();
 	void a_waveforms_look_is_chosen_and_kept();
+	void the_lanes_mark_cues_and_loops_as_traktors_do();
 	void the_players_waveform_is_fine_and_cheap_maximized();
 	void a_decks_head_shows_its_tempo_key_and_time_left();
 	void the_mixer_strips_are_each_decks_own();
@@ -2429,6 +2430,71 @@ void embed_test::the_players_waveform_is_fine_and_cheap_maximized() {
 	const double each = double(took.nsecsElapsed()) / 1e6 / FRAMES;
 	qInfo("the player's waveform at 1900 x 200: %.2f ms a frame", each);
 	QVERIFY2(each < 4, qPrintable(QStringLiteral("%1 ms a frame").arg(each)));
+}
+
+/*
+ * The deck view's lanes as Traktor's (the holder, 2026-12-08): what has
+ * played drawn as what is to come, the playhead red, and the deck's
+ * marks on its lane as on its stripe -- the cue an orange point at the
+ * top, a hot cue a blue line, a loop playing a green band -- drawn again
+ * when a mark is set while the deck stands still.
+ */
+void embed_test::the_lanes_mark_cues_and_loops_as_traktors_do() {
+	snurra_wave_style::shared().choose_colours(QStringLiteral("deck"));
+	auto plain = qScopeGuard([] { snurra_wave_style::shared().choose_colours(QString()); });
+	snurra_deck_waves waves;
+	waves.set_deck_count(1);
+	waves.resize(400, 80);
+	snurra_peak even;
+	even.all = 0.5f;
+	waves.set_peaks(0, 0, std::vector<snurra_peak>(size_t(20 * snurra_deck_waves::COLUMNS_A_SECOND), even));
+	snurra_deck_waves::deck marks;
+	marks.loaded = true;
+	marks.seconds = 5;
+	waves.fill = [&marks](int, snurra_deck_waves::deck &where) { where = marks; };
+	auto shot = [&waves] {
+		QImage made(waves.size(), QImage::Format_RGB32);
+		waves.render(&made);
+		return made;
+	};
+	/* Eight seconds across 400 pixels: 50 a second, the playhead at 200. */
+	QImage bare = shot();
+	QCOMPARE(bare.pixelColor(100, 40), bare.pixelColor(300, 40));   /* played as bright as to come */
+	QVERIFY2(bare.pixelColor(200, 40).red() > 200 && bare.pixelColor(200, 40).green() < 80, qPrintable(bare.pixelColor(200, 40).name()));
+	marks.cue = 6;
+	marks.hot[0] = 4;
+	marks.loop_from = 2.5;
+	marks.loop_to = 3.5;   /* pixels 75 to 125 */
+	const QImage marked = shot();
+	const QColor cue = marked.pixelColor(250, 1), hot = marked.pixelColor(150, 40), loop = marked.pixelColor(110, 40);
+	QVERIFY2(cue.red() > 200 && cue.green() > 120 && cue.blue() < 100, qPrintable(cue.name()));
+	QVERIFY2(hot.blue() > 200 && hot.red() < 100, qPrintable(hot.name()));
+	QVERIFY2(loop.green() > bare.pixelColor(110, 40).green() && loop.blue() < bare.pixelColor(110, 40).blue(), qPrintable(loop.name() + QLatin1Char(' ') + bare.pixelColor(110, 40).name()));
+	QCOMPARE(marked.pixelColor(320, 40), bare.pixelColor(320, 40));   /* and nothing elsewhere */
+
+	/* Shown, a mark set while the deck stands still is drawn at the next
+	 * frame. */
+	marks = snurra_deck_waves::deck();
+	marks.loaded = true;
+	marks.seconds = 5;
+	waves.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&waves));
+	QTest::qWait(100);
+	int painted = 0;
+	struct counter : QObject {
+		int *count;
+		bool eventFilter(QObject *, QEvent *event) override {
+			if (event->type() == QEvent::Paint) ++*count;
+			return false;
+		}
+	} counting;
+	counting.count = &painted;
+	waves.installEventFilter(&counting);
+	QTest::qWait(150);
+	QCOMPARE(painted, 0);   /* still: nothing drawn */
+	marks.hot[2] = 7;
+	QTRY_VERIFY_WITH_TIMEOUT(painted > 0, 1000);
+	waves.removeEventFilter(&counting);
 }
 
 /*

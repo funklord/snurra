@@ -2309,6 +2309,18 @@ filter swapped for the high, it fails) and
 column red and a high one blue in the spectrum; a lane and a tile drawn
 again when the look is chosen, the half shape empty above the middle;
 with either not drawn again, it fails).
+**The lanes as Traktor's too (the holder, the same day: "make the
+scrolling waveforms look like traktor's too"):** what has played is
+drawn as brightly as what is to come, a lane being one image rather than
+two; the playhead is red; and a deck's marks are on its lane as on its
+stripe -- the cue an orange point at the top, each hot cue a blue line
+numbered at its foot, a loop playing a green band. A mark set while the
+deck stands still is drawn at the next frame (the lanes repaint only
+when something moved, and a mark is now something). Tested in
+`the_lanes_mark_cues_and_loops_as_traktors_do` (each mark its colour at
+its place and nothing elsewhere, played and to come alike, the red
+playhead; a hot cue set on a still deck drawn; with the marks left out of
+what counts as moved, it fails).
 **And the stripe boxes what the lane shows**, as Traktor's does: each
 frame the deck view's lanes are drawn they say what stretch of each
 track they show (`on_window`), and the deck's stripe draws a box round
