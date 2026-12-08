@@ -3111,13 +3111,14 @@ void embed_test::the_decks_take_a_layout_from_a_designer_file() {
 	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("decks/layout")); });
 	QHash<QString, QWidget *> named;
 	QWidget scratch;
-	for (const char *name : { "set", "waves", "decks", "buttons", "crossfader", "browser" }) named.insert(QLatin1String(name), new QWidget(&scratch));
+	for (const char *name : { "set", "waves", "decks", "buttons", "crossfader", "browser", "mixer" }) named.insert(QLatin1String(name), new QWidget(&scratch));
 	for (const QString &builtin : snurra_dj::builtin_layouts()) {
 		QString why;
 		QStringList placed = snurra_layout::placed(snurra_dj::layout_file(builtin), named, &why);
 		placed.sort();
-		const QStringList expected = builtin == QLatin1String("compact")
-		                                     ? QStringList{ "browser", "buttons", "crossfader", "decks", "set" }
+		const QStringList expected = builtin == QLatin1String("compact") ? QStringList{ "browser", "buttons", "crossfader", "decks", "set" }
+		                             : builtin == QLatin1String("side")
+		                                     ? QStringList{ "browser", "buttons", "crossfader", "decks", "mixer", "set", "waves" }
 		                                     : QStringList{ "browser", "buttons", "crossfader", "decks", "set", "waves" };
 		QVERIFY2(placed == expected, qPrintable(builtin + QStringLiteral(": ") + placed.join(QLatin1Char(',')) + QLatin1Char(' ') + why));
 	}
@@ -3177,6 +3178,33 @@ void embed_test::the_decks_take_a_layout_from_a_designer_file() {
 		QCOMPARE(dj.loaded(0), QStringLiteral("deck.wav"));
 		QCOMPARE(QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("decks/layout")).toString(),
 		         QStringLiteral("traktor"));
+
+		/* The mixer apart (the "mixer" slot, 2026-12-08): out of the
+		 * decks' grid, the decks closed up side by side; back between them
+		 * in a layout that does not place it. */
+		QWidget *mixer = dj.findChild<QWidget *>(QStringLiteral("snurra-mixer"));
+		QVERIFY(mixer);
+		QWidget *b = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-b"));
+		auto column_of = [decks](QWidget *w) {
+			QGridLayout *grid = qobject_cast<QGridLayout *>(decks->layout());
+			const int at = grid ? grid->indexOf(w) : -1;
+			if (at < 0) return -1;
+			int row = 0, column = 0, rows = 0, columns = 0;
+			grid->getItemPosition(at, &row, &column, &rows, &columns);
+			return column;
+		};
+		QCOMPARE(column_of(mixer), 1);
+		QCOMPARE(column_of(b), 2);
+		dj.choose_layout(QStringLiteral("side"));
+		QCOMPARE(column_of(mixer), -1);
+		QVERIFY(!decks->isAncestorOf(mixer));
+		QCOMPARE(column_of(b), 1);
+		QVERIFY(mixer->isVisible());
+		QVERIFY(mixer->mapTo(&dj, QPoint(0, 0)).x() > b->mapTo(&dj, QPoint(0, 0)).x());
+		dj.choose_layout(QStringLiteral("traktor"));
+		QCOMPARE(column_of(mixer), 1);
+		QCOMPARE(column_of(b), 2);
+		QVERIFY(mixer->isVisible());
 
 		/* The person's own, saved from the built-in and edited: without
 		 * the waveforms, which are hidden, not gone. */

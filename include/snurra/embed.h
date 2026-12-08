@@ -181,9 +181,10 @@ public:
 	void set_unfold_on_arrival(bool on);
 
 	/* (6) Where the view's parts sit (layout.h; sec 3f step 6): a
-	 * built-in -- "snurra", "traktor", "serato", "compact" -- or the path
-	 * of a .ui file made in Qt Designer, its slots named set, waves,
-	 * decks, buttons, crossfader and browser. False, the view as it was,
+	 * built-in -- "snurra", "traktor", "serato", "compact", "side" -- or
+	 * the path of a .ui file made in Qt Designer, its slots named set,
+	 * waves, decks, buttons, crossfader and browser, and mixer where it
+	 * is to stand apart from the decks (not placed, it is between them). False, the view as it was,
 	 * where the file is no layout. choose_layout() is the person's choice
 	 * from the "layout" menu, kept (decks/layout; empty for the default,
 	 * which writes nothing), with a failure said. */

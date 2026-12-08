@@ -2140,10 +2140,24 @@ one vertical splitter under the buttons, the loaded deck stays loaded,
 and the choice is kept for the next deck view; the person's own file
 without the waveforms hides them; Default removes the key (with unplaced
 slots left showing, or the choice not kept, it fails).
-**Not yet, and where it stops:** a slot is as fine as it goes -- the
-decks and the mixer are one slot, so a layout cannot put the mixer
-apart from the decks or rearrange a deck's own controls (Traktor's
-transport row at a deck's foot, its stripe waveform); Traktor's FX
+**The mixer, a slot of its own (2026-12-08, the holder: "split the
+mixer out of the decks slot"):** a layout that places `mixer` takes it
+out of the decks' grid, the decks closing up side by side, left and
+right as before, its strips still in their sides' order; one that does
+not keeps it between the decks, so every layout made before it was a
+slot reads as it did. Before a layout is put in, the mixer is lifted
+out of whatever the last one made, since that goes with it (left
+there, it was deleted with it: a crash, in the test). A new built-in,
+`side`, puts it beside the decks with the crossfader under it, as a
+club mixer stands. Tested in the same test: between the decks in
+column 1 with deck B in 2; in `side` out of the grid, to the right of
+deck B, B in column 1; back in Traktor's, between again (with the decks
+not closing up, or the mixer not lifted out, it fails).
+**Not yet, and where it stops:** a deck's own controls are not slots,
+so a layout cannot rearrange them (Traktor's transport row at a deck's
+foot, its stripe waveform); with four decks at 900 px the decks' lowest
+rows are cut in every layout, a deck frame's fixed least height being
+less than its controls need; Traktor's FX
 units, and a browser with a folder tree beside the list, are not
 snurra's yet. Mixxx's default skins arrange as snurra's own does.
 

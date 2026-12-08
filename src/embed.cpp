@@ -595,6 +595,7 @@ public:
 	/* The view's parts by slot name, the layout placing them, its name
 	 * (layout.h), and the buttons' row. */
 	QHash<QString, QWidget *> slot_widgets;
+	bool mixer_apart = false;   /* the layout places the mixer as a slot of its own */
 	snurra_layout layout;
 	QString layout_now;
 	QHBoxLayout *buttons = nullptr;
@@ -711,10 +712,13 @@ public:
 			}
 		}
 		const int rows_used = row_at + (column > 0 ? 1 : 0);
-		const int middle = mixer ? (columns_used + 1) / 2 : columns_used;
-		for (const at_t &one : at) grid->addWidget(one.deck, one.row, one.column >= middle ? one.column + 1 : one.column);
+		/* Between the decks, unless the layout puts it apart (its own slot,
+		 * layout.h): then the decks close up, left and right as before. */
+		const bool between = mixer && !mixer_apart;
+		const int middle = (columns_used + 1) / 2;
+		for (const at_t &one : at) grid->addWidget(one.deck, one.row, between && one.column >= middle ? one.column + 1 : one.column);
 		if (mixer) {
-			grid->addWidget(mixer, 0, middle, std::max(1, rows_used), 1);
+			if (between) grid->addWidget(mixer, 0, middle, std::max(1, rows_used), 1);
 			std::vector<int> order;
 			for (int row = rows_used - 1; row >= 0; --row)
 				for (const at_t &one : at)
@@ -730,7 +734,7 @@ public:
 		 * the width, its EQ cut off after "lo". The mixer's column takes
 		 * what it needs and no more. */
 		for (int column = 0; column < 5; ++column)
-			grid->setColumnStretch(column, mixer && column == middle ? 0 : column < columns_used + (mixer ? 1 : 0) ? 1 : 0);
+			grid->setColumnStretch(column, between && column == middle ? 0 : column < columns_used + (between ? 1 : 0) ? 1 : 0);
 	}
 	/* What a deck syncs to: another deck playing, else another loaded. */
 	snurra_tile *other_than(int deck) const {
@@ -1889,6 +1893,7 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 		one(tr("As Traktor"), QStringLiteral("traktor"));
 		one(tr("As Serato DJ"), QStringLiteral("serato"));
 		one(tr("Compact"), QStringLiteral("compact"));
+		one(tr("The mixer at the side"), QStringLiteral("side"));
 		if (!chosen.isEmpty() && !builtin_layouts().contains(chosen)) one(QFileInfo(chosen).fileName(), chosen);
 		layouts->addSeparator();
 		connect(layouts->addAction(tr("From a file...")), &QAction::triggered, this, [this] {
@@ -1916,7 +1921,7 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 }
 
 QStringList snurra_dj::builtin_layouts() {
-	return { QStringLiteral("snurra"), QStringLiteral("traktor"), QStringLiteral("serato"), QStringLiteral("compact") };
+	return { QStringLiteral("snurra"), QStringLiteral("traktor"), QStringLiteral("serato"), QStringLiteral("compact"), QStringLiteral("side") };
 }
 
 QByteArray snurra_dj::layout_file(const QString &which) {
@@ -1929,8 +1934,29 @@ QByteArray snurra_dj::layout_file(const QString &which) {
 bool snurra_dj::set_layout(const QString &which, QString *error) {
 	const QByteArray ui = layout_file(which);
 	QString why;
-	if (ui.isEmpty()) why = tr("%1 could not be read").arg(which);
-	else if (d->layout.apply(this, ui, d->slot_widgets, &why)) {
+	/* The mixer is a slot where the file places it ("mixer"); where it
+	 * does not, it stays between the decks, as every layout made before
+	 * it was a slot has it. */
+	QHash<QString, QWidget *> named = d->slot_widgets;
+	named.insert(QStringLiteral("mixer"), d->mixer);
+	const QStringList placed = ui.isEmpty() ? QStringList() : snurra_layout::placed(ui, named, &why);
+	if (ui.isEmpty() || !why.isEmpty()) {
+		/* Refused before anything moves: the view as it was. */
+		if (error) *error = ui.isEmpty() ? tr("%1 could not be read").arg(which) : why;
+		return false;
+	}
+	const bool apart = placed.contains(QStringLiteral("mixer"));
+	if (!apart) named.remove(QStringLiteral("mixer"));
+	/* Out of whatever the last layout made, which goes with it, and back
+	 * into the decks' slot until placed -- hidden by the move, so whether
+	 * it was hidden by its own choice (no room) is kept. */
+	QWidget *decks = d->slot_widgets.value(QStringLiteral("decks"));
+	const bool mixer_hidden = d->mixer->isHidden();
+	if (!apart && d->mixer->parentWidget() != decks) d->mixer->setParent(decks);
+	if (d->layout.apply(this, ui, named, &why)) {
+		d->mixer_apart = apart;
+		d->place_decks();
+		d->mixer->setVisible(!mixer_hidden);
 		d->layout_now = which;
 		return true;
 	}

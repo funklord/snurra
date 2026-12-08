@@ -20,9 +20,10 @@ strip of gain and EQ knobs between them, a crossfader, and the music
 browser listing each tune's BPM and key](doc/screenshot/dj.png)
 
 The DJ player's decks can be laid out as snurra lays them out, as
-Traktor's or Serato DJ's, compact for a small screen, or however you
-draw them in Qt Designer: the built-in layouts are plain `.ui` files in
-`layout/`, each part of the view an empty widget named after it.
+Traktor's or Serato DJ's, with the mixer at the side, compact for a
+small screen, or however you draw them in Qt Designer: the built-in
+layouts are plain `.ui` files in `layout/`, each part of the view an
+empty widget named after it.
 
 It is also a library. Programs that need to play something -- a terminal
 showing a file on an SSH host, a file-sharing tool playing what is still

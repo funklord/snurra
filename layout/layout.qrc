@@ -4,5 +4,6 @@
  <file>traktor.ui</file>
  <file>serato.ui</file>
  <file>compact.ui</file>
+ <file>side.ui</file>
 </qresource>
 </RCC>
