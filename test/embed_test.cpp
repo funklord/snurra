@@ -5403,7 +5403,8 @@ void embed_test::the_waveform_to_come_shows_on_a_hosts_dark_palette() {
 /*
  * About (the holder, 2026-11-23): in the window's right-click menu, as
  * the player sets it -- its version and copyright, the address escaped --
- * and not there in a host's window, which has its own.
+ * and not there in a host's window, which has its own; the waveforms'
+ * look the same.
  */
 void embed_test::about_is_in_the_right_click_menu() {
 	snurra_node node;
@@ -5416,8 +5417,13 @@ void embed_test::about_is_in_the_right_click_menu() {
 		QTimer::singleShot(200, [&said] {
 			QMenu *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
 			if (!menu) return;
-			for (QAction *action : menu->actions())
+			bool colours = false;
+			for (QAction *action : menu->actions()) {
 				if (action->objectName() == QLatin1String("snurra-about")) said = action->text();
+				/* The waveforms' look with it, the player's too. */
+				if (action->menu() && action->text() == QLatin1String("Waveform colours")) colours = true;
+			}
+			if (colours) said += QStringLiteral(" + colours");
 			menu->close();
 		});
 		const QPoint over = tile->geometry().center();
@@ -5430,7 +5436,7 @@ void embed_test::about_is_in_the_right_click_menu() {
 	snurra_set_about(QStringLiteral("<p>snurra 9</p><p>%1</p>")
 	                         .arg(QStringLiteral("Copyright (C) 2026 Nabeel Sowan <nabeel@vibes.se>").toHtmlEscaped()));
 	auto unset = qScopeGuard([] { snurra_set_about(QString()); });
-	QCOMPARE(offered(), QStringLiteral("About snurra"));
+	QCOMPARE(offered(), QStringLiteral("About snurra + colours"));
 
 	/* Chosen, the box says whose, the address shown rather than dropped. */
 	QString shown;

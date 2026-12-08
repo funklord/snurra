@@ -46,6 +46,7 @@
 #include "snurra/subtitles.h"
 #include "snurra/tile.h"
 #include "snurra/deck_waves.h"
+#include "snurra/wave_style.h"
 #include "snurra/deck_head.h"
 #include "snurra/mixer.h"
 #include "snurra/controls.h"
@@ -1989,6 +1990,10 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 			if (path.isEmpty() || !out.open(QIODevice::WriteOnly)) return;
 			out.write(layout_file(d->layout_now));
 		});
+		/* How the waveforms look: here too, for a layout without the
+		 * lanes, whose own menu has it. */
+		layouts->addSeparator();
+		snurra_wave_style::shared().add_menus(layouts);
 	});
 	layout->setMenu(layouts);
 	d->buttons->addWidget(layout);

@@ -1,4 +1,5 @@
 #include "snurra/node.h"
+#include "snurra/wave_style.h"
 #include "snurra/mixer.h"
 
 #include <QCoreApplication>
@@ -2021,8 +2022,12 @@ void snurra_node::contextMenuEvent(QContextMenuEvent *event) {
 		connect(render, &QAction::triggered, this, [this] { render_set(); });
 	}
 	/* Who made it (the holder, 2026-11-23: in the right-click menu, as
-	 * XMMS and gmplayer put theirs -- snurra has no menu bar). */
+	 * XMMS and gmplayer put theirs -- snurra has no menu bar). And how
+	 * its waveforms look (wave_style.h), as the decks' lanes offer: both
+	 * the player's, which sets the one; a host's window has its own. */
 	if (!about_text().isEmpty()) {
+		menu.addSeparator();
+		snurra_wave_style::shared().add_menus(&menu);
 		menu.addSeparator();
 		QAction *about = menu.addAction(tr("About snurra"));
 		about->setObjectName(QStringLiteral("snurra-about"));

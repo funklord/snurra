@@ -2297,7 +2297,11 @@ weighs them (chosen, not measured against the levels themselves). A tile's wavef
 come and played, again only when its peaks, size, look or palette
 change; played is dimmed toward the ground, as Traktor's stripe greys
 what has gone by, except in a window's plain look, whose played part is
-its highlight as before. Tested in
+its highlight as before. The look is chosen on the lanes' right-click
+menu, on the deck view's "layout" menu (compact has no lanes), and on a
+player window's right-click menu beside About -- not in a host's window,
+which has its own menu, as About is not (tested in
+`about_is_in_the_right_click_menu`). Tested in
 `a_waveforms_bands_hear_low_mid_and_high` (80 Hz, 1 kHz and 9 kHz, each
 in its own band by far, and kept and read back with them; with the low
 filter swapped for the high, it fails) and
