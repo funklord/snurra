@@ -2305,6 +2305,14 @@ filter swapped for the high, it fails) and
 column red and a high one blue in the spectrum; a lane and a tile drawn
 again when the look is chosen, the half shape empty above the middle;
 with either not drawn again, it fails).
+**And the stripe boxes what the lane shows**, as Traktor's does: each
+frame the deck view's lanes are drawn they say what stretch of each
+track they show (`on_window`), and the deck's stripe draws a box round
+it; hidden -- a layout without the lanes, as compact -- they say none,
+and the box goes. Tested in `the_decks_waveforms_scroll_stacked_above_them`
+(two seconds of four around the playhead: the stripe drawn with the lanes
+shown and with them hidden differs, and only inside the stretch; with
+hiding left unsaid, it fails).
 **Not yet, and where it stops:** Traktor's FX units are not snurra's.
 Mixxx's default skins arrange as snurra's own does.
 

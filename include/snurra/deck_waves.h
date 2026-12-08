@@ -58,6 +58,10 @@ public:
 	 * record, in the track. */
 	std::function<void(int deck, bool on)> on_hold;
 	std::function<void(int deck, double seconds)> on_hand;
+	/* What a deck's lane shows, `from` to `to` seconds of its track, at
+	 * each frame it is drawn; both 0 once the lanes are hidden. Traktor's
+	 * stripe marks it (snurra_tile::set_waveform_window). */
+	std::function<void(int deck, double from, double to)> on_window;
 	/* The deck whose lane is at `at`, and how far along the lane `at` is;
 	 * -1 for none. */
 	int lane_at(QPointF at, double &along) const;
@@ -87,6 +91,7 @@ protected:
 	void mouseMoveEvent(QMouseEvent *event) override;
 	void mouseReleaseEvent(QMouseEvent *event) override;
 	void contextMenuEvent(QContextMenuEvent *event) override;
+	void hideEvent(QHideEvent *event) override;
 	QSize sizeHint() const override;
 
 private:

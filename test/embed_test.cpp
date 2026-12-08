@@ -3617,6 +3617,37 @@ void embed_test::the_decks_waveforms_scroll_stacked_above_them() {
 	QTest::qWait(600);
 	waves->fill(0, where);
 	QVERIFY2(where.playing && where.seconds > 0.3 && where.seconds < 1.5, qPrintable(QStringLiteral("at %1 s").arg(where.seconds)));
+	/* What the lane shows boxed on the deck's stripe, as Traktor's: two
+	 * seconds of four around the playhead. Drawn with the lanes shown and
+	 * again with them hidden, the two differ, and only there. */
+	tile->set_playing(false);
+	waves->set_span(2);
+	QWidget *stripe = waveform_of(tile);
+	QVERIFY(stripe);
+	auto shot_of = [stripe] {
+		QImage shot(stripe->size(), QImage::Format_ARGB32);
+		shot.fill(Qt::black);
+		stripe->render(&shot);
+		return shot;
+	};
+	QTest::qWait(200);
+	waves->fill(0, where);
+	const double from = (where.seconds - 1) / 4, to = (where.seconds + 1) / 4;
+	const QImage boxed = shot_of();
+	waves->hide();
+	const QImage bare = shot_of();
+	waves->show();
+	int first = -1, last = -1;
+	for (int x = 0; x < boxed.width(); ++x)
+		for (int y = 0; y < boxed.height(); ++y)
+			if (boxed.pixel(x, y) != bare.pixel(x, y)) {
+				if (first < 0) first = x;
+				last = x;
+			}
+	const int w = stripe->width();
+	QVERIFY2(first >= 0, "no box drawn");
+	QVERIFY2(first >= int(std::max(0.0, from) * w) - 2 && last <= int(to * w) + 2 && last - first > w / 4,
+	         qPrintable(QStringLiteral("box %1 to %2, the lane %3 to %4").arg(first).arg(last).arg(from * w).arg(to * w)));
 	dj.set_deck_count(4);
 	QCOMPARE(waves->deck_count(), 4);
 }

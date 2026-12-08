@@ -671,6 +671,19 @@ protected:
 			const int at = int(m_fraction * width());
 			painter.drawImage(QRect(0, 0, at, h), m_played_drawn, QRect(0, 0, at, h));
 			painter.drawImage(QRect(at, 0, width() - at, h), m_ahead_drawn, QRect(at, 0, width() - at, h));
+			if (m_window_to > m_window_from) {
+				/* What the lane above shows, as Traktor's stripe boxes it. */
+				const double left = std::max(0.0, m_window_from * width());
+				const double right = std::min(double(width()), m_window_to * width());
+				QColor edge = palette().color(QPalette::Text);
+				QColor inside = edge;
+				edge.setAlphaF(0.7f);
+				inside.setAlphaF(0.12f);
+				painter.fillRect(QRectF(left, 0, std::max(1.0, right - left), h), inside);
+				painter.setPen(edge);
+				painter.setBrush(Qt::NoBrush);
+				painter.drawRect(QRectF(left + 0.5, 0.5, std::max(1.0, right - left - 1), h - 1));
+			}
 			painter.setPen(palette().color(QPalette::Text));
 			painter.drawLine(at, 0, at, h);
 			return;
@@ -778,6 +791,17 @@ protected:
 private:
 	QList<double> m_bars;
 public:
+	/* The box, as fractions of the track; drawn again only where it moved
+	 * a pixel, as the playhead is. */
+	void set_window(double from, double to) {
+		if (to <= from) from = to = 0;
+		const double w = width();
+		if (std::lround(from * w) == std::lround(m_window_from * w) && std::lround(to * w) == std::lround(m_window_to * w)) return;
+		m_window_from = from;
+		m_window_to = to;
+		update();
+	}
+
 	void set_colour(const QColor &colour) {
 		m_colour = colour;
 		m_drawn_size = QSize();
@@ -786,6 +810,7 @@ public:
 
 private:
 	QColor m_colour;   /* its deck's, or none */
+	double m_window_from = 0, m_window_to = 0;   /* the lane's stretch boxed; equal for none */
 	std::vector<snurra_peak> m_peaks;   /* all -1: not read yet */
 	float m_loudest = 0;
 	/* The waveform drawn whole, what is to come and what was played, kept
@@ -2359,6 +2384,12 @@ void snurra_tile::clear_hot_cue(int index) {
 
 void snurra_tile::set_waveform_colour(const QColor &colour) {
 	m_waveform->set_colour(colour);
+}
+
+void snurra_tile::set_waveform_window(double from, double to) {
+	const double seconds = double(m_state.duration_us) / 1e6;
+	if (seconds <= 0 || to <= from) m_waveform->set_window(0, 0);
+	else m_waveform->set_window(from / seconds, to / seconds);
 }
 
 void snurra_tile::set_hot_cue_pads(bool shown) {

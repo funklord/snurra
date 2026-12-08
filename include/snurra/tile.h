@@ -249,6 +249,10 @@ public:
 	 * the plain look (wave_style.h): to come in it, played dimmed. An
 	 * invalid one, a window's tile: the palette's own two. */
 	void set_waveform_colour(const QColor &colour);
+	/* The stretch the deck view's lane shows, `from` to `to` seconds of
+	 * the track, boxed on this waveform as on Traktor's stripe; none
+	 * where `to` is not past `from`. */
+	void set_waveform_window(double from, double to);
 	/*
 	 * Its rows, each of which a deck whose layout places it apart from
 	 * the tile is lent (project.md sec 3f), as a window takes the drawers

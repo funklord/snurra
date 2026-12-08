@@ -1821,6 +1821,10 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 	 * (the holder's trial, 2026-11-24). */
 	d->waves = new snurra_deck_waves(this);
 	d->waves->fill = [this](int deck, snurra_deck_waves::deck &where) { d->fill_wave(deck, where); };
+	/* Its lane's stretch boxed on the deck's stripe. */
+	d->waves->on_window = [this](int deck, double from, double to) {
+		if (deck >= 0 && deck < d->decks.size() && d->decks[deck]->tile) d->decks[deck]->tile->set_waveform_window(from, to);
+	};
 	/* Scratched by hand on its lane (sec 3f, c3): the deck held, the
 	 * record where the hand has it. */
 	d->waves->on_hold = [this](int deck, bool on) {

@@ -33,6 +33,7 @@ snurra_deck_waves::snurra_deck_waves(QWidget *parent) : QWidget(parent) {
 			if (fill) fill(i, where);
 			const double at = where.loaded ? where.seconds : -1;
 			if (at != m_last[size_t(i)]) moved = true;
+			if (on_window) on_window(i, where.loaded ? at - m_span / 2 : 0, where.loaded ? at + m_span / 2 : 0);
 			m_last[size_t(i)] = at;
 		}
 		if (moved) update();
@@ -378,6 +379,12 @@ void snurra_deck_waves::contextMenuEvent(QContextMenuEvent *event) {
 	menu.addSeparator();
 	snurra_wave_style::shared().add_menus(&menu);
 	menu.exec(event->globalPos());
+}
+
+void snurra_deck_waves::hideEvent(QHideEvent *event) {
+	if (on_window)
+		for (int i = 0; i < int(m_peaks.size()); ++i) on_window(i, 0, 0);
+	QWidget::hideEvent(event);
 }
 
 void snurra_deck_waves::choose_layout(const QString &value) {
