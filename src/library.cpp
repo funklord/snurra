@@ -585,12 +585,18 @@ void snurra_library::fit_columns() {
 	QHeaderView *header = m_view->header();
 	const int letter = fontMetrics().horizontalAdvance(QLatin1Char('M'));
 	const int width = m_view->viewport()->width() > 0 ? m_view->viewport()->width() : this->width();
-	const int fixed = letter * (12 + 4 + 5 + 12);
+	/* BPM 4 letters, Key 7 (fit to "12A Dbm"), Artist and Folder 12. */
+	const int fixed = letter * (12 + 4 + 7 + 12);
 	const bool narrow = width - fixed < letter * 20;
-	if (narrow == m_narrow) return;
+	/* Narrow, Artist is sized at every width, not only on becoming
+	 * narrow: sized once for the width it first had, it kept that when
+	 * the list settled narrower, and the name fell under half (seen at a
+	 * phone's 412, 2026-12-08). The name keeps half the list at least. */
+	if (narrow == m_narrow && !narrow) return;
 	m_narrow = narrow;
 	header->setSectionHidden(FOLDER, narrow);
-	header->resizeSection(ARTIST, narrow ? std::max(letter * 4, (width - letter * (4 + 5)) / 4) : letter * 12);
+	const int artist = std::min((width - letter * (4 + 7)) / 4, width / 2 - letter * (4 + 7));
+	header->resizeSection(ARTIST, narrow ? std::max(letter * 4, artist) : letter * 12);
 }
 
 /*

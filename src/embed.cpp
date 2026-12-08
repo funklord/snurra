@@ -201,7 +201,6 @@ public:
 	dj_deck(const QString &name, QWidget *parent) : QFrame(parent) {
 		setFrameShape(QFrame::StyledPanel);
 		setAcceptDrops(true);
-		setMinimumHeight(fontMetrics().height() * 8);
 		/* The deck's tempo, a long fader at its edge, as Traktor's and a
 		 * turntable's (sec 3f, step 2b): slower at the top, faster toward
 		 * the hand, as Technics' and CDJs' run; +-16 %, the middle 0 and
@@ -301,6 +300,15 @@ public:
 		column->addWidget(empty);
 		/* What height is left, under the deck's tile (`place`). */
 		column->addStretch(0);
+	}
+	/* Eight lines at least, an empty deck's room, and what its controls
+	 * need beyond that. A fixed least height had told the layout eight
+	 * lines where a loaded deck needs some eighteen, so four decks were
+	 * cut off at their pads -- in the compact layout too, with the
+	 * browser below holding empty rows (2026-12-08). Four decks with the
+	 * waveforms now ask some 1020 px; a shorter screen has `compact`. */
+	QSize minimumSizeHint() const override {
+		return QFrame::minimumSizeHint().expandedTo(QSize(0, fontMetrics().height() * 8));
 	}
 	std::function<void(const QString &path)> on_drop;
 	/* A tile of a window dropped here, as the drag carries it: its

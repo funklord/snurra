@@ -2149,15 +2149,29 @@ slot reads as it did. Before a layout is put in, the mixer is lifted
 out of whatever the last one made, since that goes with it (left
 there, it was deleted with it: a crash, in the test). A new built-in,
 `side`, puts it beside the decks with the crossfader under it, as a
-club mixer stands. Tested in the same test: between the decks in
+club mixer stands. **A deck's least height from its controls (the same
+day):** a deck frame had a fixed least height of eight lines where a
+loaded deck needs some eighteen, so four decks were cut off at their
+pads in every layout -- in `compact` too, its browser below holding
+empty rows. It asks what its controls need now, eight lines at least.
+The cost, measured: four decks with the waveforms ask some 1020 px of
+height, more than a 1000 px screen has (what a window manager does
+with a window wanting more than the screen was not seen here);
+`compact` (no waveforms) shows four decks whole in 975 and is the
+layout for four decks on such a screen; two decks at 768 px are as they
+were. It brought one fault to light at a phone's 412 px: the browser
+sized Artist only on becoming narrow, from the width it had then, and
+with the decks' new heights the list settled narrower afterwards, the
+name falling under half; it sizes Artist at every narrow width now,
+counting Key as the 7 letters it was widened to, the name keeping half
+(`the_dj_player_loads_two_decks_and_crosses_them`: Name 182 of 370
+before, 187 after). Tested in the same test: between the decks in
 column 1 with deck B in 2; in `side` out of the grid, to the right of
 deck B, B in column 1; back in Traktor's, between again (with the decks
 not closing up, or the mixer not lifted out, it fails).
 **Not yet, and where it stops:** a deck's own controls are not slots,
 so a layout cannot rearrange them (Traktor's transport row at a deck's
-foot, its stripe waveform); with four decks at 900 px the decks' lowest
-rows are cut in every layout, a deck frame's fixed least height being
-less than its controls need; Traktor's FX
+foot, its stripe waveform); Traktor's FX
 units, and a browser with a folder tree beside the list, are not
 snurra's yet. Mixxx's default skins arrange as snurra's own does.
 
