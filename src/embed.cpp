@@ -298,16 +298,21 @@ public:
 		column->addWidget(empty);
 		/* What height is left, under the deck's tile (`place`). */
 		column->addStretch(0);
-		/* Its tile's hot cue pads, where the layout puts them apart from
-		 * the tile: lent while it holds one (seat_pads). */
-		QWidget *pads_part = new QWidget(this);
-		pads_part->setObjectName(QStringLiteral("snurra-deck-pads"));
-		pads_part->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
-		pads = new QHBoxLayout(pads_part);
-		pads->setContentsMargins(0, 0, 0, 0);
-		/* Each a slot of the deck's own layout (lay_out). */
+		/* Its tile's rows -- the hot cue pads, the EQ, ... -- where the
+		 * layout puts them apart from the tile: lent while it holds one
+		 * (seat_rows). Made after the tile's part, so a tile going with
+		 * the deck takes what it lent before these go. */
 		parts = head->parts();
-		parts.insert(QStringLiteral("pads"), pads_part);
+		for (const QString &name : snurra_tile::row_names()) {
+			QWidget *row_part = new QWidget(this);
+			row_part->setObjectName(QStringLiteral("snurra-deck-") + name);
+			row_part->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
+			QVBoxLayout *in = new QVBoxLayout(row_part);
+			in->setContentsMargins(0, 0, 0, 0);
+			rows.insert(name, in);
+			parts.insert(name, row_part);
+		}
+		/* Each a slot of the deck's own layout (lay_out). */
 		parts.insert(QStringLiteral("tempo"), tempo);
 		parts.insert(QStringLiteral("tools"), tools_part);
 		parts.insert(QStringLiteral("tile"), tile_part);
@@ -323,15 +328,17 @@ public:
 		if (placed.isEmpty() || !arranged.apply(this, ui, parts, error, QStringLiteral("decks"))) return false;
 		placed_parts = placed;
 		tempo->setVisible(tempo_wanted && placed.contains(QStringLiteral("tempo")));
-		seat_pads();
+		seat_rows();
 		return true;
 	}
-	/* The tile's pads into the "pads" part where the layout has one, else
-	 * back in the tile. */
-	void seat_pads() {
+	/* Each of the tile's rows into its part where the layout has one,
+	 * else back in the tile. */
+	void seat_rows() {
 		if (!tile) return;
-		if (placed_parts.contains(QStringLiteral("pads"))) tile->lend_hot_cue_pads(pads);
-		else tile->take_hot_cue_pads_back();
+		for (auto it = rows.constBegin(); it != rows.constEnd(); ++it) {
+			if (placed_parts.contains(it.key())) tile->lend_row(it.key(), it.value());
+			else tile->take_row_back(it.key());
+		}
 	}
 	/* The tempo fader shown beside the mixer (on_shown), where the
 	 * deck's layout has a place for it. */
@@ -355,7 +362,7 @@ public:
 	QVBoxLayout *column;   /* the tile part's: the text while empty, the tile */
 	snurra_deck_head *head;
 	QHash<QString, QWidget *> parts;
-	QHBoxLayout *pads;   /* the "pads" part's */
+	QHash<QString, QVBoxLayout *> rows;   /* the tile's rows' parts, by name */
 	snurra_layout arranged;
 	QStringList placed_parts;
 	bool tempo_wanted = true;
@@ -659,10 +666,12 @@ public:
 		QHBoxLayout *row = new QHBoxLayout(deck);
 		QVBoxLayout *column = new QVBoxLayout;
 		row->addLayout(column, 1);
-		for (const char *name : { "title", "bpm", "key", "time", "transport", "tools", "tile", "pads" })
-			column->addWidget(deck->parts.value(QLatin1String(name)), QByteArray(name) == "tile" ? 1 : 0);
+		deck->placed_parts = QStringList{ "title", "bpm", "key", "time", "transport", "tools", "tile" };
+		for (const QString &name : deck->placed_parts) column->addWidget(deck->parts.value(name), name == QLatin1String("tile") ? 1 : 0);
 		row->addWidget(deck->tempo);
-		deck->placed_parts = deck->parts.keys();
+		deck->placed_parts << QStringLiteral("tempo");
+		for (QWidget *unplaced : deck->parts)
+			if (!deck->placed_parts.contains(deck->parts.key(unplaced))) unplaced->hide();
 	}
 	QHBoxLayout *buttons = nullptr;
 	snurra_library *browser = nullptr;
@@ -822,7 +831,7 @@ public:
 		deck->name.clear();
 		tile->disconnect();
 		tile->deck()->stop_reading();
-		tile->take_hot_cue_pads_back();
+		for (const QString &name : snurra_tile::row_names()) tile->take_row_back(name);
 		tile->hide();
 		tile->deleteLater();
 		deck->empty->show();
@@ -1678,7 +1687,7 @@ void snurra_dj_private::detach(int deck) {
 	place->head->set_tile(nullptr);
 	place->name.clear();
 	tile->disconnect();
-	tile->take_hot_cue_pads_back();
+	for (const QString &name : snurra_tile::row_names()) tile->take_row_back(name);
 	tile->hide();
 	tile->deleteLater();
 	place->unfold->hide();
@@ -2128,7 +2137,7 @@ void snurra_dj_private::install(int deck, snurra_tile *tile, const QString &name
 	 * between the head's rows. */
 	place->column->insertWidget(place->column->count() - 1, tile, 1);
 	tile->show();
-	place->seat_pads();
+	place->seat_rows();
 	snurra_dj *dj = q;
 	QObject::connect(tile, &snurra_tile::failed, dj, [dj, name] {
 		emit dj->failed(name, snurra_dj::tr("snurra cannot play %1: it is not sound or video it can read.").arg(name));
@@ -2168,7 +2177,8 @@ void snurra_dj_private::name_controls(int deck) {
 	if (!tile) return;
 	const QString slot = QStringLiteral("ch_%1_").arg(deck + 1);
 	/* By what each says it is, which names stay put however a deck looks. */
-	for (QWidget *widget : tile->findChildren<QWidget *>()) {
+	/* The deck's, not only the tile's: its layout may hold rows apart. */
+	for (QWidget *widget : decks[deck]->findChildren<QWidget *>()) {
 		const QString said = widget->accessibleName();
 		if (said == QLatin1String("Level")) control_widget(widget, slot + QStringLiteral("level"));
 		else if (said == QLatin1String("Tempo")) control_widget(widget, slot + QStringLiteral("tempo"));

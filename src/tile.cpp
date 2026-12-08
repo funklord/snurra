@@ -1264,6 +1264,19 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 	QVBoxLayout *strip = new QVBoxLayout(m_controls);
 	strip->setContentsMargins(2, 2, 2, 4);
 	strip->setSpacing(2);
+	m_strip = strip;
+	/* Each row a widget of its own, which a deck's layout may take out
+	 * of the tile (lend_row), as the pads. */
+	auto add_row = [this, strip](const char *name, QLayout *inner) {
+		QWidget *row = new QWidget(m_controls);
+		row->setObjectName(QStringLiteral("snurra-row-") + QLatin1String(name));
+		inner->setContentsMargins(0, 0, 0, 0);
+		inner->setSpacing(strip->spacing());
+		row->setLayout(inner);
+		strip->addWidget(row);
+		m_rows.push_back({ QLatin1String(name), row });
+		m_order.push_back(row);
+	};
 	QHBoxLayout *transport = new QHBoxLayout;
 	m_play = new QToolButton(m_controls);
 	m_play->setObjectName(QStringLiteral("snurra-play"));
@@ -1310,7 +1323,7 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 	m_position->setAccessibleName(tr("Position"));
 	m_position->setRange(0, int(qMax<qint64>(1, state.duration_us / 100000)));
 	transport->addStretch(1);
-	strip->addLayout(transport);
+	add_row("jump", transport);
 	/* The position, a row of its own: beside the buttons it was squeezed
 	 * to nothing. */
 	/* The time beside it, as mplayer shows it: where, of how long. */
@@ -1333,7 +1346,7 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 	m_loop->setAccessibleName(tr("Loop"));
 	m_loop->setToolTip(tr("Loop the jump's step from the beat just played; again, play on"));
 	where->addWidget(m_loop);
-	strip->addLayout(where);
+	add_row("position", where);
 	/* Hot cues' pads, a deck's: shown by the deck view. A press sets or
 	 * goes there; a right-click clears. */
 	m_pads = new QWidget(m_controls);
@@ -1355,9 +1368,9 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 		m_pad[i] = pad;
 	}
 	m_pads->hide();
-	m_pads_at = strip->count();
 	strip->addWidget(m_pads);
-	m_pads_in = strip;
+	m_rows.push_back({ QStringLiteral("pads"), m_pads });
+	m_order.push_back(m_pads);
 	/* The controls everywhere are snurra's own (controls.h). */
 	snurra_fader *level = new snurra_fader(Qt::Horizontal, m_controls);
 	level->set_compact(true);
@@ -1375,7 +1388,7 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 	speaker->setToolTip(tr("Level"));
 	loud->addWidget(speaker);
 	loud->addWidget(m_level, 1);
-	strip->addLayout(loud);
+	add_row("level", loud);
 	m_heard = new QProgressBar(m_controls);
 	m_heard->setAccessibleName(tr("Heard"));
 	m_heard->setToolTip(tr("What is heard of it: the level with the automation's fades and envelope"));
@@ -1384,6 +1397,7 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 	m_heard->setMaximumHeight(fontMetrics().height() / 4 + 2);
 	m_heard->hide();
 	strip->addWidget(m_heard);
+	m_order.push_back(m_heard);
 	/* The tempo, +-16 % in tenths of a per cent -- the holder's 12 to 16,
 	 * "8 % was never enough"; Mixxx offers 16 -- and key lock: off, as a
 	 * turntable, the pitch moves with the tempo; on, it stays (sec 4).
@@ -1449,8 +1463,8 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 	m_sync->setEnabled(false);
 	keys->addWidget(m_sync);
 	keys->addStretch(1);
-	strip->addLayout(speed);
-	strip->addLayout(keys);
+	add_row("speed", speed);
+	add_row("keys", keys);
 	/* The EQ, a DJ's three bands, as one line (snurra_eq_line): down by
 	 * 2 dB a step to -22 and below that the band killed, as an isolator's;
 	 * up to +6 by 0.5. */
@@ -1468,7 +1482,7 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 	bands->addWidget(eq_name);
 	bands->addWidget(m_eq, 1);
 	m_eq->changed = [this] { set_eq(m_eq->eq()); };
-	strip->addLayout(bands);
+	add_row("eq", bands);
 	column->addWidget(m_controls);
 
 	/*
@@ -2098,7 +2112,8 @@ snurra_tile::~snurra_tile() {
 		delete m_above.data();
 		delete m_controls.data();
 	}
-	if (m_pads_lent) delete m_pads.data();
+	for (const row_t &row : m_rows)
+		if (row.lent) delete row.widget.data();
 	if (m_owner) m_owner->retire(m_deck);
 }
 
@@ -2269,25 +2284,45 @@ void snurra_tile::clear_hot_cue(int index) {
 }
 
 void snurra_tile::set_hot_cue_pads(bool shown) {
-	m_pads_shown = shown;
 	if (m_pads) m_pads->setVisible(shown);
 }
 
-void snurra_tile::lend_hot_cue_pads(QBoxLayout *to) {
-	if (!m_pads || !to || (m_pads_lent && to->indexOf(m_pads) >= 0)) return;
-	if (!m_pads_lent) m_pads_in->removeWidget(m_pads);
-	m_pads_lent = true;
-	to->addWidget(m_pads);
-	m_pads->setVisible(m_pads_shown);
+QStringList snurra_tile::row_names() {
+	return { QStringLiteral("jump"), QStringLiteral("position"), QStringLiteral("pads"), QStringLiteral("level"),
+		 QStringLiteral("speed"), QStringLiteral("keys"), QStringLiteral("eq") };
 }
 
-void snurra_tile::take_hot_cue_pads_back() {
-	if (!m_pads || !m_pads_lent) return;
-	m_pads_lent = false;
-	/* Where they were, in the controls. */
-	m_pads->setParent(m_controls);
-	m_pads_in->insertWidget(m_pads_at, m_pads);
-	m_pads->setVisible(m_pads_shown);
+void snurra_tile::lend_row(const QString &name, QBoxLayout *to) {
+	for (row_t &row : m_rows) {
+		if (row.name != name || !row.widget || !to || (row.lent && to->indexOf(row.widget) >= 0)) continue;
+		/* Shown or hidden as the tile had it, wherever it goes. */
+		const bool shown = !row.widget->isHidden();
+		if (!row.lent) m_strip->removeWidget(row.widget);
+		row.lent = true;
+		to->addWidget(row.widget);
+		row.widget->setVisible(shown);
+	}
+}
+
+void snurra_tile::take_row_back(const QString &name) {
+	for (row_t &row : m_rows) {
+		if (row.name != name || !row.widget || !row.lent) continue;
+		row.lent = false;
+		const bool shown = !row.widget->isHidden();
+		row.widget->setParent(m_controls);
+		/* Where it was: before the first of those after it still here. */
+		int at = m_strip->count();
+		bool after = false;
+		for (QWidget *one : m_order) {
+			if (one == row.widget) after = true;
+			else if (after && one && m_strip->indexOf(one) >= 0) {
+				at = m_strip->indexOf(one);
+				break;
+			}
+		}
+		m_strip->insertWidget(at, row.widget);
+		row.widget->setVisible(shown);
+	}
 }
 
 void snurra_tile::show_hot_cues() {

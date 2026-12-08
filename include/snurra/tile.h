@@ -4,12 +4,14 @@
 #include <QElapsedTimer>
 #include <QImage>
 #include <QPointer>
+#include <QStringList>
 #include <QWidget>
 
 #include <atomic>
 #include <functional>
 #include <memory>
 #include <thread>
+#include <vector>
 
 #include "snurra/beats.h"
 #include "snurra/deck.h"
@@ -243,12 +245,19 @@ public:
 	qint64 hot_cue_us(int index) const { return index >= 0 && index < HOT_CUES ? m_hot_cues[index] : -1; }
 	/* Their pads, a row of eight: a deck's (the deck view sets them). */
 	void set_hot_cue_pads(bool shown);
-	/* Lent to a deck whose layout places them apart from the tile (the
-	 * "pads" part), as a window takes the drawers out: still the tile's,
-	 * shown and hidden by it, and gone with it; given back, they are in
-	 * the controls where they were. */
-	void lend_hot_cue_pads(QBoxLayout *to);
-	void take_hot_cue_pads_back();
+	/*
+	 * Its controls' rows, each of which a deck whose layout places it
+	 * apart from the tile is lent (project.md sec 3f), as a window takes
+	 * the drawers out: still the tile's, shown and hidden by it, and gone
+	 * with it; given back, a row is in the controls where it was. By name,
+	 * in order: "jump" (play, cue, the jumps), "position" (where it is,
+	 * the envelope, the loop), "pads" (hot cues), "level", "speed" (the
+	 * tempo and the beat heard), "keys" (key lock, shift, key sync, sync)
+	 * and "eq".
+	 */
+	static QStringList row_names();
+	void lend_row(const QString &name, QBoxLayout *to);
+	void take_row_back(const QString &name);
 	/* Chapters, a mix's tracklist (source.h): how many, the title of the
 	 * one playing, and mplayer's ! and @ stepping between them. */
 	int chapter_count() const { return int(m_chapters.size()); }
@@ -457,11 +466,17 @@ private:
 	QElapsedTimer m_heard_since;
 	bool m_marked_played = false;
 	void notice_played();
-	QPointer<QWidget> m_pads;   /* a deck's layout may hold them (lend_hot_cue_pads) */
-	QBoxLayout *m_pads_in = nullptr;
-	int m_pads_at = 0;   /* their place there */
-	bool m_pads_lent = false;
-	bool m_pads_shown = false;
+	QPointer<QWidget> m_pads;
+	/* The controls' rows (lend_row), their strip, and its widgets in
+	 * order, for a row given back. */
+	struct row_t {
+		QString name;
+		QPointer<QWidget> widget;
+		bool lent = false;
+	};
+	std::vector<row_t> m_rows;
+	std::vector<QPointer<QWidget>> m_order;
+	QBoxLayout *m_strip = nullptr;
 	QToolButton *m_pad[HOT_CUES] = {};
 	void show_hot_cues();
 	/* A host's name's chapters, read on a thread of their own

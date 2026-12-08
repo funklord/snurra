@@ -3126,14 +3126,15 @@ void embed_test::the_decks_take_a_layout_from_a_designer_file() {
 	QHash<QString, QWidget *> parts;
 	const QStringList every{ "bpm", "key", "tempo", "tile", "time", "title", "tools", "transport" };
 	for (const QString &name : every) parts.insert(name, new QWidget(&scratch));
-	parts.insert(QStringLiteral("pads"), new QWidget(&scratch));
+	for (const QString &row : snurra_tile::row_names()) parts.insert(row, new QWidget(&scratch));
 	for (const QString &builtin : snurra_dj::builtin_layouts()) {
 		QString why;
 		QStringList placed = snurra_layout::placed(snurra_dj::layout_file(builtin), parts, &why, QStringLiteral("decks"));
 		placed.sort();
-		/* The pads apart only in Traktor's: in the others, in the tile. */
+		/* The tile's rows apart only in Traktor's: in the others, in the
+		 * tile. */
 		QStringList expected = every;
-		if (builtin == QLatin1String("traktor")) expected << QStringLiteral("pads");
+		if (builtin == QLatin1String("traktor")) expected << QStringLiteral("pads") << QStringLiteral("jump") << QStringLiteral("position");
 		expected.sort();
 		QVERIFY2(placed == expected, qPrintable(builtin + QStringLiteral(": ") + placed.join(QLatin1Char(',')) + QLatin1Char(' ') + why));
 	}
@@ -3270,6 +3271,16 @@ void embed_test::the_decks_take_a_layout_from_a_designer_file() {
 		dj.choose_layout(QStringLiteral("traktor"));
 		QVERIFY(!held->isAncestorOf(hot));
 		QVERIFY(pads_part->isAncestorOf(hot));
+		/* And its other rows Traktor's places: the jumps at the foot, the
+		 * loop under the tile; the EQ, which it does not, in the tile. */
+		QWidget *jumps = a->findChild<QWidget *>(QStringLiteral("snurra-back"));
+		QWidget *loop = a->findChild<QWidget *>(QStringLiteral("snurra-loop"));
+		QWidget *eq = a->findChild<QWidget *>(QStringLiteral("snurra-eq"));
+		QVERIFY(jumps && loop && eq);
+		QVERIFY(part("jump")->isAncestorOf(jumps) && part("position")->isAncestorOf(loop) && held->isAncestorOf(eq));
+		QTRY_VERIFY(jumps->isVisible() && loop->isVisible());
+		QTRY_VERIFY(top(loop) >= top(tile_part) + tile_part->height() - 1 && top(loop) < top(hot));
+		QTRY_COMPARE(top(jumps) + jumps->height() / 2 > top(transport), true);
 		QTRY_VERIFY(hot->isVisible());
 		QTRY_VERIFY(top(hot) > top(tile_part) + tile_part->height() - 1 && top(hot) < top(transport));
 		/* Loaded again there: the old tile's pads go with it, the new
@@ -3282,6 +3293,12 @@ void embed_test::the_decks_take_a_layout_from_a_designer_file() {
 		dj.choose_layout(QStringLiteral("snurra"));
 		QVERIFY(held->isAncestorOf(hot));
 		QTRY_VERIFY(hot->isVisible());
+		/* Given back in their order: the jumps over the position, the
+		 * position over the pads. */
+		jumps = a->findChild<QWidget *>(QStringLiteral("snurra-back"));
+		loop = a->findChild<QWidget *>(QStringLiteral("snurra-loop"));
+		QVERIFY(held->isAncestorOf(jumps) && held->isAncestorOf(loop));
+		QTRY_VERIFY(top(jumps) < top(loop) && top(loop) < top(hot));
 		dj.choose_layout(QStringLiteral("traktor"));
 		QTRY_VERIFY(transport->isVisible());
 		QTRY_VERIFY2(top(transport) > top(tile_part), qPrintable(QStringLiteral("%1 %2").arg(top(transport)).arg(top(tile_part))));

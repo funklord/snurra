@@ -2213,10 +2213,22 @@ the transport, back in the tile in snurra's again, and a track loaded
 again in Traktor's leaves one row of pads (without the lending it
 fails; without giving them back at unload and deleting them with the
 tile, two rows stay).
-**Not yet, and where it stops:** the tile's other rows -- its waveform,
-transport, loop, level, tempo, keys and EQ -- are one part, the tile,
-which the player's windows share, laid out as rows of a layout rather
-than widgets of their own; Traktor's stripe waveform, its
+**The tile's other rows, parts too (the same day, the holder: "make the
+tile's other rows slots too"):** each row of a tile's controls is a
+widget now, and lent as the pads are: `jump` (play, cue and the jumps),
+`position` (where it is, the envelope, the loop), `level`, `speed` (the
+tempo and the beat heard), `keys` (key lock, shift, key sync, sync) and
+`eq`, besides `pads`. Given back, a row goes in before the first of the
+rows after it still in the tile, so the tile reads as it did whatever
+was lent. Traktor's places the position and loop and the pads under the
+tile, and the jumps beside cue, play and sync at its foot; the EQ stays
+in the tile, Traktor's being on its mixer. The player's windows lay
+their tiles out as before. Tested in the same test: in Traktor's the
+jumps, the loop and the pads in their parts and the EQ in the tile,
+and back in snurra's the rows in their order again (giving a row back
+at the end instead, or lending only the pads, fails it).
+**Not yet, and where it stops:** the waveform and the tile's title row
+stay the tile; Traktor's stripe waveform, its
 FX units, and a browser with a folder tree beside the list, are not
 snurra's yet. Mixxx's default skins arrange as snurra's own does.
 
