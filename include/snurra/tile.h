@@ -265,6 +265,11 @@ public:
 	 * sync) and "eq".
 	 */
 	static QStringList row_names();
+	/* The beat of the one of `tiles` the room hears most -- playing, its
+	 * gain the highest -- as when one fell on the shared clock and how
+	 * long it is heard to be; 0 seconds where none has a grid. What the
+	 * effects over the whole mix keep to (engine.h). */
+	static void leading_beat(const QList<snurra_tile *> &tiles, int64_t &at_us, double &seconds);
 	void lend_row(const QString &name, QBoxLayout *to);
 	void take_row_back(const QString &name);
 	/* Chapters, a mix's tracklist (source.h): how many, the title of the

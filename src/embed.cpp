@@ -2341,26 +2341,10 @@ void snurra_dj_private::name_controls(int deck) {
 }
 
 void snurra_dj_private::leading_beat(int64_t &at_us, double &seconds) const {
-	at_us = 0;
-	seconds = 0;
-	float loudest = 0;
-	for (dj_deck *deck : decks) {
-		snurra_tile *tile = deck->tile;
-		if (!tile || !tile->playing()) continue;
-		const snurra_beat_grid grid = tile->beats();
-		snurra_deck *sound = tile->deck();
-		if (!grid.valid() || grid.rate <= 0 || sound->heard_gain() <= loudest) continue;
-		loudest = sound->heard_gain();
-		const int64_t now = snurra_clock_us();
-		const double rate = std::max(1, sound->rate());
-		const double tempo = std::max(0.25, double(sound->tempo()));
-		/* The grid in the deck's frames, and where the deck is in it. */
-		const double period = double(grid.period) * rate / grid.rate;
-		const double first = double(grid.first) * rate / grid.rate;
-		const double into = (double(sound->position_at(now)) - first) / period;
-		seconds = period / rate / tempo;
-		at_us = now - int64_t(std::llround((into - std::floor(into)) * seconds * 1e6));
-	}
+	QList<snurra_tile *> tiles;
+	for (dj_deck *deck : decks)
+		if (deck->tile) tiles << deck->tile;
+	snurra_tile::leading_beat(tiles, at_us, seconds);
 }
 
 /* A deck's state for a light on the controller: playing, a listener's

@@ -1,5 +1,6 @@
 #include "snurra/node.h"
 #include "snurra/wave_style.h"
+#include "snurra/fx_panel.h"
 #include "snurra/mixer.h"
 
 #include <QCoreApplication>
@@ -1717,8 +1718,11 @@ void snurra_node::show_master(bool open) {
 	if (!m_master_drawer) {
 		m_master_drawer = new QWidget(this);
 		m_master_drawer->setObjectName(QStringLiteral("snurra-master-drawer"));
-		QHBoxLayout *row = new QHBoxLayout(m_master_drawer);
-		row->setContentsMargins(4, 2, 4, 2);
+		QVBoxLayout *rows = new QVBoxLayout(m_master_drawer);
+		rows->setContentsMargins(4, 2, 4, 2);
+		rows->setSpacing(2);
+		QHBoxLayout *row = new QHBoxLayout;
+		rows->addLayout(row);
 		m_master_strip = snurra_master_strip(m_master_drawer, m_engine, true);
 		row->addWidget(m_master_strip.box, 1);
 		QToolButton *apart = new QToolButton(m_master_drawer);
@@ -1733,10 +1737,35 @@ void snurra_node::show_master(bool open) {
 			place_master();
 		});
 		row->addWidget(apart, 0, Qt::AlignTop);
+		/* Effects over all it plays (the holder, 2026-11-25: "maybe
+		 * compressor/limiter, FX etc also ... In the player we mess
+		 * around mostly with the master section"), on the beat of the
+		 * track heard most; a release effect stops the player. */
+		snurra_fx_panel *effects = new snurra_fx_panel(m_master_drawer, tr("master FX"));
+		effects->setObjectName(QStringLiteral("snurra-master-fx"));
+		effects->bind([this](int unit) -> snurra_fx & { return m_engine->master_fx(unit); }, [this] { return m_engine->has_master_fx(); });
+		effects->on_stop = [this] {
+			/* As its own pause: one asked, the group with it. */
+			for (snurra_tile *tile : QList<snurra_tile *>(m_tiles))
+				if (tile->playing()) tile->request_playing(false);
+		};
+		effects->beat_seconds = [this] {
+			double seconds = 0;
+			int64_t at = 0;
+			snurra_tile::leading_beat(m_tiles, at, seconds);
+			return seconds > 0 ? seconds : 0.5;
+		};
+		rows->addWidget(effects);
 		QTimer *look = new QTimer(m_master_drawer);
 		look->setInterval(100);
 		connect(look, &QTimer::timeout, m_master_drawer, [this] {
 			if (m_master_drawer->isVisible()) snurra_master_refresh(m_master_strip, m_engine);
+			/* Closed too: an effect left on goes on. */
+			if (!m_engine->has_master_fx()) return;
+			double seconds = 0;
+			int64_t at = 0;
+			snurra_tile::leading_beat(m_tiles, at, seconds);
+			m_engine->set_master_beat(at, seconds);
 		});
 		look->start();
 	}

@@ -2801,7 +2801,8 @@ void embed_test::the_waveforms_draw_cheaply_and_zoom_out_to_the_set() {
  * separate into windows"): the window's bar has "master", which opens a
  * drawer under the panel, and closes it; its own button puts it in a
  * window of its own, which closed brings it back; a level turned there
- * reaches the engine, read back when it opens again.
+ * reaches the engine, read back when it opens again; and effects over
+ * all the player plays, a release effect stopping it.
  */
 void embed_test::the_players_master_opens_from_its_bar() {
 	snurra_node node;
@@ -2843,6 +2844,30 @@ void embed_test::the_players_master_opens_from_its_bar() {
 	toggle->click();
 	QCOMPARE(level->value(), 50);   /* read back from the engine */
 	level->setValue(100);
+
+	/* Effects over all it plays: none made until one is turned on, then
+	 * its engine's own; a brake ends with the player stopped. */
+	snurra_engine *engine = node.findChild<snurra_engine *>();
+	snurra_tile *tile = node.findChild<snurra_tile *>();
+	QWidget *effects = drawer->findChild<QWidget *>(QStringLiteral("snurra-master-fx"));
+	QVERIFY(engine && tile && effects && effects->isVisible());
+	auto pad = [effects](const QString &said) -> QToolButton * {
+		for (QToolButton *one : effects->findChildren<QToolButton *>())
+			if (one->accessibleName() == said) return one;
+		return nullptr;
+	};
+	QVERIFY(!engine->has_master_fx());
+	QVERIFY(pad(QStringLiteral("Effect on")) && pad(QStringLiteral("Brake")));
+	pad(QStringLiteral("Effect on"))->click();
+	QVERIFY(engine->has_master_fx() && engine->master_fx(0).on());
+	pad(QStringLiteral("Effect on"))->click();
+	QVERIFY(!engine->master_fx(0).on());
+	tile->request_playing(true);
+	QTRY_VERIFY_WITH_TIMEOUT(tile->playing(), 2000);
+	pad(QStringLiteral("Brake"))->click();
+	QVERIFY(engine->master_fx(1).on());
+	QTRY_VERIFY_WITH_TIMEOUT(!tile->playing(), 3000);
+	QTRY_VERIFY_WITH_TIMEOUT(!engine->master_fx(1).on(), 1000);
 }
 
 /*

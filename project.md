@@ -1530,7 +1530,7 @@ the tiles keep the same controls (what the phone's view cuts is still the
 holder's, sec 3f step 3). Tested in `the_mixer_strips_are_each_decks_own`
 (the order, each control reaching its tile, the gain doubling the trim at
 +6 dB, the read-back; with the gain kept off the trim, or the order left
-as made, it fails). Not yet: FX inserts (snurra has no effects), the
+as made, it fails). Effects came on 2026-12-08 (below). Not yet: the
 player's EQ as its master EQ (step 3b), and the tile's panel taken off a
 deck now that the mixer and the head hold its controls. Then the windows
 (4) and the layouts (5). **Step 5a built, the same day: the waveforms'
@@ -1770,8 +1770,7 @@ out it steps 0.197 against 0.027, and fails)
 (`the_filter_sweeps_low_or_high_and_leaves_the_middle_exact`); the
 strip's knob and a controller's turning deck A's, the strip following
 (`a_filter_is_turned_on_the_strip_or_a_controller`; without the
-control, it fails). Not yet: a filter in a player's own panel, and
-other effects. **The mixer owes its height now** (2026-12-07): it
+control, it fails). Not yet: a filter in a player's own panel. **The mixer owes its height now** (2026-12-07): it
 reported a minimum of nothing, to owe no width beside the decks and
 hide on a phone upright, so the deck view could be made 500 px tall
 with the strip's knobs drawn over their labels; it owes its height
@@ -2432,7 +2431,17 @@ high pass climbing from 20 Hz to 2 kHz and noise swelling over four times
 its beats, held there until let go for the drop. Tested beside the rest
 (a click once and not again; a tone an octave up and down by its
 crossings; a bass gone under the noise after four beats). Not built:
-effects in a render to FLAC, or kept with a set.
+effects in a render to FLAC, or kept with a set. **In a player window
+too, the same day:** its master section has the same panel over its own
+engine's master units, on the beat of the track heard most, a release
+effect stopping the player as its pause does -- the holder, 2026-11-25:
+"maybe compressor/limiter, FX etc also ... In the player we mess around
+mostly with the master section". Tested in
+`the_players_master_opens_from_its_bar`. **The holder's to say:** whether a
+render to FLAC, which goes through the window's master level, EQ and
+limiter as they are set, should go through an effect left on there too.
+Best guess: yes for the effect chosen, as the rest of the section; never
+the pads, which are a hand's.
 **Under a hand too (2026-12-10):** the units go round the whole of a
 deck's rendering, so an echo rings on as the record is scratched; at
 first a held deck went round them and its tail was cut off at the
@@ -2752,8 +2761,8 @@ alike.
    to 31 up from 0, 33 to 95 about 64, over 96 down from 128); tested by
    65, 65, 65, 63 on the browser (with the old reading, the choice ran to
    the list's end).
-   **Not yet:** slots other than the decks, their strips and the browser
-   (snurra has no effect units) -- the decks' own are arranged and sided
+   **Not yet:** slots other than the decks, their strips, their effects
+   (`ch_N_fx_on` and the rest, 2026-12-08) and the browser -- the decks' own are arranged and sided
    below -- and HID and Android MIDI. **Learning
    without Alt, 2026-11-21:** a window manager that takes Alt with the
    pointer to move windows -- TDE's and KDE 3's do by default, so the
