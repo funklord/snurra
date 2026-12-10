@@ -68,10 +68,11 @@ void snurra_take_fingers(QWidget *widget, bool on);
 
 /*
  * A list to choose from. For a finger it opens as a menu, its rows as high
- * as one asks: Qt's own list, tapped, opened nothing on Android (6.12, an
- * API 34 emulator, 2026-12-10), where its menus do. Items under a word
- * that cannot be chosen are its group, and the groups come first, then
- * the one chosen's, so that no menu is longer than the screen.
+ * as one asks. Items under a word that cannot be chosen are its group, and
+ * the groups come first, then the one chosen's, so that no menu is longer
+ * than the screen. Qt's own list lost a quick tap besides: the release
+ * came while it was being put up (Android, 6.12; beerssh measured 60 ms of
+ * touch lost and 120 not).
  */
 class snurra_choice : public QComboBox {
 	Q_OBJECT

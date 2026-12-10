@@ -2566,8 +2566,10 @@ recording has it. Each tested by what it does to a signal made for it
 `a_decks_drums_and_parts_are_on_its_panel`); **measured, not listened
 to**. On a phone the drums are a section of their own, the knobs have their
 names on them, and a list opens as menus, its groups first
-(`snurra_choice`): Qt's own list, tapped, opened nothing on the API 34
-emulator, so that Echo was all a finger could have.
+(`snurra_choice`), its rows as high as a finger asks. Qt's own list
+opened nothing on the API 34 emulator under `adb`'s tap, which has no
+length; beerssh has since measured that a list loses a tap of 60 ms and
+not one of 120, so a slower finger would have opened it.
 Each control there takes a finger of its own (`snurra_take_fingers`): Qt
 makes a mouse of the first finger alone, so a roll held left nothing to
 pull the crossfader with. Proved with two fingers on the emulator, the
