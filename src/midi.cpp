@@ -278,6 +278,25 @@ static QString mixxx_control(const QString &group, const QString &key) {
 			{ QStringLiteral("filterLow"), QStringLiteral("eq_low") },
 			{ QStringLiteral("filterMid"), QStringLiteral("eq_mid") },
 			{ QStringLiteral("filterHigh"), QStringLiteral("eq_high") },
+			{ QStringLiteral("filterLowKill"), QStringLiteral("eq_low_kill") },
+			{ QStringLiteral("filterMidKill"), QStringLiteral("eq_mid_kill") },
+			{ QStringLiteral("filterHighKill"), QStringLiteral("eq_high_kill") },
+			/* The knob most left untaken until it was here: 157 of them. */
+			{ QStringLiteral("pregain"), QStringLiteral("gain") },
+			/* Held, the deck a little faster or slower: a beat drawn into
+			 * step by a hand. */
+			{ QStringLiteral("rate_temp_up"), QStringLiteral("bend_up") },
+			{ QStringLiteral("rate_temp_up_small"), QStringLiteral("bend_up") },
+			{ QStringLiteral("rate_temp_down"), QStringLiteral("bend_down") },
+			{ QStringLiteral("rate_temp_down_small"), QStringLiteral("bend_down") },
+			/* snurra's one loop, of four bars: a loop by another length's
+			 * name is left out rather than be the wrong length. */
+			{ QStringLiteral("reloop_exit"), QStringLiteral("loop") },
+			{ QStringLiteral("reloop_toggle"), QStringLiteral("loop") },
+			{ QStringLiteral("beatloop_16_toggle"), QStringLiteral("loop") },
+			{ QStringLiteral("loop_enabled"), QStringLiteral("loop") },
+			{ QStringLiteral("beatjump_16_forward"), QStringLiteral("jump_forward") },
+			{ QStringLiteral("beatjump_16_backward"), QStringLiteral("jump_back") },
 		};
 		QString what = deck.value(key);
 		/* Hot cues, eight: set or go to, and clear. */
@@ -295,11 +314,15 @@ static QString mixxx_control(const QString &group, const QString &key) {
 	if (match.hasMatch()) {
 		const QString band = key == QLatin1String("parameter1") ? QStringLiteral("eq_low")
 		                   : key == QLatin1String("parameter2") ? QStringLiteral("eq_mid")
-		                   : key == QLatin1String("parameter3") ? QStringLiteral("eq_high") : QString();
+		                   : key == QLatin1String("parameter3") ? QStringLiteral("eq_high")
+		                   : key == QLatin1String("button_parameter1") ? QStringLiteral("eq_low_kill")
+		                   : key == QLatin1String("button_parameter2") ? QStringLiteral("eq_mid_kill")
+		                   : key == QLatin1String("button_parameter3") ? QStringLiteral("eq_high_kill") : QString();
 		return band.isEmpty() ? QString() : QStringLiteral("ch_%1_").arg(match.captured(1)) + band;
 	}
 	if ((group == QLatin1String("[Master]") || group == QLatin1String("[Mixer]")) && key == QLatin1String("crossfader"))
 		return QStringLiteral("crossfader");
+	if (group == QLatin1String("[Master]") && key == QLatin1String("volume")) return QStringLiteral("master_level");
 	if (group == QLatin1String("[Recording]") && key == QLatin1String("toggle_recording")) return QStringLiteral("record");
 	if (group == QLatin1String("[Playlist]") || group == QLatin1String("[Library]")) {
 		if (key == QLatin1String("SelectTrackKnob") || key == QLatin1String("MoveVertical")) return QStringLiteral("browse");
@@ -311,7 +334,7 @@ static QString mixxx_control(const QString &group, const QString &key) {
 
 /* A control pressed rather than moved. */
 static bool pressed_control(const QString &control) {
-	for (const char *end : { "_play", "_cue", "_listen", "_sync", "_load", "_key_lock" })
+	for (const char *end : { "_play", "_cue", "_listen", "_sync", "_load", "_key_lock", "_loop", "_kill", "_bend_up", "_bend_down", "_jump_back", "_jump_forward" })
 		if (control.endsWith(QLatin1String(end))) return true;
 	return control == QLatin1String("record") || control == QLatin1String("browse_next") || control == QLatin1String("browse_prev") || control.contains(QLatin1String("_hotcue_"));
 }
@@ -460,7 +483,8 @@ int snurra_bindings::import_mixxx(const QByteArray &xml, QStringList *skipped) {
 		                                                                : c.key);
 		const int message = c.status & 0xf0;
 		if (!control.endsWith(QLatin1String("_play")) && !control.endsWith(QLatin1String("_listen"))
-		    && !control.endsWith(QLatin1String("_key_lock")) && control != QLatin1String("record") && !hot_light.match(control).hasMatch()) {
+		    && !control.endsWith(QLatin1String("_key_lock")) && control != QLatin1String("record") && !control.endsWith(QLatin1String("_loop"))
+		    && !control.endsWith(QLatin1String("_kill")) && !hot_light.match(control).hasMatch()) {
 			skip(c, QStringLiteral("a light snurra has no state for"));
 			continue;
 		}

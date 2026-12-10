@@ -2955,12 +2955,23 @@ on a real controller, where `(absolute, inverted)` in the binding's line
 turns it. Tested in `a_mixxx_mappings_plain_bindings_move_the_decks`
 (with the any-port lookup removed, it fails).
 
-**Open, the holder's:** the plain binding most left untaken is `pregain`,
-a deck's gain knob (157 in the installed mappings; then `headMix`, 60).
-snurra levels each track by its analysis (sec 3a's loudness), so a hand
-gain would sit on top of that trim; whether decks get one is a design
-choice, not the import's to make. Best guess: +-12 dB on the trim,
-centred flat, carried in the tile's state as its EQ is.
+**The rest of a controller's plain controls, 2026-12-10.** `pregain`
+had been the binding most left untaken (157 in the installed mappings),
+open until decks had a gain of their own; they have since 2026-11-24, and
+no controller reached it, nor others on the screen. Now: a channel's gain
+(`ch_N_gain`, +-12 dB, its middle caught), the loop (`ch_N_loop`, from
+`reloop_exit`, `reloop_toggle` and `beatloop_16_toggle`; a loop by
+another length's name stays untaken, since snurra's is four bars), the
+jumps (`ch_N_jump_back`, `_forward`) and the master's level and EQ
+(`master_level`, `master_eq_low` and so on), each learned on its knob or
+button as the others are; and two a mapping alone names, having nothing
+on the screen: an EQ part killed and put back (`ch_N_eq_low_kill`), and a
+bend held (`ch_N_bend_up`, from `rate_temp_up`, in 34 mappings: the deck
+four per cent faster until let go, its tempo as it was). The loop and
+the kills have lights. Still untaken: `headMix` and `headVolume` -- a
+listener hears a deck, not a blend with the room -- loops by other
+lengths, and the flanger's old names. Tested in
+`a_mappings_mixer_and_transport_reach_the_decks`.
 
 **The controller's lights, 2026-11-21:** a mapping's `<outputs>` light
 the buttons with the states snurra has -- a deck playing (`play` and

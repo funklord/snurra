@@ -7,6 +7,7 @@
 #include <QProcess>
 #include <QMessageBox>
 #include <QFileDialog>
+#include <QElapsedTimer>
 #include <QTimer>
 #include <QUuid>
 #include <QHash>
@@ -415,6 +416,10 @@ public:
 	bool jog_touched = false;
 	double jog_hand = 0;
 	QTimer *jog_release = nullptr;
+	/* A bend button held: which way, and how long since the last of it. */
+	QTimer *bending = nullptr;
+	int bend_way = 0;
+	QElapsedTimer bent;
 
 protected:
 	void dragEnterEvent(QDragEnterEvent *event) override {
@@ -660,6 +665,15 @@ public:
 	}
 	void apply(const QString &control, snurra_control_kind kind, const snurra_midi_event &event);
 	void jog(int deck, bool touch, bool off, int step);
+	void bend(int deck, int way);
+	/* The master's knobs, once there are any: learned as a strip's are. */
+	void name_master() {
+		if (!mixer || !mixer->master().box) return;
+		control_widget(mixer->master().level, QStringLiteral("master_level"));
+		control_widget(mixer->master().low, QStringLiteral("master_eq_low"));
+		control_widget(mixer->master().mid, QStringLiteral("master_eq_mid"));
+		control_widget(mixer->master().high, QStringLiteral("master_eq_high"));
+	}
 	double light_value(const QString &control) const;
 	bool unfold(int deck);
 	bool fold();
@@ -2143,6 +2157,7 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 	connect(master, &QToolButton::toggled, this, [this](bool open) {
 		if (!d->engine) d->engine = shared_engine();
 		d->mixer->set_master(d->engine.get());
+		d->name_master();
 		d->mixer->set_master_open(open);
 		d->master_fx_open = open;
 		d->show_master_fx();
@@ -2502,6 +2517,9 @@ void snurra_dj_private::name_controls(int deck) {
 		else if (said == QLatin1String("Cue")) control_widget(widget, slot + QStringLiteral("cue"));
 		else if (said == QLatin1String("Sync")) control_widget(widget, slot + QStringLiteral("sync"));
 		else if (said == QLatin1String("EQ")) control_widget(widget, slot + QStringLiteral("eq"));
+		else if (said == QLatin1String("Loop")) control_widget(widget, slot + QStringLiteral("loop"));
+		else if (said.startsWith(QLatin1String("Back "))) control_widget(widget, slot + QStringLiteral("jump_back"));
+		else if (said.startsWith(QLatin1String("Forward "))) control_widget(widget, slot + QStringLiteral("jump_forward"));
 		else if (said == QLatin1String("Key lock")) control_widget(widget, slot + QStringLiteral("key_lock"));
 		else if (said == QLatin1String("Play") || said == QLatin1String("Pause")) control_widget(widget, slot + QStringLiteral("play"));
 		/* The record itself: a jog wheel, its turn and, learned the same
@@ -2525,6 +2543,7 @@ void snurra_dj_private::name_controls(int deck) {
 		control_widget(strip.high, slot + QStringLiteral("eq_high"));
 		control_widget(strip.mid, slot + QStringLiteral("eq_mid"));
 		control_widget(strip.low, slot + QStringLiteral("eq_low"));
+		control_widget(strip.gain, slot + QStringLiteral("gain"));
 		control_widget(strip.filter, slot + QStringLiteral("filter"));
 		control_widget(strip.fader, slot + QStringLiteral("level"));
 	}
@@ -2537,6 +2556,20 @@ void snurra_dj_private::leading_beat(int64_t &at_us, double &seconds) const {
 	for (dj_deck *deck : decks)
 		if (deck->tile) tiles << deck->tile;
 	snurra_tile::leading_beat(tiles, at_us, seconds);
+}
+
+namespace {
+/* Which part "eq_low", "eq_mid_kill" and the rest are of. */
+int eq_part(const QString &what) {
+	return what.contains(QLatin1String("eq_low")) ? 0 : what.contains(QLatin1String("eq_mid")) ? 1 : 2;
+}
+
+/* An EQ knob's dB, a DJ mixer's: all the way down kills, the middle is
+ * flat, all the way up +6 dB; an encoder half a dB a step. */
+float eq_knob(float now, bool relative, double at, int step) {
+	if (relative) return std::clamp((now <= SNURRA_EQ_KILL ? -24.0f : now) + 0.5f * float(step), -24.0f, 6.0f);
+	return at <= 0.0 ? SNURRA_EQ_KILL : at <= 0.5 ? float(-24.0 * (1 - 2 * at)) : float(12.0 * (at - 0.5));
+}
 }
 
 /* A deck's state for a light on the controller: playing, a listener's
@@ -2555,6 +2588,8 @@ double snurra_dj_private::light_value(const QString &control) const {
 	if (!tile) return 0;
 	if (what == QLatin1String("play")) return tile->playing() ? 1 : 0;
 	if (what == QLatin1String("key_lock")) return tile->key_lock() ? 1 : 0;
+	if (what == QLatin1String("loop")) return tile->looping() ? 1 : 0;
+	if (what.endsWith(QLatin1String("_kill"))) return tile->state().eq.part_db(eq_part(what)) <= SNURRA_EQ_KILL ? 1 : 0;
 	/* A pad lit while its hot cue is set. */
 	if (what.startsWith(QLatin1String("hotcue_")) && !what.endsWith(QLatin1String("_clear")))
 		return tile->hot_cue_us(what.section(QLatin1Char('_'), 1, 1).toInt() - 1) >= 0 ? 1 : 0;
@@ -2625,6 +2660,16 @@ void snurra_dj_private::apply(const QString &control, snurra_control_kind kind, 
 		q->load(deck, media);
 		return;
 	}
+	if (control == QLatin1String("master_level") || control.startsWith(QLatin1String("master_eq_"))) {
+		if (!engine) engine = shared_engine();
+		if (control == QLatin1String("master_level")) {
+			engine->set_master_level(float(std::clamp(relative ? double(engine->master_level()) + step * 0.01 : at, 0.0, 1.0)));
+		} else {
+			const int part = eq_part(control);
+			engine->set_master_eq(part, eq_knob(engine->master_eq(part), relative, at, step));
+		}
+		return;
+	}
 	if (control.startsWith(QLatin1String("master_"))) {
 		if (master_fx) apply_effect(master_fx, control.mid(7), off, relative, at, step);
 		return;
@@ -2674,6 +2719,30 @@ void snurra_dj_private::apply(const QString &control, snurra_control_kind kind, 
 		tile->set_filter(float(std::clamp(from, -1.0, 1.0)));
 		return;
 	}
+	if (what == QLatin1String("gain")) {
+		/* Its middle caught, as the filter's. */
+		const double db = relative ? double(tile->gain_db()) + step * 0.5 : std::abs(at - 0.5) < 1.0 / 127 ? 0.0 : (at * 2 - 1) * 12;
+		tile->set_gain_db(float(db));
+		return;
+	}
+	if (what == QLatin1String("loop") || what.startsWith(QLatin1String("jump_")) || what.endsWith(QLatin1String("_kill"))) {
+		if (off) return;   /* on the press */
+		if (what == QLatin1String("loop")) {
+			tile->set_loop(!tile->looping());
+		} else if (what.startsWith(QLatin1String("jump_"))) {
+			tile->jump(what == QLatin1String("jump_back") ? -1 : 1, false);
+		} else {
+			float db[3] = { tile->state().eq.part_db(0), tile->state().eq.part_db(1), tile->state().eq.part_db(2) };
+			float &part = db[eq_part(what)];
+			part = part <= SNURRA_EQ_KILL ? 0 : SNURRA_EQ_KILL;
+			tile->set_eq(db[0], db[1], db[2]);
+		}
+		return;
+	}
+	if (what == QLatin1String("bend_up") || what == QLatin1String("bend_down")) {
+		bend(deck, off ? 0 : what == QLatin1String("bend_up") ? 1 : -1);
+		return;
+	}
 	if (what == QLatin1String("level")) {
 		tile->set_level(relative ? tile->level() + step : int(std::lround(at * 100)));
 	} else if (what == QLatin1String("tempo")) {
@@ -2681,17 +2750,39 @@ void snurra_dj_private::apply(const QString &control, snurra_control_kind kind, 
 		const double range = snurra_tile::tempo_range();
 		tile->set_tempo(float(relative ? tile->tempo() + step * 0.001 : 1 + (at * 2 - 1) * range));
 	} else if (what.startsWith(QLatin1String("eq_"))) {
-		const int band = what == QLatin1String("eq_low") ? 0 : what == QLatin1String("eq_mid") ? 1 : 2;
+		const int band = eq_part(what);
 		float db[3] = { tile->state().eq.part_db(0), tile->state().eq.part_db(1), tile->state().eq.part_db(2) };
-		if (relative) {
-			db[band] = std::clamp((db[band] <= SNURRA_EQ_KILL ? -24.0f : db[band]) + 0.5f * float(step), -24.0f, 6.0f);
-		} else {
-			/* A DJ mixer's knob: all the way down kills, the middle is
-			 * flat, all the way up +6 dB. */
-			db[band] = at <= 0.0 ? SNURRA_EQ_KILL : at <= 0.5 ? float(-24.0 * (1 - 2 * at)) : float(12.0 * (at - 0.5));
-		}
+		db[band] = eq_knob(db[band], relative, at, step);
 		tile->set_eq(db[0], db[1], db[2]);
 	}
+}
+
+/*
+ * A bend button held (Mixxx's rate_temp): the deck four per cent faster
+ * or slower until it is let go, its tempo as it was -- a hand on the
+ * platter's edge, drawing one beat onto another. Asked of the deck a
+ * fiftieth of a second at a time.
+ */
+void snurra_dj_private::bend(int i, int way) {
+	dj_deck *deck = i >= 0 && i < decks.size() ? decks[i] : nullptr;
+	if (!deck) return;
+	if (!deck->bending) {
+		deck->bending = new QTimer(deck);
+		deck->bending->setInterval(20);
+		deck->bending->setTimerType(Qt::PreciseTimer);
+		QObject::connect(deck->bending, &QTimer::timeout, deck, [deck] {
+			if (!deck->tile || !deck->tile->playing()) return;
+			const double since = double(deck->bent.restart()) / 1000;
+			deck->tile->deck()->bend(int64_t(std::lround(deck->bend_way * 0.04 * std::min(since, 0.2) * deck->tile->deck()->rate())));
+		});
+	}
+	deck->bend_way = way;
+	if (way == 0) {
+		deck->bending->stop();
+		return;
+	}
+	deck->bent.start();
+	deck->bending->start();
 }
 
 /*
@@ -3049,6 +3140,7 @@ bool snurra_dj::take_controllers() {
 	});
 	d->control_widget(d->crossfader, QStringLiteral("crossfader"));
 	d->control_widget(d->record, QStringLiteral("record"));
+	d->name_master();
 	d->name_effects(d->master_fx, QStringLiteral("master_"));
 	d->control_widget(d->browser->list(), QStringLiteral("browse"));
 	for (int i = 0; i < d->decks.size(); ++i) d->name_controls(i);

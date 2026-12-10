@@ -141,6 +141,7 @@ private slots:
 	void a_player_taken_mid_crossfade_goes_on_crossing();
 	void decks_folded_mid_crossfade_do_not_jump_up();
 	void a_player_unfolded_while_it_plays_stays_as_loud();
+	void a_mappings_mixer_and_transport_reach_the_decks();
 	void a_recording_is_what_was_sent_out();
 	void a_recording_survives_what_cuts_it_off();
 	void a_windows_record_button_records_it();
@@ -1874,6 +1875,126 @@ void embed_test::a_mixxx_mappings_plain_bindings_move_the_decks() {
 	QCOMPARE(b->level(), level);
 	send(QStringLiteral("elsewhere"), 2, snurra_midi_event::cc, 7, 0);
 	QCOMPARE(b->level(), 0);
+}
+
+/*
+ * The rest of a DJ controller's plain controls (2026-12-10), each on the
+ * screen before and out of a controller's reach: a channel's gain, its
+ * EQ's kills, the loop, the jumps of bars, a bend held, the master's
+ * level. Bound by a Mixxx mapping's names; the knobs on the screen named
+ * so that they can be learned.
+ */
+void embed_test::a_mappings_mixer_and_transport_reach_the_decks() {
+	auto control = [](const char *group, const char *key, int status, int number) {
+		return QStringLiteral("<control><group>%1</group><key>%2</key><status>%3</status><midino>%4</midino></control>")
+		        .arg(QLatin1String(group), QLatin1String(key)).arg(status).arg(number);
+	};
+	const QString mapping = QStringLiteral("<MixxxControllerPreset schemaVersion=\"1\"><controller id=\"T\"><controls>")
+	                        + control("[Channel1]", "pregain", 0xB0, 10) + control("[Master]", "volume", 0xB0, 11)
+	                        + control("[Channel1]", "filterLowKill", 0x90, 20) + control("[Channel1]", "reloop_exit", 0x90, 21)
+	                        + control("[Channel1]", "beatjump_16_forward", 0x90, 22) + control("[Channel1]", "rate_temp_up", 0x90, 23)
+	                        + control("[Channel1]", "beatloop_4_toggle", 0x90, 24)
+	                        + QStringLiteral("</controls></controller></MixxxControllerPreset>");
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("controllers"));
+	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("controllers")); });
+	{
+		snurra_bindings bindings;
+		QStringList skipped;
+		QCOMPARE(bindings.import_mixxx(mapping.toUtf8(), &skipped), 6);
+		QCOMPARE(skipped.size(), 1);   /* a loop of another length */
+		bindings.save();
+	}
+	QTemporaryDir dir;
+	snurra_media media;
+	media.path = dir.filePath(QStringLiteral("tune.wav"));
+	{
+		QFile file(media.path);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav(60 * 48000));
+	}
+	snurra_dj dj;
+	dj.resize(1400, 900);
+	dj.show();
+	QVERIFY(dj.load(0, media));
+	QVERIFY(dj.take_controllers());
+	snurra_controller *controller = dj.findChild<snurra_controller *>();
+	snurra_tile *a = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChild<snurra_tile *>();
+	QVERIFY(controller && a);
+	QTRY_VERIFY_WITH_TIMEOUT(a->deck()->opened() && a->deck()->length() == 60 * 48000, 5000);
+	qint64 at = snurra_clock_us();
+	auto send = [&](snurra_midi_event::kind_t kind, int number, int value) {
+		snurra_midi_event made;
+		made.port = QStringLiteral("pads");
+		made.kind = kind;
+		made.number = number;
+		made.value = value;
+		made.at_us = (at += 2000000);
+		controller->take(made);
+	};
+	send(snurra_midi_event::cc, 10, 127);
+	QCOMPARE(a->gain_db(), 12.0f);
+	send(snurra_midi_event::cc, 10, 64);
+	QCOMPARE(a->gain_db(), 0.0f);
+	/* A kill, and back. */
+	send(snurra_midi_event::note_on, 20, 127);
+	send(snurra_midi_event::note_off, 20, 0);
+	QCOMPARE(a->state().eq.part_db(0), SNURRA_EQ_KILL);
+	QCOMPARE(a->state().eq.part_db(1), 0.0f);
+	send(snurra_midi_event::note_on, 20, 127);
+	QCOMPARE(a->state().eq.part_db(0), 0.0f);
+	/* The jump is the tile's own step, 10 s where no beat is known. */
+	const int64_t from = a->frame_now();
+	send(snurra_midi_event::note_on, 22, 127);
+	QTRY_VERIFY_WITH_TIMEOUT(std::abs(a->frame_now() - from - 10 * 48000) < 480, 2000);
+	a->set_playing(true);
+	send(snurra_midi_event::note_on, 21, 127);
+	QVERIFY(a->looping());
+	send(snurra_midi_event::note_off, 21, 0);
+	QVERIFY(a->looping());
+	send(snurra_midi_event::note_on, 21, 127);
+	QVERIFY(!a->looping());
+	/* Held for half a second, the deck gains some 20 ms on the clock, and
+	 * nothing more once let go. */
+	QTest::qWait(300);
+	auto ahead = [a](int64_t frame, qint64 us) {
+		const qint64 now = snurra_clock_us();
+		return double(a->deck()->position_at(now) - frame) / 48 - double(now - us) / 1000;
+	};
+	int64_t frame = a->deck()->position_at(at = snurra_clock_us());
+	qint64 since = at;
+	send(snurra_midi_event::note_on, 23, 127);
+	QTest::qWait(500);
+	send(snurra_midi_event::note_off, 23, 0);
+	QTest::qWait(150);
+	const double gained = ahead(frame, since);
+	QTest::qWait(400);
+	const double later = ahead(frame, since);
+	qInfo("half a second's bend: %.1f ms ahead, then %.1f", gained, later);
+	QVERIFY2(gained > 14 && gained < 30, qPrintable(QString::number(gained)));
+	QVERIFY2(std::abs(later - gained) < 2, qPrintable(QString::number(later)));
+	QCOMPARE(a->tempo(), 1.0f);
+	/* The master's level, moved with its section closed and shown when it
+	 * is opened. */
+	send(snurra_midi_event::cc, 11, 0);
+	QToolButton *toggle = dj.findChild<QToolButton *>(QStringLiteral("snurra-master-toggle"));
+	toggle->click();
+	snurra_mixer *mixer = dj.findChild<snurra_mixer *>(QStringLiteral("snurra-mixer"));
+	QTRY_COMPARE_WITH_TIMEOUT(mixer->master().level->value(), 0, 2000);
+	send(snurra_midi_event::cc, 11, 127);
+	QTRY_COMPARE_WITH_TIMEOUT(mixer->master().level->value(), 100, 2000);
+
+	/* Learned as any other: turned by hand where no mapping says. */
+	QDial *gain = mixer->strip_of(0).gain;
+	QTest::mousePress(gain, Qt::LeftButton, Qt::AltModifier, gain->rect().center());
+	for (int value = 10; value <= 120; value += 10) {
+		at = snurra_clock_us() - 2000000;   /* now, as send() counts on */
+		send(snurra_midi_event::cc, 33, value);
+		QTest::qWait(20);
+	}
+	QTest::mouseRelease(gain, Qt::LeftButton, Qt::AltModifier, gain->rect().center());
+	QTest::qWait(50);
+	send(snurra_midi_event::cc, 33, 0);
+	QTRY_COMPARE_WITH_TIMEOUT(a->gain_db(), -12.0f, 2000);
 }
 
 /*
@@ -4698,7 +4819,9 @@ void embed_test::the_decks_waveforms_scroll_stacked_above_them() {
 	QVERIFY(dj.load(0, media));
 	QTRY_COMPARE_WITH_TIMEOUT(waves->columns(0), 400, 5000);
 	QCOMPARE(waves->columns(1), 0);
-	QVERIFY(QFileInfo::exists(qEnvironmentVariable("SNURRA_CACHE") + QStringLiteral("/peaks/") + snurra_kept_key(path, -1) + QStringLiteral("-400b")));
+	/* Kept once it is whole, a moment after its last column is shown. */
+	const QString fine = qEnvironmentVariable("SNURRA_CACHE") + QStringLiteral("/peaks/") + snurra_kept_key(path, -1) + QStringLiteral("-400b");
+	QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(fine), 5000);
 	snurra_deck_waves::deck where, empty;
 	waves->fill(0, where);
 	waves->fill(1, empty);
