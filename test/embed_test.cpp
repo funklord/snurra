@@ -133,6 +133,7 @@ private slots:
 	void a_render_is_what_the_main_output_plays();
 	void the_decks_render_is_what_they_play();
 	void an_echo_rings_on_as_its_deck_takes_another_track();
+	void a_crossfade_by_hand_ends_the_track_it_faded_out();
 	void a_track_heard_is_marked_played_in_the_browser();
 	void the_decks_take_a_layout_from_a_designer_file();
 	void a_filter_is_turned_on_the_strip_or_a_controller();
@@ -3622,6 +3623,143 @@ void embed_test::an_echo_rings_on_as_its_deck_takes_another_track() {
 }
 
 /*
+ * A crossfade by hand on the mixer's channel faders (project.md sec 3f,
+ * step 5; the holder, 2026-12-10: "cut the silent tail"): two tracks
+ * conducted, the second in, the first's fader pulled to nothing before
+ * its end. The first ends there, the crossing that much shorter and the
+ * second where it was; and the set rendered is what the decks played, to
+ * what a fader sampled fifty times a second can say. Handed to a window,
+ * the first plays no further than it was let.
+ */
+void embed_test::a_crossfade_by_hand_ends_the_track_it_faded_out() {
+	QTemporaryDir runtime, dir, captures;
+	qputenv("SNURRA_RUNTIME_DIR", runtime.path().toLocal8Bit());
+	qputenv("SNURRA_OUTPUT", "capture:" + captures.path().toLocal8Bit());
+	auto as_it_was = qScopeGuard([] {
+		qunsetenv("SNURRA_RUNTIME_DIR");
+		qputenv("SNURRA_OUTPUT", "null");
+	});
+	const std::vector<snurra_tile_state> player = two_with_beats(dir.path());
+	QCOMPARE(int(player.size()), 2);
+	const snurra_timeline before = snurra_timeline_from(player, 48000);
+	snurra_dj dj;
+	dj.resize(1400, 900);
+	dj.show();
+	QVERIFY(dj.listen());
+	dj.set_unfold_on_arrival(false);
+	snurra_wire::message offer;
+	offer.type = snurra_wire::OFFER;
+	offer.token = QStringLiteral("by hand");
+	offer.deck = 0;
+	for (snurra_tile_state one : player) {
+		one.sampled_at_us = snurra_clock_us();
+		offer.states << one;
+	}
+	{
+		QLocalSocket giver;
+		giver.connectToServer(dj.socket_path());
+		QVERIFY(giver.waitForConnected(2000));
+		giver.write(snurra_wire::encode(offer));
+		giver.flush();
+		QTest::qWait(100);
+	}
+	QTRY_COMPARE_WITH_TIMEOUT(dj.loaded(0), QStringLiteral("2 tracks"), 3000);
+	QVERIFY(dj.unfold(0));
+	dj.set_crossfader(0);
+	QTest::qWait(300);
+	snurra_tile *a = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChild<snurra_tile *>();
+	QVERIFY(a);
+	QTRY_VERIFY_WITH_TIMEOUT(a->deck()->opened(), 10000);
+	QSlider *fader = nullptr;
+	for (QSlider *slider : dj.findChildren<QSlider *>())
+		if (slider->accessibleName() == QLatin1String("Deck A fader")) fader = slider;
+	QVERIFY(fader && fader->isVisible());
+	a->request_playing(true);
+	/* The second in for 0.8 s, then the first out over some 0.8 s: well
+	 * short of its own end. */
+	const int64_t second_in = before.start(1);
+	QTRY_VERIFY_WITH_TIMEOUT(a->frame_now() > second_in + 48000 * 8 / 10, 10000);
+	for (int level = 95; level >= 0; level -= 5) {
+		fader->setValue(level);
+		QTest::qWait(40);
+	}
+	const int64_t let_go = a->frame_now();
+	dj.set_crossfader(0.6);   /* further to B, after: A was heard at the middle */
+	QVERIFY2(let_go < 6 * 48000 - 12000, qPrintable(QString::number(let_go)));
+	QTest::qWait(200);
+
+	const QString path = dir.filePath(QStringLiteral("hand.flac"));
+	QVERIFY(dj.render_set(path));
+	QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(path) && !dj.findChild<QProgressDialog *>(), 20000);
+	const std::vector<float> made = frames_of(path);
+	QVERIFY(std::abs(int64_t(made.size() / 2) - before.end(1)) <= 2);   /* the second ends where it did */
+	QTest::qWait(int((before.end(1) - let_go) / 48) + 500);
+	const std::vector<float> heard = captured(captures.path());
+	size_t h = 0, m = 0;
+	while (h < heard.size() && std::abs(heard[h]) < 1e-5f) ++h;
+	while (m < made.size() && std::abs(made[m]) < 1e-5f) ++m;
+	QVERIFY(heard.size() - h + 4800 >= made.size() - m);
+	/* By tenths of a second, how loud each track is: its own tone. */
+	double worst = 0, at = 0;
+	for (size_t from = 0; m + from + 9600 < made.size(); from += 9600) {
+		for (const double hz : { 220.0, 311.0 }) {
+			auto level = [from, hz](const std::vector<float> &v, size_t first) {
+				double real = 0, imaginary = 0;
+				for (size_t i = 0; i < 4800; ++i) {
+					const double turn = 2 * M_PI * hz * double(i) / 48000;
+					real += double(v[first + from + 2 * i]) * std::cos(turn);
+					imaginary += double(v[first + from + 2 * i]) * std::sin(turn);
+				}
+				return std::hypot(real, imaginary) / 2400;
+			};
+			const double off = std::abs(level(heard, h) - level(made, m));
+			if (off <= worst) continue;
+			worst = off;
+			at = double(from) / 96000;
+		}
+	}
+	qInfo("let go at %.3f s; a track at worst %.4f apart, at %.1f s", double(let_go) / 48000, worst, at);
+	QVERIFY2(worst < 0.012, qPrintable(QStringLiteral("%1 at %2 s").arg(worst).arg(at)));
+
+	QVERIFY(dj.fold());
+	QTest::qWait(300);
+	snurra_tile *folded = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChild<snurra_tile *>();
+	QVERIFY(folded && folded->state().player.size() == 2);
+	const std::vector<snurra_tile_state> kept = folded->state().player;
+	const int64_t end = snurra_us_to_frames(kept[0].end_us, 48000);
+	QVERIFY2(kept[0].end_us > 0 && std::abs(end - let_go) < 48000 / 10, qPrintable(QStringLiteral("ends at %1, let go at %2").arg(end).arg(let_go)));
+	QVERIFY(kept[1].hand_faded);
+	const snurra_timeline after = snurra_timeline_from(kept, 48000);
+	QVERIFY2(std::abs(after.start(1) - second_in) <= 2, qPrintable(QStringLiteral("%1, was %2").arg(after.start(1)).arg(second_in)));
+	QCOMPARE(after.end(0), end);
+	QVERIFY(after.overlap(0) < before.overlap(0));
+	QVERIFY(kept[0].envelope.size() <= snurra_deck::ENVELOPE_POINTS && kept[1].envelope.size() <= snurra_deck::ENVELOPE_POINTS);
+
+	/* In a window: as long as it was let be, stopping there, and whole
+	 * again when asked. */
+	qputenv("SNURRA_OUTPUT", "null");
+	snurra_node node;
+	node.set_stays_open(true);
+	for (const snurra_tile_state &one : kept) node.add_tile(one);
+	snurra_tile *first = nullptr;
+	for (snurra_tile *tile : node.findChildren<snurra_tile *>())
+		if (tile->column() == 0) first = tile;
+	QVERIFY(first);
+	QTRY_COMPARE_WITH_TIMEOUT(first->deck()->whole_length(), int64_t(6 * 48000), 5000);
+	QCOMPARE(first->length_frames(), end);
+	QTest::qWait(150);
+	QVERIFY(std::abs(first->state().duration_us - kept[0].end_us) <= 21);
+	first->deck()->seek(end - 12000);
+	first->set_playing(true);
+	QTRY_VERIFY_WITH_TIMEOUT(!first->playing(), 2000);
+	QVERIFY2(std::abs(first->frame_now() - end) <= 480, qPrintable(QStringLiteral("%1, not %2").arg(first->frame_now()).arg(end)));
+	node.own_end(first);
+	QCOMPARE(first->length_frames(), int64_t(6 * 48000));
+	QVERIFY(first->state().envelope.isEmpty());
+	for (const snurra_tile_state &one : node.set_states()) QVERIFY(!one.hand_faded && one.end_us < 0);
+}
+
+/*
  * Marks (marks.h; the holder, 2026-12-07: "mark played tracks in the
  * browser -- small mark, we may need other types of marks too"). The
  * store: a kind set, read back, cleared; a name that is neither a file
@@ -4814,6 +4952,19 @@ void embed_test::a_window_follows_the_player_on_the_decks() {
 		}
 		return {};
 	};
+	/* A level set in the window moves the deck's fader; the fader pulled
+	 * on the deck is a ride in the window's envelope, its level kept. */
+	window_tile(first)->set_level(60);
+	QTRY_COMPARE_WITH_TIMEOUT(deck_tile(first)->level(), 60, 2000);
+	QTest::qWait(300);
+	QCOMPARE(told().at(0).level, 60);
+	QVERIFY(told().at(0).envelope.isEmpty());
+	deck_tile(first)->set_level(30);
+	QTRY_VERIFY_WITH_TIMEOUT(!window_tile(first)->state().envelope.isEmpty(), 2000);
+	QVERIFY2(std::abs(window_tile(first)->state().envelope.last().second - 0.5f) < 0.02f,
+	         qPrintable(QString::number(window_tile(first)->state().envelope.last().second)));
+	QCOMPARE(window_tile(first)->level(), 60);
+	deck_tile(first)->set_level(60);
 	window_tile(QStringLiteral("tone:330"))->set_overlap_us(3000000);
 	QTRY_VERIFY_WITH_TIMEOUT(told().size() == 3 && told().at(1).overlap_us == 3000000, 3000);
 	QCOMPARE(window_tile(QStringLiteral("tone:330"))->state().overlap_us, qint64(3000000));

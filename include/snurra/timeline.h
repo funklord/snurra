@@ -10,6 +10,7 @@
 
 #include "snurra/beats.h"
 #include "snurra/fx.h"
+#include "snurra/ride.h"
 
 /*
  * A player's timeline as data (project.md sec 3f): tracks, each placed
@@ -131,7 +132,8 @@ std::unique_ptr<snurra_source> snurra_open_timeline(const std::vector<snurra_til
 struct snurra_desk {
 	struct track_t {
 		int channel = 0;     /* the deck it plays on */
-		float gain = 1;      /* its gain knob's and its side of the crossfader */
+		float gain = 1;      /* its gain knob's, and its side of the crossfader */
+		snurra_ride crossfader;   /* or that side as it was moved while the track played */
 		float filter = 0;    /* snurra_deck::set_filter */
 	};
 	std::vector<track_t> tracks;               /* in timeline order; none, all as they are */

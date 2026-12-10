@@ -29,6 +29,7 @@
 #include "snurra/beats.h"
 #include "snurra/deck.h"
 #include "snurra/timeline.h"
+#include "snurra/ride.h"
 #include "snurra/render.h"
 #include "snurra/tile_state.h"
 #include "snurra/fingerprint.h"
@@ -127,6 +128,7 @@ private slots:
 	void channels_are_seated_so_none_overlaps();
 	void a_player_sounds_as_its_tiles();
 	void a_set_renders_to_flac_as_it_plays();
+	void a_ride_is_the_last_hand_on_the_fader();
 	void a_nested_tracks_eq_is_the_decks();
 	void a_players_waveform_is_its_mix();
 	void a_players_tracks_are_analysed_in_its_tile();
@@ -344,6 +346,53 @@ void beats_test::channels_are_seated_so_none_overlaps() {
 	seated = both.seat();
 	QCOMPARE(seated.channel[1], 0);
 	QCOMPARE(seated.conflicts, std::vector<int>{ 1 });
+}
+
+/*
+ * A fader's moves over a track (ride.h): held between them, and a part
+ * played again the hand's again from there, a step and not a slope from
+ * what was before. Written into a track: over its envelope, the level
+ * raised for what goes over it, and a long ride in the points a deck has.
+ */
+void beats_test::a_ride_is_the_last_hand_on_the_fader() {
+	snurra_ride ride;
+	QVERIFY(ride.empty() && !ride.played());
+	for (int64_t frame = 0; frame <= 100000; frame += 1000) ride.at(frame, frame < 50000 ? 1.0 : 0.0);
+	int64_t silent = -1;
+	QVERIFY(ride.silent_from(silent));
+	QCOMPARE(silent, int64_t(50000));
+	QCOMPARE(ride.gain_at(49000), 1.0);
+	QCOMPARE(ride.gain_at(200000), 0.0);
+	/* Back to 20000, the fader at a half this time. */
+	ride.at(20000, 0.5);
+	ride.at(30000, 0.5);
+	QVERIFY(!ride.silent_from(silent));
+	QCOMPARE(ride.gain_at(19000), 1.0);
+	QCOMPARE(ride.gain_at(20000), 0.5);
+	QCOMPARE(ride.gain_at(60000), 0.5);
+
+	snurra_tile_state track;
+	track.level = 50;
+	track.envelope << qMakePair(qint64(0), 1.0f) << qMakePair(qint64(1000000), 0.5f);
+	snurra_shape_level(track, [](double frame) { return frame < 24000 ? 1.0 : 1.5; }, { 0, 23999, 24000 }, RATE);
+	QCOMPARE(track.level, 57);   /* at its most 0.75 of 1.5 times 50 */
+	auto heard = [&track](double us) {
+		const auto &points = track.envelope;
+		if (us >= double(points.last().first)) return track.level * double(points.last().second);
+		int i = 0;
+		while (double(points.at(i + 1).first) <= us) ++i;
+		const double t = (us - double(points.at(i).first)) / double(points.at(i + 1).first - points.at(i).first);
+		return track.level * (points.at(i).second + (points.at(i + 1).second - points.at(i).second) * t);
+	};
+	QVERIFY2(std::abs(heard(250000) - 50 * 0.875) < 0.2, qPrintable(QString::number(heard(250000))));
+	QVERIFY2(std::abs(heard(750000) - 75 * 0.625) < 0.2, qPrintable(QString::number(heard(750000))));
+	QVERIFY2(std::abs(heard(2000000) - 37.5) < 0.2, qPrintable(QString::number(heard(2000000))));
+
+	snurra_ride shaken;
+	for (int64_t i = 0; i < 2000; ++i) shaken.at(i * 960, 0.5 + 0.5 * std::sin(double(i) * 0.01));
+	snurra_tile_state plain;
+	snurra_shape_level(plain, [&shaken](double frame) { return shaken.gain_at(frame); }, shaken.frames(), RATE);
+	QVERIFY(plain.envelope.size() > 4 && plain.envelope.size() <= snurra_deck::ENVELOPE_POINTS);
 }
 
 /*

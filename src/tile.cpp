@@ -398,6 +398,14 @@ public:
 		update();
 	}
 
+	/* Of all that was read, the share this is: the rest is past its end. */
+	void set_share(double share) {
+		if (share == m_share) return;
+		m_share = share;
+		m_drawn_size = QSize();
+		update();
+	}
+
 	void set_fraction(double fraction) {
 		if (qAbs(fraction - m_fraction) * width() < 0.5) return;   /* no repaint for no pixel */
 		m_fraction = fraction;
@@ -839,6 +847,7 @@ private:
 	QPointF m_press_at;
 	QString m_name;
 	double m_shift_x = 0;      /* where it began, in pixels */
+	double m_share = 1;
 	double m_fade_in = 0;    /* fractions of the track; 0: none */
 	double m_fade_out = 0;
 	bool m_editing = false;
@@ -883,7 +892,7 @@ void snurra_waveform::draw_whole() {
 	const float scale = 1.0f / qMax(m_loudest, 1e-3f);
 	const int w = qMax(1, at.width());
 	const int h = at.height();
-	const int columns = int(m_peaks.size());
+	const int columns = std::clamp(int(std::lround(double(m_peaks.size()) * m_share)), 1, int(m_peaks.size()));
 	QPainter ahead(&m_ahead_drawn), played(&m_played_drawn);
 	for (int x = 0; x < w; ++x) {
 		snurra_peak peak;
@@ -2243,6 +2252,7 @@ snurra_deck::start_t snurra_tile::start_for(const snurra_tile_state &state, int 
 	start.playing = state.playing;
 	start.level = float(state.level) / 100;
 	start.audio_track = state.audio_track;
+	start.end_frame = state.end_us > 0 ? snurra_us_to_frames(state.end_us, rate) : 0;
 	if (!state.player.empty()) {
 		const std::vector<snurra_tile_state> player = state.player;
 		start.open = [player](int rate, std::function<bool()> interrupted) {
@@ -2674,6 +2684,18 @@ void snurra_tile::set_overlap_us(qint64 us) {
 	emit timing_changed(this);
 }
 
+void snurra_tile::set_hand_faded(bool faded) {
+	m_state.hand_faded = faded;
+	emit timing_changed(this);
+}
+
+void snurra_tile::set_end_us(qint64 us) {
+	m_state.end_us = us < 0 ? -1 : us;
+	m_deck->set_end(us < 0 ? 0 : us_to_frames(us, m_deck->rate()));
+	tick();
+	emit timing_changed(this);
+}
+
 void snurra_tile::set_lane_start_us(qint64 us) {
 	m_state.lane_start_us = qMax<qint64>(0, us);
 	emit timing_changed(this);
@@ -2976,6 +2998,8 @@ void snurra_tile::tick() {
 		show_hot_cues();
 		set_beats(m_grid);
 	}
+	/* Ended early, as much of the waveform as it plays. */
+	m_waveform->set_share(length > 0 ? double(length) / double(m_deck->whole_length()) : 1);
 	/* The chapter playing, said after the name: a mix's track. */
 	if (!m_chapters.empty()) {
 		const int now = chapter_at(frames_to_us(frame_now(), m_deck->rate()));

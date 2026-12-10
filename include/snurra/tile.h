@@ -228,6 +228,10 @@ public:
 	/* Where it comes in on a train, as the crossing with the tile before
 	 * it, in microseconds; -1 the train's own (tile_state.h). */
 	void set_overlap_us(qint64 us);
+	/* Whether a hand crossed the one before into it, and where this one
+	 * ends before its track does, -1 with it (tile_state.h). */
+	void set_hand_faded(bool faded);
+	void set_end_us(qint64 us);
 
 	/* The cue (a CDJ's, Traktor's): paused, it is set where the track
 	 * stands; playing, the track goes back to it and stops. */

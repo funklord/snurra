@@ -100,6 +100,7 @@ public:
 		bool held = false;             /* silent until a fade brings it in */
 		bool anchored = false;         /* in step with the anchor's clock: a handover's taker */
 		int64_t lead_us = 0;           /* how far ahead the first block is needed */
+		int64_t end_frame = 0;         /* where it ends, before its source does; 0 with it */
 		int audio_track = -1;          /* the sound track to open on; -1 the file's choice */
 		/* Seconds of what was played kept to read back -- a scratch's way
 		 * backwards (project.md sec 3f, c3) -- 0 for none: a deck that is
@@ -280,7 +281,14 @@ public:
 	 * handover passes the pair on as it is, since any other moment would be
 	 * rounded to a frame once here and again by the taker. */
 	void last_rendered(int64_t &frame, int64_t &us, int64_t &advanced) const;
-	int64_t length() const { return m_length.load(std::memory_order_relaxed); }
+	/* Its frames: the source's, or up to where it is to end before that. */
+	int64_t length() const {
+		const int64_t whole = whole_length(), end = m_end.load(std::memory_order_relaxed);
+		return end > 0 && whole > end ? end : whole;
+	}
+	int64_t whole_length() const { return m_length.load(std::memory_order_relaxed); }
+	/* To end at `frame`, as its source's end would; 0, with the source. */
+	void set_end(int64_t frame) { m_end.store(std::max<int64_t>(0, frame), std::memory_order_relaxed); }
 	int rate() const { return m_rate; }
 
 	/* Playing in step with its anchor (or never anchored). */
@@ -436,6 +444,7 @@ private:
 
 	/* From the reader. */
 	std::atomic<int64_t> m_length{ 0 };
+	std::atomic<int64_t> m_end{ 0 };   /* asked: where it ends; 0 with its source */
 	std::atomic<int64_t> m_ended_generation{ -1 };
 	uint64_t m_reader_generation = 0;   /* the reader's own */
 

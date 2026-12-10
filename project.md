@@ -193,17 +193,18 @@ and everything above it knows nothing of SFTP or fuzznet.
   the file has several. And the first 10 ms eased in a level and an
   effect that had long been there.
   **From the decks**, what each deck does to its track besides
-  (`snurra_desk`, timeline.h): its side of the crossfader and its effect,
-  for every track of that channel; its gain knob and filter for the track
-  it holds, since the next one loads without them. So a crossfader left
-  to one side is heard in the file as it is in the room. Held by
+  (`snurra_desk`, timeline.h): its effect, for every track of that
+  channel; its side of the crossfader, as it moved while a track played
+  and as it stands for one not yet played; its gain knob and filter for
+  the track it holds, since the next one loads without them. Held by
   `the_decks_render_is_what_they_play`. With each part taken out in turn,
   its test fails. Two faults of the effects came out with it: an echo let
   go was cut short where its repeats were more than half a second apart,
   and a deck's echo stopped dead as the deck took its next track; it
   rings on now. **What no render can hold** is what a hand does while the
   set plays and nothing writes down: pads, scratches, a loop, the
-  crossfader moved. That takes a recording of the main output, not built.
+  filter swept. That takes a recording of the main output, not built: **the
+  holder's to say** whether they want one beside the render.
 
 - ~~The decoding and output backend.~~ **Settled 2026-11-12 by building
   it:** FFmpeg's libraries decode into snurra's own engine (sec 3a, 4),
@@ -2673,7 +2674,8 @@ alike.
    sees what it takes over from; tested mid-crossfade in the unfold test
    (B's meter part of the way in, A's part of the way out; with the gain
    never published, it fails). (A hand on the crossfader is not
-   recorded: the crossfader is the hand's, never automated, above.)
+   recorded in the player: the crossfader is the hand's, never automated,
+   above. A render from the decks has it as it moved, sec 3.)
 5. Moves on the decks written back into the train. **First part built
    2026-11-20**: a fader ridden on a conducted deck -- held, moved, let
    go -- is recorded against the track's own frames (a point each 50 ms
@@ -2684,17 +2686,28 @@ alike.
    gains heard (the ride's level over the level found). Tested in
    `a_fader_ridden_is_written_into_the_track` (a fader pulled from 100 to
    50 while playing: the envelope ends its ride at half, then 1 as it
-   was, the fader back at 100; not written, it fails). **Not yet:** a
-   crossfade done by hand on the channel faders becoming the overlap.
-   What is written already (2026-11-21 reading): the incoming track's
-   start, when the hand starts it (`start_now`), and both faders' rides
-   in the envelopes. What is not: an outgoing track faded to nothing
-   before its end keeps its silent tail, so the overlap stays as long as
-   the track. Whether that tail is cut -- the track's end moved to where
-   the hand let it fall silent, shortening the overlap -- or kept as the
-   envelope's silence is the holder's: one edits the track, the other
-   only its level. Best guess: cut, since a train's overlap is what the
-   person hears crossing.
+   was, the fader back at 100; not written, it fails). **A
+   crossfade by hand on the channel faders becomes the overlap
+   (settled by the holder 2026-12-10, "cut the silent tail", and built
+   the same day).** An outgoing track whose fader is pulled to nothing
+   while the next one sounds ends there (`end_us`, tile_state.h): the
+   overlap runs from where the next came in to where the hand let this
+   one fall silent, the rest of the set where it was. Their gains over it
+   are what was heard, automation and hand together, in both envelopes,
+   and the train does not fade them over again (`hand_faded`). Only where
+   the train can say it, at most half of either track; else the silence
+   stays in the envelope. A deck ends at `end_us` as at its source's end,
+   and the waveform shows as much as it plays; in a window the track's
+   right-click menu has "Play it to its own end". **The mixer's faders
+   and a controller's were not kept at all before**, only the tile's own
+   slider, which hides where the mixer shows: each is noted now as the
+   track plays (ride.h), stays where the hand left it, and is written in
+   when the track leaves its deck, the player is folded or the set is
+   rendered. Tested in `a_crossfade_by_hand_ends_the_track_it_faded_out`
+   (the render's loudness within 0.005 of what was captured, each tenth
+   of a second) and `a_ride_is_the_last_hand_on_the_fader`; each part
+   taken out, its test fails. Known: the tile's own slider, held, is out
+   of the automation, which the cut then counts in all the same.
    **A deck started by hand, 2026-11-20** (`snurra_dj::start_now`;
    Shift with a cued deck's play): the track cued there comes in now
    from its start, and where it follows another and the train can say

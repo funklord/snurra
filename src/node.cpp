@@ -1163,10 +1163,13 @@ void snurra_node::run_trains() {
 		if (start - now > LEAD_US || start < now) continue;
 		const qint64 fade_us = snurra_frames_to_us(overlap, rate);
 		next->deck()->start_at(0, start);
-		next->deck()->fade(start, fade_us, 0, 1, true);
+		/* Not where a hand crossed them, which both envelopes hold. */
+		const bool faded = !next->state().hand_faded;
+		if (faded) next->deck()->fade(start, fade_us, 0, 1, true);
+		else next->deck()->fade(0, 0, 1, 1);
 		next->set_playing(true);
 		next->set_controls(true);
-		deck->fade(start, fade_us, 1, 0, true);
+		if (faded) deck->fade(start, fade_us, 1, 0, true);
 		m_following.insert(tile, following{ next, start });
 	}
 	show_crossfades();
@@ -1200,8 +1203,8 @@ void snurra_node::show_crossfades() {
 				tile->set_crossfade(0, 0);
 				continue;
 			}
-			const double in = i > 0 ? double(overlap(tiles.at(i - 1), tile)) / length : 0;
-			const double out = i + 1 < tiles.size() ? double(overlap(tile, tiles.at(i + 1))) / length : 0;
+			const double in = i > 0 && !tile->state().hand_faded ? double(overlap(tiles.at(i - 1), tile)) / length : 0;
+			const double out = i + 1 < tiles.size() && !tiles.at(i + 1)->state().hand_faded ? double(overlap(tile, tiles.at(i + 1))) / length : 0;
 			tile->set_crossfade(in, out);
 		}
 	}
@@ -1820,6 +1823,20 @@ void snurra_node::render_set(const QString &to) {
 	                    QFileInfo(m_tiles.first()->title()).completeBaseName(), desk, to);
 }
 
+/* A track a hand faded out early, to its own end again: its crossing with
+ * the next the train's own, and the ride that made it gone with it. */
+void snurra_node::own_end(snurra_tile *tile) {
+	const QList<snurra_tile *> tiles = lane(tile->row());
+	const int at = int(tiles.indexOf(tile));
+	snurra_tile *next = at >= 0 && at + 1 < tiles.size() ? tiles.at(at + 1) : nullptr;
+	tile->set_envelope({});
+	tile->set_end_us(-1);
+	if (!next || !next->state().hand_faded) return;
+	next->set_envelope({});
+	next->set_hand_faded(false);
+	next->set_overlap_us(-1);
+}
+
 void snurra_node::open_decks() {
 	/* A window following the decks' player holds no tracks of its own to
 	 * give: the decks hold them (follow). */
@@ -1963,6 +1980,14 @@ void snurra_node::followed(const snurra_wire::message &m) {
 				tile->set_overlap_us(now.overlap_us);
 				timing = true;
 			}
+			if (now.hand_faded != was.hand_faded) {
+				tile->set_hand_faded(now.hand_faded);
+				timing = true;
+			}
+			if (now.end_us != was.end_us) {
+				tile->set_end_us(now.end_us);
+				timing = true;
+			}
 			if (now.offset_us != was.offset_us) {
 				tile->set_offset_us(now.offset_us);
 				timing = true;
@@ -2038,6 +2063,14 @@ void snurra_node::contextMenuEvent(QContextMenuEvent *event) {
 			const QPoint beside = frameGeometry().topRight() + QPoint(fontMetrics().height(), 0);
 			connect(out, &QAction::triggered, this, [this, over, beside] {
 				if (over && m_tiles.size() > 1) release(int(m_tiles.indexOf(over)), can_place_windows() ? beside : QPoint());
+			});
+		}
+		/* Ended where a hand faded it out on the decks: taken back here. */
+		if (over->state().end_us >= 0) {
+			QAction *whole = menu.addAction(tr("Play it to its own end"));
+			whole->setObjectName(QStringLiteral("snurra-own-end"));
+			connect(whole, &QAction::triggered, this, [this, over] {
+				if (over) own_end(over);
 			});
 		}
 		menu.addSeparator();
@@ -2556,6 +2589,8 @@ void snurra_node::replace_tile(snurra_tile *tile, const QString &file) {
 	state.position_us = 0;
 	state.sampled_at_us = snurra_clock_us();
 	state.envelope.clear();
+	state.end_us = -1;
+	state.hand_faded = false;
 	state.offset_us = 0;
 	state.tempo = 1;
 	state.audio_track = -1;

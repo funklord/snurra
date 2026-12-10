@@ -18,6 +18,7 @@ snurra_deck::snurra_deck(const start_t &start)
       }) {
 	for (int i = 0; i < BLOCKS; ++i) m_free.push(&m_blocks[i]);
 	m_eq.make(m_rate, snurra_eq::THREE);
+	set_end(start.end_frame);
 	if (start.history_seconds > 0) m_history.assign(size_t(2 * std::max(1.0, start.history_seconds * m_rate)), 0.0f);
 
 	/*
@@ -847,6 +848,7 @@ void snurra_deck::render_dry(float *out, int frames, int64_t present_us) {
 	const int64_t first = m_speed ? int64_t(std::floor(m_stretch.position())) : m_position;
 	int64_t advanced = 0;
 	float last_gain = 0;
+	const int64_t end = m_end.load(std::memory_order_relaxed);
 	for (int i = 0; i < frames; ++i) {
 		if (m_slew < target) m_slew = std::min(target, m_slew + step);
 		else if (m_slew > target) m_slew = std::max(target, m_slew - step);
@@ -858,6 +860,11 @@ void snurra_deck::render_dry(float *out, int frames, int64_t present_us) {
 		if (m_pending && present_us + (int64_t(2 * i + 1) * 1000000) / (2 * m_rate) > m_pending_us)
 			switch_to_pending(present_us + int64_t(i) * 1000000 / m_rate, i);
 		const int64_t heard = m_speed ? int64_t(std::floor(m_stretch.position())) : m_position;
+		if (end > 0 && heard >= end) {
+			m_finished.store(true, std::memory_order_relaxed);
+			if (!playing) m_slew = 0;
+			break;
+		}
 		/* A bend's share of this frame: a tenth at most, the last exact. */
 		const double bent = m_speed ? std::clamp(m_bend_left, -0.1, 0.1) : 0.0;
 		/* Key lock holds the pitch where the tempo is moved; at the

@@ -38,7 +38,7 @@ snurra_timeline timeline_of(const std::vector<const snurra_tile_state *> &order,
 	for (size_t i = 0; i < order.size(); ++i) {
 		const snurra_tile_state &state = *order[i];
 		snurra_timeline_track track;
-		track.length = snurra_us_to_frames(state.duration_us, rate);
+		track.length = snurra_us_to_frames(state.end_us > 0 ? std::min(state.end_us, state.duration_us) : state.duration_us, rate);
 		track.tempo = std::clamp(double(state.tempo), 0.25, 4.0);
 		track.offset = snurra_us_to_frames(state.offset_us, rate);
 		/* Its beat, where it has been analysed: a window's trains cross on
@@ -72,6 +72,7 @@ struct part {
 	snurra_eq eq_asked;           /* its bands, as its deck would have them */
 	double corner = 0;            /* its deck's filter: Hz, 0 none; and which way */
 	bool high_pass = false;
+	snurra_ride crossfader;       /* as it was moved under the track */
 	size_t channel = 0;           /* whose effect it goes through */
 };
 
@@ -140,6 +141,7 @@ public:
 			if (i < desk.tracks.size()) {
 				const snurra_desk::track_t &on = desk.tracks[i];
 				made.level *= on.gain;
+				made.crossfader = on.crossfader;
 				made.corner = snurra_deck::filter_corner(on.filter);
 				made.high_pass = on.filter > 0;
 				made.channel = size_t(std::max(0, on.channel));
@@ -151,8 +153,10 @@ public:
 			m_starts.push_back(m_timeline.start(int(i)));
 			m_ends.push_back(m_timeline.end(int(i)));
 			const int before = m_timeline.tracks[i].follows;
-			m_in.push_back(before >= 0 ? m_timeline.overlap(before) : 0);
-			m_out.push_back(m_timeline.overlap(int(i)));
+			/* A crossing a hand made is in both envelopes already. */
+			const int after = m_timeline.follower(int(i));
+			m_in.push_back(before >= 0 && !order[i]->hand_faded ? m_timeline.overlap(before) : 0);
+			m_out.push_back(after >= 0 && !order[size_t(after)]->hand_faded ? m_timeline.overlap(int(i)) : 0);
 			m_length = std::max(m_length, m_ends.back());
 		}
 		for (const snurra_fx_settings &asked : desk.effects) m_channels.push_back(effect_of(asked));
@@ -308,6 +312,7 @@ private:
 			/* As a deck: its level, its envelope at the frame heard, and a
 			 * train's crossfades on a quarter circle (snurra_deck::fade). */
 			double gain = one.level * one.trim * envelope_gain(one.envelope, heard.segment, frame);
+			if (!one.crossfader.empty()) gain *= one.crossfader.gain_at(frame);
 			const double into = double(time - m_starts[i]);
 			if (fade_in > 0 && into < fade_in) gain *= std::sin(into / fade_in * M_PI_2);
 			const double left_of = double(m_ends[i] - time);

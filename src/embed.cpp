@@ -39,6 +39,7 @@
 #include "snurra/beats.h"
 #include "snurra/clock.h"
 #include "snurra/render.h"
+#include "snurra/ride.h"
 #include "snurra/layout.h"
 #include "snurra/deck.h"
 #include "snurra/engine.h"
@@ -574,6 +575,13 @@ public:
 			std::vector<std::pair<int64_t, float>> points;
 		};
 		std::vector<ride_t> rides;
+		/* By track: its fader as the hands had it while it played -- the
+		 * mixer's, a controller's -- kept beside the automation, and
+		 * written into the track when it leaves its deck (write_ride). */
+		std::vector<snurra_ride> ridden;
+		/* And the crossfader over it, which is the hand's alone and no
+		 * track's: for a render (desk_now). */
+		std::vector<snurra_ride> crossed;
 		QTimer *timer = nullptr;
 	};
 	std::unique_ptr<score_t> score;
@@ -655,6 +663,8 @@ public:
 	bool fold();
 	std::vector<snurra_tile_state> set_now() const;
 	snurra_desk desk_now() const;
+	double fader_over_level(int deck) const;
+	bool write_ride(int track, std::vector<snurra_tile_state> &states) const;
 	void to_window(int deck, const QPoint &at);
 	void end_score();
 	int64_t score_time(qint64 us) const;
@@ -1220,6 +1230,8 @@ bool snurra_dj_private::unfold(int deck) {
 	const int rate = engine->rate();
 	auto made = std::make_unique<score_t>();
 	made->timeline = snurra_timeline_from(outer.player, rate, &made->states);
+	made->ridden.resize(made->states.size());
+	made->crossed.resize(made->states.size());
 	const snurra_timeline::seating seated = made->timeline.seat();
 	if (seated.channels > 4) return false;
 	if (seated.channels > decks.size()) q->set_deck_count(4);
@@ -1230,8 +1242,9 @@ bool snurra_dj_private::unfold(int deck) {
 		made->start.push_back(made->timeline.start(int(i)));
 		made->end.push_back(made->timeline.end(int(i)));
 		const int before = made->timeline.tracks[i].follows;
-		made->in.push_back(before >= 0 ? made->timeline.overlap(before) : 0);
-		made->out.push_back(made->timeline.overlap(int(i)));
+		const int after = made->timeline.follower(int(i));
+		made->in.push_back(before >= 0 && !made->states[i].hand_faded ? made->timeline.overlap(before) : 0);
+		made->out.push_back(after >= 0 && !made->states[size_t(after)].hand_faded ? made->timeline.overlap(int(i)) : 0);
 	}
 	made->started.assign(tracks, false);
 	made->stage.assign(tracks, -1);
@@ -1289,7 +1302,76 @@ std::vector<snurra_tile_state> snurra_dj_private::set_now() const {
 		kept.key_lock = held.key_lock;
 		kept.key_shift = held.key_shift;
 	}
+	for (int track : score->on_deck)
+		if (track >= 0) write_ride(track, now);
 	return now;
+}
+
+/* A conducted deck's fader over its track's own level: 1 untouched. */
+double snurra_dj_private::fader_over_level(int deck) const {
+	const int track = score->on_deck[size_t(deck)];
+	return double(decks[deck]->tile->level()) / std::max(1, score->states[size_t(track)].level);
+}
+
+/*
+ * What the hands did with `track`'s fader, into `states` (sec 3f, step
+ * 5), so the set holds what was heard: a render of it, or the player
+ * folded. A fader pulled to nothing while the next track sounded ends the
+ * track there (the holder, 2026-12-10: "cut the silent tail"): the two
+ * overlap from where the next came in to where the hand let this one fall
+ * silent. Their gains over it are then both envelopes' -- the automation's
+ * as it was heard, under the hand -- and the train fades them no more
+ * (hand_faded). Only where the train can say it, at most half of either;
+ * else the silence stays in the envelope. True where it was cut.
+ */
+bool snurra_dj_private::write_ride(int track, std::vector<snurra_tile_state> &states) const {
+	const size_t i = size_t(track);
+	const int rate = engine->rate();
+	snurra_ride ride = score->ridden[i];
+	const int deck = score->channel[i];
+	/* From here on, the fader as it stands. */
+	if (deck < decks.size() && decks[deck]->tile && score->on_deck[size_t(deck)] == track && !score->held[size_t(deck)])
+		ride.at(decks[deck]->tile->frame_now(), fader_over_level(deck));
+	if (ride.empty()) return false;
+	const snurra_timeline_track &one = score->timeline.tracks[i];
+	const int next = score->timeline.follower(track);
+	int64_t silent = 0;
+	if (next >= 0 && score->started[size_t(next)] && !states[size_t(next)].hand_faded && ride.silent_from(silent)) {
+		const size_t n = size_t(next);
+		const double tempo = one.tempo;
+		snurra_timeline_track cut = one;
+		cut.length = silent - one.offset;
+		const int64_t length = cut.length > 0 ? snurra_timeline::length_out(cut) : 0;
+		const int64_t came_in = score->start[n] - score->start[i];
+		const int64_t crossing = length - came_in;
+		const int64_t room = std::min(length / 2, snurra_timeline::length_out(score->timeline.tracks[n]) / 2);
+		if (came_in > 0 && crossing > 0 && crossing <= room) {
+			constexpr int STEPS = 24;   /* along a quarter circle, to a two-thousandth */
+			const double out = double(score->out[i]);
+			const double out_from = double(score->end[i] - score->start[i]) - out;
+			std::vector<int64_t> frames = ride.frames();
+			for (int k = 0; k <= STEPS; ++k)
+				frames.push_back(one.offset + std::llround((double(came_in) + double(crossing) * k / STEPS) * tempo));
+			frames.erase(std::remove_if(frames.begin(), frames.end(), [silent](int64_t frame) { return frame > silent; }), frames.end());
+			snurra_shape_level(states[i], [&](double frame) {
+				const double into = (frame - double(one.offset)) / tempo - out_from;
+				return ride.gain_at(frame) * (out > 0 && into > 0 ? std::cos(std::min(1.0, into / out) * M_PI_2) : 1.0);
+			}, frames, rate);
+			states[i].end_us = states[i].duration_us = snurra_frames_to_us(cut.length, rate);
+			const snurra_timeline_track &after = score->timeline.tracks[n];
+			const double in = double(score->in[n]);
+			frames.clear();
+			for (int k = 0; in > 0 && k <= STEPS; ++k) frames.push_back(after.offset + std::llround(in * k / STEPS * after.tempo));
+			snurra_shape_level(states[n], [&](double frame) {
+				return in > 0 ? std::sin(std::clamp((frame - double(after.offset)) / after.tempo / in, 0.0, 1.0) * M_PI_2) : 1.0;
+			}, frames, rate);
+			states[n].overlap_us = snurra_frames_to_us(crossing, rate);
+			states[n].hand_faded = true;
+			return true;
+		}
+	}
+	snurra_shape_level(states[i], [&ride](double frame) { return ride.gain_at(frame); }, ride.frames(), rate);
+	return false;
 }
 
 /*
@@ -1307,7 +1389,14 @@ snurra_desk snurra_dj_private::desk_now() const {
 	for (size_t i = 0; i < score->states.size(); ++i) {
 		snurra_desk::track_t on;
 		on.channel = score->channel[i];
+		/* The crossfader as it was while the track played, and as it
+		 * stands for what has not. */
 		on.gain = on.channel < decks.size() ? crossfader_gain(on.channel) : 1.0f;
+		if (score->crossed[i].played()) {
+			on.crossfader = score->crossed[i];
+			if (score->on_deck[size_t(on.channel)] == int(i)) on.crossfader.at(decks[on.channel]->tile->frame_now(), double(on.gain));
+			on.gain = 1;
+		}
 		if (on.channel < int(score->on_deck.size()) && score->on_deck[size_t(on.channel)] == int(i))
 			if (const snurra_tile *held = decks[on.channel]->tile) {
 				on.gain *= std::pow(10.0f, held->gain_db() / 20);
@@ -1348,6 +1437,9 @@ bool snurra_dj_private::fold() {
 	holder.controls = true;
 	for (int deck = 0; deck < decks.size(); ++deck) keep_moves(deck);
 	holder.player = score->states;
+	length = 0;
+	for (int64_t end : score->end) length = std::max(length, end);
+	holder.duration_us = snurra_frames_to_us(length, rate);
 	/* Out over the moment the folded deck comes in. */
 	for (int deck = 0; deck < decks.size(); ++deck) {
 		if (deck >= int(score->on_deck.size()) || score->on_deck[size_t(deck)] < 0 || !decks[deck]->tile) continue;
@@ -1442,6 +1534,16 @@ void snurra_dj_private::keep_moves(int deck) {
 	kept.tempo = now.tempo;
 	kept.key_lock = now.key_lock;
 	kept.key_shift = now.key_shift;
+	/* And its fader's moves; the set's times as they are now, where that
+	 * ended it early -- every other track where it was. */
+	const bool cut = write_ride(track, score->states);
+	score->ridden[size_t(track)] = snurra_ride();
+	if (!cut) return;
+	retime();
+	const int next = score->timeline.follower(track);
+	const int on = score->channel[size_t(next)];
+	if (on < decks.size() && decks[on]->tile && score->on_deck[size_t(on)] == next && !score->held[size_t(on)])
+		decks[on]->tile->set_envelope(score->states[size_t(next)].envelope);
 }
 
 void snurra_dj_private::load_track(int track, int64_t frame) {
@@ -1527,11 +1629,16 @@ void snurra_dj_private::take_change(const QList<snurra_tile_state> &states) {
 			kept.eq = now.eq;
 			if (live) live->set_eq(now.eq);
 		}
-		if (now.envelope != was.envelope) {
+		if (now.envelope != was.envelope || now.level != was.level) {
+			/* As the window has them, the fader's moves are in them. */
 			kept.envelope = now.envelope;
-			if (live) live->set_envelope(now.envelope);
+			kept.level = now.level;
+			score->ridden[size_t(i)] = snurra_ride();
+			if (live) {
+				live->set_envelope(now.envelope);
+				live->set_level(now.level);
+			}
 		}
-		if (now.level != was.level) kept.level = now.level;
 		if (now.key_lock != was.key_lock) {
 			kept.key_lock = now.key_lock;
 			if (live) live->set_key_lock(now.key_lock);
@@ -1553,6 +1660,13 @@ void snurra_dj_private::take_change(const QList<snurra_tile_state> &states) {
 			kept.overlap_us = now.overlap_us;
 			timing = true;
 		}
+		if (now.hand_faded != was.hand_faded || now.end_us != was.end_us) {
+			kept.hand_faded = now.hand_faded;
+			kept.end_us = now.end_us;
+			kept.duration_us = now.duration_us;
+			if (live) live->set_end_us(now.end_us);
+			timing = true;
+		}
 		if (now.offset_us != was.offset_us) {
 			kept.offset_us = now.offset_us;
 			timing = true;
@@ -1572,8 +1686,9 @@ void snurra_dj_private::retime() {
 		score->start[i] = score->timeline.start(int(i));
 		score->end[i] = score->timeline.end(int(i));
 		const int before = score->timeline.tracks[i].follows;
-		score->in[i] = before >= 0 ? score->timeline.overlap(before) : 0;
-		score->out[i] = score->timeline.overlap(int(i));
+		const int after = score->timeline.follower(int(i));
+		score->in[i] = before >= 0 && !score->states[i].hand_faded ? score->timeline.overlap(before) : 0;
+		score->out[i] = after >= 0 && !score->states[size_t(after)].hand_faded ? score->timeline.overlap(int(i)) : 0;
 		score->stage[i] = -1;
 	}
 }
@@ -1652,6 +1767,15 @@ void snurra_dj_private::conduct() {
 		    || gain != ride.points.back().second)
 			if (ride.points.empty() || frame > ride.points.back().first) ride.points.emplace_back(frame, gain);
 	}
+	/* And a mixer's fader or a controller's, which is never let go of:
+	 * kept as it stands, and where it was as the track went. */
+	for (int deck = 0; deck < decks.size() && deck < int(score->on_deck.size()); ++deck) {
+		const int track = score->on_deck[size_t(deck)];
+		const snurra_tile *tile = decks[deck]->tile;
+		if (track < 0 || !tile || !tile->playing() || !score->started[size_t(track)] || score->held[size_t(deck)]) continue;
+		score->ridden[size_t(track)].at(tile->frame_now(), fader_over_level(deck));
+		score->crossed[size_t(track)].at(tile->frame_now(), double(crossfader_gain(deck)));
+	}
 	const int64_t time = score_time(now);
 	const int64_t lead = snurra_us_to_frames(1500000, engine->rate());
 	bool left = false;
@@ -1706,7 +1830,14 @@ void snurra_dj_private::hold(int deck, bool held) {
 	/* Let go: the ride is the track's envelope there, the rest as it was,
 	 * and the fader back where the hand found it -- so the automation
 	 * plays the move from now on (sec 3f, step 5). */
-	if (ride.track == track && ride.points.size() >= 2) {
+	const int next = score->timeline.follower(track);
+	if (ride.track == track && ride.points.size() >= 2 && ride.points.back().second <= 0.005f && next >= 0 && score->started[size_t(next)]) {
+		/* Let go at the bottom, the next one sounding: the track is done
+		 * with, not to come back as the fader does below (write_ride). */
+		const double over = double(ride.level) / std::max(1, score->states[size_t(track)].level);
+		for (const auto &point : ride.points) score->ridden[size_t(track)].at(point.first, double(point.second) * over);
+		tile->set_envelope(tile->state().envelope);
+	} else if (ride.track == track && ride.points.size() >= 2) {
 		const int rate = engine->rate();
 		const QList<QPair<qint64, float>> was = score->states[size_t(track)].envelope;
 		auto gain_at = [&was](qint64 us) -> float {

@@ -87,6 +87,16 @@ struct snurra_tile_state {
 	 * 3b); -1 the train's own, 5 s on the bars (snurra_train_overlap). */
 	qint64 overlap_us = -1;
 
+	/* On a train's later tile: it and the one before cross as a hand did
+	 * it on their faders, which both envelopes hold, so the train does not
+	 * fade them over again (sec 3f, step 5). */
+	bool hand_faded = false;
+
+	/* Where it ends, microseconds into the track, where that is before the
+	 * track's own end: a hand faded it out there, the next one sounding.
+	 * `duration_us` is then this too. -1: the track's own end. */
+	qint64 end_us = -1;
+
 	/* Where the sound comes from, where it is not `source` itself: a film
 	 * whose picture and sound are two streams, as a site serves them
 	 * (mplayer's -audiofile, mpv's --audio-file). Empty: the source's. */
@@ -119,7 +129,8 @@ inline QDataStream &operator<<(QDataStream &out, const snurra_tile_state &state)
 	           << qint32(state.level) << qint32(state.row) << qint32(state.column) << state.controls << state.envelope << state.offset_us << state.tempo << state.key_lock << qint32(state.audio_track) << state.lane_start_us << state.cue_us << state.eq.splits;
 	for (float db : state.eq.db) out << db;
 	for (float db : state.eq.part) out << db;
-	out << qint32(state.key_shift) << state.overlap_us << state.sound << state.chapters << quint32(state.player.size());
+	out << qint32(state.key_shift) << state.overlap_us << state.sound << state.chapters << state.hand_faded << state.end_us
+	    << quint32(state.player.size());
 	for (const snurra_tile_state &inner : state.player) out << inner;
 	return out;
 }
@@ -169,6 +180,7 @@ inline QDataStream &operator>>(QDataStream &in, snurra_tile_state &state) {
 	state.eq.splits = quint16((state.eq.splits | snurra_eq::THREE) & snurra_eq::TWELVE);
 	in >> key_shift >> state.overlap_us >> state.sound;
 	snurra_read_list(in, state.chapters);
+	in >> state.hand_faded >> state.end_us;
 	quint32 inner = 0;
 	in >> inner;
 	/* No more than a stream can hold: a count read from bytes that are not

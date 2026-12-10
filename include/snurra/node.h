@@ -92,6 +92,7 @@ public:
 	 * can stop it (project.md sec 3, the holder, 2026-12-07). Given a
 	 * path, that file, without asking. */
 	void render_set(const QString &to = QString());
+	void own_end(snurra_tile *tile);
 
 	/* A view of the player the deck view at `decks` plays (project.md sec
 	 * 3f: both views open at once): its tracks as this window's tiles,
