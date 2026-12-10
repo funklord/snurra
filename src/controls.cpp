@@ -1,7 +1,13 @@
 #include "snurra/controls.h"
 
 #include <QMouseEvent>
+#include <QCoreApplication>
+#include <QTouchEvent>
+#include <QApplication>
+#include <QElapsedTimer>
 #include <QPainter>
+#include <QToolButton>
+#include <QPointer>
 #include <QScreen>
 #include <QTimer>
 #include <QMenu>
@@ -259,4 +265,82 @@ void snurra_choice::show_items(int from, int to) {
 		connect(one, &QAction::triggered, this, [this, i] { setCurrentIndex(i); });
 	}
 	menu->popup(mapToGlobal(QPoint(0, height())));
+}
+
+/* ---- fingers ------------------------------------------------------------ */
+
+namespace {
+
+class finger_filter : public QObject {
+public:
+	using QObject::QObject;
+
+protected:
+	bool eventFilter(QObject *watched, QEvent *event) override {
+		const QEvent::Type type = event->type();
+		if (type != QEvent::TouchBegin && type != QEvent::TouchUpdate && type != QEvent::TouchEnd && type != QEvent::TouchCancel) return false;
+		QWidget *widget = static_cast<QWidget *>(watched);
+		/* A menu's button opens it and waits inside the press: Qt's own
+		 * mouse, whose release the menu then takes. */
+		if (const QToolButton *button = qobject_cast<QToolButton *>(widget); button && button->menu()) return false;
+		const QTouchEvent *touch = static_cast<QTouchEvent *>(event);
+		event->accept();
+		if (type == QEvent::TouchCancel) {
+			/* Taken by the system -- a Back gesture: let go outside, so
+			 * nothing is pressed by it. */
+			if (m_finger >= 0) send(widget, QEvent::MouseButtonRelease, QPointF(-1000, -1000));
+			m_finger = -1;
+			return true;
+		}
+		const QPointer<QWidget> still(widget);   /* a press may be its last */
+		for (const QEventPoint &point : touch->points()) {
+			if (!still) break;
+			if (m_finger < 0 && point.state() == QEventPoint::Pressed && widget->isEnabled()) {
+				m_finger = point.id();
+				/* Twice in one place is a double-click, a fader's way home. */
+				const bool twice = m_since.isValid() && m_since.elapsed() < QApplication::doubleClickInterval()
+				                   && (point.position() - m_at).manhattanLength() < 4 * QApplication::startDragDistance();
+				m_at = point.position();
+				if (twice) m_since.invalidate();
+				else m_since.start();
+				send(widget, twice ? QEvent::MouseButtonDblClick : QEvent::MouseButtonPress, point.position());
+			} else if (point.id() == m_finger && point.state() == QEventPoint::Updated) {
+				send(widget, QEvent::MouseMove, point.position());
+			} else if (point.id() == m_finger && point.state() == QEventPoint::Released) {
+				m_finger = -1;
+				send(widget, QEvent::MouseButtonRelease, point.position());
+			}
+		}
+		return true;
+	}
+
+private:
+	static void send(QWidget *widget, QEvent::Type type, const QPointF &at) {
+		const Qt::MouseButton button = type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton;
+		const Qt::MouseButtons held = type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton;
+		QMouseEvent made(type, at, widget->mapToGlobal(at), button, held, Qt::NoModifier);
+		QCoreApplication::sendEvent(widget, &made);
+	}
+	QElapsedTimer m_since;   /* the last press, and where */
+	QPointF m_at;
+	int m_finger = -1;   /* the one on it; a second on the same widget is none */
+};
+
+const QString FINGERS = QStringLiteral("snurra-fingers");
+}   // namespace
+
+void snurra_take_fingers(QWidget *widget, bool on) {
+	QObject *had = widget->findChild<QObject *>(FINGERS, Qt::FindDirectChildrenOnly);
+	widget->setAttribute(Qt::WA_AcceptTouchEvents, on);
+	if (on == (had != nullptr)) return;
+	if (!on) {
+		/* From inside its own press, perhaps. */
+		had->setObjectName(QString());
+		widget->removeEventFilter(had);
+		had->deleteLater();
+		return;
+	}
+	finger_filter *made = new finger_filter(widget);
+	made->setObjectName(FINGERS);
+	widget->installEventFilter(made);
 }

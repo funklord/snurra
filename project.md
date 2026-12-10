@@ -2548,6 +2548,11 @@ to**. On a phone the drums are a section of their own, the knobs have their
 names on them, and a list opens as menus, its groups first
 (`snurra_choice`): Qt's own list, tapped, opened nothing on the API 34
 emulator, so that Echo was all a finger could have.
+Each control there takes a finger of its own (`snurra_take_fingers`): Qt
+makes a mouse of the first finger alone, so a roll held left nothing to
+pull the crossfader with. Proved with two fingers on the emulator, the
+1/4 roll and the crossfader. Seen once and not again in five starts: the
+app came up full screen, its first start after the emulator's own.
 
 **Not yet, and where it stops:** Mixxx's default skins arrange as
 snurra's own does.

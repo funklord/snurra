@@ -768,9 +768,15 @@ void snurra_library_folders::show_folder(const QString &folder) {
 }
 
 void snurra_library::set_touch(bool touch) {
+	/* The chosen row's text said too, and from the highlight itself: the
+	 * palette Qt makes on Android pairs a dark highlight with dark text
+	 * (6.12, API 34). */
+	const QColor chosen_by = m_view->palette().color(QPalette::Highlight);
 	m_view->setStyleSheet(touch ? QStringLiteral("QTreeView::item { height: %1px; }"
-	                                                    /* Said, since a row with a style of its own has lost it. */
-	                                                    "QTreeView::item:selected { color: palette(highlighted-text); background: palette(highlight); }").arg(snurra_tile::TOUCH * 5 / 6) : QString());
+	                                             "QTreeView::item:selected { color: %2; background: %3; }")
+	                                      .arg(snurra_tile::TOUCH * 5 / 6)
+	                                      .arg(QLatin1String(qGray(chosen_by.rgb()) < 140 ? "white" : "black"), chosen_by.name())
+	                            : QString());
 	for (QPushButton *one : findChildren<QPushButton *>()) one->setMinimumHeight(touch ? snurra_tile::TOUCH * 5 / 6 : 0);
 	m_search->setMinimumHeight(touch ? snurra_tile::TOUCH * 5 / 6 : 0);
 }

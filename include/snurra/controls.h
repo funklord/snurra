@@ -58,6 +58,15 @@ private:
 };
 
 /*
+ * `widget` given a finger of its own, whatever the others do: Qt makes a
+ * mouse of the first finger down and of no other, so a roll held on a
+ * phone left nothing to pull the crossfader with. Each finger on such a
+ * widget is a left press, its moves and its release, to that widget
+ * alone. `on` false, as Qt has it.
+ */
+void snurra_take_fingers(QWidget *widget, bool on);
+
+/*
  * A list to choose from. For a finger it opens as a menu, its rows as high
  * as one asks: Qt's own list, tapped, opened nothing on Android (6.12, an
  * API 34 emulator, 2026-12-10), where its menus do. Items under a word

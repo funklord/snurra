@@ -816,6 +816,7 @@ public:
 			for (QToolButton *one : slot_widgets.value(QLatin1String(name))->findChildren<QToolButton *>()) one->setMinimumHeight(high);
 		slot_widgets.value(QStringLiteral("crossfader"))->setMaximumHeight(touch ? snurra_tile::TOUCH : QWIDGETSIZE_MAX);
 		crossfader->setMinimumHeight(touch ? 1 : 0);
+		snurra_take_fingers(crossfader, touch);
 		for (const char *name : { "snurra-player-view", "snurra-master-toggle", "snurra-render" })
 			if (QToolButton *one = q->findChild<QToolButton *>(QLatin1String(name))) one->setVisible(!touch);
 		if (browser) browser->set_touch(touch);
@@ -829,6 +830,7 @@ public:
 			if (QToolButton *self = qobject_cast<QToolButton *>(part)) buttons << self;
 			for (QToolButton *one : buttons) {
 				one->setMinimumHeight(touch ? snurra_tile::TOUCH : 0);
+				snurra_take_fingers(one, touch);
 				if (QByteArray(name) == "transport") one->setSizePolicy(touch ? QSizePolicy::Expanding : QSizePolicy::Fixed, QSizePolicy::Fixed);
 			}
 		}

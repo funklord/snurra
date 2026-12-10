@@ -383,6 +383,9 @@ void snurra_fx_panel::arrange() {
 	for (const QList<QWidget *> &line : { m_unit_row, m_roll_row, m_band_row, m_drum_row })
 		for (QWidget *one : line) {
 			if (qobject_cast<QToolButton *>(one) || qobject_cast<QComboBox *>(one)) one->setMinimumHeight(high);
+			/* A pad held, a knob turned, with the other hand at something
+			 * else; a list is opened by one. */
+			if (qobject_cast<QToolButton *>(one) || qobject_cast<QDial *>(one)) snurra_take_fingers(one, m_touch);
 			if (line != m_unit_row && qobject_cast<QToolButton *>(one))
 				one->setSizePolicy(m_touch ? QSizePolicy::Ignored : QSizePolicy::Preferred, QSizePolicy::Fixed);
 			/* Five to half a phone, ten to it on its side: words a little

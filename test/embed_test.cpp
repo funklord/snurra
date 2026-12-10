@@ -143,6 +143,7 @@ private slots:
 	void a_player_unfolded_while_it_plays_stays_as_loud();
 	void a_mappings_mixer_and_transport_reach_the_decks();
 	void a_phones_decks_fit_and_show_a_section_at_a_time();
+	void two_fingers_play_two_things_at_once();
 	void a_recording_is_what_was_sent_out();
 	void a_recording_survives_what_cuts_it_off();
 	void a_windows_record_button_records_it();
@@ -3771,6 +3772,102 @@ void embed_test::a_phones_decks_fit_and_show_a_section_at_a_time() {
 	dj.resize(1100, 800);
 	QTest::qWait(60);
 	QCOMPARE(dj.layout_name(), QStringLiteral("traktor"));
+}
+
+/*
+ * A phone is played with more than one finger: a roll held while another
+ * pulls the crossfader, two drum pads at a time. Qt makes the mouse of
+ * the first finger alone, so each takes its own; one finger still presses
+ * as it did, once.
+ */
+void embed_test::two_fingers_play_two_things_at_once() {
+	QTemporaryDir dir;
+	snurra_media media;
+	media.path = dir.filePath(QStringLiteral("tune.wav"));
+	{
+		QFile file(media.path);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav(48000 * 20));
+	}
+	snurra_dj dj;
+	dj.set_layout_by_screen(true);
+	dj.resize(412, 683);
+	dj.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&dj));
+	QTRY_COMPARE_WITH_TIMEOUT(dj.layout_name(), QStringLiteral("phone"), 1000);
+	QVERIFY(dj.load(0, media));
+	QWidget *place = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"));
+	auto section = [&dj](const QString &name) {
+		for (QToolButton *one : dj.findChild<QWidget *>(QStringLiteral("snurra-slot-sections"))->findChildren<QToolButton *>())
+			if (one->text() == name) one->click();
+		QTest::qWait(60);
+	};
+	auto named = [place](const QString &said) -> QToolButton * {
+		for (QToolButton *one : place->findChildren<QToolButton *>())
+			if (one->accessibleName() == said) return one;
+		return nullptr;
+	};
+	std::unique_ptr<QPointingDevice> screen(QTest::createTouchDevice());
+	section(QStringLiteral("FX"));
+	QToolButton *roll = named(QStringLiteral("Roll 1/4"));
+	QSlider *crossfader = dj.findChild<QSlider *>(QStringLiteral("snurra-crossfader"));
+	QVERIFY(roll && roll->isVisible() && crossfader);
+	snurra_deck *deck = place->findChild<snurra_tile *>()->deck();
+	const QPoint on_roll = roll->rect().center(), on_fader = crossfader->rect().center();
+	QTest::touchEvent(&dj, screen.get()).press(0, on_roll, roll);
+	QVERIFY(roll->isDown());
+	QVERIFY(deck->fx(1).on());
+	QTest::touchEvent(&dj, screen.get()).stationary(0).press(1, on_fader, crossfader);
+	QTest::touchEvent(&dj, screen.get()).stationary(0).move(1, on_fader + QPoint(30, 0), crossfader);
+	QVERIFY2(dj.crossfader() > 0.2, qPrintable(QString::number(dj.crossfader())));
+	QVERIFY(deck->fx(1).on());
+	QTest::touchEvent(&dj, screen.get()).stationary(0).release(1, on_fader + QPoint(30, 0), crossfader);
+	QVERIFY(deck->fx(1).on());
+	QTest::touchEvent(&dj, screen.get()).release(0, on_roll, roll);
+	QVERIFY(!deck->fx(1).on() && !roll->isDown());
+
+	/* Tapped twice, the crossfader is in its middle again. */
+	for (int tap = 0; tap < 2; ++tap) {
+		QTest::touchEvent(&dj, screen.get()).press(0, on_fader, crossfader);
+		QTest::touchEvent(&dj, screen.get()).release(0, on_fader, crossfader);
+	}
+	QCOMPARE(dj.crossfader(), 0.0);
+
+	/* Two pads of the drums, into the loop together. */
+	section(QStringLiteral("drums"));
+	named(QStringLiteral("Drum loop"))->click();
+	QToolButton *kick = named(QStringLiteral("Kick")), *hat = named(QStringLiteral("Hat"));
+	QTest::touchEvent(&dj, screen.get()).press(0, kick->rect().center(), kick).press(1, hat->rect().center(), hat);
+	QTest::touchEvent(&dj, screen.get()).release(0, kick->rect().center(), kick).release(1, hat->rect().center(), hat);
+	QTRY_VERIFY_WITH_TIMEOUT(deck->fx(1).steps(snurra_fx::kick) != 0 && deck->fx(1).steps(snurra_fx::hat) != 0, 2000);
+
+	/* One finger, one press: play, and it plays. */
+	QToolButton *play = named(QStringLiteral("Play or pause"));
+	QTest::touchEvent(&dj, screen.get()).press(0, play->rect().center(), play);
+	QTest::touchEvent(&dj, screen.get()).release(0, play->rect().center(), play);
+	QVERIFY(place->findChild<snurra_tile *>()->playing());
+	/* A press that takes the decks back to a mouse's, its own finger's
+	 * handling with them; then a phone's again. */
+	{
+		QObject once;
+		bool taken = false;
+		connect(play, &QToolButton::pressed, &once, [&dj, &taken] { taken = dj.set_layout(QStringLiteral("snurra")); });
+		QTest::touchEvent(&dj, screen.get()).press(0, play->rect().center(), play);
+		QTest::touchEvent(&dj, screen.get()).release(0, play->rect().center(), play);
+		QTest::qWait(50);
+		QVERIFY(taken && dj.layout_name() != QLatin1String("phone"));
+		QVERIFY(!play->testAttribute(Qt::WA_AcceptTouchEvents));
+	}
+	dj.set_layout_by_screen(true);
+	QTRY_COMPARE_WITH_TIMEOUT(dj.layout_name(), QStringLiteral("phone"), 1000);
+	if (!place->findChild<snurra_tile *>()->playing()) play->click();
+	QVERIFY(place->findChild<snurra_tile *>()->playing());
+	/* Slid off before it is let go, a button is not pressed, as with a
+	 * mouse. */
+	QTest::touchEvent(&dj, screen.get()).press(0, play->rect().center(), play);
+	QTest::touchEvent(&dj, screen.get()).move(0, QPoint(play->width() * 3, 300), play);
+	QTest::touchEvent(&dj, screen.get()).release(0, QPoint(play->width() * 3, 300), play);
+	QVERIFY(place->findChild<snurra_tile *>()->playing());
 }
 
 /* What an engine playing to capture:`dir` put out, both channels, in

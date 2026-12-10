@@ -2853,13 +2853,17 @@ void snurra_tile::set_touch(bool touch, bool wide) {
 		if (!row.widget || row.name == QLatin1String("bar")) continue;
 		for (QToolButton *one : row.widget->findChildren<QToolButton *>()) {
 			one->setMinimumHeight(touch ? TOUCH : 0);
+			snurra_take_fingers(one, touch);
 			/* Framed: flat, a finger cannot tell one from a label. */
 			if (one->parentWidget() != m_pads) one->setAutoRaise(!touch);
 		}
 	}
 	for (QToolButton *one : { m_back, m_forward }) one->setSizePolicy(touch ? QSizePolicy::Expanding : QSizePolicy::Fixed, QSizePolicy::Fixed);
 	for (QSlider *one : { m_level, m_tempo, m_position })
-		if (one) one->setMinimumHeight(touch ? TOUCH * 5 / 6 : 0);
+		if (one) {
+			one->setMinimumHeight(touch ? TOUCH * 5 / 6 : 0);
+			snurra_take_fingers(one, touch);
+		}
 	/* The pads in two rows, and the EQ as high as a finger draws on. */
 	QGridLayout *pads = static_cast<QGridLayout *>(m_pads->layout());
 	for (int i = 0; i < HOT_CUES; ++i) pads->addWidget(m_pad[i], touch && !wide ? i / 4 : 0, touch && !wide ? i % 4 : i);
