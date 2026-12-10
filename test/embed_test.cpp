@@ -3940,6 +3940,22 @@ void embed_test::two_fingers_play_two_things_at_once() {
 	QTest::touchEvent(&dj, screen.get()).move(0, QPoint(play->width() * 3, 300), play);
 	QTest::touchEvent(&dj, screen.get()).release(0, QPoint(play->width() * 3, 300), play);
 	QVERIFY(place->findChild<snurra_tile *>()->playing());
+
+	/* A hot cue's menu by a finger held, and again: the menu takes the
+	 * finger's letting go, which the pad then never hears of. */
+	section(QStringLiteral("cues"));
+	snurra_tile *tile = place->findChild<snurra_tile *>();
+	tile->hot_cue(1);
+	QToolButton *pad = named(QStringLiteral("Hot cue 2"));
+	QVERIFY(pad && pad->isVisible() && tile->hot_cue_us(1) >= 0);
+	for (int time = 0; time < 3; ++time) {
+		QTest::touchEvent(&dj, screen.get()).press(0, pad->rect().center(), pad);
+		QTRY_VERIFY2_WITH_TIMEOUT(tile->findChild<QMenu *>(QStringLiteral("snurra-hot-cue-menu")), qPrintable(QString::number(time)), 2000);
+		QMenu *menu = tile->findChild<QMenu *>(QStringLiteral("snurra-hot-cue-menu"));
+		QTest::touchEvent(menu, screen.get()).release(0, QPoint(-5, -5), menu);
+		menu->close();
+		QTRY_VERIFY_WITH_TIMEOUT(!tile->findChild<QMenu *>(QStringLiteral("snurra-hot-cue-menu")), 2000);
+	}
 }
 
 /*

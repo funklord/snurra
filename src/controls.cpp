@@ -293,6 +293,12 @@ protected:
 			return true;
 		}
 		const QPointer<QWidget> still(widget);   /* a press may be its last */
+		/* The first finger on it, so one still held here was let go where
+		 * it was not heard: over a menu its press had opened. */
+		if (type == QEvent::TouchBegin && m_finger >= 0) {
+			m_finger = -1;
+			send(widget, QEvent::MouseButtonRelease, QPointF(-1000, -1000));
+		}
 		for (const QEventPoint &point : touch->points()) {
 			if (!still) break;
 			if (m_finger < 0 && point.state() == QEventPoint::Pressed && widget->isEnabled()) {
