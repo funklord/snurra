@@ -528,6 +528,7 @@ private:
 	/* Set when the tile owns its deck. Guarded: an engine destroyed first
 	 * has deleted its decks already, and is not to be called. */
 	QPointer<snurra_engine> m_owner;
+	std::shared_ptr<void> m_deck_kept;   /* the deck not deleted under this tile */
 	bool m_grouped = false;
 	bool m_sync_available = false;   /* offered outside a group */
 	float m_gain_db = 0;

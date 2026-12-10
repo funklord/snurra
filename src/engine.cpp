@@ -178,7 +178,8 @@ void snurra_engine::sweep() {
 		if (retiring.at_us > now) continue;
 		m_retiring.removeAt(i);
 		if (m_unplaced.removeOne(retiring.deck)) {
-			delete retiring.deck;
+			/* Never in the mix: no callback to wait for. */
+			m_graveyard << buried_t{ retiring.deck, cycle >= 2 ? cycle - 2 : 0 };
 			continue;
 		}
 		for (std::atomic<snurra_deck *> &slot : m_slots) {
@@ -190,9 +191,14 @@ void snurra_engine::sweep() {
 	/*
 	 * The callback that was running when a slot was cleared may still
 	 * hold its deck; once the count has moved on by two, no callback can.
-	 * A stopped output holds nothing.
+	 * A stopped output holds nothing. And not while its tile still reads
+	 * it (snurra_deck::keep): one dropped from its window is deleted from
+	 * the event loop, and ticked on the freed deck until then -- for as
+	 * long as a menu or a dialog, whose loop holds such deletes back,
+	 * stayed open (found by AddressSanitizer, 2026-12-10).
 	 */
 	for (int i = int(m_graveyard.size()) - 1; i >= 0; --i) {
+		if (m_graveyard.at(i).deck->kept()) continue;
 		if (m_running && cycle < m_graveyard.at(i).cycle + 2) continue;
 		delete m_graveyard.at(i).deck;
 		m_graveyard.removeAt(i);

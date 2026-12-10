@@ -141,6 +141,7 @@ private slots:
 	void a_waveforms_look_is_chosen_and_kept();
 	void the_lanes_mark_cues_and_loops_as_traktors_do();
 	void a_decks_effects_are_on_its_panel();
+	void a_deck_outlives_the_tile_that_reads_it();
 	void the_players_waveform_is_fine_and_cheap_maximized();
 	void a_decks_head_shows_its_tempo_key_and_time_left();
 	void the_mixer_strips_are_each_decks_own();
@@ -2620,6 +2621,25 @@ void embed_test::a_decks_effects_are_on_its_panel() {
 	QTRY_VERIFY(!panel->isVisible());
 	dj.choose_layout(QString());
 	QTRY_VERIFY(panel->isVisible());
+}
+
+/*
+ * A tile dropped from its window goes at the event loop's next turn, and
+ * its deck, retired at once, must not go before it: its tick reads the
+ * deck ten times a second. The deck retired, half a second on the engine
+ * still has it while the tile is there, and lets go of it after.
+ */
+void embed_test::a_deck_outlives_the_tile_that_reads_it() {
+	snurra_engine engine(QStringLiteral("null"), nullptr);
+	snurra_tile_state state = placed(QStringLiteral("tone:220"), 0, 0);
+	snurra_deck *deck = engine.add(snurra_tile::start_for(state, engine.rate()));
+	QVERIFY(deck);
+	snurra_tile *tile = new snurra_tile(state, deck);
+	engine.retire(deck);
+	QTest::qWait(500);
+	QVERIFY2(engine.busy(), "the deck was deleted under its tile");
+	delete tile;
+	QTRY_VERIFY_WITH_TIMEOUT(!engine.busy(), 2000);
 }
 
 /*

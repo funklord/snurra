@@ -1240,7 +1240,7 @@ private:
 };
 
 snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWidget *parent)
-    : QWidget(parent), m_state(state), m_deck(deck) {
+    : QWidget(parent), m_state(state), m_deck(deck), m_deck_kept(deck->keep()) {
 	setObjectName(QStringLiteral("snurra-tile"));
 	setAttribute(Qt::WA_StyledBackground);
 	setStyleSheet(QStringLiteral(
@@ -2220,6 +2220,7 @@ snurra_tile::~snurra_tile() {
 	}
 	for (const row_t &row : m_rows)
 		if (row.lent) delete row.widget.data();
+	m_deck_kept.reset();   /* done with it: the engine may delete it */
 	if (m_owner) m_owner->retire(m_deck);
 }
 

@@ -131,6 +131,16 @@ public:
 	/* Where the hand has the record: a track frame. */
 	void set_hand(double frame) { m_hand_frame.store(frame, std::memory_order_relaxed); }
 
+	/*
+	 * Kept by whoever goes on reading the deck -- its tile -- and let go
+	 * when it is done: a deck retired leaves the mix at its moment, but
+	 * the engine deletes it only once nobody keeps it (snurra_engine::
+	 * sweep). A token, not the deck, so that letting go is safe after the
+	 * deck has gone with its engine. The engine's thread alone.
+	 */
+	std::shared_ptr<void> keep() const { return m_kept; }
+	bool kept() const { return m_kept.use_count() > 1; }
+
 	/* ---- any thread but the callback ---- */
 
 	/* Released, and read by the callback before the seek generation: a
@@ -311,6 +321,7 @@ public:
 private:
 	static constexpr int BLOCK_FRAMES = 1024;
 	static constexpr int BLOCKS = 24;
+	std::shared_ptr<void> m_kept = std::make_shared<char>();
 
 	struct block {
 		uint64_t generation = 0;

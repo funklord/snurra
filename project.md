@@ -3051,6 +3051,23 @@ code leaning on -O2, not a reason to change flags:
 The player stays -Os throughout. What the forced inlining and the row
 bands kept cost: 29 KB of code (538369 to 567498 bytes).
 
+**A tile ticking on its deleted deck, 2026-12-10, found and closed.**
+AddressSanitizer over the whole suite, run for the effects' new callback
+code, stopped in the window that follows the decks: a tile dropped from
+its window has its deck retired at once and is itself deleted from the
+event loop, and where the engine's sweep came first its tick read the
+freed deck. A menu or a dialog open holds such deletes back for as long
+as it stays, so this was no matter of microseconds; a test that holds the
+tile for half a second died of a division by a garbage rate in an
+ordinary build. Closed where decks are deleted rather than at each place
+that retires one: a tile keeps a token of its deck (`snurra_deck::keep`),
+and the engine, which takes the deck out of the mix at its moment as
+before, deletes it only once nobody keeps it. Tested in
+`a_deck_outlives_the_tile_that_reads_it`; under ASan the whole suite is
+clean (run as `make tests-build TEST_BUILD_DIR=<scratch> QMAKE="qmake6
+CONFIG+=sanitizer CONFIG+=sanitize_address"`, then the binary it makes
+with SNURRA_FUZZNETD set as `make test` sets it).
+
 **A double free playing DASH in a tile, 2026-11-14, found and closed.**
 Once in a full suite, `an_hls_stream_plays_and_seeks(DASH)`'s tile aborted
 with "double free or corruption"; under AddressSanitizer, 3 runs of 10.
