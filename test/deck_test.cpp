@@ -1391,6 +1391,53 @@ void deck_test::the_effects_do_what_they_say() {
 		QVERIFY2(differ / 46000 > 1e-3, snurra_fx::word(kind));
 		QVERIFY2(most < (kind == snurra_fx::drive ? 1.0001f : 3.0f), qPrintable(QStringLiteral("%1: %2").arg(snurra_fx::word(kind)).arg(most)));
 	}
+	/* Reverse: held, the stream backwards from the press. */
+	{
+		snurra_fx fx(R);
+		fx.set_kind(snurra_fx::reverse);
+		std::vector<float> ramp(2 * 24000);
+		for (int i = 0; i < 24000; ++i) ramp[size_t(2 * i)] = ramp[size_t(2 * i + 1)] = float(i) / 24000;
+		const std::vector<float> out = run(fx, ramp, [&fx](int frame) { fx.set_on(frame >= 12032); });
+		for (int k : { 1000, 5000 })
+			QVERIFY2(std::abs(out[size_t(2 * (12032 + k))] - ramp[size_t(2 * (12032 - k))]) < 0.01f,
+			         qPrintable(QStringLiteral("%1 against %2").arg(out[size_t(2 * (12032 + k))]).arg(ramp[size_t(2 * (12032 - k))])));
+	}
+	/* Freeze: a tone that stopped a second and a half ago still held, far
+	 * louder than a reverb's tail of it. */
+	{
+		double held[2] = { 0, 0 };
+		for (int which = 0; which < 2; ++which) {
+			snurra_fx fx(R);
+			fx.set_kind(which ? snurra_fx::freeze : snurra_fx::reverb);
+			fx.set_amount(1);
+			fx.set_on(true);
+			std::vector<float> in = tone(2 * R, 440, 0.5f);
+			std::fill(in.begin() + 2 * (R * 3 / 10), in.end(), 0.0f);
+			const std::vector<float> out = run(fx, in);
+			for (int i = R * 18 / 10; i < 2 * R; ++i) held[which] += double(out[size_t(2 * i)]) * out[size_t(2 * i)];
+		}
+		QVERIFY2(held[1] > 0.01 * (R / 5) * 0.0001 && held[1] > 10 * held[0], qPrintable(QStringLiteral("frozen %1, a reverb's %2").arg(held[1]).arg(held[0])));
+	}
+	/* The drum pads: each heard over silence, a kick low and a hi-hat
+	 * high by how often they cross, all gone in half a second. */
+	{
+		int crossed[snurra_fx::HITS] = {};
+		for (int h = 0; h < snurra_fx::HITS; ++h) {
+			snurra_fx fx(R);
+			fx.hit(snurra_fx::hit_t(h));
+			const std::vector<float> out = run(fx, std::vector<float>(2 * R, 0.0f));
+			double power = 0;
+			for (int i = 0; i < R / 10; ++i) power += double(out[size_t(2 * i)]) * out[size_t(2 * i)];
+			QVERIFY2(power / (R / 10) > 1e-4, qPrintable(QStringLiteral("hit %1: %2").arg(h).arg(power)));
+			crossed[h] = crossings(out, 0, R / 10);
+			float after = 0;
+			for (int i = R * 6 / 10; i < R; ++i) after = std::max(after, std::abs(out[size_t(2 * i)]));
+			QCOMPARE(after, 0.0f);
+			QVERIFY(!fx.active());
+		}
+		QVERIFY2(crossed[snurra_fx::kick] < 30 && crossed[snurra_fx::hat] > 300,
+		         qPrintable(QStringLiteral("kick %1, hat %2").arg(crossed[snurra_fx::kick]).arg(crossed[snurra_fx::hat])));
+	}
 	/* Off: each kind, turned on and off again, then passes the sound by
 	 * exactly once it has faded and its tail has gone. */
 	for (int k = 1; k < snurra_fx::KINDS; ++k) {

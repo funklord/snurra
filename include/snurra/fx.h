@@ -33,6 +33,11 @@
  *   noise         white noise swept in (param: where its sweep is)
  *   siren         a tone rising and falling (param: its pitch)
  *   spiral        an echo whose repeats rise (param: how long it rings)
+ *   reverse       what came in played backwards from the press, while
+ *                 held (Traktor's reverser, Serato's reverse roll)
+ *   freeze        what is sounding held still in a reverb that does not
+ *                 fade while it is on (Traktor's Iceverb), then let ring
+ * And, apart from the kind, a drum machine's four hits (hit()).
  *
  * Any thread may ask; process() is the audio callback's alone and never
  * allocates. Times are in beats: `beats` from 1/16 to 8, a beat as long
@@ -40,8 +45,9 @@
  */
 class snurra_fx {
 public:
-	enum kind_t { none, echo, ping_pong, reverb, flanger, phaser, filter, gate, roll, crush, ring, drive, brake, backspin, noise, siren, spiral };
-	static constexpr int KINDS = spiral + 1;
+	enum kind_t { none, echo, ping_pong, reverb, flanger, phaser, filter, gate, roll, crush, ring, drive, brake, backspin, noise, siren, spiral,
+		      reverse, freeze };
+	static constexpr int KINDS = freeze + 1;
 	/* Its word, for a setting or a controller's name: "echo", ... */
 	static const char *word(kind_t kind);
 	static kind_t kind_named(const char *word);
@@ -70,6 +76,13 @@ public:
 	/* Each effect's own knob, 0 to 1 (above). */
 	void set_param(float param) { m_param.store(param < 0 ? 0 : param > 1 ? 1 : param, std::memory_order_relaxed); }
 	float param() const { return m_param.load(std::memory_order_relaxed); }
+	/* An RMX-1000's drum pads: a hit, made here rather than played from
+	 * a sample, added to whatever the unit does, heard from the next
+	 * period. Any thread. */
+	enum hit_t { kick, snare, clap, hat };
+	static constexpr int HITS = hat + 1;
+	void hit(hit_t sound) { m_hits.fetch_or(1u << sound, std::memory_order_relaxed); }
+
 	/* Whether anything is heard of it -- on, or ringing on: a deck asks,
 	 * to know whether to run it at all. */
 	bool active() const { return m_active.load(std::memory_order_relaxed); }
@@ -139,6 +152,12 @@ private:
 	comb_t m_combs[2][8];
 	pass_t m_passes[2][4];
 
+	std::atomic<unsigned> m_hits{ 0 };
+	/* Each hit's voice: how far into it, in frames; -1 silent. */
+	int64_t m_voice[HITS] = { -1, -1, -1, -1 };
+	float m_voice_phase[HITS] = {};
+	float m_voice_state[HITS][2] = {};
+	void add_hits(float *io, int frames);
 	void engage(kind_t kind);
 	void rest();
 	float input_at(double frame, int side) const;

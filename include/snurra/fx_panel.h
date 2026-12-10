@@ -19,7 +19,8 @@ class snurra_knob;
  * effect unit's row -- which effect, on, its amount, its own knob, how
  * many beats -- over an RMX-1000's pads: rolls held at a sixteenth of a
  * beat to a beat, a gate held, and the release effects, a vinyl brake,
- * a backspin and an echo out, each of which ends with the deck stopped.
+ * a backspin and an echo out, each of which ends with the deck stopped;
+ * and its drum pads, a kick, a snare, a clap and a hi-hat.
  * The effect chosen is the deck's first unit, the pads its second
  * (deck.h). Kept here while tracks come and go: a deck loaded is given
  * what is set (bind).

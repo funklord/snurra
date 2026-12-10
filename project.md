@@ -2405,7 +2405,26 @@ buttons, left out of compact. Its release effects end the set: every
 deck stopped. Tested in `the_master_shapes_all_that_goes_out` (none
 made until asked; a gate open half of each step takes a tone to
 1/sqrt(2) of its level, off it is back; with the engine not running
-them, it fails).
+them, it fails). **Step 5, the drum pads** -- an RMX-1000's X-pad drums:
+a kick, a snare, a clap and a hi-hat, made as they sound rather than
+played from samples (a sine falling from 150 to 50 Hz; a 180 Hz body
+under bright noise; three bursts of noise and a tail; noise above
+7 kHz), each gone within half a second, added to whatever the pads' unit
+does; a row of the panel, learnable as `fx_kick` and so on. Tested in
+`the_effects_do_what_they_say` (each heard over silence, the kick
+crossing under 30 times in a tenth of a second and the hi-hat over 300,
+all gone after half a second; with a hit never started, it fails) and
+`a_decks_effects_are_on_its_panel` (a kick pressed sounding through the
+deck). **And two more kinds**, common in DJ software and missing from
+the first set: reverse (Traktor's reverser, Serato's reverse roll), a
+pad, the sound played backwards from the press while held -- two seconds
+of it, half the unit's record, the other half being written meanwhile --
+and freeze (Traktor's Iceverb), in the effect list, a quarter second
+taken into a reverb that does not fade while it is on. Tested in
+`the_effects_do_what_they_say` (a ramp read back from the press; a tone
+stopped a second and a half ago held at over ten times the power of a
+reverb's tail of it). Not built: a pitch effect, which would need the
+deck's stretch; and effects in a render to FLAC or kept with a set.
 **Not yet, and where it stops:** Mixxx's default skins arrange as
 snurra's own does.
 

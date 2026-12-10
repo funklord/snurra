@@ -2562,8 +2562,16 @@ void embed_test::a_decks_effects_are_on_its_panel() {
 	QTRY_VERIFY_WITH_TIMEOUT(!tile->playing(), 2000);
 	QTRY_VERIFY_WITH_TIMEOUT(!deck->fx(1).on(), 1000);
 
+	/* A drum pad: a kick, sounding through the deck's pads' unit. */
+	auto *kick = qobject_cast<QToolButton *>(named(QStringLiteral("Kick")));
+	QVERIFY(kick);
+	QTest::mouseClick(kick, Qt::LeftButton);
+	QTRY_VERIFY_WITH_TIMEOUT(deck->fx(1).active(), 1000);
+	QTRY_VERIFY_WITH_TIMEOUT(!deck->fx(1).active(), 2000);
+
 	/* Learnable, by name. */
 	if (dj.take_controllers()) {
+		QCOMPARE(kick->property("snurra_control").toString(), QStringLiteral("ch_1_fx_kick"));
 		QCOMPARE(on->property("snurra_control").toString(), QStringLiteral("ch_1_fx_on"));
 		QCOMPARE(roll->property("snurra_control").toString(), QStringLiteral("ch_1_roll_1_4"));
 		QCOMPARE(brake->property("snurra_control").toString(), QStringLiteral("ch_1_fx_brake"));

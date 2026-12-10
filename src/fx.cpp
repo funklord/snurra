@@ -6,7 +6,8 @@
 
 namespace {
 const char *const WORDS[snurra_fx::KINDS] = { "none",  "echo", "ping pong", "reverb", "flanger", "phaser",   "filter", "gate", "roll",
-	                                      "crush", "ring", "drive",     "brake",  "backspin", "noise", "siren",  "spiral" };
+	                                      "crush", "ring", "drive",     "brake",  "backspin", "noise", "siren",  "spiral",
+	                                      "reverse", "freeze" };
 
 double fraction(double x) {
 	return x - std::floor(x);
@@ -29,11 +30,11 @@ snurra_fx::kind_t snurra_fx::kind_named(const char *word) {
 }
 
 bool snurra_fx::trails(kind_t kind) {
-	return kind == echo || kind == ping_pong || kind == reverb || kind == spiral;
+	return kind == echo || kind == ping_pong || kind == reverb || kind == spiral || kind == freeze;
 }
 
 bool snurra_fx::replaces(kind_t kind) {
-	return kind == roll || kind == brake || kind == backspin;
+	return kind == roll || kind == brake || kind == backspin || kind == reverse;
 }
 
 snurra_fx::snurra_fx(int rate, double seconds) : m_rate(std::max(8000, rate)) {
@@ -85,6 +86,65 @@ float snurra_fx::white() {
 	m_noise ^= m_noise >> 17;
 	m_noise ^= m_noise << 5;
 	return float(int32_t(m_noise)) / 2147483648.0f;
+}
+
+/*
+ * The hits, each a voice made as it sounds: a kick a sine falling from
+ * 150 to 50 Hz, a snare a 180 Hz body under bright noise, a clap three
+ * bursts of noise and a tail, a hi-hat noise above 7 kHz -- each fading
+ * out within half a second.
+ */
+void snurra_fx::add_hits(float *io, int frames) {
+	const unsigned asked = m_hits.exchange(0, std::memory_order_relaxed);
+	for (int h = 0; h < HITS; ++h)
+		if (asked & (1u << h)) {
+			m_voice[h] = 0;
+			m_voice_phase[h] = 0;
+			m_voice_state[h][0] = m_voice_state[h][1] = 0;
+		}
+	const float bright = float(std::exp(-2 * M_PI * 1000.0 / m_rate));
+	const float above = float(std::exp(-2 * M_PI * 7000.0 / m_rate));
+	for (int h = 0; h < HITS; ++h) {
+		if (m_voice[h] < 0) continue;
+		for (int i = 0; i < frames; ++i, ++m_voice[h]) {
+			const double t = double(m_voice[h]) / m_rate;
+			if (t > 0.5) {
+				m_voice[h] = -1;
+				break;
+			}
+			float v = 0;
+			switch (hit_t(h)) {
+			case kick: {
+				const double hz = 50 + 100 * std::exp(-t / 0.04);
+				m_voice_phase[h] = float(fraction(m_voice_phase[h] + hz / m_rate));
+				v = float(0.9 * std::exp(-t / 0.25) * std::sin(2 * M_PI * m_voice_phase[h]));
+				break;
+			}
+			case snare: {
+				m_voice_phase[h] = float(fraction(m_voice_phase[h] + 180.0 / m_rate));
+				const float hiss = white();
+				m_voice_state[h][0] = bright * m_voice_state[h][0] + (1 - bright) * hiss;
+				v = float(0.4 * std::exp(-t / 0.08) * std::sin(2 * M_PI * m_voice_phase[h]) + 0.5 * std::exp(-t / 0.15) * (hiss - m_voice_state[h][0]));
+				break;
+			}
+			case clap: {
+				const float hiss = white();
+				m_voice_state[h][0] = bright * m_voice_state[h][0] + (1 - bright) * hiss;
+				const double burst = t < 0.03 ? std::exp(-std::fmod(t, 0.01) / 0.003) : std::exp(-(t - 0.03) / 0.12);
+				v = float(0.6 * burst * (hiss - m_voice_state[h][0]));
+				break;
+			}
+			case hat: {
+				const float hiss = white();
+				m_voice_state[h][0] = above * m_voice_state[h][0] + (1 - above) * hiss;
+				v = float(0.4 * std::exp(-t / 0.04) * (hiss - m_voice_state[h][0]));
+				break;
+			}
+			}
+			io[2 * i] += v;
+			io[2 * i + 1] += v;
+		}
+	}
 }
 
 void snurra_fx::engage(kind_t kind) {
@@ -141,13 +201,16 @@ void snurra_fx::process(float *io, int frames, double beat_frames, double phase)
 			m_input[at + 1] = io[2 * i + 1];
 		}
 		m_own_phase += frames / beat;
-		m_active.store(false, std::memory_order_relaxed);
+		add_hits(io, frames);
+		bool sounding = false;
+		for (int64_t voice : m_voice) sounding = sounding || voice >= 0;
+		m_active.store(sounding, std::memory_order_relaxed);
 		return;
 	}
 
 	/* The modulators' coefficients that hold for the block. */
 	const float feedback = 0.3f + 0.6f * param;
-	const float room = 0.7f + 0.28f * param;
+	const float room_size = 0.7f + 0.28f * param;
 	const double ring_hz = 30.0 * std::pow(2000.0 / 30.0, double(param));
 	const float drive_gain = 1 + 29 * param;
 	const float drive_norm = std::tanh(drive_gain);
@@ -212,8 +275,13 @@ void snurra_fx::process(float *io, int frames, double beat_frames, double phase)
 			++m_delay_at;
 			break;
 		}
-		case reverb: {
-			const float into = (in[0] + in[1]) * 0.015f * m_feed;
+		case reverb:
+		case freeze: {
+			/* A freeze takes in its first quarter second, then holds it
+			 * in a room that does not fade while it is on. */
+			const bool held = m_now == freeze && on_now;
+			const float into = held && m_held_for >= 0.25 * m_rate ? 0.0f : (in[0] + in[1]) * 0.015f * m_feed;
+			const float room = held ? 0.995f : room_size;
 			for (int side = 0; side < 2; ++side) {
 				float sum = 0;
 				for (comb_t &comb : m_combs[side]) {
@@ -322,6 +390,14 @@ void snurra_fx::process(float *io, int frames, double beat_frames, double phase)
 			}
 			break;
 		}
+		case reverse: {
+			/* Back from where it was pressed, a frame a frame. */
+			if (on_now) {
+				m_read -= 1;
+				for (int side = 0; side < 2; ++side) made[side] = input_at(m_read, side);
+			}
+			break;
+		}
 		case brake: {
 			/* Slowed to a stop over the beats, as a turntable's motor
 			 * switched off; then nothing until it is let go. */
@@ -399,5 +475,8 @@ void snurra_fx::process(float *io, int frames, double beat_frames, double phase)
 	/* A tail under hearing for half a second has ended. */
 	if (trailing) m_quiet = loudest < 1e-4f ? m_quiet + frames : 0;
 	m_own_phase += frames / beat;
-	m_active.store(on_now || m_wet > 0, std::memory_order_relaxed);
+	add_hits(io, frames);
+	bool sounding = false;
+	for (int64_t voice : m_voice) sounding = sounding || voice >= 0;
+	m_active.store(on_now || m_wet > 0 || sounding, std::memory_order_relaxed);
 }

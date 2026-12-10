@@ -2286,9 +2286,12 @@ void snurra_dj_private::name_controls(int deck) {
 		else if (said.startsWith(QLatin1String("Roll ")))
 			control_widget(widget, slot + QStringLiteral("roll_") + said.mid(5).replace(QLatin1Char('/'), QLatin1Char('_')));
 		else if (said == QLatin1String("Gate")) control_widget(widget, slot + QStringLiteral("fx_gate"));
+		else if (said == QLatin1String("Reverse")) control_widget(widget, slot + QStringLiteral("fx_reverse"));
 		else if (said == QLatin1String("Brake")) control_widget(widget, slot + QStringLiteral("fx_brake"));
 		else if (said == QLatin1String("Backspin")) control_widget(widget, slot + QStringLiteral("fx_backspin"));
 		else if (said == QLatin1String("Echo out")) control_widget(widget, slot + QStringLiteral("fx_echo_out"));
+		else if (said == QLatin1String("Kick") || said == QLatin1String("Snare") || said == QLatin1String("Clap") || said == QLatin1String("Hat"))
+			control_widget(widget, slot + QStringLiteral("fx_") + said.toLower());
 	}
 	/* The deck's own socket: a cue button on a controller is a plug with
 	 * a fixed place (sec 3f). */
@@ -2444,17 +2447,23 @@ void snurra_dj_private::apply(const QString &control, snurra_control_kind kind, 
 		/* A pad held while it is held, a release effect on the press. */
 		const QString said = what.startsWith(QLatin1String("roll_")) ? QStringLiteral("Roll ") + what.mid(5).replace(QLatin1Char('_'), QLatin1Char('/'))
 		                     : what == QLatin1String("fx_gate")      ? QStringLiteral("Gate")
+		                     : what == QLatin1String("fx_reverse")   ? QStringLiteral("Reverse")
 		                     : what == QLatin1String("fx_brake")     ? QStringLiteral("Brake")
 		                     : what == QLatin1String("fx_backspin")  ? QStringLiteral("Backspin")
-		                                                             : QStringLiteral("Echo out");
+		                     : what == QLatin1String("fx_echo_out")  ? QStringLiteral("Echo out")
+		                     /* A drum pad: Kick, Snare, Clap, Hat. */
+		                     : what.mid(3, 1).toUpper() + what.mid(4);
 		auto *pad = qobject_cast<QAbstractButton *>(named(said));
 		if (!pad) return;
-		if (said.startsWith(QLatin1String("Roll ")) || said == QLatin1String("Gate")) {
+		if (said.startsWith(QLatin1String("Roll ")) || said == QLatin1String("Gate") || said == QLatin1String("Reverse")) {
 			pad->setDown(!off);
 			if (off) emit pad->released();
 			else emit pad->pressed();
 		} else if (!off) {
-			pad->click();
+			/* A drum hits on the press, as its pad does. */
+			if (said == QLatin1String("Kick") || said == QLatin1String("Snare") || said == QLatin1String("Clap") || said == QLatin1String("Hat"))
+				emit pad->pressed();
+			else pad->click();
 		}
 		return;
 	}

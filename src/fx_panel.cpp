@@ -31,6 +31,8 @@ QString label_of(snurra_fx::kind_t kind) {
 	case snurra_fx::noise: return QObject::tr("Noise");
 	case snurra_fx::siren: return QObject::tr("Siren");
 	case snurra_fx::spiral: return QObject::tr("Spiral");
+	case snurra_fx::reverse: return QObject::tr("Reverse");
+	case snurra_fx::freeze: return QObject::tr("Freeze");
 	}
 	return QString();
 }
@@ -124,6 +126,9 @@ snurra_fx_panel::snurra_fx_panel(QWidget *parent) : QWidget(parent) {
 		connect(roll, &QToolButton::pressed, this, [this, beats] { hold(snurra_fx::roll, beats, true); });
 		connect(roll, &QToolButton::released, this, [this, beats] { hold(snurra_fx::roll, beats, false); });
 	}
+	QToolButton *reverse = pad(tr("rev"), tr("Reverse"), tr("Held, the sound played backwards from where it was pressed; the track plays on underneath"));
+	connect(reverse, &QToolButton::pressed, this, [this] { hold(snurra_fx::reverse, 1, true); });
+	connect(reverse, &QToolButton::released, this, [this] { hold(snurra_fx::reverse, 1, false); });
 	QToolButton *gate = pad(tr("gate"), tr("Gate"), tr("Held, the sound cut on and off each eighth of a beat"));
 	connect(gate, &QToolButton::pressed, this, [this] { hold(snurra_fx::gate, 0.125f, true); });
 	connect(gate, &QToolButton::released, this, [this] { hold(snurra_fx::gate, 0.125f, false); });
@@ -134,6 +139,31 @@ snurra_fx_panel::snurra_fx_panel(QWidget *parent) : QWidget(parent) {
 	QToolButton *echo_out = pad(tr("echo out"), tr("Echo out"), tr("The last beat echoed as the deck stops, ringing on after it"));
 	connect(echo_out, &QToolButton::clicked, this, [this] { release(snurra_fx::echo); });
 	rows->addLayout(pads);
+
+	/* An RMX-1000's drum pads, each a hit as it is pressed. */
+	QHBoxLayout *drums = new QHBoxLayout;
+	drums->setSpacing(2);
+	QLabel *drum_word = new QLabel(tr("drum"), this);
+	drum_word->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+	drums->addWidget(drum_word);
+	const QList<QPair<snurra_fx::hit_t, QString>> hits{ { snurra_fx::kick, tr("Kick") },
+		                                            { snurra_fx::snare, tr("Snare") },
+		                                            { snurra_fx::clap, tr("Clap") },
+		                                            { snurra_fx::hat, tr("Hat") } };
+	for (const auto &one : hits) {
+		QToolButton *drum = new QToolButton(this);
+		drum->setText(one.second.toLower());
+		drum->setAccessibleName(one.second);
+		drum->setToolTip(tr("A %1, as a drum machine's pad").arg(one.second.toLower()));
+		drum->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+		drum->setMinimumWidth(1);
+		const snurra_fx::hit_t sound = one.first;
+		connect(drum, &QToolButton::pressed, this, [this, sound] {
+			if (m_unit) m_unit(1).hit(sound);
+		});
+		drums->addWidget(drum);
+	}
+	rows->addLayout(drums);
 
 	m_release_end = new QTimer(this);
 	m_release_end->setSingleShot(true);
