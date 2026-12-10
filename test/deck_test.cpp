@@ -1418,6 +1418,48 @@ void deck_test::the_effects_do_what_they_say() {
 		}
 		QVERIFY2(held[1] > 0.01 * (R / 5) * 0.0001 && held[1] > 10 * held[0], qPrintable(QStringLiteral("frozen %1, a reverb's %2").arg(held[1]).arg(held[0])));
 	}
+	/* Delay: once, half a beat on, and not again. */
+	{
+		snurra_fx fx(R);
+		fx.set_kind(snurra_fx::delay);
+		fx.set_beats(0.5f);
+		fx.set_amount(1);
+		fx.set_param(1);
+		fx.set_on(true);
+		std::vector<float> click(2 * 40000, 0.0f);
+		click[2 * 2048] = click[2 * 2048 + 1] = 1;
+		const std::vector<float> out = run(fx, click);
+		QVERIFY2(std::abs(out[2 * (2048 + 12000)] - 1) < 0.01f, qPrintable(QString::number(out[2 * (2048 + 12000)])));
+		float again = 0;
+		for (int i = 2048 + 12100; i < 40000; ++i) again = std::max(again, std::abs(out[size_t(2 * i)]));
+		QVERIFY2(again < 1e-3f, qPrintable(QString::number(again)));
+	}
+	/* Pitch: an octave up, down, and none, by a tone's crossings. */
+	for (const auto &[param, hz] : { std::pair<float, double>{ 1.0f, 880 }, { 0.0f, 220 }, { 0.5f, 440 } }) {
+		snurra_fx fx(R);
+		fx.set_kind(snurra_fx::pitch);
+		fx.set_amount(1);
+		fx.set_param(param);
+		fx.set_on(true);
+		const std::vector<float> out = run(fx, tone(2 * R, 440, 0.5f));
+		const double heard = crossings(out, R, 2 * R) / 2.0;
+		QVERIFY2(std::abs(heard - hz) < hz * 0.05, qPrintable(QStringLiteral("at %1: %2 Hz of %3").arg(param).arg(heard).arg(hz)));
+	}
+	/* Build: a bass as it was at first, gone after its four beats, under
+	 * the noise that has come. */
+	{
+		snurra_fx fx(R);
+		fx.set_kind(snurra_fx::build);
+		fx.set_beats(1);
+		fx.set_amount(1);
+		fx.set_on(true);
+		const std::vector<float> out = run(fx, tone(3 * R, 80, 0.5f));
+		float early = 0, late = 0;
+		for (int i = 2000; i < 6000; ++i) early = std::max(early, std::abs(out[size_t(2 * i)]));
+		for (int i = R * 5 / 2; i < 3 * R; ++i) late = std::max(late, std::abs(out[size_t(2 * i)]));
+		QVERIFY2(early > 0.4f && late < 0.25f && late > 0.1f, qPrintable(QStringLiteral("early %1, late %2").arg(early).arg(late)));
+		QVERIFY(crossings(out, R * 5 / 2, 3 * R) > 20 * crossings(out, 2000, 2000 + R / 10));
+	}
 	/* The drum pads: each heard over silence, a kick low and a hi-hat
 	 * high by how often they cross, all gone in half a second. */
 	{

@@ -2423,8 +2423,16 @@ and freeze (Traktor's Iceverb), in the effect list, a quarter second
 taken into a reverb that does not fade while it is on. Tested in
 `the_effects_do_what_they_say` (a ramp read back from the press; a tone
 stopped a second and a half ago held at over ten times the power of a
-reverb's tail of it). Not built: a pitch effect, which would need the
-deck's stretch; and effects in a render to FLAC or kept with a set.
+reverb's tail of it). **And three (2026-12-10):** a delay, the beat
+repeated once; pitch, up to an octave either way by the semitone with
+the time kept, two taps of the last fifty milliseconds crossfaded as a
+mixer's pitch effect has it (not the deck's stretch, as this entry first
+said it would need); and a build-up, as an RMX-1000's scene effect: a
+high pass climbing from 20 Hz to 2 kHz and noise swelling over four times
+its beats, held there until let go for the drop. Tested beside the rest
+(a click once and not again; a tone an octave up and down by its
+crossings; a bass gone under the noise after four beats). Not built:
+effects in a render to FLAC, or kept with a set.
 **Under a hand too (2026-12-10):** the units go round the whole of a
 deck's rendering, so an echo rings on as the record is scratched; at
 first a held deck went round them and its tail was cut off at the

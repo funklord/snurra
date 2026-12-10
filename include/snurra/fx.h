@@ -37,6 +37,11 @@
  *                 held (Traktor's reverser, Serato's reverse roll)
  *   freeze        what is sounding held still in a reverb that does not
  *                 fade while it is on (Traktor's Iceverb), then let ring
+ *   delay         the beat repeated once (param: how bright)
+ *   pitch         the key moved, up to an octave either way (param: how
+ *                 far, the middle none), the time kept
+ *   build         a build-up: the lows swept away and noise swelling in
+ *                 over four times the beats, then held (param: resonance)
  * And, apart from the kind, a drum machine's four hits (hit()).
  *
  * Any thread may ask; process() is the audio callback's alone and never
@@ -46,8 +51,8 @@
 class snurra_fx {
 public:
 	enum kind_t { none, echo, ping_pong, reverb, flanger, phaser, filter, gate, roll, crush, ring, drive, brake, backspin, noise, siren, spiral,
-		      reverse, freeze };
-	static constexpr int KINDS = freeze + 1;
+		      reverse, freeze, delay, pitch, build };
+	static constexpr int KINDS = build + 1;
 	/* Its word, for a setting or a controller's name: "echo", ... */
 	static const char *word(kind_t kind);
 	static kind_t kind_named(const char *word);
@@ -136,6 +141,7 @@ private:
 	float m_crush_hold[2] = { 0, 0 };
 	double m_crush_count = 0;
 	double m_ring_phase = 0;
+	double m_pitch_at = 0;   /* where in its window a pitch's tap is, 0 to 1 */
 	double m_tone_phase = 0;
 	uint32_t m_noise = 22222;
 	float m_noise_high[2] = { 0, 0 };

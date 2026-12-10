@@ -7,7 +7,7 @@
 namespace {
 const char *const WORDS[snurra_fx::KINDS] = { "none",  "echo", "ping pong", "reverb", "flanger", "phaser",   "filter", "gate", "roll",
 	                                      "crush", "ring", "drive",     "brake",  "backspin", "noise", "siren",  "spiral",
-	                                      "reverse", "freeze" };
+	                                      "reverse", "freeze", "delay", "pitch", "build" };
 
 double fraction(double x) {
 	return x - std::floor(x);
@@ -30,7 +30,7 @@ snurra_fx::kind_t snurra_fx::kind_named(const char *word) {
 }
 
 bool snurra_fx::trails(kind_t kind) {
-	return kind == echo || kind == ping_pong || kind == reverb || kind == spiral || kind == freeze;
+	return kind == echo || kind == ping_pong || kind == reverb || kind == spiral || kind == freeze || kind == delay;
 }
 
 bool snurra_fx::replaces(kind_t kind) {
@@ -240,6 +240,7 @@ void snurra_fx::process(float *io, int frames, double beat_frames, double phase)
 		switch (m_now) {
 		case none: break;
 		case echo:
+		case delay:
 		case spiral: {
 			/* A spiral's repeats rise: its beat shortens the longer it is
 			 * held, to an eighth over four beats, which bends each
@@ -254,9 +255,10 @@ void snurra_fx::process(float *io, int frames, double beat_frames, double phase)
 				const float y = m_delay[size_t((((a + 1) % delay_size) + delay_size) % delay_size) * 2 + size_t(side)];
 				const float back = x + (y - x) * t;
 				/* Each repeat a little duller, as a tape's. */
-				m_damp[side] += 0.35f * (back - m_damp[side]);
-				m_delay[size_t(m_delay_at % delay_size) * 2 + size_t(side)] = in[side] * m_feed + m_damp[side] * feedback;
-				made[side] = back;
+				const bool once = m_now == delay;
+				m_damp[side] += (once ? 0.05f + 0.95f * param : 0.35f) * (back - m_damp[side]);
+				m_delay[size_t(m_delay_at % delay_size) * 2 + size_t(side)] = in[side] * m_feed + (once ? 0.0f : m_damp[side] * feedback);
+				made[side] = once ? m_damp[side] : back;
 			}
 			++m_delay_at;
 			break;
@@ -351,6 +353,46 @@ void snurra_fx::process(float *io, int frames, double beat_frames, double phase)
 				ic1 = 2 * v1 - ic1;
 				ic2 = 2 * v2 - ic2;
 				made[side] = float(v2);
+			}
+			break;
+		}
+		case pitch: {
+			/* Two taps run through a short stretch of what came in,
+			 * faster or slower than it was written, half a stretch
+			 * apart and crossfaded, each silent as it jumps back: a
+			 * pitch shifter as a mixer's, fifty milliseconds of it. */
+			const int semitones = int(std::lround((double(param) - 0.5) * 24));
+			if (semitones == 0) break;
+			const double window = 0.05 * m_rate;
+			m_pitch_at = fraction(m_pitch_at + (1 - std::pow(2.0, semitones / 12.0)) / window);
+			for (int tap = 0; tap < 2; ++tap) {
+				const double at = fraction(m_pitch_at + 0.5 * tap);
+				const double s = std::sin(M_PI * at);
+				for (int side = 0; side < 2; ++side) {
+					if (tap == 0) made[side] = 0;
+					made[side] += float(s * s) * input_at(double(m_written - 2) - at * window, side);
+				}
+			}
+			break;
+		}
+		case build: {
+			/* A high pass climbing from 20 Hz to 2 kHz, and noise
+			 * swelling with it, then held there: let go, the lows are
+			 * back on the beat, the drop. */
+			const double grown = std::min(1.0, m_held_for / (4 * period));
+			const double hz = 20.0 * std::pow(100.0, grown);
+			const double g = std::tan(M_PI * std::min(hz, 0.45 * m_rate) / m_rate);
+			const double k = 1.4 - 1.1 * param;
+			const double a1 = 1 / (1 + g * (g + k)), a2 = g * a1, a3 = g * a2;
+			const float hiss = white() * float(0.15 * grown * grown);
+			for (int side = 0; side < 2; ++side) {
+				double &ic1 = m_svf[side][0], &ic2 = m_svf[side][1];
+				const double v3 = in[side] - ic2;
+				const double v1 = a1 * ic1 + a2 * v3;
+				const double v2 = ic2 + a2 * ic1 + a3 * v3;
+				ic1 = 2 * v1 - ic1;
+				ic2 = 2 * v2 - ic2;
+				made[side] = float(in[side] - k * v1 - v2) + hiss;
 			}
 			break;
 		}

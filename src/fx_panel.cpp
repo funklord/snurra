@@ -34,6 +34,9 @@ QString label_of(snurra_fx::kind_t kind) {
 	case snurra_fx::spiral: return QObject::tr("Spiral");
 	case snurra_fx::reverse: return QObject::tr("Reverse");
 	case snurra_fx::freeze: return QObject::tr("Freeze");
+	case snurra_fx::delay: return QObject::tr("Delay");
+	case snurra_fx::pitch: return QObject::tr("Pitch");
+	case snurra_fx::build: return QObject::tr("Build-up");
 	}
 	return QString();
 }
