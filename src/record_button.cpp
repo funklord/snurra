@@ -13,6 +13,11 @@
 #include <QTimer>
 #include <QToolTip>
 #include <QUrl>
+#ifdef Q_OS_ANDROID
+#include <QCoreApplication>
+#include <QJniEnvironment>
+#include <QJniObject>
+#endif
 
 #include "snurra/engine.h"
 #include "snurra/recording.h"
@@ -26,6 +31,22 @@ QString length_of(int64_t seconds) {
 	const QString rest = QStringLiteral("%1:%2").arg(seconds / 60 % 60, seconds >= 3600 ? 2 : 1, 10, QLatin1Char('0')).arg(seconds % 60, 2, 10, QLatin1Char('0'));
 	return seconds >= 3600 ? QStringLiteral("%1:%2").arg(seconds / 3600).arg(rest) : rest;
 }
+
+#ifdef Q_OS_ANDROID
+/* The phone told of a file of sound made: else its music players list it
+ * only once something has the storage gone through again. */
+void tell_the_phone(const QString &path) {
+	QJniEnvironment env;
+	const QJniObject name = QJniObject::fromString(path);
+	jobjectArray paths = env->NewObjectArray(1, env->FindClass("java/lang/String"), name.object());
+	QJniObject::callStaticMethod<void>("android/media/MediaScannerConnection", "scanFile",
+	                                   "(Landroid/content/Context;[Ljava/lang/String;[Ljava/lang/String;"
+	                                   "Landroid/media/MediaScannerConnection$OnScanCompletedListener;)V",
+	                                   QNativeInterface::QAndroidApplication::context().object(), paths, nullptr, nullptr);
+	env->DeleteLocalRef(paths);
+	env.checkAndClearExceptions();
+}
+#endif
 
 }   // namespace
 
@@ -52,7 +73,14 @@ QSize snurra_record_button::sizeHint() const {
 QString snurra_record_button::folder() {
 	const QString chosen = QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(FOLDER_KEY).toString();
 	if (!chosen.isEmpty()) return chosen;
+#ifdef Q_OS_ANDROID
+	/* The phone's own Music, which other apps see and which stays when
+	 * snurra is removed; Qt's is the app's private one, which does not. An
+	 * app may make its own files there without asking, from Android 11. */
+	return QStringLiteral("/storage/emulated/0/Music/snurra");
+#else
 	return QDir(QStandardPaths::writableLocation(QStandardPaths::MusicLocation)).filePath(QStringLiteral("snurra"));
+#endif
 }
 
 void snurra_record_button::toggle_recording() {
@@ -62,8 +90,10 @@ void snurra_record_button::toggle_recording() {
 	if (recording.going()) {
 		const int64_t seconds = recording.frames() / engine->rate();
 		const bool whole = recording.stop();
-		m_last = recording.path();
-		const QString file = QDir::toNativeSeparators(m_last);
+#ifdef Q_OS_ANDROID
+		tell_the_phone(recording.path());
+#endif
+		const QString file = QDir::toNativeSeparators(recording.path());
 		if (!whole) said(tr("The recording broke off: %1\nWhat there is of it is in %2").arg(recording.error(), file), true);
 		else if (recording.lost() > 0)
 			said(tr("Recorded %1, but %2 ms of it were lost to a slow disk:\n%3").arg(length_of(seconds)).arg(recording.lost() * 1000 / engine->rate()).arg(file), true);
@@ -116,6 +146,10 @@ void snurra_record_button::show_state() {
 }
 
 void snurra_record_button::contextMenuEvent(QContextMenuEvent *event) {
+#ifdef Q_OS_ANDROID
+	event->accept();   /* one folder there, which no file: link opens */
+	return;
+#endif
 	QMenu menu(this);
 	QAction *open = menu.addAction(tr("Open the folder of recordings"));
 	open->setEnabled(QFileInfo(folder()).isDir());

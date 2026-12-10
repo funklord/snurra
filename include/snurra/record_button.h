@@ -37,7 +37,6 @@ private:
 	std::function<snurra_engine *(bool make)> m_engine;
 	bool m_shown_going = false;
 	bool m_told = false;   /* that it failed */
-	QString m_last;        /* the last file made */
 };
 
 #endif

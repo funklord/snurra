@@ -228,8 +228,14 @@ and everything above it knows nothing of SFTP or fuzznet.
   `a_recording_is_what_was_sent_out` (a roll and a drum by hand, through a
   master turned down: the captured output's samples to a 24-bit step),
   `a_recording_survives_what_cuts_it_off` and
-  `a_windows_record_button_records_it`. Untried on Android, where the
-  button is too and Music is written by other rules.
+  `a_windows_record_button_records_it`. **On Android** (tried on an API
+  34 emulator the same day: a tune recorded from the decks, its file
+  pulled and read back) the folder is the phone's own `Music/snurra`:
+  the one Qt names as Music there is the app's private one, which no
+  other app sees and which goes with snurra when it is removed. The
+  phone's media scanner is told of each file, or its music players list
+  none of them until something has the storage gone through again. No
+  folder is chosen there, and none needs a permission from Android 11.
 
 - ~~The decoding and output backend.~~ **Settled 2026-11-12 by building
   it:** FFmpeg's libraries decode into snurra's own engine (sec 3a, 4),
