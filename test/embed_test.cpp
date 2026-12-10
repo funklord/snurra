@@ -136,6 +136,9 @@ private slots:
 	void a_render_is_what_the_main_output_plays();
 	void the_decks_render_is_what_they_play();
 	void an_echo_rings_on_as_its_deck_takes_another_track();
+	void a_player_taken_mid_crossfade_goes_on_crossing();
+	void decks_folded_mid_crossfade_do_not_jump_up();
+	void a_player_unfolded_while_it_plays_stays_as_loud();
 	void a_crossfade_by_hand_ends_the_track_it_faded_out();
 	void a_track_heard_is_marked_played_in_the_browser();
 	void the_decks_take_a_layout_from_a_designer_file();
@@ -3790,6 +3793,193 @@ void embed_test::cross_by_hand(double &worst) {
 	QCOMPARE(first->length_frames(), int64_t(6 * 48000));
 	QVERIFY(first->state().envelope.isEmpty());
 	for (const snurra_tile_state &one : node.set_states()) QVERIFY(!one.hand_faded && one.end_us < 0);
+}
+
+/*
+ * A player handed to an empty window while two of its tracks cross: its
+ * tiles go on along the crossing, the first falling and the second rising
+ * on a quarter circle, where both played full until the first one ended.
+ */
+void embed_test::a_player_taken_mid_crossfade_goes_on_crossing() {
+	QTemporaryDir runtime;
+	qputenv("SNURRA_RUNTIME_DIR", runtime.path().toLocal8Bit());
+	auto no_runtime = qScopeGuard([] { qunsetenv("SNURRA_RUNTIME_DIR"); });
+	snurra_node node;
+	node.set_stays_open(true);
+	node.show();
+	QVERIFY(node.listen());
+	snurra_tile_state holder;
+	for (int i = 0; i < 2; ++i) {
+		snurra_tile_state tone;
+		tone.source = QStringLiteral("tone:%1").arg(330 + 110 * i);
+		tone.duration_us = 10000000;
+		tone.column = i;
+		tone.overlap_us = i ? 5000000 : -1;
+		holder.player.push_back(tone);
+	}
+	holder.source = QStringLiteral("2 tracks");
+	holder.duration_us = 15000000;
+	holder.position_us = 6000000;   /* a second into the crossing */
+	holder.sampled_at_us = snurra_clock_us();
+	holder.playing = true;
+	snurra_wire::message offer;
+	offer.type = snurra_wire::OFFER;
+	offer.token = QStringLiteral("crossing");
+	offer.states << holder;
+	{
+		QLocalSocket giver;
+		giver.connectToServer(node.socket_path());
+		QVERIFY(giver.waitForConnected(2000));
+		giver.write(snurra_wire::encode(offer));
+		giver.flush();
+		QTRY_COMPARE_WITH_TIMEOUT(node.tile_count(), 2, 3000);
+	}
+	/* The giver gone, what was taken fades in by itself. */
+	snurra_tile *tiles[2] = {};
+	for (snurra_tile *tile : node.findChildren<snurra_tile *>()) tiles[tile->column()] = tile;
+	QVERIFY(tiles[0] && tiles[1] && tiles[0]->playing() && tiles[1]->playing());
+	QTest::qWait(1000);
+	for (int sample = 0; sample < 3; ++sample) {
+		const double into = std::clamp(double(tiles[1]->frame_now()) / (5.0 * 48000), 0.0, 1.0) * M_PI_2;
+		const double first = double(tiles[0]->deck()->heard_gain()), second = double(tiles[1]->deck()->heard_gain());
+		QVERIFY2(std::abs(first - std::cos(into)) < 0.04 && std::abs(second - std::sin(into)) < 0.04,
+		         qPrintable(QStringLiteral("%1 and %2, where the crossing has %3 and %4").arg(first).arg(second).arg(std::cos(into)).arg(std::sin(into))));
+		QTest::qWait(500);
+	}
+	/* Over, the second goes on at full and the first is done. */
+	QTRY_VERIFY_WITH_TIMEOUT(!tiles[0]->playing(), 5000);
+	QTRY_VERIFY_WITH_TIMEOUT(std::abs(tiles[1]->deck()->heard_gain() - 1) < 0.001f, 1000);
+	QVERIFY(tiles[1]->playing());
+}
+
+/*
+ * The other side of it: decks folded while two tracks cross. Each fades
+ * out from where it is in the crossing -- from full, the two were heard
+ * jumping up for the tenth of a second before -- so no stretch of the
+ * output is louder than the crossing was, both tones at equal power.
+ */
+void embed_test::decks_folded_mid_crossfade_do_not_jump_up() {
+	QTemporaryDir runtime, captures;
+	qputenv("SNURRA_RUNTIME_DIR", runtime.path().toLocal8Bit());
+	qputenv("SNURRA_OUTPUT", "capture:" + captures.path().toLocal8Bit());
+	auto as_it_was = qScopeGuard([] {
+		qunsetenv("SNURRA_RUNTIME_DIR");
+		qputenv("SNURRA_OUTPUT", "null");
+	});
+	snurra_dj dj;
+	dj.resize(1400, 900);
+	dj.show();
+	QVERIFY(dj.listen());
+	dj.set_unfold_on_arrival(false);
+	snurra_wire::message offer;
+	offer.type = snurra_wire::OFFER;
+	offer.token = QStringLiteral("fold");
+	offer.deck = 0;
+	for (int i = 0; i < 2; ++i) {
+		snurra_tile_state tone;
+		tone.source = QStringLiteral("tone:%1").arg(330 + 110 * i);
+		tone.duration_us = 10000000;
+		tone.column = i;
+		tone.overlap_us = i ? 5000000 : -1;
+		tone.sampled_at_us = snurra_clock_us();
+		offer.states << tone;
+	}
+	{
+		QLocalSocket giver;
+		giver.connectToServer(dj.socket_path());
+		QVERIFY(giver.waitForConnected(2000));
+		giver.write(snurra_wire::encode(offer));
+		giver.flush();
+		QTest::qWait(100);
+	}
+	QTRY_COMPARE_WITH_TIMEOUT(dj.loaded(0), QStringLiteral("2 tracks"), 3000);
+	QVERIFY(dj.unfold(0));
+	dj.set_crossfader(0);
+	QTest::qWait(300);
+	snurra_tile *a = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChild<snurra_tile *>();
+	QVERIFY(a);
+	/* Straight to the middle of the crossing, and play. */
+	emit a->seek_requested(a, 7500000);
+	a->request_playing(true);
+	QTest::qWait(700);
+	QVERIFY(dj.fold());
+	const size_t folded = captured(captures.path()).size();
+	QTRY_VERIFY_WITH_TIMEOUT(captured(captures.path()).size() > folded + 2 * 14400, 10000);
+	const std::vector<float> heard = captured(captures.path());
+	/* Over ten whole beats of the two, 110 Hz apart: their power, however
+	 * their phases stand. */
+	auto loudest = [&heard](size_t from, size_t to) {
+		double most = 0;
+		for (size_t at = from; at + 2 * 4364 < to; at += 2 * 480) {
+			double sum = 0;
+			for (size_t i = 0; i < 4364; ++i) sum += double(heard[at + 2 * i]) * heard[at + 2 * i];
+			most = std::max(most, std::sqrt(sum / 4364));
+		}
+		return most;
+	};
+	const double before = loudest(folded - 2 * 19200, folded), during = loudest(folded, folded + 2 * 14400);
+	qInfo("crossing %.4f, as it was folded %.4f", before, during);
+	QVERIFY(before > 0.05);
+	QVERIFY2(during < before * 1.08, qPrintable(QStringLiteral("%1 over %2").arg(during).arg(before)));
+}
+
+/*
+ * A player unfolded onto the decks while it plays: the deck that held it
+ * hands over to the decks on one frame, the same samples from either, so
+ * nothing is heard twice or not at all.
+ */
+void embed_test::a_player_unfolded_while_it_plays_stays_as_loud() {
+	QTemporaryDir runtime, captures;
+	qputenv("SNURRA_RUNTIME_DIR", runtime.path().toLocal8Bit());
+	qputenv("SNURRA_OUTPUT", "capture:" + captures.path().toLocal8Bit());
+	auto as_it_was = qScopeGuard([] {
+		qunsetenv("SNURRA_RUNTIME_DIR");
+		qputenv("SNURRA_OUTPUT", "null");
+	});
+	snurra_dj dj;
+	dj.resize(1400, 900);
+	dj.show();
+	QVERIFY(dj.listen());
+	dj.set_unfold_on_arrival(false);
+	snurra_wire::message offer;
+	offer.type = snurra_wire::OFFER;
+	offer.token = QStringLiteral("unfold");
+	offer.deck = 0;
+	for (int i = 0; i < 2; ++i) {
+		snurra_tile_state tone;
+		tone.source = QStringLiteral("tone:%1").arg(330 + 110 * i);
+		tone.duration_us = 20000000;
+		tone.column = i;
+		tone.position_us = i ? 0 : 2000000;
+		tone.playing = i == 0;
+		tone.sampled_at_us = snurra_clock_us();
+		offer.states << tone;
+	}
+	{
+		QLocalSocket giver;
+		giver.connectToServer(dj.socket_path());
+		QVERIFY(giver.waitForConnected(2000));
+		giver.write(snurra_wire::encode(offer));
+		giver.flush();
+		QTest::qWait(100);
+	}
+	QTRY_COMPARE_WITH_TIMEOUT(dj.loaded(0), QStringLiteral("2 tracks"), 3000);
+	dj.set_crossfader(-1);   /* all of deck A, which holds it and then its first track */
+	QTest::qWait(1000);
+	const size_t asked = captured(captures.path()).size();
+	QVERIFY(dj.unfold(0));
+	QTRY_VERIFY_WITH_TIMEOUT(captured(captures.path()).size() > asked + 2 * 24000, 10000);
+	const std::vector<float> heard = captured(captures.path());
+	/* By a turn of the tone and a half, its peak. */
+	double least = 1, most = 0;
+	for (size_t at = asked - 2 * 9600; at + 2 * 218 < asked + 2 * 24000; at += 2 * 218) {
+		double peak = 0;
+		for (size_t i = 0; i < 218; ++i) peak = std::max(peak, std::abs(double(heard[at + 2 * i])));
+		least = std::min(least, peak);
+		most = std::max(most, peak);
+	}
+	qInfo("the tone's peak from %.4f to %.4f over the handover", least, most);
+	QVERIFY2(most < least * 1.05, qPrintable(QStringLiteral("%1 to %2").arg(least).arg(most)));
 }
 
 /*

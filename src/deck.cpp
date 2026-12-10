@@ -185,6 +185,13 @@ snurra_deck::fade_t snurra_deck::fade_snapshot() {
 	return m_fade_last;
 }
 
+float snurra_deck::fade_at(int64_t us) const {
+	return fade_gain(fade_t{ m_fade_start.load(std::memory_order_relaxed), m_fade_length.load(std::memory_order_relaxed),
+	                         m_fade_from.load(std::memory_order_relaxed), m_fade_to.load(std::memory_order_relaxed),
+	                         m_fade_power.load(std::memory_order_relaxed) },
+	                 us);
+}
+
 float snurra_deck::fade_gain(const fade_t &fade, int64_t us) const {
 	if (us < fade.start_us) return fade.from;
 	if (fade.length_us <= 0 || us >= fade.start_us + fade.length_us) return fade.to;
@@ -773,6 +780,10 @@ void snurra_deck::render_dry(float *out, int frames, int64_t present_us) {
 		                            * double(m_tempo.load(std::memory_order_relaxed)));
 
 	const fade_t fade = fade_snapshot();
+	/* One of no length is a step, on the very frame a deck told to start
+	 * then (start_at) sounds its first: told apart by microseconds, the
+	 * two were a frame off as often as not, heard twice or not at all. */
+	const int64_t step_at = snurra_us_to_frames(std::clamp<int64_t>(fade.start_us, present_us - 1000000, present_us + 1000000) - present_us, m_rate);
 	/* The EQ asked: a gain a band, and whether it is heard at all. From
 	 * the dry track it starts at rest and fades in, and back. Another
 	 * layout fades this one out first, to be made anew in the quiet. */
@@ -894,7 +905,7 @@ void snurra_deck::render_dry(float *out, int frames, int64_t present_us) {
 			m_locked.store(true, std::memory_order_release);
 		}
 		const int64_t us = present_us + int64_t(i) * 1000000 / m_rate;
-		float gain = m_slew * fade_gain(fade, us) * envelope_gain(envelope, segment, heard);
+		float gain = m_slew * (fade.length_us > 0 ? fade_gain(fade, us) : i >= step_at ? fade.to : fade.from) * envelope_gain(envelope, segment, heard);
 		/* Rising over a cut's tail, as it falls (keep_tail). */
 		if (m_tail_at < m_tail_len && i >= m_tail_from)
 			gain *= std::min(1.0f, float(m_tail_at + (i - m_tail_from)) / float(m_tail_len));

@@ -255,6 +255,10 @@ public:
 
 	/* The gain the last fade asked ends at: a crossfader's, held. */
 	float fade_to() const { return m_fade_to.load(std::memory_order_relaxed); }
+	/* What the fade asked last is at `us`: where one that takes its place
+	 * then is to begin, or a deck given away while it crosses jumps to
+	 * full first. From the thread that asks them. */
+	float fade_at(int64_t us) const;
 	float fade_from() const { return m_fade_from.load(std::memory_order_relaxed); }
 
 	/*

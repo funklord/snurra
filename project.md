@@ -2632,9 +2632,14 @@ alike.
    tile, a channel with a prepared mix. Tested by deck A's train of two
    pulled out: two tiles, the first playing within 5 ms of where the
    player stood, the deck left empty; without the unpacking it fails. A
-   player taken out inside a crossfade has both its tracks playing full
-   until the overlap ends (the train's fades are started by the window
-   only for a next it starts itself). **Not yet:** the deck view's own
+   player taken out inside a crossfade goes on along it (2026-12-10;
+   both tracks had played full until the overlap ended): each fades in to
+   where it is in the crossing, read from what the decks play, then the
+   quarter circle to its end -- a window merged mid-crossing the same.
+   Tested in `a_player_taken_mid_crossfade_goes_on_crossing`; without it,
+   it fails. The giver, and decks folded, fade out from where each is in
+   the crossing (`snurra_deck::fade_at`) and not from full, 3 dB up for a
+   tenth of a second (`decks_folded_mid_crossfade_do_not_jump_up`). **Not yet:** the deck view's own
    look at four decks on a small screen. Measured 2026-11-21 offscreen at
    412 x 892 (a phone upright): the width fits -- two decks to a row, the
    view's minimum 338 wide -- but each loaded deck is given 286 px of the
@@ -2656,8 +2661,10 @@ alike.
    decks' play and seek are the player's (`set_grouped`, as in a
    window's group). A hand on a deck's fader (`level_held`) takes that
    deck from the automation -- no fade, no envelope -- while held, and
-   gives it back when let go. The deck that held the player fades out
-   over the moment the decks come in. A tune loaded by hand ends the
+   gives it back when let go. The deck that held the player stops on
+   the frame the decks come in on (it had faded out over them, the same
+   sound twice, 6 dB up for 50 ms; 2026-12-10,
+   `a_player_unfolded_while_it_plays_stays_as_loud`). A tune loaded by hand ends the
    conducting. Tested in `a_player_unfolds_across_the_decks`: a train of
    three tones over the wire onto deck A, unfolded onto A, B, A -- B cued,
    then in at 2 s half a second into its track by 2.5 s with A fading

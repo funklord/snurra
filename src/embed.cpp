@@ -1185,7 +1185,7 @@ void snurra_dj_private::complete_give(QLocalSocket *socket, const snurra_wire::m
 	const qint64 period_us = qint64(engine->period()) * 1000000 / engine->rate();
 	const qint64 start = qMax(ready.time, snurra_clock_us() + engine->latency_us() + period_us + COMMIT_MARGIN_US);
 	if (tile->playing()) {
-		tile->deck()->fade(start, CROSSFADE_US, 1, 0);
+		tile->deck()->fade(start, CROSSFADE_US, tile->deck()->fade_at(start), 0);
 		tile->retire_deck_at(start + CROSSFADE_US + period_us);
 	} else {
 		tile->retire_deck_at(0);
@@ -1254,14 +1254,17 @@ bool snurra_dj_private::unfold(int deck) {
 	made->rides.assign(size_t(decks.size()), score_t::ride_t{});
 
 	/* Over in step: the decks start a lead from now where the player is
-	 * then, and the deck that held it fades out over the same moment. */
+	 * then, and the deck that held it stops on that frame. */
 	const qint64 now = snurra_clock_us();
 	const qint64 period_us = qint64(engine->period()) * 1000000 / rate;
 	const qint64 at = now + engine->latency_us() + period_us + 100000;
 	const int64_t time = snurra_us_to_frames(outer.playing ? outer.position_now(at) : outer.position_us, rate);
 	if (outer.playing) {
-		holder->deck()->fade(at, CROSSFADE_US, 1, 0);
-		holder->retire_deck_at(at + CROSSFADE_US + period_us);
+		/* On the one frame: the decks start there at their full, with the
+		 * very samples it would have gone on with. Faded out over theirs,
+		 * it was heard twice, 6 dB up. */
+		holder->deck()->fade(at, 0, 1, 0);
+		holder->retire_deck_at(at + period_us);
 		detach(deck);
 	} else {
 		unload(deck);
@@ -1453,7 +1456,7 @@ bool snurra_dj_private::fold() {
 		if (deck >= int(score->on_deck.size()) || score->on_deck[size_t(deck)] < 0 || !decks[deck]->tile) continue;
 		snurra_tile *tile = decks[deck]->tile;
 		if (tile->playing()) {
-			tile->deck()->fade(at, CROSSFADE_US, 1, 0);
+			tile->deck()->fade(at, CROSSFADE_US, tile->deck()->fade_at(at), 0);
 			tile->retire_deck_at(at + CROSSFADE_US + period_us);
 			detach(deck);
 		} else {

@@ -1617,7 +1617,7 @@ void snurra_node::complete_give(QLocalSocket *socket, const snurra_wire::message
 	for (const QPointer<snurra_tile> &tile : give.tiles) {
 		if (!tile) continue;
 		if (tile->playing()) {
-			tile->deck()->fade(start, CROSSFADE_US, 1, 0);
+			tile->deck()->fade(start, CROSSFADE_US, tile->deck()->fade_at(start), 0);
 			m_engine->retire(tile->deck(), start + CROSSFADE_US + period_us);
 		} else {
 			m_engine->retire(tile->deck());
@@ -2209,8 +2209,57 @@ void snurra_node::check_ready(const QString &token) {
 void snurra_node::fade_in(const QString &token, qint64 start_us, qint64 length_us) {
 	const auto it = m_taking.constFind(token);
 	if (it == m_taking.constEnd()) return;
-	for (const QPointer<snurra_tile> &tile : it->tiles)
-		if (tile) tile->deck()->fade(start_us, length_us, 0, 1);
+	/* Taken while two of a train cross -- a player out of the decks, or a
+	 * window merged -- each comes in to where it is in the crossing, then
+	 * goes on along it: both at full until the first one's end otherwise.
+	 * Where they cross is what the decks play, as the giver had it: the
+	 * beats a window's own timeline crosses on may not be read yet. */
+	struct crossing {
+		qint64 start_us = 0, length_us = 0;
+		bool in = false;
+		double gain(qint64 us) const {
+			const double t = std::clamp(double(us - start_us) / double(length_us), 0.0, 1.0) * M_PI_2;
+			return in ? std::sin(t) : std::cos(t);
+		}
+	};
+	QHash<snurra_tile *, crossing> crossings;
+	const qint64 now = snurra_clock_us();
+	const int rate = m_engine->rate();
+	for (const QPointer<snurra_tile> &tile : it->tiles) {
+		if (!tile || !tile->playing()) continue;
+		const QList<snurra_tile *> tiles = lane(tile->row());
+		const int at = int(tiles.indexOf(tile));
+		snurra_tile *next = at >= 0 && at + 1 < tiles.size() ? tiles.at(at + 1) : nullptr;
+		if (!next || !next->playing() || next->state().hand_faded) continue;
+		const auto out = [rate](const snurra_tile *one, int64_t frames) {
+			return qint64(snurra_frames_to_us(int64_t(std::llround(double(frames) / one->deck()->tempo())), rate));
+		};
+		const auto into = [now, rate](const snurra_tile *one) {
+			return one->deck()->position_at(now) - snurra_us_to_frames(one->offset_us(), rate);
+		};
+		crossing one;
+		one.start_us = now - out(next, into(next));
+		one.length_us = now + out(tile, tile->length_frames() - into(tile)) - one.start_us;
+		if (one.length_us <= 0) continue;
+		crossings.insert(tile, one);
+		one.in = true;
+		crossings.insert(next, one);
+		m_following.insert(tile, following{ next, one.start_us });
+	}
+	const qint64 end_us = start_us + length_us;
+	for (const QPointer<snurra_tile> &tile : it->tiles) {
+		if (!tile) continue;
+		const auto crossed = crossings.constFind(tile);
+		if (crossed == crossings.constEnd()) {
+			tile->deck()->fade(start_us, length_us, 0, 1);
+			continue;
+		}
+		const crossing one = *crossed;
+		tile->deck()->fade(start_us, length_us, 0, float(one.gain(end_us)));
+		QTimer::singleShot(std::max<qint64>(0, (end_us - now) / 1000) + 1, Qt::PreciseTimer, tile, [tile, one] {
+			if (tile && tile->playing()) tile->deck()->fade(one.start_us, one.length_us, one.in ? 0 : 1, one.in ? 1 : 0, true);
+		});
+	}
 	m_last_started = start_us;
 	m_last_stopped = start_us + length_us;
 	end_take(token);
