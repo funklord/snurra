@@ -2425,6 +2425,20 @@ taken into a reverb that does not fade while it is on. Tested in
 stopped a second and a half ago held at over ten times the power of a
 reverb's tail of it). Not built: a pitch effect, which would need the
 deck's stretch; and effects in a render to FLAC or kept with a set.
+**Under a hand too (2026-12-10):** the units go round the whole of a
+deck's rendering, so an echo rings on as the record is scratched; at
+first a held deck went round them and its tail was cut off at the
+touch. Their beat is then their own count, the hand running either way.
+Tested in `a_decks_echo_rings_on_after_it_stops` (the record held still
+instead of the deck stopped; with a held deck going round the units, it
+fails). **What is always in sight, the same day:** the unit's row alone.
+The pads' two rows fold behind its "pads" button, closed unless opened
+(`decks/effect_pads`, every panel following), and the master's effects
+open with the MASTER section, its button saying "master FX": all open,
+they left a 768 px screen two rows of tunes in the browser. The master's
+are learned on a controller as a deck's are, as `master_fx_on` and so
+on. Tested in `a_decks_effects_are_on_its_panel` (with the master's
+shown whether or not the layout places them, compact's check fails).
 **Not yet, and where it stops:** Mixxx's default skins arrange as
 snurra's own does.
 

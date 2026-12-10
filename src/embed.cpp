@@ -59,6 +59,21 @@
 
 namespace {
 
+/* A controller's name for an effect panel's control, by what it says it
+ * is; empty for one that is not learned. */
+QString effect_control(const QString &said) {
+	static const QHash<QString, QString> NAMES{
+		{ QStringLiteral("Effect on"), QStringLiteral("fx_on") },         { QStringLiteral("Effect amount"), QStringLiteral("fx_amount") },
+		{ QStringLiteral("Effect knob"), QStringLiteral("fx_knob") },     { QStringLiteral("Reverse"), QStringLiteral("fx_reverse") },
+		{ QStringLiteral("Gate"), QStringLiteral("fx_gate") },            { QStringLiteral("Brake"), QStringLiteral("fx_brake") },
+		{ QStringLiteral("Backspin"), QStringLiteral("fx_backspin") },    { QStringLiteral("Echo out"), QStringLiteral("fx_echo_out") },
+		{ QStringLiteral("Kick"), QStringLiteral("fx_kick") },            { QStringLiteral("Snare"), QStringLiteral("fx_snare") },
+		{ QStringLiteral("Clap"), QStringLiteral("fx_clap") },            { QStringLiteral("Hat"), QStringLiteral("fx_hat") },
+	};
+	if (said.startsWith(QLatin1String("Roll "))) return QStringLiteral("roll_") + said.mid(5).replace(QLatin1Char('/'), QLatin1Char('_'));
+	return NAMES.value(said);
+}
+
 /* The process's one engine, made on first use and kept while any player
  * holds it (embed.h: the engine is inside). */
 std::shared_ptr<snurra_engine> shared_engine() {
@@ -618,6 +633,14 @@ public:
 	/* ---- controllers (sec 3f, step 6) ---- */
 	snurra_controller *controller = nullptr;
 	void name_controls(int deck);
+	void name_effects(snurra_fx_panel *panel, const QString &slot);
+	bool apply_effect(snurra_fx_panel *panel, const QString &what, bool off, bool relative, double at, int step);
+	/* The master's effects: open with the MASTER section, where the
+	 * layout has a place for them. */
+	snurra_fx_panel *master_fx = nullptr;
+	bool master_fx_placed = false;
+	bool master_fx_open = false;
+	void show_master_fx() { master_fx->setVisible(master_fx_placed && master_fx_open); }
 	/* The beat of the deck the room hears most -- playing, its fader and
 	 * crossfader up the furthest -- as when one fell on the shared clock
 	 * and how long it is; 0 seconds for none. */
@@ -1931,11 +1954,13 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 	master->setText(tr("MASTER"));
 	master->setCheckable(true);
 	master->setAccessibleName(tr("The master section"));
-	master->setToolTip(tr("The master: level, EQ and limiter of all that is sent out, with a meter"));
+	master->setToolTip(tr("The master: level, EQ and limiter of all that is sent out, with a meter, and effects over it"));
 	connect(master, &QToolButton::toggled, this, [this](bool open) {
 		if (!d->engine) d->engine = shared_engine();
 		d->mixer->set_master(d->engine.get());
 		d->mixer->set_master_open(open);
+		d->master_fx_open = open;
+		d->show_master_fx();
 	});
 	d->buttons->addWidget(master);
 	/* The set these decks play, to a file (render.h): the player
@@ -1962,7 +1987,8 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 	 * end the set -- every deck stopped -- and its beat is the leading
 	 * deck's. */
 	{
-		snurra_fx_panel *master_fx = new snurra_fx_panel(this);
+		snurra_fx_panel *master_fx = new snurra_fx_panel(this, tr("master FX"));
+		d->master_fx = master_fx;
 		master_fx->setObjectName(QStringLiteral("snurra-master-fx"));
 		master_fx->bind(
 		        [this](int unit) -> snurra_fx & {
@@ -2099,6 +2125,8 @@ bool snurra_dj::set_layout(const QString &which, QString *error) {
 		d->mixer_apart = apart;
 		d->place_decks();
 		d->mixer->setVisible(!mixer_hidden);
+		d->master_fx_placed = placed.contains(QStringLiteral("master_fx"));
+		d->show_master_fx();
 		d->layout_now = which;
 		return true;
 	}
@@ -2260,6 +2288,15 @@ void snurra_dj_private::install(int deck, snurra_tile *tile, const QString &name
  * by slot -- ch_1_play ... ch_4_eq_high, crossfader -- and moved by what
  * the person bound to them (snurra_controller, midi.h).
  */
+/* An effect panel's controls (fx_panel.h), named for a controller after
+ * `slot`, a deck's or the master's: the unit's on and knobs, each pad. */
+void snurra_dj_private::name_effects(snurra_fx_panel *panel, const QString &slot) {
+	for (QWidget *widget : panel->findChildren<QWidget *>()) {
+		const QString what = effect_control(widget->accessibleName());
+		if (!what.isEmpty()) control_widget(widget, slot + what);
+	}
+}
+
 void snurra_dj_private::name_controls(int deck) {
 	snurra_tile *tile = deck < decks.size() ? decks[deck]->tile : nullptr;
 	if (!tile) return;
@@ -2279,20 +2316,8 @@ void snurra_dj_private::name_controls(int deck) {
 		 * way, its touch (snurra_controller names a button learned here
 		 * the jog's touch). */
 		else if (said == QLatin1String("Waveform")) control_widget(widget, slot + QStringLiteral("jog"));
-		/* Its effects: the unit's on and knobs, and each pad. */
-		else if (said == QLatin1String("Effect on")) control_widget(widget, slot + QStringLiteral("fx_on"));
-		else if (said == QLatin1String("Effect amount")) control_widget(widget, slot + QStringLiteral("fx_amount"));
-		else if (said == QLatin1String("Effect knob")) control_widget(widget, slot + QStringLiteral("fx_knob"));
-		else if (said.startsWith(QLatin1String("Roll ")))
-			control_widget(widget, slot + QStringLiteral("roll_") + said.mid(5).replace(QLatin1Char('/'), QLatin1Char('_')));
-		else if (said == QLatin1String("Gate")) control_widget(widget, slot + QStringLiteral("fx_gate"));
-		else if (said == QLatin1String("Reverse")) control_widget(widget, slot + QStringLiteral("fx_reverse"));
-		else if (said == QLatin1String("Brake")) control_widget(widget, slot + QStringLiteral("fx_brake"));
-		else if (said == QLatin1String("Backspin")) control_widget(widget, slot + QStringLiteral("fx_backspin"));
-		else if (said == QLatin1String("Echo out")) control_widget(widget, slot + QStringLiteral("fx_echo_out"));
-		else if (said == QLatin1String("Kick") || said == QLatin1String("Snare") || said == QLatin1String("Clap") || said == QLatin1String("Hat"))
-			control_widget(widget, slot + QStringLiteral("fx_") + said.toLower());
 	}
+	name_effects(decks[deck]->effects, slot);
 	/* The deck's own socket: a cue button on a controller is a plug with
 	 * a fixed place (sec 3f). */
 	control_widget(decks[deck]->listen, slot + QStringLiteral("listen"));
@@ -2359,6 +2384,38 @@ double snurra_dj_private::light_value(const QString &control) const {
 	return 0;
 }
 
+/*
+ * `what`, an effect panel's control by its name, through that control
+ * itself, so the screen shows what the controller did: the on button
+ * toggled, a knob put at its place or stepped, a pad held for as long as
+ * its key is, a release effect or a drum on the press. False for another
+ * name.
+ */
+bool snurra_dj_private::apply_effect(snurra_fx_panel *panel, const QString &what, bool off, bool relative, double at, int step) {
+	QWidget *found = nullptr;
+	for (QWidget *one : panel->findChildren<QWidget *>())
+		if (!what.isEmpty() && effect_control(one->accessibleName()) == what) found = one;
+	if (!found) return false;
+	if (QDial *knob = qobject_cast<QDial *>(found)) {
+		knob->setValue(relative ? knob->value() + step : int(std::lround(at * 100)));
+		return true;
+	}
+	QAbstractButton *pad = qobject_cast<QAbstractButton *>(found);
+	if (!pad) return true;
+	if (pad->isCheckable()) {
+		if (!off) pad->toggle();
+	} else {
+		/* As a hand's press and release: a click comes with them. */
+		pad->setDown(!off);
+		if (off) emit pad->released();
+		else {
+			emit pad->pressed();
+			emit pad->clicked();
+		}
+	}
+	return true;
+}
+
 void snurra_dj_private::apply(const QString &control, snurra_control_kind kind, const snurra_midi_event &event) {
 	/* A press, a position 0 to 1, or a step, by what the control is. */
 	const bool off = event.kind == snurra_midi_event::note_off || (event.kind == snurra_midi_event::cc && event.value < 64);
@@ -2389,6 +2446,10 @@ void snurra_dj_private::apply(const QString &control, snurra_control_kind kind, 
 		snurra_media media;
 		media.path = chosen.first();
 		q->load(deck, media);
+		return;
+	}
+	if (control.startsWith(QLatin1String("master_"))) {
+		if (master_fx) apply_effect(master_fx, control.mid(7), off, relative, at, step);
 		return;
 	}
 	if (control == QLatin1String("crossfader")) {
@@ -2425,48 +2486,7 @@ void snurra_dj_private::apply(const QString &control, snurra_control_kind kind, 
 		else tile->hot_cue(index);
 		return;
 	}
-	/* Its effects (fx_panel.h), through the panel's own controls, so the
-	 * screen shows what the controller did. */
-	if (what.startsWith(QLatin1String("fx_")) || what.startsWith(QLatin1String("roll_"))) {
-		snurra_fx_panel *panel = decks[deck]->effects;
-		auto named = [panel](const QString &said) -> QWidget * {
-			for (QWidget *one : panel->findChildren<QWidget *>())
-				if (one->accessibleName() == said) return one;
-			return nullptr;
-		};
-		if (what == QLatin1String("fx_amount") || what == QLatin1String("fx_knob")) {
-			if (auto *knob = qobject_cast<QDial *>(named(what == QLatin1String("fx_amount") ? QStringLiteral("Effect amount") : QStringLiteral("Effect knob"))))
-				knob->setValue(relative ? knob->value() + step : int(std::lround(at * 100)));
-			return;
-		}
-		if (what == QLatin1String("fx_on")) {
-			if (!off)
-				if (auto *on = qobject_cast<QAbstractButton *>(named(QStringLiteral("Effect on")))) on->toggle();
-			return;
-		}
-		/* A pad held while it is held, a release effect on the press. */
-		const QString said = what.startsWith(QLatin1String("roll_")) ? QStringLiteral("Roll ") + what.mid(5).replace(QLatin1Char('_'), QLatin1Char('/'))
-		                     : what == QLatin1String("fx_gate")      ? QStringLiteral("Gate")
-		                     : what == QLatin1String("fx_reverse")   ? QStringLiteral("Reverse")
-		                     : what == QLatin1String("fx_brake")     ? QStringLiteral("Brake")
-		                     : what == QLatin1String("fx_backspin")  ? QStringLiteral("Backspin")
-		                     : what == QLatin1String("fx_echo_out")  ? QStringLiteral("Echo out")
-		                     /* A drum pad: Kick, Snare, Clap, Hat. */
-		                     : what.mid(3, 1).toUpper() + what.mid(4);
-		auto *pad = qobject_cast<QAbstractButton *>(named(said));
-		if (!pad) return;
-		if (said.startsWith(QLatin1String("Roll ")) || said == QLatin1String("Gate") || said == QLatin1String("Reverse")) {
-			pad->setDown(!off);
-			if (off) emit pad->released();
-			else emit pad->pressed();
-		} else if (!off) {
-			/* A drum hits on the press, as its pad does. */
-			if (said == QLatin1String("Kick") || said == QLatin1String("Snare") || said == QLatin1String("Clap") || said == QLatin1String("Hat"))
-				emit pad->pressed();
-			else pad->click();
-		}
-		return;
-	}
+	if (apply_effect(decks[deck]->effects, what, off, relative, at, step)) return;
 	if (what == QLatin1String("filter")) {
 		/* Its middle caught: a knob a step either side of centre is none. */
 		const double from = relative ? double(tile->filter()) + step * 0.02 : std::abs(at - 0.5) < 1.0 / 127 ? 0.0 : at * 2 - 1;
@@ -2846,6 +2866,7 @@ bool snurra_dj::take_controllers() {
 		if (d->controller) d->controller->set_learning(on);
 	});
 	d->control_widget(d->crossfader, QStringLiteral("crossfader"));
+	d->name_effects(d->master_fx, QStringLiteral("master_"));
 	d->control_widget(d->browser->list(), QStringLiteral("browse"));
 	for (int i = 0; i < d->decks.size(); ++i) d->name_controls(i);
 	return true;

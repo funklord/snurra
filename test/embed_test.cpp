@@ -54,6 +54,7 @@
 #include "snurra/deck_waves.h"
 #include "snurra/wave_style.h"
 #include "snurra/fx.h"
+#include "snurra/fx_panel.h"
 #include "snurra/deck.h"
 #include "snurra/deck_head.h"
 #include "snurra/mixer.h"
@@ -2544,6 +2545,35 @@ void embed_test::a_decks_effects_are_on_its_panel() {
 	QTest::mouseClick(on, Qt::LeftButton);
 	QVERIFY(!deck->fx(0).on());
 
+	/* The pads folded away until opened, which every panel follows and
+	 * the settings keep; closed again, the default, nothing kept. */
+	QSettings kept(QStringLiteral("snurra"), QStringLiteral("snurra"));
+	auto *pads = qobject_cast<QToolButton *>(named(QStringLiteral("Effect pads")));
+	QVERIFY(pads && !roll->isVisible());
+	QVERIFY(!kept.contains(QStringLiteral("decks/effect_pads")));
+	const int folded = panel->height();
+	QTest::mouseClick(pads, Qt::LeftButton);
+	QTRY_VERIFY(roll->isVisible() && panel->height() > folded);
+	kept.sync();
+	QCOMPARE(kept.value(QStringLiteral("decks/effect_pads")).toBool(), true);
+	auto *other = dynamic_cast<snurra_fx_panel *>(
+	        dj.findChild<QWidget *>(QStringLiteral("snurra-deck-b"))->findChild<QWidget *>(QStringLiteral("snurra-fx")));
+	QVERIFY(other && other->pads_shown());
+
+	/* The master's, with the MASTER section; none in a layout with no
+	 * place for them. */
+	QWidget *over_all = dj.findChild<QWidget *>(QStringLiteral("snurra-master-fx"));
+	QToolButton *master = dj.findChild<QToolButton *>(QStringLiteral("snurra-master-toggle"));
+	QVERIFY(over_all && master && !over_all->isVisible());
+	master->click();
+	QTRY_VERIFY(over_all->isVisible());
+	dj.choose_layout(QStringLiteral("compact"));
+	QVERIFY(over_all->isHidden());
+	dj.choose_layout(QString());
+	QTRY_VERIFY(over_all->isVisible());
+	master->click();
+	QVERIFY(over_all->isHidden());
+
 	QTest::mousePress(roll, Qt::LeftButton);
 	QCOMPARE(deck->fx(1).kind(), snurra_fx::roll);
 	QCOMPARE(deck->fx(1).beats(), 0.25f);
@@ -2575,7 +2605,16 @@ void embed_test::a_decks_effects_are_on_its_panel() {
 		QCOMPARE(on->property("snurra_control").toString(), QStringLiteral("ch_1_fx_on"));
 		QCOMPARE(roll->property("snurra_control").toString(), QStringLiteral("ch_1_roll_1_4"));
 		QCOMPARE(brake->property("snurra_control").toString(), QStringLiteral("ch_1_fx_brake"));
+		QWidget *all_on = nullptr;
+		for (QWidget *one : over_all->findChildren<QWidget *>())
+			if (one->accessibleName() == QLatin1String("Effect on")) all_on = one;
+		QVERIFY(all_on);
+		QCOMPARE(all_on->property("snurra_control").toString(), QStringLiteral("master_fx_on"));
 	}
+	QTest::mouseClick(pads, Qt::LeftButton);
+	QTRY_VERIFY(!roll->isVisible());
+	kept.sync();
+	QVERIFY(!kept.contains(QStringLiteral("decks/effect_pads")));
 
 	dj.choose_layout(QStringLiteral("compact"));
 	QTRY_VERIFY(!panel->isVisible());

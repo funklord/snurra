@@ -3,6 +3,7 @@
 #include <QComboBox>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QSettings>
 #include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -37,13 +38,15 @@ QString label_of(snurra_fx::kind_t kind) {
 	return QString();
 }
 
+const QString PADS_KEY = QStringLiteral("decks/effect_pads");
+
 const QList<QPair<QString, float>> BEATS{ { QStringLiteral("1/16"), 0.0625f }, { QStringLiteral("1/8"), 0.125f },
 	                                  { QStringLiteral("1/4"), 0.25f },    { QStringLiteral("1/2"), 0.5f },
 	                                  { QStringLiteral("1"), 1.0f },       { QStringLiteral("2"), 2.0f },
 	                                  { QStringLiteral("4"), 4.0f },       { QStringLiteral("8"), 8.0f } };
 }
 
-snurra_fx_panel::snurra_fx_panel(QWidget *parent) : QWidget(parent) {
+snurra_fx_panel::snurra_fx_panel(QWidget *parent, const QString &title) : QWidget(parent) {
 	setObjectName(QStringLiteral("snurra-fx"));
 	setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
 	/* Never what holds its deck wide: at a phone's width its controls
@@ -70,7 +73,7 @@ snurra_fx_panel::snurra_fx_panel(QWidget *parent) : QWidget(parent) {
 		m_kind->addItem(label_of(kind), k);
 	}
 	m_on = new QToolButton(this);
-	m_on->setText(tr("FX"));
+	m_on->setText(title.isEmpty() ? tr("FX") : title);
 	m_on->setAccessibleName(tr("Effect on"));
 	m_on->setToolTip(tr("The effect on or off; an echo or a reverb rings on when it is turned off"));
 	m_on->setCheckable(true);
@@ -99,7 +102,26 @@ snurra_fx_panel::snurra_fx_panel(QWidget *parent) : QWidget(parent) {
 	unit->addWidget(m_amount);
 	unit->addWidget(m_param);
 	unit->addWidget(m_beats);
+	m_open = new QToolButton(this);
+	m_open->setText(tr("pads"));
+	m_open->setAccessibleName(tr("Effect pads"));
+	m_open->setToolTip(tr("The pads shown or folded away: rolls, reverse, gate, brake, backspin, echo out and drums"));
+	m_open->setCheckable(true);
+	unit->addWidget(m_open);
 	rows->addLayout(unit);
+	m_pads = new QWidget(this);
+	m_pads->setMinimumWidth(1);
+	QVBoxLayout *pad_rows = new QVBoxLayout(m_pads);
+	pad_rows->setContentsMargins(0, 0, 0, 0);
+	pad_rows->setSpacing(2);
+	rows->addWidget(m_pads);
+	show_pads(QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(PADS_KEY, false).toBool());
+	connect(m_open, &QToolButton::clicked, this, [this](bool shown) {
+		QSettings kept(QStringLiteral("snurra"), QStringLiteral("snurra"));
+		if (shown) kept.setValue(PADS_KEY, true);
+		else kept.remove(PADS_KEY);
+		for (snurra_fx_panel *one : window()->findChildren<snurra_fx_panel *>()) one->show_pads(shown);
+	});
 
 	/* The pads: rolls and a gate while held, then the release effects. */
 	QHBoxLayout *pads = new QHBoxLayout;
@@ -138,7 +160,7 @@ snurra_fx_panel::snurra_fx_panel(QWidget *parent) : QWidget(parent) {
 	connect(spin, &QToolButton::clicked, this, [this] { release(snurra_fx::backspin); });
 	QToolButton *echo_out = pad(tr("echo out"), tr("Echo out"), tr("The last beat echoed as the deck stops, ringing on after it"));
 	connect(echo_out, &QToolButton::clicked, this, [this] { release(snurra_fx::echo); });
-	rows->addLayout(pads);
+	pad_rows->addLayout(pads);
 
 	/* An RMX-1000's drum pads, each a hit as it is pressed. */
 	QHBoxLayout *drums = new QHBoxLayout;
@@ -163,7 +185,7 @@ snurra_fx_panel::snurra_fx_panel(QWidget *parent) : QWidget(parent) {
 		});
 		drums->addWidget(drum);
 	}
-	rows->addLayout(drums);
+	pad_rows->addLayout(drums);
 
 	m_release_end = new QTimer(this);
 	m_release_end->setSingleShot(true);
@@ -173,6 +195,15 @@ snurra_fx_panel::snurra_fx_panel(QWidget *parent) : QWidget(parent) {
 	connect(m_amount, &QDial::valueChanged, this, &snurra_fx_panel::apply);
 	connect(m_param, &QDial::valueChanged, this, &snurra_fx_panel::apply);
 	connect(m_beats, &QComboBox::currentIndexChanged, this, &snurra_fx_panel::apply);
+}
+
+void snurra_fx_panel::show_pads(bool shown) {
+	m_open->setChecked(shown);
+	m_pads->setVisible(shown);
+}
+
+bool snurra_fx_panel::pads_shown() const {
+	return !m_pads->isHidden();
 }
 
 void snurra_fx_panel::bind(snurra_deck *deck) {
