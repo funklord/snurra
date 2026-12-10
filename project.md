@@ -496,7 +496,7 @@ nothing more. Not tested: the rows' title and artist (a WAV has no tags).
       20261126T1722Z): snurra writes no beat grid as a file of its own
       -- `beats.ini` keeps all of a host's in one, and a fuzznet tune's
       is the catalogue's -- so there is no ending for fuzznet to link.
-    - **Open, an intermittent crossfade, 2026-11-14**:
+    - ~~Open~~ **Closed 2026-12-10, an intermittent crossfade, 2026-11-14**:
       `a_tile_pulled_out_crosses_over_in_step_without_a_gap` measured the
       gains summing to 0.56 once in a full suite and 0.94 once alone, at
       load 34 to 38 (other sessions' gates), on the build with the
@@ -510,8 +510,14 @@ nothing more. Not tested: the rows' title and artist (a WAV has no tags).
       decks are in step or not, and a slow new process might fade in
       unready -- but with READY sent at once, six runs all summed to
       1.0000 within 0.0002, the COMMIT's moment being a latency and a
-      period ahead, by which the decks have locked. Not the cause; still
-      open.
+      period ahead, by which the decks have locked. Not the cause.
+      **Found 2026-12-10**, when it came again (0.774): 1833 frames with
+      both sounding where each good run has 2352, so the taker came in
+      11 ms late and the giver stood alone meanwhile. The COMMIT had 20 ms
+      to arrive and be read, by a window often still opening. Made late on
+      purpose: by 31 ms, 0.72 to 0.78; by 45 ms, 0.41 to 0.57, the first
+      time's 0.56. It has 100 ms now (`COMMIT_MARGIN_US`), and 90 ms late
+      sums to 1.0004 at worst.
     - **Android: not built, and why.** On a phone the node runs inside
       fuzzypickles' own app, and Android keeps apps' local sockets apart
       (SELinux puts each app in its own category; that it refuses one

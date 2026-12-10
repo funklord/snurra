@@ -43,8 +43,11 @@ inline constexpr int ADOPT_WAIT_MS = 8000;
  */
 inline constexpr qint64 CROSSFADE_US = 50000;
 
-/* Slack for a COMMIT to cross the socket before its moment arrives. */
-inline constexpr qint64 COMMIT_MARGIN_US = 20000;
+/* Slack for a COMMIT to cross the socket before its moment arrives, and be
+ * read: the taker is often a window still opening, its thread busy. Of 20
+ * ms, one 31 ms late left the sound 2 dB down for a moment. Nobody hears
+ * the wait, the giver playing on. */
+inline constexpr qint64 COMMIT_MARGIN_US = 100000;
 
 /* How long a taker waits to fall in step before saying READY anyway, and
  * after READY for a COMMIT before fading in on its own. */
