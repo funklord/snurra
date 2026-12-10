@@ -6,6 +6,7 @@
  * node's bytes, read on and sought. No stand-in for the node: the holder
  * (2026-11-14), these projects become stable by being used rigorously.
  */
+#include <QUdpSocket>
 #include <QProcess>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -93,27 +94,40 @@ void estate_test::initTestCase() {
 	QVERIFY(root.waitForFinished(20000));
 	QVERIFY2(root.exitCode() == 0, root.readAllStandardError().constData());
 	m_socket = m_dir.filePath(QStringLiteral("s"));
-	const QString port = QString::number(30000 + QCoreApplication::applicationPid() % 20000);
 	/* Gone with this process, however it ends: a daemon a crashed test
 	 * left would hold its port and store for ever. */
 	m_node.setChildProcessModifier([] { ::prctl(PR_SET_PDEATHSIG, SIGKILL); });
 	m_node.setProcessChannelMode(QProcess::ForwardedErrorChannel);
 	m_node.setStandardOutputFile(QProcess::nullDevice());
-	m_node.start(daemon, QStringList{ QStringLiteral("--socket=") + m_socket, QStringLiteral("--fuzznet-dir=") + store,
-	                                  QStringLiteral("--log-dir=") + m_dir.filePath(QStringLiteral("log")),
-	                                  QStringLiteral("--udp-port=") + port }
-	                         + capability);
-	QVERIFY(m_node.waitForStarted(5000));
 	qputenv("SNURRA_FUZZNET_SOCKET", m_socket.toLocal8Bit());
-	/* Up once it answers: an empty catalogue, not "not running". */
-	QString error = QStringLiteral("not asked");
-	QElapsedTimer waited;
-	waited.start();
-	while (waited.elapsed() < 15000) {
-		error.clear();
-		snurra_estate_list(&error);
-		if (error.isEmpty()) break;
-		QTest::qWait(100);
+	/* On a port the system says is free -- one made from the process id
+	 * was another project's node's (2026-12-10) -- and on another where
+	 * it was taken between the asking and the node's start, which ends
+	 * the node at once. */
+	QString error;
+	for (int attempt = 0; attempt < 5; ++attempt) {
+		quint16 port = 0;
+		{
+			QUdpSocket free;
+			QVERIFY(free.bind(QHostAddress::AnyIPv4, 0));
+			port = free.localPort();
+		}
+		m_node.start(daemon, QStringList{ QStringLiteral("--socket=") + m_socket, QStringLiteral("--fuzznet-dir=") + store,
+		                                  QStringLiteral("--log-dir=") + m_dir.filePath(QStringLiteral("log")),
+		                                  QStringLiteral("--udp-port=") + QString::number(port) }
+		                         + capability);
+		QVERIFY(m_node.waitForStarted(5000));
+		/* Up once it answers: an empty catalogue, not "not running". */
+		error = QStringLiteral("not asked");
+		QElapsedTimer waited;
+		waited.start();
+		while (waited.elapsed() < 15000 && m_node.state() != QProcess::NotRunning) {
+			error.clear();
+			snurra_estate_list(&error);
+			if (error.isEmpty()) return;
+			QTest::qWait(100);
+		}
+		if (m_node.state() != QProcess::NotRunning) break;   /* up, and silent: no port's fault */
 	}
 	QVERIFY2(error.isEmpty(), qPrintable(error));
 }
