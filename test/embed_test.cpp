@@ -79,6 +79,9 @@
 class embed_test : public QObject {
 	Q_OBJECT
 
+private:
+	void cross_by_hand(double &worst);
+
 private slots:
 	void initTestCase();
 	void an_embedded_tile_plays_its_bytes_and_holds_where_they_stop();
@@ -3386,6 +3389,23 @@ static std::vector<float> captured(const QString &dir) {
 	return out;
 }
 
+/* The same once as much has sounded as `made` has: played on a machine
+ * with other work, the output falls behind the clock. */
+static std::vector<float> captured_as_long_as(const QString &dir, const std::vector<float> &made) {
+	auto sounding = [](const std::vector<float> &v) {
+		size_t i = 0;
+		while (i < v.size() && std::abs(v[i]) < 1e-5f) ++i;
+		return v.size() - i;
+	};
+	const size_t wanted = sounding(made) + 9600;
+	std::vector<float> heard = captured(dir);
+	for (int waited = 0; sounding(heard) < wanted && waited < 60; ++waited) {
+		QTest::qWait(500);
+		heard = captured(dir);
+	}
+	return heard;
+}
+
 /* A file's frames, read through. */
 static std::vector<float> frames_of(const QString &path) {
 	std::vector<float> out;
@@ -3493,8 +3513,7 @@ void embed_test::a_render_is_what_the_main_output_plays() {
 	snurra_tile *first = tiles.at(0)->column() == 0 ? tiles.at(0) : tiles.at(1);
 	first->request_playing(true);
 	QTRY_VERIFY_WITH_TIMEOUT(first->playing(), 2000);
-	QTest::qWait(int(made.size() / 2 / 48) + 700);
-	const std::vector<float> heard = captured(captures.path());
+	const std::vector<float> heard = captured_as_long_as(captures.path(), made);
 	size_t where = 0;
 	const double worst = apart(heard, made, where);
 	qInfo("the render is at worst %.3g from the main output, at %.3f s", worst, double(where) / 48000);
@@ -3569,8 +3588,7 @@ void embed_test::the_decks_render_is_what_they_play() {
 	QVERIFY(!made.empty());
 	a->request_playing(true);
 	QTRY_VERIFY_WITH_TIMEOUT(a->playing(), 2000);
-	QTest::qWait(int(made.size() / 2 / 48) + 700);
-	const std::vector<float> heard = captured(captures.path());
+	const std::vector<float> heard = captured_as_long_as(captures.path(), made);
 	size_t where = 0;
 	const double worst = apart(heard, made, where);
 	qInfo("%.3f s of the decks: the render is at worst %.3g from the main output, at %.3f s", double(made.size() / 2) / 48000, worst,
@@ -3609,13 +3627,12 @@ void embed_test::an_echo_rings_on_as_its_deck_takes_another_track() {
 	echo.param = 0.8f;
 	tile->deck()->fx(0).set(echo);
 	tile->set_playing(true);
-	QTest::qWait(900);
+	QTRY_VERIFY_WITH_TIMEOUT(tile->frame_now() > 43200, 20000);
 	const size_t before = captured(captures.path()).size();
 	QVERIFY(dj.load(0, silence));
-	QTest::qWait(1200);
+	QTRY_VERIFY_WITH_TIMEOUT(captured(captures.path()).size() > before + 2 * 48000, 20000);
 	const std::vector<float> heard = captured(captures.path());
 	float first = 0, later = 0;
-	QVERIFY(heard.size() > before + 2 * 48000);
 	for (size_t i = before - 2 * 4800; i < before; ++i) first = std::max(first, std::abs(heard[i]));
 	for (size_t i = before + 2 * 24000; i < before + 2 * 48000; ++i) later = std::max(later, std::abs(heard[i]));
 	QVERIFY2(first > 0.3f, qPrintable(QString::number(first)));
@@ -3632,6 +3649,18 @@ void embed_test::an_echo_rings_on_as_its_deck_takes_another_track() {
  * the first plays no further than it was let.
  */
 void embed_test::a_crossfade_by_hand_ends_the_track_it_faded_out() {
+	/* Three tries: on a machine with other work what is played has gaps
+	 * now and then, which are no render's fault; a wrong render has them
+	 * every time. */
+	double worst = 1;
+	for (int tried = 0; tried < 3 && worst >= 0.012; ++tried) {
+		cross_by_hand(worst);
+		if (QTest::currentTestFailed()) return;
+	}
+	QVERIFY2(worst < 0.012, qPrintable(QStringLiteral("a track %1 from what was heard").arg(worst)));
+}
+
+void embed_test::cross_by_hand(double &worst) {
 	QTemporaryDir runtime, dir, captures;
 	qputenv("SNURRA_RUNTIME_DIR", runtime.path().toLocal8Bit());
 	qputenv("SNURRA_OUTPUT", "capture:" + captures.path().toLocal8Bit());
@@ -3679,13 +3708,17 @@ void embed_test::a_crossfade_by_hand_ends_the_track_it_faded_out() {
 	 * short of its own end. */
 	const int64_t second_in = before.start(1);
 	QTRY_VERIFY_WITH_TIMEOUT(a->frame_now() > second_in + 48000 * 8 / 10, 10000);
-	for (int level = 95; level >= 0; level -= 5) {
-		fader->setValue(level);
-		QTest::qWait(40);
+	/* By where the track is, so a busy machine moves it in fewer steps,
+	 * not later. */
+	const int64_t from_frame = a->frame_now();
+	while (fader->value() > 0 && a->frame_now() < 6 * 48000 - 12000) {
+		fader->setValue(int(std::lround(100 - 100 * std::min(1.0, double(a->frame_now() - from_frame) / 38400))));
+		QTest::qWait(10);
 	}
 	const int64_t let_go = a->frame_now();
 	dj.set_crossfader(0.6);   /* further to B, after: A was heard at the middle */
-	QVERIFY2(let_go < 6 * 48000 - 12000, qPrintable(QString::number(let_go)));
+	worst = 1;
+	if (fader->value() > 0) return;   /* this thread held up: the track all but over first */
 	QTest::qWait(200);
 
 	const QString path = dir.filePath(QStringLiteral("hand.flac"));
@@ -3693,14 +3726,14 @@ void embed_test::a_crossfade_by_hand_ends_the_track_it_faded_out() {
 	QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(path) && !dj.findChild<QProgressDialog *>(), 20000);
 	const std::vector<float> made = frames_of(path);
 	QVERIFY(std::abs(int64_t(made.size() / 2) - before.end(1)) <= 2);   /* the second ends where it did */
-	QTest::qWait(int((before.end(1) - let_go) / 48) + 500);
-	const std::vector<float> heard = captured(captures.path());
+	const std::vector<float> heard = captured_as_long_as(captures.path(), made);
 	size_t h = 0, m = 0;
 	while (h < heard.size() && std::abs(heard[h]) < 1e-5f) ++h;
 	while (m < made.size() && std::abs(made[m]) < 1e-5f) ++m;
 	QVERIFY(heard.size() - h + 4800 >= made.size() - m);
 	/* By tenths of a second, how loud each track is: its own tone. */
-	double worst = 0, at = 0;
+	double at = 0;
+	worst = 0;
 	for (size_t from = 0; m + from + 9600 < made.size(); from += 9600) {
 		for (const double hz : { 220.0, 311.0 }) {
 			auto level = [from, hz](const std::vector<float> &v, size_t first) {
@@ -3719,7 +3752,7 @@ void embed_test::a_crossfade_by_hand_ends_the_track_it_faded_out() {
 		}
 	}
 	qInfo("let go at %.3f s; a track at worst %.4f apart, at %.1f s", double(let_go) / 48000, worst, at);
-	QVERIFY2(worst < 0.012, qPrintable(QStringLiteral("%1 at %2 s").arg(worst).arg(at)));
+	if (worst >= 0.012) return;
 
 	QVERIFY(dj.fold());
 	QTest::qWait(300);

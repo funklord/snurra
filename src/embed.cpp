@@ -664,6 +664,7 @@ public:
 	std::vector<snurra_tile_state> set_now() const;
 	snurra_desk desk_now() const;
 	double fader_over_level(int deck) const;
+	int64_t frame_moved(int deck) const;
 	bool write_ride(int track, std::vector<snurra_tile_state> &states) const;
 	void to_window(int deck, const QPoint &at);
 	void end_score();
@@ -1313,6 +1314,13 @@ double snurra_dj_private::fader_over_level(int deck) const {
 	return double(decks[deck]->tile->level()) / std::max(1, score->states[size_t(track)].level);
 }
 
+/* The frame a fader moved now is heard from: what is rendered next, the
+ * output's latency on from what is heard. */
+int64_t snurra_dj_private::frame_moved(int deck) const {
+	const snurra_deck *sound = decks[deck]->tile->deck();
+	return sound->position_at(snurra_clock_us() + (decks[deck]->tile->playing() ? engine->latency_us() : 0));
+}
+
 /*
  * What the hands did with `track`'s fader, into `states` (sec 3f, step
  * 5), so the set holds what was heard: a render of it, or the player
@@ -1331,7 +1339,7 @@ bool snurra_dj_private::write_ride(int track, std::vector<snurra_tile_state> &st
 	const int deck = score->channel[i];
 	/* From here on, the fader as it stands. */
 	if (deck < decks.size() && decks[deck]->tile && score->on_deck[size_t(deck)] == track && !score->held[size_t(deck)])
-		ride.at(decks[deck]->tile->frame_now(), fader_over_level(deck));
+		ride.at(frame_moved(deck), fader_over_level(deck));
 	if (ride.empty()) return false;
 	const snurra_timeline_track &one = score->timeline.tracks[i];
 	const int next = score->timeline.follower(track);
@@ -1394,7 +1402,7 @@ snurra_desk snurra_dj_private::desk_now() const {
 		on.gain = on.channel < decks.size() ? crossfader_gain(on.channel) : 1.0f;
 		if (score->crossed[i].played()) {
 			on.crossfader = score->crossed[i];
-			if (score->on_deck[size_t(on.channel)] == int(i)) on.crossfader.at(decks[on.channel]->tile->frame_now(), double(on.gain));
+			if (score->on_deck[size_t(on.channel)] == int(i)) on.crossfader.at(frame_moved(on.channel), double(on.gain));
 			on.gain = 1;
 		}
 		if (on.channel < int(score->on_deck.size()) && score->on_deck[size_t(on.channel)] == int(i))
@@ -1773,8 +1781,8 @@ void snurra_dj_private::conduct() {
 		const int track = score->on_deck[size_t(deck)];
 		const snurra_tile *tile = decks[deck]->tile;
 		if (track < 0 || !tile || !tile->playing() || !score->started[size_t(track)] || score->held[size_t(deck)]) continue;
-		score->ridden[size_t(track)].at(tile->frame_now(), fader_over_level(deck));
-		score->crossed[size_t(track)].at(tile->frame_now(), double(crossfader_gain(deck)));
+		score->ridden[size_t(track)].at(frame_moved(deck), fader_over_level(deck));
+		score->crossed[size_t(track)].at(frame_moved(deck), double(crossfader_gain(deck)));
 	}
 	const int64_t time = score_time(now);
 	const int64_t lead = snurra_us_to_frames(1500000, engine->rate());

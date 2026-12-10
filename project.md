@@ -2704,8 +2704,9 @@ alike.
    track plays (ride.h), stays where the hand left it, and is written in
    when the track leaves its deck, the player is folded or the set is
    rendered. Tested in `a_crossfade_by_hand_ends_the_track_it_faded_out`
-   (the render's loudness within 0.005 of what was captured, each tenth
-   of a second) and `a_ride_is_the_last_hand_on_the_fader`; each part
+   (each track's own tone in the render within a hundredth of what was
+   captured, each tenth of a second; a move is noted where it is heard,
+   the output's latency on) and `a_ride_is_the_last_hand_on_the_fader`; each part
    taken out, its test fails. Known: the tile's own slider, held, is out
    of the automation, which the cut then counts in all the same.
    **A deck started by hand, 2026-11-20** (`snurra_dj::start_now`;
