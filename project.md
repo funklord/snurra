@@ -1778,7 +1778,12 @@ of the record's move, played out over the next moments) and moves a
 paused one, held while it turns and let go 120 ms after the last tick.
 A tick is 1/128 of a turn and a turn 1.8 s of the record -- a 33 1/3
 record's, Mixxx's default for 128-tick wheels; a wheel of another count
-scratches faster or slower than its platter, a setting not yet offered.
+scratches faster or slower than its platter unless it is said: "Jog
+wheel..." on a right-click of "learn" counts the ticks as the wheel is
+turned once round, or takes the number typed (`controllers/jog_ticks`,
+2026-12-10; one for all wheels). Found with it: a burst of 256 messages
+overran the sequencer's queue of 200, which throws away all that wait, a
+button's letting go too, so the queue is the kernel's most, 2000.
 Tested over a real ALSA port (`a_jog_wheel_scratches_and_nudges`: both
 learned on deck A's waveform; touched, 128 ticks back take a playing WAV
 back 1.8 s and let go it plays on; untouched, 64 ticks ahead put it

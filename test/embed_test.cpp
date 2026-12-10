@@ -6,6 +6,9 @@
  * plays, holds where the bytes stop and goes on when they come, and closing
  * it leaves no deck behind in the engine, whichever goes first.
  */
+#include <QSpinBox>
+#include <QDialogButtonBox>
+#include <QDialog>
 #include <QMenu>
 #include <QMessageBox>
 #include <QTextDocument>
@@ -3461,6 +3464,39 @@ void embed_test::a_jog_wheel_scratches_and_nudges() {
 	const double ahead = double(sound->position_at(to_us)) / rate - from - double(to_us - from_us) / 1e6;
 	QVERIFY(!sound->held_by_hand());
 	QVERIFY2(std::abs(ahead - 0.09) < 0.02, qPrintable(QString::number(ahead)));
+
+	/* A wheel of 256 ticks: counted over a turn of it, the deck left
+	 * where it is; kept; and a turn is a record's turn again. */
+	tile->set_playing(false);
+	QTest::qWait(200);
+	auto open_dialog = [&dj]() -> QDialog * {
+		for (QToolButton *one : dj.findChildren<QToolButton *>())
+			if (one->accessibleName() == QLatin1String("Learn controller bindings")) one->actions().first()->trigger();
+		return dj.findChild<QDialog *>(QStringLiteral("snurra-jog-dialog"));
+	};
+	QDialog *dialog = open_dialog();
+	QVERIFY(dialog);
+	const double stood = at();
+	for (int i = 0; i < 256; ++i) send(SND_SEQ_EVENT_CONTROLLER, 16, 65);
+	QTRY_COMPARE_WITH_TIMEOUT(dialog->findChild<QSpinBox *>()->value(), 256, 2000);
+	QVERIFY2(std::abs(at() - stood) < 0.01, qPrintable(QStringLiteral("%1 %2").arg(stood).arg(at())));
+	dialog->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok)->click();
+	QSettings jogs(QStringLiteral("snurra"), QStringLiteral("snurra"));
+	QCOMPARE(jogs.value(QStringLiteral("controllers/jog_ticks")).toInt(), 256);
+	send(SND_SEQ_EVENT_NOTEON, 54, 127);
+	QTRY_VERIFY_WITH_TIMEOUT(sound->held_by_hand(), 2000);
+	const double held_at = at();
+	const int way = held_at > 2 ? 63 : 65;
+	for (int i = 0; i < 256; ++i) send(SND_SEQ_EVENT_CONTROLLER, 16, way);
+	QTest::qWait(500);
+	QVERIFY2(std::abs(std::abs(at() - held_at) - 1.8) < 0.15, qPrintable(QStringLiteral("from %1 to %2").arg(held_at).arg(at())));
+	send(SND_SEQ_EVENT_NOTEOFF, 54, 0);
+	/* The default is no choice: nothing kept. */
+	QTRY_VERIFY_WITH_TIMEOUT(!dj.findChild<QDialog *>(QStringLiteral("snurra-jog-dialog")), 2000);
+	dialog = open_dialog();
+	QVERIFY(dialog);
+	dialog->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::RestoreDefaults)->click();
+	QVERIFY(!QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).contains(QStringLiteral("controllers/jog_ticks")));
 }
 
 /*

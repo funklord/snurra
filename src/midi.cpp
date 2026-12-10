@@ -654,6 +654,10 @@ bool snurra_midi_in::open() {
 		d->seq = nullptr;
 		return false;
 	}
+	/* The kernel's most, for its 200: a fine wheel turned while a window is
+	 * busy fills those, and then all that wait are thrown away, a button's
+	 * letting go among them. */
+	snd_seq_set_client_pool_input(d->seq, 2000);
 	snd_seq_set_client_name(d->seq, "snurra");
 	d->port = snd_seq_create_simple_port(d->seq, "controllers", SND_SEQ_PORT_CAP_WRITE | SND_SEQ_PORT_CAP_SUBS_WRITE,
 	                                     SND_SEQ_PORT_TYPE_MIDI_GENERIC | SND_SEQ_PORT_TYPE_APPLICATION);

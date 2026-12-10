@@ -6,6 +6,10 @@
 #include <QLocalSocket>
 #include <QProcess>
 #include <QMessageBox>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QPushButton>
+#include <QSpinBox>
 #include <QFileDialog>
 #include <QElapsedTimer>
 #include <QTimer>
@@ -692,6 +696,12 @@ public:
 	}
 	void apply(const QString &control, snurra_control_kind kind, const snurra_midi_event &event);
 	void jog(int deck, bool touch, bool off, int step);
+	/* How many ticks a turn of the wheel is: the person's, or 128 where
+	 * they chose none (controllers/jog_ticks). */
+	static constexpr int JOG_TICKS = 128;
+	int jog_ticks = JOG_TICKS;
+	std::function<void(int step)> on_jog_tick;   /* while its dialog counts */
+	void jog_dialog();
 	void bend(int deck, int way);
 	/* The master's knobs, once there are any: learned as a strip's are. */
 	void name_master() {
@@ -2949,10 +2959,16 @@ void snurra_dj_private::bend(int i, int way) {
  * the deck held, the record moved with the wheel; untouched, a turn
  * nudges a deck that plays (a bend, as a turntable's platter edge) and
  * moves one that does not, held while it turns and let go a moment after
- * the last tick. A tick is 1/128 of a turn, a turn 1.8 s of the record --
- * a 33 1/3 record's -- as Mixxx's default for a wheel of 128 ticks.
+ * the last tick. A turn is 1.8 s of the record, a 33 1/3 record's, and
+ * as many ticks as the wheel makes: 128, Mixxx's default, unless the
+ * person said (jog_dialog).
  */
 void snurra_dj_private::jog(int i, bool touch, bool off, int step) {
+	if (on_jog_tick && !(touch && off)) {
+		/* Being counted: nothing moves, but a deck held is let go. */
+		if (!touch) on_jog_tick(step);
+		return;
+	}
 	dj_deck *deck = i >= 0 && i < decks.size() ? decks[i] : nullptr;
 	snurra_tile *tile = deck ? deck->tile.data() : nullptr;
 	if (!tile) return;
@@ -2972,8 +2988,7 @@ void snurra_dj_private::jog(int i, bool touch, bool off, int step) {
 		return;
 	}
 	if (step == 0) return;
-	constexpr double SECONDS_A_TICK = 1.8 / 128;
-	const double frames = step * SECONDS_A_TICK * rate;
+	const double frames = step * 1.8 / jog_ticks * rate;
 	if (!deck->jog_touched && tile->playing()) {
 		/* A tenth of the record's move, played over the next moments:
 		 * a wheel given a push draws the beat ahead, not jumps it. */
@@ -2993,6 +3008,54 @@ void snurra_dj_private::jog(int i, bool touch, bool off, int step) {
 		});
 	}
 	deck->jog_release->start();
+}
+
+/*
+ * How many ticks a wheel makes a turn, so that a record scratched goes as
+ * far as the platter did: turned once round it is counted, or it is
+ * typed, from the controller's papers. One count for all the wheels.
+ */
+void snurra_dj_private::jog_dialog() {
+	QDialog *asked = new QDialog(q);
+	asked->setObjectName(QStringLiteral("snurra-jog-dialog"));
+	asked->setAttribute(Qt::WA_DeleteOnClose);
+	asked->setWindowTitle(snurra_dj::tr("Jog wheel"));
+	QVBoxLayout *rows = new QVBoxLayout(asked);
+	QLabel *said = new QLabel(snurra_dj::tr("Turn the wheel once round, one way, and the ticks are counted; or type them. "
+	                                        "The wheel is learned first, on a deck's waveform."), asked);
+	said->setWordWrap(true);
+	rows->addWidget(said);
+	QSpinBox *ticks = new QSpinBox(asked);
+	ticks->setAccessibleName(snurra_dj::tr("Ticks a turn"));
+	ticks->setRange(8, 20000);
+	ticks->setValue(jog_ticks);
+	ticks->setSuffix(snurra_dj::tr(" ticks a turn"));
+	rows->addWidget(ticks);
+	QDialogButtonBox *answers = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel | QDialogButtonBox::RestoreDefaults, asked);
+	rows->addWidget(answers);
+	auto turned = std::make_shared<int>(0);
+	on_jog_tick = [turned, ticks](int step) {
+		*turned += step;
+		if (std::abs(*turned) >= ticks->minimum()) ticks->setValue(std::abs(*turned));
+	};
+	QObject::connect(asked, &QDialog::finished, asked, [this] { on_jog_tick = nullptr; });
+	auto keep = [this](int chosen) {
+		QSettings kept(QStringLiteral("snurra"), QStringLiteral("snurra"));
+		if (chosen > 0) kept.setValue(QStringLiteral("controllers/jog_ticks"), chosen);
+		else kept.remove(QStringLiteral("controllers/jog_ticks"));
+		jog_ticks = chosen > 0 ? chosen : JOG_TICKS;
+	};
+	/* As it was found and left is no choice. */
+	QObject::connect(answers, &QDialogButtonBox::accepted, asked, [this, asked, ticks, keep] {
+		if (ticks->value() != jog_ticks) keep(ticks->value());
+		asked->accept();
+	});
+	QObject::connect(answers, &QDialogButtonBox::rejected, asked, &QDialog::reject);
+	QObject::connect(answers->button(QDialogButtonBox::RestoreDefaults), &QPushButton::clicked, asked, [asked, keep] {
+		keep(0);
+		asked->accept();
+	});
+	asked->open();
 }
 
 /*
@@ -3289,9 +3352,12 @@ bool snurra_dj::take_controllers() {
 	QToolButton *learn = new QToolButton(this);
 	learn->setText(tr("learn"));
 	learn->setAccessibleName(tr("Learn controller bindings"));
-	learn->setToolTip(tr("On: press a control, then move the hardware control meant for it"));
+	learn->setToolTip(tr("On: press a control, then move the hardware control meant for it. A right-click: a jog wheel's ticks"));
 	learn->setCheckable(true);
 	d->buttons->addWidget(learn);
+	learn->setContextMenuPolicy(Qt::ActionsContextMenu);
+	connect(learn->addAction(tr("Jog wheel...")), &QAction::triggered, this, [this] { d->jog_dialog(); });
+	d->jog_ticks = std::clamp(QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("controllers/jog_ticks"), d->JOG_TICKS).toInt(), 8, 20000);
 	snurra_dj_private::may_narrow(learn);
 	connect(learn, &QToolButton::toggled, this, [this](bool on) {
 		if (d->controller) d->controller->set_learning(on);
