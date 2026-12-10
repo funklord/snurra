@@ -38,6 +38,9 @@ public:
 
 	/* The tile the deck holds, or none. */
 	void set_tile(snurra_tile *tile);
+	/* What an empty deck's title says, where the layout has no other
+	 * place for how to fill it. */
+	void set_empty_text(const QString &said);
 	/* What it shows now, as text: for tests and screen readers. */
 	QString bpm_text() const;
 	QString key_text() const;
@@ -48,6 +51,7 @@ private:
 	void refresh();
 
 	int m_deck;
+	QString m_empty_text;
 	QHash<QString, QWidget *> m_parts;
 	QPointer<snurra_tile> m_tile;
 	QLabel *m_letter;

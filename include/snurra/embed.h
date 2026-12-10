@@ -181,8 +181,8 @@ public:
 	void set_unfold_on_arrival(bool on);
 
 	/* (6) Where the view's parts sit (layout.h; sec 3f step 6): a
-	 * built-in -- "snurra", "traktor", "serato", "compact", "side" -- or
-	 * the path of a .ui file made in Qt Designer, its slots named set,
+	 * built-in -- "snurra", "traktor", "serato", "compact", "side",
+	 * "phone" and "phone-wide" -- or the path of a .ui file made in Qt Designer, its slots named set,
 	 * waves, decks, buttons, crossfader and browser, and mixer where it
 	 * is to stand apart from the decks (not placed, it is between them). False, the view as it was,
 	 * where the file is no layout. choose_layout() is the person's choice
@@ -192,6 +192,11 @@ public:
 	void choose_layout(const QString &which);
 	QString layout_name() const;
 	static QStringList builtin_layouts();
+	/* (9) Whether the default layout is by the view's own size: the
+	 * phone's, upright or on its side, where either side of it is under
+	 * 600, and snurra's otherwise, as it changes. Off; the phone's app
+	 * turns it on. */
+	void set_layout_by_screen(bool on);
 	/* A layout's file: a built-in's from the program, else the file. */
 	static QByteArray layout_file(const QString &which);
 	/* (8) The player view: the window following these decks brought
@@ -248,7 +253,11 @@ signals:
 	/* `name` cannot be played, and why, in words for the person. */
 	void failed(const QString &name, const QString &why);
 
+protected:
+	void resizeEvent(QResizeEvent *event) override;
+
 private:
+	void follow_screen();
 	std::unique_ptr<snurra_dj_private> d;
 };
 

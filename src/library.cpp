@@ -1,4 +1,5 @@
 #include "snurra/library.h"
+#include "snurra/tile.h"
 #include "snurra/marks.h"
 
 #include <QAbstractItemView>
@@ -764,4 +765,17 @@ void snurra_library_folders::show_folder(const QString &folder) {
 	for (QModelIndex up = at.parent(); up.isValid(); up = up.parent()) expand(up);
 	setCurrentIndex(at);
 	scrollTo(at, QAbstractItemView::PositionAtCenter);
+}
+
+void snurra_library::set_touch(bool touch) {
+	m_view->setStyleSheet(touch ? QStringLiteral("QTreeView::item { height: %1px; }").arg(snurra_tile::TOUCH * 5 / 6) : QString());
+	for (QPushButton *one : findChildren<QPushButton *>()) one->setMinimumHeight(touch ? snurra_tile::TOUCH * 5 / 6 : 0);
+	m_search->setMinimumHeight(touch ? snurra_tile::TOUCH * 5 / 6 : 0);
+}
+
+QString snurra_library::current() const {
+	const QStringList paths = chosen();
+	if (!paths.isEmpty()) return paths.first();
+	const QModelIndex at = m_view->currentIndex();
+	return at.isValid() ? shown().value(at.row()) : QString();
 }

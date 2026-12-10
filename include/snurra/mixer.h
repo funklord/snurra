@@ -54,6 +54,9 @@ public:
 	 * and closed by hand, at the right end of the strips. */
 	void set_master(snurra_engine *engine);
 	void set_master_open(bool open);
+	/* Whether a layout has any use for it: a phone's has its decks' own
+	 * level and tempo, and no height for strips however wide it is. */
+	void set_wanted(bool wanted);
 	bool master_open() const;
 	struct master_strip {
 		QWidget *box = nullptr;
@@ -104,6 +107,8 @@ private:
 	std::vector<strip> m_strips;
 	master_strip m_master;
 	snurra_engine *m_engine = nullptr;
+	bool m_wanted = true;
+	void take_room(int width);
 	QWidget *m_room = nullptr;   /* the view whose width it watches */
 	class QHBoxLayout *m_row;
 };

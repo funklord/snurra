@@ -81,6 +81,11 @@ public:
 
 	/* The tunes chosen in the list, as full paths. */
 	QStringList chosen() const;
+	/* The first of them, or with none chosen the one last pressed, which
+	 * looks no different. */
+	QString current() const;
+	/* Rows as high as a finger asks (a phone's layout). */
+	void set_touch(bool touch);
 	/* The choice moved `by` rows down the list (up where negative), or to
 	 * row `at` of what is shown: a controller's browse knob. */
 	void step_choice(int by);

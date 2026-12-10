@@ -382,6 +382,7 @@ int main(int argc, char *argv[]) {
 			player->load(deck, media);
 		}
 #ifdef Q_OS_ANDROID
+		player->set_layout_by_screen(true);
 		player->showMaximized();
 		/* The music is the phone's shared storage, readable once asked:
 		 * looked through when the answer comes, not before. */

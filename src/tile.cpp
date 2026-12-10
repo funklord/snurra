@@ -11,6 +11,7 @@
 #include <QFontMetricsF>
 #include <QPainterPath>
 #include <QGuiApplication>
+#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QKeyEvent>
 #include <QLabel>
@@ -1459,7 +1460,7 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 	 * goes there; a right-click clears. */
 	m_pads = new QWidget(m_controls);
 	m_pads->setObjectName(QStringLiteral("snurra-hot-cues"));
-	QHBoxLayout *pads = new QHBoxLayout(m_pads);
+	QGridLayout *pads = new QGridLayout(m_pads);   /* one row; two for a finger (set_touch) */
 	pads->setContentsMargins(0, 0, 0, 0);
 	pads->setSpacing(1);
 	for (int i = 0; i < HOT_CUES; ++i) {
@@ -1472,7 +1473,7 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 		pad->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
 		connect(pad, &QToolButton::clicked, this, [this, i] { hot_cue(i); });
 		connect(pad, &QWidget::customContextMenuRequested, this, [this, i] { clear_hot_cue(i); });
-		pads->addWidget(pad);
+		pads->addWidget(pad, 0, i);
 		m_pad[i] = pad;
 	}
 	m_pads->hide();
@@ -2833,11 +2834,36 @@ int64_t snurra_tile::length_frames() const {
  */
 void snurra_tile::set_on_mixer(bool on) {
 	m_on_mixer = on;
+	/* What the head has too, then what the mixer does. */
 	for (QWidget *twice : { static_cast<QWidget *>(m_play), static_cast<QWidget *>(m_cue), static_cast<QWidget *>(m_sync),
-	                        static_cast<QWidget *>(m_level), m_speaker, static_cast<QWidget *>(m_beat_label),
-	                        static_cast<QWidget *>(m_tempo), static_cast<QWidget *>(m_tempo_label) })
+	                        static_cast<QWidget *>(m_beat_label) })
+		if (twice) twice->setVisible(!on && !m_transport_elsewhere);
+	for (QWidget *twice : { static_cast<QWidget *>(m_level), m_speaker, static_cast<QWidget *>(m_tempo), static_cast<QWidget *>(m_tempo_label) })
 		if (twice) twice->setVisible(!on);
 	show_eq();
+}
+
+void snurra_tile::set_transport_elsewhere(bool elsewhere) {
+	m_transport_elsewhere = elsewhere;
+	set_on_mixer(m_on_mixer);
+}
+
+void snurra_tile::set_touch(bool touch, bool wide) {
+	for (const row_t &row : m_rows) {
+		if (!row.widget || row.name == QLatin1String("bar")) continue;
+		for (QToolButton *one : row.widget->findChildren<QToolButton *>()) {
+			one->setMinimumHeight(touch ? TOUCH : 0);
+			/* Framed: flat, a finger cannot tell one from a label. */
+			if (one->parentWidget() != m_pads) one->setAutoRaise(!touch);
+		}
+	}
+	for (QToolButton *one : { m_back, m_forward }) one->setSizePolicy(touch ? QSizePolicy::Expanding : QSizePolicy::Fixed, QSizePolicy::Fixed);
+	for (QSlider *one : { m_level, m_tempo, m_position })
+		if (one) one->setMinimumHeight(touch ? TOUCH * 5 / 6 : 0);
+	/* The pads in two rows, and the EQ as high as a finger draws on. */
+	QGridLayout *pads = static_cast<QGridLayout *>(m_pads->layout());
+	for (int i = 0; i < HOT_CUES; ++i) pads->addWidget(m_pad[i], touch && !wide ? i / 4 : 0, touch && !wide ? i % 4 : i);
+	if (m_eq) m_eq->setFixedHeight(touch ? (wide ? TOUCH * 2 : TOUCH * 5 / 2) : fontMetrics().height() * 3);
 }
 
 void snurra_tile::set_eq_open(bool open) {

@@ -30,6 +30,7 @@
 #include <QMimeData>
 #include <QPointer>
 #include <QSet>
+#include <QScreen>
 #include <QSettings>
 #include <QSlider>
 #include <QToolButton>
@@ -338,6 +339,14 @@ public:
 		/* Each a slot of the deck's own layout (lay_out). */
 		parts.insert(QStringLiteral("tempo"), tempo);
 		parts.insert(QStringLiteral("tools"), tools_part);
+		/* The tune chosen in the browser onto this deck: where there is
+		 * no room to drop one, a phone's. */
+		load = new QToolButton(this);
+		load->setObjectName(QStringLiteral("snurra-deck-load"));
+		load->setText(QObject::tr("load"));
+		load->setAccessibleName(QObject::tr("Load on deck %1").arg(name));
+		load->setToolTip(QObject::tr("The tune chosen in the music onto deck %1").arg(name));
+		parts.insert(QStringLiteral("load"), load);
 		/* Its effects (fx_panel.h), a part of its own for the layouts. */
 		effects = new snurra_fx_panel(this);
 		parts.insert(QStringLiteral("fx"), effects);
@@ -354,6 +363,9 @@ public:
 		if (placed.isEmpty() || !arranged.apply(this, ui, parts, error, QStringLiteral("decks"))) return false;
 		placed_parts = placed;
 		tempo->setVisible(tempo_wanted && placed.contains(QStringLiteral("tempo")));
+		/* With no place for the tile itself, nor for the words an empty
+		 * deck has there: its title says how to fill it. */
+		head->set_empty_text(placed.contains(QStringLiteral("tile")) ? QString() : QObject::tr("load a tune"));
 		seat_rows();
 		return true;
 	}
@@ -400,6 +412,7 @@ public:
 	QToolButton *fold;
 	QToolButton *unfold;
 	QToolButton *out;
+	QToolButton *load;
 	QLabel *empty;
 	QPointer<snurra_tile> tile;
 	QString name;
@@ -655,7 +668,8 @@ public:
 	snurra_fx_panel *master_fx = nullptr;
 	bool master_fx_placed = false;
 	bool master_fx_open = false;
-	void show_master_fx() { master_fx->setVisible(master_fx_placed && master_fx_open); }
+	/* On a phone's layout its section is what opens it. */
+	void show_master_fx() { master_fx->setVisible(master_fx_placed && (master_fx_open || layout.touch())); }
 	/* The beat of the deck the room hears most -- playing, its fader and
 	 * crossfader up the furthest -- as when one fell on the shared clock
 	 * and how long it is; 0 seconds for none. */
@@ -716,9 +730,101 @@ public:
 	/* The view's parts by slot name, the layout placing them, its name
 	 * (layout.h), and the buttons' row. */
 	QHash<QString, QWidget *> slot_widgets;
+	/* The default layout by the screen's size (set_layout_by_screen): a
+	 * phone's, upright or on its side, where the view is a phone's. */
+	bool by_screen = false;
+	QString default_layout() const {
+		constexpr int PHONE = 600;   /* Android's own line between a phone and a tablet */
+		/* No more of it than the screen shows: a layout that asks more
+		 * than the screen has makes the view larger than it. */
+		const QSize seen = q->size().boundedTo(q->screen() ? q->screen()->availableSize() : q->size());
+		if (!by_screen || std::min(seen.width(), seen.height()) >= PHONE) return QStringLiteral("snurra");
+		return seen.width() > seen.height() ? QStringLiteral("phone-wide") : QStringLiteral("phone");
+	}
 	bool mixer_apart = false;   /* the layout places the mixer as a slot of its own */
 	snurra_layout layout;
 	QString layout_now;
+	/* Which of a layout's sections is shown (layout.h), the decks' and the
+	 * view's as one set, and the buttons that choose it: kept as layouts
+	 * change, a phone turned on its side. */
+	QString section;
+	QStringList all_sections() const {
+		/* The view's first one -- the music -- then the decks', then what
+		 * else the view has. */
+		const QStringList own = layout.sections();
+		QStringList found = own.mid(0, 1);
+		if (!decks.isEmpty()) found << decks.first()->arranged.sections();
+		for (const QString &one : own)
+			if (!found.contains(one)) found << one;
+		return found;
+	}
+	void show_section(const QString &name) {
+		section = name;
+		/* The old one gone everywhere, and laid out so from the decks
+		 * outward, before the new one comes: with both reckoned in for a
+		 * moment, the view grew to hold them and stayed so. */
+		for (const QString &shown : { QString(), name }) {
+			layout.show_section(shown);
+			for (dj_deck *deck : decks) {
+				deck->arranged.show_section(shown);
+				for (QWidget *one = deck; one; one = one == q ? nullptr : one->parentWidget()) {
+					if (!one->layout()) continue;
+					one->layout()->invalidate();
+					one->layout()->activate();
+					one->updateGeometry();
+				}
+			}
+		}
+		for (QToolButton *one : slot_widgets.value(QStringLiteral("sections"))->findChildren<QToolButton *>()) one->setChecked(one->text() == name);
+	}
+	void make_sections() {
+		QWidget *bar = slot_widgets.value(QStringLiteral("sections"));
+		const QStringList names = all_sections();
+		qDeleteAll(bar->findChildren<QToolButton *>());
+		for (const QString &name : names) {
+			QToolButton *one = new QToolButton(bar);
+			one->setText(name);
+			one->setAccessibleName(snurra_dj::tr("Show %1").arg(name));
+			one->setCheckable(true);
+			one->setMinimumWidth(1);
+			one->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+			QObject::connect(one, &QToolButton::clicked, q, [this, name] { show_section(name); });
+			bar->layout()->addWidget(one);
+			one->show();
+		}
+		if (!names.isEmpty()) show_section(names.contains(section) ? section : names.first());
+	}
+	/* What a layout for a finger asks: what is pressed made for one, the
+	 * mixer's strips left out, and what no phone has any use for. */
+	void set_touch(bool touch) {
+		const int high = touch ? snurra_tile::TOUCH : 0;
+		for (dj_deck *deck : decks) touch_deck(deck, touch);
+		for (const char *name : { "buttons", "sections" })
+			for (QToolButton *one : slot_widgets.value(QLatin1String(name))->findChildren<QToolButton *>()) one->setMinimumHeight(high);
+		slot_widgets.value(QStringLiteral("crossfader"))->setMaximumHeight(touch ? snurra_tile::TOUCH : QWIDGETSIZE_MAX);
+		crossfader->setMinimumHeight(touch ? 1 : 0);
+		for (const char *name : { "snurra-player-view", "snurra-master-toggle", "snurra-render" })
+			if (QToolButton *one = q->findChild<QToolButton *>(QLatin1String(name))) one->setVisible(!touch);
+		if (browser) browser->set_touch(touch);
+		if (master_fx) master_fx->set_touch(touch, touch);
+		if (mixer) mixer->set_wanted(!touch);
+	}
+	void touch_deck(dj_deck *deck, bool touch) {
+		for (const char *name : { "transport", "load", "tools" }) {
+			QWidget *part = deck->parts.value(QLatin1String(name));
+			QList<QToolButton *> buttons = part->findChildren<QToolButton *>();
+			if (QToolButton *self = qobject_cast<QToolButton *>(part)) buttons << self;
+			for (QToolButton *one : buttons) {
+				one->setMinimumHeight(touch ? snurra_tile::TOUCH : 0);
+				if (QByteArray(name) == "transport") one->setSizePolicy(touch ? QSizePolicy::Expanding : QSizePolicy::Fixed, QSizePolicy::Fixed);
+			}
+		}
+		const bool wide = layout_now == QLatin1String("phone-wide");
+		deck->effects->set_touch(touch, touch && wide);
+		if (!deck->tile) return;
+		deck->tile->set_transport_elsewhere(touch);
+		deck->tile->set_touch(touch, wide);
+	}
 	QByteArray deck_ui;   /* the file whose "decks" lays out one deck, empty for snurra's */
 	/* A deck's parts as the layout's file has one deck, else as snurra's
 	 * has it; a build without even that has them in a column. */
@@ -2038,6 +2144,11 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 		for (int64_t end : d->score->end) length = std::max(length, end);
 		d->seek_score(int64_t(std::llround(share * double(length))));
 	};
+	{
+		QHBoxLayout *row = new QHBoxLayout(slot("sections"));
+		row->setContentsMargins(0, 0, 0, 0);
+		row->setSpacing(2);
+	}
 	d->set_window = new QToolButton(this);
 	d->set_window->setObjectName(QStringLiteral("snurra-set-window"));
 	d->set_window->setText(tr("In a window too"));
@@ -2254,12 +2365,14 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 			pick->setChecked(which == chosen);
 			connect(pick, &QAction::triggered, this, [this, which] { choose_layout(which); });
 		};
-		one(tr("Default (snurra's)"), QString());
+		one(d->by_screen ? tr("Default (by the screen)") : tr("Default (snurra's)"), QString());
 		one(tr("snurra's"), QStringLiteral("snurra"));
 		one(tr("As Traktor"), QStringLiteral("traktor"));
 		one(tr("As Serato DJ"), QStringLiteral("serato"));
 		one(tr("Compact"), QStringLiteral("compact"));
 		one(tr("The mixer at the side"), QStringLiteral("side"));
+		one(tr("For a phone"), QStringLiteral("phone"));
+		one(tr("For a phone on its side"), QStringLiteral("phone-wide"));
 		if (!chosen.isEmpty() && !builtin_layouts().contains(chosen)) one(QFileInfo(chosen).fileName(), chosen);
 		layouts->addSeparator();
 		connect(layouts->addAction(tr("From a file...")), &QAction::triggered, this, [this] {
@@ -2293,7 +2406,8 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 }
 
 QStringList snurra_dj::builtin_layouts() {
-	return { QStringLiteral("snurra"), QStringLiteral("traktor"), QStringLiteral("serato"), QStringLiteral("compact"), QStringLiteral("side") };
+	return { QStringLiteral("snurra"), QStringLiteral("traktor"), QStringLiteral("serato"), QStringLiteral("compact"), QStringLiteral("side"),
+		 QStringLiteral("phone"),  QStringLiteral("phone-wide") };
 }
 
 QByteArray snurra_dj::layout_file(const QString &which) {
@@ -2325,6 +2439,10 @@ bool snurra_dj::set_layout(const QString &which, QString *error) {
 	QWidget *decks = d->slot_widgets.value(QStringLiteral("decks"));
 	const bool mixer_hidden = d->mixer->isHidden();
 	if (!apart && d->mixer->parentWidget() != decks) d->mixer->setParent(decks);
+	/* A view that is the screen: held to what the upright layout asks, a
+	 * phone turned on its side was never told its own height, and the
+	 * layout for that had its lower half under the edge. */
+	d->layout.set_free(d->by_screen);
 	if (d->layout.apply(this, ui, named, &why)) {
 		/* And each deck as the file lays out one, where it does. */
 		d->deck_ui = ui;
@@ -2335,10 +2453,33 @@ bool snurra_dj::set_layout(const QString &which, QString *error) {
 		d->master_fx_placed = placed.contains(QStringLiteral("master_fx"));
 		d->show_master_fx();
 		d->layout_now = which;
+		d->make_sections();
+		d->set_touch(d->layout.touch());
 		return true;
 	}
 	if (error) *error = why;
 	return false;
+}
+
+void snurra_dj::set_layout_by_screen(bool on) {
+	d->by_screen = on;
+	set_layout(d->layout_now);   /* as one by the screen is held, or not */
+	follow_screen();
+}
+
+/* The default followed as the view's size changes -- a phone turned, a
+ * fold opened -- unless a layout was chosen. */
+void snurra_dj::follow_screen() {
+	if (!d->by_screen || QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).contains(QStringLiteral("decks/layout"))) return;
+	const QString wanted = d->default_layout();
+	if (wanted != d->layout_now) set_layout(wanted);
+}
+
+void snurra_dj::resizeEvent(QResizeEvent *event) {
+	QWidget::resizeEvent(event);
+	/* After this one is done with: the layout being resized is the one
+	 * that goes. */
+	if (d->by_screen) QTimer::singleShot(0, this, &snurra_dj::follow_screen);
 }
 
 QString snurra_dj::layout_name() const {
@@ -2348,7 +2489,7 @@ QString snurra_dj::layout_name() const {
 void snurra_dj::choose_layout(const QString &which) {
 	QSettings settings(QStringLiteral("snurra"), QStringLiteral("snurra"));
 	/* "Default" is a choice too: the key's absence, following the build. */
-	const QString applied = which.isEmpty() ? QStringLiteral("snurra") : which;
+	const QString applied = which.isEmpty() ? d->default_layout() : which;
 	QString why;
 	if (!set_layout(applied, &why)) {
 		QMessageBox::warning(this, tr("Layout"), tr("%1 is not a layout snurra can use: %2").arg(applied, why));
@@ -2441,6 +2582,7 @@ void snurra_dj_private::install(int deck, snurra_tile *tile, const QString &name
 	}
 	tile->set_waveform_colour(snurra_deck_waves::colour_of(deck));
 	tile->set_on_mixer(mixer && !mixer->isHidden());
+	if (layout.touch()) touch_deck(place, true);
 	place->show_tempo(mixer && !mixer->isHidden());
 	place->name = name;
 	place->empty->hide();
@@ -3214,6 +3356,11 @@ void snurra_dj::set_deck_count(int count) {
 		/* The giver is asked, as a window asks it (snurra_node::dropEvent):
 		 * the handover is its to make -- the tile, or with Shift the whole
 		 * player -- onto this deck. */
+		connect(deck->load, &QToolButton::clicked, this, [this, i] {
+			snurra_media media;
+			media.path = d->browser->current();
+			if (!media.path.isEmpty()) load(i, media);
+		});
 		connect(deck->unfold, &QToolButton::clicked, this, [this, i] { unfold(i); });
 		connect(deck->side, &QToolButton::clicked, this, [this, i] { d->next_side(i); });
 		connect(deck->fold, &QToolButton::clicked, this, [this] { fold(); });

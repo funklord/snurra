@@ -9,6 +9,7 @@
 #include "snurra/fx.h"
 
 class QComboBox;
+class QVBoxLayout;
 class QTimer;
 class QToolButton;
 class snurra_deck;
@@ -37,6 +38,12 @@ public:
 	 * (decks/effect_pads; closed, the default, keeps nothing). */
 	void show_pads(bool shown);
 	bool pads_shown() const;
+	/* For a finger: the pads larger and always there -- the section they
+	 * are in is the drawer -- in rows of five, the rolls, then what plays
+	 * over the track or ends it, then the drums; at a phone's half width
+	 * the effect on a row and its knobs and beats on the next, `wide` all
+	 * on one, the first two rows of pads too. */
+	void set_touch(bool touch, bool wide = false);
 
 	/* The deck its effects are, or none. */
 	void bind(snurra_deck *deck);
@@ -50,6 +57,10 @@ public:
 	std::function<double()> beat_seconds;
 
 private:
+	void arrange();
+	bool m_touch = false, m_wide = false;
+	QList<QWidget *> m_unit_row, m_roll_row, m_drum_row;   /* in order; a label first in the pads' */
+	QVBoxLayout *m_rows = nullptr;
 	void apply();
 	void hold(snurra_fx::kind_t kind, float beats, bool on);
 	void release(snurra_fx::kind_t kind);

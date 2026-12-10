@@ -1,6 +1,8 @@
 #include "snurra/fx_panel.h"
+#include "snurra/tile.h"
 
 #include <QComboBox>
+#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QSettings>
@@ -56,14 +58,12 @@ snurra_fx_panel::snurra_fx_panel(QWidget *parent, const QString &title) : QWidge
 	 * narrow, their words cut, rather than keep the mixer from hiding
 	 * (2026-12-08: nine pads' words had held each deck 540 px wide). */
 	setMinimumWidth(1);
-	QVBoxLayout *rows = new QVBoxLayout(this);
-	rows->setContentsMargins(0, 0, 0, 0);
-	rows->setSpacing(2);
+	m_rows = new QVBoxLayout(this);
+	m_rows->setContentsMargins(0, 0, 0, 0);
+	m_rows->setSpacing(2);
 	const int line = fontMetrics().height();
 
 	/* The unit: which, on, how much, its knob, its beats. */
-	QHBoxLayout *unit = new QHBoxLayout;
-	unit->setSpacing(4);
 	m_kind = new QComboBox(this);
 	m_kind->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
 	m_kind->setMinimumContentsLength(4);
@@ -100,24 +100,14 @@ snurra_fx_panel::snurra_fx_panel(QWidget *parent, const QString &title) : QWidge
 	m_beats->setToolTip(tr("Its time in beats: an echo's, a sweep's, a gate's step"));
 	for (const auto &beats : BEATS) m_beats->addItem(beats.first, beats.second);
 	m_beats->setCurrentIndex(4);   /* a beat */
-	unit->addWidget(m_on);
-	unit->addWidget(m_kind, 1);
-	unit->addWidget(m_amount);
-	unit->addWidget(m_param);
-	unit->addWidget(m_beats);
 	m_open = new QToolButton(this);
 	m_open->setText(tr("pads"));
 	m_open->setAccessibleName(tr("Effect pads"));
 	m_open->setToolTip(tr("The pads shown or folded away: rolls, reverse, gate, brake, backspin, echo out and drums"));
 	m_open->setCheckable(true);
-	unit->addWidget(m_open);
-	rows->addLayout(unit);
+	m_unit_row = { m_on, m_kind, m_amount, m_param, m_beats, m_open };
 	m_pads = new QWidget(this);
 	m_pads->setMinimumWidth(1);
-	QVBoxLayout *pad_rows = new QVBoxLayout(m_pads);
-	pad_rows->setContentsMargins(0, 0, 0, 0);
-	pad_rows->setSpacing(2);
-	rows->addWidget(m_pads);
 	show_pads(QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(PADS_KEY, false).toBool());
 	connect(m_open, &QToolButton::clicked, this, [this](bool shown) {
 		QSettings kept(QStringLiteral("snurra"), QStringLiteral("snurra"));
@@ -127,22 +117,20 @@ snurra_fx_panel::snurra_fx_panel(QWidget *parent, const QString &title) : QWidge
 	});
 
 	/* The pads: rolls and a gate while held, then the release effects. */
-	QHBoxLayout *pads = new QHBoxLayout;
-	pads->setSpacing(2);
-	auto pad = [this, pads](const QString &text, const QString &name, const QString &tip) {
-		QToolButton *one = new QToolButton(this);
+	auto pad = [this](const QString &text, const QString &name, const QString &tip) {
+		QToolButton *one = new QToolButton(m_pads);
 		one->setText(text);
 		one->setAccessibleName(name);
 		one->setToolTip(tip);
 		/* Its words' width where there is room, narrower where not. */
 		one->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
 		one->setMinimumWidth(1);
-		pads->addWidget(one);
+		m_roll_row << one;
 		return one;
 	};
-	QLabel *rolls = new QLabel(tr("roll"), this);
+	QLabel *rolls = new QLabel(tr("roll"), m_pads);
 	rolls->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
-	pads->addWidget(rolls);
+	m_roll_row << rolls;
 	for (int b = 0; b <= 4; ++b) {
 		const QString fraction = BEATS[b].first;
 		const float beats = BEATS[b].second;
@@ -161,22 +149,19 @@ snurra_fx_panel::snurra_fx_panel(QWidget *parent, const QString &title) : QWidge
 	connect(brake, &QToolButton::clicked, this, [this] { release(snurra_fx::brake); });
 	QToolButton *spin = pad(tr("spin"), tr("Backspin"), tr("The record spun back over a beat, and the deck stopped"));
 	connect(spin, &QToolButton::clicked, this, [this] { release(snurra_fx::backspin); });
-	QToolButton *echo_out = pad(tr("echo out"), tr("Echo out"), tr("The last beat echoed as the deck stops, ringing on after it"));
+	QToolButton *echo_out = pad(tr("echo"), tr("Echo out"), tr("The last beat echoed as the deck stops, ringing on after it"));
 	connect(echo_out, &QToolButton::clicked, this, [this] { release(snurra_fx::echo); });
-	pad_rows->addLayout(pads);
 
 	/* An RMX-1000's drum pads, each a hit as it is pressed. */
-	QHBoxLayout *drums = new QHBoxLayout;
-	drums->setSpacing(2);
-	QLabel *drum_word = new QLabel(tr("drum"), this);
+	QLabel *drum_word = new QLabel(tr("drum"), m_pads);
 	drum_word->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
-	drums->addWidget(drum_word);
+	m_drum_row << drum_word;
 	const QList<QPair<snurra_fx::hit_t, QString>> hits{ { snurra_fx::kick, tr("Kick") },
 		                                            { snurra_fx::snare, tr("Snare") },
 		                                            { snurra_fx::clap, tr("Clap") },
 		                                            { snurra_fx::hat, tr("Hat") } };
 	for (const auto &one : hits) {
-		QToolButton *drum = new QToolButton(this);
+		QToolButton *drum = new QToolButton(m_pads);
 		drum->setText(one.second.toLower());
 		drum->setAccessibleName(one.second);
 		drum->setToolTip(tr("A %1, as a drum machine's pad").arg(one.second.toLower()));
@@ -186,9 +171,9 @@ snurra_fx_panel::snurra_fx_panel(QWidget *parent, const QString &title) : QWidge
 		connect(drum, &QToolButton::pressed, this, [this, sound] {
 			if (m_unit) m_unit(1).hit(sound);
 		});
-		drums->addWidget(drum);
+		m_drum_row << drum;
 	}
-	pad_rows->addLayout(drums);
+	arrange();
 
 	m_release_end = new QTimer(this);
 	m_release_end->setSingleShot(true);
@@ -200,9 +185,84 @@ snurra_fx_panel::snurra_fx_panel(QWidget *parent, const QString &title) : QWidge
 	connect(m_beats, &QComboBox::currentIndexChanged, this, &snurra_fx_panel::apply);
 }
 
+/* Its controls laid out, for a desk or for a finger. */
+void snurra_fx_panel::arrange() {
+	delete m_pads->layout();
+	while (QLayoutItem *item = m_rows->takeAt(0)) {
+		if (QLayout *inner = item->layout())
+			while (QLayoutItem *one = inner->takeAt(0)) delete one;
+		delete item;
+	}
+	auto row_of = [this](const QList<QWidget *> &widgets, QWidget *widest) {
+		QHBoxLayout *row = new QHBoxLayout;
+		row->setSpacing(m_touch ? 6 : 4);
+		for (QWidget *one : widgets) row->addWidget(one, one == widest ? 1 : 0);
+		m_rows->addLayout(row);
+	};
+	if (m_touch && !m_wide) {
+		row_of({ m_on, m_kind }, m_kind);
+		row_of({ m_amount, m_param, m_beats }, m_beats);
+	} else {
+		row_of(m_unit_row, m_kind);
+	}
+	m_rows->addWidget(m_pads);
+	QGridLayout *pads = new QGridLayout(m_pads);
+	pads->setContentsMargins(0, 0, 0, 0);
+	pads->setSpacing(2);
+	int row = 0;
+	for (const QList<QWidget *> &line : { m_roll_row, m_drum_row }) {
+		if (!m_touch) {
+			QHBoxLayout *one = new QHBoxLayout;
+			one->setSpacing(2);
+			for (QWidget *pad : line) one->addWidget(pad);
+			pads->addLayout(one, row++, 0);
+			continue;
+		}
+		/* The row's own word left out: the pads say it. */
+		const int across = m_wide ? 10 : 5;
+		for (int i = 1; i < line.size(); ++i) pads->addWidget(line[i], row + (i - 1) / across, (i - 1) % across);
+		row += (int(line.size()) - 2) / across + 1;
+		for (int i = 0; i < across; ++i) pads->setColumnStretch(i, 1);
+	}
+	const int high = m_touch ? snurra_tile::TOUCH : 0;
+	for (const QList<QWidget *> &line : { m_unit_row, m_roll_row, m_drum_row })
+		for (QWidget *one : line) {
+			if (qobject_cast<QToolButton *>(one) || qobject_cast<QComboBox *>(one)) one->setMinimumHeight(high);
+			if (line != m_unit_row && qobject_cast<QToolButton *>(one))
+				one->setSizePolicy(m_touch ? QSizePolicy::Ignored : QSizePolicy::Preferred, QSizePolicy::Fixed);
+			/* Five to half a phone, ten to it on its side: words a little smaller,
+			 * or they are cut ("s...e"). */
+			if (line != m_unit_row) {
+				QFont words = font();
+				if (m_touch) words.setPointSizeF(words.pointSizeF() * 0.82);
+				one->setFont(words);
+			}
+		}
+	const int knob = m_touch ? snurra_tile::TOUCH : fontMetrics().height() * 2;
+	for (snurra_knob *one : { m_amount, m_param }) one->setFixedSize(knob, knob);
+	for (const QList<QWidget *> &line : { m_roll_row, m_drum_row })
+		if (!line.isEmpty()) line.first()->setVisible(!m_touch);
+	m_open->setVisible(!m_touch);
+}
+
+void snurra_fx_panel::set_touch(bool touch, bool wide) {
+	if (touch == m_touch && wide == m_wide) return;
+	m_touch = touch;
+	m_wide = wide;
+	arrange();
+	show_pads(m_open->isChecked());
+	/* Reckoned now, hidden or not: shown later, it would ask for the old
+	 * arrangement's height first. */
+	for (QLayout *one : { m_pads->layout(), layout() }) {
+		one->invalidate();
+		one->activate();
+	}
+	updateGeometry();
+}
+
 void snurra_fx_panel::show_pads(bool shown) {
 	m_open->setChecked(shown);
-	m_pads->setVisible(shown);
+	m_pads->setVisible(shown || m_touch);
 }
 
 bool snurra_fx_panel::pads_shown() const {

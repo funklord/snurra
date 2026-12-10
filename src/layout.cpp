@@ -146,6 +146,7 @@ class builder {
 public:
 	builder(const QHash<QString, QWidget *> &named, QList<QPointer<QWidget>> &made) : m_slots(named), m_made(made) {}
 	QSet<QString> placed;
+	QList<QPair<QString, QPointer<QWidget>>> sections;
 
 	QWidget *widget(const node &at, QWidget *parent) {
 		const QString name = at.attributes.value(QStringLiteral("name"));
@@ -174,6 +175,7 @@ public:
 		const QSize most = size_of(at.property(QStringLiteral("maximumSize")));
 		if (least.width() >= 0) made->setMinimumSize(least);
 		if (most.width() >= 0) made->setMaximumSize(most);
+		if (const node *section = at.property(QStringLiteral("section"))) sections.append({ section->text.trimmed(), made });
 		m_made << made;
 		return made;
 	}
@@ -290,11 +292,17 @@ bool snurra_layout::apply(QWidget *host, const QByteArray &ui, const QHash<QStri
 		if (one) delete one.data();
 	m_made.clear();
 	builder build(named, m_made);
-	host->setLayout(build.layout(*top->child(QStringLiteral("layout")), host));
+	QLayout *made = build.layout(*top->child(QStringLiteral("layout")), host);
+	made->setSizeConstraint(m_free ? QLayout::SetNoConstraint : QLayout::SetDefaultConstraint);
+	if (m_free) host->setMinimumSize(0, 0);   /* the last one's */
+	host->setLayout(made);
 	/* Shown now, not at Qt's next turn of the event loop: a layout
 	 * switched is whole when this returns. */
 	for (const QPointer<QWidget> &one : std::as_const(m_made))
 		if (one) one->show();
+	m_sections = build.sections;
+	const node *touch = root->child(QStringLiteral("widget"))->property(QStringLiteral("touch"));
+	m_touch = touch && touch->text.trimmed() == QLatin1String("true");
 	for (auto it = named.constBegin(); it != named.constEnd(); ++it) {
 		const bool placed = build.placed.contains(it.key());
 		it.value()->setVisible(placed && !hidden.value(it.value()));
@@ -305,4 +313,16 @@ bool snurra_layout::apply(QWidget *host, const QByteArray &ui, const QHash<QStri
 	 * compact kept Traktor's places in two runs of six (2026-12-08). */
 	host->layout()->activate();
 	return true;
+}
+
+QStringList snurra_layout::sections() const {
+	QStringList found;
+	for (const auto &one : m_sections)
+		if (!found.contains(one.first)) found << one.first;
+	return found;
+}
+
+void snurra_layout::show_section(const QString &name) {
+	for (const auto &one : std::as_const(m_sections))
+		if (one.second) one.second->setVisible(one.first == name);
 }

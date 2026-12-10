@@ -333,17 +333,23 @@ bool snurra_mixer::eventFilter(QObject *watched, QEvent *event) {
 	 * the tiles have the same controls, and two decks need every pixel of
 	 * 412 (a deck's button was a pixel short with the strips hidden). Room
 	 * is the strips and two decks of 300 beside them. */
-	if (watched == m_room && event->type() == QEvent::Resize) {
-		const int needed = int(m_strips.size()) * (fontMetrics().height() * 2 + 4) + 8 + 2 * 300;
-		const bool room = static_cast<QResizeEvent *>(event)->size().width() >= needed;
-		if (room != !isHidden()) {
-			setVisible(room);
-			/* Its minimum height comes and goes with it (mixer.h): said, or
-			 * the deck view keeps the layout it made without it, and the
-			 * strip is squeezed under its knobs' height. */
-			updateGeometry();
-			if (on_shown) on_shown(room);
-		}
-	}
+	if (watched == m_room && event->type() == QEvent::Resize) take_room(static_cast<QResizeEvent *>(event)->size().width());
 	return QWidget::eventFilter(watched, event);
+}
+
+void snurra_mixer::take_room(int width) {
+	const int needed = int(m_strips.size()) * (fontMetrics().height() * 2 + 4) + 8 + 2 * 300;
+	const bool room = m_wanted && width >= needed;
+	if (room == !isHidden()) return;
+	setVisible(room);
+	/* Its minimum height comes and goes with it (mixer.h): said, or
+	 * the deck view keeps the layout it made without it, and the
+	 * strip is squeezed under its knobs' height. */
+	updateGeometry();
+	if (on_shown) on_shown(room);
+}
+
+void snurra_mixer::set_wanted(bool wanted) {
+	m_wanted = wanted;
+	if (m_room) take_room(m_room->width());
 }

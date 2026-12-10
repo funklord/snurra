@@ -138,7 +138,7 @@ snurra_deck_head::snurra_deck_head(int deck, QWidget *parent) : QObject(parent),
 
 void snurra_deck_head::set_tile(snurra_tile *tile) {
 	m_tile = tile;
-	m_title->clear();
+	m_title->setText(tile ? QString() : m_empty_text);
 	m_artist->clear();
 	if (tile) {
 		const QString source = tile->state().sound_source();
@@ -154,6 +154,11 @@ void snurra_deck_head::set_tile(snurra_tile *tile) {
 	}
 	for (QToolButton *one : { m_play, m_cue, m_sync }) one->setEnabled(tile != nullptr);
 	refresh();
+}
+
+void snurra_deck_head::set_empty_text(const QString &said) {
+	m_empty_text = said;
+	if (!m_tile) m_title->setText(said);
 }
 
 void snurra_deck_head::refresh() {

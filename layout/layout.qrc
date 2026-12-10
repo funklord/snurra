@@ -5,5 +5,7 @@
  <file>serato.ui</file>
  <file>compact.ui</file>
  <file>side.ui</file>
+ <file>phone.ui</file>
+ <file>phone-wide.ui</file>
 </qresource>
 </RCC>

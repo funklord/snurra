@@ -32,6 +32,12 @@
  * own parts are laid out inside the view's "decks" slot, as Designer
  * shows one deck there. Where that widget has no layout, the file has
  * nothing to lay out and says so.
+ *
+ * Two things a file may say of its own, as properties added in Designer
+ * (a string, a bool): a container's `section` names it one of several of
+ * which one is shown at a time (show_section) -- a phone's, whose screen
+ * holds one drawer and not five -- and the top widget's `touch`, that a
+ * finger is what presses, so what is pressed is to be made for one.
  */
 class snurra_layout {
 public:
@@ -42,7 +48,20 @@ public:
 	static QStringList placed(const QByteArray &ui, const QHash<QString, QWidget *> &named, QString *error,
 	                          const QString &inside = QString());
 
+	/* Whether the host keeps its size whatever the layout asks, from the
+	 * next apply on: one that is the screen is as large as the screen is. */
+	void set_free(bool free) { m_free = free; }
+	/* The sections the file applied has, in its order, each once; the one
+	 * of that name shown and the others not -- none of them where it has
+	 * no such. */
+	QStringList sections() const;
+	void show_section(const QString &name);
+	bool touch() const { return m_touch; }
+
 private:
+	bool m_touch = false;
+	bool m_free = false;
+	QList<QPair<QString, QPointer<QWidget>>> m_sections;
 	QList<QPointer<QWidget>> m_made;   /* containers made by the last apply, gone at the next */
 	QList<QPointer<QWidget>> m_left_out;   /* slots it hid, shown again where the next places them */
 };

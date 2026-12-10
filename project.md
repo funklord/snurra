@@ -81,8 +81,7 @@ and everything above it knows nothing of SFTP or fuzznet.
   compositor (weston), the AcoustID key, the phone (install, a node of
   its own, the fold cover, Android's FFmpeg), moving a joined window, the
   cross-process drop's entry point, a deck's
-  hand gain (Mixxx's pregain, sec 3f), what the phone's deck view cuts
-  (sec 3f step 3). qtkit's remote came 2026-11-23: it is the submodule
+  hand gain (Mixxx's pregain, sec 3f). qtkit's remote came 2026-11-23: it is the submodule
   at `qtkit/` (sec 3).
 
 ## 2. Decided
@@ -1587,8 +1586,7 @@ there are headphones. Each control is the tile's own, read back ten times
 a second, so a change made on the tile's panel, a controller or the
 automation shows here. Where the view is too narrow for the strips and
 two decks of 300 px -- a phone upright -- it hides, margins and all, and
-the tiles keep the same controls (what the phone's view cuts is still the
-holder's, sec 3f step 3). Tested in `the_mixer_strips_are_each_decks_own`
+the tiles keep the same controls (the phone's view, sec 3f step 3). Tested in `the_mixer_strips_are_each_decks_own`
 (the order, each control reaching its tile, the gain doubling the trim at
 +6 dB, the read-back; with the gain kept off the trim, or the order left
 as made, it fails). Effects came on 2026-12-08 (below). Not yet: the
@@ -2676,10 +2674,29 @@ alike.
    view's minimum 338 wide -- but each loaded deck is given 286 px of the
    301 its tile needs, cutting its EQ off, and the view's minimum is some
    800 px tall: more than a phone has under its bars. So the phone's view
-   has to be cut down, not merely laid out; which controls stay is the
-   holder's ("an optimized cut down version"). Best guess: two decks on a
-   phone, each its waveform, play, cue, level and tempo, the EQ and keys
-   behind the deck's pull-out, the browser a tab of its own.
+   has to be cut down, not merely laid out; which controls stay was the
+   holder's ("an optimized cut down version").
+   **The phone's deck view, built 2026-12-10** (the holder: "build the
+   phone's deck view as you guessed"). Always there: the lanes, and each
+   deck's title, numbers, play, cue and sync, its own waveform, level and
+   tempo, what is pressed 42 px high. Of the rest one section at a time,
+   chosen along the bottom where a thumb is: the music, the cues with the
+   jumps and the loop, the EQ with the key, the decks' effects, the
+   master's. The mixer's strips, "player", "MASTER" and "render" are left
+   out, none of them any use there. A deck has a "load", for the tune
+   chosen in the music, since there is no room to drop one. Two layout
+   files, `layout/phone.ui` and, for a phone on its side, with no lanes,
+   `phone-wide.ui`; a layout file may say two things for it, a
+   container's `section` and the top widget's `touch` (layout.h), so one
+   drawn in Designer can too. **Which layout is by the screen**
+   (`set_layout_by_screen`, the phone's app alone): the phone's where
+   either side is under 600, Android's own line, snurra's otherwise, as a
+   phone is turned or a fold opened; a layout chosen is kept whatever the
+   size. Fits 412 x 683 and 860 x 364 with every section
+   (`a_phones_decks_fit_and_show_a_section_at_a_time`), and was driven on
+   an API 34 emulator, which found what the test had not: the view held
+   to the upright layout's height once the phone was turned. Not yet: a
+   cover screen narrower than some 330, the Fold3's.
 4. A train unfolded onto the decks, its automation driving them, a hand
    taking over. **Built 2026-11-20** (`snurra_dj::unfold`, the deck's
    "Unfold across the decks"): a deck holding a whole player spreads it

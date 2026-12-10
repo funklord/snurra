@@ -117,6 +117,14 @@ public:
 	/* On a deck beside the mixer: what the deck's head and the mixer's
 	 * strip hold -- play, cue, sync, level, EQ -- not shown here too. */
 	void set_on_mixer(bool on);
+	/* Its play, cue and sync stand elsewhere -- a deck's head -- with no
+	 * mixer to hold its level and tempo: a phone's layout. */
+	void set_transport_elsewhere(bool elsewhere);
+	/* For a finger: what is pressed or pulled TOUCH high, some 7 mm on a
+	 * phone -- a fader is pulled from anywhere on it, so its cap may
+	 * stay small. */
+	static constexpr int TOUCH = 42;
+	void set_touch(bool touch, bool wide = false);   /* `wide`: in wide rows, a phone on its side */
 	/* Nothing of it can be seen -- its window minimized or behind another:
 	 * it draws nothing and pulls no pictures, its logic going on. */
 	void set_quiet(bool quiet);
@@ -512,6 +520,7 @@ private:
 	QWidget *m_eq_name = nullptr;
 	QWidget *m_speaker = nullptr;
 	bool m_on_mixer = false;
+	bool m_transport_elsewhere = false;
 	bool m_quiet = false;
 	bool m_eq_open = false;
 	void show_eq();

@@ -142,6 +142,7 @@ private slots:
 	void decks_folded_mid_crossfade_do_not_jump_up();
 	void a_player_unfolded_while_it_plays_stays_as_loud();
 	void a_mappings_mixer_and_transport_reach_the_decks();
+	void a_phones_decks_fit_and_show_a_section_at_a_time();
 	void a_recording_is_what_was_sent_out();
 	void a_recording_survives_what_cuts_it_off();
 	void a_windows_record_button_records_it();
@@ -3529,6 +3530,118 @@ void embed_test::the_decks_render_the_player_unfolded_on_them() {
 	QCOMPARE(made->length(), snurra_open_timeline(player, 48000)->length());
 }
 
+/*
+ * The deck view on a phone (the holder, 2026-12-10: "build the phone's
+ * deck view as you guessed"): the default by the screen's size. Upright,
+ * 412 x 683 as an app has of a common phone, and on its side, both decks
+ * loaded, every section fits; what is played with is there in each, high
+ * enough for a finger; and of the rest one section at a time. The tune
+ * chosen goes on the deck whose "load" is pressed. Turned, the section
+ * stays; on a larger screen it is snurra's own view with nothing missing;
+ * and a layout chosen is kept whatever the size.
+ */
+void embed_test::a_phones_decks_fit_and_show_a_section_at_a_time() {
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("decks/layout"));
+	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("decks/layout")); });
+	QTemporaryDir dir;
+	for (const char *name : { "a.wav", "b.wav" }) {
+		QFile file(dir.filePath(QLatin1String(name)));
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav(48000 * 4));
+	}
+	snurra_dj dj;
+	dj.set_layout_by_screen(true);
+	dj.resize(412, 683);
+	dj.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&dj));
+	QTRY_COMPARE_WITH_TIMEOUT(dj.layout_name(), QStringLiteral("phone"), 1000);
+	dj.set_browser_folder(dir.path());
+	snurra_library *browser = dj.findChild<snurra_library *>();
+	QTRY_COMPARE_WITH_TIMEOUT(browser->shown().size(), 2, 5000);
+	QWidget *places[2] = { dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a")), dj.findChild<QWidget *>(QStringLiteral("snurra-deck-b")) };
+	for (int deck = 0; deck < 2; ++deck) {
+		QToolButton *load = places[deck]->findChild<QToolButton *>(QStringLiteral("snurra-deck-load"));
+		QVERIFY(load && load->isVisible());
+		browser->choose_row(1 - deck);
+		QCOMPARE(browser->chosen().size(), 1);
+		load->click();
+		QCOMPARE(dj.loaded(deck), QFileInfo(browser->shown().at(1 - deck)).fileName());
+	}
+	QTest::qWait(200);
+	QWidget *bar = dj.findChild<QWidget *>(QStringLiteral("snurra-slot-sections"));
+	auto named = [](QWidget *in, const QString &name) -> QWidget * {
+		for (QWidget *one : in->findChildren<QWidget *>())
+			if (one->accessibleName() == name) return one;
+		return nullptr;
+	};
+	/* Each section by a control only it has. */
+	const QList<QPair<QString, QString>> sections{ { QStringLiteral("music"), QString() },
+		                                       { QStringLiteral("cues"), QStringLiteral("Hot cue 1") },
+		                                       { QStringLiteral("EQ"), QStringLiteral("Key lock") },
+		                                       { QStringLiteral("FX"), QStringLiteral("Roll 1/4") },
+		                                       { QStringLiteral("master"), QString() } };
+	auto choose = [bar](const QString &section) {
+		for (QToolButton *one : bar->findChildren<QToolButton *>())
+			if (one->text() == section) {
+				one->click();
+				return one->isChecked();
+			}
+		return false;
+	};
+	for (const QSize &size : { QSize(412, 683), QSize(860, 364) }) {
+		dj.resize(size);
+		const bool wide = size.width() > size.height();
+		QTRY_COMPARE_WITH_TIMEOUT(dj.layout_name(), wide ? QStringLiteral("phone-wide") : QStringLiteral("phone"), 1000);
+		if (wide) {
+			/* Turned, the section it had. */
+			QVERIFY(dj.findChild<QWidget *>(QStringLiteral("snurra-master-fx"))->isVisible());
+		}
+		for (const auto &section : sections) {
+			QVERIFY2(choose(section.first), qPrintable(section.first));
+			QTest::qWait(60);
+			const QSize least = dj.minimumSizeHint();
+			QVERIFY2(least.width() <= size.width() && least.height() <= size.height() && dj.size() == size,
+			         qPrintable(QStringLiteral("%1 asks %2 x %3 and is %4 x %5").arg(section.first).arg(least.width()).arg(least.height()).arg(dj.width()).arg(dj.height())));
+			QCOMPARE(browser->isVisible(), section.first == QLatin1String("music"));
+			QCOMPARE(dj.findChild<QWidget *>(QStringLiteral("snurra-master-fx"))->isVisible(), section.first == QLatin1String("master"));
+			for (QWidget *place : places) {
+				for (const auto &other : sections) {
+					if (other.second.isEmpty()) continue;
+					QWidget *one = named(place, other.second);
+					QVERIFY2(one && one->isVisible() == (other.first == section.first), qPrintable(section.first + QLatin1Char('/') + other.second));
+				}
+				for (const char *always : { "Play or pause", "Cue: set it paused, back to it playing", "Waveform", "Level", "Tempo" }) {
+					QWidget *one = named(place, QLatin1String(always));
+					QVERIFY2(one && one->isVisible(), always);
+					QVERIFY2(one->height() >= 34, qPrintable(QStringLiteral("%1 %2 high").arg(QLatin1String(always)).arg(one->height())));
+					const QRect at(one->mapTo(&dj, QPoint()), one->size());
+					QVERIFY2(dj.rect().contains(at), always);
+				}
+				/* Not twice: the tile's own play is the head's here. */
+				QVERIFY(!place->findChild<QWidget *>(QStringLiteral("snurra-play"))->isVisible());
+			}
+		}
+	}
+	/* A larger screen -- a fold opened. */
+	dj.resize(1200, 900);
+	QTRY_COMPARE_WITH_TIMEOUT(dj.layout_name(), QStringLiteral("snurra"), 1000);
+	QTest::qWait(60);
+	QVERIFY(browser->isVisible());
+	QVERIFY(dj.findChild<QWidget *>(QStringLiteral("snurra-mixer"))->isVisible());
+	for (const char *name : { "snurra-player-view", "snurra-master-toggle", "snurra-render" })
+		QVERIFY2(dj.findChild<QWidget *>(QLatin1String(name))->isVisible(), name);
+	for (QWidget *place : places) {
+		QVERIFY(named(place, QStringLiteral("Hot cue 1"))->isVisible() && named(place, QStringLiteral("Key lock"))->isVisible());
+		QVERIFY(named(place, QStringLiteral("Hot cue 1"))->height() < 40);
+		QVERIFY(!place->findChild<QWidget *>(QStringLiteral("snurra-deck-load"))->isVisible());
+	}
+	/* And one chosen stays. */
+	dj.choose_layout(QStringLiteral("traktor"));
+	dj.resize(1100, 800);
+	QTest::qWait(60);
+	QCOMPARE(dj.layout_name(), QStringLiteral("traktor"));
+}
+
 /* What an engine playing to capture:`dir` put out, both channels, in
  * order: every period's frames. */
 static std::vector<float> captured(const QString &dir) {
@@ -4434,6 +4547,9 @@ void embed_test::the_decks_take_a_layout_from_a_designer_file() {
 		const QStringList expected = builtin == QLatin1String("compact") ? QStringList{ "browser", "buttons", "crossfader", "decks", "set" }
 		                             : builtin == QLatin1String("side")
 		                                     ? QStringList{ "browser", "buttons", "crossfader", "decks", "mixer", "set", "waves" }
+		                             : builtin == QLatin1String("phone-wide") ? QStringList{ "browser", "buttons", "crossfader", "decks" }
+		                             : builtin == QLatin1String("phone")
+		                                     ? QStringList{ "browser", "buttons", "crossfader", "decks", "waves" }
 		                             : builtin == QLatin1String("traktor")
 		                                     ? QStringList{ "browser", "buttons", "crossfader", "decks", "folders", "set", "waves" }
 		                                     : QStringList{ "browser", "buttons", "crossfader", "decks", "set", "waves" };
@@ -4455,6 +4571,13 @@ void embed_test::the_decks_take_a_layout_from_a_designer_file() {
 			expected << QStringLiteral("pads") << QStringLiteral("jump") << QStringLiteral("position") << QStringLiteral("waveform")
 			         << QStringLiteral("bar");
 		if (builtin == QLatin1String("compact")) expected << QStringLiteral("bar");
+		/* A phone's has every row a place of its own, its tempo the
+		 * tile's, and nothing left for the tile itself. */
+		if (builtin.startsWith(QLatin1String("phone"))) {
+			expected = QStringList{ "bpm", "key", "time", "title", "tools", "transport" };
+			for (const QString &row : snurra_tile::row_names())
+				if (row != QLatin1String("bar")) expected << row;
+		}
 		expected.sort();
 		QVERIFY2(placed == expected, qPrintable(builtin + QStringLiteral(": ") + placed.join(QLatin1Char(',')) + QLatin1Char(' ') + why));
 	}
