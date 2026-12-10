@@ -2300,7 +2300,11 @@ snurra_tile_state snurra_tile::state() const {
 	m_deck->last_rendered(frame, at, advanced);
 	now.position_us = frames_to_us(frame, m_deck->rate());
 	now.sampled_at_us = advanced > 0 ? at : snurra_clock_us();
-	if (m_deck->audio_track() >= 0) now.audio_track = m_deck->audio_track();
+	/* Which of a file's several sounds it plays. Of one alone it stays
+	 * "the file's own choice": said as track 0, what is kept of it -- its
+	 * beat, its loudness, its hot cues, by name and track -- was not found
+	 * by whoever took the state (2026-12-10). */
+	if (m_deck->audio_track() >= 0 && !m_deck->audio_tracks().isEmpty()) now.audio_track = m_deck->audio_track();
 	return now;
 }
 

@@ -41,6 +41,11 @@ snurra_timeline timeline_of(const std::vector<const snurra_tile_state *> &order,
 		track.length = snurra_us_to_frames(state.duration_us, rate);
 		track.tempo = std::clamp(double(state.tempo), 0.25, 4.0);
 		track.offset = snurra_us_to_frames(state.offset_us, rate);
+		/* Its beat, where it has been analysed: a window's trains cross on
+		 * the bars (snurra_train_overlap), and these states are to cross
+		 * where they do there -- in a render, or as a deck's track. */
+		if (state.player.empty() && !snurra_cached_beats(state.sound_source(), state.audio_track, rate, track.grid))
+			track.grid = snurra_beat_grid{};
 		if (i == 0 || order[i - 1]->row != state.row) {
 			track.position = snurra_us_to_frames(state.lane_start_us, rate);
 		} else {
@@ -65,6 +70,9 @@ struct part {
 	float trim = 1;               /* the level match's, as its deck's would be */
 	bool eq = false;              /* any band moved: the isolator heard */
 	snurra_eq eq_asked;           /* its bands, as its deck would have them */
+	double corner = 0;            /* its deck's filter: Hz, 0 none; and which way */
+	bool high_pass = false;
+	size_t channel = 0;           /* whose effect it goes through */
 };
 
 /* A part being heard: its source open, read through its stretch. */
@@ -80,6 +88,8 @@ struct voice {
 	int segment = 0;              /* the envelope's, carried as the deck's is */
 	snurra_isolator isolator;     /* its EQ, as a deck's (snurra_deck) */
 	float eq_gain[SNURRA_EQ_BANDS] = {};
+	snurra_isolator::biquad_t filter;
+	double loudness = 0;          /* the gain its last frame had: whose beat the master's effect keeps */
 };
 
 float envelope_gain(const std::vector<std::pair<int64_t, float>> &points, int &segment, double frame) {
@@ -97,7 +107,8 @@ float envelope_gain(const std::vector<std::pair<int64_t, float>> &points, int &s
 
 class timeline_source : public snurra_source {
 public:
-	timeline_source(const std::vector<snurra_tile_state> &states, int rate, std::function<bool()> interrupted)
+	timeline_source(const std::vector<snurra_tile_state> &states, int rate, std::function<bool()> interrupted,
+	                const snurra_desk &desk = {})
 	    : m_timeline(rate), m_rate(rate), m_interrupted(std::move(interrupted)) {
 		const std::vector<const snurra_tile_state *> order = in_order(states);
 		m_timeline = timeline_of(order, rate);
@@ -126,6 +137,13 @@ public:
 			made.eq = !state.eq.flat();
 			for (const auto &point : state.envelope)
 				made.envelope.emplace_back(snurra_us_to_frames(point.first, rate), std::clamp(point.second, 0.0f, 1.0f));
+			if (i < desk.tracks.size()) {
+				const snurra_desk::track_t &on = desk.tracks[i];
+				made.level *= on.gain;
+				made.corner = snurra_deck::filter_corner(on.filter);
+				made.high_pass = on.filter > 0;
+				made.channel = size_t(std::max(0, on.channel));
+			}
 			m_parts.push_back(std::move(made));
 		}
 		m_voices.resize(m_parts.size());
@@ -137,10 +155,15 @@ public:
 			m_out.push_back(m_timeline.overlap(int(i)));
 			m_length = std::max(m_length, m_ends.back());
 		}
+		for (const snurra_fx_settings &asked : desk.effects) m_channels.push_back(effect_of(asked));
+		m_master = effect_of(desk.master);
+		m_ringing = m_master.unit != nullptr;
+		for (const effect &one : m_channels) m_ringing = m_ringing || one.unit;
 	}
 
 	int read(float *out, int frames) override {
-		const int n = int(std::max<int64_t>(0, std::min<int64_t>(frames, m_length - m_position)));
+		const int n = int(std::max<int64_t>(0, std::min<int64_t>(m_ringing ? std::min(frames, STEP) : frames, m_length - m_position)));
+		if (n == 0) return m_ringing && frames > 0 ? ring_on(out, std::min(frames, STEP)) : 0;
 		std::fill(out, out + 2 * n, 0.0f);
 		for (size_t i = 0; i < m_parts.size(); ++i) {
 			const int64_t from = std::max(m_position, m_starts[i]);
@@ -149,13 +172,19 @@ public:
 				if (m_position + n >= m_ends[i]) m_voices[i] = voice();   /* done with: closed */
 				continue;
 			}
-			render(i, from, to, out + 2 * (from - m_position));
+			/* Through its channel's effect, where it has one: gathered
+			 * there first. */
+			const size_t channel = m_parts[i].channel;
+			effect *through = channel < m_channels.size() && m_channels[channel].unit ? &m_channels[channel] : nullptr;
+			if (through) keep_to(*through, i);
+			render(i, from, to, (through ? through->gathered.data() : out) + 2 * (from - m_position));
 		}
+		if (m_ringing) through_effects(out, n);
 		m_position += n;
 		return n;
 	}
 
-	bool at_end() const override { return m_position >= m_length; }
+	bool at_end() const override { return m_position >= m_length && !m_ringing; }
 	void seek(int64_t frame) override { m_position = std::clamp<int64_t>(frame, 0, m_length); }
 	int64_t position() const override { return m_position; }
 	int64_t length() const override { return m_length; }
@@ -166,6 +195,85 @@ public:
 	}
 
 private:
+	/* A desk's effect: its unit, what it is given gathered, and the beat
+	 * it keeps -- how long, and where in it the next frame is (fx.h). */
+	struct effect {
+		std::unique_ptr<snurra_fx> unit;
+		std::vector<float> gathered;
+		double beat = 0;
+		double phase = -1;
+	};
+	static constexpr int STEP = 512;   /* frames an effect is given at once */
+
+	effect effect_of(const snurra_fx_settings &asked) const {
+		effect made;
+		if (!asked.heard()) return made;
+		made.unit = std::make_unique<snurra_fx>(m_rate);
+		made.unit->set(asked);
+		made.gathered.assign(size_t(2 * STEP), 0.0f);
+		/* On before the set begins, as it was when a person started it:
+		 * its 10 ms of coming in are over. */
+		std::vector<float> silence(size_t(2 * (m_rate / 50)), 0.0f);
+		made.unit->process(silence.data(), int(silence.size() / 2), 0, -1);
+		return made;
+	}
+
+	/* `one` on part `i`'s beat from m_position on, as that part's deck
+	 * says it (snurra_deck::render_add). */
+	void keep_to(effect &one, size_t i) const {
+		const snurra_timeline_track &track = m_timeline.tracks[i];
+		one.beat = 0;
+		one.phase = -1;
+		if (!track.grid.valid()) return;
+		one.beat = track.grid.period / track.tempo;
+		const double frame = double(m_position - m_starts[i]) * track.tempo + double(track.offset);
+		one.phase = (frame - track.grid.first) / track.grid.period;
+		if (one.phase < 0) one.phase += std::ceil(-one.phase);
+	}
+
+	static void run(effect &one, float *io, int frames) {
+		one.unit->process(io, frames, one.beat, one.phase);
+		if (one.phase >= 0 && one.beat > 0) one.phase += frames / one.beat;
+	}
+
+	/* What the channels gathered through their effects into `out`, then
+	 * all of it through the master's, on the beat of the part heard most. */
+	void through_effects(float *out, int frames) {
+		for (effect &one : m_channels) {
+			if (!one.unit) continue;
+			run(one, one.gathered.data(), frames);
+			for (int i = 0; i < 2 * frames; ++i) out[i] += one.gathered[size_t(i)];
+			std::fill(one.gathered.begin(), one.gathered.end(), 0.0f);
+		}
+		if (!m_master.unit) return;
+		double loudest = 0;
+		int leading = -1;
+		for (size_t i = 0; i < m_voices.size(); ++i) {
+			if (!m_voices[i].source || !m_timeline.tracks[i].grid.valid() || m_voices[i].loudness <= loudest) continue;
+			loudest = m_voices[i].loudness;
+			leading = int(i);
+		}
+		if (leading >= 0) keep_to(m_master, size_t(leading));
+		run(m_master, out, frames);
+	}
+
+	/* Past the set's end: the effects let go, and what rings of them. */
+	int ring_on(float *out, int frames) {
+		std::fill(out, out + 2 * frames, 0.0f);
+		if (m_rung == 0) {
+			for (effect &one : m_channels)
+				if (one.unit) one.unit->set_on(false);
+			if (m_master.unit) m_master.unit->set_on(false);
+		}
+		m_voices.clear();
+		through_effects(out, frames);
+		m_rung += frames;
+		m_ringing = m_master.unit && m_master.unit->active();
+		for (const effect &one : m_channels) m_ringing = m_ringing || (one.unit && one.unit->active());
+		if (m_rung >= int64_t(m_rate) * 300) m_ringing = false;
+		return frames;
+	}
+
 	/* Part `i` from timeline frame `from` to `to`, added at `out`. */
 	void render(size_t i, int64_t from, int64_t to, float *out) {
 		const part &one = m_parts[i];
@@ -193,6 +301,10 @@ private:
 				left = heard.isolator.run(left, 0, heard.eq_gain);
 				right = heard.isolator.run(right, 1, heard.eq_gain);
 			}
+			if (one.corner > 0) {
+				left = float(heard.filter.run(left, 0));
+				right = float(heard.filter.run(right, 1));
+			}
 			/* As a deck: its level, its envelope at the frame heard, and a
 			 * train's crossfades on a quarter circle (snurra_deck::fade). */
 			double gain = one.level * one.trim * envelope_gain(one.envelope, heard.segment, frame);
@@ -202,6 +314,7 @@ private:
 			if (fade_out > 0 && left_of <= fade_out) gain *= std::cos((fade_out - left_of) / fade_out * M_PI_2);
 			out[0] += float(gain * left);
 			out[1] += float(gain * right);
+			heard.loudness = gain;
 		}
 		heard.next_time = to;
 	}
@@ -218,6 +331,7 @@ private:
 			heard.chunk.assign(2 * 1024, 0.0f);
 			heard.isolator.make(m_rate, one.eq_asked.splits);
 			heard.isolator.gains(one.eq_asked, heard.eq_gain);
+			if (one.corner > 0) snurra_deck::make_filter(heard.filter, one.corner, one.high_pass, m_rate);
 			voice *self = &heard;
 			heard.pull = [self](float &left, float &right) {
 				if (self->chunk_at >= self->chunk_len) {
@@ -239,6 +353,7 @@ private:
 		heard.frame = frame;
 		heard.segment = 0;
 		heard.isolator.rest();
+		heard.filter.rest();
 		heard.next_time = time;
 	}
 
@@ -248,6 +363,10 @@ private:
 	std::vector<part> m_parts;
 	std::vector<voice> m_voices;
 	std::vector<int64_t> m_starts, m_ends, m_in, m_out;
+	std::vector<effect> m_channels;   /* a desk's: no unit, none */
+	effect m_master;
+	bool m_ringing = false;   /* a desk's effects go on past the set's end */
+	int64_t m_rung = 0;
 	int64_t m_length = 0;
 	int64_t m_position = 0;
 };
@@ -317,4 +436,8 @@ snurra_tile_state snurra_player_state(const std::vector<snurra_tile_state> &stat
 std::unique_ptr<snurra_source> snurra_open_timeline(const std::vector<snurra_tile_state> &states, int rate,
                                                     std::function<bool()> interrupted) {
 	return std::make_unique<timeline_source>(states, rate, std::move(interrupted));
+}
+
+std::unique_ptr<snurra_source> snurra_open_timeline(const std::vector<snurra_tile_state> &states, int rate, const snurra_desk &desk) {
+	return std::make_unique<timeline_source>(states, rate, nullptr, desk);
 }

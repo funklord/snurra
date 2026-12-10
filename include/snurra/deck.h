@@ -84,6 +84,7 @@ struct snurra_isolator {
 };
 
 class snurra_fx;
+struct snurra_fx_settings;
 
 class snurra_deck {
 public:
@@ -223,6 +224,9 @@ public:
 	float filter() const { return m_filter.load(std::memory_order_relaxed); }
 	/* Its corner for a knob's `position`, Hz: 0 for none. */
 	static double filter_corner(float position);
+	/* The section it is heard through, for a corner at `rate`; what the
+	 * section holds is left. */
+	static void make_filter(snurra_isolator::biquad_t &section, double corner, bool high, int rate);
 
 	/*
 	 * Its effect unit (fx.h), after the fader as a DJM mixer's beat
@@ -235,6 +239,10 @@ public:
 	 * a release effect -- after it. */
 	static constexpr int FX_UNITS = 2;
 	snurra_fx &fx(int unit = 0);
+	/* Stopped, its effects let go: whether an echo or a reverb rings on. */
+	bool ring_out();
+	/* The effect chosen, as it is set; none made, none. */
+	snurra_fx_settings effect() const;
 	bool has_fx() const { return m_fx[0].load(std::memory_order_acquire) || m_fx[1].load(std::memory_order_acquire); }
 	/* Its beat, in the track's frames at the deck's rate: where one falls
 	 * and how long one is. The effects keep to it; none (a period of 0),

@@ -56,6 +56,7 @@ private:
  * keeps sounding through its fade after its tile has gone from the window.
  */
 class snurra_fx;
+struct snurra_fx_settings;
 
 class snurra_engine : public QObject {
 	Q_OBJECT
@@ -84,6 +85,9 @@ public:
 	 * clock and lasts `seconds`; 0, none, and they count 120 BPM. */
 	snurra_fx &master_fx(int unit);
 	bool has_master_fx() const;
+	/* The effect chosen over the mix, as it is set: a render's too. The
+	 * pads' -- a hand's, while held -- is not in it. */
+	snurra_fx_settings master_effect() const;
 	void set_master_beat(int64_t at_us, double seconds) {
 		m_master_beat_at.store(at_us, std::memory_order_relaxed);
 		m_master_beat_seconds.store(seconds, std::memory_order_relaxed);

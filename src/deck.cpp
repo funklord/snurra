@@ -427,6 +427,17 @@ double snurra_deck::filter_corner(float position) {
 	return position < 0 ? 20000.0 * std::pow(80.0 / 20000.0, along) : 20.0 * std::pow(8000.0 / 20.0, along);
 }
 
+void snurra_deck::make_filter(snurra_isolator::biquad_t &f, double corner, bool high, int rate) {
+	const double w = 2 * M_PI * std::min(corner, 0.45 * rate) / rate;
+	const double cw = std::cos(w), alpha = std::sin(w) / (2 * M_SQRT1_2);
+	const double a0 = 1 + alpha;
+	f.b0 = (high ? (1 + cw) / 2 : (1 - cw) / 2) / a0;
+	f.b1 = (high ? -(1 + cw) : 1 - cw) / a0;
+	f.b2 = f.b0;
+	f.a1 = -2 * cw / a0;
+	f.a2 = (1 - alpha) / a0;
+}
+
 void snurra_deck::set_eq(float low_db, float mid_db, float high_db) {
 	snurra_eq eq;
 	eq.set_part(0, low_db);
@@ -628,6 +639,22 @@ snurra_fx &snurra_deck::fx(int unit) {
 	return *m_fx_owned[unit];
 }
 
+bool snurra_deck::ring_out() {
+	set_playing(false);
+	bool rings = false;
+	for (const std::unique_ptr<snurra_fx> &unit : m_fx_owned) {
+		if (!unit) continue;
+		rings = rings || (unit->active() && snurra_fx::trails(unit->kind()));
+		unit->set_on(false);
+	}
+	return rings;
+}
+
+snurra_fx_settings snurra_deck::effect() const {
+	const snurra_fx *chosen = m_fx[0].load(std::memory_order_acquire);
+	return chosen ? chosen->settings() : snurra_fx_settings{};
+}
+
 /*
  * The deck, then its effect units once it has one: its frames gathered
  * first, the units run over them, then added in. Always, not only while
@@ -784,15 +811,7 @@ void snurra_deck::render_dry(float *out, int frames, int64_t present_us) {
 	/* From the dry track it starts at rest. */
 	if (filter_heard && m_filter_wet == 0) m_filter_section.rest();
 	if (filter_heard && corner != m_filter_made) {
-		const double w = 2 * M_PI * std::min(corner, 0.45 * m_rate) / m_rate;
-		const double cw = std::cos(w), alpha = std::sin(w) / (2 * M_SQRT1_2);
-		const double a0 = 1 + alpha;
-		snurra_isolator::biquad_t &f = m_filter_section;
-		f.b0 = (m_filter_high ? (1 + cw) / 2 : (1 - cw) / 2) / a0;
-		f.b1 = (m_filter_high ? -(1 + cw) : 1 - cw) / a0;
-		f.b2 = f.b0;
-		f.a1 = -2 * cw / a0;
-		f.a2 = (1 - alpha) / a0;
+		make_filter(m_filter_section, corner, m_filter_high, m_rate);
 		m_filter_made = corner;
 	}
 	const envelope_snapshot &envelope = envelope_now();

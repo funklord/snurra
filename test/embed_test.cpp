@@ -130,6 +130,9 @@ private slots:
 	void a_deck_is_scratched_on_its_waveform();
 	void a_jog_wheel_scratches_and_nudges();
 	void the_decks_render_the_player_unfolded_on_them();
+	void a_render_is_what_the_main_output_plays();
+	void the_decks_render_is_what_they_play();
+	void an_echo_rings_on_as_its_deck_takes_another_track();
 	void a_track_heard_is_marked_played_in_the_browser();
 	void the_decks_take_a_layout_from_a_designer_file();
 	void a_filter_is_turned_on_the_strip_or_a_controller();
@@ -3360,6 +3363,262 @@ void embed_test::the_decks_render_the_player_unfolded_on_them() {
 	std::unique_ptr<snurra_source> made = snurra_open_source(path, 48000, 0);
 	QVERIFY(made);
 	QCOMPARE(made->length(), snurra_open_timeline(player, 48000)->length());
+}
+
+/* What an engine playing to capture:`dir` put out, both channels, in
+ * order: every period's frames. */
+static std::vector<float> captured(const QString &dir) {
+	QFile file(QDir(dir).filePath(QStringLiteral("%1.capture").arg(QCoreApplication::applicationPid())));
+	std::vector<float> out;
+	if (!file.open(QIODevice::ReadOnly)) return out;
+	const QByteArray all = file.readAll();
+	for (qsizetype at = 0; at + 12 <= all.size();) {
+		int32_t frames = 0;
+		std::memcpy(&frames, all.constData() + at + 8, 4);
+		const qsizetype size = 12 + qsizetype(frames) * 8;
+		if (at + size > all.size()) break;
+		const size_t had = out.size();
+		out.resize(had + size_t(2 * frames));
+		std::memcpy(out.data() + had, all.constData() + at + 12, size_t(frames) * 8);
+		at += size;
+	}
+	return out;
+}
+
+/* A file's frames, read through. */
+static std::vector<float> frames_of(const QString &path) {
+	std::vector<float> out;
+	std::unique_ptr<snurra_source> source = snurra_open_source(path, 48000, 0);
+	std::vector<float> block(2 * 4096);
+	for (int n; source && (n = source->read(block.data(), 4096)) > 0;) out.insert(out.end(), block.begin(), block.begin() + 2 * n);
+	return out;
+}
+
+/* The first frame heard, and how far `heard` from there is from `made`
+ * from its own: the worst sample, and where. */
+static double apart(const std::vector<float> &heard, const std::vector<float> &made, size_t &where) {
+	auto first = [](const std::vector<float> &v) {
+		size_t i = 0;
+		while (i < v.size() && std::abs(v[i]) < 1e-5f) ++i;
+		return i / 2 * 2;
+	};
+	const size_t a = first(heard), b = first(made);
+	double worst = 0;
+	where = 0;
+	if (heard.size() - a < made.size() - b) return 1e9;
+	for (size_t i = 0; b + i < made.size(); ++i) {
+		const double off = std::abs(double(heard[a + i]) - double(made[b + i]));
+		if (off <= worst) continue;
+		worst = off;
+		where = i / 2;
+	}
+	return worst;
+}
+
+/* Two 6 s files at 120 BPM, their grids kept, no two frames alike. */
+static std::vector<snurra_tile_state> two_with_beats(const QString &dir) {
+	std::vector<snurra_tile_state> player(2);
+	for (int i = 0; i < 2; ++i) {
+		const QString path = QDir(dir).filePath(QStringLiteral("%1.wav").arg(i));
+		QFile file(path);
+		if (!file.open(QIODevice::WriteOnly)) return {};
+		file.write(make_wav_of(6 * 48000, [i](int at) {
+			return int(9000 * std::sin(2 * M_PI * (i ? 311 : 220) * at / 48000.0) + 3000 * std::sin(at * (0.2 + at * 2e-6)) + 2000);
+		}));
+		file.close();
+		snurra_beat_grid grid;
+		grid.period = 24000;
+		grid.first = i ? 7000 : 1000;
+		grid.confidence = 10;
+		grid.rate = 48000;
+		snurra_cache_beats(path, -1, grid);
+		player[size_t(i)].source = path;
+		player[size_t(i)].duration_us = 6000000;
+		player[size_t(i)].column = i;
+	}
+	return player;
+}
+
+/*
+ * A render is the main output (the holder, 2026-12-10: "shouldn't a
+ * render sound exactly like what you play on the main output?"): a train
+ * of two with beats -- so they cross on the bars, not over the plain
+ * 3 s -- one under an EQ and an envelope, through a master turned down,
+ * cut in the lows and with an echo on; played by a window whose output
+ * is captured, and rendered by it. From the first sound to the echo's
+ * last, the two are the same samples.
+ */
+void embed_test::a_render_is_what_the_main_output_plays() {
+	QTemporaryDir dir, captures;
+	qputenv("SNURRA_OUTPUT", "capture:" + captures.path().toLocal8Bit());
+	auto quiet = qScopeGuard([] { qputenv("SNURRA_OUTPUT", "null"); });
+	std::vector<snurra_tile_state> player = two_with_beats(dir.path());
+	QCOMPARE(int(player.size()), 2);
+	player[0].eq.set_part(2, -6);
+	player[0].envelope << qMakePair(qint64(500000), 1.0f) << qMakePair(qint64(1500000), 0.6f);
+	player[1].level = 70;
+	snurra_node node;
+	node.set_stays_open(true);
+	node.show();
+	for (const snurra_tile_state &one : player) node.add_tile(one);
+	const QList<snurra_tile *> tiles = node.findChildren<snurra_tile *>();
+	QCOMPARE(tiles.size(), 2);
+	for (snurra_tile *tile : tiles) QTRY_VERIFY_WITH_TIMEOUT(tile->deck()->length() == 6 * 48000 && tile->beats().valid(), 10000);
+	const snurra_timeline timeline = snurra_timeline_from(node.set_states(), 48000);
+	QVERIFY2(timeline.overlap(0) > 0 && timeline.overlap(0) != 3 * 48000, qPrintable(QString::number(timeline.overlap(0))));
+
+	snurra_engine *engine = node.findChild<snurra_engine *>();
+	QVERIFY(engine);
+	engine->set_master_level(0.8f);
+	engine->set_master_eq(0, -4);
+	snurra_fx_settings echo;
+	echo.kind = snurra_fx::echo;
+	echo.on = true;
+	echo.beats = 0.75f;
+	echo.amount = 0.6f;
+	echo.param = 0.4f;
+	engine->master_fx(0).set(echo);
+	/* Its pads are a hand's: what they are set to is in no render. */
+	engine->master_fx(1).set_kind(snurra_fx::crush);
+
+	const QString path = dir.filePath(QStringLiteral("set.flac"));
+	node.render_set(path);
+	QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(path) && !node.findChild<QProgressDialog *>(), 20000);
+	const std::vector<float> made = frames_of(path);
+	const int64_t length = timeline.end(1);
+	qInfo("a set of %.3f s rendered as %.3f s, its echo's tail in it", double(length) / 48000, double(made.size() / 2) / 48000);
+	QVERIFY(int64_t(made.size() / 2) > length + 24000);
+
+	snurra_tile *first = tiles.at(0)->column() == 0 ? tiles.at(0) : tiles.at(1);
+	first->request_playing(true);
+	QTRY_VERIFY_WITH_TIMEOUT(first->playing(), 2000);
+	QTest::qWait(int(made.size() / 2 / 48) + 700);
+	const std::vector<float> heard = captured(captures.path());
+	size_t where = 0;
+	const double worst = apart(heard, made, where);
+	qInfo("the render is at worst %.3g from the main output, at %.3f s", worst, double(where) / 48000);
+	QVERIFY2(worst < 2e-4, qPrintable(QStringLiteral("%1 at %2 s").arg(worst).arg(double(where) / 48000)));
+}
+
+/*
+ * And from the decks (the same day): the two unfolded, the crossfader a
+ * little toward A, A's gain knob up and its filter closed some way, a
+ * gate on B on its beat and a reverb on the master. What the decks play
+ * from the start, captured, is what their render holds.
+ */
+void embed_test::the_decks_render_is_what_they_play() {
+	QTemporaryDir runtime, dir, captures;
+	qputenv("SNURRA_RUNTIME_DIR", runtime.path().toLocal8Bit());
+	qputenv("SNURRA_OUTPUT", "capture:" + captures.path().toLocal8Bit());
+	auto as_it_was = qScopeGuard([] {
+		qunsetenv("SNURRA_RUNTIME_DIR");
+		qputenv("SNURRA_OUTPUT", "null");
+	});
+	const std::vector<snurra_tile_state> player = two_with_beats(dir.path());
+	QCOMPARE(int(player.size()), 2);
+	snurra_dj dj;
+	dj.resize(1400, 900);
+	dj.show();
+	QVERIFY(dj.listen());
+	dj.set_unfold_on_arrival(false);
+	snurra_wire::message offer;
+	offer.type = snurra_wire::OFFER;
+	offer.token = QStringLiteral("as played");
+	offer.deck = 0;
+	for (snurra_tile_state one : player) {
+		one.sampled_at_us = snurra_clock_us();
+		offer.states << one;
+	}
+	{
+		QLocalSocket giver;
+		giver.connectToServer(dj.socket_path());
+		QVERIFY(giver.waitForConnected(2000));
+		giver.write(snurra_wire::encode(offer));
+		giver.flush();
+		QTest::qWait(100);
+	}
+	QTRY_COMPARE_WITH_TIMEOUT(dj.loaded(0), QStringLiteral("2 tracks"), 3000);
+	QVERIFY(dj.unfold(0));
+	QTest::qWait(300);
+	snurra_tile *a = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChild<snurra_tile *>();
+	snurra_tile *b = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-b"))->findChild<snurra_tile *>();
+	QVERIFY(a && b);
+	for (snurra_tile *tile : { a, b }) QTRY_VERIFY_WITH_TIMEOUT(tile->deck()->opened() && tile->beats().valid(), 10000);
+	dj.set_crossfader(-0.3);
+	a->set_gain_db(3);
+	a->set_filter(-0.5f);
+	snurra_fx_settings gate;
+	gate.kind = snurra_fx::gate;
+	gate.on = true;
+	gate.beats = 0.25f;
+	gate.amount = 1;
+	b->deck()->fx(0).set(gate);
+	/* The master's by its own panel, as a hand sets it. */
+	QWidget *panel = dj.findChild<QWidget *>(QStringLiteral("snurra-master-fx"));
+	QVERIFY(panel);
+	for (QComboBox *box : panel->findChildren<QComboBox *>())
+		if (box->accessibleName() == QLatin1String("Effect")) box->setCurrentIndex(box->findData(int(snurra_fx::reverb)));
+	for (QToolButton *button : panel->findChildren<QToolButton *>())
+		if (button->accessibleName() == QLatin1String("Effect on")) button->click();
+
+	const QString path = dir.filePath(QStringLiteral("decks.flac"));
+	QVERIFY(dj.render_set(path));
+	QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(path) && !dj.findChild<QProgressDialog *>(), 20000);
+	const std::vector<float> made = frames_of(path);
+	QVERIFY(!made.empty());
+	a->request_playing(true);
+	QTRY_VERIFY_WITH_TIMEOUT(a->playing(), 2000);
+	QTest::qWait(int(made.size() / 2 / 48) + 700);
+	const std::vector<float> heard = captured(captures.path());
+	size_t where = 0;
+	const double worst = apart(heard, made, where);
+	qInfo("%.3f s of the decks: the render is at worst %.3g from the main output, at %.3f s", double(made.size() / 2) / 48000, worst,
+	      double(where) / 48000);
+	QVERIFY2(worst < 2e-4, qPrintable(QStringLiteral("%1 at %2 s").arg(worst).arg(double(where) / 48000)));
+}
+
+/*
+ * A deck's echo is the channel's, as a mixer's: the next track loaded on
+ * the deck -- a silent one here -- does not cut off what still rings of
+ * the one before.
+ */
+void embed_test::an_echo_rings_on_as_its_deck_takes_another_track() {
+	QTemporaryDir dir, captures;
+	qputenv("SNURRA_OUTPUT", "capture:" + captures.path().toLocal8Bit());
+	auto quiet = qScopeGuard([] { qputenv("SNURRA_OUTPUT", "null"); });
+	snurra_media tune, silence;
+	tune.path = dir.filePath(QStringLiteral("tune.wav"));
+	silence.path = dir.filePath(QStringLiteral("silence.wav"));
+	for (const snurra_media &one : { tune, silence }) {
+		const bool sounds = one.path == tune.path;
+		QFile file(one.path);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav_of(6 * 48000, [sounds](int i) { return sounds ? int(12000 * std::sin(i * 0.05)) : 0; }));
+	}
+	snurra_dj dj;
+	dj.show();
+	QVERIFY(dj.load(0, tune));
+	QWidget *place = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"));
+	snurra_tile *tile = place->findChild<snurra_tile *>();
+	QVERIFY(tile);
+	snurra_fx_settings echo;
+	echo.kind = snurra_fx::echo;
+	echo.on = true;
+	echo.amount = 1;
+	echo.param = 0.8f;
+	tile->deck()->fx(0).set(echo);
+	tile->set_playing(true);
+	QTest::qWait(900);
+	const size_t before = captured(captures.path()).size();
+	QVERIFY(dj.load(0, silence));
+	QTest::qWait(1200);
+	const std::vector<float> heard = captured(captures.path());
+	float first = 0, later = 0;
+	QVERIFY(heard.size() > before + 2 * 48000);
+	for (size_t i = before - 2 * 4800; i < before; ++i) first = std::max(first, std::abs(heard[i]));
+	for (size_t i = before + 2 * 24000; i < before + 2 * 48000; ++i) later = std::max(later, std::abs(heard[i]));
+	QVERIFY2(first > 0.3f, qPrintable(QString::number(first)));
+	QVERIFY2(later > 0.1f, qPrintable(QStringLiteral("%1 of the echo half a second on").arg(later)));
 }
 
 /*

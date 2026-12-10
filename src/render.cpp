@@ -67,14 +67,14 @@ struct encoding {
 }   // namespace
 
 bool snurra_render_set(const std::vector<snurra_tile_state> &states, const QString &path, const snurra_master_settings &master,
-                       int rate, const std::function<bool(double done)> &progress, QString *error) {
+                       int rate, const std::function<bool(double done)> &progress, QString *error, const snurra_desk &desk) {
 	auto fail = [&](const QString &why) {
 		if (error) *error = why;
 		QFile::remove(path);
 		return false;
 	};
 	if (states.empty() || rate <= 0) return fail(QStringLiteral("nothing to render"));
-	std::unique_ptr<snurra_source> source = snurra_open_timeline(states, rate);
+	std::unique_ptr<snurra_source> source = snurra_open_timeline(states, rate, desk);
 	if (!source || source->length() <= 0) return fail(QStringLiteral("the set has no length"));
 	const int64_t length = source->length();
 
@@ -113,7 +113,13 @@ bool snurra_render_set(const std::vector<snurra_tile_state> &states, const QStri
 	av_channel_layout_copy(&out.frame->ch_layout, &out.codec->ch_layout);
 	if ((code = av_frame_get_buffer(out.frame, 0)) < 0) return fail(QStringLiteral("a frame: %1").arg(said(code)));
 
+	/* As it stood when the set was started: its level there, not easing. */
 	snurra_master_stage stage;
+	{
+		std::vector<float> silence(size_t(2 * (rate / 50)), 0.0f);
+		float peak = 0, least = 1;
+		stage.run(silence.data(), int(silence.size() / 2), rate, master, peak, least);
+	}
 	std::vector<float> sound(size_t(2 * block));
 	/* The encoder takes whole frames of `block` but the last, and a read
 	 * may give fewer: what is read waits here until a frame is full. */
@@ -156,7 +162,7 @@ bool snurra_render_set(const std::vector<snurra_tile_state> &states, const QStri
 }
 
 void snurra_render_asked(QWidget *parent, const std::vector<snurra_tile_state> &states, const snurra_master_settings &master,
-                         int rate, const QString &named, const QString &to) {
+                         int rate, const QString &named, const snurra_desk &desk, const QString &to) {
 	if (states.empty()) return;
 	const QString folder = QStandardPaths::writableLocation(QStandardPaths::MusicLocation);
 	const QString path = !to.isEmpty() ? to
@@ -178,11 +184,11 @@ void snurra_render_asked(QWidget *parent, const std::vector<snurra_tile_state> &
 	dialog->setAttribute(Qt::WA_DeleteOnClose);
 	dialog->setWindowModality(Qt::WindowModal);
 	dialog->setMinimumDuration(0);
-	std::thread([run, states, path, master, rate] {
+	std::thread([run, states, path, master, rate, desk] {
 		run->made = snurra_render_set(states, path, master, rate, [run](double done) {
 			run->permille.store(int(done * 1000));
 			return !run->stop.load();
-		}, &run->error);
+		}, &run->error, desk);
 		run->finished.store(true, std::memory_order_release);
 	}).detach();
 	QTimer *poll = new QTimer(dialog);

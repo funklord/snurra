@@ -1814,8 +1814,10 @@ std::vector<snurra_tile_state> snurra_node::set_states() const {
 void snurra_node::render_set(const QString &to) {
 	const std::vector<snurra_tile_state> states = set_states();
 	if (states.empty()) return;
-	snurra_render_asked(this, states, m_engine ? m_engine->master_settings() : snurra_master_settings{},
-	                    m_engine ? m_engine->rate() : 48000, QFileInfo(m_tiles.first()->title()).completeBaseName(), to);
+	snurra_desk desk;
+	desk.master = m_engine->master_effect();
+	snurra_render_asked(this, states, m_engine->master_settings(), m_engine->rate(),
+	                    QFileInfo(m_tiles.first()->title()).completeBaseName(), desk, to);
 }
 
 void snurra_node::open_decks() {

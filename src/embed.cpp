@@ -654,6 +654,7 @@ public:
 	bool unfold(int deck);
 	bool fold();
 	std::vector<snurra_tile_state> set_now() const;
+	snurra_desk desk_now() const;
 	void to_window(int deck, const QPoint &at);
 	void end_score();
 	int64_t score_time(qint64 us) const;
@@ -714,11 +715,14 @@ public:
 
 	/* Equal power (project.md sec 3b): cos and sin of the quarter circle.
 	 * A and C on its left, B and D on its right. */
-	void apply_crossfader() {
+	float crossfader_gain(int deck) const {
 		const double angle = (position + 1) / 2 * M_PI_2;
 		const float gains[3] = { float(std::cos(angle)), float(std::sin(angle)), 1.0f };
+		return gains[side_of(deck)];
+	}
+	void apply_crossfader() {
 		for (int i = 0; i < decks.size(); ++i)
-			if (decks[i]->tile) decks[i]->tile->deck()->set_mix(gains[side_of(i)]);
+			if (decks[i]->tile) decks[i]->tile->deck()->set_mix(crossfader_gain(i));
 	}
 	/*
 	 * Which side of the crossfader a deck is on (sec 3f: "which deck slot
@@ -867,6 +871,9 @@ public:
 		deck->name.clear();
 		tile->disconnect();
 		tile->deck()->stop_reading();
+		/* An echo or a reverb over it rings on as the deck takes its next
+		 * track, as a mixer's does: the deck let go of only then. */
+		if (tile->deck()->ring_out()) tile->retire_deck_at(snurra_clock_us() + 10000000);
 		for (const QString &name : snurra_tile::row_names()) tile->take_row_back(name);
 		tile->hide();
 		tile->deleteLater();
@@ -1285,12 +1292,39 @@ std::vector<snurra_tile_state> snurra_dj_private::set_now() const {
 	return now;
 }
 
+/*
+ * The desk the unfolded player plays through, for a render of it: each
+ * deck's side of the crossfader and its effect, which stay as its tracks
+ * change, and on the track a deck holds its gain knob and its filter,
+ * which the next one loaded there begins without.
+ */
+snurra_desk snurra_dj_private::desk_now() const {
+	snurra_desk desk;
+	if (engine) desk.master = engine->master_effect();
+	if (!score) return desk;
+	for (int deck = 0; deck < decks.size(); ++deck)
+		desk.effects.push_back(decks[deck]->tile ? decks[deck]->tile->deck()->effect() : snurra_fx_settings{});
+	for (size_t i = 0; i < score->states.size(); ++i) {
+		snurra_desk::track_t on;
+		on.channel = score->channel[i];
+		on.gain = on.channel < decks.size() ? crossfader_gain(on.channel) : 1.0f;
+		if (on.channel < int(score->on_deck.size()) && score->on_deck[size_t(on.channel)] == int(i))
+			if (const snurra_tile *held = decks[on.channel]->tile) {
+				on.gain *= std::pow(10.0f, held->gain_db() / 20);
+				on.filter = held->filter();
+			}
+		desk.tracks.push_back(on);
+	}
+	return desk;
+}
+
 bool snurra_dj::render_set(const QString &to) {
 	std::vector<snurra_tile_state> set = d->set_now();
 	if (set.empty()) return false;
 	for (snurra_tile_state &one : set) one.playing = false;
 	if (!d->engine) d->engine = shared_engine();
-	snurra_render_asked(this, set, d->engine->master_settings(), d->engine->rate(), QFileInfo(set.front().source).completeBaseName(), to);
+	snurra_render_asked(this, set, d->engine->master_settings(), d->engine->rate(), QFileInfo(set.front().source).completeBaseName(),
+	                    d->desk_now(), to);
 	return true;
 }
 

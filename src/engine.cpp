@@ -103,6 +103,11 @@ bool snurra_engine::has_master_fx() const {
 	return m_master_fx[0].load(std::memory_order_acquire) || m_master_fx[1].load(std::memory_order_acquire);
 }
 
+snurra_fx_settings snurra_engine::master_effect() const {
+	const snurra_fx *chosen = m_master_fx[0].load(std::memory_order_acquire);
+	return chosen ? chosen->settings() : snurra_fx_settings{};
+}
+
 void snurra_engine::render(float *out, int frames, int64_t present_us) {
 	for (std::atomic<snurra_deck *> &slot : m_slots)
 		if (snurra_deck *deck = slot.load(std::memory_order_acquire)) deck->render_add(out, frames, present_us);

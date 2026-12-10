@@ -37,6 +37,24 @@ bool snurra_fx::replaces(kind_t kind) {
 	return kind == roll || kind == brake || kind == backspin || kind == reverse;
 }
 
+snurra_fx_settings snurra_fx::settings() const {
+	snurra_fx_settings now;
+	now.kind = kind();
+	now.on = on();
+	now.amount = amount();
+	now.beats = beats();
+	now.param = param();
+	return now;
+}
+
+void snurra_fx::set(const snurra_fx_settings &asked) {
+	set_kind(asked.kind);
+	set_amount(asked.amount);
+	set_beats(asked.beats);
+	set_param(asked.param);
+	set_on(asked.on);
+}
+
 snurra_fx::snurra_fx(int rate, double seconds) : m_rate(std::max(8000, rate)) {
 	const size_t frames = size_t(std::max(1.0, seconds * m_rate));
 	m_input.assign(2 * frames, 0.0f);
@@ -172,6 +190,10 @@ void snurra_fx::process(float *io, int frames, double beat_frames, double phase)
 	const double period = std::max(1.0, double(beats) * beat);
 	const float glide = 100.0f / float(m_rate);   /* 10 ms the whole way */
 	const bool trailing = trails(m_now);
+	/* A repeat's own gap is silence too: an echo of two beats let go after
+	 * one clap was taken for ended before it had come back once. */
+	const double gap = m_now == echo || m_now == ping_pong || m_now == spiral || m_now == delay ? period : 0;
+	const int64_t ended_after = m_rate / 2 + int64_t(gap);
 	const int64_t size = int64_t(m_input.size() / 2);
 	const int64_t delay_size = int64_t(m_delay.size() / 2);
 
@@ -230,7 +252,7 @@ void snurra_fx::process(float *io, int frames, double beat_frames, double phase)
 			++m_written;
 		}
 		/* In or out, gliding; a tail keeps it in while it rings. */
-		const bool ringing = trailing && !on_now && m_quiet < m_rate / 2;
+		const bool ringing = trailing && !on_now && m_quiet < ended_after;
 		m_wet += std::clamp((on_now || ringing ? 1.0f : 0.0f) - m_wet, -glide, glide);
 		m_feed += std::clamp((on_now ? 1.0f : 0.0f) - m_feed, -glide, glide);
 		const double at_beat = (phase >= 0 ? phase : m_own_phase) + i / beat;
@@ -514,7 +536,7 @@ void snurra_fx::process(float *io, int frames, double beat_frames, double phase)
 			if (trailing) loudest = std::max(loudest, std::abs(made[side]));
 		}
 	}
-	/* A tail under hearing for half a second has ended. */
+	/* A tail under hearing for half a second past its gap has ended. */
 	if (trailing) m_quiet = loudest < 1e-4f ? m_quiet + frames : 0;
 	m_own_phase += frames / beat;
 	add_hits(io, frames);

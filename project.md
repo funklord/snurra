@@ -176,6 +176,35 @@ and everything above it knows nothing of SFTP or fuzznet.
   render before; a player of two tones handed over and unfolded makes a
   file as long as its own timeline).
 
+  **A render is the main output (the holder, 2026-12-10: "include the
+  master effect in renders ... shouldn't a render sound exactly like what
+  you play on the main output?").** That is the rule, and
+  `a_render_is_what_the_main_output_plays` holds it: a window's output
+  captured and its render compared, sample by sample, the worst 6e-6 of
+  full scale over fifteen seconds. Compared so, it had differed in four
+  ways. The master's effect was not in it; now it is, and rings out past
+  the set's end. **It crossed elsewhere**: a window's trains cross on the
+  bars, the timeline made from its states had no beats to snap to and
+  crossed over the plain 5 s -- and so did a deck playing a whole player,
+  and the decks it unfolds on. **What is kept of a track was not found**:
+  a window's state named an ordinary file's one sound track 0, where its
+  grid, loudness and hot cues are kept under the file's own choice, -1,
+  so a render lost the level match; a state names a track now only where
+  the file has several. And the first 10 ms eased in a level and an
+  effect that had long been there.
+  **From the decks**, what each deck does to its track besides
+  (`snurra_desk`, timeline.h): its side of the crossfader and its effect,
+  for every track of that channel; its gain knob and filter for the track
+  it holds, since the next one loads without them. So a crossfader left
+  to one side is heard in the file as it is in the room. Held by
+  `the_decks_render_is_what_they_play`. With each part taken out in turn,
+  its test fails. Two faults of the effects came out with it: an echo let
+  go was cut short where its repeats were more than half a second apart,
+  and a deck's echo stopped dead as the deck took its next track; it
+  rings on now. **What no render can hold** is what a hand does while the
+  set plays and nothing writes down: pads, scratches, a loop, the
+  crossfader moved. That takes a recording of the main output, not built.
+
 - ~~The decoding and output backend.~~ **Settled 2026-11-12 by building
   it:** FFmpeg's libraries decode into snurra's own engine (sec 3a, 4),
   since `QMediaPlayer` cannot be a deck in a mixer and libmpv is not
@@ -2431,16 +2460,14 @@ high pass climbing from 20 Hz to 2 kHz and noise swelling over four times
 its beats, held there until let go for the drop. Tested beside the rest
 (a click once and not again; a tone an octave up and down by its
 crossings; a bass gone under the noise after four beats). Not built:
-effects in a render to FLAC, or kept with a set. **In a player window
+effects kept with a set. **In a player window
 too, the same day:** its master section has the same panel over its own
 engine's master units, on the beat of the track heard most, a release
 effect stopping the player as its pause does -- the holder, 2026-11-25:
 "maybe compressor/limiter, FX etc also ... In the player we mess around
 mostly with the master section". Tested in
-`the_players_master_opens_from_its_bar`. **The holder's to say:** whether a
-render to FLAC, which goes through the window's master level, EQ and
-limiter as they are set, should go through an effect left on there too.
-Best guess: yes for the effect chosen, as the rest of the section; never
+`the_players_master_opens_from_its_bar`. **In a render since the same
+day** (sec 3, "Recording or exporting a mix"): the effect chosen, never
 the pads, which are a hand's.
 **Under a hand too (2026-12-10):** the units go round the whole of a
 deck's rendering, so an echo rings on as the record is scratched; at

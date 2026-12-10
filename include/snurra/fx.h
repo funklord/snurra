@@ -48,6 +48,8 @@
  * allocates. Times are in beats: `beats` from 1/16 to 8, a beat as long
  * as set_beat() says.
  */
+struct snurra_fx_settings;
+
 class snurra_fx {
 public:
 	enum kind_t { none, echo, ping_pong, reverb, flanger, phaser, filter, gate, roll, crush, ring, drive, brake, backspin, noise, siren, spiral,
@@ -81,6 +83,10 @@ public:
 	/* Each effect's own knob, 0 to 1 (above). */
 	void set_param(float param) { m_param.store(param < 0 ? 0 : param > 1 ? 1 : param, std::memory_order_relaxed); }
 	float param() const { return m_param.load(std::memory_order_relaxed); }
+	/* All of the above together: for a render, whose own unit is set as
+	 * the one heard is (timeline.h, snurra_desk). */
+	snurra_fx_settings settings() const;
+	void set(const snurra_fx_settings &asked);
 	/* An RMX-1000's drum pads: a hit, made here rather than played from
 	 * a sample, added to whatever the unit does, heard from the next
 	 * period. Any thread. */
@@ -168,6 +174,16 @@ private:
 	void rest();
 	float input_at(double frame, int side) const;
 	float white();
+};
+
+/* What a unit is set to; none, as it comes. */
+struct snurra_fx_settings {
+	snurra_fx::kind_t kind = snurra_fx::none;
+	bool on = false;
+	float amount = 0.5f;
+	float beats = 1;
+	float param = 0.5f;
+	bool heard() const { return on && kind != snurra_fx::none; }
 };
 
 #endif

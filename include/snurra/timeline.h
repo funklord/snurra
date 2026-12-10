@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "snurra/beats.h"
+#include "snurra/fx.h"
 
 /*
  * A player's timeline as data (project.md sec 3f): tracks, each placed
@@ -117,11 +118,37 @@ struct snurra_tile_state;
  *
  * Rendered in the timeline's own time on the deck's reader thread: a
  * position is a frame of the timeline, and a seek moves every track.
- * Not yet in a nested track: its EQ and the level match's trim, which a
- * deck applies in its callback.
  */
 std::unique_ptr<snurra_source> snurra_open_timeline(const std::vector<snurra_tile_state> &states, int rate,
                                                     std::function<bool()> interrupted = nullptr);
+
+/*
+ * What stands between a player's tracks and the main output, past what
+ * their states say: for a render, which is to sound as the main output
+ * does (the holder, 2026-12-10). A window's is its master's effect alone;
+ * the decks' also what each track's deck does to it.
+ */
+struct snurra_desk {
+	struct track_t {
+		int channel = 0;     /* the deck it plays on */
+		float gain = 1;      /* its gain knob's and its side of the crossfader */
+		float filter = 0;    /* snurra_deck::set_filter */
+	};
+	std::vector<track_t> tracks;               /* in timeline order; none, all as they are */
+	std::vector<snurra_fx_settings> effects;   /* by channel, after its fader */
+	snurra_fx_settings master;                 /* over the whole mix */
+};
+
+/*
+ * The same through `desk`, in the order the engine has them: each track's
+ * filter after its EQ, its gain, its channel's effect on that track's
+ * beat, all summed, then the master's effect on the beat of the track
+ * heard most. Where the set ends the effects are let go, and the source
+ * goes on past its length() until an echo or a reverb has rung out (five
+ * minutes at most). Read from the start: a seek does not take an effect
+ * back.
+ */
+std::unique_ptr<snurra_source> snurra_open_timeline(const std::vector<snurra_tile_state> &states, int rate, const snurra_desk &desk);
 
 /* `states` as one tile holding them as its player: as long as their
  * timeline, standing where the group stands -- the time of the tile

@@ -1275,6 +1275,19 @@ void deck_test::the_effects_do_what_they_say() {
 		for (int i = 2048 + 24000 - 50; i < 2048 + 24000 + 50; ++i) second = std::max(second, std::abs(out[size_t(2 * i)]));
 		QVERIFY2(second > 0.05f && second < 0.9f, qPrintable(QString::number(second)));
 	}
+	/* Let go within a beat of the click, an echo of two beats has not come
+	 * back once: it does, a second of silence after. */
+	{
+		snurra_fx fx(R);
+		fx.set_kind(snurra_fx::echo);
+		fx.set_beats(2);
+		fx.set_amount(1);
+		fx.set_on(true);
+		std::vector<float> click(2 * 2 * R, 0.0f);
+		click[2 * 2048] = click[2 * 2048 + 1] = 1;
+		const std::vector<float> out = run(fx, click, [&fx](int frame) { fx.set_on(frame < 4096); });
+		QVERIFY2(std::abs(out[2 * (2048 + R)] - 1) < 0.01f, qPrintable(QString::number(out[2 * (2048 + R)])));
+	}
 	/* Reverb: a click becomes a tail, a fifth of a second on still heard,
 	 * and nothing runs away. */
 	{
