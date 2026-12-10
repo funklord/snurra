@@ -10,6 +10,7 @@
 class QTimer;
 class QWidget;
 
+#include <cstdint>
 #include <functional>
 #include <memory>
 
@@ -93,10 +94,28 @@ private:
 };
 
 /*
+ * A port's bytes as messages: what Android hands on, which may be cut
+ * anywhere and leave out a status that repeats (MIDI's running status).
+ * One a port.
+ */
+class snurra_midi_bytes {
+public:
+	/* Whether `byte` ended a message a control makes -- a note, a
+	 * controller, a pitch bend -- and which, its port and time not set. */
+	bool next(uint8_t byte, snurra_midi_event *event);
+
+private:
+	uint8_t m_status = 0;   /* the last, 0 for none to repeat */
+	uint8_t m_first = 0;
+	bool m_have_first = false;
+};
+
+/*
  * MIDI in: a sequencer client "snurra" with one input port, connected
  * from every port that sends -- the hardware's and other programs' --
- * and from each one that appears later. Linux only (ALSA); elsewhere
- * open() is false.
+ * and from each one that appears later. On Android every MIDI device that
+ * sends, through its MidiManager and the class in android/src that a
+ * program's package must carry. Elsewhere open() is false.
  */
 class snurra_midi_in : public QObject {
 	Q_OBJECT

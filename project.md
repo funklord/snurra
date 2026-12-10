@@ -2920,7 +2920,19 @@ alike.
    the list's end).
    **Not yet:** slots other than the decks, their strips, their effects
    (`ch_N_fx_on` and the rest, 2026-12-08) and the browser -- the decks' own are arranged and sided
-   below -- and HID and Android MIDI. **Learning
+   below -- and HID. **On a phone, 2026-12-10:** Android's MIDI devices
+   come through a small class of snurra's in the package
+   (`android/src/.../snurra_midi.java`; a program embedding snurra carries
+   it to have them, and has none without), their bytes read by
+   `snurra_midi_bytes` (`a_ports_bytes_are_read_as_messages`). "learn" is
+   in the phone's row once a controller is. Tried on an API 34 emulator
+   with a virtual MIDI device: play and the crossfader learned by finger
+   and moved, kept over a restart, and over the device gone and come
+   back. Not tried: a real controller on a cable, Bluetooth's (not
+   opened), and the lights, which only an imported mapping has and a phone
+   has no way to import. Trying it found the decks' large cue, play and
+   sync, the only ones a phone shows, and "load" were not to be learned on
+   any screen (`what_a_phones_deck_shows_can_be_learned`). **Learning
    without Alt, 2026-11-21:** a window manager that takes Alt with the
    pointer to move windows -- TDE's and KDE 3's do by default, so the
    holder's desktop would likely never pass the press to snurra -- is met

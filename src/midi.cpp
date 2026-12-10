@@ -22,6 +22,11 @@
 #if SNURRA_ALSA
 #include <alsa/asoundlib.h>
 #endif
+#ifdef Q_OS_ANDROID
+#include <QCoreApplication>
+#include <QJniEnvironment>
+#include <QJniObject>
+#endif
 
 QString snurra_midi_event::control() const {
 	const QString head = port + QStringLiteral("/ch%1/").arg(channel);
@@ -571,6 +576,97 @@ void snurra_bindings::save() const {
 
 /* ---- MIDI in ----------------------------------------------------------- */
 
+bool snurra_midi_bytes::next(uint8_t byte, snurra_midi_event *event) {
+	if (byte >= 0xf8) return false;   /* clock, active sensing: between any two bytes */
+	if (byte >= 0x80) {
+		/* A system message ends the running status, its data no one's. */
+		m_status = byte < 0xf0 ? byte : 0;
+		m_have_first = false;
+		return false;
+	}
+	if (m_status == 0) return false;
+	const uint8_t kind = m_status & 0xf0;
+	if (kind == 0xc0 || kind == 0xd0) return false;   /* a program, a channel's pressure: one byte, no control */
+	if (!m_have_first) {
+		m_first = byte;
+		m_have_first = true;
+		return false;
+	}
+	m_have_first = false;
+	event->channel = (m_status & 0x0f) + 1;
+	event->number = m_first;
+	event->value = byte;
+	switch (kind) {
+	case 0x80:
+		event->kind = snurra_midi_event::note_off;
+		event->value = 0;
+		return true;
+	case 0x90:
+		event->kind = byte > 0 ? snurra_midi_event::note_on : snurra_midi_event::note_off;
+		return true;
+	case 0xb0: event->kind = snurra_midi_event::cc; return true;
+	case 0xe0:
+		event->kind = snurra_midi_event::bend;
+		event->number = 0;
+		event->value = byte * 128 + m_first;
+		return true;
+	default: return false;   /* a key's pressure */
+	}
+}
+
+#ifdef Q_OS_ANDROID
+namespace {
+const char *const JAVA = "se/vibes/snurra/snurra_midi";
+
+/* Those open, the GUI thread's, and each port's bytes so far. */
+QList<snurra_midi_in *> &opened() {
+	static QList<snurra_midi_in *> all;
+	return all;
+}
+
+/* A port's thread: the bytes to the GUI's, in their order. */
+void java_received(JNIEnv *env, jclass, jstring port, jbyteArray data) {
+	const qint64 now = snurra_clock_us();
+	const QString name = QJniObject(port).toString();
+	QByteArray bytes(env->GetArrayLength(data), Qt::Uninitialized);
+	env->GetByteArrayRegion(data, 0, jsize(bytes.size()), reinterpret_cast<jbyte *>(bytes.data()));
+	QMetaObject::invokeMethod(
+	        QCoreApplication::instance(),
+	        [now, name, bytes] {
+		        static QMap<QString, snurra_midi_bytes> ports;
+		        if (bytes.isEmpty()) {
+			        /* Plugged in: nothing of what it was in the middle of. */
+			        ports.remove(name);
+			        for (snurra_midi_in *one : QList<snurra_midi_in *>(opened()))
+				        if (opened().contains(one)) emit one->controller_seen();
+			        return;
+		        }
+		        snurra_midi_bytes &port = ports[name];
+		        for (const char byte : bytes) {
+			        snurra_midi_event event;
+			        if (!port.next(uint8_t(byte), &event)) continue;
+			        event.port = name;
+			        event.at_us = now;
+			        for (snurra_midi_in *one : QList<snurra_midi_in *>(opened()))
+				        if (opened().contains(one)) emit one->received(event);
+		        }
+	        },
+	        Qt::QueuedConnection);
+}
+
+/* The class, its native method given; false in a package without it. */
+bool java_ready() {
+	static const bool ready = [] {
+		QJniEnvironment env;
+		if (!QJniObject::isClassAvailable(JAVA)) return false;
+		const JNINativeMethod method = { "received", "(Ljava/lang/String;[B)V", reinterpret_cast<void *>(java_received) };
+		return env.registerNativeMethods(JAVA, { method });
+	}();
+	return ready;
+}
+}
+#endif
+
 class snurra_midi_in::impl {
 public:
 #if SNURRA_ALSA
@@ -628,6 +724,8 @@ snurra_midi_in::~snurra_midi_in() {
 #if SNURRA_ALSA
 	qDeleteAll(d->notifiers);
 	if (d->seq) snd_seq_close(d->seq);
+#elif defined(Q_OS_ANDROID)
+	if (opened().removeAll(this) > 0 && opened().isEmpty()) QJniObject::callStaticMethod<void>(JAVA, "close", "()V");
 #endif
 }
 
@@ -733,6 +831,15 @@ bool snurra_midi_in::open() {
 		});
 	}
 	return true;
+#elif defined(Q_OS_ANDROID)
+	if (opened().contains(this)) return true;
+	if (!java_ready()) return false;
+	if (opened().isEmpty()) {
+		const QJniObject context = QNativeInterface::QAndroidApplication::context();
+		if (!QJniObject::callStaticMethod<jboolean>(JAVA, "open", "(Landroid/content/Context;)Z", context.object())) return false;
+	}
+	opened() << this;
+	return true;
 #else
 	return false;
 #endif
@@ -751,6 +858,14 @@ void snurra_midi_in::send(int channel, bool note, int number, int value) {
 		else snd_seq_ev_set_controller(&event, channel - 1, number, value);
 		snd_seq_event_output_direct(d->seq, &event);
 	}
+#elif defined(Q_OS_ANDROID)
+	if (!opened().contains(this)) return;
+	const jbyte bytes[3] = { jbyte((note ? 0x90 : 0xb0) | ((channel - 1) & 0x0f)), jbyte(number & 0x7f), jbyte(value & 0x7f) };
+	QJniEnvironment env;
+	jbyteArray data = env->NewByteArray(3);
+	env->SetByteArrayRegion(data, 0, 3, bytes);
+	QJniObject::callStaticMethod<void>(JAVA, "send", "([B)V", data);
+	env->DeleteLocalRef(data);
 #else
 	(void)channel;
 	(void)note;

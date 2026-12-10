@@ -2673,9 +2673,19 @@ void snurra_dj_private::name_effects(snurra_fx_panel *panel, const QString &slot
 }
 
 void snurra_dj_private::name_controls(int deck) {
-	snurra_tile *tile = deck < decks.size() ? decks[deck]->tile : nullptr;
-	if (!tile) return;
+	if (deck >= decks.size()) return;
 	const QString slot = QStringLiteral("ch_%1_").arg(deck + 1);
+	/* The deck's own, there before any tune is: its load, and the large
+	 * cue, play and sync, which on a phone are the only ones shown. */
+	control_widget(decks[deck]->load, slot + QStringLiteral("load"));
+	for (QToolButton *widget : decks[deck]->findChildren<QToolButton *>()) {
+		const QString said = widget->accessibleName();
+		if (said == QLatin1String("Play or pause")) control_widget(widget, slot + QStringLiteral("play"));
+		else if (said.startsWith(QLatin1String("Cue: "))) control_widget(widget, slot + QStringLiteral("cue"));
+		else if (said.startsWith(QLatin1String("Sync: "))) control_widget(widget, slot + QStringLiteral("sync"));
+	}
+	snurra_tile *tile = decks[deck]->tile;
+	if (!tile) return;
 	/* By what each says it is, which names stay put however a deck looks. */
 	/* The deck's, not only the tile's: its layout may hold rows apart. */
 	for (QWidget *widget : decks[deck]->findChildren<QWidget *>()) {
@@ -3362,6 +3372,12 @@ bool snurra_dj::take_controllers() {
 	connect(learn, &QToolButton::toggled, this, [this](bool on) {
 		if (d->controller) d->controller->set_learning(on);
 	});
+#ifdef Q_OS_ANDROID
+	/* A phone's row has no room for what most never need: there once a
+	 * controller is. */
+	learn->hide();
+	connect(d->controller->findChild<snurra_midi_in *>(), &snurra_midi_in::controller_seen, learn, [learn] { learn->show(); });
+#endif
 	d->control_widget(d->crossfader, QStringLiteral("crossfader"));
 	d->control_widget(d->record, QStringLiteral("record"));
 	d->name_master();

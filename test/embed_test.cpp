@@ -138,6 +138,8 @@ private slots:
 	void the_waveforms_layout_is_kept_as_chosen();
 	void a_deck_is_scratched_on_its_waveform();
 	void a_jog_wheel_scratches_and_nudges();
+	void a_ports_bytes_are_read_as_messages();
+	void what_a_phones_deck_shows_can_be_learned();
 	void the_decks_render_the_player_unfolded_on_them();
 	void a_render_is_what_the_main_output_plays();
 	void the_decks_render_is_what_they_play();
@@ -3554,6 +3556,72 @@ void embed_test::a_filter_is_turned_on_the_strip_or_a_controller() {
 	/* And the strip shows what the controller did. */
 	turn(127);
 	QTRY_COMPARE_WITH_TIMEOUT(knob->value(), 100, 2000);
+}
+
+/*
+ * A controller's bytes as Android hands them on (snurra_midi_bytes): cut
+ * anywhere, a status left out while it repeats, a clock's byte between
+ * two of a message, another's system message in the middle.
+ */
+void embed_test::a_ports_bytes_are_read_as_messages() {
+	const QByteArray bytes = QByteArray::fromHex("93367f"          /* channel 4, note 54 on */
+	                                             "3600"            /* running: off, by its velocity */
+	                                             "b010f841"        /* a controller, a clock in it */
+	                                             "103f"            /* running again */
+	                                             "f07e00f7"        /* a system message: nothing, and ends it */
+	                                             "1041"            /* so this is no one's */
+	                                             "c005" "d040"     /* a program, a pressure: no control */
+	                                             "e10040" "833640" /* a bend, its middle; a note off */);
+	snurra_midi_bytes port;
+	QStringList read;
+	for (const char byte : bytes) {
+		snurra_midi_event event;
+		if (port.next(uint8_t(byte), &event)) read << QStringLiteral("%1=%2 %3").arg(event.control()).arg(event.value).arg(int(event.kind));
+	}
+	QCOMPARE(read, (QStringList{ QStringLiteral("/ch4/note54=127 0"), QStringLiteral("/ch4/note54=0 1"), QStringLiteral("/ch1/cc16=65 2"),
+	                             QStringLiteral("/ch1/cc16=63 2"), QStringLiteral("/ch2/bend=8192 3"), QStringLiteral("/ch4/note54=0 1") }));
+}
+
+/*
+ * Everything on a phone's deck that a controller could move has a name to
+ * be learned by: each section's buttons, faders and knobs, but for those
+ * that set a deck up, and the key's two.
+ */
+void embed_test::what_a_phones_deck_shows_can_be_learned() {
+	QTemporaryDir dir;
+	snurra_media media;
+	media.path = dir.filePath(QStringLiteral("tune.wav"));
+	{
+		QFile file(media.path);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav(48000 * 4));
+	}
+	snurra_dj dj;
+	dj.set_layout_by_screen(true);
+	dj.resize(412, 683);
+	dj.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&dj));
+	QTRY_COMPARE_WITH_TIMEOUT(dj.layout_name(), QStringLiteral("phone"), 1000);
+	if (!dj.take_controllers()) QSKIP("no MIDI here");
+	QWidget *place = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"));
+	for (QToolButton *one : place->findChildren<QToolButton *>())
+		if (one->accessibleName() == QLatin1String("Load on deck A")) QCOMPARE(one->property("snurra_control").toString(), QStringLiteral("ch_1_load"));
+	QVERIFY(dj.load(0, media));
+	QStringList unnamed;
+	int seen = 0;
+	for (QToolButton *section : dj.findChild<QWidget *>(QStringLiteral("snurra-slot-sections"))->findChildren<QToolButton *>()) {
+		section->click();
+		QTest::qWait(60);
+		for (QWidget *one : place->findChildren<QWidget *>()) {
+			if (!one->isVisible() || !(qobject_cast<QToolButton *>(one) || qobject_cast<QAbstractSlider *>(one))) continue;
+			++seen;
+			if (one->property("snurra_control").toString().isEmpty()) unnamed << one->accessibleName();
+		}
+	}
+	unnamed.removeDuplicates();
+	qInfo("%d seen, unnamed: %s", seen, qPrintable(unnamed.join(QStringLiteral(" | "))));
+	QCOMPARE(unnamed, (QStringList{ QStringLiteral("Position"), QStringLiteral("Edit the envelope"), QStringLiteral("Key shift"), QStringLiteral("Key sync"),
+	                                QStringLiteral("Crossfader side"), QStringLiteral("Drum sounds") }));
 }
 
 /*
