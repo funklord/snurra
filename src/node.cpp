@@ -1127,7 +1127,12 @@ void snurra_node::run_trains() {
 				it->next->set_playing(false);
 				it->next->deck()->fade(0, 0, 1, 1);
 			} else {
-				before->set_controls(false);   /* ended: what plays is the next */
+				/* Ended: what plays is the next. The controls to it, where
+				 * a hand had them back on this one while they crossed, or
+				 * both were taken crossing: none out anywhere is the group
+				 * stopped (below), and the next fell silent with it. */
+				if (before->controls() && it->next && it->next->playing()) it->next->set_controls(true);
+				before->set_controls(false);
 			}
 			/* Its fade out is done with: played again, it is heard. */
 			before->deck()->fade(0, 0, 1, 1);

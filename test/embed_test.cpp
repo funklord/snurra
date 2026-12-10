@@ -3846,10 +3846,14 @@ void embed_test::a_player_taken_mid_crossfade_goes_on_crossing() {
 		         qPrintable(QStringLiteral("%1 and %2, where the crossing has %3 and %4").arg(first).arg(second).arg(std::cos(into)).arg(std::sin(into))));
 		QTest::qWait(500);
 	}
-	/* Over, the second goes on at full and the first is done. */
+	/* Over, the second goes on at full and the first is done -- the
+	 * controls out on the first as it ends, as a hand on it has them. */
+	tiles[0]->set_controls(true);
+	QVERIFY(!tiles[1]->controls());
 	QTRY_VERIFY_WITH_TIMEOUT(!tiles[0]->playing(), 5000);
 	QTRY_VERIFY_WITH_TIMEOUT(std::abs(tiles[1]->deck()->heard_gain() - 1) < 0.001f, 1000);
-	QVERIFY(tiles[1]->playing());
+	QTest::qWait(300);
+	QVERIFY(tiles[1]->playing() && tiles[1]->controls());
 }
 
 /*
