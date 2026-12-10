@@ -393,6 +393,8 @@ private:
 	double m_scratch_at = 0;     /* where, a track frame between frames */
 	double m_scratch_speed = 0;  /* frames a frame, eased */
 	bool m_replay = false;       /* let go behind what was played: from the history first */
+	/* The deck without its effect units, playing or held. */
+	void render_dry(float *out, int frames, int64_t present_us);
 	void render_held(float *out, int frames, int64_t present_us);
 	int64_t m_history_first = 0;
 	int64_t m_history_end = 0;

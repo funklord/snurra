@@ -1463,11 +1463,16 @@ void deck_test::the_effects_do_what_they_say() {
  */
 void deck_test::a_decks_echo_rings_on_after_it_stops() {
 	const QByteArray wav = wav_of(RATE * 2, [](int i) { return i < RATE / 10 ? int(12000 * std::sin(2 * M_PI * 1000.0 * i / RATE)) : 0; });
-	float heard[2] = { 0, 0 };
-	for (int with = 0; with < 2; ++with) {
+	/* Without the echo and with it, the deck stopped; then both with a
+	 * hand put on the record and held still, as a scratch begins. */
+	float heard[4] = {};
+	for (int way = 0; way < 4; ++way) {
+		const bool with = way & 1, by_hand = way & 2;
 		auto bytes = std::make_shared<memory_bytes>(wav);
 		bytes->arrive(0, wav.size());
-		snurra_deck deck(start_for(bytes, QStringLiteral("burst.wav")));
+		snurra_deck::start_t start = start_for(bytes, QStringLiteral("burst.wav"));
+		start.history_seconds = 5;
+		snurra_deck deck(start);
 		if (with) {
 			deck.set_beat_grid(0, RATE / 2.0);   /* 120 BPM */
 			snurra_fx &fx = deck.fx();
@@ -1485,15 +1490,22 @@ void deck_test::a_decks_echo_rings_on_after_it_stops() {
 			const rendered_t block = render(deck, present);
 			after.insert(after.end(), block.samples.begin(), block.samples.end());
 		}
-		deck.set_playing(false);
+		if (by_hand) {
+			deck.set_hand(RATE * 3 / 20);
+			deck.hold(true);
+		} else {
+			deck.set_playing(false);
+		}
 		while (int(after.size() / 2) < RATE * 6 / 5) {
 			const rendered_t block = render(deck, present);
 			after.insert(after.end(), block.samples.begin(), block.samples.end());
 		}
-		for (int i = RATE * 27 / 100; i < RATE * 33 / 100; ++i) heard[with] = std::max(heard[with], std::abs(after[size_t(2 * i)]));
+		for (int i = RATE * 27 / 100; i < RATE * 33 / 100; ++i) heard[way] = std::max(heard[way], std::abs(after[size_t(2 * i)]));
 	}
-	QVERIFY2(heard[0] < 1e-4f, qPrintable(QStringLiteral("without: %1").arg(heard[0])));
-	QVERIFY2(heard[1] > 0.1f, qPrintable(QStringLiteral("with the echo: %1").arg(heard[1])));
+	for (int way = 0; way < 4; way += 2) {
+		QVERIFY2(heard[way] < 1e-4f, qPrintable(QStringLiteral("way %1 without: %2").arg(way).arg(heard[way])));
+		QVERIFY2(heard[way + 1] > 0.1f, qPrintable(QStringLiteral("way %1 with the echo: %2").arg(way).arg(heard[way + 1])));
+	}
 }
 
 void deck_test::a_waveform_closed_while_reading_stops_at_once() {

@@ -628,7 +628,45 @@ snurra_fx &snurra_deck::fx(int unit) {
 	return *m_fx_owned[unit];
 }
 
+/*
+ * The deck, then its effect units once it has one: its frames gathered
+ * first, the units run over them, then added in. Always, not only while
+ * one is on: a roll pressed begins at the step it was pressed in, which
+ * a unit knows only from what it has been given. Off, a unit passes the
+ * frames by exactly. Round the whole of the deck's rendering, so a deck
+ * paused or under a hand goes through them as one that plays: an echo
+ * rings on as the record is scratched.
+ */
 void snurra_deck::render_add(float *out, int frames, int64_t present_us) {
+	snurra_fx *units[FX_UNITS];
+	bool any = false;
+	for (int u = 0; u < FX_UNITS; ++u) {
+		units[u] = m_fx[u].load(std::memory_order_acquire);
+		any = any || units[u];
+	}
+	if (!any || frames > FX_FRAMES) {
+		render_dry(out, frames, present_us);
+		return;
+	}
+	float *const made = m_fx_frames.data();
+	std::fill(made, made + 2 * frames, 0.0f);
+	render_dry(made, frames, present_us);
+	/* A beat as long as it is heard: the grid's, at the tempo. Where in
+	 * it, by the first frame just rendered -- but under a hand, whose
+	 * place runs either way, by the units' own count. */
+	const double period = m_beat_period.load(std::memory_order_relaxed);
+	const double beat = period > 0 ? period / std::max(0.25, double(m_tempo.load(std::memory_order_relaxed))) : 0;
+	double phase = -1;
+	if (period > 0 && !m_scratching) {
+		phase = (double(m_published_frame.load(std::memory_order_relaxed)) - m_beat_first.load(std::memory_order_relaxed)) / period;
+		if (phase < 0) phase += std::ceil(-phase);
+	}
+	for (snurra_fx *unit : units)
+		if (unit) unit->process(made, frames, beat, phase);
+	for (int i = 0; i < 2 * frames; ++i) out[i] += made[i];
+}
+
+void snurra_deck::render_dry(float *out, int frames, int64_t present_us) {
 	/* A hand on the platter: the scratch, and nothing of the rest. */
 	if (m_hand_on.load(std::memory_order_acquire) && !m_history.empty()) {
 		render_held(out, frames, present_us);
@@ -788,23 +826,6 @@ void snurra_deck::render_add(float *out, int frames, int64_t present_us) {
 		m_stretch.reset(m_position);
 	}
 	const int64_t first = m_speed ? int64_t(std::floor(m_stretch.position())) : m_position;
-	/* Through its effect units, once it has one: the deck's frames
-	 * gathered first, the units run over them, then added in. Always, not
-	 * only while one is on: a roll pressed begins at the step it was
-	 * pressed in, which a unit knows only from what it has been given.
-	 * Off, a unit passes the frames by exactly. */
-	snurra_fx *units[FX_UNITS];
-	bool through_fx = false;
-	for (int u = 0; u < FX_UNITS; ++u) {
-		units[u] = m_fx[u].load(std::memory_order_acquire);
-		through_fx = through_fx || units[u];
-	}
-	through_fx = through_fx && frames <= FX_FRAMES;
-	float *const sum = out;
-	if (through_fx) {
-		out = m_fx_frames.data();
-		std::fill(out, out + 2 * frames, 0.0f);
-	}
 	int64_t advanced = 0;
 	float last_gain = 0;
 	for (int i = 0; i < frames; ++i) {
@@ -888,16 +909,6 @@ void snurra_deck::render_add(float *out, int frames, int64_t present_us) {
 		m_tail_from = 0;
 	}
 
-	if (through_fx) {
-		/* A beat as long as it is heard: the grid's, at the tempo. */
-		const double period = m_beat_period.load(std::memory_order_relaxed);
-		const double beat = period > 0 ? period / std::max(0.25, double(tempo)) : 0;
-		const double phase = period > 0 ? (double(first) - m_beat_first.load(std::memory_order_relaxed)) / period : -1;
-		for (snurra_fx *unit : units)
-			if (unit) unit->process(out, frames, beat, phase < 0 && period > 0 ? phase + std::ceil(-phase) : phase);
-		for (int i = 0; i < 2 * frames; ++i) sum[i] += out[i];
-		out = sum;
-	}
 	m_heard_gain.store(advanced > 0 ? last_gain : 0.0f, std::memory_order_relaxed);
 	m_published_sequence.fetch_add(1, std::memory_order_acq_rel);
 	m_published_frame.store(first, std::memory_order_relaxed);
