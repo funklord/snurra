@@ -143,9 +143,39 @@ float snurra_fx::white() {
  * out within half a second.
  */
 void snurra_fx::voice(int h, float *io, int from, int to) {
-	if (m_voice[h] < 0) return;
+	if (m_voice[h] < 0 && m_voice_tail[h][0] == 0 && m_voice_tail[h][1] == 0) return;
 	const double pitch = m_hit_pitch.load(std::memory_order_relaxed);
 	const float level = m_hit_level.load(std::memory_order_relaxed);
+	/* One's own: played through at its pitch, a hit cutting off the one
+	 * before within some milliseconds rather than at once, a click. */
+	if (m_voice_sample[h] || m_voice_tail[h][0] != 0 || m_voice_tail[h][1] != 0) {
+		const snurra_sample *sample = m_voice[h] < 0 ? nullptr : m_voice_sample[h];
+		const double step = sample ? pitch * sample->rate / m_rate : 0;
+		const int64_t length = sample ? int64_t(sample->frames.size() / 2) : 0;
+		const float fade = float(std::exp(-1.0 / (0.002 * m_rate)));
+		/* The loop turned off takes a long sound in it along. */
+		const float let_go = !m_was_loop && m_voice_gain[h] < 1 ? 20.0f / float(m_rate) : 0.0f;
+		for (int i = from; i < to; ++i) {
+			const int64_t at = int64_t(m_sample_at[h]);
+			const bool in_it = sample && at < length && m_voice_gain[h] > 0;
+			const float t = float(m_sample_at[h] - double(at));
+			for (int side = 0; side < 2; ++side) {
+				float v = 0;
+				if (in_it) {
+					const float x = sample->frames[size_t(at * 2 + side)];
+					const float y = at + 1 < length ? sample->frames[size_t(at * 2 + 2 + side)] : 0.0f;
+					v = level * m_voice_gain[h] * (x + (y - x) * t);
+				}
+				m_voice_out[h][side] = v;
+				io[2 * i + side] += v + m_voice_tail[h][side];
+				m_voice_tail[h][side] = std::abs(m_voice_tail[h][side]) < 1e-5f ? 0.0f : m_voice_tail[h][side] * fade;
+			}
+			if (sample && !in_it) m_voice[h] = -1;
+			m_sample_at[h] += step;
+			m_voice_gain[h] = std::max(0.0f, m_voice_gain[h] - let_go);
+		}
+		if (m_voice_sample[h] || m_voice[h] < 0) return;
+	}
 	const float bright = float(std::exp(-2 * M_PI * std::min(1000.0 * pitch, 0.4 * m_rate) / m_rate));
 	const float above = float(std::exp(-2 * M_PI * std::min(7000.0 * pitch, 0.4 * m_rate) / m_rate));
 	for (int i = from; i < to; ++i, ++m_voice[h]) {
@@ -188,6 +218,12 @@ void snurra_fx::voice(int h, float *io, int from, int to) {
 	}
 }
 
+void snurra_fx::set_sample(hit_t sound, const std::shared_ptr<const snurra_sample> &sample) {
+	if (sample.get() == m_samples[sound].load(std::memory_order_relaxed)) return;
+	if (sample && std::find(m_samples_kept.begin(), m_samples_kept.end(), sample) == m_samples_kept.end()) m_samples_kept.push_back(sample);
+	m_samples[sound].store(sample.get(), std::memory_order_release);
+}
+
 void snurra_fx::set_loop(bool on) {
 	m_loop.store(on, std::memory_order_relaxed);
 	if (on) return;
@@ -217,12 +253,20 @@ void snurra_fx::add_hits(float *io, int frames, double from, double beat) {
 	/* From just after the last step gone through, so none is played twice
 	 * or missed where a grid's phase is a hair off the one before. */
 	const double begin = std::abs(m_last_step - from) < 0.5 * STEP ? m_last_step : from - 1e-9;
+	if (m_was_loop && !loop)
+		for (float &gain : m_voice_gain) gain = std::min(gain, 0.9999f);   /* let go (voice) */
+	m_was_loop = loop;
 	for (int h = 0; h < HITS; ++h) {
 		const unsigned bit = 1u << h;
 		int done = 0;
 		auto strike = [&](int frame) {
 			frame = std::clamp(frame, done, frames);
 			voice(h, io, done, frame);
+			if (m_voice[h] >= 0 && m_voice_sample[h])
+				for (int side = 0; side < 2; ++side) m_voice_tail[h][side] += m_voice_out[h][side];
+			m_voice_sample[h] = m_samples[h].load(std::memory_order_acquire);
+			m_sample_at[h] = 0;
+			m_voice_gain[h] = 1;
 			m_voice[h] = 0;
 			m_voice_phase[h] = 0;
 			m_voice_state[h][0] = m_voice_state[h][1] = 0;
@@ -319,7 +363,7 @@ void snurra_fx::process(float *io, int frames, double beat_frames, double phase)
 	add_hits(io, frames, from, beat);
 	m_beats_gone = from + frames / beat;
 	bool sounding = ringing || m_loop.load(std::memory_order_relaxed);
-	for (int64_t voice : m_voice) sounding = sounding || voice >= 0;
+	for (int h = 0; h < HITS; ++h) sounding = sounding || m_voice[h] >= 0 || m_voice_tail[h][0] != 0 || m_voice_tail[h][1] != 0;
 	m_active.store(sounding, std::memory_order_relaxed);
 }
 

@@ -51,6 +51,7 @@ SOURCES += \
     $$SNURRA_ROOT/src/deck_waves.cpp \
     $$SNURRA_ROOT/src/wave_style.cpp \
     $$SNURRA_ROOT/src/fx.cpp \
+    $$SNURRA_ROOT/src/drum_sounds.cpp \
     $$SNURRA_ROOT/src/fx_panel.cpp \
     $$SNURRA_ROOT/src/deck_head.cpp \
     $$SNURRA_ROOT/src/mixer.cpp \
@@ -93,6 +94,7 @@ HEADERS += \
     $$SNURRA_ROOT/include/snurra/deck_waves.h \
     $$SNURRA_ROOT/include/snurra/wave_style.h \
     $$SNURRA_ROOT/include/snurra/fx.h \
+    $$SNURRA_ROOT/include/snurra/drum_sounds.h \
     $$SNURRA_ROOT/include/snurra/fx_panel.h \
     $$SNURRA_ROOT/include/snurra/deck_head.h \
     $$SNURRA_ROOT/include/snurra/mixer.h \

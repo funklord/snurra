@@ -87,6 +87,12 @@
  */
 struct snurra_fx_settings;
 
+/* A sound held whole, stereo interleaved. */
+struct snurra_sample {
+	int rate = 0;
+	std::vector<float> frames;
+};
+
 class snurra_fx {
 public:
 	enum kind_t { none, echo, ping_pong, reverb, flanger, phaser, filter, gate, roll, crush, ring, drive, brake, backspin, noise, siren, spiral,
@@ -139,6 +145,11 @@ public:
 	 * period. Any thread. */
 	enum hit_t { kick, snare, clap, hat };
 	static constexpr int HITS = hat + 1;
+	/* One's own sound for a pad, or none for the one made here: heard from
+	 * the pad's next hit. One thread's alone; a sound replaced is kept
+	 * until the unit goes, since the callback may be in it. */
+	void set_sample(hit_t sound, const std::shared_ptr<const snurra_sample> &sample);
+	const snurra_sample *sample(hit_t sound) const { return m_samples[sound].load(std::memory_order_relaxed); }
 	void hit(hit_t sound) { m_hits.fetch_or(1u << sound, std::memory_order_relaxed); }
 	/* The same held: heard at once, then on each `beats` of the beat until
 	 * let go. */
@@ -244,6 +255,14 @@ private:
 	int64_t m_voice[HITS] = { -1, -1, -1, -1 };
 	float m_voice_phase[HITS] = {};
 	float m_voice_state[HITS][2] = {};
+	std::vector<std::shared_ptr<const snurra_sample>> m_samples_kept;
+	std::atomic<const snurra_sample *> m_samples[HITS] = {};
+	const snurra_sample *m_voice_sample[HITS] = {};   /* what the voice is playing */
+	double m_sample_at[HITS] = {};
+	float m_voice_out[HITS][2] = {};    /* its last frame, and what is left of one cut off by the next hit */
+	float m_voice_tail[HITS][2] = {};
+	float m_voice_gain[HITS] = {};      /* 1, falling once the loop it was in is off */
+	bool m_was_loop = false;
 	std::atomic<unsigned> m_holds{ 0 }, m_mutes{ 0 };
 	std::atomic<float> m_hold_beats{ 0.25f }, m_hit_level{ 1 }, m_hit_pitch{ 1 };
 	std::atomic<bool> m_loop{ false };

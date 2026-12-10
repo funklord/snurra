@@ -2532,8 +2532,15 @@ and the lists of the DJM mixers, Traktor and Mixxx:
   of four beats takes what is struck, at the nearest eighth of a beat,
   each pass over the last; "mute" makes a pad silence its sound in it;
   off, it is gone, as the RMX's overdub. It goes round on as the deck
-  takes its next track. The drums have a level and a pitch. Not built: the
-  samples of one's own it plays from a card.
+  takes its next track. The drums have a level and a pitch.
+  Any pad plays a file of one's own instead, as the X-pad does from its
+  card ("sounds", `snurra_drum_sounds`): its first ten seconds, on every
+  deck, remembered as `drums/kick` and so on, with snurra's own keeping
+  nothing; struck again, the one before goes in milliseconds rather than
+  with a click. On Android the picked file is copied among the program's
+  own, since it may not be readable after a restart
+  (`a_drum_pad_plays_a_sound_of_ones_own`,
+  `a_drum_pad_is_given_a_file_on_every_deck`).
 - **The standard ones snurra had not:** tremolo, auto-pan, wah, vowel,
   chorus, helix, mobius, slicer, shimmer, a noise gate, and beats of a
   third and three quarters. The list is in groups now, thirty-seven to

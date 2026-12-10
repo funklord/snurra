@@ -160,6 +160,7 @@ private slots:
 	void the_units_and_the_scenes_do_what_they_say();
 	void an_effect_works_on_the_part_of_the_sound_it_is_asked_for();
 	void drums_repeat_while_held_and_go_round_in_a_loop();
+	void a_drum_pad_plays_a_sound_of_ones_own();
 	void a_waveform_closed_while_reading_stops_at_once();
 	void a_waveform_from_bytes_fills_as_far_as_they_are_here();
 
@@ -1812,6 +1813,80 @@ void deck_test::an_effect_works_on_the_part_of_the_sound_it_is_asked_for() {
 	QVERIFY2(step < own * 1.15, qPrintable(QStringLiteral("a step of %1, the sound's own %2").arg(step).arg(own)));
 	/* A setting a render takes too. */
 	QCOMPARE(fx.settings().bands, unsigned(snurra_fx::HIGH));
+}
+
+/*
+ * A pad's own sound (2026-12-10): played sample for sample as it is, an
+ * octave up in half the time; struck again in its middle, the one before
+ * cut off without a click; a long one in the loop gone with the loop;
+ * taken back, the pad's made sound again.
+ */
+void deck_test::a_drum_pad_plays_a_sound_of_ones_own() {
+	constexpr int RATE = 48000, PIECE = 480;
+	auto sample = std::make_shared<snurra_sample>();
+	sample->rate = RATE;
+	for (int i = 0; i < RATE; ++i) {
+		const float v = 0.5f * float(std::cos(2 * M_PI * 100 * i / RATE));
+		sample->frames.push_back(v);
+		sample->frames.push_back(-v);
+	}
+	auto run = [](snurra_fx &fx, int frames) {
+		std::vector<float> made(size_t(frames) * 2);
+		for (int at = 0; at < frames; at += PIECE) fx.process(made.data() + 2 * at, PIECE, RATE / 2, -1);
+		return made;
+	};
+	{
+		snurra_fx fx(RATE);
+		fx.set_sample(snurra_fx::clap, sample);
+		fx.hit(snurra_fx::clap);
+		const std::vector<float> made = run(fx, RATE + PIECE * 2);
+		for (size_t i = 0; i < sample->frames.size(); ++i)
+			if (std::abs(made[i] - sample->frames[i]) > 1e-6f) QFAIL(qPrintable(QStringLiteral("%1 is %2").arg(i).arg(double(made[i]))));
+		for (size_t i = sample->frames.size(); i < made.size(); ++i) QCOMPARE(made[i], 0.0f);
+		QVERIFY(!fx.active());
+		/* An octave up: over in half the time. */
+		fx.set_hit_pitch(2);
+		fx.hit(snurra_fx::clap);
+		const std::vector<float> high = run(fx, RATE);
+		QVERIFY(std::abs(high[100 * 2] - sample->frames[200 * 2]) < 1e-4f);
+		for (size_t i = size_t(RATE / 2 + 2) * 2; i < high.size(); ++i) QCOMPARE(high[i], 0.0f);
+	}
+	{
+		/* Struck again where the first is at its trough: from -0.5 to
+		 * 0.5 at once would be the click. */
+		snurra_fx fx(RATE);
+		fx.set_sample(snurra_fx::kick, sample);
+		fx.hit(snurra_fx::kick);
+		std::vector<float> made = run(fx, PIECE * 10);
+		fx.hit(snurra_fx::kick);
+		const std::vector<float> then = run(fx, PIECE * 10);
+		made.insert(made.end(), then.begin(), then.end());
+		/* The second's own start, a cosine's, is a step: what is measured
+		 * is the first's end, so that start is taken away. */
+		float most = 0;
+		const size_t second = size_t(PIECE) * 10;
+		for (size_t i = second - 4; i < second + 400; ++i) {
+			auto left = [&](size_t frame) { return made[frame * 2] - (frame >= second ? sample->frames[(frame - second) * 2] : 0.0f); };
+			most = std::max(most, std::abs(left(i + 1) - left(i)));
+		}
+		QVERIFY2(most < 0.03f, qPrintable(QString::number(double(most))));
+	}
+	{
+		snurra_fx fx(RATE);
+		fx.set_sample(snurra_fx::kick, sample);
+		fx.set_loop(true);
+		fx.hit(snurra_fx::kick);
+		run(fx, RATE / 10);
+		fx.set_loop(false);
+		const std::vector<float> made = run(fx, RATE / 5);
+		for (size_t i = size_t(RATE / 10) * 2; i < made.size(); ++i) QCOMPARE(made[i], 0.0f);
+		/* Its own again. */
+		fx.set_sample(snurra_fx::kick, nullptr);
+		snurra_fx fresh(RATE);
+		fx.hit(snurra_fx::kick);
+		fresh.hit(snurra_fx::kick);
+		QVERIFY(run(fx, RATE / 2) == run(fresh, RATE / 2));
+	}
 }
 
 /*

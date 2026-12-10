@@ -5,9 +5,12 @@
 #include "snurra/tile.h"
 
 #include <QComboBox>
+#include <QFileDialog>
+#include <QFileInfo>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QMenu>
 #include <QSettings>
 #include <QStandardItemModel>
 #include <QTimer>
@@ -16,6 +19,7 @@
 
 #include "snurra/controls.h"
 #include "snurra/deck.h"
+#include "snurra/drum_sounds.h"
 
 namespace {
 /* What each kind is called on screen, by kind. */
@@ -242,7 +246,6 @@ snurra_fx_panel::snurra_fx_panel(QWidget *parent, const QString &title) : QWidge
 		QToolButton *drum = new QToolButton(m_drums);
 		drum->setText(one.second.toLower());
 		drum->setAccessibleName(one.second);
-		drum->setToolTip(tr("A %1, as a drum machine's pad; held, again and again at the step chosen").arg(one.second.toLower()));
 		drum->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
 		drum->setMinimumWidth(1);
 		const snurra_fx::hit_t sound = one.first;
@@ -306,7 +309,46 @@ snurra_fx_panel::snurra_fx_panel(QWidget *parent, const QString &title) : QWidge
 	};
 	m_drum_level = dial(tr("Drum level"), tr("How loud the drums are"), 0, 100, 70);
 	m_drum_pitch = dial(tr("Drum pitch"), tr("The drums' pitch, an octave either way"), -12, 12, 0);
-	m_drum_row << m_drum_rate << m_drum_loop << m_drum_mute << m_drum_level << m_drum_pitch;
+	/* One's own sounds, as the X-pad plays those on its card: a line a
+	 * pad, and one to take each back. */
+	m_drum_sounds = new QToolButton(m_drums);
+	m_drum_sounds->setText(tr("sounds"));
+	m_drum_sounds->setAccessibleName(tr("Drum sounds"));
+	m_drum_sounds->setToolTip(tr("A sound file of your own for a drum pad, on every deck"));
+	m_drum_sounds->setPopupMode(QToolButton::InstantPopup);
+	m_drum_sounds->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+	m_drum_sounds->setMinimumWidth(1);
+	QMenu *sounds = new QMenu(m_drum_sounds);
+	m_drum_sounds->setMenu(sounds);
+	connect(sounds, &QMenu::aboutToShow, this, [this, sounds] {
+		snurra_drum_sounds &all = snurra_drum_sounds::all();
+		sounds->clear();
+		sounds->setStyleSheet(m_touch ? QStringLiteral("QMenu::item { padding: 10px 24px; }") : QString());
+		for (int i = 0; i < snurra_fx::HITS; ++i) {
+			const snurra_fx::hit_t sound = snurra_fx::hit_t(i);
+			const QString pad = m_drum_pads[i]->accessibleName();
+			const QString now = all.path(sound).isEmpty() ? tr("snurra's own") : fontMetrics().elidedText(QFileInfo(all.path(sound)).fileName(), Qt::ElideMiddle, 200);
+			connect(sounds->addAction(all.failed(sound) ? tr("%1: %2 (no sound in it)...").arg(pad, now) : tr("%1: %2...").arg(pad, now)),
+			        &QAction::triggered, this, [this, sound, pad] {
+				        const QString file = QFileDialog::getOpenFileName(this, tr("A sound for %1").arg(pad.toLower()),
+				                                                          QFileInfo(snurra_drum_sounds::all().path(sound)).path());
+				        if (!file.isEmpty()) snurra_drum_sounds::all().choose(sound, file);
+			        });
+		}
+		sounds->addSeparator();
+		for (int i = 0; i < snurra_fx::HITS; ++i) {
+			const snurra_fx::hit_t sound = snurra_fx::hit_t(i);
+			if (all.path(sound).isEmpty()) continue;
+			connect(sounds->addAction(tr("%1: snurra's own again").arg(m_drum_pads[i]->accessibleName())), &QAction::triggered, this,
+			        [sound] { snurra_drum_sounds::all().choose(sound, QString()); });
+		}
+	});
+	connect(&snurra_drum_sounds::all(), &snurra_drum_sounds::changed, this, [this] {
+		if (m_unit && m_made && m_made()) apply_sounds();
+		show_sounds();
+	});
+	show_sounds();
+	m_drum_row << m_drum_rate << m_drum_loop << m_drum_mute << m_drum_level << m_drum_pitch << m_drum_sounds;
 	arrange();
 
 	m_release_end = new QTimer(this);
@@ -374,7 +416,8 @@ void snurra_fx_panel::arrange() {
 		else if (at < 4) drums->addWidget(m_drum_row[i], 0, at);
 		else if (at == 4) drums->addWidget(m_drum_row[i], 1, 0, 1, 2);
 		else if (at < 7) drums->addWidget(m_drum_row[i], 1, at - 3);
-		else drums->addWidget(m_drum_row[i], 2, (at - 7) * 2, 1, 2, Qt::AlignHCenter);
+		else if (at < 9) drums->addWidget(m_drum_row[i], 2, at - 7, Qt::AlignHCenter);
+		else drums->addWidget(m_drum_row[i], 2, 2, 1, 2);
 	}
 	if (m_touch)
 		for (int i = 0; i < drums->columnCount(); ++i) drums->setColumnStretch(i, 1);
@@ -419,8 +462,24 @@ void snurra_fx_panel::lend_drums(QBoxLayout *to) {
 	arrange();
 }
 
+void snurra_fx_panel::apply_sounds() {
+	for (int i = 0; i < snurra_fx::HITS; ++i) m_unit(1).set_sample(snurra_fx::hit_t(i), snurra_drum_sounds::all().sound(snurra_fx::hit_t(i)));
+}
+
+/* What each pad plays, said over it. */
+void snurra_fx_panel::show_sounds() {
+	const snurra_drum_sounds &all = snurra_drum_sounds::all();
+	for (int i = 0; i < snurra_fx::HITS; ++i) {
+		const snurra_fx::hit_t sound = snurra_fx::hit_t(i);
+		const bool own = all.sound(sound) == nullptr;
+		m_drum_pads[i]->setToolTip(tr("%1, as a drum machine's pad; held, again and again at the step chosen")
+		                                   .arg(own ? tr("A %1").arg(m_drum_pads[i]->accessibleName().toLower()) : QFileInfo(all.path(sound)).fileName()));
+	}
+}
+
 /* What is set of the drums, onto the pads' unit. */
 void snurra_fx_panel::apply_drums() {
+	apply_sounds();
 	snurra_fx &unit = m_unit(1);
 	unit.set_hit_level(float(m_drum_level->value()) / 70.0f);
 	unit.set_hit_pitch(float(std::pow(2.0, m_drum_pitch->value() / 12.0)));

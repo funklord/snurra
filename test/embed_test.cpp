@@ -54,6 +54,7 @@
 #include "snurra/deck_waves.h"
 #include "snurra/wave_style.h"
 #include "snurra/fx.h"
+#include "snurra/drum_sounds.h"
 #include "snurra/fx_panel.h"
 #include "snurra/deck.h"
 #include "snurra/deck_head.h"
@@ -160,6 +161,7 @@ private slots:
 	void the_lanes_mark_cues_and_loops_as_traktors_do();
 	void a_decks_effects_are_on_its_panel();
 	void a_decks_drums_and_parts_are_on_its_panel();
+	void a_drum_pad_is_given_a_file_on_every_deck();
 	void a_deck_outlives_the_tile_that_reads_it();
 	void the_players_waveform_is_fine_and_cheap_maximized();
 	void a_decks_head_shows_its_tempo_key_and_time_left();
@@ -3868,6 +3870,65 @@ void embed_test::two_fingers_play_two_things_at_once() {
 	QTest::touchEvent(&dj, screen.get()).move(0, QPoint(play->width() * 3, 300), play);
 	QTest::touchEvent(&dj, screen.get()).release(0, QPoint(play->width() * 3, 300), play);
 	QVERIFY(place->findChild<snurra_tile *>()->playing());
+}
+
+/*
+ * A file for a drum pad is every deck's, is remembered as that and
+ * nothing else, and one with no sound in it says so and leaves snurra's
+ * own.
+ */
+void embed_test::a_drum_pad_is_given_a_file_on_every_deck() {
+	QTemporaryDir dir;
+	const QString file = dir.filePath(QStringLiteral("stab.wav")), broken = dir.filePath(QStringLiteral("not a sound.wav"));
+	for (const auto &[path, bytes] : { std::pair{ file, make_wav(4800) }, { broken, QByteArray("nothing of the kind") } }) {
+		QFile out(path);
+		QVERIFY(out.open(QIODevice::WriteOnly));
+		out.write(bytes);
+	}
+	snurra_media media;
+	media.path = file;
+	snurra_drum_sounds &all = snurra_drum_sounds::all();
+	auto clean = qScopeGuard([&all] { all.choose(snurra_fx::snare, QString()); });
+	QSettings kept(QStringLiteral("snurra"), QStringLiteral("snurra"));
+	QVERIFY(!kept.contains(QStringLiteral("drums/snare")));
+	snurra_dj dj;
+	dj.resize(1400, 900);
+	dj.show();
+	QToolButton *pads[2];
+	for (int i = 0; i < 2; ++i) {
+		QVERIFY(dj.load(i, media));
+		for (QToolButton *one : dj.findChild<QWidget *>(i ? QStringLiteral("snurra-deck-b") : QStringLiteral("snurra-deck-a"))->findChildren<QToolButton *>()) {
+			if (one->accessibleName() == QLatin1String("Snare")) pads[i] = one;
+			/* Chosen from its menu, a line a pad. */
+			if (one->accessibleName() != QLatin1String("Drum sounds")) continue;
+			emit one->menu()->aboutToShow();
+			QCOMPARE(one->menu()->actions().size(), snurra_fx::HITS + 1);
+		}
+	}
+	all.choose(snurra_fx::snare, file);
+	QTRY_VERIFY_WITH_TIMEOUT(all.sound(snurra_fx::snare), 5000);
+	QCOMPARE(all.sound(snurra_fx::snare)->frames.size(), size_t(4800 * 2));
+	kept.sync();
+	QCOMPARE(kept.value(QStringLiteral("drums/snare")).toString(), file);
+	QVERIFY(!kept.contains(QStringLiteral("drums/kick")));
+	for (QToolButton *pad : pads) QVERIFY2(pad->toolTip().startsWith(QLatin1String("stab.wav")), qPrintable(pad->toolTip()));
+	/* Struck, and on the deck's unit; on one already made, at once. */
+	auto unit = [&dj](int i) -> snurra_fx & {
+		return dj.findChild<QWidget *>(i ? QStringLiteral("snurra-deck-b") : QStringLiteral("snurra-deck-a"))->findChild<snurra_tile *>()->deck()->fx(1);
+	};
+	for (int i = 0; i < 2; ++i) {
+		emit pads[i]->pressed();
+		emit pads[i]->released();
+		QCOMPARE(unit(i).sample(snurra_fx::snare), all.sound(snurra_fx::snare).get());
+		QVERIFY(!unit(i).sample(snurra_fx::kick));
+	}
+	all.choose(snurra_fx::snare, broken);
+	QVERIFY(!unit(0).sample(snurra_fx::snare));
+	QTRY_VERIFY_WITH_TIMEOUT(all.failed(snurra_fx::snare), 5000);
+	QVERIFY(!all.sound(snurra_fx::snare) && pads[0]->toolTip().startsWith(QLatin1String("A snare")));
+	all.choose(snurra_fx::snare, QString());
+	kept.sync();
+	QVERIFY(!kept.contains(QStringLiteral("drums/snare")) && !all.failed(snurra_fx::snare));
 }
 
 /* What an engine playing to capture:`dir` put out, both channels, in

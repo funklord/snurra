@@ -85,7 +85,10 @@ private:
 	QToolButton *m_drum_mute;
 	snurra_knob *m_drum_level;
 	snurra_knob *m_drum_pitch;
+	QToolButton *m_drum_sounds;
 	void apply_drums();
+	void apply_sounds();
+	void show_sounds();
 	uint32_t m_kept_steps[snurra_fx::HITS] = {};   /* the loop, from one deck's unit to the next's */
 	bool m_kept_mutes[snurra_fx::HITS] = {};
 	void show_mutes();
