@@ -64,6 +64,8 @@
 #include "snurra/tile_state.h"
 #include "snurra/timeline.h"
 #include "snurra/render.h"
+#include "snurra/record_button.h"
+#include "snurra/recording.h"
 #include "snurra/marks.h"
 #include "snurra/layout.h"
 #include <QSplitter>
@@ -139,6 +141,9 @@ private slots:
 	void a_player_taken_mid_crossfade_goes_on_crossing();
 	void decks_folded_mid_crossfade_do_not_jump_up();
 	void a_player_unfolded_while_it_plays_stays_as_loud();
+	void a_recording_is_what_was_sent_out();
+	void a_recording_survives_what_cuts_it_off();
+	void a_windows_record_button_records_it();
 	void a_crossfade_by_hand_ends_the_track_it_faded_out();
 	void a_track_heard_is_marked_played_in_the_browser();
 	void the_decks_take_a_layout_from_a_designer_file();
@@ -1744,6 +1749,12 @@ void embed_test::an_encoder_about_64_steps_both_ways() {
 	QCOMPARE(browser->chosen(), QStringList{ browser->shown().at(1) });
 }
 
+/* Recordings into `dir` while it lives: the setting, taken back. */
+struct recording_into {
+	explicit recording_into(const QString &dir) { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).setValue(QStringLiteral("record/folder"), dir); }
+	~recording_into() { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("record/folder")); }
+};
+
 /*
  * A Mixxx mapping imported (project.md sec 3f; the holder, 2026-11-21:
  * plain mappings, no JavaScript): its plain bindings move the decks from
@@ -1770,6 +1781,7 @@ void embed_test::a_mixxx_mappings_plain_bindings_move_the_decks() {
    <control><group>[Channel2]</group><key>jog</key><status>0xB1</status><midino>0x13</midino><options><spread64/></options></control>
    <control><group>[QuickEffectRack1_[Channel1]]</group><key>super1</key><status>0xB0</status><midino>0x21</midino><options><normal/></options></control>
    <control><group>[Channel1]</group><key>hotcue_1_activate</key><status>0x90</status><midino>0x01</midino><options><normal/></options></control>
+   <control><group>[Recording]</group><key>toggle_recording</key><status>0x90</status><midino>0x50</midino><options><normal/></options></control>
   </controls>
   <outputs>
    <output><group>[Channel2]</group><key>play_indicator</key><status>0x91</status><midino>0x3B</midino><minimum>0.5</minimum></output>
@@ -1786,7 +1798,7 @@ void embed_test::a_mixxx_mappings_plain_bindings_move_the_decks() {
 		bindings.bind(QStringLiteral("pads/ch2/cc7"), QStringLiteral("ch_2_tempo"), snurra_control_kind::absolute);
 		bindings.bind(QStringLiteral("*/ch16/cc1"), QStringLiteral("crossfader"), snurra_control_kind::absolute);
 		QStringList skipped;
-		QCOMPARE(bindings.import_mixxx(mapping, &skipped), 10);
+		QCOMPARE(bindings.import_mixxx(mapping, &skipped), 11);
 		QVERIFY(bindings.lines().contains(QStringLiteral("*/ch1/cc9 -> ch_1_tempo (absolute, inverted)")));
 		QVERIFY(skipped.contains(QStringLiteral("[Channel1] jog: a script's")));
 		QCOMPARE(skipped.size(), 1);
@@ -1842,6 +1854,20 @@ void embed_test::a_mixxx_mappings_plain_bindings_move_the_decks() {
 	send(QStringLiteral("Some Controller:MIDI 1"), 1, snurra_midi_event::note_on, 0x40, 127);
 	send(QStringLiteral("Some Controller:MIDI 1"), 1, snurra_midi_event::note_off, 0x40, 0);
 	QCOMPARE(a->key_lock(), !locked);
+	/* Its record button: on at a press, off at the next. */
+	{
+		QTemporaryDir recordings;
+		recording_into folder(recordings.path());
+		snurra_record_button *record = dj.findChild<snurra_record_button *>();
+		QVERIFY(record);
+		for (bool on : { true, false }) {
+			send(QStringLiteral("Some Controller:MIDI 1"), 1, snurra_midi_event::note_on, 0x50, 127);
+			send(QStringLiteral("Some Controller:MIDI 1"), 1, snurra_midi_event::note_off, 0x50, 0);
+			QCOMPARE(record->isChecked(), on);
+			QTest::qWait(60);
+		}
+		QCOMPARE(QDir(recordings.path()).entryList({ QStringLiteral("*.flac") }).size(), 1);
+	}
 	/* The port learned for moves what it was learned to, not the import's. */
 	const int level = b->level();
 	send(QStringLiteral("pads"), 2, snurra_midi_event::cc, 7, 0);
@@ -1878,6 +1904,7 @@ void embed_test::a_mappings_lights_show_the_deck_playing() {
    <output><group>[Channel1]</group><key>keylock</key><status>0x90</status><midino>0x3C</midino><off>0xFF</off><minimum>0.5</minimum></output>
    <output><group>[Channel1]</group><key>vu_meter</key><status>0xB0</status><midino>0x20</midino><minimum>0.1</minimum></output>
    <output><group>[Channel1]</group><key>hotcue_3_enabled</key><status>0x90</status><midino>0x3D</midino><on>0x7F</on><off>0x00</off><minimum>0.5</minimum></output>
+   <output><group>[Recording]</group><key>status</key><status>0x90</status><midino>0x3E</midino><on>0x7F</on><off>0x00</off><minimum>0.5</minimum></output>
   </outputs>
  </controller>
 </MixxxControllerPreset>
@@ -1889,7 +1916,7 @@ void embed_test::a_mappings_lights_show_the_deck_playing() {
 		QStringList skipped;
 		QCOMPARE(bindings.import_mixxx(mapping, &skipped), 1);
 		QCOMPARE(skipped, QStringList{ QStringLiteral("[Channel1] vu_meter: a light snurra has no state for") });
-		QCOMPARE(bindings.lights().size(), 3);
+		QCOMPARE(bindings.lights().size(), 4);
 		bindings.save();
 	}
 	snurra_dj dj;
@@ -1907,7 +1934,7 @@ void embed_test::a_mappings_lights_show_the_deck_playing() {
 	QVERIFY(a);
 	/* The last velocity the pad was sent for note 0x3B, -1 for none; and
 	 * for the key lock's 0x3C, whose off sends nothing. */
-	int light = -1, lock = -1, hot = -1;
+	int light = -1, lock = -1, hot = -1, recorded = -1;
 	auto read_lights = [&] {
 		snd_seq_event_t *event = nullptr;
 		while (snd_seq_event_input(controller_seq, &event) >= 0 && event)
@@ -1915,6 +1942,7 @@ void embed_test::a_mappings_lights_show_the_deck_playing() {
 				if (event->data.note.note == 0x3b) light = event->data.note.velocity;
 				if (event->data.note.note == 0x3c) lock = event->data.note.velocity;
 				if (event->data.note.note == 0x3d) hot = event->data.note.velocity;
+				if (event->data.note.note == 0x3e) recorded = event->data.note.velocity;
 			}
 		return light;
 	};
@@ -1943,6 +1971,14 @@ void embed_test::a_mappings_lights_show_the_deck_playing() {
 	QTRY_COMPARE_WITH_TIMEOUT((read_lights(), hot), 0x7f, 2000);
 	a->clear_hot_cue(2);
 	QTRY_COMPARE_WITH_TIMEOUT((read_lights(), hot), 0, 2000);
+	/* And the record button's. */
+	QTemporaryDir recordings;
+	recording_into folder(recordings.path());
+	QTRY_COMPARE_WITH_TIMEOUT((read_lights(), recorded), 0, 2000);
+	dj.findChild<snurra_record_button *>()->click();
+	QTRY_COMPARE_WITH_TIMEOUT((read_lights(), recorded), 0x7f, 2000);
+	dj.findChild<snurra_record_button *>()->click();
+	QTRY_COMPARE_WITH_TIMEOUT((read_lights(), recorded), 0, 2000);
 }
 
 /*
@@ -3986,6 +4022,184 @@ void embed_test::a_player_unfolded_while_it_plays_stays_as_loud() {
 	QVERIFY2(most < least * 1.05, qPrintable(QStringLiteral("%1 to %2").arg(least).arg(most)));
 }
 
+/* The worst sample of `made` against the stretch of `sent` it is, which
+ * begins on a period of the output's; 1e9 where it is none of it. */
+static double off_what_was_sent(const std::vector<float> &made, const std::vector<float> &sent) {
+	double best = 1e9;
+	for (size_t from = 0; !made.empty() && from + made.size() <= sent.size(); from += 2 * 480) {
+		double worst = 0;
+		for (size_t i = 0; i < made.size() && worst < best && worst < 1e-3; ++i)
+			worst = std::max(worst, std::abs(double(made[i]) - double(sent[from + i])));
+		if (worst < 1e-3) best = std::min(best, worst);
+	}
+	return best;
+}
+
+/*
+ * The record button (the holder, 2026-12-10: "add the record button for
+ * the main output"): on the decks, a tune playing through a master turned
+ * down, a roll held and drums hit while it records -- a hand's, in no
+ * render. The file is the samples that went out from the press to the
+ * next, to the 24 bits kept. Again at once, it is another file.
+ */
+void embed_test::a_recording_is_what_was_sent_out() {
+	QTemporaryDir dir, captures;
+	qputenv("SNURRA_OUTPUT", "capture:" + captures.path().toLocal8Bit());
+	auto quiet = qScopeGuard([] { qputenv("SNURRA_OUTPUT", "null"); });
+	const QString into = dir.filePath(QStringLiteral("sets/recorded"));
+	recording_into folder(into);
+	snurra_media tune;
+	tune.path = dir.filePath(QStringLiteral("tune.wav"));
+	{
+		QFile file(tune.path);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav_of(20 * 48000, [](int at) { return int(9000 * std::sin(at * (0.02 + at * 1e-7))); }));
+	}
+	snurra_dj dj;
+	dj.resize(1400, 900);
+	dj.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&dj));
+	snurra_record_button *record = dj.findChild<snurra_record_button *>();
+	QVERIFY(record && record->isVisible() && !record->isChecked());
+	QCOMPARE(record->text(), QStringLiteral("record"));
+	const int wide = record->width();
+	QVERIFY(dj.load(0, tune));
+	snurra_tile *tile = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChild<snurra_tile *>();
+	QVERIFY(tile);
+	tile->set_playing(true);
+	QToolButton *toggle = dj.findChild<QToolButton *>(QStringLiteral("snurra-master-toggle"));
+	QVERIFY(toggle);
+	toggle->click();
+	dj.findChild<snurra_mixer *>(QStringLiteral("snurra-mixer"))->master().level->setValue(60);
+	QTRY_VERIFY_WITH_TIMEOUT(tile->frame_now() > 9600, 5000);
+
+	record->click();
+	QVERIFY(record->isChecked());
+	QTest::qWait(400);
+	snurra_fx &pads = tile->deck()->fx(1);
+	pads.set_kind(snurra_fx::roll);
+	pads.set_beats(0.25f);
+	pads.set_amount(1);
+	pads.set_on(true);
+	pads.hit(snurra_fx::kick);
+	QTest::qWait(500);
+	pads.set_on(false);
+	QTest::qWait(400);
+	QCOMPARE(record->text(), QStringLiteral("0:01"));
+	QCOMPARE(record->width(), wide);
+	record->click();
+	QVERIFY(!record->isChecked());
+	QCOMPARE(record->text(), QStringLiteral("record"));
+	const QStringList one = QDir(into).entryList({ QStringLiteral("*.flac") });
+	QCOMPARE(one.size(), 1);
+	const std::vector<float> made = frames_of(QDir(into).filePath(one.first()));
+	QVERIFY2(made.size() > 2 * 48000, qPrintable(QString::number(made.size() / 2)));
+	const double worst = off_what_was_sent(made, captured(captures.path()));
+	qInfo("%.3f s recorded, at worst %.3g from what was sent", double(made.size() / 2) / 48000, worst);
+	QVERIFY2(worst <= 1.0 / 8388608, qPrintable(QString::number(worst)));
+	float loudest = 0;
+	for (float v : made) loudest = std::max(loudest, std::abs(v));
+	QVERIFY(loudest > 0.1f);
+
+	/* Two more within a second: files of their own. */
+	for (int i = 0; i < 2; ++i) {
+		record->click();
+		QTest::qWait(100);
+		record->click();
+	}
+	const QStringList all = QDir(into).entryList({ QStringLiteral("*.flac") });
+	QCOMPARE(all.size(), 3);
+	QCOMPARE(frames_of(QDir(into).filePath(one.first())).size(), made.size());
+}
+
+/*
+ * What can go wrong with it: a folder that is not there is said at the
+ * start; a disk with no room ends it, and says so; sound faster than it
+ * can be written is counted as lost, the rest all there; and a file cut
+ * off in the middle -- as the program killed would leave it -- plays to
+ * where it was cut.
+ */
+void embed_test::a_recording_survives_what_cuts_it_off() {
+	QTemporaryDir dir;
+	snurra_recording recording(48000);
+	QVERIFY(!recording.start(dir.filePath(QStringLiteral("none/there.flac"))));
+	QVERIFY(!recording.going() && !recording.error().isEmpty());
+
+	std::vector<float> noise(2 * 480);
+	uint32_t seed = 1;
+	auto next = [&noise, &seed] {
+		for (float &v : noise) {
+			seed = seed * 1664525 + 1013904223;
+			v = float(int32_t(seed)) / 2147483648.0f * 0.5f;
+		}
+	};
+	if (QFileInfo::exists(QStringLiteral("/dev/full"))) {
+		QVERIFY2(recording.start(QStringLiteral("/dev/full")) || !recording.error().isEmpty(), "neither begun nor said");
+		for (int i = 0; i < 100 && recording.going(); ++i) {
+			next();
+			recording.put(noise.data(), 480);
+		}
+		if (recording.going()) {
+			QTRY_VERIFY_WITH_TIMEOUT(recording.failed(), 5000);
+			QVERIFY(!recording.stop());
+		}
+		QVERIFY(!recording.error().isEmpty());
+		qInfo("no room: %s", qPrintable(recording.error()));
+	}
+
+	const QString path = dir.filePath(QStringLiteral("long.flac"));
+	QVERIFY(recording.start(path));
+	QVERIFY(recording.error().isEmpty() && !recording.failed());
+	for (int i = 0; i < 6000; ++i) {
+		next();
+		recording.put(noise.data(), 480);
+	}
+	QTest::qWait(1500);
+	/* As it is on the disk now, its writer still going. */
+	const QString cut = dir.filePath(QStringLiteral("cut.flac"));
+	QVERIFY(QFile::copy(path, cut));
+	QVERIFY(recording.stop());
+	const int64_t whole = int64_t(frames_of(path).size() / 2), until = int64_t(frames_of(cut).size() / 2);
+	qInfo("%lld frames put, %lld lost, %lld in the file, %lld where it was cut", 6000LL * 480, qlonglong(recording.lost()), qlonglong(whole), qlonglong(until));
+	QCOMPARE(recording.frames() + recording.lost(), int64_t(6000) * 480);
+	QVERIFY(recording.lost() > 0);
+	QCOMPARE(whole, recording.frames());
+	QVERIFY(whole >= 10 * 48000);
+	QVERIFY2(until > whole - 3 * 4608 && until <= whole, qPrintable(QString::number(until)));
+}
+
+/* A player window has it on its bar, and one left recording as the window
+ * closes is a whole file. */
+void embed_test::a_windows_record_button_records_it() {
+	QTemporaryDir dir;
+	recording_into folder(dir.path());
+	{
+		snurra_node node;
+		node.set_stays_open(true);
+		node.show();
+		snurra_tile_state tone;
+		tone.source = QStringLiteral("tone:440");
+		tone.duration_us = 60000000;
+		tone.playing = true;
+		tone.sampled_at_us = snurra_clock_us();
+		node.add_tile(tone);
+		snurra_record_button *record = node.findChild<snurra_record_button *>();
+		QVERIFY(record && record->isVisible());
+		record->click();
+		QTest::qWait(700);
+		QVERIFY(record->isChecked());
+	}
+	const QStringList made = QDir(dir.path()).entryList({ QStringLiteral("*.flac") });
+	QCOMPARE(made.size(), 1);
+	std::unique_ptr<snurra_source> file = snurra_open_source(dir.filePath(made.first()), 48000, 0);
+	QVERIFY2(file && file->length() > 24000, "no length in its header: not finished");
+	const std::vector<float> sound = frames_of(dir.filePath(made.first()));
+	QCOMPARE(int64_t(sound.size() / 2), file->length());
+	float loudest = 0;
+	for (float v : sound) loudest = std::max(loudest, std::abs(v));
+	QVERIFY(loudest > 0.1f);
+}
+
 /*
  * Marks (marks.h; the holder, 2026-12-07: "mark played tracks in the
  * browser -- small mark, we may need other types of marks too"). The
@@ -5444,6 +5658,13 @@ void embed_test::the_dj_player_loads_two_decks_and_crosses_them() {
 	QTest::qWait(50);
 	QVERIFY(!columns->isSectionHidden(4));
 	QVERIFY2(dj.minimumSizeHint().width() <= 412, qPrintable(QString::number(dj.minimumSizeHint().width())));
+	/* And its buttons' words whole there but for their edges. */
+	dj.resize(412, 892);
+	QTest::qWait(50);
+	for (QToolButton *button : dj.findChild<QWidget *>(QStringLiteral("snurra-slot-buttons"))->findChildren<QToolButton *>())
+		QVERIFY2(button->width() >= button->fontMetrics().horizontalAdvance(button->text()),
+		         qPrintable(QStringLiteral("%1 %2 wide").arg(button->text()).arg(button->width())));
+	dj.resize(900, 600);
 	dj.set_crossfader(-1);
 	QCOMPARE(a->deck()->mix(), 1.0f);
 	QVERIFY(b->deck()->mix() < 1e-6f);

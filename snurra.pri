@@ -62,6 +62,9 @@ SOURCES += \
     $$SNURRA_ROOT/src/midi.cpp \
     $$SNURRA_ROOT/src/palette.cpp \
     $$SNURRA_ROOT/src/timeline.cpp \
+    $$SNURRA_ROOT/src/flac_file.cpp \
+    $$SNURRA_ROOT/src/recording.cpp \
+    $$SNURRA_ROOT/src/record_button.cpp \
     $$SNURRA_ROOT/src/ride.cpp \
     $$SNURRA_ROOT/src/timeline_source.cpp \
     $$SNURRA_ROOT/src/tile.cpp \
@@ -101,6 +104,9 @@ HEADERS += \
     $$SNURRA_ROOT/include/snurra/subtitles.h \
     $$SNURRA_ROOT/include/snurra/midi.h \
     $$SNURRA_ROOT/include/snurra/palette.h \
+    $$SNURRA_ROOT/include/snurra/flac_file.h \
+    $$SNURRA_ROOT/include/snurra/recording.h \
+    $$SNURRA_ROOT/include/snurra/record_button.h \
     $$SNURRA_ROOT/include/snurra/ride.h \
     $$SNURRA_ROOT/include/snurra/timeline.h \
     $$SNURRA_ROOT/include/snurra/tile.h \

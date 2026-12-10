@@ -38,6 +38,8 @@
 
 #include "snurra/beats.h"
 #include "snurra/clock.h"
+#include "snurra/record_button.h"
+#include "snurra/recording.h"
 #include "snurra/render.h"
 #include "snurra/ride.h"
 #include "snurra/layout.h"
@@ -720,7 +722,14 @@ public:
 		for (QWidget *unplaced : deck->parts)
 			if (!deck->placed_parts.contains(deck->parts.key(unplaced))) unplaced->hide();
 	}
+	/* A button of that row: on a phone each gives up a little of its
+	 * edges, rather than the row hold the view wider than the screen. */
+	static void may_narrow(QToolButton *button) {
+		button->setMinimumWidth(1);
+		button->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+	}
 	QHBoxLayout *buttons = nullptr;
+	snurra_record_button *record = nullptr;
 	snurra_library *browser = nullptr;
 	double position = 0;
 
@@ -2152,6 +2161,12 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 			                         tr("No player is on the decks: a set is rendered from a player, opened here from its window."));
 	});
 	d->buttons->addWidget(render);
+	/* And what they play as it is played, hands and all (recording.h). */
+	d->record = new snurra_record_button([this](bool make) {
+		if (!d->engine && make) d->engine = shared_engine();
+		return d->engine.get();
+	}, this);
+	d->buttons->addWidget(d->record);
 	d->browser = new snurra_library(QString(), this);
 	d->browser->setWindowFlags(Qt::Widget);
 	/* Let go over nothing, a tune is not a new player here: the decks are. */
@@ -2250,6 +2265,7 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 	});
 	layout->setMenu(layouts);
 	d->buttons->addWidget(layout);
+	for (QToolButton *one : { player, master, render, static_cast<QToolButton *>(d->record), layout }) snurra_dj_private::may_narrow(one);
 	const QString kept = QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("decks/layout")).toString();
 	if ((kept.isEmpty() || !set_layout(kept)) && !set_layout(QStringLiteral("snurra"))) {
 		/* Not even snurra's own file (a build without its resource): the
@@ -2526,6 +2542,7 @@ void snurra_dj_private::leading_beat(int64_t &at_us, double &seconds) const {
 /* A deck's state for a light on the controller: playing, a listener's
  * plug in it, its key lock -- 1 or 0. */
 double snurra_dj_private::light_value(const QString &control) const {
+	if (control == QLatin1String("record")) return engine && engine->recording_made() && engine->recording_made()->going() ? 1 : 0;
 	if (!control.startsWith(QLatin1String("ch_"))) return 0;
 	const int deck = control.section(QLatin1Char('_'), 1, 1).toInt() - 1;
 	const QString what = control.section(QLatin1Char('_'), 2);
@@ -2610,6 +2627,10 @@ void snurra_dj_private::apply(const QString &control, snurra_control_kind kind, 
 	}
 	if (control.startsWith(QLatin1String("master_"))) {
 		if (master_fx) apply_effect(master_fx, control.mid(7), off, relative, at, step);
+		return;
+	}
+	if (control == QLatin1String("record")) {
+		if (!off) record->toggle_recording();
 		return;
 	}
 	if (control == QLatin1String("crossfader")) {
@@ -3022,10 +3043,12 @@ bool snurra_dj::take_controllers() {
 	learn->setToolTip(tr("On: press a control, then move the hardware control meant for it"));
 	learn->setCheckable(true);
 	d->buttons->addWidget(learn);
+	snurra_dj_private::may_narrow(learn);
 	connect(learn, &QToolButton::toggled, this, [this](bool on) {
 		if (d->controller) d->controller->set_learning(on);
 	});
 	d->control_widget(d->crossfader, QStringLiteral("crossfader"));
+	d->control_widget(d->record, QStringLiteral("record"));
 	d->name_effects(d->master_fx, QStringLiteral("master_"));
 	d->control_widget(d->browser->list(), QStringLiteral("browse"));
 	for (int i = 0; i < d->decks.size(); ++i) d->name_controls(i);

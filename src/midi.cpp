@@ -300,6 +300,7 @@ static QString mixxx_control(const QString &group, const QString &key) {
 	}
 	if ((group == QLatin1String("[Master]") || group == QLatin1String("[Mixer]")) && key == QLatin1String("crossfader"))
 		return QStringLiteral("crossfader");
+	if (group == QLatin1String("[Recording]") && key == QLatin1String("toggle_recording")) return QStringLiteral("record");
 	if (group == QLatin1String("[Playlist]") || group == QLatin1String("[Library]")) {
 		if (key == QLatin1String("SelectTrackKnob") || key == QLatin1String("MoveVertical")) return QStringLiteral("browse");
 		if (key == QLatin1String("SelectNextTrack") || key == QLatin1String("MoveDown")) return QStringLiteral("browse_next");
@@ -312,7 +313,7 @@ static QString mixxx_control(const QString &group, const QString &key) {
 static bool pressed_control(const QString &control) {
 	for (const char *end : { "_play", "_cue", "_listen", "_sync", "_load", "_key_lock" })
 		if (control.endsWith(QLatin1String(end))) return true;
-	return control == QLatin1String("browse_next") || control == QLatin1String("browse_prev") || control.contains(QLatin1String("_hotcue_"));
+	return control == QLatin1String("record") || control == QLatin1String("browse_next") || control == QLatin1String("browse_prev") || control.contains(QLatin1String("_hotcue_"));
 }
 
 int snurra_bindings::import_mixxx(const QByteArray &xml, QStringList *skipped) {
@@ -454,11 +455,12 @@ int snurra_bindings::import_mixxx(const QByteArray &xml, QStringList *skipped) {
 	for (const control_t &c : shown) {
 		const QRegularExpressionMatch cue = enabled.match(c.key);
 		const QString control = mixxx_control(c.group, c.key == QLatin1String("play_indicator") ? QStringLiteral("play")
+		                                               : c.group == QLatin1String("[Recording]") && c.key == QLatin1String("status") ? QStringLiteral("toggle_recording")
 		                                               : cue.hasMatch() ? QStringLiteral("hotcue_%1_activate").arg(cue.captured(1))
 		                                                                : c.key);
 		const int message = c.status & 0xf0;
 		if (!control.endsWith(QLatin1String("_play")) && !control.endsWith(QLatin1String("_listen"))
-		    && !control.endsWith(QLatin1String("_key_lock")) && !hot_light.match(control).hasMatch()) {
+		    && !control.endsWith(QLatin1String("_key_lock")) && control != QLatin1String("record") && !hot_light.match(control).hasMatch()) {
 			skip(c, QStringLiteral("a light snurra has no state for"));
 			continue;
 		}

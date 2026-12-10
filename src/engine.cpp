@@ -9,6 +9,7 @@
 
 #include "snurra/clock.h"
 #include "snurra/output.h"
+#include "snurra/recording.h"
 
 snurra_engine::snurra_engine(QObject *parent) : snurra_engine(QString::fromLocal8Bit(qgetenv("SNURRA_OUTPUT")), parent) {}
 
@@ -48,6 +49,7 @@ snurra_engine::snurra_engine(const QString &output, QObject *parent) : QObject(p
 
 snurra_engine::~snurra_engine() {
 	if (m_output) m_output->stop();
+	m_recording.reset();
 	for (std::atomic<snurra_deck *> &slot : m_slots) delete slot.exchange(nullptr);
 	for (snurra_deck *deck : m_unplaced) delete deck;
 	for (const buried_t &buried : m_graveyard) delete buried.deck;
@@ -103,6 +105,14 @@ bool snurra_engine::has_master_fx() const {
 	return m_master_fx[0].load(std::memory_order_acquire) || m_master_fx[1].load(std::memory_order_acquire);
 }
 
+snurra_recording &snurra_engine::recording() {
+	if (!m_recording) {
+		m_recording = std::make_unique<snurra_recording>(rate());
+		m_recorder.store(m_recording.get(), std::memory_order_release);
+	}
+	return *m_recording;
+}
+
 snurra_fx_settings snurra_engine::master_effect() const {
 	const snurra_fx *chosen = m_master_fx[0].load(std::memory_order_acquire);
 	return chosen ? chosen->settings() : snurra_fx_settings{};
@@ -119,6 +129,7 @@ void snurra_engine::render(float *out, int frames, int64_t present_us) {
 		if (snurra_fx *unit = slot.load(std::memory_order_acquire))
 			unit->process(out, frames, seconds * rate, phase < 0 && seconds > 0 ? phase + std::ceil(-phase) : phase);
 	master(out, frames);
+	if (snurra_recording *recorder = m_recorder.load(std::memory_order_acquire)) recorder->put(out, frames);
 	m_cycles.fetch_add(1, std::memory_order_release);
 }
 

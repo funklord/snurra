@@ -225,6 +225,7 @@ private:
 	bool m_picture_open = true;
 	bool m_picture_heard = false;   /* m_picture shown because it played */
 	QToolButton *m_bar_picture = nullptr;
+	QToolButton *m_bar_record = nullptr;
 	snurra_tile *picture_tile() const;
 	void show_picture();
 	double mix_for(snurra_tile *lead, QImage &other);

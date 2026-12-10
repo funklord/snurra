@@ -47,6 +47,7 @@
 #include "snurra/deck.h"
 #include "snurra/engine.h"
 #include "snurra/marker.h"
+#include "snurra/record_button.h"
 #include "snurra/render.h"
 #include "snurra/midi.h"
 #include "snurra/snap.h"
@@ -338,6 +339,11 @@ snurra_node::snurra_node(QWidget *parent) : QWidget(parent) {
 	master->setToolTip(tr("The master: level, EQ and limiter of all that is sent out, with a meter"));
 	connect(master, &QToolButton::toggled, this, [this](bool open) { show_master(open); });
 	bar->addWidget(master);
+	/* All this window plays, as it is played (recording.h): on the bar,
+	 * where the time it has run is in sight. */
+	m_bar_record = new snurra_record_button([this](bool) { return m_engine; }, m_bar);
+	m_bar_record->setAutoRaise(true);
+	bar->addWidget(m_bar_record);
 	QToolButton *minimise = new QToolButton(m_bar);
 	minimise->setAutoRaise(true);
 	minimise->setIcon(style()->standardIcon(QStyle::SP_TitleBarMinButton));
@@ -1876,6 +1882,7 @@ void snurra_node::open_decks() {
 void snurra_node::follow(const QString &decks) {
 	m_follow = decks;
 	if (QWidget *to_decks = findChild<QWidget *>(QStringLiteral("snurra-bar-decks"))) to_decks->hide();
+	m_bar_record->hide();   /* silent: the decks are what is sent out */
 	if (!m_follow_timer) {
 		m_follow_timer = new QTimer(this);
 		m_follow_timer->setInterval(100);

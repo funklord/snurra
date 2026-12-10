@@ -203,8 +203,33 @@ and everything above it knows nothing of SFTP or fuzznet.
   and a deck's echo stopped dead as the deck took its next track; it
   rings on now. **What no render can hold** is what a hand does while the
   set plays and nothing writes down: pads, scratches, a loop, the
-  filter swept. That takes a recording of the main output, not built: **the
-  holder's to say** whether they want one beside the render.
+  filter swept. That takes a recording of the main output.
+
+  **The record button (the holder, 2026-12-10: "add the record button for
+  the main output"), built the same day.** Beside "render" on the decks,
+  on the bar of a player window, and a controller's button (`record`; a
+  Mixxx mapping's `[Recording],toggle_recording`, and its light). Pressed,
+  what the engine sends out from that moment -- after the master, the very
+  samples the device is given -- goes into a 24-bit FLAC file until it is
+  pressed again; it shows the time it has run, red. **No question first**,
+  which would lose the moment: the file is named by its start, in
+  `Music/snurra`, or a folder chosen from its right-click menu
+  (`record/folder`, written only then), as Mixxx and Traktor do; where it
+  went is said at the end. The callback only copies into a ring of ten
+  seconds (recording.h); a thread writes, so a slow disk is not heard, and
+  what a full ring loses is counted and said. Each piece goes to the disk
+  as it is made, so a program or a machine that dies leaves what there was,
+  playable. A disk with no room ends it and says so. It is one window's
+  output: a player opened on the decks from a window that records goes on
+  in another process, and the window's file ends with the window; a window
+  following the decks has no button, being silent. Headphones are not in
+  it. Not trimmed: silence before the first tune is in it. The FLAC
+  writing is one piece with the render's (flac_file.h). Tested in
+  `a_recording_is_what_was_sent_out` (a roll and a drum by hand, through a
+  master turned down: the captured output's samples to a 24-bit step),
+  `a_recording_survives_what_cuts_it_off` and
+  `a_windows_record_button_records_it`. Untried on Android, where the
+  button is too and Music is written by other rules.
 
 - ~~The decoding and output backend.~~ **Settled 2026-11-12 by building
   it:** FFmpeg's libraries decode into snurra's own engine (sec 3a, 4),

@@ -56,6 +56,7 @@ private:
  * keeps sounding through its fade after its tile has gone from the window.
  */
 class snurra_fx;
+class snurra_recording;
 struct snurra_fx_settings;
 
 class snurra_engine : public QObject {
@@ -112,6 +113,12 @@ public:
 	float take_master_peak() { return m_master_peak.exchange(0.0f, std::memory_order_relaxed); }
 	float take_master_reduction() { return m_master_reduction.exchange(1.0f, std::memory_order_relaxed); }
 
+	/* What is sent out, into a file as it is played (recording.h): made at
+	 * the first asking; none until then. The engine going ends it. The
+	 * engine's thread alone. */
+	snurra_recording &recording();
+	const snurra_recording *recording_made() const { return m_recording.get(); }
+
 	int rate() const;
 	int period() const;
 	int64_t latency_us() const;
@@ -148,6 +155,8 @@ private:
 	std::atomic<int64_t> m_master_beat_at{ 0 };
 	std::atomic<double> m_master_beat_seconds{ 0 };
 	void master(float *out, int frames);
+	std::unique_ptr<snurra_recording> m_recording;
+	std::atomic<snurra_recording *> m_recorder{ nullptr };   /* the same, the callback's */
 	std::unique_ptr<snurra_output> m_output;
 	bool m_running = false;
 	QList<snurra_deck *> m_unplaced;   /* no slot was free: silent, but a deck */
