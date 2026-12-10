@@ -2513,6 +2513,42 @@ they left a 768 px screen two rows of tunes in the browser. The master's
 are learned on a controller as a deck's are, as `master_fx_on` and so
 on. Tested in `a_decks_effects_are_on_its_panel` (with the master's
 shown whether or not the layout places them, compact's check fails).
+**The rest of them, 2026-12-10** (the holder: "then we add FX, all the
+standard ones and RMX-1000 style features"), from the RMX-1000's manual
+and the lists of the DJM mixers, Traktor and Mixxx:
+- **Its ten scenes**, five up (BPF echo, echo, noise, spiral, reverb) and
+  five down (HPF, LPF and crush echo, spiral, reverb), by its own rule:
+  one large knob, the amount, takes the sound from untouched, sample for
+  sample, to the scene whole; the beats are its echo's, the second knob
+  what the manual gives it. Turned off, the sound is itself at once and
+  the echo dies away. Its sub parameter of the noise's volume and the one
+  for the reverb's degree have no knob of their own.
+- **Its isolate section**: "low", "mid" and "high" say which parts of the
+  sound the effects work on, the chosen one and the pads', split as the
+  decks' EQ is -- a gate or a roll of the highs over the bass left whole,
+  a DJM-900NXS2's "FX frequency" -- and with all three on nothing is
+  split.
+- **Its X-pad**: a drum pad held strikes at each step chosen, and a loop
+  of four beats takes what is struck, at the nearest eighth of a beat,
+  each pass over the last; "mute" makes a pad silence its sound in it;
+  off, it is gone, as the RMX's overdub. It goes round on as the deck
+  takes its next track. The drums have a level and a pitch. Not built: the
+  samples of one's own it plays from a card.
+- **The standard ones snurra had not:** tremolo, auto-pan, wah, vowel,
+  chorus, helix, mobius, slicer, shimmer, a noise gate, and beats of a
+  third and three quarters. The list is in groups now, thirty-seven to
+  choose from.
+A loop of drums, like the pads, is a hand's and in no render; a
+recording has it. Each tested by what it does to a signal made for it
+(`the_units_and_the_scenes_do_what_they_say`,
+`an_effect_works_on_the_part_of_the_sound_it_is_asked_for`,
+`drums_repeat_while_held_and_go_round_in_a_loop`,
+`a_decks_drums_and_parts_are_on_its_panel`); **measured, not listened
+to**. On a phone the drums are a section of their own, the knobs have their
+names on them, and a list opens as menus, its groups first
+(`snurra_choice`): Qt's own list, tapped, opened nothing on the API 34
+emulator, so that Echo was all a finger could have.
+
 **Not yet, and where it stops:** Mixxx's default skins arrange as
 snurra's own does.
 
@@ -2681,8 +2717,8 @@ alike.
    deck's title, numbers, play, cue and sync, its own waveform, level and
    tempo, what is pressed 42 px high. Of the rest one section at a time,
    chosen along the bottom where a thumb is: the music, the cues with the
-   jumps and the loop, the EQ with the key, the decks' effects, the
-   master's. The mixer's strips, "player", "MASTER" and "render" are left
+   jumps and the loop, the EQ with the key, the decks' effects, their
+   drums, the master's. The mixer's strips, "player", "MASTER" and "render" are left
    out, none of them any use there. A deck has a "load", for the tune
    chosen in the music, since there is no room to drop one. Two layout
    files, `layout/phone.ui` and, for a phone on its side, with no lanes,

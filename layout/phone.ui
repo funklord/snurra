@@ -5,7 +5,7 @@
  numbers, play, cue and sync, its own waveform, its level and tempo) and
  one section at a time of the rest, chosen at the bottom where a thumb
  is: the music, the cues and loop, the EQ and key, the decks' effects and
- the master's. A widget
+ drums, the master's. A widget
  with a `section` property is one of those, and `touch` on the top widget
  asks for controls a finger can press (layout.h). Slots as in snurra.ui;
  the mixer's strips are left out, the decks having their own level and
@@ -43,7 +43,7 @@
    </item>
    <item>
     <widget class="QWidget" name="decks" native="true">
-     <layout class="QVBoxLayout" name="deck" stretch="0,0,0,0,0,0,0,0,0,1">
+     <layout class="QVBoxLayout" name="deck" stretch="0,0,0,0,0,0,0,0,0,0,1">
       <property name="spacing"><number>3</number></property>
       <property name="leftMargin"><number>3</number></property>
       <property name="topMargin"><number>3</number></property>
@@ -134,6 +134,20 @@
          <property name="bottomMargin"><number>0</number></property>
          <item>
           <widget class="QWidget" name="fx" native="true"/>
+         </item>
+        </layout>
+       </widget>
+      </item>
+      <item>
+       <widget class="QWidget" name="drums_part" native="true">
+        <property name="section" stdset="0"><string>drums</string></property>
+        <layout class="QVBoxLayout" name="drums_rows">
+         <property name="leftMargin"><number>0</number></property>
+         <property name="topMargin"><number>0</number></property>
+         <property name="rightMargin"><number>0</number></property>
+         <property name="bottomMargin"><number>0</number></property>
+         <item>
+          <widget class="QWidget" name="drums" native="true"/>
          </item>
         </layout>
        </widget>

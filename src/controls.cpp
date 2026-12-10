@@ -2,6 +2,9 @@
 
 #include <QMouseEvent>
 #include <QPainter>
+#include <QScreen>
+#include <QTimer>
+#include <QMenu>
 
 #include <algorithm>
 #include <cmath>
@@ -56,6 +59,23 @@ void snurra_knob::mouseDoubleClickEvent(QMouseEvent *event) {
 	}
 	setValue(m_home);
 	event->accept();
+}
+
+void snurra_knob::set_caption(const QString &said) {
+	m_caption = said;
+	update();
+}
+
+void snurra_knob::paintEvent(QPaintEvent *event) {
+	QDial::paintEvent(event);
+	if (m_caption.isEmpty()) return;
+	QPainter painter(this);
+	QFont small = font();
+	small.setPixelSize(std::max(8, height() / 4));
+	painter.setFont(small);
+	/* On the face, which the style draws as a button. */
+	painter.setPen(palette().color(isEnabled() ? QPalette::Active : QPalette::Disabled, QPalette::ButtonText));
+	painter.drawText(rect().adjusted(0, height() / 8, 0, 0), Qt::AlignCenter, m_caption);
 }
 
 /* ---- the fader --------------------------------------------------------- */
@@ -193,4 +213,50 @@ void snurra_fader::mouseDoubleClickEvent(QMouseEvent *event) {
 	}
 	setValue(m_home);
 	event->accept();
+}
+
+/* ---- the list ----------------------------------------------------------- */
+
+/* A menu's rows as high as a finger asks, or as the screen has room for
+ * `rows` of. */
+QString snurra_choice::finger_rows(int rows) const {
+	const int room = screen() ? screen()->availableSize().height() - 16 : 600;
+	const int pad = std::clamp((room / std::max(1, rows) - fontMetrics().height()) / 2, 2, 10);
+	return QStringLiteral("QMenu::item { padding: %1px 24px; }").arg(pad);
+}
+
+void snurra_choice::showPopup() {
+	if (!m_touch) return QComboBox::showPopup();
+	QList<int> groups;
+	for (int i = 0; i < count(); ++i)
+		if (!(model()->flags(model()->index(i, modelColumn())) & Qt::ItemIsSelectable)) groups << i;
+	/* From the event loop: the press that asks is not over, and its
+	 * release would be the menu's. */
+	QTimer::singleShot(0, this, [this, groups] {
+		if (groups.isEmpty()) return show_items(0, count());
+		QMenu *menu = new QMenu(this);
+		menu->setAttribute(Qt::WA_DeleteOnClose);
+		menu->setStyleSheet(finger_rows(int(groups.size())));
+		for (int g = 0; g < groups.size(); ++g) {
+			const int from = groups[g] + 1, to = g + 1 < groups.size() ? groups[g + 1] : count();
+			QAction *one = menu->addAction(itemText(groups[g]));
+			one->setCheckable(true);
+			one->setChecked(currentIndex() >= from && currentIndex() < to);
+			connect(one, &QAction::triggered, this, [this, from, to] { QTimer::singleShot(0, this, [this, from, to] { show_items(from, to); }); });
+		}
+		menu->popup(mapToGlobal(QPoint(0, height())));
+	});
+}
+
+void snurra_choice::show_items(int from, int to) {
+	QMenu *menu = new QMenu(this);
+	menu->setAttribute(Qt::WA_DeleteOnClose);
+	menu->setStyleSheet(finger_rows(to - from));
+	for (int i = from; i < to; ++i) {
+		QAction *one = menu->addAction(itemText(i).trimmed());
+		one->setCheckable(true);
+		one->setChecked(i == currentIndex());
+		connect(one, &QAction::triggered, this, [this, i] { setCurrentIndex(i); });
+	}
+	menu->popup(mapToGlobal(QPoint(0, height())));
 }

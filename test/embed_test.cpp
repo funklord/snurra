@@ -158,6 +158,7 @@ private slots:
 	void a_waveforms_look_is_chosen_and_kept();
 	void the_lanes_mark_cues_and_loops_as_traktors_do();
 	void a_decks_effects_are_on_its_panel();
+	void a_decks_drums_and_parts_are_on_its_panel();
 	void a_deck_outlives_the_tile_that_reads_it();
 	void the_players_waveform_is_fine_and_cheap_maximized();
 	void a_decks_head_shows_its_tempo_key_and_time_left();
@@ -2671,6 +2672,135 @@ void embed_test::the_lanes_mark_cues_and_loops_as_traktors_do() {
 }
 
 /*
+ * The panel's drums and its parts of the sound (2026-12-10): the effects
+ * in groups, whose words cannot be chosen; a part turned off is off the
+ * chosen effect and the pads both; a drum pad struck into the loop stays
+ * there as the deck takes another track, muted by its pad while "mute" is
+ * on and gone with the loop; and a controller reaches them, the pitch
+ * over its own range.
+ */
+void embed_test::a_decks_drums_and_parts_are_on_its_panel() {
+	QTemporaryDir dir;
+	snurra_media media[2];
+	for (int i = 0; i < 2; ++i) {
+		media[i].path = dir.filePath(QStringLiteral("%1.wav").arg(i));
+		QFile file(media[i].path);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav(48000 * 20));
+	}
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("controllers"));
+	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("controllers")); });
+	{
+		snurra_bindings bindings;
+		bindings.bind(QStringLiteral("pads/ch1/cc30"), QStringLiteral("ch_1_drum_pitch"), snurra_control_kind::absolute);
+		bindings.bind(QStringLiteral("pads/ch1/note60"), QStringLiteral("ch_1_fx_low"), snurra_control_kind::button);
+		bindings.save();
+	}
+	snurra_dj dj;
+	dj.resize(1400, 900);
+	dj.show();
+	QVERIFY(dj.load(0, media[0]));
+	QVERIFY(dj.take_controllers());
+	QWidget *place = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"));
+	snurra_fx_panel *panel = place->findChild<snurra_fx_panel *>();
+	QVERIFY(panel);
+	auto named = [panel](const QString &said) -> QToolButton * {
+		for (QToolButton *one : panel->findChildren<QToolButton *>())
+			if (one->accessibleName() == said) return one;
+		return nullptr;
+	};
+	QComboBox *kind = nullptr;
+	for (QComboBox *one : panel->findChildren<QComboBox *>())
+		if (one->accessibleName() == QLatin1String("Effect")) kind = one;
+	QVERIFY(kind);
+	/* Each effect there once, but for the pads'; the groups' words not for
+	 * choosing. */
+	int effects = 0;
+	for (int i = 0; i < kind->count(); ++i) {
+		const bool chosen = kind->model()->flags(kind->model()->index(i, 0)) & Qt::ItemIsSelectable;
+		QCOMPARE(chosen, kind->itemData(i).isValid());
+		effects += chosen;
+	}
+	QCOMPARE(effects, snurra_fx::KINDS - 1 - 4);
+	for (int k = 1; k < snurra_fx::KINDS; ++k)
+		QVERIFY2((kind->findData(k) >= 0) != snurra_fx::replaces(snurra_fx::kind_t(k)), snurra_fx::word(snurra_fx::kind_t(k)));
+
+	auto deck = [place] { return place->findChild<snurra_tile *>()->deck(); };
+	/* Under a finger the list is menus, the groups and then one's own. */
+	panel->set_touch(true);
+	auto menu = []() -> QMenu * { return qobject_cast<QMenu *>(QApplication::activePopupWidget()); };
+	auto pick = [](QMenu *from, const QString &said) {
+		for (QAction *one : from->actions())
+			if (one->text() == said) {
+				one->trigger();
+				from->close();
+				return;
+			}
+		QFAIL(qPrintable(QStringLiteral("no %1").arg(said)));
+	};
+	kind->showPopup();
+	QTRY_VERIFY(menu());
+	QCOMPARE(menu()->actions().size(), 8);
+	QVERIFY(menu()->actionGeometry(menu()->actions().first()).height() >= 32);
+	pick(menu(), QStringLiteral("scenes, down"));
+	QTRY_VERIFY(menu() && menu()->actions().size() == 5);
+	pick(menu(), QStringLiteral("LPF echo"));
+	QTRY_COMPARE(kind->currentData().toInt(), int(snurra_fx::lpf_echo));
+	QTRY_VERIFY(!menu());
+	panel->set_touch(false);
+	named(QStringLiteral("Effect on"))->click();
+	QCOMPARE(deck()->fx(0).bands(), unsigned(snurra_fx::ALL));
+	named(QStringLiteral("Effects on the lows"))->click();
+	QCOMPARE(deck()->fx(0).bands(), unsigned(snurra_fx::MID | snurra_fx::HIGH));
+	QToolButton *roll = named(QStringLiteral("Roll 1/4"));
+	emit roll->pressed();
+	QCOMPARE(deck()->fx(1).bands(), unsigned(snurra_fx::MID | snurra_fx::HIGH));
+	emit roll->released();
+
+	named(QStringLiteral("Drum loop"))->click();
+	QVERIFY(deck()->fx(1).loop());
+	QToolButton *kick = named(QStringLiteral("Kick"));
+	emit kick->pressed();
+	emit kick->released();
+	QTRY_VERIFY_WITH_TIMEOUT(deck()->fx(1).steps(snurra_fx::kick) != 0, 2000);
+	const uint32_t steps = deck()->fx(1).steps(snurra_fx::kick);
+	named(QStringLiteral("Drum mute"))->click();
+	emit kick->pressed();
+	emit kick->released();
+	QVERIFY(deck()->fx(1).muted(snurra_fx::kick) && kick->font().strikeOut());
+	QCOMPARE(deck()->fx(1).steps(snurra_fx::kick), steps);
+	/* Another track: the loop as it was. */
+	snurra_deck *before = deck();
+	QVERIFY(dj.load(0, media[1]));
+	QTest::qWait(50);
+	QVERIFY(deck() != before);
+	QVERIFY(deck()->fx(1).loop() && deck()->fx(1).muted(snurra_fx::kick));
+	QCOMPARE(deck()->fx(1).steps(snurra_fx::kick), steps);
+	QCOMPARE(deck()->fx(0).bands(), unsigned(snurra_fx::MID | snurra_fx::HIGH));
+	named(QStringLiteral("Drum loop"))->click();
+	QVERIFY(!deck()->fx(1).loop() && !kick->font().strikeOut());
+	QCOMPARE(deck()->fx(1).steps(snurra_fx::kick), 0u);
+
+	snurra_controller *controller = dj.findChild<snurra_controller *>();
+	QVERIFY(controller);
+	snurra_midi_event event;
+	event.port = QStringLiteral("pads");
+	event.number = 30;
+	event.at_us = snurra_clock_us() + 2000000;
+	for (const auto &[value, pitch] : { std::pair{ 127, 12 }, { 0, -12 } }) {
+		event.value = value;
+		controller->take(event);
+		for (QDial *knob : panel->findChildren<QDial *>())
+			if (knob->accessibleName() == QLatin1String("Drum pitch")) QCOMPARE(knob->value(), pitch);
+	}
+	event.kind = snurra_midi_event::note_on;
+	event.number = 60;
+	event.value = 127;
+	controller->take(event);
+	QCOMPARE(deck()->fx(0).bands(), unsigned(snurra_fx::ALL));
+}
+
+/*
  * A deck's effects on screen (fx_panel.h): nothing made for a deck
  * never touched; the effect chosen and turned on is its first unit, the
  * knobs its amount; a roll pad held is its second unit, let go off; a
@@ -3579,6 +3709,7 @@ void embed_test::a_phones_decks_fit_and_show_a_section_at_a_time() {
 		                                       { QStringLiteral("cues"), QStringLiteral("Hot cue 1") },
 		                                       { QStringLiteral("EQ"), QStringLiteral("Key lock") },
 		                                       { QStringLiteral("FX"), QStringLiteral("Roll 1/4") },
+		                                       { QStringLiteral("drums"), QStringLiteral("Drum loop") },
 		                                       { QStringLiteral("master"), QString() } };
 	auto choose = [bar](const QString &section) {
 		for (QToolButton *one : bar->findChildren<QToolButton *>())

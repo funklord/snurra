@@ -22,7 +22,7 @@
    <property name="bottomMargin"><number>4</number></property>
    <item>
     <widget class="QWidget" name="decks" native="true">
-     <layout class="QVBoxLayout" name="deck" stretch="0,0,0,0,0,0,1">
+     <layout class="QVBoxLayout" name="deck" stretch="0,0,0,0,0,0,0,1">
       <property name="spacing"><number>3</number></property>
       <property name="leftMargin"><number>3</number></property>
       <property name="topMargin"><number>3</number></property>
@@ -127,6 +127,20 @@
          <property name="bottomMargin"><number>0</number></property>
          <item>
           <widget class="QWidget" name="fx" native="true"/>
+         </item>
+        </layout>
+       </widget>
+      </item>
+      <item>
+       <widget class="QWidget" name="drums_part" native="true">
+        <property name="section" stdset="0"><string>drums</string></property>
+        <layout class="QVBoxLayout" name="drums_rows">
+         <property name="leftMargin"><number>0</number></property>
+         <property name="topMargin"><number>0</number></property>
+         <property name="rightMargin"><number>0</number></property>
+         <property name="bottomMargin"><number>0</number></property>
+         <item>
+          <widget class="QWidget" name="drums" native="true"/>
          </item>
         </layout>
        </widget>

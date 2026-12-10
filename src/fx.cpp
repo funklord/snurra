@@ -1,4 +1,5 @@
 #include "snurra/fx.h"
+#include "snurra/deck.h"
 
 #include <algorithm>
 #include <cmath>
@@ -7,7 +8,10 @@
 namespace {
 const char *const WORDS[snurra_fx::KINDS] = { "none",  "echo", "ping pong", "reverb", "flanger", "phaser",   "filter", "gate", "roll",
 	                                      "crush", "ring", "drive",     "brake",  "backspin", "noise", "siren",  "spiral",
-	                                      "reverse", "freeze", "delay", "pitch", "build" };
+	                                      "reverse", "freeze", "delay", "pitch", "build",
+	                                      "tremolo", "autopan", "wah", "vowel", "chorus", "helix", "mobius", "slicer", "shimmer", "noise gate",
+	                                      "bpf echo", "echo up", "noise up", "spiral up", "reverb up", "hpf echo", "lpf echo", "crush echo",
+	                                      "spiral down", "reverb down" };
 
 double fraction(double x) {
 	return x - std::floor(x);
@@ -30,7 +34,8 @@ snurra_fx::kind_t snurra_fx::kind_named(const char *word) {
 }
 
 bool snurra_fx::trails(kind_t kind) {
-	return kind == echo || kind == ping_pong || kind == reverb || kind == spiral || kind == freeze || kind == delay;
+	return kind == echo || kind == ping_pong || kind == reverb || kind == spiral || kind == freeze || kind == delay || kind == helix
+	       || kind == shimmer || (scene(kind) && kind != noise_up);
 }
 
 bool snurra_fx::replaces(kind_t kind) {
@@ -44,6 +49,7 @@ snurra_fx_settings snurra_fx::settings() const {
 	now.amount = amount();
 	now.beats = beats();
 	now.param = param();
+	now.bands = bands();
 	return now;
 }
 
@@ -52,10 +58,29 @@ void snurra_fx::set(const snurra_fx_settings &asked) {
 	set_amount(asked.amount);
 	set_beats(asked.beats);
 	set_param(asked.param);
+	set_bands(asked.bands);
 	set_on(asked.on);
 }
 
-snurra_fx::snurra_fx(int rate, double seconds) : m_rate(std::max(8000, rate)) {
+/*
+ * The sound in two: the parts worked on and the rest. Split by the decks'
+ * isolator, whose parts add up to the whole turned in phase, not bent in
+ * level; so the split glides in and out over 10 ms, and with every part
+ * asked for there is none.
+ */
+struct snurra_fx::split_t {
+	static constexpr int FRAMES = 512;
+	snurra_isolator ours, others;
+	float gain[SNURRA_EQ_BANDS] = { 1, 1, 1 }, rest[SNURRA_EQ_BANDS] = {};
+	float in = 0;   /* how far split, 0 to 1 */
+	float work[2 * FRAMES], left[2 * FRAMES];
+};
+
+snurra_fx::~snurra_fx() = default;
+
+snurra_fx::snurra_fx(int rate, double seconds) : m_rate(std::max(8000, rate)), m_split(std::make_unique<split_t>()) {
+	m_split->ours.make(m_rate, snurra_eq::THREE);
+	m_split->others.make(m_rate, snurra_eq::THREE);
 	const size_t frames = size_t(std::max(1.0, seconds * m_rate));
 	m_input.assign(2 * frames, 0.0f);
 	m_delay.assign(2 * frames, 0.0f);
@@ -75,6 +100,11 @@ void snurra_fx::rest() {
 	std::memset(m_allpass, 0, sizeof m_allpass);
 	m_phaser_back[0] = m_phaser_back[1] = 0;
 	std::memset(m_svf, 0, sizeof m_svf);
+	std::memset(m_peaks, 0, sizeof m_peaks);
+	m_level_now = m_open = 0;
+	m_scene = 0;
+	m_length = 0;
+	std::memset(m_turns, 0, sizeof m_turns);
 	for (auto &side : m_combs)
 		for (comb_t &comb : side) {
 			std::fill(comb.line.begin(), comb.line.end(), 0.0f);
@@ -112,57 +142,125 @@ float snurra_fx::white() {
  * bursts of noise and a tail, a hi-hat noise above 7 kHz -- each fading
  * out within half a second.
  */
-void snurra_fx::add_hits(float *io, int frames) {
+void snurra_fx::voice(int h, float *io, int from, int to) {
+	if (m_voice[h] < 0) return;
+	const double pitch = m_hit_pitch.load(std::memory_order_relaxed);
+	const float level = m_hit_level.load(std::memory_order_relaxed);
+	const float bright = float(std::exp(-2 * M_PI * std::min(1000.0 * pitch, 0.4 * m_rate) / m_rate));
+	const float above = float(std::exp(-2 * M_PI * std::min(7000.0 * pitch, 0.4 * m_rate) / m_rate));
+	for (int i = from; i < to; ++i, ++m_voice[h]) {
+		const double t = double(m_voice[h]) / m_rate;
+		if (t > 0.5) {
+			m_voice[h] = -1;
+			break;
+		}
+		float v = 0;
+		switch (hit_t(h)) {
+		case kick: {
+			const double hz = pitch * (50 + 100 * std::exp(-t / 0.04));
+			m_voice_phase[h] = float(fraction(m_voice_phase[h] + hz / m_rate));
+			v = float(0.9 * std::exp(-t / 0.25) * std::sin(2 * M_PI * m_voice_phase[h]));
+			break;
+		}
+		case snare: {
+			m_voice_phase[h] = float(fraction(m_voice_phase[h] + pitch * 180.0 / m_rate));
+			const float hiss = white();
+			m_voice_state[h][0] = bright * m_voice_state[h][0] + (1 - bright) * hiss;
+			v = float(0.4 * std::exp(-t / 0.08) * std::sin(2 * M_PI * m_voice_phase[h]) + 0.5 * std::exp(-t / 0.15) * (hiss - m_voice_state[h][0]));
+			break;
+		}
+		case clap: {
+			const float hiss = white();
+			m_voice_state[h][0] = bright * m_voice_state[h][0] + (1 - bright) * hiss;
+			const double burst = t < 0.03 ? std::exp(-std::fmod(t, 0.01) / 0.003) : std::exp(-(t - 0.03) / 0.12);
+			v = float(0.6 * burst * (hiss - m_voice_state[h][0]));
+			break;
+		}
+		case hat: {
+			const float hiss = white();
+			m_voice_state[h][0] = above * m_voice_state[h][0] + (1 - above) * hiss;
+			v = float(0.4 * std::exp(-t / 0.04) * (hiss - m_voice_state[h][0]));
+			break;
+		}
+		}
+		io[2 * i] += level * v;
+		io[2 * i + 1] += level * v;
+	}
+}
+
+void snurra_fx::set_loop(bool on) {
+	m_loop.store(on, std::memory_order_relaxed);
+	if (on) return;
+	for (std::atomic<uint32_t> &one : m_steps) one.store(0, std::memory_order_relaxed);
+	m_mutes.store(0, std::memory_order_relaxed);
+}
+
+/*
+ * The hits of this period, `from` beats on: those asked now, on its first
+ * frame; those held, at each step of the beat they are held to; and the
+ * loop's, each on the frame its step falls on.
+ */
+void snurra_fx::add_hits(float *io, int frames, double from, double beat) {
 	const unsigned asked = m_hits.exchange(0, std::memory_order_relaxed);
-	for (int h = 0; h < HITS; ++h)
-		if (asked & (1u << h)) {
+	const unsigned held = m_holds.load(std::memory_order_relaxed);
+	const unsigned mutes = m_mutes.load(std::memory_order_relaxed);
+	const bool loop = m_loop.load(std::memory_order_relaxed);
+	const double every = m_hold_beats.load(std::memory_order_relaxed);
+	constexpr double STEP = double(LOOP_BEATS) / LOOP_STEPS;
+	const double to = from + frames / beat;
+	auto into_loop = [&](int h, double at) {
+		const int64_t step = std::llround(at / STEP);
+		m_steps[h].fetch_or(1u << unsigned(((step % LOOP_STEPS) + LOOP_STEPS) % LOOP_STEPS), std::memory_order_relaxed);
+		/* Put on a step still to come: it has been heard, so not again. */
+		if (double(step) * STEP >= at) m_skip_step[h] = step;
+	};
+	/* From just after the last step gone through, so none is played twice
+	 * or missed where a grid's phase is a hair off the one before. */
+	const double begin = std::abs(m_last_step - from) < 0.5 * STEP ? m_last_step : from - 1e-9;
+	for (int h = 0; h < HITS; ++h) {
+		const unsigned bit = 1u << h;
+		int done = 0;
+		auto strike = [&](int frame) {
+			frame = std::clamp(frame, done, frames);
+			voice(h, io, done, frame);
 			m_voice[h] = 0;
 			m_voice_phase[h] = 0;
 			m_voice_state[h][0] = m_voice_state[h][1] = 0;
+			done = frame;
+		};
+		/* Held from now: at once, or with the step it was pressed just
+		 * ahead of, not twice. */
+		bool pressed = (held & bit) && !(m_was_held & bit);
+		if (pressed && (std::floor(from / every + 1e-9) + 1) * every - from < every / 4) pressed = false;
+		if ((asked & bit) || pressed) {
+			strike(0);
+			if (loop) into_loop(h, from);
 		}
-	const float bright = float(std::exp(-2 * M_PI * 1000.0 / m_rate));
-	const float above = float(std::exp(-2 * M_PI * 7000.0 / m_rate));
-	for (int h = 0; h < HITS; ++h) {
-		if (m_voice[h] < 0) continue;
-		for (int i = 0; i < frames; ++i, ++m_voice[h]) {
-			const double t = double(m_voice[h]) / m_rate;
-			if (t > 0.5) {
-				m_voice[h] = -1;
-				break;
+		/* Held and looped, in the order they fall. */
+		double next_held = (held & bit) && !pressed ? (std::floor(begin / every + 1e-9) + 1) * every : to + 1;
+		int64_t step = int64_t(std::floor(begin / STEP + 1e-9)) + 1;
+		const uint32_t steps = loop && !(mutes & bit) ? m_steps[h].load(std::memory_order_relaxed) : 0;
+		for (;;) {
+			const double next_step = steps ? double(step) * STEP : to + 1;
+			const double next = std::min(next_held, next_step);
+			if (next >= to) break;
+			bool due = next == next_held;
+			if (next == next_step) {
+				const bool set = steps >> unsigned(((step % LOOP_STEPS) + LOOP_STEPS) % LOOP_STEPS) & 1;
+				if (set && m_skip_step[h] != step) due = true;
+				if (m_skip_step[h] == step) m_skip_step[h] = -1;
+				++step;
 			}
-			float v = 0;
-			switch (hit_t(h)) {
-			case kick: {
-				const double hz = 50 + 100 * std::exp(-t / 0.04);
-				m_voice_phase[h] = float(fraction(m_voice_phase[h] + hz / m_rate));
-				v = float(0.9 * std::exp(-t / 0.25) * std::sin(2 * M_PI * m_voice_phase[h]));
-				break;
+			if (next == next_held) {
+				if (loop) into_loop(h, next);
+				next_held += every;
 			}
-			case snare: {
-				m_voice_phase[h] = float(fraction(m_voice_phase[h] + 180.0 / m_rate));
-				const float hiss = white();
-				m_voice_state[h][0] = bright * m_voice_state[h][0] + (1 - bright) * hiss;
-				v = float(0.4 * std::exp(-t / 0.08) * std::sin(2 * M_PI * m_voice_phase[h]) + 0.5 * std::exp(-t / 0.15) * (hiss - m_voice_state[h][0]));
-				break;
-			}
-			case clap: {
-				const float hiss = white();
-				m_voice_state[h][0] = bright * m_voice_state[h][0] + (1 - bright) * hiss;
-				const double burst = t < 0.03 ? std::exp(-std::fmod(t, 0.01) / 0.003) : std::exp(-(t - 0.03) / 0.12);
-				v = float(0.6 * burst * (hiss - m_voice_state[h][0]));
-				break;
-			}
-			case hat: {
-				const float hiss = white();
-				m_voice_state[h][0] = above * m_voice_state[h][0] + (1 - above) * hiss;
-				v = float(0.4 * std::exp(-t / 0.04) * (hiss - m_voice_state[h][0]));
-				break;
-			}
-			}
-			io[2 * i] += v;
-			io[2 * i + 1] += v;
+			if (due) strike(int(std::lround((next - from) * beat)));
 		}
+		voice(h, io, done, frames);
 	}
+	m_was_held = held;
+	m_last_step = to - 1e-9;
 }
 
 void snurra_fx::engage(kind_t kind) {
@@ -171,9 +269,95 @@ void snurra_fx::engage(kind_t kind) {
 	m_read = double(m_written);
 	m_slice_from = 0;
 	m_slice_length = 0;
+	m_window = double(m_written);
 }
 
+/*
+ * The effect on the parts of the sound it is asked for, then the drums
+ * over it all.
+ */
 void snurra_fx::process(float *io, int frames, double beat_frames, double phase) {
+	const double beat = beat_frames > 1 ? beat_frames : m_rate * 0.5;   /* 120 BPM where none is known */
+	/* The beats gone by, put on the grid's phase where there is one: the
+	 * nearest whole number of them to what was counted. */
+	const double from = phase >= 0 ? phase - std::floor(phase) + std::round(m_beats_gone - (phase - std::floor(phase))) : m_beats_gone;
+	const unsigned bands = m_bands.load(std::memory_order_relaxed);
+	split_t &split = *m_split;
+	const bool wanted = bands != ALL && (m_on.load(std::memory_order_acquire) || m_wet > 0);
+	if (!wanted && split.in <= 0) {
+		work(io, frames, beat_frames, phase);
+	} else {
+		if (split.in <= 0) {
+			split.ours.rest();
+			split.others.rest();
+			for (int band = 0; band < 3; ++band) split.gain[band] = bands >> band & 1 ? 1.0f : 0.0f;
+		}
+		const float glide = 100.0f / float(m_rate);
+		for (int done = 0; done < frames; done += split_t::FRAMES) {
+			const int n = std::min(split_t::FRAMES, frames - done);
+			float *at = io + 2 * done;
+			for (int i = 0; i < n; ++i) {
+				for (int band = 0; band < 3; ++band) {
+					const float target = bands >> band & 1 ? 1.0f : 0.0f;
+					split.gain[band] += std::clamp(target - split.gain[band], -glide, glide);
+					split.rest[band] = 1 - split.gain[band];
+				}
+				split.in = std::clamp(split.in + (wanted ? glide : -glide), 0.0f, 1.0f);
+				for (int side = 0; side < 2; ++side) {
+					const float x = at[2 * i + side];
+					const float ours = split.ours.run(x, side, split.gain), others = split.others.run(x, side, split.rest);
+					/* Not split, all of it is worked on and nothing left. */
+					split.work[2 * i + side] = x + (ours - x) * split.in;
+					split.left[2 * i + side] = others * split.in;
+				}
+			}
+			work(split.work, n, beat_frames, phase >= 0 ? phase + done / beat : phase);
+			for (int i = 0; i < 2 * n; ++i) at[i] = split.work[i] + split.left[i];
+		}
+	}
+	const bool ringing = m_active.load(std::memory_order_relaxed);
+	add_hits(io, frames, from, beat);
+	m_beats_gone = from + frames / beat;
+	bool sounding = ringing || m_loop.load(std::memory_order_relaxed);
+	for (int64_t voice : m_voice) sounding = sounding || voice >= 0;
+	m_active.store(sounding, std::memory_order_relaxed);
+}
+
+/* What the delay line held `length` frames ago, between frames. */
+float snurra_fx::delayed(double length, int side) const {
+	const int64_t size = int64_t(m_delay.size() / 2);
+	const double from = double(m_delay_at) - std::clamp(length, 1.0, double(size - 2));
+	const int64_t a = int64_t(std::floor(from));
+	const float t = float(from - double(a));
+	const float x = m_delay[size_t(((a % size) + size) % size) * 2 + size_t(side)];
+	const float y = m_delay[size_t((((a + 1) % size) + size) % size) * 2 + size_t(side)];
+	return x + (y - x) * t;
+}
+
+/* A room, Freeverb's: `into` each side, the sound of it out. */
+void snurra_fx::room(const float into[2], float size, float made[2]) {
+	for (int side = 0; side < 2; ++side) {
+		float sum = 0;
+		for (comb_t &comb : m_combs[side]) {
+			float &cell = comb.line[size_t(comb.at)];
+			const float out = cell;
+			comb.store = out * 0.8f + comb.store * 0.2f;   /* damped */
+			cell = into[side] + comb.store * size;
+			if (++comb.at >= int(comb.line.size())) comb.at = 0;
+			sum += out;
+		}
+		for (pass_t &pass : m_passes[side]) {
+			float &cell = pass.line[size_t(pass.at)];
+			const float out = cell - sum;
+			cell = sum + cell * 0.5f;
+			if (++pass.at >= int(pass.line.size())) pass.at = 0;
+			sum = out;
+		}
+		made[side] = sum * 3;
+	}
+}
+
+void snurra_fx::work(float *io, int frames, double beat_frames, double phase) {
 	const kind_t asked = kind_t(m_kind.load(std::memory_order_relaxed));
 	const bool on = m_on.load(std::memory_order_acquire);
 	/* Another kind: this one out first, then the new made in the quiet. */
@@ -192,7 +376,7 @@ void snurra_fx::process(float *io, int frames, double beat_frames, double phase)
 	const bool trailing = trails(m_now);
 	/* A repeat's own gap is silence too: an echo of two beats let go after
 	 * one clap was taken for ended before it had come back once. */
-	const double gap = m_now == echo || m_now == ping_pong || m_now == spiral || m_now == delay ? period : 0;
+	const double gap = m_now == echo || m_now == ping_pong || m_now == spiral || m_now == delay ? period : m_now == helix || scene(m_now) ? 2 * period : 0;
 	const int64_t ended_after = m_rate / 2 + int64_t(gap);
 	const int64_t size = int64_t(m_input.size() / 2);
 	const int64_t delay_size = int64_t(m_delay.size() / 2);
@@ -222,11 +406,8 @@ void snurra_fx::process(float *io, int frames, double beat_frames, double phase)
 			m_input[at] = io[2 * i];
 			m_input[at + 1] = io[2 * i + 1];
 		}
-		m_own_phase += frames / beat;
-		add_hits(io, frames);
-		bool sounding = false;
-		for (int64_t voice : m_voice) sounding = sounding || voice >= 0;
-		m_active.store(sounding, std::memory_order_relaxed);
+		m_own_phase = (phase >= 0 ? phase : m_own_phase) + frames / beat;
+		m_active.store(false, std::memory_order_relaxed);
 		return;
 	}
 
@@ -257,18 +438,21 @@ void snurra_fx::process(float *io, int frames, double beat_frames, double phase)
 		m_feed += std::clamp((on_now ? 1.0f : 0.0f) - m_feed, -glide, glide);
 		const double at_beat = (phase >= 0 ? phase : m_own_phase) + i / beat;
 		const double lfo = fraction(at_beat / double(beats));
-		float made[2] = { in[0], in[1] };
+		float made[2] = { in[0], in[1] }, tail[2] = { 0, 0 };
 
 		switch (m_now) {
 		case none: break;
 		case echo:
 		case delay:
+		case helix:
 		case spiral: {
 			/* A spiral's repeats rise: its beat shortens the longer it is
 			 * held, to an eighth over four beats, which bends each
 			 * repeat up as it passes. */
 			double length = std::min(period, double(delay_size - 2));
 			if (m_now == spiral && on_now) length *= 1.0 - 0.875 * std::min(1.0, m_held_for / (4 * beat));
+			/* A helix's draw out, to twice as long, and fall. */
+			if (m_now == helix) length = std::min(length * (1.0 + std::min(1.0, m_held_for / (8 * beat))), double(delay_size - 2));
 			for (int side = 0; side < 2; ++side) {
 				const double from = double(m_delay_at) - length;
 				const int64_t a = int64_t(std::floor(from));
@@ -306,25 +490,8 @@ void snurra_fx::process(float *io, int frames, double beat_frames, double phase)
 			const bool held = m_now == freeze && on_now;
 			const float into = held && m_held_for >= 0.25 * m_rate ? 0.0f : (in[0] + in[1]) * 0.015f * m_feed;
 			const float room = held ? 0.995f : room_size;
-			for (int side = 0; side < 2; ++side) {
-				float sum = 0;
-				for (comb_t &comb : m_combs[side]) {
-					float &cell = comb.line[size_t(comb.at)];
-					const float out = cell;
-					comb.store = out * 0.8f + comb.store * 0.2f;   /* damped */
-					cell = into + comb.store * room;
-					if (++comb.at >= int(comb.line.size())) comb.at = 0;
-					sum += out;
-				}
-				for (pass_t &pass : m_passes[side]) {
-					float &cell = pass.line[size_t(pass.at)];
-					const float out = cell - sum;
-					cell = sum + cell * 0.5f;
-					if (++pass.at >= int(pass.line.size())) pass.at = 0;
-					sum = out;
-				}
-				made[side] = sum * 3;
-			}
+			const float both[2] = { into, into };
+			this->room(both, room, made);
 			break;
 		}
 		case flanger: {
@@ -416,6 +583,243 @@ void snurra_fx::process(float *io, int frames, double beat_frames, double phase)
 				ic2 = 2 * v2 - ic2;
 				made[side] = float(in[side] - k * v1 - v2) + hiss;
 			}
+			break;
+		}
+		case tremolo: {
+			/* From a sine to nearly a square, its edges still 2 ms. */
+			const double wave = std::sin(2 * M_PI * lfo);
+			const double shaped = std::tanh(wave * (1 + 20 * double(param) * param)) / std::tanh(1 + 20 * double(param) * param);
+			for (int side = 0; side < 2; ++side) made[side] = in[side] * float(0.5 + 0.5 * shaped);
+			break;
+		}
+		case autopan: {
+			const double angle = M_PI_4 * (1 + double(param) * std::sin(2 * M_PI * lfo));
+			made[0] = in[0] * float(M_SQRT2 * std::cos(angle));
+			made[1] = in[1] * float(M_SQRT2 * std::sin(angle));
+			break;
+		}
+		case wah: {
+			/* The louder, the higher: up at once, back over a tenth of a
+			 * second. */
+			const float loud = std::max(std::abs(in[0]), std::abs(in[1]));
+			m_level_now += (loud - m_level_now) * (loud > m_level_now ? 400.0f : 10.0f) / float(m_rate);
+			const double open = std::min(1.0, double(m_level_now) * (0.5 + 4 * double(param)));
+			const double hz = 300.0 * std::pow(8.0, open);
+			const double g = std::tan(M_PI * std::min(hz, 0.45 * m_rate) / m_rate), k = 0.25;
+			const double a1 = 1 / (1 + g * (g + k)), a2 = g * a1, a3 = g * a2;
+			for (int side = 0; side < 2; ++side) {
+				double &ic1 = m_svf[side][0], &ic2 = m_svf[side][1];
+				const double v3 = in[side] - ic2, v1 = a1 * ic1 + a2 * v3, v2 = ic2 + a2 * ic1 + a3 * v3;
+				ic1 = 2 * v1 - ic1;
+				ic2 = 2 * v2 - ic2;
+				made[side] = float(k * v1 * 1.5 + 0.25 * in[side]);
+			}
+			break;
+		}
+		case vowel: {
+			/* The first three resonances of a, e, i, o and u, sung by a
+			 * man (Peterson and Barney), from one to the next. */
+			static constexpr double VOWELS[5][3] = { { 730, 1090, 2440 }, { 530, 1840, 2480 }, { 270, 2290, 3010 }, { 570, 840, 2410 }, { 300, 870, 2240 } };
+			const double along = lfo * 5;
+			const int now = int(along) % 5, then = (now + 1) % 5;
+			const double t = along - std::floor(along), k = 0.3 - 0.22 * param;
+			made[0] = made[1] = 0;
+			for (int p = 0; p < 3; ++p) {
+				const double hz = VOWELS[now][p] * std::pow(VOWELS[then][p] / VOWELS[now][p], t);
+				const double g = std::tan(M_PI * std::min(hz, 0.45 * m_rate) / m_rate);
+				const double a1 = 1 / (1 + g * (g + k)), a2 = g * a1, a3 = g * a2;
+				for (int side = 0; side < 2; ++side) {
+					double &ic1 = m_peaks[p][side][0], &ic2 = m_peaks[p][side][1];
+					const double v3 = in[side] - ic2, v1 = a1 * ic1 + a2 * v3, v2 = ic2 + a2 * ic1 + a3 * v3;
+					ic1 = 2 * v1 - ic1;
+					ic2 = 2 * v2 - ic2;
+					made[side] += float(k * v1 * (p == 0 ? 1.4 : 1.0));
+				}
+			}
+			break;
+		}
+		case chorus: {
+			/* 15 and 22 ms behind, each drifting a few either way, apart
+			 * left and right. */
+			const double deep = (0.5 + 3.5 * param) * 0.001 * m_rate;
+			for (int side = 0; side < 2; ++side) {
+				const double turn = 2 * M_PI * lfo + side * M_PI_2;
+				const double a = 0.015 * m_rate + deep * std::sin(turn), b = 0.022 * m_rate + deep * std::sin(turn * 1 + 2.1);
+				made[side] = 0.6f * in[side] + 0.45f * (input_at(double(m_written - 2) - a, side) + input_at(double(m_written - 2) - b, side));
+			}
+			break;
+		}
+		case mobius: {
+			/* Shepard's tone: eight octaves of one note climbing, the top
+			 * one gone as the bottom one comes, so it climbs for ever --
+			 * or falls, the knob left of its middle; an octave over four
+			 * times the beats at the knob's ends, a quarter as fast at its
+			 * middle. */
+			const double way = param < 0.5f ? -1 : 1;
+			const double next = m_tone_phase + way * (0.25 + 0.75 * std::abs(2 * double(param) - 1)) / (4 * period);
+			/* Gone an octave round, each takes over the one beside it. */
+			if (next >= 1) std::rotate(m_turns, m_turns + 7, m_turns + 8);
+			else if (next < 0) std::rotate(m_turns, m_turns + 1, m_turns + 8);
+			m_tone_phase = fraction(next);
+			double sum = 0;
+			for (int octave = 0; octave < 8; ++octave) {
+				const double place = (octave + m_tone_phase) / 8;
+				const double hz = 40.0 * std::pow(2.0, octave + m_tone_phase);
+				double &turn = m_turns[octave];
+				turn = fraction(turn + hz / m_rate);
+				sum += (0.5 - 0.5 * std::cos(2 * M_PI * place)) * std::sin(2 * M_PI * turn);
+			}
+			made[0] = made[1] = float(0.12 * sum);
+			break;
+		}
+		case slicer: {
+			/* Steps of the beats' length, four to a window; each window
+			 * plays its steps as the order says, one not yet played taken
+			 * from the window before. */
+			static constexpr int ORDERS[8][4] = { { 0, 0, 2, 2 }, { 0, 1, 0, 1 }, { 3, 2, 1, 0 }, { 0, 2, 1, 3 },
+				                              { 0, 0, 0, 0 }, { 0, 3, 0, 3 }, { 2, 3, 0, 1 }, { 1, 0, 3, 2 } };
+			const double length = std::min(period, double(size) / 9);
+			double gone = double(m_written - 1) - m_window;
+			if (gone >= 4 * length) {
+				m_window += 4 * length;
+				gone -= 4 * length;
+			}
+			const int step = std::clamp(int(gone / length), 0, 3);
+			const double into = gone - step * length;
+			const int from = ORDERS[std::min(7, int(param * 8))][step];
+			const double at = m_window + from * length + into - (from > step ? 4 * length : 0);
+			/* 2 ms in and out of each, or every cut is a click. */
+			const double edge = 0.002 * m_rate;
+			const float shade = from == step ? 1.0f : float(std::clamp(std::min(into, length - into) / edge, 0.0, 1.0));
+			for (int side = 0; side < 2; ++side) made[side] = from == step ? in[side] : shade * input_at(at, side);
+			break;
+		}
+		case shimmer: {
+			/* What comes out of the room goes back in an octave up, by
+			 * the pitch's two taps over its own last fifty milliseconds. */
+			const double window = 0.05 * m_rate;
+			m_pitch_at = fraction(m_pitch_at - 1 / window);
+			float up[2] = { 0, 0 };
+			for (int tap = 0; tap < 2; ++tap) {
+				const double at = fraction(m_pitch_at + 0.5 * tap), s = std::sin(M_PI * at);
+				for (int side = 0; side < 2; ++side) up[side] += float(s * s) * delayed(at * window + 1, side);
+			}
+			/* Off, it climbs no more, and fades as a room does. */
+			const float climb = 0.55f * m_feed;
+			const float into[2] = { (in[0] * m_feed + climb * up[0]) * 0.03f, (in[1] * m_feed + climb * up[1]) * 0.03f };
+			room(into, room_size, made);
+			m_delay[size_t(m_delay_at % delay_size) * 2] = made[0];
+			m_delay[size_t(m_delay_at % delay_size) * 2 + 1] = made[1];
+			++m_delay_at;
+			break;
+		}
+		case noise_gate: {
+			const float loud = std::max(std::abs(in[0]), std::abs(in[1]));
+			m_level_now += (loud - m_level_now) * (loud > m_level_now ? 2000.0f : 30.0f) / float(m_rate);
+			const float at = float(std::pow(10.0, -3 + 2.8 * param));   /* -60 to -4 dB */
+			m_open += std::clamp((m_level_now > at ? 1.0f : 0.0f) - m_open, -200.0f / float(m_rate), 1000.0f / float(m_rate));
+			for (int side = 0; side < 2; ++side) made[side] = in[side] * m_open;
+			break;
+		}
+		case bpf_echo:
+		case echo_up:
+		case noise_up:
+		case spiral_up:
+		case reverb_up:
+		case hpf_echo:
+		case lpf_echo:
+		case crush_echo:
+		case spiral_down:
+		case reverb_down: {
+			/* How far in, over some 20 ms, so the knob does not step. */
+			m_scene += (double(amount) - m_scene) * 50.0 / m_rate;
+			const double x = m_scene;
+			if (m_now == noise_up) {
+				/* Through a band climbing from 200 Hz to 10 kHz. */
+				const double hz = 200.0 * std::pow(50.0, x);
+				const double g = std::tan(M_PI * std::min(hz, 0.45 * m_rate) / m_rate), k = 0.6;
+				const double a1 = 1 / (1 + g * (g + k)), a2 = g * a1, a3 = g * a2;
+				const double shake = 1 - double(param) * (0.5 + 0.5 * std::cos(2 * M_PI * fraction(at_beat * 4)));
+				const double v3 = white() - m_svf[0][1], v1 = a1 * m_svf[0][0] + a2 * v3, v2 = m_svf[0][1] + a2 * m_svf[0][0] + a3 * v3;
+				m_svf[0][0] = 2 * v1 - m_svf[0][0];
+				m_svf[0][1] = 2 * v2 - m_svf[0][1];
+				for (int side = 0; side < 2; ++side) made[side] = in[side] + float(0.5 * std::min(1.0, 2 * x) * shake * k * v1);
+				break;
+			}
+			const bool in_room = m_now == reverb_up || m_now == reverb_down;
+			const bool spirals = m_now == spiral_up || m_now == spiral_down;
+			/* The sound itself, filtered or crushed as far as x says: the
+			 * first quarter of the knob brings it in, the rest sweeps it. */
+			const double in_it = std::min(1.0, 4 * x);
+			double hz = 0;
+			bool high = false, band = false;
+			if (m_now == bpf_echo) hz = 300.0 * std::pow(20.0, x), band = true;
+			else if (m_now == hpf_echo) hz = 20.0 * std::pow(200.0, x), high = true;
+			else if (m_now == lpf_echo) hz = 18000.0 * std::pow(150.0 / 18000.0, x);
+			else if (m_now == echo_up) hz = 20000.0 * std::pow(800.0 / 20000.0, double(param));
+			else if (m_now == reverb_up) hz = 20.0 * std::pow(100.0, double(param) * x), high = true;
+			else if (m_now == reverb_down) hz = 20000.0 * std::pow(400.0 / 20000.0, double(param) * x);
+			float went[2] = { in[0], in[1] };
+			if (hz > 0) {
+				const double g = std::tan(M_PI * std::min(hz, 0.45 * m_rate) / m_rate), k = band ? 0.7 : 1.0;
+				const double a1 = 1 / (1 + g * (g + k)), a2 = g * a1, a3 = g * a2;
+				for (int side = 0; side < 2; ++side) {
+					double &ic1 = m_svf[side][0], &ic2 = m_svf[side][1];
+					const double v3 = in[side] - ic2, v1 = a1 * ic1 + a2 * v3, v2 = ic2 + a2 * ic1 + a3 * v3;
+					ic1 = 2 * v1 - ic1;
+					ic2 = 2 * v2 - ic2;
+					const double through = band ? k * v1 : high ? in[side] - k * v1 - v2 : v2;
+					went[side] = float(in[side] + (through - in[side]) * in_it);
+				}
+			}
+			if (m_now == crush_echo) {
+				const float levels = float(std::pow(2.0, 12 - 10 * x));
+				if (m_crush_count <= 0) {
+					for (int side = 0; side < 2; ++side) m_crush_hold[side] = std::round(in[side] * levels) / levels;
+					m_crush_count = 1 + std::floor(24 * x * x);
+				}
+				--m_crush_count;
+				for (int side = 0; side < 2; ++side) went[side] = float(in[side] + (m_crush_hold[side] - in[side]) * in_it);
+			}
+			/* Its modulation, the level shaken four times a beat. */
+			if (band || m_now == hpf_echo || m_now == lpf_echo || m_now == crush_echo) {
+				const float shake = 1 - param * float(x) * float(0.5 + 0.5 * std::cos(2 * M_PI * fraction(at_beat * 4)));
+				for (float &one : went) one *= shake;
+			}
+			if (in_room) {
+				const float into[2] = { 0.02f * went[0] * m_feed * float(in_it), 0.02f * went[1] * m_feed * float(in_it) };
+				room(into, float(0.75 + 0.22 * x * (0.4 + 0.6 * double(m_feed))), tail);
+				for (int side = 0; side < 2; ++side) {
+					made[side] = went[side] * float(1 - 0.6 * x);
+					tail[side] *= float(0.3 + 0.8 * x);
+				}
+				break;
+			}
+			/* Its echo: of what went through, fed back the more the
+			 * further in; a spiral's drawn together or apart, by x and
+			 * as much as its knob says. */
+			double length = period;
+			if (m_now == spiral_up) length *= 1 - 0.875 * x * (0.25 + 0.75 * param);
+			if (m_now == spiral_down) length *= 1 + x * (0.25 + 0.75 * param);
+			length = std::min(length, double(delay_size - 2));
+			if (m_length <= 0) m_length = length;
+			m_length += (length - m_length) * (spirals ? 4.0 : 12.0) / m_rate;
+			/* Let go, it dies away in a few repeats, not in thirty. */
+			const float back = float(0.4 + 0.35 * x) * (0.6f + 0.4f * m_feed);
+			for (int side = 0; side < 2; ++side) {
+				const float rep = delayed(m_length, side);
+				m_damp[side] += 0.5f * (rep - m_damp[side]);
+				const float into = spirals ? in[side] : went[side];
+				m_delay[size_t(m_delay_at % delay_size) * 2 + size_t(side)] = into * m_feed * float(in_it) + m_damp[side] * back;
+				tail[side] = rep * float(0.25 + 0.5 * x);
+				if (m_now == echo_up) {
+					/* The echo's own highs cut; the sound gives way to it. */
+					made[side] = in[side] * float(std::min(1.0, 2 - 2 * x));
+				} else {
+					made[side] = spirals ? in[side] * float(1 - 0.5 * x) : went[side];
+				}
+			}
+			++m_delay_at;
 			break;
 		}
 		case gate: {
@@ -525,7 +929,17 @@ void snurra_fx::process(float *io, int frames, double beat_frames, double phase)
 		if (on_now) m_held_for += 1;
 
 		/* Into the stream, by the kind's way of being heard. */
-		const bool adds = trailing || m_now == noise || m_now == siren;
+		if (scene(m_now)) {
+			/* A scene's whole sound is made above: the sound as it goes
+			 * into the scene while it is on -- at once itself again when
+			 * it is not -- and what rings of it. */
+			for (int side = 0; side < 2; ++side) {
+				io[2 * i + side] = in[side] + (made[side] - in[side]) * m_feed + tail[side] * m_wet;
+				loudest = std::max(loudest, std::abs(tail[side]));
+			}
+			continue;
+		}
+		const bool adds = trailing || m_now == noise || m_now == siren || m_now == mobius;
 		for (int side = 0; side < 2; ++side) {
 			float &out = io[2 * i + side];
 			/* As a blend of the two, so that wholly in or out is exactly
@@ -538,9 +952,6 @@ void snurra_fx::process(float *io, int frames, double beat_frames, double phase)
 	}
 	/* A tail under hearing for half a second past its gap has ended. */
 	if (trailing) m_quiet = loudest < 1e-4f ? m_quiet + frames : 0;
-	m_own_phase += frames / beat;
-	add_hits(io, frames);
-	bool sounding = false;
-	for (int64_t voice : m_voice) sounding = sounding || voice >= 0;
-	m_active.store(on_now || m_wet > 0 || sounding, std::memory_order_relaxed);
+	m_own_phase = (phase >= 0 ? phase : m_own_phase) + frames / beat;
+	m_active.store(on_now || m_wet > 0, std::memory_order_relaxed);
 }

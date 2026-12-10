@@ -21,9 +21,11 @@ browser listing each tune's BPM and key](doc/screenshot/dj.png)
 
 The DJ player's decks can be laid out as snurra lays them out, as
 Traktor's or Serato DJ's, with the mixer at the side, compact for a
-small screen, or however you draw them in Qt Designer: the built-in
+small screen, for a phone, or however you draw them in Qt Designer: the built-in
 layouts are plain `.ui` files in `layout/`, each part of the view an
-empty widget named after it. One button records all it sends out as you
+empty widget named after it. Each deck and the master has a DJ mixer's
+effects and a remix unit's scenes, rolls, releases and drum pads, on all
+of the sound or its lows, mids or highs alone. One button records all it sends out as you
 play it; a set laid out as a train is rendered to a file faster than it
 plays.
 

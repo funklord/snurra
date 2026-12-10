@@ -1,4 +1,7 @@
 #include "snurra/fx_panel.h"
+
+#include <cmath>
+
 #include "snurra/tile.h"
 
 #include <QComboBox>
@@ -6,6 +9,7 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QSettings>
+#include <QStandardItemModel>
 #include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -39,16 +43,64 @@ QString label_of(snurra_fx::kind_t kind) {
 	case snurra_fx::delay: return QObject::tr("Delay");
 	case snurra_fx::pitch: return QObject::tr("Pitch");
 	case snurra_fx::build: return QObject::tr("Build-up");
+	case snurra_fx::tremolo: return QObject::tr("Tremolo");
+	case snurra_fx::autopan: return QObject::tr("Auto-pan");
+	case snurra_fx::wah: return QObject::tr("Wah");
+	case snurra_fx::vowel: return QObject::tr("Vowel");
+	case snurra_fx::chorus: return QObject::tr("Chorus");
+	case snurra_fx::helix: return QObject::tr("Helix");
+	case snurra_fx::mobius: return QObject::tr("Mobius");
+	case snurra_fx::slicer: return QObject::tr("Slicer");
+	case snurra_fx::shimmer: return QObject::tr("Shimmer");
+	case snurra_fx::noise_gate: return QObject::tr("Noise gate");
+	case snurra_fx::bpf_echo: return QObject::tr("BPF echo");
+	case snurra_fx::echo_up: return QObject::tr("Echo up");
+	case snurra_fx::noise_up: return QObject::tr("Noise up");
+	case snurra_fx::spiral_up: return QObject::tr("Spiral up");
+	case snurra_fx::reverb_up: return QObject::tr("Reverb up");
+	case snurra_fx::hpf_echo: return QObject::tr("HPF echo");
+	case snurra_fx::lpf_echo: return QObject::tr("LPF echo");
+	case snurra_fx::crush_echo: return QObject::tr("Crush echo");
+	case snurra_fx::spiral_down: return QObject::tr("Spiral down");
+	case snurra_fx::reverb_down: return QObject::tr("Reverb down");
 	}
 	return QString();
 }
 
 const QString PADS_KEY = QStringLiteral("decks/effect_pads");
 
+/* A DJM's, and its three quarters and thirds. */
 const QList<QPair<QString, float>> BEATS{ { QStringLiteral("1/16"), 0.0625f }, { QStringLiteral("1/8"), 0.125f },
-	                                  { QStringLiteral("1/4"), 0.25f },    { QStringLiteral("1/2"), 0.5f },
+	                                  { QStringLiteral("1/4"), 0.25f },    { QStringLiteral("1/3"), 1 / 3.0f },
+	                                  { QStringLiteral("1/2"), 0.5f },     { QStringLiteral("3/4"), 0.75f },
 	                                  { QStringLiteral("1"), 1.0f },       { QStringLiteral("2"), 2.0f },
 	                                  { QStringLiteral("4"), 4.0f },       { QStringLiteral("8"), 8.0f } };
+/* The roll pads'. */
+const QList<QPair<QString, float>> ROLLS{ { QStringLiteral("1/16"), 0.0625f }, { QStringLiteral("1/8"), 0.125f }, { QStringLiteral("1/4"), 0.25f },
+	                                  { QStringLiteral("1/2"), 0.5f },     { QStringLiteral("1"), 1.0f } };
+
+/* The effects as they are chosen from, by what they are for: thirty-odd
+ * in a row were a list to read through. */
+struct group_t {
+	const char *name;
+	QList<snurra_fx::kind_t> kinds;
+};
+const QList<group_t> &groups() {
+	static const QList<group_t> all{
+		{ QT_TRANSLATE_NOOP("QObject", "echoes"), { snurra_fx::echo, snurra_fx::delay, snurra_fx::ping_pong, snurra_fx::spiral, snurra_fx::helix } },
+		{ QT_TRANSLATE_NOOP("QObject", "rooms"), { snurra_fx::reverb, snurra_fx::shimmer, snurra_fx::freeze } },
+		{ QT_TRANSLATE_NOOP("QObject", "sweeps"),
+		  { snurra_fx::filter, snurra_fx::flanger, snurra_fx::phaser, snurra_fx::chorus, snurra_fx::wah, snurra_fx::vowel } },
+		{ QT_TRANSLATE_NOOP("QObject", "rhythm"), { snurra_fx::gate, snurra_fx::tremolo, snurra_fx::autopan, snurra_fx::slicer } },
+		{ QT_TRANSLATE_NOOP("QObject", "colour"), { snurra_fx::crush, snurra_fx::drive, snurra_fx::ring, snurra_fx::pitch, snurra_fx::noise_gate } },
+		{ QT_TRANSLATE_NOOP("QObject", "over the track"), { snurra_fx::noise, snurra_fx::siren, snurra_fx::mobius, snurra_fx::build } },
+		{ QT_TRANSLATE_NOOP("QObject", "scenes, up"),
+		  { snurra_fx::bpf_echo, snurra_fx::echo_up, snurra_fx::noise_up, snurra_fx::spiral_up, snurra_fx::reverb_up } },
+		{ QT_TRANSLATE_NOOP("QObject", "scenes, down"),
+		  { snurra_fx::hpf_echo, snurra_fx::lpf_echo, snurra_fx::crush_echo, snurra_fx::spiral_down, snurra_fx::reverb_down } },
+	};
+	return all;
+}
 }
 
 snurra_fx_panel::snurra_fx_panel(QWidget *parent, const QString &title) : QWidget(parent) {
@@ -64,17 +116,20 @@ snurra_fx_panel::snurra_fx_panel(QWidget *parent, const QString &title) : QWidge
 	const int line = fontMetrics().height();
 
 	/* The unit: which, on, how much, its knob, its beats. */
-	m_kind = new QComboBox(this);
+	m_kind = new snurra_choice(this);
 	m_kind->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
 	m_kind->setMinimumContentsLength(4);
 	m_kind->setAccessibleName(tr("Effect"));
 	m_kind->setToolTip(tr("The effect, after the deck's fader as a DJ mixer's beat effects"));
-	for (int k = 1; k < snurra_fx::KINDS; ++k) {
-		const snurra_fx::kind_t kind = snurra_fx::kind_t(k);
-		/* Roll, brake and backspin are the pads' below. */
-		if (snurra_fx::replaces(kind)) continue;
-		m_kind->addItem(label_of(kind), k);
+	for (const group_t &group : groups()) {
+		/* The group's word, over its effects: read, not chosen. */
+		m_kind->addItem(QObject::tr(group.name));
+		QStandardItem *word = static_cast<QStandardItemModel *>(m_kind->model())->item(m_kind->count() - 1);
+		word->setFlags(Qt::NoItemFlags);
+		/* Roll, reverse, brake and backspin are the pads' below. */
+		for (const snurra_fx::kind_t kind : group.kinds) m_kind->addItem(QStringLiteral("  ") + label_of(kind), int(kind));
 	}
+	m_kind->setCurrentIndex(1);
 	m_on = new QToolButton(this);
 	m_on->setText(title.isEmpty() ? tr("FX") : title);
 	m_on->setAccessibleName(tr("Effect on"));
@@ -82,7 +137,7 @@ snurra_fx_panel::snurra_fx_panel(QWidget *parent, const QString &title) : QWidge
 	m_on->setCheckable(true);
 	m_amount = new snurra_knob(this);
 	m_amount->setAccessibleName(tr("Effect amount"));
-	m_amount->setToolTip(tr("How much of the effect: dry to wet, or its level"));
+	m_amount->setToolTip(tr("How much of the effect: dry to wet, or its level; how far into a scene, turned over some bars as it builds"));
 	m_amount->setRange(0, 100);
 	m_amount->setValue(50);
 	m_amount->set_home(50);
@@ -93,13 +148,13 @@ snurra_fx_panel::snurra_fx_panel(QWidget *parent, const QString &title) : QWidge
 	m_param->setValue(50);
 	m_param->set_home(50);
 	for (snurra_knob *knob : { m_amount, m_param }) knob->setFixedSize(line * 2, line * 2);
-	m_beats = new QComboBox(this);
+	m_beats = new snurra_choice(this);
 	m_beats->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
 	m_beats->setMinimumContentsLength(3);
 	m_beats->setAccessibleName(tr("Effect beats"));
 	m_beats->setToolTip(tr("Its time in beats: an echo's, a sweep's, a gate's step"));
 	for (const auto &beats : BEATS) m_beats->addItem(beats.first, beats.second);
-	m_beats->setCurrentIndex(4);   /* a beat */
+	m_beats->setCurrentIndex(m_beats->findText(QStringLiteral("1")));   /* a beat */
 	m_open = new QToolButton(this);
 	m_open->setText(tr("pads"));
 	m_open->setAccessibleName(tr("Effect pads"));
@@ -131,9 +186,9 @@ snurra_fx_panel::snurra_fx_panel(QWidget *parent, const QString &title) : QWidge
 	QLabel *rolls = new QLabel(tr("roll"), m_pads);
 	rolls->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
 	m_roll_row << rolls;
-	for (int b = 0; b <= 4; ++b) {
-		const QString fraction = BEATS[b].first;
-		const float beats = BEATS[b].second;
+	for (const auto &one : ROLLS) {
+		const QString fraction = one.first;
+		const float beats = one.second;
 		QToolButton *roll = pad(fraction, tr("Roll %1").arg(fraction),
 		                        tr("Held, the last %1 of a beat again and again; the track plays on underneath").arg(fraction));
 		connect(roll, &QToolButton::pressed, this, [this, beats] { hold(snurra_fx::roll, beats, true); });
@@ -152,8 +207,31 @@ snurra_fx_panel::snurra_fx_panel(QWidget *parent, const QString &title) : QWidge
 	QToolButton *echo_out = pad(tr("echo"), tr("Echo out"), tr("The last beat echoed as the deck stops, ringing on after it"));
 	connect(echo_out, &QToolButton::clicked, this, [this] { release(snurra_fx::echo); });
 
-	/* An RMX-1000's drum pads, each a hit as it is pressed. */
-	QLabel *drum_word = new QLabel(tr("drum"), m_pads);
+	/* Which parts of the sound the effects work on, the chosen one and
+	 * the pads': an RMX-1000's isolate section, a DJM's "FX frequency". */
+	QLabel *band_word = new QLabel(tr("on"), m_pads);
+	band_word->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+	m_band_row << band_word;
+	const QString parts[3][2] = { { tr("low"), tr("Effects on the lows") }, { tr("mid"), tr("Effects on the mids") }, { tr("high"), tr("Effects on the highs") } };
+	for (int part = 0; part < 3; ++part) {
+		QToolButton *one = new QToolButton(m_pads);
+		one->setText(parts[part][0]);
+		one->setAccessibleName(parts[part][1]);
+		one->setToolTip(tr("%1: off, that part of the sound goes by as it is").arg(parts[part][1]));
+		one->setCheckable(true);
+		one->setChecked(true);
+		one->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+		one->setMinimumWidth(1);
+		connect(one, &QToolButton::toggled, this, &snurra_fx_panel::apply);
+		m_bands[part] = one;
+		m_band_row << one;
+	}
+
+	/* An RMX-1000's X-pad: each a hit as it is pressed, and again at the
+	 * step chosen while it is held; with the loop on, they go round. */
+	m_drums = new QWidget(m_pads);
+	m_drums->setMinimumWidth(1);
+	QLabel *drum_word = new QLabel(tr("drum"), m_drums);
 	drum_word->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
 	m_drum_row << drum_word;
 	const QList<QPair<snurra_fx::hit_t, QString>> hits{ { snurra_fx::kick, tr("Kick") },
@@ -161,18 +239,74 @@ snurra_fx_panel::snurra_fx_panel(QWidget *parent, const QString &title) : QWidge
 		                                            { snurra_fx::clap, tr("Clap") },
 		                                            { snurra_fx::hat, tr("Hat") } };
 	for (const auto &one : hits) {
-		QToolButton *drum = new QToolButton(m_pads);
+		QToolButton *drum = new QToolButton(m_drums);
 		drum->setText(one.second.toLower());
 		drum->setAccessibleName(one.second);
-		drum->setToolTip(tr("A %1, as a drum machine's pad").arg(one.second.toLower()));
+		drum->setToolTip(tr("A %1, as a drum machine's pad; held, again and again at the step chosen").arg(one.second.toLower()));
 		drum->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
 		drum->setMinimumWidth(1);
 		const snurra_fx::hit_t sound = one.first;
 		connect(drum, &QToolButton::pressed, this, [this, sound] {
-			if (m_unit) m_unit(1).hit(sound);
+			if (!m_unit) return;
+			snurra_fx &unit = m_unit(1);
+			if (m_drum_mute->isChecked()) {
+				unit.mute(sound, !unit.muted(sound));
+				show_mutes();
+				return;
+			}
+			apply_drums();
+			if (m_drum_rate->currentData().toFloat() > 0) unit.hold_hit(sound, true);
+			else unit.hit(sound);
 		});
+		connect(drum, &QToolButton::released, this, [this, sound] {
+			if (m_unit && m_made && m_made()) m_unit(1).hold_hit(sound, false);
+		});
+		m_drum_pads[sound] = drum;
 		m_drum_row << drum;
 	}
+	m_drum_rate = new snurra_choice(m_drums);
+	m_drum_rate->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+	m_drum_rate->setMinimumContentsLength(4);
+	m_drum_rate->setAccessibleName(tr("Drum repeat"));
+	m_drum_rate->setToolTip(tr("How often a held drum pad strikes: once, or each so much of a beat"));
+	m_drum_rate->addItem(tr("once"), 0.0f);
+	for (auto one = ROLLS.crbegin(); one != ROLLS.crend(); ++one) m_drum_rate->addItem(one->first, one->second);
+	m_drum_loop = new QToolButton(m_drums);
+	m_drum_loop->setText(tr("loop"));
+	m_drum_loop->setAccessibleName(tr("Drum loop"));
+	m_drum_loop->setToolTip(tr("On, what is struck goes round every four beats, each pass over the last; off, it stops and is gone"));
+	m_drum_loop->setCheckable(true);
+	connect(m_drum_loop, &QToolButton::toggled, this, [this](bool on) {
+		if (!m_unit || (!on && !(m_made && m_made()))) return;
+		apply_drums();
+		m_unit(1).set_loop(on);
+		if (!on) m_drum_mute->setChecked(false);
+		show_mutes();
+	});
+	m_drum_mute = new QToolButton(m_drums);
+	m_drum_mute->setText(tr("mute"));
+	m_drum_mute->setAccessibleName(tr("Drum mute"));
+	m_drum_mute->setToolTip(tr("While on, a drum pad silences its sound in the loop, or brings it back, and strikes nothing"));
+	m_drum_mute->setCheckable(true);
+	for (QToolButton *one : { m_drum_loop, m_drum_mute }) {
+		one->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+		one->setMinimumWidth(1);
+	}
+	auto dial = [this](const QString &name, const QString &tip, int low, int high, int home) {
+		snurra_knob *one = new snurra_knob(m_drums);
+		one->setAccessibleName(name);
+		one->setToolTip(tip);
+		one->setRange(low, high);
+		one->setValue(home);
+		one->set_home(home);
+		connect(one, &QDial::valueChanged, this, [this] {
+			if (m_unit && m_made && m_made()) apply_drums();
+		});
+		return one;
+	};
+	m_drum_level = dial(tr("Drum level"), tr("How loud the drums are"), 0, 100, 70);
+	m_drum_pitch = dial(tr("Drum pitch"), tr("The drums' pitch, an octave either way"), -12, 12, 0);
+	m_drum_row << m_drum_rate << m_drum_loop << m_drum_mute << m_drum_level << m_drum_pitch;
 	arrange();
 
 	m_release_end = new QTimer(this);
@@ -210,7 +344,7 @@ void snurra_fx_panel::arrange() {
 	pads->setContentsMargins(0, 0, 0, 0);
 	pads->setSpacing(2);
 	int row = 0;
-	for (const QList<QWidget *> &line : { m_roll_row, m_drum_row }) {
+	for (const QList<QWidget *> &line : { m_roll_row, m_band_row }) {
 		if (!m_touch) {
 			QHBoxLayout *one = new QHBoxLayout;
 			one->setSpacing(2);
@@ -219,30 +353,86 @@ void snurra_fx_panel::arrange() {
 			continue;
 		}
 		/* The row's own word left out: the pads say it. */
-		const int across = m_wide ? 10 : 5;
-		for (int i = 1; i < line.size(); ++i) pads->addWidget(line[i], row + (i - 1) / across, (i - 1) % across);
-		row += (int(line.size()) - 2) / across + 1;
-		for (int i = 0; i < across; ++i) pads->setColumnStretch(i, 1);
+		const int across = line == m_band_row ? 3 : m_wide ? 10 : 5;
+		QGridLayout *grid = new QGridLayout;
+		grid->setSpacing(2);
+		for (int i = 1; i < line.size(); ++i) grid->addWidget(line[i], (i - 1) / across, (i - 1) % across);
+		for (int i = 0; i < across; ++i) grid->setColumnStretch(i, 1);
+		pads->addLayout(grid, row++, 0);
 	}
-	const int high = m_touch ? snurra_tile::TOUCH : 0;
-	for (const QList<QWidget *> &line : { m_unit_row, m_roll_row, m_drum_row })
+	if (!m_lent) pads->addWidget(m_drums, row, 0);
+	/* The drums: a row, or on half a phone the pads, what they do, and
+	 * the two knobs. */
+	delete m_drums->layout();
+	QGridLayout *drums = new QGridLayout(m_drums);
+	drums->setContentsMargins(0, 0, 0, 0);
+	drums->setSpacing(2);
+	const bool stacked = m_touch && !m_wide;
+	for (int i = m_touch ? 1 : 0; i < m_drum_row.size(); ++i) {
+		const int at = m_touch ? i - 1 : i;
+		if (!stacked) drums->addWidget(m_drum_row[i], 0, at);
+		else if (at < 4) drums->addWidget(m_drum_row[i], 0, at);
+		else if (at == 4) drums->addWidget(m_drum_row[i], 1, 0, 1, 2);
+		else if (at < 7) drums->addWidget(m_drum_row[i], 1, at - 3);
+		else drums->addWidget(m_drum_row[i], 2, (at - 7) * 2, 1, 2, Qt::AlignHCenter);
+	}
+	if (m_touch)
+		for (int i = 0; i < drums->columnCount(); ++i) drums->setColumnStretch(i, 1);
+	/* All of it under two decks in a phone on its side: a little less. */
+	const int high = !m_touch ? 0 : m_wide ? snurra_tile::TOUCH * 6 / 7 : snurra_tile::TOUCH;
+	for (const QList<QWidget *> &line : { m_unit_row, m_roll_row, m_band_row, m_drum_row })
 		for (QWidget *one : line) {
 			if (qobject_cast<QToolButton *>(one) || qobject_cast<QComboBox *>(one)) one->setMinimumHeight(high);
 			if (line != m_unit_row && qobject_cast<QToolButton *>(one))
 				one->setSizePolicy(m_touch ? QSizePolicy::Ignored : QSizePolicy::Preferred, QSizePolicy::Fixed);
-			/* Five to half a phone, ten to it on its side: words a little smaller,
-			 * or they are cut ("s...e"). */
+			/* Five to half a phone, ten to it on its side: words a little
+			 * smaller, or they are cut ("s...e"). */
 			if (line != m_unit_row) {
 				QFont words = font();
-				if (m_touch) words.setPointSizeF(words.pointSizeF() * 0.82);
+				if (m_touch) words.setPointSizeF(words.pointSizeF() * (m_wide ? 0.76 : 0.82));
 				one->setFont(words);
 			}
 		}
-	const int knob = m_touch ? snurra_tile::TOUCH : fontMetrics().height() * 2;
-	for (snurra_knob *one : { m_amount, m_param }) one->setFixedSize(knob, knob);
-	for (const QList<QWidget *> &line : { m_roll_row, m_drum_row })
+	for (snurra_choice *one : { m_kind, m_beats, m_drum_rate }) one->set_touch(m_touch);
+	show_mutes();
+	const int knob = m_touch ? high : fontMetrics().height() * 2;
+	/* Their names on them for a finger, which no tooltip answers. */
+	m_amount->set_caption(m_touch ? tr("mix") : QString());
+	m_param->set_caption(m_touch ? tr("tone") : QString());
+	m_drum_level->set_caption(m_touch ? tr("vol") : QString());
+	m_drum_pitch->set_caption(m_touch ? tr("pitch") : QString());
+	for (snurra_knob *one : { m_amount, m_param, m_drum_level, m_drum_pitch }) one->setFixedSize(knob, knob);
+	for (const QList<QWidget *> &line : { m_roll_row, m_band_row, m_drum_row })
 		if (!line.isEmpty()) line.first()->setVisible(!m_touch);
 	m_open->setVisible(!m_touch);
+}
+
+void snurra_fx_panel::lend_drums(QBoxLayout *to) {
+	if (to == nullptr && !m_lent) return;
+	m_lent = to != nullptr;
+	if (to) to->addWidget(m_drums);
+	else m_drums->setParent(m_pads);
+	m_drums->show();
+	arrange();
+}
+
+/* What is set of the drums, onto the pads' unit. */
+void snurra_fx_panel::apply_drums() {
+	snurra_fx &unit = m_unit(1);
+	unit.set_hit_level(float(m_drum_level->value()) / 70.0f);
+	unit.set_hit_pitch(float(std::pow(2.0, m_drum_pitch->value() / 12.0)));
+	const float every = m_drum_rate->currentData().toFloat();
+	if (every > 0) unit.set_hold_beats(every);
+}
+
+/* A sound muted in the loop, its pad's word struck through. */
+void snurra_fx_panel::show_mutes() {
+	const bool made = m_unit && m_made && m_made();
+	for (int sound = 0; sound < snurra_fx::HITS; ++sound) {
+		QFont words = m_drum_pads[sound]->font();
+		words.setStrikeOut(made && m_unit(1).muted(snurra_fx::hit_t(sound)));
+		m_drum_pads[sound]->setFont(words);
+	}
 }
 
 void snurra_fx_panel::set_touch(bool touch, bool wide) {
@@ -277,10 +467,30 @@ void snurra_fx_panel::bind(snurra_deck *deck) {
 void snurra_fx_panel::bind(std::function<snurra_fx &(int unit)> unit, std::function<bool()> made) {
 	m_release_end->stop();
 	m_release_end->disconnect();
+	/* The drums' loop goes round on, whatever the deck takes next: off
+	 * the unit that goes, and onto the one that comes. */
+	if (m_unit && m_made && m_made() && m_unit(1).loop()) {
+		snurra_fx &old = m_unit(1);
+		for (int sound = 0; sound < snurra_fx::HITS; ++sound) {
+			m_kept_steps[sound] = old.steps(snurra_fx::hit_t(sound));
+			m_kept_mutes[sound] = old.muted(snurra_fx::hit_t(sound));
+		}
+		old.set_loop(false);
+	}
 	m_unit = std::move(unit);
 	m_made = std::move(made);
 	++m_binding;
 	apply();
+	if (m_unit && m_drum_loop->isChecked()) {
+		apply_drums();
+		snurra_fx &now = m_unit(1);
+		now.set_loop(true);
+		for (int sound = 0; sound < snurra_fx::HITS; ++sound) {
+			now.set_steps(snurra_fx::hit_t(sound), m_kept_steps[sound]);
+			now.mute(snurra_fx::hit_t(sound), m_kept_mutes[sound]);
+		}
+	}
+	show_mutes();
 }
 
 /* What is set, onto the deck's first unit -- made only once an effect is
@@ -292,6 +502,10 @@ void snurra_fx_panel::apply() {
 	fx.set_amount(float(m_amount->value()) / 100.0f);
 	fx.set_param(float(m_param->value()) / 100.0f);
 	fx.set_beats(m_beats->currentData().toFloat());
+	unsigned bands = 0;
+	for (int part = 0; part < 3; ++part) bands |= m_bands[part]->isChecked() ? 1u << part : 0u;
+	fx.set_bands(bands);
+	m_unit(1).set_bands(bands);
 	fx.set_on(m_on->isChecked());
 }
 
@@ -299,6 +513,7 @@ void snurra_fx_panel::hold(snurra_fx::kind_t kind, float beats, bool on) {
 	if (!m_unit) return;
 	m_release_end->stop();
 	snurra_fx &pads = m_unit(1);
+	apply();
 	if (on) {
 		pads.set_kind(kind);
 		pads.set_beats(beats);
@@ -317,6 +532,7 @@ void snurra_fx_panel::release(snurra_fx::kind_t kind) {
 	if (!m_unit) return;
 	const float beats = kind == snurra_fx::brake ? 2.0f : 1.0f;
 	snurra_fx &pads = m_unit(1);
+	apply();   /* the parts of the sound it is on */
 	pads.set_kind(kind);
 	pads.set_beats(beats);
 	pads.set_amount(1);

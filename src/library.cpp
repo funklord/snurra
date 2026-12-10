@@ -768,7 +768,9 @@ void snurra_library_folders::show_folder(const QString &folder) {
 }
 
 void snurra_library::set_touch(bool touch) {
-	m_view->setStyleSheet(touch ? QStringLiteral("QTreeView::item { height: %1px; }").arg(snurra_tile::TOUCH * 5 / 6) : QString());
+	m_view->setStyleSheet(touch ? QStringLiteral("QTreeView::item { height: %1px; }"
+	                                                    /* Said, since a row with a style of its own has lost it. */
+	                                                    "QTreeView::item:selected { color: palette(highlighted-text); background: palette(highlight); }").arg(snurra_tile::TOUCH * 5 / 6) : QString());
 	for (QPushButton *one : findChildren<QPushButton *>()) one->setMinimumHeight(touch ? snurra_tile::TOUCH * 5 / 6 : 0);
 	m_search->setMinimumHeight(touch ? snurra_tile::TOUCH * 5 / 6 : 0);
 }

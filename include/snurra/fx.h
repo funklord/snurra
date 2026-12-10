@@ -3,6 +3,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 /*
@@ -42,7 +43,43 @@
  *                 far, the middle none), the time kept
  *   build         a build-up: the lows swept away and noise swelling in
  *                 over four times the beats, then held (param: resonance)
- * And, apart from the kind, a drum machine's four hits (hit()).
+ *   tremolo       the level up and down (param: from round to square)
+ *   autopan       from side to side (param: how far)
+ *   wah           a resonant peak that opens with the sound's own level
+ *                 (param: how readily)
+ *   vowel         three peaks moving through a, e, i, o, u (param: how
+ *                 sharp)
+ *   chorus        two detuned copies close behind (param: how deep)
+ *   helix         an echo whose repeats fall, a spiral the other way
+ *   mobius        a tone rising without end, or falling (param: which way
+ *                 and how fast)
+ *   slicer        the last four steps played in another order (param:
+ *                 which of eight)
+ *   shimmer       a reverb whose tail climbs by octaves (param: its size)
+ *   noise_gate    only what is louder than the knob says is let through
+ *
+ * And an RMX-1000's ten scenes, as its manual has them: the amount is the
+ * scene's one large knob, none of it the sound untouched and all of it
+ * the scene whole, so a hand turned over some bars is a build-up or a
+ * break-down; the beats are its echo's, the param its second knob.
+ *   bpf_echo      through a band pass climbing (param: modulation)
+ *   echo_up       from the sound to its echo (param: the echo's highs cut)
+ *   noise_up      noise through a filter climbing (param: modulation)
+ *   spiral_up     repeats closing up and rising (param: how much rises)
+ *   reverb_up     into a room (param: its lows cut)
+ *   hpf_echo      the lows swept away (param: modulation)
+ *   lpf_echo      the highs swept away (param: modulation)
+ *   crush_echo    crushed away (param: modulation)
+ *   spiral_down   repeats drawing out and falling (param: how much falls)
+ *   reverb_down   into a room (param: its highs cut)
+ *
+ * Any of them on a part of the sound alone, its lows, mids or highs
+ * (set_bands): an RMX-1000's isolate section, a roll of the highs over
+ * the bass as it was, a DJM-900NXS2's "FX frequency".
+ *
+ * And, apart from the kind, a drum machine: four hits (hit()), repeated
+ * while held at a step of the beat, and recorded over one another into a
+ * loop of four beats, its X-pad's overdub.
  *
  * Any thread may ask; process() is the audio callback's alone and never
  * allocates. Times are in beats: `beats` from 1/16 to 8, a beat as long
@@ -53,8 +90,12 @@ struct snurra_fx_settings;
 class snurra_fx {
 public:
 	enum kind_t { none, echo, ping_pong, reverb, flanger, phaser, filter, gate, roll, crush, ring, drive, brake, backspin, noise, siren, spiral,
-		      reverse, freeze, delay, pitch, build };
-	static constexpr int KINDS = build + 1;
+		      reverse, freeze, delay, pitch, build,
+		      tremolo, autopan, wah, vowel, chorus, helix, mobius, slicer, shimmer, noise_gate,
+		      bpf_echo, echo_up, noise_up, spiral_up, reverb_up, hpf_echo, lpf_echo, crush_echo, spiral_down, reverb_down };
+	static constexpr int KINDS = reverb_down + 1;
+	/* One of the RMX-1000's scenes: its amount is how far into it. */
+	static bool scene(kind_t kind) { return kind >= bpf_echo; }
 	/* Its word, for a setting or a controller's name: "echo", ... */
 	static const char *word(kind_t kind);
 	static kind_t kind_named(const char *word);
@@ -68,6 +109,7 @@ public:
 	/* `seconds`: the longest stretch it keeps, for an echo's beat and a
 	 * roll's: four seconds is a bar at 60 BPM. */
 	explicit snurra_fx(int rate, double seconds = 4);
+	~snurra_fx();
 
 	/* ---- any thread ---- */
 	void set_kind(kind_t kind) { m_kind.store(kind, std::memory_order_relaxed); }
@@ -80,6 +122,11 @@ public:
 	float amount() const { return m_amount.load(std::memory_order_relaxed); }
 	void set_beats(float beats) { m_beats.store(beats < 0.0625f ? 0.0625f : beats > 8 ? 8 : beats, std::memory_order_relaxed); }
 	float beats() const { return m_beats.load(std::memory_order_relaxed); }
+	/* Which parts of the sound it works on, a bit each, split as the decks'
+	 * EQ is; all of them, the sound is not split at all. */
+	enum { LOW = 1, MID = 2, HIGH = 4, ALL = 7 };
+	void set_bands(unsigned bands) { m_bands.store(bands & ALL, std::memory_order_relaxed); }
+	unsigned bands() const { return m_bands.load(std::memory_order_relaxed); }
 	/* Each effect's own knob, 0 to 1 (above). */
 	void set_param(float param) { m_param.store(param < 0 ? 0 : param > 1 ? 1 : param, std::memory_order_relaxed); }
 	float param() const { return m_param.load(std::memory_order_relaxed); }
@@ -93,6 +140,34 @@ public:
 	enum hit_t { kick, snare, clap, hat };
 	static constexpr int HITS = hat + 1;
 	void hit(hit_t sound) { m_hits.fetch_or(1u << sound, std::memory_order_relaxed); }
+	/* The same held: heard at once, then on each `beats` of the beat until
+	 * let go. */
+	void hold_hit(hit_t sound, bool on) {
+		if (on) m_holds.fetch_or(1u << sound, std::memory_order_relaxed);
+		else m_holds.fetch_and(~(1u << sound), std::memory_order_relaxed);
+	}
+	void set_hold_beats(float beats) { m_hold_beats.store(beats < 0.0625f ? 0.0625f : beats, std::memory_order_relaxed); }
+	/*
+	 * The loop, LOOP_BEATS long: on, each hit goes into it at the nearest
+	 * eighth of a beat and comes round again, over those before it; off,
+	 * it stops and is empty, as an RMX-1000's overdub pressed again. A
+	 * sound muted is in it still and not heard; erased, it is gone.
+	 */
+	static constexpr int LOOP_BEATS = 4, LOOP_STEPS = 32;
+	void set_loop(bool on);
+	bool loop() const { return m_loop.load(std::memory_order_relaxed); }
+	void mute(hit_t sound, bool on) {
+		if (on) m_mutes.fetch_or(1u << sound, std::memory_order_relaxed);
+		else m_mutes.fetch_and(~(1u << sound), std::memory_order_relaxed);
+	}
+	bool muted(hit_t sound) const { return m_mutes.load(std::memory_order_relaxed) >> sound & 1; }
+	void erase(hit_t sound) { m_steps[sound].store(0, std::memory_order_relaxed); }
+	/* The loop as it is, for a unit taking over from another. */
+	void set_steps(hit_t sound, uint32_t steps) { m_steps[sound].store(steps, std::memory_order_relaxed); }
+	uint32_t steps(hit_t sound) const { return m_steps[sound].load(std::memory_order_relaxed); }
+	/* How loud the hits are, 1 as made, and their pitch, 1 as made. */
+	void set_hit_level(float level) { m_hit_level.store(level < 0 ? 0 : level, std::memory_order_relaxed); }
+	void set_hit_pitch(float pitch) { m_hit_pitch.store(pitch < 0.25f ? 0.25f : pitch > 4 ? 4 : pitch, std::memory_order_relaxed); }
 
 	/* Whether anything is heard of it -- on, or ringing on: a deck asks,
 	 * to know whether to run it at all. */
@@ -169,7 +244,33 @@ private:
 	int64_t m_voice[HITS] = { -1, -1, -1, -1 };
 	float m_voice_phase[HITS] = {};
 	float m_voice_state[HITS][2] = {};
-	void add_hits(float *io, int frames);
+	std::atomic<unsigned> m_holds{ 0 }, m_mutes{ 0 };
+	std::atomic<float> m_hold_beats{ 0.25f }, m_hit_level{ 1 }, m_hit_pitch{ 1 };
+	std::atomic<bool> m_loop{ false };
+	std::atomic<uint32_t> m_steps[HITS] = {};
+	std::atomic<unsigned> m_bands{ ALL };
+	/* The beats gone by, whole ones too -- the grid's phase says only
+	 * where in one it is -- which the loop's four are counted on. */
+	double m_beats_gone = 0;
+	unsigned m_was_held = 0;
+	int64_t m_skip_step[HITS] = { -1, -1, -1, -1 };   /* recorded ahead of itself: heard already */
+	double m_last_step = -1;   /* the last step gone through */
+	void add_hits(float *io, int frames, double from, double beat);
+	void voice(int hit, float *io, int from, int to);
+	/* The effect itself, on what it is given. */
+	void work(float *io, int frames, double beat_frames, double phase);
+	/* The parts it does not work on, kept apart (set_bands). */
+	struct split_t;
+	std::unique_ptr<split_t> m_split;
+	/* The wah's and the gate's: how loud it is, followed. */
+	float m_level_now = 0, m_open = 0;
+	double m_peaks[3][2][2] = {};   /* the vowel's: three peaks, a side, two states */
+	double m_scene = 0;             /* how far into the scene, gliding */
+	double m_length = 0;            /* a scene's echo's length, gliding */
+	double m_window = 0;            /* the slicer's: where its four steps began, in frames written */
+	double m_turns[8] = {};         /* the mobius's eight octaves */
+	void room(const float into[2], float size, float made[2]);
+	float delayed(double length, int side) const;
 	void engage(kind_t kind);
 	void rest();
 	float input_at(double frame, int side) const;
@@ -183,6 +284,7 @@ struct snurra_fx_settings {
 	float amount = 0.5f;
 	float beats = 1;
 	float param = 0.5f;
+	unsigned bands = snurra_fx::ALL;
 	bool heard() const { return on && kind != snurra_fx::none; }
 };
 

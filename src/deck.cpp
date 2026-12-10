@@ -654,6 +654,7 @@ bool snurra_deck::ring_out() {
 		if (!unit) continue;
 		rings = rings || (unit->active() && snurra_fx::trails(unit->kind()));
 		unit->set_on(false);
+		unit->set_loop(false);
 	}
 	return rings;
 }
@@ -692,7 +693,7 @@ void snurra_deck::render_add(float *out, int frames, int64_t present_us) {
 	const double period = m_beat_period.load(std::memory_order_relaxed);
 	const double beat = period > 0 ? period / std::max(0.25, double(m_tempo.load(std::memory_order_relaxed))) : 0;
 	double phase = -1;
-	if (period > 0 && !m_scratching) {
+	if (period > 0 && !m_scratching && m_published_advanced.load(std::memory_order_relaxed) > 0) {
 		phase = (double(m_published_frame.load(std::memory_order_relaxed)) - m_beat_first.load(std::memory_order_relaxed)) / period;
 		if (phase < 0) phase += std::ceil(-phase);
 	}

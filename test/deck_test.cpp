@@ -157,6 +157,9 @@ private slots:
 	void a_waveforms_bands_hear_low_mid_and_high();
 	void the_effects_do_what_they_say();
 	void a_decks_echo_rings_on_after_it_stops();
+	void the_units_and_the_scenes_do_what_they_say();
+	void an_effect_works_on_the_part_of_the_sound_it_is_asked_for();
+	void drums_repeat_while_held_and_go_round_in_a_loop();
 	void a_waveform_closed_while_reading_stops_at_once();
 	void a_waveform_from_bytes_fills_as_far_as_they_are_here();
 
@@ -1561,6 +1564,337 @@ void deck_test::a_decks_echo_rings_on_after_it_stops() {
 		QVERIFY2(heard[way] < 1e-4f, qPrintable(QStringLiteral("way %1 without: %2").arg(way).arg(heard[way])));
 		QVERIFY2(heard[way + 1] > 0.1f, qPrintable(QStringLiteral("way %1 with the echo: %2").arg(way).arg(heard[way + 1])));
 	}
+}
+
+/*
+ * The rest of what DJ mixers and programs have, and an RMX-1000's scenes
+ * (fx.h; the holder, 2026-12-10: "all the standard ones and RMX-1000
+ * style features"), each by what it does to a signal made for it.
+ */
+void deck_test::the_units_and_the_scenes_do_what_they_say() {
+	constexpr int R = 48000;
+	constexpr double BEAT = 24000;
+	auto run = [](snurra_fx &fx, std::vector<float> in, const std::function<void(int frame)> &at = {}) {
+		for (int from = 0; from < int(in.size() / 2); from += 256) {
+			if (at) at(from);
+			const int n = std::min(256, int(in.size() / 2) - from);
+			fx.process(in.data() + 2 * from, n, BEAT, from / BEAT);
+		}
+		return in;
+	};
+	auto tone = [](int frames, double hz, float level, int until = INT_MAX) {
+		std::vector<float> made(size_t(2 * frames));
+		for (int i = 0; i < frames && i < until; ++i) made[size_t(2 * i)] = made[size_t(2 * i + 1)] = level * float(std::sin(2 * M_PI * hz * i / R));
+		return made;
+	};
+	auto crossings = [](const std::vector<float> &v, int from, int to) {
+		int n = 0;
+		for (int i = from + 1; i < to; ++i) n += (v[size_t(2 * i - 2)] < 0) != (v[size_t(2 * i)] < 0);
+		return n;
+	};
+	/* How much of `hz` is in a side over [from, to). */
+	auto part = [](const std::vector<float> &v, double hz, int from, int to, int side = 0) {
+		double re = 0, im = 0;
+		for (int i = from; i < to; ++i) {
+			re += v[size_t(2 * i + side)] * std::cos(2 * M_PI * hz * i / R);
+			im += v[size_t(2 * i + side)] * std::sin(2 * M_PI * hz * i / R);
+		}
+		return 2 * std::hypot(re, im) / (to - from);
+	};
+	auto unit = [](snurra_fx &fx, snurra_fx::kind_t kind, float amount, float beats, float param) {
+		fx.set_kind(kind);
+		fx.set_amount(amount);
+		fx.set_beats(beats);
+		fx.set_param(param);
+		fx.set_on(true);
+	};
+	{
+		/* Tremolo, a beat long: whole at its quarter, gone at three. */
+		snurra_fx fx(R);
+		unit(fx, snurra_fx::tremolo, 1, 1, 0);
+		const std::vector<float> out = run(fx, tone(3 * R, 1000, 0.5f));
+		const double up = part(out, 1000, 48000 + 5800, 48000 + 6200), down = part(out, 1000, 48000 + 17800, 48000 + 18200);
+		QVERIFY2(std::abs(up - 0.5) < 0.02 && down < 0.02, qPrintable(QStringLiteral("tremolo %1, %2").arg(up).arg(down)));
+	}
+	{
+		/* Auto-pan, all the way: to one side, then the other, as loud. */
+		snurra_fx fx(R);
+		unit(fx, snurra_fx::autopan, 1, 1, 1);
+		const std::vector<float> out = run(fx, tone(3 * R, 1000, 0.5f));
+		const double l1 = part(out, 1000, 53800, 54200), r1 = part(out, 1000, 53800, 54200, 1);
+		const double l2 = part(out, 1000, 65800, 66200), r2 = part(out, 1000, 65800, 66200, 1);
+		QVERIFY2(l1 < 0.02 && r1 > 0.6 && l2 > 0.6 && r2 < 0.02, qPrintable(QStringLiteral("pan %1 %2, %3 %4").arg(l1).arg(r1).arg(l2).arg(r2)));
+	}
+	{
+		/* Slicer, backwards: a ramp's steps of a beat's quarter come four
+		 * to one, the last first -- frames of the window before where
+		 * the step has not been heard yet. */
+		snurra_fx fx(R);
+		unit(fx, snurra_fx::slicer, 1, 0.25f, 0.3f);
+		std::vector<float> ramp(2 * 60000);
+		for (int i = 0; i < 60000; ++i) ramp[size_t(2 * i)] = ramp[size_t(2 * i + 1)] = float(i) / 100000;
+		const std::vector<float> out = run(fx, ramp);
+		const int at = 24000;   /* the second window: steps of 6000 */
+		const int expect[4] = { at + 3 * 6000 - 24000, at + 2 * 6000 - 24000, at + 1 * 6000, at };
+		for (int step = 0; step < 4; ++step) {
+			const int frame = at + step * 6000 + 3000;
+			const double heard = out[size_t(2 * frame)] * 100000.0;
+			QVERIFY2(std::abs(heard - (expect[step] + 3000)) < 3, qPrintable(QStringLiteral("step %1: frame %2, meant %3").arg(step).arg(heard).arg(expect[step] + 3000)));
+		}
+	}
+	{
+		/* Helix: what comes round is lower each time; a scene's spiral up,
+		 * turned as it rings, higher, and down lower. */
+		snurra_fx fx(R);
+		unit(fx, snurra_fx::helix, 1, 1, 0.8f);
+		std::vector<float> out = run(fx, tone(4 * R, 1000, 0.5f, 20000));
+		const double heard = crossings(out, 30000, 40000) / 2.0 / 10000 * R;
+		QVERIFY2(heard < 960 && heard > 700, qPrintable(QStringLiteral("helix %1 Hz").arg(heard)));
+		for (const auto &[kind, up] : { std::pair{ snurra_fx::spiral_up, true }, { snurra_fx::spiral_down, false } }) {
+			snurra_fx spiral(R);
+			unit(spiral, kind, 0.5f, 0.5f, 1);
+			out = run(spiral, tone(2 * R, 1000, 0.5f), [&spiral](int frame) { spiral.set_amount(std::min(1.0f, 0.5f + 0.5f * float(frame) / R)); });
+			const double moved = part(out, 1000, R / 2, R), all = std::sqrt(2.0) * [&out] {
+				double sum = 0;
+				for (int i = R / 2; i < R; ++i) sum += double(out[size_t(2 * i)]) * out[size_t(2 * i)];
+				return std::sqrt(sum / (R / 2));
+			}();
+			double above = 0, below = 0;
+			for (double hz = 1020; hz < 1500; hz += 4) above = std::max(above, part(out, hz, R / 2, R));
+			for (double hz = 980; hz > 500; hz -= 4) below = std::max(below, part(out, hz, R / 2, R));
+			QVERIFY2(all > moved && (up ? above > 2 * below : below > 2 * above),
+			         qPrintable(QStringLiteral("%1: above %2, below %3").arg(QLatin1String(snurra_fx::word(kind))).arg(above).arg(below)));
+		}
+	}
+	{
+		/* Mobius: a tone with no seam where its octaves hand over. */
+		snurra_fx fx(R);
+		unit(fx, snurra_fx::mobius, 1, 0.25f, 1);
+		const std::vector<float> out = run(fx, std::vector<float>(size_t(2 * 4 * R), 0.0f));
+		double bend = 0, power = 0;
+		for (int i = R / 10; i < 4 * R; ++i) {
+			bend = std::max(bend, std::abs(double(out[size_t(2 * i)]) - 2 * out[size_t(2 * i - 2)] + out[size_t(2 * i - 4)]));
+			power += double(out[size_t(2 * i)]) * out[size_t(2 * i)];
+		}
+		QVERIFY2(power / (4 * R) > 1e-3 && bend < 0.06, qPrintable(QStringLiteral("power %1, sharpest bend %2").arg(power / (4 * R)).arg(bend)));
+	}
+	{
+		/* Shimmer: a tail an octave above what went in, which a reverb's
+		 * has nothing of. */
+		double octave[2] = {};
+		for (int which = 0; which < 2; ++which) {
+			snurra_fx fx(R);
+			unit(fx, which ? snurra_fx::shimmer : snurra_fx::reverb, 1, 1, 0.5f);
+			const std::vector<float> out = run(fx, tone(2 * R, 500, 0.5f, R / 2));
+			for (double hz = 960; hz < 1040; hz += 2) octave[which] = std::max(octave[which], part(out, hz, R * 6 / 10, R));
+		}
+		QVERIFY2(octave[1] > 10 * octave[0] && octave[1] > 1e-3, qPrintable(QStringLiteral("octave: reverb %1, shimmer %2").arg(octave[0]).arg(octave[1])));
+	}
+	{
+		/* Noise gate at its middle, some -32 dB: a loud tone by, a quiet
+		 * one not. */
+		snurra_fx fx(R);
+		unit(fx, snurra_fx::noise_gate, 1, 1, 0.5f);
+		std::vector<float> in = tone(2 * R, 500, 0.5f);
+		for (int i = R; i < 2 * R; ++i) in[size_t(2 * i)] = in[size_t(2 * i + 1)] *= 0.01f;
+		const std::vector<float> out = run(fx, in);
+		const double loud = part(out, 500, R / 2, R), quiet = part(out, 500, R * 3 / 2, 2 * R);
+		QVERIFY2(loud > 0.49 && quiet < 1e-4, qPrintable(QStringLiteral("gate %1, %2").arg(loud).arg(quiet)));
+	}
+	/* Wah, vowel, chorus: another sound, and none running away. */
+	for (const snurra_fx::kind_t kind : { snurra_fx::wah, snurra_fx::vowel, snurra_fx::chorus }) {
+		snurra_fx fx(R);
+		unit(fx, kind, 1, 2, 0.5f);
+		std::vector<float> in(size_t(2 * 2 * R));
+		for (int i = 0; i < 2 * R; ++i) in[size_t(2 * i)] = in[size_t(2 * i + 1)] = float(i % 400) / 400 - 0.5f;
+		const std::vector<float> out = run(fx, in);
+		double differ = 0, most = 0, power = 0;
+		for (size_t i = size_t(R); i < out.size(); ++i) {
+			differ += std::abs(out[i] - in[i]);
+			most = std::max(most, double(std::abs(out[i])));
+			power += double(out[i]) * out[i];
+		}
+		QVERIFY2(differ / out.size() > 0.02 && most < 1.6 && power / out.size() > 1e-3,
+		         qPrintable(QStringLiteral("%1: %2, %3, %4").arg(QLatin1String(snurra_fx::word(kind))).arg(differ / out.size()).arg(most).arg(power / out.size())));
+	}
+	/*
+	 * The scenes: none of the amount is the sound untouched, sample for
+	 * sample; all of it is the scene whole; and turned off, the sound is
+	 * itself again once what rang of it is gone.
+	 */
+	for (int k = snurra_fx::bpf_echo; k < snurra_fx::KINDS; ++k) {
+		const snurra_fx::kind_t kind = snurra_fx::kind_t(k);
+		const QString word = QLatin1String(snurra_fx::word(kind));
+		std::vector<float> in = tone(2 * R, 60, 0.2f);
+		const std::vector<float> treble = tone(2 * R, 8000, 0.2f);
+		for (size_t i = 0; i < in.size(); ++i) in[i] += treble[i];
+		{
+			snurra_fx fx(R);
+			unit(fx, kind, 0, 0.5f, 0.5f);
+			const std::vector<float> out = run(fx, in);
+			for (size_t i = 0; i < out.size(); ++i) QVERIFY2(std::abs(out[i] - in[i]) < 1e-6f, qPrintable(word));
+		}
+		snurra_fx fx(R);
+		unit(fx, kind, 1, 0.5f, 0);
+		std::vector<float> out = run(fx, in);
+		const double low = part(out, 60, R, 2 * R) / 0.2, high = part(out, 8000, R, 2 * R) / 0.2;
+		qInfo("%s: the lows %.2f, the highs %.2f", qPrintable(word), low, high);
+		if (kind == snurra_fx::hpf_echo) QVERIFY2(low < 0.05 && high > 0.5, qPrintable(word));
+		if (kind == snurra_fx::lpf_echo) QVERIFY2(high < 0.05 && low > 0.5, qPrintable(word));
+		if (kind == snurra_fx::bpf_echo) QVERIFY2(low < 0.05, qPrintable(word));
+		if (kind == snurra_fx::crush_echo) QVERIFY2(std::abs(high - 1) > 0.1, qPrintable(word));
+		/* An echo alone at the end of its knob: what is played now is not
+		 * heard until it comes round. */
+		if (kind == snurra_fx::echo_up) {
+			snurra_fx echo(R);
+			unit(echo, kind, 1, 1, 0);
+			std::vector<float> click(size_t(2 * 2 * R), 0.0f);
+			click[2 * R / 2] = click[2 * R / 2 + 1] = 1;
+			out = run(echo, click);
+			QVERIFY2(std::abs(out[2 * R / 2]) < 0.05f, qPrintable(word));
+			float back = 0;
+			for (int i = R / 2 + 23900; i < R / 2 + 24100; ++i) back = std::max(back, std::abs(out[size_t(2 * i)]));
+			QVERIFY2(back > 0.3f, qPrintable(QStringLiteral("%1 came back %2").arg(word).arg(back)));
+		}
+		for (float v : out) QVERIFY2(std::abs(v) < 4, qPrintable(word));
+	}
+}
+
+/*
+ * An effect on a part of the sound alone (an RMX-1000's isolate section, a
+ * DJM's "FX frequency"): a gate on the highs over a bass left whole, and
+ * a roll of it; all the parts asked for, or the effect off, the sound goes
+ * by sample for sample.
+ */
+void deck_test::an_effect_works_on_the_part_of_the_sound_it_is_asked_for() {
+	constexpr int R = 48000;
+	constexpr double BEAT = 24000;
+	std::vector<float> in(size_t(2 * 3 * R));
+	for (int i = 0; i < 3 * R; ++i) in[size_t(2 * i)] = in[size_t(2 * i + 1)] = float(0.3 * std::sin(2 * M_PI * 60.0 * i / R) + 0.3 * std::sin(2 * M_PI * 9000.0 * i / R));
+	auto part = [](const std::vector<float> &v, double hz, int from, int to) {
+		double re = 0, im = 0;
+		for (int i = from; i < to; ++i) {
+			re += v[size_t(2 * i)] * std::cos(2 * M_PI * hz * i / R);
+			im += v[size_t(2 * i)] * std::sin(2 * M_PI * hz * i / R);
+		}
+		return 2 * std::hypot(re, im) / (to - from);
+	};
+	auto run = [&](snurra_fx &fx, int off_at) {
+		std::vector<float> out = in;
+		for (int from = 0; from < 3 * R; from += 700) {   /* longer than it works on at once */
+			if (from >= off_at) fx.set_on(false);
+			const int n = std::min(700, 3 * R - from);
+			fx.process(out.data() + 2 * from, n, BEAT, from / BEAT);
+		}
+		return out;
+	};
+	snurra_fx fx(R);
+	fx.set_kind(snurra_fx::gate);
+	fx.set_param(0.5f);
+	fx.set_beats(1);
+	fx.set_amount(1);
+	fx.set_bands(snurra_fx::HIGH);
+	fx.set_on(true);
+	const std::vector<float> out = run(fx, 2 * R);
+	/* The gate open its first half beat, shut its second. */
+	const double open = part(out, 9000, R + 3000, R + 9000), shut = part(out, 9000, R + 15000, R + 21000);
+	const double bass_open = part(out, 60, R + 1600, R + 10400), bass_shut = part(out, 60, R + 13600, R + 22400);
+	QVERIFY2(open > 0.28 && shut < 0.01, qPrintable(QStringLiteral("highs %1, %2").arg(open).arg(shut)));
+	QVERIFY2(std::abs(bass_open - 0.3) < 0.02 && std::abs(bass_shut - 0.3) < 0.02, qPrintable(QStringLiteral("bass %1, %2").arg(bass_open).arg(bass_shut)));
+	/* Off: exactly itself within a tenth of a second, and no seam where
+	 * the split came and went. */
+	for (int i = 2 * R + R / 10; i < 3 * R; ++i) QCOMPARE(out[size_t(2 * i)], in[size_t(2 * i)]);
+	double step = 0, own = 0;
+	for (int i = 2 * R - 1000; i < 2 * R + 4000; ++i) {
+		step = std::max(step, std::abs(double(out[size_t(2 * i + 2)]) - out[size_t(2 * i)]));
+		own = std::max(own, std::abs(double(in[size_t(2 * i + 2)]) - in[size_t(2 * i)]));
+	}
+	QVERIFY2(step < own * 1.15, qPrintable(QStringLiteral("a step of %1, the sound's own %2").arg(step).arg(own)));
+	/* A setting a render takes too. */
+	QCOMPARE(fx.settings().bands, unsigned(snurra_fx::HIGH));
+}
+
+/*
+ * The drums of an RMX-1000's X-pad: a pad held strikes at each step of
+ * the beat, on its frame; with the loop on what is struck comes round
+ * every four beats, on the nearest eighth of one, and is not heard twice
+ * where that was still to come; a sound muted is silent and brought back;
+ * the loop off, it is empty.
+ */
+void deck_test::drums_repeat_while_held_and_go_round_in_a_loop() {
+	constexpr int R = 48000;
+	constexpr double BEAT = 24000;
+	/* A run of `beats` from where the last left off; the frames where a
+	 * kick begins: up from silence by more than a hundredth within 1 ms of
+	 * a quiet 30. */
+	struct machine {
+		snurra_fx fx{ R };
+		int64_t at = 0;
+		std::vector<float> all;
+		void go(double beats) {
+			for (int64_t end = at + int64_t(beats * BEAT); at < end;) {
+				const int n = int(std::min<int64_t>(480, end - at));
+				std::vector<float> block(size_t(2 * n), 0.0f);
+				/* The grid says only where in the beat, as the master's does. */
+				fx.process(block.data(), n, BEAT, std::fmod(double(at) / BEAT, 1.0));
+				for (int i = 0; i < n; ++i) all.push_back(block[size_t(2 * i)]);
+				at += n;
+			}
+		}
+		/* How loud the first 4 ms after `frame` are. */
+		float struck(double beat) const {
+			const size_t from = size_t(std::llround(beat * BEAT));
+			float most = 0;
+			for (size_t i = from; i < from + 200 && i < all.size(); ++i) most = std::max(most, std::abs(all[i]));
+			return most;
+		}
+		float before(double beat) const {
+			const size_t from = size_t(std::llround(beat * BEAT));
+			float most = 0;
+			for (size_t i = from > 200 ? from - 200 : 0; i < from; ++i) most = std::max(most, std::abs(all[i]));
+			return most;
+		}
+	};
+	{
+		machine m;
+		m.go(0.6);
+		m.fx.set_hold_beats(0.5f);
+		m.fx.hold_hit(snurra_fx::hat, true);   /* between: at once, then on each half */
+		m.go(1.5);
+		m.fx.hold_hit(snurra_fx::hat, false);
+		m.go(1);
+		QVERIFY(m.struck(0.6) > 0.1f);
+		for (double beat : { 1.0, 1.5, 2.0 }) {
+			QVERIFY2(m.struck(beat) > 0.1f, qPrintable(QString::number(beat)));
+			QVERIFY2(m.before(beat) < 0.02f, qPrintable(QStringLiteral("before %1: %2").arg(beat).arg(m.before(beat))));
+		}
+		QVERIFY2(m.struck(2.5) < 0.01f, "struck after it was let go");
+	}
+	machine m;
+	m.fx.set_loop(true);
+	m.go(1);
+	m.fx.hit(snurra_fx::hat);   /* on the beat */
+	m.go(1.45);
+	m.fx.hit(snurra_fx::hat);   /* a little before 2.5: into it, and not again there */
+	m.go(5.55);
+	QCOMPARE(m.fx.steps(snurra_fx::hat), (1u << 8) | (1u << 20));
+	QVERIFY(m.struck(1) > 0.1f && m.struck(2.45) > 0.1f);
+	QVERIFY2(m.struck(2.5) < 0.8f * m.struck(2.45), "heard at its step as well");
+	for (double beat : { 5.0, 6.5 }) {
+		QVERIFY2(m.struck(beat) > 0.1f && m.before(beat) < 0.01f, qPrintable(QStringLiteral("%1: %2 after %3").arg(beat).arg(m.struck(beat)).arg(m.before(beat))));
+	}
+	for (double beat : { 4.0, 6.0, 7.0 }) QVERIFY2(m.struck(beat) < 0.01f, qPrintable(QString::number(beat)));
+	m.fx.mute(snurra_fx::hat, true);
+	m.go(4);   /* to 12 */
+	QVERIFY(m.struck(9) < 1e-4f);
+	m.fx.mute(snurra_fx::hat, false);
+	m.go(4);   /* to 16 */
+	QVERIFY(m.struck(13) > 0.1f);
+	m.fx.set_loop(false);
+	m.go(4);
+	QVERIFY(m.struck(17) < 1e-4f);
+	QCOMPARE(m.fx.steps(snurra_fx::hat), 0u);
+	QVERIFY(!m.fx.active());
 }
 
 void deck_test::a_waveform_closed_while_reading_stops_at_once() {

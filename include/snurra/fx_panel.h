@@ -8,7 +8,8 @@
 
 #include "snurra/fx.h"
 
-class QComboBox;
+class snurra_choice;
+class QBoxLayout;
 class QVBoxLayout;
 class QTimer;
 class QToolButton;
@@ -44,6 +45,10 @@ public:
 	 * the effect on a row and its knobs and beats on the next, `wide` all
 	 * on one, the first two rows of pads too. */
 	void set_touch(bool touch, bool wide = false);
+	/* Its drums, with the pads unless a layout has a place of their own
+	 * for them: given to `to`, or with none back again. */
+	void lend_drums(QBoxLayout *to);
+	QWidget *drums() const { return m_drums; }
 
 	/* The deck its effects are, or none. */
 	void bind(snurra_deck *deck);
@@ -59,7 +64,7 @@ public:
 private:
 	void arrange();
 	bool m_touch = false, m_wide = false;
-	QList<QWidget *> m_unit_row, m_roll_row, m_drum_row;   /* in order; a label first in the pads' */
+	QList<QWidget *> m_unit_row, m_roll_row, m_band_row, m_drum_row;   /* in order; a label first in the pads' */
 	QVBoxLayout *m_rows = nullptr;
 	void apply();
 	void hold(snurra_fx::kind_t kind, float beats, bool on);
@@ -67,13 +72,26 @@ private:
 	std::function<snurra_fx &(int unit)> m_unit;
 	std::function<bool()> m_made;
 	int m_binding = 0;   /* counted at each bind: a late timer's deck gone */
-	QComboBox *m_kind;
+	snurra_choice *m_kind;
 	QToolButton *m_on;
 	QToolButton *m_open;
 	QWidget *m_pads;
+	QWidget *m_drums;
+	bool m_lent = false;
+	QToolButton *m_bands[3] = {};
+	QToolButton *m_drum_pads[snurra_fx::HITS] = {};
+	snurra_choice *m_drum_rate;
+	QToolButton *m_drum_loop;
+	QToolButton *m_drum_mute;
+	snurra_knob *m_drum_level;
+	snurra_knob *m_drum_pitch;
+	void apply_drums();
+	uint32_t m_kept_steps[snurra_fx::HITS] = {};   /* the loop, from one deck's unit to the next's */
+	bool m_kept_mutes[snurra_fx::HITS] = {};
+	void show_mutes();
 	snurra_knob *m_amount;
 	snurra_knob *m_param;
-	QComboBox *m_beats;
+	snurra_choice *m_beats;
 	QTimer *m_release_end;
 };
 

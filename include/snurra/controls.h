@@ -1,6 +1,7 @@
 #ifndef SNURRA_CONTROLS_H
 #define SNURRA_CONTROLS_H
 
+#include <QComboBox>
 #include <QDial>
 #include <QSlider>
 
@@ -37,8 +38,12 @@ public:
 	int home() const { return m_home; }
 	/* Steps a press and drag of `pixels` upward gives. */
 	int steps_for(double pixels) const;
+	/* Its name, small on its face: for a finger, which no tooltip
+	 * answers. Empty, none. */
+	void set_caption(const QString &said);
 
 protected:
+	void paintEvent(QPaintEvent *event) override;
 	void mousePressEvent(QMouseEvent *event) override;
 	void mouseMoveEvent(QMouseEvent *event) override;
 	void mouseReleaseEvent(QMouseEvent *event) override;
@@ -49,6 +54,27 @@ private:
 	int m_from = 0;
 	double m_from_y = 0;
 	int m_home = 0;
+	QString m_caption;
+};
+
+/*
+ * A list to choose from. For a finger it opens as a menu, its rows as high
+ * as one asks: Qt's own list, tapped, opened nothing on Android (6.12, an
+ * API 34 emulator, 2026-12-10), where its menus do. Items under a word
+ * that cannot be chosen are its group, and the groups come first, then
+ * the one chosen's, so that no menu is longer than the screen.
+ */
+class snurra_choice : public QComboBox {
+	Q_OBJECT
+public:
+	using QComboBox::QComboBox;
+	void set_touch(bool touch) { m_touch = touch; }
+	void showPopup() override;
+
+private:
+	void show_items(int from, int to);
+	QString finger_rows(int rows) const;
+	bool m_touch = false;
 };
 
 /*

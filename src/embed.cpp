@@ -74,6 +74,10 @@ QString effect_control(const QString &said) {
 		{ QStringLiteral("Backspin"), QStringLiteral("fx_backspin") },    { QStringLiteral("Echo out"), QStringLiteral("fx_echo_out") },
 		{ QStringLiteral("Kick"), QStringLiteral("fx_kick") },            { QStringLiteral("Snare"), QStringLiteral("fx_snare") },
 		{ QStringLiteral("Clap"), QStringLiteral("fx_clap") },            { QStringLiteral("Hat"), QStringLiteral("fx_hat") },
+		{ QStringLiteral("Effects on the lows"), QStringLiteral("fx_low") },   { QStringLiteral("Effects on the mids"), QStringLiteral("fx_mid") },
+		{ QStringLiteral("Effects on the highs"), QStringLiteral("fx_high") }, { QStringLiteral("Drum loop"), QStringLiteral("drum_loop") },
+		{ QStringLiteral("Drum mute"), QStringLiteral("drum_mute") },          { QStringLiteral("Drum level"), QStringLiteral("drum_level") },
+		{ QStringLiteral("Drum pitch"), QStringLiteral("drum_pitch") },
 	};
 	if (said.startsWith(QLatin1String("Roll "))) return QStringLiteral("roll_") + said.mid(5).replace(QLatin1Char('/'), QLatin1Char('_'));
 	return NAMES.value(said);
@@ -350,6 +354,13 @@ public:
 		/* Its effects (fx_panel.h), a part of its own for the layouts. */
 		effects = new snurra_fx_panel(this);
 		parts.insert(QStringLiteral("fx"), effects);
+		/* Their drums apart, where a layout has a place for them. */
+		QWidget *drums_part = new QWidget(this);
+		drums_part->setObjectName(QStringLiteral("snurra-deck-drums"));
+		drums_part->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
+		drums = new QVBoxLayout(drums_part);
+		drums->setContentsMargins(0, 0, 0, 0);
+		parts.insert(QStringLiteral("drums"), drums_part);
 		parts.insert(QStringLiteral("tile"), tile_part);
 	}
 	/*
@@ -366,6 +377,7 @@ public:
 		/* With no place for the tile itself, nor for the words an empty
 		 * deck has there: its title says how to fill it. */
 		head->set_empty_text(placed.contains(QStringLiteral("tile")) ? QString() : QObject::tr("load a tune"));
+		effects->lend_drums(placed.contains(QStringLiteral("drums")) ? drums : nullptr);
 		seat_rows();
 		return true;
 	}
@@ -402,6 +414,7 @@ public:
 	QHash<QString, QWidget *> parts;
 	QHash<QString, QVBoxLayout *> rows;   /* the tile's rows' parts, by name */
 	snurra_fx_panel *effects = nullptr;
+	QVBoxLayout *drums = nullptr;   /* their place apart */
 	snurra_layout arranged;
 	QStringList placed_parts;
 	bool tempo_wanted = true;
@@ -2640,7 +2653,8 @@ void snurra_dj_private::install(int deck, snurra_tile *tile, const QString &name
 /* An effect panel's controls (fx_panel.h), named for a controller after
  * `slot`, a deck's or the master's: the unit's on and knobs, each pad. */
 void snurra_dj_private::name_effects(snurra_fx_panel *panel, const QString &slot) {
-	for (QWidget *widget : panel->findChildren<QWidget *>()) {
+	/* The drums too, wherever a layout has them. */
+	for (QWidget *widget : panel->findChildren<QWidget *>() + panel->drums()->findChildren<QWidget *>()) {
 		const QString what = effect_control(widget->accessibleName());
 		if (!what.isEmpty()) control_widget(widget, slot + what);
 	}
@@ -2747,11 +2761,11 @@ double snurra_dj_private::light_value(const QString &control) const {
  */
 bool snurra_dj_private::apply_effect(snurra_fx_panel *panel, const QString &what, bool off, bool relative, double at, int step) {
 	QWidget *found = nullptr;
-	for (QWidget *one : panel->findChildren<QWidget *>())
+	for (QWidget *one : panel->findChildren<QWidget *>() + panel->drums()->findChildren<QWidget *>())
 		if (!what.isEmpty() && effect_control(one->accessibleName()) == what) found = one;
 	if (!found) return false;
 	if (QDial *knob = qobject_cast<QDial *>(found)) {
-		knob->setValue(relative ? knob->value() + step : int(std::lround(at * 100)));
+		knob->setValue(relative ? knob->value() + step : knob->minimum() + int(std::lround(at * (knob->maximum() - knob->minimum()))));
 		return true;
 	}
 	QAbstractButton *pad = qobject_cast<QAbstractButton *>(found);
