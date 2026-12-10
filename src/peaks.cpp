@@ -203,9 +203,9 @@ snurra_peaks::snurra_peaks(const QString &source, int rate, int columns, snurra_
 		        },
 		        rate);
 		/* Kept only whole: a read stopped, or given up waiting, leaves
-		 * columns short, and is not the file's waveform. */
-		if (int(peaks.size()) == count && !m_stop.load(std::memory_order_relaxed))
-			keep_peaks(source, audio_track, peaks);
+		 * columns short, and is not the file's waveform. One stopped as
+		 * its last column came is whole. */
+		if (int(peaks.size()) == count) keep_peaks(source, audio_track, peaks);
 	});
 }
 
