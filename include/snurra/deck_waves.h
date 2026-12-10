@@ -41,6 +41,8 @@ public:
 		 * hot cues, and a loop playing (from < to). */
 		double cue = -1;
 		double hot[8] = { -1, -1, -1, -1, -1, -1, -1, -1 };
+		QString hot_name[8];
+		unsigned hot_colour[8] = {};   /* as QRgb, 0 for the blue */
 		double loop_from = 0, loop_to = 0;
 	};
 

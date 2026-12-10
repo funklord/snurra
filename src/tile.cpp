@@ -17,6 +17,7 @@
 #include <QLabel>
 #include <QToolTip>
 #include <QApplication>
+#include <QInputDialog>
 #include <QMenu>
 #include <QMetaMethod>
 #include <QMimeData>
@@ -29,6 +30,7 @@
 #include <QRandomGenerator>
 #include <QSlider>
 #include <QStyle>
+#include <QStyleOptionToolButton>
 #include <QLibrary>
 #include <QProgressBar>
 #include <QTimer>
@@ -62,19 +64,59 @@ QString hot_cue_file() {
 	return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/snurra/hot-cues.ini");
 }
 
-void keep_hot_cues(const QString &source, int audio_track, const qint64 (&cues)[snurra_tile::HOT_CUES]) {
-	if (!QFileInfo(source).isFile() && !snurra_name_lasts(source)) return;
-	QSettings kept(hot_cue_file(), QSettings::IniFormat);
-	QStringList value;
-	bool any = false;
-	for (qint64 at : cues) {
-		value << QString::number(at);
-		any = any || at >= 0;
+/* The colours a cue may have: Traktor's and rekordbox's handful, each
+ * told from the others at a pad's size. */
+const struct {
+	const char *name;
+	QRgb colour;
+} HOT_COLOURS[] = { { QT_TRANSLATE_NOOP("QObject", "Red"), 0xffe03c3c },    { QT_TRANSLATE_NOOP("QObject", "Orange"), 0xffe88020 },
+	            { QT_TRANSLATE_NOOP("QObject", "Yellow"), 0xffc8a800 }, { QT_TRANSLATE_NOOP("QObject", "Green"), 0xff2ea84a },
+	            { QT_TRANSLATE_NOOP("QObject", "Purple"), 0xff8a50d8 }, { QT_TRANSLATE_NOOP("QObject", "Pink"), 0xffe050a0 } };
+
+/*
+ * A hot cue's pad: its name where it has one, cut to the pad, over a bar
+ * of its colour. Held by a finger, which has no right button, it opens
+ * the cue's menu, and that press does not go to the cue as well.
+ */
+class hot_pad : public QToolButton {
+public:
+	explicit hot_pad(QWidget *parent) : QToolButton(parent) {
+		m_hold.setSingleShot(true);
+		m_hold.setInterval(600);
+		QObject::connect(&m_hold, &QTimer::timeout, this, [this] {
+			if (!isDown()) return;
+			setDown(false);
+			if (on_held) on_held();
+		});
 	}
-	/* None left: nothing kept, rather than eight blanks. */
-	if (any) kept.setValue(snurra_kept_key(source, audio_track), value);
-	else kept.remove(snurra_kept_key(source, audio_track));
-}
+	std::function<void()> on_held;
+	bool touch = false;
+	QString name;
+	QColor colour;   /* invalid: no cue set */
+
+protected:
+	void initStyleOption(QStyleOptionToolButton *option) const override {
+		QToolButton::initStyleOption(option);
+		if (!name.isEmpty()) option->text = option->fontMetrics.elidedText(name, Qt::ElideRight, width() - 8);
+	}
+	void paintEvent(QPaintEvent *event) override {
+		QToolButton::paintEvent(event);
+		if (!colour.isValid()) return;
+		QPainter painter(this);
+		painter.fillRect(QRect(3, height() - 5, width() - 6, 2), colour);
+	}
+	void mousePressEvent(QMouseEvent *event) override {
+		QToolButton::mousePressEvent(event);
+		if (touch && colour.isValid()) m_hold.start();
+	}
+	void mouseReleaseEvent(QMouseEvent *event) override {
+		m_hold.stop();
+		QToolButton::mouseReleaseEvent(event);
+	}
+
+private:
+	QTimer m_hold;
+};
 }   // namespace
 
 /*
@@ -441,8 +483,9 @@ public:
 
 	/* Hot cues, as fractions of the track, -1 for none: a numbered flag
 	 * each, as Traktor's. */
-	void set_hot_cues(const QList<double> &at) {
+	void set_hot_cues(const QList<double> &at, const QList<QRgb> &colours) {
 		m_hot_at = at;
+		m_hot_colours = colours;
 		update();
 	}
 
@@ -550,7 +593,7 @@ protected:
 			if (m_hot_at[i] < 0) continue;
 			QPainter painter(this);
 			const double x = m_hot_at[i] * width();
-			const QColor flag(0x30, 0xa0, 0xf0);
+			const QColor flag = QColor::fromRgb(m_hot_colours.value(i, snurra_tile::HOT_CUE_COLOUR));
 			painter.setPen(QPen(flag, 1));
 			painter.drawLine(QPointF(x, 0), QPointF(x, height()));
 			QFont small = painter.font();
@@ -839,6 +882,7 @@ private:
 	QString m_note;
 	double m_cue_at = -1;
 	QList<double> m_hot_at;
+	QList<QRgb> m_hot_colours;
 	double m_loop_from = 0;
 	double m_loop_to = 0;
 	QList<double> m_chapter_starts;
@@ -1315,6 +1359,11 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 		                                 .value(snurra_kept_key(state.source, state.audio_track))
 		                                 .toStringList();
 		for (int i = 0; i < HOT_CUES && i < kept.size(); ++i) m_hot_cues[i] = kept[i].toLongLong();
+		for (int i = 0; i < HOT_CUES; ++i) {
+			m_hot_names[i] = kept.value(HOT_CUES + i);
+			const QColor colour = QColor::fromString(kept.value(2 * HOT_CUES + i));
+			m_hot_colours[i] = colour.isValid() ? colour.rgb() : 0;
+		}
 	}
 	m_title->setObjectName(QStringLiteral("snurra-handle"));
 	m_title->setCursor(Qt::OpenHandCursor);
@@ -1464,15 +1513,15 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 	pads->setContentsMargins(0, 0, 0, 0);
 	pads->setSpacing(1);
 	for (int i = 0; i < HOT_CUES; ++i) {
-		QToolButton *pad = new QToolButton(m_pads);
+		hot_pad *pad = new hot_pad(m_pads);
 		pad->setText(QString::number(i + 1));
 		pad->setAccessibleName(tr("Hot cue %1").arg(i + 1));
-		pad->setToolTip(tr("Hot cue %1: set it here, or go to it; a right-click clears it").arg(i + 1));
 		pad->setContextMenuPolicy(Qt::CustomContextMenu);
 		pad->setMinimumWidth(1);
 		pad->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
 		connect(pad, &QToolButton::clicked, this, [this, i] { hot_cue(i); });
-		connect(pad, &QWidget::customContextMenuRequested, this, [this, i] { clear_hot_cue(i); });
+		connect(pad, &QWidget::customContextMenuRequested, this, [this, i, pad](const QPoint &at) { hot_cue_menu(i, pad->mapToGlobal(at)); });
+		pad->on_held = [this, i, pad] { hot_cue_menu(i, pad->mapToGlobal(QPoint(0, pad->height()))); };
 		pads->addWidget(pad, 0, i);
 		m_pad[i] = pad;
 	}
@@ -2386,23 +2435,90 @@ void snurra_tile::cue() {
 
 void snurra_tile::hot_cue(int index) {
 	if (index < 0 || index >= HOT_CUES) return;
-	if (m_hot_cues[index] >= 0) {
-		seek(m_hot_cues[index]);
-		return;
-	}
+	if (m_hot_cues[index] >= 0) seek(m_hot_cues[index]);
+	else move_hot_cue(index);
+}
+
+void snurra_tile::move_hot_cue(int index) {
+	if (index < 0 || index >= HOT_CUES) return;
 	int64_t frame = frame_now();
 	/* On the beat, as a DJ program's quantize: where the grid has one. */
 	if (m_grid.valid()) frame = std::max<int64_t>(0, std::llround(m_grid.first + std::round((double(frame) - m_grid.first) / m_grid.period) * m_grid.period));
 	m_hot_cues[index] = frames_to_us(frame, m_deck->rate());
-	keep_hot_cues(m_state.source, m_state.audio_track, m_hot_cues);
+	keep_hot_cues();
 	show_hot_cues();
 }
 
 void snurra_tile::clear_hot_cue(int index) {
 	if (index < 0 || index >= HOT_CUES || m_hot_cues[index] < 0) return;
 	m_hot_cues[index] = -1;
-	keep_hot_cues(m_state.source, m_state.audio_track, m_hot_cues);
+	m_hot_names[index].clear();
+	m_hot_colours[index] = 0;
+	keep_hot_cues();
 	show_hot_cues();
+}
+
+void snurra_tile::set_hot_cue_name(int index, const QString &name) {
+	if (index < 0 || index >= HOT_CUES || m_hot_cues[index] < 0) return;
+	m_hot_names[index] = name.simplified().left(40);
+	keep_hot_cues();
+	show_hot_cues();
+}
+
+void snurra_tile::set_hot_cue_colour(int index, QRgb colour) {
+	if (index < 0 || index >= HOT_CUES || m_hot_cues[index] < 0) return;
+	m_hot_colours[index] = colour;
+	keep_hot_cues();
+	show_hot_cues();
+}
+
+/* The eight places, then their names, then their colours: what was kept
+ * before there were names is the first eight alone. */
+void snurra_tile::keep_hot_cues() {
+	if (!QFileInfo(m_state.source).isFile() && !snurra_name_lasts(m_state.source)) return;
+	QSettings kept(hot_cue_file(), QSettings::IniFormat);
+	const QString key = snurra_kept_key(m_state.source, m_state.audio_track);
+	QStringList places, names, colours;
+	for (int i = 0; i < HOT_CUES; ++i) {
+		places << QString::number(m_hot_cues[i]);
+		names << m_hot_names[i];
+		colours << (m_hot_colours[i] ? QColor::fromRgb(m_hot_colours[i]).name() : QString());
+	}
+	/* None left: nothing kept, rather than blanks. */
+	if (std::any_of(std::begin(m_hot_cues), std::end(m_hot_cues), [](qint64 at) { return at >= 0; })) kept.setValue(key, places + names + colours);
+	else kept.remove(key);
+}
+
+/* What can be done with a cue that is set. */
+void snurra_tile::hot_cue_menu(int index, const QPoint &at) {
+	if (m_hot_cues[index] < 0) return;
+	QMenu *menu = new QMenu(this);
+	menu->setObjectName(QStringLiteral("snurra-hot-cue-menu"));
+	menu->setAttribute(Qt::WA_DeleteOnClose);
+	if (static_cast<hot_pad *>(m_pad[index])->touch) menu->setStyleSheet(QStringLiteral("QMenu::item { padding: 7px 24px; }"));
+	connect(menu->addAction(tr("Name...")), &QAction::triggered, this, [this, index] {
+		QInputDialog *asked = new QInputDialog(window());
+		asked->setAttribute(Qt::WA_DeleteOnClose);
+		asked->setWindowTitle(tr("Hot cue %1").arg(index + 1));
+		asked->setLabelText(tr("Its name:"));
+		asked->setTextValue(m_hot_names[index]);
+		connect(asked, &QInputDialog::textValueSelected, this, [this, index](const QString &name) { set_hot_cue_name(index, name); });
+		asked->open();
+	});
+	connect(menu->addAction(tr("Move here")), &QAction::triggered, this, [this, index] { move_hot_cue(index); });
+	connect(menu->addAction(tr("Clear")), &QAction::triggered, this, [this, index] { clear_hot_cue(index); });
+	menu->addSeparator();
+	auto colour = [&](const QString &name, QRgb rgb) {
+		QPixmap shown(16, 16);
+		shown.fill(QColor::fromRgb(rgb ? rgb : HOT_CUE_COLOUR));
+		QAction *one = menu->addAction(QIcon(shown), name);
+		one->setCheckable(true);
+		one->setChecked(m_hot_colours[index] == rgb);
+		connect(one, &QAction::triggered, this, [this, index, rgb] { set_hot_cue_colour(index, rgb); });
+	};
+	colour(tr("Blue (default)"), 0);
+	for (const auto &one : HOT_COLOURS) colour(QObject::tr(one.name), one.colour);
+	menu->popup(at);
 }
 
 void snurra_tile::set_waveform_colour(const QColor &colour) {
@@ -2482,16 +2598,26 @@ void snurra_tile::take_row_back(const QString &name) {
 
 void snurra_tile::show_hot_cues() {
 	QList<double> at;
+	QList<QRgb> colours;
 	for (int i = 0; i < HOT_CUES; ++i) {
+		colours << hot_cue_colour(i);
 		at << (m_hot_cues[i] >= 0 && m_state.duration_us > 0 ? double(m_hot_cues[i]) / double(m_state.duration_us) : -1.0);
 		if (m_pads && m_pad[i]) {
 			/* A set one lit, as a controller's pad. */
 			QFont font = m_pad[i]->font();
 			font.setBold(m_hot_cues[i] >= 0);
 			m_pad[i]->setFont(font);
+			hot_pad *pad = static_cast<hot_pad *>(m_pad[i]);
+			const bool set = m_hot_cues[i] >= 0;
+			pad->name = m_hot_names[i];
+			pad->colour = set ? QColor::fromRgb(hot_cue_colour(i)) : QColor();
+			pad->setToolTip(!set ? tr("Hot cue %1: set it here").arg(i + 1)
+			                     : tr("%1: go to it; a right-click, or a finger held, to name, colour, move or clear it")
+			                                .arg(m_hot_names[i].isEmpty() ? tr("Hot cue %1").arg(i + 1) : tr("Hot cue %1, %2").arg(i + 1).arg(m_hot_names[i].toHtmlEscaped())));
+			pad->update();
 		}
 	}
-	m_waveform->set_hot_cues(at);
+	m_waveform->set_hot_cues(at, colours);
 }
 
 /*
@@ -2866,6 +2992,7 @@ void snurra_tile::set_touch(bool touch, bool wide) {
 		}
 	/* The pads in two rows, and the EQ as high as a finger draws on. */
 	QGridLayout *pads = static_cast<QGridLayout *>(m_pads->layout());
+	for (int i = 0; i < HOT_CUES; ++i) static_cast<hot_pad *>(m_pad[i])->touch = touch;
 	for (int i = 0; i < HOT_CUES; ++i) pads->addWidget(m_pad[i], touch && !wide ? i / 4 : 0, touch && !wide ? i % 4 : i);
 	if (m_eq) m_eq->setFixedHeight(touch ? (wide ? TOUCH * 2 : TOUCH * 5 / 2) : fontMetrics().height() * 3);
 }

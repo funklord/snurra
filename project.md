@@ -1861,7 +1861,15 @@ same day): a pad bound to a hot cue is lit while it is set, and a Mixxx
 mapping's `hotcue_K_enabled` output lights it (24 of the 132 installed
 mappings have one); tested in `a_mappings_lights_show_the_deck_playing`
 (dark, set and lit, cleared and dark; with the light's state left at
-none, it fails). Not yet: coloured or named cues.
+none, it fails). **Named and coloured, 2026-12-10** (Traktor's,
+rekordbox's and Mixxx's have both): a cue's menu, a right-click on its
+pad, names it, gives it one of seven colours, moves it to where the
+track is, or clears it, which a right-click alone did before. A finger
+has no right button, so on a phone a cue could not be cleared at all:
+held, a pad opens the same menu and does not go to the cue. The name is
+on the pad and by the number in the scrolling waveform, the colour there
+and on the stripe; kept after the eight places in the same line, so what
+was kept before reads as it did, and none chosen keeps nothing.
 
 **The holder's third trial, 2026-11-25 -- open:** "good work, couldn't
 figure out how to do scratching at all there are quite a few duplicated

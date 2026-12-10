@@ -1,6 +1,7 @@
 #ifndef SNURRA_TILE_H
 #define SNURRA_TILE_H
 
+#include <QColor>
 #include <QElapsedTimer>
 #include <QImage>
 #include <QPointer>
@@ -254,6 +255,16 @@ public:
 	static constexpr int HOT_CUES = 8;
 	void hot_cue(int index);
 	void clear_hot_cue(int index);
+	/* A cue's own name and colour, kept with it and gone with it: "drop"
+	 * rather than 3, on its pad and at its place in the waveforms. None
+	 * chosen: its number, in the one blue. */
+	static constexpr QRgb HOT_CUE_COLOUR = 0xff30a0f0;
+	QString hot_cue_name(int index) const { return index >= 0 && index < HOT_CUES ? m_hot_names[index] : QString(); }
+	QRgb hot_cue_colour(int index) const { return index >= 0 && index < HOT_CUES && m_hot_colours[index] ? m_hot_colours[index] : HOT_CUE_COLOUR; }
+	void set_hot_cue_name(int index, const QString &name);
+	void set_hot_cue_colour(int index, QRgb colour);   /* 0: the one blue */
+	/* Set again where the track is heard now, its name and colour kept. */
+	void move_hot_cue(int index);
 	qint64 hot_cue_us(int index) const { return index >= 0 && index < HOT_CUES ? m_hot_cues[index] : -1; }
 	/* Their pads, a row of eight: a deck's (the deck view sets them). */
 	void set_hot_cue_pads(bool shown);
@@ -488,6 +499,10 @@ private:
 	std::vector<snurra_chapter> m_chapters;
 	int m_chapter_shown = -1;
 	qint64 m_hot_cues[HOT_CUES] = { -1, -1, -1, -1, -1, -1, -1, -1 };
+	QString m_hot_names[HOT_CUES];
+	QRgb m_hot_colours[HOT_CUES] = {};   /* 0: none chosen */
+	void keep_hot_cues();
+	void hot_cue_menu(int index, const QPoint &at);
 	/* How long it has been heard -- playing, and some of it reaching the
 	 * mix -- toward marking it played (marks.h), and whether it is. */
 	qint64 m_heard_ms = 0;

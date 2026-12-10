@@ -3602,6 +3602,37 @@ void embed_test::hot_cues_are_set_gone_to_and_kept() {
 		second->click();
 		kept_second = tile->hot_cue_us(1);
 		QVERIFY(kept_second >= 0);
+		/* Its menu: named, coloured, moved with both kept; one cleared
+		 * takes its own along. */
+		emit second->customContextMenuRequested(QPoint(2, 2));
+		QMenu *menu = tile->findChild<QMenu *>(QStringLiteral("snurra-hot-cue-menu"));
+		QVERIFY(menu);
+		for (QAction *one : menu->actions())
+			if (one->text() == QLatin1String("Green")) one->trigger();
+		menu->close();
+		QCOMPARE(QColor::fromRgb(tile->hot_cue_colour(1)), QColor(0x2e, 0xa8, 0x4a));
+		tile->set_hot_cue_name(1, QStringLiteral("the drop, again"));
+		QVERIFY2(second->toolTip().contains(QLatin1String("the drop, again")), qPrintable(second->toolTip()));
+		QVERIFY(tile->playing());
+		QTest::qWait(800);
+		tile->move_hot_cue(1);
+		QVERIFY(tile->hot_cue_us(1) > kept_second);
+		kept_second = tile->hot_cue_us(1);
+		first->click();
+		tile->set_hot_cue_name(0, QStringLiteral("gone"));
+		tile->clear_hot_cue(0);
+		QVERIFY(tile->hot_cue_name(0).isEmpty());
+		/* Held by a finger: the menu, and not gone to. */
+		dj.set_layout(QStringLiteral("phone"));
+		tile->set_playing(false);
+		QTest::qWait(100);
+		const double stood = at();
+		QTest::mousePress(second, Qt::LeftButton);
+		QTRY_VERIFY_WITH_TIMEOUT(tile->findChild<QMenu *>(QStringLiteral("snurra-hot-cue-menu")), 2000);
+		tile->findChild<QMenu *>(QStringLiteral("snurra-hot-cue-menu"))->close();
+		QTest::mouseRelease(second, Qt::LeftButton);
+		QTest::qWait(100);
+		QVERIFY2(std::abs(at() - stood) < 0.01, qPrintable(QStringLiteral("%1 %2").arg(stood).arg(at())));
 	}
 	snurra_dj again;
 	again.show();
@@ -3611,6 +3642,9 @@ void embed_test::hot_cues_are_set_gone_to_and_kept() {
 	QVERIFY(tile);
 	QCOMPARE(tile->hot_cue_us(1), kept_second);
 	QCOMPARE(tile->hot_cue_us(0), -1);
+	QCOMPARE(tile->hot_cue_name(1), QStringLiteral("the drop, again"));
+	QCOMPARE(QColor::fromRgb(tile->hot_cue_colour(1)), QColor(0x2e, 0xa8, 0x4a));
+	QCOMPARE(tile->hot_cue_colour(2), snurra_tile::HOT_CUE_COLOUR);
 }
 
 /*

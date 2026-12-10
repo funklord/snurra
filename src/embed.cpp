@@ -3347,6 +3347,10 @@ void snurra_dj_private::fill_wave(int i, snurra_deck_waves::deck &where) {
 	}
 	where.cue = tile->cue_us() >= 0 ? double(tile->cue_us()) / 1e6 : -1;
 	for (int h = 0; h < 8 && h < snurra_tile::HOT_CUES; ++h) where.hot[h] = tile->hot_cue_us(h) >= 0 ? double(tile->hot_cue_us(h)) / 1e6 : -1;
+	for (int h = 0; h < 8 && h < snurra_tile::HOT_CUES; ++h) {
+		where.hot_name[h] = tile->hot_cue_name(h);
+		where.hot_colour[h] = tile->hot_cue_colour(h);
+	}
 	if (tile->looping()) {
 		where.loop_from = double(tile->loop_from()) / rate;
 		where.loop_to = double(tile->loop_to()) / rate;

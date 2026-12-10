@@ -35,7 +35,7 @@ snurra_deck_waves::snurra_deck_waves(QWidget *parent) : QWidget(parent) {
 			if (at != m_last[size_t(i)]) moved = true;
 			/* A mark set, moved or cleared while it stands still. */
 			double marks = where.cue * 3 + where.loop_from * 5 + where.loop_to * 11;
-			for (int h = 0; h < 8; ++h) marks += where.hot[h] * (h + 13);
+			for (int h = 0; h < 8; ++h) marks += where.hot[h] * (h + 13) + double((where.hot_colour[h] ^ unsigned(qHash(where.hot_name[h]))) % 100003) * (h + 1);
 			m_last_marks.resize(m_peaks.size(), 0);
 			if (marks != m_last_marks[size_t(i)]) moved = true;
 			m_last_marks[size_t(i)] = marks;
@@ -325,11 +325,12 @@ void snurra_deck_waves::paint_lane(QPainter &painter, int i, const deck &where, 
 		for (int h = 0; h < 8; ++h) {
 			if (where.hot[h] < 0) continue;
 			const double x = x_of(where.hot[h]);
-			if (x < -20 || x > along + 1) continue;
-			const QColor flag(0x30, 0xa0, 0xf0);
+			const QString number = where.hot_name[h].isEmpty() ? QString::number(h + 1) : QStringLiteral("%1 %2").arg(h + 1).arg(where.hot_name[h]);
+			const double wide = metrics.horizontalAdvance(number) + 4;
+			if (x < -wide || x > along + 1) continue;
+			const QColor flag = where.hot_colour[h] ? QColor::fromRgb(where.hot_colour[h]) : QColor(0x30, 0xa0, 0xf0);
 			painter.fillRect(QRectF(x, 0, 1, across), flag);
-			const QString number = QString::number(h + 1);
-			const QRectF box(x, across - metrics.height(), metrics.horizontalAdvance(number) + 4, metrics.height());
+			const QRectF box(x, across - metrics.height(), wide, metrics.height());
 			painter.fillRect(box, flag);
 			painter.setFont(small);
 			painter.setPen(Qt::white);
