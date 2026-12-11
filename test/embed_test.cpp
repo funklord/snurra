@@ -157,6 +157,9 @@ private slots:
 	void a_crossfade_by_hand_ends_the_track_it_faded_out();
 	void a_track_heard_is_marked_played_in_the_browser();
 	void a_file_opened_from_elsewhere_waits_beside_one_playing();
+	void a_list_plays_and_mixes_itself();
+	void a_tune_playing_is_the_first_of_the_list();
+	void a_tune_cued_is_put_in_tempo_once_its_beats_are_found();
 	void back_closes_what_is_open_and_then_is_not_taken();
 	void the_decks_take_a_layout_from_a_designer_file();
 	void a_filter_is_turned_on_the_strip_or_a_controller();
@@ -3679,6 +3682,9 @@ void embed_test::what_a_phones_deck_shows_can_be_learned() {
 	QVERIFY(QTest::qWaitForWindowExposed(&dj));
 	QTRY_COMPARE_WITH_TIMEOUT(dj.layout_name(), QStringLiteral("phone"), 1000);
 	if (!dj.take_controllers()) QSKIP("no MIDI here");
+	/* And room for the narrowest phones sold, 360 wide. */
+	QTest::qWait(100);
+	QVERIFY2(dj.minimumSizeHint().width() <= 350, qPrintable(QString::number(dj.minimumSizeHint().width())));
 	QWidget *place = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"));
 	for (QToolButton *one : place->findChildren<QToolButton *>())
 		if (one->accessibleName() == QLatin1String("Load on deck A")) QCOMPARE(one->property("snurra_control").toString(), QStringLiteral("ch_1_load"));
@@ -3724,6 +3730,158 @@ void embed_test::a_file_opened_from_elsewhere_waits_beside_one_playing() {
 	QCOMPARE(dj.open(media), 0);
 	QTest::qWait(50);   /* the tile it replaced gone */
 	QCOMPARE(tile("snurra-deck-a")->state().source, QStringLiteral("tone:660"));
+}
+
+/* Tunes of 12 s for a list, each with its beats kept at `bpm`. */
+static QStringList tunes_for_a_list(const QTemporaryDir &dir, const QList<double> &bpm) {
+	QStringList paths;
+	for (int i = 0; i < bpm.size(); ++i) {
+		paths << dir.filePath(QStringLiteral("%1 tune.wav").arg(i + 1));
+		QFile file(paths.last());
+		if (file.open(QIODevice::WriteOnly)) file.write(make_wav(48000 * 12));
+		file.close();
+		snurra_beat_grid grid;
+		grid.rate = 48000;
+		grid.period = 48000 * 60 / bpm[i];
+		grid.first = 0;
+		snurra_cache_beats(paths.last(), -1, grid);
+	}
+	return paths;
+}
+
+/*
+ * "Auto DJ" (snurra_dj::mix_list): the browser's list from the chosen row
+ * down, what is no tune passed over; the first plays, the next is cued at
+ * the first's tempo where it is near it, the third at its own where it is
+ * not; stepped on, the next comes in over the one that goes, which is cut
+ * there, and the third is cued after it; stepped back near a beginning,
+ * the one before, whole again. Stopped, what plays plays on.
+ */
+void embed_test::a_list_plays_and_mixes_itself() {
+	QTemporaryDir dir;
+	const QStringList paths = tunes_for_a_list(dir, { 120, 124, 90 });
+	{
+		QFile broken(dir.filePath(QStringLiteral("0 broken.wav")));
+		QVERIFY(broken.open(QIODevice::WriteOnly));
+		broken.write("no tune");
+	}
+	snurra_dj dj;
+	dj.resize(1200, 900);
+	dj.show();
+	dj.set_browser_folder(dir.path());
+	snurra_library *browser = dj.findChild<snurra_library *>();
+	QTRY_COMPARE_WITH_TIMEOUT(browser->shown().size(), 4, 5000);
+	QPushButton *button = browser->findChild<QPushButton *>(QStringLiteral("snurra-auto-dj"));
+	QVERIFY(button);
+	browser->choose_row(0);
+	button->click();
+	QTRY_VERIFY_WITH_TIMEOUT(dj.mixing(), 5000);
+	QVERIFY(button->isChecked());
+	auto on = [&dj](const char *deck) -> snurra_tile * {
+		for (snurra_tile *one : dj.findChild<QWidget *>(QLatin1String(deck))->findChildren<snurra_tile *>())
+			if (one->isVisible()) return one;
+		return nullptr;
+	};
+	const char *A = "snurra-deck-a", *B = "snurra-deck-b";
+	QTRY_VERIFY_WITH_TIMEOUT(on(A) && on(B) && on(A)->playing(), 2000);
+	QCOMPARE(on(A)->state().source, paths[0]);
+	QCOMPARE(on(B)->state().source, paths[1]);
+	QVERIFY(!on(B)->playing());
+	QCOMPARE(on(A)->tempo(), 1.0f);
+	QVERIFY2(std::abs(on(B)->tempo() - 120.0f / 124) < 1e-3f, qPrintable(QString::number(double(on(B)->tempo()))));
+
+	QTest::qWait(1800);
+	dj.step(1);
+	QElapsedTimer asked;
+	asked.start();
+	QTRY_VERIFY_WITH_TIMEOUT(on(B) && on(B)->playing() && on(B)->frame_now() > 0, 2500);
+	QVERIFY2(asked.elapsed() < 900, qPrintable(QString::number(asked.elapsed())));   /* now, not once it is convenient */
+	QVERIFY(on(A)->playing());   /* crossing */
+	QVERIFY2(on(A)->state().end_us > 0 && on(A)->state().end_us < 7000000, qPrintable(QString::number(on(A)->state().end_us)));
+	QTRY_VERIFY_WITH_TIMEOUT(on(A) && on(A)->state().source == paths[2], 7000);
+	QCOMPARE(on(A)->tempo(), 1.0f);
+	QVERIFY(on(B)->playing() && !on(A)->playing());
+	/* Back from well into it: to its own beginning; then, near that, to
+	 * the first, which its own length is again. */
+	QTRY_VERIFY_WITH_TIMEOUT(on(B)->frame_now() > 48000 * 9 / 2, 6000);
+	dj.step(-1);
+	QTRY_VERIFY_WITH_TIMEOUT(on(B)->playing() && on(B)->frame_now() < 48000, 2000);
+	dj.step(-1);
+	QTRY_VERIFY_WITH_TIMEOUT(on(A) && on(A)->state().source == paths[0] && on(A)->playing(), 2000);
+	QCOMPARE(on(A)->state().end_us, -1);
+
+	button->click();
+	QVERIFY(!dj.mixing() && !button->isChecked());
+	QVERIFY(on(A)->playing());
+	QTest::qWait(400);
+	const int64_t stood = on(A)->frame_now();
+	QTRY_VERIFY_WITH_TIMEOUT(on(A)->frame_now() > stood + 4800, 2000);
+}
+
+/*
+ * Asked with a tune playing on deck B, moved on and with its gain up: it
+ * goes on there from where it is, and the list, which begins with it,
+ * goes on from it on the other deck.
+ */
+void embed_test::a_tune_playing_is_the_first_of_the_list() {
+	QTemporaryDir dir;
+	const QStringList paths = tunes_for_a_list(dir, { 120, 120 });
+	snurra_dj dj;
+	dj.resize(1200, 900);
+	dj.show();
+	snurra_media media;
+	media.path = paths[0];
+	QVERIFY(dj.load(1, media));
+	auto on = [&dj](const char *deck) -> snurra_tile * {
+		for (snurra_tile *one : dj.findChild<QWidget *>(QLatin1String(deck))->findChildren<snurra_tile *>())
+			if (one->isVisible()) return one;
+		return nullptr;
+	};
+	snurra_tile *was = on("snurra-deck-b");
+	was->set_gain_db(3);
+	was->set_tempo(1.05f);
+	was->set_playing(true);
+	QTest::qWait(1500);
+	dj.mix_list(paths);
+	QTRY_VERIFY_WITH_TIMEOUT(dj.mixing(), 5000);
+	QTest::qWait(400);
+	snurra_tile *now = on("snurra-deck-b");
+	QVERIFY(now && now->playing());
+	QCOMPARE(now->state().source, paths[0]);
+	QCOMPARE(now->gain_db(), 3.0f);
+	QCOMPARE(now->tempo(), 1.05f);
+	const double at = double(now->frame_now()) / now->deck()->rate();
+	QVERIFY2(at > 1.8 && at < 5, qPrintable(QString::number(at)));
+	QVERIFY(on("snurra-deck-a") && on("snurra-deck-a")->state().source == paths[1]);
+	QVERIFY2(std::abs(on("snurra-deck-a")->tempo() - 1.05f) < 1e-3f, qPrintable(QString::number(double(on("snurra-deck-a")->tempo()))));
+}
+
+/*
+ * Tunes never analysed, as most are on a phone: the second's beats are
+ * found while it waits, and it is put in the first's tempo then.
+ */
+void embed_test::a_tune_cued_is_put_in_tempo_once_its_beats_are_found() {
+	QTemporaryDir dir;
+	QStringList paths;
+	for (const int period : { 24000, 23400 }) {   /* 120 BPM, and 123 */
+		paths << dir.filePath(QStringLiteral("%1.wav").arg(period));
+		QFile file(paths.last());
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav_of(48000 * 40, [period](int i) {
+			const double t = (i % period) / 48000.0;
+			return int(20000 * std::sin(2 * M_PI * 55 * t) * std::exp(-t / 0.09));
+		}));
+	}
+	snurra_dj dj;
+	dj.resize(1200, 900);
+	dj.show();
+	dj.mix_list(paths);
+	QTRY_VERIFY_WITH_TIMEOUT(dj.mixing(), 5000);
+	QWidget *b = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-b"));
+	QTRY_VERIFY_WITH_TIMEOUT(b->findChild<snurra_tile *>(), 2000);
+	snurra_tile *second = b->findChild<snurra_tile *>();
+	QTRY_VERIFY2_WITH_TIMEOUT(std::abs(second->tempo() - 23400.0f / 24000) < 2e-3f, qPrintable(QString::number(double(second->tempo()))), 25000);
+	QVERIFY(!second->playing());
 }
 
 /*

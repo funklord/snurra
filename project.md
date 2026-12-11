@@ -3134,6 +3134,22 @@ the library says what it plays itself.
 - **Back closes a menu, a dialog or a full-screen picture first**
   (`app/back_key.h`, after bbq-predictor's), and then puts snurra behind,
   playing on.
+- **Auto DJ** (`snurra_dj::mix_list`, 2026-12-11): the decks stopped when
+  a tune ended, so a phone could play one at a time. "Auto DJ" by the
+  browser's search takes the tunes listed, from the chosen one down (200
+  at most), reads their lengths off the UI thread and unfolds them over
+  the decks as the train a window would make of them: crossing on the
+  bars where their beats are kept, each in the tempo of the one before
+  where its own is within 6 % of it, else its own -- told from the beats
+  kept, or from those found while it waits on its deck. Decided so because it
+  is one mechanism, not two: a hand takes any deck as it does in an
+  unfolded player, and the set can be rendered, recorded, or folded and
+  opened in a window. A tune playing becomes its first, on its own deck.
+  Next and previous -- the lock screen's, a desktop's -- cross over at
+  once, the one left cut there. Not yet: shuffle, going round again
+  and adding to the list while it plays.
+  (`a_list_plays_and_mixes_itself`,
+  `a_tune_playing_is_the_first_of_the_list`.)
 - **An icon**, the record as Android's shapes take it; it had shown
   Android's blank one.
 

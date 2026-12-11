@@ -219,8 +219,8 @@ private:
 #endif
 }
 
-now_playing::now_playing(QWidget *view, std::function<void(int)> step, std::function<bool()> silent)
-    : QObject(view), m_view(view), m_step(std::move(step)), m_silent(std::move(silent)), m_timer(new QTimer(this)) {
+now_playing::now_playing(QWidget *view, std::function<void(int)> step, std::function<bool()> silent, std::function<bool()> can_step)
+    : QObject(view), m_view(view), m_step(std::move(step)), m_silent(std::move(silent)), m_can_step(std::move(can_step)), m_timer(new QTimer(this)) {
 #if SNURRA_DBUS
 	/* Only where a bus is named: asked with none, Qt starts a daemon that
 	 * nothing ends (tile.cpp, portal_keeps_awake). */
@@ -272,7 +272,7 @@ now_playing_facts now_playing::facts() const {
 	now.position_us = std::max<qint64>(0, qint64(double(tile->frame_now()) * 1e6 / rate));
 	now.duration_us = qint64(double(tile->length_frames()) * 1e6 / rate);
 	now.rate = double(tile->tempo());
-	now.can_step = m_step && tiles().size() > 1;
+	now.can_step = m_step && (m_can_step ? m_can_step() : tiles().size() > 1);
 	return now;
 }
 

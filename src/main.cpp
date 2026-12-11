@@ -375,7 +375,7 @@ int main(int argc, char *argv[]) {
 		/* MIDI controllers, bound as the person chose; Alt held on a
 		 * control learns one (project.md sec 3f). */
 		player->take_controllers();
-		new now_playing(player);
+		new now_playing(player, [player](int direction) { player->step(direction); }, nullptr, [player] { return player->mixing(); });
 		for (const QString &spec : parser.values(listen)) player->add_listener(spec);
 		/* Opened from a window's "Open in the decks": its player, asked for. */
 		if (parser.isSet(adopt)) player->adopt(parser.value(adopt), parser.value(token));

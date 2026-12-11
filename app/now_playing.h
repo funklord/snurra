@@ -43,9 +43,11 @@ struct now_playing_facts {
 class now_playing : public QObject {
 public:
 	/* `view`: whose tiles they are, a window or the decks. `step`, where
-	 * there is a train to step along: by one track, either way. `silent`
+	 * there is a train to step along: by one track, either way, when
+	 * `can_step` says -- without it, where there are two tiles. `silent`
 	 * says the view only shows what another process plays. */
-	now_playing(QWidget *view, std::function<void(int direction)> step = nullptr, std::function<bool()> silent = nullptr);
+	now_playing(QWidget *view, std::function<void(int direction)> step = nullptr, std::function<bool()> silent = nullptr,
+	            std::function<bool()> can_step = nullptr);
 	~now_playing() override;
 
 	now_playing_facts facts() const;
@@ -73,7 +75,7 @@ private:
 	snurra_tile *heard() const;
 	QPointer<QWidget> m_view;
 	std::function<void(int)> m_step;
-	std::function<bool()> m_silent;
+	std::function<bool()> m_silent, m_can_step;
 	QList<QPointer<snurra_tile>> m_held;   /* what pause held */
 	QPointer<snurra_tile> m_last;          /* what was heard most, last */
 	QString m_tagged, m_title, m_artist;   /* a source, and what its tags say */

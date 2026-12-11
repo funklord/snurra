@@ -13,6 +13,7 @@
 #include <QFileDialog>
 #include <QElapsedTimer>
 #include <QTimer>
+#include <QThreadPool>
 #include <QUuid>
 #include <QHash>
 #include <QComboBox>
@@ -40,6 +41,7 @@
 #include <QToolButton>
 #include <QVBoxLayout>
 
+#include <atomic>
 #include <cmath>
 
 #include "snurra/beats.h"
@@ -603,6 +605,10 @@ public:
 		std::vector<bool> started;               /* by track */
 		std::vector<int> stage;                  /* by track: 0 its fade in set, 1 its fade out */
 		std::vector<bool> held;                  /* by deck: a hand on its fader */
+		/* Auto DJ's (mix): each put in tempo with the one before as its
+		 * beats are found, if they were not known; by track, once. */
+		bool match = false;
+		std::vector<bool> matched;
 		/* By deck: a fader ridden while held -- the level the hand found,
 		 * and (track frame, gain) as it moved -- written into the track's
 		 * envelope when let go (step 5). */
@@ -713,6 +719,17 @@ public:
 	}
 	double light_value(const QString &control) const;
 	bool unfold(int deck);
+	/* A player across the decks as `outer` says it stands, in place of
+	 * what they hold: `holder`, where it is a deck's, is the one that
+	 * sounds it now, or its first track, stopped on the frame the decks
+	 * come in on. `first_on`: the deck its first track goes to. */
+	bool unfold_player(const snurra_tile_state &outer, int holder, int first_on = 0);
+	void mix(std::vector<snurra_tile_state> list);
+	void match_cued(int64_t time);
+	void step(int direction);
+	QPushButton *automatic = nullptr;   /* "Auto DJ" */
+	int list_asked = 0;                 /* counted: an older list read comes to nothing */
+	std::shared_ptr<std::atomic<bool>> list_stop;
 	bool fold();
 	std::vector<snurra_tile_state> set_now() const;
 	snurra_desk desk_now() const;
@@ -1378,8 +1395,11 @@ void snurra_dj_private::abort_give(const QString &token) {
  */
 bool snurra_dj_private::unfold(int deck) {
 	if (deck < 0 || deck >= decks.size() || !decks[deck]->tile) return false;
-	snurra_tile *holder = decks[deck]->tile;
-	const snurra_tile_state outer = holder->state();
+	return unfold_player(decks[deck]->tile->state(), deck);
+}
+
+bool snurra_dj_private::unfold_player(const snurra_tile_state &outer, int deck, int first_on) {
+	snurra_tile *holder = deck >= 0 ? decks[deck]->tile.data() : nullptr;
 	if (outer.player.empty()) return false;
 	if (!engine) engine = shared_engine();
 	const int rate = engine->rate();
@@ -1393,6 +1413,10 @@ bool snurra_dj_private::unfold(int deck) {
 	end_score();
 	const size_t tracks = made->states.size();
 	made->channel = seated.channel;
+	if (first_on > 0 && first_on < decks.size() && !made->channel.empty()) {
+		const int swapped = made->channel[0];
+		for (int &channel : made->channel) channel = channel == swapped ? first_on : channel == first_on ? swapped : channel;
+	}
 	for (size_t i = 0; i < tracks; ++i) {
 		made->start.push_back(made->timeline.start(int(i)));
 		made->end.push_back(made->timeline.end(int(i)));
@@ -1413,14 +1437,14 @@ bool snurra_dj_private::unfold(int deck) {
 	const qint64 period_us = qint64(engine->period()) * 1000000 / rate;
 	const qint64 at = now + engine->latency_us() + period_us + 100000;
 	const int64_t time = snurra_us_to_frames(outer.playing ? outer.position_now(at) : outer.position_us, rate);
-	if (outer.playing) {
+	if (outer.playing && holder) {
 		/* On the one frame: the decks start there at their full, with the
 		 * very samples it would have gone on with. Faded out over theirs,
 		 * it was heard twice, 6 dB up. */
 		holder->deck()->fade(at, 0, 1, 0);
 		holder->retire_deck_at(at + period_us);
 		detach(deck);
-	} else {
+	} else if (deck >= 0) {
 		unload(deck);
 	}
 	score = std::move(made);
@@ -1624,7 +1648,161 @@ bool snurra_dj_private::fold() {
 	return true;
 }
 
+/* The tempo that puts a tune of `own` BPM in step with `heard`, at half or
+ * double time too; as recorded where that is more than 6 % off, or either
+ * is not known. */
+static double matching_tempo(double heard, double own) {
+	if (heard <= 0 || own <= 0) return 1;
+	double tempo = heard / own;
+	for (const double octave : { 2.0, 0.5 })
+		if (std::abs(std::log2(tempo * octave)) < std::abs(std::log2(tempo))) tempo *= octave;
+	return std::abs(tempo - 1) > 0.06 ? 1 : tempo;
+}
+
+/* A tune cued, its beats found since the list was read: in tempo with the
+ * one before, and the crossing on their bars -- while there is time. */
+void snurra_dj_private::match_cued(int64_t time) {
+	if (!score->match) return;
+	for (int deck = 0; deck < decks.size() && deck < int(score->on_deck.size()); ++deck) {
+		const int track = score->on_deck[size_t(deck)];
+		snurra_tile *tile = decks[deck]->tile;
+		if (track < 0 || !tile || score->started[size_t(track)] || score->matched[size_t(track)] || !tile->beats().valid()) continue;
+		const int before = score->timeline.tracks[size_t(track)].follows;
+		if (before < 0) continue;
+		const int other = score->channel[size_t(before)];
+		const snurra_tile *sounding = other < decks.size() && score->on_deck[size_t(other)] == before ? decks[other]->tile.data() : nullptr;
+		if (!sounding || !sounding->beats().valid()) continue;
+		score->matched[size_t(track)] = true;
+		if (score->start[size_t(track)] - time < snurra_us_to_frames(3000000, engine->rate())) continue;
+		snurra_tile_state &state = score->states[size_t(track)];
+		/* A hand's tempo on it, or one known from the list, stands. */
+		if (state.tempo == 1 && tile->tempo() == 1) {
+			state.tempo = float(matching_tempo(sounding->beats().bpm() * double(sounding->tempo()), tile->beats().bpm()));
+			tile->set_tempo(state.tempo);
+		}
+		retime();
+	}
+}
+
+/*
+ * The list read, as a train over the decks (mix_list). A tune playing is
+ * its first, from where it is and as the hand has it, on its own deck; of
+ * two playing the one heard most, the other fading out under it.
+ */
+void snurra_dj_private::mix(std::vector<snurra_tile_state> list) {
+	int first = -1;
+	if (!score)
+		for (int i = 0; i < decks.size(); ++i)
+			if (decks[i]->tile && decks[i]->tile->playing() && decks[i]->tile->state().player.empty()
+			    && (first < 0 || decks[i]->tile->deck()->heard_gain() > decks[first]->tile->deck()->heard_gain()))
+				first = i;
+	if (first >= 0) {
+		snurra_tile_state now = decks[first]->tile->state();
+		if (!list.empty() && list.front().source == now.source) list.erase(list.begin());
+		now.row = 0;
+		now.lane_start_us = now.offset_us = 0;
+		now.overlap_us = -1;
+		list.insert(list.begin(), now);
+	}
+	if (list.empty()) {
+		if (automatic) automatic->setChecked(false);
+		return;
+	}
+	const int rate = engine->rate();
+	double heard = 0;   /* the tempo the one before is heard at */
+	for (size_t i = 0; i < list.size(); ++i) {
+		list[i].column = int(i);
+		list[i].playing = false;
+		snurra_beat_grid grid;
+		const double own = snurra_cached_beats(list[i].sound_source(), list[i].audio_track, rate, grid) && grid.valid() ? grid.bpm() : 0;
+		if (i == 0 && first >= 0) {
+			heard = own * double(list[i].tempo);
+			continue;
+		}
+		const double tempo = matching_tempo(heard, own);
+		list[i].tempo = float(tempo);
+		heard = own * tempo;
+	}
+	snurra_tile_state outer;
+	outer.player = list;
+	outer.playing = true;
+	outer.sampled_at_us = snurra_clock_us();
+	for (const snurra_tile_state &one : list) outer.duration_us += qint64(double(one.duration_us) / std::max(0.25, double(one.tempo)));
+	float gain = 0, filter = 0;
+	if (first >= 0) {
+		const snurra_tile *tile = decks[first]->tile;
+		const snurra_tile_state now = tile->state();
+		outer.sampled_at_us = now.sampled_at_us;
+		outer.position_us = qint64(double(now.position_us) / std::max(0.25, double(now.tempo)));
+		gain = tile->gain_db();
+		filter = tile->filter();
+	}
+	const qint64 gone = snurra_clock_us() + 2000000;
+	for (int i = 0; i < decks.size(); ++i) {
+		if (i == first || !decks[i]->tile || !decks[i]->tile->playing() || score) continue;
+		snurra_tile *tile = decks[i]->tile;
+		tile->deck()->fade(snurra_clock_us() + engine->latency_us() + 20000, 1500000, tile->deck()->fade_at(snurra_clock_us()), 0);
+		tile->retire_deck_at(gone);
+		detach(i);
+	}
+	if (!unfold_player(outer, first, first == 1 ? 1 : 0)) return;
+	score->match = true;
+	score->matched.assign(score->states.size(), false);
+	if (first >= 0 && decks[first]->tile) {
+		decks[first]->tile->set_gain_db(gain);
+		decks[first]->tile->set_filter(filter);
+	}
+	if (automatic) automatic->setChecked(true);
+}
+
+void snurra_dj_private::step(int direction) {
+	if (!score || direction == 0) return;
+	const int rate = engine->rate();
+	const qint64 at = snurra_clock_us() + engine->latency_us() + 100000;
+	const int64_t time = score_time(at);
+	int now = -1;   /* the last come in of those that sound */
+	for (size_t i = 0; i < score->states.size(); ++i)
+		if (score->start[i] <= time && score->end[i] > time && (now < 0 || score->start[i] >= score->start[size_t(now)])) now = int(i);
+	if (now < 0) return;
+	const int deck = score->channel[size_t(now)];
+	snurra_tile *tile = deck < decks.size() && score->on_deck[size_t(deck)] == now ? decks[deck]->tile.data() : nullptr;
+	if (direction < 0) {
+		const int before = score->timeline.tracks[size_t(now)].follows;
+		const bool again = before < 0 || time - score->start[size_t(now)] > 4 * int64_t(rate);
+		const int to = again ? now : before;
+		/* Whole again, where stepping on had cut it. */
+		score->states[size_t(to)].end_us = -1;
+		const int on = score->channel[size_t(to)];
+		if (on < decks.size() && score->on_deck[size_t(on)] == to && decks[on]->tile) decks[on]->tile->set_end_us(-1);
+		retime();
+		seek_score(score->start[size_t(to)]);
+		return;
+	}
+	const int next = score->timeline.follower(now);
+	if (next < 0) return;
+	if (!score->playing) {
+		seek_score(score->start[size_t(next)]);
+		return;
+	}
+	/* This one ends a crossing from now, and the next comes in over it, at
+	 * once: a train crosses no more than half of either, so a tune left
+	 * early is left quicker. */
+	const qint64 played = snurra_frames_to_us(time - score->start[size_t(now)], rate);
+	const qint64 next_half = snurra_frames_to_us(snurra_timeline::length_out(score->timeline.tracks[size_t(next)]) / 2, rate);
+	const qint64 crossing = std::clamp<qint64>(played, 300000, std::max<qint64>(300000, std::min<qint64>(4000000, next_half)));
+	const double tempo = score->timeline.tracks[size_t(now)].tempo;
+	const qint64 end = snurra_frames_to_us(frame_of(now, time), rate) + qint64(double(crossing) * tempo);
+	if (end < score->states[size_t(now)].duration_us) {
+		score->states[size_t(now)].end_us = end;
+		if (tile) tile->set_end_us(end);
+	}
+	score->states[size_t(next)].overlap_us = crossing;
+	score->states[size_t(next)].hand_faded = false;
+	retime();
+}
+
 void snurra_dj_private::end_score() {
+	if (automatic) automatic->setChecked(false);
 	for (dj_deck *deck : decks) deck->unfolded = false;
 	if (set_view) show_set(false);
 	if (!score) return;
@@ -1942,6 +2120,7 @@ void snurra_dj_private::conduct() {
 		score->crossed[size_t(track)].at(frame_moved(deck), double(crossfader_gain(deck)));
 	}
 	const int64_t time = score_time(now);
+	match_cued(time);
 	const int64_t lead = snurra_us_to_frames(1500000, engine->rate());
 	bool left = false;
 	for (size_t i = 0; i < score->states.size(); ++i) {
@@ -1972,7 +2151,10 @@ void snurra_dj_private::conduct() {
 				next = int(i);
 		if (next >= 0) load_track(next, score->timeline.tracks[size_t(next)].offset);
 	}
-	if (!left) score->playing = false;
+	if (!left) {
+		score->playing = false;
+		if (automatic) automatic->setChecked(false);   /* the list played out */
+	}
 }
 
 /* A hand on a deck's fader: the automation off while held -- its fades
@@ -2083,6 +2265,46 @@ bool snurra_dj::listen() {
 
 bool snurra_dj::unfold(int deck) {
 	return d->unfold(deck);
+}
+
+bool snurra_dj::mixing() const {
+	return d->score != nullptr;
+}
+
+void snurra_dj::step(int direction) {
+	d->step(direction);
+}
+
+void snurra_dj::mix_list(const QStringList &paths) {
+	const int asked = ++d->list_asked;
+	if (d->list_stop) d->list_stop->store(true);
+	if (paths.isEmpty()) {
+		d->end_score();
+		return;
+	}
+	if (!d->engine) d->engine = shared_engine();
+	const auto stop = d->list_stop = std::make_shared<std::atomic<bool>>(false);
+	QPointer<snurra_dj> self = this;
+	const int rate = d->engine->rate();
+	/* Each opened for its length: on no thread that is waited for. */
+	QThreadPool::globalInstance()->start([self, asked, stop, rate, paths] {
+		std::vector<snurra_tile_state> list;
+		for (const QString &path : paths) {
+			if (stop->load() || int(list.size()) >= AUTO_MOST) break;
+			const std::unique_ptr<snurra_source> source = snurra_open_source(path, rate, 0, [stop] { return stop->load(); });
+			if (!source || source->stand_in() || source->length() <= 0) continue;
+			snurra_tile_state one;
+			one.source = path;
+			one.duration_us = snurra_frames_to_us(source->length(), rate);
+			list.push_back(std::move(one));
+		}
+		QMetaObject::invokeMethod(
+		        QCoreApplication::instance(),
+		        [self, asked, list] {
+			        if (self && self->d->list_asked == asked) self->d->mix(list);
+		        },
+		        Qt::QueuedConnection);
+	});
 }
 
 void snurra_dj::show_player() {
@@ -2372,6 +2594,18 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 		media.path = path;
 		load(d->idle_deck(), media);
 	});
+	d->automatic = d->browser->add_button(tr("Auto DJ"), tr("Plays the tunes listed, from the chosen one down, mixing each into the next over the decks; any deck is yours to take. Again, and it stops choosing"));
+	d->automatic->setObjectName(QStringLiteral("snurra-auto-dj"));
+	d->automatic->setCheckable(true);
+	connect(d->automatic, &QPushButton::clicked, this, [this](bool on) {
+		QStringList paths;
+		if (on) {
+			const QStringList shown = d->browser->shown();
+			paths = shown.mid(std::max(0, int(shown.indexOf(d->browser->current()))));
+		}
+		if (on && paths.isEmpty()) d->automatic->setChecked(false);
+		mix_list(paths);
+	});
 	/* Its layout (layout.h): the one the person chose, kept; else, or
 	 * where that one can no longer be read, snurra's own. */
 	QToolButton *layout = new QToolButton(this);
@@ -2525,6 +2759,7 @@ void snurra_dj::choose_layout(const QString &which) {
 }
 
 snurra_dj::~snurra_dj() {
+	if (d->list_stop) d->list_stop->store(true);
 	/* The sockets first, while `d` is still here: QWidget's destructor
 	 * deletes the server after `d` has gone, a socket aborted then says
 	 * it disconnected, and its handler (a handover's fade_in) ran on the

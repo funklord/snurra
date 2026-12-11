@@ -16,6 +16,7 @@
 
 #include "snurra/source.h"
 
+class QPushButton;
 class QLabel;
 class QLineEdit;
 class QMimeData;
@@ -86,6 +87,9 @@ public:
 	QString current() const;
 	/* Rows as high as a finger asks (a phone's layout). */
 	void set_touch(bool touch);
+	QSize minimumSizeHint() const override;
+	/* A button of the host's own in its row, before "Folder...". */
+	QPushButton *add_button(const QString &text, const QString &tip);
 	/* The choice moved `by` rows down the list (up where negative), or to
 	 * row `at` of what is shown: a controller's browse knob. */
 	void step_choice(int by);
@@ -139,6 +143,10 @@ private:
 	bool m_identifying = false;
 	int m_asking = 0;   /* answers still to come */
 	class QPushButton *m_identify = nullptr;
+	QPushButton *m_folder_button = nullptr;
+	QPushButton *m_more = nullptr;   /* those three in a menu, where narrow or for a finger */
+	bool m_touch = false;
+	void fold_buttons();
 	class QNetworkAccessManager *m_network = nullptr;
 	void stop_identify();
 	std::atomic<bool> m_stop{ false };

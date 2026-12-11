@@ -600,7 +600,9 @@ void snurra_fx_panel::apply() {
  */
 bool snurra_fx_panel::eventFilter(QObject *watched, QEvent *event) {
 	QToolButton *pad = qobject_cast<QToolButton *>(watched);
-	if (!pad || !m_unit) return QWidget::eventFilter(watched, event);
+	const QEvent::Type type = event->type();
+	const bool ours = type == QEvent::MouseButtonPress || type == QEvent::MouseButtonDblClick || type == QEvent::MouseMove || type == QEvent::MouseButtonRelease;
+	if (!pad || !m_unit || !ours) return QWidget::eventFilter(watched, event);
 	const bool roll = m_rolls.contains(pad);
 	const QMouseEvent *mouse = static_cast<QMouseEvent *>(event);
 	if (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonDblClick) {

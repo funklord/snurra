@@ -25,7 +25,8 @@ small screen, for a phone, or however you draw them in Qt Designer: the built-in
 layouts are plain `.ui` files in `layout/`, each part of the view an
 empty widget named after it. Each deck and the master has a DJ mixer's
 effects and a remix unit's scenes, rolls, releases and drum pads, on all
-of the sound or its lows, mids or highs alone. One button records all it sends out as you
+of the sound or its lows, mids or highs alone. Auto DJ plays the
+listed tunes by itself, mixing each into the next. One button records all it sends out as you
 play it; a set laid out as a train is rendered to a file faster than it
 plays.
 

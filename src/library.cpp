@@ -247,11 +247,27 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 	m_identify->setToolTip(tr("Ask AcoustID who the chosen tunes are -- their fingerprints are sent there; "
 	                          "names shown and kept, no file renamed"));
 	top->addWidget(m_identify);
-	/* Only where fingerprints can be made: the Android kit's FFmpeg has no
-	 * chromaprint muxer (measured on 6.12.0's, both ABIs, 2026-11-14). */
-	m_identify->setVisible(snurra_fingerprints_available());
 	m_network = new QNetworkAccessManager(this);
 	connect(m_identify, &QPushButton::clicked, this, [this] { identify(chosen()); });
+	/* These three behind one where there is no room for them
+	 * (fold_buttons). */
+	m_folder_button = choose;
+	m_more = new QPushButton(tr("more"), this);
+	m_more->setObjectName(QStringLiteral("snurra-library-more"));
+	QMenu *more = new QMenu(m_more);
+	more->setStyleSheet(QStringLiteral("QMenu::item { padding: 10px 24px; }"));
+	connect(more, &QMenu::aboutToShow, this, [this, more] {
+		more->clear();
+		for (QPushButton *one : { m_folder_button, m_find, m_identify }) {
+			if (one == m_identify && !snurra_fingerprints_available()) continue;
+			QAction *line = more->addAction(one->text());
+			line->setEnabled(one->isEnabled());
+			connect(line, &QAction::triggered, one, &QPushButton::click);
+		}
+	});
+	m_more->setMenu(more);
+	top->addWidget(m_more);
+	fold_buttons();
 	QVBoxLayout *column = new QVBoxLayout(this);
 	column->addLayout(top);
 	column->addWidget(m_view, 1);
@@ -579,6 +595,7 @@ void snurra_library::stop_scan() {
 
 void snurra_library::resizeEvent(QResizeEvent *event) {
 	QWidget::resizeEvent(event);
+	fold_buttons();
 	fit_columns();
 }
 
@@ -779,6 +796,40 @@ void snurra_library::set_touch(bool touch) {
 	                            : QString());
 	for (QPushButton *one : findChildren<QPushButton *>()) one->setMinimumHeight(touch ? snurra_tile::TOUCH * 5 / 6 : 0);
 	m_search->setMinimumHeight(touch ? snurra_tile::TOUCH * 5 / 6 : 0);
+	m_touch = touch;
+	fold_buttons();
+}
+
+/* As with them folded: counted, they kept a window from being made narrow
+ * enough to fold them. */
+QSize snurra_library::minimumSizeHint() const {
+	int wide = m_search->minimumSizeHint().width() + 2 * 6;
+	for (const QPushButton *one : findChildren<QPushButton *>())
+		if (one != m_folder_button && one != m_find && one != m_identify) wide += one->sizeHint().width() + 6;
+	return QSize(std::min(wide, QWidget::minimumSizeHint().width()), QWidget::minimumSizeHint().height());
+}
+
+/* The three behind "more", for a finger and where the search would be
+ * left less than some twelve letters' room beside them. */
+void snurra_library::fold_buttons() {
+	/* Only where fingerprints can be made: the Android kit's FFmpeg has no
+	 * chromaprint muxer (measured on 6.12.0's, both ABIs, 2026-11-14). */
+	const bool identify = snurra_fingerprints_available();
+	int wanted = fontMetrics().averageCharWidth() * 12;
+	for (QPushButton *one : findChildren<QPushButton *>())
+		if (one != m_more && (one != m_identify || identify)) wanted += one->sizeHint().width() + 6;
+	const bool folded = m_touch || width() < wanted;
+	m_more->setVisible(folded);
+	m_folder_button->setVisible(!folded);
+	m_find->setVisible(!folded);
+	m_identify->setVisible(!folded && identify);
+}
+
+QPushButton *snurra_library::add_button(const QString &text, const QString &tip) {
+	QPushButton *made = new QPushButton(text, this);
+	made->setToolTip(tip);
+	static_cast<QHBoxLayout *>(layout()->itemAt(0)->layout())->insertWidget(1, made);
+	return made;
 }
 
 QString snurra_library::current() const {

@@ -174,6 +174,20 @@ public:
 	 * them. False where the deck holds no player, or one needing more than
 	 * four decks at once. A tune loaded by hand ends it. */
 	bool unfold(int deck);
+	/* Auto DJ: `paths` played one after another and mixed, as a window's
+	 * train is -- unfolded over the decks, so a hand can take any of it --
+	 * after the tune a deck is playing, where one is. Crossing on the bars
+	 * where their beats are known, and in one tempo where the next one's
+	 * own is within 6 % of it. What cannot be read is passed over, and no
+	 * more than AUTO_MOST taken; begins once their lengths are read. An
+	 * empty list ends it, the decks playing on as they are. */
+	static constexpr int AUTO_MOST = 200;
+	void mix_list(const QStringList &paths);
+	/* Whether a player is unfolded here, to step along. */
+	bool mixing() const;
+	/* On to the next of its tracks, crossing over from where this one is;
+	 * or back, to this one's beginning or, near that, the one before. */
+	void step(int direction);
 	/* The set these decks play -- the player unfolded on them, with what
 	 * a hand has changed on a deck in the track it holds -- rendered to a
 	 * FLAC file through their master (render.h): `to`, else asked. False,
