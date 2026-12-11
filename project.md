@@ -4496,6 +4496,13 @@ controls; each tile very compact but resizeable).
   `snurra_menu_on_hold` asks for it after 600 ms held still, as hot cues'
   pads already did. Tested in
   `a_finger_held_on_a_label_asks_for_its_menu`.
+  **A filter in a tile's own panel** (2026-12-11, the handoff's next
+  candidate): off a mixer -- a window's lane, the decks at a phone's
+  width -- the tile's controls were the only ones and had no filter. Now
+  a knob beside the EQ line is the channel's filter, or the colour
+  chosen, both ways with `set_filter`; beside a mixer it is hidden, the
+  strip's knob being the same one. Tested in
+  `no_control_shows_twice_on_the_decks`.
   **The beat grid moved by hand** (2026-12-11, the handoff's last item of
   that list): a right-click on the BPM over a deck, or a controller's
   `beats_translate_curpos`, `_earlier`, `_later`, `beats_set_double` and

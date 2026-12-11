@@ -2704,9 +2704,11 @@ void embed_test::no_control_shows_twice_on_the_decks() {
 	snurra_mixer *mixer = dj.findChild<snurra_mixer *>(QStringLiteral("snurra-mixer"));
 	QToolButton *eq = mixer->strip_of(0).eq;
 	QTRY_VERIFY_WITH_TIMEOUT(eq->isEnabled(), 2000);
+	QVERIFY(!shown(QStringLiteral("snurra-filter")));
 	eq->click();
 	QVERIFY(tile->eq_open());
 	QVERIFY(shown(QStringLiteral("snurra-eq")));
+	QVERIFY(!shown(QStringLiteral("snurra-filter")));   /* the strip's knob is the filter */
 	eq->click();
 	QVERIFY(!shown(QStringLiteral("snurra-eq")));
 	dj.resize(412, 915);
@@ -2714,6 +2716,13 @@ void embed_test::no_control_shows_twice_on_the_decks() {
 	QVERIFY(!tile->on_mixer());
 	QVERIFY(shown(QStringLiteral("Level")));
 	QVERIFY(shown(QStringLiteral("snurra-eq")));
+	/* No strip: the tile's own filter, both ways. */
+	QVERIFY(shown(QStringLiteral("snurra-filter")));
+	QDial *filter = tile->findChild<QDial *>(QStringLiteral("snurra-filter"));
+	filter->setValue(-40);
+	QCOMPARE(tile->deck()->filter(), -0.4f);
+	tile->set_filter(0.25f);
+	QCOMPARE(filter->value(), 25);
 }
 
 /*

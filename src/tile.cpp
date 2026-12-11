@@ -1682,6 +1682,22 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 	bands->addWidget(eq_name);
 	bands->addWidget(m_eq, 1);
 	m_eq->changed = [this] { set_eq(m_eq->eq()); };
+	/* The channel's filter, or the colour chosen on a deck view's mixer
+	 * (set_filter), beside the EQ and shown with it: off a mixer -- a
+	 * window's lane, a player on a phone -- the tile's are the only
+	 * controls, and a mixer strip carries its own. */
+	snurra_knob *filter = new snurra_knob(m_controls);
+	m_filter_knob = filter;
+	filter->setObjectName(QStringLiteral("snurra-filter"));
+	filter->setAccessibleName(tr("Filter"));
+	filter->setRange(-100, 100);
+	filter->set_home(0);
+	filter->setNotchesVisible(true);
+	filter->setFixedSize(fontMetrics().height() * 2, fontMetrics().height() * 2);
+	filter->setToolTip(m_colour == colour_filter ? tr("Filter: left cuts the highs, right the lows; held and moved up or down; a double-click puts it back")
+	                                             : tr("%1: more of it either way from the middle; a double-click puts it back").arg(colour_name(m_colour)));
+	connect(filter, &QDial::valueChanged, this, [this](int at) { set_filter(float(at) / 100.0f); });
+	bands->addWidget(filter);
 	add_row("eq", bands);
 	column->addWidget(m_controls);
 
@@ -3259,6 +3275,9 @@ void snurra_tile::set_colour(int colour) {
 	if (m_colour == colour_filter) m_deck->set_filter(0);
 	else m_deck->fx(snurra_deck::COLOUR_UNIT).set_on(false);
 	m_colour = colour;
+	if (m_filter_knob)
+		m_filter_knob->setToolTip(colour == colour_filter ? tr("Filter: left cuts the highs, right the lows; held and moved up or down; a double-click puts it back")
+		                                                  : tr("%1: more of it either way from the middle; a double-click puts it back").arg(colour_name(colour)));
 	set_filter(m_knob);
 }
 
@@ -3269,6 +3288,11 @@ void snurra_tile::set_colour(int colour) {
  */
 void snurra_tile::set_filter(float position) {
 	m_knob = std::clamp(position, -1.0f, 1.0f);
+	if (m_filter_knob && m_filter_knob->value() != int(std::lround(m_knob * 100))) {
+		m_filter_knob->blockSignals(true);
+		m_filter_knob->setValue(int(std::lround(m_knob * 100)));
+		m_filter_knob->blockSignals(false);
+	}
 	if (m_colour == colour_filter) {
 		m_deck->set_filter(m_knob);
 		return;
@@ -3544,6 +3568,8 @@ void snurra_tile::show_eq() {
 	const bool shown = !m_on_mixer || m_eq_open;
 	if (m_eq) m_eq->setVisible(shown);
 	if (m_eq_name) m_eq_name->setVisible(shown);
+	/* The strip has the filter where there is one. */
+	if (m_filter_knob) m_filter_knob->setVisible(!m_on_mixer);
 }
 
 void snurra_tile::set_controls(bool out) {

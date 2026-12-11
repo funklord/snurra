@@ -3194,6 +3194,8 @@ void snurra_dj_private::name_controls(int deck) {
 		else if (said.startsWith(QLatin1String("Back "))) control_widget(widget, slot + QStringLiteral("jump_back"));
 		else if (said.startsWith(QLatin1String("Forward "))) control_widget(widget, slot + QStringLiteral("jump_forward"));
 		else if (said == QLatin1String("Key lock")) control_widget(widget, slot + QStringLiteral("key_lock"));
+		/* The tile's own filter, where no mixer strip has one. */
+		else if (said == QLatin1String("Filter")) control_widget(widget, slot + QStringLiteral("filter"));
 		else if (said == QLatin1String("Play") || said == QLatin1String("Pause")) control_widget(widget, slot + QStringLiteral("play"));
 		/* The record itself: a jog wheel, its turn and, learned the same
 		 * way, its touch (snurra_controller names a button learned here

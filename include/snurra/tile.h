@@ -507,6 +507,7 @@ private:
 	void show_jumps();
 	int m_jump_size = 4;
 	float m_knob = 0;
+	QPointer<class QDial> m_filter_knob;
 	int m_colour = colour_filter;
 	void jump_by(qint64 delta_us);
 	void jump_menu(const QPoint &at);
