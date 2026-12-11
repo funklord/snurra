@@ -195,13 +195,31 @@ public:
 	void set_key_lock(bool on);
 	/* The key moved on its own, in semitones (deck.h); its dial follows. */
 	void set_key_shift(int semitones);
-	/* A beat loop of the jump's step from the beat just played (a DJ's),
+	/* A beat loop from the beat just played (a DJ's), of the loop's size,
 	 * on its own only -- in a window a seek is the group's; off, it plays
 	 * on. Its bounds in track frames while on. */
 	void set_loop(bool on);
 	bool looping() const { return m_looping; }
 	int64_t loop_from() const { return m_loop_from; }
 	int64_t loop_to() const { return m_loop_to; }
+	/* The size, 2 to this many beats: -1 to 5, 1/2 to 32 beats; 4 at
+	 * first, 16 beats, the jump's step. Without a beat, the jump's step
+	 * halved or doubled as often. Halved or doubled while on, the loop
+	 * running is, from its start. A CDJ-3000's and Serato's go down to
+	 * 1/32, but a loop is kept by the tick's timed seeks, and measured at
+	 * 120 BPM a half beat (250 ms) held and a quarter (125 ms) did not:
+	 * shorter wants the loop in the deck's callback (project.md). */
+	static constexpr int LOOP_SMALLEST = -1;
+	static constexpr int LOOP_LARGEST = 5;
+	void set_loop_size(int size);
+	int loop_size() const { return m_loop_size; }
+	void change_loop(int direction);
+	/* A loop by hand: in marks its start (on the beat nearest, with one),
+	 * out its end (a whole number of beats on, with one) and loops; out
+	 * while looping with no in marked moves the end to here. */
+	void loop_in();
+	void loop_out();
+	int64_t loop_in_frame() const { return m_loop_in; }
 	bool key_lock() const { return m_state.key_lock; }
 
 	/* Sync (project.md sec 4): asks the window to match this tile's beat to
@@ -490,7 +508,13 @@ private:
 	int64_t m_loop_from = 0;
 	int64_t m_loop_to = 0;
 	qint64 m_loop_switch_us = INT64_MIN;
+	int m_loop_size = 4;
+	int64_t m_loop_in = -1;
 	void keep_loop();
+	int64_t loop_frames(int size) const;
+	void into_loop();
+	void show_loop();
+	QString loop_seconds(int64_t frames) const;
 	void show_beat();
 	int key_shift() const;
 	QToolButton *m_key_lock = nullptr;
@@ -503,6 +527,7 @@ private:
 	QRgb m_hot_colours[HOT_CUES] = {};   /* 0: none chosen */
 	void keep_hot_cues();
 	void hot_cue_menu(int index, const QPoint &at);
+	void loop_menu(const QPoint &at);
 	/* How long it has been heard -- playing, and some of it reaching the
 	 * mix -- toward marking it played (marks.h), and whether it is. */
 	qint64 m_heard_ms = 0;

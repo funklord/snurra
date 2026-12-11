@@ -14,6 +14,8 @@
 #include <QWidget>
 #include <QSocketNotifier>
 
+#include <cmath>
+
 #include <algorithm>
 
 #include "snurra/clock.h"
@@ -294,16 +296,29 @@ static QString mixxx_control(const QString &group, const QString &key) {
 			{ QStringLiteral("rate_temp_up_small"), QStringLiteral("bend_up") },
 			{ QStringLiteral("rate_temp_down"), QStringLiteral("bend_down") },
 			{ QStringLiteral("rate_temp_down_small"), QStringLiteral("bend_down") },
-			/* snurra's one loop, of four bars: a loop by another length's
-			 * name is left out rather than be the wrong length. */
+			/* The loop, of its size (beatloop_N_ below for one by length),
+			 * its size halved and doubled, and one by hand. */
 			{ QStringLiteral("reloop_exit"), QStringLiteral("loop") },
 			{ QStringLiteral("reloop_toggle"), QStringLiteral("loop") },
-			{ QStringLiteral("beatloop_16_toggle"), QStringLiteral("loop") },
+			{ QStringLiteral("beatloop_activate"), QStringLiteral("loop") },
 			{ QStringLiteral("loop_enabled"), QStringLiteral("loop") },
+			{ QStringLiteral("loop_halve"), QStringLiteral("loop_halve") },
+			{ QStringLiteral("loop_double"), QStringLiteral("loop_double") },
+			{ QStringLiteral("loop_in"), QStringLiteral("loop_in") },
+			{ QStringLiteral("loop_out"), QStringLiteral("loop_out") },
 			{ QStringLiteral("beatjump_16_forward"), QStringLiteral("jump_forward") },
 			{ QStringLiteral("beatjump_16_backward"), QStringLiteral("jump_back") },
 		};
 		QString what = deck.value(key);
+		/* A loop of so many beats, 1/2 to 32, by a pad of its own:
+		 * loop_size_N, N the power of two, -1 to 5 (tile.h): a shorter
+		 * one is left out rather than be the wrong length. */
+		static const QRegularExpression sized(QStringLiteral("^beatloop_([0-9.]+)_(toggle|activate)$"));
+		if (const QRegularExpressionMatch loop = sized.match(key); loop.hasMatch()) {
+			const double beats = loop.captured(1).toDouble();
+			const int size = beats > 0 ? int(std::lround(std::log2(beats))) : 99;
+			if (size >= -1 && size <= 5 && std::abs(std::ldexp(1.0, size) - beats) < 0.001) what = QStringLiteral("loop_size_%1").arg(size);
+		}
 		/* Hot cues, eight: set or go to, and clear. */
 		static const QRegularExpression hot(QStringLiteral("^hotcue_([1-8])_(activate|clear)$"));
 		if (const QRegularExpressionMatch cue = hot.match(key); cue.hasMatch())
@@ -339,8 +354,10 @@ static QString mixxx_control(const QString &group, const QString &key) {
 
 /* A control pressed rather than moved. */
 static bool pressed_control(const QString &control) {
-	for (const char *end : { "_play", "_cue", "_listen", "_sync", "_load", "_key_lock", "_loop", "_kill", "_bend_up", "_bend_down", "_jump_back", "_jump_forward" })
+	for (const char *end : { "_play", "_cue", "_listen", "_sync", "_load", "_key_lock", "_loop", "_kill", "_bend_up", "_bend_down", "_jump_back", "_jump_forward",
+	                         "_loop_halve", "_loop_double", "_loop_in", "_loop_out" })
 		if (control.endsWith(QLatin1String(end))) return true;
+	if (control.contains(QLatin1String("_loop_size_"))) return true;
 	return control == QLatin1String("record") || control == QLatin1String("browse_next") || control == QLatin1String("browse_prev") || control.contains(QLatin1String("_hotcue_"));
 }
 

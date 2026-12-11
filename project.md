@@ -3085,8 +3085,8 @@ had been the binding most left untaken (157 in the installed mappings),
 open until decks had a gain of their own; they have since 2026-11-24, and
 no controller reached it, nor others on the screen. Now: a channel's gain
 (`ch_N_gain`, +-12 dB, its middle caught), the loop (`ch_N_loop`, from
-`reloop_exit`, `reloop_toggle` and `beatloop_16_toggle`; a loop by
-another length's name stays untaken, since snurra's is four bars), the
+`reloop_exit`, `reloop_toggle`, `beatloop_activate` and `loop_enabled`;
+its sizes and a loop by hand since 2026-12-11, below at *A beat loop*), the
 jumps (`ch_N_jump_back`, `_forward`) and the master's level and EQ
 (`master_level`, `master_eq_low` and so on), each learned on its knob or
 button as the others are; and two a mapping alone names, having nothing
@@ -3094,8 +3094,8 @@ on the screen: an EQ part killed and put back (`ch_N_eq_low_kill`), and a
 bend held (`ch_N_bend_up`, from `rate_temp_up`, in 34 mappings: the deck
 four per cent faster until let go, its tempo as it was). The loop and
 the kills have lights. Still untaken: `headMix` and `headVolume` -- a
-listener hears a deck, not a blend with the room -- loops by other
-lengths, and the flanger's old names. Tested in
+listener hears a deck, not a blend with the room -- loops under half a
+beat, and the flanger's old names. Tested in
 `a_mappings_mixer_and_transport_reach_the_decks`.
 
 **The controller's lights, 2026-11-21:** a mapping's `<outputs>` light
@@ -4394,7 +4394,29 @@ controls; each tile very compact but resizeable).
   (`a_beat_loop_plays_its_bars_again_seamlessly`); switched a lead
   early instead, it plays from before the start and fails -- the count
   alone still agreed, the phase being kept, so the test checks the
-  bounds too. **A deck's report of a timed seek's place** (closed 2026-11-14): asked
+  bounds too.
+  **Its sizes, and a loop by hand** (2026-12-11, the holder's "anything
+  that is now standard on pioneer/denon/numark/serato"): 2 to the size
+  beats, 1/2 to 32, 16 at first (the jump's step, as before); halved and
+  doubled -- a loop running keeps its start and its new end is caught
+  at once if already past -- by the wheel on the button, its menu
+  (right-click, or a finger held) and a controller's `loop_halve` and
+  `loop_double`; a size's own pad, `beatloop_N_toggle` or `_activate`
+  (`ch_N_loop_size_K`, K the power: on at that size, again off). Loop
+  in marks the nearest beat, loop out loops from it a whole number of
+  beats (`loop_in`, `loop_out`; out while looping with no in moves the
+  end). The button says the size ("loop 8", "loop 1/2", "loop in" while
+  an in waits; seconds with no beat), and keeps the accessible name
+  "Loop" that learning finds it by. A jump while looping takes the loop
+  along, as a CDJ's beat jump does; a seek by hand out of it plays on.
+  **Why no shorter than half a beat, where a CDJ-3000 goes to 1/32**:
+  the loop is kept by the tick's timed seeks, one a pass, asked within a
+  seek's lead and a tick of the end. Measured at 120 BPM: 1, 1/2 beat
+  (250 ms) held within 6 ms of the end; 1/4 (125 ms) got away from the
+  first pass and played on through the track with the loop on. Shorter
+  loops -- a roll -- want the loop in the deck's callback, which needs
+  the loop's frames at hand as it wraps (the reader works ahead by seek
+  generations): not built. **A deck's report of a timed seek's place** (closed 2026-11-14): asked
   and not yet taken, the target was reported held; taken, the old place
   until its moment -- so for some 100 ms before a jump or a loop's way
   back the time shown read the target, the old place, then the target.

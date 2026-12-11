@@ -1913,15 +1913,17 @@ void embed_test::a_mappings_mixer_and_transport_reach_the_decks() {
 	                        + control("[Channel1]", "pregain", 0xB0, 10) + control("[Master]", "volume", 0xB0, 11)
 	                        + control("[Channel1]", "filterLowKill", 0x90, 20) + control("[Channel1]", "reloop_exit", 0x90, 21)
 	                        + control("[Channel1]", "beatjump_16_forward", 0x90, 22) + control("[Channel1]", "rate_temp_up", 0x90, 23)
-	                        + control("[Channel1]", "beatloop_4_toggle", 0x90, 24)
+	                        + control("[Channel1]", "beatloop_4_toggle", 0x90, 24) + control("[Channel1]", "beatloop_3_toggle", 0x90, 25)
+	                        + control("[Channel1]", "loop_halve", 0x90, 26) + control("[Channel1]", "loop_in", 0x90, 27)
+	                        + control("[Channel1]", "loop_out", 0x90, 28)
 	                        + QStringLiteral("</controls></controller></MixxxControllerPreset>");
 	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("controllers"));
 	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("controllers")); });
 	{
 		snurra_bindings bindings;
 		QStringList skipped;
-		QCOMPARE(bindings.import_mixxx(mapping.toUtf8(), &skipped), 6);
-		QCOMPARE(skipped.size(), 1);   /* a loop of another length */
+		QCOMPARE(bindings.import_mixxx(mapping.toUtf8(), &skipped), 10);
+		QCOMPARE(skipped.size(), 1);   /* a loop of a length no power of two */
 		bindings.save();
 	}
 	QTemporaryDir dir;
@@ -1971,6 +1973,32 @@ void embed_test::a_mappings_mixer_and_transport_reach_the_decks() {
 	QVERIFY(a->looping());
 	send(snurra_midi_event::note_off, 21, 0);
 	QVERIFY(a->looping());
+	send(snurra_midi_event::note_on, 21, 127);
+	QVERIFY(!a->looping());
+	/* A pad of 4 beats: with no beat known, a quarter of the jump's 10 s;
+	 * halved; the pad again, back to its size; again, off. */
+	send(snurra_midi_event::note_on, 24, 127);
+	QVERIFY(a->looping());
+	QCOMPARE(a->loop_size(), 2);
+	QCOMPARE(a->loop_to() - a->loop_from(), int64_t(120000));
+	send(snurra_midi_event::note_on, 26, 127);
+	QCOMPARE(a->loop_size(), 1);
+	QCOMPARE(a->loop_to() - a->loop_from(), int64_t(60000));
+	send(snurra_midi_event::note_on, 24, 127);
+	QVERIFY(a->looping());
+	QCOMPARE(a->loop_to() - a->loop_from(), int64_t(120000));
+	send(snurra_midi_event::note_on, 24, 127);
+	QVERIFY(!a->looping());
+	/* By hand: in, a moment, out -- from the in to where it was. */
+	send(snurra_midi_event::note_on, 27, 127);
+	const int64_t in = a->loop_in_frame();
+	QVERIFY(in >= 0 && !a->looping());
+	QTest::qWait(400);
+	send(snurra_midi_event::note_on, 28, 127);
+	QVERIFY(a->looping());
+	QCOMPARE(a->loop_from(), in);
+	QVERIFY2(a->loop_to() - in > 48000 / 4 && a->loop_to() - in < 48000, qPrintable(QString::number(a->loop_to() - in)));
+	QCOMPARE(a->loop_in_frame(), int64_t(-1));
 	send(snurra_midi_event::note_on, 21, 127);
 	QVERIFY(!a->looping());
 	/* Held for half a second, the deck gains some 20 ms on the clock, and
@@ -7412,6 +7440,67 @@ void embed_test::a_beat_loop_plays_its_bars_again_seamlessly() {
 	QVERIFY2(std::abs(off_ms) < 5, qPrintable(QStringLiteral("%1 ms off").arg(off_ms)));
 	deck->set_loop(false);
 	QTRY_VERIFY_WITH_TIMEOUT(deck->frame_now() > from + 192000 + 4800, 6000);
+
+	/* Its size: 4 beats, halved, doubled twice, said on the button; a loop
+	 * halved behind where it plays is played inside it. */
+	QToolButton *button = deck->findChild<QToolButton *>(QStringLiteral("snurra-loop"));
+	QVERIFY(button);
+	QCOMPARE(button->text(), QStringLiteral("loop 16"));
+	deck->set_loop_size(2);
+	deck->set_loop(true);
+	QCOMPARE(deck->loop_to() - deck->loop_from(), int64_t(48000));
+	deck->change_loop(-1);
+	QCOMPARE(deck->loop_to() - deck->loop_from(), int64_t(24000));
+	QCOMPARE(button->text(), QStringLiteral("loop 2"));
+	QTest::qWait(1500);
+	QVERIFY2(deck->frame_now() < deck->loop_to() + 480, qPrintable(QString::number(deck->frame_now() - deck->loop_to())));
+	deck->change_loop(1);
+	deck->change_loop(1);
+	QCOMPARE(deck->loop_to() - deck->loop_from(), int64_t(96000));
+	QCOMPARE(deck->loop_size(), 3);
+	QCOMPARE(button->text(), QStringLiteral("loop 8"));
+	for (int i = 0; i < 12; ++i) deck->change_loop(-1);
+	QCOMPARE(deck->loop_size(), snurra_tile::LOOP_SMALLEST);
+	QCOMPARE(deck->loop_to() - deck->loop_from(), int64_t(12000 / 2));
+	QCOMPARE(button->text(), QStringLiteral("loop 1/2"));
+	deck->set_loop(false);
+	/* By hand: the in on the nearest beat, the out a whole number of
+	 * beats on. */
+	deck->loop_in();
+	const int64_t in_beat = deck->loop_in_frame();
+	QCOMPARE(in_beat % 12000, int64_t(0));
+	QCOMPARE(button->text(), QStringLiteral("loop in"));
+	QTest::qWait(600);
+	deck->loop_out();
+	QVERIFY(deck->looping());
+	QCOMPARE(deck->loop_from(), in_beat);
+	QVERIFY((deck->loop_to() - in_beat) % 12000 == 0 && deck->loop_to() > in_beat);
+	deck->set_loop(false);
+	/* The smallest, a half beat, held at 120 BPM (a quarter, 125 ms, got
+	 * away from the tick's seeks, tile.h), before and after a jump. */
+	deck->set_beats(snurra_beat_grid{ 24000, 0, 10, 48000 });
+	deck->set_loop_size(snurra_tile::LOOP_SMALLEST);
+	deck->set_loop(true);
+	QCOMPARE(deck->loop_to() - deck->loop_from(), int64_t(12000));
+	QCOMPARE(button->text(), QStringLiteral("loop 1/2"));
+	for (int pass = 0; pass < 2; ++pass) {
+		int64_t past = INT64_MIN;
+		QElapsedTimer held;
+		held.start();
+		while (held.elapsed() < 2000) {
+			QTest::qWait(5);
+			if (held.elapsed() > 400) past = std::max(past, deck->frame_now() - deck->loop_to());
+		}
+		QVERIFY2(past < 480, qPrintable(QStringLiteral("pass %1: %2 frames past its end").arg(pass).arg(past)));
+		if (pass == 0) {
+			/* A jump takes the loop along, 16 beats on. */
+			const int64_t was = deck->loop_from();
+			deck->jump(1, false);
+			QVERIFY(std::abs(deck->loop_from() - was - 16 * 24000) <= 1);
+			QCOMPARE(deck->loop_to() - deck->loop_from(), int64_t(12000));
+		}
+	}
+	deck->set_loop(false);
 
 	snurra_node node;
 	snurra_tile *windowed = node.add_tile(placed(QStringLiteral("a"), 0, 0));

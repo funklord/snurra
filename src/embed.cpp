@@ -3159,6 +3159,7 @@ double snurra_dj_private::light_value(const QString &control) const {
 	if (what == QLatin1String("play")) return tile->playing() ? 1 : 0;
 	if (what == QLatin1String("key_lock")) return tile->key_lock() ? 1 : 0;
 	if (what == QLatin1String("loop")) return tile->looping() ? 1 : 0;
+	if (what.startsWith(QLatin1String("loop_size_"))) return tile->looping() && tile->loop_size() == what.mid(10).toInt() ? 1 : 0;
 	if (what.endsWith(QLatin1String("_kill"))) return tile->state().eq.part_db(eq_part(what)) <= SNURRA_EQ_KILL ? 1 : 0;
 	/* A pad lit while its hot cue is set. */
 	if (what.startsWith(QLatin1String("hotcue_")) && !what.endsWith(QLatin1String("_clear")))
@@ -3300,10 +3301,26 @@ void snurra_dj_private::apply(const QString &control, snurra_control_kind kind, 
 		tile->set_gain_db(float(db));
 		return;
 	}
-	if (what == QLatin1String("loop") || what.startsWith(QLatin1String("jump_")) || what.endsWith(QLatin1String("_kill"))) {
+	if (what.startsWith(QLatin1String("loop")) || what.startsWith(QLatin1String("jump_")) || what.endsWith(QLatin1String("_kill"))) {
 		if (off) return;   /* on the press */
 		if (what == QLatin1String("loop")) {
 			tile->set_loop(!tile->looping());
+		} else if (what == QLatin1String("loop_halve") || what == QLatin1String("loop_double")) {
+			tile->change_loop(what == QLatin1String("loop_double") ? 1 : -1);
+		} else if (what == QLatin1String("loop_in")) {
+			tile->loop_in();
+		} else if (what == QLatin1String("loop_out")) {
+			tile->loop_out();
+		} else if (what.startsWith(QLatin1String("loop_size_"))) {
+			/* A pad of one size: on at that size, again off -- or, on
+			 * at another size, that size. */
+			const int size = what.mid(10).toInt();
+			if (tile->looping() && tile->loop_size() == size) {
+				tile->set_loop(false);
+			} else {
+				tile->set_loop_size(size);
+				if (!tile->looping()) tile->set_loop(true);
+			}
 		} else if (what.startsWith(QLatin1String("jump_"))) {
 			tile->jump(what == QLatin1String("jump_back") ? -1 : 1, false);
 		} else {
