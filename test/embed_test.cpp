@@ -186,6 +186,7 @@ private slots:
 	void the_players_waveform_is_fine_and_cheap_maximized();
 	void a_decks_head_shows_its_tempo_key_and_time_left();
 	void the_mixer_strips_are_each_decks_own();
+	void a_strips_meter_behind_its_eq_shows_its_deck_and_can_be_off();
 	void no_control_shows_twice_on_the_decks();
 	void a_deck_has_its_tempo_fader_at_its_edge();
 	void a_tempo_change_keeps_the_pitch_by_default();
@@ -2780,6 +2781,73 @@ void embed_test::the_mixer_strips_are_each_decks_own() {
 	QCOMPARE(a.high->value(), 0);
 	QVERIFY(!a.cue->isEnabled());
 	QVERIFY(!mixer->strip_of(3).fader->isEnabled());
+}
+
+/*
+ * A strip's meter, behind its EQ: a square at -8.7 dBFS on deck A lights
+ * it to there, before the fader, so a fader down leaves it lit; deck B,
+ * empty, stays dark; the EQ's kill of every band takes it down. Light
+ * shows it on the strip's tick, off hides it and the deck keeps no peak;
+ * and only a choice is kept, the default being none.
+ */
+void embed_test::a_strips_meter_behind_its_eq_shows_its_deck_and_can_be_off() {
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("mixer/vu_meter"));
+	QTemporaryDir dir;
+	const QString path = dir.filePath(QStringLiteral("meter.wav"));
+	{
+		QFile file(path);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav_of(20 * 48000, [](int i) { return (i / 24) % 2 ? 12000 : -12000; }));
+	}
+	snurra_dj dj;
+	dj.resize(1400, 900);
+	dj.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&dj));
+	dj.set_deck_count(2);
+	snurra_mixer *mixer = dj.findChild<snurra_mixer *>(QStringLiteral("snurra-mixer"));
+	QVERIFY(mixer && mixer->isVisible());
+	QCOMPARE(mixer->meter_shown(), QStringLiteral("full"));
+	snurra_media media;
+	media.path = path;
+	QVERIFY(dj.load(0, media));
+	snurra_tile *tile = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChild<snurra_tile *>();
+	QVERIFY(tile);
+	const snurra_mixer::strip &a = mixer->strip_of(0);
+	const snurra_mixer::strip &b = mixer->strip_of(1);
+	/* Behind the EQ: from HI's name to LOW's knob, under them. */
+	QTRY_VERIFY_WITH_TIMEOUT(a.meter->isVisible() && a.meter->height() > 0, 2000);
+	QVERIFY(a.meter->geometry().contains(a.high->geometry()));
+	QVERIFY(a.meter->geometry().contains(a.low->geometry()));
+	QVERIFY(!a.meter->geometry().contains(a.fader->geometry()));
+	a.fader->setValue(0);
+	tile->set_playing(true);
+	/* 12000 of 32768: -8.7 dB, in the segment from -9. */
+	QTRY_VERIFY_WITH_TIMEOUT(a.meter->shown_db() > -10.0f, 3000);
+	QVERIFY2(a.meter->shown_db() < -8.0f, qPrintable(QString::number(a.meter->shown_db())));
+	QVERIFY(a.meter->held_db() > -10.0f);
+	QCOMPARE(b.meter->shown_db(), snurra_vu::FLOOR_DB);
+	/* Every band killed: down it falls, smoothly, not at once. */
+	tile->set_eq(SNURRA_EQ_KILL, SNURRA_EQ_KILL, SNURRA_EQ_KILL);
+	QTRY_VERIFY_WITH_TIMEOUT(a.meter->shown_db() < -30.0f, 3000);
+	tile->set_eq(0, 0, 0);
+	QTRY_VERIFY_WITH_TIMEOUT(a.meter->shown_db() > -10.0f, 3000);
+	QVERIFY(!QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).contains(QStringLiteral("mixer/vu_meter")));
+
+	mixer->set_meter_mode(QStringLiteral("light"));
+	QCOMPARE(QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("mixer/vu_meter")).toString(), QStringLiteral("light"));
+	QTRY_VERIFY_WITH_TIMEOUT(a.meter->shown_db() > -10.0f, 3000);
+	QCOMPARE(a.meter->held_db(), snurra_vu::FLOOR_DB);
+
+	mixer->set_meter_mode(QStringLiteral("off"));
+	QTRY_VERIFY_WITH_TIMEOUT(a.meter->isHidden(), 1000);
+	tile->deck()->take_peak();
+	QTest::qWait(300);
+	QCOMPARE(tile->deck()->take_peak(), 0.0f);
+
+	mixer->set_meter_mode(QString());
+	QVERIFY(!QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).contains(QStringLiteral("mixer/vu_meter")));
+	QTRY_VERIFY_WITH_TIMEOUT(a.meter->isVisible() && a.meter->shown_db() > -10.0f, 3000);
+	tile->set_playing(false);
 }
 
 /*

@@ -900,6 +900,8 @@ void snurra_deck::render_dry(float *out, int frames, int64_t present_us) {
 	}
 	const int64_t first = m_speed ? int64_t(std::floor(m_stretch.position())) : m_position;
 	int64_t advanced = 0;
+	const bool metered = m_metered.load(std::memory_order_relaxed);
+	float peak = 0;
 	float last_gain = 0;
 	const int64_t end = m_end.load(std::memory_order_relaxed);
 	for (int i = 0; i < frames; ++i) {
@@ -992,6 +994,7 @@ void snurra_deck::render_dry(float *out, int frames, int64_t present_us) {
 			left += m_filter_wet * (float(m_filter_section.run(left, 0)) - left);
 			right += m_filter_wet * (float(m_filter_section.run(right, 1)) - right);
 		}
+		if (metered) peak = std::max(peak, std::max(std::abs(left), std::abs(right)));
 		out[2 * i] += gain * left;
 		out[2 * i + 1] += gain * right;
 		if (!m_speed) ++m_position;   /* the stretch moved it as it read */
@@ -1017,6 +1020,7 @@ void snurra_deck::render_dry(float *out, int frames, int64_t present_us) {
 	}
 
 	m_heard_gain.store(advanced > 0 ? last_gain : 0.0f, std::memory_order_relaxed);
+	if (metered && peak * m_trim_now > m_peak.load(std::memory_order_relaxed)) m_peak.store(peak * m_trim_now, std::memory_order_relaxed);
 	m_published_sequence.fetch_add(1, std::memory_order_acq_rel);
 	m_published_frame.store(first, std::memory_order_relaxed);
 	m_published_us.store(present_us, std::memory_order_relaxed);

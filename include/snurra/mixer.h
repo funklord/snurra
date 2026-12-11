@@ -15,6 +15,35 @@ class QLabel;
 class QProgressBar;
 
 /*
+ * A channel's meter, drawn behind its EQ knobs (the holder, 2026-12-11:
+ * "a VU-meter feature behind the EQ, configurable for performance or
+ * off"): segments of 3 dB from -36 dBFS to 0, green, then amber from
+ * -9, red from -3, faint enough that the knobs read over it. What it
+ * shows is the deck's peak after its gain and EQ, before the fader
+ * (snurra_deck::take_peak), as a DJM's channel meter.
+ */
+class snurra_vu : public QWidget {
+public:
+	explicit snurra_vu(QWidget *parent);
+	static constexpr float FLOOR_DB = -36.0f;
+	/* The loudest since the last, as a gain. Smooth: falls at 24 dB a
+	 * second and holds its peak for a second, a meter's way; else shown
+	 * as it is, with no hold. */
+	void show_peak(float peak, bool smooth);
+	float shown_db() const { return m_db; }
+	float held_db() const { return m_held; }
+
+protected:
+	void paintEvent(QPaintEvent *event) override;
+
+private:
+	float m_db = FLOOR_DB;
+	float m_held = FLOOR_DB;
+	qint64 m_last_ms = -1;
+	qint64 m_held_ms = 0;
+};
+
+/*
  * The decks' mixer, between them as Traktor's (project.md sec 3f, step 3,
  * the holder 2026-11-24: "for each channel on the mixer we also have gain,
  * 3ch eq and possible FX inserts"): a strip a deck -- its gain, its three
@@ -89,10 +118,21 @@ public:
 		QToolButton *cue = nullptr;
 		QToolButton *eq = nullptr;
 		QWidget *box = nullptr;
+		QLabel *high_name = nullptr;
+		snurra_vu *meter = nullptr;   /* behind HI to LOW */
 	};
 	const strip &strip_of(int deck) const { return m_strips.at(size_t(deck)); }
 	/* The channel knob's effect, every deck's (snurra_tile's colour). */
 	void choose_colour(int colour);
+
+	/* The meters behind the EQ: "full" (their own tick, 30 a second,
+	 * falling and holding a peak), "light" (the strip's ten a second, as
+	 * they are: for a slow machine), "off" (none drawn, none measured);
+	 * empty follows the default, full. Kept only where chosen
+	 * (mixer/vu_meter), as a config file keeps intent. */
+	void set_meter_mode(const QString &mode);
+	QString meter_mode() const { return m_meter_chosen; }
+	QString meter_shown() const;
 
 protected:
 	bool eventFilter(QObject *watched, QEvent *event) override;
@@ -107,6 +147,11 @@ protected:
 private:
 	void name_colours();
 	void refresh();
+	void meter_menu(QWidget *on, const QPoint &at);
+	void place_meter(const strip &one);
+	void meter_tick();
+	QString m_meter_chosen;   /* empty: the default */
+	class QTimer *m_meter_timer = nullptr;
 
 	std::vector<strip> m_strips;
 	master_strip m_master;

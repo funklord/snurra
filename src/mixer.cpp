@@ -9,6 +9,9 @@
 #include <QProgressBar>
 
 #include <QDial>
+#include <QDateTime>
+#include <QPainter>
+#include <QSettings>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMenu>
@@ -37,6 +40,52 @@ float db_of(int step) {
 
 }
 
+snurra_vu::snurra_vu(QWidget *parent) : QWidget(parent) {
+	setAttribute(Qt::WA_TransparentForMouseEvents);
+	setFocusPolicy(Qt::NoFocus);
+}
+
+void snurra_vu::show_peak(float peak, bool smooth) {
+	const float db = peak > 0 ? std::max(FLOOR_DB, 20 * std::log10(peak)) : FLOOR_DB;
+	const qint64 now = QDateTime::currentMSecsSinceEpoch();
+	const float was = m_db;
+	const float held_was = m_held;
+	if (!smooth) {
+		m_db = db;
+		m_held = FLOOR_DB;
+	} else {
+		const float fallen = m_last_ms < 0 ? FLOOR_DB : m_db - 24.0f * float(now - m_last_ms) / 1000.0f;
+		m_db = std::max(db, std::max(FLOOR_DB, fallen));
+		if (db >= m_held || now - m_held_ms > 1000) {
+			m_held = db;
+			m_held_ms = now;
+		}
+	}
+	m_last_ms = now;
+	/* A segment is 3 dB: only a change of one is painted. */
+	if (int(std::floor((was - FLOOR_DB) / 3)) != int(std::floor((m_db - FLOOR_DB) / 3))
+	    || int(std::floor((held_was - FLOOR_DB) / 3)) != int(std::floor((m_held - FLOOR_DB) / 3)))
+		update();
+}
+
+void snurra_vu::paintEvent(QPaintEvent *) {
+	const int segments = int(-FLOOR_DB / 3);
+	const int lit = int(std::floor((m_db - FLOOR_DB) / 3));
+	const int held = m_held > FLOOR_DB ? int(std::floor((m_held - FLOOR_DB) / 3)) : -1;
+	if (lit <= 0 && held < 0) return;
+	QPainter paint(this);
+	const double step = double(height()) / segments;
+	for (int segment = 0; segment < segments; ++segment) {
+		const bool on = segment < lit;
+		if (!on && segment != held - 1) continue;
+		const float top_db = FLOOR_DB + 3.0f * float(segment + 1);
+		QColor colour = top_db > -3 ? QColor(230, 40, 30) : top_db > -9 ? QColor(240, 170, 20) : QColor(40, 200, 60);
+		colour.setAlpha(on ? 70 : 120);
+		const double bottom = height() - segment * step;
+		paint.fillRect(QRectF(1, bottom - step + 1, width() - 2, step - 1), colour);
+	}
+}
+
 snurra_mixer::snurra_mixer(QWidget *parent) : QWidget(parent) {
 	setObjectName(QStringLiteral("snurra-mixer"));
 	setAccessibleName(tr("Mixer"));
@@ -50,6 +99,13 @@ snurra_mixer::snurra_mixer(QWidget *parent) : QWidget(parent) {
 		if (isVisible()) refresh();
 	});
 	tick->start();
+	m_meter_chosen = QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("mixer/vu_meter")).toString();
+	m_meter_timer = new QTimer(this);
+	m_meter_timer->setInterval(33);
+	connect(m_meter_timer, &QTimer::timeout, this, [this] {
+		if (isVisible()) meter_tick();
+	});
+	if (meter_shown() == QLatin1String("full")) m_meter_timer->start();
 	/* The view it was made in: its width says whether there is room,
 	 * wherever a layout puts the mixer inside it (layout.h). */
 	m_room = parent;
@@ -102,9 +158,23 @@ void snurra_mixer::set_deck_count(int count) {
 			return knob;
 		};
 		one.gain = dial(tr("GAIN"), tr("gain"), -12, 12);
+		/* Made first, so everything after it is drawn over it. */
+		one.meter = new snurra_vu(one.box);
+		one.meter->setObjectName(QStringLiteral("snurra-vu-%1").arg(letter.toLower()));
+		one.meter->setAccessibleName(tr("Deck %1 meter").arg(letter));
 		one.high = dial(tr("HI"), tr("high"), KILL_STEP, 100);
+		one.high_name = named;
+		QLabel *mid_name = nullptr;
 		one.mid = dial(tr("MID"), tr("mid"), KILL_STEP, 100);
+		mid_name = named;
 		one.low = dial(tr("LOW"), tr("low"), KILL_STEP, 100);
+		/* The meter's choice, on what is behind and around it: a right
+		 * click, or a finger held. */
+		for (QLabel *label : { name, one.high_name, mid_name, named }) {
+			label->setContextMenuPolicy(Qt::CustomContextMenu);
+			snurra_menu_on_hold(label);
+			connect(label, &QWidget::customContextMenuRequested, this, [this, label](const QPoint &at) { meter_menu(label, at); });
+		}
 		/* A DJ mixer's one-knob filter, under the EQ as Traktor's and
 		 * Mixxx's: left a low pass, right a high pass, the middle none. */
 		one.filter = dial(tr("FILTER"), tr("filter"), -100, 100);
@@ -293,6 +363,51 @@ snurra_mixer::master_strip snurra_master_strip(QWidget *parent, snurra_engine *e
 	return m_master;
 }
 
+QString snurra_mixer::meter_shown() const {
+	if (m_meter_chosen == QLatin1String("light") || m_meter_chosen == QLatin1String("off")) return m_meter_chosen;
+	return QStringLiteral("full");
+}
+
+void snurra_mixer::set_meter_mode(const QString &mode) {
+	m_meter_chosen = mode == QLatin1String("full") || mode == QLatin1String("light") || mode == QLatin1String("off") ? mode : QString();
+	QSettings settings(QStringLiteral("snurra"), QStringLiteral("snurra"));
+	if (m_meter_chosen.isEmpty()) settings.remove(QStringLiteral("mixer/vu_meter"));
+	else settings.setValue(QStringLiteral("mixer/vu_meter"), m_meter_chosen);
+	if (meter_shown() == QLatin1String("full")) m_meter_timer->start();
+	else m_meter_timer->stop();
+	for (const strip &one : m_strips) one.meter->show_peak(0, false);
+	refresh();
+}
+
+void snurra_mixer::meter_menu(QWidget *on, const QPoint &at) {
+	QMenu menu(this);
+	menu.setObjectName(QStringLiteral("snurra-meter-menu"));
+	auto add = [&](const QString &name, const QString &mode) {
+		QAction *one = menu.addAction(name);
+		one->setCheckable(true);
+		one->setChecked(m_meter_chosen == mode);
+		connect(one, &QAction::triggered, this, [this, mode] { set_meter_mode(mode); });
+	};
+	add(tr("Meters: default (full)"), QString());
+	add(tr("Meters full"), QStringLiteral("full"));
+	add(tr("Meters light, for a slow machine"), QStringLiteral("light"));
+	add(tr("Meters off"), QStringLiteral("off"));
+	menu.exec(on->mapToGlobal(at));
+}
+
+/* Behind HI's name down to LOW's knob, the strip's whole width. */
+void snurra_mixer::place_meter(const strip &one) {
+	const QRect area(0, one.high_name->geometry().top(), one.box->width(), one.low->geometry().bottom() - one.high_name->geometry().top() + 1);
+	if (one.meter->geometry() != area) one.meter->setGeometry(area);
+}
+
+void snurra_mixer::meter_tick() {
+	for (size_t deck = 0; deck < m_strips.size(); ++deck) {
+		snurra_tile *tile = tile_of ? tile_of(int(deck)) : nullptr;
+		m_strips[deck].meter->show_peak(tile ? tile->deck()->take_peak() : 0.0f, true);
+	}
+}
+
 /* What the engine has now, onto the strip -- a knob held is left alone --
  * and the meter from what went out since the last look. */
 void snurra_master_refresh(const snurra_mixer::master_strip &m_master, snurra_engine *m_engine) {
@@ -366,6 +481,11 @@ void snurra_mixer::refresh() {
 		one.eq->blockSignals(true);
 		one.eq->setChecked(eq_opened && eq_opened(int(deck)));
 		one.eq->blockSignals(false);
+		const QString meter = meter_shown();
+		one.meter->setVisible(meter != QLatin1String("off"));
+		if (meter != QLatin1String("off")) place_meter(one);
+		if (tile) tile->deck()->set_metered(meter != QLatin1String("off"));
+		if (meter == QLatin1String("light")) one.meter->show_peak(tile ? tile->deck()->take_peak() : 0.0f, false);
 		if (!tile) continue;
 		const snurra_tile_state state = tile->state();
 		show(one.gain, int(std::lround(tile->gain_db())));

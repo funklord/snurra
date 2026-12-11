@@ -4489,6 +4489,22 @@ controls; each tile very compact but resizeable).
   another is chosen and given the knob back with the default. A
   controller's filter knob drives whichever it is. Not yet heard on a
   speaker; tested in `the_channel_knob_plays_the_colour_chosen`.
+  **A meter behind the EQ** (2026-12-11, the holder: "a VU-meter
+  feature behind the EQ, configurable for performance or off"): each
+  strip draws, behind its HI to LOW knobs and faint enough to read them
+  over, segments of 3 dB from -36 dBFS to 0 -- green, amber from -9,
+  red from -3. It reads the deck's peak after the gain knob and the EQ
+  and before the fader (`snurra_deck::take_peak`), as a DJM's channel
+  meter does, so gain is set with the fader down. Three ways, kept as
+  `mixer/vu_meter` only where chosen: full, the default (its own 30 Hz
+  tick, falling 24 dB a second, a peak held a second), light (the
+  strip's 10 Hz refresh, shown as it is, no hold: for a slow machine)
+  and off (none drawn, no peak kept by the deck). Chosen on a
+  right-click or a finger held on the deck's letter or the EQ's names.
+  The deck keeps a peak only while metered, a compare a frame. Not in a
+  tile's own panel yet, where a phone has its EQ. Tested in
+  `a_strips_meter_behind_its_eq_shows_its_deck_and_can_be_off`, which
+  fails with the deck's peak never kept.
   **A finger held for these menus** (2026-12-11): a phone has no right
   button, and a finger held on a fader or a knob moves it and on a jump
   repeats it, so each menu is also on a label beside its control that a
