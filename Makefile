@@ -367,13 +367,29 @@ android-ffmpeg-fresh:
 
 $(ANDROID_BUILD_DIR)/ffmpeg-include/.copied: $(FFMPEG_KIT_LIB)
 	@test -n "$(ANDROID_BUILD_DIR)" || { echo "ANDROID_BUILD_DIR is empty" >&2; exit 1; }
-	@header=$$(sed -n 's/^#define LIBAVFORMAT_VERSION_MAJOR *\([0-9]*\).*/\1/p' $(FFMPEG_HEADERS)/libavformat/version_major.h); \
+	@# Not given and the system's not the kit's -- the desktop's 7.1 beside
+	@# the release kit's 9.0 -- another ABI's copy of this kit's is taken,
+	@# where one is whole (.copied) and little-endian, as every Android ABI
+	@# is: the arm64 build stopped here until given the x86_64 build's by
+	@# hand (2026-12-11).
+	@major() { sed -n 's/^#define LIBAVFORMAT_VERSION_MAJOR *\([0-9]*\).*/\1/p' "$$1/libavformat/version_major.h" 2>/dev/null; }; \
+	from="$(FFMPEG_HEADERS)"; header=$$(major "$$from"); \
 	kit=$$(strings $(FFMPEG_KIT_LIB) | sed -n 's|^.*Lavf/\([0-9]*\)\..*$$|\1|p' | head -1); \
-	if [ -z "$$header" ] || [ -z "$$kit" ]; then echo "android: cannot read FFmpeg's version (headers '$$header', kit '$$kit')" >&2; exit 1; fi; \
+	if [ -z "$$kit" ]; then echo "android: cannot read the kit's FFmpeg version" >&2; exit 1; fi; \
+	if [ "$$header" != "$$kit" ] && [ "$(origin FFMPEG_HEADERS)" = file ]; then \
+		for other in build-android-*/ffmpeg-include; do \
+			[ "$$other" = "$(ANDROID_BUILD_DIR)/ffmpeg-include" ] && continue; \
+			[ -f "$$other/.copied" ] && [ "$$(major "$$other")" = "$$kit" ] || continue; \
+			grep -q 'AV_HAVE_BIGENDIAN 0' "$$other/libavutil/avconfig.h" 2>/dev/null || continue; \
+			echo "android: the system's FFmpeg headers are libavformat $$header; taking the kit's $$kit from $$other"; \
+			from="$$other"; header=$$kit; break; \
+		done; \
+	fi; \
+	if [ -z "$$header" ]; then echo "android: cannot read FFmpeg's version in '$$from'" >&2; exit 1; fi; \
 	if [ "$$header" != "$$kit" ]; then echo "android: FFmpeg headers are libavformat $$header, the kit's library $$kit: give FFMPEG_HEADERS for $$kit" >&2; exit 1; fi; \
-	echo "android: FFmpeg headers and kit both libavformat $$kit"
-	mkdir -p $(ANDROID_BUILD_DIR)/ffmpeg-include
-	for d in $(FFMPEG_DIRS); do cp -r $(FFMPEG_HEADERS)/$$d $(ANDROID_BUILD_DIR)/ffmpeg-include/; done
+	echo "android: FFmpeg headers and kit both libavformat $$kit"; \
+	mkdir -p $(ANDROID_BUILD_DIR)/ffmpeg-include && \
+	for d in $(FFMPEG_DIRS); do cp -r "$$from/$$d" $(ANDROID_BUILD_DIR)/ffmpeg-include/ || exit 1; done
 	touch $@
 
 # The preflight runs before, but does not date the Makefile: a phony
