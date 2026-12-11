@@ -55,6 +55,14 @@ public:
 	bool touched() const { return m_on; }
 	QPointF place() const { return m_at; }
 	void set_touch(bool touch);
+	/* A controller's (project.md sec 3f, the pad): one of its two ways,
+	 * 0 to 1 -- a knob or a touch strip -- touching there, with the other
+	 * way kept; lifted LET_GO_MS after the last move, unless its touch is
+	 * held down; and that touch, pressed and let go. */
+	void controller_way(bool across, double value);
+	void controller_touch(bool down);
+	static constexpr int LET_GO_MS = 400;
+	QWidget *surface_widget() const;
 
 private:
 	class surface;
@@ -68,6 +76,8 @@ private:
 	QVector<QToolButton *> m_target_buttons;
 	int m_target = 0;
 	int m_program = 0;
+	class QTimer *m_let_go = nullptr;
+	bool m_controller_down = false;
 	QPointF m_at{ 0.5, 0.5 };
 	bool m_on = false;       /* heard */
 	bool m_finger = false;   /* a finger on it */

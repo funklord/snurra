@@ -3384,6 +3384,18 @@ void snurra_dj_private::apply(const QString &control, snurra_control_kind kind, 
 		if (!off) record->toggle_recording();
 		return;
 	}
+	/* The touch pad: its two ways and its touch, whichever deck it is on. */
+	if (control == QLatin1String("pad_touch")) {
+		if (pad) pad->controller_touch(!off);
+		return;
+	}
+	if (control == QLatin1String("pad_across") || control == QLatin1String("pad_up")) {
+		if (!pad) return;
+		const bool across = control == QLatin1String("pad_across");
+		const double was = across ? pad->place().x() : pad->place().y();
+		pad->controller_way(across, relative ? was + step / 128.0 : at);
+		return;
+	}
 	if (control == QLatin1String("crossfader")) {
 		q->set_crossfader(relative ? position + step / 64.0 : at * 2 - 1);
 		return;
@@ -3964,6 +3976,7 @@ bool snurra_dj::take_controllers() {
 #endif
 	d->control_widget(d->crossfader, QStringLiteral("crossfader"));
 	d->control_widget(d->record, QStringLiteral("record"));
+	if (d->pad) d->control_widget(d->pad->surface_widget(), QStringLiteral("pad"));
 	d->name_master();
 	d->name_effects(d->master_fx, QStringLiteral("master_"));
 	d->control_widget(d->browser->list(), QStringLiteral("browse"));

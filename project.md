@@ -2604,9 +2604,18 @@ view rather than one a deck: a section of a phone's, and on a desk the
 "PAD" button's own window, since a surface worth playing takes more room
 than a deck has. Like the pads, in a recording and in no render.
 (`a_touch_pad_plays_its_effect_where_it_is_touched`,
-`a_filter_stands_where_its_knob_says`.) Not there: its sampler, its
-"FX release" (a delay as the finger lifts), a controller's names for its
-two ways; measured, not listened to.
+`a_filter_stands_where_its_knob_says`.) **From a controller**
+(2026-12-11): `pad_across`, `pad_up` and `pad_touch`, learned on the
+pad itself -- a knob or strip on its upper half is "up", below "across",
+a button anywhere its touch. A way moved touches the pad there, the
+other kept, and lets go 400 ms after the last move unless the touch is
+held, so two knobs alone can play it and a touch strip's own touch
+holds it (`a_controller_plays_the_touch_pad_across_up_and_by_its_touch`,
+failing with a button learned there taken for a way). The KP3's "FX
+release" -- a delay ringing on as the finger lifts -- is what the pad's
+delays and rooms do already: a unit's trailing kinds play out when let
+go (`snurra_fx::trails`). Not there: its sampler; measured, not
+listened to.
 
 **Not yet, and where it stops:** Mixxx's default skins arrange as
 snurra's own does.

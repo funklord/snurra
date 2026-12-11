@@ -1005,6 +1005,10 @@ void snurra_controller::name_widget(QWidget *widget, const QString &control) {
 					        const int part = snurra_eq::part_of(snurra_eq::fine_at(hz));
 					        control += part == 0 ? QStringLiteral("_low") : part == 1 ? QStringLiteral("_mid") : QStringLiteral("_high");
 				        }
+				        /* The touch pad's surface: a way by where the hand is, as
+				         * its words say -- up on its upper half, across below. */
+				        if (control == QLatin1String("pad"))
+					        control += static_cast<QMouseEvent *>(event)->position().y() < widget->height() / 2.0 ? QStringLiteral("_up") : QStringLiteral("_across");
 				        start(control);
 				        return true;   /* a learn, not a use of the control */
 			        }
@@ -1045,6 +1049,9 @@ void snurra_controller::finish(bool final) {
 		/* A knob learned on the loop is its length, beside the button
 		 * that turns it on: a controller's loop encoder, turned and pushed. */
 		if (control.endsWith(QLatin1String("_loop")) && found.kind != snurra_control_kind::button) control += QStringLiteral("_size");
+		/* A button learned on the touch pad is its touch, either half. */
+		if ((control.endsWith(QLatin1String("pad_up")) || control.endsWith(QLatin1String("pad_across"))) && found.kind == snurra_control_kind::button)
+			control = control.left(control.lastIndexOf(QLatin1Char('_'))) + QStringLiteral("_touch");
 		m_bindings.load();   /* another player may have learned since */
 		m_bindings.bind(found.control, control, found.kind);
 		m_bindings.save();

@@ -208,6 +208,7 @@ private slots:
 	void a_tile_says_its_beat_and_key_as_heard();
 	void a_beat_loop_plays_its_bars_again_seamlessly();
 	void a_loops_length_knob_turns_it_down_to_a_32nd_as_it_plays();
+	void a_controller_plays_the_touch_pad_across_up_and_by_its_touch();
 	void slip_plays_on_from_where_the_track_got_to();
 	void a_timed_seek_is_reported_where_it_is_heard();
 	void key_sync_moves_a_tile_into_the_leaders_key();
@@ -7886,6 +7887,90 @@ void embed_test::a_beat_loop_plays_its_bars_again_seamlessly() {
 	snurra_tile *windowed = node.add_tile(placed(QStringLiteral("a"), 0, 0));
 	windowed->set_loop(true);
 	QVERIFY(!windowed->looping());
+}
+
+/*
+ * The touch pad from a controller: a knob learned on the pad's upper half
+ * is its "up", a button learned on it its touch; "across" bound by hand.
+ * A way moved touches the pad there, the effect on, and lets go a moment
+ * after the last move; with the touch held it stays until let go.
+ */
+void embed_test::a_controller_plays_the_touch_pad_across_up_and_by_its_touch() {
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("controllers"));
+	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("controllers")); });
+	{
+		snurra_bindings bindings;
+		bindings.bind(QStringLiteral("pads/ch1/cc31"), QStringLiteral("pad_across"), snurra_control_kind::absolute);
+		bindings.save();
+	}
+	snurra_dj dj;
+	dj.resize(1400, 900);
+	dj.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&dj));
+	snurra_media media;
+	media.path = QStringLiteral("tone:440");
+	QVERIFY(dj.load(0, media));
+	QVERIFY(dj.take_controllers());
+	snurra_controller *controller = dj.findChild<snurra_controller *>();
+	snurra_touch_pad *pad = dj.findChild<snurra_touch_pad *>();
+	QVERIFY(controller && pad);
+	snurra_tile *tile = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChild<snurra_tile *>();
+	QVERIFY(tile);
+	QToolButton *toggle = dj.findChild<QToolButton *>(QStringLiteral("snurra-pad-toggle"));
+	if (toggle && toggle->isVisible() && !pad->isVisible()) toggle->click();
+	QTRY_VERIFY_WITH_TIMEOUT(pad->isVisible(), 2000);
+	QWidget *surface = pad->surface_widget();
+	QCOMPARE(surface->property("snurra_control").toString(), QStringLiteral("pad"));
+	auto send = [&](snurra_midi_event::kind_t kind, int number, int value) {
+		snurra_midi_event made;
+		made.port = QStringLiteral("pads");
+		made.kind = kind;
+		made.number = number;
+		made.value = value;
+		made.at_us = snurra_clock_us();
+		controller->take(made);
+		QTest::qWait(10);
+	};
+	controller->set_learning(true);
+	const QPoint upper(surface->width() / 2, surface->height() / 4);
+	QTest::mousePress(surface, Qt::LeftButton, Qt::NoModifier, upper);
+	for (int i = 0; i < 12; ++i) send(snurra_midi_event::cc, 30, 10 + i * 8);
+	QTest::mouseRelease(surface, Qt::LeftButton, Qt::NoModifier, upper);
+	const QPoint lower(surface->width() / 2, surface->height() * 3 / 4);
+	QTest::mousePress(surface, Qt::LeftButton, Qt::NoModifier, lower);
+	for (int i = 0; i < 3; ++i) {
+		send(snurra_midi_event::note_on, 50, 127);
+		send(snurra_midi_event::note_off, 50, 0);
+	}
+	QTest::mouseRelease(surface, Qt::LeftButton, Qt::NoModifier, lower);
+	controller->set_learning(false);
+	{
+		snurra_bindings kept;
+		kept.load();
+		QVERIFY2(kept.control_for(QStringLiteral("pads/ch1/cc30")) == QLatin1String("pad_up"), qPrintable(kept.lines().join(QLatin1Char('|'))));
+		QVERIFY2(kept.control_for(QStringLiteral("pads/ch1/note50")) == QLatin1String("pad_touch"), qPrintable(kept.lines().join(QLatin1Char('|'))));
+	}
+	/* Learning touched nothing. */
+	QVERIFY(!pad->touched());
+
+	snurra_fx &unit = tile->deck()->fx(2);
+	send(snurra_midi_event::cc, 31, 127);
+	QVERIFY(pad->touched());
+	QVERIFY(unit.on());
+	QCOMPARE(pad->place().x(), 1.0);
+	QTRY_VERIFY_WITH_TIMEOUT(!pad->touched(), 2000);
+	QVERIFY(!unit.on());
+
+	send(snurra_midi_event::note_on, 50, 127);
+	QVERIFY(pad->touched());
+	send(snurra_midi_event::cc, 30, 0);
+	QCOMPARE(pad->place().y(), 0.0);
+	QTest::qWait(snurra_touch_pad::LET_GO_MS * 2);
+	QVERIFY(pad->touched());
+	QVERIFY(unit.on());
+	send(snurra_midi_event::note_off, 50, 0);
+	QVERIFY(!pad->touched());
+	QVERIFY(!unit.on());
 }
 
 /*

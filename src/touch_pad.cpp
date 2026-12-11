@@ -113,6 +113,13 @@ snurra_touch_pad::snurra_touch_pad(QWidget *parent) : QWidget(parent) {
 	setObjectName(QStringLiteral("snurra-touch-pad"));
 	setMinimumWidth(1);
 	m_surface = new surface(this);
+	m_surface->setObjectName(QStringLiteral("snurra-pad-surface"));
+	m_let_go = new QTimer(this);
+	m_let_go->setSingleShot(true);
+	m_let_go->setInterval(LET_GO_MS);
+	connect(m_let_go, &QTimer::timeout, this, [this] {
+		if (!m_controller_down) lift();
+	});
 	m_choice = new snurra_choice(this);
 	m_choice->setAccessibleName(tr("Pad program"));
 	m_choice->setToolTip(tr("What the pad does while it is touched"));
@@ -262,6 +269,25 @@ void snurra_touch_pad::lift() {
 		return;
 	}
 	if (!m_hold->isChecked()) put(m_at, false);
+}
+
+QWidget *snurra_touch_pad::surface_widget() const {
+	return m_surface;
+}
+
+void snurra_touch_pad::controller_way(bool across, double value) {
+	QPointF at = m_at;
+	if (across) at.setX(std::clamp(value, 0.0, 1.0));
+	else at.setY(std::clamp(value, 0.0, 1.0));
+	touch(at);
+	if (!m_controller_down) m_let_go->start();
+}
+
+void snurra_touch_pad::controller_touch(bool down) {
+	m_controller_down = down;
+	m_let_go->stop();
+	if (down) touch(m_at);
+	else lift();
 }
 
 /* What was drawn, again: where the finger was this far into the round. */
