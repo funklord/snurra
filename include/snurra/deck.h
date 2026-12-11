@@ -190,8 +190,10 @@ public:
 	 * held none under some 250 ms (project.md, *A beat loop*). Only where
 	 * the history holds all of [from, to), which it does once the loop has
 	 * been played through since the last seek; else it plays on and the
-	 * host's own way back is wanted. A dip of LOOP_DIP frames either side
-	 * of the turn, so it does not click. `to` <= `from`: none.
+	 * host's own way back is wanted. The last LOOP_FADE frames before the
+	 * turn are crossed into those before `from`, so it does not click;
+	 * where the history has not got them, a dip of LOOP_DIP frames either
+	 * side instead. `to` <= `from`: none.
 	 */
 	void set_loop(int64_t from, int64_t to) {
 		m_loop_missed.store(false, std::memory_order_relaxed);
@@ -205,6 +207,7 @@ public:
 	/* The loop it was told to keep, its end; 0 for none. */
 	int64_t kept_loop_to() const { return m_loop_to.load(std::memory_order_relaxed); }
 	static constexpr int LOOP_DIP = 64;
+	static constexpr int LOOP_FADE = 128;
 	bool key_lock() const { return m_key_lock.load(std::memory_order_relaxed); }
 	void seek(int64_t frame);
 
@@ -428,6 +431,7 @@ private:
 	std::atomic<int64_t> m_loop_to{ 0 };
 	std::atomic<bool> m_loop_missed{ false };
 	int m_loop_since = LOOP_DIP;   /* the callback's: frames out since the last turn */
+	bool m_loop_crossed = false;   /* the callback's: its last frame crossed into the loop's start */
 	/* A frame carried along the clock, turned as the loop turns it. */
 	int64_t looped(int64_t from_frame, int64_t frame) const;
 	/* The callback's: the filter's section, whether it is a high pass,

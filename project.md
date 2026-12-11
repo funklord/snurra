@@ -4526,10 +4526,21 @@ controls; each tile very compact but resizeable).
   (`snurra_deck::set_loop`): heard reaching the end it goes back as far
   past the start, and the frames come from its history -- the 6 s a
   deck view's decks keep for a scratch, played through moments before,
-  so nothing is read again; the stretch is begun again there. A dip of
-  64 frames (1.3 ms) either side of the turn keeps it from clicking,
-  rather than the cut's 5 ms crossfade, which takes one cut a period
-  and a 1/32 at 174 BPM is 11 ms. The tile hands the deck every loop up
+  so nothing is read again; the stretch is begun again there. The turn
+  is crossed rather than cut (2026-12-11, the holder's word: "make the
+  loop turn a crossfade instead of a dip"): over the loop's last 128
+  frames (2.7 ms, at most half the loop) the frames before its start
+  come in from the history, so the turn lands where they lead on, at
+  equal power as two places in a track are two signals. It was a dip of
+  64 frames (1.3 ms) either side, down to silence at the turn; that is
+  kept only where the history has nothing before the start -- a loop
+  begun where a seek landed -- and after a turn that came at once, as
+  halving a loop past its new end makes. The cut's 5 ms crossfade was
+  not used for either: it takes one cut a period, and a 1/32 at 174
+  BPM is 11 ms. `a_deck_keeps_a_loop_to_the_frame` reads each crossed
+  frame's place and level from the ramp, and fails with the crossing
+  off (no frames crossed) or the dip left in under it (a level of 0.97
+  of the loop's). The tile hands the deck every loop up
   to three quarters of that history; longer ones keep the tick's way.
   Where the history does not hold the whole loop -- begun before the
   place a seek or a jump landed -- the deck plays on and says so

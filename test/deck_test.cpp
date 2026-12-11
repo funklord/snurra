@@ -479,30 +479,61 @@ void deck_test::a_deck_keeps_a_loop_to_the_frame() {
 					frames.push_back(std::llround(double(block.samples[2 * size_t(i)]) / block.samples[2 * size_t(i) + 1] * SNURRA_RAMP_SCALE));
 		return frames;
 	};
-	auto kept = [](const std::vector<int64_t> &frames, int64_t from, int64_t to, size_t skip) -> QString {
+	/* Each frame heard as the ramp's place and level: where the turn is
+	 * crossed, a place between the loop's last frames and those before its
+	 * start, at a level that never dips. */
+	auto heard_level = [](const std::vector<rendered_t> &blocks) {
+		std::vector<std::pair<double, double>> frames;
+		for (const rendered_t &block : blocks)
+			for (int i = 0; i < PERIOD; ++i)
+				if (block.samples[2 * size_t(i) + 1] > 1e-4f)
+					frames.emplace_back(double(block.samples[2 * size_t(i)]) / block.samples[2 * size_t(i) + 1] * SNURRA_RAMP_SCALE,
+					                    double(block.samples[2 * size_t(i) + 1]));
+		return frames;
+	};
+	auto kept = [](const std::vector<std::pair<double, double>> &frames, int64_t from, int64_t to) -> QString {
 		int turns = 0;
-		for (size_t i = skip; i < frames.size(); ++i) {
-			if (frames[i] < from || frames[i] >= to) return QStringLiteral("frame %1 heard, outside [%2, %3)").arg(frames[i]).arg(from).arg(to);
-			if (i == skip) continue;
-			if (frames[i] == frames[i - 1] + 1) continue;
-			if (frames[i - 1] == to - 1 && frames[i] == from) {
+		int crossed = 0;
+		const int64_t fade = std::min<int64_t>(snurra_deck::LOOP_FADE, (to - from) / 2);
+		/* From the first frame heard twice in a row on its own. */
+		size_t i = 1;
+		while (i + 1 < frames.size()
+		       && !(std::abs(frames[i].first - std::round(frames[i].first)) < 0.01 && std::abs(frames[i + 1].first - frames[i].first - 1) < 0.01))
+			++i;
+		int64_t expected = std::llround(frames[i].first);
+		double level = frames[i].second;
+		for (; i < frames.size(); ++i, ++expected) {
+			if (expected >= to) {
+				expected = from;
 				++turns;
+			}
+			const double place = frames[i].first;
+			if (std::abs(place - double(expected)) < 0.01) {
+				if (expected < from) return QStringLiteral("frame %1 heard, outside [%2, %3)").arg(expected).arg(from).arg(to);
+				if (to - expected > fade) level = frames[i].second;
 				continue;
 			}
-			return QStringLiteral("%1 then %2").arg(frames[i - 1]).arg(frames[i]);
+			if (to - expected > fade || place >= double(expected) || place <= double(expected - (to - from)))
+				return QStringLiteral("%1 heard where %2 was due").arg(place).arg(expected);
+			/* Past the first turn: a loop halved as it plays turns at once,
+			 * where there was no time to cross, and rises out of a dip. */
+			if (turns > 0 && (frames[i].second < 0.98 * level || frames[i].second > 1.42 * level))
+				return QStringLiteral("a level of %1 crossing the turn, from %2").arg(frames[i].second).arg(level);
+			++crossed;
 		}
-		return turns >= 3 ? QString() : QStringLiteral("turned %1 times").arg(turns);
+		if (turns < 3) return QStringLiteral("turned %1 times").arg(turns);
+		return crossed >= turns * (fade - 2) ? QString() : QStringLiteral("%1 frames crossed in %2 turns").arg(crossed).arg(turns);
 	};
 	const int64_t from = RATE / 2, to = RATE / 2 + 750;
 	deck.set_loop(from, to);
-	const std::vector<int64_t> looping = heard(play(deck, present, 400, [](const std::vector<rendered_t> &b) { return b.size() >= 20; }));
+	const auto looping = heard_level(play(deck, present, 400, [](const std::vector<rendered_t> &b) { return b.size() >= 20; }));
 	QVERIFY2(looping.size() > 3000, qPrintable(QString::number(looping.size())));
-	QString fault = kept(looping, from, to, 1);
+	QString fault = kept(looping, from, to);
 	QVERIFY2(fault.isEmpty(), qPrintable(fault));
 	/* Halved as it plays: the first frame past the new end is its start. */
 	deck.set_loop(from, from + 375);
-	const std::vector<int64_t> half = heard(play(deck, present, 400, [](const std::vector<rendered_t> &b) { return b.size() >= 20; }));
-	fault = kept(half, from, from + 375, 1);
+	const auto half = heard_level(play(deck, present, 400, [](const std::vector<rendered_t> &b) { return b.size() >= 20; }));
+	fault = kept(half, from, from + 375);
 	QVERIFY2(fault.isEmpty(), qPrintable(fault));
 	/* Let go: on from where it is, every frame the one after. */
 	deck.set_loop(0, 0);
@@ -518,7 +549,7 @@ void deck_test::a_deck_keeps_a_loop_to_the_frame() {
 	const std::vector<int64_t> stretched = heard(play(deck, present, 400, [](const std::vector<rendered_t> &b) { return b.size() >= 30; }));
 	size_t inside = 0;
 	for (size_t i = stretched.size() / 3; i < stretched.size(); ++i)
-		if (stretched[i] >= back - 2 && stretched[i] < back + 1500 + 2) ++inside;
+		if (stretched[i] >= back - snurra_deck::LOOP_FADE && stretched[i] < back + 1500 + 2) ++inside;
 	QVERIFY2(inside == stretched.size() - stretched.size() / 3, qPrintable(QStringLiteral("%1 of %2 inside").arg(inside).arg(stretched.size() - stretched.size() / 3)));
 }
 

@@ -889,7 +889,9 @@ void snurra_deck::render_dry(float *out, int frames, int64_t present_us) {
 		m_replay = true;
 		if (m_speed) m_stretch.reset(to);
 		heard = to;
-		m_loop_since = 0;
+		/* Crossed into its start already, or else up out of a dip. */
+		m_loop_since = m_loop_crossed ? LOOP_DIP : 0;
+		m_loop_crossed = false;
 		return true;
 	};
 	{
@@ -948,11 +950,32 @@ void snurra_deck::render_dry(float *out, int frames, int64_t present_us) {
 			just_locked = true;
 			m_locked.store(true, std::memory_order_release);
 		}
+		/* The loop's last frames, crossed into the frames before its start
+		 * as heard from the history, so the turn lands where those lead
+		 * on: equal power, as two places in a track are two signals. */
+		bool crossed = false;
+		if (loop_kept && heard >= loop_from && heard < loop_to) {
+			const int64_t ahead = loop_to - heard;
+			const int64_t across = std::min<int64_t>(LOOP_FADE, (loop_to - loop_from) / 2);
+			float before_left = 0;
+			float before_right = 0;
+			if (ahead <= across && m_history_first <= loop_from - across
+			    && history_frame(loop_from - ahead, before_left, before_right)) {
+				const double angle = (double(across - ahead) + 0.5) / double(across) * (M_PI / 2);
+				const float stay = float(std::cos(angle));
+				const float come = float(std::sin(angle));
+				left = stay * left + come * before_left;
+				right = stay * right + come * before_right;
+				crossed = true;
+			}
+		}
+		m_loop_crossed = crossed;
 		const int64_t us = present_us + int64_t(i) * 1000000 / m_rate;
 		float gain = m_slew * (fade.length_us > 0 ? fade_gain(fade, us) : i >= step_at ? fade.to : fade.from) * envelope_gain(envelope, segment, heard);
-		/* Down into the loop's turn and up out of it. */
+		/* Where the history has nothing before the loop's start to cross
+		 * into: down into the turn and up out of it. */
 		if (m_loop_since < LOOP_DIP) gain *= float(++m_loop_since) / LOOP_DIP;
-		if (loop_kept && heard >= loop_from && loop_to - heard < LOOP_DIP) gain *= float(loop_to - heard) / LOOP_DIP;
+		if (!crossed && loop_kept && heard >= loop_from && loop_to - heard < LOOP_DIP) gain *= float(loop_to - heard) / LOOP_DIP;
 		/* Rising over a cut's tail, as it falls (keep_tail). */
 		if (m_tail_at < m_tail_len && i >= m_tail_from)
 			gain *= std::min(1.0f, float(m_tail_at + (i - m_tail_from)) / float(m_tail_len));
