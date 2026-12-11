@@ -13,6 +13,7 @@
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QIcon>
+#include <QPointer>
 #include <QRegularExpression>
 #include <QScreen>
 #include <QSocketNotifier>
@@ -43,6 +44,11 @@
 #include "snurra/wire.h"
 
 #include "estate.h"   /* the player's, app/: the estate's music through fuzznet's node */
+#include "now_playing.h"
+#ifdef Q_OS_ANDROID
+#include "back_key.h"
+#include "opened.h"
+#endif
 
 namespace {
 
@@ -369,6 +375,7 @@ int main(int argc, char *argv[]) {
 		/* MIDI controllers, bound as the person chose; Alt held on a
 		 * control learns one (project.md sec 3f). */
 		player->take_controllers();
+		new now_playing(player);
 		for (const QString &spec : parser.values(listen)) player->add_listener(spec);
 		/* Opened from a window's "Open in the decks": its player, asked for. */
 		if (parser.isSet(adopt)) player->adopt(parser.value(adopt), parser.value(token));
@@ -382,8 +389,14 @@ int main(int argc, char *argv[]) {
 			player->load(deck, media);
 		}
 #ifdef Q_OS_ANDROID
+		app.installEventFilter(new back_key(player, &app));
 		player->set_layout_by_screen(true);
 		player->showMaximized();
+		/* A tune given by another app, a file manager say: on a deck that
+		 * stands still. */
+		snurra_take_opened([player = QPointer<snurra_dj>(player)](const snurra_media &media) {
+			if (player) player->open(media);
+		});
 		/* The music is the phone's shared storage, readable once asked:
 		 * looked through when the answer comes, not before. */
 		/* One at a time: the kit exports the single form only. Audio and
@@ -414,6 +427,7 @@ int main(int argc, char *argv[]) {
 		std::fprintf(stderr, "snurra: %s\n", qPrintable(node.listen_error()));
 		return 1;
 	}
+	new now_playing(&node, [&node](int direction) { node.step(direction); }, [&node] { return node.follows_decks(); });
 	/* A named player takes controllers, its bindings its own (sec 3f). */
 	if (parser.isSet(player_name)) node.take_controllers(parser.value(player_name));
 

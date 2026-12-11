@@ -134,6 +134,11 @@ public:
 	 * paused, in place of what it had. False when there is nothing to
 	 * read, or no such deck. */
 	bool load(int deck, const snurra_media &media);
+	/* A file opened from elsewhere, a file manager say, while the decks
+	 * may be in a mix: on a deck that does not play, and played where none
+	 * does -- beside one that plays it waits, as a second snurra opened on
+	 * a desktop. Which deck, or -1 with them all playing. */
+	int open(const snurra_media &media);
 	/* What each deck has, empty where nothing. */
 	QString loaded(int deck) const;
 
@@ -219,14 +224,14 @@ public:
 	 * control meant. False where there is no MIDI (not Linux, no
 	 * sequencer). */
 	bool take_controllers();
+	/* A Mixxx mapping's file (midi.h, import_mixxx) for them, and what came
+	 * of it said over the decks: how many controls it bound, -1 for none. */
+	int import_mapping(const QString &path);
 
 	/* (5) Pre-listen as a plug (project.md sec 3f): a listener is headphones
 	 * on an output of their own (as --output names one), plugged into one
 	 * deck at a time and hearing it before its fader and the crossfader.
 	 * Its number back; each deck shows "listen", which moves the first
-	/* A Mixxx mapping's file (midi.h, import_mixxx) for them, and what came
-	 * of it said over the decks: how many controls it bound, -1 for none. */
-	int import_mapping(const QString &path);
 	 * listener's plug there. plug(listener, -1) unplugs. */
 	int add_listener(const QString &output);
 	void plug(int listener, int deck);

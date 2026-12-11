@@ -3097,6 +3097,39 @@ stays off and fails).
 
 ## 4. State
 
+**A player to the system too, 2026-12-11** (a walk of the aims: a phone's
+decks stopped with another app in front, and a keyboard's play key did
+nothing). `app/now_playing.h` says what this process plays and takes play,
+pause, next, previous and seek, for the player alone: a program embedding
+the library says what it plays itself.
+- **On a desktop, MPRIS over D-Bus**, which desktops' media keys and
+  applets talk to; one name a process, there once it has played; stopped
+  on a pause of every deck or tile, all of which play takes up again. A
+  window following the decks is none. Media keys sent to a focused window
+  work without it. TDE has no listener for MPRIS, so there a media key
+  reaches snurra only focused, or through a KHotKeys entry of one's own;
+  not grabbed here, since several windows would fight for it.
+  (`a_desktops_player_controls_play_and_pause_it`.)
+- **On Android, a service** (`snurra_session.java`). Measured on an API
+  34 emulator first: played on behind one app, and frozen mid-tune once
+  two more had been opened. It stays awake with four and the screen off,
+  shows the tune on the notification and lock screen with a seek bar,
+  takes a headset's button, and holds the audio focus: a call pauses it
+  and its end plays on, another player's start pauses it for good. A
+  pause on headphones pulled out is written and not tried, the emulator
+  having no way to pull them. Wanted no permission of the person's.
+- **A file opened from another app**, a file manager or a share
+  (`app/opened.h`, `snurra_dj::open`): by its path where that can be told
+  and read, so its beats and cues are its own, else read as the content
+  it was given as, which needs no access to the phone's files. Played
+  where nothing plays; beside a deck playing it waits on the free one, as
+  a second snurra does on a desktop.
+- **Back closes a menu, a dialog or a full-screen picture first**
+  (`app/back_key.h`, after bbq-predictor's), and then puts snurra behind,
+  playing on.
+- **An icon**, the record as Android's shapes take it; it had shown
+  Android's blank one.
+
 **Audio, built 2026-11-12** (the holder: "start on the audio output and
 how it acts when windows are connected and disconnected"). The shape is
 sec 3a's:

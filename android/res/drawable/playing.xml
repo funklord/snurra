@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The record in one colour, for the status bar, which takes the shape alone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="64" android:viewportHeight="64">
+	<path android:fillColor="#ffffff" android:fillType="evenOdd" android:pathData="M 2,32 a 30,30 0 1,0 60,0 a 30,30 0 1,0 -60,0 Z M 8,32 a 24,24 0 1,0 48,0 a 24,24 0 1,0 -48,0 Z M 21,32 a 11,11 0 1,0 22,0 a 11,11 0 1,0 -22,0 Z M 28,32 a 4,4 0 1,0 8,0 a 4,4 0 1,0 -8,0 Z" />
+	<path android:strokeColor="#ffffff" android:strokeWidth="3.5" android:strokeLineCap="round" android:pathData="M 32,14.5 A 17.5,17.5 0 0 1 49.5,32" />
+</vector>

@@ -26,8 +26,12 @@ SOURCES += $$files($$FUZZNET_DIR/local/*.c) \
            $$FUZZNET_DIR/wire/generated/situ.c \
            $$FUZZNET_DIR/wire/generated/files_local.c \
            $$FUZZNET_DIR/wire/generated/status.c
-SOURCES += $$PWD/estate.cpp
-HEADERS += $$PWD/estate.h
+SOURCES += $$PWD/estate.cpp $$PWD/now_playing.cpp $$PWD/back_key.cpp
+HEADERS += $$PWD/estate.h $$PWD/now_playing.h $$PWD/back_key.h
+android {
+	SOURCES += $$PWD/opened.cpp
+	HEADERS += $$PWD/opened.h
+}
 # Sections collected, and not only for size: rpc.c's calls for cards,
 # stickers and locations reach fuzznet modules this closure leaves out, so
 # a link that kept every function would not link (the tests, 2026-11-14).

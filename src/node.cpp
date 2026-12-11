@@ -1382,6 +1382,14 @@ void snurra_node::seek_group(snurra_tile *from, qint64 position_us) {
  * group with it. The one now is the lane's playing tile, else the one the
  * keys are on; before the first is the first's start.
  */
+void snurra_node::step(int direction) {
+	snurra_tile *tile = m_current && m_tiles.contains(m_current) ? m_current.data() : nullptr;
+	for (snurra_tile *candidate : m_tiles)
+		if (candidate->playing() && (!tile || !tile->playing())) tile = candidate;
+	if (!tile && !m_tiles.isEmpty()) tile = m_tiles.first();
+	if (tile) step_train(tile, direction);
+}
+
 void snurra_node::step_train(snurra_tile *tile, int direction) {
 	const QList<snurra_tile *> tiles = lane(tile->row());
 	snurra_tile *now = tile;
@@ -2863,6 +2871,8 @@ void snurra_node::keyPressEvent(QKeyEvent *event) {
 	constexpr qint64 SECOND = 1000000;
 	switch (event->key()) {
 	case Qt::Key_Space:
+	case Qt::Key_MediaTogglePlayPause:
+	case Qt::Key_MediaPlay:   /* most keyboards' one key, whichever way it stands */
 	case Qt::Key_P:
 		if (!tile->playing() && !tile->controls()) tile->set_controls(true);
 		tile->request_playing(!tile->playing());
@@ -2904,7 +2914,13 @@ void snurra_node::keyPressEvent(QKeyEvent *event) {
 	case Qt::Key_O: tile->toggle_clock(); break;
 	case Qt::Key_Exclam: tile->step_chapter(-1); break;
 	case Qt::Key_At: tile->step_chapter(1); break;
+	case Qt::Key_MediaPause:
+	case Qt::Key_MediaStop:
+		if (tile->playing()) tile->request_playing(false);
+		break;
+	case Qt::Key_MediaPrevious:
 	case Qt::Key_Less: step_train(tile, -1); break;
+	case Qt::Key_MediaNext:
 	case Qt::Key_Greater: step_train(tile, 1); break;
 	case Qt::Key_Plus: tile->delay_sound(100000); break;
 	case Qt::Key_Minus: tile->delay_sound(-100000); break;

@@ -8,6 +8,11 @@
  * then, by its time and by its picture, and never one from the future,
  * forward, after a seek back and after a jump ahead.
  */
+#include <QProcessEnvironment>
+#include <QDBusMessage>
+#include <QDBusVariant>
+#include <QDBusConnectionInterface>
+#include <QDBusReply>
 #include <QElapsedTimer>
 #include <QTcpServer>
 
@@ -83,6 +88,7 @@ private slots:
 	void a_live_stream_counts_up_and_does_not_seek();
 	void a_films_sound_can_come_from_a_file_of_its_own();
 	void a_film_holds_the_portals_inhibit_while_it_plays();
+	void a_desktops_player_controls_play_and_pause_it();
 	void a_url_that_never_answers_lets_the_window_close();
 	void an_hls_stream_plays_and_seeks_data();
 	void an_hls_stream_plays_and_seeks();
@@ -825,6 +831,110 @@ public slots:
 private:
 	QDBusConnection m_bus;
 };
+
+/*
+ * What a desktop's media keys and player applet talk to (MPRIS,
+ * app/now_playing.h), on a bus of the test's own: a snurra of two tunes
+ * is not there until it plays, then says the track, its length and where
+ * it is; paused, gone on, stepped and sought from there, it does so, and
+ * says each; a track gone by is not sought; a second snurra is a second
+ * player.
+ */
+void video_test::a_desktops_player_controls_play_and_pause_it() {
+	if (QStandardPaths::findExecutable(QStringLiteral("dbus-daemon")).isEmpty()) QSKIP("no dbus-daemon");
+	const QString socket = m_dir.filePath(QStringLiteral("player-bus"));
+	QProcess daemon;
+	daemon.start(QStringLiteral("dbus-daemon"), { QStringLiteral("--session"), QStringLiteral("--nofork"), QStringLiteral("--nopidfile"),
+	                                              QStringLiteral("--address=unix:path=") + socket });
+	QVERIFY(daemon.waitForStarted());
+	auto end_daemon = qScopeGuard([&daemon] {
+		daemon.terminate();
+		if (!daemon.waitForFinished(3000)) daemon.kill();
+		daemon.waitForFinished(3000);
+	});
+	QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(socket), 5000);
+	const QString address = QStringLiteral("unix:path=") + socket;
+	for (const char *name : { "first tune.wav", "second tune.wav" }) {
+		QFile file(m_dir.filePath(QString::fromLatin1(name)));
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav_of(48000 * 60, [](int i) { return (i / 200) % 2 ? 6000 : -6000; }));
+	}
+	QProcess player;
+	QProcessEnvironment with = QProcessEnvironment::systemEnvironment();
+	with.insert(QStringLiteral("DBUS_SESSION_BUS_ADDRESS"), address);
+	with.insert(QStringLiteral("SNURRA_OUTPUT"), QStringLiteral("null"));
+	player.setProcessEnvironment(with);
+	auto end_player = qScopeGuard([&player] {
+		player.terminate();
+		if (!player.waitForFinished(5000)) player.kill();
+		player.waitForFinished(3000);
+	});
+	QDBusConnection bus = QDBusConnection::connectToBus(address, QStringLiteral("player"));
+	QVERIFY(bus.isConnected());
+	auto leave = qScopeGuard([] { QDBusConnection::disconnectFromBus(QStringLiteral("player")); });
+	auto players = [&bus] { return bus.interface()->registeredServiceNames().value().filter(QStringLiteral("org.mpris.MediaPlayer2.snurra")); };
+	player.start(QStringLiteral(SNURRA_BIN), { QStringLiteral("--paused"), m_dir.filePath(QStringLiteral("first tune.wav")), m_dir.filePath(QStringLiteral("second tune.wav")) });
+	QVERIFY(player.waitForStarted());
+	QTest::qWait(2500);
+	QCOMPARE(players(), QStringList());   /* never played: nothing to control */
+	player.terminate();
+	QVERIFY(player.waitForFinished(5000));
+	player.start(QStringLiteral(SNURRA_BIN), { m_dir.filePath(QStringLiteral("first tune.wav")), m_dir.filePath(QStringLiteral("second tune.wav")) });
+	QVERIFY(player.waitForStarted());
+	QTRY_COMPARE_WITH_TIMEOUT(players().size(), 1, 15000);
+	const QString name = players().first();
+	const QString interface = QStringLiteral("org.mpris.MediaPlayer2.Player");
+	auto property = [&](const char *what) {
+		QDBusMessage call = QDBusMessage::createMethodCall(name, QStringLiteral("/org/mpris/MediaPlayer2"), QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("Get"));
+		call << interface << QString::fromLatin1(what);
+		return QDBusReply<QDBusVariant>(bus.call(call)).value().variant();
+	};
+	auto metadata = [&] { return qdbus_cast<QVariantMap>(property("Metadata")); };
+	auto ask = [&](const char *what, const QVariantList &args = {}) {
+		QDBusMessage call = QDBusMessage::createMethodCall(name, QStringLiteral("/org/mpris/MediaPlayer2"), interface, QString::fromLatin1(what));
+		call.setArguments(args);
+		return bus.call(call).type() == QDBusMessage::ReplyMessage;
+	};
+	auto status = [&] { return property("PlaybackStatus").toString(); };
+	auto position = [&] { return property("Position").toLongLong(); };
+	QCOMPARE(status(), QStringLiteral("Playing"));
+	QVERIFY2(metadata().value(QStringLiteral("xesam:title")).toString().contains(QLatin1String("first tune")), qPrintable(metadata().value(QStringLiteral("xesam:title")).toString()));
+	QTRY_COMPARE_WITH_TIMEOUT(metadata().value(QStringLiteral("mpris:length")).toLongLong(), 60000000, 3000);
+	QVERIFY(ask("PlayPause"));
+	QTRY_COMPARE_WITH_TIMEOUT(status(), QStringLiteral("Paused"), 3000);
+	const qint64 stood = position();
+	QTest::qWait(400);
+	QCOMPARE(position(), stood);
+	QVERIFY(ask("Play"));
+	QTRY_COMPARE_WITH_TIMEOUT(status(), QStringLiteral("Playing"), 3000);
+	QTRY_VERIFY_WITH_TIMEOUT(position() > stood + 200000, 3000);
+	QVERIFY(ask("SetPosition", { metadata().value(QStringLiteral("mpris:trackid")), qint64(30000000) }));
+	QTRY_VERIFY2_WITH_TIMEOUT(position() > 29500000 && position() < 34000000, qPrintable(QString::number(position())), 3000);
+	QVERIFY(ask("SetPosition", { QVariant::fromValue(QDBusObjectPath(QStringLiteral("/se/vibes/snurra/track/0"))), qint64(1000000) }));
+	QVERIFY(ask("Seek", { qint64(10000000) }));
+	QTRY_VERIFY2_WITH_TIMEOUT(position() > 39500000 && position() < 46000000, qPrintable(QString::number(position())), 3000);
+	QVERIFY(property("CanGoNext").toBool());
+	QVERIFY(ask("Next"));
+	QTRY_VERIFY_WITH_TIMEOUT(metadata().value(QStringLiteral("xesam:title")).toString().contains(QLatin1String("second tune")), 3000);
+	QTRY_VERIFY_WITH_TIMEOUT(status() == QLatin1String("Playing") && position() < 5000000, 3000);
+	QVERIFY(ask("Previous"));
+	QTRY_VERIFY_WITH_TIMEOUT(metadata().value(QStringLiteral("xesam:title")).toString().contains(QLatin1String("first tune")), 3000);
+
+	QProcess second;
+	second.setProcessEnvironment(with);
+	auto end_second = qScopeGuard([&second] {
+		second.terminate();
+		if (!second.waitForFinished(5000)) second.kill();
+		second.waitForFinished(3000);
+	});
+	second.start(QStringLiteral(SNURRA_BIN), { QStringLiteral("--dj"), m_dir.filePath(QStringLiteral("second tune.wav")) });
+	QVERIFY(second.waitForStarted());
+	QTest::qWait(1500);
+	QCOMPARE(players().size(), 1);   /* its deck stands still */
+	player.terminate();
+	QVERIFY(player.waitForFinished(5000));
+	QTRY_COMPARE_WITH_TIMEOUT(players().size(), 0, 3000);
+}
 
 /*
  * A film keeps a Wayland screen on through the portal (tile.cpp), where

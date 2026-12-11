@@ -51,6 +51,7 @@
 
 #include <memory>
 
+#include "back_key.h"
 #include "snurra/clock.h"
 #include "snurra/engine.h"
 #include "snurra/embed.h"
@@ -155,6 +156,8 @@ private slots:
 	void a_windows_record_button_records_it();
 	void a_crossfade_by_hand_ends_the_track_it_faded_out();
 	void a_track_heard_is_marked_played_in_the_browser();
+	void a_file_opened_from_elsewhere_waits_beside_one_playing();
+	void back_closes_what_is_open_and_then_is_not_taken();
 	void the_decks_take_a_layout_from_a_designer_file();
 	void a_filter_is_turned_on_the_strip_or_a_controller();
 	void hot_cues_are_set_gone_to_and_kept();
@@ -2110,9 +2113,6 @@ void embed_test::a_mappings_lights_show_the_deck_playing() {
 	QTRY_COMPARE_WITH_TIMEOUT((read_lights(), recorded), 0x7f, 2000);
 	dj.findChild<snurra_record_button *>()->click();
 	QTRY_COMPARE_WITH_TIMEOUT((read_lights(), recorded), 0, 2000);
-}
-
-/*
 
 	/* Another mapping from the window while it runs: its light, at once;
 	 * what is no mapping changes nothing and says so. */
@@ -2144,6 +2144,9 @@ void embed_test::a_mappings_lights_show_the_deck_playing() {
 	snurra_bindings kept;
 	kept.load();
 	QCOMPARE(kept.lights().size(), 4);
+}
+
+/*
  * An emergency player (project.md sec 3f): a window of its own, named
  * "emergency", and the deck view, both taking controllers. A binding
  * naming the player reaches only it -- `emergency:play` plays the window
@@ -3653,6 +3656,66 @@ void embed_test::what_a_phones_deck_shows_can_be_learned() {
 	qInfo("%d seen, unnamed: %s", seen, qPrintable(unnamed.join(QStringLiteral(" | "))));
 	QCOMPARE(unnamed, (QStringList{ QStringLiteral("Position"), QStringLiteral("Edit the envelope"), QStringLiteral("Key shift"), QStringLiteral("Key sync"),
 	                                QStringLiteral("Crossfader side"), QStringLiteral("Drum sounds") }));
+}
+
+/*
+ * A file another program hands over (snurra_dj::open): played where
+ * nothing plays, put on the free deck and left standing beside one that
+ * does, and never in place of one playing.
+ */
+void embed_test::a_file_opened_from_elsewhere_waits_beside_one_playing() {
+	snurra_dj dj;
+	dj.resize(1200, 900);
+	dj.show();
+	snurra_media media;
+	media.path = QStringLiteral("tone:440");
+	auto tile = [&dj](const char *deck) { return dj.findChild<QWidget *>(QLatin1String(deck))->findChild<snurra_tile *>(); };
+	QCOMPARE(dj.open(media), 0);
+	QVERIFY(tile("snurra-deck-a")->playing());
+	media.path = QStringLiteral("tone:660");
+	QCOMPARE(dj.open(media), 1);
+	QVERIFY(!tile("snurra-deck-b")->playing());
+	tile("snurra-deck-b")->set_playing(true);
+	QCOMPARE(dj.open(media), -1);
+	QVERIFY(tile("snurra-deck-a")->playing() && tile("snurra-deck-b")->playing());
+	tile("snurra-deck-a")->set_playing(false);
+	QCOMPARE(dj.open(media), 0);
+	QTest::qWait(50);   /* the tile it replaced gone */
+	QCOMPARE(tile("snurra-deck-a")->state().source, QStringLiteral("tone:660"));
+}
+
+/*
+ * Android's Back (app/back_key.h), sent as it comes there, twice over: a
+ * menu closed by one and the dialog under it left for the next; with
+ * nothing open it is not taken, so Qt puts the player behind.
+ */
+void embed_test::back_closes_what_is_open_and_then_is_not_taken() {
+	QWidget player;
+	player.resize(400, 600);
+	player.show();
+	back_key back(&player, nullptr);
+	qApp->installEventFilter(&back);
+	auto press = [&player] {
+		bool taken = false;
+		for (const QEvent::Type type : { QEvent::KeyPress, QEvent::KeyPress, QEvent::KeyRelease, QEvent::KeyRelease }) {
+			QKeyEvent key(type, Qt::Key_Back, Qt::NoModifier);
+			QCoreApplication::sendEvent(player.windowHandle(), &key);
+			taken = taken || key.isAccepted();
+		}
+		return taken;
+	};
+	QDialog dialog(&player);
+	dialog.open();
+	QMenu menu(&dialog);
+	menu.addAction(QStringLiteral("one"));
+	menu.popup(QPoint(10, 10));
+	QVERIFY(menu.isVisible() && dialog.isVisible());
+	QVERIFY(press());
+	QVERIFY(!menu.isVisible() && dialog.isVisible());
+	QVERIFY(press());
+	QVERIFY(!dialog.isVisible());
+	QVERIFY(!press());
+	QVERIFY(player.isVisible());
 }
 
 /*

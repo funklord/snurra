@@ -74,6 +74,10 @@ public:
 	void merge_into(const QString &peer, snurra_wire::side_t side, int index = -1, int deck = -1,
 	                const QPoint &at = QPoint());
 
+	/* The train's next track, or the one before: < and >, and a media
+	 * key's or a desktop's next and previous (app/now_playing.h). */
+	void step(int direction);
+
 	/* Pulls one tile out into a new process, placed at `at`. */
 	void release(int index, const QPoint &at);
 

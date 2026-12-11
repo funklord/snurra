@@ -127,7 +127,7 @@ $(BUILD_DIR)/Makefile: snurra.pro snurra.pri app/fuzznet.pri $(BUILD_DIR)/flags.
 # qmake expands only when it runs: moving the pin to a fuzznet with a new
 # local/rpc_binary.c left it uncompiled and the link short of its
 # symbols (2026-11-18).
-INCLUDE_SOURCES = $(sort $(wildcard src/*.cpp include/snurra/*.h test/*.cpp test/*.h))
+INCLUDE_SOURCES = $(sort $(wildcard src/*.cpp include/snurra/*.h app/*.cpp app/*.h test/*.cpp test/*.h))
 GLOBBED_SOURCES = $(sort $(wildcard $(FUZZNET_DIR)/local/*.c))
 %/includes.list: FORCE
 	@mkdir -p $(@D); { grep -H '^#include "' $(INCLUDE_SOURCES); printf '%s\n' $(GLOBBED_SOURCES) $(QMAKE_DIRS); } > $@.new || true
@@ -467,8 +467,8 @@ $(MK_BUILD_DIR)/qrc_layout.cpp: $(SNURRA_QRC) $(SNURRA_QRC_DEPS)
 	@mkdir -p $(@D)
 	$(RCC) --name snurra_layout $< -o $@
 
-$(MK_BUILD_DIR)/snurra: $(SNURRA_SRCS) src/main.cpp app/estate.cpp app/estate.h $(MK_MOCS) $(SNURRA_HDRS) $(MK_FZN_OBJS) $(MK_QTKIT_SRCS) $(MK_QTKIT_HDRS) $(MK_QTKIT_MOCS) $(MK_BUILD_DIR)/qrc_icon.cpp $(MK_BUILD_DIR)/qrc_layout.cpp VERSION
-	$(CXX) $(MK_FLAGS) -Iapp -I$(FUZZNET_DIR) -I$(QTKIT_DIR)/include -I$(QTKIT_DIR)/src -DQTKIT_HAVE_DBUS -DSNURRA_VERSION_TEXT='"$(VERSION)"' $(SNURRA_SRCS) src/main.cpp app/estate.cpp $(MK_MOCS) $(MK_FZN_OBJS) $(MK_QTKIT_SRCS) $(MK_QTKIT_MOCS) $(MK_BUILD_DIR)/qrc_icon.cpp $(MK_BUILD_DIR)/qrc_layout.cpp -Wl,--gc-sections -o $@ $(MK_LIBS)
+$(MK_BUILD_DIR)/snurra: $(SNURRA_SRCS) src/main.cpp app/estate.cpp app/estate.h app/now_playing.cpp app/now_playing.h $(MK_MOCS) $(SNURRA_HDRS) $(MK_FZN_OBJS) $(MK_QTKIT_SRCS) $(MK_QTKIT_HDRS) $(MK_QTKIT_MOCS) $(MK_BUILD_DIR)/qrc_icon.cpp $(MK_BUILD_DIR)/qrc_layout.cpp VERSION
+	$(CXX) $(MK_FLAGS) -Iapp -I$(FUZZNET_DIR) -I$(QTKIT_DIR)/include -I$(QTKIT_DIR)/src -DQTKIT_HAVE_DBUS -DSNURRA_VERSION_TEXT='"$(VERSION)"' $(SNURRA_SRCS) src/main.cpp app/estate.cpp app/now_playing.cpp $(MK_MOCS) $(MK_FZN_OBJS) $(MK_QTKIT_SRCS) $(MK_QTKIT_MOCS) $(MK_BUILD_DIR)/qrc_icon.cpp $(MK_BUILD_DIR)/qrc_layout.cpp -Wl,--gc-sections -o $@ $(MK_LIBS)
 
 check-mk: $(MK_BUILD_DIR)/snurra tests-build fuzznetd
 	SNURRA_BIN=$(abspath $(MK_BUILD_DIR)/snurra) SNURRA_FUZZNETD=$(FUZZNETD) timeout -k 10 $(TEST_TIMEOUT) ./$(TEST_BIN)

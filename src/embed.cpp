@@ -2555,6 +2555,16 @@ snurra_dj::~snurra_dj() {
 	}
 }
 
+int snurra_dj::open(const snurra_media &media) {
+	const int deck = d->idle_deck();
+	if (d->decks[deck]->tile && d->decks[deck]->tile->playing()) return -1;
+	if (!load(deck, media)) return -1;
+	bool others = false;
+	for (const dj_deck *one : d->decks) others = others || (one->tile && one->tile->playing());
+	if (!others) d->decks[deck]->tile->set_playing(true);
+	return deck;
+}
+
 bool snurra_dj::load(int deck, const snurra_media &media) {
 	if (deck < 0 || deck >= d->decks.size() || (!media.bytes && media.path.isEmpty())) return false;
 	/* A tune put on a deck by hand: the decks are the hand's again. */
@@ -3367,6 +3377,12 @@ bool snurra_dj::take_controllers() {
 	d->buttons->addWidget(learn);
 	learn->setContextMenuPolicy(Qt::ActionsContextMenu);
 	connect(learn->addAction(tr("Jog wheel...")), &QAction::triggered, this, [this] { d->jog_dialog(); });
+	/* As --import-mapping, for whoever has no command line -- a phone --
+	 * and the only way a controller's lights are told of. */
+	connect(learn->addAction(tr("Mixxx mapping...")), &QAction::triggered, this, [this] {
+		const QString path = QFileDialog::getOpenFileName(this, tr("A controller's mapping for Mixxx"), QString(), tr("Mixxx mappings (*.midi.xml);;All files (*)"));
+		if (!path.isEmpty()) import_mapping(path);
+	});
 	d->jog_ticks = std::clamp(QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("controllers/jog_ticks"), d->JOG_TICKS).toInt(), 8, 20000);
 	snurra_dj_private::may_narrow(learn);
 	connect(learn, &QToolButton::toggled, this, [this](bool on) {
@@ -3377,12 +3393,6 @@ bool snurra_dj::take_controllers() {
 	 * controller is. */
 	learn->hide();
 	connect(d->controller->findChild<snurra_midi_in *>(), &snurra_midi_in::controller_seen, learn, [learn] { learn->show(); });
-	/* As --import-mapping, for whoever has no command line -- a phone --
-	 * and the only way a controller's lights are told of. */
-	connect(learn->addAction(tr("Mixxx mapping...")), &QAction::triggered, this, [this] {
-		const QString path = QFileDialog::getOpenFileName(this, tr("A controller's mapping for Mixxx"), QString(), tr("Mixxx mappings (*.midi.xml);;All files (*)"));
-		if (!path.isEmpty()) import_mapping(path);
-	});
 #endif
 	d->control_widget(d->crossfader, QStringLiteral("crossfader"));
 	d->control_widget(d->record, QStringLiteral("record"));
@@ -3393,16 +3403,6 @@ bool snurra_dj::take_controllers() {
 	return true;
 }
 
-QString snurra_dj::loaded(int deck) const {
-	return deck >= 0 && deck < d->decks.size() ? d->decks[deck]->name : QString();
-}
-
-void snurra_dj_private::fill_wave(int i, snurra_deck_waves::deck &where) {
-	if (i < 0 || i >= decks.size()) return;
-	dj_deck *deck = decks[i];
-	snurra_tile *tile = deck->tile;
-	/* A tune: its own file read finely; a player's mix has no one file,
-	 * and is left to its deck's overview for now. */
 int snurra_dj::import_mapping(const QString &path) {
 	QFile file(path);
 	QStringList skipped;
@@ -3421,6 +3421,16 @@ int snurra_dj::import_mapping(const QString &path) {
 	return bound;
 }
 
+QString snurra_dj::loaded(int deck) const {
+	return deck >= 0 && deck < d->decks.size() ? d->decks[deck]->name : QString();
+}
+
+void snurra_dj_private::fill_wave(int i, snurra_deck_waves::deck &where) {
+	if (i < 0 || i >= decks.size()) return;
+	dj_deck *deck = decks[i];
+	snurra_tile *tile = deck->tile;
+	/* A tune: its own file read finely; a player's mix has no one file,
+	 * and is left to its deck's overview for now. */
 	const QString source = tile && tile->state().player.empty() ? tile->state().sound_source() : QString();
 	if (source != deck->fine_of) {
 		deck->fine.reset();
