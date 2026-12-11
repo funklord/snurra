@@ -32,6 +32,8 @@
 #include <QLabel>
 #include <QList>
 #include <QMenu>
+
+#include <map>
 #include <QPainter>
 #include <QMimeData>
 #include <QPointer>
@@ -2712,6 +2714,28 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 			}
 			if (!d->engine) d->engine = shared_engine();
 			return &d->engine->master_fx(2);
+		};
+		/* Loop roll: the deck's own loop, slip on while it rolls so the
+		 * track runs on beneath, as it was when let go; a deck's alone. */
+		pad->loop_roll = [this, rolling = std::make_shared<std::map<int, bool>>()](int target, int size) {
+			snurra_tile *tile = target < d->decks.size() ? d->decks[target]->tile.data() : nullptr;
+			if (!tile) return;
+			const auto was = rolling->find(target);
+			if (size == snurra_touch_pad::LOOP_ROLL_OFF) {
+				if (was == rolling->end()) return;
+				tile->set_loop(false);
+				tile->set_slip(was->second);
+				rolling->erase(was);
+				return;
+			}
+			if (was == rolling->end()) {
+				(*rolling)[target] = tile->slip();
+				tile->set_slip(true);
+				tile->set_loop_size(size);
+				tile->set_loop(true);
+			} else if (tile->loop_size() != size) {
+				tile->set_loop_size(size);
+			}
 		};
 		pad->beat_seconds = [this](int target) {
 			const snurra_tile *tile = target < d->decks.size() ? d->decks[target]->tile.data() : nullptr;

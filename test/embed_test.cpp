@@ -7890,6 +7890,28 @@ void embed_test::a_loops_length_knob_turns_it_down_to_a_32nd_as_it_plays() {
 	QVERIFY(!deck->looping());
 	QCOMPARE(deck->deck()->kept_loop_to(), int64_t(0));
 	QTRY_VERIFY_WITH_TIMEOUT(deck->frame_now() > from + 4 * 24000 + 4800, 4000);
+
+	/* The touch pad's "Loop roll", the same on a finger: across its
+	 * length, a 1/32 at the left and 4 beats at the right, the deck
+	 * keeping each; slip on while it rolls, as it was once let go. */
+	snurra_touch_pad *pad = dj.findChild<snurra_touch_pad *>();
+	QVERIFY(pad);
+	int roll = -1;
+	for (int i = 0; i < snurra_touch_pad::programs(); ++i)
+		if (snurra_touch_pad::program_name(i) == QLatin1String("Loop roll")) roll = i;
+	QVERIFY(roll >= 0);
+	pad->set_program(roll);
+	pad->set_target(0);
+	QVERIFY(!deck->slip());
+	pad->touch(QPointF(0.01, 0.5));
+	QVERIFY(deck->looping() && deck->slip());
+	QCOMPARE(deck->loop_size(), snurra_tile::LOOP_SMALLEST);
+	QCOMPARE(deck->deck()->kept_loop_to(), deck->loop_to());
+	pad->touch(QPointF(0.99, 0.5));
+	QCOMPARE(deck->loop_size(), 2);
+	pad->lift();
+	QVERIFY(!deck->looping());
+	QVERIFY(!deck->slip());
 }
 
 /*

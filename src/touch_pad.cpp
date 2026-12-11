@@ -24,6 +24,9 @@ struct program_t {
 	axis_t across, up;
 	const char *across_word, *up_word;
 	float amount, param, beats;
+	/* The deck's own loop rather than an effect (loop_roll): across, its
+	 * length; let go, it ends and plays on where the track has got to. */
+	bool deck_loop = false;
 };
 
 const program_t PROGRAMS[] = {
@@ -33,6 +36,7 @@ const program_t PROGRAMS[] = {
 	{ QT_TRANSLATE_NOOP("QObject", "Delay"), snurra_fx::echo, BEATS, PARAM, "time", "feedback", 0.6f, 0.5f, 1 },
 	{ QT_TRANSLATE_NOOP("QObject", "Ping-pong delay"), snurra_fx::ping_pong, BEATS, PARAM, "time", "feedback", 0.6f, 0.5f, 1 },
 	{ QT_TRANSLATE_NOOP("QObject", "Looper"), snurra_fx::roll, BEATS, AMOUNT, "length", "mix", 1, 0.5f, 0.25f },
+	{ QT_TRANSLATE_NOOP("QObject", "Loop roll"), snurra_fx::none, PARAM, PARAM, "1/32 to 4 beats", "", 1, 0.5f, 1, true },
 	{ QT_TRANSLATE_NOOP("QObject", "Gate"), snurra_fx::gate, BEATS, PARAM, "step", "open", 1, 0.5f, 0.25f },
 	{ QT_TRANSLATE_NOOP("QObject", "Slicer"), snurra_fx::slicer, PARAM, AMOUNT, "order", "mix", 1, 0.5f, 0.25f },
 	{ QT_TRANSLATE_NOOP("QObject", "Reverb"), snurra_fx::reverb, PARAM, AMOUNT, "size", "mix", 0.5f, 0.5f, 1 },
@@ -75,7 +79,7 @@ protected:
 		const program_t &one = PROGRAMS[m_pad->m_program];
 		painter.setPen(colours.color(QPalette::Text));
 		painter.drawText(rect().adjusted(6, 4, -6, -4), Qt::AlignRight | Qt::AlignBottom, QObject::tr(one.across_word) + QStringLiteral(" →"));
-		painter.drawText(rect().adjusted(6, 4, -6, -4), Qt::AlignLeft | Qt::AlignTop, QStringLiteral("↑ ") + QObject::tr(one.up_word));
+		if (*one.up_word) painter.drawText(rect().adjusted(6, 4, -6, -4), Qt::AlignLeft | Qt::AlignTop, QStringLiteral("↑ ") + QObject::tr(one.up_word));
 		const QPointF at(m_pad->m_at.x() * width(), (1 - m_pad->m_at.y()) * height());
 		QColor line = lit;
 		line.setAlpha(m_pad->m_on ? 200 : 70);
@@ -191,6 +195,7 @@ void snurra_touch_pad::set_target(int target) {
 
 void snurra_touch_pad::set_program(int program) {
 	if (program < 0 || program >= programs()) return;
+	if (m_on && PROGRAMS[m_program].deck_loop && program != m_program && loop_roll) loop_roll(m_target, LOOP_ROLL_OFF);
 	m_program = program;
 	if (m_choice->currentIndex() != program) m_choice->setCurrentIndex(program);
 	if (m_on) put(m_at, true);
@@ -205,9 +210,14 @@ void snurra_touch_pad::put(const QPointF &at, bool on) {
 	m_at = at;
 	m_on = on;
 	m_surface->update();
+	const program_t &one = PROGRAMS[m_program];
+	if (one.deck_loop) {
+		/* 1/32, 1/16 ... 4 beats in eight even steps across. */
+		if (loop_roll) loop_roll(m_target, on ? -5 + std::min(7, int(at.x() * 8)) : LOOP_ROLL_OFF);
+		return;
+	}
 	snurra_fx *fx = unit ? unit(m_target) : nullptr;
 	if (!fx) return;
-	const program_t &one = PROGRAMS[m_program];
 	float amount = one.amount, param = one.param, extra = 0.5f, beats = one.beats;
 	auto way = [&](axis_t axis, double value) {
 		switch (axis) {

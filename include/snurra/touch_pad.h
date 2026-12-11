@@ -33,6 +33,10 @@ public:
 	 * there is nothing there. The one put on stays by its place. */
 	void set_targets(const QStringList &names);
 	std::function<snurra_fx *(int target)> unit;
+	/* The "Loop roll" program's: the deck at `target` looping 2 to `size`
+	 * beats, -5 to 2, as slip has it; LOOP_ROLL_OFF, let go. */
+	std::function<void(int target, int size)> loop_roll;
+	static constexpr int LOOP_ROLL_OFF = -100;
 	/* A beat's seconds as heard there. */
 	std::function<double(int target)> beat_seconds;
 	int target() const { return m_target; }

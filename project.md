@@ -4547,7 +4547,13 @@ controls; each tile very compact but resizeable).
   turn taken out) and
   `a_loops_length_knob_turns_it_down_to_a_32nd_as_it_plays` (4 beats to
   1/32 and back, the deck keeping each, heard inside it; it fails with
-  the turn taken out). **A deck's report of a timed seek's place** (closed 2026-11-14): asked
+  the turn taken out). **On a finger**: the touch pad's "Loop roll"
+  program is the same knob for a phone, which has no wheel -- across it
+  1/32 to 4 beats in eight steps, the deck's own loop, slip on while it
+  rolls so that let go it plays on where the track has got to, slip as
+  it was; held, it stays; the pad's loop draws the lengths again to the
+  beat. Its "Looper" is the effect unit's roll, a sound over the deck,
+  and stays beside it. **A deck's report of a timed seek's place** (closed 2026-11-14): asked
   and not yet taken, the target was reported held; taken, the old place
   until its moment -- so for some 100 ms before a jump or a loop's way
   back the time shown read the target, the old place, then the target.
