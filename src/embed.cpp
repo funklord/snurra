@@ -2760,6 +2760,12 @@ void snurra_dj::choose_layout(const QString &which) {
 
 snurra_dj::~snurra_dj() {
 	if (d->list_stop) d->list_stop->store(true);
+	/* The lanes' readers, joined while the lanes are still here: each hands
+	 * its pieces to them from a thread of its own, and went on doing so as
+	 * QWidget's destructor deleted them -- a crash on closing the decks
+	 * while a long tune was being read (2026-12-11). */
+	for (dj_deck *deck : d->decks)
+		if (deck) deck->fine.reset();
 	/* The sockets first, while `d` is still here: QWidget's destructor
 	 * deletes the server after `d` has gone, a socket aborted then says
 	 * it disconnected, and its handler (a handover's fade_in) ran on the

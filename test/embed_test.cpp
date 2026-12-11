@@ -157,6 +157,7 @@ private slots:
 	void a_crossfade_by_hand_ends_the_track_it_faded_out();
 	void a_track_heard_is_marked_played_in_the_browser();
 	void a_file_opened_from_elsewhere_waits_beside_one_playing();
+	void decks_closed_while_a_waveform_is_read();
 	void a_list_plays_and_mixes_itself();
 	void a_tune_playing_is_the_first_of_the_list();
 	void a_tune_cued_is_put_in_tempo_once_its_beats_are_found();
@@ -3730,6 +3731,29 @@ void embed_test::a_file_opened_from_elsewhere_waits_beside_one_playing() {
 	QCOMPARE(dj.open(media), 0);
 	QTest::qWait(50);   /* the tile it replaced gone */
 	QCOMPARE(tile("snurra-deck-a")->state().source, QStringLiteral("tone:660"));
+}
+
+/*
+ * The decks closed while a deck's waveform is still being read: the
+ * reader stopped before the lanes it hands its pieces to are gone. Under
+ * ASan it crashed within these rounds before that (2026-12-11).
+ */
+void embed_test::decks_closed_while_a_waveform_is_read() {
+	QTemporaryDir dir;
+	snurra_media media;
+	media.path = dir.filePath(QStringLiteral("long.wav"));   /* ten minutes: never read whole here, so never kept */
+	{
+		QFile file(media.path);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav(48000 * 600));
+	}
+	for (int i = 0; i < 15; ++i) {
+		auto dj = std::make_unique<snurra_dj>();
+		dj->resize(900, 700);
+		dj->show();
+		QVERIFY(dj->load(0, media));
+		QTest::qWait(80 + i * 7);
+	}
 }
 
 /* Tunes of 12 s for a list, each with its beats kept at `bpm`. */

@@ -2269,6 +2269,7 @@ snurra_tile::~snurra_tile() {
 	if (m_chapters_reader.joinable()) m_chapters_reader.join();
 	hold_screen_awake(false);
 	m_peaks.reset();   /* before the deck can go: the waveform first */
+	m_player_beats.reset();
 	m_video.reset();   /* its reader, joined */
 	m_beats.reset();
 	delete m_full.data();
