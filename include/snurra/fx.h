@@ -131,8 +131,20 @@ public:
 	/* Which parts of the sound it works on, a bit each, split as the decks'
 	 * EQ is; all of them, the sound is not split at all. */
 	enum { LOW = 1, MID = 2, HIGH = 4, ALL = 7 };
-	void set_bands(unsigned bands) { m_bands.store(bands & ALL, std::memory_order_relaxed); }
-	unsigned bands() const { return m_bands.load(std::memory_order_relaxed); }
+	void set_bands(unsigned bands) {
+		for (int part = 0; part < 3; ++part) set_share(part, bands >> part & 1 ? 1.0f : 0.0f);
+	}
+	unsigned bands() const { return unsigned(share(0) > 0) * LOW | unsigned(share(1) > 0) * MID | unsigned(share(2) > 0) * HIGH; }
+	/* Or so much of each, 0 low to 2 high, as an RMX-1000's three isolate
+	 * knobs: 1 all of it worked on, 0 none, between them the one over the
+	 * other. */
+	void set_share(int part, float share) { m_shares[part].store(share < 0 ? 0 : share > 1 ? 1 : share, std::memory_order_relaxed); }
+	float share(int part) const { return m_shares[part].load(std::memory_order_relaxed); }
+	/* A scene's last knob, where it has one: how loud the noise is, how
+	 * much of a room there is. A half is as they were made. */
+	static bool has_extra(kind_t kind) { return kind == noise_up || kind == reverb_up || kind == reverb_down; }
+	void set_extra(float extra) { m_extra.store(extra < 0 ? 0 : extra > 1 ? 1 : extra, std::memory_order_relaxed); }
+	float extra() const { return m_extra.load(std::memory_order_relaxed); }
 	/* Each effect's own knob, 0 to 1 (above). */
 	void set_param(float param) { m_param.store(param < 0 ? 0 : param > 1 ? 1 : param, std::memory_order_relaxed); }
 	float param() const { return m_param.load(std::memory_order_relaxed); }
@@ -157,6 +169,8 @@ public:
 		if (on) m_holds.fetch_or(1u << sound, std::memory_order_relaxed);
 		else m_holds.fetch_and(~(1u << sound), std::memory_order_relaxed);
 	}
+	bool held(hit_t sound) const { return m_holds.load(std::memory_order_relaxed) >> sound & 1; }
+	float hold_beats() const { return m_hold_beats.load(std::memory_order_relaxed); }
 	void set_hold_beats(float beats) { m_hold_beats.store(beats < 0.0625f ? 0.0625f : beats, std::memory_order_relaxed); }
 	/*
 	 * The loop, LOOP_BEATS long: on, each hit goes into it at the nearest
@@ -267,7 +281,8 @@ private:
 	std::atomic<float> m_hold_beats{ 0.25f }, m_hit_level{ 1 }, m_hit_pitch{ 1 };
 	std::atomic<bool> m_loop{ false };
 	std::atomic<uint32_t> m_steps[HITS] = {};
-	std::atomic<unsigned> m_bands{ ALL };
+	std::atomic<float> m_shares[3] = { { 1 }, { 1 }, { 1 } };
+	std::atomic<float> m_extra{ 0.5f };
 	/* The beats gone by, whole ones too -- the grid's phase says only
 	 * where in one it is -- which the loop's four are counted on. */
 	double m_beats_gone = 0;
@@ -303,7 +318,8 @@ struct snurra_fx_settings {
 	float amount = 0.5f;
 	float beats = 1;
 	float param = 0.5f;
-	unsigned bands = snurra_fx::ALL;
+	float shares[3] = { 1, 1, 1 };
+	float extra = 0.5f;
 	bool heard() const { return on && kind != snurra_fx::none; }
 };
 

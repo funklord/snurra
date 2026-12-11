@@ -49,7 +49,8 @@ snurra_fx_settings snurra_fx::settings() const {
 	now.amount = amount();
 	now.beats = beats();
 	now.param = param();
-	now.bands = bands();
+	for (int part = 0; part < 3; ++part) now.shares[part] = share(part);
+	now.extra = extra();
 	return now;
 }
 
@@ -58,7 +59,8 @@ void snurra_fx::set(const snurra_fx_settings &asked) {
 	set_amount(asked.amount);
 	set_beats(asked.beats);
 	set_param(asked.param);
-	set_bands(asked.bands);
+	for (int part = 0; part < 3; ++part) set_share(part, asked.shares[part]);
+	set_extra(asked.extra);
 	set_on(asked.on);
 }
 
@@ -325,16 +327,16 @@ void snurra_fx::process(float *io, int frames, double beat_frames, double phase)
 	/* The beats gone by, put on the grid's phase where there is one: the
 	 * nearest whole number of them to what was counted. */
 	const double from = phase >= 0 ? phase - std::floor(phase) + std::round(m_beats_gone - (phase - std::floor(phase))) : m_beats_gone;
-	const unsigned bands = m_bands.load(std::memory_order_relaxed);
+	const float shares[3] = { share(0), share(1), share(2) };
 	split_t &split = *m_split;
-	const bool wanted = bands != ALL && (m_on.load(std::memory_order_acquire) || m_wet > 0);
+	const bool wanted = (shares[0] < 1 || shares[1] < 1 || shares[2] < 1) && (m_on.load(std::memory_order_acquire) || m_wet > 0);
 	if (!wanted && split.in <= 0) {
 		work(io, frames, beat_frames, phase);
 	} else {
 		if (split.in <= 0) {
 			split.ours.rest();
 			split.others.rest();
-			for (int band = 0; band < 3; ++band) split.gain[band] = bands >> band & 1 ? 1.0f : 0.0f;
+			for (int band = 0; band < 3; ++band) split.gain[band] = shares[band];
 		}
 		const float glide = 100.0f / float(m_rate);
 		for (int done = 0; done < frames; done += split_t::FRAMES) {
@@ -342,8 +344,7 @@ void snurra_fx::process(float *io, int frames, double beat_frames, double phase)
 			float *at = io + 2 * done;
 			for (int i = 0; i < n; ++i) {
 				for (int band = 0; band < 3; ++band) {
-					const float target = bands >> band & 1 ? 1.0f : 0.0f;
-					split.gain[band] += std::clamp(target - split.gain[band], -glide, glide);
+					split.gain[band] += std::clamp(shares[band] - split.gain[band], -glide, glide);
 					split.rest[band] = 1 - split.gain[band];
 				}
 				split.in = std::clamp(split.in + (wanted ? glide : -glide), 0.0f, 1.0f);
@@ -414,6 +415,7 @@ void snurra_fx::work(float *io, int frames, double beat_frames, double phase) {
 	const float amount = m_amount.load(std::memory_order_relaxed);
 	const float beats = m_beats.load(std::memory_order_relaxed);
 	const float param = m_param.load(std::memory_order_relaxed);
+	const float more = m_extra.load(std::memory_order_relaxed);
 	const double beat = beat_frames > 1 ? beat_frames : m_rate * 0.5;   /* 120 BPM where none is known */
 	const double period = std::max(1.0, double(beats) * beat);
 	const float glide = 100.0f / float(m_rate);   /* 10 ms the whole way */
@@ -440,6 +442,21 @@ void snurra_fx::work(float *io, int frames, double beat_frames, double phase) {
 			m_slice_from = double(m_written) - back;
 			m_slice_length = std::min(period, double(delay_size));
 		}
+	}
+	/* A roll's length changed while it is held, the finger slid along its
+	 * pads: from the same beginning, the longer one's end taken from what
+	 * has been played since -- or, held past what is kept, begun again. */
+	const double asked_length = std::min(period, double(delay_size));
+	if (on_now && m_was_on && m_now == roll && m_slice_length > 0 && std::abs(asked_length - m_slice_length) > 1) {
+		if (asked_length > m_slice_length) {
+			if (double(m_written) - m_slice_from > double(size - 2)) m_slice_from = double(m_written);
+			const int64_t first = int64_t(std::llround(m_slice_from));
+			const int64_t have = std::min<int64_t>(m_written - first, int64_t(asked_length));
+			for (int64_t i = 0; i < have; ++i)
+				for (int side = 0; side < 2; ++side)
+					m_delay[size_t(i % delay_size) * 2 + size_t(side)] = m_input[size_t((first + i) % size) * 2 + size_t(side)];
+		}
+		m_slice_length = asked_length;
 	}
 	m_was_on = on_now;
 	if (!on_now && m_wet == 0) {
@@ -787,7 +804,7 @@ void snurra_fx::work(float *io, int frames, double beat_frames, double phase) {
 				const double v3 = white() - m_svf[0][1], v1 = a1 * m_svf[0][0] + a2 * v3, v2 = m_svf[0][1] + a2 * m_svf[0][0] + a3 * v3;
 				m_svf[0][0] = 2 * v1 - m_svf[0][0];
 				m_svf[0][1] = 2 * v2 - m_svf[0][1];
-				for (int side = 0; side < 2; ++side) made[side] = in[side] + float(0.5 * std::min(1.0, 2 * x) * shake * k * v1);
+				for (int side = 0; side < 2; ++side) made[side] = in[side] + float(double(more) * std::min(1.0, 2 * x) * shake * k * v1);
 				break;
 			}
 			const bool in_room = m_now == reverb_up || m_now == reverb_down;
@@ -835,7 +852,7 @@ void snurra_fx::work(float *io, int frames, double beat_frames, double phase) {
 				room(into, float(0.75 + 0.22 * x * (0.4 + 0.6 * double(m_feed))), tail);
 				for (int side = 0; side < 2; ++side) {
 					made[side] = went[side] * float(1 - 0.6 * x);
-					tail[side] *= float(0.3 + 0.8 * x);
+					tail[side] *= float(0.3 + 0.8 * x) * 2 * more;
 				}
 				break;
 			}

@@ -11,6 +11,7 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMenu>
+#include <QMouseEvent>
 #include <QSettings>
 #include <QStandardItemModel>
 #include <QTimer>
@@ -151,7 +152,13 @@ snurra_fx_panel::snurra_fx_panel(QWidget *parent, const QString &title) : QWidge
 	m_param->setRange(0, 100);
 	m_param->setValue(50);
 	m_param->set_home(50);
-	for (snurra_knob *knob : { m_amount, m_param }) knob->setFixedSize(line * 2, line * 2);
+	m_extra = new snurra_knob(this);
+	m_extra->setAccessibleName(tr("Effect last knob"));
+	m_extra->setToolTip(tr("This scene's last knob: how loud its noise is, or how much of its room there is"));
+	m_extra->setRange(0, 100);
+	m_extra->setValue(50);
+	m_extra->set_home(50);
+	for (snurra_knob *knob : { m_amount, m_param, m_extra }) knob->setFixedSize(line * 2, line * 2);
 	m_beats = new snurra_choice(this);
 	m_beats->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
 	m_beats->setMinimumContentsLength(3);
@@ -164,7 +171,7 @@ snurra_fx_panel::snurra_fx_panel(QWidget *parent, const QString &title) : QWidge
 	m_open->setAccessibleName(tr("Effect pads"));
 	m_open->setToolTip(tr("The pads shown or folded away: rolls, reverse, gate, brake, backspin, echo out and drums"));
 	m_open->setCheckable(true);
-	m_unit_row = { m_on, m_kind, m_amount, m_param, m_beats, m_open };
+	m_unit_row = { m_on, m_kind, m_amount, m_param, m_extra, m_beats, m_open };
 	m_pads = new QWidget(this);
 	m_pads->setMinimumWidth(1);
 	show_pads(QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(PADS_KEY, false).toBool());
@@ -194,7 +201,9 @@ snurra_fx_panel::snurra_fx_panel(QWidget *parent, const QString &title) : QWidge
 		const QString fraction = one.first;
 		const float beats = one.second;
 		QToolButton *roll = pad(fraction, tr("Roll %1").arg(fraction),
-		                        tr("Held, the last %1 of a beat again and again; the track plays on underneath").arg(fraction));
+		                        tr("Held, the last %1 of a beat again and again, the track playing on underneath; slid along the pads, shorter or longer").arg(fraction));
+		m_rolls << roll;
+		roll->installEventFilter(this);
 		connect(roll, &QToolButton::pressed, this, [this, beats] { hold(snurra_fx::roll, beats, true); });
 		connect(roll, &QToolButton::released, this, [this, beats] { hold(snurra_fx::roll, beats, false); });
 	}
@@ -218,15 +227,14 @@ snurra_fx_panel::snurra_fx_panel(QWidget *parent, const QString &title) : QWidge
 	m_band_row << band_word;
 	const QString parts[3][2] = { { tr("low"), tr("Effects on the lows") }, { tr("mid"), tr("Effects on the mids") }, { tr("high"), tr("Effects on the highs") } };
 	for (int part = 0; part < 3; ++part) {
-		QToolButton *one = new QToolButton(m_pads);
-		one->setText(parts[part][0]);
+		snurra_knob *one = new snurra_knob(m_pads);
 		one->setAccessibleName(parts[part][1]);
-		one->setToolTip(tr("%1: off, that part of the sound goes by as it is").arg(parts[part][1]));
-		one->setCheckable(true);
-		one->setChecked(true);
-		one->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
-		one->setMinimumWidth(1);
-		connect(one, &QToolButton::toggled, this, &snurra_fx_panel::apply);
+		one->setToolTip(tr("%1: how much of that part of the sound is worked on; none, it goes by as it is").arg(parts[part][1]));
+		one->setRange(0, 100);
+		one->setValue(100);
+		one->set_home(100);
+		one->set_caption(parts[part][0]);
+		connect(one, &QDial::valueChanged, this, &snurra_fx_panel::apply);
 		m_bands[part] = one;
 		m_band_row << one;
 	}
@@ -264,6 +272,7 @@ snurra_fx_panel::snurra_fx_panel(QWidget *parent, const QString &title) : QWidge
 		connect(drum, &QToolButton::released, this, [this, sound] {
 			if (m_unit && m_made && m_made()) m_unit(1).hold_hit(sound, false);
 		});
+		drum->installEventFilter(this);
 		m_drum_pads[sound] = drum;
 		m_drum_row << drum;
 	}
@@ -358,6 +367,14 @@ snurra_fx_panel::snurra_fx_panel(QWidget *parent, const QString &title) : QWidge
 	connect(m_on, &QToolButton::toggled, this, &snurra_fx_panel::apply);
 	connect(m_amount, &QDial::valueChanged, this, &snurra_fx_panel::apply);
 	connect(m_param, &QDial::valueChanged, this, &snurra_fx_panel::apply);
+	connect(m_extra, &QDial::valueChanged, this, &snurra_fx_panel::apply);
+	auto show_extra = [this] {
+		const snurra_fx::kind_t kind = snurra_fx::kind_t(m_kind->currentData().toInt());
+		m_extra->set_caption(kind == snurra_fx::noise_up ? tr("noise") : tr("room"));
+		m_extra->setVisible(snurra_fx::has_extra(kind));
+	};
+	connect(m_kind, &QComboBox::currentIndexChanged, this, show_extra);
+	show_extra();
 	connect(m_beats, &QComboBox::currentIndexChanged, this, &snurra_fx_panel::apply);
 }
 
@@ -377,7 +394,7 @@ void snurra_fx_panel::arrange() {
 	};
 	if (m_touch && !m_wide) {
 		row_of({ m_on, m_kind }, m_kind);
-		row_of({ m_amount, m_param, m_beats }, m_beats);
+		row_of({ m_amount, m_param, m_extra, m_beats }, m_beats);
 	} else {
 		row_of(m_unit_row, m_kind);
 	}
@@ -398,7 +415,8 @@ void snurra_fx_panel::arrange() {
 		const int across = line == m_band_row ? 3 : m_wide ? 10 : 5;
 		QGridLayout *grid = new QGridLayout;
 		grid->setSpacing(2);
-		for (int i = 1; i < line.size(); ++i) grid->addWidget(line[i], (i - 1) / across, (i - 1) % across);
+		for (int i = 1; i < line.size(); ++i)
+			grid->addWidget(line[i], (i - 1) / across, (i - 1) % across, line == m_band_row ? Qt::AlignHCenter : Qt::Alignment());
 		for (int i = 0; i < across; ++i) grid->setColumnStretch(i, 1);
 		pads->addLayout(grid, row++, 0);
 	}
@@ -447,7 +465,7 @@ void snurra_fx_panel::arrange() {
 	m_param->set_caption(m_touch ? tr("tone") : QString());
 	m_drum_level->set_caption(m_touch ? tr("vol") : QString());
 	m_drum_pitch->set_caption(m_touch ? tr("pitch") : QString());
-	for (snurra_knob *one : { m_amount, m_param, m_drum_level, m_drum_pitch }) one->setFixedSize(knob, knob);
+	for (snurra_knob *one : { m_amount, m_param, m_extra, m_drum_level, m_drum_pitch, m_bands[0], m_bands[1], m_bands[2] }) one->setFixedSize(knob, knob);
 	for (const QList<QWidget *> &line : { m_roll_row, m_band_row, m_drum_row })
 		if (!line.isEmpty()) line.first()->setVisible(!m_touch);
 	m_open->setVisible(!m_touch);
@@ -564,11 +582,75 @@ void snurra_fx_panel::apply() {
 	fx.set_amount(float(m_amount->value()) / 100.0f);
 	fx.set_param(float(m_param->value()) / 100.0f);
 	fx.set_beats(m_beats->currentData().toFloat());
-	unsigned bands = 0;
-	for (int part = 0; part < 3; ++part) bands |= m_bands[part]->isChecked() ? 1u << part : 0u;
-	fx.set_bands(bands);
-	m_unit(1).set_bands(bands);
+	fx.set_extra(float(m_extra->value()) / 100.0f);
+	for (int part = 0; part < 3; ++part) {
+		const float share = float(m_bands[part]->value()) / 100.0f;
+		fx.set_share(part, share);
+		m_unit(1).set_share(part, share);
+	}
 	fx.set_on(m_on->isChecked());
+}
+
+/*
+ * An RMX-1000's X-pad is a strip: a finger on it repeats, and slides along
+ * it to a shorter or a longer step. Here the pads are the strip. A roll
+ * held is slid over the others, which light as it comes to them; a drum
+ * held is slid to either side, right for shorter, from the step chosen,
+ * which is the one again once it is let go.
+ */
+bool snurra_fx_panel::eventFilter(QObject *watched, QEvent *event) {
+	QToolButton *pad = qobject_cast<QToolButton *>(watched);
+	if (!pad || !m_unit) return QWidget::eventFilter(watched, event);
+	const bool roll = m_rolls.contains(pad);
+	const QMouseEvent *mouse = static_cast<QMouseEvent *>(event);
+	if (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonDblClick) {
+		if (mouse->button() != Qt::LeftButton || m_slid || (!roll && m_drum_mute->isChecked())) return QWidget::eventFilter(watched, event);
+		m_slid = pad;
+		m_slid_from = mouse->position().x();
+		m_slid_to = -1;
+	} else if (event->type() == QEvent::MouseMove && pad == m_slid && (mouse->buttons() & Qt::LeftButton)) {
+		if (roll) {
+			/* The one it is over, or the end one past an end. */
+			int over = 0;
+			double nearest = 1e9;
+			for (int i = 0; i < m_rolls.size(); ++i) {
+				const double middle = m_rolls[i]->mapTo(m_pads, m_rolls[i]->rect().center()).x();
+				const double away = std::abs(pad->mapTo(m_pads, mouse->position()).x() - middle);
+				if (away < nearest) nearest = away, over = i;
+			}
+			if (over != (m_slid_to < 0 ? int(m_rolls.indexOf(pad)) : m_slid_to)) {
+				m_slid_to = over;
+				for (QToolButton *one : m_rolls) one->setDown(one == m_rolls[over]);
+				hold(snurra_fx::roll, ROLLS[over].second, true);
+			}
+			return true;   /* the pad itself is not left */
+		}
+		const double step = std::max(16.0, pad->width() * 0.6);
+		const int steps = int(std::trunc((mouse->position().x() - m_slid_from) / step));
+		const int to = std::clamp(m_drum_rate->currentIndex() + steps, 0, m_drum_rate->count() - 1);
+		if (to != (m_slid_to < 0 ? m_drum_rate->currentIndex() : m_slid_to)) {
+			m_slid_to = to;
+			const float every = m_drum_rate->itemData(to).toFloat();
+			for (int sound = 0; sound < snurra_fx::HITS; ++sound) {
+				if (m_drum_pads[sound] != pad) continue;
+				if (every > 0) m_unit(1).set_hold_beats(every);
+				m_unit(1).hold_hit(snurra_fx::hit_t(sound), every > 0);
+			}
+		}
+		return true;
+	} else if (event->type() == QEvent::MouseButtonRelease && pad == m_slid && mouse->button() == Qt::LeftButton) {
+		const bool slid = m_slid_to >= 0;
+		m_slid = nullptr;
+		m_slid_to = -1;
+		if (slid) {
+			for (QToolButton *one : m_rolls) one->setDown(false);
+			pad->setDown(false);
+			emit pad->released();   /* whatever it holds, let go as ever */
+			if (!roll) apply_drums();
+			return true;
+		}
+	}
+	return QWidget::eventFilter(watched, event);
 }
 
 void snurra_fx_panel::hold(snurra_fx::kind_t kind, float beats, bool on) {

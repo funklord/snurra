@@ -78,7 +78,15 @@ private:
 	QWidget *m_pads;
 	QWidget *m_drums;
 	bool m_lent = false;
-	QToolButton *m_bands[3] = {};
+	snurra_knob *m_bands[3] = {};
+	snurra_knob *m_extra = nullptr;        /* a scene's last, shown where it has one */
+	QList<QToolButton *> m_rolls;          /* shortest first */
+	/* A finger slid along the pads it holds: which, from where, and where
+	 * along them it is. */
+	QToolButton *m_slid = nullptr;
+	double m_slid_from = 0;
+	int m_slid_to = -1;
+	bool eventFilter(QObject *watched, QEvent *event) override;
 	QToolButton *m_drum_pads[snurra_fx::HITS] = {};
 	snurra_choice *m_drum_rate;
 	QToolButton *m_drum_loop;

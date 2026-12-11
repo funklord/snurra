@@ -2540,18 +2540,25 @@ and the lists of the DJM mixers, Traktor and Mixxx:
   one large knob, the amount, takes the sound from untouched, sample for
   sample, to the scene whole; the beats are its echo's, the second knob
   what the manual gives it. Turned off, the sound is itself at once and
-  the echo dies away. Its sub parameter of the noise's volume and the one
-  for the reverb's degree have no knob of their own.
-- **Its isolate section**: "low", "mid" and "high" say which parts of the
-  sound the effects work on, the chosen one and the pads', split as the
-  decks' EQ is -- a gate or a roll of the highs over the bass left whole,
-  a DJM-900NXS2's "FX frequency" -- and with all three on nothing is
-  split.
+  the echo dies away. The two
+  scenes with a third knob there, the noise's volume and the reverbs'
+  degree, show one while they are chosen (2026-12-11).
+- **Its isolate section**: three knobs, low, mid and high, say how much
+  of each part of the sound the effects work on, the chosen one and the
+  pads' (they were on or off for a day; 2026-12-11), split as the decks'
+  EQ is -- a gate or a roll of the highs over the bass left whole, a
+  DJM-900NXS2's "FX frequency" -- and with all three full nothing is
+  split. The RMX's five isolate functions are kinds here, each taking the
+  same three knobs, where it gives them a button each.
 - **Its X-pad**: a drum pad held strikes at each step chosen, and a loop
   of four beats takes what is struck, at the nearest eighth of a beat,
   each pass over the last; "mute" makes a pad silence its sound in it;
   off, it is gone, as the RMX's overdub. It goes round on as the deck
   takes its next track. The drums have a level and a pitch.
+  **It is a strip there**, a finger sliding along it to another repeat:
+  so here a roll held slides over the other roll pads, going round from
+  where it began, and a drum held slides to either side of its step
+  (2026-12-11, `a_held_roll_is_slid_to_another_length`).
   Any pad plays a file of one's own instead, as the X-pad does from its
   card ("sounds", `snurra_drum_sounds`): its first ten seconds, on every
   deck, remembered as `drums/kick` and so on, with snurra's own keeping

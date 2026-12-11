@@ -161,6 +161,8 @@ private slots:
 	void an_effect_works_on_the_part_of_the_sound_it_is_asked_for();
 	void drums_repeat_while_held_and_go_round_in_a_loop();
 	void a_drum_pad_plays_a_sound_of_ones_own();
+	void a_held_roll_is_slid_to_another_length();
+	void a_scenes_last_knob_is_its_noise_and_its_room();
 	void a_waveform_closed_while_reading_stops_at_once();
 	void a_waveform_from_bytes_fills_as_far_as_they_are_here();
 
@@ -1811,8 +1813,87 @@ void deck_test::an_effect_works_on_the_part_of_the_sound_it_is_asked_for() {
 		own = std::max(own, std::abs(double(in[size_t(2 * i + 2)]) - in[size_t(2 * i)]));
 	}
 	QVERIFY2(step < own * 1.15, qPrintable(QStringLiteral("a step of %1, the sound's own %2").arg(step).arg(own)));
+	/* Half of the highs given it: half of them cut, the bass as it was. */
+	fx.set_share(2, 0.5f);
+	fx.set_on(true);
+	const std::vector<float> halved = run(fx, 2 * R);
+	const double half = part(halved, 9000, R + 15000, R + 21000);
+	QVERIFY2(std::abs(half - 0.15) < 0.015, qPrintable(QString::number(half)));
+	fx.set_share(2, 1);
 	/* A setting a render takes too. */
-	QCOMPARE(fx.settings().bands, unsigned(snurra_fx::HIGH));
+	QCOMPARE(fx.settings().shares[0], 0.0f);
+	QCOMPARE(fx.settings().shares[2], 1.0f);
+}
+
+/*
+ * A roll of a quarter held, slid to an eighth, then to a half beat: each
+ * goes round from where the first began, the longer one's later part what
+ * had been played meanwhile.
+ */
+void deck_test::a_held_roll_is_slid_to_another_length() {
+	constexpr int R = 48000, BEAT = 24000, PIECE = 240;
+	snurra_fx fx(R);
+	fx.set_kind(snurra_fx::roll);
+	fx.set_amount(1);
+	fx.set_beats(0.25f);
+	int at = 0;
+	auto run = [&](int frames) {
+		std::vector<float> out;
+		for (const int until = at + frames; at < until; at += PIECE) {
+			std::vector<float> io(PIECE * 2);
+			for (int i = 0; i < PIECE * 2; ++i) io[size_t(i)] = float(at + i / 2) / 1e6f;   /* each frame its own number */
+			fx.process(io.data(), PIECE, BEAT, double(at) / BEAT);
+			out.insert(out.end(), io.begin(), io.end());
+		}
+		return out;
+	};
+	auto goes_round = [&](const std::vector<float> &out, int first, int length) {
+		/* Past the glide in: which frame each is, and that they go round. */
+		for (int i = 1000; i < int(out.size() / 2); ++i) {
+			const int frame = int(std::lround(double(out[size_t(2 * i)]) * 1e6));
+			const int want = first + (at - int(out.size() / 2) + i - first) % length;
+			if (std::abs(frame - want) > 1) {
+				qWarning("at %d frame %d, not %d", i, frame, want);
+				return false;
+			}
+		}
+		return true;
+	};
+	run(BEAT);
+	fx.set_on(true);
+	QVERIFY(goes_round(run(BEAT * 2), BEAT, BEAT / 4));
+	fx.set_beats(0.125f);
+	QVERIFY(goes_round(run(BEAT), BEAT, BEAT / 8));
+	fx.set_beats(0.5f);
+	QVERIFY(goes_round(run(BEAT * 2), BEAT, BEAT / 2));
+}
+
+void deck_test::a_scenes_last_knob_is_its_noise_and_its_room() {
+	constexpr int R = 48000, PIECE = 480;
+	auto loud = [](snurra_fx::kind_t kind, float extra) {
+		snurra_fx fx(R);
+		fx.set_kind(kind);
+		fx.set_amount(1);
+		fx.set_extra(extra);
+		fx.set_on(true);
+		double power = 0;
+		for (int at = 0; at < R * 2; at += PIECE) {
+			std::vector<float> io(PIECE * 2);
+			/* A click a half second, for the room; the noise needs none. */
+			if (kind != snurra_fx::noise_up && at % (R / 2) == 0) io[0] = io[1] = 0.9f;
+			fx.process(io.data(), PIECE, R / 2, -1);
+			if (at < R || at % (R / 2) < PIECE * 2) continue;
+			for (float one : io) power += double(one) * one;
+		}
+		return std::sqrt(power);
+	};
+	for (const snurra_fx::kind_t kind : { snurra_fx::noise_up, snurra_fx::reverb_up, snurra_fx::reverb_down }) {
+		const double none = loud(kind, 0), made = loud(kind, 0.5f), all = loud(kind, 1);
+		QVERIFY2(made > 0.01 && none < made * 0.2 && std::abs(all / made - 2) < 0.25,
+		         qPrintable(QStringLiteral("%1: %2 %3 %4").arg(QLatin1String(snurra_fx::word(kind))).arg(none).arg(made).arg(all)));
+		QVERIFY(snurra_fx::has_extra(kind));
+	}
+	QVERIFY(!snurra_fx::has_extra(snurra_fx::echo));
 }
 
 /*

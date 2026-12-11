@@ -81,7 +81,7 @@ QString effect_control(const QString &said) {
 		{ QStringLiteral("Effects on the lows"), QStringLiteral("fx_low") },   { QStringLiteral("Effects on the mids"), QStringLiteral("fx_mid") },
 		{ QStringLiteral("Effects on the highs"), QStringLiteral("fx_high") }, { QStringLiteral("Drum loop"), QStringLiteral("drum_loop") },
 		{ QStringLiteral("Drum mute"), QStringLiteral("drum_mute") },          { QStringLiteral("Drum level"), QStringLiteral("drum_level") },
-		{ QStringLiteral("Drum pitch"), QStringLiteral("drum_pitch") },
+		{ QStringLiteral("Drum pitch"), QStringLiteral("drum_pitch") },        { QStringLiteral("Effect last knob"), QStringLiteral("fx_extra") },
 	};
 	if (said.startsWith(QLatin1String("Roll "))) return QStringLiteral("roll_") + said.mid(5).replace(QLatin1Char('/'), QLatin1Char('_'));
 	return NAMES.value(said);
@@ -679,7 +679,7 @@ public:
 	snurra_controller *controller = nullptr;
 	void name_controls(int deck);
 	void name_effects(snurra_fx_panel *panel, const QString &slot);
-	bool apply_effect(snurra_fx_panel *panel, const QString &what, bool off, bool relative, double at, int step);
+	bool apply_effect(snurra_fx_panel *panel, const QString &what, bool off, bool relative, double at, int step, bool key);
 	/* The master's effects: open with the MASTER section, where the
 	 * layout has a place for them. */
 	snurra_fx_panel *master_fx = nullptr;
@@ -2787,16 +2787,21 @@ double snurra_dj_private::light_value(const QString &control) const {
 /*
  * `what`, an effect panel's control by its name, through that control
  * itself, so the screen shows what the controller did: the on button
- * toggled, a knob put at its place or stepped, a pad held for as long as
+ * toggled, a knob put at its place, stepped, or by a key taken out and in, a pad held for as long as
  * its key is, a release effect or a drum on the press. False for another
  * name.
  */
-bool snurra_dj_private::apply_effect(snurra_fx_panel *panel, const QString &what, bool off, bool relative, double at, int step) {
+bool snurra_dj_private::apply_effect(snurra_fx_panel *panel, const QString &what, bool off, bool relative, double at, int step, bool key) {
 	QWidget *found = nullptr;
 	for (QWidget *one : panel->findChildren<QWidget *>() + panel->drums()->findChildren<QWidget *>())
 		if (!what.isEmpty() && effect_control(one->accessibleName()) == what) found = one;
 	if (!found) return false;
-	if (QDial *knob = qobject_cast<QDial *>(found)) {
+	if (snurra_knob *knob = qobject_cast<snurra_knob *>(found)) {
+		/* A key learned on a knob: none of it, and back to where it rests. */
+		if (key) {
+			if (!off) knob->setValue(knob->value() > knob->minimum() ? knob->minimum() : knob->home());
+			return true;
+		}
 		knob->setValue(relative ? knob->value() + step : knob->minimum() + int(std::lround(at * (knob->maximum() - knob->minimum()))));
 		return true;
 	}
@@ -2859,7 +2864,7 @@ void snurra_dj_private::apply(const QString &control, snurra_control_kind kind, 
 		return;
 	}
 	if (control.startsWith(QLatin1String("master_"))) {
-		if (master_fx) apply_effect(master_fx, control.mid(7), off, relative, at, step);
+		if (master_fx) apply_effect(master_fx, control.mid(7), off, relative, at, step, kind == snurra_control_kind::button);
 		return;
 	}
 	if (control == QLatin1String("record")) {
@@ -2900,7 +2905,7 @@ void snurra_dj_private::apply(const QString &control, snurra_control_kind kind, 
 		else tile->hot_cue(index);
 		return;
 	}
-	if (apply_effect(decks[deck]->effects, what, off, relative, at, step)) return;
+	if (apply_effect(decks[deck]->effects, what, off, relative, at, step, kind == snurra_control_kind::button)) return;
 	if (what == QLatin1String("filter")) {
 		/* Its middle caught: a knob a step either side of centre is none. */
 		const double from = relative ? double(tile->filter()) + step * 0.02 : std::abs(at - 0.5) < 1.0 / 127 ? 0.0 : at * 2 - 1;

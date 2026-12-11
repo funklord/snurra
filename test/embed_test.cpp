@@ -2792,12 +2792,54 @@ void embed_test::a_decks_drums_and_parts_are_on_its_panel() {
 	panel->set_touch(false);
 	named(QStringLiteral("Effect on"))->click();
 	QCOMPARE(deck()->fx(0).bands(), unsigned(snurra_fx::ALL));
-	named(QStringLiteral("Effects on the lows"))->click();
+	auto knob = [panel](const QString &said) -> QDial * {
+		for (QDial *one : panel->findChildren<QDial *>())
+			if (one->accessibleName() == said) return one;
+		return nullptr;
+	};
+	knob(QStringLiteral("Effects on the highs"))->setValue(40);
+	QCOMPARE(deck()->fx(0).share(2), 0.4f);
+	knob(QStringLiteral("Effects on the highs"))->setValue(100);
+	knob(QStringLiteral("Effects on the lows"))->setValue(0);
+	/* A scene's last knob, there for those that have one. */
+	QVERIFY(knob(QStringLiteral("Effect last knob"))->isHidden());
+	kind->setCurrentIndex(kind->findData(int(snurra_fx::noise_up)));
+	QVERIFY(!knob(QStringLiteral("Effect last knob"))->isHidden());
+	knob(QStringLiteral("Effect last knob"))->setValue(90);
+	QCOMPARE(deck()->fx(0).extra(), 0.9f);
 	QCOMPARE(deck()->fx(0).bands(), unsigned(snurra_fx::MID | snurra_fx::HIGH));
 	QToolButton *roll = named(QStringLiteral("Roll 1/4"));
 	emit roll->pressed();
 	QCOMPARE(deck()->fx(1).bands(), unsigned(snurra_fx::MID | snurra_fx::HIGH));
 	emit roll->released();
+	/* Slid along the pads while held: the length under the finger, the
+	 * hold its own until it is let go. */
+	panel->show_pads(true);
+	QTest::qWait(50);
+	QToolButton *shorter = named(QStringLiteral("Roll 1/16"));
+	const QPoint middle = roll->rect().center();
+	QTest::mousePress(roll, Qt::LeftButton, Qt::NoModifier, middle);
+	QVERIFY(deck()->fx(1).on());
+	QCOMPARE(deck()->fx(1).beats(), 0.25f);
+	QTest::mouseMove(roll, roll->mapFrom(panel, shorter->mapTo(panel, shorter->rect().center())));
+	QCOMPARE(deck()->fx(1).beats(), 0.0625f);
+	QVERIFY(deck()->fx(1).on() && shorter->isDown() && !roll->isDown());
+	QTest::mouseRelease(roll, Qt::LeftButton, Qt::NoModifier, QPoint(-200, 5));
+	QVERIFY(!deck()->fx(1).on() && !shorter->isDown() && !roll->isDown());
+	/* A drum pad struck once, then slid: again and again, the shorter
+	 * the further right, and let go. */
+	QToolButton *hat = named(QStringLiteral("Hat"));
+	QTest::mousePress(hat, Qt::LeftButton, Qt::NoModifier, QPoint(4, 8));
+	QVERIFY(!deck()->fx(1).held(snurra_fx::hat));
+	const int step = int(std::ceil(std::max(16.0, hat->width() * 0.6)));
+	QTest::mouseMove(hat, QPoint(4 + 2 * step, 8));
+	QVERIFY(deck()->fx(1).held(snurra_fx::hat));
+	QCOMPARE(deck()->fx(1).hold_beats(), 0.5f);
+	QTest::mouseMove(hat, QPoint(4 + 9 * step, 8));
+	QCOMPARE(deck()->fx(1).hold_beats(), 0.0625f);
+	QTest::mouseRelease(hat, Qt::LeftButton, Qt::NoModifier, QPoint(4 + 9 * step, 8));
+	QVERIFY(!deck()->fx(1).held(snurra_fx::hat) && !hat->isDown());
+	panel->show_pads(false);
 
 	named(QStringLiteral("Drum loop"))->click();
 	QVERIFY(deck()->fx(1).loop());
