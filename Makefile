@@ -260,6 +260,9 @@ deb: version-check
 	@test -n "$(DEB_DIR)" || { echo "deb: DEB_DIR is empty, refusing" >&2; exit 1; }
 	rm -f debian/debhelper-build-stamp
 	rm -rf debian/.debhelper
+	@# The last build's list of what it made: dpkg-genchanges reads it and
+	@# stops at a package of another version still named there.
+	rm -f debian/files
 	DEB_BUILD_DIR=$(DEB_BUILD_DIR) dpkg-buildpackage -b -us -uc -nc
 	@mkdir -p $(DEB_DIR)
 	@for f in $(DEB_FILES); do [ -e "$$f" ] && mv -f "$$f" $(DEB_DIR)/ || true; done
@@ -272,6 +275,17 @@ deb: version-check
 	else \
 		echo "deb: lintian is not installed, so the package was NOT checked"; \
 	fi
+	@# The program packaged says the version the package is named by: a
+	@# version given to a build that never saw it move says the old one.
+	@# Unpacked into the package build's own tree, by name (deb-clean's
+	@# guard on DEB_BUILD_DIR).
+	@case "$(DEB_BUILD_DIR)" in ""|/*|*..*) echo "deb: unsafe DEB_BUILD_DIR '$(DEB_BUILD_DIR)'" >&2; exit 1;; esac
+	rm -rf $(DEB_BUILD_DIR)/unpacked
+	dpkg-deb -x $(DEB_DIR)/snurra_$(VERSION)_*.deb $(DEB_BUILD_DIR)/unpacked
+	@said=$$(QT_QPA_PLATFORM=offscreen timeout 20 $(DEB_BUILD_DIR)/unpacked/usr/bin/snurra --version | sed -n '1s/^snurra //p'); \
+	if [ "$$said" != "$(VERSION)" ]; then echo "deb: the packaged snurra says '$$said', not $(VERSION)" >&2; exit 1; fi; \
+	echo "deb: the packaged snurra says $(VERSION)"
+	rm -rf $(DEB_BUILD_DIR)/unpacked
 
 # The package build's tree, by name, and nothing else: what a bare
 # dpkg-buildpackage cleans with (debian/rules), never the plain build.
