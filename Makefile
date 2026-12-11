@@ -368,7 +368,9 @@ $(ANDROID_BUILD_DIR)/ffmpeg-include/.copied: $(FFMPEG_KIT_LIB)
 # changes: then the build's objects and staged libraries are cleared, as
 # a kit updated in place carries dates older than what was built from the
 # last one.
-$(ANDROID_BUILD_DIR)/Makefile: snurra.pro snurra.pri app/fuzznet.pri | $(FUZZNET_PROBE) $(QTKIT_PROBE)
+# VERSION too: qmake is given it, and a build directory made before it
+# moved would otherwise go on calling itself by the old one.
+$(ANDROID_BUILD_DIR)/Makefile: snurra.pro snurra.pri app/fuzznet.pri VERSION | $(FUZZNET_PROBE) $(QTKIT_PROBE)
 $(ANDROID_BUILD_DIR)/Makefile: $(ANDROID_BUILD_DIR)/ffmpeg-include/.copied $(ANDROID_KIT_SOURCE) \
                               $(ANDROID_BUILD_DIR)/includes.list | android-check
 	mkdir -p $(ANDROID_BUILD_DIR)

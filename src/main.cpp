@@ -4,6 +4,11 @@
 #include <cstdio>
 #include <random>
 
+/* qmake's build writes the version here (snurra.pro); snurra.mk's gives
+ * it on the command line. */
+#if __has_include("version_stamp.h")
+#include "version_stamp.h"
+#endif
 #ifndef SNURRA_VERSION_TEXT
 #define SNURRA_VERSION_TEXT "unknown"   /* built without VERSION's word */
 #endif

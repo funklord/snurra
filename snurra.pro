@@ -23,8 +23,18 @@ SOURCES += src/main.cpp
 # The window's icon, compiled in for a snurra not installed (main.cpp).
 RESOURCES += packaging/icon.qrc
 # The version, from VERSION, the one place it lives: what --version says.
-SNURRA_VERSION_TEXT = $$cat($$PWD/VERSION)
-DEFINES += SNURRA_VERSION_TEXT=\\\"$$SNURRA_VERSION_TEXT\\\"
+# Written into a header, rewritten only when it moves, rather than given
+# as a define: a define on the command line left main.o, and so the
+# program, saying 0.1.0 after VERSION said 0.10 (2026-12-11; the
+# makefile-hazards skill, *A version qmake was given*). Only main.cpp
+# includes it, so only main.cpp is compiled again; and VERSION listed as
+# read has qmake's own Makefile run qmake again when it moves.
+INCLUDEPATH += $$OUT_PWD
+SNURRA_VERSION_TEXT = $$cat($$PWD/VERSION, singleline)
+SNURRA_VERSION_LINE = "$${LITERAL_HASH}define SNURRA_VERSION_TEXT \"$$SNURRA_VERSION_TEXT\""
+SNURRA_VERSION_OLD = $$cat($$OUT_PWD/version_stamp.h, lines)
+!equals(SNURRA_VERSION_OLD, $$SNURRA_VERSION_LINE): write_file($$OUT_PWD/version_stamp.h, SNURRA_VERSION_LINE)
+QMAKE_INTERNAL_INCLUDED_FILES += $$PWD/VERSION
 
 android {
 	# Qt's own manifest template, changed in one place -- the package, the
