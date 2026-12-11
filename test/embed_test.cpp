@@ -173,6 +173,7 @@ private slots:
 	void the_decks_take_a_layout_from_a_designer_file();
 	void a_filter_is_turned_on_the_strip_or_a_controller();
 	void hot_cues_are_set_gone_to_and_kept();
+	void a_hot_cue_set_in_a_loop_saves_the_loop();
 	void the_master_shapes_all_that_goes_out();
 	void the_master_section_opens_and_closes();
 	void the_players_master_opens_from_its_bar();
@@ -4469,6 +4470,83 @@ void embed_test::back_closes_what_is_open_and_then_is_not_taken() {
 	QVERIFY(!dialog.isVisible());
 	QVERIFY(!press());
 	QVERIFY(player.isVisible());
+}
+
+/*
+ * A saved loop (rekordbox's memory loop, Serato's saved loop): a hot cue
+ * set while a 2-beat loop plays keeps it -- at the loop's start, a second
+ * long on a 120 BPM grid. Played on elsewhere, the cue goes into it
+ * looping; kept with the track, a new deck view's cue does the same; a
+ * cue set with no loop is plain, and a file kept before loops reads as
+ * one.
+ */
+void embed_test::a_hot_cue_set_in_a_loop_saves_the_loop() {
+	QTemporaryDir dir;
+	const QString path = dir.filePath(QStringLiteral("loops.wav"));
+	{
+		QFile file(path);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav_of(20 * 48000, [](int i) { return (i / 2400) % 2 ? 12000 : 0; }));
+	}
+	snurra_beat_grid grid;
+	grid.rate = 48000;
+	grid.period = 24000;
+	grid.first = 0;
+	snurra_cache_beats(path, -1, grid);
+	snurra_media media;
+	media.path = path;
+	qint64 saved = -1;
+	for (int round = 0; round < 2; ++round) {
+		snurra_dj dj;
+		dj.resize(1200, 900);
+		dj.show();
+		QVERIFY(QTest::qWaitForWindowExposed(&dj));
+		QVERIFY(dj.load(0, media));
+		snurra_tile *tile = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChild<snurra_tile *>();
+		QVERIFY(tile);
+		QTRY_VERIFY_WITH_TIMEOUT(tile->state().duration_us > 0 && tile->beats().valid(), 3000);
+		const int rate = tile->deck()->rate();
+		auto at = [tile, rate] { return double(tile->deck()->position_at(snurra_clock_us())) / rate; };
+		tile->set_playing(true);
+		if (round == 0) {
+			QTest::qWait(1300);
+			tile->set_loop_size(1);   /* two beats */
+			tile->set_loop(true);
+			QVERIFY(tile->looping());
+			const int64_t from = tile->loop_from();
+			tile->hot_cue(0);
+			QCOMPARE(tile->hot_cue_us(0), qint64(from) * 1000000 / rate);
+			QCOMPARE(tile->hot_loop_us(0), qint64(1000000));
+			tile->set_loop(false);
+			/* A cue with no loop playing is a plain one. */
+			tile->hot_cue(1);
+			QCOMPARE(tile->hot_loop_us(1), qint64(0));
+			QTest::qWait(1500);
+			QVERIFY(at() > tile->hot_cue_us(0) / 1e6 + 1.5);
+			saved = tile->hot_cue_us(0);
+		} else {
+			QCOMPARE(tile->hot_cue_us(0), saved);   /* kept with the track */
+			QCOMPARE(tile->hot_loop_us(0), qint64(1000000));
+			QCOMPARE(tile->hot_loop_us(1), qint64(0));
+		}
+		QVERIFY(!tile->looping());
+		tile->hot_cue(0);
+		QVERIFY(tile->looping());
+		QCOMPARE(tile->loop_from(), int64_t(saved * rate / 1000000));
+		QCOMPARE(tile->loop_to() - tile->loop_from(), int64_t(rate));
+		/* Two seconds on, still inside it. */
+		QTest::qWait(300);
+		for (int look = 0; look < 20; ++look) {
+			const double now = at();
+			QVERIFY2(now >= saved / 1e6 - 0.06 && now < saved / 1e6 + 1.06, qPrintable(QString::number(now)));
+			QTest::qWait(100);
+		}
+		tile->set_playing(false);
+		if (round == 1) {
+			tile->clear_hot_cue(0);
+			tile->clear_hot_cue(1);
+		}
+	}
 }
 
 /*

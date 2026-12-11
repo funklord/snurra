@@ -96,6 +96,7 @@ public:
 	bool hold_always = false;   /* held for its menu with no cue set */
 	QString name;
 	QColor colour;   /* invalid: no cue set */
+	bool loop = false;   /* a saved loop */
 
 protected:
 	void initStyleOption(QStyleOptionToolButton *option) const override {
@@ -107,6 +108,11 @@ protected:
 		if (!colour.isValid()) return;
 		QPainter painter(this);
 		painter.fillRect(QRect(3, height() - 5, width() - 6, 2), colour);
+		/* A saved loop: its bar in two, as a loop's ends. */
+		if (loop) {
+			painter.fillRect(QRect(3, height() - 9, 2, 6), colour);
+			painter.fillRect(QRect(width() - 5, height() - 9, 2, 6), colour);
+		}
 	}
 	void mousePressEvent(QMouseEvent *event) override {
 		QToolButton::mousePressEvent(event);
@@ -1377,6 +1383,7 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 			m_hot_names[i] = kept.value(HOT_CUES + i);
 			const QColor colour = QColor::fromString(kept.value(2 * HOT_CUES + i));
 			m_hot_colours[i] = colour.isValid() ? colour.rgb() : 0;
+			m_hot_loops[i] = m_hot_cues[i] >= 0 ? std::max<qint64>(0, kept.value(3 * HOT_CUES + i).toLongLong()) : 0;
 		}
 	}
 	m_title->setObjectName(QStringLiteral("snurra-handle"));
@@ -2566,8 +2573,25 @@ void snurra_tile::cue() {
 
 void snurra_tile::hot_cue(int index) {
 	if (index < 0 || index >= HOT_CUES) return;
-	if (m_hot_cues[index] >= 0) seek(m_hot_cues[index]);
-	else move_hot_cue(index);
+	if (m_hot_cues[index] < 0) {
+		move_hot_cue(index);
+		return;
+	}
+	if (m_hot_loops[index] <= 0 || m_grouped || !m_owner) {
+		seek(m_hot_cues[index]);
+		return;
+	}
+	/* A saved loop: there, and looping it. */
+	if (!m_looping) slip_begin();
+	m_loop_from = us_to_frames(m_hot_cues[index], m_deck->rate());
+	m_loop_to = m_loop_from + std::max<int64_t>(1, us_to_frames(m_hot_loops[index], m_deck->rate()));
+	if (length_frames() > 0) m_loop_to = std::min(m_loop_to, length_frames());
+	m_looping = true;
+	m_loop_in = -1;
+	m_loop_switch_us = INT64_MIN;
+	m_loop_left = false;
+	seek(m_hot_cues[index]);
+	show_loop();
 }
 
 void snurra_tile::move_hot_cue(int index) {
@@ -2575,6 +2599,12 @@ void snurra_tile::move_hot_cue(int index) {
 	int64_t frame = frame_now();
 	/* On the beat, as a DJ program's quantize: where the grid has one. */
 	if (m_grid.valid()) frame = std::max<int64_t>(0, std::llround(m_grid.first + std::round((double(frame) - m_grid.first) / m_grid.period) * m_grid.period));
+	m_hot_loops[index] = 0;
+	/* Set while a loop plays: the loop, saved, from its start. */
+	if (m_looping && m_loop_to > m_loop_from) {
+		frame = m_loop_from;
+		m_hot_loops[index] = frames_to_us(m_loop_to - m_loop_from, m_deck->rate());
+	}
 	m_hot_cues[index] = frames_to_us(frame, m_deck->rate());
 	keep_hot_cues();
 	show_hot_cues();
@@ -2583,6 +2613,7 @@ void snurra_tile::move_hot_cue(int index) {
 void snurra_tile::clear_hot_cue(int index) {
 	if (index < 0 || index >= HOT_CUES || m_hot_cues[index] < 0) return;
 	m_hot_cues[index] = -1;
+	m_hot_loops[index] = 0;
 	m_hot_names[index].clear();
 	m_hot_colours[index] = 0;
 	keep_hot_cues();
@@ -2609,12 +2640,15 @@ void snurra_tile::keep_hot_cues() {
 	if (!QFileInfo(m_state.source).isFile() && !snurra_name_lasts(m_state.source)) return;
 	QSettings kept(hot_cue_file(), QSettings::IniFormat);
 	const QString key = snurra_kept_key(m_state.source, m_state.audio_track);
-	QStringList places, names, colours;
+	QStringList places, names, colours, loops;
 	for (int i = 0; i < HOT_CUES; ++i) {
 		places << QString::number(m_hot_cues[i]);
 		names << m_hot_names[i];
 		colours << (m_hot_colours[i] ? QColor::fromRgb(m_hot_colours[i]).name() : QString());
+		loops << (m_hot_loops[i] > 0 && m_hot_cues[i] >= 0 ? QString::number(m_hot_loops[i]) : QString());
 	}
+	/* The loops after the rest, so a file kept before them reads as it did. */
+	if (std::any_of(std::begin(m_hot_loops), std::end(m_hot_loops), [](qint64 l) { return l > 0; })) colours += loops;
 	/* None left: nothing kept, rather than blanks. */
 	if (std::any_of(std::begin(m_hot_cues), std::end(m_hot_cues), [](qint64 at) { return at >= 0; })) kept.setValue(key, places + names + colours);
 	else kept.remove(key);
@@ -2791,9 +2825,11 @@ void snurra_tile::show_hot_cues() {
 			const bool set = m_hot_cues[i] >= 0;
 			pad->name = m_hot_names[i];
 			pad->colour = set ? QColor::fromRgb(hot_cue_colour(i)) : QColor();
-			pad->setToolTip(!set ? tr("Hot cue %1: set it here").arg(i + 1)
-			                     : tr("%1: go to it; a right-click, or a finger held, to name, colour, move or clear it")
-			                                .arg(m_hot_names[i].isEmpty() ? tr("Hot cue %1").arg(i + 1) : tr("Hot cue %1, %2").arg(i + 1).arg(m_hot_names[i].toHtmlEscaped())));
+			pad->loop = set && m_hot_loops[i] > 0;
+			const QString called = m_hot_names[i].isEmpty() ? tr("Hot cue %1").arg(i + 1) : tr("Hot cue %1, %2").arg(i + 1).arg(m_hot_names[i].toHtmlEscaped());
+			pad->setToolTip(!set                 ? tr("Hot cue %1: set it here; set while a loop plays, it saves the loop").arg(i + 1)
+			                : m_hot_loops[i] > 0 ? tr("%1, a saved loop: into it, looping; a right-click, or a finger held, to name, colour, move or clear it").arg(called)
+			                                     : tr("%1: go to it; a right-click, or a finger held, to name, colour, move or clear it").arg(called));
 			pad->update();
 		}
 	}
@@ -2977,7 +3013,9 @@ void snurra_tile::hold_by_hand(bool on) {
 
 void snurra_tile::hot_cue_pressed(int index) {
 	if (index < 0 || index >= HOT_CUES) return;
-	if (!m_slip || m_hot_cues[index] < 0) {
+	/* A saved loop is gone into whether or not slip is on: held, it
+	 * would leave it at once. */
+	if (!m_slip || m_hot_cues[index] < 0 || m_hot_loops[index] > 0) {
 		hot_cue(index);
 		return;
 	}

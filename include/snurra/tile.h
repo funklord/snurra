@@ -346,6 +346,10 @@ public:
 	/* Set again where the track is heard now, its name and colour kept. */
 	void move_hot_cue(int index);
 	qint64 hot_cue_us(int index) const { return index >= 0 && index < HOT_CUES ? m_hot_cues[index] : -1; }
+	/* A saved loop's length (rekordbox's memory loop, Serato's saved
+	 * loop): a hot cue set while a loop plays keeps it, and goes into it
+	 * looping; 0 for a plain cue. */
+	qint64 hot_loop_us(int index) const { return index >= 0 && index < HOT_CUES ? m_hot_loops[index] : 0; }
 	/* Their pads, a row of eight: a deck's (the deck view sets them). */
 	void set_hot_cue_pads(bool shown);
 	/* The colour its deck is known by (deck_waves.h), its waveform's in
@@ -612,6 +616,7 @@ private:
 	std::vector<snurra_chapter> m_chapters;
 	int m_chapter_shown = -1;
 	qint64 m_hot_cues[HOT_CUES] = { -1, -1, -1, -1, -1, -1, -1, -1 };
+	qint64 m_hot_loops[HOT_CUES] = {};   /* a saved loop's length from its cue, us; 0 none */
 	QString m_hot_names[HOT_CUES];
 	QRgb m_hot_colours[HOT_CUES] = {};   /* 0: none chosen */
 	void keep_hot_cues();

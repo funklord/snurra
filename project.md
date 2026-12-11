@@ -1867,7 +1867,16 @@ and `hotcue_K_clear` import as them. Tested in
 pressed at 1.204 s and set at 1.000; played on, the controller's pad
 takes it back and it plays on; cleared; a second kept into a new deck
 view; without keeping, or without the snap, it fails). The suite keeps
-its own `XDG_DATA_HOME` since. **On a controller's lights** too (the
+its own `XDG_DATA_HOME` since. **A saved loop** (2026-12-11,
+rekordbox's memory loop, Serato's saved loop -- the holder's "anything
+that is now standard"): a hot cue set while a loop plays keeps the loop,
+placed at its start with its length; pressed, it goes there looping, the
+loop's slip as any loop's, slip's hold not applied (held, it would leave
+the loop at once). Its pad shows the loop's two ends over its colour
+bar. Kept as a fourth row of lengths after the colours in
+`hot-cues.ini`, written only where a loop is saved, so a file kept
+before reads as plain cues (`a_hot_cue_set_in_a_loop_saves_the_loop`,
+failing with the loop not entered). **On a controller's lights** too (the
 same day): a pad bound to a hot cue is lit while it is set, and a Mixxx
 mapping's `hotcue_K_enabled` output lights it (24 of the 132 installed
 mappings have one); tested in `a_mappings_lights_show_the_deck_playing`
