@@ -106,6 +106,9 @@ public:
 	 * the drop being the window's. By default a new snurra there. */
 	void dragged_out(const QStringList &paths, bool taken, const QPoint &global);
 	std::function<void(const QStringList &paths, const QPoint &global)> on_dropped_nowhere;
+	/* The host's own entries in the right-click menu on the chosen tunes,
+	 * after the list's: given the menu and the tunes. */
+	std::function<void(class QMenu &menu, const QStringList &paths)> on_menu;
 
 signals:
 	void play_requested(const QString &path);

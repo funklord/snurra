@@ -165,6 +165,7 @@ private slots:
 	void a_list_plays_and_mixes_itself();
 	void a_list_goes_round_again_and_is_shuffled_if_asked();
 	void a_tune_playing_is_the_first_of_the_list();
+	void tunes_are_added_to_auto_djs_list_as_it_plays();
 	void a_tune_cued_is_put_in_tempo_once_its_beats_are_found();
 	void back_closes_what_is_open_and_then_is_not_taken();
 	void the_decks_take_a_layout_from_a_designer_file();
@@ -4156,6 +4157,39 @@ void embed_test::a_tune_playing_is_the_first_of_the_list() {
 	QVERIFY2(at > 1.8 && at < 5, qPrintable(QString::number(at)));
 	QVERIFY(on("snurra-deck-a") && on("snurra-deck-a")->state().source == paths[1]);
 	QVERIFY2(std::abs(on("snurra-deck-a")->tempo() - 1.05f) < 1e-3f, qPrintable(QString::number(double(on("snurra-deck-a")->tempo()))));
+}
+
+/*
+ * Added as it plays (2026-12-11): after the list's last, in the order the
+ * decks would play them (mixed()), and into the list it goes round with;
+ * with no Auto DJ playing, Auto DJ of them. The browser's right-click on
+ * the chosen tunes offers it.
+ */
+void embed_test::tunes_are_added_to_auto_djs_list_as_it_plays() {
+	QTemporaryDir dir;
+	const QStringList paths = tunes_for_a_list(dir, { 120, 120, 120 });
+	snurra_dj dj;
+	dj.resize(1200, 900);
+	dj.show();
+	dj.add_to_mix({ paths[0], paths[1] });
+	QTRY_VERIFY_WITH_TIMEOUT(dj.mixing(), 5000);
+	QVERIFY(dj.findChild<QPushButton *>(QStringLiteral("snurra-auto-dj"))->isChecked());
+	QTRY_COMPARE_WITH_TIMEOUT(dj.mixed().size(), qsizetype(2), 3000);
+	dj.add_to_mix({ paths[2], dir.filePath(QStringLiteral("not-there.wav")) });
+	QTRY_COMPARE_WITH_TIMEOUT(dj.mixed().size(), qsizetype(3), 5000);
+	QCOMPARE(dj.mixed().last(), paths[2]);
+	QVERIFY(dj.mixing());
+	/* The menu's entry, as a right-click on the list offers it. */
+	snurra_library *browser = dj.findChild<snurra_library *>();
+	QVERIFY(browser && browser->on_menu);
+	QMenu menu;
+	browser->on_menu(menu, { paths[0] });
+	QAction *add = menu.findChild<QAction *>(QStringLiteral("snurra-add-to-auto-dj"));
+	QVERIFY(add);
+	QCOMPARE(add->text(), QStringLiteral("Add to Auto DJ"));
+	add->trigger();
+	QTRY_COMPARE_WITH_TIMEOUT(dj.mixed().size(), qsizetype(4), 5000);
+	QCOMPARE(dj.mixed().last(), paths[0]);
 }
 
 /*

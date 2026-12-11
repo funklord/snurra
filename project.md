@@ -3183,6 +3183,15 @@ the library says what it plays itself.
   to the list while it plays.
   (`a_list_plays_and_mixes_itself`,
   `a_tune_playing_is_the_first_of_the_list`.)
+  **Added to as it plays** (2026-12-11, the handoff's next candidate):
+  a right-click on chosen tunes in the browser, "Add to Auto DJ", puts
+  them after the list's last (`snurra_dj::add_to_mix`), on the same
+  alternating decks as the list going round again -- the one append both
+  use -- and into the list it goes round with. With no Auto DJ playing
+  the entry reads "Auto DJ these" and begins one of them. A tune that
+  cannot be read is passed over; an Auto DJ ended or begun again while
+  their lengths are read takes none of them. Tested in
+  `tunes_are_added_to_auto_djs_list_as_it_plays`.
 - **An icon**, the record as Android's shapes take it; it had shown
   Android's blank one.
 

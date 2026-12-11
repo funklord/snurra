@@ -203,6 +203,7 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 		played->setChecked(all_played);
 		played->setToolTip(tr("Marked as played tonight: a check before the name"));
 		connect(played, &QAction::toggled, this, [this, paths](bool on) { mark_played(paths, on); });
+		if (on_menu) on_menu(menu, paths);
 		menu.exec(m_view->viewport()->mapToGlobal(at));
 	});
 	/* The name takes the room, the folder a fixed share: names were cut to

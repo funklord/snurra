@@ -749,6 +749,9 @@ public:
 	void mix(std::vector<snurra_tile_state> list);
 	void match_cued(int64_t time);
 	void go_round();
+	void append(const std::vector<snurra_tile_state> &list);
+	void read_lengths(const QStringList &paths, std::shared_ptr<std::atomic<bool>> stop,
+	                  std::function<void(const std::vector<snurra_tile_state> &)> done);
 	std::vector<snurra_tile_state> round;   /* Auto DJ's list, to begin again */
 	QAction *shuffled = nullptr, *repeated = nullptr;   /* the person's, on its button's menu */
 	void step(int direction);
@@ -1747,15 +1750,21 @@ void snurra_dj_private::match_cued(int64_t time) {
  * other: put on the end of the player as the last one sounds. */
 void snurra_dj_private::go_round() {
 	if (!score->match || !repeated || !repeated->isChecked() || round.empty() || !score->started.back()) return;
+	std::vector<snurra_tile_state> list = round;
+	if (shuffled->isChecked()) std::shuffle(list.begin(), list.end(), std::mt19937(std::random_device{}()));
+	append(list);
+}
+
+/* After the score's last track, alternating its last two channels, each
+ * as recorded and put in tempo once it is cued (match_cued): what a hand
+ * did to it last time was for then. */
+void snurra_dj_private::append(const std::vector<snurra_tile_state> &list) {
+	if (!score || list.empty()) return;
 	const size_t had = score->states.size();
 	int channel = score->channel.back();
 	const int other = had > 1 ? score->channel[had - 2] : channel == 0 ? 1 : 0;
 	const int pair[2] = { channel, other == channel ? (channel == 0 ? 1 : 0) : other };
-	std::vector<snurra_tile_state> list = round;
-	if (shuffled->isChecked()) std::shuffle(list.begin(), list.end(), std::mt19937(std::random_device{}()));
 	for (size_t i = 0; i < list.size(); ++i) {
-		/* As recorded, and put in tempo once it is cued (match_cued): what
-		 * a hand did to it last time was for then. */
 		snurra_tile_state one;
 		one.source = list[i].source;
 		one.sound = list[i].sound;
@@ -2386,12 +2395,20 @@ void snurra_dj::mix_list(const QStringList &paths) {
 	if (!d->engine) d->engine = shared_engine();
 	const auto stop = d->list_stop = std::make_shared<std::atomic<bool>>(false);
 	QPointer<snurra_dj> self = this;
-	const int rate = d->engine->rate();
-	/* Each opened for its length: on no thread that is waited for. */
-	QThreadPool::globalInstance()->start([self, asked, stop, rate, paths] {
+	d->read_lengths(paths, stop, [self, asked](const std::vector<snurra_tile_state> &list) {
+		if (self && self->d->list_asked == asked) self->d->mix(list);
+	});
+}
+
+/* Each opened for its length, on no thread that is waited for; then
+ * `done` on the UI thread with those that could be read. */
+void snurra_dj_private::read_lengths(const QStringList &paths, std::shared_ptr<std::atomic<bool>> stop,
+                                     std::function<void(const std::vector<snurra_tile_state> &)> done) {
+	const int rate = engine->rate();
+	QThreadPool::globalInstance()->start([stop, rate, paths, done] {
 		std::vector<snurra_tile_state> list;
 		for (const QString &path : paths) {
-			if (stop->load() || int(list.size()) >= AUTO_MOST) break;
+			if (stop->load() || int(list.size()) >= snurra_dj::AUTO_MOST) break;
 			const std::unique_ptr<snurra_source> source = snurra_open_source(path, rate, 0, [stop] { return stop->load(); });
 			if (!source || source->stand_in() || source->length() <= 0) continue;
 			snurra_tile_state one;
@@ -2399,12 +2416,25 @@ void snurra_dj::mix_list(const QStringList &paths) {
 			one.duration_us = snurra_frames_to_us(source->length(), rate);
 			list.push_back(std::move(one));
 		}
-		QMetaObject::invokeMethod(
-		        QCoreApplication::instance(),
-		        [self, asked, list] {
-			        if (self && self->d->list_asked == asked) self->d->mix(list);
-		        },
-		        Qt::QueuedConnection);
+		QMetaObject::invokeMethod(QCoreApplication::instance(), [done, list] { done(list); }, Qt::QueuedConnection);
+	});
+}
+
+void snurra_dj::add_to_mix(const QStringList &paths) {
+	if (paths.isEmpty()) return;
+	if (!d->score || !d->score->match) {
+		if (d->automatic) d->automatic->setChecked(true);
+		mix_list(paths);
+		return;
+	}
+	QPointer<snurra_dj> self = this;
+	const auto stop = d->list_stop ? d->list_stop : std::make_shared<std::atomic<bool>>(false);
+	const int asked = d->list_asked;
+	d->read_lengths(paths, stop, [self, asked](const std::vector<snurra_tile_state> &list) {
+		/* Still the same Auto DJ: not ended or begun again meanwhile. */
+		if (!self || self->d->list_asked != asked || !self->d->score || !self->d->score->match) return;
+		self->d->append(list);
+		self->d->round.insert(self->d->round.end(), list.begin(), list.end());
 	});
 }
 
@@ -2758,6 +2788,12 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 	});
 	d->automatic = d->browser->add_button(tr("Auto DJ"), tr("Plays the tunes listed, from the chosen one down, mixing each into the next over the decks; any deck is yours to take. Again, and it stops choosing. A right-click, or a finger held: shuffled, and round again"));
 	d->automatic->setObjectName(QStringLiteral("snurra-auto-dj"));
+	/* A right-click on chosen tunes: after the running list's last. */
+	d->browser->on_menu = [this](QMenu &menu, const QStringList &paths) {
+		QAction *add = menu.addAction(mixing() && d->score->match ? tr("Add to Auto DJ") : tr("Auto DJ these"));
+		add->setObjectName(QStringLiteral("snurra-add-to-auto-dj"));
+		connect(add, &QAction::triggered, this, [this, paths] { add_to_mix(paths); });
+	};
 	d->automatic->setCheckable(true);
 	/* How it goes through the list, kept as the person's choice; neither
 	 * writes nothing. */
