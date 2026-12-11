@@ -238,7 +238,11 @@ public:
 	/* Two units, in a row, as an RMX-1000's sections: 0 the effect
 	 * chosen and turned on, 1 the pads' -- a roll or a gate while held,
 	 * a release effect -- after it. */
-	static constexpr int FX_UNITS = 3;   /* the chosen, the pads, the touch pad (touch_pad.h) */
+	static constexpr int FX_UNITS = 4;   /* the chosen, the pads, the touch pad (touch_pad.h), the channel's colour */
+	/* The channel knob's effect when it is not the filter (a DJM's Sound
+	 * Color FX, tile.h): run first, before the beat effects, as a DJM's
+	 * sits before them. */
+	static constexpr int COLOUR_UNIT = 3;
 	snurra_fx &fx(int unit = 0);
 	/* Stopped, its effects let go: whether an echo or a reverb rings on. */
 	bool ring_out();

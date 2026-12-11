@@ -697,8 +697,10 @@ void snurra_deck::render_add(float *out, int frames, int64_t present_us) {
 		phase = (double(m_published_frame.load(std::memory_order_relaxed)) - m_beat_first.load(std::memory_order_relaxed)) / period;
 		if (phase < 0) phase += std::ceil(-phase);
 	}
-	for (snurra_fx *unit : units)
-		if (unit) unit->process(made, frames, beat, phase);
+	/* The colour first, then the rest in their row. */
+	static constexpr int ORDER[FX_UNITS] = { COLOUR_UNIT, 0, 1, 2 };
+	for (int u : ORDER)
+		if (units[u]) units[u]->process(made, frames, beat, phase);
 	for (int i = 0; i < 2 * frames; ++i) out[i] += made[i];
 }
 

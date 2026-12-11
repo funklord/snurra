@@ -157,9 +157,25 @@ public:
 	float gain_db() const { return m_gain_db; }
 	/* A DJ mixer's filter, -1 low pass to 1 high pass, 0 none
 	 * (snurra_deck::set_filter): the channel's, live, not kept in the
-	 * tile's state -- a performance's sweep, as the crossfader's. */
-	void set_filter(float position) { m_deck->set_filter(position); }
-	float filter() const { return m_deck->filter(); }
+	 * tile's state -- a performance's sweep, as the crossfader's. Or,
+	 * with another colour chosen, that effect, either way from the
+	 * middle (a DJM's Sound Color FX): its knob is this. */
+	void set_filter(float position);
+	float filter() const { return m_knob; }
+	/* The knob's effect, for every deck (mixer/color_fx, kept only where
+	 * chosen): the filter, the default; space, a room, the highs cut to
+	 * the left and the lows to the right; dub echo, an echo through a low
+	 * pass left and a high pass right; noise, noise swept in; crush, fewer
+	 * bits and a lower rate. */
+	enum colour_t { colour_filter, colour_space, colour_dub_echo, colour_noise, colour_crush };
+	static constexpr int COLOURS = colour_crush + 1;
+	static const char *colour_word(int colour);
+	static QString colour_name(int colour);
+	/* -1 where none is chosen, which follows the default (the filter). */
+	static int chosen_colour();
+	static void choose_colour(int colour);
+	void set_colour(int colour);
+	int colour() const { return m_colour; }
 	void toggle_mute();
 
 	/* Jumps (project.md sec 4): back or forward by the track's step --
@@ -482,6 +498,8 @@ private:
 	void show_envelope();
 	void show_jumps();
 	int m_jump_size = 4;
+	float m_knob = 0;
+	int m_colour = colour_filter;
 	void jump_by(qint64 delta_us);
 	void jump_menu(const QPoint &at);
 	qint64 jump_us(bool large) const;

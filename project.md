@@ -4454,6 +4454,19 @@ controls; each tile very compact but resizeable).
   `the_crossfaders_curve_is_chosen_and_kept`, and the jump's in
   `a_beat_loop_plays_its_bars_again_seamlessly` and
   `a_mappings_mixer_and_transport_reach_the_decks`.
+  **The channel's knob, a DJM's Sound Color FX** (2026-12-11): filter,
+  the default and as before, or space (a room, the highs cut to the left
+  and the lows to the right: the RMX scenes `reverb_down`, `reverb_up`),
+  dub echo (`lpf_echo` left, `hpf_echo` right), noise (`noise_up`) or
+  crush (`crush_echo`), each its scene's amount as far as the knob is
+  turned either way from the middle, nothing within 2 % of it. One
+  choice for every deck, as a DJM's selector, on a right-click on any
+  strip's knob, kept as `mixer/color_fx`, its name over the knob. It
+  runs in a fourth effect unit of the deck's (`COLOUR_UNIT`), first,
+  before the beat effects, as a DJM's sits; the filter is let go while
+  another is chosen and given the knob back with the default. A
+  controller's filter knob drives whichever it is. Not yet heard on a
+  speaker; tested in `the_channel_knob_plays_the_colour_chosen`.
   **Why no shorter than half a beat, where a CDJ-3000 goes to 1/32**:
   the loop is kept by the tick's timed seeks, one a pass, asked within a
   seek's lead and a tick of the end. Measured at 120 BPM: 1, 1/2 beat

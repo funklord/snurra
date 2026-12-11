@@ -84,12 +84,15 @@ public:
 		QDial *mid = nullptr;
 		QDial *low = nullptr;
 		QDial *filter = nullptr;
+		QLabel *filter_name = nullptr;   /* FILTER, or the colour chosen */
 		QSlider *fader = nullptr;
 		QToolButton *cue = nullptr;
 		QToolButton *eq = nullptr;
 		QWidget *box = nullptr;
 	};
 	const strip &strip_of(int deck) const { return m_strips.at(size_t(deck)); }
+	/* The channel knob's effect, every deck's (snurra_tile's colour). */
+	void choose_colour(int colour);
 
 protected:
 	bool eventFilter(QObject *watched, QEvent *event) override;
@@ -102,6 +105,7 @@ protected:
 	QSize minimumSizeHint() const override { return QSize(0, isHidden() ? 0 : QWidget::minimumSizeHint().height()); }
 
 private:
+	void name_colours();
 	void refresh();
 
 	std::vector<strip> m_strips;

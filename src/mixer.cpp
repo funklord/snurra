@@ -11,6 +11,7 @@
 #include <QDial>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QMenu>
 #include <QResizeEvent>
 #include <QSlider>
 #include <QTimer>
@@ -80,8 +81,10 @@ void snurra_mixer::set_deck_count(int count) {
 		 * five knobs and fader asked 373 px, and at 768 px a deck view
 		 * had none to spare for them (the audit, 2026-12-08). */
 		const int size = fontMetrics().height() * 7 / 4;
+		QLabel *named = nullptr;
 		auto dial = [&](const QString &label, const QString &accessible, int from, int to) {
 			QLabel *text = new QLabel(label, one.box);
+			named = text;
 			QFont small = text->font();
 			small.setPointSizeF(small.pointSizeF() * 0.8);
 			text->setFont(small);
@@ -105,7 +108,24 @@ void snurra_mixer::set_deck_count(int count) {
 		/* A DJ mixer's one-knob filter, under the EQ as Traktor's and
 		 * Mixxx's: left a low pass, right a high pass, the middle none. */
 		one.filter = dial(tr("FILTER"), tr("filter"), -100, 100);
-		one.filter->setToolTip(tr("Filter: left cuts the highs, right the lows; a double-click puts it back"));
+		one.filter_name = named;
+		/* Its effect, a DJM's Sound Color FX, every deck's: on a
+		 * right-click, as the switch above a DJM's knobs. */
+		one.filter->setContextMenuPolicy(Qt::CustomContextMenu);
+		connect(one.filter, &QWidget::customContextMenuRequested, this, [this, deck](const QPoint &at) {
+			QMenu menu(this);
+			menu.setObjectName(QStringLiteral("snurra-colour-menu"));
+			const int chosen = snurra_tile::chosen_colour();
+			auto add = [&](const QString &name, int colour) {
+				QAction *one_colour = menu.addAction(name);
+				one_colour->setCheckable(true);
+				one_colour->setChecked(chosen == colour);
+				connect(one_colour, &QAction::triggered, this, [this, colour] { choose_colour(colour); });
+			};
+			add(tr("Knob: default (%1)").arg(snurra_tile::colour_name(snurra_tile::colour_filter)), -1);
+			for (int colour = 0; colour < snurra_tile::COLOURS; ++colour) add(snurra_tile::colour_name(colour), colour);
+			menu.exec(m_strips[size_t(deck)].filter->mapToGlobal(at));
+		});
 		/* The drawn EQ -- every band, not three -- opened by hand: rarely
 		 * wanted, so hidden until asked for, as Traktor's (2026-11-25). */
 		one.eq = new QToolButton(one.box);
@@ -154,7 +174,28 @@ void snurra_mixer::set_deck_count(int count) {
 		m_row->addWidget(one.box);
 		m_strips.push_back(one);
 	}
+	name_colours();
 	refresh();
+}
+
+/* Every deck's knob to the colour chosen, -1 the default, kept. */
+void snurra_mixer::choose_colour(int colour) {
+	snurra_tile::choose_colour(colour);
+	for (int deck = 0; deck < int(m_strips.size()); ++deck)
+		if (snurra_tile *tile = tile_of ? tile_of(deck) : nullptr) tile->set_colour(colour);
+	name_colours();
+}
+
+void snurra_mixer::name_colours() {
+	const int colour = std::max(0, snurra_tile::chosen_colour());
+	for (strip &one : m_strips) {
+		if (one.filter_name) one.filter_name->setText(snurra_tile::colour_name(colour).toUpper());
+		if (one.filter)
+			one.filter->setToolTip(colour == snurra_tile::colour_filter
+			                               ? tr("Filter: left cuts the highs, right the lows; a double-click puts it back; a right-click for another effect")
+			                               : tr("%1: more of it either way from the middle; a double-click puts it back; a right-click for another effect")
+			                                         .arg(snurra_tile::colour_name(colour)));
+	}
 }
 
 snurra_mixer::master_strip snurra_master_strip(QWidget *parent, snurra_engine *engine, bool row) {

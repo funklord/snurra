@@ -1596,6 +1596,7 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 	m_tempo->setAccessibleName(tr("Tempo"));
 	m_tempo->setToolTip(tr("Tempo; a double-click puts it back"));
 	m_tempo_range = chosen_tempo_range() > 0 ? chosen_tempo_range() : TEMPO_RANGE;
+	m_colour = std::max(0, chosen_colour());
 	m_tempo->setRange(-m_tempo_range, m_tempo_range);
 	m_tempo->installEventFilter(this);
 	/* Its range, a CDJ's switch, on a right-click. */
@@ -3206,6 +3207,88 @@ void snurra_tile::take_drawers_out() {
 	m_drawers_out = true;
 	m_column->removeWidget(m_above);
 	m_column->removeWidget(m_controls);
+}
+
+const char *snurra_tile::colour_word(int colour) {
+	static const char *const words[COLOURS] = { "filter", "space", "dub_echo", "noise", "crush" };
+	return colour >= 0 && colour < COLOURS ? words[colour] : "filter";
+}
+
+QString snurra_tile::colour_name(int colour) {
+	const QString names[COLOURS] = { tr("filter"), tr("space"), tr("dub echo"), tr("noise"), tr("crush") };
+	return colour >= 0 && colour < COLOURS ? names[colour] : names[0];
+}
+
+int snurra_tile::chosen_colour() {
+	const QString word = QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("mixer/color_fx")).toString();
+	for (int colour = 0; colour < COLOURS; ++colour)
+		if (word == QLatin1String(colour_word(colour))) return colour;
+	return -1;
+}
+
+void snurra_tile::choose_colour(int colour) {
+	QSettings settings(QStringLiteral("snurra"), QStringLiteral("snurra"));
+	if (colour >= 0 && colour < COLOURS) settings.setValue(QStringLiteral("mixer/color_fx"), QLatin1String(colour_word(colour)));
+	else settings.remove(QStringLiteral("mixer/color_fx"));
+}
+
+void snurra_tile::set_colour(int colour) {
+	colour = colour >= 0 && colour < COLOURS ? colour : colour_filter;
+	if (colour == m_colour) return;
+	/* The old one let go -- an echo or a room rings out -- and the knob,
+	 * where it stands, given to the new. */
+	if (m_colour == colour_filter) m_deck->set_filter(0);
+	else m_deck->fx(snurra_deck::COLOUR_UNIT).set_on(false);
+	m_colour = colour;
+	set_filter(m_knob);
+}
+
+/*
+ * Either way from the middle, as far in as the knob is turned: a scene's
+ * amount (fx.h), the sound untouched at none of it. A step either side
+ * of the middle is none, as a controller's knob is caught there.
+ */
+void snurra_tile::set_filter(float position) {
+	m_knob = std::clamp(position, -1.0f, 1.0f);
+	if (m_colour == colour_filter) {
+		m_deck->set_filter(m_knob);
+		return;
+	}
+	snurra_fx &unit = m_deck->fx(snurra_deck::COLOUR_UNIT);
+	const float amount = std::abs(m_knob);
+	if (amount < 0.02f) {
+		unit.set_on(false);
+		return;
+	}
+	const bool right = m_knob > 0;
+	switch (m_colour) {
+	case colour_space:
+		unit.set_kind(right ? snurra_fx::reverb_up : snurra_fx::reverb_down);
+		unit.set_beats(1);
+		unit.set_param(0.5f);
+		unit.set_extra(0.5f);
+		break;
+	case colour_dub_echo:
+		unit.set_kind(right ? snurra_fx::hpf_echo : snurra_fx::lpf_echo);
+		unit.set_beats(0.75f);
+		unit.set_param(0.5f);
+		break;
+	case colour_noise:
+		unit.set_kind(snurra_fx::noise_up);
+		unit.set_beats(1);
+		unit.set_param(right ? 0.75f : 0.25f);
+		unit.set_extra(0.5f);
+		break;
+	case colour_crush:
+		unit.set_kind(snurra_fx::crush_echo);
+		unit.set_beats(0.5f);
+		unit.set_param(right ? 0.75f : 0.25f);
+		break;
+	default:
+		break;
+	}
+	unit.set_amount(amount);
+	unit.set_on(true);
 }
 
 int snurra_tile::chosen_tempo_range() {

@@ -135,6 +135,7 @@ private slots:
 	void each_deck_has_its_side_of_the_crossfader();
 	void the_crossfaders_curve_is_chosen_and_kept();
 	void the_tempos_range_is_chosen_and_kept();
+	void the_channel_knob_plays_the_colour_chosen();
 	void the_decks_sit_as_the_person_arranged_them();
 	void a_listener_hears_the_deck_its_plug_is_in();
 	void a_listener_hears_one_track_of_a_decks_player();
@@ -2391,6 +2392,59 @@ void embed_test::the_tempos_range_is_chosen_and_kept() {
 	/* Not one of the four, kept by hand: the default. */
 	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).setValue(QStringLiteral("decks/tempo_range"), 77);
 	QCOMPARE(snurra_tile::chosen_tempo_range(), 0);
+}
+
+/*
+ * The channel's knob, a DJM's Sound Color FX (2026-12-11): the filter by
+ * default and written nowhere; another chosen on the mixer is every
+ * deck's at once, kept, said over the knob, and takes the knob where it
+ * stands -- the filter let go -- either way from the middle, nothing at
+ * the middle; the default again forgets it and gives the knob back to
+ * the filter.
+ */
+void embed_test::the_channel_knob_plays_the_colour_chosen() {
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("mixer"));
+	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("mixer")); });
+	auto tile_of = [](snurra_dj &dj, int deck) {
+		return dj.findChild<QWidget *>(QStringLiteral("snurra-deck-%1").arg(QChar(QLatin1Char(char('a' + deck)))))->findChild<snurra_tile *>();
+	};
+	snurra_dj dj;
+	for (int deck = 0; deck < 2; ++deck) {
+		snurra_media media;
+		media.path = QStringLiteral("tone:%1").arg(220 * (deck + 1));
+		QVERIFY(dj.load(deck, media));
+	}
+	snurra_tile *a = tile_of(dj, 0), *b = tile_of(dj, 1);
+	snurra_mixer *mixer = dj.findChild<snurra_mixer *>();
+	QVERIFY(mixer);
+	QCOMPARE(a->colour(), int(snurra_tile::colour_filter));
+	QCOMPARE(mixer->strip_of(0).filter_name->text(), QStringLiteral("FILTER"));
+	a->set_filter(0.5f);
+	QCOMPARE(a->deck()->filter(), 0.5f);
+	mixer->choose_colour(snurra_tile::colour_space);
+	QCOMPARE(a->colour(), int(snurra_tile::colour_space));
+	QCOMPARE(b->colour(), int(snurra_tile::colour_space));
+	QCOMPARE(mixer->strip_of(1).filter_name->text(), QStringLiteral("SPACE"));
+	QCOMPARE(QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("mixer/color_fx")).toString(), QStringLiteral("space"));
+	QCOMPARE(a->deck()->filter(), 0.0f);
+	snurra_fx &unit = a->deck()->fx(snurra_deck::COLOUR_UNIT);
+	QVERIFY(unit.on());
+	QCOMPARE(unit.kind(), snurra_fx::reverb_up);
+	QCOMPARE(unit.amount(), 0.5f);
+	a->set_filter(-0.25f);
+	QCOMPARE(unit.kind(), snurra_fx::reverb_down);
+	QCOMPARE(unit.amount(), 0.25f);
+	a->set_filter(0.01f);
+	QVERIFY(!unit.on());
+	mixer->choose_colour(snurra_tile::colour_dub_echo);
+	a->set_filter(-1);
+	QCOMPARE(unit.kind(), snurra_fx::lpf_echo);
+	QVERIFY(unit.on());
+	mixer->choose_colour(-1);
+	QVERIFY(!QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).contains(QStringLiteral("mixer/color_fx")));
+	QVERIFY(!unit.on());
+	QCOMPARE(a->deck()->filter(), -1.0f);
+	QCOMPARE(mixer->strip_of(0).filter_name->text(), QStringLiteral("FILTER"));
 }
 
 /*
