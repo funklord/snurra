@@ -4432,6 +4432,28 @@ controls; each tile very compact but resizeable).
   `the_dj_player_loads_two_decks_and_crosses_them`). Tested in `slip_plays_on_from_where_the_track_got_to`: each of
   the three within 10 ms of an unbroken count, and, as the control, the
   same loop without slip let go plays on from inside it.
+  **The rest of that request's list** (2026-12-11), each where a CDJ or
+  a DJM has it and each kept only where chosen, so that a later default
+  reaches the rest (working practice, *A config file records choices*):
+  - **The jump's size**: 1 beat to 16 bars, 4 bars at first as before,
+    a large one four times it; a right-click on either jump (held, they
+    repeat, so a finger has no menu there yet), `beatjump_size_halve`
+    and `_double`, and `beatjump_N_forward`/`_backward` for a pad of one
+    size (`ch_N_jump_back_K`). With no beat a jump stays mplayer's 10 s
+    or 60 s. Per deck and not kept, as a CDJ's.
+  - **The tempo's range**: +-6, 10, 16 or 50 % (a CDJ's WIDE, within the
+    deck's 0.25 to 4), +-16 % by default; a right-click on the slider,
+    every deck at once, kept as `decks/tempo_range`. A tempo past a
+    narrower range stays, the slider at its end.
+  - **The crossfader's curve**: smooth (equal power, as before, the
+    default), constant (each side full to the middle, falling over the
+    far half) or sharp (full until the last tenth, a scratch's cut); a
+    right-click on it, kept as `mixer/crossfader_curve`. Not yet on a
+    phone: a finger held on a fader moves it.
+  Tested in `the_tempos_range_is_chosen_and_kept`,
+  `the_crossfaders_curve_is_chosen_and_kept`, and the jump's in
+  `a_beat_loop_plays_its_bars_again_seamlessly` and
+  `a_mappings_mixer_and_transport_reach_the_decks`.
   **Why no shorter than half a beat, where a CDJ-3000 goes to 1/32**:
   the loop is kept by the tick's timed seeks, one a pass, asked within a
   seek's lead and a tick of the end. Measured at 120 BPM: 1, 1/2 beat

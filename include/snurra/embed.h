@@ -267,6 +267,10 @@ public:
 	/* -1, A alone; 1, B alone; 0, both at equal power (-3 dB each). */
 	void set_crossfader(double position);
 	double crossfader() const;
+	/* Its curve, as chosen: "smooth", "constant", "sharp", or empty to
+	 * follow the default (smooth); kept in the settings. */
+	void set_crossfader_curve(const QString &curve);
+	QString crossfader_curve() const;
 
 	/* The browser under the decks: shown by default, on the desktop's
 	 * music folder or one chosen in it. */

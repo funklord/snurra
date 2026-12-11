@@ -133,6 +133,8 @@ private slots:
 	void a_mappings_lights_show_the_deck_playing();
 	void each_player_takes_the_bindings_named_for_it();
 	void each_deck_has_its_side_of_the_crossfader();
+	void the_crossfaders_curve_is_chosen_and_kept();
+	void the_tempos_range_is_chosen_and_kept();
 	void the_decks_sit_as_the_person_arranged_them();
 	void a_listener_hears_the_deck_its_plug_is_in();
 	void a_listener_hears_one_track_of_a_decks_player();
@@ -1867,7 +1869,7 @@ void embed_test::a_mixxx_mappings_plain_bindings_move_the_decks() {
 	QVERIFY(a->state().eq.part_db(0) <= SNURRA_EQ_KILL);
 	/* The tempo fader made the other way: at its top, the slowest. */
 	send(QStringLiteral("Some Controller:MIDI 1"), 1, snurra_midi_event::cc, 9, 127);
-	QCOMPARE(a->tempo(), float(1 - snurra_tile::tempo_range()));
+	QCOMPARE(a->tempo(), float(1 - a->tempo_range()));
 	const bool playing = b->playing();
 	send(QStringLiteral("Some Controller:MIDI 1"), 2, snurra_midi_event::note_on, 0x3b, 127);
 	QTRY_COMPARE_WITH_TIMEOUT(b->playing(), !playing, 2000);
@@ -1916,14 +1918,15 @@ void embed_test::a_mappings_mixer_and_transport_reach_the_decks() {
 	                        + control("[Channel1]", "beatjump_16_forward", 0x90, 22) + control("[Channel1]", "rate_temp_up", 0x90, 23)
 	                        + control("[Channel1]", "beatloop_4_toggle", 0x90, 24) + control("[Channel1]", "beatloop_3_toggle", 0x90, 25)
 	                        + control("[Channel1]", "loop_halve", 0x90, 26) + control("[Channel1]", "loop_in", 0x90, 27)
-	                        + control("[Channel1]", "loop_out", 0x90, 28)
+	                        + control("[Channel1]", "loop_out", 0x90, 28) + control("[Channel1]", "beatjump_size_double", 0x90, 29)
+	                        + control("[Channel1]", "beatjump_1_backward", 0x90, 30) + control("[Channel1]", "slip_enabled", 0x90, 31)
 	                        + QStringLiteral("</controls></controller></MixxxControllerPreset>");
 	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("controllers"));
 	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("controllers")); });
 	{
 		snurra_bindings bindings;
 		QStringList skipped;
-		QCOMPARE(bindings.import_mixxx(mapping.toUtf8(), &skipped), 10);
+		QCOMPARE(bindings.import_mixxx(mapping.toUtf8(), &skipped), 13);
 		QCOMPARE(skipped.size(), 1);   /* a loop of a length no power of two */
 		bindings.save();
 	}
@@ -2002,6 +2005,26 @@ void embed_test::a_mappings_mixer_and_transport_reach_the_decks() {
 	QCOMPARE(a->loop_in_frame(), int64_t(-1));
 	send(snurra_midi_event::note_on, 21, 127);
 	QVERIFY(!a->looping());
+	/* The jump's size doubled; a jump of one beat back, whatever the
+	 * size, once the deck's own reading has found its beat (it does in
+	 * this tone, at some 88 BPM: the jump above went before it had). */
+	send(snurra_midi_event::note_on, 29, 127);
+	QCOMPARE(a->jump_size(), 5);
+	QTRY_VERIFY_WITH_TIMEOUT(a->beats().valid(), 10000);
+	const int64_t beat = std::llround(a->beats().period);
+	const qint64 back_us = snurra_clock_us();
+	const int64_t back_from = a->deck()->position_at(back_us);
+	auto back_off = [&] {
+		const qint64 now = snurra_clock_us();
+		return a->deck()->position_at(now) - (back_from + snurra_us_to_frames(now - back_us, 48000) - beat);
+	};
+	send(snurra_midi_event::note_on, 30, 127);
+	QTest::qWait(600);
+	QVERIFY2(std::abs(back_off()) < 480, qPrintable(QStringLiteral("a beat back, %1 frames: %2 off").arg(beat).arg(back_off())));
+	send(snurra_midi_event::note_on, 31, 127);
+	QVERIFY(a->slip());
+	send(snurra_midi_event::note_on, 31, 127);
+	QVERIFY(!a->slip());
 	/* Held for half a second, the deck gains some 20 ms on the clock, and
 	 * nothing more once let go. */
 	QTest::qWait(300);
@@ -2275,6 +2298,99 @@ void embed_test::each_player_takes_the_bindings_named_for_it() {
 	QTest::qWait(1100);   /* the window reads the bindings again at most each second */
 	note(52);
 	QTRY_VERIFY_WITH_TIMEOUT(mix->playing(), 2000);
+}
+
+/*
+ * The crossfader's curve (2026-12-11), a DJM's switch: smooth, equal power
+ * and -3 dB a side in the middle, the default and written nowhere;
+ * constant, both full in the middle; sharp, a side full until the last
+ * tenth. A choice is kept and read again; "default" forgets it.
+ */
+void embed_test::the_crossfaders_curve_is_chosen_and_kept() {
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("mixer"));
+	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("mixer")); });
+	auto mix_of = [](snurra_dj &dj, int deck) {
+		QWidget *place = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-%1").arg(QChar(QLatin1Char(char('a' + deck)))));
+		return double(place->findChild<snurra_tile *>()->deck()->mix());
+	};
+	auto near = [](double a, double b) { return std::abs(a - b) < 1e-3; };
+	{
+		snurra_dj dj;
+		for (int deck = 0; deck < 2; ++deck) {
+			snurra_media media;
+			media.path = QStringLiteral("tone:%1").arg(220 * (deck + 1));
+			QVERIFY(dj.load(deck, media));
+		}
+		QVERIFY(dj.crossfader_curve().isEmpty());
+		dj.set_crossfader(0);
+		QVERIFY(near(mix_of(dj, 0), std::sqrt(0.5)) && near(mix_of(dj, 1), std::sqrt(0.5)));
+		dj.set_crossfader(0.5);
+		QVERIFY(near(mix_of(dj, 0), std::cos(0.375 * M_PI)) && near(mix_of(dj, 1), std::cos(0.125 * M_PI)));
+		QVERIFY(!QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).contains(QStringLiteral("mixer/crossfader_curve")));
+		dj.set_crossfader_curve(QStringLiteral("constant"));
+		QVERIFY(near(mix_of(dj, 0), 0.5) && near(mix_of(dj, 1), 1));
+		dj.set_crossfader(0);
+		QVERIFY(near(mix_of(dj, 0), 1) && near(mix_of(dj, 1), 1));
+		dj.set_crossfader_curve(QStringLiteral("sharp"));
+		dj.set_crossfader(0.5);
+		QVERIFY(near(mix_of(dj, 0), 1) && near(mix_of(dj, 1), 1));
+		dj.set_crossfader(0.95);
+		QVERIFY(near(mix_of(dj, 0), 0.5) && near(mix_of(dj, 1), 1));
+		dj.set_crossfader(-1);
+		QVERIFY(near(mix_of(dj, 0), 1) && near(mix_of(dj, 1), 0));
+	}
+	QCOMPARE(QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("mixer/crossfader_curve")).toString(), QStringLiteral("sharp"));
+	snurra_dj again;
+	QCOMPARE(again.crossfader_curve(), QStringLiteral("sharp"));
+	again.set_crossfader_curve(QString());
+	QVERIFY(!QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).contains(QStringLiteral("mixer/crossfader_curve")));
+}
+
+/*
+ * The tempo's range (2026-12-11), a CDJ's 6, 10, 16 and WIDE: +-16 % by
+ * default and written nowhere; chosen, kept and read by a deck made
+ * later; chosen on one deck, every deck's at once. A tempo beyond a
+ * narrower range stays as it was.
+ */
+void embed_test::the_tempos_range_is_chosen_and_kept() {
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("decks"));
+	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("decks")); });
+	auto tile_of = [](snurra_dj &dj, int deck) {
+		return dj.findChild<QWidget *>(QStringLiteral("snurra-deck-%1").arg(QChar(QLatin1Char(char('a' + deck)))))->findChild<snurra_tile *>();
+	};
+	snurra_dj dj;
+	for (int deck = 0; deck < 2; ++deck) {
+		snurra_media media;
+		media.path = QStringLiteral("tone:%1").arg(220 * (deck + 1));
+		QVERIFY(dj.load(deck, media));
+	}
+	snurra_tile *a = tile_of(dj, 0), *b = tile_of(dj, 1);
+	QCOMPARE(a->tempo_range(), 0.16);
+	QSlider *slider = a->findChild<QSlider *>(QStringLiteral("snurra-tempo"));
+	QCOMPARE(slider->maximum(), 160);
+	a->set_tempo(1.1f);
+	snurra_tile::choose_tempo_range(60);
+	emit a->tempo_range_chosen(60);
+	QCOMPARE(a->tempo_range(), 0.06);
+	QCOMPARE(b->tempo_range(), 0.06);
+	QCOMPARE(slider->maximum(), 60);
+	QCOMPARE(slider->value(), 60);
+	QCOMPARE(a->tempo(), 1.1f);
+	QCOMPARE(QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("decks/tempo_range")).toInt(), 60);
+	{
+		snurra_dj again;
+		snurra_media media;
+		media.path = QStringLiteral("tone:330");
+		QVERIFY(again.load(0, media));
+		QCOMPARE(tile_of(again, 0)->tempo_range(), 0.06);
+	}
+	snurra_tile::choose_tempo_range(0);
+	emit a->tempo_range_chosen(0);
+	QCOMPARE(b->tempo_range(), 0.16);
+	QVERIFY(!QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).contains(QStringLiteral("decks/tempo_range")));
+	/* Not one of the four, kept by hand: the default. */
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).setValue(QStringLiteral("decks/tempo_range"), 77);
+	QCOMPARE(snurra_tile::chosen_tempo_range(), 0);
 }
 
 /*
@@ -7508,6 +7624,23 @@ void embed_test::a_beat_loop_plays_its_bars_again_seamlessly() {
 	QVERIFY(deck->looping());
 	QVERIFY2(deck->frame_now() > left_end + 8 * 48000, qPrintable(QString::number(deck->frame_now() - left_end)));
 	deck->set_loop(false);
+	/* The jump's size: a bar, said on its face, four bars large; and so
+	 * many beats whatever the size. */
+	deck->set_playing(false);
+	QCOMPARE(deck->jump_step(false), QStringLiteral("4 bars"));
+	deck->set_jump_size(2);
+	QCOMPARE(deck->jump_step(false), QStringLiteral("1 bar"));
+	QCOMPARE(deck->jump_step(true), QStringLiteral("4 bars"));
+	QCOMPARE(deck->findChild<QToolButton *>(QStringLiteral("snurra-forward"))->text(), QStringLiteral("1 bar\u203a"));
+	int64_t before = deck->frame_now();
+	deck->jump(1, false);
+	QTRY_VERIFY(std::abs(deck->frame_now() - before - 4 * 24000) <= 1);
+	before = deck->frame_now();
+	deck->jump_beats(-1, 0);
+	QTRY_VERIFY(std::abs(deck->frame_now() - before + 24000) <= 1);
+	deck->set_jump_size(99);
+	QCOMPARE(deck->jump_size(), snurra_tile::JUMP_LARGEST);
+	QCOMPARE(deck->jump_step(false), QStringLiteral("16 bars"));
 
 	snurra_node node;
 	snurra_tile *windowed = node.add_tile(placed(QStringLiteral("a"), 0, 0));

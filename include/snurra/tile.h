@@ -163,11 +163,22 @@ public:
 	void toggle_mute();
 
 	/* Jumps (project.md sec 4): back or forward by the track's step --
-	 * 4 or 16 bars where it has a beat, else 10 s or 60 s, or 5 % or
-	 * 20 % from ten minutes up -- and a 10 ms nudge of this tile alone. */
+	 * the jump's size where it has a beat, 4 bars at first, a large one
+	 * four times it; else 10 s or 60 s, or 5 % or 20 % from ten minutes
+	 * up -- and a 10 ms nudge of this tile alone. */
 	void jump(int direction, bool large);
 	void nudge(int direction);
 	QString jump_step(bool large) const;
+	/* The size, 2 to this many beats: 0 to 6, 1 beat to 16 bars, a
+	 * CDJ's beat jump's; 4 at first. Halved and doubled by one either
+	 * way. */
+	static constexpr int JUMP_SMALLEST = 0;
+	static constexpr int JUMP_LARGEST = 6;
+	void set_jump_size(int size);
+	int jump_size() const { return m_jump_size; }
+	/* By 2 to `size` beats whatever the size chosen, a controller's pad
+	 * of its own; with no beat, the step. */
+	void jump_beats(int direction, int size);
 	snurra_beat_grid beats() const { return m_grid; }
 	/* A player in this tile (a deck's, sec 3f): its tracks in timeline
 	 * order, 0 where it holds none. */
@@ -191,7 +202,17 @@ public:
 	void set_tempo(float tempo);
 	float tempo() const { return m_state.tempo; }
 	/* How far the tempo goes either way, as a fraction: 0.16. */
-	static constexpr double tempo_range() { return TEMPO_RANGE / 1000.0; }
+	/* The tempo's reach either way, a fraction: 0.16 for +-16 %. */
+	double tempo_range() const { return m_tempo_range / 1000.0; }
+	/* In tenths of a per cent, a CDJ's choices: 60, 100, 160 or 500 (its
+	 * WIDE, which the deck's 0.25 to 4 holds); 0 the default, 160. The
+	 * tempo stays where it is, the slider clamped to show it. */
+	void set_tempo_range(int tenths);
+	static constexpr int TEMPO_RANGES[4] = { 60, 100, 160, 500 };
+	/* The range chosen for every deck, kept (decks/tempo_range); 0 where
+	 * none is, which follows the default. */
+	static int chosen_tempo_range();
+	static void choose_tempo_range(int tenths);
 	void set_key_lock(bool on);
 	/* The key moved on its own, in semitones (deck.h); its dial follows. */
 	void set_key_shift(int semitones);
@@ -413,6 +434,9 @@ public:
 	QSize minimumSizeHint() const override;
 
 signals:
+	/* A range chosen on this tile's tempo, for every deck (0, the
+	 * default); already kept. */
+	void tempo_range_chosen(int tenths);
 	/* The title was pressed and dragged: where to, in global coordinates. */
 	void handle_moved(snurra_tile *tile, const QPoint &global);
 	void handle_released(snurra_tile *tile, const QPoint &global);
@@ -457,6 +481,9 @@ private:
 	void tick();
 	void show_envelope();
 	void show_jumps();
+	int m_jump_size = 4;
+	void jump_by(qint64 delta_us);
+	void jump_menu(const QPoint &at);
 	qint64 jump_us(bool large) const;
 	void read_video(bool open, std::shared_ptr<snurra_bytes> bytes = nullptr);
 	void read_beats(std::shared_ptr<snurra_bytes> bytes);
@@ -512,7 +539,9 @@ private:
 	QSlider *m_position;
 	QSlider *m_level;
 	QSlider *m_tempo = nullptr;
-	static constexpr int TEMPO_RANGE = 160;   /* tenths of a per cent: +-16 % */
+	static constexpr int TEMPO_RANGE = 160;   /* the default, tenths of a per cent: +-16 % */
+	int m_tempo_range = TEMPO_RANGE;
+	void tempo_menu(const QPoint &at);
 	static constexpr int TEMPO_SNAP = 5;      /* +-0.5 %, dragged, is the middle */
 	QLabel *m_tempo_label = nullptr;
 	QLabel *m_beat_label = nullptr;

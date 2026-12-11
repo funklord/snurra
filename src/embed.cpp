@@ -921,12 +921,45 @@ public:
 	snurra_library *browser = nullptr;
 	double position = 0;
 
-	/* Equal power (project.md sec 3b): cos and sin of the quarter circle.
-	 * A and C on its left, B and D on its right. */
+	/*
+	 * The curve, a DJ mixer's switch (a DJM's three): smooth, equal power
+	 * (project.md sec 3b), cos and sin of the quarter circle, each side
+	 * -3 dB in the middle; constant, each side at full to the middle and
+	 * falling in a straight line over the far half, for mixing in without
+	 * a dip; sharp, each at full until the last tenth, a scratch's cut.
+	 * Kept as chosen (mixer/crossfader_curve) only where chosen: none
+	 * follows the default, which is smooth.
+	 */
+	enum curve_t { SMOOTH, CONSTANT, SHARP };
+	static constexpr const char *CURVE_KEY = "mixer/crossfader_curve";
+	static constexpr curve_t CURVE_DEFAULT = SMOOTH;
+	QString chosen_curve;   /* empty: the default */
+	curve_t curve() const {
+		if (chosen_curve == QLatin1String("smooth")) return SMOOTH;
+		if (chosen_curve == QLatin1String("constant")) return CONSTANT;
+		if (chosen_curve == QLatin1String("sharp")) return SHARP;
+		return CURVE_DEFAULT;
+	}
+	void read_curve() { chosen_curve = QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QLatin1String(CURVE_KEY)).toString(); }
+	void choose_curve(const QString &name) {
+		QSettings settings(QStringLiteral("snurra"), QStringLiteral("snurra"));
+		if (name.isEmpty()) settings.remove(QLatin1String(CURVE_KEY));
+		else settings.setValue(QLatin1String(CURVE_KEY), name);
+		read_curve();
+		apply_crossfader();
+	}
+	/* A and C on its left, B and D on its right. */
 	float crossfader_gain(int deck) const {
-		const double angle = (position + 1) / 2 * M_PI_2;
-		const float gains[3] = { float(std::cos(angle)), float(std::sin(angle)), 1.0f };
-		return gains[side_of(deck)];
+		const int side = side_of(deck);
+		if (side == THRU) return 1.0f;
+		/* How far toward this side's far end, the other's: 0 to 2. */
+		const double away = side == LEFT ? position + 1 : 1 - position;
+		switch (curve()) {
+		case CONSTANT: return float(std::clamp(2 - away, 0.0, 1.0));
+		case SHARP: return float(std::clamp((2 - away) * 10, 0.0, 1.0));
+		case SMOOTH: break;
+		}
+		return float(std::cos(away / 2 * M_PI_2));
 	}
 	void apply_crossfader() {
 		for (int i = 0; i < decks.size(); ++i)
@@ -2694,6 +2727,30 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 		d->position = value / 100.0;
 		d->apply_crossfader();
 	});
+	/* Its curve, on a right-click, as a mixer's switch beside it. Not yet
+	 * on a phone: a finger held on a fader moves it. */
+	d->crossfader->setContextMenuPolicy(Qt::CustomContextMenu);
+	connect(d->crossfader, &QWidget::customContextMenuRequested, this, [this](const QPoint &at) {
+		QMenu menu(this);
+		menu.setObjectName(QStringLiteral("snurra-crossfader-menu"));
+		const QString names[3] = { tr("smooth"), tr("constant"), tr("sharp") };
+		const char *keys[3] = { "smooth", "constant", "sharp" };
+		QAction *follow = menu.addAction(tr("Curve: default (%1)").arg(names[snurra_dj_private::CURVE_DEFAULT]));
+		follow->setCheckable(true);
+		follow->setChecked(d->chosen_curve.isEmpty());
+		connect(follow, &QAction::triggered, this, [this] { d->choose_curve(QString()); });
+		const QString tips[3] = { tr("Smooth: equal power, each side -3 dB in the middle"),
+		                          tr("Constant: each side at full to the middle, falling over the far half"),
+		                          tr("Sharp: each side at full until the last tenth, a scratch's cut") };
+		for (int i = 0; i < 3; ++i) {
+			QAction *one = menu.addAction(tips[i]);
+			one->setCheckable(true);
+			one->setChecked(d->chosen_curve == QLatin1String(keys[i]));
+			const QString key = QLatin1String(keys[i]);
+			connect(one, &QAction::triggered, this, [this, key] { d->choose_curve(key); });
+		}
+		menu.exec(d->crossfader->mapToGlobal(at));
+	});
 	connect(d->browser, &snurra_library::play_requested, this, [this](const QString &path) {
 		snurra_media media;
 		media.path = path;
@@ -3025,6 +3082,11 @@ void snurra_dj_private::install(int deck, snurra_tile *tile, const QString &name
 		emit dj->failed(name, snurra_dj::tr("snurra cannot play %1: it is not sound or video it can read.").arg(name));
 	});
 	QObject::connect(tile, &snurra_tile::close_requested, dj, [this, deck] { unload(deck); });
+	/* A range chosen on one deck's tempo is every deck's, as kept. */
+	QObject::connect(tile, &snurra_tile::tempo_range_chosen, dj, [this](int tenths) {
+		for (dj_deck *one : decks)
+			if (one->tile) one->tile->set_tempo_range(tenths);
+	});
 	/* Sync: this deck's beat onto the other's, the phase bent out. */
 	QObject::connect(tile, &snurra_tile::sync_requested, dj, [this, deck](snurra_tile *asking) {
 		snurra_tile *other = other_than(deck);
@@ -3327,8 +3389,15 @@ void snurra_dj_private::apply(const QString &control, snurra_control_kind kind, 
 				tile->set_loop_size(size);
 				if (!tile->looping()) tile->set_loop(true);
 			}
+		} else if (what == QLatin1String("jump_halve") || what == QLatin1String("jump_double")) {
+			tile->set_jump_size(tile->jump_size() + (what == QLatin1String("jump_double") ? 1 : -1));
 		} else if (what.startsWith(QLatin1String("jump_"))) {
-			tile->jump(what == QLatin1String("jump_back") ? -1 : 1, false);
+			/* jump_back, jump_forward: the size chosen; with _K after,
+			 * 2 to K beats. */
+			const int direction = what.startsWith(QLatin1String("jump_back")) ? -1 : 1;
+			const QString size = what.section(QLatin1Char('_'), 2, 2);
+			if (size.isEmpty()) tile->jump(direction, false);
+			else tile->jump_beats(direction, size.toInt());
 		} else {
 			float db[3] = { tile->state().eq.part_db(0), tile->state().eq.part_db(1), tile->state().eq.part_db(2) };
 			float &part = db[eq_part(what)];
@@ -3344,8 +3413,8 @@ void snurra_dj_private::apply(const QString &control, snurra_control_kind kind, 
 	if (what == QLatin1String("level")) {
 		tile->set_level(relative ? tile->level() + step : int(std::lround(at * 100)));
 	} else if (what == QLatin1String("tempo")) {
-		/* The deck's own range, +-16 %, the middle 1. */
-		const double range = snurra_tile::tempo_range();
+		/* The deck's own range (+-16 % by default), the middle 1. */
+		const double range = tile->tempo_range();
 		tile->set_tempo(float(relative ? tile->tempo() + step * 0.001 : 1 + (at * 2 - 1) * range));
 	} else if (what.startsWith(QLatin1String("eq_"))) {
 		const int band = eq_part(what);
@@ -3970,6 +4039,7 @@ void snurra_dj::set_deck_count(int count) {
 	}
 	d->place_decks();
 	d->read_sides();
+	d->read_curve();
 	d->name_sides();
 	d->show_plugs();
 	d->apply_crossfader();
@@ -3984,6 +4054,14 @@ void snurra_dj::set_deck_count(int count) {
 
 int snurra_dj::deck_count() const {
 	return int(d->decks.size());
+}
+
+void snurra_dj::set_crossfader_curve(const QString &curve) {
+	d->choose_curve(curve);
+}
+
+QString snurra_dj::crossfader_curve() const {
+	return d->chosen_curve;
 }
 
 void snurra_dj::set_crossfader(double position) {

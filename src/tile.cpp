@@ -1477,6 +1477,8 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 			if (QGuiApplication::keyboardModifiers() & Qt::ControlModifier) nudge(direction);
 			else jump(direction, false);
 		});
+		jumper->setContextMenuPolicy(Qt::CustomContextMenu);
+		connect(jumper, &QWidget::customContextMenuRequested, this, [this, jumper](const QPoint &at) { jump_menu(jumper->mapToGlobal(at)); });
 	}
 	m_back->setObjectName(QStringLiteral("snurra-back"));
 	m_forward->setObjectName(QStringLiteral("snurra-forward"));
@@ -1593,11 +1595,15 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 	m_tempo->setObjectName(QStringLiteral("snurra-tempo"));
 	m_tempo->setAccessibleName(tr("Tempo"));
 	m_tempo->setToolTip(tr("Tempo; a double-click puts it back"));
-	m_tempo->setRange(-TEMPO_RANGE, TEMPO_RANGE);
+	m_tempo_range = chosen_tempo_range() > 0 ? chosen_tempo_range() : TEMPO_RANGE;
+	m_tempo->setRange(-m_tempo_range, m_tempo_range);
 	m_tempo->installEventFilter(this);
+	/* Its range, a CDJ's switch, on a right-click. */
+	m_tempo->setContextMenuPolicy(Qt::CustomContextMenu);
+	connect(m_tempo, &QWidget::customContextMenuRequested, this, [this](const QPoint &at) { tempo_menu(m_tempo->mapToGlobal(at)); });
 	speed->addWidget(m_tempo, 1);
 	m_tempo_label = new QLabel(m_controls);
-	m_tempo_label->setMinimumWidth(fontMetrics().horizontalAdvance(QStringLiteral("-16.0 %")));
+	m_tempo_label->setMinimumWidth(fontMetrics().horizontalAdvance(QStringLiteral("-50.0 %")));
 	speed->addWidget(m_tempo_label);
 	/* The beat and the key as heard, as a DJ deck's head shows them: the
 	 * BPM at this tempo, the key moved with it unless locked. */
@@ -1831,7 +1837,7 @@ void snurra_tile::set_beats(const snurra_beat_grid &grid) {
  */
 qint64 snurra_tile::jump_us(bool large) const {
 	if (m_grid.valid()) {
-		const int64_t frames = std::llround((large ? 64 : 16) * m_grid.period);
+		const int64_t frames = std::llround(std::ldexp(m_grid.period, m_jump_size + (large ? 2 : 0)));
 		return qint64(snurra_frames_to_us(frames, m_deck->rate()));
 	}
 	constexpr qint64 SECOND = 1000000;
@@ -1839,17 +1845,56 @@ qint64 snurra_tile::jump_us(bool large) const {
 	return m_state.duration_us * (large ? 20 : 5) / 100;
 }
 
+/* "1 beat", "2 beats", "1 bar", "16 bars": bars from four beats on. */
+static QString beats_said(int beats) {
+	if (beats >= 4 && beats % 4 == 0) return beats == 4 ? snurra_tile::tr("1 bar") : snurra_tile::tr("%1 bars").arg(beats / 4);
+	return beats == 1 ? snurra_tile::tr("1 beat") : snurra_tile::tr("%1 beats").arg(beats);
+}
+
 QString snurra_tile::jump_step(bool large) const {
-	if (m_grid.valid()) return large ? tr("16 bars") : tr("4 bars");
+	if (m_grid.valid()) return beats_said(1 << (m_jump_size + (large ? 2 : 0)));
 	if (m_state.duration_us < 600 * qint64(1000000)) return large ? tr("60 s") : tr("10 s");
 	return large ? tr("20 %") : tr("5 %");
 }
 
+void snurra_tile::jump(int direction, bool large) {
+	jump_by(direction * jump_us(large));
+}
+
+void snurra_tile::jump_beats(int direction, int size) {
+	if (!m_grid.valid()) {
+		jump(direction, false);
+		return;
+	}
+	const int64_t frames = std::llround(std::ldexp(m_grid.period, std::clamp(size, JUMP_SMALLEST, JUMP_LARGEST)));
+	jump_by(direction * qint64(snurra_frames_to_us(frames, m_deck->rate())));
+}
+
+void snurra_tile::set_jump_size(int size) {
+	m_jump_size = std::clamp(size, JUMP_SMALLEST, JUMP_LARGEST);
+	show_jumps();
+}
+
+/* Its size, on a right-click on either jump: held, they go on. */
+void snurra_tile::jump_menu(const QPoint &at) {
+	QMenu menu(this);
+	menu.setObjectName(QStringLiteral("snurra-jump-menu"));
+	if (!m_grid.valid()) menu.addAction(tr("No beat known: the jump is %1").arg(jump_step(false)))->setEnabled(false);
+	for (int size = JUMP_SMALLEST; size <= JUMP_LARGEST; ++size) {
+		QAction *one = menu.addAction(beats_said(1 << size));
+		one->setCheckable(true);
+		one->setChecked(size == m_jump_size);
+		one->setEnabled(m_grid.valid());
+		connect(one, &QAction::triggered, this, [this, size] { set_jump_size(size); });
+	}
+	menu.exec(at);
+}
+
 /* Looping, the loop goes along, as a CDJ's and Serato's beat jump take
  * it: the same bars further on. */
-void snurra_tile::jump(int direction, bool large) {
+void snurra_tile::jump_by(qint64 delta_us) {
 	if (m_looping) {
-		const int64_t by = direction * snurra_us_to_frames(jump_us(large), m_deck->rate());
+		const int64_t by = snurra_us_to_frames(std::abs(delta_us), m_deck->rate()) * (delta_us < 0 ? -1 : 1);
 		if (m_loop_from + by >= 0 && (length_frames() <= 0 || m_loop_to + by <= length_frames())) {
 			m_loop_from += by;
 			m_loop_to += by;
@@ -1857,7 +1902,7 @@ void snurra_tile::jump(int direction, bool large) {
 			show_loop();
 		}
 	}
-	seek_by(direction * jump_us(large));
+	seek_by(delta_us);
 }
 
 /* 10 ms, this tile alone: in a window, its lane against the others. */
@@ -3161,6 +3206,44 @@ void snurra_tile::take_drawers_out() {
 	m_drawers_out = true;
 	m_column->removeWidget(m_above);
 	m_column->removeWidget(m_controls);
+}
+
+int snurra_tile::chosen_tempo_range() {
+	const int tenths = QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("decks/tempo_range")).toInt();
+	return std::find(std::begin(TEMPO_RANGES), std::end(TEMPO_RANGES), tenths) != std::end(TEMPO_RANGES) ? tenths : 0;
+}
+
+void snurra_tile::choose_tempo_range(int tenths) {
+	QSettings settings(QStringLiteral("snurra"), QStringLiteral("snurra"));
+	if (tenths > 0) settings.setValue(QStringLiteral("decks/tempo_range"), tenths);
+	else settings.remove(QStringLiteral("decks/tempo_range"));
+}
+
+void snurra_tile::set_tempo_range(int tenths) {
+	m_tempo_range = tenths > 0 ? tenths : TEMPO_RANGE;
+	m_tempo->blockSignals(true);
+	m_tempo->setRange(-m_tempo_range, m_tempo_range);
+	m_tempo->blockSignals(false);
+	set_tempo(m_state.tempo);
+}
+
+void snurra_tile::tempo_menu(const QPoint &at) {
+	QMenu menu(this);
+	menu.setObjectName(QStringLiteral("snurra-tempo-menu"));
+	const int chosen = chosen_tempo_range();
+	auto add = [&](const QString &name, int tenths) {
+		QAction *one = menu.addAction(name);
+		one->setCheckable(true);
+		one->setChecked(chosen == tenths);
+		connect(one, &QAction::triggered, this, [this, tenths] {
+			choose_tempo_range(tenths);
+			set_tempo_range(tenths);
+			emit tempo_range_chosen(tenths);
+		});
+	};
+	add(tr("Range: default (+-%1 %)").arg(TEMPO_RANGE / 10), 0);
+	for (int tenths : TEMPO_RANGES) add(tr("+-%1 %").arg(tenths / 10), tenths);
+	menu.exec(at);
 }
 
 void snurra_tile::set_tempo(float tempo) {

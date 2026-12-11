@@ -307,10 +307,23 @@ static QString mixxx_control(const QString &group, const QString &key) {
 			{ QStringLiteral("loop_double"), QStringLiteral("loop_double") },
 			{ QStringLiteral("loop_in"), QStringLiteral("loop_in") },
 			{ QStringLiteral("loop_out"), QStringLiteral("loop_out") },
-			{ QStringLiteral("beatjump_16_forward"), QStringLiteral("jump_forward") },
-			{ QStringLiteral("beatjump_16_backward"), QStringLiteral("jump_back") },
+			/* The jump by its size, which halves and doubles; by so many
+			 * beats below. */
+			{ QStringLiteral("beatjump_forward"), QStringLiteral("jump_forward") },
+			{ QStringLiteral("beatjump_backward"), QStringLiteral("jump_back") },
+			{ QStringLiteral("beatjump_size_halve"), QStringLiteral("jump_halve") },
+			{ QStringLiteral("beatjump_size_double"), QStringLiteral("jump_double") },
 		};
 		QString what = deck.value(key);
+		/* A jump of so many beats, 1 to 64, by a pad of its own:
+		 * jump_back_K, jump_forward_K, K the power of two. */
+		static const QRegularExpression jumped(QStringLiteral("^beatjump_([0-9.]+)_(forward|backward)$"));
+		if (const QRegularExpressionMatch jump = jumped.match(key); jump.hasMatch()) {
+			const double beats = jump.captured(1).toDouble();
+			const int size = beats > 0 ? int(std::lround(std::log2(beats))) : 99;
+			if (size >= 0 && size <= 6 && std::abs(std::ldexp(1.0, size) - beats) < 0.001)
+				what = QStringLiteral("jump_%1_%2").arg(jump.captured(2) == QLatin1String("forward") ? QStringLiteral("forward") : QStringLiteral("back")).arg(size);
+		}
 		/* A loop of so many beats, 1/2 to 32, by a pad of its own:
 		 * loop_size_N, N the power of two, -1 to 5 (tile.h): a shorter
 		 * one is left out rather than be the wrong length. */
@@ -358,7 +371,7 @@ static bool pressed_control(const QString &control) {
 	for (const char *end : { "_play", "_cue", "_listen", "_sync", "_load", "_key_lock", "_loop", "_kill", "_bend_up", "_bend_down", "_jump_back", "_jump_forward", "_slip",
 	                         "_loop_halve", "_loop_double", "_loop_in", "_loop_out" })
 		if (control.endsWith(QLatin1String(end))) return true;
-	if (control.contains(QLatin1String("_loop_size_"))) return true;
+	if (control.contains(QLatin1String("_loop_size_")) || control.contains(QLatin1String("_jump_"))) return true;
 	return control == QLatin1String("record") || control == QLatin1String("browse_next") || control == QLatin1String("browse_prev") || control.contains(QLatin1String("_hotcue_"));
 }
 
