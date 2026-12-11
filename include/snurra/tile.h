@@ -646,6 +646,7 @@ private:
 	int chapter_at(qint64 us) const;
 	void show_chapters();
 	class snurra_eq_line *m_eq = nullptr;
+	class snurra_vu *m_vu = nullptr;   /* behind the EQ line, off a mixer */
 	QWidget *m_eq_name = nullptr;
 	QWidget *m_speaker = nullptr;
 	bool m_on_mixer = false;

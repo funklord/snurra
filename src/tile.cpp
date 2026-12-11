@@ -1,6 +1,7 @@
 #include "snurra/tile.h"
 #include "snurra/wave_style.h"
 #include "snurra/controls.h"
+#include "snurra/mixer.h"
 #include "snurra/source.h"
 
 #include <QCoreApplication>
@@ -1672,6 +1673,12 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 	QLabel *eq_name = new QLabel(tr("EQ"), m_controls);
 	m_eq_name = eq_name;
 	snurra_mute(eq_name);
+	/* The deck's meter behind the line, where no mixer strip has one
+	 * (tick puts it there). */
+	m_vu = new snurra_vu(m_controls);
+	m_vu->setObjectName(QStringLiteral("snurra-vu"));
+	m_vu->set_across(true);
+	m_vu->hide();
 	m_eq = new snurra_eq_line(m_controls);
 	m_eq->setObjectName(QStringLiteral("snurra-eq"));
 	m_eq->setAccessibleName(tr("EQ"));
@@ -3758,6 +3765,23 @@ void snurra_tile::tick() {
 	follow_player_beat();
 	notice_played();
 	if (m_heard && m_heard->isVisible()) m_heard->setValue(int(std::lround(100 * std::min(1.0f, m_deck->heard_gain()))));
+	/* Off a mixer, the meter behind the EQ line (mixer.h, snurra_vu), at
+	 * this tick: on a mixer its strip has the deck's. */
+	if (m_vu && !m_on_mixer) {
+		const QString meter = snurra_meter_shown();
+		const bool shown = meter != QLatin1String("off") && m_eq && m_eq->isVisible();
+		m_deck->set_metered(shown);
+		/* Beside the line, wherever its row has put it, and under it. */
+		if (shown && m_vu->parentWidget() != m_eq->parentWidget()) {
+			m_vu->setParent(m_eq->parentWidget());
+			m_vu->stackUnder(m_eq);
+		}
+		if (shown && m_vu->geometry() != m_eq->geometry()) m_vu->setGeometry(m_eq->geometry());
+		if (shown != m_vu->isVisible()) m_vu->setVisible(shown);
+		if (shown) m_vu->show_peak(m_deck->take_peak(), meter == QLatin1String("full"));
+	} else if (m_vu && m_vu->isVisible()) {
+		m_vu->hide();
+	}
 	/* The length once the source has said it; a dummy until then. */
 	const int64_t length = m_deck->length();
 	if (length > 0 && frames_to_us(length, m_deck->rate()) != m_state.duration_us) {

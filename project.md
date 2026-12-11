@@ -4501,8 +4501,10 @@ controls; each tile very compact but resizeable).
   strip's 10 Hz refresh, shown as it is, no hold: for a slow machine)
   and off (none drawn, no peak kept by the deck). Chosen on a
   right-click or a finger held on the deck's letter or the EQ's names.
-  The deck keeps a peak only while metered, a compare a frame. Not in a
-  tile's own panel yet, where a phone has its EQ. Tested in
+  The deck keeps a peak only while metered, a compare a frame. Off a
+  mixer -- a phone, a window's lane -- the same meter lies behind the
+  tile's drawn EQ line, left to right, at the tile's 10 Hz tick; on a
+  mixer only the strip's is drawn, so one reader takes the peak. Tested in
   `a_strips_meter_behind_its_eq_shows_its_deck_and_can_be_off`, which
   fails with the deck's peak never kept.
   **A finger held for these menus** (2026-12-11): a phone has no right

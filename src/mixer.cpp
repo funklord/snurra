@@ -40,6 +40,14 @@ float db_of(int step) {
 
 }
 
+namespace {
+/* Read once, then as set: a tile asks ten times a second. */
+QString &meter_cache() {
+	static QString chosen = QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("mixer/vu_meter")).toString();
+	return chosen;
+}
+}
+
 snurra_vu::snurra_vu(QWidget *parent) : QWidget(parent) {
 	setAttribute(Qt::WA_TransparentForMouseEvents);
 	setFocusPolicy(Qt::NoFocus);
@@ -74,15 +82,19 @@ void snurra_vu::paintEvent(QPaintEvent *) {
 	const int held = m_held > FLOOR_DB ? int(std::floor((m_held - FLOOR_DB) / 3)) : -1;
 	if (lit <= 0 && held < 0) return;
 	QPainter paint(this);
-	const double step = double(height()) / segments;
+	const double step = double(m_across ? width() : height()) / segments;
 	for (int segment = 0; segment < segments; ++segment) {
 		const bool on = segment < lit;
 		if (!on && segment != held - 1) continue;
 		const float top_db = FLOOR_DB + 3.0f * float(segment + 1);
 		QColor colour = top_db > -3 ? QColor(230, 40, 30) : top_db > -9 ? QColor(240, 170, 20) : QColor(40, 200, 60);
 		colour.setAlpha(on ? 70 : 120);
-		const double bottom = height() - segment * step;
-		paint.fillRect(QRectF(1, bottom - step + 1, width() - 2, step - 1), colour);
+		if (m_across) {
+			paint.fillRect(QRectF(segment * step + 1, 1, step - 1, height() - 2), colour);
+		} else {
+			const double bottom = height() - segment * step;
+			paint.fillRect(QRectF(1, bottom - step + 1, width() - 2, step - 1), colour);
+		}
 	}
 }
 
@@ -99,7 +111,7 @@ snurra_mixer::snurra_mixer(QWidget *parent) : QWidget(parent) {
 		if (isVisible()) refresh();
 	});
 	tick->start();
-	m_meter_chosen = QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("mixer/vu_meter")).toString();
+	m_meter_chosen = meter_cache();
 	m_meter_timer = new QTimer(this);
 	m_meter_timer->setInterval(33);
 	connect(m_meter_timer, &QTimer::timeout, this, [this] {
@@ -363,14 +375,20 @@ snurra_mixer::master_strip snurra_master_strip(QWidget *parent, snurra_engine *e
 	return m_master;
 }
 
-QString snurra_mixer::meter_shown() const {
-	if (m_meter_chosen == QLatin1String("light") || m_meter_chosen == QLatin1String("off")) return m_meter_chosen;
+QString snurra_meter_shown() {
+	const QString &chosen = meter_cache();
+	if (chosen == QLatin1String("light") || chosen == QLatin1String("off")) return chosen;
 	return QStringLiteral("full");
+}
+
+QString snurra_mixer::meter_shown() const {
+	return snurra_meter_shown();
 }
 
 void snurra_mixer::set_meter_mode(const QString &mode) {
 	m_meter_chosen = mode == QLatin1String("full") || mode == QLatin1String("light") || mode == QLatin1String("off") ? mode : QString();
 	QSettings settings(QStringLiteral("snurra"), QStringLiteral("snurra"));
+	meter_cache() = m_meter_chosen;
 	if (m_meter_chosen.isEmpty()) settings.remove(QStringLiteral("mixer/vu_meter"));
 	else settings.setValue(QStringLiteral("mixer/vu_meter"), m_meter_chosen);
 	if (meter_shown() == QLatin1String("full")) m_meter_timer->start();

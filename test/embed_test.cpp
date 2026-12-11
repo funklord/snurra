@@ -2788,7 +2788,8 @@ void embed_test::the_mixer_strips_are_each_decks_own() {
  * it to there, before the fader, so a fader down leaves it lit; deck B,
  * empty, stays dark; the EQ's kill of every band takes it down. Light
  * shows it on the strip's tick, off hides it and the deck keeps no peak;
- * and only a choice is kept, the default being none.
+ * and only a choice is kept, the default being none. On a phone, with no
+ * strips, the same meter is behind the tile's own EQ line.
  */
 void embed_test::a_strips_meter_behind_its_eq_shows_its_deck_and_can_be_off() {
 	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("mixer/vu_meter"));
@@ -2847,6 +2848,20 @@ void embed_test::a_strips_meter_behind_its_eq_shows_its_deck_and_can_be_off() {
 	mixer->set_meter_mode(QString());
 	QVERIFY(!QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).contains(QStringLiteral("mixer/vu_meter")));
 	QTRY_VERIFY_WITH_TIMEOUT(a.meter->isVisible() && a.meter->shown_db() > -10.0f, 3000);
+
+	/* A phone: no strips, and the meter behind the tile's own EQ line. */
+	dj.resize(412, 915);
+	QTRY_VERIFY_WITH_TIMEOUT(mixer->isHidden(), 2000);
+	snurra_vu *behind = static_cast<snurra_vu *>(tile->findChild<QWidget *>(QStringLiteral("snurra-vu")));
+	QWidget *line = tile->findChild<QWidget *>(QStringLiteral("snurra-eq"));
+	QVERIFY(behind && line);
+	QTRY_VERIFY_WITH_TIMEOUT(behind->isVisible() && behind->shown_db() > -10.0f, 3000);
+	QCOMPARE(behind->geometry(), line->geometry());
+	QVERIFY(behind->parentWidget() == line->parentWidget());
+	QVERIFY(behind->parentWidget()->children().indexOf(behind) < behind->parentWidget()->children().indexOf(line));   /* under it */
+	mixer->set_meter_mode(QStringLiteral("off"));
+	QTRY_VERIFY_WITH_TIMEOUT(behind->isHidden(), 1000);
+	mixer->set_meter_mode(QString());
 	tile->set_playing(false);
 }
 

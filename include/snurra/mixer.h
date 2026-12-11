@@ -26,6 +26,8 @@ class snurra_vu : public QWidget {
 public:
 	explicit snurra_vu(QWidget *parent);
 	static constexpr float FLOOR_DB = -36.0f;
+	/* Left to right, as behind a tile's drawn EQ, rather than upward. */
+	void set_across(bool across) { m_across = across; }
 	/* The loudest since the last, as a gain. Smooth: falls at 24 dB a
 	 * second and holds its peak for a second, a meter's way; else shown
 	 * as it is, with no hold. */
@@ -37,6 +39,7 @@ protected:
 	void paintEvent(QPaintEvent *event) override;
 
 private:
+	bool m_across = false;
 	float m_db = FLOOR_DB;
 	float m_held = FLOOR_DB;
 	qint64 m_last_ms = -1;
@@ -165,6 +168,10 @@ private:
 /* A master section's controls, wired to `engine`, in a box of their own
  * under `parent` -- the decks' mixer's, or a player window's -- and their
  * refresh from the engine, a meter's look included. */
+/* The meters' way, as chosen on any mixer (snurra_mixer::set_meter_mode):
+ * "full", "light" or "off". */
+QString snurra_meter_shown();
+
 snurra_mixer::master_strip snurra_master_strip(QWidget *parent, snurra_engine *engine, bool row = false);
 void snurra_master_refresh(const snurra_mixer::master_strip &strip, snurra_engine *engine);
 
