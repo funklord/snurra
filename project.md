@@ -4408,7 +4408,30 @@ controls; each tile very compact but resizeable).
   end). The button says the size ("loop 8", "loop 1/2", "loop in" while
   an in waits; seconds with no beat), and keeps the accessible name
   "Loop" that learning finds it by. A jump while looping takes the loop
-  along, as a CDJ's beat jump does; a seek by hand out of it plays on.
+  along, as a CDJ's beat jump does; a seek by hand out of it plays on,
+  caught again coming back into it. Past its end any other way -- a tick
+  late -- it is brought back in, a glitch rather than a loop lost: a
+  one-beat loop at 120 BPM (250 ms) got away 2 times in 3 at a load of 40
+  (`SLIP_SIZE_PROBE=1` on `slip_plays_on_from_where_the_track_got_to`),
+  and played on through the track with the loop said to be on.
+  **Slip** (2026-12-11, the same request; a CDJ's and Serato's): on, a
+  loop, a hand on the record (the jog or the lane's waveform) and a hot
+  cue held each move what is heard while the track runs on beneath at
+  the deck's tempo; when the last of them lets go it plays from where
+  the track has got to, a seek's lead on so it lands with no gap. The
+  track beneath is a frame and a moment, moved on before each change of
+  tempo or play; a bend is not counted. A hot cue in slip plays while
+  its pad is down and goes back on release -- a controller's note off,
+  or the screen's pad pressed and let go; without slip a pad still acts
+  on its click. The hand reaches the deck through the tile
+  (`hold_by_hand`) so that slip knows the moment it took hold. Slip is
+  in the loop's menu, its button underlined while on, and `slip_enabled`
+  from a Mixxx mapping, with a light: a button of its own, by the loop
+  or by key lock, made a phone's deck ask 428 px of the 412 two decks
+  have upright (`a_phones_decks_fit_and_show_a_section_at_a_time`,
+  `the_dj_player_loads_two_decks_and_crosses_them`). Tested in `slip_plays_on_from_where_the_track_got_to`: each of
+  the three within 10 ms of an unbroken count, and, as the control, the
+  same loop without slip let go plays on from inside it.
   **Why no shorter than half a beat, where a CDJ-3000 goes to 1/32**:
   the loop is kept by the tick's timed seeks, one a pass, asked within a
   seek's lead and a tick of the end. Measured at 120 BPM: 1, 1/2 beat

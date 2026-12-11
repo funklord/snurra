@@ -279,6 +279,7 @@ static QString mixxx_control(const QString &group, const QString &key) {
 			{ QStringLiteral("beatsync"), QStringLiteral("sync") },
 			{ QStringLiteral("sync_enabled"), QStringLiteral("sync") },
 			{ QStringLiteral("keylock"), QStringLiteral("key_lock") },
+			{ QStringLiteral("slip_enabled"), QStringLiteral("slip") },
 			/* A plain jog (five of Mixxx 2.5's mappings): its nudge and
 			 * its move of a paused deck; a scratch needs the touch. */
 			{ QStringLiteral("jog"), QStringLiteral("jog") },
@@ -354,7 +355,7 @@ static QString mixxx_control(const QString &group, const QString &key) {
 
 /* A control pressed rather than moved. */
 static bool pressed_control(const QString &control) {
-	for (const char *end : { "_play", "_cue", "_listen", "_sync", "_load", "_key_lock", "_loop", "_kill", "_bend_up", "_bend_down", "_jump_back", "_jump_forward",
+	for (const char *end : { "_play", "_cue", "_listen", "_sync", "_load", "_key_lock", "_loop", "_kill", "_bend_up", "_bend_down", "_jump_back", "_jump_forward", "_slip",
 	                         "_loop_halve", "_loop_double", "_loop_in", "_loop_out" })
 		if (control.endsWith(QLatin1String(end))) return true;
 	if (control.contains(QLatin1String("_loop_size_"))) return true;

@@ -220,6 +220,21 @@ public:
 	void loop_in();
 	void loop_out();
 	int64_t loop_in_frame() const { return m_loop_in; }
+	/* Slip (a CDJ's, Serato's): on, a loop, a hand on the record or a
+	 * hot cue held moves what is heard while the track runs on beneath at
+	 * the deck's tempo; let go, it plays from where the track has got to.
+	 * A tile on its own only, as the loop. */
+	void set_slip(bool on);
+	bool slip() const { return m_slip; }
+	/* Where the track beneath has got to, while slipping; -1 else. */
+	int64_t slip_frame();
+	/* A hand on the record, the deck held (deck.h): through the tile, so
+	 * that slip knows the moment. */
+	void hold_by_hand(bool on);
+	/* A hot cue's pad down and up: in slip, held, it plays from the cue
+	 * and back on its release; else down is hot_cue(). */
+	void hot_cue_pressed(int index);
+	void hot_cue_released();
 	bool key_lock() const { return m_state.key_lock; }
 
 	/* Sync (project.md sec 4): asks the window to match this tile's beat to
@@ -509,7 +524,17 @@ private:
 	int64_t m_loop_to = 0;
 	qint64 m_loop_switch_us = INT64_MIN;
 	int m_loop_size = 4;
+	bool m_loop_left = false;   /* sought out of by hand: not pulled back */
 	int64_t m_loop_in = -1;
+	bool m_slip = false;
+	bool m_slipping = false;
+	bool m_cue_held = false;
+	bool m_cue_pad_slipped = false;   /* this press's click is spent */
+	double m_slip_at = 0;             /* the track beneath, a frame */
+	qint64 m_slip_us = 0;             /* ... at this moment */
+	void slip_begin();
+	void slip_advance();
+	void slip_end();
 	void keep_loop();
 	int64_t loop_frames(int size) const;
 	void into_loop();

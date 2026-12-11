@@ -201,6 +201,7 @@ private slots:
 	void the_library_shows_each_tunes_key();
 	void a_tile_says_its_beat_and_key_as_heard();
 	void a_beat_loop_plays_its_bars_again_seamlessly();
+	void slip_plays_on_from_where_the_track_got_to();
 	void a_timed_seek_is_reported_where_it_is_heard();
 	void key_sync_moves_a_tile_into_the_leaders_key();
 	void a_cue_sheet_beside_a_file_is_its_tracklist();
@@ -7500,12 +7501,96 @@ void embed_test::a_beat_loop_plays_its_bars_again_seamlessly() {
 			QCOMPARE(deck->loop_to() - deck->loop_from(), int64_t(12000));
 		}
 	}
+	/* Sought out of by hand, it plays on there, the loop still on. */
+	const int64_t left_end = deck->loop_to();
+	deck->seek_by(10000000);
+	QTest::qWait(800);
+	QVERIFY(deck->looping());
+	QVERIFY2(deck->frame_now() > left_end + 8 * 48000, qPrintable(QString::number(deck->frame_now() - left_end)));
 	deck->set_loop(false);
 
 	snurra_node node;
 	snurra_tile *windowed = node.add_tile(placed(QStringLiteral("a"), 0, 0));
 	windowed->set_loop(true);
 	QVERIFY(!windowed->looping());
+}
+
+/*
+ * Slip (2026-12-11): a loop, a hand on the record and a hot cue held each
+ * move what is heard while the track runs on beneath; let go, it plays
+ * from where the track has got to, within 10 ms of an unbroken count.
+ * Without slip the same loop let go plays on from inside it -- the
+ * control, so the count is not met by the deck merely playing on.
+ */
+void embed_test::slip_plays_on_from_where_the_track_got_to() {
+	QTemporaryDir dir;
+	QFile file(dir.filePath(QStringLiteral("deck.wav")));
+	QVERIFY(file.open(QIODevice::WriteOnly));
+	file.write(make_wav_of(48000 * 60, [](int) { return 1000; }));
+	file.close();
+	snurra_dj dj;
+	snurra_media media;
+	media.path = file.fileName();
+	QVERIFY(dj.load(0, media));
+	dj.show();
+	snurra_tile *deck = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChild<snurra_tile *>();
+	QVERIFY(deck);
+	QTRY_VERIFY_WITH_TIMEOUT(deck->deck()->length() > 0, 3000);
+	deck->set_playing(true);
+	QTest::qWait(1500);   /* its own analysis done: no beat, which would undo ours */
+	deck->set_beats(snurra_beat_grid{ 12000, 0, 10, 48000 });
+	/* Where an unbroken count from now says it is, in ms off. */
+	const qint64 start_us = snurra_clock_us();
+	const int64_t start = deck->deck()->position_at(start_us);
+	auto off_ms = [&] {
+		const qint64 now = snurra_clock_us();
+		return double(deck->deck()->position_at(now) - start - snurra_us_to_frames(now - start_us, 48000)) * 1000 / 48000;
+	};
+	QVERIFY(!deck->findChild<QToolButton *>(QStringLiteral("snurra-loop"))->font().underline());
+	deck->set_slip(true);
+	QVERIFY(deck->slip());
+	QVERIFY(deck->findChild<QToolButton *>(QStringLiteral("snurra-loop"))->font().underline());
+	QCOMPARE(deck->slip_frame(), int64_t(-1));
+
+	/* A loop of two beats, half a second, round twice and more, let go. */
+	deck->set_loop_size(qEnvironmentVariableIntValue("SLIP_SIZE_PROBE") ? 0 : 1);
+	deck->set_loop(true);
+	QVERIFY(deck->looping());
+	QTest::qWait(1500);
+	QVERIFY2(off_ms() < -400, qPrintable(QStringLiteral("looping: %1 ms off, at %2 in [%3, %4)").arg(off_ms()).arg(deck->frame_now()).arg(deck->loop_from()).arg(deck->loop_to())));   /* the loop holds it back */
+	QVERIFY(std::abs(double(deck->slip_frame() - start - snurra_us_to_frames(snurra_clock_us() - start_us, 48000))) < 480);
+	deck->set_loop(false);
+	QTest::qWait(400);
+	QVERIFY2(std::abs(off_ms()) < 10, qPrintable(QStringLiteral("loop: %1 ms off").arg(off_ms())));
+	QCOMPARE(deck->slip_frame(), int64_t(-1));
+
+	/* A hand, a second back, let go. */
+	deck->hold_by_hand(true);
+	deck->deck()->set_hand(double(deck->frame_now() - 48000));
+	QTest::qWait(600);
+	deck->hold_by_hand(false);
+	QTest::qWait(400);
+	QVERIFY2(std::abs(off_ms()) < 10, qPrintable(QStringLiteral("hand: %1 ms off").arg(off_ms())));
+
+	/* A hot cue some seconds back, held a second. */
+	deck->move_hot_cue(0);
+	QTest::qWait(2000);
+	deck->hot_cue_pressed(0);
+	QTest::qWait(1000);
+	QVERIFY(off_ms() < -1000);
+	deck->hot_cue_released();
+	QTest::qWait(400);
+	QVERIFY2(std::abs(off_ms()) < 10, qPrintable(QStringLiteral("hot cue: %1 ms off").arg(off_ms())));
+
+	/* The control: slip off, the loop let go plays on from inside it. */
+	deck->set_slip(false);
+	deck->set_loop(true);
+	const int64_t loop_end = deck->loop_to();
+	QTest::qWait(1200);
+	deck->set_loop(false);
+	QTest::qWait(400);
+	QVERIFY(deck->frame_now() < loop_end + 48000 / 2);
+	QVERIFY(off_ms() < -400);
 }
 
 /*

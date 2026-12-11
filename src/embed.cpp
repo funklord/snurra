@@ -2490,7 +2490,7 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 	/* Scratched by hand on its lane (sec 3f, c3): the deck held, the
 	 * record where the hand has it. */
 	d->waves->on_hold = [this](int deck, bool on) {
-		if (deck < d->decks.size() && d->decks[deck]->tile) d->decks[deck]->tile->deck()->hold(on);
+		if (deck < d->decks.size() && d->decks[deck]->tile) d->decks[deck]->tile->hold_by_hand(on);
 	};
 	d->waves->on_hand = [this](int deck, double seconds) {
 		if (deck >= d->decks.size() || !d->decks[deck]->tile) return;
@@ -3158,6 +3158,7 @@ double snurra_dj_private::light_value(const QString &control) const {
 	if (!tile) return 0;
 	if (what == QLatin1String("play")) return tile->playing() ? 1 : 0;
 	if (what == QLatin1String("key_lock")) return tile->key_lock() ? 1 : 0;
+	if (what == QLatin1String("slip")) return tile->slip() ? 1 : 0;
 	if (what == QLatin1String("loop")) return tile->looping() ? 1 : 0;
 	if (what.startsWith(QLatin1String("loop_size_"))) return tile->looping() && tile->loop_size() == what.mid(10).toInt() ? 1 : 0;
 	if (what.endsWith(QLatin1String("_kill"))) return tile->state().eq.part_db(eq_part(what)) <= SNURRA_EQ_KILL ? 1 : 0;
@@ -3273,19 +3274,24 @@ void snurra_dj_private::apply(const QString &control, snurra_control_kind kind, 
 		plug(chosen, listeners[size_t(chosen)]->deck == deck ? -1 : deck);
 		return;
 	}
-	if (what == QLatin1String("play") || what == QLatin1String("cue") || what == QLatin1String("sync") || what == QLatin1String("key_lock")) {
+	if (what == QLatin1String("play") || what == QLatin1String("cue") || what == QLatin1String("sync") || what == QLatin1String("key_lock") || what == QLatin1String("slip")) {
 		if (off) return;   /* on the press, not the release */
 		if (what == QLatin1String("play")) tile->request_playing(!tile->playing());
 		else if (what == QLatin1String("key_lock")) tile->set_key_lock(!tile->key_lock());
+		else if (what == QLatin1String("slip")) tile->set_slip(!tile->slip());
 		else if (what == QLatin1String("cue")) tile->cue();
 		else emit tile->sync_requested(tile);
 		return;
 	}
 	if (what.startsWith(QLatin1String("hotcue_"))) {
-		if (off) return;   /* on the press */
 		const int index = what.section(QLatin1Char('_'), 1, 1).toInt() - 1;
+		/* The release: a cue held in slip goes back. */
+		if (off) {
+			if (!what.endsWith(QLatin1String("_clear"))) tile->hot_cue_released();
+			return;
+		}
 		if (what.endsWith(QLatin1String("_clear"))) tile->clear_hot_cue(index);
-		else tile->hot_cue(index);
+		else tile->hot_cue_pressed(index);
 		return;
 	}
 	if (apply_effect(decks[deck]->effects, what, off, relative, at, step, kind == snurra_control_kind::button)) return;
@@ -3402,13 +3408,13 @@ void snurra_dj_private::jog(int i, bool touch, bool off, int step) {
 		if (sound->held_by_hand()) return;
 		deck->jog_hand = double(sound->position_at(snurra_clock_us()));
 		sound->set_hand(deck->jog_hand);
-		sound->hold(true);
+		tile->hold_by_hand(true);
 	};
 	if (touch) {
 		deck->jog_touched = !off;
 		if (deck->jog_release) deck->jog_release->stop();
 		if (!off) take_hold();
-		else sound->hold(false);
+		else tile->hold_by_hand(false);
 		return;
 	}
 	if (step == 0) return;
@@ -3428,7 +3434,7 @@ void snurra_dj_private::jog(int i, bool touch, bool off, int step) {
 		deck->jog_release->setSingleShot(true);
 		deck->jog_release->setInterval(120);
 		QObject::connect(deck->jog_release, &QTimer::timeout, deck, [deck] {
-			if (deck->tile && !deck->jog_touched) deck->tile->deck()->hold(false);
+			if (deck->tile && !deck->jog_touched) deck->tile->hold_by_hand(false);
 		});
 	}
 	deck->jog_release->start();
