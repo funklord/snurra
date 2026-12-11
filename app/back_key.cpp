@@ -6,6 +6,12 @@
 #include <QWidget>
 #include <QWindow>
 
+#ifdef Q_OS_ANDROID
+#include <QJniEnvironment>
+#include <QJniObject>
+#include <qpa/qwindowsysteminterface.h>
+#endif
+
 /* How long after the finger was taken the Back may come: 130 ms measured
  * for a quick swipe, and a slow one is held at the edge while looking. */
 static constexpr qint64 SWIPE_MS = 1500;
@@ -31,8 +37,18 @@ bool back_key::eventFilter(QObject *watched, QEvent *event) {
 	}
 	if (static_cast<QKeyEvent *>(event)->key() != Qt::Key_Back) return false;
 	bool ours = m_held;
-	if (type == QEvent::KeyRelease) m_held = false;
-	else if (!ours) ours = m_held = pressed();
+	if (type == QEvent::KeyRelease) {
+		m_held = false;
+	} else if (!ours) {
+		ours = m_held = pressed();
+#ifdef Q_OS_ANDROID
+		/* Nothing open: the app goes behind, playing on, as Android's own
+		 * Back did before snurra_back.java took the key from it. */
+		if (!ours)
+			QNativeInterface::QAndroidApplication::runOnAndroidMainThread(
+			        [] { QJniObject(QNativeInterface::QAndroidApplication::context()).callMethod<jboolean>("moveTaskToBack", "(Z)Z", true); });
+#endif
+	}
 	event->setAccepted(ours);
 	return ours;
 }
@@ -75,3 +91,25 @@ void back_key::watch_touch(QObject *watched, QEvent *event) {
 	default: break;
 	}
 }
+
+#ifdef Q_OS_ANDROID
+/*
+ * On Android's own thread: the press and release queued among the touches
+ * before them, and not waited for (snurra_back.java).
+ */
+static void back_pressed(JNIEnv *, jclass) {
+	for (const QEvent::Type type : { QEvent::KeyPress, QEvent::KeyRelease })
+		QWindowSystemInterface::handleKeyEvent<QWindowSystemInterface::AsynchronousDelivery>(nullptr, type, Qt::Key_Back, Qt::NoModifier);
+}
+
+void back_key::take_from_android() {
+	static const char JAVA[] = "se/vibes/snurra/snurra_back";
+	const JNINativeMethod method = { "pressed", "()V", reinterpret_cast<void *>(back_pressed) };
+	QJniEnvironment env;
+	if (!env.registerNativeMethods(JAVA, { method })) {
+		qWarning("snurra: Back is left to Qt");
+		return;
+	}
+	QJniObject::callStaticMethod<void>(JAVA, "take", "(Landroid/content/Context;)V", QNativeInterface::QAndroidApplication::context().object());
+}
+#endif

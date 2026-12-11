@@ -21,6 +21,12 @@ class back_key : public QObject {
 public:
 	back_key(QWidget *player, QObject *parent);
 	bool eventFilter(QObject *watched, QEvent *event) override;
+#ifdef Q_OS_ANDROID
+	/* Has Android give Back to this rather than to Qt, which waits for
+	 * the answer on Android's thread and froze the app doing it while a
+	 * drop-down was opening (android/.../snurra_back.java). */
+	static void take_from_android();
+#endif
 
 private:
 	bool pressed();

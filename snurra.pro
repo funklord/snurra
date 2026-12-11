@@ -33,6 +33,8 @@ android {
 	# The phone's music, for the DJ player's browser, asked for at start
 	# (main.cpp); declared in android/AndroidManifest.xml.
 	QT += core-private
+	# Back taken from Android and queued to Qt (app/back_key.cpp).
+	QT += gui-private
 	# From VERSION through the Makefile, which can do the arithmetic; the
 	# fallbacks are for a qmake run that does not come through it.
 	isEmpty(SNURRA_VERSION_CODE): SNURRA_VERSION_CODE = 1

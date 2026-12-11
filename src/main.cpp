@@ -390,6 +390,7 @@ int main(int argc, char *argv[]) {
 		}
 #ifdef Q_OS_ANDROID
 		app.installEventFilter(new back_key(player, &app));
+		back_key::take_from_android();
 		player->set_layout_by_screen(true);
 		player->showMaximized();
 		/* A tune given by another app, a file manager say: on a deck that

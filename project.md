@@ -3152,7 +3152,18 @@ the library says what it plays itself.
   a second snurra does on a desktop.
 - **Back closes a menu, a dialog or a full-screen picture first**
   (`app/back_key.h`, after bbq-predictor's), and then puts snurra behind,
-  playing on.
+  playing on. **Back is taken from Android before Qt sees it** (2026-12-11,
+  bbq-predictor's cure, the android-build skill): Qt delivered it
+  synchronously on Android's main thread while its own thread waited on
+  that one for a drop-down's surface, and the app stood still for good.
+  `android/.../snurra_back.java` wraps the window's callback and queues
+  `Key_Back` to Qt without waiting; the manifest turns
+  `enableOnBackInvokedCallback` off so a swipe comes as a key too; and
+  with nothing open the filter puts the task behind itself, which
+  Android's own Back did before. On the API 36 emulator, "more" opened
+  and Back 0 to 200 ms after: the build without it froze (an ANR waiting
+  on the Back key) at the first try in each of two runs; with it, none in
+  40, and Back with nothing open left snurra running behind.
 - **Auto DJ** (`snurra_dj::mix_list`, 2026-12-11): the decks stopped when
   a tune ended, so a phone could play one at a time. "Auto DJ" by the
   browser's search takes the tunes listed, from the chosen one down (200
