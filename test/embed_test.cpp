@@ -2113,6 +2113,37 @@ void embed_test::a_mappings_lights_show_the_deck_playing() {
 }
 
 /*
+
+	/* Another mapping from the window while it runs: its light, at once;
+	 * what is no mapping changes nothing and says so. */
+	QTemporaryDir dir;
+	for (const auto &[name, bytes] : { std::pair{ "other.midi.xml", QByteArray(mapping).replace("0x3B", "0x44") }, { "page.xml", QByteArray("<html/>") } }) {
+		QFile out(dir.filePath(QLatin1String(name)));
+		QVERIFY(out.open(QIODevice::WriteOnly));
+		out.write(bytes);
+	}
+	auto said = [&dj] {
+		QMessageBox *box = dj.findChild<QMessageBox *>(QStringLiteral("snurra-mapping-said"));
+		const QString text = box ? box->text() : QString();
+		delete box;
+		return text;
+	};
+	QCOMPARE(dj.import_mapping(dir.filePath(QStringLiteral("other.midi.xml"))), 1);
+	QVERIFY2(said().contains(QLatin1String("1")), "nothing said");
+	int other = -1;
+	QTRY_VERIFY_WITH_TIMEOUT(
+	        [&] {
+		        snd_seq_event_t *event = nullptr;
+		        while (snd_seq_event_input(controller_seq, &event) >= 0 && event)
+			        if (event->type == SND_SEQ_EVENT_NOTEON && event->data.note.note == 0x44) other = event->data.note.velocity;
+		        return other >= 0;
+	        }(),
+	        2000);
+	QCOMPARE(dj.import_mapping(dir.filePath(QStringLiteral("page.xml"))), -1);
+	QVERIFY(said().contains(QLatin1String("page.xml")));
+	snurra_bindings kept;
+	kept.load();
+	QCOMPARE(kept.lights().size(), 4);
  * An emergency player (project.md sec 3f): a window of its own, named
  * "emergency", and the deck view, both taking controllers. A binding
  * naming the player reaches only it -- `emergency:play` plays the window

@@ -2937,8 +2937,9 @@ alike.
    with a virtual MIDI device: play and the crossfader learned by finger
    and moved, kept over a restart, and over the device gone and come
    back. Not tried: a real controller on a cable, Bluetooth's (not
-   opened), and the lights, which only an imported mapping has and a phone
-   has no way to import. Trying it found the decks' large cue, play and
+   opened), and the lights. Those only a Mixxx mapping tells of, which
+   "Mixxx mapping..." on "learn"'s menu takes since 2026-12-11, there and
+   on a desktop, as `--import-mapping` does, and says what it did not bind. Trying it found the decks' large cue, play and
    sync, the only ones a phone shows, and "load" were not to be learned on
    any screen (`what_a_phones_deck_shows_can_be_learned`). **Learning
    without Alt, 2026-11-21:** a window manager that takes Alt with the

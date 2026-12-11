@@ -224,6 +224,9 @@ public:
 	 * on an output of their own (as --output names one), plugged into one
 	 * deck at a time and hearing it before its fader and the crossfader.
 	 * Its number back; each deck shows "listen", which moves the first
+	/* A Mixxx mapping's file (midi.h, import_mixxx) for them, and what came
+	 * of it said over the decks: how many controls it bound, -1 for none. */
+	int import_mapping(const QString &path);
 	 * listener's plug there. plug(listener, -1) unplugs. */
 	int add_listener(const QString &output);
 	void plug(int listener, int deck);

@@ -913,6 +913,14 @@ bool snurra_controller::open() {
 	return true;
 }
 
+int snurra_controller::import_mapping(const QByteArray &xml, QStringList *skipped) {
+	const int bound = m_bindings.import_mixxx(xml, skipped);
+	if (bound < 0) return bound;
+	m_bindings.save();
+	m_lit.clear();
+	return bound;
+}
+
 void snurra_controller::show_lights(std::function<double(const QString &control)> value_of) {
 	m_value_of = std::move(value_of);
 	if (!m_lights_timer) {

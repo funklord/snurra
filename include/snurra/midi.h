@@ -245,6 +245,9 @@ public:
 	void set_learning(bool on) { m_learn_mode = on; }
 	bool learning_mode() const { return m_learn_mode; }
 	snurra_bindings &bindings() { return m_bindings; }
+	/* A Mixxx mapping taken while it runs (import_mixxx): kept, its lights
+	 * shown at once. The count bound, -1 for no mapping. */
+	int import_mapping(const QByteArray &xml, QStringList *skipped = nullptr);
 	/* An event as MIDI in gives it -- a test's way in. */
 	void take(const snurra_midi_event &event) { received(event); }
 	/* What a light's control is now, 0 or 1; the lights are sent as it

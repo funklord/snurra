@@ -3362,7 +3362,7 @@ bool snurra_dj::take_controllers() {
 	QToolButton *learn = new QToolButton(this);
 	learn->setText(tr("learn"));
 	learn->setAccessibleName(tr("Learn controller bindings"));
-	learn->setToolTip(tr("On: press a control, then move the hardware control meant for it. A right-click: a jog wheel's ticks"));
+	learn->setToolTip(tr("On: press a control, then move the hardware control meant for it. A right-click: a jog wheel's ticks, or a Mixxx mapping"));
 	learn->setCheckable(true);
 	d->buttons->addWidget(learn);
 	learn->setContextMenuPolicy(Qt::ActionsContextMenu);
@@ -3377,6 +3377,12 @@ bool snurra_dj::take_controllers() {
 	 * controller is. */
 	learn->hide();
 	connect(d->controller->findChild<snurra_midi_in *>(), &snurra_midi_in::controller_seen, learn, [learn] { learn->show(); });
+	/* As --import-mapping, for whoever has no command line -- a phone --
+	 * and the only way a controller's lights are told of. */
+	connect(learn->addAction(tr("Mixxx mapping...")), &QAction::triggered, this, [this] {
+		const QString path = QFileDialog::getOpenFileName(this, tr("A controller's mapping for Mixxx"), QString(), tr("Mixxx mappings (*.midi.xml);;All files (*)"));
+		if (!path.isEmpty()) import_mapping(path);
+	});
 #endif
 	d->control_widget(d->crossfader, QStringLiteral("crossfader"));
 	d->control_widget(d->record, QStringLiteral("record"));
@@ -3397,6 +3403,24 @@ void snurra_dj_private::fill_wave(int i, snurra_deck_waves::deck &where) {
 	snurra_tile *tile = deck->tile;
 	/* A tune: its own file read finely; a player's mix has no one file,
 	 * and is left to its deck's overview for now. */
+int snurra_dj::import_mapping(const QString &path) {
+	QFile file(path);
+	QStringList skipped;
+	const int bound = d->controller && file.open(QIODevice::ReadOnly) ? d->controller->import_mapping(file.readAll(), &skipped) : -1;
+	QMessageBox *said = new QMessageBox(bound < 0 ? QMessageBox::Warning : QMessageBox::Information, tr("Mixxx mapping"),
+	                                    bound < 0 ? tr("%1 is not a controller mapping of Mixxx's.").arg(QFileInfo(path).fileName().toHtmlEscaped())
+	                                              : tr("Controls bound: %n.", nullptr, bound),
+	                                    QMessageBox::Ok, this);
+	said->setObjectName(QStringLiteral("snurra-mapping-said"));
+	said->setAttribute(Qt::WA_DeleteOnClose);
+	if (!skipped.isEmpty()) {
+		said->setInformativeText(tr("Not bound: %n. snurra has no such control, or a script moves it, which snurra does not run. \"learn\" binds any by hand.", nullptr, int(skipped.size())));
+		said->setDetailedText(skipped.join(QLatin1Char('\n')));
+	}
+	said->open();
+	return bound;
+}
+
 	const QString source = tile && tile->state().player.empty() ? tile->state().sound_source() : QString();
 	if (source != deck->fine_of) {
 		deck->fine.reset();
