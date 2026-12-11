@@ -3369,6 +3369,16 @@ void snurra_dj_private::apply(const QString &control, snurra_control_kind kind, 
 		tile->set_gain_db(float(db));
 		return;
 	}
+	/* The grid moved by hand: a beat here, earlier, later, twice or half. */
+	if (what == QLatin1String("beat_here") || what.startsWith(QLatin1String("grid_")) || what.startsWith(QLatin1String("bpm_"))) {
+		if (off) return;   /* on the press */
+		if (what == QLatin1String("beat_here")) tile->beat_here();
+		else if (what == QLatin1String("grid_earlier")) tile->move_beats(-10);
+		else if (what == QLatin1String("grid_later")) tile->move_beats(10);
+		else if (what == QLatin1String("bpm_double")) tile->scale_beats(2);
+		else if (what == QLatin1String("bpm_halve")) tile->scale_beats(0.5);
+		return;
+	}
 	if (what.startsWith(QLatin1String("loop")) || what.startsWith(QLatin1String("jump_")) || what.endsWith(QLatin1String("_kill"))) {
 		if (off) return;   /* on the press */
 		if (what == QLatin1String("loop")) {

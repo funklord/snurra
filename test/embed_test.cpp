@@ -1921,13 +1921,14 @@ void embed_test::a_mappings_mixer_and_transport_reach_the_decks() {
 	                        + control("[Channel1]", "loop_halve", 0x90, 26) + control("[Channel1]", "loop_in", 0x90, 27)
 	                        + control("[Channel1]", "loop_out", 0x90, 28) + control("[Channel1]", "beatjump_size_double", 0x90, 29)
 	                        + control("[Channel1]", "beatjump_1_backward", 0x90, 30) + control("[Channel1]", "slip_enabled", 0x90, 31)
+	                        + control("[Channel1]", "beats_set_double", 0x90, 32)
 	                        + QStringLiteral("</controls></controller></MixxxControllerPreset>");
 	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("controllers"));
 	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("controllers")); });
 	{
 		snurra_bindings bindings;
 		QStringList skipped;
-		QCOMPARE(bindings.import_mixxx(mapping.toUtf8(), &skipped), 13);
+		QCOMPARE(bindings.import_mixxx(mapping.toUtf8(), &skipped), 14);
 		QCOMPARE(skipped.size(), 1);   /* a loop of a length no power of two */
 		bindings.save();
 	}
@@ -2022,6 +2023,9 @@ void embed_test::a_mappings_mixer_and_transport_reach_the_decks() {
 	send(snurra_midi_event::note_on, 30, 127);
 	QTest::qWait(600);
 	QVERIFY2(std::abs(back_off()) < 480, qPrintable(QStringLiteral("a beat back, %1 frames: %2 off").arg(beat).arg(back_off())));
+	/* Its grid's BPM doubled by a mapping's beats_set_double. */
+	send(snurra_midi_event::note_on, 32, 127);
+	QVERIFY(std::abs(a->beats().period - double(beat) / 2) < 1);
 	send(snurra_midi_event::note_on, 31, 127);
 	QVERIFY(a->slip());
 	send(snurra_midi_event::note_on, 31, 127);
@@ -7695,6 +7699,23 @@ void embed_test::a_beat_loop_plays_its_bars_again_seamlessly() {
 	deck->set_jump_size(99);
 	QCOMPARE(deck->jump_size(), snurra_tile::JUMP_LARGEST);
 	QCOMPARE(deck->jump_step(false), QStringLiteral("16 bars"));
+	/* The grid moved by hand (paused, so where it is holds still): a
+	 * beat here, 10 ms later, twice the BPM about the beat nearest; kept
+	 * for the file, as a deck made later reads it. */
+	const int64_t here = deck->frame_now();
+	deck->beat_here();
+	QCOMPARE(deck->beats().first, double(here % 24000));
+	deck->move_beats(10);
+	QCOMPARE(deck->beats().first, double((here + 480) % 24000));
+	deck->scale_beats(2);
+	QCOMPARE(deck->beats().period, 12000.0);
+	QCOMPARE(deck->beats().first, double((here + 480) % 12000));
+	snurra_beat_grid kept;
+	QVERIFY(snurra_cached_beats(file.fileName(), -1, 48000, kept));
+	QCOMPARE(kept.period, 12000.0);
+	QCOMPARE(kept.first, double((here + 480) % 12000));
+	deck->scale_beats(0.5);
+	QCOMPARE(deck->beats().period, 24000.0);
 
 	snurra_node node;
 	snurra_tile *windowed = node.add_tile(placed(QStringLiteral("a"), 0, 0));

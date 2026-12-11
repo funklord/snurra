@@ -196,6 +196,14 @@ public:
 	 * of its own; with no beat, the step. */
 	void jump_beats(int direction, int size);
 	snurra_beat_grid beats() const { return m_grid; }
+	/* The grid moved by hand, as a CDJ's grid adjust and Serato's: a beat
+	 * where it is heard now; the whole grid earlier or later by `ms`; its
+	 * beats twice as many (2) or half (0.5), an analysis's commonest miss.
+	 * Kept in place of the one found, until the file changes (beats.h).
+	 * None where no beat is known. */
+	void beat_here();
+	void move_beats(double ms);
+	void scale_beats(double factor);
 	/* A player in this tile (a deck's, sec 3f): its tracks in timeline
 	 * order, 0 where it holds none. */
 	int player_tracks() const { return int(m_player_order.size()); }
@@ -560,6 +568,8 @@ private:
 	static constexpr int TEMPO_RANGE = 160;   /* the default, tenths of a per cent: +-16 % */
 	int m_tempo_range = TEMPO_RANGE;
 	void tempo_menu(const QPoint &at);
+	void keep_beats(snurra_beat_grid grid);
+	void beat_menu(const QPoint &at);
 	static constexpr int TEMPO_SNAP = 5;      /* +-0.5 %, dragged, is the middle */
 	QLabel *m_tempo_label = nullptr;
 	QLabel *m_beat_label = nullptr;

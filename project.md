@@ -4478,6 +4478,19 @@ controls; each tile very compact but resizeable).
   another is chosen and given the knob back with the default. A
   controller's filter knob drives whichever it is. Not yet heard on a
   speaker; tested in `the_channel_knob_plays_the_colour_chosen`.
+  **The beat grid moved by hand** (2026-12-11, the handoff's last item of
+  that list): a right-click on the BPM over a deck, or a controller's
+  `beats_translate_curpos`, `_earlier`, `_later`, `beats_set_double` and
+  `_halve`: a beat where it is heard now; the whole grid 10 ms earlier or
+  later, Mixxx's step; twice or half the BPM, an analysis's commonest
+  miss, about the beat nearest the playhead so the one under the hand
+  stays put. The moved grid is written over the one found in the kept
+  file (`snurra_cache_beats`), so a deck loading the tune later has it,
+  until the file changes and is read again -- a moved grid and a found one
+  are not told apart there: no re-reading of an unchanged file exists for
+  either to lose to. Not on a phone yet (a right-click). Tested in
+  `a_beat_loop_plays_its_bars_again_seamlessly` and
+  `a_mappings_mixer_and_transport_reach_the_decks`.
   **Why no shorter than half a beat, where a CDJ-3000 goes to 1/32**:
   the loop is kept by the tick's timed seeks, one a pass, asked within a
   seek's lead and a tick of the end. Measured at 120 BPM: 1, 1/2 beat

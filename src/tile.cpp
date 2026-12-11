@@ -1610,6 +1610,9 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 	 * BPM at this tempo, the key moved with it unless locked. */
 	m_beat_label = new QLabel(m_controls);
 	m_beat_label->setObjectName(QStringLiteral("snurra-beat"));
+	/* Its grid moved by hand on a right-click (beat_menu). */
+	m_beat_label->setContextMenuPolicy(Qt::CustomContextMenu);
+	connect(m_beat_label, &QWidget::customContextMenuRequested, this, [this](const QPoint &at) { beat_menu(m_beat_label->mapToGlobal(at)); });
 	speed->addWidget(m_beat_label);
 	/* The key and the sync on a row of their own: on one row with the
 	 * tempo, a phone's deck, 186 wide, clipped the buttons' words. */
@@ -3364,6 +3367,66 @@ bool snurra_tile::match_key_of(const snurra_tile *leader) {
 			return true;
 		}
 	return false;
+}
+
+/* The first beat brought into [0, a beat), shown, and kept for the file. */
+void snurra_tile::keep_beats(snurra_beat_grid grid) {
+	if (!grid.valid()) return;
+	grid.first = std::fmod(grid.first, grid.period);
+	if (grid.first < 0) grid.first += grid.period;
+	set_beats(grid);
+	const QString source = m_state.sound_source();
+	if (QFileInfo(source).isFile()) snurra_cache_beats(source, m_state.audio_track, grid);
+}
+
+/* On the frame heard now, in the grid's own frames (its rate the deck's
+ * where it was found at another). */
+void snurra_tile::beat_here() {
+	if (!m_grid.valid()) return;
+	snurra_beat_grid grid = m_grid;
+	const double scale = grid.rate > 0 ? double(grid.rate) / double(m_deck->rate()) : 1.0;
+	grid.first = double(frame_now()) * scale;
+	keep_beats(grid);
+}
+
+void snurra_tile::move_beats(double ms) {
+	if (!m_grid.valid()) return;
+	snurra_beat_grid grid = m_grid;
+	grid.first += ms / 1000.0 * (grid.rate > 0 ? grid.rate : m_deck->rate());
+	keep_beats(grid);
+}
+
+/* About the beat nearest where it is heard, so the beat under the hand
+ * stays put while the rest close up or spread. */
+void snurra_tile::scale_beats(double factor) {
+	if (!m_grid.valid() || factor <= 0) return;
+	snurra_beat_grid grid = m_grid;
+	const double scale = grid.rate > 0 ? double(grid.rate) / double(m_deck->rate()) : 1.0;
+	const double here = double(frame_now()) * scale;
+	const double held = grid.first + std::round((here - grid.first) / grid.period) * grid.period;
+	grid.period /= factor;
+	grid.first = held;
+	keep_beats(grid);
+}
+
+/* On a right-click on the BPM, as rekordbox's grid menu. */
+void snurra_tile::beat_menu(const QPoint &at) {
+	QMenu menu(this);
+	menu.setObjectName(QStringLiteral("snurra-beat-menu"));
+	const bool known = m_grid.valid();
+	auto add = [&](const QString &name, std::function<void()> act) {
+		QAction *one = menu.addAction(name);
+		one->setEnabled(known);
+		connect(one, &QAction::triggered, this, act);
+	};
+	if (!known) menu.addAction(tr("No beat known yet"))->setEnabled(false);
+	add(tr("A beat here"), [this] { beat_here(); });
+	add(tr("The grid 10 ms earlier"), [this] { move_beats(-10); });
+	add(tr("The grid 10 ms later"), [this] { move_beats(10); });
+	menu.addSeparator();
+	add(tr("Twice the BPM"), [this] { scale_beats(2); });
+	add(tr("Half the BPM"), [this] { scale_beats(0.5); });
+	menu.exec(at);
 }
 
 void snurra_tile::show_beat() {
