@@ -6,6 +6,7 @@
 
 #include <atomic>
 #include <memory>
+#include <vector>
 
 #include "snurra/fx.h"
 
@@ -33,6 +34,9 @@ public:
 	/* A file an Android picker gives ("content:") is copied among the
 	 * program's own, since it may not be read again after a restart. */
 	void choose(snurra_fx::hit_t hit, const QString &path);
+	/* A sound sampled (stereo frames at `rate`): kept as a file among the
+	 * program's own, chosen as a file is. */
+	bool take(snurra_fx::hit_t hit, const std::vector<float> &stereo, int rate);
 
 signals:
 	void changed();

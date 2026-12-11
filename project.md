@@ -2614,8 +2614,19 @@ holds it (`a_controller_plays_the_touch_pad_across_up_and_by_its_touch`,
 failing with a button learned there taken for a way). The KP3's "FX
 release" -- a delay ringing on as the finger lifts -- is what the pad's
 delays and rooms do already: a unit's trailing kinds play out when let
-go (`snurra_fx::trails`). Not there: its sampler; measured, not
-listened to.
+go (`snurra_fx::trails`). **Its sampler** (2026-12-11), on the drum
+pads, whose sounds are what a KP3's sample bank is for: a deck's
+effects panel offers, under "sounds", each pad "the last bar played"
+or "the last beat played" -- four beats or one by the deck's grid
+(half seconds without one), ending on the last beat gone by, so it
+plays round in time. The deck's callback copies the frames from its
+history (`snurra_deck::ask_sample`, no allocation there), so it is the
+track as played, before the EQ and effects; kept as a float WAV among
+the program's own, chosen as a file is and removed when replaced. The
+master's panel samples the deck the room hears most
+(`a_drum_pad_samples_the_last_beat_a_deck_played`, every frame of a
+beat from its first, failing with the end not put on the beat).
+Measured, not listened to.
 
 **Not yet, and where it stops:** Mixxx's default skins arrange as
 snurra's own does.

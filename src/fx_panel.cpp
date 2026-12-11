@@ -347,6 +347,17 @@ snurra_fx_panel::snurra_fx_panel(QWidget *parent, const QString &title) : QWidge
 				        if (!file.isEmpty()) snurra_drum_sounds::all().choose(sound, file);
 			        });
 		}
+		/* Or sampled from the deck, a bar or a beat ending where the
+		 * last beat fell. */
+		if (sample) {
+			sounds->addSeparator();
+			for (int i = 0; i < snurra_fx::HITS; ++i) {
+				const snurra_fx::hit_t sound = snurra_fx::hit_t(i);
+				const QString pad = m_drum_pads[i]->accessibleName();
+				connect(sounds->addAction(tr("%1: the last bar played").arg(pad)), &QAction::triggered, this, [this, sound] { sample(sound, 4); });
+				connect(sounds->addAction(tr("%1: the last beat played").arg(pad)), &QAction::triggered, this, [this, sound] { sample(sound, 1); });
+			}
+		}
 		sounds->addSeparator();
 		for (int i = 0; i < snurra_fx::HITS; ++i) {
 			const snurra_fx::hit_t sound = snurra_fx::hit_t(i);

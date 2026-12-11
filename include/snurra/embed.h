@@ -36,6 +36,7 @@
 
 #include <memory>
 
+#include "snurra/fx.h"
 #include "snurra/source.h"
 
 /* 1: snurra_media, snurra_player. 2: snurra_media::subtitles. 3: snurra_dj.
@@ -293,5 +294,11 @@ private:
 	void follow_screen();
 	std::unique_ptr<snurra_dj_private> d;
 };
+
+/* A drum pad's sound sampled from the deck under `tile`: its last `beats`
+ * beats up to the last beat gone by (embed.cpp). Asked now, kept a
+ * moment later, when the deck's callback has copied it. */
+class snurra_tile;
+void snurra_sample_deck(snurra_tile *tile, snurra_fx::hit_t hit, int beats);
 
 #endif

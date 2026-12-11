@@ -55,6 +55,10 @@ public:
 	/* Or any two units: `unit` makes or gives unit 0 or 1, `made` says
 	 * whether either exists yet (the master's, engine.h). */
 	void bind(std::function<snurra_fx &(int unit)> unit, std::function<bool()> made);
+	/* A drum pad's sound sampled from what this panel's deck played --
+	 * the last `beats` beats up to the last beat gone by -- as a KP3's
+	 * sampler; offered in the sounds menu where it is set. */
+	std::function<void(snurra_fx::hit_t hit, int beats)> sample;
 	/* A release effect ended: the deck is to stop. */
 	std::function<void()> on_stop;
 	/* A beat's seconds as heard now, for a release effect's end; 0.5

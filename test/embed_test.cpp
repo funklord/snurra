@@ -23,6 +23,7 @@
 #include <QPushButton>
 #include <QScreen>
 #include <QSettings>
+#include <QStandardPaths>
 #include <QElapsedTimer>
 #include <QAbstractItemModel>
 #include <QGuiApplication>
@@ -209,6 +210,7 @@ private slots:
 	void a_beat_loop_plays_its_bars_again_seamlessly();
 	void a_loops_length_knob_turns_it_down_to_a_32nd_as_it_plays();
 	void a_controller_plays_the_touch_pad_across_up_and_by_its_touch();
+	void a_drum_pad_samples_the_last_beat_a_deck_played();
 	void slip_plays_on_from_where_the_track_got_to();
 	void a_timed_seek_is_reported_where_it_is_heard();
 	void key_sync_moves_a_tile_into_the_leaders_key();
@@ -4902,7 +4904,9 @@ void embed_test::a_drum_pad_is_given_a_file_on_every_deck() {
 			/* Chosen from its menu, a line a pad. */
 			if (one->accessibleName() != QLatin1String("Drum sounds")) continue;
 			emit one->menu()->aboutToShow();
-			QCOMPARE(one->menu()->actions().size(), snurra_fx::HITS + 1);
+			/* And two a pad sampled from the deck (its sampler), apart. */
+			QCOMPARE(one->menu()->actions().size(), snurra_fx::HITS + 2 + 2 * snurra_fx::HITS);
+			QCOMPARE(one->menu()->actions().at(snurra_fx::HITS + 1)->text(), QStringLiteral("Kick: the last bar played"));
 		}
 	}
 	all.choose(snurra_fx::snare, file);
@@ -7887,6 +7891,53 @@ void embed_test::a_beat_loop_plays_its_bars_again_seamlessly() {
 	snurra_tile *windowed = node.add_tile(placed(QStringLiteral("a"), 0, 0));
 	windowed->set_loop(true);
 	QVERIFY(!windowed->looping());
+}
+
+/*
+ * The KP3's sampler, on a drum pad: a deck's last beat, by its grid of a
+ * beat every 24000 frames, sampled into the kick -- a beat long, from a
+ * beat's start (the tune steps up every 2400 frames, ten to a beat, from
+ * none on the beat), kept as a file of the program's own. The deck's
+ * effects panel offers it in its sounds menu.
+ */
+void embed_test::a_drum_pad_samples_the_last_beat_a_deck_played() {
+	QTemporaryDir dir;
+	QFile file(dir.filePath(QStringLiteral("steps.wav")));
+	QVERIFY(file.open(QIODevice::WriteOnly));
+	file.write(make_wav_of(48000 * 30, [](int i) { return ((i % 24000) / 2400) * 3000; }));
+	file.close();
+	snurra_dj dj;
+	dj.resize(1400, 900);
+	dj.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&dj));
+	snurra_media media;
+	media.path = file.fileName();
+	QVERIFY(dj.load(0, media));
+	snurra_tile *tile = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChild<snurra_tile *>();
+	QVERIFY(tile);
+	QTRY_VERIFY_WITH_TIMEOUT(tile->deck()->length() > 0, 3000);
+	tile->set_playing(true);
+	QTest::qWait(1500);   /* its own analysis done */
+	tile->set_beats(snurra_beat_grid{ 24000, 0, 10, 48000 });
+	QTest::qWait(500);
+	snurra_fx_panel *panel = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChild<snurra_fx_panel *>();
+	QVERIFY(panel && panel->sample);
+	snurra_drum_sounds &all = snurra_drum_sounds::all();
+	const QString before = all.path(snurra_fx::kick);
+	panel->sample(snurra_fx::kick, 1);
+	QTRY_VERIFY_WITH_TIMEOUT(all.path(snurra_fx::kick) != before && all.sound(snurra_fx::kick), 3000);
+	QVERIFY(all.path(snurra_fx::kick).startsWith(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)));
+	const std::shared_ptr<const snurra_sample> got = all.sound(snurra_fx::kick);
+	QCOMPARE(got->rate, 48000);
+	QCOMPARE(int(got->frames.size()), 24000 * 2);
+	/* Every frame the beat's own, from its first. */
+	for (int frame = 0; frame < 24000; ++frame) {
+		const float due = float((frame / 2400) * 3000) / 32768.0f;
+		const float heard = got->frames[size_t(2 * frame)];
+		if (std::abs(heard - due) > 1e-3f) QFAIL(qPrintable(QStringLiteral("frame %1: %2, not %3").arg(frame).arg(double(heard)).arg(double(due))));
+	}
+	tile->set_playing(false);
+	all.choose(snurra_fx::kick, QString());
 }
 
 /*

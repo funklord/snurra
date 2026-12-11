@@ -65,6 +65,7 @@
 #include "snurra/deck_waves.h"
 #include "snurra/fx_panel.h"
 #include "snurra/touch_pad.h"
+#include "snurra/drum_sounds.h"
 #include "snurra/wave_style.h"
 #include "snurra/deck_head.h"
 #include "snurra/mixer.h"
@@ -2693,6 +2694,17 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 			        return d->engine->master_fx(unit);
 		        },
 		        [this] { return d->engine && d->engine->has_master_fx(); });
+		/* The master's samples what the room hears most. */
+		master_fx->sample = [this](snurra_fx::hit_t hit, int beats) {
+			snurra_tile *loudest = nullptr;
+			float gain = 0.01f;
+			for (dj_deck *deck : d->decks)
+				if (deck->tile && deck->tile->deck()->heard_gain() > gain) {
+					gain = deck->tile->deck()->heard_gain();
+					loudest = deck->tile;
+				}
+			snurra_sample_deck(loudest, hit, beats);
+		};
 		master_fx->on_stop = [this] {
 			for (dj_deck *deck : d->decks)
 				if (deck->tile) deck->tile->set_playing(false);
@@ -3109,6 +3121,7 @@ void snurra_dj_private::install(int deck, snurra_tile *tile, const QString &name
 	if (pad) pad->again(deck);   /* held or going round, on the new tune too */
 	{
 		QPointer<snurra_tile> held = tile;
+		place->effects->sample = [held](snurra_fx::hit_t hit, int beats) { snurra_sample_deck(held, hit, beats); };
 		place->effects->on_stop = [held] {
 			if (held) held->set_playing(false);
 		};
@@ -3248,6 +3261,47 @@ void snurra_dj_private::name_controls(int deck) {
 	}
 	/* The deck itself, where its tile leaves room: its load. */
 	control_widget(decks[deck], slot + QStringLiteral("load"));
+}
+
+/*
+ * A drum pad's sound sampled from a deck (the KP3's sampler, project.md
+ * sec 3f): the last `beats` beats of the track up to the last beat gone
+ * by -- by its grid, or half seconds with none -- from the deck's own
+ * history, so as heard before the effects and the EQ. Kept as a file
+ * among the program's own (snurra_drum_sounds::take).
+ */
+void snurra_sample_deck(snurra_tile *tile, snurra_fx::hit_t hit, int beats) {
+	if (!tile) return;
+	snurra_deck *deck = tile->deck();
+	const double rate = deck->rate();
+	const snurra_beat_grid grid = tile->beats();
+	const double now = double(deck->position_at(snurra_clock_us()));
+	double period = rate / 2;
+	double end = now;
+	if (grid.valid() && grid.rate > 0) {
+		const double to_deck = rate / grid.rate;
+		period = grid.period * to_deck;
+		const double first = grid.first * to_deck;
+		end = first + std::floor((now - first) / period) * period;
+	}
+	const int64_t frames = std::llround(period * std::max(1, beats));
+	const int64_t from = std::llround(end) - frames;
+	if (from < 0 || !deck->ask_sample(from, frames)) return;
+	/* The next period copies it; a second at most. */
+	QTimer *wait = new QTimer(tile);
+	wait->setInterval(20);
+	auto tries = std::make_shared<int>(50);
+	QObject::connect(wait, &QTimer::timeout, tile, [tile, wait, tries, hit, rate] {
+		std::vector<float> got;
+		if (tile->deck()->take_sample(got)) {
+			if (!got.empty()) snurra_drum_sounds::all().take(hit, got, int(rate));
+			wait->deleteLater();
+		} else if (--*tries <= 0) {
+			tile->deck()->cancel_sample();
+			wait->deleteLater();
+		}
+	});
+	wait->start();
 }
 
 void snurra_dj_private::leading_beat(int64_t &at_us, double &seconds) const {

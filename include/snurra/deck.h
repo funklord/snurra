@@ -164,6 +164,15 @@ public:
 	 * meter reads -- kept only while metered, a meter shown. */
 	void set_metered(bool metered) { m_metered.store(metered, std::memory_order_relaxed); }
 	float take_peak() { return m_peak.exchange(0.0f, std::memory_order_relaxed); }
+	/* A sampler's (the touch pad's KP3, the drum pads' sounds): the
+	 * track's frames [from, from + frames), stereo, copied by the callback
+	 * out of its history; asked, then taken once there -- empty where the
+	 * history no longer or not yet holds them. false while one is asked. */
+	bool ask_sample(int64_t from, int64_t frames);
+	bool take_sample(std::vector<float> &stereo);
+	/* Asked and not wanted after all: none asked again, unless the
+	 * callback is copying it now. */
+	void cancel_sample();
 	/* A gain under the level, the tune's own (the level match): moved
 	 * toward at one unit of gain a second -- half a second from -6 dB to
 	 * none -- so one that arrives while it plays is heard as a short fade
@@ -421,6 +430,13 @@ private:
 	std::atomic<float> m_heard_gain{ 0 };
 	std::atomic<bool> m_metered{ false };
 	std::atomic<float> m_peak{ 0 };
+	/* The sample: 0 none asked, 1 asked (the GUI's buffer ready), 3 the
+	 * callback copying, 2 made (the callback done with it). */
+	std::atomic<int> m_sample_state{ 0 };
+	std::vector<float> m_sample;
+	int64_t m_sample_from = 0;
+	bool m_sample_got = false;
+	void make_sample();
 	std::atomic<float> m_trim{ 1 };
 	float m_trim_now = -1;   /* the callback's: where the trim has got to; -1 before the first */
 	std::atomic<float> m_eq_db[SNURRA_EQ_BANDS] = {};   /* asked, by the grid's narrowest bands */

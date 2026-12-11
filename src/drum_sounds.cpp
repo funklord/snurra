@@ -1,4 +1,8 @@
 #include "snurra/drum_sounds.h"
+#include <QDateTime>
+#include <QtEndian>
+
+#include <cstring>
 
 #include <algorithm>
 
@@ -95,6 +99,46 @@ void snurra_drum_sounds::choose(snurra_fx::hit_t hit, const QString &path) {
 	if (chosen.isEmpty()) kept.remove(key_of(hit));
 	else kept.setValue(key_of(hit), chosen);
 	load(hit);
+}
+
+bool snurra_drum_sounds::take(snurra_fx::hit_t hit, const std::vector<float> &stereo, int rate) {
+	if (stereo.size() < 2 || rate <= 0) return false;
+	QDir().mkpath(copy_folder(hit));
+	/* A name of its own each time, so the one it replaces goes (choose). */
+	const QString path = copy_folder(hit) + QStringLiteral("sampled-%1.wav").arg(QDateTime::currentMSecsSinceEpoch());
+	QFile file(path);
+	if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) return false;
+	/* 32-bit float WAV, stereo. */
+	const quint32 data = quint32(stereo.size() * sizeof(float));
+	QByteArray head;
+	auto u32 = [&head](quint32 v) { for (int i = 0; i < 4; ++i) head.append(char((v >> (8 * i)) & 0xff)); };
+	auto u16 = [&head](quint16 v) { head.append(char(v & 0xff)); head.append(char(v >> 8)); };
+	head.append("RIFF");
+	u32(36 + data);
+	head.append("WAVEfmt ");
+	u32(16);
+	u16(3);
+	u16(2);
+	u32(quint32(rate));
+	u32(quint32(rate) * 8);
+	u16(8);
+	u16(32);
+	head.append("data");
+	u32(data);
+	QByteArray body(int(data), Qt::Uninitialized);
+	for (size_t i = 0; i < stereo.size(); ++i) {
+		quint32 bits;
+		std::memcpy(&bits, &stereo[i], 4);
+		qToLittleEndian(bits, body.data() + 4 * i);
+	}
+	const bool written = file.write(head) == head.size() && file.write(body) == body.size();
+	file.close();
+	if (!written) {
+		QFile::remove(path);
+		return false;
+	}
+	choose(hit, path);
+	return true;
 }
 
 void snurra_drum_sounds::load(snurra_fx::hit_t hit) {

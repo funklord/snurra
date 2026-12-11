@@ -396,6 +396,42 @@ bool snurra_deck::history_frame(int64_t frame, float &left, float &right) const 
 	return true;
 }
 
+bool snurra_deck::ask_sample(int64_t from, int64_t frames) {
+	if (frames <= 0 || m_sample_state.load(std::memory_order_acquire) != 0) return false;
+	m_sample.assign(size_t(2 * frames), 0.0f);
+	m_sample_from = from;
+	m_sample_state.store(1, std::memory_order_release);
+	return true;
+}
+
+void snurra_deck::cancel_sample() {
+	int asked = 1;
+	if (m_sample_state.compare_exchange_strong(asked, 0, std::memory_order_acq_rel)) return;
+	std::vector<float> dropped;
+	take_sample(dropped);
+}
+
+bool snurra_deck::take_sample(std::vector<float> &stereo) {
+	if (m_sample_state.load(std::memory_order_acquire) != 2) return false;
+	stereo.clear();
+	if (m_sample_got) stereo.swap(m_sample);
+	m_sample.clear();
+	m_sample_state.store(0, std::memory_order_release);
+	return true;
+}
+
+/* The callback's: no allocation, the buffer the GUI made -- unless the
+ * GUI took the asking back first (cancel_sample). */
+void snurra_deck::make_sample() {
+	int asked = 1;
+	if (!m_sample_state.compare_exchange_strong(asked, 3, std::memory_order_acq_rel)) return;
+	const int64_t frames = int64_t(m_sample.size() / 2);
+	m_sample_got = m_sample_from >= m_history_first && m_sample_from + frames <= m_history_end;
+	for (int64_t i = 0; m_sample_got && i < frames; ++i)
+		history_frame(m_sample_from + i, m_sample[size_t(2 * i)], m_sample[size_t(2 * i + 1)]);
+	m_sample_state.store(2, std::memory_order_release);
+}
+
 bool snurra_deck::next_frame(float &left, float &right) {
 	/* Let go behind the newest frame played: those frames again, from the
 	 * history, until the reader's next is the one wanted. */
@@ -688,6 +724,9 @@ snurra_fx_settings snurra_deck::effect() const {
  * rings on as the record is scratched.
  */
 void snurra_deck::render_add(float *out, int frames, int64_t present_us) {
+	/* A sample asked, whatever the deck is doing: paused or under a hand,
+	 * its history is still there. */
+	if (m_sample_state.load(std::memory_order_acquire) == 1) make_sample();
 	snurra_fx *units[FX_UNITS];
 	bool any = false;
 	for (int u = 0; u < FX_UNITS; ++u) {
