@@ -1,6 +1,7 @@
 #include "snurra/embed.h"
 
 #include <QAbstractButton>
+#include <QAction>
 #include <QDial>
 #include <QLocalServer>
 #include <QLocalSocket>
@@ -43,6 +44,7 @@
 
 #include <atomic>
 #include <cmath>
+#include <random>
 
 #include "snurra/beats.h"
 #include "snurra/clock.h"
@@ -726,6 +728,9 @@ public:
 	bool unfold_player(const snurra_tile_state &outer, int holder, int first_on = 0);
 	void mix(std::vector<snurra_tile_state> list);
 	void match_cued(int64_t time);
+	void go_round();
+	std::vector<snurra_tile_state> round;   /* Auto DJ's list, to begin again */
+	QAction *shuffled = nullptr, *repeated = nullptr;   /* the person's, on its button's menu */
 	void step(int direction);
 	QPushButton *automatic = nullptr;   /* "Auto DJ" */
 	int list_asked = 0;                 /* counted: an older list read comes to nothing */
@@ -1684,6 +1689,39 @@ void snurra_dj_private::match_cued(int64_t time) {
 	}
 }
 
+/* The list again after its last, crossing into its first as into any
+ * other: put on the end of the player as the last one sounds. */
+void snurra_dj_private::go_round() {
+	if (!score->match || !repeated || !repeated->isChecked() || round.empty() || !score->started.back()) return;
+	const size_t had = score->states.size();
+	int channel = score->channel.back();
+	const int other = had > 1 ? score->channel[had - 2] : channel == 0 ? 1 : 0;
+	const int pair[2] = { channel, other == channel ? (channel == 0 ? 1 : 0) : other };
+	std::vector<snurra_tile_state> list = round;
+	if (shuffled->isChecked()) std::shuffle(list.begin(), list.end(), std::mt19937(std::random_device{}()));
+	for (size_t i = 0; i < list.size(); ++i) {
+		/* As recorded, and put in tempo once it is cued (match_cued): what
+		 * a hand did to it last time was for then. */
+		snurra_tile_state one;
+		one.source = list[i].source;
+		one.sound = list[i].sound;
+		one.audio_track = list[i].audio_track;
+		one.duration_us = list[i].duration_us;
+		one.row = score->states.back().row;
+		one.column = score->states.back().column + 1;
+		score->states.push_back(one);
+		score->channel.push_back(pair[(i + 1) % 2]);
+	}
+	const size_t now = score->states.size();
+	for (std::vector<int64_t> *times : { &score->start, &score->end, &score->in, &score->out }) times->resize(now);
+	score->started.resize(now, false);
+	score->matched.resize(now, false);
+	score->stage.resize(now, -1);
+	score->ridden.resize(now);
+	score->crossed.resize(now);
+	retime();
+}
+
 /*
  * The list read, as a train over the decks (mix_list). A tune playing is
  * its first, from where it is and as the hand has it, on its own deck; of
@@ -1708,6 +1746,7 @@ void snurra_dj_private::mix(std::vector<snurra_tile_state> list) {
 		if (automatic) automatic->setChecked(false);
 		return;
 	}
+	round = list;
 	const int rate = engine->rate();
 	double heard = 0;   /* the tempo the one before is heard at */
 	for (size_t i = 0; i < list.size(); ++i) {
@@ -2121,6 +2160,7 @@ void snurra_dj_private::conduct() {
 	}
 	const int64_t time = score_time(now);
 	match_cued(time);
+	go_round();
 	const int64_t lead = snurra_us_to_frames(1500000, engine->rate());
 	bool left = false;
 	for (size_t i = 0; i < score->states.size(); ++i) {
@@ -2269,6 +2309,13 @@ bool snurra_dj::unfold(int deck) {
 
 bool snurra_dj::mixing() const {
 	return d->score != nullptr;
+}
+
+QStringList snurra_dj::mixed() const {
+	QStringList names;
+	if (d->score)
+		for (const snurra_tile_state &one : d->score->states) names << one.sound_source();
+	return names;
 }
 
 void snurra_dj::step(int direction) {
@@ -2594,14 +2641,39 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 		media.path = path;
 		load(d->idle_deck(), media);
 	});
-	d->automatic = d->browser->add_button(tr("Auto DJ"), tr("Plays the tunes listed, from the chosen one down, mixing each into the next over the decks; any deck is yours to take. Again, and it stops choosing"));
+	d->automatic = d->browser->add_button(tr("Auto DJ"), tr("Plays the tunes listed, from the chosen one down, mixing each into the next over the decks; any deck is yours to take. Again, and it stops choosing. A right-click, or a finger held: shuffled, and round again"));
 	d->automatic->setObjectName(QStringLiteral("snurra-auto-dj"));
 	d->automatic->setCheckable(true);
+	/* How it goes through the list, kept as the person's choice; neither
+	 * writes nothing. */
+	d->automatic->setContextMenuPolicy(Qt::ActionsContextMenu);
+	auto choice = [this](const QString &text, const QString &key) {
+		QAction *one = new QAction(text, this);
+		one->setCheckable(true);
+		one->setChecked(QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(key, false).toBool());
+		connect(one, &QAction::toggled, this, [key](bool on) {
+			QSettings kept(QStringLiteral("snurra"), QStringLiteral("snurra"));
+			if (on) kept.setValue(key, true);
+			else kept.remove(key);
+		});
+		d->automatic->addAction(one);
+		return one;
+	};
+	d->shuffled = choice(tr("Shuffled"), QStringLiteral("decks/auto_shuffled"));
+	d->repeated = choice(tr("Round again at the end"), QStringLiteral("decks/auto_repeated"));
 	connect(d->automatic, &QPushButton::clicked, this, [this](bool on) {
 		QStringList paths;
 		if (on) {
 			const QStringList shown = d->browser->shown();
-			paths = shown.mid(std::max(0, int(shown.indexOf(d->browser->current()))));
+			const int from = std::max(0, int(shown.indexOf(d->browser->current())));
+			paths = shown.mid(from);
+			if (d->shuffled->isChecked() && !paths.isEmpty()) {
+				/* All that is listed, the chosen one first. */
+				QStringList rest = shown;
+				rest.removeAt(from);
+				std::shuffle(rest.begin(), rest.end(), std::mt19937(std::random_device{}()));
+				paths = QStringList{ paths.first() } + rest;
+			}
 		}
 		if (on && paths.isEmpty()) d->automatic->setChecked(false);
 		mix_list(paths);

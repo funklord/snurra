@@ -185,6 +185,8 @@ public:
 	void mix_list(const QStringList &paths);
 	/* Whether a player is unfolded here, to step along. */
 	bool mixing() const;
+	/* Its tracks, in order, by what each plays; none unfolded, none. */
+	QStringList mixed() const;
 	/* On to the next of its tracks, crossing over from where this one is;
 	 * or back, to this one's beginning or, near that, the one before. */
 	void step(int direction);

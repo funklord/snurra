@@ -3146,8 +3146,11 @@ the library says what it plays itself.
   unfolded player, and the set can be rendered, recorded, or folded and
   opened in a window. A tune playing becomes its first, on its own deck.
   Next and previous -- the lock screen's, a desktop's -- cross over at
-  once, the one left cut there. Not yet: shuffle, going round again
-  and adding to the list while it plays.
+  once, the one left cut there. Its button's menu has
+  "Shuffled" and "Round again at the end", the list put on the player's
+  end again as its last tune comes in, so it crosses into it
+  (`a_list_goes_round_again_and_is_shuffled_if_asked`). Not yet: adding
+  to the list while it plays.
   (`a_list_plays_and_mixes_itself`,
   `a_tune_playing_is_the_first_of_the_list`.)
 - **An icon**, the record as Android's shapes take it; it had shown

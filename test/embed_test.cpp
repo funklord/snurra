@@ -159,6 +159,7 @@ private slots:
 	void a_file_opened_from_elsewhere_waits_beside_one_playing();
 	void decks_closed_while_a_waveform_is_read();
 	void a_list_plays_and_mixes_itself();
+	void a_list_goes_round_again_and_is_shuffled_if_asked();
 	void a_tune_playing_is_the_first_of_the_list();
 	void a_tune_cued_is_put_in_tempo_once_its_beats_are_found();
 	void back_closes_what_is_open_and_then_is_not_taken();
@@ -3840,6 +3841,78 @@ void embed_test::a_list_plays_and_mixes_itself() {
 	QTest::qWait(400);
 	const int64_t stood = on(A)->frame_now();
 	QTRY_VERIFY_WITH_TIMEOUT(on(A)->frame_now() > stood + 4800, 2000);
+}
+
+/*
+ * Auto DJ's two choices, on its button's menu and kept only when chosen:
+ * round again, the first tune is cued on the other deck while the last
+ * one plays, and comes in over it; shuffled, the chosen one first and
+ * every other once.
+ */
+void embed_test::a_list_goes_round_again_and_is_shuffled_if_asked() {
+	QSettings kept(QStringLiteral("snurra"), QStringLiteral("snurra"));
+	auto clean = qScopeGuard([&kept] {
+		kept.remove(QStringLiteral("decks/auto_repeated"));
+		kept.remove(QStringLiteral("decks/auto_shuffled"));
+	});
+	QTemporaryDir dir;
+	const QStringList paths = tunes_for_a_list(dir, { 120, 120 });
+	snurra_dj dj;
+	dj.resize(1200, 900);
+	dj.show();
+	dj.set_browser_folder(dir.path());
+	snurra_library *browser = dj.findChild<snurra_library *>();
+	QTRY_COMPARE_WITH_TIMEOUT(browser->shown().size(), 2, 5000);
+	QPushButton *button = browser->findChild<QPushButton *>(QStringLiteral("snurra-auto-dj"));
+	QCOMPARE(button->actions().size(), 2);
+	button->actions().at(1)->setChecked(true);
+	kept.sync();
+	QVERIFY(kept.value(QStringLiteral("decks/auto_repeated")).toBool() && !kept.contains(QStringLiteral("decks/auto_shuffled")));
+	browser->choose_row(0);
+	button->click();
+	auto on = [&dj](const char *deck) -> snurra_tile * {
+		for (snurra_tile *one : dj.findChild<QWidget *>(QLatin1String(deck))->findChildren<snurra_tile *>())
+			if (one->isVisible()) return one;
+		return nullptr;
+	};
+	const char *A = "snurra-deck-a", *B = "snurra-deck-b";
+	QTRY_VERIFY_WITH_TIMEOUT(on(A) && on(A)->playing(), 5000);
+	/* Two rounds and into the third, stepping on. */
+	for (int i = 1; i <= 4; ++i) {
+		const char *to = i % 2 ? B : A;
+		QTRY_VERIFY2_WITH_TIMEOUT(on(to) && !on(to)->playing() && on(to)->state().source == paths[i % 2], qPrintable(QString::number(i)), 12000);
+		QTest::qWait(700);
+		dj.step(1);
+		QTRY_VERIFY2_WITH_TIMEOUT(on(to)->playing(), qPrintable(QString::number(i)), 3000);
+	}
+	QVERIFY2(dj.mixed().size() >= 6 && dj.mixed().mid(0, 4) == paths + paths, qPrintable(dj.mixed().join(QLatin1Char(' '))));
+	/* Not asked any more, it ends. */
+	button->actions().at(1)->setChecked(false);
+	kept.sync();
+	QVERIFY(!kept.contains(QStringLiteral("decks/auto_repeated")));
+	button->click();
+
+	/* Twelve, shuffled: the third chosen is first, each is there once, and
+	 * -- but for one time in some forty million -- not as listed. */
+	QTemporaryDir many;
+	const QStringList twelve = tunes_for_a_list(many, QList<double>(12, 120));
+	dj.set_browser_folder(many.path());
+	QTRY_COMPARE_WITH_TIMEOUT(browser->shown().size(), 12, 5000);
+	button->actions().at(0)->setChecked(true);
+	browser->choose_row(2);
+	const QString chosen = browser->current();
+	button->click();
+	QTRY_VERIFY_WITH_TIMEOUT(dj.mixed().size() >= 12 && dj.mixed().contains(chosen) && dj.mixed().last().startsWith(many.path()), 8000);
+	/* The tune still playing from before is its first. */
+	QStringList order = dj.mixed().mid(dj.mixed().size() - 12);
+	QCOMPARE(order.first(), chosen);
+	QStringList rest = browser->shown();
+	rest.removeAll(chosen);
+	QVERIFY(order.mid(1) != rest);
+	order.sort();
+	QStringList all = twelve;
+	all.sort();
+	QCOMPARE(order, all);
 }
 
 /*
