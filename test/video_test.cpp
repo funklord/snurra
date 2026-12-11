@@ -8,6 +8,7 @@
  * then, by its time and by its picture, and never one from the future,
  * forward, after a seek back and after a jump ahead.
  */
+#include <QDir>
 #include <QProcessEnvironment>
 #include <QDBusMessage>
 #include <QDBusVariant>
@@ -863,6 +864,11 @@ void video_test::a_desktops_player_controls_play_and_pause_it() {
 	QProcessEnvironment with = QProcessEnvironment::systemEnvironment();
 	with.insert(QStringLiteral("DBUS_SESSION_BUS_ADDRESS"), address);
 	with.insert(QStringLiteral("SNURRA_OUTPUT"), QStringLiteral("null"));
+	/* Its own place for snurras to find each other: one already running
+	 * on the desktop would have this one open paused, as a waveform. */
+	const QString runtime = m_dir.filePath(QStringLiteral("player-runtime"));
+	QVERIFY(QDir().mkpath(runtime));
+	with.insert(QStringLiteral("SNURRA_RUNTIME_DIR"), runtime);
 	player.setProcessEnvironment(with);
 	auto end_player = qScopeGuard([&player] {
 		player.terminate();
