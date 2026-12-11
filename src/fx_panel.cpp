@@ -58,6 +58,9 @@ QString label_of(snurra_fx::kind_t kind) {
 	case snurra_fx::slicer: return QObject::tr("Slicer");
 	case snurra_fx::shimmer: return QObject::tr("Shimmer");
 	case snurra_fx::noise_gate: return QObject::tr("Noise gate");
+	case snurra_fx::low_pass: return QObject::tr("Low pass");
+	case snurra_fx::high_pass: return QObject::tr("High pass");
+	case snurra_fx::band_pass: return QObject::tr("Band pass");
 	case snurra_fx::bpf_echo: return QObject::tr("BPF echo");
 	case snurra_fx::echo_up: return QObject::tr("Echo up");
 	case snurra_fx::noise_up: return QObject::tr("Noise up");
@@ -94,8 +97,8 @@ const QList<group_t> &groups() {
 	static const QList<group_t> all{
 		{ QT_TRANSLATE_NOOP("QObject", "echoes"), { snurra_fx::echo, snurra_fx::delay, snurra_fx::ping_pong, snurra_fx::spiral, snurra_fx::helix } },
 		{ QT_TRANSLATE_NOOP("QObject", "rooms"), { snurra_fx::reverb, snurra_fx::shimmer, snurra_fx::freeze } },
-		{ QT_TRANSLATE_NOOP("QObject", "sweeps"),
-		  { snurra_fx::filter, snurra_fx::flanger, snurra_fx::phaser, snurra_fx::chorus, snurra_fx::wah, snurra_fx::vowel } },
+		{ QT_TRANSLATE_NOOP("QObject", "sweeps"), { snurra_fx::filter, snurra_fx::flanger, snurra_fx::phaser, snurra_fx::chorus, snurra_fx::wah, snurra_fx::vowel } },
+		{ QT_TRANSLATE_NOOP("QObject", "filters"), { snurra_fx::low_pass, snurra_fx::high_pass, snurra_fx::band_pass } },
 		{ QT_TRANSLATE_NOOP("QObject", "rhythm"), { snurra_fx::gate, snurra_fx::tremolo, snurra_fx::autopan, snurra_fx::slicer } },
 		{ QT_TRANSLATE_NOOP("QObject", "colour"), { snurra_fx::crush, snurra_fx::drive, snurra_fx::ring, snurra_fx::pitch, snurra_fx::noise_gate } },
 		{ QT_TRANSLATE_NOOP("QObject", "over the track"), { snurra_fx::noise, snurra_fx::siren, snurra_fx::mobius, snurra_fx::build } },
@@ -154,7 +157,7 @@ snurra_fx_panel::snurra_fx_panel(QWidget *parent, const QString &title) : QWidge
 	m_param->set_home(50);
 	m_extra = new snurra_knob(this);
 	m_extra->setAccessibleName(tr("Effect last knob"));
-	m_extra->setToolTip(tr("This scene's last knob: how loud its noise is, or how much of its room there is"));
+	m_extra->setToolTip(tr("Its last knob: how loud a scene's noise is, how much of a room there is, how sharp a filter's peak"));
 	m_extra->setRange(0, 100);
 	m_extra->setValue(50);
 	m_extra->set_home(50);
@@ -370,7 +373,7 @@ snurra_fx_panel::snurra_fx_panel(QWidget *parent, const QString &title) : QWidge
 	connect(m_extra, &QDial::valueChanged, this, &snurra_fx_panel::apply);
 	auto show_extra = [this] {
 		const snurra_fx::kind_t kind = snurra_fx::kind_t(m_kind->currentData().toInt());
-		m_extra->set_caption(kind == snurra_fx::noise_up ? tr("noise") : tr("room"));
+		m_extra->set_caption(kind == snurra_fx::noise_up ? tr("noise") : snurra_fx::filters(kind) ? tr("peak") : tr("room"));
 		m_extra->setVisible(snurra_fx::has_extra(kind));
 	};
 	connect(m_kind, &QComboBox::currentIndexChanged, this, show_extra);

@@ -60,6 +60,7 @@
 #include "snurra/fx.h"
 #include "snurra/drum_sounds.h"
 #include "snurra/fx_panel.h"
+#include "snurra/touch_pad.h"
 #include "snurra/deck.h"
 #include "snurra/deck_head.h"
 #include "snurra/mixer.h"
@@ -174,6 +175,7 @@ private slots:
 	void the_lanes_mark_cues_and_loops_as_traktors_do();
 	void a_decks_effects_are_on_its_panel();
 	void a_decks_drums_and_parts_are_on_its_panel();
+	void a_touch_pad_plays_its_effect_where_it_is_touched();
 	void a_drum_pad_is_given_a_file_on_every_deck();
 	void a_deck_outlives_the_tile_that_reads_it();
 	void the_players_waveform_is_fine_and_cheap_maximized();
@@ -2787,7 +2789,7 @@ void embed_test::a_decks_drums_and_parts_are_on_its_panel() {
 	};
 	kind->showPopup();
 	QTRY_VERIFY(menu());
-	QCOMPARE(menu()->actions().size(), 8);
+	QCOMPARE(menu()->actions().size(), 9);
 	QVERIFY(menu()->actionGeometry(menu()->actions().first()).height() >= 32);
 	pick(menu(), QStringLiteral("scenes, down"));
 	QTRY_VERIFY(menu() && menu()->actions().size() == 5);
@@ -3982,6 +3984,95 @@ void embed_test::a_tune_cued_is_put_in_tempo_once_its_beats_are_found() {
 }
 
 /*
+ * The touch pad (touch_pad.h), after a Kaoss pad: on while a finger is on
+ * it, across and up its program's two knobs; held, it stays; looped, what
+ * was drawn goes round again in whole beats; on the deck chosen, over to
+ * its next tune, or on all; in a window of its own on a desk, a section
+ * of a phone's.
+ */
+void embed_test::a_touch_pad_plays_its_effect_where_it_is_touched() {
+	snurra_dj dj;
+	dj.resize(1200, 900);
+	dj.show();
+	snurra_media media;
+	media.path = QStringLiteral("tone:440");
+	QVERIFY(dj.load(0, media));
+	auto deck = [&dj] {
+		snurra_tile *tile = nullptr;
+		for (snurra_tile *one : dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChildren<snurra_tile *>())
+			if (one->isVisible()) tile = one;
+		return tile->deck();
+	};
+	snurra_touch_pad *pad = dj.findChild<snurra_touch_pad *>();
+	QToolButton *button = dj.findChild<QToolButton *>(QStringLiteral("snurra-pad-toggle"));
+	QVERIFY(pad && button && button->isVisible() && !pad->isVisible());
+	button->click();
+	QVERIFY(pad->isVisible());
+	QTest::qWait(50);
+	QWidget *surface = nullptr;
+	for (QWidget *one : pad->findChildren<QWidget *>())
+		if (one->accessibleName() == QLatin1String("Touch pad")) surface = one;
+	auto named = [pad](const char *said) -> QToolButton * {
+		for (QToolButton *one : pad->findChildren<QToolButton *>())
+			if (one->accessibleName() == QLatin1String(said)) return one;
+		return nullptr;
+	};
+	QVERIFY(surface && named("Pad hold") && named("Pad loop") && named("Pad on A") && named("Pad on all"));
+	auto at = [surface](double x, double y) { return QPoint(int(x * surface->width()), int((1 - y) * surface->height())); };
+	/* A low pass: cutoff across, peak up. */
+	QTest::mousePress(surface, Qt::LeftButton, Qt::NoModifier, at(0.25, 0.75));
+	snurra_fx &fx = deck()->fx(2);
+	QVERIFY(fx.on());
+	QCOMPARE(fx.kind(), snurra_fx::low_pass);
+	QVERIFY(std::abs(fx.param() - 0.25f) < 0.02f && std::abs(fx.extra() - 0.75f) < 0.02f);
+	QTest::mouseMove(surface, at(0.5, 0.1));
+	QVERIFY(std::abs(fx.param() - 0.5f) < 0.02f && std::abs(fx.extra() - 0.1f) < 0.02f);
+	QTest::mouseRelease(surface, Qt::LeftButton, Qt::NoModifier, at(0.5, 0.1));
+	QVERIFY(!fx.on());
+	/* Held, and over to the next tune. */
+	named("Pad hold")->click();
+	pad->touch(QPointF(0.4, 0.5));
+	pad->lift();
+	QVERIFY(fx.on());
+	QVERIFY(dj.load(0, media));
+	QTest::qWait(50);
+	QVERIFY(deck()->fx(2).on());
+	/* All that goes out instead; the deck let go. */
+	named("Pad on all")->click();
+	QVERIFY(!deck()->fx(2).on());
+	named("Pad on A")->click();
+	QVERIFY(deck()->fx(2).on());
+	named("Pad hold")->click();
+	QVERIFY(!deck()->fx(2).on());
+	/* A delay's time runs in steps of the beat. */
+	for (int i = 0; i < snurra_touch_pad::programs(); ++i)
+		if (snurra_touch_pad::program_name(i) == QLatin1String("Delay")) pad->set_program(i);
+	pad->touch(QPointF(0, 0.5));
+	QCOMPARE(deck()->fx(2).beats(), 2.0f);
+	pad->touch(QPointF(1, 0.5));
+	QCOMPARE(deck()->fx(2).beats(), 0.0625f);
+	pad->lift();
+	/* Looped: left for a quarter second, right for another, in a round of
+	 * a beat -- no tune's known, so half a second. */
+	pad->set_program(0);
+	named("Pad loop")->click();
+	pad->touch(QPointF(0.1, 0.5));
+	QTest::qWait(250);
+	pad->touch(QPointF(0.9, 0.5));
+	QTest::qWait(200);
+	pad->lift();
+	int left = 0, right = 0;
+	for (int i = 0; i < 80; ++i) {
+		QTest::qWait(20);
+		(deck()->fx(2).param() < 0.5f ? left : right) += 1;
+		QVERIFY(deck()->fx(2).on());
+	}
+	QVERIFY2(left > 15 && right > 15, qPrintable(QStringLiteral("%1 %2").arg(left).arg(right)));
+	named("Pad loop")->click();
+	QVERIFY(!deck()->fx(2).on());
+}
+
+/*
  * Android's Back (app/back_key.h), sent as it comes there, twice over: a
  * menu closed by one and the dialog under it left for the next; with
  * nothing open it is not taken, so Qt puts the player behind.
@@ -4242,6 +4333,7 @@ void embed_test::a_phones_decks_fit_and_show_a_section_at_a_time() {
 		                                       { QStringLiteral("EQ"), QStringLiteral("Key lock") },
 		                                       { QStringLiteral("FX"), QStringLiteral("Roll 1/4") },
 		                                       { QStringLiteral("drums"), QStringLiteral("Drum loop") },
+		                                       { QStringLiteral("pad"), QString() },
 		                                       { QStringLiteral("master"), QString() } };
 	auto choose = [bar](const QString &section) {
 		for (QToolButton *one : bar->findChildren<QToolButton *>())

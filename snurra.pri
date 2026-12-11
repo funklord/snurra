@@ -53,6 +53,7 @@ SOURCES += \
     $$SNURRA_ROOT/src/fx.cpp \
     $$SNURRA_ROOT/src/drum_sounds.cpp \
     $$SNURRA_ROOT/src/fx_panel.cpp \
+    $$SNURRA_ROOT/src/touch_pad.cpp \
     $$SNURRA_ROOT/src/deck_head.cpp \
     $$SNURRA_ROOT/src/mixer.cpp \
     $$SNURRA_ROOT/src/controls.cpp \
@@ -96,6 +97,7 @@ HEADERS += \
     $$SNURRA_ROOT/include/snurra/fx.h \
     $$SNURRA_ROOT/include/snurra/drum_sounds.h \
     $$SNURRA_ROOT/include/snurra/fx_panel.h \
+    $$SNURRA_ROOT/include/snurra/touch_pad.h \
     $$SNURRA_ROOT/include/snurra/deck_head.h \
     $$SNURRA_ROOT/include/snurra/mixer.h \
     $$SNURRA_ROOT/include/snurra/controls.h \

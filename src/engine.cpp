@@ -93,7 +93,7 @@ void snurra_engine::retire(snurra_deck *deck, int64_t at_us) {
 }
 
 snurra_fx &snurra_engine::master_fx(int unit) {
-	unit = unit <= 0 ? 0 : 1;
+	unit = std::clamp(unit, 0, 2);
 	if (!m_master_fx_owned[unit]) {
 		m_master_fx_owned[unit] = std::make_unique<snurra_fx>(m_output ? m_output->rate() : 48000);
 		m_master_fx[unit].store(m_master_fx_owned[unit].get(), std::memory_order_release);
@@ -102,7 +102,8 @@ snurra_fx &snurra_engine::master_fx(int unit) {
 }
 
 bool snurra_engine::has_master_fx() const {
-	return m_master_fx[0].load(std::memory_order_acquire) || m_master_fx[1].load(std::memory_order_acquire);
+	return m_master_fx[0].load(std::memory_order_acquire) || m_master_fx[1].load(std::memory_order_acquire)
+	       || m_master_fx[2].load(std::memory_order_acquire);
 }
 
 snurra_recording &snurra_engine::recording() {

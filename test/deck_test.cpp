@@ -163,6 +163,7 @@ private slots:
 	void a_drum_pad_plays_a_sound_of_ones_own();
 	void a_held_roll_is_slid_to_another_length();
 	void a_scenes_last_knob_is_its_noise_and_its_room();
+	void a_filter_stands_where_its_knob_says();
 	void a_waveform_closed_while_reading_stops_at_once();
 	void a_waveform_from_bytes_fills_as_far_as_they_are_here();
 
@@ -1866,6 +1867,36 @@ void deck_test::a_held_roll_is_slid_to_another_length() {
 	QVERIFY(goes_round(run(BEAT), BEAT, BEAT / 8));
 	fx.set_beats(0.5f);
 	QVERIFY(goes_round(run(BEAT * 2), BEAT, BEAT / 2));
+}
+
+/* A standing filter at its middle, some 632 Hz: far under it, at it and
+ * far over it, with the peak a half and whole. */
+void deck_test::a_filter_stands_where_its_knob_says() {
+	constexpr int R = 48000, PIECE = 480;
+	auto heard = [](snurra_fx::kind_t kind, double hz, float peak) {
+		snurra_fx fx(R);
+		fx.set_kind(kind);
+		fx.set_amount(1);
+		fx.set_param(0.5f);
+		fx.set_extra(peak);
+		fx.set_on(true);
+		double power = 0;
+		for (int at = 0; at < R; at += PIECE) {
+			std::vector<float> io(PIECE * 2);
+			for (int i = 0; i < PIECE; ++i) io[size_t(2 * i)] = io[size_t(2 * i + 1)] = float(0.1 * std::sin(2 * M_PI * hz * (at + i) / R));
+			fx.process(io.data(), PIECE, R / 2, -1);
+			if (at < R / 2) continue;
+			for (float one : io) power += double(one) * one;
+		}
+		return std::sqrt(power / R) / (0.1 * M_SQRT1_2);
+	};
+	const double under = 40, over = 10000, middle = 632.5;
+	QVERIFY(std::abs(heard(snurra_fx::low_pass, under, 0.5f) - 1) < 0.05 && heard(snurra_fx::low_pass, over, 0.5f) < 0.02);
+	QVERIFY(std::abs(heard(snurra_fx::high_pass, over, 0.5f) - 1) < 0.05 && heard(snurra_fx::high_pass, under, 0.5f) < 0.02);
+	QVERIFY(heard(snurra_fx::band_pass, under, 0.5f) < 0.1 && heard(snurra_fx::band_pass, over, 0.5f) < 0.1);
+	QVERIFY(std::abs(heard(snurra_fx::band_pass, middle, 0.5f) - 1) < 0.05);
+	const double soft = heard(snurra_fx::low_pass, middle, 0), sharp = heard(snurra_fx::low_pass, middle, 1);
+	QVERIFY2(soft < 0.7 && sharp > 4 && sharp < 6, qPrintable(QStringLiteral("%1 %2").arg(soft).arg(sharp)));
 }
 
 void deck_test::a_scenes_last_knob_is_its_noise_and_its_room() {

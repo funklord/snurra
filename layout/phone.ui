@@ -175,6 +175,20 @@
     </widget>
    </item>
    <item>
+    <widget class="QWidget" name="pad_part" native="true">
+     <property name="section" stdset="0"><string>pad</string></property>
+     <layout class="QVBoxLayout" name="pad_rows">
+      <property name="leftMargin"><number>0</number></property>
+      <property name="topMargin"><number>0</number></property>
+      <property name="rightMargin"><number>0</number></property>
+      <property name="bottomMargin"><number>0</number></property>
+      <item>
+       <widget class="QWidget" name="pad" native="true"/>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
     <widget class="QWidget" name="master_part" native="true">
      <property name="section" stdset="0"><string>master</string></property>
      <layout class="QVBoxLayout" name="master_rows" stretch="0,1">

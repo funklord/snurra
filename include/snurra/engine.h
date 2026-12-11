@@ -150,8 +150,8 @@ private:
 	std::atomic<float> m_master_peak{ 0.0f };
 	std::atomic<float> m_master_reduction{ 1.0f };
 	snurra_master_stage m_master_stage;   /* the callback's */
-	std::unique_ptr<snurra_fx> m_master_fx_owned[2];
-	std::atomic<snurra_fx *> m_master_fx[2] = {};
+	std::unique_ptr<snurra_fx> m_master_fx_owned[3];
+	std::atomic<snurra_fx *> m_master_fx[3] = {};
 	std::atomic<int64_t> m_master_beat_at{ 0 };
 	std::atomic<double> m_master_beat_seconds{ 0 };
 	void master(float *out, int frames);

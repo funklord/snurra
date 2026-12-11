@@ -1,0 +1,271 @@
+#include "snurra/touch_pad.h"
+
+#include <QHBoxLayout>
+#include <QMouseEvent>
+#include <QPainter>
+#include <QTimer>
+#include <QToolButton>
+#include <QVBoxLayout>
+
+#include <algorithm>
+#include <cmath>
+
+#include "snurra/controls.h"
+#include "snurra/tile.h"
+
+namespace {
+enum axis_t { PARAM, EXTRA, AMOUNT, BEATS };
+
+/* A program: its effect, what the pad's two ways are of it, and what they
+ * do not move. */
+struct program_t {
+	const char *name;
+	snurra_fx::kind_t kind;
+	axis_t across, up;
+	const char *across_word, *up_word;
+	float amount, param, beats;
+};
+
+const program_t PROGRAMS[] = {
+	{ QT_TRANSLATE_NOOP("QObject", "Low pass"), snurra_fx::low_pass, PARAM, EXTRA, "cutoff", "peak", 1, 0.5f, 1 },
+	{ QT_TRANSLATE_NOOP("QObject", "High pass"), snurra_fx::high_pass, PARAM, EXTRA, "cutoff", "peak", 1, 0.5f, 1 },
+	{ QT_TRANSLATE_NOOP("QObject", "Band pass"), snurra_fx::band_pass, PARAM, EXTRA, "centre", "peak", 1, 0.5f, 1 },
+	{ QT_TRANSLATE_NOOP("QObject", "Delay"), snurra_fx::echo, BEATS, PARAM, "time", "feedback", 0.6f, 0.5f, 1 },
+	{ QT_TRANSLATE_NOOP("QObject", "Ping-pong delay"), snurra_fx::ping_pong, BEATS, PARAM, "time", "feedback", 0.6f, 0.5f, 1 },
+	{ QT_TRANSLATE_NOOP("QObject", "Looper"), snurra_fx::roll, BEATS, AMOUNT, "length", "mix", 1, 0.5f, 0.25f },
+	{ QT_TRANSLATE_NOOP("QObject", "Gate"), snurra_fx::gate, BEATS, PARAM, "step", "open", 1, 0.5f, 0.25f },
+	{ QT_TRANSLATE_NOOP("QObject", "Slicer"), snurra_fx::slicer, PARAM, AMOUNT, "order", "mix", 1, 0.5f, 0.25f },
+	{ QT_TRANSLATE_NOOP("QObject", "Reverb"), snurra_fx::reverb, PARAM, AMOUNT, "size", "mix", 0.5f, 0.5f, 1 },
+	{ QT_TRANSLATE_NOOP("QObject", "Shimmer"), snurra_fx::shimmer, PARAM, AMOUNT, "size", "mix", 0.5f, 0.5f, 1 },
+	{ QT_TRANSLATE_NOOP("QObject", "Flanger"), snurra_fx::flanger, PARAM, AMOUNT, "feedback", "mix", 0.5f, 0.5f, 4 },
+	{ QT_TRANSLATE_NOOP("QObject", "Phaser"), snurra_fx::phaser, PARAM, AMOUNT, "feedback", "mix", 0.5f, 0.5f, 4 },
+	{ QT_TRANSLATE_NOOP("QObject", "Crush"), snurra_fx::crush, PARAM, AMOUNT, "how few", "mix", 1, 0.5f, 1 },
+	{ QT_TRANSLATE_NOOP("QObject", "Distortion"), snurra_fx::drive, PARAM, AMOUNT, "drive", "mix", 1, 0.5f, 1 },
+	{ QT_TRANSLATE_NOOP("QObject", "Ring modulator"), snurra_fx::ring, PARAM, AMOUNT, "pitch", "mix", 1, 0.5f, 1 },
+	{ QT_TRANSLATE_NOOP("QObject", "Pitch"), snurra_fx::pitch, PARAM, AMOUNT, "pitch", "mix", 1, 0.5f, 1 },
+	{ QT_TRANSLATE_NOOP("QObject", "Siren"), snurra_fx::siren, PARAM, AMOUNT, "pitch", "level", 0.5f, 0.5f, 1 },
+	{ QT_TRANSLATE_NOOP("QObject", "Noise"), snurra_fx::noise, PARAM, AMOUNT, "pitch", "level", 0.5f, 0.5f, 1 },
+};
+constexpr float STEPS[] = { 2, 1, 0.75f, 0.5f, 0.25f, 0.125f, 0.0625f };
+}
+
+class snurra_touch_pad::surface : public QWidget {
+public:
+	explicit surface(snurra_touch_pad *pad) : QWidget(pad), m_pad(pad) {
+		setAccessibleName(tr("Touch pad"));
+		setMinimumSize(96, 96);
+		setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+		setCursor(Qt::CrossCursor);
+	}
+	QSize sizeHint() const override { return QSize(320, 260); }
+
+protected:
+	void paintEvent(QPaintEvent *) override {
+		QPainter painter(this);
+		painter.setRenderHint(QPainter::Antialiasing);
+		const QPalette &colours = palette();
+		const QColor lit = colours.color(QPalette::Highlight);
+		painter.setPen(QPen(colours.color(QPalette::Mid), 1));
+		painter.setBrush(colours.color(QPalette::Base));
+		painter.drawRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), 4, 4);
+		for (int i = 1; i < 8; ++i) {
+			painter.drawLine(QPointF(width() * i / 8.0, 1), QPointF(width() * i / 8.0, height() - 1));
+			painter.drawLine(QPointF(1, height() * i / 8.0), QPointF(width() - 1, height() * i / 8.0));
+		}
+		const program_t &one = PROGRAMS[m_pad->m_program];
+		painter.setPen(colours.color(QPalette::Text));
+		painter.drawText(rect().adjusted(6, 4, -6, -4), Qt::AlignRight | Qt::AlignBottom, QObject::tr(one.across_word) + QStringLiteral(" →"));
+		painter.drawText(rect().adjusted(6, 4, -6, -4), Qt::AlignLeft | Qt::AlignTop, QStringLiteral("↑ ") + QObject::tr(one.up_word));
+		const QPointF at(m_pad->m_at.x() * width(), (1 - m_pad->m_at.y()) * height());
+		QColor line = lit;
+		line.setAlpha(m_pad->m_on ? 200 : 70);
+		painter.setPen(QPen(line, 2));
+		painter.drawLine(QPointF(at.x(), 1), QPointF(at.x(), height() - 1));
+		painter.drawLine(QPointF(1, at.y()), QPointF(width() - 1, at.y()));
+		painter.setPen(Qt::NoPen);
+		painter.setBrush(line);
+		painter.drawEllipse(at, m_pad->m_on ? 14 : 8, m_pad->m_on ? 14 : 8);
+	}
+	void mousePressEvent(QMouseEvent *event) override {
+		if (event->button() == Qt::LeftButton) m_pad->touch(place(event));
+	}
+	void mouseDoubleClickEvent(QMouseEvent *event) override { mousePressEvent(event); }
+	void mouseMoveEvent(QMouseEvent *event) override {
+		if (event->buttons() & Qt::LeftButton) m_pad->touch(place(event));
+	}
+	void mouseReleaseEvent(QMouseEvent *event) override {
+		if (event->button() == Qt::LeftButton) m_pad->lift();
+	}
+
+private:
+	QPointF place(const QMouseEvent *event) const {
+		return QPointF(std::clamp(event->position().x() / std::max(1, width()), 0.0, 1.0),
+		               std::clamp(1 - event->position().y() / std::max(1, height()), 0.0, 1.0));
+	}
+	snurra_touch_pad *m_pad;
+};
+
+snurra_touch_pad::snurra_touch_pad(QWidget *parent) : QWidget(parent) {
+	setObjectName(QStringLiteral("snurra-touch-pad"));
+	setMinimumWidth(1);
+	m_surface = new surface(this);
+	m_choice = new snurra_choice(this);
+	m_choice->setAccessibleName(tr("Pad program"));
+	m_choice->setToolTip(tr("What the pad does while it is touched"));
+	m_choice->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+	m_choice->setMinimumContentsLength(6);
+	for (int i = 0; i < programs(); ++i) m_choice->addItem(program_name(i));
+	connect(m_choice, &QComboBox::currentIndexChanged, this, &snurra_touch_pad::set_program);
+	auto button = [this](const QString &text, const QString &name, const QString &tip) {
+		QToolButton *one = new QToolButton(this);
+		one->setText(text);
+		one->setAccessibleName(name);
+		one->setToolTip(tip);
+		one->setCheckable(true);
+		return one;
+	};
+	m_hold = button(tr("hold"), tr("Pad hold"), tr("On, the effect stays as the finger leaves it"));
+	m_loop = button(tr("loop"), tr("Pad loop"), tr("On, what the finger draws next goes round again once it is lifted, in whole beats, until the pad is touched or this is off"));
+	connect(m_hold, &QToolButton::toggled, this, [this](bool on) {
+		if (!on && !m_finger && m_round_ms == 0) put(m_at, false);
+	});
+	connect(m_loop, &QToolButton::toggled, this, [this](bool on) {
+		if (on) return;
+		m_round_ms = 0;
+		m_timer->stop();
+		if (!m_finger && !m_hold->isChecked()) put(m_at, false);
+	});
+	m_timer = new QTimer(this);
+	m_timer->setInterval(12);
+	connect(m_timer, &QTimer::timeout, this, &snurra_touch_pad::play_motion);
+	QVBoxLayout *rows = new QVBoxLayout(this);
+	rows->setContentsMargins(0, 0, 0, 0);
+	rows->setSpacing(4);
+	QHBoxLayout *top = new QHBoxLayout;
+	top->setSpacing(4);
+	top->addWidget(m_choice, 1);
+	m_targets = new QHBoxLayout;
+	m_targets->setSpacing(2);
+	top->addLayout(m_targets);
+	top->addWidget(m_hold);
+	top->addWidget(m_loop);
+	rows->addLayout(top);
+	rows->addWidget(m_surface, 1);
+}
+
+int snurra_touch_pad::programs() {
+	return int(std::size(PROGRAMS));
+}
+
+QString snurra_touch_pad::program_name(int program) {
+	return program >= 0 && program < programs() ? QObject::tr(PROGRAMS[program].name) : QString();
+}
+
+void snurra_touch_pad::set_targets(const QStringList &names) {
+	if (names.size() == m_target_buttons.size()) return;
+	if (m_target >= names.size()) set_target(0);
+	qDeleteAll(m_target_buttons);
+	m_target_buttons.clear();
+	for (int i = 0; i < names.size(); ++i) {
+		QToolButton *one = new QToolButton(this);
+		one->setText(names[i]);
+		one->setAccessibleName(tr("Pad on %1").arg(names[i]));
+		one->setToolTip(tr("The pad on %1").arg(names[i]));
+		one->setCheckable(true);
+		one->setChecked(i == m_target);
+		one->setMinimumHeight(m_hold->minimumHeight());
+		connect(one, &QToolButton::clicked, this, [this, i] { set_target(i); });
+		m_targets->addWidget(one);
+		m_target_buttons << one;
+	}
+}
+
+/* To another: the one left is let go, a hand's loop going on there. */
+void snurra_touch_pad::set_target(int target) {
+	const bool on = m_on;
+	if (target != m_target && on) put(m_at, false);
+	m_target = target;
+	for (int i = 0; i < m_target_buttons.size(); ++i) m_target_buttons[i]->setChecked(i == m_target);
+	if (on) put(m_at, true);
+}
+
+void snurra_touch_pad::set_program(int program) {
+	if (program < 0 || program >= programs()) return;
+	m_program = program;
+	if (m_choice->currentIndex() != program) m_choice->setCurrentIndex(program);
+	if (m_on) put(m_at, true);
+	m_surface->update();
+}
+
+bool snurra_touch_pad::held() const {
+	return m_hold->isChecked();
+}
+
+void snurra_touch_pad::put(const QPointF &at, bool on) {
+	m_at = at;
+	m_on = on;
+	m_surface->update();
+	snurra_fx *fx = unit ? unit(m_target) : nullptr;
+	if (!fx) return;
+	const program_t &one = PROGRAMS[m_program];
+	float amount = one.amount, param = one.param, extra = 0.5f, beats = one.beats;
+	auto way = [&](axis_t axis, double value) {
+		switch (axis) {
+		case PARAM: param = float(value); break;
+		case EXTRA: extra = float(value); break;
+		case AMOUNT: amount = float(value); break;
+		case BEATS: beats = STEPS[std::min(int(value * std::size(STEPS)), int(std::size(STEPS)) - 1)]; break;
+		}
+	};
+	way(one.across, at.x());
+	way(one.up, at.y());
+	if (on) {
+		fx->set_kind(one.kind);
+		fx->set_amount(amount);
+		fx->set_param(param);
+		fx->set_extra(extra);
+		fx->set_beats(beats);
+	}
+	fx->set_on(on);
+}
+
+void snurra_touch_pad::touch(const QPointF &at) {
+	if (!m_finger) {
+		m_finger = true;
+		m_round_ms = 0;
+		m_timer->stop();
+		m_motion.clear();
+		m_drawn.start();
+	}
+	if (m_loop->isChecked() && m_motion.size() < 60000) m_motion.append({ m_drawn.elapsed(), at });
+	put(at, true);
+}
+
+void snurra_touch_pad::lift() {
+	if (!m_finger) return;
+	m_finger = false;
+	if (m_loop->isChecked() && !m_motion.isEmpty()) {
+		/* To the nearest whole beat, a beat at least. */
+		const double beat = std::max(0.1, beat_seconds ? beat_seconds(m_target) : 0.5) * 1000;
+		m_round_ms = qint64(std::max(1.0, std::round(double(m_drawn.elapsed()) / beat)) * beat);
+		m_timer->start();
+		return;
+	}
+	if (!m_hold->isChecked()) put(m_at, false);
+}
+
+/* What was drawn, again: where the finger was this far into the round. */
+void snurra_touch_pad::play_motion() {
+	if (m_round_ms <= 0 || m_motion.isEmpty()) return;
+	const qint64 into = m_drawn.elapsed() % m_round_ms;
+	auto next = std::upper_bound(m_motion.begin(), m_motion.end(), into, [](qint64 ms, const point &one) { return ms < one.ms; });
+	put(next == m_motion.begin() ? m_motion.first().at : std::prev(next)->at, true);
+}
+
+void snurra_touch_pad::set_touch(bool touch) {
+	const int high = touch ? snurra_tile::TOUCH : 0;
+	m_choice->set_touch(touch);
+	m_choice->setMinimumHeight(high);
+	for (QToolButton *one : m_target_buttons + QVector<QToolButton *>{ m_hold, m_loop }) one->setMinimumHeight(high);
+	snurra_take_fingers(m_surface, touch);
+}

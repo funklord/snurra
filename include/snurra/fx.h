@@ -57,6 +57,8 @@
  *                 which of eight)
  *   shimmer       a reverb whose tail climbs by octaves (param: its size)
  *   noise_gate    only what is louder than the knob says is let through
+ *   low_pass, high_pass, band_pass   a filter standing where the knob says,
+ *                 20 Hz to 20 kHz (its last knob: how sharp its peak)
  *
  * And an RMX-1000's ten scenes, as its manual has them: the amount is the
  * scene's one large knob, none of it the sound untouched and all of it
@@ -98,6 +100,7 @@ public:
 	enum kind_t { none, echo, ping_pong, reverb, flanger, phaser, filter, gate, roll, crush, ring, drive, brake, backspin, noise, siren, spiral,
 		      reverse, freeze, delay, pitch, build,
 		      tremolo, autopan, wah, vowel, chorus, helix, mobius, slicer, shimmer, noise_gate,
+		      low_pass, high_pass, band_pass,
 		      bpf_echo, echo_up, noise_up, spiral_up, reverb_up, hpf_echo, lpf_echo, crush_echo, spiral_down, reverb_down };
 	static constexpr int KINDS = reverb_down + 1;
 	/* One of the RMX-1000's scenes: its amount is how far into it. */
@@ -140,9 +143,11 @@ public:
 	 * other. */
 	void set_share(int part, float share) { m_shares[part].store(share < 0 ? 0 : share > 1 ? 1 : share, std::memory_order_relaxed); }
 	float share(int part) const { return m_shares[part].load(std::memory_order_relaxed); }
-	/* A scene's last knob, where it has one: how loud the noise is, how
-	 * much of a room there is. A half is as they were made. */
-	static bool has_extra(kind_t kind) { return kind == noise_up || kind == reverb_up || kind == reverb_down; }
+	/* A last knob, where it has one: how loud a scene's noise is, how
+	 * much of a room there is, how sharp a filter's peak. A half is as
+	 * they were made. */
+	static bool filters(kind_t kind) { return kind == low_pass || kind == high_pass || kind == band_pass; }
+	static bool has_extra(kind_t kind) { return filters(kind) || kind == noise_up || kind == reverb_up || kind == reverb_down; }
 	void set_extra(float extra) { m_extra.store(extra < 0 ? 0 : extra > 1 ? 1 : extra, std::memory_order_relaxed); }
 	float extra() const { return m_extra.load(std::memory_order_relaxed); }
 	/* Each effect's own knob, 0 to 1 (above). */

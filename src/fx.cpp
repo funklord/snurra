@@ -10,6 +10,7 @@ const char *const WORDS[snurra_fx::KINDS] = { "none",  "echo", "ping pong", "rev
 	                                      "crush", "ring", "drive",     "brake",  "backspin", "noise", "siren",  "spiral",
 	                                      "reverse", "freeze", "delay", "pitch", "build",
 	                                      "tremolo", "autopan", "wah", "vowel", "chorus", "helix", "mobius", "slicer", "shimmer", "noise gate",
+	                                      "low pass", "high pass", "band pass",
 	                                      "bpf echo", "echo up", "noise up", "spiral up", "reverb up", "hpf echo", "lpf echo", "crush echo",
 	                                      "spiral down", "reverb down" };
 
@@ -603,6 +604,25 @@ void snurra_fx::work(float *io, int frames, double beat_frames, double phase) {
 				ic1 = 2 * v1 - ic1;
 				ic2 = 2 * v2 - ic2;
 				made[side] = float(v2);
+			}
+			break;
+		}
+		case low_pass:
+		case high_pass:
+		case band_pass: {
+			/* To where the knob is over some 20 ms, in octaves: a finger's
+			 * jump is a sweep, and no step is heard. */
+			if (m_scene <= 0) m_scene = 1 + double(param);
+			m_scene += (1 + double(param) - m_scene) * 50.0 / m_rate;
+			const double hz = 20.0 * std::pow(1000.0, m_scene - 1);
+			const double g = std::tan(M_PI * std::min(hz, 0.45 * m_rate) / m_rate), k = 1.8 * std::pow(0.11, double(more));
+			const double a1 = 1 / (1 + g * (g + k)), a2 = g * a1, a3 = g * a2;
+			for (int side = 0; side < 2; ++side) {
+				double &ic1 = m_svf[side][0], &ic2 = m_svf[side][1];
+				const double v3 = in[side] - ic2, v1 = a1 * ic1 + a2 * v3, v2 = ic2 + a2 * ic1 + a3 * v3;
+				ic1 = 2 * v1 - ic1;
+				ic2 = 2 * v2 - ic2;
+				made[side] = float(m_now == low_pass ? v2 : m_now == high_pass ? in[side] - k * v1 - v2 : k * v1);
 			}
 			break;
 		}

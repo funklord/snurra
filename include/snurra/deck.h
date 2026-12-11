@@ -238,13 +238,13 @@ public:
 	/* Two units, in a row, as an RMX-1000's sections: 0 the effect
 	 * chosen and turned on, 1 the pads' -- a roll or a gate while held,
 	 * a release effect -- after it. */
-	static constexpr int FX_UNITS = 2;
+	static constexpr int FX_UNITS = 3;   /* the chosen, the pads, the touch pad (touch_pad.h) */
 	snurra_fx &fx(int unit = 0);
 	/* Stopped, its effects let go: whether an echo or a reverb rings on. */
 	bool ring_out();
 	/* The effect chosen, as it is set; none made, none. */
 	snurra_fx_settings effect() const;
-	bool has_fx() const { return m_fx[0].load(std::memory_order_acquire) || m_fx[1].load(std::memory_order_acquire); }
+	bool has_fx() const { return m_fx[0].load(std::memory_order_acquire) || m_fx[1].load(std::memory_order_acquire) || m_fx[2].load(std::memory_order_acquire); }
 	/* Its beat, in the track's frames at the deck's rate: where one falls
 	 * and how long one is. The effects keep to it; none (a period of 0),
 	 * they count 120 BPM of their own. */

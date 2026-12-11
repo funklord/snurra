@@ -62,6 +62,7 @@
 #include "snurra/tile.h"
 #include "snurra/deck_waves.h"
 #include "snurra/fx_panel.h"
+#include "snurra/touch_pad.h"
 #include "snurra/wave_style.h"
 #include "snurra/deck_head.h"
 #include "snurra/mixer.h"
@@ -694,6 +695,25 @@ public:
 	bool master_fx_placed = false;
 	bool master_fx_open = false;
 	/* On a phone's layout its section is what opens it. */
+	snurra_touch_pad *pad = nullptr;
+	QDialog *pad_window = nullptr;
+	QToolButton *pad_button = nullptr;
+	bool pad_placed = false;
+	/* Into its window, or away; where a layout has it, it is there. */
+	void name_targets() {
+		if (!pad) return;
+		QStringList on;
+		for (int i = 0; i < decks.size(); ++i) on << QString(QChar(QLatin1Char(char('A' + i))));
+		pad->set_targets(on << snurra_dj::tr("all"));
+	}
+	void show_pad(bool on) {
+		if (pad_placed) return;
+		if (on) {
+			pad_window->layout()->addWidget(pad);
+			pad->show();
+		}
+		pad_window->setVisible(on);
+	}
 	void show_master_fx() { master_fx->setVisible(master_fx_placed && (master_fx_open || layout.touch())); }
 	/* The beat of the deck the room hears most -- playing, its fader and
 	 * crossfader up the furthest -- as when one fell on the shared clock
@@ -853,6 +873,7 @@ public:
 			if (QToolButton *one = q->findChild<QToolButton *>(QLatin1String(name))) one->setVisible(!touch);
 		if (browser) browser->set_touch(touch);
 		if (master_fx) master_fx->set_touch(touch, touch);
+		if (pad) pad->set_touch(touch);
 		if (mixer) mixer->set_wanted(!touch);
 	}
 	void touch_deck(dj_deck *deck, bool touch) {
@@ -2618,6 +2639,43 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 			return seconds > 0 ? seconds : 0.5;
 		};
 		d->slot_widgets.insert(QStringLiteral("master_fx"), master_fx);
+		/* The touch pad: a slot where a layout has room for it, else in
+		 * a window of its own by its button. */
+		snurra_touch_pad *pad = d->pad = new snurra_touch_pad(this);
+		pad->unit = [this](int target) -> snurra_fx * {
+			if (target < d->decks.size()) {
+				snurra_tile *tile = d->decks[target]->tile;
+				return tile ? &tile->deck()->fx(2) : nullptr;
+			}
+			if (!d->engine) d->engine = shared_engine();
+			return &d->engine->master_fx(2);
+		};
+		pad->beat_seconds = [this](int target) {
+			const snurra_tile *tile = target < d->decks.size() ? d->decks[target]->tile.data() : nullptr;
+			if (tile && tile->beats().valid()) return 60.0 / tile->beats().bpm() / std::max(0.25, double(tile->tempo()));
+			double seconds = 0;
+			int64_t at = 0;
+			d->leading_beat(at, seconds);
+			return seconds > 0 ? seconds : 0.5;
+		};
+		d->name_targets();
+		pad->hide();
+		d->slot_widgets.insert(QStringLiteral("pad"), pad);
+		d->pad_window = new QDialog(this, Qt::Tool);
+		d->pad_window->setObjectName(QStringLiteral("snurra-pad-window"));
+		d->pad_window->setWindowTitle(tr("Touch pad"));
+		new QVBoxLayout(d->pad_window);
+		d->pad_window->resize(380, 340);
+		d->pad_button = new QToolButton(this);
+		d->pad_button->setObjectName(QStringLiteral("snurra-pad-toggle"));
+		d->pad_button->setText(tr("PAD"));
+		d->pad_button->setAccessibleName(tr("Touch pad window"));
+		d->pad_button->setToolTip(tr("A touch pad for effects, across and up an effect's two knobs, on a deck or on all that goes out"));
+		d->pad_button->setCheckable(true);
+		snurra_dj_private::may_narrow(d->pad_button);
+		d->buttons->addWidget(d->pad_button);
+		connect(d->pad_button, &QToolButton::toggled, this, [this](bool on) { d->show_pad(on); });
+		connect(d->pad_window, &QDialog::finished, this, [this] { d->pad_button->setChecked(false); });
 		/* The master's beat kept on the leading deck's, while it has any
 		 * effect: a few times a second is near enough for its phase,
 		 * which the engine carries on from the clock between. */
@@ -2783,6 +2841,16 @@ bool snurra_dj::set_layout(const QString &which, QString *error) {
 		d->mixer->setVisible(!mixer_hidden);
 		d->master_fx_placed = placed.contains(QStringLiteral("master_fx"));
 		d->show_master_fx();
+		d->pad_placed = placed.contains(QStringLiteral("pad"));
+		d->pad_button->setVisible(!d->pad_placed);
+		if (d->pad_placed) {
+			d->pad_button->setChecked(false);
+			d->pad_window->hide();
+			d->pad->show();
+		} else {
+			d->pad->hide();
+			d->show_pad(d->pad_button->isChecked());
+		}
 		d->layout_now = which;
 		d->make_sections();
 		d->set_touch(d->layout.touch());
@@ -2916,6 +2984,7 @@ void snurra_dj_private::install(int deck, snurra_tile *tile, const QString &name
 	/* Its effects onto the deck's sound; a release effect's end stops
 	 * this tile, and a beat is its grid's at its tempo. */
 	place->effects->bind(tile->deck());
+	if (pad) pad->again(deck);   /* held or going round, on the new tune too */
 	{
 		QPointer<snurra_tile> held = tile;
 		place->effects->on_stop = [held] {
@@ -3886,6 +3955,8 @@ void snurra_dj::set_deck_count(int count) {
 		d->mixer->set_deck_count(count);
 		d->place_decks();
 	}
+	d->name_targets();
+
 }
 
 int snurra_dj::deck_count() const {

@@ -2589,6 +2589,25 @@ pull the crossfader with. Proved with two fingers on the emulator, the
 1/4 roll and the crossfader. Seen once and not again in five starts: the
 app came up full screen, its first start after the emulator's own.
 
+**A touch pad, after Korg's Kaoss pads, 2026-12-11** (the holder: "a kaoss
+pad style fx"; `touch_pad.h`): an effect heard while the surface is
+touched, across and up its two knobs. Eighteen programs: standing low,
+high and band pass filters (effects of the list too now, under
+"filters"), two delays and a looper whose time is across in steps of the
+beat, gate, slicer, rooms, flanger, phaser, crush, distortion, ring,
+pitch, siren and noise. "hold" keeps it as the finger leaves it; "loop"
+plays what the finger drew again and again in whole beats, its pad
+motion. **A unit of its own**, the third on each deck and on the master,
+so it goes over the chosen effect and the pads; on one deck at a time or
+on all that goes out, and over to a deck's next tune. One pad for the
+view rather than one a deck: a section of a phone's, and on a desk the
+"PAD" button's own window, since a surface worth playing takes more room
+than a deck has. Like the pads, in a recording and in no render.
+(`a_touch_pad_plays_its_effect_where_it_is_touched`,
+`a_filter_stands_where_its_knob_says`.) Not there: its sampler, its
+"FX release" (a delay as the finger lifts), a controller's names for its
+two ways; measured, not listened to.
+
 **Not yet, and where it stops:** Mixxx's default skins arrange as
 snurra's own does.
 
