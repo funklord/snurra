@@ -1604,6 +1604,11 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 	connect(m_tempo, &QWidget::customContextMenuRequested, this, [this](const QPoint &at) { tempo_menu(m_tempo->mapToGlobal(at)); });
 	speed->addWidget(m_tempo, 1);
 	m_tempo_label = new QLabel(m_controls);
+	/* The range on the percentage too, where a finger held asks: held on
+	 * the slider, a finger moves it. */
+	m_tempo_label->setContextMenuPolicy(Qt::CustomContextMenu);
+	snurra_menu_on_hold(m_tempo_label);
+	connect(m_tempo_label, &QWidget::customContextMenuRequested, this, [this](const QPoint &at) { tempo_menu(m_tempo_label->mapToGlobal(at)); });
 	m_tempo_label->setMinimumWidth(fontMetrics().horizontalAdvance(QStringLiteral("-50.0 %")));
 	speed->addWidget(m_tempo_label);
 	/* The beat and the key as heard, as a DJ deck's head shows them: the
@@ -1612,6 +1617,7 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 	m_beat_label->setObjectName(QStringLiteral("snurra-beat"));
 	/* Its grid moved by hand on a right-click (beat_menu). */
 	m_beat_label->setContextMenuPolicy(Qt::CustomContextMenu);
+	snurra_menu_on_hold(m_beat_label);
 	connect(m_beat_label, &QWidget::customContextMenuRequested, this, [this](const QPoint &at) { beat_menu(m_beat_label->mapToGlobal(at)); });
 	speed->addWidget(m_beat_label);
 	/* The key and the sync on a row of their own: on one row with the
@@ -2611,6 +2617,16 @@ void snurra_tile::loop_menu(const QPoint &at) {
 	QAction *out = menu->addAction(tr("Loop out here"));
 	out->setEnabled(m_loop_in >= 0 || m_looping);
 	connect(out, &QAction::triggered, this, &snurra_tile::loop_out);
+	/* The jump's size here too: held, a jump repeats, so a finger has
+	 * this menu for it. */
+	QMenu *jumps = menu->addMenu(tr("Jump: %1").arg(jump_step(false)));
+	jumps->setEnabled(m_grid.valid());
+	for (int size = JUMP_SMALLEST; size <= JUMP_LARGEST; ++size) {
+		QAction *one = jumps->addAction(beats_said(1 << size));
+		one->setCheckable(true);
+		one->setChecked(size == m_jump_size);
+		connect(one, &QAction::triggered, this, [this, size] { set_jump_size(size); });
+	}
 	menu->addSeparator();
 	for (int size = LOOP_SMALLEST; size <= LOOP_LARGEST; ++size) {
 		const QString name = size >= 0 ? QString::number(1 << size) : QStringLiteral("1/%1").arg(1 << -size);

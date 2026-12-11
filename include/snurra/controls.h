@@ -67,6 +67,15 @@ private:
 void snurra_take_fingers(QWidget *widget, bool on);
 
 /*
+ * `widget`'s context menu for a finger too: a press held still for 600 ms
+ * asks for it as a right-click does (customContextMenuRequested, where it
+ * was pressed). For a widget a press does nothing else to -- a label --
+ * since a held fader moves and a held jump repeats: a phone has no right
+ * button, and a menu reached only by one is not on a phone at all.
+ */
+void snurra_menu_on_hold(QWidget *widget);
+
+/*
  * A list to choose from. For a finger it opens as a menu, its rows as high
  * as one asks. Items under a word that cannot be chosen are its group, and
  * the groups come first, then the one chosen's, so that no menu is longer

@@ -111,7 +111,15 @@ void snurra_mixer::set_deck_count(int count) {
 		one.filter_name = named;
 		/* Its effect, a DJM's Sound Color FX, every deck's: on a
 		 * right-click, as the switch above a DJM's knobs. */
+		/* And on its name over it, where a finger held asks too: held on
+		 * the knob, a finger turns it. */
 		one.filter->setContextMenuPolicy(Qt::CustomContextMenu);
+		one.filter_name->setContextMenuPolicy(Qt::CustomContextMenu);
+		snurra_menu_on_hold(one.filter_name);
+		connect(one.filter_name, &QWidget::customContextMenuRequested, this, [this, deck](const QPoint &at) {
+			const strip &s = m_strips[size_t(deck)];
+			emit s.filter->customContextMenuRequested(s.filter->mapFromGlobal(s.filter_name->mapToGlobal(at)));
+		});
 		connect(one.filter, &QWidget::customContextMenuRequested, this, [this, deck](const QPoint &at) {
 			QMenu menu(this);
 			menu.setObjectName(QStringLiteral("snurra-colour-menu"));

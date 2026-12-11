@@ -350,3 +350,52 @@ void snurra_take_fingers(QWidget *widget, bool on) {
 	made->setObjectName(FINGERS);
 	widget->installEventFilter(made);
 }
+
+namespace {
+class hold_filter : public QObject {
+public:
+	explicit hold_filter(QWidget *widget) : QObject(widget), m_widget(widget) {
+		m_timer.setSingleShot(true);
+		m_timer.setInterval(600);
+		QObject::connect(&m_timer, &QTimer::timeout, this, [this] {
+			if (m_widget) emit m_widget->customContextMenuRequested(m_at);
+		});
+	}
+
+protected:
+	bool eventFilter(QObject *, QEvent *event) override {
+		switch (event->type()) {
+		case QEvent::MouseButtonPress: {
+			const QMouseEvent *press = static_cast<QMouseEvent *>(event);
+			if (press->button() != Qt::LeftButton) break;
+			m_at = press->position().toPoint();
+			m_timer.start();
+			break;
+		}
+		case QEvent::MouseMove:
+			/* A finger shakes a little; more is a drag, not a hold. */
+			if ((static_cast<QMouseEvent *>(event)->position().toPoint() - m_at).manhattanLength() > 12) m_timer.stop();
+			break;
+		case QEvent::MouseButtonRelease:
+		case QEvent::Hide:
+			m_timer.stop();
+			break;
+		default: break;
+		}
+		return false;
+	}
+
+private:
+	QPointer<QWidget> m_widget;
+	QTimer m_timer;
+	QPoint m_at;
+};
+}   // namespace
+
+void snurra_menu_on_hold(QWidget *widget) {
+	static const QString HOLD = QStringLiteral("snurra-menu-on-hold");
+	if (widget->findChild<QObject *>(HOLD, Qt::FindDirectChildrenOnly)) return;
+	hold_filter *made = new hold_filter(widget);
+	made->setObjectName(HOLD);
+	widget->installEventFilter(made);
+}

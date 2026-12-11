@@ -4456,20 +4456,21 @@ controls; each tile very compact but resizeable).
   a DJM has it and each kept only where chosen, so that a later default
   reaches the rest (working practice, *A config file records choices*):
   - **The jump's size**: 1 beat to 16 bars, 4 bars at first as before,
-    a large one four times it; a right-click on either jump (held, they
-    repeat, so a finger has no menu there yet), `beatjump_size_halve`
+    a large one four times it; a right-click on either jump, or the
+    loop's menu (held, a jump repeats), `beatjump_size_halve`
     and `_double`, and `beatjump_N_forward`/`_backward` for a pad of one
     size (`ch_N_jump_back_K`). With no beat a jump stays mplayer's 10 s
     or 60 s. Per deck and not kept, as a CDJ's.
   - **The tempo's range**: +-6, 10, 16 or 50 % (a CDJ's WIDE, within the
-    deck's 0.25 to 4), +-16 % by default; a right-click on the slider,
-    every deck at once, kept as `decks/tempo_range`. A tempo past a
+    deck's 0.25 to 4), +-16 % by default; a right-click on the slider or
+    its percentage, a finger held on the percentage, every deck at once, kept as `decks/tempo_range`. A tempo past a
     narrower range stays, the slider at its end.
   - **The crossfader's curve**: smooth (equal power, as before, the
     default), constant (each side full to the middle, falling over the
     far half) or sharp (full until the last tenth, a scratch's cut); a
-    right-click on it, kept as `mixer/crossfader_curve`. Not yet on a
-    phone: a finger held on a fader moves it.
+    right-click on it or on a side's letter beside it, or a finger held
+    on the letter (held on the fader, it moves), kept as
+    `mixer/crossfader_curve`.
   Tested in `the_tempos_range_is_chosen_and_kept`,
   `the_crossfaders_curve_is_chosen_and_kept`, and the jump's in
   `a_beat_loop_plays_its_bars_again_seamlessly` and
@@ -4487,6 +4488,14 @@ controls; each tile very compact but resizeable).
   another is chosen and given the knob back with the default. A
   controller's filter knob drives whichever it is. Not yet heard on a
   speaker; tested in `the_channel_knob_plays_the_colour_chosen`.
+  **A finger held for these menus** (2026-12-11): a phone has no right
+  button, and a finger held on a fader or a knob moves it and on a jump
+  repeats it, so each menu is also on a label beside its control that a
+  press does nothing else to -- the BPM, the tempo's percentage, the
+  knob's name over it, the crossfader's side letters -- where
+  `snurra_menu_on_hold` asks for it after 600 ms held still, as hot cues'
+  pads already did. Tested in
+  `a_finger_held_on_a_label_asks_for_its_menu`.
   **The beat grid moved by hand** (2026-12-11, the handoff's last item of
   that list): a right-click on the BPM over a deck, or a controller's
   `beats_translate_curpos`, `_earlier`, `_later`, `beats_set_double` and
@@ -4497,7 +4506,8 @@ controls; each tile very compact but resizeable).
   file (`snurra_cache_beats`), so a deck loading the tune later has it,
   until the file changes and is read again -- a moved grid and a found one
   are not told apart there: no re-reading of an unchanged file exists for
-  either to lose to. Not on a phone yet (a right-click). Tested in
+  either to lose to. A finger held on the BPM asks as a right-click
+  does. Tested in
   `a_beat_loop_plays_its_bars_again_seamlessly` and
   `a_mappings_mixer_and_transport_reach_the_decks`.
   **Why no shorter than half a beat, where a CDJ-3000 goes to 1/32**:

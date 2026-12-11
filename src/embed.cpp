@@ -2757,10 +2757,10 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 		d->position = value / 100.0;
 		d->apply_crossfader();
 	});
-	/* Its curve, on a right-click, as a mixer's switch beside it. Not yet
-	 * on a phone: a finger held on a fader moves it. */
-	d->crossfader->setContextMenuPolicy(Qt::CustomContextMenu);
-	connect(d->crossfader, &QWidget::customContextMenuRequested, this, [this](const QPoint &at) {
+	/* Its curve, as a mixer's switch beside it: on a right-click on the
+	 * fader, or on either side's letter, where a finger held asks too --
+	 * held on the fader, a finger moves it. */
+	auto curve_menu = [this](QWidget *on, const QPoint &at) {
 		QMenu menu(this);
 		menu.setObjectName(QStringLiteral("snurra-crossfader-menu"));
 		const QString names[3] = { tr("smooth"), tr("constant"), tr("sharp") };
@@ -2769,9 +2769,8 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 		follow->setCheckable(true);
 		follow->setChecked(d->chosen_curve.isEmpty());
 		connect(follow, &QAction::triggered, this, [this] { d->choose_curve(QString()); });
-		const QString tips[3] = { tr("Smooth: equal power, each side -3 dB in the middle"),
-		                          tr("Constant: each side at full to the middle, falling over the far half"),
-		                          tr("Sharp: each side at full until the last tenth, a scratch's cut") };
+		/* Short enough for a phone's width: the long ones were cut there. */
+		const QString tips[3] = { tr("Smooth: -3 dB each in the middle"), tr("Constant: both full in the middle"), tr("Sharp: a scratch's cut") };
 		for (int i = 0; i < 3; ++i) {
 			QAction *one = menu.addAction(tips[i]);
 			one->setCheckable(true);
@@ -2779,8 +2778,14 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 			const QString key = QLatin1String(keys[i]);
 			connect(one, &QAction::triggered, this, [this, key] { d->choose_curve(key); });
 		}
-		menu.exec(d->crossfader->mapToGlobal(at));
-	});
+		menu.exec(on->mapToGlobal(at));
+	};
+	for (QWidget *on : { static_cast<QWidget *>(d->crossfader), static_cast<QWidget *>(d->left_side), static_cast<QWidget *>(d->right_side) }) {
+		on->setContextMenuPolicy(Qt::CustomContextMenu);
+		connect(on, &QWidget::customContextMenuRequested, this, [curve_menu, on](const QPoint &at) { curve_menu(on, at); });
+	}
+	snurra_menu_on_hold(d->left_side);
+	snurra_menu_on_hold(d->right_side);
 	connect(d->browser, &snurra_library::play_requested, this, [this](const QString &path) {
 		snurra_media media;
 		media.path = path;

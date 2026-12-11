@@ -166,6 +166,7 @@ private slots:
 	void a_list_goes_round_again_and_is_shuffled_if_asked();
 	void a_tune_playing_is_the_first_of_the_list();
 	void tunes_are_added_to_auto_djs_list_as_it_plays();
+	void a_finger_held_on_a_label_asks_for_its_menu();
 	void a_tune_cued_is_put_in_tempo_once_its_beats_are_found();
 	void back_closes_what_is_open_and_then_is_not_taken();
 	void the_decks_take_a_layout_from_a_designer_file();
@@ -4190,6 +4191,37 @@ void embed_test::tunes_are_added_to_auto_djs_list_as_it_plays() {
 	add->trigger();
 	QTRY_COMPARE_WITH_TIMEOUT(dj.mixed().size(), qsizetype(4), 5000);
 	QCOMPARE(dj.mixed().last(), paths[0]);
+}
+
+/*
+ * A finger held still on a label asks for its menu as a right-click does
+ * (snurra_menu_on_hold), where it was pressed; a tap, or a finger that
+ * moves, does not. A phone has no right button.
+ */
+void embed_test::a_finger_held_on_a_label_asks_for_its_menu() {
+	QLabel label(QStringLiteral("120.0 BPM"));
+	label.resize(200, 40);
+	label.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&label));
+	label.setContextMenuPolicy(Qt::CustomContextMenu);
+	QList<QPoint> asked;
+	connect(&label, &QWidget::customContextMenuRequested, &label, [&asked](const QPoint &at) { asked << at; });
+	snurra_menu_on_hold(&label);
+	snurra_menu_on_hold(&label);   /* once is enough: not twice the asking */
+	QTest::mousePress(&label, Qt::LeftButton, Qt::NoModifier, QPoint(30, 20));
+	QTest::qWait(800);
+	QTest::mouseRelease(&label, Qt::LeftButton, Qt::NoModifier, QPoint(30, 20));
+	QCOMPARE(asked, QList<QPoint>{ QPoint(30, 20) });
+	QTest::mousePress(&label, Qt::LeftButton, Qt::NoModifier, QPoint(30, 20));
+	QTest::qWait(200);
+	QTest::mouseRelease(&label, Qt::LeftButton, Qt::NoModifier, QPoint(30, 20));
+	QTest::qWait(700);
+	QCOMPARE(asked.size(), 1);
+	QTest::mousePress(&label, Qt::LeftButton, Qt::NoModifier, QPoint(30, 20));
+	QTest::mouseMove(&label, QPoint(90, 20));
+	QTest::qWait(800);
+	QTest::mouseRelease(&label, Qt::LeftButton, Qt::NoModifier, QPoint(90, 20));
+	QCOMPARE(asked.size(), 1);
 }
 
 /*
