@@ -3422,6 +3422,18 @@ void snurra_dj_private::apply(const QString &control, snurra_control_kind kind, 
 		else if (what == QLatin1String("bpm_halve")) tile->scale_beats(0.5);
 		return;
 	}
+	/* The loop's length on a knob (a knob learned on the loop, midi.cpp):
+	 * an encoder's turn halving or doubling it, a knob's place the size --
+	 * while it plays too, a DJ controller's loop encoder, a roll's
+	 * build-up. A press of it is the loop's own button's business. */
+	if (what == QLatin1String("loop_size")) {
+		if (relative) {
+			if (step != 0) tile->change_loop(step > 0 ? 1 : -1);
+		} else {
+			tile->set_loop_size(int(std::lround(snurra_tile::LOOP_SMALLEST + at * (snurra_tile::LOOP_LARGEST - snurra_tile::LOOP_SMALLEST))));
+		}
+		return;
+	}
 	if (what.startsWith(QLatin1String("loop")) || what.startsWith(QLatin1String("jump_")) || what.endsWith(QLatin1String("_kill"))) {
 		if (off) return;   /* on the press */
 		if (what == QLatin1String("loop")) {

@@ -141,6 +141,7 @@ private slots:
 	void a_deck_started_at_a_time_sounds_its_frame_then();
 	void a_deck_keeps_what_it_played_to_read_back();
 	void a_hand_on_the_platter_scratches_and_lets_go();
+	void a_deck_keeps_a_loop_to_the_frame();
 	void a_seek_just_after_a_pause_is_heard_as_nothing();
 	void a_tempo_without_key_lock_reads_between_the_frames();
 	void key_lock_keeps_the_pitch_as_the_tempo_moves();
@@ -453,6 +454,72 @@ void deck_test::a_hand_on_the_platter_scratches_and_lets_go() {
 	none.hold(true);
 	none.set_hand(0);
 	QVERIFY(advanced_by(play(none, later, 200, [](const std::vector<rendered_t> &b) { return b.size() >= 10; })) > 0);
+}
+
+/*
+ * A loop the deck keeps itself (2026-12-11, the holder: "the loop length
+ * knob effect"): 750 frames, 1/32 of a beat at 120 BPM, behind where it
+ * plays. Every frame heard is in it, each the one after the last or, from
+ * its last, its first; halved as it plays, the same within the half; let
+ * go, on frame by frame. And at a tempo moved (the stretch), still inside.
+ */
+void deck_test::a_deck_keeps_a_loop_to_the_frame() {
+	snurra_deck::start_t start = start_for(nullptr, QStringLiteral("snurra-test:ramp"));
+	start.fallback_length = RATE * 10;
+	start.playing = true;
+	start.history_seconds = 2;
+	snurra_deck deck(start);
+	int64_t present = snurra_clock_us();
+	play(deck, present, 2000, [](const std::vector<rendered_t> &b) { return advanced_by(b) >= RATE; });
+	auto heard = [](const std::vector<rendered_t> &blocks) {
+		std::vector<int64_t> frames;
+		for (const rendered_t &block : blocks)
+			for (int i = 0; i < PERIOD; ++i)
+				if (block.samples[2 * size_t(i) + 1] > 1e-4f)
+					frames.push_back(std::llround(double(block.samples[2 * size_t(i)]) / block.samples[2 * size_t(i) + 1] * SNURRA_RAMP_SCALE));
+		return frames;
+	};
+	auto kept = [](const std::vector<int64_t> &frames, int64_t from, int64_t to, size_t skip) -> QString {
+		int turns = 0;
+		for (size_t i = skip; i < frames.size(); ++i) {
+			if (frames[i] < from || frames[i] >= to) return QStringLiteral("frame %1 heard, outside [%2, %3)").arg(frames[i]).arg(from).arg(to);
+			if (i == skip) continue;
+			if (frames[i] == frames[i - 1] + 1) continue;
+			if (frames[i - 1] == to - 1 && frames[i] == from) {
+				++turns;
+				continue;
+			}
+			return QStringLiteral("%1 then %2").arg(frames[i - 1]).arg(frames[i]);
+		}
+		return turns >= 3 ? QString() : QStringLiteral("turned %1 times").arg(turns);
+	};
+	const int64_t from = RATE / 2, to = RATE / 2 + 750;
+	deck.set_loop(from, to);
+	const std::vector<int64_t> looping = heard(play(deck, present, 400, [](const std::vector<rendered_t> &b) { return b.size() >= 20; }));
+	QVERIFY2(looping.size() > 3000, qPrintable(QString::number(looping.size())));
+	QString fault = kept(looping, from, to, 1);
+	QVERIFY2(fault.isEmpty(), qPrintable(fault));
+	/* Halved as it plays: the first frame past the new end is its start. */
+	deck.set_loop(from, from + 375);
+	const std::vector<int64_t> half = heard(play(deck, present, 400, [](const std::vector<rendered_t> &b) { return b.size() >= 20; }));
+	fault = kept(half, from, from + 375, 1);
+	QVERIFY2(fault.isEmpty(), qPrintable(fault));
+	/* Let go: on from where it is, every frame the one after. */
+	deck.set_loop(0, 0);
+	const std::vector<int64_t> on = heard(play(deck, present, 400, [](const std::vector<rendered_t> &b) { return b.size() >= 20; }));
+	QVERIFY(on.size() > 3000);
+	for (size_t i = 2; i < on.size(); ++i)
+		QVERIFY2(on[i] == on[i - 1] + 1, qPrintable(QStringLiteral("%1 then %2").arg(on[i - 1]).arg(on[i])));
+	QVERIFY(on.back() > from + 375 + 2000);
+	/* At +8 %: the stretch's frames, within the loop once it has turned. */
+	deck.set_tempo(1.08f);
+	const int64_t back = on.back() - RATE / 4;
+	deck.set_loop(back, back + 1500);
+	const std::vector<int64_t> stretched = heard(play(deck, present, 400, [](const std::vector<rendered_t> &b) { return b.size() >= 30; }));
+	size_t inside = 0;
+	for (size_t i = stretched.size() / 3; i < stretched.size(); ++i)
+		if (stretched[i] >= back - 2 && stretched[i] < back + 1500 + 2) ++inside;
+	QVERIFY2(inside == stretched.size() - stretched.size() / 3, qPrintable(QStringLiteral("%1 of %2 inside").arg(inside).arg(stretched.size() - stretched.size() / 3)));
 }
 
 void deck_test::a_deck_started_at_a_time_sounds_its_frame_then() {

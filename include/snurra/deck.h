@@ -182,6 +182,29 @@ public:
 	 * tenth faster or slower -- 10 ms in 100 ms -- with no gap. Bends add
 	 * up. */
 	void bend(int64_t frames) { m_bend_asked.fetch_add(frames, std::memory_order_relaxed); }
+	/*
+	 * A loop the callback keeps itself, to the frame: heard reaching `to`,
+	 * it goes back to `from` as far past as it was, and plays on from its
+	 * history (history_seconds) -- so a loop of any length down to a few
+	 * frames, as a CDJ's 1/32 beat, where a seek a pass, asked by a tick,
+	 * held none under some 250 ms (project.md, *A beat loop*). Only where
+	 * the history holds all of [from, to), which it does once the loop has
+	 * been played through since the last seek; else it plays on and the
+	 * host's own way back is wanted. A dip of LOOP_DIP frames either side
+	 * of the turn, so it does not click. `to` <= `from`: none.
+	 */
+	void set_loop(int64_t from, int64_t to) {
+		m_loop_missed.store(false, std::memory_order_relaxed);
+		m_loop_from.store(from, std::memory_order_relaxed);
+		m_loop_to.store(to, std::memory_order_release);
+	}
+	/* Heard past the loop's end and not turned, the history not holding
+	 * it: the host's own way back is wanted. Cleared by a turn. */
+	bool loop_missed() const { return m_loop_missed.load(std::memory_order_relaxed); }
+	int64_t history_frames() const { return int64_t(m_history.size() / 2); }
+	/* The loop it was told to keep, its end; 0 for none. */
+	int64_t kept_loop_to() const { return m_loop_to.load(std::memory_order_relaxed); }
+	static constexpr int LOOP_DIP = 64;
 	bool key_lock() const { return m_key_lock.load(std::memory_order_relaxed); }
 	void seek(int64_t frame);
 
@@ -401,6 +424,12 @@ private:
 	float m_eq_wet = 0;
 	quint16 m_eq_layout = snurra_eq::THREE;   /* the callback's: the layout m_eq is made for */
 	std::atomic<float> m_filter{ 0 };
+	std::atomic<int64_t> m_loop_from{ 0 };
+	std::atomic<int64_t> m_loop_to{ 0 };
+	std::atomic<bool> m_loop_missed{ false };
+	int m_loop_since = LOOP_DIP;   /* the callback's: frames out since the last turn */
+	/* A frame carried along the clock, turned as the loop turns it. */
+	int64_t looped(int64_t from_frame, int64_t frame) const;
 	/* The callback's: the filter's section, whether it is a high pass,
 	 * the corner it is made for, and how much of it is heard. */
 	snurra_isolator::biquad_t m_filter_section;

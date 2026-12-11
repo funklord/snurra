@@ -330,14 +330,13 @@ static QString mixxx_control(const QString &group, const QString &key) {
 			if (size >= 0 && size <= 6 && std::abs(std::ldexp(1.0, size) - beats) < 0.001)
 				what = QStringLiteral("jump_%1_%2").arg(jump.captured(2) == QLatin1String("forward") ? QStringLiteral("forward") : QStringLiteral("back")).arg(size);
 		}
-		/* A loop of so many beats, 1/2 to 32, by a pad of its own:
-		 * loop_size_N, N the power of two, -1 to 5 (tile.h): a shorter
-		 * one is left out rather than be the wrong length. */
+		/* A loop of so many beats, 1/32 to 32, by a pad of its own:
+		 * loop_size_N, N the power of two, -5 to 5 (tile.h). */
 		static const QRegularExpression sized(QStringLiteral("^beatloop_([0-9.]+)_(toggle|activate)$"));
 		if (const QRegularExpressionMatch loop = sized.match(key); loop.hasMatch()) {
 			const double beats = loop.captured(1).toDouble();
 			const int size = beats > 0 ? int(std::lround(std::log2(beats))) : 99;
-			if (size >= -1 && size <= 5 && std::abs(std::ldexp(1.0, size) - beats) < 0.001) what = QStringLiteral("loop_size_%1").arg(size);
+			if (size >= -5 && size <= 5 && std::abs(std::ldexp(1.0, size) - beats) < 0.001) what = QStringLiteral("loop_size_%1").arg(size);
 		}
 		/* Hot cues, eight: set or go to, and clear. */
 		static const QRegularExpression hot(QStringLiteral("^hotcue_([1-8])_(activate|clear)$"));
@@ -1043,6 +1042,9 @@ void snurra_controller::finish(bool final) {
 		 * its turn, and bound beside it rather than in its place. */
 		if (control.endsWith(QLatin1String("_jog")) && found.kind == snurra_control_kind::button)
 			control += QStringLiteral("_touch");
+		/* A knob learned on the loop is its length, beside the button
+		 * that turns it on: a controller's loop encoder, turned and pushed. */
+		if (control.endsWith(QLatin1String("_loop")) && found.kind != snurra_control_kind::button) control += QStringLiteral("_size");
 		m_bindings.load();   /* another player may have learned since */
 		m_bindings.bind(found.control, control, found.kind);
 		m_bindings.save();

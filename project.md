@@ -4417,7 +4417,8 @@ controls; each tile very compact but resizeable).
   bounds too.
   **Its sizes, and a loop by hand** (2026-12-11, the holder's "anything
   that is now standard on pioneer/denon/numark/serato"): 2 to the size
-  beats, 1/2 to 32, 16 at first (the jump's step, as before); halved and
+  beats, 1/32 to 32 (1/2 where the deck keeps no history, below), 16 at
+  first (the jump's step, as before); halved and
   doubled -- a loop running keeps its start and its new end is caught
   at once if already past -- by the wheel on the button, its menu
   (right-click, or a finger held) and a controller's `loop_halve` and
@@ -4517,14 +4518,36 @@ controls; each tile very compact but resizeable).
   does. Tested in
   `a_beat_loop_plays_its_bars_again_seamlessly` and
   `a_mappings_mixer_and_transport_reach_the_decks`.
-  **Why no shorter than half a beat, where a CDJ-3000 goes to 1/32**:
-  the loop is kept by the tick's timed seeks, one a pass, asked within a
-  seek's lead and a tick of the end. Measured at 120 BPM: 1, 1/2 beat
-  (250 ms) held within 6 ms of the end; 1/4 (125 ms) got away from the
-  first pass and played on through the track with the loop on. Shorter
-  loops -- a roll -- want the loop in the deck's callback, which needs
-  the loop's frames at hand as it wraps (the reader works ahead by seek
-  generations): not built. **A deck's report of a timed seek's place** (closed 2026-11-14): asked
+  **Down to 1/32, kept by the deck itself** (2026-12-11, the holder's
+  "So we can do the loop length knob effect?" -- a loop turned shorter
+  as it plays, a roll's build-up). The tick's timed seeks held 1/2 beat
+  at 120 BPM (250 ms) and not 1/4: a pass shorter than a tick and a
+  seek's lead got away. So a DJ deck keeps a loop in its callback
+  (`snurra_deck::set_loop`): heard reaching the end it goes back as far
+  past the start, and the frames come from its history -- the 6 s a
+  deck view's decks keep for a scratch, played through moments before,
+  so nothing is read again; the stretch is begun again there. A dip of
+  64 frames (1.3 ms) either side of the turn keeps it from clicking,
+  rather than the cut's 5 ms crossfade, which takes one cut a period
+  and a 1/32 at 174 BPM is 11 ms. The tile hands the deck every loop up
+  to three quarters of that history; longer ones keep the tick's way.
+  Where the history does not hold the whole loop -- begun before the
+  place a seek or a jump landed -- the deck plays on and says so
+  (`loop_missed`), and the tile brings it back to the loop's very start
+  once, after which the history holds it. The deck's reported place
+  turns with the loop both ways: carried on past its end and, since a
+  period is rendered ahead of being heard, carried back before its start
+  -- read back unturned, a jump just after a turn landed before the
+  moved loop and was taken for a seek out of it. Its length on a knob: a
+  knob or encoder learned on the loop is `ch_N_loop_size`, beside the
+  button (an encoder turned and pushed), an encoder's step halving or
+  doubling it, a knob's place the size. Tested in
+  `a_deck_keeps_a_loop_to_the_frame` (every frame heard the one after,
+  or from the last the first; halved; let go; at +8 %; it fails with the
+  turn taken out) and
+  `a_loops_length_knob_turns_it_down_to_a_32nd_as_it_plays` (4 beats to
+  1/32 and back, the deck keeping each, heard inside it; it fails with
+  the turn taken out). **A deck's report of a timed seek's place** (closed 2026-11-14): asked
   and not yet taken, the target was reported held; taken, the old place
   until its moment -- so for some 100 ms before a jump or a loop's way
   back the time shown read the target, the old place, then the target.

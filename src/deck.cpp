@@ -251,9 +251,23 @@ int64_t snurra_deck::position_at(int64_t us) const {
 		}
 		const double tempo = m_published_tempo.load(std::memory_order_relaxed);
 		const int64_t along = advanced > 0 ? int64_t(std::llround(double(snurra_us_to_frames(us - at, m_rate)) * tempo)) : 0;
-		return std::max<int64_t>(0, frame + along);
+		return std::max<int64_t>(0, looped(frame, frame + along));
 	}
 	return planned_at(us);
+}
+
+/* As the callback turns it: from inside the loop and carried past its
+ * end, back into it -- a frame published before a turn, carried along;
+ * and carried back before its start, to its end -- a period is rendered
+ * ahead of when it is heard, so a moment before a period just turned is
+ * the pass before's last frames, not those before the loop. */
+int64_t snurra_deck::looped(int64_t from_frame, int64_t frame) const {
+	const int64_t to = m_loop_to.load(std::memory_order_acquire);
+	const int64_t from = m_loop_from.load(std::memory_order_relaxed);
+	if (to <= from || from_frame < from || from_frame >= to || (frame >= from && frame < to)) return frame;
+	int64_t into = (frame - from) % (to - from);
+	if (into < 0) into += to - from;
+	return from + into;
 }
 
 int64_t snurra_deck::planned_at(int64_t us) const {
@@ -265,7 +279,7 @@ int64_t snurra_deck::planned_at(int64_t us) const {
 	 * paused or starved deck stays put. */
 	const double tempo = m_published_tempo.load(std::memory_order_relaxed);
 	const int64_t along = advanced > 0 ? int64_t(std::llround(double(snurra_us_to_frames(us - at, m_rate)) * tempo)) : 0;
-	return std::max<int64_t>(0, frame + along);
+	return std::max<int64_t>(0, looped(frame, frame + along));
 }
 
 /* ---- the reader thread ----------------------------------------------- */
@@ -859,6 +873,29 @@ void snurra_deck::render_dry(float *out, int frames, int64_t present_us) {
 		m_speed = true;
 		m_stretch.reset(m_position);
 	}
+	const int64_t loop_to = m_loop_to.load(std::memory_order_acquire);
+	const int64_t loop_from = m_loop_from.load(std::memory_order_relaxed);
+	/* The loop's turn, wherever it comes: before the period's first frame
+	 * too, so what is published is where it is heard. */
+	auto turn = [&](int64_t &heard) {
+		if (loop_to <= loop_from || m_anchored || heard < loop_to) return false;
+		if (m_history_first > loop_from || m_history_end < loop_to) {
+			m_loop_missed.store(true, std::memory_order_relaxed);
+			return false;
+		}
+		m_loop_missed.store(false, std::memory_order_relaxed);
+		const int64_t to = loop_from + (heard - loop_to) % (loop_to - loop_from);
+		m_position = to;
+		m_replay = true;
+		if (m_speed) m_stretch.reset(to);
+		heard = to;
+		m_loop_since = 0;
+		return true;
+	};
+	{
+		int64_t heard = m_speed ? int64_t(std::floor(m_stretch.position())) : m_position;
+		if (playing) turn(heard);
+	}
 	const int64_t first = m_speed ? int64_t(std::floor(m_stretch.position())) : m_position;
 	int64_t advanced = 0;
 	float last_gain = 0;
@@ -873,7 +910,11 @@ void snurra_deck::render_dry(float *out, int frames, int64_t present_us) {
 		/* On the frame nearest the moment: within half a frame of it. */
 		if (m_pending && present_us + (int64_t(2 * i + 1) * 1000000) / (2 * m_rate) > m_pending_us)
 			switch_to_pending(present_us + int64_t(i) * 1000000 / m_rate, i);
-		const int64_t heard = m_speed ? int64_t(std::floor(m_stretch.position())) : m_position;
+		int64_t heard = m_speed ? int64_t(std::floor(m_stretch.position())) : m_position;
+		/* The loop's turn: back as far past its start as it is past its end,
+		 * the frames from the history (set_loop). */
+		const bool loop_kept = loop_to > loop_from && !m_anchored && m_history_first <= loop_from && m_history_end >= loop_to;
+		turn(heard);
 		if (end > 0 && heard >= end) {
 			m_finished.store(true, std::memory_order_relaxed);
 			if (!playing) m_slew = 0;
@@ -909,6 +950,9 @@ void snurra_deck::render_dry(float *out, int frames, int64_t present_us) {
 		}
 		const int64_t us = present_us + int64_t(i) * 1000000 / m_rate;
 		float gain = m_slew * (fade.length_us > 0 ? fade_gain(fade, us) : i >= step_at ? fade.to : fade.from) * envelope_gain(envelope, segment, heard);
+		/* Down into the loop's turn and up out of it. */
+		if (m_loop_since < LOOP_DIP) gain *= float(++m_loop_since) / LOOP_DIP;
+		if (loop_kept && heard >= loop_from && loop_to - heard < LOOP_DIP) gain *= float(loop_to - heard) / LOOP_DIP;
 		/* Rising over a cut's tail, as it falls (keep_tail). */
 		if (m_tail_at < m_tail_len && i >= m_tail_from)
 			gain *= std::min(1.0f, float(m_tail_at + (i - m_tail_from)) / float(m_tail_len));

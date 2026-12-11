@@ -1919,6 +1919,12 @@ void snurra_tile::jump_menu(const QPoint &at) {
 /* Looping, the loop goes along, as a CDJ's and Serato's beat jump take
  * it: the same bars further on. */
 void snurra_tile::jump_by(qint64 delta_us) {
+	/* Where it is going from, read before the loop moves: the deck turns
+	 * where it is heard by the loop it keeps, and moved first, a frame
+	 * read back from just after a turn fell before the old loop -- the
+	 * jump then landed before the new one, and was taken for a seek out
+	 * of it (2026-12-11). */
+	const qint64 to = qint64(snurra_frames_to_us(m_deck->planned_at(snurra_clock_us()), m_deck->rate())) + delta_us;
 	if (m_looping) {
 		const int64_t by = snurra_us_to_frames(std::abs(delta_us), m_deck->rate()) * (delta_us < 0 ? -1 : 1);
 		if (m_loop_from + by >= 0 && (length_frames() <= 0 || m_loop_to + by <= length_frames())) {
@@ -1928,7 +1934,7 @@ void snurra_tile::jump_by(qint64 delta_us) {
 			show_loop();
 		}
 	}
-	seek_by(delta_us);
+	seek(to);
 }
 
 /* 10 ms, this tile alone: in a window, its lane against the others. */
@@ -2500,7 +2506,10 @@ void snurra_tile::seek(qint64 position_us) {
 	}
 	const int64_t frame = us_to_frames(qBound<qint64>(0, position_us, m_state.duration_us), m_deck->rate());
 	/* Out of a loop by hand: let be until played back into (keep_loop). */
-	if (m_looping) m_loop_left = frame < m_loop_from || frame >= m_loop_to;
+	if (m_looping) {
+		m_loop_left = frame < m_loop_from || frame >= m_loop_to;
+		arm_loop();
+	}
 	/* Playing, as a window's group does (start_group_at): the old place on
 	 * until a moment a lead ahead, and the new one taken as far on, so a
 	 * jump of bars lands on the beat with no gap (a DJ player's decks). */
@@ -2614,7 +2623,7 @@ void snurra_tile::loop_menu(const QPoint &at) {
 	menu->setAttribute(Qt::WA_DeleteOnClose);
 	if (static_cast<hot_pad *>(m_loop)->touch) menu->setStyleSheet(QStringLiteral("QMenu::item { padding: 7px 24px; }"));
 	QAction *halve = menu->addAction(tr("Halve"));
-	halve->setEnabled(m_loop_size > LOOP_SMALLEST || m_looping);
+	halve->setEnabled(m_loop_size > loop_smallest() || m_looping);
 	connect(halve, &QAction::triggered, this, [this] { change_loop(-1); });
 	QAction *twice = menu->addAction(tr("Double"));
 	twice->setEnabled(m_loop_size < LOOP_LARGEST || m_looping);
@@ -2644,7 +2653,7 @@ void snurra_tile::loop_menu(const QPoint &at) {
 		connect(one, &QAction::triggered, this, [this, size] { set_jump_size(size); });
 	}
 	menu->addSeparator();
-	for (int size = LOOP_SMALLEST; size <= LOOP_LARGEST; ++size) {
+	for (int size = loop_smallest(); size <= LOOP_LARGEST; ++size) {
 		const QString name = size >= 0 ? QString::number(1 << size) : QStringLiteral("1/%1").arg(1 << -size);
 		QAction *one = menu->addAction(m_grid.valid() ? tr("%1 beats").arg(name) : loop_seconds(loop_frames(size)));
 		one->setCheckable(true);
@@ -2816,7 +2825,7 @@ int64_t snurra_tile::loop_frames(int size) const {
 }
 
 void snurra_tile::set_loop_size(int size) {
-	size = std::clamp(size, LOOP_SMALLEST, LOOP_LARGEST);
+	size = std::clamp(size, loop_smallest(), LOOP_LARGEST);
 	if (m_looping) {
 		m_loop_to = m_loop_from + loop_frames(size);
 		if (length_frames() > 0) m_loop_to = std::min(m_loop_to, length_frames());
@@ -2830,10 +2839,10 @@ void snurra_tile::set_loop_size(int size) {
 /* Halved or doubled: a loop running by hand, of any length, as it is --
  * within the smallest and largest a size gives. */
 void snurra_tile::change_loop(int direction) {
-	const int size = std::clamp(m_loop_size + (direction > 0 ? 1 : -1), LOOP_SMALLEST, LOOP_LARGEST);
+	const int size = std::clamp(m_loop_size + (direction > 0 ? 1 : -1), loop_smallest(), LOOP_LARGEST);
 	if (m_looping) {
 		const int64_t now = m_loop_to - m_loop_from;
-		int64_t length = std::clamp<int64_t>(direction > 0 ? now * 2 : now / 2, loop_frames(LOOP_SMALLEST), loop_frames(LOOP_LARGEST));
+		int64_t length = std::clamp<int64_t>(direction > 0 ? now * 2 : now / 2, loop_frames(loop_smallest()), loop_frames(LOOP_LARGEST));
 		if (length_frames() > 0) length = std::min(length, length_frames() - m_loop_from);
 		if (length != now && length > 0) {
 			m_loop_to = m_loop_from + length;
@@ -2877,8 +2886,17 @@ void snurra_tile::loop_out() {
 
 /* Past a loop's end made shorter -- or a beat's rounding up to the out
  * -- back as far into it as it was past its start, at a seek's lead. */
-void snurra_tile::into_loop() {
+void snurra_tile::into_loop(bool escaped) {
 	if (!m_looping || !m_owner) return;
+	/* The deck turns its own loop, a shorter one too, the moment it is
+	 * heard past the end; asked of it only where it could not. */
+	if (deck_loops() && !escaped) return;
+	if (deck_loops() && m_state.playing) {
+		const qint64 at = snurra_clock_us() + m_owner->latency_us() + 50000;
+		m_deck->start_at(m_loop_from, at);
+		m_loop_switch_us = at;
+		return;
+	}
 	const int64_t length = std::max<int64_t>(1, m_loop_to - m_loop_from);
 	if (!m_state.playing) {
 		const int64_t frame = frame_now();
@@ -3006,6 +3024,7 @@ void snurra_tile::show_loop() {
 	if (m_looping && length > 0) m_waveform->set_loop(double(m_loop_from) / length, double(m_loop_to) / length);
 	else if (m_loop_in >= 0 && length > 0) m_waveform->set_loop(double(m_loop_in) / length, double(m_loop_in) / length);
 	else m_waveform->set_loop(0, 0);
+	arm_loop();
 }
 
 /*
@@ -3022,11 +3041,42 @@ void snurra_tile::set_grouped(bool grouped) {
 	if (grouped && m_slip) set_slip(false);
 }
 
+int snurra_tile::loop_smallest() const {
+	return m_deck->history_frames() > 0 ? LOOP_SMALLEST : LOOP_SMALLEST_TICKED;
+}
+
+/* Three quarters of the history at most: what the deck reads ahead into it
+ * and a period's frames need room besides. */
+bool snurra_tile::deck_loops() const {
+	return m_looping && m_deck->history_frames() > 0 && (m_loop_to - m_loop_from) * 4 < m_deck->history_frames() * 3;
+}
+
+/* The deck told where the loop is, or that there is none for it to keep:
+ * after every change of the loop, and after a seek by hand out of it. */
+void snurra_tile::arm_loop() {
+	if (deck_loops() && !m_loop_left) m_deck->set_loop(m_loop_from, m_loop_to);
+	else m_deck->set_loop(0, 0);
+}
+
 void snurra_tile::keep_loop() {
 	if (!m_looping || !m_state.playing || !m_owner || m_deck->held_by_hand()) return;
 	const qint64 now = snurra_clock_us();
 	if (now < m_loop_switch_us + 10000) return;   /* this pass's is asked */
 	const int64_t frame = m_deck->position_at(now);
+	/* Kept by the deck: only where it says it went past the end, its
+	 * history not yet holding it all -- the loop begun before a seek's
+	 * place -- back to its very start, which the history then holds from. */
+	if (deck_loops()) {
+		if (frame >= m_loop_from && frame < m_loop_to && m_loop_left) {
+			m_loop_left = false;
+			arm_loop();
+		} else if (frame >= m_loop_to && !m_loop_left && m_deck->loop_missed()) {
+			/* Said by the deck, not read off a frame: one published just
+			 * before the loop was halved reads past its new end. */
+			into_loop(true);
+		}
+		return;
+	}
 	/* Outside it by a seek by hand, the person's choice: it plays on, and
 	 * is caught again coming into it. Past its end otherwise -- a tick
 	 * late on a loaded machine: a half-beat loop at 120 BPM got away 2

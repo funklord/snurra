@@ -206,6 +206,7 @@ private slots:
 	void the_library_shows_each_tunes_key();
 	void a_tile_says_its_beat_and_key_as_heard();
 	void a_beat_loop_plays_its_bars_again_seamlessly();
+	void a_loops_length_knob_turns_it_down_to_a_32nd_as_it_plays();
 	void slip_plays_on_from_where_the_track_got_to();
 	void a_timed_seek_is_reported_where_it_is_heard();
 	void key_sync_moves_a_tile_into_the_leaders_key();
@@ -7711,8 +7712,9 @@ void embed_test::a_beat_loop_plays_its_bars_again_seamlessly() {
 	QCOMPARE(button->text(), QStringLiteral("loop 8"));
 	for (int i = 0; i < 12; ++i) deck->change_loop(-1);
 	QCOMPARE(deck->loop_size(), snurra_tile::LOOP_SMALLEST);
-	QCOMPARE(deck->loop_to() - deck->loop_from(), int64_t(12000 / 2));
-	QCOMPARE(button->text(), QStringLiteral("loop 1/2"));
+	QCOMPARE(deck->loop_to() - deck->loop_from(), int64_t(12000 / 32));
+	QCOMPARE(button->text(), QStringLiteral("loop 1/32"));
+	QCOMPARE(deck->deck()->kept_loop_to(), deck->loop_to());   /* the deck keeps it */
 	deck->set_loop(false);
 	/* By hand: the in on the nearest beat, the out a whole number of
 	 * beats on. */
@@ -7726,13 +7728,16 @@ void embed_test::a_beat_loop_plays_its_bars_again_seamlessly() {
 	QCOMPARE(deck->loop_from(), in_beat);
 	QVERIFY((deck->loop_to() - in_beat) % 12000 == 0 && deck->loop_to() > in_beat);
 	deck->set_loop(false);
-	/* The smallest, a half beat, held at 120 BPM (a quarter, 125 ms, got
-	 * away from the tick's seeks, tile.h), before and after a jump. */
+	/* The smallest, 1/32 of a beat at 120 BPM, 15.6 ms, held by the deck
+	 * itself (a quarter beat got away from the tick's seeks, tile.h),
+	 * before and after a jump -- after which the deck's history holds it
+	 * only from where the jump landed, and the tile brings it back once. */
 	deck->set_beats(snurra_beat_grid{ 24000, 0, 10, 48000 });
 	deck->set_loop_size(snurra_tile::LOOP_SMALLEST);
 	deck->set_loop(true);
-	QCOMPARE(deck->loop_to() - deck->loop_from(), int64_t(12000));
-	QCOMPARE(button->text(), QStringLiteral("loop 1/2"));
+	QCOMPARE(deck->loop_to() - deck->loop_from(), int64_t(750));
+	QCOMPARE(button->text(), QStringLiteral("loop 1/32"));
+	QCOMPARE(deck->deck()->kept_loop_to(), deck->loop_to());
 	for (int pass = 0; pass < 2; ++pass) {
 		int64_t past = INT64_MIN;
 		QElapsedTimer held;
@@ -7746,8 +7751,9 @@ void embed_test::a_beat_loop_plays_its_bars_again_seamlessly() {
 			/* A jump takes the loop along, 16 beats on. */
 			const int64_t was = deck->loop_from();
 			deck->jump(1, false);
+			QCOMPARE(deck->deck()->kept_loop_to(), deck->loop_to());   /* still the deck's: not taken for a seek out */
 			QVERIFY(std::abs(deck->loop_from() - was - 16 * 24000) <= 1);
-			QCOMPARE(deck->loop_to() - deck->loop_from(), int64_t(12000));
+			QCOMPARE(deck->loop_to() - deck->loop_from(), int64_t(750));
 		}
 	}
 	/* Sought out of by hand, it plays on there, the loop still on. */
@@ -7755,6 +7761,7 @@ void embed_test::a_beat_loop_plays_its_bars_again_seamlessly() {
 	deck->seek_by(10000000);
 	QTest::qWait(800);
 	QVERIFY(deck->looping());
+	QCOMPARE(deck->deck()->kept_loop_to(), int64_t(0));   /* let be */
 	QVERIFY2(deck->frame_now() > left_end + 8 * 48000, qPrintable(QString::number(deck->frame_now() - left_end)));
 	deck->set_loop(false);
 	/* The jump's size: a bar, said on its face, four bars large; and so
@@ -7796,6 +7803,93 @@ void embed_test::a_beat_loop_plays_its_bars_again_seamlessly() {
 	snurra_tile *windowed = node.add_tile(placed(QStringLiteral("a"), 0, 0));
 	windowed->set_loop(true);
 	QVERIFY(!windowed->looping());
+}
+
+/*
+ * The loop length knob (the holder, 2026-12-11: "the loop length knob
+ * effect"): a controller's encoder, learned on the loop as its length,
+ * turned down a step at a time while the loop plays -- 4 beats, 2, 1,
+ * 1/2 ... 1/32, a roll's build-up -- and back up. At every step the deck
+ * keeps the loop itself and is heard inside it, from the same start.
+ */
+void embed_test::a_loops_length_knob_turns_it_down_to_a_32nd_as_it_plays() {
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("controllers"));
+	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("controllers")); });
+	{
+		snurra_bindings bindings;
+		bindings.bind(QStringLiteral("pads/ch1/cc21"), QStringLiteral("ch_1_loop_size"), snurra_control_kind::relative);
+		bindings.bind(QStringLiteral("pads/ch1/note41"), QStringLiteral("ch_1_loop"), snurra_control_kind::button);
+		bindings.save();
+	}
+	QTemporaryDir dir;
+	QFile file(dir.filePath(QStringLiteral("deck.wav")));
+	QVERIFY(file.open(QIODevice::WriteOnly));
+	file.write(make_wav_of(48000 * 40, [](int) { return 1000; }));
+	file.close();
+	snurra_dj dj;
+	snurra_media media;
+	media.path = file.fileName();
+	QVERIFY(dj.load(0, media));
+	dj.show();
+	QVERIFY(dj.take_controllers());
+	snurra_controller *controller = dj.findChild<snurra_controller *>();
+	snurra_tile *deck = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChild<snurra_tile *>();
+	QVERIFY(controller && deck);
+	QTRY_VERIFY_WITH_TIMEOUT(deck->deck()->length() > 0, 3000);
+	deck->set_playing(true);
+	QTest::qWait(1500);   /* its own analysis done */
+	deck->set_beats(snurra_beat_grid{ 24000, 0, 10, 48000 });
+	qint64 at = snurra_clock_us();
+	auto send = [&](snurra_midi_event::kind_t kind, int number, int value) {
+		snurra_midi_event made;
+		made.port = QStringLiteral("pads");
+		made.kind = kind;
+		made.number = number;
+		made.value = value;
+		made.at_us = (at += 2000000);
+		controller->take(made);
+	};
+	deck->set_loop_size(2);
+	send(snurra_midi_event::note_on, 41, 127);   /* the loop's button: on, 4 beats */
+	QVERIFY(deck->looping());
+	const int64_t from = deck->loop_from();
+	auto inside = [&](int size) -> QString {
+		const int64_t length = std::llround(std::ldexp(24000.0, size));
+		if (deck->loop_size() != size || deck->loop_to() - deck->loop_from() != length) return QStringLiteral("size %1, %2 long").arg(deck->loop_size()).arg(deck->loop_to() - deck->loop_from());
+		if (deck->loop_from() != from) return QStringLiteral("from %1, not %2").arg(deck->loop_from()).arg(from);
+		if (deck->deck()->kept_loop_to() != deck->loop_to()) return QStringLiteral("the deck keeps %1, not %2").arg(deck->deck()->kept_loop_to()).arg(deck->loop_to());
+		for (int i = 0; i < 20; ++i) {
+			QTest::qWait(10);
+			const int64_t frame = deck->frame_now();
+			if (frame < deck->loop_from() || frame >= deck->loop_to() + 480) {
+				QStringList seen;
+				for (int j = 0; j < 8; ++j) {
+					QTest::qWait(3);
+					seen << QString::number(deck->frame_now());
+				}
+				return QStringLiteral("heard at %1, outside [%2, %3); then %4").arg(frame).arg(deck->loop_from()).arg(deck->loop_to()).arg(seen.join(QLatin1Char(' ')));
+			}
+		}
+		return QString();
+	};
+	QString fault = inside(2);
+	QVERIFY2(fault.isEmpty(), qPrintable(fault));
+	for (int size = 1; size >= snurra_tile::LOOP_SMALLEST; --size) {
+		send(snurra_midi_event::cc, 21, 127);   /* one step down */
+		fault = inside(size);
+		QVERIFY2(fault.isEmpty(), qPrintable(QStringLiteral("down to %1: ").arg(size) + fault));
+	}
+	send(snurra_midi_event::cc, 21, 127);   /* past the smallest: stays */
+	QCOMPARE(deck->loop_size(), snurra_tile::LOOP_SMALLEST);
+	for (int size = snurra_tile::LOOP_SMALLEST + 1; size <= 2; ++size) {
+		send(snurra_midi_event::cc, 21, 1);   /* one step up */
+		fault = inside(size);
+		QVERIFY2(fault.isEmpty(), qPrintable(QStringLiteral("up to %1: ").arg(size) + fault));
+	}
+	send(snurra_midi_event::note_on, 41, 127);   /* off: plays on */
+	QVERIFY(!deck->looping());
+	QCOMPARE(deck->deck()->kept_loop_to(), int64_t(0));
+	QTRY_VERIFY_WITH_TIMEOUT(deck->frame_now() > from + 4 * 24000 + 4800, 4000);
 }
 
 /*

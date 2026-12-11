@@ -247,14 +247,16 @@ public:
 	bool looping() const { return m_looping; }
 	int64_t loop_from() const { return m_loop_from; }
 	int64_t loop_to() const { return m_loop_to; }
-	/* The size, 2 to this many beats: -1 to 5, 1/2 to 32 beats; 4 at
-	 * first, 16 beats, the jump's step. Without a beat, the jump's step
-	 * halved or doubled as often. Halved or doubled while on, the loop
-	 * running is, from its start. A CDJ-3000's and Serato's go down to
-	 * 1/32, but a loop is kept by the tick's timed seeks, and measured at
-	 * 120 BPM a half beat (250 ms) held and a quarter (125 ms) did not:
-	 * shorter wants the loop in the deck's callback (project.md). */
-	static constexpr int LOOP_SMALLEST = -1;
+	/* The size, 2 to this many beats: -5 to 5, 1/32 to 32 beats, a
+	 * CDJ-3000's and Serato's; 4 at first, 16 beats, the jump's step.
+	 * Without a beat, the jump's step halved or doubled as often. Halved
+	 * or doubled while on, the loop running is, from its start -- turned
+	 * down while it plays, a loop roll's build-up. Under half a beat only
+	 * where the deck keeps the loop itself (deck_loops): the tick's timed
+	 * seeks held a half beat (250 ms) at 120 BPM and not a quarter. */
+	static constexpr int LOOP_SMALLEST = -5;
+	static constexpr int LOOP_SMALLEST_TICKED = -1;
+	int loop_smallest() const;
 	static constexpr int LOOP_LARGEST = 5;
 	void set_loop_size(int size);
 	int loop_size() const { return m_loop_size; }
@@ -595,7 +597,11 @@ private:
 	void slip_end();
 	void keep_loop();
 	int64_t loop_frames(int size) const;
-	void into_loop();
+	void into_loop(bool escaped = false);
+	/* The deck keeps this loop itself, to the frame (snurra_deck::set_loop):
+	 * a DJ deck's, its history long enough to hold it. */
+	bool deck_loops() const;
+	void arm_loop();
 	void show_loop();
 	QString loop_seconds(int64_t frames) const;
 	void show_beat();
