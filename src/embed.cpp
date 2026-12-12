@@ -943,9 +943,12 @@ public:
 	 * after another; the first is the one Demucs has. */
 	snurra_separation *separation = nullptr;
 	QStringList separating;
+	/* Of those, the ones a load asked for (separate on load): no progress
+	 * window, and a failure said in the log, not in a box. */
+	QSet<QString> separating_quietly;
 	int separated = 0;   /* of this round, done */
 	QPointer<QProgressDialog> separate_progress;
-	void separate(const QStringList &paths);
+	void separate(const QStringList &paths, bool quietly = false);
 	void separate_next();
 
 	/*
@@ -2889,6 +2892,18 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 		split->setEnabled(can);
 		connect(split, &QAction::triggered, this, [this, plain] { d->separate(plain); });
 	};
+	/* Separate on load, beside "Separate into stems" whatever is chosen. */
+	const auto plain_menu = d->browser->on_menu;
+	d->browser->on_menu = [this, plain_menu](QMenu &menu, const QStringList &paths) {
+		plain_menu(menu, paths);
+		if (snurra_separation::program().isEmpty()) return;
+		QAction *on_load = menu.addAction(tr("Separate each track loaded on a deck"));
+		on_load->setObjectName(QStringLiteral("snurra-separate-on-load"));
+		on_load->setToolTip(tr("Its stems made by Demucs as it is loaded, in the background, and on the deck when done"));
+		on_load->setCheckable(true);
+		on_load->setChecked(separate_on_load());
+		connect(on_load, &QAction::toggled, this, [this](bool on) { set_separate_on_load(on); });
+	};
 	d->automatic->setCheckable(true);
 	/* How it goes through the list, kept as the person's choice; neither
 	 * writes nothing. */
@@ -3182,6 +3197,10 @@ bool snurra_dj::load(int deck, const snurra_media &media) {
 			if (!subtitles.contains(beside)) subtitles << beside;
 	tile->set_subtitle_files(subtitles);
 	d->install(deck, tile, media.name.isEmpty() ? snurra_title_of(media.path) : media.name);
+	/* Separate on load: a file of this computer with no stems yet. */
+	if (separate_on_load() && !media.bytes && QFileInfo(media.path).isFile() && snurra_stem_names(media.path).isEmpty()
+	    && snurra_separation::kept(media.path).isEmpty() && !snurra_separation::program().isEmpty())
+		d->separate({ media.path }, true);
 	return true;
 }
 
@@ -3856,10 +3875,13 @@ void snurra_dj_private::jog_dialog() {
  * turn, kept, and a deck it is loaded on from then on has its stems
  * (snurra_tile::stems_for). One progress for the round, Stop ending it.
  */
-void snurra_dj_private::separate(const QStringList &paths) {
+void snurra_dj_private::separate(const QStringList &paths, bool quietly) {
 	const bool idle = separating.isEmpty();
-	for (const QString &path : paths)
-		if (!separating.contains(path)) separating << path;
+	for (const QString &path : paths) {
+		if (separating.contains(path)) continue;
+		separating << path;
+		if (quietly) separating_quietly.insert(path);
+	}
 	if (!separation) {
 		separation = new snurra_separation(q);
 		QObject::connect(separation, &snurra_separation::progress, q, [this](int percent) {
@@ -3867,6 +3889,7 @@ void snurra_dj_private::separate(const QStringList &paths) {
 		});
 		QObject::connect(separation, &snurra_separation::finished, q, [this](const QString &stems) {
 			const QString path = separating.takeFirst();
+			separating_quietly.remove(path);
 			/* A deck playing it has its stems from its next block on, and
 			 * so has a pre-listen's mirror of that deck. */
 			for (dj_deck *place : decks) {
@@ -3880,9 +3903,17 @@ void snurra_dj_private::separate(const QStringList &paths) {
 			separate_next();
 		});
 		QObject::connect(separation, &snurra_separation::failed, q, [this](const QString &why) {
-			const QString which = QFileInfo(separating.takeFirst()).fileName();
+			const QString path = separating.takeFirst();
+			const QString which = QFileInfo(path).fileName();
+			/* One a load asked for: said in the log, and on with the rest. */
+			if (separating_quietly.remove(path)) {
+				qWarning("snurra: separating %s on its load: %s", qPrintable(which), qPrintable(why));
+				separate_next();
+				return;
+			}
 			if (separate_progress) separate_progress->deleteLater();
 			separating.clear();
+			separating_quietly.clear();
 			QMessageBox::warning(q, QObject::tr("Separate into stems"), QStringLiteral("%1: %2").arg(which, why));
 		});
 	}
@@ -3897,6 +3928,18 @@ void snurra_dj_private::separate_next() {
 		if (separate_progress) separate_progress->deleteLater();
 		return;
 	}
+	const QString path = separating.first();
+	/* Asked by a load: no window; the deck has its stems when done. */
+	if (separating_quietly.contains(path)) {
+		if (separate_progress) separate_progress->deleteLater();
+		if (!separation->start(path)) {
+			qWarning("snurra: separating %s on its load: %s", qPrintable(QFileInfo(path).fileName()), qPrintable(separation->error()));
+			separating.removeFirst();
+			separating_quietly.remove(path);
+			separate_next();
+		}
+		return;
+	}
 	if (!separate_progress) {
 		separate_progress = new QProgressDialog(QString(), QObject::tr("Stop"), 0, 100, q);
 		separate_progress->setObjectName(QStringLiteral("snurra-separate-progress"));
@@ -3907,10 +3950,10 @@ void snurra_dj_private::separate_next() {
 		QObject::connect(separate_progress, &QProgressDialog::canceled, q, [this] {
 			separation->cancel();
 			separating.clear();
+			separating_quietly.clear();
 			if (separate_progress) separate_progress->deleteLater();
 		});
 	}
-	const QString path = separating.first();
 	separate_progress->setLabelText(QObject::tr("Separating %1 of %2: %3 -- a deck playing it has its stems when this is done")
 	                                        .arg(separated + 1)
 	                                        .arg(separated + separating.size())
@@ -4215,6 +4258,21 @@ bool snurra_dj::preview(const QString &path) {
 	};
 	(*begin)(0);
 	return true;
+}
+
+namespace {
+/* Kept only while on: off is the setting's absence. */
+const QString SEPARATE_ON_LOAD = QStringLiteral("stems/separate_on_load");
+}
+
+bool snurra_dj::separate_on_load() const {
+	return QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(SEPARATE_ON_LOAD, false).toBool();
+}
+
+void snurra_dj::set_separate_on_load(bool on) {
+	QSettings kept(QStringLiteral("snurra"), QStringLiteral("snurra"));
+	if (on) kept.setValue(SEPARATE_ON_LOAD, true);
+	else kept.remove(SEPARATE_ON_LOAD);
 }
 
 void snurra_dj::separate(const QStringList &paths) {

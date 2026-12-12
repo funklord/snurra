@@ -180,6 +180,7 @@ private slots:
 	void a_hot_cue_set_in_a_loop_saves_the_loop();
 	void a_deck_shows_its_tracks_stems_and_a_controller_turns_one_off();
 	void a_deck_playing_a_track_has_its_stems_once_it_is_separated();
+	void a_track_is_separated_on_its_load_when_asked();
 	void the_browser_marks_what_mixes_with_the_deck_heard();
 	void a_track_loaded_twice_is_an_instant_double();
 	void the_browser_previews_a_tune_in_the_headphones();
@@ -8293,6 +8294,77 @@ void embed_test::a_drum_pad_samples_the_last_beat_a_deck_played() {
  * learned controller pad turn one off and on, the deck following, and a
  * track with none shows no row.
  */
+/*
+ * Separate on load (the holder, 2026-12-12: "auto-separate on load as an
+ * option"): off, a track loaded is not separated; on, it is, in the
+ * background -- no progress window -- and the deck has its stems when
+ * Demucs is done. A stand-in Demucs, as above.
+ */
+void embed_test::a_track_is_separated_on_its_load_when_asked() {
+	const QString ffmpeg = QStandardPaths::findExecutable(QStringLiteral("ffmpeg"));
+	if (ffmpeg.isEmpty()) QSKIP("no ffmpeg");
+	QTemporaryDir dir;
+	QVERIFY(dir.isValid());
+	auto encode = [&](const QStringList &args) {
+		QProcess one;
+		one.start(ffmpeg, QStringList{ "-nostdin", "-hide_banner", "-loglevel", "error", "-y" } + args);
+		return one.waitForFinished(30000) && one.exitCode() == 0;
+	};
+	const QString left_alone = dir.filePath(QStringLiteral("left.flac"));
+	const QString separated = dir.filePath(QStringLiteral("loaded.flac"));
+	for (const QString &file : { left_alone, separated }) QVERIFY(encode({ "-f", "lavfi", "-i", "sine=f=440:d=20", "-c:a", "flac", file }));
+	QVERIFY(QDir(dir.path()).mkpath(QStringLiteral("made")));
+	for (const char *name : { "drums", "bass", "other", "vocals" })
+		QVERIFY(encode({ "-f", "lavfi", "-i", "sine=f=440:d=20", "-c:a", "flac", dir.filePath(QStringLiteral("made/%1.flac").arg(QLatin1String(name))) }));
+	const QString demucs = dir.filePath(QStringLiteral("demucs"));
+	{
+		QFile script(demucs);
+		QVERIFY(script.open(QIODevice::WriteOnly));
+		script.write(QStringLiteral("#!/bin/sh\n"
+		                            "out=\n"
+		                            "while [ $# -gt 0 ]; do case \"$1\" in -o) out=$2; shift ;; esac; shift; done\n"
+		                            "[ -n \"$out\" ] || exit 3\n"
+		                            "mkdir -p \"$out/htdemucs\" && cp '%1'/*.flac \"$out/htdemucs/\"\n")
+		                     .arg(dir.filePath(QStringLiteral("made")))
+		                     .toUtf8());
+		script.close();
+		QVERIFY(script.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
+	}
+	qputenv("SNURRA_DEMUCS", demucs.toUtf8());
+	auto unset = qScopeGuard([] {
+		qunsetenv("SNURRA_DEMUCS");
+		QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("stems/separate_on_load"));
+	});
+
+	snurra_dj dj;
+	dj.resize(1400, 900);
+	dj.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&dj));
+	QVERIFY(!dj.separate_on_load());
+	snurra_media media;
+	media.path = left_alone;
+	QVERIFY(dj.load(0, media));
+	QTest::qWait(1500);
+	QVERIFY2(snurra_separation::kept(left_alone).isEmpty(), "separated on its load with the option off");
+
+	/* Chosen from the browser's right-click, where it is kept. */
+	dj.set_separate_on_load(true);
+	QVERIFY(dj.separate_on_load());
+	QCOMPARE(QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("stems/separate_on_load")).toBool(), true);
+	media.path = separated;
+	QVERIFY(dj.load(1, media));
+	snurra_tile *tile = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-b"))->findChild<snurra_tile *>();
+	QVERIFY(tile);
+	QVERIFY2(!dj.findChild<QProgressDialog *>(QStringLiteral("snurra-separate-progress")), "a progress window for a load");
+	QTRY_VERIFY_WITH_TIMEOUT(!snurra_separation::kept(separated).isEmpty(), 20000);
+	QTRY_COMPARE_WITH_TIMEOUT(tile->deck()->stem_count(), 4, 5000);
+	QVERIFY(!dj.findChild<QProgressDialog *>(QStringLiteral("snurra-separate-progress")));
+	/* Off again: the setting gone, not written false. */
+	dj.set_separate_on_load(false);
+	QVERIFY(!QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).contains(QStringLiteral("stems/separate_on_load")));
+	QFile::remove(snurra_separation::kept(separated));
+}
+
 /*
  * Separated while it plays (sec 3e): the deck goes on where it is, and
  * has its stems -- the row shown, a stem turned off -- once Demucs is

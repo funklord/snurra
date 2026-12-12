@@ -280,6 +280,12 @@ public:
 	 * in turn, kept, and a deck playing one given its stems when it is
 	 * done. */
 	void separate(const QStringList &paths);
+	/* Each track loaded on a deck separated as it loads, in the
+	 * background -- no window, a failure only in the log -- where it is a
+	 * file of this computer with no stems yet and Demucs is here; the
+	 * deck has its stems when done. Off unless chosen, kept. */
+	bool separate_on_load() const;
+	void set_separate_on_load(bool on);
 
 	/* -1, A alone; 1, B alone; 0, both at equal power (-3 dB each). */
 	void set_crossfader(double position);

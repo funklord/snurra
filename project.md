@@ -1366,6 +1366,15 @@ this computer's that could be separated. A window's lanes
 open none: there each stem is a lane already. Not yet: the decks'
 levels kept with the set.
 
+**Separate on load, 2026-12-12** (the holder: "auto-separate on load as
+an option", once Demucs ran on the GPU, 31 s a track): with "Separate
+each track loaded on a deck" ticked in the browser's right-click, every
+file of this computer loaded on a deck with no stems yet is separated
+in the background -- no progress window, a failure only in the log,
+the queue going on -- and the deck has its stems when done (above). Off
+unless chosen; kept as `stems/separate_on_load` only while on. Tested in
+`a_track_is_separated_on_its_load_when_asked`.
+
 **A stem through the effects, 2026-12-12** (Serato's stem FX; the
 holder: "start the stem work"). Beside each stem's button an "fx": lit,
 the deck's beat effects -- the chosen, the pads', the touch pad's --
