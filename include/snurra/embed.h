@@ -269,6 +269,13 @@ public:
 	/* Which listener a deck's "listen" moves -- chosen on screen by the
 	 * crossfader where there are two or more. */
 	void choose_listener(int listener);
+	/* The browser's preview (rekordbox's, Serato's): a tune heard in the
+	 * chosen listener's headphones, from a third of the way in -- past an
+	 * intro -- without a deck; the same tune again stops it, as loading
+	 * it on a deck does. False with no listener: it is never heard by the
+	 * room. previewing() is the tune, or empty. */
+	bool preview(const QString &path);
+	QString previewing() const;
 
 	/* -1, A alone; 1, B alone; 0, both at equal power (-3 dB each). */
 	void set_crossfader(double position);

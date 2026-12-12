@@ -3111,7 +3111,16 @@ alike.
    The mirror takes the deck's level-match trim as well: a cue hears the
    deck after its gain staging, as the room does, and before its fader
    (tested by a trim of a half on A, heard at half in the headphones;
-   without it, full). A deck's socket is a control, `ch_N_listen`, so a controller's cue
+   without it, full). **The browser's preview** (2026-12-12, rekordbox's,
+   Serato's, Traktor's): a tune heard in the chosen listener's
+   headphones without a deck, from a third of the way in -- past an
+   intro -- at its level match; the browser's right-click "Preview in
+   the headphones", a controller's `preview` (Mixxx's
+   `[PreviewDeck1],LoadSelectedTrackAndPlay`) on the chosen tune; the
+   same again, or loading it on a deck, stops it. With no listener it
+   is refused: a preview is never sent to the room
+   (`the_browser_previews_a_tune_in_the_headphones`). Not yet: a point
+   picked on a small waveform, as rekordbox's is. A deck's socket is a control, `ch_N_listen`, so a controller's cue
    button learned onto it is a plug with a fixed place: pressed, the
    first listener's plug goes there, pressed again out
    (`a_controller_learned_by_holding_moves_the_deck` learns a note onto

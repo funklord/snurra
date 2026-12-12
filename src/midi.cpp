@@ -363,6 +363,9 @@ static QString mixxx_control(const QString &group, const QString &key) {
 		return QStringLiteral("crossfader");
 	if (group == QLatin1String("[Master]") && key == QLatin1String("volume")) return QStringLiteral("master_level");
 	if (group == QLatin1String("[Recording]") && key == QLatin1String("toggle_recording")) return QStringLiteral("record");
+	/* The browser's preview (snurra_dj::preview): Mixxx's preview deck. */
+	if (group.startsWith(QLatin1String("[PreviewDeck")) && (key == QLatin1String("LoadSelectedTrackAndPlay") || key == QLatin1String("play")))
+		return QStringLiteral("preview");
 	if (group == QLatin1String("[Playlist]") || group == QLatin1String("[Library]")) {
 		if (key == QLatin1String("SelectTrackKnob") || key == QLatin1String("MoveVertical")) return QStringLiteral("browse");
 		if (key == QLatin1String("SelectNextTrack") || key == QLatin1String("MoveDown")) return QStringLiteral("browse_next");
@@ -377,7 +380,7 @@ static bool pressed_control(const QString &control) {
 	                         "_loop_halve", "_loop_double", "_loop_in", "_loop_out" })
 		if (control.endsWith(QLatin1String(end))) return true;
 	if (control.contains(QLatin1String("_loop_size_")) || control.contains(QLatin1String("_jump_"))) return true;
-	return control == QLatin1String("record") || control == QLatin1String("browse_next") || control == QLatin1String("browse_prev") || control.contains(QLatin1String("_hotcue_"));
+	return control == QLatin1String("record") || control == QLatin1String("preview") || control == QLatin1String("browse_next") || control == QLatin1String("browse_prev") || control.contains(QLatin1String("_hotcue_"));
 }
 
 int snurra_bindings::import_mixxx(const QByteArray &xml, QStringList *skipped) {

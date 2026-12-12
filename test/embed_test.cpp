@@ -178,6 +178,7 @@ private slots:
 	void a_deck_shows_its_tracks_stems_and_a_controller_turns_one_off();
 	void the_browser_marks_what_mixes_with_the_deck_heard();
 	void a_track_loaded_twice_is_an_instant_double();
+	void the_browser_previews_a_tune_in_the_headphones();
 	void the_master_shapes_all_that_goes_out();
 	void the_master_section_opens_and_closes();
 	void the_players_master_opens_from_its_bar();
@@ -8270,6 +8271,101 @@ void embed_test::a_track_loaded_twice_is_an_instant_double() {
 	b = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-b"))->findChild<snurra_tile *>();
 	QVERIFY(b && !b->playing());
 	QCOMPARE(b->state().position_us, 0);
+}
+
+/*
+ * The browser's preview (rekordbox's, Serato's): with headphones -- a
+ * listener on a capture the test reads -- a tune silent for its first
+ * three seconds and 880 Hz after is heard at once, from a third in,
+ * without a deck; previewed again, it stops; a controller's "preview"
+ * starts the chosen tune; loading it on a deck stops it. Without
+ * headphones it is refused, never sent to the room.
+ */
+void embed_test::the_browser_previews_a_tune_in_the_headphones() {
+	QTemporaryDir dir;
+	QTemporaryDir captures;
+	const QString path = dir.filePath(QStringLiteral("intro.wav"));
+	{
+		QFile file(path);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav_of(9 * 48000, [](int i) { return i < 3 * 48000 ? 0 : int(8000 * std::sin(2 * M_PI * 880 * i / 48000.0)); }));
+	}
+	snurra_dj dj;
+	dj.resize(900, 600);
+	dj.set_browser_folder(dir.path());
+	dj.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&dj));
+	QVERIFY(!dj.preview(path));   /* no headphones: not heard */
+	QVERIFY(dj.previewing().isEmpty());
+	QCOMPARE(dj.add_listener(QStringLiteral("capture:") + captures.path()), 0);
+	const QString capture = QDir(captures.path()).filePath(QStringLiteral("%1.capture").arg(QCoreApplication::applicationPid()));
+	/* The last quarter second in the headphones: loudness and pitch. */
+	auto heard = [&capture](double &hz, double &rms) {
+		QFile file(capture);
+		if (!file.open(QIODevice::ReadOnly)) return false;
+		const QByteArray all = file.readAll();
+		std::vector<float> left;
+		for (qsizetype at = 0; at + 12 <= all.size();) {
+			int32_t frames = 0;
+			std::memcpy(&frames, all.constData() + at + 8, 4);
+			const qsizetype size = 12 + qsizetype(frames) * 8;
+			if (at + size > all.size()) break;
+			const float *samples = reinterpret_cast<const float *>(all.constData() + at + 12);
+			for (int i = 0; i < frames; ++i) left.push_back(samples[2 * i]);
+			at += size;
+		}
+		const size_t span = 12000;
+		if (left.size() < span) return false;
+		int crossings = 0;
+		double sum = 0;
+		for (size_t i = left.size() - span; i < left.size(); ++i) {
+			sum += double(left[i]) * left[i];
+			if (i > left.size() - span && (left[i - 1] < 0) != (left[i] < 0)) ++crossings;
+		}
+		rms = std::sqrt(sum / double(span));
+		hz = crossings / 2.0 / (double(span) / 48000);
+		return true;
+	};
+	double hz = 0, rms = 0;
+	QVERIFY(dj.preview(path));
+	QCOMPARE(dj.previewing(), path);
+	/* From a third in: the tone at once, not three seconds of intro. */
+	QTest::qWait(800);
+	QVERIFY(heard(hz, rms));
+	QVERIFY2(rms > 0.1 && qAbs(hz - 880) < 30, qPrintable(QStringLiteral("previewed: %1 Hz at %2").arg(hz).arg(rms)));
+	QVERIFY(dj.preview(path));   /* again: stopped */
+	QVERIFY(dj.previewing().isEmpty());
+	QTest::qWait(600);
+	QVERIFY(heard(hz, rms));
+	QVERIFY2(rms < 1e-4, qPrintable(QStringLiteral("stopped: %1").arg(rms)));
+
+	/* From a controller, the tune chosen in the browser. */
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("controllers"));
+	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("controllers")); });
+	{
+		snurra_bindings bindings;
+		bindings.bind(QStringLiteral("pads/ch1/note80"), QStringLiteral("preview"), snurra_control_kind::button);
+		bindings.save();
+	}
+	snurra_library *browser = dj.findChild<snurra_library *>();
+	QTRY_COMPARE_WITH_TIMEOUT(browser->shown().size(), 1, 5000);
+	browser->choose_row(0);
+	QVERIFY(dj.take_controllers());
+	snurra_controller *controller = dj.findChild<snurra_controller *>();
+	QVERIFY(controller);
+	snurra_midi_event press;
+	press.port = QStringLiteral("pads");
+	press.kind = snurra_midi_event::note_on;
+	press.number = 80;
+	press.value = 127;
+	press.at_us = snurra_clock_us();
+	controller->take(press);
+	QTRY_COMPARE_WITH_TIMEOUT(dj.previewing(), path, 2000);
+	/* Loaded on a deck: the preview is done. */
+	snurra_media media;
+	media.path = path;
+	QVERIFY(dj.load(0, media));
+	QVERIFY(dj.previewing().isEmpty());
 }
 
 void embed_test::a_controller_plays_the_touch_pad_across_up_and_by_its_touch() {

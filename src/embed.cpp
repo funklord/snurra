@@ -675,6 +675,11 @@ public:
 		float trim = 1;
 	};
 	std::vector<std::unique_ptr<listener_t>> listeners;
+	/* The browser's preview: its deck on a listener's engine. */
+	snurra_deck *preview = nullptr;
+	snurra_engine *preview_engine = nullptr;
+	QString previewing;
+	void stop_preview();
 	int chosen_listener = 0;     /* the one a "listen here" moves */
 	QTimer *follow = nullptr;
 	void plug(int listener, int deck, int track = -1);
@@ -2854,6 +2859,13 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 		QAction *add = menu.addAction(mixing() && d->score->match ? tr("Add to Auto DJ") : tr("Auto DJ these"));
 		add->setObjectName(QStringLiteral("snurra-add-to-auto-dj"));
 		connect(add, &QAction::triggered, this, [this, paths] { add_to_mix(paths); });
+		/* Heard in the headphones first (the browser's preview). */
+		if (paths.size() == 1 && !d->listeners.empty()) {
+			const bool now = d->previewing == paths.first();
+			QAction *hear = menu.addAction(now ? tr("Stop the preview") : tr("Preview in the headphones"));
+			hear->setObjectName(QStringLiteral("snurra-preview"));
+			connect(hear, &QAction::triggered, this, [this, path = paths.first()] { preview(path); });
+		}
 		/* Stems for the decks (sec 3e): those not separated yet. */
 		QStringList plain;
 		for (const QString &path : paths)
@@ -3115,6 +3127,7 @@ bool snurra_dj::load(int deck, const snurra_media &media) {
 	if (deck < 0 || deck >= d->decks.size() || (!media.bytes && media.path.isEmpty())) return false;
 	/* A tune put on a deck by hand: the decks are the hand's again. */
 	d->end_score();
+	if (!media.path.isEmpty() && media.path == d->previewing) d->stop_preview();
 	if (!d->engine) d->engine = shared_engine();
 	d->unload(deck);
 	dj_deck *place = d->decks[deck];
@@ -3485,6 +3498,12 @@ void snurra_dj_private::apply(const QString &control, snurra_control_kind kind, 
 		else if (event.kind == snurra_midi_event::note_on || (event.kind == snurra_midi_event::cc && kind == snurra_control_kind::button))
 			return;
 		else browser->choose_row(int(std::lround(at * double(std::max(0, int(browser->shown().size()) - 1)))));
+		return;
+	}
+	/* The chosen tune previewed, or the preview stopped (Mixxx's
+	 * [PreviewDeck1],LoadSelectedTrackAndPlay). */
+	if (control == QLatin1String("preview")) {
+		if (!off) q->preview(browser->current() == previewing ? QString() : browser->current());
 		return;
 	}
 	/* Its buttons, a step each (a mapping's SelectNextTrack). */
@@ -4112,6 +4131,58 @@ void snurra_dj_private::show_plugs() {
 		decks[i]->listen->setChecked(here);
 		decks[i]->listen->blockSignals(false);
 	}
+}
+
+void snurra_dj_private::stop_preview() {
+	if (preview && preview_engine) preview_engine->retire(preview);
+	preview = nullptr;
+	preview_engine = nullptr;
+	previewing.clear();
+}
+
+bool snurra_dj::preview(const QString &path) {
+	if (path.isEmpty() || d->previewing == path) {
+		d->stop_preview();
+		return true;
+	}
+	if (d->listeners.empty()) return false;
+	d->stop_preview();
+	const size_t which = size_t(std::clamp(d->chosen_listener, 0, int(d->listeners.size()) - 1));
+	snurra_engine *engine = d->listeners[which]->engine.get();
+	snurra_tile_state state;
+	state.source = path;
+	state.duration_us = 180000000;
+	state.sampled_at_us = snurra_clock_us();
+	snurra_deck::start_t start = snurra_tile::start_for(state, engine->rate());
+	start.playing = false;
+	start.stems.clear();
+	/* At the room's loudness, as a deck's level match would bring it. */
+	snurra_beat_grid grid;
+	const bool matched = snurra_cached_beats(path, -1, engine->rate(), grid);
+	d->preview = engine->add(start);
+	d->preview_engine = engine;
+	d->previewing = path;
+	if (matched) d->preview->set_trim(snurra_loudness_gain(grid, SNURRA_LOUDNESS_REFERENCE));
+	/* A third in once its length is known: asked every 20 ms, a second at
+	 * most, then from where it is. */
+	QPointer<snurra_dj> self(this);
+	snurra_deck *deck = d->preview;
+	auto begin = std::make_shared<std::function<void(int)>>();
+	*begin = [self, deck, begin](int tries) {
+		if (!self || self->d->preview != deck) return;
+		if (!deck->opened() && tries < 50) {
+			QTimer::singleShot(20, self, [begin, tries] { (*begin)(tries + 1); });
+			return;
+		}
+		if (deck->length() > 0) deck->seek(deck->length() / 3);
+		deck->set_playing(true);
+	};
+	(*begin)(0);
+	return true;
+}
+
+QString snurra_dj::previewing() const {
+	return d->previewing;
 }
 
 int snurra_dj::add_listener(const QString &output) {
