@@ -29,6 +29,7 @@
 #include <QLocalSocket>
 #include <QMap>
 #include <QProcess>
+#include <QProgressDialog>
 #include <QSizeGrip>
 #include <QTimer>
 #include <QUuid>
@@ -45,6 +46,7 @@
 
 #include "snurra/clock.h"
 #include "snurra/deck.h"
+#include "snurra/separate.h"
 #include "snurra/engine.h"
 #include "snurra/marker.h"
 #include "snurra/record_button.h"
@@ -1842,6 +1844,60 @@ void snurra_node::render_set(const QString &to) {
 	                    QFileInfo(m_tiles.first()->title()).completeBaseName(), desk, to);
 }
 
+void snurra_node::separate(snurra_tile *tile) {
+	const QString path = tile->state().source;
+	const QString kept = snurra_separation::kept(path);
+	if (!kept.isEmpty()) {
+		stems_in(tile, kept);
+		return;
+	}
+	if (!m_separation) {
+		m_separation = new snurra_separation(this);
+		connect(m_separation, &snurra_separation::progress, this, [this](int percent) {
+			if (m_separate_progress) m_separate_progress->setValue(percent);
+		});
+		connect(m_separation, &snurra_separation::finished, this, [this](const QString &made) {
+			if (m_separate_progress) m_separate_progress->deleteLater();
+			if (m_separating) stems_in(m_separating, made);
+		});
+		connect(m_separation, &snurra_separation::failed, this, [this](const QString &why) {
+			if (m_separate_progress) m_separate_progress->deleteLater();
+			QMessageBox::warning(this, tr("Separate into stems"), why);
+		});
+	}
+	if (!m_separation->start(path)) {
+		QMessageBox::warning(this, tr("Separate into stems"), m_separation->error());
+		return;
+	}
+	m_separating = tile;
+	/* Minutes on a processor, as Demucs runs without a graphics card. */
+	m_separate_progress = new QProgressDialog(tr("Separating %1 into drums, bass, other and vocals").arg(tile->title()),
+	                                          tr("Stop"), 0, 100, this);
+	m_separate_progress->setObjectName(QStringLiteral("snurra-separate-progress"));
+	m_separate_progress->setWindowTitle(tr("Separate into stems"));
+	m_separate_progress->setMinimumDuration(0);
+	m_separate_progress->setAutoClose(false);
+	m_separate_progress->setAutoReset(false);
+	connect(m_separate_progress, &QProgressDialog::canceled, this, [this] {
+		m_separation->cancel();
+		if (m_separate_progress) m_separate_progress->deleteLater();
+	});
+	m_separate_progress->setValue(0);
+}
+
+/* The tile's stems in its place: the same time in the track, tempo and
+ * playing, a lane each below what is here (add_tile), the tile itself
+ * then taken out. */
+void snurra_node::stems_in(snurra_tile *tile, const QString &kept) {
+	snurra_tile_state state = tile->state();
+	state.source = kept;
+	state.audio_track = -1;
+	const bool current = m_current == tile;
+	snurra_tile *first = add_tile(state);
+	remove_tile(tile);
+	if (current) m_current = first;
+}
+
 /* A track a hand faded out early, to its own end again: its crossing with
  * the next the train's own, and the ride that made it gone with it. */
 void snurra_node::own_end(snurra_tile *tile) {
@@ -2083,6 +2139,17 @@ void snurra_node::contextMenuEvent(QContextMenuEvent *event) {
 			const QPoint beside = frameGeometry().topRight() + QPoint(fontMetrics().height(), 0);
 			connect(out, &QAction::triggered, this, [this, over, beside] {
 				if (over && m_tiles.size() > 1) release(int(m_tiles.indexOf(over)), can_place_windows() ? beside : QPoint());
+			});
+		}
+		/* A plain track's own file into its stems (sec 3e, step 2). */
+		if (QFileInfo(over->state().source).isFile() && snurra_stem_names(over->state().source).isEmpty()) {
+			const bool kept = !snurra_separation::kept(over->state().source).isEmpty();
+			const bool can = kept || !snurra_separation::program().isEmpty();
+			QAction *split = menu.addAction(can ? tr("Separate into stems") : tr("Separate into stems (needs Demucs)"));
+			split->setObjectName(QStringLiteral("snurra-separate"));
+			split->setEnabled(can && !(m_separation && m_separation->running()));
+			connect(split, &QAction::triggered, this, [this, over] {
+				if (over) separate(over);
 			});
 		}
 		/* Ended where a hand faded it out on the decks: taken back here. */

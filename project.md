@@ -128,6 +128,12 @@ and everything above it knows nothing of SFTP or fuzznet.
   `debian/copyright` says `License: UNDECIDED`, in the words beerssh's
   and hull's use.
 
+- **Demucs on this machine** (asked 2026-12-11, open): step 2 of stems
+  (sec 3e) is built and tested with a stand-in, and runs Demucs where it
+  is installed -- `pip install --user demucs`, about 2 GB with PyTorch,
+  separating a track in minutes on a processor. Whether to install it
+  here is the holder's; nothing else waits on it.
+
 - **The README's pictures** (claude-guidelines, inbox 20261126T2151Z;
   harmonization.md, *Show it*): `make screenshots` writes
   `doc/screenshot/player.png` and `dj.png` from the current build --
@@ -1262,6 +1268,28 @@ stems are opened. A missing name keeps that place's usual one, and a file
 without a manifest keeps drums, bass, other, vocals. The colours are not
 used yet (snurra's lanes have none). Still by the name `.stem.mp4`, so a
 plain `.mp4` is never opened to look.
+
+**Step 2 built 2026-12-12** (`separate.h`). "Separate into stems" on a
+track's own right-click menu in the player runs Demucs (`$SNURRA_DEMUCS`,
+else `demucs` on the path or in `~/.local/bin`) as `-n htdemucs --flac
+--filename {stem}.{ext}` into a working folder in the cache, a progress
+with Stop meanwhile, and keeps what it makes as **one file**,
+`<cache>/stems/<key>/<track>.stem.mka`: the track's own sound copied as it
+is first (played when the file is played plainly), then drums, bass,
+other and vocals, each a FLAC sound track titled with its name. The key
+is the track's absolute path, size and time, so a file changed is
+separated again and one asked twice is not. The tile is then replaced by
+its stems, a lane each, at the same place in the track and playing if it
+was -- the step 1 machinery, which `snurra_stem_names` now opens for a
+`.stem.mka` from its tracks' titles. **Matroska, not NI's `.stem.mp4`**:
+MP4 holds no Vorbis, so the mix would have been re-encoded for some
+tracks; Matroska takes any codec copied packet for packet. Rejected:
+four loose FLAC files as four tiles (nothing ties them into one track
+for a deck, the beats cache or a handover); NI's format with an AAC mix
+(a re-encode, and its manifest written by hand). Without Demucs the menu
+entry says "(needs Demucs)" and is greyed. Not yet: the DJ decks' own
+stems (a deck playing the four with a level each, as Serato's and
+rekordbox's do), and a separation started from the library.
 
 **Two layouts** (the holder, 2026-11-12). The holder dislikes windows
 that are not rectangles, but the stack needs them, and some systems

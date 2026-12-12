@@ -749,6 +749,23 @@ QByteArray mp4_box(QFile &file, qint64 end, const QList<QByteArray> &path, qint6
 
 QStringList snurra_stem_names(const QString &path) {
 	const QString name = QFileInfo(path).fileName();
+	/* snurra's own, from a plain track (separate.h): Matroska, each stem
+	 * a sound track after the mix, named by its title. */
+	if (name.endsWith(QLatin1String(".stem.mka"), Qt::CaseInsensitive)) {
+		AVFormatContext *format = nullptr;
+		if (snurra_avformat_open(&format, path) < 0) return {};
+		QStringList own;
+		int sound = 0;
+		for (unsigned i = 0; i < format->nb_streams && own.size() < 8; ++i) {
+			const AVStream *in = format->streams[i];
+			if (in->codecpar->codec_type != AVMEDIA_TYPE_AUDIO || !avcodec_find_decoder(in->codecpar->codec_id)) continue;
+			if (sound++ == 0) continue;   /* the mix */
+			const AVDictionaryEntry *title = av_dict_get(in->metadata, "title", nullptr, 0);
+			own << (title && *title->value ? QString::fromUtf8(title->value) : QStringLiteral("stem %1").arg(sound - 1));
+		}
+		avformat_close_input(&format);
+		return own;
+	}
 	if (!name.endsWith(QLatin1String(".stem.mp4"), Qt::CaseInsensitive)
 	    && !name.endsWith(QLatin1String(".stem.m4a"), Qt::CaseInsensitive))
 		return {};

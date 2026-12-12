@@ -191,7 +191,9 @@ QStringList snurra_dropped(const QMimeData *mime, int folder_most = 64);
  * after it, by default in this order -- drums, bass, other, vocals. The
  * names the file gives itself (its moov/udta/stem manifest) win, in their
  * order, and say how many stems there are. Empty for any other name. By
- * the name, as the format's own programs know one.
+ * the name, as the format's own programs know one. And snurra's own
+ * .stem.mka, a plain track separated (separate.h): the names its sound
+ * tracks' titles give, after the first.
  */
 QStringList snurra_stem_names(const QString &path);
 

@@ -51,6 +51,7 @@
 #include "snurra/deck.h"
 #include "snurra/embed.h"
 #include "snurra/library.h"
+#include "snurra/separate.h"
 #include "snurra/node.h"
 #include "snurra/peaks.h"
 #include "snurra/beats.h"
@@ -99,6 +100,7 @@ private slots:
 	void a_films_other_sound_track_plays_from_where_it_is();
 	void a_stem_file_is_a_stack_of_its_stems();
 	void a_stem_file_names_its_own_stems();
+	void a_plain_track_is_separated_into_its_stems_once();
 	void a_files_waveform_is_kept_until_it_changes();
 	void a_cover_pictures_title_is_not_the_tracks();
 	void colours_are_ffmpegs_own_data();
@@ -1604,6 +1606,131 @@ void video_test::a_stem_file_is_a_stack_of_its_stems() {
 	QDataStream in(bytes);
 	in >> back;
 	QCOMPARE(back.audio_track, 3);
+}
+
+/*
+ * Stems from a plain track (project.md sec 3e, step 2): Demucs -- here a
+ * stand-in that hands over four FLAC files as Demucs lays them out --
+ * run from the player's menu; what it makes kept as one .stem.mka, the
+ * track's own sound (Vorbis, which MP4 cannot hold) first; the tile
+ * replaced by a lane a stem, each playing its own. Asked again, the kept
+ * file is used and Demucs is not run. A Demucs that fails says why.
+ */
+void video_test::a_plain_track_is_separated_into_its_stems_once() {
+	if (m_ffmpeg.isEmpty()) QSKIP("no ffmpeg");
+	QDir work(m_dir.filePath(QStringLiteral("separating")));
+	QVERIFY(work.mkpath(QStringLiteral("made")));
+	/* Each loud from its own time: the mix from 0, stem k from 0.4 (k + 1). */
+	auto tone = [&](const QString &to, double from, const QString &codec) {
+		QProcess ffmpeg;
+		ffmpeg.start(m_ffmpeg, { QStringLiteral("-v"), QStringLiteral("error"), QStringLiteral("-y"), QStringLiteral("-f"),
+		                         QStringLiteral("lavfi"), QStringLiteral("-i"),
+		                         QStringLiteral("aevalsrc='if(gte(t,%1),0.5*sin(2*PI*440*t),0)|if(gte(t,%1),0.5*sin(2*PI*440*t),0)':d=2:s=44100")
+		                                 .arg(from),
+		                         QStringLiteral("-c:a"), codec, to });
+		return ffmpeg.waitForFinished(60000) && ffmpeg.exitCode() == 0;
+	};
+	const QString song = work.filePath(QStringLiteral("song.ogg"));
+	QVERIFY(tone(song, 0, QStringLiteral("libvorbis")));
+	const QStringList stems{ QStringLiteral("drums"), QStringLiteral("bass"), QStringLiteral("other"), QStringLiteral("vocals") };
+	for (int k = 0; k < 4; ++k) QVERIFY(tone(work.filePath(QStringLiteral("made/%1.flac").arg(stems[k])), 0.4 * (k + 1), QStringLiteral("flac")));
+	/* Demucs' layout: OUT/MODEL/<--filename>, here {stem}.{ext}. */
+	const QString demucs = work.filePath(QStringLiteral("demucs"));
+	{
+		QFile script(demucs);
+		QVERIFY(script.open(QIODevice::WriteOnly));
+		script.write("#!/bin/sh\n"
+		             "out=\n"
+		             "while [ $# -gt 0 ]; do case \"$1\" in -o) out=$2; shift ;; esac; shift; done\n"
+		             "[ -n \"$out\" ] || exit 3\n"
+		             "mkdir -p \"$out/htdemucs\" || exit 4\n"
+		             "printf ' 40%%|####      | 1/2\\r100%%|##########| 2/2\\n' >&2\n"
+		             "for s in drums bass other vocals; do cp \"$SNURRA_TEST_STEMS/$s.flac\" \"$out/htdemucs/\" || exit 5; done\n"
+		             "echo ran >> \"$SNURRA_TEST_STEMS/runs\"\n");
+		script.close();
+		QVERIFY(script.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
+	}
+	qputenv("SNURRA_DEMUCS", demucs.toLocal8Bit());
+	qputenv("SNURRA_TEST_STEMS", work.filePath(QStringLiteral("made")).toLocal8Bit());
+	const auto restore = qScopeGuard([] {
+		qunsetenv("SNURRA_DEMUCS");
+		qunsetenv("SNURRA_TEST_STEMS");
+	});
+	QVERIFY(snurra_separation::kept(song).isEmpty());
+
+	snurra_node node;
+	node.add_files({ song }, snurra_wire::RIGHT);
+	QCOMPARE(node.tile_count(), 1);
+	node.separate(node.findChild<snurra_tile *>());
+	QTRY_COMPARE_WITH_TIMEOUT(node.tile_count(), 4, 30000);
+	const QString kept = snurra_separation::kept(song);
+	QVERIFY(!kept.isEmpty());
+	QCOMPARE(QFileInfo(kept).fileName(), QStringLiteral("song.stem.mka"));
+	QCOMPARE(snurra_stem_names(kept), stems);
+	/* Nothing of Demucs' working left beside it. */
+	QCOMPARE(QDir(QFileInfo(kept).path() + QStringLiteral("/..")).entryList({ QStringLiteral("work-*") }, QDir::Dirs).size(), 0);
+	QCOMPARE(QDir(QFileInfo(kept).path()).entryList(QDir::Files), QStringList{ QStringLiteral("song.stem.mka") });
+	QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);   /* the tile replaced */
+	QCOMPARE(node.findChildren<snurra_tile *>().size(), 4);
+	QList<snurra_tile *> lanes(4, nullptr);
+	for (snurra_tile *tile : node.findChildren<snurra_tile *>()) {
+		QVERIFY(tile->row() >= 0 && tile->row() < 4);
+		lanes[tile->row()] = tile;
+	}
+	for (int i = 0; i < 4; ++i) {
+		QVERIFY(lanes[i]);
+		QTRY_COMPARE_WITH_TIMEOUT(lanes[i]->deck()->audio_track(), i + 1, 5000);
+		QLabel *title = lanes[i]->findChild<QLabel *>(QStringLiteral("snurra-handle"));
+		QVERIFY(title);
+		QCOMPARE(title->text(), QStringLiteral("song.stem.mka -- ") + stems[i]);
+	}
+	/* Each track its own: the mix loud from the start, stem k from
+	 * 0.4 (k + 1) s, 20 columns a 0.4 s. */
+	for (int k = 0; k < 5; ++k) {
+		std::vector<float> columns(100, -1);
+		std::atomic<int> done{ 0 };
+		{
+			snurra_peaks peaks(kept, 48000, 100, [&](int first, const std::vector<snurra_peak> &values) {
+				for (size_t i = 0; i < values.size(); ++i) columns[size_t(first) + i] = values[i].all;
+				done += int(values.size());
+			}, k);
+			QTRY_COMPARE_WITH_TIMEOUT(done.load(), 100, 10000);
+		}
+		int loud = 0;
+		while (loud < 100 && columns[size_t(loud)] < 0.1f) ++loud;
+		QVERIFY2(qAbs(loud - k * 20) <= 2, qPrintable(QStringLiteral("track %1 is loud from column %2").arg(k).arg(loud)));
+	}
+
+	/* Again: from what was kept, Demucs not run a second time. */
+	snurra_node again;
+	again.add_files({ song }, snurra_wire::RIGHT);
+	again.separate(again.findChild<snurra_tile *>());
+	QTRY_COMPARE_WITH_TIMEOUT(again.tile_count(), 4, 5000);
+	QFile runs(work.filePath(QStringLiteral("made/runs")));
+	QVERIFY(runs.open(QIODevice::ReadOnly));
+	QCOMPARE(runs.readAll(), QByteArray("ran\n"));
+
+	/* A Demucs that fails: its own last line, and nothing kept. */
+	{
+		QFile script(demucs);
+		QVERIFY(script.open(QIODevice::WriteOnly | QIODevice::Truncate));
+		script.write("#!/bin/sh\necho 'RuntimeError: out of memory' >&2\nexit 1\n");
+	}
+	const QString other = work.filePath(QStringLiteral("other.ogg"));
+	QVERIFY(QFile::copy(song, other));
+	snurra_separation separation;
+	QSignalSpy failed(&separation, &snurra_separation::failed);
+	QVERIFY(separation.start(other));
+	QTRY_COMPARE_WITH_TIMEOUT(failed.size(), 1, 10000);
+	QCOMPARE(failed.first().first().toString(), QStringLiteral("Demucs failed: RuntimeError: out of memory"));
+	QVERIFY(snurra_separation::kept(other).isEmpty());
+	QVERIFY(!separation.running());
+
+	/* None at all: said, not started. */
+	qputenv("SNURRA_DEMUCS", work.filePath(QStringLiteral("none")).toLocal8Bit());
+	QVERIFY(snurra_separation::program().isEmpty());
+	QVERIFY(!separation.start(other));
+	QVERIFY(separation.error().contains(QStringLiteral("Demucs")));
 }
 
 /*
