@@ -370,6 +370,9 @@ public:
 	int stem_count() const;
 	float stem_level(int stem) const;
 	void set_stem_level(int stem, float level);
+	/* A stem through the deck's effects (snurra_deck::set_stem_fx). */
+	bool stem_fx(int stem) const;
+	void set_stem_fx(int stem, bool on);
 	/* The colour its deck is known by (deck_waves.h), its waveform's in
 	 * the plain look (wave_style.h): to come in it, played dimmed. An
 	 * invalid one, a window's tile: the palette's own two. */
@@ -649,6 +652,7 @@ private:
 	QPointer<QWidget> m_pads;
 	QPointer<QWidget> m_stems;   /* the stems' row */
 	QToolButton *m_stem[4] = {};
+	QToolButton *m_stem_fx[4] = {};   /* beside each: it through the effects */
 	int m_stems_known = 0;
 	const void *m_stems_deck = nullptr;   /* the deck they were shown for */
 	void show_stems();

@@ -166,6 +166,7 @@ private slots:
 	void a_scenes_last_knob_is_its_noise_and_its_room();
 	void a_filter_stands_where_its_knob_says();
 	void a_stem_turned_off_leaves_the_track_without_it();
+	void a_stem_sent_to_the_effects_goes_through_them_alone();
 	void a_waveform_closed_while_reading_stops_at_once();
 	void a_waveform_from_bytes_fills_as_far_as_they_are_here();
 
@@ -2086,6 +2087,90 @@ void deck_test::a_stem_turned_off_leaves_the_track_without_it() {
 	for (int i = 0; i < 8; ++i) given_tones(low, high);
 	QVERIFY2(low < 0.01, qPrintable(QStringLiteral("440 Hz left at %1 with its stem given and off").arg(low)));
 	QVERIFY2(high > 0.25, qPrintable(QStringLiteral("1 kHz at %1").arg(high)));
+}
+
+/*
+ * Serato's stem FX: a stem sent to the deck's effects goes through them,
+ * the rest of the track by them dry. A high-pass at its top silences
+ * whatever it is given: on the whole deck both tones go; with the 440 Hz
+ * stem sent, that one alone; with the 1 kHz one, that one. Again off the
+ * track's tempo with key lock, through the stretch, which carries the
+ * sent part beside the whole.
+ */
+void deck_test::a_stem_sent_to_the_effects_goes_through_them_alone() {
+	if (!m_ffmpeg) QSKIP("no ffmpeg");
+	const QString path = m_dir.filePath(QStringLiteral("sent.stem.mka"));
+	const QString a = QStringLiteral("0.3*sin(2*PI*440*t)"), b = QStringLiteral("0.3*sin(2*PI*1000*t)");
+	QStringList args{ "-nostdin", "-hide_banner", "-loglevel", "error", "-y" };
+	for (const QString &one : { a + QLatin1Char('+') + b, a, b, QStringLiteral("0"), QStringLiteral("0") })
+		args << "-f" << "lavfi" << "-i" << QStringLiteral("aevalsrc=%1|%1:s=48000:d=8").arg(one);
+	for (int k = 0; k < 5; ++k) args << "-map" << QString::number(k);
+	const QStringList names{ "drums", "bass", "other", "vocals" };
+	for (int k = 0; k < 4; ++k) args << QStringLiteral("-metadata:s:a:%1").arg(k + 1) << QStringLiteral("title=") + names[k];
+	args << "-c:a" << "flac" << path;
+	QProcess encode;
+	encode.start(QStandardPaths::findExecutable(QStringLiteral("ffmpeg")), args);
+	QVERIFY(encode.waitForFinished(30000) && encode.exitCode() == 0);
+
+	snurra_deck::start_t start;
+	start.source = path;
+	start.stems = path;
+	start.rate = RATE;
+	start.playing = true;
+	snurra_deck deck(start);
+	QTRY_COMPARE_WITH_TIMEOUT(deck.stem_count(), 4, 5000);
+	snurra_fx &filter = deck.fx(0);
+	filter.set_kind(snurra_fx::high_pass);
+	filter.set_amount(1);
+	filter.set_param(1);
+	filter.set_extra(0);
+	int64_t present = snurra_clock_us();
+	auto tones = [&](double &low, double &high) {
+		std::vector<float> left;
+		/* A fifth of a second for the moves to settle, then a tenth. */
+		play(deck, present, 400, [&](const std::vector<rendered_t> &blocks) {
+			for (size_t i = 0; i < blocks.back().samples.size(); i += 2)
+				if (blocks.back().advanced) left.push_back(blocks.back().samples[i]);
+			return left.size() >= 9600 + 4800;
+		});
+		auto goertzel = [&](double hz) {
+			const double w = 2 * M_PI * hz / RATE, c = 2 * std::cos(w);
+			double s1 = 0, s2 = 0;
+			for (size_t i = 9600; i < 9600 + 4800 && i < left.size(); ++i) {
+				const double s0 = left[i] + c * s1 - s2;
+				s2 = s1;
+				s1 = s0;
+			}
+			return 2 * std::sqrt(std::max(0.0, s1 * s1 + s2 * s2 - c * s1 * s2)) / 4800;
+		};
+		low = goertzel(440);
+		high = goertzel(1000);
+	};
+	auto heard = [&] {
+		double low = 0, high = 0;
+		tones(low, high);
+		return QStringLiteral("%1 %2").arg(low > 0.2 ? "440" : low < 0.03 ? "-" : "?").arg(high > 0.2 ? "1k" : high < 0.03 ? "-" : "?");
+	};
+	for (bool stretched : { false, true }) {
+		if (stretched) {
+			deck.set_key_lock(true);
+			deck.set_tempo(1.06f);
+		}
+		filter.set_on(false);
+		deck.set_stem_fx(0, false);
+		deck.set_stem_fx(1, false);
+		QCOMPARE(heard(), QStringLiteral("440 1k"));
+		filter.set_on(true);
+		QCOMPARE(heard(), QStringLiteral("- -"));   /* the whole deck through it */
+		deck.set_stem_fx(0, true);
+		QCOMPARE(heard(), QStringLiteral("- 1k"));  /* the 440 Hz stem alone */
+		deck.set_stem_fx(0, false);
+		deck.set_stem_fx(1, true);
+		QCOMPARE(heard(), QStringLiteral("440 -"));
+		/* Sent, but no effect on: the track whole. */
+		filter.set_on(false);
+		QCOMPARE(heard(), QStringLiteral("440 1k"));
+	}
 }
 
 void deck_test::a_filter_stands_where_its_knob_says() {

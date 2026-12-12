@@ -3330,9 +3330,12 @@ void snurra_dj_private::name_controls(int deck) {
 		if (pad->accessibleName().startsWith(QLatin1String("Hot cue ")))
 			control_widget(pad, slot + QStringLiteral("hotcue_") + pad->accessibleName().section(QLatin1Char(' '), 2));
 	/* Its stems' buttons (sec 3e), learned as a controller's stem pads. */
-	for (QToolButton *stem : decks[deck]->findChildren<QToolButton *>())
+	for (QToolButton *stem : decks[deck]->findChildren<QToolButton *>()) {
 		if (stem->accessibleName().startsWith(QLatin1String("Stem ")))
 			control_widget(stem, slot + QStringLiteral("stem_") + stem->accessibleName().section(QLatin1Char(' '), 1));
+		else if (stem->accessibleName().startsWith(QLatin1String("Effects on stem ")))
+			control_widget(stem, slot + QStringLiteral("stem_") + stem->accessibleName().section(QLatin1Char(' '), 3) + QStringLiteral("_fx"));
+	}
 	/* Its strip on the mixer, learned there as a DJ mixer's knobs. */
 	if (mixer && deck < mixer->deck_count()) {
 		const snurra_mixer::strip &strip = mixer->strip_of(deck);
@@ -3454,6 +3457,8 @@ double snurra_dj_private::light_value(const QString &control) const {
 	if (what.startsWith(QLatin1String("loop_size_"))) return tile->looping() && tile->loop_size() == what.mid(10).toInt() ? 1 : 0;
 	if (what.endsWith(QLatin1String("_kill"))) return tile->state().eq.part_db(eq_part(what)) <= SNURRA_EQ_KILL ? 1 : 0;
 	/* A stem's pad lit while it is heard. */
+	if (what.startsWith(QLatin1String("stem_")) && what.endsWith(QLatin1String("_fx")))
+		return tile->stem_fx(what.section(QLatin1Char('_'), 1, 1).toInt() - 1) ? 1 : 0;
 	if (what.startsWith(QLatin1String("stem_"))) return tile->stem_level(what.mid(5).toInt() - 1) > 0 ? 1 : 0;
 	/* A pad lit while its hot cue is set. */
 	if (what.startsWith(QLatin1String("hotcue_")) && !what.endsWith(QLatin1String("_clear")))
@@ -3592,6 +3597,12 @@ void snurra_dj_private::apply(const QString &control, snurra_control_kind kind, 
 		else if (what == QLatin1String("slip")) tile->set_slip(!tile->slip());
 		else if (what == QLatin1String("cue")) tile->cue();
 		else emit tile->sync_requested(tile);
+		return;
+	}
+	/* A stem through the effects: a button sends it or takes it back. */
+	if (what.startsWith(QLatin1String("stem_")) && what.endsWith(QLatin1String("_fx"))) {
+		const int index = what.section(QLatin1Char('_'), 1, 1).toInt() - 1;
+		if (!off) tile->set_stem_fx(index, !tile->stem_fx(index));
 		return;
 	}
 	/* A stem: a button turns it off or back on, a knob is its level. */

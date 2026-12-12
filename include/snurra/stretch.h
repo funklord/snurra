@@ -30,14 +30,20 @@
  */
 class snurra_stretch {
 public:
+	/* A frame: the track's left and right, then a part of it carried
+	 * beside it through the same segments -- a deck's stems sent to its
+	 * effects (deck.h, set_stem_fx), 0 where there is none. The search
+	 * reads the first two alone, so the part changes nothing chosen. */
+	static constexpr int CHANNELS = 4;
+
 	/* `pull` gives the track's next frame, false when there is none yet. */
-	snurra_stretch(int rate, std::function<bool(float &left, float &right)> pull);
+	snurra_stretch(int rate, std::function<bool(float *frame)> pull);
 
 	/* From track frame `frame`, nothing held. */
 	void reset(int64_t frame);
 
 	/* The next frame out; false when the track has not enough in yet. */
-	bool next(float &left, float &right, double tempo, bool key_lock, double pitch = 1);
+	bool next(float *frame, double tempo, bool key_lock, double pitch = 1);
 
 	/* The track frame the next frame out is from. */
 	double position() const;
@@ -51,9 +57,9 @@ private:
 	int m_seq;
 	int m_overlap;
 	int m_seek;
-	std::function<bool(float &, float &)> m_pull;
+	std::function<bool(float *)> m_pull;
 
-	std::vector<float> m_in;   /* stereo track frames from m_in_start, m_in_len of them */
+	std::vector<float> m_in;   /* track frames of CHANNELS from m_in_start, m_in_len of them */
 	int64_t m_in_start = 0;
 	int m_in_len = 0;
 
@@ -61,25 +67,25 @@ private:
 
 	double m_nominal = 0;      /* WSOLA: where the next segment is taken from, before its search */
 	double m_nominal_out = 0;  /* and the track frame of the next frame out of the queue */
-	std::vector<float> m_middle;   /* the last segment's last overlap, stereo */
+	std::vector<float> m_middle;   /* the last segment's last overlap, CHANNELS a frame */
 	bool m_have_middle = false;
-	std::vector<float> m_out;      /* frames out of the last segment, stereo */
+	std::vector<float> m_out;      /* frames out of the last segment, CHANNELS a frame */
 	std::vector<float> m_theirs;   /* the search window, its channels summed */
 	std::vector<float> m_mine;     /* the last segment's end, its channels summed */
 	int m_out_at = 0;
 	int m_out_len = 0;
 	double m_out_tempo = 1;
 
-	/* The pitch of its own: the last four frames out of WSOLA, stereo,
+	/* The pitch of its own: the last four frames out of WSOLA,
 	 * with the track frame each is from; the next frame out lies at
 	 * m_shift_at between the second and the third. */
 	enum mode_t { VARISPEED, WSOLA, SHIFTED };
 	mode_t m_mode = VARISPEED;
-	float m_shift[4][2] = {};
+	float m_shift[4][CHANNELS] = {};
 	double m_shift_from[4] = {};
 	double m_shift_at = 0;
 	bool m_shift_primed = false;
-	bool wsola(float &left, float &right, double tempo, double &from);
+	bool wsola(float *frame, double tempo, double &from);
 };
 
 #endif

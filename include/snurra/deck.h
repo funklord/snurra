@@ -397,6 +397,15 @@ public:
 		if (stem >= 0 && stem < STEMS) m_stem_level[stem].store(std::clamp(level, 0.0f, 1.0f), std::memory_order_relaxed);
 	}
 	float stem_level(int stem) const { return stem >= 0 && stem < STEMS ? m_stem_level[stem].load(std::memory_order_relaxed) : 1; }
+	/* A stem through the deck's effects (Serato's stem FX): with any
+	 * sent, its beat effects -- the chosen, the pads', the touch pad's --
+	 * take those stems alone and the rest of the track goes by them dry;
+	 * with none, they take the whole deck, as without stems. The
+	 * channel's colour stays on the whole. Over 10 ms. */
+	void set_stem_fx(int stem, bool on) {
+		if (stem >= 0 && stem < STEMS) m_stem_fx[stem].store(on, std::memory_order_relaxed);
+	}
+	bool stem_fx(int stem) const { return stem >= 0 && stem < STEMS && m_stem_fx[stem].load(std::memory_order_relaxed); }
 
 	/* A failed deck's stand-in silence made `frames` long -- a picture's
 	 * length, for a file with no sound, so it ends with its picture. */
@@ -446,7 +455,9 @@ private:
 	void read_loop();
 	const envelope_snapshot &envelope_now();
 	static float envelope_gain(const envelope_snapshot &envelope, int &segment, int64_t frame);
-	bool next_frame(float &left, float &right);
+	/* `sent`, where given, the part of the frame its stems sent to the
+	 * effects make (set_stem_fx): 0 where none. */
+	bool next_frame(float &left, float &right, float *sent = nullptr);
 	fade_t fade_snapshot();
 	float fade_gain(const fade_t &fade, int64_t us) const;
 
@@ -462,6 +473,12 @@ private:
 	std::atomic<int> m_stem_count{ 0 };
 	std::atomic<float> m_stem_level[STEMS] = { 1, 1, 1, 1 };
 	float m_stem_now[STEMS] = { 1, 1, 1, 1 };   /* the callback's, moving to the level */
+	std::atomic<bool> m_stem_fx[STEMS] = {};
+	float m_send_now[STEMS] = {};   /* the callback's, moving to m_stem_fx */
+	bool m_sending = false;         /* the callback's: this period splits the sent part off */
+	snurra_isolator m_eq_sent;      /* the EQ and filter again, on the sent part alone */
+	snurra_isolator::biquad_t m_filter_sent;
+	std::vector<float> m_fx_sent;   /* the sent part of a period, beside m_fx_frames */
 	std::unique_ptr<block[]> m_blocks;
 	snurra_spsc<block *, BLOCKS + 1> m_filled;   /* reader -> callback */
 	snurra_spsc<block *, BLOCKS + 1> m_free;     /* callback -> reader */
@@ -530,7 +547,9 @@ private:
 	double m_scratch_speed = 0;  /* frames a frame, eased */
 	bool m_replay = false;       /* let go behind what was played: from the history first */
 	/* The deck without its effect units, playing or held. */
-	void render_dry(float *out, int frames, int64_t present_us);
+	/* `sent`, where given, takes the stems sent to the effects, and `out`
+	 * the rest. */
+	void render_dry(float *out, int frames, int64_t present_us, float *sent = nullptr);
 	void render_held(float *out, int frames, int64_t present_us);
 	int64_t m_history_first = 0;
 	int64_t m_history_end = 0;

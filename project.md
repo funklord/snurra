@@ -1324,8 +1324,30 @@ mirror of it. Each block says how many stems were read for it, so the
 half second read before they came plays as the mix. Memory: 786 KB a
 deck for the stems' blocks, on a deck that has some or plays a file of
 this computer's that could be separated. A window's lanes
-open none: there each stem is a lane already. Not yet: a stem's own
-effect (Serato's stem FX), and the decks' levels kept with the set.
+open none: there each stem is a lane already. Not yet: the decks'
+levels kept with the set.
+
+**A stem through the effects, 2026-12-12** (Serato's stem FX; the
+holder: "start the stem work"). Beside each stem's button an "fx": lit,
+the deck's beat effects -- the chosen, the pads', the touch pad's --
+take that stem alone and the rest of the track goes by them dry; with
+none lit they take the whole deck, as before; the channel's colour
+stays on the whole, after them. Learned by a controller as
+`stem_N_fx`. How: the stems sent are summed beside the frame as it is
+read (`next_frame`'s `sent`), each over 10 ms as a level moves, and
+carried through the tempo's stretch as two more channels -- WSOLA's
+segments chosen on the whole alone, so both halves stay in step to the
+frame -- then through the EQ and filter again on a second state of
+each, so what goes dry is the whole less the sent, exactly. The cost
+falls only on a deck sending: the stretch's two more channels are
+copied always, its search, the dear part, not. Not taken: a second
+stretch on its own, which would choose its segments apart and smear
+the stem against the rest; effects before the stretch, whose echo and
+reverb would then be stretched. The loop's turn crosses the whole into
+the history's frames, which hold no sent part: there what comes in is
+dry, for the few milliseconds of the turn; under a hand, all of it.
+Tested in `a_stem_sent_to_the_effects_goes_through_them_alone`, at the
+track's tempo and at +6 % with key lock.
 
 **Two layouts** (the holder, 2026-11-12). The holder dislikes windows
 that are not rectangles, but the stack needs them, and some systems

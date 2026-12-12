@@ -11,8 +11,8 @@
 
 snurra_deck::snurra_deck(const start_t &start)
     : m_rate(start.rate), m_blocks(new block[BLOCKS]), m_playing(start.playing), m_level(start.level),
-      m_stretch(start.rate, [this](float &left, float &right) {
-	      if (!next_frame(left, right)) return false;
+      m_stretch(start.rate, [this](float *frame) {
+	      if (!next_frame(frame[0], frame[1], frame + 2)) return false;
 	      ++m_position;
 	      return true;
       }) {
@@ -499,7 +499,8 @@ void snurra_deck::make_sample() {
 	m_sample_state.store(2, std::memory_order_release);
 }
 
-bool snurra_deck::next_frame(float &left, float &right) {
+bool snurra_deck::next_frame(float &left, float &right, float *sent) {
+	if (sent) sent[0] = sent[1] = 0;
 	/* Let go behind the newest frame played: those frames again, from the
 	 * history, until the reader's next is the one wanted. */
 	if (m_replay) {
@@ -548,10 +549,19 @@ bool snurra_deck::next_frame(float &left, float &right) {
 					const float want = m_stem_level[k].load(std::memory_order_relaxed);
 					float &now = m_stem_now[k];
 					if (now != want) now = now < want ? std::min(want, now + step) : std::max(want, now - step);
-					if (now == 1.0f) continue;
+					/* Its share as heard, sent to the effects: split off
+					 * from what is heard after the stretch (render_dry). */
+					const float send_want = m_sending && m_stem_fx[k].load(std::memory_order_relaxed) ? 1.0f : 0.0f;
+					float &send = m_send_now[k];
+					if (send != send_want) send = send < send_want ? std::min(send_want, send + step) : std::max(send_want, send - step);
+					if (now == 1.0f && (send == 0 || !sent)) continue;
 					const float *stem = m_current->stems + size_t(k) * 2 * BLOCK_FRAMES + 2 * m_offset;
 					left += (now - 1.0f) * stem[0];
 					right += (now - 1.0f) * stem[1];
+					if (sent && send > 0) {
+						sent[0] += send * now * stem[0];
+						sent[1] += send * now * stem[1];
+					}
 				}
 			}
 			++m_offset;
@@ -778,7 +788,10 @@ snurra_fx &snurra_deck::fx(int unit) {
 	if (!m_fx_owned[unit]) {
 		/* The frames' room before either unit is seen: the callback finds
 		 * it made once it finds a unit. */
-		if (m_fx_frames.empty()) m_fx_frames.assign(size_t(2 * FX_FRAMES), 0.0f);
+		if (m_fx_frames.empty()) {
+			m_fx_frames.assign(size_t(2 * FX_FRAMES), 0.0f);
+			m_fx_sent.assign(size_t(2 * FX_FRAMES), 0.0f);
+		}
 		m_fx_owned[unit] = std::make_unique<snurra_fx>(m_rate);
 		m_fx[unit].store(m_fx_owned[unit].get(), std::memory_order_release);
 	}
@@ -827,7 +840,14 @@ void snurra_deck::render_add(float *out, int frames, int64_t present_us) {
 	}
 	float *const made = m_fx_frames.data();
 	std::fill(made, made + 2 * frames, 0.0f);
-	render_dry(made, frames, present_us);
+	/* Stems sent to the effects (set_stem_fx): rendered apart, the beat
+	 * effects on them alone. Or while a send fades out. */
+	bool sending = false;
+	if (m_stem_count.load(std::memory_order_relaxed) > 0)
+		for (int k = 0; k < STEMS; ++k) sending = sending || m_stem_fx[k].load(std::memory_order_relaxed) || m_send_now[k] > 0;
+	float *const sent = sending ? m_fx_sent.data() : nullptr;
+	if (sent) std::fill(sent, sent + 2 * frames, 0.0f);
+	render_dry(made, frames, present_us, sent);
 	/* A beat as long as it is heard: the grid's, at the tempo. Where in
 	 * it, by the first frame just rendered -- but under a hand, whose
 	 * place runs either way, by the units' own count. */
@@ -840,12 +860,20 @@ void snurra_deck::render_add(float *out, int frames, int64_t present_us) {
 	}
 	/* The colour first, then the rest in their row. */
 	static constexpr int ORDER[FX_UNITS] = { COLOUR_UNIT, 0, 1, 2 };
-	for (int u : ORDER)
-		if (units[u]) units[u]->process(made, frames, beat, phase);
+	if (sent) {
+		for (int u : ORDER)
+			if (u != COLOUR_UNIT && units[u]) units[u]->process(sent, frames, beat, phase);
+		for (int i = 0; i < 2 * frames; ++i) made[i] += sent[i];
+		if (units[COLOUR_UNIT]) units[COLOUR_UNIT]->process(made, frames, beat, phase);
+	} else {
+		for (int u : ORDER)
+			if (units[u]) units[u]->process(made, frames, beat, phase);
+	}
 	for (int i = 0; i < 2 * frames; ++i) out[i] += made[i];
 }
 
-void snurra_deck::render_dry(float *out, int frames, int64_t present_us) {
+void snurra_deck::render_dry(float *out, int frames, int64_t present_us, float *sent) {
+	m_sending = sent != nullptr;   /* next_frame splits the sent part off */
 	/* A hand on the platter: the scratch, and nothing of the rest. */
 	if (m_hand_on.load(std::memory_order_acquire) && !m_history.empty()) {
 		render_held(out, frames, present_us);
@@ -943,6 +971,7 @@ void snurra_deck::render_dry(float *out, int frames, int64_t present_us) {
 	const bool relayout = asked.splits != m_eq_layout;
 	if (relayout && m_eq_wet == 0) {
 		m_eq.make(m_rate, asked.splits);
+		m_eq_sent.make(m_rate, asked.splits);
 		m_eq_layout = asked.splits;
 	}
 	const bool eq_heard = eq_asked && asked.splits == m_eq_layout;
@@ -952,6 +981,7 @@ void snurra_deck::render_dry(float *out, int frames, int64_t present_us) {
 	else std::copy(m_eq_gain, m_eq_gain + SNURRA_EQ_BANDS, eq_target);
 	if (eq_heard && m_eq_wet == 0) {
 		m_eq.rest();
+		m_eq_sent.rest();
 		for (float &gain : m_eq_gain) gain = 1;
 	}
 	const float eq_step = 100.0f / float(m_rate);   /* the whole way in 10 ms */
@@ -967,9 +997,13 @@ void snurra_deck::render_dry(float *out, int frames, int64_t present_us) {
 	}
 	const bool filter_heard = corner > 0 && filter_high == m_filter_high;
 	/* From the dry track it starts at rest. */
-	if (filter_heard && m_filter_wet == 0) m_filter_section.rest();
+	if (filter_heard && m_filter_wet == 0) {
+		m_filter_section.rest();
+		m_filter_sent.rest();
+	}
 	if (filter_heard && corner != m_filter_made) {
 		make_filter(m_filter_section, corner, m_filter_high, m_rate);
+		make_filter(m_filter_sent, corner, m_filter_high, m_rate);
 		m_filter_made = corner;
 	}
 	const envelope_snapshot &envelope = envelope_now();
@@ -1038,8 +1072,11 @@ void snurra_deck::render_dry(float *out, int frames, int64_t present_us) {
 		else if (m_slew > target) m_slew = std::max(target, m_slew - step);
 		if (m_slew <= 0 && !playing) break;   /* paused: the position holds */
 
-		float left = 0;
-		float right = 0;
+		float frame[snurra_stretch::CHANNELS] = {};
+		float &left = frame[0];
+		float &right = frame[1];
+		float &sent_left = frame[2];    /* the stems sent to the effects (set_stem_fx) */
+		float &sent_right = frame[3];
 		/* On the frame nearest the moment: within half a frame of it. */
 		if (m_pending && present_us + (int64_t(2 * i + 1) * 1000000) / (2 * m_rate) > m_pending_us)
 			switch_to_pending(present_us + int64_t(i) * 1000000 / m_rate, i);
@@ -1058,7 +1095,7 @@ void snurra_deck::render_dry(float *out, int frames, int64_t present_us) {
 		/* Key lock holds the pitch where the tempo is moved; at the
 		 * track's own tempo a bend is a hand on a platter, varispeed, as
 		 * exact in time as the plain read (sync's nudge, 2026-11-25). */
-		const bool have = m_speed ? m_stretch.next(left, right, double(tempo) + bent, key_lock && tempo != 1.0f, pitch) : next_frame(left, right);
+		const bool have = m_speed ? m_stretch.next(frame, double(tempo) + bent, key_lock && tempo != 1.0f, pitch) : next_frame(left, right, frame + 2);
 		if (have) m_bend_left -= bent;
 		if (!have) {
 			if (m_anchored) {
@@ -1097,6 +1134,9 @@ void snurra_deck::render_dry(float *out, int frames, int64_t present_us) {
 				const float come = float(std::sin(angle));
 				left = stay * left + come * before_left;
 				right = stay * right + come * before_right;
+				/* The history keeps the whole: what comes in is dry. */
+				sent_left *= stay;
+				sent_right *= stay;
 				crossed = true;
 			}
 		}
@@ -1117,15 +1157,31 @@ void snurra_deck::render_dry(float *out, int frames, int64_t present_us) {
 				m_eq_gain[band] += std::clamp(eq_target[band] - m_eq_gain[band], -eq_step, eq_step);
 			left += m_eq_wet * (m_eq.run(left, 0, m_eq_gain) - left);
 			right += m_eq_wet * (m_eq.run(right, 1, m_eq_gain) - right);
+			if (m_sending) {
+				sent_left += m_eq_wet * (m_eq_sent.run(sent_left, 0, m_eq_gain) - sent_left);
+				sent_right += m_eq_wet * (m_eq_sent.run(sent_right, 1, m_eq_gain) - sent_right);
+			}
 		}
 		if (filter_heard || m_filter_wet > 0) {
 			m_filter_wet += std::clamp((filter_heard ? 1.0f : 0.0f) - m_filter_wet, -eq_step, eq_step);
 			left += m_filter_wet * (float(m_filter_section.run(left, 0)) - left);
 			right += m_filter_wet * (float(m_filter_section.run(right, 1)) - right);
+			if (m_sending) {
+				sent_left += m_filter_wet * (float(m_filter_sent.run(sent_left, 0)) - sent_left);
+				sent_right += m_filter_wet * (float(m_filter_sent.run(sent_right, 1)) - sent_right);
+			}
 		}
 		if (metered) peak = std::max(peak, std::max(std::abs(left), std::abs(right)));
-		out[2 * i] += gain * left;
-		out[2 * i + 1] += gain * right;
+		if (sent) {
+			/* The rest dry, the sent part to the effects (render_add). */
+			out[2 * i] += gain * (left - sent_left);
+			out[2 * i + 1] += gain * (right - sent_right);
+			sent[2 * i] += gain * sent_left;
+			sent[2 * i + 1] += gain * sent_right;
+		} else {
+			out[2 * i] += gain * left;
+			out[2 * i + 1] += gain * right;
+		}
 		if (!m_speed) ++m_position;   /* the stretch moved it as it read */
 		/* Just in step, off tempo 1: the stretch takes over from the next
 		 * frame, not the next period, which at +5 % would be 24 frames

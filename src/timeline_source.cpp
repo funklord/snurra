@@ -294,7 +294,15 @@ private:
 		for (int64_t time = from; time < to; ++time, out += 2) {
 			float left = 0, right = 0;
 			const double frame = straight ? double(heard.frame) : heard.stretch->position();
-			const bool got = straight ? heard.pull(left, right) : heard.stretch->next(left, right, track.tempo, one.key_lock, one.pitch);
+			bool got = false;
+			if (straight) {
+				got = heard.pull(left, right);
+			} else {
+				float frame[snurra_stretch::CHANNELS] = {};
+				got = heard.stretch->next(frame, track.tempo, one.key_lock, one.pitch);
+				left = frame[0];
+				right = frame[1];
+			}
 			if (straight && got) ++heard.frame;
 			if (!got) {
 				/* The track has no more: silence, and no stretch to ask. */
@@ -349,7 +357,7 @@ private:
 				++self->chunk_at;
 				return true;
 			};
-			heard.stretch = std::make_unique<snurra_stretch>(m_rate, [self](float &left, float &right) { return self->pull(left, right); });
+			heard.stretch = std::make_unique<snurra_stretch>(m_rate, [self](float *frame) { return self->pull(frame[0], frame[1]); });
 		}
 		const int64_t frame = std::max<int64_t>(0, std::llround(double(time - m_starts[i]) * track.tempo) + track.offset);
 		heard.source->seek(frame);

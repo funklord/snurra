@@ -1587,6 +1587,19 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 		});
 		stem_row->addWidget(one);
 		m_stem[k] = one;
+		/* Serato's stem FX: this stem alone through the deck's effects,
+		 * the rest of the track going by them. */
+		QToolButton *fx = new QToolButton(m_stems);
+		fx->setObjectName(QStringLiteral("snurra-stem-fx-%1").arg(k + 1));
+		fx->setAccessibleName(tr("Effects on stem %1").arg(k + 1));
+		fx->setText(tr("fx"));
+		fx->setCheckable(true);
+		fx->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+		connect(fx, &QToolButton::toggled, this, [this, k](bool on) {
+			if (m_deck) m_deck->set_stem_fx(k, on);
+		});
+		stem_row->addWidget(fx);
+		m_stem_fx[k] = fx;
 	}
 	m_stems->hide();
 	strip->addWidget(m_stems);
@@ -2812,6 +2825,17 @@ float snurra_tile::stem_level(int stem) const {
 	return m_deck ? m_deck->stem_level(stem) : 1;
 }
 
+bool snurra_tile::stem_fx(int stem) const {
+	return m_deck && m_deck->stem_fx(stem);
+}
+
+void snurra_tile::set_stem_fx(int stem, bool on) {
+	if (!m_deck || stem < 0 || stem >= snurra_deck::STEMS) return;
+	m_deck->set_stem_fx(stem, on);
+	const QSignalBlocker quiet(m_stem_fx[stem]);
+	m_stem_fx[stem]->setChecked(on);
+}
+
 void snurra_tile::set_stem_level(int stem, float level) {
 	if (!m_deck || stem < 0 || stem >= snurra_deck::STEMS) return;
 	m_deck->set_stem_level(stem, level);
@@ -2835,6 +2859,10 @@ void snurra_tile::show_stems() {
 		m_stem[k]->setToolTip(tr("%1: heard while lit; off, the track plays without it").arg(name));
 		m_stem[k]->setChecked(m_deck && m_deck->stem_level(k) > 0);
 		m_stem[k]->setVisible(k < count);
+		const QSignalBlocker quiet_fx(m_stem_fx[k]);
+		m_stem_fx[k]->setToolTip(tr("%1 alone through the deck's effects; the rest of the track goes by them dry").arg(name));
+		m_stem_fx[k]->setChecked(m_deck && m_deck->stem_fx(k));
+		m_stem_fx[k]->setVisible(k < count);
 	}
 	m_stems->setVisible(count > 0);
 }

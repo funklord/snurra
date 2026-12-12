@@ -8350,6 +8350,7 @@ void embed_test::a_deck_shows_its_tracks_stems_and_a_controller_turns_one_off() 
 	{
 		snurra_bindings bindings;
 		bindings.bind(QStringLiteral("pads/ch1/note70"), QStringLiteral("ch_1_stem_2"), snurra_control_kind::button);
+		bindings.bind(QStringLiteral("pads/ch1/note71"), QStringLiteral("ch_1_stem_3_fx"), snurra_control_kind::button);
 		bindings.save();
 	}
 	snurra_dj dj;
@@ -8399,6 +8400,31 @@ void embed_test::a_deck_shows_its_tracks_stems_and_a_controller_turns_one_off() 
 	press();
 	QTRY_COMPARE_WITH_TIMEOUT(tile->deck()->stem_level(1), 1.0f, 2000);
 	QVERIFY(bass->isChecked());
+
+	/* Each stem's "fx": it alone through the deck's effects, by a click
+	 * or a controller's button learned as stem_N_fx. */
+	for (int k = 0; k < 4; ++k) {
+		QToolButton *fx = row->findChild<QToolButton *>(QStringLiteral("snurra-stem-fx-%1").arg(k + 1));
+		QVERIFY(fx && fx->isVisible() && !fx->isChecked());
+		QCOMPARE(fx->property("snurra_control").toString(), QStringLiteral("ch_1_stem_%1_fx").arg(k + 1));
+	}
+	QToolButton *vocals_fx = row->findChild<QToolButton *>(QStringLiteral("snurra-stem-fx-4"));
+	vocals_fx->click();
+	QVERIFY(tile->deck()->stem_fx(3));
+	QCOMPARE(tile->deck()->stem_level(3), 1.0f);   /* still heard */
+	vocals_fx->click();
+	QVERIFY(!tile->deck()->stem_fx(3));
+	for (auto kind : { snurra_midi_event::note_on, snurra_midi_event::note_off }) {
+		snurra_midi_event made;
+		made.port = QStringLiteral("pads");
+		made.kind = kind;
+		made.number = 71;
+		made.value = kind == snurra_midi_event::note_on ? 127 : 0;
+		made.at_us = snurra_clock_us();
+		controller->take(made);
+	}
+	QTRY_VERIFY_WITH_TIMEOUT(tile->deck()->stem_fx(2), 2000);
+	QVERIFY(row->findChild<QToolButton *>(QStringLiteral("snurra-stem-fx-3"))->isChecked());
 
 	/* A track with none: no row. */
 	snurra_media other;
