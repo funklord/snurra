@@ -3072,7 +3072,17 @@ alike.
    close-set where the deck has not the room, "‹4b" for "‹4 bars"
    (`jump_button`): the Fold3's cover screen, 317 wide, had Qt cut it to
    "‹...s". Seen on an API 34 emulator at 1080 x 1920 and at the cover's
-   832 x 2268.
+   832 x 2268. **The cover's other cuts, the same evening:** the position under
+   the cues had a few pixels beside its time and loop, and now has a line
+   of its own on a phone held upright (`place_position`), the time
+   close-set under it, "0:07/1:30"; the effects' pads go ten, five, four
+   or three across as their words fit (`pads_across`, measured from the
+   panel's width rather than told by the layout: five to a deck cut
+   "brake" to "b...e", the master's ten all its drums to "..."), and
+   below five the drums' rate takes a line and loop and mute half one
+   each. Tested in the same test at 317 x 820: the position half the deck
+   or more, no word of the decks' or the master's effects or drums cut
+   (with the layout's count kept, "brake in 28").
 4. A train unfolded onto the decks, its automation driving them, a hand
    taking over. **Built 2026-11-20** (`snurra_dj::unfold`, the deck's
    "Unfold across the decks"): a deck holding a whole player spreads it

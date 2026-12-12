@@ -93,7 +93,9 @@ public:
 		updateGeometry();
 	}
 	QSize sizeHint() const override { return with_face(QToolButton::sizeHint(), m_full); }
-	QSize minimumSizeHint() const override { return with_face(QToolButton::minimumSizeHint(), m_brief); }
+	/* QToolButton's own minimum is its size hint, this one's: from the
+	 * hint for the face it has, then. */
+	QSize minimumSizeHint() const override { return with_face(QToolButton::sizeHint(), m_brief); }
 	bool brief() const { return text() == m_brief && m_brief != m_full; }
 
 protected:
@@ -1551,15 +1553,15 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 	/* The position, a row of its own: beside the buttons it was squeezed
 	 * to nothing. */
 	/* The time beside it, as mplayer shows it: where, of how long. */
-	QHBoxLayout *where = new QHBoxLayout;
-	where->addWidget(m_position, 1);
+	/* A grid: on a phone held upright the position has a line of its own
+	 * (place_position). */
+	QGridLayout *where = new QGridLayout;
+	m_where = where;
 	m_time = new QLabel(m_controls);
 	m_time->setObjectName(QStringLiteral("snurra-time"));
-	where->addWidget(m_time);
 	/* The envelope's toggle by the position, whose slider gives way: in
 	 * the buttons' row, with a beat ("4 bars"), a phone's deck gave the
 	 * jumps 44 of the 53 they ask. */
-	where->addWidget(m_shape);
 	/* A loop of the jump's step, a DJ's beat loop: a tile on its own,
 	 * as a DJ player's deck -- in a window a seek is the group's. */
 	hot_pad *loop = new hot_pad(m_controls);
@@ -1572,7 +1574,7 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 	m_loop->setObjectName(QStringLiteral("snurra-loop"));
 	m_loop->setAutoRaise(true);
 	m_loop->setCheckable(true);
-	where->addWidget(m_loop);
+	place_position(false);
 	add_row("position", where);
 	/* Hot cues' pads, a deck's: shown by the deck view. A press sets or
 	 * goes there; a right-click clears. */
@@ -3806,7 +3808,29 @@ void snurra_tile::set_transport_elsewhere(bool elsewhere) {
 	set_on_mixer(m_on_mixer);
 }
 
+/*
+ * The position's row: the slider, the time, the envelope's toggle and the
+ * loop on one line; on a phone held upright, the slider on a line of its
+ * own above the rest -- beside them a deck 155 wide (a fold's cover
+ * screen) had it a few pixels, and the time cut to "1:30 / 1:".
+ */
+void snurra_tile::place_position(bool apart) {
+	for (QWidget *one : { static_cast<QWidget *>(m_position), static_cast<QWidget *>(m_time), static_cast<QWidget *>(m_shape),
+	                      static_cast<QWidget *>(m_loop) })
+		m_where->removeWidget(one);
+	m_position_apart = apart;
+	const int row = apart ? 1 : 0, from = apart ? 0 : 1;
+	m_where->addWidget(m_position, 0, 0, 1, apart ? 4 : 1);
+	m_where->addWidget(m_time, row, from);
+	m_where->addWidget(m_shape, row, from + 1);
+	m_where->addWidget(m_loop, row, from + 2);
+	for (int column = 0; column < 4; ++column) m_where->setColumnStretch(column, 0);
+	/* The slider, or apart the time under it, takes what is left. */
+	m_where->setColumnStretch(0, 1);
+}
+
 void snurra_tile::set_touch(bool touch, bool wide) {
+	place_position(touch && !wide);
 	for (const row_t &row : m_rows) {
 		if (!row.widget || row.name == QLatin1String("bar")) continue;
 		for (QToolButton *one : row.widget->findChildren<QToolButton *>()) {
@@ -4067,7 +4091,9 @@ void snurra_tile::tick() {
 		return;
 	}
 	if (!m_position->isSliderDown()) m_position->setValue(int(now / 100000));
-	m_time->setText(clock_text(now) + QStringLiteral(" / ") + clock_text(m_state.duration_us));
+	/* Close-set under the position on a phone, where a deck may be 155
+	 * wide: "0:07 / 1:3" was cut. */
+	m_time->setText(clock_text(now) + (m_position_apart ? QStringLiteral("/") : QStringLiteral(" / ")) + clock_text(m_state.duration_us));
 	m_waveform->set_fraction(m_state.duration_us > 0 ? double(now) / m_state.duration_us : 0);
 }
 

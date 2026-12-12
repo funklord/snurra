@@ -392,8 +392,39 @@ snurra_fx_panel::snurra_fx_panel(QWidget *parent, const QString &title) : QWidge
 	connect(m_beats, &QComboBox::currentIndexChanged, this, &snurra_fx_panel::apply);
 }
 
+/*
+ * As many pads across as their words fit, up to ten (the whole of a
+ * phone on its side) or five (half of one): a fold's cover screen, 317
+ * wide, cut "brake" to "b...e" five to a deck, and the master's ten to a
+ * line, all its drum pads to "...". A pad's word is its own width and a
+ * little margin; not yet shown, the most. Fewer than ten, the drums are
+ * stacked as on half a phone.
+ */
+int snurra_fx_panel::pads_across() const {
+	const int most = m_wide ? 10 : 5;
+	if (!m_touch || width() <= 0) return most;
+	QFont words = font();
+	words.setPointSizeF(words.pointSizeF() * (m_wide ? 0.76 : 0.82));
+	const QFontMetrics metrics(words);
+	int widest = 0;
+	for (QWidget *one : m_roll_row)
+		if (QToolButton *pad = qobject_cast<QToolButton *>(one)) widest = std::max(widest, metrics.horizontalAdvance(pad->text()));
+	const int each = widest + 6 + 2;
+	/* Ten, five, then four or three: nine to a line left one pad alone. */
+	const int fit = width() / std::max(1, each);
+	return fit >= most ? most : fit >= 5 ? 5 : std::max(3, fit);
+}
+
+void snurra_fx_panel::resizeEvent(QResizeEvent *event) {
+	QWidget::resizeEvent(event);
+	if (m_touch && pads_across() != m_across) QTimer::singleShot(0, this, [this] {
+		if (pads_across() != m_across) arrange();
+	});
+}
+
 /* Its controls laid out, for a desk or for a finger. */
 void snurra_fx_panel::arrange() {
+	m_across = pads_across();
 	delete m_pads->layout();
 	while (QLayoutItem *item = m_rows->takeAt(0)) {
 		if (QLayout *inner = item->layout())
@@ -426,7 +457,7 @@ void snurra_fx_panel::arrange() {
 			continue;
 		}
 		/* The row's own word left out: the pads say it. */
-		const int across = line == m_band_row ? 3 : m_wide ? 10 : 5;
+		const int across = line == m_band_row ? 3 : m_across;
 		QGridLayout *grid = new QGridLayout;
 		grid->setSpacing(2);
 		for (int i = 1; i < line.size(); ++i)
@@ -441,15 +472,19 @@ void snurra_fx_panel::arrange() {
 	QGridLayout *drums = new QGridLayout(m_drums);
 	drums->setContentsMargins(0, 0, 0, 0);
 	drums->setSpacing(2);
-	const bool stacked = m_touch && !m_wide;
+	const bool stacked = m_touch && (!m_wide || m_across < 10);
+	/* Narrower still (a fold's cover), the rate a line of its own, and
+	 * loop and mute half a line each: four across cut them to "l...p". */
+	const int narrow = stacked && m_across < 5 ? 1 : 0;
 	for (int i = m_touch ? 1 : 0; i < m_drum_row.size(); ++i) {
 		const int at = m_touch ? i - 1 : i;
 		if (!stacked) drums->addWidget(m_drum_row[i], 0, at);
 		else if (at < 4) drums->addWidget(m_drum_row[i], 0, at);
-		else if (at == 4) drums->addWidget(m_drum_row[i], 1, 0, 1, 2);
+		else if (at == 4) drums->addWidget(m_drum_row[i], 1, 0, 1, narrow ? 4 : 2);
+		else if (at < 7 && narrow) drums->addWidget(m_drum_row[i], 2, (at - 5) * 2, 1, 2);
 		else if (at < 7) drums->addWidget(m_drum_row[i], 1, at - 3);
-		else if (at < 9) drums->addWidget(m_drum_row[i], 2, at - 7, Qt::AlignHCenter);
-		else drums->addWidget(m_drum_row[i], 2, 2, 1, 2);
+		else if (at < 9) drums->addWidget(m_drum_row[i], 2 + narrow, at - 7, Qt::AlignHCenter);
+		else drums->addWidget(m_drum_row[i], 2 + narrow, 2, 1, 2);
 	}
 	if (m_touch)
 		for (int i = 0; i < drums->columnCount(); ++i) drums->setColumnStretch(i, 1);

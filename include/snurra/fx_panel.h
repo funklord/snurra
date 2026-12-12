@@ -65,9 +65,16 @@ public:
 	 * where none says. */
 	std::function<double()> beat_seconds;
 
+protected:
+	void resizeEvent(QResizeEvent *event) override;
+
 private:
 	void arrange();
 	bool m_touch = false, m_wide = false;
+	/* For a finger, the pads across a line: ten wide, five on half a
+	 * phone, fewer where their words would be cut (a fold's cover). */
+	int pads_across() const;
+	int m_across = 0;   /* as last arranged */
 	QList<QWidget *> m_unit_row, m_roll_row, m_band_row, m_drum_row;   /* in order; a label first in the pads' */
 	QVBoxLayout *m_rows = nullptr;
 	void apply();

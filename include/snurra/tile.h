@@ -19,6 +19,7 @@
 #include "snurra/source.h"
 #include "snurra/tile_state.h"
 
+class QGridLayout;
 class QHBoxLayout;
 class QLabel;
 class QTimer;
@@ -668,6 +669,9 @@ private:
 	std::vector<row_t> m_rows;
 	std::vector<QPointer<QWidget>> m_order;
 	QBoxLayout *m_strip = nullptr;
+	QGridLayout *m_where = nullptr;   /* the position's row (place_position) */
+	void place_position(bool apart);
+	bool m_position_apart = false;
 	QToolButton *m_pad[HOT_CUES] = {};
 	void show_hot_cues();
 	/* A host's name's chapters, read on a thread of their own

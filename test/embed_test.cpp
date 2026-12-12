@@ -5147,6 +5147,30 @@ void embed_test::a_phones_decks_fit_and_show_a_section_at_a_time() {
 		for (snurra_tile *tile : place->findChildren<snurra_tile *>()) tile->set_beats(snurra_beat_grid{ 24000, 0, 10, 48000 });
 	QTest::qWait(60);
 	QCOMPARE(places[0]->findChild<QToolButton *>(QStringLiteral("snurra-back"))->accessibleName(), QStringLiteral("Back 4 bars"));
+	/* And the position there half the deck or more, its time whole: beside
+	 * the time and the loop it had a few pixels. */
+	QVERIFY(choose(QStringLiteral("cues")));
+	QTest::qWait(60);
+	for (QWidget *place : places) {
+		QWidget *position = named(place, QStringLiteral("Position"));
+		QLabel *time = place->findChild<QLabel *>(QStringLiteral("snurra-time"));
+		QVERIFY2(position && position->isVisible() && position->width() * 2 >= place->width(), qPrintable(QString::number(position ? position->width() : -1)));
+		QVERIFY2(time && time->width() >= time->sizeHint().width(), qPrintable(time ? time->text() : QString()));
+	}
+	/* The effects' and drums' words whole there too, the decks' and the
+	 * master's: five or ten across cut "brake" to "b...e". */
+	for (const char *section : { "FX", "drums", "master" }) {
+		QVERIFY(choose(QLatin1String(section)));
+		QTest::qWait(100);
+		QStringList cut;
+		for (snurra_fx_panel *panel : dj.findChildren<snurra_fx_panel *>())
+			for (QToolButton *one : panel->findChildren<QToolButton *>())
+				if (one->isVisibleTo(&dj) && !one->text().isEmpty() && one->width() < one->fontMetrics().horizontalAdvance(one->text()) + 4)
+					cut << QStringLiteral("%1 in %2").arg(one->text()).arg(one->width());
+		QVERIFY2(cut.isEmpty(), qPrintable(QLatin1String(section) + QStringLiteral(": ") + cut.join(QStringLiteral(", "))));
+	}
+	QVERIFY(choose(QStringLiteral("FX")));
+	QTest::qWait(60);
 	for (QWidget *place : places)
 		for (const char *jump : { "snurra-back", "snurra-forward" }) {
 			QToolButton *one = place->findChild<QToolButton *>(QLatin1String(jump));
