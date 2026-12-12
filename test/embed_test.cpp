@@ -1348,7 +1348,7 @@ void embed_test::the_librarys_columns_keep_the_widths_dragged() {
  * double-click asks to play; a drag carries the snurra files type, which
  * a window takes as a drop and a desktop cannot copy; let go over nothing
  * it asks for a tile there. The window then plays a tune in place of its
- * one tile, and with several takes it at its train's end, paused.
+ * one tile, and with several takes it as a lane of its own, paused.
  */
 void embed_test::the_library_lists_finds_and_hands_out_tunes() {
 	QTemporaryDir dir;
@@ -1411,10 +1411,13 @@ void embed_test::the_library_lists_finds_and_hands_out_tunes() {
 	node.add_files({ tunes[0] }, snurra_wire::BELOW);
 	node.play_file(tunes[2]);
 	QCOMPARE(node.tile_count(), 3);
+	/* Into a window of several, a lane of its own below, coming in where
+	 * the timeline ends -- "library play makes a lane" (2026-12-12). */
 	for (snurra_tile *tile : node.findChildren<snurra_tile *>())
 		if (tile->state().source == tunes[2]) {
-			QCOMPARE(qMakePair(tile->row(), tile->column()), qMakePair(0, 1));
+			QCOMPARE(qMakePair(tile->row(), tile->column()), qMakePair(2, 0));
 			QVERIFY(!tile->playing());
+			QVERIFY(tile->lane_start_us() > 0);
 		}
 }
 

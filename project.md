@@ -745,8 +745,10 @@ does the same with a tile's playback:
   Wayland -- arrives the same way, its lanes below, at the release point
   or the timeline's end where only an edge was near; a tile playing as
   it comes keeps its lane where it was, so it is not heard to jump. A
-  launch of several files still makes a train, and so does the library's
-  "play" into a window of several: not asked about. **A tile let go on another of its window
+  launch of several files stays a playlist, a train (the holder, the
+  same day: "launch stays a playlist, library play makes a lane"); the
+  library's "play" into a window of several is a lane of its own,
+  coming in where the timeline ends, on a beat once its beats are read. **A tile let go on another of its window
   trades places with it** (the holder, same day): the title's release on
   X11, its drag and drop on Wayland, the other tile outlined as it
   passes; the lanes' begins stay with the places, so a late lane starts

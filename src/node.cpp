@@ -2772,12 +2772,12 @@ void snurra_node::add_files(const QStringList &files, snurra_wire::side_t side) 
 int64_t snurra_node::time_at_x(int x) const {
 	int64_t end = 0;
 	for (snurra_tile *tile : m_tiles) {
-		if (!tile->isVisible()) continue;
 		const QList<snurra_tile *> tiles = lane(tile->row());
 		const int at = int(tiles.indexOf(tile));
 		const int64_t from = lane_start(tile);
 		const int64_t to = at + 1 < tiles.size() ? lane_start(tiles.at(at + 1)) : from + timeline_length(tile);
 		end = std::max(end, to);
+		if (!tile->isVisible()) continue;
 		const QRect place = tile->geometry();
 		if (x >= place.left() && x <= place.right() && place.width() > 1)
 			return from + std::llround(double(to - from) * double(x - place.left()) / double(place.width() - 1));
@@ -3011,8 +3011,12 @@ void snurra_node::swap_tiles(snurra_tile *a, snurra_tile *b) {
 }
 
 void snurra_node::play_file(const QString &path) {
+	/* Into a window of several, a lane of its own, coming in where the
+	 * timeline ends and on a beat once its beats are read (the holder,
+	 * 2026-12-12: "library play makes a lane"); a launch of several stays
+	 * a playlist, a train (main.cpp). */
 	if (m_tiles.size() > 1) {
-		add_files({ path }, snurra_wire::RIGHT);
+		add_lanes({ path }, time_at_x(width()));
 		return;
 	}
 	for (snurra_tile *tile : QList<snurra_tile *>(m_tiles)) remove_tile(tile);
