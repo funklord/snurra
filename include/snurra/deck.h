@@ -107,6 +107,9 @@ public:
 		 * separate.h), read beside the source in step with it, so each
 		 * has a level of its own (set_stem_level); empty for none. */
 		QString stems;
+		/* Room for stems given later (attach_stems), where there are none
+		 * yet: a track being separated while it plays. */
+		bool stems_room = false;
 		/* Seconds of what was played kept to read back -- a scratch's way
 		 * backwards (project.md sec 3f, c3) -- 0 for none: a deck that is
 		 * never scratched pays nothing. Fixed when the deck is made, so
@@ -381,6 +384,11 @@ public:
 	static constexpr int STEMS = 4;
 	/* How many stems it has, once opened: 0 for none. */
 	int stem_count() const { return m_stem_count.load(std::memory_order_acquire); }
+	/* The stems of a track separated after it was loaded, read from the
+	 * next block on, where the deck has room for them (start_t::
+	 * stems_room) and none yet; from any thread. False where it has no
+	 * room or has its stems already. */
+	bool attach_stems(const QString &stems);
 	/* 0 to 1, 1 as it was made. What is heard is the source less each
 	 * stem's share turned down -- mix + (level - 1) stem -- so at every
 	 * level 1 it is the source exactly, and a stem turned down goes from
@@ -418,6 +426,7 @@ private:
 		/* The stems' frames beside data's, STEMS of 2 * BLOCK_FRAMES, in
 		 * m_stem_frames; null on a deck with none, which pays nothing. */
 		float *stems = nullptr;
+		int stem_count = 0;   /* of them read for this block: none before the stems came */
 	};
 
 	struct fade_t {
@@ -446,6 +455,10 @@ private:
 	std::vector<std::unique_ptr<snurra_source>> m_stem_sources;   /* the reader's */
 	std::unique_ptr<float[]> m_stem_frames;
 	void read_stems(block *into);
+	void open_stems(const QString &stems, int64_t fallback, const std::function<bool()> &interrupted);
+	std::mutex m_stems_mutex;
+	QString m_stems_asked;                    /* under m_stems_mutex */
+	std::atomic<bool> m_stems_waiting{ false };
 	std::atomic<int> m_stem_count{ 0 };
 	std::atomic<float> m_stem_level[STEMS] = { 1, 1, 1, 1 };
 	float m_stem_now[STEMS] = { 1, 1, 1, 1 };   /* the callback's, moving to the level */

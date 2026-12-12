@@ -2046,6 +2046,46 @@ void deck_test::a_stem_turned_off_leaves_the_track_without_it() {
 	snurra_deck without(plain);
 	QTRY_VERIFY_WITH_TIMEOUT(without.opened(), 5000);
 	QCOMPARE(without.stem_count(), 0);
+	QVERIFY(!without.attach_stems(path));   /* no room kept for them */
+
+	/* Given while it plays -- a track separated after it was loaded --
+	 * from the next block read, the mix heard whole until then. */
+	snurra_deck::start_t later = plain;
+	later.stems_room = true;
+	snurra_deck given(later);
+	QTRY_VERIFY_WITH_TIMEOUT(given.opened(), 5000);
+	present = snurra_clock_us();
+	auto given_tones = [&](double &low, double &high) {
+		std::vector<float> left;
+		play(given, present, 400, [&](const std::vector<rendered_t> &blocks) {
+			for (size_t i = 0; i < blocks.back().samples.size(); i += 2)
+				if (blocks.back().advanced) left.push_back(blocks.back().samples[i]);
+			return left.size() >= 4800;
+		});
+		auto goertzel = [&](double hz) {
+			const double w = 2 * M_PI * hz / RATE, c = 2 * std::cos(w);
+			double s1 = 0, s2 = 0;
+			for (size_t i = 0; i < 4800 && i < left.size(); ++i) {
+				const double s0 = left[i] + c * s1 - s2;
+				s2 = s1;
+				s1 = s0;
+			}
+			return 2 * std::sqrt(std::max(0.0, s1 * s1 + s2 * s2 - c * s1 * s2)) / 4800;
+		};
+		low = goertzel(440);
+		high = goertzel(1000);
+	};
+	given_tones(low, high);
+	given.set_stem_level(0, 0);   /* no stems yet: nothing to turn off */
+	given_tones(low, high);
+	QVERIFY2(low > 0.25, qPrintable(QStringLiteral("440 Hz before the stems at %1").arg(low)));
+	QVERIFY(given.attach_stems(path));
+	QTRY_COMPARE_WITH_TIMEOUT(given.stem_count(), 4, 5000);
+	QVERIFY(!given.attach_stems(path));   /* has them */
+	/* The half second already read ahead, then a tenth without it. */
+	for (int i = 0; i < 8; ++i) given_tones(low, high);
+	QVERIFY2(low < 0.01, qPrintable(QStringLiteral("440 Hz left at %1 with its stem given and off").arg(low)));
+	QVERIFY2(high > 0.25, qPrintable(QStringLiteral("1 kHz at %1").arg(high)));
 }
 
 void deck_test::a_filter_stands_where_its_knob_says() {

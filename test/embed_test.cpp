@@ -176,6 +176,7 @@ private slots:
 	void hot_cues_are_set_gone_to_and_kept();
 	void a_hot_cue_set_in_a_loop_saves_the_loop();
 	void a_deck_shows_its_tracks_stems_and_a_controller_turns_one_off();
+	void a_deck_playing_a_track_has_its_stems_once_it_is_separated();
 	void the_browser_marks_what_mixes_with_the_deck_heard();
 	void a_track_loaded_twice_is_an_instant_double();
 	void the_browser_previews_a_tune_in_the_headphones();
@@ -8048,6 +8049,76 @@ void embed_test::a_drum_pad_samples_the_last_beat_a_deck_played() {
  * learned controller pad turn one off and on, the deck following, and a
  * track with none shows no row.
  */
+/*
+ * Separated while it plays (sec 3e): the deck goes on where it is, and
+ * has its stems -- the row shown, a stem turned off -- once Demucs is
+ * done, with no load again. A stand-in Demucs in its layout, as
+ * video_test's.
+ */
+void embed_test::a_deck_playing_a_track_has_its_stems_once_it_is_separated() {
+	const QString ffmpeg = QStandardPaths::findExecutable(QStringLiteral("ffmpeg"));
+	if (ffmpeg.isEmpty()) QSKIP("no ffmpeg");
+	QTemporaryDir dir;
+	QVERIFY(dir.isValid());
+	auto encode = [&](const QStringList &args) {
+		QProcess one;
+		one.start(ffmpeg, QStringList{ "-nostdin", "-hide_banner", "-loglevel", "error", "-y" } + args);
+		return one.waitForFinished(30000) && one.exitCode() == 0;
+	};
+	const QString plain = dir.filePath(QStringLiteral("playing.flac"));
+	QVERIFY(encode({ "-f", "lavfi", "-i", "sine=f=440:d=20", "-c:a", "flac", plain }));
+	QVERIFY(QDir().mkpath(dir.filePath(QStringLiteral("made"))));
+	const QStringList names{ "drums", "bass", "other", "vocals" };
+	for (const QString &name : names)
+		QVERIFY(encode({ "-f", "lavfi", "-i", "sine=f=440:d=20", "-c:a", "flac", dir.filePath(QStringLiteral("made/%1.flac").arg(name)) }));
+	const QString demucs = dir.filePath(QStringLiteral("demucs"));
+	{
+		QFile script(demucs);
+		QVERIFY(script.open(QIODevice::WriteOnly));
+		script.write(QStringLiteral("#!/bin/sh\n"
+		                            "out=\n"
+		                            "while [ $# -gt 0 ]; do case \"$1\" in -o) out=$2; shift ;; esac; shift; done\n"
+		                            "[ -n \"$out\" ] || exit 3\n"
+		                            "mkdir -p \"$out/htdemucs\" && cp '%1'/*.flac \"$out/htdemucs/\"\n")
+		                     .arg(dir.filePath(QStringLiteral("made")))
+		                     .toUtf8());
+		script.close();
+		QVERIFY(script.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
+	}
+	qputenv("SNURRA_DEMUCS", demucs.toUtf8());
+	auto unset = qScopeGuard([] { qunsetenv("SNURRA_DEMUCS"); });
+	QVERIFY(snurra_separation::kept(plain).isEmpty());
+
+	snurra_dj dj;
+	dj.resize(1400, 900);
+	dj.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&dj));
+	snurra_media media;
+	media.path = plain;
+	QVERIFY(dj.load(0, media));
+	snurra_tile *tile = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChild<snurra_tile *>();
+	QVERIFY(tile);
+	QTRY_VERIFY_WITH_TIMEOUT(tile->deck()->opened(), 5000);
+	QCOMPARE(tile->deck()->stem_count(), 0);
+	QWidget *row = tile->findChild<QWidget *>(QStringLiteral("snurra-stems"));
+	QVERIFY(row && !row->isVisible());
+	tile->request_playing(true);
+	QTRY_VERIFY_WITH_TIMEOUT(tile->deck()->position_at(snurra_clock_us()) > 0, 5000);
+
+	dj.separate({ plain });
+	QTRY_VERIFY_WITH_TIMEOUT(!snurra_separation::kept(plain).isEmpty(), 20000);
+	/* The same deck, not a new one: it plays on from where it was. */
+	QCOMPARE(dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChild<snurra_tile *>(), tile);
+	QTRY_COMPARE_WITH_TIMEOUT(tile->deck()->stem_count(), 4, 5000);
+	QVERIFY(tile->playing());
+	QTRY_VERIFY_WITH_TIMEOUT(row->isVisible(), 2000);
+	QToolButton *drums = row->findChild<QToolButton *>(QStringLiteral("snurra-stem-1"));
+	QVERIFY(drums && drums->isChecked());
+	drums->click();
+	QCOMPARE(tile->deck()->stem_level(0), 0.0f);
+	QFile::remove(snurra_separation::kept(plain));
+}
+
 void embed_test::a_deck_shows_its_tracks_stems_and_a_controller_turns_one_off() {
 	const QString ffmpeg = QStandardPaths::findExecutable(QStringLiteral("ffmpeg"));
 	if (ffmpeg.isEmpty()) QSKIP("no ffmpeg");

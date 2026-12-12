@@ -276,6 +276,10 @@ public:
 	 * room. previewing() is the tune, or empty. */
 	bool preview(const QString &path);
 	QString previewing() const;
+	/* The library's "Separate into stems" (sec 3e): each through Demucs
+	 * in turn, kept, and a deck playing one given its stems when it is
+	 * done. */
+	void separate(const QStringList &paths);
 
 	/* -1, A alone; 1, B alone; 0, both at equal power (-3 dB each). */
 	void set_crossfader(double position);

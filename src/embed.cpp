@@ -3843,8 +3843,17 @@ void snurra_dj_private::separate(const QStringList &paths) {
 		QObject::connect(separation, &snurra_separation::progress, q, [this](int percent) {
 			if (separate_progress) separate_progress->setValue(percent);
 		});
-		QObject::connect(separation, &snurra_separation::finished, q, [this] {
-			separating.removeFirst();
+		QObject::connect(separation, &snurra_separation::finished, q, [this](const QString &stems) {
+			const QString path = separating.takeFirst();
+			/* A deck playing it has its stems from its next block on, and
+			 * so has a pre-listen's mirror of that deck. */
+			for (dj_deck *place : decks) {
+				snurra_tile *tile = place->tile.data();
+				if (!tile || tile->state().sound_source() != path || !tile->state().player.empty()) continue;
+				tile->deck()->attach_stems(stems);
+				for (const auto &one : listeners)
+					if (one->tapped == tile && one->track < 0 && one->mirror) one->mirror->attach_stems(stems);
+			}
 			++separated;
 			separate_next();
 		});
@@ -3880,7 +3889,7 @@ void snurra_dj_private::separate_next() {
 		});
 	}
 	const QString path = separating.first();
-	separate_progress->setLabelText(QObject::tr("Separating %1 of %2: %3 -- on a deck with its stems from its next load")
+	separate_progress->setLabelText(QObject::tr("Separating %1 of %2: %3 -- a deck playing it has its stems when this is done")
 	                                        .arg(separated + 1)
 	                                        .arg(separated + separating.size())
 	                                        .arg(QFileInfo(path).fileName()));
@@ -4160,6 +4169,7 @@ bool snurra_dj::preview(const QString &path) {
 	snurra_deck::start_t start = snurra_tile::start_for(state, engine->rate());
 	start.playing = false;
 	start.stems.clear();
+	start.stems_room = false;
 	/* At the room's loudness, as a deck's level match would bring it. */
 	snurra_beat_grid grid;
 	const bool matched = snurra_cached_beats(path, -1, engine->rate(), grid);
@@ -4183,6 +4193,10 @@ bool snurra_dj::preview(const QString &path) {
 	};
 	(*begin)(0);
 	return true;
+}
+
+void snurra_dj::separate(const QStringList &paths) {
+	d->separate(paths);
 }
 
 QString snurra_dj::previewing() const {

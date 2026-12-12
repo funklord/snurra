@@ -2477,7 +2477,13 @@ snurra_deck::start_t snurra_tile::start_for(const snurra_tile_state &state, int 
 	start.playing = state.playing;
 	start.level = float(state.level) / 100;
 	start.audio_track = state.audio_track;
-	if (stems_on_decks) start.stems = stems_for(state);
+	if (stems_on_decks) {
+		start.stems = stems_for(state);
+		/* Room for those it may yet be given: a file of this computer's,
+		 * which can be separated while it plays (attach_stems). */
+		start.stems_room = start.stems.isEmpty() && state.audio_track < 0 && state.player.empty()
+		                   && QFileInfo(state.sound_source()).isFile();
+	}
 	start.end_frame = state.end_us > 0 ? snurra_us_to_frames(state.end_us, rate) : 0;
 	if (!state.player.empty()) {
 		const std::vector<snurra_tile_state> player = state.player;

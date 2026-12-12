@@ -128,11 +128,13 @@ and everything above it knows nothing of SFTP or fuzznet.
   `debian/copyright` says `License: UNDECIDED`, in the words beerssh's
   and hull's use.
 
-- **Demucs on this machine** (asked 2026-12-11, open): step 2 of stems
-  (sec 3e) is built and tested with a stand-in, and runs Demucs where it
-  is installed -- `pip install --user demucs`, about 2 GB with PyTorch,
-  separating a track in minutes on a processor. Whether to install it
-  here is the holder's; nothing else waits on it.
+- **Demucs on this machine** (asked 2026-12-11; installed 2026-12-12 on
+  the holder's word): in a venv, `~/.local/share/demucs` (no root for
+  pipx), linked as `~/.local/bin/demucs`; demucs 4.1.0 on **CPU** torch
+  2.7.1, 1 GB. Measured: 13 min 50 s for a 3 min 42 s track with the
+  machine loaded (about 2.3 s a second of sound idle). CUDA torch for
+  the RTX 3060 would be seconds a track, at about 3 GB more -- **open,
+  the holder's**: whether that disk is worth the wait saved.
 
 - **The README's pictures** (claude-guidelines, inbox 20261126T2151Z;
   harmonization.md, *Show it*): `make screenshots` writes
@@ -1315,8 +1317,13 @@ the file names its stems, lit while heard; learned by a controller as
 `stem_N` (a button turns it off and on, a knob is its level); a
 pre-listen follows the deck's. The library's right-click has "Separate
 into stems" for the chosen tracks, one after another with one progress;
-a deck has the stems from the track's next load. Memory: 786 KB a deck
-for the stems' blocks, only on a deck that has some. A window's lanes
+a deck playing the track has its stems when that one is done
+(`attach_stems`), from the next block its reader reads -- no load again,
+so its place, loop, cues and effects stay -- and so has a pre-listen's
+mirror of it. Each block says how many stems were read for it, so the
+half second read before they came plays as the mix. Memory: 786 KB a
+deck for the stems' blocks, on a deck that has some or plays a file of
+this computer's that could be separated. A window's lanes
 open none: there each stem is a lane already. Not yet: a stem's own
 effect (Serato's stem FX), and the decks' levels kept with the set.
 
