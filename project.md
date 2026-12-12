@@ -137,13 +137,13 @@ and everything above it knows nothing of SFTP or fuzznet.
   settled the drop instead: over a track it replaces, by the lower end a
   lane of its own, snapped to the beats -- built, sec 3b.
 
-- **Demucs on this machine** (asked 2026-12-11; installed 2026-12-12 on
-  the holder's word): in a venv, `~/.local/share/demucs` (no root for
-  pipx), linked as `~/.local/bin/demucs`; demucs 4.1.0 on **CPU** torch
-  2.7.1, 1 GB. Measured: 13 min 50 s for a 3 min 42 s track with the
-  machine loaded (about 2.3 s a second of sound idle). CUDA torch for
-  the RTX 3060 would be seconds a track, at about 3 GB more -- **open,
-  the holder's**: whether that disk is worth the wait saved.
+- ~~**Demucs on this machine**~~ (settled 2026-12-12, the holder: "yes
+  install the gfx card demucs"): in a venv, `~/.local/share/demucs` (no
+  root for pipx), linked as `~/.local/bin/demucs`; demucs 4.1.0 on CUDA
+  torch 2.7.1+cu126 for the RTX 3060, 5.3 GB (1.0 GB on the CPU build,
+  its first). The same 3 min 42 s track: 13 min 50 s on the CPU with the
+  machine loaded, 31.5 s on the GPU -- the stems the same four, as
+  snurra reads them.
 
 - **The README's pictures** (claude-guidelines, inbox 20261126T2151Z;
   harmonization.md, *Show it*): `make screenshots` writes
