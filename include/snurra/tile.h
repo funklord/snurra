@@ -82,6 +82,13 @@ public:
 	 * (snurra_deck's history): set by the deck view, whose decks are
 	 * scratched; 0, the default, for a window's, which are not. */
 	static void set_scratch_seconds(double seconds);
+	/* A deck made from then on opens its track's stems beside it, where
+	 * it has some -- a stem file played as its mix, or a plain track
+	 * separated before (separate.h) -- each with a level of its own:
+	 * set by the deck view; a window's lanes are stems already. */
+	static void set_stems_on_decks(bool on);
+	/* The file holding `state`'s stems, or empty. */
+	static QString stems_for(const snurra_tile_state &state);
 	/* An embedded tile's deck retired at `at_us` on the shared clock, not
 	 * when the tile goes: a deck handed over sounds on through its fade. */
 	void retire_deck_at(int64_t at_us);
@@ -352,6 +359,11 @@ public:
 	qint64 hot_loop_us(int index) const { return index >= 0 && index < HOT_CUES ? m_hot_loops[index] : 0; }
 	/* Their pads, a row of eight: a deck's (the deck view sets them). */
 	void set_hot_cue_pads(bool shown);
+	/* Its deck's stems (project.md sec 3e; deck.h), a button each, lit
+	 * while heard: shown once the deck has some. A level 0 to 1. */
+	int stem_count() const;
+	float stem_level(int stem) const;
+	void set_stem_level(int stem, float level);
 	/* The colour its deck is known by (deck_waves.h), its waveform's in
 	 * the plain look (wave_style.h): to come in it, played dimmed. An
 	 * invalid one, a window's tile: the palette's own two. */
@@ -629,6 +641,11 @@ private:
 	bool m_marked_played = false;
 	void notice_played();
 	QPointer<QWidget> m_pads;
+	QPointer<QWidget> m_stems;   /* the stems' row */
+	QToolButton *m_stem[4] = {};
+	int m_stems_known = 0;
+	const void *m_stems_deck = nullptr;   /* the deck they were shown for */
+	void show_stems();
 	/* The rows (lend_row), each with the layout it is at home in and its
 	 * stretch there, and the widgets in order, for a row given back. */
 	struct row_t {

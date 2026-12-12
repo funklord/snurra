@@ -96,6 +96,9 @@
           <widget class="QWidget" name="pads" native="true"/>
          </item>
          <item>
+          <widget class="QWidget" name="stems" native="true"/>
+         </item>
+         <item>
           <widget class="QWidget" name="jump" native="true"/>
          </item>
          <item>

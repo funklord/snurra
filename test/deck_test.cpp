@@ -165,6 +165,7 @@ private slots:
 	void a_held_roll_is_slid_to_another_length();
 	void a_scenes_last_knob_is_its_noise_and_its_room();
 	void a_filter_stands_where_its_knob_says();
+	void a_stem_turned_off_leaves_the_track_without_it();
 	void a_waveform_closed_while_reading_stops_at_once();
 	void a_waveform_from_bytes_fills_as_far_as_they_are_here();
 
@@ -1969,6 +1970,84 @@ void deck_test::a_held_roll_is_slid_to_another_length() {
 
 /* A standing filter at its middle, some 632 Hz: far under it, at it and
  * far over it, with the peak a half and whole. */
+/*
+ * A deck's stems (project.md sec 3e): a stem file played as its mix, its
+ * stems read beside it. Mix = a 440 Hz tone + a 1 kHz one; stem 1 the
+ * first, stem 2 the second, 3 and 4 silent. All on, the mix as it is; stem
+ * 1 off, the 440 gone -- taken from what plays now, not half a second of
+ * read-ahead later -- and the 1 kHz as loud as before; on again, back.
+ */
+void deck_test::a_stem_turned_off_leaves_the_track_without_it() {
+	if (!m_ffmpeg) QSKIP("no ffmpeg");
+	const QString path = m_dir.filePath(QStringLiteral("two.stem.mka"));
+	const QString a = QStringLiteral("0.3*sin(2*PI*440*t)"), b = QStringLiteral("0.3*sin(2*PI*1000*t)");
+	QStringList args{ "-nostdin", "-hide_banner", "-loglevel", "error", "-y" };
+	for (const QString &one : { a + QLatin1Char('+') + b, a, b, QStringLiteral("0"), QStringLiteral("0") })
+		args << "-f" << "lavfi" << "-i" << QStringLiteral("aevalsrc=%1|%1:s=48000:d=4").arg(one);
+	for (int k = 0; k < 5; ++k) args << "-map" << QString::number(k);
+	const QStringList names{ "drums", "bass", "other", "vocals" };
+	for (int k = 0; k < 4; ++k) args << QStringLiteral("-metadata:s:a:%1").arg(k + 1) << QStringLiteral("title=") + names[k];
+	args << "-c:a" << "flac" << path;
+	QProcess encode;
+	encode.start(QStandardPaths::findExecutable(QStringLiteral("ffmpeg")), args);
+	QVERIFY(encode.waitForFinished(30000) && encode.exitCode() == 0);
+	QCOMPARE(snurra_stem_names(path), names);
+
+	snurra_deck::start_t start;
+	start.source = path;
+	start.stems = path;
+	start.rate = RATE;
+	start.playing = true;
+	snurra_deck deck(start);
+	QTRY_COMPARE_WITH_TIMEOUT(deck.stem_count(), 4, 5000);
+	int64_t present = snurra_clock_us();
+	/* The left channel of the next tenth of a second played, as much of
+	 * each tone as is in it. */
+	auto tones = [&](double &low, double &high) {
+		std::vector<float> left;
+		play(deck, present, 400, [&](const std::vector<rendered_t> &blocks) {
+			for (size_t i = 0; i < blocks.back().samples.size(); i += 2)
+				if (blocks.back().advanced) left.push_back(blocks.back().samples[i]);
+			return left.size() >= 4800;
+		});
+		auto goertzel = [&](double hz) {
+			const double w = 2 * M_PI * hz / RATE, c = 2 * std::cos(w);
+			double s1 = 0, s2 = 0;
+			for (size_t i = 0; i < 4800 && i < left.size(); ++i) {
+				const double s0 = left[i] + c * s1 - s2;
+				s2 = s1;
+				s1 = s0;
+			}
+			return 2 * std::sqrt(std::max(0.0, s1 * s1 + s2 * s2 - c * s1 * s2)) / 4800;
+		};
+		low = goertzel(440);
+		high = goertzel(1000);
+	};
+	double low = 0, high = 0;
+	tones(low, high);   /* past the start's rise */
+	tones(low, high);
+	QVERIFY2(low > 0.25 && high > 0.25, qPrintable(QStringLiteral("all on: %1 %2").arg(low).arg(high)));
+	const double was = high;
+	deck.set_stem_level(0, 0);
+	QCOMPARE(deck.stem_level(0), 0.0f);
+	/* The 10 ms move, then a tenth of a second without it. */
+	play(deck, present, 2, [](const std::vector<rendered_t> &) { return false; });
+	tones(low, high);
+	QVERIFY2(low < 0.01, qPrintable(QStringLiteral("440 Hz left at %1").arg(low)));
+	QVERIFY2(std::abs(high - was) < 0.02, qPrintable(QStringLiteral("1 kHz at %1, was %2").arg(high).arg(was)));
+	deck.set_stem_level(0, 1);
+	play(deck, present, 2, [](const std::vector<rendered_t> &) { return false; });
+	tones(low, high);
+	QVERIFY2(low > 0.25, qPrintable(QStringLiteral("440 Hz back at only %1").arg(low)));
+
+	/* No stems asked: none read. */
+	snurra_deck::start_t plain = start;
+	plain.stems.clear();
+	snurra_deck without(plain);
+	QTRY_VERIFY_WITH_TIMEOUT(without.opened(), 5000);
+	QCOMPARE(without.stem_count(), 0);
+}
+
 void deck_test::a_filter_stands_where_its_knob_says() {
 	constexpr int R = 48000, PIECE = 480;
 	auto heard = [](snurra_fx::kind_t kind, double hz, float peak) {

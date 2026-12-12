@@ -1287,9 +1287,26 @@ tracks; Matroska takes any codec copied packet for packet. Rejected:
 four loose FLAC files as four tiles (nothing ties them into one track
 for a deck, the beats cache or a handover); NI's format with an AAC mix
 (a re-encode, and its manifest written by hand). Without Demucs the menu
-entry says "(needs Demucs)" and is greyed. Not yet: the DJ decks' own
-stems (a deck playing the four with a level each, as Serato's and
-rekordbox's do), and a separation started from the library.
+entry says "(needs Demucs)" and is greyed.
+
+**Stems on a deck, 2026-12-12** -- Serato's Stems, rekordbox's and
+djay's Neural Mix, now standard. A deck in the deck view whose track has
+stems -- a stem file played as its mix, or a plain track separated
+before -- opens them beside its source (`start_t::stems`), a reader each
+on its own sound track, read in step with the source into the same
+block. What is heard is **mix + (level - 1) x stem** for each: at every
+level 1 the source exactly, not four decoded stems summed, which Demucs
+only approximates; and a stem turned down is taken from the frame
+played now, over 10 ms, not from what was read half a second ahead
+(BLOCKS x BLOCK_FRAMES). A row of buttons under the hot cues, named as
+the file names its stems, lit while heard; learned by a controller as
+`stem_N` (a button turns it off and on, a knob is its level); a
+pre-listen follows the deck's. The library's right-click has "Separate
+into stems" for the chosen tracks, one after another with one progress;
+a deck has the stems from the track's next load. Memory: 786 KB a deck
+for the stems' blocks, only on a deck that has some. A window's lanes
+open none: there each stem is a lane already. Not yet: a stem's own
+effect (Serato's stem FX), and the decks' levels kept with the set.
 
 **Two layouts** (the holder, 2026-11-12). The holder dislikes windows
 that are not rectangles, but the stack needs them, and some systems

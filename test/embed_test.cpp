@@ -56,6 +56,7 @@
 #include "snurra/clock.h"
 #include "snurra/engine.h"
 #include "snurra/embed.h"
+#include "snurra/separate.h"
 #include "snurra/deck_waves.h"
 #include "snurra/wave_style.h"
 #include "snurra/fx.h"
@@ -174,6 +175,7 @@ private slots:
 	void a_filter_is_turned_on_the_strip_or_a_controller();
 	void hot_cues_are_set_gone_to_and_kept();
 	void a_hot_cue_set_in_a_loop_saves_the_loop();
+	void a_deck_shows_its_tracks_stems_and_a_controller_turns_one_off();
 	void the_master_shapes_all_that_goes_out();
 	void the_master_section_opens_and_closes();
 	void the_players_master_opens_from_its_bar();
@@ -8024,6 +8026,106 @@ void embed_test::a_drum_pad_samples_the_last_beat_a_deck_played() {
  * A way moved touches the pad there, the effect on, and lets go a moment
  * after the last move; with the touch held it stays until let go.
  */
+/*
+ * A deck's stems (project.md sec 3e): a track separated before -- its
+ * stems kept in the cache, separate.h -- loaded on a deck opens them
+ * beside it, a button each named as the file names them; a button and a
+ * learned controller pad turn one off and on, the deck following, and a
+ * track with none shows no row.
+ */
+void embed_test::a_deck_shows_its_tracks_stems_and_a_controller_turns_one_off() {
+	const QString ffmpeg = QStandardPaths::findExecutable(QStringLiteral("ffmpeg"));
+	if (ffmpeg.isEmpty()) QSKIP("no ffmpeg");
+	QTemporaryDir dir;
+	QVERIFY(dir.isValid());
+	auto encode = [&](const QStringList &args) {
+		QProcess one;
+		one.start(ffmpeg, QStringList{ "-nostdin", "-hide_banner", "-loglevel", "error", "-y" } + args);
+		return one.waitForFinished(30000) && one.exitCode() == 0;
+	};
+	const QString plain = dir.filePath(QStringLiteral("plain.flac"));
+	QVERIFY(encode({ "-f", "lavfi", "-i", "sine=f=440:d=3", "-c:a", "flac", plain }));
+	/* Kept where a separation of it would be. */
+	const QString kept = snurra_separation::kept_file(plain);
+	QVERIFY(QDir().mkpath(QFileInfo(kept).path()));
+	QStringList args{ "-i", plain };
+	for (int k = 0; k < 4; ++k) args << "-f" << "lavfi" << "-i" << "sine=f=440:d=3";
+	for (int k = 0; k < 5; ++k) args << "-map" << QString::number(k);
+	const QStringList names{ "drums", "bass", "other", "vocals" };
+	for (int k = 0; k < 4; ++k) args << QStringLiteral("-metadata:s:a:%1").arg(k + 1) << QStringLiteral("title=") + names[k];
+	args << "-c:a" << "flac" << "-f" << "matroska" << kept;
+	QVERIFY(encode(args));
+	QCOMPARE(snurra_separation::kept(plain), kept);
+
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("controllers"));
+	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("controllers")); });
+	{
+		snurra_bindings bindings;
+		bindings.bind(QStringLiteral("pads/ch1/note70"), QStringLiteral("ch_1_stem_2"), snurra_control_kind::button);
+		bindings.save();
+	}
+	snurra_dj dj;
+	dj.resize(1400, 900);
+	dj.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&dj));
+	snurra_media media;
+	media.path = plain;
+	QVERIFY(dj.load(0, media));
+	QVERIFY(dj.take_controllers());
+	snurra_controller *controller = dj.findChild<snurra_controller *>();
+	QVERIFY(controller);
+	snurra_tile *tile = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChild<snurra_tile *>();
+	QVERIFY(tile);
+	QTRY_COMPARE_WITH_TIMEOUT(tile->deck()->stem_count(), 4, 5000);
+	QWidget *row = tile->findChild<QWidget *>(QStringLiteral("snurra-stems"));
+	QVERIFY(row);
+	QTRY_VERIFY_WITH_TIMEOUT(row->isVisible(), 2000);
+	const QStringList shown{ "Drums", "Bass", "Other", "Vocals" };
+	for (int k = 0; k < 4; ++k) {
+		QToolButton *one = row->findChild<QToolButton *>(QStringLiteral("snurra-stem-%1").arg(k + 1));
+		QVERIFY(one && one->isVisible() && one->isChecked());
+		QCOMPARE(one->text(), shown[k]);
+		QCOMPARE(one->property("snurra_control").toString(), QStringLiteral("ch_1_stem_%1").arg(k + 1));
+	}
+	QToolButton *drums = row->findChild<QToolButton *>(QStringLiteral("snurra-stem-1"));
+	drums->click();
+	QCOMPARE(tile->deck()->stem_level(0), 0.0f);
+	drums->click();
+	QCOMPARE(tile->deck()->stem_level(0), 1.0f);
+
+	QToolButton *bass = row->findChild<QToolButton *>(QStringLiteral("snurra-stem-2"));
+	auto press = [&] {
+		for (auto kind : { snurra_midi_event::note_on, snurra_midi_event::note_off }) {
+			snurra_midi_event made;
+			made.port = QStringLiteral("pads");
+			made.kind = kind;
+			made.number = 70;
+			made.value = kind == snurra_midi_event::note_on ? 127 : 0;
+			made.at_us = snurra_clock_us();
+			controller->take(made);
+		}
+	};
+	press();
+	QTRY_COMPARE_WITH_TIMEOUT(tile->deck()->stem_level(1), 0.0f, 2000);
+	QVERIFY(!bass->isChecked());
+	press();
+	QTRY_COMPARE_WITH_TIMEOUT(tile->deck()->stem_level(1), 1.0f, 2000);
+	QVERIFY(bass->isChecked());
+
+	/* A track with none: no row. */
+	snurra_media other;
+	other.path = QStringLiteral("tone:440");
+	QVERIFY(dj.load(0, other));
+	QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);   /* the last tile */
+	snurra_tile *now = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChild<snurra_tile *>();
+	QVERIFY(now && now->state().source == QLatin1String("tone:440"));
+	QTRY_VERIFY_WITH_TIMEOUT(now->deck()->opened(), 5000);
+	QTest::qWait(100);
+	QCOMPARE(now->deck()->stem_count(), 0);
+	QWidget *none = now->findChild<QWidget *>(QStringLiteral("snurra-stems"));
+	QVERIFY(none && !none->isVisible());
+}
+
 void embed_test::a_controller_plays_the_touch_pad_across_up_and_by_its_touch() {
 	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("controllers"));
 	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("controllers")); });

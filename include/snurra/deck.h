@@ -102,6 +102,11 @@ public:
 		int64_t lead_us = 0;           /* how far ahead the first block is needed */
 		int64_t end_frame = 0;         /* where it ends, before its source does; 0 with it */
 		int audio_track = -1;          /* the sound track to open on; -1 the file's choice */
+		/* A file whose sound tracks after the first are this deck's stems
+		 * (project.md sec 3e: a stem file, or a plain track's separated,
+		 * separate.h), read beside the source in step with it, so each
+		 * has a level of its own (set_stem_level); empty for none. */
+		QString stems;
 		/* Seconds of what was played kept to read back -- a scratch's way
 		 * backwards (project.md sec 3f, c3) -- 0 for none: a deck that is
 		 * never scratched pays nothing. Fixed when the deck is made, so
@@ -367,6 +372,19 @@ public:
 	int audio_track() const { return m_audio_track.load(std::memory_order_acquire); }
 	void choose_audio_track(int track) { m_audio_wanted.store(track, std::memory_order_release); }
 
+	/* ---- stems (project.md sec 3e: Serato's and rekordbox's) ---- */
+	static constexpr int STEMS = 4;
+	/* How many stems it has, once opened: 0 for none. */
+	int stem_count() const { return m_stem_count.load(std::memory_order_acquire); }
+	/* 0 to 1, 1 as it was made. What is heard is the source less each
+	 * stem's share turned down -- mix + (level - 1) stem -- so at every
+	 * level 1 it is the source exactly, and a stem turned down goes from
+	 * what is played now, not from what is read ahead; over 10 ms. */
+	void set_stem_level(int stem, float level) {
+		if (stem >= 0 && stem < STEMS) m_stem_level[stem].store(std::clamp(level, 0.0f, 1.0f), std::memory_order_relaxed);
+	}
+	float stem_level(int stem) const { return stem >= 0 && stem < STEMS ? m_stem_level[stem].load(std::memory_order_relaxed) : 1; }
+
 	/* A failed deck's stand-in silence made `frames` long -- a picture's
 	 * length, for a file with no sound, so it ends with its picture. */
 	void set_stand_in_length(int64_t frames) { m_stand_in_length.store(frames, std::memory_order_release); }
@@ -392,6 +410,9 @@ private:
 		int64_t start = 0;
 		int frames = 0;
 		float data[2 * BLOCK_FRAMES];
+		/* The stems' frames beside data's, STEMS of 2 * BLOCK_FRAMES, in
+		 * m_stem_frames; null on a deck with none, which pays nothing. */
+		float *stems = nullptr;
 	};
 
 	struct fade_t {
@@ -417,6 +438,12 @@ private:
 
 	const int m_rate;
 	std::unique_ptr<snurra_source> m_source;
+	std::vector<std::unique_ptr<snurra_source>> m_stem_sources;   /* the reader's */
+	std::unique_ptr<float[]> m_stem_frames;
+	void read_stems(block *into);
+	std::atomic<int> m_stem_count{ 0 };
+	std::atomic<float> m_stem_level[STEMS] = { 1, 1, 1, 1 };
+	float m_stem_now[STEMS] = { 1, 1, 1, 1 };   /* the callback's, moving to the level */
 	std::unique_ptr<block[]> m_blocks;
 	snurra_spsc<block *, BLOCKS + 1> m_filled;   /* reader -> callback */
 	snurra_spsc<block *, BLOCKS + 1> m_free;     /* callback -> reader */

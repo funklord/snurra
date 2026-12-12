@@ -16,6 +16,11 @@ snurra_deck::snurra_deck(const start_t &start)
 	      ++m_position;
 	      return true;
       }) {
+	/* Room for stems only where there may be some: 786 KB a deck. */
+	if (!start.stems.isEmpty()) {
+		m_stem_frames.reset(new float[size_t(BLOCKS) * STEMS * 2 * BLOCK_FRAMES]());
+		for (int i = 0; i < BLOCKS; ++i) m_blocks[i].stems = m_stem_frames.get() + size_t(i) * STEMS * 2 * BLOCK_FRAMES;
+	}
 	for (int i = 0; i < BLOCKS; ++i) m_free.push(&m_blocks[i]);
 	m_eq.make(m_rate, snurra_eq::THREE);
 	set_end(start.end_frame);
@@ -52,8 +57,9 @@ snurra_deck::snurra_deck(const start_t &start)
 	const int64_t fallback = start.fallback_length;
 	std::shared_ptr<snurra_bytes> bytes = start.bytes;
 	const int track = start.audio_track;
+	const QString stems = start.stems;
 	auto open = start.open;
-	m_reader = std::thread([this, name, fallback, bytes, track, open] {
+	m_reader = std::thread([this, name, fallback, bytes, track, open, stems] {
 		/* A wait for bytes is given up for a seek elsewhere or a close. */
 		auto interrupted = [this] {
 			return m_stop.load(std::memory_order_relaxed)
@@ -78,6 +84,20 @@ snurra_deck::snurra_deck(const start_t &start)
 			m_audio_tracks = m_source->audio_tracks();
 		}
 		m_audio_track.store(m_source->audio_track(), std::memory_order_release);
+		/* Each stem a reader of its own on its own sound track, the mix
+		 * the first; as many as open, up to STEMS. */
+		if (m_stem_frames && !m_source->stand_in()) {
+			const int named = int(std::min<qsizetype>(snurra_stem_names(stems).size(), STEMS));
+			for (int k = 0; k < named && !m_stop.load(); ++k) {
+				std::unique_ptr<snurra_source> stem = snurra_open_source(stems, m_rate, fallback, interrupted);
+				if (!stem || stem->stand_in()) break;
+				stem->choose_audio_track(k + 1);
+				if (stem->audio_track() != k + 1) break;
+				stem->seek(m_source->position());
+				m_stem_sources.push_back(std::move(stem));
+			}
+			m_stem_count.store(int(m_stem_sources.size()), std::memory_order_release);
+		}
 		read_loop();
 	});
 }
@@ -305,6 +325,7 @@ void snurra_deck::read_loop() {
 			if (wanted >= 0 && wanted != m_audio_track.load(std::memory_order_relaxed) && m_source->choose_audio_track(wanted))
 				m_audio_track.store(m_source->audio_track(), std::memory_order_release);
 			m_source->seek(m_seek_target.load(std::memory_order_relaxed));
+			for (auto &stem : m_stem_sources) stem->seek(m_source->position());
 			ended = false;
 		}
 		if (ended) {
@@ -320,6 +341,7 @@ void snurra_deck::read_loop() {
 		spare->start = m_source->position();
 		spare->frames = m_source->read(spare->data, BLOCK_FRAMES);
 		if (spare->frames > 0) {
+			if (!m_stem_sources.empty()) read_stems(spare);
 			gave_any = true;
 			m_filled.push(spare);
 			spare = nullptr;
@@ -331,6 +353,24 @@ void snurra_deck::read_loop() {
 			/* Not here yet: a source still arriving. */
 			std::this_thread::sleep_for(std::chrono::milliseconds(5));
 		}
+	}
+}
+
+/* The stems' frames for the block just read, from the same frame: a stem
+ * somewhere else -- the source's read began past where it was asked --
+ * is moved there first; one short is silent for the rest. */
+void snurra_deck::read_stems(block *into) {
+	for (size_t k = 0; k < m_stem_sources.size(); ++k) {
+		snurra_source &stem = *m_stem_sources[k];
+		float *to = into->stems + k * 2 * BLOCK_FRAMES;
+		if (stem.position() != into->start) stem.seek(into->start);
+		int got = 0;
+		while (got < into->frames) {
+			const int more = stem.read(to + 2 * got, into->frames - got);
+			if (more <= 0) break;
+			got += more;
+		}
+		std::fill(to + 2 * got, to + 2 * into->frames, 0.0f);
 	}
 }
 
@@ -466,6 +506,21 @@ bool snurra_deck::next_frame(float &left, float &right) {
 		} else {
 			left = m_current->data[2 * m_offset];
 			right = m_current->data[2 * m_offset + 1];
+			if (m_current->stems) {
+				/* mix + (level - 1) stem: the source itself at every
+				 * level 1. Each level moves over 10 ms, frame by frame. */
+				const int count = m_stem_count.load(std::memory_order_relaxed);
+				const float step = 100.0f / float(m_rate);
+				for (int k = 0; k < count; ++k) {
+					const float want = m_stem_level[k].load(std::memory_order_relaxed);
+					float &now = m_stem_now[k];
+					if (now != want) now = now < want ? std::min(want, now + step) : std::max(want, now - step);
+					if (now == 1.0f) continue;
+					const float *stem = m_current->stems + size_t(k) * 2 * BLOCK_FRAMES + 2 * m_offset;
+					left += (now - 1.0f) * stem[0];
+					right += (now - 1.0f) * stem[1];
+				}
+			}
 			++m_offset;
 			if (!m_history.empty()) keep(here, left, right);
 		}

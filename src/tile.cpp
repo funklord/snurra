@@ -49,6 +49,7 @@
 
 #include "snurra/beats.h"
 #include "snurra/deck.h"
+#include "snurra/separate.h"
 #include "snurra/timeline.h"
 #include "snurra/engine.h"
 #include "snurra/peaks.h"
@@ -1565,6 +1566,31 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 	strip->addWidget(m_pads);
 	m_rows.push_back({ QStringLiteral("pads"), m_pads, strip, 0 });
 	m_order.push_back(m_pads);
+	/* A deck's stems (sec 3e), as Serato's and rekordbox's: a button
+	 * each, lit while it is heard; shown once the deck has opened some. */
+	m_stems = new QWidget(m_controls);
+	m_stems->setObjectName(QStringLiteral("snurra-stems"));
+	QHBoxLayout *stem_row = new QHBoxLayout(m_stems);
+	stem_row->setContentsMargins(0, 0, 0, 0);
+	stem_row->setSpacing(1);
+	for (int k = 0; k < snurra_deck::STEMS; ++k) {
+		QToolButton *one = new QToolButton(m_stems);
+		one->setObjectName(QStringLiteral("snurra-stem-%1").arg(k + 1));
+		one->setAccessibleName(tr("Stem %1").arg(k + 1));
+		one->setCheckable(true);
+		one->setChecked(true);
+		one->setMinimumWidth(1);
+		one->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+		connect(one, &QToolButton::toggled, this, [this, k](bool on) {
+			if (m_deck) m_deck->set_stem_level(k, on ? 1 : 0);
+		});
+		stem_row->addWidget(one);
+		m_stem[k] = one;
+	}
+	m_stems->hide();
+	strip->addWidget(m_stems);
+	m_rows.push_back({ QStringLiteral("stems"), m_stems, strip, 0 });
+	m_order.push_back(m_stems);
 	/* The controls everywhere are snurra's own (controls.h). */
 	snurra_fader *level = new snurra_fader(Qt::Horizontal, m_controls);
 	level->set_compact(true);
@@ -2416,10 +2442,22 @@ snurra_tile::~snurra_tile() {
 
 namespace {
 double scratch_seconds = 0;
+bool stems_on_decks = false;
 }
 
 void snurra_tile::set_scratch_seconds(double seconds) {
 	scratch_seconds = std::max(0.0, seconds);
+}
+
+void snurra_tile::set_stems_on_decks(bool on) {
+	stems_on_decks = on;
+}
+
+QString snurra_tile::stems_for(const snurra_tile_state &state) {
+	if (state.audio_track >= 0 || !state.player.empty()) return {};
+	const QString source = state.sound_source();
+	if (!snurra_stem_names(source).isEmpty()) return source;
+	return QFileInfo(source).isFile() ? snurra_separation::kept(source) : QString();
 }
 
 snurra_deck::start_t snurra_tile::start_for(const snurra_tile_state &state, int rate) {
@@ -2433,6 +2471,7 @@ snurra_deck::start_t snurra_tile::start_for(const snurra_tile_state &state, int 
 	start.playing = state.playing;
 	start.level = float(state.level) / 100;
 	start.audio_track = state.audio_track;
+	if (stems_on_decks) start.stems = stems_for(state);
 	start.end_frame = state.end_us > 0 ? snurra_us_to_frames(state.end_us, rate) : 0;
 	if (!state.player.empty()) {
 		const std::vector<snurra_tile_state> player = state.player;
@@ -2749,6 +2788,41 @@ void snurra_tile::set_hot_cue_pads(bool shown) {
 	if (m_pads) m_pads->setVisible(shown);
 }
 
+int snurra_tile::stem_count() const {
+	return m_deck ? m_deck->stem_count() : 0;
+}
+
+float snurra_tile::stem_level(int stem) const {
+	return m_deck ? m_deck->stem_level(stem) : 1;
+}
+
+void snurra_tile::set_stem_level(int stem, float level) {
+	if (!m_deck || stem < 0 || stem >= snurra_deck::STEMS) return;
+	m_deck->set_stem_level(stem, level);
+	const QSignalBlocker quiet(m_stem[stem]);
+	m_stem[stem]->setChecked(m_deck->stem_level(stem) > 0);
+}
+
+/* The row as the deck has it: its stems named as their file names them,
+ * each lit as its level is -- a new deck's every one. */
+void snurra_tile::show_stems() {
+	const int count = m_deck ? m_deck->stem_count() : 0;
+	if (count == m_stems_known && m_deck == m_stems_deck) return;
+	m_stems_known = count;
+	m_stems_deck = m_deck;
+	const QStringList names = count ? snurra_stem_names(stems_for(m_state)) : QStringList();
+	for (int k = 0; k < snurra_deck::STEMS; ++k) {
+		QString name = names.value(k, tr("Stem %1").arg(k + 1));
+		if (!name.isEmpty()) name[0] = name[0].toUpper();
+		const QSignalBlocker quiet(m_stem[k]);
+		m_stem[k]->setText(name);
+		m_stem[k]->setToolTip(tr("%1: heard while lit; off, the track plays without it").arg(name));
+		m_stem[k]->setChecked(m_deck && m_deck->stem_level(k) > 0);
+		m_stem[k]->setVisible(k < count);
+	}
+	m_stems->setVisible(count > 0);
+}
+
 void snurra_tile::leading_beat(const QList<snurra_tile *> &tiles, int64_t &at_us, double &seconds) {
 	at_us = 0;
 	seconds = 0;
@@ -2773,7 +2847,7 @@ void snurra_tile::leading_beat(const QList<snurra_tile *> &tiles, int64_t &at_us
 
 QStringList snurra_tile::row_names() {
 	return { QStringLiteral("bar"),   QStringLiteral("waveform"), QStringLiteral("jump"),
-		 QStringLiteral("position"), QStringLiteral("pads"), QStringLiteral("level"),
+		 QStringLiteral("position"), QStringLiteral("pads"), QStringLiteral("stems"), QStringLiteral("level"),
 		 QStringLiteral("speed"), QStringLiteral("keys"), QStringLiteral("eq") };
 }
 
@@ -3801,6 +3875,7 @@ void snurra_tile::notice_played() {
 
 void snurra_tile::tick() {
 	follow_player_beat();
+	if (m_stems) show_stems();
 	notice_played();
 	if (m_heard && m_heard->isVisible()) m_heard->setValue(int(std::lround(100 * std::min(1.0f, m_deck->heard_gain()))));
 	/* Off a mixer, the meter behind the EQ line (mixer.h, snurra_vu), at

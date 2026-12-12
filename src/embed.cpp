@@ -7,6 +7,7 @@
 #include <QLocalSocket>
 #include <QProcess>
 #include <QMessageBox>
+#include <QProgressDialog>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QPushButton>
@@ -54,6 +55,7 @@
 #include "snurra/recording.h"
 #include "snurra/render.h"
 #include "snurra/ride.h"
+#include "snurra/separate.h"
 #include "snurra/layout.h"
 #include "snurra/deck.h"
 #include "snurra/engine.h"
@@ -926,6 +928,14 @@ public:
 	snurra_record_button *record = nullptr;
 	snurra_library *browser = nullptr;
 	double position = 0;
+	/* Tracks being separated into stems from the library (sec 3e), one
+	 * after another; the first is the one Demucs has. */
+	snurra_separation *separation = nullptr;
+	QStringList separating;
+	int separated = 0;   /* of this round, done */
+	QPointer<QProgressDialog> separate_progress;
+	void separate(const QStringList &paths);
+	void separate_next();
 
 	/*
 	 * The curve, a DJ mixer's switch (a DJM's three): smooth, equal power
@@ -2495,6 +2505,7 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 	/* Decks are scratched: six seconds of each kept to scratch back
 	 * through (some 2.3 MB a deck at 48 kHz). */
 	snurra_tile::set_scratch_seconds(6);
+	snurra_tile::set_stems_on_decks(true);
 	/* The view's parts, each a slot a layout puts in its place (layout.h;
 	 * sec 3f, step 6): the set, the waveforms, the decks with their
 	 * mixer, the crossfader, the buttons, the browser. */
@@ -2834,6 +2845,17 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 		QAction *add = menu.addAction(mixing() && d->score->match ? tr("Add to Auto DJ") : tr("Auto DJ these"));
 		add->setObjectName(QStringLiteral("snurra-add-to-auto-dj"));
 		connect(add, &QAction::triggered, this, [this, paths] { add_to_mix(paths); });
+		/* Stems for the decks (sec 3e): those not separated yet. */
+		QStringList plain;
+		for (const QString &path : paths)
+			if (snurra_stem_names(path).isEmpty() && snurra_separation::kept(path).isEmpty() && !d->separating.contains(path))
+				plain << path;
+		if (plain.isEmpty()) return;
+		const bool can = !snurra_separation::program().isEmpty();
+		QAction *split = menu.addAction(can ? tr("Separate into stems") : tr("Separate into stems (needs Demucs)"));
+		split->setObjectName(QStringLiteral("snurra-separate"));
+		split->setEnabled(can);
+		connect(split, &QAction::triggered, this, [this, plain] { d->separate(plain); });
 	};
 	d->automatic->setCheckable(true);
 	/* How it goes through the list, kept as the person's choice; neither
@@ -3249,6 +3271,10 @@ void snurra_dj_private::name_controls(int deck) {
 	for (QToolButton *pad : decks[deck]->findChildren<QToolButton *>())
 		if (pad->accessibleName().startsWith(QLatin1String("Hot cue ")))
 			control_widget(pad, slot + QStringLiteral("hotcue_") + pad->accessibleName().section(QLatin1Char(' '), 2));
+	/* Its stems' buttons (sec 3e), learned as a controller's stem pads. */
+	for (QToolButton *stem : decks[deck]->findChildren<QToolButton *>())
+		if (stem->accessibleName().startsWith(QLatin1String("Stem ")))
+			control_widget(stem, slot + QStringLiteral("stem_") + stem->accessibleName().section(QLatin1Char(' '), 1));
 	/* Its strip on the mixer, learned there as a DJ mixer's knobs. */
 	if (mixer && deck < mixer->deck_count()) {
 		const snurra_mixer::strip &strip = mixer->strip_of(deck);
@@ -3345,6 +3371,8 @@ double snurra_dj_private::light_value(const QString &control) const {
 	if (what == QLatin1String("loop")) return tile->looping() ? 1 : 0;
 	if (what.startsWith(QLatin1String("loop_size_"))) return tile->looping() && tile->loop_size() == what.mid(10).toInt() ? 1 : 0;
 	if (what.endsWith(QLatin1String("_kill"))) return tile->state().eq.part_db(eq_part(what)) <= SNURRA_EQ_KILL ? 1 : 0;
+	/* A stem's pad lit while it is heard. */
+	if (what.startsWith(QLatin1String("stem_"))) return tile->stem_level(what.mid(5).toInt() - 1) > 0 ? 1 : 0;
 	/* A pad lit while its hot cue is set. */
 	if (what.startsWith(QLatin1String("hotcue_")) && !what.endsWith(QLatin1String("_clear")))
 		return tile->hot_cue_us(what.section(QLatin1Char('_'), 1, 1).toInt() - 1) >= 0 ? 1 : 0;
@@ -3476,6 +3504,18 @@ void snurra_dj_private::apply(const QString &control, snurra_control_kind kind, 
 		else if (what == QLatin1String("slip")) tile->set_slip(!tile->slip());
 		else if (what == QLatin1String("cue")) tile->cue();
 		else emit tile->sync_requested(tile);
+		return;
+	}
+	/* A stem: a button turns it off or back on, a knob is its level. */
+	if (what.startsWith(QLatin1String("stem_"))) {
+		const int index = what.mid(5).toInt() - 1;
+		if (kind == snurra_control_kind::button) {
+			if (!off) tile->set_stem_level(index, tile->stem_level(index) > 0 ? 0 : 1);
+		} else if (relative) {
+			tile->set_stem_level(index, tile->stem_level(index) + float(step) / 32);
+		} else {
+			tile->set_stem_level(index, float(at));
+		}
 		return;
 	}
 	if (what.startsWith(QLatin1String("hotcue_"))) {
@@ -3713,6 +3753,70 @@ void snurra_dj_private::jog_dialog() {
 }
 
 /*
+ * The library's "Separate into stems": each track through Demucs in
+ * turn, kept, and a deck it is loaded on from then on has its stems
+ * (snurra_tile::stems_for). One progress for the round, Stop ending it.
+ */
+void snurra_dj_private::separate(const QStringList &paths) {
+	const bool idle = separating.isEmpty();
+	for (const QString &path : paths)
+		if (!separating.contains(path)) separating << path;
+	if (!separation) {
+		separation = new snurra_separation(q);
+		QObject::connect(separation, &snurra_separation::progress, q, [this](int percent) {
+			if (separate_progress) separate_progress->setValue(percent);
+		});
+		QObject::connect(separation, &snurra_separation::finished, q, [this] {
+			separating.removeFirst();
+			++separated;
+			separate_next();
+		});
+		QObject::connect(separation, &snurra_separation::failed, q, [this](const QString &why) {
+			const QString which = QFileInfo(separating.takeFirst()).fileName();
+			if (separate_progress) separate_progress->deleteLater();
+			separating.clear();
+			QMessageBox::warning(q, QObject::tr("Separate into stems"), QStringLiteral("%1: %2").arg(which, why));
+		});
+	}
+	if (idle) {
+		separated = 0;
+		separate_next();
+	}
+}
+
+void snurra_dj_private::separate_next() {
+	if (separating.isEmpty()) {
+		if (separate_progress) separate_progress->deleteLater();
+		return;
+	}
+	if (!separate_progress) {
+		separate_progress = new QProgressDialog(QString(), QObject::tr("Stop"), 0, 100, q);
+		separate_progress->setObjectName(QStringLiteral("snurra-separate-progress"));
+		separate_progress->setWindowTitle(QObject::tr("Separate into stems"));
+		separate_progress->setMinimumDuration(0);
+		separate_progress->setAutoClose(false);
+		separate_progress->setAutoReset(false);
+		QObject::connect(separate_progress, &QProgressDialog::canceled, q, [this] {
+			separation->cancel();
+			separating.clear();
+			if (separate_progress) separate_progress->deleteLater();
+		});
+	}
+	const QString path = separating.first();
+	separate_progress->setLabelText(QObject::tr("Separating %1 of %2: %3 -- on a deck with its stems from its next load")
+	                                        .arg(separated + 1)
+	                                        .arg(separated + separating.size())
+	                                        .arg(QFileInfo(path).fileName()));
+	separate_progress->setValue(0);
+	if (!separation->start(path)) {
+		const QString why = separation->error();
+		separating.clear();
+		if (separate_progress) separate_progress->deleteLater();
+		QMessageBox::warning(q, QObject::tr("Separate into stems"), why);
+	}
+}
+
+/*
  * Pre-listen as a plug (project.md sec 3f, the holder: "running around with
  * a plug and plugging yourself into different points"): a listener's
  * output plays a mirror of the deck it is plugged into -- the same track,
@@ -3870,6 +3974,7 @@ void snurra_dj_private::anchor(listener_t &one) {
 	one.mirror->set_key_shift(tile->state().key_shift);
 	one.mirror->set_eq(tile->state().eq);
 	one.mirror->set_trim(deck->trim());
+	for (int k = 0; k < snurra_deck::STEMS; ++k) one.mirror->set_stem_level(k, deck->stem_level(k));
 	one.playing = tile->playing();
 	if (!one.playing) {
 		one.mirror->set_playing(false);
@@ -3920,6 +4025,7 @@ void snurra_dj_private::follow_taps() {
 		/* The level match too: a cue hears the deck after its gain, as the
 		 * room does, and before its fader. */
 		one->mirror->set_trim(tile->deck()->trim());
+		for (int k = 0; k < snurra_deck::STEMS; ++k) one->mirror->set_stem_level(k, tile->deck()->stem_level(k));
 	}
 }
 
