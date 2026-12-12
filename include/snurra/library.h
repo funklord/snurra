@@ -93,6 +93,15 @@ public:
 	/* The choice moved `by` rows down the list (up where negative), or to
 	 * row `at` of what is shown: a controller's browse knob. */
 	void step_choice(int by);
+	/* What mixes with the deck heard, as a DJ's browser marks it: a key
+	 * that mixes (snurra_keys_mix) and a tempo within reach, each tinted
+	 * and said in its tooltip, `deck` naming what it mixes with. -1 and
+	 * 0 mark nothing. */
+	void set_match(int key, double bpm, const QString &deck);
+	/* Whether the listed tune at `row` is marked so, by its key, by its
+	 * tempo. */
+	bool key_matches(int row) const;
+	bool bpm_matches(int row) const;
 	void choose_row(int at);
 	QWidget *list() const;
 	/* What is listed, as full paths, in the list's order; and whether

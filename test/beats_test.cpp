@@ -974,6 +974,12 @@ void beats_test::keys_are_named_on_the_camelot_wheel() {
 	QVERIFY(snurra_key_order(21) < snurra_key_order(0));   /* 8A, then 8B */
 	QVERIFY(snurra_key_order(0) < snurra_key_order(7));    /* 8B, then 9B */
 	QVERIFY(snurra_key_order(-1) > snurra_key_order(4));   /* none, last */
+	/* What mixes with 8A Am: itself, 8B C across, 7A Dm and 9A Em round;
+	 * not 9B G (a step and across), 10A Bm, nor none. */
+	QVERIFY(snurra_keys_mix(21, 21) && snurra_keys_mix(21, 0) && snurra_keys_mix(21, 14) && snurra_keys_mix(21, 16));
+	QVERIFY(!snurra_keys_mix(21, 7) && !snurra_keys_mix(21, 23) && !snurra_keys_mix(21, -1));
+	/* Round past 12: 12B E and 1B B. */
+	QVERIFY(snurra_keys_mix(4, 11));
 	/* And read back, as the estate's catalogue gives a key: every one,
 	 * the wheel's part alone, and nothing for what is not a key. */
 	for (int key = 0; key < 24; ++key) QCOMPARE(snurra_key_parse(snurra_key_name(key)), key);

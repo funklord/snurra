@@ -701,6 +701,14 @@ int snurra_key_order(int key) {
 	return camelot_number(key) * 2 + (key < 12 ? 1 : 0);
 }
 
+bool snurra_keys_mix(int a, int b) {
+	if (a < 0 || a > 23 || b < 0 || b > 23) return false;
+	const int x = camelot_number(a), y = camelot_number(b);
+	if (x == y) return true;   /* the same, or its relative across */
+	const int apart = (x - y + 12) % 12;
+	return (a < 12) == (b < 12) && (apart == 1 || apart == 11);
+}
+
 QString snurra_key_name(int key, int semitones) {
 	key = snurra_key_shifted(key, semitones);
 	if (key < 0) return QString();

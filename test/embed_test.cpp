@@ -176,6 +176,7 @@ private slots:
 	void hot_cues_are_set_gone_to_and_kept();
 	void a_hot_cue_set_in_a_loop_saves_the_loop();
 	void a_deck_shows_its_tracks_stems_and_a_controller_turns_one_off();
+	void the_browser_marks_what_mixes_with_the_deck_heard();
 	void the_master_shapes_all_that_goes_out();
 	void the_master_section_opens_and_closes();
 	void the_players_master_opens_from_its_bar();
@@ -8124,6 +8125,83 @@ void embed_test::a_deck_shows_its_tracks_stems_and_a_controller_turns_one_off() 
 	QCOMPARE(now->deck()->stem_count(), 0);
 	QWidget *none = now->findChild<QWidget *>(QStringLiteral("snurra-stems"));
 	QVERIFY(none && !none->isVisible());
+}
+
+/*
+ * Harmonic mixing, as rekordbox's and Mixxx's browsers mark it: with deck
+ * A playing an 8A tune at 120, the browser tints the keys that mix (8A,
+ * its relative 8B, 9A a step round) and the tempos within 6 % or at half
+ * or double (121, 60), and not 9B, 11A or 135. Its key pitched up two
+ * semitones without key lock, the marks follow the key heard (10A).
+ * Stopped, nothing is marked.
+ */
+void embed_test::the_browser_marks_what_mixes_with_the_deck_heard() {
+	QTemporaryDir dir;
+	QVERIFY(dir.isValid());
+	struct tune {
+		const char *name;
+		int key;
+		double bpm;
+	};
+	/* 8A Am 21, 8B C 0, 9A Em 16, 9B G 7, 11A F#m 18, 10A Bm 23. */
+	const tune tunes[] = { { "deck", 21, 120 }, { "same", 21, 121 }, { "relative", 0, 60 }, { "step", 16, 135 },
+		               { "across", 7, 240 }, { "far", 18, 100 }, { "higher", 23, 128 } };
+	for (const tune &one : tunes) {
+		const QString path = dir.filePath(QString::fromLatin1(one.name) + QStringLiteral(".wav"));
+		QFile file(path);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav(48000 * 8));
+		file.close();
+		snurra_beat_grid grid;
+		grid.rate = 48000;
+		grid.period = 48000 * 60.0 / one.bpm;
+		grid.key = one.key;
+		snurra_cache_beats(QFileInfo(path).absoluteFilePath(), -1, grid);
+	}
+	snurra_dj dj;
+	dj.set_browser_folder(dir.path());
+	dj.resize(1400, 900);
+	dj.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&dj));
+	snurra_library *browser = dj.findChild<snurra_library *>();
+	QTRY_COMPARE_WITH_TIMEOUT(browser->shown().size(), 7, 5000);
+	auto row = [&](const char *name) {
+		for (int i = 0; i < browser->shown().size(); ++i)
+			if (QFileInfo(browser->shown().at(i)).completeBaseName() == QLatin1String(name)) return i;
+		return -1;
+	};
+	snurra_media media;
+	media.path = dir.filePath(QStringLiteral("deck.wav"));
+	QVERIFY(dj.load(0, media));
+	snurra_tile *tile = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChild<snurra_tile *>();
+	QVERIFY(tile);
+	QTRY_VERIFY_WITH_TIMEOUT(tile->beats().valid(), 5000);
+	/* Stopped: nothing marked. */
+	QTest::qWait(600);
+	QVERIFY(!browser->key_matches(row("same")) && !browser->bpm_matches(row("same")));
+	tile->request_playing(true);
+	QTRY_VERIFY_WITH_TIMEOUT(browser->key_matches(row("same")), 3000);
+	auto marks = [&](const char *name) {
+		return QStringLiteral("%1%2").arg(browser->key_matches(row(name)) ? 'k' : '-').arg(browser->bpm_matches(row(name)) ? 'b' : '-');
+	};
+	QCOMPARE(marks("same"), QStringLiteral("kb"));
+	QCOMPARE(marks("relative"), QStringLiteral("kb"));
+	QCOMPARE(marks("step"), QStringLiteral("k-"));
+	QCOMPARE(marks("across"), QStringLiteral("-b"));
+	QCOMPARE(marks("far"), QStringLiteral("--"));
+	QCOMPARE(marks("higher"), QStringLiteral("--"));
+	QAbstractItemModel *model = browser->findChild<QTreeView *>()->model();
+	QVERIFY(model->index(row("same"), 3).data(Qt::BackgroundRole).value<QColor>().isValid());
+	QVERIFY(!model->index(row("far"), 3).data(Qt::BackgroundRole).isValid());
+	QVERIFY2(model->index(row("same"), 3).data(Qt::ToolTipRole).toString().contains(QLatin1String("deck A")),
+	         qPrintable(model->index(row("same"), 3).data(Qt::ToolTipRole).toString()));
+	/* Two semitones up, as the tempo moves it without key lock: 10A heard. */
+	tile->set_key_lock(false);
+	tile->set_tempo(std::pow(2.0, 2.0 / 12));
+	QTRY_VERIFY_WITH_TIMEOUT(browser->key_matches(row("higher")), 3000);
+	QCOMPARE(marks("same").at(0), QLatin1Char('-'));
+	tile->request_playing(false);
+	QTRY_VERIFY_WITH_TIMEOUT(!browser->key_matches(row("higher")), 3000);
 }
 
 void embed_test::a_controller_plays_the_touch_pad_across_up_and_by_its_touch() {

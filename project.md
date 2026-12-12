@@ -957,6 +957,18 @@ does the same with a tile's playback:
   together, and on a tile beside its tempo with its BPM, both as heard:
   the BPM at the tile's tempo, the key moved by 12 log2 of it, rounded,
   unless key lock holds it (`a_tile_says_its_beat_and_key_as_heard`).
+  **What mixes, marked** (2026-12-12, rekordbox's and Mixxx's
+  browsers; the holder's "anything that is now standard"): in the deck
+  view the browser tints the Key of every tune that mixes with the
+  deck heard most (playing, loudest after its fader) -- the same key,
+  its relative across (8A, 8B), a step round on the same letter (7A,
+  9A), `snurra_keys_mix` -- and the BPM of every tune within 6 % of
+  it, or of its half or double; the deck's key as heard, pitched by its
+  tempo without key lock or shifted, not the file's. Asked twice a
+  second; the tooltip says what it mixes with. Nothing playing, nothing
+  marked (`the_browser_marks_what_mixes_with_the_deck_heard`; with the
+  file's key in place of the one heard, it fails). The 6 % is a pitch
+  fader's usual reach, a guess not yet a setting.
   Measured on chords made in a key, a minute of I IV V I or i iv v i:
   C major, A minor (the same notes as C major), Gb major over a kick and
   Eb minor all found, fit 0.905 to 0.974; white noise and a bare kick

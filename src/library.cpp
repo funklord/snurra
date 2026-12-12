@@ -31,10 +31,12 @@
 #include <QSettings>
 #include <QSortFilterProxyModel>
 #include <QStandardItemModel>
+#include <QColor>
 #include <QStandardPaths>
 #include <QTreeView>
 
 #include <algorithm>
+#include <cmath>
 #include <QVBoxLayout>
 
 #include "snurra/beats.h"
@@ -78,6 +80,37 @@ public:
 		m_words = words.split(QLatin1Char(' '), Qt::SkipEmptyParts);
 		invalidateRowsFilter();
 	}
+	/* What mixes with `key` and `bpm` marked in `tint` (set_match). */
+	void set_match(int key, double bpm, const QColor &tint, const QString &said) {
+		if (key == m_key && bpm == m_bpm && tint == m_tint && said == m_said) return;
+		m_key = key;
+		m_bpm = bpm;
+		m_tint = tint;
+		m_said = said;
+		if (rowCount() > 0) emit dataChanged(index(0, BPM), index(rowCount() - 1, KEY), { Qt::BackgroundRole, Qt::ToolTipRole });
+	}
+	/* A key that mixes (snurra_keys_mix); a tempo within 6 %, or of its
+	 * half or double -- a pitch fader's reach, and a tune counted in
+	 * halves. */
+	bool key_mixes(const QModelIndex &at) const {
+		const QVariant key = sourceModel()->index(mapToSource(at).row(), KEY).data(KEY_ROLE);
+		return m_key >= 0 && key.isValid() && snurra_keys_mix(m_key, key.toInt());
+	}
+	bool bpm_mixes(const QModelIndex &at) const {
+		const double bpm = sourceModel()->index(mapToSource(at).row(), BPM).data().toDouble();
+		if (m_bpm <= 0 || bpm <= 0) return false;
+		for (double times : { 1.0, 0.5, 2.0 })
+			if (std::abs(bpm * times / m_bpm - 1) <= 0.06) return true;
+		return false;
+	}
+	QVariant data(const QModelIndex &at, int role) const override {
+		if ((role == Qt::BackgroundRole || role == Qt::ToolTipRole) && (at.column() == KEY || at.column() == BPM)) {
+			const bool mixes = at.column() == KEY ? key_mixes(at) : bpm_mixes(at);
+			if (mixes && role == Qt::BackgroundRole) return m_tint;
+			if (mixes) return m_said;
+		}
+		return QSortFilterProxyModel::data(at, role);
+	}
 
 protected:
 	bool filterAcceptsRow(int row, const QModelIndex &parent) const override {
@@ -114,6 +147,10 @@ protected:
 
 private:
 	QStringList m_words;
+	int m_key = -1;
+	double m_bpm = 0;
+	QColor m_tint;
+	QString m_said;
 	QCollator m_counting;
 };
 
@@ -524,6 +561,23 @@ void snurra_library::choose_row(int at) {
 	m_view->setCurrentIndex(index);
 	m_view->selectionModel()->select(index, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
 	m_view->scrollTo(index);
+}
+
+void snurra_library::set_match(int key, double bpm, const QString &deck) {
+	QColor tint = palette().color(QPalette::Highlight);
+	tint.setAlpha(80);
+	QStringList said;
+	if (key >= 0) said << snurra_key_name(key);
+	if (bpm > 0) said << tr("%1 BPM").arg(bpm, 0, 'f', 1);
+	m_filter->set_match(key, bpm, tint, tr("Mixes with %1 (%2)").arg(deck, said.join(QStringLiteral(", "))));
+}
+
+bool snurra_library::key_matches(int row) const {
+	return m_filter->key_mixes(m_filter->index(row, KEY));
+}
+
+bool snurra_library::bpm_matches(int row) const {
+	return m_filter->bpm_mixes(m_filter->index(row, BPM));
 }
 
 void snurra_library::step_choice(int by) {

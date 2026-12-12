@@ -724,6 +724,7 @@ public:
 	 * crossfader up the furthest -- as when one fell on the shared clock
 	 * and how long it is; 0 seconds for none. */
 	void leading_beat(int64_t &at_us, double &seconds) const;
+	void mark_matches();
 	void control_widget(QWidget *widget, const QString &name) {
 		if (controller) controller->name_widget(widget, name);
 	}
@@ -2800,6 +2801,13 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 		});
 		beat->start();
 	}
+	/* The browser marks what mixes with the deck heard most (as
+	 * rekordbox's and Mixxx's do): its key as it plays now, shifted or
+	 * pitched, and its tempo. Twice a second. */
+	QTimer *match = new QTimer(this);
+	match->setInterval(500);
+	connect(match, &QTimer::timeout, this, [this] { d->mark_matches(); });
+	match->start();
 	connect(d->crossfader, &QSlider::valueChanged, this, [this](int value) {
 		d->position = value / 100.0;
 		d->apply_crossfader();
@@ -3328,6 +3336,26 @@ void snurra_sample_deck(snurra_tile *tile, snurra_fx::hit_t hit, int beats) {
 		}
 	});
 	wait->start();
+}
+
+void snurra_dj_private::mark_matches() {
+	if (!browser) return;
+	int key = -1;
+	double bpm = 0;
+	QString name;
+	float loudest = 0;
+	for (int i = 0; i < decks.size(); ++i) {
+		snurra_tile *tile = decks[i]->tile;
+		if (!tile || !tile->playing() || tile->deck()->heard_gain() <= loudest) continue;
+		const snurra_beat_grid grid = tile->beats();
+		if (!grid.valid() && grid.key < 0) continue;
+		loudest = tile->deck()->heard_gain();
+		/* The key heard, pitched or shifted, not the file's. */
+		key = tile->key_heard();
+		bpm = grid.valid() ? grid.bpm() * std::max(0.25, double(tile->deck()->tempo())) : 0;
+		name = QObject::tr("deck %1").arg(QChar(QLatin1Char('A').unicode() + i));
+	}
+	browser->set_match(key, bpm, name);
 }
 
 void snurra_dj_private::leading_beat(int64_t &at_us, double &seconds) const {

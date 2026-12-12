@@ -75,6 +75,9 @@ QString snurra_key_name(int key, int semitones = 0);
 int snurra_key_shifted(int key, int semitones);
 /* Where a key sorts: by its Camelot number, A before B; none last. */
 int snurra_key_order(int key);
+/* Two keys that mix, as the Camelot wheel has it: the same, its
+ * relative (8A and 8B), or a step round on the same letter (7A, 9A). */
+bool snurra_keys_mix(int a, int b);
 
 /*
  * Beat grids worked out before, kept in the user's cache --
