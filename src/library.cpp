@@ -1515,7 +1515,10 @@ void snurra_library::fold_buttons() {
 QPushButton *snurra_library::add_button(const QString &text, const QString &tip) {
 	QPushButton *made = new QPushButton(text, this);
 	made->setToolTip(tip);
-	static_cast<QHBoxLayout *>(layout()->itemAt(0)->layout())->insertWidget(1, made);
+	/* Before "Folder...", by finding it: at a fixed place it went between
+	 * the views' buttons, "List", then it, then "Folders" and "Tree". */
+	QHBoxLayout *top = static_cast<QHBoxLayout *>(layout()->itemAt(0)->layout());
+	top->insertWidget(top->indexOf(m_folder_button), made);
 	return made;
 }
 

@@ -7671,6 +7671,15 @@ void embed_test::the_dj_player_loads_two_decks_and_crosses_them() {
 	dj.resize(900, 600);
 	QTest::qWait(50);
 	QVERIFY(!columns->isSectionHidden(4));
+	/* Auto DJ after the views' three, not between them. */
+	{
+		QWidget *tree = browser->findChild<QWidget *>(QStringLiteral("snurra-view-tree"));
+		QPushButton *automatic = nullptr;
+		for (QPushButton *one : browser->findChildren<QPushButton *>())
+			if (one->text() == QLatin1String("Auto DJ")) automatic = one;
+		QVERIFY(tree && tree->isVisible() && automatic && automatic->isVisible());
+		QVERIFY2(automatic->x() > tree->x(), qPrintable(QStringLiteral("Auto DJ at %1, Tree at %2").arg(automatic->x()).arg(tree->x())));
+	}
 	QVERIFY2(dj.minimumSizeHint().width() <= 412, qPrintable(QString::number(dj.minimumSizeHint().width())));
 	/* And its buttons' words whole there but for their edges. */
 	dj.resize(412, 892);
