@@ -565,8 +565,9 @@ nothing more. Not tested: the rows' title and artist (a WAV has no tags).
   own copy did. **A submodule at `qtkit/`**, at the tree's root as
   every vendored sibling is (harmonization.md, the holder 2026-11-23;
   first at `vendor/qtkit`, as qtkit's instructions then said, and before
-  qtkit went public a byte-for-byte copy there), pinned at e6325af --
-  the same `qtkit.pri`, `include/` and `src/` as ed18c25 -- fetched by the Makefile
+  qtkit went public a byte-for-byte copy there), pinned at b0c44cc since
+  2026-12-12 (e6325af before it, the same `qtkit.pri`, `include/` and `src/`
+  as ed18c25) -- fetched by the Makefile
   as fuzznet is -- when absent, the pinned commit only, a build that
   cannot fetch it stopping with the reason -- included by `snurra.pro`
   after `snurra.pri` (which links Qt DBus) and named in the Makefile's
@@ -4121,8 +4122,9 @@ controls; each tile very compact but resizeable).
   step, and found by fmake unasked): the fallback it replaces,
   `multimedia-audio-player`, is in neither hicolor nor TDE's crystalsvg,
   so a snurra not installed had no icon. snurra asks the theme for no
-  other icon, so the icon-theme step qtkit is to hold changes nothing
-  here yet. Tested in `a_player_not_installed_has_its_icon` (a real
+  other icon, so the icon-theme step qtkit now holds (`qtkit_follow_desktop`
+  sets the theme the desktop names, qtkit b0c44cc, taken 2026-12-12 on
+  netcfgd's note) changes only where that theme has `se.vibes.snurra`. Tested in `a_player_not_installed_has_its_icon` (a real
   window in Xvfb, no icon theme to find anything in, every size in
   `_NET_WM_ICON`; with the `.qrc` left out of snurra.pro, it fails);
   installed into a scratch DESTDIR, exactly the entry, the SVG and six
