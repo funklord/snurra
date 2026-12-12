@@ -760,7 +760,8 @@ does the same with a tile's playback:
   at most 64, with no more than 4096 files looked at so a drop of a home
   is not a walk of the disk; a link from a browser is its URL. Dropped on
   the full-screen picture -- a window of its own, all of the player
-  there is to see -- they go on the train. An embedded tile takes no
+  there is to see -- each a lane of its own, coming in where the
+  timeline ends (2026-12-12; the train until then). An embedded tile takes no
   drops: where a host's files come from is the host's.
 - **One bar for a window, tiles dragged by their waveforms** (the holder,
   2026-11-21: "Each player only has one control panel and once a tile is

@@ -644,7 +644,8 @@ void video_test::the_full_screen_picture_takes_the_players_keys() {
 	QTest::keyClick(full, Qt::Key_O);
 	QTRY_VERIFY_WITH_TIMEOUT(full->property("clock").toString().isEmpty(), 2000);
 	/* A file dropped on the picture -- all there is of the window, full
-	 * screen -- goes on the train, after it. */
+	 * screen -- is a lane of its own below, coming in where the timeline
+	 * ends (2026-12-12: tunes no longer follow each other). */
 	QMimeData mime;
 	mime.setUrls({ QUrl::fromLocalFile(m_dir.filePath(name)) });
 	QDragEnterEvent enter(full->rect().center(), Qt::CopyAction, &mime, Qt::LeftButton, {});
@@ -654,7 +655,10 @@ void video_test::the_full_screen_picture_takes_the_players_keys() {
 	QApplication::sendEvent(full, &drop);
 	QTRY_COMPARE_WITH_TIMEOUT(node.tile_count(), 2, 2000);
 	for (snurra_tile *other : node.findChildren<snurra_tile *>())
-		if (other != tile) QCOMPARE(qMakePair(other->row(), other->column()), qMakePair(0, 1));
+		if (other != tile) {
+			QCOMPARE(qMakePair(other->row(), other->column()), qMakePair(1, 0));
+			QVERIFY(other->lane_start_us() > 0);
+		}
 	QTest::keyClick(full, Qt::Key_F);
 	QVERIFY2(!tile->full_screen(), "f in full screen did not come back");
 }

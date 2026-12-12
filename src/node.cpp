@@ -559,9 +559,10 @@ snurra_tile *snurra_node::add_tile(const snurra_tile_state &state, bool held) {
 	connect(tile, &snurra_tile::seek_requested, this, &snurra_node::seek_group);
 	connect(tile, &snurra_tile::shift_requested, this, &snurra_node::shift_lane);
 	/* Dropped on the full-screen picture, where nothing else of the window
-	 * shows: the train goes on. */
+	 * shows -- no place along the timeline to drop at: lanes of their
+	 * own, coming in where it ends, as the library's play (2026-12-12). */
 	connect(tile, &snurra_tile::files_dropped, this,
-	        [this](const QStringList &files) { add_files(files, snurra_wire::RIGHT); });
+	        [this](const QStringList &files) { add_lanes(files, time_at_x(width())); });
 	connect(tile, &snurra_tile::controls_changed, this, [this](snurra_tile *changed) {
 		if (m_moving_panel) return;
 		/* One panel (the holder, 2026-11-21: "Each player only has one
