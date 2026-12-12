@@ -24,6 +24,8 @@ class QStandardItem;
 class QStandardItemModel;
 class QTreeView;
 class library_filter;
+class library_folders_model;
+class QToolButton;
 
 /*
  * The music library (project.md sec 3b): what snurra opens started with
@@ -54,6 +56,23 @@ public:
 	~snurra_library() override;
 
 	QString folder() const { return m_folder; }
+
+	/* How the tunes are shown, switched in one press by the buttons
+	 * before the search -- where those are folded, the first lines of
+	 * "more" -- or Ctrl+1, 2, 3, the choice kept: every one in
+	 * a row of its own (a DJ's library); under their folders, one folder
+	 * at a time, entered by a double-click or Enter and left by the
+	 * button above the list or Backspace (a file manager's); or as a tree
+	 * of the folders, each opened in place (Traktor's). The search and a
+	 * column's sort hold in all three. */
+	enum view_t { list_view, folder_view, tree_view };
+	view_t view() const { return m_view_mode; }
+	void set_view(view_t view, bool remember = false);
+	/* The folder entered in folder_view, as names from the top folder
+	 * ("live/2024"); empty at the top. */
+	QString open_folder() const { return m_open; }
+	void enter_folder(const QString &names);
+	void leave_folder();
 	/* Looked through again; `remember` keeps it for the next start. */
 	void set_folder(const QString &folder, bool remember = false);
 	void set_search(const QString &words);
@@ -124,8 +143,9 @@ public:
 	bool bpm_matches(int row) const;
 	void choose_row(int at);
 	QWidget *list() const;
-	/* What is listed, as full paths, in the list's order; and whether
-	 * the folder is still being looked through. */
+	/* What is listed, as full paths, in the list's order -- in a folder
+	 * entered, its own tunes; in the tree, every one in its order -- and
+	 * whether the folder is still being looked through. */
 	QStringList shown() const;
 	bool scanning() const { return m_scanning; }
 
@@ -164,6 +184,16 @@ private:
 	QLabel *m_status;
 	QStandardItemModel *m_model;
 	library_filter *m_filter;
+	library_folders_model *m_folders = nullptr;
+	view_t m_view_mode = list_view;
+	QString m_open;                 /* folder_view's folder entered */
+	QStringList m_opened;           /* tree_view's folders open, kept across a remake */
+	QString m_keep_current;         /* the row chosen, kept across a remake */
+	QWidget *m_folder_bar = nullptr;   /* folder_view's way up, and where it is */
+	QToolButton *m_up = nullptr;
+	QLabel *m_where = nullptr;
+	QToolButton *m_view_button[3] = {};
+	void show_open();
 	std::thread m_thread;
 	std::thread m_tempos;
 	std::atomic<bool> m_tempos_stop{ false };
@@ -187,6 +217,10 @@ private:
 	 * handed over, still queued when it was stopped, is let fall. */
 	int m_generation = 0;
 	bool m_narrow = false;   /* Folder hidden and Artist narrowed, for the name's sake */
+	bool m_columns_set = false;   /* a width dragged: kept, not fitted */
+	bool m_header_held = false;   /* the header pressed: a width changing is the person's */
+	bool m_fitting = false;
+	void fit_columns_again();
 	QHash<QString, QStandardItem *> m_items;   /* by path: the name's item */
 	QString m_last_folder;   /* the folder before a crate was shown */
 	QDateTime m_marks_seen;                     /* the marks file's time when last read */

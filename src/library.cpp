@@ -3,6 +3,10 @@
 #include "snurra/marks.h"
 
 #include <QAbstractItemView>
+#include <QAbstractProxyModel>
+#include <QButtonGroup>
+#include <QStyle>
+#include <QToolButton>
 #include <QApplication>
 #include <QCollator>
 #include <QCoreApplication>
@@ -29,6 +33,7 @@
 #include <QPushButton>
 #include <QResizeEvent>
 #include <QSettings>
+#include <QShortcut>
 #include <QSortFilterProxyModel>
 #include <QStandardItemModel>
 #include <QInputDialog>
@@ -60,6 +65,11 @@ constexpr int LOOKED_AT_MOST = 200000;        /* files looked at, a disk's worth
 /* The settings file: ~/.config/snurra/snurra.conf. Only a folder chosen
  * is kept; the music folder is followed, not written down. */
 const QString FOLDER_KEY = QStringLiteral("library/folder");
+/* How the tunes are shown (snurra_library::view_t), once one is chosen:
+ * "list", "folders" or "tree". */
+const QString VIEW_KEY = QStringLiteral("library/view");
+/* The columns' widths, once one is dragged (QHeaderView's own state). */
+const QString COLUMNS_KEY = QStringLiteral("library/columns");
 
 QString default_folder() {
 	const QString chosen = QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(FOLDER_KEY).toString();
@@ -157,6 +167,216 @@ private:
 	QCollator m_counting;
 };
 
+/*
+ * The list as one of three (snurra_library::view_mode): every tune in a
+ * row, as a DJ's library lists them; or under its folders, entered and
+ * left one at a time, as a file manager's; or as a tree of them, opened
+ * and closed in place, as Traktor's and rekordbox's. Made over the
+ * search's and sort's own rows (library_filter), so a tune is found,
+ * sorted, tagged, marked and tinted as it is in the list; its folders
+ * are those of the Folder column, a crate's from where they part.
+ * Remade whole when the rows change: the library keeps what was open.
+ */
+class library_folders_model : public QAbstractProxyModel {
+public:
+	explicit library_folders_model(QObject *parent) : QAbstractProxyModel(parent) {
+		m_counting.setNumericMode(true);
+		m_counting.setCaseSensitivity(Qt::CaseInsensitive);
+	}
+	void setSourceModel(QAbstractItemModel *source) override {
+		QAbstractProxyModel::setSourceModel(source);
+		for (auto changed : { &QAbstractItemModel::rowsInserted, &QAbstractItemModel::rowsRemoved })
+			connect(source, changed, this, [this] { remake(); });
+		connect(source, &QAbstractItemModel::layoutChanged, this, [this] { remake(); });
+		connect(source, &QAbstractItemModel::modelReset, this, [this] { remake(); });
+		connect(source, &QAbstractItemModel::dataChanged, this,
+		        [this](const QModelIndex &from, const QModelIndex &to, const QList<int> &roles) { forward(from, to, roles); });
+		remake();
+	}
+	/* Flat: every tune a row of its own, no folder. */
+	void set_flat(bool flat) {
+		if (flat == m_flat) return;
+		m_flat = flat;
+		remake();
+	}
+	bool flat() const { return m_flat; }
+
+	/* A folder's place, by its path of names from the top ("a/b"). */
+	QModelIndex folder_index(const QString &key) const {
+		const node *at = m_root.get();
+		if (!key.isEmpty())
+			for (const QString &part : key.split(QLatin1Char('/'))) {
+				const node *next = nullptr;
+				for (const auto &child : at->folders)
+					if (child->name == part) next = child.get();
+				if (!next) return {};
+				at = next;
+			}
+		return at == m_root.get() ? QModelIndex() : createIndex(at->row, 0, const_cast<node *>(at->parent));
+	}
+	/* Whether `at` is a folder, and its path of names ("a/b"). */
+	static bool is_folder(const QModelIndex &at) {
+		const node *parent = static_cast<const node *>(at.internalPointer());
+		return at.isValid() && parent && at.row() < int(parent->folders.size());
+	}
+	static QString folder_key(const QModelIndex &at) {
+		if (!is_folder(at)) return {};
+		const node *one = static_cast<const node *>(at.internalPointer())->folders[size_t(at.row())].get();
+		QStringList parts;
+		for (; one && one->parent; one = one->parent) parts.prepend(one->name);
+		return parts.join(QLatin1Char('/'));
+	}
+
+	QModelIndex index(int row, int column, const QModelIndex &parent = {}) const override {
+		const node *at = folder_of(parent);
+		if (!at || row < 0 || column < 0 || column >= COLUMNS || row >= rows_of(at)) return {};
+		return createIndex(row, column, const_cast<node *>(at));
+	}
+	QModelIndex parent(const QModelIndex &child) const override {
+		const node *at = child.isValid() ? static_cast<const node *>(child.internalPointer()) : nullptr;
+		if (!at || !at->parent) return {};
+		return createIndex(at->row, 0, const_cast<node *>(at->parent));
+	}
+	int rowCount(const QModelIndex &parent = {}) const override {
+		if (parent.column() > 0) return 0;
+		const node *at = folder_of(parent);
+		return at ? rows_of(at) : 0;
+	}
+	int columnCount(const QModelIndex & = {}) const override { return COLUMNS; }
+	bool hasChildren(const QModelIndex &parent = {}) const override { return rowCount(parent) > 0; }
+	QModelIndex mapToSource(const QModelIndex &at) const override {
+		if (!at.isValid() || is_folder(at)) return {};
+		const node *parent = static_cast<const node *>(at.internalPointer());
+		const size_t tune = size_t(at.row()) - parent->folders.size();
+		return tune < parent->tunes.size() ? sourceModel()->index(parent->tunes[tune], at.column()) : QModelIndex();
+	}
+	QModelIndex mapFromSource(const QModelIndex &at) const override {
+		if (!at.isValid() || at.row() >= int(m_place.size())) return {};
+		const auto &[parent, row] = m_place[size_t(at.row())];
+		return parent ? createIndex(row, at.column(), const_cast<node *>(parent)) : QModelIndex();
+	}
+	QVariant data(const QModelIndex &at, int role) const override {
+		if (!is_folder(at)) return QAbstractProxyModel::data(at, role);
+		const node *one = static_cast<const node *>(at.internalPointer())->folders[size_t(at.row())].get();
+		if (at.column() != NAME) return {};
+		if (role == Qt::DisplayRole) return one->name;
+		if (role == Qt::DecorationRole) return QApplication::style()->standardIcon(QStyle::SP_DirIcon);
+		if (role == Qt::ToolTipRole) return tr_count(one);
+		return {};
+	}
+	Qt::ItemFlags flags(const QModelIndex &at) const override {
+		if (is_folder(at)) return Qt::ItemIsEnabled | Qt::ItemIsSelectable;
+		return QAbstractProxyModel::flags(at);
+	}
+	QVariant headerData(int section, Qt::Orientation orientation, int role) const override {
+		return sourceModel() ? sourceModel()->headerData(section, orientation, role) : QVariant();
+	}
+	void sort(int column, Qt::SortOrder order) override {
+		if (sourceModel()) sourceModel()->sort(column, order);
+	}
+	QMimeData *mimeData(const QModelIndexList &) const override { return nullptr; }   /* the view's own drag */
+
+private:
+	struct node {
+		QString name;
+		const node *parent = nullptr;
+		int row = 0;   /* in its parent */
+		std::vector<std::unique_ptr<node>> folders;
+		std::vector<int> tunes;   /* the source's rows, in its order */
+		int under = 0;            /* tunes in it and below */
+	};
+	const node *folder_of(const QModelIndex &at) const {
+		if (!at.isValid()) return m_root.get();
+		if (!is_folder(at)) return nullptr;
+		return static_cast<const node *>(at.internalPointer())->folders[size_t(at.row())].get();
+	}
+	static int rows_of(const node *at) { return int(at->folders.size() + at->tunes.size()); }
+	static QString tr_count(const node *one) {
+		return QCoreApplication::translate("snurra_library", "%n tune(s)", nullptr, one->under);
+	}
+
+	void remake() {
+		beginResetModel();
+		m_root = std::make_unique<node>();
+		const int rows = sourceModel() ? sourceModel()->rowCount() : 0;
+		m_place.assign(size_t(rows), { nullptr, 0 });
+		std::vector<QStringList> parts{ size_t(rows) };
+		/* A crate's folders are whole paths: from where they part. */
+		int common = -1;
+		if (!m_flat)
+			for (int row = 0; row < rows; ++row) {
+				QString where = QDir::fromNativeSeparators(sourceModel()->index(row, FOLDER).data().toString());
+				const bool whole = QDir::isAbsolutePath(where);
+				parts[size_t(row)] = where.split(QLatin1Char('/'), Qt::SkipEmptyParts);
+				if (!whole) {
+					common = 0;
+					continue;
+				}
+				if (common < 0) {
+					common = int(parts[size_t(row)].size());
+				} else {
+					int same = 0;
+					const QStringList &first = parts[0];
+					while (same < common && same < parts[size_t(row)].size() && same < first.size() && first[same] == parts[size_t(row)][same]) ++same;
+					common = same;
+				}
+			}
+		for (int row = 0; row < rows; ++row) {
+			node *at = m_root.get();
+			if (!m_flat) {
+				const QStringList &path = parts[size_t(row)];
+				for (int i = std::max(0, common); i < path.size(); ++i) {
+					node *next = nullptr;
+					for (const auto &child : at->folders)
+						if (child->name == path[i]) next = child.get();
+					if (!next) {
+						at->folders.push_back(std::make_unique<node>());
+						next = at->folders.back().get();
+						next->name = path[i];
+						next->parent = at;
+					}
+					at = next;
+				}
+			}
+			at->tunes.push_back(row);
+		}
+		order(m_root.get());
+		endResetModel();
+	}
+	/* Folders by name as people count, before the tunes; each row's place
+	 * kept for mapFromSource. */
+	int order(node *at) {
+		std::sort(at->folders.begin(), at->folders.end(),
+		          [this](const auto &a, const auto &b) { return m_counting.compare(a->name, b->name) < 0; });
+		at->under = int(at->tunes.size());
+		for (size_t i = 0; i < at->folders.size(); ++i) {
+			at->folders[i]->row = int(i);
+			at->under += order(at->folders[i].get());
+		}
+		for (size_t i = 0; i < at->tunes.size(); ++i) m_place[size_t(at->tunes[i])] = { at, int(at->folders.size() + i) };
+		return at->under;
+	}
+	/* Changed rows, told a parent at a time. */
+	void forward(const QModelIndex &from, const QModelIndex &to, const QList<int> &roles) {
+		QHash<const node *, std::pair<int, int>> spans;
+		for (int row = from.row(); row <= to.row() && row < int(m_place.size()); ++row) {
+			const auto &[parent, at] = m_place[size_t(row)];
+			if (!parent) continue;
+			auto found = spans.find(parent);
+			if (found == spans.end()) spans.insert(parent, { at, at });
+			else found.value() = { std::min(found.value().first, at), std::max(found.value().second, at) };
+		}
+		for (auto it = spans.cbegin(); it != spans.cend(); ++it)
+			emit dataChanged(createIndex(it.value().first, from.column(), const_cast<node *>(it.key())),
+			                 createIndex(it.value().second, to.column(), const_cast<node *>(it.key())), roles);
+	}
+
+	std::unique_ptr<node> m_root = std::make_unique<node>();
+	std::vector<std::pair<const node *, int>> m_place;   /* by the source's row */
+	bool m_flat = true;
+	QCollator m_counting;
+};
+
 namespace {
 
 /* The list, whose drags carry the snurra files type and say where they
@@ -168,7 +388,8 @@ public:
 protected:
 	void startDrag(Qt::DropActions) override {
 		QStringList paths;
-		for (const QModelIndex &index : selectionModel()->selectedRows(0)) paths << index.data(PATH_ROLE).toString();
+		for (const QModelIndex &index : selectionModel()->selectedRows(0))
+			if (!index.data(PATH_ROLE).toString().isEmpty()) paths << index.data(PATH_ROLE).toString();
 		if (paths.isEmpty()) return;
 		QDrag *drag = new QDrag(this);
 		drag->setMimeData(snurra_library::mime_for(paths));
@@ -177,7 +398,16 @@ protected:
 	}
 	void keyPressEvent(QKeyEvent *event) override {
 		if ((event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) && currentIndex().isValid()) {
-			emit doubleClicked(currentIndex());
+			/* A folder in the tree opens or closes in place. */
+			if (m_library->view() == snurra_library::tree_view && library_folders_model::is_folder(currentIndex()))
+				setExpanded(currentIndex().siblingAtColumn(0), !isExpanded(currentIndex().siblingAtColumn(0)));
+			else
+				emit doubleClicked(currentIndex());
+			return;
+		}
+		/* Out of the folder entered, as a file manager's. */
+		if (event->key() == Qt::Key_Backspace && m_library->view() == snurra_library::folder_view && !m_library->open_folder().isEmpty()) {
+			m_library->leave_folder();
 			return;
 		}
 		/* Typing goes to the search, from the list too. */
@@ -215,8 +445,23 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 	marks->start();
 	m_filter = new library_filter(this);
 	m_filter->setSourceModel(m_model);
+	m_folders = new library_folders_model(this);
+	m_folders->setSourceModel(m_filter);
 	m_view = new library_view(this, this);
-	m_view->setModel(m_filter);
+	m_view->setModel(m_folders);
+	/* Remade as the rows change: what was open, entered and chosen kept. */
+	connect(m_folders, &QAbstractItemModel::modelAboutToBeReset, this, [this] {
+		const QModelIndex at = m_view->currentIndex();
+		m_keep_current = !at.isValid() ? QString()
+		                 : library_folders_model::is_folder(at) ? QStringLiteral("/") + library_folders_model::folder_key(at)
+		                                                        : at.siblingAtColumn(NAME).data(PATH_ROLE).toString();
+	});
+	connect(m_folders, &QAbstractItemModel::modelReset, this, [this] { show_open(); });
+	connect(m_view, &QTreeView::expanded, this, [this](const QModelIndex &at) {
+		const QString key = library_folders_model::folder_key(at);
+		if (!m_opened.contains(key)) m_opened << key;
+	});
+	connect(m_view, &QTreeView::collapsed, this, [this](const QModelIndex &at) { m_opened.removeAll(library_folders_model::folder_key(at)); });
 	m_view->setRootIsDecorated(false);
 	m_view->setUniformRowHeights(true);
 	/* Three rows at least, not Qt's default: in the deck view the decks
@@ -262,16 +507,42 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 		if (on_menu) on_menu(menu, paths);
 		menu.exec(m_view->viewport()->mapToGlobal(at));
 	});
-	/* The name takes the room, the folder a fixed share: names were cut to
-	 * a dozen letters beside an empty folder column (seen 2026-11-13). */
-	m_view->header()->setStretchLastSection(false);
-	m_view->header()->setSectionResizeMode(NAME, QHeaderView::Stretch);
-	for (int column : { ARTIST, BPM, KEY, FOLDER }) {
-		m_view->header()->setSectionResizeMode(column, QHeaderView::Interactive);
-		/* A key is "12A Dbm": seven, or it was cut to "12A D...". */
-		const int letters = column == BPM ? 4 : column == KEY ? 7 : 12;
-		m_view->header()->resizeSection(column, fontMetrics().horizontalAdvance(QLatin1Char('M')) * letters);
+	/*
+	 * Every column's width the person's to drag (the holder, 2026-12-12:
+	 * the Name column was Qt's Stretch, which no one can drag, so its
+	 * border with Artist would not move, and a width set was put back at
+	 * the next resize). Until one is dragged they are fitted to the list
+	 * -- the name the room the others leave, as names were cut to a
+	 * dozen letters beside an empty folder (2026-11-13) -- and the last
+	 * shown takes up what is over. Once dragged, the widths are kept, for
+	 * the next start too, until "Fit columns" on the header.
+	 */
+	QHeaderView *header = m_view->header();
+	header->setStretchLastSection(true);
+	header->setSectionsMovable(false);
+	for (int column = 0; column < COLUMNS; ++column) header->setSectionResizeMode(column, QHeaderView::Interactive);
+	header->setMinimumSectionSize(fontMetrics().horizontalAdvance(QLatin1Char('M')) * 2);
+	const QByteArray widths = QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(COLUMNS_KEY).toByteArray();
+	if (!widths.isEmpty() && header->restoreState(widths)) {
+		m_columns_set = true;
+		m_narrow = header->isSectionHidden(FOLDER);
 	}
+	header->viewport()->installEventFilter(this);
+	connect(header, &QHeaderView::sectionResized, this, [this] {
+		if (!m_header_held || m_fitting) return;
+		m_columns_set = true;
+		QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).setValue(COLUMNS_KEY, m_view->header()->saveState());
+	});
+	header->setContextMenuPolicy(Qt::CustomContextMenu);
+	connect(header, &QWidget::customContextMenuRequested, this, [this](const QPoint &at) {
+		QMenu menu(this);
+		QAction *fit = menu.addAction(tr("Fit columns"));
+		fit->setObjectName(QStringLiteral("snurra-fit-columns"));
+		fit->setToolTip(tr("The widths fitted to the list again, as they were before any was dragged"));
+		fit->setEnabled(m_columns_set);
+		connect(fit, &QAction::triggered, this, &snurra_library::fit_columns_again);
+		menu.exec(m_view->header()->viewport()->mapToGlobal(at));
+	});
 	fit_columns();
 	/* Fitted to the list's own width as it changes: at the browser's
 	 * resize the list has not been laid out yet, so a browser that was
@@ -315,6 +586,18 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 	more->setStyleSheet(QStringLiteral("QMenu::item { padding: 10px 24px; }"));
 	connect(more, &QMenu::aboutToShow, this, [this, more] {
 		more->clear();
+		/* The views, where their buttons are folded away: the one shown
+		 * ticked. */
+		if (m_view_button[0] && !m_view_button[0]->isVisible()) {
+			for (QToolButton *one : m_view_button) {
+				QAction *line = more->addAction(one->text());
+				line->setObjectName(one->objectName() + QStringLiteral("-line"));
+				line->setCheckable(true);
+				line->setChecked(one->isChecked());
+				connect(line, &QAction::triggered, one, &QToolButton::click);
+			}
+			more->addSeparator();
+		}
 		for (QPushButton *one : { m_folder_button, m_find, m_identify }) {
 			if (one == m_identify && !snurra_fingerprints_available()) continue;
 			QAction *line = more->addAction(one->text());
@@ -325,8 +608,57 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 	m_more->setMenu(more);
 	top->addWidget(m_more);
 	fold_buttons();
+	/* The three ways to show them, before the search. */
+	QButtonGroup *views = new QButtonGroup(this);
+	const struct {
+		view_t view;
+		const char *text;
+		const char *name;
+		const char *tip;
+	} kinds[] = {
+		{ list_view, QT_TR_NOOP("List"), "snurra-view-list", QT_TR_NOOP("Every tune in a row of its own (Ctrl+1)") },
+		{ folder_view, QT_TR_NOOP("Folders"), "snurra-view-folders",
+		  QT_TR_NOOP("A folder at a time: double-click one to go in, Backspace or the arrow to come out (Ctrl+2)") },
+		{ tree_view, QT_TR_NOOP("Tree"), "snurra-view-tree", QT_TR_NOOP("The folders as a tree, each opened in place (Ctrl+3)") },
+	};
+	for (const auto &kind : kinds) {
+		QToolButton *one = new QToolButton(this);
+		one->setText(tr(kind.text));
+		one->setObjectName(QLatin1String(kind.name));
+		one->setToolTip(tr(kind.tip));
+		one->setCheckable(true);
+		one->setAutoRaise(true);
+		views->addButton(one, int(kind.view));
+		top->insertWidget(int(kind.view), one);
+		m_view_button[kind.view] = one;
+		QShortcut *key = new QShortcut(QKeySequence(Qt::CTRL | Qt::Key(Qt::Key_1 + int(kind.view))), this);
+		key->setContext(Qt::WidgetWithChildrenShortcut);
+		const view_t view = kind.view;
+		connect(key, &QShortcut::activated, this, [this, view] { set_view(view, true); });
+	}
+	connect(views, &QButtonGroup::idClicked, this, [this](int id) { set_view(view_t(id), true); });
+	fold_buttons();
+
+	/* folder_view's way out, and where it is. */
+	m_folder_bar = new QWidget(this);
+	m_folder_bar->setObjectName(QStringLiteral("snurra-folder-bar"));
+	QHBoxLayout *bar = new QHBoxLayout(m_folder_bar);
+	bar->setContentsMargins(0, 0, 0, 0);
+	m_up = new QToolButton(m_folder_bar);
+	m_up->setObjectName(QStringLiteral("snurra-folder-up"));
+	m_up->setArrowType(Qt::UpArrow);
+	m_up->setToolTip(tr("Out of this folder (Backspace)"));
+	m_up->setAutoRaise(true);
+	connect(m_up, &QToolButton::clicked, this, &snurra_library::leave_folder);
+	m_where = new QLabel(m_folder_bar);
+	m_where->setObjectName(QStringLiteral("snurra-folder-where"));
+	m_where->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+	bar->addWidget(m_up);
+	bar->addWidget(m_where, 1);
+	m_folder_bar->hide();
 	QVBoxLayout *column = new QVBoxLayout(this);
 	column->addLayout(top);
+	column->addWidget(m_folder_bar);
 	column->addWidget(m_view, 1);
 	column->addWidget(m_status);
 	resize(640, 420);
@@ -334,13 +666,19 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 	connect(m_search, &QLineEdit::textChanged, this, &snurra_library::set_search);
 	/* Enter in the search plays what is first listed. */
 	connect(m_search, &QLineEdit::returnPressed, this, [this] {
-		const QModelIndex first = m_filter->index(0, 0);
-		if (first.isValid()) emit play_requested(first.data(PATH_ROLE).toString());
+		const QString first = shown().value(0);
+		if (!first.isEmpty()) emit play_requested(first);
 	});
 	/* A double-click, not `activated`: some styles activate on one click,
-	 * and a click is for choosing what to drag. Enter is the view's own. */
+	 * and a click is for choosing what to drag. Enter is the view's own.
+	 * A folder is entered (the tree opens it itself). */
 	connect(m_view, &QAbstractItemView::doubleClicked, this, [this](const QModelIndex &index) {
-		emit play_requested(m_filter->index(index.row(), 0).data(PATH_ROLE).toString());
+		if (library_folders_model::is_folder(index)) {
+			if (m_view_mode == folder_view) enter_folder(library_folders_model::folder_key(index));
+			return;
+		}
+		const QString path = index.siblingAtColumn(NAME).data(PATH_ROLE).toString();
+		if (!path.isEmpty()) emit play_requested(path);
 	});
 	connect(choose, &QPushButton::clicked, this, [this] {
 		const QString chosen = QFileDialog::getExistingDirectory(this, tr("Music folder"), crate().isEmpty() ? m_folder : m_last_folder);
@@ -377,7 +715,89 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 	 * half the screen before anything is asked. */
 	m_search->setFocus();
 #endif
+	const QString kept_view = QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(VIEW_KEY).toString();
+	set_view(kept_view == QLatin1String("folders") ? folder_view : kept_view == QLatin1String("tree") ? tree_view : list_view);
 	set_folder(folder.isEmpty() ? default_folder() : folder);
+}
+
+void snurra_library::set_view(view_t view, bool remember) {
+	if (remember)
+		QSettings(QStringLiteral("snurra"), QStringLiteral("snurra"))
+		        .setValue(VIEW_KEY, view == folder_view ? QStringLiteral("folders") : view == tree_view ? QStringLiteral("tree") : QStringLiteral("list"));
+	m_view_button[view]->setChecked(true);
+	if (view == m_view_mode && m_folders->flat() == (view == list_view)) return;
+	/* The tune chosen stays chosen, and in a folder entered, its own. */
+	const QString was = current();
+	m_view_mode = view;
+	m_view->setRootIsDecorated(view == tree_view);
+	m_view->setItemsExpandable(view == tree_view);
+	m_view->setExpandsOnDoubleClick(view == tree_view);
+	m_folders->set_flat(view == list_view);   /* remade: show_open() */
+	if (view == folder_view && !was.isEmpty() && m_items.contains(was)) {
+		/* Into the folder the chosen tune is in. */
+		const QModelIndex tune = m_folders->mapFromSource(m_filter->mapFromSource(m_items.value(was)->index()));
+		QStringList names;
+		for (QModelIndex up = tune.parent(); up.isValid(); up = up.parent()) names.prepend(up.data().toString());
+		m_open = names.join(QLatin1Char('/'));
+	}
+	m_keep_current = was;
+	show_open();
+	say();
+}
+
+/* The folder entered, the tree's folders opened, the row chosen: as they
+ * were before the rows were remade, as far as they are still there. */
+void snurra_library::show_open() {
+	if (!m_folder_bar) return;   /* still being made */
+	if (m_view_mode == folder_view) {
+		QModelIndex root = m_folders->folder_index(m_open);
+		/* Gone -- a search leaving nothing in it: the nearest still there. */
+		while (!m_open.isEmpty() && !root.isValid()) {
+			m_open = m_open.contains(QLatin1Char('/')) ? m_open.section(QLatin1Char('/'), 0, -2) : QString();
+			root = m_folders->folder_index(m_open);
+		}
+		m_view->setRootIndex(root);
+	} else {
+		m_view->setRootIndex(QModelIndex());
+	}
+	if (m_view_mode == tree_view) {
+		const QStringList opened = m_opened;
+		for (const QString &key : opened) m_view->expand(m_folders->folder_index(key));
+	}
+	m_folder_bar->setVisible(m_view_mode == folder_view);
+	m_up->setEnabled(!m_open.isEmpty());
+	const QString top = crate().isEmpty() ? QDir(m_folder).dirName() : crate();
+	m_where->setText(m_open.isEmpty() ? top : top + QStringLiteral(" / ") + QString(m_open).replace(QLatin1Char('/'), QStringLiteral(" / ")));
+	m_where->setToolTip(m_where->text());
+	QModelIndex keep;
+	if (m_keep_current.startsWith(QLatin1Char('/'))) keep = m_folders->folder_index(m_keep_current.mid(1));
+	else if (QStandardItem *item = m_items.value(m_keep_current)) keep = m_folders->mapFromSource(m_filter->mapFromSource(item->index()));
+	if (keep.isValid() && (m_view_mode != folder_view || keep.parent() == m_view->rootIndex())) {
+		m_view->selectionModel()->setCurrentIndex(keep, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+		m_view->scrollTo(keep);
+	}
+}
+
+void snurra_library::enter_folder(const QString &names) {
+	if (m_view_mode != folder_view || !m_folders->folder_index(names).isValid()) return;
+	m_keep_current.clear();
+	m_open = names;
+	show_open();
+	/* The first row chosen, so the keys go on from there. */
+	if (m_folders->rowCount(m_view->rootIndex()) > 0) {
+		const QModelIndex first = m_folders->index(0, NAME, m_view->rootIndex());
+		m_view->selectionModel()->setCurrentIndex(first, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+	}
+	say();
+}
+
+void snurra_library::leave_folder() {
+	if (m_view_mode != folder_view || m_open.isEmpty()) return;
+	/* Back out onto the folder come out of, chosen. */
+	m_keep_current = QStringLiteral("/") + m_open;
+	m_open = m_open.contains(QLatin1Char('/')) ? m_open.section(QLatin1Char('/'), 0, -2) : QString();
+	show_open();
+	say();
 }
 
 snurra_library::~snurra_library() {
@@ -389,6 +809,11 @@ snurra_library::~snurra_library() {
 void snurra_library::set_folder(const QString &folder, bool remember) {
 	stop_tempos();
 	stop_scan();
+	/* Another top folder: from its top, nothing open. */
+	if (QDir(folder).absolutePath() != m_folder) {
+		m_open.clear();
+		m_opened.clear();
+	}
 	m_folder = QDir(folder).absolutePath();
 	if (QFileInfo(m_folder).isDir()) m_last_folder = m_folder;
 	if (remember) QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).setValue(FOLDER_KEY, m_folder);
@@ -523,7 +948,19 @@ void snurra_library::set_search(const QString &words) {
 
 QStringList snurra_library::shown() const {
 	QStringList paths;
-	for (int row = 0; row < m_filter->rowCount(); ++row) paths << m_filter->index(row, 0).data(PATH_ROLE).toString();
+	if (m_view_mode == list_view) {
+		for (int row = 0; row < m_filter->rowCount(); ++row) paths << m_filter->index(row, 0).data(PATH_ROLE).toString();
+		return paths;
+	}
+	/* The folder entered's own; or the tree's, every one, in its order. */
+	std::function<void(const QModelIndex &)> walk = [&](const QModelIndex &parent) {
+		for (int row = 0; row < m_folders->rowCount(parent); ++row) {
+			const QModelIndex at = m_folders->index(row, NAME, parent);
+			if (!library_folders_model::is_folder(at)) paths << at.data(PATH_ROLE).toString();
+			else if (m_view_mode == tree_view) walk(at);
+		}
+	};
+	walk(m_view->rootIndex());
 	return paths;
 }
 
@@ -676,14 +1113,20 @@ void snurra_library::find_tempos() {
 
 QStringList snurra_library::chosen() const {
 	QStringList paths;
-	for (const QModelIndex &index : m_view->selectionModel()->selectedRows(NAME)) paths << index.data(PATH_ROLE).toString();
+	for (const QModelIndex &index : m_view->selectionModel()->selectedRows(NAME))
+		if (!library_folders_model::is_folder(index)) paths << index.data(PATH_ROLE).toString();
 	return paths;
 }
 
 void snurra_library::choose_row(int at) {
-	const int rows = m_filter->rowCount();
-	if (rows <= 0) return;
-	const QModelIndex index = m_filter->index(std::clamp(at, 0, rows - 1), NAME);
+	/* The rows as they are seen, folders and all, from the top. */
+	QModelIndex index = m_folders->index(0, NAME, m_view->rootIndex());
+	if (!index.isValid()) return;
+	for (int i = 0; i < at; ++i) {
+		const QModelIndex next = m_view->indexBelow(index);
+		if (!next.isValid()) break;
+		index = next;
+	}
 	m_view->setCurrentIndex(index);
 	m_view->selectionModel()->select(index, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
 	m_view->scrollTo(index);
@@ -699,16 +1142,32 @@ void snurra_library::set_match(int key, double bpm, const QString &deck) {
 }
 
 bool snurra_library::key_matches(int row) const {
-	return m_filter->key_mixes(m_filter->index(row, KEY));
+	QStandardItem *item = m_items.value(shown().value(row));
+	return item && m_filter->key_mixes(m_filter->mapFromSource(item->index()).siblingAtColumn(KEY));
 }
 
 bool snurra_library::bpm_matches(int row) const {
-	return m_filter->bpm_mixes(m_filter->index(row, BPM));
+	QStandardItem *item = m_items.value(shown().value(row));
+	return item && m_filter->bpm_mixes(m_filter->mapFromSource(item->index()).siblingAtColumn(BPM));
 }
 
 void snurra_library::step_choice(int by) {
-	const QModelIndex now = m_view->currentIndex();
-	choose_row(now.isValid() ? now.row() + by : (by > 0 ? 0 : m_filter->rowCount() - 1));
+	QModelIndex index = m_view->currentIndex().siblingAtColumn(NAME);
+	if (!index.isValid()) {
+		index = m_folders->index(0, NAME, m_view->rootIndex());
+		if (by < 0)
+			for (QModelIndex next = m_view->indexBelow(index); next.isValid(); next = m_view->indexBelow(next)) index = next;
+	} else {
+		for (int i = 0; i < std::abs(by); ++i) {
+			const QModelIndex next = by > 0 ? m_view->indexBelow(index) : m_view->indexAbove(index);
+			if (!next.isValid()) break;
+			index = next;
+		}
+	}
+	if (!index.isValid()) return;
+	m_view->setCurrentIndex(index);
+	m_view->selectionModel()->select(index, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+	m_view->scrollTo(index);
 }
 
 QWidget *snurra_library::list() const {
@@ -782,6 +1241,11 @@ void snurra_library::resizeEvent(QResizeEvent *event) {
 
 bool snurra_library::eventFilter(QObject *watched, QEvent *event) {
 	if (m_view && watched == m_view->viewport() && event->type() == QEvent::Resize) fit_columns();
+	/* A width changed while the header is held is the person's. */
+	if (m_view && watched == m_view->header()->viewport()) {
+		if (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonDblClick) m_header_held = true;
+		else if (event->type() == QEvent::MouseButtonRelease) m_header_held = false;
+	}
 	return QWidget::eventFilter(watched, event);
 }
 
@@ -800,15 +1264,33 @@ void snurra_library::fit_columns() {
 	/* BPM 4 letters, Key 7 (fit to "12A Dbm"), Artist and Folder 12. */
 	const int fixed = letter * (12 + 4 + 7 + 12);
 	const bool narrow = width - fixed < letter * 20;
-	/* Narrow, Artist is sized at every width, not only on becoming
-	 * narrow: sized once for the width it first had, it kept that when
-	 * the list settled narrower, and the name fell under half (seen at a
-	 * phone's 412, 2026-12-08). The name keeps half the list at least. */
-	if (narrow == m_narrow && !narrow) return;
-	m_narrow = narrow;
-	header->setSectionHidden(FOLDER, narrow);
-	const int artist = std::min((width - letter * (4 + 7)) / 4, width / 2 - letter * (4 + 7));
-	header->resizeSection(ARTIST, narrow ? std::max(letter * 4, artist) : letter * 12);
+	m_fitting = true;
+	if (narrow != m_narrow) {
+		m_narrow = narrow;
+		header->setSectionHidden(FOLDER, narrow);
+	}
+	if (!m_columns_set) {
+		/* Narrow, Artist is sized at every width, not only on becoming
+		 * narrow: sized once for the width it first had, it kept that
+		 * when the list settled narrower, and the name fell under half
+		 * (seen at a phone's 412, 2026-12-08). The name keeps half the
+		 * list at least. */
+		const int artist = narrow ? std::max(letter * 4, std::min((width - letter * (4 + 7)) / 4, width / 2 - letter * (4 + 7))) : letter * 12;
+		header->resizeSection(ARTIST, artist);
+		header->resizeSection(BPM, letter * 4);
+		/* A key is "12A Dbm": seven, or it was cut to "12A D...". */
+		header->resizeSection(KEY, letter * 7);
+		if (!narrow) header->resizeSection(FOLDER, letter * 12);
+		const int others = artist + letter * (4 + 7) + (narrow ? 0 : letter * 12);
+		header->resizeSection(NAME, std::max(letter * 6, width - others - m_view->indentation() * (m_view_mode == tree_view ? 2 : 0)));
+	}
+	m_fitting = false;
+}
+
+void snurra_library::fit_columns_again() {
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(COLUMNS_KEY);
+	m_columns_set = false;
+	fit_columns();
 }
 
 /*
@@ -1001,8 +1483,13 @@ void snurra_library::fold_buttons() {
 	int wanted = fontMetrics().averageCharWidth() * 12;
 	for (QPushButton *one : findChildren<QPushButton *>())
 		if (one != m_more && (one != m_identify || identify)) wanted += one->sizeHint().width() + 6;
+	for (const QToolButton *one : m_view_button)
+		if (one) wanted += one->sizeHint().width() + 6;
 	const bool folded = m_touch || width() < wanted;
 	m_more->setVisible(folded);
+	/* Folded, the three views are the first lines of "more". */
+	for (QToolButton *one : m_view_button)
+		if (one) one->setVisible(!folded);
 	m_folder_button->setVisible(!folded);
 	m_find->setVisible(!folded);
 	m_identify->setVisible(!folded && identify);
@@ -1019,5 +1506,5 @@ QString snurra_library::current() const {
 	const QStringList paths = chosen();
 	if (!paths.isEmpty()) return paths.first();
 	const QModelIndex at = m_view->currentIndex();
-	return at.isValid() ? shown().value(at.row()) : QString();
+	return at.isValid() && !library_folders_model::is_folder(at) ? at.siblingAtColumn(NAME).data(PATH_ROLE).toString() : QString();
 }

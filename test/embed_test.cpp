@@ -31,6 +31,7 @@
 #include <QSlider>
 #include <QTreeView>
 #include <QSignalSpy>
+#include <QMouseEvent>
 #include <QTemporaryDir>
 #include <QThread>
 #include <QToolButton>
@@ -121,6 +122,8 @@ private slots:
 	void a_trains_next_tile_dragged_comes_in_on_the_beat();
 	void loop_plays_again_from_the_start();
 	void the_library_lists_finds_and_hands_out_tunes();
+	void the_library_shows_its_folders_entered_or_as_a_tree();
+	void the_librarys_columns_keep_the_widths_dragged();
 	void a_file_dropped_on_a_tile_takes_its_place();
 	void a_tile_dropped_on_another_trades_places();
 	void the_tempo_reaches_16_and_snaps_to_the_middle();
@@ -1117,6 +1120,186 @@ void embed_test::loop_plays_again_from_the_start() {
 	a->request_playing(false);
 	QTest::qWait(1500);
 	QVERIFY2(!a->playing(), "a pause was taken for an end");
+}
+
+/*
+ * The library's three views (sec 3b; the holder, 2026-12-12: folders "a
+ * first class citizen, easily switchable", entered and left, and a
+ * tree): a button or Ctrl+1, 2, 3 switches; a folder is entered by a
+ * double-click and left by Backspace or the arrow, the one come out of
+ * chosen; the search narrows the folders to those with a tune found;
+ * the tree lists every tune under its folders; the view chosen is the
+ * next library's.
+ */
+void embed_test::the_library_shows_its_folders_entered_or_as_a_tree() {
+	QSettings settings(QStringLiteral("snurra"), QStringLiteral("snurra"));
+	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("library/view")); });
+	settings.remove(QStringLiteral("library/view"));
+	QTemporaryDir dir;
+	const QStringList names{ QStringLiteral("top.wav"), QStringLiteral("live/one.wav"), QStringLiteral("live/2024/two.wav"),
+		                 QStringLiteral("studio/three.wav") };
+	for (const QString &name : names) {
+		QVERIFY(QDir(dir.path()).mkpath(QFileInfo(name).path()));
+		QFile file(dir.filePath(name));
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav(4800));
+	}
+	auto at = [&](int i) { return dir.filePath(names[i]); };
+	snurra_library library(dir.path());
+	library.resize(900, 500);
+	library.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&library));
+	QTRY_VERIFY_WITH_TIMEOUT(!library.scanning(), 5000);
+	QCOMPARE(library.view(), snurra_library::list_view);
+	QCOMPARE(library.shown().size(), 4);
+	QTreeView *view = library.findChild<QTreeView *>();
+	QAbstractItemModel *model = view->model();
+	QWidget *bar = library.findChild<QWidget *>(QStringLiteral("snurra-folder-bar"));
+	QVERIFY(bar && !bar->isVisible());
+
+	/* Folders: the top folder's own, its folders first. */
+	library.findChild<QToolButton *>(QStringLiteral("snurra-view-folders"))->click();
+	QCOMPARE(library.view(), snurra_library::folder_view);
+	QVERIFY(bar->isVisible());
+	QCOMPARE(library.shown(), QStringList{ at(0) });
+	auto row_names = [&] {
+		QStringList seen;
+		for (int row = 0; row < model->rowCount(view->rootIndex()); ++row) seen << model->index(row, 0, view->rootIndex()).data().toString();
+		return seen;
+	};
+	QCOMPARE(row_names(), (QStringList{ "live", "studio", "top" }));
+	auto double_click = [&](const QString &name) {
+		const QModelIndex row = model->index(int(row_names().indexOf(name)), 0, view->rootIndex());
+		QVERIFY(row.isValid());
+		const QRect place = view->visualRect(row);
+		/* A press first: the view counts a double-click on what it saw pressed. */
+		QTest::mouseClick(view->viewport(), Qt::LeftButton, {}, place.center());
+		QTest::mouseDClick(view->viewport(), Qt::LeftButton, {}, place.center());
+	};
+	double_click(QStringLiteral("live"));
+	QCOMPARE(library.open_folder(), QStringLiteral("live"));
+	QCOMPARE(row_names(), (QStringList{ "2024", "one" }));
+	QCOMPARE(library.shown(), QStringList{ at(1) });
+	double_click(QStringLiteral("2024"));
+	QCOMPARE(library.open_folder(), QStringLiteral("live/2024"));
+	QCOMPARE(library.shown(), QStringList{ at(2) });
+	QToolButton *up = library.findChild<QToolButton *>(QStringLiteral("snurra-folder-up"));
+	up->click();
+	QCOMPARE(library.open_folder(), QStringLiteral("live"));
+	QCOMPARE(view->currentIndex().data().toString(), QStringLiteral("2024"));   /* the one come out of */
+	view->setFocus();
+	QTest::keyClick(view, Qt::Key_Backspace);
+	QCOMPARE(library.open_folder(), QString());
+	QVERIFY(!up->isEnabled());
+	QCOMPARE(view->currentIndex().data().toString(), QStringLiteral("live"));
+	/* Enter on a folder goes in, on a tune asks to play it. */
+	QSignalSpy asked(&library, &snurra_library::play_requested);
+	QTest::keyClick(view, Qt::Key_Return);
+	QCOMPARE(library.open_folder(), QStringLiteral("live"));
+	library.choose_row(1);
+	QTest::keyClick(view, Qt::Key_Return);
+	QCOMPARE(asked.size(), 1);
+	QCOMPARE(asked.first().first().toString(), at(1));
+	QCOMPARE(library.chosen(), QStringList{ at(1) });
+	library.leave_folder();
+
+	/* The search: only folders with a tune found, and in them. */
+	library.set_search(QStringLiteral("two"));
+	QCOMPARE(row_names(), QStringList{ "live" });
+	QVERIFY(library.shown().isEmpty());
+	library.enter_folder(QStringLiteral("live/2024"));
+	QCOMPARE(library.shown(), QStringList{ at(2) });
+	library.set_search(QString());
+	QCOMPARE(library.open_folder(), QStringLiteral("live/2024"));   /* stays where it was */
+	library.leave_folder();
+	library.leave_folder();
+
+	/* The tree, by its key: every tune, under its folders, folders first. */
+	view->setFocus();
+	QTest::keyClick(view, Qt::Key_3, Qt::ControlModifier);
+	QCOMPARE(library.view(), snurra_library::tree_view);
+	QVERIFY(!bar->isVisible());
+	QCOMPARE(library.shown(), (QStringList{ at(2), at(1), at(3), at(0) }));
+	QCOMPARE(row_names(), (QStringList{ "live", "studio", "top" }));
+	const QModelIndex live = model->index(0, 0);
+	QVERIFY(!view->isExpanded(live));
+	view->setCurrentIndex(live);
+	QTest::keyClick(view, Qt::Key_Return);   /* opened in place, and closed */
+	QVERIFY(view->isExpanded(live));
+	QTest::keyClick(view, Qt::Key_Return);
+	QVERIFY(!view->isExpanded(live));
+	QTest::keyClick(view, Qt::Key_Return);
+	QCOMPARE(library.view(), snurra_library::tree_view);
+	/* Kept open as the rows are remade, by a search and back. */
+	library.set_search(QStringLiteral("o"));
+	library.set_search(QString());
+	QVERIFY(view->isExpanded(model->index(0, 0)));
+	/* The browse knob goes down the rows as they are seen. */
+	library.choose_row(0);
+	library.step_choice(1);
+	QCOMPARE(view->currentIndex().data().toString(), QStringLiteral("2024"));
+
+	/* Back to the list, by its key; the next library opens as chosen. */
+	QTest::keyClick(view, Qt::Key_2, Qt::ControlModifier);
+	QCOMPARE(library.view(), snurra_library::folder_view);
+	{
+		snurra_library next(dir.path());
+		QCOMPARE(next.view(), snurra_library::folder_view);
+	}
+	QTest::keyClick(view, Qt::Key_1, Qt::ControlModifier);
+	QCOMPARE(library.view(), snurra_library::list_view);
+	QCOMPARE(library.shown().size(), 4);
+	QCOMPARE(model->rowCount(), 4);   /* no folder rows */
+	/* For a finger, the three are the first lines of "more", the one
+	 * shown ticked. */
+	library.set_touch(true);
+	QVERIFY(!library.findChild<QToolButton *>(QStringLiteral("snurra-view-tree"))->isVisible());
+	QPushButton *more = library.findChild<QPushButton *>(QStringLiteral("snurra-library-more"));
+	QVERIFY(more && more->isVisible());
+	emit more->menu()->aboutToShow();
+	QAction *list_line = more->menu()->findChild<QAction *>(QStringLiteral("snurra-view-list-line"));
+	QVERIFY(list_line && list_line->isChecked());
+	more->menu()->findChild<QAction *>(QStringLiteral("snurra-view-tree-line"))->trigger();
+	QCOMPARE(library.view(), snurra_library::tree_view);
+}
+
+/*
+ * Every column dragged wider or narrower by the person, and kept so:
+ * through the list's resizes, which fitted them again, and for the next
+ * start (the holder, 2026-12-12: "the columns to be resizable, there are
+ * bugs now" -- Name was Qt's Stretch, which cannot be dragged).
+ */
+void embed_test::the_librarys_columns_keep_the_widths_dragged() {
+	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("library/columns")); });
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("library/columns"));
+	QTemporaryDir dir;
+	snurra_library library(dir.path());
+	library.resize(900, 400);
+	library.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&library));
+	QHeaderView *header = library.findChild<QTreeView *>()->header();
+	for (int column = 0; column < header->count(); ++column) QCOMPARE(header->sectionResizeMode(column), QHeaderView::Interactive);
+	/* Fitted: the name the most room. */
+	QVERIFY(header->sectionSize(0) > header->sectionSize(1));
+	/* Name's border dragged, as a hand does it: pressed, moved, let go. */
+	const int border = header->sectionViewportPosition(0) + header->sectionSize(0) - 1;
+	const int y = header->height() / 2;
+	QTest::mousePress(header->viewport(), Qt::LeftButton, {}, QPoint(border, y));
+	QMouseEvent moved(QEvent::MouseMove, QPointF(200, y), header->viewport()->mapToGlobal(QPointF(200, y)), Qt::NoButton, Qt::LeftButton, {});
+	QCoreApplication::sendEvent(header->viewport(), &moved);
+	QTest::mouseRelease(header->viewport(), Qt::LeftButton, {}, QPoint(200, y));
+	const int dragged = header->sectionSize(0);
+	QVERIFY2(std::abs(dragged - 200) < 8, qPrintable(QString::number(dragged)));
+	const int artist = header->sectionSize(1);
+	library.resize(1000, 400);
+	QTRY_COMPARE_WITH_TIMEOUT(library.findChild<QTreeView *>()->viewport()->width() > 900, true, 2000);
+	QCOMPARE(header->sectionSize(0), dragged);
+	QCOMPARE(header->sectionSize(1), artist);
+	snurra_library next(dir.path());
+	next.resize(700, 400);
+	next.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&next));
+	QCOMPARE(next.findChild<QTreeView *>()->header()->sectionSize(0), dragged);
 }
 
 /*

@@ -2421,6 +2421,37 @@ crate "History 2026-12-12", dated by the evening -- six hours before
 the moment, so a set past midnight stays the night it began -- local
 files only (`a_track_heard_is_marked_played_in_the_browser`). A window's
 tiles keep none: listening is not a set.
+**The browser's three views (the holder, 2026-12-12: "the music browser
+to support dir view also ... a first class citizen, easily switchable",
+"both enter exit dir type view, and ... a tree view"):** List, every
+tune a row as before; Folders, one folder at a time, entered by a
+double-click or Enter and left by Backspace or the arrow above the list
+(the folder come out of chosen); Tree, the folders opened in place.
+Three buttons before the search and Ctrl+1, 2, 3; where the buttons
+fold (a finger, a narrow window) one button named for the view, its
+menu the three. The choice is kept (`library/view`, written only when
+chosen). One model, `library_folders_model`, over the search's and
+sort's own rows, so a tune is found, sorted, tagged, marked and tinted
+alike in all three; its folders are the Folder column's -- for a crate
+from where their paths part -- and a folder appears only where a tune
+is, so a search narrows the folders too. Folders before tunes, by name
+as people count. Remade whole when the rows change; the folder entered,
+those opened and the row chosen are kept by name. `shown()`, the
+browse knob and Enter follow the view: a folder's own tunes, the tree
+in its order. A folder of the browser's slot (`folders`, below) is
+still the top folder; Folders and Tree are inside it. Tested in
+`the_library_shows_its_folders_entered_or_as_a_tree`.
+
+**The browser's columns, every one dragged (the same day: "the columns
+to be resizable, there are bugs now"):** Name was Qt's Stretch, which
+no one can drag, so its border with Artist did not move, and the fit at
+each resize put a dragged Artist back. Now all are Interactive and the
+last shown takes up what is over; fitted to the list only until one is
+dragged -- told by the header being held -- then kept (`library/columns`,
+the header's own state) for the next start too, until "Fit columns" on
+the header's right-click. Folder still hides when narrow. Tested in
+`the_librarys_columns_keep_the_widths_dragged`.
+
 **The browser's folders, a slot of the view (the same day):** `folders`
 is the file system's folders as a tree (`snurra_library_folders`),
 opened to the browser's folder and following it; one pressed becomes
