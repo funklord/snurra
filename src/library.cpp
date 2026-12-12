@@ -31,6 +31,8 @@
 #include <QSettings>
 #include <QSortFilterProxyModel>
 #include <QStandardItemModel>
+#include <QInputDialog>
+#include <QSaveFile>
 #include <QColor>
 #include <QStandardPaths>
 #include <QTreeView>
@@ -61,7 +63,8 @@ const QString FOLDER_KEY = QStringLiteral("library/folder");
 
 QString default_folder() {
 	const QString chosen = QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(FOLDER_KEY).toString();
-	if (!chosen.isEmpty() && QFileInfo(chosen).isDir()) return chosen;
+	/* A folder, or a crate (a playlist) chosen last. */
+	if (!chosen.isEmpty() && (QFileInfo(chosen).isDir() || (QFileInfo(chosen).isFile() && snurra_is_playlist(chosen)))) return chosen;
 	const QString music = QStandardPaths::writableLocation(QStandardPaths::MusicLocation);
 	return QFileInfo(music).isDir() ? music : QDir::homePath();
 }
@@ -240,6 +243,22 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 		played->setChecked(all_played);
 		played->setToolTip(tr("Marked as played tonight: a check before the name"));
 		connect(played, &QAction::toggled, this, [this, paths](bool on) { mark_played(paths, on); });
+		/* Into a crate, or out of the one shown. */
+		QMenu *into = menu.addMenu(tr("Add to crate"));
+		into->setObjectName(QStringLiteral("snurra-add-to-crate"));
+		for (const QString &name : crates())
+			connect(into->addAction(name), &QAction::triggered, this, [this, name, paths] { add_to_crate(name, paths); });
+		if (!into->isEmpty()) into->addSeparator();
+		connect(into->addAction(tr("New crate...")), &QAction::triggered, this, [this, paths] {
+			const QString name = QInputDialog::getText(this, tr("New crate"), tr("Its name:"));
+			if (!name.trimmed().isEmpty() && !add_to_crate(name, paths))
+				set_status(tr("No crate called %1 could be made in %2").arg(name, QDir::toNativeSeparators(crates_folder())));
+		});
+		if (!crate().isEmpty()) {
+			QAction *out = menu.addAction(tr("Take out of %1").arg(crate()));
+			out->setObjectName(QStringLiteral("snurra-out-of-crate"));
+			connect(out, &QAction::triggered, this, [this, paths] { remove_from_crate(crate(), paths); });
+		}
 		if (on_menu) on_menu(menu, paths);
 		menu.exec(m_view->viewport()->mapToGlobal(at));
 	});
@@ -324,9 +343,30 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 		emit play_requested(m_filter->index(index.row(), 0).data(PATH_ROLE).toString());
 	});
 	connect(choose, &QPushButton::clicked, this, [this] {
-		const QString chosen = QFileDialog::getExistingDirectory(this, tr("Music folder"), m_folder);
+		const QString chosen = QFileDialog::getExistingDirectory(this, tr("Music folder"), crate().isEmpty() ? m_folder : m_last_folder);
 		if (!chosen.isEmpty()) set_folder(chosen, true);
 	});
+	/* The crates, one chosen in place of the folder, and back. */
+	QPushButton *crates_button = new QPushButton(tr("Crates"), this);
+	crates_button->setObjectName(QStringLiteral("snurra-crates"));
+	crates_button->setToolTip(tr("Lists of tunes made by hand, kept in %1; right-click tunes to add them")
+	                                  .arg(QDir::toNativeSeparators(crates_folder())));
+	QMenu *crates_menu = new QMenu(crates_button);
+	crates_button->setMenu(crates_menu);
+	connect(crates_menu, &QMenu::aboutToShow, this, [this, crates_menu] {
+		crates_menu->clear();
+		if (!crate().isEmpty() && !m_last_folder.isEmpty())
+			connect(crates_menu->addAction(tr("Back to %1").arg(QDir(m_last_folder).dirName())), &QAction::triggered, this,
+			        [this] { set_folder(m_last_folder, true); });
+		for (const QString &name : crates()) {
+			QAction *one = crates_menu->addAction(name);
+			one->setCheckable(true);
+			one->setChecked(crate() == name);
+			connect(one, &QAction::triggered, this, [this, name] { set_folder(crate_file(name), true); });
+		}
+		if (crates().isEmpty()) crates_menu->addAction(tr("None yet: right-click tunes, Add to crate"))->setEnabled(false);
+	});
+	top->insertWidget(top->indexOf(choose) + 1, crates_button);
 
 	on_dropped_nowhere = [](const QStringList &paths, const QPoint &) {
 		/* A new snurra opens where the pointer is (main.cpp), so there. */
@@ -350,12 +390,84 @@ void snurra_library::set_folder(const QString &folder, bool remember) {
 	stop_tempos();
 	stop_scan();
 	m_folder = QDir(folder).absolutePath();
+	if (QFileInfo(m_folder).isDir()) m_last_folder = m_folder;
 	if (remember) QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).setValue(FOLDER_KEY, m_folder);
 	m_model->removeRows(0, m_model->rowCount());
 	m_items.clear();
 	for (const std::vector<snurra_library_entry> &entries : std::as_const(m_entries)) add_entries(entries);
 	scan();
 	emit folder_changed(m_folder);
+}
+
+QString snurra_library::crates_folder() {
+	return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/snurra/crates");
+}
+
+QStringList snurra_library::crates() {
+	QStringList names;
+	for (const QFileInfo &file : QDir(crates_folder()).entryInfoList({ QStringLiteral("*.m3u8") }, QDir::Files))
+		names << file.completeBaseName();
+	QCollator counting;
+	counting.setNumericMode(true);
+	counting.setCaseSensitivity(Qt::CaseInsensitive);
+	std::sort(names.begin(), names.end(), [&](const QString &a, const QString &b) { return counting.compare(a, b) < 0; });
+	return names;
+}
+
+QString snurra_library::crate_file(const QString &name) {
+	return crates_folder() + QLatin1Char('/') + name + QStringLiteral(".m3u8");
+}
+
+QString snurra_library::crate() const {
+	const QFileInfo shown(m_folder);
+	return shown.isFile() && QDir(shown.absolutePath()) == QDir(crates_folder()) ? shown.completeBaseName() : QString();
+}
+
+namespace {
+/* A crate's lines written whole, through a file beside it renamed over
+ * it, so a crash leaves the old one. */
+bool write_crate(const QString &file, const QStringList &paths) {
+	QDir().mkpath(QFileInfo(file).absolutePath());
+	QSaveFile out(file);
+	if (!out.open(QIODevice::WriteOnly)) return false;
+	QByteArray text = "#EXTM3U\n";
+	for (const QString &path : paths) text += path.toUtf8() + '\n';
+	out.write(text);
+	return out.commit();
+}
+
+
+/* `paths` at the end of the crate `name`, those there already left where
+ * they are; false for a name that is not a file's of the crates' folder. */
+bool append_to_crate(const QString &name, const QStringList &paths) {
+	/* A name is a file's: nothing that would make it another folder's. */
+	if (name.isEmpty() || name.contains(QLatin1Char('/')) || name.contains(QLatin1Char('\\')) || name.startsWith(QLatin1Char('.')))
+		return false;
+	const QString file = snurra_library::crate_file(name);
+	QStringList kept = QFileInfo(file).isFile() ? snurra_playlist(file, 100000) : QStringList();
+	for (const QString &path : paths) {
+		const QString whole = QFileInfo(path).absoluteFilePath();
+		if (!kept.contains(whole)) kept << whole;
+	}
+	return write_crate(file, kept);
+}
+}
+
+bool snurra_library::add_to_crate(const QString &name, const QStringList &paths) {
+	const QString trimmed = name.trimmed();
+	if (!append_to_crate(trimmed, paths)) return false;
+	if (crate() == trimmed) set_folder(crate_file(trimmed));
+	return true;
+}
+
+bool snurra_library::remove_from_crate(const QString &name, const QStringList &paths) {
+	const QString file = crate_file(name);
+	if (!QFileInfo(file).isFile()) return false;
+	QStringList kept = snurra_playlist(file, 100000);
+	for (const QString &path : paths) kept.removeAll(QFileInfo(path).absoluteFilePath());
+	if (!write_crate(file, kept)) return false;
+	if (crate() == name) set_folder(file);
+	return true;
 }
 
 void snurra_library::set_entries(const QString &source, const std::vector<snurra_library_entry> &entries) {
@@ -434,10 +546,16 @@ void snurra_library::scan() {
 		QStringList all;
 		int listed = 0;
 		int looked_at = 0;
-		QDirIterator it(folder, QDir::Files | QDir::Readable, QDirIterator::Subdirectories | QDirIterator::FollowSymlinks);
-		while (it.hasNext() && !m_stop.load(std::memory_order_relaxed) && looked_at++ < LOOKED_AT_MOST && listed < LISTED_MOST) {
-			const QString path = it.next();
-			if (!snurra_playable_by_name(path)) continue;
+		/* A crate (a playlist) its entries, those still there; a folder
+		 * everything under it. */
+		const bool crate = QFileInfo(folder).isFile() && snurra_is_playlist(folder);
+		const QStringList named = crate ? snurra_playlist(folder, LISTED_MOST) : QStringList();
+		QDirIterator it(crate ? QString() : folder, QDir::Files | QDir::Readable,
+		                QDirIterator::Subdirectories | QDirIterator::FollowSymlinks);
+		auto more = [&] { return crate ? looked_at < int(named.size()) : it.hasNext(); };
+		while (more() && !m_stop.load(std::memory_order_relaxed) && looked_at++ < LOOKED_AT_MOST && listed < LISTED_MOST) {
+			const QString path = crate ? named.at(looked_at - 1) : it.next();
+			if (!snurra_playable_by_name(path) || (crate && !QFileInfo(path).isFile())) continue;
 			piece << path;
 			all << path;
 			++listed;
@@ -749,6 +867,7 @@ void snurra_library::show_marks() {
 
 void snurra_library::found(const QStringList &paths, bool last) {
 	const QDir root(m_folder);
+	const bool crate = !this->crate().isEmpty();
 	m_filter->setDynamicSortFilter(false);
 	for (const QString &path : paths) {
 		const QFileInfo info(path);
@@ -756,7 +875,8 @@ void snurra_library::found(const QStringList &paths, bool last) {
 		name->setData(path, PATH_ROLE);
 		name->setData(path, TIP_ROLE);
 		name->setToolTip(path);
-		QString where = root.relativeFilePath(info.absolutePath());
+		/* In a crate, the folder it is in itself, the crate's being none. */
+		QString where = crate ? QDir::toNativeSeparators(info.absolutePath()) : root.relativeFilePath(info.absolutePath());
 		if (where == QLatin1String(".")) where.clear();
 		m_items.insert(path, name);
 		m_model->appendRow({ name, new QStandardItem(), new QStandardItem(), new QStandardItem(), new QStandardItem(where) });
@@ -772,7 +892,7 @@ void snurra_library::found(const QStringList &paths, bool last) {
 }
 
 void snurra_library::say() {
-	const QString where = QDir::toNativeSeparators(m_folder);
+	const QString where = crate().isEmpty() ? QDir::toNativeSeparators(m_folder) : tr("the crate %1").arg(crate());
 	if (m_scanning) {
 		set_status(tr("Looking in %1 ... %2 so far").arg(where).arg(m_model->rowCount()));
 	} else if (m_model->rowCount() == 0) {

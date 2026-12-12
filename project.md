@@ -2371,6 +2371,18 @@ their tiles out as before. Tested in the same test: in Traktor's the
 jumps, the loop and the pads in their parts and the EQ in the tile,
 and back in snurra's the rows in their order again (giving a row back
 at the end instead, or lending only the pads, fails it).
+**Crates** (2026-12-12; Serato's crates, rekordbox's playlists -- the
+holder's "anything that is now standard"): lists of tunes made by hand,
+each an `.m3u8` of whole paths in `$XDG_DATA_HOME/snurra/crates/`, so
+Mixxx, Traktor or any player reads them too. Right-click tunes, "Add to
+crate" with each crate and "New crate..."; the "Crates" button beside
+"Folder..." shows one in place of the folder, its Folder column each
+tune's own, and "Back to" the folder. In a crate, "Take out of" it. The
+crate shown is remembered as a folder is. Written whole through a file
+renamed over it; a tune already in it is not added twice; a name with
+a slash, or starting with a dot, is refused, so nothing is written
+outside the folder (`a_crate_lists_the_tunes_put_in_it`). Rejected: a
+crate as a list in snurra's settings, which no other program reads.
 **The browser's folders, a slot of the view (the same day):** `folders`
 is the file system's folders as a tree (`snurra_library_folders`),
 opened to the browser's folder and following it; one pressed becomes

@@ -32,6 +32,7 @@
 #include <QProcess>
 #include <QScopeGuard>
 #include <QRegularExpression>
+#include <QSettings>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QFile>
@@ -113,6 +114,7 @@ private slots:
 	void a_skip_shows_the_frame_heard_not_one_behind();
 	void a_far_target_while_on_the_way_is_a_new_seek();
 	void the_library_shows_a_files_own_title_and_artist();
+	void a_crate_lists_the_tunes_put_in_it();
 	void a_mixs_chapters_are_its_tracklist();
 
 private:
@@ -2083,6 +2085,59 @@ void video_test::a_far_target_while_on_the_way_is_a_new_seek() {
  * and all (the holder: no cleanup removes those); search finds a file by
  * its artist. No file is renamed.
  */
+/*
+ * Crates (Serato's; rekordbox's playlists): tunes put in one by name are
+ * kept in an .m3u8 of whole paths in snurra's data folder; the crate
+ * shown lists those and nothing else of their folder, grows and shrinks
+ * as tunes are added and taken out, and is there again at the next
+ * start. A name that would leave the crates' folder is refused.
+ */
+void video_test::a_crate_lists_the_tunes_put_in_it() {
+	QTemporaryDir dir;
+	QVERIFY(dir.isValid());
+	QVERIFY(QDir(dir.path()).mkpath(QStringLiteral("sub")));
+	QStringList paths;
+	for (const char *name : { "a.wav", "b.wav", "sub/c.wav" }) {
+		QFile file(dir.filePath(QString::fromLatin1(name)));
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(QByteArray(64, '\0'));
+		paths << file.fileName();
+	}
+	auto forget = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("library/folder")); });
+	snurra_library library(dir.path());
+	QTRY_COMPARE_WITH_TIMEOUT(library.shown().size(), 3, 5000);
+	QVERIFY(library.crate().isEmpty());
+	QVERIFY(library.add_to_crate(QStringLiteral("Friday"), { paths[0], paths[2] }));
+	QVERIFY(snurra_library::crates().contains(QStringLiteral("Friday")));
+	const QString file = snurra_library::crate_file(QStringLiteral("Friday"));
+	QVERIFY(file.startsWith(snurra_library::crates_folder()));
+	QCOMPARE(snurra_playlist(file), (QStringList{ paths[0], paths[2] }));
+	/* Shown: those two, from their own folders, nothing else. */
+	library.set_folder(file, true);
+	QCOMPARE(library.crate(), QStringLiteral("Friday"));
+	QTRY_VERIFY_WITH_TIMEOUT(!library.scanning(), 5000);
+	QStringList shown = library.shown();
+	shown.sort();
+	QCOMPARE(shown, (QStringList{ paths[0], paths[2] }));
+	/* Added to while shown, a tune there already not twice. */
+	QVERIFY(library.add_to_crate(QStringLiteral("Friday"), { paths[1], paths[0] }));
+	QTRY_COMPARE_WITH_TIMEOUT(library.shown().size(), 3, 5000);
+	QCOMPARE(snurra_playlist(file).size(), 3);
+	QVERIFY(library.remove_from_crate(QStringLiteral("Friday"), { paths[0] }));
+	QTRY_COMPARE_WITH_TIMEOUT(library.shown().size(), 2, 5000);
+	QVERIFY(!library.shown().contains(paths[0]));
+	/* The next start shows the crate it was left on. */
+	snurra_library again;
+	QCOMPARE(again.crate(), QStringLiteral("Friday"));
+	QTRY_COMPARE_WITH_TIMEOUT(again.shown().size(), 2, 5000);
+	/* Not a name for a file elsewhere. */
+	QVERIFY(!library.add_to_crate(QStringLiteral("../escape"), { paths[1] }));
+	QVERIFY(!library.add_to_crate(QStringLiteral(".hidden"), { paths[1] }));
+	QVERIFY(!library.add_to_crate(QStringLiteral("  "), { paths[1] }));
+	QVERIFY(!QFileInfo::exists(snurra_library::crates_folder() + QStringLiteral("/../escape.m3u8")));
+	QFile::remove(file);
+}
+
 void video_test::the_library_shows_a_files_own_title_and_artist() {
 	if (m_ffmpeg.isEmpty()) QSKIP("no ffmpeg");
 	QTemporaryDir dir;

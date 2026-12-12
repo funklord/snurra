@@ -57,6 +57,20 @@ public:
 	/* Looked through again; `remember` keeps it for the next start. */
 	void set_folder(const QString &folder, bool remember = false);
 	void set_search(const QString &words);
+
+	/* Crates (Serato's; rekordbox's playlists): lists of tunes, kept by
+	 * name as .m3u8 files -- a path a line, which other programs read too
+	 * -- in snurra's own data folder. One set as the folder lists what it
+	 * names. */
+	static QString crates_folder();
+	static QStringList crates();   /* their names, as people count */
+	static QString crate_file(const QString &name);
+	/* Added at its end, those there already left where they are; a crate
+	 * not there yet is made. The list again where it is the one shown. */
+	bool add_to_crate(const QString &name, const QStringList &paths);
+	bool remove_from_crate(const QString &name, const QStringList &paths);
+	/* The crate shown, or empty for a folder. */
+	QString crate() const;
 	/* `source`'s rows, in place of any it gave before, kept across a change
 	 * of folder; played, dragged and analysed by `name` as any other. */
 	void set_entries(const QString &source, const std::vector<snurra_library_entry> &entries);
@@ -168,6 +182,7 @@ private:
 	int m_generation = 0;
 	bool m_narrow = false;   /* Folder hidden and Artist narrowed, for the name's sake */
 	QHash<QString, QStandardItem *> m_items;   /* by path: the name's item */
+	QString m_last_folder;   /* the folder before a crate was shown */
 	QDateTime m_marks_seen;                     /* the marks file's time when last read */
 	void show_marks_of(QStandardItem *name, const QHash<QString, QMap<QString, QString>> &all);
 	void set_status(const QString &text);   /* the line under the list, whole in its tooltip */
