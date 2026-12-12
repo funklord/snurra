@@ -1,3 +1,15 @@
+snurra (0.11) unstable; urgency=medium
+
+  * Stems: a track separated by Demucs into drums, bass, other and
+    vocals, kept as one file, and each turned off and on on a DJ deck.
+    The browser marks the tunes whose key and tempo mix with the deck
+    heard, previews one in the headphones, and keeps crates and the
+    night's history. A track loaded twice is an instant double, a
+    phase meter shows a deck against the one heard, and a saved loop
+    turns on its first pass.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Sat, 12 Dec 2026 11:35:00 +0100
+
 snurra (0.10) unstable; urgency=medium
 
   * The first build put on a device, the phone: the version's new
