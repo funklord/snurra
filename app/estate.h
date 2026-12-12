@@ -75,8 +75,12 @@ public:
 	bool has(int64_t offset, int64_t n) const override;
 	void want(int64_t offset) override;
 
-	/* How many times the fetch was moved, for tests. */
+	/* For tests: how many times the fetch was moved, and how many times
+	 * the reader said where it was at all -- which finds its bytes here
+	 * already, and needs no move, when the fetch has outrun it. */
 	int wants_asked() const { return m_wants.load(); }
+	int wants_told() const { return m_told.load(); }
+	int wants_missing() const { return m_missing.load(); }
 	/* The node's words for the last call that failed; empty after one
 	 * that did not. */
 	QString last_error();
@@ -95,6 +99,8 @@ private:
 	QString m_error;
 	bool m_begun = false;
 	std::atomic<int> m_wants{ 0 };
+	std::atomic<int> m_told{ 0 };
+	std::atomic<int> m_missing{ 0 };   /* told where bytes were not here */
 	void took(const fzn_rpc_library_play_resp_t &reply);
 };
 

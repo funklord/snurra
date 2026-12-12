@@ -131,7 +131,9 @@ bool snurra_estate_bytes::has(int64_t offset, int64_t n) const {
 }
 
 void snurra_estate_bytes::want(int64_t offset) {
+	if (offset >= 0) m_told++;
 	if (m_complete.load() || offset < 0 || has(offset, 1)) return;
+	m_missing++;
 	std::lock_guard<std::mutex> hold(m_lock);
 	if (offset == m_wanted) return;
 	m_wanted = offset;

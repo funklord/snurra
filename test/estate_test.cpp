@@ -407,10 +407,15 @@ void estate_test::a_file_on_another_host_plays_as_it_arrives() {
 		QVERIFY2(std::equal(a.begin(), a.begin() + 2 * n, b.begin()), qPrintable(QStringLiteral("frames from %1 differ").arg(frames)));
 		frames += n;
 	}
-	qInfo("played %lld frames from B in %lld ms, every one the file's own; the fetch moved %d time(s)", (long long)frames,
-	      (long long)took.elapsed(), bytes->wants_asked());
+	qInfo("played %lld frames from B in %lld ms, every one the file's own; told %d time(s), %d missing, the fetch moved %d time(s)",
+	      (long long)frames, (long long)took.elapsed(), bytes->wants_told(), bytes->wants_missing(), bytes->wants_asked());
 	QCOMPARE(frames, local->length());
-	QVERIFY2(bytes->wants_asked() >= 1, "B's fetch was never moved to the reader");
+	/* The reader said where it was; and where its bytes were missing then,
+	 * the fetch was moved there. Under load the fetch can outrun the
+	 * reader, the middle here before it is asked for, and then no move
+	 * is owed (seen twice in full runs, 2026-12; 3 of 3 alone). */
+	QVERIFY2(bytes->wants_told() >= 1, "the reader never said where it was");
+	QVERIFY2(bytes->wants_missing() == 0 || bytes->wants_asked() >= 1, "B's fetch was never moved to the reader");
 }
 
 int run_estate_tests(int argc, char **argv) {
