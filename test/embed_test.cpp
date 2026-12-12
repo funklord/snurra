@@ -5124,11 +5124,36 @@ void embed_test::a_phones_decks_fit_and_show_a_section_at_a_time() {
 					const QRect at(one->mapTo(&dj, QPoint()), one->size());
 					QVERIFY2(dj.rect().contains(at), always);
 				}
+				/* The jumps, in every section (the holder, 2026-12-12: on a
+				 * phone they "sometimes don't exist, they are important"). */
+				for (const char *jump : { "snurra-back", "snurra-forward" }) {
+					QToolButton *one = place->findChild<QToolButton *>(QLatin1String(jump));
+					QVERIFY2(one && one->isVisible(), qPrintable(section.first + QLatin1Char('/') + QLatin1String(jump)));
+					QVERIFY2(one->height() >= 34 && one->width() >= one->fontMetrics().horizontalAdvance(one->text()), jump);
+					QVERIFY2(dj.rect().contains(QRect(one->mapTo(&dj, QPoint()), one->size())), jump);
+				}
 				/* Not twice: the tile's own play is the head's here. */
 				QVERIFY(!place->findChild<QWidget *>(QStringLiteral("snurra-play"))->isVisible());
 			}
 		}
 	}
+	/* A fold's cover screen, 317 wide: the jumps there, each face whole --
+	 * "4b" where "4 bars" has not the room, never cut. */
+	dj.resize(317, 820);
+	QTRY_COMPARE_WITH_TIMEOUT(dj.layout_name(), QStringLiteral("phone"), 1000);
+	QVERIFY(choose(QStringLiteral("FX")));
+	/* A beat known, the step is bars: "4 bars", wider than "10 s". */
+	for (QWidget *place : places)
+		for (snurra_tile *tile : place->findChildren<snurra_tile *>()) tile->set_beats(snurra_beat_grid{ 24000, 0, 10, 48000 });
+	QTest::qWait(60);
+	QCOMPARE(places[0]->findChild<QToolButton *>(QStringLiteral("snurra-back"))->accessibleName(), QStringLiteral("Back 4 bars"));
+	for (QWidget *place : places)
+		for (const char *jump : { "snurra-back", "snurra-forward" }) {
+			QToolButton *one = place->findChild<QToolButton *>(QLatin1String(jump));
+			QVERIFY2(one && one->isVisible(), jump);
+			QVERIFY2(one->width() >= one->fontMetrics().horizontalAdvance(one->text()) + 4,
+			         qPrintable(QStringLiteral("%1 \"%2\" in %3").arg(QLatin1String(jump), one->text()).arg(one->width())));
+		}
 	/* A larger screen -- a fold opened. */
 	dj.resize(1200, 900);
 	QTRY_COMPARE_WITH_TIMEOUT(dj.layout_name(), QStringLiteral("snurra"), 1000);

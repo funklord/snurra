@@ -77,6 +77,47 @@ const struct {
 	            { QT_TRANSLATE_NOOP("QObject", "Purple"), 0xff8a50d8 }, { QT_TRANSLATE_NOOP("QObject", "Pink"), 0xffe050a0 } };
 
 /*
+ * A jump: its step on its face, "4 bars", or close-set where the deck has
+ * not the room, "4b" -- on a fold's cover screen a deck is 155 wide, and
+ * Qt cut the face to "\u2039...s". It asks the room of the whole face and
+ * makes do with the brief one, so which shows follows the room it is
+ * given, never the face it shows.
+ */
+class jump_button : public QToolButton {
+public:
+	explicit jump_button(QWidget *parent) : QToolButton(parent) {}
+	void set_faces(const QString &full, const QString &brief) {
+		m_full = full;
+		m_brief = brief;
+		pick();
+		updateGeometry();
+	}
+	QSize sizeHint() const override { return with_face(QToolButton::sizeHint(), m_full); }
+	QSize minimumSizeHint() const override { return with_face(QToolButton::minimumSizeHint(), m_brief); }
+	bool brief() const { return text() == m_brief && m_brief != m_full; }
+
+protected:
+	void resizeEvent(QResizeEvent *event) override {
+		QToolButton::resizeEvent(event);
+		pick();
+	}
+
+private:
+	QString m_full, m_brief;
+	/* The hint as if the face were `face`, from the one it has. */
+	QSize with_face(QSize hint, const QString &face) const {
+		if (face.isEmpty()) return hint;
+		hint.setWidth(hint.width() - fontMetrics().horizontalAdvance(text()) + fontMetrics().horizontalAdvance(face));
+		return hint;
+	}
+	void pick() {
+		if (m_full.isEmpty()) return;
+		const QString face = width() >= sizeHint().width() ? m_full : m_brief;
+		if (text() != face) setText(face);
+	}
+};
+
+/*
  * A hot cue's pad: its name where it has one, cut to the pad, over a bar
  * of its colour. Held by a finger, which has no right button, it opens
  * the cue's menu, and that press does not go to the cue as well.
@@ -1474,8 +1515,8 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 	/* Jumps (the holder, 2026-11-12): one pair, whose step is the track's
 	 * -- bars where it has a beat, else time or a share of it -- and says
 	 * so on its face. Held, they go on; with Ctrl, they nudge. */
-	m_back = new QToolButton(m_controls);
-	m_forward = new QToolButton(m_controls);
+	m_back = new jump_button(m_controls);
+	m_forward = new jump_button(m_controls);
 	for (QToolButton *jumper : { m_back, m_forward }) {
 		jumper->setAutoRaise(true);
 		jumper->setAutoRepeat(true);
@@ -2003,8 +2044,16 @@ void snurra_tile::show_jumps() {
 	/* Arrow and step close-set (and the controls' sides 2 px, and the
 	 * envelope's toggle on the position's row): a phone's deck, 178 wide,
 	 * gave the jumps 42 of the 44 they ask. */
-	m_back->setText(QStringLiteral("\u2039") + step);
-	m_forward->setText(step + QStringLiteral("\u203a"));
+	/* Brief: the step's number and its unit's first letter, "4b", "10s". */
+	QString brief = step;
+	brief.remove(QLatin1Char(' '));
+	for (int i = 0; i < brief.size(); ++i)
+		if (brief.at(i).isLetter()) {
+			brief.truncate(i + 1);
+			break;
+		}
+	static_cast<jump_button *>(m_back)->set_faces(QStringLiteral("\u2039") + step, QStringLiteral("\u2039") + brief);
+	static_cast<jump_button *>(m_forward)->set_faces(step + QStringLiteral("\u203a"), brief + QStringLiteral("\u203a"));
 	m_back->setAccessibleName(tr("Back %1").arg(step));
 	m_forward->setAccessibleName(tr("Forward %1").arg(step));
 	const QString nudge = tr("; with Ctrl, a 10 ms nudge");

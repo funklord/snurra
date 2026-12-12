@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
  The deck view for a phone on its side: as phone.ui, in half the height:
- no lanes, each deck's play beside its waveform and its two faders on
- one row, and the crossfader beside the sections.
+ no lanes, each deck's play beside its waveform and its two faders and
+ its jumps on one row, and the crossfader beside the sections.
 -->
 <ui version="4.0">
  <class>phone_wide</class>
@@ -58,12 +58,15 @@
        </layout>
       </item>
       <item>
-       <layout class="QHBoxLayout" name="deck_faders" stretch="1,1">
+       <layout class="QHBoxLayout" name="deck_faders" stretch="1,1,0">
         <item>
          <widget class="QWidget" name="level" native="true"/>
         </item>
         <item>
          <widget class="QWidget" name="speed" native="true"/>
+        </item>
+        <item>
+         <widget class="QWidget" name="jump" native="true"/>
         </item>
        </layout>
       </item>
@@ -83,14 +86,7 @@
           <widget class="QWidget" name="stems" native="true"/>
          </item>
          <item>
-          <layout class="QHBoxLayout" name="cues_where" stretch="0,1">
-           <item>
-            <widget class="QWidget" name="jump" native="true"/>
-           </item>
-           <item>
-            <widget class="QWidget" name="position" native="true"/>
-           </item>
-          </layout>
+          <widget class="QWidget" name="position" native="true"/>
          </item>
         </layout>
        </widget>

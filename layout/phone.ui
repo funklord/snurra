@@ -2,8 +2,10 @@
 <!--
  The deck view for a phone held upright (the holder, 2026-12-10): what
  is played with always there (the waveforms, and each deck's title,
- numbers, play, cue and sync, its own waveform, its level and tempo) and
- one section at a time of the rest, chosen at the bottom where a thumb
+ numbers, play, cue and sync, its own waveform, its level with the
+ jumps back and forward beside it (in the cues' section they were gone
+ whenever another was chosen; the holder, 2026-12-12: "they are
+ important"), and its tempo) and one section at a time of the rest, chosen at the bottom where a thumb
  is: the music, the cues and loop, the EQ and key, the decks' effects and
  drums, the master's. A widget
  with a `section` property is one of those, and `touch` on the top widget
@@ -44,7 +46,7 @@
    <item>
     <widget class="QWidget" name="decks" native="true">
      <layout class="QVBoxLayout" name="deck" stretch="0,0,0,0,0,0,0,0,0,0,1">
-      <property name="spacing"><number>3</number></property>
+      <property name="spacing"><number>2</number></property>
       <property name="leftMargin"><number>3</number></property>
       <property name="topMargin"><number>3</number></property>
       <property name="rightMargin"><number>3</number></property>
@@ -79,7 +81,14 @@
        <widget class="QWidget" name="waveform" native="true"/>
       </item>
       <item>
-       <widget class="QWidget" name="level" native="true"/>
+       <layout class="QHBoxLayout" name="deck_level" stretch="1,0">
+        <item>
+         <widget class="QWidget" name="level" native="true"/>
+        </item>
+        <item>
+         <widget class="QWidget" name="jump" native="true"/>
+        </item>
+       </layout>
       </item>
       <item>
        <widget class="QWidget" name="speed" native="true"/>
@@ -97,9 +106,6 @@
          </item>
          <item>
           <widget class="QWidget" name="stems" native="true"/>
-         </item>
-         <item>
-          <widget class="QWidget" name="jump" native="true"/>
          </item>
          <item>
           <widget class="QWidget" name="position" native="true"/>

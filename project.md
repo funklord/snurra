@@ -3056,8 +3056,18 @@ alike.
    size. Fits 412 x 683 and 860 x 364 with every section
    (`a_phones_decks_fit_and_show_a_section_at_a_time`), and was driven on
    an API 34 emulator, which found what the test had not: the view held
-   to the upright layout's height once the phone was turned. Not yet: a
-   cover screen narrower than some 330, the Fold3's.
+   to the upright layout's height once the phone was turned. **The jumps
+   always there, 2026-12-12** (the holder: on a phone "the bwd ffwd
+   buttons sometimes don't exist, they are important"): they were in the
+   cues' section, so gone whenever another was chosen. Now beside each
+   deck's level, upright, and on the faders' row on its side; a row of
+   their own cost 45 px the FX section did not have at 683 high, and
+   beside play, cue and sync a deck at 412 wide was 15 px short. The
+   upright deck's rows are 2 px apart for it, not 3. A jump's face is
+   close-set where the deck has not the room, "‹4b" for "‹4 bars"
+   (`jump_button`): the Fold3's cover screen, 317 wide, had Qt cut it to
+   "‹...s". Seen on an API 34 emulator at 1080 x 1920 and at the cover's
+   832 x 2268.
 4. A train unfolded onto the decks, its automation driving them, a hand
    taking over. **Built 2026-11-20** (`snurra_dj::unfold`, the deck's
    "Unfold across the decks"): a deck holding a whole player spreads it
