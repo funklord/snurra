@@ -904,6 +904,10 @@ public:
 				one->setMinimumHeight(touch ? snurra_tile::TOUCH : 0);
 				snurra_take_fingers(one, touch);
 				if (QByteArray(name) == "transport") one->setSizePolicy(touch ? QSizePolicy::Expanding : QSizePolicy::Fixed, QSizePolicy::Fixed);
+				/* Play is an icon alone, the narrowest of the three: beside
+				 * the waveform on a phone on its side it was 22 px between
+				 * CUE and SYNC. A finger's width at least. */
+				if (one->text().isEmpty() && QByteArray(name) == "transport") one->setMinimumWidth(touch ? snurra_tile::TOUCH : 0);
 			}
 		}
 		const bool wide = layout_now == QLatin1String("phone-wide");

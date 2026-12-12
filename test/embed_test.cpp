@@ -5145,6 +5145,7 @@ void embed_test::a_phones_decks_fit_and_show_a_section_at_a_time() {
 					QWidget *one = named(place, QLatin1String(always));
 					QVERIFY2(one && one->isVisible(), always);
 					QVERIFY2(one->height() >= 34, qPrintable(QStringLiteral("%1 %2 high").arg(QLatin1String(always)).arg(one->height())));
+					if (one->inherits("QToolButton")) QVERIFY2(one->width() >= 34, qPrintable(QStringLiteral("%1 %2 wide").arg(QLatin1String(always)).arg(one->width())));
 					const QRect at(one->mapTo(&dj, QPoint()), one->size());
 					QVERIFY2(dj.rect().contains(at), always);
 				}
