@@ -1,3 +1,12 @@
+snurra (0.11-001) unstable; urgency=medium
+
+  * The browser's folders, entered and left or as a tree, and its
+    columns dragged; a player window kept when the decks' player ends;
+    a track separated while it plays given its stems at once; a stem
+    through the deck's effects alone.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Sat, 12 Dec 2026 13:30:00 +0100
+
 snurra (0.11) unstable; urgency=medium
 
   * Stems: a track separated by Demucs into drums, bass, other and
