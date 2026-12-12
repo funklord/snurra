@@ -598,6 +598,11 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 			}
 			more->addSeparator();
 		}
+		/* The crates, where they too were folded. */
+		if (m_crates && m_crates->isHidden()) {
+			more->addMenu(m_crates->menu())->setObjectName(QStringLiteral("snurra-crates-line"));
+			more->addSeparator();
+		}
 		for (QPushButton *one : { m_folder_button, m_find, m_identify }) {
 			if (one == m_identify && !snurra_fingerprints_available()) continue;
 			QAction *line = more->addAction(one->text());
@@ -705,6 +710,9 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 		if (crates().isEmpty()) crates_menu->addAction(tr("None yet: right-click tunes, Add to crate"))->setEnabled(false);
 	});
 	top->insertWidget(top->indexOf(choose) + 1, crates_button);
+	crates_menu->setTitle(crates_button->text());
+	m_crates = crates_button;
+	fold_buttons();
 
 	on_dropped_nowhere = [](const QStringList &paths, const QPoint &) {
 		/* A new snurra opens where the pointer is (main.cpp), so there. */
@@ -1493,6 +1501,15 @@ void snurra_library::fold_buttons() {
 	m_folder_button->setVisible(!folded);
 	m_find->setVisible(!folded);
 	m_identify->setVisible(!folded && identify);
+	/* And folded, the crates too where the search would be left less
+	 * than ten letters or so (a fold's cover screen, 2026-12-12: "Sear..."
+	 * between Auto DJ, Crates and more). */
+	if (!m_crates) return;
+	int beside = 0;
+	for (QPushButton *one : findChildren<QPushButton *>())
+		if (one != m_crates && !one->isHidden()) beside += one->sizeHint().width() + 6;
+	const int search = width() - beside - m_crates->sizeHint().width() - 6;
+	m_crates->setVisible(!folded || search >= fontMetrics().averageCharWidth() * 10);
 }
 
 QPushButton *snurra_library::add_button(const QString &text, const QString &tip) {

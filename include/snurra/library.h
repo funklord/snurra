@@ -207,6 +207,7 @@ private:
 	class QPushButton *m_identify = nullptr;
 	QPushButton *m_folder_button = nullptr;
 	QPushButton *m_more = nullptr;   /* those three in a menu, where narrow or for a finger */
+	QPushButton *m_crates = nullptr;   /* into "more" too, where the search would be left too short */
 	bool m_touch = false;
 	void fold_buttons();
 	class QNetworkAccessManager *m_network = nullptr;

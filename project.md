@@ -2540,6 +2540,11 @@ browse knob and Enter follow the view: a folder's own tunes, the tree
 in its order. A folder of the browser's slot (`folders`, below) is
 still the top folder; Folders and Tree are inside it. Tested in
 `the_library_shows_its_folders_entered_or_as_a_tree`.
+Where the search would still be left less than ten letters or so, the
+crates fold into "more" too, a submenu there: on the Fold3's cover
+screen, 317 wide, the search was "Sear..." between Auto DJ, Crates and
+more (2026-12-12; 132 px there now,
+`the_dj_player_loads_two_decks_and_crosses_them`; 46 without).
 
 **The browser's columns, every one dragged (the same day: "the columns
 to be resizable, there are bugs now"):** Name was Qt's Stretch, which

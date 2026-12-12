@@ -7631,6 +7631,19 @@ void embed_test::the_dj_player_loads_two_decks_and_crosses_them() {
 	QLineEdit *search = browser->findChild<QLineEdit *>();
 	qInfo("browser at 412: search %d wide", search->width());
 	QVERIFY2(search->width() >= 80, qPrintable(QString::number(search->width())));
+	/* A fold's cover screen, 317 wide: the crates go into "more" rather
+	 * than leave the search "Sear..." (seen 2026-12-12). */
+	dj.resize(317, 892);
+	QTest::qWait(50);
+	qInfo("browser at 317: search %d wide", search->width());
+	QVERIFY2(search->width() >= 80, qPrintable(QString::number(search->width())));
+	QPushButton *crates = browser->findChild<QPushButton *>(QStringLiteral("snurra-crates"));
+	QVERIFY(crates && crates->isHidden());
+	QMenu *more = browser->findChild<QPushButton *>(QStringLiteral("snurra-library-more"))->menu();
+	emit more->aboutToShow();
+	bool crates_offered = false;
+	for (QAction *action : more->actions()) crates_offered = crates_offered || action->objectName() == QLatin1String("snurra-crates-line");
+	QVERIFY(crates_offered);
 	dj.resize(900, 600);
 	QTest::qWait(50);
 	QVERIFY(!columns->isSectionHidden(4));
