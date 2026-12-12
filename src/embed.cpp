@@ -3378,23 +3378,27 @@ void snurra_sample_deck(snurra_tile *tile, snurra_fx::hit_t hit, int beats) {
 }
 
 void snurra_dj_private::mark_matches() {
-	if (!browser) return;
 	int key = -1;
 	double bpm = 0;
 	QString name;
 	float loudest = 0;
+	snurra_tile *leader = nullptr;
 	for (int i = 0; i < decks.size(); ++i) {
 		snurra_tile *tile = decks[i]->tile;
 		if (!tile || !tile->playing() || tile->deck()->heard_gain() <= loudest) continue;
 		const snurra_beat_grid grid = tile->beats();
 		if (!grid.valid() && grid.key < 0) continue;
 		loudest = tile->deck()->heard_gain();
+		if (grid.valid()) leader = tile;
 		/* The key heard, pitched or shifted, not the file's. */
 		key = tile->key_heard();
 		bpm = grid.valid() ? grid.bpm() * std::max(0.25, double(tile->deck()->tempo())) : 0;
 		name = QObject::tr("deck %1").arg(QChar(QLatin1Char('A').unicode() + i));
 	}
-	browser->set_match(key, bpm, name);
+	if (browser) browser->set_match(key, bpm, name);
+	/* Each deck's phase meter against the same deck. */
+	for (dj_deck *deck : decks)
+		if (deck->head) deck->head->set_leader(leader);
 }
 
 void snurra_dj_private::leading_beat(int64_t &at_us, double &seconds) const {

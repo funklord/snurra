@@ -2855,6 +2855,15 @@ void snurra_tile::leading_beat(const QList<snurra_tile *> &tiles, int64_t &at_us
 	}
 }
 
+double snurra_tile::beat_phase(qint64 now) const {
+	if (!m_grid.valid() || m_grid.rate <= 0 || !m_deck) return std::nan("");
+	const double rate = std::max(1, m_deck->rate());
+	const double period = double(m_grid.period) * rate / m_grid.rate;
+	const double first = double(m_grid.first) * rate / m_grid.rate;
+	const double into = (double(m_deck->position_at(now)) - first) / period;
+	return into - std::floor(into);
+}
+
 QStringList snurra_tile::row_names() {
 	return { QStringLiteral("bar"),   QStringLiteral("waveform"), QStringLiteral("jump"),
 		 QStringLiteral("position"), QStringLiteral("pads"), QStringLiteral("stems"), QStringLiteral("level"),

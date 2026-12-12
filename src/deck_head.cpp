@@ -11,13 +11,56 @@
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QPainter>
+#include <QVBoxLayout>
 #include <QStyle>
 #include <QTimer>
 #include <QToolButton>
 
 #include <cmath>
 
-snurra_deck_head::snurra_deck_head(int deck, QWidget *parent) : QObject(parent), m_deck(deck) {
+namespace {
+/*
+ * A phase meter, Traktor's: a line at the middle, and a bar from it as
+ * far as the deck's beat is from the leader's -- a whole beat the width,
+ * ahead to the right -- green within 2 % of a beat, where it is in step.
+ */
+class phase_meter : public QWidget {
+public:
+	explicit phase_meter(QWidget *parent) : QWidget(parent) {
+		setObjectName(QStringLiteral("snurra-phase"));
+		setAccessibleName(QObject::tr("Phase against the deck heard"));
+		setFixedHeight(std::max(4, fontMetrics().height() / 4));
+		setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+	}
+	void show_apart(double apart) {
+		if (apart == m_apart || (std::isnan(apart) && std::isnan(m_apart))) return;
+		m_apart = apart;
+		setToolTip(std::isnan(apart) ? QString()
+		                             : QObject::tr("%1 % of a beat %2 the deck heard")
+		                                       .arg(std::lround(std::abs(apart) * 100))
+		                                       .arg(apart >= 0 ? QObject::tr("ahead of") : QObject::tr("behind")));
+		update();
+	}
+
+protected:
+	void paintEvent(QPaintEvent *) override {
+		if (std::isnan(m_apart)) return;
+		QPainter painter(this);
+		const int middle = width() / 2;
+		const int reach = int(std::lround(m_apart * width()));
+		const bool in_step = std::abs(m_apart) < 0.02;
+		painter.fillRect(QRect(std::min(middle, middle + reach), 0, std::max(1, std::abs(reach)), height()),
+		                 in_step ? QColor(60, 190, 90) : QColor(230, 150, 40));
+		painter.fillRect(QRect(middle, 0, 1, height()), palette().color(QPalette::WindowText));
+	}
+
+private:
+	double m_apart = std::nan("");
+};
+}
+
+snurra_deck_head::snurra_deck_head(int deck, QWidget *parent) : QObject(parent), m_deck(deck), m_apart(std::nan("")) {
 	setObjectName(QStringLiteral("snurra-deck-head"));
 	auto part = [this, parent](const char *name) {
 		QWidget *one = new QWidget(parent);
@@ -87,7 +130,15 @@ snurra_deck_head::snurra_deck_head(int deck, QWidget *parent) : QObject(parent),
 		row->addWidget(one);
 		return row;
 	};
-	alone(bpm_part, m_bpm);
+	{
+		/* The tempo, and under it the phase meter. */
+		QVBoxLayout *column = new QVBoxLayout(bpm_part);
+		column->setContentsMargins(0, 0, 0, 0);
+		column->setSpacing(1);
+		column->addWidget(m_bpm);
+		m_phase = new phase_meter(bpm_part);
+		column->addWidget(m_phase);
+	}
 	alone(key_part, m_key)->addWidget(m_tempo);
 	alone(time_part, m_left);
 
@@ -136,6 +187,10 @@ snurra_deck_head::snurra_deck_head(int deck, QWidget *parent) : QObject(parent),
 	refresh();
 }
 
+void snurra_deck_head::set_leader(snurra_tile *leader) {
+	m_leader = leader;
+}
+
 void snurra_deck_head::set_tile(snurra_tile *tile) {
 	m_tile = tile;
 	m_title->setText(tile ? QString() : m_empty_text);
@@ -163,6 +218,18 @@ void snurra_deck_head::set_empty_text(const QString &said) {
 
 void snurra_deck_head::refresh() {
 	snurra_tile *tile = m_tile;
+	/* Against the leader, both playing, each with a grid. */
+	{
+		double apart = std::nan("");
+		snurra_tile *leader = m_leader;
+		if (tile && leader && leader != tile && tile->playing() && leader->playing()) {
+			const qint64 now = snurra_clock_us();
+			apart = tile->beat_phase(now) - leader->beat_phase(now);
+			if (!std::isnan(apart)) apart -= std::floor(apart + 0.5);   /* the nearer way round */
+		}
+		m_apart = apart;
+		static_cast<phase_meter *>(m_phase)->show_apart(apart);
+	}
 	if (!tile) {
 		m_bpm->clear();
 		m_key->clear();

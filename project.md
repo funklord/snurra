@@ -1949,7 +1949,16 @@ starts where that deck is -- its position read off the clock as the
 load is made -- at its tempo, key lock and shift, playing if it plays;
 any other track starts at its start (`a_track_loaded_twice_is_an_instant_double`).
 Always, not a setting: rekordbox has it on by default and loading the
-same tune twice wants nothing else. **On a controller's lights** too (the
+same tune twice wants nothing else. **A phase meter** (the same day, Traktor's;
+Serato and rekordbox show the same offset as beat markers): under each
+deck's tempo a bar from the middle, as far as its beat is from the
+deck heard most's -- a whole beat the width, ahead to the right --
+green within 2 % of a beat. Read ten times a second with the head; the
+leader chosen with the browser's marks (playing, loudest after its
+fader, a grid). None on the leader, a deck stopped, or one with no grid
+(`a_phase_meter_shows_a_deck_against_the_one_heard`: an instant double
+near 0, moved an eighth of a second on +0.25; with the sign the other
+way, it fails). **On a controller's lights** too (the
 same day): a pad bound to a hot cue is lit while it is set, and a Mixxx
 mapping's `hotcue_K_enabled` output lights it (24 of the 132 installed
 mappings have one); tested in `a_mappings_lights_show_the_deck_playing`

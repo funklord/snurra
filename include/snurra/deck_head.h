@@ -41,6 +41,13 @@ public:
 	/* What an empty deck's title says, where the layout has no other
 	 * place for how to fill it. */
 	void set_empty_text(const QString &said);
+	/* The deck its phase meter is read against: the one heard most, set
+	 * by the deck view; none, or itself, shows no meter. */
+	void set_leader(snurra_tile *leader);
+	/* How far its beat is from the leader's, as the meter under its
+	 * tempo shows it: a beat's fraction, -0.5 to 0.5, ahead positive;
+	 * NaN where there is nothing to show (Traktor's phase meter). */
+	double phase_apart() const { return m_apart; }
 	/* What it shows now, as text: for tests and screen readers. */
 	QString bpm_text() const;
 	QString key_text() const;
@@ -54,6 +61,9 @@ private:
 	QString m_empty_text;
 	QHash<QString, QWidget *> m_parts;
 	QPointer<snurra_tile> m_tile;
+	QPointer<snurra_tile> m_leader;
+	double m_apart;
+	QWidget *m_phase;
 	QLabel *m_letter;
 	QLabel *m_title;
 	QLabel *m_artist;

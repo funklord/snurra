@@ -158,6 +158,9 @@ public:
 	/* For the keys (snurra_node::keyPressEvent): seek by an amount, the
 	 * level in per cent, and a mute that comes back to where it was. */
 	void seek_by(qint64 delta_us);
+	/* Where it is in its beat at `now` on the clock, 0 to 1 (0 on the
+	 * beat); NaN with no grid. A phase meter's (deck_head.h). */
+	double beat_phase(qint64 now) const;
 	int level() const { return m_state.level; }
 	void set_level(int level);
 	/* A channel's gain, as a DJ mixer's (the holder, 2026-11-24: "for

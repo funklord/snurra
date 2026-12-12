@@ -179,6 +179,7 @@ private slots:
 	void the_browser_marks_what_mixes_with_the_deck_heard();
 	void a_track_loaded_twice_is_an_instant_double();
 	void the_browser_previews_a_tune_in_the_headphones();
+	void a_phase_meter_shows_a_deck_against_the_one_heard();
 	void the_master_shapes_all_that_goes_out();
 	void the_master_section_opens_and_closes();
 	void the_players_master_opens_from_its_bar();
@@ -8369,6 +8370,56 @@ void embed_test::the_browser_previews_a_tune_in_the_headphones() {
 	media.path = path;
 	QVERIFY(dj.load(0, media));
 	QVERIFY(dj.previewing().isEmpty());
+}
+
+/*
+ * A phase meter (Traktor's): A heard most, B the same 120 BPM track. As
+ * an instant double B is in step -- its meter near 0 -- and moved an
+ * eighth of a second on, a quarter of a beat ahead: +0.25. The leader's
+ * own head shows none, nor does a deck stopped.
+ */
+void embed_test::a_phase_meter_shows_a_deck_against_the_one_heard() {
+	QTemporaryDir dir;
+	const QString path = QFileInfo(dir.filePath(QStringLiteral("beat.wav"))).absoluteFilePath();
+	{
+		QFile file(path);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav_of(30 * 48000, [](int i) { return (i % 24000) < 2400 ? ((i / 60) % 2 ? 8000 : -8000) : 0; }));
+	}
+	snurra_beat_grid grid;
+	grid.rate = 48000;
+	grid.period = 24000;
+	grid.first = 0;
+	snurra_cache_beats(path, -1, grid);
+	snurra_dj dj;
+	dj.resize(1400, 900);
+	dj.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&dj));
+	snurra_media media;
+	media.path = path;
+	QVERIFY(dj.load(0, media));
+	snurra_tile *a = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChild<snurra_tile *>();
+	QVERIFY(a);
+	QTRY_VERIFY_WITH_TIMEOUT(a->beats().valid(), 5000);
+	a->request_playing(true);
+	QTRY_VERIFY_WITH_TIMEOUT(a->deck()->position_at(snurra_clock_us()) > 24000, 5000);
+	QVERIFY(dj.load(1, media));
+	snurra_tile *b = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-b"))->findChild<snurra_tile *>();
+	QVERIFY(b && b->playing());
+	b->set_level(50);   /* A is the one heard */
+	snurra_deck_head *head_a = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChild<snurra_deck_head *>();
+	snurra_deck_head *head_b = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-b"))->findChild<snurra_deck_head *>();
+	QVERIFY(head_a && head_b);
+	QTRY_VERIFY_WITH_TIMEOUT(!std::isnan(head_b->phase_apart()), 3000);
+	QTRY_VERIFY2_WITH_TIMEOUT(std::abs(head_b->phase_apart()) < 0.03, qPrintable(QString::number(head_b->phase_apart())), 3000);
+	QVERIFY(std::isnan(head_a->phase_apart()));
+	/* An eighth of a second on: a quarter beat ahead. */
+	b->seek_by(125000);
+	QTRY_VERIFY2_WITH_TIMEOUT(std::abs(head_b->phase_apart() - 0.25) < 0.03, qPrintable(QString::number(head_b->phase_apart())), 3000);
+	QWidget *meter = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-b"))->findChild<QWidget *>(QStringLiteral("snurra-phase"));
+	QVERIFY(meter && meter->toolTip().contains(QLatin1String("ahead")));
+	b->request_playing(false);
+	QTRY_VERIFY_WITH_TIMEOUT(std::isnan(head_b->phase_apart()), 3000);
 }
 
 void embed_test::a_controller_plays_the_touch_pad_across_up_and_by_its_touch() {
