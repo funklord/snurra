@@ -732,8 +732,9 @@ static QString kick_file(QTemporaryDir &dir, const QString &name, double bpm, do
 }
 
 /* Files a file manager drags onto a window (project.md sec 3b): dropped
- * at its right edge, they go on the first lane's train; at its bottom, a
- * new lane. Paused, controls in, as a launch's later files. */
+ * by its right edge or its lower end, each a lane of its own, coming in
+ * where the drop is along the timeline and, its beats known, on a beat.
+ * Paused, controls in, as a launch's later files. */
 void embed_test::files_dropped_on_a_window_join_it() {
 	QTemporaryDir dir;
 	QStringList paths;
@@ -762,20 +763,57 @@ void embed_test::files_dropped_on_a_window_join_it() {
 		QCoreApplication::sendEvent(&node, &event);
 		return event.isAccepted();
 	};
-	QVERIFY(drop({ paths[0], paths[1] }, QPoint(node.width() - 2, node.height() / 2)));
+	/* By the right edge, two: each a lane of its own, coming in where the
+	 * drop is along the timeline -- tunes no longer follow each other
+	 * (the holder, 2026-12-12). */
+	const QPoint right(node.width() - 2, node.height() / 2);
+	const qint64 right_at = qint64(snurra_frames_to_us(node.time_at_x(right.x()), 48000));
+	QVERIFY(right_at > 0);
+	QVERIFY(drop({ paths[0], paths[1] }, right));
 	QTRY_COMPARE_WITH_TIMEOUT(node.tile_count(), 3, 2000);
-	QVERIFY(drop({ paths[2] }, QPoint(node.width() / 2, node.height() - 2)));
+	/* Their own lengths read, a second each, the timeline as it is. */
+	auto lengths_known = [&] {
+		for (snurra_tile *tile : node.findChildren<snurra_tile *>())
+			if (tile->state().source.startsWith(dir.path()) && tile->state().duration_us != 1000000) return false;
+		return true;
+	};
+	QTRY_VERIFY_WITH_TIMEOUT(lengths_known(), 5000);
+	QTest::qWait(100);
+	/* By the lower end, halfway along: a lane coming in halfway. */
+	const QPoint lower(node.width() / 2, node.height() - 2);
+	const int64_t lower_frame = node.time_at_x(lower.x());
+	QVERIFY(lower_frame > 0 && snurra_frames_to_us(lower_frame, 48000) < right_at);
+	QVERIFY(drop({ paths[2] }, lower));
 	QTRY_COMPARE_WITH_TIMEOUT(node.tile_count(), 4, 2000);
-	QList<QPair<int, int>> places;
+	QMap<QString, snurra_tile *> by_file;
 	for (snurra_tile *tile : node.findChildren<snurra_tile *>()) {
 		if (tile->state().source.startsWith(dir.path())) {
-			places << qMakePair(tile->row(), tile->column());
+			by_file.insert(QFileInfo(tile->state().source).fileName(), tile);
 			QVERIFY(!tile->playing());
 			QVERIFY(!tile->controls());
+			QCOMPARE(tile->column(), 0);
 		}
 	}
-	std::sort(places.begin(), places.end());
-	QCOMPARE(places, (QList<QPair<int, int>>{ { 0, 1 }, { 0, 2 }, { 1, 0 } }));
+	QCOMPARE(by_file.size(), 3);
+	QCOMPARE(by_file.value(QStringLiteral("one.wav"))->row(), 1);
+	QCOMPARE(by_file.value(QStringLiteral("two.wav"))->row(), 2);
+	QCOMPARE(by_file.value(QStringLiteral("three.wav"))->row(), 3);
+	QCOMPARE(by_file.value(QStringLiteral("one.wav"))->lane_start_us(), right_at);
+	QCOMPARE(by_file.value(QStringLiteral("two.wav"))->lane_start_us(), right_at);
+	snurra_tile *three = by_file.value(QStringLiteral("three.wav"));
+	QCOMPARE(three->lane_start_us(), qint64(snurra_frames_to_us(lower_frame, 48000)));
+	/* Its beats known, it comes in on a beat of the lane sounding there:
+	 * 120 a minute, a beat every 24000 frames from the first's start. */
+	QTest::qWait(500);   /* the files' own reading of their beats, done */
+	snurra_tile *first = nullptr;
+	for (snurra_tile *tile : node.findChildren<snurra_tile *>())
+		if (tile->state().source == QLatin1String("first")) first = tile;
+	QVERIFY(first);
+	first->set_beats(snurra_beat_grid{ 24000, 0, 10, 48000 });
+	three->set_beats(snurra_beat_grid{ 24000, 0, 10, 48000 });
+	const int64_t on_beat = std::llround(double(lower_frame) / 24000) * 24000;
+	QTRY_COMPARE_WITH_TIMEOUT(three->lane_start_us(), qint64(snurra_frames_to_us(on_beat, 48000)), 3000);
+	QVERIFY(std::abs(on_beat - lower_frame) <= 12000);
 	/* Titled by what it plays: the first tile's name, and how many more. */
 	QCOMPARE(node.windowTitle(), QStringLiteral("first +3"));
 }
@@ -784,7 +822,7 @@ void embed_test::files_dropped_on_a_window_join_it() {
  * A folder dropped is its tracks (project.md sec 3b): under it, in a
  * folder of its own too, 2.wav, 10.wav and a film, beside a cover, a
  * cue sheet and three playlists (.m3u, .pls and .asx, which
- * shared-mime-info types as audio/). They join as 2, 10, the film --
+ * shared-mime-info types as audio/). They come as 2, 10, the film, a lane each --
  * counted, not spelled -- and the rest make no tile. A link from a browser stays a
  * URL, after them. A drag still moving never walks the folder.
  */
@@ -823,9 +861,10 @@ void embed_test::a_folder_or_a_link_dropped_joins_too() {
 	QCoreApplication::sendEvent(&node, &drop);
 	QVERIFY(drop.isAccepted());
 	QTRY_COMPARE_WITH_TIMEOUT(node.tile_count(), 5, 2000);
-	QMap<int, QString> train;
-	for (snurra_tile *tile : node.findChildren<snurra_tile *>()) train.insert(tile->column(), tile->state().source);
-	QCOMPARE(train.values(), (QStringList{ QStringLiteral("first"), dir.filePath(names[0]), dir.filePath(names[1]),
+	/* Each a lane of its own, in the folder's order. */
+	QMap<int, QString> lanes;
+	for (snurra_tile *tile : node.findChildren<snurra_tile *>()) lanes.insert(tile->row(), tile->state().source);
+	QCOMPARE(lanes.values(), (QStringList{ QStringLiteral("first"), dir.filePath(names[0]), dir.filePath(names[1]),
 	                                       dir.filePath(names[2]), link }));
 }
 

@@ -322,13 +322,14 @@ void handover_test::a_merge_is_taken_before_it_is_let_go() {
 	         qPrintable(QStringLiteral("the taker started %1 ms after the giver stopped")
 	                            .arg(after.started - after.stopped)));
 
-	/* The moved tile is the train's second, and went on from where it was:
-	 * no replay, no jump, within a scheduling slice either way. */
+	/* The moved tile is a lane of its own below, and went on from where it
+	 * was: no replay, no jump, within a scheduling slice either way. */
 	snurra_tile_state moved;
 	for (const snurra_tile_state &state : after.states)
 		if (state.source.endsWith(QLatin1String("a.flac"))) moved = state;
 	QVERIFY(moved.playing);
-	QCOMPARE(moved.column, 1);
+	QCOMPARE(moved.row, 1);
+	QCOMPARE(moved.column, 0);
 	const qint64 expected = given.position_now(moved.sampled_at_us);
 	QVERIFY2(qAbs(moved.position_us - expected) <= 2000,
 	         qPrintable(QStringLiteral("position %1 us, expected %2").arg(moved.position_us).arg(expected)));
@@ -851,7 +852,8 @@ void handover_test::a_tile_dragged_onto_another_window_joins_it() {
 	for (const snurra_tile_state &state : joined.states)
 		if (state.source.endsWith(QLatin1String("a.flac"))) moved = state;
 	QVERIFY2(moved.source.endsWith(QLatin1String("a.flac")), "the dragged tile is not there");
-	QCOMPARE(moved.column, 1);   /* dropped by the right edge: next in the train */
+	QCOMPARE(moved.row, 1);   /* a lane of its own, not next in a train (2026-12-12) */
+	QCOMPARE(moved.column, 0);
 
 	/* A drag along the screen, pressed at `grab` and let go at `drop`. */
 	auto drag = [&](const QPoint &grab, const QPoint &drop) {
@@ -871,7 +873,8 @@ void handover_test::a_tile_dragged_onto_another_window_joins_it() {
 	 * window), with no window to land in. */
 	QTest::qWait(300);
 	const QRect group = ask(socket_of(b), where).frame;
-	const QPoint second_waveform(group.x() + group.width() / 2 + 24, group.y() + 55);
+	/* The second lane's, a.flac's, under b.flac's. */
+	const QPoint second_waveform(group.x() + group.width() / 2 + 24, group.y() + 130);
 	drag(second_waveform, QPoint(200, 650));
 	QString pulled;
 	QElapsedTimer waited;
@@ -949,8 +952,13 @@ void handover_test::a_window_let_go_over_the_end_of_a_player_joins_it() {
 	snurra_tile_state moved;
 	for (const snurra_tile_state &state : joined.states)
 		if (state.source.endsWith(QLatin1String("b.flac"))) moved = state;
-	QCOMPARE(moved.column, 1);   /* next in the train */
-	QCOMPARE(moved.row, 0);
+	/* A lane of its own below, coming in where it was let go along the
+	 * player's timeline -- 40 px inside its end, so late in it. */
+	QCOMPARE(moved.row, 1);
+	QCOMPARE(moved.column, 0);
+	const snurra_tile_state &kept = joined.states.first().source.endsWith(QLatin1String("a.flac")) ? joined.states.first() : joined.states.last();
+	QVERIFY2(moved.lane_start_us > kept.duration_us / 2,
+	         qPrintable(QStringLiteral("comes in at %1 us of %2").arg(moved.lane_start_us).arg(kept.duration_us)));
 }
 
 /* A WAV of `seconds` at 48 kHz, its left at `left` and right at `right`,
@@ -999,16 +1007,10 @@ void handover_test::a_train_plays_its_tiles_in_sequence_crossed_at_equal_power()
 	train.insert(QStringLiteral("SNURRA_TRAIN_OVERLAP_MS"), QStringLiteral("1000"));
 	const QString output = QStringLiteral("capture:") + capture_dir();
 
-	QProcess *a = start({ a_file }, output, train);
+	/* A train from a launch of the two: a window or a drop no longer makes
+	 * one (2026-12-12). */
+	QProcess *a = start({ a_file, b_file }, output, train);
 	QVERIFY(a->waitForStarted() && wait_for_socket(socket_of(a)));
-	QProcess *b = start({ b_file }, output, train);
-	QVERIFY(b->waitForStarted() && wait_for_socket(socket_of(b)));
-	snurra_wire::message merge;
-	merge.type = snurra_wire::MERGE_INTO;
-	merge.path = socket_of(a);
-	merge.side = snurra_wire::RIGHT;
-	tell(socket_of(b), merge);
-	QVERIFY2(ended(b, 5000), "B did not join A");
 	QTRY_VERIFY_WITH_TIMEOUT(!ask(socket_of(a), status_request()).states.value(1).playing
 	                                 && ask(socket_of(a), status_request()).states.size() == 2
 	                                 && QFileInfo(capture_dir() + QStringLiteral("/%1.capture").arg(a->processId())).size()
@@ -1151,7 +1153,9 @@ void handover_test::a_stack_finds_its_time_in_a_lane_that_is_a_train() {
 	train.insert(QStringLiteral("SNURRA_TRAIN_OVERLAP_MS"), QStringLiteral("1000"));
 	const QString output = QStringLiteral("capture:") + capture_dir();
 
-	QProcess *a = start({ a_file }, output, train);
+	/* A train from a launch of A and B: a window or a drop no longer makes
+	 * one (2026-12-12). */
+	QProcess *a = start({ a_file, b_file }, output, train);
 	QVERIFY(a->waitForStarted() && wait_for_socket(socket_of(a)));
 	auto join = [&](const QString &file, snurra_wire::side_t side) {
 		QProcess *p = start({ file }, output, train);
@@ -1170,9 +1174,9 @@ void handover_test::a_stack_finds_its_time_in_a_lane_that_is_a_train() {
 		m.time = time;
 		tell(socket_of(a), m);
 	};
-	/* Paused before B joins, so no train runs on its own meanwhile. */
+	/* Paused, so no train runs on its own meanwhile. */
 	control(snurra_wire::PLAY, 0, 0);
-	QVERIFY2(join(b_file, snurra_wire::RIGHT), "B did not join A");
+	QTRY_COMPARE_WITH_TIMEOUT(ask(socket_of(a), status_request()).states.size(), 2, 5000);
 	QVERIFY2(join(c_file, snurra_wire::BELOW), "C did not join below");
 	QTRY_COMPARE_WITH_TIMEOUT(ask(socket_of(a), status_request()).states.size(), 3, 5000);
 	const QList<snurra_tile_state> states = ask(socket_of(a), status_request()).states;

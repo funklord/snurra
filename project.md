@@ -128,18 +128,14 @@ and everything above it knows nothing of SFTP or fuzznet.
   `debian/copyright` says `License: UNDECIDED`, in the words beerssh's
   and hull's use.
 
-- **A tune dropped on the desktop where the last one opened** (the
-  holder, 2026-12-12: dropping library tunes outside the window "only
-  works sometimes"; open, the holder's): measured under Xvfb with twin
-  and kdesktop, 8 of 8 drops on bare desktop open a window -- the
-  desktop does not take them. What fails is the next drop near the
-  same place: a new window opens centred on the pointer, so the next
-  tune let go there lands on its track, and a drop on a track's middle
-  replaces it (2026-11-13) -- the same file again shows as nothing.
-  Ways out, the holder's to choose: open the new window beside the
-  pointer rather than under it; or let a drop from the library add to
-  the train rather than replace, the replace kept for files from
-  elsewhere; or both.
+- ~~**A tune dropped on the desktop where the last one opened**~~
+  (settled 2026-12-12 by the holder): measured under Xvfb with twin and
+  kdesktop, 8 of 8 drops on bare desktop open a window; the next drop
+  near the same place lands on the window that one opened, centred on
+  the pointer, and a drop on a track's middle replaces it. The holder
+  kept the window under the pointer ("Why beside? why not under?") and
+  settled the drop instead: over a track it replaces, by the lower end a
+  lane of its own, snapped to the beats -- built, sec 3b.
 
 - **Demucs on this machine** (asked 2026-12-11; installed 2026-12-12 on
   the holder's word): in a venv, `~/.local/share/demucs` (no root for
@@ -734,7 +730,23 @@ does the same with a tile's playback:
   tile the drop is that tile's, outlined as the drag moves. The new one
   keeps the place, level, controls and lane begin, plays if the old one
   did, from its start, at tempo 1 with no envelope or nudge; any further
-  files go after the train. **A tile let go on another of its window
+  files go after the train. **Since 2026-12-12 a lane each, not a train** (the
+  holder: "if it dropped directly over it replaces, if it is dropped
+  near the lower end it should go on a separate channel and snap to the
+  beats. We don't put the tunes after each other anymore, they go on
+  separate tracks"): every file dropped off a tile -- the lower end, the
+  right strip, the bar -- is a lane of its own below the rest, coming in
+  where the drop is along the timeline (`time_at_x`, the tiles' spans
+  stretched over their widths) and, once its beats are read, moved by
+  less than half a beat onto a beat of the lane sounding there
+  (`snapped_begin`, as a lane dragged with Ctrl); several dropped at once
+  each a lane, all at that place (an assumption: a lane is easily moved).
+  A whole window joined -- snapped, let go over a player, or dropped on
+  Wayland -- arrives the same way, its lanes below, at the release point
+  or the timeline's end where only an edge was near; a tile playing as
+  it comes keeps its lane where it was, so it is not heard to jump. A
+  launch of several files still makes a train, and so does the library's
+  "play" into a window of several: not asked about. **A tile let go on another of its window
   trades places with it** (the holder, same day): the title's release on
   X11, its drag and drop on Wayland, the other tile outlined as it
   passes; the lanes' begins stay with the places, so a late lane starts
@@ -1060,7 +1072,8 @@ does the same with a tile's playback:
   or its stack by the nearer edge, as Wayland's drop already did; the
   marker shows it before the release (`snurra_find_snap`'s pointer).
   Measured under Xvfb with twin: 0 of 3 before, 6 of 6 after; tested in
-  `a_window_let_go_over_the_end_of_a_player_joins_it`.
+  `a_window_let_go_over_the_end_of_a_player_joins_it`. It joins as a lane of its
+  own, not on the player's row (the same day, sec 3b, files dropped).
 - **Why not one process from the start:** a tile that crashes on a bad
   file takes only itself down, a lone tile stays a small program, and
   the merge is needed only where mixing begins.

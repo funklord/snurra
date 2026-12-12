@@ -2243,16 +2243,15 @@ void snurra_node::adopt(const QString &from, const QString &token, int index, co
 
 void snurra_node::take(QLocalSocket *socket, const snurra_wire::message &m) {
 	/*
-	 * Placed after what is here: a train to the right of the last column,
-	 * a stack below the last row, keeping the giver's own arrangement. A
-	 * process with nothing yet takes them as they were.
+	 * Placed below what is here, each of the giver's lanes a lane of its
+	 * own, its arrangement kept -- tunes no longer follow each other on
+	 * one lane (the holder, 2026-12-12). Its lanes come in where it was let
+	 * go along this timeline, or at its end where only an edge was near,
+	 * and on a beat once the beats are known. A process with nothing yet
+	 * takes them as they were.
 	 */
 	int last_row = -1;
-	int last_column = -1;
-	for (snurra_tile *tile : m_tiles) {
-		last_row = qMax(last_row, tile->row());
-		last_column = qMax(last_column, tile->column());
-	}
+	for (snurra_tile *tile : m_tiles) last_row = qMax(last_row, tile->row());
 	const qint64 now = snurra_clock_us();
 	pending_take pending;
 	pending.socket = socket;
@@ -2265,16 +2264,30 @@ void snurra_node::take(QLocalSocket *socket, const snurra_wire::message &m) {
 	QList<snurra_tile_state> states = m.states;
 	if (m_tiles.isEmpty() && states.size() == 1 && !states.first().player.empty())
 		states = snurra_player_tracks(states.first(), m_engine->rate());
+	const bool joining = !m_tiles.isEmpty();
+	int64_t begin = 0;
+	if (joining) {
+		const QPoint let_go = m.frame.isValid() ? mapFromGlobal(m.frame.topLeft()) : QPoint();
+		if (m.frame.isValid() && rect().contains(let_go)) begin = time_at_x(let_go.x());
+		else if (m.side == snurra_wire::RIGHT) begin = time_at_x(width());
+	}
+	const qint64 begin_us = qint64(snurra_frames_to_us(begin, m_engine->rate()));
+	QList<snurra_tile *> heads;
 	for (snurra_tile_state state : states) {
 		/* Anchored on the giver's own sample, as it came: re-sampled here
 		 * it would be rounded to a frame once more. A playing tile's deck
 		 * is held silent until the crossfade. */
-		if (!m_tiles.isEmpty()) {
-			if (m.side == snurra_wire::RIGHT) state.column += last_column + 1;
-			else state.row += last_row + 1;
+		/* A tile playing goes on as it was heard, its lane where it was:
+		 * moved, it would jump. */
+		if (joining) {
+			state.row += last_row + 1;
+			if (!state.playing) state.lane_start_us += begin_us;
 		}
-		pending.tiles << add_tile(state, state.playing);
+		snurra_tile *made = add_tile(state, state.playing);
+		pending.tiles << made;
+		if (joining && state.column == 0 && !state.playing) heads << made;
 	}
+	for (snurra_tile *head : heads) snap_when_beats_known(head);
 	setUpdatesEnabled(true);
 
 	if (!m_adopt_token.isEmpty() && m.token == m_adopt_token) {
@@ -2446,7 +2459,7 @@ void snurra_node::handle(QLocalSocket *socket, const snurra_wire::message &m) {
 		break;
 	}
 	case snurra_wire::MERGE_INTO:
-		merge_into(m.path, m.side, m.index, m.deck);
+		merge_into(m.path, m.side, m.index, m.deck, m.frame.isValid() ? m.frame.topLeft() : QPoint());
 		break;
 	case snurra_wire::RELEASE:
 		release(m.index, m.frame.topLeft());
@@ -2687,12 +2700,17 @@ void snurra_node::dropEvent(QDropEvent *event) {
 	if (!from_a_peer(event->mimeData(), m_path)) {
 		QStringList files = snurra_dropped(event->mimeData());
 		if (files.isEmpty()) return;
-		if (snurra_tile *over = tile_at(event->position().toPoint())) {
-			/* The first in its place; any more after the train. */
+		/* Directly over a track, it takes its place; anywhere else --
+		 * by the lower end, by the right -- each a lane of its own, coming
+		 * in where the drop is along the timeline, snapped to the beats
+		 * (the holder, 2026-12-12: "We don't put the tunes after each
+		 * other anymore, they go on separate tracks"). */
+		const QPoint at = event->position().toPoint();
+		if (snurra_tile *over = tile_at(at)) {
 			replace_tile(over, files.takeFirst());
-			if (!files.isEmpty()) add_files(files, snurra_wire::RIGHT);
+			if (!files.isEmpty()) add_lanes(files, time_at_x(at.x()));
 		} else {
-			add_files(files, side_at(event->position().toPoint()));
+			add_lanes(files, time_at_x(at.x()));
 		}
 		event->acceptProposedAction();
 		return;
@@ -2703,6 +2721,8 @@ void snurra_node::dropEvent(QDropEvent *event) {
 	merge.path = m_path;
 	merge.side = side_at(event->position().toPoint());
 	merge.index = data.section(QLatin1Char('\n'), 1, 1).toInt();
+	/* Where it was let go: when its lane comes in here (take). */
+	merge.frame = QRect(mapToGlobal(event->position().toPoint()), QSize(1, 1));
 	/* The giver is asked, as a snap asks it: the handover is its to make. */
 	QLocalSocket *socket = new QLocalSocket(this);
 	connect(socket, &QLocalSocket::connected, this, [this, socket, merge] {
@@ -2741,6 +2761,83 @@ void snurra_node::add_files(const QStringList &files, snurra_wire::side_t side) 
 		state.column = column++;
 		add_tile(state);
 	}
+}
+
+/*
+ * Where across the window the timeline is at `x`: a tile's span from where
+ * its lane brings it in to where the next comes or it ends, stretched over
+ * the tile's width (lay_out_timeline). Before the first, the start; past
+ * the last, its end.
+ */
+int64_t snurra_node::time_at_x(int x) const {
+	int64_t end = 0;
+	for (snurra_tile *tile : m_tiles) {
+		if (!tile->isVisible()) continue;
+		const QList<snurra_tile *> tiles = lane(tile->row());
+		const int at = int(tiles.indexOf(tile));
+		const int64_t from = lane_start(tile);
+		const int64_t to = at + 1 < tiles.size() ? lane_start(tiles.at(at + 1)) : from + timeline_length(tile);
+		end = std::max(end, to);
+		const QRect place = tile->geometry();
+		if (x >= place.left() && x <= place.right() && place.width() > 1)
+			return from + std::llround(double(to - from) * double(x - place.left()) / double(place.width() - 1));
+	}
+	return x <= 0 ? 0 : end;
+}
+
+/*
+ * Files as new lanes below every other, each coming in at timeline frame
+ * `begin` -- so a drop's place says when -- and, once its beats are known,
+ * moved by less than half a beat to come in on a beat of a lane sounding
+ * there (snapped_begin), unless a hand has moved it meanwhile.
+ */
+void snurra_node::add_lanes(const QStringList &files, int64_t begin) {
+	int last_row = -1;
+	for (snurra_tile *tile : m_tiles) last_row = qMax(last_row, tile->row());
+	const qint64 begin_us = qint64(snurra_frames_to_us(std::max<int64_t>(0, begin), m_engine->rate()));
+	for (const QString &file : files) {
+		snurra_tile_state state;
+		state.source = snurra_source_of(file);
+		state.duration_us = 180000000;
+		state.sampled_at_us = snurra_clock_us();
+		state.controls = false;
+		state.playing = false;
+		state.row = ++last_row;
+		state.column = 0;
+		state.lane_start_us = begin_us;
+		snap_when_beats_known(add_tile(state));
+	}
+}
+
+/*
+ * A lane's first tile, just placed: once its beats are known -- they come
+ * from a reader of their own, so asked a few times a second for half a
+ * minute -- its lane moved by less than half a beat to come in on a beat
+ * of a lane sounding there (snapped_begin), unless a hand has moved it
+ * meanwhile.
+ */
+void snurra_node::snap_when_beats_known(snurra_tile *tile) {
+	QPointer<snurra_tile> made = tile;
+	const qint64 begin_us = tile->lane_start_us();
+	QTimer *wait = new QTimer(this);
+	wait->setInterval(200);
+	auto tries = std::make_shared<int>(150);
+	connect(wait, &QTimer::timeout, this, [this, wait, made, begin_us, tries] {
+		if (!made || made->lane_start_us() != begin_us || --*tries <= 0) {
+			wait->deleteLater();
+			return;
+		}
+		if (!made->beats().valid()) return;
+		wait->deleteLater();
+		const int64_t snapped = snapped_begin(made->row(), snurra_us_to_frames(begin_us, m_engine->rate()));
+		made->set_lane_start_us(qint64(snurra_frames_to_us(snapped, m_engine->rate())));
+		place_tiles();
+		snurra_tile *clock = nullptr;
+		for (snurra_tile *other : m_tiles)
+			if (other->playing() && other != made) clock = other;
+		if (clock) start_group_at(group_time(clock), true);
+	});
+	wait->start();
 }
 
 /*
@@ -3067,5 +3164,5 @@ void snurra_node::handle_released(snurra_tile *tile, const QPoint &global) {
 
 	/* A lone tile joins where the marker showed: the same answer. */
 	const snurra_snap snap = snurra_find_snap(frameGeometry(), m_peer_frames, &global);
-	if (!snap.peer.isEmpty()) merge_into(snap.peer, snap.side);
+	if (!snap.peer.isEmpty()) merge_into(snap.peer, snap.side, -1, -1, global);
 }

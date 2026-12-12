@@ -120,6 +120,13 @@ public:
 	/* Files dropped from a file manager: a tile each, to the right a
 	 * train, below a stack (project.md sec 3b). */
 	void add_files(const QStringList &files, snurra_wire::side_t side);
+	/* Files as lanes of their own, coming in at timeline frame `begin`,
+	 * snapped to the beats once known. */
+	void add_lanes(const QStringList &files, int64_t begin);
+	/* The timeline frame at `x` across the window. */
+	int64_t time_at_x(int x) const;
+	/* A lane's first tile moved onto a beat once its beats are known. */
+	void snap_when_beats_known(snurra_tile *tile);
 
 	/* A tune double-clicked in the library: a window of one tile or none
 	 * plays it in its place at once, a player's way; a window of several
