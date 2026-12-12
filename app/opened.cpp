@@ -1,3 +1,7 @@
+//! @os android
+/* Android alone, as snurra.pro's android {} block builds it: fmake's scan
+ * cannot see the #ifdef Q_OS_ANDROID around its header in main.cpp. */
+
 #include "opened.h"
 
 #include <QCoreApplication>

@@ -1,3 +1,7 @@
+//! @os android
+/* Android alone, as snurra.pri's android {} block builds it: AAudio is
+ * Android's. fmake reads the marker above. */
+
 #include "snurra/output.h"
 
 #include <QtGlobal>

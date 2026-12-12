@@ -5131,6 +5131,13 @@ controls; each tile very compact but resizeable).
   (`a_seek_just_after_a_pause_is_heard_as_nothing` fails without it,
   loudest 0.99).
 
+**Android's own sources say so to fmake** (fmake's inbox, 2026-12-12):
+fmake's scan cannot evaluate `#ifdef Q_OS_ANDROID`, so a bare `fmake` on
+Linux compiled `app/opened.cpp` and `src/output_aaudio.cpp` and failed
+on them (exit 1 before fmake 820849f, said and not fatal since). Each
+now opens with `//! @os android`, as qmake's `android {}` blocks build
+them; a bare fmake in a fresh clone tries neither and exits 0.
+
 ## 5. Resuming work here (2026-11-12)
 
 Built and tested: the handover base, tiles as waveforms with controls
