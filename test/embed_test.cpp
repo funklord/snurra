@@ -3796,13 +3796,17 @@ void embed_test::a_narrow_players_bar_keeps_its_title_readable() {
 	QVERIFY(more->isVisible());
 	QVERIFY(!decks->isVisible());
 	/* The menu has what was folded, and master there opens the master. */
-	QAction *chosen = nullptr;
+	QAction *chosen = nullptr;   /* gone with the menu: only whether there was one */
+	QString chosen_text;
 	QStringList offered;
 	QTimer::singleShot(200, [&] {
 		if (QMenu *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget())) {
 			for (QAction *action : menu->actions()) {
 				offered << action->objectName();
-				if (action->objectName() == QLatin1String("snurra-bar-master")) chosen = action;
+				if (action->objectName() == QLatin1String("snurra-bar-master")) {
+					chosen = action;
+					chosen_text = action->text();
+				}
 			}
 			if (chosen) chosen->trigger();
 			menu->close();
@@ -3811,6 +3815,8 @@ void embed_test::a_narrow_players_bar_keeps_its_title_readable() {
 	more->click();
 	QVERIFY(offered.contains(QStringLiteral("snurra-bar-decks")));
 	QVERIFY(chosen);
+	/* By its name: its tip, a sentence, made the menu as wide as the screen. */
+	QCOMPARE(chosen_text, master->accessibleName());
 	QVERIFY(master->isChecked());
 	master->setChecked(false);
 	/* Wide, nothing folded. */

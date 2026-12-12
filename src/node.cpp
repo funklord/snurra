@@ -997,7 +997,8 @@ void snurra_node::fit_bar() {
 	m_bar_more->setVisible(folded);
 }
 
-/* What "more" holds: each part the bar folded, as it would act there. */
+/* What "more" holds: each part the bar folded, as it would act there,
+ * by its name -- its tip, a sentence, made a menu as wide as the screen. */
 void snurra_node::bar_more_menu() {
 	QMenu menu(this);
 	menu.setObjectName(QStringLiteral("snurra-bar-more-menu"));
@@ -1009,9 +1010,9 @@ void snurra_node::bar_more_menu() {
 		action->setChecked(button->isChecked());
 		return action;
 	};
-	if (QAction *one = add(m_bar_decks, m_offer_decks, m_bar_decks->toolTip()))
+	if (QAction *one = add(m_bar_decks, m_offer_decks, m_bar_decks->accessibleName()))
 		connect(one, &QAction::triggered, this, &snurra_node::open_decks);
-	if (QAction *one = add(m_bar_master, true, m_bar_master->toolTip()))
+	if (QAction *one = add(m_bar_master, true, m_bar_master->accessibleName()))
 		connect(one, &QAction::triggered, m_bar_master, &QToolButton::toggle);
 	if (QAction *one = add(m_bar_record, m_offer_record, tr("Record all this window plays")))
 		connect(one, &QAction::triggered, this, [this] { static_cast<snurra_record_button *>(m_bar_record)->toggle_recording(); });
