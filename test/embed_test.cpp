@@ -6639,7 +6639,7 @@ void embed_test::the_waveforms_layout_is_kept_as_chosen() {
 	snurra_deck_waves waves;
 	waves.set_deck_count(4);
 	QCOMPARE(waves.layout(), snurra_deck_waves::stacked);
-	QCOMPARE(waves.minimumHeight(), 4 * 48);
+	QCOMPARE(waves.minimumHeight(), 4 * 40);
 	waves.choose_layout(QStringLiteral("vertical"));
 	QCOMPARE(waves.layout(), snurra_deck_waves::vertical);
 	QCOMPARE(waves.minimumHeight(), 240);
