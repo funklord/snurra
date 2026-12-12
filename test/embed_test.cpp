@@ -7249,9 +7249,28 @@ void embed_test::a_window_follows_the_player_on_the_decks() {
 	QCOMPARE(closed.tile_count(), 0);
 	QVERIFY2(!closed.follows_decks(), "a following window closed by the hand followed on");
 
-	QVERIFY(dj.fold());
-	QTRY_VERIFY_WITH_TIMEOUT(!node.isVisible(), 2000);
-	QCOMPARE(node.tile_count(), 0);
+	/* A tune loaded by hand on a deck ends the decks' player: the window
+	 * stays, its tracks its own again -- paused, heard, its decks button
+	 * back -- not closed (the holder, 2026-12-12). ("Into a window", which
+	 * gives the player to another window, still ends it: handover_test.) */
+	QTemporaryDir tunes;
+	QFile wav(tunes.filePath(QStringLiteral("by-hand.wav")));
+	QVERIFY(wav.open(QIODevice::WriteOnly));
+	wav.write(make_wav(48000));
+	wav.close();
+	snurra_media by_hand;
+	by_hand.path = wav.fileName();
+	QVERIFY(dj.load(1, by_hand));
+	QTRY_VERIFY_WITH_TIMEOUT(!node.follows_decks(), 3000);
+	QTest::qWait(300);
+	QVERIFY(node.isVisible());
+	QCOMPARE(node.tile_count(), 3);
+	for (snurra_tile *tile : node.findChildren<snurra_tile *>()) {
+		QVERIFY(!tile->playing());
+		QCOMPARE(tile->deck()->mix(), 1.0f);
+	}
+	QWidget *decks_again = node.findChild<QWidget *>(QStringLiteral("snurra-bar-decks"));
+	QVERIFY(decks_again && !decks_again->isHidden());
 }
 
 void embed_test::a_player_unfolds_across_the_decks() {

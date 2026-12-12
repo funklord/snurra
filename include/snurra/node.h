@@ -112,6 +112,8 @@ public:
 	 * the window goes. */
 	void follow(const QString &decks);
 	bool follows_decks() const { return !m_follow.isEmpty(); }
+	/* The decks' player no longer followed, its tracks kept here. */
+	void stop_following();
 
 	int tile_count() const { return int(m_tiles.size()); }
 

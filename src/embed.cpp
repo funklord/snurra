@@ -800,6 +800,11 @@ public:
 	/* The way back to the player view (the holder, 2026-11-25): a window
 	 * following these decks, asked forward by a count it is sent. */
 	int raise_count = 0;
+	/* The unfolded player given to a window of its own ("Into a window"):
+	 * a window following it ends, that one having it now. Any other end
+	 * of it -- a tune loaded by hand, Fold -- leaves a following window
+	 * as a player of its own (the holder, 2026-12-12). */
+	bool player_to_window = false;
 	qint64 last_follow_us = 0;
 	bool unfold_on_arrival = true;
 	void fill_wave(int deck, snurra_deck_waves::deck &where);
@@ -1237,6 +1242,7 @@ void snurra_dj_private::handle(QLocalSocket *socket, const snurra_wire::message 
 		 * where it is. None unfolded, no tracks. */
 		snurra_wire::message is;
 		is.type = snurra_wire::FOLLOWING;
+		is.index = 0;   /* its bits below; the wire's -1 would say all three */
 		/* "player" presses: a window seeing the count rise comes forward. */
 		is.deck = raise_count;
 		if (score) {
@@ -1255,6 +1261,7 @@ void snurra_dj_private::handle(QLocalSocket *socket, const snurra_wire::message 
 		 * minimized"). */
 		is.frame = q->window()->frameGeometry();
 		if (q->window()->isActiveWindow()) is.index |= 2;
+		if (!score && player_to_window) is.index |= 4;
 		send(socket, is);
 		break;
 	}
@@ -1383,7 +1390,10 @@ void snurra_dj_private::end_take(const QString &token) {
  * player whole -- its tracks as tiles -- not one of its tracks torn out.
  */
 void snurra_dj_private::to_window(int deck, const QPoint &at) {
-	if (deck >= 0 && deck < decks.size() && decks[deck]->unfolded && fold()) deck = 0;
+	if (deck >= 0 && deck < decks.size() && decks[deck]->unfolded && fold()) {
+		deck = 0;
+		player_to_window = true;
+	}
 	release(deck, at);
 }
 
@@ -1529,6 +1539,7 @@ bool snurra_dj_private::unfold_player(const snurra_tile_state &outer, int deck, 
 		unload(deck);
 	}
 	score = std::move(made);
+	player_to_window = false;
 	score->playing = outer.playing;
 	int channels = 0;
 	for (int channel : score->channel) channels = std::max(channels, channel + 1);

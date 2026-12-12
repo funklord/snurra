@@ -1954,9 +1954,7 @@ void snurra_node::follow(const QString &decks) {
 			/* Half a second unanswered: the decks are gone, and so is
 			 * what this showed. */
 			if (++m_follow_misses > 5) {
-				m_follow_timer->stop();
-				m_follow.clear();
-				close_all();
+				stop_following();
 				return;
 			}
 			if (!m_follow_socket) {
@@ -1971,6 +1969,31 @@ void snurra_node::follow(const QString &decks) {
 		});
 	}
 	m_follow_timer->start();
+}
+
+/*
+ * No longer following -- the decks' player ended, or the decks gone --
+ * the tracks kept: paused where they are, heard again, the window's own
+ * to play, drop on and send to the decks once more.
+ */
+void snurra_node::stop_following() {
+	if (m_follow_timer) m_follow_timer->stop();
+	m_follow.clear();
+	m_followed.clear();
+	m_follow_base.clear();
+	m_follow_held = -1;
+	if (m_follow_socket) m_follow_socket->deleteLater();
+	m_follow_socket = nullptr;
+	for (snurra_tile *tile : m_tiles) {
+		if (tile->playing()) tile->set_playing(false);
+		tile->deck()->set_mix(1);
+	}
+	if (QWidget *to_decks = findChild<QWidget *>(QStringLiteral("snurra-bar-decks"))) to_decks->show();
+	m_bar_record->show();
+	m_behind_decks = false;
+	update_quiet();
+	/* Emptied while following: nothing to keep. */
+	if (m_tiles.isEmpty()) leave_if_empty();
 }
 
 void snurra_node::followed(const snurra_wire::message &m) {
@@ -1989,10 +2012,18 @@ void snurra_node::followed(const snurra_wire::message &m) {
 		return;
 	}
 	if (m.states.isEmpty()) {
-		/* Folded, or ended by a tune loaded by hand: nothing to show. */
-		m_follow_timer->stop();
-		m_follow.clear();
-		close_all();
+		/* Given to a window of its own ("Into a window"): that one has it
+		 * now, and this would be a second. */
+		if (m.index & 4) {
+			m_follow_timer->stop();
+			m_follow.clear();
+			close_all();
+			return;
+		}
+		/* Ended by a tune loaded by hand, or folded onto one deck: the
+		 * tracks stay here, a player of its own (the holder, 2026-12-12:
+		 * "the player(s) shouldn't close when decks are loaded"). */
+		stop_following();
 		return;
 	}
 	bool same = m.states.size() == m_followed.size();

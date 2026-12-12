@@ -1781,6 +1781,21 @@ two tracks; closed instead, it fails) and
 `a_window_follows_the_player_on_the_decks` (minimized, the button brings
 it back; with the count ignored, it fails).
 
+**A window kept as a player when the decks' ends (the holder,
+2026-12-12: "the player(s) shouldn't close when decks are loaded").**
+A tune loaded by hand on a deck ends the unfolded player there, and the
+window following it closed with it -- every tune the person had put in
+it gone. Now it stops following and keeps its tracks: paused where they
+were, heard again, its "decks" and record buttons back, a player of its
+own to play, drop on, or open in the decks again. So does Fold (the
+player gathered onto one deck) and decks gone unanswered. Only "Into a
+window" still ends it: the player goes to a new window then, and this
+one would be a second copy -- the decks say so in their answer to
+FOLLOW (`index` bit 4). Tested in
+`a_window_follows_the_player_on_the_decks` (a tune loaded by hand: the
+window keeps its three tracks) and `a_window_opens_its_player_in_the_decks`
+(Into a window: the windows end).
+
 **(c3) Scratching -- designed 2026-11-25, not built.** A scratch is the
 sound following the hand, both ways, at the hand's speed; the deck reads
 forward only, from a decoder, so a seek a mouse move -- the cheap way --
