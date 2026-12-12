@@ -117,16 +117,20 @@ void snurra_deck::stop_reading() {
 }
 
 void snurra_deck::seek(int64_t frame) {
+	m_seek_read.store(-1, std::memory_order_relaxed);
 	m_seek_target.store(std::max<int64_t>(0, frame), std::memory_order_relaxed);
 	m_seek_anchor_us.store(INT64_MIN, std::memory_order_relaxed);
 	m_generation.fetch_add(1, std::memory_order_release);
 }
 
-void snurra_deck::start_at(int64_t frame, int64_t us) {
+void snurra_deck::start_at(int64_t frame, int64_t us, int64_t read_from) {
 	/* A seek the callback anchors: before `us` the position is short of
 	 * `frame` and the data ahead of it, so it plays silence and reaches
 	 * the frame exactly then (render_add). */
-	m_seek_target.store(std::max<int64_t>(0, frame), std::memory_order_relaxed);
+	frame = std::max<int64_t>(0, frame);
+	const bool before = read_from >= 0 && read_from < frame && frame - read_from <= m_rate && !m_history.empty();
+	m_seek_read.store(before ? read_from : -1, std::memory_order_relaxed);
+	m_seek_target.store(frame, std::memory_order_relaxed);
 	m_seek_anchor_us.store(us, std::memory_order_relaxed);
 	m_generation.fetch_add(1, std::memory_order_release);
 }
@@ -324,7 +328,8 @@ void snurra_deck::read_loop() {
 			const int wanted = m_audio_wanted.load(std::memory_order_acquire);
 			if (wanted >= 0 && wanted != m_audio_track.load(std::memory_order_relaxed) && m_source->choose_audio_track(wanted))
 				m_audio_track.store(m_source->audio_track(), std::memory_order_release);
-			m_source->seek(m_seek_target.load(std::memory_order_relaxed));
+			const int64_t read = m_seek_read.load(std::memory_order_relaxed);
+			m_source->seek(read >= 0 ? read : m_seek_target.load(std::memory_order_relaxed));
 			for (auto &stem : m_stem_sources) stem->seek(m_source->position());
 			ended = false;
 		}
@@ -497,8 +502,13 @@ bool snurra_deck::next_frame(float &left, float &right) {
 		}
 		const int64_t here = m_current->start + m_offset;
 		if (here < m_position) {
-			/* Behind the position: skipped, as a seek or an anchor asks. */
-			m_offset += int(std::min<int64_t>(m_position - here, m_current->frames - m_offset));
+			/* Behind the position: skipped, as a seek or an anchor asks --
+			 * kept in the history where the seek read from before it. */
+			const int skip = int(std::min<int64_t>(m_position - here, m_current->frames - m_offset));
+			if (m_keep_from >= 0 && here >= m_keep_from && !m_history.empty())
+				for (int k = 0; k < skip; ++k)
+					keep(here + k, m_current->data[2 * (m_offset + k)], m_current->data[2 * (m_offset + k) + 1]);
+			m_offset += skip;
 		} else if (here > m_position) {
 			/* Data starts later than this frame: silence until it does. */
 			left = right = 0;
@@ -506,6 +516,7 @@ bool snurra_deck::next_frame(float &left, float &right) {
 		} else {
 			left = m_current->data[2 * m_offset];
 			right = m_current->data[2 * m_offset + 1];
+			m_keep_from = -1;   /* reached: what is skipped later was never read for */
 			if (m_current->stems) {
 				/* mix + (level - 1) stem: the source itself at every
 				 * level 1. Each level moves over 10 ms, frame by frame. */
@@ -845,6 +856,7 @@ void snurra_deck::render_dry(float *out, int frames, int64_t present_us) {
 		m_pending_generation = generation;
 		m_pending_frame = m_seek_target.load(std::memory_order_relaxed);
 		m_pending_us = asked_at;
+		m_keep_from = m_seek_read.load(std::memory_order_relaxed);
 	}
 	if (generation != m_seen_generation && !(m_pending && generation == m_pending_generation)) {
 		if (m_held) {
@@ -856,6 +868,7 @@ void snurra_deck::render_dry(float *out, int frames, int64_t present_us) {
 		/* A seek: what was read for before it is stale. */
 		m_seen_generation = generation;
 		m_position = m_seek_target.load(std::memory_order_relaxed);
+		m_keep_from = m_seek_read.load(std::memory_order_relaxed);
 		const int64_t anchor_us = m_seek_anchor_us.load(std::memory_order_relaxed);
 		m_anchored = anchor_us != INT64_MIN;
 		if (m_anchored) {

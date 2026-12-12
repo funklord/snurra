@@ -2576,7 +2576,11 @@ void snurra_tile::seek(qint64 position_us) {
 		const qint64 now = snurra_clock_us();
 		const qint64 at = now + m_owner->latency_us() + 50000;
 		const int64_t on = int64_t(std::llround(double(us_to_frames(at - now, m_deck->rate())) * m_deck->tempo()));
-		m_deck->start_at(std::min(frame + on, us_to_frames(m_state.duration_us, m_deck->rate())), at);
+		/* Into a loop: read from its start, so the deck holds it whole and
+		 * turns it on the first pass, not a tick late (a saved loop's pad
+		 * ran past its end by up to 150 ms before, 2 times in 5). */
+		const bool into = m_looping && frame >= m_loop_from && frame < m_loop_to;
+		m_deck->start_at(std::min(frame + on, us_to_frames(m_state.duration_us, m_deck->rate())), at, into ? m_loop_from : -1);
 		/* The old place shows until then: a loop's keeper waits for it. */
 		if (m_looping) m_loop_switch_us = at;
 	} else {

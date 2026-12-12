@@ -1933,7 +1933,17 @@ the loop at once). Its pad shows the loop's two ends over its colour
 bar. Kept as a fourth row of lengths after the colours in
 `hot-cues.ini`, written only where a loop is saved, so a file kept
 before reads as plain cues (`a_hot_cue_set_in_a_loop_saves_the_loop`,
-failing with the loop not entered). **Instant doubles** (2026-12-12,
+failing with the loop not entered). **Its first pass, 2026-12-12:** the
+pad's jump, as every jump of a playing tile, starts the new place a
+lead on (latency + 50 ms, so it lands in time), so the deck's history
+began past the loop's start and the deck could not turn it; the tile
+caught it only a tick past the end, 100 to 150 ms of what follows the
+loop heard, and its catch was the same jump, so every pass went so.
+The test's 60 ms margin saw it 2 times in 5. Now a seek into a loop
+reads from the loop's start (`start_at`'s `read_from`, a second at
+most) and keeps the frames up to the place in the history as if
+played: the deck turns the loop from its first pass. The test asserts
+the deck never missed a turn, which fails every time without it. **Instant doubles** (2026-12-12,
 rekordbox's and Serato's): a track another deck has, loaded on a deck,
 starts where that deck is -- its position read off the clock as the
 load is made -- at its tempo, key lock and shift, playing if it plays;

@@ -233,7 +233,12 @@ public:
 	/* Plays `frame` at `us` on the shared clock and on from there, silent
 	 * until then: how a train's next tile starts on the very frame the
 	 * one before it reaches its overlap. The deck must be playing. */
-	void start_at(int64_t frame, int64_t us);
+	void start_at(int64_t frame, int64_t us, int64_t read_from = -1);
+	/* With `read_from` before `frame` -- a loop's start, the place
+	 * entered a lead on from it -- read from there, and the frames up to
+	 * `frame` kept in the history as if played: the loop then turns on
+	 * its first pass, its start held (a saved loop's pad, 2026-12-12). A
+	 * second at most; further, as without it. */
 
 	/*
 	 * The gain goes from `from` to `to` over [start_us, start_us + length_us]
@@ -521,6 +526,8 @@ private:
 	std::atomic<int64_t> m_bend_asked{ 0 };
 	std::atomic<uint64_t> m_generation{ 1 };   /* bumped by every seek */
 	std::atomic<int64_t> m_seek_target{ 0 };
+	std::atomic<int64_t> m_seek_read{ -1 };   /* where the reader begins, before the target; -1 at it */
+	int64_t m_keep_from = -1;   /* the callback's: skipped frames from here kept in the history */
 	std::atomic<uint32_t> m_fade_sequence{ 0 };   /* a seqlock over the fade */
 	std::atomic<int64_t> m_fade_start{ 0 };
 	std::atomic<int64_t> m_fade_length{ 0 };

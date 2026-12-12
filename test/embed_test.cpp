@@ -4544,6 +4544,9 @@ void embed_test::a_hot_cue_set_in_a_loop_saves_the_loop() {
 		for (int look = 0; look < 20; ++look) {
 			const double now = at();
 			QVERIFY2(now >= saved / 1e6 - 0.06 && now < saved / 1e6 + 1.06, qPrintable(QString::number(now)));
+			/* Turned by the deck from the first pass, not caught by the
+			 * tile a tick past its end. */
+			QVERIFY2(!tile->deck()->loop_missed(), qPrintable(QStringLiteral("the deck missed the turn, round %1").arg(round)));
 			QTest::qWait(100);
 		}
 		tile->set_playing(false);
