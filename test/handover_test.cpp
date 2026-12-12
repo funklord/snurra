@@ -48,6 +48,7 @@ private slots:
 	void a_tile_pulled_out_crosses_over_in_step_without_a_gap();
 	void a_merge_between_two_alsa_outputs_is_heard_in_step();
 	void a_tile_dragged_onto_another_window_joins_it();
+	void a_window_let_go_over_the_end_of_a_player_joins_it();
 	void a_tile_opens_at_the_pointer_clamped_to_the_screen();
 	void mplayers_keys_drive_the_tile();
 	void mplayers_options_say_where_and_how_it_plays();
@@ -237,6 +238,19 @@ void handover_test::the_marker_and_the_drop_agree_on_where_a_tile_lands() {
 	const snurra_snap nearer = snurra_find_snap(QRect(QPoint(304, 110), tile), two);
 	QCOMPARE(nearer.peer, QStringLiteral("a"));
 	QCOMPARE(nearer.side, snurra_wire::RIGHT);
+	/* Let go with the pointer over a peer -- "onto the end of the
+	 * player" -- it joins wherever the window's own edges are: by the
+	 * right end, its train; nearer the bottom, its stack. */
+	const QPoint over_the_end(280, 150);
+	const snurra_snap onto = snurra_find_snap(QRect(QPoint(258, 136), tile), peers, &over_the_end);
+	QCOMPARE(onto.peer, QStringLiteral("a"));
+	QCOMPARE(onto.side, snurra_wire::RIGHT);
+	QCOMPARE(onto.landing, QRect(QPoint(300, 100), tile));
+	const QPoint over_the_bottom(150, 212);
+	QCOMPARE(snurra_find_snap(QRect(QPoint(128, 198), tile), peers, &over_the_bottom).side, snurra_wire::BELOW);
+	/* Not over it, the edges alone, as before. */
+	const QPoint away(600, 600);
+	QVERIFY(snurra_find_snap(QRect(QPoint(340, 130), tile), peers, &away).peer.isEmpty());
 }
 
 void handover_test::only_the_first_opens_with_controls_and_plays() {
@@ -883,6 +897,60 @@ void handover_test::a_tile_dragged_onto_another_window_joins_it() {
 		if (state.source.endsWith(QLatin1String("a.flac"))) below = state;
 	QCOMPARE(below.row, 1);
 	QCOMPARE(below.column, 0);
+}
+
+/*
+ * X11's own gesture (sec 3b, 3d): a lone window dragged by its bar and
+ * let go with the pointer over the end of another player -- the holder,
+ * 2026-12-12: "dragged ... onto the end of the player", which mostly did
+ * not join, the window's left edge far from the player's right one,
+ * where only 24 px of edge counted. Now the pointer over the player is
+ * enough: it joins its train. In a private Xvfb, by xdotool's XTEST.
+ */
+void handover_test::a_window_let_go_over_the_end_of_a_player_joins_it() {
+	const QString name = start_x_server();
+	if (name.isEmpty()) QSKIP("no Xvfb, no xdotool, or no free display number");
+	QProcessEnvironment x11;
+	x11.insert(QStringLiteral("DISPLAY"), name);
+	x11.insert(QStringLiteral("QT_QPA_PLATFORM"), QStringLiteral("xcb"));
+	auto run = [&](const QStringList &args) { return xdotool(name, args); };
+	auto window_of = [&](QProcess *p) {
+		return run({ QStringLiteral("search"), QStringLiteral("--sync"), QStringLiteral("--onlyvisible"),
+		             QStringLiteral("--pid"), QString::number(p->processId()) })
+		        .section(QLatin1Char('\n'), 0, 0);
+	};
+	QProcess *a = start({ QStringLiteral("--paused"), QStringLiteral("a.flac") }, QStringLiteral("null"), x11);
+	QVERIFY(a->waitForStarted() && wait_for_socket(socket_of(a)));
+	QProcess *b = start({ QStringLiteral("--paused"), QStringLiteral("b.flac") }, QStringLiteral("null"), x11);
+	QVERIFY(b->waitForStarted() && wait_for_socket(socket_of(b)));
+	run({ QStringLiteral("windowmove"), window_of(a), QStringLiteral("100"), QStringLiteral("100") });
+	run({ QStringLiteral("windowmove"), window_of(b), QStringLiteral("300"), QStringLiteral("600") });
+	QTest::qWait(300);
+	snurra_wire::message where;
+	where.type = snurra_wire::WHERE;
+	const QRect player = ask(socket_of(a), where).frame;
+	const QRect lone = ask(socket_of(b), where).frame;
+	QVERIFY(player.isValid() && lone.isValid() && !player.intersects(lone));
+	/* Its bar's title, at the left; let go 40 px inside the player's end. */
+	const QPoint grab = lone.topLeft() + QPoint(22, 14);
+	const QPoint drop(player.right() - 40, player.top() + player.height() / 3);
+	run({ QStringLiteral("mousemove"), QString::number(grab.x()), QString::number(grab.y()) });
+	run({ QStringLiteral("mousedown"), QStringLiteral("1") });
+	for (int step = 1; step <= 20; ++step) {
+		const QPoint at = grab + (drop - grab) * step / 20;
+		run({ QStringLiteral("mousemove"), QString::number(at.x()), QString::number(at.y()) });
+		QTest::qWait(30);
+	}
+	QTest::qWait(300);
+	run({ QStringLiteral("mouseup"), QStringLiteral("1") });
+	QVERIFY2(ended(b, 8000), "the window let go over the player's end did not join it");
+	const snurra_wire::message joined = ask(socket_of(a), status_request());
+	QCOMPARE(joined.states.size(), 2);
+	snurra_tile_state moved;
+	for (const snurra_tile_state &state : joined.states)
+		if (state.source.endsWith(QLatin1String("b.flac"))) moved = state;
+	QCOMPARE(moved.column, 1);   /* next in the train */
+	QCOMPARE(moved.row, 0);
 }
 
 /* A WAV of `seconds` at 48 kHz, its left at `left` and right at `right`,

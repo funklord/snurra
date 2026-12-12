@@ -2546,7 +2546,7 @@ void snurra_node::handle_moved(snurra_tile *tile, const QPoint &global) {
 	 * where it would join, and the shape the group would take. */
 	if (can_place_windows()) {
 		move(m_window_from + (global - m_drag_from));
-		const snurra_snap snap = snurra_find_snap(frameGeometry(), m_peer_frames);
+		const snurra_snap snap = snurra_find_snap(frameGeometry(), m_peer_frames, &global);
 		mark(snap.landing, snap.shape);
 	} else if (!m_system_move_started && windowHandle()) {
 		m_system_move_started = windowHandle()->startSystemMove();
@@ -3066,6 +3066,6 @@ void snurra_node::handle_released(snurra_tile *tile, const QPoint &global) {
 	}
 
 	/* A lone tile joins where the marker showed: the same answer. */
-	const snurra_snap snap = snurra_find_snap(frameGeometry(), m_peer_frames);
+	const snurra_snap snap = snurra_find_snap(frameGeometry(), m_peer_frames, &global);
 	if (!snap.peer.isEmpty()) merge_into(snap.peer, snap.side);
 }

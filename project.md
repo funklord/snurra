@@ -128,6 +128,19 @@ and everything above it knows nothing of SFTP or fuzznet.
   `debian/copyright` says `License: UNDECIDED`, in the words beerssh's
   and hull's use.
 
+- **A tune dropped on the desktop where the last one opened** (the
+  holder, 2026-12-12: dropping library tunes outside the window "only
+  works sometimes"; open, the holder's): measured under Xvfb with twin
+  and kdesktop, 8 of 8 drops on bare desktop open a window -- the
+  desktop does not take them. What fails is the next drop near the
+  same place: a new window opens centred on the pointer, so the next
+  tune let go there lands on its track, and a drop on a track's middle
+  replaces it (2026-11-13) -- the same file again shows as nothing.
+  Ways out, the holder's to choose: open the new window beside the
+  pointer rather than under it; or let a drop from the library add to
+  the train rather than replace, the replace kept for files from
+  elsewhere; or both.
+
 - **Demucs on this machine** (asked 2026-12-11; installed 2026-12-12 on
   the holder's word): in a venv, `~/.local/share/demucs` (no root for
   pipx), linked as `~/.local/bin/demucs`; demucs 4.1.0 on **CPU** torch
@@ -1038,6 +1051,16 @@ does the same with a tile's playback:
   program cannot learn other windows' positions, so the gesture there
   is dragging one tile onto another -- a drag and drop, which Wayland
   carries between programs -- and the merged window is arranged inside.
+  **And let go over the other window** (the holder, 2026-12-12: a
+  window dragged "onto the end of the player" mostly did not join): on
+  X11 only the edges counted -- the dragged window's left within 24 px
+  of the player's right -- so a window let go with the pointer over the
+  player's last track, its left edge well inside, joined nothing. Now
+  the pointer over a player joins it wherever the edges are, its train
+  or its stack by the nearer edge, as Wayland's drop already did; the
+  marker shows it before the release (`snurra_find_snap`'s pointer).
+  Measured under Xvfb with twin: 0 of 3 before, 6 of 6 after; tested in
+  `a_window_let_go_over_the_end_of_a_player_joins_it`.
 - **Why not one process from the start:** a tile that crashes on a bad
   file takes only itself down, a lone tile stays a small program, and
   the merge is needed only where mixing begins.

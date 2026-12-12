@@ -26,7 +26,14 @@ constexpr int SNURRA_SNAP_PX = 24;
  * `mine` near a peer's right edge joins its train, landing beside its
  * first row; near its bottom edge joins its stack, landing under its
  * first column. The nearest edge wins; nothing within reach is no snap.
+ *
+ * And `pointer`, where given: let go over a peer, the window joins it
+ * wherever its own edges are -- its train where the pointer is nearer
+ * the right edge, its stack where nearer the bottom, as a drop's side is
+ * (snurra_node::side_at) -- before any edge's reach is asked. The holder,
+ * 2026-12-12: a window dragged "onto the end of the player" mostly did
+ * not join, its left edge far from the player's right one.
  */
-snurra_snap snurra_find_snap(const QRect &mine, const QHash<QString, QRect> &peers);
+snurra_snap snurra_find_snap(const QRect &mine, const QHash<QString, QRect> &peers, const QPoint *pointer = nullptr);
 
 #endif
