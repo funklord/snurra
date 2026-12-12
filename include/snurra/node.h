@@ -226,6 +226,18 @@ private:
 	QWidget *m_bar = nullptr;
 	QLabel *m_bar_title = nullptr;
 	QToolButton *m_bar_controls = nullptr;
+	/* What the bar offers beyond the title, folded into a menu ("more")
+	 * where the title would be left too short to read and to hold: the
+	 * window is moved by it (fit_bar). */
+	QToolButton *m_bar_decks = nullptr;
+	QToolButton *m_bar_master = nullptr;
+	QToolButton *m_bar_more = nullptr;
+	QList<QToolButton *> m_bar_fixed;   /* never folded: controls, minimise, close */
+	bool m_offer_decks = true;    /* not while following the decks */
+	bool m_offer_record = true;
+	bool m_offer_picture = false; /* once a tile has a picture */
+	void fit_bar();
+	void bar_more_menu();
 	bool m_bar_held = false;
 	bool m_moving_panel = false;   /* the panel being moved between tiles */
 	/* Following a deck view's player (follow). */

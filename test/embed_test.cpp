@@ -188,6 +188,7 @@ private slots:
 	void the_master_shapes_all_that_goes_out();
 	void the_master_section_opens_and_closes();
 	void the_players_master_opens_from_its_bar();
+	void a_narrow_players_bar_keeps_its_title_readable();
 	void the_waveforms_draw_cheaply_and_zoom_out_to_the_set();
 	void a_waveforms_look_is_chosen_and_kept();
 	void the_lanes_mark_cues_and_loops_as_traktors_do();
@@ -637,6 +638,24 @@ void embed_test::the_look_is_drawers_or_square_as_asked() {
 	qunsetenv("SNURRA_LAYOUT");
 	snurra_node node;
 	QVERIFY(!node.drawers_look());
+}
+
+/* Whether a window's bar offers a part: on the bar, or in its "more"
+ * where the bar folded it (fit_bar). */
+static bool bar_offers(snurra_node &node, const QString &name) {
+	QToolButton *part = node.findChild<QToolButton *>(name);
+	if (part && part->isVisible()) return true;
+	QToolButton *more = node.findChild<QToolButton *>(QStringLiteral("snurra-bar-more"));
+	if (!more || !more->isVisible()) return false;
+	bool offered = false;
+	QTimer::singleShot(200, [&offered, name] {
+		if (QMenu *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget())) {
+			for (QAction *action : menu->actions()) offered = offered || action->objectName() == name;
+			menu->close();
+		}
+	});
+	more->click();
+	return offered;
 }
 
 /* Paused, a tile's position after a jump; the window's transport moves it. */
@@ -3728,6 +3747,60 @@ void embed_test::the_waveforms_draw_cheaply_and_zoom_out_to_the_set() {
  * reaches the engine, read back when it opens again; and effects over
  * all the player plays, a release effect stopping it.
  */
+/*
+ * The holder, 2026-12-12: "the player title is covered by buttons so it is
+ * hard to figure out where to move a window around". Narrow, the bar keeps
+ * its title's first sixteen characters or so and folds "decks", "master"
+ * and "record" into "more", whose menu does what they did; wide, all are
+ * on the bar and "more" is gone.
+ */
+void embed_test::a_narrow_players_bar_keeps_its_title_readable() {
+	snurra_node node;
+	node.set_stays_open(true);
+	node.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&node));
+	for (const char *tone : { "tone:440", "tone:220" }) {
+		snurra_tile_state state;
+		state.source = QLatin1String(tone);
+		state.duration_us = 4000000;
+		node.add_tile(state);
+	}
+	QLabel *title = node.findChild<QLabel *>(QStringLiteral("snurra-bar-title"));
+	QToolButton *more = node.findChild<QToolButton *>(QStringLiteral("snurra-bar-more"));
+	QToolButton *decks = node.findChild<QToolButton *>(QStringLiteral("snurra-bar-decks"));
+	QToolButton *master = node.findChild<QToolButton *>(QStringLiteral("snurra-bar-master"));
+	QVERIFY(title && more && decks && master);
+	const int readable = std::min(title->fontMetrics().horizontalAdvance(title->text()),
+	                              title->fontMetrics().averageCharWidth() * 16);
+	node.resize(280, node.height());
+	QTRY_VERIFY_WITH_TIMEOUT(node.width() <= 300, 2000);
+	QTRY_VERIFY_WITH_TIMEOUT(title->width() >= readable, 2000);
+	QVERIFY(more->isVisible());
+	QVERIFY(!decks->isVisible());
+	/* The menu has what was folded, and master there opens the master. */
+	QAction *chosen = nullptr;
+	QStringList offered;
+	QTimer::singleShot(200, [&] {
+		if (QMenu *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget())) {
+			for (QAction *action : menu->actions()) {
+				offered << action->objectName();
+				if (action->objectName() == QLatin1String("snurra-bar-master")) chosen = action;
+			}
+			if (chosen) chosen->trigger();
+			menu->close();
+		}
+	});
+	more->click();
+	QVERIFY(offered.contains(QStringLiteral("snurra-bar-decks")));
+	QVERIFY(chosen);
+	QVERIFY(master->isChecked());
+	master->setChecked(false);
+	/* Wide, nothing folded. */
+	node.resize(900, node.height());
+	QTRY_VERIFY_WITH_TIMEOUT(decks->isVisible() && master->isVisible(), 2000);
+	QVERIFY(!more->isVisible());
+}
+
 void embed_test::the_players_master_opens_from_its_bar() {
 	snurra_node node;
 	node.set_stays_open(true);
@@ -7312,8 +7385,7 @@ void embed_test::a_window_follows_the_player_on_the_decks() {
 		QVERIFY(!tile->playing());
 		QCOMPARE(tile->deck()->mix(), 1.0f);
 	}
-	QWidget *decks_again = node.findChild<QWidget *>(QStringLiteral("snurra-bar-decks"));
-	QVERIFY(decks_again && !decks_again->isHidden());
+	QVERIFY(bar_offers(node, QStringLiteral("snurra-bar-decks")));
 }
 
 void embed_test::a_player_unfolds_across_the_decks() {

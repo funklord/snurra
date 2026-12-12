@@ -328,6 +328,7 @@ snurra_node::snurra_node(QWidget *parent) : QWidget(parent) {
 	decks->setToolTip(tr("This player onto a DJ's decks, each track on its deck"));
 	connect(decks, &QToolButton::clicked, this, &snurra_node::open_decks);
 	bar->addWidget(decks);
+	m_bar_decks = decks;
 	/* The master section (the holder, 2026-11-25: "In the player we mess
 	 * around mostly with the master section"): the window's engine's
 	 * level, EQ and limiter, with a meter, in a small window of its own
@@ -341,11 +342,24 @@ snurra_node::snurra_node(QWidget *parent) : QWidget(parent) {
 	master->setToolTip(tr("The master: level, EQ and limiter of all that is sent out, with a meter"));
 	connect(master, &QToolButton::toggled, this, [this](bool open) { show_master(open); });
 	bar->addWidget(master);
+	m_bar_master = master;
 	/* All this window plays, as it is played (recording.h): on the bar,
 	 * where the time it has run is in sight. */
 	m_bar_record = new snurra_record_button([this](bool) { return m_engine; }, m_bar);
 	m_bar_record->setAutoRaise(true);
+	m_bar_record->setObjectName(QStringLiteral("snurra-bar-record"));
 	bar->addWidget(m_bar_record);
+	/* A recording going is kept in sight: it says how long it has run. */
+	connect(m_bar_record, &QToolButton::toggled, this, [this] { fit_bar(); });
+	m_bar_more = new QToolButton(m_bar);
+	m_bar_more->setObjectName(QStringLiteral("snurra-bar-more"));
+	m_bar_more->setAutoRaise(true);
+	m_bar_more->setText(QStringLiteral("\u22ef"));
+	m_bar_more->setAccessibleName(tr("More"));
+	m_bar_more->setToolTip(tr("What the bar has no room for"));
+	m_bar_more->hide();
+	connect(m_bar_more, &QToolButton::clicked, this, &snurra_node::bar_more_menu);
+	bar->addWidget(m_bar_more);
 	QToolButton *minimise = new QToolButton(m_bar);
 	minimise->setAutoRaise(true);
 	minimise->setIcon(style()->standardIcon(QStyle::SP_TitleBarMinButton));
@@ -359,6 +373,7 @@ snurra_node::snurra_node(QWidget *parent) : QWidget(parent) {
 	close->setAccessibleName(tr("Close"));
 	connect(close, &QToolButton::clicked, this, &snurra_node::close_all);
 	bar->addWidget(close);
+	m_bar_fixed = { m_bar_controls, minimise, close };
 	for (QWidget *child : m_bar->findChildren<QWidget *>()) child->setFocusPolicy(Qt::NoFocus);
 	outer->addWidget(m_bar);
 	snurra_ruler *bars = new snurra_ruler(this);
@@ -661,6 +676,7 @@ void snurra_node::show_bar() {
 	QString said = shown ? shown->title() : QStringLiteral("snurra");
 	if (m_tiles.size() > 1) said += QStringLiteral("  (%1)").arg(tr("%n tracks", nullptr, int(m_tiles.size())));
 	m_bar_title->setText(said);
+	fit_bar();
 	m_bar_title->setToolTip(shown ? shown->state().source : QString());
 	bool out = false;
 	for (snurra_tile *tile : m_tiles) out = out || tile->controls();
@@ -926,7 +942,83 @@ void snurra_node::resizeEvent(QResizeEvent *event) {
 		grip->move(width() - grip->width(), height() - grip->height());
 		grip->raise();
 	}
+	fit_bar();
 	reshape();
+}
+
+/*
+ * The bar's title is what the window is held by, and what it plays: with
+ * "decks", "master" and "record" beside it a narrow window left it a few
+ * letters (the holder, 2026-12-12: "the player title is covered by buttons
+ * so it is hard to figure out where to move a window around"). So the
+ * title keeps room for its first sixteen characters or so, and what does
+ * not fit beside it goes into "more", decks first, then master, then
+ * record, the picture last; a recording going stays on the bar. Controls,
+ * minimise and close are never folded.
+ */
+void snurra_node::fit_bar() {
+	if (!m_bar_more) return;
+	QHBoxLayout *bar = static_cast<QHBoxLayout *>(m_bar->layout());
+	const int gap = bar->spacing();
+	const QMargins margins = bar->contentsMargins();
+	int room = m_bar->width() - margins.left() - margins.right();
+	for (QToolButton *fixed : m_bar_fixed) room -= fixed->sizeHint().width() + gap;
+	const QFontMetrics metrics = m_bar_title->fontMetrics();
+	room -= std::min(metrics.horizontalAdvance(m_bar_title->text()) + 4, metrics.averageCharWidth() * 16);
+	struct part {
+		QToolButton *button;
+		bool offered;
+	};
+	/* In the order kept: the last folds first. */
+	const part parts[] = { { m_bar_picture, m_offer_picture },
+	                       { m_bar_record, m_offer_record },
+	                       { m_bar_master, true },
+	                       { m_bar_decks, m_offer_decks } };
+	int wanted = 0;
+	for (const part &one : parts)
+		if (one.offered) wanted += one.button->sizeHint().width() + gap;
+	const bool fold = wanted > room;
+	if (fold) room -= m_bar_more->sizeHint().width() + gap;
+	bool folded = false;
+	for (const part &one : parts) {
+		bool shown = one.offered;
+		if (shown && fold) {
+			const int wide = one.button->sizeHint().width() + gap;
+			const bool going = one.button == m_bar_record && m_bar_record->isChecked();
+			/* In order: once one folds, those after it do too. */
+			if ((wide <= room && !folded) || going) room -= wide;
+			else {
+				shown = false;
+				folded = true;
+			}
+		}
+		one.button->setVisible(shown);
+	}
+	m_bar_more->setVisible(folded);
+}
+
+/* What "more" holds: each part the bar folded, as it would act there. */
+void snurra_node::bar_more_menu() {
+	QMenu menu(this);
+	menu.setObjectName(QStringLiteral("snurra-bar-more-menu"));
+	auto add = [&menu](QToolButton *button, bool offered, const QString &name) -> QAction * {
+		if (!offered || button->isVisible()) return nullptr;
+		QAction *action = menu.addAction(name);
+		action->setObjectName(button->objectName());
+		action->setCheckable(button->isCheckable());
+		action->setChecked(button->isChecked());
+		return action;
+	};
+	if (QAction *one = add(m_bar_decks, m_offer_decks, m_bar_decks->toolTip()))
+		connect(one, &QAction::triggered, this, &snurra_node::open_decks);
+	if (QAction *one = add(m_bar_master, true, m_bar_master->toolTip()))
+		connect(one, &QAction::triggered, m_bar_master, &QToolButton::toggle);
+	if (QAction *one = add(m_bar_record, m_offer_record, tr("Record all this window plays")))
+		connect(one, &QAction::triggered, this, [this] { static_cast<snurra_record_button *>(m_bar_record)->toggle_recording(); });
+	if (QAction *one = add(m_bar_picture, m_offer_picture, m_bar_picture->accessibleName()))
+		connect(one, &QAction::triggered, m_bar_picture, &QToolButton::toggle);
+	if (menu.isEmpty()) return;
+	menu.exec(m_bar_more->mapToGlobal(QPoint(0, m_bar_more->height())));
 }
 
 /* The tiles placed again without the window's size changing -- shown, or
@@ -1074,7 +1166,8 @@ void snurra_node::show_picture() {
 		}
 	}
 	if (!lead) {
-		m_bar_picture->hide();
+		m_offer_picture = false;
+		fit_bar();
 		return;
 	}
 	if (!lead->mix_in) {
@@ -1088,7 +1181,8 @@ void snurra_node::show_picture() {
 		setUpdatesEnabled(true);
 		fit_to_drawers();
 	}
-	m_bar_picture->setVisible(true);
+	m_offer_picture = true;
+	fit_bar();
 	m_bar_picture->blockSignals(true);
 	m_bar_picture->setChecked(lead->video_open());
 	m_bar_picture->blockSignals(false);
@@ -1946,8 +2040,9 @@ void snurra_node::open_decks() {
  */
 void snurra_node::follow(const QString &decks) {
 	m_follow = decks;
-	if (QWidget *to_decks = findChild<QWidget *>(QStringLiteral("snurra-bar-decks"))) to_decks->hide();
-	m_bar_record->hide();   /* silent: the decks are what is sent out */
+	m_offer_decks = false;
+	m_offer_record = false;   /* silent: the decks are what is sent out */
+	fit_bar();
 	if (!m_follow_timer) {
 		m_follow_timer = new QTimer(this);
 		m_follow_timer->setInterval(100);
@@ -1989,8 +2084,9 @@ void snurra_node::stop_following() {
 		if (tile->playing()) tile->set_playing(false);
 		tile->deck()->set_mix(1);
 	}
-	if (QWidget *to_decks = findChild<QWidget *>(QStringLiteral("snurra-bar-decks"))) to_decks->show();
-	m_bar_record->show();
+	m_offer_decks = true;
+	m_offer_record = true;
+	fit_bar();
 	m_behind_decks = false;
 	update_quiet();
 	/* Emptied while following: nothing to keep. */

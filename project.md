@@ -1448,6 +1448,19 @@ they asked for.
   last lane, the width of the lanes, the lanes left where they were;
   touched, another tile takes them, never two -- with two allowed, it
   fails).
+- **The bar keeps its title, 2026-12-12** (the holder: "the player title
+  is covered by buttons so it is hard to figure out where to move a
+  window around"): a window 290 wide left the title "tone.w" beside
+  decks, master and record. The title is what the window is held by, so
+  it keeps room for its first sixteen characters or so, and what does
+  not fit goes into a "⋯" (`fit_bar`), in order: decks first, then
+  master, then record, the picture last -- once one folds, those after it
+  fold too -- a recording going staying on the bar, since it shows how
+  long it has run. Its menu does what the buttons did. The handle,
+  minimise and close are never folded. Tested in
+  `a_narrow_players_bar_keeps_its_title_readable` (280 wide: the title
+  its sixteen, decks folded, master from the menu opens the master; 900
+  wide: all on the bar; with no folding, it fails).
 
 ## 3d. A marker for where a drag lands
 
