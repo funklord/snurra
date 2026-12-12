@@ -7625,6 +7625,7 @@ void embed_test::the_dj_player_loads_two_decks_and_crosses_them() {
 	QTRY_COMPARE_WITH_TIMEOUT(browser->shown().size(), 3, 5000);
 	QTreeView *list = browser->findChild<QTreeView *>();
 	const int row = int(browser->shown().indexOf(paths[2]));
+	list->scrollTo(list->model()->index(row, 0));   /* the list may be two rows high */
 	const QRect at = list->visualRect(list->model()->index(row, 0));
 	QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, at.center());
 	QTest::mouseDClick(list->viewport(), Qt::LeftButton, {}, at.center());
@@ -7695,6 +7696,11 @@ void embed_test::the_dj_player_loads_two_decks_and_crosses_them() {
 	QVERIFY(crates_offered);
 	dj.resize(900, 600);
 	QTest::qWait(50);
+	/* Low enough for a 1366 x 768 laptop under its panel and the
+	 * window's title, where the desktop's fonts ask some 50 more than
+	 * here: it asked 678 here, 726 there, the list then at three rows
+	 * and the waveforms 48 a deck. */
+	QVERIFY2(dj.minimumSizeHint().height() <= 655, qPrintable(QString::number(dj.minimumSizeHint().height())));
 	QVERIFY(!columns->isSectionHidden(4));
 	/* Auto DJ after the views' three, not between them. */
 	{

@@ -464,9 +464,11 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 	connect(m_view, &QTreeView::collapsed, this, [this](const QModelIndex &at) { m_opened.removeAll(library_folders_model::folder_key(at)); });
 	m_view->setRootIsDecorated(false);
 	m_view->setUniformRowHeights(true);
-	/* Three rows at least, not Qt's default: in the deck view the decks
-	 * above are what must not be squeezed, and the list gives way first. */
-	m_view->setMinimumHeight(fontMetrics().height() * 4);
+	/* Two rows at least, not Qt's default: in the deck view the decks
+	 * above are what must not be squeezed, and the list gives way first
+	 * -- with three, the deck view asked 726 high, more than a 1366 x 768
+	 * laptop has under its panel and the window's title. */
+	m_view->setMinimumHeight(fontMetrics().height() * 3);
 	m_view->setSelectionMode(QAbstractItemView::ExtendedSelection);
 	m_view->setSelectionBehavior(QAbstractItemView::SelectRows);
 	m_view->setEditTriggers(QAbstractItemView::NoEditTriggers);

@@ -60,8 +60,9 @@ void snurra_deck_waves::set_deck_count(int count) {
 	m_peaks.resize(size_t(std::max(0, count)));
 	/* Never squeezed out by the decks below: enough to see a beat --
 	 * stacked, a row a deck; side by side, one row; vertical, a lane
-	 * tall enough to read ahead in. */
-	setMinimumHeight(m_layout == stacked ? std::max(1, count) * 48 : m_layout == side_by_side ? 64 : 240);
+	 * tall enough to read ahead in. 40 a row stacked: 48 left the deck
+	 * view taller than a 768-high laptop's screen. */
+	setMinimumHeight(m_layout == stacked ? std::max(1, count) * 40 : m_layout == side_by_side ? 64 : 240);
 	/* And never so tall it stops reading as a waveform: maximized, rows
 	 * as high as the window made each a wall of colour (the holder,
 	 * 2026-11-25, "don't look very good or readable maximized"). Vertical
