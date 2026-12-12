@@ -1,3 +1,11 @@
+snurra (0.11-004) unstable; urgency=medium
+
+  * A player's bar keeps its title, folding decks, master and record
+    into a menu where narrow; a phone's jumps are there in every
+    section, and a fold's cover screen keeps every deck's words whole.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Sun, 13 Dec 2026 00:25:27 +0100
+
 snurra (0.11-003) unstable; urgency=medium
 
   * A DJ deck can separate each local track into stems as it loads,
