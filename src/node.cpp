@@ -1056,7 +1056,15 @@ void snurra_node::reshape() {
 			add(tile->drawer_below());
 		}
 		if (m_master_drawer && m_master_drawer->parentWidget() == this) add(m_master_drawer);
-		add(findChild<QSizeGrip *>());
+		/* The grip at the corner of what is shown, not of the window: a
+		 * window opened taller than its tiles (--geometry 900x330) had it
+		 * floating apart below them. */
+		if (QSizeGrip *grip = findChild<QSizeGrip *>(QString(), Qt::FindDirectChildrenOnly)) {
+			const QRect shown = shape.boundingRect().adjusted(2, 2, -2, -2);
+			if (!shown.isEmpty()) grip->move(shown.right() + 1 - grip->width(), shown.bottom() + 1 - grip->height());
+			grip->raise();
+			add(grip);
+		}
 		add(m_drop_hint);
 		add(m_ghost);
 		add(m_ghost_line);

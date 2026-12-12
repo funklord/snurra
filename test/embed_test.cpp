@@ -29,6 +29,7 @@
 #include <QGuiApplication>
 #include <QStyleHints>
 #include <QSlider>
+#include <QSizeGrip>
 #include <QTreeView>
 #include <QSignalSpy>
 #include <QMouseEvent>
@@ -627,6 +628,23 @@ void embed_test::the_look_is_drawers_or_square_as_asked() {
 		QVERIFY2(shape.contains(between), "the frame between the tiles is cut away");
 		const QPoint corner(second->geometry().center().x(), third->geometry().center().y());
 		QVERIFY2(!shape.contains(corner), "the empty corner under B is still the window's");
+	}
+	/* Opened taller than its tile (--geometry 900x330): the grip at the
+	 * corner of what is shown, not floating apart below it. */
+	{
+		snurra_node node;
+		node.add_tile(placed(QStringLiteral("a"), 0, 0));
+		node.show();
+		QVERIFY(QTest::qWaitForWindowExposed(&node));
+		node.resize(node.width(), node.height() + 200);
+		QTest::qWait(100);
+		QSizeGrip *grip = node.findChild<QSizeGrip *>();
+		QVERIFY(grip && grip->isVisible());
+		int lowest = 0;
+		for (QWidget *one : node.findChildren<QWidget *>(QString(), Qt::FindDirectChildrenOnly))
+			if (one != grip && one->isVisible() && node.mask().contains(one->geometry().center())) lowest = std::max(lowest, one->geometry().bottom());
+		QVERIFY2(node.height() - lowest > 150, qPrintable(QStringLiteral("window %1, lowest %2").arg(node.height()).arg(lowest)));
+		QVERIFY2(grip->geometry().bottom() <= lowest + 3, qPrintable(QStringLiteral("grip at %1, lowest %2").arg(grip->geometry().bottom()).arg(lowest)));
 	}
 	qputenv("SNURRA_LAYOUT", "square");
 	{
