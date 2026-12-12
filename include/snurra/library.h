@@ -71,6 +71,12 @@ public:
 	bool remove_from_crate(const QString &name, const QStringList &paths);
 	/* The crate shown, or empty for a folder. */
 	QString crate() const;
+	/* The night's history, Serato's and rekordbox's: a crate a deck
+	 * adds each tune to as it is marked played, "History 2026-12-12",
+	 * dated by the evening it began (a set past midnight is still that
+	 * night's: the date six hours before). */
+	static QString history_crate(const QDateTime &at);
+	static bool add_to_history(const QString &path);
 	/* `source`'s rows, in place of any it gave before, kept across a change
 	 * of folder; played, dragged and analysed by `name` as any other. */
 	void set_entries(const QString &source, const std::vector<snurra_library_entry> &entries);

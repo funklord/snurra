@@ -50,6 +50,7 @@
 #include "snurra/beats.h"
 #include "snurra/deck.h"
 #include "snurra/separate.h"
+#include "snurra/library.h"
 #include "snurra/timeline.h"
 #include "snurra/engine.h"
 #include "snurra/peaks.h"
@@ -2443,6 +2444,7 @@ snurra_tile::~snurra_tile() {
 namespace {
 double scratch_seconds = 0;
 bool stems_on_decks = false;
+bool history_on_decks = false;
 }
 
 void snurra_tile::set_scratch_seconds(double seconds) {
@@ -2451,6 +2453,10 @@ void snurra_tile::set_scratch_seconds(double seconds) {
 
 void snurra_tile::set_stems_on_decks(bool on) {
 	stems_on_decks = on;
+}
+
+void snurra_tile::set_history_on_decks(bool on) {
+	history_on_decks = on;
 }
 
 QString snurra_tile::stems_for(const snurra_tile_state &state) {
@@ -3871,6 +3877,7 @@ void snurra_tile::notice_played() {
 	if (m_heard_ms < enough) return;
 	m_marked_played = true;
 	snurra_mark_played(m_state.source);
+	if (history_on_decks) snurra_library::add_to_history(m_state.source);
 }
 
 void snurra_tile::tick() {

@@ -2383,6 +2383,12 @@ renamed over it; a tune already in it is not added twice; a name with
 a slash, or starting with a dot, is refused, so nothing is written
 outside the folder (`a_crate_lists_the_tunes_put_in_it`). Rejected: a
 crate as a list in snurra's settings, which no other program reads.
+**The night's history** (the same day, Serato's and rekordbox's
+History): a deck in the deck view adds each tune it marks played to the
+crate "History 2026-12-12", dated by the evening -- six hours before
+the moment, so a set past midnight stays the night it began -- local
+files only (`a_track_heard_is_marked_played_in_the_browser`). A window's
+tiles keep none: listening is not a set.
 **The browser's folders, a slot of the view (the same day):** `folders`
 is the file system's folders as a tree (`snurra_library_folders`),
 opened to the browser's folder and following it; one pressed becomes

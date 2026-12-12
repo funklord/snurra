@@ -87,6 +87,9 @@ public:
 	 * separated before (separate.h) -- each with a level of its own:
 	 * set by the deck view; a window's lanes are stems already. */
 	static void set_stems_on_decks(bool on);
+	/* A tune marked played added to the night's history crate
+	 * (snurra_library::add_to_history): the deck view's. */
+	static void set_history_on_decks(bool on);
 	/* The file holding `state`'s stems, or empty. */
 	static QString stems_for(const snurra_tile_state &state);
 	/* An embedded tile's deck retired at `at_us` on the shared clock, not

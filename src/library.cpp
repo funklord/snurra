@@ -460,6 +460,14 @@ bool snurra_library::add_to_crate(const QString &name, const QStringList &paths)
 	return true;
 }
 
+QString snurra_library::history_crate(const QDateTime &at) {
+	return QStringLiteral("History ") + at.addSecs(-6 * 3600).date().toString(Qt::ISODate);
+}
+
+bool snurra_library::add_to_history(const QString &path) {
+	return QFileInfo(path).isFile() && append_to_crate(history_crate(QDateTime::currentDateTime()), { path });
+}
+
 bool snurra_library::remove_from_crate(const QString &name, const QStringList &paths) {
 	const QString file = crate_file(name);
 	if (!QFileInfo(file).isFile()) return false;

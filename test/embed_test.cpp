@@ -5859,6 +5859,14 @@ void embed_test::a_track_heard_is_marked_played_in_the_browser() {
 	QTRY_VERIFY_WITH_TIMEOUT(snurra_played_lately(snurra_played_at(a)), 5000);
 	QTest::qWait(1000);
 	QVERIFY(!snurra_played_at(b).isValid());
+	/* And into the night's history crate, B not. A set past midnight is
+	 * still the evening's. */
+	const QString history = snurra_library::crate_file(snurra_library::history_crate(QDateTime::currentDateTime()));
+	QCOMPARE(snurra_playlist(history).filter(QStringLiteral("heard.wav")).size(), 1);
+	QVERIFY(snurra_playlist(history).filter(QStringLiteral("down.wav")).isEmpty());
+	QCOMPARE(snurra_library::history_crate(QDateTime(QDate(2026, 12, 13), QTime(2, 30))), QStringLiteral("History 2026-12-12"));
+	QCOMPARE(snurra_library::history_crate(QDateTime(QDate(2026, 12, 12), QTime(20, 0))), QStringLiteral("History 2026-12-12"));
+	QFile::remove(history);
 	QAbstractItemModel *model = browser->findChild<QTreeView *>()->model();
 	auto row_of = [&](const QString &name) {
 		for (int row = 0; row < model->rowCount(); ++row)

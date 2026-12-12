@@ -2507,6 +2507,7 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 	 * through (some 2.3 MB a deck at 48 kHz). */
 	snurra_tile::set_scratch_seconds(6);
 	snurra_tile::set_stems_on_decks(true);
+	snurra_tile::set_history_on_decks(true);
 	/* The view's parts, each a slot a layout puts in its place (layout.h;
 	 * sec 3f, step 6): the set, the waveforms, the decks with their
 	 * mixer, the crossfader, the buttons, the browser. */
