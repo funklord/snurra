@@ -1933,7 +1933,13 @@ the loop at once). Its pad shows the loop's two ends over its colour
 bar. Kept as a fourth row of lengths after the colours in
 `hot-cues.ini`, written only where a loop is saved, so a file kept
 before reads as plain cues (`a_hot_cue_set_in_a_loop_saves_the_loop`,
-failing with the loop not entered). **On a controller's lights** too (the
+failing with the loop not entered). **Instant doubles** (2026-12-12,
+rekordbox's and Serato's): a track another deck has, loaded on a deck,
+starts where that deck is -- its position read off the clock as the
+load is made -- at its tempo, key lock and shift, playing if it plays;
+any other track starts at its start (`a_track_loaded_twice_is_an_instant_double`).
+Always, not a setting: rekordbox has it on by default and loading the
+same tune twice wants nothing else. **On a controller's lights** too (the
 same day): a pad bound to a hot cue is lit while it is set, and a Mixxx
 mapping's `hotcue_K_enabled` output lights it (24 of the 132 installed
 mappings have one); tested in `a_mappings_lights_show_the_deck_playing`

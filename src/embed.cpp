@@ -3126,7 +3126,32 @@ bool snurra_dj::load(int deck, const snurra_media &media) {
 	state.playing = false;
 	state.controls = true;
 	state.sampled_at_us = snurra_clock_us();
+	/* Instant doubles (rekordbox's and Serato's): a track another deck
+	 * has, loaded here, starts where that deck is, at its tempo and key,
+	 * playing if it plays -- the same moment of it twice, for a
+	 * beat juggle or a long blend of a tune with itself. */
+	QPointer<snurra_tile> doubled;
+	for (int other = 0; other < d->decks.size(); ++other) {
+		snurra_tile *twin = d->decks[other]->tile;
+		if (other == deck || !twin || twin->state().source != state.source || !twin->state().player.empty()) continue;
+		const qint64 now = snurra_clock_us();
+		state.sampled_at_us = now;
+		state.position_us = snurra_frames_to_us(twin->deck()->position_at(now), twin->deck()->rate());
+		state.playing = twin->playing();
+		state.tempo = twin->state().tempo;
+		state.key_lock = twin->state().key_lock;
+		state.key_shift = twin->state().key_shift;
+		state.duration_us = twin->state().duration_us;
+		doubled = twin;
+		break;
+	}
 	snurra_tile *tile = snurra_tile::embedded(*d->engine, state, media.bytes, place, media.bytes);
+	/* Playing, in step on the clock as a pre-listen's mirror is: started
+	 * on a moment just ahead, not whenever its first block is read. */
+	if (doubled && doubled->playing()) {
+		const qint64 at = snurra_clock_us() + d->engine->latency_us() + 50000;
+		tile->deck()->start_at(doubled->deck()->position_at(at), at);
+	}
 	QStringList subtitles = media.subtitles;
 	if (media.bytes && !media.path.isEmpty())
 		for (const QString &beside : snurra_srt_beside(media.path))

@@ -177,6 +177,7 @@ private slots:
 	void a_hot_cue_set_in_a_loop_saves_the_loop();
 	void a_deck_shows_its_tracks_stems_and_a_controller_turns_one_off();
 	void the_browser_marks_what_mixes_with_the_deck_heard();
+	void a_track_loaded_twice_is_an_instant_double();
 	void the_master_shapes_all_that_goes_out();
 	void the_master_section_opens_and_closes();
 	void the_players_master_opens_from_its_bar();
@@ -8210,6 +8211,65 @@ void embed_test::the_browser_marks_what_mixes_with_the_deck_heard() {
 	QCOMPARE(marks("same").at(0), QLatin1Char('-'));
 	tile->request_playing(false);
 	QTRY_VERIFY_WITH_TIMEOUT(!browser->key_matches(row("higher")), 3000);
+}
+
+/*
+ * Instant doubles (rekordbox's, Serato's): a track deck A plays, loaded
+ * on deck B, starts where A is -- within a few milliseconds, as the
+ * clock reads both -- at A's tempo, playing; loaded again with A
+ * stopped, it waits where A waits. Another track starts at its start.
+ */
+void embed_test::a_track_loaded_twice_is_an_instant_double() {
+	QTemporaryDir dir;
+	const QString path = dir.filePath(QStringLiteral("twice.wav"));
+	{
+		QFile file(path);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav_of(20 * 48000, [](int i) { return (i / 60) % 2 ? 8000 : -8000; }));
+	}
+	snurra_dj dj;
+	dj.resize(1400, 900);
+	dj.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&dj));
+	snurra_media media;
+	media.path = path;
+	QVERIFY(dj.load(0, media));
+	snurra_tile *a = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChild<snurra_tile *>();
+	QVERIFY(a);
+	a->set_tempo(1.05f);
+	a->request_playing(true);
+	QTRY_VERIFY_WITH_TIMEOUT(a->deck()->position_at(snurra_clock_us()) > 48000, 5000);
+	QVERIFY(dj.load(1, media));
+	snurra_tile *b = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-b"))->findChild<snurra_tile *>();
+	QVERIFY(b);
+	QVERIFY(b->playing());
+	QCOMPARE(b->state().tempo, 1.05f);
+	QTest::qWait(500);
+	const qint64 now = snurra_clock_us();
+	const int64_t apart = std::abs(a->deck()->position_at(now) - b->deck()->position_at(now));
+	QVERIFY2(apart < 48000 / 50, qPrintable(QStringLiteral("%1 frames apart").arg(apart)));
+	QVERIFY(b->deck()->position_at(now) > 48000);
+
+	/* A stopped: the double waits where A waits. */
+	a->request_playing(false);
+	QTRY_VERIFY_WITH_TIMEOUT(!a->playing(), 2000);
+	QTest::qWait(100);
+	QVERIFY(dj.load(1, media));
+	QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+	b = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-b"))->findChild<snurra_tile *>();
+	QVERIFY(b && !b->playing());
+	QTest::qWait(200);
+	const qint64 later = snurra_clock_us();
+	QVERIFY(std::abs(a->deck()->position_at(later) - b->deck()->position_at(later)) < 48000 / 50);
+
+	/* Another track: from its start. */
+	snurra_media other;
+	other.path = QStringLiteral("tone:440");
+	QVERIFY(dj.load(1, other));
+	QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+	b = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-b"))->findChild<snurra_tile *>();
+	QVERIFY(b && !b->playing());
+	QCOMPARE(b->state().position_us, 0);
 }
 
 void embed_test::a_controller_plays_the_touch_pad_across_up_and_by_its_touch() {
