@@ -196,6 +196,7 @@ private slots:
 	void a_font_sized_in_pixels_is_scaled_too();
 	void the_waveforms_draw_cheaply_and_zoom_out_to_the_set();
 	void a_waveforms_look_is_chosen_and_kept();
+	void a_deck_standing_still_shows_the_peaks_that_come();
 	void the_lanes_mark_cues_and_loops_as_traktors_do();
 	void a_decks_effects_are_on_its_panel();
 	void a_decks_drums_and_parts_are_on_its_panel();
@@ -3661,6 +3662,45 @@ void embed_test::a_deck_outlives_the_tile_that_reads_it() {
  * kept and every waveform drawn again in it -- the deck view's lanes
  * and a tile's.
  */
+/*
+ * Peaks are drawn into a lane's image at most four times a second. Those
+ * that came within the quarter second of the last drawing were left out,
+ * and a deck standing still -- loaded, not played -- asked for no frame
+ * after, so its scrolling waveform stayed empty until it played (seen in
+ * Xvfb, 2026-12-13). The view asks again until they are drawn.
+ */
+void embed_test::a_deck_standing_still_shows_the_peaks_that_come() {
+	snurra_deck_waves waves;
+	waves.set_deck_count(1);
+	waves.resize(400, 80);
+	waves.fill = [](int, snurra_deck_waves::deck &where) {
+		where.loaded = true;
+		where.seconds = 5;
+	};
+	struct paints : QObject {
+		QElapsedTimer since;
+		int late = 0;
+		bool eventFilter(QObject *, QEvent *event) override {
+			if (event->type() == QEvent::Paint && since.isValid() && since.elapsed() > 100) ++late;
+			return false;
+		}
+	} counted;
+	waves.installEventFilter(&counted);
+	waves.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&waves));
+	QTest::qWait(60);   /* drawn once, with nothing */
+	snurra_peak loud;
+	loud.all = 0.9f;
+	waves.set_peaks(0, 0, std::vector<snurra_peak>(size_t(20 * snurra_deck_waves::COLUMNS_A_SECOND), loud));
+	counted.since.start();
+	QTest::qWait(800);
+	QVERIFY2(counted.late > 0, "no frame drawn once the quarter second was up: the peaks never shown");
+	/* And then it is still again: no frame asked for ever after. */
+	const int then = counted.late;
+	QTest::qWait(300);
+	QVERIFY2(counted.late - then <= 1, qPrintable(QString::number(counted.late - then)));
+}
+
 void embed_test::a_waveforms_look_is_chosen_and_kept() {
 	snurra_wave_style &style = snurra_wave_style::shared();
 	QSettings kept(QStringLiteral("snurra"), QStringLiteral("snurra"));

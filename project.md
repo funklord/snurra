@@ -2185,7 +2185,12 @@ pixels the track moved (in place, a row at a time), draws only the
 columns uncovered, and copies the left half from the one and the right
 from the other a fraction of a pixel offset; drawn whole again when the
 zoom, the lane or the ground change, a seek jumps past it, or new peaks
-come -- at most four times a second while they arrive. Measured moving
+come -- at most four times a second while they arrive. (Peaks that came
+within the quarter second were left for the next frame, and a deck
+standing still asks for none: a track loaded and not yet played showed
+no scrolling waveform until it played, seen in Xvfb 2026-12-13. The view
+now asks again until they are drawn, and is still after,
+`a_deck_standing_still_shows_the_peaks_that_come`.) Measured moving
 a sixtieth of a second a frame, as a 60 Hz screen shows it: 2.9 to 3.3 ms
 a frame at 8 s across (5.4 drawn whole) and 1.1 to 1.3 at 600 s, at load
 20; what was kept and shifted for ninety frames is what a fresh drawing

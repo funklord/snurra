@@ -297,7 +297,14 @@ void snurra_deck_waves::paint_lane(QPainter &painter, int i, const deck &where, 
 			cache.generation = m_generation_of(i);
 			cache.drawn.start();
 			draw(0, span_px);
-		} else if (origin != cache.origin) {
+		} else if (peaks_moved) {
+			/* Peaks come that the image has not: drawn once the quarter
+			 * second is up. Asked for again, or a deck standing still --
+			 * loaded, not yet played -- kept what it had when the last
+			 * peaks came, none (seen 2026-12-13). */
+			m_stale = true;
+		}
+		if (!whole && origin != cache.origin) {
 			const int64_t moved = origin - cache.origin;
 			for (int y = 0; y < cache.ahead.height(); ++y) {
 				uchar *row = cache.ahead.scanLine(y);
