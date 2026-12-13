@@ -2266,7 +2266,17 @@ void snurra_tile::fit_video_drawer() {
 	const QSize picture = m_video->size();
 	if (picture.isEmpty()) return;
 	const int width = qMax(1, m_above->width() > 1 ? m_above->width() : this->width());
-	const int height = int(int64_t(width - 4) * picture.height() / picture.width()) + 4;
+	int height = int(int64_t(width - 4) * picture.height() / picture.width()) + 4;
+	/* No taller than the screen leaves room for: a window widened past
+	 * that grew off the screen, its bar or the picture's top out of sight
+	 * (seen in Xvfb, 2026-12-13). The picture keeps its shape in less,
+	 * bands either side. */
+	const QWidget *top = window();
+	if (top && top != this && top->screen()) {
+		const int rest = top->frameGeometry().height() - (m_above->isVisible() ? m_above->height() : 0);
+		const int room = top->screen()->availableGeometry().height();
+		if (rest > 0 && height + rest > room) height = qMax(fontMetrics().height() * 4, room - rest);
+	}
 	if (m_above->height() != height || m_above->minimumHeight() != height) {
 		m_above->setFixedHeight(height);
 		emit drawers_changed(this);

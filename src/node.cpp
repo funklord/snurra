@@ -901,13 +901,19 @@ void snurra_node::widen_for_timeline(bool may_narrow) {
 }
 
 /* On the screen: grown from where it was opened -- at the pointer -- its
- * right edge went past the screen's (seen in Xvfb). */
+ * right edge went past the screen's (seen in Xvfb). And its top: a
+ * picture grows the window upward, the tiles staying put, so a video
+ * window widened grew its top past the screen's, the picture's upper
+ * part out of sight (seen in Xvfb, 2026-12-13). Taller than the screen,
+ * the top shows. */
 void snurra_node::keep_on_screen() {
 	const QScreen *on = screen();
 	if (!on || !isWindow() || !isVisible()) return;
 	const QRect room = on->availableGeometry();
-	const int x = std::max(room.left(), std::min(pos().x(), room.right() + 1 - width()));
-	if (x != pos().x()) move(x, pos().y());
+	const QRect frame = frameGeometry();
+	const int x = std::max(room.left(), std::min(frame.x(), room.right() + 1 - frame.width()));
+	const int y = std::max(room.top(), std::min(frame.y(), room.bottom() + 1 - frame.height()));
+	if (x != frame.x() || y != frame.y()) move(pos() + QPoint(x - frame.x(), y - frame.y()));
 }
 
 /* The window as tall as what is open: a drawer opened adds its height, a
@@ -930,6 +936,7 @@ void snurra_node::fit_to_drawers() {
 		m_resizing_self = false;
 		layout()->activate();
 		if (anchor && isWindow() && isVisible()) move(pos() - (anchor->mapTo(this, QPoint()) - before));
+		keep_on_screen();
 		reshape();
 	});
 }

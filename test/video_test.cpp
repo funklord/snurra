@@ -82,6 +82,7 @@ private slots:
 	void a_track_without_a_picture_has_no_video();
 	void a_window_shows_one_picture_mixed_through_a_crossfade();
 	void the_video_drawer_opens_upward_and_shows_what_is_heard();
+	void a_film_window_widened_stays_on_the_screen();
 	void full_screen_asked_before_the_picture_comes_with_it();
 	void a_period_steps_one_frame_on_paused();
 	void plus_and_minus_move_the_picture_against_the_sound();
@@ -442,6 +443,40 @@ void video_test::the_video_drawer_opens_upward_and_shows_what_is_heard() {
 		                         return true;
 	                         }()),
 	                         2000);
+}
+
+/* Widened, the picture grows the window upward (the tiles stay put):
+ * as wide as the screen, a 4:3 picture was taller than it, and the top
+ * went off the screen (seen in Xvfb, 2026-12-13). The window stays on the
+ * screen, the picture in what room is left, its shape kept. */
+void video_test::a_film_window_widened_stays_on_the_screen() {
+	if (m_ffmpeg.isEmpty() || m_ffprobe.isEmpty()) QSKIP("no ffmpeg and ffprobe");
+	const QString name = QStringLiteral("wide.mp4");
+	QVERIFY(make(name, { QStringLiteral("-c:v"), QStringLiteral("libx264") }, 0));
+	snurra_node node;
+	snurra_tile_state state;
+	state.source = m_dir.filePath(name);
+	state.controls = true;
+	state.sampled_at_us = snurra_clock_us();
+	snurra_tile *tile = node.add_tile(state);
+	node.move(100, 300);
+	node.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&node));
+	QTRY_VERIFY_WITH_TIMEOUT(tile->video_open(), 5000);
+	const QRect room = node.screen()->availableGeometry();
+	node.resize(room.width(), node.height());
+	QTest::qWait(300);
+	QTRY_VERIFY2_WITH_TIMEOUT(room.contains(node.frameGeometry()),
+	                          qPrintable(QStringLiteral("window at %1,%2 %3x%4 on a screen %5x%6")
+	                                             .arg(node.frameGeometry().x())
+	                                             .arg(node.frameGeometry().y())
+	                                             .arg(node.frameGeometry().width())
+	                                             .arg(node.frameGeometry().height())
+	                                             .arg(room.width())
+	                                             .arg(room.height())),
+	                          3000);
+	QVERIFY(tile->drawer_above()->isVisible());
+	QVERIFY(tile->drawer_above()->height() < (tile->drawer_above()->width() - 4) * 48 / 64);
 }
 
 /* mplayer's -fs: asked for as the tile opens, before its picture has been

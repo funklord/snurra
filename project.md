@@ -5017,6 +5017,15 @@ controls; each tile very compact but resizeable).
   mov_text in MP4 read as the picture passes, italic kept; in a window,
   the words heard on screen, `v` and `j`. Breaking the embedded read,
   the Windows-1252 table or the beside-first choice each fails its test.
+- **The picture is as wide as its tile, settled by the holder
+  2026-12-13** ("it looks great as it does right now"): opening a film
+  at its own width was built and dropped. It is as tall as that width
+  makes it, but no taller than the screen leaves room for beside the
+  rest of the window: widened, a film window grew its top off the screen
+  (seen in Xvfb), the picture now kept in shape with bands either side,
+  and the window kept on the screen, top and left
+  (`a_film_window_widened_stays_on_the_screen`; 902 high on an 800
+  screen without).
 - **Video, built 2026-11-12** (sec 3b, the holder: audio, then video,
   in the drawer that opens upward). `snurra_video` decodes a file's
   picture on a thread of its own, six frames ahead, and gives the last
