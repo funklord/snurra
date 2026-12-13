@@ -1211,6 +1211,20 @@ QWidget *snurra_library::list() const {
 
 void snurra_library::identify(const QStringList &paths) {
 	if (paths.isEmpty() || m_identifying) return;
+	/* AcoustID's key, asked for here and kept: without one Identify said
+	 * "set acoustid/key", a setting nothing in the program could set, so
+	 * a phone could never identify (seen 2026-12-13). The key is the
+	 * person's own to register. */
+	if (snurra_acoustid_key().isEmpty()) {
+		bool given = false;
+		const QString key = QInputDialog::getText(this, tr("An AcoustID key"),
+		                                          tr("Identify asks AcoustID, which wants a key of each person using it: "
+		                                             "register one, free, at acoustid.org, and paste it here. It is kept for next time."),
+		                                          QLineEdit::Normal, QString(), &given)
+		                            .trimmed();
+		if (!given || key.isEmpty()) return;
+		QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).setValue(QStringLiteral("acoustid/key"), key);
+	}
 	stop_identify();
 	m_identifying = true;
 	m_identify->setEnabled(false);

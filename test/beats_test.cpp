@@ -12,6 +12,8 @@
 #include <QPushButton>
 #include <QTreeView>
 #include <QSettings>
+#include <QInputDialog>
+#include <QScopeGuard>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QUrlQuery>
@@ -1241,6 +1243,37 @@ void beats_test::the_library_identifies_a_tune_and_keeps_its_id() {
 		QCOMPARE(model->index(0, 1).data().toString(), QStringLiteral("Somebody, Someone Else"));
 		QCOMPARE(QUrlQuery(QString::fromUtf8(service.asked)).queryItemValue(QStringLiteral("duration")), QStringLiteral("40"));
 		QVERIFY(QFileInfo::exists(path));
+	}
+	/* With no key anywhere, Identify asks for one and keeps it, rather
+	 * than naming a setting nothing in the program sets (2026-12-13). */
+	{
+		qunsetenv("SNURRA_ACOUSTID_KEY");
+		QSettings kept(QStringLiteral("snurra"), QStringLiteral("snurra"));
+		const QVariant had = kept.value(QStringLiteral("acoustid/key"));
+		kept.remove(QStringLiteral("acoustid/key"));
+		kept.sync();
+		auto put_back = qScopeGuard([had] {
+			QSettings again(QStringLiteral("snurra"), QStringLiteral("snurra"));
+			if (had.isValid()) again.setValue(QStringLiteral("acoustid/key"), had);
+			else again.remove(QStringLiteral("acoustid/key"));
+		});
+		snurra_library asking(dir.path());
+		QTRY_VERIFY_WITH_TIMEOUT(!asking.scanning(), 5000);
+		bool offered = false;
+		QTimer::singleShot(300, &asking, [&offered] {
+			if (QInputDialog *dialog = qobject_cast<QInputDialog *>(QApplication::activeModalWidget())) {
+				offered = true;
+				dialog->setTextValue(QStringLiteral(" typed-key "));
+				dialog->accept();
+			}
+		});
+		asking.identify({ path });
+		QVERIFY2(offered, "no key was asked for");
+		QCOMPARE(QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("acoustid/key")).toString(),
+		         QStringLiteral("typed-key"));
+		QTRY_VERIFY_WITH_TIMEOUT(!asking.identifying(), 30000);
+		QCOMPARE(QUrlQuery(QString::fromUtf8(service.asked)).queryItemValue(QStringLiteral("client")), QStringLiteral("typed-key"));
+		qputenv("SNURRA_ACOUSTID_KEY", "test-key");
 	}
 	const int asked = service.requests;
 	snurra_library again(dir.path());

@@ -898,7 +898,10 @@ does the same with a tile's playback:
   (`acoustid_is_asked_and_its_answer_read`; taking the first result in
   place of the best fails it). The client key is registered to a person
   -- the holder's to make; `$SNURRA_ACOUSTID_KEY` or the setting
-  `acoustid/key` gives it, and without one nothing is sent. **Identify**, a button in the
+  `acoustid/key` gives it, and without one nothing is sent. Identify asks
+for it where there is none and keeps it in that setting (2026-12-13:
+it said "set acoustid/key", which nothing in the program could set, so
+a phone could never identify). **Identify**, a button in the
   library and the DJ player's browser: the chosen tunes fingerprinted one
   after another on a thread, AcoustID asked for each, and its name shown
   as a tag's is -- Name and Artist, no file renamed -- and kept beside
