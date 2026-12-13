@@ -5457,6 +5457,7 @@ void embed_test::a_phones_decks_fit_and_show_a_section_at_a_time() {
 		                                       { QStringLiteral("FX"), QStringLiteral("Roll 1/4") },
 		                                       { QStringLiteral("drums"), QStringLiteral("Drum loop") },
 		                                       { QStringLiteral("pad"), QString() },
+		                                       { QStringLiteral("bass"), QString() },
 		                                       { QStringLiteral("master"), QString() } };
 	auto choose = [bar](const QString &section) {
 		for (QToolButton *one : bar->findChildren<QToolButton *>())
@@ -5482,6 +5483,10 @@ void embed_test::a_phones_decks_fit_and_show_a_section_at_a_time() {
 			         qPrintable(QStringLiteral("%1 asks %2 x %3 and is %4 x %5").arg(section.first).arg(least.width()).arg(least.height()).arg(dj.width()).arg(dj.height())));
 			QCOMPARE(browser->isVisible(), section.first == QLatin1String("music"));
 			QCOMPARE(dj.findChild<QWidget *>(QStringLiteral("snurra-master-fx"))->isVisible(), section.first == QLatin1String("master"));
+			/* The bass follower a section of its own, never a window. */
+			QCOMPARE(dj.findChild<QWidget *>(QStringLiteral("snurra-bass-panel"))->isVisible(), section.first == QLatin1String("bass"));
+			QVERIFY(!dj.findChild<QWidget *>(QStringLiteral("snurra-bass-window"))->isVisible());
+			QVERIFY(!dj.findChild<QWidget *>(QStringLiteral("snurra-bass-toggle"))->isVisible());
 			for (QWidget *place : places) {
 				for (const auto &other : sections) {
 					if (other.second.isEmpty()) continue;

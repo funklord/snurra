@@ -676,12 +676,20 @@ public:
 	}
 	QSize minimumSizeHint() const override { return more->sizeHint(); }
 
+	/* A button the layout offers on the row, or not -- a phone's that has
+	 * its section, or none for a finger -- as against one folded here. */
+	static void offer(QToolButton *one, bool offered) {
+		one->setProperty("snurra_unoffered", !offered);
+		one->setProperty("snurra_folded", false);
+		one->setVisible(offered);
+	}
 	/* Its buttons in their order, "more" aside, as offered. */
 	QList<QToolButton *> buttons() const {
 		QList<QToolButton *> all;
 		for (int i = 0; i < row->count(); ++i) {
 			QToolButton *one = qobject_cast<QToolButton *>(row->itemAt(i)->widget());
-			if (one && one != more && (one->property("snurra_folded").toBool() || !one->isHidden())) all << one;
+			if (one && one != more && !one->property("snurra_unoffered").toBool() && (one->property("snurra_folded").toBool() || !one->isHidden()))
+				all << one;
 		}
 		return all;
 	}
@@ -884,6 +892,17 @@ public:
 	snurra_bass_panel *bass_panel = nullptr;
 	QDialog *bass_window = nullptr;
 	QToolButton *bass_button = nullptr;
+	/* As the pad: a slot where a layout has room (a phone's section),
+	 * else in its window by its button. */
+	bool bass_placed = false;
+	void show_bass(bool on) {
+		if (bass_placed) return;
+		if (on) {
+			bass_window->layout()->addWidget(bass_panel);
+			bass_panel->show();
+		}
+		bass_window->setVisible(on);
+	}
 	void tell_bass();
 	void stop_preview();
 	int chosen_listener = 0;     /* the one a "listen here" moves */
@@ -1098,7 +1117,7 @@ public:
 		crossfader->setMinimumHeight(touch ? 1 : 0);
 		snurra_take_fingers(crossfader, touch);
 		for (const char *name : { "snurra-player-view", "snurra-master-toggle", "snurra-render" })
-			if (QToolButton *one = q->findChild<QToolButton *>(QLatin1String(name))) one->setVisible(!touch);
+			if (QToolButton *one = q->findChild<QToolButton *>(QLatin1String(name))) button_row::offer(one, !touch);
 		if (browser) browser->set_touch(touch);
 		if (master_fx) master_fx->set_touch(touch, touch);
 		if (pad) pad->set_touch(touch);
@@ -3044,6 +3063,7 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 		d->bass_window->setWindowTitle(tr("Bass follower"));
 		d->bass_panel = new snurra_bass_panel([this] { return bass_follower(); }, d->bass_window);
 		(new QVBoxLayout(d->bass_window))->addWidget(d->bass_panel);
+		d->slot_widgets.insert(QStringLiteral("bass"), d->bass_panel);
 		d->bass_button = new QToolButton(this);
 		d->bass_button->setObjectName(QStringLiteral("snurra-bass-toggle"));
 		d->bass_button->setText(tr("BASS"));
@@ -3053,7 +3073,7 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 		snurra_show_on(d->bass_button);
 		snurra_dj_private::may_narrow(d->bass_button);
 		d->buttons->addWidget(d->bass_button);
-		connect(d->bass_button, &QToolButton::toggled, d->bass_window, &QWidget::setVisible);
+		connect(d->bass_button, &QToolButton::toggled, this, [this](bool on) { d->show_bass(on); });
 		connect(d->bass_window, &QDialog::finished, this, [this] { d->bass_button->setChecked(false); });
 		/* The master's beat kept on the leading deck's, while it has any
 		 * effect: a few times a second is near enough for its phase,
@@ -3314,7 +3334,7 @@ bool snurra_dj::set_layout(const QString &which, QString *error) {
 		d->master_fx_placed = placed.contains(QStringLiteral("master_fx"));
 		d->show_master_fx();
 		d->pad_placed = placed.contains(QStringLiteral("pad"));
-		d->pad_button->setVisible(!d->pad_placed);
+		button_row::offer(d->pad_button, !d->pad_placed);
 		if (d->pad_placed) {
 			d->pad_button->setChecked(false);
 			d->pad_window->hide();
@@ -3322,6 +3342,16 @@ bool snurra_dj::set_layout(const QString &which, QString *error) {
 		} else {
 			d->pad->hide();
 			d->show_pad(d->pad_button->isChecked());
+		}
+		d->bass_placed = placed.contains(QStringLiteral("bass"));
+		button_row::offer(d->bass_button, !d->bass_placed);
+		if (d->bass_placed) {
+			d->bass_button->setChecked(false);
+			d->bass_window->hide();
+			d->bass_panel->show();
+		} else {
+			d->bass_panel->hide();
+			d->show_bass(d->bass_button->isChecked());
 		}
 		d->layout_now = which;
 		d->make_sections();

@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <climits>
 
 #include "snurra/controls.h"
 
@@ -112,10 +113,13 @@ snurra_bass_panel::snurra_bass_panel(std::function<snurra_bass_follower *()> fol
 	column->addLayout(top);
 	const snurra_bass_params made;
 	QSettings kept = settings();
-	QGridLayout *grid = new QGridLayout;
-	int line = 0, sound = 0;
+	m_grid = new QGridLayout;
 	for (const about_t &about : ABOUT) {
-		snurra_knob *knob = new snurra_knob(this);
+		/* A cell: the knob and its word above it. */
+		QWidget *cell = new QWidget(this);
+		QVBoxLayout *stack = new QVBoxLayout(cell);
+		stack->setContentsMargins(0, 0, 0, 0);
+		snurra_knob *knob = new snurra_knob(cell);
 		knob->setObjectName(QStringLiteral("snurra-bass-%1").arg(QLatin1String(about.name)));
 		knob->setAccessibleName(tr(about.caption));
 		knob->setToolTip(tr(about.says));
@@ -124,17 +128,17 @@ snurra_bass_panel::snurra_bass_panel(std::function<snurra_bass_follower *()> fol
 		const int home = knob_of(made, about.name);
 		knob->set_home(home);
 		knob->setValue(kept.value(QStringLiteral("bass/%1").arg(QLatin1String(about.name)), home).toInt());
-		knob->setFixedSize(fontMetrics().height() * 3, fontMetrics().height() * 3);
+		knob->setFixedSize(fontMetrics().height() * 5 / 2, fontMetrics().height() * 5 / 2);
 		/* Its word above it, as the mixer's: a face's caption is read
 		 * poorly on the knob's light grey. */
-		QLabel *said = new QLabel(tr(about.caption).toUpper(), this);
+		QLabel *said = new QLabel(tr(about.caption).toUpper(), cell);
 		QFont small = said->font();
 		snurra_scale_font(small, 0.8);
 		said->setFont(small);
 		said->setAlignment(Qt::AlignHCenter);
-		const int row = about.sound ? 2 : 0, place = about.sound ? sound++ : line++;
-		grid->addWidget(said, row, place);
-		grid->addWidget(knob, row + 1, place, Qt::AlignHCenter);
+		stack->addWidget(said);
+		stack->addWidget(knob, 0, Qt::AlignHCenter);
+		(about.sound ? m_sound_cells : m_line_cells).append(cell);
 		m_knobs.append({ about.name, knob, about.least, about.most, home });
 		connect(knob, &QDial::valueChanged, this, [this, name = about.name, home](int value) {
 			/* The person's choice kept; back at the default, nothing. */
@@ -145,13 +149,61 @@ snurra_bass_panel::snurra_bass_panel(std::function<snurra_bass_follower *()> fol
 			changed();
 		});
 	}
-	column->addLayout(grid);
+	column->addLayout(m_grid);
+	column->addStretch(1);
+	/* Its own width is the knobs' to fill, as many to a row as fit. */
+	column->setSizeConstraint(QLayout::SetNoConstraint);
+	reflow(INT_MAX);
 	connect(m_on, &QToolButton::toggled, this, [this](bool on) {
 		if (snurra_bass_follower *follower = m_follower ? m_follower() : nullptr) {
 			follower->set_params(params());
 			follower->set_on(on);
 		}
 	});
+}
+
+/* The cells in rows of as many as fit across `wide`, the line's first,
+ * then the sound's. */
+void snurra_bass_panel::reflow(int wide) {
+	if (m_line_cells.isEmpty()) return;
+	const int cell = m_line_cells.first()->sizeHint().width() + m_grid->horizontalSpacing();
+	const int columns = std::clamp((wide - contentsMargins().left() - contentsMargins().right()) / std::max(1, cell), 1, int(m_line_cells.size() + m_sound_cells.size()));
+	if (columns == m_columns) return;
+	m_columns = columns;
+	for (QWidget *one : m_line_cells + m_sound_cells) m_grid->removeWidget(one);
+	/* All on one row where they fit; else the sound's on a row of their
+	 * own where the line has one; narrower, flowing on from it. */
+	const int line = int(m_line_cells.size()), sound = int(m_sound_cells.size());
+	const int from = columns >= line + sound ? line : columns >= line ? columns : line;
+	const QList<QWidget *> all = m_line_cells + m_sound_cells;
+	for (int i = 0; i < all.size(); ++i) {
+		const int at = i < line ? i : from + (i - line);
+		m_grid->addWidget(all[i], at / columns, at % columns);
+	}
+	updateGeometry();
+}
+
+QSize snurra_bass_panel::minimumSizeHint() const {
+	const QSize cell = m_line_cells.isEmpty() ? QSize() : m_line_cells.first()->sizeHint();
+	const int columns = std::max(1, m_columns);
+	const int line = int(m_line_cells.size()), sound = int(m_sound_cells.size());
+	const int rows = columns >= line + sound ? 1 : columns >= line ? 1 + (sound + columns - 1) / columns : (line + sound + columns - 1) / columns;
+	const QMargins margins = contentsMargins();
+	const int top = m_on->sizeHint().height() + layout()->spacing();
+	return { cell.width() + margins.left() + margins.right(), top + rows * (cell.height() + m_grid->verticalSpacing()) + margins.top() + margins.bottom() };
+}
+
+QSize snurra_bass_panel::sizeHint() const {
+	/* All of a kind on a row. */
+	const QSize cell = m_line_cells.isEmpty() ? QSize() : m_line_cells.first()->sizeHint();
+	const QMargins margins = contentsMargins();
+	return { int(m_line_cells.size()) * (cell.width() + m_grid->horizontalSpacing()) + margins.left() + margins.right(),
+		     m_on->sizeHint().height() + 2 * (cell.height() + m_grid->verticalSpacing()) + margins.top() + margins.bottom() };
+}
+
+void snurra_bass_panel::resizeEvent(QResizeEvent *event) {
+	QWidget::resizeEvent(event);
+	reflow(width());
 }
 
 snurra_bass_params snurra_bass_panel::params() const {

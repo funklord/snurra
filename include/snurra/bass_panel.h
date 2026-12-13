@@ -7,6 +7,7 @@
 
 #include "snurra/bass_follower.h"
 
+class QGridLayout;
 class QToolButton;
 class snurra_knob;
 
@@ -36,6 +37,12 @@ public:
 	QList<QPair<QString, QWidget *>> controls() const;
 	bool take(const QString &control, double at, int step, bool relative, bool off);
 
+	QSize minimumSizeHint() const override;
+	QSize sizeHint() const override;
+
+protected:
+	void resizeEvent(QResizeEvent *event) override;
+
 private:
 	struct knob_t {
 		const char *name;
@@ -43,10 +50,14 @@ private:
 		int least, most, home;
 	};
 	void changed();
+	void reflow(int wide);
 	std::function<snurra_bass_follower *()> m_follower;
 	QToolButton *m_on = nullptr;
 	QToolButton *m_one = nullptr;
 	QList<knob_t> m_knobs;
+	QGridLayout *m_grid = nullptr;
+	QList<QWidget *> m_line_cells, m_sound_cells;
+	int m_columns = 0;
 };
 
 #endif

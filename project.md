@@ -3625,6 +3625,21 @@ controller's CC at 95 setting `busy` to 75 and the follower hearing it,
 the note learned as `bass_on` turning it off, the knob back with the next
 decks and nothing kept at its default; with the decks not passing `bass_`
 controls on, it fails at 40).
+**On a phone, a section** (the same day): a layout may place the panel
+as the slot `bass`, as it places the touch pad, and then BASS leaves the
+row; the phone's two layouts give it a section of its own, "bass", beside
+the pad's. Its knobs, two and a half lines across (40 px at a phone's
+font, a finger's size), flow to the width they get: all on one row where
+they fit, the sound's on a row of their own where the line has one, and
+flowing on from the line's where narrower -- so it asks one knob's width,
+and a phone upright holds it in three rows. Found by the phones' own
+test: the section asked 533 px of a 412 px screen with the knobs in two
+fixed rows, then 5 px too tall, then on its side 7 px too tall; it fits
+both now. And the row's fold had to tell a button a layout leaves out
+(the phone's BASS and PAD, the player and render for a finger) from one
+it folded itself, or it put them back: those are said not offered
+(`button_row::offer`).
+
 **Phrases, the same day** (the holder's words were "basslines or
 phrases"): a phrase of one, two or four bars, each bar after the first an
 answer -- the first bar's first half, a second half of its own -- and

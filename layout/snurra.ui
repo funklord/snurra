@@ -6,7 +6,8 @@
  browser under them. Open it in Qt Designer to make a layout of your own:
  each empty widget named after a slot, set, waves, decks, buttons,
  crossfader, browser, folders (the browser's folder tree), mixer,
- master_fx (effects over the whole mix), is
+ master_fx (effects over the whole mix), pad (the touch pad), bass (the
+ bass follower's panel), is
  where that part goes; everything else is
  layouts, splitters and spacers. Inside "decks" is one deck, laid out the
  same way from its own parts: title, bpm, key, time, transport, tools,
