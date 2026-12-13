@@ -74,8 +74,8 @@ public:
 	void enter_folder(const QString &names);
 	void leave_folder();
 	/* A Back -- a phone's, a mouse's back button -- out of the folder
-	 * entered, where one is and the list shows; false where there is
-	 * nothing to go back out of. */
+	 * entered, or a crate's top back to its folder, where the list shows;
+	 * false where there is nothing to go back out of. */
 	bool go_back();
 	/* Looked through again; `remember` keeps it for the next start. */
 	void set_folder(const QString &folder, bool remember = false);

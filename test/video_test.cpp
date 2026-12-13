@@ -2176,6 +2176,23 @@ void video_test::a_crate_lists_the_tunes_put_in_it() {
 	QVERIFY(!library.add_to_crate(QStringLiteral(".hidden"), { paths[1] }));
 	QVERIFY(!library.add_to_crate(QStringLiteral("  "), { paths[1] }));
 	QVERIFY(!QFileInfo::exists(snurra_library::crates_folder() + QStringLiteral("/../escape.m3u8")));
+	/* In the folders' view, Up -- and Back -- out of the crate to the
+	 * folder it was opened from, as its menu's "Back to": a greyed Up
+	 * there read as a dead end (2026-12-13). */
+	library.set_view(snurra_library::folder_view);
+	library.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&library));
+	QToolButton *up = library.findChild<QToolButton *>(QStringLiteral("snurra-folder-up"));
+	QVERIFY(up && up->isVisible());
+	QVERIFY(up->isEnabled());
+	up->click();
+	QVERIFY(library.crate().isEmpty());
+	QCOMPARE(QDir(library.folder()), QDir(dir.path()));
+	QVERIFY(!library.go_back());   /* the top of the folder: nothing to go back out of */
+	QVERIFY(!up->isEnabled());
+	library.set_folder(file, true);
+	QVERIFY(library.go_back());
+	QVERIFY(library.crate().isEmpty());
 	QFile::remove(file);
 }
 

@@ -2566,7 +2566,9 @@ double-click or Enter and left by Backspace or the arrow above the list
 view has no back entry/button?") by an "Up" button that reads as one,
 the parent-folder icon beside its word, framed and a finger's size on
 touch, and by Back: a phone's (`back_key`, after popups and dialogs,
-before the app goes behind) and a mouse's back button; Tree, the folders opened in place.
+before the app goes behind) and a mouse's back button; and out of a
+crate to the folder it was opened from, as the Crates menu's "Back to",
+where a greyed Up had read as a dead end; Tree, the folders opened in place.
 Three buttons before the search and Ctrl+1, 2, 3; where the buttons
 fold (a finger, a narrow window) one button named for the view, its
 menu the three. The choice is kept (`library/view`, written only when

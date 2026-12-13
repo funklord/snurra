@@ -413,10 +413,7 @@ protected:
 			return;
 		}
 		/* Out of the folder entered, as a file manager's. */
-		if (event->key() == Qt::Key_Backspace && m_library->view() == snurra_library::folder_view && !m_library->open_folder().isEmpty()) {
-			m_library->leave_folder();
-			return;
-		}
+		if (event->key() == Qt::Key_Backspace && m_library->view() == snurra_library::folder_view && m_library->go_back()) return;
 		/* Typing goes to the search, from the list too. */
 		if (!event->text().isEmpty() && event->text().at(0).isPrint() && event->key() != Qt::Key_Space) {
 			if (QLineEdit *search = m_library->findChild<QLineEdit *>()) {
@@ -674,8 +671,8 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 	m_up->setText(tr("Up"));
 	m_up->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
 	m_up->setAccessibleName(tr("Out of this folder"));
-	m_up->setToolTip(tr("Out of this folder (Backspace, or Back)"));
-	connect(m_up, &QToolButton::clicked, this, &snurra_library::leave_folder);
+	m_up->setToolTip(tr("Out of this folder, or this crate (Backspace, or Back)"));
+	connect(m_up, &QToolButton::clicked, this, &snurra_library::go_back);
 	m_where = new QLabel(m_folder_bar);
 	m_where->setObjectName(QStringLiteral("snurra-folder-where"));
 	m_where->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
@@ -794,7 +791,7 @@ void snurra_library::show_open() {
 		for (const QString &key : opened) m_view->expand(m_folders->folder_index(key));
 	}
 	m_folder_bar->setVisible(m_view_mode == folder_view);
-	m_up->setEnabled(!m_open.isEmpty());
+	m_up->setEnabled(!m_open.isEmpty() || (!crate().isEmpty() && !m_last_folder.isEmpty()));
 	const QString top = crate().isEmpty() ? QDir(m_folder).dirName() : crate();
 	m_where->setText(m_open.isEmpty() ? top : top + QStringLiteral(" / ") + QString(m_open).replace(QLatin1Char('/'), QStringLiteral(" / ")));
 	m_where->setToolTip(m_where->text());
@@ -821,9 +818,19 @@ void snurra_library::enter_folder(const QString &names) {
 }
 
 bool snurra_library::go_back() {
-	if (m_view_mode != folder_view || m_open.isEmpty() || !isVisible()) return false;
-	leave_folder();
-	return true;
+	if (!isVisible()) return false;
+	if (m_view_mode == folder_view && !m_open.isEmpty()) {
+		leave_folder();
+		return true;
+	}
+	/* A crate's top: back to the folder it was opened from, as its menu's
+	 * "Back to" -- a greyed Up there left the crate looking like a dead
+	 * end (2026-12-13). */
+	if (!crate().isEmpty() && !m_last_folder.isEmpty()) {
+		set_folder(m_last_folder, true);
+		return true;
+	}
+	return false;
 }
 
 void snurra_library::leave_folder() {
