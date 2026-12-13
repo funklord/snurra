@@ -5268,7 +5268,7 @@ void embed_test::a_phones_decks_fit_and_show_a_section_at_a_time() {
 		for (const char *jump : { "snurra-back", "snurra-forward" }) {
 			QToolButton *one = place->findChild<QToolButton *>(QLatin1String(jump));
 			QVERIFY2(one && one->isVisible(), jump);
-			QVERIFY2(one->width() >= one->fontMetrics().horizontalAdvance(one->text()) + 4,
+			QVERIFY2(!one->icon().isNull() && one->width() >= one->fontMetrics().horizontalAdvance(one->text()) + one->iconSize().width(),
 			         qPrintable(QStringLiteral("%1 \"%2\" in %3").arg(QLatin1String(jump), one->text()).arg(one->width())));
 		}
 	/* A larger screen -- a fold opened. */
@@ -7738,9 +7738,14 @@ void embed_test::the_dj_player_loads_two_decks_and_crosses_them() {
 	QVERIFY2(columns->sectionSize(0) * 2 >= list->viewport()->width(), qPrintable(QString::number(columns->sectionSize(0))));
 	QVERIFY(columns->isSectionHidden(4));
 	for (QToolButton *button : deck_a->findChildren<QToolButton *>())
-		if (button->isVisibleTo(&dj) && button->objectName().startsWith(QLatin1String("snurra-")))
-			QVERIFY2(button->width() >= button->sizeHint().width(),
-			         qPrintable(QStringLiteral("%1 %2 wide of %3").arg(button->objectName()).arg(button->width()).arg(button->sizeHint().width())));
+		if (button->isVisibleTo(&dj) && button->objectName().startsWith(QLatin1String("snurra-"))) {
+			/* The jumps make do with a shorter face where they must: that
+			 * face whole, then. */
+			const bool jump = button->objectName() == QLatin1String("snurra-back") || button->objectName() == QLatin1String("snurra-forward");
+			const int wanted = jump ? button->fontMetrics().horizontalAdvance(button->text()) + button->iconSize().width() : button->sizeHint().width();
+			QVERIFY2(button->width() >= wanted,
+			         qPrintable(QStringLiteral("%1 %2 wide of %3").arg(button->objectName()).arg(button->width()).arg(wanted)));
+		}
 	/* The browser's buttons too, and the search keeps room to type in. */
 	for (QPushButton *button : browser->findChildren<QPushButton *>())
 		if (button->isVisibleTo(&dj))
@@ -8442,7 +8447,7 @@ void embed_test::a_beat_loop_plays_its_bars_again_seamlessly() {
 	deck->set_jump_size(2);
 	QCOMPARE(deck->jump_step(false), QStringLiteral("1 bar"));
 	QCOMPARE(deck->jump_step(true), QStringLiteral("4 bars"));
-	QCOMPARE(deck->findChild<QToolButton *>(QStringLiteral("snurra-forward"))->text(), QStringLiteral("1 bar\u203a"));
+	QCOMPARE(deck->findChild<QToolButton *>(QStringLiteral("snurra-forward"))->text(), QStringLiteral("1 bar"));
 	int64_t before = deck->frame_now();
 	deck->jump(1, false);
 	QTRY_VERIFY(std::abs(deck->frame_now() - before - 4 * 24000) <= 1);

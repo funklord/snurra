@@ -3094,7 +3094,18 @@ alike.
    below five the drums' rate takes a line and loop and mute half one
    each. Tested in the same test at 317 x 820: the position half the deck
    or more, no word of the decks' or the master's effects or drums cut
-   (with the layout's count kept, "brake in 28").
+   (with the layout's count kept, "brake in 28"). **The jumps' faces, 2026-12-13** (the holder, on the Fold3's
+   cover: "there are no fwd/back buttons?"): they were there, as
+   "‹4b" and "4b›", a thin quote mark that did not read as back and
+   forward. They carry the media keys' seek arrows now, the step beside
+   them where it fits -- "4 bars", then "4b", then the arrow alone on the
+   cover (`jump_button`, three faces, the first that fits). **Fonts on
+   Android, the same night:** its fonts are sized in pixels, their point
+   size -1, so every word set larger or smaller as `pointSizeF() * k` was
+   refused (191 warnings in half a minute in the Fold3's log): the decks'
+   BPM was never large, the pads' words never small. `snurra_scale_font`
+   scales by pixels where there are no points
+   (`a_font_sized_in_pixels_is_scaled_too`).
 4. A train unfolded onto the decks, its automation driving them, a hand
    taking over. **Built 2026-11-20** (`snurra_dj::unfold`, the deck's
    "Unfold across the decks"): a deck holding a whole player spreads it
