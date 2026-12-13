@@ -5025,7 +5025,9 @@ controls; each tile very compact but resizeable).
   (seen in Xvfb), the picture now kept in shape with bands either side,
   and the window kept on the screen, top and left
   (`a_film_window_widened_stays_on_the_screen`; 902 high on an 800
-  screen without).
+  screen without). On a deck its button says "video", the window bar's
+  word: a small up-triangle beside the pull's up-arrow read as a second
+  of the same.
 - **Video, built 2026-11-12** (sec 3b, the holder: audio, then video,
   in the drawer that opens upward). `snurra_video` decodes a file's
   picture on a thread of its own, six frames ahead, and gives the last

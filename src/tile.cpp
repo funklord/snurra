@@ -2118,7 +2118,10 @@ void snurra_tile::build_video_drawer(bool open) {
 	m_video_toggle->setAutoRaise(true);
 	m_video_toggle->setCheckable(true);
 	m_video_toggle->setFocusPolicy(Qt::NoFocus);
-	m_video_toggle->setText(QStringLiteral("\u25b4"));
+	/* The word the window's bar says: a small up-triangle, beside the
+	 * pull's up-arrow on a deck, read as a second of the same (seen
+	 * 2026-12-13). */
+	m_video_toggle->setText(tr("video"));
 	m_video_toggle->setAccessibleName(tr("Show the video"));
 	m_video_toggle->setToolTip(m_video_toggle->accessibleName());
 	m_top->insertWidget(1, m_video_toggle);

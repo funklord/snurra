@@ -1996,6 +1996,8 @@ void video_test::a_dj_decks_film_starts_with_its_picture_closed() {
 	QToolButton *button = nullptr;
 	QTRY_VERIFY_WITH_TIMEOUT((button = dj.findChild<QToolButton *>(QStringLiteral("snurra-video"))), 5000);
 	QVERIFY2(!button->isChecked(), "the deck's picture opened");
+	/* Said in the window's word, not an arrow beside the pull's arrow. */
+	QCOMPARE(button->text(), QStringLiteral("video"));
 	QWidget *above = dj.findChild<QWidget *>(QStringLiteral("snurra-drawer-above"));
 	QVERIFY(above && above->isHidden());
 	button->click();
