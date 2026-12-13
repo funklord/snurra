@@ -1,0 +1,335 @@
+/*
+ * The bass follower's parts (bass_follower.h): what it hears in a beat of
+ * audio, the bars it composes from what it heard and its parameters, and
+ * its voice.
+ */
+#include <QtTest>
+
+#include <cmath>
+#include <set>
+
+#include "snurra/bass_follower.h"
+
+namespace {
+constexpr int RATE = 48000;
+constexpr int BEAT = 24000;   /* 120 BPM */
+
+double hz(int midi) { return 440.0 * std::pow(2.0, (midi - 69) / 12.0); }
+
+/* A beat of a chord's notes, sines, and a kick's thump of 50 Hz on the
+ * sixteenths asked. */
+std::vector<float> beat_of(const std::vector<int> &notes, const std::vector<int> &kicks = {}, float kick_level = 0.6f) {
+	std::vector<float> out(size_t(2 * BEAT));
+	for (int i = 0; i < BEAT; ++i) {
+		double v = 0;
+		for (int n : notes) v += 0.15 * std::sin(2 * M_PI * hz(n) * i / RATE);
+		const int sixteenth = i / (BEAT / 4), into = i % (BEAT / 4);
+		for (int k : kicks)
+			if (k == sixteenth) v += kick_level * std::exp(-double(into) / 1500.0) * std::sin(2 * M_PI * 50 * i / RATE);
+		out[size_t(2 * i)] = out[size_t(2 * i + 1)] = float(v);
+	}
+	return out;
+}
+
+snurra_bass_beat heard(const std::vector<int> &notes, const std::vector<int> &kicks = {}) {
+	const std::vector<float> audio = beat_of(notes, kicks);
+	return snurra_bass_hear(audio.data(), BEAT, RATE);
+}
+
+/* Four beats with the chords given (root MIDI, minor), a kick on each beat. */
+void bar_of(snurra_bass_beat beats[4], const int roots[4], const bool minor[4]) {
+	for (int b = 0; b < 4; ++b) beats[b] = heard({ roots[b], roots[b] + (minor[b] ? 3 : 4), roots[b] + 7 }, { 0 });
+}
+
+int notes_in(const snurra_bass_bar &bar) {
+	int n = 0;
+	for (const snurra_bass_step &step : bar) n += step.on;
+	return n;
+}
+
+/* The loudest frequency near `around`, by a Goertzel sweep. */
+double loudest_hz(const std::vector<float> &stereo, double from, double to) {
+	double best = 0, most = -1;
+	const int frames = int(stereo.size() / 2);
+	for (double f = from; f <= to; f += 0.5) {
+		const double c = 2 * std::cos(2 * M_PI * f / RATE);
+		double s1 = 0, s2 = 0;
+		for (int i = 0; i < frames; ++i) {
+			const double s = stereo[size_t(2 * i)] + c * s1 - s2;
+			s2 = s1;
+			s1 = s;
+		}
+		const double p = s1 * s1 + s2 * s2 - c * s1 * s2;
+		if (p > most) {
+			most = p;
+			best = f;
+		}
+	}
+	return best;
+}
+}
+
+class bass_test : public QObject {
+	Q_OBJECT
+
+private slots:
+	void it_hears_a_chord_and_the_kick();
+	void it_follows_the_chords_or_holds_the_key();
+	void density_is_the_notes_in_a_bar();
+	void push_puts_the_notes_between_the_kicks_or_on_them();
+	void memory_keeps_a_riff_and_carries_it_through_the_chords();
+	void tension_strays_from_the_chord_and_leads_into_the_next();
+	void space_leaves_room_for_the_tracks_own_bass();
+	void length_held_past_ninety_percent_ties_and_glides();
+	void the_voice_sounds_the_note_and_lets_it_go();
+};
+
+/*
+ * A minor -- A3, C4, E4 -- with a kick on the beat: the chroma's three
+ * loudest are A, C and E, the chord read is A minor, the low end loudest
+ * on the first sixteenth, and much of the beat is bass. Without the kick,
+ * little is.
+ */
+void bass_test::it_hears_a_chord_and_the_kick() {
+	const snurra_bass_beat beat = heard({ 57, 60, 64 }, { 0 });
+	QVERIFY(beat.heard);
+	std::vector<int> order(12);
+	for (int pc = 0; pc < 12; ++pc) order[size_t(pc)] = pc;
+	std::sort(order.begin(), order.end(), [&beat](int a, int b) { return beat.chroma[size_t(a)] > beat.chroma[size_t(b)]; });
+	QCOMPARE(std::set<int>(order.begin(), order.begin() + 3), (std::set<int>{ 9, 0, 4 }));
+	const snurra_bass_chord chord = snurra_bass_chord_of(beat.chroma, -1, 1.0f, beat.chroma);
+	QCOMPARE(chord.root, 9);
+	QVERIFY(chord.minor);
+	QVERIFY2(beat.low[0] == 1.0f && beat.low[1] < 0.5f && beat.low[3] < 0.5f,
+	         qPrintable(QStringLiteral("low end %1 %2 %3 %4").arg(beat.low[0]).arg(beat.low[1]).arg(beat.low[2]).arg(beat.low[3])));
+	QVERIFY2(beat.bass > 0.25f, qPrintable(QStringLiteral("bass %1").arg(beat.bass)));
+	QVERIFY2(heard({ 57, 60, 64 }).bass < 0.1f, qPrintable(QStringLiteral("no kick: bass %1").arg(heard({ 57, 60, 64 }).bass)));
+	/* Silence is heard as nothing pitched. */
+	const std::vector<float> quiet(size_t(2 * BEAT), 0.0f);
+	const snurra_bass_beat none = snurra_bass_hear(quiet.data(), BEAT, RATE);
+	QVERIFY(std::all_of(none.chroma.begin(), none.chroma.end(), [](float v) { return v == 0; }));
+}
+
+/*
+ * Am, F, C, G, a beat each. Following (1), each note is its beat's root;
+ * held (0) in A minor, every note is an A; held with no key, the bar's
+ * own chord.
+ */
+void bass_test::it_follows_the_chords_or_holds_the_key() {
+	const int roots[4] = { 57, 53, 60, 55 };
+	const bool minor[4] = { true, false, false, false };
+	snurra_bass_beat beats[4];
+	bar_of(beats, roots, minor);
+	snurra_bass_params asked;
+	asked.density = 1;
+	asked.motion = 0;
+	asked.follow = 1;
+	snurra_bass_composer composer;
+	snurra_bass_bar bar = composer.compose(beats, -1, asked);
+	QCOMPARE(notes_in(bar), 16);
+	for (int s = 0; s < 16; ++s) QCOMPARE(bar[size_t(s)].pitch % 12, roots[s / 4] % 12);
+	for (int s = 0; s < 16; ++s) QVERIFY(bar[size_t(s)].pitch >= asked.lowest && bar[size_t(s)].pitch < asked.lowest + 12);
+	asked.follow = 0;
+	bar = composer.compose(beats, 9 + 12, asked);
+	for (int s = 0; s < 16; ++s) QCOMPARE(bar[size_t(s)].pitch % 12, 9);
+	/* Half way, the key pulls a weak chord back but not a clear one. */
+	asked.follow = 0.5f;
+	bar = composer.compose(beats, 9 + 12, asked);
+	QCOMPARE(bar[0].pitch % 12, 9);
+}
+
+void bass_test::density_is_the_notes_in_a_bar() {
+	const int roots[4] = { 57, 57, 57, 57 };
+	const bool minor[4] = { true, true, true, true };
+	snurra_bass_beat beats[4];
+	bar_of(beats, roots, minor);
+	snurra_bass_composer composer;
+	snurra_bass_params asked;
+	for (float density : { 0.0f, 0.2f, 0.5f, 1.0f }) {
+		asked.density = density;
+		QCOMPARE(notes_in(composer.compose(beats, -1, asked)), 1 + int(std::lround(density * 15)));
+	}
+}
+
+/*
+ * A kick on each beat. Four notes a bar pushed back (-1) are the four
+ * off-beat eighths, none with the kick; pushed forward (1), the four
+ * kicks.
+ */
+void bass_test::push_puts_the_notes_between_the_kicks_or_on_them() {
+	const int roots[4] = { 57, 57, 57, 57 };
+	const bool minor[4] = { true, true, true, true };
+	snurra_bass_beat beats[4];
+	bar_of(beats, roots, minor);
+	snurra_bass_params asked;
+	asked.density = 0.2f;   /* 4 */
+	for (uint32_t seed = 1; seed <= 20; ++seed) {
+		snurra_bass_composer composer(seed);
+		asked.push = -1;
+		snurra_bass_bar bar = composer.compose(beats, -1, asked);
+		for (int s = 0; s < 16; ++s) QCOMPARE(bar[size_t(s)].on, s % 4 == 2);
+		asked.push = 1;
+		bar = composer.compose(beats, -1, asked);
+		for (int s = 0; s < 16; ++s) QCOMPARE(bar[size_t(s)].on, s % 4 == 0);
+	}
+}
+
+/*
+ * Remembering wholly, bar after bar keeps one rhythm and one shape, moved
+ * with the chords; remembering nothing, the rhythm changes.
+ */
+void bass_test::memory_keeps_a_riff_and_carries_it_through_the_chords() {
+	const int am[4] = { 57, 57, 57, 57 }, f[4] = { 53, 53, 53, 53 };
+	const bool minor[4] = { true, true, true, true };
+	snurra_bass_beat in_am[4], in_f[4];
+	bar_of(in_am, am, minor);
+	bar_of(in_f, f, minor);
+	snurra_bass_params asked;
+	asked.density = 0.4f;
+	asked.motion = 0.8f;
+	asked.memory = 1;
+	snurra_bass_composer composer(7);
+	const snurra_bass_bar first = composer.compose(in_am, -1, asked);
+	for (int i = 0; i < 6; ++i) {
+		const snurra_bass_bar again = composer.compose(i % 2 ? in_am : in_f, -1, asked);
+		/* F's root under A's: 53 % 12 = 5, 57 % 12 = 9 -- the riff moved
+		 * by their distance, octaves aside, its fifths and octaves kept. */
+		for (int s = 0; s < 16; ++s) {
+			QCOMPARE(again[size_t(s)].on, first[size_t(s)].on);
+			if (!first[size_t(s)].on) continue;
+			const int interval_first = first[size_t(s)].pitch - (33 + 0);
+			const int interval_again = again[size_t(s)].pitch - (33 + 0);
+			if (i % 2) QCOMPARE(interval_again, interval_first);
+			else QCOMPARE(((interval_again - interval_first) % 12 + 12) % 12, (5 - 9 + 12) % 12);
+		}
+	}
+	asked.memory = 0;
+	bool changed = false;
+	for (int i = 0; i < 8 && !changed; ++i) {
+		const snurra_bass_bar other = composer.compose(in_am, -1, asked);
+		for (int s = 0; s < 16; ++s) changed = changed || other[size_t(s)].on != first[size_t(s)].on;
+	}
+	QVERIFY(changed);
+}
+
+/*
+ * Moving freely but with no tension, every note is of its chord; with
+ * full tension, over some bars, notes of the scale and approach notes a
+ * semitone under the next beat's root appear -- the approach only on the
+ * sixteenth before a beat.
+ */
+void bass_test::tension_strays_from_the_chord_and_leads_into_the_next() {
+	const int roots[4] = { 57, 53, 60, 55 };
+	const bool minor[4] = { true, false, false, false };
+	snurra_bass_beat beats[4];
+	bar_of(beats, roots, minor);
+	snurra_bass_params asked;
+	asked.density = 1;
+	asked.motion = 1;
+	asked.memory = 0;
+	asked.tension = 0;
+	snurra_bass_composer composer(3);
+	for (int i = 0; i < 20; ++i) {
+		const snurra_bass_bar bar = composer.compose(beats, -1, asked);
+		for (int s = 0; s < 16; ++s) {
+			const int root = roots[s / 4] % 12, pc = bar[size_t(s)].pitch % 12;
+			QVERIFY2(pc == root || pc == (root + 7) % 12 || pc == (root + (minor[s / 4] ? 3 : 4)) % 12, qPrintable(QStringLiteral("step %1: %2 over %3").arg(s).arg(pc).arg(root)));
+		}
+	}
+	asked.tension = 1;
+	int strays = 0, approaches = 0;
+	for (int i = 0; i < 20; ++i) {
+		const snurra_bass_bar bar = composer.compose(beats, -1, asked);
+		for (int s = 0; s < 16; ++s) {
+			const int root = roots[s / 4] % 12, pc = bar[size_t(s)].pitch % 12;
+			const bool chord = pc == root || pc == (root + 7) % 12 || pc == (root + (minor[s / 4] ? 3 : 4)) % 12;
+			if (!chord) ++strays;
+			if (s % 4 == 3 && s < 15 && pc == (roots[s / 4 + 1] % 12 + 11) % 12) ++approaches;
+		}
+	}
+	QVERIFY2(strays > 10, qPrintable(QString::number(strays)));
+	QVERIFY2(approaches > 3, qPrintable(QString::number(approaches)));
+}
+
+/*
+ * The track's bass loud on each beat's first sixteenth: with all the
+ * space given, no note lands there.
+ */
+void bass_test::space_leaves_room_for_the_tracks_own_bass() {
+	const int roots[4] = { 57, 57, 57, 57 };
+	const bool minor[4] = { true, true, true, true };
+	snurra_bass_beat beats[4];
+	bar_of(beats, roots, minor);
+	for (const snurra_bass_beat &beat : beats) QVERIFY(beat.bass > 0.25f);
+	snurra_bass_params asked;
+	asked.density = 0.4f;
+	asked.push = 0;
+	asked.space = 1;
+	for (uint32_t seed = 1; seed <= 20; ++seed) {
+		snurra_bass_composer composer(seed);
+		const snurra_bass_bar bar = composer.compose(beats, -1, asked);
+		for (int s = 0; s < 16; s += 4) QVERIFY2(!bar[size_t(s)].on, qPrintable(QStringLiteral("seed %1, step %2").arg(seed).arg(s)));
+	}
+}
+
+void bass_test::length_held_past_ninety_percent_ties_and_glides() {
+	const int roots[4] = { 57, 53, 60, 55 };
+	const bool minor[4] = { true, false, false, false };
+	snurra_bass_beat beats[4];
+	bar_of(beats, roots, minor);
+	snurra_bass_params asked;
+	asked.density = 0.2f;
+	asked.push = 1;
+	asked.length = 1;
+	snurra_bass_composer composer;
+	snurra_bass_bar bar = composer.compose(beats, -1, asked);
+	for (int s : { 0, 4, 8 }) QCOMPARE(bar[size_t(s)].steps, 4.0f);
+	for (int s : { 4, 8, 12 }) QVERIFY(bar[size_t(s)].glide);
+	QVERIFY(!bar[0].glide);
+	asked.length = 0.5f;
+	bar = composer.compose(beats, -1, asked);
+	for (int s : { 0, 4, 8, 12 }) {
+		QCOMPARE(bar[size_t(s)].steps, 2.0f);
+		QVERIFY(!bar[size_t(s)].glide);
+	}
+}
+
+/*
+ * A1 (55 Hz) held half a second: its fundamental is what is loudest
+ * below 200 Hz; let go, it is silent within 0.3 s; a glide
+ * to A2 passes through the notes between rather than jumping.
+ */
+void bass_test::the_voice_sounds_the_note_and_lets_it_go() {
+	snurra_bass_voice voice;
+	snurra_bass_params sound;
+	sound.sub = 0;
+	sound.glide = 0.5f;
+	std::vector<float> held(size_t(2 * RATE / 2), 0.0f);
+	voice.note_on(33, 1, false, RATE);
+	voice.render_add(held.data(), RATE / 2, RATE, sound);
+	const double found = loudest_hz(held, 30, 200);
+	QVERIFY2(std::abs(found - 55) < 1.5, qPrintable(QString::number(found)));
+	float loudest = 0;
+	for (float v : held) loudest = std::max(loudest, std::abs(v));
+	QVERIFY(loudest > 0.05f && loudest <= 1.0f);
+	/* Glided up an octave: from 20 to 60 ms in, between the two. */
+	std::vector<float> sliding(size_t(2 * RATE * 6 / 100), 0.0f);
+	voice.note_on(45, 1, true, RATE);
+	voice.render_add(sliding.data(), RATE * 6 / 100, RATE, sound);
+	const double between = loudest_hz(std::vector<float>(sliding.begin() + 2 * RATE / 50, sliding.end()), 40, 140);
+	QVERIFY2(between > 58 && between < 105, qPrintable(QString::number(between)));
+	voice.note_off();
+	std::vector<float> after(size_t(2 * RATE * 3 / 10), 0.0f);
+	voice.render_add(after.data(), RATE * 3 / 10, RATE, sound);
+	float tail = 0;
+	for (size_t i = after.size() - 200; i < after.size(); ++i) tail = std::max(tail, std::abs(after[i]));
+	QVERIFY2(tail < 1e-3f, qPrintable(QString::number(tail)));
+	QVERIFY(!voice.sounding());
+}
+
+int run_bass_tests(int argc, char **argv) {
+	bass_test test;
+	return QTest::qExec(&test, argc, argv);
+}
+
+#include "bass_test.moc"

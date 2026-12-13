@@ -3523,6 +3523,68 @@ controller, nothing sent before it is heard, then its play light off,
 on as deck A plays, off as it pauses (with the play state not read, it
 stays off and fails).
 
+## 3g. Generators: the bass follower {#bass-follower}
+
+Status:  open 2026-12-13
+Decides: generators
+
+**The holder, 2026-12-13:** "start work on one of the planned generators,
+bass follower ... supposed to have an innovative set of parameters to
+control a model that generates basslines or phrases that follow the music
+being played in real time." The other planned generators are written down
+nowhere this tree or its siblings hold (project.md, the journal, git, the
+transcripts kept): **which they are is the holder's**, asked in the open
+register's sense here; the bass follower does not wait on it.
+
+**What it is.** A bass voice that listens to what a deck plays, beat by
+beat, and plays a line under it in its tempo and harmony. **Its parameters
+say what the line is to do, not which notes** -- the innovation asked for:
+
+| parameter | 0 | 1 |
+|---|---|---|
+| follow  | the key's root throughout, a drone | each beat's own chord |
+| density | one note a bar | every sixteenth |
+| push (-1..1) | between the kicks, house's off-beat bass | on them, locked to the kick |
+| motion  | the root only | octaves, fifths, the third, the scale |
+| tension | chord tones | the scale, then approach notes into the next root |
+| memory  | a new phrase every bar | one riff kept, carried through the chords |
+| space   | over the track's own bass | only where it is quiet: an answer |
+| length  | short notes | held; past 0.9 tied and glided |
+
+and the sound: tone, bite (the filter envelope), glide, sub, level, and
+the lowest the root sits (E1 to A2).
+
+**How, and why not a learned model.** Three parts, each tested alone
+(`bass_follower.h`): *hearing* -- one beat of audio to a chroma (Goertzel
+filters A2 to B5, folded into pitch classes), the low end on each
+sixteenth (a four-pole low pass at 150 Hz: the kick, the bass) and the
+bass's share of the beat's level; *composing* -- four beats to a bar of
+sixteenths: the chord of each beat (major and minor triads fitted to the
+chroma, pulled toward the key's tonic by 1 - follow), a rhythm weighed by
+the bar's metre, the kick (push) and the track's own bass (space), the
+notes' parts of the chord (motion, tension), a riff kept and varied
+(memory); *the voice* -- a saw and a square through a resonant low pass
+with an envelope, a sine an octave down, glide. A learned model was not
+chosen: none ships with snurra, it would need a runtime and weights on a
+phone, and its knobs would be a latent space nobody can name; the rules
+here run in microseconds a bar and every parameter means one musical thing.
+A model could later sit behind the same parameters.
+
+**Real time without latency:** the deck plays a file, so the follower can
+read the music just ahead of the playhead -- a bar is composed from what
+the deck is about to play, not from what it played (step 2).
+
+Built 2026-12-13, step 1: the three parts, in `bass_test` -- a chord and a
+kick heard (A minor's three notes loudest, the kick's sixteenth, the
+bass's share; silence nothing), the chords followed or the key held,
+density as notes a bar, push between or on the kicks over 20 seeds, a
+riff kept through a chord change and changed with no memory, tension's
+strays and approach notes, space clearing the track's bass, length's ties
+and glides, the voice's pitch, glide and release. With the follower deaf
+to `follow` and push-back removed, three fail.
+**Next:** step 2, the engine playing it beside the decks, following the
+leading deck; step 3, its panel and controls on the decks.
+
 ## 4. State
 
 **A player to the system too, 2026-12-11** (a walk of the aims: a phone's
