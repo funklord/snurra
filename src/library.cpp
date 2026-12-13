@@ -76,6 +76,15 @@ const QString BEFORE_CRATE_KEY = QStringLiteral("library/before_crate");
 /* The columns' widths, once one is dragged (QHeaderView's own state). */
 const QString COLUMNS_KEY = QStringLiteral("library/columns");
 
+/* A folder's name as shown: Android's storage, /storage/emulated/0,
+ * is "Phone" -- its own last part read "0" above the list (the emulator,
+ * 2026-12-13). */
+QString shown_folder_name(const QString &folder) {
+	static const QRegularExpression storage(QStringLiteral("^/storage/emulated/[0-9]+/?$"));
+	if (storage.match(folder).hasMatch()) return snurra_library::tr("Phone");
+	return QDir(folder).dirName();
+}
+
 QString default_folder() {
 	const QString chosen = QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(FOLDER_KEY).toString();
 	/* A folder, or a crate (a playlist) chosen last. */
@@ -720,7 +729,7 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 	connect(crates_menu, &QMenu::aboutToShow, this, [this, crates_menu] {
 		crates_menu->clear();
 		if (!crate().isEmpty() && !m_last_folder.isEmpty())
-			connect(crates_menu->addAction(tr("Back to %1").arg(QDir(m_last_folder).dirName())), &QAction::triggered, this,
+			connect(crates_menu->addAction(tr("Back to %1").arg(shown_folder_name(m_last_folder))), &QAction::triggered, this,
 			        [this] { set_folder(m_last_folder, true); });
 		for (const QString &name : crates()) {
 			QAction *one = crates_menu->addAction(name);
@@ -795,7 +804,7 @@ void snurra_library::show_open() {
 	}
 	m_folder_bar->setVisible(m_view_mode == folder_view);
 	m_up->setEnabled(!m_open.isEmpty() || (!crate().isEmpty() && !m_last_folder.isEmpty()));
-	const QString top = crate().isEmpty() ? QDir(m_folder).dirName() : crate();
+	const QString top = crate().isEmpty() ? shown_folder_name(m_folder) : crate();
 	m_where->setText(m_open.isEmpty() ? top : top + QStringLiteral(" / ") + QString(m_open).replace(QLatin1Char('/'), QStringLiteral(" / ")));
 	m_where->setToolTip(m_where->text());
 	QModelIndex keep;

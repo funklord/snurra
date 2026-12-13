@@ -1451,6 +1451,11 @@ void embed_test::the_library_shows_its_folders_entered_or_as_a_tree() {
 	QVERIFY(list_line && list_line->isChecked());
 	more->menu()->findChild<QAction *>(QStringLiteral("snurra-view-tree-line"))->trigger();
 	QCOMPARE(library.view(), snurra_library::tree_view);
+	/* Android's storage is "Phone" above the list, not its last part "0"
+	 * (2026-12-13). */
+	library.set_view(snurra_library::folder_view);
+	library.set_folder(QStringLiteral("/storage/emulated/0"));
+	QCOMPARE(library.findChild<QLabel *>(QStringLiteral("snurra-folder-where"))->text(), QStringLiteral("Phone"));
 }
 
 /*
