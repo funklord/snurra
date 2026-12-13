@@ -83,6 +83,10 @@ void snurra_scale_font(QFont &font, double by);
  * since a held fader moves and a held jump repeats: a phone has no right
  * button, and a menu reached only by one is not on a phone at all.
  */
+/* A toggle's on drawn in the highlight colour: Fusion's checked button
+ * is a shade darker than its unchecked one, so a running Auto DJ looked
+ * the same as one stopped. The size is the same either way. */
+void snurra_show_on(class QAbstractButton *button);
 void snurra_menu_on_hold(QWidget *widget);
 /* The same for a press on `widget` asking `asking`'s menu -- a list's
  * viewport its list's, whose menu is asked at viewport places -- and

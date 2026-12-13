@@ -179,6 +179,7 @@ private slots:
 	void a_tune_is_loaded_on_the_deck_its_menu_names();
 	void the_faders_have_their_throw_before_the_list_grows();
 	void a_finger_held_on_a_label_asks_for_its_menu();
+	void a_toggle_on_is_drawn_so();
 	void a_tune_cued_is_put_in_tempo_once_its_beats_are_found();
 	void back_closes_what_is_open_and_then_is_not_taken();
 	void the_decks_take_a_layout_from_a_designer_file();
@@ -4873,6 +4874,38 @@ void embed_test::the_faders_have_their_throw_before_the_list_grows() {
 		QVERIFY2(fader, qPrintable(name));
 		QTRY_VERIFY2_WITH_TIMEOUT(fader->height() >= fader->sizeHint().height(),
 		                          qPrintable(QStringLiteral("%1 %2 high of %3").arg(name).arg(fader->height()).arg(fader->sizeHint().height())), 3000);
+	}
+}
+
+/*
+ * A toggle's on in the highlight colour (snurra_show_on): Fusion's checked
+ * button is a shade darker than its unchecked one, so a running Auto DJ
+ * looked the same as one stopped (2026-12-13). The size stays.
+ */
+void embed_test::a_toggle_on_is_drawn_so() {
+	for (bool tool : { false, true }) {
+		QAbstractButton *button = tool ? static_cast<QAbstractButton *>(new QToolButton) : new QPushButton;
+		std::unique_ptr<QAbstractButton> owned(button);
+		button->setText(QStringLiteral("Auto DJ"));
+		button->setCheckable(true);
+		snurra_show_on(button);
+		button->resize(button->sizeHint());
+		button->show();
+		QVERIFY(QTest::qWaitForWindowExposed(button));
+		const QSize off_size = button->sizeHint();
+		const QColor highlight = button->palette().color(QPalette::Highlight);
+		auto middle = [button] {
+			QImage shot(button->size(), QImage::Format_RGB32);
+			button->render(&shot);
+			return shot.pixelColor(4, button->height() / 2);
+		};
+		auto near = [](const QColor &a, const QColor &b) {
+			return std::abs(a.red() - b.red()) + std::abs(a.green() - b.green()) + std::abs(a.blue() - b.blue()) < 30;
+		};
+		QVERIFY2(!near(middle(), highlight), qPrintable(middle().name()));
+		button->setChecked(true);
+		QVERIFY2(near(middle(), highlight), qPrintable(middle().name() + QLatin1Char(' ') + highlight.name()));
+		QCOMPARE(button->sizeHint(), off_size);
 	}
 }
 

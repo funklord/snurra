@@ -1,5 +1,7 @@
 #include "snurra/controls.h"
 
+#include <QAbstractButton>
+
 #include <QMouseEvent>
 #include <QCoreApplication>
 #include <QTouchEvent>
@@ -396,6 +398,13 @@ private:
 	QPoint m_at;
 };
 }   // namespace
+
+void snurra_show_on(QAbstractButton *button) {
+	const char *kind = button->inherits("QPushButton") ? "QPushButton" : "QToolButton";
+	button->setStyleSheet(QStringLiteral("%1:checked { background: palette(highlight); color: palette(highlighted-text); "
+	                                     "border: 1px solid palette(highlight); border-radius: 2px; }")
+	                              .arg(QLatin1String(kind)));
+}
 
 void snurra_menu_on_hold(QWidget *widget) {
 	snurra_menu_on_hold(widget, widget, true);

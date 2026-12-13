@@ -2678,6 +2678,7 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 	master->setObjectName(QStringLiteral("snurra-master-toggle"));
 	master->setText(tr("MASTER"));
 	master->setCheckable(true);
+	snurra_show_on(master);
 	master->setAccessibleName(tr("The master section"));
 	master->setToolTip(tr("The master: level, EQ and limiter of all that is sent out, with a meter, and effects over it"));
 	connect(master, &QToolButton::toggled, this, [this](bool open) {
@@ -2809,6 +2810,7 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 		d->pad_button->setAccessibleName(tr("Touch pad window"));
 		d->pad_button->setToolTip(tr("A touch pad for effects, across and up an effect's two knobs, on a deck or on all that goes out"));
 		d->pad_button->setCheckable(true);
+		snurra_show_on(d->pad_button);
 		snurra_dj_private::may_narrow(d->pad_button);
 		d->buttons->addWidget(d->pad_button);
 		connect(d->pad_button, &QToolButton::toggled, this, [this](bool on) { d->show_pad(on); });
@@ -2877,6 +2879,7 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 	});
 	d->automatic = d->browser->add_button(tr("Auto DJ"), tr("Plays the tunes listed, from the chosen one down, mixing each into the next over the decks; any deck is yours to take. Again, and it stops choosing. A right-click, or a finger held: shuffled, and round again"));
 	d->automatic->setObjectName(QStringLiteral("snurra-auto-dj"));
+	snurra_show_on(d->automatic);
 	/* A right-click on chosen tunes: after the running list's last. */
 	d->browser->on_menu = [this](QMenu &menu, const QStringList &paths) {
 		/* Onto the deck chosen (as Mixxx's and Traktor's libraries
@@ -4363,6 +4366,7 @@ bool snurra_dj::take_controllers() {
 	learn->setAccessibleName(tr("Learn controller bindings"));
 	learn->setToolTip(tr("On: press a control, then move the hardware control meant for it. A right-click: a jog wheel's ticks, or a Mixxx mapping"));
 	learn->setCheckable(true);
+	snurra_show_on(learn);
 	d->buttons->addWidget(learn);
 	learn->setContextMenuPolicy(Qt::ActionsContextMenu);
 	connect(learn->addAction(tr("Jog wheel...")), &QAction::triggered, this, [this] { d->jog_dialog(); });

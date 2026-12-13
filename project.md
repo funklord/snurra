@@ -2174,7 +2174,10 @@ size, each looked at. Found and put right:
   read as a row of numbers: framed always, a set one bold. A deck's own
   row of words -- "Into a window", its crossfader side, listen, fold and
   unfold -- framed too on 2026-12-13: flat, they read as the deck's
-  state.
+  state. And a toggle that is on -- Auto DJ, MASTER, PAD, learn -- is
+  drawn in the highlight colour (`snurra_show_on`): Fusion's checked
+  button is a shade darker than its unchecked one, so a running Auto DJ
+  looked the same as one stopped. Its size is the same either way.
 - **The Key column cut "12A Dbm" to "12A D..."**: seven letters wide.
 Noted, not changed: at 1600 x 1000 the channel faders are short, since
 the waveforms and the browser take the spare height first (Qt shares
