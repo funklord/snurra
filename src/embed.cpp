@@ -3587,6 +3587,14 @@ void snurra_dj_private::tell_bass() {
 		lead.tempo = double(sound->tempo());
 		lead.playing = true;
 		lead.semitones = tile->key_shift();
+		/* A stem file plays its mix as sound track 0 once open, which its
+		 * state then says; its stems are the file's own still. */
+		snurra_tile_state played = tile->state();
+		if (played.audio_track == 0) played.audio_track = -1;
+		lead.stems = snurra_tile::stems_for(played);
+		const QStringList names = lead.stems.isEmpty() ? QStringList() : snurra_stem_names(lead.stems);
+		const int bass_stem = int(names.indexOf(QStringLiteral("bass")));
+		lead.track_bass = bass_stem >= 0 ? tile->stem_level(bass_stem) : 1.0f;
 	}
 	bass->follow(lead);
 }

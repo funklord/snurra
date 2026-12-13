@@ -3622,6 +3622,19 @@ controller's CC at 95 setting `busy` to 75 and the follower hearing it,
 the note learned as `bass_on` turning it off, the knob back with the next
 decks and nothing kept at its default; with the decks not passing `bass_`
 controls on, it fails at 40).
+**Step 4, the same day: stems.** Where the leading deck's track has
+stems (a stem file played as its mix, or a plain track separated, sec
+3e), the chords are heard from the stem named "other" -- no drums, bass
+or voice in it -- and the beat and the kick still from the mix; and the
+track's bass counts for `space` only as far as its "bass" stem is up, so
+a DJ who turns the track's bass stem down on the deck hands the low end
+to the follower. Tested in `the_bass_follower_hears_the_chords_in_their_stem`:
+a mix whose drums are a cluster (C#, F#, B) at twice the chords' level,
+which reads as F# minor; with the stems kept beside it, 8 of 8 notes on
+the chords' roots; heard from the mix alone (before the stems were
+passed on), 0 of 8, all F#. A stem file played as its mix reads its
+track as 0 once open, which the follower treats as the mix (checked once
+with the stem file loaded itself: 8 of 8).
 **Not yet:** a slot for the panel in the layouts (it has a window only);
 the follower on a player's window, whose mix has no one file to read
 ahead; a downbeat of its own where a grid's beat 0 is not a bar's first;

@@ -453,6 +453,18 @@ void snurra_bass_follower::work() {
 			m_composed_to = INT64_MIN;
 		}
 		if (!m_reader) continue;
+		/* The chords from the stem without drums, bass or voice. */
+		if (lead.stems != m_harmony_of) {
+			m_harmony.reset();
+			m_harmony_of = lead.stems;
+			const int other = lead.stems.isEmpty() ? -1 : int(snurra_stem_names(lead.stems).indexOf(QStringLiteral("other")));
+			if (other >= 0) {
+				m_harmony = snurra_open_source(lead.stems, lead.rate, 0);
+				if (m_harmony && !m_harmony->choose_audio_track(other + 1)) m_harmony.reset();
+			}
+			m_heard.clear();
+			m_composed_to = std::min(m_composed_to, bar_now - 1);
+		}
 		/* Asked otherwise: this bar and the next composed again. */
 		if (version != m_composed_version) {
 			m_composed_version = version;
@@ -481,9 +493,23 @@ void snurra_bass_follower::work() {
 						got += n;
 					}
 					if (got > 0) beats[b] = snurra_bass_hear(buffer.data(), got, lead.rate);
+					if (got > 0 && m_harmony) {
+						buffer.assign(size_t(2 * frames), 0.0f);
+						m_harmony->seek(start);
+						int64_t other = 0;
+						while (other < frames) {
+							const int n = m_harmony->read(buffer.data() + 2 * other, int(std::min<int64_t>(frames - other, 8192)));
+							if (n <= 0) break;
+							other += n;
+						}
+						const snurra_bass_beat chords = other > 0 ? snurra_bass_hear(buffer.data(), other, lead.rate) : snurra_bass_beat();
+						if (std::any_of(chords.chroma.begin(), chords.chroma.end(), [](float v) { return v > 0; })) beats[b].chroma = chords.chroma;
+					}
 				}
 				m_heard[index] = beats[b];
 			}
+			/* The track's bass as far as its stem is up. */
+			for (snurra_bass_beat &beat : beats) beat.bass *= std::clamp(lead.track_bass, 0.0f, 1.0f);
 			publish(bar, m_composer.compose(beats, grid.key, asked));
 			m_composed_to = bar;
 		}

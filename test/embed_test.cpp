@@ -196,6 +196,7 @@ private slots:
 	void the_browser_previews_a_tune_in_the_headphones();
 	void the_bass_follower_plays_the_chords_roots_under_a_deck();
 	void the_bass_followers_panel_and_controller_set_it();
+	void the_bass_follower_hears_the_chords_in_their_stem();
 	void a_phase_meter_shows_a_deck_against_the_one_heard();
 	void the_master_shapes_all_that_goes_out();
 	void the_master_section_opens_and_closes();
@@ -9431,6 +9432,105 @@ void embed_test::the_bass_followers_panel_and_controller_set_it() {
 		density->setValue(int(std::lround(snurra_bass_params().density * 100)));
 		QVERIFY(!QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).contains(QStringLiteral("bass/density")));
 	}
+}
+
+/*
+ * A track with stems whose drums are a loud cluster -- C#, F#, B, twice
+ * the chords' level -- that hides the chords in the mix: the follower
+ * reads them from the stem named "other", and its roots are the chords'.
+ * Heard from the mix alone (the stem not called "other"), they are not.
+ */
+void embed_test::the_bass_follower_hears_the_chords_in_their_stem() {
+	if (QStandardPaths::findExecutable(QStringLiteral("ffmpeg")).isEmpty()) QSKIP("no ffmpeg");
+	QTemporaryDir dir, captures;
+	qputenv("SNURRA_OUTPUT", "capture:" + captures.path().toLocal8Bit());
+	auto quiet = qScopeGuard([] { qputenv("SNURRA_OUTPUT", "null"); });
+	/* The track, plain, and its stems kept where a separation of it
+	 * would be (separate.h). */
+	const QString path = dir.filePath(QStringLiteral("clustered.wav"));
+	const int chords[4][3] = { { 57, 60, 64 }, { 53, 57, 60 }, { 60, 64, 67 }, { 55, 59, 62 } };
+	/* The chords a bar each; the cluster always: five tracks, the mix
+	 * first, written plainly and put into one file. */
+	auto chord_at = [&chords](int i) {
+		const int *chord = chords[(i / 96000) % 4];
+		double v = 0;
+		for (int n = 0; n < 3; ++n) v += std::sin(2 * M_PI * 440 * std::pow(2.0, (chord[n] - 69) / 12.0) * i / 48000.0);
+		return 3000 * v;
+	};
+	auto cluster_at = [](int i) {
+		double v = 0;
+		for (int midi : { 61, 66, 71 }) v += std::sin(2 * M_PI * 440 * std::pow(2.0, (midi - 69) / 12.0) * i / 48000.0);
+		return 6000 * v;
+	};
+	const std::function<int(int)> tracks[5] = {
+		[&](int i) { return int(chord_at(i) + cluster_at(i)); },
+		[&](int i) { return int(cluster_at(i)); },
+		[](int) { return 0; },
+		[&](int i) { return int(chord_at(i)); },
+		[](int) { return 0; },
+	};
+	QStringList args{ "-nostdin", "-hide_banner", "-loglevel", "error", "-y" };
+	for (int k = 0; k < 5; ++k) {
+		const QString one = k ? dir.filePath(QStringLiteral("track%1.wav").arg(k)) : path;
+		QFile file(one);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav_of(48000 * 32, tracks[k]));
+		file.close();
+		args << "-i" << one;
+	}
+	for (int k = 0; k < 5; ++k) args << "-map" << QString::number(k);
+	const QStringList names{ "drums", "bass", "other", "vocals" };
+	for (int k = 0; k < 4; ++k) args << QStringLiteral("-metadata:s:a:%1").arg(k + 1) << QStringLiteral("title=") + names[k];
+	const QString kept = snurra_separation::kept_file(path);
+	QVERIFY(QDir().mkpath(QFileInfo(kept).path()));
+	args << "-c:a" << "flac" << "-f" << "matroska" << kept;
+	QProcess encode;
+	encode.start(QStandardPaths::findExecutable(QStringLiteral("ffmpeg")), args);
+	QVERIFY(encode.waitForFinished(60000) && encode.exitCode() == 0);
+	QCOMPARE(snurra_separation::kept(path), kept);
+	QCOMPARE(snurra_stem_names(kept), names);
+	snurra_beat_grid grid{ 24000, 0, 10, 48000 };
+	snurra_cache_beats(path, -1, grid);
+	snurra_dj dj;
+	dj.show();
+	snurra_media media;
+	media.path = path;
+	QVERIFY(dj.load(0, media));
+	snurra_tile *deck = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChild<snurra_tile *>();
+	QVERIFY(deck);
+	QTRY_VERIFY_WITH_TIMEOUT(deck->deck()->length() > 0 && deck->beats().valid(), 10000);
+	QCOMPARE(snurra_tile::stems_for(deck->state()), kept);
+	snurra_bass_follower *bass = dj.bass_follower();
+	snurra_bass_params asked;
+	asked.follow = 1;
+	asked.density = 0.2f;
+	asked.push = 0;
+	asked.motion = 0;
+	asked.length = 0.8f;
+	asked.sub = 0;
+	asked.level = 1;
+	bass->set_params(asked);
+	bass->set_on(true);
+	deck->set_playing(true);
+	QTRY_VERIFY_WITH_TIMEOUT(bass->bar_now() >= 5, 16000);
+	QTest::qWait(300);
+	/* What it composed for the bars heard, against the chords. */
+	int notes = 0, on_root = 0;
+	QStringList said;
+	for (int64_t bar = bass->bar_now() - 1; bar <= bass->bar_now(); ++bar) {
+		snurra_bass_bar composed;
+		QVERIFY(bass->notes_of(bar, composed));
+		for (int s = 0; s < 16; ++s) {
+			if (!composed[size_t(s)].on) continue;
+			++notes;
+			const int root = chords[bar % 4][0] % 12;
+			on_root += composed[size_t(s)].pitch % 12 == root;
+			said << QStringLiteral("%1/%2").arg(composed[size_t(s)].pitch % 12).arg(root);
+		}
+	}
+	qInfo("composed under the cluster: %d of %d on the chord's root (%s)", on_root, notes, qPrintable(said.join(QLatin1Char(' '))));
+	QVERIFY2(notes >= 6, qPrintable(said.join(QLatin1Char(' '))));
+	QVERIFY2(on_root == notes, qPrintable(said.join(QLatin1Char(' '))));
 }
 
 void embed_test::the_browser_previews_a_tune_in_the_headphones() {

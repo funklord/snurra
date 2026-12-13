@@ -188,6 +188,11 @@ public:
 		double tempo = 1;
 		bool playing = false;
 		int semitones = 0;       /* how far the deck is heard from the file's key */
+		/* Its stems' file, if it has one: the chords are heard from the
+		 * stem named "other", without drums, bass or voice; and how far
+		 * its "bass" stem is up, so a bass turned down leaves room. */
+		QString stems;
+		float track_bass = 1;
 	};
 	snurra_bass_follower();
 	~snurra_bass_follower() override;
@@ -224,6 +229,8 @@ private:
 	std::unique_ptr<snurra_source> m_reader;
 	QString m_reader_of;
 	int m_reader_track = -1, m_reader_rate = 0;
+	std::unique_ptr<snurra_source> m_harmony;   /* the "other" stem, if any */
+	QString m_harmony_of;
 	std::map<int64_t, snurra_bass_beat> m_heard;
 	snurra_bass_composer m_composer;
 	int64_t m_composed_to = INT64_MIN;
