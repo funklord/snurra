@@ -3622,6 +3622,16 @@ controller's CC at 95 setting `busy` to 75 and the follower hearing it,
 the note learned as `bass_on` turning it off, the knob back with the next
 decks and nothing kept at its default; with the decks not passing `bass_`
 controls on, it fails at 40).
+**The decks' buttons fold** (found by the suite the same day: BASS made
+the row too long for a phone upright, "player" squeezed to 30 px under
+its word). What the row has no room for goes into a "more" button's menu,
+the last first, as a window's bar folds (node.cpp `fit_bar`); a recording
+going stays; a folded button acts from the menu as on the row -- its own
+menu, or a press. The row wishes for every button's room, folded or not,
+so it unfolds as the window widens. Tested in
+`the_dj_player_loads_two_decks_and_crosses_them`: at 412 px every word
+shown whole, "more" shown, and BASS reached through it opening its
+window.
 **Step 4, the same day: stems.** Where the leading deck's track has
 stems (a stem file played as its mix, or a plain track separated, sec
 3e), the chords are heard from the stem named "other" -- no drums, bass

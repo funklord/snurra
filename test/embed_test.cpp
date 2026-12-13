@@ -8066,12 +8066,35 @@ void embed_test::the_dj_player_loads_two_decks_and_crosses_them() {
 		QVERIFY2(automatic->x() > tree->x(), qPrintable(QStringLiteral("Auto DJ at %1, Tree at %2").arg(automatic->x()).arg(tree->x())));
 	}
 	QVERIFY2(dj.minimumSizeHint().width() <= 412, qPrintable(QString::number(dj.minimumSizeHint().width())));
-	/* And its buttons' words whole there but for their edges. */
+	/* And its buttons' words whole there but for their edges: what has no
+	 * room folded into "more", each still there by its name. */
 	dj.resize(412, 892);
 	QTest::qWait(50);
-	for (QToolButton *button : dj.findChild<QWidget *>(QStringLiteral("snurra-slot-buttons"))->findChildren<QToolButton *>())
-		QVERIFY2(button->width() >= button->fontMetrics().horizontalAdvance(button->text()),
-		         qPrintable(QStringLiteral("%1 %2 wide").arg(button->text()).arg(button->width())));
+	QWidget *button_slot = dj.findChild<QWidget *>(QStringLiteral("snurra-slot-buttons"));
+	QToolButton *folded = button_slot->findChild<QToolButton *>(QStringLiteral("snurra-buttons-more"));
+	QVERIFY(folded);
+	QTRY_VERIFY(folded->isVisible());
+	for (QToolButton *button : button_slot->findChildren<QToolButton *>())
+		if (button->isVisible())
+			QVERIFY2(button->width() >= button->fontMetrics().horizontalAdvance(button->text()),
+			         qPrintable(QStringLiteral("%1 %2 wide").arg(button->text()).arg(button->width())));
+	{
+		QToolButton *bass = button_slot->findChild<QToolButton *>(QStringLiteral("snurra-bass-toggle"));
+		QVERIFY(bass && !bass->isVisible());
+		QTimer::singleShot(300, this, [] {
+			QMenu *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+			QAction *found = nullptr;
+			if (menu)
+				for (QAction *action : menu->actions())
+					if (action->objectName() == QLatin1String("snurra-bass-toggle")) found = action;
+			if (found) found->trigger();
+			if (menu) menu->close();
+		});
+		folded->click();
+		QTRY_VERIFY(bass->isChecked());
+		QTRY_VERIFY(dj.findChild<QWidget *>(QStringLiteral("snurra-bass-window"))->isVisible());
+		bass->click();
+	}
 	dj.resize(900, 600);
 	dj.set_crossfader(-1);
 	QCOMPARE(a->deck()->mix(), 1.0f);

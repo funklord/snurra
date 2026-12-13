@@ -642,6 +642,117 @@ private:
 	QTimer m_tick;
 };
 
+/* The decks' buttons, what the row has no room for folded into "more"
+ * (as a window's bar does, snurra_node::fit_bar): the last first, a
+ * recording going never. It wishes for every button's room, folded or
+ * not, so the layout offers what there is and it unfolds as the window
+ * widens. A button hidden by a layout of the phone's is not offered. */
+class button_row : public QWidget {
+public:
+	explicit button_row(QWidget *parent) : QWidget(parent) {
+		row = new QHBoxLayout(this);
+		row->setContentsMargins(0, 0, 0, 0);
+		more = new QToolButton(this);
+		more->setObjectName(QStringLiteral("snurra-buttons-more"));
+		more->setText(QStringLiteral("⋯"));
+		more->setAccessibleName(QCoreApplication::translate("snurra_dj", "More of the decks' buttons"));
+		more->setToolTip(more->accessibleName());
+		more->hide();
+		row->addWidget(more);
+		connect(more, &QToolButton::clicked, this, [this] { show_more(); });
+	}
+	QHBoxLayout *row = nullptr;
+	QToolButton *more = nullptr;
+	/* Never folded while it says so: a recording going. */
+	std::function<bool(QToolButton *)> keep;
+
+	QSize sizeHint() const override {
+		int wide = 0, high = 0;
+		for (QToolButton *one : buttons()) {
+			wide += one->sizeHint().width() + row->spacing();
+			high = std::max(high, one->sizeHint().height());
+		}
+		return { wide, std::max(high, more->sizeHint().height()) };
+	}
+	QSize minimumSizeHint() const override { return more->sizeHint(); }
+
+	/* Its buttons in their order, "more" aside, as offered. */
+	QList<QToolButton *> buttons() const {
+		QList<QToolButton *> all;
+		for (int i = 0; i < row->count(); ++i) {
+			QToolButton *one = qobject_cast<QToolButton *>(row->itemAt(i)->widget());
+			if (one && one != more && (one->property("snurra_folded").toBool() || !one->isHidden())) all << one;
+		}
+		return all;
+	}
+
+	void fit() {
+		/* "more" last, whatever was added after it. */
+		if (row->indexOf(more) != row->count() - 1) {
+			row->removeWidget(more);
+			row->addWidget(more);
+		}
+		const QList<QToolButton *> all = buttons();
+		const int gap = row->spacing();
+		int room = width(), wanted = 0;
+		for (QToolButton *one : all) wanted += one->sizeHint().width() + gap;
+		const bool fold = wanted > room + gap;
+		if (fold) room -= more->sizeHint().width();
+		bool folded = false;
+		for (QToolButton *one : all) {
+			bool shown = true;
+			if (fold) {
+				const int wide = one->sizeHint().width() + gap;
+				if ((wide <= room && !folded) || (keep && keep(one))) room -= wide;
+				else {
+					shown = false;
+					folded = true;
+				}
+			}
+			one->setProperty("snurra_folded", !shown);
+			if (one->isVisibleTo(this) != shown) one->setVisible(shown);
+		}
+		if (more->isVisibleTo(this) != folded) more->setVisible(folded);
+	}
+
+protected:
+	void resizeEvent(QResizeEvent *event) override {
+		QWidget::resizeEvent(event);
+		fit();
+	}
+	/* A button added, or hidden by a layout: fitted again. Idempotent, so
+	 * the request its own changes post ends there. */
+	bool event(QEvent *event) override {
+		const bool done = QWidget::event(event);
+		if (event->type() == QEvent::LayoutRequest) fit();
+		return done;
+	}
+
+private:
+	/* Each folded button as it would act on the row: its menu, or a
+	 * press. */
+	void show_more() {
+		QMenu menu(this);
+		menu.setObjectName(QStringLiteral("snurra-buttons-more-menu"));
+		for (QToolButton *one : buttons()) {
+			if (!one->property("snurra_folded").toBool()) continue;
+			QAction *action = menu.addAction(one->accessibleName().isEmpty() ? one->text() : one->accessibleName());
+			action->setObjectName(one->objectName());
+			if (one->menu()) {
+				action->setMenu(one->menu());
+				continue;
+			}
+			action->setCheckable(one->isCheckable());
+			action->setChecked(one->isChecked());
+			QPointer<QToolButton> button(one);
+			connect(action, &QAction::triggered, this, [button] {
+				if (button) button->click();
+			});
+		}
+		if (!menu.isEmpty()) menu.exec(more->mapToGlobal(QPoint(0, more->height())));
+	}
+};
+
 class snurra_dj_private {
 public:
 	snurra_dj *q = nullptr;
@@ -1038,6 +1149,7 @@ public:
 		button->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
 	}
 	QHBoxLayout *buttons = nullptr;
+	button_row *button_place = nullptr;
 	snurra_record_button *record = nullptr;
 	snurra_library *browser = nullptr;
 	double position = 0;
@@ -2725,7 +2837,15 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 	set_deck_count(2);
 	QHBoxLayout *fader = new QHBoxLayout(slot("crossfader"));
 	fader->setContentsMargins(0, 0, 0, 0);
-	d->buttons = new QHBoxLayout(slot("buttons"));
+	{
+		QWidget *place = slot("buttons");
+		QHBoxLayout *whole = new QHBoxLayout(place);
+		whole->setContentsMargins(0, 0, 0, 0);
+		d->button_place = new button_row(place);
+		whole->addWidget(d->button_place);
+		d->buttons = d->button_place->row;
+		d->button_place->keep = [this](QToolButton *one) { return one == static_cast<QToolButton *>(d->record) && one->isChecked(); };
+	}
 	/* Its buttons' own width: a layout giving the slot a whole row spread
 	 * them across it. */
 	d->slot_widgets.value(QStringLiteral("buttons"))->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
