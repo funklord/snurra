@@ -175,6 +175,7 @@ private slots:
 	void a_tune_playing_is_the_first_of_the_list();
 	void tunes_are_added_to_auto_djs_list_as_it_plays();
 	void a_tune_is_loaded_on_the_deck_its_menu_names();
+	void the_faders_have_their_throw_before_the_list_grows();
 	void a_finger_held_on_a_label_asks_for_its_menu();
 	void a_tune_cued_is_put_in_tempo_once_its_beats_are_found();
 	void back_closes_what_is_open_and_then_is_not_taken();
@@ -4768,6 +4769,52 @@ void embed_test::a_tune_is_loaded_on_the_deck_its_menu_names() {
 	QMenu several;
 	browser->on_menu(several, paths);
 	QVERIFY(!several.findChild<QAction *>(QStringLiteral("snurra-load-on-A")));
+}
+
+/*
+ * A deck view's height is shared by stretch, the whole of it, not what is
+ * over: at 1 to the list's 3 the decks' share was under their least
+ * height at any size a screen has, so with two tracks loaded at 1440 x
+ * 900 the channel faders were some 45 px and the list 200 (seen in Xvfb,
+ * 2026-12-13). At 6 a laptop's deck view is as before -- the list keeps
+ * its rows, the faders their least -- and a taller one gives the faders
+ * their throw.
+ */
+void embed_test::the_faders_have_their_throw_before_the_list_grows() {
+	QTemporaryDir dir;
+	const QStringList paths = tunes_for_a_list(dir, { 120, 120 });
+	snurra_dj dj;
+	dj.resize(1280, 900);
+	dj.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&dj));
+	for (int i = 0; i < 2; ++i) {
+		snurra_media media;
+		media.path = paths[i];
+		QVERIFY(dj.load(i, media));
+	}
+	QTest::qWait(500);
+	/* A laptop's, under its panel: what each part has. */
+	dj.resize(1366, 700);
+	QTest::qWait(300);
+	QSlider *laptop = nullptr;
+	for (QSlider *one : dj.findChildren<QSlider *>())
+		if (one->accessibleName() == QLatin1String("Deck A fader")) laptop = one;
+	QAbstractItemView *list = dj.findChild<snurra_library *>()->findChild<QAbstractItemView *>();
+	qInfo("at 1366 x 700: fader %d of %d, list %d, waves %d", laptop->height(), laptop->sizeHint().height(), list->height(),
+	      dj.findChild<QWidget *>(QStringLiteral("snurra-deck-waves"))->height());
+	QVERIFY2(list->height() >= list->fontMetrics().height() * 4, qPrintable(QString::number(list->height())));
+	dj.resize(1280, 900);
+	QTest::qWait(300);
+	qInfo("at 1280 x 900: fader %d of %d, list %d, waves %d", laptop->height(), laptop->sizeHint().height(), list->height(),
+	      dj.findChild<QWidget *>(QStringLiteral("snurra-deck-waves"))->height());
+	for (const QString &name : { QStringLiteral("Deck A fader"), QStringLiteral("Deck B fader") }) {
+		QSlider *fader = nullptr;
+		for (QSlider *one : dj.findChildren<QSlider *>())
+			if (one->accessibleName() == name) fader = one;
+		QVERIFY2(fader, qPrintable(name));
+		QTRY_VERIFY2_WITH_TIMEOUT(fader->height() >= fader->sizeHint().height(),
+		                          qPrintable(QStringLiteral("%1 %2 high of %3").arg(name).arg(fader->height()).arg(fader->sizeHint().height())), 3000);
+	}
 }
 
 /*

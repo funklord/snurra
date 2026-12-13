@@ -2137,7 +2137,16 @@ size, each looked at. Found and put right:
   row honours its least height; a strip knob is 1.75 lines rather than
   2 (the strip asked 373 px, 338 now); the browser's list may shrink to
   three rows before the decks do; the deck row shares spare height
-  rather than holding its full preference.
+  rather than holding its full preference. **Its share, 2026-12-13:**
+  a layout shares the whole height by stretch, not what is over its
+  parts' least, and at 1 to the waveforms' 2 and the list's 3 the
+  decks' share was under their least height at every size a screen
+  has: at 1440 x 900 with two tracks loaded the channel faders were
+  some 45 px, the list 200 (seen in Xvfb). At 6 a 1366 x 700 deck view
+  is exactly as before (faders 65, list 83, waveforms 103) and at
+  1280 x 900 the faders have 158, the list 147. Stretch 0, as the other
+  layouts give the decks, took the faders' full 136 at the laptop and
+  left the list under two rows (`the_faders_have_their_throw_before_the_list_grows`).
 - **A deck's head spread into gaps** and spent a line each on "Into a
   window" and its crossfader side: those share one row under the head
   now, the head keeps its own height, and spare height goes below the
@@ -2153,8 +2162,10 @@ Noted, not changed: at 1600 x 1000 the channel faders are short, since
 the waveforms and the browser take the spare height first (Qt shares
 height below what each prefers by its own rule, and two attempts to
 weigh it toward the decks changed nothing measurable, so neither was
-kept); a deck's tile repeats the title the head shows; "key" and "in
-key" say little without their tooltips.
+kept -- settled 2026-12-13 by the decks' share, above: at 1 it was under
+their least at any height, so small changes moved nothing); a deck's
+tile repeats the title the head shows; "key" and "in key" say little
+without their tooltips.
 
 **The holder's answers, 2026-11-25:** "1. where the master section goes
 is irrelevant at this point, just make it contain the controls we need,
