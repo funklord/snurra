@@ -3547,7 +3547,8 @@ say what the line is to do, not which notes** -- the innovation asked for:
 | push (-1..1) | between the kicks, house's off-beat bass | on them, locked to the kick |
 | motion  | the root only | octaves, fifths, the third, the scale |
 | tension | chord tones | the scale, then approach notes into the next root |
-| memory  | a new phrase every bar | one riff kept, carried through the chords |
+| memory  | a new phrase each time one ends | one phrase kept, carried through the chords |
+| phrase  | one bar | two or four, each bar after the first answering it |
 | space   | over the track's own bass | only where it is quiet: an answer |
 | length  | short notes | held; past 0.9 tied and glided |
 
@@ -3624,6 +3625,15 @@ controller's CC at 95 setting `busy` to 75 and the follower hearing it,
 the note learned as `bass_on` turning it off, the knob back with the next
 decks and nothing kept at its default; with the decks not passing `bass_`
 controls on, it fails at 40).
+**Phrases, the same day** (the holder's words were "basslines or
+phrases"): a phrase of one, two or four bars, each bar after the first an
+answer -- the first bar's first half, a second half of its own -- and
+memory keeping or renewing the phrase as a whole, at its start; the
+rhythm's knobs (busy, push, space) renew it at once rather than at the
+phrase's end. Tested in `a_phrase_of_two_bars_answers_its_first`: over
+20 seeds bars 0 to 3 play A B A B, B opening as A does; with every bar
+taken as a phrase's first, no bar answers and it fails.
+
 **The decks' buttons fold** (found by the suite the same day: BASS made
 the row too long for a phone upright, "player" squeezed to 30 px under
 its word). What the row has no room for goes into a "more" button's menu,

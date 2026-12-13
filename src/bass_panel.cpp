@@ -6,6 +6,7 @@
 #include <QToolButton>
 #include <QVBoxLayout>
 
+#include <algorithm>
 #include <cmath>
 
 #include "snurra/controls.h"
@@ -29,7 +30,8 @@ const about_t ABOUT[] = {
 	{ "push", QT_TRANSLATE_NOOP("snurra_bass_panel", "push"), QT_TRANSLATE_NOOP("snurra_bass_panel", "Push: left, between the kicks (an off-beat bass); middle, anywhere; right, on them"), -100, 100, false },
 	{ "motion", QT_TRANSLATE_NOOP("snurra_bass_panel", "motion"), QT_TRANSLATE_NOOP("snurra_bass_panel", "Motion: left, the root only; then octaves and fifths; right, the third and the scale"), 0, 100, false },
 	{ "tension", QT_TRANSLATE_NOOP("snurra_bass_panel", "tension"), QT_TRANSLATE_NOOP("snurra_bass_panel", "Tension: left, notes of the chord; then of the scale; right, notes leading into the next chord"), 0, 100, false },
-	{ "memory", QT_TRANSLATE_NOOP("snurra_bass_panel", "memory"), QT_TRANSLATE_NOOP("snurra_bass_panel", "Memory: left, a new phrase every bar; right, one riff kept and carried through the chords"), 0, 100, false },
+	{ "memory", QT_TRANSLATE_NOOP("snurra_bass_panel", "memory"), QT_TRANSLATE_NOOP("snurra_bass_panel", "Memory: left, a new phrase each time one ends; right, one phrase kept and carried through the chords"), 0, 100, false },
+	{ "phrase", QT_TRANSLATE_NOOP("snurra_bass_panel", "phrase"), QT_TRANSLATE_NOOP("snurra_bass_panel", "Phrase: one bar, two or four; each bar after the first answers it"), 0, 2, false },
 	{ "space", QT_TRANSLATE_NOOP("snurra_bass_panel", "space"), QT_TRANSLATE_NOOP("snurra_bass_panel", "Space: left, over the track's own bass; right, only where it is quiet, an answer"), 0, 100, false },
 	{ "length", QT_TRANSLATE_NOOP("snurra_bass_panel", "length"), QT_TRANSLATE_NOOP("snurra_bass_panel", "Length: left, short notes; right, held, tied and glided"), 0, 100, false },
 	{ "lowest", QT_TRANSLATE_NOOP("snurra_bass_panel", "low"), QT_TRANSLATE_NOOP("snurra_bass_panel", "How low: the lowest the root sits, E1 to A2"), 28, 45, true },
@@ -44,6 +46,7 @@ const about_t ABOUT[] = {
 int knob_of(const snurra_bass_params &p, const char *name) {
 	const QByteArray n(name);
 	if (n == "lowest") return p.lowest;
+	if (n == "phrase") return p.phrase >= 4 ? 2 : p.phrase >= 2 ? 1 : 0;
 	const float v = n == "follow"    ? p.follow
 	                : n == "density" ? p.density
 	                : n == "push"    ? p.push
@@ -64,6 +67,7 @@ void set_from_knob(snurra_bass_params &p, const char *name, int value) {
 	const QByteArray n(name);
 	const float v = float(value) / 100.0f;
 	if (n == "lowest") p.lowest = value;
+	else if (n == "phrase") p.phrase = 1 << std::clamp(value, 0, 2);
 	else if (n == "follow") p.follow = v;
 	else if (n == "density") p.density = v;
 	else if (n == "push") p.push = v;

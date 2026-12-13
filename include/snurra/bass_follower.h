@@ -86,14 +86,18 @@ struct snurra_bass_params {
 	/* 0: notes of the chord; then of the key's scale; past 0.6 chromatic
 	 * approach notes into the next beat's root. */
 	float tension = 0.2f;
-	/* 0: a new phrase every bar; 1: one riff kept, carried by the harmony
-	 * -- each bar of a riff changed by 1 - memory. */
+	/* 0: a new phrase each time one ends; 1: one phrase kept, carried by
+	 * the harmony -- each bar of it changed by 1 - memory. */
 	float memory = 0.7f;
 	/* 0: over the track's own bass; 1: only where it is quiet, an answer. */
 	float space = 0.0f;
 	/* How much of the gap to the next note is held; past 0.9 tied, with a
 	 * glide into the next. */
 	float length = 0.6f;
+	/* Bars in a phrase: 1, 2 or 4. Each bar after the first answers it --
+	 * its first half the first bar's, its second half its own -- and
+	 * memory keeps or renews the phrase as a whole. */
+	int phrase = 1;
 	/* The lowest the root is put: a MIDI note, 28 (E1) to 45 (A2). */
 	int lowest = 33;
 	/* The sound: brightness, how hard the filter's envelope bites, the
@@ -120,10 +124,11 @@ public:
 	explicit snurra_bass_composer(uint32_t seed = 1) : m_random(seed) {}
 	/*
 	 * A bar of notes for four beats heard, in `key` (beats.h's: 0 to 11
-	 * major, 12 to 23 minor; -1 none). The riff it keeps (memory) is its
-	 * own: bars composed in turn carry it on.
+	 * major, 12 to 23 minor; -1 none); `bar` its number, which says where
+	 * in a phrase it falls. The riffs it keeps (memory) are its own: bars
+	 * composed in turn carry them on.
 	 */
-	snurra_bass_bar compose(const snurra_bass_beat beats[4], int key, const snurra_bass_params &asked);
+	snurra_bass_bar compose(const snurra_bass_beat beats[4], int key, const snurra_bass_params &asked, int64_t bar = 0);
 	/* What the last bar played on each beat, as chords. */
 	const std::array<snurra_bass_chord, 4> &chords() const { return m_chords; }
 
@@ -136,9 +141,10 @@ private:
 		float density = -1, push = 0, space = 0;
 		bool made = false;
 	};
-	void make_rhythm(const snurra_bass_beat beats[4], const snurra_bass_params &asked);
+	void make_rhythm(riff_t &riff, const snurra_bass_beat beats[4], const snurra_bass_params &asked, int from = 0);
 	role_t pick_role(int step, const snurra_bass_params &asked);
-	riff_t m_riff;
+	/* A phrase's bars, each a riff. */
+	std::array<riff_t, 4> m_riffs{};
 	std::array<snurra_bass_chord, 4> m_chords{};
 	std::mt19937 m_random;
 };

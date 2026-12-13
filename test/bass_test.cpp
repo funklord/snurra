@@ -78,6 +78,7 @@ private slots:
 	void density_is_the_notes_in_a_bar();
 	void push_puts_the_notes_between_the_kicks_or_on_them();
 	void memory_keeps_a_riff_and_carries_it_through_the_chords();
+	void a_phrase_of_two_bars_answers_its_first();
 	void tension_strays_from_the_chord_and_leads_into_the_next();
 	void space_leaves_room_for_the_tracks_own_bass();
 	void length_held_past_ninety_percent_ties_and_glides();
@@ -210,6 +211,43 @@ void bass_test::memory_keeps_a_riff_and_carries_it_through_the_chords() {
 		for (int s = 0; s < 16; ++s) changed = changed || other[size_t(s)].on != first[size_t(s)].on;
 	}
 	QVERIFY(changed);
+}
+
+/*
+ * A phrase of two bars kept wholly: bars 0, 1, 2, 3 play A, B, A, B; B
+ * opens as A does and ends its own way -- in some of twenty seeds, at
+ * least, a second half that differs.
+ */
+void bass_test::a_phrase_of_two_bars_answers_its_first() {
+	const int am[4] = { 57, 57, 57, 57 };
+	const bool minor[4] = { true, true, true, true };
+	snurra_bass_beat beats[4];
+	bar_of(beats, am, minor);
+	snurra_bass_params asked;
+	asked.density = 0.5f;
+	asked.motion = 0.8f;
+	asked.memory = 1;
+	asked.phrase = 2;
+	int answered = 0;
+	for (uint32_t seed = 1; seed <= 20; ++seed) {
+		snurra_bass_composer composer(seed);
+		snurra_bass_bar bars[4];
+		for (int b = 0; b < 4; ++b) bars[b] = composer.compose(beats, -1, asked, b);
+		for (int s = 0; s < 16; ++s) {
+			QCOMPARE(bars[2][size_t(s)].on, bars[0][size_t(s)].on);
+			QCOMPARE(bars[2][size_t(s)].pitch, bars[0][size_t(s)].pitch);
+			QCOMPARE(bars[3][size_t(s)].on, bars[1][size_t(s)].on);
+			QCOMPARE(bars[3][size_t(s)].pitch, bars[1][size_t(s)].pitch);
+			if (s < 8) {
+				QCOMPARE(bars[1][size_t(s)].on, bars[0][size_t(s)].on);
+				QCOMPARE(bars[1][size_t(s)].pitch, bars[0][size_t(s)].pitch);
+			}
+		}
+		bool differs = false;
+		for (int s = 8; s < 16; ++s) differs = differs || bars[1][size_t(s)].on != bars[0][size_t(s)].on || bars[1][size_t(s)].pitch != bars[0][size_t(s)].pitch;
+		answered += differs;
+	}
+	QVERIFY2(answered >= 5, qPrintable(QString::number(answered)));
 }
 
 /*

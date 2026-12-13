@@ -141,7 +141,9 @@ namespace {
 constexpr float METRIC[16] = { 1.0f, 0.3f, 0.5f, 0.3f, 0.8f, 0.3f, 0.5f, 0.3f, 0.9f, 0.3f, 0.5f, 0.3f, 0.8f, 0.3f, 0.5f, 0.3f };
 }
 
-void snurra_bass_composer::make_rhythm(const snurra_bass_beat beats[4], const snurra_bass_params &asked) {
+/* The riff's rhythm and parts from step `from` on, those before kept: a
+ * whole bar, or the second half of an answering one. */
+void snurra_bass_composer::make_rhythm(riff_t &riff, const snurra_bass_beat beats[4], const snurra_bass_params &asked, int from) {
 	std::uniform_real_distribution<float> noise(0.75f, 1.25f);
 	std::array<float, 16> want{};
 	for (int s = 0; s < 16; ++s) {
@@ -158,22 +160,23 @@ void snurra_bass_composer::make_rhythm(const snurra_bass_beat beats[4], const sn
 		w *= std::max(0.02f, 1 - asked.space * std::clamp(3 * beat.bass * kick, 0.0f, 1.0f));
 		want[size_t(s)] = w * noise(m_random);
 	}
-	const int notes = 1 + int(std::lround(std::clamp(asked.density, 0.0f, 1.0f) * 15));
+	/* As many notes in the steps made as the density gives them. */
+	const int notes = int(std::lround((1 + std::clamp(asked.density, 0.0f, 1.0f) * 15) * float(16 - from) / 16));
 	std::array<int, 16> order{};
 	for (int s = 0; s < 16; ++s) order[size_t(s)] = s;
-	std::stable_sort(order.begin(), order.end(), [&want](int a, int b) { return want[size_t(a)] > want[size_t(b)]; });
-	m_riff.on.fill(false);
-	for (int i = 0; i < notes; ++i) m_riff.on[size_t(order[size_t(i)])] = true;
+	std::stable_sort(order.begin() + from, order.end(), [&want](int a, int b) { return want[size_t(a)] > want[size_t(b)]; });
+	for (int s = from; s < 16; ++s) riff.on[size_t(s)] = false;
+	for (int i = 0; i < std::max(from ? 0 : 1, notes); ++i) riff.on[size_t(order[size_t(from + i)])] = true;
 	bool first = true;
 	for (int s = 0; s < 16; ++s) {
-		if (!m_riff.on[size_t(s)]) continue;
-		m_riff.role[size_t(s)] = first ? root : pick_role(s, asked);
+		if (!riff.on[size_t(s)]) continue;
+		if (s >= from) riff.role[size_t(s)] = first ? root : pick_role(s, asked);
 		first = false;
 	}
-	m_riff.density = asked.density;
-	m_riff.push = asked.push;
-	m_riff.space = asked.space;
-	m_riff.made = true;
+	riff.density = asked.density;
+	riff.push = asked.push;
+	riff.space = asked.space;
+	riff.made = true;
 }
 
 snurra_bass_composer::role_t snurra_bass_composer::pick_role(int step, const snurra_bass_params &asked) {
@@ -190,7 +193,7 @@ snurra_bass_composer::role_t snurra_bass_composer::pick_role(int step, const snu
 	return role_t(pick(m_random));
 }
 
-snurra_bass_bar snurra_bass_composer::compose(const snurra_bass_beat beats[4], int key, const snurra_bass_params &asked) {
+snurra_bass_bar snurra_bass_composer::compose(const snurra_bass_beat beats[4], int key, const snurra_bass_params &asked, int64_t number) {
 	std::array<float, 12> whole{};
 	for (int b = 0; b < 4; ++b)
 		for (int pc = 0; pc < 12; ++pc) whole[size_t(pc)] += beats[b].chroma[size_t(pc)];
@@ -199,15 +202,26 @@ snurra_bass_bar snurra_bass_composer::compose(const snurra_bass_beat beats[4], i
 	 * moved; otherwise the riff kept, a little of it changed. */
 	const float memory = std::clamp(asked.memory, 0.0f, 1.0f);
 	std::uniform_real_distribution<float> chance(0.0f, 1.0f);
-	const bool moved = !m_riff.made || std::abs(asked.density - m_riff.density) > 0.04f || std::abs(asked.push - m_riff.push) > 0.1f ||
-	                   std::abs(asked.space - m_riff.space) > 0.1f;
-	if (moved || chance(m_random) < (1 - memory) * (1 - memory)) {
-		make_rhythm(beats, asked);
+	const int phrase = asked.phrase >= 4 ? 4 : asked.phrase >= 2 ? 2 : 1;
+	const int place = int(((number % phrase) + phrase) % phrase);
+	riff_t &first_bar = m_riffs[0];
+	const bool moved = !first_bar.made || std::abs(asked.density - first_bar.density) > 0.04f || std::abs(asked.push - first_bar.push) > 0.1f ||
+	                   std::abs(asked.space - first_bar.space) > 0.1f;
+	/* Renewed whole at a phrase's start when memory lets go, and at once
+	 * when what makes its rhythm has moved. */
+	if (moved || (place == 0 && chance(m_random) < (1 - memory) * (1 - memory)))
+		for (riff_t &one : m_riffs) one.made = false;
+	riff_t &riff = m_riffs[size_t(place)];
+	if (!m_riffs[0].made) make_rhythm(m_riffs[0], beats, asked);
+	if (!riff.made) {
+		/* An answer: the first bar's first half, a second half its own. */
+		riff = m_riffs[0];
+		make_rhythm(riff, beats, asked, 8);
 	} else {
 		bool first = true;
 		for (int s = 0; s < 16; ++s) {
-			if (!m_riff.on[size_t(s)]) continue;
-			if (!first && chance(m_random) < 0.5f * (1 - memory)) m_riff.role[size_t(s)] = pick_role(s, asked);
+			if (!riff.on[size_t(s)]) continue;
+			if (!first && chance(m_random) < 0.5f * (1 - memory)) riff.role[size_t(s)] = pick_role(s, asked);
 			first = false;
 		}
 	}
@@ -216,11 +230,11 @@ snurra_bass_bar snurra_bass_composer::compose(const snurra_bass_beat beats[4], i
 	auto root_note = [lowest](int pc) { return lowest + ((pc - lowest % 12) % 12 + 12) % 12; };
 	snurra_bass_bar bar;
 	for (int s = 0; s < 16; ++s) {
-		if (!m_riff.on[size_t(s)]) continue;
+		if (!riff.on[size_t(s)]) continue;
 		const snurra_bass_chord &chord = m_chords[size_t(s / 4)];
 		const int base = root_note(chord.root);
 		int pitch = base;
-		switch (m_riff.role[size_t(s)]) {
+		switch (riff.role[size_t(s)]) {
 		case root: break;
 		case octave: pitch = base + 12; break;
 		case fifth: pitch = base + 7; break;
@@ -510,7 +524,7 @@ void snurra_bass_follower::work() {
 			}
 			/* The track's bass as far as its stem is up. */
 			for (snurra_bass_beat &beat : beats) beat.bass *= std::clamp(lead.track_bass, 0.0f, 1.0f);
-			publish(bar, m_composer.compose(beats, grid.key, asked));
+			publish(bar, m_composer.compose(beats, grid.key, asked, bar));
 			m_composed_to = bar;
 		}
 		m_heard.erase(m_heard.begin(), m_heard.lower_bound(4 * (bar_now - 1)));
