@@ -8436,10 +8436,15 @@ void embed_test::the_library_shows_each_tunes_key() {
 	QAbstractItemModel *model = view->model();
 	QCOMPARE(model->headerData(3, Qt::Horizontal).toString(), QStringLiteral("Key"));
 	auto key_of = [&](const QString &path) { return model->index(int(library.shown().indexOf(path)), 3).data().toString(); };
+	QLabel *status = library.findChild<QLabel *>(QStringLiteral("snurra-library-status"));
 	library.findChild<QPushButton *>(QStringLiteral("snurra-find-tempos"))->click();
+	/* Said as it goes and when done: a press looked like nothing (2026-12-13). */
+	QVERIFY2(status->text().contains(QLatin1String("Finding the tempo and key of 2 tune(s)")), qPrintable(status->text()));
 	QTRY_VERIFY_WITH_TIMEOUT(!library.finding_tempos(), 20000);
 	QCOMPARE(key_of(chord), QStringLiteral("8B C"));
 	QVERIFY(key_of(kick).isEmpty());
+	QVERIFY2(status->text().contains(QLatin1String("of 2 tune(s)")) && status->text().startsWith(QLatin1String("A tempo or key found for 2")),
+	         qPrintable(status->text()));
 	view->sortByColumn(3, Qt::AscendingOrder);
 	QCOMPARE(library.shown(), (QStringList{ chord, kick }));
 	view->sortByColumn(3, Qt::DescendingOrder);

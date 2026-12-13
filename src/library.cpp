@@ -1118,7 +1118,13 @@ void snurra_library::find_tempos() {
 	for (int row = 0; row < m_model->rowCount(); ++row)
 		if (m_model->item(row, BPM)->text().isEmpty() || m_model->item(row, KEY)->text().isEmpty())
 			wanted << m_model->item(row, NAME)->data(PATH_ROLE).toString();
-	if (wanted.isEmpty()) return;
+	/* Said, from the start to what was found: the button did its work
+	 * without a word, so a press looked like nothing (seen 2026-12-13). */
+	if (wanted.isEmpty()) {
+		set_status(tr("Every tune listed has its tempo and key"));
+		return;
+	}
+	set_status(tr("Finding the tempo and key of %n tune(s) ...", nullptr, int(wanted.size())));
 	stop_tempos();
 	m_finding = true;
 	m_tempos_stop = false;
@@ -1127,6 +1133,7 @@ void snurra_library::find_tempos() {
 	m_tempos = std::thread([this, wanted, self] {
 		constexpr int RATE = 48000;
 		auto stopped = [this] { return m_tempos_stop.load(std::memory_order_relaxed); };
+		int found = 0;
 		for (const QString &path : wanted) {
 			if (stopped()) return;
 			snurra_beat_grid grid;
@@ -1139,16 +1146,18 @@ void snurra_library::find_tempos() {
 				snurra_cache_beats(path, -1, grid);
 			}
 			if (!grid.valid() && grid.key < 0) continue;
+			++found;
 			snurra_tags tags;
 			tags.bpm = grid.bpm();
 			tags.key = grid.key;
 			std::vector<std::pair<QString, snurra_tags>> told{ { path, tags } };
 			QMetaObject::invokeMethod(this, [self, told] { if (self) self->tagged(told); });
 		}
-		QMetaObject::invokeMethod(this, [self] {
+		QMetaObject::invokeMethod(this, [self, found, asked = int(wanted.size())] {
 			if (!self) return;
 			self->m_finding = false;
 			self->m_find->setEnabled(true);
+			self->set_status(tr("A tempo or key found for %1 of %n tune(s)", nullptr, asked).arg(found));
 		});
 	});
 }
