@@ -1,3 +1,14 @@
+snurra (0.11-006) unstable; urgency=medium
+
+  * The library's menu -- played, crates, Auto DJ, a deck to load on --
+    by a finger held on a tune; a deck's numbers drawn whole or not at
+    all; the folder view's way back an "Up" button and the phone's Back.
+  * The deck view: a loaded deck's scrolling waveform before it plays,
+    "Load on deck A/B", the faders their room, a film window kept on the
+    screen.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Sun, 13 Dec 2026 15:27:58 +0100
+
 snurra (0.11-005) unstable; urgency=medium
 
   * On a phone the library scrolls under a finger, so every tune can be
