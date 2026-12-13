@@ -13,7 +13,7 @@ class snurra_knob;
 /*
  * The bass follower's panel (project.md sec 3g): on and off, and a knob
  * for each of its parameters -- the line's (what it is to do) above, the
- * sound's below -- each named on its face and in its tooltip by what it
+ * sound's below -- each named above it and in its tooltip by what it
  * does at either end. A knob's double-click puts it back. What is turned
  * is kept (bass/NAME in the settings) as the person's choice; a knob at
  * its default keeps nothing, so a default changed later is followed.

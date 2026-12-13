@@ -3608,8 +3608,10 @@ the chord heard with them (the one off where A rings into F); with
 within a beat.
 **Step 3, the same day: its panel.** A BASS button on the decks'
 row opens it in a window of its own, as the touch pad's: a switch, the
-line's eight knobs above and the sound's six below, each named on its
-face and saying in its tooltip what it does at either end; a double-click
+line's eight knobs above and the sound's six below, each with its word
+above it as the mixer's knobs have (a caption on the knob's light grey
+face was read poorly, seen on Xvfb) and saying in its tooltip what it
+does at either end; a double-click
 puts one back. Each is a controller's to learn (`bass_on`, `bass_follow`,
 `bass_density` and so on, held with Alt or in learn mode, as the master's
 knobs are). **What is kept is a choice:** a knob turned is kept as

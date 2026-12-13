@@ -101,14 +101,22 @@ snurra_bass_panel::snurra_bass_panel(std::function<snurra_bass_follower *()> fol
 		knob->setObjectName(QStringLiteral("snurra-bass-%1").arg(QLatin1String(about.name)));
 		knob->setAccessibleName(tr(about.caption));
 		knob->setToolTip(tr(about.says));
-		knob->set_caption(tr(about.caption));
 		knob->setRange(about.least, about.most);
 		knob->setNotchesVisible(true);
 		const int home = knob_of(made, about.name);
 		knob->set_home(home);
 		knob->setValue(kept.value(QStringLiteral("bass/%1").arg(QLatin1String(about.name)), home).toInt());
 		knob->setFixedSize(fontMetrics().height() * 3, fontMetrics().height() * 3);
-		grid->addWidget(knob, about.sound ? 1 : 0, about.sound ? sound++ : line++);
+		/* Its word above it, as the mixer's: a face's caption is read
+		 * poorly on the knob's light grey. */
+		QLabel *said = new QLabel(tr(about.caption).toUpper(), this);
+		QFont small = said->font();
+		snurra_scale_font(small, 0.8);
+		said->setFont(small);
+		said->setAlignment(Qt::AlignHCenter);
+		const int row = about.sound ? 2 : 0, place = about.sound ? sound++ : line++;
+		grid->addWidget(said, row, place);
+		grid->addWidget(knob, row + 1, place, Qt::AlignHCenter);
 		m_knobs.append({ about.name, knob, about.least, about.most, home });
 		connect(knob, &QDial::valueChanged, this, [this, name = about.name, home](int value) {
 			/* The person's choice kept; back at the default, nothing. */
