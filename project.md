@@ -2156,7 +2156,10 @@ size, each looked at. Found and put right:
   tag title.
 - **"player", "MASTER", "render" and "learn" read as labels**, flat:
   framed as buttons now; and the hot cues' eight pads, flat until set,
-  read as a row of numbers: framed always, a set one bold.
+  read as a row of numbers: framed always, a set one bold. A deck's own
+  row of words -- "Into a window", its crossfader side, listen, fold and
+  unfold -- framed too on 2026-12-13: flat, they read as the deck's
+  state.
 - **The Key column cut "12A Dbm" to "12A D..."**: seven letters wide.
 Noted, not changed: at 1600 x 1000 the channel faders are short, since
 the waveforms and the browser take the spare height first (Qt shares

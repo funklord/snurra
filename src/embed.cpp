@@ -288,30 +288,29 @@ public:
 		tools_part->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
 		QHBoxLayout *tools = new QHBoxLayout(tools_part);
 		tools->setContentsMargins(0, 0, 0, 0);
-		/* Its side of the crossfader: left, right or thru. */
+		/* Its side of the crossfader: left, right or thru. This row's
+		 * buttons framed, as the bar's: flat, "Into a window" and "A: left
+		 * (default)" read as the deck's state, not as things to press
+		 * (seen 2026-12-13). */
 		side = new QToolButton(this);
 		side->setAccessibleName(QObject::tr("Crossfader side"));
 		side->setToolTip(QObject::tr("Which side of the crossfader this deck is on, or thru, out of its reach"));
-		side->setAutoRaise(true);
 		/* The plug's socket here: a listener's headphones hear this deck. */
 		listen = new QToolButton(this);
 		listen->setText(QObject::tr("listen"));
 		listen->setAccessibleName(QObject::tr("Listen here"));
 		listen->setToolTip(QObject::tr("Your headphones hear this deck, before its fader and the crossfader"));
 		listen->setCheckable(true);
-		listen->setAutoRaise(true);
 		listen->hide();
 		/* A deck in a player unfolded: gather it back into one deck. */
 		fold = new QToolButton(this);
 		fold->setText(QObject::tr("Fold back into one deck"));
 		fold->setAccessibleName(fold->text());
-		fold->setAutoRaise(true);
 		fold->hide();
 		/* A deck holding a whole player: spread it over the decks. */
 		unfold = new QToolButton(this);
 		unfold->setText(QObject::tr("Unfold across the decks"));
 		unfold->setAccessibleName(unfold->text());
-		unfold->setAutoRaise(true);
 		unfold->hide();
 		/* The way back (sec 3f): what the deck holds into a window of its
 		 * own -- an unfolded player gathered first. */
@@ -320,7 +319,6 @@ public:
 		out->setText(QObject::tr("Into a window"));
 		out->setAccessibleName(out->text());
 		out->setToolTip(QObject::tr("What this deck plays, into a player window of its own -- a player spread over the decks gathered first"));
-		out->setAutoRaise(true);
 		out->hide();
 		tools->addWidget(out);
 		tools->addWidget(fold);
