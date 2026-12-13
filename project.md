@@ -2547,7 +2547,11 @@ to support dir view also ... a first class citizen, easily switchable",
 "both enter exit dir type view, and ... a tree view"):** List, every
 tune a row as before; Folders, one folder at a time, entered by a
 double-click or Enter and left by Backspace or the arrow above the list
-(the folder come out of chosen); Tree, the folders opened in place.
+(the folder come out of chosen) -- and since 2026-12-13 ("the folder
+view has no back entry/button?") by an "Up" button that reads as one,
+the parent-folder icon beside its word, framed and a finger's size on
+touch, and by Back: a phone's (`back_key`, after popups and dialogs,
+before the app goes behind) and a mouse's back button; Tree, the folders opened in place.
 Three buttons before the search and Ctrl+1, 2, 3; where the buttons
 fold (a finger, a narrow window) one button named for the view, its
 menu the three. The choice is kept (`library/view`, written only when

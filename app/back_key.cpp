@@ -1,5 +1,7 @@
 #include "back_key.h"
 
+#include "snurra/library.h"
+
 #include <QApplication>
 #include <QDialog>
 #include <QKeyEvent>
@@ -67,8 +69,18 @@ bool back_key::pressed() {
 		else modal->close();
 		return true;
 	}
-	/* A picture full screen, its own window. */
+	/* Out of a folder entered in a list shown, as a file manager's Back
+	 * (the holder, 2026-12-13: "the folder view has no back
+	 * entry/button?"). */
 	QWidget *window = QApplication::activeWindow();
+	if (window) {
+		/* The list in the window, or the window itself. */
+		QList<snurra_library *> libraries = window->findChildren<snurra_library *>();
+		if (snurra_library *alone = qobject_cast<snurra_library *>(window)) libraries.prepend(alone);
+		for (snurra_library *library : libraries)
+			if (library->go_back()) return true;
+	}
+	/* A picture full screen, its own window. */
 	return window && m_player && window != m_player->window() && window->close();
 }
 

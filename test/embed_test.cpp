@@ -1352,6 +1352,35 @@ void embed_test::the_library_shows_its_folders_entered_or_as_a_tree() {
 	QCOMPARE(library.open_folder(), QString());
 	QVERIFY(!up->isEnabled());
 	QCOMPARE(view->currentIndex().data().toString(), QStringLiteral("live"));
+	/* The way out reads as a button (the holder, 2026-12-13: "the folder
+	 * view has no back entry/button?"): a word beside its icon. */
+	QCOMPARE(up->text(), QStringLiteral("Up"));
+	QVERIFY(!up->icon().isNull() && !up->autoRaise());
+	/* A mouse's back button out, as a file manager's. */
+	library.enter_folder(QStringLiteral("live/2024"));
+	QTest::mouseClick(view->viewport(), Qt::BackButton, {}, QPoint(5, 5));
+	QCOMPARE(library.open_folder(), QStringLiteral("live"));
+	/* And a phone's Back, sent as it comes there: out of the folder, and
+	 * at the top not taken, so Android puts the player behind. */
+	{
+		back_key back(&library, nullptr);
+		qApp->installEventFilter(&back);
+		library.activateWindow();
+		QTRY_VERIFY_WITH_TIMEOUT(QApplication::activeWindow() == &library, 2000);
+		auto press = [&library] {
+			bool taken = false;
+			for (const QEvent::Type type : { QEvent::KeyPress, QEvent::KeyRelease }) {
+				QKeyEvent key(type, Qt::Key_Back, Qt::NoModifier);
+				QCoreApplication::sendEvent(library.windowHandle(), &key);
+				taken = taken || key.isAccepted();
+			}
+			return taken;
+		};
+		QVERIFY(press());
+		QCOMPARE(library.open_folder(), QString());
+		QVERIFY(!press());
+		qApp->removeEventFilter(&back);
+	}
 	/* Enter on a folder goes in, on a tune asks to play it. */
 	QSignalSpy asked(&library, &snurra_library::play_requested);
 	QTest::keyClick(view, Qt::Key_Return);

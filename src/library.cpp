@@ -398,6 +398,11 @@ protected:
 		const Qt::DropAction done = drag->exec(Qt::CopyAction);
 		m_library->dragged_out(paths, done != Qt::IgnoreAction, QCursor::pos());
 	}
+	/* A mouse's back button out of the folder, as a file manager's. */
+	void mousePressEvent(QMouseEvent *event) override {
+		if (event->button() == Qt::BackButton && m_library->go_back()) return;
+		QTreeView::mousePressEvent(event);
+	}
 	void keyPressEvent(QKeyEvent *event) override {
 		if ((event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) && currentIndex().isValid()) {
 			/* A folder in the tree opens or closes in place. */
@@ -660,11 +665,16 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 	m_folder_bar->setObjectName(QStringLiteral("snurra-folder-bar"));
 	QHBoxLayout *bar = new QHBoxLayout(m_folder_bar);
 	bar->setContentsMargins(0, 0, 0, 0);
+	/* A button that reads as one, its word beside the parent-folder
+	 * icon: a small flat arrow was not seen as the way back (the holder,
+	 * 2026-12-13: "the folder view has no back entry/button?"). */
 	m_up = new QToolButton(m_folder_bar);
 	m_up->setObjectName(QStringLiteral("snurra-folder-up"));
-	m_up->setArrowType(Qt::UpArrow);
-	m_up->setToolTip(tr("Out of this folder (Backspace)"));
-	m_up->setAutoRaise(true);
+	m_up->setIcon(style()->standardIcon(QStyle::SP_FileDialogToParent));
+	m_up->setText(tr("Up"));
+	m_up->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+	m_up->setAccessibleName(tr("Out of this folder"));
+	m_up->setToolTip(tr("Out of this folder (Backspace, or Back)"));
 	connect(m_up, &QToolButton::clicked, this, &snurra_library::leave_folder);
 	m_where = new QLabel(m_folder_bar);
 	m_where->setObjectName(QStringLiteral("snurra-folder-where"));
@@ -808,6 +818,12 @@ void snurra_library::enter_folder(const QString &names) {
 		m_view->selectionModel()->setCurrentIndex(first, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
 	}
 	say();
+}
+
+bool snurra_library::go_back() {
+	if (m_view_mode != folder_view || m_open.isEmpty() || !isVisible()) return false;
+	leave_folder();
+	return true;
 }
 
 void snurra_library::leave_folder() {
@@ -1490,6 +1506,7 @@ void snurra_library::set_touch(bool touch) {
 	                            : QString());
 	for (QPushButton *one : findChildren<QPushButton *>()) one->setMinimumHeight(touch ? snurra_tile::TOUCH * 5 / 6 : 0);
 	m_search->setMinimumHeight(touch ? snurra_tile::TOUCH * 5 / 6 : 0);
+	m_up->setMinimumSize(touch ? QSize(snurra_tile::TOUCH, snurra_tile::TOUCH * 5 / 6) : QSize());
 	/*
 	 * For a finger the list scrolls under it, and a row is not dragged:
 	 * a swipe started a drag, which Qt cannot do on Android
