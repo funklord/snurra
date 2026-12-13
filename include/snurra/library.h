@@ -126,6 +126,9 @@ public:
 	QString current() const;
 	/* Rows as high as a finger asks (a phone's layout). */
 	void set_touch(bool touch);
+	/* What a double click does here, as the status says it: the deck view's
+	 * loads a deck, a player's plays. */
+	void set_double_click_loads(bool loads);
 	QSize minimumSizeHint() const override;
 	/* A button of the host's own in its row, before "Folder...". */
 	QPushButton *add_button(const QString &text, const QString &tip);
@@ -209,6 +212,7 @@ private:
 	QPushButton *m_more = nullptr;   /* those three in a menu, where narrow or for a finger */
 	QPushButton *m_crates = nullptr;   /* into "more" too, where the search would be left too short */
 	bool m_touch = false;
+	bool m_double_click_loads = false;
 	void fold_buttons();
 	class QNetworkAccessManager *m_network = nullptr;
 	void stop_identify();

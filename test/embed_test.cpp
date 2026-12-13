@@ -29,6 +29,7 @@
 #include <QGuiApplication>
 #include <QStyleHints>
 #include <QSlider>
+#include <QScrollBar>
 #include <QSizeGrip>
 #include <QTreeView>
 #include <QSignalSpy>
@@ -124,6 +125,7 @@ private slots:
 	void loop_plays_again_from_the_start();
 	void the_library_lists_finds_and_hands_out_tunes();
 	void the_library_shows_its_folders_entered_or_as_a_tree();
+	void a_fingers_library_scrolls_rather_than_drags();
 	void the_librarys_columns_keep_the_widths_dragged();
 	void a_file_dropped_on_a_tile_takes_its_place();
 	void a_tile_dropped_on_another_trades_places();
@@ -1209,6 +1211,53 @@ void embed_test::loop_plays_again_from_the_start() {
  * the tree lists every tune under its folders; the view chosen is the
  * next library's.
  */
+/*
+ * The holder, 2026-12-13, on the Fold3: "snurra can't play most songs".
+ * A finger's swipe on the list started a drag, which Qt cannot do on
+ * Android, so the list never scrolled and only the first screen of some
+ * 15,000 tunes could be reached. For a finger it scrolls, and no row is
+ * dragged; the status no longer offers dragging out.
+ */
+void embed_test::a_fingers_library_scrolls_rather_than_drags() {
+	QTemporaryDir dir;
+	for (int i = 0; i < 60; ++i) {
+		QFile file(dir.filePath(QStringLiteral("tune%1.wav").arg(i, 2, 10, QLatin1Char('0'))));
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav(4800));
+	}
+	snurra_library library(dir.path());
+	library.resize(400, 500);
+	library.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&library));
+	QTRY_VERIFY_WITH_TIMEOUT(!library.scanning(), 5000);
+	library.set_touch(true);
+	QTreeView *view = library.findChild<QTreeView *>();
+	QVERIFY(view && !view->dragEnabled());
+	QWidget *port = view->viewport();
+	QCOMPARE(view->verticalScrollBar()->value(), 0);
+	/* A finger drawn up the list, as a mouse held down: Qt's scroller
+	 * takes the left button here as it takes a finger there. */
+	QPoint at(port->width() / 2, port->height() - 20);
+	QTest::mousePress(port, Qt::LeftButton, {}, at);
+	for (int step = 0; step < 20; ++step) {
+		at.ry() -= 15;
+		QMouseEvent move(QEvent::MouseMove, at, port->mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+		QApplication::sendEvent(port, &move);
+		QTest::qWait(16);
+	}
+	QTest::mouseRelease(port, Qt::LeftButton, {}, at);
+	QTRY_VERIFY_WITH_TIMEOUT(view->verticalScrollBar()->value() > 0, 2000);
+	QLabel *status = library.findChild<QLabel *>(QStringLiteral("snurra-library-status"));
+	QVERIFY(status);
+	QVERIFY2(status->text().contains(QLatin1String("double-tap to play")) && !status->text().contains(QLatin1String("drag")), qPrintable(status->text()));
+	/* In the deck view a double tap loads a deck, and says so. */
+	library.set_double_click_loads(true);
+	QVERIFY2(status->text().contains(QLatin1String("double-tap to load onto a deck")), qPrintable(status->text()));
+	library.set_touch(false);
+	QVERIFY(view->dragEnabled());
+	QVERIFY2(status->text().contains(QLatin1String("double-click to load onto a deck")), qPrintable(status->text()));
+}
+
 void embed_test::the_library_shows_its_folders_entered_or_as_a_tree() {
 	QSettings settings(QStringLiteral("snurra"), QStringLiteral("snurra"));
 	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("library/view")); });

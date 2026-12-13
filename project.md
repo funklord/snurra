@@ -2545,6 +2545,18 @@ crates fold into "more" too, a submenu there: on the Fold3's cover
 screen, 317 wide, the search was "Sear..." between Auto DJ, Crates and
 more (2026-12-12; 132 px there now,
 `the_dj_player_loads_two_decks_and_crosses_them`; 46 without).
+**A finger scrolls the list, 2026-12-13** (the holder, on the Fold3:
+"snurra can't play most songs"): a swipe on the list began a drag,
+which Qt cannot do on Android ("startDragAndDrop() failed" in its
+log), so the list never moved, and of some 15,000 tunes only the first
+screen's could be reached -- every format the phone holds played on the
+emulator, and the app could read the phone's files. For a finger the
+list scrolls (`QScroller`, LeftMouseButtonGesture as the other trees
+have it) and no row is dragged; a tune goes on a deck by its "load" or
+a double tap, and the status says that, in the deck view "double-tap
+to load onto a deck" rather than "double-click to play, drag out to
+place". Tested in `a_fingers_library_scrolls_rather_than_drags` (with
+no scroller the list stays at the top).
 
 **The browser's columns, every one dragged (the same day: "the columns
 to be resizable, there are bugs now"):** Name was Qt's Stretch, which

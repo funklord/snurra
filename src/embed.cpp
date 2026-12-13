@@ -2865,6 +2865,9 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 	}
 	snurra_menu_on_hold(d->left_side);
 	snurra_menu_on_hold(d->right_side);
+	/* Here a double click loads the deck free, as a DJ's library does: so
+	 * the status says (the holder, 2026-12-13, on a phone: "can't play"). */
+	d->browser->set_double_click_loads(true);
 	connect(d->browser, &snurra_library::play_requested, this, [this](const QString &path) {
 		snurra_media media;
 		media.path = path;

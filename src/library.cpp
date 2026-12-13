@@ -13,6 +13,7 @@
 #include <QDir>
 #include <QDirIterator>
 #include <QDrag>
+#include <QScroller>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFileSystemModel>
@@ -553,6 +554,7 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 	 * 2026-12-08). */
 	m_view->viewport()->installEventFilter(this);
 	m_status = new QLabel(this);
+	m_status->setObjectName(QStringLiteral("snurra-library-status"));
 	/* Owing no width: a long folder's line otherwise set the window's least
 	 * width, wider than a phone (seen 2026-11-13). Clipped rather than
 	 * wrapped, its whole text in the tooltip: a wrapped label is laid out
@@ -1398,7 +1400,12 @@ void snurra_library::say() {
 	} else if (m_model->rowCount() == 0) {
 		set_status(tr("No music in %1 -- choose another folder, or drop files on a snurra.").arg(where));
 	} else {
-		set_status(tr("%1 of %2 in %3 -- double-click to play, drag out to place").arg(m_filter->rowCount())
+		/* For a finger there is no dragging out (set_touch). */
+		const QString word = m_touch ? (m_double_click_loads ? tr("%1 of %2 in %3 -- double-tap to load onto a deck") : tr("%1 of %2 in %3 -- double-tap to play"))
+		                             : (m_double_click_loads ? tr("%1 of %2 in %3 -- double-click to load onto a deck, or drag onto one")
+		                                                     : tr("%1 of %2 in %3 -- double-click to play, drag out to place"));
+		set_status(word
+		                          .arg(m_filter->rowCount())
 		                          .arg(m_model->rowCount())
 		                          .arg(where));
 	}
@@ -1459,6 +1466,11 @@ void snurra_library_folders::show_folder(const QString &folder) {
 	scrollTo(at, QAbstractItemView::PositionAtCenter);
 }
 
+void snurra_library::set_double_click_loads(bool loads) {
+	m_double_click_loads = loads;
+	say();
+}
+
 void snurra_library::set_touch(bool touch) {
 	/* The chosen row's text said too, and from the highlight itself: the
 	 * palette Qt makes on Android pairs a dark highlight with dark text
@@ -1471,8 +1483,22 @@ void snurra_library::set_touch(bool touch) {
 	                            : QString());
 	for (QPushButton *one : findChildren<QPushButton *>()) one->setMinimumHeight(touch ? snurra_tile::TOUCH * 5 / 6 : 0);
 	m_search->setMinimumHeight(touch ? snurra_tile::TOUCH * 5 / 6 : 0);
+	/*
+	 * For a finger the list scrolls under it, and a row is not dragged:
+	 * a swipe started a drag, which Qt cannot do on Android
+	 * ("startDragAndDrop() failed", the Fold3's log, 2026-12-13), so the
+	 * list never moved and of some 15,000 tunes only the first screen's
+	 * could be reached. A tune goes on a deck by its "load", or by a
+	 * double tap. LeftMouseButtonGesture, as the other trees use: it
+	 * cancels the press under a scroll, at the price of holding each
+	 * press back a moment.
+	 */
+	m_view->setDragEnabled(!touch);
+	if (touch) QScroller::grabGesture(m_view->viewport(), QScroller::LeftMouseButtonGesture);
+	else QScroller::ungrabGesture(m_view->viewport());
 	m_touch = touch;
 	fold_buttons();
+	say();
 }
 
 /* As with them folded: counted, they kept a window from being made narrow
