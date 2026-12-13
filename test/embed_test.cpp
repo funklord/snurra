@@ -9581,6 +9581,11 @@ void embed_test::slip_plays_on_from_where_the_track_got_to() {
 	QVERIFY(file.open(QIODevice::WriteOnly));
 	file.write(make_wav_of(48000 * 60, [](int) { return 1000; }));
 	file.close();
+	/* Its grid kept before it is loaded, so the analysis hands back this
+	 * one: a grid set after a 1.5 s wait was undone, under
+	 * AddressSanitizer every time, by the analysis finishing later with
+	 * no beat, and the loops were then a jump's length, not two beats. */
+	snurra_cache_beats(file.fileName(), -1, snurra_beat_grid{ 12000, 0, 10, 48000 });
 	snurra_dj dj;
 	snurra_media media;
 	media.path = file.fileName();
@@ -9589,9 +9594,9 @@ void embed_test::slip_plays_on_from_where_the_track_got_to() {
 	snurra_tile *deck = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChild<snurra_tile *>();
 	QVERIFY(deck);
 	QTRY_VERIFY_WITH_TIMEOUT(deck->deck()->length() > 0, 3000);
+	QTRY_COMPARE_WITH_TIMEOUT(deck->beats().period, 12000.0, 10000);
 	deck->set_playing(true);
-	QTest::qWait(1500);   /* its own analysis done: no beat, which would undo ours */
-	deck->set_beats(snurra_beat_grid{ 12000, 0, 10, 48000 });
+	QTest::qWait(300);
 	/* Where an unbroken count from now says it is, in ms off. */
 	const qint64 start_us = snurra_clock_us();
 	const int64_t start = deck->deck()->position_at(start_us);
@@ -9642,8 +9647,8 @@ void embed_test::slip_plays_on_from_where_the_track_got_to() {
 	QTest::qWait(1200);
 	deck->set_loop(false);
 	QTest::qWait(400);
-	QVERIFY(deck->frame_now() < loop_end + 48000 / 2);
-	QVERIFY(off_ms() < -400);
+	QVERIFY2(deck->frame_now() < loop_end + 48000 / 2, qPrintable(QStringLiteral("no slip: at %1, the loop ended at %2").arg(deck->frame_now()).arg(loop_end)));
+	QVERIFY2(off_ms() < -400, qPrintable(QStringLiteral("no slip: %1 ms off, at %2, the loop ended at %3").arg(off_ms()).arg(deck->frame_now()).arg(loop_end)));
 }
 
 /*

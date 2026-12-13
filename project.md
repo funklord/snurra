@@ -3772,7 +3772,15 @@ before, deletes it only once nobody keeps it. Tested in
 `a_deck_outlives_the_tile_that_reads_it`; under ASan the whole suite is
 clean (run as `make tests-build TEST_BUILD_DIR=<scratch> QMAKE="qmake6
 CONFIG+=sanitizer CONFIG+=sanitize_address"`, then the binary it makes
-with SNURRA_FUZZNETD set as `make test` sets it).
+with SNURRA_FUZZNETD set as `make test` sets it). Again 2026-12-13, after
+four runs of GUI work: no report. Two tests failed under it, both of
+the test's own timing: the video drawer one frame further behind once
+(passes alone, 3 of 3), and slip's control every time -- the test set
+its grid after a 1.5 s wait, and the tune's analysis, slower under
+ASan, finished later with no beat and undid it, so the loop was a
+jump's length. Only the analysis sets a tile's grid and every hand
+edit needs one first, so no person can meet that race; the test now
+keeps its grid in the cache before loading.
 
 **A double free playing DASH in a tile, 2026-11-14, found and closed.**
 Once in a full suite, `an_hls_stream_plays_and_seeks(DASH)`'s tile aborted
