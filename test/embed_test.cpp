@@ -9278,8 +9278,26 @@ void embed_test::the_browser_previews_a_tune_in_the_headphones() {
 	QTest::qWait(800);
 	QVERIFY(heard(hz, rms));
 	QVERIFY2(rms > 0.1 && qAbs(hz - 880) < 30, qPrintable(QStringLiteral("previewed: %1 Hz at %2").arg(hz).arg(rms)));
+	/* Seen under the list: the intro flat, the tone drawn; a click in the
+	 * intro heard from there (silence), a click past it the tone again. */
+	QWidget *strip = dj.findChild<QWidget *>(QStringLiteral("snurra-preview-strip"));
+	QVERIFY(strip);
+	QTRY_VERIFY(strip->isVisible());
+	const int middle = strip->height() / 2;
+	const QColor base = strip->palette().color(QPalette::Base);
+	QTRY_VERIFY_WITH_TIMEOUT(strip->grab().toImage().pixelColor(strip->width() * 8 / 10, middle) != base, 5000);
+	QCOMPARE(strip->grab().toImage().pixelColor(strip->width() / 10, middle), base);
+	QTest::mouseClick(strip, Qt::LeftButton, {}, QPoint(strip->width() / 20, middle));
+	QTest::qWait(700);
+	QVERIFY(heard(hz, rms));
+	QVERIFY2(rms < 1e-3, qPrintable(QStringLiteral("clicked into the intro: %1").arg(rms)));
+	QTest::mouseClick(strip, Qt::LeftButton, {}, QPoint(strip->width() * 7 / 10, middle));
+	QTest::qWait(700);
+	QVERIFY(heard(hz, rms));
+	QVERIFY2(rms > 0.1 && qAbs(hz - 880) < 30, qPrintable(QStringLiteral("clicked past it: %1 Hz at %2").arg(hz).arg(rms)));
 	QVERIFY(dj.preview(path));   /* again: stopped */
 	QVERIFY(dj.previewing().isEmpty());
+	QVERIFY(!strip->isVisible());
 	QTest::qWait(600);
 	QVERIFY(heard(hz, rms));
 	QVERIFY2(rms < 1e-4, qPrintable(QStringLiteral("stopped: %1").arg(rms)));

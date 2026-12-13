@@ -854,6 +854,11 @@ void snurra_library::leave_folder() {
 	say();
 }
 
+void snurra_library::add_under_list(QWidget *widget) {
+	QBoxLayout *column = qobject_cast<QBoxLayout *>(layout());
+	if (column) column->insertWidget(column->indexOf(m_status), widget);
+}
+
 snurra_library::~snurra_library() {
 	stop_identify();
 	stop_tempos();

@@ -54,6 +54,9 @@ public:
 	/* `folder` empty: the one chosen last, else the music folder. */
 	explicit snurra_library(const QString &folder = QString(), QWidget *parent = nullptr);
 	~snurra_library() override;
+	/* A host's widget under the list, above the status line: the deck
+	 * view's preview strip. */
+	void add_under_list(QWidget *widget);
 
 	QString folder() const { return m_folder; }
 

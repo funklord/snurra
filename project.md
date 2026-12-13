@@ -3395,8 +3395,15 @@ alike.
    `[PreviewDeck1],LoadSelectedTrackAndPlay`) on the chosen tune; the
    same again, or loading it on a deck, stops it. With no listener it
    is refused: a preview is never sent to the room
-   (`the_browser_previews_a_tune_in_the_headphones`). Not yet: a point
-   picked on a small waveform, as rekordbox's is. A deck's socket is a control, `ch_N_listen`, so a controller's cue
+   (`the_browser_previews_a_tune_in_the_headphones`). **Seen**
+   (2026-12-13, rekordbox's small waveform): while a preview plays, the
+   tune's whole shape lies under the list, what has been heard drawn in
+   the highlight; a click or a finger on it is heard from there, so an
+   intro longer than a third, or the drop, is reached without a deck.
+   Tested by an intro of silence: the strip flat there and drawn at the
+   tone, a click into the intro heard as silence, one past it as the
+   880 Hz tone (with the seek taken out, the first click still hears
+   the tone, and it fails). A deck's socket is a control, `ch_N_listen`, so a controller's cue
    button learned onto it is a plug with a fixed place: pressed, the
    first listener's plug goes there, pressed again out
    (`a_controller_learned_by_holding_moves_the_deck` learns a note onto

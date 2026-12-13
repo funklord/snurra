@@ -553,6 +553,93 @@ private:
 	QTimer m_tick;
 };
 
+/* The browser's preview, seen (rekordbox's small waveform): the tune's
+ * whole shape under the list, what has been heard of it drawn in the
+ * highlight, and a click or a finger on it heard from there -- past the
+ * intro a third in does not skip, or to the drop. Shown only while a
+ * preview plays. */
+class preview_strip : public QWidget {
+public:
+	static constexpr int COLUMNS = 400;
+	explicit preview_strip(QWidget *parent) : QWidget(parent) {
+		setObjectName(QStringLiteral("snurra-preview-strip"));
+		setAccessibleName(QCoreApplication::translate("snurra_dj", "The tune previewed"));
+		setToolTip(QCoreApplication::translate("snurra_dj", "The tune in the headphones: a click hears it from there"));
+		setFixedHeight(fontMetrics().height() * 2);
+		setCursor(Qt::PointingHandCursor);
+		hide();
+		connect(&m_tick, &QTimer::timeout, this, [this] { update(); });
+	}
+	/* The preview's deck, or none: hidden. */
+	void show_for(snurra_deck *deck, const QString &path) {
+		m_reader.reset();
+		m_values.assign(COLUMNS, snurra_peak());
+		m_deck = deck;
+		if (!deck) {
+			m_tick.stop();
+			hide();
+			return;
+		}
+		QPointer<preview_strip> to(this);
+		m_reader = std::make_unique<snurra_peaks>(path, deck->rate(), COLUMNS, [to](int first, const std::vector<snurra_peak> &values) {
+			QMetaObject::invokeMethod(
+			        to, [to, first, values] {
+				        if (to) to->take(first, values);
+			        },
+			        Qt::QueuedConnection);
+		});
+		m_tick.start(50);
+		show();
+	}
+
+protected:
+	void paintEvent(QPaintEvent *) override {
+		QPainter painter(this);
+		painter.fillRect(rect(), palette().color(QPalette::Base));
+		const double at = played();
+		const QColor heard = palette().color(QPalette::Highlight), ahead = palette().color(QPalette::Mid);
+		const int w = std::max(1, width()), middle = height() / 2;
+		for (int x = 0; x < w; ++x) {
+			const snurra_peak &peak = m_values[size_t(std::min(COLUMNS - 1, x * COLUMNS / w))];
+			const int half = int(std::min(1.0f, peak.all) * float(middle));
+			if (half <= 0) continue;
+			painter.setPen(double(x) / w < at ? heard : ahead);
+			painter.drawLine(x, middle - half, x, middle + half);
+		}
+		if (at >= 0) {
+			painter.setPen(QPen(palette().color(QPalette::Text), 2));
+			const int x = int(at * w);
+			painter.drawLine(x, 0, x, height());
+		}
+	}
+	void mousePressEvent(QMouseEvent *event) override { hear_from(event); }
+	void mouseMoveEvent(QMouseEvent *event) override {
+		if (event->buttons() & Qt::LeftButton) hear_from(event);
+	}
+
+private:
+	void take(int first, const std::vector<snurra_peak> &values) {
+		for (size_t i = 0; i < values.size() && first + int(i) < COLUMNS; ++i) m_values[size_t(first) + i] = values[i];
+		update();
+	}
+	/* Where the preview stands, 0 to 1; -1 before its length is known. */
+	double played() const {
+		if (!m_deck || m_deck->length() <= 0) return -1;
+		return std::clamp(double(m_deck->position_at(snurra_clock_us())) / double(m_deck->length()), 0.0, 1.0);
+	}
+	void hear_from(QMouseEvent *event) {
+		if (!m_deck || m_deck->length() <= 0 || event->button() == Qt::RightButton) return;
+		const double at = std::clamp(event->position().x() / std::max(1, width()), 0.0, 1.0);
+		m_deck->seek(int64_t(at * double(m_deck->length())));
+		update();
+	}
+
+	snurra_deck *m_deck = nullptr;
+	std::vector<snurra_peak> m_values = std::vector<snurra_peak>(COLUMNS);
+	std::unique_ptr<snurra_peaks> m_reader;
+	QTimer m_tick;
+};
+
 class snurra_dj_private {
 public:
 	snurra_dj *q = nullptr;
@@ -677,6 +764,7 @@ public:
 	snurra_deck *preview = nullptr;
 	snurra_engine *preview_engine = nullptr;
 	QString previewing;
+	preview_strip *preview_seen = nullptr;
 	void stop_preview();
 	int chosen_listener = 0;     /* the one a "listen here" moves */
 	QTimer *follow = nullptr;
@@ -2718,6 +2806,8 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 	/* Let go over nothing, a tune is not a new player here: the decks are. */
 	d->browser->on_dropped_nowhere = nullptr;
 	d->slot_widgets.insert(QStringLiteral("browser"), d->browser);
+	d->preview_seen = new preview_strip(d->browser);
+	d->browser->add_under_list(d->preview_seen);
 	d->slot_widgets.insert(QStringLiteral("folders"), new snurra_library_folders(d->browser, this));
 	/* Effects over the whole mix, as an RMX-1000 between the mixer and
 	 * the amplifier (engine.h): a slot of the view. Its release effects
@@ -4245,6 +4335,7 @@ void snurra_dj_private::stop_preview() {
 	preview = nullptr;
 	preview_engine = nullptr;
 	previewing.clear();
+	if (preview_seen) preview_seen->show_for(nullptr, QString());
 }
 
 bool snurra_dj::preview(const QString &path) {
@@ -4271,6 +4362,7 @@ bool snurra_dj::preview(const QString &path) {
 	d->preview_engine = engine;
 	d->previewing = path;
 	if (matched) d->preview->set_trim(snurra_loudness_gain(grid, SNURRA_LOUDNESS_REFERENCE));
+	if (d->preview_seen) d->preview_seen->show_for(d->preview, path);
 	/* A third in once its length is known: asked every 20 ms, a second at
 	 * most, then from where it is. */
 	QPointer<snurra_dj> self(this);
