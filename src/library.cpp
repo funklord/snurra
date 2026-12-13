@@ -1561,7 +1561,7 @@ void snurra_library::set_touch(bool touch) {
 	                            : QString());
 	for (QPushButton *one : findChildren<QPushButton *>()) one->setMinimumHeight(touch ? snurra_tile::TOUCH * 5 / 6 : 0);
 	m_search->setMinimumHeight(touch ? snurra_tile::TOUCH * 5 / 6 : 0);
-	m_up->setMinimumSize(touch ? QSize(snurra_tile::TOUCH, snurra_tile::TOUCH * 5 / 6) : QSize());
+	m_up->setMinimumSize(touch ? QSize(snurra_tile::TOUCH, snurra_tile::TOUCH * 5 / 6) : QSize(0, 0));
 	/*
 	 * For a finger the list scrolls under it, and a row is not dragged:
 	 * a swipe started a drag, which Qt cannot do on Android
