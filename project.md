@@ -3657,10 +3657,18 @@ the chords' roots; heard from the mix alone (before the stems were
 passed on), 0 of 8, all F#. A stem file played as its mix reads its
 track as 0 once open, which the follower treats as the mix (checked once
 with the stem file loaded itself: 8 of 8).
+**A bar's first beat, the same day:** "one" on the panel (a controller's
+`bass_one`) takes the beat heard now as a bar's first -- the nearest beat
+to the press -- where the grid's beat 0 is not one, as a DJ program's
+"set downbeat"; kept until the deck followed plays another file. Tested
+in `one_moves_the_bars_to_the_beat_pressed`: the follower told the deck
+is at beat 5.4 of a file whose chords change every four grid beats, a
+bar one chord throughout; pressed, its bar 1 is F, F, F, then C; with
+the shift ignored by the reader, it stays F and fails.
 **Not yet:** a slot for the panel in the layouts (it has a window only);
 the follower on a player's window, whose mix has no one file to read
-ahead; a downbeat of its own where a grid's beat 0 is not a bar's first;
-heard by the holder -- nothing here has been listened to by a person.
+ahead; the downbeat found by ear rather than pressed; heard by the
+holder -- nothing here has been listened to by a person.
 
 ## 4. State
 

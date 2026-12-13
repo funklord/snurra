@@ -11,7 +11,8 @@ class QToolButton;
 class snurra_knob;
 
 /*
- * The bass follower's panel (project.md sec 3g): on and off, and a knob
+ * The bass follower's panel (project.md sec 3g): on and off, "one" (this
+ * beat a bar's first), and a knob
  * for each of its parameters -- the line's (what it is to do) above, the
  * sound's below -- each named above it and in its tooltip by what it
  * does at either end. A knob's double-click puts it back. What is turned
@@ -44,6 +45,7 @@ private:
 	void changed();
 	std::function<snurra_bass_follower *()> m_follower;
 	QToolButton *m_on = nullptr;
+	QToolButton *m_one = nullptr;
 	QList<knob_t> m_knobs;
 };
 

@@ -9,6 +9,9 @@
 #include <set>
 
 #include "snurra/bass_follower.h"
+#include "snurra/beats.h"
+#include "snurra/clock.h"
+#include "test_bytes.h"
 
 namespace {
 constexpr int RATE = 48000;
@@ -83,6 +86,7 @@ private slots:
 	void space_leaves_room_for_the_tracks_own_bass();
 	void length_held_past_ninety_percent_ties_and_glides();
 	void the_voice_sounds_the_note_and_lets_it_go();
+	void one_moves_the_bars_to_the_beat_pressed();
 };
 
 /*
@@ -363,6 +367,57 @@ void bass_test::the_voice_sounds_the_note_and_lets_it_go() {
 	for (size_t i = after.size() - 200; i < after.size(); ++i) tail = std::max(tail, std::abs(after[i]));
 	QVERIFY2(tail < 1e-3f, qPrintable(QString::number(tail)));
 	QVERIFY(!voice.sounding());
+}
+
+/*
+ * The live follower on a file of chords changing on the grid's beats 0,
+ * 4, 8, ... -- the bars as the grid has them. Told the deck is at beat
+ * 5.4 and "one" pressed there: its bars start a beat later, so a bar's
+ * last beat is the next chord's first, and its notes there that chord's
+ * root. Before, a bar is one chord throughout.
+ */
+void bass_test::one_moves_the_bars_to_the_beat_pressed() {
+	QTemporaryDir dir;
+	const QString path = dir.filePath(QStringLiteral("chords.wav"));
+	const int roots[4] = { 57, 53, 60, 55 };
+	const bool minor[4] = { true, false, false, false };
+	{
+		QFile file(path);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav_of(RATE * 40, [&](int i) {
+			const int c = (i / (4 * BEAT)) % 4;
+			double v = 0;
+			for (int n : { roots[c], roots[c] + (minor[c] ? 3 : 4), roots[c] + 7 }) v += std::sin(2 * M_PI * hz(n) * i / RATE);
+			return int(3000 * v);
+		}));
+	}
+	snurra_bass_follower follower;
+	snurra_bass_params asked;
+	asked.follow = 1;
+	asked.density = 1;
+	asked.motion = 0;
+	follower.set_params(asked);
+	snurra_bass_follower::lead_t lead;
+	lead.source = path;
+	lead.grid = snurra_beat_grid{ double(BEAT), 0, 10, RATE };
+	lead.at_us = snurra_clock_us();
+	lead.frame = int64_t(5.4 * BEAT);
+	lead.rate = RATE;
+	/* All but stopped, so the beat it is at stays 5.4 while it is asked. */
+	lead.tempo = 0.001;
+	lead.playing = true;
+	follower.follow(lead);
+	follower.set_on(true);
+	QTRY_COMPARE_WITH_TIMEOUT(follower.bar_now(), int64_t(1), 3000);
+	snurra_bass_bar notes;
+	QTRY_VERIFY_WITH_TIMEOUT(follower.notes_of(1, notes), 3000);
+	for (int s = 0; s < 16; ++s) QCOMPARE(notes[size_t(s)].pitch % 12, roots[1] % 12);
+	follower.set_one();
+	QTRY_COMPARE(follower.one(), 1);
+	/* Bar 1 is now beats 5 to 8: F, F, F, then C. */
+	QTRY_VERIFY_WITH_TIMEOUT(follower.notes_of(1, notes) && notes[15].pitch % 12 == roots[2] % 12, 3000);
+	for (int s = 0; s < 12; ++s) QCOMPARE(notes[size_t(s)].pitch % 12, roots[1] % 12);
+	for (int s = 12; s < 16; ++s) QCOMPARE(notes[size_t(s)].pitch % 12, roots[2] % 12);
 }
 
 int run_bass_tests(int argc, char **argv) {

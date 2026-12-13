@@ -1,6 +1,7 @@
 #include "snurra/bass_panel.h"
 
 #include <QGridLayout>
+#include <QHBoxLayout>
 #include <QLabel>
 #include <QSettings>
 #include <QToolButton>
@@ -95,7 +96,20 @@ snurra_bass_panel::snurra_bass_panel(std::function<snurra_bass_follower *()> fol
 	m_on->setAccessibleName(tr("Bass follower on"));
 	m_on->setToolTip(tr("A bass line played under the deck heard most, in its tempo and its chords"));
 	snurra_show_on(m_on);
-	column->addWidget(m_on);
+	/* The beat heard now as a bar's first, where the grid's is not. */
+	m_one = new QToolButton(this);
+	m_one->setObjectName(QStringLiteral("snurra-bass-one"));
+	m_one->setText(tr("one"));
+	m_one->setAccessibleName(tr("This beat is a bar's first"));
+	m_one->setToolTip(tr("Pressed on a bar's first beat: the bass's bars and phrases start there"));
+	connect(m_one, &QToolButton::clicked, this, [this] {
+		if (snurra_bass_follower *follower = m_follower ? m_follower() : nullptr) follower->set_one();
+	});
+	QHBoxLayout *top = new QHBoxLayout;
+	top->addWidget(m_on);
+	top->addWidget(m_one);
+	top->addStretch(1);
+	column->addLayout(top);
 	const snurra_bass_params made;
 	QSettings kept = settings();
 	QGridLayout *grid = new QGridLayout;
@@ -159,6 +173,7 @@ void snurra_bass_panel::changed() {
 QList<QPair<QString, QWidget *>> snurra_bass_panel::controls() const {
 	QList<QPair<QString, QWidget *>> all;
 	all.append({ QStringLiteral("bass_on"), m_on });
+	all.append({ QStringLiteral("bass_one"), m_one });
 	for (const knob_t &one : m_knobs) all.append({ QStringLiteral("bass_%1").arg(QLatin1String(one.name)), one.knob });
 	return all;
 }
@@ -166,6 +181,10 @@ QList<QPair<QString, QWidget *>> snurra_bass_panel::controls() const {
 bool snurra_bass_panel::take(const QString &control, double at, int step, bool relative, bool off) {
 	if (control == QLatin1String("bass_on")) {
 		if (!off) m_on->toggle();
+		return true;
+	}
+	if (control == QLatin1String("bass_one")) {
+		if (!off) m_one->click();
 		return true;
 	}
 	for (const knob_t &one : m_knobs) {

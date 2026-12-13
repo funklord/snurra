@@ -210,6 +210,12 @@ public:
 	 * sound's at once. */
 	void set_params(const snurra_bass_params &asked);
 	snurra_bass_params params() const;
+	/* The beat heard now taken as a bar's first, where the grid's beat 0
+	 * is not one (a DJ's "set downbeat"); kept until the deck followed
+	 * plays another file. one() is how many beats the bars start after
+	 * the grid's, 0 to 3. */
+	void set_one();
+	int one() const { return m_one.load(std::memory_order_relaxed); }
 	/* The bar playing now and its notes, for a view and for a test; -1
 	 * none. */
 	int64_t bar_now() const { return m_bar_now.load(std::memory_order_relaxed); }
@@ -238,6 +244,7 @@ private:
 	std::unique_ptr<snurra_source> m_harmony;   /* the "other" stem, if any */
 	QString m_harmony_of;
 	std::map<int64_t, snurra_bass_beat> m_heard;
+	int m_heard_one = 0;
 	snurra_bass_composer m_composer;
 	int64_t m_composed_to = INT64_MIN;
 	uint64_t m_composed_version = 0;
@@ -252,6 +259,7 @@ private:
 	std::atomic<double> m_clock_beat{ 0 };
 	std::atomic<double> m_clock_rate{ 0 };   /* beats a microsecond; 0 stopped */
 	std::atomic<int> m_semitones{ 0 };
+	std::atomic<int> m_one{ 0 };
 	std::atomic<bool> m_on{ false };
 	std::atomic<int64_t> m_bar_now{ -1 };
 	/* The sound, read by the callback at once. */

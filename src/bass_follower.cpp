@@ -397,6 +397,20 @@ snurra_bass_params snurra_bass_follower::params() const {
 	return m_params;
 }
 
+void snurra_bass_follower::set_one() {
+	const double per_us = m_clock_rate.load(std::memory_order_relaxed);
+	if (per_us <= 0) return;
+	const double beat = m_clock_beat.load(std::memory_order_relaxed) + double(snurra_clock_us() - m_clock_us.load(std::memory_order_relaxed)) * per_us;
+	/* The beat heard, counted from the grid's own 0. */
+	const int64_t heard = int64_t(std::floor(beat + 0.5)) + m_one.load(std::memory_order_relaxed);
+	m_one.store(int(((heard % 4) + 4) % 4), std::memory_order_relaxed);
+	{
+		std::lock_guard<std::mutex> hold(m_lock);
+		++m_params_version;
+	}
+	m_wake.notify_all();
+}
+
 void snurra_bass_follower::publish(int64_t bar, const snurra_bass_bar &notes) {
 	const size_t slot = slot_of(bar);
 	m_slot_bar[slot].store(WRITING, std::memory_order_relaxed);
@@ -443,7 +457,9 @@ void snurra_bass_follower::work() {
 		}
 		/* The grid in the deck's frames. */
 		const double scale = grid.rate > 0 ? double(grid.rate) / double(lead.rate) : 1.0;
-		const double period = grid.period / scale, first = grid.first / scale;
+		const int one = m_one.load(std::memory_order_relaxed);
+		/* Bars from the beat taken as the first, `one` after the grid's. */
+		const double period = grid.period / scale, first = grid.first / scale + one * period;
 		const double beat_at = (double(lead.frame) - first) / period;
 		const double per_us = double(lead.rate) * lead.tempo / 1e6 / period;
 		m_clock_version.fetch_add(1, std::memory_order_relaxed);
@@ -465,6 +481,14 @@ void snurra_bass_follower::work() {
 			m_reader_rate = lead.rate;
 			m_heard.clear();
 			m_composed_to = INT64_MIN;
+			/* Another file: its own bars, from the next pass. */
+			if (m_one.exchange(0) != 0) continue;
+		}
+		/* The beats heard are counted from the first: a new one, heard
+		 * again. */
+		if (one != m_heard_one) {
+			m_heard_one = one;
+			m_heard.clear();
 		}
 		if (!m_reader) continue;
 		/* The chords from the stem without drums, bass or voice. */
