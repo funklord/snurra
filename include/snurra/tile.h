@@ -305,6 +305,8 @@ public:
 	/* The key as heard (beats.h's numbering), -1 for none: its shift,
 	 * and without key lock the tempo's. */
 	int key_heard() const;
+	/* How far that is from the file's, in semitones. */
+	int key_shift() const;
 	/* Its key shift set so its key is the leader's on the Camelot wheel --
 	 * the same number, so relative major and minor count as one -- the
 	 * smallest way there. False where either has no key. */
@@ -631,7 +633,6 @@ private:
 	void show_loop();
 	QString loop_seconds(int64_t frames) const;
 	void show_beat();
-	int key_shift() const;
 	QToolButton *m_key_lock = nullptr;
 	QToolButton *m_sync = nullptr;
 	QToolButton *m_cue = nullptr;

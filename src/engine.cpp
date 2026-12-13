@@ -50,9 +50,18 @@ snurra_engine::snurra_engine(const QString &output, QObject *parent) : QObject(p
 snurra_engine::~snurra_engine() {
 	if (m_output) m_output->stop();
 	m_recording.reset();
+	for (std::atomic<snurra_generator *> &slot : m_generators) slot.store(nullptr);
 	for (std::atomic<snurra_deck *> &slot : m_slots) delete slot.exchange(nullptr);
 	for (snurra_deck *deck : m_unplaced) delete deck;
 	for (const buried_t &buried : m_graveyard) delete buried.deck;
+}
+
+snurra_generator *snurra_engine::add_generator(std::unique_ptr<snurra_generator> made) {
+	if (!made || int(m_generators_owned.size()) >= GENERATORS) return nullptr;
+	snurra_generator *one = made.get();
+	m_generators[m_generators_owned.size()].store(one, std::memory_order_release);
+	m_generators_owned.push_back(std::move(made));
+	return one;
 }
 
 int snurra_engine::rate() const {
@@ -122,6 +131,9 @@ snurra_fx_settings snurra_engine::master_effect() const {
 void snurra_engine::render(float *out, int frames, int64_t present_us) {
 	for (std::atomic<snurra_deck *> &slot : m_slots)
 		if (snurra_deck *deck = slot.load(std::memory_order_acquire)) deck->render_add(out, frames, present_us);
+	const int made_at = m_output ? m_output->rate() : 48000;
+	for (std::atomic<snurra_generator *> &slot : m_generators)
+		if (snurra_generator *one = slot.load(std::memory_order_acquire)) one->render_add(out, frames, made_at, present_us);
 	/* The master's effects, over the whole mix, on its beat. */
 	const double seconds = m_master_beat_seconds.load(std::memory_order_relaxed);
 	const int rate = m_output ? m_output->rate() : 48000;

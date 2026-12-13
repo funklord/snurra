@@ -3582,8 +3582,31 @@ riff kept through a chord change and changed with no memory, tension's
 strays and approach notes, space clearing the track's bass, length's ties
 and glides, the voice's pitch, glide and release. With the follower deaf
 to `follow` and push-back removed, three fail.
-**Next:** step 2, the engine playing it beside the decks, following the
-leading deck; step 3, its panel and controls on the decks.
+**Step 2, the same day: heard under a deck.** The engine takes
+*generators* (`snurra_generator`, engine.h): sounds it makes rather than
+reads, added by the callback after the decks and before the master's
+effects, so they are recorded and limited with the mix; kept until the
+engine goes, quietened by their own means, so the callback never holds
+one that is gone. The follower is one: `snurra_dj::bass_follower()`,
+on the shared engine. It follows the deck heard most that has beats (as
+the phase meters do), told twenty times a second where that deck is
+heard, its tempo and how far it is pitched. A thread of its own reads the
+deck's file a bar ahead of the playhead -- the whole of the bar coming,
+before it is heard -- hears it beat by beat and composes it; the
+callback plays the bars' sixteenths on the deck's beat, from four bars
+held lock-free (a word a sixteenth, the bar's number written last). The
+notes follow the deck's pitch: a deck moved two semitones moves the line
+two. A bar is read as four beats from the grid's beat 0, so a grid whose
+first beat is not a bar's first puts the line's bars off by beats -- the
+chords still followed, the riff's downbeat elsewhere. Parameters reach
+the bar now and the next, composed again; the sound's at once.
+Tested in `the_bass_follower_plays_the_chords_roots_under_a_deck`: a tune
+of Am, F, C, G, a bar each, nothing below 196 Hz; through the main
+output, 23 of 24 half beats with a bass in them have it on the root of
+the chord heard with them (the one off where A rings into F); with
+`follow` forced to 0, 10 of 24, and it fails. Off, the low end is quiet
+within a beat.
+**Next:** step 3, its panel and controls on the decks.
 
 ## 4. State
 

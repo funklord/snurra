@@ -71,6 +71,7 @@
 #include "snurra/deck_head.h"
 #include "snurra/mixer.h"
 #include "snurra/controls.h"
+#include "snurra/bass_follower.h"
 #include "snurra/beats.h"
 #include "snurra/midi.h"
 #include "snurra/tile_state.h"
@@ -192,6 +193,7 @@ private slots:
 	void the_browser_marks_what_mixes_with_the_deck_heard();
 	void a_track_loaded_twice_is_an_instant_double();
 	void the_browser_previews_a_tune_in_the_headphones();
+	void the_bass_follower_plays_the_chords_roots_under_a_deck();
 	void a_phase_meter_shows_a_deck_against_the_one_heard();
 	void the_master_shapes_all_that_goes_out();
 	void the_master_section_opens_and_closes();
@@ -9231,6 +9233,129 @@ void embed_test::a_track_loaded_twice_is_an_instant_double() {
  * starts the chosen tune; loading it on a deck stops it. Without
  * headphones it is refused, never sent to the room.
  */
+/*
+ * The bass follower under a deck (project.md sec 3g): a tune of chords
+ * alone -- Am, F, C, G, a bar each at 120 BPM, nothing below 196 Hz --
+ * its grid known. The follower on, four notes a bar on the beats, roots
+ * only: in the main output, past its first bars, every half beat with a
+ * bass in it has that bass on the root of the chord heard with it. Turned
+ * off, the low end goes quiet.
+ */
+void embed_test::the_bass_follower_plays_the_chords_roots_under_a_deck() {
+	QTemporaryDir dir, captures;
+	qputenv("SNURRA_OUTPUT", "capture:" + captures.path().toLocal8Bit());
+	auto quiet = qScopeGuard([] { qputenv("SNURRA_OUTPUT", "null"); });
+	const QString path = dir.filePath(QStringLiteral("chords.wav"));
+	const int chords[4][3] = { { 57, 60, 64 }, { 53, 57, 60 }, { 60, 64, 67 }, { 55, 59, 62 } };
+	{
+		QFile file(path);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav_of(48000 * 32, [&chords](int i) {
+			const int *chord = chords[(i / 96000) % 4];
+			double v = 0;
+			for (int n = 0; n < 3; ++n) v += std::sin(2 * M_PI * 440 * std::pow(2.0, (chord[n] - 69) / 12.0) * i / 48000.0);
+			return int(3000 * v);
+		}));
+	}
+	snurra_beat_grid grid{ 24000, 0, 10, 48000 };
+	grid.key = 9 + 12;
+	snurra_cache_beats(path, -1, grid);
+	snurra_dj dj;
+	dj.show();
+	snurra_media media;
+	media.path = path;
+	QVERIFY(dj.load(0, media));
+	snurra_tile *deck = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChild<snurra_tile *>();
+	QVERIFY(deck);
+	QTRY_VERIFY_WITH_TIMEOUT(deck->deck()->length() > 0 && deck->beats().valid(), 10000);
+	snurra_bass_follower *bass = dj.bass_follower();
+	QVERIFY(bass);
+	snurra_bass_params asked;
+	asked.follow = 1;
+	asked.density = 0.2f;
+	asked.push = 0;
+	asked.motion = 0;
+	asked.length = 0.8f;
+	asked.sub = 0;
+	asked.level = 1;
+	bass->set_params(asked);
+	bass->set_on(true);
+	deck->set_playing(true);
+	QTRY_VERIFY_WITH_TIMEOUT(bass->bar_now() >= 5, 16000);
+	QTest::qWait(500);
+	/* The main output so far, its left channel. */
+	auto captured = [&captures] {
+		QFile file(QDir(captures.path()).filePath(QStringLiteral("%1.capture").arg(QCoreApplication::applicationPid())));
+		std::vector<float> left;
+		if (!file.open(QIODevice::ReadOnly)) return left;
+		const QByteArray all = file.readAll();
+		for (qsizetype at = 0; at + 12 <= all.size();) {
+			int32_t frames = 0;
+			std::memcpy(&frames, all.constData() + at + 8, 4);
+			const qsizetype size = 12 + qsizetype(frames) * 8;
+			if (at + size > all.size()) break;
+			const float *samples = reinterpret_cast<const float *>(all.constData() + at + 12);
+			for (int i = 0; i < frames; ++i) left.push_back(samples[2 * i]);
+			at += size;
+		}
+		return left;
+	};
+	auto power_at = [](const std::vector<float> &x, size_t from, size_t n, double hz) {
+		const double c = 2 * std::cos(2 * M_PI * hz / 48000);
+		double s1 = 0, s2 = 0;
+		for (size_t i = from; i < from + n; ++i) {
+			const double v = x[i] + c * s1 - s2;
+			s2 = s1;
+			s1 = v;
+		}
+		return s1 * s1 + s2 * s2 - c * s1 * s2;
+	};
+	const std::vector<float> heard = captured();
+	const size_t window = 12000;   /* half a beat */
+	QVERIFY2(heard.size() > 4 * 96000, qPrintable(QString::number(heard.size())));
+	int windows = 0, agreed = 0;
+	QStringList said;
+	/* The last three bars heard, a half beat at a time. */
+	for (size_t from = heard.size() - 3 * 96000; from + window <= heard.size(); from += window) {
+		/* The bass: the strongest of the notes E1 to B2, if any is there. */
+		int bass_note = -1;
+		double most = 0;
+		for (int note = 28; note <= 47; ++note) {
+			const double p = power_at(heard, from, window, 440 * std::pow(2.0, (note - 69) / 12.0));
+			if (p > most) {
+				most = p;
+				bass_note = note;
+			}
+		}
+		/* The chord: which of the four's roots, by their notes' power. */
+		int chord = -1;
+		double best = 0;
+		for (int c = 0; c < 4; ++c) {
+			double p = 0;
+			for (int n = 0; n < 3; ++n) p += power_at(heard, from, window, 440 * std::pow(2.0, (chords[c][n] - 69) / 12.0));
+			if (p > best) {
+				best = p;
+				chord = c;
+			}
+		}
+		if (most < 1e3) continue;   /* no bass in this half beat */
+		++windows;
+		const bool agree = bass_note % 12 == chords[chord][0] % 12;
+		agreed += agree;
+		said << QStringLiteral("%1/%2").arg(bass_note % 12).arg(chords[chord][0] % 12);
+	}
+	qInfo("bass under the chords: %d of %d half beats on the root (%s)", agreed, windows, qPrintable(said.join(QLatin1Char(' '))));
+	QVERIFY2(windows >= 8, qPrintable(said.join(QLatin1Char(' '))));
+	QVERIFY2(agreed >= windows * 8 / 10, qPrintable(said.join(QLatin1Char(' '))));
+	/* Off: the low end quiet within a beat. */
+	bass->set_on(false);
+	QTest::qWait(700);
+	const std::vector<float> after = captured();
+	double low = 0;
+	for (int note = 28; note <= 47; ++note) low = std::max(low, power_at(after, after.size() - window, window, 440 * std::pow(2.0, (note - 69) / 12.0)));
+	QVERIFY2(low < 1e3, qPrintable(QString::number(low)));
+}
+
 void embed_test::the_browser_previews_a_tune_in_the_headphones() {
 	QTemporaryDir dir;
 	QTemporaryDir captures;

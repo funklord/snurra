@@ -276,6 +276,10 @@ public:
 	 * room. previewing() is the tune, or empty. */
 	bool preview(const QString &path);
 	QString previewing() const;
+	/* The bass follower (bass_follower.h, project.md sec 3g): a line played
+	 * under the deck heard most, in its tempo and harmony, on the shared
+	 * engine; made at the first asking, off until turned on. */
+	class snurra_bass_follower *bass_follower();
 	/* The library's "Separate into stems" (sec 3e): each through Demucs
 	 * in turn, kept, and a deck playing one given its stems when it is
 	 * done. */

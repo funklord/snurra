@@ -8,6 +8,7 @@
 #include <atomic>
 #include <cstdint>
 #include <memory>
+#include <vector>
 
 #include "snurra/deck.h"
 
@@ -59,6 +60,21 @@ class snurra_fx;
 class snurra_recording;
 struct snurra_fx_settings;
 
+/*
+ * A sound the engine makes rather than reads -- a generator, as the bass
+ * follower (bass_follower.h): added into the mix by the callback after the
+ * decks and before the master's effects, so it is heard, recorded and
+ * limited as they are.
+ */
+class snurra_generator {
+public:
+	virtual ~snurra_generator() = default;
+	/* Added into `out`, stereo, interleaved; its first frame heard at
+	 * `present_us` on the shared clock. On the callback: it must neither
+	 * lock nor allocate. */
+	virtual void render_add(float *out, int frames, int rate, int64_t present_us) = 0;
+};
+
 class snurra_engine : public QObject {
 	Q_OBJECT
 
@@ -92,6 +108,20 @@ public:
 	void set_master_beat(int64_t at_us, double seconds) {
 		m_master_beat_at.store(at_us, std::memory_order_relaxed);
 		m_master_beat_seconds.store(seconds, std::memory_order_relaxed);
+	}
+
+	/* ---- generators (any thread but the callback) ----
+	 * Kept until the engine goes: one is quietened by its own means, never
+	 * taken out, so the callback cannot be holding one that is gone. Up to
+	 * GENERATORS; null when that many are there. */
+	static constexpr int GENERATORS = 4;
+	snurra_generator *add_generator(std::unique_ptr<snurra_generator> made);
+	/* The first added that is a `T`, or null. */
+	template <typename T>
+	T *generator() const {
+		for (const std::unique_ptr<snurra_generator> &one : m_generators_owned)
+			if (T *it = dynamic_cast<T *>(one.get())) return it;
+		return nullptr;
 	}
 
 	/* ---- the master (project.md sec 3f, e; any thread) ----
@@ -151,6 +181,8 @@ private:
 	std::atomic<float> m_master_reduction{ 1.0f };
 	snurra_master_stage m_master_stage;   /* the callback's */
 	std::unique_ptr<snurra_fx> m_master_fx_owned[3];
+	std::vector<std::unique_ptr<snurra_generator>> m_generators_owned;
+	std::array<std::atomic<snurra_generator *>, GENERATORS> m_generators{};
 	std::atomic<snurra_fx *> m_master_fx[3] = {};
 	std::atomic<int64_t> m_master_beat_at{ 0 };
 	std::atomic<double> m_master_beat_seconds{ 0 };

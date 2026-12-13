@@ -49,6 +49,7 @@
 #include <cmath>
 #include <random>
 
+#include "snurra/bass_follower.h"
 #include "snurra/beats.h"
 #include "snurra/clock.h"
 #include "snurra/record_button.h"
@@ -765,6 +766,10 @@ public:
 	snurra_engine *preview_engine = nullptr;
 	QString previewing;
 	preview_strip *preview_seen = nullptr;
+	/* The bass follower and what tells it where the leading deck is. */
+	snurra_bass_follower *bass = nullptr;
+	QTimer *bass_timer = nullptr;
+	void tell_bass();
 	void stop_preview();
 	int chosen_listener = 0;     /* the one a "listen here" moves */
 	QTimer *follow = nullptr;
@@ -3221,6 +3226,12 @@ void snurra_dj::choose_layout(const QString &which) {
 }
 
 snurra_dj::~snurra_dj() {
+	/* The follower stays with the shared engine; with these decks gone it
+	 * has nothing to follow. */
+	if (d->bass) {
+		d->bass->set_on(false);
+		d->bass->follow(snurra_bass_follower::lead_t());
+	}
 	if (d->list_stop) d->list_stop->store(true);
 	/* The lanes' readers, joined while the lanes are still here: each hands
 	 * its pieces to them from a thread of its own, and went on doing so as
@@ -3527,6 +3538,32 @@ void snurra_sample_deck(snurra_tile *tile, snurra_fx::hit_t hit, int beats) {
 		}
 	});
 	wait->start();
+}
+
+/* The deck heard most that has beats leads the follower, as it leads the
+ * phase meters (mark_matches); told where it is twenty times a second, so
+ * a tempo moved is followed within a beat's fraction. */
+void snurra_dj_private::tell_bass() {
+	if (!bass) return;
+	snurra_bass_follower::lead_t lead;
+	float loudest = 0;
+	for (dj_deck *deck : decks) {
+		snurra_tile *tile = deck->tile;
+		if (!tile || !tile->playing() || tile->deck()->heard_gain() <= loudest || !tile->beats().valid()) continue;
+		if (!tile->state().player.empty()) continue;   /* a player's mix has no one file to read ahead */
+		loudest = tile->deck()->heard_gain();
+		snurra_deck *sound = tile->deck();
+		lead.source = tile->state().sound_source();
+		lead.audio_track = tile->state().audio_track;
+		lead.grid = tile->beats();
+		lead.at_us = snurra_clock_us();
+		lead.frame = sound->position_at(lead.at_us);
+		lead.rate = sound->rate();
+		lead.tempo = double(sound->tempo());
+		lead.playing = true;
+		lead.semitones = tile->key_shift();
+	}
+	bass->follow(lead);
 }
 
 void snurra_dj_private::mark_matches() {
@@ -4336,6 +4373,20 @@ void snurra_dj_private::stop_preview() {
 	preview_engine = nullptr;
 	previewing.clear();
 	if (preview_seen) preview_seen->show_for(nullptr, QString());
+}
+
+snurra_bass_follower *snurra_dj::bass_follower() {
+	if (d->bass) return d->bass;
+	if (!d->engine) d->engine = shared_engine();
+	d->bass = d->engine->generator<snurra_bass_follower>();
+	if (!d->bass) d->bass = static_cast<snurra_bass_follower *>(d->engine->add_generator(std::make_unique<snurra_bass_follower>()));
+	if (!d->bass) return nullptr;
+	d->bass_timer = new QTimer(this);
+	d->bass_timer->setInterval(50);
+	connect(d->bass_timer, &QTimer::timeout, this, [this] { d->tell_bass(); });
+	d->bass_timer->start();
+	d->tell_bass();
+	return d->bass;
 }
 
 bool snurra_dj::preview(const QString &path) {
