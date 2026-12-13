@@ -2144,7 +2144,11 @@ void video_test::a_crate_lists_the_tunes_put_in_it() {
 		file.write(QByteArray(64, '\0'));
 		paths << file.fileName();
 	}
-	auto forget = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("library/folder")); });
+	auto forget = qScopeGuard([] {
+		QSettings kept(QStringLiteral("snurra"), QStringLiteral("snurra"));
+		kept.remove(QStringLiteral("library/folder"));
+		kept.remove(QStringLiteral("library/before_crate"));
+	});
 	snurra_library library(dir.path());
 	QTRY_COMPARE_WITH_TIMEOUT(library.shown().size(), 3, 5000);
 	QVERIFY(library.crate().isEmpty());
@@ -2171,6 +2175,13 @@ void video_test::a_crate_lists_the_tunes_put_in_it() {
 	snurra_library again;
 	QCOMPARE(again.crate(), QStringLiteral("Friday"));
 	QTRY_COMPARE_WITH_TIMEOUT(again.shown().size(), 2, 5000);
+	/* And knows the folder it was opened from: started in the crate, it
+	 * had no way back (2026-12-13). */
+	again.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&again));
+	QVERIFY(again.go_back());
+	QCOMPARE(QDir(again.folder()), QDir(dir.path()));
+	again.hide();
 	/* Not a name for a file elsewhere. */
 	QVERIFY(!library.add_to_crate(QStringLiteral("../escape"), { paths[1] }));
 	QVERIFY(!library.add_to_crate(QStringLiteral(".hidden"), { paths[1] }));

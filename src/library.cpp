@@ -70,6 +70,9 @@ const QString FOLDER_KEY = QStringLiteral("library/folder");
 /* How the tunes are shown (snurra_library::view_t), once one is chosen:
  * "list", "folders" or "tree". */
 const QString VIEW_KEY = QStringLiteral("library/view");
+/* The folder a crate kept as the last shown was opened from, so the next
+ * start in it has its way back (snurra_library::go_back). */
+const QString BEFORE_CRATE_KEY = QStringLiteral("library/before_crate");
 /* The columns' widths, once one is dragged (QHeaderView's own state). */
 const QString COLUMNS_KEY = QStringLiteral("library/columns");
 
@@ -857,8 +860,21 @@ void snurra_library::set_folder(const QString &folder, bool remember) {
 		m_opened.clear();
 	}
 	m_folder = QDir(folder).absolutePath();
-	if (QFileInfo(m_folder).isDir()) m_last_folder = m_folder;
-	if (remember) QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).setValue(FOLDER_KEY, m_folder);
+	if (QFileInfo(m_folder).isDir()) {
+		m_last_folder = m_folder;
+	} else if (m_last_folder.isEmpty()) {
+		/* Started in a crate: the folder it was opened from, else the
+		 * music folder -- without one the crate had no way back, its
+		 * menu no "Back to" and Up greyed (seen 2026-12-13). */
+		const QString before = QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(BEFORE_CRATE_KEY).toString();
+		const QString music = QStandardPaths::writableLocation(QStandardPaths::MusicLocation);
+		m_last_folder = QFileInfo(before).isDir() ? before : QFileInfo(music).isDir() ? music : QDir::homePath();
+	}
+	if (remember) {
+		QSettings kept(QStringLiteral("snurra"), QStringLiteral("snurra"));
+		kept.setValue(FOLDER_KEY, m_folder);
+		if (!QFileInfo(m_folder).isDir()) kept.setValue(BEFORE_CRATE_KEY, m_last_folder);
+	}
 	m_model->removeRows(0, m_model->rowCount());
 	m_items.clear();
 	for (const std::vector<snurra_library_entry> &entries : std::as_const(m_entries)) add_entries(entries);

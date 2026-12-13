@@ -2546,7 +2546,10 @@ Mixxx, Traktor or any player reads them too. Right-click tunes, "Add to
 crate" with each crate and "New crate..."; the "Crates" button beside
 "Folder..." shows one in place of the folder, its Folder column each
 tune's own, and "Back to" the folder. In a crate, "Take out of" it. The
-crate shown is remembered as a folder is. Written whole through a file
+crate shown is remembered as a folder is, and the folder it was opened
+from with it (`library/before_crate`), so a start in the crate has its
+way back -- without it the menu had no "Back to" and Up was greyed
+(2026-12-13). Written whole through a file
 renamed over it; a tune already in it is not added twice; a name with
 a slash, or starting with a dot, is refused, so nothing is written
 outside the folder (`a_crate_lists_the_tunes_put_in_it`). Rejected: a
