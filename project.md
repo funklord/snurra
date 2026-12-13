@@ -2560,6 +2560,14 @@ a double tap, and the status says that, in the deck view "double-tap
 to load onto a deck" rather than "double-click to play, drag out to
 place". Tested in `a_fingers_library_scrolls_rather_than_drags` (with
 no scroller the list stays at the top).
+**Onto the deck named, the same day:** the browser's right-click on one
+tune offers "Load on deck A", "Load on deck B" (as Mixxx's and
+Traktor's libraries do), where before a double click took the free deck
+and only a drag chose -- and drags were what the holder had found
+unreliable. Not over a deck playing, as Mixxx by default ("(playing)",
+greyed): a menu is easily mis-hit mid-set; the deck's own "load" button
+still loads over it, being on the deck
+(`a_tune_is_loaded_on_the_deck_its_menu_names`).
 
 **The browser's columns, every one dragged (the same day: "the columns
 to be resizable, there are bugs now"):** Name was Qt's Stretch, which

@@ -2877,6 +2877,23 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 	d->automatic->setObjectName(QStringLiteral("snurra-auto-dj"));
 	/* A right-click on chosen tunes: after the running list's last. */
 	d->browser->on_menu = [this](QMenu &menu, const QStringList &paths) {
+		/* Onto the deck chosen (as Mixxx's and Traktor's libraries
+		 * offer): a double click takes the free one, and otherwise only a
+		 * drag chose (seen 2026-12-13). Not over one playing, as Mixxx
+		 * by default: a menu is easily mis-hit mid-set. */
+		if (paths.size() == 1)
+			for (int i = 0; i < d->decks.size(); ++i) {
+				const QString letter(QChar(QLatin1Char(char('A' + i))));
+				const bool playing = d->decks[i]->tile && d->decks[i]->tile->playing();
+				QAction *onto = menu.addAction(playing ? tr("Load on deck %1 (playing)").arg(letter) : tr("Load on deck %1").arg(letter));
+				onto->setObjectName(QStringLiteral("snurra-load-on-") + letter);
+				onto->setEnabled(!playing);
+				connect(onto, &QAction::triggered, this, [this, i, path = paths.first()] {
+					snurra_media media;
+					media.path = path;
+					load(i, media);
+				});
+			}
 		QAction *add = menu.addAction(mixing() && d->score->match ? tr("Add to Auto DJ") : tr("Auto DJ these"));
 		add->setObjectName(QStringLiteral("snurra-add-to-auto-dj"));
 		connect(add, &QAction::triggered, this, [this, paths] { add_to_mix(paths); });

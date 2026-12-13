@@ -174,6 +174,7 @@ private slots:
 	void a_list_goes_round_again_and_is_shuffled_if_asked();
 	void a_tune_playing_is_the_first_of_the_list();
 	void tunes_are_added_to_auto_djs_list_as_it_plays();
+	void a_tune_is_loaded_on_the_deck_its_menu_names();
 	void a_finger_held_on_a_label_asks_for_its_menu();
 	void a_tune_cued_is_put_in_tempo_once_its_beats_are_found();
 	void back_closes_what_is_open_and_then_is_not_taken();
@@ -4686,6 +4687,47 @@ void embed_test::tunes_are_added_to_auto_djs_list_as_it_plays() {
 	add->trigger();
 	QTRY_COMPARE_WITH_TIMEOUT(dj.mixed().size(), qsizetype(4), 5000);
 	QCOMPARE(dj.mixed().last(), paths[0]);
+}
+
+/*
+ * The browser's right-click names each deck to load the tune on: a double
+ * click took the free one, and otherwise only a drag chose (2026-12-13).
+ * Not over a deck playing.
+ */
+void embed_test::a_tune_is_loaded_on_the_deck_its_menu_names() {
+	QTemporaryDir dir;
+	const QStringList paths = tunes_for_a_list(dir, { 120, 120 });
+	snurra_dj dj;
+	dj.resize(1200, 900);
+	dj.show();
+	auto on = [&dj](const char *deck) -> snurra_tile * {
+		for (snurra_tile *one : dj.findChild<QWidget *>(QLatin1String(deck))->findChildren<snurra_tile *>())
+			if (one->isVisible()) return one;
+		return nullptr;
+	};
+	snurra_library *browser = dj.findChild<snurra_library *>();
+	QVERIFY(browser && browser->on_menu);
+	{
+		QMenu menu;
+		browser->on_menu(menu, { paths[0] });
+		QAction *onto = menu.findChild<QAction *>(QStringLiteral("snurra-load-on-B"));
+		QVERIFY(onto && onto->isEnabled());
+		QVERIFY(menu.findChild<QAction *>(QStringLiteral("snurra-load-on-A")));
+		onto->trigger();
+	}
+	QTRY_VERIFY_WITH_TIMEOUT(on("snurra-deck-b") && on("snurra-deck-b")->state().source == paths[0], 5000);
+	QVERIFY(!on("snurra-deck-a"));
+	on("snurra-deck-b")->set_playing(true);
+	QMenu menu;
+	browser->on_menu(menu, { paths[1] });
+	QAction *over = menu.findChild<QAction *>(QStringLiteral("snurra-load-on-B"));
+	QVERIFY(over);
+	QVERIFY2(!over->isEnabled(), "a playing deck was offered to load over");
+	QVERIFY(menu.findChild<QAction *>(QStringLiteral("snurra-load-on-A"))->isEnabled());
+	/* Several chosen: no one deck to put them on. */
+	QMenu several;
+	browser->on_menu(several, paths);
+	QVERIFY(!several.findChild<QAction *>(QStringLiteral("snurra-load-on-A")));
 }
 
 /*
