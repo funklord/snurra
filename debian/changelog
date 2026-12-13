@@ -1,3 +1,14 @@
+snurra (0.11-007) unstable; urgency=medium
+
+  * Up and Back leave a crate for the folder it came from, also after a
+    restart; Android's storage is called "Phone" above the list.
+  * Identify asks for the AcoustID key once and keeps it; Find tempos
+    says what it is doing and what it found; a toggle that is on is
+    drawn in the highlight colour; FFmpeg's chatter kept off the
+    terminal.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Sun, 13 Dec 2026 18:05:12 +0100
+
 snurra (0.11-006) unstable; urgency=medium
 
   * The library's menu -- played, crates, Auto DJ, a deck to load on --

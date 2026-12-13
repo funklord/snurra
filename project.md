@@ -2021,7 +2021,7 @@ out it steps 0.197 against 0.027, and fails)
 (`the_filter_sweeps_low_or_high_and_leaves_the_middle_exact`); the
 strip's knob and a controller's turning deck A's, the strip following
 (`a_filter_is_turned_on_the_strip_or_a_controller`; without the
-control, it fails). Not yet: a filter in a player's own panel. **The mixer owes its height now** (2026-12-07): it
+control, it fails). A player's own panel has one too (0bb721b, beside its EQ). **The mixer owes its height now** (2026-12-07): it
 reported a minimum of nothing, to owe no width beside the decks and
 hide on a phone upright, so the deck view could be made 500 px tall
 with the strip's knobs drawn over their labels; it owes its height
@@ -3581,8 +3581,8 @@ the library says what it plays itself.
   once, the one left cut there. Its button's menu has
   "Shuffled" and "Round again at the end", the list put on the player's
   end again as its last tune comes in, so it crosses into it
-  (`a_list_goes_round_again_and_is_shuffled_if_asked`). Not yet: adding
-  to the list while it plays.
+  (`a_list_goes_round_again_and_is_shuffled_if_asked`). Tunes added to
+  the list while it plays join it (f9feaa3).
   (`a_list_plays_and_mixes_itself`,
   `a_tune_playing_is_the_first_of_the_list`.)
   **Added to as it plays** (2026-12-11, the handoff's next candidate):
@@ -4439,8 +4439,8 @@ controls; each tile very compact but resizeable).
   Seen on the API 36 emulator against the released kit's FFmpeg 9.0, the
   first time snurra played against 9.0: both prompts, the two tunes put
   in Download listed, loaded by double-tap onto A and B, A heard through
-  AAudio. Not yet on the holder's phone: the install failed with no
-  reason given and the phone left USB (a Fold3, Android 15). **The cue** (every tile, so a window's too): a CDJ's and
+  AAudio. On the holder's Fold3 (Android 15) by wireless adb since
+  0.11-005; the first try, over USB, failed with no reason given. **The cue** (every tile, so a window's too): a CDJ's and
   Traktor's -- paused, the cue button sets it where the track stands;
   playing, it goes back there and stops; marked on the waveform by a
   triangle from the top, kept by a handover (`cue_us`). A deck's level
