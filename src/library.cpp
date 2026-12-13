@@ -580,6 +580,9 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 	                          "names shown and kept, no file renamed"));
 	top->addWidget(m_identify);
 	m_network = new QNetworkAccessManager(this);
+	/* A server that takes the request and never answers would hold it
+	 * for ever: no request from this manager goes without a bound. */
+	m_network->setTransferTimeout(20000);
 	connect(m_identify, &QPushButton::clicked, this, [this] { identify(chosen()); });
 	/* These three behind one where there is no room for them
 	 * (fold_buttons). */
