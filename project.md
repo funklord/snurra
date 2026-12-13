@@ -3780,7 +3780,13 @@ its grid after a 1.5 s wait, and the tune's analysis, slower under
 ASan, finished later with no beat and undid it, so the loop was a
 jump's length. Only the analysis sets a tile's grid and every hand
 edit needs one first, so no person can meet that race; the test now
-keeps its grid in the cache before loading.
+keeps its grid in the cache before loading. ThreadSanitizer over the whole
+suite the same day: 1,663 reports, none with snurra's own code at the
+top of either access -- Qt's queued calls handing a captured vector
+between threads, FFmpeg, libdbus's own lock order -- and three failures
+of timing under its slowdown, one of them the beat loop's grid undone
+as slip's was; the three tests that waited out the analysis that way
+now keep their grids in the cache too.
 
 **A double free playing DASH in a tile, 2026-11-14, found and closed.**
 Once in a full suite, `an_hls_stream_plays_and_seeks(DASH)`'s tile aborted

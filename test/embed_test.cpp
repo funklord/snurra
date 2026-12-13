@@ -8597,6 +8597,9 @@ void embed_test::a_beat_loop_plays_its_bars_again_seamlessly() {
 	QVERIFY(file.open(QIODevice::WriteOnly));
 	file.write(make_wav_of(48000 * 40, [](int) { return 1000; }));
 	file.close();
+	/* Its grid kept before it is loaded, so the analysis hands back this one
+	 * (a grid set after waiting it out was undone when it finished later). */
+	snurra_cache_beats(file.fileName(), -1, snurra_beat_grid{ 12000, 0, 10, 48000 });
 	snurra_dj dj;
 	snurra_media media;
 	media.path = file.fileName();
@@ -8605,9 +8608,9 @@ void embed_test::a_beat_loop_plays_its_bars_again_seamlessly() {
 	snurra_tile *deck = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChild<snurra_tile *>();
 	QVERIFY(deck);
 	QTRY_VERIFY_WITH_TIMEOUT(deck->deck()->length() > 0, 3000);
+	QTRY_COMPARE_WITH_TIMEOUT(deck->beats().period, 12000.0, 10000);
 	deck->set_playing(true);
-	QTest::qWait(1500);   /* its own analysis done: no beat, which would undo ours */
-	deck->set_beats(snurra_beat_grid{ 12000, 0, 10, 48000 });
+	QTest::qWait(1500);
 	const int rate = deck->deck()->rate();
 	const qint64 in_us = snurra_clock_us();
 	const int64_t in = deck->deck()->position_at(in_us);
@@ -8775,6 +8778,9 @@ void embed_test::a_drum_pad_samples_the_last_beat_a_deck_played() {
 	QVERIFY(file.open(QIODevice::WriteOnly));
 	file.write(make_wav_of(48000 * 30, [](int i) { return ((i % 24000) / 2400) * 3000; }));
 	file.close();
+	/* Its grid kept before it is loaded, so the analysis hands back this one
+	 * (a grid set after waiting it out was undone when it finished later). */
+	snurra_cache_beats(file.fileName(), -1, snurra_beat_grid{ 24000, 0, 10, 48000 });
 	snurra_dj dj;
 	dj.resize(1400, 900);
 	dj.show();
@@ -8785,10 +8791,9 @@ void embed_test::a_drum_pad_samples_the_last_beat_a_deck_played() {
 	snurra_tile *tile = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChild<snurra_tile *>();
 	QVERIFY(tile);
 	QTRY_VERIFY_WITH_TIMEOUT(tile->deck()->length() > 0, 3000);
+	QTRY_COMPARE_WITH_TIMEOUT(tile->beats().period, 24000.0, 10000);
 	tile->set_playing(true);
-	QTest::qWait(1500);   /* its own analysis done */
-	tile->set_beats(snurra_beat_grid{ 24000, 0, 10, 48000 });
-	QTest::qWait(500);
+	QTest::qWait(2000);
 	snurra_fx_panel *panel = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChild<snurra_fx_panel *>();
 	QVERIFY(panel && panel->sample);
 	snurra_drum_sounds &all = snurra_drum_sounds::all();
@@ -9480,6 +9485,9 @@ void embed_test::a_loops_length_knob_turns_it_down_to_a_32nd_as_it_plays() {
 	QVERIFY(file.open(QIODevice::WriteOnly));
 	file.write(make_wav_of(48000 * 40, [](int) { return 1000; }));
 	file.close();
+	/* Its grid kept before it is loaded, so the analysis hands back this one
+	 * (a grid set after waiting it out was undone when it finished later). */
+	snurra_cache_beats(file.fileName(), -1, snurra_beat_grid{ 24000, 0, 10, 48000 });
 	snurra_dj dj;
 	snurra_media media;
 	media.path = file.fileName();
@@ -9490,9 +9498,9 @@ void embed_test::a_loops_length_knob_turns_it_down_to_a_32nd_as_it_plays() {
 	snurra_tile *deck = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChild<snurra_tile *>();
 	QVERIFY(controller && deck);
 	QTRY_VERIFY_WITH_TIMEOUT(deck->deck()->length() > 0, 3000);
+	QTRY_COMPARE_WITH_TIMEOUT(deck->beats().period, 24000.0, 10000);
 	deck->set_playing(true);
-	QTest::qWait(1500);   /* its own analysis done */
-	deck->set_beats(snurra_beat_grid{ 24000, 0, 10, 48000 });
+	QTest::qWait(1500);
 	qint64 at = snurra_clock_us();
 	auto send = [&](snurra_midi_event::kind_t kind, int number, int value) {
 		snurra_midi_event made;
