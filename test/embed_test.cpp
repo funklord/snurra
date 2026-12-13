@@ -7773,7 +7773,9 @@ void embed_test::the_dj_player_loads_two_decks_and_crosses_them() {
 	 * window's title, where the desktop's fonts ask some 50 more than
 	 * here: it asked 678 here, 726 there, the list then at three rows
 	 * and the waveforms 48 a deck. */
-	QVERIFY2(dj.minimumSizeHint().height() <= 655, qPrintable(QString::number(dj.minimumSizeHint().height())));
+	/* Once laid out at this width: just widened from 412, the decks'
+	 * taller wrapping there can still be what the layout holds. */
+	QTRY_VERIFY2_WITH_TIMEOUT(dj.minimumSizeHint().height() <= 655, qPrintable(QString::number(dj.minimumSizeHint().height())), 3000);
 	QVERIFY(!columns->isSectionHidden(4));
 	/* Auto DJ after the views' three, not between them. */
 	{
