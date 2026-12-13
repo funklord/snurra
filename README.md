@@ -26,7 +26,13 @@ layouts are plain `.ui` files in `layout/`, each part of the view an
 empty widget named after it. Each deck and the master has a DJ mixer's
 effects and a remix unit's scenes, rolls, releases and drum pads, on all
 of the sound or its lows, mids or highs alone. Auto DJ plays the
-listed tunes by itself, mixing each into the next. One button records all it sends out as you
+listed tunes by itself, mixing each into the next. A bass follower plays
+a bass line under the deck you hear most, in its tempo and its chords --
+read from the track's own stems where it has them -- set by what the
+line should do rather than by notes: how closely it follows the chords,
+how busy it is, whether it sits with the kick or between, how far it
+moves and strays, how much of a phrase it keeps, whether it answers the
+track's bass or plays over it. One button records all it sends out as you
 play it; a set laid out as a train is rendered to a file faster than it
 plays.
 

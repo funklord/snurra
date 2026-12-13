@@ -1,3 +1,18 @@
+snurra (0.12) unstable; urgency=medium
+
+  * A bass follower on the decks: a bass line played under the deck heard
+    most, in its tempo and chords -- read a bar ahead from the file, and
+    from the "other" stem where the track has stems -- set by what the
+    line should do: follow, busy, push, motion, tension, memory, phrase,
+    space, length, and its sound; "one" for a bar's first beat; each
+    knob a controller's to learn.
+  * The decks' buttons fold into "more" where the row has no room.
+  * The browser's preview shows the tune's waveform, and a click there is
+    heard from that point.
+  * The engine takes generators: sounds it makes, mixed with the decks.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Mon, 14 Dec 2026 00:24:46 +0100
+
 snurra (0.11-007) unstable; urgency=medium
 
   * Up and Back leave a crate for the folder it came from, also after a
