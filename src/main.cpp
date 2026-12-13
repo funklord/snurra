@@ -44,7 +44,7 @@
 #include "snurra/midi.h"
 #include "snurra/node.h"
 #include "snurra/source.h"
-#include "qtkit/theme.h"
+#include "qtkit/qtkit_theme.h"
 #include "snurra/tile.h"
 #include "snurra/wire.h"
 

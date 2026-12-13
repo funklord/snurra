@@ -474,11 +474,12 @@ $(MK_BUILD_DIR)/fzn/%.o: $(FUZZNET_DIR)/%.c | $(FUZZNET_PROBE)
 	$(CC) -std=c11 -Os -ffunction-sections -fdata-sections -MMD -MP -I$(FUZZNET_DIR) -c $< -o $@
 -include $(MK_FZN_OBJS:.o=.d)
 
-# And qtkit, the submodule at qtkit/, as its qtkit.pri names it:
-# its sources and the three headers moc reads, with the portal (Qt DBus is
-# in SNURRA_PKGS).
-MK_QTKIT_SRCS := $(addprefix $(QTKIT_DIR)/,src/theme.cpp src/flow_layout.cpp)
-MK_QTKIT_HDRS := $(addprefix $(QTKIT_DIR)/,include/qtkit/theme.h include/qtkit/flow_layout.h src/portal_listener.h)
+# And qtkit, the submodule at qtkit/, as its qtkit.pri names it (every
+# file qtkit_* since its 03bf906): its sources and the headers moc reads,
+# with the portal (Qt DBus is in SNURRA_PKGS). icons.cpp was missing here
+# since b0c44cc, which theme.cpp calls.
+MK_QTKIT_SRCS := $(addprefix $(QTKIT_DIR)/src/,qtkit_desktop_notifier.cpp qtkit_flow_layout.cpp qtkit_icons.cpp qtkit_theme.cpp)
+MK_QTKIT_HDRS := $(addprefix $(QTKIT_DIR)/,include/qtkit/qtkit_desktop_notifier.h include/qtkit/qtkit_flow_layout.h include/qtkit/qtkit_theme.h src/qtkit_portal_listener.h)
 MK_QTKIT_MOCS := $(patsubst %.h,$(MK_BUILD_DIR)/qtkit/moc_%.cpp,$(notdir $(MK_QTKIT_HDRS)))
 $(MK_QTKIT_SRCS) $(MK_QTKIT_HDRS): | $(QTKIT_PROBE)
 $(MK_BUILD_DIR)/qtkit/moc_%.cpp: $(QTKIT_DIR)/include/qtkit/%.h

@@ -565,9 +565,12 @@ nothing more. Not tested: the rows' title and artist (a WAV has no tags).
   own copy did. **A submodule at `qtkit/`**, at the tree's root as
   every vendored sibling is (harmonization.md, the holder 2026-11-23;
   first at `vendor/qtkit`, as qtkit's instructions then said, and before
-  qtkit went public a byte-for-byte copy there), pinned at b0c44cc since
-  2026-12-12 (e6325af before it, the same `qtkit.pri`, `include/` and `src/`
-  as ed18c25) -- fetched by the Makefile
+  qtkit went public a byte-for-byte copy there), pinned at c56e232 since
+  2026-12-13 -- every file `qtkit_*` from its 03bf906, so a source of our
+  own cannot build over one of its; `main.cpp` includes
+  `qtkit/qtkit_theme.h` and `snurra.mk`'s build lists the new names, and
+  `qtkit_icons.cpp`, missing there since b0c44cc (b0c44cc on 2026-12-12,
+  e6325af before) -- fetched by the Makefile
   as fuzznet is -- when absent, the pinned commit only, a build that
   cannot fetch it stopping with the reason -- included by `snurra.pro`
   after `snurra.pri` (which links Qt DBus) and named in the Makefile's
