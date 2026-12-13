@@ -3606,7 +3606,26 @@ output, 23 of 24 half beats with a bass in them have it on the root of
 the chord heard with them (the one off where A rings into F); with
 `follow` forced to 0, 10 of 24, and it fails. Off, the low end is quiet
 within a beat.
-**Next:** step 3, its panel and controls on the decks.
+**Step 3, the same day: its panel.** A BASS button on the decks'
+row opens it in a window of its own, as the touch pad's: a switch, the
+line's eight knobs above and the sound's six below, each named on its
+face and saying in its tooltip what it does at either end; a double-click
+puts one back. Each is a controller's to learn (`bass_on`, `bass_follow`,
+`bass_density` and so on, held with Alt or in learn mode, as the master's
+knobs are). **What is kept is a choice:** a knob turned is kept as
+`bass/NAME`, and one put back at its default keeps nothing, so a default
+changed later reaches whoever never chose -- the switch itself is not
+kept, so the decks never start with a bass playing. Tested in
+`the_bass_followers_panel_and_controller_set_it` (the button showing it,
+the switch turning the follower on with the knobs' parameters, a
+controller's CC at 95 setting `busy` to 75 and the follower hearing it,
+the note learned as `bass_on` turning it off, the knob back with the next
+decks and nothing kept at its default; with the decks not passing `bass_`
+controls on, it fails at 40).
+**Not yet:** a slot for the panel in the layouts (it has a window only);
+the follower on a player's window, whose mix has no one file to read
+ahead; a downbeat of its own where a grid's beat 0 is not a bar's first;
+heard by the holder -- nothing here has been listened to by a person.
 
 ## 4. State
 

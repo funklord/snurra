@@ -50,6 +50,7 @@
 #include <random>
 
 #include "snurra/bass_follower.h"
+#include "snurra/bass_panel.h"
 #include "snurra/beats.h"
 #include "snurra/clock.h"
 #include "snurra/record_button.h"
@@ -769,6 +770,9 @@ public:
 	/* The bass follower and what tells it where the leading deck is. */
 	snurra_bass_follower *bass = nullptr;
 	QTimer *bass_timer = nullptr;
+	snurra_bass_panel *bass_panel = nullptr;
+	QDialog *bass_window = nullptr;
+	QToolButton *bass_button = nullptr;
 	void tell_bass();
 	void stop_preview();
 	int chosen_listener = 0;     /* the one a "listen here" moves */
@@ -835,6 +839,9 @@ public:
 	void bend(int deck, int way);
 	/* The master's knobs, once there are any: learned as a strip's are. */
 	void name_master() {
+		/* And the bass follower's, wherever its window is. */
+		if (bass_panel)
+			for (const QPair<QString, QWidget *> &one : bass_panel->controls()) control_widget(one.second, one.first);
 		if (!mixer || !mixer->master().box) return;
 		control_widget(mixer->master().level, QStringLiteral("master_level"));
 		control_widget(mixer->master().low, QStringLiteral("master_eq_low"));
@@ -2910,6 +2917,24 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 		d->buttons->addWidget(d->pad_button);
 		connect(d->pad_button, &QToolButton::toggled, this, [this](bool on) { d->show_pad(on); });
 		connect(d->pad_window, &QDialog::finished, this, [this] { d->pad_button->setChecked(false); });
+		/* The bass follower (bass_follower.h): its panel in a window of its
+		 * own, by its button. */
+		d->bass_window = new QDialog(this, Qt::Tool);
+		d->bass_window->setObjectName(QStringLiteral("snurra-bass-window"));
+		d->bass_window->setWindowTitle(tr("Bass follower"));
+		d->bass_panel = new snurra_bass_panel([this] { return bass_follower(); }, d->bass_window);
+		(new QVBoxLayout(d->bass_window))->addWidget(d->bass_panel);
+		d->bass_button = new QToolButton(this);
+		d->bass_button->setObjectName(QStringLiteral("snurra-bass-toggle"));
+		d->bass_button->setText(tr("BASS"));
+		d->bass_button->setAccessibleName(tr("Bass follower window"));
+		d->bass_button->setToolTip(tr("A bass line that follows the deck heard most: its tempo, its chords, its kick"));
+		d->bass_button->setCheckable(true);
+		snurra_show_on(d->bass_button);
+		snurra_dj_private::may_narrow(d->bass_button);
+		d->buttons->addWidget(d->bass_button);
+		connect(d->bass_button, &QToolButton::toggled, d->bass_window, &QWidget::setVisible);
+		connect(d->bass_window, &QDialog::finished, this, [this] { d->bass_button->setChecked(false); });
 		/* The master's beat kept on the leading deck's, while it has any
 		 * effect: a few times a second is near enough for its phase,
 		 * which the engine carries on from the clock between. */
@@ -3714,6 +3739,11 @@ void snurra_dj_private::apply(const QString &control, snurra_control_kind kind, 
 		snurra_media media;
 		media.path = chosen.first();
 		q->load(deck, media);
+		return;
+	}
+	/* The bass follower's switch and knobs. */
+	if (control.startsWith(QLatin1String("bass_")) && bass_panel) {
+		bass_panel->take(control, at, step, relative, off);
 		return;
 	}
 	if (control == QLatin1String("master_level") || control.startsWith(QLatin1String("master_eq_"))) {

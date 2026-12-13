@@ -72,6 +72,7 @@
 #include "snurra/mixer.h"
 #include "snurra/controls.h"
 #include "snurra/bass_follower.h"
+#include "snurra/bass_panel.h"
 #include "snurra/beats.h"
 #include "snurra/midi.h"
 #include "snurra/tile_state.h"
@@ -194,6 +195,7 @@ private slots:
 	void a_track_loaded_twice_is_an_instant_double();
 	void the_browser_previews_a_tune_in_the_headphones();
 	void the_bass_follower_plays_the_chords_roots_under_a_deck();
+	void the_bass_followers_panel_and_controller_set_it();
 	void a_phase_meter_shows_a_deck_against_the_one_heard();
 	void the_master_shapes_all_that_goes_out();
 	void the_master_section_opens_and_closes();
@@ -9354,6 +9356,81 @@ void embed_test::the_bass_follower_plays_the_chords_roots_under_a_deck() {
 	double low = 0;
 	for (int note = 28; note <= 47; ++note) low = std::max(low, power_at(after, after.size() - window, window, 440 * std::pow(2.0, (note - 69) / 12.0)));
 	QVERIFY2(low < 1e3, qPrintable(QString::number(low)));
+}
+
+/*
+ * Its panel: the BASS button shows it; its switch turns the follower on
+ * with the knobs' parameters; a controller's knob learned as bass_density
+ * turns that knob, and the follower hears it; bass_on, pressed, turns it
+ * off. A knob turned is kept and comes back with the next decks; put back
+ * at its default, nothing is kept.
+ */
+void embed_test::the_bass_followers_panel_and_controller_set_it() {
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("bass"));
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("controllers"));
+	auto clean = qScopeGuard([] {
+		QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("bass"));
+		QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("controllers"));
+	});
+	{
+		snurra_bindings bindings;
+		bindings.bind(QStringLiteral("pads/ch1/cc20"), QStringLiteral("bass_density"), snurra_control_kind::absolute);
+		bindings.bind(QStringLiteral("pads/ch1/note81"), QStringLiteral("bass_on"), snurra_control_kind::button);
+		bindings.save();
+	}
+	{
+		snurra_dj dj;
+		dj.show();
+		QVERIFY(QTest::qWaitForWindowExposed(&dj));
+		QToolButton *button = dj.findChild<QToolButton *>(QStringLiteral("snurra-bass-toggle"));
+		QVERIFY(button);
+		QWidget *window = dj.findChild<QWidget *>(QStringLiteral("snurra-bass-window"));
+		QVERIFY(window && !window->isVisible());
+		button->click();
+		QTRY_VERIFY(window->isVisible());
+		snurra_bass_panel *panel = window->findChild<snurra_bass_panel *>();
+		QVERIFY(panel);
+		QToolButton *on = panel->findChild<QToolButton *>(QStringLiteral("snurra-bass-on"));
+		on->click();
+		snurra_bass_follower *bass = dj.bass_follower();
+		QVERIFY(bass && bass->on());
+		QCOMPARE(bass->params().density, snurra_bass_params().density);
+		QVERIFY(!QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).contains(QStringLiteral("bass/density")));
+		/* A controller's knob, three quarters up. */
+		QVERIFY(dj.take_controllers());
+		snurra_controller *controller = dj.findChild<snurra_controller *>();
+		QVERIFY(controller);
+		snurra_midi_event turn;
+		turn.port = QStringLiteral("pads");
+		turn.kind = snurra_midi_event::cc;
+		turn.number = 20;
+		turn.value = 95;
+		turn.at_us = snurra_clock_us();
+		controller->take(turn);
+		QDial *density = panel->findChild<QDial *>(QStringLiteral("snurra-bass-density"));
+		QVERIFY(density);
+		QTRY_COMPARE(density->value(), 75);
+		QTRY_COMPARE(bass->params().density, 0.75f);
+		QCOMPARE(QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("bass/density")).toInt(), 75);
+		/* The knob is learnable where it stands. */
+		QCOMPARE(density->property("snurra_control").toString(), QStringLiteral("bass_density"));
+		snurra_midi_event press;
+		press.port = QStringLiteral("pads");
+		press.kind = snurra_midi_event::note_on;
+		press.number = 81;
+		press.value = 127;
+		press.at_us = snurra_clock_us();
+		controller->take(press);
+		QTRY_VERIFY(!bass->on());
+	}
+	{
+		snurra_dj again;
+		QDial *density = again.findChild<QDial *>(QStringLiteral("snurra-bass-density"));
+		QVERIFY(density);
+		QCOMPARE(density->value(), 75);
+		density->setValue(int(std::lround(snurra_bass_params().density * 100)));
+		QVERIFY(!QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).contains(QStringLiteral("bass/density")));
+	}
 }
 
 void embed_test::the_browser_previews_a_tune_in_the_headphones() {
