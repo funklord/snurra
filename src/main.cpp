@@ -55,6 +55,10 @@
 #include "opened.h"
 #endif
 
+extern "C" {
+#include <libavutil/log.h>
+}
+
 namespace {
 
 int quit_pipe[2] = { -1, -1 };
@@ -229,6 +233,12 @@ int main(int argc, char *argv[]) {
 	for (int size : {16, 22, 32, 48, 64, 128}) compiled_in.addFile(QStringLiteral(":/icon/%1.png").arg(size), QSize(size, size));
 	QApplication::setWindowIcon(QIcon::fromTheme(QStringLiteral("se.vibes.snurra"), compiled_in));
 	quit_on_signals(app);
+	/* FFmpeg's errors only, as it reads files: its warnings went to the
+	 * terminal a bare `snurra FILE` was typed in, three "Could not update
+	 * timestamps for skipped samples" for an opus DJ set (2026-12-13),
+	 * saying nothing a listener can act on. The player's own; a host
+	 * linking the library keeps FFmpeg's level as it set it. */
+	av_log_set_level(AV_LOG_ERROR);
 	/* The README's picture (tool/screenshot.py, `make screenshots`): the
 	 * largest window shown, grabbed into the file $SNURRA_SCREENSHOT
 	 * names four seconds after start -- time for the waveforms to be

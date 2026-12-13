@@ -582,6 +582,18 @@ nothing more. Not tested: the rows' title and artist (a WAV has no tags).
   (`a_dark_tde_desktop_gets_a_dark_player`: a TDE session whose
   kdeglobals is dark gives a window over 60% dark, `SNURRA_THEME=light`
   one under 40%; without the call, 1%).
+- **The holder's downloaded names in a window's bar** (asked
+  2026-12-13; the holder's). The holder's files are named
+  "20261002T140010Z_Groovix_-_CLASSIC_DISCO_..._[ftQQAvj74KI].webm",
+  and a narrow window's bar keeps the title's first sixteen characters
+  or so -- exactly the download stamp, so a window reads
+  "20261002T140010Z" and nothing of what plays. An untagged file keeps
+  its name as shown (the holder, 2026-11-13, the YouTube ID above all),
+  so whether to show such a name without its leading stamp and with
+  spaces for underscores -- "Groovix - CLASSIC DISCO FUNK ...
+  [ftQQAvj74KI]", the ID kept, no file renamed -- is the holder's.
+  Best guess: yes, for display only, the same in the library and the
+  bar.
 - **One copy of each dependency, at the leaf** (the holder 2026-11-24,
   claude-guidelines' harmonization.md; snurra step 2 of 8, after
   fuzznet's 24071d77, inbox 20261124T0220Z). snurra keeps its
@@ -3988,6 +4000,11 @@ controls; each tile very compact but resizeable).
   XTEST in Xvfb (`mplayers_keys_drive_the_tile`): paused, each seek
   moves by exactly what its key says; a handler that ignores the keys
   fails it at the first.
+- **FFmpeg's errors only, 2026-12-13**: the player sets FFmpeg's log
+  level to errors, since its warnings went to the terminal a bare
+  `snurra FILE` was typed in -- three "Could not update timestamps for
+  skipped samples" for an opus DJ set -- saying nothing a listener can
+  act on. The player's own: a host linking the library keeps its level.
 - **mplayer's command line, 2026-11-13** (sec 1): one dash and a word,
   as the hands type them -- `-ss` (seconds, m:ss or h:mm:ss, a fraction
   on the last), `-fs`, `-sub a.srt,b.srt` (offered before the files
