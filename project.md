@@ -3142,7 +3142,14 @@ alike.
    refused (191 warnings in half a minute in the Fold3's log): the decks'
    BPM was never large, the pads' words never small. `snurra_scale_font`
    scales by pixels where there are no points
-   (`a_font_sized_in_pixels_is_scaled_too`).
+   (`a_font_sized_in_pixels_is_scaled_too`). **A deck's numbers whole
+   or not at all, 2026-12-13:** with the BPM large at last, the cover's
+   head had the tempo moved as ").0%" between BPM and time -- a label
+   narrowed below its text draws the part that fits, and a BPM cut so
+   would read 24.0 for 124.0. The head's BPM, key, tempo moved and time
+   now draw nothing where they do not fit whole
+   (`a_decks_numbers_are_shown_whole_or_not_at_all`, its fonts made a
+   phone's size so that one does not fit).
 4. A train unfolded onto the decks, its automation driving them, a hand
    taking over. **Built 2026-11-20** (`snurra_dj::unfold`, the deck's
    "Unfold across the decks"): a deck holding a whole player spreads it

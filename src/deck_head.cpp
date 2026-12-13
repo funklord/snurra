@@ -22,6 +22,23 @@
 
 namespace {
 /*
+ * A number shown whole or not at all: narrowed below its text a label
+ * shows the part that fits, and on a phone's deck, 155 wide, the tempo
+ * moved read ").0%" between the BPM and the time (the emulator,
+ * 2026-12-13) -- and a BPM cut so would read 24.0 for 124.0.
+ */
+class whole_label : public QLabel {
+public:
+	using QLabel::QLabel;
+
+protected:
+	void paintEvent(QPaintEvent *event) override {
+		if (fontMetrics().horizontalAdvance(text()) > contentsRect().width()) return;
+		QLabel::paintEvent(event);
+	}
+};
+
+/*
  * A phase meter, Traktor's: a line at the middle, and a bar from it as
  * far as the deck's beat is from the leader's -- a whole beat the width,
  * ahead to the right -- green within 2 % of a beat, where it is in step.
@@ -109,17 +126,17 @@ snurra_deck_head::snurra_deck_head(int deck, QWidget *parent) : QObject(parent),
 	named->addWidget(m_artist, 1, 1);
 	named->setColumnStretch(1, 1);
 
-	m_bpm = new QLabel(bpm_part);
+	m_bpm = new whole_label(bpm_part);
 	m_bpm->setFont(big);
 	m_bpm->setAccessibleName(tr("Tempo, beats a minute"));
 	m_bpm->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-	m_key = new QLabel(key_part);
+	m_key = new whole_label(key_part);
 	m_key->setAccessibleName(tr("Key as heard"));
 	m_key->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-	m_tempo = new QLabel(key_part);
+	m_tempo = new whole_label(key_part);
 	m_tempo->setAccessibleName(tr("Tempo moved"));
 	m_tempo->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-	m_left = new QLabel(time_part);
+	m_left = new whole_label(time_part);
 	QFont time = big;
 	time.setBold(false);
 	m_left->setFont(time);

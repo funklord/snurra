@@ -25,6 +25,7 @@
 #include <QSettings>
 #include <QStandardPaths>
 #include <QElapsedTimer>
+#include <QScroller>
 #include <QAbstractItemModel>
 #include <QGuiApplication>
 #include <QStyleHints>
@@ -162,6 +163,7 @@ private slots:
 	void a_player_unfolded_while_it_plays_stays_as_loud();
 	void a_mappings_mixer_and_transport_reach_the_decks();
 	void a_phones_decks_fit_and_show_a_section_at_a_time();
+	void a_decks_numbers_are_shown_whole_or_not_at_all();
 	void two_fingers_play_two_things_at_once();
 	void a_recording_is_what_was_sent_out();
 	void a_recording_survives_what_cuts_it_off();
@@ -5294,6 +5296,54 @@ void embed_test::the_decks_render_the_player_unfolded_on_them() {
  * stays; on a larger screen it is snurra's own view with nothing missing;
  * and a layout chosen is kept whatever the size.
  */
+/*
+ * On a fold's cover screen, 317 wide, a deck's head showed ").0%" for its
+ * tempo moved, cut between the BPM and the time (the emulator,
+ * 2026-12-13); a BPM cut so would read 24.0 for 124.0. Each number is
+ * drawn whole or not at all.
+ */
+void embed_test::a_decks_numbers_are_shown_whole_or_not_at_all() {
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("decks/layout"));
+	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("decks/layout")); });
+	QTemporaryDir dir;
+	const QStringList paths = tunes_for_a_list(dir, { 124, 124 });
+	snurra_dj dj;
+	/* Letters as large as a phone's, for its few pixels across. */
+	QFont large = dj.font();
+	large.setPointSizeF(large.pointSizeF() * 1.8);
+	dj.setFont(large);
+	dj.set_layout_by_screen(true);
+	dj.resize(317, 892);
+	dj.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&dj));
+	QTRY_COMPARE_WITH_TIMEOUT(dj.layout_name(), QStringLiteral("phone"), 1000);
+	for (int i = 0; i < 2; ++i) {
+		snurra_media media;
+		media.path = paths[i];
+		QVERIFY(dj.load(i, media));
+	}
+	QTest::qWait(500);
+	int cut = 0;
+	for (QLabel *label : dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChildren<QLabel *>()) {
+		const QString name = label->accessibleName();
+		if (name != QLatin1String("Tempo, beats a minute") && name != QLatin1String("Key as heard") && name != QLatin1String("Tempo moved")
+		    && name != QLatin1String("Time left"))
+			continue;
+		if (!label->isVisible() || label->text().isEmpty()) continue;
+		if (label->fontMetrics().horizontalAdvance(label->text()) <= label->contentsRect().width()) continue;
+		++cut;
+		/* Too narrow for it: nothing of it drawn, the ground plain. */
+		QImage shot(label->size(), QImage::Format_RGB32);
+		shot.fill(Qt::magenta);
+		label->render(&shot, QPoint(), QRegion(), QWidget::DrawChildren);
+		QSet<QRgb> colours;
+		for (int y = 0; y < shot.height(); ++y)
+			for (int x = 0; x < shot.width(); ++x) colours.insert(shot.pixel(x, y));
+		QVERIFY2(colours.size() == 1, qPrintable(QStringLiteral("%1 \"%2\" drawn in part, %3 wide").arg(name, label->text()).arg(label->width())));
+	}
+	QVERIFY2(cut > 0, "no number too narrow for its text: the test saw nothing");
+}
+
 void embed_test::a_phones_decks_fit_and_show_a_section_at_a_time() {
 	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("decks/layout"));
 	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("decks/layout")); });
