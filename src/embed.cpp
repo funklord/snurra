@@ -2698,10 +2698,14 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 	render->setText(tr("render"));
 	render->setAccessibleName(tr("Render the set to FLAC"));
 	render->setToolTip(tr("The player unfolded on these decks, as it plays, into one FLAC file"));
+	/* With nothing to render, said so that whoever mixes tunes by hand --
+	 * the usual case -- knows what to press instead (seen 2026-12-13: two
+	 * tunes loaded, and "no player is on the decks"). */
 	connect(render, &QToolButton::clicked, this, [this] {
 		if (!render_set())
 			QMessageBox::information(this, tr("Render the set to FLAC"),
-			                         tr("No player is on the decks: a set is rendered from a player, opened here from its window."));
+			                         tr("Nothing here to render: render plays a set laid out in a player's window, opened on "
+			                            "these decks, into one FLAC file. What is played here by hand is kept with \"record\"."));
 	});
 	d->buttons->addWidget(render);
 	/* And what they play as it is played, hands and all (recording.h). */
