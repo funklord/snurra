@@ -404,7 +404,7 @@ int snurra_fx_panel::pads_across() const {
 	const int most = m_wide ? 10 : 5;
 	if (!m_touch || width() <= 0) return most;
 	QFont words = font();
-	words.setPointSizeF(words.pointSizeF() * (m_wide ? 0.76 : 0.82));
+	snurra_scale_font(words, m_wide ? 0.76 : 0.82);
 	const QFontMetrics metrics(words);
 	int widest = 0;
 	for (QWidget *one : m_roll_row)
@@ -502,7 +502,7 @@ void snurra_fx_panel::arrange() {
 			 * smaller, or they are cut ("s...e"). */
 			if (line != m_unit_row) {
 				QFont words = font();
-				if (m_touch) words.setPointSizeF(words.pointSizeF() * (m_wide ? 0.76 : 0.82));
+				if (m_touch) snurra_scale_font(words, m_wide ? 0.76 : 0.82);
 				one->setFont(words);
 			}
 		}

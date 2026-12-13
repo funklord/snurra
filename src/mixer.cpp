@@ -154,7 +154,7 @@ void snurra_mixer::set_deck_count(int count) {
 			QLabel *text = new QLabel(label, one.box);
 			named = text;
 			QFont small = text->font();
-			small.setPointSizeF(small.pointSizeF() * 0.8);
+			snurra_scale_font(small, 0.8);
 			text->setFont(small);
 			text->setAlignment(Qt::AlignHCenter);
 			column->addWidget(text);
@@ -309,7 +309,7 @@ snurra_mixer::master_strip snurra_master_strip(QWidget *parent, snurra_engine *e
 	auto dial = [&](const QString &label, const QString &accessible, int from, int to, int home) {
 		QLabel *text = new QLabel(label, m_master.box);
 		QFont small = text->font();
-		small.setPointSizeF(small.pointSizeF() * 0.8);
+		snurra_scale_font(small, 0.8);
 		text->setFont(small);
 		text->setAlignment(Qt::AlignHCenter);
 		QBoxLayout *pair = column;

@@ -1,4 +1,5 @@
 #include "snurra/deck_head.h"
+#include "snurra/controls.h"
 
 #include "snurra/beats.h"
 #include "snurra/clock.h"
@@ -83,7 +84,7 @@ snurra_deck_head::snurra_deck_head(int deck, QWidget *parent) : QObject(parent),
 	m_letter = new QLabel(QString(QChar(QLatin1Char(char('A' + deck)))), title_part);
 	QFont big = title_part->font();
 	big.setBold(true);
-	big.setPointSizeF(big.pointSizeF() * 1.6);
+	snurra_scale_font(big, 1.6);
 	m_letter->setFont(big);
 	const QColor colour = snurra_deck_waves::colour_of(deck);
 	m_letter->setStyleSheet(QStringLiteral("color: %1;").arg(colour.name()));

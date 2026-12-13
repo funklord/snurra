@@ -1,4 +1,5 @@
 #include "snurra/deck_waves.h"
+#include "snurra/controls.h"
 #include "snurra/wave_style.h"
 
 #include <QContextMenuEvent>
@@ -321,7 +322,7 @@ void snurra_deck_waves::paint_lane(QPainter &painter, int i, const deck &where, 
 			if (right > left) painter.fillRect(QRectF(left, 0, right - left, across), band);
 		}
 		QFont small = painter.font();
-		small.setPointSizeF(small.pointSizeF() * 0.75);
+		snurra_scale_font(small, 0.75);
 		const QFontMetricsF metrics(small);
 		for (int h = 0; h < 8; ++h) {
 			if (where.hot[h] < 0) continue;

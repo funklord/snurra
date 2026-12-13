@@ -1,4 +1,5 @@
 #include "snurra/node.h"
+#include "snurra/controls.h"
 #include "snurra/wave_style.h"
 #include "snurra/fx_panel.h"
 #include "snurra/mixer.h"
@@ -168,7 +169,7 @@ public:
 	explicit snurra_ruler(QWidget *parent) : QWidget(parent) {
 		setObjectName(QStringLiteral("snurra-ruler"));
 		QFont small = font();
-		small.setPointSizeF(small.pointSizeF() * 0.8);
+		snurra_scale_font(small, 0.8);
 		setFont(small);
 		setFixedHeight(fontMetrics().height() + 4);
 		setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);

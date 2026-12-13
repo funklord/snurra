@@ -256,7 +256,7 @@ protected:
 		/* Past three, each split says where it is, where there is room. */
 		if (m_eq.bands() != 3) {
 			QFont small = font();
-			small.setPointSizeF(small.pointSizeF() * 0.8);
+			snurra_scale_font(small, 0.8);
 			painter.setFont(small);
 			double free_from = 0;
 			for (int band = 1; band < m_eq.bands(); ++band) {
@@ -623,7 +623,7 @@ protected:
 		if (!m_name.isEmpty()) {
 			QPainter painter(this);
 			QFont small = font();
-			small.setPointSizeF(small.pointSizeF() * 0.85);
+			snurra_scale_font(small, 0.85);
 			painter.setFont(small);
 			const QFontMetrics metrics(small);
 			const QString said = metrics.elidedText(m_name, Qt::ElideMiddle, std::max(0, width() - 8));
@@ -662,7 +662,7 @@ protected:
 			painter.setPen(QPen(flag, 1));
 			painter.drawLine(QPointF(x, 0), QPointF(x, height()));
 			QFont small = painter.font();
-			small.setPointSizeF(small.pointSizeF() * 0.75);
+			snurra_scale_font(small, 0.75);
 			painter.setFont(small);
 			const QString number = QString::number(i + 1);
 			const QRectF box(x, height() - QFontMetricsF(small).height(), QFontMetricsF(small).horizontalAdvance(number) + 4,

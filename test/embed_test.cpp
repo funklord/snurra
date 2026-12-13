@@ -190,6 +190,7 @@ private slots:
 	void the_master_section_opens_and_closes();
 	void the_players_master_opens_from_its_bar();
 	void a_narrow_players_bar_keeps_its_title_readable();
+	void a_font_sized_in_pixels_is_scaled_too();
 	void the_waveforms_draw_cheaply_and_zoom_out_to_the_set();
 	void a_waveforms_look_is_chosen_and_kept();
 	void the_lanes_mark_cues_and_loops_as_traktors_do();
@@ -3772,6 +3773,24 @@ void embed_test::the_waveforms_draw_cheaply_and_zoom_out_to_the_set() {
  * and "record" into "more", whose menu does what they did; wide, all are
  * on the bar and "more" is gone.
  */
+/*
+ * Android's fonts are sized in pixels, their point size -1: a word made
+ * smaller as pointSizeF() * 0.8 was refused and never changed (the
+ * Fold3's log, 2026-12-13). Scaled by pixels there, by points here.
+ */
+void embed_test::a_font_sized_in_pixels_is_scaled_too() {
+	QFont pixels;
+	pixels.setPixelSize(20);
+	snurra_scale_font(pixels, 0.8);
+	QCOMPARE(pixels.pixelSize(), 16);
+	snurra_scale_font(pixels, 1.6);
+	QCOMPARE(pixels.pixelSize(), 26);
+	QFont points;
+	points.setPointSizeF(10);
+	snurra_scale_font(points, 0.8);
+	QCOMPARE(points.pointSizeF(), 8.0);
+}
+
 void embed_test::a_narrow_players_bar_keeps_its_title_readable() {
 	snurra_node node;
 	node.set_stays_open(true);

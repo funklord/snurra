@@ -2,6 +2,7 @@
 #define SNURRA_CONTROLS_H
 
 #include <QComboBox>
+#include <QFont>
 #include <QDial>
 #include <QSlider>
 
@@ -65,6 +66,15 @@ private:
  * alone. `on` false, as Qt has it.
  */
 void snurra_take_fingers(QWidget *widget, bool on);
+
+/*
+ * `font` made `by` times as large: by its point size where it has one,
+ * else by its pixel size -- Android's fonts are sized in pixels, their
+ * point size -1, so a smaller word set as `pointSizeF() * 0.8` was -0.8,
+ * refused, and the size never changed (the Fold3's log, 2026-12-13: 191
+ * such warnings in half a minute; the decks' BPM was never large).
+ */
+void snurra_scale_font(QFont &font, double by);
 
 /*
  * `widget`'s context menu for a finger too: a press held still for 600 ms

@@ -335,6 +335,11 @@ private:
 const QString FINGERS = QStringLiteral("snurra-fingers");
 }   // namespace
 
+void snurra_scale_font(QFont &font, double by) {
+	if (font.pointSizeF() > 0) font.setPointSizeF(font.pointSizeF() * by);
+	else if (font.pixelSize() > 0) font.setPixelSize(std::max(1, int(std::lround(font.pixelSize() * by))));
+}
+
 void snurra_take_fingers(QWidget *widget, bool on) {
 	QObject *had = widget->findChild<QObject *>(FINGERS, Qt::FindDirectChildrenOnly);
 	widget->setAttribute(Qt::WA_AcceptTouchEvents, on);
