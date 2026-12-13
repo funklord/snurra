@@ -84,6 +84,11 @@ void snurra_scale_font(QFont &font, double by);
  * button, and a menu reached only by one is not on a phone at all.
  */
 void snurra_menu_on_hold(QWidget *widget);
+/* The same for a press on `widget` asking `asking`'s menu -- a list's
+ * viewport its list's, whose menu is asked at viewport places -- and
+ * taken off again with `on` false, for a list a mouse uses too: held,
+ * a press before a drag would ask. */
+void snurra_menu_on_hold(QWidget *widget, QWidget *asking, bool on);
 
 /*
  * A list to choose from. For a finger it opens as a menu, its rows as high

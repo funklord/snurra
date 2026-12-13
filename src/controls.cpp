@@ -359,7 +359,7 @@ void snurra_take_fingers(QWidget *widget, bool on) {
 namespace {
 class hold_filter : public QObject {
 public:
-	explicit hold_filter(QWidget *widget) : QObject(widget), m_widget(widget) {
+	explicit hold_filter(QWidget *widget, QWidget *asking) : QObject(widget), m_widget(asking) {
 		m_timer.setSingleShot(true);
 		m_timer.setInterval(600);
 		QObject::connect(&m_timer, &QTimer::timeout, this, [this] {
@@ -398,9 +398,21 @@ private:
 }   // namespace
 
 void snurra_menu_on_hold(QWidget *widget) {
+	snurra_menu_on_hold(widget, widget, true);
+}
+
+void snurra_menu_on_hold(QWidget *widget, QWidget *asking, bool on) {
 	static const QString HOLD = QStringLiteral("snurra-menu-on-hold");
-	if (widget->findChild<QObject *>(HOLD, Qt::FindDirectChildrenOnly)) return;
-	hold_filter *made = new hold_filter(widget);
+	QObject *had = widget->findChild<QObject *>(HOLD, Qt::FindDirectChildrenOnly);
+	if (!on) {
+		if (had) {
+			widget->removeEventFilter(had);
+			delete had;
+		}
+		return;
+	}
+	if (had) return;
+	hold_filter *made = new hold_filter(widget, asking);
 	made->setObjectName(HOLD);
 	widget->installEventFilter(made);
 }

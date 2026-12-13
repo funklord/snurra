@@ -1,6 +1,7 @@
 #include "snurra/library.h"
 #include "snurra/tile.h"
 #include "snurra/marks.h"
+#include "snurra/controls.h"
 
 #include <QAbstractItemView>
 #include <QAbstractProxyModel>
@@ -485,6 +486,9 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 		bool all_played = true;
 		for (const QString &path : paths) all_played = all_played && snurra_played_lately(snurra_played_at(path));
 		QMenu menu(this);
+		/* Rows a finger can hit, as the "more" menu's: Qt's were some
+		 * 27 dp high on the emulator. */
+		if (m_touch) menu.setStyleSheet(QStringLiteral("QMenu::item { padding: 10px 24px; }"));
 		QAction *played = menu.addAction(tr("Played"));
 		played->setObjectName(QStringLiteral("snurra-mark-played"));
 		played->setCheckable(true);
@@ -1499,6 +1503,10 @@ void snurra_library::set_touch(bool touch) {
 	m_view->setDragEnabled(!touch);
 	if (touch) QScroller::grabGesture(m_view->viewport(), QScroller::LeftMouseButtonGesture);
 	else QScroller::ungrabGesture(m_view->viewport());
+	/* And the chosen tunes' menu -- played, crates, Auto DJ, a deck to
+	 * load on -- from a finger held on them: a phone has no right
+	 * button, so none of it was on a phone (the emulator, 2026-12-13). */
+	snurra_menu_on_hold(m_view->viewport(), m_view, touch);
 	m_touch = touch;
 	fold_buttons();
 	say();

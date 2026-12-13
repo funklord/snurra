@@ -2578,7 +2578,14 @@ have it) and no row is dragged; a tune goes on a deck by its "load" or
 a double tap, and the status says that, in the deck view "double-tap
 to load onto a deck" rather than "double-click to play, drag out to
 place". Tested in `a_fingers_library_scrolls_rather_than_drags` (with
-no scroller the list stays at the top).
+no scroller the list stays at the top). The chosen tunes' menu --
+played, crates, Auto DJ, a deck to load on -- was a right-click's only,
+so on a phone none of it could be reached (seen on the emulator the
+same day: a held finger chose the row and nothing more): a finger held
+still on the list asks it now (`snurra_menu_on_hold` on the viewport,
+for the list), its rows padded as the "more" menu's, only for a finger, since for a mouse a held press is a
+drag beginning. Qt's scroller takes a press while the list glides, which
+only stops it, so the test waits for the glide to end.
 **Onto the deck named, the same day:** the browser's right-click on one
 tune offers "Load on deck A", "Load on deck B" (as Mixxx's and
 Traktor's libraries do), where before a double click took the free deck

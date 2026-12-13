@@ -1256,9 +1256,37 @@ void embed_test::a_fingers_library_scrolls_rather_than_drags() {
 	/* In the deck view a double tap loads a deck, and says so. */
 	library.set_double_click_loads(true);
 	QVERIFY2(status->text().contains(QLatin1String("double-tap to load onto a deck")), qPrintable(status->text()));
+	/* A finger held on a tune asks its menu, as a right-click does: on a
+	 * phone it was out of reach (2026-12-13). The menu is shut once seen. */
+	QStringList offered;
+	QString styled;
+	auto held = [&] {
+		offered.clear();
+		styled.clear();
+		/* Once the list has stopped gliding: a press while it glides
+		 * only stops it. */
+		QTRY_VERIFY_WITH_TIMEOUT(!QScroller::hasScroller(port) || QScroller::scroller(port)->state() == QScroller::Inactive, 5000);
+		QTimer::singleShot(900, &library, [&offered, &styled] {
+			if (QMenu *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget())) {
+				styled = menu->styleSheet();
+				for (QAction *action : menu->actions()) offered << action->objectName();
+				menu->close();
+			}
+		});
+		const QPoint row(port->width() / 2, 10);
+		QTest::mousePress(port, Qt::LeftButton, {}, row);
+		QTest::qWait(1100);
+		QTest::mouseRelease(port, Qt::LeftButton, {}, row);
+	};
+	held();
+	QVERIFY2(offered.contains(QStringLiteral("snurra-mark-played")), qPrintable(offered.join(QLatin1Char(' '))));
+	QVERIFY2(styled.contains(QLatin1String("padding")), "the menu's rows too small for a finger");
 	library.set_touch(false);
 	QVERIFY(view->dragEnabled());
 	QVERIFY2(status->text().contains(QLatin1String("double-click to load onto a deck")), qPrintable(status->text()));
+	/* For a mouse a held press is the start of a drag: no menu. */
+	held();
+	QVERIFY2(offered.isEmpty(), qPrintable(offered.join(QLatin1Char(' '))));
 }
 
 void embed_test::the_library_shows_its_folders_entered_or_as_a_tree() {
