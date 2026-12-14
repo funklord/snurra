@@ -57,6 +57,15 @@ struct snurra_bass_beat {
 /* One beat of stereo audio, interleaved, `frames` long, at `rate`. */
 snurra_bass_beat snurra_bass_hear(const float *stereo, int64_t frames, int rate);
 
+/*
+ * Which of four beats starts a bar, from the beats heard in a row: the
+ * one where the harmony changes most, as chords mostly change on a bar's
+ * first beat. 0 to 3, counted from `beats[0]`; -1 where no position
+ * stands out -- a drone, a track with no chords, too few beats -- and the
+ * grid's own beat 0 is better kept.
+ */
+int snurra_bass_downbeat(const std::vector<snurra_bass_beat> &beats);
+
 /* A chord as the follower names it: its root's pitch class and whether
  * it is minor. */
 struct snurra_bass_chord {
@@ -213,7 +222,8 @@ public:
 	/* The beat heard now taken as a bar's first, where the grid's beat 0
 	 * is not one (a DJ's "set downbeat"); kept until the deck followed
 	 * plays another file. one() is how many beats the bars start after
-	 * the grid's, 0 to 3. */
+	 * the grid's, 0 to 3 -- found by ear when a file is first followed
+	 * (snurra_bass_downbeat), and pressed over that. */
 	void set_one();
 	int one() const { return m_one.load(std::memory_order_relaxed); }
 	/* The bar playing now and its notes, for a view and for a test; -1
@@ -245,6 +255,7 @@ private:
 	QString m_harmony_of;
 	std::map<int64_t, snurra_bass_beat> m_heard;
 	int m_heard_one = 0;
+	bool m_downbeat_sought = false;   /* for this file */
 	snurra_bass_composer m_composer;
 	int64_t m_composed_to = INT64_MIN;
 	uint64_t m_composed_version = 0;
@@ -260,6 +271,7 @@ private:
 	std::atomic<double> m_clock_rate{ 0 };   /* beats a microsecond; 0 stopped */
 	std::atomic<int> m_semitones{ 0 };
 	std::atomic<int> m_one{ 0 };
+	std::atomic<bool> m_one_pressed{ false };   /* until another file */
 	std::atomic<bool> m_on{ false };
 	std::atomic<int64_t> m_bar_now{ -1 };
 	/* The sound, read by the callback at once. */

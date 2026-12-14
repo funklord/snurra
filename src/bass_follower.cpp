@@ -107,6 +107,37 @@ snurra_bass_chord best_fit(const std::array<float, 12> &chroma) {
 }
 }
 
+int snurra_bass_downbeat(const std::vector<snurra_bass_beat> &beats) {
+	/* How far each beat's harmony is from the one before: 1 - the cosine
+	 * of their chromas, 0 where either heard nothing pitched. */
+	std::array<double, 4> change{}, count{};
+	for (size_t i = 1; i < beats.size(); ++i) {
+		const std::array<float, 12> &a = beats[i - 1].chroma, &b = beats[i].chroma;
+		double dot = 0, aa = 0, bb = 0;
+		for (int pc = 0; pc < 12; ++pc) {
+			dot += double(a[size_t(pc)]) * b[size_t(pc)];
+			aa += double(a[size_t(pc)]) * a[size_t(pc)];
+			bb += double(b[size_t(pc)]) * b[size_t(pc)];
+		}
+		if (aa <= 0 || bb <= 0) continue;
+		change[i % 4] += 1 - dot / std::sqrt(aa * bb);
+		count[i % 4] += 1;
+	}
+	/* Two bars' worth at each place at the least. */
+	for (double n : count)
+		if (n < 2) return -1;
+	int best = 0;
+	for (int p = 1; p < 4; ++p)
+		if (change[size_t(p)] / count[size_t(p)] > change[size_t(best)] / count[size_t(best)]) best = p;
+	double next = 0;
+	for (int p = 0; p < 4; ++p)
+		if (p != best) next = std::max(next, change[size_t(p)] / count[size_t(p)]);
+	const double top = change[size_t(best)] / count[size_t(best)];
+	/* Standing out: twice the next, and a change worth the name. */
+	if (top < 0.05 || top < 2 * next) return -1;
+	return best;
+}
+
 snurra_bass_chord snurra_bass_chord_of(const std::array<float, 12> &chroma, int key, float follow,
                                        const std::array<float, 12> &fallback) {
 	/* The key's own chord: given, or heard over the whole bar. */
@@ -403,6 +434,7 @@ void snurra_bass_follower::set_one() {
 	const double beat = m_clock_beat.load(std::memory_order_relaxed) + double(snurra_clock_us() - m_clock_us.load(std::memory_order_relaxed)) * per_us;
 	/* The beat heard, counted from the grid's own 0. */
 	const int64_t heard = int64_t(std::floor(beat + 0.5)) + m_one.load(std::memory_order_relaxed);
+	m_one_pressed.store(true, std::memory_order_relaxed);
 	m_one.store(int(((heard % 4) + 4) % 4), std::memory_order_relaxed);
 	{
 		std::lock_guard<std::mutex> hold(m_lock);
@@ -481,7 +513,10 @@ void snurra_bass_follower::work() {
 			m_reader_rate = lead.rate;
 			m_heard.clear();
 			m_composed_to = INT64_MIN;
-			/* Another file: its own bars, from the next pass. */
+			/* Another file: its own bars, found by ear (below) or
+			 * pressed, from the next pass. */
+			m_downbeat_sought = false;
+			m_one_pressed.store(false, std::memory_order_relaxed);
 			if (m_one.exchange(0) != 0) continue;
 		}
 		/* The beats heard are counted from the first: a new one, heard
@@ -510,6 +545,57 @@ void snurra_bass_follower::work() {
 		}
 		m_composed_to = std::max(m_composed_to, bar_now - 1);
 		const int64_t frames = std::max<int64_t>(64, std::llround(period));
+		/* One beat from `start`, its chords from the "other" stem where
+		 * there is one. */
+		auto hear = [&](int64_t start) {
+			snurra_bass_beat beat;
+			if (start < 0) return beat;
+			buffer.assign(size_t(2 * frames), 0.0f);
+			m_reader->seek(start);
+			int64_t got = 0;
+			while (got < frames) {
+				const int n = m_reader->read(buffer.data() + 2 * got, int(std::min<int64_t>(frames - got, 8192)));
+				if (n <= 0) break;
+				got += n;
+			}
+			if (got > 0) beat = snurra_bass_hear(buffer.data(), got, lead.rate);
+			if (got > 0 && m_harmony) {
+				buffer.assign(size_t(2 * frames), 0.0f);
+				m_harmony->seek(start);
+				int64_t other = 0;
+				while (other < frames) {
+					const int n = m_harmony->read(buffer.data() + 2 * other, int(std::min<int64_t>(frames - other, 8192)));
+					if (n <= 0) break;
+					other += n;
+				}
+				const snurra_bass_beat chords = other > 0 ? snurra_bass_hear(buffer.data(), other, lead.rate) : snurra_bass_beat();
+				if (std::any_of(chords.chroma.begin(), chords.chroma.end(), [](float v) { return v > 0; })) beat.chroma = chords.chroma;
+			}
+			return beat;
+		};
+		/*
+		 * The bar's first beat, by ear, once a file: from where the
+		 * chords change over the 32 beats from the one playing
+		 * (snurra_bass_downbeat), for a grid whose beat 0 is not a bar's
+		 * first. Some 16 s of sound read once, on this thread; "one"
+		 * pressed is kept over it.
+		 */
+		if (!m_downbeat_sought) {
+			m_downbeat_sought = true;
+			const double grid_first = grid.first / scale;
+			const int64_t from = std::max<int64_t>(0, int64_t(std::floor((double(lead.frame) - grid_first) / period)));
+			std::vector<snurra_bass_beat> run;
+			for (int64_t k = 0; k < 32 && !m_one_pressed.load(std::memory_order_relaxed); ++k)
+				run.push_back(hear(std::llround(grid_first + double(from + k) * period)));
+			const int found = snurra_bass_downbeat(run);
+			if (found >= 0 && !m_one_pressed.load(std::memory_order_relaxed)) {
+				const int heard_one = int(((from + found) % 4 + 4) % 4);
+				if (heard_one != one) {
+					m_one.store(heard_one, std::memory_order_relaxed);
+					continue;
+				}
+			}
+		}
 		while (m_composed_to < bar_now + 1) {
 			const int64_t bar = m_composed_to + 1;
 			snurra_bass_beat beats[4];
@@ -520,30 +606,7 @@ void snurra_bass_follower::work() {
 					beats[b] = known->second;
 					continue;
 				}
-				const int64_t start = std::llround(first + double(index) * period);
-				if (start >= 0) {
-					buffer.assign(size_t(2 * frames), 0.0f);
-					m_reader->seek(start);
-					int64_t got = 0;
-					while (got < frames) {
-						const int n = m_reader->read(buffer.data() + 2 * got, int(std::min<int64_t>(frames - got, 8192)));
-						if (n <= 0) break;
-						got += n;
-					}
-					if (got > 0) beats[b] = snurra_bass_hear(buffer.data(), got, lead.rate);
-					if (got > 0 && m_harmony) {
-						buffer.assign(size_t(2 * frames), 0.0f);
-						m_harmony->seek(start);
-						int64_t other = 0;
-						while (other < frames) {
-							const int n = m_harmony->read(buffer.data() + 2 * other, int(std::min<int64_t>(frames - other, 8192)));
-							if (n <= 0) break;
-							other += n;
-						}
-						const snurra_bass_beat chords = other > 0 ? snurra_bass_hear(buffer.data(), other, lead.rate) : snurra_bass_beat();
-						if (std::any_of(chords.chroma.begin(), chords.chroma.end(), [](float v) { return v > 0; })) beats[b].chroma = chords.chroma;
-					}
-				}
+				beats[b] = hear(std::llround(first + double(index) * period));
 				m_heard[index] = beats[b];
 			}
 			/* The track's bass as far as its stem is up. */

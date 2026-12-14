@@ -3687,9 +3687,22 @@ chosen as the decks choose (`snurra_bass_lead`, shared). Tested in
 `a_players_window_has_the_bass_follower_too` (the entry showing the
 panel, the follower composing Am, F, C, G's roots under the lane; with
 the window telling it nothing, it never starts and fails).
+**A bar's first beat by ear, 2026-12-14:** when the follower first
+follows a file, it reads the 32 beats from the one playing and takes as
+a bar's first the position of the four where the harmony changes most
+(`snurra_bass_downbeat`: 1 - the cosine of each beat's chroma against
+the one before, averaged per position; it answers only where the best is
+twice the next and a real change, so a drone or a two-chord vamp keeps
+the grid's beat 0). Some 16 s of sound read once on the worker's thread;
+"one" pressed is kept over it, and a new file is heard again. Tested
+alone (bars starting at each of the four positions found, a drone and
+six beats unanswered) and live in
+`the_follower_finds_the_bars_when_the_grid_starts_mid_bar`: a grid whose
+beat 0 is a bar's second, nothing pressed, one() 3 and bar 1 on C
+throughout; with what is heard discarded, one() stays 0 and it fails.
 **Not yet:** a deck playing a whole player (its mix has no one file to
-read ahead); the downbeat found by ear rather than pressed; heard by the
-holder -- nothing here has been listened to by a person.
+read ahead); heard by the holder -- nothing here has been listened to
+by a person.
 
 ## 4. State
 

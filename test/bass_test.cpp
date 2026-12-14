@@ -87,6 +87,8 @@ private slots:
 	void length_held_past_ninety_percent_ties_and_glides();
 	void the_voice_sounds_the_note_and_lets_it_go();
 	void one_moves_the_bars_to_the_beat_pressed();
+	void the_bars_first_beat_is_heard_where_the_chords_change();
+	void the_follower_finds_the_bars_when_the_grid_starts_mid_bar();
 };
 
 /*
@@ -418,6 +420,83 @@ void bass_test::one_moves_the_bars_to_the_beat_pressed() {
 	QTRY_VERIFY_WITH_TIMEOUT(follower.notes_of(1, notes) && notes[15].pitch % 12 == roots[2] % 12, 3000);
 	for (int s = 0; s < 12; ++s) QCOMPARE(notes[size_t(s)].pitch % 12, roots[1] % 12);
 	for (int s = 12; s < 16; ++s) QCOMPARE(notes[size_t(s)].pitch % 12, roots[2] % 12);
+}
+
+/*
+ * A bar's first beat, heard: the chords change every four beats starting
+ * at the third beat heard, a kick on every beat -- so position 2 --
+ * whatever the progression; with one chord throughout, or two bars only,
+ * no answer.
+ */
+void bass_test::the_bars_first_beat_is_heard_where_the_chords_change() {
+	const int roots[4] = { 57, 53, 60, 55 };
+	for (int offset = 0; offset < 4; ++offset) {
+		std::vector<snurra_bass_beat> beats;
+		for (int i = 0; i < 32; ++i) {
+			/* Bars begin at beats `offset`, offset + 4, ...; before the
+			 * first the bar before it. */
+			const int bar = (i - offset + 400) / 4;
+			const int root = roots[bar % 4];
+			beats.push_back(heard({ root, root + 4, root + 7 }, { 0 }));
+		}
+		QCOMPARE(snurra_bass_downbeat(beats), offset);
+	}
+	std::vector<snurra_bass_beat> drone;
+	for (int i = 0; i < 32; ++i) drone.push_back(heard({ 57, 60, 64 }, { 0 }));
+	QCOMPARE(snurra_bass_downbeat(drone), -1);
+	std::vector<snurra_bass_beat> few;
+	for (int i = 0; i < 6; ++i) few.push_back(heard({ roots[i / 4], roots[i / 4] + 4, roots[i / 4] + 7 }, { 0 }));
+	QCOMPARE(snurra_bass_downbeat(few), -1);
+}
+
+/*
+ * The grid's beat 0 a bar's second beat -- the chords change on grid
+ * beats 3, 7, 11 ... -- and nothing pressed: the follower hears the bars
+ * by itself, one() 3, and composes bar 1 on one chord throughout. With
+ * the detection ignored, bar 1 straddles two chords and it fails.
+ */
+void bass_test::the_follower_finds_the_bars_when_the_grid_starts_mid_bar() {
+	QTemporaryDir dir;
+	const QString path = dir.filePath(QStringLiteral("late.wav"));
+	const int roots[4] = { 57, 53, 60, 55 };
+	const bool minor[4] = { true, false, false, false };
+	{
+		QFile file(path);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav_of(RATE * 40, [&](int i) {
+			/* Bars from grid beat 3: beats 0-2 are the last bar's end. */
+			const int c = ((i / BEAT + 1) / 4) % 4;
+			double v = 0;
+			for (int n : { roots[c], roots[c] + (minor[c] ? 3 : 4), roots[c] + 7 }) v += std::sin(2 * M_PI * hz(n) * i / RATE);
+			return int(3000 * v);
+		}));
+	}
+	snurra_bass_follower follower;
+	snurra_bass_params asked;
+	asked.follow = 1;
+	asked.density = 1;
+	asked.motion = 0;
+	follower.set_params(asked);
+	snurra_bass_follower::lead_t lead;
+	lead.source = path;
+	lead.grid = snurra_beat_grid{ double(BEAT), 0, 10, RATE };
+	lead.at_us = snurra_clock_us();
+	lead.frame = int64_t(5.4 * BEAT);
+	lead.rate = RATE;
+	lead.tempo = 0.001;
+	lead.playing = true;
+	follower.follow(lead);
+	follower.set_on(true);
+	QTRY_COMPARE_WITH_TIMEOUT(follower.one(), 3, 5000);
+	/* Bar 1 is now grid beats 7 to 10: C throughout. */
+	snurra_bass_bar notes;
+	QTRY_VERIFY_WITH_TIMEOUT(follower.notes_of(1, notes) && notes[15].pitch % 12 == roots[2] % 12, 5000);
+	for (int s = 0; s < 16; ++s) QCOMPARE(notes[size_t(s)].pitch % 12, roots[2] % 12);
+	/* And "one" pressed is kept over what was heard: at beat 5.4, beat 5. */
+	follower.set_one();
+	QTRY_COMPARE(follower.one(), 1);
+	QTest::qWait(300);
+	QCOMPARE(follower.one(), 1);
 }
 
 int run_bass_tests(int argc, char **argv) {
