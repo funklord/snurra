@@ -2391,6 +2391,17 @@ snurra_tile_state snurra_tile::state() const {
 	 * beat, its loudness, its hot cues, by name and track -- was not found
 	 * by whoever took the state (2026-12-10). */
 	if (m_deck->audio_track() >= 0 && !m_deck->audio_tracks().isEmpty()) now.audio_track = m_deck->audio_track();
+	/* Its stems as heard, where it has them; else as it was given them,
+	 * for a deck that gets them later. Nothing where all are up. */
+	if (const int count = m_deck->stem_count(); count > 0) {
+		now.stem_levels.clear();
+		bool any = false;
+		for (int k = 0; k < count; ++k) {
+			now.stem_levels << m_deck->stem_level(k);
+			any = any || m_deck->stem_level(k) != 1.0f;
+		}
+		if (!any) now.stem_levels.clear();
+	}
 	return now;
 }
 
@@ -2681,6 +2692,9 @@ void snurra_tile::show_stems() {
 	if (count == m_stems_known && m_deck == m_stems_deck) return;
 	m_stems_known = count;
 	m_stems_deck = m_deck;
+	/* Its stems come: as it was given them, from a deck or a window that
+	 * had them down (tile_state.h). */
+	for (int k = 0; k < count && k < m_state.stem_levels.size(); ++k) m_deck->set_stem_level(k, m_state.stem_levels.at(k));
 	const QStringList names = count ? snurra_stem_names(stems_for(m_state)) : QStringList();
 	for (int k = 0; k < snurra_deck::STEMS; ++k) {
 		QString name = names.value(k, tr("Stem %1").arg(k + 1));

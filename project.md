@@ -1468,8 +1468,15 @@ mirror of it. Each block says how many stems were read for it, so the
 half second read before they came plays as the mix. Memory: 786 KB a
 deck for the stems' blocks, on a deck that has some or plays a file of
 this computer's that could be separated. A window's lanes
-open none: there each stem is a lane already. Not yet: the decks'
-levels kept with the set.
+open none: there each stem is a lane already. **The stems' levels go
+with the track, 2026-12-14:** a tile's state carries them
+(`stem_levels`, empty while all are up), across the wire to a window
+and back, and a deck given that state sets them as its stems come;
+another window following the set takes a change of them as it takes
+the EQ's. Tested in
+`a_deck_shows_its_tracks_stems_and_a_controller_turns_one_off`: the
+drums off, the state through the wire's encoding makes a deck whose
+drums come off; with the levels not applied, it fails.
 
 **"Make stems" on the deck, 2026-12-14** (the holder: "Still no idea
 how to control stems"): the row was shown only once a deck had stems,

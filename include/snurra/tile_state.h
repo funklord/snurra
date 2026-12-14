@@ -82,6 +82,11 @@ struct snurra_tile_state {
 	/* The key moved on its own, in semitones (deck.h). */
 	int key_shift = 0;
 
+	/* Its stems as heard, drums, bass, other, vocals: 1 up, 0 off
+	 * (deck.h's stem levels). Empty, or shorter, all up: what a deck
+	 * gives the track as its stems come, and gives back. */
+	QList<float> stem_levels;
+
 	/* On a train's later tile: how long it crosses the one before, in
 	 * microseconds out, where it was dragged to come in (project.md sec
 	 * 3b); -1 the train's own, 5 s on the bars (snurra_train_overlap). */
@@ -130,7 +135,7 @@ inline QDataStream &operator<<(QDataStream &out, const snurra_tile_state &state)
 	for (float db : state.eq.db) out << db;
 	for (float db : state.eq.part) out << db;
 	out << qint32(state.key_shift) << state.overlap_us << state.sound << state.chapters << state.hand_faded << state.end_us
-	    << quint32(state.player.size());
+	    << state.stem_levels << quint32(state.player.size());
 	for (const snurra_tile_state &inner : state.player) out << inner;
 	return out;
 }
@@ -181,6 +186,7 @@ inline QDataStream &operator>>(QDataStream &in, snurra_tile_state &state) {
 	in >> key_shift >> state.overlap_us >> state.sound;
 	snurra_read_list(in, state.chapters);
 	in >> state.hand_faded >> state.end_us;
+	snurra_read_list(in, state.stem_levels);
 	quint32 inner = 0;
 	in >> inner;
 	/* No more than a stream can hold: a count read from bytes that are not

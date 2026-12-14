@@ -9550,8 +9550,34 @@ void embed_test::a_deck_shows_its_tracks_stems_and_a_controller_turns_one_off() 
 	QToolButton *drums = row->findChild<QToolButton *>(QStringLiteral("snurra-stem-1"));
 	drums->click();
 	QCOMPARE(tile->deck()->stem_level(0), 0.0f);
+	/* Kept with the track wherever it goes (tile_state.h): its state
+	 * says the drums are off, across the wire's encoding, and a deck
+	 * made from it has them off once its stems come. */
+	{
+		snurra_tile_state handed = tile->state();
+		QCOMPARE(handed.stem_levels, (QList<float>{ 0.0f, 1.0f, 1.0f, 1.0f }));
+		QByteArray bytes;
+		{
+			QDataStream out(&bytes, QIODevice::WriteOnly);
+			out << handed;
+		}
+		snurra_tile_state taken;
+		QDataStream in(bytes);
+		in >> taken;
+		QCOMPARE(in.status(), QDataStream::Ok);
+		QCOMPARE(taken.stem_levels, handed.stem_levels);
+		snurra_engine engine(QStringLiteral("null"), nullptr);
+		snurra_deck *again = engine.add(snurra_tile::start_for(taken, engine.rate()));
+		QVERIFY(again);
+		auto *other = new snurra_tile(taken, again);
+		QTRY_VERIFY_WITH_TIMEOUT(again->stem_count() == 4 && again->stem_level(0) == 0.0f, 5000);
+		QCOMPARE(again->stem_level(1), 1.0f);
+		engine.retire(again);
+		delete other;
+	}
 	drums->click();
 	QCOMPARE(tile->deck()->stem_level(0), 1.0f);
+	QVERIFY(tile->state().stem_levels.isEmpty());   /* all up: nothing said */
 
 	QToolButton *bass = row->findChild<QToolButton *>(QStringLiteral("snurra-stem-2"));
 	auto press = [&] {

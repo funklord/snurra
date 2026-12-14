@@ -2298,6 +2298,8 @@ void snurra_node::followed(const snurra_wire::message &m) {
 			if (now.level != was.level) tile->set_level(now.level);
 			if (now.key_lock != was.key_lock) tile->set_key_lock(now.key_lock);
 			if (now.key_shift != was.key_shift) tile->set_key_shift(now.key_shift);
+			if (now.stem_levels != was.stem_levels)
+				for (int k = 0; k < now.stem_levels.size(); ++k) tile->set_stem_level(k, now.stem_levels.at(k));
 			if (now.tempo != was.tempo) {
 				tile->set_tempo(now.tempo);
 				timing = true;
