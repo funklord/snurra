@@ -247,6 +247,7 @@ private:
 	QList<QToolButton *> m_bar_fixed;   /* never folded: controls, minimise, close */
 	bool m_offer_decks = true;    /* not while following the decks */
 	bool m_offer_record = true;
+	bool m_offer_stems = false;   /* the tile shown has a file with none yet */
 	bool m_offer_picture = false; /* once a tile has a picture */
 	void fit_bar();
 	void bar_more_menu();
@@ -270,6 +271,7 @@ private:
 	bool m_picture_heard = false;   /* m_picture shown because it played */
 	QToolButton *m_bar_picture = nullptr;
 	QToolButton *m_bar_record = nullptr;
+	QToolButton *m_bar_stems = nullptr;
 	snurra_tile *picture_tile() const;
 	void show_picture();
 	double mix_for(snurra_tile *lead, QImage &other);

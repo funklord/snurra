@@ -360,6 +360,21 @@ snurra_node::snurra_node(QWidget *parent) : QWidget(parent) {
 	connect(master, &QToolButton::toggled, this, [this](bool open) { show_master(open); });
 	bar->addWidget(master);
 	m_bar_master = master;
+	/* Stems for the track shown, where it has none yet: in a window the
+	 * tile's own title row is the bar, so its "stems" is here (the
+	 * holder, 2026-12-14: "Still no idea how to control stems"); they
+	 * come as lanes, each with its own level. */
+	m_bar_stems = new QToolButton(m_bar);
+	m_bar_stems->setObjectName(QStringLiteral("snurra-bar-stems"));
+	m_bar_stems->setAutoRaise(true);
+	m_bar_stems->setText(tr("stems"));
+	m_bar_stems->hide();
+#ifdef CONFIG_SNURRA_STEMS
+	connect(m_bar_stems, &QToolButton::clicked, this, [this] {
+		if (snurra_tile *tile = panel_tile()) separate(tile);
+	});
+#endif
+	bar->addWidget(m_bar_stems);
 	/* All this window plays, as it is played (recording.h): on the bar,
 	 * where the time it has run is in sight. */
 	m_bar_record = new snurra_record_button([this](bool) { return m_engine; }, m_bar);
@@ -704,6 +719,18 @@ void snurra_node::show_bar() {
 	QString said = shown ? shown->title() : QStringLiteral("snurra");
 	if (m_tiles.size() > 1) said += QStringLiteral("  (%1)").arg(tr("%n tracks", nullptr, int(m_tiles.size())));
 	m_bar_title->setText(said);
+	/* Stems to make, or kept to open, for the track shown. */
+	m_offer_stems = false;
+#ifdef CONFIG_SNURRA_STEMS
+	if (shown && QFileInfo(shown->state().source).isFile() && shown->state().audio_track < 0 && shown->state().player.empty()
+	    && snurra_stem_names(shown->state().source).isEmpty()) {
+		const bool kept = !snurra_separation::kept(shown->state().source).isEmpty();
+		m_offer_stems = kept || !snurra_separation::program().isEmpty();
+		m_bar_stems->setAccessibleName(kept ? tr("Open its stems") : tr("Make stems"));
+		m_bar_stems->setToolTip(kept ? tr("Its stems, made before, as lanes: drums, bass, other and vocals, each with its own level")
+		                             : tr("Separate it into drums, bass, other and vocals with Demucs (minutes); they come as lanes, each with its own level"));
+	}
+#endif
 	fit_bar();
 	m_bar_title->setToolTip(shown ? shown->state().source : QString());
 	bool out = false;
@@ -1008,6 +1035,7 @@ void snurra_node::fit_bar() {
 	const part parts[] = { { m_bar_picture, m_offer_picture },
 	                       { m_bar_record, m_offer_record },
 	                       { m_bar_master, true },
+	                       { m_bar_stems, m_offer_stems },
 	                       { m_bar_decks, m_offer_decks } };
 	int wanted = 0;
 	for (const part &one : parts)
@@ -1049,6 +1077,8 @@ void snurra_node::bar_more_menu() {
 		connect(one, &QAction::triggered, this, &snurra_node::open_decks);
 	if (QAction *one = add(m_bar_master, true, m_bar_master->accessibleName()))
 		connect(one, &QAction::triggered, m_bar_master, &QToolButton::toggle);
+	if (QAction *one = add(m_bar_stems, m_offer_stems, m_bar_stems->accessibleName()))
+		connect(one, &QAction::triggered, m_bar_stems, &QToolButton::click);
 	if (QAction *one = add(m_bar_record, m_offer_record, tr("Record all this window plays")))
 		connect(one, &QAction::triggered, this, [this] { static_cast<snurra_record_button *>(m_bar_record)->toggle_recording(); });
 	if (QAction *one = add(m_bar_picture, m_offer_picture, m_bar_picture->accessibleName()))

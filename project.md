@@ -1477,8 +1477,12 @@ and making them was in two right-click menus, so nothing on screen said
 stems existed. Now every file of this computer that has none yet,
 while Demucs is here, has "stems" by its name in the tile's title row:
 it separates it (or opens ones kept), and the stems' own row comes when
-done; learned by a controller as `make_stems`. The same in a player's
-window, where the stems come as lanes. First built as a row of its own
+done; learned by a controller as `make_stems`. In a player's window,
+whose bar stands for the tile's title row, "stems" is on the bar beside
+"master" for the track shown, folding into "more" before "decks" does;
+there the stems come as lanes, each with its own level (tested in
+`a_plain_track_is_separated_into_its_stems_once`, pressed from the bar;
+never offered, it fails). First built as a row of its own
 where the stems go, which made every deck a row taller -- the decks
 view past 655 px, so off a 768-high screen -- and then in the key's row,
 which had no room on half a phone: three tests caught each. Tested in

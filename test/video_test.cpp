@@ -1709,10 +1709,22 @@ void video_test::a_plain_track_is_separated_into_its_stems_once() {
 	QVERIFY(snurra_separation::kept(song).isEmpty());
 
 	snurra_node node;
+	node.set_stays_open(true);
+	node.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&node));
 	node.add_files({ song }, snurra_wire::RIGHT);
 	QCOMPARE(node.tile_count(), 1);
-	node.separate(node.findChild<snurra_tile *>());
+	/* By the bar's "stems", where the window shows the track's name (the
+	 * holder, 2026-12-14: "Still no idea how to control stems"). */
+	QToolButton *bar_stems = node.findChild<QToolButton *>(QStringLiteral("snurra-bar-stems"));
+	QVERIFY(bar_stems);
+	node.resize(900, node.height());
+	QTRY_VERIFY_WITH_TIMEOUT(bar_stems->isVisible(), 2000);
+	QCOMPARE(bar_stems->accessibleName(), QStringLiteral("Make stems"));
+	bar_stems->click();
 	QTRY_COMPARE_WITH_TIMEOUT(node.tile_count(), 4, 30000);
+	/* Its stems the lanes now: nothing left to make. */
+	QTRY_VERIFY_WITH_TIMEOUT(!bar_stems->isVisible(), 2000);
 	const QString kept = snurra_separation::kept(song);
 	QVERIFY(!kept.isEmpty());
 	QCOMPARE(QFileInfo(kept).fileName(), QStringLiteral("song.stem.mka"));
