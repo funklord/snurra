@@ -5246,6 +5246,16 @@ controls; each tile very compact but resizeable).
   of 100 Hz and 6 kHz shows both near their -12 dBFS and 1 kHz under -40,
   100 Hz below MID's knob and 6 kHz above it, LOW killed taking the 100
   Hz under -40 and leaving the 6 kHz, HI killed the other way round.
+  **The filter on the EQ line** (2026-12-14, the holder: "Should we
+  maybe show the LP/HP knob on the EQ-line when it is affected?"):
+  yes -- while the channel's filter is turned, the tile's line draws its
+  slope into the EQ's response, the deck's own section
+  (`snurra_deck::filter_corner`, `make_filter`) taken at each point, and
+  names where it cuts, "LP 770" or "HP 1.2k", at the top beside the
+  corner; at the middle, nothing. Tested in the same test: a low pass at
+  some 770 Hz bends the line's highs and leaves its lows (a pixel's
+  shading at most), and back at none the line is as it was; with the
+  line not told, the highs stay flat and it fails.
   **A finger held for these menus** (2026-12-11): a phone has no right
   button, and a finger held on a fader or a knob moves it and on a jump
   repeats it, so each menu is also on a label beside its control that a

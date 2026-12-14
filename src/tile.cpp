@@ -47,6 +47,7 @@
 #endif
 
 #include <cmath>
+#include <complex>
 
 #include "snurra/beats.h"
 #include "snurra/deck.h"
@@ -244,6 +245,16 @@ public:
 		if (relaid) remake();
 		update();
 	}
+	/* The deck's filter, from the knob beside (the holder, 2026-12-14:
+	 * "show the LP/HP knob on the EQ-line when it is affected"): its
+	 * slope drawn into the line, and where it cuts named on it, while it
+	 * is turned; 0, none. */
+	void show_filter(float position) {
+		if (position == m_filter) return;
+		m_filter = position;
+		update();
+	}
+	float filter() const { return m_filter; }
 	/* A band's step, -12 (killed) to 12 (+6 dB). */
 	int step(int band) const { return step_of(m_eq.band_level(band)); }
 	static float db_of(int step) { return step <= LOWEST ? SNURRA_EQ_KILL : step < 0 ? 2.0f * float(step) : 0.5f * float(step); }
@@ -295,15 +306,38 @@ protected:
 		 * slopes between them the crossovers'. */
 		float gain[SNURRA_EQ_BANDS];
 		m_drawn.gains(m_eq, gain);
+		/* And the filter's, as the deck makes it. */
+		const double corner = snurra_deck::filter_corner(m_filter);
+		snurra_isolator::biquad_t cut;
+		if (corner > 0) snurra_deck::make_filter(cut, corner, m_filter > 0, RATE);
+		auto cut_at = [&cut, corner](double hz) {
+			if (corner <= 0) return 1.0;
+			/* |H| of the one section the deck runs, at e^jw. */
+			const std::complex<double> z = std::polar(1.0, 2 * M_PI * hz / RATE), z1 = 1.0 / z, z2 = z1 * z1;
+			const double one = std::abs((cut.b0 + cut.b1 * z1 + cut.b2 * z2) / (1.0 + cut.a1 * z1 + cut.a2 * z2));
+			return one;
+		};
 		QPainterPath path;
 		for (int px = 0; px <= width(); px += 2) {
 			const double hz = snurra_eq_hz_at(double(px) / std::max(1, width()));
-			const double y = y_of_db(20 * std::log10(std::max(1e-9, m_drawn.response(hz, RATE, gain))));
+			const double y = y_of_db(20 * std::log10(std::max(1e-9, m_drawn.response(hz, RATE, gain) * cut_at(hz))));
 			if (px == 0) path.moveTo(px, y);
 			else path.lineTo(px, y);
 		}
 		painter.setPen(QPen(palette().color(QPalette::Highlight), 2.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
 		painter.drawPath(path);
+		/* Where it cuts, named at the top, beside its corner. */
+		if (corner > 0) {
+			QFont small = font();
+			snurra_scale_font(small, 0.8);
+			painter.setFont(small);
+			painter.setPen(palette().color(QPalette::Highlight));
+			const QString said = (m_filter < 0 ? tr("LP") : tr("HP")) + QLatin1Char(' ')
+			                     + (corner < 1000 ? QString::number(int(std::lround(corner))) : QString::number(corner / 1000, 'f', 1) + QLatin1Char('k'));
+			const double wide = QFontMetricsF(small).horizontalAdvance(said);
+			const double x = std::clamp(x_of(corner) + (m_filter < 0 ? -wide - 3 : 3), 0.0, std::max(0.0, width() - wide));
+			painter.drawText(QPointF(x, QFontMetricsF(small).ascent() + 1), said);
+		}
 	}
 	void mousePressEvent(QMouseEvent *event) override {
 		if (event->button() != Qt::LeftButton) {
@@ -406,6 +440,7 @@ public:
 private:
 	static constexpr int RATE = 48000;   /* the line's own isolator: what a deck at 48 kHz does */
 	snurra_eq m_eq;
+	float m_filter = 0;
 	snurra_isolator m_drawn;
 	bool m_held = false;
 	int m_last_band = 0;
@@ -3626,8 +3661,10 @@ void snurra_tile::set_filter(float position) {
 	}
 	if (m_colour == colour_filter) {
 		m_deck->set_filter(m_knob);
+		if (m_eq) m_eq->show_filter(m_knob);
 		return;
 	}
+	if (m_eq) m_eq->show_filter(0);
 	snurra_fx &unit = m_deck->fx(snurra_deck::COLOUR_UNIT);
 	const float amount = std::abs(m_knob);
 	if (amount < 0.02f) {

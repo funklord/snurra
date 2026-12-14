@@ -3283,6 +3283,27 @@ void embed_test::a_strips_spectrum_behind_its_eq_shows_the_eq_and_can_be_off() {
 	QCOMPARE(behind->geometry(), line->geometry());
 	QVERIFY(behind->parentWidget() == line->parentWidget());
 	QVERIFY(behind->parentWidget()->children().indexOf(behind) < behind->parentWidget()->children().indexOf(line));   /* under it */
+	/* The filter turned, drawn into the line (the holder, 2026-12-14:
+	 * "show the LP/HP knob on the EQ-line when it is affected"): a low
+	 * pass at some 770 Hz bends the highs and leaves the lows; back at
+	 * none, the line as it was. */
+	mixer->set_spectrum_mode(QStringLiteral("off"));
+	QTRY_VERIFY_WITH_TIMEOUT(behind->isHidden(), 1000);
+	const QImage flat = line->grab().toImage();
+	tile->set_filter(-0.6f);
+	const QImage cut = line->grab().toImage();
+	auto differ = [](const QImage &a, const QImage &b, int from, int to) {
+		int changed = 0;
+		for (int y = 0; y < a.height(); ++y)
+			for (int x = from; x < to; ++x) changed += a.pixel(x, y) != b.pixel(x, y);
+		return changed;
+	};
+	const int w = flat.width(), lows = differ(flat, cut, 0, w / 6), highs = differ(flat, cut, w * 3 / 4, w);
+	/* The lows a pixel's shading at most, the highs bent away. */
+	QVERIFY2(highs > 10 * std::max(lows, 4), qPrintable(QStringLiteral("highs %1, lows %2").arg(highs).arg(lows)));
+	tile->set_filter(0);
+	QCOMPARE(differ(flat, line->grab().toImage(), 0, w), 0);
+	mixer->set_spectrum_mode(QString());
 	mixer->set_spectrum_mode(QStringLiteral("off"));
 	QTRY_VERIFY_WITH_TIMEOUT(behind->isHidden(), 1000);
 	mixer->set_spectrum_mode(QString());
