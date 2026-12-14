@@ -6,6 +6,9 @@
 #                   a real fuzznetd built from the vendored fuzznet
 #   make test-estate-loss  the estate's two hosts over a lossy link
 #   make check-mk   build the player from snurra.mk alone, and run the tests on it
+#   make check-parts  build and test with each part of Kconfig turned off
+#                   in turn (PARTS=X for one); SNURRA_CONFIG=file builds a
+#                   configuration, with any target
 #   make install    the player, its desktop entry, its icons and its manual
 #                   page, under PREFIX (/usr/local) and DESTDIR; make
 #                   uninstall removes them
@@ -96,6 +99,22 @@ export SNURRA_HANDED_CXXFLAGS := $(strip $(filter-out -O%,$(CPPFLAGS) $(CXXFLAGS
 export SNURRA_HANDED_LFLAGS := $(strip $(LDFLAGS))
 QMAKE_ARGS = CONFIG+=release $(QMAKE_DIRS) "QMAKE_CFLAGS+=$$SNURRA_HANDED_CFLAGS" \
              "QMAKE_CXXFLAGS+=$$SNURRA_HANDED_CXXFLAGS" "QMAKE_LFLAGS+=$$SNURRA_HANDED_LFLAGS"
+# The parts built (Kconfig): every one, unless SNURRA_CONFIG names a
+# configuration -- `make SNURRA_CONFIG=player.config BUILD_DIR=build-player`.
+# Its text is a stamp of its own (config.list), so a part turned off or
+# on writes a new Makefile and cleans, the player's and the tests', as a
+# flag changed does.
+SNURRA_CONFIG_ARG =
+ifneq ($(SNURRA_CONFIG),)
+ifeq ($(wildcard $(SNURRA_CONFIG)),)
+$(error SNURRA_CONFIG names $(SNURRA_CONFIG), which is not there)
+endif
+SNURRA_CONFIG_ARG = SNURRA_CONFIG=$(abspath $(SNURRA_CONFIG))
+endif
+QMAKE_ARGS += $(SNURRA_CONFIG_ARG)
+%/config.list: FORCE
+	@mkdir -p $(@D); { echo '$(SNURRA_CONFIG_ARG)'; $(if $(SNURRA_CONFIG),cat $(SNURRA_CONFIG);) } > $@.new
+	@if cmp -s $@.new $@; then rm -f $@.new; else mv $@.new $@; fi
 # The handed flags are the stamp: an object depends on its sources, not on
 # the flags it was compiled with, so a change of them writes a new Makefile
 # and cleans, as a change of snurra.pro does. Written only when they change.
@@ -103,7 +122,7 @@ $(BUILD_DIR)/flags.list: FORCE
 	@mkdir -p $(@D); printf '%s\n' "$$SNURRA_HANDED_CFLAGS" "$$SNURRA_HANDED_CXXFLAGS" "$$SNURRA_HANDED_LFLAGS" > $@.new
 	@if cmp -s $@.new $@; then rm -f $@.new; else mv $@.new $@; fi
 
-$(BUILD_DIR)/Makefile: snurra.pro snurra.pri app/fuzznet.pri $(BUILD_DIR)/flags.list | $(FUZZNET_PROBE) $(QTKIT_PROBE)
+$(BUILD_DIR)/Makefile: snurra.pro snurra.pri app/fuzznet.pri $(BUILD_DIR)/flags.list $(BUILD_DIR)/config.list | $(FUZZNET_PROBE) $(QTKIT_PROBE)
 	mkdir -p $(BUILD_DIR)
 	cd $(BUILD_DIR) && $(QMAKE) $(CURDIR)/snurra.pro $(QMAKE_ARGS)
 	@# qmake's rules depend on sources alone, so a change to the flags,
@@ -139,15 +158,15 @@ $(BUILD_DIR)/qmake.stamp: $(BUILD_DIR)/includes.list $(BUILD_DIR)/Makefile
 $(BIN): $(BUILD_DIR)/Makefile $(BUILD_DIR)/qmake.stamp FORCE
 	$(MAKE) -C $(BUILD_DIR)
 
-$(TEST_BUILD_DIR)/Makefile: test/test.pro snurra.pri app/fuzznet.pri | $(FUZZNET_PROBE)
+$(TEST_BUILD_DIR)/Makefile: test/test.pro snurra.pri app/fuzznet.pri $(TEST_BUILD_DIR)/config.list | $(FUZZNET_PROBE)
 	mkdir -p $(TEST_BUILD_DIR)
-	cd $(TEST_BUILD_DIR) && $(QMAKE) $(CURDIR)/test/test.pro SNURRA_BIN=$(abspath $(BIN)) $(QMAKE_DIRS)
+	cd $(TEST_BUILD_DIR) && $(QMAKE) $(CURDIR)/test/test.pro SNURRA_BIN=$(abspath $(BIN)) $(QMAKE_DIRS) $(SNURRA_CONFIG_ARG)
 	@# As the player's: a test built the old way passes against nothing.
 	$(MAKE) -C $(TEST_BUILD_DIR) clean
 	rm -f $(TEST_BIN)
 
 $(TEST_BUILD_DIR)/qmake.stamp: $(TEST_BUILD_DIR)/includes.list $(TEST_BUILD_DIR)/Makefile
-	cd $(TEST_BUILD_DIR) && $(QMAKE) $(CURDIR)/test/test.pro SNURRA_BIN=$(abspath $(BIN)) $(QMAKE_DIRS)
+	cd $(TEST_BUILD_DIR) && $(QMAKE) $(CURDIR)/test/test.pro SNURRA_BIN=$(abspath $(BIN)) $(QMAKE_DIRS) $(SNURRA_CONFIG_ARG)
 	touch $@
 
 tests-build: $(TEST_BUILD_DIR)/Makefile $(TEST_BUILD_DIR)/qmake.stamp FORCE
@@ -506,6 +525,24 @@ $(MK_BUILD_DIR)/snurra: $(SNURRA_SRCS) src/main.cpp app/estate.cpp app/estate.h 
 check-mk: $(MK_BUILD_DIR)/snurra tests-build fuzznetd
 	SNURRA_BIN=$(abspath $(MK_BUILD_DIR)/snurra) SNURRA_FUZZNETD=$(FUZZNETD) timeout -k 10 $(TEST_TIMEOUT) ./$(TEST_BIN)
 
+# Each part of Kconfig turned off in turn, alone: the player and the tests
+# built without it -- so every gate is known to compile and link -- and
+# the suite run, its part's tests skipped. In build-without-<part>/ and
+# build-without-<part>-test/, the configuration beside them, written only
+# when its text changes. Bounded as `make test` is, per part. One part
+# named: PARTS=FOLLOWERS.
+PARTS ?= $(shell sed -n 's/^config SNURRA_\([A-Z0-9_]*\)$$/\1/p' Kconfig)
+check-parts: fuzznetd
+	@[ -n "$(PARTS)" ] || { echo "check-parts: no parts in Kconfig" >&2; exit 1; }
+	@for part in $(PARTS); do \
+	  dir=build-without-$$(echo $$part | tr A-Z_ a-z-); \
+	  line="# CONFIG_SNURRA_$$part is not set"; \
+	  [ "$$(cat $$dir.config 2>/dev/null)" = "$$line" ] || echo "$$line" > $$dir.config; \
+	  echo "== without $$part"; \
+	  $(MAKE) BUILD_DIR=$$dir SNURRA_CONFIG=$$dir.config tests-build $$dir/snurra || exit 1; \
+	  SNURRA_BIN=$(CURDIR)/$$dir/snurra SNURRA_FUZZNETD=$(FUZZNETD) timeout -k 10 $(TEST_TIMEOUT) ./$$dir-test/snurra-tests || exit 1; \
+	done
+
 # The gate's own suite first, since a gate's pass means something only once
 # the gate is known to work; both are copied from ~/.claude/tool/.
 style: style-tool
@@ -526,5 +563,5 @@ hooks:
 help:
 	@sed -n '/^# TARGETS/,/^#$$/p' $(firstword $(MAKEFILE_LIST)) | sed 's/^# \{0,1\}//'
 
-.PHONY: all screenshots deb deb-clean version-check man-check tests-build test test-estate-loss fuzznetd fuzznetd-faults check-mk install uninstall android android-staged-fresh android-ffmpeg-fresh style style-tool hooks help FORCE
+.PHONY: all screenshots deb deb-clean version-check man-check tests-build test test-estate-loss fuzznetd fuzznetd-faults check-mk check-parts install uninstall android android-staged-fresh android-ffmpeg-fresh style style-tool hooks help FORCE
 FORCE:

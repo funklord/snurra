@@ -13,6 +13,36 @@
 
 SNURRA_ROOT = $$PWD
 
+# The parts built (Kconfig, the holder 2026-12-14: "all features should
+# be gated by CONFIG_ options like HAL9001"). Every one is in unless the
+# configuration named by SNURRA_CONFIG -- set before this include --
+# says otherwise, in Kconfig's .config form: `CONFIG_SNURRA_X=n` or
+# `# CONFIG_SNURRA_X is not set`; a line naming a part there is not is
+# refused, so a misspelt one is not quietly ignored. Each part in is
+# CONFIG_SNURRA_X=1 to the code and its files to the build; one out
+# compiles none of them, and a part that needs another refuses to be in
+# without it. Read here, so a consumer needs nothing but qmake.
+SNURRA_PARTS = FOLLOWERS
+SNURRA_CONFIG_LINES =
+!isEmpty(SNURRA_CONFIG) {
+    !exists($$SNURRA_CONFIG): error("snurra: no configuration at $$SNURRA_CONFIG")
+    SNURRA_CONFIG_LINES = $$cat($$SNURRA_CONFIG, lines)
+    QMAKE_INTERNAL_INCLUDED_FILES += $$SNURRA_CONFIG
+}
+for (line, SNURRA_CONFIG_LINES) {
+    contains(line, ".*CONFIG_SNURRA_.*") {
+        named = $$replace(line, "^.*CONFIG_SNURRA_([A-Z0-9_]+).*$", "\\1")
+        !contains(SNURRA_PARTS, $$named): error("snurra: $$SNURRA_CONFIG names CONFIG_SNURRA_$$named, which is no part of snurra (Kconfig)")
+    }
+}
+SNURRA_IN =
+for (part, SNURRA_PARTS) {
+    !contains(SNURRA_CONFIG_LINES, "CONFIG_SNURRA_$${part}=n"):!contains(SNURRA_CONFIG_LINES, "$${LITERAL_HASH} CONFIG_SNURRA_$${part} is not set") {
+        SNURRA_IN += $$part
+        DEFINES += CONFIG_SNURRA_$${part}=1
+    }
+}
+
 QT += widgets network
 CONFIG += c++17 link_pkgconfig
 INCLUDEPATH += $$SNURRA_ROOT/include
@@ -51,12 +81,6 @@ SOURCES += \
     $$SNURRA_ROOT/src/render.cpp \
     $$SNURRA_ROOT/src/deck_waves.cpp \
     $$SNURRA_ROOT/src/wave_style.cpp \
-    $$SNURRA_ROOT/src/bass_follower.cpp \
-    $$SNURRA_ROOT/src/drum_follower.cpp \
-    $$SNURRA_ROOT/src/follower.cpp \
-    $$SNURRA_ROOT/src/bass_panel.cpp \
-    $$SNURRA_ROOT/src/drum_panel.cpp \
-    $$SNURRA_ROOT/src/follower_panel.cpp \
     $$SNURRA_ROOT/src/fx.cpp \
     $$SNURRA_ROOT/src/drum_sounds.cpp \
     $$SNURRA_ROOT/src/fx_panel.cpp \
@@ -83,6 +107,24 @@ SOURCES += \
 
 RESOURCES += $$SNURRA_ROOT/layout/layout.qrc
 
+# The followers (sec 3g): a bass and drums played with the track heard most.
+contains(SNURRA_IN, FOLLOWERS) {
+    SOURCES += \
+        $$SNURRA_ROOT/src/bass_follower.cpp \
+        $$SNURRA_ROOT/src/drum_follower.cpp \
+        $$SNURRA_ROOT/src/follower.cpp \
+        $$SNURRA_ROOT/src/bass_panel.cpp \
+        $$SNURRA_ROOT/src/drum_panel.cpp \
+        $$SNURRA_ROOT/src/follower_panel.cpp
+    HEADERS += \
+        $$SNURRA_ROOT/include/snurra/bass_follower.h \
+        $$SNURRA_ROOT/include/snurra/drum_follower.h \
+        $$SNURRA_ROOT/include/snurra/follower.h \
+        $$SNURRA_ROOT/include/snurra/bass_panel.h \
+        $$SNURRA_ROOT/include/snurra/drum_panel.h \
+        $$SNURRA_ROOT/include/snurra/follower_panel.h
+}
+
 HEADERS += \
     $$SNURRA_ROOT/include/snurra/beats.h \
     $$SNURRA_ROOT/include/snurra/bytes_input.h \
@@ -103,12 +145,6 @@ HEADERS += \
     $$SNURRA_ROOT/include/snurra/render.h \
     $$SNURRA_ROOT/include/snurra/deck_waves.h \
     $$SNURRA_ROOT/include/snurra/wave_style.h \
-    $$SNURRA_ROOT/include/snurra/bass_follower.h \
-    $$SNURRA_ROOT/include/snurra/drum_follower.h \
-    $$SNURRA_ROOT/include/snurra/follower.h \
-    $$SNURRA_ROOT/include/snurra/bass_panel.h \
-    $$SNURRA_ROOT/include/snurra/drum_panel.h \
-    $$SNURRA_ROOT/include/snurra/follower_panel.h \
     $$SNURRA_ROOT/include/snurra/fx.h \
     $$SNURRA_ROOT/include/snurra/drum_sounds.h \
     $$SNURRA_ROOT/include/snurra/fx_panel.h \

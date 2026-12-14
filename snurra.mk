@@ -36,3 +36,27 @@ endif
 
 # /dev/null so that grep, given no headers, reads nothing rather than stdin.
 SNURRA_MOC_HDRS := $(shell grep -l '\bQ_OBJECT\b' $(SNURRA_HDRS) /dev/null)
+
+# The parts built (Kconfig; snurra.pri reads them the same way): every one,
+# unless SNURRA_CONFIG, set before the include, names a configuration
+# saying `CONFIG_SNURRA_X=n` or `# CONFIG_SNURRA_X is not set`. A part out
+# leaves its files out of the lists above; one in is -DCONFIG_SNURRA_X=1.
+# Each part's files are named here as in snurra.pri: a part added to
+# Kconfig is added to both.
+SNURRA_PARTS := FOLLOWERS
+SNURRA_PART_FILES_FOLLOWERS := bass_follower drum_follower follower bass_panel drum_panel follower_panel
+ifneq ($(SNURRA_CONFIG),)
+ifeq ($(wildcard $(SNURRA_CONFIG)),)
+$(error snurra: no configuration at $(SNURRA_CONFIG))
+endif
+SNURRA_NAMED := $(shell sed -n 's/^.*CONFIG_SNURRA_\([A-Z0-9_]*\).*$$/\1/p' $(SNURRA_CONFIG))
+ifneq ($(filter-out $(SNURRA_PARTS),$(SNURRA_NAMED)),)
+$(error snurra: $(SNURRA_CONFIG) names CONFIG_SNURRA_$(firstword $(filter-out $(SNURRA_PARTS),$(SNURRA_NAMED))), which is no part of snurra (Kconfig))
+endif
+SNURRA_OFF := $(shell sed -n -e 's/^CONFIG_SNURRA_\([A-Z0-9_]*\)=n$$/\1/p' -e 's/^\# CONFIG_SNURRA_\([A-Z0-9_]*\) is not set$$/\1/p' $(SNURRA_CONFIG))
+endif
+SNURRA_IN       := $(filter-out $(SNURRA_OFF),$(SNURRA_PARTS))
+SNURRA_DEFINES  += $(foreach p,$(SNURRA_IN),-DCONFIG_SNURRA_$(p)=1)
+SNURRA_LEFT_OUT := $(foreach p,$(SNURRA_OFF),$(SNURRA_PART_FILES_$(p)))
+SNURRA_SRCS     := $(filter-out $(SNURRA_LEFT_OUT:%=$(SNURRA_DIR)/src/%.cpp),$(SNURRA_SRCS))
+SNURRA_MOC_HDRS := $(filter-out $(SNURRA_LEFT_OUT:%=$(SNURRA_INCLUDE)/snurra/%.h),$(SNURRA_MOC_HDRS))

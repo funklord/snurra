@@ -92,6 +92,13 @@ libasound2-dev libxcb1-dev`.
     make screenshots  # the pictures above, from the current build
     make style      # the style gate
 
+Parts can be left out (`Kconfig` lists them): a file saying
+`# CONFIG_SNURRA_FOLLOWERS is not set`, given as `SNURRA_CONFIG`, builds
+without the followers -- `make SNURRA_CONFIG=mine.config BUILD_DIR=build-mine`,
+or set before `include(snurra.pri)` or `include snurra.mk` in a program
+that takes snurra in. `make check-parts` builds and tests each part left
+out in turn.
+
 ## Copyright
 
 Copyright (C) 2026 Nabeel Sowan <nabeel@vibes.se>

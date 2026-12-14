@@ -276,6 +276,7 @@ public:
 	 * room. previewing() is the tune, or empty. */
 	bool preview(const QString &path);
 	QString previewing() const;
+#ifdef CONFIG_SNURRA_FOLLOWERS
 	/* The bass follower (bass_follower.h, project.md sec 3g): a line played
 	 * under the deck heard most, in its tempo and harmony, on the shared
 	 * engine; made at the first asking, off until turned on. */
@@ -283,6 +284,7 @@ public:
 	/* The drum follower (drum_follower.h), the same way: drums played with
 	 * the deck heard most, in its tempo, doubling or answering its own. */
 	class snurra_drum_follower *drum_follower();
+#endif
 	/* The library's "Separate into stems" (sec 3e): each through Demucs
 	 * in turn, kept, and a deck playing one given its stems when it is
 	 * done. */
@@ -316,7 +318,9 @@ protected:
 
 private:
 	void follow_screen();
+#ifdef CONFIG_SNURRA_FOLLOWERS
 	void start_following();
+#endif
 	std::unique_ptr<snurra_dj_private> d;
 };
 

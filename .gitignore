@@ -1,6 +1,7 @@
 /build/
 /build-test/
 /build-mk/
+/build-without-*
 /build-android-*/
 __pycache__/
 /.claude/go.md

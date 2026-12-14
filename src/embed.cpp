@@ -49,10 +49,12 @@
 #include <cmath>
 #include <random>
 
+#ifdef CONFIG_SNURRA_FOLLOWERS
 #include "snurra/bass_follower.h"
 #include "snurra/bass_panel.h"
 #include "snurra/drum_follower.h"
 #include "snurra/drum_panel.h"
+#endif
 #include "snurra/beats.h"
 #include "snurra/clock.h"
 #include "snurra/record_button.h"
@@ -888,6 +890,7 @@ public:
 	snurra_engine *preview_engine = nullptr;
 	QString previewing;
 	preview_strip *preview_seen = nullptr;
+#ifdef CONFIG_SNURRA_FOLLOWERS
 	/* The followers (follower.h): the bass's and the drums', each its
 	 * panel, the window it opens in and the button that opens it; and
 	 * what tells them where the leading deck is. */
@@ -915,6 +918,7 @@ public:
 	void tell_followers();
 	void make_follower_ui(follower_ui &ui, const QString &word, const QString &title, const QString &button, const QString &tip,
 	                      snurra_follower_panel *panel);
+#endif
 	void stop_preview();
 	int chosen_listener = 0;     /* the one a "listen here" moves */
 	QTimer *follow = nullptr;
@@ -980,10 +984,12 @@ public:
 	void bend(int deck, int way);
 	/* The master's knobs, once there are any: learned as a strip's are. */
 	void name_master() {
+#ifdef CONFIG_SNURRA_FOLLOWERS
 		/* And the followers', wherever their windows are. */
 		for (follower_ui *ui : { &bass_ui, &drum_ui })
 			if (ui->panel)
 				for (const QPair<QString, QWidget *> &one : ui->panel->controls()) control_widget(one.second, one.first);
+#endif
 		if (!mixer || !mixer->master().box) return;
 		control_widget(mixer->master().level, QStringLiteral("master_level"));
 		control_widget(mixer->master().low, QStringLiteral("master_eq_low"));
@@ -1080,6 +1086,11 @@ public:
 		if (!decks.isEmpty()) found << decks.first()->arranged.sections();
 		for (const QString &one : own)
 			if (!found.contains(one)) found << one;
+#ifndef CONFIG_SNURRA_FOLLOWERS
+		/* A layout's sections for the followers, built without them. */
+		found.removeAll(QStringLiteral("bass"));
+		found.removeAll(QStringLiteral("drummer"));
+#endif
 		return found;
 	}
 	void show_section(const QString &name) {
@@ -3068,6 +3079,7 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 		d->buttons->addWidget(d->pad_button);
 		connect(d->pad_button, &QToolButton::toggled, this, [this](bool on) { d->show_pad(on); });
 		connect(d->pad_window, &QDialog::finished, this, [this] { d->pad_button->setChecked(false); });
+#ifdef CONFIG_SNURRA_FOLLOWERS
 		/* The followers (follower.h): each its panel in a window of its
 		 * own, by a button on the row, or in a layout's slot. */
 		d->make_follower_ui(d->bass_ui, QStringLiteral("bass"), tr("Bass follower"), tr("BASS"),
@@ -3076,6 +3088,7 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 		d->make_follower_ui(d->drum_ui, QStringLiteral("drum"), tr("Drum follower"), tr("DRUMS"),
 		                    tr("Drums that follow the deck heard most: its tempo, its groove, doubling or answering its own"),
 		                    new snurra_drum_panel([this] { return drum_follower(); }, this));
+#endif
 		/* The master's beat kept on the leading deck's, while it has any
 		 * effect: a few times a second is near enough for its phase,
 		 * which the engine carries on from the clock between. */
@@ -3344,6 +3357,7 @@ bool snurra_dj::set_layout(const QString &which, QString *error) {
 			d->pad->hide();
 			d->show_pad(d->pad_button->isChecked());
 		}
+#ifdef CONFIG_SNURRA_FOLLOWERS
 		for (auto [ui, slot] : { std::pair{ &d->bass_ui, QStringLiteral("bass") }, std::pair{ &d->drum_ui, QStringLiteral("drummer") } }) {
 			ui->placed = placed.contains(slot);
 			button_row::offer(ui->button, !ui->placed);
@@ -3356,6 +3370,7 @@ bool snurra_dj::set_layout(const QString &which, QString *error) {
 				ui->show(ui->button->isChecked());
 			}
 		}
+#endif
 		d->layout_now = which;
 		d->make_sections();
 		d->set_touch(d->layout.touch());
@@ -3404,6 +3419,7 @@ void snurra_dj::choose_layout(const QString &which) {
 }
 
 snurra_dj::~snurra_dj() {
+#ifdef CONFIG_SNURRA_FOLLOWERS
 	/* The followers stay with the shared engine; with these decks gone
 	 * they have nothing to follow. */
 	for (snurra_follower *one : { static_cast<snurra_follower *>(d->bass), static_cast<snurra_follower *>(d->drums) })
@@ -3411,6 +3427,7 @@ snurra_dj::~snurra_dj() {
 			one->set_on(false);
 			one->follow(snurra_follower::lead_t());
 		}
+#endif
 	if (d->list_stop) d->list_stop->store(true);
 	/* The lanes' readers, joined while the lanes are still here: each hands
 	 * its pieces to them from a thread of its own, and went on doing so as
@@ -3728,6 +3745,7 @@ void snurra_sample_deck(snurra_tile *tile, snurra_fx::hit_t hit, int beats) {
 	wait->start();
 }
 
+#ifdef CONFIG_SNURRA_FOLLOWERS
 /* The deck heard most that has beats leads the followers, as it leads
  * the phase meters (mark_matches); told where it is twenty times a
  * second, so a tempo moved is followed within a beat's fraction. */
@@ -3764,6 +3782,7 @@ void snurra_dj_private::make_follower_ui(follower_ui &ui, const QString &word, c
 	QObject::connect(ui.button, &QToolButton::toggled, q, [&ui](bool on) { ui.show(on); });
 	QObject::connect(ui.window, &QDialog::finished, q, [&ui] { ui.button->setChecked(false); });
 }
+#endif
 
 void snurra_dj_private::mark_matches() {
 	int key = -1;
@@ -3915,6 +3934,7 @@ void snurra_dj_private::apply(const QString &control, snurra_control_kind kind, 
 		q->load(deck, media);
 		return;
 	}
+#ifdef CONFIG_SNURRA_FOLLOWERS
 	/* The followers' switches and knobs. */
 	if (control.startsWith(QLatin1String("bass_")) && bass_ui.panel) {
 		bass_ui.panel->take(control, at, step, relative, off);
@@ -3924,6 +3944,7 @@ void snurra_dj_private::apply(const QString &control, snurra_control_kind kind, 
 		drum_ui.panel->take(control, at, step, relative, off);
 		return;
 	}
+#endif
 	if (control == QLatin1String("master_level") || control.startsWith(QLatin1String("master_eq_"))) {
 		if (!engine) engine = shared_engine();
 		if (control == QLatin1String("master_level")) {
@@ -4587,6 +4608,7 @@ void snurra_dj_private::stop_preview() {
 	if (preview_seen) preview_seen->show_for(nullptr, QString());
 }
 
+#ifdef CONFIG_SNURRA_FOLLOWERS
 snurra_bass_follower *snurra_dj::bass_follower() {
 	if (d->bass) return d->bass;
 	if (!d->engine) d->engine = shared_engine();
@@ -4620,6 +4642,7 @@ void snurra_dj::start_following() {
 	}
 	d->tell_followers();
 }
+#endif
 
 bool snurra_dj::preview(const QString &path) {
 	if (path.isEmpty() || d->previewing == path) {

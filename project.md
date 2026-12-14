@@ -101,6 +101,38 @@ and everything above it knows nothing of SFTP or fuzznet.
   as `"snurra/deck.h"`, measured against the consumers first: BeerSSH has
   a `wire.h` and fuzzypickles a `clock.h`, which a bare `src/` on their
   include path would have made a matter of include order.
+- **Parts, each a CONFIG_ choice** {#parts} (the holder, 2026-12-14:
+  "We need to have a selective way of building snurra, all features
+  should be gated by CONFIG_ options like HAL9001 etc."; beerssh the same
+  day, inbox 20261214T1330Z: it uses `snurra_player` alone and its
+  binary grew 9.4% of text, 413 kB, from 608c4d6 to 9a321d0 with the
+  decks, effects and followers it never calls -- and holds back the ALSA
+  stutter fix for it; fuzzypickles uses `snurra_player` alone too).
+  `Kconfig` at the root names the parts, in Kconfig's own syntax, each
+  defaulting to in. A configuration is a file in Kconfig's `.config`
+  form naming only what differs (`# CONFIG_SNURRA_X is not set`), so
+  following the defaults is the file's silence, as hal9001's defconfigs
+  are; `SNURRA_CONFIG` names it before `include(snurra.pri)`, before
+  `include snurra.mk`, or on this tree's `make` (any target, with its
+  own `BUILD_DIR`). Each part in is `CONFIG_SNURRA_X=1` to the code and
+  its files to the build; out, none of its files is compiled and the
+  code that calls it is left out by `#ifdef`. A line naming no part is
+  refused, so a misspelt one does not quietly build everything.
+  **Read by qmake and make themselves, not generated:** hal9001 runs
+  kconfiglib to write a header, which would ask every consumer's build --
+  beerssh's Android build included -- for Python and a second vendored
+  kconfiglib; the parts are booleans, which both build languages read in
+  a few lines. The cost is that a part's files are named twice, in
+  `snurra.pri` and `snurra.mk`, beside its `Kconfig` entry; `make
+  check-parts` builds the player and the suite with each part off in
+  turn and runs the suite, which is what keeps every gate compiling.
+  **Parts so far:** FOLLOWERS (sec 3g). **Next, for beerssh's player
+  alone:** the decks view (`snurra_dj`, its mixer, heads, layouts,
+  controllers and pads) out of `embed.cpp`, which `snurra_player` shares,
+  then the player's window (`snurra_node`, the wire), effects and stems;
+  each widget a feature shares (the spectrum, now in `mixer.cpp`; the
+  knob and fader) in a file of its own, so a part out does not take a
+  view still using it.
 - **No licence yet.** Absent on purpose until the holder decides; not a
   gap to fill.
 

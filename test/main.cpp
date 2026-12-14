@@ -83,8 +83,10 @@ int main(int argc, char **argv) {
 	/* One class alone, for a script that runs one test of it
 	 * (test/estate_two_hosts.py): the others would fail its name. */
 	if (qEnvironmentVariable("SNURRA_TEST_CLASS") == QLatin1String("estate")) return run_estate_tests(argc, argv);
+#ifdef CONFIG_SNURRA_FOLLOWERS
 	if (qEnvironmentVariable("SNURRA_TEST_CLASS") == QLatin1String("bass")) return run_bass_tests(argc, argv);
 	if (qEnvironmentVariable("SNURRA_TEST_CLASS") == QLatin1String("drum")) return run_drum_tests(argc, argv);
+#endif
 	if (qEnvironmentVariable("SNURRA_TEST_CLASS") == QLatin1String("embed")) return run_embed_tests(argc, argv);
 	if (qEnvironmentVariable("SNURRA_TEST_CLASS") == QLatin1String("video")) return run_video_tests(argc, argv);
 	const int handover = run_handover_tests(argc, argv);
@@ -95,7 +97,11 @@ int main(int argc, char **argv) {
 	const int beats = run_beats_tests(argc, argv);
 	const int subtitles = run_subtitles_tests(argc, argv);
 	const int estate = run_estate_tests(argc, argv);
+#ifdef CONFIG_SNURRA_FOLLOWERS
 	const int bass = run_bass_tests(argc, argv);
 	const int drum = run_drum_tests(argc, argv);
+#else
+	const int bass = 0, drum = 0;
+#endif
 	return handover || codec || deck || embed || video || beats || subtitles || estate || bass || drum ? 1 : 0;
 }

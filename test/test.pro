@@ -12,7 +12,9 @@ QMAKE_CXXFLAGS_RELEASE -= -O2
 QMAKE_CXXFLAGS_RELEASE += -Os
 include(../snurra.pri)
 include(../app/fuzznet.pri)
-SOURCES += main.cpp bass_test.cpp drum_test.cpp handover_test.cpp codec_test.cpp deck_test.cpp embed_test.cpp video_test.cpp beats_test.cpp subtitles_test.cpp estate_test.cpp
+SOURCES += main.cpp handover_test.cpp codec_test.cpp deck_test.cpp embed_test.cpp video_test.cpp beats_test.cpp subtitles_test.cpp estate_test.cpp
 HEADERS += test_bytes.h
+# A part's own tests only where it is built (Kconfig, snurra.pri).
+contains(SNURRA_IN, FOLLOWERS): SOURCES += bass_test.cpp drum_test.cpp
 isEmpty(SNURRA_BIN): SNURRA_BIN = $$OUT_PWD/../build/snurra
 DEFINES += SNURRA_BIN=\\\"$$SNURRA_BIN\\\"

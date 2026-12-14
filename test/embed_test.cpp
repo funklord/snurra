@@ -74,10 +74,12 @@
 #include "snurra/deck_head.h"
 #include "snurra/mixer.h"
 #include "snurra/controls.h"
+#ifdef CONFIG_SNURRA_FOLLOWERS
 #include "snurra/bass_follower.h"
 #include "snurra/bass_panel.h"
 #include "snurra/drum_follower.h"
 #include "snurra/drum_panel.h"
+#endif
 #include "snurra/beats.h"
 #include "snurra/midi.h"
 #include "snurra/tile_state.h"
@@ -5628,14 +5630,20 @@ void embed_test::a_phones_decks_fit_and_show_a_section_at_a_time() {
 		return nullptr;
 	};
 	/* Each section by a control only it has. */
-	const QList<QPair<QString, QString>> sections{ { QStringLiteral("music"), QString() },
-		                                       { QStringLiteral("cues"), QStringLiteral("Hot cue 1") },
-		                                       { QStringLiteral("EQ"), QStringLiteral("Key lock") },
-		                                       { QStringLiteral("FX"), QStringLiteral("Roll 1/4") },
-		                                       { QStringLiteral("drums"), QStringLiteral("Drum loop") },
-		                                       { QStringLiteral("pad"), QString() },
-		                                       { QStringLiteral("bass"), QString() },
-		                                       { QStringLiteral("master"), QString() } };
+	QList<QPair<QString, QString>> sections{ { QStringLiteral("music"), QString() },
+		                                 { QStringLiteral("cues"), QStringLiteral("Hot cue 1") },
+		                                 { QStringLiteral("EQ"), QStringLiteral("Key lock") },
+		                                 { QStringLiteral("FX"), QStringLiteral("Roll 1/4") },
+		                                 { QStringLiteral("drums"), QStringLiteral("Drum loop") },
+		                                 { QStringLiteral("pad"), QString() },
+		                                 { QStringLiteral("bass"), QString() },
+		                                 { QStringLiteral("master"), QString() } };
+#ifndef CONFIG_SNURRA_FOLLOWERS
+	/* Built without the followers, no section for them. */
+	sections.removeAt(6);
+	for (QToolButton *one : bar->findChildren<QToolButton *>())
+		QVERIFY2(one->text() != QLatin1String("bass") && one->text() != QLatin1String("drummer"), qPrintable(one->text()));
+#endif
 	auto choose = [bar](const QString &section) {
 		for (QToolButton *one : bar->findChildren<QToolButton *>())
 			if (one->text() == section) {
@@ -5660,10 +5668,12 @@ void embed_test::a_phones_decks_fit_and_show_a_section_at_a_time() {
 			         qPrintable(QStringLiteral("%1 asks %2 x %3 and is %4 x %5").arg(section.first).arg(least.width()).arg(least.height()).arg(dj.width()).arg(dj.height())));
 			QCOMPARE(browser->isVisible(), section.first == QLatin1String("music"));
 			QCOMPARE(dj.findChild<QWidget *>(QStringLiteral("snurra-master-fx"))->isVisible(), section.first == QLatin1String("master"));
+#ifdef CONFIG_SNURRA_FOLLOWERS
 			/* The bass follower a section of its own, never a window. */
 			QCOMPARE(dj.findChild<QWidget *>(QStringLiteral("snurra-bass-panel"))->isVisible(), section.first == QLatin1String("bass"));
 			QVERIFY(!dj.findChild<QWidget *>(QStringLiteral("snurra-bass-window"))->isVisible());
 			QVERIFY(!dj.findChild<QWidget *>(QStringLiteral("snurra-bass-toggle"))->isVisible());
+#endif
 			for (QWidget *place : places) {
 				for (const auto &other : sections) {
 					if (other.second.isEmpty()) continue;
@@ -9458,6 +9468,7 @@ void embed_test::a_track_loaded_twice_is_an_instant_double() {
  * off, the low end goes quiet.
  */
 void embed_test::the_bass_follower_plays_the_chords_roots_under_a_deck() {
+#ifdef CONFIG_SNURRA_FOLLOWERS
 	QTemporaryDir dir, captures;
 	qputenv("SNURRA_OUTPUT", "capture:" + captures.path().toLocal8Bit());
 	auto quiet = qScopeGuard([] { qputenv("SNURRA_OUTPUT", "null"); });
@@ -9570,6 +9581,9 @@ void embed_test::the_bass_follower_plays_the_chords_roots_under_a_deck() {
 	double low = 0;
 	for (int note = 28; note <= 47; ++note) low = std::max(low, power_at(after, after.size() - window, window, 440 * std::pow(2.0, (note - 69) / 12.0)));
 	QVERIFY2(low < 1e3, qPrintable(QString::number(low)));
+#else
+	QSKIP("built without the followers (CONFIG_SNURRA_FOLLOWERS)");
+#endif
 }
 
 /*
@@ -9580,6 +9594,7 @@ void embed_test::the_bass_follower_plays_the_chords_roots_under_a_deck() {
  * at its default, nothing is kept.
  */
 void embed_test::the_bass_followers_panel_and_controller_set_it() {
+#ifdef CONFIG_SNURRA_FOLLOWERS
 	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("bass"));
 	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("controllers"));
 	auto clean = qScopeGuard([] {
@@ -9649,6 +9664,9 @@ void embed_test::the_bass_followers_panel_and_controller_set_it() {
 		density->setValue(int(std::lround(snurra_bass_params().density * 100)));
 		QVERIFY(!QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).contains(QStringLiteral("bass/density")));
 	}
+#else
+	QSKIP("built without the followers (CONFIG_SNURRA_FOLLOWERS)");
+#endif
 }
 
 /*
@@ -9658,6 +9676,7 @@ void embed_test::the_bass_followers_panel_and_controller_set_it() {
  * Heard from the mix alone (the stem not called "other"), they are not.
  */
 void embed_test::the_bass_follower_hears_the_chords_in_their_stem() {
+#ifdef CONFIG_SNURRA_FOLLOWERS
 	if (QStandardPaths::findExecutable(QStringLiteral("ffmpeg")).isEmpty()) QSKIP("no ffmpeg");
 	QTemporaryDir dir, captures;
 	qputenv("SNURRA_OUTPUT", "capture:" + captures.path().toLocal8Bit());
@@ -9748,6 +9767,9 @@ void embed_test::the_bass_follower_hears_the_chords_in_their_stem() {
 	qInfo("composed under the cluster: %d of %d on the chord's root (%s)", on_root, notes, qPrintable(said.join(QLatin1Char(' '))));
 	QVERIFY2(notes >= 6, qPrintable(said.join(QLatin1Char(' '))));
 	QVERIFY2(on_root == notes, qPrintable(said.join(QLatin1Char(' '))));
+#else
+	QSKIP("built without the followers (CONFIG_SNURRA_FOLLOWERS)");
+#endif
 }
 
 /*
@@ -9756,6 +9778,7 @@ void embed_test::the_bass_follower_hears_the_chords_in_their_stem() {
  * of the chords its lane plays -- Am, F, C, G, a bar each.
  */
 void embed_test::a_players_window_has_the_bass_follower_too() {
+#ifdef CONFIG_SNURRA_FOLLOWERS
 	QTemporaryDir dir;
 	const QString path = dir.filePath(QStringLiteral("chords.wav"));
 	const int chords[4][3] = { { 57, 60, 64 }, { 53, 57, 60 }, { 60, 64, 67 }, { 55, 59, 62 } };
@@ -9819,6 +9842,9 @@ void embed_test::a_players_window_has_the_bass_follower_too() {
 		}
 	}
 	QVERIFY2(notes >= 6 && on_root == notes, qPrintable(QStringLiteral("%1 of %2").arg(on_root).arg(notes)));
+#else
+	QSKIP("built without the followers (CONFIG_SNURRA_FOLLOWERS)");
+#endif
 }
 
 void embed_test::the_browser_previews_a_tune_in_the_headphones() {
@@ -10802,6 +10828,7 @@ int run_embed_tests(int argc, char **argv) {
  * test fails.
  */
 void embed_test::the_drum_follower_plays_under_a_deck_and_its_panel_sets_it() {
+#ifdef CONFIG_SNURRA_FOLLOWERS
 	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("drum"));
 	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("controllers"));
 	auto clean = qScopeGuard([] {
@@ -10936,6 +10963,9 @@ void embed_test::the_drum_follower_plays_under_a_deck_and_its_panel_sets_it() {
 	const double off_low = low_end(captured(), 12000);
 	QVERIFY2(off_low < on_low / 1000, qPrintable(QStringLiteral("%1 against %2").arg(off_low).arg(on_low)));
 	deck->set_playing(false);
+#else
+	QSKIP("built without the followers (CONFIG_SNURRA_FOLLOWERS)");
+#endif
 }
 
 #include "embed_test.moc"

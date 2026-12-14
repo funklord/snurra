@@ -1,0 +1,26 @@
+# snurra's parts, each a CONFIG_ choice a build makes (the holder,
+# 2026-12-14: "all features should be gated by CONFIG_ options like
+# HAL9001"; beerssh, inbox 20261214T1330Z: "the player tile only").
+#
+# A configuration is a file in Kconfig's .config form naming only what
+# differs from these defaults -- `CONFIG_SNURRA_FOLLOWERS=n` or
+# `# CONFIG_SNURRA_FOLLOWERS is not set` -- given to the build as
+# SNURRA_CONFIG (qmake: before include(snurra.pri); make: before
+# include snurra.mk; this tree's Makefile: `make SNURRA_CONFIG=file`).
+# Nothing reads this file to build: snurra.pri and snurra.mk read the
+# configuration themselves, so a consumer needs no Python. It is what a
+# person reads, and what `make menuconfig` edits a configuration with
+# where kconfiglib is installed. A part added here is added to
+# SNURRA_PARTS in snurra.pri and snurra.mk in the same change, with its
+# files and the parts it needs.
+
+mainmenu "snurra configuration"
+
+config SNURRA_FOLLOWERS
+	bool "Followers: a bass and drums played with the track heard most"
+	default y
+	help
+	  The bass follower and the drum follower (project.md sec 3g), their
+	  panels, the BASS and DRUMS buttons on the decks and the player
+	  window's "Bass follower..." and "Drum follower...". Off, none of
+	  bass_follower, drum_follower, follower or their panels is compiled.

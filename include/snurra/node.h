@@ -116,6 +116,7 @@ public:
 	void stop_following();
 
 	int tile_count() const { return int(m_tiles.size()); }
+#ifdef CONFIG_SNURRA_FOLLOWERS
 	/* The bass follower (bass_follower.h, project.md sec 3g) on this
 	 * window's engine, following the lane heard most; made at the first
 	 * asking, off until turned on. Its panel is the right-click's "Bass
@@ -124,6 +125,7 @@ public:
 	/* And the drum follower (drum_follower.h), the same way: its panel
 	 * is the right-click's "Drum follower...". */
 	class snurra_drum_follower *drum_follower();
+#endif
 
 	/* Files dropped from a file manager: a tile each, to the right a
 	 * train, below a stack (project.md sec 3b). */
@@ -361,12 +363,14 @@ private:
 	void stems_in(snurra_tile *tile, const QString &kept);
 	void mark(const QRect &landing, const QRect &shape);
 	snurra_engine *m_engine = nullptr;
+#ifdef CONFIG_SNURRA_FOLLOWERS
 	class snurra_bass_follower *m_bass = nullptr;
 	class snurra_drum_follower *m_drums = nullptr;
 	class QDialog *m_bass_window = nullptr;
 	class QDialog *m_drum_window = nullptr;
 	class QTimer *m_followers_timer = nullptr;
 	void start_following();
+#endif
 	/* The master section's window, opened from the bar (sec 3f, e). */
 	QWidget *m_master_window = nullptr;   /* the master apart, a window of its own */
 	QWidget *m_master_drawer = nullptr;   /* under the panel, or in the window */
