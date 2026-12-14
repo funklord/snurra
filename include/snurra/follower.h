@@ -33,7 +33,9 @@ class snurra_tile;
  * bar's sixteenths on the deck's beat, read from where the deck is heard,
  * from four bars held lock-free (a word a sixteenth, the bar's number
  * written last). Once a file, the bar's first beat is found by ear
- * (snurra_bass_downbeat), and "one" pressed is kept over it. Turned off,
+ * (snurra_bass_downbeat), and "one" pressed is kept over it -- one for
+ * every follower of the file, so the bass and the drums start their
+ * bars together. Turned off,
  * or the deck stopped, what is sounding is let go.
  */
 class snurra_follower : public snurra_generator {
@@ -141,6 +143,7 @@ private:
 	QString m_stem_of;
 	int m_heard_one = 0;
 	bool m_downbeat_sought = false;   /* for this file */
+	uint64_t m_shared_seen = 0;       /* the bars another follower told, last taken */
 	int64_t m_composed_to = INT64_MIN;
 	uint64_t m_composed_version = 0;
 

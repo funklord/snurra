@@ -11,6 +11,7 @@
 #include "snurra/bass_follower.h"
 #include "snurra/beats.h"
 #include "snurra/clock.h"
+#include "snurra/drum_follower.h"
 #include "test_bytes.h"
 
 namespace {
@@ -89,6 +90,7 @@ private slots:
 	void one_moves_the_bars_to_the_beat_pressed();
 	void the_bars_first_beat_is_heard_where_the_chords_change();
 	void the_follower_finds_the_bars_when_the_grid_starts_mid_bar();
+	void the_bass_and_the_drums_keep_one_bar_between_them();
 };
 
 /*
@@ -497,6 +499,62 @@ void bass_test::the_follower_finds_the_bars_when_the_grid_starts_mid_bar() {
 	QTRY_COMPARE(follower.one(), 1);
 	QTest::qWait(300);
 	QCOMPARE(follower.one(), 1);
+}
+
+/*
+ * The bass and the drums on one file start their bars together (the
+ * holder, 2026-12-14: "the bass and drum follower need to sync
+ * automatically"): "one" pressed on the drums is the bass's when it
+ * starts after them -- not what it would have heard for itself -- and
+ * pressed on the bass, the drums'.
+ */
+void bass_test::the_bass_and_the_drums_keep_one_bar_between_them() {
+	QTemporaryDir dir;
+	const QString path = dir.filePath(QStringLiteral("shared.wav"));
+	const int roots[4] = { 57, 53, 60, 55 };
+	const bool minor[4] = { true, false, false, false };
+	{
+		QFile file(path);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav_of(RATE * 40, [&](int i) {
+			/* Bars from grid beat 3, as heard by ear. */
+			const int c = ((i / BEAT + 1) / 4) % 4;
+			double v = 0;
+			for (int n : { roots[c], roots[c] + (minor[c] ? 3 : 4), roots[c] + 7 }) v += std::sin(2 * M_PI * hz(n) * i / RATE);
+			return int(3000 * v);
+		}));
+	}
+	snurra_follower::lead_t lead;
+	lead.source = path;
+	lead.grid = snurra_beat_grid{ double(BEAT), 0, 10, RATE };
+	lead.at_us = snurra_clock_us();
+	lead.frame = int64_t(5.4 * BEAT);
+	lead.rate = RATE;
+	lead.tempo = 0.001;
+	lead.playing = true;
+	snurra_drum_follower drums;
+	drums.follow(lead);
+	drums.set_on(true);
+	QTRY_COMPARE_WITH_TIMEOUT(drums.one(), 3, 5000);
+	/* At beat 5.4, beat 5 pressed: bars from beat 1. */
+	drums.set_one();
+	QTRY_COMPARE(drums.one(), 1);
+	snurra_bass_follower bass;
+	bass.follow(lead);
+	bass.set_on(true);
+	QTRY_VERIFY_WITH_TIMEOUT(bass.bar_now() >= 0, 5000);
+	QTest::qWait(500);
+	QCOMPARE(bass.one(), 1);
+	QCOMPARE(drums.one(), 1);
+	/* Pressed on the bass a beat on: the drums' too. */
+	lead.frame = int64_t(6.4 * BEAT);
+	lead.at_us = snurra_clock_us();
+	bass.follow(lead);
+	drums.follow(lead);
+	QTest::qWait(200);
+	bass.set_one();
+	QTRY_COMPARE(bass.one(), 2);
+	QTRY_COMPARE_WITH_TIMEOUT(drums.one(), 2, 2000);
 }
 
 int run_bass_tests(int argc, char **argv) {

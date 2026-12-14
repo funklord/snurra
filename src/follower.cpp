@@ -17,6 +17,35 @@ constexpr int64_t WRITING = INT64_MIN;
 
 int64_t floor_div(int64_t a, int64_t b) { return a >= 0 ? a / b : -((-a + b - 1) / b); }
 size_t slot_of(int64_t bar) { return size_t(((bar % 4) + 4) % 4); }
+
+/*
+ * The bar's first beat of a file, one for every follower of it (the
+ * holder, 2026-12-14: "the bass and drum follower need to sync
+ * automatically"): found by ear by whichever follows it first, or "one"
+ * pressed on either, and taken by the other -- each finding its own,
+ * the bass from the harmony and the drums from the mix, over other
+ * stretches of the file, they could start their bars a beat or two
+ * apart. Keyed by the file and its sound track.
+ */
+struct shared_one_t {
+	int one = 0;
+	bool pressed = false;
+	uint64_t version = 0;
+};
+std::mutex shared_lock;
+QHash<QString, shared_one_t> shared_ones;
+uint64_t shared_versions = 0;
+
+QString shared_key(const snurra_follower::lead_t &lead) {
+	return lead.source + QLatin1Char('|') + QString::number(lead.audio_track);
+}
+
+void share_one(const QString &key, int one, bool pressed, bool over) {
+	std::lock_guard<std::mutex> hold(shared_lock);
+	if (!over && shared_ones.contains(key)) return;
+	if (shared_ones.size() > 64) shared_ones.clear();
+	shared_ones.insert(key, shared_one_t{ one, pressed, ++shared_versions });
+}
 }
 
 float snurra_follower::lead_t::stem_level(const QString &name) const {
@@ -62,11 +91,16 @@ void snurra_follower::set_one() {
 	/* The beat heard, counted from the grid's own 0. */
 	const int64_t heard = int64_t(std::floor(beat + 0.5)) + m_one.load(std::memory_order_relaxed);
 	m_one_pressed.store(true, std::memory_order_relaxed);
-	m_one.store(int(((heard % 4) + 4) % 4), std::memory_order_relaxed);
+	const int one = int(((heard % 4) + 4) % 4);
+	m_one.store(one, std::memory_order_relaxed);
+	QString key;
 	{
 		std::lock_guard<std::mutex> hold(m_lock);
 		++m_asked_version;
+		key = shared_key(m_lead);
 	}
+	/* For the other followers of the file too. */
+	share_one(key, one, true, true);
 	m_wake.notify_all();
 }
 
@@ -140,8 +174,27 @@ void snurra_follower::work() {
 			/* Another file: its own bars, found by ear (below) or
 			 * pressed, from the next pass. */
 			m_downbeat_sought = false;
+			m_shared_seen = 0;
 			m_one_pressed.store(false, std::memory_order_relaxed);
 			if (m_one.exchange(0) != 0) continue;
+		}
+		/* Its bars as another follower of the file found or was told
+		 * them, since this one last looked. */
+		{
+			shared_one_t told;
+			{
+				std::lock_guard<std::mutex> hold(shared_lock);
+				told = shared_ones.value(shared_key(lead));
+			}
+			if (told.version != 0 && told.version != m_shared_seen) {
+				m_shared_seen = told.version;
+				m_downbeat_sought = true;
+				m_one_pressed.store(told.pressed, std::memory_order_relaxed);
+				if (told.one != one) {
+					m_one.store(told.one, std::memory_order_relaxed);
+					continue;
+				}
+			}
 		}
 		/* The beats heard are counted from the first: a new one, heard
 		 * again. */
@@ -194,7 +247,16 @@ void snurra_follower::work() {
 			m_downbeat_sought = true;
 			const double grid_first = grid.first / scale;
 			const int64_t from = std::max<int64_t>(0, int64_t(std::floor((double(lead.frame) - grid_first) / period)));
+			/* From the harmony for every follower, the drums' too, so the
+			 * bars are the ones the bass would hear: the stem carrying it
+			 * where there is one, else the mix. */
 			snurra_source *harmony = m_harmonic && m_stem ? m_stem.get() : m_reader.get();
+			std::unique_ptr<snurra_source> other;
+			if (!m_harmonic) {
+				const int at = int(lead.stem_names.indexOf(QStringLiteral("other")));
+				if (at >= 0) other = snurra_open_source(lead.stems, lead.rate, 0);
+				if (other && other->choose_audio_track(at + 1)) harmony = other.get();
+			}
 			std::vector<snurra_bass_beat> run;
 			for (int64_t k = 0; k < 32 && !m_one_pressed.load(std::memory_order_relaxed); ++k) {
 				const int64_t got = read(harmony, buffer, std::llround(grid_first + double(from + k) * period));
@@ -203,6 +265,7 @@ void snurra_follower::work() {
 			const int found = snurra_bass_downbeat(run);
 			if (found >= 0 && !m_one_pressed.load(std::memory_order_relaxed)) {
 				const int heard_one = int(((from + found) % 4 + 4) % 4);
+				share_one(shared_key(lead), heard_one, false, false);
 				if (heard_one != one) {
 					m_one.store(heard_one, std::memory_order_relaxed);
 					continue;

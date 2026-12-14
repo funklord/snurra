@@ -3704,6 +3704,19 @@ six beats unanswered) and live in
 `the_follower_finds_the_bars_when_the_grid_starts_mid_bar`: a grid whose
 beat 0 is a bar's second, nothing pressed, one() 3 and bar 1 on C
 throughout; with what is heard discarded, one() stays 0 and it fails.
+**One bar for both followers, 2026-12-14** (the holder: "the bass and
+drum follower need to sync automatically"): each found its own first
+beat -- the bass from the harmony stem, the drums from the mix, over
+32 beats from wherever each was turned on -- so the two could start
+their bars a beat or two apart, and "one" pressed moved only the one
+pressed on. Now the first beat is one per file (and sound track) for
+every follower in the process: found by ear by whichever follows the
+file first, always from the harmony (the "other" stem where there is
+one, the drums too), or pressed on either, and taken by the other at
+its next pass. Tested in `the_bass_and_the_drums_keep_one_bar_between_them`:
+"one" pressed on the drums is the bass's when it starts after them
+(not the 3 it would hear), and pressed on the bass, the drums'; with
+nothing taken from the other, the bass keeps 3 and it fails.
 **Not yet:** a deck playing a whole player (its mix has no one file to
 read ahead).
 **Heard by the holder, 2026-12-14:** "working", after the stutter was
