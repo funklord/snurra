@@ -1641,6 +1641,16 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 	QHBoxLayout *stem_row = new QHBoxLayout(m_stems);
 	stem_row->setContentsMargins(0, 0, 0, 0);
 	stem_row->setSpacing(1);
+	/* Where it has none yet, a button that makes them, in the place the
+	 * stems will be: they were offered only in a right-click menu, so
+	 * nobody found them (the holder, 2026-12-14: "Still no idea how to
+	 * control stems"). */
+	m_make_stems = new QToolButton(m_stems);
+	m_make_stems->setObjectName(QStringLiteral("snurra-make-stems"));
+	m_make_stems->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+	m_make_stems->setMinimumWidth(1);
+	connect(m_make_stems, &QToolButton::clicked, this, [this] { emit stems_requested(this); });
+	stem_row->addWidget(m_make_stems);
 	for (int k = 0; k < snurra_deck::STEMS; ++k) {
 		QToolButton *one = new QToolButton(m_stems);
 		one->setObjectName(QStringLiteral("snurra-stem-%1").arg(k + 1));
@@ -2952,7 +2962,18 @@ void snurra_tile::show_stems() {
 		m_stem_fx[k]->setChecked(m_deck && m_deck->stem_fx(k));
 		m_stem_fx[k]->setVisible(k < count);
 	}
-	m_stems->setVisible(count > 0);
+	/* None yet: made from its file -- not a stem file's, not a player's
+	 * -- where Demucs is here, or opened where they were kept. */
+	const QString file = m_state.sound_source();
+	const bool plain = count == 0 && m_state.player.empty() && QFileInfo(file).isFile() && snurra_stem_names(file).isEmpty();
+	const bool kept = plain && !snurra_separation::kept(file).isEmpty();
+	const bool makes = plain && (kept || !snurra_separation::program().isEmpty());
+	m_make_stems->setText(kept ? tr("Stems") : tr("Make stems"));
+	m_make_stems->setAccessibleName(kept ? tr("Open its stems") : tr("Make stems"));
+	m_make_stems->setToolTip(kept ? tr("Its stems, made before: drums, bass, other and vocals, each heard or not")
+	                              : tr("Separate it into drums, bass, other and vocals with Demucs (minutes); then each is heard or not, here"));
+	m_make_stems->setVisible(makes);
+	m_stems->setVisible(count > 0 || makes);
 }
 
 void snurra_tile::leading_beat(const QList<snurra_tile *> &tiles, int64_t &at_us, double &seconds) {

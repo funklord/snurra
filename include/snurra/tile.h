@@ -516,6 +516,9 @@ signals:
 	/* Its socket clicked: the plug wanted here, or out. */
 	void listen_requested(snurra_tile *tile, bool on);
 	void key_sync_requested(snurra_tile *tile);
+	/* "Make stems" pressed: its file separated into stems, or the ones
+	 * kept opened, by the window or the deck view. */
+	void stems_requested(snurra_tile *tile);
 	void controls_changed(snurra_tile *tile);
 	/* Files, folders or links dropped on the full-screen picture (a window
 	 * of its own), for the window to add; nothing takes them embedded. */
@@ -655,6 +658,7 @@ private:
 	QPointer<QWidget> m_stems;   /* the stems' row */
 	QToolButton *m_stem[4] = {};
 	QToolButton *m_stem_fx[4] = {};   /* beside each: it through the effects */
+	QToolButton *m_make_stems = nullptr;   /* where it has none yet */
 	int m_stems_known = 0;
 	const void *m_stems_deck = nullptr;   /* the deck they were shown for */
 	void show_stems();

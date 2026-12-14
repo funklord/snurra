@@ -3581,6 +3581,14 @@ void snurra_dj_private::install(int deck, snurra_tile *tile, const QString &name
 	});
 	QObject::connect(tile, &snurra_tile::key_sync_requested, dj,
 	                 [this, deck](snurra_tile *asking) { asking->match_key_of(other_than(deck)); });
+	/* "Make stems" on the deck: its stems when Demucs has made them, or
+	 * at once where they were kept. */
+	QObject::connect(tile, &snurra_tile::stems_requested, dj, [this](snurra_tile *asking) {
+		const QString path = asking->state().sound_source();
+		const QString kept = snurra_separation::kept(path);
+		if (!kept.isEmpty()) asking->deck()->attach_stems(kept);
+		else separate({ path });
+	});
 	/* Pulled out of the window by its title: a window of its own takes it
 	 * there (project.md sec 3f), where this deck view is on the wire. */
 	QObject::connect(tile, &snurra_tile::handle_released, dj, [this, deck](snurra_tile *, const QPoint &global) {

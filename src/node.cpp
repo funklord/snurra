@@ -582,6 +582,7 @@ snurra_tile *snurra_node::add_tile(const snurra_tile_state &state, bool held) {
 	connect(tile, &snurra_tile::nudge_requested, this, &snurra_node::nudge_lane);
 	connect(tile, &snurra_tile::sync_requested, this, [this](snurra_tile *asking) { sync(asking); });
 	connect(tile, &snurra_tile::key_sync_requested, this, [this](snurra_tile *asking) { sync_key(asking); });
+	connect(tile, &snurra_tile::stems_requested, this, [this](snurra_tile *asking) { separate(asking); });
 	connect(tile, &snurra_tile::seek_requested, this, &snurra_node::seek_group);
 	connect(tile, &snurra_tile::shift_requested, this, &snurra_node::shift_lane);
 	/* Dropped on the full-screen picture, where nothing else of the window

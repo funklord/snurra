@@ -1389,6 +1389,17 @@ this computer's that could be separated. A window's lanes
 open none: there each stem is a lane already. Not yet: the decks'
 levels kept with the set.
 
+**"Make stems" on the deck, 2026-12-14** (the holder: "Still no idea
+how to control stems"): the row was shown only once a deck had stems,
+and making them was in two right-click menus, so nothing on screen said
+stems existed. Now the row is there for every file of this computer
+that has none yet while Demucs is here: one button, "Make stems",
+separating it (or "Stems", opening ones kept), and the stems' own
+buttons in its place when done. The same in a player's window, where
+the stems come as lanes. Tested in
+`a_deck_playing_a_track_has_its_stems_once_it_is_separated`, pressed in
+place of the call it made before.
+
 **Separate on load, 2026-12-12** (the holder: "auto-separate on load as
 an option", once Demucs ran on the GPU, 31 s a track): with "Separate
 each track loaded on a deck" ticked in the browser's right-click, every
