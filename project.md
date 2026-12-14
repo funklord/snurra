@@ -663,23 +663,31 @@ nothing more. Not tested: the rows' title and artist (a WAV has no tags).
   ID" off drops the ID after it too.
 - **One widget per feature, one arrangement** {#one-widget-per-feature}
   (the holder, 2026-12-14: "We should not do different knob layouts
-  etc. We should create a widget for each feature that we reuse").
-  Status: open -- the direction is the holder's and taken; which shape
-  each widget settles on is to settle with them.
-  Done so far: the follower panel (one class for the bass and the
-  drums, `follower_panel.h`), the spectrum (`spectrum.h`, drawn behind a
-  strip and behind a tile's line), the EQ line (`eq_line.h`, out of
-  `tile.cpp`), a file's shown name (`names.h`). Where one feature is
-  still laid out more than one way: **the EQ** -- three knobs and a
-  filter down a mixer strip, the drawn line with a filter knob beside it
-  on a tile; **the effects panel** -- one row on a desk, two rows on half
-  a phone, one on a phone on its side, its pads in rows of ten or five
-  (`snurra_fx_panel::arrange`); **the master** -- a column on the decks'
-  mixer, a row in a player's drawer. Best guess, to be built unless the
-  holder says otherwise: each such widget lays its controls out once, in
-  one order, and wraps where it is narrow (qtkit's flow layout) rather
-  than rearranging; the mixer strip keeps its knobs, a DJ mixer's own,
-  and opens the same EQ line as the tile's under "EQ".
+  etc. We should create a widget for each feature that we reuse"; and on
+  the effects panel, "yes ... each FX should be in a separate box and not
+  affecting the other widgets").
+  Status: settled 2026-12-14 for the effects panel; open for the EQ and
+  the master.
+  Done: the follower panel (one class for the bass and the drums,
+  `follower_panel.h`), the spectrum (`spectrum.h`), the EQ line
+  (`eq_line.h`), a file's shown name (`names.h`). **The effects panel**
+  (`snurra_fx_panel`): each effect a framed box laid out inside one way
+  only -- the effect and its on, the effect's knobs and beats, the rolls,
+  the pads (reverse and gate held; brake, backspin, echo out), the parts
+  it works on, the drums (pads over how they go) -- and the boxes placed
+  on lines in that order, as many to a line as fit whole: a phone has
+  more lines, a desk fewer, and no box is arranged another way. It
+  replaced three arrangements (a desk's row, half a phone's two rows and
+  pads five across, a phone on its side's ten across) and the reckoning
+  of pads across by their words. Only the size of what is in a box is a
+  finger's or a mouse's; the knobs say "mix" and "tone" on both. Placed
+  by the panel itself rather than qtkit's flow layout, which beerssh,
+  taking snurra without qtkit, does not build. The phone's FX section,
+  the 768-high laptop and the player's drawer all fit as before (their
+  tests). Still laid out more than one way: **the EQ** -- three knobs
+  and a filter down a mixer strip, the drawn line on a tile -- and **the
+  master**, a column on the decks' mixer, a row in a player's drawer;
+  the holder's to say whether those want the same.
 - **One copy of each dependency, at the leaf** (the holder 2026-11-24,
   claude-guidelines' harmonization.md; snurra step 2 of 8, after
   fuzznet's 24071d77, inbox 20261124T0220Z). snurra keeps its

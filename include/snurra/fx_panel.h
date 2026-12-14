@@ -39,8 +39,9 @@ public:
 	 * (decks/effect_pads; closed, the default, keeps nothing). */
 	void show_pads(bool shown);
 	bool pads_shown() const;
-	/* The pads opened or folded away: the window around them may fit
-	 * itself again (a player's, which keeps its height to what shows). */
+	/* The pads opened or folded away, or its boxes onto other lines: the
+	 * window around it may fit itself again (a player's, which keeps its
+	 * height to what shows). */
 	std::function<void()> on_pads;
 	/* For a finger: the pads larger and always there -- the section they
 	 * are in is the drawer -- in rows of five, the rolls, then what plays
@@ -74,10 +75,23 @@ protected:
 private:
 	void arrange();
 	bool m_touch = false, m_wide = false;
-	/* For a finger, the pads across a line: ten wide, five on half a
-	 * phone, fewer where their words would be cut (a fold's cover). */
-	int pads_across() const;
-	int m_across = 0;   /* as last arranged */
+	/*
+	 * Each effect in a box of its own, laid out inside one way and never
+	 * another (the holder, 2026-12-14: "each FX should be in a separate
+	 * box and not affecting the other widgets"): the effect chosen and its
+	 * knobs, the rolls, the pads (held and release), the parts it works
+	 * on, the drums. The boxes go on lines in this order, as many to
+	 * a line as fit whole, the rest on the next: a narrow panel has more
+	 * lines, never another arrangement inside a box. Only the size of
+	 * what is in them is a finger's or a mouse's.
+	 */
+	QWidget *m_effect_box = nullptr, *m_knob_box = nullptr;
+	QWidget *m_roll_box = nullptr, *m_hold_box = nullptr, *m_band_box = nullptr;
+	QVBoxLayout *m_unit_lines = nullptr, *m_pad_lines = nullptr;
+	/* Where each list of boxes broke into lines, last placed. */
+	QList<int> m_unit_breaks, m_pad_breaks;
+	void flow(bool again = false);
+	static QList<int> place_boxes(QVBoxLayout *lines, const QList<QWidget *> &boxes, int width, const QList<int> &was, bool again);
 	QList<QWidget *> m_unit_row, m_roll_row, m_band_row, m_drum_row;   /* in order; a label first in the pads' */
 	QVBoxLayout *m_rows = nullptr;
 	void apply();

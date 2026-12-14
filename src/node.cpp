@@ -1990,7 +1990,11 @@ void snurra_node::show_master(bool open) {
 		 * "Opening pads in player then closing it breaks the layout" --
 		 * the drawer kept the pads' height, empty). */
 		effects->on_pads = [this] {
-			if (m_master_drawer && m_master_drawer->parentWidget() == this) fit_to_drawers();
+			/* After a fit already asked, which reads the size the drawer
+			 * had before its boxes moved. */
+			QTimer::singleShot(0, this, [this] {
+				if (m_master_drawer && m_master_drawer->parentWidget() == this) fit_to_drawers();
+			});
 		};
 		rows->addWidget(effects);
 #endif

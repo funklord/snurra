@@ -7,6 +7,8 @@
 #include <QComboBox>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QFrame>
+#include <QResizeEvent>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -244,7 +246,8 @@ snurra_fx_panel::snurra_fx_panel(QWidget *parent, const QString &title) : QWidge
 
 	/* An RMX-1000's X-pad: each a hit as it is pressed, and again at the
 	 * step chosen while it is held; with the loop on, they go round. */
-	m_drums = new QWidget(m_pads);
+	m_drums = new QFrame(m_pads);
+	static_cast<QFrame *>(m_drums)->setFrameShape(QFrame::StyledPanel);
 	m_drums->setMinimumWidth(1);
 	QLabel *drum_word = new QLabel(tr("drum"), m_drums);
 	drum_word->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
@@ -392,103 +395,121 @@ snurra_fx_panel::snurra_fx_panel(QWidget *parent, const QString &title) : QWidge
 	connect(m_beats, &QComboBox::currentIndexChanged, this, &snurra_fx_panel::apply);
 }
 
-/*
- * As many pads across as their words fit, up to ten (the whole of a
- * phone on its side) or five (half of one): a fold's cover screen, 317
- * wide, cut "brake" to "b...e" five to a deck, and the master's ten to a
- * line, all its drum pads to "...". A pad's word is its own width and a
- * little margin; not yet shown, the most. Fewer than ten, the drums are
- * stacked as on half a phone.
- */
-int snurra_fx_panel::pads_across() const {
-	const int most = m_wide ? 10 : 5;
-	if (!m_touch || width() <= 0) return most;
-	QFont words = font();
-	snurra_scale_font(words, m_wide ? 0.76 : 0.82);
-	const QFontMetrics metrics(words);
-	int widest = 0;
-	for (QWidget *one : m_roll_row)
-		if (QToolButton *pad = qobject_cast<QToolButton *>(one)) widest = std::max(widest, metrics.horizontalAdvance(pad->text()));
-	const int each = widest + 6 + 2;
-	/* Ten, five, then four or three: nine to a line left one pad alone. */
-	const int fit = width() / std::max(1, each);
-	return fit >= most ? most : fit >= 5 ? 5 : std::max(3, fit);
-}
-
 void snurra_fx_panel::resizeEvent(QResizeEvent *event) {
 	QWidget::resizeEvent(event);
-	if (m_touch && pads_across() != m_across) QTimer::singleShot(0, this, [this] {
-		if (pads_across() != m_across) arrange();
-	});
+	/* Lines as wide as it now is: placed again once the event is done,
+	 * where the boxes break otherwise. */
+	if (event->size().width() != event->oldSize().width()) QTimer::singleShot(0, this, [this] { flow(); });
 }
 
-/* Its controls laid out, for a desk or for a finger. */
-void snurra_fx_panel::arrange() {
-	m_across = pads_across();
-	delete m_pads->layout();
-	while (QLayoutItem *item = m_rows->takeAt(0)) {
-		if (QLayout *inner = item->layout())
-			while (QLayoutItem *one = inner->takeAt(0)) delete one;
+/* A box: its frame, and inside, its widgets in the one order it has. */
+static QWidget *box_of(QWidget *parent, const QList<QList<QWidget *>> &rows, QWidget *widest = nullptr) {
+	QFrame *box = new QFrame(parent);
+	box->setFrameShape(QFrame::StyledPanel);
+	box->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
+	box->setMinimumWidth(1);
+	QVBoxLayout *inside = new QVBoxLayout(box);
+	inside->setContentsMargins(2, 1, 2, 1);
+	inside->setSpacing(1);
+	for (const QList<QWidget *> &row : rows) {
+		QHBoxLayout *line = new QHBoxLayout;
+		line->setSpacing(2);
+		for (QWidget *one : row) line->addWidget(one, one == widest ? 1 : 0);
+		inside->addLayout(line);
+	}
+	return box;
+}
+
+/*
+ * `boxes` on lines of `lines`, in order, as many to a line as fit whole in
+ * `width`; one wider than a line has a line of its own. Where they break
+ * is returned, and nothing is moved where it breaks as `was` did unless
+ * `again`: a line laid out anew loses nothing, but a resize must not
+ * relay itself for ever.
+ */
+QList<int> snurra_fx_panel::place_boxes(QVBoxLayout *lines, const QList<QWidget *> &boxes, int width, const QList<int> &was, bool again) {
+	QList<int> breaks;
+	const int gap = lines->spacing();
+	int used = 0;
+	for (int i = 0; i < boxes.size(); ++i) {
+		if (boxes[i]->isHidden()) continue;
+		const int wide = boxes[i]->sizeHint().width();
+		if (used > 0 && used + gap + wide > width) {
+			breaks << i;
+			used = 0;
+		}
+		used += (used > 0 ? gap : 0) + wide;
+	}
+	if (breaks == was && !again) return breaks;
+	while (QLayoutItem *item = lines->takeAt(0)) {
+		if (QLayout *line = item->layout())
+			while (QLayoutItem *one = line->takeAt(0)) delete one;
 		delete item;
 	}
-	auto row_of = [this](const QList<QWidget *> &widgets, QWidget *widest) {
-		QHBoxLayout *row = new QHBoxLayout;
-		row->setSpacing(m_touch ? 6 : 4);
-		for (QWidget *one : widgets) row->addWidget(one, one == widest ? 1 : 0);
-		m_rows->addLayout(row);
-	};
-	if (m_touch && !m_wide) {
-		row_of({ m_on, m_kind }, m_kind);
-		row_of({ m_amount, m_param, m_extra, m_beats }, m_beats);
-	} else {
-		row_of(m_unit_row, m_kind);
-	}
-	m_rows->addWidget(m_pads);
-	QGridLayout *pads = new QGridLayout(m_pads);
-	pads->setContentsMargins(0, 0, 0, 0);
-	pads->setSpacing(2);
-	int row = 0;
-	for (const QList<QWidget *> &line : { m_roll_row, m_band_row }) {
-		if (!m_touch) {
-			QHBoxLayout *one = new QHBoxLayout;
-			one->setSpacing(2);
-			for (QWidget *pad : line) one->addWidget(pad);
-			pads->addLayout(one, row++, 0);
-			continue;
+	QHBoxLayout *line = nullptr;
+	for (int i = 0; i < boxes.size(); ++i) {
+		if (!line || breaks.contains(i)) {
+			if (line) line->addStretch(1);
+			line = new QHBoxLayout;
+			line->setSpacing(gap);
+			lines->addLayout(line);
 		}
-		/* The row's own word left out: the pads say it. */
-		const int across = line == m_band_row ? 3 : m_across;
-		QGridLayout *grid = new QGridLayout;
-		grid->setSpacing(2);
-		for (int i = 1; i < line.size(); ++i)
-			grid->addWidget(line[i], (i - 1) / across, (i - 1) % across, line == m_band_row ? Qt::AlignHCenter : Qt::Alignment());
-		for (int i = 0; i < across; ++i) grid->setColumnStretch(i, 1);
-		pads->addLayout(grid, row++, 0);
+		line->addWidget(boxes[i]);
 	}
-	if (!m_lent) pads->addWidget(m_drums, row, 0);
-	/* The drums: a row, or on half a phone the pads, what they do, and
-	 * the two knobs. */
-	delete m_drums->layout();
-	QGridLayout *drums = new QGridLayout(m_drums);
-	drums->setContentsMargins(0, 0, 0, 0);
-	drums->setSpacing(2);
-	const bool stacked = m_touch && (!m_wide || m_across < 10);
-	/* Narrower still (a fold's cover), the rate a line of its own, and
-	 * loop and mute half a line each: four across cut them to "l...p". */
-	const int narrow = stacked && m_across < 5 ? 1 : 0;
-	for (int i = m_touch ? 1 : 0; i < m_drum_row.size(); ++i) {
-		const int at = m_touch ? i - 1 : i;
-		if (!stacked) drums->addWidget(m_drum_row[i], 0, at);
-		else if (at < 4) drums->addWidget(m_drum_row[i], 0, at);
-		else if (at == 4) drums->addWidget(m_drum_row[i], 1, 0, 1, narrow ? 4 : 2);
-		else if (at < 7 && narrow) drums->addWidget(m_drum_row[i], 2, (at - 5) * 2, 1, 2);
-		else if (at < 7) drums->addWidget(m_drum_row[i], 1, at - 3);
-		else if (at < 9) drums->addWidget(m_drum_row[i], 2 + narrow, at - 7, Qt::AlignHCenter);
-		else drums->addWidget(m_drum_row[i], 2 + narrow, 2, 1, 2);
+	if (line) line->addStretch(1);
+	return breaks;
+}
+
+/* The boxes on lines for the width it has; `again` lays them out anew. */
+void snurra_fx_panel::flow(bool again) {
+	const int width = std::max(1, this->width() > 1 ? this->width() : sizeHint().width());
+	const QList<int> unit = place_boxes(m_unit_lines, { m_effect_box, m_knob_box }, width, m_unit_breaks, again);
+	QList<QWidget *> pads{ m_roll_box, m_hold_box, m_band_box };
+	if (!m_lent) pads << m_drums;
+	const QList<int> pad = place_boxes(m_pad_lines, pads, width, m_pad_breaks, again);
+	if (unit == m_unit_breaks && pad == m_pad_breaks && !again) return;
+	m_unit_breaks = unit;
+	m_pad_breaks = pad;
+	updateGeometry();
+	/* Taller or shorter: what holds it may fit itself again. */
+	if (on_pads) on_pads();
+}
+
+/* Its boxes made once, and the size of what is in them for a desk or
+ * for a finger: their arrangement is the same for both. */
+void snurra_fx_panel::arrange() {
+	if (!m_effect_box) {
+		m_effect_box = box_of(this, { { m_on, m_kind } }, m_kind);
+		m_effect_box->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+		m_knob_box = box_of(this, { { m_amount, m_param, m_extra, m_beats, m_open } });
+		/* The rolls with their word, the pads -- reverse and gate held,
+		 * brake, backspin and echo out to end -- and the parts the
+		 * effects work on: each its own. */
+		m_roll_box = box_of(m_pads, { m_roll_row.mid(0, 1 + int(m_rolls.size())) });
+		m_hold_box = box_of(m_pads, { m_roll_row.mid(1 + int(m_rolls.size())) });
+		m_band_box = box_of(m_pads, { m_band_row });
+		/* The drums: their pads with their word, then how they go. */
+		QVBoxLayout *inside = new QVBoxLayout(m_drums);
+		inside->setContentsMargins(2, 1, 2, 1);
+		inside->setSpacing(1);
+		QHBoxLayout *hits = new QHBoxLayout;
+		hits->setSpacing(2);
+		for (int i = 0; i <= snurra_fx::HITS; ++i) hits->addWidget(m_drum_row[i]);
+		QHBoxLayout *how = new QHBoxLayout;
+		how->setSpacing(2);
+		for (int i = snurra_fx::HITS + 1; i < m_drum_row.size(); ++i) how->addWidget(m_drum_row[i]);
+		inside->addLayout(hits);
+		inside->addLayout(how);
+		m_drums->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
+		m_unit_lines = new QVBoxLayout;
+		m_unit_lines->setSpacing(4);
+		m_rows->addLayout(m_unit_lines);
+		m_rows->addWidget(m_pads);
+		m_pad_lines = new QVBoxLayout(m_pads);
+		m_pad_lines->setContentsMargins(0, 0, 0, 0);
+		m_pad_lines->setSpacing(4);
 	}
-	if (m_touch)
-		for (int i = 0; i < drums->columnCount(); ++i) drums->setColumnStretch(i, 1);
-	/* All of it under two decks in a phone on its side: a little less. */
+	/* For a finger: taller, and the pads' words a little smaller. */
 	const int high = !m_touch ? 0 : m_wide ? snurra_tile::TOUCH * 6 / 7 : snurra_tile::TOUCH;
 	for (const QList<QWidget *> &line : { m_unit_row, m_roll_row, m_band_row, m_drum_row })
 		for (QWidget *one : line) {
@@ -496,10 +517,6 @@ void snurra_fx_panel::arrange() {
 			/* A pad held, a knob turned, with the other hand at something
 			 * else; a list is opened by one. */
 			if (qobject_cast<QToolButton *>(one) || qobject_cast<QDial *>(one)) snurra_take_fingers(one, m_touch);
-			if (line != m_unit_row && qobject_cast<QToolButton *>(one))
-				one->setSizePolicy(m_touch ? QSizePolicy::Ignored : QSizePolicy::Preferred, QSizePolicy::Fixed);
-			/* Five to half a phone, ten to it on its side: words a little
-			 * smaller, or they are cut ("s...e"). */
 			if (line != m_unit_row) {
 				QFont words = font();
 				if (m_touch) snurra_scale_font(words, m_wide ? 0.76 : 0.82);
@@ -509,15 +526,15 @@ void snurra_fx_panel::arrange() {
 	for (snurra_choice *one : { m_kind, m_beats, m_drum_rate }) one->set_touch(m_touch);
 	show_mutes();
 	const int knob = m_touch ? high : fontMetrics().height() * 2;
-	/* Their names on them for a finger, which no tooltip answers. */
-	m_amount->set_caption(m_touch ? tr("mix") : QString());
-	m_param->set_caption(m_touch ? tr("tone") : QString());
-	m_drum_level->set_caption(m_touch ? tr("vol") : QString());
-	m_drum_pitch->set_caption(m_touch ? tr("pitch") : QString());
+	/* Their names on them, for a finger and a mouse alike. */
+	m_amount->set_caption(tr("mix"));
+	m_param->set_caption(tr("tone"));
+	m_drum_level->set_caption(tr("vol"));
+	m_drum_pitch->set_caption(tr("pitch"));
 	for (snurra_knob *one : { m_amount, m_param, m_extra, m_drum_level, m_drum_pitch, m_bands[0], m_bands[1], m_bands[2] }) one->setFixedSize(knob, knob);
-	for (const QList<QWidget *> &line : { m_roll_row, m_band_row, m_drum_row })
-		if (!line.isEmpty()) line.first()->setVisible(!m_touch);
+	/* The pads are always there for a finger: the section is the drawer. */
 	m_open->setVisible(!m_touch);
+	flow(true);
 }
 
 void snurra_fx_panel::lend_drums(QBoxLayout *to) {
@@ -526,7 +543,7 @@ void snurra_fx_panel::lend_drums(QBoxLayout *to) {
 	if (to) to->addWidget(m_drums);
 	else m_drums->setParent(m_pads);
 	m_drums->show();
-	arrange();
+	flow(true);
 }
 
 void snurra_fx_panel::apply_sounds() {
@@ -571,7 +588,7 @@ void snurra_fx_panel::set_touch(bool touch, bool wide) {
 	arrange();
 	show_pads(m_open->isChecked());
 	/* Reckoned now, hidden or not: shown later, it would ask for the old
-	 * arrangement's height first. */
+	 * sizes' height first. */
 	for (QLayout *one : { m_pads->layout(), layout() }) {
 		one->invalidate();
 		one->activate();
