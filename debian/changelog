@@ -1,3 +1,12 @@
+snurra (0.12-003) unstable; urgency=medium
+
+  * A spectrum behind each mixer strip's EQ, in place of the level meter:
+    the deck after its gain and EQ, each knob's band behind it; and
+    behind a tile's drawn EQ line on a phone. Full, light or off, on a
+    right-click or a finger held on the EQ's names.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Mon, 14 Dec 2026 04:46:44 +0100
+
 snurra (0.12-002) unstable; urgency=medium
 
   * The bass follower hears where a bar begins, from where the chords
