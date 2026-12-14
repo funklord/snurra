@@ -1,3 +1,13 @@
+snurra (0.14-002) unstable; urgency=medium
+
+  * The EQ's knobs one way everywhere: high and mid over low and the
+    filter, on a mixer strip, a tile and the master.
+  * A tile's EQ shown as chosen under "EQ shown": the line, the knobs, or
+    both; the line's extra bands and its drawn filter each can be off.
+  * The master one way on the decks' mixer and in a player's drawer.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Mon, 14 Dec 2026 20:37:37 +0100
+
 snurra (0.14-001) unstable; urgency=medium
 
   * The effects panel as boxes, one for each effect, laid out inside one
