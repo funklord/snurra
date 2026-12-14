@@ -3796,7 +3796,18 @@ sec 3a's:
   even under rtkit's real time), three periods none at load 25, four
   none at 30. Not the bass follower, measured the same night: two decks
   15% of a core, 16% with it on. Tested on a loopback dmix of 1024-frame
-  periods (`alsa_keeps_three_of_a_dmixs_periods`); **null**
+  periods (`alsa_keeps_three_of_a_dmixs_periods`). End to end on the
+  ml350's own dmix, the player playing a silent file for 30 s at load
+  26-29: at 40 ms 227 underruns and a worst clock error of 7.3 ms; with
+  the floor none, and 74 us. (A loopback dmix of the same periods let
+  snurra pass at 40 ms while a bare writer underran there, so the test
+  holds the buffer's size, not the timing.) **Real time through
+  rtkit was not taken** (2026-12-14): rtkit runs here and grants SCHED_RR
+  10, but only to a process capped by RLIMIT_RTTIME, which kills the
+  whole player if the thread ever runs 200 ms without blocking -- a
+  player ended mid-set is worse than a stutter -- and three periods
+  already held at load 36 without it. Asked again if underruns come
+  back at three; **null**
   and **capture:<dir>**, paced by the clock, for no sound card and for the
   tests. `$SNURRA_OUTPUT` chooses; one that will not open falls back to
   null, said (`qWarning`: stderr here, logcat on Android). PortAudio was
