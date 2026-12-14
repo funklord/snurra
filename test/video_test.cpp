@@ -1979,6 +1979,7 @@ void video_test::a_local_films_srt_is_found_when_its_bytes_are_given() {
  * it with the controls. The button opens it.
  */
 void video_test::a_dj_decks_film_starts_with_its_picture_closed() {
+#ifdef CONFIG_SNURRA_DJ
 	if (m_ffmpeg.isEmpty()) QSKIP("no ffmpeg");
 	const QString name = QStringLiteral("deck.mp4");
 	QVERIFY(make(name, { QStringLiteral("-c:v"), QStringLiteral("libx264") }, 0));
@@ -2003,6 +2004,9 @@ void video_test::a_dj_decks_film_starts_with_its_picture_closed() {
 	button->click();
 	QVERIFY(button->isChecked());
 	QVERIFY(!above->isHidden());
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*

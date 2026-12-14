@@ -22,7 +22,7 @@ SNURRA_ROOT = $$PWD
 # CONFIG_SNURRA_X=1 to the code and its files to the build; one out
 # compiles none of them, and a part that needs another refuses to be in
 # without it. Read here, so a consumer needs nothing but qmake.
-SNURRA_PARTS = FOLLOWERS
+SNURRA_PARTS = FOLLOWERS DJ
 SNURRA_CONFIG_LINES =
 !isEmpty(SNURRA_CONFIG) {
     !exists($$SNURRA_CONFIG): error("snurra: no configuration at $$SNURRA_CONFIG")
@@ -71,7 +71,6 @@ SOURCES += \
     $$SNURRA_ROOT/src/engine.cpp \
     $$SNURRA_ROOT/src/fingerprint.cpp \
     $$SNURRA_ROOT/src/names.cpp \
-    $$SNURRA_ROOT/src/layout.cpp \
     $$SNURRA_ROOT/src/library.cpp \
     $$SNURRA_ROOT/src/marker.cpp \
     $$SNURRA_ROOT/src/marks.cpp \
@@ -79,13 +78,12 @@ SOURCES += \
     $$SNURRA_ROOT/src/output.cpp \
     $$SNURRA_ROOT/src/peaks.cpp \
     $$SNURRA_ROOT/src/render.cpp \
+    $$SNURRA_ROOT/src/ride.cpp \
     $$SNURRA_ROOT/src/deck_waves.cpp \
     $$SNURRA_ROOT/src/wave_style.cpp \
     $$SNURRA_ROOT/src/fx.cpp \
     $$SNURRA_ROOT/src/drum_sounds.cpp \
     $$SNURRA_ROOT/src/fx_panel.cpp \
-    $$SNURRA_ROOT/src/touch_pad.cpp \
-    $$SNURRA_ROOT/src/deck_head.cpp \
     $$SNURRA_ROOT/src/mixer.cpp \
     $$SNURRA_ROOT/src/spectrum.cpp \
     $$SNURRA_ROOT/src/controls.cpp \
@@ -100,13 +98,25 @@ SOURCES += \
     $$SNURRA_ROOT/src/flac_file.cpp \
     $$SNURRA_ROOT/src/recording.cpp \
     $$SNURRA_ROOT/src/record_button.cpp \
-    $$SNURRA_ROOT/src/ride.cpp \
     $$SNURRA_ROOT/src/timeline_source.cpp \
     $$SNURRA_ROOT/src/tile.cpp \
     $$SNURRA_ROOT/src/video.cpp \
     $$SNURRA_ROOT/src/wire.cpp
 
-RESOURCES += $$SNURRA_ROOT/layout/layout.qrc
+
+# The decks view (snurra_dj): its decks, heads, layouts, touch pad.
+contains(SNURRA_IN, DJ) {
+    SOURCES += \
+        $$SNURRA_ROOT/src/dj.cpp \
+        $$SNURRA_ROOT/src/deck_head.cpp \
+        $$SNURRA_ROOT/src/layout.cpp \
+        $$SNURRA_ROOT/src/touch_pad.cpp
+    HEADERS += \
+        $$SNURRA_ROOT/include/snurra/deck_head.h \
+        $$SNURRA_ROOT/include/snurra/layout.h \
+        $$SNURRA_ROOT/include/snurra/touch_pad.h
+    RESOURCES += $$SNURRA_ROOT/layout/layout.qrc
+}
 
 # The followers (sec 3g): a bass and drums played with the track heard most.
 contains(SNURRA_IN, FOLLOWERS) {
@@ -136,7 +146,6 @@ HEADERS += \
     $$SNURRA_ROOT/include/snurra/names.h \
     $$SNURRA_ROOT/include/snurra/embed.h \
     $$SNURRA_ROOT/include/snurra/engine.h \
-    $$SNURRA_ROOT/include/snurra/layout.h \
     $$SNURRA_ROOT/include/snurra/library.h \
     $$SNURRA_ROOT/include/snurra/marker.h \
     $$SNURRA_ROOT/include/snurra/marks.h \
@@ -144,13 +153,12 @@ HEADERS += \
     $$SNURRA_ROOT/include/snurra/output.h \
     $$SNURRA_ROOT/include/snurra/peaks.h \
     $$SNURRA_ROOT/include/snurra/render.h \
+    $$SNURRA_ROOT/include/snurra/ride.h \
     $$SNURRA_ROOT/include/snurra/deck_waves.h \
     $$SNURRA_ROOT/include/snurra/wave_style.h \
     $$SNURRA_ROOT/include/snurra/fx.h \
     $$SNURRA_ROOT/include/snurra/drum_sounds.h \
     $$SNURRA_ROOT/include/snurra/fx_panel.h \
-    $$SNURRA_ROOT/include/snurra/touch_pad.h \
-    $$SNURRA_ROOT/include/snurra/deck_head.h \
     $$SNURRA_ROOT/include/snurra/mixer.h \
     $$SNURRA_ROOT/include/snurra/spectrum.h \
     $$SNURRA_ROOT/include/snurra/controls.h \
@@ -165,7 +173,6 @@ HEADERS += \
     $$SNURRA_ROOT/include/snurra/flac_file.h \
     $$SNURRA_ROOT/include/snurra/recording.h \
     $$SNURRA_ROOT/include/snurra/record_button.h \
-    $$SNURRA_ROOT/include/snurra/ride.h \
     $$SNURRA_ROOT/include/snurra/timeline.h \
     $$SNURRA_ROOT/include/snurra/tile.h \
     $$SNURRA_ROOT/include/snurra/tile_state.h \

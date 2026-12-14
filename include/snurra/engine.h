@@ -197,4 +197,8 @@ private:
 	QTimer *m_sweeper = nullptr;
 };
 
+/* The process's one engine, made on first use and kept while any player
+ * or deck view holds it (embed.h: the engine is inside). */
+std::shared_ptr<snurra_engine> snurra_shared_engine();
+
 #endif

@@ -43,8 +43,9 @@ SNURRA_MOC_HDRS := $(shell grep -l '\bQ_OBJECT\b' $(SNURRA_HDRS) /dev/null)
 # leaves its files out of the lists above; one in is -DCONFIG_SNURRA_X=1.
 # Each part's files are named here as in snurra.pri: a part added to
 # Kconfig is added to both.
-SNURRA_PARTS := FOLLOWERS
+SNURRA_PARTS := FOLLOWERS DJ
 SNURRA_PART_FILES_FOLLOWERS := bass_follower drum_follower follower bass_panel drum_panel follower_panel
+SNURRA_PART_FILES_DJ        := dj deck_head layout touch_pad
 ifneq ($(SNURRA_CONFIG),)
 ifeq ($(wildcard $(SNURRA_CONFIG)),)
 $(error snurra: no configuration at $(SNURRA_CONFIG))
@@ -60,3 +61,8 @@ SNURRA_DEFINES  += $(foreach p,$(SNURRA_IN),-DCONFIG_SNURRA_$(p)=1)
 SNURRA_LEFT_OUT := $(foreach p,$(SNURRA_OFF),$(SNURRA_PART_FILES_$(p)))
 SNURRA_SRCS     := $(filter-out $(SNURRA_LEFT_OUT:%=$(SNURRA_DIR)/src/%.cpp),$(SNURRA_SRCS))
 SNURRA_MOC_HDRS := $(filter-out $(SNURRA_LEFT_OUT:%=$(SNURRA_INCLUDE)/snurra/%.h),$(SNURRA_MOC_HDRS))
+# The layouts are the decks view's: without it, nothing for rcc.
+ifeq ($(filter DJ,$(SNURRA_IN)),)
+SNURRA_QRC      :=
+SNURRA_QRC_DEPS :=
+endif

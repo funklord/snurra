@@ -24,3 +24,13 @@ config SNURRA_FOLLOWERS
 	  panels, the BASS and DRUMS buttons on the decks and the player
 	  window's "Bass follower..." and "Drum follower...". Off, none of
 	  bass_follower, drum_follower, follower or their panels is compiled.
+
+config SNURRA_DJ
+	bool "The decks view: decks, a mixer, a browser, layouts, controllers"
+	default y
+	help
+	  snurra_dj (embed.h 3 and on): the DJ player's decks and their heads,
+	  the mixer between them, the browser under them, the built-in and
+	  designer layouts and the touch pad; `snurra --dj`. Off, a host has
+	  snurra_player alone (BeerSSH's and fuzzypickles' use) and none of
+	  dj, deck_head, layout or touch_pad is compiled.

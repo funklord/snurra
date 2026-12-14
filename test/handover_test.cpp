@@ -1737,6 +1737,7 @@ void handover_test::a_player_not_installed_has_its_icon() {
  * close it down when decks are opened? only leave it in the background?").
  */
 void handover_test::a_window_opens_its_player_in_the_decks() {
+#ifdef CONFIG_SNURRA_DJ
 	const QString name = start_x_server();
 	if (name.isEmpty()) QSKIP("no Xvfb, no xdotool, or no free display number");
 	QProcessEnvironment x11;
@@ -1804,6 +1805,9 @@ void handover_test::a_window_opens_its_player_in_the_decks() {
 	QTRY_COMPARE_WITH_TIMEOUT(ask(decks, status_request()).states.size(), 0, 5000);
 	QVERIFY2(ended(follower, 10000), "the window following the decks stayed after they folded");
 	QVERIFY2(ended(window, 10000), "the window the decks were opened from stayed after they folded");
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*
@@ -1866,6 +1870,7 @@ void handover_test::a_dark_tde_desktop_gets_a_dark_player() {
 }
 
 void handover_test::tiles_go_onto_decks_and_back_out_in_step() {
+#ifdef CONFIG_SNURRA_DJ
 	QProcess *decks = start({ QStringLiteral("--decks"), QStringLiteral("4") });
 	QVERIFY(decks->waitForStarted());
 	const QString deck_socket = m_dir->filePath(QStringLiteral("%1.decks.sock").arg(decks->processId()));
@@ -1966,6 +1971,9 @@ void handover_test::tiles_go_onto_decks_and_back_out_in_step() {
 	QVERIFY2(qAbs(tiles.value(0).position_us - player_at) <= 5000,
 	         qPrintable(QStringLiteral("the first at %1 us, the player at %2").arg(tiles.value(0).position_us).arg(player_at)));
 	QTRY_COMPARE_WITH_TIMEOUT(ask(deck_socket, status_request()).states.size(), 0, 5000);
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*

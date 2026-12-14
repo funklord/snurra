@@ -126,13 +126,23 @@ and everything above it knows nothing of SFTP or fuzznet.
   `snurra.pri` and `snurra.mk`, beside its `Kconfig` entry; `make
   check-parts` builds the player and the suite with each part off in
   turn and runs the suite, which is what keeps every gate compiling.
-  **Parts so far:** FOLLOWERS (sec 3g). **Next, for beerssh's player
-  alone:** the decks view (`snurra_dj`, its mixer, heads, layouts,
-  controllers and pads) out of `embed.cpp`, which `snurra_player` shares,
-  then the player's window (`snurra_node`, the wire), effects and stems;
-  each widget a feature shares (the spectrum, now in `mixer.cpp`; the
-  knob and fader) in a file of its own, so a part out does not take a
-  view still using it.
+  **Parts so far:** FOLLOWERS (sec 3g); DJ, the decks view --
+  `snurra_dj` moved out of `embed.cpp` into `dj.cpp` with its heads,
+  layouts (and `layout.qrc`) and touch pad -- not the rides, which a
+  player's timeline plays too, found by linking without it --
+  `snurra_player` left
+  alone in `embed.cpp` and the one engine they share now
+  `snurra_shared_engine` (engine.h). `embed.h` promises a host nothing
+  is ever removed: built with the decks view -- the default -- it is
+  unchanged; a configuration leaving it out leaves out `snurra_dj` and
+  `snurra_sample_deck` too, the host's own choice. `snurra --dj` built
+  without it says so and ends. A test of a part left out is skipped, its
+  body compiled only with the part (80 of the embed tests use the decks
+  view). The spectrum, which a tile draws as well as a strip, has a file
+  of its own (`spectrum.cpp`), so a part out does not take a view still
+  using it. **Next, for beerssh's player alone:** the player's window
+  (`snurra_node`, the wire, the mixer's master strip it shares), effects
+  and stems.
 - **No licence yet.** Absent on purpose until the holder decides; not a
   gap to fill.
 

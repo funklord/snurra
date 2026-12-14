@@ -1716,6 +1716,7 @@ void embed_test::the_tempo_reaches_16_and_snaps_to_the_middle() {
  * be heard, which put a 4 bar jump off the beat.
  */
 void embed_test::a_jump_while_playing_lands_exactly_its_step_on() {
+#ifdef CONFIG_SNURRA_DJ
 	snurra_node node;
 	snurra_tile_state state = placed(QStringLiteral("a"), 0, 0);
 	state.duration_us = 60000000;
@@ -1765,6 +1766,9 @@ void embed_test::a_jump_while_playing_lands_exactly_its_step_on() {
 	const double deck_off_ms = double(deck->frame_now() - deck_expected) * 1000 / deck_rate;
 	qInfo("a deck after the jump: %.1f ms off where it would be", deck_off_ms);
 	QVERIFY2(std::abs(deck_off_ms) < 5, qPrintable(QStringLiteral("a deck %1 ms off its step").arg(deck_off_ms)));
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*
@@ -1903,6 +1907,7 @@ void embed_test::the_control_moved_is_told_from_the_noise() {
  * level; the pot moves nothing. The binding is kept in the settings.
  */
 void embed_test::a_controller_learned_by_holding_moves_the_deck() {
+#ifdef CONFIG_SNURRA_DJ
 	snd_seq_t *sender = nullptr;
 	if (snd_seq_open(&sender, "default", SND_SEQ_OPEN_OUTPUT, 0) < 0) QSKIP("no ALSA sequencer");
 	auto close_sender = qScopeGuard([sender] { snd_seq_close(sender); });
@@ -2000,6 +2005,9 @@ void embed_test::a_controller_learned_by_holding_moves_the_deck() {
 	note(48);
 	QTRY_COMPARE_WITH_TIMEOUT(dj.plugged(0), -1, 2000);
 	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("controllers"));
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*
@@ -2105,6 +2113,7 @@ void embed_test::a_player_in_a_tile_beats_with_the_track_it_sounds() {
  * up the list, and deck B's load puts the chosen tune on deck B.
  */
 void embed_test::a_browse_knob_and_load_buttons_fill_the_decks() {
+#ifdef CONFIG_SNURRA_DJ
 	QTemporaryDir dir;
 	for (const QString &name : { QStringLiteral("a.wav"), QStringLiteral("b.wav"), QStringLiteral("c.wav") }) {
 		QFile file(dir.filePath(name));
@@ -2145,6 +2154,9 @@ void embed_test::a_browse_knob_and_load_buttons_fill_the_decks() {
 	controller->take(event(snurra_midi_event::note_on, 40, 100));
 	QCOMPARE(dj.loaded(1), snurra_shown_name(browser->shown().at(1)));
 	QVERIFY(dj.loaded(0).isEmpty());
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*
@@ -2153,6 +2165,7 @@ void embed_test::a_browse_knob_and_load_buttons_fill_the_decks() {
  * only, 63 was 63 steps down, and the choice ran to the list's end.
  */
 void embed_test::an_encoder_about_64_steps_both_ways() {
+#ifdef CONFIG_SNURRA_DJ
 	QTemporaryDir dir;
 	for (const QString &name : { QStringLiteral("a.wav"), QStringLiteral("b.wav"), QStringLiteral("c.wav"), QStringLiteral("d.wav") }) {
 		QFile file(dir.filePath(name));
@@ -2184,6 +2197,9 @@ void embed_test::an_encoder_about_64_steps_both_ways() {
 		controller->take(made);
 	}
 	QCOMPARE(browser->chosen(), QStringList{ browser->shown().at(1) });
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /* Recordings into `dir` while it lives: the setting, taken back. */
@@ -2200,6 +2216,7 @@ struct recording_into {
  * import, and a second import replaces the first's.
  */
 void embed_test::a_mixxx_mappings_plain_bindings_move_the_decks() {
+#ifdef CONFIG_SNURRA_DJ
 	const QByteArray mapping = R"(<?xml version="1.0" encoding="utf-8"?>
 <MixxxControllerPreset schemaVersion="1" mixxxVersion="2.5.0">
  <info><name>Test controller</name></info>
@@ -2311,6 +2328,9 @@ void embed_test::a_mixxx_mappings_plain_bindings_move_the_decks() {
 	QCOMPARE(b->level(), level);
 	send(QStringLiteral("elsewhere"), 2, snurra_midi_event::cc, 7, 0);
 	QCOMPARE(b->level(), 0);
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*
@@ -2321,6 +2341,7 @@ void embed_test::a_mixxx_mappings_plain_bindings_move_the_decks() {
  * so that they can be learned.
  */
 void embed_test::a_mappings_mixer_and_transport_reach_the_decks() {
+#ifdef CONFIG_SNURRA_DJ
 	auto control = [](const char *group, const char *key, int status, int number) {
 		return QStringLiteral("<control><group>%1</group><key>%2</key><status>%3</status><midino>%4</midino></control>")
 		        .arg(QLatin1String(group), QLatin1String(key)).arg(status).arg(number);
@@ -2484,6 +2505,9 @@ void embed_test::a_mappings_mixer_and_transport_reach_the_decks() {
 	QTest::qWait(50);
 	send(snurra_midi_event::cc, 33, 0);
 	QTRY_COMPARE_WITH_TIMEOUT(a->gain_db(), -12.0f, 2000);
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*
@@ -2493,6 +2517,7 @@ void embed_test::a_mappings_mixer_and_transport_reach_the_decks() {
  * has no state for is skipped, saying so.
  */
 void embed_test::a_mappings_lights_show_the_deck_playing() {
+#ifdef CONFIG_SNURRA_DJ
 	snd_seq_t *controller_seq = nullptr;
 	if (snd_seq_open(&controller_seq, "default", SND_SEQ_OPEN_DUPLEX, SND_SEQ_NONBLOCK) < 0) QSKIP("no ALSA sequencer");
 	auto close_controller = qScopeGuard([controller_seq] { snd_seq_close(controller_seq); });
@@ -2620,6 +2645,9 @@ void embed_test::a_mappings_lights_show_the_deck_playing() {
 	snurra_bindings kept;
 	kept.load();
 	QCOMPARE(kept.lights().size(), 4);
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*
@@ -2630,6 +2658,7 @@ void embed_test::a_mappings_lights_show_the_deck_playing() {
  * learned on the window's play button replaces what played it.
  */
 void embed_test::each_player_takes_the_bindings_named_for_it() {
+#ifdef CONFIG_SNURRA_DJ
 	snd_seq_t *sender = nullptr;
 	if (snd_seq_open(&sender, "default", SND_SEQ_OPEN_OUTPUT, 0) < 0) QSKIP("no ALSA sequencer");
 	auto close_sender = qScopeGuard([sender] { snd_seq_close(sender); });
@@ -2715,6 +2744,9 @@ void embed_test::each_player_takes_the_bindings_named_for_it() {
 	QTest::qWait(1100);   /* the window reads the bindings again at most each second */
 	note(52);
 	QTRY_VERIFY_WITH_TIMEOUT(mix->playing(), 2000);
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*
@@ -2724,6 +2756,7 @@ void embed_test::each_player_takes_the_bindings_named_for_it() {
  * tenth. A choice is kept and read again; "default" forgets it.
  */
 void embed_test::the_crossfaders_curve_is_chosen_and_kept() {
+#ifdef CONFIG_SNURRA_DJ
 	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("mixer"));
 	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("mixer")); });
 	auto mix_of = [](snurra_dj &dj, int deck) {
@@ -2761,6 +2794,9 @@ void embed_test::the_crossfaders_curve_is_chosen_and_kept() {
 	QCOMPARE(again.crossfader_curve(), QStringLiteral("sharp"));
 	again.set_crossfader_curve(QString());
 	QVERIFY(!QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).contains(QStringLiteral("mixer/crossfader_curve")));
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*
@@ -2770,6 +2806,7 @@ void embed_test::the_crossfaders_curve_is_chosen_and_kept() {
  * narrower range stays as it was.
  */
 void embed_test::the_tempos_range_is_chosen_and_kept() {
+#ifdef CONFIG_SNURRA_DJ
 	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("decks"));
 	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("decks")); });
 	auto tile_of = [](snurra_dj &dj, int deck) {
@@ -2808,6 +2845,9 @@ void embed_test::the_tempos_range_is_chosen_and_kept() {
 	/* Not one of the four, kept by hand: the default. */
 	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).setValue(QStringLiteral("decks/tempo_range"), 77);
 	QCOMPARE(snurra_tile::chosen_tempo_range(), 0);
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*
@@ -2819,6 +2859,7 @@ void embed_test::the_tempos_range_is_chosen_and_kept() {
  * the filter.
  */
 void embed_test::the_channel_knob_plays_the_colour_chosen() {
+#ifdef CONFIG_SNURRA_DJ
 	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("mixer"));
 	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("mixer")); });
 	auto tile_of = [](snurra_dj &dj, int deck) {
@@ -2861,6 +2902,9 @@ void embed_test::the_channel_knob_plays_the_colour_chosen() {
 	QVERIFY(!unit.on());
 	QCOMPARE(a->deck()->filter(), -1.0f);
 	QCOMPARE(mixer->strip_of(0).filter_name->text(), QStringLiteral("FILTER"));
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*
@@ -2871,6 +2915,7 @@ void embed_test::the_channel_knob_plays_the_colour_chosen() {
  * made again has them; D clicked round to its default again forgets it.
  */
 void embed_test::each_deck_has_its_side_of_the_crossfader() {
+#ifdef CONFIG_SNURRA_DJ
 	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("decks"));
 	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("decks")); });
 	auto side_button = [](snurra_dj &dj, int deck) {
@@ -2916,6 +2961,9 @@ void embed_test::each_deck_has_its_side_of_the_crossfader() {
 	for (int click = 0; click < 3; ++click) side_button(again, 3)->click();   /* right, thru, default */
 	QCOMPARE(side_button(again, 3)->text(), QStringLiteral("D: right (default)"));
 	QVERIFY(!QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).contains(QStringLiteral("decks/D/crossfader")));
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*
@@ -2925,6 +2973,7 @@ void embed_test::each_deck_has_its_side_of_the_crossfader() {
  * nothing is kept.
  */
 void embed_test::the_decks_sit_as_the_person_arranged_them() {
+#ifdef CONFIG_SNURRA_DJ
 	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("decks"));
 	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("decks")); });
 	auto where = [](snurra_dj &dj, int deck) {
@@ -2971,6 +3020,9 @@ void embed_test::the_decks_sit_as_the_person_arranged_them() {
 	QCOMPARE(where(again, 1), QPoint(1, 0));
 	again.arrange(QString());
 	QVERIFY(!QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).contains(QStringLiteral("decks/arrangement")));
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*
@@ -3054,6 +3106,7 @@ void embed_test::a_tempo_change_keeps_the_pitch_by_default() {
  * tile shows on it; at a phone's width it hides and the panel's returns.
  */
 void embed_test::a_deck_has_its_tempo_fader_at_its_edge() {
+#ifdef CONFIG_SNURRA_DJ
 	snurra_dj dj;
 	dj.resize(1400, 900);
 	dj.show();
@@ -3078,6 +3131,9 @@ void embed_test::a_deck_has_its_tempo_fader_at_its_edge() {
 	dj.resize(412, 915);
 	QTRY_VERIFY_WITH_TIMEOUT(!fader->isVisibleTo(&dj), 2000);
 	QVERIFY(panels->isVisibleTo(&dj));
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*
@@ -3090,6 +3146,7 @@ void embed_test::a_deck_has_its_tempo_fader_at_its_edge() {
  * mixer, a phone's width, the tile's own come back.
  */
 void embed_test::no_control_shows_twice_on_the_decks() {
+#ifdef CONFIG_SNURRA_DJ
 	snurra_dj dj;
 	dj.resize(1400, 900);
 	dj.show();
@@ -3133,6 +3190,9 @@ void embed_test::no_control_shows_twice_on_the_decks() {
 	QCOMPARE(tile->deck()->filter(), -0.4f);
 	tile->set_filter(0.25f);
 	QCOMPARE(filter->value(), 25);
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*
@@ -3145,6 +3205,7 @@ void embed_test::no_control_shows_twice_on_the_decks() {
  * pressed.
  */
 void embed_test::the_mixer_strips_are_each_decks_own() {
+#ifdef CONFIG_SNURRA_DJ
 	QTemporaryDir dir;
 	const QString path = dir.filePath(QStringLiteral("strip.wav"));
 	{
@@ -3189,6 +3250,9 @@ void embed_test::the_mixer_strips_are_each_decks_own() {
 	QCOMPARE(a.high->value(), 0);
 	QVERIFY(!a.cue->isEnabled());
 	QVERIFY(!mixer->strip_of(3).fader->isEnabled());
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*
@@ -3204,6 +3268,7 @@ void embed_test::the_mixer_strips_are_each_decks_own() {
  * EQ line, on the line's axis.
  */
 void embed_test::a_strips_spectrum_behind_its_eq_shows_the_eq_and_can_be_off() {
+#ifdef CONFIG_SNURRA_DJ
 	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("mixer/spectrum"));
 	QTemporaryDir dir;
 	const QString path = dir.filePath(QStringLiteral("two.wav"));
@@ -3310,6 +3375,9 @@ void embed_test::a_strips_spectrum_behind_its_eq_shows_the_eq_and_can_be_off() {
 	QTRY_VERIFY_WITH_TIMEOUT(behind->isHidden(), 1000);
 	mixer->set_spectrum_mode(QString());
 	tile->set_playing(false);
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*
@@ -3319,6 +3387,7 @@ void embed_test::a_strips_spectrum_behind_its_eq_shows_the_eq_and_can_be_off() {
  * tempo moved shows in the BPM; an empty deck's head shows none of it.
  */
 void embed_test::a_decks_head_shows_its_tempo_key_and_time_left() {
+#ifdef CONFIG_SNURRA_DJ
 	QTemporaryDir dir;
 	const QString path = dir.filePath(QStringLiteral("head.wav"));
 	{
@@ -3359,6 +3428,9 @@ void embed_test::a_decks_head_shows_its_tempo_key_and_time_left() {
 	QVERIFY(!tile->playing());
 	tile->set_tempo(1.1f);
 	QTRY_COMPARE_WITH_TIMEOUT(head->bpm_text(), QStringLiteral("132.0"), 2000);
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*
@@ -3474,6 +3546,7 @@ void embed_test::the_lanes_mark_cues_and_loops_as_traktors_do() {
  * over its own range.
  */
 void embed_test::a_decks_drums_and_parts_are_on_its_panel() {
+#ifdef CONFIG_SNURRA_DJ
 	QTemporaryDir dir;
 	snurra_media media[2];
 	for (int i = 0; i < 2; ++i) {
@@ -3634,6 +3707,9 @@ void embed_test::a_decks_drums_and_parts_are_on_its_panel() {
 	event.value = 127;
 	controller->take(event);
 	QCOMPARE(deck()->fx(0).bands(), unsigned(snurra_fx::ALL));
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*
@@ -3644,6 +3720,7 @@ void embed_test::a_decks_drums_and_parts_are_on_its_panel() {
  * name; and the panel a part of the layout, compact's leaving it out.
  */
 void embed_test::a_decks_effects_are_on_its_panel() {
+#ifdef CONFIG_SNURRA_DJ
 	snurra_dj dj;
 	dj.resize(1200, 900);
 	dj.show();
@@ -3755,6 +3832,9 @@ void embed_test::a_decks_effects_are_on_its_panel() {
 	QTRY_VERIFY(!panel->isVisible());
 	dj.choose_layout(QString());
 	QTRY_VERIFY(panel->isVisible());
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*
@@ -4257,6 +4337,7 @@ void embed_test::names_are_shown_as_chosen_everywhere_at_once() {
  * section is opened again.
  */
 void embed_test::the_master_section_opens_and_closes() {
+#ifdef CONFIG_SNURRA_DJ
 	snurra_dj dj;
 	dj.resize(1400, 900);
 	dj.show();
@@ -4278,6 +4359,9 @@ void embed_test::the_master_section_opens_and_closes() {
 	QTRY_COMPARE_WITH_TIMEOUT(mixer->master().level->value(), 50, 1000);
 	mixer->master().level->setValue(100);
 	toggle->click();
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*
@@ -4386,6 +4470,7 @@ void embed_test::the_master_shapes_all_that_goes_out() {
  * from there. The decks keep a history to scratch through.
  */
 void embed_test::a_deck_is_scratched_on_its_waveform() {
+#ifdef CONFIG_SNURRA_DJ
 	QTemporaryDir dir;
 	const QString path = dir.filePath(QStringLiteral("scratch.wav"));
 	{
@@ -4429,6 +4514,9 @@ void embed_test::a_deck_is_scratched_on_its_waveform() {
 	QTest::qWait(500);
 	const double on = double(tile->deck()->position_at(snurra_clock_us())) / rate;
 	QVERIFY2(on > back + 0.3, qPrintable(QStringLiteral("let go at %1, then %2").arg(back).arg(on)));
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*
@@ -4442,6 +4530,7 @@ void embed_test::a_deck_is_scratched_on_its_waveform() {
  * rather than jumped.
  */
 void embed_test::a_jog_wheel_scratches_and_nudges() {
+#ifdef CONFIG_SNURRA_DJ
 	snd_seq_t *sender = nullptr;
 	if (snd_seq_open(&sender, "default", SND_SEQ_OPEN_OUTPUT, 0) < 0) QSKIP("no ALSA sequencer");
 	auto close_sender = qScopeGuard([sender] { snd_seq_close(sender); });
@@ -4573,6 +4662,9 @@ void embed_test::a_jog_wheel_scratches_and_nudges() {
 	QVERIFY(dialog);
 	dialog->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::RestoreDefaults)->click();
 	QVERIFY(!QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).contains(QStringLiteral("controllers/jog_ticks")));
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*
@@ -4581,6 +4673,7 @@ void embed_test::a_jog_wheel_scratches_and_nudges() {
  * knob bound to it does the same, its middle step caught as none.
  */
 void embed_test::a_filter_is_turned_on_the_strip_or_a_controller() {
+#ifdef CONFIG_SNURRA_DJ
 	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("controllers"));
 	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("controllers")); });
 	{
@@ -4630,6 +4723,9 @@ void embed_test::a_filter_is_turned_on_the_strip_or_a_controller() {
 	/* And the strip shows what the controller did. */
 	turn(127);
 	QTRY_COMPARE_WITH_TIMEOUT(knob->value(), 100, 2000);
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*
@@ -4662,6 +4758,7 @@ void embed_test::a_ports_bytes_are_read_as_messages() {
  * that set a deck up, and the key's two.
  */
 void embed_test::what_a_phones_deck_shows_can_be_learned() {
+#ifdef CONFIG_SNURRA_DJ
 	QTemporaryDir dir;
 	snurra_media media;
 	media.path = dir.filePath(QStringLiteral("tune.wav"));
@@ -4699,6 +4796,9 @@ void embed_test::what_a_phones_deck_shows_can_be_learned() {
 	qInfo("%d seen, unnamed: %s", seen, qPrintable(unnamed.join(QStringLiteral(" | "))));
 	QCOMPARE(unnamed, (QStringList{ QStringLiteral("Position"), QStringLiteral("Edit the envelope"), QStringLiteral("Key shift"), QStringLiteral("Key sync"),
 	                                QStringLiteral("Crossfader side"), QStringLiteral("Drum sounds") }));
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*
@@ -4707,6 +4807,7 @@ void embed_test::what_a_phones_deck_shows_can_be_learned() {
  * does, and never in place of one playing.
  */
 void embed_test::a_file_opened_from_elsewhere_waits_beside_one_playing() {
+#ifdef CONFIG_SNURRA_DJ
 	snurra_dj dj;
 	dj.resize(1200, 900);
 	dj.show();
@@ -4725,6 +4826,9 @@ void embed_test::a_file_opened_from_elsewhere_waits_beside_one_playing() {
 	QCOMPARE(dj.open(media), 0);
 	QTest::qWait(50);   /* the tile it replaced gone */
 	QCOMPARE(tile("snurra-deck-a")->state().source, QStringLiteral("tone:660"));
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*
@@ -4733,6 +4837,7 @@ void embed_test::a_file_opened_from_elsewhere_waits_beside_one_playing() {
  * ASan it crashed within these rounds before that (2026-12-11).
  */
 void embed_test::decks_closed_while_a_waveform_is_read() {
+#ifdef CONFIG_SNURRA_DJ
 	QTemporaryDir dir;
 	snurra_media media;
 	media.path = dir.filePath(QStringLiteral("long.wav"));   /* ten minutes: never read whole here, so never kept */
@@ -4748,6 +4853,9 @@ void embed_test::decks_closed_while_a_waveform_is_read() {
 		QVERIFY(dj->load(0, media));
 		QTest::qWait(80 + i * 7);
 	}
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /* Tunes of 12 s for a list, each with its beats kept at `bpm`. */
@@ -4776,6 +4884,7 @@ static QStringList tunes_for_a_list(const QTemporaryDir &dir, const QList<double
  * the one before, whole again. Stopped, what plays plays on.
  */
 void embed_test::a_list_plays_and_mixes_itself() {
+#ifdef CONFIG_SNURRA_DJ
 	QTemporaryDir dir;
 	const QStringList paths = tunes_for_a_list(dir, { 120, 124, 90 });
 	{
@@ -4834,6 +4943,9 @@ void embed_test::a_list_plays_and_mixes_itself() {
 	QTest::qWait(400);
 	const int64_t stood = on(A)->frame_now();
 	QTRY_VERIFY_WITH_TIMEOUT(on(A)->frame_now() > stood + 4800, 2000);
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*
@@ -4843,6 +4955,7 @@ void embed_test::a_list_plays_and_mixes_itself() {
  * every other once.
  */
 void embed_test::a_list_goes_round_again_and_is_shuffled_if_asked() {
+#ifdef CONFIG_SNURRA_DJ
 	QSettings kept(QStringLiteral("snurra"), QStringLiteral("snurra"));
 	auto clean = qScopeGuard([&kept] {
 		kept.remove(QStringLiteral("decks/auto_repeated"));
@@ -4906,6 +5019,9 @@ void embed_test::a_list_goes_round_again_and_is_shuffled_if_asked() {
 	QStringList all = twelve;
 	all.sort();
 	QCOMPARE(order, all);
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*
@@ -4914,6 +5030,7 @@ void embed_test::a_list_goes_round_again_and_is_shuffled_if_asked() {
  * goes on from it on the other deck.
  */
 void embed_test::a_tune_playing_is_the_first_of_the_list() {
+#ifdef CONFIG_SNURRA_DJ
 	QTemporaryDir dir;
 	const QStringList paths = tunes_for_a_list(dir, { 120, 120 });
 	snurra_dj dj;
@@ -4944,6 +5061,9 @@ void embed_test::a_tune_playing_is_the_first_of_the_list() {
 	QVERIFY2(at > 1.8 && at < 5, qPrintable(QString::number(at)));
 	QVERIFY(on("snurra-deck-a") && on("snurra-deck-a")->state().source == paths[1]);
 	QVERIFY2(std::abs(on("snurra-deck-a")->tempo() - 1.05f) < 1e-3f, qPrintable(QString::number(double(on("snurra-deck-a")->tempo()))));
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*
@@ -4953,6 +5073,7 @@ void embed_test::a_tune_playing_is_the_first_of_the_list() {
  * the chosen tunes offers it.
  */
 void embed_test::tunes_are_added_to_auto_djs_list_as_it_plays() {
+#ifdef CONFIG_SNURRA_DJ
 	QTemporaryDir dir;
 	const QStringList paths = tunes_for_a_list(dir, { 120, 120, 120 });
 	snurra_dj dj;
@@ -4977,6 +5098,9 @@ void embed_test::tunes_are_added_to_auto_djs_list_as_it_plays() {
 	add->trigger();
 	QTRY_COMPARE_WITH_TIMEOUT(dj.mixed().size(), qsizetype(4), 5000);
 	QCOMPARE(dj.mixed().last(), paths[0]);
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*
@@ -4985,6 +5109,7 @@ void embed_test::tunes_are_added_to_auto_djs_list_as_it_plays() {
  * Not over a deck playing.
  */
 void embed_test::a_tune_is_loaded_on_the_deck_its_menu_names() {
+#ifdef CONFIG_SNURRA_DJ
 	QTemporaryDir dir;
 	const QStringList paths = tunes_for_a_list(dir, { 120, 120 });
 	snurra_dj dj;
@@ -5018,6 +5143,9 @@ void embed_test::a_tune_is_loaded_on_the_deck_its_menu_names() {
 	QMenu several;
 	browser->on_menu(several, paths);
 	QVERIFY(!several.findChild<QAction *>(QStringLiteral("snurra-load-on-A")));
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*
@@ -5030,6 +5158,7 @@ void embed_test::a_tune_is_loaded_on_the_deck_its_menu_names() {
  * their throw.
  */
 void embed_test::the_faders_have_their_throw_before_the_list_grows() {
+#ifdef CONFIG_SNURRA_DJ
 	QTemporaryDir dir;
 	const QStringList paths = tunes_for_a_list(dir, { 120, 120 });
 	snurra_dj dj;
@@ -5064,6 +5193,9 @@ void embed_test::the_faders_have_their_throw_before_the_list_grows() {
 		QTRY_VERIFY2_WITH_TIMEOUT(fader->height() >= fader->sizeHint().height(),
 		                          qPrintable(QStringLiteral("%1 %2 high of %3").arg(name).arg(fader->height()).arg(fader->sizeHint().height())), 3000);
 	}
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*
@@ -5134,6 +5266,7 @@ void embed_test::a_finger_held_on_a_label_asks_for_its_menu() {
  * found while it waits, and it is put in the first's tempo then.
  */
 void embed_test::a_tune_cued_is_put_in_tempo_once_its_beats_are_found() {
+#ifdef CONFIG_SNURRA_DJ
 	QTemporaryDir dir;
 	QStringList paths;
 	for (const int period : { 24000, 23400 }) {   /* 120 BPM, and 123 */
@@ -5155,6 +5288,9 @@ void embed_test::a_tune_cued_is_put_in_tempo_once_its_beats_are_found() {
 	snurra_tile *second = b->findChild<snurra_tile *>();
 	QTRY_VERIFY2_WITH_TIMEOUT(std::abs(second->tempo() - 23400.0f / 24000) < 2e-3f, qPrintable(QString::number(double(second->tempo()))), 25000);
 	QVERIFY(!second->playing());
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*
@@ -5165,6 +5301,7 @@ void embed_test::a_tune_cued_is_put_in_tempo_once_its_beats_are_found() {
  * of a phone's.
  */
 void embed_test::a_touch_pad_plays_its_effect_where_it_is_touched() {
+#ifdef CONFIG_SNURRA_DJ
 	snurra_dj dj;
 	dj.resize(1200, 900);
 	dj.show();
@@ -5244,6 +5381,9 @@ void embed_test::a_touch_pad_plays_its_effect_where_it_is_touched() {
 	QVERIFY2(left > 15 && right > 15, qPrintable(QStringLiteral("%1 %2").arg(left).arg(right)));
 	named("Pad loop")->click();
 	QVERIFY(!deck()->fx(2).on());
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*
@@ -5289,6 +5429,7 @@ void embed_test::back_closes_what_is_open_and_then_is_not_taken() {
  * one.
  */
 void embed_test::a_hot_cue_set_in_a_loop_saves_the_loop() {
+#ifdef CONFIG_SNURRA_DJ
 	QTemporaryDir dir;
 	const QString path = dir.filePath(QStringLiteral("loops.wav"));
 	{
@@ -5358,6 +5499,9 @@ void embed_test::a_hot_cue_set_in_a_loop_saves_the_loop() {
 			tile->clear_hot_cue(1);
 		}
 	}
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*
@@ -5368,6 +5512,7 @@ void embed_test::a_hot_cue_set_in_a_loop_saves_the_loop() {
  * view opened afresh on the same file has it.
  */
 void embed_test::hot_cues_are_set_gone_to_and_kept() {
+#ifdef CONFIG_SNURRA_DJ
 	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("controllers"));
 	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("controllers")); });
 	{
@@ -5485,6 +5630,9 @@ void embed_test::hot_cues_are_set_gone_to_and_kept() {
 	QCOMPARE(tile->hot_cue_name(1), QStringLiteral("the drop, again"));
 	QCOMPARE(QColor::fromRgb(tile->hot_cue_colour(1)), QColor(0x2e, 0xa8, 0x4a));
 	QCOMPARE(tile->hot_cue_colour(2), snurra_tile::HOT_CUE_COLOUR);
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*
@@ -5494,6 +5642,7 @@ void embed_test::hot_cues_are_set_gone_to_and_kept() {
  * that player's own timeline.
  */
 void embed_test::the_decks_render_the_player_unfolded_on_them() {
+#ifdef CONFIG_SNURRA_DJ
 	QTemporaryDir runtime;
 	qputenv("SNURRA_RUNTIME_DIR", runtime.path().toLocal8Bit());
 	auto no_runtime = qScopeGuard([] { qunsetenv("SNURRA_RUNTIME_DIR"); });
@@ -5535,6 +5684,9 @@ void embed_test::the_decks_render_the_player_unfolded_on_them() {
 	std::unique_ptr<snurra_source> made = snurra_open_source(path, 48000, 0);
 	QVERIFY(made);
 	QCOMPARE(made->length(), snurra_open_timeline(player, 48000)->length());
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*
@@ -5554,6 +5706,7 @@ void embed_test::the_decks_render_the_player_unfolded_on_them() {
  * drawn whole or not at all.
  */
 void embed_test::a_decks_numbers_are_shown_whole_or_not_at_all() {
+#ifdef CONFIG_SNURRA_DJ
 	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("decks/layout"));
 	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("decks/layout")); });
 	QTemporaryDir dir;
@@ -5593,9 +5746,13 @@ void embed_test::a_decks_numbers_are_shown_whole_or_not_at_all() {
 		QVERIFY2(colours.size() == 1, qPrintable(QStringLiteral("%1 \"%2\" drawn in part, %3 wide").arg(name, label->text()).arg(label->width())));
 	}
 	QVERIFY2(cut > 0, "no number too narrow for its text: the test saw nothing");
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 void embed_test::a_phones_decks_fit_and_show_a_section_at_a_time() {
+#ifdef CONFIG_SNURRA_DJ
 	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("decks/layout"));
 	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("decks/layout")); });
 	QTemporaryDir dir;
@@ -5760,6 +5917,9 @@ void embed_test::a_phones_decks_fit_and_show_a_section_at_a_time() {
 	dj.resize(1100, 800);
 	QTest::qWait(60);
 	QCOMPARE(dj.layout_name(), QStringLiteral("traktor"));
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*
@@ -5769,6 +5929,7 @@ void embed_test::a_phones_decks_fit_and_show_a_section_at_a_time() {
  * as it did, once.
  */
 void embed_test::two_fingers_play_two_things_at_once() {
+#ifdef CONFIG_SNURRA_DJ
 	QTemporaryDir dir;
 	snurra_media media;
 	media.path = dir.filePath(QStringLiteral("tune.wav"));
@@ -5872,6 +6033,9 @@ void embed_test::two_fingers_play_two_things_at_once() {
 		menu->close();
 		QTRY_VERIFY_WITH_TIMEOUT(!tile->findChild<QMenu *>(QStringLiteral("snurra-hot-cue-menu")), 2000);
 	}
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*
@@ -5880,6 +6044,7 @@ void embed_test::two_fingers_play_two_things_at_once() {
  * own.
  */
 void embed_test::a_drum_pad_is_given_a_file_on_every_deck() {
+#ifdef CONFIG_SNURRA_DJ
 	QTemporaryDir dir;
 	const QString file = dir.filePath(QStringLiteral("stab.wav")), broken = dir.filePath(QStringLiteral("not a sound.wav"));
 	for (const auto &[path, bytes] : { std::pair{ file, make_wav(4800) }, { broken, QByteArray("nothing of the kind") } }) {
@@ -5933,6 +6098,9 @@ void embed_test::a_drum_pad_is_given_a_file_on_every_deck() {
 	all.choose(snurra_fx::snare, QString());
 	kept.sync();
 	QVERIFY(!kept.contains(QStringLiteral("drums/snare")) && !all.failed(snurra_fx::snare));
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /* What an engine playing to capture:`dir` put out, both channels, in
@@ -6093,6 +6261,7 @@ void embed_test::a_render_is_what_the_main_output_plays() {
  * from the start, captured, is what their render holds.
  */
 void embed_test::the_decks_render_is_what_they_play() {
+#ifdef CONFIG_SNURRA_DJ
 	QTemporaryDir runtime, dir, captures;
 	qputenv("SNURRA_RUNTIME_DIR", runtime.path().toLocal8Bit());
 	qputenv("SNURRA_OUTPUT", "capture:" + captures.path().toLocal8Bit());
@@ -6160,6 +6329,9 @@ void embed_test::the_decks_render_is_what_they_play() {
 	qInfo("%.3f s of the decks: the render is at worst %.3g from the main output, at %.3f s", double(made.size() / 2) / 48000, worst,
 	      double(where) / 48000);
 	QVERIFY2(worst < 2e-4, qPrintable(QStringLiteral("%1 at %2 s").arg(worst).arg(double(where) / 48000)));
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*
@@ -6168,6 +6340,7 @@ void embed_test::the_decks_render_is_what_they_play() {
  * the one before.
  */
 void embed_test::an_echo_rings_on_as_its_deck_takes_another_track() {
+#ifdef CONFIG_SNURRA_DJ
 	QTemporaryDir dir, captures;
 	qputenv("SNURRA_OUTPUT", "capture:" + captures.path().toLocal8Bit());
 	auto quiet = qScopeGuard([] { qputenv("SNURRA_OUTPUT", "null"); });
@@ -6203,6 +6376,9 @@ void embed_test::an_echo_rings_on_as_its_deck_takes_another_track() {
 	for (size_t i = before + 2 * 24000; i < before + 2 * 48000; ++i) later = std::max(later, std::abs(heard[i]));
 	QVERIFY2(first > 0.3f, qPrintable(QString::number(first)));
 	QVERIFY2(later > 0.1f, qPrintable(QStringLiteral("%1 of the echo half a second on").arg(later)));
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*
@@ -6215,6 +6391,7 @@ void embed_test::an_echo_rings_on_as_its_deck_takes_another_track() {
  * the first plays no further than it was let.
  */
 void embed_test::a_crossfade_by_hand_ends_the_track_it_faded_out() {
+#ifdef CONFIG_SNURRA_DJ
 	/* Three tries: on a machine with other work what is played has gaps
 	 * now and then, which are no render's fault; a wrong render has them
 	 * every time. */
@@ -6224,9 +6401,13 @@ void embed_test::a_crossfade_by_hand_ends_the_track_it_faded_out() {
 		if (QTest::currentTestFailed()) return;
 	}
 	QVERIFY2(worst < 0.012, qPrintable(QStringLiteral("a track %1 from what was heard").arg(worst)));
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 void embed_test::cross_by_hand(double &worst) {
+#ifdef CONFIG_SNURRA_DJ
 	QTemporaryDir runtime, dir, captures;
 	qputenv("SNURRA_RUNTIME_DIR", runtime.path().toLocal8Bit());
 	qputenv("SNURRA_OUTPUT", "capture:" + captures.path().toLocal8Bit());
@@ -6356,6 +6537,9 @@ void embed_test::cross_by_hand(double &worst) {
 	QCOMPARE(first->length_frames(), int64_t(6 * 48000));
 	QVERIFY(first->state().envelope.isEmpty());
 	for (const snurra_tile_state &one : node.set_states()) QVERIFY(!one.hand_faded && one.end_us < 0);
+#else
+	(void)worst;
+#endif
 }
 
 /*
@@ -6426,6 +6610,7 @@ void embed_test::a_player_taken_mid_crossfade_goes_on_crossing() {
  * output is louder than the crossing was, both tones at equal power.
  */
 void embed_test::decks_folded_mid_crossfade_do_not_jump_up() {
+#ifdef CONFIG_SNURRA_DJ
 	QTemporaryDir runtime, captures;
 	qputenv("SNURRA_RUNTIME_DIR", runtime.path().toLocal8Bit());
 	qputenv("SNURRA_OUTPUT", "capture:" + captures.path().toLocal8Bit());
@@ -6488,6 +6673,9 @@ void embed_test::decks_folded_mid_crossfade_do_not_jump_up() {
 	qInfo("crossing %.4f, as it was folded %.4f", before, during);
 	QVERIFY(before > 0.05);
 	QVERIFY2(during < before * 1.08, qPrintable(QStringLiteral("%1 over %2").arg(during).arg(before)));
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*
@@ -6496,6 +6684,7 @@ void embed_test::decks_folded_mid_crossfade_do_not_jump_up() {
  * nothing is heard twice or not at all.
  */
 void embed_test::a_player_unfolded_while_it_plays_stays_as_loud() {
+#ifdef CONFIG_SNURRA_DJ
 	QTemporaryDir runtime, captures;
 	qputenv("SNURRA_RUNTIME_DIR", runtime.path().toLocal8Bit());
 	qputenv("SNURRA_OUTPUT", "capture:" + captures.path().toLocal8Bit());
@@ -6547,6 +6736,9 @@ void embed_test::a_player_unfolded_while_it_plays_stays_as_loud() {
 	}
 	qInfo("the tone's peak from %.4f to %.4f over the handover", least, most);
 	QVERIFY2(most < least * 1.05, qPrintable(QStringLiteral("%1 to %2").arg(least).arg(most)));
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /* The worst sample of `made` against the stretch of `sent` it is, which
@@ -6570,6 +6762,7 @@ static double off_what_was_sent(const std::vector<float> &made, const std::vecto
  * next, to the 24 bits kept. Again at once, it is another file.
  */
 void embed_test::a_recording_is_what_was_sent_out() {
+#ifdef CONFIG_SNURRA_DJ
 	QTemporaryDir dir, captures;
 	qputenv("SNURRA_OUTPUT", "capture:" + captures.path().toLocal8Bit());
 	auto quiet = qScopeGuard([] { qputenv("SNURRA_OUTPUT", "null"); });
@@ -6637,6 +6830,9 @@ void embed_test::a_recording_is_what_was_sent_out() {
 	const QStringList all = QDir(into).entryList({ QStringLiteral("*.flac") });
 	QCOMPARE(all.size(), 3);
 	QCOMPARE(frames_of(QDir(into).filePath(one.first())).size(), made.size());
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*
@@ -6738,6 +6934,7 @@ void embed_test::a_windows_record_button_records_it() {
  * name, "Played at" in its tooltip -- while B's shows none.
  */
 void embed_test::a_track_heard_is_marked_played_in_the_browser() {
+#ifdef CONFIG_SNURRA_DJ
 	QTemporaryDir dir;
 	const QString a = dir.filePath(QStringLiteral("heard.wav"));
 	const QString b = dir.filePath(QStringLiteral("down.wav"));
@@ -6822,6 +7019,9 @@ void embed_test::a_track_heard_is_marked_played_in_the_browser() {
 	right_click(QStringLiteral("heard"));
 	QVERIFY(model->index(row_of(QStringLiteral("heard")), 0).data(marks_role).toString().isEmpty());
 	QVERIFY(!snurra_played_at(a).isValid());
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*
@@ -6836,6 +7036,7 @@ void embed_test::a_track_heard_is_marked_played_in_the_browser() {
  * without the waveforms, hides them; Default writes nothing.
  */
 void embed_test::the_decks_take_a_layout_from_a_designer_file() {
+#ifdef CONFIG_SNURRA_DJ
 	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("decks/layout"));
 	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("decks/layout")); });
 	QHash<QString, QWidget *> named;
@@ -7162,6 +7363,9 @@ void embed_test::the_decks_take_a_layout_from_a_designer_file() {
 		QCOMPARE(again.layout_name(), QStringLiteral("snurra"));
 		QVERIFY(!QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).contains(QStringLiteral("decks/layout")));
 	}
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*
@@ -7223,6 +7427,7 @@ void embed_test::the_waveforms_layout_is_kept_as_chosen() {
  * where the deck is as it plays; an empty deck's row is empty.
  */
 void embed_test::the_decks_waveforms_scroll_stacked_above_them() {
+#ifdef CONFIG_SNURRA_DJ
 	QTemporaryDir dir;
 	const QString path = dir.filePath(QStringLiteral("four.wav"));
 	{
@@ -7290,6 +7495,9 @@ void embed_test::the_decks_waveforms_scroll_stacked_above_them() {
 	         qPrintable(QStringLiteral("box %1 to %2, the lane %3 to %4").arg(first).arg(last).arg(from * w).arg(to * w)));
 	dj.set_deck_count(4);
 	QCOMPARE(waves->deck_count(), 4);
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*
@@ -7303,6 +7511,7 @@ void embed_test::the_decks_waveforms_scroll_stacked_above_them() {
  * comes in, nothing; once it is in, 880 Hz, at full level.
  */
 void embed_test::a_listener_hears_one_track_of_a_decks_player() {
+#ifdef CONFIG_SNURRA_DJ
 	QTemporaryDir runtime, captures;
 	qputenv("SNURRA_RUNTIME_DIR", runtime.path().toLocal8Bit());
 	auto no_runtime = qScopeGuard([] { qunsetenv("SNURRA_RUNTIME_DIR"); });
@@ -7392,6 +7601,9 @@ void embed_test::a_listener_hears_one_track_of_a_decks_player() {
 	QTest::qWait(int(std::max<qint64>(0, 3300 - since.elapsed())));
 	QVERIFY(heard(hz, rms));
 	QVERIFY2(rms > 0.1 && qAbs(hz - 880) < 40, qPrintable(QStringLiteral("the second track, in: %1 Hz at %2").arg(hz).arg(rms)));
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*
@@ -7402,6 +7614,7 @@ void embed_test::a_listener_hears_one_track_of_a_decks_player() {
  * crossfader; the plug moved to B, it hears 1320; unplugged, nothing.
  */
 void embed_test::a_listener_hears_the_deck_its_plug_is_in() {
+#ifdef CONFIG_SNURRA_DJ
 	QTemporaryDir captures;
 	snurra_dj dj;
 	dj.resize(900, 600);
@@ -7492,6 +7705,9 @@ void embed_test::a_listener_hears_the_deck_its_plug_is_in() {
 	listen->click();
 	QCOMPARE(dj.plugged(1), 0);
 	QCOMPARE(dj.plugged(0), 1);
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*
@@ -7502,6 +7718,7 @@ void embed_test::a_listener_hears_the_deck_its_plug_is_in() {
  * they fall silent; the socket clicked again, the plug is out.
  */
 void embed_test::a_listener_plugs_into_a_windows_tile() {
+#ifdef CONFIG_SNURRA_DJ
 	QTemporaryDir runtime, captures;
 	qputenv("SNURRA_RUNTIME_DIR", runtime.path().toLocal8Bit());
 	auto no_runtime = qScopeGuard([] { qunsetenv("SNURRA_RUNTIME_DIR"); });
@@ -7558,6 +7775,9 @@ void embed_test::a_listener_plugs_into_a_windows_tile() {
 	QTRY_VERIFY_WITH_TIMEOUT(heard(hz, rms) && rms < 1e-4, 3000);
 	socket->click();
 	QTRY_COMPARE_WITH_TIMEOUT(dj.plugged(0), -1, 2000);
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*
@@ -7568,6 +7788,7 @@ void embed_test::a_listener_plugs_into_a_windows_tile() {
  * it there -- crossing the first by some 3 s, not 1.
  */
 void embed_test::a_deck_started_by_hand_is_where_its_track_comes_in() {
+#ifdef CONFIG_SNURRA_DJ
 	QTemporaryDir runtime;
 	qputenv("SNURRA_RUNTIME_DIR", runtime.path().toLocal8Bit());
 	auto no_runtime = qScopeGuard([] { qunsetenv("SNURRA_RUNTIME_DIR"); });
@@ -7627,6 +7848,9 @@ void embed_test::a_deck_started_by_hand_is_where_its_track_comes_in() {
 	/* Brought in a latency and 50 ms from the asking. */
 	const qint64 meant = 6000000 - (player_at + 60000);
 	QVERIFY2(qAbs(overlap - meant) < 250000, qPrintable(QStringLiteral("crossing %1 us, meant about %2").arg(overlap).arg(meant)));
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*
@@ -7636,6 +7860,7 @@ void embed_test::a_deck_started_by_hand_is_where_its_track_comes_in() {
  * and the fader is back at 100, so the automation plays the move.
  */
 void embed_test::a_fader_ridden_is_written_into_the_track() {
+#ifdef CONFIG_SNURRA_DJ
 	QTemporaryDir runtime;
 	qputenv("SNURRA_RUNTIME_DIR", runtime.path().toLocal8Bit());
 	auto no_runtime = qScopeGuard([] { qunsetenv("SNURRA_RUNTIME_DIR"); });
@@ -7718,6 +7943,9 @@ void embed_test::a_fader_ridden_is_written_into_the_track() {
 	QVERIFY2(folded->state().position_us > before && folded->state().position_us < before + 1500000,
 	         qPrintable(QStringLiteral("folded at %1 us, was at %2").arg(folded->state().position_us).arg(before)));
 	QVERIFY(!dj.fold());
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*
@@ -7736,6 +7964,7 @@ void embed_test::a_fader_ridden_is_written_into_the_track() {
  * playhead moving -- and folded back, the strip goes.
  */
 void embed_test::the_decks_show_the_player_they_play() {
+#ifdef CONFIG_SNURRA_DJ
 	QTemporaryDir runtime;
 	qputenv("SNURRA_RUNTIME_DIR", runtime.path().toLocal8Bit());
 	auto no_runtime = qScopeGuard([] { qunsetenv("SNURRA_RUNTIME_DIR"); });
@@ -7792,6 +8021,9 @@ void embed_test::the_decks_show_the_player_they_play() {
 	         qPrintable(QStringLiteral("playhead at %1, pressed at %2").arg(view->property("now_x").toDouble()).arg(near_end)));
 	QVERIFY(dj.fold());
 	QVERIFY(!view->isVisible());
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*
@@ -7802,6 +8034,7 @@ void embed_test::the_decks_show_the_player_they_play() {
  * decks'; a seek in the window moves the decks; folded, the window goes.
  */
 void embed_test::a_window_follows_the_player_on_the_decks() {
+#ifdef CONFIG_SNURRA_DJ
 	QTemporaryDir runtime;
 	qputenv("SNURRA_RUNTIME_DIR", runtime.path().toLocal8Bit());
 	auto no_runtime = qScopeGuard([] { qunsetenv("SNURRA_RUNTIME_DIR"); });
@@ -7999,9 +8232,13 @@ void embed_test::a_window_follows_the_player_on_the_decks() {
 		QCOMPARE(tile->deck()->mix(), 1.0f);
 	}
 	QVERIFY(bar_offers(node, QStringLiteral("snurra-bar-decks")));
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 void embed_test::a_player_unfolds_across_the_decks() {
+#ifdef CONFIG_SNURRA_DJ
 	QTemporaryDir runtime;
 	qputenv("SNURRA_RUNTIME_DIR", runtime.path().toLocal8Bit());
 	auto no_runtime = qScopeGuard([] { qunsetenv("SNURRA_RUNTIME_DIR"); });
@@ -8100,6 +8337,9 @@ void embed_test::a_player_unfolds_across_the_decks() {
 	QTest::qWait(int(std::max<qint64>(0, 4500 - since.elapsed())));
 	QVERIFY2(qAbs(tile_of(0)->state().position_us - 500000) < 250000,
 	         qPrintable(QStringLiteral("the third at %1 us at 4.5 s").arg(tile_of(0)->state().position_us)));
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*
@@ -8139,6 +8379,7 @@ void embed_test::a_folder_chosen_while_another_lists_shows_only_its_own() {
 }
 
 void embed_test::the_dj_player_loads_two_decks_and_crosses_them() {
+#ifdef CONFIG_SNURRA_DJ
 	QTemporaryDir dir;
 	QStringList paths;
 	for (const QString &name : { QStringLiteral("one.wav"), QStringLiteral("two.wav"), QStringLiteral("three.wav") }) {
@@ -8270,6 +8511,7 @@ void embed_test::the_dj_player_loads_two_decks_and_crosses_them() {
 		if (button->isVisible())
 			QVERIFY2(button->width() >= button->fontMetrics().horizontalAdvance(button->text()),
 			         qPrintable(QStringLiteral("%1 %2 wide").arg(button->text()).arg(button->width())));
+#ifdef CONFIG_SNURRA_FOLLOWERS
 	{
 		QToolButton *bass = button_slot->findChild<QToolButton *>(QStringLiteral("snurra-bass-toggle"));
 		QVERIFY(bass && !bass->isVisible());
@@ -8287,6 +8529,7 @@ void embed_test::the_dj_player_loads_two_decks_and_crosses_them() {
 		QTRY_VERIFY(dj.findChild<QWidget *>(QStringLiteral("snurra-bass-window"))->isVisible());
 		bass->click();
 	}
+#endif
 	dj.resize(900, 600);
 	dj.set_crossfader(-1);
 	QCOMPARE(a->deck()->mix(), 1.0f);
@@ -8309,6 +8552,9 @@ void embed_test::the_dj_player_loads_two_decks_and_crosses_them() {
 
 	/* Let go over nothing: no new player. */
 	browser->dragged_out({ paths[0] }, false, QPoint(-10000, -10000));
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*
@@ -8317,6 +8563,7 @@ void embed_test::the_dj_player_loads_two_decks_and_crosses_them() {
  * stops; a handover keeps it.
  */
 void embed_test::the_cue_is_set_paused_and_returned_to_playing() {
+#ifdef CONFIG_SNURRA_DJ
 	QTemporaryDir dir;
 	QFile file(dir.filePath(QStringLiteral("cue.wav")));
 	QVERIFY(file.open(QIODevice::WriteOnly));
@@ -8412,6 +8659,9 @@ void embed_test::the_cue_is_set_paused_and_returned_to_playing() {
 	QCOMPARE(back.eq.part_db(0), SNURRA_EQ_KILL);
 	QTest::mouseDClick(eq, Qt::LeftButton, Qt::NoModifier, at(0, 0));
 	QCOMPARE(deck->state().eq.part_db(0), 0.0f);
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*
@@ -8424,6 +8674,7 @@ void embed_test::the_cue_is_set_paused_and_returned_to_playing() {
  * slope drawn inside one band splits it.
  */
 void embed_test::the_eq_line_draws_its_slopes_and_splits() {
+#ifdef CONFIG_SNURRA_DJ
 	snurra_dj dj;
 	snurra_media media;
 	media.path = QStringLiteral("tone:440");
@@ -8568,6 +8819,9 @@ void embed_test::the_eq_line_draws_its_slopes_and_splits() {
 	QTest::mouseRelease(line, Qt::LeftButton, Qt::NoModifier, QPoint(x_of(500), y_of(1)));
 	QCOMPARE(deck->state().eq.bands(), 3);
 	QVERIFY(std::abs(deck->state().eq.part_db(1) - 0.25f) < 0.01f);
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*
@@ -8577,6 +8831,7 @@ void embed_test::the_eq_line_draws_its_slopes_and_splits() {
  * line cut off after its low band.
  */
 void embed_test::decks_share_a_phones_width() {
+#ifdef CONFIG_SNURRA_DJ
 	snurra_dj dj;
 	snurra_media media;
 	media.path = QStringLiteral("tone:440");
@@ -8590,6 +8845,9 @@ void embed_test::decks_share_a_phones_width() {
 	QVERIFY(a && b);
 	qInfo("deck A %d wide, deck B %d", a->width(), b->width());
 	QVERIFY2(std::abs(a->width() - b->width()) <= 2, qPrintable(QStringLiteral("A %1, B %2").arg(a->width()).arg(b->width())));
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*
@@ -8812,6 +9070,7 @@ void embed_test::a_tile_says_its_beat_and_key_as_heard() {
  * plays on past the end. In a window it is not offered.
  */
 void embed_test::a_beat_loop_plays_its_bars_again_seamlessly() {
+#ifdef CONFIG_SNURRA_DJ
 	QTemporaryDir dir;
 	QFile file(dir.filePath(QStringLiteral("deck.wav")));
 	QVERIFY(file.open(QIODevice::WriteOnly));
@@ -8983,6 +9242,9 @@ void embed_test::a_beat_loop_plays_its_bars_again_seamlessly() {
 	snurra_tile *windowed = node.add_tile(placed(QStringLiteral("a"), 0, 0));
 	windowed->set_loop(true);
 	QVERIFY(!windowed->looping());
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*
@@ -8993,6 +9255,7 @@ void embed_test::a_beat_loop_plays_its_bars_again_seamlessly() {
  * effects panel offers it in its sounds menu.
  */
 void embed_test::a_drum_pad_samples_the_last_beat_a_deck_played() {
+#ifdef CONFIG_SNURRA_DJ
 	QTemporaryDir dir;
 	QFile file(dir.filePath(QStringLiteral("steps.wav")));
 	QVERIFY(file.open(QIODevice::WriteOnly));
@@ -9032,6 +9295,9 @@ void embed_test::a_drum_pad_samples_the_last_beat_a_deck_played() {
 	}
 	tile->set_playing(false);
 	all.choose(snurra_fx::kick, QString());
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*
@@ -9054,6 +9320,7 @@ void embed_test::a_drum_pad_samples_the_last_beat_a_deck_played() {
  * Demucs is done. A stand-in Demucs, as above.
  */
 void embed_test::a_track_is_separated_on_its_load_when_asked() {
+#ifdef CONFIG_SNURRA_DJ
 	const QString ffmpeg = QStandardPaths::findExecutable(QStringLiteral("ffmpeg"));
 	if (ffmpeg.isEmpty()) QSKIP("no ffmpeg");
 	QTemporaryDir dir;
@@ -9116,6 +9383,9 @@ void embed_test::a_track_is_separated_on_its_load_when_asked() {
 	dj.set_separate_on_load(false);
 	QVERIFY(!QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).contains(QStringLiteral("stems/separate_on_load")));
 	QFile::remove(snurra_separation::kept(separated));
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*
@@ -9125,6 +9395,7 @@ void embed_test::a_track_is_separated_on_its_load_when_asked() {
  * video_test's.
  */
 void embed_test::a_deck_playing_a_track_has_its_stems_once_it_is_separated() {
+#ifdef CONFIG_SNURRA_DJ
 	const QString ffmpeg = QStandardPaths::findExecutable(QStringLiteral("ffmpeg"));
 	if (ffmpeg.isEmpty()) QSKIP("no ffmpeg");
 	QTemporaryDir dir;
@@ -9192,9 +9463,13 @@ void embed_test::a_deck_playing_a_track_has_its_stems_once_it_is_separated() {
 	drums->click();
 	QCOMPARE(tile->deck()->stem_level(0), 0.0f);
 	QFile::remove(snurra_separation::kept(plain));
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 void embed_test::a_deck_shows_its_tracks_stems_and_a_controller_turns_one_off() {
+#ifdef CONFIG_SNURRA_DJ
 	const QString ffmpeg = QStandardPaths::findExecutable(QStringLiteral("ffmpeg"));
 	if (ffmpeg.isEmpty()) QSKIP("no ffmpeg");
 	QTemporaryDir dir;
@@ -9313,6 +9588,9 @@ void embed_test::a_deck_shows_its_tracks_stems_and_a_controller_turns_one_off() 
 	QCOMPARE(now->deck()->stem_count(), 0);
 	QWidget *none = now->findChild<QWidget *>(QStringLiteral("snurra-stems"));
 	QVERIFY(none && !none->isVisible());
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*
@@ -9324,6 +9602,7 @@ void embed_test::a_deck_shows_its_tracks_stems_and_a_controller_turns_one_off() 
  * Stopped, nothing is marked.
  */
 void embed_test::the_browser_marks_what_mixes_with_the_deck_heard() {
+#ifdef CONFIG_SNURRA_DJ
 	QTemporaryDir dir;
 	QVERIFY(dir.isValid());
 	struct tune {
@@ -9390,6 +9669,9 @@ void embed_test::the_browser_marks_what_mixes_with_the_deck_heard() {
 	QCOMPARE(marks("same").at(0), QLatin1Char('-'));
 	tile->request_playing(false);
 	QTRY_VERIFY_WITH_TIMEOUT(!browser->key_matches(row("higher")), 3000);
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*
@@ -9399,6 +9681,7 @@ void embed_test::the_browser_marks_what_mixes_with_the_deck_heard() {
  * stopped, it waits where A waits. Another track starts at its start.
  */
 void embed_test::a_track_loaded_twice_is_an_instant_double() {
+#ifdef CONFIG_SNURRA_DJ
 	QTemporaryDir dir;
 	const QString path = dir.filePath(QStringLiteral("twice.wav"));
 	{
@@ -9449,6 +9732,9 @@ void embed_test::a_track_loaded_twice_is_an_instant_double() {
 	b = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-b"))->findChild<snurra_tile *>();
 	QVERIFY(b && !b->playing());
 	QCOMPARE(b->state().position_us, 0);
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*
@@ -9468,6 +9754,7 @@ void embed_test::a_track_loaded_twice_is_an_instant_double() {
  * off, the low end goes quiet.
  */
 void embed_test::the_bass_follower_plays_the_chords_roots_under_a_deck() {
+#ifdef CONFIG_SNURRA_DJ
 #ifdef CONFIG_SNURRA_FOLLOWERS
 	QTemporaryDir dir, captures;
 	qputenv("SNURRA_OUTPUT", "capture:" + captures.path().toLocal8Bit());
@@ -9584,6 +9871,9 @@ void embed_test::the_bass_follower_plays_the_chords_roots_under_a_deck() {
 #else
 	QSKIP("built without the followers (CONFIG_SNURRA_FOLLOWERS)");
 #endif
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*
@@ -9594,6 +9884,7 @@ void embed_test::the_bass_follower_plays_the_chords_roots_under_a_deck() {
  * at its default, nothing is kept.
  */
 void embed_test::the_bass_followers_panel_and_controller_set_it() {
+#ifdef CONFIG_SNURRA_DJ
 #ifdef CONFIG_SNURRA_FOLLOWERS
 	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("bass"));
 	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("controllers"));
@@ -9667,6 +9958,9 @@ void embed_test::the_bass_followers_panel_and_controller_set_it() {
 #else
 	QSKIP("built without the followers (CONFIG_SNURRA_FOLLOWERS)");
 #endif
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*
@@ -9676,6 +9970,7 @@ void embed_test::the_bass_followers_panel_and_controller_set_it() {
  * Heard from the mix alone (the stem not called "other"), they are not.
  */
 void embed_test::the_bass_follower_hears_the_chords_in_their_stem() {
+#ifdef CONFIG_SNURRA_DJ
 #ifdef CONFIG_SNURRA_FOLLOWERS
 	if (QStandardPaths::findExecutable(QStringLiteral("ffmpeg")).isEmpty()) QSKIP("no ffmpeg");
 	QTemporaryDir dir, captures;
@@ -9770,6 +10065,9 @@ void embed_test::the_bass_follower_hears_the_chords_in_their_stem() {
 #else
 	QSKIP("built without the followers (CONFIG_SNURRA_FOLLOWERS)");
 #endif
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*
@@ -9848,6 +10146,7 @@ void embed_test::a_players_window_has_the_bass_follower_too() {
 }
 
 void embed_test::the_browser_previews_a_tune_in_the_headphones() {
+#ifdef CONFIG_SNURRA_DJ
 	QTemporaryDir dir;
 	QTemporaryDir captures;
 	const QString path = dir.filePath(QStringLiteral("intro.wav"));
@@ -9950,6 +10249,9 @@ void embed_test::the_browser_previews_a_tune_in_the_headphones() {
 	media.path = path;
 	QVERIFY(dj.load(0, media));
 	QVERIFY(dj.previewing().isEmpty());
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*
@@ -9959,6 +10261,7 @@ void embed_test::the_browser_previews_a_tune_in_the_headphones() {
  * own head shows none, nor does a deck stopped.
  */
 void embed_test::a_phase_meter_shows_a_deck_against_the_one_heard() {
+#ifdef CONFIG_SNURRA_DJ
 	QTemporaryDir dir;
 	const QString path = QFileInfo(dir.filePath(QStringLiteral("beat.wav"))).absoluteFilePath();
 	{
@@ -10000,9 +10303,13 @@ void embed_test::a_phase_meter_shows_a_deck_against_the_one_heard() {
 	QVERIFY(meter && meter->toolTip().contains(QLatin1String("ahead")));
 	b->request_playing(false);
 	QTRY_VERIFY_WITH_TIMEOUT(std::isnan(head_b->phase_apart()), 3000);
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 void embed_test::a_controller_plays_the_touch_pad_across_up_and_by_its_touch() {
+#ifdef CONFIG_SNURRA_DJ
 	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("controllers"));
 	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("controllers")); });
 	{
@@ -10078,6 +10385,9 @@ void embed_test::a_controller_plays_the_touch_pad_across_up_and_by_its_touch() {
 	send(snurra_midi_event::note_off, 50, 0);
 	QVERIFY(!pad->touched());
 	QVERIFY(!unit.on());
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*
@@ -10088,6 +10398,7 @@ void embed_test::a_controller_plays_the_touch_pad_across_up_and_by_its_touch() {
  * keeps the loop itself and is heard inside it, from the same start.
  */
 void embed_test::a_loops_length_knob_turns_it_down_to_a_32nd_as_it_plays() {
+#ifdef CONFIG_SNURRA_DJ
 	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("controllers"));
 	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("controllers")); });
 	{
@@ -10190,6 +10501,9 @@ void embed_test::a_loops_length_knob_turns_it_down_to_a_32nd_as_it_plays() {
 	pad->lift();
 	QVERIFY(!deck->looping());
 	QVERIFY(!deck->slip());
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*
@@ -10200,6 +10514,7 @@ void embed_test::a_loops_length_knob_turns_it_down_to_a_32nd_as_it_plays() {
  * control, so the count is not met by the deck merely playing on.
  */
 void embed_test::slip_plays_on_from_where_the_track_got_to() {
+#ifdef CONFIG_SNURRA_DJ
 	QTemporaryDir dir;
 	QFile file(dir.filePath(QStringLiteral("deck.wav")));
 	QVERIFY(file.open(QIODevice::WriteOnly));
@@ -10273,6 +10588,9 @@ void embed_test::slip_plays_on_from_where_the_track_got_to() {
 	QTest::qWait(400);
 	QVERIFY2(deck->frame_now() < loop_end + 48000 / 2, qPrintable(QStringLiteral("no slip: at %1, the loop ended at %2").arg(deck->frame_now()).arg(loop_end)));
 	QVERIFY2(off_ms() < -400, qPrintable(QStringLiteral("no slip: %1 ms off, at %2, the loop ended at %3").arg(off_ms()).arg(deck->frame_now()).arg(loop_end)));
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*
@@ -10284,6 +10602,7 @@ void embed_test::slip_plays_on_from_where_the_track_got_to() {
  * every jump (2026-11-14).
  */
 void embed_test::a_timed_seek_is_reported_where_it_is_heard() {
+#ifdef CONFIG_SNURRA_DJ
 	QTemporaryDir dir;
 	QFile file(dir.filePath(QStringLiteral("deck.wav")));
 	QVERIFY(file.open(QIODevice::WriteOnly));
@@ -10326,6 +10645,9 @@ void embed_test::a_timed_seek_is_reported_where_it_is_heard() {
 	QCOMPARE(backward, 0);
 	QCOMPARE(planned_wrong, 0);
 	QVERIFY2(worst_after_ms < 5, qPrintable(QString::number(worst_after_ms)));
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*
@@ -10680,6 +11002,7 @@ void embed_test::a_lane_at_a_tempo_keeps_the_groups_time() {
  * what snurra would try.
  */
 void embed_test::a_player_plays_a_hosts_bytes_and_says_when_empty() {
+#ifdef CONFIG_SNURRA_DJ
 	QCOMPARE(SNURRA_EMBED_VERSION, 8);   /* 2: subtitles; 3: snurra_dj; 4: position, state, ended; 5: four decks, the wire; 6: a nested track's socket; 7: unfold on arrival; 8: show_player */
 	QVERIFY(snurra_player::can_play(QStringLiteral("set.FLAC")));
 	QVERIFY(snurra_player::can_play(QStringLiteral("film.mkv")));
@@ -10707,6 +11030,9 @@ void embed_test::a_player_plays_a_hosts_bytes_and_says_when_empty() {
 	player.close_all();
 	QCOMPARE(emptied.count(), 1);
 	QCOMPARE(player.count(), 0);
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 void embed_test::a_player_says_where_each_tile_is_and_that_it_ended() {
@@ -10828,6 +11154,7 @@ int run_embed_tests(int argc, char **argv) {
  * test fails.
  */
 void embed_test::the_drum_follower_plays_under_a_deck_and_its_panel_sets_it() {
+#ifdef CONFIG_SNURRA_DJ
 #ifdef CONFIG_SNURRA_FOLLOWERS
 	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("drum"));
 	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("controllers"));
@@ -10965,6 +11292,9 @@ void embed_test::the_drum_follower_plays_under_a_deck_and_its_panel_sets_it() {
 	deck->set_playing(false);
 #else
 	QSKIP("built without the followers (CONFIG_SNURRA_FOLLOWERS)");
+#endif
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
 #endif
 }
 

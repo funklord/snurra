@@ -377,6 +377,14 @@ int main(int argc, char *argv[]) {
 #ifdef Q_OS_ANDROID
 	as_dj = as_dj || parser.positionalArguments().isEmpty();
 #endif
+#ifndef CONFIG_SNURRA_DJ
+	/* Built without the decks view (Kconfig): said, and no window. */
+	if (parser.isSet(dj) || parser.isSet(decks) || parser.isSet(listen)) {
+		fprintf(stderr, "snurra: built without the decks view (CONFIG_SNURRA_DJ)\n");
+		return 2;
+	}
+	(void)as_dj;
+#else
 	if (as_dj) {
 		snurra_dj *player = new snurra_dj;
 		player->setAttribute(Qt::WA_DeleteOnClose);
@@ -437,6 +445,7 @@ int main(int argc, char *argv[]) {
 #endif
 		return app.exec();
 	}
+#endif
 
 	snurra_node node;
 	if (!node.listen()) {

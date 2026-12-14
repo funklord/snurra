@@ -111,6 +111,7 @@ private:
 	std::unique_ptr<snurra_player_private> d;
 };
 
+#ifdef CONFIG_SNURRA_DJ
 /*
  * (3) A simple DJ player -- a simplified Traktor (the holder, 2026-11-13):
  * two decks side by side, A and B, each a tile with its controls, its
@@ -325,9 +326,11 @@ private:
 };
 
 /* A drum pad's sound sampled from the deck under `tile`: its last `beats`
- * beats up to the last beat gone by (embed.cpp). Asked now, kept a
+ * beats up to the last beat gone by (dj.cpp). Asked now, kept a
  * moment later, when the deck's callback has copied it. */
 class snurra_tile;
 void snurra_sample_deck(snurra_tile *tile, snurra_fx::hit_t hit, int beats);
+
+#endif
 
 #endif
