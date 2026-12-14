@@ -17,6 +17,7 @@
 #include <QMap>
 #include <QFileInfo>
 #include <QProcess>
+#include <QScopeGuard>
 #include <QImage>
 #include <QStandardPaths>
 
@@ -28,6 +29,7 @@
 #include "snurra/clock.h"
 #include "snurra/deck.h"
 #include "snurra/node.h"
+#include "snurra/output.h"
 #include "snurra/snap.h"
 #include "snurra/tile.h"
 #include "snurra/source.h"
@@ -47,6 +49,7 @@ private slots:
 	void a_merge_crosses_over_in_step_without_a_gap();
 	void a_tile_pulled_out_crosses_over_in_step_without_a_gap();
 	void a_merge_between_two_alsa_outputs_is_heard_in_step();
+	void alsa_keeps_three_of_a_dmixs_periods();
 	void a_tile_dragged_onto_another_window_joins_it();
 	void a_window_let_go_over_the_end_of_a_player_joins_it();
 	void a_tile_opens_at_the_pointer_clamped_to_the_screen();
@@ -623,18 +626,23 @@ static QStringList dmix_segments() {
 	return found;
 }
 
-void handover_test::a_merge_between_two_alsa_outputs_is_heard_in_step() {
-	if (!QFile::exists(QStringLiteral("/proc/asound/Loopback"))) QSKIP("no snd-aloop card");
-	const QString arecord = QStandardPaths::findExecutable(QStringLiteral("arecord"));
-	if (arecord.isEmpty()) QSKIP("no arecord");
-	int sub = -1;
-	for (int k = 7; k >= 1 && sub < 0; --k) {
+/* A loopback subdevice nobody has open at either end, or -1. */
+static int free_loopback_sub() {
+	for (int k = 7; k >= 1; --k) {
 		auto closed = [k](const char *side) {
 			QFile status(QStringLiteral("/proc/asound/Loopback/%1/sub%2/status").arg(QLatin1String(side)).arg(k));
 			return status.open(QIODevice::ReadOnly) && status.readAll().trimmed() == "closed";
 		};
-		if (closed("pcm0p") && closed("pcm1c") && closed("pcm1p") && closed("pcm0c")) sub = k;
+		if (closed("pcm0p") && closed("pcm1c") && closed("pcm1p") && closed("pcm0c")) return k;
 	}
+	return -1;
+}
+
+void handover_test::a_merge_between_two_alsa_outputs_is_heard_in_step() {
+	if (!QFile::exists(QStringLiteral("/proc/asound/Loopback"))) QSKIP("no snd-aloop card");
+	const QString arecord = QStandardPaths::findExecutable(QStringLiteral("arecord"));
+	if (arecord.isEmpty()) QSKIP("no arecord");
+	const int sub = free_loopback_sub();
 	if (sub < 0) QSKIP("no loopback subdevice free");
 
 	/* The system's configuration, and a shared device of this test's own. */
@@ -2046,4 +2054,55 @@ int run_handover_tests(int argc, char **argv) {
 	handover_test test;
 	return QTest::qExec(&test, argc, argv);
 }
+/*
+ * A dmix fixes its period, and the 40 ms asked of it by default may be
+ * two of them -- which underran 348 times a minute on the ml350's, writing
+ * nothing but silence (output_alsa.cpp). So a period of 1024 frames, as
+ * the holder's: three of them at the least, and a latency asked by name
+ * kept as asked. Skipped where there is no loopback card or none free.
+ */
+void handover_test::alsa_keeps_three_of_a_dmixs_periods() {
+	if (!QFile::exists(QStringLiteral("/proc/asound/Loopback"))) QSKIP("no snd-aloop card");
+	const int sub = free_loopback_sub();
+	if (sub < 0) QSKIP("no loopback subdevice free");
+	const QString config = m_dir->filePath(QStringLiteral("periods.conf"));
+	{
+		QFile file(config);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		const int key = 0x5e010000 + int(QCoreApplication::applicationPid() & 0xffff);
+		file.write(QStringLiteral("</usr/share/alsa/alsa.conf>\n"
+		                          "pcm.snurra_periods_mix {\n"
+		                          "\ttype dmix\n\tipc_key %1\n\tipc_perm 0600\n"
+		                          "\tslave { pcm \"hw:Loopback,0,%2\" format S32_LE rate 48000 channels 2 "
+		                          "period_size 1024 buffer_size 18432 }\n}\n"
+		                          "pcm.snurra_periods { type plug slave.pcm \"snurra_periods_mix\" }\n")
+		                   .arg(key)
+		                   .arg(sub)
+		                   .toUtf8());
+	}
+	const QByteArray config_before = qgetenv("ALSA_CONFIG_PATH");
+	qputenv("ALSA_CONFIG_PATH", config.toLocal8Bit());
+	auto restore = qScopeGuard([&config_before] {
+		if (config_before.isNull()) qunsetenv("ALSA_CONFIG_PATH");
+		else qputenv("ALSA_CONFIG_PATH", config_before);
+		qunsetenv("SNURRA_LATENCY_MS");
+	});
+	qunsetenv("SNURRA_LATENCY_MS");
+	{
+		std::unique_ptr<snurra_output> output = snurra_open_output_alsa(QStringLiteral("snurra_periods"));
+		QVERIFY2(output, "the test's dmix did not open");
+		QCOMPARE(output->period(), 1024);
+		const int64_t buffer = std::llround(double(output->latency_us()) * 48000 / 1e6);
+		qInfo("by default: %lld frames in periods of %d", (long long)buffer, output->period());
+		QVERIFY2(buffer >= 3 * 1024, qPrintable(QStringLiteral("%1 frames, fewer than three periods").arg(buffer)));
+	}
+	qputenv("SNURRA_LATENCY_MS", "40");
+	{
+		std::unique_ptr<snurra_output> output = snurra_open_output_alsa(QStringLiteral("snurra_periods"));
+		QVERIFY2(output, "the test's dmix did not open");
+		const int64_t buffer = std::llround(double(output->latency_us()) * 48000 / 1e6);
+		QCOMPARE(buffer, int64_t(2048));
+	}
+}
+
 #include "handover_test.moc"

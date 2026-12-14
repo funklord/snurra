@@ -58,6 +58,22 @@ public:
 		snd_pcm_uframes_t buffer = 0;
 		snd_pcm_uframes_t period = 0;
 		if (snd_pcm_get_params(m_pcm, &buffer, &period) < 0 || period == 0) return false;
+		/*
+		 * Never fewer than three of the device's periods unless asked: a
+		 * dmix fixes its period (1024 frames on the ml350's), and 40 ms of
+		 * it is two -- the thread must then be back within one period,
+		 * every period. Measured there, writing silence with no work at
+		 * all (2026-12-14): two periods, 348 underruns a minute at load
+		 * 14, and 136 even in real time; three, none in a minute at load
+		 * 25, and four none at 30. Heard as the decks stuttering, and in
+		 * the holder's session log as 9850 underruns.
+		 */
+		if (wanted.isEmpty() && buffer < 3 * period) {
+			const unsigned three = unsigned((3 * uint64_t(period) * 1000000 + RATE - 1) / RATE);
+			if (snd_pcm_set_params(m_pcm, SND_PCM_FORMAT_FLOAT, SND_PCM_ACCESS_RW_INTERLEAVED, 2, RATE, 1, three) < 0
+			    || snd_pcm_get_params(m_pcm, &buffer, &period) < 0 || period == 0)
+				return false;
+		}
 		m_period = int(period);
 		m_buffer = int(buffer);
 

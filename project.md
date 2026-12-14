@@ -3786,7 +3786,17 @@ sec 3a's:
 - **Outputs** (`src/output*`): an interface called with the buffer and
   the shared-clock time its first frame is heard. **ALSA** (`alsa:default`,
   shared, the default; `alsa:hw:...` exclusive), latency asked for by
-  `$SNURRA_LATENCY_MS` (40 ms by default) and taken as granted; **null**
+  `$SNURRA_LATENCY_MS` (40 ms by default) and taken as granted -- but
+  by default **never fewer than three of the device's periods**
+  (2026-12-14): a dmix fixes its period, the ml350's at 1024 frames, and
+  40 ms of it is two, so the thread had to be back within 21 ms every
+  period. The holder heard the decks stutter; the session log held
+  "9850 underrun(s)" from one evening, and writing silence with no work
+  at all through that dmix underran 348 times a minute at load 14 (136
+  even under rtkit's real time), three periods none at load 25, four
+  none at 30. Not the bass follower, measured the same night: two decks
+  15% of a core, 16% with it on. Tested on a loopback dmix of 1024-frame
+  periods (`alsa_keeps_three_of_a_dmixs_periods`); **null**
   and **capture:<dir>**, paced by the clock, for no sound card and for the
   tests. `$SNURRA_OUTPUT` chooses; one that will not open falls back to
   null, said (`qWarning`: stderr here, logcat on Android). PortAudio was
