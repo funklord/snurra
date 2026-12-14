@@ -127,6 +127,9 @@ public:
 	/* And the drum follower (drum_follower.h), the same way: its panel
 	 * is the right-click's "Drum follower...". */
 	class snurra_drum_follower *drum_follower();
+	/* And the chord follower (chord_follower.h): the right-click's
+	 * "Chord follower...". */
+	class snurra_chord_follower *chord_follower();
 #endif
 
 	/* Files dropped from a file manager: a tile each, to the right a
@@ -374,6 +377,8 @@ private:
 	class snurra_drum_follower *m_drums = nullptr;
 	class QDialog *m_bass_window = nullptr;
 	class QDialog *m_drum_window = nullptr;
+	class snurra_chord_follower *m_chords = nullptr;
+	class QDialog *m_chord_window = nullptr;
 	class QTimer *m_followers_timer = nullptr;
 	void start_following();
 #endif

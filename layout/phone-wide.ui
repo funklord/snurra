@@ -209,6 +209,20 @@
     </widget>
    </item>
    <item>
+    <widget class="QWidget" name="chords_part" native="true">
+     <property name="section" stdset="0"><string>chords</string></property>
+     <layout class="QVBoxLayout" name="chords_rows">
+      <property name="leftMargin"><number>0</number></property>
+      <property name="topMargin"><number>0</number></property>
+      <property name="rightMargin"><number>0</number></property>
+      <property name="bottomMargin"><number>0</number></property>
+      <item>
+       <widget class="QWidget" name="chords" native="true"/>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
     <widget class="QWidget" name="master_part" native="true">
      <property name="section" stdset="0"><string>master</string></property>
      <layout class="QVBoxLayout" name="master_rows" stretch="0,1">

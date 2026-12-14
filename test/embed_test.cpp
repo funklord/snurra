@@ -80,6 +80,8 @@
 #include "snurra/bass_panel.h"
 #include "snurra/drum_follower.h"
 #include "snurra/drum_panel.h"
+#include "snurra/chord_follower.h"
+#include "snurra/chord_panel.h"
 #endif
 #include "snurra/beats.h"
 #include "snurra/midi.h"
@@ -207,6 +209,7 @@ private slots:
 	void the_bass_follower_hears_the_chords_in_their_stem();
 	void a_players_window_has_the_bass_follower_too();
 	void the_drum_follower_plays_under_a_deck_and_its_panel_sets_it();
+	void the_chord_follower_plays_a_decks_chords_and_its_panel_sets_it();
 	void a_phase_meter_shows_a_deck_against_the_one_heard();
 	void the_master_shapes_all_that_goes_out();
 	void the_master_section_opens_and_closes();
@@ -5906,7 +5909,8 @@ void embed_test::a_phones_decks_fit_and_show_a_section_at_a_time() {
 	/* Built without the followers, no section for them. */
 	sections.removeAt(6);
 	for (QToolButton *one : bar->findChildren<QToolButton *>())
-		QVERIFY2(one->text() != QLatin1String("bass") && one->text() != QLatin1String("drummer"), qPrintable(one->text()));
+		QVERIFY2(one->text() != QLatin1String("bass") && one->text() != QLatin1String("drummer") && one->text() != QLatin1String("chords"),
+		         qPrintable(one->text()));
 #endif
 	auto choose = [bar](const QString &section) {
 		for (QToolButton *one : bar->findChildren<QToolButton *>())
@@ -10237,9 +10241,10 @@ void embed_test::the_bass_follower_hears_the_chords_in_their_stem() {
 }
 
 /*
- * A player's window has the follower too: its right-click's "Bass
+ * A player's window has the followers too: its right-click's "Bass
  * follower..." shows the panel, and on, the follower composes the roots
- * of the chords its lane plays -- Am, F, C, G, a bar each.
+ * of the chords its lane plays -- Am, F, C, G, a bar each; its "Chord
+ * follower..." likewise, each bar the lane's triad.
  */
 void embed_test::a_players_window_has_the_bass_follower_too() {
 #ifdef CONFIG_SNURRA_FOLLOWERS
@@ -10306,6 +10311,43 @@ void embed_test::a_players_window_has_the_bass_follower_too() {
 		}
 	}
 	QVERIFY2(notes >= 6 && on_root == notes, qPrintable(QStringLiteral("%1 of %2").arg(on_root).arg(notes)));
+	/* And the chord follower, by its own entry: each bar the lane's triad. */
+	QTimer::singleShot(300, &node, [] {
+		QMenu *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+		QAction *found = nullptr;
+		if (menu)
+			for (QAction *action : menu->actions())
+				if (action->objectName() == QLatin1String("snurra-chords")) found = action;
+		if (found) found->trigger();
+		if (menu) menu->close();
+	});
+	QContextMenuEvent again(QContextMenuEvent::Mouse, QPoint(5, 5), node.mapToGlobal(QPoint(5, 5)));
+	QApplication::sendEvent(&node, &again);
+	QWidget *chord_window = node.findChild<QWidget *>(QStringLiteral("snurra-chord-window"));
+	QTRY_VERIFY(chord_window && chord_window->isVisible());
+	QVERIFY(chord_window->findChild<snurra_chord_panel *>());
+	snurra_chord_follower *pad = node.chord_follower();
+	QVERIFY(pad);
+	snurra_chord_params chord_asked;
+	chord_asked.follow = 1;
+	chord_asked.colour = 0;
+	pad->set_params(chord_asked);
+	pad->set_on(true);
+	const int64_t from = bass->bar_now() + 2;
+	QTRY_VERIFY_WITH_TIMEOUT(pad->bar_now() >= from, 10000);
+	for (int64_t bar = from; bar <= from + 1; ++bar) {
+		snurra_chord_bar composed;
+		QTRY_VERIFY_WITH_TIMEOUT(pad->chords_of(bar, composed), 3000);
+		const int *chord = chords[bar % 4];
+		const uint16_t triad = uint16_t(1u << (chord[0] % 12) | 1u << (chord[1] % 12) | 1u << (chord[2] % 12));
+		int sounding = 0;
+		for (const snurra_chord_step &step : composed) {
+			if (!step.on) continue;
+			++sounding;
+			QCOMPARE(step.mask, triad);
+		}
+		QVERIFY(sounding > 0);
+	}
 #else
 	QSKIP("built without the followers (CONFIG_SNURRA_FOLLOWERS)");
 #endif
@@ -11455,6 +11497,156 @@ void embed_test::the_drum_follower_plays_under_a_deck_and_its_panel_sets_it() {
 	QTest::qWait(1000);
 	const double off_low = low_end(captured(), 12000);
 	QVERIFY2(off_low < on_low / 1000, qPrintable(QStringLiteral("%1 against %2").arg(off_low).arg(on_low)));
+	deck->set_playing(false);
+#else
+	QSKIP("built without the followers (CONFIG_SNURRA_FOLLOWERS)");
+#endif
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
+}
+
+/*
+ * The chord follower under a deck (project.md sec 3g): a track of Am, F,
+ * C and G, a bar each, its notes all A4 or above; the CHORDS button
+ * shows its panel, whose switch turns it on with its knobs' parameters,
+ * its lowest note set to C3 -- and each bar it composes is that bar's
+ * triad, heard in the main output between 120 and 330 Hz, where the
+ * track has nothing; off, gone within a second (a release turned short). A
+ * controller's knob learned as chord_colour turns the knob, and the
+ * follower hears it and keeps it. With the deck view telling the chord
+ * follower nothing, it never composes and the test fails.
+ */
+void embed_test::the_chord_follower_plays_a_decks_chords_and_its_panel_sets_it() {
+#ifdef CONFIG_SNURRA_DJ
+#ifdef CONFIG_SNURRA_FOLLOWERS
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("chord"));
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("controllers"));
+	auto clean = qScopeGuard([] {
+		QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("chord"));
+		QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("controllers"));
+	});
+	{
+		snurra_bindings bindings;
+		bindings.bind(QStringLiteral("pads/ch1/cc22"), QStringLiteral("chord_colour"), snurra_control_kind::absolute);
+		bindings.save();
+	}
+	QTemporaryDir dir, captures;
+	qputenv("SNURRA_OUTPUT", "capture:" + captures.path().toLocal8Bit());
+	auto quiet = qScopeGuard([] { qputenv("SNURRA_OUTPUT", "null"); });
+	const QString path = dir.filePath(QStringLiteral("chords.wav"));
+	/* Am, F, C, G, between A4 and B5, where the harmony is heard. */
+	const int roots[4] = { 69, 77, 72, 79 };
+	const bool minor[4] = { true, false, false, false };
+	const int played[4][3] = { { 69, 72, 76 }, { 72, 77, 81 }, { 72, 76, 79 }, { 74, 79, 83 } };
+	{
+		QFile file(path);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav_of(48000 * 32, [&](int i) {
+			const int c = (i / 96000) % 4;
+			double v = 0;
+			for (int n : played[c]) v += std::sin(2 * M_PI * 440.0 * std::pow(2.0, (n - 69) / 12.0) * i / 48000);
+			return int(4000 * v);
+		}));
+	}
+	snurra_cache_beats(path, -1, snurra_beat_grid{ 24000, 0, 10, 48000 });
+	snurra_dj dj;
+	dj.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&dj));
+	snurra_media media;
+	media.path = path;
+	QVERIFY(dj.load(0, media));
+	snurra_tile *deck = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChild<snurra_tile *>();
+	QVERIFY(deck);
+	QTRY_VERIFY_WITH_TIMEOUT(deck->deck()->length() > 0 && deck->beats().valid(), 10000);
+	QToolButton *button = dj.findChild<QToolButton *>(QStringLiteral("snurra-chord-toggle"));
+	QVERIFY(button);
+	QWidget *window = dj.findChild<QWidget *>(QStringLiteral("snurra-chord-window"));
+	QVERIFY(window && !window->isVisible());
+	button->toggle();
+	QTRY_VERIFY(window->isVisible());
+	snurra_chord_panel *panel = window->findChild<snurra_chord_panel *>();
+	QVERIFY(panel);
+	for (QLabel *word : panel->findChildren<QLabel *>())
+		QVERIFY2(word->width() >= word->fontMetrics().horizontalAdvance(word->text()), qPrintable(QStringLiteral("%1 %2 wide").arg(word->text()).arg(word->width())));
+	panel->findChild<QDial *>(QStringLiteral("snurra-chord-lowest"))->setValue(48);
+	panel->findChild<QDial *>(QStringLiteral("snurra-chord-colour"))->setValue(0);
+	panel->findChild<QDial *>(QStringLiteral("snurra-chord-follow"))->setValue(100);
+	panel->findChild<QDial *>(QStringLiteral("snurra-chord-release"))->setValue(0);
+	panel->findChild<QDial *>(QStringLiteral("snurra-chord-attack"))->setValue(0);
+	panel->findChild<QToolButton *>(QStringLiteral("snurra-chord-on"))->click();
+	snurra_chord_follower *chords = dj.chord_follower();
+	QVERIFY(chords && chords->on());
+	QCOMPARE(chords->params().lowest, 48);
+	deck->set_playing(true);
+	QTRY_VERIFY_WITH_TIMEOUT(chords->bar_now() >= 2, 16000);
+	for (int64_t bar = chords->bar_now(); bar <= chords->bar_now() + 1; ++bar) {
+		snurra_chord_bar got;
+		QTRY_VERIFY_WITH_TIMEOUT(chords->chords_of(bar, got), 4000);
+		const int c = int(bar % 4);
+		const uint16_t triad = uint16_t(1u << (roots[c] % 12) | 1u << ((roots[c] + (minor[c] ? 3 : 4)) % 12) | 1u << ((roots[c] + 7) % 12));
+		int sounding = 0;
+		for (const snurra_chord_step &step : got) {
+			if (!step.on) continue;
+			++sounding;
+			QCOMPARE(step.mask, triad);
+			for (int n : step.notes()) QVERIFY2(n >= 43 && n < 72, qPrintable(QString::number(n)));
+		}
+		QVERIFY(sounding > 0);
+	}
+	auto captured = [&captures] {
+		QFile file(QDir(captures.path()).filePath(QStringLiteral("%1.capture").arg(QCoreApplication::applicationPid())));
+		std::vector<float> left;
+		if (!file.open(QIODevice::ReadOnly)) return left;
+		const QByteArray all = file.readAll();
+		for (qsizetype at = 0; at + 12 <= all.size();) {
+			int32_t frames = 0;
+			std::memcpy(&frames, all.constData() + at + 8, 4);
+			const qsizetype size = 12 + qsizetype(frames) * 8;
+			if (at + size > all.size()) break;
+			const float *samples = reinterpret_cast<const float *>(all.constData() + at + 12);
+			for (int i = 0; i < frames; ++i) left.push_back(samples[2 * i]);
+			at += size;
+		}
+		return left;
+	};
+	auto pad_band = [](const std::vector<float> &x, size_t n) {
+		/* 120 to 330 Hz, by semitones: the follower's, not the track's. */
+		double sum = 0;
+		if (x.size() < n) return sum;
+		for (int note = 47; note <= 64; ++note) {
+			const double c = 2 * std::cos(2 * M_PI * 440.0 * std::pow(2.0, (note - 69) / 12.0) / 48000);
+			double s1 = 0, s2 = 0;
+			for (size_t i = x.size() - n; i < x.size(); ++i) {
+				const double v = x[i] + c * s1 - s2;
+				s2 = s1;
+				s1 = v;
+			}
+			sum += s1 * s1 + s2 * s2 - c * s1 * s2;
+		}
+		return sum;
+	};
+	QTest::qWait(500);
+	const double on_band = pad_band(captured(), 24000);
+	QVERIFY2(on_band > 1e4, qPrintable(QString::number(on_band)));
+	/* A controller's knob, three quarters up: the follower hears it. */
+	QVERIFY(dj.take_controllers());
+	snurra_controller *controller = dj.findChild<snurra_controller *>();
+	QVERIFY(controller);
+	snurra_midi_event turn;
+	turn.port = QStringLiteral("pads");
+	turn.kind = snurra_midi_event::cc;
+	turn.number = 22;
+	turn.value = 95;
+	turn.at_us = snurra_clock_us();
+	controller->take(turn);
+	QTRY_COMPARE(chords->params().colour, 0.75f);
+	QCOMPARE(QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("chord/colour")).toInt(), 75);
+	/* Off: gone within a second. */
+	chords->set_on(false);
+	QTest::qWait(1000);
+	const double off_band = pad_band(captured(), 12000);
+	QVERIFY2(off_band < on_band / 1000, qPrintable(QStringLiteral("%1 against %2").arg(off_band).arg(on_band)));
 	deck->set_playing(false);
 #else
 	QSKIP("built without the followers (CONFIG_SNURRA_FOLLOWERS)");

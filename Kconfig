@@ -17,13 +17,14 @@
 mainmenu "snurra configuration"
 
 config SNURRA_FOLLOWERS
-	bool "Followers: a bass and drums played with the track heard most"
+	bool "Followers: a bass, drums and chords played with the track heard most"
 	default y
 	help
-	  The bass follower and the drum follower (project.md sec 3g), their
-	  panels, the BASS and DRUMS buttons on the decks and the player
-	  window's "Bass follower..." and "Drum follower...". Off, none of
-	  bass_follower, drum_follower, follower or their panels is compiled.
+	  The bass, drum and chord followers (project.md sec 3g), their
+	  panels, the BASS, DRUMS and CHORDS buttons on the decks and the
+	  player window's "Bass follower...", "Drum follower..." and "Chord
+	  follower...". Off, none of bass_follower, drum_follower,
+	  chord_follower, follower or their panels is compiled.
 
 config SNURRA_DJ
 	bool "The decks view: decks, a mixer, a browser, layouts, controllers"

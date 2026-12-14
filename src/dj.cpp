@@ -54,6 +54,8 @@
 #include "snurra/bass_panel.h"
 #include "snurra/drum_follower.h"
 #include "snurra/drum_panel.h"
+#include "snurra/chord_follower.h"
+#include "snurra/chord_panel.h"
 #endif
 #include "snurra/beats.h"
 #include "snurra/clock.h"
@@ -760,7 +762,7 @@ public:
 	QString previewing;
 	preview_strip *preview_seen = nullptr;
 #ifdef CONFIG_SNURRA_FOLLOWERS
-	/* The followers (follower.h): the bass's and the drums', each its
+	/* The followers (follower.h): the bass's, the drums' and the chords', each its
 	 * panel, the window it opens in and the button that opens it; and
 	 * what tells them where the leading deck is. */
 	struct follower_ui {
@@ -780,9 +782,10 @@ public:
 			window->setVisible(on);
 		}
 	};
-	follower_ui bass_ui, drum_ui;
+	follower_ui bass_ui, drum_ui, chord_ui;
 	snurra_bass_follower *bass = nullptr;
 	snurra_drum_follower *drums = nullptr;
+	snurra_chord_follower *chords = nullptr;
 	QTimer *follow_timer = nullptr;
 	void tell_followers();
 	void make_follower_ui(follower_ui &ui, const QString &word, const QString &title, const QString &button, const QString &tip,
@@ -855,7 +858,7 @@ public:
 	void name_master() {
 #ifdef CONFIG_SNURRA_FOLLOWERS
 		/* And the followers', wherever their windows are. */
-		for (follower_ui *ui : { &bass_ui, &drum_ui })
+		for (follower_ui *ui : { &bass_ui, &drum_ui, &chord_ui })
 			if (ui->panel)
 				for (const QPair<QString, QWidget *> &one : ui->panel->controls()) control_widget(one.second, one.first);
 #endif
@@ -959,6 +962,7 @@ public:
 		/* A layout's sections for the followers, built without them. */
 		found.removeAll(QStringLiteral("bass"));
 		found.removeAll(QStringLiteral("drummer"));
+		found.removeAll(QStringLiteral("chords"));
 #endif
 		return found;
 	}
@@ -2959,6 +2963,9 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 		d->make_follower_ui(d->drum_ui, QStringLiteral("drum"), tr("Drum follower"), tr("DRUMS"),
 		                    tr("Drums that follow the deck heard most: its tempo, its groove, doubling or answering its own"),
 		                    new snurra_drum_panel([this] { return drum_follower(); }, this));
+		d->make_follower_ui(d->chord_ui, QStringLiteral("chord"), tr("Chord follower"), tr("CHORDS"),
+		                    tr("A pad playing the chords of the deck heard most, in its tempo, held or in stabs"),
+		                    new snurra_chord_panel([this] { return chord_follower(); }, this));
 #endif
 		/* The master's beat kept on the leading deck's, while it has any
 		 * effect: a few times a second is near enough for its phase,
@@ -3233,7 +3240,8 @@ bool snurra_dj::set_layout(const QString &which, QString *error) {
 			d->show_pad(d->pad_button->isChecked());
 		}
 #ifdef CONFIG_SNURRA_FOLLOWERS
-		for (auto [ui, slot] : { std::pair{ &d->bass_ui, QStringLiteral("bass") }, std::pair{ &d->drum_ui, QStringLiteral("drummer") } }) {
+		for (auto [ui, slot] : { std::pair{ &d->bass_ui, QStringLiteral("bass") }, std::pair{ &d->drum_ui, QStringLiteral("drummer") },
+		                         std::pair{ &d->chord_ui, QStringLiteral("chords") } }) {
 			ui->placed = placed.contains(slot);
 			button_row::offer(ui->button, !ui->placed);
 			if (ui->placed) {
@@ -3297,7 +3305,8 @@ snurra_dj::~snurra_dj() {
 #ifdef CONFIG_SNURRA_FOLLOWERS
 	/* The followers stay with the shared engine; with these decks gone
 	 * they have nothing to follow. */
-	for (snurra_follower *one : { static_cast<snurra_follower *>(d->bass), static_cast<snurra_follower *>(d->drums) })
+	for (snurra_follower *one : { static_cast<snurra_follower *>(d->bass), static_cast<snurra_follower *>(d->drums),
+	                              static_cast<snurra_follower *>(d->chords) })
 		if (one) {
 			one->set_on(false);
 			one->follow(snurra_follower::lead_t());
@@ -3633,17 +3642,19 @@ void snurra_sample_deck(snurra_tile *tile, snurra_fx::hit_t hit, int beats) {
  * the phase meters (mark_matches); told where it is twenty times a
  * second, so a tempo moved is followed within a beat's fraction. */
 void snurra_dj_private::tell_followers() {
-	if (!bass && !drums) return;
+	if (!bass && !drums && !chords) return;
 	QList<snurra_tile *> tiles;
 	for (dj_deck *deck : decks)
 		if (deck->tile) tiles << deck->tile;
 	const snurra_follower::lead_t lead = snurra_follower_lead(tiles);
 	if (bass) bass->follow(lead);
 	if (drums) drums->follow(lead);
+	if (chords) chords->follow(lead);
 }
 
 /* A follower's panel in a window of its own, opened by a button on the
- * decks' row, unless a layout places it in a slot ("bass", "drummer"). */
+ * decks' row, unless a layout places it in a slot ("bass", "drummer",
+ * "chords"). */
 void snurra_dj_private::make_follower_ui(follower_ui &ui, const QString &word, const QString &title, const QString &button, const QString &tip,
                                          snurra_follower_panel *panel) {
 	ui.window = new QDialog(q, Qt::Tool);
@@ -3652,7 +3663,7 @@ void snurra_dj_private::make_follower_ui(follower_ui &ui, const QString &word, c
 	ui.panel = panel;
 	panel->setParent(ui.window);
 	(new QVBoxLayout(ui.window))->addWidget(panel);
-	slot_widgets.insert(word == QLatin1String("drum") ? QStringLiteral("drummer") : word, panel);
+	slot_widgets.insert(word == QLatin1String("drum") ? QStringLiteral("drummer") : word == QLatin1String("chord") ? QStringLiteral("chords") : word, panel);
 	ui.button = new QToolButton(q);
 	ui.button->setObjectName(QStringLiteral("snurra-%1-toggle").arg(word));
 	ui.button->setText(button);
@@ -3825,6 +3836,10 @@ void snurra_dj_private::apply(const QString &control, snurra_control_kind kind, 
 	}
 	if (control.startsWith(QLatin1String("drum_")) && drum_ui.panel) {
 		drum_ui.panel->take(control, at, step, relative, off);
+		return;
+	}
+	if (control.startsWith(QLatin1String("chord_")) && chord_ui.panel) {
+		chord_ui.panel->take(control, at, step, relative, off);
 		return;
 	}
 #endif
@@ -4517,7 +4532,18 @@ snurra_drum_follower *snurra_dj::drum_follower() {
 	return d->drums;
 }
 
-/* Told twenty times a second, once either is asked for. */
+snurra_chord_follower *snurra_dj::chord_follower() {
+	if (d->chords) return d->chords;
+	if (!d->engine) d->engine = snurra_shared_engine();
+	d->chords = d->engine->generator<snurra_chord_follower>();
+	if (!d->chords) d->chords = static_cast<snurra_chord_follower *>(d->engine->add_generator(std::make_unique<snurra_chord_follower>()));
+	if (!d->chords) return nullptr;
+	d->chord_ui.follower = d->chords;
+	start_following();
+	return d->chords;
+}
+
+/* Told twenty times a second, once any is asked for. */
 void snurra_dj::start_following() {
 	if (!d->follow_timer) {
 		d->follow_timer = new QTimer(this);

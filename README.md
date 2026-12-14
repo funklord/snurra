@@ -36,7 +36,11 @@ track's bass or plays over it. A drum follower plays drums with it the
 same way: how far it takes the track's own groove, how busy and how
 broken, its swing, whether it doubles the track's drums or answers where
 they are quiet, its ghost notes and fills -- with the drum pads' own
-sounds where you have chosen some. Behind each channel's EQ a spectrum
+sounds where you have chosen some. A chord follower plays a pad over it,
+the track's own chords held under it or in stabs: how often and where in
+the beat, how coloured and how open the chords are, how smoothly one
+leads into the next, whether they play over the track's harmony or
+answer where it is quiet. Behind each channel's EQ a spectrum
 shows what the EQ is doing. One button records all it sends out as you
 play it; a set laid out as a train is rendered to a file faster than it
 plays.

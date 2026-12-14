@@ -5,6 +5,8 @@
 #include "snurra/bass_panel.h"
 #include "snurra/drum_follower.h"
 #include "snurra/drum_panel.h"
+#include "snurra/chord_follower.h"
+#include "snurra/chord_panel.h"
 #endif
 #include "snurra/controls.h"
 #include "snurra/wave_style.h"
@@ -1108,13 +1110,22 @@ snurra_drum_follower *snurra_node::drum_follower() {
 	return m_drums;
 }
 
+snurra_chord_follower *snurra_node::chord_follower() {
+	if (m_chords) return m_chords;
+	m_chords = static_cast<snurra_chord_follower *>(m_engine->add_generator(std::make_unique<snurra_chord_follower>()));
+	if (!m_chords) return nullptr;
+	start_following();
+	return m_chords;
+}
+
 /* The followers told where the lane heard most is, twenty times a
- * second, once either is asked for. */
+ * second, once any is asked for. */
 void snurra_node::start_following() {
 	auto tell = [this] {
 		const snurra_follower::lead_t lead = snurra_follower_lead(m_tiles);
 		if (m_bass) m_bass->follow(lead);
 		if (m_drums) m_drums->follow(lead);
+		if (m_chords) m_chords->follow(lead);
 	};
 	if (!m_followers_timer) {
 		m_followers_timer = new QTimer(this);
@@ -2462,6 +2473,20 @@ void snurra_node::contextMenuEvent(QContextMenuEvent *event) {
 		}
 		m_drum_window->show();
 		m_drum_window->raise();
+	});
+	/* And chords over them. */
+	QAction *chords = menu.addAction(tr("Chord follower..."));
+	chords->setObjectName(QStringLiteral("snurra-chords"));
+	chords->setToolTip(tr("A pad playing the chords of the track heard most, in its tempo, held or in stabs"));
+	connect(chords, &QAction::triggered, this, [this] {
+		if (!m_chord_window) {
+			m_chord_window = new QDialog(this, Qt::Tool);
+			m_chord_window->setObjectName(QStringLiteral("snurra-chord-window"));
+			m_chord_window->setWindowTitle(tr("Chord follower"));
+			(new QVBoxLayout(m_chord_window))->addWidget(new snurra_chord_panel([this] { return chord_follower(); }, m_chord_window));
+		}
+		m_chord_window->show();
+		m_chord_window->raise();
 	});
 #endif
 	/* Who made it (the holder, 2026-11-23: in the right-click menu, as

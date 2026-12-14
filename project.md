@@ -3996,7 +3996,19 @@ over eight bars or more than four renewed; the voice's three notes the
 loudest heard, a slow swell quieter at first, silent after its release;
 and a file of Am F C G read a bar ahead, bar 1 F's triad. With follow,
 space or smooth ignored, its test fails.
-**Not yet:** its panel and buttons; heard by the holder.
+**Its panel** (`snurra_chord_panel`, the same day) is the others': the
+chords' nine knobs and the sound's six (low, attack, release, bright,
+width, level), kept as `chord/NAME`, learned as `chord_NAME`, `chord_on`
+and `chord_one`. CHORDS sits on the decks' row beside DRUMS (folding into
+"more" as they do), a player's right-click has "Chord follower...", and
+the phone's two layouts a section "chords" beside "drummer". Tested in
+`the_chord_follower_plays_a_decks_chords_and_its_panel_sets_it`: a track
+of Am F C G a bar each, all A4 or above; its panel's switch on, the low
+set to C3, the bars composed are each bar's triad, heard in the main
+output between 120 and 330 Hz where the track has nothing; a
+controller's knob learned as `chord_colour` heard and kept; off, gone
+within a second.
+**Not yet:** heard by the holder.
 
 ## 4. State
 

@@ -285,6 +285,9 @@ public:
 	/* The drum follower (drum_follower.h), the same way: drums played with
 	 * the deck heard most, in its tempo, doubling or answering its own. */
 	class snurra_drum_follower *drum_follower();
+	/* The chord follower (chord_follower.h), the same way: a pad playing
+	 * the chords of the deck heard most, held or in stabs. */
+	class snurra_chord_follower *chord_follower();
 #endif
 #ifdef CONFIG_SNURRA_STEMS
 	/* The library's "Separate into stems" (sec 3e): each through Demucs
