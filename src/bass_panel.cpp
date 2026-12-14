@@ -1,6 +1,7 @@
 #include "snurra/bass_panel.h"
 
 #include <QGridLayout>
+#include <QHash>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QSettings>
@@ -284,8 +285,33 @@ snurra_bass_follower::lead_t snurra_bass_lead(const QList<snurra_tile *> &tiles)
 		 * state then says; its stems are the file's own still. */
 		snurra_tile_state played = tile->state();
 		if (played.audio_track == 0) played.audio_track = -1;
-		lead.stems = snurra_tile::stems_for(played);
-		const QStringList names = lead.stems.isEmpty() ? QStringList() : snurra_stem_names(lead.stems);
+		/* Asked twenty times a second on the GUI thread, and finding them
+		 * opens the stem file with FFmpeg, 0.6 ms each: kept per track
+		 * until its deck's stems change -- a separation finished while it
+		 * plays (snurra_deck::attach_stems) -- or for two seconds, for one
+		 * finished beside a deck that takes none. */
+		struct known_t {
+			int count = -1;
+			int64_t at_us = 0;
+			QString stems;
+			QStringList names;
+		};
+		static QHash<QString, known_t> known;
+		const QString key = lead.source + QLatin1Char('|') + QString::number(played.audio_track);
+		known_t &one = known[key];
+		if (one.count != sound->stem_count() || lead.at_us - one.at_us > 2000000) {
+			one.count = sound->stem_count();
+			one.at_us = lead.at_us;
+			one.stems = snurra_tile::stems_for(played);
+			one.names = one.stems.isEmpty() ? QStringList() : snurra_stem_names(one.stems);
+		}
+		if (known.size() > 16) {
+			const known_t kept = one;
+			known.clear();
+			known.insert(key, kept);
+		}
+		lead.stems = known[key].stems;
+		const QStringList names = known[key].names;
 		const int bass_stem = int(names.indexOf(QStringLiteral("bass")));
 		lead.track_bass = bass_stem >= 0 ? tile->stem_level(bass_stem) : 1.0f;
 	}
