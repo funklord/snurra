@@ -11,7 +11,11 @@
 #include <cmath>
 #include <climits>
 
+#include "snurra/clock.h"
 #include "snurra/controls.h"
+#include "snurra/deck.h"
+#include "snurra/source.h"
+#include "snurra/tile.h"
 
 namespace {
 QSettings settings() { return QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")); }
@@ -257,4 +261,33 @@ bool snurra_bass_panel::take(const QString &control, double at, int step, bool r
 		return true;
 	}
 	return false;
+}
+
+snurra_bass_follower::lead_t snurra_bass_lead(const QList<snurra_tile *> &tiles) {
+	snurra_bass_follower::lead_t lead;
+	float loudest = 0;
+	for (snurra_tile *tile : tiles) {
+		if (!tile || !tile->playing() || tile->deck()->heard_gain() <= loudest || !tile->beats().valid()) continue;
+		if (!tile->state().player.empty()) continue;
+		loudest = tile->deck()->heard_gain();
+		snurra_deck *sound = tile->deck();
+		lead.source = tile->state().sound_source();
+		lead.audio_track = tile->state().audio_track;
+		lead.grid = tile->beats();
+		lead.at_us = snurra_clock_us();
+		lead.frame = sound->position_at(lead.at_us);
+		lead.rate = sound->rate();
+		lead.tempo = double(sound->tempo());
+		lead.playing = true;
+		lead.semitones = tile->key_shift();
+		/* A stem file plays its mix as sound track 0 once open, which its
+		 * state then says; its stems are the file's own still. */
+		snurra_tile_state played = tile->state();
+		if (played.audio_track == 0) played.audio_track = -1;
+		lead.stems = snurra_tile::stems_for(played);
+		const QStringList names = lead.stems.isEmpty() ? QStringList() : snurra_stem_names(lead.stems);
+		const int bass_stem = int(names.indexOf(QStringLiteral("bass")));
+		lead.track_bass = bass_stem >= 0 ? tile->stem_level(bass_stem) : 1.0f;
+	}
+	return lead;
 }

@@ -1,4 +1,6 @@
 #include "snurra/node.h"
+#include "snurra/bass_follower.h"
+#include "snurra/bass_panel.h"
 #include "snurra/controls.h"
 #include "snurra/wave_style.h"
 #include "snurra/fx_panel.h"
@@ -32,6 +34,7 @@
 #include <QProcess>
 #include <QProgressDialog>
 #include <QSizeGrip>
+#include <QDialog>
 #include <QTimer>
 #include <QUuid>
 #include <QVBoxLayout>
@@ -1033,6 +1036,19 @@ void snurra_node::bar_more_menu() {
 /* The tiles placed again without the window's size changing -- shown, or
  * laid out -- is a new shape too: one cut before the layout had placed
  * them missed a drop on the window under xcb. */
+snurra_bass_follower *snurra_node::bass_follower() {
+	if (m_bass) return m_bass;
+	m_bass = static_cast<snurra_bass_follower *>(m_engine->add_generator(std::make_unique<snurra_bass_follower>()));
+	if (!m_bass) return nullptr;
+	/* Told where the lane heard most is, twenty times a second. */
+	QTimer *tell = new QTimer(this);
+	tell->setInterval(50);
+	connect(tell, &QTimer::timeout, this, [this] { m_bass->follow(snurra_bass_lead(m_tiles)); });
+	tell->start();
+	m_bass->follow(snurra_bass_lead(m_tiles));
+	return m_bass;
+}
+
 bool snurra_node::event(QEvent *event) {
 	if (event->type() == QEvent::LayoutRequest || event->type() == QEvent::Show) reshape();
 	return QWidget::event(event);
@@ -2317,6 +2333,20 @@ void snurra_node::contextMenuEvent(QContextMenuEvent *event) {
 		render->setToolTip(tr("The whole set as it plays, into one file, faster than it plays"));
 		connect(render, &QAction::triggered, this, [this] { render_set(); });
 	}
+	/* A bass line under the lane heard most (sec 3g), as on the decks. */
+	QAction *bass = menu.addAction(tr("Bass follower..."));
+	bass->setObjectName(QStringLiteral("snurra-bass"));
+	bass->setToolTip(tr("A bass line played under the track heard most, in its tempo and its chords"));
+	connect(bass, &QAction::triggered, this, [this] {
+		if (!m_bass_window) {
+			m_bass_window = new QDialog(this, Qt::Tool);
+			m_bass_window->setObjectName(QStringLiteral("snurra-bass-window"));
+			m_bass_window->setWindowTitle(tr("Bass follower"));
+			(new QVBoxLayout(m_bass_window))->addWidget(new snurra_bass_panel([this] { return bass_follower(); }, m_bass_window));
+		}
+		m_bass_window->show();
+		m_bass_window->raise();
+	});
 	/* Who made it (the holder, 2026-11-23: in the right-click menu, as
 	 * XMMS and gmplayer put theirs -- snurra has no menu bar). And how
 	 * its waveforms look (wave_style.h), as the decks' lanes offer: both

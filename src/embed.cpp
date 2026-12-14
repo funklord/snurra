@@ -3720,33 +3720,10 @@ void snurra_sample_deck(snurra_tile *tile, snurra_fx::hit_t hit, int beats) {
  * a tempo moved is followed within a beat's fraction. */
 void snurra_dj_private::tell_bass() {
 	if (!bass) return;
-	snurra_bass_follower::lead_t lead;
-	float loudest = 0;
-	for (dj_deck *deck : decks) {
-		snurra_tile *tile = deck->tile;
-		if (!tile || !tile->playing() || tile->deck()->heard_gain() <= loudest || !tile->beats().valid()) continue;
-		if (!tile->state().player.empty()) continue;   /* a player's mix has no one file to read ahead */
-		loudest = tile->deck()->heard_gain();
-		snurra_deck *sound = tile->deck();
-		lead.source = tile->state().sound_source();
-		lead.audio_track = tile->state().audio_track;
-		lead.grid = tile->beats();
-		lead.at_us = snurra_clock_us();
-		lead.frame = sound->position_at(lead.at_us);
-		lead.rate = sound->rate();
-		lead.tempo = double(sound->tempo());
-		lead.playing = true;
-		lead.semitones = tile->key_shift();
-		/* A stem file plays its mix as sound track 0 once open, which its
-		 * state then says; its stems are the file's own still. */
-		snurra_tile_state played = tile->state();
-		if (played.audio_track == 0) played.audio_track = -1;
-		lead.stems = snurra_tile::stems_for(played);
-		const QStringList names = lead.stems.isEmpty() ? QStringList() : snurra_stem_names(lead.stems);
-		const int bass_stem = int(names.indexOf(QStringLiteral("bass")));
-		lead.track_bass = bass_stem >= 0 ? tile->stem_level(bass_stem) : 1.0f;
-	}
-	bass->follow(lead);
+	QList<snurra_tile *> tiles;
+	for (dj_deck *deck : decks)
+		if (deck->tile) tiles << deck->tile;
+	bass->follow(snurra_bass_lead(tiles));
 }
 
 void snurra_dj_private::mark_matches() {

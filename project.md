@@ -3680,9 +3680,15 @@ in `one_moves_the_bars_to_the_beat_pressed`: the follower told the deck
 is at beat 5.4 of a file whose chords change every four grid beats, a
 bar one chord throughout; pressed, its bar 1 is F, F, F, then C; with
 the shift ignored by the reader, it stays F and fails.
-**Not yet:** a slot for the panel in the layouts (it has a window only);
-the follower on a player's window, whose mix has no one file to read
-ahead; the downbeat found by ear rather than pressed; heard by the
+**In a player's window too, the same day:** its right-click has "Bass
+follower...", the same panel in a window of its own, on the window's
+engine, following the lane heard most -- each lane a file it reads ahead,
+chosen as the decks choose (`snurra_bass_lead`, shared). Tested in
+`a_players_window_has_the_bass_follower_too` (the entry showing the
+panel, the follower composing Am, F, C, G's roots under the lane; with
+the window telling it nothing, it never starts and fails).
+**Not yet:** a deck playing a whole player (its mix has no one file to
+read ahead); the downbeat found by ear rather than pressed; heard by the
 holder -- nothing here has been listened to by a person.
 
 ## 4. State

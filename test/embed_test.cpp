@@ -197,6 +197,7 @@ private slots:
 	void the_bass_follower_plays_the_chords_roots_under_a_deck();
 	void the_bass_followers_panel_and_controller_set_it();
 	void the_bass_follower_hears_the_chords_in_their_stem();
+	void a_players_window_has_the_bass_follower_too();
 	void a_phase_meter_shows_a_deck_against_the_one_heard();
 	void the_master_shapes_all_that_goes_out();
 	void the_master_section_opens_and_closes();
@@ -9563,6 +9564,77 @@ void embed_test::the_bass_follower_hears_the_chords_in_their_stem() {
 	qInfo("composed under the cluster: %d of %d on the chord's root (%s)", on_root, notes, qPrintable(said.join(QLatin1Char(' '))));
 	QVERIFY2(notes >= 6, qPrintable(said.join(QLatin1Char(' '))));
 	QVERIFY2(on_root == notes, qPrintable(said.join(QLatin1Char(' '))));
+}
+
+/*
+ * A player's window has the follower too: its right-click's "Bass
+ * follower..." shows the panel, and on, the follower composes the roots
+ * of the chords its lane plays -- Am, F, C, G, a bar each.
+ */
+void embed_test::a_players_window_has_the_bass_follower_too() {
+	QTemporaryDir dir;
+	const QString path = dir.filePath(QStringLiteral("chords.wav"));
+	const int chords[4][3] = { { 57, 60, 64 }, { 53, 57, 60 }, { 60, 64, 67 }, { 55, 59, 62 } };
+	{
+		QFile file(path);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav_of(48000 * 32, [&chords](int i) {
+			const int *chord = chords[(i / 96000) % 4];
+			double v = 0;
+			for (int n = 0; n < 3; ++n) v += std::sin(2 * M_PI * 440 * std::pow(2.0, (chord[n] - 69) / 12.0) * i / 48000.0);
+			return int(3000 * v);
+		}));
+	}
+	snurra_cache_beats(path, -1, snurra_beat_grid{ 24000, 0, 10, 48000 });
+	snurra_node node;
+	node.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&node));
+	snurra_tile_state state;
+	state.source = path;
+	state.duration_us = 32000000;
+	state.sampled_at_us = snurra_clock_us();
+	node.add_tile(state);
+	snurra_tile *tile = node.findChild<snurra_tile *>();
+	QVERIFY(tile);
+	QTRY_VERIFY_WITH_TIMEOUT(tile->deck()->length() > 0 && tile->beats().valid(), 10000);
+	/* The menu's entry, its panel. */
+	QTimer::singleShot(300, &node, [] {
+		QMenu *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+		QAction *found = nullptr;
+		if (menu)
+			for (QAction *action : menu->actions())
+				if (action->objectName() == QLatin1String("snurra-bass")) found = action;
+		if (found) found->trigger();
+		if (menu) menu->close();
+	});
+	QContextMenuEvent ask(QContextMenuEvent::Mouse, QPoint(5, 5), node.mapToGlobal(QPoint(5, 5)));
+	QApplication::sendEvent(&node, &ask);
+	QWidget *window = node.findChild<QWidget *>(QStringLiteral("snurra-bass-window"));
+	QTRY_VERIFY(window && window->isVisible());
+	QVERIFY(window->findChild<snurra_bass_panel *>());
+	snurra_bass_follower *bass = node.bass_follower();
+	QVERIFY(bass);
+	snurra_bass_params asked;
+	asked.follow = 1;
+	asked.density = 0.2f;
+	asked.push = 0;
+	asked.motion = 0;
+	bass->set_params(asked);
+	bass->set_on(true);
+	tile->request_playing(true);
+	QTRY_VERIFY_WITH_TIMEOUT(bass->bar_now() >= 2, 10000);
+	QTest::qWait(300);
+	int notes = 0, on_root = 0;
+	for (int64_t bar = bass->bar_now(); bar <= bass->bar_now() + 1; ++bar) {
+		snurra_bass_bar composed;
+		QVERIFY(bass->notes_of(bar, composed));
+		for (int s = 0; s < 16; ++s) {
+			if (!composed[size_t(s)].on) continue;
+			++notes;
+			on_root += composed[size_t(s)].pitch % 12 == chords[bar % 4][0] % 12;
+		}
+	}
+	QVERIFY2(notes >= 6 && on_root == notes, qPrintable(QStringLiteral("%1 of %2").arg(on_root).arg(notes)));
 }
 
 void embed_test::the_browser_previews_a_tune_in_the_headphones() {

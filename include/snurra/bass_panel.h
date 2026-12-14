@@ -8,6 +8,7 @@
 #include "snurra/bass_follower.h"
 
 class QGridLayout;
+class snurra_tile;
 class QToolButton;
 class snurra_knob;
 
@@ -60,5 +61,13 @@ private:
 	QList<QWidget *> m_line_cells, m_sound_cells;
 	int m_columns = 0;
 };
+
+/*
+ * What the follower follows among `tiles` (a deck view's decks, a
+ * window's lanes): the one heard most that plays a file with beats --
+ * a player's mix has no one file to read ahead -- where it is heard, its
+ * tempo, pitch and stems; nothing playing, a lead that is not.
+ */
+snurra_bass_follower::lead_t snurra_bass_lead(const QList<snurra_tile *> &tiles);
 
 #endif
