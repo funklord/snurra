@@ -32,7 +32,12 @@ read from the track's own stems where it has them -- set by what the
 line should do rather than by notes: how closely it follows the chords,
 how busy it is, whether it sits with the kick or between, how far it
 moves and strays, how much of a phrase it keeps, whether it answers the
-track's bass or plays over it. One button records all it sends out as you
+track's bass or plays over it. A drum follower plays drums with it the
+same way: how far it takes the track's own groove, how busy and how
+broken, its swing, whether it doubles the track's drums or answers where
+they are quiet, its ghost notes and fills -- with the drum pads' own
+sounds where you have chosen some. Behind each channel's EQ a spectrum
+shows what the EQ is doing. One button records all it sends out as you
 play it; a set laid out as a train is rendered to a file faster than it
 plays.
 
