@@ -51,6 +51,7 @@ private:
 	};
 	void changed();
 	void reflow(int wide);
+	QSize widest() const;
 	std::function<snurra_bass_follower *()> m_follower;
 	QToolButton *m_on = nullptr;
 	QToolButton *m_one = nullptr;

@@ -162,14 +162,23 @@ snurra_bass_panel::snurra_bass_panel(std::function<snurra_bass_follower *()> fol
 	});
 }
 
+/* The largest cell: the knob, or its word where that is wider. */
+QSize snurra_bass_panel::widest() const {
+	QSize most;
+	for (QWidget *one : m_line_cells + m_sound_cells) most = most.expandedTo(one->sizeHint());
+	return most;
+}
+
 /* The cells in rows of as many as fit across `wide`, the line's first,
  * then the sound's. */
 void snurra_bass_panel::reflow(int wide) {
 	if (m_line_cells.isEmpty()) return;
-	const int cell = m_line_cells.first()->sizeHint().width() + m_grid->horizontalSpacing();
+	const int cell = widest().width() + m_grid->horizontalSpacing();
 	const int columns = std::clamp((wide - contentsMargins().left() - contentsMargins().right()) / std::max(1, cell), 1, int(m_line_cells.size() + m_sound_cells.size()));
 	if (columns == m_columns) return;
 	m_columns = columns;
+	/* Columns as wide as the widest word, so none is cut. */
+	for (QWidget *one : m_line_cells + m_sound_cells) one->setMinimumWidth(widest().width());
 	for (QWidget *one : m_line_cells + m_sound_cells) m_grid->removeWidget(one);
 	/* All on one row where they fit; else the sound's on a row of their
 	 * own where the line has one; narrower, flowing on from it. */
@@ -184,7 +193,7 @@ void snurra_bass_panel::reflow(int wide) {
 }
 
 QSize snurra_bass_panel::minimumSizeHint() const {
-	const QSize cell = m_line_cells.isEmpty() ? QSize() : m_line_cells.first()->sizeHint();
+	const QSize cell = widest();
 	const int columns = std::max(1, m_columns);
 	const int line = int(m_line_cells.size()), sound = int(m_sound_cells.size());
 	const int rows = columns >= line + sound ? 1 : columns >= line ? 1 + (sound + columns - 1) / columns : (line + sound + columns - 1) / columns;
@@ -195,7 +204,7 @@ QSize snurra_bass_panel::minimumSizeHint() const {
 
 QSize snurra_bass_panel::sizeHint() const {
 	/* All of a kind on a row. */
-	const QSize cell = m_line_cells.isEmpty() ? QSize() : m_line_cells.first()->sizeHint();
+	const QSize cell = widest();
 	const QMargins margins = contentsMargins();
 	return { int(m_line_cells.size()) * (cell.width() + m_grid->horizontalSpacing()) + margins.left() + margins.right(),
 		     m_on->sizeHint().height() + 2 * (cell.height() + m_grid->verticalSpacing()) + margins.top() + margins.bottom() };

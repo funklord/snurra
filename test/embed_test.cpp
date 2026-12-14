@@ -9419,6 +9419,10 @@ void embed_test::the_bass_followers_panel_and_controller_set_it() {
 		QTRY_VERIFY(window->isVisible());
 		snurra_bass_panel *panel = window->findChild<snurra_bass_panel *>();
 		QVERIFY(panel);
+		/* Every knob's word whole (TENSION and MEMORY were cut when the
+		 * cells were sized by the first, FOLLOW). */
+		for (QLabel *word : panel->findChildren<QLabel *>())
+			QVERIFY2(word->width() >= word->fontMetrics().horizontalAdvance(word->text()), qPrintable(QStringLiteral("%1 %2 wide").arg(word->text()).arg(word->width())));
 		QToolButton *on = panel->findChild<QToolButton *>(QStringLiteral("snurra-bass-on"));
 		on->click();
 		snurra_bass_follower *bass = dj.bass_follower();
