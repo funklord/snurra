@@ -143,11 +143,12 @@ contains(SNURRA_IN, EQ_LINE) {
     HEADERS += $$SNURRA_ROOT/include/snurra/spectrum.h
 }
 
-# The followers (sec 3g): a bass and drums played with the track heard most.
+# The followers (sec 3g): a bass, drums and chords played with the track heard most.
 contains(SNURRA_IN, FOLLOWERS) {
     SOURCES += \
         $$SNURRA_ROOT/src/bass_follower.cpp \
         $$SNURRA_ROOT/src/drum_follower.cpp \
+        $$SNURRA_ROOT/src/chord_follower.cpp \
         $$SNURRA_ROOT/src/follower.cpp \
         $$SNURRA_ROOT/src/bass_panel.cpp \
         $$SNURRA_ROOT/src/drum_panel.cpp \
@@ -155,6 +156,7 @@ contains(SNURRA_IN, FOLLOWERS) {
     HEADERS += \
         $$SNURRA_ROOT/include/snurra/bass_follower.h \
         $$SNURRA_ROOT/include/snurra/drum_follower.h \
+        $$SNURRA_ROOT/include/snurra/chord_follower.h \
         $$SNURRA_ROOT/include/snurra/follower.h \
         $$SNURRA_ROOT/include/snurra/bass_panel.h \
         $$SNURRA_ROOT/include/snurra/drum_panel.h \

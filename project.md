@@ -3945,6 +3945,59 @@ none of the made kick's low end) and in the deck view's test (a kick
 file chosen for the pads is the follower's; chosen none, none).
 **Not yet:** heard by the holder.
 
+### The chord follower {#chord-follower}
+
+**The holder, 2026-12-14:** "next generator should be a chord pad
+follower". A pad that listens to what the deck heard most plays, beat by
+beat, and plays its chords with it in its tempo, held under it or in
+stabs (`chord_follower.h`). As the others', **its parameters say what the
+chords do, not which notes**:
+
+| parameter | 0 | 1 |
+|---|---|---|
+| follow  | the key's own chord throughout | each beat's own chord |
+| busy    | one each time the harmony moves, held | a stab on every sixteenth |
+| push (-1..1) | between the beats, house's off-beat stabs | on the beats, with the kick |
+| colour  | triads | past a third sevenths, past two thirds ninths |
+| spread  | close, within an octave | open, every other note an octave up |
+| smooth  | each chord from its root, moving as a block | each voiced nearest the one before |
+| space   | over the track's own harmony | only where it is quiet: an answer |
+| length  | stabs | held; past 0.9 into the next, shared notes not struck again |
+| memory  | a new rhythm each bar | one kept |
+
+and where it sits (its lowest note, C3 to C5) and the sound: attack (a
+swell up to two seconds), release, bright (the low pass), width (two saws
+a note detuned up to 14 cents, the notes set apart in the stereo field),
+level. **Hearing** is the bass follower's -- the chroma, the kick on each
+sixteenth -- from the stem named "other" where there is one, and the
+harmony's level beside it, measured against the loudest lately (halving
+in some twenty bars), so `space` answers a track's quiet passages; the
+track's harmony counts as far as its "other" stem is up. **Composing:**
+each beat's chord as the bass reads it (`snurra_bass_chord_of`); a rhythm
+weighed by the metre and the kick as the bass's, kept or renewed by
+memory; every chord heard sounds -- a beat whose chord moved and has no
+chord in the rhythm gets one on its first sixteenth -- unless `space`
+leaves it to the track; a seventh is a minor chord's flat one and a major
+chord's major one, unless the flat is heard more. **Voicing** is a bottom
+note and the chord's pitch classes rising from it, so a sixteenth's word
+holds a chord of up to six notes (`snurra_chord_step`); smooth chooses
+among the bottoms near the register by how far the notes move from the
+voicing before, against standing on the root. **The voice:** twelve
+voices, a new chord keeping the notes it shares with one held and letting
+the others ring out.
+Tested in `chord_test`: Am F C G followed as triads on their roots, or A
+minor's chord the bar through; chords a bar rising with busy; pushed
+back the off-beat eighths over 20 seeds, forward the beats; A minor's G
+and C major's B as sevenths, the ninth on top; open voicings wider than
+an octave, close ones within; smooth's notes moving under half as far as
+a block's; space's chords only on the quiet beats; held into the next
+chord and the bar's last into the next bar, or short; one rhythm kept
+over eight bars or more than four renewed; the voice's three notes the
+loudest heard, a slow swell quieter at first, silent after its release;
+and a file of Am F C G read a bar ahead, bar 1 F's triad. With follow,
+space or smooth ignored, its test fails.
+**Not yet:** its panel and buttons; heard by the holder.
+
 ## 4. State
 
 **A player to the system too, 2026-12-11** (a walk of the aims: a phone's
