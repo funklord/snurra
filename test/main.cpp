@@ -86,6 +86,7 @@ int main(int argc, char **argv) {
 	if (qEnvironmentVariable("SNURRA_TEST_CLASS") == QLatin1String("bass")) return run_bass_tests(argc, argv);
 	if (qEnvironmentVariable("SNURRA_TEST_CLASS") == QLatin1String("drum")) return run_drum_tests(argc, argv);
 	if (qEnvironmentVariable("SNURRA_TEST_CLASS") == QLatin1String("embed")) return run_embed_tests(argc, argv);
+	if (qEnvironmentVariable("SNURRA_TEST_CLASS") == QLatin1String("video")) return run_video_tests(argc, argv);
 	const int handover = run_handover_tests(argc, argv);
 	const int codec = run_codec_tests(argc, argv);
 	const int deck = run_deck_tests(argc, argv);

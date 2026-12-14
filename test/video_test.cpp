@@ -1631,7 +1631,7 @@ void video_test::a_stem_file_is_a_stack_of_its_stems() {
 		QCOMPARE(lanes[i]->state().audio_track, i + 1);
 		QLabel *title = lanes[i]->findChild<QLabel *>(QStringLiteral("snurra-handle"));
 		QVERIFY(title);
-		QCOMPARE(title->text(), QStringLiteral("song.stem.mp4 -- ") + stems[i]);
+		QCOMPARE(title->text(), QStringLiteral("song -- ") + stems[i]);
 	}
 	node.add_files({ path }, snurra_wire::RIGHT);
 	QCOMPARE(node.tile_count(), 8);
@@ -1723,7 +1723,7 @@ void video_test::a_plain_track_is_separated_into_its_stems_once() {
 		QTRY_COMPARE_WITH_TIMEOUT(lanes[i]->deck()->audio_track(), i + 1, 5000);
 		QLabel *title = lanes[i]->findChild<QLabel *>(QStringLiteral("snurra-handle"));
 		QVERIFY(title);
-		QCOMPARE(title->text(), QStringLiteral("song.stem.mka -- ") + stems[i]);
+		QCOMPARE(title->text(), QStringLiteral("song -- ") + stems[i]);
 	}
 	/* Each track its own: the mix loud from the start, stem k from
 	 * 0.4 (k + 1) s, 20 columns a 0.4 s. */

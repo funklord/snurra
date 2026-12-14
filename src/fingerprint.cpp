@@ -1,4 +1,5 @@
 #include "snurra/fingerprint.h"
+#include "snurra/names.h"
 
 #include "snurra/beats.h"
 #include "snurra/source.h"
@@ -233,7 +234,7 @@ void snurra_cache_identity(const QString &name, const snurra_identity &identity)
 }
 
 QString snurra_shown_title(const QString &path, const QString &title) {
-	if (title.isEmpty()) return title;
+	if (title.isEmpty() || !snurra_name_rules_chosen().id) return title;
 	/* yt-dlp's two ways: "Title-ID" and "Title [ID]", an ID eleven of
 	 * letters, digits, - and _. */
 	static const QRegularExpression id(QStringLiteral("(?:-|\\s\\[)([A-Za-z0-9_-]{11})\\]?$"));

@@ -1,4 +1,5 @@
 #include "snurra/node.h"
+#include "snurra/names.h"
 #include "snurra/bass_follower.h"
 #include "snurra/bass_panel.h"
 #include "snurra/drum_follower.h"
@@ -273,6 +274,10 @@ snurra_node::snurra_node(QWidget *parent) : QWidget(parent) {
 	});
 	setWindowFlag(Qt::FramelessWindowHint);
 	setWindowTitle(QStringLiteral("snurra"));
+	/* Names shown another way (names.h): once the tiles have their own. */
+	connect(&snurra_names::changes(), &snurra_names::changed, this, [this] {
+		QTimer::singleShot(0, this, [this] { retitle(); });
+	});
 	QVBoxLayout *outer = new QVBoxLayout(this);
 	outer->setContentsMargins(2, 2, 2, 2);
 	outer->setSpacing(0);
@@ -659,8 +664,13 @@ void snurra_node::place_tiles() {
 	m_resizing_self = false;
 	widen_for_timeline();
 
-	/* Titled by what it plays -- the first tile's file, and how many
-	 * more -- so a taskbar or a window switcher tells windows apart. */
+	retitle();
+	reshape();
+}
+
+/* Titled by what it plays -- the first tile's file, and how many more --
+ * so a taskbar or a window switcher tells windows apart; and the bar. */
+void snurra_node::retitle() {
 	snurra_tile *first = nullptr;
 	for (snurra_tile *tile : m_tiles)
 		if (!first || tile->row() < first->row() || (tile->row() == first->row() && tile->column() < first->column()))
@@ -672,7 +682,6 @@ void snurra_node::place_tiles() {
 	}
 	setWindowTitle(title);
 	show_bar();
-	reshape();
 }
 
 /* The bar says what the window plays -- the tile last touched, else the
@@ -2401,6 +2410,7 @@ void snurra_node::contextMenuEvent(QContextMenuEvent *event) {
 	if (!about_text().isEmpty()) {
 		menu.addSeparator();
 		snurra_wave_style::shared().add_menus(&menu);
+		snurra_add_names_menu(&menu);
 		menu.addSeparator();
 		QAction *about = menu.addAction(tr("About snurra"));
 		about->setObjectName(QStringLiteral("snurra-about"));

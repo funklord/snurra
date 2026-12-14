@@ -1,4 +1,5 @@
 #include "snurra/tile.h"
+#include "snurra/names.h"
 #include "snurra/wave_style.h"
 #include "snurra/controls.h"
 #include "snurra/mixer.h"
@@ -1408,6 +1409,15 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 	const QString name = stem.isEmpty() ? file_name : file_name + QStringLiteral(" -- ") + stem;
 	m_title = new QLabel(name.isEmpty() ? state.source : name, this);
 	m_title_base = m_title->text();
+	/* Names shown another way (names.h): this one again, a chapter's
+	 * title after it as before. */
+	connect(&snurra_names::changes(), &snurra_names::changed, this, [this, stem] {
+		const QString file_name = snurra_title_of(m_state.source);
+		const QString name = stem.isEmpty() ? file_name : file_name + QStringLiteral(" -- ") + stem;
+		const QString was = m_title_base;
+		m_title_base = name.isEmpty() ? m_state.source : name;
+		m_title->setText(m_title->text().replace(0, was.size(), m_title_base));
+	});
 	/* A mix's tracklist: chapters, read from a file here (a URL's or a
 	 * host's bytes are not opened twice for it). */
 	if (!state.chapters.isEmpty())

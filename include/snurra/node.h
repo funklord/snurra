@@ -284,6 +284,7 @@ private:
 	QPoint m_bar_press;
 	QPoint m_bar_window_from;
 	void show_bar();
+	void retitle();
 	void close_all();
 	snurra_tile *panel_tile() const;
 	void run_trains();

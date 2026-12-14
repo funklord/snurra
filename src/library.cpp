@@ -1,4 +1,5 @@
 #include "snurra/library.h"
+#include "snurra/names.h"
 #include "snurra/tile.h"
 #include "snurra/marks.h"
 #include "snurra/controls.h"
@@ -59,6 +60,7 @@ constexpr int PATH_ROLE = Qt::UserRole + 1;   /* the full path, on the name */
 constexpr int KEY_ROLE = Qt::UserRole + 2;    /* the key (beats.h), on the key */
 constexpr int TIP_ROLE = Qt::UserRole + 3;    /* the name's tooltip before its marks are said */
 constexpr int MARKS_ROLE = Qt::UserRole + 4;  /* the kinds of mark shown, for a test or a sort */
+constexpr int TITLE_ROLE = Qt::UserRole + 5;  /* a file's own: its tag's title, "" where untagged; none for a host's */
 /* The list's columns. */
 enum { NAME, ARTIST, BPM, KEY, FOLDER, COLUMNS };
 constexpr int LISTED_MOST = 50000;            /* tunes listed */
@@ -526,6 +528,8 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 			connect(out, &QAction::triggered, this, [this, paths] { remove_from_crate(crate(), paths); });
 		}
 		if (on_menu) on_menu(menu, paths);
+		menu.addSeparator();
+		snurra_add_names_menu(&menu);
 		menu.exec(m_view->viewport()->mapToGlobal(at));
 	});
 	/*
@@ -597,6 +601,16 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 	m_identify->setToolTip(tr("Ask AcoustID who the chosen tunes are -- their fingerprints are sent there; "
 	                          "names shown and kept, no file renamed"));
 	top->addWidget(m_identify);
+	/* Names shown another way (names.h): a file's own again, by its
+	 * tag's title where it has one; a host's as the host gave it. */
+	connect(&snurra_names::changes(), &snurra_names::changed, this, [this] {
+		for (QStandardItem *name : std::as_const(m_items)) {
+			const QVariant title = name->data(TITLE_ROLE);
+			if (!title.isValid()) continue;
+			const QString path = name->data(PATH_ROLE).toString();
+			name->setText(title.toString().isEmpty() ? snurra_shown_name(path) : snurra_shown_title(path, title.toString()));
+		}
+	});
 	m_network = new QNetworkAccessManager(this);
 	/* A server that takes the request and never answers would hold it
 	 * for ever: no request from this manager goes without a bound. */
@@ -1132,7 +1146,10 @@ void snurra_library::tagged(const std::vector<std::pair<QString, snurra_tags>> &
 	for (const auto &[path, tags] : told) {
 		QStandardItem *name = m_items.value(path);
 		if (!name) continue;
-		if (!tags.title.isEmpty()) name->setText(snurra_shown_title(path, tags.title));
+		if (!tags.title.isEmpty()) {
+			name->setText(snurra_shown_title(path, tags.title));
+			if (name->data(TITLE_ROLE).isValid()) name->setData(tags.title, TITLE_ROLE);
+		}
 		if (QStandardItem *artist = m_model->item(name->row(), ARTIST); artist && !tags.artist.isEmpty()) artist->setText(tags.artist);
 		if (QStandardItem *bpm = m_model->item(name->row(), BPM); bpm && tags.bpm > 0) bpm->setText(QString::number(tags.bpm, 'f', 1));
 		if (QStandardItem *key = m_model->item(name->row(), KEY); key && tags.key >= 0) {
@@ -1456,8 +1473,9 @@ void snurra_library::found(const QStringList &paths, bool last) {
 	m_filter->setDynamicSortFilter(false);
 	for (const QString &path : paths) {
 		const QFileInfo info(path);
-		QStandardItem *name = new QStandardItem(info.completeBaseName());
+		QStandardItem *name = new QStandardItem(snurra_shown_name(path));
 		name->setData(path, PATH_ROLE);
+		name->setData(QString(), TITLE_ROLE);
 		name->setData(path, TIP_ROLE);
 		name->setToolTip(path);
 		/* In a crate, the folder it is in itself, the crate's being none. */

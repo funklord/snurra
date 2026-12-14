@@ -40,6 +40,7 @@ SOURCES += \
     $$SNURRA_ROOT/src/embed.cpp \
     $$SNURRA_ROOT/src/engine.cpp \
     $$SNURRA_ROOT/src/fingerprint.cpp \
+    $$SNURRA_ROOT/src/names.cpp \
     $$SNURRA_ROOT/src/layout.cpp \
     $$SNURRA_ROOT/src/library.cpp \
     $$SNURRA_ROOT/src/marker.cpp \
@@ -89,6 +90,7 @@ HEADERS += \
     $$SNURRA_ROOT/include/snurra/deck.h \
     $$SNURRA_ROOT/include/snurra/eq.h \
     $$SNURRA_ROOT/include/snurra/fingerprint.h \
+    $$SNURRA_ROOT/include/snurra/names.h \
     $$SNURRA_ROOT/include/snurra/embed.h \
     $$SNURRA_ROOT/include/snurra/engine.h \
     $$SNURRA_ROOT/include/snurra/layout.h \

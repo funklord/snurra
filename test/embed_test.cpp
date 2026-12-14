@@ -61,6 +61,7 @@
 #include "back_key.h"
 #include "snurra/clock.h"
 #include "snurra/engine.h"
+#include "snurra/names.h"
 #include "snurra/embed.h"
 #include "snurra/separate.h"
 #include "snurra/deck_waves.h"
@@ -207,6 +208,7 @@ private slots:
 	void the_master_shapes_all_that_goes_out();
 	void the_master_section_opens_and_closes();
 	void a_players_pads_opened_and_closed_leave_it_as_it_was();
+	void names_are_shown_as_chosen_everywhere_at_once();
 	void the_players_master_opens_from_its_bar();
 	void a_narrow_players_bar_keeps_its_title_readable();
 	void a_font_sized_in_pixels_is_scaled_too();
@@ -2139,7 +2141,7 @@ void embed_test::a_browse_knob_and_load_buttons_fill_the_decks() {
 	controller->take(event(snurra_midi_event::cc, 20, 127)); /* one back up: the second */
 	QCOMPARE(browser->chosen(), QStringList{ browser->shown().at(1) });
 	controller->take(event(snurra_midi_event::note_on, 40, 100));
-	QCOMPARE(dj.loaded(1), QFileInfo(browser->shown().at(1)).fileName());
+	QCOMPARE(dj.loaded(1), snurra_shown_name(browser->shown().at(1)));
 	QVERIFY(dj.loaded(0).isEmpty());
 }
 
@@ -4138,6 +4140,94 @@ void embed_test::a_players_pads_opened_and_closed_leave_it_as_it_was() {
 }
 
 /*
+ * Names shown (names.h; the holder, 2026-12-14: "strip the download
+ * stamp from displayed names as a default on option, everything about
+ * displayed name should be configurable"): the holder's own kind of name
+ * through each choice, and a choice made reaching a player's bar and
+ * title, its tile and the library at once; the defaults followed again
+ * keep nothing.
+ */
+void embed_test::names_are_shown_as_chosen_everywhere_at_once() {
+	const QString theirs = QStringLiteral("20261002T140010Z_Groovix_-_CLASSIC_DISCO_FUNK_[ftQQAvj74KI].webm");
+	snurra_name_rules rules;
+	QCOMPARE(snurra_shown_name(theirs, rules), QStringLiteral("Groovix - CLASSIC DISCO FUNK [ftQQAvj74KI]"));
+	QCOMPARE(snurra_shown_name(QStringLiteral("/music/a/") + theirs, rules), QStringLiteral("Groovix - CLASSIC DISCO FUNK [ftQQAvj74KI]"));
+	rules.id = false;
+	QCOMPARE(snurra_shown_name(theirs, rules), QStringLiteral("Groovix - CLASSIC DISCO FUNK"));
+	QCOMPARE(snurra_shown_name(QStringLiteral("Song_Name-ftQQAvj74KI.opus"), rules), QStringLiteral("Song Name"));
+	rules.ending = true;
+	QCOMPARE(snurra_shown_name(theirs, rules), QStringLiteral("Groovix - CLASSIC DISCO FUNK.webm"));
+	rules = snurra_name_rules();
+	rules.stamp = false;
+	QCOMPARE(snurra_shown_name(theirs, rules), QStringLiteral("20261002T140010Z Groovix - CLASSIC DISCO FUNK [ftQQAvj74KI]"));
+	rules.spaces = false;
+	QCOMPARE(snurra_shown_name(theirs, rules), QStringLiteral("20261002T140010Z_Groovix_-_CLASSIC_DISCO_FUNK_[ftQQAvj74KI]"));
+	rules = snurra_name_rules();
+	QCOMPARE(snurra_shown_name(QStringLiteral("2026-10-02 Live set.flac"), rules), QStringLiteral("Live set"));
+	QCOMPARE(snurra_shown_name(QStringLiteral("song.wav"), rules), QStringLiteral("song"));
+	QCOMPARE(snurra_shown_name(QStringLiteral("song.stem.mka"), rules), QStringLiteral("song"));
+	QCOMPARE(snurra_shown_name(QStringLiteral("1999 - remaster.mp3"), rules), QStringLiteral("1999 - remaster"));
+	/* Nothing left but the stamp: shown whole. */
+	QCOMPARE(snurra_shown_name(QStringLiteral("20261002T140010Z.webm"), rules), QStringLiteral("20261002T140010Z"));
+
+	QTemporaryDir dir;
+	const QString path = dir.filePath(theirs);
+	{
+		QFile file(path);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav(48000));
+	}
+	snurra_library library(dir.path());
+	library.resize(400, 300);
+	library.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&library));
+	QTRY_VERIFY_WITH_TIMEOUT(!library.scanning(), 5000);
+	QTreeView *view = library.findChild<QTreeView *>();
+	QVERIFY(view);
+	auto listed = [view] {
+		for (int row = 0; row < view->model()->rowCount(); ++row) {
+			const QString one = view->model()->index(row, 0).data().toString();
+			if (one.contains(QLatin1String("Groovix"))) return one;
+		}
+		return QString();
+	};
+	QTRY_COMPARE_WITH_TIMEOUT(listed(), QStringLiteral("Groovix - CLASSIC DISCO FUNK [ftQQAvj74KI]"), 2000);
+
+	snurra_node node;
+	node.set_stays_open(true);
+	node.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&node));
+	snurra_tile_state state;
+	state.source = path;
+	state.controls = true;
+	node.add_tile(state);
+	snurra_tile *tile = node.findChild<snurra_tile *>();
+	QVERIFY(tile);
+	QCOMPARE(tile->title(), QStringLiteral("Groovix - CLASSIC DISCO FUNK [ftQQAvj74KI]"));
+	QTRY_COMPARE_WITH_TIMEOUT(node.windowTitle(), tile->title(), 1000);
+
+	QMenu menu;
+	snurra_add_names_menu(&menu);
+	QAction *stamp = menu.findChild<QAction *>(QStringLiteral("snurra-names-stamp"));
+	QAction *defaults = menu.findChild<QAction *>(QStringLiteral("snurra-names-default"));
+	QVERIFY(stamp && defaults && stamp->isChecked() && defaults->isChecked());
+	stamp->trigger();
+	const QString stamped = QStringLiteral("20261002T140010Z Groovix - CLASSIC DISCO FUNK [ftQQAvj74KI]");
+	QCOMPARE(tile->title(), stamped);
+	QTRY_COMPARE_WITH_TIMEOUT(node.windowTitle(), stamped, 1000);
+	QCOMPARE(listed(), stamped);
+	QCOMPARE(QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("names/stamp")).toBool(), false);
+	/* The defaults followed again: nothing kept, and shown as at first. */
+	defaults->trigger();
+	QCOMPARE(tile->title(), QStringLiteral("Groovix - CLASSIC DISCO FUNK [ftQQAvj74KI]"));
+	QTRY_COMPARE_WITH_TIMEOUT(node.windowTitle(), tile->title(), 1000);
+	QCOMPARE(listed(), tile->title());
+	QSettings kept(QStringLiteral("snurra"), QStringLiteral("snurra"));
+	kept.beginGroup(QStringLiteral("names"));
+	QVERIFY(kept.allKeys().isEmpty());
+}
+
+/*
  * The master section on the decks (2026-11-25: "make it open/close"):
  * closed at first, opened by MASTER at the right of the strips, closed
  * again; a level turned on it reaches the engine, read back when the
@@ -5507,7 +5597,7 @@ void embed_test::a_phones_decks_fit_and_show_a_section_at_a_time() {
 		browser->choose_row(1 - deck);
 		QCOMPARE(browser->chosen().size(), 1);
 		load->click();
-		QCOMPARE(dj.loaded(deck), QFileInfo(browser->shown().at(1 - deck)).fileName());
+		QCOMPARE(dj.loaded(deck), snurra_shown_name(browser->shown().at(1 - deck)));
 	}
 	QTest::qWait(200);
 	QWidget *bar = dj.findChild<QWidget *>(QStringLiteral("snurra-slot-sections"));
@@ -6817,7 +6907,7 @@ void embed_test::the_decks_take_a_layout_from_a_designer_file() {
 		QVERIFY(!parts->isAncestorOf(buttons));
 		QVERIFY(waves->isVisible() && browser->isVisible() && decks->isVisible() && buttons->isVisible());
 		QVERIFY(buttons->mapTo(&dj, QPoint(0, 0)).y() < waves->mapTo(&dj, QPoint(0, 0)).y());
-		QCOMPARE(dj.loaded(0), QStringLiteral("deck.wav"));
+		QCOMPARE(dj.loaded(0), QStringLiteral("deck"));
 		QCOMPARE(QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("decks/layout")).toString(),
 		         QStringLiteral("traktor"));
 
@@ -8035,7 +8125,7 @@ void embed_test::the_dj_player_loads_two_decks_and_crosses_them() {
 	snurra_media media;
 	media.path = paths[0];
 	QVERIFY(dj.load(0, media));
-	QCOMPARE(dj.loaded(0), QStringLiteral("one.wav"));
+	QCOMPARE(dj.loaded(0), QStringLiteral("one"));
 	QVERIFY(!dj.load(2, media));
 
 	snurra_library *browser = dj.findChild<snurra_library *>();
@@ -8047,7 +8137,7 @@ void embed_test::the_dj_player_loads_two_decks_and_crosses_them() {
 	const QRect at = list->visualRect(list->model()->index(row, 0));
 	QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, at.center());
 	QTest::mouseDClick(list->viewport(), Qt::LeftButton, {}, at.center());
-	QCOMPARE(dj.loaded(1), QStringLiteral("three.wav"));
+	QCOMPARE(dj.loaded(1), QStringLiteral("three"));
 
 	/* Dropped on deck A: in place of what it had. */
 	QWidget *deck_a = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"));
@@ -8059,7 +8149,7 @@ void embed_test::the_dj_player_loads_two_decks_and_crosses_them() {
 	QVERIFY(enter.isAccepted());
 	QDropEvent drop(QPointF(middle), Qt::CopyAction, mime.get(), Qt::LeftButton, {});
 	QCoreApplication::sendEvent(deck_a, &drop);
-	QCOMPARE(dj.loaded(0), QStringLiteral("two.wav"));
+	QCOMPARE(dj.loaded(0), QStringLiteral("two"));
 
 	/* The deck's tile shown: one replaced goes at the next turn of the loop. */
 	auto shown_on = [](QWidget *deck) {

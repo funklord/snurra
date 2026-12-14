@@ -1,4 +1,5 @@
 #include "snurra/source.h"
+#include "snurra/names.h"
 
 #include "snurra/bytes_input.h"
 
@@ -987,8 +988,9 @@ QString snurra_title_of(const QString &name) {
 	}
 	if (titler)
 		if (const QString titled = titler(name); !titled.isEmpty()) return titled;
+	/* Its file's name as names are shown (names.h). */
 	const QString file = QFileInfo(name).fileName();
-	return file.isEmpty() ? name : file;
+	return file.isEmpty() ? name : snurra_shown_name(file);
 }
 
 void snurra_set_bytes_resolver(snurra_bytes_resolver resolver) {

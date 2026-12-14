@@ -1,4 +1,6 @@
 #include "snurra/deck_head.h"
+#include "snurra/names.h"
+#include "snurra/fingerprint.h"
 #include "snurra/controls.h"
 
 #include "snurra/beats.h"
@@ -202,6 +204,11 @@ snurra_deck_head::snurra_deck_head(int deck, QWidget *parent) : QObject(parent),
 			}
 	});
 	tick->start();
+	/* Names shown another way (names.h): the deck's again, once its tile
+	 * has its own. */
+	connect(&snurra_names::changes(), &snurra_names::changed, this, [this] {
+		QTimer::singleShot(0, this, [this] { set_tile(m_tile); });
+	});
 	refresh();
 }
 
@@ -218,10 +225,8 @@ void snurra_deck_head::set_tile(snurra_tile *tile) {
 		snurra_tags tags;
 		/* The file's own tags, once: a local file, never a stream. */
 		if (QFileInfo(source).isFile()) tags = snurra_read_tags(source);
-		/* A file's name without its ending, as the browser lists it. */
-		QString title = tags.title.isEmpty() ? tile->title() : tags.title;
-		if (tags.title.isEmpty() && QFileInfo(source).isFile() && title == QFileInfo(source).fileName())
-			title = QFileInfo(source).completeBaseName();
+		/* Its tag's title, else its name as the browser lists it. */
+		const QString title = tags.title.isEmpty() ? tile->title() : snurra_shown_title(source, tags.title);
 		m_title->setText(title);
 		m_artist->setText(tags.artist);
 	}
