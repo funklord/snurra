@@ -2,7 +2,7 @@
 #include "snurra/names.h"
 #include "snurra/wave_style.h"
 #include "snurra/controls.h"
-#include "snurra/mixer.h"
+#include "snurra/spectrum.h"
 #include "snurra/source.h"
 
 #include <QCoreApplication>

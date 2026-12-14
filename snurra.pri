@@ -87,6 +87,7 @@ SOURCES += \
     $$SNURRA_ROOT/src/touch_pad.cpp \
     $$SNURRA_ROOT/src/deck_head.cpp \
     $$SNURRA_ROOT/src/mixer.cpp \
+    $$SNURRA_ROOT/src/spectrum.cpp \
     $$SNURRA_ROOT/src/controls.cpp \
     $$SNURRA_ROOT/src/snap.cpp \
     $$SNURRA_ROOT/src/separate.cpp \
@@ -151,6 +152,7 @@ HEADERS += \
     $$SNURRA_ROOT/include/snurra/touch_pad.h \
     $$SNURRA_ROOT/include/snurra/deck_head.h \
     $$SNURRA_ROOT/include/snurra/mixer.h \
+    $$SNURRA_ROOT/include/snurra/spectrum.h \
     $$SNURRA_ROOT/include/snurra/controls.h \
     $$SNURRA_ROOT/include/snurra/snap.h \
     $$SNURRA_ROOT/include/snurra/separate.h \
