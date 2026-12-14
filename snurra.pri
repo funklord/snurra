@@ -22,7 +22,7 @@ SNURRA_ROOT = $$PWD
 # CONFIG_SNURRA_X=1 to the code and its files to the build; one out
 # compiles none of them, and a part that needs another refuses to be in
 # without it. Read here, so a consumer needs nothing but qmake.
-SNURRA_PARTS = FOLLOWERS DJ FX STEMS
+SNURRA_PARTS = FOLLOWERS DJ FX STEMS EQ_LINE
 SNURRA_CONFIG_LINES =
 !isEmpty(SNURRA_CONFIG) {
     !exists($$SNURRA_CONFIG): error("snurra: no configuration at $$SNURRA_CONFIG")
@@ -82,7 +82,6 @@ SOURCES += \
     $$SNURRA_ROOT/src/deck_waves.cpp \
     $$SNURRA_ROOT/src/wave_style.cpp \
     $$SNURRA_ROOT/src/mixer.cpp \
-    $$SNURRA_ROOT/src/spectrum.cpp \
     $$SNURRA_ROOT/src/eq_knobs.cpp \
     $$SNURRA_ROOT/src/controls.cpp \
     $$SNURRA_ROOT/src/snap.cpp \
@@ -137,6 +136,13 @@ contains(SNURRA_IN, STEMS) {
     HEADERS += $$SNURRA_ROOT/include/snurra/separate.h
 }
 
+# The drawn EQ and the spectrum behind the EQ (sec 3f): without them a
+# tile's EQ is its knobs (eq_knobs.h). The line itself is a header.
+contains(SNURRA_IN, EQ_LINE) {
+    SOURCES += $$SNURRA_ROOT/src/spectrum.cpp
+    HEADERS += $$SNURRA_ROOT/include/snurra/spectrum.h
+}
+
 # The followers (sec 3g): a bass and drums played with the track heard most.
 contains(SNURRA_IN, FOLLOWERS) {
     SOURCES += \
@@ -178,7 +184,6 @@ HEADERS += \
     $$SNURRA_ROOT/include/snurra/wave_style.h \
     $$SNURRA_ROOT/include/snurra/fx.h \
     $$SNURRA_ROOT/include/snurra/mixer.h \
-    $$SNURRA_ROOT/include/snurra/spectrum.h \
     $$SNURRA_ROOT/include/snurra/eq_knobs.h \
     $$SNURRA_ROOT/include/snurra/controls.h \
     $$SNURRA_ROOT/include/snurra/snap.h \

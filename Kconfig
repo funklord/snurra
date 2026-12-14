@@ -58,3 +58,14 @@ config SNURRA_STEMS
 	  stem file opened as a stack of lanes, and the followers hearing a
 	  stem of their own. Off, a stem file plays as its mix, no deck makes
 	  room for stems, and separate.cpp is not compiled.
+
+config SNURRA_EQ_LINE
+	bool "The drawn EQ line, and the spectrum behind the EQ"
+	default y
+	help
+	  A tile's EQ drawn as a line (eq_line.h) -- every band, split by
+	  drawing, the filter drawn into it -- and the deck's spectrum behind
+	  a strip's knobs and a tile's line (spectrum.h); the "EQ shown"
+	  choices and the strip's EQ button that opens a deck's line. Off, a
+	  tile's EQ is its knobs, as a strip's are, and spectrum.cpp is not
+	  compiled.

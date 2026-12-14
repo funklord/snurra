@@ -90,6 +90,9 @@ void choose(const QString &key, const QVariant &value) {
 }
 
 QString snurra_eq_shown() {
+#ifndef CONFIG_SNURRA_EQ_LINE
+	return QStringLiteral("knobs");   /* built without the line */
+#endif
 	const QString chosen = eq_settings().value(QStringLiteral("eq/shown")).toString();
 	return chosen == QLatin1String("knobs") || chosen == QLatin1String("both") ? chosen : QStringLiteral("line");
 }
@@ -108,6 +111,10 @@ snurra_eq_view &snurra_eq_view::changes() {
 }
 
 void snurra_add_eq_menu(QMenu *into) {
+#ifndef CONFIG_SNURRA_EQ_LINE
+	(void)into;
+	return;   /* knobs only: nothing to choose */
+#endif
 	QMenu *menu = into->addMenu(QObject::tr("EQ shown"));
 	menu->setObjectName(QStringLiteral("snurra-eq-menu"));
 	const QSettings kept = eq_settings();

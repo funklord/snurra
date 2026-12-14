@@ -51,6 +51,7 @@ private:
 	qint64 m_last_ms = -1;
 };
 
+#ifdef CONFIG_SNURRA_EQ_LINE
 /* How spectra are drawn, one choice for every one in the process:
  * "full", "light" or "off" (snurra_mixer::set_spectrum_mode makes it). */
 QString snurra_spectrum_shown();
@@ -58,5 +59,12 @@ QString snurra_spectrum_shown();
  * mixer/spectrum only where it is not the default. */
 QString snurra_spectrum_chosen();
 void snurra_spectrum_choose(const QString &mode);
+
+#else
+/* Built without the drawn EQ (Kconfig): no spectrum anywhere. */
+inline QString snurra_spectrum_shown() { return QStringLiteral("off"); }
+inline QString snurra_spectrum_chosen() { return QString(); }
+inline void snurra_spectrum_choose(const QString &) {}
+#endif
 
 #endif

@@ -3545,6 +3545,10 @@ void snurra_dj_private::name_controls(int deck) {
 		else if (said == QLatin1String("Key lock")) control_widget(widget, slot + QStringLiteral("key_lock"));
 		/* The tile's own filter, where no mixer strip has one. */
 		else if (said == QLatin1String("Filter")) control_widget(widget, slot + QStringLiteral("filter"));
+		/* And its EQ's knobs, shown where no strip has them (eq_knobs.h). */
+		else if (said == QLatin1String("EQ high")) control_widget(widget, slot + QStringLiteral("eq_high"));
+		else if (said == QLatin1String("EQ mid")) control_widget(widget, slot + QStringLiteral("eq_mid"));
+		else if (said == QLatin1String("EQ low")) control_widget(widget, slot + QStringLiteral("eq_low"));
 		else if (said == QLatin1String("Play") || said == QLatin1String("Pause")) control_widget(widget, slot + QStringLiteral("play"));
 		/* The record itself: a jog wheel, its turn and, learned the same
 		 * way, its touch (snurra_controller names a button learned here

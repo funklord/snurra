@@ -3171,6 +3171,7 @@ void embed_test::no_control_shows_twice_on_the_decks() {
 	QVERIFY(!shown(QStringLiteral("snurra-tempo")));
 	QVERIFY(place->findChild<QWidget *>(QStringLiteral("snurra-deck-tempo"))->isVisibleTo(&dj));
 	snurra_mixer *mixer = dj.findChild<snurra_mixer *>(QStringLiteral("snurra-mixer"));
+#ifdef CONFIG_SNURRA_EQ_LINE
 	QToolButton *eq = mixer->strip_of(0).eq;
 	QTRY_VERIFY_WITH_TIMEOUT(eq->isEnabled(), 2000);
 	QVERIFY(!shown(QStringLiteral("snurra-filter")));
@@ -3180,11 +3181,16 @@ void embed_test::no_control_shows_twice_on_the_decks() {
 	QVERIFY(!shown(QStringLiteral("snurra-filter")));   /* the strip's knob is the filter */
 	eq->click();
 	QVERIFY(!shown(QStringLiteral("snurra-eq")));
+#endif
 	dj.resize(412, 915);
 	QTRY_VERIFY_WITH_TIMEOUT(mixer->isHidden(), 2000);
 	QVERIFY(!tile->on_mixer());
 	QVERIFY(shown(QStringLiteral("Level")));
+#ifdef CONFIG_SNURRA_EQ_LINE
 	QVERIFY(shown(QStringLiteral("snurra-eq")));
+#else
+	QVERIFY(shown(QStringLiteral("EQ low")));   /* knobs only */
+#endif
 	/* No strip: the tile's own filter, both ways. */
 	QVERIFY(shown(QStringLiteral("snurra-filter")));
 	QDial *filter = tile->findChild<QDial *>(QStringLiteral("snurra-filter"));
@@ -3270,6 +3276,7 @@ void embed_test::the_mixer_strips_are_each_decks_own() {
  * EQ line, on the line's axis.
  */
 void embed_test::a_strips_spectrum_behind_its_eq_shows_the_eq_and_can_be_off() {
+#ifdef CONFIG_SNURRA_EQ_LINE
 #ifdef CONFIG_SNURRA_DJ
 	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("mixer/spectrum"));
 	QTemporaryDir dir;
@@ -3380,6 +3387,9 @@ void embed_test::a_strips_spectrum_behind_its_eq_shows_the_eq_and_can_be_off() {
 	tile->set_playing(false);
 #else
 	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
+#else
+	QSKIP("built without the drawn EQ (CONFIG_SNURRA_EQ_LINE)");
 #endif
 }
 
@@ -4349,6 +4359,7 @@ void embed_test::names_are_shown_as_chosen_everywhere_at_once() {
  * again keep nothing.
  */
 void embed_test::a_tiles_eq_is_shown_as_chosen() {
+#ifdef CONFIG_SNURRA_EQ_LINE
 	snurra_node node;
 	node.set_stays_open(true);
 	node.show();
@@ -4404,6 +4415,24 @@ void embed_test::a_tiles_eq_is_shown_as_chosen() {
 	QSettings kept(QStringLiteral("snurra"), QStringLiteral("snurra"));
 	kept.beginGroup(QStringLiteral("eq"));
 	QVERIFY2(kept.allKeys().isEmpty(), qPrintable(kept.allKeys().join(QLatin1Char(' '))));
+#else
+	/* Built without the line: the knobs, and no line to choose. */
+	snurra_node node;
+	node.set_stays_open(true);
+	node.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&node));
+	snurra_tile_state state;
+	state.source = QStringLiteral("tone:440");
+	state.duration_us = 4000000;
+	state.controls = true;
+	node.add_tile(state);
+	auto *knobs = node.findChild<snurra_eq_knobs *>();
+	QVERIFY(knobs && !node.findChild<QWidget *>(QStringLiteral("snurra-eq")));
+	QTRY_VERIFY_WITH_TIMEOUT(knobs->high->isVisible() && knobs->low->isVisible() && knobs->filter->isVisible(), 2000);
+	QMenu menu;
+	snurra_add_eq_menu(&menu);
+	QVERIFY(menu.isEmpty());
+#endif
 }
 
 /*
@@ -7326,7 +7355,11 @@ void embed_test::the_decks_take_a_layout_from_a_designer_file() {
 		 * loop under the tile; the EQ, which it does not, in the tile. */
 		QWidget *jumps = a->findChild<QWidget *>(QStringLiteral("snurra-back"));
 		QWidget *loop = a->findChild<QWidget *>(QStringLiteral("snurra-loop"));
+#ifdef CONFIG_SNURRA_EQ_LINE
 		QWidget *eq = a->findChild<QWidget *>(QStringLiteral("snurra-eq"));
+#else
+		QWidget *eq = a->findChild<QWidget *>(QStringLiteral("snurra-eq-knobs"));   /* knobs only */
+#endif
 		QVERIFY(jumps && loop && eq);
 		QVERIFY(part("jump")->isAncestorOf(jumps) && part("position")->isAncestorOf(loop) && held->isAncestorOf(eq));
 		QTRY_VERIFY(jumps->isVisible() && loop->isVisible());
@@ -8676,6 +8709,7 @@ void embed_test::the_cue_is_set_paused_and_returned_to_playing() {
 	QVERIFY2(!deck->playing(), "the cue did not stop it");
 	QTRY_VERIFY_WITH_TIMEOUT(qAbs(deck->state().position_us - deck->cue_us()) < 20000, 2000);
 
+#ifdef CONFIG_SNURRA_EQ_LINE
 	/* The EQ's dials: the low one down to the kill, a step short of it
 	 * -22 dB, kept by a handover, put back by a double-click. */
 	QWidget *eq = deck->findChild<QWidget *>(QStringLiteral("snurra-eq"));
@@ -8747,6 +8781,7 @@ void embed_test::the_cue_is_set_paused_and_returned_to_playing() {
 #else
 	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
 #endif
+#endif
 }
 
 /*
@@ -8759,6 +8794,7 @@ void embed_test::the_cue_is_set_paused_and_returned_to_playing() {
  * slope drawn inside one band splits it.
  */
 void embed_test::the_eq_line_draws_its_slopes_and_splits() {
+#ifdef CONFIG_SNURRA_EQ_LINE
 #ifdef CONFIG_SNURRA_DJ
 	snurra_dj dj;
 	snurra_media media;
@@ -8906,6 +8942,9 @@ void embed_test::the_eq_line_draws_its_slopes_and_splits() {
 	QVERIFY(std::abs(deck->state().eq.part_db(1) - 0.25f) < 0.01f);
 #else
 	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
+#else
+	QSKIP("built without the drawn EQ (CONFIG_SNURRA_EQ_LINE)");
 #endif
 }
 

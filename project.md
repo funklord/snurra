@@ -162,8 +162,17 @@ and everything above it knows nothing of SFTP or fuzznet.
   file plays as its mix and no deck makes room for stems. The deck's own
   mixing of stems stays compiled but never runs (its room is never
   made), which kept the guards to the places a person reaches stems.
-  **Next:** the drawn EQ with the spectrum, and the player's window
-  (`snurra_node`, the wire, the master strip it shares with the mixer).
+  EQ_LINE: the drawn EQ line and the spectrum behind the EQ; out, a
+  tile's EQ is its knobs (`eq_knobs.h`), as a strip's are, the strip's EQ
+  button is gone, there is no "EQ shown" to choose, and spectrum.cpp is
+  not compiled (`snurra_spectrum_shown` answers "off" inline). beerssh's
+  answer (its inbox note 20261214T2010Z): its player can do without all
+  three -- FX, STEMS, EQ_LINE -- keeping what plays, seeks and shows
+  where it is, video and subtitles; with them and FOLLOWERS and DJ left
+  out it takes the pin past 9a321d0. Measured the same way after this
+  part: 612 kB with every part, 537 kB with those five out. **Next:** the player's window
+  (`snurra_node`, the wire, the master strip it shares with the mixer),
+  which no host links: compile time, not size.
 - **No licence yet.** Absent on purpose until the holder decides; not a
   gap to fill.
 

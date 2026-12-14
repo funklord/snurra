@@ -1526,6 +1526,8 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 	snurra_mute(eq_name);
 	/* The deck's spectrum behind the line, on the line's own axis, where
 	 * no mixer strip has one (tick puts it there). */
+	bands->addWidget(eq_name);
+#ifdef CONFIG_SNURRA_EQ_LINE
 	m_spectrum = new snurra_spectrum(m_controls);
 	m_spectrum->setObjectName(QStringLiteral("snurra-spectrum"));
 	m_spectrum->set_across(true);
@@ -1537,9 +1539,9 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 	                    "and bands drawn back near 0 join again; a double-click puts a band back, or on a split joins the two; "
 	                    "the menu splits it into 3, 5, 7 or 12 bands. Low, mid and high -- a controller's knobs -- move their third whole"));
 	m_eq->installEventFilter(this);
-	bands->addWidget(eq_name);
 	bands->addWidget(m_eq, 1);
 	m_eq->changed = [this] { set_eq(m_eq->eq()); };
+#endif
 	/* The channel's filter, or the colour chosen on a deck view's mixer
 	 * (set_filter), beside the EQ and shown with it: off a mixer -- a
 	 * window's lane, a player on a phone -- the tile's are the only
@@ -3885,6 +3887,7 @@ void snurra_tile::tick() {
 	/* Off a mixer, the spectrum behind the EQ line (mixer.h,
 	 * snurra_spectrum), at this tick: on a mixer its strip has the
 	 * deck's. */
+#ifdef CONFIG_SNURRA_EQ_LINE
 	if (m_spectrum && !m_on_mixer) {
 		const QString mode = snurra_spectrum_shown();
 		const bool shown = mode != QLatin1String("off") && m_eq && m_eq->isVisible();
@@ -3900,6 +3903,7 @@ void snurra_tile::tick() {
 	} else if (m_spectrum && m_spectrum->isVisible()) {
 		m_spectrum->hide();
 	}
+#endif
 	/* The length once the source has said it; a dummy until then. */
 	const int64_t length = m_deck->length();
 	if (length > 0 && frames_to_us(length, m_deck->rate()) != m_state.duration_us) {

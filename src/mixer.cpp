@@ -118,10 +118,12 @@ void snurra_mixer::set_deck_count(int count) {
 		one.gain = dial(tr("GAIN"), tr("gain"), -12, 12);
 		/* Made first, so everything after it is drawn over it: behind
 		 * the EQ's knobs, low to high across them, as behind a tile's. */
+#ifdef CONFIG_SNURRA_EQ_LINE
 		one.spectrum = new snurra_spectrum(one.box);
 		one.spectrum->setObjectName(QStringLiteral("snurra-spectrum-%1").arg(letter.toLower()));
 		one.spectrum->setAccessibleName(tr("Deck %1 spectrum").arg(letter));
 		one.spectrum->set_across(true);
+#endif
 		/* The EQ as knobs, as a tile's and the master's (eq_knobs.h). */
 		one.knobs = new snurra_eq_knobs(one.box, tr("Deck %1").arg(letter), true, size);
 		column->addWidget(one.knobs, 0, Qt::AlignHCenter);
@@ -137,6 +139,9 @@ void snurra_mixer::set_deck_count(int count) {
 			label->setContextMenuPolicy(Qt::CustomContextMenu);
 			snurra_menu_on_hold(label);
 			connect(label, &QWidget::customContextMenuRequested, this, [this, label](const QPoint &at) { spectrum_menu(label, at); });
+#ifndef CONFIG_SNURRA_EQ_LINE
+			label->setContextMenuPolicy(Qt::NoContextMenu);   /* no spectrum to choose */
+#endif
 		}
 		/* Its effect, a DJM's Sound Color FX, every deck's: on a
 		 * right-click, as the switch above a DJM's knobs. */
@@ -172,6 +177,10 @@ void snurra_mixer::set_deck_count(int count) {
 		one.eq->setAccessibleName(tr("Deck %1 EQ, drawn").arg(letter));
 		one.eq->setToolTip(tr("The deck's EQ drawn as a line, every band: opened on the deck"));
 		column->addWidget(one.eq, 0, Qt::AlignHCenter);
+#ifndef CONFIG_SNURRA_EQ_LINE
+		one.eq->setVisible(false);   /* no line to open */
+		one.eq->setEnabled(false);
+#endif
 		/* A DJ fader, vertical and long, as a mixer's channel. */
 		snurra_fader *fader = new snurra_fader(Qt::Vertical, one.box);
 		fader->set_home(100);
@@ -339,7 +348,9 @@ void snurra_mixer::set_spectrum_mode(const QString &mode) {
 	m_spectrum_chosen = snurra_spectrum_chosen();
 	if (spectrum_shown() == QLatin1String("full")) m_spectrum_timer->start();
 	else m_spectrum_timer->stop();
+#ifdef CONFIG_SNURRA_EQ_LINE
 	for (const strip &one : m_strips) one.spectrum->show_deck(nullptr, false);
+#endif
 	refresh();
 }
 
@@ -359,6 +370,7 @@ void snurra_mixer::spectrum_menu(QWidget *on, const QPoint &at) {
 	menu.exec(on->mapToGlobal(at));
 }
 
+#ifdef CONFIG_SNURRA_EQ_LINE
 /* Behind the EQ's knobs, the strip's whole width. */
 void snurra_mixer::place_spectrum(const strip &one) {
 	const QRect knobs = one.knobs->geometry();
@@ -372,6 +384,10 @@ void snurra_mixer::spectrum_tick() {
 		m_strips[deck].spectrum->show_deck(tile ? tile->deck() : nullptr, true);
 	}
 }
+#else
+void snurra_mixer::place_spectrum(const strip &) {}
+void snurra_mixer::spectrum_tick() {}
+#endif
 
 /* What the engine has now, onto the strip -- a knob held is left alone --
  * and the meter from what went out since the last look. */
@@ -447,10 +463,12 @@ void snurra_mixer::refresh() {
 		one.eq->setChecked(eq_opened && eq_opened(int(deck)));
 		one.eq->blockSignals(false);
 		const QString shown = spectrum_shown();
+#ifdef CONFIG_SNURRA_EQ_LINE
 		one.spectrum->setVisible(shown != QLatin1String("off"));
 		if (shown != QLatin1String("off")) place_spectrum(one);
-		if (tile) tile->deck()->set_metered(shown != QLatin1String("off"));
 		if (shown == QLatin1String("light")) one.spectrum->show_deck(tile ? tile->deck() : nullptr, false);
+#endif
+		if (tile) tile->deck()->set_metered(shown != QLatin1String("off"));
 		if (!tile) continue;
 		const snurra_tile_state state = tile->state();
 		show(one.gain, int(std::lround(tile->gain_db())));
