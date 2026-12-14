@@ -9164,9 +9164,9 @@ void embed_test::a_deck_playing_a_track_has_its_stems_once_it_is_separated() {
 	QWidget *row = tile->findChild<QWidget *>(QStringLiteral("snurra-stems"));
 	QToolButton *make = tile->findChild<QToolButton *>(QStringLiteral("snurra-make-stems"));
 	QVERIFY(row && make);
-	QTRY_VERIFY_WITH_TIMEOUT(row->isVisible() && make->isVisible(), 2000);
-	QCOMPARE(make->text(), QStringLiteral("Make stems"));
-	for (int k = 1; k <= 4; ++k) QVERIFY(!row->findChild<QToolButton *>(QStringLiteral("snurra-stem-%1").arg(k))->isVisible());
+	QTRY_VERIFY_WITH_TIMEOUT(make->isVisible(), 2000);
+	QVERIFY(!row->isVisible());
+	QCOMPARE(make->accessibleName(), QStringLiteral("Make stems"));
 	tile->request_playing(true);
 	QTRY_VERIFY_WITH_TIMEOUT(tile->deck()->position_at(snurra_clock_us()) > 0, 5000);
 
@@ -9233,7 +9233,7 @@ void embed_test::a_deck_shows_its_tracks_stems_and_a_controller_turns_one_off() 
 	QVERIFY(row);
 	/* The stems' own buttons, and no "Make stems" beside them. */
 	QTRY_VERIFY_WITH_TIMEOUT(row->isVisible() && row->findChild<QToolButton *>(QStringLiteral("snurra-stem-1"))->isVisible(), 2000);
-	QVERIFY(!row->findChild<QToolButton *>(QStringLiteral("snurra-make-stems"))->isVisible());
+	QVERIFY(!tile->findChild<QToolButton *>(QStringLiteral("snurra-make-stems"))->isVisible());
 	const QStringList shown{ "Drums", "Bass", "Other", "Vocals" };
 	for (int k = 0; k < 4; ++k) {
 		QToolButton *one = row->findChild<QToolButton *>(QStringLiteral("snurra-stem-%1").arg(k + 1));

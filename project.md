@@ -1392,11 +1392,14 @@ levels kept with the set.
 **"Make stems" on the deck, 2026-12-14** (the holder: "Still no idea
 how to control stems"): the row was shown only once a deck had stems,
 and making them was in two right-click menus, so nothing on screen said
-stems existed. Now the row is there for every file of this computer
-that has none yet while Demucs is here: one button, "Make stems",
-separating it (or "Stems", opening ones kept), and the stems' own
-buttons in its place when done. The same in a player's window, where
-the stems come as lanes. Tested in
+stems existed. Now every file of this computer that has none yet,
+while Demucs is here, has "stems" by its name in the tile's title row:
+it separates it (or opens ones kept), and the stems' own row comes when
+done; learned by a controller as `make_stems`. The same in a player's
+window, where the stems come as lanes. First built as a row of its own
+where the stems go, which made every deck a row taller -- the decks
+view past 655 px, so off a 768-high screen -- and then in the key's row,
+which had no room on half a phone: three tests caught each. Tested in
 `a_deck_playing_a_track_has_its_stems_once_it_is_separated`, pressed in
 place of the call it made before.
 

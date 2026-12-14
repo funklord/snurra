@@ -3672,6 +3672,7 @@ void snurra_dj_private::name_controls(int deck) {
 		else if (stem->accessibleName().startsWith(QLatin1String("Effects on stem ")))
 			control_widget(stem, slot + QStringLiteral("stem_") + stem->accessibleName().section(QLatin1Char(' '), 3) + QStringLiteral("_fx"));
 	}
+	if (QToolButton *make = decks[deck]->findChild<QToolButton *>(QStringLiteral("snurra-make-stems"))) control_widget(make, slot + QStringLiteral("make_stems"));
 	/* Its strip on the mixer, learned there as a DJ mixer's knobs. */
 	if (mixer && deck < mixer->deck_count()) {
 		const snurra_mixer::strip &strip = mixer->strip_of(deck);
@@ -3979,6 +3980,10 @@ void snurra_dj_private::apply(const QString &control, snurra_control_kind kind, 
 		else if (what == QLatin1String("slip")) tile->set_slip(!tile->slip());
 		else if (what == QLatin1String("cue")) tile->cue();
 		else emit tile->sync_requested(tile);
+		return;
+	}
+	if (what == QLatin1String("make_stems")) {
+		if (!off) emit tile->stems_requested(tile);
 		return;
 	}
 	/* A stem through the effects: a button sends it or takes it back. */
