@@ -3,6 +3,8 @@
  * audio, the bars it composes from what it heard and its parameters, and
  * its voice.
  */
+#include <QElapsedTimer>
+#include <QThread>
 #include <QtTest>
 
 #include <cmath>
@@ -535,8 +537,13 @@ void bass_test::the_bass_and_the_drums_keep_one_bar_between_them() {
 	snurra_drum_follower drums;
 	drums.follow(lead);
 	drums.set_on(true);
-	QTRY_COMPARE_WITH_TIMEOUT(drums.one(), 3, 5000);
-	/* At beat 5.4, beat 5 pressed: bars from beat 1. */
+	/* Pressed the moment the bars are found by ear -- before the clock
+	 * is told again from them, which had "one" land a bar's three beats
+	 * off -- at beat 5.4, beat 5: bars from beat 1. */
+	QElapsedTimer waited;
+	waited.start();
+	while (drums.one() != 3 && waited.elapsed() < 5000) QThread::yieldCurrentThread();
+	QCOMPARE(drums.one(), 3);
 	drums.set_one();
 	QTRY_COMPARE(drums.one(), 1);
 	snurra_bass_follower bass;

@@ -85,11 +85,27 @@ void snurra_follower::set_on(bool on) {
 }
 
 void snurra_follower::set_one() {
-	const double per_us = m_clock_rate.load(std::memory_order_relaxed);
+	/* The clock as last told, whole, and the first beat it was counted
+	 * from -- not the one now, which a pass may have moved since: pressed
+	 * just after the bars were found by ear, the beat counted from the
+	 * old first and the new added put "one" a bar's three beats off. */
+	double per_us = 0, beat = 0;
+	int counted_from = 0;
+	for (;;) {
+		const uint32_t before = m_clock_version.load(std::memory_order_acquire);
+		const int64_t at_us = m_clock_us.load(std::memory_order_relaxed);
+		const double at_beat = m_clock_beat.load(std::memory_order_relaxed);
+		per_us = m_clock_rate.load(std::memory_order_relaxed);
+		counted_from = m_clock_one.load(std::memory_order_relaxed);
+		std::atomic_thread_fence(std::memory_order_acquire);
+		if ((before & 1u) == 0 && before == m_clock_version.load(std::memory_order_relaxed)) {
+			beat = at_beat + double(snurra_clock_us() - at_us) * per_us;
+			break;
+		}
+	}
 	if (per_us <= 0) return;
-	const double beat = m_clock_beat.load(std::memory_order_relaxed) + double(snurra_clock_us() - m_clock_us.load(std::memory_order_relaxed)) * per_us;
 	/* The beat heard, counted from the grid's own 0. */
-	const int64_t heard = int64_t(std::floor(beat + 0.5)) + m_one.load(std::memory_order_relaxed);
+	const int64_t heard = int64_t(std::floor(beat + 0.5)) + counted_from;
 	m_one_pressed.store(true, std::memory_order_relaxed);
 	const int one = int(((heard % 4) + 4) % 4);
 	m_one.store(one, std::memory_order_relaxed);
@@ -157,6 +173,7 @@ void snurra_follower::work() {
 		m_clock_us.store(lead.at_us, std::memory_order_relaxed);
 		m_clock_beat.store(beat_at, std::memory_order_relaxed);
 		m_clock_rate.store(per_us, std::memory_order_relaxed);
+		m_clock_one.store(one, std::memory_order_relaxed);
 		m_clock_version.fetch_add(1, std::memory_order_release);
 		m_semitones.store(lead.semitones, std::memory_order_relaxed);
 		const double beat_now = beat_at + double(snurra_clock_us() - lead.at_us) * per_us;

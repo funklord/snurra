@@ -154,6 +154,7 @@ private:
 	std::atomic<int64_t> m_clock_us{ 0 };
 	std::atomic<double> m_clock_beat{ 0 };
 	std::atomic<double> m_clock_rate{ 0 };   /* beats a microsecond; 0 stopped */
+	std::atomic<int> m_clock_one{ 0 };       /* the first beat the clock counts from */
 	std::atomic<int> m_semitones{ 0 };
 	std::atomic<int> m_one{ 0 };
 	std::atomic<bool> m_one_pressed{ false };   /* until another file */
