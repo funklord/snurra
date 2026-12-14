@@ -1,3 +1,11 @@
+snurra (0.12-002) unstable; urgency=medium
+
+  * The bass follower hears where a bar begins, from where the chords
+    change, when the tempo grid's first beat is not a bar's first;
+    "one" pressed still sets it by hand.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Mon, 14 Dec 2026 03:42:39 +0100
+
 snurra (0.12-001) unstable; urgency=medium
 
   * Sound no longer stutters through a dmix with long periods: ALSA's
