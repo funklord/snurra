@@ -1,0 +1,419 @@
+#include "snurra/drum_follower.h"
+#include "snurra/fx.h"
+
+#include <algorithm>
+#include <cmath>
+#include <numeric>
+
+namespace {
+constexpr double TAU = 2 * M_PI;
+
+/* An RBJ biquad, direct form I. */
+struct biquad {
+	double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0, x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+	static biquad made(int kind, double hz, double q, int rate) {
+		const double w = TAU * hz / rate, alpha = std::sin(w) / (2 * q), c = std::cos(w);
+		biquad f;
+		double a0 = 1 + alpha;
+		if (kind == 0) {   /* low pass */
+			f.b0 = (1 - c) / 2;
+			f.b1 = 1 - c;
+			f.b2 = (1 - c) / 2;
+		} else if (kind == 1) {   /* high pass */
+			f.b0 = (1 + c) / 2;
+			f.b1 = -(1 + c);
+			f.b2 = (1 + c) / 2;
+		} else {   /* band pass, 0 dB at its peak */
+			f.b0 = alpha;
+			f.b1 = 0;
+			f.b2 = -alpha;
+		}
+		f.a1 = -2 * c;
+		f.a2 = 1 - alpha;
+		f.b0 /= a0;
+		f.b1 /= a0;
+		f.b2 /= a0;
+		f.a1 /= a0;
+		f.a2 /= a0;
+		return f;
+	}
+	double run(double x) {
+		const double y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
+		x2 = x1;
+		x1 = x;
+		y2 = y1;
+		y1 = y;
+		return y;
+	}
+};
+
+/* Where a part is expected on a step, before anything is heard: four on
+ * the floor, or a broken beat, blended by `broken`. */
+float expected(int part, int step, float broken) {
+	if (part == SNURRA_DRUM_KICK) {
+		const float floor = step % 4 == 0 ? 1.0f : 0.05f;
+		float off = 0.05f;
+		switch (step) {
+		case 0: off = 1.0f; break;
+		case 10: off = 0.85f; break;
+		case 7: off = 0.6f; break;
+		case 14: off = 0.4f; break;
+		case 3: off = 0.3f; break;
+		case 8: off = 0.2f; break;
+		default: break;
+		}
+		return (1 - broken) * floor + broken * off;
+	}
+	if (part == SNURRA_DRUM_SNARE) {
+		if (step == 4 || step == 12) return 1.0f;
+		if (step == 15 || step == 9) return 0.05f + 0.3f * broken;
+		return 0.05f;
+	}
+	return step % 4 == 2 ? 1.0f : step % 2 == 0 ? 0.6f : 0.35f;
+}
+}
+
+snurra_drum_beat snurra_drum_hear(const float *stereo, int64_t frames, int rate) {
+	snurra_drum_beat beat;
+	if (!stereo || frames <= 0 || rate <= 0) return beat;
+	/* The kick below 100 Hz, four poles, under a snare's body at some
+	 * 180; the snare about 2.5 kHz; the hats above 8 kHz, four poles. */
+	biquad kick[2] = { biquad::made(0, 100, 0.707, rate), biquad::made(0, 100, 0.707, rate) };
+	biquad snare[2] = { biquad::made(2, 2500, 0.8, rate), biquad::made(2, 2500, 0.8, rate) };
+	biquad hat[2] = { biquad::made(1, 8000, 0.707, rate), biquad::made(1, 8000, 0.707, rate) };
+	/* Each sixteenth in eight blocks; a part's level on it is its loudest
+	 * block's, so a hit counts at its attack rather than spread over the
+	 * sixteenth's ringing. */
+	constexpr int BLOCKS = 32;
+	std::array<std::array<double, BLOCKS>, SNURRA_DRUM_PARTS> power{};
+	std::array<double, BLOCKS> count{};
+	for (int64_t i = 0; i < frames; ++i) {
+		const double in = 0.5 * (double(stereo[2 * i]) + double(stereo[2 * i + 1]));
+		const double low = kick[1].run(kick[0].run(in));
+		const double mid = snare[1].run(snare[0].run(in));
+		const double high = hat[1].run(hat[0].run(in));
+		const size_t block = size_t(std::min<int64_t>(BLOCKS - 1, i * BLOCKS / frames));
+		power[SNURRA_DRUM_KICK][block] += low * low;
+		power[SNURRA_DRUM_SNARE][block] += mid * mid;
+		power[SNURRA_DRUM_HAT][block] += high * high;
+		count[block] += 1;
+	}
+	for (int block = 0; block < BLOCKS; ++block) {
+		const double n = std::max(1.0, count[size_t(block)]);
+		const size_t q = size_t(block * 4 / BLOCKS);
+		const double low = std::sqrt(power[SNURRA_DRUM_KICK][size_t(block)] / n);
+		const double mid = std::sqrt(power[SNURRA_DRUM_SNARE][size_t(block)] / n);
+		/* A snare's noise reaches the hats' band as well, a hat's hardly
+		 * the snare's: the hats are what is above 8 kHz beyond what the
+		 * snare's band would bring there. */
+		const double high = std::max(0.0, std::sqrt(power[SNURRA_DRUM_HAT][size_t(block)] / n) - 3 * mid);
+		const double levels[SNURRA_DRUM_PARTS] = { low, mid, high };
+		for (int part = 0; part < SNURRA_DRUM_PARTS; ++part) {
+			float &kept = beat.band[size_t(part)][q];
+			kept = std::max(kept, float(levels[part]));
+			beat.heard = beat.heard || levels[part] > 1e-5;
+		}
+	}
+	return beat;
+}
+
+void snurra_drum_composer::renew(lean_t &lean, float share) {
+	std::uniform_real_distribution<float> any(0.0f, 1.0f);
+	for (std::array<float, 16> &part : lean)
+		for (float &one : part)
+			if (share >= 1 || any(m_random) < share) one = any(m_random);
+}
+
+snurra_drum_bar snurra_drum_composer::compose(const snurra_drum_beat beats[4], const snurra_drum_params &asked, int64_t bar) {
+	const int phrase = asked.phrase >= 4 ? 4 : asked.phrase >= 2 ? 2 : 1;
+	const int at = int(((bar % phrase) + phrase) % phrase);
+	const float memory = std::clamp(asked.memory, 0.0f, 1.0f);
+	/* A pattern kept, renewed at a phrase's start by 1 - memory, each bar
+	 * of it changed a little by the same. */
+	std::uniform_real_distribution<float> any(0.0f, 1.0f);
+	if (at == 0 && (!m_made[0] || any(m_random) >= memory)) {
+		for (int b = 0; b < 4; ++b) {
+			renew(m_leans[size_t(b)], 1);
+			m_made[size_t(b)] = true;
+		}
+	}
+	lean_t &lean = m_leans[size_t(at)];
+	if (!m_made[size_t(at)]) {
+		renew(lean, 1);
+		m_made[size_t(at)] = true;
+	}
+	renew(lean, (1 - memory) * 0.3f);
+
+	/* What the track's drums do, each part against its own in the bar:
+	 * 0 its quietest step, 1 its loudest; nothing where the part barely
+	 * moves. */
+	std::array<std::array<float, 16>, SNURRA_DRUM_PARTS> heard{};
+	for (int part = 0; part < SNURRA_DRUM_PARTS; ++part) {
+		float most = 0, least = 1e9f;
+		for (int s = 0; s < 16; ++s) {
+			const float v = beats[s / 4].band[size_t(part)][size_t(s % 4)];
+			most = std::max(most, v);
+			least = std::min(least, v);
+		}
+		if (most < 1e-4f || most < 1.5f * least) continue;
+		for (int s = 0; s < 16; ++s)
+			heard[size_t(part)][size_t(s)] = (beats[s / 4].band[size_t(part)][size_t(s % 4)] - least) / (most - least);
+	}
+
+	const float follow = std::clamp(asked.follow, 0.0f, 1.0f), space = std::clamp(asked.space, 0.0f, 1.0f);
+	const float broken = std::clamp(asked.broken, 0.0f, 1.0f), density = std::clamp(asked.density, 0.0f, 1.0f);
+	const int wanted[SNURRA_DRUM_PARTS] = { int(std::lround(1 + density * 7)), int(std::lround(1 + density * 3)), int(std::lround(density * 16)) };
+	snurra_drum_bar made{};
+	for (int part = 0; part < SNURRA_DRUM_PARTS; ++part) {
+		std::array<float, 16> weight{};
+		for (int s = 0; s < 16; ++s) {
+			const float h = heard[size_t(part)][size_t(s)];
+			weight[size_t(s)] = ((1 - follow) * expected(part, s, broken) + follow * h) * (1 - space * h) + 0.12f * lean[size_t(part)][size_t(s)];
+		}
+		std::array<int, 16> order{};
+		std::iota(order.begin(), order.end(), 0);
+		std::stable_sort(order.begin(), order.end(), [&weight](int a, int b) { return weight[size_t(a)] > weight[size_t(b)]; });
+		for (int i = 0; i < wanted[part]; ++i) {
+			const int s = order[size_t(i)];
+			/* Space takes steps away: none where only the leaning is left. */
+			if (weight[size_t(s)] < 0.2f * space) break;
+			float velocity = 0.85f;
+			if (part == SNURRA_DRUM_KICK && s % 4 == 0) velocity = 1.0f;
+			if (part == SNURRA_DRUM_SNARE) velocity = 0.9f;
+			if (part == SNURRA_DRUM_HAT) velocity = s % 4 == 2 ? 0.8f : 0.55f;
+			made[size_t(s)].velocity[size_t(part)] = velocity;
+		}
+	}
+	/* Ghost notes: quiet snares on off sixteenths, where the pattern
+	 * leans, away from the snares already there. */
+	const float ghost = std::clamp(asked.ghost, 0.0f, 1.0f);
+	for (int s = 1; s < 16; s += 2) {
+		const bool near = made[size_t(s)].velocity[SNURRA_DRUM_SNARE] > 0 || made[size_t((s + 15) % 16)].velocity[SNURRA_DRUM_SNARE] > 0.5f
+		                  || made[size_t((s + 1) % 16)].velocity[SNURRA_DRUM_SNARE] > 0.5f;
+		if (!near && lean[SNURRA_DRUM_SNARE][size_t(s)] < ghost * 0.45f) made[size_t(s)].velocity[SNURRA_DRUM_SNARE] = 0.3f;
+	}
+	/* A fill on the phrase's last bar: snares on every sixteenth of its
+	 * end, rising, a kick where it starts. */
+	const float fill = std::clamp(asked.fill, 0.0f, 1.0f);
+	if (at == phrase - 1 && fill > 0.05f) {
+		const int from = 16 - std::max(2, int(std::lround(fill * 8)));
+		for (int s = from; s < 16; ++s) {
+			made[size_t(s)].velocity[SNURRA_DRUM_SNARE] = 0.5f + 0.5f * float(s - from + 1) / float(16 - from);
+			made[size_t(s)].velocity[SNURRA_DRUM_HAT] = 0;
+		}
+		made[size_t(from)].velocity[SNURRA_DRUM_KICK] = 1.0f;
+	}
+	return made;
+}
+
+/* ---- the voice ---------------------------------------------------------- */
+
+float snurra_drum_voice::white() {
+	m_noise = m_noise * 1664525u + 1013904223u;
+	return float(int32_t(m_noise)) / 2147483648.0f;
+}
+
+void snurra_drum_voice::hit(snurra_drum_part part, float velocity, const snurra_sample *sample) {
+	if (part < 0 || part >= SNURRA_DRUM_PARTS || velocity <= 0) return;
+	part_t &one = m_parts[size_t(part)];
+	one.at = 0;
+	one.velocity = std::min(velocity, 1.0f);
+	one.phase = 0;
+	one.sample = sample && sample->rate > 0 && !sample->frames.empty() ? sample : nullptr;
+	one.sample_at = 0;
+}
+
+bool snurra_drum_voice::sounding() const {
+	return std::any_of(m_parts.begin(), m_parts.end(), [](const part_t &one) { return one.at >= 0; });
+}
+
+/* The pads' own sounds (fx.cpp, snurra_fx's voice), at `tone`. */
+void snurra_drum_voice::render_add(float *out, int frames, int rate, const snurra_drum_params &sound) {
+	if (rate <= 0) return;
+	const float pitch = std::clamp(sound.tone, 0.5f, 2.0f);
+	const float level = std::clamp(sound.level, 0.0f, 1.0f);
+	const float clap = std::clamp(sound.clap, 0.0f, 1.0f);
+	const float gains[SNURRA_DRUM_PARTS] = { std::clamp(sound.kick, 0.0f, 1.0f), std::clamp(sound.snare, 0.0f, 1.0f), std::clamp(sound.hat, 0.0f, 1.0f) };
+	const float bright = float(std::exp(-TAU * std::min(1000.0 * pitch, 0.4 * rate) / rate));
+	const float above = float(std::exp(-TAU * std::min(7000.0 * pitch, 0.4 * rate) / rate));
+	const double second = 1.0 / rate;
+	for (int p = 0; p < SNURRA_DRUM_PARTS; ++p) {
+		part_t &one = m_parts[size_t(p)];
+		if (one.at < 0) continue;
+		const float gain = level * gains[p] * one.velocity;
+		/* One's own: through to its end at the tone, between its frames. */
+		if (one.sample) {
+			const snurra_sample &sample = *one.sample;
+			const int64_t length = int64_t(sample.frames.size() / 2);
+			const double step = double(pitch) * sample.rate / rate;
+			for (int i = 0; i < frames; ++i, one.sample_at += step) {
+				const int64_t at = int64_t(one.sample_at);
+				if (at >= length) {
+					one.at = -1;
+					one.sample = nullptr;
+					break;
+				}
+				const float t = float(one.sample_at - double(at));
+				for (int side = 0; side < 2; ++side) {
+					const float x = sample.frames[size_t(2 * at + side)];
+					const float y = at + 1 < length ? sample.frames[size_t(2 * at + 2 + side)] : 0.0f;
+					out[2 * i + side] += gain * (x + (y - x) * t);
+				}
+			}
+			continue;
+		}
+		for (int i = 0; i < frames; ++i, one.at += second) {
+			const double t = one.at;
+			if (t > 0.5) {
+				one.at = -1;
+				break;
+			}
+			float v = 0;
+			if (p == SNURRA_DRUM_KICK) {
+				const double hz = pitch * (50 + 100 * std::exp(-t / 0.04));
+				one.phase = float(std::fmod(one.phase + hz / rate, 1.0));
+				v = float(0.9 * std::exp(-t / 0.25) * std::sin(TAU * one.phase));
+			} else if (p == SNURRA_DRUM_SNARE) {
+				one.phase = float(std::fmod(one.phase + pitch * 180.0 / rate, 1.0));
+				const float hiss = white();
+				one.state = bright * one.state + (1 - bright) * hiss;
+				const float snare = float(0.4 * std::exp(-t / 0.08) * std::sin(TAU * one.phase) + 0.5 * std::exp(-t / 0.15) * (hiss - one.state));
+				const double burst = t < 0.03 ? std::exp(-std::fmod(t, 0.01) / 0.003) : std::exp(-(t - 0.03) / 0.12);
+				const float clapped = float(0.6 * burst * (hiss - one.state));
+				v = (1 - clap) * snare + clap * clapped;
+			} else {
+				const float hiss = white();
+				one.state = above * one.state + (1 - above) * hiss;
+				v = float(0.4 * std::exp(-t / 0.04) * (hiss - one.state));
+			}
+			out[2 * i] += gain * v;
+			out[2 * i + 1] += gain * v;
+		}
+	}
+}
+
+/* ---- the live follower -------------------------------------------------- */
+
+namespace {
+/* A sixteenth in a word: each part's velocity in 255ths, a byte each. */
+uint32_t pack(const snurra_drum_step &step) {
+	uint32_t word = 0;
+	for (int part = 0; part < SNURRA_DRUM_PARTS; ++part)
+		word |= uint32_t(std::lround(std::clamp(step.velocity[size_t(part)], 0.0f, 1.0f) * 255)) << (8 * part);
+	return word;
+}
+
+snurra_drum_step unpack(uint32_t word) {
+	snurra_drum_step step;
+	for (int part = 0; part < SNURRA_DRUM_PARTS; ++part) step.velocity[size_t(part)] = float(word >> (8 * part) & 255u) / 255.0f;
+	return step;
+}
+}
+
+snurra_drum_follower::snurra_drum_follower() : snurra_follower("drums", false) {
+	set_params(snurra_drum_params());
+	start();
+}
+
+snurra_drum_follower::~snurra_drum_follower() {
+	stop();
+}
+
+void snurra_drum_follower::set_params(const snurra_drum_params &asked) {
+	{
+		std::lock_guard<std::mutex> hold(lock());
+		m_params = asked;
+		asked_again();
+	}
+	m_tone.store(asked.tone, std::memory_order_relaxed);
+	m_clap.store(asked.clap, std::memory_order_relaxed);
+	m_kick.store(asked.kick, std::memory_order_relaxed);
+	m_snare.store(asked.snare, std::memory_order_relaxed);
+	m_hat.store(asked.hat, std::memory_order_relaxed);
+	m_level.store(asked.level, std::memory_order_relaxed);
+	m_swing.store(asked.swing, std::memory_order_relaxed);
+	wake();
+}
+
+snurra_drum_params snurra_drum_follower::params() const {
+	std::lock_guard<std::mutex> hold(lock());
+	return m_params;
+}
+
+void snurra_drum_follower::take_asked() {
+	m_asked = m_params;
+}
+
+bool snurra_drum_follower::hits_of(int64_t bar, snurra_drum_bar &hits) const {
+	std::array<uint32_t, 16> words;
+	if (!words_of(bar, words)) return false;
+	for (int s = 0; s < 16; ++s) hits[size_t(s)] = unpack(words[size_t(s)]);
+	return true;
+}
+
+/* Where the drums hit, from their stem where there is one. */
+void snurra_drum_follower::hear(int64_t index, const float *mix, int64_t frames, const float *stem, int64_t stem_frames, int rate) {
+	if (stem && stem_frames > 0) m_heard[index] = snurra_drum_hear(stem, stem_frames, rate);
+	else m_heard[index] = frames > 0 ? snurra_drum_hear(mix, frames, rate) : snurra_drum_beat();
+}
+
+std::array<uint32_t, 16> snurra_drum_follower::compose(int64_t bar, const lead_t &lead) {
+	snurra_drum_beat beats[4];
+	/* The track's drums as far as their stem is up. */
+	const float up = std::clamp(lead.stem_level(QStringLiteral("drums")), 0.0f, 1.0f);
+	for (int b = 0; b < 4; ++b) {
+		auto known = m_heard.find(4 * bar + b);
+		if (known != m_heard.end()) beats[b] = known->second;
+		for (std::array<float, 4> &band : beats[b].band)
+			for (float &one : band) one *= up;
+	}
+	const snurra_drum_bar hits = m_composer.compose(beats, m_asked, bar);
+	std::array<uint32_t, 16> words{};
+	for (int s = 0; s < 16; ++s) words[size_t(s)] = pack(hits[size_t(s)]);
+	return words;
+}
+
+void snurra_drum_follower::set_sample(snurra_drum_part part, const std::shared_ptr<const snurra_sample> &sample) {
+	if (part < 0 || part >= SNURRA_DRUM_PARTS || sample.get() == m_samples[size_t(part)].load(std::memory_order_relaxed)) return;
+	if (sample && std::find(m_samples_kept.begin(), m_samples_kept.end(), sample) == m_samples_kept.end()) m_samples_kept.push_back(sample);
+	m_samples[size_t(part)].store(sample.get(), std::memory_order_release);
+}
+
+void snurra_drum_follower::hit_all(uint32_t word) {
+	const snurra_drum_step hits = unpack(word);
+	for (int part = 0; part < SNURRA_DRUM_PARTS; ++part)
+		m_voice.hit(snurra_drum_part(part), hits.velocity[size_t(part)], m_samples[size_t(part)].load(std::memory_order_acquire));
+}
+
+/* An off sixteenth's hits come late by the swing, a third of a sixteenth
+ * at the most: a triplet's shuffle. */
+void snurra_drum_follower::begin_step(int64_t step, uint32_t word, int, int) {
+	m_pending = 0;
+	if (!word) return;
+	const float swing = std::clamp(m_swing.load(std::memory_order_relaxed), 0.0f, 1.0f);
+	if ((step & 1) && swing > 0) {
+		m_pending = word;
+		m_due = double(step) + swing / 3.0;
+		return;
+	}
+	hit_all(word);
+}
+
+double snurra_drum_follower::act(double at, int) {
+	if (!m_pending) return NEVER;
+	if (at < m_due) return m_due;
+	hit_all(m_pending);
+	m_pending = 0;
+	return NEVER;
+}
+
+void snurra_drum_follower::sound(float *out, int frames, int rate) {
+	snurra_drum_params sound;
+	sound.tone = m_tone.load(std::memory_order_relaxed);
+	sound.clap = m_clap.load(std::memory_order_relaxed);
+	sound.kick = m_kick.load(std::memory_order_relaxed);
+	sound.snare = m_snare.load(std::memory_order_relaxed);
+	sound.hat = m_hat.load(std::memory_order_relaxed);
+	sound.level = m_level.load(std::memory_order_relaxed);
+	m_voice.render_add(out, frames, rate, sound);
+}

@@ -373,296 +373,94 @@ snurra_bass_step unpack(uint32_t word) {
 	return step;
 }
 
-constexpr int64_t WRITING = INT64_MIN;
-
-int64_t floor_div(int64_t a, int64_t b) { return a >= 0 ? a / b : -((-a + b - 1) / b); }
-size_t slot_of(int64_t bar) { return size_t(((bar % 4) + 4) % 4); }
 }
 
-snurra_bass_follower::snurra_bass_follower() {
-	for (std::atomic<int64_t> &bar : m_slot_bar) bar.store(WRITING);
+snurra_bass_follower::snurra_bass_follower() : snurra_follower("other", true) {
 	const snurra_bass_params made;
 	m_tone.store(made.tone);
 	m_bite.store(made.bite);
 	m_glide.store(made.glide);
 	m_sub.store(made.sub);
 	m_level.store(made.level);
-	m_worker = std::thread([this] { work(); });
+	start();
 }
 
 snurra_bass_follower::~snurra_bass_follower() {
-	{
-		std::lock_guard<std::mutex> hold(m_lock);
-		m_stop = true;
-	}
-	m_wake.notify_all();
-	m_worker.join();
-}
-
-void snurra_bass_follower::follow(const lead_t &lead) {
-	std::lock_guard<std::mutex> hold(m_lock);
-	m_lead = lead;
-}
-
-void snurra_bass_follower::set_on(bool on) {
-	m_on.store(on, std::memory_order_relaxed);
-	m_wake.notify_all();
+	stop();
 }
 
 void snurra_bass_follower::set_params(const snurra_bass_params &asked) {
 	{
-		std::lock_guard<std::mutex> hold(m_lock);
+		std::lock_guard<std::mutex> hold(lock());
 		m_params = asked;
-		++m_params_version;
+		asked_again();
 	}
 	m_tone.store(asked.tone, std::memory_order_relaxed);
 	m_bite.store(asked.bite, std::memory_order_relaxed);
 	m_glide.store(asked.glide, std::memory_order_relaxed);
 	m_sub.store(asked.sub, std::memory_order_relaxed);
 	m_level.store(asked.level, std::memory_order_relaxed);
-	m_wake.notify_all();
+	wake();
 }
 
 snurra_bass_params snurra_bass_follower::params() const {
-	std::lock_guard<std::mutex> hold(m_lock);
+	std::lock_guard<std::mutex> hold(lock());
 	return m_params;
 }
 
-void snurra_bass_follower::set_one() {
-	const double per_us = m_clock_rate.load(std::memory_order_relaxed);
-	if (per_us <= 0) return;
-	const double beat = m_clock_beat.load(std::memory_order_relaxed) + double(snurra_clock_us() - m_clock_us.load(std::memory_order_relaxed)) * per_us;
-	/* The beat heard, counted from the grid's own 0. */
-	const int64_t heard = int64_t(std::floor(beat + 0.5)) + m_one.load(std::memory_order_relaxed);
-	m_one_pressed.store(true, std::memory_order_relaxed);
-	m_one.store(int(((heard % 4) + 4) % 4), std::memory_order_relaxed);
-	{
-		std::lock_guard<std::mutex> hold(m_lock);
-		++m_params_version;
-	}
-	m_wake.notify_all();
-}
-
-void snurra_bass_follower::publish(int64_t bar, const snurra_bass_bar &notes) {
-	const size_t slot = slot_of(bar);
-	m_slot_bar[slot].store(WRITING, std::memory_order_relaxed);
-	std::atomic_thread_fence(std::memory_order_release);
-	for (int s = 0; s < 16; ++s) m_slot_steps[slot][size_t(s)].store(pack(notes[size_t(s)]), std::memory_order_relaxed);
-	m_slot_bar[slot].store(bar, std::memory_order_release);
-}
-
-bool snurra_bass_follower::step_of(int64_t bar, int step, snurra_bass_step &got) const {
-	const size_t slot = slot_of(bar);
-	if (m_slot_bar[slot].load(std::memory_order_acquire) != bar) return false;
-	const uint32_t word = m_slot_steps[slot][size_t(step)].load(std::memory_order_relaxed);
-	std::atomic_thread_fence(std::memory_order_acquire);
-	if (m_slot_bar[slot].load(std::memory_order_relaxed) != bar) return false;
-	got = unpack(word);
-	return true;
+void snurra_bass_follower::take_asked() {
+	m_asked = m_params;
 }
 
 bool snurra_bass_follower::notes_of(int64_t bar, snurra_bass_bar &notes) const {
-	for (int s = 0; s < 16; ++s)
-		if (!step_of(bar, s, notes[size_t(s)])) return false;
+	std::array<uint32_t, 16> words;
+	if (!words_of(bar, words)) return false;
+	for (int s = 0; s < 16; ++s) notes[size_t(s)] = unpack(words[size_t(s)]);
 	return true;
 }
 
-void snurra_bass_follower::work() {
-	std::vector<float> buffer;
-	for (;;) {
-		lead_t lead;
-		snurra_bass_params asked;
-		uint64_t version = 0;
-		{
-			std::unique_lock<std::mutex> hold(m_lock);
-			m_wake.wait_for(hold, std::chrono::milliseconds(30), [this] { return m_stop; });
-			if (m_stop) return;
-			lead = m_lead;
-			asked = m_params;
-			version = m_params_version;
-		}
-		const snurra_beat_grid &grid = lead.grid;
-		if (!on() || !lead.playing || !grid.valid() || lead.source.isEmpty() || lead.rate <= 0 || lead.tempo <= 0) {
-			m_clock_rate.store(0, std::memory_order_relaxed);
-			m_bar_now.store(-1, std::memory_order_relaxed);
-			continue;
-		}
-		/* The grid in the deck's frames. */
-		const double scale = grid.rate > 0 ? double(grid.rate) / double(lead.rate) : 1.0;
-		const int one = m_one.load(std::memory_order_relaxed);
-		/* Bars from the beat taken as the first, `one` after the grid's. */
-		const double period = grid.period / scale, first = grid.first / scale + one * period;
-		const double beat_at = (double(lead.frame) - first) / period;
-		const double per_us = double(lead.rate) * lead.tempo / 1e6 / period;
-		m_clock_version.fetch_add(1, std::memory_order_relaxed);
-		std::atomic_thread_fence(std::memory_order_release);
-		m_clock_us.store(lead.at_us, std::memory_order_relaxed);
-		m_clock_beat.store(beat_at, std::memory_order_relaxed);
-		m_clock_rate.store(per_us, std::memory_order_relaxed);
-		m_clock_version.fetch_add(1, std::memory_order_release);
-		m_semitones.store(lead.semitones, std::memory_order_relaxed);
-		const double beat_now = beat_at + double(snurra_clock_us() - lead.at_us) * per_us;
-		const int64_t bar_now = int64_t(std::floor(beat_now / 4));
-		m_bar_now.store(bar_now, std::memory_order_relaxed);
-		/* The file, opened again only when it changes. */
-		if (!m_reader || lead.source != m_reader_of || lead.audio_track != m_reader_track || lead.rate != m_reader_rate) {
-			m_reader = snurra_open_source(lead.source, lead.rate, 0);
-			if (m_reader && lead.audio_track >= 0) m_reader->choose_audio_track(lead.audio_track);
-			m_reader_of = lead.source;
-			m_reader_track = lead.audio_track;
-			m_reader_rate = lead.rate;
-			m_heard.clear();
-			m_composed_to = INT64_MIN;
-			/* Another file: its own bars, found by ear (below) or
-			 * pressed, from the next pass. */
-			m_downbeat_sought = false;
-			m_one_pressed.store(false, std::memory_order_relaxed);
-			if (m_one.exchange(0) != 0) continue;
-		}
-		/* The beats heard are counted from the first: a new one, heard
-		 * again. */
-		if (one != m_heard_one) {
-			m_heard_one = one;
-			m_heard.clear();
-		}
-		if (!m_reader) continue;
-		/* The chords from the stem without drums, bass or voice. */
-		if (lead.stems != m_harmony_of) {
-			m_harmony.reset();
-			m_harmony_of = lead.stems;
-			const int other = lead.stems.isEmpty() ? -1 : int(snurra_stem_names(lead.stems).indexOf(QStringLiteral("other")));
-			if (other >= 0) {
-				m_harmony = snurra_open_source(lead.stems, lead.rate, 0);
-				if (m_harmony && !m_harmony->choose_audio_track(other + 1)) m_harmony.reset();
-			}
-			m_heard.clear();
-			m_composed_to = std::min(m_composed_to, bar_now - 1);
-		}
-		/* Asked otherwise: this bar and the next composed again. */
-		if (version != m_composed_version) {
-			m_composed_version = version;
-			m_composed_to = std::min(m_composed_to, bar_now - 1);
-		}
-		m_composed_to = std::max(m_composed_to, bar_now - 1);
-		const int64_t frames = std::max<int64_t>(64, std::llround(period));
-		/* One beat from `start`, its chords from the "other" stem where
-		 * there is one. */
-		auto hear = [&](int64_t start) {
-			snurra_bass_beat beat;
-			if (start < 0) return beat;
-			buffer.assign(size_t(2 * frames), 0.0f);
-			m_reader->seek(start);
-			int64_t got = 0;
-			while (got < frames) {
-				const int n = m_reader->read(buffer.data() + 2 * got, int(std::min<int64_t>(frames - got, 8192)));
-				if (n <= 0) break;
-				got += n;
-			}
-			if (got > 0) beat = snurra_bass_hear(buffer.data(), got, lead.rate);
-			if (got > 0 && m_harmony) {
-				buffer.assign(size_t(2 * frames), 0.0f);
-				m_harmony->seek(start);
-				int64_t other = 0;
-				while (other < frames) {
-					const int n = m_harmony->read(buffer.data() + 2 * other, int(std::min<int64_t>(frames - other, 8192)));
-					if (n <= 0) break;
-					other += n;
-				}
-				const snurra_bass_beat chords = other > 0 ? snurra_bass_hear(buffer.data(), other, lead.rate) : snurra_bass_beat();
-				if (std::any_of(chords.chroma.begin(), chords.chroma.end(), [](float v) { return v > 0; })) beat.chroma = chords.chroma;
-			}
-			return beat;
-		};
-		/*
-		 * The bar's first beat, by ear, once a file: from where the
-		 * chords change over the 32 beats from the one playing
-		 * (snurra_bass_downbeat), for a grid whose beat 0 is not a bar's
-		 * first. Some 16 s of sound read once, on this thread; "one"
-		 * pressed is kept over it.
-		 */
-		if (!m_downbeat_sought) {
-			m_downbeat_sought = true;
-			const double grid_first = grid.first / scale;
-			const int64_t from = std::max<int64_t>(0, int64_t(std::floor((double(lead.frame) - grid_first) / period)));
-			std::vector<snurra_bass_beat> run;
-			for (int64_t k = 0; k < 32 && !m_one_pressed.load(std::memory_order_relaxed); ++k)
-				run.push_back(hear(std::llround(grid_first + double(from + k) * period)));
-			const int found = snurra_bass_downbeat(run);
-			if (found >= 0 && !m_one_pressed.load(std::memory_order_relaxed)) {
-				const int heard_one = int(((from + found) % 4 + 4) % 4);
-				if (heard_one != one) {
-					m_one.store(heard_one, std::memory_order_relaxed);
-					continue;
-				}
-			}
-		}
-		while (m_composed_to < bar_now + 1) {
-			const int64_t bar = m_composed_to + 1;
-			snurra_bass_beat beats[4];
-			for (int b = 0; b < 4; ++b) {
-				const int64_t index = 4 * bar + b;
-				auto known = m_heard.find(index);
-				if (known != m_heard.end()) {
-					beats[b] = known->second;
-					continue;
-				}
-				beats[b] = hear(std::llround(first + double(index) * period));
-				m_heard[index] = beats[b];
-			}
-			/* The track's bass as far as its stem is up. */
-			for (snurra_bass_beat &beat : beats) beat.bass *= std::clamp(lead.track_bass, 0.0f, 1.0f);
-			publish(bar, m_composer.compose(beats, grid.key, asked, bar));
-			m_composed_to = bar;
-		}
-		m_heard.erase(m_heard.begin(), m_heard.lower_bound(4 * (bar_now - 1)));
+/* A beat's harmony from the "other" stem where there is one. */
+void snurra_bass_follower::hear(int64_t index, const float *mix, int64_t frames, const float *stem, int64_t stem_frames, int rate) {
+	snurra_bass_beat beat = frames > 0 ? snurra_bass_hear(mix, frames, rate) : snurra_bass_beat();
+	if (frames > 0 && stem && stem_frames > 0) {
+		const snurra_bass_beat chords = snurra_bass_hear(stem, stem_frames, rate);
+		if (std::any_of(chords.chroma.begin(), chords.chroma.end(), [](float v) { return v > 0; })) beat.chroma = chords.chroma;
 	}
+	m_heard[index] = beat;
 }
 
-void snurra_bass_follower::render_add(float *out, int frames, int rate, int64_t present_us) {
+std::array<uint32_t, 16> snurra_bass_follower::compose(int64_t bar, const lead_t &lead) {
+	snurra_bass_beat beats[4];
+	for (int b = 0; b < 4; ++b) {
+		auto known = m_heard.find(4 * bar + b);
+		if (known != m_heard.end()) beats[b] = known->second;
+		/* The track's bass as far as its stem is up. */
+		beats[b].bass *= std::clamp(lead.stem_level(QStringLiteral("bass")), 0.0f, 1.0f);
+	}
+	const snurra_bass_bar notes = m_composer.compose(beats, lead.grid.key, m_asked, bar);
+	std::array<uint32_t, 16> words{};
+	for (int s = 0; s < 16; ++s) words[size_t(s)] = pack(notes[size_t(s)]);
+	return words;
+}
+
+void snurra_bass_follower::begin_step(int64_t step, uint32_t word, int rate, int transpose) {
+	const snurra_bass_step got = unpack(word);
+	if (!got.on) return;
+	m_voice.note_on(got.pitch + transpose, got.velocity, got.glide, rate);
+	m_note_end = double(step) + got.steps;
+}
+
+double snurra_bass_follower::act(double at, int) {
+	if (m_voice.held() && at >= m_note_end) m_voice.note_off();
+	return m_voice.held() && m_note_end > at ? m_note_end : NEVER;
+}
+
+void snurra_bass_follower::sound(float *out, int frames, int rate) {
 	snurra_bass_params sound;
 	sound.tone = m_tone.load(std::memory_order_relaxed);
 	sound.bite = m_bite.load(std::memory_order_relaxed);
 	sound.glide = m_glide.load(std::memory_order_relaxed);
 	sound.sub = m_sub.load(std::memory_order_relaxed);
 	sound.level = m_level.load(std::memory_order_relaxed);
-	/* The deck's beat clock, as last told; torn by a write, read again
-	 * next time. */
-	const uint32_t before = m_clock_version.load(std::memory_order_acquire);
-	const int64_t clock_us = m_clock_us.load(std::memory_order_relaxed);
-	const double clock_beat = m_clock_beat.load(std::memory_order_relaxed);
-	const double per_us = m_clock_rate.load(std::memory_order_relaxed);
-	std::atomic_thread_fence(std::memory_order_acquire);
-	const bool whole = (before & 1u) == 0 && before == m_clock_version.load(std::memory_order_relaxed);
-	if (!on() || per_us <= 0 || rate <= 0 || !whole) {
-		if (m_voice.held() && (!on() || per_us <= 0)) m_voice.note_off();
-		if (!on() || per_us <= 0) m_last_step = INT64_MIN;
-		m_voice.render_add(out, frames, rate, sound);
-		return;
-	}
-	int transpose = ((m_semitones.load(std::memory_order_relaxed) % 12) + 12) % 12;
-	if (transpose > 6) transpose -= 12;
-	const double per_frame = per_us * 4 * 1e6 / rate;   /* sixteenths */
-	double at = (clock_beat + double(present_us - clock_us) * per_us) * 4;
-	int i = 0;
-	while (i < frames) {
-		const int64_t step = int64_t(std::floor(at));
-		if (step != m_last_step) {
-			/* Back, or far on: what was sounding is let go. */
-			if (m_last_step != INT64_MIN && (step < m_last_step || step > m_last_step + 2)) m_voice.note_off();
-			m_last_step = step;
-			const int64_t bar = floor_div(step, 16);
-			snurra_bass_step got;
-			if (step_of(bar, int(step - 16 * bar), got) && got.on) {
-				m_voice.note_on(got.pitch + transpose, got.velocity, got.glide, rate);
-				m_note_end = double(step) + got.steps;
-			}
-		}
-		if (m_voice.held() && at >= m_note_end) m_voice.note_off();
-		double next = std::floor(at) + 1;
-		if (m_voice.held() && m_note_end > at && m_note_end < next) next = m_note_end;
-		const int n = std::clamp(int(std::ceil((next - at) / per_frame)), 1, frames - i);
-		m_voice.render_add(out + 2 * i, n, rate, sound);
-		i += n;
-		at += double(n) * per_frame;
-	}
+	m_voice.render_add(out, frames, rate, sound);
 }

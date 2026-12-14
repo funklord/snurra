@@ -52,6 +52,8 @@
 #include <QFileSystemModel>
 #include <QtTest>
 
+#include <set>
+
 #include <alsa/asoundlib.h>
 
 #include <memory>
@@ -73,6 +75,8 @@
 #include "snurra/controls.h"
 #include "snurra/bass_follower.h"
 #include "snurra/bass_panel.h"
+#include "snurra/drum_follower.h"
+#include "snurra/drum_panel.h"
 #include "snurra/beats.h"
 #include "snurra/midi.h"
 #include "snurra/tile_state.h"
@@ -198,6 +202,7 @@ private slots:
 	void the_bass_followers_panel_and_controller_set_it();
 	void the_bass_follower_hears_the_chords_in_their_stem();
 	void a_players_window_has_the_bass_follower_too();
+	void the_drum_follower_plays_under_a_deck_and_its_panel_sets_it();
 	void a_phase_meter_shows_a_deck_against_the_one_heard();
 	void the_master_shapes_all_that_goes_out();
 	void the_master_section_opens_and_closes();
@@ -10622,6 +10627,154 @@ void embed_test::a_player_deleted_at_once_never_calls_the_bytes_again() {
 int run_embed_tests(int argc, char **argv) {
 	embed_test test;
 	return QTest::qExec(&test, argc, argv);
+}
+
+/*
+ * The drum follower under a deck (project.md sec 3g): a track of off-beat
+ * hats alone, nothing below 150 Hz; the DRUMS button shows its panel,
+ * whose switch turns it on with its knobs' parameters -- following little
+ * of the track, four on the floor -- and its bars have kicks on 0 4 8 12,
+ * heard in the main output as a low end the track does not have; off, it
+ * is gone within a second. A controller's knob learned as drum_density
+ * turns that knob and the follower hears it; the knob is kept. With the
+ * deck view telling the drum follower nothing, it never composes and the
+ * test fails.
+ */
+void embed_test::the_drum_follower_plays_under_a_deck_and_its_panel_sets_it() {
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("drum"));
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("controllers"));
+	auto clean = qScopeGuard([] {
+		QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("drum"));
+		QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("controllers"));
+	});
+	{
+		snurra_bindings bindings;
+		bindings.bind(QStringLiteral("pads/ch1/cc21"), QStringLiteral("drum_density"), snurra_control_kind::absolute);
+		bindings.save();
+	}
+	QTemporaryDir dir, captures;
+	qputenv("SNURRA_OUTPUT", "capture:" + captures.path().toLocal8Bit());
+	auto quiet = qScopeGuard([] { qputenv("SNURRA_OUTPUT", "null"); });
+	const QString path = dir.filePath(QStringLiteral("hats.wav"));
+	{
+		/* A bar of hats on the off beats, made by the follower's own voice. */
+		std::vector<float> bar(size_t(2 * 96000));
+		snurra_drum_voice voice;
+		snurra_drum_params sound;
+		sound.level = 1;
+		for (int s = 0; s < 16; ++s) {
+			if (s % 4 == 2) voice.hit(SNURRA_DRUM_HAT, 1);
+			voice.render_add(bar.data() + 2 * s * 6000, 6000, 48000, sound);
+		}
+		QFile file(path);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav_of(48000 * 32, [&bar](int i) { return int(20000 * bar[size_t(2 * (i % 96000))]); }));
+	}
+	snurra_cache_beats(path, -1, snurra_beat_grid{ 24000, 0, 10, 48000 });
+	snurra_dj dj;
+	dj.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&dj));
+	snurra_media media;
+	media.path = path;
+	QVERIFY(dj.load(0, media));
+	snurra_tile *deck = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChild<snurra_tile *>();
+	QVERIFY(deck);
+	QTRY_VERIFY_WITH_TIMEOUT(deck->deck()->length() > 0 && deck->beats().valid(), 10000);
+	/* Its panel, by the DRUMS button (or the row's "more", where it has
+	 * folded there). */
+	QToolButton *button = dj.findChild<QToolButton *>(QStringLiteral("snurra-drum-toggle"));
+	QVERIFY(button);
+	QWidget *window = dj.findChild<QWidget *>(QStringLiteral("snurra-drum-window"));
+	QVERIFY(window && !window->isVisible());
+	button->toggle();
+	QTRY_VERIFY(window->isVisible());
+	snurra_drum_panel *panel = window->findChild<snurra_drum_panel *>();
+	QVERIFY(panel);
+	for (QLabel *word : panel->findChildren<QLabel *>())
+		QVERIFY2(word->width() >= word->fontMetrics().horizontalAdvance(word->text()), qPrintable(QStringLiteral("%1 %2 wide").arg(word->text()).arg(word->width())));
+	panel->findChild<QDial *>(QStringLiteral("snurra-drum-follow"))->setValue(0);
+	panel->findChild<QDial *>(QStringLiteral("snurra-drum-fill"))->setValue(0);
+	panel->findChild<QDial *>(QStringLiteral("snurra-drum-memory"))->setValue(100);
+	panel->findChild<QToolButton *>(QStringLiteral("snurra-drum-on"))->click();
+	snurra_drum_follower *drums = dj.drum_follower();
+	QVERIFY(drums && drums->on());
+	QCOMPARE(drums->params().follow, 0.0f);
+	deck->set_playing(true);
+	QTRY_VERIFY_WITH_TIMEOUT(drums->bar_now() >= 3, 16000);
+	snurra_drum_bar hits;
+	QVERIFY(drums->hits_of(drums->bar_now(), hits));
+	std::set<int> kicks;
+	for (int s = 0; s < 16; ++s)
+		if (hits[size_t(s)].velocity[SNURRA_DRUM_KICK] > 0) kicks.insert(s);
+	QVERIFY2(kicks == (std::set<int>{ 0, 4, 8, 12 }), qPrintable(QStringLiteral("%1 kicks").arg(kicks.size())));
+	/* The main output so far, its left channel. */
+	auto captured = [&captures] {
+		QFile file(QDir(captures.path()).filePath(QStringLiteral("%1.capture").arg(QCoreApplication::applicationPid())));
+		std::vector<float> left;
+		if (!file.open(QIODevice::ReadOnly)) return left;
+		const QByteArray all = file.readAll();
+		for (qsizetype at = 0; at + 12 <= all.size();) {
+			int32_t frames = 0;
+			std::memcpy(&frames, all.constData() + at + 8, 4);
+			const qsizetype size = 12 + qsizetype(frames) * 8;
+			if (at + size > all.size()) break;
+			const float *samples = reinterpret_cast<const float *>(all.constData() + at + 12);
+			for (int i = 0; i < frames; ++i) left.push_back(samples[2 * i]);
+			at += size;
+		}
+		return left;
+	};
+	auto low_end = [](const std::vector<float> &x, size_t n) {
+		/* The kick's 50 to 150 Hz, at its strongest. */
+		double most = 0;
+		for (double hz : { 50.0, 60.0, 80.0, 100.0 }) {
+			const double c = 2 * std::cos(2 * M_PI * hz / 48000);
+			double s1 = 0, s2 = 0;
+			for (size_t i = x.size() - n; i < x.size(); ++i) {
+				const double v = x[i] + c * s1 - s2;
+				s2 = s1;
+				s1 = v;
+			}
+			most = std::max(most, s1 * s1 + s2 * s2 - c * s1 * s2);
+		}
+		return most;
+	};
+	QTest::qWait(500);
+	const double on_low = low_end(captured(), 48000);
+	QVERIFY2(on_low > 1e4, qPrintable(QString::number(on_low)));
+	/* A controller's knob, three quarters up: the follower hears it. */
+	QVERIFY(dj.take_controllers());
+	snurra_controller *controller = dj.findChild<snurra_controller *>();
+	QVERIFY(controller);
+	snurra_midi_event turn;
+	turn.port = QStringLiteral("pads");
+	turn.kind = snurra_midi_event::cc;
+	turn.number = 21;
+	turn.value = 95;
+	turn.at_us = snurra_clock_us();
+	controller->take(turn);
+	QTRY_COMPARE(drums->params().density, 0.75f);
+	QCOMPARE(QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("drum/density")).toInt(), 75);
+	/* The pads' sound of one's own for the kick is the follower's too, and
+	 * none again with none chosen. */
+	const QString own = dir.filePath(QStringLiteral("own_kick.wav"));
+	{
+		QFile file(own);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav_of(4800, [](int i) { return int(10000 * std::sin(2 * M_PI * 1000 * i / 48000.0)); }));
+	}
+	QCOMPARE(drums->sample(SNURRA_DRUM_KICK), static_cast<const snurra_sample *>(nullptr));
+	snurra_drum_sounds::all().choose(snurra_fx::kick, own);
+	QTRY_VERIFY_WITH_TIMEOUT(drums->sample(SNURRA_DRUM_KICK) != nullptr, 5000);
+	QCOMPARE(drums->sample(SNURRA_DRUM_KICK), snurra_drum_sounds::all().sound(snurra_fx::kick).get());
+	snurra_drum_sounds::all().choose(snurra_fx::kick, QString());
+	QTRY_COMPARE(drums->sample(SNURRA_DRUM_KICK), static_cast<const snurra_sample *>(nullptr));
+	/* Off: the low end gone within a second. */
+	drums->set_on(false);
+	QTest::qWait(1000);
+	const double off_low = low_end(captured(), 12000);
+	QVERIFY2(off_low < on_low / 1000, qPrintable(QStringLiteral("%1 against %2").arg(off_low).arg(on_low)));
+	deck->set_playing(false);
 }
 
 #include "embed_test.moc"

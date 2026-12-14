@@ -1,6 +1,8 @@
 #include "snurra/node.h"
 #include "snurra/bass_follower.h"
 #include "snurra/bass_panel.h"
+#include "snurra/drum_follower.h"
+#include "snurra/drum_panel.h"
 #include "snurra/controls.h"
 #include "snurra/wave_style.h"
 #include "snurra/fx_panel.h"
@@ -1040,13 +1042,34 @@ snurra_bass_follower *snurra_node::bass_follower() {
 	if (m_bass) return m_bass;
 	m_bass = static_cast<snurra_bass_follower *>(m_engine->add_generator(std::make_unique<snurra_bass_follower>()));
 	if (!m_bass) return nullptr;
-	/* Told where the lane heard most is, twenty times a second. */
-	QTimer *tell = new QTimer(this);
-	tell->setInterval(50);
-	connect(tell, &QTimer::timeout, this, [this] { m_bass->follow(snurra_bass_lead(m_tiles)); });
-	tell->start();
-	m_bass->follow(snurra_bass_lead(m_tiles));
+	start_following();
 	return m_bass;
+}
+
+snurra_drum_follower *snurra_node::drum_follower() {
+	if (m_drums) return m_drums;
+	m_drums = static_cast<snurra_drum_follower *>(m_engine->add_generator(std::make_unique<snurra_drum_follower>()));
+	if (!m_drums) return nullptr;
+	snurra_drum_take_pad_sounds(m_drums, this);
+	start_following();
+	return m_drums;
+}
+
+/* The followers told where the lane heard most is, twenty times a
+ * second, once either is asked for. */
+void snurra_node::start_following() {
+	auto tell = [this] {
+		const snurra_follower::lead_t lead = snurra_follower_lead(m_tiles);
+		if (m_bass) m_bass->follow(lead);
+		if (m_drums) m_drums->follow(lead);
+	};
+	if (!m_followers_timer) {
+		m_followers_timer = new QTimer(this);
+		m_followers_timer->setInterval(50);
+		connect(m_followers_timer, &QTimer::timeout, this, tell);
+		m_followers_timer->start();
+	}
+	tell();
 }
 
 bool snurra_node::event(QEvent *event) {
@@ -2346,6 +2369,20 @@ void snurra_node::contextMenuEvent(QContextMenuEvent *event) {
 		}
 		m_bass_window->show();
 		m_bass_window->raise();
+	});
+	/* And drums with it, as on the decks. */
+	QAction *drums = menu.addAction(tr("Drum follower..."));
+	drums->setObjectName(QStringLiteral("snurra-drums"));
+	drums->setToolTip(tr("Drums played with the track heard most, in its tempo, doubling or answering its own"));
+	connect(drums, &QAction::triggered, this, [this] {
+		if (!m_drum_window) {
+			m_drum_window = new QDialog(this, Qt::Tool);
+			m_drum_window->setObjectName(QStringLiteral("snurra-drum-window"));
+			m_drum_window->setWindowTitle(tr("Drum follower"));
+			(new QVBoxLayout(m_drum_window))->addWidget(new snurra_drum_panel([this] { return drum_follower(); }, m_drum_window));
+		}
+		m_drum_window->show();
+		m_drum_window->raise();
 	});
 	/* Who made it (the holder, 2026-11-23: in the right-click menu, as
 	 * XMMS and gmplayer put theirs -- snurra has no menu bar). And how

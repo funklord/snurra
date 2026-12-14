@@ -14,6 +14,7 @@ int run_handover_tests(int argc, char **argv);
 int run_codec_tests(int argc, char **argv);
 int run_deck_tests(int argc, char **argv);
 int run_bass_tests(int argc, char **argv);
+int run_drum_tests(int argc, char **argv);
 int run_embed_tests(int argc, char **argv);
 int run_video_tests(int argc, char **argv);
 int run_beats_tests(int argc, char **argv);
@@ -83,6 +84,7 @@ int main(int argc, char **argv) {
 	 * (test/estate_two_hosts.py): the others would fail its name. */
 	if (qEnvironmentVariable("SNURRA_TEST_CLASS") == QLatin1String("estate")) return run_estate_tests(argc, argv);
 	if (qEnvironmentVariable("SNURRA_TEST_CLASS") == QLatin1String("bass")) return run_bass_tests(argc, argv);
+	if (qEnvironmentVariable("SNURRA_TEST_CLASS") == QLatin1String("drum")) return run_drum_tests(argc, argv);
 	const int handover = run_handover_tests(argc, argv);
 	const int codec = run_codec_tests(argc, argv);
 	const int deck = run_deck_tests(argc, argv);
@@ -92,5 +94,6 @@ int main(int argc, char **argv) {
 	const int subtitles = run_subtitles_tests(argc, argv);
 	const int estate = run_estate_tests(argc, argv);
 	const int bass = run_bass_tests(argc, argv);
-	return handover || codec || deck || embed || video || beats || subtitles || estate || bass ? 1 : 0;
+	const int drum = run_drum_tests(argc, argv);
+	return handover || codec || deck || embed || video || beats || subtitles || estate || bass || drum ? 1 : 0;
 }

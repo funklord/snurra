@@ -3701,8 +3701,85 @@ six beats unanswered) and live in
 beat 0 is a bar's second, nothing pressed, one() 3 and bar 1 on C
 throughout; with what is heard discarded, one() stays 0 and it fails.
 **Not yet:** a deck playing a whole player (its mix has no one file to
-read ahead); heard by the holder -- nothing here has been listened to
-by a person.
+read ahead).
+**Heard by the holder, 2026-12-14:** "working", after the stutter was
+fixed (ALSA's periods, sec 4).
+
+### The drum follower {#drum-follower}
+
+**The holder, 2026-12-14:** "we also want a drum follower", next after
+the bass follower; tried 0.12, "working ... then continue with the
+rest". A drum kit that listens to what the deck heard most plays, beat
+by beat, and plays with it in its tempo (`drum_follower.h`). As the
+bass's, **its parameters say what the drums do, not which hits**:
+
+| parameter | 0 | 1 |
+|---|---|---|
+| follow  | a groove of its own | the track's own drums' pattern, doubled |
+| busy    | a kick and a snare a bar | every sixteenth's hat, a busy kick and snare |
+| broken  | four on the floor | a broken beat, its kicks off the beat |
+| swing   | straight | the off sixteenths a third of one late, a triplet's shuffle |
+| space   | over the track's drums | only where its part is quiet: an answer |
+| ghost   | none | quiet snares on off sixteenths, away from the backbeat |
+| fill    | none | the phrase's last half bar a rising snare roll |
+| memory  | a new pattern each phrase, bars varied | one kept |
+| phrase  | one bar | two or four, a fill ending each |
+
+and the sound: tone (an octave either way), clap (the snare's share of a
+clap), kick, snare and hat levels, and the level. **Hearing:** one beat
+to each part's level on each sixteenth -- the kick below 100 Hz (four
+poles: a snare's body at some 180 Hz stays out), the snare a band about
+2.5 kHz, the hats above 8 kHz (four poles) less three times the snare
+band, since a snare's noise reaches up there too and a hat's hardly the
+snare's (measured on the voice: a snare's high band is 2.4 to 3 times
+its mid, a hat's 5 to 6) -- each the loudest of eight blocks of the
+sixteenth, so a hit counts at its attack. A hat one sixteenth after a
+loud snare is buried in the snare's ringing, twice the hat's level above
+8 kHz, and is not told apart; not needed to play well. From the stem
+named "drums" where the track has stems; the track's drums count as far
+as that stem is up, so turned down they are quiet to `space`.
+**Composing:** each part's weight on each step is what it is expected
+to do (four on the floor or a break, blended by `broken`) against what
+the track's same part does (`follow`), less where the track's part hits
+(`space`), plus a small leaning the pattern keeps (`memory`); the
+busiest steps of each part are taken, as many as `busy` asks. **The
+voice** is the drum pads' own sounds (fx.cpp), at `tone`. Tested in
+`drum_test` (each part heard where it hits and a snare not taken for a
+hat; the track's broken kick followed or four on the floor; hits rising
+with busy; space off the track's kicks; broken's kicks off beats 2 and
+4; ghosts quiet on off sixteenths; a fill ending a phrase; memory
+keeping or moving the hats; the voice's low kick and high hat, rung out)
+and live (`the_follower_plays_with_a_deck_and_swings`: kicks on the
+track's 0 3 6 10, sounded on their sixteenths, the off one a third of a
+sixteenth late with all the swing). With follow ignored, space ignored,
+the snare not taken from the hats, or the swing ignored, its test fails.
+
+**One way of following** (`follower.h`, the same day): the live part
+the bass follower had -- what it follows, the thread reading the file a
+bar ahead from a stem, the bar's first beat by ear, the clock, four bars
+held lock-free in words, and the callback stepping through them -- is
+`snurra_follower`, and each follower is what it hears, how it composes
+and how it sounds. Their panels are `snurra_follower_panel` with a table
+of knobs (WORD/NAME kept, WORD_NAME learned). The decks' row has DRUMS
+beside BASS, a player's right-click "Drum follower...", and a phone's
+two layouts a "drummer" section beside "bass" ("drums" is the pads').
+Tested in `the_drum_follower_plays_under_a_deck_and_its_panel_sets_it`:
+a track of off-beat hats alone; its panel's switch on, kicks composed on
+0 4 8 12 and heard as a low end the track lacks; a controller's knob
+learned as `drum_density` heard by the follower and kept; off, the low
+end gone within a second. With the deck view not telling the drum
+follower, it never composes and fails. The bass follower's tests pass
+unchanged on the shared part (23 of 24 half beats, 8 of 8 from the
+stem).
+**The pads' own sounds** (the same day): where a sound of one's own is
+chosen for a drum pad's kick, snare or hat (drum_sounds.h), the
+follower's part plays it, at the tone, through to its end -- given when
+the follower is made and again whenever the pads' sounds change, kept
+until the follower goes since the callback may be in one. Tested alone
+(1 kHz recorded at 44.1 kHz heard as 1 kHz at 48, 2 kHz an octave up,
+none of the made kick's low end) and in the deck view's test (a kick
+file chosen for the pads is the follower's; chosen none, none).
+**Not yet:** heard by the holder.
 
 ## 4. State
 

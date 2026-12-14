@@ -16,6 +16,7 @@
 
 #include "snurra/beats.h"
 #include "snurra/engine.h"
+#include "snurra/follower.h"
 
 class snurra_source;
 
@@ -182,105 +183,48 @@ private:
 };
 
 /*
- * The live follower: a generator the engine plays (engine.h), following
- * one deck. The deck plays a file, so what it is about to play can be read
- * before it is heard: a thread of its own reads the file a beat or two
- * ahead of the playhead, hears each beat, and composes each bar before it
- * comes; the callback plays the bar's notes on the deck's beat, read from
- * where the deck is heard. Turned off, or the deck stopped, the note
- * sounding is let go.
+ * The live bass follower: a follower (follower.h) whose beats are heard
+ * for their harmony -- from the stem named "other", without drums, bass
+ * or voice, where the track has stems -- and whose bars are a line's
+ * notes, played by the voice. The track's own bass counts for `space` as
+ * far as its "bass" stem is up, so a bass turned down leaves room.
  */
-class snurra_bass_follower : public snurra_generator {
+class snurra_bass_follower : public snurra_follower {
 public:
-	/* What it follows, told a few times a second by the host's thread. */
-	struct lead_t {
-		QString source;          /* the file the deck plays; empty: none */
-		int audio_track = -1;
-		snurra_beat_grid grid;   /* its beats; beat 0 taken as a bar's first */
-		int64_t at_us = 0;       /* `frame` is heard at `at_us` */
-		int64_t frame = 0;       /* in the deck's frames, at `rate` */
-		int rate = 48000;
-		double tempo = 1;
-		bool playing = false;
-		int semitones = 0;       /* how far the deck is heard from the file's key */
-		/* Its stems' file, if it has one: the chords are heard from the
-		 * stem named "other", without drums, bass or voice; and how far
-		 * its "bass" stem is up, so a bass turned down leaves room. */
-		QString stems;
-		float track_bass = 1;
-	};
 	snurra_bass_follower();
 	~snurra_bass_follower() override;
 
-	void follow(const lead_t &lead);
-	void set_on(bool on);
-	bool on() const { return m_on.load(std::memory_order_relaxed); }
 	/* The line's parameters, taken from the next bar not yet begun; the
 	 * sound's at once. */
 	void set_params(const snurra_bass_params &asked);
 	snurra_bass_params params() const;
-	/* The beat heard now taken as a bar's first, where the grid's beat 0
-	 * is not one (a DJ's "set downbeat"); kept until the deck followed
-	 * plays another file. one() is how many beats the bars start after
-	 * the grid's, 0 to 3 -- found by ear when a file is first followed
-	 * (snurra_bass_downbeat), and pressed over that. */
-	void set_one();
-	int one() const { return m_one.load(std::memory_order_relaxed); }
-	/* The bar playing now and its notes, for a view and for a test; -1
-	 * none. */
-	int64_t bar_now() const { return m_bar_now.load(std::memory_order_relaxed); }
+	/* A bar's notes, for a view and for a test; false where it is not
+	 * (yet, or any more) held. */
 	bool notes_of(int64_t bar, snurra_bass_bar &notes) const;
 
-	void render_add(float *out, int frames, int rate, int64_t present_us) override;
+protected:
+	void take_asked() override;
+	void forget() override { m_heard.clear(); }
+	void hear(int64_t index, const float *mix, int64_t frames, const float *stem, int64_t stem_frames, int rate) override;
+	bool heard(int64_t index) const override { return m_heard.count(index) > 0; }
+	void forget_before(int64_t index) override { m_heard.erase(m_heard.begin(), m_heard.lower_bound(index)); }
+	std::array<uint32_t, 16> compose(int64_t bar, const lead_t &lead) override;
+	void begin_step(int64_t step, uint32_t word, int rate, int transpose) override;
+	double act(double at, int rate) override;
+	void let_go() override { m_voice.note_off(); }
+	void sound(float *out, int frames, int rate) override;
 
 private:
-	void work();
-	void publish(int64_t bar, const snurra_bass_bar &notes);
-	bool step_of(int64_t bar, int step, snurra_bass_step &got) const;
-
-	/* The host's side and the worker's. */
-	mutable std::mutex m_lock;
-	std::condition_variable m_wake;
-	bool m_stop = false;
-	lead_t m_lead;
-	snurra_bass_params m_params;
-	uint64_t m_params_version = 0;
-	std::thread m_worker;
-
+	/* The host's side, under lock(), and the worker's copy. */
+	snurra_bass_params m_params, m_asked;
 	/* The worker's own. */
-	std::unique_ptr<snurra_source> m_reader;
-	QString m_reader_of;
-	int m_reader_track = -1, m_reader_rate = 0;
-	std::unique_ptr<snurra_source> m_harmony;   /* the "other" stem, if any */
-	QString m_harmony_of;
 	std::map<int64_t, snurra_bass_beat> m_heard;
-	int m_heard_one = 0;
-	bool m_downbeat_sought = false;   /* for this file */
 	snurra_bass_composer m_composer;
-	int64_t m_composed_to = INT64_MIN;
-	uint64_t m_composed_version = 0;
-
-	/* Shared with the callback, lock-free: four bars of sixteenths, each
-	 * packed in a word (pack()), and the bar each slot holds, -1 while it
-	 * is being written; and the deck's beat clock. */
-	std::array<std::atomic<int64_t>, 4> m_slot_bar{};
-	std::array<std::array<std::atomic<uint32_t>, 16>, 4> m_slot_steps{};
-	std::atomic<uint32_t> m_clock_version{ 0 };
-	std::atomic<int64_t> m_clock_us{ 0 };
-	std::atomic<double> m_clock_beat{ 0 };
-	std::atomic<double> m_clock_rate{ 0 };   /* beats a microsecond; 0 stopped */
-	std::atomic<int> m_semitones{ 0 };
-	std::atomic<int> m_one{ 0 };
-	std::atomic<bool> m_one_pressed{ false };   /* until another file */
-	std::atomic<bool> m_on{ false };
-	std::atomic<int64_t> m_bar_now{ -1 };
 	/* The sound, read by the callback at once. */
 	std::atomic<float> m_tone, m_bite, m_glide, m_sub, m_level;
-
 	/* The callback's own. */
 	snurra_bass_voice m_voice;
-	int64_t m_last_step = INT64_MIN;
-	double m_note_end = 0;   /* in sixteenths */
+	double m_note_end = 0;
 };
 
 #endif

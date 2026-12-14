@@ -51,7 +51,11 @@ SOURCES += \
     $$SNURRA_ROOT/src/deck_waves.cpp \
     $$SNURRA_ROOT/src/wave_style.cpp \
     $$SNURRA_ROOT/src/bass_follower.cpp \
+    $$SNURRA_ROOT/src/drum_follower.cpp \
+    $$SNURRA_ROOT/src/follower.cpp \
     $$SNURRA_ROOT/src/bass_panel.cpp \
+    $$SNURRA_ROOT/src/drum_panel.cpp \
+    $$SNURRA_ROOT/src/follower_panel.cpp \
     $$SNURRA_ROOT/src/fx.cpp \
     $$SNURRA_ROOT/src/drum_sounds.cpp \
     $$SNURRA_ROOT/src/fx_panel.cpp \
@@ -98,7 +102,11 @@ HEADERS += \
     $$SNURRA_ROOT/include/snurra/deck_waves.h \
     $$SNURRA_ROOT/include/snurra/wave_style.h \
     $$SNURRA_ROOT/include/snurra/bass_follower.h \
+    $$SNURRA_ROOT/include/snurra/drum_follower.h \
+    $$SNURRA_ROOT/include/snurra/follower.h \
     $$SNURRA_ROOT/include/snurra/bass_panel.h \
+    $$SNURRA_ROOT/include/snurra/drum_panel.h \
+    $$SNURRA_ROOT/include/snurra/follower_panel.h \
     $$SNURRA_ROOT/include/snurra/fx.h \
     $$SNURRA_ROOT/include/snurra/drum_sounds.h \
     $$SNURRA_ROOT/include/snurra/fx_panel.h \

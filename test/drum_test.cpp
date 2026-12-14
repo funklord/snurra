@@ -1,0 +1,379 @@
+/*
+ * The drum follower's parts (drum_follower.h): what it hears in a beat of
+ * audio, the bars it composes from what it heard and its parameters, and
+ * its voice. The music heard is made by the voice itself, so a track's
+ * kick is the kick the follower would play.
+ */
+#include <QtTest>
+
+#include <cmath>
+#include <set>
+
+#include "snurra/drum_follower.h"
+#include "snurra/fx.h"
+#include "snurra/clock.h"
+#include "test_bytes.h"
+
+namespace {
+constexpr int RATE = 48000;
+constexpr int BEAT = 24000;   /* 120 BPM */
+constexpr int SIXTEENTH = BEAT / 4;
+
+/* A bar of a track's drums: each part's hits on the steps given. */
+struct track_t {
+	std::set<int> kick, snare, hat;
+};
+
+std::vector<float> audio_of(const track_t &track) {
+	std::vector<float> out(size_t(2 * 4 * BEAT));
+	snurra_drum_voice voice;
+	snurra_drum_params sound;
+	sound.level = 1;
+	sound.clap = 0;
+	for (int s = 0; s < 16; ++s) {
+		if (track.kick.count(s)) voice.hit(SNURRA_DRUM_KICK, 1);
+		if (track.snare.count(s)) voice.hit(SNURRA_DRUM_SNARE, 1);
+		if (track.hat.count(s)) voice.hit(SNURRA_DRUM_HAT, 1);
+		voice.render_add(out.data() + 2 * s * SIXTEENTH, SIXTEENTH, RATE, sound);
+	}
+	return out;
+}
+
+void heard_of(const track_t &track, snurra_drum_beat beats[4]) {
+	const std::vector<float> audio = audio_of(track);
+	for (int b = 0; b < 4; ++b) beats[b] = snurra_drum_hear(audio.data() + 2 * b * BEAT, BEAT, RATE);
+}
+
+std::set<int> steps_of(const snurra_drum_bar &bar, snurra_drum_part part, float above = 0) {
+	std::set<int> got;
+	for (int s = 0; s < 16; ++s)
+		if (bar[size_t(s)].velocity[size_t(part)] > above) got.insert(s);
+	return got;
+}
+
+QString said(const std::set<int> &steps) {
+	QStringList words;
+	for (int s : steps) words << QString::number(s);
+	return words.join(QLatin1Char(' '));
+}
+
+/* A plain ask: nothing but what the test names moves the bar. */
+snurra_drum_params plain() {
+	snurra_drum_params asked;
+	asked.follow = 0;
+	asked.density = 3.0f / 7;   /* four kicks */
+	asked.broken = 0;
+	asked.space = 0;
+	asked.ghost = 0;
+	asked.fill = 0;
+	asked.memory = 1;
+	asked.phrase = 1;
+	return asked;
+}
+
+/* The power near `hz` in a stretch of the voice's sound, by Goertzel. */
+double power_at(const std::vector<float> &stereo, double hz) {
+	const double c = 2 * std::cos(2 * M_PI * hz / RATE);
+	double s1 = 0, s2 = 0;
+	for (size_t i = 0; i < stereo.size() / 2; ++i) {
+		const double s = stereo[2 * i] + c * s1 - s2;
+		s2 = s1;
+		s1 = s;
+	}
+	return s1 * s1 + s2 * s2 - c * s1 * s2;
+}
+}
+
+class drum_test : public QObject {
+	Q_OBJECT
+
+private slots:
+	void it_hears_where_each_part_hits();
+	void follow_takes_the_tracks_own_pattern();
+	void density_is_the_hits_in_a_bar();
+	void space_answers_where_the_tracks_drums_are_quiet();
+	void broken_moves_the_kicks_off_the_beat();
+	void ghost_notes_are_quiet_snares_between();
+	void a_fill_ends_the_phrase();
+	void memory_keeps_a_pattern_or_renews_it();
+	void the_voice_makes_each_part_and_lets_it_ring_out();
+	void the_follower_plays_with_a_deck_and_swings();
+	void a_sound_of_ones_own_is_played_at_the_tone();
+};
+
+/* A kick on the first beat's first sixteenth, a hat on its third, and a
+ * snare on the second beat's second: each band loudest where its part
+ * hit, and the snare, whose noise reaches above 8 kHz too, not taken
+ * for a hat. (A hat a sixteenth after this snare is buried in its
+ * ringing, twice the hat's level up there: not asked.) */
+void drum_test::it_hears_where_each_part_hits() {
+	track_t track;
+	track.kick = { 0 };
+	track.hat = { 2 };
+	track.snare = { 5 };
+	snurra_drum_beat beats[4];
+	heard_of(track, beats);
+	QVERIFY(beats[0].heard && beats[1].heard);
+	QVERIFY(!beats[3].heard);
+	auto loudest = [](const std::array<float, 4> &band) { return int(std::max_element(band.begin(), band.end()) - band.begin()); };
+	QCOMPARE(loudest(beats[0].band[SNURRA_DRUM_KICK]), 0);
+	QCOMPARE(loudest(beats[0].band[SNURRA_DRUM_HAT]), 2);
+	QCOMPARE(loudest(beats[1].band[SNURRA_DRUM_SNARE]), 1);
+	QVERIFY2(beats[1].band[SNURRA_DRUM_HAT][1] < beats[0].band[SNURRA_DRUM_HAT][2] / 4,
+	         qPrintable(QStringLiteral("%1 %2").arg(beats[1].band[SNURRA_DRUM_HAT][1]).arg(beats[0].band[SNURRA_DRUM_HAT][2])));
+	QVERIFY(beats[1].band[SNURRA_DRUM_KICK][1] < beats[0].band[SNURRA_DRUM_KICK][0] / 4);
+}
+
+/* A track's broken kick, 0 3 6 10: followed, the follower's four kicks
+ * are those; not followed, four on the floor. */
+void drum_test::follow_takes_the_tracks_own_pattern() {
+	track_t track;
+	track.kick = { 0, 3, 6, 10 };
+	track.hat = { 2, 6, 10, 14 };
+	snurra_drum_beat beats[4];
+	heard_of(track, beats);
+	snurra_drum_params asked = plain();
+	asked.follow = 1;
+	snurra_drum_composer composer;
+	const std::set<int> followed = steps_of(composer.compose(beats, asked), SNURRA_DRUM_KICK);
+	QVERIFY2(followed == (std::set<int>{ 0, 3, 6, 10 }), qPrintable(said(followed)));
+	asked.follow = 0;
+	const std::set<int> own = steps_of(composer.compose(beats, asked), SNURRA_DRUM_KICK);
+	QVERIFY2(own == (std::set<int>{ 0, 4, 8, 12 }), qPrintable(said(own)));
+}
+
+/* Over silence, more hits as density rises, from a kick and a snare. */
+void drum_test::density_is_the_hits_in_a_bar() {
+	snurra_drum_beat beats[4];
+	heard_of(track_t(), beats);
+	snurra_drum_params asked = plain();
+	int before = -1;
+	for (float density : { 0.0f, 0.3f, 0.6f, 1.0f }) {
+		asked.density = density;
+		snurra_drum_composer composer;
+		const snurra_drum_bar bar = composer.compose(beats, asked);
+		int hits = 0;
+		for (int part = 0; part < SNURRA_DRUM_PARTS; ++part) hits += int(steps_of(bar, snurra_drum_part(part)).size());
+		if (density == 0.0f) {
+			QCOMPARE(steps_of(bar, SNURRA_DRUM_KICK).size(), size_t(1));
+			QCOMPARE(steps_of(bar, SNURRA_DRUM_SNARE).size(), size_t(1));
+			QCOMPARE(steps_of(bar, SNURRA_DRUM_HAT).size(), size_t(0));
+		}
+		QVERIFY2(hits > before, qPrintable(QStringLiteral("%1 hits at %2").arg(hits).arg(density)));
+		before = hits;
+	}
+	QCOMPARE(before, 8 + 4 + 16);
+}
+
+/* A track with four on the floor: with no space the follower's kicks are
+ * on its kicks; with all of it, on none of them. */
+void drum_test::space_answers_where_the_tracks_drums_are_quiet() {
+	track_t track;
+	track.kick = { 0, 4, 8, 12 };
+	snurra_drum_beat beats[4];
+	heard_of(track, beats);
+	snurra_drum_params asked = plain();
+	snurra_drum_composer composer;
+	QCOMPARE(steps_of(composer.compose(beats, asked), SNURRA_DRUM_KICK), (std::set<int>{ 0, 4, 8, 12 }));
+	asked.space = 1;
+	const std::set<int> answer = steps_of(composer.compose(beats, asked), SNURRA_DRUM_KICK);
+	for (int s : { 0, 4, 8, 12 }) QVERIFY2(!answer.count(s), qPrintable(said(answer)));
+}
+
+/* Broken, over silence: the kicks leave beats two and four for the
+ * off-beat steps of a break. */
+void drum_test::broken_moves_the_kicks_off_the_beat() {
+	snurra_drum_beat beats[4];
+	heard_of(track_t(), beats);
+	snurra_drum_params asked = plain();
+	asked.broken = 1;
+	snurra_drum_composer composer;
+	const std::set<int> kicks = steps_of(composer.compose(beats, asked), SNURRA_DRUM_KICK);
+	QVERIFY2(kicks.count(0) && kicks.count(10) && kicks.count(7), qPrintable(said(kicks)));
+	QVERIFY2(!kicks.count(4) && !kicks.count(12), qPrintable(said(kicks)));
+}
+
+/* Ghosts, over 20 patterns: quiet snares on off sixteenths, none beside a
+ * backbeat's; with no ghost, none at all. */
+void drum_test::ghost_notes_are_quiet_snares_between() {
+	snurra_drum_beat beats[4];
+	heard_of(track_t(), beats);
+	snurra_drum_params asked = plain();
+	int ghosts = 0;
+	for (uint32_t seed = 1; seed <= 20; ++seed) {
+		snurra_drum_composer composer(seed);
+		asked.ghost = 1;
+		const snurra_drum_bar bar = composer.compose(beats, asked);
+		for (int s = 0; s < 16; ++s) {
+			const float v = bar[size_t(s)].velocity[SNURRA_DRUM_SNARE];
+			if (v > 0 && v < 0.5f) {
+				++ghosts;
+				QVERIFY2(s % 2 == 1 && s != 3 && s != 5 && s != 11 && s != 13, qPrintable(QString::number(s)));
+			}
+		}
+		asked.ghost = 0;
+		snurra_drum_composer none(seed);
+		QCOMPARE(steps_of(none.compose(beats, asked), SNURRA_DRUM_SNARE), (std::set<int>{ 4, 12 }));
+	}
+	QVERIFY2(ghosts >= 20, qPrintable(QString::number(ghosts)));
+}
+
+/* A phrase of two bars and all the fill: the second bar's second half is
+ * snares, rising, a kick where they start; the first bar has none. */
+void drum_test::a_fill_ends_the_phrase() {
+	snurra_drum_beat beats[4];
+	heard_of(track_t(), beats);
+	snurra_drum_params asked = plain();
+	asked.phrase = 2;
+	asked.fill = 1;
+	snurra_drum_composer composer;
+	const snurra_drum_bar first = composer.compose(beats, asked, 0);
+	const snurra_drum_bar last = composer.compose(beats, asked, 1);
+	QCOMPARE(steps_of(first, SNURRA_DRUM_SNARE), (std::set<int>{ 4, 12 }));
+	for (int s = 8; s < 16; ++s) QVERIFY2(last[size_t(s)].velocity[SNURRA_DRUM_SNARE] > 0, qPrintable(QString::number(s)));
+	QVERIFY(last[15].velocity[SNURRA_DRUM_SNARE] > last[8].velocity[SNURRA_DRUM_SNARE]);
+	QVERIFY(last[8].velocity[SNURRA_DRUM_KICK] > 0);
+}
+
+/* Eight bars over the same music: kept, all alike; with no memory, the
+ * hats -- where steps weigh alike -- move between them. */
+void drum_test::memory_keeps_a_pattern_or_renews_it() {
+	snurra_drum_beat beats[4];
+	heard_of(track_t(), beats);
+	snurra_drum_params asked = plain();
+	asked.density = 5.0f / 16;   /* five hats: four off-beats and one of four */
+	for (float memory : { 1.0f, 0.0f }) {
+		asked.memory = memory;
+		snurra_drum_composer composer;
+		std::set<std::set<int>> hats;
+		for (int64_t bar = 0; bar < 8; ++bar) hats.insert(steps_of(composer.compose(beats, asked, bar), SNURRA_DRUM_HAT));
+		if (memory > 0) QCOMPARE(hats.size(), size_t(1));
+		else QVERIFY2(hats.size() > 2, qPrintable(QString::number(hats.size())));
+	}
+}
+
+/* The kick is low, the hat high, and each rings out within half a second. */
+void drum_test::the_voice_makes_each_part_and_lets_it_ring_out() {
+	snurra_drum_params sound;
+	sound.level = 1;
+	for (snurra_drum_part part : { SNURRA_DRUM_KICK, SNURRA_DRUM_HAT }) {
+		snurra_drum_voice voice;
+		voice.hit(part, 1);
+		std::vector<float> out(size_t(2 * RATE / 10));
+		voice.render_add(out.data(), RATE / 10, RATE, sound);
+		const double low = power_at(out, 60), high = power_at(out, 10000);
+		if (part == SNURRA_DRUM_KICK) QVERIFY2(low > 100 * high, qPrintable(QStringLiteral("%1 %2").arg(low).arg(high)));
+		else QVERIFY2(high > 100 * low, qPrintable(QStringLiteral("%1 %2").arg(low).arg(high)));
+		QVERIFY(voice.sounding());
+		std::vector<float> rest(size_t(2 * RATE / 2));
+		voice.render_add(rest.data(), RATE / 2, RATE, sound);
+		QVERIFY(!voice.sounding());
+	}
+	snurra_drum_voice quiet;
+	sound.level = 0;
+	quiet.hit(SNURRA_DRUM_SNARE, 1);
+	std::vector<float> out(size_t(2 * 1000));
+	quiet.render_add(out.data(), 1000, RATE, sound);
+	QVERIFY(std::all_of(out.begin(), out.end(), [](float v) { return v == 0; }));
+}
+
+/*
+ * Live: a deck playing a broken kick, 0 3 6 10 each bar, at 120 BPM. The
+ * follower, following it, composes its kicks there, and its callback,
+ * asked for bar 2 a sixteenth at a time, sounds each at its sixteenth's
+ * start -- and with all the swing, the off one (3) a third of a sixteenth
+ * late. With the swing ignored, it is on time and the test fails.
+ */
+void drum_test::the_follower_plays_with_a_deck_and_swings() {
+	QTemporaryDir dir;
+	const QString path = dir.filePath(QStringLiteral("broken.wav"));
+	track_t track;
+	track.kick = { 0, 3, 6, 10 };
+	const std::vector<float> bar_audio = audio_of(track);
+	{
+		QFile file(path);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav_of(RATE * 40, [&bar_audio](int i) { return int(20000 * bar_audio[size_t(2 * (i % (4 * BEAT)))]); }));
+	}
+	for (float swing : { 0.0f, 1.0f }) {
+		snurra_drum_follower follower;
+		snurra_drum_params asked = plain();
+		asked.follow = 1;
+		asked.swing = swing;
+		asked.snare = 0;
+		asked.hat = 0;
+		asked.level = 1;
+		asked.kick = 1;
+		follower.set_params(asked);
+		snurra_follower::lead_t lead;
+		lead.source = path;
+		lead.grid = snurra_beat_grid{ double(BEAT), 0, 10, RATE };
+		lead.at_us = snurra_clock_us();
+		lead.frame = 0;
+		lead.rate = RATE;
+		lead.tempo = 1;
+		lead.playing = true;
+		follower.follow(lead);
+		follower.set_on(true);
+		snurra_drum_bar hits;
+		QTRY_VERIFY_WITH_TIMEOUT(follower.hits_of(1, hits), 5000);
+		QVERIFY2(steps_of(hits, SNURRA_DRUM_KICK) == (std::set<int>{ 0, 3, 6, 10 }), qPrintable(said(steps_of(hits, SNURRA_DRUM_KICK))));
+		/* Bar 2 as the callback would ask for it, before it is due. */
+		QTRY_VERIFY_WITH_TIMEOUT(follower.hits_of(2, hits), 5000);
+		std::vector<float> out(size_t(2 * 16 * SIXTEENTH));
+		for (int s = 0; s < 16; ++s)
+			follower.render_add(out.data() + 2 * s * SIXTEENTH, SIXTEENTH, RATE, lead.at_us + int64_t((8 + s / 4.0) * 500000));
+		/* Where each sixteenth's kick starts: its first frame past twice
+		 * what the kick before was still ringing at. */
+		std::set<int> sounded;
+		for (int s = 0; s < 16; ++s) {
+			float ringing = 0;
+			for (int i = std::max(0, s * SIXTEENTH - 400); i < s * SIXTEENTH; ++i) ringing = std::max(ringing, std::abs(out[size_t(2 * i)]));
+			int first = -1;
+			for (int i = 0; i < SIXTEENTH && first < 0; ++i)
+				if (std::abs(out[size_t(2 * (s * SIXTEENTH + i))]) > 2 * ringing + 0.05f) first = i;
+			if (first < 0) continue;
+			sounded.insert(s);
+			const int late = s % 2 && swing > 0 ? SIXTEENTH / 3 : 0;
+			QVERIFY2(std::abs(first - late) < 200, qPrintable(QStringLiteral("step %1 at %2, %3 asked").arg(s).arg(first).arg(late)));
+		}
+		QVERIFY2(sounded == (std::set<int>{ 0, 3, 6, 10 }), qPrintable(said(sounded)));
+	}
+}
+
+/*
+ * A sound of one's own for the kick, as a pad's: a tenth of a second of
+ * 1 kHz recorded at 44.1 kHz, played at 48 kHz, is 1 kHz and not the
+ * made kick's low end; at the tone an octave up, 2 kHz; done at its end.
+ */
+void drum_test::a_sound_of_ones_own_is_played_at_the_tone() {
+	auto own = std::make_shared<snurra_sample>();
+	own->rate = 44100;
+	for (int i = 0; i < 4410; ++i) {
+		const float v = float(0.5 * std::sin(2 * M_PI * 1000 * i / 44100.0));
+		own->frames.push_back(v);
+		own->frames.push_back(v);
+	}
+	for (float tone : { 1.0f, 2.0f }) {
+		snurra_drum_voice voice;
+		snurra_drum_params sound;
+		sound.level = 1;
+		sound.kick = 1;
+		sound.tone = tone;
+		voice.hit(SNURRA_DRUM_KICK, 1, own.get());
+		std::vector<float> out(size_t(2 * RATE / 20));
+		voice.render_add(out.data(), RATE / 20, RATE, sound);
+		const double at = power_at(out, 1000 * tone), other = power_at(out, 1000 * (tone == 1 ? 2 : 1)), low = power_at(out, 60);
+		QVERIFY2(at > 100 * other && at > 100 * low, qPrintable(QStringLiteral("%1 %2 %3").arg(at).arg(other).arg(low)));
+		std::vector<float> rest(size_t(2 * RATE / 5));
+		voice.render_add(rest.data(), RATE / 5, RATE, sound);
+		QVERIFY(!voice.sounding());
+	}
+}
+
+int run_drum_tests(int argc, char **argv) {
+	drum_test test;
+	return QTest::qExec(&test, argc, argv);
+}
+
+#include "drum_test.moc"
