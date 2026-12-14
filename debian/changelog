@@ -1,3 +1,22 @@
+snurra (0.14) unstable; urgency=medium
+
+  * Names shown without a download's leading date stamp and with spaces
+    for underscores, the same in a window's bar, a tile, a deck and the
+    library; each part a choice of its own under "Names shown", the
+    YouTube ID kept.
+  * "stems" by a deck's name and on a player window's bar: a track's
+    stems made by Demucs, or opened where kept, without a right-click.
+  * The bass and drum followers start their bars on the same beat, found
+    once for both or pressed on either.
+  * The channel's filter drawn into a tile's EQ line while it is turned,
+    "LP 770" or "HP 1.2k" where it cuts.
+  * A player's master pads, opened and closed, give the window's room
+    back.
+  * Parts a build can leave out, each a CONFIG_ choice (Kconfig): the
+    followers, the decks view, the effects and the stems.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Mon, 14 Dec 2026 17:24:52 +0100
+
 snurra (0.13) unstable; urgency=medium
 
   * A drum follower on the decks and in a player's window: drums played
