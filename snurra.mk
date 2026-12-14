@@ -43,9 +43,10 @@ SNURRA_MOC_HDRS := $(shell grep -l '\bQ_OBJECT\b' $(SNURRA_HDRS) /dev/null)
 # leaves its files out of the lists above; one in is -DCONFIG_SNURRA_X=1.
 # Each part's files are named here as in snurra.pri: a part added to
 # Kconfig is added to both.
-SNURRA_PARTS := FOLLOWERS DJ
+SNURRA_PARTS := FOLLOWERS DJ FX
 SNURRA_PART_FILES_FOLLOWERS := bass_follower drum_follower follower bass_panel drum_panel follower_panel
 SNURRA_PART_FILES_DJ        := dj deck_head layout touch_pad
+SNURRA_PART_FILES_FX        := fx drum_sounds fx_panel
 ifneq ($(SNURRA_CONFIG),)
 ifeq ($(wildcard $(SNURRA_CONFIG)),)
 $(error snurra: no configuration at $(SNURRA_CONFIG))
@@ -57,6 +58,12 @@ endif
 SNURRA_OFF := $(shell sed -n -e 's/^CONFIG_SNURRA_\([A-Z0-9_]*\)=n$$/\1/p' -e 's/^\# CONFIG_SNURRA_\([A-Z0-9_]*\) is not set$$/\1/p' $(SNURRA_CONFIG))
 endif
 SNURRA_IN       := $(filter-out $(SNURRA_OFF),$(SNURRA_PARTS))
+# What a part needs (Kconfig's `depends on`): refused without it.
+ifneq ($(filter DJ,$(SNURRA_IN)),)
+ifeq ($(filter FX,$(SNURRA_IN)),)
+$(error snurra: CONFIG_SNURRA_DJ needs CONFIG_SNURRA_FX (Kconfig))
+endif
+endif
 SNURRA_DEFINES  += $(foreach p,$(SNURRA_IN),-DCONFIG_SNURRA_$(p)=1)
 SNURRA_LEFT_OUT := $(foreach p,$(SNURRA_OFF),$(SNURRA_PART_FILES_$(p)))
 SNURRA_SRCS     := $(filter-out $(SNURRA_LEFT_OUT:%=$(SNURRA_DIR)/src/%.cpp),$(SNURRA_SRCS))

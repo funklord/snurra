@@ -525,8 +525,9 @@ $(MK_BUILD_DIR)/snurra: $(SNURRA_SRCS) src/main.cpp app/estate.cpp app/estate.h 
 check-mk: $(MK_BUILD_DIR)/snurra tests-build fuzznetd
 	SNURRA_BIN=$(abspath $(MK_BUILD_DIR)/snurra) SNURRA_FUZZNETD=$(FUZZNETD) timeout -k 10 $(TEST_TIMEOUT) ./$(TEST_BIN)
 
-# Each part of Kconfig turned off in turn, alone: the player and the tests
-# built without it -- so every gate is known to compile and link -- and
+# Each part of Kconfig turned off in turn, with what `depends on` it and
+# nothing else: the player and the tests built without it -- so every gate
+# is known to compile and link -- and
 # the suite run, its part's tests skipped. In build-without-<part>/ and
 # build-without-<part>-test/, the configuration beside them, written only
 # when its text changes. Bounded as `make test` is, per part. One part
@@ -536,9 +537,10 @@ check-parts: fuzznetd
 	@[ -n "$(PARTS)" ] || { echo "check-parts: no parts in Kconfig" >&2; exit 1; }
 	@for part in $(PARTS); do \
 	  dir=build-without-$$(echo $$part | tr A-Z_ a-z-); \
-	  line="# CONFIG_SNURRA_$$part is not set"; \
-	  [ "$$(cat $$dir.config 2>/dev/null)" = "$$line" ] || echo "$$line" > $$dir.config; \
-	  echo "== without $$part"; \
+	  off="$$part $$(awk -v p=SNURRA_$$part '/^config /{c=$$2} /^[ \t]*depends on/{for(i=3;i<=NF;i++) if($$i==p) print substr(c,8)}' Kconfig)"; \
+	  text=$$(for one in $$off; do echo "# CONFIG_SNURRA_$$one is not set"; done); \
+	  [ "$$(cat $$dir.config 2>/dev/null)" = "$$text" ] || echo "$$text" > $$dir.config; \
+	  echo "== without" $$off; \
 	  $(MAKE) BUILD_DIR=$$dir SNURRA_CONFIG=$$dir.config tests-build $$dir/snurra || exit 1; \
 	  SNURRA_BIN=$(CURDIR)/$$dir/snurra SNURRA_FUZZNETD=$(FUZZNETD) timeout -k 10 $(TEST_TIMEOUT) ./$$dir-test/snurra-tests || exit 1; \
 	done

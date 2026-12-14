@@ -1342,6 +1342,7 @@ void deck_test::a_waveforms_bands_hear_low_mid_and_high() {
  * by exactly.
  */
 void deck_test::the_effects_do_what_they_say() {
+#ifdef CONFIG_SNURRA_FX
 	constexpr int R = 48000;
 	constexpr double BEAT = 24000;
 	/* `frames` of `in` through `fx`, its grid's phase counted from 0 at
@@ -1616,6 +1617,9 @@ void deck_test::the_effects_do_what_they_say() {
 		QVERIFY(!fx.active());
 		QCOMPARE(snurra_fx::kind_named(snurra_fx::word(snurra_fx::kind_t(k))), snurra_fx::kind_t(k));
 	}
+#else
+	QSKIP("built without effects (CONFIG_SNURRA_FX)");
+#endif
 }
 
 /*
@@ -1624,6 +1628,7 @@ void deck_test::the_effects_do_what_they_say() {
  * echo a quarter second on still heard -- where without it, silence.
  */
 void deck_test::a_decks_echo_rings_on_after_it_stops() {
+#ifdef CONFIG_SNURRA_FX
 	const QByteArray wav = wav_of(RATE * 2, [](int i) { return i < RATE / 10 ? int(12000 * std::sin(2 * M_PI * 1000.0 * i / RATE)) : 0; });
 	/* Without the echo and with it, the deck stopped; then both with a
 	 * hand put on the record and held still, as a scratch begins. */
@@ -1668,6 +1673,9 @@ void deck_test::a_decks_echo_rings_on_after_it_stops() {
 		QVERIFY2(heard[way] < 1e-4f, qPrintable(QStringLiteral("way %1 without: %2").arg(way).arg(heard[way])));
 		QVERIFY2(heard[way + 1] > 0.1f, qPrintable(QStringLiteral("way %1 with the echo: %2").arg(way).arg(heard[way + 1])));
 	}
+#else
+	QSKIP("built without effects (CONFIG_SNURRA_FX)");
+#endif
 }
 
 /*
@@ -1676,6 +1684,7 @@ void deck_test::a_decks_echo_rings_on_after_it_stops() {
  * style features"), each by what it does to a signal made for it.
  */
 void deck_test::the_units_and_the_scenes_do_what_they_say() {
+#ifdef CONFIG_SNURRA_FX
 	constexpr int R = 48000;
 	constexpr double BEAT = 24000;
 	auto run = [](snurra_fx &fx, std::vector<float> in, const std::function<void(int frame)> &at = {}) {
@@ -1862,6 +1871,9 @@ void deck_test::the_units_and_the_scenes_do_what_they_say() {
 		}
 		for (float v : out) QVERIFY2(std::abs(v) < 4, qPrintable(word));
 	}
+#else
+	QSKIP("built without effects (CONFIG_SNURRA_FX)");
+#endif
 }
 
 /*
@@ -1871,6 +1883,7 @@ void deck_test::the_units_and_the_scenes_do_what_they_say() {
  * by sample for sample.
  */
 void deck_test::an_effect_works_on_the_part_of_the_sound_it_is_asked_for() {
+#ifdef CONFIG_SNURRA_FX
 	constexpr int R = 48000;
 	constexpr double BEAT = 24000;
 	std::vector<float> in(size_t(2 * 3 * R));
@@ -1924,6 +1937,9 @@ void deck_test::an_effect_works_on_the_part_of_the_sound_it_is_asked_for() {
 	/* A setting a render takes too. */
 	QCOMPARE(fx.settings().shares[0], 0.0f);
 	QCOMPARE(fx.settings().shares[2], 1.0f);
+#else
+	QSKIP("built without effects (CONFIG_SNURRA_FX)");
+#endif
 }
 
 /*
@@ -1932,6 +1948,7 @@ void deck_test::an_effect_works_on_the_part_of_the_sound_it_is_asked_for() {
  * had been played meanwhile.
  */
 void deck_test::a_held_roll_is_slid_to_another_length() {
+#ifdef CONFIG_SNURRA_FX
 	constexpr int R = 48000, BEAT = 24000, PIECE = 240;
 	snurra_fx fx(R);
 	fx.set_kind(snurra_fx::roll);
@@ -1967,6 +1984,9 @@ void deck_test::a_held_roll_is_slid_to_another_length() {
 	QVERIFY(goes_round(run(BEAT), BEAT, BEAT / 8));
 	fx.set_beats(0.5f);
 	QVERIFY(goes_round(run(BEAT * 2), BEAT, BEAT / 2));
+#else
+	QSKIP("built without effects (CONFIG_SNURRA_FX)");
+#endif
 }
 
 /* A standing filter at its middle, some 632 Hz: far under it, at it and
@@ -2098,6 +2118,7 @@ void deck_test::a_stem_turned_off_leaves_the_track_without_it() {
  * sent part beside the whole.
  */
 void deck_test::a_stem_sent_to_the_effects_goes_through_them_alone() {
+#ifdef CONFIG_SNURRA_FX
 	if (!m_ffmpeg) QSKIP("no ffmpeg");
 	const QString path = m_dir.filePath(QStringLiteral("sent.stem.mka"));
 	const QString a = QStringLiteral("0.3*sin(2*PI*440*t)"), b = QStringLiteral("0.3*sin(2*PI*1000*t)");
@@ -2171,9 +2192,13 @@ void deck_test::a_stem_sent_to_the_effects_goes_through_them_alone() {
 		filter.set_on(false);
 		QCOMPARE(heard(), QStringLiteral("440 1k"));
 	}
+#else
+	QSKIP("built without effects (CONFIG_SNURRA_FX)");
+#endif
 }
 
 void deck_test::a_filter_stands_where_its_knob_says() {
+#ifdef CONFIG_SNURRA_FX
 	constexpr int R = 48000, PIECE = 480;
 	auto heard = [](snurra_fx::kind_t kind, double hz, float peak) {
 		snurra_fx fx(R);
@@ -2199,9 +2224,13 @@ void deck_test::a_filter_stands_where_its_knob_says() {
 	QVERIFY(std::abs(heard(snurra_fx::band_pass, middle, 0.5f) - 1) < 0.05);
 	const double soft = heard(snurra_fx::low_pass, middle, 0), sharp = heard(snurra_fx::low_pass, middle, 1);
 	QVERIFY2(soft < 0.7 && sharp > 4 && sharp < 6, qPrintable(QStringLiteral("%1 %2").arg(soft).arg(sharp)));
+#else
+	QSKIP("built without effects (CONFIG_SNURRA_FX)");
+#endif
 }
 
 void deck_test::a_scenes_last_knob_is_its_noise_and_its_room() {
+#ifdef CONFIG_SNURRA_FX
 	constexpr int R = 48000, PIECE = 480;
 	auto loud = [](snurra_fx::kind_t kind, float extra) {
 		snurra_fx fx(R);
@@ -2227,6 +2256,9 @@ void deck_test::a_scenes_last_knob_is_its_noise_and_its_room() {
 		QVERIFY(snurra_fx::has_extra(kind));
 	}
 	QVERIFY(!snurra_fx::has_extra(snurra_fx::echo));
+#else
+	QSKIP("built without effects (CONFIG_SNURRA_FX)");
+#endif
 }
 
 /*
@@ -2236,6 +2268,7 @@ void deck_test::a_scenes_last_knob_is_its_noise_and_its_room() {
  * taken back, the pad's made sound again.
  */
 void deck_test::a_drum_pad_plays_a_sound_of_ones_own() {
+#ifdef CONFIG_SNURRA_FX
 	constexpr int RATE = 48000, PIECE = 480;
 	auto sample = std::make_shared<snurra_sample>();
 	sample->rate = RATE;
@@ -2301,6 +2334,9 @@ void deck_test::a_drum_pad_plays_a_sound_of_ones_own() {
 		fresh.hit(snurra_fx::kick);
 		QVERIFY(run(fx, RATE / 2) == run(fresh, RATE / 2));
 	}
+#else
+	QSKIP("built without effects (CONFIG_SNURRA_FX)");
+#endif
 }
 
 /*
@@ -2311,6 +2347,7 @@ void deck_test::a_drum_pad_plays_a_sound_of_ones_own() {
  * the loop off, it is empty.
  */
 void deck_test::drums_repeat_while_held_and_go_round_in_a_loop() {
+#ifdef CONFIG_SNURRA_FX
 	constexpr int R = 48000;
 	constexpr double BEAT = 24000;
 	/* A run of `beats` from where the last left off; the frames where a
@@ -2384,6 +2421,9 @@ void deck_test::drums_repeat_while_held_and_go_round_in_a_loop() {
 	QVERIFY(m.struck(17) < 1e-4f);
 	QCOMPARE(m.fx.steps(snurra_fx::hat), 0u);
 	QVERIFY(!m.fx.active());
+#else
+	QSKIP("built without effects (CONFIG_SNURRA_FX)");
+#endif
 }
 
 void deck_test::a_waveform_closed_while_reading_stops_at_once() {

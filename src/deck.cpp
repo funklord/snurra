@@ -790,6 +790,7 @@ void snurra_deck::render_held(float *out, int frames, int64_t present_us) {
 	m_published_sequence.fetch_add(1, std::memory_order_release);
 }
 
+#ifdef CONFIG_SNURRA_FX
 snurra_fx &snurra_deck::fx(int unit) {
 	unit = std::clamp(unit, 0, FX_UNITS - 1);
 	if (!m_fx_owned[unit]) {
@@ -804,22 +805,29 @@ snurra_fx &snurra_deck::fx(int unit) {
 	}
 	return *m_fx_owned[unit];
 }
+#endif
 
 bool snurra_deck::ring_out() {
 	set_playing(false);
 	bool rings = false;
+#ifdef CONFIG_SNURRA_FX
 	for (const std::unique_ptr<snurra_fx> &unit : m_fx_owned) {
 		if (!unit) continue;
 		rings = rings || (unit->active() && snurra_fx::trails(unit->kind()));
 		unit->set_on(false);
 		unit->set_loop(false);
 	}
+#endif
 	return rings;
 }
 
 snurra_fx_settings snurra_deck::effect() const {
+#ifdef CONFIG_SNURRA_FX
 	const snurra_fx *chosen = m_fx[0].load(std::memory_order_acquire);
 	return chosen ? chosen->settings() : snurra_fx_settings{};
+#else
+	return snurra_fx_settings{};
+#endif
 }
 
 /*
@@ -835,6 +843,10 @@ void snurra_deck::render_add(float *out, int frames, int64_t present_us) {
 	/* A sample asked, whatever the deck is doing: paused or under a hand,
 	 * its history is still there. */
 	if (m_sample_state.load(std::memory_order_acquire) == 1) make_sample();
+#ifndef CONFIG_SNURRA_FX
+	/* Built without effects (Kconfig): the deck alone. */
+	render_dry(out, frames, present_us);
+#else
 	snurra_fx *units[FX_UNITS];
 	bool any = false;
 	for (int u = 0; u < FX_UNITS; ++u) {
@@ -877,6 +889,7 @@ void snurra_deck::render_add(float *out, int frames, int64_t present_us) {
 			if (units[u]) units[u]->process(made, frames, beat, phase);
 	}
 	for (int i = 0; i < 2 * frames; ++i) out[i] += made[i];
+#endif
 }
 
 void snurra_deck::render_dry(float *out, int frames, int64_t present_us, float *sent) {

@@ -28,9 +28,22 @@ config SNURRA_FOLLOWERS
 config SNURRA_DJ
 	bool "The decks view: decks, a mixer, a browser, layouts, controllers"
 	default y
+	depends on SNURRA_FX
 	help
 	  snurra_dj (embed.h 3 and on): the DJ player's decks and their heads,
 	  the mixer between them, the browser under them, the built-in and
 	  designer layouts and the touch pad; `snurra --dj`. Off, a host has
 	  snurra_player alone (BeerSSH's and fuzzypickles' use) and none of
 	  dj, deck_head, layout or touch_pad is compiled.
+
+config SNURRA_FX
+	bool "Effects: the decks' and the master's beat effects and pads"
+	default y
+	help
+	  The effect units on each deck and over the master (fx.h), their
+	  panel with its pads and drum pads, the sounds chosen for the pads,
+	  the filter knob's other colours (space, dub echo, noise, crush),
+	  a stem sent through the effects, and the effects of a rendered set.
+	  Off, the filter knob is a filter, a render plays its tracks dry,
+	  and none of fx, fx_panel or drum_sounds is compiled; the decks
+	  view, which is built round them, cannot be in.

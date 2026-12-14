@@ -8,7 +8,9 @@
 #endif
 #include "snurra/controls.h"
 #include "snurra/wave_style.h"
+#ifdef CONFIG_SNURRA_FX
 #include "snurra/fx_panel.h"
+#endif
 #include "snurra/mixer.h"
 
 #include <QCoreApplication>
@@ -1926,6 +1928,7 @@ void snurra_node::show_master(bool open) {
 			place_master();
 		});
 		row->addWidget(apart, 0, Qt::AlignTop);
+#ifdef CONFIG_SNURRA_FX
 		/* Effects over all it plays (the holder, 2026-11-25: "maybe
 		 * compressor/limiter, FX etc also ... In the player we mess
 		 * around mostly with the master section"), on the beat of the
@@ -1952,16 +1955,19 @@ void snurra_node::show_master(bool open) {
 			if (m_master_drawer && m_master_drawer->parentWidget() == this) fit_to_drawers();
 		};
 		rows->addWidget(effects);
+#endif
 		QTimer *look = new QTimer(m_master_drawer);
 		look->setInterval(100);
 		connect(look, &QTimer::timeout, m_master_drawer, [this] {
 			if (m_master_drawer->isVisible()) snurra_master_refresh(m_master_strip, m_engine);
+#ifdef CONFIG_SNURRA_FX
 			/* Closed too: an effect left on goes on. */
 			if (!m_engine->has_master_fx()) return;
 			double seconds = 0;
 			int64_t at = 0;
 			snurra_tile::leading_beat(m_tiles, at, seconds);
 			m_engine->set_master_beat(at, seconds);
+#endif
 		});
 		look->start();
 	}

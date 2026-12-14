@@ -202,7 +202,11 @@ private:
 	/* A desk's effect: its unit, what it is given gathered, and the beat
 	 * it keeps -- how long, and where in it the next frame is (fx.h). */
 	struct effect {
+#ifdef CONFIG_SNURRA_FX
 		std::unique_ptr<snurra_fx> unit;
+#else
+		snurra_fx *unit = nullptr;   /* built without effects: none */
+#endif
 		std::vector<float> gathered;
 		double beat = 0;
 		double phase = -1;
@@ -211,6 +215,11 @@ private:
 
 	effect effect_of(const snurra_fx_settings &asked) const {
 		effect made;
+#ifndef CONFIG_SNURRA_FX
+		/* Built without effects: a set plays its tracks dry. */
+		(void)asked;
+		return made;
+#else
 		if (!asked.heard()) return made;
 		made.unit = std::make_unique<snurra_fx>(m_rate);
 		made.unit->set(asked);
@@ -220,6 +229,7 @@ private:
 		std::vector<float> silence(size_t(2 * (m_rate / 50)), 0.0f);
 		made.unit->process(silence.data(), int(silence.size() / 2), 0, -1);
 		return made;
+#endif
 	}
 
 	/* `one` on part `i`'s beat from m_position on, as that part's deck
@@ -236,7 +246,11 @@ private:
 	}
 
 	static void run(effect &one, float *io, int frames) {
+#ifdef CONFIG_SNURRA_FX
 		one.unit->process(io, frames, one.beat, one.phase);
+#else
+		(void)io;
+#endif
 		if (one.phase >= 0 && one.beat > 0) one.phase += frames / one.beat;
 	}
 
@@ -264,16 +278,22 @@ private:
 	/* Past the set's end: the effects let go, and what rings of them. */
 	int ring_on(float *out, int frames) {
 		std::fill(out, out + 2 * frames, 0.0f);
+#ifdef CONFIG_SNURRA_FX
 		if (m_rung == 0) {
 			for (effect &one : m_channels)
 				if (one.unit) one.unit->set_on(false);
 			if (m_master.unit) m_master.unit->set_on(false);
 		}
+#endif
 		m_voices.clear();
 		through_effects(out, frames);
 		m_rung += frames;
+#ifdef CONFIG_SNURRA_FX
 		m_ringing = m_master.unit && m_master.unit->active();
 		for (const effect &one : m_channels) m_ringing = m_ringing || (one.unit && one.unit->active());
+#else
+		m_ringing = false;
+#endif
 		if (m_rung >= int64_t(m_rate) * 300) m_ringing = false;
 		return frames;
 	}

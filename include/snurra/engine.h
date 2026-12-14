@@ -100,7 +100,9 @@ public:
 	 * RMX-1000 sits between a mixer and its amplifier: made at the first
 	 * asking, off the callback. Their beat falls at `at_us` on the shared
 	 * clock and lasts `seconds`; 0, none, and they count 120 BPM. */
+#ifdef CONFIG_SNURRA_FX
 	snurra_fx &master_fx(int unit);
+#endif
 	bool has_master_fx() const;
 	/* The effect chosen over the mix, as it is set: a render's too. The
 	 * pads' -- a hand's, while held -- is not in it. */
@@ -180,7 +182,9 @@ private:
 	std::atomic<float> m_master_peak{ 0.0f };
 	std::atomic<float> m_master_reduction{ 1.0f };
 	snurra_master_stage m_master_stage;   /* the callback's */
+#ifdef CONFIG_SNURRA_FX
 	std::unique_ptr<snurra_fx> m_master_fx_owned[3];
+#endif
 	std::vector<std::unique_ptr<snurra_generator>> m_generators_owned;
 	std::array<std::atomic<snurra_generator *>, GENERATORS> m_generators{};
 	std::atomic<snurra_fx *> m_master_fx[3] = {};

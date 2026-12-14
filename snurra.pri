@@ -22,7 +22,7 @@ SNURRA_ROOT = $$PWD
 # CONFIG_SNURRA_X=1 to the code and its files to the build; one out
 # compiles none of them, and a part that needs another refuses to be in
 # without it. Read here, so a consumer needs nothing but qmake.
-SNURRA_PARTS = FOLLOWERS DJ
+SNURRA_PARTS = FOLLOWERS DJ FX
 SNURRA_CONFIG_LINES =
 !isEmpty(SNURRA_CONFIG) {
     !exists($$SNURRA_CONFIG): error("snurra: no configuration at $$SNURRA_CONFIG")
@@ -81,9 +81,6 @@ SOURCES += \
     $$SNURRA_ROOT/src/ride.cpp \
     $$SNURRA_ROOT/src/deck_waves.cpp \
     $$SNURRA_ROOT/src/wave_style.cpp \
-    $$SNURRA_ROOT/src/fx.cpp \
-    $$SNURRA_ROOT/src/drum_sounds.cpp \
-    $$SNURRA_ROOT/src/fx_panel.cpp \
     $$SNURRA_ROOT/src/mixer.cpp \
     $$SNURRA_ROOT/src/spectrum.cpp \
     $$SNURRA_ROOT/src/controls.cpp \
@@ -116,6 +113,21 @@ contains(SNURRA_IN, DJ) {
         $$SNURRA_ROOT/include/snurra/layout.h \
         $$SNURRA_ROOT/include/snurra/touch_pad.h
     RESOURCES += $$SNURRA_ROOT/layout/layout.qrc
+}
+
+# What a part needs (Kconfig's `depends on`): refused without it.
+contains(SNURRA_IN, DJ):!contains(SNURRA_IN, FX): error("snurra: CONFIG_SNURRA_DJ needs CONFIG_SNURRA_FX (Kconfig)")
+
+# The effects (sec 3f): the decks' and the master's units, their panel,
+# the drum pads' sounds.
+contains(SNURRA_IN, FX) {
+    SOURCES += \
+        $$SNURRA_ROOT/src/fx.cpp \
+        $$SNURRA_ROOT/src/drum_sounds.cpp \
+        $$SNURRA_ROOT/src/fx_panel.cpp
+    HEADERS += \
+        $$SNURRA_ROOT/include/snurra/drum_sounds.h \
+        $$SNURRA_ROOT/include/snurra/fx_panel.h
 }
 
 # The followers (sec 3g): a bass and drums played with the track heard most.
@@ -158,8 +170,6 @@ HEADERS += \
     $$SNURRA_ROOT/include/snurra/deck_waves.h \
     $$SNURRA_ROOT/include/snurra/wave_style.h \
     $$SNURRA_ROOT/include/snurra/fx.h \
-    $$SNURRA_ROOT/include/snurra/drum_sounds.h \
-    $$SNURRA_ROOT/include/snurra/fx_panel.h \
     $$SNURRA_ROOT/include/snurra/mixer.h \
     $$SNURRA_ROOT/include/snurra/spectrum.h \
     $$SNURRA_ROOT/include/snurra/controls.h \

@@ -140,9 +140,24 @@ and everything above it knows nothing of SFTP or fuzznet.
   body compiled only with the part (80 of the embed tests use the decks
   view). The spectrum, which a tile draws as well as a strip, has a file
   of its own (`spectrum.cpp`), so a part out does not take a view still
-  using it. **Next, for beerssh's player alone:** the player's window
-  (`snurra_node`, the wire, the mixer's master strip it shares), effects
-  and stems.
+  using it. FX, the effects: the decks' and the master's units, their
+  panel and pads, the pads' own sounds, the filter knob's other colours,
+  a stem sent through the effects, and a rendered set's effects; out, the
+  filter knob is a filter, a set renders dry, and the deck and engine
+  hold no unit (the owning pointers themselves are left out: a unit's
+  destructor is fx.cpp's). The decks view `depends on` it -- built round
+  its panels -- so `snurra.pri` and `snurra.mk` refuse DJ without FX, and
+  `check-parts` leaves a part's dependents out with it.
+  **Measured for beerssh** (a program using `snurra_player` alone, -Os,
+  `--gc-sections`, `.text` of the whole binary): 238 kB at their pin
+  608c4d6; 595 kB now with every part; 583 kB without the followers and
+  the decks view -- the linker had been dropping nearly all of those --
+  and 554 kB without effects as well. What grew is what `snurra_player`
+  reaches: the tile (+65 kB since 608c4d6), free functions (+74 kB), the
+  deck (+12 kB), the drawn EQ and its isolator (+11 kB), the waveform
+  (+8 kB). Told to beerssh (their inbox, 20261214T1511Z). **Next:** stems,
+  the drawn EQ with the spectrum, and the player's window (`snurra_node`,
+  the wire, the master strip it shares with the mixer).
 - **No licence yet.** Absent on purpose until the holder decides; not a
   gap to fill.
 

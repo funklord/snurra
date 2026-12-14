@@ -301,7 +301,9 @@ public:
 	 * Color FX, tile.h): run first, before the beat effects, as a DJM's
 	 * sits before them. */
 	static constexpr int COLOUR_UNIT = 3;
+#ifdef CONFIG_SNURRA_FX
 	snurra_fx &fx(int unit = 0);
+#endif
 	/* Stopped, its effects let go: whether an echo or a reverb rings on. */
 	bool ring_out();
 	/* The effect chosen, as it is set; none made, none. */
@@ -534,7 +536,9 @@ private:
 	 * gathered for it: as many as a period of FX_FRAMES; a longer period
 	 * goes by it dry. */
 	static constexpr int FX_FRAMES = 16384;
+#ifdef CONFIG_SNURRA_FX
 	std::unique_ptr<snurra_fx> m_fx_owned[FX_UNITS];
+#endif
 	std::atomic<snurra_fx *> m_fx[FX_UNITS] = {};
 	std::vector<float> m_fx_frames;
 	std::atomic<double> m_beat_first{ 0 };

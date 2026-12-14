@@ -101,6 +101,7 @@ void snurra_engine::retire(snurra_deck *deck, int64_t at_us) {
 	if (busy()) m_sweeper->start();
 }
 
+#ifdef CONFIG_SNURRA_FX
 snurra_fx &snurra_engine::master_fx(int unit) {
 	unit = std::clamp(unit, 0, 2);
 	if (!m_master_fx_owned[unit]) {
@@ -109,6 +110,7 @@ snurra_fx &snurra_engine::master_fx(int unit) {
 	}
 	return *m_master_fx_owned[unit];
 }
+#endif
 
 bool snurra_engine::has_master_fx() const {
 	return m_master_fx[0].load(std::memory_order_acquire) || m_master_fx[1].load(std::memory_order_acquire)
@@ -124,8 +126,12 @@ snurra_recording &snurra_engine::recording() {
 }
 
 snurra_fx_settings snurra_engine::master_effect() const {
+#ifdef CONFIG_SNURRA_FX
 	const snurra_fx *chosen = m_master_fx[0].load(std::memory_order_acquire);
 	return chosen ? chosen->settings() : snurra_fx_settings{};
+#else
+	return snurra_fx_settings{};
+#endif
 }
 
 void snurra_engine::render(float *out, int frames, int64_t present_us) {
@@ -134,6 +140,7 @@ void snurra_engine::render(float *out, int frames, int64_t present_us) {
 	const int made_at = m_output ? m_output->rate() : 48000;
 	for (std::atomic<snurra_generator *> &slot : m_generators)
 		if (snurra_generator *one = slot.load(std::memory_order_acquire)) one->render_add(out, frames, made_at, present_us);
+#ifdef CONFIG_SNURRA_FX
 	/* The master's effects, over the whole mix, on its beat. */
 	const double seconds = m_master_beat_seconds.load(std::memory_order_relaxed);
 	const int rate = m_output ? m_output->rate() : 48000;
@@ -141,6 +148,7 @@ void snurra_engine::render(float *out, int frames, int64_t present_us) {
 	for (std::atomic<snurra_fx *> &slot : m_master_fx)
 		if (snurra_fx *unit = slot.load(std::memory_order_acquire))
 			unit->process(out, frames, seconds * rate, phase < 0 && seconds > 0 ? phase + std::ceil(-phase) : phase);
+#endif
 	master(out, frames);
 	if (snurra_recording *recorder = m_recorder.load(std::memory_order_acquire)) recorder->put(out, frames);
 	m_cycles.fetch_add(1, std::memory_order_release);

@@ -1441,7 +1441,11 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 	m_tempo->setAccessibleName(tr("Tempo"));
 	m_tempo->setToolTip(tr("Tempo; a double-click puts it back"));
 	m_tempo_range = chosen_tempo_range() > 0 ? chosen_tempo_range() : TEMPO_RANGE;
+#ifdef CONFIG_SNURRA_FX
 	m_colour = std::max(0, chosen_colour());
+#else
+	m_colour = colour_filter;
+#endif
 	m_tempo->setRange(-m_tempo_range, m_tempo_range);
 	m_tempo->installEventFilter(this);
 	/* Its range, a CDJ's switch, on a right-click. */
@@ -2680,7 +2684,11 @@ void snurra_tile::show_stems() {
 		const QSignalBlocker quiet_fx(m_stem_fx[k]);
 		m_stem_fx[k]->setToolTip(tr("%1 alone through the deck's effects; the rest of the track goes by them dry").arg(name));
 		m_stem_fx[k]->setChecked(m_deck && m_deck->stem_fx(k));
+#ifdef CONFIG_SNURRA_FX
 		m_stem_fx[k]->setVisible(k < count);
+#else
+		m_stem_fx[k]->setVisible(false);   /* built without effects */
+#endif
 	}
 	/* None yet: made from its file -- not a stem file's, not a player's
 	 * -- where Demucs is here, or opened where they were kept. */
@@ -3322,11 +3330,16 @@ void snurra_tile::choose_colour(int colour) {
 
 void snurra_tile::set_colour(int colour) {
 	colour = colour >= 0 && colour < COLOURS ? colour : colour_filter;
+#ifndef CONFIG_SNURRA_FX
+	colour = colour_filter;   /* built without effects: a filter only */
+#endif
 	if (colour == m_colour) return;
 	/* The old one let go -- an echo or a room rings out -- and the knob,
 	 * where it stands, given to the new. */
 	if (m_colour == colour_filter) m_deck->set_filter(0);
+#ifdef CONFIG_SNURRA_FX
 	else m_deck->fx(snurra_deck::COLOUR_UNIT).set_on(false);
+#endif
 	m_colour = colour;
 	if (m_filter_knob)
 		m_filter_knob->setToolTip(colour == colour_filter ? tr("Filter: left cuts the highs, right the lows; held and moved up or down; a double-click puts it back")
@@ -3352,6 +3365,7 @@ void snurra_tile::set_filter(float position) {
 		return;
 	}
 	if (m_eq) m_eq->show_filter(0);
+#ifdef CONFIG_SNURRA_FX
 	snurra_fx &unit = m_deck->fx(snurra_deck::COLOUR_UNIT);
 	const float amount = std::abs(m_knob);
 	if (amount < 0.02f) {
@@ -3387,6 +3401,7 @@ void snurra_tile::set_filter(float position) {
 	}
 	unit.set_amount(amount);
 	unit.set_on(true);
+#endif
 }
 
 int snurra_tile::chosen_tempo_range() {

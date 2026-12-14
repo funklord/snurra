@@ -1,6 +1,8 @@
 #include "snurra/drum_panel.h"
 
+#ifdef CONFIG_SNURRA_FX
 #include "snurra/drum_sounds.h"
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -101,6 +103,10 @@ snurra_drum_params snurra_drum_panel::params() const {
 
 void snurra_drum_take_pad_sounds(snurra_drum_follower *drums, QObject *context) {
 	if (!drums) return;
+#ifndef CONFIG_SNURRA_FX
+	/* Built without effects: no pads, no sounds of one's own. */
+	(void)context;
+#else
 	auto give = [drums] {
 		const snurra_drum_sounds &all = snurra_drum_sounds::all();
 		drums->set_sample(SNURRA_DRUM_KICK, all.sound(snurra_fx::kick));
@@ -109,6 +115,7 @@ void snurra_drum_take_pad_sounds(snurra_drum_follower *drums, QObject *context) 
 	};
 	give();
 	QObject::connect(&snurra_drum_sounds::all(), &snurra_drum_sounds::changed, context, give);
+#endif
 }
 
 void snurra_drum_panel::apply(snurra_follower *follower) {

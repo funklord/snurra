@@ -4176,6 +4176,7 @@ void embed_test::the_players_master_opens_from_its_bar() {
 	QCOMPARE(level->value(), 50);   /* read back from the engine */
 	level->setValue(100);
 
+#ifdef CONFIG_SNURRA_FX
 	/* Effects over all it plays: none made until one is turned on, then
 	 * its engine's own; a brake ends with the player stopped. */
 	snurra_engine *engine = node.findChild<snurra_engine *>();
@@ -4199,6 +4200,7 @@ void embed_test::the_players_master_opens_from_its_bar() {
 	QVERIFY(engine->master_fx(1).on());
 	QTRY_VERIFY_WITH_TIMEOUT(!tile->playing(), 3000);
 	QTRY_VERIFY_WITH_TIMEOUT(!engine->master_fx(1).on(), 1000);
+#endif
 }
 
 /*
@@ -4207,6 +4209,7 @@ void embed_test::the_players_master_opens_from_its_bar() {
  * layout"): the window as it was, its shape around what it shows.
  */
 void embed_test::a_players_pads_opened_and_closed_leave_it_as_it_was() {
+#ifdef CONFIG_SNURRA_FX
 	snurra_node node;
 	node.set_stays_open(true);
 	node.show();
@@ -4240,6 +4243,9 @@ void embed_test::a_players_pads_opened_and_closed_leave_it_as_it_was() {
 	/* The drawer itself closed: the window as before it was opened. */
 	toggle->click();
 	QTRY_VERIFY_WITH_TIMEOUT(node.height() < size.height() - place.height() + 4, 1000);
+#else
+	QSKIP("built without effects (CONFIG_SNURRA_FX)");
+#endif
 }
 
 /*
@@ -4439,6 +4445,7 @@ void embed_test::the_master_shapes_all_that_goes_out() {
 	QTest::qWait(300);
 	const float said = engine.take_master_peak();
 	QVERIFY2(qAbs(said - 0.2f) < 0.02f, qPrintable(QString::number(said)));
+#ifdef CONFIG_SNURRA_FX
 	/* Its effects (fx.h), over the whole mix as an RMX-1000's: none made
 	 * until asked; a gate open half of each step takes the level to a
 	 * half's power, 1/sqrt(2) of it; off again, the tone as it was. */
@@ -4458,6 +4465,7 @@ void embed_test::the_master_shapes_all_that_goes_out() {
 	QTest::qWait(500);
 	QVERIFY(heard(rms, peak));
 	QVERIFY2(qAbs(rms - plain) < 0.01, qPrintable(QStringLiteral("let go: %1 of %2").arg(rms).arg(plain)));
+#endif
 	engine.retire(deck);
 }
 
@@ -6226,6 +6234,7 @@ void embed_test::a_render_is_what_the_main_output_plays() {
 	QVERIFY(engine);
 	engine->set_master_level(0.8f);
 	engine->set_master_eq(0, -4);
+#ifdef CONFIG_SNURRA_FX
 	snurra_fx_settings echo;
 	echo.kind = snurra_fx::echo;
 	echo.on = true;
@@ -6235,6 +6244,7 @@ void embed_test::a_render_is_what_the_main_output_plays() {
 	engine->master_fx(0).set(echo);
 	/* Its pads are a hand's: what they are set to is in no render. */
 	engine->master_fx(1).set_kind(snurra_fx::crush);
+#endif
 
 	const QString path = dir.filePath(QStringLiteral("set.flac"));
 	node.render_set(path);
@@ -6242,7 +6252,9 @@ void embed_test::a_render_is_what_the_main_output_plays() {
 	const std::vector<float> made = frames_of(path);
 	const int64_t length = timeline.end(1);
 	qInfo("a set of %.3f s rendered as %.3f s, its echo's tail in it", double(length) / 48000, double(made.size() / 2) / 48000);
+#ifdef CONFIG_SNURRA_FX
 	QVERIFY(int64_t(made.size() / 2) > length + 24000);
+#endif
 
 	snurra_tile *first = tiles.at(0)->column() == 0 ? tiles.at(0) : tiles.at(1);
 	first->request_playing(true);
