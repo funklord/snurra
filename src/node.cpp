@@ -1930,6 +1930,13 @@ void snurra_node::show_master(bool open) {
 			snurra_tile::leading_beat(m_tiles, at, seconds);
 			return seconds > 0 ? seconds : 0.5;
 		};
+		/* Opened, the window grew to hold them; folded away, it gives
+		 * the room back, as a drawer closed does (the holder, 2026-12-14:
+		 * "Opening pads in player then closing it breaks the layout" --
+		 * the drawer kept the pads' height, empty). */
+		effects->on_pads = [this] {
+			if (m_master_drawer && m_master_drawer->parentWidget() == this) fit_to_drawers();
+		};
 		rows->addWidget(effects);
 		QTimer *look = new QTimer(m_master_drawer);
 		look->setInterval(100);
@@ -1977,6 +1984,9 @@ void snurra_node::place_master() {
 		m_master_drawer->setVisible(m_master_open);
 	}
 	lay_out_timeline();
+	/* In the window, opened or closed: its height with it, as a tile's
+	 * drawer. */
+	if (!apart) fit_to_drawers();
 	reshape();
 }
 

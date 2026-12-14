@@ -581,7 +581,9 @@ void snurra_fx_panel::set_touch(bool touch, bool wide) {
 
 void snurra_fx_panel::show_pads(bool shown) {
 	m_open->setChecked(shown);
+	const bool was = !m_pads->isHidden();
 	m_pads->setVisible(shown || m_touch);
+	if (was != !m_pads->isHidden() && on_pads) on_pads();
 }
 
 bool snurra_fx_panel::pads_shown() const {

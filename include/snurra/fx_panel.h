@@ -39,6 +39,9 @@ public:
 	 * (decks/effect_pads; closed, the default, keeps nothing). */
 	void show_pads(bool shown);
 	bool pads_shown() const;
+	/* The pads opened or folded away: the window around them may fit
+	 * itself again (a player's, which keeps its height to what shows). */
+	std::function<void()> on_pads;
 	/* For a finger: the pads larger and always there -- the section they
 	 * are in is the drawer -- in rows of five, the rolls, then what plays
 	 * over the track or ends it, then the drums; at a phone's half width

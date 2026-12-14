@@ -206,6 +206,7 @@ private slots:
 	void a_phase_meter_shows_a_deck_against_the_one_heard();
 	void the_master_shapes_all_that_goes_out();
 	void the_master_section_opens_and_closes();
+	void a_players_pads_opened_and_closed_leave_it_as_it_was();
 	void the_players_master_opens_from_its_bar();
 	void a_narrow_players_bar_keeps_its_title_readable();
 	void a_font_sized_in_pixels_is_scaled_too();
@@ -4093,6 +4094,47 @@ void embed_test::the_players_master_opens_from_its_bar() {
 	QVERIFY(engine->master_fx(1).on());
 	QTRY_VERIFY_WITH_TIMEOUT(!tile->playing(), 3000);
 	QTRY_VERIFY_WITH_TIMEOUT(!engine->master_fx(1).on(), 1000);
+}
+
+/*
+ * The pads opened in a player's master drawer and closed again (the
+ * holder, 2026-12-14: "Opening pads in player then closing it breaks the
+ * layout"): the window as it was, its shape around what it shows.
+ */
+void embed_test::a_players_pads_opened_and_closed_leave_it_as_it_was() {
+	snurra_node node;
+	node.set_stays_open(true);
+	node.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&node));
+	snurra_tile_state state;
+	state.source = QStringLiteral("tone:440");
+	state.duration_us = 4000000;
+	state.controls = true;
+	node.add_tile(state);
+	QToolButton *toggle = node.findChild<QToolButton *>(QStringLiteral("snurra-bar-master"));
+	QVERIFY(toggle);
+	toggle->click();
+	QWidget *drawer = node.findChild<QWidget *>(QStringLiteral("snurra-master-drawer"));
+	QVERIFY(drawer && drawer->isVisible());
+	QToolButton *pads = nullptr;
+	for (QToolButton *one : drawer->findChildren<QToolButton *>())
+		if (one->accessibleName() == QLatin1String("Effect pads")) pads = one;
+	QVERIFY(pads);
+	if (pads->isChecked()) pads->click();
+	QTest::qWait(300);
+	const QSize size = node.size();
+	const QRect place = drawer->geometry();
+	const QRect shape = node.mask().boundingRect();
+	pads->click();
+	QTRY_VERIFY_WITH_TIMEOUT(node.height() > size.height(), 1000);
+	QVERIFY(drawer->geometry().bottom() < node.height());
+	pads->click();
+	QTRY_COMPARE_WITH_TIMEOUT(node.size(), size, 1000);
+	QCOMPARE(drawer->geometry(), place);
+	QCOMPARE(node.mask().boundingRect(), shape);
+	/* The drawer itself closed: the window as before it was opened. */
+	toggle->click();
+	QTRY_VERIFY_WITH_TIMEOUT(node.height() < size.height() - place.height() + 4, 1000);
 }
 
 /*
