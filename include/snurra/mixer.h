@@ -92,7 +92,8 @@ public:
 		QToolButton *eq = nullptr;
 		QWidget *box = nullptr;
 		QLabel *high_name = nullptr;
-		snurra_spectrum *spectrum = nullptr;   /* behind HI to LOW */
+		snurra_spectrum *spectrum = nullptr;   /* behind the EQ's knobs */
+		class snurra_eq_knobs *knobs = nullptr;   /* HI, MID, LOW, FILTER */
 	};
 	const strip &strip_of(int deck) const { return m_strips.at(size_t(deck)); }
 	/* The channel knob's effect, every deck's (snurra_tile's colour). */
@@ -139,7 +140,7 @@ private:
  * under `parent` -- the decks' mixer's, or a player window's -- and their
  * refresh from the engine, a meter's look included. */
 
-snurra_mixer::master_strip snurra_master_strip(QWidget *parent, snurra_engine *engine, bool row = false);
+snurra_mixer::master_strip snurra_master_strip(QWidget *parent, snurra_engine *engine);
 void snurra_master_refresh(const snurra_mixer::master_strip &strip, snurra_engine *engine);
 
 #endif

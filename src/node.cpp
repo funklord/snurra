@@ -1952,7 +1952,7 @@ void snurra_node::show_master(bool open) {
 		rows->setSpacing(2);
 		QHBoxLayout *row = new QHBoxLayout;
 		rows->addLayout(row);
-		m_master_strip = snurra_master_strip(m_master_drawer, m_engine, true);
+		m_master_strip = snurra_master_strip(m_master_drawer, m_engine);
 		row->addWidget(m_master_strip.box, 1);
 		QToolButton *apart = new QToolButton(m_master_drawer);
 		apart->setObjectName(QStringLiteral("snurra-master-apart"));

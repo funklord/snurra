@@ -1,4 +1,5 @@
 #include "snurra/mixer.h"
+#include "snurra/eq_knobs.h"
 #include "snurra/controls.h"
 
 #include "snurra/deck_waves.h"
@@ -115,27 +116,28 @@ void snurra_mixer::set_deck_count(int count) {
 			return knob;
 		};
 		one.gain = dial(tr("GAIN"), tr("gain"), -12, 12);
-		/* Made first, so everything after it is drawn over it. */
+		/* Made first, so everything after it is drawn over it: behind
+		 * the EQ's knobs, low to high across them, as behind a tile's. */
 		one.spectrum = new snurra_spectrum(one.box);
 		one.spectrum->setObjectName(QStringLiteral("snurra-spectrum-%1").arg(letter.toLower()));
 		one.spectrum->setAccessibleName(tr("Deck %1 spectrum").arg(letter));
-		one.high = dial(tr("HI"), tr("high"), KILL_STEP, 100);
-		one.high_name = named;
-		QLabel *mid_name = nullptr;
-		one.mid = dial(tr("MID"), tr("mid"), KILL_STEP, 100);
-		mid_name = named;
-		one.low = dial(tr("LOW"), tr("low"), KILL_STEP, 100);
+		one.spectrum->set_across(true);
+		/* The EQ as knobs, as a tile's and the master's (eq_knobs.h). */
+		one.knobs = new snurra_eq_knobs(one.box, tr("Deck %1").arg(letter), true, size);
+		column->addWidget(one.knobs, 0, Qt::AlignHCenter);
+		one.high = one.knobs->high;
+		one.high_name = one.knobs->high_name;
+		one.mid = one.knobs->mid;
+		one.low = one.knobs->low;
+		one.filter = one.knobs->filter;
+		one.filter_name = one.knobs->filter_name;
 		/* The spectrum's choice, on what is behind and around it: a right
 		 * click, or a finger held. */
-		for (QLabel *label : { name, one.high_name, mid_name, named }) {
+		for (QLabel *label : { name, one.knobs->high_name, one.knobs->mid_name, one.knobs->low_name }) {
 			label->setContextMenuPolicy(Qt::CustomContextMenu);
 			snurra_menu_on_hold(label);
 			connect(label, &QWidget::customContextMenuRequested, this, [this, label](const QPoint &at) { spectrum_menu(label, at); });
 		}
-		/* A DJ mixer's one-knob filter, under the EQ as Traktor's and
-		 * Mixxx's: left a low pass, right a high pass, the middle none. */
-		one.filter = dial(tr("FILTER"), tr("filter"), -100, 100);
-		one.filter_name = named;
 		/* Its effect, a DJM's Sound Color FX, every deck's: on a
 		 * right-click, as the switch above a DJM's knobs. */
 		/* And on its name over it, where a finger held asks too: held on
@@ -233,76 +235,84 @@ void snurra_mixer::name_colours() {
 	}
 }
 
-snurra_mixer::master_strip snurra_master_strip(QWidget *parent, snurra_engine *engine, bool row) {
+snurra_mixer::master_strip snurra_master_strip(QWidget *parent, snurra_engine *engine) {
 	snurra_mixer::master_strip m_master;
 	m_master.box = new QWidget(parent);
 	m_master.box->setObjectName(QStringLiteral("snurra-master"));
 	m_master.box->setAccessibleName(QObject::tr("Master"));
-	/* A column on the decks' mixer; a row where it opens downward from a
-	 * player's panel (the holder, 2026-11-25: "the player should extend
-	 * its tiles with different stuff downwards"). */
-	QBoxLayout *column = row ? static_cast<QBoxLayout *>(new QHBoxLayout(m_master.box)) : new QVBoxLayout(m_master.box);
+	/*
+	 * One arrangement wherever it is (the holder, 2026-12-14: "do the EQ
+	 * and master as one layout too") -- at the right of the decks' mixer,
+	 * and in a player's drawer, where it was a column and a row: its name;
+	 * its level beside the EQ's knobs, as a deck's sit (eq_knobs.h); then
+	 * the limiter, what goes out and what the limiter takes.
+	 */
+	QVBoxLayout *column = new QVBoxLayout(m_master.box);
 	column->setContentsMargins(6, 0, 0, 0);
-	column->setSpacing(row ? 6 : 0);
+	column->setSpacing(2);
 	QLabel *name = new QLabel(QObject::tr("MASTER"), m_master.box);
 	QFont bold = name->font();
 	bold.setBold(true);
 	name->setFont(bold);
 	name->setAlignment(Qt::AlignHCenter);
 	column->addWidget(name);
-	const int size = parent->fontMetrics().height() * 2;
-	auto dial = [&](const QString &label, const QString &accessible, int from, int to, int home) {
-		QLabel *text = new QLabel(label, m_master.box);
-		QFont small = text->font();
-		snurra_scale_font(small, 0.8);
-		text->setFont(small);
-		text->setAlignment(Qt::AlignHCenter);
-		QBoxLayout *pair = column;
-		if (row) {
-			pair = new QVBoxLayout;
-			pair->setSpacing(0);
-			column->addLayout(pair);
-		}
-		pair->addWidget(text);
-		snurra_knob *knob = new snurra_knob(m_master.box);
-		knob->setRange(from, to);
-		knob->set_home(home);
-		knob->setValue(home);
-		knob->setFixedSize(size, size);
-		knob->setNotchesVisible(true);
-		knob->setAccessibleName(QObject::tr("Master %1").arg(accessible));
-		pair->addWidget(knob, 0, Qt::AlignHCenter);
-		return knob;
-	};
-	m_master.level = dial(QObject::tr("LEVEL"), QObject::tr("level"), 0, 100, 100);
-	m_master.high = dial(QObject::tr("HI"), QObject::tr("high"), snurra_mixer::KILL_STEP, 100, 0);
-	m_master.mid = dial(QObject::tr("MID"), QObject::tr("mid"), snurra_mixer::KILL_STEP, 100, 0);
-	m_master.low = dial(QObject::tr("LOW"), QObject::tr("low"), snurra_mixer::KILL_STEP, 100, 0);
+	const int size = parent->fontMetrics().height() * 7 / 4;
+	QHBoxLayout *knobs = new QHBoxLayout;
+	knobs->setSpacing(4);
+	QVBoxLayout *level = new QVBoxLayout;
+	level->setSpacing(0);
+	QLabel *level_name = new QLabel(QObject::tr("LEVEL"), m_master.box);
+	QFont small = level_name->font();
+	snurra_scale_font(small, 0.8);
+	level_name->setFont(small);
+	level_name->setAlignment(Qt::AlignHCenter);
+	level->addWidget(level_name);
+	snurra_knob *level_knob = new snurra_knob(m_master.box);
+	level_knob->setRange(0, 100);
+	level_knob->set_home(100);
+	level_knob->setValue(100);
+	level_knob->setFixedSize(size, size);
+	level_knob->setNotchesVisible(true);
+	level_knob->setAccessibleName(QObject::tr("Master level"));
+	level->addWidget(level_knob, 0, Qt::AlignHCenter);
+	level->addStretch(1);
+	m_master.level = level_knob;
+	knobs->addLayout(level);
+	snurra_eq_knobs *bands = new snurra_eq_knobs(m_master.box, QObject::tr("Master"), false, size);
+	knobs->addWidget(bands, 0, Qt::AlignTop);
+	knobs->addStretch(1);
+	column->addLayout(knobs);
+	m_master.high = bands->high;
+	m_master.mid = bands->mid;
+	m_master.low = bands->low;
+	QHBoxLayout *out = new QHBoxLayout;
+	out->setSpacing(4);
 	m_master.limit = new QToolButton(m_master.box);
 	m_master.limit->setText(QObject::tr("LIMIT"));
 	m_master.limit->setCheckable(true);
 	m_master.limit->setChecked(true);
 	m_master.limit->setAccessibleName(QObject::tr("Master limiter"));
 	m_master.limit->setToolTip(QObject::tr("The limiter: what would go over full scale is held under it"));
-	column->addWidget(m_master.limit, 0, Qt::AlignHCenter);
+	out->addWidget(m_master.limit);
 	/* What goes out, its peak in dB from -48 to 0. */
 	m_master.meter = new QProgressBar(m_master.box);
-	m_master.meter->setOrientation(row ? Qt::Horizontal : Qt::Vertical);
+	m_master.meter->setOrientation(Qt::Horizontal);
 	m_master.meter->setRange(-48, 0);
 	m_master.meter->setValue(-48);
 	m_master.meter->setTextVisible(false);
 	m_master.meter->setAccessibleName(QObject::tr("Master peak"));
-	if (row) {
-		m_master.meter->setFixedHeight(parent->fontMetrics().height() / 2 + 2);
-		column->addWidget(m_master.meter, 1, Qt::AlignVCenter);
-	} else {
-		m_master.meter->setFixedWidth(parent->fontMetrics().height() / 2 + 2);
-		column->addWidget(m_master.meter, 1, Qt::AlignHCenter);
-	}
+	m_master.meter->setFixedHeight(parent->fontMetrics().height() / 2 + 2);
+	m_master.meter->setMinimumWidth(size);
+	out->addWidget(m_master.meter, 1, Qt::AlignVCenter);
 	m_master.reduction = new QLabel(m_master.box);
 	m_master.reduction->setAccessibleName(QObject::tr("Limiter's reduction"));
 	m_master.reduction->setAlignment(Qt::AlignHCenter);
-	column->addWidget(m_master.reduction);
+	/* Room for "-12.3" whether or not it says anything: a line that
+	 * changes width each time the limiter takes some moved the meter. */
+	m_master.reduction->setMinimumWidth(parent->fontMetrics().horizontalAdvance(QStringLiteral("-88.8")));
+	out->addWidget(m_master.reduction);
+	column->addLayout(out);
+	column->addStretch(1);
 	QObject::connect(m_master.level, &QDial::valueChanged, m_master.box, [engine](int level) {
 		if (engine) engine->set_master_level(float(level) / 100);
 	});
@@ -349,9 +359,10 @@ void snurra_mixer::spectrum_menu(QWidget *on, const QPoint &at) {
 	menu.exec(on->mapToGlobal(at));
 }
 
-/* Behind HI's name down to LOW's knob, the strip's whole width. */
+/* Behind the EQ's knobs, the strip's whole width. */
 void snurra_mixer::place_spectrum(const strip &one) {
-	const QRect area(0, one.high_name->geometry().top(), one.box->width(), one.low->geometry().bottom() - one.high_name->geometry().top() + 1);
+	const QRect knobs = one.knobs->geometry();
+	const QRect area(0, knobs.top(), one.box->width(), knobs.height());
 	if (one.spectrum->geometry() != area) one.spectrum->setGeometry(area);
 }
 

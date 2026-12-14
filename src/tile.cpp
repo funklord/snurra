@@ -1,5 +1,6 @@
 #include "snurra/tile.h"
 #include "snurra/eq_line.h"
+#include "snurra/eq_knobs.h"
 #include "snurra/names.h"
 #include "snurra/wave_style.h"
 #include "snurra/controls.h"
@@ -1543,18 +1544,39 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 	 * (set_filter), beside the EQ and shown with it: off a mixer -- a
 	 * window's lane, a player on a phone -- the tile's are the only
 	 * controls, and a mixer strip carries its own. */
-	snurra_knob *filter = new snurra_knob(m_controls);
+	/* The EQ's knobs, as a mixer strip's and the master's (eq_knobs.h):
+	 * the filter's alone beside the line unless the knobs are chosen. */
+	m_eq_knobs = new snurra_eq_knobs(m_controls, tr("Tile"), true, fontMetrics().height() * 2);
+	snurra_knob *filter = m_eq_knobs->filter;
 	m_filter_knob = filter;
 	filter->setObjectName(QStringLiteral("snurra-filter"));
 	filter->setAccessibleName(tr("Filter"));
-	filter->setRange(-100, 100);
-	filter->set_home(0);
-	filter->setNotchesVisible(true);
-	filter->setFixedSize(fontMetrics().height() * 2, fontMetrics().height() * 2);
+	m_eq_knobs->high->setAccessibleName(tr("EQ high"));
+	m_eq_knobs->mid->setAccessibleName(tr("EQ mid"));
+	m_eq_knobs->low->setAccessibleName(tr("EQ low"));
+	for (snurra_knob *band : { m_eq_knobs->high, m_eq_knobs->mid, m_eq_knobs->low })
+		connect(band, &QDial::valueChanged, this, [this] {
+			set_eq(snurra_eq_knobs::db_of(m_eq_knobs->low->value()), snurra_eq_knobs::db_of(m_eq_knobs->mid->value()),
+			       snurra_eq_knobs::db_of(m_eq_knobs->high->value()));
+		});
+	/* Its name and the knobs' ask how the EQ is shown: a right-click, or
+	 * a finger held. */
+	for (QWidget *asks : std::initializer_list<QWidget *>{ eq_name, m_eq_knobs->high_name, m_eq_knobs->mid_name, m_eq_knobs->low_name,
+	                                                        m_eq_knobs->filter_name }) {
+		asks->setContextMenuPolicy(Qt::CustomContextMenu);
+		snurra_menu_on_hold(asks);
+		connect(asks, &QWidget::customContextMenuRequested, this, [this, asks](const QPoint &at) {
+			QMenu menu(this);
+			snurra_add_eq_menu(&menu);
+			menu.exec(asks->mapToGlobal(at));
+		});
+	}
+	connect(&snurra_eq_view::changes(), &snurra_eq_view::changed, this, [this] { show_eq(); });
 	filter->setToolTip(m_colour == colour_filter ? tr("Filter: left cuts the highs, right the lows; held and moved up or down; a double-click puts it back")
 	                                             : tr("%1: more of it either way from the middle; a double-click puts it back").arg(colour_name(m_colour)));
 	connect(filter, &QDial::valueChanged, this, [this](int at) { set_filter(float(at) / 100.0f); });
-	bands->addWidget(filter);
+	bands->addWidget(m_eq_knobs, 0, Qt::AlignVCenter);
+	show_eq();
 	add_row("eq", bands);
 	column->addWidget(m_controls);
 
@@ -2467,6 +2489,17 @@ void snurra_tile::set_eq(const snurra_eq &asked) {
 	for (float &db : eq.db) db = std::isnan(db) ? 0.0f : db <= SNURRA_EQ_KILL ? SNURRA_EQ_KILL : std::clamp(db, -54.0f, 30.0f);
 	m_state.eq = eq;
 	if (m_eq) m_eq->show_eq(eq);
+	/* The knobs where the parts stand, not told back. */
+	if (m_eq_knobs) {
+		const QDial *knobs[3] = { m_eq_knobs->low, m_eq_knobs->mid, m_eq_knobs->high };
+		for (int part = 0; part < 3; ++part) {
+			QDial *knob = const_cast<QDial *>(knobs[part]);
+			const int step = snurra_eq_knobs::step_of(eq.part[part]);
+			if (knob->value() == step || knob->isSliderDown()) continue;
+			const QSignalBlocker quiet(knob);
+			knob->setValue(step);
+		}
+	}
 	m_deck->set_eq(eq);
 }
 
@@ -3389,7 +3422,7 @@ void snurra_tile::set_filter(float position) {
 	}
 	if (m_colour == colour_filter) {
 		m_deck->set_filter(m_knob);
-		if (m_eq) m_eq->show_filter(m_knob);
+		if (m_eq) m_eq->show_filter(snurra_eq_line_filter() ? m_knob : 0);
 		return;
 	}
 	if (m_eq) m_eq->show_filter(0);
@@ -3684,12 +3717,31 @@ void snurra_tile::set_eq_open(bool open) {
 	show_eq();
 }
 
+/*
+ * The EQ as chosen (eq_knobs.h, snurra_eq_shown): the line with the
+ * filter's knob beside it, the knobs alone, or both. On the decks' mixer
+ * the strip has the knobs, and the line shows only when its EQ opens it.
+ */
 void snurra_tile::show_eq() {
-	const bool shown = !m_on_mixer || m_eq_open;
-	if (m_eq) m_eq->setVisible(shown);
-	if (m_eq_name) m_eq_name->setVisible(shown);
-	/* The strip has the filter where there is one. */
-	if (m_filter_knob) m_filter_knob->setVisible(!m_on_mixer);
+	const QString mode = snurra_eq_shown();
+	const bool line = m_on_mixer ? m_eq_open : mode != QLatin1String("knobs");
+	const bool bands = !m_on_mixer && mode != QLatin1String("line");
+	if (m_eq) {
+		m_eq->setVisible(line);
+		m_eq->set_more_bands(snurra_eq_line_bands());
+		m_eq->show_filter(snurra_eq_line_filter() && m_colour == colour_filter ? m_knob : 0);
+	}
+	if (m_eq_name) m_eq_name->setVisible(line || bands || !m_on_mixer);
+	if (m_eq_knobs) {
+		for (QWidget *one : std::initializer_list<QWidget *>{ m_eq_knobs->high, m_eq_knobs->mid, m_eq_knobs->low, m_eq_knobs->high_name,
+		                                                     m_eq_knobs->mid_name, m_eq_knobs->low_name })
+			one->setVisible(bands);
+		/* Its name only beside its fellows: alone beside the line, the
+		 * knob was always the filter, unnamed. */
+		m_eq_knobs->filter_name->setVisible(bands);
+		/* The strip has the filter where there is one. */
+		m_eq_knobs->setVisible(!m_on_mixer);
+	}
 }
 
 void snurra_tile::set_controls(bool out) {

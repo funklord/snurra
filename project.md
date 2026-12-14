@@ -666,8 +666,8 @@ nothing more. Not tested: the rows' title and artist (a WAV has no tags).
   etc. We should create a widget for each feature that we reuse"; and on
   the effects panel, "yes ... each FX should be in a separate box and not
   affecting the other widgets").
-  Status: settled 2026-12-14 for the effects panel; open for the EQ and
-  the master.
+  Status: settled 2026-12-14 (the effects panel; then the EQ and the
+  master: "yes, do the EQ and master as one layout too").
   Done: the follower panel (one class for the bass and the drums,
   `follower_panel.h`), the spectrum (`spectrum.h`), the EQ line
   (`eq_line.h`), a file's shown name (`names.h`). **The effects panel**
@@ -684,10 +684,33 @@ nothing more. Not tested: the rows' title and artist (a WAV has no tags).
   by the panel itself rather than qtkit's flow layout, which beerssh,
   taking snurra without qtkit, does not build. The phone's FX section,
   the 768-high laptop and the player's drawer all fit as before (their
-  tests). Still laid out more than one way: **the EQ** -- three knobs
-  and a filter down a mixer strip, the drawn line on a tile -- and **the
-  master**, a column on the decks' mixer, a row in a player's drawer;
-  the holder's to say whether those want the same.
+  tests). **The EQ's knobs** (`eq_knobs.h`): HI and MID over LOW and
+  the filter, each named over it, the one arrangement on a mixer strip
+  (where they had been a column of four), on a tile, and as the
+  master's three (the filter's place left empty, so they sit where a
+  deck's do). A strip is shorter by two knobs' height and some 25 px
+  wider; at 900 px a deck view's decks then fold their effects onto a
+  second line, so the 768-high laptop is measured at its own 1366 px.
+  The strip's spectrum lies behind the knobs, low to high across them as
+  behind a tile's line. **The tile's EQ, as chosen** (the holder: "The
+  eq should be fully configurable to plain knobs or less features on the
+  line"), one choice for every tile under "EQ shown" (the EQ's name, the
+  knobs' names and the line's menu; a finger held): the line with the
+  filter's knob beside it (the default, as it was), the knobs only, or
+  both; and on the line, more than three bands (off: three only, drawing
+  never splits, the menu offers none) and the filter drawn (off: the line
+  is the EQ's alone). Kept only once chosen (`eq/shown`, `eq/line_bands`,
+  `eq/line_filter`), "as by default" forgetting them. The spectrum is the
+  mixer's choice as before. On the decks' mixer the strip has the knobs
+  and a tile shows its line only when the strip's EQ opens it. **The
+  master** (`snurra_master_strip`): its name, its level beside the same
+  knobs, then the limiter, a meter across and what the limiter takes --
+  the same on the decks' mixer and in a player's drawer, where it had
+  been a column and a row. Tested in `a_tiles_eq_is_shown_as_chosen`
+  (the three ways, a knob reaching the deck and the EQ set elsewhere
+  moving the knobs, the filter off the line, nothing kept after the
+  defaults; with the choice ignored, it fails) and the strip's spectrum
+  test (behind the knobs, under them).
 - **One copy of each dependency, at the leaf** (the holder 2026-11-24,
   claude-guidelines' harmonization.md; snurra step 2 of 8, after
   fuzznet's 24071d77, inbox 20261124T0220Z). snurra keeps its

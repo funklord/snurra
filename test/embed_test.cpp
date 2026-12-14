@@ -62,6 +62,7 @@
 #include "snurra/clock.h"
 #include "snurra/engine.h"
 #include "snurra/names.h"
+#include "snurra/eq_knobs.h"
 #include "snurra/embed.h"
 #include "snurra/separate.h"
 #include "snurra/deck_waves.h"
@@ -211,6 +212,7 @@ private slots:
 	void the_master_section_opens_and_closes();
 	void a_players_pads_opened_and_closed_leave_it_as_it_was();
 	void names_are_shown_as_chosen_everywhere_at_once();
+	void a_tiles_eq_is_shown_as_chosen();
 	void the_players_master_opens_from_its_bar();
 	void a_narrow_players_bar_keeps_its_title_readable();
 	void a_font_sized_in_pixels_is_scaled_too();
@@ -3294,15 +3296,16 @@ void embed_test::a_strips_spectrum_behind_its_eq_shows_the_eq_and_can_be_off() {
 	QVERIFY(tile);
 	const snurra_mixer::strip &a = mixer->strip_of(0);
 	const snurra_mixer::strip &b = mixer->strip_of(1);
-	/* Behind the EQ: from HI's name to LOW's knob, under them. */
+	/* Behind the EQ's knobs (eq_knobs.h), under them, low to high
+	 * across them as behind a tile's line. */
 	QTRY_VERIFY_WITH_TIMEOUT(a.spectrum->isVisible() && a.spectrum->height() > 0, 2000);
-	QVERIFY(a.spectrum->geometry().contains(a.high->geometry()));
-	QVERIFY(a.spectrum->geometry().contains(a.low->geometry()));
+	auto in_strip = [&a](QWidget *one) { return QRect(one->mapTo(a.box, QPoint()), one->size()); };
+	QVERIFY(a.spectrum->geometry().contains(in_strip(a.high)));
+	QVERIFY(a.spectrum->geometry().contains(in_strip(a.low)));
+	QVERIFY(a.spectrum->geometry().contains(in_strip(a.filter)));
 	QVERIFY(!a.spectrum->geometry().contains(a.fader->geometry()));
-	/* Each band behind its knob: 100 Hz below MID's knob, 6 kHz above. */
-	auto y_of = [&a](double hz) { return a.spectrum->y() + a.spectrum->height() * (1 - a.spectrum->fraction_of(hz)); };
-	QVERIFY2(y_of(100) > a.mid->geometry().bottom(), qPrintable(QStringLiteral("%1 %2").arg(y_of(100)).arg(a.mid->geometry().bottom())));
-	QVERIFY2(y_of(6000) < a.mid->geometry().top(), qPrintable(QStringLiteral("%1 %2").arg(y_of(6000)).arg(a.mid->geometry().top())));
+	QVERIFY(a.box->children().indexOf(a.spectrum) < a.box->children().indexOf(static_cast<QObject *>(a.knobs)));   /* under them */
+	QCOMPARE(a.spectrum->fraction_of(250), snurra_eq_fraction_of(250));
 	a.fader->setValue(0);
 	tile->set_playing(true);
 	auto said = [&a] {
@@ -4334,6 +4337,73 @@ void embed_test::names_are_shown_as_chosen_everywhere_at_once() {
 	QSettings kept(QStringLiteral("snurra"), QStringLiteral("snurra"));
 	kept.beginGroup(QStringLiteral("names"));
 	QVERIFY(kept.allKeys().isEmpty());
+}
+
+/*
+ * A tile's EQ as chosen (eq_knobs.h; the holder, 2026-12-14: "The eq
+ * should be fully configurable to plain knobs or less features on the
+ * line"): by default the line, with the filter's knob beside it; "Knobs
+ * only", the knobs and no line, a knob turned reaching the deck and the
+ * EQ set elsewhere moving the knobs; both; "the filter drawn on the line"
+ * off, the line flat however the filter is turned; the defaults followed
+ * again keep nothing.
+ */
+void embed_test::a_tiles_eq_is_shown_as_chosen() {
+	snurra_node node;
+	node.set_stays_open(true);
+	node.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&node));
+	snurra_tile_state state;
+	state.source = QStringLiteral("tone:440");
+	state.duration_us = 4000000;
+	state.controls = true;
+	node.add_tile(state);
+	snurra_tile *tile = node.findChild<snurra_tile *>();
+	QVERIFY(tile);
+	/* In a window the controls are its drawer's. */
+	QWidget *line = node.findChild<QWidget *>(QStringLiteral("snurra-eq"));
+	auto *knobs = node.findChild<snurra_eq_knobs *>();
+	QVERIFY(line);
+	QVERIFY(knobs);
+	QTRY_VERIFY_WITH_TIMEOUT(line->isVisible(), 2000);
+	QVERIFY(knobs->filter->isVisible() && !knobs->high->isVisible() && !knobs->low->isVisible());
+
+	QMenu menu;
+	snurra_add_eq_menu(&menu);
+	auto pick = [&menu](const char *name) {
+		QAction *one = menu.findChild<QAction *>(QLatin1String(name));
+		QVERIFY2(one, name);
+		one->trigger();
+	};
+	pick("snurra-eq-shown-knobs");
+	QTRY_VERIFY_WITH_TIMEOUT(!line->isVisible() && knobs->high->isVisible() && knobs->mid->isVisible() && knobs->low->isVisible(), 1000);
+	QVERIFY(knobs->filter->isVisible());
+	knobs->low->setValue(snurra_mixer::KILL_STEP);
+	QVERIFY(tile->state().eq.part_db(0) <= SNURRA_EQ_KILL);
+	tile->set_eq(0, -12, 3);
+	QCOMPARE(knobs->low->value(), snurra_eq_knobs::step_of(0));
+	QCOMPARE(knobs->mid->value(), snurra_eq_knobs::step_of(-12));
+	QCOMPARE(knobs->high->value(), snurra_eq_knobs::step_of(3));
+	pick("snurra-eq-shown-both");
+	QTRY_VERIFY_WITH_TIMEOUT(line->isVisible() && knobs->high->isVisible(), 1000);
+
+	/* The filter off the line: turned, the line drawn as it was. */
+	pick("snurra-eq-shown-line");
+	QTRY_VERIFY_WITH_TIMEOUT(line->isVisible() && !knobs->high->isVisible(), 1000);
+	tile->set_eq(0, 0, 0);
+	const QImage flat = line->grab().toImage();
+	pick("snurra-eq-line-filter");
+	QVERIFY(!snurra_eq_line_filter());
+	tile->set_filter(-0.6f);
+	QCOMPARE(line->grab().toImage(), flat);
+	tile->set_filter(0);
+
+	pick("snurra-eq-line-default");
+	pick("snurra-eq-shown-default");
+	QVERIFY(snurra_eq_line_filter() && snurra_eq_line_bands());
+	QSettings kept(QStringLiteral("snurra"), QStringLiteral("snurra"));
+	kept.beginGroup(QStringLiteral("eq"));
+	QVERIFY2(kept.allKeys().isEmpty(), qPrintable(kept.allKeys().join(QLatin1Char(' '))));
 }
 
 /*
@@ -8491,9 +8561,12 @@ void embed_test::the_dj_player_loads_two_decks_and_crosses_them() {
 	bool crates_offered = false;
 	for (QAction *action : more->actions()) crates_offered = crates_offered || action->objectName() == QLatin1String("snurra-crates-line");
 	QVERIFY(crates_offered);
-	dj.resize(900, 600);
+	dj.resize(1366, 600);
 	QTest::qWait(50);
-	/* Low enough for a 1366 x 768 laptop under its panel and the
+	/* At a 1366 x 768 laptop's width (900 until 2026-12-14, when the
+	 * mixer's EQ became two knobs across and the decks narrower there
+	 * folded their effects onto a second line): low enough under its
+	 * panel and the
 	 * window's title, where the desktop's fonts ask some 50 more than
 	 * here: it asked 678 here, 726 there, the list then at three rows
 	 * and the waveforms 48 a deck. */

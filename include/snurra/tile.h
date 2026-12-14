@@ -687,6 +687,7 @@ private:
 	int chapter_at(qint64 us) const;
 	void show_chapters();
 	class snurra_eq_line *m_eq = nullptr;
+	class snurra_eq_knobs *m_eq_knobs = nullptr;   /* HI, MID, LOW and the filter (eq_knobs.h) */
 	class snurra_spectrum *m_spectrum = nullptr;   /* behind the EQ line, off a mixer */
 	QWidget *m_eq_name = nullptr;
 	QWidget *m_speaker = nullptr;

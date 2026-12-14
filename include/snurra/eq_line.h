@@ -19,6 +19,7 @@
 #include "snurra/controls.h"
 #include "snurra/deck.h"
 #include "snurra/eq.h"
+#include "snurra/eq_knobs.h"
 
 /*
  * The EQ as one line (the holder, 2026-11-18: "a line where segments of it
@@ -81,6 +82,10 @@ public:
 		update();
 	}
 	float filter() const { return m_filter; }
+	/* Bands past the DJ's three: split by drawing, or 5, 7 or 12 from its
+	 * menu (eq_knobs.h, snurra_eq_line_bands); off, three only, and a
+	 * line already split keeps its bands. */
+	void set_more_bands(bool more) { m_more_bands = more; }
 	/* A band's step, -12 (killed) to 12 (+6 dB). */
 	int step(int band) const { return step_of(m_eq.band_level(band)); }
 	static float db_of(int step) { return step <= LOWEST ? SNURRA_EQ_KILL : step < 0 ? 2.0f * float(step) : 0.5f * float(step); }
@@ -244,12 +249,16 @@ protected:
 		QMenu menu(this);
 		const std::pair<int, quint16> layouts[] = { { 3, snurra_eq::THREE }, { 5, snurra_eq::FIVE }, { 7, snurra_eq::SEVEN }, { 12, snurra_eq::TWELVE } };
 		for (const auto &[count, splits] : layouts) {
+			if (!m_more_bands && splits != snurra_eq::THREE) continue;
 			QAction *action = menu.addAction(tr("%n bands", nullptr, count));
 			action->setCheckable(true);
 			action->setChecked(m_eq.splits == splits);
 			const quint16 chosen = splits;
 			connect(action, &QAction::triggered, this, [this, chosen] { relayout(chosen); });
 		}
+		/* And how the EQ is shown, everywhere (eq_knobs.h). */
+		menu.addSeparator();
+		snurra_add_eq_menu(&menu);
 		menu.exec(event->globalPos());
 	}
 
@@ -267,6 +276,7 @@ private:
 	static constexpr int RATE = 48000;   /* the line's own isolator: what a deck at 48 kHz does */
 	snurra_eq m_eq;
 	float m_filter = 0;
+	bool m_more_bands = true;
 	snurra_isolator m_drawn;
 	bool m_held = false;
 	int m_last_band = 0;
@@ -301,7 +311,7 @@ private:
 	}
 	void note_side(double x, int to) {
 		const int band = m_last_band, middle = middle_split(band);
-		if (middle < 0) return;
+		if (middle < 0 || !m_more_bands) return;
 		const int side = snurra_eq::fine_at(snurra_eq_hz_at(x / std::max(1, width()))) > middle ? 1 : 0;
 		m_side_step[side] = std::clamp(to, LOWEST, HIGHEST);
 		m_sides |= 1 << side;
