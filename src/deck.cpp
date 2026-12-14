@@ -262,6 +262,13 @@ void snurra_deck::last_rendered(int64_t &frame, int64_t &us, int64_t &advanced) 
 	}
 }
 
+uint32_t snurra_deck::scope(float *out, int count) const {
+	count = std::clamp(count, 0, SCOPE);
+	const uint32_t at = m_scope_at.load(std::memory_order_acquire);
+	for (int i = 0; i < count; ++i) out[i] = m_scope[(at - uint32_t(count) + uint32_t(i)) % SCOPE].load(std::memory_order_relaxed);
+	return at;
+}
+
 int64_t snurra_deck::position_at(int64_t us) const {
 	/*
 	 * A timed seek asked and its moment not come: the old place is what is
@@ -1064,7 +1071,7 @@ void snurra_deck::render_dry(float *out, int frames, int64_t present_us, float *
 	const int64_t first = m_speed ? int64_t(std::floor(m_stretch.position())) : m_position;
 	int64_t advanced = 0;
 	const bool metered = m_metered.load(std::memory_order_relaxed);
-	float peak = 0;
+	uint32_t scope_at = m_scope_at.load(std::memory_order_relaxed);
 	float last_gain = 0;
 	const int64_t end = m_end.load(std::memory_order_relaxed);
 	for (int i = 0; i < frames; ++i) {
@@ -1171,7 +1178,7 @@ void snurra_deck::render_dry(float *out, int frames, int64_t present_us, float *
 				sent_right += m_filter_wet * (float(m_filter_sent.run(sent_right, 1)) - sent_right);
 			}
 		}
-		if (metered) peak = std::max(peak, std::max(std::abs(left), std::abs(right)));
+		if (metered) m_scope[scope_at++ % SCOPE].store(0.5f * m_trim_now * (left + right), std::memory_order_relaxed);
 		if (sent) {
 			/* The rest dry, the sent part to the effects (render_add). */
 			out[2 * i] += gain * (left - sent_left);
@@ -1205,7 +1212,7 @@ void snurra_deck::render_dry(float *out, int frames, int64_t present_us, float *
 	}
 
 	m_heard_gain.store(advanced > 0 ? last_gain : 0.0f, std::memory_order_relaxed);
-	if (metered && peak * m_trim_now > m_peak.load(std::memory_order_relaxed)) m_peak.store(peak * m_trim_now, std::memory_order_relaxed);
+	if (metered) m_scope_at.store(scope_at, std::memory_order_release);
 	m_published_sequence.fetch_add(1, std::memory_order_acq_rel);
 	m_published_frame.store(first, std::memory_order_relaxed);
 	m_published_us.store(present_us, std::memory_order_relaxed);

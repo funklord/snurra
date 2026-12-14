@@ -1777,12 +1777,12 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 	QLabel *eq_name = new QLabel(tr("EQ"), m_controls);
 	m_eq_name = eq_name;
 	snurra_mute(eq_name);
-	/* The deck's meter behind the line, where no mixer strip has one
-	 * (tick puts it there). */
-	m_vu = new snurra_vu(m_controls);
-	m_vu->setObjectName(QStringLiteral("snurra-vu"));
-	m_vu->set_across(true);
-	m_vu->hide();
+	/* The deck's spectrum behind the line, on the line's own axis, where
+	 * no mixer strip has one (tick puts it there). */
+	m_spectrum = new snurra_spectrum(m_controls);
+	m_spectrum->setObjectName(QStringLiteral("snurra-spectrum"));
+	m_spectrum->set_across(true);
+	m_spectrum->hide();
 	m_eq = new snurra_eq_line(m_controls);
 	m_eq->setObjectName(QStringLiteral("snurra-eq"));
 	m_eq->setAccessibleName(tr("EQ"));
@@ -4032,22 +4032,23 @@ void snurra_tile::tick() {
 	if (m_stems) show_stems();
 	notice_played();
 	if (m_heard && m_heard->isVisible()) m_heard->setValue(int(std::lround(100 * std::min(1.0f, m_deck->heard_gain()))));
-	/* Off a mixer, the meter behind the EQ line (mixer.h, snurra_vu), at
-	 * this tick: on a mixer its strip has the deck's. */
-	if (m_vu && !m_on_mixer) {
-		const QString meter = snurra_meter_shown();
-		const bool shown = meter != QLatin1String("off") && m_eq && m_eq->isVisible();
+	/* Off a mixer, the spectrum behind the EQ line (mixer.h,
+	 * snurra_spectrum), at this tick: on a mixer its strip has the
+	 * deck's. */
+	if (m_spectrum && !m_on_mixer) {
+		const QString mode = snurra_spectrum_shown();
+		const bool shown = mode != QLatin1String("off") && m_eq && m_eq->isVisible();
 		m_deck->set_metered(shown);
 		/* Beside the line, wherever its row has put it, and under it. */
-		if (shown && m_vu->parentWidget() != m_eq->parentWidget()) {
-			m_vu->setParent(m_eq->parentWidget());
-			m_vu->stackUnder(m_eq);
+		if (shown && m_spectrum->parentWidget() != m_eq->parentWidget()) {
+			m_spectrum->setParent(m_eq->parentWidget());
+			m_spectrum->stackUnder(m_eq);
 		}
-		if (shown && m_vu->geometry() != m_eq->geometry()) m_vu->setGeometry(m_eq->geometry());
-		if (shown != m_vu->isVisible()) m_vu->setVisible(shown);
-		if (shown) m_vu->show_peak(m_deck->take_peak(), meter == QLatin1String("full"));
-	} else if (m_vu && m_vu->isVisible()) {
-		m_vu->hide();
+		if (shown && m_spectrum->geometry() != m_eq->geometry()) m_spectrum->setGeometry(m_eq->geometry());
+		if (shown != m_spectrum->isVisible()) m_spectrum->setVisible(shown);
+		if (shown) m_spectrum->show_deck(m_deck, mode == QLatin1String("full"));
+	} else if (m_spectrum && m_spectrum->isVisible()) {
+		m_spectrum->hide();
 	}
 	/* The length once the source has said it; a dummy until then. */
 	const int64_t length = m_deck->length();

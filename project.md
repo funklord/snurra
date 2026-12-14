@@ -5113,24 +5113,34 @@ controls; each tile very compact but resizeable).
   another is chosen and given the knob back with the default. A
   controller's filter knob drives whichever it is. Not yet heard on a
   speaker; tested in `the_channel_knob_plays_the_colour_chosen`.
-  **A meter behind the EQ** (2026-12-11, the holder: "a VU-meter
-  feature behind the EQ, configurable for performance or off"): each
-  strip draws, behind its HI to LOW knobs and faint enough to read them
-  over, segments of 3 dB from -36 dBFS to 0 -- green, amber from -9,
-  red from -3. It reads the deck's peak after the gain knob and the EQ
-  and before the fader (`snurra_deck::take_peak`), as a DJM's channel
-  meter does, so gain is set with the fader down. Three ways, kept as
-  `mixer/vu_meter` only where chosen: full, the default (its own 30 Hz
-  tick, falling 24 dB a second, a peak held a second), light (the
-  strip's 10 Hz refresh, shown as it is, no hold: for a slow machine)
-  and off (none drawn, no peak kept by the deck). Chosen on a
-  right-click or a finger held on the deck's letter or the EQ's names.
-  The deck keeps a peak only while metered, a compare a frame. Off a
-  mixer -- a phone, a window's lane -- the same meter lies behind the
-  tile's drawn EQ line, left to right, at the tile's 10 Hz tick; on a
-  mixer only the strip's is drawn, so one reader takes the peak. Tested in
-  `a_strips_meter_behind_its_eq_shows_its_deck_and_can_be_off`, which
-  fails with the deck's peak never kept.
+  **A spectrum behind the EQ** (2026-12-14, the holder: "I said wrong
+  about the VU meter I meant a spectrum analyzer behind the EQ, it helps
+  when adjusting the EQ"; a level meter built 2026-12-11 from "a VU-meter
+  feature behind the EQ, configurable for performance or off" was the
+  wrong reading, and is gone). Each strip draws, behind its HI to LOW
+  knobs and faint enough to read them over, bars of 4 px: the loudest bin
+  of an FFT of the deck's last 4096 frames in each bar's stretch of
+  frequency, -66 to 0 dBFS. Frequency runs up the strip in thirds -- 20
+  to 250 Hz behind LOW, 250 Hz to 4 kHz behind MID, 4 to 20 kHz behind HI,
+  the crossovers' own split -- so each knob's band is the part of the
+  picture behind it, and turning the knob moves that part. It reads the
+  deck after the gain knob and the EQ and before the fader
+  (`snurra_deck::scope`, a ring of 4096 frames the callback writes a word
+  a frame while shown, the two sides summed), as a DJM's channel display
+  does. Three ways, kept as `mixer/spectrum` only where chosen (a choice
+  made of the meter, `mixer/vu_meter`, is taken until one is made, being
+  a choice about the same cost): full, the default (its own 30 Hz tick, a
+  bar falling 40 dB a second), light (the strip's 10 Hz refresh, shown as
+  it is: for a slow machine) and off (none drawn, nothing kept by the
+  deck). Chosen on a right-click or a finger held on the deck's letter or
+  the EQ's names. Off a mixer -- a phone, a window's lane -- the same
+  spectrum lies behind the tile's drawn EQ line on the line's own axis
+  (`snurra_eq_fraction_of`, octaves evenly), bars rising, at the tile's 10
+  Hz tick; on a mixer only the strip's is drawn. Tested in
+  `a_strips_spectrum_behind_its_eq_shows_the_eq_and_can_be_off`: a tune
+  of 100 Hz and 6 kHz shows both near their -12 dBFS and 1 kHz under -40,
+  100 Hz below MID's knob and 6 kHz above it, LOW killed taking the 100
+  Hz under -40 and leaving the 6 kHz, HI killed the other way round.
   **A finger held for these menus** (2026-12-11): a phone has no right
   button, and a finger held on a fader or a knob moves it and on a jump
   repeats it, so each menu is also on a label beside its control that a

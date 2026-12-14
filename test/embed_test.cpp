@@ -216,7 +216,7 @@ private slots:
 	void the_players_waveform_is_fine_and_cheap_maximized();
 	void a_decks_head_shows_its_tempo_key_and_time_left();
 	void the_mixer_strips_are_each_decks_own();
-	void a_strips_meter_behind_its_eq_shows_its_deck_and_can_be_off();
+	void a_strips_spectrum_behind_its_eq_shows_the_eq_and_can_be_off();
 	void no_control_shows_twice_on_the_decks();
 	void a_deck_has_its_tempo_fader_at_its_edge();
 	void a_tempo_change_keeps_the_pitch_by_default();
@@ -3182,21 +3182,27 @@ void embed_test::the_mixer_strips_are_each_decks_own() {
 }
 
 /*
- * A strip's meter, behind its EQ: a square at -8.7 dBFS on deck A lights
- * it to there, before the fader, so a fader down leaves it lit; deck B,
- * empty, stays dark; the EQ's kill of every band takes it down. Light
- * shows it on the strip's tick, off hides it and the deck keeps no peak;
- * and only a choice is kept, the default being none. On a phone, with no
- * strips, the same meter is behind the tile's own EQ line.
+ * A strip's spectrum, behind its EQ (the holder, 2026-12-14: "a spectrum
+ * analyzer behind the EQ, it helps when adjusting the EQ"): a tune of two
+ * sines, 100 Hz and 6 kHz, on deck A shows both, each near its -12 dBFS,
+ * before the fader -- so a fader down leaves them shown -- the low one in
+ * LOW's third, under MID's knob, the high one in HI's, over it; deck B,
+ * empty, shows nothing; LOW killed takes the 100 Hz down and leaves the 6
+ * kHz, HI killed the other way round. Light shows it on the strip's tick,
+ * off hides it and the deck keeps nothing, and only a choice is kept.
+ * On a phone, with no strips, the same spectrum is behind the tile's own
+ * EQ line, on the line's axis.
  */
-void embed_test::a_strips_meter_behind_its_eq_shows_its_deck_and_can_be_off() {
-	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("mixer/vu_meter"));
+void embed_test::a_strips_spectrum_behind_its_eq_shows_the_eq_and_can_be_off() {
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("mixer/spectrum"));
 	QTemporaryDir dir;
-	const QString path = dir.filePath(QStringLiteral("meter.wav"));
+	const QString path = dir.filePath(QStringLiteral("two.wav"));
 	{
 		QFile file(path);
 		QVERIFY(file.open(QIODevice::WriteOnly));
-		file.write(make_wav_of(20 * 48000, [](int i) { return (i / 24) % 2 ? 12000 : -12000; }));
+		file.write(make_wav_of(20 * 48000, [](int i) {
+			return int(8200 * (std::sin(2 * M_PI * 100 * i / 48000.0) + std::sin(2 * M_PI * 6000 * i / 48000.0)));
+		}));
 	}
 	snurra_dj dj;
 	dj.resize(1400, 900);
@@ -3205,7 +3211,7 @@ void embed_test::a_strips_meter_behind_its_eq_shows_its_deck_and_can_be_off() {
 	dj.set_deck_count(2);
 	snurra_mixer *mixer = dj.findChild<snurra_mixer *>(QStringLiteral("snurra-mixer"));
 	QVERIFY(mixer && mixer->isVisible());
-	QCOMPARE(mixer->meter_shown(), QStringLiteral("full"));
+	QCOMPARE(mixer->spectrum_shown(), QStringLiteral("full"));
 	snurra_media media;
 	media.path = path;
 	QVERIFY(dj.load(0, media));
@@ -3214,52 +3220,64 @@ void embed_test::a_strips_meter_behind_its_eq_shows_its_deck_and_can_be_off() {
 	const snurra_mixer::strip &a = mixer->strip_of(0);
 	const snurra_mixer::strip &b = mixer->strip_of(1);
 	/* Behind the EQ: from HI's name to LOW's knob, under them. */
-	QTRY_VERIFY_WITH_TIMEOUT(a.meter->isVisible() && a.meter->height() > 0, 2000);
-	QVERIFY(a.meter->geometry().contains(a.high->geometry()));
-	QVERIFY(a.meter->geometry().contains(a.low->geometry()));
-	QVERIFY(!a.meter->geometry().contains(a.fader->geometry()));
+	QTRY_VERIFY_WITH_TIMEOUT(a.spectrum->isVisible() && a.spectrum->height() > 0, 2000);
+	QVERIFY(a.spectrum->geometry().contains(a.high->geometry()));
+	QVERIFY(a.spectrum->geometry().contains(a.low->geometry()));
+	QVERIFY(!a.spectrum->geometry().contains(a.fader->geometry()));
+	/* Each band behind its knob: 100 Hz below MID's knob, 6 kHz above. */
+	auto y_of = [&a](double hz) { return a.spectrum->y() + a.spectrum->height() * (1 - a.spectrum->fraction_of(hz)); };
+	QVERIFY2(y_of(100) > a.mid->geometry().bottom(), qPrintable(QStringLiteral("%1 %2").arg(y_of(100)).arg(a.mid->geometry().bottom())));
+	QVERIFY2(y_of(6000) < a.mid->geometry().top(), qPrintable(QStringLiteral("%1 %2").arg(y_of(6000)).arg(a.mid->geometry().top())));
 	a.fader->setValue(0);
 	tile->set_playing(true);
-	/* 12000 of 32768: -8.7 dB, in the segment from -9. */
-	QTRY_VERIFY_WITH_TIMEOUT(a.meter->shown_db() > -10.0f, 3000);
-	QVERIFY2(a.meter->shown_db() < -8.0f, qPrintable(QString::number(a.meter->shown_db())));
-	QVERIFY(a.meter->held_db() > -10.0f);
-	QCOMPARE(b.meter->shown_db(), snurra_vu::FLOOR_DB);
-	/* Every band killed: down it falls, smoothly, not at once. */
-	tile->set_eq(SNURRA_EQ_KILL, SNURRA_EQ_KILL, SNURRA_EQ_KILL);
-	QTRY_VERIFY_WITH_TIMEOUT(a.meter->shown_db() < -30.0f, 3000);
+	auto said = [&a] {
+		return QStringLiteral("100 Hz %1 dB, 1 kHz %2, 6 kHz %3").arg(a.spectrum->level_at(100)).arg(a.spectrum->level_at(1000)).arg(a.spectrum->level_at(6000));
+	};
+	/* 8200 of 32768: -12 dB each. */
+	QTRY_VERIFY2_WITH_TIMEOUT(a.spectrum->level_at(100) > -16 && a.spectrum->level_at(6000) > -16, qPrintable(said()), 3000);
+	QVERIFY2(a.spectrum->level_at(100) < -8 && a.spectrum->level_at(6000) < -8, qPrintable(said()));
+	QVERIFY2(a.spectrum->level_at(1000) < -40, qPrintable(said()));
+	QCOMPARE(b.spectrum->level_at(100), snurra_spectrum::FLOOR_DB);
+	/* LOW killed: the 100 Hz falls out, smoothly; the 6 kHz stays. */
+	tile->set_eq(SNURRA_EQ_KILL, 0, 0);
+	QTRY_VERIFY2_WITH_TIMEOUT(a.spectrum->level_at(100) < -40, qPrintable(said()), 3000);
+	QVERIFY2(a.spectrum->level_at(6000) > -16, qPrintable(said()));
+	tile->set_eq(0, 0, SNURRA_EQ_KILL);
+	QTRY_VERIFY2_WITH_TIMEOUT(a.spectrum->level_at(6000) < -40 && a.spectrum->level_at(100) > -16, qPrintable(said()), 3000);
 	tile->set_eq(0, 0, 0);
-	QTRY_VERIFY_WITH_TIMEOUT(a.meter->shown_db() > -10.0f, 3000);
-	QVERIFY(!QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).contains(QStringLiteral("mixer/vu_meter")));
+	QTRY_VERIFY2_WITH_TIMEOUT(a.spectrum->level_at(6000) > -16, qPrintable(said()), 3000);
+	QVERIFY(!QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).contains(QStringLiteral("mixer/spectrum")));
 
-	mixer->set_meter_mode(QStringLiteral("light"));
-	QCOMPARE(QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("mixer/vu_meter")).toString(), QStringLiteral("light"));
-	QTRY_VERIFY_WITH_TIMEOUT(a.meter->shown_db() > -10.0f, 3000);
-	QCOMPARE(a.meter->held_db(), snurra_vu::FLOOR_DB);
+	mixer->set_spectrum_mode(QStringLiteral("light"));
+	QCOMPARE(QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("mixer/spectrum")).toString(), QStringLiteral("light"));
+	QTRY_VERIFY2_WITH_TIMEOUT(a.spectrum->level_at(100) > -16, qPrintable(said()), 3000);
 
-	mixer->set_meter_mode(QStringLiteral("off"));
-	QTRY_VERIFY_WITH_TIMEOUT(a.meter->isHidden(), 1000);
-	tile->deck()->take_peak();
+	mixer->set_spectrum_mode(QStringLiteral("off"));
+	QTRY_VERIFY_WITH_TIMEOUT(a.spectrum->isHidden(), 1000);
+	std::vector<float> kept(16);
+	const uint32_t was = tile->deck()->scope(kept.data(), 16);
 	QTest::qWait(300);
-	QCOMPARE(tile->deck()->take_peak(), 0.0f);
+	QCOMPARE(tile->deck()->scope(kept.data(), 16), was);
 
-	mixer->set_meter_mode(QString());
-	QVERIFY(!QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).contains(QStringLiteral("mixer/vu_meter")));
-	QTRY_VERIFY_WITH_TIMEOUT(a.meter->isVisible() && a.meter->shown_db() > -10.0f, 3000);
+	mixer->set_spectrum_mode(QString());
+	QVERIFY(!QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).contains(QStringLiteral("mixer/spectrum")));
+	QTRY_VERIFY2_WITH_TIMEOUT(a.spectrum->isVisible() && a.spectrum->level_at(100) > -16, qPrintable(said()), 3000);
 
-	/* A phone: no strips, and the meter behind the tile's own EQ line. */
+	/* A phone: no strips, and the spectrum behind the tile's own EQ line,
+	 * where the line puts each frequency. */
 	dj.resize(412, 915);
 	QTRY_VERIFY_WITH_TIMEOUT(mixer->isHidden(), 2000);
-	snurra_vu *behind = static_cast<snurra_vu *>(tile->findChild<QWidget *>(QStringLiteral("snurra-vu")));
+	snurra_spectrum *behind = static_cast<snurra_spectrum *>(tile->findChild<QWidget *>(QStringLiteral("snurra-spectrum")));
 	QWidget *line = tile->findChild<QWidget *>(QStringLiteral("snurra-eq"));
 	QVERIFY(behind && line);
-	QTRY_VERIFY_WITH_TIMEOUT(behind->isVisible() && behind->shown_db() > -10.0f, 3000);
+	QTRY_VERIFY_WITH_TIMEOUT(behind->isVisible() && behind->level_at(100) > -16 && behind->level_at(6000) > -16, 3000);
+	QCOMPARE(behind->fraction_of(250), snurra_eq_fraction_of(250));
 	QCOMPARE(behind->geometry(), line->geometry());
 	QVERIFY(behind->parentWidget() == line->parentWidget());
 	QVERIFY(behind->parentWidget()->children().indexOf(behind) < behind->parentWidget()->children().indexOf(line));   /* under it */
-	mixer->set_meter_mode(QStringLiteral("off"));
+	mixer->set_spectrum_mode(QStringLiteral("off"));
 	QTRY_VERIFY_WITH_TIMEOUT(behind->isHidden(), 1000);
-	mixer->set_meter_mode(QString());
+	mixer->set_spectrum_mode(QString());
 	tile->set_playing(false);
 }
 

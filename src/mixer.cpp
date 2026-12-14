@@ -5,6 +5,7 @@
 #include "snurra/eq.h"
 #include "snurra/tile.h"
 #include "snurra/engine.h"
+#include "snurra/deck.h"
 
 #include <QProgressBar>
 
@@ -22,6 +23,7 @@
 #include <QVBoxLayout>
 
 #include <cmath>
+#include <complex>
 
 namespace {
 
@@ -41,60 +43,129 @@ float db_of(int step) {
 }
 
 namespace {
-/* Read once, then as set: a tile asks ten times a second. */
-QString &meter_cache() {
-	static QString chosen = QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("mixer/vu_meter")).toString();
+/* Read once, then as set: a tile asks ten times a second. Kept as
+ * mixer/spectrum; a choice made of the level meter it replaced
+ * (mixer/vu_meter, 2026-12-11) was a choice about the same cost, and is
+ * taken until one is made again. */
+QString &spectrum_cache() {
+	static QString chosen = [] {
+		QSettings settings(QStringLiteral("snurra"), QStringLiteral("snurra"));
+		if (settings.contains(QStringLiteral("mixer/spectrum"))) return settings.value(QStringLiteral("mixer/spectrum")).toString();
+		return settings.value(QStringLiteral("mixer/vu_meter")).toString();
+	}();
 	return chosen;
 }
+
+/* An FFT in place, radix 2; `n` a power of two. */
+void fft(std::vector<std::complex<float>> &a) {
+	const size_t n = a.size();
+	for (size_t i = 1, j = 0; i < n; ++i) {
+		size_t bit = n >> 1;
+		for (; j & bit; bit >>= 1) j ^= bit;
+		j ^= bit;
+		if (i < j) std::swap(a[i], a[j]);
+	}
+	for (size_t len = 2; len <= n; len <<= 1) {
+		const double turn = -2 * M_PI / double(len);
+		const std::complex<float> step(float(std::cos(turn)), float(std::sin(turn)));
+		for (size_t i = 0; i < n; i += len) {
+			std::complex<float> w(1, 0);
+			for (size_t k = 0; k < len / 2; ++k) {
+				const std::complex<float> u = a[i + k], v = a[i + k + len / 2] * w;
+				a[i + k] = u + v;
+				a[i + k + len / 2] = u - v;
+				w *= step;
+			}
+		}
+	}
 }
 
-snurra_vu::snurra_vu(QWidget *parent) : QWidget(parent) {
+constexpr int BAR = 4;   /* px a bar, gap included */
+}
+
+snurra_spectrum::snurra_spectrum(QWidget *parent) : QWidget(parent) {
 	setAttribute(Qt::WA_TransparentForMouseEvents);
 	setFocusPolicy(Qt::NoFocus);
 }
 
-void snurra_vu::show_peak(float peak, bool smooth) {
-	const float db = peak > 0 ? std::max(FLOOR_DB, 20 * std::log10(peak)) : FLOOR_DB;
-	const qint64 now = QDateTime::currentMSecsSinceEpoch();
-	const float was = m_db;
-	const float held_was = m_held;
-	if (!smooth) {
-		m_db = db;
-		m_held = FLOOR_DB;
-	} else {
-		const float fallen = m_last_ms < 0 ? FLOOR_DB : m_db - 24.0f * float(now - m_last_ms) / 1000.0f;
-		m_db = std::max(db, std::max(FLOOR_DB, fallen));
-		if (db >= m_held || now - m_held_ms > 1000) {
-			m_held = db;
-			m_held_ms = now;
-		}
-	}
-	m_last_ms = now;
-	/* A segment is 3 dB: only a change of one is painted. */
-	if (int(std::floor((was - FLOOR_DB) / 3)) != int(std::floor((m_db - FLOOR_DB) / 3))
-	    || int(std::floor((held_was - FLOOR_DB) / 3)) != int(std::floor((m_held - FLOOR_DB) / 3)))
-		update();
+double snurra_spectrum::fraction_of(double hz) const {
+	if (m_across) return snurra_eq_fraction_of(hz);
+	/* A third each: LOW to 250 Hz, MID to 4 kHz, HI to 20 kHz. */
+	hz = std::clamp(hz, 20.0, 20000.0);
+	if (hz < 250) return std::log(hz / 20) / std::log(250.0 / 20) / 3;
+	if (hz < 4000) return (1 + std::log(hz / 250) / std::log(4000.0 / 250)) / 3;
+	return (2 + std::log(hz / 4000) / std::log(20000.0 / 4000)) / 3;
 }
 
-void snurra_vu::paintEvent(QPaintEvent *) {
-	const int segments = int(-FLOOR_DB / 3);
-	const int lit = int(std::floor((m_db - FLOOR_DB) / 3));
-	const int held = m_held > FLOOR_DB ? int(std::floor((m_held - FLOOR_DB) / 3)) : -1;
-	if (lit <= 0 && held < 0) return;
-	QPainter paint(this);
-	const double step = double(m_across ? width() : height()) / segments;
-	for (int segment = 0; segment < segments; ++segment) {
-		const bool on = segment < lit;
-		if (!on && segment != held - 1) continue;
-		const float top_db = FLOOR_DB + 3.0f * float(segment + 1);
-		QColor colour = top_db > -3 ? QColor(230, 40, 30) : top_db > -9 ? QColor(240, 170, 20) : QColor(40, 200, 60);
-		colour.setAlpha(on ? 70 : 120);
-		if (m_across) {
-			paint.fillRect(QRectF(segment * step + 1, 1, step - 1, height() - 2), colour);
-		} else {
-			const double bottom = height() - segment * step;
-			paint.fillRect(QRectF(1, bottom - step + 1, width() - 2, step - 1), colour);
+double snurra_spectrum::hz_at(double fraction) const {
+	if (m_across) return snurra_eq_hz_at(fraction);
+	fraction = std::clamp(fraction, 0.0, 1.0) * 3;
+	if (fraction < 1) return 20 * std::pow(250.0 / 20, fraction);
+	if (fraction < 2) return 250 * std::pow(4000.0 / 250, fraction - 1);
+	return 4000 * std::pow(20000.0 / 4000, fraction - 2);
+}
+
+void snurra_spectrum::show_deck(const snurra_deck *deck, bool smooth) {
+	const int bars = std::max(1, (m_across ? width() : height()) / BAR);
+	std::vector<float> now(size_t(bars), FLOOR_DB);
+	/* What the deck kept since the last look; nothing new is silence. */
+	constexpr int N = snurra_deck::SCOPE;
+	static thread_local std::vector<float> frames(N);
+	const uint32_t at = deck ? deck->scope(frames.data(), N) : m_last_at;
+	if (deck && at != m_last_at) {
+		std::vector<std::complex<float>> bins(N);
+		for (int i = 0; i < N; ++i) bins[size_t(i)] = frames[size_t(i)] * float(0.5 - 0.5 * std::cos(2 * M_PI * i / (N - 1)));
+		fft(bins);
+		const double rate = deck->rate() > 0 ? deck->rate() : 48000;
+		for (int bar = 0; bar < bars; ++bar) {
+			const double from = hz_at(double(bar) / bars), to = hz_at(double(bar + 1) / bars);
+			/* The loudest bin in its stretch, or the nearest where the
+			 * stretch is narrower than a bin. */
+			int first = int(std::floor(from * N / rate)), last = int(std::ceil(to * N / rate));
+			first = std::clamp(first, 1, N / 2 - 1);
+			last = std::clamp(last, first, N / 2 - 1);
+			float most = 0;
+			for (int k = first; k <= last; ++k) most = std::max(most, std::abs(bins[size_t(k)]));
+			/* A full-scale sine under a Hann window: N / 4. */
+			const float db = most > 0 ? 20 * std::log10(most * 4 / N) : FLOOR_DB;
+			now[size_t(bar)] = std::clamp(db, FLOOR_DB, 0.0f);
 		}
+	}
+	m_last_at = at;
+	const qint64 ms = QDateTime::currentMSecsSinceEpoch();
+	const float fall = smooth && m_last_ms >= 0 ? 40.0f * float(ms - m_last_ms) / 1000.0f : 1000.0f;
+	m_last_ms = ms;
+	if (m_shown.size() != now.size()) m_shown.assign(now.size(), FLOOR_DB);
+	bool moved = false;
+	for (size_t bar = 0; bar < now.size(); ++bar) {
+		const float shown = std::max(now[bar], m_shown[bar] - fall);
+		moved = moved || std::abs(shown - m_shown[bar]) > 0.5f;
+		m_shown[bar] = shown;
+	}
+	if (moved) update();
+}
+
+float snurra_spectrum::level_at(double hz) const {
+	if (m_shown.empty()) return FLOOR_DB;
+	const int bar = std::clamp(int(fraction_of(hz) * double(m_shown.size())), 0, int(m_shown.size()) - 1);
+	return m_shown[size_t(bar)];
+}
+
+void snurra_spectrum::paintEvent(QPaintEvent *) {
+	if (m_shown.empty()) return;
+	QPainter paint(this);
+	QColor colour = palette().color(QPalette::Highlight);
+	colour.setAlpha(80);
+	const int bars = int(m_shown.size());
+	const int along = m_across ? width() : height(), deep = m_across ? height() : width();
+	for (int bar = 0; bar < bars; ++bar) {
+		const float db = m_shown[size_t(bar)];
+		if (db <= FLOOR_DB) continue;
+		const double reach = double(deep) * double(db - FLOOR_DB) / double(-FLOOR_DB);
+		const double start = double(bar) * along / bars;
+		const double size = std::max(1.0, double(along) / bars - 1);
+		if (m_across) paint.fillRect(QRectF(start, height() - reach, size, reach), colour);
+		else paint.fillRect(QRectF(0, height() - start - size, reach, size), colour);
 	}
 }
 
@@ -111,13 +182,13 @@ snurra_mixer::snurra_mixer(QWidget *parent) : QWidget(parent) {
 		if (isVisible()) refresh();
 	});
 	tick->start();
-	m_meter_chosen = meter_cache();
-	m_meter_timer = new QTimer(this);
-	m_meter_timer->setInterval(33);
-	connect(m_meter_timer, &QTimer::timeout, this, [this] {
-		if (isVisible()) meter_tick();
+	m_spectrum_chosen = spectrum_cache();
+	m_spectrum_timer = new QTimer(this);
+	m_spectrum_timer->setInterval(33);
+	connect(m_spectrum_timer, &QTimer::timeout, this, [this] {
+		if (isVisible()) spectrum_tick();
 	});
-	if (meter_shown() == QLatin1String("full")) m_meter_timer->start();
+	if (spectrum_shown() == QLatin1String("full")) m_spectrum_timer->start();
 	/* The view it was made in: its width says whether there is room,
 	 * wherever a layout puts the mixer inside it (layout.h). */
 	m_room = parent;
@@ -171,21 +242,21 @@ void snurra_mixer::set_deck_count(int count) {
 		};
 		one.gain = dial(tr("GAIN"), tr("gain"), -12, 12);
 		/* Made first, so everything after it is drawn over it. */
-		one.meter = new snurra_vu(one.box);
-		one.meter->setObjectName(QStringLiteral("snurra-vu-%1").arg(letter.toLower()));
-		one.meter->setAccessibleName(tr("Deck %1 meter").arg(letter));
+		one.spectrum = new snurra_spectrum(one.box);
+		one.spectrum->setObjectName(QStringLiteral("snurra-spectrum-%1").arg(letter.toLower()));
+		one.spectrum->setAccessibleName(tr("Deck %1 spectrum").arg(letter));
 		one.high = dial(tr("HI"), tr("high"), KILL_STEP, 100);
 		one.high_name = named;
 		QLabel *mid_name = nullptr;
 		one.mid = dial(tr("MID"), tr("mid"), KILL_STEP, 100);
 		mid_name = named;
 		one.low = dial(tr("LOW"), tr("low"), KILL_STEP, 100);
-		/* The meter's choice, on what is behind and around it: a right
+		/* The spectrum's choice, on what is behind and around it: a right
 		 * click, or a finger held. */
 		for (QLabel *label : { name, one.high_name, mid_name, named }) {
 			label->setContextMenuPolicy(Qt::CustomContextMenu);
 			snurra_menu_on_hold(label);
-			connect(label, &QWidget::customContextMenuRequested, this, [this, label](const QPoint &at) { meter_menu(label, at); });
+			connect(label, &QWidget::customContextMenuRequested, this, [this, label](const QPoint &at) { spectrum_menu(label, at); });
 		}
 		/* A DJ mixer's one-knob filter, under the EQ as Traktor's and
 		 * Mixxx's: left a low pass, right a high pass, the middle none. */
@@ -375,54 +446,55 @@ snurra_mixer::master_strip snurra_master_strip(QWidget *parent, snurra_engine *e
 	return m_master;
 }
 
-QString snurra_meter_shown() {
-	const QString &chosen = meter_cache();
+QString snurra_spectrum_shown() {
+	const QString &chosen = spectrum_cache();
 	if (chosen == QLatin1String("light") || chosen == QLatin1String("off")) return chosen;
 	return QStringLiteral("full");
 }
 
-QString snurra_mixer::meter_shown() const {
-	return snurra_meter_shown();
+QString snurra_mixer::spectrum_shown() const {
+	return snurra_spectrum_shown();
 }
 
-void snurra_mixer::set_meter_mode(const QString &mode) {
-	m_meter_chosen = mode == QLatin1String("full") || mode == QLatin1String("light") || mode == QLatin1String("off") ? mode : QString();
+void snurra_mixer::set_spectrum_mode(const QString &mode) {
+	m_spectrum_chosen = mode == QLatin1String("full") || mode == QLatin1String("light") || mode == QLatin1String("off") ? mode : QString();
 	QSettings settings(QStringLiteral("snurra"), QStringLiteral("snurra"));
-	meter_cache() = m_meter_chosen;
-	if (m_meter_chosen.isEmpty()) settings.remove(QStringLiteral("mixer/vu_meter"));
-	else settings.setValue(QStringLiteral("mixer/vu_meter"), m_meter_chosen);
-	if (meter_shown() == QLatin1String("full")) m_meter_timer->start();
-	else m_meter_timer->stop();
-	for (const strip &one : m_strips) one.meter->show_peak(0, false);
+	spectrum_cache() = m_spectrum_chosen;
+	settings.remove(QStringLiteral("mixer/vu_meter"));
+	if (m_spectrum_chosen.isEmpty()) settings.remove(QStringLiteral("mixer/spectrum"));
+	else settings.setValue(QStringLiteral("mixer/spectrum"), m_spectrum_chosen);
+	if (spectrum_shown() == QLatin1String("full")) m_spectrum_timer->start();
+	else m_spectrum_timer->stop();
+	for (const strip &one : m_strips) one.spectrum->show_deck(nullptr, false);
 	refresh();
 }
 
-void snurra_mixer::meter_menu(QWidget *on, const QPoint &at) {
+void snurra_mixer::spectrum_menu(QWidget *on, const QPoint &at) {
 	QMenu menu(this);
-	menu.setObjectName(QStringLiteral("snurra-meter-menu"));
+	menu.setObjectName(QStringLiteral("snurra-spectrum-menu"));
 	auto add = [&](const QString &name, const QString &mode) {
 		QAction *one = menu.addAction(name);
 		one->setCheckable(true);
-		one->setChecked(m_meter_chosen == mode);
-		connect(one, &QAction::triggered, this, [this, mode] { set_meter_mode(mode); });
+		one->setChecked(m_spectrum_chosen == mode);
+		connect(one, &QAction::triggered, this, [this, mode] { set_spectrum_mode(mode); });
 	};
-	add(tr("Meters: default (full)"), QString());
-	add(tr("Meters full"), QStringLiteral("full"));
-	add(tr("Meters light, for a slow machine"), QStringLiteral("light"));
-	add(tr("Meters off"), QStringLiteral("off"));
+	add(tr("Spectrum: default (full)"), QString());
+	add(tr("Spectrum full"), QStringLiteral("full"));
+	add(tr("Spectrum light, for a slow machine"), QStringLiteral("light"));
+	add(tr("Spectrum off"), QStringLiteral("off"));
 	menu.exec(on->mapToGlobal(at));
 }
 
 /* Behind HI's name down to LOW's knob, the strip's whole width. */
-void snurra_mixer::place_meter(const strip &one) {
+void snurra_mixer::place_spectrum(const strip &one) {
 	const QRect area(0, one.high_name->geometry().top(), one.box->width(), one.low->geometry().bottom() - one.high_name->geometry().top() + 1);
-	if (one.meter->geometry() != area) one.meter->setGeometry(area);
+	if (one.spectrum->geometry() != area) one.spectrum->setGeometry(area);
 }
 
-void snurra_mixer::meter_tick() {
+void snurra_mixer::spectrum_tick() {
 	for (size_t deck = 0; deck < m_strips.size(); ++deck) {
 		snurra_tile *tile = tile_of ? tile_of(int(deck)) : nullptr;
-		m_strips[deck].meter->show_peak(tile ? tile->deck()->take_peak() : 0.0f, true);
+		m_strips[deck].spectrum->show_deck(tile ? tile->deck() : nullptr, true);
 	}
 }
 
@@ -499,11 +571,11 @@ void snurra_mixer::refresh() {
 		one.eq->blockSignals(true);
 		one.eq->setChecked(eq_opened && eq_opened(int(deck)));
 		one.eq->blockSignals(false);
-		const QString meter = meter_shown();
-		one.meter->setVisible(meter != QLatin1String("off"));
-		if (meter != QLatin1String("off")) place_meter(one);
-		if (tile) tile->deck()->set_metered(meter != QLatin1String("off"));
-		if (meter == QLatin1String("light")) one.meter->show_peak(tile ? tile->deck()->take_peak() : 0.0f, false);
+		const QString shown = spectrum_shown();
+		one.spectrum->setVisible(shown != QLatin1String("off"));
+		if (shown != QLatin1String("off")) place_spectrum(one);
+		if (tile) tile->deck()->set_metered(shown != QLatin1String("off"));
+		if (shown == QLatin1String("light")) one.spectrum->show_deck(tile ? tile->deck() : nullptr, false);
 		if (!tile) continue;
 		const snurra_tile_state state = tile->state();
 		show(one.gain, int(std::lround(tile->gain_db())));

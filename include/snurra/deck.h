@@ -5,6 +5,7 @@
 #include <QStringList>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <functional>
@@ -167,11 +168,15 @@ public:
 	 * and envelope together: what is heard of it, for a meter that shows
 	 * the automation moving (project.md sec 3f). 0 while silent. */
 	float heard_gain() const { return m_heard_gain.load(std::memory_order_relaxed); }
-	/* A channel meter's: the loudest frame since asked last, after the
-	 * gain knob and the EQ and before the fader, as a DJ mixer's channel
-	 * meter reads -- kept only while metered, a meter shown. */
+	/* A spectrum's (mixer.h, snurra_spectrum): the last SCOPE frames as
+	 * heard after the gain knob and the EQ and before the fader, as a DJ
+	 * mixer's channel display reads, the two sides summed -- kept only
+	 * while metered, a spectrum shown. scope() copies the last `count`,
+	 * oldest first, and says how many frames were ever kept, so a reader
+	 * can tell a deck that has gone quiet from one still sounding. */
+	static constexpr int SCOPE = 4096;
 	void set_metered(bool metered) { m_metered.store(metered, std::memory_order_relaxed); }
-	float take_peak() { return m_peak.exchange(0.0f, std::memory_order_relaxed); }
+	uint32_t scope(float *out, int count) const;
 	/* A sampler's (the touch pad's KP3, the drum pads' sounds): the
 	 * track's frames [from, from + frames), stereo, copied by the callback
 	 * out of its history; asked, then taken once there -- empty where the
@@ -491,7 +496,10 @@ private:
 	std::atomic<float> m_mix{ 1 };
 	std::atomic<float> m_heard_gain{ 0 };
 	std::atomic<bool> m_metered{ false };
-	std::atomic<float> m_peak{ 0 };
+	/* Written by the callback alone, a word at a time: a reader may see
+	 * a frame or two of the next period, which a picture does not mind. */
+	std::array<std::atomic<float>, SCOPE> m_scope{};
+	std::atomic<uint32_t> m_scope_at{ 0 };
 	/* The sample: 0 none asked, 1 asked (the GUI's buffer ready), 3 the
 	 * callback copying, 2 made (the callback done with it). */
 	std::atomic<int> m_sample_state{ 0 };

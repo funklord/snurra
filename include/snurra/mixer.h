@@ -15,35 +15,47 @@ class QLabel;
 class QProgressBar;
 
 /*
- * A channel's meter, drawn behind its EQ knobs (the holder, 2026-12-11:
- * "a VU-meter feature behind the EQ, configurable for performance or
- * off"): segments of 3 dB from -36 dBFS to 0, green, then amber from
- * -9, red from -3, faint enough that the knobs read over it. What it
- * shows is the deck's peak after its gain and EQ, before the fader
- * (snurra_deck::take_peak), as a DJM's channel meter.
+ * A channel's spectrum, drawn behind its EQ (the holder, 2026-12-14: "I
+ * meant a spectrum analyzer behind the EQ, it helps when adjusting the
+ * EQ" -- a level meter, built 2026-12-11 from "a VU-meter feature behind
+ * the EQ, configurable for performance or off", was the wrong reading).
+ * What it shows is the deck as heard after its gain and EQ, before the
+ * fader (snurra_deck::scope), so a band killed falls out of the picture
+ * as it falls out of the sound: bars of 4 px, each the loudest bin of an
+ * FFT of the last 4096 frames in its stretch of frequency, -66 dB to 0
+ * dB full scale, faint enough that the knobs read over it.
+ *
+ * Its axis is the EQ's it sits behind. Across, as behind a tile's drawn
+ * line: 20 Hz to 20 kHz left to right by octaves, the line's own reckoning
+ * (snurra_eq_fraction_of), bars rising. Upward, behind a strip's knobs
+ * HI over MID over LOW: the low third 20 to 250 Hz, the middle 250 Hz to 4
+ * kHz, the top 4 to 20 kHz -- each knob's band behind it, as the
+ * crossovers are -- bars reaching out from the left.
  */
-class snurra_vu : public QWidget {
+class snurra_deck;
+class snurra_spectrum : public QWidget {
 public:
-	explicit snurra_vu(QWidget *parent);
-	static constexpr float FLOOR_DB = -36.0f;
-	/* Left to right, as behind a tile's drawn EQ, rather than upward. */
+	explicit snurra_spectrum(QWidget *parent);
+	static constexpr float FLOOR_DB = -66.0f;
 	void set_across(bool across) { m_across = across; }
-	/* The loudest since the last, as a gain. Smooth: falls at 24 dB a
-	 * second and holds its peak for a second, a meter's way; else shown
-	 * as it is, with no hold. */
-	void show_peak(float peak, bool smooth);
-	float shown_db() const { return m_db; }
-	float held_db() const { return m_held; }
+	/* The deck's last frames, a picture of them. Smooth: a bar falls at
+	 * 40 dB a second, an analyser's way; else shown as it is. A deck that
+	 * kept nothing new since the last look shows silence. */
+	void show_deck(const snurra_deck *deck, bool smooth);
+	/* The level shown at a frequency, in dB, for a test. */
+	float level_at(double hz) const;
+	/* Where a frequency is along the axis, 0 at its low end to 1. */
+	double fraction_of(double hz) const;
+	double hz_at(double fraction) const;
 
 protected:
 	void paintEvent(QPaintEvent *event) override;
 
 private:
 	bool m_across = false;
-	float m_db = FLOOR_DB;
-	float m_held = FLOOR_DB;
+	std::vector<float> m_shown;   /* dB, a bar each, low to high */
+	uint32_t m_last_at = 0;
 	qint64 m_last_ms = -1;
-	qint64 m_held_ms = 0;
 };
 
 /*
@@ -122,7 +134,7 @@ public:
 		QToolButton *eq = nullptr;
 		QWidget *box = nullptr;
 		QLabel *high_name = nullptr;
-		snurra_vu *meter = nullptr;   /* behind HI to LOW */
+		snurra_spectrum *spectrum = nullptr;   /* behind HI to LOW */
 	};
 	const strip &strip_of(int deck) const { return m_strips.at(size_t(deck)); }
 	/* The channel knob's effect, every deck's (snurra_tile's colour). */
@@ -133,9 +145,9 @@ public:
 	 * they are: for a slow machine), "off" (none drawn, none measured);
 	 * empty follows the default, full. Kept only where chosen
 	 * (mixer/vu_meter), as a config file keeps intent. */
-	void set_meter_mode(const QString &mode);
-	QString meter_mode() const { return m_meter_chosen; }
-	QString meter_shown() const;
+	void set_spectrum_mode(const QString &mode);
+	QString spectrum_mode() const { return m_spectrum_chosen; }
+	QString spectrum_shown() const;
 
 protected:
 	bool eventFilter(QObject *watched, QEvent *event) override;
@@ -150,11 +162,11 @@ protected:
 private:
 	void name_colours();
 	void refresh();
-	void meter_menu(QWidget *on, const QPoint &at);
-	void place_meter(const strip &one);
-	void meter_tick();
-	QString m_meter_chosen;   /* empty: the default */
-	class QTimer *m_meter_timer = nullptr;
+	void spectrum_menu(QWidget *on, const QPoint &at);
+	void place_spectrum(const strip &one);
+	void spectrum_tick();
+	QString m_spectrum_chosen;   /* empty: the default */
+	class QTimer *m_spectrum_timer = nullptr;
 
 	std::vector<strip> m_strips;
 	master_strip m_master;
@@ -168,9 +180,9 @@ private:
 /* A master section's controls, wired to `engine`, in a box of their own
  * under `parent` -- the decks' mixer's, or a player window's -- and their
  * refresh from the engine, a meter's look included. */
-/* The meters' way, as chosen on any mixer (snurra_mixer::set_meter_mode):
+/* The meters' way, as chosen on any mixer (snurra_mixer::set_spectrum_mode):
  * "full", "light" or "off". */
-QString snurra_meter_shown();
+QString snurra_spectrum_shown();
 
 snurra_mixer::master_strip snurra_master_strip(QWidget *parent, snurra_engine *engine, bool row = false);
 void snurra_master_refresh(const snurra_mixer::master_strip &strip, snurra_engine *engine);
