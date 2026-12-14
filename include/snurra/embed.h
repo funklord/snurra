@@ -286,6 +286,7 @@ public:
 	 * the deck heard most, in its tempo, doubling or answering its own. */
 	class snurra_drum_follower *drum_follower();
 #endif
+#ifdef CONFIG_SNURRA_STEMS
 	/* The library's "Separate into stems" (sec 3e): each through Demucs
 	 * in turn, kept, and a deck playing one given its stems when it is
 	 * done. */
@@ -296,6 +297,7 @@ public:
 	 * deck has its stems when done. Off unless chosen, kept. */
 	bool separate_on_load() const;
 	void set_separate_on_load(bool on);
+#endif
 
 	/* -1, A alone; 1, B alone; 0, both at equal power (-3 dB each). */
 	void set_crossfader(double position);

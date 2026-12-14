@@ -22,7 +22,7 @@ SNURRA_ROOT = $$PWD
 # CONFIG_SNURRA_X=1 to the code and its files to the build; one out
 # compiles none of them, and a part that needs another refuses to be in
 # without it. Read here, so a consumer needs nothing but qmake.
-SNURRA_PARTS = FOLLOWERS DJ FX
+SNURRA_PARTS = FOLLOWERS DJ FX STEMS
 SNURRA_CONFIG_LINES =
 !isEmpty(SNURRA_CONFIG) {
     !exists($$SNURRA_CONFIG): error("snurra: no configuration at $$SNURRA_CONFIG")
@@ -85,7 +85,6 @@ SOURCES += \
     $$SNURRA_ROOT/src/spectrum.cpp \
     $$SNURRA_ROOT/src/controls.cpp \
     $$SNURRA_ROOT/src/snap.cpp \
-    $$SNURRA_ROOT/src/separate.cpp \
     $$SNURRA_ROOT/src/source.cpp \
     $$SNURRA_ROOT/src/stretch.cpp \
     $$SNURRA_ROOT/src/subtitles.cpp \
@@ -128,6 +127,13 @@ contains(SNURRA_IN, FX) {
     HEADERS += \
         $$SNURRA_ROOT/include/snurra/drum_sounds.h \
         $$SNURRA_ROOT/include/snurra/fx_panel.h
+}
+
+# Stems (sec 3e): a track's drums, bass, other and vocals, made by Demucs
+# or read from a stem file, each heard or not on a deck.
+contains(SNURRA_IN, STEMS) {
+    SOURCES += $$SNURRA_ROOT/src/separate.cpp
+    HEADERS += $$SNURRA_ROOT/include/snurra/separate.h
 }
 
 # The followers (sec 3g): a bass and drums played with the track heard most.
@@ -174,7 +180,6 @@ HEADERS += \
     $$SNURRA_ROOT/include/snurra/spectrum.h \
     $$SNURRA_ROOT/include/snurra/controls.h \
     $$SNURRA_ROOT/include/snurra/snap.h \
-    $$SNURRA_ROOT/include/snurra/separate.h \
     $$SNURRA_ROOT/include/snurra/source.h \
     $$SNURRA_ROOT/include/snurra/spsc.h \
     $$SNURRA_ROOT/include/snurra/stretch.h \

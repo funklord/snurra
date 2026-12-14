@@ -52,7 +52,9 @@
 
 #include "snurra/beats.h"
 #include "snurra/deck.h"
+#ifdef CONFIG_SNURRA_STEMS
 #include "snurra/separate.h"
+#endif
 #include "snurra/library.h"
 #include "snurra/timeline.h"
 #include "snurra/engine.h"
@@ -2297,8 +2299,13 @@ void snurra_tile::set_history_on_decks(bool on) {
 QString snurra_tile::stems_for(const snurra_tile_state &state) {
 	if (state.audio_track >= 0 || !state.player.empty()) return {};
 	const QString source = state.sound_source();
+#ifdef CONFIG_SNURRA_STEMS
 	if (!snurra_stem_names(source).isEmpty()) return source;
 	return QFileInfo(source).isFile() ? snurra_separation::kept(source) : QString();
+#else
+	(void)source;
+	return QString();   /* built without stems: a stem file plays as its mix */
+#endif
 }
 
 snurra_deck::start_t snurra_tile::start_for(const snurra_tile_state &state, int rate) {
@@ -2312,6 +2319,7 @@ snurra_deck::start_t snurra_tile::start_for(const snurra_tile_state &state, int 
 	start.playing = state.playing;
 	start.level = float(state.level) / 100;
 	start.audio_track = state.audio_track;
+#ifdef CONFIG_SNURRA_STEMS
 	if (stems_on_decks) {
 		start.stems = stems_for(state);
 		/* Room for those it may yet be given: a file of this computer's,
@@ -2319,6 +2327,7 @@ snurra_deck::start_t snurra_tile::start_for(const snurra_tile_state &state, int 
 		start.stems_room = start.stems.isEmpty() && state.audio_track < 0 && state.player.empty()
 		                   && QFileInfo(state.sound_source()).isFile();
 	}
+#endif
 	start.end_frame = state.end_us > 0 ? snurra_us_to_frames(state.end_us, rate) : 0;
 	if (!state.player.empty()) {
 		const std::vector<snurra_tile_state> player = state.player;
@@ -2694,8 +2703,13 @@ void snurra_tile::show_stems() {
 	 * -- where Demucs is here, or opened where they were kept. */
 	const QString file = m_state.sound_source();
 	const bool plain = count == 0 && m_state.player.empty() && QFileInfo(file).isFile() && snurra_stem_names(file).isEmpty();
+#ifdef CONFIG_SNURRA_STEMS
 	const bool kept = plain && !snurra_separation::kept(file).isEmpty();
 	const bool makes = plain && (kept || !snurra_separation::program().isEmpty());
+#else
+	(void)plain;
+	const bool kept = false, makes = false;   /* built without stems */
+#endif
 	/* A word, so the row keeps its room for the key; said whole in its
 	 * name and tip. */
 	m_make_stems->setText(tr("stems"));

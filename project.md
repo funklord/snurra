@@ -155,9 +155,15 @@ and everything above it knows nothing of SFTP or fuzznet.
   and 554 kB without effects as well. What grew is what `snurra_player`
   reaches: the tile (+65 kB since 608c4d6), free functions (+74 kB), the
   deck (+12 kB), the drawn EQ and its isolator (+11 kB), the waveform
-  (+8 kB). Told to beerssh (their inbox, 20261214T1511Z). **Next:** stems,
-  the drawn EQ with the spectrum, and the player's window (`snurra_node`,
-  the wire, the master strip it shares with the mixer).
+  (+8 kB). Told to beerssh (their inbox, 20261214T1511Z). STEMS:
+  separating a track with Demucs, "stems" by a deck's name and the
+  separation in the menus, the stems' row on a deck, a stem file opened
+  as a stack of lanes, a follower hearing a stem of its own; out, a stem
+  file plays as its mix and no deck makes room for stems. The deck's own
+  mixing of stems stays compiled but never runs (its room is never
+  made), which kept the guards to the places a person reaches stems.
+  **Next:** the drawn EQ with the spectrum, and the player's window
+  (`snurra_node`, the wire, the master strip it shares with the mixer).
 - **No licence yet.** Absent on purpose until the holder decides; not a
   gap to fill.
 

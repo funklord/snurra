@@ -1533,6 +1533,7 @@ void video_test::a_files_waveform_is_kept_until_it_changes() {
  * four; a manifest listing twenty stems opens eight.
  */
 void video_test::a_stem_file_names_its_own_stems() {
+#ifdef CONFIG_SNURRA_STEMS
 	auto box = [](const char *type, const QByteArray &body, bool to_end = false) {
 		QByteArray out(4, 0);
 		qToBigEndian<quint32>(to_end ? 0 : quint32(8 + body.size()), out.data());
@@ -1573,6 +1574,9 @@ void video_test::a_stem_file_names_its_own_stems() {
 	QCOMPARE(eight.last(), QStringLiteral("s7"));
 	/* Not a stem file by its name: nothing is read. */
 	QVERIFY(snurra_stem_names(stem_file(QStringLiteral("own.mp4"), own)).isEmpty());
+#else
+	QSKIP("built without stems (CONFIG_SNURRA_STEMS)");
+#endif
 }
 
 /*
@@ -1585,6 +1589,7 @@ void video_test::a_stem_file_names_its_own_stems() {
  * below. A handover carries the track.
  */
 void video_test::a_stem_file_is_a_stack_of_its_stems() {
+#ifdef CONFIG_SNURRA_STEMS
 	if (m_ffmpeg.isEmpty()) QSKIP("no ffmpeg");
 	const QString path = m_dir.filePath(QStringLiteral("song.stem.mp4"));
 	QStringList args{ QStringLiteral("-v"), QStringLiteral("error"), QStringLiteral("-y") };
@@ -1647,6 +1652,9 @@ void video_test::a_stem_file_is_a_stack_of_its_stems() {
 	QDataStream in(bytes);
 	in >> back;
 	QCOMPARE(back.audio_track, 3);
+#else
+	QSKIP("built without stems (CONFIG_SNURRA_STEMS)");
+#endif
 }
 
 /*
@@ -1658,6 +1666,7 @@ void video_test::a_stem_file_is_a_stack_of_its_stems() {
  * file is used and Demucs is not run. A Demucs that fails says why.
  */
 void video_test::a_plain_track_is_separated_into_its_stems_once() {
+#ifdef CONFIG_SNURRA_STEMS
 	if (m_ffmpeg.isEmpty()) QSKIP("no ffmpeg");
 	QDir work(m_dir.filePath(QStringLiteral("separating")));
 	QVERIFY(work.mkpath(QStringLiteral("made")));
@@ -1772,6 +1781,9 @@ void video_test::a_plain_track_is_separated_into_its_stems_once() {
 	QVERIFY(snurra_separation::program().isEmpty());
 	QVERIFY(!separation.start(other));
 	QVERIFY(separation.error().contains(QStringLiteral("Demucs")));
+#else
+	QSKIP("built without stems (CONFIG_SNURRA_STEMS)");
+#endif
 }
 
 /*

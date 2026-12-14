@@ -99,11 +99,13 @@ public:
 	 * path, that file, without asking. */
 	void render_set(const QString &to = QString());
 	void own_end(snurra_tile *tile);
+#ifdef CONFIG_SNURRA_STEMS
 	/* "Separate into stems" (project.md sec 3e, step 2): Demucs run on
 	 * the tile's file, or the stems kept from before, and the tile
 	 * replaced by them, a lane each, where it was in its track and
 	 * playing if it was. A progress that can stop it meanwhile. */
 	void separate(snurra_tile *tile);
+#endif
 
 	/* A view of the player the deck view at `decks` plays (project.md sec
 	 * 3f: both views open at once): its tracks as this window's tiles,
@@ -357,9 +359,11 @@ private:
 	snurra_marker *m_marker = nullptr;
 	QWidget *m_drop_hint = nullptr;   /* where a tile dropped here would go */
 	QPointer<snurra_tile> m_current;  /* the tile the keys act on, last touched */
+#ifdef CONFIG_SNURRA_STEMS
 	snurra_separation *m_separation = nullptr;   /* one at a time */
 	QPointer<snurra_tile> m_separating;
 	QPointer<QProgressDialog> m_separate_progress;
+#endif
 	void stems_in(snurra_tile *tile, const QString &kept);
 	void mark(const QRect &landing, const QRect &shape);
 	snurra_engine *m_engine = nullptr;

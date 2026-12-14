@@ -61,7 +61,9 @@
 #include "snurra/recording.h"
 #include "snurra/render.h"
 #include "snurra/ride.h"
+#ifdef CONFIG_SNURRA_STEMS
 #include "snurra/separate.h"
+#endif
 #include "snurra/layout.h"
 #include "snurra/deck.h"
 #include "snurra/engine.h"
@@ -1062,6 +1064,7 @@ public:
 	snurra_record_button *record = nullptr;
 	snurra_library *browser = nullptr;
 	double position = 0;
+#ifdef CONFIG_SNURRA_STEMS
 	/* Tracks being separated into stems from the library (sec 3e), one
 	 * after another; the first is the one Demucs has. */
 	snurra_separation *separation = nullptr;
@@ -1073,6 +1076,7 @@ public:
 	QPointer<QProgressDialog> separate_progress;
 	void separate(const QStringList &paths, bool quietly = false);
 	void separate_next();
+#endif
 
 	/*
 	 * The curve, a DJ mixer's switch (a DJM's three): smooth, equal power
@@ -3050,6 +3054,7 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 			hear->setObjectName(QStringLiteral("snurra-preview"));
 			connect(hear, &QAction::triggered, this, [this, path = paths.first()] { preview(path); });
 		}
+#ifdef CONFIG_SNURRA_STEMS
 		/* Stems for the decks (sec 3e): those not separated yet. */
 		QStringList plain;
 		for (const QString &path : paths)
@@ -3061,7 +3066,9 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 		split->setObjectName(QStringLiteral("snurra-separate"));
 		split->setEnabled(can);
 		connect(split, &QAction::triggered, this, [this, plain] { d->separate(plain); });
+#endif
 	};
+#ifdef CONFIG_SNURRA_STEMS
 	/* Separate on load, beside "Separate into stems" whatever is chosen. */
 	const auto plain_menu = d->browser->on_menu;
 	d->browser->on_menu = [this, plain_menu](QMenu &menu, const QStringList &paths) {
@@ -3074,6 +3081,7 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 		on_load->setChecked(separate_on_load());
 		connect(on_load, &QAction::toggled, this, [this](bool on) { set_separate_on_load(on); });
 	};
+#endif
 	d->automatic->setCheckable(true);
 	/* How it goes through the list, kept as the person's choice; neither
 	 * writes nothing. */
@@ -3391,9 +3399,11 @@ bool snurra_dj::load(int deck, const snurra_media &media) {
 	tile->set_subtitle_files(subtitles);
 	d->install(deck, tile, media.name.isEmpty() ? snurra_title_of(media.path) : media.name);
 	/* Separate on load: a file of this computer with no stems yet. */
+#ifdef CONFIG_SNURRA_STEMS
 	if (separate_on_load() && !media.bytes && QFileInfo(media.path).isFile() && snurra_stem_names(media.path).isEmpty()
 	    && snurra_separation::kept(media.path).isEmpty() && !snurra_separation::program().isEmpty())
 		d->separate({ media.path }, true);
+#endif
 	return true;
 }
 
@@ -3465,6 +3475,7 @@ void snurra_dj_private::install(int deck, snurra_tile *tile, const QString &name
 	});
 	QObject::connect(tile, &snurra_tile::key_sync_requested, dj,
 	                 [this, deck](snurra_tile *asking) { asking->match_key_of(other_than(deck)); });
+#ifdef CONFIG_SNURRA_STEMS
 	/* "Make stems" on the deck: its stems when Demucs has made them, or
 	 * at once where they were kept. */
 	QObject::connect(tile, &snurra_tile::stems_requested, dj, [this](snurra_tile *asking) {
@@ -3473,6 +3484,7 @@ void snurra_dj_private::install(int deck, snurra_tile *tile, const QString &name
 		if (!kept.isEmpty()) asking->deck()->attach_stems(kept);
 		else separate({ path });
 	});
+#endif
 	/* Pulled out of the window by its title: a window of its own takes it
 	 * there (project.md sec 3f), where this deck view is on the wire. */
 	QObject::connect(tile, &snurra_tile::handle_released, dj, [this, deck](snurra_tile *, const QPoint &global) {
@@ -4126,6 +4138,7 @@ void snurra_dj_private::jog_dialog() {
 	asked->open();
 }
 
+#ifdef CONFIG_SNURRA_STEMS
 /*
  * The library's "Separate into stems": each track through Demucs in
  * turn, kept, and a deck it is loaded on from then on has its stems
@@ -4222,6 +4235,7 @@ void snurra_dj_private::separate_next() {
 		QMessageBox::warning(q, QObject::tr("Separate into stems"), why);
 	}
 }
+#endif
 
 /*
  * Pre-listen as a plug (project.md sec 3f, the holder: "running around with
@@ -4559,6 +4573,7 @@ namespace {
 const QString SEPARATE_ON_LOAD = QStringLiteral("stems/separate_on_load");
 }
 
+#ifdef CONFIG_SNURRA_STEMS
 bool snurra_dj::separate_on_load() const {
 	return QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(SEPARATE_ON_LOAD, false).toBool();
 }
@@ -4572,6 +4587,7 @@ void snurra_dj::set_separate_on_load(bool on) {
 void snurra_dj::separate(const QStringList &paths) {
 	d->separate(paths);
 }
+#endif
 
 QString snurra_dj::previewing() const {
 	return d->previewing;

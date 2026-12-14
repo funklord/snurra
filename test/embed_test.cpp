@@ -9332,6 +9332,7 @@ void embed_test::a_drum_pad_samples_the_last_beat_a_deck_played() {
  * Demucs is done. A stand-in Demucs, as above.
  */
 void embed_test::a_track_is_separated_on_its_load_when_asked() {
+#ifdef CONFIG_SNURRA_STEMS
 #ifdef CONFIG_SNURRA_DJ
 	const QString ffmpeg = QStandardPaths::findExecutable(QStringLiteral("ffmpeg"));
 	if (ffmpeg.isEmpty()) QSKIP("no ffmpeg");
@@ -9398,6 +9399,9 @@ void embed_test::a_track_is_separated_on_its_load_when_asked() {
 #else
 	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
 #endif
+#else
+	QSKIP("built without stems (CONFIG_SNURRA_STEMS)");
+#endif
 }
 
 /*
@@ -9407,6 +9411,7 @@ void embed_test::a_track_is_separated_on_its_load_when_asked() {
  * video_test's.
  */
 void embed_test::a_deck_playing_a_track_has_its_stems_once_it_is_separated() {
+#ifdef CONFIG_SNURRA_STEMS
 #ifdef CONFIG_SNURRA_DJ
 	const QString ffmpeg = QStandardPaths::findExecutable(QStringLiteral("ffmpeg"));
 	if (ffmpeg.isEmpty()) QSKIP("no ffmpeg");
@@ -9478,9 +9483,13 @@ void embed_test::a_deck_playing_a_track_has_its_stems_once_it_is_separated() {
 #else
 	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
 #endif
+#else
+	QSKIP("built without stems (CONFIG_SNURRA_STEMS)");
+#endif
 }
 
 void embed_test::a_deck_shows_its_tracks_stems_and_a_controller_turns_one_off() {
+#ifdef CONFIG_SNURRA_STEMS
 #ifdef CONFIG_SNURRA_DJ
 	const QString ffmpeg = QStandardPaths::findExecutable(QStringLiteral("ffmpeg"));
 	if (ffmpeg.isEmpty()) QSKIP("no ffmpeg");
@@ -9602,6 +9611,9 @@ void embed_test::a_deck_shows_its_tracks_stems_and_a_controller_turns_one_off() 
 	QVERIFY(none && !none->isVisible());
 #else
 	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
+#else
+	QSKIP("built without stems (CONFIG_SNURRA_STEMS)");
 #endif
 }
 
@@ -9982,6 +9994,7 @@ void embed_test::the_bass_followers_panel_and_controller_set_it() {
  * Heard from the mix alone (the stem not called "other"), they are not.
  */
 void embed_test::the_bass_follower_hears_the_chords_in_their_stem() {
+#ifdef CONFIG_SNURRA_STEMS
 #ifdef CONFIG_SNURRA_DJ
 #ifdef CONFIG_SNURRA_FOLLOWERS
 	if (QStandardPaths::findExecutable(QStringLiteral("ffmpeg")).isEmpty()) QSKIP("no ffmpeg");
@@ -10079,6 +10092,9 @@ void embed_test::the_bass_follower_hears_the_chords_in_their_stem() {
 #endif
 #else
 	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
+#else
+	QSKIP("built without stems (CONFIG_SNURRA_STEMS)");
 #endif
 }
 

@@ -57,7 +57,9 @@
 
 #include "snurra/clock.h"
 #include "snurra/deck.h"
+#ifdef CONFIG_SNURRA_STEMS
 #include "snurra/separate.h"
+#endif
 #include "snurra/engine.h"
 #include "snurra/marker.h"
 #include "snurra/record_button.h"
@@ -533,7 +535,11 @@ snurra_tile *snurra_node::add_tile(const snurra_tile_state &state, bool held) {
 	 * timeline does (sec 3b). Played or paused together, as lanes are;
 	 * the first holds the controls. The first stem's tile is returned.
 	 */
+#ifdef CONFIG_SNURRA_STEMS
 	const QStringList stems = state.audio_track < 0 ? snurra_stem_names(state.source) : QStringList();
+#else
+	const QStringList stems;   /* built without stems: a stem file plays as its mix */
+#endif
 	if (!stems.isEmpty()) {
 		int row = state.row;
 		if (!m_tiles.isEmpty()) {
@@ -586,7 +592,9 @@ snurra_tile *snurra_node::add_tile(const snurra_tile_state &state, bool held) {
 	connect(tile, &snurra_tile::nudge_requested, this, &snurra_node::nudge_lane);
 	connect(tile, &snurra_tile::sync_requested, this, [this](snurra_tile *asking) { sync(asking); });
 	connect(tile, &snurra_tile::key_sync_requested, this, [this](snurra_tile *asking) { sync_key(asking); });
+#ifdef CONFIG_SNURRA_STEMS
 	connect(tile, &snurra_tile::stems_requested, this, [this](snurra_tile *asking) { separate(asking); });
+#endif
 	connect(tile, &snurra_tile::seek_requested, this, &snurra_node::seek_group);
 	connect(tile, &snurra_tile::shift_requested, this, &snurra_node::shift_lane);
 	/* Dropped on the full-screen picture, where nothing else of the window
@@ -2025,6 +2033,7 @@ void snurra_node::render_set(const QString &to) {
 	                    QFileInfo(m_tiles.first()->title()).completeBaseName(), desk, to);
 }
 
+#ifdef CONFIG_SNURRA_STEMS
 void snurra_node::separate(snurra_tile *tile) {
 	const QString path = tile->state().source;
 	const QString kept = snurra_separation::kept(path);
@@ -2078,6 +2087,7 @@ void snurra_node::stems_in(snurra_tile *tile, const QString &kept) {
 	remove_tile(tile);
 	if (current) m_current = first;
 }
+#endif
 
 /* A track a hand faded out early, to its own end again: its crossing with
  * the next the train's own, and the ride that made it gone with it. */
@@ -2355,6 +2365,7 @@ void snurra_node::contextMenuEvent(QContextMenuEvent *event) {
 				if (over && m_tiles.size() > 1) release(int(m_tiles.indexOf(over)), can_place_windows() ? beside : QPoint());
 			});
 		}
+#ifdef CONFIG_SNURRA_STEMS
 		/* A plain track's own file into its stems (sec 3e, step 2). */
 		if (QFileInfo(over->state().source).isFile() && snurra_stem_names(over->state().source).isEmpty()) {
 			const bool kept = !snurra_separation::kept(over->state().source).isEmpty();
@@ -2366,6 +2377,7 @@ void snurra_node::contextMenuEvent(QContextMenuEvent *event) {
 				if (over) separate(over);
 			});
 		}
+#endif
 		/* Ended where a hand faded it out on the decks: taken back here. */
 		if (over->state().end_us >= 0) {
 			QAction *whole = menu.addAction(tr("Play it to its own end"));

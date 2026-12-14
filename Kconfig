@@ -47,3 +47,14 @@ config SNURRA_FX
 	  Off, the filter knob is a filter, a render plays its tracks dry,
 	  and none of fx, fx_panel or drum_sounds is compiled; the decks
 	  view, which is built round them, cannot be in.
+
+config SNURRA_STEMS
+	bool "Stems: a track's drums, bass, other and vocals, each heard or not"
+	default y
+	help
+	  Separating a track into stems with Demucs (separate.h), kept and
+	  given to a deck that plays it, "stems" by a deck's name and the
+	  separation in the menus, the stems' row of buttons on a deck, a
+	  stem file opened as a stack of lanes, and the followers hearing a
+	  stem of their own. Off, a stem file plays as its mix, no deck makes
+	  room for stems, and separate.cpp is not compiled.
