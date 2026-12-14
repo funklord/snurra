@@ -142,6 +142,7 @@ HEADERS += \
     $$SNURRA_ROOT/include/snurra/clock.h \
     $$SNURRA_ROOT/include/snurra/deck.h \
     $$SNURRA_ROOT/include/snurra/eq.h \
+    $$SNURRA_ROOT/include/snurra/eq_line.h \
     $$SNURRA_ROOT/include/snurra/fingerprint.h \
     $$SNURRA_ROOT/include/snurra/names.h \
     $$SNURRA_ROOT/include/snurra/embed.h \
