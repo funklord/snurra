@@ -97,6 +97,7 @@ private slots:
 	void a_fill_ends_the_phrase();
 	void memory_keeps_a_pattern_or_renews_it();
 	void the_voice_makes_each_part_and_lets_it_ring_out();
+	void every_kit_makes_each_part_its_own_way();
 	void the_follower_plays_with_a_deck_and_swings();
 	void a_sound_of_ones_own_is_played_at_the_tone();
 };
@@ -275,6 +276,51 @@ void drum_test::the_voice_makes_each_part_and_lets_it_ring_out() {
 	std::vector<float> out(size_t(2 * 1000));
 	quiet.render_add(out.data(), 1000, RATE, sound);
 	QVERIFY(std::all_of(out.begin(), out.end(), [](float v) { return v == 0; }));
+}
+
+/*
+ * Each kit: its kick low, its hat high, nothing past full scale, each
+ * part rung out within two seconds -- and each part sounding unlike the
+ * same part of every other kit. With the kit ignored, every kit is the
+ * pads' own and the last check fails.
+ */
+void drum_test::every_kit_makes_each_part_its_own_way() {
+	std::vector<std::vector<float>> made[SNURRA_DRUM_KITS];
+	for (int kit = 0; kit < SNURRA_DRUM_KITS; ++kit) {
+		snurra_drum_params sound;
+		sound.level = 1;
+		sound.kit = kit;
+		for (snurra_drum_part part : { SNURRA_DRUM_KICK, SNURRA_DRUM_SNARE, SNURRA_DRUM_HAT }) {
+			snurra_drum_voice voice;
+			voice.hit(part, 1);
+			std::vector<float> out(size_t(2 * RATE / 10));
+			voice.render_add(out.data(), RATE / 10, RATE, sound);
+			const QString says = QStringLiteral("kit %1 part %2").arg(kit).arg(int(part));
+			float peak = 0;
+			for (float v : out) {
+				QVERIFY2(std::isfinite(v), qPrintable(says));
+				peak = std::max(peak, std::abs(v));
+			}
+			QVERIFY2(peak > 0.05f && peak <= 1.0f, qPrintable(says + QStringLiteral(" peak %1").arg(peak)));
+			const double low = power_at(out, 60), high = power_at(out, 10000);
+			if (part == SNURRA_DRUM_KICK) QVERIFY2(low > 10 * high, qPrintable(says + QStringLiteral(" %1 %2").arg(low).arg(high)));
+			if (part == SNURRA_DRUM_HAT) QVERIFY2(high > 10 * low, qPrintable(says + QStringLiteral(" %1 %2").arg(low).arg(high)));
+			made[kit].push_back(out);
+			std::vector<float> rest(size_t(2 * RATE * 2));
+			voice.render_add(rest.data(), RATE * 2, RATE, sound);
+			QVERIFY2(!voice.sounding(), qPrintable(says));
+		}
+	}
+	for (int a = 0; a < SNURRA_DRUM_KITS; ++a)
+		for (int b = a + 1; b < SNURRA_DRUM_KITS; ++b)
+			for (size_t part = 0; part < made[a].size(); ++part) {
+				double apart = 0, size = 0;
+				for (size_t i = 0; i < made[a][part].size(); ++i) {
+					apart += std::abs(made[a][part][i] - made[b][part][i]);
+					size += std::abs(made[a][part][i]);
+				}
+				QVERIFY2(apart > 0.3 * size, qPrintable(QStringLiteral("kits %1 and %2, part %3").arg(a).arg(b).arg(part)));
+			}
 }
 
 /*

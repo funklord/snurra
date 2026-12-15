@@ -6,8 +6,11 @@
 #include <functional>
 #include <vector>
 
+class QBoxLayout;
+class QFrame;
 class QGridLayout;
 class QToolButton;
+class snurra_choice;
 class snurra_follower;
 class snurra_knob;
 
@@ -19,9 +22,12 @@ class snurra_knob;
  * is turned is kept (WORD/NAME in the settings) as the person's choice; a
  * knob at its default keeps nothing, so a default changed later is
  * followed. Each control is a controller's to learn as WORD_NAME,
- * WORD_on and WORD_one. The knobs flow to the width they get: all on one
- * row where they fit, the sound's on a row of their own where the rest
- * has one, and flowing on from the rest where narrower.
+ * WORD_on and WORD_one. The knobs stand in two groups, what it plays and
+ * how it sounds, a line between them (the holder 2026-12-15: "group the
+ * knobs with lines"): side by side where they fit, else one above the
+ * other, each flowing to the width it gets. A follower with more than one
+ * instrument has a list of them beside "one", kept as WORD/NAME by its
+ * word and learned as WORD_NAME.
  *
  * A follower's own panel (bass_panel.h, drum_panel.h) gives the word, the
  * knobs and how they make its parameters.
@@ -37,12 +43,25 @@ public:
 	};
 	struct words_t {
 		QString on, on_name, on_tip, one_tip;
+		/* The groups' names, for a screen reader: what it plays, how it
+		 * sounds. */
+		QString plays, sounds;
+	};
+	/* A list of instruments: its name for settings and controllers, its
+	 * tooltip, and each item's word for settings and its caption. The
+	 * first is the default. */
+	struct choice_spec {
+		const char *name;
+		QString says;
+		std::vector<std::pair<const char *, QString>> items;
 	};
 
 	bool on() const;
 	void set_on(bool on);
 	/* A knob's value, as it stands. */
 	int value(const char *name) const;
+	/* The instrument chosen, 0 where there is no list. */
+	int choice() const;
 	/* Each control's name for a controller and its widget; and a
 	 * controller's message for one: a position 0 to 1, or a step, or a
 	 * press. False for a name not its own. */
@@ -56,7 +75,7 @@ protected:
 	/* `follower` is asked for at the first turn or switch, not before:
 	 * the engine is made when it is needed. */
 	snurra_follower_panel(const char *word, const words_t &words, const std::vector<knob_spec> &knobs,
-	                      std::function<snurra_follower *()> follower, QWidget *parent);
+	                      std::function<snurra_follower *()> follower, QWidget *parent, const choice_spec &choice = {});
 	/* The knobs as they stand, told to the follower. */
 	virtual void apply(snurra_follower *follower) = 0;
 	void resizeEvent(QResizeEvent *event) override;
@@ -75,9 +94,17 @@ private:
 	QToolButton *m_on = nullptr;
 	QToolButton *m_one = nullptr;
 	QList<knob_t> m_knobs;
-	QGridLayout *m_grid = nullptr;
+	QBoxLayout *m_groups = nullptr;
+	QWidget *m_plays = nullptr, *m_sounds = nullptr;
+	QFrame *m_rule = nullptr;
+	QGridLayout *m_plays_grid = nullptr, *m_sounds_grid = nullptr;
 	QList<QWidget *> m_line_cells, m_sound_cells;
-	int m_columns = 0;
+	snurra_choice *m_choice = nullptr;
+	QByteArray m_choice_name;
+	std::vector<const char *> m_choice_words;
+	/* The arrangement made: side by side, and each group's columns. */
+	bool m_side = false;
+	int m_plays_columns = 0, m_sounds_columns = 0;
 };
 
 #endif

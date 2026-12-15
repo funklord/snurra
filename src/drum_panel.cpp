@@ -88,16 +88,28 @@ std::vector<snurra_follower_panel::knob_spec> specs() {
 snurra_follower_panel::words_t words() {
 	return { snurra_drum_panel::tr("drum follower"), snurra_drum_panel::tr("Drum follower on"),
 		     snurra_drum_panel::tr("Drums played with the deck heard most, in its tempo, doubling or answering its own"),
-		     snurra_drum_panel::tr("Pressed on a bar's first beat: the drums' bars and phrases start there") };
+		     snurra_drum_panel::tr("Pressed on a bar's first beat: the drums' bars and phrases start there"),
+		     snurra_drum_panel::tr("pattern"), snurra_drum_panel::tr("sound") };
+}
+
+/* In the order of snurra_drum_kit. */
+snurra_follower_panel::choice_spec kits() {
+	return { "kit", snurra_drum_panel::tr("Kit: which drums play; a sound of your own for a drum pad plays in every kit"),
+		     { { "electro", snurra_drum_panel::tr("electro") },
+		       { "808", snurra_drum_panel::tr("808") },
+		       { "909", snurra_drum_panel::tr("909") },
+		       { "boom_bap", snurra_drum_panel::tr("boom bap") } } };
 }
 }
 
 snurra_drum_panel::snurra_drum_panel(std::function<snurra_drum_follower *()> follower, QWidget *parent)
-        : snurra_follower_panel("drum", words(), specs(), [follower] { return follower ? static_cast<snurra_follower *>(follower()) : nullptr; }, parent) {}
+        : snurra_follower_panel("drum", words(), specs(), [follower] { return follower ? static_cast<snurra_follower *>(follower()) : nullptr; }, parent,
+                                kits()) {}
 
 snurra_drum_params snurra_drum_panel::params() const {
 	snurra_drum_params p;
 	for (const about_t &about : ABOUT) set_from_knob(p, about.name, value(about.name));
+	p.kit = choice();
 	return p;
 }
 

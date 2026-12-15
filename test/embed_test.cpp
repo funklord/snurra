@@ -10303,9 +10303,29 @@ void embed_test::the_bass_followers_panel_and_controller_set_it() {
 		press.at_us = snurra_clock_us();
 		controller->take(press);
 		QTRY_VERIFY(!bass->on());
+		/* The knobs in their two groups, and the instrument's list beside
+		 * "one": 808 chosen reaches the follower and is kept
+		 * by its word. */
+		QWidget *plays = panel->findChild<QWidget *>(QStringLiteral("snurra-bass-plays"));
+		QWidget *sounds = panel->findChild<QWidget *>(QStringLiteral("snurra-bass-sounds"));
+		QVERIFY(plays && sounds);
+		QVERIFY(density->parentWidget()->parentWidget() == plays);
+		QVERIFY(panel->findChild<QDial *>(QStringLiteral("snurra-bass-tone"))->parentWidget()->parentWidget() == sounds);
+		QComboBox *voice = panel->findChild<QComboBox *>(QStringLiteral("snurra-bass-voice"));
+		QVERIFY(voice && voice->count() == SNURRA_BASS_INSTRUMENTS);
+		QCOMPARE(voice->property("snurra_control").toString(), QStringLiteral("bass_voice"));
+		voice->setCurrentIndex(SNURRA_BASS_808);
+		on->click();
+		QTRY_COMPARE(bass->params().voice, int(SNURRA_BASS_808));
+		QCOMPARE(QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("bass/voice")).toString(), QStringLiteral("808"));
+		on->click();
 	}
 	{
 		snurra_dj again;
+		QComboBox *voice = again.findChild<QComboBox *>(QStringLiteral("snurra-bass-voice"));
+		QVERIFY(voice && voice->currentIndex() == SNURRA_BASS_808);
+		voice->setCurrentIndex(0);
+		QVERIFY(!QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).contains(QStringLiteral("bass/voice")));
 		QDial *density = again.findChild<QDial *>(QStringLiteral("snurra-bass-density"));
 		QVERIFY(density);
 		QCOMPARE(density->value(), 75);

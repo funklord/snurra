@@ -117,6 +117,20 @@ struct snurra_bass_params {
 	float glide = 0.2f;
 	float sub = 0.4f;
 	float level = 0.7f;
+	/* The instrument, one of snurra_bass_instrument; tone and bite mean
+	 * what each makes of them. */
+	int voice = 0;
+};
+
+/* The bass's instruments (the holder 2026-12-15: "what is lacking is a
+ * variety in the bass instrument"). */
+enum snurra_bass_instrument {
+	SNURRA_BASS_SYNTH,    /* a saw and a square, filtered: the first one */
+	SNURRA_BASS_808,      /* a sine with a drop in pitch at its start, driven by tone */
+	SNURRA_BASS_FINGER,   /* plucked: dark, its brightness and level dying while held */
+	SNURRA_BASS_REESE,    /* two saws a little apart, beating */
+	SNURRA_BASS_ACID,     /* a resonant filter swept by each note */
+	SNURRA_BASS_INSTRUMENTS
 };
 
 /* One sixteenth's note, or none. */
@@ -174,7 +188,9 @@ public:
 	bool held() const { return m_gate; }
 
 private:
-	double m_phase = 0, m_sub_phase = 0;
+	double m_phase = 0, m_phase2 = 0, m_sub_phase = 0;
+	float m_drop = 0;      /* the 808's pitch drop, 1 at a note's start */
+	float m_pluck = 0;     /* a plucked note's level, 1 at its start */
 	double m_hz = 0, m_target_hz = 0;
 	bool m_gate = false;
 	float m_level = 0, m_velocity = 0;
@@ -222,6 +238,7 @@ private:
 	snurra_bass_composer m_composer;
 	/* The sound, read by the callback at once. */
 	std::atomic<float> m_tone, m_bite, m_glide, m_sub, m_level;
+	std::atomic<int> m_instrument{0};
 	/* The callback's own. */
 	snurra_bass_voice m_voice;
 	double m_note_end = 0;

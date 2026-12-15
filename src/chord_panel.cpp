@@ -83,7 +83,8 @@ std::vector<snurra_follower_panel::knob_spec> specs() {
 snurra_follower_panel::words_t words() {
 	return { snurra_chord_panel::tr("chord follower"), snurra_chord_panel::tr("Chord follower on"),
 		     snurra_chord_panel::tr("A pad playing the chords of the deck heard most, in its tempo, held or in stabs"),
-		     snurra_chord_panel::tr("Pressed on a bar's first beat: the chords' bars start there") };
+		     snurra_chord_panel::tr("Pressed on a bar's first beat: the chords' bars start there"),
+		     snurra_chord_panel::tr("chords"), snurra_chord_panel::tr("sound") };
 }
 }
 

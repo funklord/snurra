@@ -1,7 +1,9 @@
 #include "snurra/follower_panel.h"
 
 #include <QGridLayout>
+#include <QFrame>
 #include <QHBoxLayout>
+#include <QLoggingCategory>
 #include <QLabel>
 #include <QSettings>
 #include <QToolButton>
@@ -14,12 +16,14 @@
 #include "snurra/controls.h"
 #include "snurra/follower.h"
 
+Q_LOGGING_CATEGORY(follower_panel_log, "snurra.follower.panel")
+
 namespace {
 QSettings settings() { return QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")); }
 }
 
 snurra_follower_panel::snurra_follower_panel(const char *word, const words_t &words, const std::vector<knob_spec> &knobs,
-                                             std::function<snurra_follower *()> follower, QWidget *parent)
+                                             std::function<snurra_follower *()> follower, QWidget *parent, const choice_spec &choice)
         : QWidget(parent), m_word(QString::fromLatin1(word)), m_follower(std::move(follower)) {
 	setObjectName(QStringLiteral("snurra-%1-panel").arg(m_word));
 	QVBoxLayout *column = new QVBoxLayout(this);
@@ -42,13 +46,48 @@ snurra_follower_panel::snurra_follower_panel(const char *word, const words_t &wo
 	QHBoxLayout *top = new QHBoxLayout;
 	top->addWidget(m_on);
 	top->addWidget(m_one);
-	top->addStretch(1);
 	column->addLayout(top);
 	QSettings kept = settings();
-	m_grid = new QGridLayout;
+	/* The two groups, and the line between them. */
+	m_plays = new QWidget(this);
+	m_plays->setObjectName(QStringLiteral("snurra-%1-plays").arg(m_word));
+	m_plays->setAccessibleName(words.plays);
+	m_sounds = new QWidget(this);
+	m_sounds->setObjectName(QStringLiteral("snurra-%1-sounds").arg(m_word));
+	m_sounds->setAccessibleName(words.sounds);
+	m_rule = new QFrame(this);
+	m_rule->setFrameShadow(QFrame::Sunken);
+	m_plays_grid = new QGridLayout(m_plays);
+	m_sounds_grid = new QGridLayout(m_sounds);
+	for (QGridLayout *grid : { m_plays_grid, m_sounds_grid }) grid->setContentsMargins(0, 0, 0, 0);
+	if (!choice.items.empty()) {
+		m_choice_name = choice.name;
+		m_choice = new snurra_choice(this);
+		m_choice->setObjectName(QStringLiteral("snurra-%1-%2").arg(m_word, QLatin1String(choice.name)));
+		m_choice->setAccessibleName(choice.says.section(QLatin1Char(':'), 0, 0));
+		m_choice->setToolTip(choice.says);
+		for (const auto &item : choice.items) {
+			m_choice->addItem(item.second);
+			m_choice_words.push_back(item.first);
+		}
+		const QString key = QStringLiteral("%1/%2").arg(m_word, QLatin1String(choice.name));
+		const QByteArray chosen = kept.value(key).toString().toLatin1();
+		for (size_t i = 0; i < m_choice_words.size(); ++i)
+			if (chosen == m_choice_words[i]) m_choice->setCurrentIndex(int(i));
+		connect(m_choice, &QComboBox::currentIndexChanged, this, [this, key](int index) {
+			/* The first is the default, and kept as nothing. */
+			QSettings kept = settings();
+			if (index <= 0) kept.remove(key);
+			else kept.setValue(key, QLatin1String(m_choice_words[size_t(index)]));
+			qCDebug(follower_panel_log, "%s: instrument %s", qPrintable(m_word), index >= 0 ? m_choice_words[size_t(index)] : "none");
+			changed();
+		});
+		top->addWidget(m_choice);
+	}
+	top->addStretch(1);
 	for (const knob_spec &about : knobs) {
 		/* A cell: the knob and its word above it. */
-		QWidget *cell = new QWidget(this);
+		QWidget *cell = new QWidget(about.sound ? m_sounds : m_plays);
 		QVBoxLayout *stack = new QVBoxLayout(cell);
 		stack->setContentsMargins(0, 0, 0, 0);
 		snurra_knob *knob = new snurra_knob(cell);
@@ -81,7 +120,12 @@ snurra_follower_panel::snurra_follower_panel(const char *word, const words_t &wo
 			changed();
 		});
 	}
-	column->addLayout(m_grid);
+	m_groups = new QBoxLayout(QBoxLayout::LeftToRight);
+	m_groups->addWidget(m_plays, 0, Qt::AlignTop | Qt::AlignLeft);
+	m_groups->addWidget(m_rule);
+	m_groups->addWidget(m_sounds, 0, Qt::AlignTop | Qt::AlignLeft);
+	m_groups->addStretch(1);
+	column->addLayout(m_groups);
 	column->addStretch(1);
 	/* Its own width is the knobs' to fill, as many to a row as fit. */
 	column->setSizeConstraint(QLayout::SetNoConstraint);
@@ -101,45 +145,65 @@ QSize snurra_follower_panel::widest() const {
 	return most;
 }
 
-/* The cells in rows of as many as fit across `wide`, the line's first,
- * then the sound's. */
+namespace {
+void place(QGridLayout *grid, const QList<QWidget *> &cells, int columns) {
+	for (QWidget *one : cells) grid->removeWidget(one);
+	for (int i = 0; i < cells.size(); ++i) grid->addWidget(cells[i], i / columns, i % columns);
+}
+
+int rows_of(int count, int columns) { return (count + std::max(1, columns) - 1) / std::max(1, columns); }
+}
+
+/* The groups side by side where both fit across `wide` with their knobs
+ * in a row each; else one above the other, each in rows of as many as
+ * fit. */
 void snurra_follower_panel::reflow(int wide) {
 	if (m_line_cells.isEmpty()) return;
-	const int cell = widest().width() + m_grid->horizontalSpacing();
-	const int columns = std::clamp((wide - contentsMargins().left() - contentsMargins().right()) / std::max(1, cell), 1, int(m_line_cells.size() + m_sound_cells.size()));
-	if (columns == m_columns) return;
-	m_columns = columns;
+	const int cell = widest().width() + m_plays_grid->horizontalSpacing();
+	const int line = int(m_line_cells.size()), sound = int(m_sound_cells.size());
+	const int rule = m_rule->sizeHint().width() + 2 * m_groups->spacing();
+	const int room = wide - contentsMargins().left() - contentsMargins().right();
+	const bool side = room >= (line + sound) * cell + rule;
+	const int across = std::max(1, room / std::max(1, cell));
+	const int plays = side ? line : std::clamp(across, 1, line);
+	const int sounds = side ? std::max(1, sound) : std::clamp(across, 1, std::max(1, sound));
+	if (side == m_side && plays == m_plays_columns && sounds == m_sounds_columns) return;
+	m_side = side;
+	m_plays_columns = plays;
+	m_sounds_columns = sounds;
 	/* Columns as wide as the widest word, so none is cut. */
 	for (QWidget *one : m_line_cells + m_sound_cells) one->setMinimumWidth(widest().width());
-	for (QWidget *one : m_line_cells + m_sound_cells) m_grid->removeWidget(one);
-	/* All on one row where they fit; else the sound's on a row of their
-	 * own where the line has one; narrower, flowing on from it. */
-	const int line = int(m_line_cells.size()), sound = int(m_sound_cells.size());
-	const int from = columns >= line + sound ? line : columns >= line ? columns : line;
-	const QList<QWidget *> all = m_line_cells + m_sound_cells;
-	for (int i = 0; i < all.size(); ++i) {
-		const int at = i < line ? i : from + (i - line);
-		m_grid->addWidget(all[i], at / columns, at % columns);
-	}
+	m_groups->setDirection(side ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom);
+	m_rule->setFrameShape(side ? QFrame::VLine : QFrame::HLine);
+	place(m_plays_grid, m_line_cells, plays);
+	place(m_sounds_grid, m_sound_cells, sounds);
+	qCDebug(follower_panel_log, "%s: %s, %d and %d knobs a row in %d pixels, a knob %d x %d", qPrintable(m_word), side ? "side by side" : "one above the other",
+	        plays, sounds, wide, widest().width(), widest().height());
 	updateGeometry();
 }
 
 QSize snurra_follower_panel::minimumSizeHint() const {
+	/* As arranged now: narrower, it is arranged again. */
 	const QSize cell = widest();
-	const int columns = std::max(1, m_columns);
-	const int line = int(m_line_cells.size()), sound = int(m_sound_cells.size());
-	const int rows = columns >= line + sound ? 1 : columns >= line ? 1 + (sound + columns - 1) / columns : (line + sound + columns - 1) / columns;
+	const int step = cell.height() + m_plays_grid->verticalSpacing();
+	const int plays = rows_of(int(m_line_cells.size()), m_plays_columns) * step;
+	const int sounds = rows_of(int(m_sound_cells.size()), m_sounds_columns) * step;
+	const int rule = m_rule->sizeHint().height() + 2 * m_groups->spacing();
 	const QMargins margins = contentsMargins();
-	const int top = m_on->sizeHint().height() + layout()->spacing();
-	return { cell.width() + margins.left() + margins.right(), top + rows * (cell.height() + m_grid->verticalSpacing()) + margins.top() + margins.bottom() };
+	const int top = layout()->itemAt(0)->sizeHint().height() + layout()->spacing();
+	const int high = m_side ? std::max(plays, sounds) : plays + rule + sounds;
+	return { cell.width() + margins.left() + margins.right(), top + high + margins.top() + margins.bottom() };
 }
 
 QSize snurra_follower_panel::sizeHint() const {
-	/* All of a kind on a row. */
+	/* Each group's knobs on a row, one above the other. */
 	const QSize cell = widest();
 	const QMargins margins = contentsMargins();
-	return { int(m_line_cells.size()) * (cell.width() + m_grid->horizontalSpacing()) + margins.left() + margins.right(),
-		     m_on->sizeHint().height() + 2 * (cell.height() + m_grid->verticalSpacing()) + margins.top() + margins.bottom() };
+	const int across = int(std::max(m_line_cells.size(), m_sound_cells.size())) * (cell.width() + m_plays_grid->horizontalSpacing());
+	const int step = cell.height() + m_plays_grid->verticalSpacing();
+	const int rule = m_rule->sizeHint().height() + 2 * m_groups->spacing();
+	return { across + margins.left() + margins.right(),
+		     layout()->itemAt(0)->sizeHint().height() + 2 * step + rule + margins.top() + margins.bottom() };
 }
 
 void snurra_follower_panel::resizeEvent(QResizeEvent *event) {
@@ -157,6 +221,8 @@ void snurra_follower_panel::changed() {
 	if (snurra_follower *follower = m_follower()) apply(follower);
 }
 
+int snurra_follower_panel::choice() const { return m_choice ? std::max(0, m_choice->currentIndex()) : 0; }
+
 int snurra_follower_panel::value(const char *name) const {
 	for (const knob_t &one : m_knobs)
 		if (qstrcmp(one.name, name) == 0) return one.knob->value();
@@ -167,6 +233,7 @@ QList<QPair<QString, QWidget *>> snurra_follower_panel::controls() const {
 	QList<QPair<QString, QWidget *>> all;
 	all.append({ m_word + QStringLiteral("_on"), m_on });
 	all.append({ m_word + QStringLiteral("_one"), m_one });
+	if (m_choice) all.append({ QStringLiteral("%1_%2").arg(m_word, QLatin1String(m_choice_name)), m_choice });
 	for (const knob_t &one : m_knobs) all.append({ QStringLiteral("%1_%2").arg(m_word, QLatin1String(one.name)), one.knob });
 	return all;
 }
@@ -178,6 +245,13 @@ bool snurra_follower_panel::take(const QString &control, double at, int step, bo
 	}
 	if (control == m_word + QStringLiteral("_one")) {
 		if (!off) m_one->click();
+		return true;
+	}
+	if (m_choice && control == QStringLiteral("%1_%2").arg(m_word, QLatin1String(m_choice_name))) {
+		/* A knob's place along the list, or a step to the next. */
+		const int count = m_choice->count();
+		const int index = relative ? m_choice->currentIndex() + (step > 0 ? 1 : step < 0 ? -1 : 0) : int(at * count);
+		m_choice->setCurrentIndex(std::clamp(index, 0, count - 1));
 		return true;
 	}
 	for (const knob_t &one : m_knobs) {

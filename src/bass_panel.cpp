@@ -86,16 +86,29 @@ std::vector<snurra_follower_panel::knob_spec> specs() {
 snurra_follower_panel::words_t words() {
 	return { snurra_bass_panel::tr("bass follower"), snurra_bass_panel::tr("Bass follower on"),
 		     snurra_bass_panel::tr("A bass line played under the deck heard most, in its tempo and its chords"),
-		     snurra_bass_panel::tr("Pressed on a bar's first beat: the bass's bars and phrases start there") };
+		     snurra_bass_panel::tr("Pressed on a bar's first beat: the bass's bars and phrases start there"),
+		     snurra_bass_panel::tr("line"), snurra_bass_panel::tr("sound") };
+}
+
+/* In the order of snurra_bass_instrument. */
+snurra_follower_panel::choice_spec instruments() {
+	return { "voice", snurra_bass_panel::tr("Instrument: what plays the line; tone and bite shape each its own way"),
+		     { { "synth", snurra_bass_panel::tr("synth") },
+		       { "808", snurra_bass_panel::tr("808") },
+		       { "finger", snurra_bass_panel::tr("finger") },
+		       { "reese", snurra_bass_panel::tr("reese") },
+		       { "acid", snurra_bass_panel::tr("acid") } } };
 }
 }
 
 snurra_bass_panel::snurra_bass_panel(std::function<snurra_bass_follower *()> follower, QWidget *parent)
-        : snurra_follower_panel("bass", words(), specs(), [follower] { return follower ? static_cast<snurra_follower *>(follower()) : nullptr; }, parent) {}
+        : snurra_follower_panel("bass", words(), specs(), [follower] { return follower ? static_cast<snurra_follower *>(follower()) : nullptr; }, parent,
+                                instruments()) {}
 
 snurra_bass_params snurra_bass_panel::params() const {
 	snurra_bass_params p;
 	for (const about_t &about : ABOUT) set_from_knob(p, about.name, value(about.name));
+	p.voice = choice();
 	return p;
 }
 

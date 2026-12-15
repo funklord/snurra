@@ -89,6 +89,7 @@ private slots:
 	void space_leaves_room_for_the_tracks_own_bass();
 	void length_held_past_ninety_percent_ties_and_glides();
 	void the_voice_sounds_the_note_and_lets_it_go();
+	void every_instrument_plays_the_note_its_own_way();
 	void one_moves_the_bars_to_the_beat_pressed();
 	void the_bars_first_beat_is_heard_where_the_chords_change();
 	void the_follower_finds_the_bars_when_the_grid_starts_mid_bar();
@@ -373,6 +374,50 @@ void bass_test::the_voice_sounds_the_note_and_lets_it_go() {
 	for (size_t i = after.size() - 200; i < after.size(); ++i) tail = std::max(tail, std::abs(after[i]));
 	QVERIFY2(tail < 1e-3f, qPrintable(QString::number(tail)));
 	QVERIFY(!voice.sounding());
+}
+
+/*
+ * Each instrument holding A1 half a second: its fundamental the loudest
+ * below 200 Hz once an 808's drop is over, nothing past full scale,
+ * silent half a second after it is let go -- and each unlike every other.
+ * With the instrument ignored, all are the synth and the last check fails.
+ */
+void bass_test::every_instrument_plays_the_note_its_own_way() {
+	std::vector<std::vector<float>> made;
+	for (int voice_kind = 0; voice_kind < SNURRA_BASS_INSTRUMENTS; ++voice_kind) {
+		snurra_bass_voice voice;
+		snurra_bass_params sound;
+		sound.sub = 0;
+		sound.voice = voice_kind;
+		const QString says = QStringLiteral("instrument %1").arg(voice_kind);
+		std::vector<float> held(size_t(2 * RATE / 2), 0.0f);
+		voice.note_on(33, 1, false, RATE);
+		voice.render_add(held.data(), RATE / 2, RATE, sound);
+		const double found = loudest_hz(std::vector<float>(held.begin() + held.size() / 2, held.end()), 30, 200);
+		QVERIFY2(std::abs(found - 55) < 2, qPrintable(says + QStringLiteral(" at %1 Hz").arg(found)));
+		float loudest = 0;
+		for (float v : held) {
+			QVERIFY2(std::isfinite(v), qPrintable(says));
+			loudest = std::max(loudest, std::abs(v));
+		}
+		QVERIFY2(loudest > 0.05f && loudest <= 1.0f, qPrintable(says + QStringLiteral(" peak %1").arg(loudest)));
+		made.push_back(held);
+		voice.note_off();
+		std::vector<float> after(size_t(2 * RATE / 2), 0.0f);
+		voice.render_add(after.data(), RATE / 2, RATE, sound);
+		float tail = 0;
+		for (size_t i = after.size() - 200; i < after.size(); ++i) tail = std::max(tail, std::abs(after[i]));
+		QVERIFY2(tail < 1e-3f, qPrintable(says + QStringLiteral(" tail %1").arg(tail)));
+	}
+	for (size_t a = 0; a < made.size(); ++a)
+		for (size_t b = a + 1; b < made.size(); ++b) {
+			double apart = 0, size = 0;
+			for (size_t i = 0; i < made[a].size(); ++i) {
+				apart += std::abs(made[a][i] - made[b][i]);
+				size += std::abs(made[a][i]);
+			}
+			QVERIFY2(apart > 0.3 * size, qPrintable(QStringLiteral("instruments %1 and %2").arg(a).arg(b)));
+		}
 }
 
 /*

@@ -3766,7 +3766,8 @@ chroma, pulled toward the key's tonic by 1 - follow), a rhythm weighed by
 the bar's metre, the kick (push) and the track's own bass (space), the
 notes' parts of the chord (motion, tension), a riff kept and varied
 (memory); *the voice* -- a saw and a square through a resonant low pass
-with an envelope, a sine an octave down, glide. A learned model was not
+with an envelope, a sine an octave down, glide -- since 2026-12-15 one of
+five instruments (below). A learned model was not
 chosen: none ships with snurra, it would need a runtime and weights on a
 phone, and its knobs would be a latent space nobody can name; the rules
 here run in microseconds a bar and every parameter means one musical thing.
@@ -3963,7 +3964,8 @@ to do (four on the floor or a break, blended by `broken`) against what
 the track's same part does (`follow`), less where the track's part hits
 (`space`), plus a small leaning the pattern keeps (`memory`); the
 busiest steps of each part are taken, as many as `busy` asks. **The
-voice** is the drum pads' own sounds (fx.cpp), at `tone`. Tested in
+voice** is the drum pads' own sounds (fx.cpp), at `tone` -- since
+2026-12-15 one of four kits (below). Tested in
 `drum_test` (each part heard where it hits and a snare not taken for a
 hat; the track's broken kick followed or four on the floor; hits rising
 with busy; space off the track's kicks; broken's kicks off beats 2 and
@@ -4065,6 +4067,44 @@ output between 120 and 330 Hz where the track has nothing; a
 controller's knob learned as `chord_colour` heard and kept; off, gone
 within a second.
 **Not yet:** heard by the holder.
+
+### Instruments, kits and the panels' groups {#follower-instruments}
+
+Status:  settled 2026-12-15
+
+The holder, having played the bass and the drums for hip hop: "what is
+lacking is a variety in the bass instrument or the drums". **The bass has
+five instruments** (`snurra_bass_instrument`, the panel's list `voice`):
+the first synth; an 808 -- a sine with a drop in pitch at each note's
+start (bite: how far and how long), rounded into overtones by tone, no
+filter, a longer release; finger -- a triangle with some saw, dark, its
+level and brightness dying while held; reese -- two saws a third of a
+semitone and more apart (tone), beating; acid -- the filter's resonance
+high and swept hard by each note. **The drums have four kits**
+(`snurra_drum_kit`, the list `kit`): electro, the drum pads' own sounds
+and the first kit; an 808 (a kick
+booming up to two seconds, a clap of three bursts with `clap` the snare
+drum under it, hats of six squares out of tune); a 909 (a punchy kick
+with a click, a two-tone snare and bright rattle, a brighter hat); boom
+bap (a short thumping kick rounded by a soft clip, a fat dark snare,
+soft band-passed hats). A sound of one's own given a drum pad plays in
+every kit. Synthesised, as the first ones: nothing to ship or license.
+The choice is kept as its word (`bass/voice`, `drum/kit`), the first
+keeping nothing, and is learned as `bass_voice` and `drum_kit`, a knob
+picking its place along the list. Tested in
+`every_instrument_plays_the_note_its_own_way` and
+`every_kit_makes_each_part_its_own_way` (in range, rung out, the kick
+low and the hat high, and each unlike every other; with the choice
+ignored, the last check fails).
+
+**The knobs stand in two groups with a line between** (the holder:
+"group the knobs with lines"): what the follower plays and how it
+sounds, side by side with an upright line where both fit with their
+knobs in a row, else one above the other with a level one; the
+instrument's list sits beside "one". Framed and titled groups were tried
+first and dropped: on a phone (412 x 683) the frames, titles and the
+list's own row made the bass section 100 pixels taller than the screen,
+where the decks above had left it some 16 to spare.
 
 ## 4. State
 

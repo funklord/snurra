@@ -77,6 +77,19 @@ struct snurra_drum_params {
 	float snare = 0.7f;
 	float hat = 0.5f;
 	float level = 0.7f;
+	/* The kit, one of snurra_drum_kit. */
+	int kit = 0;
+};
+
+/* The drums' kits (the holder 2026-12-15: "what is lacking is a variety
+ * in ... the drums"). Each makes the three parts its own way; a sound of
+ * one's own given a part plays in every kit. */
+enum snurra_drum_kit {
+	SNURRA_DRUM_KIT_ELECTRO,   /* the drum pads' own sounds, plain electronic: the first one */
+	SNURRA_DRUM_KIT_808,       /* a long booming kick, a clap, metal hats */
+	SNURRA_DRUM_KIT_909,       /* a punchy kick with a click, a bright snare and hat */
+	SNURRA_DRUM_KIT_BOOM_BAP,  /* dusty: a short thumping kick, a dark fat snare, soft hats */
+	SNURRA_DRUM_KITS
 };
 
 /* One sixteenth: each part's velocity, 0 for none. */
@@ -123,10 +136,13 @@ private:
 	struct part_t {
 		double at = -1;   /* seconds since hit; -1 silent */
 		float velocity = 0;
-		float phase = 0, state = 0, state2 = 0;
+		float phase = 0, phase2 = 0, state = 0, state2 = 0;
+		std::array<float, 6> metal{};   /* the 808 hat's six squares */
 		const snurra_sample *sample = nullptr;
 		double sample_at = 0;   /* in the sample's frames */
 	};
+	float pads_hit(int part, part_t &one, double t, float pitch, float clap, float bright, float above, int rate);
+	float kit_hit(int kit, int part, part_t &one, double t, float pitch, float clap, int rate);
 	std::array<part_t, SNURRA_DRUM_PARTS> m_parts{};
 	uint32_t m_noise = 22222;
 };
@@ -178,6 +194,7 @@ private:
 	snurra_drum_composer m_composer;
 	/* The sound and the swing, read by the callback at once. */
 	std::atomic<float> m_tone, m_clap, m_kick, m_snare, m_hat, m_level, m_swing;
+	std::atomic<int> m_kit{0};
 	/* The callback's own: a swung step's hits, due at `m_due`. */
 	snurra_drum_voice m_voice;
 	void hit_all(uint32_t word);

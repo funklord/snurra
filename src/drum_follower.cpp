@@ -219,6 +219,8 @@ void snurra_drum_voice::hit(snurra_drum_part part, float velocity, const snurra_
 	one.at = 0;
 	one.velocity = std::min(velocity, 1.0f);
 	one.phase = 0;
+	one.phase2 = 0;
+	one.state = one.state2 = 0;
 	one.sample = sample && sample->rate > 0 && !sample->frames.empty() ? sample : nullptr;
 	one.sample_at = 0;
 }
@@ -237,6 +239,9 @@ void snurra_drum_voice::render_add(float *out, int frames, int rate, const snurr
 	const float bright = float(std::exp(-TAU * std::min(1000.0 * pitch, 0.4 * rate) / rate));
 	const float above = float(std::exp(-TAU * std::min(7000.0 * pitch, 0.4 * rate) / rate));
 	const double second = 1.0 / rate;
+	const int kit = std::clamp(sound.kit, 0, SNURRA_DRUM_KITS - 1);
+	/* The 808's kick booms on well past the others' half second. */
+	const double longest = kit == SNURRA_DRUM_KIT_808 ? 2.0 : kit == SNURRA_DRUM_KIT_ELECTRO ? 0.5 : 0.6;
 	for (int p = 0; p < SNURRA_DRUM_PARTS; ++p) {
 		part_t &one = m_parts[size_t(p)];
 		if (one.at < 0) continue;
@@ -264,32 +269,127 @@ void snurra_drum_voice::render_add(float *out, int frames, int rate, const snurr
 		}
 		for (int i = 0; i < frames; ++i, one.at += second) {
 			const double t = one.at;
-			if (t > 0.5) {
+			if (t > longest) {
 				one.at = -1;
 				break;
 			}
-			float v = 0;
-			if (p == SNURRA_DRUM_KICK) {
-				const double hz = pitch * (50 + 100 * std::exp(-t / 0.04));
-				one.phase = float(std::fmod(one.phase + hz / rate, 1.0));
-				v = float(0.9 * std::exp(-t / 0.25) * std::sin(TAU * one.phase));
-			} else if (p == SNURRA_DRUM_SNARE) {
-				one.phase = float(std::fmod(one.phase + pitch * 180.0 / rate, 1.0));
-				const float hiss = white();
-				one.state = bright * one.state + (1 - bright) * hiss;
-				const float snare = float(0.4 * std::exp(-t / 0.08) * std::sin(TAU * one.phase) + 0.5 * std::exp(-t / 0.15) * (hiss - one.state));
-				const double burst = t < 0.03 ? std::exp(-std::fmod(t, 0.01) / 0.003) : std::exp(-(t - 0.03) / 0.12);
-				const float clapped = float(0.6 * burst * (hiss - one.state));
-				v = (1 - clap) * snare + clap * clapped;
-			} else {
-				const float hiss = white();
-				one.state = above * one.state + (1 - above) * hiss;
-				v = float(0.4 * std::exp(-t / 0.04) * (hiss - one.state));
-			}
+			const float v = kit == SNURRA_DRUM_KIT_ELECTRO ? pads_hit(p, one, t, pitch, clap, bright, above, rate)
+			                                            : kit_hit(kit, p, one, t, pitch, clap, rate);
 			out[2 * i] += gain * v;
 			out[2 * i + 1] += gain * v;
 		}
 	}
+}
+
+/* The drum pads' own, as they were the follower's only kit. */
+float snurra_drum_voice::pads_hit(int p, part_t &one, double t, float pitch, float clap, float bright, float above, int rate) {
+	if (p == SNURRA_DRUM_KICK) {
+		const double hz = pitch * (50 + 100 * std::exp(-t / 0.04));
+		one.phase = float(std::fmod(one.phase + hz / rate, 1.0));
+		return float(0.9 * std::exp(-t / 0.25) * std::sin(TAU * one.phase));
+	}
+	if (p == SNURRA_DRUM_SNARE) {
+		one.phase = float(std::fmod(one.phase + pitch * 180.0 / rate, 1.0));
+		const float hiss = white();
+		one.state = bright * one.state + (1 - bright) * hiss;
+		const float snare = float(0.4 * std::exp(-t / 0.08) * std::sin(TAU * one.phase) + 0.5 * std::exp(-t / 0.15) * (hiss - one.state));
+		const double burst = t < 0.03 ? std::exp(-std::fmod(t, 0.01) / 0.003) : std::exp(-(t - 0.03) / 0.12);
+		const float clapped = float(0.6 * burst * (hiss - one.state));
+		return (1 - clap) * snare + clap * clapped;
+	}
+	const float hiss = white();
+	one.state = above * one.state + (1 - above) * hiss;
+	return float(0.4 * std::exp(-t / 0.04) * (hiss - one.state));
+}
+
+namespace {
+/* A one-pole low pass's coefficient for `hz`. */
+float pole(double hz, int rate) { return float(std::exp(-TAU * std::min(hz, 0.45 * rate) / rate)); }
+}
+
+/* The other kits, each part its own way; `pitch` moves them all. */
+float snurra_drum_voice::kit_hit(int kit, int p, part_t &one, double t, float pitch, float clap, int rate) {
+	if (p == SNURRA_DRUM_KICK) {
+		double hz, length, sweep, from;
+		float click = 0;
+		if (kit == SNURRA_DRUM_KIT_808) {
+			from = 110, hz = 46, sweep = 0.03, length = 0.7;
+		} else if (kit == SNURRA_DRUM_KIT_909) {
+			from = 230, hz = 55, sweep = 0.018, length = 0.28;
+			click = float(0.5 * std::exp(-t / 0.003));
+		} else {
+			from = 140, hz = 58, sweep = 0.025, length = 0.17;
+			click = float(0.3 * std::exp(-t / 0.006));
+		}
+		const double now = pitch * (hz + (from - hz) * std::exp(-t / sweep));
+		one.phase = float(std::fmod(one.phase + now / rate, 1.0));
+		float v = float(std::exp(-t / length) * std::sin(TAU * one.phase));
+		/* The beater: a click of noise, low passed for the dusty kit. */
+		if (click > 0) {
+			const float hiss = white();
+			const float k = pole(kit == SNURRA_DRUM_KIT_909 ? 6000.0 : 2500.0, rate);
+			one.state = k * one.state + (1 - k) * hiss;
+			v += click * one.state;
+		}
+		/* The dusty kit's thump: rounded into overtones. */
+		return kit == SNURRA_DRUM_KIT_BOOM_BAP ? 0.95f * std::tanh(1.8f * v) : 0.9f * v;
+	}
+	if (p == SNURRA_DRUM_SNARE) {
+		const float hiss = white();
+		if (kit == SNURRA_DRUM_KIT_808) {
+			/* A clap: three quick bursts and a tail, band passed near
+			 * 1.2 kHz; `clap` here is how much snare drum is under it. */
+			const float k = pole(pitch * 1200.0, rate), k2 = pole(pitch * 4000.0, rate);
+			one.state = k * one.state + (1 - k) * hiss;
+			one.state2 = k2 * one.state2 + (1 - k2) * hiss;
+			const float band = one.state2 - one.state;
+			const double burst = t < 0.03 ? std::exp(-std::fmod(t, 0.01) / 0.002) : std::exp(-(t - 0.03) / 0.18);
+			one.phase = float(std::fmod(one.phase + pitch * 160.0 / rate, 1.0));
+			const float drum = float(std::exp(-t / 0.06) * std::sin(TAU * one.phase));
+			return float(1.6 * burst) * band + (1 - clap) * 0.35f * drum;
+		}
+		if (kit == SNURRA_DRUM_KIT_909) {
+			one.phase = float(std::fmod(one.phase + pitch * 190.0 / rate, 1.0));
+			one.phase2 = float(std::fmod(one.phase2 + pitch * 330.0 / rate, 1.0));
+			const float tones = float(std::exp(-t / 0.06) * (0.35 * std::sin(TAU * one.phase) + 0.2 * std::sin(TAU * one.phase2)));
+			const float k = pole(pitch * 2000.0, rate);
+			one.state = k * one.state + (1 - k) * hiss;
+			const float rattle = float(0.55 * std::exp(-t / (0.12 + 0.1 * clap)) * (hiss - one.state));
+			return tones + rattle;
+		}
+		/* Dusty: a fat body near 200 Hz and noise low passed, so dark. */
+		one.phase = float(std::fmod(one.phase + pitch * (185 + 40 * std::exp(-t / 0.01)) / rate, 1.0));
+		const float k = pole(pitch * 5000.0, rate), k2 = pole(pitch * 400.0, rate);
+		one.state = k * one.state + (1 - k) * hiss;
+		one.state2 = k2 * one.state2 + (1 - k2) * one.state;
+		const float body = float(0.5 * std::exp(-t / 0.07) * std::sin(TAU * one.phase));
+		const float crack = float((0.7 + 0.5 * clap) * std::exp(-t / 0.16) * (one.state - one.state2));
+		return std::tanh(1.4f * (body + crack)) * 0.8f;
+	}
+	/* The hat. */
+	if (kit == SNURRA_DRUM_KIT_808) {
+		/* Six squares out of tune with each other, high passed: metal. */
+		static const float HZ[6] = { 205.3f, 304.4f, 369.6f, 522.7f, 540.0f, 800.0f };
+		float sum = 0;
+		for (size_t n = 0; n < one.metal.size(); ++n) {
+			one.metal[n] = float(std::fmod(one.metal[n] + pitch * HZ[n] * 1.7 / rate, 1.0));
+			sum += one.metal[n] < 0.5f ? 1.0f : -1.0f;
+		}
+		const float k = pole(pitch * 7000.0, rate);
+		one.state = k * one.state + (1 - k) * sum;
+		return float(0.08 * std::exp(-t / 0.035)) * (sum - one.state);
+	}
+	const float hiss = white();
+	if (kit == SNURRA_DRUM_KIT_909) {
+		const float k = pole(pitch * 8000.0, rate);
+		one.state = k * one.state + (1 - k) * hiss;
+		return float(0.45 * std::exp(-t / 0.06)) * (hiss - one.state);
+	}
+	/* Dusty: band passed near 6 kHz, soft and short. */
+	const float k = pole(pitch * 5000.0, rate), k2 = pole(pitch * 9000.0, rate);
+	one.state = k * one.state + (1 - k) * hiss;
+	one.state2 = k2 * one.state2 + (1 - k2) * hiss;
+	return float(0.5 * std::exp(-t / 0.03)) * (one.state2 - one.state);
 }
 
 /* ---- the live follower -------------------------------------------------- */
@@ -331,6 +431,7 @@ void snurra_drum_follower::set_params(const snurra_drum_params &asked) {
 	m_snare.store(asked.snare, std::memory_order_relaxed);
 	m_hat.store(asked.hat, std::memory_order_relaxed);
 	m_level.store(asked.level, std::memory_order_relaxed);
+	m_kit.store(std::clamp(asked.kit, 0, SNURRA_DRUM_KITS - 1), std::memory_order_relaxed);
 	m_swing.store(asked.swing, std::memory_order_relaxed);
 	wake();
 }
@@ -415,5 +516,6 @@ void snurra_drum_follower::sound(float *out, int frames, int rate) {
 	sound.snare = m_snare.load(std::memory_order_relaxed);
 	sound.hat = m_hat.load(std::memory_order_relaxed);
 	sound.level = m_level.load(std::memory_order_relaxed);
+	sound.kit = m_kit.load(std::memory_order_relaxed);
 	m_voice.render_add(out, frames, rate, sound);
 }

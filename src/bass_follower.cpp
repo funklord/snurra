@@ -312,39 +312,93 @@ void snurra_bass_voice::note_on(int pitch, float velocity, bool glide, int rate)
 	if (!glide || m_hz <= 0 || !m_gate) m_hz = m_target_hz;
 	m_gate = true;
 	m_velocity = std::clamp(velocity, 0.0f, 1.0f);
-	if (!glide) m_env = 1;
+	if (!glide) {
+		m_env = 1;
+		m_drop = 1;
+		m_pluck = 1;
+	}
 }
 
 void snurra_bass_voice::note_off() { m_gate = false; }
 
+namespace {
+/* What an instrument makes of tone and bite, as numbers the voice runs
+ * on: the filter's resting cutoff, how far the envelope opens it, how
+ * fast that closes, its damping (low rings), and how a held note fades. */
+struct instrument_t {
+	float base, opens, closes_s, damp, fade_s;
+};
+
+instrument_t instrument_of(int voice, float tone, float bite) {
+	switch (voice) {
+	case SNURRA_BASS_FINGER:
+		return { 60.0f * std::pow(2.0f, tone * 4), 1 + bite * 4, 0.04f + (1 - bite) * 0.08f, 1.2f, 0.6f + (1 - bite) * 1.6f };
+	case SNURRA_BASS_REESE:
+		return { 90.0f * std::pow(2.0f, tone * 4.5f), 1 + bite * 3, 0.1f + (1 - bite) * 0.4f, 1.1f, 0 };
+	case SNURRA_BASS_ACID:
+		return { 60.0f * std::pow(2.0f, tone * 4), 1 + bite * 12, 0.08f + (1 - bite) * 0.25f, 0.18f, 0 };
+	default:
+		return { 70.0f * std::pow(2.0f, tone * 5), 1 + bite * 6, 0.05f + (1 - bite) * 0.3f, 1.4f - bite * 1.1f, 0 };
+	}
+}
+}
+
 void snurra_bass_voice::render_add(float *out, int frames, int rate, const snurra_bass_params &sound) {
 	if (!sounding() || rate <= 0) return;
+	const int voice = std::clamp(sound.voice, 0, SNURRA_BASS_INSTRUMENTS - 1);
 	const double glide_s = 0.005 + std::clamp(sound.glide, 0.0f, 1.0f) * 0.15;
 	const double glide = 1 - std::exp(-1.0 / (glide_s * rate));
 	const float attack = 1 - std::exp(-1.0f / (0.003f * float(rate)));
-	const float release = std::exp(-1.0f / (0.025f * float(rate)));
+	const float release = std::exp(-1.0f / ((voice == SNURRA_BASS_808 ? 0.06f : 0.025f) * float(rate)));
 	const float bite = std::clamp(sound.bite, 0.0f, 1.0f), tone = std::clamp(sound.tone, 0.0f, 1.0f);
-	const float decay = std::exp(-1.0f / ((0.05f + (1 - bite) * 0.3f) * float(rate)));
-	const float base = 70.0f * std::pow(2.0f, tone * 5);
-	const float damp = 1.4f - bite * 1.1f;
+	const instrument_t made = instrument_of(voice, tone, bite);
+	const float decay = std::exp(-1.0f / (made.closes_s * float(rate)));
+	const float fade = made.fade_s > 0 ? std::exp(-1.0f / (made.fade_s * float(rate))) : 1.0f;
+	/* The 808's drop: up to an octave above, gone in some 30 to 80 ms. */
+	const float drop = std::exp(-1.0f / ((0.03f + bite * 0.05f) * float(rate)));
+	const float drop_by = 0.15f + bite * 0.85f;
+	const float drive = 1 + tone * 7;
+	/* The reese's second saw, a third of a semitone and more above. */
+	const double apart = 1.0 + 0.004 + 0.012 * tone;
 	const float sub = std::clamp(sound.sub, 0.0f, 1.0f), level = std::clamp(sound.level, 0.0f, 1.0f) * 0.5f;
 	for (int i = 0; i < frames; ++i) {
 		m_hz += (m_target_hz - m_hz) * glide;
-		m_phase += m_hz / rate;
+		const double hz = voice == SNURRA_BASS_808 ? m_hz * (1 + drop_by * m_drop) : m_hz;
+		m_phase += hz / rate;
 		m_phase -= std::floor(m_phase);
 		m_sub_phase += 0.5 * m_hz / rate;
 		m_sub_phase -= std::floor(m_sub_phase);
-		const float saw = float(2 * m_phase - 1), square = m_phase < 0.5 ? 1.0f : -1.0f;
-		const float wave = saw * (1 - 0.4f * tone) + square * 0.4f * tone;
 		if (m_gate) m_level += (m_velocity - m_level) * attack;
 		else m_level *= release;
 		m_env *= decay;
-		const float cutoff = std::min(base * (1 + bite * 6 * m_env), float(rate) / 6);
-		const float f = 2 * std::sin(float(TAU / 2) * cutoff / float(rate));
-		m_low += f * m_band;
-		const float high = wave - m_low - damp * m_band;
-		m_band += f * high;
-		const float y = std::tanh((m_low + sub * float(std::sin(TAU * m_sub_phase))) * m_level) * level;
+		m_drop *= drop;
+		m_pluck *= fade;
+		float body;
+		if (voice == SNURRA_BASS_808) {
+			/* No filter: a sine, rounded off into overtones by tone. */
+			body = std::tanh(float(std::sin(TAU * m_phase)) * drive) / std::tanh(drive);
+		} else {
+			const float saw = float(2 * m_phase - 1), square = m_phase < 0.5 ? 1.0f : -1.0f;
+			float wave;
+			if (voice == SNURRA_BASS_REESE) {
+				m_phase2 += m_hz * apart / rate;
+				m_phase2 -= std::floor(m_phase2);
+				wave = 0.6f * (saw + float(2 * m_phase2 - 1));
+			} else if (voice == SNURRA_BASS_FINGER) {
+				/* A triangle with some saw: a string's few overtones. */
+				const float triangle = float(m_phase < 0.5 ? 4 * m_phase - 1 : 3 - 4 * m_phase);
+				wave = triangle * 0.7f + saw * 0.3f;
+			} else {
+				wave = saw * (1 - 0.4f * tone) + square * 0.4f * tone;
+			}
+			const float cutoff = std::min(made.base * (1 + (made.opens - 1) * m_env), float(rate) / 6);
+			const float f = 2 * std::sin(float(TAU / 2) * cutoff / float(rate));
+			m_low += f * m_band;
+			const float high = wave - m_low - made.damp * m_band;
+			m_band += f * high;
+			body = voice == SNURRA_BASS_FINGER ? m_low * m_pluck : m_low;
+		}
+		const float y = std::tanh((body + sub * float(std::sin(TAU * m_sub_phase))) * m_level) * level;
 		out[2 * i] += y;
 		out[2 * i + 1] += y;
 	}
@@ -400,6 +454,7 @@ void snurra_bass_follower::set_params(const snurra_bass_params &asked) {
 	m_glide.store(asked.glide, std::memory_order_relaxed);
 	m_sub.store(asked.sub, std::memory_order_relaxed);
 	m_level.store(asked.level, std::memory_order_relaxed);
+	m_instrument.store(std::clamp(asked.voice, 0, SNURRA_BASS_INSTRUMENTS - 1), std::memory_order_relaxed);
 	wake();
 }
 
@@ -462,5 +517,6 @@ void snurra_bass_follower::sound(float *out, int frames, int rate) {
 	sound.glide = m_glide.load(std::memory_order_relaxed);
 	sound.sub = m_sub.load(std::memory_order_relaxed);
 	sound.level = m_level.load(std::memory_order_relaxed);
+	sound.voice = m_instrument.load(std::memory_order_relaxed);
 	m_voice.render_add(out, frames, rate, sound);
 }
