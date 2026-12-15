@@ -3240,6 +3240,7 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 	});
 	layout->setMenu(layouts);
 	d->buttons->addWidget(layout);
+	d->buttons->addWidget(snurra_help_button(this));
 	for (QToolButton *one : { player, master, render, static_cast<QToolButton *>(d->record), layout }) snurra_dj_private::may_narrow(one);
 	const QString kept = QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("decks/layout")).toString();
 	if ((kept.isEmpty() || !set_layout(kept)) && !set_layout(QStringLiteral("snurra"))) {

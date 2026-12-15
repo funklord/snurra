@@ -87,6 +87,12 @@ void snurra_scale_font(QFont &font, double by);
  * is a shade darker than its unchecked one, so a running Auto DJ looked
  * the same as one stopped. The size is the same either way. */
 void snurra_show_on(class QAbstractButton *button);
+/* "?": pressed, the next control clicked or tapped says what it does --
+ * its tooltip, or its name where it has none -- rather than doing it (the
+ * holder 2026-12-15: "a question mark cursor button to tell us what the
+ * buttons do"). A finger has no hover, so no tooltip, and this is how a
+ * phone reads them. */
+class QToolButton *snurra_help_button(QWidget *parent);
 void snurra_menu_on_hold(QWidget *widget);
 /* The same for a press on `widget` asking `asking`'s menu -- a list's
  * viewport its list's, whose menu is asked at viewport places -- and

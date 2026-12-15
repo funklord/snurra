@@ -13,6 +13,8 @@
 #include <QScreen>
 #include <QTimer>
 #include <QMenu>
+#include <QLoggingCategory>
+#include <QWhatsThis>
 
 #include <algorithm>
 #include <cmath>
@@ -424,4 +426,59 @@ void snurra_menu_on_hold(QWidget *widget, QWidget *asking, bool on) {
 	hold_filter *made = new hold_filter(widget, asking);
 	made->setObjectName(HOLD);
 	widget->installEventFilter(made);
+}
+
+Q_LOGGING_CATEGORY(help_log, "snurra.controls.help")
+
+namespace {
+/* What a control says of itself: its tooltip, else its name, else its
+ * parent's, up to its window. */
+QString told_of(QWidget *widget) {
+	for (QWidget *one = widget; one; one = one->isWindow() ? nullptr : one->parentWidget()) {
+		if (!one->toolTip().isEmpty()) return one->toolTip();
+		if (!one->accessibleName().isEmpty()) return one->accessibleName();
+	}
+	return QString();
+}
+
+/* Answers "what's this?" for every widget with no text of that kind of
+ * its own, from what told_of finds. */
+class help_filter : public QObject {
+public:
+	using QObject::QObject;
+	bool eventFilter(QObject *object, QEvent *event) override {
+		if (event->type() != QEvent::WhatsThis && event->type() != QEvent::QueryWhatsThis) return false;
+		QWidget *widget = qobject_cast<QWidget *>(object);
+		if (!widget || !widget->whatsThis().isEmpty()) return false;
+		const QString text = told_of(widget);
+		if (text.isEmpty()) {
+			if (event->type() == QEvent::WhatsThis) qCDebug(help_log, "what's this: %s says nothing of itself", qPrintable(widget->objectName()));
+			return false;
+		}
+		event->accept();
+		if (event->type() == QEvent::WhatsThis) {
+			qCDebug(help_log, "what's this: %s", qPrintable(widget->objectName()));
+			QWhatsThis::showText(static_cast<QHelpEvent *>(event)->globalPos(), text.toHtmlEscaped(), widget);
+		}
+		return true;
+	}
+};
+}
+
+QToolButton *snurra_help_button(QWidget *parent) {
+	static help_filter *filter = nullptr;
+	if (!filter) {
+		filter = new help_filter(qApp);
+		qApp->installEventFilter(filter);
+	}
+	QToolButton *button = new QToolButton(parent);
+	button->setObjectName(QStringLiteral("snurra-help"));
+	button->setText(QStringLiteral("?"));
+	button->setAccessibleName(QCoreApplication::translate("snurra_help", "What does it do?"));
+	button->setToolTip(QCoreApplication::translate("snurra_help", "Press, then click or tap any control: it says what it does"));
+	QObject::connect(button, &QToolButton::clicked, button, [] {
+		if (QWhatsThis::inWhatsThisMode()) QWhatsThis::leaveWhatsThisMode();
+		else QWhatsThis::enterWhatsThisMode();
+	});
+	return button;
 }

@@ -4106,6 +4106,13 @@ first and dropped: on a phone (412 x 683) the frames, titles and the
 list's own row made the bass section 100 pixels taller than the screen,
 where the decks above had left it some 16 to spare.
 
+**"?" on the decks' row** (the holder: "a question mark cursor button to
+tell us what the buttons do"): Qt's what's-this mode, answered for every
+widget from its tooltip, or its name where it has none, by one filter on
+the application -- not a what's-this text written for each of some
+hundreds of controls, which would be a second copy of every tooltip to
+keep. On a phone, with no hover, it is the one way to read a tooltip.
+
 ## 4. State
 
 **A player to the system too, 2026-12-11** (a walk of the aims: a phone's

@@ -46,6 +46,7 @@
 #include <QCoreApplication>
 #include <cstring>
 #include <QComboBox>
+#include <QWhatsThis>
 #include <QGridLayout>
 #include <QProgressBar>
 #include <QFileInfo>
@@ -10313,6 +10314,24 @@ void embed_test::the_bass_followers_panel_and_controller_set_it() {
 		QVERIFY(panel->findChild<QDial *>(QStringLiteral("snurra-bass-tone"))->parentWidget()->parentWidget() == sounds);
 		QComboBox *voice = panel->findChild<QComboBox *>(QStringLiteral("snurra-bass-voice"));
 		QVERIFY(voice && voice->count() == SNURRA_BASS_INSTRUMENTS);
+		/* "?" on the decks' row: then a knob asked what it is says its
+		 * tooltip, in a what's-this window. Without the filter answering
+		 * for it, a knob has nothing to say and none opens. */
+		QToolButton *help = dj.findChild<QToolButton *>(QStringLiteral("snurra-help"));
+		QVERIFY(help);
+		help->click();
+		QVERIFY(QWhatsThis::inWhatsThisMode());
+		QWhatsThis::leaveWhatsThisMode();
+		{
+			QHelpEvent asked(QEvent::WhatsThis, QPoint(5, 5), density->mapToGlobal(QPoint(5, 5)));
+			QApplication::sendEvent(density, &asked);
+			QVERIFY(asked.isAccepted());
+			QWidget *said = nullptr;
+			for (QWidget *one : QApplication::topLevelWidgets())
+				if (one->inherits("QWhatsThat") && one->isVisible()) said = one;
+			QVERIFY(said);
+			said->close();
+		}
 		QCOMPARE(voice->property("snurra_control").toString(), QStringLiteral("bass_voice"));
 		voice->setCurrentIndex(SNURRA_BASS_808);
 		on->click();
