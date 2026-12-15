@@ -15,6 +15,7 @@
 #include <QDir>
 #include <QDirIterator>
 #include <QDrag>
+#include <QScrollBar>
 #include <QScroller>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -25,6 +26,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QLocale>
+#include <QLoggingCategory>
 #include <QMenu>
 #include <QPainter>
 #include <QPixmap>
@@ -55,6 +57,9 @@
 #include "snurra/palette.h"
 
 namespace {
+
+/* The browser's: what it listed, and when its list was remade. */
+Q_LOGGING_CATEGORY(library_log, "snurra.library")
 
 constexpr int PATH_ROLE = Qt::UserRole + 1;   /* the full path, on the name */
 constexpr int KEY_ROLE = Qt::UserRole + 2;    /* the key (beats.h), on the key */
@@ -199,23 +204,63 @@ public:
 		m_counting.setNumericMode(true);
 		m_counting.setCaseSensitivity(Qt::CaseInsensitive);
 	}
+	/*
+	 * Flat, the rows are the source's, one for one, and follow it a change
+	 * at a time; under folders the tree is remade, once a change. Remade
+	 * for every change, flat too, a phone's library of 3000 tunes was
+	 * remade 6014 times as it was listed and tagged -- the list cleared and
+	 * scrolled back to the tune chosen each time, under a finger, and the
+	 * choice lost at last (the holder, 2026-12-15: "the loading and
+	 * selection is slow triggering bugs making the view almost impossible
+	 * to use").
+	 */
 	void setSourceModel(QAbstractItemModel *source) override {
 		QAbstractProxyModel::setSourceModel(source);
-		for (auto changed : { &QAbstractItemModel::rowsInserted, &QAbstractItemModel::rowsRemoved })
-			connect(source, changed, this, [this] { remake(); });
-		connect(source, &QAbstractItemModel::layoutChanged, this, [this] { remake(); });
-		connect(source, &QAbstractItemModel::modelReset, this, [this] { remake(); });
+		connect(source, &QAbstractItemModel::rowsAboutToBeInserted, this, [this](const QModelIndex &parent, int first, int last) {
+			if (follows()) beginInsertRows(QModelIndex(), first, last);
+			else if (!parent.isValid()) begin_remake();
+		});
+		connect(source, &QAbstractItemModel::rowsInserted, this, [this](const QModelIndex &parent) {
+			if (follows()) endInsertRows();
+			else if (!parent.isValid()) end_remake();
+		});
+		connect(source, &QAbstractItemModel::rowsAboutToBeRemoved, this, [this](const QModelIndex &parent, int first, int last) {
+			if (follows()) beginRemoveRows(QModelIndex(), first, last);
+			else if (!parent.isValid()) begin_remake();
+		});
+		connect(source, &QAbstractItemModel::rowsRemoved, this, [this](const QModelIndex &parent) {
+			if (follows()) endRemoveRows();
+			else if (!parent.isValid()) end_remake();
+		});
+		connect(source, &QAbstractItemModel::layoutAboutToBeChanged, this, [this] { about_to_relayout(); });
+		connect(source, &QAbstractItemModel::layoutChanged, this, [this] { relayout(); });
+		connect(source, &QAbstractItemModel::modelAboutToBeReset, this, [this] { begin_remake(); });
+		connect(source, &QAbstractItemModel::modelReset, this, [this] { end_remake(); });
 		connect(source, &QAbstractItemModel::dataChanged, this,
 		        [this](const QModelIndex &from, const QModelIndex &to, const QList<int> &roles) { forward(from, to, roles); });
-		remake();
+		begin_remake();
+		end_remake();
 	}
 	/* Flat: every tune a row of its own, no folder. */
 	void set_flat(bool flat) {
 		if (flat == m_flat) return;
+		begin_remake();
 		m_flat = flat;
-		remake();
+		end_remake();
 	}
 	bool flat() const { return m_flat; }
+	/* Changes to come, many, remade once: under folders, one remaking for
+	 * all of them where it would be one each; flat, nothing. */
+	void hold() {
+		if (m_flat || m_held) return;
+		m_held = true;
+		begin_remake();
+	}
+	void release() {
+		if (!m_held) return;
+		m_held = false;
+		end_remake();
+	}
 
 	/* A folder's place, by its path of names from the top ("a/b"). */
 	QModelIndex folder_index(const QString &key) const {
@@ -244,6 +289,10 @@ public:
 	}
 
 	QModelIndex index(int row, int column, const QModelIndex &parent = {}) const override {
+		if (m_flat) {
+			if (parent.isValid() || row < 0 || column < 0 || column >= COLUMNS || !sourceModel() || row >= sourceModel()->rowCount()) return {};
+			return createIndex(row, column, m_root.get());
+		}
 		const node *at = folder_of(parent);
 		if (!at || row < 0 || column < 0 || column >= COLUMNS || row >= rows_of(at)) return {};
 		return createIndex(row, column, const_cast<node *>(at));
@@ -255,6 +304,7 @@ public:
 	}
 	int rowCount(const QModelIndex &parent = {}) const override {
 		if (parent.column() > 0) return 0;
+		if (m_flat) return parent.isValid() || !sourceModel() ? 0 : sourceModel()->rowCount();
 		const node *at = folder_of(parent);
 		return at ? rows_of(at) : 0;
 	}
@@ -262,11 +312,13 @@ public:
 	bool hasChildren(const QModelIndex &parent = {}) const override { return rowCount(parent) > 0; }
 	QModelIndex mapToSource(const QModelIndex &at) const override {
 		if (!at.isValid() || is_folder(at)) return {};
+		if (m_flat) return sourceModel()->index(at.row(), at.column());
 		const node *parent = static_cast<const node *>(at.internalPointer());
 		const size_t tune = size_t(at.row()) - parent->folders.size();
 		return tune < parent->tunes.size() ? sourceModel()->index(parent->tunes[tune], at.column()) : QModelIndex();
 	}
 	QModelIndex mapFromSource(const QModelIndex &at) const override {
+		if (m_flat) return at.isValid() && !at.parent().isValid() ? createIndex(at.row(), at.column(), m_root.get()) : QModelIndex();
 		if (!at.isValid() || at.row() >= int(m_place.size())) return {};
 		const auto &[parent, row] = m_place[size_t(at.row())];
 		return parent ? createIndex(row, at.column(), const_cast<node *>(parent)) : QModelIndex();
@@ -311,10 +363,45 @@ private:
 		return QCoreApplication::translate("snurra_library", "%n tune(s)", nullptr, one->under);
 	}
 
+	/* Flat, and not in the middle of remaking: changes are followed. */
+	bool follows() const { return m_flat && m_remaking == 0; }
+	void begin_remake() {
+		if (m_remaking++ == 0) beginResetModel();
+	}
+	void end_remake() {
+		if (m_remaking <= 0 || --m_remaking > 0) return;
+		remake();
+		endResetModel();
+	}
+	/* Flat, the rows' new places -- a sort -- told by the source's own
+	 * indexes, so what is chosen stays chosen; under folders, remade. */
+	void about_to_relayout() {
+		if (!follows()) {
+			begin_remake();
+			return;
+		}
+		emit layoutAboutToBeChanged();
+		m_kept = persistentIndexList();
+		m_kept_source.clear();
+		for (const QModelIndex &one : std::as_const(m_kept)) m_kept_source << QPersistentModelIndex(mapToSource(one));
+	}
+	void relayout() {
+		if (!follows()) {
+			end_remake();
+			return;
+		}
+		QModelIndexList now;
+		for (int i = 0; i < m_kept.size(); ++i) now << mapFromSource(m_kept_source.value(i));
+		changePersistentIndexList(m_kept, now);
+		m_kept.clear();
+		m_kept_source.clear();
+		emit layoutChanged();
+	}
+
+	/* The tree, under folders; flat, nothing but an empty root. */
 	void remake() {
-		beginResetModel();
 		m_root = std::make_unique<node>();
-		const int rows = sourceModel() ? sourceModel()->rowCount() : 0;
+		const int rows = sourceModel() && !m_flat ? sourceModel()->rowCount() : 0;
 		m_place.assign(size_t(rows), { nullptr, 0 });
 		std::vector<QStringList> parts{ size_t(rows) };
 		/* A crate's folders are whole paths: from where they part. */
@@ -357,7 +444,9 @@ private:
 			at->tunes.push_back(row);
 		}
 		order(m_root.get());
-		endResetModel();
+		qCDebug(library_log, "the list remade %s: %d tunes, %d folders at the top", m_flat ? "flat" : "under folders",
+		        sourceModel() ? sourceModel()->rowCount() : 0,
+		        int(m_root->folders.size()));
 	}
 	/* Folders by name as people count, before the tunes; each row's place
 	 * kept for mapFromSource. */
@@ -374,6 +463,11 @@ private:
 	}
 	/* Changed rows, told a parent at a time. */
 	void forward(const QModelIndex &from, const QModelIndex &to, const QList<int> &roles) {
+		if (m_remaking > 0) return;
+		if (m_flat) {
+			emit dataChanged(mapFromSource(from), mapFromSource(to), roles);
+			return;
+		}
 		QHash<const node *, std::pair<int, int>> spans;
 		for (int row = from.row(); row <= to.row() && row < int(m_place.size()); ++row) {
 			const auto &[parent, at] = m_place[size_t(row)];
@@ -390,6 +484,10 @@ private:
 	std::unique_ptr<node> m_root = std::make_unique<node>();
 	std::vector<std::pair<const node *, int>> m_place;   /* by the source's row */
 	bool m_flat = true;
+	int m_remaking = 0;   /* begun and not yet ended */
+	bool m_held = false;
+	QModelIndexList m_kept;                       /* across a sort, flat */
+	QList<QPersistentModelIndex> m_kept_source;
 	QCollator m_counting;
 };
 
@@ -473,8 +571,16 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 		m_keep_current = !at.isValid() ? QString()
 		                 : library_folders_model::is_folder(at) ? QStringLiteral("/") + library_folders_model::folder_key(at)
 		                                                        : at.siblingAtColumn(NAME).data(PATH_ROLE).toString();
+		m_keep_chosen = chosen();
+		m_keep_scrolled = m_view->verticalScrollBar()->value();
 	});
-	connect(m_folders, &QAbstractItemModel::modelReset, this, [this] { show_open(); });
+	/* Where it was scrolled, not back to the tune chosen: a batch of
+	 * tunes found or tagged scrolled the list from under a finger. */
+	connect(m_folders, &QAbstractItemModel::modelReset, this, [this] {
+		show_open(false);
+		m_view->doItemsLayout();
+		m_view->verticalScrollBar()->setValue(m_keep_scrolled);
+	});
 	connect(m_view, &QTreeView::expanded, this, [this](const QModelIndex &at) {
 		const QString key = library_folders_model::folder_key(at);
 		if (!m_opened.contains(key)) m_opened << key;
@@ -799,7 +905,7 @@ void snurra_library::set_view(view_t view, bool remember) {
 
 /* The folder entered, the tree's folders opened, the row chosen: as they
  * were before the rows were remade, as far as they are still there. */
-void snurra_library::show_open() {
+void snurra_library::show_open(bool reveal) {
 	if (!m_folder_bar) return;   /* still being made */
 	if (m_view_mode == folder_view) {
 		QModelIndex root = m_folders->folder_index(m_open);
@@ -822,12 +928,22 @@ void snurra_library::show_open() {
 	m_where->setText(m_open.isEmpty() ? top : top + QStringLiteral(" / ") + QString(m_open).replace(QLatin1Char('/'), QStringLiteral(" / ")));
 	m_where->setToolTip(m_where->text());
 	QModelIndex keep;
-	if (m_keep_current.startsWith(QLatin1Char('/'))) keep = m_folders->folder_index(m_keep_current.mid(1));
-	else if (QStandardItem *item = m_items.value(m_keep_current)) keep = m_folders->mapFromSource(m_filter->mapFromSource(item->index()));
+	/* A tune first: its path starts with "/" as a folder's mark does, and
+	 * was taken for a folder -- the tune chosen lost at every remaking. */
+	if (QStandardItem *item = m_items.value(m_keep_current)) keep = m_folders->mapFromSource(m_filter->mapFromSource(item->index()));
+	else if (m_keep_current.startsWith(QLatin1Char('/'))) keep = m_folders->folder_index(m_keep_current.mid(1));
 	if (keep.isValid() && (m_view_mode != folder_view || keep.parent() == m_view->rootIndex())) {
 		m_view->selectionModel()->setCurrentIndex(keep, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
-		m_view->scrollTo(keep);
+		/* The others chosen with it, as they were. */
+		for (const QString &path : std::as_const(m_keep_chosen))
+			if (QStandardItem *item = m_items.value(path); item && path != m_keep_current) {
+				const QModelIndex one = m_folders->mapFromSource(m_filter->mapFromSource(item->index()));
+				if (one.isValid() && (m_view_mode != folder_view || one.parent() == m_view->rootIndex()))
+					m_view->selectionModel()->select(one, QItemSelectionModel::Select | QItemSelectionModel::Rows);
+			}
+		if (reveal) m_view->scrollTo(keep);
 	}
+	m_keep_chosen.clear();
 }
 
 void snurra_library::enter_folder(const QString &names) {
@@ -990,15 +1106,18 @@ bool snurra_library::remove_from_crate(const QString &name, const QStringList &p
 }
 
 void snurra_library::set_entries(const QString &source, const std::vector<snurra_library_entry> &entries) {
+	m_folders->hold();
 	for (const snurra_library_entry &old : m_entries.value(source))
 		if (QStandardItem *item = m_items.take(old.name)) m_model->removeRow(item->row());
 	m_entries.insert(source, entries);
 	add_entries(entries);
+	m_folders->release();
 	say();
 }
 
 void snurra_library::add_entries(const std::vector<snurra_library_entry> &entries) {
 	m_filter->setDynamicSortFilter(false);
+	m_folders->hold();
 	const auto marks = snurra_marks_by_key();
 	for (const snurra_library_entry &entry : entries) {
 		if (m_items.contains(entry.name)) continue;
@@ -1022,8 +1141,9 @@ void snurra_library::add_entries(const std::vector<snurra_library_entry> &entrie
 		told.emplace_back(entry.name, tags);
 	}
 	if (!told.empty()) tagged(told);
-	m_filter->sort(m_filter->sortColumn() < 0 ? FOLDER : m_filter->sortColumn(), m_filter->sortOrder());
+	if (m_filter->sortColumn() < 0) m_filter->sort(FOLDER, m_filter->sortOrder());
 	m_filter->setDynamicSortFilter(true);
+	m_folders->release();
 }
 
 void snurra_library::set_search(const QString &words) {
@@ -1143,6 +1263,11 @@ void snurra_library::scan() {
  * shown only -- no file is renamed, and an untagged file keeps its name,
  * a YouTube ID and all (the holder, 2026-11-13). */
 void snurra_library::tagged(const std::vector<std::pair<QString, snurra_tags>> &told) {
+	/* Sorted and searched once for the batch, not once a tune: sorted by
+	 * name, each title re-sorted the whole list. */
+	const bool dynamic = m_filter->dynamicSortFilter();
+	m_filter->setDynamicSortFilter(false);
+	m_folders->hold();
 	for (const auto &[path, tags] : told) {
 		QStandardItem *name = m_items.value(path);
 		if (!name) continue;
@@ -1157,6 +1282,10 @@ void snurra_library::tagged(const std::vector<std::pair<QString, snurra_tags>> &
 			key->setData(tags.key, KEY_ROLE);
 		}
 	}
+	/* An artist's name now there is searched by (filterAcceptsRow). */
+	if (!m_search->text().trimmed().isEmpty()) m_filter->set_words(m_search->text());
+	if (dynamic) m_filter->setDynamicSortFilter(true);
+	m_folders->release();
 }
 
 void snurra_library::find_tempos() {
@@ -1471,6 +1600,7 @@ void snurra_library::found(const QStringList &paths, bool last) {
 	const QDir root(m_folder);
 	const bool crate = !this->crate().isEmpty();
 	m_filter->setDynamicSortFilter(false);
+	m_folders->hold();
 	for (const QString &path : paths) {
 		const QFileInfo info(path);
 		QStandardItem *name = new QStandardItem(snurra_shown_name(path));
@@ -1488,9 +1618,14 @@ void snurra_library::found(const QStringList &paths, bool last) {
 		const auto all = snurra_marks_by_key();
 		for (const QString &path : paths) show_marks_of(m_items.value(path), all);
 	}
-	m_filter->sort(m_filter->sortColumn() < 0 ? FOLDER : m_filter->sortColumn(), m_filter->sortOrder());
+	/* Sorted as it is made dynamic again (QSortFilterProxyModel's own). */
+	if (m_filter->sortColumn() < 0) m_filter->sort(FOLDER, m_filter->sortOrder());
 	m_filter->setDynamicSortFilter(true);
-	if (last) m_scanning = false;
+	m_folders->release();
+	if (last) {
+		m_scanning = false;
+		qCDebug(library_log, "%d tunes listed from %s", int(m_model->rowCount()), qUtf8Printable(m_folder));
+	}
 	say();
 }
 

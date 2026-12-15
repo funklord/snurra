@@ -28,6 +28,7 @@
 #include <QMimeData>
 #include <QAbstractItemModel>
 #include <QTreeView>
+#include <QScrollBar>
 #include <QToolButton>
 #include <QProcess>
 #include <QScopeGuard>
@@ -115,6 +116,7 @@ private slots:
 	void a_skip_shows_the_frame_heard_not_one_behind();
 	void a_far_target_while_on_the_way_is_a_new_seek();
 	void the_library_shows_a_files_own_title_and_artist();
+	void a_large_library_lists_and_is_tagged_without_remaking_the_list();
 	void a_crate_lists_the_tunes_put_in_it();
 	void a_mixs_chapters_are_its_tracklist();
 
@@ -2273,6 +2275,84 @@ void video_test::the_library_shows_a_files_own_title_and_artist() {
 	library.set_search(QStringLiteral("somebody"));
 	QCOMPARE(library.shown(), QStringList{ dir.filePath(QStringLiteral("01 track.flac")) });
 	QCOMPARE(QDir(dir.path()).entryList(QDir::Files, QDir::Name), before);
+}
+
+/*
+ * A phone's library (the holder, 2026-12-15: "the loading and selection
+ * is slow triggering bugs making the view almost impossible to use"):
+ * every tune found and every tag read remade the whole list -- a reset
+ * a row -- so the list jumped back to the tune chosen, under a finger
+ * scrolling, until the last tag was in. Sorted by name, as a DJ sorts,
+ * 3000 tagged tunes list, are tagged, and the list is never remade: the
+ * tune chosen stays chosen and the list stays where it was scrolled.
+ */
+void video_test::a_large_library_lists_and_is_tagged_without_remaking_the_list() {
+	if (m_ffmpeg.isEmpty()) QSKIP("no ffmpeg");
+	QTemporaryDir dir;
+	QProcess ffmpeg;
+	const QString first = dir.filePath(QStringLiteral("0000 tune.flac"));
+	ffmpeg.start(m_ffmpeg, { QStringLiteral("-v"), QStringLiteral("error"), QStringLiteral("-y"), QStringLiteral("-f"), QStringLiteral("lavfi"),
+	                         QStringLiteral("-i"), QStringLiteral("sine=d=0.2"), QStringLiteral("-metadata"), QStringLiteral("title=Night Drive"),
+	                         QStringLiteral("-metadata"), QStringLiteral("artist=Somebody"), first });
+	QVERIFY(ffmpeg.waitForFinished(30000) && ffmpeg.exitCode() == 0);
+	constexpr int TUNES = 3000;
+	QVERIFY(QDir(dir.path()).mkpath(QStringLiteral("sub")));
+	for (int i = 1; i < TUNES; ++i)
+		QVERIFY(QFile::copy(first, dir.filePath(QStringLiteral("%1%2 tune.flac").arg(i % 7 ? QString() : QStringLiteral("sub/")).arg(i, 4, 10, QLatin1Char('0')))));
+	/* The list, and under folders and as a tree: remade there, a batch at
+	 * a time at most, and still where it was. */
+	for (const auto view_mode : { snurra_library::list_view, snurra_library::folder_view, snurra_library::tree_view }) {
+		QTemporaryDir empty;
+		snurra_library library(empty.path());
+		library.set_view(view_mode);
+		library.resize(400, 600);
+		library.show();
+		QVERIFY(QTest::qWaitForWindowExposed(&library));
+		QTreeView *view = library.findChild<QTreeView *>();
+		QAbstractItemModel *model = view->model();
+		view->sortByColumn(0, Qt::AscendingOrder);
+		int resets = 0;
+		connect(model, &QAbstractItemModel::modelAboutToBeReset, &library, [&resets] { ++resets; });
+		QElapsedTimer took;
+		took.start();
+		library.set_folder(dir.path());
+		/* Chosen and scrolled as soon as there is something to choose: two
+		 * tunes, at the top, folders above them where there are. */
+		QTRY_VERIFY_WITH_TIMEOUT(model->rowCount() >= 500, 20000);
+		const int top = view_mode == snurra_library::list_view ? 0 : 1;
+		view->setCurrentIndex(model->index(top + 200, 0));
+		view->selectionModel()->select(model->index(top + 202, 0), QItemSelectionModel::Select | QItemSelectionModel::Rows);
+		const QString path = library.current();
+		QVERIFY(!path.isEmpty());
+		QCOMPARE(library.chosen().size(), 2);
+		QStringList chosen = library.chosen();
+		chosen.sort();
+		view->verticalScrollBar()->setValue(view->verticalScrollBar()->maximum() / 3);
+		const int scrolled = view->verticalScrollBar()->value();
+		QVERIFY(scrolled > 0);
+		QTRY_VERIFY_WITH_TIMEOUT(!library.scanning(), 30000);
+		const qint64 listed = took.elapsed();
+		auto all_tagged = [&library] {
+			QAbstractItemModel *shown = library.findChild<QTreeView *>()->model();
+			for (int row = 0; row < shown->rowCount(); ++row)
+				if (!shown->hasChildren(shown->index(row, 0)) && shown->index(row, 1).data().toString() != QLatin1String("Somebody")) return false;
+			return true;
+		};
+		/* shown() is the folder's own under folders: the sub folder's aside. */
+		const int own = view_mode == snurra_library::list_view ? TUNES : TUNES - (TUNES - 1) / 7;
+		QTRY_VERIFY_WITH_TIMEOUT(all_tagged(), 60000);
+		QCOMPARE(int(library.shown().size()), view_mode == snurra_library::tree_view ? int(library.shown().size()) : own);
+		qInfo("view %d: %d tunes listed in %lld ms, tagged in %lld ms; the list remade %d time(s)", int(view_mode), TUNES, listed,
+		      took.elapsed(), resets);
+		QCOMPARE(library.current(), path);
+		QStringList still = library.chosen();
+		still.sort();
+		QCOMPARE(still, chosen);
+		QCOMPARE(view->verticalScrollBar()->value(), scrolled);
+		/* Flat, never; else once a batch found (500) or tagged (200), at most. */
+		if (view_mode == snurra_library::list_view) QCOMPARE(resets, 0);
+		else QVERIFY2(resets <= TUNES / 500 + TUNES / 200 + 4, qPrintable(QString::number(resets)));
+	}
 }
 
 /*

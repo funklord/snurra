@@ -2735,8 +2735,23 @@ sort's own rows, so a tune is found, sorted, tagged, marked and tinted
 alike in all three; its folders are the Folder column's -- for a crate
 from where their paths part -- and a folder appears only where a tune
 is, so a search narrows the folders too. Folders before tunes, by name
-as people count. Remade whole when the rows change; the folder entered,
-those opened and the row chosen are kept by name. `shown()`, the
+as people count. Remade whole when the rows change under folders, once
+a batch of tunes found or tagged (`hold()`, `release()`); the list as a
+list is never remade, its rows the search's one for one, following each
+change -- **2026-12-15**, the holder on the Fold3: "the loading and
+selection is slow triggering bugs making the view almost impossible to
+use". Remade for every row, flat too, 3000 tunes listed and tagged
+remade it 6014 times, each one clearing the list and scrolling it back
+to the tune chosen under a finger, and the choice was lost at the end;
+a sort by name re-sorted it for every title read. A batch of tags is
+sorted and searched once. And a tune chosen was never found again after
+a remaking at all: a folder is kept as its names after a "/", and a
+tune's path starts with one too, so it was looked for as a folder; a
+tune is looked for first now. Across a remaking, the folder entered, those
+opened and the rows chosen are kept by name, and the list stays where it
+was scrolled (`a_large_library_lists_and_is_tagged_without_remaking_the_list`,
+all three views: flat 0 remakings, under folders a batch's worth at
+most). `shown()`, the
 browse knob and Enter follow the view: a folder's own tunes, the tree
 in its order. A folder of the browser's slot (`folders`, below) is
 still the top folder; Folders and Tree are inside it. Tested in

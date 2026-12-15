@@ -199,11 +199,13 @@ private:
 	QString m_open;                 /* folder_view's folder entered */
 	QStringList m_opened;           /* tree_view's folders open, kept across a remake */
 	QString m_keep_current;         /* the row chosen, kept across a remake */
+	QStringList m_keep_chosen;      /* all chosen, kept across a remake */
+	int m_keep_scrolled = 0;        /* where it was scrolled, kept across a remake */
 	QWidget *m_folder_bar = nullptr;   /* folder_view's way up, and where it is */
 	QToolButton *m_up = nullptr;
 	QLabel *m_where = nullptr;
 	QToolButton *m_view_button[3] = {};
-	void show_open();
+	void show_open(bool reveal = true);   /* reveal: scrolled to the row chosen */
 	std::thread m_thread;
 	std::thread m_tempos;
 	std::atomic<bool> m_tempos_stop{ false };
