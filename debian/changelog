@@ -1,3 +1,13 @@
+snurra (0.15-011) unstable; urgency=medium
+
+  * Stems: every one off is silence; Demucs separates on the processor
+    when the graphics card is full.
+  * A grid set by hand (twice the BPM, the beat moved) is kept apart and
+    no longer lost when the analysis improves; each value worked out has
+    its own version.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Tue, 15 Dec 2026 23:17:12 +0100
+
 snurra (0.15-010) unstable; urgency=medium
 
   * The catchiness meter hears the voice, where a track has stems: the
