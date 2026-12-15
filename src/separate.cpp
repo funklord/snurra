@@ -64,9 +64,25 @@ QString snurra_separation::kept_file(const QString &path) {
 	return cache_dir() + QLatin1Char('/') + snurra_track_key(path) + QLatin1Char('/') + QFileInfo(path).completeBaseName() + QStringLiteral(".stem.mka");
 }
 
+namespace {
+/* The stems' own version, as each value worked out has one (beats.cpp):
+ * raised when Demucs's model or how its stems are kept changes, so
+ * older ones are made again. Kept in a file of a few bytes beside them;
+ * stems made before it had one are version 1. */
+constexpr int STEMS_VERSION = 1;
+
+QString version_file(const QString &stems) { return stems + QStringLiteral(".version"); }
+}
+
 QString snurra_separation::kept(const QString &path) {
 	const QString file = kept_file(path);
-	return QFileInfo::exists(file) ? file : QString();
+	if (!QFileInfo::exists(file)) return QString();
+	QFile version(version_file(file));
+	if (version.open(QIODevice::ReadOnly) && version.read(16).trimmed().toInt() != STEMS_VERSION) {
+		qCInfo(separate_log, "%s: stems of an older version, made again when asked", qPrintable(file));
+		return QString();
+	}
+	return file;
 }
 
 bool snurra_separation::start(const QString &path) {
@@ -190,6 +206,8 @@ void snurra_separation::ended() {
 		fail(tr("The stems were not kept in %1").arg(QFileInfo(to).path()));
 		return;
 	}
+	QFile version(version_file(to));
+	if (version.open(QIODevice::WriteOnly)) version.write(QByteArray::number(STEMS_VERSION) + '\n');
 	m_process->deleteLater();
 	m_process = nullptr;
 	delete m_work;

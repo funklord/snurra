@@ -22,6 +22,12 @@
 Q_LOGGING_CATEGORY(lyrics_log, "snurra.lyrics")
 
 namespace {
+/* The lyrics' own version, as each value worked out has one (beats.cpp):
+ * raised when what makes them -- Whisper's model, which of its doubts are
+ * left out -- would make them differently, so older ones are made again.
+ * In the file's [re:] tag; those made before it had one are version 1. */
+constexpr int LYRICS_VERSION = 1;
+
 /* Singing stopped this long ends a line's showing. */
 constexpr int64_t GAP_US = 2000000;
 
@@ -169,7 +175,7 @@ snurra_lyrics snurra_read_lrc(const QByteArray &data) {
 }
 
 QByteArray snurra_write_lrc(const snurra_lyrics &lyrics) {
-	QString out = QStringLiteral("[re:snurra]\n");
+	QString out = QStringLiteral("[re:snurra lyrics %1]\n").arg(LYRICS_VERSION);
 	for (size_t i = 0; i < lyrics.lines.size(); ++i) {
 		const snurra_lyric_line &line = lyrics.lines[i];
 		out += QLatin1Char('[') + said_time(line.start_us) + QLatin1Char(']');
@@ -285,11 +291,22 @@ QString snurra_lyrics_kept_file(const QString &track) {
 	return dir + QStringLiteral("/lyrics/") + snurra_track_key(track) + QLatin1Char('/') + QFileInfo(track).completeBaseName() + QStringLiteral(".lrc");
 }
 
+namespace {
+/* Made by this version of what makes lyrics: its first line says. */
+bool kept_current(const QString &file) {
+	QFile in(file);
+	if (!in.open(QIODevice::ReadOnly)) return false;
+	const QByteArray first = in.readLine(64).trimmed();
+	if (first == "[re:snurra]") return LYRICS_VERSION == 1;
+	return first == QStringLiteral("[re:snurra lyrics %1]").arg(LYRICS_VERSION).toUtf8();
+}
+}
+
 QString snurra_lyrics_file(const QString &track) {
 	const QStringList beside = snurra_lyrics_beside(track);
 	if (!beside.isEmpty()) return beside.first();
 	const QString kept = snurra_lyrics_kept_file(track);
-	return QFileInfo::exists(kept) ? kept : QString();
+	return QFileInfo::exists(kept) && kept_current(kept) ? kept : QString();
 }
 
 double snurra_lyrics_repeat(const snurra_lyrics &lyrics) {
@@ -312,7 +329,9 @@ double snurra_lyrics_repeat_of(const QString &track) {
 	const QFileInfo info(track);
 	if (!info.isFile()) return -1;
 	QString file = info.absolutePath() + QLatin1Char('/') + info.completeBaseName() + QStringLiteral(".lrc");
-	if (!QFileInfo::exists(file)) file = snurra_lyrics_kept_file(track);
-	if (!QFileInfo::exists(file)) return -1;
+	if (!QFileInfo::exists(file)) {
+		file = snurra_lyrics_kept_file(track);
+		if (!QFileInfo::exists(file) || !kept_current(file)) return -1;
+	}
 	return snurra_lyrics_repeat(snurra_read_lyrics(file));
 }

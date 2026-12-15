@@ -9222,17 +9222,18 @@ void embed_test::a_beat_found_once_is_kept_and_shown() {
 	snurra_beat_grid slower;
 	QVERIFY(snurra_cached_beats(path, -1, 44100, slower));
 	QVERIFY(qAbs(slower.bpm() - first.bpm()) < 1e-6);
-	/* Kept by an older analysis -- before the dotted check, which turned
-	 * 88 into 132 -- it is not given, but found again. */
+	/* Its tempo kept by an older version of the tempo's reading -- before
+	 * the dotted check, which turned 88 into 132 -- it is not given, but
+	 * found again. */
 	{
 		QSettings ini(qEnvironmentVariable("SNURRA_CACHE") + QStringLiteral("/beats.ini"), QSettings::IniFormat);
 		int aged = 0;
 		for (const QString &key : ini.allKeys()) {
 			QString value = ini.value(key).toString();
 			const QStringList fields = value.split(QLatin1Char(' '));
-			if (fields.size() > 2 && fields.at(2).startsWith(QLatin1Char('a'))) {
+			if (fields.size() > 2 && fields.at(2).startsWith(QLatin1Char('t'))) {
 				QStringList older = fields;
-				older[2] = QStringLiteral("a%1").arg(fields.at(2).mid(1).toInt() - 1);
+				older[2] = QStringLiteral("t%1").arg(fields.at(2).mid(1).toInt() + 1000);
 				ini.setValue(key, older.join(QLatin1Char(' ')));
 				++aged;
 			}
@@ -10334,6 +10335,26 @@ void embed_test::lyrics_are_made_from_the_vocals_whisper_hears() {
 	QCOMPARE(lyrics.lines[0].words[1].start_us, int64_t(1000000));
 	QVERIFY(!snurra_separation::kept(track).isEmpty());
 	QTRY_VERIFY(!dj.findChild<QProgressDialog *>(QStringLiteral("snurra-lyrics-progress")));
+	/* Stems of another version are not given; lyrics written now say
+	 * their version. */
+	{
+		const QString stems = snurra_separation::kept(track);
+		QFile version(stems + QStringLiteral(".version"));
+		QVERIFY(version.open(QIODevice::ReadOnly));
+		QCOMPARE(version.readAll().trimmed(), QByteArray("1"));
+		version.close();
+		QVERIFY(version.open(QIODevice::WriteOnly));
+		version.write("999\n");
+		version.close();
+		QVERIFY(snurra_separation::kept(track).isEmpty());
+		QVERIFY(version.open(QIODevice::WriteOnly));
+		version.write("1\n");
+	}
+	{
+		QFile lrc(kept);
+		QVERIFY(lrc.open(QIODevice::ReadOnly));
+		QCOMPARE(lrc.readLine().trimmed(), QByteArray("[re:snurra lyrics 1]"));
+	}
 	/* The catchiness meter's voice, heard in the stems made: the vocals
 	 * three seconds of the same tone where the others are six, so 3 of
 	 * 21 parts of the energy. */

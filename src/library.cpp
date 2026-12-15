@@ -1320,7 +1320,7 @@ void snurra_library::find_tempos() {
 	if (m_finding) return;
 	QStringList wanted;
 	for (int row = 0; row < m_model->rowCount(); ++row)
-		if (m_model->item(row, BPM)->text().isEmpty() || m_model->item(row, KEY)->text().isEmpty())
+		if (m_model->item(row, BPM)->text().isEmpty() || m_model->item(row, KEY)->text().isEmpty() || m_model->item(row, CATCHY)->text().isEmpty())
 			wanted << m_model->item(row, NAME)->data(PATH_ROLE).toString();
 	/* Said, from the start to what was found: the button did its work
 	 * without a word, so a press looked like nothing (seen 2026-12-13). */
@@ -1341,13 +1341,14 @@ void snurra_library::find_tempos() {
 		for (const QString &path : wanted) {
 			if (stopped()) return;
 			snurra_beat_grid grid;
-			if (!snurra_cached_beats(path, -1, RATE, grid)) {
+			if (!snurra_cached_beats(path, -1, RATE, grid) || !grid.complete) {
 				std::unique_ptr<snurra_source> reader = snurra_open_source(path, RATE, 0);
 				if (!reader || reader->length() <= 0 || reader->stand_in()) continue;
 				grid = snurra_find_beats(*reader, RATE, stopped);
 				if (stopped()) return;
 				grid.rate = RATE;
 				snurra_cache_beats(path, -1, grid);
+				snurra_hand_over(path, -1, grid);
 			}
 			/* The voice's share where it has stems and none is kept. */
 			if (snurra_cached_voice(path) < 0) {

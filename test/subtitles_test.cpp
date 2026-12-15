@@ -627,7 +627,9 @@ void subtitles_test::lyrics_beside_a_track_come_before_those_made() {
 	QVERIFY(snurra_lyrics_file(track).isEmpty());
 	const QString kept = snurra_lyrics_kept_file(track);
 	QVERIFY(kept.startsWith(cache.path() + QStringLiteral("/lyrics/")));
-	write(kept, "[00:01.00]made here\n");
+	write(kept, "[re:snurra lyrics 999]\n[00:01.00]made by another version\n");
+	QVERIFY2(snurra_lyrics_file(track).isEmpty(), "lyrics of another version given");
+	write(kept, "[re:snurra]\n[00:01.00]made here\n");   /* the first, version 1 */
 	QCOMPARE(snurra_lyrics_file(track), kept);
 	write(dir.filePath(QStringLiteral("song.en.srt")), "1\n00:00:01,000 --> 00:00:02,000\nfrom <i>a</i> file\n\n");
 	QCOMPARE(snurra_lyrics_file(track), dir.filePath(QStringLiteral("song.en.srt")));

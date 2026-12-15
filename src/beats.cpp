@@ -1,6 +1,7 @@
 #include "snurra/beats.h"
 
 #include <QCryptographicHash>
+#include <QHash>
 #include <QLoggingCategory>
 #include <QDir>
 #include <QFileInfo>
@@ -888,17 +889,21 @@ QString snurra_kept_stamp(const QString &path) {
 
 namespace {
 
-/* Which analysis kept it: raised whenever the analysis would answer
- * differently, so what an older one kept is found again rather than
- * given -- the dotted check (2026-11-13) turned 88 into 132 for tracks
- * an older snurra had kept at 88. */
-constexpr int ANALYSIS = 6;   /* 4: keys from a fit of 0.45, not 0.5; 5: loudness; 6: catchiness */
-
-/* The file as it is now, and the analysis: its size and time, which a
- * kept grid must match. */
-QString beats_stamp(const QString &path) {
-	return snurra_kept_stamp(path) + QStringLiteral(" a%1").arg(ANALYSIS);
-}
+/* Each value worked out, its own version (the holder, 2026-12-15: "a
+ * tiny 16bit version next to each type of calculated value, so that
+ * when we improve an algorithm we invalidate old scans"): raised when
+ * that value would come out differently, so what an older one kept is
+ * worked out again -- and only it; the others kept stay good. Until then
+ * one number stood for them all, and a change to one -- the catchiness
+ * meter's -- threw away every grid, those set by hand with them. Kept as
+ * a letter and the number before each group of a line: t tempo, k key,
+ * l loudness, c catchiness. A line of the one-number form "a6" is of
+ * version 1 of each, what that analysis made. */
+constexpr uint16_t TEMPO_VERSION = 1;
+constexpr uint16_t KEY_VERSION = 1;
+constexpr uint16_t LOUDNESS_VERSION = 1;
+constexpr uint16_t CATCHY_VERSION = 1;
+constexpr uint16_t VOICE_VERSION = 1;
 
 }   // namespace
 
@@ -966,26 +971,67 @@ snurra_heard_grids heard_set;
 bool kept_beats(const QString &path, int audio_track, int rate, snurra_beat_grid &grid) {
 	if (!QFileInfo(path).isFile() && !snurra_name_lasts(path)) return false;
 	QSettings kept(snurra_kept_file(), QSettings::IniFormat);
-	const QStringList value = kept.value(snurra_kept_key(path, audio_track)).toString().split(QLatin1Char(' '));
-	/* size time analysis period first confidence rate key fit loudness peak
-	 * repeat hook hook_at pulse; loudness "-" for none */
-	if (value.size() != 15 || QStringList(value.mid(0, 3)).join(QLatin1Char(' ')) != beats_stamp(path)) return false;
-	const int found_at = value.at(6).toInt();
+	QStringList value = kept.value(snurra_kept_key(path, audio_track)).toString().split(QLatin1Char(' '));
+	if (value.size() < 3 || QStringList(value.mid(0, 2)).join(QLatin1Char(' ')) != snurra_kept_stamp(path)) return false;
+	/* The one-number form, analysis 6: size time a6 period first
+	 * confidence rate key fit loudness peak repeat hook hook_at pulse --
+	 * read as version 1 of each. Older ones are found again. */
+	if (value.at(2) == QLatin1String("a6") && value.size() == 15)
+		value = QStringList(value.mid(0, 2)) << QStringLiteral("t1") << value.mid(3, 4) << QStringLiteral("k1") << value.mid(7, 2)
+		                                      << QStringLiteral("l1") << value.mid(9, 2) << QStringLiteral("c1") << value.mid(11, 4);
+	/* size time, then each group: its letter and version, its fields. */
+	QHash<QChar, QStringList> groups;
+	QHash<QChar, int> versions;
+	QChar at;
+	for (int i = 2; i < value.size(); ++i) {
+		const QString &one = value.at(i);
+		if (!one.isEmpty() && one.at(0).isLetter() && one.size() > 1 && one.mid(1).toInt() > 0) {
+			at = one.at(0);
+			versions.insert(at, one.mid(1).toInt());
+			groups.insert(at, {});
+		} else if (!at.isNull()) {
+			groups[at] << one;
+		}
+	}
+	auto current = [&](QChar letter, uint16_t version, int fields) {
+		return versions.value(letter) == version && groups.value(letter).size() == fields;
+	};
+	/* Without the tempo, nothing: every other value is read in its pass. */
+	if (!current(QLatin1Char('t'), TEMPO_VERSION, 4)) return false;
+	const QStringList tempo = groups.value(QLatin1Char('t'));
+	const int found_at = tempo.at(3).toInt();
 	if (found_at <= 0) return false;
 	const double scale = double(rate) / found_at;
-	grid.period = value.at(3).toDouble() * scale;
-	grid.first = value.at(4).toDouble() * scale;
-	grid.confidence = value.at(5).toDouble();
+	grid.period = tempo.at(0).toDouble() * scale;
+	grid.first = tempo.at(1).toDouble() * scale;
+	grid.confidence = tempo.at(2).toDouble();
 	grid.rate = rate;
-	grid.key = std::clamp(value.at(7).toInt(), -1, 23);
-	grid.key_fit = value.at(8).toDouble();
-	grid.loudness = value.at(9).toDouble(&grid.loudness_known);
-	grid.peak = value.at(10).toDouble();
-	grid.repeat = value.at(11).toFloat();
-	grid.hook = value.at(12).toFloat();
-	grid.hook_at = value.at(13).toDouble();
-	if (grid.hook_at >= 0) grid.hook_at *= scale;
-	grid.pulse = value.at(14).toFloat();
+	grid.complete = true;
+	if (current(QLatin1Char('k'), KEY_VERSION, 2)) {
+		const QStringList key = groups.value(QLatin1Char('k'));
+		grid.key = std::clamp(key.at(0).toInt(), -1, 23);
+		grid.key_fit = key.at(1).toDouble();
+	} else {
+		grid.complete = false;
+	}
+	if (current(QLatin1Char('l'), LOUDNESS_VERSION, 2)) {
+		const QStringList loud = groups.value(QLatin1Char('l'));
+		grid.loudness = loud.at(0).toDouble(&grid.loudness_known);
+		grid.peak = loud.at(1).toDouble();
+	} else {
+		grid.complete = false;
+	}
+	if (current(QLatin1Char('c'), CATCHY_VERSION, 4)) {
+		const QStringList catchy = groups.value(QLatin1Char('c'));
+		grid.repeat = catchy.at(0).toFloat();
+		grid.hook = catchy.at(1).toFloat();
+		grid.hook_at = catchy.at(2).toDouble();
+		if (grid.hook_at >= 0) grid.hook_at *= scale;
+		grid.pulse = catchy.at(3).toFloat();
+	} else {
+		grid.complete = false;
+	}
+	if (!grid.complete) qCDebug(beats_log, "%s: kept from an older analysis in part, worked out again", qPrintable(path));
 	return true;
 }
 
@@ -997,7 +1043,10 @@ void snurra_set_heard_grids(snurra_heard_grids heard) {
 }
 
 bool snurra_cached_beats(const QString &path, int audio_track, int rate, snurra_beat_grid &grid) {
-	if (kept_beats(path, audio_track, rate, grid)) return true;
+	if (kept_beats(path, audio_track, rate, grid)) {
+		snurra_hand_over(path, audio_track, grid);
+		return true;
+	}
 	/* What a host heard is of the file's default sound. */
 	if (audio_track > 0) return false;
 	snurra_heard_grids heard;
@@ -1005,26 +1054,55 @@ bool snurra_cached_beats(const QString &path, int audio_track, int rate, snurra_
 		std::lock_guard<std::mutex> hold(heard_lock);
 		heard = heard_set;
 	}
-	return heard && heard(path, rate, grid);
+	if (!heard || !heard(path, rate, grid)) return false;
+	snurra_hand_over(path, audio_track, grid);
+	return true;
+}
+
+void snurra_keep_hand_beats(const QString &path, int audio_track, const snurra_beat_grid &grid) {
+	if ((!QFileInfo(path).isFile() && !snurra_name_lasts(path)) || !grid.valid() || grid.rate <= 0) return;
+	QSettings kept(snurra_kept_file(), QSettings::IniFormat);
+	kept.setValue(QStringLiteral("hand/") + snurra_kept_key(path, audio_track),
+	              QStringLiteral("%1 %2 %3 %4").arg(snurra_kept_stamp(path)).arg(grid.period, 0, 'g', 17).arg(grid.first, 0, 'g', 17).arg(grid.rate));
+	qCInfo(beats_log, "%s: a grid set by hand kept, %.2f BPM", qPrintable(path), grid.bpm());
+}
+
+bool snurra_hand_over(const QString &path, int audio_track, snurra_beat_grid &grid) {
+	if (grid.rate <= 0) return false;
+	QSettings kept(snurra_kept_file(), QSettings::IniFormat);
+	const QStringList value = kept.value(QStringLiteral("hand/") + snurra_kept_key(path, audio_track)).toString().split(QLatin1Char(' '));
+	/* size time period first rate */
+	if (value.size() != 5 || QStringList(value.mid(0, 2)).join(QLatin1Char(' ')) != snurra_kept_stamp(path)) return false;
+	const int at = value.at(4).toInt();
+	if (at <= 0) return false;
+	const double scale = double(grid.rate) / at;
+	grid.period = value.at(2).toDouble() * scale;
+	grid.first = value.at(3).toDouble() * scale;
+	return grid.period > 0;
 }
 
 void snurra_cache_beats(const QString &path, int audio_track, const snurra_beat_grid &grid) {
 	if ((!QFileInfo(path).isFile() && !snurra_name_lasts(path)) || grid.rate <= 0) return;
 	QSettings kept(snurra_kept_file(), QSettings::IniFormat);
-	kept.setValue(snurra_kept_key(path, audio_track), QStringLiteral("%1 %2 %3 %4 %5 %6 %7 %8 %9 %10 %11 %12 %13")
-	                                                     .arg(beats_stamp(path))
-	                                                     .arg(grid.period, 0, 'g', 17)
-	                                                     .arg(grid.first, 0, 'g', 17)
-	                                                     .arg(grid.confidence, 0, 'g', 6)
-	                                                     .arg(grid.rate)
-	                                                     .arg(grid.key)
-	                                                     .arg(grid.key_fit, 0, 'g', 4)
-	                                                     .arg(grid.loudness_known ? QString::number(grid.loudness, 'f', 2) : QStringLiteral("-"))
-	                                                     .arg(grid.peak, 0, 'g', 4)
-	                                                     .arg(grid.repeat, 0, 'g', 4)
-	                                                     .arg(grid.hook, 0, 'g', 4)
-	                                                     .arg(grid.hook_at, 0, 'g', 12)
-	                                                     .arg(grid.pulse, 0, 'g', 4));
+	kept.setValue(snurra_kept_key(path, audio_track),
+	              QStringLiteral("%1 t%2 %3 %4 %5 %6 k%7 %8 %9 l%10 %11 %12 c%13 %14 %15 %16 %17")
+	                      .arg(snurra_kept_stamp(path))
+	                      .arg(TEMPO_VERSION)
+	                      .arg(grid.period, 0, 'g', 17)
+	                      .arg(grid.first, 0, 'g', 17)
+	                      .arg(grid.confidence, 0, 'g', 6)
+	                      .arg(grid.rate)
+	                      .arg(KEY_VERSION)
+	                      .arg(grid.key)
+	                      .arg(grid.key_fit, 0, 'g', 4)
+	                      .arg(LOUDNESS_VERSION)
+	                      .arg(grid.loudness_known ? QString::number(grid.loudness, 'f', 2) : QStringLiteral("-"))
+	                      .arg(grid.peak, 0, 'g', 4)
+	                      .arg(CATCHY_VERSION)
+	                      .arg(grid.repeat, 0, 'g', 4)
+	                      .arg(grid.hook, 0, 'g', 4)
+	                      .arg(grid.hook_at, 0, 'g', 12)
+	                      .arg(grid.pulse, 0, 'g', 4));
 }
 
 snurra_beats::snurra_beats(const QString &source, int rate, std::function<void(const snurra_beat_grid &)> done,
@@ -1032,7 +1110,7 @@ snurra_beats::snurra_beats(const QString &source, int rate, std::function<void(c
 	m_thread = std::thread([this, source, rate, done, audio_track] {
 		/* Kept from before: at once, where a set took 27 s to find. */
 		snurra_beat_grid kept;
-		if (snurra_cached_beats(source, audio_track, rate, kept)) {
+		if (snurra_cached_beats(source, audio_track, rate, kept) && kept.complete) {
 			if (!m_stop.load()) done(kept);
 			return;
 		}
@@ -1043,6 +1121,7 @@ snurra_beats::snurra_beats(const QString &source, int rate, std::function<void(c
 		if (m_stop.load()) return;
 		grid.rate = rate;
 		snurra_cache_beats(source, audio_track, grid);
+		snurra_hand_over(source, audio_track, grid);
 		done(grid);
 	});
 }
@@ -1094,14 +1173,19 @@ double snurra_measure_voice(const QString &stems, const std::function<bool()> &s
 void snurra_cache_voice(const QString &track, double share) {
 	if (share < 0 || (!QFileInfo(track).isFile() && !snurra_name_lasts(track))) return;
 	QSettings kept(snurra_kept_file(), QSettings::IniFormat);
-	kept.setValue(QStringLiteral("voice/") + snurra_kept_key(track, -1), QStringLiteral("%1 %2").arg(snurra_kept_stamp(track)).arg(share, 0, 'g', 4));
+	kept.setValue(QStringLiteral("voice/") + snurra_kept_key(track, -1),
+	              QStringLiteral("%1 v%2 %3").arg(snurra_kept_stamp(track)).arg(VOICE_VERSION).arg(share, 0, 'g', 4));
 }
 
 double snurra_cached_voice(const QString &track) {
 	QSettings kept(snurra_kept_file(), QSettings::IniFormat);
-	const QStringList value = kept.value(QStringLiteral("voice/") + snurra_kept_key(track, -1)).toString().split(QLatin1Char(' '));
-	if (value.size() != 3 || QStringList(value.mid(0, 2)).join(QLatin1Char(' ')) != snurra_kept_stamp(track)) return -1;
+	QStringList value = kept.value(QStringLiteral("voice/") + snurra_kept_key(track, -1)).toString().split(QLatin1Char(' '));
+	/* size time version share; the first kept, without one, version 1 */
+	if (value.size() == 3) value.insert(2, QStringLiteral("v1"));
+	if (value.size() != 4 || QStringList(value.mid(0, 2)).join(QLatin1Char(' ')) != snurra_kept_stamp(track)
+	    || value.at(2) != QStringLiteral("v%1").arg(VOICE_VERSION))
+		return -1;
 	bool read = false;
-	const double share = value.at(2).toDouble(&read);
+	const double share = value.at(3).toDouble(&read);
 	return read ? share : -1;
 }

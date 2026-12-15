@@ -3645,7 +3645,7 @@ void snurra_tile::keep_beats(snurra_beat_grid grid) {
 	if (grid.first < 0) grid.first += grid.period;
 	set_beats(grid);
 	const QString source = m_state.sound_source();
-	if (QFileInfo(source).isFile()) snurra_cache_beats(source, m_state.audio_track, grid);
+	if (QFileInfo(source).isFile()) snurra_keep_hand_beats(source, m_state.audio_track, grid);
 }
 
 /* On the frame heard now, in the grid's own frames (its rate the deck's

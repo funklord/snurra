@@ -51,6 +51,11 @@ struct snurra_beat_grid {
 	 * so). -1 not known. */
 	float pulse = -1;
 
+	/* Every value as the analysis now works it out; false where some were
+	 * kept by an older version of theirs, unknown here, and want the
+	 * reading again (snurra_cached_beats). */
+	bool complete = true;
+
 	bool valid() const { return period > 0; }
 	double bpm() const { return valid() ? 60.0 * rate / period : 0; }
 };
@@ -153,6 +158,17 @@ void snurra_set_heard_grids(snurra_heard_grids heard);
  * alone -- back to 0 to 23; -1 for anything else. */
 int snurra_key_parse(const QString &name);
 void snurra_cache_beats(const QString &path, int audio_track, const snurra_beat_grid &grid);
+/* A grid set by hand -- twice or half the BPM, the beat moved -- kept
+ * apart from what the analysis found: a choice, which a new analysis
+ * must not undo. Kept by the file's size and time but no analysis, its
+ * period and first beat laid over every grid snurra_cached_beats gives
+ * and over one snurra_find_beats' caller found anew (snurra_hand_over).
+ * Until 2026-12-15 a hand's grid was kept as the analysis's and lost at
+ * every change of the analysis. */
+void snurra_keep_hand_beats(const QString &path, int audio_track, const snurra_beat_grid &grid);
+/* `grid`'s period and first beat the hand's, where one is kept; true
+ * then. At `grid.rate`. */
+bool snurra_hand_over(const QString &path, int audio_track, snurra_beat_grid &grid);
 
 /* The same on a thread of its own, over a source of its own, as
  * snurra_peaks reads the waveform; `done` is called on that thread. */

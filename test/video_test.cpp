@@ -1738,7 +1738,8 @@ void video_test::a_plain_track_is_separated_into_its_stems_once() {
 	QCOMPARE(snurra_stem_names(kept), stems);
 	/* Nothing of Demucs' working left beside it. */
 	QCOMPARE(QDir(QFileInfo(kept).path() + QStringLiteral("/..")).entryList({ QStringLiteral("work-*") }, QDir::Dirs).size(), 0);
-	QCOMPARE(QDir(QFileInfo(kept).path()).entryList(QDir::Files), QStringList{ QStringLiteral("song.stem.mka") });
+	/* The stems and their version, and nothing else. */
+	QCOMPARE(QDir(QFileInfo(kept).path()).entryList(QDir::Files), (QStringList{ QStringLiteral("song.stem.mka"), QStringLiteral("song.stem.mka.version") }));
 	QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);   /* the tile replaced */
 	QCOMPARE(node.findChildren<snurra_tile *>().size(), 4);
 	QList<snurra_tile *> lanes(4, nullptr);

@@ -158,6 +158,8 @@ private slots:
 	void a_loud_tune_is_cut_and_a_quiet_one_boosted_to_its_peak();
 	void a_song_whose_chorus_comes_back_is_catchier_than_chords_that_never_do();
 	void the_catchiness_of_files_named();
+	void a_grid_set_by_hand_outlives_a_new_analysis();
+	void each_value_kept_has_its_own_version();
 };
 
 /*
@@ -687,6 +689,10 @@ void beats_test::a_beat_is_found_to_the_frame_data() {
 	QTest::newRow("pattern, 87.5") << 87.5 << 0.5 << true;
 	QTest::newRow("pattern, 140") << 140.0 << 0.31 << true;
 	QTest::newRow("pattern, 127.3") << 127.3 << 0.05 << true;
+	/* Breaks and drum and bass: kick and snare in turn at 164 and 172,
+	 * once taken for half-time 82 and 86 ("Beats Of Burden"). */
+	QTest::newRow("pattern, 164") << 164.0 << 0.2 << true;
+	QTest::newRow("pattern, 172") << 172.0 << 0.0 << true;
 }
 
 void beats_test::a_beat_is_found_to_the_frame() {
@@ -905,10 +911,111 @@ void beats_test::the_catchiness_of_files_named() {
 		const double voice = snurra_stem_names(path).isEmpty() ? -1 : snurra_measure_voice(path);
 		snurra_catchy_parts parts;
 		const int catchy = snurra_catchiness(grid, -1, &parts, voice);
-		std::printf("%3d  repeat %.2f hook %.2f pulse %.2f tonal %.2f voice %.2f (%.2f)  %s\n", catchy, parts.repeat, parts.hook, parts.pulse,
-		            parts.tonal, parts.voice, voice, qPrintable(QFileInfo(path).fileName()));
+		std::printf("%3d  repeat %.2f hook %.2f pulse %.2f tonal %.2f voice %.2f (%.2f)  %.2f BPM  %s\n", catchy, parts.repeat, parts.hook, parts.pulse,
+		            parts.tonal, parts.voice, voice, grid.bpm(), qPrintable(QFileInfo(path).fileName()));
 		std::fflush(stdout);
 	}
+}
+
+/*
+ * "Twice the BPM" on a track snurra took at half its tempo (the holder,
+ * 2026-12-15: "Beats Of Burden ... off by an even division"): kept by
+ * hand, and laid over the analysis -- also over one made anew, as after
+ * the analysis changes, which until then took the hand's grid with it.
+ * The file changed, the hand's is forgotten with the rest.
+ */
+void beats_test::a_grid_set_by_hand_outlives_a_new_analysis() {
+	QTemporaryDir dir;
+	const QByteArray was = qgetenv("SNURRA_CACHE");
+	qputenv("SNURRA_CACHE", dir.path().toUtf8());
+	auto put_back = qScopeGuard([was] { qputenv("SNURRA_CACHE", was); });
+	const QString file = dir.filePath(QStringLiteral("breaks.mp3"));
+	{
+		QFile out(file);
+		QVERIFY(out.open(QIODevice::WriteOnly));
+		out.write("stands for the file");
+	}
+	snurra_beat_grid found{ 60.0 * 48000 / 81.75, 1000, 9, 48000 };
+	found.key = 5;
+	snurra_cache_beats(file, -1, found);
+	snurra_beat_grid hand = found;
+	hand.period /= 2;
+	hand.first = 1300;
+	snurra_keep_hand_beats(file, -1, hand);
+	snurra_beat_grid back;
+	QVERIFY(snurra_cached_beats(file, -1, 24000, back));
+	QVERIFY2(std::abs(back.bpm() - 163.5) < 0.01, qPrintable(QString::number(back.bpm())));
+	QVERIFY(std::abs(back.first - 650) < 0.01);
+	QCOMPARE(back.key, 5);   /* the analysis's own, the hand's laid over it */
+	/* Found again, as after a change of the analysis: the hand's still. */
+	snurra_cache_beats(file, -1, found);
+	QVERIFY(snurra_cached_beats(file, -1, 48000, back));
+	QVERIFY2(std::abs(back.bpm() - 163.5) < 0.01, qPrintable(QString::number(back.bpm())));
+	snurra_beat_grid fresh = found;
+	QVERIFY(snurra_hand_over(file, -1, fresh));
+	QCOMPARE(fresh.period, hand.period);
+	/* The file changed: nothing of it kept. */
+	{
+		QFile out(file);
+		QVERIFY(out.open(QIODevice::Append));
+		out.write("more");
+	}
+	fresh = found;
+	QVERIFY(!snurra_hand_over(file, -1, fresh));
+	QVERIFY(!snurra_cached_beats(file, -1, 48000, back));
+}
+
+/*
+ * Each value worked out kept with a version of its own (the holder,
+ * 2026-12-15): a line of today's one-number form read as version 1 of
+ * each; one whose catchiness is of another version given with its tempo,
+ * key and loudness but no catchiness, and marked to be read again; one
+ * whose tempo is, not given at all. The voice the same.
+ */
+void beats_test::each_value_kept_has_its_own_version() {
+	QTemporaryDir dir;
+	const QByteArray was = qgetenv("SNURRA_CACHE");
+	qputenv("SNURRA_CACHE", dir.path().toUtf8());
+	auto put_back = qScopeGuard([was] { qputenv("SNURRA_CACHE", was); });
+	const QString file = dir.filePath(QStringLiteral("tune.flac"));
+	{
+		QFile out(file);
+		QVERIFY(out.open(QIODevice::WriteOnly));
+		out.write("stands for the file");
+	}
+	const QString stamp = snurra_kept_stamp(file);
+	auto keep = [&](const QString &line) {
+		QSettings(snurra_kept_file(), QSettings::IniFormat).setValue(snurra_kept_key(file, -1), stamp + QLatin1Char(' ') + line);
+	};
+	snurra_beat_grid grid;
+	keep(QStringLiteral("a6 24000 100 12 48000 9 0.8 -9.5 0.9 0.7 1 96000 10"));
+	QVERIFY(snurra_cached_beats(file, -1, 48000, grid));
+	QVERIFY(grid.complete && grid.bpm() == 120 && grid.key == 9 && grid.loudness_known && std::abs(grid.repeat - 0.7f) < 1e-6f && grid.hook_at == 96000);
+	keep(QStringLiteral("a5 24000 100 12 48000 9 0.8 -9.5 0.9"));
+	QVERIFY(!snurra_cached_beats(file, -1, 48000, grid));
+	keep(QStringLiteral("t1 24000 100 12 48000 k1 9 0.8 l1 -9.5 0.9 c999 0.7 1 96000 10"));
+	grid = snurra_beat_grid{};
+	QVERIFY(snurra_cached_beats(file, -1, 48000, grid));
+	QVERIFY(!grid.complete && grid.bpm() == 120 && grid.key == 9 && grid.loudness_known && grid.repeat < 0);
+	keep(QStringLiteral("t999 24000 100 12 48000 k1 9 0.8 l1 -9.5 0.9 c1 0.7 1 96000 10"));
+	QVERIFY(!snurra_cached_beats(file, -1, 48000, grid));
+	/* Written now: every group at its version, read back whole. */
+	snurra_beat_grid made{ 24000, 100, 12, 48000 };
+	made.key = 3;
+	made.repeat = 0.5f;
+	made.hook = 1;
+	made.pulse = 9;
+	snurra_cache_beats(file, -1, made);
+	grid = snurra_beat_grid{};
+	QVERIFY(snurra_cached_beats(file, -1, 48000, grid));
+	QVERIFY(grid.complete && grid.key == 3 && grid.repeat == 0.5f);
+	/* The voice: the first form, without a version, is version 1. */
+	QSettings(snurra_kept_file(), QSettings::IniFormat).setValue(QStringLiteral("voice/") + snurra_kept_key(file, -1), stamp + QStringLiteral(" 0.4"));
+	QCOMPARE(snurra_cached_voice(file), 0.4);
+	QSettings(snurra_kept_file(), QSettings::IniFormat).setValue(QStringLiteral("voice/") + snurra_kept_key(file, -1), stamp + QStringLiteral(" v999 0.4"));
+	QCOMPARE(snurra_cached_voice(file), -1.0);
+	snurra_cache_voice(file, 0.3);
+	QCOMPARE(snurra_cached_voice(file), 0.3);
 }
 
 int run_beats_tests(int argc, char **argv) {

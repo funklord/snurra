@@ -1065,10 +1065,30 @@ a phone could never identify). **Identify**, a button in the
   $SNURRA_CACHE -- the suite sets its own, so a run never touches the
   person's): by path and sound track, good while the file's size and time
   are the same, "no beat" kept too, given at any rate; and only while
-  the analysis that kept it is this one's -- an entry carries the
-  analysis's number, raised whenever it would answer differently, so
-  the dotted check reaches a track kept at 88 (an older number is found
-  again, which the test shows by ageing a kept entry). A deck loaded a
+  the analysis that kept it is this one's. **Since 2026-12-15 each value
+  worked out has its own version** (the holder: "a tiny 16bit version
+  next to each type of calculated value, so that when we improve an
+  algorithm we invalidate old scans"; "stem separation is another
+  calculated value"): a line holds groups, each its letter and version
+  -- `t1` tempo, `k1` key, `l1` loudness, `c1` catchiness -- and a
+  group of another version is not given, the rest are, the grid marked
+  `complete` false so the reading is made again (a deck waits for it, a
+  list shows what is good meanwhile, "Find BPM and key" takes it). The
+  voice is `voice/KEY` with `v1`; stems a `.version` file of a few bytes
+  beside the stem file; lyrics their LRC's `[re:snurra lyrics 1]`. What
+  was kept before carries version 1 of each (the one-number form "a6"
+  is read so). Until then one analysis number stood for all, so the
+  catchiness meter's arrival (a5 to a6) threw away every grid, those set
+  by hand with them. **A grid set by hand** -- twice or half the BPM,
+  the beat moved -- **is kept apart** (`hand/KEY`, the file's size and
+  time and no version) and laid over every grid given, a new analysis's
+  too: a choice, which no improvement of the analysis may undo ("Beats
+  Of Burden", a continuous breaks mix read at 81.75 BPM where the holder
+  hears 163.5 -- its kick and snare both on the slow beat, half-beats
+  of kick between, so no rule from the sound tells one from the other;
+  "Twice the BPM" on the BPM's right-click is the answer, now kept). A
+  file's size or time changed -- its sound or only its tags -- every
+  value of it is worked out again. A deck loaded a
   second time has its grid at once (a test kick: 196 ms found, 1 ms
   kept; the 42 minute set took 27 s), and the library's BPM column shows
   what decks have found -- nothing is analysed for the list
@@ -4203,7 +4223,8 @@ Status:  open 2026-12-15
 Decides: catchiness-weights
 
 The holder, 2026-12-15: "can we create a catchiness meter?" Built as
-part of the beat reading (`beats.h`, analysis 6, kept in `beats.ini`
+part of the beat reading (`beats.h`, kept in `beats.ini` as its own
+version, `c1`
 with the grid), so the browser has it wherever it has a BPM. What the
 listening research found catchy -- Burgoyne, Van Balen and others'
 "Hooked" (2013-2016): a passage that comes back, a clear beat,
