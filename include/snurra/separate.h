@@ -47,6 +47,7 @@ signals:
 	void failed(const QString &why);
 
 private:
+	void launch(bool on_cpu);
 	void ended();
 	void fail(const QString &why);
 	QProcess *m_process = nullptr;
@@ -54,6 +55,7 @@ private:
 	QString m_path;
 	QString m_error;
 	QByteArray m_said;
+	bool m_on_cpu = false;
 };
 
 /* `stems` -- named in order -- under `path`'s own sound into `to`, every

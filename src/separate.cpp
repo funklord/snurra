@@ -7,6 +7,7 @@
 #include <QDateTime>
 #include <QDir>
 #include <QDirIterator>
+#include <QLoggingCategory>
 #include <QFile>
 #include <QFileInfo>
 #include <QProcess>
@@ -20,6 +21,8 @@ extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
 }
+
+Q_LOGGING_CATEGORY(separate_log, "snurra.stems")
 
 namespace {
 /* What Demucs makes, in the order a stem file holds them (Native
@@ -90,6 +93,13 @@ bool snurra_separation::start(const QString &path) {
 		return false;
 	}
 	m_path = path;
+	launch(false);
+	return true;
+}
+
+/* Demucs on the graphics card, as it chooses, or on the processor. */
+void snurra_separation::launch(bool on_cpu) {
+	m_on_cpu = on_cpu;
 	m_said.clear();
 	m_process = new QProcess(this);
 	m_process->setProcessChannelMode(QProcess::MergedChannels);
@@ -108,9 +118,10 @@ bool snurra_separation::start(const QString &path) {
 	connect(m_process, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
 		if (error == QProcess::FailedToStart) fail(tr("Demucs did not start: %1").arg(m_process->errorString()));
 	});
-	m_process->start(demucs, { QStringLiteral("-n"), QStringLiteral("htdemucs"), QStringLiteral("--flac"), QStringLiteral("-o"),
-	                           m_work->path(), QStringLiteral("--filename"), QStringLiteral("{stem}.{ext}"), path });
-	return true;
+	QStringList arguments{ QStringLiteral("-n"), QStringLiteral("htdemucs"), QStringLiteral("--flac"), QStringLiteral("-o"),
+		                   m_work->path(), QStringLiteral("--filename"), QStringLiteral("{stem}.{ext}"), m_path };
+	if (on_cpu) arguments << QStringLiteral("-d") << QStringLiteral("cpu");
+	m_process->start(program(), arguments);
 }
 
 void snurra_separation::cancel() {
@@ -137,6 +148,17 @@ void snurra_separation::fail(const QString &why) {
 void snurra_separation::ended() {
 	if (!m_process) return;
 	if (m_process->exitStatus() != QProcess::NormalExit || m_process->exitCode() != 0) {
+		/* The graphics card full -- another program's model on it -- is no
+		 * reason to give up: the processor is slower (Whisper's the same,
+		 * lyrics_maker.cpp). */
+		if (!m_on_cpu && (m_said.contains("OutOfMemoryError") || m_said.contains("CUDA out of memory"))) {
+			qCWarning(separate_log, "separating %s: the graphics card has no room for Demucs, separating on the processor", qPrintable(m_path));
+			m_process->disconnect(this);
+			m_process->deleteLater();
+			m_process = nullptr;
+			launch(true);
+			return;
+		}
 		/* Its own last line says why. */
 		const QStringList lines = QString::fromUtf8(m_said).split(QRegularExpression(QStringLiteral("[\r\n]")), Qt::SkipEmptyParts);
 		fail(tr("Demucs failed: %1").arg(lines.isEmpty() ? tr("exit %1").arg(m_process->exitCode()) : lines.last().trimmed()));

@@ -215,7 +215,11 @@ and everything above it knows nothing of SFTP or fuzznet.
   torch 2.7.1+cu126 for the RTX 3060, 5.3 GB (1.0 GB on the CPU build,
   its first). The same 3 min 42 s track: 13 min 50 s on the CPU with the
   machine loaded, 31.5 s on the GPU -- the stems the same four, as
-  snurra reads them.
+  snurra reads them. **The card full** (2026-12-15: another session's
+  model takes 8 of its 12 GB at times; the holder's "Love" by The
+  Globetroddas failed to separate, and separated here when it was
+  free), Demucs is run again with `-d cpu` -- slower, as Whisper is
+  (sec 3h) -- rather than the separation failing.
 
 - **The README's pictures** (claude-guidelines, inbox 20261126T2151Z;
   harmonization.md, *Show it*): `make screenshots` writes

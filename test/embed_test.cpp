@@ -10287,9 +10287,12 @@ void embed_test::lyrics_are_made_from_the_vocals_whisper_hears() {
 		file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
 		return at;
 	};
+	/* Demucs finding the graphics card full until asked for the processor:
+	 * it is asked again there. */
 	const QString demucs = script(QStringLiteral("demucs"), QStringLiteral("#!/bin/sh\n"
-	                                                                       "out=\n"
-	                                                                       "while [ $# -gt 0 ]; do case \"$1\" in -o) out=$2; shift ;; esac; shift; done\n"
+	                                                                       "out=; device=\n"
+	                                                                       "while [ $# -gt 0 ]; do case \"$1\" in -o) out=$2; shift ;; -d) device=$2; shift ;; esac; shift; done\n"
+	                                                                       "[ \"$device\" = cpu ] || { echo 'torch.OutOfMemoryError: CUDA out of memory.'; exit 1; }\n"
 	                                                                       "[ -n \"$out\" ] || exit 3\n"
 	                                                                       "mkdir -p \"$out/htdemucs\" && cp '%1'/*.flac \"$out/htdemucs/\"\n")
 	                                                                .arg(dir.filePath(QStringLiteral("made"))));
