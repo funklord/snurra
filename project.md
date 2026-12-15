@@ -3105,8 +3105,10 @@ motion. **A unit of its own**, the third on each deck and on the master,
 so it goes over the chosen effect and the pads; on one deck at a time or
 on all that goes out, and over to a deck's next tune. One pad for the
 view rather than one a deck: a section of a phone's, and on a desk the
-"PAD" button's own window, since a surface worth playing takes more room
-than a deck has. Like the pads, in a recording and in no render.
+"X-Y FX" button's own window, since a surface worth playing takes more room
+than a deck has. Named "X-Y FX" and "X-Y effects" on screen since
+2026-12-15 (the holder: "not everyone knows kaoss pad"); "pad" already
+meant the hot cues, the effect pads, the drum pads and the chord pad. Like the pads, in a recording and in no render.
 (`a_touch_pad_plays_its_effect_where_it_is_touched`,
 `a_filter_stands_where_its_knob_says`.) **From a controller**
 (2026-12-11): `pad_across`, `pad_up` and `pad_touch`, learned on the

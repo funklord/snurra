@@ -5506,13 +5506,13 @@ void embed_test::a_touch_pad_plays_its_effect_where_it_is_touched() {
 	QTest::qWait(50);
 	QWidget *surface = nullptr;
 	for (QWidget *one : pad->findChildren<QWidget *>())
-		if (one->accessibleName() == QLatin1String("Touch pad")) surface = one;
+		if (one->accessibleName() == QLatin1String("X-Y effects")) surface = one;
 	auto named = [pad](const char *said) -> QToolButton * {
 		for (QToolButton *one : pad->findChildren<QToolButton *>())
 			if (one->accessibleName() == QLatin1String(said)) return one;
 		return nullptr;
 	};
-	QVERIFY(surface && named("Pad hold") && named("Pad loop") && named("Pad on A") && named("Pad on all"));
+	QVERIFY(surface && named("X-Y hold") && named("X-Y loop") && named("X-Y on A") && named("X-Y on all"));
 	auto at = [surface](double x, double y) { return QPoint(int(x * surface->width()), int((1 - y) * surface->height())); };
 	/* A low pass: cutoff across, peak up. */
 	QTest::mousePress(surface, Qt::LeftButton, Qt::NoModifier, at(0.25, 0.75));
@@ -5525,7 +5525,7 @@ void embed_test::a_touch_pad_plays_its_effect_where_it_is_touched() {
 	QTest::mouseRelease(surface, Qt::LeftButton, Qt::NoModifier, at(0.5, 0.1));
 	QVERIFY(!fx.on());
 	/* Held, and over to the next tune. */
-	named("Pad hold")->click();
+	named("X-Y hold")->click();
 	pad->touch(QPointF(0.4, 0.5));
 	pad->lift();
 	QVERIFY(fx.on());
@@ -5533,11 +5533,11 @@ void embed_test::a_touch_pad_plays_its_effect_where_it_is_touched() {
 	QTest::qWait(50);
 	QVERIFY(deck()->fx(2).on());
 	/* All that goes out instead; the deck let go. */
-	named("Pad on all")->click();
+	named("X-Y on all")->click();
 	QVERIFY(!deck()->fx(2).on());
-	named("Pad on A")->click();
+	named("X-Y on A")->click();
 	QVERIFY(deck()->fx(2).on());
-	named("Pad hold")->click();
+	named("X-Y hold")->click();
 	QVERIFY(!deck()->fx(2).on());
 	/* A delay's time runs in steps of the beat. */
 	for (int i = 0; i < snurra_touch_pad::programs(); ++i)
@@ -5550,7 +5550,7 @@ void embed_test::a_touch_pad_plays_its_effect_where_it_is_touched() {
 	/* Looped: left for a quarter second, right for another, in a round of
 	 * a beat -- no tune's known, so half a second. */
 	pad->set_program(0);
-	named("Pad loop")->click();
+	named("X-Y loop")->click();
 	pad->touch(QPointF(0.1, 0.5));
 	QTest::qWait(250);
 	pad->touch(QPointF(0.9, 0.5));
@@ -5563,7 +5563,7 @@ void embed_test::a_touch_pad_plays_its_effect_where_it_is_touched() {
 		QVERIFY(deck()->fx(2).on());
 	}
 	QVERIFY2(left > 15 && right > 15, qPrintable(QStringLiteral("%1 %2").arg(left).arg(right)));
-	named("Pad loop")->click();
+	named("X-Y loop")->click();
 	QVERIFY(!deck()->fx(2).on());
 #else
 	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");

@@ -3010,14 +3010,14 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 		d->slot_widgets.insert(QStringLiteral("pad"), pad);
 		d->pad_window = new QDialog(this, Qt::Tool);
 		d->pad_window->setObjectName(QStringLiteral("snurra-pad-window"));
-		d->pad_window->setWindowTitle(tr("Touch pad"));
+		d->pad_window->setWindowTitle(tr("X-Y effects"));
 		new QVBoxLayout(d->pad_window);
 		d->pad_window->resize(380, 340);
 		d->pad_button = new QToolButton(this);
 		d->pad_button->setObjectName(QStringLiteral("snurra-pad-toggle"));
-		d->pad_button->setText(tr("PAD"));
-		d->pad_button->setAccessibleName(tr("Touch pad window"));
-		d->pad_button->setToolTip(tr("A touch pad for effects, across and up an effect's two knobs, on a deck or on all that goes out"));
+		d->pad_button->setText(tr("X-Y FX"));
+		d->pad_button->setAccessibleName(tr("X-Y effects window"));
+		d->pad_button->setToolTip(tr("Effects played with a finger on a surface: across and up are an effect's two knobs, on a deck or on all that goes out"));
 		d->pad_button->setCheckable(true);
 		snurra_show_on(d->pad_button);
 		snurra_dj_private::may_narrow(d->pad_button);

@@ -56,7 +56,7 @@ constexpr float STEPS[] = { 2, 1, 0.75f, 0.5f, 0.25f, 0.125f, 0.0625f };
 class snurra_touch_pad::surface : public QWidget {
 public:
 	explicit surface(snurra_touch_pad *pad) : QWidget(pad), m_pad(pad) {
-		setAccessibleName(tr("Touch pad"));
+		setAccessibleName(tr("X-Y effects"));
 		setMinimumSize(96, 96);
 		setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
 		setCursor(Qt::CrossCursor);
@@ -121,8 +121,8 @@ snurra_touch_pad::snurra_touch_pad(QWidget *parent) : QWidget(parent) {
 		if (!m_controller_down) lift();
 	});
 	m_choice = new snurra_choice(this);
-	m_choice->setAccessibleName(tr("Pad program"));
-	m_choice->setToolTip(tr("What the pad does while it is touched"));
+	m_choice->setAccessibleName(tr("X-Y program"));
+	m_choice->setToolTip(tr("What the surface does while it is touched"));
 	m_choice->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
 	m_choice->setMinimumContentsLength(6);
 	for (int i = 0; i < programs(); ++i) m_choice->addItem(program_name(i));
@@ -135,8 +135,8 @@ snurra_touch_pad::snurra_touch_pad(QWidget *parent) : QWidget(parent) {
 		one->setCheckable(true);
 		return one;
 	};
-	m_hold = button(tr("hold"), tr("Pad hold"), tr("On, the effect stays as the finger leaves it"));
-	m_loop = button(tr("loop"), tr("Pad loop"), tr("On, what the finger draws next goes round again once it is lifted, in whole beats, until the pad is touched or this is off"));
+	m_hold = button(tr("hold"), tr("X-Y hold"), tr("On, the effect stays as the finger leaves it"));
+	m_loop = button(tr("loop"), tr("X-Y loop"), tr("On, what the finger draws next goes round again once it is lifted, in whole beats, until the surface is touched or this is off"));
 	connect(m_hold, &QToolButton::toggled, this, [this](bool on) {
 		if (!on && !m_finger && m_round_ms == 0) put(m_at, false);
 	});
@@ -180,8 +180,8 @@ void snurra_touch_pad::set_targets(const QStringList &names) {
 	for (int i = 0; i < names.size(); ++i) {
 		QToolButton *one = new QToolButton(this);
 		one->setText(names[i]);
-		one->setAccessibleName(tr("Pad on %1").arg(names[i]));
-		one->setToolTip(tr("The pad on %1").arg(names[i]));
+		one->setAccessibleName(tr("X-Y on %1").arg(names[i]));
+		one->setToolTip(tr("The X-Y effects on %1").arg(names[i]));
 		one->setCheckable(true);
 		one->setChecked(i == m_target);
 		one->setMinimumHeight(m_hold->minimumHeight());
