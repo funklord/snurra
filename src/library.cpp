@@ -1596,8 +1596,28 @@ void snurra_library::set_touch(bool touch) {
 	 * press back a moment.
 	 */
 	m_view->setDragEnabled(!touch);
-	if (touch) QScroller::grabGesture(m_view->viewport(), QScroller::LeftMouseButtonGesture);
-	else QScroller::ungrabGesture(m_view->viewport());
+	if (touch) {
+		QScroller::grabGesture(m_view->viewport(), QScroller::LeftMouseButtonGesture);
+		/*
+		 * Held to the list (the holder on the Fold3, 2026-12-15: "the
+		 * whole frame moves in all directions outside bounds and it gets
+		 * confused with the scrollbar"): Qt's overshoot moved the list's
+		 * whole frame past either end and sideways, and the view stepped
+		 * a row at a time under a finger moving by pixels, so the
+		 * scrollbar jumped between rows. No overshoot either way, a swipe
+		 * kept to the way it mostly goes, and the list moved by pixels.
+		 */
+		QScroller *scroller = QScroller::scroller(m_view->viewport());
+		QScrollerProperties held = scroller->scrollerProperties();
+		held.setScrollMetric(QScrollerProperties::HorizontalOvershootPolicy, QVariant::fromValue(QScrollerProperties::OvershootAlwaysOff));
+		held.setScrollMetric(QScrollerProperties::VerticalOvershootPolicy, QVariant::fromValue(QScrollerProperties::OvershootAlwaysOff));
+		held.setScrollMetric(QScrollerProperties::AxisLockThreshold, 1.0);
+		scroller->setScrollerProperties(held);
+		m_view->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+		m_view->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
+	} else {
+		QScroller::ungrabGesture(m_view->viewport());
+	}
 	/* And the chosen tunes' menu -- played, crates, Auto DJ, a deck to
 	 * load on -- from a finger held on them: a phone has no right
 	 * button, so none of it was on a phone (the emulator, 2026-12-13). */

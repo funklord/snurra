@@ -176,6 +176,7 @@ private slots:
 	void a_player_unfolded_while_it_plays_stays_as_loud();
 	void a_mappings_mixer_and_transport_reach_the_decks();
 	void a_phones_decks_fit_and_show_a_section_at_a_time();
+	void a_phones_browser_scrolls_under_a_finger_and_stays();
 	void a_decks_numbers_are_shown_whole_or_not_at_all();
 	void two_fingers_play_two_things_at_once();
 	void a_recording_is_what_was_sent_out();
@@ -5911,6 +5912,90 @@ void embed_test::a_decks_numbers_are_shown_whole_or_not_at_all() {
 		QVERIFY2(colours.size() == 1, qPrintable(QStringLiteral("%1 \"%2\" drawn in part, %3 wide").arg(name, label->text()).arg(label->width())));
 	}
 	QVERIFY2(cut > 0, "no number too narrow for its text: the test saw nothing");
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
+}
+
+/*
+ * A phone's browser in the deck view scrolls under a finger, and stays
+ * where it was left while a deck plays (the holder on the Fold3,
+ * 2026-12-15: "scrolling the browser is broken"): two hundred tunes, one
+ * playing on deck A, a finger drawn up the list; it has moved, and two
+ * seconds on it is still there.
+ */
+void embed_test::a_phones_browser_scrolls_under_a_finger_and_stays() {
+#ifdef CONFIG_SNURRA_DJ
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("decks/layout"));
+	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("decks/layout")); });
+	QTemporaryDir dir;
+	for (int i = 0; i < 200; ++i) {
+		QFile file(dir.filePath(QStringLiteral("tune%1.wav").arg(i, 3, 10, QLatin1Char('0'))));
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav(48000 * (i == 0 ? 20 : 1)));
+	}
+	snurra_dj dj;
+	dj.set_layout_by_screen(true);
+	dj.resize(317, 790);
+	dj.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&dj));
+	QTRY_COMPARE_WITH_TIMEOUT(dj.layout_name(), QStringLiteral("phone"), 1000);
+	dj.set_browser_folder(dir.path());
+	snurra_library *browser = dj.findChild<snurra_library *>();
+	QTRY_COMPARE_WITH_TIMEOUT(browser->shown().size(), 200, 10000);
+	browser->choose_row(0);
+	QToolButton *load = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChild<QToolButton *>(QStringLiteral("snurra-deck-load"));
+	QVERIFY(load);
+	load->click();
+	snurra_tile *deck = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChild<snurra_tile *>();
+	QTRY_VERIFY_WITH_TIMEOUT(deck && deck->deck()->length() > 0, 5000);
+	deck->set_playing(true);
+	QWidget *bar = dj.findChild<QWidget *>(QStringLiteral("snurra-slot-sections"));
+	for (QToolButton *one : bar->findChildren<QToolButton *>())
+		if (one->text() == QLatin1String("music")) one->click();
+	QTRY_VERIFY(browser->isVisible());
+	QTest::qWait(300);
+	QTreeView *view = browser->findChild<QTreeView *>();
+	QVERIFY(view && view->isVisible());
+	QWidget *port = view->viewport();
+	QVERIFY2(port->height() > 100, qPrintable(QStringLiteral("the list %1 high").arg(port->height())));
+	view->verticalScrollBar()->setValue(0);
+	QCOMPARE(view->verticalScrollMode(), QAbstractItemView::ScrollPerPixel);
+	/* Pulled down past the top, and across: the list's frame stays where
+	 * it is -- Qt's overshoot moved it, any way the finger went. */
+	const QRect frame = port->geometry();
+	{
+		QPoint from(port->width() / 2, 20);
+		QTest::mousePress(port, Qt::LeftButton, {}, from);
+		bool still = true;
+		for (int step = 0; step < 20; ++step) {
+			from += QPoint(4, 12);
+			QMouseEvent move(QEvent::MouseMove, from, port->mapToGlobal(from), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+			QApplication::sendEvent(port, &move);
+			QTest::qWait(16);
+			still = still && port->geometry() == frame;
+		}
+		QTest::mouseRelease(port, Qt::LeftButton, {}, from);
+		QVERIFY2(still && port->geometry() == frame, "the list's frame moved under the finger");
+		QTRY_VERIFY_WITH_TIMEOUT(QScroller::scroller(port)->state() == QScroller::Inactive, 5000);
+		QCOMPARE(view->verticalScrollBar()->value(), 0);
+		QCOMPARE(view->horizontalScrollBar()->value(), 0);
+	}
+	QPoint at(port->width() / 2, port->height() - 10);
+	QTest::mousePress(port, Qt::LeftButton, {}, at);
+	for (int step = 0; step < 20; ++step) {
+		at.ry() -= std::max(1, (port->height() - 20) / 20);
+		QMouseEvent move(QEvent::MouseMove, at, port->mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+		QApplication::sendEvent(port, &move);
+		QTest::qWait(16);
+	}
+	QTest::mouseRelease(port, Qt::LeftButton, {}, at);
+	QTRY_VERIFY_WITH_TIMEOUT(view->verticalScrollBar()->value() > 0, 2000);
+	QTRY_VERIFY_WITH_TIMEOUT(QScroller::scroller(port)->state() == QScroller::Inactive, 5000);
+	const int left = view->verticalScrollBar()->value();
+	QTest::qWait(2000);
+	QVERIFY2(view->verticalScrollBar()->value() == left && deck->playing(),
+	         qPrintable(QStringLiteral("left at %1, now at %2").arg(left).arg(view->verticalScrollBar()->value())));
 #else
 	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
 #endif

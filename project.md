@@ -2757,7 +2757,17 @@ have it) and no row is dragged; a tune goes on a deck by its "load" or
 a double tap, and the status says that, in the deck view "double-tap
 to load onto a deck" rather than "double-click to play, drag out to
 place". Tested in `a_fingers_library_scrolls_rather_than_drags` (with
-no scroller the list stays at the top). The chosen tunes' menu --
+no scroller the list stays at the top). **Held to the list,
+2026-12-15** (the holder on the Fold3: "the whole frame moves in all
+directions outside bounds and it gets confused with the scrollbar"):
+Qt's overshoot moved the list's whole frame past either end and
+sideways, and the view stepped a row at a time under a finger moving by
+pixels. For a finger, overshoot is off both ways, a swipe keeps to the
+way it mostly goes (AxisLockThreshold 1), and the list moves by pixels.
+`a_phones_browser_scrolls_under_a_finger_and_stays`, in the deck view at
+the cover screen's 317 x 790 with a deck playing: pulled down and across
+past the top, the frame stays; with overshoot left on it fails ("the
+list's frame moved under the finger"), and by rows the mode check does. The chosen tunes' menu --
 played, crates, Auto DJ, a deck to load on -- was a right-click's only,
 so on a phone none of it could be reached (seen on the emulator the
 same day: a held finger chose the row and nothing more): a finger held
