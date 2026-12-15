@@ -399,10 +399,12 @@ public:
 	 * stems_room) and none yet; from any thread. False where it has no
 	 * room or has its stems already. */
 	bool attach_stems(const QString &stems);
-	/* 0 to 1, 1 as it was made. What is heard is the source less each
-	 * stem's share turned down -- mix + (level - 1) stem -- so at every
-	 * level 1 it is the source exactly, and a stem turned down goes from
-	 * what is played now, not from what is read ahead; over 10 ms. */
+	/* 0 to 1, 1 as it was made. What is heard is each stem at its level
+	 * and what Demucs gave to none of them (the source less their sum) at
+	 * the levels' mean -- m source + sum (level - m) stem -- so at every
+	 * level 1 it is the source exactly, every one off is silence, and a
+	 * stem turned down goes from what is played now, not from what is
+	 * read ahead; over 10 ms. */
 	void set_stem_level(int stem, float level) {
 		if (stem >= 0 && stem < STEMS) m_stem_level[stem].store(std::clamp(level, 0.0f, 1.0f), std::memory_order_relaxed);
 	}

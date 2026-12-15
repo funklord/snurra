@@ -1492,9 +1492,16 @@ djay's Neural Mix, now standard. A deck in the deck view whose track has
 stems -- a stem file played as its mix, or a plain track separated
 before -- opens them beside its source (`start_t::stems`), a reader each
 on its own sound track, read in step with the source into the same
-block. What is heard is **mix + (level - 1) x stem** for each: at every
-level 1 the source exactly, not four decoded stems summed, which Demucs
-only approximates; and a stem turned down is taken from the frame
+block. What is heard is **m x mix + sum of (level - m) x stem**, m the
+levels' mean: each stem at its level, and what Demucs gave to none of
+them -- the mix less their sum -- at the mean. At every level 1 the
+source exactly, not four decoded stems summed, which Demucs only
+approximates; every one off, silence. (Until 2026-12-15 it was mix +
+(level - 1) x stem, which left that remainder playing whole with all
+four off -- the holder: "there is still some left when switching off
+all 4"; measured, it is 14 dB under the music in an MP3's stems, 24 in
+a FLAC's. The mean, not the loudest stem's level: one stem alone keeps
+a quarter of it, an a cappella mostly clean.) A stem turned down is taken from the frame
 played now, over 10 ms, not from what was read half a second ahead
 (BLOCKS x BLOCK_FRAMES). A row of buttons under the hot cues, named as
 the file names its stems, lit while heard; learned by a controller as

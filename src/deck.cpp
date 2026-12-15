@@ -548,10 +548,20 @@ bool snurra_deck::next_frame(float &left, float &right, float *sent) {
 			right = m_current->data[2 * m_offset + 1];
 			m_keep_from = -1;   /* reached: what is skipped later was never read for */
 			if (m_current->stem_count > 0) {
-				/* mix + (level - 1) stem: the source itself at every
-				 * level 1. Each level moves over 10 ms, frame by frame. */
+				/* The stems at their levels, and what Demucs gave to none of
+				 * them -- the mix less their sum, 14 dB under the music in
+				 * an MP3 measured (2026-12-15) -- at their levels' mean:
+				 * so m mix + sum (level - m) stem, m the mean. Every level
+				 * 1, the source itself; one cut, the others whole and that
+				 * remainder at three quarters; one alone, it at a quarter;
+				 * all off, silence, where `mix + (level - 1) stem` left the
+				 * remainder playing whole (the holder: "there is still some
+				 * left when switching off all 4"). Each level moves over
+				 * 10 ms, frame by frame. */
 				const int count = m_current->stem_count;
 				const float step = 100.0f / float(m_rate);
+				float mean = 0;   /* the levels' mean */
+				bool whole = true;
 				for (int k = 0; k < count; ++k) {
 					const float want = m_stem_level[k].load(std::memory_order_relaxed);
 					float &now = m_stem_now[k];
@@ -561,13 +571,21 @@ bool snurra_deck::next_frame(float &left, float &right, float *sent) {
 					const float send_want = m_sending && m_stem_fx[k].load(std::memory_order_relaxed) ? 1.0f : 0.0f;
 					float &send = m_send_now[k];
 					if (send != send_want) send = send < send_want ? std::min(send_want, send + step) : std::max(send_want, send - step);
-					if (now == 1.0f && (send == 0 || !sent)) continue;
-					const float *stem = m_current->stems + size_t(k) * 2 * BLOCK_FRAMES + 2 * m_offset;
-					left += (now - 1.0f) * stem[0];
-					right += (now - 1.0f) * stem[1];
-					if (sent && send > 0) {
-						sent[0] += send * now * stem[0];
-						sent[1] += send * now * stem[1];
+					mean += now / float(count);
+					whole = whole && now == 1.0f && (send == 0 || !sent);
+				}
+				if (!whole) {
+					left *= mean;
+					right *= mean;
+					for (int k = 0; k < count; ++k) {
+						const float now = m_stem_now[k], send = m_send_now[k];
+						const float *stem = m_current->stems + size_t(k) * 2 * BLOCK_FRAMES + 2 * m_offset;
+						left += (now - mean) * stem[0];
+						right += (now - mean) * stem[1];
+						if (sent && send > 0) {
+							sent[0] += send * now * stem[0];
+							sent[1] += send * now * stem[1];
+						}
 					}
 				}
 			}
@@ -749,7 +767,7 @@ void snurra_isolator::rest() {
 /*
  * Under the hand: the position goes where the hand has the record, its
  * speed eased so the sound glides rather than jumps -- toward the hand
- * over some 20 ms, at most eight times the track's speed either way --
+ * over some 20 ms, at mean eight times the track's speed either way --
  * read between frames from the history, and silent where the record
  * stands still, as vinyl is. Ahead of what was played, the reader is
  * asked for more, which keeps it in the history as it comes.
@@ -1037,8 +1055,8 @@ void snurra_deck::render_dry(float *out, int frames, int64_t present_us, float *
 	} else if (m_position == 0) {
 		m_trim_now = trim;
 	} else {
-		const float most = float(frames) / float(m_rate);
-		m_trim_now += std::clamp(trim - m_trim_now, -most, most);
+		const float mean = float(frames) / float(m_rate);
+		m_trim_now += std::clamp(trim - m_trim_now, -mean, mean);
 	}
 	const float level = m_level.load(std::memory_order_relaxed) * m_trim_now * m_mix.load(std::memory_order_relaxed);
 	const float target = playing ? level : 0.0f;
@@ -1110,7 +1128,7 @@ void snurra_deck::render_dry(float *out, int frames, int64_t present_us, float *
 			if (!playing) m_slew = 0;
 			break;
 		}
-		/* A bend's share of this frame: a tenth at most, the last exact. */
+		/* A bend's share of this frame: a tenth at mean, the last exact. */
 		const double bent = m_speed ? std::clamp(m_bend_left, -0.1, 0.1) : 0.0;
 		/* Key lock holds the pitch where the tempo is moved; at the
 		 * track's own tempo a bend is a hand on a platter, varispeed, as

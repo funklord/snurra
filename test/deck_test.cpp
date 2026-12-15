@@ -2002,8 +2002,11 @@ void deck_test::a_stem_turned_off_leaves_the_track_without_it() {
 	if (!m_ffmpeg) QSKIP("no ffmpeg");
 	const QString path = m_dir.filePath(QStringLiteral("two.stem.mka"));
 	const QString a = QStringLiteral("0.3*sin(2*PI*440*t)"), b = QStringLiteral("0.3*sin(2*PI*1000*t)");
+	/* And in the mix alone, as Demucs's stems never sum to it exactly:
+	 * what no stem was given. */
+	const QString none = QStringLiteral("0.2*sin(2*PI*2500*t)");
 	QStringList args{ "-nostdin", "-hide_banner", "-loglevel", "error", "-y" };
-	for (const QString &one : { a + QLatin1Char('+') + b, a, b, QStringLiteral("0"), QStringLiteral("0") })
+	for (const QString &one : { a + QLatin1Char('+') + b + QLatin1Char('+') + none, a, b, QStringLiteral("0"), QStringLiteral("0") })
 		args << "-f" << "lavfi" << "-i" << QStringLiteral("aevalsrc=%1|%1:s=48000:d=4").arg(one);
 	for (int k = 0; k < 5; ++k) args << "-map" << QString::number(k);
 	const QStringList names{ "drums", "bass", "other", "vocals" };
@@ -2024,6 +2027,7 @@ void deck_test::a_stem_turned_off_leaves_the_track_without_it() {
 	int64_t present = snurra_clock_us();
 	/* The left channel of the next tenth of a second played, as much of
 	 * each tone as is in it. */
+	double rest = 0;
 	auto tones = [&](double &low, double &high) {
 		std::vector<float> left;
 		play(deck, present, 400, [&](const std::vector<rendered_t> &blocks) {
@@ -2043,6 +2047,7 @@ void deck_test::a_stem_turned_off_leaves_the_track_without_it() {
 		};
 		low = goertzel(440);
 		high = goertzel(1000);
+		rest = goertzel(2500);
 	};
 	double low = 0, high = 0;
 	tones(low, high);   /* past the start's rise */
@@ -2056,7 +2061,20 @@ void deck_test::a_stem_turned_off_leaves_the_track_without_it() {
 	tones(low, high);
 	QVERIFY2(low < 0.01, qPrintable(QStringLiteral("440 Hz left at %1").arg(low)));
 	QVERIFY2(std::abs(high - was) < 0.02, qPrintable(QStringLiteral("1 kHz at %1, was %2").arg(high).arg(was)));
-	deck.set_stem_level(0, 1);
+	QVERIFY2(rest > 0.13, qPrintable(QStringLiteral("what no stem has went with one cut: %1").arg(rest)));
+	/* Every one off: silence, what no stem has gone too (it played on:
+	 * the holder, 2026-12-15, "there is still some left when switching
+	 * off all 4"). */
+	for (int k = 0; k < 4; ++k) deck.set_stem_level(k, 0);
+	play(deck, present, 2, [](const std::vector<rendered_t> &) { return false; });
+	tones(low, high);
+	QVERIFY2(low < 0.01 && high < 0.01 && rest < 0.01, qPrintable(QStringLiteral("all off: %1 %2 %3").arg(low).arg(high).arg(rest)));
+	/* One back alone: it, and a quarter of what no stem has. */
+	deck.set_stem_level(1, 1);
+	play(deck, present, 2, [](const std::vector<rendered_t> &) { return false; });
+	tones(low, high);
+	QVERIFY2(high > 0.25 && low < 0.01 && std::abs(rest - 0.05) < 0.01, qPrintable(QStringLiteral("1 kHz alone: %1 %2 %3").arg(high).arg(low).arg(rest)));
+	for (int k = 0; k < 4; ++k) deck.set_stem_level(k, 1);
 	play(deck, present, 2, [](const std::vector<rendered_t> &) { return false; });
 	tones(low, high);
 	QVERIFY2(low > 0.25, qPrintable(QStringLiteral("440 Hz back at only %1").arg(low)));
