@@ -5,6 +5,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -289,4 +290,29 @@ QString snurra_lyrics_file(const QString &track) {
 	if (!beside.isEmpty()) return beside.first();
 	const QString kept = snurra_lyrics_kept_file(track);
 	return QFileInfo::exists(kept) ? kept : QString();
+}
+
+double snurra_lyrics_repeat(const snurra_lyrics &lyrics) {
+	QHash<QString, int> seen;
+	QStringList said;
+	static const QRegularExpression NOT_LETTER(QStringLiteral("[^\\p{L}\\p{N}]+"));
+	for (const snurra_lyric_line &line : lyrics.lines) {
+		const QString words = line.text.toLower().replace(NOT_LETTER, QStringLiteral(" ")).simplified();
+		if (words.isEmpty()) continue;
+		said << words;
+		++seen[words];
+	}
+	if (said.isEmpty()) return -1;
+	int again = 0;
+	for (const QString &words : said) again += seen.value(words) > 1;
+	return double(again) / said.size();
+}
+
+double snurra_lyrics_repeat_of(const QString &track) {
+	const QFileInfo info(track);
+	if (!info.isFile()) return -1;
+	QString file = info.absolutePath() + QLatin1Char('/') + info.completeBaseName() + QStringLiteral(".lrc");
+	if (!QFileInfo::exists(file)) file = snurra_lyrics_kept_file(track);
+	if (!QFileInfo::exists(file)) return -1;
+	return snurra_lyrics_repeat(snurra_read_lyrics(file));
 }

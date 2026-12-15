@@ -260,6 +260,7 @@ private slots:
 	void a_beat_found_once_is_kept_and_shown();
 	void the_library_finds_tempos_only_when_asked();
 	void the_library_shows_each_tunes_key();
+	void the_library_shows_how_catchy_and_a_deck_jumps_to_its_hook();
 	void a_tile_says_its_beat_and_key_as_heard();
 	void a_beat_loop_plays_its_bars_again_seamlessly();
 	void a_loops_length_knob_turns_it_down_to_a_32nd_as_it_plays();
@@ -9292,6 +9293,78 @@ void embed_test::the_library_shows_each_tunes_key() {
 	QCOMPARE(library.shown(), (QStringList{ chord, kick }));
 	view->sortByColumn(3, Qt::DescendingOrder);
 	QCOMPARE(library.shown(), (QStringList{ chord, kick }));
+}
+
+/*
+ * The catchiness meter (beats.h) in the library: two tunes whose readings
+ * are kept -- one that comes back, its hook first at 0:08, a clear beat,
+ * in a key, its words sung twice (an LRC beside it); one that does not.
+ * The Catchy column has each's number, sorts by it, and says the parts
+ * and the hook in its tooltip; a deck playing the first goes to its hook
+ * from the jump menu's "To the hook".
+ */
+void embed_test::the_library_shows_how_catchy_and_a_deck_jumps_to_its_hook() {
+	QTemporaryDir dir;
+	const QString catchy = dir.filePath(QStringLiteral("a catchy.wav"));
+	const QString plain = dir.filePath(QStringLiteral("b plain.wav"));
+	for (const QString &path : { catchy, plain }) {
+		QFile file(path);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav_of(48000 * 20, [](int i) { return int(4000 * std::sin(2 * M_PI * 220 * i / 48000.0)); }));
+	}
+	{
+		QFile lyrics(dir.filePath(QStringLiteral("a catchy.lrc")));
+		QVERIFY(lyrics.open(QIODevice::WriteOnly));
+		lyrics.write("[00:01.00]Get up, stand up\n[00:04.00]a verse\n[00:08.00]get up stand up!\n");
+	}
+	snurra_beat_grid comes_back{ 24000, 0, 12, 48000 };
+	comes_back.key = 0;
+	comes_back.key_fit = 0.9;
+	comes_back.repeat = 0.8f;
+	comes_back.hook = 1;
+	comes_back.hook_at = 8 * 48000;
+	comes_back.pulse = 12;
+	snurra_beat_grid does_not{ 24000, 0, 3, 48000 };
+	does_not.repeat = 0.1f;
+	does_not.hook = 0;
+	does_not.pulse = 3;
+	does_not.key = 0;
+	does_not.key_fit = 0.3;
+	snurra_cache_beats(catchy, -1, comes_back);
+	snurra_cache_beats(plain, -1, does_not);
+	const int high = snurra_catchiness(comes_back, 2.0 / 3);
+	const int low = snurra_catchiness(does_not);
+	QVERIFY2(high > low, qPrintable(QStringLiteral("%1 %2").arg(high).arg(low)));
+	snurra_library library(dir.path());
+	QTRY_VERIFY_WITH_TIMEOUT(!library.scanning(), 5000);
+	QTreeView *view = library.findChild<QTreeView *>();
+	QAbstractItemModel *model = view->model();
+	QCOMPARE(model->headerData(5, Qt::Horizontal).toString(), QStringLiteral("Catchy"));
+	auto cell = [&](const QString &path) { return model->index(int(library.shown().indexOf(path)), 5); };
+	QTRY_COMPARE_WITH_TIMEOUT(cell(catchy).data().toString(), QString::number(high), 5000);
+	QCOMPARE(cell(plain).data().toString(), QString::number(low));
+	const QString said = cell(catchy).data(Qt::ToolTipRole).toString();
+	QVERIFY2(said.contains(QLatin1String("its words come back 67")) && said.contains(QLatin1String("the hook first at 0:08")), qPrintable(said));
+	view->sortByColumn(5, Qt::DescendingOrder);
+	QCOMPARE(library.shown(), (QStringList{ catchy, plain }));
+	view->sortByColumn(5, Qt::AscendingOrder);
+	QCOMPARE(library.shown(), (QStringList{ plain, catchy }));
+	/* A deck playing it: its hook, and the jump menu's way there. */
+	snurra_engine engine(QStringLiteral("null"), nullptr);
+	snurra_tile_state state = placed(catchy, 0, 0);
+	state.duration_us = 20000000;   /* placed()'s four seconds would bound the seek */
+	snurra_deck *deck = engine.add(snurra_tile::start_for(state, engine.rate()));
+	QVERIFY(deck);
+	auto tile = std::make_unique<snurra_tile>(state, deck);
+	tile->resize(600, 200);
+	tile->show();
+	QTRY_VERIFY_WITH_TIMEOUT(tile->beats().valid() && tile->deck()->length() > 0, 10000);
+	QCOMPARE(tile->hook_us(), qint64(8000000));
+	tile->to_hook();
+	QTRY_VERIFY2_WITH_TIMEOUT(std::abs(double(tile->frame_now()) / tile->deck()->rate() - 8) < 0.1,
+	                          qPrintable(QStringLiteral("at %1 s").arg(double(tile->frame_now()) / tile->deck()->rate())), 5000);
+	tile.reset();
+	engine.retire(deck);
 }
 
 /*

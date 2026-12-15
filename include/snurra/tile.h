@@ -209,6 +209,11 @@ public:
 	/* By 2 to `size` beats whatever the size chosen, a controller's pad
 	 * of its own; with no beat, the step. */
 	void jump_beats(int direction, int size);
+	/* Where its hook is first heard (the catchiness meter's, beats.h), in
+	 * the track's microseconds; -1 where none is known. to_hook() goes
+	 * there, as a seek does; the jump menu offers it. */
+	qint64 hook_us() const;
+	void to_hook();
 	snurra_beat_grid beats() const { return m_grid; }
 	/* The grid moved by hand, as a CDJ's grid adjust and Serato's: a beat
 	 * where it is heard now; the whole grid earlier or later by `ms`; its

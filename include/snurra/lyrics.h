@@ -59,6 +59,15 @@ QByteArray snurra_write_lrc(const snurra_lyrics &lyrics);
  * is what it heard. */
 snurra_lyrics snurra_lyrics_from_whisper(const QByteArray &json, QString *language = nullptr);
 
+/* The share of its lines sung more than once -- a chorus's -- their
+ * words compared without case or punctuation; -1 for none. The
+ * catchiness meter's words (beats.h). */
+double snurra_lyrics_repeat(const snurra_lyrics &lyrics);
+/* The same for `track`, found cheaply -- song.lrc beside it or lyrics
+ * snurra made, a look for two files and no listing of its folder, as a
+ * list of thousands asks it of each; -1 where it has none. */
+double snurra_lyrics_repeat_of(const QString &track);
+
 /* Lyrics files beside `track`: song.lrc, then song.*.lrc, then the
  * SubRip files beside it (song.srt, song.*.srt), in that order. */
 QStringList snurra_lyrics_beside(const QString &track);

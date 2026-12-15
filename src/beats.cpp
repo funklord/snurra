@@ -1,12 +1,14 @@
 #include "snurra/beats.h"
 
 #include <QCryptographicHash>
+#include <QLoggingCategory>
 #include <QDir>
 #include <QFileInfo>
 #include <QSettings>
 #include <QStandardPaths>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <complex>
 #include <memory>
@@ -14,6 +16,8 @@
 #include <vector>
 
 #include "snurra/source.h"
+
+Q_LOGGING_CATEGORY(beats_log, "snurra.beats")
 
 namespace {
 
@@ -108,6 +112,7 @@ struct onsets_t {
 	std::vector<float> all;
 	std::vector<float> body;
 	double notes[12] = {};   /* chroma_t's, C first */
+	std::vector<std::array<float, 12>> blocks;   /* and its blocks' */
 	double loudness = 0;     /* loudness_t's */
 	bool loudness_known = false;
 	double peak = 0;
@@ -261,10 +266,21 @@ public:
 		double block[12] = {};
 		for (const bin_t &bin : m_bins) block[bin.note] += magnitude(m_spectrum[size_t(bin.k)]);
 		const double loudest = *std::max_element(block, block + 12);
-		if (loudest < 1e-3 * m_size / KEY_WINDOW) return;   /* silence, or near it */
-		for (int note = 0; note < 12; ++note) notes[note] += block[note] / loudest;
+		std::array<float, 12> kept{};
+		if (loudest < 1e-3 * m_size / KEY_WINDOW) {   /* silence, or near it */
+			blocks.push_back(kept);
+			return;
+		}
+		for (int note = 0; note < 12; ++note) {
+			notes[note] += block[note] / loudest;
+			kept[size_t(note)] = float(block[note] / loudest);
+		}
+		blocks.push_back(kept);
 	}
 	double notes[12] = {};
+	/* Each block's notes as weighed, silence all 0, in order: KEY_WINDOW
+	 * frames of the track each, for the catchiness meter. */
+	std::vector<std::array<float, 12>> blocks;
 
 private:
 	struct bin_t {
@@ -338,8 +354,11 @@ onsets_t onsets(snurra_source &source, int rate, const std::function<bool()> &st
 		}
 		mono.erase(mono.begin(), mono.begin() + std::ptrdiff_t(at));
 	}
-	onsets_t found{ standing_out(flux), standing_out(body) };
+	onsets_t found;
+	found.all = standing_out(flux);
+	found.body = standing_out(body);
 	std::copy(chroma.notes, chroma.notes + 12, found.notes);
+	found.blocks = std::move(chroma.blocks);
 	found.loudness_known = loud.integrated(found.loudness);
 	found.peak = loud.peak;
 	return found;
@@ -574,6 +593,184 @@ static int key_of(const double notes[12], double &fit) {
 }
 
 static snurra_beat_grid find_grid(const onsets_t &found, int rate, const std::function<bool()> &stop);
+static snurra_beat_grid grid_of(const onsets_t &found, int rate, const std::function<bool()> &stop);
+
+/* The beat's clarity, the middle of twenty-second stretches' each; -1
+ * for a track shorter than one. */
+static float pulse_of(const onsets_t &found, int rate, const std::function<bool()> &stop) {
+	const size_t each = size_t(double(rate) / HOP * 20);
+	std::vector<double> clear;
+	for (size_t from = 0; from + each <= found.all.size() && clear.size() < 64; from += each) {
+		if (stop && stop()) return -1;
+		onsets_t part;
+		part.all.assign(found.all.begin() + long(from), found.all.begin() + long(from + each));
+		part.body.assign(found.body.begin() + long(from), found.body.begin() + long(from + each));
+		clear.push_back(grid_of(part, rate, stop).confidence);
+	}
+	if (clear.empty()) return -1;
+	std::sort(clear.begin(), clear.end());
+	return float(clear[clear.size() / 2]);
+}
+
+namespace {
+/* Four bars compared with four bars -- sixteen beats, or eight seconds
+ * where there is no beat: a phrase, as a chorus's lines are. */
+constexpr int STRETCH = 16;
+/* Two stretches the same harmony, with the track's own average taken out
+ * of both, so being in one key is not being alike; and, between them,
+ * the music gone somewhere unlike it -- so a drone that changes slowly
+ * does not come back, never having left. Set against the collection
+ * (project.md sec 3i). */
+constexpr float ALIKE = 0.6f;
+/* Gone somewhere: what came between at least this much less alike than
+ * the return is. A verse sharing chords with its chorus is still 0.3
+ * like it (the test's song); an absolute line there missed a chorus. */
+constexpr float LEFT = 0.3f;
+/* More than this many units -- a set, not a tune -- nothing is said: the
+ * two tables of likeness are units squared each, 9 MB at 1500 (twelve
+ * minutes and a half at 120 BPM, an extended mix), where 4000 was 128 MB
+ * together, too much for a phone. */
+constexpr int MOST_UNITS = 1500;
+
+/* How much of it comes back, and how often its hook does, from the
+ * chromagram's blocks laid into beats where there is a beat, else half
+ * seconds, which a tempo that drifts (a band, not a machine) keeps to
+ * better than bars of a grid it does not have. */
+void catchy_of(const std::vector<std::array<float, 12>> &blocks, snurra_beat_grid &grid, int rate) {
+	const double unit = grid.valid() ? grid.period : 0.5 * rate;
+	const double from = grid.valid() ? std::fmod(grid.first, unit) : 0;
+	/* A block, KEY_WINDOW frames, is longer than a fast beat: each unit
+	 * takes every block it overlaps. */
+	const int n = int((double(blocks.size()) * KEY_WINDOW - from) / unit);
+	if (n < 3 * STRETCH || n > MOST_UNITS) {
+		qCDebug(beats_log, "catchiness: %d units, too few or too many to say", n);
+		return;
+	}
+	std::vector<std::array<float, 12>> units(size_t(n), std::array<float, 12>{});
+	for (int u = 0; u < n; ++u) {
+		const double start = from + u * unit, end = start + unit;
+		for (size_t i = size_t(start / KEY_WINDOW); i < blocks.size() && double(i) * KEY_WINDOW < end; ++i)
+			for (int k = 0; k < 12; ++k) units[size_t(u)][size_t(k)] += blocks[i][size_t(k)];
+	}
+	/* The track's own average out of each, then each made unit length; a
+	 * silent one stays all 0 and is like nothing. */
+	std::array<double, 12> mean{};
+	for (const auto &one : units) {
+		double size = 0;
+		for (float v : one) size += double(v) * v;
+		if (size <= 0) continue;
+		for (int k = 0; k < 12; ++k) mean[size_t(k)] += one[size_t(k)] / std::sqrt(size);
+	}
+	for (double &v : mean) v /= n;
+	std::vector<std::array<float, 12>> unit_vector(size_t(n), std::array<float, 12>{});
+	for (int u = 0; u < n; ++u) {
+		double size = 0;
+		for (float v : units[size_t(u)]) size += double(v) * v;
+		if (size <= 0) continue;
+		std::array<double, 12> centred{};
+		double length = 0;
+		for (int k = 0; k < 12; ++k) {
+			centred[size_t(k)] = units[size_t(u)][size_t(k)] / std::sqrt(size) - mean[size_t(k)];
+			length += centred[size_t(k)] * centred[size_t(k)];
+		}
+		if (length <= 1e-12) continue;
+		for (int k = 0; k < 12; ++k) unit_vector[size_t(u)][size_t(k)] = float(centred[size_t(k)] / std::sqrt(length));
+	}
+	/* Each unit's likeness to each, then a stretch's to a stretch's: the
+	 * mean along their diagonal, summed once for all. */
+	std::vector<float> like(size_t(n) * size_t(n));
+	for (int a = 0; a < n; ++a)
+		for (int b = a; b < n; ++b) {
+			float sum = 0;
+			for (int k = 0; k < 12; ++k) sum += unit_vector[size_t(a)][size_t(k)] * unit_vector[size_t(b)][size_t(k)];
+			like[size_t(a) * size_t(n) + size_t(b)] = like[size_t(b) * size_t(n) + size_t(a)] = sum;
+		}
+	const int starts = n - STRETCH + 1;
+	std::vector<float> stretch(size_t(starts) * size_t(starts));
+	for (int a = 0; a < starts; ++a)
+		for (int b = a; b < starts; ++b) {
+			float sum = 0;
+			for (int k = 0; k < STRETCH; ++k) sum += like[size_t(a + k) * size_t(n) + size_t(b + k)];
+			stretch[size_t(a) * size_t(starts) + size_t(b)] = stretch[size_t(b) * size_t(starts) + size_t(a)] = sum / STRETCH;
+		}
+	auto alike = [&](int a, int b) { return stretch[size_t(a) * size_t(starts) + size_t(b)]; };
+	std::vector<bool> back(size_t(starts), false);
+	std::vector<int> times(size_t(starts), 1);
+	std::vector<float> sums(size_t(starts), 0.0f);
+	for (int a = 0; a < starts; ++a) {
+		/* Its other places, later or earlier, none overlapping it or each
+		 * other, each come to from somewhere unlike it. */
+		int last = -STRETCH;
+		for (int side = -1; side <= 1; side += 2) {
+			float least = 1;
+			for (int b = a + side; b >= 0 && b < starts; b += side) {
+				const float here = alike(a, b);
+				if (std::abs(a - b) >= STRETCH && here >= ALIKE && least <= here - LEFT && !(side > 0 && b - last < STRETCH)) {
+					back[size_t(a)] = true;
+					++times[size_t(a)];
+					sums[size_t(a)] += here;
+					if (side > 0) last = b;
+					/* Earlier ones counted once each, a stretch apart. */
+					if (side < 0) b -= STRETCH - 1;
+					continue;
+				}
+				least = std::min(least, here);
+			}
+		}
+	}
+	/* Where sections start: how unlike the four units before each are to
+	 * the four after, at its highest for four units either way. */
+	std::vector<float> novelty(size_t(starts), 0.0f);
+	for (int u = 4; u < starts && u + 4 <= n; ++u) {
+		float sum = 0;
+		for (int i = 1; i <= 4; ++i)
+			for (int j = 0; j < 4; ++j) sum += like[size_t(u - i) * size_t(n) + size_t(u + j)];
+		novelty[size_t(u)] = 1 - sum / 16;
+	}
+	std::vector<float> sorted(novelty);
+	std::sort(sorted.begin(), sorted.end());
+	const float usual = sorted[sorted.size() / 2];
+	std::vector<bool> starts_section(size_t(starts), false);
+	int sections = 0;
+	for (int u = 0; u < starts; ++u) {
+		bool peak = novelty[size_t(u)] > usual + 0.2f;
+		for (int v = std::max(0, u - 4); peak && v <= std::min(starts - 1, u + 4); ++v)
+			if (novelty[size_t(v)] > novelty[size_t(u)]) peak = false;
+		starts_section[size_t(u)] = peak || u == 0;
+		sections += peak;
+	}
+	/* The hook: of the stretches starting a section -- any, in a loop with
+	 * none -- the one most comes back to, its returns' likeness summed,
+	 * and of those within a twentieth of it the first: where it is first
+	 * heard, which a DJ jumps to. A stretch half over the chorus comes as
+	 * often, but starts no section. */
+	auto candidate = [&](int a) { return sections < 2 || starts_section[size_t(a)]; };
+	float most = 0;
+	for (int a = 0; a < starts; ++a)
+		if (candidate(a)) most = std::max(most, sums[size_t(a)]);
+	int best = 0;
+	for (int a = 0; a < starts; ++a)
+		if (candidate(a) && sums[size_t(a)] >= most * 0.95f) {
+			best = a;
+			break;
+		}
+	const int best_times = times[size_t(best)];
+	/* Its material where first heard: the earliest stretch clearly like
+	 * it, moved to the most like of the units about it. */
+	int first = best;
+	for (int b = 0; b < best; ++b)
+		if (alike(best, b) >= 0.8f) {
+			first = b;
+			for (int c = std::max(0, b - 2); c <= std::min(starts - 1, b + 2); ++c)
+				if (c != best && alike(best, c) > alike(best, first)) first = c;
+			break;
+		}
+	grid.repeat = float(std::count(back.begin(), back.end(), true)) / float(starts);
+	grid.hook = std::clamp(float(best_times - 1) / 3.0f, 0.0f, 1.0f);
+	grid.hook_at = best_times > 1 ? from + first * unit : -1;
+	qCDebug(beats_log, "catchiness: %d units, %.0f%% come back, the hook %d times from unit %d", n, 100.0 * grid.repeat, best_times, best);
+}
+}
 
 snurra_beat_grid snurra_find_beats(snurra_source &source, int rate, const std::function<bool()> &stop) {
 	const onsets_t found = onsets(source, rate, stop);
@@ -585,7 +782,35 @@ snurra_beat_grid snurra_find_beats(snurra_source &source, int rate, const std::f
 	grid.loudness = found.loudness;
 	grid.loudness_known = found.loudness_known;
 	grid.peak = found.peak;
+	if (!(stop && stop())) catchy_of(found.blocks, grid, rate);
+	grid.pulse = pulse_of(found, rate, stop);
 	return grid;
+}
+
+int snurra_catchiness(const snurra_beat_grid &grid, double lyrics_repeat, snurra_catchy_parts *parts) {
+	snurra_catchy_parts got;
+	got.repeat = grid.repeat;
+	got.hook = grid.hook;
+	/* A beat that stands out: none at all 0, the detector's "clear" (6)
+	 * a third of the way, 12 and over 1. */
+	/* Measured where no grid was laid as well: a band's drifting tempo
+	 * has none, its beat still heard. */
+	if (grid.repeat >= 0) got.pulse = float(std::clamp(((grid.pulse >= 0 ? grid.pulse : grid.confidence) - 3) / 9, 0.0, 1.0));
+	/* In a key: the profile's fit, from 0.3 (none to speak of) to 0.9. */
+	if (grid.repeat >= 0) got.tonal = float(std::clamp((grid.key_fit - 0.3) / 0.6, 0.0, 1.0));
+	got.words = lyrics_repeat >= 0 ? float(std::clamp(lyrics_repeat, 0.0, 1.0)) : -1.0f;
+	if (parts) *parts = got;
+	/* The hook comes back in nearly every tune that has one at all, so it
+	 * weighs least; set against the collection (project.md sec 3i). */
+	const std::pair<float, double> weighed[] = { { got.repeat, 0.3 }, { got.hook, 0.15 }, { got.pulse, 0.25 }, { got.tonal, 0.15 }, { got.words, 0.15 } };
+	double sum = 0, weights = 0;
+	for (const auto &[value, weight] : weighed) {
+		if (value < 0) continue;
+		sum += double(value) * weight;
+		weights += weight;
+	}
+	if (grid.repeat < 0 || weights <= 0) return -1;
+	return int(std::lround(100 * sum / weights));
 }
 
 static snurra_beat_grid find_grid(const onsets_t &found, int rate, const std::function<bool()> &stop) {
@@ -663,7 +888,7 @@ namespace {
  * differently, so what an older one kept is found again rather than
  * given -- the dotted check (2026-11-13) turned 88 into 132 for tracks
  * an older snurra had kept at 88. */
-constexpr int ANALYSIS = 5;   /* 4: keys from a fit of 0.45, not 0.5; 5: loudness */
+constexpr int ANALYSIS = 6;   /* 4: keys from a fit of 0.45, not 0.5; 5: loudness; 6: catchiness */
 
 /* The file as it is now, and the analysis: its size and time, which a
  * kept grid must match. */
@@ -738,9 +963,9 @@ bool kept_beats(const QString &path, int audio_track, int rate, snurra_beat_grid
 	if (!QFileInfo(path).isFile() && !snurra_name_lasts(path)) return false;
 	QSettings kept(snurra_kept_file(), QSettings::IniFormat);
 	const QStringList value = kept.value(snurra_kept_key(path, audio_track)).toString().split(QLatin1Char(' '));
-	/* size time analysis period first confidence rate key fit loudness peak;
-	 * loudness "-" for none */
-	if (value.size() != 11 || QStringList(value.mid(0, 3)).join(QLatin1Char(' ')) != beats_stamp(path)) return false;
+	/* size time analysis period first confidence rate key fit loudness peak
+	 * repeat hook hook_at pulse; loudness "-" for none */
+	if (value.size() != 15 || QStringList(value.mid(0, 3)).join(QLatin1Char(' ')) != beats_stamp(path)) return false;
 	const int found_at = value.at(6).toInt();
 	if (found_at <= 0) return false;
 	const double scale = double(rate) / found_at;
@@ -752,6 +977,11 @@ bool kept_beats(const QString &path, int audio_track, int rate, snurra_beat_grid
 	grid.key_fit = value.at(8).toDouble();
 	grid.loudness = value.at(9).toDouble(&grid.loudness_known);
 	grid.peak = value.at(10).toDouble();
+	grid.repeat = value.at(11).toFloat();
+	grid.hook = value.at(12).toFloat();
+	grid.hook_at = value.at(13).toDouble();
+	if (grid.hook_at >= 0) grid.hook_at *= scale;
+	grid.pulse = value.at(14).toFloat();
 	return true;
 }
 
@@ -777,7 +1007,7 @@ bool snurra_cached_beats(const QString &path, int audio_track, int rate, snurra_
 void snurra_cache_beats(const QString &path, int audio_track, const snurra_beat_grid &grid) {
 	if ((!QFileInfo(path).isFile() && !snurra_name_lasts(path)) || grid.rate <= 0) return;
 	QSettings kept(snurra_kept_file(), QSettings::IniFormat);
-	kept.setValue(snurra_kept_key(path, audio_track), QStringLiteral("%1 %2 %3 %4 %5 %6 %7 %8 %9")
+	kept.setValue(snurra_kept_key(path, audio_track), QStringLiteral("%1 %2 %3 %4 %5 %6 %7 %8 %9 %10 %11 %12 %13")
 	                                                     .arg(beats_stamp(path))
 	                                                     .arg(grid.period, 0, 'g', 17)
 	                                                     .arg(grid.first, 0, 'g', 17)
@@ -786,7 +1016,11 @@ void snurra_cache_beats(const QString &path, int audio_track, const snurra_beat_
 	                                                     .arg(grid.key)
 	                                                     .arg(grid.key_fit, 0, 'g', 4)
 	                                                     .arg(grid.loudness_known ? QString::number(grid.loudness, 'f', 2) : QStringLiteral("-"))
-	                                                     .arg(grid.peak, 0, 'g', 4));
+	                                                     .arg(grid.peak, 0, 'g', 4)
+	                                                     .arg(grid.repeat, 0, 'g', 4)
+	                                                     .arg(grid.hook, 0, 'g', 4)
+	                                                     .arg(grid.hook_at, 0, 'g', 12)
+	                                                     .arg(grid.pulse, 0, 'g', 4));
 }
 
 snurra_beats::snurra_beats(const QString &source, int rate, std::function<void(const snurra_beat_grid &)> done,

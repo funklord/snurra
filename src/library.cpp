@@ -3,6 +3,7 @@
 #include "snurra/tile.h"
 #include "snurra/marks.h"
 #include "snurra/controls.h"
+#include "snurra/lyrics.h"
 
 #include <QAbstractItemView>
 #include <QAbstractProxyModel>
@@ -67,7 +68,9 @@ constexpr int TIP_ROLE = Qt::UserRole + 3;    /* the name's tooltip before its m
 constexpr int MARKS_ROLE = Qt::UserRole + 4;  /* the kinds of mark shown, for a test or a sort */
 constexpr int TITLE_ROLE = Qt::UserRole + 5;  /* a file's own: its tag's title, "" where untagged; none for a host's */
 /* The list's columns. */
-enum { NAME, ARTIST, BPM, KEY, FOLDER, COLUMNS };
+/* Catchy last: a list's columns as kept (COLUMNS_KEY) stay where they
+ * were. */
+enum { NAME, ARTIST, BPM, KEY, FOLDER, CATCHY, COLUMNS };
 constexpr int LISTED_MOST = 50000;            /* tunes listed */
 constexpr int LOOKED_AT_MOST = 200000;        /* files looked at, a disk's worth */
 
@@ -82,6 +85,21 @@ const QString VIEW_KEY = QStringLiteral("library/view");
 const QString BEFORE_CRATE_KEY = QStringLiteral("library/before_crate");
 /* The columns' widths, once one is dragged (QHeaderView's own state). */
 const QString COLUMNS_KEY = QStringLiteral("library/columns");
+
+/* The catchiness meter's number for a tune (beats.h), its words' part
+ * where it has lyrics, and its parts said for the tooltip. */
+void catchy_into(snurra_tags &tags, const QString &path, const snurra_beat_grid &grid) {
+	snurra_catchy_parts parts;
+	tags.catchy = snurra_catchiness(grid, snurra_lyrics_repeat_of(path), &parts);
+	if (tags.catchy < 0) return;
+	auto part = [](float value) { return value < 0 ? QStringLiteral("-") : QString::number(qRound(value * 100)); };
+	tags.catchy_said = QCoreApplication::translate("snurra_library", "Catchy %1 of 100: comes back %2, its hook %3, its beat %4, in a key %5, its words come back %6")
+	                           .arg(tags.catchy).arg(part(parts.repeat), part(parts.hook), part(parts.pulse), part(parts.tonal), part(parts.words));
+	if (grid.hook_at >= 0 && grid.rate > 0) {
+		const int seconds = int(grid.hook_at / grid.rate);
+		tags.catchy_said += QCoreApplication::translate("snurra_library", "; the hook first at %1:%2").arg(seconds / 60).arg(seconds % 60, 2, 10, QLatin1Char('0'));
+	}
+}
 
 /* A folder's name as shown: Android's storage, /storage/emulated/0,
  * is "Phone" -- its own last part read "0" above the list (the emulator,
@@ -164,11 +182,11 @@ protected:
 		const QString a = sourceModel()->index(left.row(), NAME).data(PATH_ROLE).toString();
 		const QString b = sourceModel()->index(right.row(), NAME).data(PATH_ROLE).toString();
 		const int column = left.column();
-		if (column == BPM || column == KEY) {
+		if (column == BPM || column == KEY || column == CATCHY) {
 			const QString x = left.data().toString();
 			const QString y = right.data().toString();
 			if (x.isEmpty() != y.isEmpty()) return (sortOrder() == Qt::AscendingOrder) == y.isEmpty();
-			if (column == BPM && x != y) return x.toDouble() < y.toDouble();
+			if ((column == BPM || column == CATCHY) && x != y) return x.toDouble() < y.toDouble();
 			const int p = snurra_key_order(left.data(KEY_ROLE).isValid() ? left.data(KEY_ROLE).toInt() : -1);
 			const int q = snurra_key_order(right.data(KEY_ROLE).isValid() ? right.data(KEY_ROLE).toInt() : -1);
 			if (column == KEY && p != q) return p < q;
@@ -550,7 +568,7 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 	m_search->setClearButtonEnabled(true);
 	QPushButton *choose = new QPushButton(tr("Folder..."), this);
 	m_model = new QStandardItemModel(0, COLUMNS, this);
-	m_model->setHorizontalHeaderLabels({ tr("Name"), tr("Artist"), tr("BPM"), tr("Key"), tr("Folder") });
+	m_model->setHorizontalHeaderLabels({ tr("Name"), tr("Artist"), tr("BPM"), tr("Key"), tr("Folder"), tr("Catchy") });
 	/* Marks another process made -- a tile counting its track as played
 	 * -- shown when the file changes, looked at every two seconds. */
 	QTimer *marks = new QTimer(this);
@@ -1127,7 +1145,7 @@ void snurra_library::add_entries(const std::vector<snurra_library_entry> &entrie
 		name->setToolTip(entry.title);
 		show_marks_of(name, marks);
 		m_items.insert(entry.name, name);
-		m_model->appendRow({ name, new QStandardItem(entry.artist), new QStandardItem(), new QStandardItem(), new QStandardItem(entry.where) });
+		m_model->appendRow({ name, new QStandardItem(entry.artist), new QStandardItem(), new QStandardItem(), new QStandardItem(entry.where), new QStandardItem() });
 	}
 	/* Their tempo and key where kept (beats.h) -- a host's lasting names
 	 * are kept by the name -- as the folder's are: nothing is analysed. */
@@ -1138,6 +1156,7 @@ void snurra_library::add_entries(const std::vector<snurra_library_entry> &entrie
 		snurra_tags tags;
 		tags.bpm = grid.bpm();
 		tags.key = grid.key;
+		catchy_into(tags, entry.name, grid);
 		told.emplace_back(entry.name, tags);
 	}
 	if (!told.empty()) tagged(told);
@@ -1236,6 +1255,7 @@ void snurra_library::scan() {
 			if (snurra_cached_beats(path, -1, 48000, grid)) {
 				tags.bpm = grid.bpm();
 				tags.key = grid.key;
+				catchy_into(tags, path, grid);
 			}
 			/* AcoustID's name, where it was asked before (fingerprint.h). */
 			if (snurra_identity known; snurra_cached_identity(path, known)) {
@@ -1277,6 +1297,10 @@ void snurra_library::tagged(const std::vector<std::pair<QString, snurra_tags>> &
 		}
 		if (QStandardItem *artist = m_model->item(name->row(), ARTIST); artist && !tags.artist.isEmpty()) artist->setText(tags.artist);
 		if (QStandardItem *bpm = m_model->item(name->row(), BPM); bpm && tags.bpm > 0) bpm->setText(QString::number(tags.bpm, 'f', 1));
+		if (QStandardItem *catchy = m_model->item(name->row(), CATCHY); catchy && tags.catchy >= 0) {
+			catchy->setText(QString::number(tags.catchy));
+			catchy->setToolTip(tags.catchy_said);
+		}
 		if (QStandardItem *key = m_model->item(name->row(), KEY); key && tags.key >= 0) {
 			key->setText(snurra_key_name(tags.key));
 			key->setData(tags.key, KEY_ROLE);
@@ -1326,6 +1350,7 @@ void snurra_library::find_tempos() {
 			snurra_tags tags;
 			tags.bpm = grid.bpm();
 			tags.key = grid.key;
+			catchy_into(tags, path, grid);
 			std::vector<std::pair<QString, snurra_tags>> told{ { path, tags } };
 			QMetaObject::invokeMethod(this, [self, told] { if (self) self->tagged(told); });
 		}
@@ -1502,13 +1527,15 @@ void snurra_library::fit_columns() {
 	QHeaderView *header = m_view->header();
 	const int letter = fontMetrics().horizontalAdvance(QLatin1Char('M'));
 	const int width = m_view->viewport()->width() > 0 ? m_view->viewport()->width() : this->width();
-	/* BPM 4 letters, Key 7 (fit to "12A Dbm"), Artist and Folder 12. */
-	const int fixed = letter * (12 + 4 + 7 + 12);
+	/* BPM 4 letters, Key 7 (fit to "12A Dbm"), Artist and Folder 12,
+	 * Catchy 6 (its word). */
+	const int fixed = letter * (12 + 4 + 7 + 12 + 6);
 	const bool narrow = width - fixed < letter * 20;
 	m_fitting = true;
 	if (narrow != m_narrow) {
 		m_narrow = narrow;
 		header->setSectionHidden(FOLDER, narrow);
+		header->setSectionHidden(CATCHY, narrow);
 	}
 	if (!m_columns_set) {
 		/* Narrow, Artist is sized at every width, not only on becoming
@@ -1522,7 +1549,8 @@ void snurra_library::fit_columns() {
 		/* A key is "12A Dbm": seven, or it was cut to "12A D...". */
 		header->resizeSection(KEY, letter * 7);
 		if (!narrow) header->resizeSection(FOLDER, letter * 12);
-		const int others = artist + letter * (4 + 7) + (narrow ? 0 : letter * 12);
+		if (!narrow) header->resizeSection(CATCHY, letter * 6);
+		const int others = artist + letter * (4 + 7) + (narrow ? 0 : letter * (12 + 6));
 		header->resizeSection(NAME, std::max(letter * 6, width - others - m_view->indentation() * (m_view_mode == tree_view ? 2 : 0)));
 	}
 	m_fitting = false;
@@ -1612,7 +1640,7 @@ void snurra_library::found(const QStringList &paths, bool last) {
 		QString where = crate ? QDir::toNativeSeparators(info.absolutePath()) : root.relativeFilePath(info.absolutePath());
 		if (where == QLatin1String(".")) where.clear();
 		m_items.insert(path, name);
-		m_model->appendRow({ name, new QStandardItem(), new QStandardItem(), new QStandardItem(), new QStandardItem(where) });
+		m_model->appendRow({ name, new QStandardItem(), new QStandardItem(), new QStandardItem(), new QStandardItem(where), new QStandardItem() });
 	}
 	if (!paths.isEmpty()) {
 		const auto all = snurra_marks_by_key();

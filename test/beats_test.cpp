@@ -26,6 +26,8 @@
 
 #include <cmath>
 #include <random>
+#include <array>
+#include <cstdio>
 #include <vector>
 
 #include "snurra/beats.h"
@@ -154,6 +156,8 @@ private slots:
 	void loudness_is_measured_as_ebu_r128_says_data();
 	void loudness_is_measured_as_ebu_r128_says();
 	void a_loud_tune_is_cut_and_a_quiet_one_boosted_to_its_peak();
+	void a_song_whose_chorus_comes_back_is_catchier_than_chords_that_never_do();
+	void the_catchiness_of_files_named();
 };
 
 /*
@@ -795,6 +799,114 @@ void beats_test::an_encoded_beat_is_still_found() {
 	qInfo("through AAC: %.4f BPM, every beat within %.2f ms", grid.bpm(), worst);
 	QVERIFY2(std::abs(grid.bpm() - 128) < 0.05, qPrintable(QStringLiteral("%1 BPM").arg(grid.bpm())));
 	QVERIFY2(worst < 10, qPrintable(QStringLiteral("a beat %1 ms off").arg(worst)));
+}
+
+namespace {
+/* Bars of chords over a beat at 120 BPM, a bar of two seconds each: the
+ * notes and a bass under them, as chords() makes them. */
+std::vector<float> song(const std::vector<std::array<int, 3>> &bars) {
+	std::vector<float> mono = beat(120, 0, false, int(bars.size()) * 2).mono;
+	const size_t each = 2 * RATE;
+	for (size_t i = 0; i < mono.size() && i / each < bars.size(); ++i) {
+		const std::array<int, 3> &chord = bars[i / each];
+		const double t = double(i) / RATE;
+		double v = 0;
+		for (int note : chord) {
+			const double hz = 440 * std::pow(2.0, (note - 69) / 12.0);
+			for (int h = 1; h <= 4; ++h) v += 0.05 / h * std::sin(2 * M_PI * hz * h * t);
+		}
+		v += 0.08 * std::sin(2 * M_PI * 440 * std::pow(2.0, (chord[0] - 12 - 69) / 12.0) * t);
+		mono[i] += float(v);
+	}
+	return mono;
+}
+}
+
+/*
+ * The catchiness meter's own parts (beats.h): a song of verse, chorus,
+ * verse, chorus, bridge, chorus, chorus, verse -- four bars each -- against as
+ * many bars of chords drawn at random, which never come back. The song's
+ * bars come back, its chorus four times and so its hook full, first heard
+ * at its first chorus or verse; the random one's do not, and its hook is
+ * none. With the hook or the repeat not measured, it fails.
+ */
+void beats_test::a_song_whose_chorus_comes_back_is_catchier_than_chords_that_never_do() {
+	const std::vector<std::array<int, 3>> verse{ { 57, 60, 64 }, { 53, 57, 60 }, { 60, 64, 67 }, { 55, 59, 62 } };
+	const std::vector<std::array<int, 3>> chorus{ { 62, 66, 69 }, { 57, 61, 64 }, { 59, 62, 66 }, { 55, 59, 62 } };
+	const std::vector<std::array<int, 3>> bridge{ { 64, 67, 71 }, { 60, 64, 67 }, { 62, 66, 69 }, { 59, 62, 66 } };
+	std::vector<std::array<int, 3>> form;
+	for (const auto *part : { &verse, &chorus, &verse, &chorus, &bridge, &chorus, &chorus, &verse }) form.insert(form.end(), part->begin(), part->end());
+	std::mt19937 draw(11);
+	std::vector<std::array<int, 3>> random;
+	for (size_t b = 0; b < form.size(); ++b) {
+		const int root = 48 + int(draw() % 24);
+		const bool minor = draw() % 2;
+		random.push_back({ root, root + (minor ? 3 : 4), root + 7 });
+	}
+	memory_source made(song(form));
+	const snurra_beat_grid sung = snurra_find_beats(made, RATE);
+	memory_source drawn(song(random));
+	const snurra_beat_grid noise = snurra_find_beats(drawn, RATE);
+	snurra_catchy_parts parts;
+	const int catchy = snurra_catchiness(sung, -1, &parts);
+	snurra_catchy_parts other;
+	const int less = snurra_catchiness(noise, -1, &other);
+	qInfo("song: %d (repeat %.2f hook %.2f pulse %.2f tonal %.2f at %.1f s); random: %d (repeat %.2f hook %.2f)", catchy, parts.repeat, parts.hook,
+	      parts.pulse, parts.tonal, sung.hook_at / RATE, less, other.repeat, other.hook);
+	QVERIFY(sung.valid());
+	QVERIFY2(parts.repeat >= 0.6f, qPrintable(QString::number(parts.repeat)));
+	QCOMPARE(parts.hook, 1.0f);
+	QVERIFY2(other.repeat <= 0.2f, qPrintable(QString::number(other.repeat)));
+	QVERIFY2(other.hook <= 0.34f, qPrintable(QString::number(other.hook)));
+	QVERIFY2(catchy > less + 20, qPrintable(QStringLiteral("%1 %2").arg(catchy).arg(less)));
+	/* The hook: the chorus, heard four times, at its first -- 8 s in --
+	 * within a beat. */
+	QVERIFY2(std::abs(sung.hook_at / RATE - 8) < 0.6, qPrintable(QString::number(sung.hook_at / RATE)));
+	/* Kept and given back as found. */
+	QTemporaryDir dir;
+	const QByteArray was = qgetenv("SNURRA_CACHE");
+	qputenv("SNURRA_CACHE", dir.path().toUtf8());
+	auto put_back = qScopeGuard([was] { qputenv("SNURRA_CACHE", was); });
+	const QString file = dir.filePath(QStringLiteral("song.wav"));
+	{
+		QFile out(file);
+		QVERIFY(out.open(QIODevice::WriteOnly));
+		out.write("stands for the file");
+	}
+	snurra_cache_beats(file, -1, sung);
+	snurra_beat_grid back;
+	QVERIFY(snurra_cached_beats(file, -1, RATE / 2, back));
+	/* Kept to four figures. */
+	QVERIFY(std::abs(back.repeat - sung.repeat) < 1e-3f && std::abs(back.hook - sung.hook) < 1e-3f && std::abs(back.pulse - sung.pulse) < 1e-2f);
+	QVERIFY(std::abs(back.hook_at - sung.hook_at / 2) < 1);
+	QCOMPARE(snurra_catchiness(back), catchy);
+	/* With the words: a chorus sung again raises it. */
+	QVERIFY(snurra_catchiness(sung, 1.0) > catchy);
+}
+
+/*
+ * A measurement, not a check: the catchiness of each file in
+ * $SNURRA_CATCHY_FILES (one path a line), with its parts -- how the meter
+ * was set against the holder's collection (project.md sec 3i). Skipped
+ * without it.
+ */
+void beats_test::the_catchiness_of_files_named() {
+	const QString list = qEnvironmentVariable("SNURRA_CATCHY_FILES");
+	if (list.isEmpty()) QSKIP("no $SNURRA_CATCHY_FILES");
+	QFile names(list);
+	QVERIFY(names.open(QIODevice::ReadOnly));
+	for (const QByteArray &line : names.readAll().split('\n')) {
+		const QString path = QString::fromUtf8(line).trimmed();
+		if (path.isEmpty()) continue;
+		std::unique_ptr<snurra_source> source = snurra_open_source(path, RATE, 0);
+		if (!source || source->stand_in()) continue;
+		const snurra_beat_grid grid = snurra_find_beats(*source, RATE);
+		snurra_catchy_parts parts;
+		const int catchy = snurra_catchiness(grid, -1, &parts);
+		std::printf("%3d  repeat %.2f hook %.2f pulse %.2f tonal %.2f  %s\n", catchy, parts.repeat, parts.hook, parts.pulse, parts.tonal,
+		            qPrintable(QFileInfo(path).fileName()));
+		std::fflush(stdout);
+	}
 }
 
 int run_beats_tests(int argc, char **argv) {

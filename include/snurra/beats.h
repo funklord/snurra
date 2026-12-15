@@ -36,10 +36,40 @@ struct snurra_beat_grid {
 	double loudness = 0;
 	bool loudness_known = false;
 	double peak = 0;
+	/* And how catchy it is (project.md sec 3i), the parts this reading
+	 * hears, each 0 to 1, -1 not known: how much of it comes back
+	 * (`repeat`: the share of its bars whose four-bar stretch is heard
+	 * again elsewhere, as harmony), and how often its most repeated
+	 * stretch comes (`hook`: once 0, four times and more 1) -- with where
+	 * that stretch is first heard, `hook_at` in frames, -1 none. */
+	float repeat = -1;
+	float hook = -1;
+	double hook_at = -1;
+	/* How clearly a beat stands out, as `confidence`, but the middle of
+	 * twenty-second stretches: a band's tempo drifts, and over a whole
+	 * track its beat smears (James Brown's "I Got You" 0.0 whole, 0.34
+	 * so). -1 not known. */
+	float pulse = -1;
 
 	bool valid() const { return period > 0; }
 	double bpm() const { return valid() ? 60.0 * rate / period : 0; }
 };
+
+/*
+ * A catchiness meter (project.md sec 3i, the holder 2026-12-15: "can we
+ * create a catchiness meter?"), 0 to 100, -1 where nothing is known: a
+ * weighed mean of what is known of its parts -- how much comes back and
+ * how often the hook does (the reading's), how clearly the beat stands
+ * out and how clearly it is in a key, and, where it has lyrics, how much
+ * of the words come back (`lyrics_repeat`, snurra_lyrics_repeat). What
+ * the listening research found catchy (Burgoyne, Van Balen and others,
+ * "Hooked", 2013-2016: recurrence, a clear beat, conventional harmony,
+ * the voice), measured as far as a pass over the sound can; not a
+ * model trained on listeners. `parts`, where given, has each 0 to 1. */
+struct snurra_catchy_parts {
+	float repeat = -1, hook = -1, pulse = -1, tonal = -1, words = -1;
+};
+int snurra_catchiness(const snurra_beat_grid &grid, double lyrics_repeat = -1, snurra_catchy_parts *parts = nullptr);
 
 /*
  * snurra's own detector, no third-party code (so none of sec 3e's

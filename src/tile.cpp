@@ -1871,7 +1871,26 @@ void snurra_tile::jump_menu(const QPoint &at) {
 		one->setEnabled(m_grid.valid());
 		connect(one, &QAction::triggered, this, [this, size] { set_jump_size(size); });
 	}
+	if (hook_us() >= 0) {
+		/* The hook, where it is first heard: what to cue up for a mix. */
+		menu.addSeparator();
+		const qint64 seconds = hook_us() / 1000000;
+		QAction *hook = menu.addAction(tr("To the hook, %1:%2").arg(seconds / 60).arg(seconds % 60, 2, 10, QLatin1Char('0')));
+		hook->setObjectName(QStringLiteral("snurra-to-hook"));
+		hook->setToolTip(tr("Where the passage that comes back most is first heard, as the catchiness meter found it"));
+		connect(hook, &QAction::triggered, this, [this] { to_hook(); });
+	}
 	menu.exec(at);
+}
+
+qint64 snurra_tile::hook_us() const {
+	if (m_grid.hook_at < 0 || m_grid.rate <= 0) return -1;
+	return qint64(m_grid.hook_at / m_grid.rate * 1e6);
+}
+
+void snurra_tile::to_hook() {
+	if (hook_us() < 0) return;
+	seek(hook_us());
 }
 
 /* Looping, the loop goes along, as a CDJ's and Serato's beat jump take

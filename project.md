@@ -4186,6 +4186,86 @@ which file comes first) and `embed_test`
 Demucs and Whisper). **Not yet:** seen on a projector, and Whisper's
 words read by the holder.
 
+## 3i. The catchiness meter {#catchiness}
+
+Status:  open 2026-12-15
+Decides: catchiness-weights
+
+The holder, 2026-12-15: "can we create a catchiness meter?" Built as
+part of the beat reading (`beats.h`, analysis 6, kept in `beats.ini`
+with the grid), so the browser has it wherever it has a BPM. What the
+listening research found catchy -- Burgoyne, Van Balen and others'
+"Hooked" (2013-2016): a passage that comes back, a clear beat,
+conventional harmony, the voice -- measured as far as one pass over the
+sound can. **Not a model trained on listeners**, and said so.
+
+**Its parts, each 0 to 1:**
+
+- **repeat**: the share of sixteen-beat stretches (eight seconds where
+  there is no grid) heard again elsewhere as harmony -- chroma with the
+  track's own average taken out, so being in one key is not being alike,
+  likeness 0.6 or more -- **after the music went somewhere less like it**
+  (0.3 below the return), so a drone that changes slowly does not come
+  back, never having left. Units are beats, or half seconds: a band's
+  drifting tempo keeps to those better than to bars of a grid it lacks.
+- Longer than 1500 units (twelve minutes and a half at 120 BPM) --
+  a set, not a tune -- nothing is said: its two tables of likeness are
+  units squared, 9 MB each there; 4000 was 128 MB, too much for a phone.
+- **hook**: how often the passage most comes back to is heard (once 0,
+  four times 1); and **hook_at**, where it is first heard -- chosen among
+  stretches that start a section (where the four units before are least
+  like the four after), placed at the earliest stretch 0.8 like it.
+  Without the section starts, the run-up to the chorus (ten of its
+  sixteen beats the chorus's) won on count; without the earliest, the
+  last chorus.
+- **pulse**: the beat detector's clarity, the middle of twenty-second
+  stretches -- over a whole track a drummer's drift smears it (James
+  Brown's "I Got You": 0.00 whole, 0.34 so).
+- **tonal**: how well it fits a key's profile.
+- **words**: where it has lyrics (sec 3h), the share of lines sung more
+  than once.
+
+**The meter**, 0 to 100: their weighed mean, of the parts known --
+repeat 0.3, pulse 0.25, hook 0.15 (it is 1 for nearly every tune with
+any structure, so it weighs least), tonal 0.15, words 0.15.
+
+**Measured on the collection, 2026-12-15** (32 tracks,
+`SNURRA_CATCHY_FILES=list build-test/snurra-tests
+the_catchiness_of_files_named`): Chris Malinchak's "If U Got It" 88 and
+90, Aphrodite's "Spice" 86 and "Cross Channel" 80, Astral Projection 69
+to 75; Arcade Fire 68 and 69, Ray Charles' "Hit The Road Jack" 73,
+James Brown 63, The Troggs 59, Bob Marley 37 to 58, Curtis Mayfield 41
+to 53, Solomon Burke 30; Coil's "Black Antlers" 50 to 68; Wu-Tang's
+"Bring Da Ruckus" instrumental 11 (no harmony to come back). Tried and
+dropped: likeness 0.75 (a band never plays a chorus the same twice:
+Bob Marley's repeat fell to 0), an absolute "went elsewhere" line of
+0.2 (a verse sharing its chorus's chords is 0.3 like it: a chorus went
+uncounted), a "movement" part (drones moved as much as songs: no use).
+**What it cannot hear:** a hook in the melody or the words over one
+chord -- "Get Up, Stand Up" is nearly one chord throughout, its repeat
+0.18 -- until it has lyrics; and the voice, until stems are kept. A
+dance track's loops and clear beat put it at the top, which is the
+meter's sense of catchy, not necessarily the holder's.
+
+**Where it is shown:** the browser's **Catchy** column (last, so a
+list's columns as kept stay where they were; hidden with Folder on a
+narrow list), sorted by number with the unknown last, its tooltip
+saying each part and where the hook is first heard; filled wherever the
+BPM is, from the same kept reading, and by "Find BPM and key" for the
+rest. The words' part is read cheaply for a list of thousands -- a look
+for `song.lrc` and for lyrics snurra made, no listing of the folder. On
+a deck, the beat jump's menu (right-click a jump) has "To the hook,
+1:04", which goes there: what to cue up for a mix. Tested in
+`a_song_whose_chorus_comes_back_is_catchier_than_chords_that_never_do`
+(beats_test: a verse-chorus song 92, chords drawn at random 41, the
+hook at the first chorus, kept and given back) and
+`the_library_shows_how_catchy_and_a_deck_jumps_to_its_hook`.
+
+**Open, the holder's:** which tracks they find catchy and which not. A
+dozen named either way would let the weights be set against their ears
+rather than against what the research says in general; until then the
+weights above stand.
+
 ## 4. State
 
 **A player to the system too, 2026-12-11** (a walk of the aims: a phone's
