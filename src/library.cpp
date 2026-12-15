@@ -4,6 +4,9 @@
 #include "snurra/marks.h"
 #include "snurra/controls.h"
 #include "snurra/lyrics.h"
+#ifdef CONFIG_SNURRA_STEMS
+#include "snurra/separate.h"
+#endif
 
 #include <QAbstractItemView>
 #include <QAbstractProxyModel>
@@ -90,11 +93,12 @@ const QString COLUMNS_KEY = QStringLiteral("library/columns");
  * where it has lyrics, and its parts said for the tooltip. */
 void catchy_into(snurra_tags &tags, const QString &path, const snurra_beat_grid &grid) {
 	snurra_catchy_parts parts;
-	tags.catchy = snurra_catchiness(grid, snurra_lyrics_repeat_of(path), &parts);
+	tags.catchy = snurra_catchiness(grid, snurra_lyrics_repeat_of(path), &parts, snurra_cached_voice(path));
 	if (tags.catchy < 0) return;
 	auto part = [](float value) { return value < 0 ? QStringLiteral("-") : QString::number(qRound(value * 100)); };
-	tags.catchy_said = QCoreApplication::translate("snurra_library", "Catchy %1 of 100: comes back %2, its hook %3, its beat %4, in a key %5, its words come back %6")
-	                           .arg(tags.catchy).arg(part(parts.repeat), part(parts.hook), part(parts.pulse), part(parts.tonal), part(parts.words));
+	tags.catchy_said = QCoreApplication::translate("snurra_library", "Catchy %1 of 100: comes back %2, its hook %3, its beat %4, in a key %5, its words come back %6, its voice %7")
+	                           .arg(tags.catchy)
+	                           .arg(part(parts.repeat), part(parts.hook), part(parts.pulse), part(parts.tonal), part(parts.words), part(parts.voice));
 	if (grid.hook_at >= 0 && grid.rate > 0) {
 		const int seconds = int(grid.hook_at / grid.rate);
 		tags.catchy_said += QCoreApplication::translate("snurra_library", "; the hook first at %1:%2").arg(seconds / 60).arg(seconds % 60, 2, 10, QLatin1Char('0'));
@@ -1344,6 +1348,15 @@ void snurra_library::find_tempos() {
 				if (stopped()) return;
 				grid.rate = RATE;
 				snurra_cache_beats(path, -1, grid);
+			}
+			/* The voice's share where it has stems and none is kept. */
+			if (snurra_cached_voice(path) < 0) {
+				QString stems = snurra_stem_names(path).isEmpty() ? QString() : path;
+#ifdef CONFIG_SNURRA_STEMS
+				if (stems.isEmpty()) stems = snurra_separation::kept(path);
+#endif
+				if (!stems.isEmpty()) snurra_cache_voice(path, snurra_measure_voice(stems, stopped));
+				if (stopped()) return;
 			}
 			if (!grid.valid() && grid.key < 0) continue;
 			++found;

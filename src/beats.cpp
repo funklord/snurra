@@ -787,7 +787,7 @@ snurra_beat_grid snurra_find_beats(snurra_source &source, int rate, const std::f
 	return grid;
 }
 
-int snurra_catchiness(const snurra_beat_grid &grid, double lyrics_repeat, snurra_catchy_parts *parts) {
+int snurra_catchiness(const snurra_beat_grid &grid, double lyrics_repeat, snurra_catchy_parts *parts, double voice) {
 	snurra_catchy_parts got;
 	got.repeat = grid.repeat;
 	got.hook = grid.hook;
@@ -799,10 +799,14 @@ int snurra_catchiness(const snurra_beat_grid &grid, double lyrics_repeat, snurra
 	/* In a key: the profile's fit, from 0.3 (none to speak of) to 0.9. */
 	if (grid.repeat >= 0) got.tonal = float(std::clamp((grid.key_fit - 0.3) / 0.6, 0.0, 1.0));
 	got.words = lyrics_repeat >= 0 ? float(std::clamp(lyrics_repeat, 0.0, 1.0)) : -1.0f;
+	/* The vocals' share of the energy: Demucs leaves an instrumental some
+	 * 0.05 of leakage, a song's voice is a third and more of it. */
+	got.voice = voice >= 0 ? float(std::clamp((voice - 0.05) / 0.3, 0.0, 1.0)) : -1.0f;
 	if (parts) *parts = got;
 	/* The hook comes back in nearly every tune that has one at all, so it
 	 * weighs least; set against the collection (project.md sec 3i). */
-	const std::pair<float, double> weighed[] = { { got.repeat, 0.3 }, { got.hook, 0.15 }, { got.pulse, 0.25 }, { got.tonal, 0.15 }, { got.words, 0.15 } };
+	const std::pair<float, double> weighed[] = { { got.repeat, 0.3 }, { got.hook, 0.15 }, { got.pulse, 0.25 }, { got.tonal, 0.15 }, { got.words, 0.15 },
+		                                             { got.voice, 0.2 } };
 	double sum = 0, weights = 0;
 	for (const auto &[value, weight] : weighed) {
 		if (value < 0) continue;
@@ -1057,4 +1061,47 @@ snurra_beats::snurra_beats(std::shared_ptr<snurra_bytes> bytes, const QString &n
 snurra_beats::~snurra_beats() {
 	m_stop.store(true);
 	if (m_thread.joinable()) m_thread.join();
+}
+
+double snurra_measure_voice(const QString &stems, const std::function<bool()> &stop) {
+	const QStringList names = snurra_stem_names(stems);
+	const int vocals = int(names.indexOf(QStringLiteral("vocals")));
+	if (vocals < 0) return -1;
+	constexpr int RATE = 22050;   /* energy, not detail: half the decoding */
+	double all = 0, voice = 0;
+	std::vector<float> block(2 * 4096);
+	for (int stem = 0; stem < names.size(); ++stem) {
+		std::unique_ptr<snurra_source> source = snurra_open_source(stems, RATE, 0, stop);
+		/* The mix is the first sound track, the stems after it. */
+		if (!source || source->stand_in() || (!source->choose_audio_track(stem + 1) && source->audio_track() != stem + 1)) {
+			qCWarning(beats_log, "the voice of %s: stem %d cannot be read", qPrintable(stems), stem);
+			return -1;
+		}
+		source->seek(0);
+		double energy = 0;
+		for (int n; (n = source->read(block.data(), 4096)) > 0;) {
+			if (stop && stop()) return -1;
+			for (int i = 0; i < 2 * n; ++i) energy += double(block[size_t(i)]) * block[size_t(i)];
+		}
+		all += energy;
+		if (stem == vocals) voice = energy;
+	}
+	const double share = all > 0 ? voice / all : -1;
+	qCInfo(beats_log, "the voice of %s: %.2f of its stems' energy", qPrintable(stems), share);
+	return share;
+}
+
+void snurra_cache_voice(const QString &track, double share) {
+	if (share < 0 || (!QFileInfo(track).isFile() && !snurra_name_lasts(track))) return;
+	QSettings kept(snurra_kept_file(), QSettings::IniFormat);
+	kept.setValue(QStringLiteral("voice/") + snurra_kept_key(track, -1), QStringLiteral("%1 %2").arg(snurra_kept_stamp(track)).arg(share, 0, 'g', 4));
+}
+
+double snurra_cached_voice(const QString &track) {
+	QSettings kept(snurra_kept_file(), QSettings::IniFormat);
+	const QStringList value = kept.value(QStringLiteral("voice/") + snurra_kept_key(track, -1)).toString().split(QLatin1Char(' '));
+	if (value.size() != 3 || QStringList(value.mid(0, 2)).join(QLatin1Char(' ')) != snurra_kept_stamp(track)) return -1;
+	bool read = false;
+	const double share = value.at(2).toDouble(&read);
+	return read ? share : -1;
 }

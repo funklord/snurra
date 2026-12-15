@@ -901,10 +901,12 @@ void beats_test::the_catchiness_of_files_named() {
 		std::unique_ptr<snurra_source> source = snurra_open_source(path, RATE, 0);
 		if (!source || source->stand_in()) continue;
 		const snurra_beat_grid grid = snurra_find_beats(*source, RATE);
+		/* A stem file named: its voice heard too. */
+		const double voice = snurra_stem_names(path).isEmpty() ? -1 : snurra_measure_voice(path);
 		snurra_catchy_parts parts;
-		const int catchy = snurra_catchiness(grid, -1, &parts);
-		std::printf("%3d  repeat %.2f hook %.2f pulse %.2f tonal %.2f  %s\n", catchy, parts.repeat, parts.hook, parts.pulse, parts.tonal,
-		            qPrintable(QFileInfo(path).fileName()));
+		const int catchy = snurra_catchiness(grid, -1, &parts, voice);
+		std::printf("%3d  repeat %.2f hook %.2f pulse %.2f tonal %.2f voice %.2f (%.2f)  %s\n", catchy, parts.repeat, parts.hook, parts.pulse,
+		            parts.tonal, parts.voice, voice, qPrintable(QFileInfo(path).fileName()));
 		std::fflush(stdout);
 	}
 }

@@ -67,9 +67,19 @@ struct snurra_beat_grid {
  * the voice), measured as far as a pass over the sound can; not a
  * model trained on listeners. `parts`, where given, has each 0 to 1. */
 struct snurra_catchy_parts {
-	float repeat = -1, hook = -1, pulse = -1, tonal = -1, words = -1;
+	float repeat = -1, hook = -1, pulse = -1, tonal = -1, words = -1, voice = -1;
 };
-int snurra_catchiness(const snurra_beat_grid &grid, double lyrics_repeat = -1, snurra_catchy_parts *parts = nullptr);
+int snurra_catchiness(const snurra_beat_grid &grid, double lyrics_repeat = -1, snurra_catchy_parts *parts = nullptr, double voice = -1);
+
+/* The voice's part (the research's strongest: a voice that stands out),
+ * where a track has stems: the stem named "vocals"'s share of the stems'
+ * energy, 0 to 1 -- read from `stems`, a stem file, every stem decoded
+ * (a second or two a tune, so off the GUI's thread); -1 where it has no
+ * vocals stem or `stop` said to. Kept by the track, as its grid is, and
+ * asked of what is kept without reading anything else. */
+double snurra_measure_voice(const QString &stems, const std::function<bool()> &stop = {});
+void snurra_cache_voice(const QString &track, double share);
+double snurra_cached_voice(const QString &track);
 
 /*
  * snurra's own detector, no third-party code (so none of sec 3e's

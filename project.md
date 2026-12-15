@@ -4224,10 +4224,18 @@ sound can. **Not a model trained on listeners**, and said so.
 - **tonal**: how well it fits a key's profile.
 - **words**: where it has lyrics (sec 3h), the share of lines sung more
   than once.
+- **voice**: where it has stems (sec 3e), the vocals stem's share of the
+  stems' energy -- the research's strongest sign, a voice that stands
+  out -- from 0.05 (what Demucs leaves in an instrumental) to 0.35 and
+  over. Measured off the GUI's thread when a separation finishes and by
+  "Find BPM and key", kept beside the grids (`voice/KEY` in beats.ini);
+  the list only reads what is kept. "Get Up, Stand Up" 0.41; Wu-Tang's
+  "Bring Da Ruckus" instrumental 0.25 -- it keeps the film dialogue and
+  the shouts, which Whisper heard too, six lines.
 
 **The meter**, 0 to 100: their weighed mean, of the parts known --
-repeat 0.3, pulse 0.25, hook 0.15 (it is 1 for nearly every tune with
-any structure, so it weighs least), tonal 0.15, words 0.15.
+repeat 0.3, pulse 0.25, voice 0.2, hook 0.15 (it is 1 for nearly every
+tune with any structure, so it weighs least), tonal 0.15, words 0.15.
 
 **Measured on the collection, 2026-12-15** (32 tracks,
 `SNURRA_CATCHY_FILES=list build-test/snurra-tests
@@ -4243,7 +4251,7 @@ Bob Marley's repeat fell to 0), an absolute "went elsewhere" line of
 uncounted), a "movement" part (drones moved as much as songs: no use).
 **What it cannot hear:** a hook in the melody or the words over one
 chord -- "Get Up, Stand Up" is nearly one chord throughout, its repeat
-0.18 -- until it has lyrics; and the voice, until stems are kept. A
+0.18 -- until it has lyrics or stems (with its stems, 62). A
 dance track's loops and clear beat put it at the top, which is the
 meter's sense of catchy, not necessarily the holder's.
 

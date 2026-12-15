@@ -4306,6 +4306,9 @@ void snurra_dj_private::separate(const QStringList &paths, bool quietly) {
 		});
 		QObject::connect(separation, &snurra_separation::finished, q, [this](const QString &stems) {
 			const QString path = separating.takeFirst();
+			/* The catchiness meter's voice, now there are stems to hear it in:
+			 * off the GUI's thread, a second or two. */
+			QThreadPool::globalInstance()->start([path, stems] { snurra_cache_voice(path, snurra_measure_voice(stems)); });
 			separating_quietly.remove(path);
 			/* A deck playing it has its stems from its next block on, and
 			 * so has a pre-listen's mirror of that deck. */

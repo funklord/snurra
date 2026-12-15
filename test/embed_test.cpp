@@ -10331,6 +10331,15 @@ void embed_test::lyrics_are_made_from_the_vocals_whisper_hears() {
 	QCOMPARE(lyrics.lines[0].words[1].start_us, int64_t(1000000));
 	QVERIFY(!snurra_separation::kept(track).isEmpty());
 	QTRY_VERIFY(!dj.findChild<QProgressDialog *>(QStringLiteral("snurra-lyrics-progress")));
+	/* The catchiness meter's voice, heard in the stems made: the vocals
+	 * three seconds of the same tone where the others are six, so 3 of
+	 * 21 parts of the energy. */
+	QTRY_VERIFY_WITH_TIMEOUT(snurra_cached_voice(track) >= 0, 10000);
+	QVERIFY2(std::abs(snurra_cached_voice(track) - 3.0 / 21) < 0.02, qPrintable(QString::number(snurra_cached_voice(track))));
+	snurra_beat_grid read{ 24000, 0, 12, 48000 };
+	read.repeat = 0.5f;
+	read.hook = 0.5f;
+	QVERIFY(snurra_catchiness(read, -1, nullptr, 0.4) > snurra_catchiness(read, -1, nullptr, 0.05));
 	/* Whisper given the wrong sound: said, and nothing kept. */
 	QFile::remove(kept);
 	qputenv("SNURRA_WHISPER", script(QStringLiteral("whisper2"), QStringLiteral("#!/bin/sh\necho 'given 9 seconds'\nexit 4\n")).toUtf8());
