@@ -5975,7 +5975,7 @@ void embed_test::a_phones_decks_fit_and_show_a_section_at_a_time() {
 			}
 		return false;
 	};
-	for (const QSize &size : { QSize(412, 683), QSize(860, 364) }) {
+	for (const QSize &size : { QSize(412, 683), QSize(860, 364), QSize(317, 790) }) {
 		dj.resize(size);
 		const bool wide = size.width() > size.height();
 		QTRY_COMPARE_WITH_TIMEOUT(dj.layout_name(), wide ? QStringLiteral("phone-wide") : QStringLiteral("phone"), 1000);
@@ -5997,6 +5997,33 @@ void embed_test::a_phones_decks_fit_and_show_a_section_at_a_time() {
 			         qPrintable(QStringLiteral("%1 asks %2 x %3 and is %4 x %5").arg(section.first).arg(least.width()).arg(least.height()).arg(dj.width()).arg(dj.height())));
 			QCOMPARE(browser->isVisible(), section.first == QLatin1String("music"));
 			QCOMPARE(dj.findChild<QWidget *>(QStringLiteral("snurra-master-fx"))->isVisible(), section.first == QLatin1String("master"));
+			/* The EQ's row whole in its deck: at 317, the Fold3's cover,
+			 * its knobs beside the line ran 18 past a deck's 155. */
+			if (section.first == QLatin1String("EQ"))
+				for (QWidget *place : places)
+					for (QWidget *row : place->findChildren<QWidget *>(QStringLiteral("snurra-row-eq"))) {
+						if (!row->isVisible()) continue;
+						QVERIFY2(row->mapTo(place, QPoint(row->width(), 0)).x() <= place->width(), qPrintable(QStringLiteral("the EQ row past its deck at %1").arg(size.width())));
+						/* What the row lays out: the spectrum behind the line
+						 * follows the line's place a tick later. */
+						for (QWidget *part : row->findChildren<QWidget *>(Qt::FindDirectChildrenOnly)) {
+							if (!part->isVisible() || row->layout()->indexOf(part) < 0) continue;
+							/* The line grows and may be given its least; the
+							 * name and the knobs, what they ask. */
+							const bool grows = part->sizePolicy().horizontalPolicy() & QSizePolicy::ExpandFlag;
+							const int needs = grows ? std::max(part->minimumWidth(), part->minimumSizeHint().width()) : part->sizeHint().width();
+							for (QWidget *other : row->findChildren<QWidget *>(Qt::FindDirectChildrenOnly))
+								if (other != part && other->isVisible() && row->layout()->indexOf(other) >= 0)
+									QVERIFY2(!other->geometry().intersects(part->geometry()), qPrintable(QStringLiteral("%1 over %2 at %3").arg(part->objectName(), other->objectName()).arg(size.width())));
+							QVERIFY2(row->rect().contains(part->geometry()) && part->width() >= needs,
+							         qPrintable(QStringLiteral("%1 %6 %7,%8 %9x%10 at %2 of a row %3 wide, asking %4, at %5")
+							                            .arg(part->metaObject()->className())
+							                            .arg(part->geometry().right())
+							                            .arg(row->width())
+							                            .arg(needs)
+							                            .arg(size.width()).arg(part->objectName()).arg(part->x()).arg(part->y()).arg(part->width()).arg(part->height())));
+						}
+					}
 #ifdef CONFIG_SNURRA_FOLLOWERS
 			/* The bass follower a section of its own, never a window. */
 			QCOMPARE(dj.findChild<QWidget *>(QStringLiteral("snurra-bass-panel"))->isVisible(), section.first == QLatin1String("bass"));

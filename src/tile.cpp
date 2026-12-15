@@ -196,6 +196,68 @@ protected:
 private:
 	QTimer m_hold;
 };
+
+/*
+ * The EQ's row: its name and line, then the knobs -- or, where the row is
+ * narrower than all of them side by side, the knobs on a line of their
+ * own under the line. On the Fold3's cover screen (317 wide) a deck had
+ * 155 and the row asked 173, so the EQ section ran off the screen. Its
+ * minimum is the wider of the two lines, so it never holds a deck wide.
+ */
+class eq_row : public QWidget {
+public:
+	explicit eq_row(QWidget *parent) : QWidget(parent), m_grid(new QGridLayout(this)) {
+		m_grid->setSizeConstraint(QLayout::SetNoConstraint);
+	}
+	void set_parts(QWidget *name, QWidget *line, QWidget *knobs) {
+		m_name = name;
+		m_line = line;
+		m_knobs = knobs;
+		place(false);
+	}
+	QGridLayout *grid() const { return m_grid; }
+	QSize minimumSizeHint() const override {
+		const QSize laid = QWidget::minimumSizeHint();
+		const int first = wide(m_name, false) + wide(m_line, true) + (m_name && m_line ? m_grid->horizontalSpacing() : 0);
+		return { std::max(first, wide(m_knobs, false)), laid.height() };
+	}
+
+protected:
+	void resizeEvent(QResizeEvent *event) override {
+		QWidget::resizeEvent(event);
+		const bool wrap = width() < one_line();
+		if (wrap != m_wrapped) place(wrap);
+	}
+
+private:
+	static int wide(const QWidget *one, bool least) {
+		if (!one || one->isHidden()) return 0;
+		/* The line's least is its minimum width; its hint says none. */
+		return least ? std::max(one->minimumWidth(), one->minimumSizeHint().width()) : one->sizeHint().width();
+	}
+	int one_line() const {
+		int spaces = 0;
+		for (const QWidget *one : { m_name, m_line, m_knobs })
+			if (one && !one->isHidden()) ++spaces;
+		return wide(m_name, false) + wide(m_line, true) + wide(m_knobs, false) + std::max(0, spaces - 1) * m_grid->horizontalSpacing();
+	}
+	void place(bool wrap) {
+		m_wrapped = wrap;
+		for (QWidget *one : { m_name, m_line, m_knobs })
+			if (one) m_grid->removeWidget(one);
+		if (m_name) m_grid->addWidget(m_name, 0, 0);
+		if (m_line) m_grid->addWidget(m_line, 0, 1);
+		if (m_knobs) {
+			if (wrap) m_grid->addWidget(m_knobs, 1, 0, 1, 2, Qt::AlignHCenter | Qt::AlignVCenter);
+			else m_grid->addWidget(m_knobs, 0, 2, Qt::AlignVCenter);
+		}
+		m_grid->setColumnStretch(1, 1);
+		updateGeometry();
+	}
+	QGridLayout *m_grid;
+	QPointer<QWidget> m_name, m_line, m_knobs;
+	bool m_wrapped = false;
+};
 }   // namespace
 
 /*
@@ -1248,12 +1310,12 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 	m_strip = strip;
 	/* Each row a widget of its own, which a deck's layout may take out
 	 * of the tile (lend_row), as the pads. */
-	auto add_row = [this, strip](const char *name, QLayout *inner) {
-		QWidget *row = new QWidget(m_controls);
+	auto add_row = [this, strip](const char *name, QLayout *inner, QWidget *made = nullptr) {
+		QWidget *row = made ? made : new QWidget(m_controls);
 		row->setObjectName(QStringLiteral("snurra-row-") + QLatin1String(name));
 		inner->setContentsMargins(0, 0, 0, 0);
 		inner->setSpacing(strip->spacing());
-		row->setLayout(inner);
+		if (!made) row->setLayout(inner);
 		strip->addWidget(row);
 		m_rows.push_back({ QLatin1String(name), row, strip, 0 });
 		m_order.push_back(row);
@@ -1520,13 +1582,13 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 	/* The EQ, a DJ's three bands, as one line (snurra_eq_line): down by
 	 * 2 dB a step to -22 and below that the band killed, as an isolator's;
 	 * up to +6 by 0.5. */
-	QHBoxLayout *bands = new QHBoxLayout;
+	eq_row *eq_place = new eq_row(m_controls);
+	QWidget *eq_drawn = nullptr;
 	QLabel *eq_name = new QLabel(tr("EQ"), m_controls);
 	m_eq_name = eq_name;
 	snurra_mute(eq_name);
 	/* The deck's spectrum behind the line, on the line's own axis, where
 	 * no mixer strip has one (tick puts it there). */
-	bands->addWidget(eq_name);
 #ifdef CONFIG_SNURRA_EQ_LINE
 	m_spectrum = new snurra_spectrum(m_controls);
 	m_spectrum->setObjectName(QStringLiteral("snurra-spectrum"));
@@ -1539,7 +1601,7 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 	                    "and bands drawn back near 0 join again; a double-click puts a band back, or on a split joins the two; "
 	                    "the menu splits it into 3, 5, 7 or 12 bands. Low, mid and high -- a controller's knobs -- move their third whole"));
 	m_eq->installEventFilter(this);
-	bands->addWidget(m_eq, 1);
+	eq_drawn = m_eq;
 	m_eq->changed = [this] { set_eq(m_eq->eq()); };
 #endif
 	/* The channel's filter, or the colour chosen on a deck view's mixer
@@ -1577,9 +1639,9 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 	filter->setToolTip(m_colour == colour_filter ? tr("Filter: left cuts the highs, right the lows; held and moved up or down; a double-click puts it back")
 	                                             : tr("%1: more of it either way from the middle; a double-click puts it back").arg(colour_name(m_colour)));
 	connect(filter, &QDial::valueChanged, this, [this](int at) { set_filter(float(at) / 100.0f); });
-	bands->addWidget(m_eq_knobs, 0, Qt::AlignVCenter);
+	eq_place->set_parts(eq_name, eq_drawn, m_eq_knobs);
 	show_eq();
-	add_row("eq", bands);
+	add_row("eq", eq_place->grid(), eq_place);
 	column->addWidget(m_controls);
 
 	/*

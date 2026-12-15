@@ -3300,8 +3300,16 @@ alike.
    not fit; on its side the bar has three parts of the foot to the
    crossfader's two (438 of 860). The test asks every name whole at both
    sizes; with equal buttons in one row it fails ("music" 39 of 41). At
-   320 wide the bar takes two rows, but the EQ section alone asks 376,
-   so the layout as a whole does not fit that width. **The jumps
+   320 wide the bar takes two rows. **The Fold3's cover screen** is
+   832 x 2268 at density 420, 317 x 864 to Qt (read by beersshd's
+   `dumpsys display`, 2026-12-15), and there the EQ section asked 376: a
+   deck's EQ row put its name, line (119 at least) and knobs side by
+   side, 173 in a deck of 155. The row now puts the knobs on a line of
+   their own under the EQ line where they do not fit beside it, and asks
+   only the wider of the two lines. The test fits every section at 317 x
+   790 too, and in the EQ section asks each part of the row whole, inside
+   it and over no other; with the knobs kept beside the line it fails
+   ("snurra-eq over snurra-eq-knobs at 317"). **The jumps
    always there, 2026-12-12** (the holder: on a phone "the bwd ffwd
    buttons sometimes don't exist, they are important"): they were in the
    cues' section, so gone whenever another was chosen. Now beside each
