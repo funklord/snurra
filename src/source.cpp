@@ -642,6 +642,25 @@ bool snurra_is_url(const QString &name) {
 	return url.match(name).hasMatch();
 }
 
+/* Kinds FFmpeg plays that a type database may not know: Qt's own,
+ * which Android uses, types WavPack, TTA, APE, E-AC-3, a DVD's VOB and
+ * every tracker module but MOD as octet-stream, and the desktop's
+ * shared-mime-info has no CAF (Qt 6.12, Debian, measured 2026-12-15).
+ * Modules, MOD too, only where FFmpeg was built with libopenmpt, which
+ * the Android kit's is not: listed there, none would play. */
+int snurra_playable_by_extension(const QString &suffix) {
+	static const QSet<QString> plain{ QStringLiteral("wv"), QStringLiteral("tta"), QStringLiteral("ape"),
+		                          QStringLiteral("eac3"), QStringLiteral("vob"), QStringLiteral("dts"),
+		                          QStringLiteral("mpc"), QStringLiteral("tak"), QStringLiteral("dsf"),
+		                          QStringLiteral("caf") };
+	static const QSet<QString> modules{ QStringLiteral("xm"), QStringLiteral("s3m"), QStringLiteral("it"),
+		                            QStringLiteral("mod"), QStringLiteral("mptm") };
+	static const bool openmpt = av_find_input_format("libopenmpt") != nullptr;
+	const QString lower = suffix.toLower();
+	if (modules.contains(lower)) return openmpt ? 1 : 0;
+	return plain.contains(lower) ? 1 : -1;
+}
+
 /* A folder's own files are only those it plays: by the name's type, so a
  * cover or a cue sheet beside the tracks makes no tile. Nor a playlist,
  * though shared-mime-info files .m3u, .pls and .asx under audio/: the
@@ -654,22 +673,10 @@ bool snurra_playable_by_name(const QString &path) {
 	if (type.inherits(QStringLiteral("text/plain")) || type.inherits(QStringLiteral("application/xml"))
 	    || name == QLatin1String("audio/x-scpls") || name == QLatin1String("audio/x-ms-asx"))
 		return false;
-	/* Kinds FFmpeg plays that a type database may not know: Qt's own,
-	 * which Android uses, types WavPack, TTA, APE, E-AC-3, a DVD's VOB
-	 * and every tracker module but MOD as octet-stream, and the desktop's
-	 * shared-mime-info has no CAF (Qt 6.12, Debian, measured 2026-12-15). Modules, MOD too, only where FFmpeg was built with
-	 * libopenmpt, which the Android kit's is not: listed there, none
-	 * would play. */
-	static const QSet<QString> plain{ QStringLiteral("wv"), QStringLiteral("tta"), QStringLiteral("ape"),
-		                          QStringLiteral("eac3"), QStringLiteral("vob"), QStringLiteral("dts"),
-		                          QStringLiteral("mpc"), QStringLiteral("tak"), QStringLiteral("dsf"),
-		                          QStringLiteral("caf") };
-	static const QSet<QString> modules{ QStringLiteral("xm"), QStringLiteral("s3m"), QStringLiteral("it"),
-		                            QStringLiteral("mod"), QStringLiteral("mptm") };
-	static const bool openmpt = av_find_input_format("libopenmpt") != nullptr;
 	const QString suffix = QFileInfo(path).suffix().toLower();
-	if (modules.contains(suffix)) return openmpt;
-	return plain.contains(suffix) || name.startsWith(QLatin1String("audio/")) || name.startsWith(QLatin1String("video/"))
+	const int by_extension = snurra_playable_by_extension(suffix);
+	if (by_extension >= 0) return by_extension == 1;
+	return name.startsWith(QLatin1String("audio/")) || name.startsWith(QLatin1String("video/"))
 	       || name == QLatin1String("application/ogg");
 }
 

@@ -7,6 +7,7 @@
 #include "snurra/engine.h"
 #include "snurra/subtitles.h"
 #include "snurra/tile.h"
+#include "snurra/source.h"
 
 /* The process's one engine, made on first use and kept while any player
  * holds it (embed.h: the engine is inside). */
@@ -60,7 +61,10 @@ bool snurra_player::can_play(const QString &name) {
 		QStringLiteral("mpg"), QStringLiteral("mpeg"), QStringLiteral("ts"), QStringLiteral("flv"),
 		QStringLiteral("wmv"), QStringLiteral("ogv"), QStringLiteral("3gp")
 	};
-	return kinds.contains(QFileInfo(name).suffix().toLower());
+	const QString suffix = QFileInfo(name).suffix().toLower();
+	const int by_extension = snurra_playable_by_extension(suffix);
+	if (by_extension >= 0) return by_extension == 1;
+	return kinds.contains(suffix);
 }
 
 bool snurra_player::open(const snurra_media &media) {

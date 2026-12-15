@@ -214,6 +214,10 @@ QStringList snurra_playlist(const QString &path, int most = 1000);
 /* Whether a folder's file is one to play, by the name's type: audio or
  * video, and no playlist or cue sheet. */
 bool snurra_playable_by_name(const QString &path);
+/* By a file's extension alone, for kinds a type database may not know:
+ * 1 plays, 0 cannot here (a tracker module where FFmpeg has no
+ * libopenmpt), -1 not one of them -- ask the type. */
+int snurra_playable_by_extension(const QString &suffix);
 
 /*
  * A file's own title and artist, as its tags say (ID3, Vorbis comments,

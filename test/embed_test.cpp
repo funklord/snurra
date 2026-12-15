@@ -11407,6 +11407,10 @@ void embed_test::a_player_plays_a_hosts_bytes_and_says_when_empty() {
 	QVERIFY(snurra_player::can_play(QStringLiteral("film.mkv")));
 	QVERIFY(!snurra_player::can_play(QStringLiteral("notes.txt")));
 	QVERIFY(!snurra_player::can_play(QStringLiteral("README")));
+	/* The kinds the browser adds by extension, a host's player too. */
+	for (const char *name : { "a.tta", "a.caf", "a.eac3", "a.VOB", "a.mpc" })
+		QVERIFY2(snurra_player::can_play(QString::fromLatin1(name)), name);
+	QCOMPARE(snurra_player::can_play(QStringLiteral("a.xm")), snurra_playable_by_name(QStringLiteral("a.xm")));
 
 	auto bytes = std::make_shared<memory_bytes>(make_wav(48000 * 4));
 	bytes->arrive(0, bytes->size() / 4);
