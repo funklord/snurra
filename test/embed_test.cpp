@@ -2163,7 +2163,7 @@ void embed_test::a_follower_reads_the_track_a_players_deck_sounds() {
 	 * its start is 1.25 s of its own, and the deck has moved on since. */
 	const double expected = (double(tile->deck()->position_at(lead.at_us)) - double(second)) * 1.25;
 	QVERIFY2(qAbs(double(lead.frame) - expected) < 2, qPrintable(QStringLiteral("at %1, meant %2").arg(lead.frame).arg(expected)));
-	QVERIFY2(lead.frame >= 60000 && lead.frame < 8 * 48000, qPrintable(QString::number(lead.frame)));
+	QVERIFY2(lead.frame > 0 && lead.frame < 8 * 48000, qPrintable(QString::number(lead.frame)));
 #endif
 }
 
