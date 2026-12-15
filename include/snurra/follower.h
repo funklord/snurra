@@ -172,9 +172,10 @@ protected:
 
 /*
  * What a follower follows among `tiles` (a deck view's decks, a window's
- * lanes): the one heard most that plays a file with beats -- a player's
- * mix has no one file to read ahead -- where it is heard, its tempo,
- * pitch and stems; nothing playing, a lead that is not.
+ * lanes): the one heard most that plays a file with beats -- of a deck
+ * playing a whole player, the track it sounds now, in that track's own
+ * frames, tempo and pitch -- where it is heard, its tempo, pitch and
+ * stems; nothing playing, a lead that is not.
  */
 snurra_follower::lead_t snurra_follower_lead(const QList<snurra_tile *> &tiles);
 

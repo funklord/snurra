@@ -148,6 +148,7 @@ private slots:
 	void a_controller_learned_by_holding_moves_the_deck();
 	void a_nested_track_is_brought_to_the_level_its_deck_would_give();
 	void a_player_in_a_tile_beats_with_the_track_it_sounds();
+	void a_follower_reads_the_track_a_players_deck_sounds();
 	void a_browse_knob_and_load_buttons_fill_the_decks();
 	void an_encoder_about_64_steps_both_ways();
 	void a_mixxx_mappings_plain_bindings_move_the_decks();
@@ -2110,6 +2111,60 @@ void embed_test::a_player_in_a_tile_beats_with_the_track_it_sounds() {
 		QVERIFY2(qAbs(tile->beats().first - first) < 1e-6, qPrintable(QStringLiteral("first beat at %1, meant %2").arg(tile->beats().first).arg(first)));
 		QVERIFY(!tile->beats().loudness_known);
 	}
+}
+
+/*
+ * A follower behind a deck playing a whole player (project.md sec 3g):
+ * it reads ahead the track the player sounds now, in that track's own
+ * frames and grid, at the deck's tempo times the track's and the track's
+ * key moved as the player moves it. Two tunes as a player in a tile,
+ * standing in the second, played at 1.25 and two semitones up: the lead
+ * is the second's file where the second is, not nothing.
+ */
+void embed_test::a_follower_reads_the_track_a_players_deck_sounds() {
+#ifdef CONFIG_SNURRA_FOLLOWERS
+	QTemporaryDir dir;
+	std::vector<snurra_tile_state> player(2);
+	const double periods[2] = { 24000, 22500 };
+	for (int i = 0; i < 2; ++i) {
+		const QString path = dir.filePath(QStringLiteral("%1.wav").arg(i));
+		QFile file(path);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav(8 * 48000));
+		file.close();
+		snurra_cache_beats(path, -1, snurra_beat_grid{ periods[i], 1000.0 * (i + 1), 10, 48000 });
+		player[size_t(i)].source = path;
+		player[size_t(i)].duration_us = 8000000;
+		player[size_t(i)].column = i;
+	}
+	player[1].tempo = 1.25f;
+	player[1].key_shift = 2;
+	const snurra_timeline timeline = snurra_timeline_from(player, 48000);
+	const int64_t second = timeline.start(1);
+	snurra_node node;
+	snurra_tile_state state;
+	state.source = QStringLiteral("2 tracks");
+	state.player = player;
+	state.duration_us = snurra_frames_to_us(timeline.end(1), 48000);
+	state.position_us = snurra_frames_to_us(second + 48000, 48000);
+	state.sampled_at_us = snurra_clock_us();
+	snurra_tile *tile = node.add_tile(state);
+	QTRY_VERIFY_WITH_TIMEOUT(qAbs(tile->beats().period - 22500 / 1.25) < 1e-6, 2000);
+	tile->set_playing(true);
+	QTRY_VERIFY_WITH_TIMEOUT(tile->playing() && tile->deck()->heard_gain() > 0, 3000);
+	const snurra_follower::lead_t lead = snurra_follower_lead({ tile });
+	QVERIFY2(lead.playing, "a deck playing a player leads nothing");
+	QCOMPARE(lead.source, player[1].source);
+	QCOMPARE(lead.grid.period, 22500.0);
+	QCOMPARE(lead.grid.first, 2000.0);
+	QVERIFY2(qAbs(lead.tempo - double(tile->deck()->tempo()) * 1.25) < 1e-6, qPrintable(QString::number(lead.tempo)));
+	QCOMPARE(lead.semitones, tile->key_shift() + 2);
+	/* Where the second track is: a second into the player's time past
+	 * its start is 1.25 s of its own, and the deck has moved on since. */
+	const double expected = (double(tile->deck()->position_at(lead.at_us)) - double(second)) * 1.25;
+	QVERIFY2(qAbs(double(lead.frame) - expected) < 2, qPrintable(QStringLiteral("at %1, meant %2").arg(lead.frame).arg(expected)));
+	QVERIFY2(lead.frame >= 60000 && lead.frame < 8 * 48000, qPrintable(QString::number(lead.frame)));
+#endif
 }
 
 /*

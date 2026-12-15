@@ -227,6 +227,13 @@ public:
 	 * start before it comes in -- and its tempo within the player. False
 	 * for no such track. */
 	bool player_track_at(int track, int64_t frame, double &track_frame, double &tempo) const;
+	/* The player's track heard now -- the latest come in of those
+	 * sounding, a crossfade's next -- as of the last tick; -1 none. */
+	int player_sounding() const { return m_player_track >= 0 && m_player_track < player_tracks() ? m_player_track : -1; }
+	/* Its beats in its own frames, where known; invalid where not. */
+	snurra_beat_grid player_grid(int track) const {
+		return track >= 0 && track < int(m_player_grids.size()) ? m_player_grids[size_t(track)] : snurra_beat_grid{};
+	}
 	void set_beats(const snurra_beat_grid &grid);
 	/* How far this tile's track is ahead of its lane's time: nudges. */
 	qint64 offset_us() const { return m_state.offset_us; }

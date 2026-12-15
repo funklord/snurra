@@ -353,21 +353,42 @@ snurra_follower::lead_t snurra_follower_lead(const QList<snurra_tile *> &tiles) 
 	float loudest = 0;
 	for (snurra_tile *tile : tiles) {
 		if (!tile || !tile->playing() || tile->deck()->heard_gain() <= loudest || !tile->beats().valid()) continue;
-		if (!tile->state().player.empty()) continue;
-		loudest = tile->deck()->heard_gain();
 		snurra_deck *sound = tile->deck();
-		lead.source = tile->state().sound_source();
-		lead.audio_track = tile->state().audio_track;
-		lead.grid = tile->beats();
-		lead.at_us = snurra_clock_us();
-		lead.frame = sound->position_at(lead.at_us);
+		const int64_t at_us = snurra_clock_us();
+		/* A deck playing a whole player (sec 3f) is followed through the
+		 * track it sounds now, read ahead in its own file, at the deck's
+		 * tempo times the track's in the player, and its key as both move
+		 * it; a crossfade's the track it goes to, as the tile's beat is.
+		 * A track itself a player is that player's mix: not followed. */
+		snurra_tile_state played = tile->state();
+		snurra_beat_grid grid = tile->beats();
+		int64_t frame = sound->position_at(at_us);
+		double tempo = double(sound->tempo());
+		int semitones = tile->key_shift();
+		const bool in_player = !played.player.empty();
+		if (in_player) {
+			const int track = tile->player_sounding();
+			double track_frame = 0, track_tempo = 1;
+			if (track < 0 || !tile->player_track_at(track, frame, track_frame, track_tempo)) continue;
+			played = tile->player_track(track);
+			grid = tile->player_grid(track);
+			if (!played.player.empty() || !grid.valid() || track_tempo <= 0) continue;
+			frame = int64_t(std::llround(track_frame));
+			tempo *= track_tempo;
+			semitones += played.key_shift + (played.key_lock ? 0 : int(std::lround(12 * std::log2(double(played.tempo)))));
+		}
+		loudest = sound->heard_gain();
+		lead.source = played.sound_source();
+		lead.audio_track = played.audio_track;
+		lead.grid = grid;
+		lead.at_us = at_us;
+		lead.frame = frame;
 		lead.rate = sound->rate();
-		lead.tempo = double(sound->tempo());
+		lead.tempo = tempo;
 		lead.playing = true;
-		lead.semitones = tile->key_shift();
+		lead.semitones = semitones;
 		/* A stem file plays its mix as sound track 0 once open, which its
 		 * state then says; its stems are the file's own still. */
-		snurra_tile_state played = tile->state();
 		if (played.audio_track == 0) played.audio_track = -1;
 		/* Asked twenty times a second on the GUI thread, and finding them
 		 * opens the stem file with FFmpeg, 0.6 ms each: kept per track
@@ -397,7 +418,9 @@ snurra_follower::lead_t snurra_follower_lead(const QList<snurra_tile *> &tiles) 
 		lead.stems = known[key].stems;
 		lead.stem_names = known[key].names;
 		lead.stem_levels.clear();
-		for (int s = 0; s < lead.stem_names.size(); ++s) lead.stem_levels.push_back(tile->stem_level(s));
+		/* In a player, the track's own levels: empty or short, up. */
+		for (int s = 0; s < lead.stem_names.size(); ++s)
+			lead.stem_levels.push_back(!in_player ? tile->stem_level(s) : s < played.stem_levels.size() ? played.stem_levels.at(s) : 1.0f);
 	}
 	return lead;
 }

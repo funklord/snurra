@@ -3864,8 +3864,14 @@ its next pass. Tested in `the_bass_and_the_drums_keep_one_bar_between_them`:
 "one" pressed on the drums is the bass's when it starts after them
 (not the 3 it would hear), and pressed on the bass, the drums'; with
 nothing taken from the other, the bass keeps 3 and it fails.
-**Not yet:** a deck playing a whole player (its mix has no one file to
-read ahead).
+**A deck playing a whole player** (2026-12-15) is followed through the
+track it sounds now -- the latest come in of those sounding, a
+crossfade's next, as the tile's own beat is -- read ahead in that track's
+file, in its own frames and grid, at the deck's tempo times the track's,
+its key moved by both, its stems at the track's levels. A track that is
+itself a player is that player's mix, and is not followed. Tested in
+`a_follower_reads_the_track_a_players_deck_sounds` (with the player's
+decks skipped as before, the lead is nothing and it fails).
 **Heard by the holder, 2026-12-14:** "working", after the stutter was
 fixed (ALSA's periods, sec 4).
 
