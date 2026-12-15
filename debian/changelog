@@ -1,3 +1,13 @@
+snurra (0.15-008) unstable; urgency=medium
+
+  * Lyrics: made from a track's vocals by Whisper (with Demucs), every
+    word timed, kept as LRC; from the browser's menu, on load, or
+    snurra --make-lyrics. Lyrics files beside a track are read too.
+  * SCREEN on the decks: a window for the dancefloor's screen, the video
+    of the deck heard most or a picture moving with it, its lyrics over.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Tue, 15 Dec 2026 19:06:17 +0100
+
 snurra (0.15-007) unstable; urgency=medium
 
   * The bass follower plays as synth, 808, finger, reese or acid; the
