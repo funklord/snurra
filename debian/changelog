@@ -1,3 +1,14 @@
+snurra (0.15-007) unstable; urgency=medium
+
+  * The bass follower plays as synth, 808, finger, reese or acid; the
+    drum follower as electro, 808, 909 or boom bap.
+  * A follower's knobs for what it plays and for how it sounds stand
+    apart, a line between them.
+  * "?" on the decks' row: the control clicked next says what it does.
+  * The touch pad is called "X-Y FX".
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Tue, 15 Dec 2026 16:25:44 +0100
+
 snurra (0.15-006) unstable; urgency=medium
 
   * Tracker modules (.xm, .s3m, .it, .mod) play on Android, through
