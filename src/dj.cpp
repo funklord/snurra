@@ -636,6 +636,18 @@ private:
 	}
 };
 
+/* A section's button asks its name and four pixels each side, not the
+ * style's twenty or so: ten names then fit one row on a phone (442
+ * pixels with the style's at 404). The row shares what is left over. */
+class section_button : public QToolButton {
+public:
+	using QToolButton::QToolButton;
+	QSize sizeHint() const override {
+		return { fontMetrics().horizontalAdvance(text()) + 8, QToolButton::sizeHint().height() };
+	}
+	QSize minimumSizeHint() const override { return { 1, QToolButton::minimumSizeHint().height() }; }
+};
+
 class snurra_dj_private {
 public:
 	snurra_dj *q = nullptr;
@@ -990,17 +1002,74 @@ public:
 		const QStringList names = all_sections();
 		qDeleteAll(bar->findChildren<QToolButton *>());
 		for (const QString &name : names) {
-			QToolButton *one = new QToolButton(bar);
+			QToolButton *one = new section_button(bar);
 			one->setText(name);
 			one->setAccessibleName(snurra_dj::tr("Show %1").arg(name));
 			one->setCheckable(true);
 			one->setMinimumWidth(1);
 			one->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
 			QObject::connect(one, &QToolButton::clicked, q, [this, name] { show_section(name); });
-			bar->layout()->addWidget(one);
 			one->show();
 		}
+		section_rows = 0;
+		section_width = -1;
+		arrange_sections();
 		if (!names.isEmpty()) show_section(names.contains(section) ? section : names.first());
+	}
+	/* The sections' buttons in as few rows as hold every name whole,
+	 * each button as wide as its name asks and a row's room shared in
+	 * that measure; the rows as even as they can be. Ten names in one
+	 * row of equal buttons, squeezed below their names, could not be
+	 * read on a folded phone (the Fold3, 2026-12-15). A button's
+	 * minimum stays 1, so the bar never holds the window wide. */
+	int section_rows = 0;
+	int section_width = -1;
+	void arrange_sections() {
+		QWidget *bar = slot_widgets.value(QStringLiteral("sections"));
+		QVBoxLayout *column = bar ? qobject_cast<QVBoxLayout *>(bar->layout()) : nullptr;
+		if (!column) return;
+		const QList<QToolButton *> buttons = bar->findChildren<QToolButton *>(Qt::FindDirectChildrenOnly);
+		if (buttons.isEmpty()) return;
+		/* Not laid out yet, the window's width stands in for it. */
+		const int width = std::max(bar->width() > 1 ? bar->width() : q->width(), 1);
+		if (width == section_width && column->count() > 0) return;
+		section_width = width;
+		const int gap = column->spacing();
+		const int n = int(buttons.size());
+		std::vector<int> asks;
+		for (QToolButton *one : buttons) asks.push_back(one->sizeHint().width());
+		/* r rows of n / r names each, the first ones a name more. */
+		auto split = [n](int rows) {
+			std::vector<int> counts(size_t(rows), n / rows);
+			for (int i = 0; i < n % rows; ++i) ++counts[size_t(i)];
+			return counts;
+		};
+		int rows = 1;
+		for (; rows < n; ++rows) {
+			bool fits = true;
+			int at = 0;
+			for (int count : split(rows)) {
+				int need = gap * (count - 1);
+				for (int i = 0; i < count; ++i) need += asks[size_t(at + i)];
+				at += count;
+				fits = fits && need <= width;
+			}
+			if (fits) break;
+		}
+		if (rows == section_rows && column->count() == rows) return;
+		section_rows = rows;
+		while (QLayoutItem *item = column->takeAt(0)) {
+			if (QLayout *row = item->layout())
+				while (QLayoutItem *inner = row->takeAt(0)) delete inner;
+			delete item;
+		}
+		int at = 0;
+		for (int count : split(rows)) {
+			QHBoxLayout *row = new QHBoxLayout;
+			row->setSpacing(gap);
+			for (int i = 0; i < count; ++i, ++at) row->addWidget(buttons[at], std::max(1, asks[size_t(at)]));
+			column->addLayout(row);
+		}
 	}
 	/* What a layout for a finger asks: what is pressed made for one, the
 	 * mixer's strips left out, and what no phone has any use for. */
@@ -2689,7 +2758,8 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 		d->seek_score(int64_t(std::llround(share * double(length))));
 	};
 	{
-		QHBoxLayout *row = new QHBoxLayout(slot("sections"));
+		/* Rows of buttons, as many as the names need (arrange_sections). */
+		QVBoxLayout *row = new QVBoxLayout(slot("sections"));
 		row->setContentsMargins(0, 0, 0, 0);
 		row->setSpacing(2);
 	}
@@ -3282,6 +3352,7 @@ void snurra_dj::resizeEvent(QResizeEvent *event) {
 	/* After this one is done with: the layout being resized is the one
 	 * that goes. */
 	if (d->by_screen) QTimer::singleShot(0, this, &snurra_dj::follow_screen);
+	QTimer::singleShot(0, this, [this] { d->arrange_sections(); });
 }
 
 QString snurra_dj::layout_name() const {

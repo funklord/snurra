@@ -3289,7 +3289,19 @@ alike.
    size. Fits 412 x 683 and 860 x 364 with every section
    (`a_phones_decks_fit_and_show_a_section_at_a_time`), and was driven on
    an API 34 emulator, which found what the test had not: the view held
-   to the upright layout's height once the phone was turned. **The jumps
+   to the upright layout's height once the phone was turned. **The
+   section buttons readable, 2026-12-15** (the holder, on the Fold3:
+   "the weird row of unreadable buttons at the bottom"): with the
+   followers there were ten, in one row of equal buttons allowed down to
+   a pixel, so each name was cut to a few letters. Each now asks its name
+   and four pixels a side (the style's padding made ten 442 wide at a
+   bar of 404), is given the row's room in that measure, and the row
+   becomes two or more, as even as they can be, only where the names do
+   not fit; on its side the bar has three parts of the foot to the
+   crossfader's two (438 of 860). The test asks every name whole at both
+   sizes; with equal buttons in one row it fails ("music" 39 of 41). At
+   320 wide the bar takes two rows, but the EQ section alone asks 376,
+   so the layout as a whole does not fit that width. **The jumps
    always there, 2026-12-12** (the holder: on a phone "the bwd ffwd
    buttons sometimes don't exist, they are important"): they were in the
    cues' section, so gone whenever another was chosen. Now beside each

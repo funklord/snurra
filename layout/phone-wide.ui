@@ -242,7 +242,7 @@
     </widget>
    </item>
    <item>
-    <layout class="QHBoxLayout" name="foot" stretch="2,2,0">
+    <layout class="QHBoxLayout" name="foot" stretch="3,2,0">
      <item>
       <widget class="QWidget" name="sections" native="true"/>
      </item>

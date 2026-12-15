@@ -5983,6 +5983,12 @@ void embed_test::a_phones_decks_fit_and_show_a_section_at_a_time() {
 			/* Turned, the section it had. */
 			QVERIFY(dj.findChild<QWidget *>(QStringLiteral("snurra-master-fx"))->isVisible());
 		}
+		/* Every section's name readable: ten in one row at 412 were
+		 * squeezed to a few letters each (the Fold3, 2026-12-15). */
+		QTest::qWait(60);
+		for (QToolButton *one : bar->findChildren<QToolButton *>())
+			QVERIFY2(one->width() >= one->sizeHint().width(),
+			         qPrintable(QStringLiteral("\"%1\" %2 wide of %3, at %4").arg(one->text()).arg(one->width()).arg(one->sizeHint().width()).arg(size.width())));
 		for (const auto &section : sections) {
 			QVERIFY2(choose(section.first), qPrintable(section.first));
 			QTest::qWait(60);
