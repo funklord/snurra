@@ -1279,6 +1279,24 @@ void embed_test::a_fingers_library_scrolls_rather_than_drags() {
 	QLabel *status = library.findChild<QLabel *>(QStringLiteral("snurra-library-status"));
 	QVERIFY(status);
 	QVERIFY2(status->text().contains(QLatin1String("double-tap to play")) && !status->text().contains(QLatin1String("drag")), qPrintable(status->text()));
+	/* A tap chooses at once, and a double tap plays, through the
+	 * scroller as without it. */
+	{
+		QTRY_VERIFY_WITH_TIMEOUT(QScroller::scroller(port)->state() == QScroller::Inactive, 5000);
+		QSignalSpy played(&library, &snurra_library::play_requested);
+		const QPoint row(port->width() / 2, port->height() / 2);
+		QVERIFY(view->indexAt(row).isValid());
+		const QString before = library.current();
+		QVERIFY(view->indexAt(row).siblingAtColumn(0) != view->currentIndex().siblingAtColumn(0));
+		QElapsedTimer tapped;
+		tapped.start();
+		QTest::mouseClick(port, Qt::LeftButton, {}, row);
+		QTRY_VERIFY_WITH_TIMEOUT(library.current() != before, 2000);
+		qInfo("a tap chose its row after %lld ms", tapped.elapsed());
+		QTest::qWait(600);
+		QTest::mouseDClick(port, Qt::LeftButton, {}, row);
+		QTRY_COMPARE_WITH_TIMEOUT(played.size(), 1, 2000);
+	}
 	/* In the deck view a double tap loads a deck, and says so. */
 	library.set_double_click_loads(true);
 	QVERIFY2(status->text().contains(QLatin1String("double-tap to load onto a deck")), qPrintable(status->text()));
