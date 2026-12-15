@@ -126,8 +126,14 @@ contains(SNURRA_IN, DJ) {
 
 # What a part needs (Kconfig's `depends on`): refused without it.
 contains(SNURRA_IN, DJ):!contains(SNURRA_IN, FX): error("snurra: CONFIG_SNURRA_DJ needs CONFIG_SNURRA_FX (Kconfig)")
-contains(SNURRA_IN, LYRICS):!contains(SNURRA_IN, DJ): error("snurra: CONFIG_SNURRA_LYRICS needs CONFIG_SNURRA_DJ (Kconfig)")
-contains(SNURRA_IN, LYRICS):!contains(SNURRA_IN, STEMS): error("snurra: CONFIG_SNURRA_LYRICS needs CONFIG_SNURRA_STEMS (Kconfig)")
+# A part added later, which a consumer's configuration does not name, is
+# out where what it needs is out, as Kconfig's `depends on` makes it --
+# not an error in a build that was fine before it came (BeerSSH: DJ and
+# STEMS off, LYRICS unnamed).
+contains(SNURRA_IN, LYRICS):!contains(SNURRA_IN, DJ)|!contains(SNURRA_IN, STEMS) {
+    SNURRA_IN -= LYRICS
+    DEFINES -= CONFIG_SNURRA_LYRICS=1
+}
 
 # The effects (sec 3f): the decks' and the master's units, their panel,
 # the drum pads' sounds.

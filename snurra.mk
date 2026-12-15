@@ -67,10 +67,11 @@ ifeq ($(filter FX,$(SNURRA_IN)),)
 $(error snurra: CONFIG_SNURRA_DJ needs CONFIG_SNURRA_FX (Kconfig))
 endif
 endif
-ifneq ($(filter LYRICS,$(SNURRA_IN)),)
+# A part added later, which a consumer's configuration does not name, is
+# out where what it needs is out, as Kconfig's `depends on` makes it.
 ifneq ($(filter-out $(SNURRA_IN),DJ STEMS),)
-$(error snurra: CONFIG_SNURRA_LYRICS needs CONFIG_SNURRA_DJ and CONFIG_SNURRA_STEMS (Kconfig))
-endif
+SNURRA_OFF      += LYRICS
+SNURRA_IN       := $(filter-out LYRICS,$(SNURRA_IN))
 endif
 SNURRA_DEFINES  += $(foreach p,$(SNURRA_IN),-DCONFIG_SNURRA_$(p)=1)
 SNURRA_LEFT_OUT := $(foreach p,$(SNURRA_OFF),$(SNURRA_PART_FILES_$(p)))
