@@ -5016,7 +5016,39 @@ controls; each tile very compact but resizeable).
   first time snurra played against 9.0: both prompts, the two tunes put
   in Download listed, loaded by double-tap onto A and B, A heard through
   AAudio. On the holder's Fold3 (Android 15) by wireless adb since
-  0.11-005; the first try, over USB, failed with no reason given. **The cue** (every tile, so a window's too): a CDJ's and
+  0.11-005; the first try, over USB, failed with no reason given.
+  **The media permissions do not reach every kind of file** (holder,
+  2026-12-15: "so many file formats that cannot be played"). Android
+  shows an app holding READ_MEDIA_AUDIO and _VIDEO only what its media
+  store types as audio or video, by the name's extension: of thirty
+  kinds put in `Music/` on the API 34 emulator, .xm, .mod, .s3m, .wv,
+  .tta, .caf, .eac3 and .vob were typed `application/octet-stream`,
+  media type 0, and so hidden. All files access (MANAGE_EXTERNAL_STORAGE)
+  is the one grant that reaches them; Android gives it only on its own
+  settings page, so snurra asks once, after the media permissions, and
+  lists the browser again when it comes back with it
+  (`app/storage_access.cpp`, `snurra_storage.java`). Asked once and
+  not at every start, as a file manager does: a no stays a no until
+  the grant is given in Android's settings. Rejected: the storage access
+  framework's folder picker, which hands back content URIs the browser,
+  the library's scan and the waveforms' readers would each need a path
+  of their own for. Google Play allows the grant to few kinds of app; a
+  store build would have to argue for it or lose those kinds. **And the
+  browser lists by name through Qt's type database**, which on Android is
+  Qt's own copy: it has no WavPack, TTA, APE, E-AC-3, VOB or tracker
+  module but MOD, and the desktop's shared-mime-info has no CAF, so
+  `snurra_playable_by_name` adds those kinds by extension (test
+  `kinds_no_type_database_knows_are_listed_where_ffmpeg_plays_them`;
+  on the desktop the database knows most of them, so the emulator is
+  the check that counts). Measured on the emulator with the grant: 27
+  of the 30 kinds listed and opened with their decoder (ALAC, AAC, AC-3,
+  E-AC-3, AIFF, AU, CAF, MKA, MP2, MP3, Vorbis, Opus, TTA, WAV, WMA,
+  WavPack, FLAC, FLV, MKV, MP4, VOB, WebM ...), logged by `snurra.source`.
+  **Tracker modules do not play on Android**: the kit's FFmpeg is built
+  without libopenmpt (the desktop's has it), so `.xm`, `.mod`, `.s3m`
+  and `.it` are not listed there, by `av_find_input_format("libopenmpt")`.
+  Open, whose: the holder's -- building libopenmpt (BSD-3, 0.8.10 has an
+  NDK build) into the APK and a module source beside FFmpeg's. **The cue** (every tile, so a window's too): a CDJ's and
   Traktor's -- paused, the cue button sets it where the track stands;
   playing, it goes back there and stops; marked on the waveform by a
   triangle from the top, kept by a handover (`cue_us`). A deck's level

@@ -58,6 +58,10 @@
 #include "snurra/peaks.h"
 #include "snurra/beats.h"
 #include "snurra/source.h"
+
+extern "C" {
+#include <libavformat/avformat.h>
+}
 #include "snurra/tile.h"
 #include "snurra/video.h"
 #include "test_bytes.h"
@@ -117,6 +121,7 @@ private slots:
 	void a_far_target_while_on_the_way_is_a_new_seek();
 	void the_library_shows_a_files_own_title_and_artist();
 	void a_large_library_lists_and_is_tagged_without_remaking_the_list();
+	void kinds_no_type_database_knows_are_listed_where_ffmpeg_plays_them();
 	void a_crate_lists_the_tunes_put_in_it();
 	void a_mixs_chapters_are_its_tracklist();
 
@@ -2286,6 +2291,21 @@ void video_test::the_library_shows_a_files_own_title_and_artist() {
  * 3000 tagged tunes list, are tagged, and the list is never remade: the
  * tune chosen stays chosen and the list stays where it was scrolled.
  */
+/* The browser lists by name. Qt's own type database, the one Android
+ * uses, knows no WavPack, TTA, APE, E-AC-3, VOB or most tracker modules,
+ * and the phone's browser left them out (2026-12-15). A module only
+ * where this FFmpeg can play one. */
+void video_test::kinds_no_type_database_knows_are_listed_where_ffmpeg_plays_them() {
+	for (const char *name : { "a.flac", "a.mp3", "a.opus", "a.wv", "a.tta", "a.ape", "a.eac3", "a.VOB", "a.caf", "a.mka" })
+		QVERIFY2(snurra_playable_by_name(QString::fromLatin1(name)), name);
+	for (const char *name : { "a.txt", "a.cue", "a.m3u", "a.pls", "a.jpg", "a.nfo", "a.log", "a" })
+		QVERIFY2(!snurra_playable_by_name(QString::fromLatin1(name)), name);
+	const bool openmpt = av_find_input_format("libopenmpt") != nullptr;
+	for (const char *name : { "a.xm", "a.s3m", "a.it", "a.mod" })
+		QCOMPARE(snurra_playable_by_name(QString::fromLatin1(name)), openmpt);
+	qInfo("this FFmpeg %s libopenmpt", openmpt ? "has" : "has no");
+}
+
 void video_test::a_large_library_lists_and_is_tagged_without_remaking_the_list() {
 	if (m_ffmpeg.isEmpty()) QSKIP("no ffmpeg");
 	QTemporaryDir dir;

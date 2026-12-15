@@ -52,6 +52,7 @@
 #include "now_playing.h"
 #ifdef Q_OS_ANDROID
 #include "back_key.h"
+#include "storage_access.h"
 #include "opened.h"
 #endif
 
@@ -432,6 +433,9 @@ int main(int argc, char *argv[]) {
 				                QtAndroidPrivate::requestPermission(QStringLiteral("android.permission.READ_EXTERNAL_STORAGE"))
 				                        .then(player, [player](QtAndroidPrivate::PermissionResult) {
 					                        player->set_browser_folder(QStringLiteral("/storage/emulated/0"));
+					                        snurra_ask_all_files(player, [player] {
+						                        player->set_browser_folder(QStringLiteral("/storage/emulated/0"));
+					                        });
 				                        });
 			                });
 		        });
