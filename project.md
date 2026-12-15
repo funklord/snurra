@@ -4128,6 +4128,27 @@ picking its place along the list. Tested in
 low and the hat high, and each unlike every other; with the choice
 ignored, the last check fails).
 
+**Funk and disco on the bass, 2026-12-16** (the holder: the bass "needs
+to have some way of making it more funky/disco too. It is great as it
+is but it can be even better with more settings"): five knobs, each 0 as
+before them -- **octaves** (each off-beat eighth the beat's root an
+octave up, the beat under it on the root: disco's bounce), **ghosts**
+(muted notes, quiet and a quarter sixteenth, on empty off sixteenths),
+**the one** (the bar's first sixteenth sure, the root, heavier),
+**early** (a beat's note a sixteenth before it, its chord already:
+funk's anticipation), **swing** (the off sixteenths up to a third of a
+sixteenth late, as the drums'). Each by draws kept with the riff, so
+memory keeps them as it keeps its notes. A **slap** instrument (the
+filter thrown open and shut in some 20 ms, a sine at the note under
+the bright saw -- without it the octave was the loudest, 110 Hz over
+55). A **style** button sets knobs and instrument together (house,
+disco, funk, hip hop, dub), each then the person's to move and kept as
+their choice. With the bass's twenty knobs, a panel's knobs scroll by a
+bar where it has less height than they ask -- a turned phone has 364
+pixels for the whole view; by the bar only, since a finger dragging
+turns a knob. (`funk_and_disco_touch_the_line`,
+`swing_sounds_the_off_sixteenths_late`, and the panel test's style.)
+
 **The knobs stand in two groups with a line between** (the holder:
 "group the knobs with lines"): what the follower plays and how it
 sounds, side by side with an upright line where both fit with their

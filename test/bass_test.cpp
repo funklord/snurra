@@ -82,6 +82,8 @@ private slots:
 	void it_hears_a_chord_and_the_kick();
 	void it_follows_the_chords_or_holds_the_key();
 	void density_is_the_notes_in_a_bar();
+	void funk_and_disco_touch_the_line();
+	void swing_sounds_the_off_sixteenths_late();
 	void push_puts_the_notes_between_the_kicks_or_on_them();
 	void memory_keeps_a_riff_and_carries_it_through_the_chords();
 	void a_phrase_of_two_bars_answers_its_first();
@@ -160,6 +162,107 @@ void bass_test::density_is_the_notes_in_a_bar() {
 	for (float density : { 0.0f, 0.2f, 0.5f, 1.0f }) {
 		asked.density = density;
 		QCOMPARE(notes_in(composer.compose(beats, -1, asked)), 1 + int(std::lround(density * 15)));
+	}
+}
+
+/*
+ * Funk and disco (the holder 2026-12-15), over A minor, D minor, E minor,
+ * A minor a beat each: octaves full, each off-beat eighth the beat's root
+ * an octave up and the beat under it the root; the one full, the first
+ * step the root and heavier, even where density gave it nothing; ghosts
+ * full, quiet short notes on empty off sixteenths; early full, no note
+ * left on beats 2 to 4 where the sixteenth before was free. All at 0, the
+ * bar as it was before them.
+ */
+void bass_test::funk_and_disco_touch_the_line() {
+	const int roots[4] = { 57, 50, 52, 57 };
+	const bool minor[4] = { true, true, true, true };
+	snurra_bass_beat beats[4];
+	bar_of(beats, roots, minor);
+	snurra_bass_params asked;
+	asked.follow = 1;
+	asked.density = 0.3f;
+	asked.motion = 0;
+	auto root_of = [&asked](int pc) { return asked.lowest + ((pc - asked.lowest % 12) % 12 + 12) % 12; };
+	for (uint32_t seed = 1; seed <= 10; ++seed) {
+		snurra_bass_composer plain(seed);
+		snurra_bass_composer touched(seed);
+		const snurra_bass_bar before = plain.compose(beats, -1, asked);
+		snurra_bass_params none = asked;
+		none.octaves = none.ghosts = none.first = none.early = none.swing = 0;
+		const snurra_bass_bar same = touched.compose(beats, -1, none);
+		for (int s = 0; s < 16; ++s) QVERIFY(same[size_t(s)].on == before[size_t(s)].on && same[size_t(s)].pitch == before[size_t(s)].pitch);
+
+		snurra_bass_params disco = asked;
+		disco.octaves = 1;
+		disco.first = 1;
+		snurra_bass_composer one(seed);
+		const snurra_bass_bar bounced = one.compose(beats, -1, disco);
+		QVERIFY(bounced[0].on && bounced[0].pitch == root_of(roots[0] % 12) && bounced[0].velocity >= 0.99f);
+		for (int s = 2; s < 16; s += 4) {
+			QVERIFY2(bounced[size_t(s)].on && bounced[size_t(s)].pitch == root_of(roots[s / 4] % 12) + 12, qPrintable(QString::number(s)));
+			if (bounced[size_t(s - 2)].on) QCOMPARE(bounced[size_t(s - 2)].pitch, root_of(roots[s / 4] % 12));
+		}
+
+		snurra_bass_params funk = asked;
+		funk.ghosts = 1;
+		funk.early = 1;
+		snurra_bass_composer two(seed);
+		const snurra_bass_bar funky = two.compose(beats, -1, funk);
+		int ghosts = 0;
+		for (int s = 0; s < 16; ++s) {
+			const snurra_bass_step &step = funky[size_t(s)];
+			if (step.ghost) {
+				++ghosts;
+				QVERIFY(s % 2 == 1 && step.velocity < 0.5f && step.steps <= 0.25f);
+			}
+			if (s % 4 == 0 && s > 0 && step.on && !step.ghost) QVERIFY2(funky[size_t(s - 1)].on, qPrintable(QStringLiteral("beat %1 left on").arg(s / 4)));
+		}
+		QVERIFY(ghosts > 0);
+	}
+}
+
+namespace {
+/* The follower's steps, opened for a test. */
+struct stepped_bass : snurra_bass_follower {
+	using snurra_bass_follower::act;
+	using snurra_bass_follower::begin_step;
+	using snurra_bass_follower::sound;
+};
+}
+
+/*
+ * Swing on the bass: a note on an off sixteenth (step 5) sounds a third
+ * of a sixteenth late at full swing -- not at its step, at 5.33 -- and at
+ * once with none; one on the beat (step 4) at once either way.
+ */
+void bass_test::swing_sounds_the_off_sixteenths_late() {
+	/* A2, full velocity, a sixteenth long, packed as the follower packs. */
+	const uint32_t word = 1u | 45u << 1 | 255u << 9 | 16u << 17;
+	auto heard = [](stepped_bass &bass) {
+		std::vector<float> out(2 * 64, 0.0f);
+		bass.sound(out.data(), 64, RATE);
+		float most = 0;
+		for (float v : out) most = std::max(most, std::abs(v));
+		return most > 1e-4f;
+	};
+	for (float swing : { 0.0f, 1.0f }) {
+		stepped_bass bass;
+		snurra_bass_params asked;
+		asked.swing = swing;
+		bass.set_params(asked);
+		bass.begin_step(4, word, RATE, 0);
+		QVERIFY2(heard(bass), "the beat's note late");
+		bass.act(4.99, RATE);
+		bass.begin_step(5, word, RATE, 0);
+		const double next = bass.act(5.1, RATE);
+		if (swing > 0) {
+			QVERIFY2(std::abs(next - (5 + 1.0 / 3)) < 1e-6, qPrintable(QString::number(next)));
+			bass.act(5 + 1.0 / 3, RATE);
+			QVERIFY2(std::abs(bass.act(5.4, RATE) - (5 + 1.0 / 3 + 1)) < 1e-6, "the swung note held for its own length");
+		} else {
+			QVERIFY2(std::abs(next - 6) < 1e-6, qPrintable(QString::number(next)));
+		}
 	}
 }
 

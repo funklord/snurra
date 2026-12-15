@@ -24,6 +24,11 @@ const about_t ABOUT[] = {
 	{ "phrase", QT_TRANSLATE_NOOP("snurra_bass_panel", "phrase"), QT_TRANSLATE_NOOP("snurra_bass_panel", "Phrase: one bar, two or four; each bar after the first answers it"), 0, 2, false },
 	{ "space", QT_TRANSLATE_NOOP("snurra_bass_panel", "space"), QT_TRANSLATE_NOOP("snurra_bass_panel", "Space: left, over the track's own bass; right, only where it is quiet, an answer"), 0, 100, false },
 	{ "length", QT_TRANSLATE_NOOP("snurra_bass_panel", "length"), QT_TRANSLATE_NOOP("snurra_bass_panel", "Length: left, short notes; right, held, tied and glided"), 0, 100, false },
+	{ "octaves", QT_TRANSLATE_NOOP("snurra_bass_panel", "octaves"), QT_TRANSLATE_NOOP("snurra_bass_panel", "Octaves: right, the off-beat eighths an octave over the beat's root -- disco's bounce"), 0, 100, false },
+	{ "ghosts", QT_TRANSLATE_NOOP("snurra_bass_panel", "ghosts"), QT_TRANSLATE_NOOP("snurra_bass_panel", "Ghosts: right, muted notes, quiet and short, between the others"), 0, 100, false },
+	{ "first", QT_TRANSLATE_NOOP("snurra_bass_panel", "the one"), QT_TRANSLATE_NOOP("snurra_bass_panel", "The one: right, the bar's first beat sure, on the root, and heavier"), 0, 100, false },
+	{ "early", QT_TRANSLATE_NOOP("snurra_bass_panel", "early"), QT_TRANSLATE_NOOP("snurra_bass_panel", "Early: right, a beat's note a sixteenth before it, with that beat's chord -- funk's anticipation"), 0, 100, false },
+	{ "swing", QT_TRANSLATE_NOOP("snurra_bass_panel", "swing"), QT_TRANSLATE_NOOP("snurra_bass_panel", "Swing: right, the off sixteenths late, up to a triplet's shuffle"), 0, 100, false },
 	{ "lowest", QT_TRANSLATE_NOOP("snurra_bass_panel", "low"), QT_TRANSLATE_NOOP("snurra_bass_panel", "How low: the lowest the root sits, E1 to A2"), 28, 45, true },
 	{ "tone", QT_TRANSLATE_NOOP("snurra_bass_panel", "tone"), QT_TRANSLATE_NOOP("snurra_bass_panel", "Tone: left, dark and round; right, bright and buzzing"), 0, 100, true },
 	{ "bite", QT_TRANSLATE_NOOP("snurra_bass_panel", "bite"), QT_TRANSLATE_NOOP("snurra_bass_panel", "Bite: how hard each note's filter opens and how much it rings"), 0, 100, true },
@@ -45,6 +50,11 @@ int knob_of(const snurra_bass_params &p, const char *name) {
 	                : n == "memory"  ? p.memory
 	                : n == "space"   ? p.space
 	                : n == "length"  ? p.length
+	                : n == "octaves" ? p.octaves
+	                : n == "ghosts"  ? p.ghosts
+	                : n == "first"   ? p.first
+	                : n == "early"   ? p.early
+	                : n == "swing"   ? p.swing
 	                : n == "tone"    ? p.tone
 	                : n == "bite"    ? p.bite
 	                : n == "glide"   ? p.glide
@@ -66,6 +76,11 @@ void set_from_knob(snurra_bass_params &p, const char *name, int value) {
 	else if (n == "memory") p.memory = v;
 	else if (n == "space") p.space = v;
 	else if (n == "length") p.length = v;
+	else if (n == "octaves") p.octaves = v;
+	else if (n == "ghosts") p.ghosts = v;
+	else if (n == "first") p.first = v;
+	else if (n == "early") p.early = v;
+	else if (n == "swing") p.swing = v;
 	else if (n == "tone") p.tone = v;
 	else if (n == "bite") p.bite = v;
 	else if (n == "glide") p.glide = v;
@@ -97,13 +112,27 @@ snurra_follower_panel::choice_spec instruments() {
 		       { "808", snurra_bass_panel::tr("808") },
 		       { "finger", snurra_bass_panel::tr("finger") },
 		       { "reese", snurra_bass_panel::tr("reese") },
-		       { "acid", snurra_bass_panel::tr("acid") } } };
+		       { "acid", snurra_bass_panel::tr("acid") },
+		       { "slap", snurra_bass_panel::tr("slap") } } };
+}
+
+/* Styles: knobs set together, each then the person's to move. Knobs in
+ * hundredths; "voice" the instrument's place in the list. */
+std::vector<snurra_follower_panel::style_spec> styles() {
+	using S = snurra_follower_panel::style_spec;
+	return {
+		S{ snurra_bass_panel::tr("house"), { { "push", -50 }, { "density", 40 }, { "motion", 30 }, { "length", 60 }, { "octaves", 0 }, { "ghosts", 0 }, { "first", 0 }, { "early", 0 }, { "swing", 0 }, { "voice", SNURRA_BASS_SYNTH } } },
+		S{ snurra_bass_panel::tr("disco"), { { "push", 0 }, { "density", 60 }, { "motion", 30 }, { "tension", 20 }, { "length", 45 }, { "octaves", 100 }, { "ghosts", 10 }, { "first", 30 }, { "early", 0 }, { "swing", 0 }, { "voice", SNURRA_BASS_FINGER } } },
+		S{ snurra_bass_panel::tr("funk"), { { "push", 30 }, { "density", 65 }, { "motion", 60 }, { "tension", 50 }, { "length", 35 }, { "octaves", 20 }, { "ghosts", 60 }, { "first", 100 }, { "early", 50 }, { "swing", 30 }, { "voice", SNURRA_BASS_SLAP } } },
+		S{ snurra_bass_panel::tr("hip hop"), { { "push", 60 }, { "density", 25 }, { "motion", 20 }, { "length", 80 }, { "octaves", 0 }, { "ghosts", 0 }, { "first", 70 }, { "early", 20 }, { "swing", 40 }, { "voice", SNURRA_BASS_808 } } },
+		S{ snurra_bass_panel::tr("dub"), { { "push", -20 }, { "density", 30 }, { "follow", 30 }, { "motion", 20 }, { "length", 90 }, { "octaves", 0 }, { "ghosts", 0 }, { "first", 0 }, { "early", 0 }, { "swing", 15 }, { "voice", SNURRA_BASS_SYNTH } } },
+	};
 }
 }
 
 snurra_bass_panel::snurra_bass_panel(std::function<snurra_bass_follower *()> follower, QWidget *parent)
         : snurra_follower_panel("bass", words(), specs(), [follower] { return follower ? static_cast<snurra_follower *>(follower()) : nullptr; }, parent,
-                                instruments()) {}
+                                instruments(), styles()) {}
 
 snurra_bass_params snurra_bass_panel::params() const {
 	snurra_bass_params p;

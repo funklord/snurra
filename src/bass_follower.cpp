@@ -204,6 +204,8 @@ void snurra_bass_composer::make_rhythm(riff_t &riff, const snurra_bass_beat beat
 		if (s >= from) riff.role[size_t(s)] = first ? root : pick_role(s, asked);
 		first = false;
 	}
+	std::uniform_real_distribution<float> die(0.0f, 1.0f);
+	for (int s = from; s < 16; ++s) riff.dice[size_t(s)] = die(m_random);
 	riff.density = asked.density;
 	riff.push = asked.push;
 	riff.space = asked.space;
@@ -287,10 +289,47 @@ snurra_bass_bar snurra_bass_composer::compose(const snurra_bass_beat beats[4], i
 		step.pitch = pitch;
 		step.velocity = 0.75f + 0.25f * METRIC[s];
 	}
+	/* Funk and disco, each by the riff's own draws, so what memory keeps
+	 * keeps them too. The one first: the bar's first sixteenth sure, the
+	 * root, heavier. */
+	const float first = std::clamp(asked.first, 0.0f, 1.0f), octaves = std::clamp(asked.octaves, 0.0f, 1.0f);
+	const float early = std::clamp(asked.early, 0.0f, 1.0f), ghosts = std::clamp(asked.ghosts, 0.0f, 1.0f);
+	if (first > 0 && (bar[0].on || riff.dice[0] < first)) {
+		bar[0].on = true;
+		bar[0].pitch = root_note(m_chords[0].root);
+		bar[0].velocity = std::min(1.0f, 0.85f + 0.15f * first);
+	}
+	/* Disco's octaves: each off-beat eighth, as far as asked, the beat's
+	 * root an octave up; the beats under them on the root. */
+	if (octaves > 0)
+		for (int s = 2; s < 16; s += 4) {
+			if (riff.dice[size_t(s)] >= octaves) continue;
+			const int base = root_note(m_chords[size_t(s / 4)].root);
+			bar[size_t(s)] = { true, base + 12, 1, 0.8f, false, false };
+			if (bar[size_t(s - 2)].on) bar[size_t(s - 2)].pitch = base;
+		}
+	/* Funk's anticipation: a beat's note a sixteenth early, its chord. */
+	if (early > 0)
+		for (int s = 4; s < 16; s += 4)
+			if (bar[size_t(s)].on && !bar[size_t(s - 1)].on && riff.dice[size_t(s - 1)] < early) {
+				bar[size_t(s - 1)] = bar[size_t(s)];
+				bar[size_t(s)].on = false;
+			}
+	/* Ghosts: muted notes on the empty off sixteenths, the last pitch. */
+	if (ghosts > 0) {
+		int last = root_note(m_chords[0].root);
+		for (int s = 0; s < 16; ++s) {
+			if (bar[size_t(s)].on) {
+				last = bar[size_t(s)].pitch;
+				continue;
+			}
+			if (s % 2 == 1 && riff.dice[size_t(s)] < 0.7f * ghosts) bar[size_t(s)] = { true, last, 0.25f, 0.3f, false, true };
+		}
+	}
 	/* How long each is held: its share of the gap to the next. */
 	const float length = std::clamp(asked.length, 0.0f, 1.0f);
 	for (int s = 0; s < 16; ++s) {
-		if (!bar[size_t(s)].on) continue;
+		if (!bar[size_t(s)].on || bar[size_t(s)].ghost) continue;
 		int next = s + 1;
 		while (next < 16 && !bar[size_t(next)].on) ++next;
 		const int gap = next - s;
@@ -337,6 +376,10 @@ instrument_t instrument_of(int voice, float tone, float bite) {
 		return { 90.0f * std::pow(2.0f, tone * 4.5f), 1 + bite * 3, 0.1f + (1 - bite) * 0.4f, 1.1f, 0 };
 	case SNURRA_BASS_ACID:
 		return { 60.0f * std::pow(2.0f, tone * 4), 1 + bite * 12, 0.08f + (1 - bite) * 0.25f, 0.18f, 0 };
+	case SNURRA_BASS_SLAP:
+		/* The thumb's pop: the filter thrown wide open and shut in some
+		 * 20 ms, a little ring, the note fading while held. */
+		return { 120.0f * std::pow(2.0f, tone * 3), 4 + bite * 16, 0.015f + (1 - bite) * 0.03f, 0.7f, 0.5f + (1 - bite) * 0.8f };
 	default:
 		return { 70.0f * std::pow(2.0f, tone * 5), 1 + bite * 6, 0.05f + (1 - bite) * 0.3f, 1.4f - bite * 1.1f, 0 };
 	}
@@ -384,6 +427,11 @@ void snurra_bass_voice::render_add(float *out, int frames, int rate, const snurr
 				m_phase2 += m_hz * apart / rate;
 				m_phase2 -= std::floor(m_phase2);
 				wave = 0.6f * (saw + float(2 * m_phase2 - 1));
+			} else if (voice == SNURRA_BASS_SLAP) {
+				/* Bright -- the string slapped against the frets -- over a
+				 * sine at the note, so the note stays the loudest, not its
+				 * octave (110 Hz over 55, the saw's alone). */
+				wave = saw * 0.45f + square * 0.15f + 0.9f * float(std::sin(TAU * m_phase));
 			} else if (voice == SNURRA_BASS_FINGER) {
 				/* A triangle with some saw: a string's few overtones. */
 				const float triangle = float(m_phase < 0.5 ? 4 * m_phase - 1 : 3 - 4 * m_phase);
@@ -396,7 +444,7 @@ void snurra_bass_voice::render_add(float *out, int frames, int rate, const snurr
 			m_low += f * m_band;
 			const float high = wave - m_low - made.damp * m_band;
 			m_band += f * high;
-			body = voice == SNURRA_BASS_FINGER ? m_low * m_pluck : m_low;
+			body = voice == SNURRA_BASS_FINGER || voice == SNURRA_BASS_SLAP ? m_low * m_pluck : m_low;
 		}
 		const float y = std::tanh((body + sub * float(std::sin(TAU * m_sub_phase))) * m_level) * level;
 		out[2 * i] += y;
@@ -455,6 +503,7 @@ void snurra_bass_follower::set_params(const snurra_bass_params &asked) {
 	m_sub.store(asked.sub, std::memory_order_relaxed);
 	m_level.store(asked.level, std::memory_order_relaxed);
 	m_instrument.store(std::clamp(asked.voice, 0, SNURRA_BASS_INSTRUMENTS - 1), std::memory_order_relaxed);
+	m_swing.store(asked.swing, std::memory_order_relaxed);
 	wake();
 }
 
@@ -499,15 +548,33 @@ std::array<uint32_t, 16> snurra_bass_follower::compose(int64_t bar, const lead_t
 }
 
 void snurra_bass_follower::begin_step(int64_t step, uint32_t word, int rate, int transpose) {
+	m_pending = 0;
 	const snurra_bass_step got = unpack(word);
 	if (!got.on) return;
+	/* Swung: an off sixteenth's note a third of a sixteenth late at the
+	 * most, as the drums' (drum_follower.cpp). */
+	const float swing = std::clamp(m_swing.load(std::memory_order_relaxed), 0.0f, 1.0f);
+	if ((step & 1) && swing > 0) {
+		m_pending = word;
+		m_pending_transpose = transpose;
+		m_due = double(step) + swing / 3.0;
+		return;
+	}
 	m_voice.note_on(got.pitch + transpose, got.velocity, got.glide, rate);
 	m_note_end = double(step) + got.steps;
 }
 
-double snurra_bass_follower::act(double at, int) {
+double snurra_bass_follower::act(double at, int rate) {
 	if (m_voice.held() && at >= m_note_end) m_voice.note_off();
-	return m_voice.held() && m_note_end > at ? m_note_end : NEVER;
+	if (m_pending && at >= m_due) {
+		const snurra_bass_step got = unpack(m_pending);
+		m_pending = 0;
+		m_voice.note_on(got.pitch + m_pending_transpose, got.velocity, got.glide, rate);
+		m_note_end = m_due + got.steps;
+	}
+	double next = m_voice.held() && m_note_end > at ? m_note_end : NEVER;
+	if (m_pending) next = std::min(next, m_due);
+	return next;
 }
 
 void snurra_bass_follower::sound(float *out, int frames, int rate) {

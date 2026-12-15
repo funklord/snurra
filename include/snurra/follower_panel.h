@@ -55,6 +55,17 @@ public:
 		QString says;
 		std::vector<std::pair<const char *, QString>> items;
 	};
+	/* A style: knobs set together from its menu (the holder 2026-12-15:
+	 * the bass "can be even better with more settings"), each value then
+	 * kept as the person's choice and theirs to move; a knob's name and
+	 * its value as the knob has it, or "voice" and the instrument's place
+	 * in the list. */
+	struct style_spec {
+		QString caption;
+		std::vector<std::pair<const char *, int>> values;
+	};
+	/* Sets `style`'s knobs and instrument, as its menu does. */
+	void use_style(const style_spec &style);
 
 	bool on() const;
 	void set_on(bool on);
@@ -75,7 +86,8 @@ protected:
 	/* `follower` is asked for at the first turn or switch, not before:
 	 * the engine is made when it is needed. */
 	snurra_follower_panel(const char *word, const words_t &words, const std::vector<knob_spec> &knobs,
-	                      std::function<snurra_follower *()> follower, QWidget *parent, const choice_spec &choice = {});
+	                      std::function<snurra_follower *()> follower, QWidget *parent, const choice_spec &choice = {},
+	                      const std::vector<style_spec> &styles = {});
 	/* The knobs as they stand, told to the follower. */
 	virtual void apply(snurra_follower *follower) = 0;
 	void resizeEvent(QResizeEvent *event) override;
@@ -95,6 +107,8 @@ private:
 	QToolButton *m_one = nullptr;
 	QList<knob_t> m_knobs;
 	QBoxLayout *m_groups = nullptr;
+	QWidget *m_body = nullptr;
+	class QScrollArea *m_scroll = nullptr;
 	QWidget *m_plays = nullptr, *m_sounds = nullptr;
 	QFrame *m_rule = nullptr;
 	QGridLayout *m_plays_grid = nullptr, *m_sounds_grid = nullptr;

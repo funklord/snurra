@@ -5,7 +5,10 @@
 #include <QHBoxLayout>
 #include <QLoggingCategory>
 #include <QLabel>
+#include <QMenu>
 #include <QSettings>
+#include <QStyle>
+#include <QScrollArea>
 #include <QToolButton>
 #include <QVBoxLayout>
 
@@ -23,7 +26,8 @@ QSettings settings() { return QSettings(QStringLiteral("snurra"), QStringLiteral
 }
 
 snurra_follower_panel::snurra_follower_panel(const char *word, const words_t &words, const std::vector<knob_spec> &knobs,
-                                             std::function<snurra_follower *()> follower, QWidget *parent, const choice_spec &choice)
+                                             std::function<snurra_follower *()> follower, QWidget *parent, const choice_spec &choice,
+                                             const std::vector<style_spec> &styles)
         : QWidget(parent), m_word(QString::fromLatin1(word)), m_follower(std::move(follower)) {
 	setObjectName(QStringLiteral("snurra-%1-panel").arg(m_word));
 	QVBoxLayout *column = new QVBoxLayout(this);
@@ -84,6 +88,21 @@ snurra_follower_panel::snurra_follower_panel(const char *word, const words_t &wo
 		});
 		top->addWidget(m_choice);
 	}
+	if (!styles.empty()) {
+		QToolButton *style = new QToolButton(this);
+		style->setObjectName(QStringLiteral("snurra-%1-style").arg(m_word));
+		style->setText(tr("style"));
+		style->setAccessibleName(tr("Style"));
+		style->setToolTip(tr("Knobs set together for a style, each then yours to move"));
+		style->setPopupMode(QToolButton::InstantPopup);
+		QMenu *menu = new QMenu(style);
+		for (const style_spec &one : styles) {
+			QAction *action = menu->addAction(one.caption);
+			connect(action, &QAction::triggered, this, [this, one] { use_style(one); });
+		}
+		style->setMenu(menu);
+		top->addWidget(style);
+	}
 	top->addStretch(1);
 	for (const knob_spec &about : knobs) {
 		/* A cell: the knob and its word above it. */
@@ -120,13 +139,24 @@ snurra_follower_panel::snurra_follower_panel(const char *word, const words_t &wo
 			changed();
 		});
 	}
-	m_groups = new QBoxLayout(QBoxLayout::LeftToRight);
+	/* The groups in a pane that scrolls where the panel has less height
+	 * than they ask: a phone turned on its side has 364 pixels for the
+	 * whole view, and the bass's twenty knobs take two rows there. By its
+	 * bar only -- a finger dragging turns a knob. */
+	m_body = new QWidget;
+	m_groups = new QBoxLayout(QBoxLayout::LeftToRight, m_body);
+	m_groups->setContentsMargins(0, 0, 0, 0);
 	m_groups->addWidget(m_plays, 0, Qt::AlignTop | Qt::AlignLeft);
 	m_groups->addWidget(m_rule);
 	m_groups->addWidget(m_sounds, 0, Qt::AlignTop | Qt::AlignLeft);
 	m_groups->addStretch(1);
-	column->addLayout(m_groups);
-	column->addStretch(1);
+	m_scroll = new QScrollArea(this);
+	m_scroll->setObjectName(QStringLiteral("snurra-%1-knobs").arg(m_word));
+	m_scroll->setFrameShape(QFrame::NoFrame);
+	m_scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+	m_scroll->setWidgetResizable(true);
+	m_scroll->setWidget(m_body);
+	column->addWidget(m_scroll, 1);
 	/* Its own width is the knobs' to fill, as many to a row as fit. */
 	column->setSizeConstraint(QLayout::SetNoConstraint);
 	reflow(INT_MAX);
@@ -162,7 +192,8 @@ void snurra_follower_panel::reflow(int wide) {
 	const int cell = widest().width() + m_plays_grid->horizontalSpacing();
 	const int line = int(m_line_cells.size()), sound = int(m_sound_cells.size());
 	const int rule = m_rule->sizeHint().width() + 2 * m_groups->spacing();
-	const int room = wide - contentsMargins().left() - contentsMargins().right();
+	/* Less a scroll bar's width, which may come. */
+	const int room = wide - contentsMargins().left() - contentsMargins().right() - style()->pixelMetric(QStyle::PM_ScrollBarExtent);
 	const bool side = room >= (line + sound) * cell + rule;
 	const int across = std::max(1, room / std::max(1, cell));
 	const int plays = side ? line : std::clamp(across, 1, line);
@@ -191,8 +222,10 @@ QSize snurra_follower_panel::minimumSizeHint() const {
 	const int rule = m_rule->sizeHint().height() + 2 * m_groups->spacing();
 	const QMargins margins = contentsMargins();
 	const int top = layout()->itemAt(0)->sizeHint().height() + layout()->spacing();
-	const int high = m_side ? std::max(plays, sounds) : plays + rule + sounds;
-	return { cell.width() + margins.left() + margins.right(), top + high + margins.top() + margins.bottom() };
+	/* A row of knobs at least, the rest reached by scrolling. */
+	const int high = std::min(m_side ? std::max(plays, sounds) : plays + rule + sounds, step);
+	return { cell.width() + margins.left() + margins.right() + style()->pixelMetric(QStyle::PM_ScrollBarExtent),
+		     top + high + margins.top() + margins.bottom() };
 }
 
 QSize snurra_follower_panel::sizeHint() const {
@@ -219,6 +252,18 @@ void snurra_follower_panel::changed() {
 	/* Not on yet: told when it is. */
 	if (!m_on->isChecked() || !m_follower) return;
 	if (snurra_follower *follower = m_follower()) apply(follower);
+}
+
+void snurra_follower_panel::use_style(const style_spec &style) {
+	qCDebug(follower_panel_log, "%s: style %s", qPrintable(m_word), qPrintable(style.caption));
+	for (const auto &[name, value] : style.values) {
+		if (m_choice && m_choice_name == name) {
+			m_choice->setCurrentIndex(std::clamp(value, 0, m_choice->count() - 1));
+			continue;
+		}
+		for (const knob_t &one : m_knobs)
+			if (qstrcmp(one.name, name) == 0) one.knob->setValue(std::clamp(value, one.least, one.most));
+	}
 }
 
 int snurra_follower_panel::choice() const { return m_choice ? std::max(0, m_choice->currentIndex()) : 0; }

@@ -10611,6 +10611,22 @@ void embed_test::the_bass_followers_panel_and_controller_set_it() {
 			said->close();
 		}
 		QCOMPARE(voice->property("snurra_control").toString(), QStringLiteral("bass_voice"));
+		/* A style: its knobs and instrument set, each kept as a choice --
+		 * and put back after, for what this test reads on. */
+		QHash<QDial *, int> was;
+		for (QDial *one : panel->findChildren<QDial *>()) was.insert(one, one->value());
+		QToolButton *style = panel->findChild<QToolButton *>(QStringLiteral("snurra-bass-style"));
+		QVERIFY(style && style->menu());
+		QAction *disco = nullptr;
+		for (QAction *one : style->menu()->actions())
+			if (one->text() == QLatin1String("disco")) disco = one;
+		QVERIFY(disco);
+		disco->trigger();
+		QCOMPARE(panel->findChild<QDial *>(QStringLiteral("snurra-bass-octaves"))->value(), 100);
+		QCOMPARE(voice->currentIndex(), int(SNURRA_BASS_FINGER));
+		QCOMPARE(QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("bass/octaves")).toInt(), 100);
+		QCOMPARE(panel->params().octaves, 1.0f);
+		for (auto it = was.begin(); it != was.end(); ++it) it.key()->setValue(it.value());
 		voice->setCurrentIndex(SNURRA_BASS_808);
 		on->click();
 		QTRY_COMPARE(bass->params().voice, int(SNURRA_BASS_808));

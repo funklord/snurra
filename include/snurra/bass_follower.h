@@ -120,6 +120,22 @@ struct snurra_bass_params {
 	/* The instrument, one of snurra_bass_instrument; tone and bite mean
 	 * what each makes of them. */
 	int voice = 0;
+	/* Funk and disco (the holder 2026-12-15: "the bass follower needs to
+	 * have some way of making it more funky/disco"), each 0 none, as
+	 * before them, to 1:
+	 *  octaves  the off-beat eighths an octave over the beat's root, the
+	 *           beats on it: disco's bounce;
+	 *  ghosts   muted notes, quiet and short, between the others;
+	 *  first    the one: the bar's first sixteenth sure, the root, and
+	 *           heavier;
+	 *  early    a beat's note a sixteenth before it, held over, the
+	 *           beat's chord already: funk's anticipation;
+	 *  swing    the off sixteenths late, as the drums' swing. */
+	float octaves = 0;
+	float ghosts = 0;
+	float first = 0;
+	float early = 0;
+	float swing = 0;
 };
 
 /* The bass's instruments (the holder 2026-12-15: "what is lacking is a
@@ -130,6 +146,7 @@ enum snurra_bass_instrument {
 	SNURRA_BASS_FINGER,   /* plucked: dark, its brightness and level dying while held */
 	SNURRA_BASS_REESE,    /* two saws a little apart, beating */
 	SNURRA_BASS_ACID,     /* a resonant filter swept by each note */
+	SNURRA_BASS_SLAP,     /* bright and snapping: the thumb's pop, quick to fade */
 	SNURRA_BASS_INSTRUMENTS
 };
 
@@ -140,6 +157,7 @@ struct snurra_bass_step {
 	float steps = 1;         /* how long held, in sixteenths */
 	float velocity = 1;
 	bool glide = false;      /* slid into from the note before */
+	bool ghost = false;      /* muted: quiet and short, its length its own */
 };
 using snurra_bass_bar = std::array<snurra_bass_step, 16>;
 
@@ -162,6 +180,9 @@ private:
 	struct riff_t {
 		std::array<bool, 16> on{};
 		std::array<role_t, 16> role{};
+		/* Each step's draw for the funk and disco touches, kept with the
+		 * riff, so memory keeps them as it keeps its notes. */
+		std::array<float, 16> dice{};
 		float density = -1, push = 0, space = 0;
 		bool made = false;
 	};
@@ -242,6 +263,11 @@ private:
 	/* The callback's own. */
 	snurra_bass_voice m_voice;
 	double m_note_end = 0;
+	/* A note on an off sixteenth, swung: sounded at m_due. */
+	uint32_t m_pending = 0;
+	double m_due = 0;
+	int m_pending_transpose = 0;
+	std::atomic<float> m_swing{ 0 };
 };
 
 #endif
