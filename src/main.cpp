@@ -47,6 +47,11 @@
 #include "qtkit/qtkit_theme.h"
 #include "snurra/tile.h"
 #include "snurra/wire.h"
+#ifdef CONFIG_SNURRA_LYRICS
+#include <QEventLoop>
+#include "snurra/lyrics.h"
+#include "snurra/lyrics_maker.h"
+#endif
 
 #include "estate.h"   /* the player's, app/: the estate's music through fuzznet's node */
 #include "now_playing.h"
@@ -310,6 +315,8 @@ int main(int argc, char *argv[]) {
 	const QCommandLineOption import_mapping(QStringLiteral("import-mapping"),
 	                                        QStringLiteral("Bind a controller as a Mixxx mapping (.midi.xml) does, its plain bindings only."),
 	                                        QStringLiteral("file"));
+	const QCommandLineOption make_lyrics(QStringLiteral("make-lyrics"),
+	                                     QStringLiteral("Make the lyrics of the files given, with Demucs and Whisper, for the decks' screen; then end."));
 	const QCommandLineOption follow(QStringLiteral("follow"),
 	                                QStringLiteral("Show the player a deck view plays, following it (its \"In a window too\")."),
 	                                QStringLiteral("socket"));
@@ -333,6 +340,9 @@ int main(int argc, char *argv[]) {
 	                         QStringLiteral("mplayer's: taken, nothing to do here."));
 	quiet.setFlags(QCommandLineOption::HiddenFromHelp);
 	parser.addOptions({ no_sound, no_video, end_at, on_top, geometry, quiet });
+#ifdef CONFIG_SNURRA_LYRICS
+	parser.addOption(make_lyrics);
+#endif
 	parser.addOptions({ follow, adopt, token, index, at, paused, output, layout, version, start_at, full_screen, subtitles, volume, speed,
 	                    playlist, loop, shuffle, audio_file, chapters_file, dj, decks, listen, player_name, import_mapping });
 	parser.process(app);
@@ -365,6 +375,47 @@ int main(int argc, char *argv[]) {
 		for (const QString &line : skipped) std::printf("  not taken: %s\n", qPrintable(line));
 		return 0;
 	}
+#ifdef CONFIG_SNURRA_LYRICS
+	/* Lyrics made for a crate before the night, one file after another,
+	 * said as they go; those with lyrics already left as they are. */
+	if (parser.isSet(make_lyrics)) {
+		int made = 0, failed = 0;
+		for (const QString &path : parser.positionalArguments()) {
+			if (!snurra_lyrics_file(path).isEmpty()) {
+				std::printf("snurra: %s has lyrics already: %s\n", qPrintable(path), qPrintable(snurra_lyrics_file(path)));
+				continue;
+			}
+			snurra_lyrics_maker maker;
+			QEventLoop wait;
+			QString said;
+			QObject::connect(&maker, &snurra_lyrics_maker::finished, &wait, [&](const QString &kept) {
+				said = kept;
+				wait.exit(0);
+			});
+			QObject::connect(&maker, &snurra_lyrics_maker::failed, &wait, [&](const QString &why) {
+				said = why;
+				wait.exit(1);
+			});
+			if (!maker.start(path)) {
+				std::fprintf(stderr, "snurra: %s: %s\n", qPrintable(path), qPrintable(maker.error()));
+				++failed;
+				continue;
+			}
+			std::printf("snurra: making the lyrics of %s\n", qPrintable(path));
+			std::fflush(stdout);
+			if (wait.exec() == 0) {
+				std::printf("snurra: %d lines, kept in %s\n", int(snurra_read_lyrics(said).lines.size()), qPrintable(said));
+				++made;
+			} else {
+				std::fprintf(stderr, "snurra: %s: %s\n", qPrintable(path), qPrintable(said));
+				++failed;
+			}
+			std::fflush(stdout);
+		}
+		std::printf("snurra: lyrics made for %d, not for %d\n", made, failed);
+		return failed ? 1 : 0;
+	}
+#endif
 	if (parser.isSet(layout)) qputenv("SNURRA_LAYOUT", parser.value(layout).toLocal8Bit());
 	/* As $SNURRA_OUTPUT, which the engine reads -- and which an app on
 	 * Android cannot be given, its arguments being all it has. A process

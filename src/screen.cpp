@@ -1,0 +1,522 @@
+#include "snurra/screen.h"
+
+#include <QContextMenuEvent>
+#include <QFileInfo>
+#include <QGuiApplication>
+#include <QKeyEvent>
+#include <QLoggingCategory>
+#include <QMenu>
+#include <QMessageBox>
+#include <QPainter>
+#include <QPainterPath>
+#include <QProgressDialog>
+#include <QScreen>
+#include <QSettings>
+#include <QTimer>
+#include <QWindow>
+
+#include <algorithm>
+#include <cmath>
+
+#include "snurra/clock.h"
+#include "snurra/deck.h"
+#include "snurra/lyrics_maker.h"
+#include "snurra/separate.h"
+#include "snurra/tile.h"
+
+Q_LOGGING_CATEGORY(screen_log, "snurra.screen")
+
+namespace {
+QSettings settings() { return QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")); }
+
+const char *const BEHIND_WORDS[] = { "", "video-black", "moving", "black" };
+constexpr int BANDS = 48;
+constexpr int HEARD = 2048;
+
+/* An FFT in place, radix 2; `n` a power of two. */
+void fft(std::vector<std::complex<float>> &a) {
+	const size_t n = a.size();
+	for (size_t i = 1, j = 0; i < n; ++i) {
+		size_t bit = n >> 1;
+		for (; j & bit; bit >>= 1) j ^= bit;
+		j ^= bit;
+		if (i < j) std::swap(a[i], a[j]);
+	}
+	for (size_t len = 2; len <= n; len <<= 1) {
+		const double turn = -2 * M_PI / double(len);
+		const std::complex<float> step(float(std::cos(turn)), float(std::sin(turn)));
+		for (size_t i = 0; i < n; i += len) {
+			std::complex<float> w(1, 0);
+			for (size_t k = 0; k < len / 2; ++k) {
+				const std::complex<float> u = a[i + k], v = a[i + k + len / 2] * w;
+				a[i + k] = u + v;
+				a[i + k + len / 2] = u - v;
+				w *= step;
+			}
+		}
+	}
+}
+
+/* Words drawn with a dark edge, so they read over any picture. */
+void outlined(QPainter &painter, const QPointF &at, const QFont &font, const QString &text, const QColor &fill) {
+	QPainterPath path;
+	path.addText(at, font, text);
+	painter.setPen(QPen(QColor(0, 0, 0, fill.alpha()), std::max(2.0, font.pixelSize() / 9.0), Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+	painter.setBrush(Qt::NoBrush);
+	painter.drawPath(path);
+	painter.setPen(Qt::NoPen);
+	painter.setBrush(fill);
+	painter.drawPath(path);
+}
+}
+
+snurra_screen::snurra_screen(std::function<QList<snurra_tile *>()> tiles, QWidget *parent)
+        : QWidget(parent, Qt::Window), m_tiles(std::move(tiles)) {
+	setObjectName(QStringLiteral("snurra-screen"));
+	setWindowTitle(tr("snurra -- the screen"));
+	setAccessibleName(tr("The screen for the dancefloor"));
+	setToolTip(tr("Put it on the screen the dancefloor sees, then double-click it: full screen. A right-click chooses what is shown"));
+	setAttribute(Qt::WA_OpaquePaintEvent);
+	setMinimumSize(160, 90);
+	resize(640, 360);
+	const QString behind = settings().value(QStringLiteral("screen/behind")).toString();
+	for (int i = 1; i < 4; ++i)
+		if (behind == QLatin1String(BEHIND_WORDS[i])) m_behind = behind_t(i);
+	m_words = settings().value(QStringLiteral("screen/words")).toString() != QLatin1String("off");
+	m_bands.assign(BANDS, 0.0f);
+	m_fft.resize(HEARD);
+	m_heard.resize(HEARD);
+	m_timer = new QTimer(this);
+	m_timer->setInterval(33);
+	connect(m_timer, &QTimer::timeout, this, [this] {
+		look();
+		update();
+	});
+}
+
+snurra_screen::~snurra_screen() {
+	watch(false);
+}
+
+void snurra_screen::set_behind(behind_t behind) {
+	m_behind = behind;
+	/* The first is the default, and kept as nothing. */
+	QSettings kept = settings();
+	if (behind == video_else_moving) kept.remove(QStringLiteral("screen/behind"));
+	else kept.setValue(QStringLiteral("screen/behind"), QLatin1String(BEHIND_WORDS[behind]));
+	update();
+}
+
+void snurra_screen::set_words_shown(bool shown) {
+	m_words = shown;
+	QSettings kept = settings();
+	if (shown) kept.remove(QStringLiteral("screen/words"));
+	else kept.setValue(QStringLiteral("screen/words"), QStringLiteral("off"));
+	update();
+}
+
+/* The decks' sound kept for the moving picture while it is shown, and
+ * let go when it is not. */
+void snurra_screen::watch(bool on) {
+	for (const QPointer<snurra_tile> &tile : m_watched)
+		if (tile) tile->deck()->set_watched(false);
+	m_watched.clear();
+	if (!on || !m_tiles) return;
+	for (snurra_tile *tile : m_tiles()) {
+		if (!tile) continue;
+		tile->deck()->set_watched(true);
+		m_watched << tile;
+	}
+}
+
+void snurra_screen::showEvent(QShowEvent *event) {
+	QWidget::showEvent(event);
+	qCDebug(screen_log, "shown");
+	watch(true);
+	m_timer->start();
+	look();
+	emit shown(true);
+}
+
+void snurra_screen::hideEvent(QHideEvent *event) {
+	QWidget::hideEvent(event);
+	qCDebug(screen_log, "hidden");
+	m_timer->stop();
+	watch(false);
+	emit shown(false);
+}
+
+void snurra_screen::look() {
+	/* The deck heard most, and where in its track it is: a deck playing
+	 * a whole player, the track it sounds now. */
+	snurra_tile *found = nullptr;
+	QString source;
+	int64_t at_us = -1;
+	float loudest = 0;
+	const QList<snurra_tile *> tiles = m_tiles ? m_tiles() : QList<snurra_tile *>();
+	for (snurra_tile *tile : tiles) {
+		if (!tile || !tile->playing() || tile->deck()->heard_gain() <= loudest) continue;
+		snurra_deck *sound = tile->deck();
+		snurra_tile_state played = tile->state();
+		double frame = double(sound->position_at(snurra_clock_us()));
+		if (!played.player.empty()) {
+			const int track = tile->player_sounding();
+			double track_frame = 0, tempo = 1;
+			if (track < 0 || !tile->player_track_at(track, int64_t(frame), track_frame, tempo)) continue;
+			played = tile->player_track(track);
+			frame = track_frame;
+		}
+		loudest = sound->heard_gain();
+		found = tile;
+		source = played.sound_source();
+		at_us = int64_t(frame * 1e6 / std::max(1, sound->rate()));
+	}
+	/* A deck newly loaded while shown: its sound kept too. */
+	for (snurra_tile *tile : tiles)
+		if (tile && isVisible() && !m_watched.contains(tile)) {
+			tile->deck()->set_watched(true);
+			m_watched << tile;
+		}
+	if (source != m_source) {
+		qCInfo(screen_log, "following %s", source.isEmpty() ? "nothing" : qPrintable(source));
+		load_lyrics(source);
+	}
+	m_tile = found;
+	m_at_us = at_us;
+	m_line = m_next = -1;
+	m_lit = 0;
+	if (!m_lyrics.empty() && at_us >= 0) {
+		m_line = m_lyrics.line_at(at_us);
+		m_next = m_lyrics.line_after(at_us);
+		if (m_line >= 0) {
+			const snurra_lyric_line &line = m_lyrics.lines[size_t(m_line)];
+			for (const snurra_lyric_word &word : line.words)
+				if (word.start_us <= at_us) ++m_lit;
+		}
+	}
+	const bool video = m_tile && m_tile->has_video() && (m_behind == video_else_moving || m_behind == video_else_black);
+	m_picture = video ? m_tile->picture_now() : QImage();
+	if (m_behind == moving || (m_picture.isNull() && m_behind == video_else_moving)) hear_sound();
+}
+
+void snurra_screen::load_lyrics(const QString &source) {
+	m_source = source;
+	m_lyrics = {};
+	if (source.isEmpty()) return;
+	const QString file = snurra_lyrics_file(source);
+	if (file.isEmpty()) {
+		qCDebug(screen_log, "no lyrics for %s", qPrintable(source));
+		return;
+	}
+	m_lyrics = snurra_read_lyrics(file);
+	qCInfo(screen_log, "%zu lines of lyrics from %s", m_lyrics.lines.size(), qPrintable(file));
+}
+
+QString snurra_screen::line_shown() const {
+	return m_line >= 0 && m_words ? m_lyrics.lines[size_t(m_line)].text : QString();
+}
+
+/* The heard deck's last frames as bands, low to high by octaves' parts,
+ * each rising at once and falling slowly; the lowest's jump a push. */
+void snurra_screen::hear_sound() {
+	const qint64 now = snurra_clock_us() / 1000;
+	const float seconds = m_last_ms < 0 ? 0.033f : std::clamp(float(now - m_last_ms) / 1000.0f, 0.0f, 0.2f);
+	m_last_ms = now;
+	m_turn += seconds * (0.05 + 0.25 * m_low);
+	std::vector<float> fresh(BANDS, 0.0f);
+	if (m_tile) {
+		m_tile->deck()->scope(m_heard.data(), HEARD);
+		for (int i = 0; i < HEARD; ++i) {
+			const float window = 0.5f - 0.5f * float(std::cos(2 * M_PI * i / (HEARD - 1)));
+			m_fft[size_t(i)] = { m_heard[size_t(i)] * window, 0 };
+		}
+		fft(m_fft);
+		const double rate = std::max(1, m_tile->deck()->rate());
+		for (int b = 0; b < BANDS; ++b) {
+			const double from = 40 * std::pow(400.0, double(b) / BANDS), to = 40 * std::pow(400.0, double(b + 1) / BANDS);
+			const int first = std::clamp(int(from * HEARD / rate), 1, HEARD / 2 - 1);
+			const int last = std::clamp(int(to * HEARD / rate), first, HEARD / 2 - 1);
+			float most = 0;
+			for (int k = first; k <= last; ++k) most = std::max(most, std::abs(m_fft[size_t(k)]));
+			const float db = 20 * std::log10(std::max(most / (HEARD / 4.0f), 1e-6f));
+			fresh[size_t(b)] = std::clamp((db + 60) / 60, 0.0f, 1.0f);
+		}
+	}
+	const float fall = std::exp(-seconds * 3);
+	for (int b = 0; b < BANDS; ++b) m_bands[size_t(b)] = std::max(fresh[size_t(b)], m_bands[size_t(b)] * fall);
+	const float low = (fresh[0] + fresh[1] + fresh[2] + fresh[3]) / 4;
+	if (low > m_low + 0.08f) m_push = 1;
+	m_push *= std::exp(-seconds * 5);
+	m_low = low;
+}
+
+void snurra_screen::paint_moving(QPainter &painter) {
+	const QRectF all = rect();
+	const QPointF middle = all.center();
+	const double size = std::min(all.width(), all.height());
+	const double t = snurra_clock_us() / 1e6;
+	/* A glow from the middle, its colour turning, brighter on a beat. */
+	const QColor deep = QColor::fromHsvF(std::fmod(t * 0.01, 1.0), 0.9, 0.18 + 0.25 * m_push);
+	QRadialGradient glow(middle, size * (0.6 + 0.15 * m_push));
+	glow.setColorAt(0, deep.lighter(160));
+	glow.setColorAt(1, Qt::black);
+	painter.fillRect(all, glow);
+	/* The bands as rays round a ring, mirrored, turning slowly. */
+	const double ring = size * (0.16 + 0.04 * m_push);
+	painter.setPen(Qt::NoPen);
+	for (int side = 0; side < 2; ++side)
+		for (int b = 0; b < BANDS; ++b) {
+			const double level = m_bands[size_t(b)];
+			const double angle = m_turn * 2 * M_PI + (side ? -1 : 1) * M_PI * (b + 0.5) / BANDS;
+			const double length = ring * 0.15 + size * 0.32 * level;
+			const QColor colour = QColor::fromHsvF(std::fmod(t * 0.01 + double(b) / BANDS * 0.5, 1.0), 0.75, 0.55 + 0.45 * level);
+			painter.save();
+			painter.translate(middle);
+			painter.rotate(angle * 180 / M_PI);
+			painter.setBrush(colour);
+			const double wide = std::max(2.0, 2 * M_PI * ring / (2 * BANDS) * 0.6);
+			painter.drawRoundedRect(QRectF(ring, -wide / 2, length, wide), wide / 2, wide / 2);
+			painter.restore();
+		}
+}
+
+void snurra_screen::paint_words(QPainter &painter, bool over_video) {
+	if (!m_words || m_line < 0) return;
+	const snurra_lyric_line &line = m_lyrics.lines[size_t(m_line)];
+	const double high = height(), wide = width() * 0.9;
+	/* As large as fits two rows across nine tenths of the width. */
+	QFont font = this->font();
+	font.setBold(true);
+	int pixels = int(high / 9);
+	QStringList words;
+	if (line.words.empty()) words = line.text.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+	else
+		for (const snurra_lyric_word &word : line.words) words << word.text;
+	auto rows_at = [&](int size) {
+		font.setPixelSize(size);
+		const QFontMetricsF metrics(font);
+		std::vector<std::pair<int, int>> rows;   /* first word, count */
+		double used = 0;
+		for (int i = 0; i < words.size(); ++i) {
+			const double one = metrics.horizontalAdvance(words[i] + QLatin1Char(' '));
+			if (rows.empty() || used + one > wide) {
+				rows.push_back({ i, 0 });
+				used = 0;
+			}
+			++rows.back().second;
+			used += one;
+		}
+		return rows;
+	};
+	std::vector<std::pair<int, int>> rows = rows_at(pixels);
+	while (rows.size() > 2 && pixels > high / 24) rows = rows_at(pixels = pixels * 9 / 10);
+	const QFontMetricsF metrics(font);
+	const double row_high = metrics.height();
+	/* Over a film, low, where subtitles are; else in the middle. */
+	double y = over_video ? high * 0.92 - row_high * double(rows.size()) : high / 2 - row_high * double(rows.size()) / 2;
+	const QColor lit(255, 214, 64), unlit(255, 255, 255);
+	for (const auto &[first, count] : rows) {
+		double across = 0;
+		for (int i = first; i < first + count; ++i) across += metrics.horizontalAdvance(words[i] + (i + 1 < first + count ? QStringLiteral(" ") : QString()));
+		double x = (width() - across) / 2;
+		for (int i = first; i < first + count; ++i) {
+			const bool sung = !line.words.empty() && i < m_lit;
+			outlined(painter, QPointF(x, y + metrics.ascent()), font, words[i], sung ? lit : unlit);
+			x += metrics.horizontalAdvance(words[i] + QLatin1Char(' '));
+		}
+		y += row_high;
+	}
+	/* The next line, smaller and dimmer, under it. */
+	if (m_next >= 0 && m_next != m_line) {
+		QFont small = font;
+		small.setPixelSize(std::max(8, font.pixelSize() / 2));
+		const QFontMetricsF little(small);
+		const QString next = m_lyrics.lines[size_t(m_next)].text;
+		const QString shown = little.elidedText(next, Qt::ElideRight, wide);
+		outlined(painter, QPointF((width() - little.horizontalAdvance(shown)) / 2, y + row_high * 0.25 + little.ascent()), small, shown,
+		         QColor(255, 255, 255, 150));
+	}
+}
+
+void snurra_screen::paintEvent(QPaintEvent *) {
+	QPainter painter(this);
+	painter.setRenderHint(QPainter::Antialiasing);
+	painter.fillRect(rect(), Qt::black);
+	const bool video = !m_picture.isNull();
+	if (video) {
+		/* The whole picture, as large as fits, black about it. */
+		QSizeF size = m_picture.size();
+		size.scale(this->size(), Qt::KeepAspectRatio);
+		const QRectF place(QPointF((width() - size.width()) / 2, (height() - size.height()) / 2), size);
+		painter.setRenderHint(QPainter::SmoothPixmapTransform);
+		painter.drawImage(place, m_picture);
+	} else if (m_behind == moving || m_behind == video_else_moving) {
+		paint_moving(painter);
+	}
+	paint_words(painter, video);
+}
+
+void snurra_screen::mouseDoubleClickEvent(QMouseEvent *) {
+	if (isFullScreen()) showNormal();
+	else showFullScreen();
+	qCDebug(screen_log, "%s", isFullScreen() ? "full screen" : "in a window");
+}
+
+void snurra_screen::keyPressEvent(QKeyEvent *event) {
+	if (event->key() == Qt::Key_Escape && isFullScreen()) showNormal();
+	else if (event->key() == Qt::Key_F) mouseDoubleClickEvent(nullptr);
+	else QWidget::keyPressEvent(event);
+}
+
+void snurra_screen::full_screen_on(int screen) {
+	const QList<QScreen *> all = QGuiApplication::screens();
+	if (screen < 0 || screen >= all.size()) return;
+	qCInfo(screen_log, "full screen on %s", qPrintable(all[screen]->name()));
+	if (isFullScreen()) showNormal();
+	if (windowHandle()) windowHandle()->setScreen(all[screen]);
+	setGeometry(all[screen]->geometry());
+	showFullScreen();
+}
+
+void snurra_screen::contextMenuEvent(QContextMenuEvent *event) {
+	QMenu menu(this);
+	const QString texts[] = { tr("The video, else a picture moving with the music"), tr("The video, else black"),
+		                      tr("Always a picture moving with the music"), tr("Always black") };
+	QMenu *behind = menu.addMenu(tr("Behind the words"));
+	for (int i = 0; i < 4; ++i) {
+		QAction *one = behind->addAction(texts[i]);
+		one->setCheckable(true);
+		one->setChecked(m_behind == behind_t(i));
+		connect(one, &QAction::triggered, this, [this, i] { set_behind(behind_t(i)); });
+	}
+	QAction *words = menu.addAction(tr("The words sung"));
+	words->setCheckable(true);
+	words->setChecked(m_words);
+	connect(words, &QAction::toggled, this, [this](bool on) { set_words_shown(on); });
+	menu.addSeparator();
+	QAction *full = menu.addAction(isFullScreen() ? tr("Back into a window") : tr("Full screen"));
+	connect(full, &QAction::triggered, this, [this] { mouseDoubleClickEvent(nullptr); });
+	const QList<QScreen *> screens = QGuiApplication::screens();
+	if (screens.size() > 1) {
+		QMenu *on = menu.addMenu(tr("Full screen on"));
+		for (int i = 0; i < screens.size(); ++i) {
+			const QRect place = screens[i]->geometry();
+			QAction *one = on->addAction(tr("%1, %2 x %3").arg(screens[i]->name()).arg(place.width()).arg(place.height()));
+			connect(one, &QAction::triggered, this, [this, i] { full_screen_on(i); });
+		}
+	}
+	menu.addSeparator();
+	if (!m_source.isEmpty() && QFileInfo(m_source).isFile()) {
+		const bool can = !snurra_lyrics_maker::program().isEmpty();
+		QAction *make = menu.addAction(can ? tr("Make the lyrics of %1").arg(QFileInfo(m_source).fileName())
+		                                   : tr("Make the lyrics (needs Whisper)"));
+		make->setEnabled(can && !m_queue.contains(m_source));
+		connect(make, &QAction::triggered, this, [this, source = m_source] { make_lyrics({ source }); });
+	}
+	QAction *on_load = menu.addAction(tr("Make the lyrics of each track loaded"));
+	on_load->setCheckable(true);
+	on_load->setChecked(make_on_load());
+	on_load->setEnabled(!snurra_lyrics_maker::program().isEmpty());
+	connect(on_load, &QAction::toggled, this, [](bool on) { set_make_on_load(on); });
+	menu.exec(event->globalPos());
+}
+
+bool snurra_screen::make_on_load() { return settings().value(QStringLiteral("screen/make_on_load"), false).toBool(); }
+
+void snurra_screen::set_make_on_load(bool on) {
+	QSettings kept = settings();
+	if (on) kept.setValue(QStringLiteral("screen/make_on_load"), true);
+	else kept.remove(QStringLiteral("screen/make_on_load"));
+}
+
+void snurra_screen::track_loaded(const QString &path) {
+	if (!make_on_load() || !QFileInfo(path).isFile() || !snurra_lyrics_file(path).isEmpty() || snurra_lyrics_maker::program().isEmpty()) return;
+	qCInfo(screen_log, "making the lyrics of %s, loaded", qPrintable(path));
+	make_lyrics({ path }, true);
+}
+
+/* Why lyrics were not made, in a box that waits for nobody: the decks
+ * go on being played while it is up. */
+void snurra_screen::tell(const QString &why) {
+	QMessageBox *box = new QMessageBox(QMessageBox::Warning, tr("Make lyrics"), why, QMessageBox::Ok, parentWidget() ? parentWidget() : this);
+	box->setObjectName(QStringLiteral("snurra-lyrics-failed"));
+	box->setAttribute(Qt::WA_DeleteOnClose);
+	box->open();
+}
+
+bool snurra_screen::making() const { return !m_queue.isEmpty(); }
+
+void snurra_screen::make_lyrics(const QStringList &paths, bool quietly) {
+	const bool idle = m_queue.isEmpty();
+	for (const QString &path : paths) {
+		if (m_queue.contains(path)) continue;
+		m_queue << path;
+		if (quietly) m_quiet << path;
+	}
+	if (!m_maker) {
+		m_maker = new snurra_lyrics_maker(this);
+		connect(m_maker, &snurra_lyrics_maker::progress, this, [this](const QString &doing, int percent) {
+			if (!m_progress) return;
+			m_progress->setLabelText(tr("%1 of %2: %3").arg(m_made + 1).arg(m_made + m_queue.size()).arg(doing));
+			m_progress->setValue(percent);
+		});
+		connect(m_maker, &snurra_lyrics_maker::finished, this, [this](const QString &kept) {
+			const QString path = m_queue.takeFirst();
+			m_quiet.removeAll(path);
+			++m_made;
+			/* The track shown now: its words from now. */
+			if (path == m_source) load_lyrics(path);
+			emit lyrics_made(path, kept);
+			make_next();
+		});
+		connect(m_maker, &snurra_lyrics_maker::failed, this, [this](const QString &why) {
+			const QString path = m_queue.takeFirst();
+			if (m_quiet.removeAll(path)) {
+				make_next();
+				return;
+			}
+			if (m_progress) m_progress->deleteLater();
+			m_queue.clear();
+			m_quiet.clear();
+			tell(QStringLiteral("%1: %2").arg(QFileInfo(path).fileName(), why));
+		});
+	}
+	if (idle) {
+		m_made = 0;
+		make_next();
+	}
+}
+
+void snurra_screen::make_next() {
+	while (!m_queue.isEmpty()) {
+		const QString path = m_queue.first();
+		/* Asked of a track not loaded quietly: its progress shown, with a
+		 * stop. */
+		if (!m_progress && !m_quiet.contains(path)) {
+			m_progress = new QProgressDialog(tr("Making lyrics"), tr("Stop"), 0, 100, parentWidget() ? parentWidget() : this);
+			m_progress->setObjectName(QStringLiteral("snurra-lyrics-progress"));
+			m_progress->setWindowTitle(tr("Make lyrics"));
+			m_progress->setMinimumDuration(0);
+			m_progress->setAutoClose(false);
+			m_progress->setAutoReset(false);
+			connect(m_progress, &QProgressDialog::canceled, this, [this] {
+				m_maker->cancel();
+				m_queue.clear();
+				m_quiet.clear();
+				if (m_progress) m_progress->deleteLater();
+			});
+		}
+		if (m_maker->start(path)) return;
+		const QString why = m_maker->error();
+		qCWarning(screen_log, "lyrics of %s not made: %s", qPrintable(path), qPrintable(why));
+		m_queue.removeFirst();
+		if (!m_quiet.removeAll(path)) {
+			if (m_progress) m_progress->deleteLater();
+			m_queue.clear();
+			m_quiet.clear();
+			tell(QStringLiteral("%1: %2").arg(QFileInfo(path).fileName(), why));
+			return;
+		}
+	}
+	if (m_progress) m_progress->deleteLater();
+}

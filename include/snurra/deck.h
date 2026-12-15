@@ -176,6 +176,9 @@ public:
 	 * can tell a deck that has gone quiet from one still sounding. */
 	static constexpr int SCOPE = 4096;
 	void set_metered(bool metered) { m_metered.store(metered, std::memory_order_relaxed); }
+	/* The same for the dancefloor's screen (screen.h), apart from the
+	 * mixer's choice, so neither turns the other's off. */
+	void set_watched(bool watched) { m_watched.store(watched, std::memory_order_relaxed); }
 	uint32_t scope(float *out, int count) const;
 	/* A sampler's (the touch pad's KP3, the drum pads' sounds): the
 	 * track's frames [from, from + frames), stereo, copied by the callback
@@ -498,6 +501,7 @@ private:
 	std::atomic<float> m_mix{ 1 };
 	std::atomic<float> m_heard_gain{ 0 };
 	std::atomic<bool> m_metered{ false };
+	std::atomic<bool> m_watched{ false };
 	/* Written by the callback alone, a word at a time: a reader may see
 	 * a frame or two of the next period, which a picture does not mind. */
 	std::array<std::atomic<float>, SCOPE> m_scope{};

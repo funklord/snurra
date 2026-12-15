@@ -22,7 +22,7 @@ SNURRA_ROOT = $$PWD
 # CONFIG_SNURRA_X=1 to the code and its files to the build; one out
 # compiles none of them, and a part that needs another refuses to be in
 # without it. Read here, so a consumer needs nothing but qmake.
-SNURRA_PARTS = FOLLOWERS DJ FX STEMS EQ_LINE
+SNURRA_PARTS = FOLLOWERS DJ FX STEMS EQ_LINE LYRICS
 SNURRA_CONFIG_LINES =
 !isEmpty(SNURRA_CONFIG) {
     !exists($$SNURRA_CONFIG): error("snurra: no configuration at $$SNURRA_CONFIG")
@@ -97,6 +97,7 @@ SOURCES += \
     $$SNURRA_ROOT/src/source.cpp \
     $$SNURRA_ROOT/src/stretch.cpp \
     $$SNURRA_ROOT/src/subtitles.cpp \
+    $$SNURRA_ROOT/src/lyrics.cpp \
     $$SNURRA_ROOT/src/midi.cpp \
     $$SNURRA_ROOT/src/palette.cpp \
     $$SNURRA_ROOT/src/timeline.cpp \
@@ -125,6 +126,8 @@ contains(SNURRA_IN, DJ) {
 
 # What a part needs (Kconfig's `depends on`): refused without it.
 contains(SNURRA_IN, DJ):!contains(SNURRA_IN, FX): error("snurra: CONFIG_SNURRA_DJ needs CONFIG_SNURRA_FX (Kconfig)")
+contains(SNURRA_IN, LYRICS):!contains(SNURRA_IN, DJ): error("snurra: CONFIG_SNURRA_LYRICS needs CONFIG_SNURRA_DJ (Kconfig)")
+contains(SNURRA_IN, LYRICS):!contains(SNURRA_IN, STEMS): error("snurra: CONFIG_SNURRA_LYRICS needs CONFIG_SNURRA_STEMS (Kconfig)")
 
 # The effects (sec 3f): the decks' and the master's units, their panel,
 # the drum pads' sounds.
@@ -143,6 +146,12 @@ contains(SNURRA_IN, FX) {
 contains(SNURRA_IN, STEMS) {
     SOURCES += $$SNURRA_ROOT/src/separate.cpp
     HEADERS += $$SNURRA_ROOT/include/snurra/separate.h
+}
+
+# Lyrics (sec 3h): made by Whisper from the vocal stem; the dancefloor's screen.
+contains(SNURRA_IN, LYRICS) {
+    SOURCES += $$SNURRA_ROOT/src/lyrics_maker.cpp $$SNURRA_ROOT/src/screen.cpp
+    HEADERS += $$SNURRA_ROOT/include/snurra/lyrics_maker.h $$SNURRA_ROOT/include/snurra/screen.h
 }
 
 # The drawn EQ and the spectrum behind the EQ (sec 3f): without them a
@@ -204,6 +213,7 @@ HEADERS += \
     $$SNURRA_ROOT/include/snurra/spsc.h \
     $$SNURRA_ROOT/include/snurra/stretch.h \
     $$SNURRA_ROOT/include/snurra/subtitles.h \
+    $$SNURRA_ROOT/include/snurra/lyrics.h \
     $$SNURRA_ROOT/include/snurra/midi.h \
     $$SNURRA_ROOT/include/snurra/palette.h \
     $$SNURRA_ROOT/include/snurra/flac_file.h \

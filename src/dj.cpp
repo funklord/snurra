@@ -85,6 +85,11 @@
 #include "snurra/peaks.h"
 #include "snurra/wire.h"
 #include "snurra/timeline.h"
+#ifdef CONFIG_SNURRA_LYRICS
+#include "snurra/lyrics.h"
+#include "snurra/lyrics_maker.h"
+#include "snurra/screen.h"
+#endif
 
 namespace {
 
@@ -832,6 +837,10 @@ public:
 	snurra_touch_pad *pad = nullptr;
 	QDialog *pad_window = nullptr;
 	QToolButton *pad_button = nullptr;
+#ifdef CONFIG_SNURRA_LYRICS
+	snurra_screen *dance_screen = nullptr;
+	QToolButton *screen_button = nullptr;
+#endif
 	bool pad_placed = false;
 	/* Into its window, or away; where a layout has it, it is there. */
 	void name_targets() {
@@ -3022,6 +3031,28 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 		snurra_show_on(d->pad_button);
 		snurra_dj_private::may_narrow(d->pad_button);
 		d->buttons->addWidget(d->pad_button);
+#ifdef CONFIG_SNURRA_LYRICS
+		/* The screen for the dancefloor, a window of its own to put on a
+		 * projector; its button shows and hides it. */
+		d->dance_screen = new snurra_screen([this] {
+			QList<snurra_tile *> tiles;
+			for (dj_deck *deck : d->decks)
+				if (deck->tile) tiles << deck->tile;
+			return tiles;
+		}, this);
+		d->screen_button = new QToolButton(this);
+		d->screen_button->setObjectName(QStringLiteral("snurra-screen-toggle"));
+		d->screen_button->setText(tr("SCREEN"));
+		d->screen_button->setAccessibleName(tr("The screen for the dancefloor"));
+		d->screen_button->setToolTip(tr("A window for the dancefloor's screen: the video of the deck heard most, or a picture moving with it, and its lyrics over"));
+		d->screen_button->setCheckable(true);
+		snurra_show_on(d->screen_button);
+		snurra_dj_private::may_narrow(d->screen_button);
+		d->buttons->addWidget(d->screen_button);
+		connect(d->screen_button, &QToolButton::toggled, d->dance_screen, [this](bool on) { d->dance_screen->setVisible(on); });
+		/* Closed by its own window's button: the button off too. */
+		connect(d->dance_screen, &snurra_screen::shown, d->screen_button, &QToolButton::setChecked);
+#endif
 		connect(d->pad_button, &QToolButton::toggled, this, [this](bool on) { d->show_pad(on); });
 		connect(d->pad_window, &QDialog::finished, this, [this] { d->pad_button->setChecked(false); });
 #ifdef CONFIG_SNURRA_FOLLOWERS
@@ -3145,6 +3176,23 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 		connect(split, &QAction::triggered, this, [this, plain] { d->separate(plain); });
 #endif
 	};
+#ifdef CONFIG_SNURRA_LYRICS
+	/* Lyrics for the screen (sec 3h): those with none yet. */
+	const auto stems_menu = d->browser->on_menu;
+	d->browser->on_menu = [this, stems_menu](QMenu &menu, const QStringList &paths) {
+		stems_menu(menu, paths);
+		QStringList none;
+		for (const QString &path : paths)
+			if (QFileInfo(path).isFile() && snurra_lyrics_file(path).isEmpty()) none << path;
+		if (none.isEmpty()) return;
+		const bool can = !snurra_lyrics_maker::program().isEmpty();
+		QAction *make = menu.addAction(can ? tr("Make lyrics") : tr("Make lyrics (needs Whisper)"));
+		make->setObjectName(QStringLiteral("snurra-make-lyrics"));
+		make->setToolTip(tr("The words sung, heard by Whisper in the vocals and timed, for the screen"));
+		make->setEnabled(can);
+		connect(make, &QAction::triggered, this, [this, none] { d->dance_screen->make_lyrics(none); });
+	};
+#endif
 #ifdef CONFIG_SNURRA_STEMS
 	/* Separate on load, beside "Separate into stems" whatever is chosen. */
 	const auto plain_menu = d->browser->on_menu;
@@ -3328,6 +3376,12 @@ bool snurra_dj::set_layout(const QString &which, QString *error) {
 		d->layout_now = which;
 		d->make_sections();
 		d->set_touch(d->layout.touch());
+#ifdef CONFIG_SNURRA_LYRICS
+		/* The screen for the dancefloor is a laptop's, put on a projector:
+		 * not on a finger's layouts, whose row it would crowd. */
+		button_row::offer(d->screen_button, !d->layout.touch());
+		if (d->layout.touch()) d->dance_screen->hide();
+#endif
 		return true;
 	}
 	if (error) *error = why;
@@ -3484,6 +3538,9 @@ bool snurra_dj::load(int deck, const snurra_media &media) {
 	if (separate_on_load() && !media.bytes && QFileInfo(media.path).isFile() && snurra_stem_names(media.path).isEmpty()
 	    && snurra_separation::kept(media.path).isEmpty() && !snurra_separation::program().isEmpty())
 		d->separate({ media.path }, true);
+#endif
+#ifdef CONFIG_SNURRA_LYRICS
+	if (!media.bytes) d->dance_screen->track_loaded(media.path);
 #endif
 	return true;
 }
@@ -4581,6 +4638,10 @@ void snurra_dj_private::stop_preview() {
 }
 
 #ifdef CONFIG_SNURRA_FOLLOWERS
+#ifdef CONFIG_SNURRA_LYRICS
+snurra_screen *snurra_dj::dance_screen() const { return d->dance_screen; }
+#endif
+
 snurra_bass_follower *snurra_dj::bass_follower() {
 	if (d->bass) return d->bass;
 	if (!d->engine) d->engine = snurra_shared_engine();

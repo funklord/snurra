@@ -1,4 +1,5 @@
 #include "snurra/separate.h"
+#include "snurra/lyrics.h"
 
 #include "snurra/bytes_input.h"
 
@@ -56,13 +57,8 @@ QString snurra_separation::program() {
 }
 
 QString snurra_separation::kept_file(const QString &path) {
-	const QFileInfo info(path);
-	const QByteArray who = (info.absoluteFilePath() + QLatin1Char('|') + QString::number(info.size()) + QLatin1Char('|')
-	                        + QString::number(info.lastModified().toMSecsSinceEpoch()))
-	                               .toUtf8();
-	const QString key = QString::fromLatin1(QCryptographicHash::hash(who, QCryptographicHash::Sha1).toHex().left(16));
 	/* Named for the track, so a lane's title says whose stem it is. */
-	return cache_dir() + QLatin1Char('/') + key + QLatin1Char('/') + info.completeBaseName() + QStringLiteral(".stem.mka");
+	return cache_dir() + QLatin1Char('/') + snurra_track_key(path) + QLatin1Char('/') + QFileInfo(path).completeBaseName() + QStringLiteral(".stem.mka");
 }
 
 QString snurra_separation::kept(const QString &path) {

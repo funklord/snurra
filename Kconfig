@@ -70,3 +70,14 @@ config SNURRA_EQ_LINE
 	  choices and the strip's EQ button that opens a deck's line. Off, a
 	  tile's EQ is its knobs, as a strip's are, and spectrum.cpp is not
 	  compiled.
+
+config SNURRA_LYRICS
+	bool "Lyrics: made by Whisper from a track's vocals, and a screen for the dancefloor"
+	default y
+	depends on SNURRA_DJ && SNURRA_STEMS
+	help
+	  Lyrics made from a track's vocal stem by Whisper (lyrics_maker.h),
+	  kept as LRC; and the decks' screen for the dancefloor (screen.h):
+	  the video, a picture moving with the music or black, the lyrics of
+	  the track heard most on it. Off, neither is compiled; lyrics files
+	  are still read (lyrics.h), as subtitles are.

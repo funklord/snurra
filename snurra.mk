@@ -43,12 +43,13 @@ SNURRA_MOC_HDRS := $(shell grep -l '\bQ_OBJECT\b' $(SNURRA_HDRS) /dev/null)
 # leaves its files out of the lists above; one in is -DCONFIG_SNURRA_X=1.
 # Each part's files are named here as in snurra.pri: a part added to
 # Kconfig is added to both.
-SNURRA_PARTS := FOLLOWERS DJ FX STEMS EQ_LINE
+SNURRA_PARTS := FOLLOWERS DJ FX STEMS EQ_LINE LYRICS
 SNURRA_PART_FILES_FOLLOWERS := bass_follower drum_follower chord_follower follower bass_panel drum_panel chord_panel follower_panel
 SNURRA_PART_FILES_DJ        := dj deck_head layout touch_pad
 SNURRA_PART_FILES_FX        := fx drum_sounds fx_panel
 SNURRA_PART_FILES_STEMS     := separate
 SNURRA_PART_FILES_EQ_LINE   := spectrum
+SNURRA_PART_FILES_LYRICS    := lyrics_maker screen
 ifneq ($(SNURRA_CONFIG),)
 ifeq ($(wildcard $(SNURRA_CONFIG)),)
 $(error snurra: no configuration at $(SNURRA_CONFIG))
@@ -64,6 +65,11 @@ SNURRA_IN       := $(filter-out $(SNURRA_OFF),$(SNURRA_PARTS))
 ifneq ($(filter DJ,$(SNURRA_IN)),)
 ifeq ($(filter FX,$(SNURRA_IN)),)
 $(error snurra: CONFIG_SNURRA_DJ needs CONFIG_SNURRA_FX (Kconfig))
+endif
+endif
+ifneq ($(filter LYRICS,$(SNURRA_IN)),)
+ifneq ($(filter-out $(SNURRA_IN),DJ STEMS),)
+$(error snurra: CONFIG_SNURRA_LYRICS needs CONFIG_SNURRA_DJ and CONFIG_SNURRA_STEMS (Kconfig))
 endif
 endif
 SNURRA_DEFINES  += $(foreach p,$(SNURRA_IN),-DCONFIG_SNURRA_$(p)=1)

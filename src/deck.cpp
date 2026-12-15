@@ -1083,7 +1083,7 @@ void snurra_deck::render_dry(float *out, int frames, int64_t present_us, float *
 	}
 	const int64_t first = m_speed ? int64_t(std::floor(m_stretch.position())) : m_position;
 	int64_t advanced = 0;
-	const bool metered = m_metered.load(std::memory_order_relaxed);
+	const bool metered = m_metered.load(std::memory_order_relaxed) || m_watched.load(std::memory_order_relaxed);
 	uint32_t scope_at = m_scope_at.load(std::memory_order_relaxed);
 	float last_gain = 0;
 	const int64_t end = m_end.load(std::memory_order_relaxed);

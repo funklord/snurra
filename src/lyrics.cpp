@@ -1,0 +1,292 @@
+#include "snurra/lyrics.h"
+
+#include <QCryptographicHash>
+#include <QDateTime>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QLoggingCategory>
+#include <QRegularExpression>
+#include <QStandardPaths>
+#include <QStringDecoder>
+
+#include <algorithm>
+#include <cmath>
+
+#include "snurra/subtitles.h"
+
+Q_LOGGING_CATEGORY(lyrics_log, "snurra.lyrics")
+
+namespace {
+/* Singing stopped this long ends a line's showing. */
+constexpr int64_t GAP_US = 2000000;
+
+QString text_of(const QByteArray &data) {
+	QByteArray bytes = data;
+	if (bytes.startsWith("\xEF\xBB\xBF")) bytes.remove(0, 3);
+	QStringDecoder utf8(QStringDecoder::Utf8);
+	const QString text = utf8.decode(bytes);
+	if (!utf8.hasError()) return text;
+	return QString::fromLatin1(bytes);
+}
+
+/* "mm:ss.xx", "mm:ss:xx" or "mm:ss" as microseconds; -1 where it is not. */
+int64_t time_of(QStringView said) {
+	static const QRegularExpression TIME(QStringLiteral("^\\s*(\\d+):(\\d{1,2})(?:[.:](\\d{1,3}))?\\s*$"));
+	const QRegularExpressionMatch match = TIME.matchView(said);
+	if (!match.hasMatch()) return -1;
+	int64_t us = (match.captured(1).toLongLong() * 60 + match.captured(2).toLongLong()) * 1000000;
+	const QString part = match.captured(3);
+	if (!part.isEmpty()) us += part.toLongLong() * (part.size() == 1 ? 100000 : part.size() == 2 ? 10000 : 1000);
+	return us;
+}
+
+QString said_time(int64_t us) {
+	us = std::max<int64_t>(0, us);
+	const int64_t hundredths = (us + 5000) / 10000;
+	return QStringLiteral("%1:%2.%3")
+	        .arg(hundredths / 6000, 2, 10, QLatin1Char('0'))
+	        .arg(hundredths / 100 % 60, 2, 10, QLatin1Char('0'))
+	        .arg(hundredths % 100, 2, 10, QLatin1Char('0'));
+}
+
+/* Each line's end where nothing gave one: the next line's start, or its
+ * last word's end and a little. */
+void settle(snurra_lyrics &lyrics) {
+	std::stable_sort(lyrics.lines.begin(), lyrics.lines.end(),
+	                 [](const snurra_lyric_line &a, const snurra_lyric_line &b) { return a.start_us < b.start_us; });
+	for (size_t i = 0; i < lyrics.lines.size(); ++i) {
+		snurra_lyric_line &line = lyrics.lines[i];
+		const int64_t next = i + 1 < lyrics.lines.size() ? lyrics.lines[i + 1].start_us : INT64_MAX;
+		if (line.end_us <= line.start_us) {
+			const int64_t sung = line.words.empty() ? 0 : line.words.back().end_us;
+			line.end_us = sung > line.start_us ? sung : std::min(next, line.start_us + 6000000);
+		}
+		line.end_us = std::min(line.end_us, next);
+		for (size_t w = 0; w < line.words.size(); ++w) {
+			snurra_lyric_word &word = line.words[w];
+			if (word.end_us <= word.start_us) word.end_us = w + 1 < line.words.size() ? line.words[w + 1].start_us : line.end_us;
+		}
+		if (line.text.isEmpty()) {
+			QStringList words;
+			for (const snurra_lyric_word &word : line.words) words << word.text;
+			line.text = words.join(QLatin1Char(' '));
+		}
+	}
+}
+}
+
+int snurra_lyrics::line_at(int64_t us) const {
+	for (size_t i = 0; i < lines.size(); ++i) {
+		const snurra_lyric_line &line = lines[i];
+		if (us < line.start_us) break;
+		const int64_t next = i + 1 < lines.size() ? lines[i + 1].start_us : INT64_MAX;
+		/* Held on through a short gap, so the screen does not blink. */
+		const int64_t until = next - line.end_us < GAP_US ? next : line.end_us;
+		if (us < until) return int(i);
+	}
+	return -1;
+}
+
+int snurra_lyrics::line_after(int64_t us) const {
+	for (size_t i = 0; i < lines.size(); ++i)
+		if (lines[i].start_us > us) return int(i);
+	return -1;
+}
+
+snurra_lyrics snurra_read_lrc(const QByteArray &data) {
+	static const QRegularExpression TAG(QStringLiteral("^\\[([^\\]]*)\\]"));
+	static const QRegularExpression WORD(QStringLiteral("<([^>]*)>([^<]*)"));
+	snurra_lyrics lyrics;
+	int64_t offset_us = 0;
+	std::vector<std::pair<int64_t, QString>> timed;   /* each line's times and its text */
+	const QStringList rows = text_of(data).split(QRegularExpression(QStringLiteral("\r\n|\n|\r")));
+	for (const QString &row : rows) {
+		QStringView rest(row);
+		std::vector<int64_t> times;
+		for (QRegularExpressionMatch match = TAG.matchView(rest); match.hasMatch(); match = TAG.matchView(rest)) {
+			const QString inside = match.captured(1);
+			const int64_t at = time_of(inside);
+			if (at >= 0) times.push_back(at);
+			else if (inside.startsWith(QLatin1String("offset:"), Qt::CaseInsensitive))
+				/* A positive offset shows the lyrics sooner. */
+				offset_us = -inside.mid(7).trimmed().toLongLong() * 1000;
+			rest = rest.mid(match.capturedLength(0));
+		}
+		for (int64_t at : times) timed.push_back({ at, rest.toString() });
+	}
+	/* In time order: a line given several times (a chorus) is followed
+	 * at each by what follows it there, an empty line ending it. */
+	std::stable_sort(timed.begin(), timed.end(), [](const auto &a, const auto &b) { return a.first < b.first; });
+	for (const auto &[at, said] : timed) {
+		snurra_lyric_line line;
+		line.start_us = at;
+		const int first = said.indexOf(QLatin1Char('<'));
+		if (first < 0) {
+			line.text = said.trimmed();
+		} else {
+			/* Enhanced: words each after their time; a time with no word
+			 * after it ends the one before. */
+			QStringList words;
+			for (QRegularExpressionMatchIterator it = WORD.globalMatch(said); it.hasNext();) {
+				const QRegularExpressionMatch match = it.next();
+				const int64_t word_at = time_of(match.captured(1));
+				const QString word = match.captured(2).trimmed();
+				if (word_at < 0) continue;
+				if (!line.words.empty() && line.words.back().end_us <= 0) line.words.back().end_us = word_at;
+				if (word.isEmpty()) {
+					line.end_us = word_at;
+					continue;
+				}
+				line.words.push_back({ word_at, 0, word });
+				words << word;
+			}
+			line.text = words.join(QLatin1Char(' '));
+		}
+		/* An empty line only ends the one before it. */
+		if (line.text.isEmpty()) {
+			if (!lyrics.lines.empty() && lyrics.lines.back().start_us < at && lyrics.lines.back().end_us <= 0) lyrics.lines.back().end_us = at;
+			continue;
+		}
+		lyrics.lines.push_back(line);
+	}
+	if (offset_us) {
+		for (snurra_lyric_line &line : lyrics.lines) {
+			line.start_us = std::max<int64_t>(0, line.start_us + offset_us);
+			if (line.end_us > 0) line.end_us = std::max<int64_t>(0, line.end_us + offset_us);
+			for (snurra_lyric_word &word : line.words) {
+				word.start_us = std::max<int64_t>(0, word.start_us + offset_us);
+				if (word.end_us > 0) word.end_us = std::max<int64_t>(0, word.end_us + offset_us);
+			}
+		}
+	}
+	settle(lyrics);
+	return lyrics;
+}
+
+QByteArray snurra_write_lrc(const snurra_lyrics &lyrics) {
+	QString out = QStringLiteral("[re:snurra]\n");
+	for (size_t i = 0; i < lyrics.lines.size(); ++i) {
+		const snurra_lyric_line &line = lyrics.lines[i];
+		out += QLatin1Char('[') + said_time(line.start_us) + QLatin1Char(']');
+		if (line.words.empty()) {
+			out += line.text;
+		} else {
+			for (size_t w = 0; w < line.words.size(); ++w) {
+				const snurra_lyric_word &word = line.words[w];
+				out += QLatin1Char('<') + said_time(word.start_us) + QLatin1Char('>') + word.text;
+				if (w + 1 < line.words.size()) out += QLatin1Char(' ');
+			}
+			out += QLatin1Char('<') + said_time(line.words.back().end_us) + QLatin1Char('>');
+		}
+		out += QLatin1Char('\n');
+		const int64_t next = i + 1 < lyrics.lines.size() ? lyrics.lines[i + 1].start_us : INT64_MAX;
+		if (next - line.end_us >= GAP_US) out += QLatin1Char('[') + said_time(line.end_us) + QStringLiteral("]\n");
+	}
+	return out.toUtf8();
+}
+
+snurra_lyrics snurra_lyrics_from_whisper(const QByteArray &json, QString *language) {
+	snurra_lyrics lyrics;
+	QJsonParseError error;
+	const QJsonObject top = QJsonDocument::fromJson(json, &error).object();
+	if (error.error != QJsonParseError::NoError) {
+		qCWarning(lyrics_log, "Whisper's output is not JSON: %s at %d", qPrintable(error.errorString()), error.offset);
+		return lyrics;
+	}
+	if (language) *language = top.value(QStringLiteral("language")).toString();
+	int doubted = 0;
+	for (const QJsonValue &value : top.value(QStringLiteral("segments")).toArray()) {
+		const QJsonObject segment = value.toObject();
+		/* Whisper's own test for no speech, and its test for a loop of the
+		 * same words, which it falls into over a long instrumental. */
+		if ((segment.value(QStringLiteral("no_speech_prob")).toDouble() > 0.6 && segment.value(QStringLiteral("avg_logprob")).toDouble() < -1.0)
+		    || segment.value(QStringLiteral("compression_ratio")).toDouble() > 2.4) {
+			++doubted;
+			continue;
+		}
+		snurra_lyric_line line;
+		line.start_us = int64_t(std::llround(segment.value(QStringLiteral("start")).toDouble() * 1e6));
+		line.end_us = int64_t(std::llround(segment.value(QStringLiteral("end")).toDouble() * 1e6));
+		for (const QJsonValue &one : segment.value(QStringLiteral("words")).toArray()) {
+			const QJsonObject word = one.toObject();
+			const QString text = word.value(QStringLiteral("word")).toString().trimmed();
+			if (text.isEmpty()) continue;
+			line.words.push_back({ int64_t(std::llround(word.value(QStringLiteral("start")).toDouble() * 1e6)),
+			                       int64_t(std::llround(word.value(QStringLiteral("end")).toDouble() * 1e6)), text });
+		}
+		if (line.words.empty()) line.text = segment.value(QStringLiteral("text")).toString().trimmed();
+		else line.start_us = std::min(line.start_us, line.words.front().start_us);
+		if (line.words.empty() && line.text.isEmpty()) continue;
+		lyrics.lines.push_back(line);
+	}
+	settle(lyrics);
+	qCInfo(lyrics_log, "Whisper heard %zu lines in %s, %d left out as doubted", lyrics.lines.size(),
+	       qPrintable(top.value(QStringLiteral("language")).toString()), doubted);
+	return lyrics;
+}
+
+QStringList snurra_lyrics_beside(const QString &track) {
+	const QFileInfo info(track);
+	const QDir dir = info.absoluteDir();
+	const QString base = info.completeBaseName();
+	QStringList found;
+	for (const char *suffix : { "lrc", "srt" }) {
+		const QString own = base + QLatin1Char('.') + QLatin1String(suffix);
+		if (dir.exists(own)) found << dir.filePath(own);
+		QStringList others = dir.entryList({ base + QStringLiteral(".*.") + QLatin1String(suffix) }, QDir::Files, QDir::Name);
+		for (const QString &other : others) found << dir.filePath(other);
+	}
+	return found;
+}
+
+snurra_lyrics snurra_read_lyrics(const QString &file) {
+	QFile in(file);
+	if (!in.open(QIODevice::ReadOnly)) {
+		qCWarning(lyrics_log, "Lyrics in %s cannot be read: %s", qPrintable(file), qPrintable(in.errorString()));
+		return {};
+	}
+	/* A lyrics file is small: one of megabytes is something else. */
+	const QByteArray data = in.read(4 << 20);
+	if (!file.endsWith(QLatin1String(".srt"), Qt::CaseInsensitive)) return snurra_read_lrc(data);
+	snurra_lyrics lyrics;
+	for (const snurra_cue &cue : snurra_read_srt(data)) {
+		snurra_lyric_line line;
+		line.start_us = cue.start_us;
+		line.end_us = cue.end_us == INT64_MAX ? 0 : cue.end_us;
+		QStringList rows;
+		for (const auto &spans : cue.lines) {
+			QString row;
+			for (const snurra_subtitle_span &span : spans) row += span.text;
+			rows << row;
+		}
+		line.text = rows.join(QLatin1Char(' ')).simplified();
+		if (!line.text.isEmpty()) lyrics.lines.push_back(line);
+	}
+	settle(lyrics);
+	return lyrics;
+}
+
+QString snurra_track_key(const QString &track) {
+	const QFileInfo info(track);
+	const QByteArray who = (info.absoluteFilePath() + QLatin1Char('|') + QString::number(info.size()) + QLatin1Char('|')
+	                        + QString::number(info.lastModified().toMSecsSinceEpoch()))
+	                               .toUtf8();
+	return QString::fromLatin1(QCryptographicHash::hash(who, QCryptographicHash::Sha1).toHex().left(16));
+}
+
+QString snurra_lyrics_kept_file(const QString &track) {
+	QString dir = qEnvironmentVariable("SNURRA_CACHE");
+	if (dir.isEmpty()) dir = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + QStringLiteral("/snurra");
+	return dir + QStringLiteral("/lyrics/") + snurra_track_key(track) + QLatin1Char('/') + QFileInfo(track).completeBaseName() + QStringLiteral(".lrc");
+}
+
+QString snurra_lyrics_file(const QString &track) {
+	const QStringList beside = snurra_lyrics_beside(track);
+	if (!beside.isEmpty()) return beside.first();
+	const QString kept = snurra_lyrics_kept_file(track);
+	return QFileInfo::exists(kept) ? kept : QString();
+}

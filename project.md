@@ -4113,6 +4113,79 @@ the application -- not a what's-this text written for each of some
 hundreds of controls, which would be a second copy of every tooltip to
 keep. On a phone, with no hover, it is the one way to read a tooltip.
 
+## 3h. Lyrics and the screen for the dancefloor {#lyrics-screen}
+
+Status:  settled 2026-12-15
+
+The holder, 2026-12-15: "We also need a subtitle/lyrics model that can
+create files that can be displayed on the dancefloor screen while
+mixing. On top of video or on an animated visualization or black screen
+etc." Asked, the holder chose Whisper's large-v3-turbo put into the
+Demucs environment, sharing its CUDA torch, and a picture moving with
+the music as the default behind the words.
+
+**Lyrics files** (`lyrics.h`, always built): LRC, the form lyrics are
+shared in -- a line's time in brackets, in its enhanced form each word's
+in angle brackets -- so what snurra makes opens elsewhere and what is
+found beside a track is shown as it is. A file beside the track
+(`song.lrc`, `song.*.lrc`, then `song.srt`, `song.*.srt`) comes first,
+since somebody put it there to be shown; else what was made, kept in the
+cache under the same key as the stems (`lyrics/KEY/song.lrc`, by path,
+size and time). An empty timed line ends the one before; a line is held
+through a gap of under two seconds, so the screen does not blink between
+lines.
+
+**Making them** (`lyrics_maker.h`, part LYRICS): the vocals alone --
+the stem Demucs makes, the track separated first where it has no stems,
+and kept as stems are -- taken out by ffmpeg as 16 kHz mono (Whisper
+reads sound through ffmpeg anyway), heard by `whisper --model turbo
+--word_timestamps True --output_format json`, run as an outside tool as
+Demucs is; found as `$SNURRA_WHISPER`, on the path, in `~/.local/bin`, or
+beside Demucs's own program (where it was put here). The vocals and not
+the mix, since drums and a bassline under the words are what Whisper
+mishears most. A segment Whisper itself doubts is speech (its own test:
+no-speech probability over 0.6 and mean log-probability under -1) or
+one looping on its words (compression over 2.4) is left out: over an
+instrumental it hears "Thank you." Measured on the ml350's RTX 3060:
+Demucs 36 to 46 s a track, Whisper some 2.5 minutes for a 4-minute
+track with the model's load; "Get Up, Stand Up" and "Bring da Ruckus"
+both heard as English and mostly right ("heaven is on the deer" for
+"heaven is under the earth"). An instrumental is kept with no lines, so
+it is not heard again. Asked from the browser's right-click ("Make
+lyrics", one after another, a progress with Stop) or the screen's, for
+each track loaded where that is chosen (`screen/make_on_load`), and from
+the command line for a crate before the night (`snurra --make-lyrics
+FILE...`). Whisper finding the graphics card full -- on the ml350 other
+sessions' models take 8 of its 12 GB at times, seen the first time it
+was run -- is run again on the processor (`--device cpu`), slower; a
+failure is said in a box that blocks nothing, the decks going on.
+The first real run, 2026-12-15: "Get Up, Stand Up" separated, its
+vocals heard and kept as 68 timed lines in 90 seconds.
+
+**The screen** (`screen.h`, part LYRICS): SCREEN on the decks' row (a
+desk's layouts only: on a phone's it pushed the row of sections onto a
+second line, 18 pixels past a turned phone's height) opens
+a window of its own -- to be put on the projector or the second screen,
+double-clicked (or F) full screen, Esc back; a right-click has "Full
+screen on" each screen there is. It follows the deck heard most, and
+the time in its track (through a whole player's deck to the track it
+sounds). Behind the words, as chosen (`screen/behind`, the default kept
+as nothing): the video where the deck has one, else a picture moving
+with the music -- 48 bands of the deck's sound as rays round a ring,
+turning, the glow pushed by the low end -- or black; or always the
+moving picture, or always black. Over it the line being sung, as large
+as fits in two rows, each word lit as it is sung, with a dark edge so it
+reads over a film; over a film low, where subtitles are, else in the
+middle; the next line under it, smaller and dimmer. Its sound is kept
+for the picture by a flag of its own on the deck (`set_watched`), apart
+from the mixer's spectrum choice, so neither turns the other's off.
+Tested in `subtitles_test` (LRC read and written back, Whisper's JSON,
+which file comes first) and `embed_test`
+(`the_screen_shows_the_line_sung_by_the_deck_heard_most`,
+`lyrics_are_made_from_the_vocals_whisper_hears`, with stand-ins for
+Demucs and Whisper). **Not yet:** seen on a projector, and Whisper's
+words read by the holder.
+
 ## 4. State
 
 **A player to the system too, 2026-12-11** (a walk of the aims: a phone's

@@ -289,6 +289,12 @@ public:
 	 * the chords of the deck heard most, held or in stabs. */
 	class snurra_chord_follower *chord_follower();
 #endif
+#ifdef CONFIG_SNURRA_LYRICS
+	/* The screen for the dancefloor (screen.h, project.md sec 3h): the
+	 * deck heard most's video or a picture moving with it, its lyrics
+	 * over; shown by SCREEN on the decks' row. It makes lyrics too. */
+	class snurra_screen *dance_screen() const;
+#endif
 #ifdef CONFIG_SNURRA_STEMS
 	/* The library's "Separate into stems" (sec 3e): each through Demucs
 	 * in turn, kept, and a deck playing one given its stems when it is

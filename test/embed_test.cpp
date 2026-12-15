@@ -66,6 +66,11 @@
 #include "snurra/eq_knobs.h"
 #include "snurra/embed.h"
 #include "snurra/separate.h"
+#ifdef CONFIG_SNURRA_LYRICS
+#include "snurra/lyrics.h"
+#include "snurra/lyrics_maker.h"
+#include "snurra/screen.h"
+#endif
 #include "snurra/deck_waves.h"
 #include "snurra/wave_style.h"
 #include "snurra/fx.h"
@@ -208,6 +213,8 @@ private slots:
 	void a_track_loaded_twice_is_an_instant_double();
 	void the_browser_previews_a_tune_in_the_headphones();
 	void the_bass_follower_plays_the_chords_roots_under_a_deck();
+	void the_screen_shows_the_line_sung_by_the_deck_heard_most();
+	void lyrics_are_made_from_the_vocals_whisper_hears();
 	void the_bass_followers_panel_and_controller_set_it();
 	void the_bass_follower_hears_the_chords_in_their_stem();
 	void a_players_window_has_the_bass_follower_too();
@@ -10111,6 +10118,171 @@ void embed_test::a_track_loaded_twice_is_an_instant_double() {
  * bass in it has that bass on the root of the chord heard with it. Turned
  * off, the low end goes quiet.
  */
+/*
+ * The screen (screen.h): a deck playing a track with an LRC beside it,
+ * the screen shown by SCREEN follows it -- the first line, its three
+ * words lit as they are sung, then the second line. The choice of what is
+ * behind is kept as a word, the default as nothing. With the lyrics not
+ * read, or the deck's time not followed, it fails.
+ */
+void embed_test::the_screen_shows_the_line_sung_by_the_deck_heard_most() {
+#ifdef CONFIG_SNURRA_LYRICS
+	QTemporaryDir dir;
+	const QString path = dir.filePath(QStringLiteral("song.wav"));
+	{
+		QFile file(path);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav_of(48000 * 12, [](int i) { return int(8000 * std::sin(2 * M_PI * 110 * i / 48000.0)); }));
+		QFile lyrics(dir.filePath(QStringLiteral("song.lrc")));
+		QVERIFY(lyrics.open(QIODevice::WriteOnly));
+		lyrics.write("[ti:A test]\n[00:00.00]<00:00.00>one <00:00.80>two <00:01.60>three <00:02.40>\n[00:03.50]second line\n");
+	}
+	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("screen")); });
+	snurra_dj dj;
+	dj.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&dj));
+	snurra_media media;
+	media.path = path;
+	QVERIFY(dj.load(0, media));
+	snurra_tile *deck = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChild<snurra_tile *>();
+	QVERIFY(deck);
+	QTRY_VERIFY_WITH_TIMEOUT(deck->deck()->length() > 0, 10000);
+	QToolButton *button = dj.findChild<QToolButton *>(QStringLiteral("snurra-screen-toggle"));
+	QVERIFY(button);
+	snurra_screen *screen = dj.dance_screen();
+	QVERIFY(screen && !screen->isVisible());
+	button->click();
+	QTRY_VERIFY(screen->isVisible());
+	QVERIFY(screen->line_shown().isEmpty());
+	deck->set_playing(true);
+	QTRY_COMPARE_WITH_TIMEOUT(screen->following(), path, 5000);
+	QTRY_COMPARE_WITH_TIMEOUT(screen->line_shown(), QStringLiteral("one two three"), 5000);
+	QTRY_COMPARE_WITH_TIMEOUT(screen->words_lit(), 3, 5000);
+	QTRY_COMPARE_WITH_TIMEOUT(screen->line_shown(), QStringLiteral("second line"), 8000);
+	/* Drawn over each background without fault. */
+	for (snurra_screen::behind_t behind : { snurra_screen::moving, snurra_screen::black, snurra_screen::video_else_moving }) {
+		screen->set_behind(behind);
+		QVERIFY(!screen->grab().isNull());
+	}
+	screen->set_behind(snurra_screen::black);
+	QCOMPARE(QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("screen/behind")).toString(), QStringLiteral("black"));
+	screen->set_behind(snurra_screen::video_else_moving);
+	QVERIFY(!QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).contains(QStringLiteral("screen/behind")));
+	screen->set_words_shown(false);
+	screen->look();
+	QVERIFY(screen->line_shown().isEmpty());
+	screen->set_words_shown(true);
+	/* Closed by its own window: the button off. */
+	screen->close();
+	QTRY_VERIFY(!button->isChecked());
+#else
+	QSKIP("built without the lyrics (CONFIG_SNURRA_LYRICS)");
+#endif
+}
+
+/*
+ * Lyrics made (lyrics_maker.h) for a track with no stems: a stand-in
+ * Demucs separates it, ffmpeg takes the vocals -- the fourth stem -- out,
+ * and a stand-in Whisper, given them, writes what the real one does. The
+ * LRC kept in the cache has the line, timed, and the screen follows it.
+ */
+void embed_test::lyrics_are_made_from_the_vocals_whisper_hears() {
+#ifdef CONFIG_SNURRA_LYRICS
+	const QString ffmpeg = QStandardPaths::findExecutable(QStringLiteral("ffmpeg"));
+	if (ffmpeg.isEmpty()) QSKIP("no ffmpeg");
+	QTemporaryDir dir, cache;
+	const QByteArray was = qgetenv("SNURRA_CACHE");
+	qputenv("SNURRA_CACHE", cache.path().toUtf8());
+	auto encode = [&](const QStringList &args) {
+		QProcess one;
+		one.start(ffmpeg, QStringList{ "-nostdin", "-hide_banner", "-loglevel", "error", "-y" } + args);
+		return one.waitForFinished(30000) && one.exitCode() == 0;
+	};
+	const QString track = dir.filePath(QStringLiteral("sung.flac"));
+	QVERIFY(encode({ "-f", "lavfi", "-i", "sine=f=440:d=6", "-c:a", "flac", track }));
+	QVERIFY(QDir(dir.path()).mkpath(QStringLiteral("made")));
+	/* The vocals alone a different length, so the one taken out is known. */
+	for (const char *name : { "drums", "bass", "other", "vocals" })
+		QVERIFY(encode({ "-f", "lavfi", "-i", QStringLiteral("sine=f=440:d=%1").arg(qstrcmp(name, "vocals") == 0 ? 3 : 6), "-c:a", "flac",
+		                 dir.filePath(QStringLiteral("made/%1.flac").arg(QLatin1String(name))) }));
+	auto script = [&](const QString &name, const QString &body) {
+		const QString at = dir.filePath(name);
+		QFile file(at);
+		if (!file.open(QIODevice::WriteOnly)) return QString();
+		file.write(body.toUtf8());
+		file.close();
+		file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+		return at;
+	};
+	const QString demucs = script(QStringLiteral("demucs"), QStringLiteral("#!/bin/sh\n"
+	                                                                       "out=\n"
+	                                                                       "while [ $# -gt 0 ]; do case \"$1\" in -o) out=$2; shift ;; esac; shift; done\n"
+	                                                                       "[ -n \"$out\" ] || exit 3\n"
+	                                                                       "mkdir -p \"$out/htdemucs\" && cp '%1'/*.flac \"$out/htdemucs/\"\n")
+	                                                                .arg(dir.filePath(QStringLiteral("made"))));
+	/* Whisper: what it is given must be the vocals, three seconds. */
+	const QString whisper = script(QStringLiteral("whisper"), QStringLiteral("#!/bin/sh\n"
+	                                                                         "in=$1; out=\n"
+	                                                                         "while [ $# -gt 0 ]; do case \"$1\" in --output_dir) out=$2; shift ;; esac; shift; done\n"
+	                                                                         "len=$('%1' -v error -show_entries format=duration -of csv=p=0 \"$in\" | cut -d. -f1)\n"
+	                                                                         "[ \"$len\" = 2 ] || [ \"$len\" = 3 ] || { echo \"given $len seconds\"; exit 4; }\n"
+	                                                                         "printf ' 50%%|#####     | 1/2\\r'\n"
+	                                                                         "cat > \"$out/vocals.json\" <<'JSON'\n"
+	                                                                         "{\"language\": \"en\", \"segments\": [{\"start\": 0.5, \"end\": 2.0, \"text\": \" Hello there\","
+	                                                                         " \"no_speech_prob\": 0.01, \"avg_logprob\": -0.2, \"compression_ratio\": 1.0,"
+	                                                                         " \"words\": [{\"word\": \" Hello\", \"start\": 0.5, \"end\": 1.0}, {\"word\": \" there\", \"start\": 1.0, \"end\": 2.0}]}]}\n"
+	                                                                         "JSON\n")
+	                                                                  .arg(QStandardPaths::findExecutable(QStringLiteral("ffprobe"))));
+	QVERIFY(!demucs.isEmpty() && !whisper.isEmpty());
+	qputenv("SNURRA_DEMUCS", demucs.toUtf8());
+	qputenv("SNURRA_WHISPER", whisper.toUtf8());
+	auto unset = qScopeGuard([was] {
+		qunsetenv("SNURRA_DEMUCS");
+		qunsetenv("SNURRA_WHISPER");
+		qputenv("SNURRA_CACHE", was);
+	});
+	QCOMPARE(snurra_lyrics_maker::program(), whisper);
+	snurra_dj dj;
+	dj.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&dj));
+	QSignalSpy made(dj.dance_screen(), &snurra_screen::lyrics_made);
+	dj.dance_screen()->make_lyrics({ track });
+	QTRY_VERIFY_WITH_TIMEOUT(dj.findChild<QProgressDialog *>(QStringLiteral("snurra-lyrics-progress")) || !made.isEmpty(), 5000);
+	QTRY_COMPARE_WITH_TIMEOUT(made.size(), 1, 60000);
+	const QString kept = made.first().at(1).toString();
+	QCOMPARE(kept, snurra_lyrics_kept_file(track));
+	QCOMPARE(snurra_lyrics_file(track), kept);
+	const snurra_lyrics lyrics = snurra_read_lyrics(kept);
+	QCOMPARE(int(lyrics.lines.size()), 1);
+	QCOMPARE(lyrics.lines[0].text, QStringLiteral("Hello there"));
+	QCOMPARE(lyrics.lines[0].words[1].start_us, int64_t(1000000));
+	QVERIFY(!snurra_separation::kept(track).isEmpty());
+	QTRY_VERIFY(!dj.findChild<QProgressDialog *>(QStringLiteral("snurra-lyrics-progress")));
+	/* Whisper given the wrong sound: said, and nothing kept. */
+	QFile::remove(kept);
+	qputenv("SNURRA_WHISPER", script(QStringLiteral("whisper2"), QStringLiteral("#!/bin/sh\necho 'given 9 seconds'\nexit 4\n")).toUtf8());
+	snurra_lyrics_maker maker;
+	QSignalSpy failed(&maker, &snurra_lyrics_maker::failed);
+	QVERIFY(maker.start(track));
+	QTRY_COMPARE_WITH_TIMEOUT(failed.size(), 1, 30000);
+	QVERIFY2(failed.first().at(0).toString().contains(QLatin1String("given 9 seconds")), qPrintable(failed.first().at(0).toString()));
+	QVERIFY(snurra_lyrics_file(track).isEmpty());
+	/* The graphics card full: heard again on the processor. */
+	qputenv("SNURRA_WHISPER", script(QStringLiteral("whisper3"), QStringLiteral("#!/bin/sh\n"
+	                                                                          "out=; cpu=\n"
+	                                                                          "while [ $# -gt 0 ]; do case \"$1\" in --output_dir) out=$2; shift ;; --device) cpu=$2; shift ;; esac; shift; done\n"
+	                                                                          "[ \"$cpu\" = cpu ] || { echo 'torch.OutOfMemoryError: CUDA out of memory.'; exit 1; }\n"
+	                                                                          "echo '{\"language\": \"en\", \"segments\": [{\"start\": 1, \"end\": 2, \"text\": \" On the processor\", \"words\": []}]}' > \"$out/vocals.json\"\n"))
+	                                  .toUtf8());
+	QSignalSpy done(&maker, &snurra_lyrics_maker::finished);
+	QVERIFY(maker.start(track));
+	QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 30000);
+	QCOMPARE(snurra_read_lyrics(snurra_lyrics_file(track)).lines[0].text, QStringLiteral("On the processor"));
+#else
+	QSKIP("built without the lyrics (CONFIG_SNURRA_LYRICS)");
+#endif
+}
+
 void embed_test::the_bass_follower_plays_the_chords_roots_under_a_deck() {
 #ifdef CONFIG_SNURRA_DJ
 #ifdef CONFIG_SNURRA_FOLLOWERS

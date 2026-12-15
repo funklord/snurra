@@ -16,6 +16,7 @@
 #include "snurra/clock.h"
 #include "snurra/deck.h"
 #include "snurra/embed.h"
+#include "snurra/lyrics.h"
 #include "snurra/node.h"
 #include "snurra/subtitles.h"
 #include "snurra/wire.h"
@@ -69,6 +70,10 @@ private slots:
 	void a_seek_into_a_line_shows_that_line();
 	void a_tile_shows_the_words_heard_and_v_and_j_change_them();
 	void a_hosts_subtitle_file_comes_first_for_its_bytes();
+	void lrc_lines_and_words_read_as_people_write_them();
+	void lyrics_written_read_back_the_same();
+	void whispers_lines_are_lyrics_and_its_doubts_are_not();
+	void lyrics_beside_a_track_come_before_those_made();
 
 private:
 	bool make_video(const QString &name, const QStringList &more);
@@ -524,6 +529,112 @@ void subtitles_test::a_hosts_subtitle_file_comes_first_for_its_bytes() {
 	QTRY_COMPARE_WITH_TIMEOUT(tile->subtitles_name(), QStringLiteral("remote.en.srt"), 5000);
 	tile->next_subtitles();
 	QCOMPARE(tile->subtitles_name(), QStringLiteral("track 1"));
+}
+
+/*
+ * LRC as it is found: tags of other kinds skipped, two times before one
+ * line (a chorus), an empty line ending the one before, the enhanced
+ * form's words, and [offset:]. A line is shown through a gap of under two
+ * seconds, and not after one.
+ */
+void subtitles_test::lrc_lines_and_words_read_as_people_write_them() {
+	const QByteArray file = "[ar:Somebody]\r\n[ti:A song]\r\n"
+	                        "[00:01.00]First line\r\n"
+	                        "[00:04.50]<00:04.50>Two <00:05.00>words <00:05.80>\r\n"
+	                        "[00:12.00][00:20.00]The chorus\r\n"
+	                        "[00:15.00]\r\n";
+	const snurra_lyrics lyrics = snurra_read_lrc(file);
+	QCOMPARE(int(lyrics.lines.size()), 4);
+	QCOMPARE(lyrics.lines[0].text, QStringLiteral("First line"));
+	QCOMPARE(lyrics.lines[0].end_us, int64_t(4500000));
+	QCOMPARE(lyrics.lines[1].text, QStringLiteral("Two words"));
+	QCOMPARE(int(lyrics.lines[1].words.size()), 2);
+	QCOMPARE(lyrics.lines[1].words[1].start_us, int64_t(5000000));
+	QCOMPARE(lyrics.lines[1].words[1].end_us, int64_t(5800000));
+	QCOMPARE(lyrics.lines[1].end_us, int64_t(5800000));
+	QCOMPARE(lyrics.lines[2].text, QStringLiteral("The chorus"));
+	QCOMPARE(lyrics.lines[2].end_us, int64_t(15000000));
+	QCOMPARE(lyrics.lines[3].start_us, int64_t(20000000));
+	/* Through 4.5 s, a gap of none; after "words", six seconds of none. */
+	QCOMPARE(lyrics.line_at(2000000), 0);
+	QCOMPARE(lyrics.line_at(5500000), 1);
+	QCOMPARE(lyrics.line_at(8000000), -1);
+	QCOMPARE(lyrics.line_after(8000000), 2);
+	QCOMPARE(lyrics.line_at(500000), -1);
+	const snurra_lyrics sooner = snurra_read_lrc("[offset:+500]\n[00:01.00]Early\n");
+	QCOMPARE(sooner.lines[0].start_us, int64_t(500000));
+	/* Not UTF-8: Latin-1, an e with its accent kept. */
+	QCOMPARE(snurra_read_lrc("[00:01.00]caf\xE9\n").lines[0].text, QStringLiteral("café"));
+}
+
+void subtitles_test::lyrics_written_read_back_the_same() {
+	snurra_lyrics made;
+	made.lines.push_back({ 1000000, 2500000, { { 1000000, 1500000, QStringLiteral("Get") }, { 1500000, 2500000, QStringLiteral("up") } }, QStringLiteral("Get up") });
+	made.lines.push_back({ 2600000, 4000000, { { 2600000, 4000000, QStringLiteral("stand") } }, QStringLiteral("stand") });
+	made.lines.push_back({ 9000000, 10000000, {}, QStringLiteral("untimed words") });
+	const QByteArray written = snurra_write_lrc(made);
+	/* The gap after "stand" is said as an empty line. */
+	QVERIFY2(written.contains("\n[00:04.00]\n"), written.constData());
+	const snurra_lyrics read = snurra_read_lrc(written);
+	QCOMPARE(read.lines.size(), made.lines.size());
+	for (size_t i = 0; i < made.lines.size(); ++i) {
+		QCOMPARE(read.lines[i].text, made.lines[i].text);
+		QCOMPARE(read.lines[i].start_us, made.lines[i].start_us);
+		QCOMPARE(read.lines[i].end_us, made.lines[i].end_us);
+		QCOMPARE(read.lines[i].words.size(), made.lines[i].words.size());
+		for (size_t w = 0; w < made.lines[i].words.size(); ++w) {
+			QCOMPARE(read.lines[i].words[w].start_us, made.lines[i].words[w].start_us);
+			QCOMPARE(read.lines[i].words[w].end_us, made.lines[i].words[w].end_us);
+		}
+	}
+}
+
+/* Whisper's JSON, as it wrote it for "Get Up, Stand Up" (2026-12-15),
+ * with a segment it doubted as speech and one looping on itself. */
+void subtitles_test::whispers_lines_are_lyrics_and_its_doubts_are_not() {
+	const QByteArray json = R"({"text": "...", "language": "en", "segments": [
+	  {"start": 7.72, "end": 12.82, "text": " Get up, stand up", "no_speech_prob": 0.01, "avg_logprob": -0.2, "compression_ratio": 1.3,
+	   "words": [{"word": " Get", "start": 7.72, "end": 8.1}, {"word": " up,", "start": 8.1, "end": 8.6}, {"word": " stand", "start": 9.0, "end": 9.5}, {"word": " up", "start": 9.5, "end": 12.82}]},
+	  {"start": 13.0, "end": 15.0, "text": " Thank you.", "no_speech_prob": 0.9, "avg_logprob": -1.4, "compression_ratio": 0.8, "words": [{"word": " Thank", "start": 13.0, "end": 14.0}]},
+	  {"start": 16.0, "end": 30.0, "text": " la la la la", "no_speech_prob": 0.1, "avg_logprob": -0.5, "compression_ratio": 3.1, "words": []},
+	  {"start": 33.14, "end": 37.76, "text": " Preacher man", "no_speech_prob": 0.02, "avg_logprob": -0.3, "compression_ratio": 1.1,
+	   "words": [{"word": " Preacher", "start": 33.14, "end": 34.0}, {"word": " man", "start": 34.0, "end": 37.76}]}]})";
+	QString language;
+	const snurra_lyrics lyrics = snurra_lyrics_from_whisper(json, &language);
+	QCOMPARE(language, QStringLiteral("en"));
+	QCOMPARE(int(lyrics.lines.size()), 2);
+	QCOMPARE(lyrics.lines[0].text, QStringLiteral("Get up, stand up"));
+	QCOMPARE(lyrics.lines[0].words[2].start_us, int64_t(9000000));
+	QCOMPARE(lyrics.lines[1].text, QStringLiteral("Preacher man"));
+	QCOMPARE(lyrics.lines[1].end_us, int64_t(37760000));
+	QVERIFY(snurra_lyrics_from_whisper("not json").empty());
+}
+
+void subtitles_test::lyrics_beside_a_track_come_before_those_made() {
+	QTemporaryDir dir;
+	QTemporaryDir cache;
+	const QByteArray was = qgetenv("SNURRA_CACHE");
+	qputenv("SNURRA_CACHE", cache.path().toUtf8());
+	auto clean = qScopeGuard([was] { qputenv("SNURRA_CACHE", was); });
+	const QString track = dir.filePath(QStringLiteral("song.flac"));
+	auto write = [](const QString &path, const QByteArray &data) {
+		QFile out(path);
+		QVERIFY(QDir().mkpath(QFileInfo(path).absolutePath()));
+		QVERIFY(out.open(QIODevice::WriteOnly));
+		out.write(data);
+	};
+	write(track, "not really a flac");
+	QVERIFY(snurra_lyrics_file(track).isEmpty());
+	const QString kept = snurra_lyrics_kept_file(track);
+	QVERIFY(kept.startsWith(cache.path() + QStringLiteral("/lyrics/")));
+	write(kept, "[00:01.00]made here\n");
+	QCOMPARE(snurra_lyrics_file(track), kept);
+	write(dir.filePath(QStringLiteral("song.en.srt")), "1\n00:00:01,000 --> 00:00:02,000\nfrom <i>a</i> file\n\n");
+	QCOMPARE(snurra_lyrics_file(track), dir.filePath(QStringLiteral("song.en.srt")));
+	QCOMPARE(snurra_read_lyrics(snurra_lyrics_file(track)).lines[0].text, QStringLiteral("from a file"));
+	write(dir.filePath(QStringLiteral("song.lrc")), "[00:01.00]beside\n");
+	QCOMPARE(snurra_lyrics_beside(track), QStringList({ dir.filePath(QStringLiteral("song.lrc")), dir.filePath(QStringLiteral("song.en.srt")) }));
+	QCOMPARE(snurra_read_lyrics(snurra_lyrics_file(track)).lines[0].text, QStringLiteral("beside"));
 }
 
 int run_subtitles_tests(int argc, char **argv) {

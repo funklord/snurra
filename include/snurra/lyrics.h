@@ -1,0 +1,77 @@
+#ifndef SNURRA_LYRICS_H
+#define SNURRA_LYRICS_H
+
+#include <QByteArray>
+#include <QString>
+#include <QStringList>
+
+#include <cstdint>
+#include <vector>
+
+/*
+ * A track's lyrics, timed (project.md sec 3h, the holder 2026-12-15: "a
+ * subtitle/lyrics model that can create files that can be displayed on
+ * the dancefloor screen while mixing"): lines, each its words with the
+ * time each is sung, in the track's microseconds.
+ *
+ * Kept as an LRC file -- the form lyrics are shared in, a line's time in
+ * brackets and, in its enhanced form, each word's in angle brackets --
+ * so a file made here opens in other players, and one found beside a
+ * track (song.lrc) is shown as it is. A SubRip file beside a track is
+ * read too, its cues as lines.
+ */
+
+struct snurra_lyric_word {
+	int64_t start_us = 0;
+	int64_t end_us = 0;
+	QString text;
+};
+
+struct snurra_lyric_line {
+	int64_t start_us = 0;
+	int64_t end_us = 0;   /* until the next line where nothing says */
+	std::vector<snurra_lyric_word> words;   /* none: the line is untimed within */
+	QString text;
+};
+
+struct snurra_lyrics {
+	std::vector<snurra_lyric_line> lines;
+	bool empty() const { return lines.empty(); }
+	/* The line sung at `us`: from its start to its end, and on through a
+	 * gap of under two seconds to the next; -1 between lines. */
+	int line_at(int64_t us) const;
+	/* The line coming next after `us`, -1 for none. */
+	int line_after(int64_t us) const;
+};
+
+/* An LRC file's lines: [mm:ss.xx] before a line (several before one line
+ * mean it is sung at each), <mm:ss.xx> before a word, [offset:ms] moving
+ * them all; an empty timed line ends the one before. Tags of other kinds
+ * ([ar:], [ti:]) skipped. UTF-8, else Windows-1252. */
+snurra_lyrics snurra_read_lrc(const QByteArray &data);
+/* As enhanced LRC, each word timed and a line's end given as a time after
+ * its last word; an empty line where the singing stops for two seconds or
+ * more. */
+QByteArray snurra_write_lrc(const snurra_lyrics &lyrics);
+/* What `whisper --output_format json --word_timestamps True` writes: its
+ * segments as lines, their words. A segment Whisper itself doubts is
+ * speech -- it hears words in an instrumental -- is left out. `language`
+ * is what it heard. */
+snurra_lyrics snurra_lyrics_from_whisper(const QByteArray &json, QString *language = nullptr);
+
+/* Lyrics files beside `track`: song.lrc, then song.*.lrc, then the
+ * SubRip files beside it (song.srt, song.*.srt), in that order. */
+QStringList snurra_lyrics_beside(const QString &track);
+/* Read from `file`, by its suffix: .srt as SubRip, else LRC. */
+snurra_lyrics snurra_read_lyrics(const QString &file);
+
+/* A track's own place in snurra's cache, by its absolute path, size and
+ * time, so a file changed is made again: the stems' and the lyrics'. */
+QString snurra_track_key(const QString &track);
+/* Where lyrics made for `track` are kept, made or not. */
+QString snurra_lyrics_kept_file(const QString &track);
+/* The lyrics to show for `track`: a file beside it first, which somebody
+ * put there to be shown, else ones made here. Empty where neither is. */
+QString snurra_lyrics_file(const QString &track);
+
+#endif
