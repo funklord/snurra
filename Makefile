@@ -411,6 +411,41 @@ $(ANDROID_BUILD_DIR)/ffmpeg-include/.copied: $(FFMPEG_KIT_LIB)
 	for d in $(FFMPEG_DIRS); do cp -r "$$from/$$d" $(ANDROID_BUILD_DIR)/ffmpeg-include/ || exit 1; done
 	touch $@
 
+# Tracker modules on Android: the kit's FFmpeg is built without
+# libopenmpt, so snurra builds libopenmpt itself (holder, 2026-12-15) from
+# its release tarball, pinned by the SHA-256 of the HTTPS download (the
+# project publishes no digest beside it), with the NDK build it ships.
+# Fetched once into this build's tree; without the network, put the
+# tarball there by hand. ndk-build at a fixed -j4, as it would take every
+# core otherwise. BSD-3, its own terms: LICENSE inside the tarball.
+OPENMPT_VERSION = 0.8.10
+OPENMPT_TARBALL = libopenmpt-$(OPENMPT_VERSION)+release.makefile.tar.gz
+OPENMPT_URL     = https://lib.openmpt.org/files/libopenmpt/src/$(OPENMPT_TARBALL)
+OPENMPT_SHA256  = 95073a10d33d0ed4352f41b68edccb9636002d2626f9fd2e00b191fcaabdd876
+OPENMPT_DIR     = $(ANDROID_BUILD_DIR)/openmpt
+OPENMPT_SRC     = $(OPENMPT_DIR)/libopenmpt-$(OPENMPT_VERSION)+release
+OPENMPT_LIB     = $(OPENMPT_DIR)/libs/$(ANDROID_ABI)/libopenmpt.so
+
+$(OPENMPT_DIR)/$(OPENMPT_TARBALL):
+	@test -n "$(ANDROID_BUILD_DIR)" || { echo "ANDROID_BUILD_DIR is empty" >&2; exit 1; }
+	mkdir -p $(OPENMPT_DIR)
+	curl -fsSL --max-time 300 -o $@.part $(OPENMPT_URL) || { rm -f $@.part; echo "android: cannot fetch $(OPENMPT_URL); put $(OPENMPT_TARBALL) in $(OPENMPT_DIR) by hand" >&2; exit 1; }
+	@echo "$(OPENMPT_SHA256)  $@.part" | sha256sum -c --quiet || { rm -f $@.part; echo "android: $(OPENMPT_TARBALL) is not the one pinned" >&2; exit 1; }
+	mv $@.part $@
+
+$(OPENMPT_SRC)/.unpacked: $(OPENMPT_DIR)/$(OPENMPT_TARBALL)
+	@echo "$(OPENMPT_SHA256)  $<" | sha256sum -c --quiet || { echo "android: $< is not the one pinned" >&2; exit 1; }
+	tar -xzf $< -C $(OPENMPT_DIR)
+	cp $(OPENMPT_SRC)/build/android_ndk/Android.mk $(OPENMPT_SRC)/build/android_ndk/Application.mk $(OPENMPT_SRC)/
+	touch $@
+
+$(OPENMPT_LIB): $(OPENMPT_SRC)/.unpacked
+	$(ANDROID_NDK_ROOT)/ndk-build -j4 -C $(OPENMPT_SRC) NDK_PROJECT_PATH=. APP_BUILD_SCRIPT=Android.mk \
+	        NDK_APPLICATION_MK=Application.mk APP_ABI=$(ANDROID_ABI) APP_PLATFORM=android-26 \
+	        NDK_OUT=$(abspath $(OPENMPT_DIR))/obj NDK_LIBS_OUT=$(abspath $(OPENMPT_DIR))/libs
+	@test -f $@ || { echo "android: ndk-build made no $@" >&2; exit 1; }
+	touch $@
+
 # The preflight runs before, but does not date the Makefile: a phony
 # prerequisite would regenerate it, and rebuild everything, every time.
 # The kit's record (tool/android.mk) does date it, and only when the kit
@@ -421,10 +456,11 @@ $(ANDROID_BUILD_DIR)/ffmpeg-include/.copied: $(FFMPEG_KIT_LIB)
 # moved would otherwise go on calling itself by the old one.
 $(ANDROID_BUILD_DIR)/Makefile: snurra.pro snurra.pri app/fuzznet.pri VERSION | $(FUZZNET_PROBE) $(QTKIT_PROBE)
 $(ANDROID_BUILD_DIR)/Makefile: $(ANDROID_BUILD_DIR)/ffmpeg-include/.copied $(ANDROID_KIT_SOURCE) \
-                              $(ANDROID_BUILD_DIR)/includes.list | android-check
+                              $(ANDROID_BUILD_DIR)/includes.list $(OPENMPT_LIB) | android-check
 	mkdir -p $(ANDROID_BUILD_DIR)
 	cd $(ANDROID_BUILD_DIR) && $(QT_ANDROID_ROOT)/bin/qmake $(CURDIR)/snurra.pro CONFIG+=release $(QMAKE_DIRS) \
 	        SNURRA_FFMPEG_INCLUDE=$(abspath $(ANDROID_BUILD_DIR)/ffmpeg-include) \
+	        SNURRA_OPENMPT_INCLUDE=$(abspath $(OPENMPT_SRC)) SNURRA_OPENMPT_LIB=$(abspath $(OPENMPT_LIB)) \
 	        SNURRA_VERSION=$(VERSION) SNURRA_VERSION_CODE=$(ANDROID_VERSION_CODE) \
 	        SNURRA_TARGET_API=$(ANDROID_TARGET_API)
 	$(MAKE) -C $(ANDROID_BUILD_DIR) clean

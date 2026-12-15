@@ -5044,11 +5044,21 @@ controls; each tile very compact but resizeable).
   of the 30 kinds listed and opened with their decoder (ALAC, AAC, AC-3,
   E-AC-3, AIFF, AU, CAF, MKA, MP2, MP3, Vorbis, Opus, TTA, WAV, WMA,
   WavPack, FLAC, FLV, MKV, MP4, VOB, WebM ...), logged by `snurra.source`.
-  **Tracker modules do not play on Android**: the kit's FFmpeg is built
-  without libopenmpt (the desktop's has it), so `.xm`, `.mod`, `.s3m`
-  and `.it` are not listed there, by `av_find_input_format("libopenmpt")`.
-  Open, whose: the holder's -- building libopenmpt (BSD-3, 0.8.10 has an
-  NDK build) into the APK and a module source beside FFmpeg's. **The cue** (every tile, so a window's too): a CDJ's and
+  **Tracker modules on Android come through libopenmpt** (holder,
+  2026-12-15: "yes, add libopenmpt so modules play on the phone"). The
+  kit's FFmpeg is built without it (the desktop's has it), so snurra's
+  Makefile fetches libopenmpt 0.8.10's release tarball, pinned by the
+  SHA-256 of its HTTPS download as no digest is published beside it,
+  builds it with the NDK build it ships (about 1.7 MB a library), and
+  the APK carries it; `module_source` in `src/source.cpp` renders a
+  `.xm`, `.s3m`, `.it`, `.mod` or `.mptm` that FFmpeg could not open,
+  read whole (64 MB at most), played once through, a seek rendered on
+  from libopenmpt's row so it lands on the frame. `snurra.pri` builds
+  it only where `SNURRA_OPENMPT_INCLUDE` is given, so a consumer's build
+  is unchanged; the desktop goes on through FFmpeg's libopenmpt.
+  Rejected: compiling libopenmpt's sources into libsnurra through qmake,
+  which would hold them to snurra's flags (C++17) where its own NDK
+  build sets its own (C++23 on this NDK). **The cue** (every tile, so a window's too): a CDJ's and
   Traktor's -- paused, the cue button sets it where the track stands;
   playing, it goes back there and stops; marked on the waveform by a
   triangle from the top, kept by a handover (`cue_us`). A deck's level

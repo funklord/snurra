@@ -27,6 +27,10 @@
 #include <cmath>
 #include <vector>
 
+#ifdef SNURRA_OPENMPT
+#include <libopenmpt/libopenmpt.h>
+#endif
+
 extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
@@ -624,6 +628,131 @@ private:
 	int64_t m_front_duration = 0;
 };
 
+#ifdef SNURRA_OPENMPT
+/*
+ * A tracker module, rendered by libopenmpt where FFmpeg cannot open one:
+ * the Android kit's FFmpeg is built without it (project.md, Android).
+ * The module is read whole -- a few hundred kilobytes as a rule, refused
+ * past MAX_BYTES -- and rendered at the engine's rate, played once
+ * through, its loops not repeated.
+ */
+class module_source : public snurra_source {
+public:
+	static constexpr int64_t MAX_BYTES = 64 << 20;
+
+	explicit module_source(int rate) : m_rate(rate) {}
+	~module_source() override {
+		if (m_module) openmpt_module_destroy(m_module);
+	}
+
+	bool open(const QByteArray &data, const QString &name) {
+		int error = 0;
+		const char *said = nullptr;
+		m_module = openmpt_module_create_from_memory2(data.constData(), size_t(data.size()), openmpt_log_func_silent,
+		                                              nullptr, openmpt_error_func_ignore, nullptr, &error, &said, nullptr);
+		if (!m_module) {
+			qCInfo(source_log, "%s: not a module libopenmpt plays either (error %d: %s)", qPrintable(name), error,
+			       said ? said : "?");
+			openmpt_free_string(said);
+			return false;
+		}
+		openmpt_free_string(said);
+		m_length = std::llround(openmpt_module_get_duration_seconds(m_module) * m_rate);
+		qCDebug(source_log, "%s: a module by libopenmpt, %lld frames at %d Hz", qPrintable(name),
+		        static_cast<long long>(m_length), m_rate);
+		return true;
+	}
+
+	int read(float *out, int frames) override {
+		if (frames <= 0 || m_position >= m_length) return 0;
+		const int wanted = int(std::min<int64_t>(frames, m_length - m_position));
+		const int n = int(openmpt_module_read_interleaved_float_stereo(m_module, m_rate, size_t(wanted), out));
+		if (n <= 0) m_length = m_position;   /* its end came early: the length was its guess */
+		m_position += std::max(0, n);
+		return std::max(0, n);
+	}
+	bool at_end() const override { return m_position >= m_length; }
+
+	/* libopenmpt's seek is to a row, near the time asked; from a row at
+	 * or before the frame, what lies between is rendered and dropped, so
+	 * the next read starts at the frame exactly. */
+	void seek(int64_t frame) override {
+		frame = std::clamp<int64_t>(frame, 0, m_length);
+		double seconds = std::max(0.0, double(frame) / m_rate - 0.5);
+		int64_t at = std::llround(openmpt_module_set_position_seconds(m_module, seconds) * m_rate);
+		if (at > frame) at = std::llround(openmpt_module_set_position_seconds(m_module, 0.0) * m_rate);
+		std::vector<float> dropped(2 * 4096);
+		while (at < frame) {
+			const size_t n = openmpt_module_read_interleaved_float_stereo(
+			        m_module, m_rate, size_t(std::min<int64_t>(4096, frame - at)), dropped.data());
+			if (n == 0) break;
+			at += int64_t(n);
+		}
+		m_position = frame;
+	}
+	int64_t position() const override { return m_position; }
+	int64_t length() const override { return m_length; }
+
+private:
+	int m_rate;
+	openmpt_module *m_module = nullptr;
+	int64_t m_length = 0;
+	int64_t m_position = 0;
+};
+
+/* Tried after FFmpeg by the name alone, so that a broken MP3 is not read
+ * whole a second time. */
+bool module_name(const QString &name) {
+	static const QSet<QString> kinds{ QStringLiteral("xm"), QStringLiteral("s3m"), QStringLiteral("it"),
+		                          QStringLiteral("mod"), QStringLiteral("mptm") };
+	return kinds.contains(QFileInfo(name).suffix().toLower());
+}
+
+std::unique_ptr<snurra_source> open_module(const QByteArray &data, const QString &name, int rate) {
+	auto module = std::make_unique<module_source>(rate);
+	if (!module->open(data, name)) return nullptr;
+	return module;
+}
+
+std::unique_ptr<snurra_source> open_module_file(const QString &path, int rate) {
+	QFile file(path);
+	if (!file.open(QIODevice::ReadOnly) || file.size() > module_source::MAX_BYTES) return nullptr;
+	return open_module(file.readAll(), path, rate);
+}
+
+/* Read whole before a frame plays: bytes still arriving are waited for,
+ * until `interrupted` gives the wait up. A has() that says no -- the
+ * default -- is not taken for absence: the deck's own reader of a file
+ * says so, and its module played three minutes of stand-in silence
+ * (the emulator, 2026-12-15). */
+std::unique_ptr<snurra_source> open_module_bytes(const std::shared_ptr<snurra_bytes> &bytes, const QString &name,
+                                                 int rate, const std::function<bool()> &interrupted) {
+	if (!bytes) return nullptr;
+	int64_t size = bytes->size();
+	while (size < 0 && !(interrupted && interrupted())) {
+		bytes->wait(50);
+		size = bytes->size();
+	}
+	if (size <= 0 || size > module_source::MAX_BYTES) {
+		qCInfo(source_log, "%s: not read as a module, being %lld bytes", qPrintable(name), static_cast<long long>(size));
+		return nullptr;
+	}
+	QByteArray data(int(size), Qt::Uninitialized);
+	for (int64_t at = 0; at < size;) {
+		const int64_t got = bytes->read(at, reinterpret_cast<uint8_t *>(data.data()) + at, size - at);
+		if (got < 0) return nullptr;
+		if (got == 0) {
+			if (interrupted && interrupted()) return nullptr;
+			bytes->want(at);
+			bytes->wait(50);
+			continue;
+		}
+		at += got;
+	}
+	return open_module(data, name, rate);
+}
+#endif
+
 }
 
 void snurra_bytes::wait(int ms) {
@@ -633,8 +762,12 @@ void snurra_bytes::wait(int ms) {
 std::unique_ptr<snurra_source> snurra_open_source(std::shared_ptr<snurra_bytes> bytes, const QString &name, int rate,
                                                   std::function<bool()> interrupted) {
 	auto source = std::make_unique<ffmpeg_source>(rate);
-	if (!source->open(std::move(bytes), name, std::move(interrupted))) return nullptr;
-	return source;
+	if (source->open(bytes, name, interrupted)) return source;
+#ifdef SNURRA_OPENMPT
+	if (module_name(name))
+		if (std::unique_ptr<snurra_source> module = open_module_bytes(bytes, name, rate, interrupted)) return module;
+#endif
+	return nullptr;
 }
 
 bool snurra_is_url(const QString &name) {
@@ -646,8 +779,9 @@ bool snurra_is_url(const QString &name) {
  * which Android uses, types WavPack, TTA, APE, E-AC-3, a DVD's VOB and
  * every tracker module but MOD as octet-stream, and the desktop's
  * shared-mime-info has no CAF (Qt 6.12, Debian, measured 2026-12-15).
- * Modules, MOD too, only where FFmpeg was built with libopenmpt, which
- * the Android kit's is not: listed there, none would play. */
+ * Modules, MOD too, only where they play: FFmpeg built with libopenmpt,
+ * or libopenmpt built into snurra, as its Android build does for the
+ * kit's FFmpeg, which has not got it. */
 int snurra_playable_by_extension(const QString &suffix) {
 	static const QSet<QString> plain{ QStringLiteral("wv"), QStringLiteral("tta"), QStringLiteral("ape"),
 		                          QStringLiteral("eac3"), QStringLiteral("vob"), QStringLiteral("dts"),
@@ -655,7 +789,11 @@ int snurra_playable_by_extension(const QString &suffix) {
 		                          QStringLiteral("caf") };
 	static const QSet<QString> modules{ QStringLiteral("xm"), QStringLiteral("s3m"), QStringLiteral("it"),
 		                            QStringLiteral("mod"), QStringLiteral("mptm") };
+#ifdef SNURRA_OPENMPT
+	static const bool openmpt = true;   /* libopenmpt built in: module_source */
+#else
 	static const bool openmpt = av_find_input_format("libopenmpt") != nullptr;
+#endif
 	const QString lower = suffix.toLower();
 	if (modules.contains(lower)) return openmpt ? 1 : 0;
 	return plain.contains(lower) ? 1 : -1;
@@ -1075,6 +1213,10 @@ std::unique_ptr<snurra_source> snurra_open_source(const QString &name, int rate,
 		auto file = std::make_unique<ffmpeg_source>(rate);
 		/* Only a URL's waits are given up: a file's reads are not waits. */
 		if (file->open(name, snurra_is_url(name) ? std::move(interrupted) : nullptr)) return file;
+#ifdef SNURRA_OPENMPT
+		if (!snurra_is_url(name) && module_name(name))
+			if (std::unique_ptr<snurra_source> module = open_module_file(name, rate)) return module;
+#endif
 	}
 	return std::make_unique<silence>(fallback_length);
 }

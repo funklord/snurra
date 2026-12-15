@@ -59,6 +59,15 @@ android {
     SOURCES += $$SNURRA_ROOT/src/output_aaudio.cpp
     LIBS += -laaudio
     DEFINES += SNURRA_AAUDIO=1
+    # Tracker modules, through libopenmpt, which the kit's FFmpeg lacks:
+    # where the host builds it (snurra's Makefile does), and not otherwise.
+    !isEmpty(SNURRA_OPENMPT_INCLUDE) {
+        isEmpty(SNURRA_OPENMPT_LIB): error("snurra: SNURRA_OPENMPT_INCLUDE without SNURRA_OPENMPT_LIB")
+        DEFINES += SNURRA_OPENMPT=1
+        INCLUDEPATH += $$SNURRA_OPENMPT_INCLUDE
+        LIBS += $$SNURRA_OPENMPT_LIB
+        ANDROID_EXTRA_LIBS += $$SNURRA_OPENMPT_LIB
+    }
 } else {
     PKGCONFIG += libavformat libavcodec libswresample libavutil
 }
