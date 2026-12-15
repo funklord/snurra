@@ -3309,7 +3309,10 @@ alike.
    only the wider of the two lines. The test fits every section at 317 x
    790 too, and in the EQ section asks each part of the row whole, inside
    it and over no other; with the knobs kept beside the line it fails
-   ("snurra-eq over snurra-eq-knobs at 317"). **The jumps
+   ("snurra-eq over snurra-eq-knobs at 317"). Only on a touch screen:
+   off one, a row that wrapped let a player's window open narrower,
+   knobs under the line, and pads opened and closed left it 36 short
+   (`a_players_pads_opened_and_closed_leave_it_as_it_was`). **The jumps
    always there, 2026-12-12** (the holder: on a phone "the bwd ffwd
    buttons sometimes don't exist, they are important"): they were in the
    cues' section, so gone whenever another was chosen. Now beside each

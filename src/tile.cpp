@@ -198,11 +198,14 @@ private:
 };
 
 /*
- * The EQ's row: its name and line, then the knobs -- or, where the row is
- * narrower than all of them side by side, the knobs on a line of their
- * own under the line. On the Fold3's cover screen (317 wide) a deck had
- * 155 and the row asked 173, so the EQ section ran off the screen. Its
- * minimum is the wider of the two lines, so it never holds a deck wide.
+ * The EQ's row: its name and line, then the knobs -- or, on a touch
+ * screen where the row is narrower than all of them side by side, the
+ * knobs on a line of their own under the line. On the Fold3's cover
+ * screen (317 wide) a deck had 155 and the row asked 173, so the EQ
+ * section ran off the screen. There its minimum is the wider of the two
+ * lines, so it never holds a deck wide; elsewhere the row is one line
+ * and asks all of it, as before -- a player's window kept its width and
+ * its shape when its pads came and went.
  */
 class eq_row : public QWidget {
 public:
@@ -216,16 +219,24 @@ public:
 		place(false);
 	}
 	QGridLayout *grid() const { return m_grid; }
+	void set_may_wrap(bool may) {
+		if (may == m_may_wrap) return;
+		m_may_wrap = may;
+		if (!may && m_wrapped) place(false);
+		else if (may && width() < one_line()) place(true);
+		updateGeometry();
+	}
 	QSize minimumSizeHint() const override {
 		const QSize laid = QWidget::minimumSizeHint();
-		const int first = wide(m_name, false) + wide(m_line, true) + (m_name && m_line ? m_grid->horizontalSpacing() : 0);
-		return { std::max(first, wide(m_knobs, false)), laid.height() };
+		if (!m_may_wrap) return laid;
+		const int first = wide(m_name, true) + wide(m_line, true) + (m_name && m_line ? m_grid->horizontalSpacing() : 0);
+		return { std::max(first, wide(m_knobs, true)), laid.height() };
 	}
 
 protected:
 	void resizeEvent(QResizeEvent *event) override {
 		QWidget::resizeEvent(event);
-		const bool wrap = width() < one_line();
+		const bool wrap = m_may_wrap && width() < one_line();
 		if (wrap != m_wrapped) place(wrap);
 	}
 
@@ -239,7 +250,9 @@ private:
 		int spaces = 0;
 		for (const QWidget *one : { m_name, m_line, m_knobs })
 			if (one && !one->isHidden()) ++spaces;
-		return wide(m_name, false) + wide(m_line, true) + wide(m_knobs, false) + std::max(0, spaces - 1) * m_grid->horizontalSpacing();
+		/* By the least each asks, as the row laid out in one line
+		 * measured it: wrapped only where that row could not fit. */
+		return wide(m_name, true) + wide(m_line, true) + wide(m_knobs, true) + std::max(0, spaces - 1) * m_grid->horizontalSpacing();
 	}
 	void place(bool wrap) {
 		m_wrapped = wrap;
@@ -257,6 +270,7 @@ private:
 	QGridLayout *m_grid;
 	QPointer<QWidget> m_name, m_line, m_knobs;
 	bool m_wrapped = false;
+	bool m_may_wrap = false;
 };
 }   // namespace
 
@@ -1640,6 +1654,7 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 	                                             : tr("%1: more of it either way from the middle; a double-click puts it back").arg(colour_name(m_colour)));
 	connect(filter, &QDial::valueChanged, this, [this](int at) { set_filter(float(at) / 100.0f); });
 	eq_place->set_parts(eq_name, eq_drawn, m_eq_knobs);
+	m_eq_row = eq_place;
 	show_eq();
 	add_row("eq", eq_place->grid(), eq_place);
 	column->addWidget(m_controls);
@@ -3753,6 +3768,7 @@ void snurra_tile::place_position(bool apart) {
 
 void snurra_tile::set_touch(bool touch, bool wide) {
 	place_position(touch && !wide);
+	if (m_eq_row) static_cast<eq_row *>(m_eq_row)->set_may_wrap(touch);
 	for (const row_t &row : m_rows) {
 		if (!row.widget || row.name == QLatin1String("bar")) continue;
 		for (QToolButton *one : row.widget->findChildren<QToolButton *>()) {
