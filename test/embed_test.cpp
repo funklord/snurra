@@ -179,6 +179,7 @@ private slots:
 	void what_a_phones_deck_shows_can_be_learned();
 	void the_decks_render_the_player_unfolded_on_them();
 	void a_render_is_what_the_main_output_plays();
+	void a_render_has_the_stems_off_and_the_followers_on();
 	void the_decks_render_is_what_they_play();
 	void an_echo_rings_on_as_its_deck_takes_another_track();
 	void a_player_taken_mid_crossfade_goes_on_crossing();
@@ -6511,6 +6512,132 @@ static std::vector<snurra_tile_state> two_with_beats(const QString &dir) {
 		player[size_t(i)].column = i;
 	}
 	return player;
+}
+
+/*
+ * And as it stood by 2026-12-16 a render had neither: a stem taken off a
+ * track was back in the file, and the followers playing along were not.
+ * A track whose stems are a 220 Hz and a 660 Hz tone, the 220 off, is
+ * rendered without it; and over a silent track, a bass and drums turned on
+ * in the window's rack are in its file, on the track's beats, and not in
+ * one rendered with them off.
+ */
+void embed_test::a_render_has_the_stems_off_and_the_followers_on() {
+	const QString ffmpeg = QStandardPaths::findExecutable(QStringLiteral("ffmpeg"));
+	if (ffmpeg.isEmpty()) QSKIP("no ffmpeg");
+	QTemporaryDir dir;
+	auto samples = [](const QString &path) {
+		std::vector<float> all;
+		std::unique_ptr<snurra_source> source = snurra_open_source(path, 48000, 0);
+		std::vector<float> some(2 * 4096);
+		while (source && !source->stand_in()) {
+			const int n = source->read(some.data(), 4096);
+			if (n <= 0) break;
+			for (int i = 0; i < n; ++i) all.push_back(some[size_t(2 * i)]);
+		}
+		return all;
+	};
+#ifdef CONFIG_SNURRA_STEMS
+	{
+		auto tone = [](const std::vector<float> &all, double hz) {
+			double c = 0, s = 0;
+			const size_t from = 48000, frames = 48000;
+			if (all.size() < from + frames) return -1.0;
+			for (size_t i = 0; i < frames; ++i) {
+				c += all[from + i] * std::cos(2 * M_PI * hz * double(i) / 48000);
+				s += all[from + i] * std::sin(2 * M_PI * hz * double(i) / 48000);
+			}
+			return 2 * std::sqrt(c * c + s * s) / double(frames);
+		};
+		const QString path = dir.filePath(QStringLiteral("tones.stem.mka"));
+		QProcess encode;
+		encode.start(ffmpeg, { "-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i",
+		                       "aevalsrc=0.2*sin(2*PI*220*t)+0.2*sin(2*PI*660*t)|0.2*sin(2*PI*220*t)+0.2*sin(2*PI*660*t):s=48000:d=4", "-f", "lavfi", "-i",
+		                       "aevalsrc=0.2*sin(2*PI*220*t)|0.2*sin(2*PI*220*t):s=48000:d=4", "-f", "lavfi", "-i", "aevalsrc=0|0:s=48000:d=4", "-f", "lavfi", "-i",
+		                       "aevalsrc=0.2*sin(2*PI*660*t)|0.2*sin(2*PI*660*t):s=48000:d=4", "-map", "0", "-map", "1", "-map", "2", "-map", "3", "-map", "2",
+		                       "-metadata:s:a:1", "title=drums", "-metadata:s:a:2", "title=bass", "-metadata:s:a:3", "title=other", "-metadata:s:a:4", "title=vocals",
+		                       "-c:a", "flac", path });
+		QVERIFY(encode.waitForFinished(60000));
+		QVERIFY2(encode.exitCode() == 0, encode.readAllStandardError().constData());
+		QCOMPARE(snurra_stem_names(path).size(), 4);
+		snurra_tile_state state;
+		state.source = path;
+		state.duration_us = 4000000;
+		const QString whole = dir.filePath(QStringLiteral("whole.flac")), without = dir.filePath(QStringLiteral("without.flac")),
+		              none = dir.filePath(QStringLiteral("none.flac"));
+		QString why;
+		QVERIFY2(snurra_render_set({ state }, whole, {}, 48000, nullptr, &why), qPrintable(why));
+		state.stem_levels = { 0.0f, 1.0f, 1.0f, 1.0f };
+		QVERIFY2(snurra_render_set({ state }, without, {}, 48000, nullptr, &why), qPrintable(why));
+		state.stem_levels = { 0.0f, 0.0f, 0.0f, 0.0f };
+		QVERIFY2(snurra_render_set({ state }, none, {}, 48000, nullptr, &why), qPrintable(why));
+		const double high = tone(samples(whole), 660);
+		QVERIFY2(high > 0.05 && std::abs(tone(samples(whole), 220) - high) < 0.01 * high, qPrintable(QString::number(high)));
+		QVERIFY2(tone(samples(without), 220) < 0.001 * high, qPrintable(QString::number(tone(samples(without), 220))));
+		QVERIFY(std::abs(tone(samples(without), 660) - high) < 0.01 * high);
+		QVERIFY(tone(samples(none), 660) < 0.001 * high && tone(samples(none), 660) >= 0);
+	}
+#endif
+#ifdef CONFIG_SNURRA_FOLLOWERS
+	{
+		auto forget = [] {
+			for (const char *group : { "followers", "bass", "drum" }) QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QLatin1String(group));
+		};
+		forget();
+		auto clean = qScopeGuard(forget);
+		/* Silent but for a step no one hears, its beats told. */
+		const QString path = dir.filePath(QStringLiteral("still.wav"));
+		{
+			QFile file(path);
+			QVERIFY(file.open(QIODevice::WriteOnly));
+			file.write(make_wav_of(12 * 48000, [](int) { return 0; }));
+		}
+		snurra_cache_beats(path, -1, snurra_beat_grid{ 24000, 6000, 10, 48000 });
+		snurra_node node;
+		node.set_stays_open(true);
+		node.show();
+		snurra_tile_state state;
+		state.source = path;
+		state.duration_us = 12000000;
+		node.add_tile(state);
+		QTRY_VERIFY_WITH_TIMEOUT(node.findChild<snurra_tile *>()->beats().valid(), 10000);
+		auto rendered = [&](const QString &name) {
+			const QString to = dir.filePath(name);
+			node.render_set(to);
+			QElapsedTimer waited;
+			waited.start();
+			do QTest::qWait(50);
+			while (node.findChild<QProgressDialog *>() && waited.elapsed() < 30000);
+			return samples(to);
+		};
+		auto loudest = [](const std::vector<float> &all, size_t from, size_t to) {
+			float most = 0;
+			for (size_t i = from; i < std::min(to, all.size()); ++i) most = std::max(most, std::abs(all[i]));
+			return most;
+		};
+		snurra_follower_rack *rack = node.followers();
+		const std::vector<float> off = rendered(QStringLiteral("off.flac"));
+		QVERIFY(off.size() == 12 * 48000 && loudest(off, 0, off.size()) < 1e-4f);
+		rack->panel(QStringLiteral("drum"))->findChild<QDial *>(QStringLiteral("snurra-drum-follow"))->setValue(0);
+		for (const char *word : { "drum", "bass" }) rack->panel(QLatin1String(word))->set_on(true);
+		const std::vector<float> on = rendered(QStringLiteral("on.flac"));
+		QVERIFY2(on.size() >= 12 * 48000, qPrintable(QString::number(on.size())));
+		/* In every bar, and the first hit of one on the beats the track
+		 * has: a kick on a beat rises within its first 20 ms. */
+		int struck = 0;
+		for (int bar = 0; bar < 5; ++bar) {
+			const size_t at = size_t(6000 + 96000 * bar);
+			QVERIFY2(loudest(on, at, at + 96000) > 0.02f, qPrintable(QStringLiteral("bar %1").arg(bar)));
+			for (int beat = 0; beat < 4; ++beat) {
+				const size_t here = at + size_t(24000 * beat);
+				struck += loudest(on, here, here + 960) > 2 * loudest(on, here - 960, here) + 0.01f;
+			}
+		}
+		QVERIFY2(struck >= 5, qPrintable(QString::number(struck)));
+		/* And it ends: their last notes died away, not cut or endless. */
+		QVERIFY2(on.size() < 23 * 48000 && loudest(on, on.size() - 480, on.size()) < 2e-3f, qPrintable(QString::number(on.size())));
+	}
+#endif
 }
 
 /*

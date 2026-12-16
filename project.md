@@ -268,6 +268,18 @@ and everything above it knows nothing of SFTP or fuzznet.
   render before; a player of two tones handed over and unfolded makes a
   file as long as its own timeline).
 
+  **The stems and the followers in it, 2026-12-16.** A stem taken off a
+  track came back in the file, and so it did on a deck playing a whole
+  player: the timeline read the mix and knew of no stems. It reads them
+  beside the mix now and sums as a deck does, at the levels each track
+  has as the render starts (a stem moved while the set plays is not
+  written down as a fader's ride is, nor is one sent to the effects).
+  The followers that are on are made again with the same knobs and
+  seeds, play along with the track heard most, before the master's
+  effect, and die away past the set's end. Their lines are drawn afresh:
+  as much the room's as a second playing would be, not the same notes.
+  Tested in `a_render_has_the_stems_off_and_the_followers_on`.
+
   **A render is the main output (the holder, 2026-12-10: "include the
   master effect in renders ... shouldn't a render sound exactly like what
   you play on the main output?").** That is the rule, and
@@ -2095,7 +2107,7 @@ FOLLOW (`index` bit 4). Tested in
 window keeps its three tracks) and `a_window_opens_its_player_in_the_decks`
 (Into a window: the windows end).
 
-**(c3) Scratching -- designed 2026-11-25, not built.** A scratch is the
+**(c3) Scratching -- designed 2026-11-25, built by 2026-12-07.** A scratch is the
 sound following the hand, both ways, at the hand's speed; the deck reads
 forward only, from a decoder, so a seek a mouse move -- the cheap way --
 only stutters, and is not what the holder asked for. The steps, each

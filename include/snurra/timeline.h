@@ -104,6 +104,7 @@ private:
 	int m_rate;
 };
 
+class snurra_follower;
 class snurra_source;
 struct snurra_tile_state;
 
@@ -139,12 +140,15 @@ struct snurra_desk {
 	std::vector<track_t> tracks;               /* in timeline order; none, all as they are */
 	std::vector<snurra_fx_settings> effects;   /* by channel, after its fader */
 	snurra_fx_settings master;                 /* over the whole mix */
+	/* What plays along with the track heard most (follower_rack.h), added
+	 * before the master's effect; one render's own, since it plays them. */
+	std::vector<std::shared_ptr<snurra_follower>> followers;
 };
 
 /*
  * The same through `desk`, in the order the engine has them: each track's
  * filter after its EQ, its gain, its channel's effect on that track's
- * beat, all summed, then the master's effect on the beat of the track
+ * beat, all summed, the followers added, then the master's effect on the beat of the track
  * heard most. Where the set ends the effects are let go, and the source
  * goes on past its length() until an echo or a reverb has rung out (five
  * minutes at most). Read from the start: a seek does not take an effect

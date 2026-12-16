@@ -2043,6 +2043,9 @@ void snurra_node::render_set(const QString &to) {
 	if (states.empty()) return;
 	snurra_desk desk;
 	desk.master = m_engine->master_effect();
+#ifdef CONFIG_SNURRA_FOLLOWERS
+	if (m_rack) desk.followers = m_rack->for_render();
+#endif
 	snurra_render_asked(this, states, m_engine->master_settings(), m_engine->rate(),
 	                    QFileInfo(m_tiles.first()->title()).completeBaseName(), desk, to);
 }

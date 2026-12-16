@@ -69,6 +69,11 @@ public:
 	~snurra_follower() override;
 
 	void follow(const lead_t &lead);
+	/* For a render, which has no clock to keep to: on, following `lead` at
+	 * its own at_us, its bars there composed before this returns. Its
+	 * thread is ended at the first; render_add then, from the same
+	 * thread, with present_us on the same count. */
+	void conduct(const lead_t &lead);
 	void set_on(bool on);
 	bool on() const { return m_on.load(std::memory_order_relaxed); }
 	/* The beat heard now taken as a bar's first, where the grid's beat 0
@@ -136,6 +141,7 @@ protected:
 
 private:
 	void work();
+	bool pass(const lead_t &lead, uint64_t version, int64_t now_us);
 	void forget_bars();
 	void take_up(int64_t step, int rate, int transpose);
 	void publish(int64_t bar, const std::array<uint32_t, 16> &words);
@@ -152,6 +158,7 @@ private:
 	std::thread m_worker;
 
 	/* The worker's own. */
+	std::vector<float> m_buffer, m_stem_buffer;
 	std::unique_ptr<snurra_source> m_reader;
 	QString m_reader_of;
 	int m_reader_track = -1, m_reader_rate = 0;

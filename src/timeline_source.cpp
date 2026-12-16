@@ -15,8 +15,12 @@
 #include "snurra/beats.h"
 #include "snurra/clock.h"
 #include "snurra/deck.h"
+#ifdef CONFIG_SNURRA_FOLLOWERS
+#include "snurra/follower.h"
+#endif
 #include "snurra/source.h"
 #include "snurra/stretch.h"
+#include "snurra/tile.h"
 #include "snurra/tile_state.h"
 
 namespace {
@@ -57,6 +61,67 @@ snurra_timeline timeline_of(const std::vector<const snurra_tile_state *> &order,
 	return timeline;
 }
 
+/*
+ * A track with some of its stems down: its mix and its stems read side by
+ * side and summed as a deck sums them (snurra_deck::render_add) -- m mix +
+ * sum (level - m) stem, m the levels' mean, so every stem up is the mix
+ * and every one off is silence.
+ */
+class stems_source : public snurra_source {
+public:
+	stems_source(std::unique_ptr<snurra_source> mix, const QString &stems, const std::vector<float> &levels, int rate, int64_t fallback,
+	             const std::function<bool()> &interrupted)
+	    : m_mix(std::move(mix)), m_levels(levels) {
+		for (size_t k = 0; k < m_levels.size(); ++k) {
+			std::unique_ptr<snurra_source> one = snurra_open_source(stems, rate, fallback, interrupted);
+			if (!one || one->stand_in() || !one->choose_audio_track(int(k) + 1)) {
+				/* As a deck without its stems: the mix. */
+				m_stems.clear();
+				break;
+			}
+			one->seek(0);
+			m_stems.push_back(std::move(one));
+		}
+		for (float level : m_levels) m_mean += level / float(m_levels.size());
+	}
+	int read(float *out, int frames) override {
+		const int64_t from = m_mix->position();
+		const int got = m_mix->read(out, frames);
+		if (got <= 0 || m_stems.empty()) return got;
+		for (int i = 0; i < 2 * got; ++i) out[i] *= m_mean;
+		m_buffer.resize(size_t(2 * got));
+		for (size_t k = 0; k < m_stems.size(); ++k) {
+			snurra_source &one = *m_stems[k];
+			if (one.position() != from) one.seek(from);
+			int have = 0;
+			while (have < got) {
+				const int more = one.read(m_buffer.data() + 2 * have, got - have);
+				if (more <= 0) break;
+				have += more;
+			}
+			const float by = m_levels[k] - m_mean;
+			for (int i = 0; i < 2 * have; ++i) out[i] += by * m_buffer[size_t(i)];
+		}
+		return got;
+	}
+	bool at_end() const override { return m_mix->at_end(); }
+	void seek(int64_t frame) override { m_mix->seek(frame); }
+	int64_t position() const override { return m_mix->position(); }
+	int64_t length() const override { return m_mix->length(); }
+	void set_interrupt(std::function<bool()> interrupted) override {
+		m_mix->set_interrupt(interrupted);
+		for (auto &one : m_stems) one->set_interrupt(interrupted);
+	}
+	bool stand_in() const override { return m_mix->stand_in(); }
+	void set_length(int64_t frames) override { m_mix->set_length(frames); }
+
+private:
+	std::unique_ptr<snurra_source> m_mix;
+	std::vector<std::unique_ptr<snurra_source>> m_stems;
+	std::vector<float> m_levels, m_buffer;
+	float m_mean = 0;
+};
+
 /* One tile of the timeline: what it plays and how. */
 struct part {
 	QString name;                 /* the sound's: a file, a URL, a test's name */
@@ -74,6 +139,11 @@ struct part {
 	bool high_pass = false;
 	snurra_ride crossfader;       /* as it was moved under the track */
 	size_t channel = 0;           /* whose effect it goes through */
+	QString stems;                /* its stems' file, if it has one, their names and levels */
+	QStringList stem_names;
+	std::vector<float> stem_levels;
+	bool stems_moved = false;     /* any of them not up */
+	int semitones = 0;            /* how far it is heard from its file's key */
 };
 
 /* A part being heard: its source open, read through its stretch. */
@@ -146,6 +216,19 @@ public:
 				made.high_pass = on.filter > 0;
 				made.channel = size_t(std::max(0, on.channel));
 			}
+			/* A stem file's mix is its sound track 0, which a tile's state
+			 * says once it is open (snurra_follower_lead). */
+			snurra_tile_state plain = state;
+			if (plain.audio_track == 0) plain.audio_track = -1;
+			const bool moved = std::any_of(state.stem_levels.begin(), state.stem_levels.end(), [](float level) { return level != 1.0f; });
+			if (moved || !desk.followers.empty()) made.stems = snurra_tile::stems_for(plain);
+			if (!made.stems.isEmpty()) {
+				made.stem_names = snurra_stem_names(made.stems);
+				for (int k = 0; k < made.stem_names.size() && k < snurra_deck::STEMS; ++k)
+					made.stem_levels.push_back(k < state.stem_levels.size() ? state.stem_levels.at(k) : 1.0f);
+				made.stems_moved = moved && !made.stem_levels.empty();
+			}
+			made.semitones = state.key_shift + (state.key_lock ? 0 : int(std::lround(12 * std::log2(track.tempo))));
 			m_parts.push_back(std::move(made));
 		}
 		m_voices.resize(m_parts.size());
@@ -161,7 +244,10 @@ public:
 		}
 		for (const snurra_fx_settings &asked : desk.effects) m_channels.push_back(effect_of(asked));
 		m_master = effect_of(desk.master);
-		m_ringing = m_master.unit != nullptr;
+#ifdef CONFIG_SNURRA_FOLLOWERS
+		m_followers = desk.followers;
+#endif
+		m_ringing = m_master.unit != nullptr || follows();
 		for (const effect &one : m_channels) m_ringing = m_ringing || one.unit;
 	}
 
@@ -263,7 +349,7 @@ private:
 			for (int i = 0; i < 2 * frames; ++i) out[i] += one.gathered[size_t(i)];
 			std::fill(one.gathered.begin(), one.gathered.end(), 0.0f);
 		}
-		if (!m_master.unit) return;
+		if (!m_master.unit && !follows()) return;
 		double loudest = 0;
 		int leading = -1;
 		for (size_t i = 0; i < m_voices.size(); ++i) {
@@ -271,9 +357,61 @@ private:
 			loudest = m_voices[i].loudness;
 			leading = int(i);
 		}
+		play_along(loudest > LEAST ? leading : -1, out, frames);
+		if (!m_master.unit) return;
 		if (leading >= 0) keep_to(m_master, size_t(leading));
 		run(m_master, out, frames);
 	}
+
+#ifdef CONFIG_SNURRA_FOLLOWERS
+	static constexpr double LEAST = SNURRA_FOLLOW_LEAST;
+	bool follows() const { return !m_followers.empty(); }
+	std::vector<std::shared_ptr<snurra_follower>> m_followers;
+
+	/* The followers on part `leading`, as snurra_follower_lead finds the
+	 * deck to follow -- on none, what sounds of them let go -- counted in
+	 * the set's own time. */
+	void play_along(int leading, float *out, int frames) {
+		if (m_followers.empty()) return;
+		snurra_follower::lead_t lead;
+		lead.at_us = snurra_frames_to_us(m_position + m_rung, m_rate);
+		lead.rate = m_rate;
+		if (leading >= 0) {
+			const part &one = m_parts[size_t(leading)];
+			const snurra_timeline_track &track = m_timeline.tracks[size_t(leading)];
+			lead.source = one.name;
+			lead.audio_track = one.audio_track;
+			lead.grid = track.grid;
+			lead.frame = std::llround(double(m_position - m_starts[size_t(leading)]) * track.tempo + double(track.offset));
+			lead.tempo = track.tempo;
+			lead.playing = true;
+			lead.semitones = one.semitones;
+			lead.stems = one.stems;
+			lead.stem_names = one.stem_names;
+			lead.stem_levels = one.stem_levels;
+		}
+		m_along.assign(size_t(2 * frames), 0.0f);
+		for (const std::shared_ptr<snurra_follower> &one : m_followers) {
+			one->conduct(lead);
+			one->render_add(m_along.data(), frames, m_rate, lead.at_us);
+		}
+		m_along_peak = 0;
+		for (int i = 0; i < 2 * frames; ++i) {
+			out[i] += m_along[size_t(i)];
+			m_along_peak = std::max(m_along_peak, std::abs(m_along[size_t(i)]));
+		}
+	}
+	/* Past the set's end, their last notes still dying away: ten seconds
+	 * of it at most. */
+	bool along_rings() const { return m_along_peak > 1e-4f && m_rung < int64_t(m_rate) * 10; }
+	std::vector<float> m_along;
+	float m_along_peak = 0;
+#else
+	static constexpr double LEAST = 0;
+	bool follows() const { return false; }
+	void play_along(int, float *, int) {}
+	bool along_rings() const { return false; }
+#endif
 
 	/* Past the set's end: the effects let go, and what rings of them. */
 	int ring_on(float *out, int frames) {
@@ -294,6 +432,7 @@ private:
 #else
 		m_ringing = false;
 #endif
+		m_ringing = m_ringing || along_rings();
 		if (m_rung >= int64_t(m_rate) * 300) m_ringing = false;
 		return frames;
 	}
@@ -361,6 +500,8 @@ private:
 			heard.source = !one.player.empty() ? snurra_open_timeline(one.player, m_rate, m_interrupted)
 			                                   : snurra_open_source(one.name, m_rate, one.fallback, m_interrupted);
 			if (one.audio_track >= 0) heard.source->choose_audio_track(one.audio_track);
+			if (one.stems_moved)
+				heard.source = std::make_unique<stems_source>(std::move(heard.source), one.stems, one.stem_levels, m_rate, one.fallback, m_interrupted);
 			heard.chunk.assign(2 * 1024, 0.0f);
 			heard.isolator.make(m_rate, one.eq_asked.splits);
 			heard.isolator.gains(one.eq_asked, heard.eq_gain);

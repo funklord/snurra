@@ -70,6 +70,9 @@ public:
 	/* Sets `style`'s knobs and instrument, as its menu does. */
 	void use_style(const style_spec &style);
 
+	/* `follower` -- another of its kind -- set as the knobs stand. */
+	void set_up(snurra_follower *follower) { apply(follower); }
+
 	bool on() const;
 	void set_on(bool on);
 	/* Its word, with its number where it is not the first of its kind:

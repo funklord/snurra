@@ -1868,6 +1868,9 @@ bool snurra_dj_private::write_ride(int track, std::vector<snurra_tile_state> &st
 snurra_desk snurra_dj_private::desk_now() const {
 	snurra_desk desk;
 	if (engine) desk.master = engine->master_effect();
+#ifdef CONFIG_SNURRA_FOLLOWERS
+	if (rack) desk.followers = rack->for_render();
+#endif
 	if (!score) return desk;
 	for (int deck = 0; deck < decks.size(); ++deck)
 		desk.effects.push_back(decks[deck]->tile ? decks[deck]->tile->deck()->effect() : snurra_fx_settings{});

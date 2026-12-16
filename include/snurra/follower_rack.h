@@ -66,6 +66,9 @@ public:
 	/* The device's follower, made if it is not yet; null for no such
 	 * device, or an engine with no room. */
 	snurra_follower *follower(const QString &word);
+	/* Those that are on, made again with the same knobs and the same
+	 * draws, for a render to play (snurra_desk::followers). */
+	std::vector<std::shared_ptr<snurra_follower>> for_render() const;
 	template <typename T>
 	T *follower_as(const char *word) {
 		return dynamic_cast<T *>(follower(QString::fromLatin1(word)));

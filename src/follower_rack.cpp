@@ -325,6 +325,21 @@ snurra_follower *snurra_follower_rack::follower(const QString &word) {
 	return one->follower;
 }
 
+std::vector<std::shared_ptr<snurra_follower>> snurra_follower_rack::for_render() const {
+	std::vector<std::shared_ptr<snurra_follower>> all;
+	for (const std::unique_ptr<device_t> &one : m_devices) {
+		if (!one->follower || !one->follower->on()) continue;
+		std::shared_ptr<snurra_follower> made = KINDS[one->kind].follower(uint32_t(one->number));
+		one->panel->set_up(made.get());
+		/* The pads' sounds as they are now, and no word of later ones. */
+		QObject now;
+		if (snurra_drum_follower *drums = dynamic_cast<snurra_drum_follower *>(made.get())) snurra_drum_take_pad_sounds(drums, &now);
+		all.push_back(std::move(made));
+	}
+	qCDebug(follower_rack_log, "%d of %d devices go into a render", int(all.size()), int(m_devices.size()));
+	return all;
+}
+
 /* The deck heard most that has beats leads them, as it leads the phase
  * meters; told where it is twenty times a second, so a tempo moved is
  * followed within a beat's fraction. */
