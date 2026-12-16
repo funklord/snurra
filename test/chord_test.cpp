@@ -106,6 +106,7 @@ private slots:
 	void the_guitar_follower_plays_a_files_chords();
 	void the_organ_sounds_its_drawbars_and_the_house_organ_dies();
 	void the_organ_follower_plays_a_files_chords();
+	void a_follower_plays_on_wherever_the_deck_jumps();
 };
 
 /*
@@ -656,6 +657,92 @@ void chord_test::the_organ_follower_plays_a_files_chords() {
 	QTRY_VERIFY_WITH_TIMEOUT(follower.chords_of(1, chords), 3000);
 	QVERIFY(!onsets(chords).empty());
 	for (int s : onsets(chords)) QCOMPARE(chords[size_t(s)].mask, triad(ROOTS[1], MINOR[1]));
+}
+
+/*
+ * The deck jumped back, round a loop and into a held chord's middle (the
+ * holder, 2026-12-16: "when the followers are on and I jump they often
+ * switch off"): the bar it lands in is composed, or still held, and the
+ * chord that would be sounding there sounds. Before, nothing was composed
+ * until the deck came up to where it had been.
+ */
+void chord_test::a_follower_plays_on_wherever_the_deck_jumps() {
+	QTemporaryDir dir;
+	const QString path = dir.filePath(QStringLiteral("chords.wav"));
+	{
+		QFile file(path);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav_of(RATE * 60, [&](int i) {
+			const int c = (i / (4 * BEAT)) % 4;
+			double v = 0;
+			for (int n : { ROOTS[c], ROOTS[c] + (MINOR[c] ? 3 : 4), ROOTS[c] + 7 }) v += std::sin(2 * M_PI * hz(n) * i / RATE);
+			return int(3000 * v);
+		}));
+	}
+	snurra_chord_follower follower;
+	snurra_chord_params asked = plain();
+	asked.density = 0;
+	asked.length = 1;
+	asked.attack = 0;
+	asked.memory = 1;
+	follower.set_params(asked);
+	follower.set_on(true);
+	snurra_follower::lead_t lead;
+	lead.source = path;
+	lead.grid = snurra_beat_grid{ double(BEAT), 0, 10, RATE };
+	lead.rate = RATE;
+	lead.tempo = 0.001;
+	lead.playing = true;
+	auto at_beat = [&](double beat) {
+		lead.at_us = snurra_clock_us();
+		lead.frame = int64_t(beat * BEAT);
+		follower.follow(lead);
+	};
+	auto right = [&](int64_t bar) {
+		snurra_chord_bar chords;
+		if (!follower.chords_of(bar, chords) || onsets(chords).empty()) return false;
+		for (int s : onsets(chords))
+			if (chords[size_t(s)].mask != triad(ROOTS[bar % 4], MINOR[bar % 4])) return false;
+		return true;
+	};
+	/* On to a bar far in, then back, and on again. */
+	for (int64_t bar : { int64_t(8), int64_t(1), int64_t(5), int64_t(2), int64_t(0) }) {
+		at_beat(4 * double(bar) + 0.5);
+		QTRY_COMPARE_WITH_TIMEOUT(follower.bar_now(), bar, 3000);
+		QTRY_VERIFY2_WITH_TIMEOUT(right(bar) && right(bar + 1), qPrintable(QStringLiteral("bar %1").arg(bar)), 2000);
+	}
+	/* Round a loop of four bars: at its last, the first is held still,
+	 * for the moment the deck is back there. */
+	for (int64_t bar = 0; bar < 4; ++bar) {
+		at_beat(4 * double(bar) + 0.5);
+		QTRY_VERIFY_WITH_TIMEOUT(follower.bar_now() == bar && right(bar + 1), 3000);
+	}
+	QVERIFY(right(0));
+	/* Into the middle of a chord held through its bar: it sounds. */
+	snurra_chord_bar held;
+	QVERIFY(follower.chords_of(2, held));
+	QCOMPARE(onsets(held), std::set<int>{ 0 });
+	auto loudness = [&] {
+		std::vector<float> out(size_t(2 * 4800), 0.0f);
+		double sum = 0;
+		for (int block = 0; block < 4; ++block) {
+			std::fill(out.begin(), out.end(), 0.0f);
+			follower.render_add(out.data(), 4800, RATE, snurra_clock_us());
+		}
+		for (float v : out) sum += double(v) * double(v);
+		return std::sqrt(sum / double(out.size()));
+	};
+	at_beat(4 * 2 + 1.6);
+	QTRY_COMPARE_WITH_TIMEOUT(follower.bar_now(), int64_t(2), 3000);
+	QTest::qWait(100);
+	QVERIFY2(loudness() > 0.01, qPrintable(QString::number(loudness())));
+	/* Stopped, it lets go; off on again there, it is taken up too. */
+	lead.playing = false;
+	follower.follow(lead);
+	QTRY_VERIFY_WITH_TIMEOUT(loudness() < 1e-3, 5000);
+	lead.playing = true;
+	at_beat(4 * 2 + 1.6);
+	QTRY_VERIFY_WITH_TIMEOUT(loudness() > 0.01, 3000);
 }
 
 int run_chord_tests(int argc, char **argv) {

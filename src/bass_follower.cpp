@@ -564,6 +564,8 @@ void snurra_bass_follower::begin_step(int64_t step, uint32_t word, int rate, int
 	m_note_end = double(step) + got.steps;
 }
 
+double snurra_bass_follower::lasts(uint32_t word) const { return double(unpack(word).steps); }
+
 double snurra_bass_follower::act(double at, int rate) {
 	if (m_voice.held() && at >= m_note_end) m_voice.note_off();
 	if (m_pending && at >= m_due) {

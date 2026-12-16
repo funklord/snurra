@@ -31,8 +31,10 @@ class snurra_tile;
  * and the follower names one, and has each beat heard; then has each bar
  * composed before it comes, into sixteen words. The callback plays the
  * bar's sixteenths on the deck's beat, read from where the deck is heard,
- * from four bars held lock-free (a word a sixteenth, the bar's number
- * written last). Once a file, the bar's first beat is found by ear
+ * from sixteen bars held lock-free (a word a sixteenth, the bar's number
+ * written last). Wherever the deck goes -- back, on, round a loop -- the
+ * bar there is the one wanted next, and what would be sounding there is
+ * taken up. Once a file, the bar's first beat is found by ear
  * (snurra_bass_downbeat), and "one" pressed is kept over it -- one for
  * every follower of the file, so the bass and the drums start their
  * bars together. Turned off,
@@ -107,6 +109,13 @@ protected:
 	/* What is due by `at` (in sixteenths) done; when the next is due, or
 	 * infinity. */
 	virtual double act(double at, int rate) = 0;
+	/* How long `word` sounds, in sixteenths, where one begun before now
+	 * is taken up again -- a held chord, after a jump into its middle or
+	 * turned on there; 0, the default, for one only struck. */
+	virtual double lasts(uint32_t word) const {
+		(void)word;
+		return 0;
+	}
 	/* Off, stopped, or the deck jumped: what is sounding let go. */
 	virtual void let_go() = 0;
 	/* The voice, added into `out`. */
@@ -122,6 +131,8 @@ protected:
 
 private:
 	void work();
+	void forget_bars();
+	void take_up(int64_t step, int rate, int transpose);
 	void publish(int64_t bar, const std::array<uint32_t, 16> &words);
 	bool word_of(int64_t bar, int step, uint32_t &word) const;
 
@@ -144,12 +155,18 @@ private:
 	int m_heard_one = 0;
 	bool m_downbeat_sought = false;   /* for this file */
 	uint64_t m_shared_seen = 0;       /* the bars another follower told, last taken */
-	int64_t m_composed_to = INT64_MIN;
-	uint64_t m_composed_version = 0;
+	uint64_t m_heard_version = 0;     /* of what was asked */
+	snurra_beat_grid m_heard_grid;
+	std::vector<float> m_heard_levels;
+	/* What each slot's bar was composed from, by m_made: one composed
+	 * since nothing changed is kept, so a loop plays its own bars again
+	 * and a jump back finds them. */
+	uint64_t m_made = 1;
+	std::array<uint64_t, 16> m_slot_made{};
 
 	/* Shared with the callback, lock-free. */
-	std::array<std::atomic<int64_t>, 4> m_slot_bar{};
-	std::array<std::array<std::atomic<uint32_t>, 16>, 4> m_slot_steps{};
+	std::array<std::atomic<int64_t>, 16> m_slot_bar{};
+	std::array<std::array<std::atomic<uint32_t>, 16>, 16> m_slot_steps{};
 	std::atomic<uint32_t> m_clock_version{ 0 };
 	std::atomic<int64_t> m_clock_us{ 0 };
 	std::atomic<double> m_clock_beat{ 0 };
@@ -163,6 +180,7 @@ private:
 
 	/* The callback's own. */
 	int64_t m_last_step = INT64_MIN;
+	bool m_take_up = false;   /* come from elsewhere: what sounds here, once it is known */
 
 protected:
 	/* For a view and a test: a bar's words as published, false where it

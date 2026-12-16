@@ -16,7 +16,7 @@ namespace {
 constexpr int64_t WRITING = INT64_MIN;
 
 int64_t floor_div(int64_t a, int64_t b) { return a >= 0 ? a / b : -((-a + b - 1) / b); }
-size_t slot_of(int64_t bar) { return size_t(((bar % 4) + 4) % 4); }
+size_t slot_of(int64_t bar) { return size_t(((bar % 16) + 16) % 16); }
 
 /*
  * The bar's first beat of a file, one for every follower of it (the
@@ -120,6 +120,14 @@ void snurra_follower::set_one() {
 	m_wake.notify_all();
 }
 
+/* Every bar held is of something else now -- another file, or bars that
+ * start elsewhere -- and none of them is played. */
+void snurra_follower::forget_bars() {
+	forget();
+	++m_made;
+	for (std::atomic<int64_t> &bar : m_slot_bar) bar.store(WRITING, std::memory_order_release);
+}
+
 void snurra_follower::publish(int64_t bar, const std::array<uint32_t, 16> &words) {
 	const size_t slot = slot_of(bar);
 	m_slot_bar[slot].store(WRITING, std::memory_order_relaxed);
@@ -186,8 +194,7 @@ void snurra_follower::work() {
 			m_reader_of = lead.source;
 			m_reader_track = lead.audio_track;
 			m_reader_rate = lead.rate;
-			forget();
-			m_composed_to = INT64_MIN;
+			forget_bars();
 			/* Another file: its own bars, found by ear (below) or
 			 * pressed, from the next pass. */
 			m_downbeat_sought = false;
@@ -215,9 +222,10 @@ void snurra_follower::work() {
 		}
 		/* The beats heard are counted from the first: a new one, heard
 		 * again. */
-		if (one != m_heard_one) {
+		if (one != m_heard_one || grid.period != m_heard_grid.period || grid.first != m_heard_grid.first) {
 			m_heard_one = one;
-			forget();
+			m_heard_grid = grid;
+			forget_bars();
 		}
 		if (!m_reader) continue;
 		/* The stem it hears from, where the track has stems. */
@@ -230,14 +238,19 @@ void snurra_follower::work() {
 				if (m_stem && !m_stem->choose_audio_track(at + 1)) m_stem.reset();
 			}
 			forget();
-			m_composed_to = std::min(m_composed_to, bar_now - 1);
+			++m_made;
 		}
 		/* Asked otherwise: this bar and the next composed again. */
-		if (version != m_composed_version) {
-			m_composed_version = version;
-			m_composed_to = std::min(m_composed_to, bar_now - 1);
+		if (version != m_heard_version) {
+			m_heard_version = version;
+			++m_made;
 		}
-		m_composed_to = std::max(m_composed_to, bar_now - 1);
+		/* A stem up or down: from the next bar. */
+		if (lead.stem_levels != m_heard_levels) {
+			m_heard_levels = lead.stem_levels;
+			for (size_t slot = 0; slot < m_slot_made.size(); ++slot)
+				if (slot != slot_of(bar_now)) m_slot_made[slot] = 0;
+		}
 		const int64_t frames = std::max<int64_t>(64, std::llround(period));
 		/* One beat from `start`: the mix's frames and the stem's. */
 		auto read = [&](snurra_source *from, std::vector<float> &into, int64_t start) {
@@ -289,8 +302,14 @@ void snurra_follower::work() {
 				}
 			}
 		}
-		while (m_composed_to < bar_now + 1) {
-			const int64_t bar = m_composed_to + 1;
+		/* The bar playing and the next, wherever the deck now is, unless
+		 * they are held. It went only onwards from the last composed until
+		 * 2026-12-16: after a jump back nothing was composed before the
+		 * deck had come up to there again, and a loop of four bars lost
+		 * its first to the one after its last. */
+		for (int64_t bar = bar_now; bar <= bar_now + 1; ++bar) {
+			const size_t slot = slot_of(bar);
+			if (m_slot_bar[slot].load(std::memory_order_relaxed) == bar && m_slot_made[slot] == m_made) continue;
 			for (int b = 0; b < 4; ++b) {
 				const int64_t index = 4 * bar + b;
 				if (heard(index)) continue;
@@ -300,9 +319,22 @@ void snurra_follower::work() {
 				hear(index, buffer.data(), got, stem_got > 0 ? stem_buffer.data() : nullptr, stem_got, lead.rate);
 			}
 			publish(bar, compose(bar, lead));
-			m_composed_to = bar;
+			m_slot_made[slot] = m_made;
 		}
 		forget_before(4 * (bar_now - 1));
+	}
+}
+
+/* What began before `step` and would sound still, begun again: the
+ * nearest before it that began, if it lasts till here. */
+void snurra_follower::take_up(int64_t step, int rate, int transpose) {
+	for (int64_t from = step - 1; from >= step - 32; --from) {
+		const int64_t bar = floor_div(from, 16);
+		uint32_t word = 0;
+		if (!word_of(bar, int(from - 16 * bar), word)) return;
+		if (word == 0) continue;
+		if (lasts(word) > double(step - from)) begin_step(from, word, rate, transpose);
+		return;
 	}
 }
 
@@ -332,12 +364,23 @@ void snurra_follower::render_add(float *out, int frames, int rate, int64_t prese
 		const int64_t step = int64_t(std::floor(at));
 		if (step != m_last_step) {
 			/* Back, or far on: what was sounding is let go. */
-			if (m_last_step != INT64_MIN && (step < m_last_step || step > m_last_step + 2)) let_go();
+			const bool from_nowhere = m_last_step == INT64_MIN || step < m_last_step || step > m_last_step + 2;
+			if (from_nowhere && m_last_step != INT64_MIN) let_go();
+			m_take_up = m_take_up || from_nowhere;
 			m_last_step = step;
 			const int64_t bar = floor_div(step, 16);
 			uint32_t word = 0;
-			if (!word_of(bar, int(step - 16 * bar), word)) word = 0;
+			/* Not composed yet, just after a jump: taken up once it is. */
+			const bool known = word_of(bar, int(step - 16 * bar), word);
+			if (!known) {
+				word = 0;
+				m_take_up = true;
+			}
 			begin_step(step, word, rate, transpose);
+			if (known && m_take_up) {
+				if (word == 0) take_up(step, rate, transpose);
+				m_take_up = false;
+			}
 		}
 		double next = std::min(std::floor(at) + 1, act(at, rate));
 		if (next <= at) next = std::floor(at) + 1;

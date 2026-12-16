@@ -174,6 +174,7 @@ protected:
 	std::array<uint32_t, 16> compose(int64_t bar, const lead_t &lead) override;
 	void begin_step(int64_t step, uint32_t word, int rate, int transpose) override;
 	double act(double at, int rate) override;
+	double lasts(uint32_t word) const override { return double(snurra_chord_unpack(word).steps); }
 	void let_go() override { m_voice.release(); }
 	void sound(float *out, int frames, int rate) override;
 
