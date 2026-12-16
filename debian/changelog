@@ -1,3 +1,11 @@
+snurra (0.16) unstable; urgency=medium
+
+  * The followers are a rack: as many as you add, several of the same kind.
+  * A follower plays on after a jump, and round a loop.
+  * A fifth follower turned on at once is heard.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Wed, 16 Dec 2026 13:19:11 +0100
+
 snurra (0.15-014) unstable; urgency=medium
 
   * Debug entries are no longer printed in the terminal unless asked for.
