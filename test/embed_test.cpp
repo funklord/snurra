@@ -227,6 +227,7 @@ private slots:
 	void the_bass_followers_panel_and_controller_set_it();
 	void the_rack_holds_as_many_followers_as_are_added();
 	void the_rack_is_a_row_or_a_stack_and_folds();
+	void a_mixs_tracks_are_marked_on_the_waveforms();
 	void the_beat_lights_show_a_grid_that_is_wrong();
 	void the_set_is_rated_as_it_plays();
 	void a_decks_cues_are_found_and_named_until_a_hand_takes_them();
@@ -11437,9 +11438,12 @@ void embed_test::the_set_is_rated_as_it_plays() {
 				block[size_t(2 * i)] = block[size_t(2 * i + 1)] = kind ? float(v) : 0.0f;
 			}
 			tap.put(block.data(), 48000);
-			if (s % 4 == 3) QTest::qWait(260);   /* the ring holds eight */
+			/* The ring holds eight: taken before more is put, however
+			 * slow the machine. */
+			if (s % 4 == 3)
+				while (tap.waiting() > 0) QTest::qWait(20);
 		}
-		QTest::qWait(300);
+		while (tap.waiting() > 0) QTest::qWait(20);
 	};
 	feed(20, 1);
 	QCOMPARE(rating.now(), -1);   /* too little to say */
@@ -11549,6 +11553,57 @@ void embed_test::the_beat_lights_show_a_grid_that_is_wrong() {
 	snurra_deck_waves::deck where;
 	waves->fill(0, where);
 	QVERIFY(!where.lights.known && where.lights.hit_ms < 0);
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
+}
+
+/*
+ * A mix with a tracklist -- a cue sheet beside it -- on a deck: its
+ * tracks are said under the pointer, each from where it starts to where
+ * the next does, on the overview and on the scrolling waveform; the last
+ * to the mix's end.
+ */
+void embed_test::a_mixs_tracks_are_marked_on_the_waveforms() {
+#ifdef CONFIG_SNURRA_DJ
+	QTemporaryDir dir;
+	const QString path = dir.filePath(QStringLiteral("set.wav"));
+	{
+		QFile file(path);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav_of(48000 * 60, [](int i) { return int(6000 * std::sin(i * 0.05)); }));
+		QFile cue(dir.filePath(QStringLiteral("set.cue")));
+		QVERIFY(cue.open(QIODevice::WriteOnly));
+		cue.write("FILE \"set.wav\" WAVE\n  TRACK 01 AUDIO\n    TITLE \"First\"\n    INDEX 01 00:00:00\n  TRACK 02 AUDIO\n    TITLE \"Second\"\n    INDEX 01 00:20:00\n"
+		          "  TRACK 03 AUDIO\n    TITLE \"Third\"\n    INDEX 01 00:45:00\n");
+	}
+	snurra_dj dj;
+	dj.resize(1200, 760);
+	dj.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&dj));
+	snurra_media media;
+	media.path = path;
+	QVERIFY(dj.load(0, media));
+	snurra_tile *tile = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChild<snurra_tile *>();
+	QTRY_VERIFY_WITH_TIMEOUT(tile && tile->deck()->length() > 0, 10000);
+	QCOMPARE(tile->chapter_count(), 3);
+	snurra_deck_waves *waves = dj.findChild<snurra_deck_waves *>();
+	tile->seek_by(20000000);
+	QTRY_VERIFY(tile->deck()->position_at(snurra_clock_us()) == 20 * 48000);
+	QTest::qWait(60);
+	const double y = waves->height() / 4.0, middle = waves->width() / 2.0;
+	const double second = waves->width() / waves->span();
+	QCOMPARE(waves->chapter_said(QPointF(middle - second, y)), QStringLiteral("1. First, 0:00 to 0:20"));
+	QCOMPARE(waves->chapter_said(QPointF(middle + second, y)), QStringLiteral("2. Second, 0:20 to 0:45"));
+	QVERIFY(waves->chapter_said(QPointF(middle, waves->height() * 0.75)).isEmpty());   /* an empty deck's lane */
+	/* The overview's, asked as a pointer asks. */
+	QWidget *overview = tile->findChild<QWidget *>(QStringLiteral("snurra-waveform"));
+	QVERIFY(overview);
+	const QPoint at(overview->width() * 9 / 10, overview->height() / 2);
+	QHelpEvent asked(QEvent::ToolTip, at, overview->mapToGlobal(at));
+	QApplication::sendEvent(overview, &asked);
+	QCOMPARE(QToolTip::text(), QStringLiteral("3. Third, 0:45 to 1:00"));
+	QToolTip::hideText();
 #else
 	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
 #endif

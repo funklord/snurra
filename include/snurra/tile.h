@@ -430,6 +430,7 @@ public:
 	/* Chapters, a mix's tracklist (source.h): how many, the title of the
 	 * one playing, and mplayer's ! and @ stepping between them. */
 	int chapter_count() const { return int(m_chapters.size()); }
+	const std::vector<snurra_chapter> &chapters() const { return m_chapters; }
 	QString chapter_title() const;
 	void step_chapter(int direction);
 	/* The EQ (eq.h): low, mid and high in dB, each layout's bands in

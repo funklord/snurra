@@ -35,17 +35,21 @@ public:
 	void take(std::vector<float> &into) {
 		const uint64_t to = m_put.load(std::memory_order_acquire);
 		/* A quarter kept clear of the callback, which may be writing. */
-		if (to - m_taken > FRAMES * 3 / 4) m_taken = to - FRAMES * 3 / 4;
-		for (; m_taken < to; ++m_taken) into.push_back(m_ring[m_taken % FRAMES].load(std::memory_order_relaxed));
+		uint64_t at = m_taken.load(std::memory_order_relaxed);
+		if (to - at > FRAMES * 3 / 4) at = to - FRAMES * 3 / 4;
+		for (; at < to; ++at) into.push_back(m_ring[at % FRAMES].load(std::memory_order_relaxed));
+		m_taken.store(to, std::memory_order_release);
 	}
 	/* What is there let go of, unheard: before listening anew. */
-	void skip() { m_taken = m_put.load(std::memory_order_acquire); }
+	void skip() { m_taken.store(m_put.load(std::memory_order_acquire), std::memory_order_release); }
+	/* Frames put and not yet taken, for any thread. */
+	uint64_t waiting() const { return m_put.load(std::memory_order_acquire) - m_taken.load(std::memory_order_acquire); }
 
 private:
 	static constexpr size_t FRAMES = size_t(1) << 19;
 	std::atomic<float> *m_ring;
 	std::atomic<uint64_t> m_put{ 0 };
-	uint64_t m_taken = 0;
+	std::atomic<uint64_t> m_taken{ 0 };
 	std::atomic<bool> m_on{ false };
 };
 

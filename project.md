@@ -2257,6 +2257,17 @@ loaded after the view is shown can still ask more than the window then
 has -- at the offscreen platform's own 720 px screen the strip still
 overlapped, so `make screenshots` gives it a 1600 x 1200 screen.
 
+**A mix's tracks on every waveform, 2026-12-16** {#mix-marks} (the
+holder: "mark mixes with tracklists in all the waveforms views where a
+tune starts and ends and a tiny text if it fits, or mouseover"). From the
+chapters a tile has had since 2026-11-13: the overview tints every other
+track, with a line between two and each name at its foot where four
+letters of it fit; the decks' scrolling waveforms have a line where one
+ends and the next begins, the name of each on its own side. Under the
+pointer either says it whole: "2. Name, 20:10 to 24:55". A chapter ends
+where the next begins; a tracklist that says otherwise (a cue sheet's
+gaps) is read so. Tested in `a_mixs_tracks_are_marked_on_the_waveforms`.
+
 **Beat lights, 2026-12-16** {#beat-lights} (the holder: "a tiny beat
 view that flashes main and sub beats for each track and for the output
 totals. So we can tell if something is acting up or not following the

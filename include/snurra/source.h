@@ -240,6 +240,8 @@ snurra_tags snurra_read_tags(const QString &path);
 bool snurra_video_by_name(const QString &path);
 
 std::vector<snurra_chapter> snurra_read_chapters(const QString &path);
+/* One for a tooltip: "3. Name, 12:34 to 17:20", `index` from 0. */
+QString snurra_chapter_said(int index, const QString &title, double from_s, double to_s);
 
 /*
  * The chapters of a name no file has -- a host's (snurra_set_bytes_resolver)

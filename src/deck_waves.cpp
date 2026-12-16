@@ -8,6 +8,8 @@
 #include <QPainter>
 #include <QSettings>
 #include <QTimer>
+#include <QHelpEvent>
+#include <QToolTip>
 #include <QWheelEvent>
 
 #include <algorithm>
@@ -237,6 +239,36 @@ void snurra_deck_waves::lights_t::set(double beats_now, double beats_a_second, d
 	hit_off = (then - std::floor(then + 0.5)) / 2;
 }
 
+QString snurra_deck_waves::chapter_said(const QPointF &at) const {
+	double along = 0;
+	const int lane = lane_at(at, along);
+	deck where;
+	if (lane < 0 || !fill) return QString();
+	fill(lane, where);
+	if (!where.loaded || !where.chapters) return QString();
+	const double length = m_layout == stacked ? width() : upright() ? height() : double(width()) / std::max(1, int(m_peaks.size()));
+	const double seconds = where.seconds + (along - length / 2) / length * m_span;
+	for (int i = int(where.chapters->size()) - 1; i >= 0; --i) {
+		const double from = double((*where.chapters)[size_t(i)].start_us) / 1e6;
+		if (seconds < from) continue;
+		const double to = size_t(i) + 1 < where.chapters->size() ? double((*where.chapters)[size_t(i) + 1].start_us) / 1e6 : where.length;
+		return snurra_chapter_said(i, (*where.chapters)[size_t(i)].title, from, to);
+	}
+	return QString();
+}
+
+bool snurra_deck_waves::event(QEvent *event) {
+	if (event->type() == QEvent::ToolTip) {
+		const QHelpEvent *asked = static_cast<QHelpEvent *>(event);
+		const QString said = chapter_said(QPointF(asked->pos()));
+		if (!said.isEmpty()) {
+			QToolTip::showText(asked->globalPos(), said, this);
+			return true;
+		}
+	}
+	return QWidget::event(event);
+}
+
 QRectF snurra_deck_waves::lights_rect(int deck) const {
 	const double line = std::max(8.0, fontMetrics().height() * 0.8);
 	const double wide = line * 4.6;
@@ -424,6 +456,35 @@ void snurra_deck_waves::paint_lane(QPainter &painter, int i, const deck &where, 
 				painter.setBrush(QColor(0xf0, 0xa0, 0x30));
 				painter.drawPolygon(QPolygonF{ QPointF(x - size, 0), QPointF(x + size, 0), QPointF(x, size * 1.4) });
 				painter.restore();
+			}
+		}
+		/* A mix's tracks: a line where one ends and the next begins, the
+		 * name of each on its own side of it. */
+		if (where.chapters) {
+			const double top = std::max(8.0, fontMetrics().height() * 0.8) + 3;   /* under the lights */
+			const QColor gold(0xd8, 0xa8, 0x20);
+			QColor under = palette().color(QPalette::Base);
+			under.setAlphaF(0.7f);
+			painter.setFont(small);
+			for (size_t c = 0; c < where.chapters->size(); ++c) {
+				const double x = x_of(double((*where.chapters)[c].start_us) / 1e6);
+				if (x < -along || x > 2 * along) continue;
+				if (x >= 0 && x <= along) painter.fillRect(QRectF(x - 1, 0, 2, across), gold);
+				auto name = [&](const QString &title, bool after) {
+					if (title.isEmpty()) return;
+					/* Kept in the lane while any of its track near the line is. */
+					const double room = after ? along - std::max(0.0, x) : std::min(along, x);
+					if (room < metrics.horizontalAdvance(QStringLiteral("MMMM..."))) return;
+					const QString said = metrics.elidedText(title, Qt::ElideRight, std::min(room - 6, along / 3));
+					const double wide = metrics.horizontalAdvance(said);
+					const QRectF box(after ? x + 4 : x - 4 - wide, top, wide, metrics.height());
+					if (box.right() < 0 || box.left() > along) return;
+					painter.fillRect(box, under);
+					painter.setPen(text);
+					painter.drawText(box, Qt::AlignLeft | Qt::AlignVCenter, said);
+				};
+				name((*where.chapters)[c].title, true);
+				if (c > 0) name((*where.chapters)[c - 1].title, false);
 			}
 		}
 		/* Beats, and bars of four taller, as the grid places them. */

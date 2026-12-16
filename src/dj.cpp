@@ -4890,6 +4890,8 @@ void snurra_dj_private::fill_wave(int i, snurra_deck_waves::deck &where) {
 		where.beat = grid.period / grid.rate;
 		where.first = grid.first / grid.rate;
 	}
+	if (tile->chapter_count() > 0) where.chapters = &tile->chapters();
+	where.length = double(tile->state().duration_us) / 1e6;
 	/* Its lights: where it is in its beats, and the kicks heard of it. */
 	sound->set_hits_heard(true);
 	if (where.playing) {

@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "snurra/peaks.h"
+#include "snurra/source.h"
 
 /*
  * The deck view's waveforms (project.md sec 3f, the holder's trial of
@@ -62,6 +63,9 @@ public:
 		unsigned hot_colour[8] = {};   /* as QRgb, 0 for the blue */
 		double loop_from = 0, loop_to = 0;
 		lights_t lights;
+		/* A mix's tracks, where it has a tracklist; and how long it is. */
+		const std::vector<snurra_chapter> *chapters = nullptr;
+		double length = 0;
 	};
 
 	explicit snurra_deck_waves(QWidget *parent = nullptr);
@@ -80,6 +84,8 @@ public:
 	std::function<void(int deck, snurra_deck_waves::deck &where)> fill;
 	/* The same for all that goes out: its lights, at the right end. */
 	std::function<void(lights_t &lights)> fill_output;
+	/* The track of a mix under `at`, said as the overview says it. */
+	QString chapter_said(const QPointF &at) const;
 	/* Where a lane's lights are drawn, and the output's (deck -1). */
 	QRectF lights_rect(int deck) const;
 	/* A scratch (project.md sec 3f, c3 step 3): a hand put on a deck's
@@ -114,6 +120,7 @@ public:
 	static QColor colour_of(int deck);
 
 protected:
+	bool event(QEvent *event) override;
 	void paintEvent(QPaintEvent *event) override;
 	void wheelEvent(QWheelEvent *event) override;
 	void mousePressEvent(QMouseEvent *event) override;

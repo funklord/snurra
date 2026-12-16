@@ -1027,6 +1027,16 @@ snurra_tags snurra_read_tags(const QString &path) {
 	return tags;
 }
 
+QString snurra_chapter_said(int index, const QString &title, double from_s, double to_s) {
+	auto clock = [](double seconds) {
+		const int s = std::max(0, int(seconds));
+		return s >= 3600 ? QStringLiteral("%1:%2:%3").arg(s / 3600).arg(s / 60 % 60, 2, 10, QLatin1Char('0')).arg(s % 60, 2, 10, QLatin1Char('0'))
+		                 : QStringLiteral("%1:%2").arg(s / 60).arg(s % 60, 2, 10, QLatin1Char('0'));
+	};
+	const QString times = QObject::tr("%1 to %2").arg(clock(from_s), clock(to_s));
+	return title.isEmpty() ? QStringLiteral("%1. %2").arg(index + 1).arg(times) : QStringLiteral("%1. %2, %3").arg(QString::number(index + 1), title, times);
+}
+
 static std::vector<snurra_chapter> chapters_in(const AVFormatContext *format) {
 	std::vector<snurra_chapter> chapters;
 	if (!format) return chapters;

@@ -355,11 +355,27 @@ public:
 
 	/* The cue point, a fraction of the track; negative for none: a mark
 	 * down from the top, a DJ's cue triangle. */
-	/* Where chapters begin, as fractions of the track: a mark up from
-	 * the bottom each, a mix's tracks. */
-	void set_chapters(const QList<double> &starts) {
+	/* Where chapters begin, as fractions of the track, with their names:
+	 * a mix's tracks, each to where the next begins -- a line between two,
+	 * every other one tinted, its name where it fits, and all of it under
+	 * the pointer (the holder, 2026-12-16: "mark mixes with tracklists in
+	 * all the waveforms views where a tune starts and ends and a tiny text
+	 * if it fits, or mouseover"). `seconds`: the whole, for the times. */
+	void set_chapters(const QList<double> &starts, const QStringList &names, double seconds) {
 		m_chapter_starts = starts;
+		m_chapter_names = names;
+		m_seconds = seconds;
 		update();
+	}
+	/* The chapter at `x`, said: "3. Name, 12:34 to 17:20"; empty for none. */
+	QString chapter_said(int x) const {
+		const double at = width() > 0 ? double(x) / width() : 0;
+		for (int i = int(m_chapter_starts.size()) - 1; i >= 0; --i) {
+			if (at < m_chapter_starts[i]) continue;
+			const double to = i + 1 < m_chapter_starts.size() ? m_chapter_starts[i + 1] : 1.0;
+			return snurra_chapter_said(i, m_chapter_names.value(i), m_chapter_starts[i] * m_seconds, to * m_seconds);
+		}
+		return QString();
 	}
 
 	void set_cue(double fraction) {
@@ -442,6 +458,17 @@ public:
 	}
 
 protected:
+	bool event(QEvent *event) override {
+		if (event->type() == QEvent::ToolTip && !m_chapter_starts.isEmpty() && m_message.isEmpty()) {
+			const QHelpEvent *asked = static_cast<QHelpEvent *>(event);
+			const QString said = chapter_said(asked->pos().x());
+			/* Gone as the pointer leaves that track. */
+			if (said.isEmpty()) QToolTip::hideText();
+			else QToolTip::showText(asked->globalPos(), said, this);
+			return true;
+		}
+		return QWidget::event(event);
+	}
 	void paintEvent(QPaintEvent *event) override {
 		paint_waveform();
 		paint_beats();
@@ -463,11 +490,28 @@ protected:
 		}
 		if (!m_chapter_starts.isEmpty()) {
 			QPainter painter(this);
-			painter.setPen(palette().color(QPalette::Text));
-			const int reach = qMax(4, height() / 4);
-			for (double at : m_chapter_starts) {
-				const int x = int(at * width());
-				if (x > 0) painter.drawLine(x, height() - reach, x, height());
+			const QColor text = palette().color(QPalette::Text);
+			QColor tint = text, edge = text, under = palette().color(QPalette::Base);
+			tint.setAlphaF(0.07f);
+			edge.setAlphaF(0.6f);
+			under.setAlphaF(0.65f);
+			QFont small = font();
+			snurra_scale_font(small, 0.7);
+			painter.setFont(small);
+			const QFontMetrics metrics(small);
+			for (int i = 0; i < m_chapter_starts.size(); ++i) {
+				const int x = int(m_chapter_starts[i] * width());
+				const int to = i + 1 < m_chapter_starts.size() ? int(m_chapter_starts[i + 1] * width()) : width();
+				if (i % 2) painter.fillRect(x, 0, to - x, height(), tint);
+				if (x > 0) painter.fillRect(x, 0, 1, height(), edge);
+				/* Four letters and the dots at the least, or it says nothing. */
+				const QString name = m_chapter_names.value(i);
+				if (name.isEmpty() || to - x - 4 < std::min(metrics.horizontalAdvance(name), metrics.horizontalAdvance(QStringLiteral("MMMM...")))) continue;
+				const QString said = metrics.elidedText(name, Qt::ElideRight, to - x - 4);
+				const QRect box(x + 2, height() - metrics.height(), metrics.horizontalAdvance(said) + 1, metrics.height());
+				painter.fillRect(box, under);
+				painter.setPen(text);
+				painter.drawText(box, Qt::AlignLeft | Qt::AlignVCenter, said);
 			}
 		}
 		if (m_loop_to > m_loop_from) {
@@ -778,6 +822,8 @@ private:
 	double m_loop_from = 0;
 	double m_loop_to = 0;
 	QList<double> m_chapter_starts;
+	QStringList m_chapter_names;
+	double m_seconds = 0;
 	bool m_shifting = false;   /* a Ctrl drag moving the lane */
 	bool m_pressed = false;    /* on_drag's: pressed, not yet let go */
 	bool m_moving = false;     /* and moved far enough to be a drag */
@@ -1315,6 +1361,7 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 	m_order.push_back(m_bar);
 
 	m_waveform = new snurra_waveform(state.source, this);
+	m_waveform->setObjectName(QStringLiteral("snurra-waveform"));
 	m_waveform->setAccessibleName(tr("Waveform"));
 	m_waveform->on_seek = [this](double fraction) { seek(qint64(fraction * m_state.duration_us)); };
 	/* A fraction of this track is that much of its lane's time, at its
@@ -3403,9 +3450,13 @@ void snurra_tile::step_chapter(int direction) {
 
 void snurra_tile::show_chapters() {
 	QList<double> starts;
+	QStringList names;
 	if (m_state.duration_us > 0)
-		for (const snurra_chapter &chapter : m_chapters) starts << double(chapter.start_us) / double(m_state.duration_us);
-	m_waveform->set_chapters(starts);
+		for (const snurra_chapter &chapter : m_chapters) {
+			starts << double(chapter.start_us) / double(m_state.duration_us);
+			names << chapter.title;
+		}
+	m_waveform->set_chapters(starts, names, double(m_state.duration_us) / 1e6);
 }
 
 void snurra_tile::show_cue() {
