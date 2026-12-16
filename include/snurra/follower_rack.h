@@ -1,0 +1,117 @@
+#ifndef SNURRA_FOLLOWER_RACK_H
+#define SNURRA_FOLLOWER_RACK_H
+
+#include <QWidget>
+
+#include <functional>
+#include <memory>
+#include <vector>
+
+class QBoxLayout;
+class QFrame;
+class QScrollArea;
+class QTimer;
+class QToolButton;
+class snurra_engine;
+class snurra_follower;
+class snurra_follower_panel;
+class snurra_tile;
+
+/*
+ * The followers as a rack of devices (project.md sec 3g, the holder
+ * 2026-12-16: "an increasable array of devices in a row or stack, and
+ * allow for multiple of the same"): any number of basses, drums, chords,
+ * guitars and organs up to MOST, each with its panel and a line of its
+ * own. In a row where the rack is wider than tall, each device as narrow
+ * as its knobs allow at that height; else a stack, each as tall as its
+ * knobs need at that width.
+ *
+ * All of them play side by side, each added to the decks' sum before the
+ * master's effects, EQ and limiter: a follower makes sound and takes none
+ * in, so there is no order for sound to pass through them in, and moving
+ * one changes only where it stands.
+ *
+ * A device is named by its word -- "bass", and "bass2", "bass3" for more
+ * of them, the lowest number free -- which its settings (WORD/NAME) and a
+ * controller's names (WORD_NAME) go by. Which there are is kept as
+ * followers/devices once the person has changed it; until then, one of
+ * each. One taken out leaves its knobs' settings, and has them again when
+ * it is added again.
+ *
+ * The followers themselves are made at the first turning on, and taken
+ * out of the engine with their device or the rack.
+ */
+class snurra_follower_rack : public QWidget {
+	Q_OBJECT
+public:
+	static constexpr int MOST = 16;
+	/* `engine`: asked for when a follower is first made. `tiles`: what it
+	 * may follow, asked twenty times a second once there is one. */
+	snurra_follower_rack(std::function<snurra_engine *()> engine, std::function<QList<snurra_tile *>()> tiles, QWidget *parent = nullptr);
+	~snurra_follower_rack() override;
+
+	/* The kinds there are: bass, drum, chord, guitar, organ. */
+	static QStringList kinds();
+	/* The devices' words, in their order. */
+	QStringList devices() const;
+	/* One more of `kind` at the end; its word, or empty for a kind there
+	 * is none of, or a full rack. */
+	QString add(const QString &kind);
+	bool remove(const QString &word);
+	/* `by` places along, stopping at either end. */
+	bool move(const QString &word, int by);
+
+	snurra_follower_panel *panel(const QString &word) const;
+	/* The device's follower, made if it is not yet; null for no such
+	 * device, or an engine with no room. */
+	snurra_follower *follower(const QString &word);
+	template <typename T>
+	T *follower_as(const char *word) {
+		return dynamic_cast<T *>(follower(QString::fromLatin1(word)));
+	}
+
+	/* Every device's controls (follower_panel.h), and a controller's
+	 * message for one; false for a name of none of them. */
+	QList<QPair<QString, QWidget *>> controls() const;
+	bool take(const QString &control, double at, int step, bool relative, bool off);
+
+	QSize minimumSizeHint() const override;
+	QSize sizeHint() const override;
+
+signals:
+	/* One added, taken out or moved. */
+	void devices_changed();
+
+protected:
+	void resizeEvent(QResizeEvent *event) override;
+
+private:
+	struct device_t {
+		QString word;
+		int kind = 0, number = 1;
+		QFrame *frame = nullptr;
+		snurra_follower_panel *panel = nullptr;
+		QToolButton *fold = nullptr, *before = nullptr, *after = nullptr;
+		snurra_follower *follower = nullptr;   /* the engine's */
+		/* What its follower's connections hang on: gone with the device
+		 * at once, where the frame waits for the event loop. */
+		std::unique_ptr<QObject> held;
+	};
+	device_t *device(const QString &word) const;
+	device_t *make(int kind, int number);
+	void let_go(device_t &device);
+	void keep() const;
+	void arrange();
+	void tell();
+
+	std::function<snurra_engine *()> m_engine_of;
+	std::function<QList<snurra_tile *>()> m_tiles;
+	snurra_engine *m_engine = nullptr;
+	std::vector<std::unique_ptr<device_t>> m_devices;
+	QBoxLayout *m_outer = nullptr, *m_line = nullptr;
+	QScrollArea *m_scroll = nullptr;
+	QToolButton *m_add = nullptr;
+	QTimer *m_timer = nullptr;
+};
+
+#endif

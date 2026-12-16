@@ -119,22 +119,10 @@ public:
 
 	int tile_count() const { return int(m_tiles.size()); }
 #ifdef CONFIG_SNURRA_FOLLOWERS
-	/* The bass follower (bass_follower.h, project.md sec 3g) on this
-	 * window's engine, following the lane heard most; made at the first
-	 * asking, off until turned on. Its panel is the right-click's "Bass
-	 * follower...". */
-	class snurra_bass_follower *bass_follower();
-	/* And the drum follower (drum_follower.h), the same way: its panel
-	 * is the right-click's "Drum follower...". */
-	class snurra_drum_follower *drum_follower();
-	/* And the chord follower (chord_follower.h): the right-click's
-	 * "Chord follower...". */
-	class snurra_chord_follower *chord_follower();
-	/* And the guitar follower (guitar_follower.h): the right-click's
-	 * "Guitar follower...". */
-	class snurra_guitar_follower *guitar_follower();
-	/* And the organ follower (organ_follower.h): "Organ follower...". */
-	class snurra_organ_follower *organ_follower();
+	/* The followers (follower_rack.h, project.md sec 3g) on this player's
+	 * lanes, as on the decks: the right-click's "Followers...". Made at
+	 * the first asking, in a window not yet shown. */
+	class snurra_follower_rack *followers();
 #endif
 
 	/* Files dropped from a file manager: a tile each, to the right a
@@ -378,18 +366,8 @@ private:
 	void mark(const QRect &landing, const QRect &shape);
 	snurra_engine *m_engine = nullptr;
 #ifdef CONFIG_SNURRA_FOLLOWERS
-	class snurra_bass_follower *m_bass = nullptr;
-	class snurra_drum_follower *m_drums = nullptr;
-	class QDialog *m_bass_window = nullptr;
-	class QDialog *m_drum_window = nullptr;
-	class snurra_chord_follower *m_chords = nullptr;
-	class QDialog *m_chord_window = nullptr;
-	class snurra_guitar_follower *m_guitar = nullptr;
-	class QDialog *m_guitar_window = nullptr;
-	class snurra_organ_follower *m_organ = nullptr;
-	class QDialog *m_organ_window = nullptr;
-	class QTimer *m_followers_timer = nullptr;
-	void start_following();
+	class snurra_follower_rack *m_rack = nullptr;
+	class QDialog *m_rack_window = nullptr;
 #endif
 	/* The master section's window, opened from the bar (sec 3f, e). */
 	QWidget *m_master_window = nullptr;   /* the master apart, a window of its own */

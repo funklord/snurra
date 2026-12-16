@@ -87,8 +87,8 @@ std::vector<snurra_follower_panel::style_spec> styles() {
 }
 }
 
-snurra_organ_panel::snurra_organ_panel(std::function<snurra_organ_follower *()> follower, QWidget *parent)
-        : snurra_follower_panel("organ", words(), specs(), [follower] { return follower ? static_cast<snurra_follower *>(follower()) : nullptr; },
+snurra_organ_panel::snurra_organ_panel(std::function<snurra_organ_follower *()> follower, QWidget *parent, int number)
+        : snurra_follower_panel("organ", number, words(), specs(), [follower] { return follower ? static_cast<snurra_follower *>(follower()) : nullptr; },
                                 parent, organs(), styles()) {}
 
 snurra_organ_params snurra_organ_panel::params() const {

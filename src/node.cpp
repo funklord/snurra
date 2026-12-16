@@ -1,16 +1,7 @@
 #include "snurra/node.h"
 #include "snurra/names.h"
 #ifdef CONFIG_SNURRA_FOLLOWERS
-#include "snurra/bass_follower.h"
-#include "snurra/bass_panel.h"
-#include "snurra/drum_follower.h"
-#include "snurra/drum_panel.h"
-#include "snurra/chord_follower.h"
-#include "snurra/chord_panel.h"
-#include "snurra/guitar_follower.h"
-#include "snurra/guitar_panel.h"
-#include "snurra/organ_follower.h"
-#include "snurra/organ_panel.h"
+#include "snurra/follower_rack.h"
 #endif
 #include "snurra/controls.h"
 #include "snurra/wave_style.h"
@@ -451,6 +442,10 @@ snurra_node::~snurra_node() {
 	 * disconnected, whose handler here read m_taking (ThreadSanitizer: a
 	 * use after free, at every exit with a take open). */
 	for (QLocalSocket *socket : findChildren<QLocalSocket *>()) socket->disconnect(this);
+#ifdef CONFIG_SNURRA_FOLLOWERS
+	/* While the engine, a child as it is, is here: its followers leave it. */
+	delete m_rack;
+#endif
 	delete m_marker;
 	if (m_server) {
 		m_server->close();
@@ -1097,65 +1092,17 @@ void snurra_node::bar_more_menu() {
  * laid out -- is a new shape too: one cut before the layout had placed
  * them missed a drop on the window under xcb. */
 #ifdef CONFIG_SNURRA_FOLLOWERS
-snurra_bass_follower *snurra_node::bass_follower() {
-	if (m_bass) return m_bass;
-	m_bass = static_cast<snurra_bass_follower *>(m_engine->add_generator(std::make_unique<snurra_bass_follower>()));
-	if (!m_bass) return nullptr;
-	start_following();
-	return m_bass;
-}
-
-snurra_drum_follower *snurra_node::drum_follower() {
-	if (m_drums) return m_drums;
-	m_drums = static_cast<snurra_drum_follower *>(m_engine->add_generator(std::make_unique<snurra_drum_follower>()));
-	if (!m_drums) return nullptr;
-	snurra_drum_take_pad_sounds(m_drums, this);
-	start_following();
-	return m_drums;
-}
-
-snurra_chord_follower *snurra_node::chord_follower() {
-	if (m_chords) return m_chords;
-	m_chords = static_cast<snurra_chord_follower *>(m_engine->add_generator(std::make_unique<snurra_chord_follower>()));
-	if (!m_chords) return nullptr;
-	start_following();
-	return m_chords;
-}
-
-snurra_guitar_follower *snurra_node::guitar_follower() {
-	if (m_guitar) return m_guitar;
-	m_guitar = static_cast<snurra_guitar_follower *>(m_engine->add_generator(std::make_unique<snurra_guitar_follower>()));
-	if (!m_guitar) return nullptr;
-	start_following();
-	return m_guitar;
-}
-
-snurra_organ_follower *snurra_node::organ_follower() {
-	if (m_organ) return m_organ;
-	m_organ = static_cast<snurra_organ_follower *>(m_engine->add_generator(std::make_unique<snurra_organ_follower>()));
-	if (!m_organ) return nullptr;
-	start_following();
-	return m_organ;
-}
-
-/* The followers told where the lane heard most is, twenty times a
- * second, once any is asked for. */
-void snurra_node::start_following() {
-	auto tell = [this] {
-		const snurra_follower::lead_t lead = snurra_follower_lead(m_tiles);
-		if (m_bass) m_bass->follow(lead);
-		if (m_drums) m_drums->follow(lead);
-		if (m_chords) m_chords->follow(lead);
-		if (m_guitar) m_guitar->follow(lead);
-		if (m_organ) m_organ->follow(lead);
-	};
-	if (!m_followers_timer) {
-		m_followers_timer = new QTimer(this);
-		m_followers_timer->setInterval(50);
-		connect(m_followers_timer, &QTimer::timeout, this, tell);
-		m_followers_timer->start();
-	}
-	tell();
+snurra_follower_rack *snurra_node::followers() {
+	if (m_rack) return m_rack;
+	m_rack_window = new QDialog(this, Qt::Tool);
+	m_rack_window->setObjectName(QStringLiteral("snurra-followers-window"));
+	m_rack_window->setWindowTitle(tr("Followers"));
+	m_rack = new snurra_follower_rack([this] { return m_engine; }, [this] { return m_tiles; }, m_rack_window);
+	QVBoxLayout *inside = new QVBoxLayout(m_rack_window);
+	inside->setContentsMargins(4, 4, 4, 4);
+	inside->addWidget(m_rack);
+	m_rack_window->resize(m_rack->sizeHint());
+	return m_rack;
 }
 #endif
 
@@ -2468,75 +2415,15 @@ void snurra_node::contextMenuEvent(QContextMenuEvent *event) {
 		connect(render, &QAction::triggered, this, [this] { render_set(); });
 	}
 #ifdef CONFIG_SNURRA_FOLLOWERS
-	/* A bass line under the lane heard most (sec 3g), as on the decks. */
-	QAction *bass = menu.addAction(tr("Bass follower..."));
-	bass->setObjectName(QStringLiteral("snurra-bass"));
-	bass->setToolTip(tr("A bass line played under the track heard most, in its tempo and its chords"));
-	connect(bass, &QAction::triggered, this, [this] {
-		if (!m_bass_window) {
-			m_bass_window = new QDialog(this, Qt::Tool);
-			m_bass_window->setObjectName(QStringLiteral("snurra-bass-window"));
-			m_bass_window->setWindowTitle(tr("Bass follower"));
-			(new QVBoxLayout(m_bass_window))->addWidget(new snurra_bass_panel([this] { return bass_follower(); }, m_bass_window));
-		}
-		m_bass_window->show();
-		m_bass_window->raise();
-	});
-	/* And drums with it, as on the decks. */
-	QAction *drums = menu.addAction(tr("Drum follower..."));
-	drums->setObjectName(QStringLiteral("snurra-drums"));
-	drums->setToolTip(tr("Drums played with the track heard most, in its tempo, doubling or answering its own"));
-	connect(drums, &QAction::triggered, this, [this] {
-		if (!m_drum_window) {
-			m_drum_window = new QDialog(this, Qt::Tool);
-			m_drum_window->setObjectName(QStringLiteral("snurra-drum-window"));
-			m_drum_window->setWindowTitle(tr("Drum follower"));
-			(new QVBoxLayout(m_drum_window))->addWidget(new snurra_drum_panel([this] { return drum_follower(); }, m_drum_window));
-		}
-		m_drum_window->show();
-		m_drum_window->raise();
-	});
-	/* And chords over them. */
-	QAction *chords = menu.addAction(tr("Chord follower..."));
-	chords->setObjectName(QStringLiteral("snurra-chords"));
-	chords->setToolTip(tr("A pad playing the chords of the track heard most, in its tempo, held or in stabs"));
-	connect(chords, &QAction::triggered, this, [this] {
-		if (!m_chord_window) {
-			m_chord_window = new QDialog(this, Qt::Tool);
-			m_chord_window->setObjectName(QStringLiteral("snurra-chord-window"));
-			m_chord_window->setWindowTitle(tr("Chord follower"));
-			(new QVBoxLayout(m_chord_window))->addWidget(new snurra_chord_panel([this] { return chord_follower(); }, m_chord_window));
-		}
-		m_chord_window->show();
-		m_chord_window->raise();
-	});
-	/* And a guitar with them. */
-	QAction *guitar = menu.addAction(tr("Guitar follower..."));
-	guitar->setObjectName(QStringLiteral("snurra-guitar"));
-	guitar->setToolTip(tr("A guitar playing the chords of the track heard most, in its tempo: disco's scratch, chops, stabs or arpeggios"));
-	connect(guitar, &QAction::triggered, this, [this] {
-		if (!m_guitar_window) {
-			m_guitar_window = new QDialog(this, Qt::Tool);
-			m_guitar_window->setObjectName(QStringLiteral("snurra-guitar-window"));
-			m_guitar_window->setWindowTitle(tr("Guitar follower"));
-			(new QVBoxLayout(m_guitar_window))->addWidget(new snurra_guitar_panel([this] { return guitar_follower(); }, m_guitar_window));
-		}
-		m_guitar_window->show();
-		m_guitar_window->raise();
-	});
-	/* And an organ. */
-	QAction *organ = menu.addAction(tr("Organ follower..."));
-	organ->setObjectName(QStringLiteral("snurra-organ"));
-	organ->setToolTip(tr("An organ playing the chords of the track heard most, in its tempo: held, or house's stabs"));
-	connect(organ, &QAction::triggered, this, [this] {
-		if (!m_organ_window) {
-			m_organ_window = new QDialog(this, Qt::Tool);
-			m_organ_window->setObjectName(QStringLiteral("snurra-organ-window"));
-			m_organ_window->setWindowTitle(tr("Organ follower"));
-			(new QVBoxLayout(m_organ_window))->addWidget(new snurra_organ_panel([this] { return organ_follower(); }, m_organ_window));
-		}
-		m_organ_window->show();
-		m_organ_window->raise();
+	/* Those that play along with the lane heard most (sec 3g), as on the
+	 * decks. */
+	QAction *playing_along = menu.addAction(tr("Followers..."));
+	playing_along->setObjectName(QStringLiteral("snurra-followers"));
+	playing_along->setToolTip(tr("Basses, drums, chords, guitars and organs that play along with the track heard most, as many as you add"));
+	connect(playing_along, &QAction::triggered, this, [this] {
+		followers();
+		m_rack_window->show();
+		m_rack_window->raise();
 	});
 #endif
 	/* Who made it (the holder, 2026-11-23: in the right-click menu, as

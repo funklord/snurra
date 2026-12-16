@@ -15,7 +15,7 @@
 class snurra_drum_panel : public snurra_follower_panel {
 	Q_OBJECT
 public:
-	explicit snurra_drum_panel(std::function<snurra_drum_follower *()> follower, QWidget *parent = nullptr);
+	explicit snurra_drum_panel(std::function<snurra_drum_follower *()> follower, QWidget *parent = nullptr, int number = 1);
 	/* The parameters as the knobs stand. */
 	snurra_drum_params params() const;
 

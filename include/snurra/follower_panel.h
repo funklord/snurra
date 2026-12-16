@@ -9,6 +9,7 @@
 class QBoxLayout;
 class QFrame;
 class QGridLayout;
+class QHBoxLayout;
 class QToolButton;
 class snurra_choice;
 class snurra_follower;
@@ -30,7 +31,9 @@ class snurra_knob;
  * word and learned as WORD_NAME.
  *
  * A follower's own panel (bass_panel.h, drum_panel.h) gives the word, the
- * knobs and how they make its parameters.
+ * knobs and how they make its parameters. A rack (follower_rack.h) may hold
+ * several of a kind: the first is WORD, the others WORD2, WORD3, each with
+ * settings and a controller's names of its own.
  */
 class snurra_follower_panel : public QWidget {
 	Q_OBJECT
@@ -69,6 +72,19 @@ public:
 
 	bool on() const;
 	void set_on(bool on);
+	/* Its word, with its number where it is not the first of its kind:
+	 * what its settings and its controls are named by. */
+	QString word() const { return m_word; }
+	/* Folded to its head -- on and off, and what a rack put beside it. */
+	void set_folded(bool folded);
+	bool folded() const { return m_folded; }
+	/* Its head's row, for a rack's own buttons. */
+	QHBoxLayout *head() const { return m_head; }
+	/* The height its knobs need at `wide`, none of them scrolled away; and
+	 * the least width at which they fit in `high`, or the width of its
+	 * longer group in a row where none does. */
+	int height_at(int wide) const;
+	int width_in(int high) const;
 	/* A knob's value, as it stands. */
 	int value(const char *name) const;
 	/* The instrument chosen, 0 where there is no list. */
@@ -85,7 +101,7 @@ public:
 protected:
 	/* `follower` is asked for at the first turn or switch, not before:
 	 * the engine is made when it is needed. */
-	snurra_follower_panel(const char *word, const words_t &words, const std::vector<knob_spec> &knobs,
+	snurra_follower_panel(const char *word, int number, const words_t &words, const std::vector<knob_spec> &knobs,
 	                      std::function<snurra_follower *()> follower, QWidget *parent, const choice_spec &choice = {},
 	                      const std::vector<style_spec> &styles = {});
 	/* The knobs as they stand, told to the follower. */
@@ -98,6 +114,15 @@ private:
 		snurra_knob *knob;
 		int least, most, home;
 	};
+	/* The groups side by side or not, and each one's columns. */
+	struct shape_t {
+		bool side;
+		int plays, sounds;
+	};
+	shape_t shape_at(int wide) const;
+	int knobs_high(const shape_t &shape) const;
+	int above_knobs() const;
+	int least_wide() const;
 	void changed();
 	void reflow(int wide);
 	QSize widest() const;
@@ -106,6 +131,9 @@ private:
 	QToolButton *m_on = nullptr;
 	QToolButton *m_one = nullptr;
 	QList<knob_t> m_knobs;
+	QHBoxLayout *m_head = nullptr;
+	QWidget *m_tools = nullptr;   /* "one", the instrument, the style */
+	bool m_folded = false;
 	QBoxLayout *m_groups = nullptr;
 	QWidget *m_body = nullptr;
 	class QScrollArea *m_scroll = nullptr;

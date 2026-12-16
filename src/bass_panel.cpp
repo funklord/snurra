@@ -130,8 +130,8 @@ std::vector<snurra_follower_panel::style_spec> styles() {
 }
 }
 
-snurra_bass_panel::snurra_bass_panel(std::function<snurra_bass_follower *()> follower, QWidget *parent)
-        : snurra_follower_panel("bass", words(), specs(), [follower] { return follower ? static_cast<snurra_follower *>(follower()) : nullptr; }, parent,
+snurra_bass_panel::snurra_bass_panel(std::function<snurra_bass_follower *()> follower, QWidget *parent, int number)
+        : snurra_follower_panel("bass", number, words(), specs(), [follower] { return follower ? static_cast<snurra_follower *>(follower()) : nullptr; }, parent,
                                 instruments(), styles()) {}
 
 snurra_bass_params snurra_bass_panel::params() const {

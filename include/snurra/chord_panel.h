@@ -15,7 +15,7 @@
 class snurra_chord_panel : public snurra_follower_panel {
 	Q_OBJECT
 public:
-	explicit snurra_chord_panel(std::function<snurra_chord_follower *()> follower, QWidget *parent = nullptr);
+	explicit snurra_chord_panel(std::function<snurra_chord_follower *()> follower, QWidget *parent = nullptr, int number = 1);
 	/* The parameters as the knobs stand. */
 	snurra_chord_params params() const;
 

@@ -410,7 +410,7 @@ snurra_drum_step unpack(uint32_t word) {
 }
 }
 
-snurra_drum_follower::snurra_drum_follower() : snurra_follower("drums", false) {
+snurra_drum_follower::snurra_drum_follower(uint32_t seed) : snurra_follower("drums", false), m_composer(seed) {
 	set_params(snurra_drum_params());
 	start();
 }

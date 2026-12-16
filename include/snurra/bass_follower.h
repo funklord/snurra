@@ -228,7 +228,9 @@ private:
  */
 class snurra_bass_follower : public snurra_follower {
 public:
-	snurra_bass_follower();
+	/* `seed`: what its composer draws from, so that two of them in one
+	 * rack do not play the same line. */
+	explicit snurra_bass_follower(uint32_t seed = 1);
 	~snurra_bass_follower() override;
 
 	/* The line's parameters, taken from the next bar not yet begun; the

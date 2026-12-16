@@ -31,9 +31,10 @@ EQ a spectrum shows what the EQ is doing. One button records all it sends
 out as you play it; a set laid out as a train is rendered to a file
 faster than it plays.
 
-Five followers play along with the deck you hear most, in its tempo and
-its chords -- read from the track's own stems where it has them: a
-**bass**, **drums**, a **chord** pad, a **guitar** and an **organ**. You
+Followers play along with the deck you hear most, in its tempo and its
+chords -- read from the track's own stems where it has them: a **bass**,
+**drums**, a **synth pad**, a **guitar** and an **organ**, in a rack you
+add to, as many of each as you like, each playing a line of its own. You
 set what each should do rather than its notes: how closely it follows
 the chords, how busy it is, whether it sits on the beat or between, how
 much of a pattern it keeps, whether it plays over the track or answers

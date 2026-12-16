@@ -162,7 +162,9 @@ private:
  */
 class snurra_guitar_follower : public snurra_follower {
 public:
-	snurra_guitar_follower();
+	/* `seed`: what its composer draws from, so that two of them in one
+	 * rack do not play the same line. */
+	explicit snurra_guitar_follower(uint32_t seed = 1);
 	~snurra_guitar_follower() override;
 	void set_params(const snurra_guitar_params &asked);
 	snurra_guitar_params params() const;

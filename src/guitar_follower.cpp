@@ -294,7 +294,7 @@ snurra_guitar_step unpack(uint32_t word) {
 }
 }
 
-snurra_guitar_follower::snurra_guitar_follower() : snurra_follower("other", true) {
+snurra_guitar_follower::snurra_guitar_follower(uint32_t seed) : snurra_follower("other", true), m_composer(seed) {
 	const snurra_guitar_params made;
 	m_tone.store(made.tone);
 	m_wah.store(made.wah);

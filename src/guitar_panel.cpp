@@ -79,8 +79,8 @@ std::vector<snurra_follower_panel::style_spec> styles() {
 }
 }
 
-snurra_guitar_panel::snurra_guitar_panel(std::function<snurra_guitar_follower *()> follower, QWidget *parent)
-        : snurra_follower_panel("guitar", words(), specs(), [follower] { return follower ? static_cast<snurra_follower *>(follower()) : nullptr; },
+snurra_guitar_panel::snurra_guitar_panel(std::function<snurra_guitar_follower *()> follower, QWidget *parent, int number)
+        : snurra_follower_panel("guitar", number, words(), specs(), [follower] { return follower ? static_cast<snurra_follower *>(follower()) : nullptr; },
                                 parent, {}, styles()) {}
 
 snurra_guitar_params snurra_guitar_panel::params() const {

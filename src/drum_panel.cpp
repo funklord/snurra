@@ -102,8 +102,8 @@ snurra_follower_panel::choice_spec kits() {
 }
 }
 
-snurra_drum_panel::snurra_drum_panel(std::function<snurra_drum_follower *()> follower, QWidget *parent)
-        : snurra_follower_panel("drum", words(), specs(), [follower] { return follower ? static_cast<snurra_follower *>(follower()) : nullptr; }, parent,
+snurra_drum_panel::snurra_drum_panel(std::function<snurra_drum_follower *()> follower, QWidget *parent, int number)
+        : snurra_follower_panel("drum", number, words(), specs(), [follower] { return follower ? static_cast<snurra_follower *>(follower()) : nullptr; }, parent,
                                 kits()) {}
 
 snurra_drum_params snurra_drum_panel::params() const {

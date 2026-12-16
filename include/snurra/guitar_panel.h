@@ -16,7 +16,7 @@
 class snurra_guitar_panel : public snurra_follower_panel {
 	Q_OBJECT
 public:
-	explicit snurra_guitar_panel(std::function<snurra_guitar_follower *()> follower, QWidget *parent = nullptr);
+	explicit snurra_guitar_panel(std::function<snurra_guitar_follower *()> follower, QWidget *parent = nullptr, int number = 1);
 	/* The parameters as the knobs stand. */
 	snurra_guitar_params params() const;
 

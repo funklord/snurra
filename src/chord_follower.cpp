@@ -283,7 +283,7 @@ snurra_chord_step snurra_chord_unpack(uint32_t word) {
 	return step;
 }
 
-snurra_chord_follower::snurra_chord_follower() : snurra_follower("other", true) {
+snurra_chord_follower::snurra_chord_follower(uint32_t seed) : snurra_follower("other", true), m_composer(seed) {
 	const snurra_chord_params made;
 	m_attack.store(made.attack);
 	m_release.store(made.release);

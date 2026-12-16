@@ -15,7 +15,7 @@
 class snurra_bass_panel : public snurra_follower_panel {
 	Q_OBJECT
 public:
-	explicit snurra_bass_panel(std::function<snurra_bass_follower *()> follower, QWidget *parent = nullptr);
+	explicit snurra_bass_panel(std::function<snurra_bass_follower *()> follower, QWidget *parent = nullptr, int number = 1);
 	/* The parameters as the knobs stand. */
 	snurra_bass_params params() const;
 

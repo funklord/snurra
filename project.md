@@ -3874,7 +3874,8 @@ the note learned as `bass_on` turning it off, the knob back with the next
 decks and nothing kept at its default; with the decks not passing `bass_`
 controls on, it fails at 40).
 **On a phone, a section** (the same day): a layout may place the panel
-as the slot `bass`, as it places the touch pad, and then BASS leaves the
+as the slot `bass` (`followers`, the whole rack, since 2026-12-16:
+#follower-rack below), as it places the touch pad, and then BASS leaves the
 row; the phone's two layouts give it a section of its own, "bass", beside
 the pad's. Its knobs, two and a half lines across (40 px at a phone's
 font, a finger's size), flow to the width they get: all on one row where
@@ -4187,6 +4188,60 @@ follower would have found the organ. Tested in `chord_test`
 (`the_organ_sounds_its_drawbars_and_the_house_organ_dies`,
 `the_organ_follower_plays_a_files_chords`) and the decks' chord test.
 **Not yet:** heard by the holder.
+
+### The rack {#follower-rack}
+
+Status:  settled 2026-12-16
+Decides: follower-rack
+
+The holder, 2026-12-16: "Make the followers an increasable array of
+devices in a row or stack, and allow for multiple of the same, which
+order the audio passes through them is up to you in the best way." One
+`snurra_follower_rack` (`follower_rack.h`) holds every follower: one
+FOLLOWERS button on the decks' row in place of five, "Followers..." in a
+player window in place of five entries, one section "followers" on a
+phone (slot `followers`; `bass`, `drummer` and `chords` are gone, and the
+guitar and the organ, which had no section, are there too). Wider than
+tall it is a row, each device as narrow as its knobs fit in at that
+height; else a stack. "+" adds one of any kind, up to 16; each has its
+own line and knobs, and folds, moves and goes by its head.
+
+- **The order sound passes through them: none.** A follower makes sound
+  and takes none in, so they play side by side, each added to the decks'
+  sum before the master's effects, EQ and limiter. A chain would have
+  nothing to pass on; moving a device moves only where it stands.
+- **Named by a word and a number**: `bass`, then `bass2`, `bass3`, the
+  lowest free -- settings `bass2/NAME`, a controller's `bass2_NAME`. The
+  first keeps the names it had, so what was set and learned holds. Which
+  there are is `followers/devices`, kept once changed; until then one of
+  each. One taken out keeps its knobs for when it is added again.
+- **Each number draws from a seed of its own**: from one seed, two basses
+  set alike were one bass twice as loud.
+- **Taken out, it is turned off, left four seconds to die away, and
+  deleted once the callback cannot hold it** (`remove_generator`), as a
+  deck is. Closing the decks takes theirs out of the shared engine.
+- **The engine held four generators and there were five followers**:
+  the fifth turned on was refused and its panel said it was on. It holds
+  64, a refusal is logged, and the switch goes back off.
+
+The chord follower is called **synth pad** where a person reads it (the
+holder asked, "should we call it pad follower?"): the guitar and the
+organ play chords too, and a bare "pad" is the drum pads' and the cues'.
+Its word in settings and for controllers stays `chord`.
+
+**Wherever the deck goes, 2026-12-16** (the holder: "when the followers
+are on and I jump they often switch off"). Bars were composed only
+onwards from the last composed, so after a jump back there was nothing
+until the deck came up to that bar again; and four bars were held, so a
+loop of four lost its first to the one composed after its last. Now the
+bar playing and the next are composed wherever they are, sixteen are
+held, and one composed since nothing changed is played again: a loop
+repeats its own bars. And what would be sounding where the deck lands --
+a chord held through its bar -- is taken up there (`lasts`) rather than
+waited for. A grid moved by hand makes the bars again too. Tested in
+`a_follower_plays_on_wherever_the_deck_jumps`, which fails with either
+half taken out, `the_rack_holds_as_many_followers_as_are_added` and
+`the_rack_is_a_row_or_a_stack_and_folds`.
 
 ### Instruments, kits and the panels' groups {#follower-instruments}
 

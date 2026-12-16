@@ -81,15 +81,15 @@ std::vector<snurra_follower_panel::knob_spec> specs() {
 }
 
 snurra_follower_panel::words_t words() {
-	return { snurra_chord_panel::tr("chord follower"), snurra_chord_panel::tr("Chord follower on"),
-		     snurra_chord_panel::tr("A pad playing the chords of the deck heard most, in its tempo, held or in stabs"),
-		     snurra_chord_panel::tr("Pressed on a bar's first beat: the chords' bars start there"),
+	return { snurra_chord_panel::tr("synth pad follower"), snurra_chord_panel::tr("Synth pad follower on"),
+		     snurra_chord_panel::tr("A synth pad playing the chords of the deck heard most, in its tempo, held or in stabs"),
+		     snurra_chord_panel::tr("Pressed on a bar's first beat: the pad's bars start there"),
 		     snurra_chord_panel::tr("chords"), snurra_chord_panel::tr("sound") };
 }
 }
 
-snurra_chord_panel::snurra_chord_panel(std::function<snurra_chord_follower *()> follower, QWidget *parent)
-        : snurra_follower_panel("chord", words(), specs(), [follower] { return follower ? static_cast<snurra_follower *>(follower()) : nullptr; }, parent) {}
+snurra_chord_panel::snurra_chord_panel(std::function<snurra_chord_follower *()> follower, QWidget *parent, int number)
+        : snurra_follower_panel("chord", number, words(), specs(), [follower] { return follower ? static_cast<snurra_follower *>(follower()) : nullptr; }, parent) {}
 
 snurra_chord_params snurra_chord_panel::params() const {
 	snurra_chord_params p;

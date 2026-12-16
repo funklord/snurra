@@ -154,7 +154,9 @@ private:
  */
 class snurra_chord_follower : public snurra_follower {
 public:
-	snurra_chord_follower();
+	/* `seed`: what its composer draws from, so that two of them in one
+	 * rack do not play the same line. */
+	explicit snurra_chord_follower(uint32_t seed = 1);
 	~snurra_chord_follower() override;
 
 	/* The chords' parameters, taken from the next bar not yet begun; the

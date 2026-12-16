@@ -80,7 +80,9 @@ private:
  */
 class snurra_organ_follower : public snurra_follower {
 public:
-	snurra_organ_follower();
+	/* `seed`: what its composer draws from, so that two of them in one
+	 * rack do not play the same line. */
+	explicit snurra_organ_follower(uint32_t seed = 1);
 	~snurra_organ_follower() override;
 	void set_params(const snurra_organ_params &asked);
 	snurra_organ_params params() const;

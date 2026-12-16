@@ -278,23 +278,11 @@ public:
 	bool preview(const QString &path);
 	QString previewing() const;
 #ifdef CONFIG_SNURRA_FOLLOWERS
-	/* The bass follower (bass_follower.h, project.md sec 3g): a line played
-	 * under the deck heard most, in its tempo and harmony, on the shared
-	 * engine; made at the first asking, off until turned on. */
-	class snurra_bass_follower *bass_follower();
-	/* The drum follower (drum_follower.h), the same way: drums played with
-	 * the deck heard most, in its tempo, doubling or answering its own. */
-	class snurra_drum_follower *drum_follower();
-	/* The chord follower (chord_follower.h), the same way: a pad playing
-	 * the chords of the deck heard most, held or in stabs. */
-	class snurra_chord_follower *chord_follower();
-	/* The guitar follower (guitar_follower.h), the same way: a guitar
-	 * playing the chords of the deck heard most -- disco's scratch,
-	 * chops, stabs or arpeggios. */
-	class snurra_guitar_follower *guitar_follower();
-	/* The organ follower (organ_follower.h), the same way: an organ
-	 * playing the chords of the deck heard most, held or in stabs. */
-	class snurra_organ_follower *organ_follower();
+	/* The followers (follower_rack.h, project.md sec 3g): basses, drums,
+	 * chords, guitars and organs playing along with the deck heard most,
+	 * on the shared engine, as many as are added; each off until turned
+	 * on. */
+	class snurra_follower_rack *followers() const;
 #endif
 #ifdef CONFIG_SNURRA_LYRICS
 	/* The screen for the dancefloor (screen.h, project.md sec 3h): the
@@ -337,9 +325,6 @@ protected:
 
 private:
 	void follow_screen();
-#ifdef CONFIG_SNURRA_FOLLOWERS
-	void start_following();
-#endif
 	std::unique_ptr<snurra_dj_private> d;
 };
 

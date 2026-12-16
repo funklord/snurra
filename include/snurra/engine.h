@@ -113,18 +113,18 @@ public:
 	}
 
 	/* ---- generators (any thread but the callback) ----
-	 * Kept until the engine goes: one is quietened by its own means, never
-	 * taken out, so the callback cannot be holding one that is gone. Up to
-	 * GENERATORS; null when that many are there. */
-	static constexpr int GENERATORS = 4;
+	 * Side by side, each added to the decks' sum before the master's
+	 * effects, so their order changes nothing heard. The engine's until
+	 * it goes or one is taken out. Up to GENERATORS; null when that many
+	 * are there -- four until 2026-12-16, and the fifth follower turned on
+	 * was refused without a word. */
+	static constexpr int GENERATORS = 64;
 	snurra_generator *add_generator(std::unique_ptr<snurra_generator> made);
-	/* The first added that is a `T`, or null. */
-	template <typename T>
-	T *generator() const {
-		for (const std::unique_ptr<snurra_generator> &one : m_generators_owned)
-			if (T *it = dynamic_cast<T *>(one.get())) return it;
-		return nullptr;
-	}
+	/* Out of the mix at `at_us` on the shared clock (now, when past) -- its
+	 * last notes' time to die away, quietened by its own means before --
+	 * and deleted once the callback cannot be holding it. */
+	void remove_generator(snurra_generator *one, int64_t at_us = 0);
+	int generators() const { return int(m_generators_owned.size()); }
 
 	/* ---- the master (project.md sec 3f, e; any thread) ----
 	 * What every deck's sum goes through on its way out: an EQ of three
@@ -169,8 +169,16 @@ private:
 		uint64_t cycle;
 	};
 
+	struct leaving_t {
+		snurra_generator *one;
+		int64_t at_us;
+		uint64_t cycle;
+		bool out;   /* of the mix, since `cycle` */
+	};
+
 	void render(float *out, int frames, int64_t present_us);
 	void sweep();
+	void sweep_generators(int64_t now, uint64_t cycle);
 
 	static constexpr int SLOTS = 64;
 	std::array<std::atomic<snurra_deck *>, SLOTS> m_slots{};
@@ -198,6 +206,7 @@ private:
 	QList<snurra_deck *> m_unplaced;   /* no slot was free: silent, but a deck */
 	QList<retiring_t> m_retiring;
 	QList<buried_t> m_graveyard;
+	QList<leaving_t> m_leaving;
 	QTimer *m_sweeper = nullptr;
 };
 

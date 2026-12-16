@@ -477,7 +477,7 @@ snurra_bass_step unpack(uint32_t word) {
 
 }
 
-snurra_bass_follower::snurra_bass_follower() : snurra_follower("other", true) {
+snurra_bass_follower::snurra_bass_follower(uint32_t seed) : snurra_follower("other", true), m_composer(seed) {
 	const snurra_bass_params made;
 	m_tone.store(made.tone);
 	m_bite.store(made.bite);

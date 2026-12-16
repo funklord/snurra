@@ -20,11 +20,10 @@ config SNURRA_FOLLOWERS
 	bool "Followers: a bass, drums and chords played with the track heard most"
 	default y
 	help
-	  The bass, drum, chord, guitar and organ followers (project.md sec 3g), their
-	  panels, the BASS, DRUMS and CHORDS buttons on the decks and the
-	  player window's "Bass follower...", "Drum follower..." and "Chord
-	  follower...". Off, none of bass_follower, drum_follower,
-	  chord_follower, follower or their panels is compiled.
+	  The bass, drum, chord, guitar and organ followers (project.md sec 3g),
+	  their panels and the rack that holds them: FOLLOWERS on the decks
+	  and the player window's "Followers...". Off, none of *_follower,
+	  follower, their panels or follower_rack is compiled.
 
 config SNURRA_DJ
 	bool "The decks view: decks, a mixer, a browser, layouts, controllers"

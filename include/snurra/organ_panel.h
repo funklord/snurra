@@ -15,7 +15,7 @@
 class snurra_organ_panel : public snurra_follower_panel {
 	Q_OBJECT
 public:
-	explicit snurra_organ_panel(std::function<snurra_organ_follower *()> follower, QWidget *parent = nullptr);
+	explicit snurra_organ_panel(std::function<snurra_organ_follower *()> follower, QWidget *parent = nullptr, int number = 1);
 	snurra_organ_params params() const;
 
 protected:

@@ -126,7 +126,7 @@ void snurra_organ_voice::render_add(float *out, int frames, int rate, const snur
 
 /* ---- the live follower --------------------------------------------------- */
 
-snurra_organ_follower::snurra_organ_follower() : snurra_follower("other", true) {
+snurra_organ_follower::snurra_organ_follower(uint32_t seed) : snurra_follower("other", true), m_composer(seed) {
 	const snurra_organ_params made;
 	m_organ.store(made.organ);
 	m_rotor.store(made.rotor);

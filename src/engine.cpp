@@ -1,6 +1,7 @@
 #include "snurra/engine.h"
 #include "snurra/fx.h"
 
+#include <algorithm>
 #include <cmath>
 
 #include <QTimer>
@@ -57,11 +58,45 @@ snurra_engine::~snurra_engine() {
 }
 
 snurra_generator *snurra_engine::add_generator(std::unique_ptr<snurra_generator> made) {
-	if (!made || int(m_generators_owned.size()) >= GENERATORS) return nullptr;
-	snurra_generator *one = made.get();
-	m_generators[m_generators_owned.size()].store(one, std::memory_order_release);
-	m_generators_owned.push_back(std::move(made));
-	return one;
+	if (!made) return nullptr;
+	for (std::atomic<snurra_generator *> &slot : m_generators) {
+		if (slot.load(std::memory_order_relaxed)) continue;
+		snurra_generator *one = made.get();
+		m_generators_owned.push_back(std::move(made));
+		slot.store(one, std::memory_order_release);
+		return one;
+	}
+	return nullptr;
+}
+
+void snurra_engine::remove_generator(snurra_generator *one, int64_t at_us) {
+	if (!one) return;
+	m_leaving << leaving_t{ one, at_us, 0, false };
+	m_sweeper->start();
+}
+
+/* As the decks are (sweep): out of its slot when its time is come, and
+ * deleted once no callback can be holding it. Not counted in busy(): a
+ * process ending need not wait for a note to die away. */
+void snurra_engine::sweep_generators(int64_t now, uint64_t cycle) {
+	for (int i = int(m_leaving.size()) - 1; i >= 0; --i) {
+		leaving_t &leaving = m_leaving[i];
+		if (!leaving.out) {
+			if (leaving.at_us > now) continue;
+			for (std::atomic<snurra_generator *> &slot : m_generators) {
+				snurra_generator *expected = leaving.one;
+				if (slot.compare_exchange_strong(expected, nullptr, std::memory_order_acq_rel)) break;
+			}
+			leaving.out = true;
+			leaving.cycle = cycle;
+		}
+		if (m_running && cycle < leaving.cycle + 2) continue;
+		snurra_generator *gone = leaving.one;
+		m_leaving.removeAt(i);
+		m_generators_owned.erase(std::remove_if(m_generators_owned.begin(), m_generators_owned.end(),
+		                                        [gone](const std::unique_ptr<snurra_generator> &held) { return held.get() == gone; }),
+		                         m_generators_owned.end());
+	}
 }
 
 int snurra_engine::rate() const {
@@ -210,6 +245,8 @@ void snurra_engine::master(float *out, int frames) {
 void snurra_engine::sweep() {
 	const int64_t now = snurra_clock_us();
 	const uint64_t cycle = m_cycles.load(std::memory_order_acquire);
+	const bool was_busy = busy();
+	sweep_generators(now, cycle);
 	for (int i = int(m_retiring.size()) - 1; i >= 0; --i) {
 		const retiring_t retiring = m_retiring.at(i);
 		if (retiring.at_us > now) continue;
@@ -240,8 +277,8 @@ void snurra_engine::sweep() {
 		delete m_graveyard.at(i).deck;
 		m_graveyard.removeAt(i);
 	}
-	if (!busy() && m_sweeper->isActive()) {
-		m_sweeper->stop();
-		emit idle();
-	}
+	if (busy()) return;
+	const bool swept = m_sweeper->isActive();
+	if (swept && m_leaving.isEmpty()) m_sweeper->stop();
+	if (swept && was_busy) emit idle();
 }
