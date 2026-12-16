@@ -1,3 +1,11 @@
+snurra (0.15-013) unstable; urgency=medium
+
+  * The catchiness meter is weighed by the effects a listening study
+    measured, not by taste; a number without the track's voice, the part
+    that weighs most, shows as "40?" until it has stems.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Wed, 16 Dec 2026 03:35:46 +0100
+
 snurra (0.15-012) unstable; urgency=medium
 
   * A guitar follower -- disco's scratch, funk chops, house stabs,

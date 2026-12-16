@@ -1385,9 +1385,9 @@ tune's, 2026-12-16**, from 80 seconds up: pieces of an eighth of it,
 twenty seconds at least, then its period and phase refined over the
 whole, since a piece's period a thousandth off is a beat late after a
 thousand. A band's drifting drummer and a breakbeat's moving accents
-smear over a whole tune and stand out in any piece: eight of 32
-collection tracks with no grid have one now, the ones with a tempo
-known elsewhere right -- "I Shot The Sheriff" 96.3, "Wild Thing"
+smear over a whole tune and stand out in any piece: of the 32
+collection tracks of sec 3i, seven that had no grid have one now, the
+ones with a tempo known elsewhere right -- "I Shot The Sheriff" 96.3, "Wild Thing"
 101.2, Wu-Tang's "Clan In Da Front" 96 -- or an even multiple ("Get
 Up, Stand Up" 156, twice the 78 it is usually given); Coil's drones
 still none. **Tried and not kept, 2026-12-15 and 16**: doubling a tempo
