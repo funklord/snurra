@@ -3,9 +3,11 @@
 #     SNURRA_DIR = path/to/snurra
 #     include $(SNURRA_DIR)/snurra.mk
 #
-# and then compile $(SNURRA_SRCS), the moc output of $(SNURRA_MOC_HDRS) and
-# the rcc output of $(SNURRA_QRC) (`rcc --name snurra_layout`: the decks'
-# built-in layouts, layout.h) with -I$(SNURRA_INCLUDE), $(SNURRA_DEFINES), C++17, Qt Widgets and
+# and then compile $(SNURRA_SRCS), the moc output of $(SNURRA_MOC_HDRS) --
+# moc run with $(SNURRA_DEFINES) too, since a part's classes stand behind
+# its CONFIG_SNURRA_ define and moc passes over what it does not see --
+# and the rcc output of $(SNURRA_QRC) (`rcc --name snurra_layout`: the
+# decks' built-in layouts, layout.h; empty without the decks view) with -I$(SNURRA_INCLUDE), $(SNURRA_DEFINES), C++17, Qt Widgets and
 # Network, and `pkg-config --cflags --libs $(SNURRA_PKGS)`. Set
 # SNURRA_QT_AUDIO=1 before the include for the QAudioSink output, which
 # brings Qt Multimedia (Qt6Multimedia among the packages).

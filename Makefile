@@ -514,7 +514,7 @@ MK_LIBS   = $(shell pkg-config --libs $(MK_QT) $(SNURRA_PKGS))
 
 $(MK_BUILD_DIR)/moc_%.cpp: $(SNURRA_INCLUDE)/snurra/%.h
 	@mkdir -p $(MK_BUILD_DIR)
-	$(MOC) $< -o $@
+	$(MOC) $(SNURRA_DEFINES) $< -o $@
 
 # The player's own, beside the library's lists: the estate (app/) and the
 # fuzznet calls it is built on, compiled as C -- the same files as
@@ -550,13 +550,15 @@ $(MK_BUILD_DIR)/qrc_icon.cpp: packaging/icon.qrc $(wildcard packaging/icon/*.png
 	@mkdir -p $(@D)
 	$(RCC) --name icon $< -o $@
 
-# The library's own resource: the decks' built-in layouts (snurra.mk).
+# The library's own resource: the decks' built-in layouts (snurra.mk);
+# none where the decks view is left out.
+MK_LAYOUT := $(if $(SNURRA_QRC),$(MK_BUILD_DIR)/qrc_layout.cpp)
 $(MK_BUILD_DIR)/qrc_layout.cpp: $(SNURRA_QRC) $(SNURRA_QRC_DEPS)
 	@mkdir -p $(@D)
 	$(RCC) --name snurra_layout $< -o $@
 
-$(MK_BUILD_DIR)/snurra: $(SNURRA_SRCS) src/main.cpp app/estate.cpp app/estate.h app/now_playing.cpp app/now_playing.h $(MK_MOCS) $(SNURRA_HDRS) $(MK_FZN_OBJS) $(MK_QTKIT_SRCS) $(MK_QTKIT_HDRS) $(MK_QTKIT_MOCS) $(MK_BUILD_DIR)/qrc_icon.cpp $(MK_BUILD_DIR)/qrc_layout.cpp VERSION
-	$(CXX) $(MK_FLAGS) -Iapp -I$(FUZZNET_DIR) -I$(QTKIT_DIR)/include -I$(QTKIT_DIR)/src -DQTKIT_HAVE_DBUS -DSNURRA_VERSION_TEXT='"$(VERSION)"' $(SNURRA_SRCS) src/main.cpp app/estate.cpp app/now_playing.cpp $(MK_MOCS) $(MK_FZN_OBJS) $(MK_QTKIT_SRCS) $(MK_QTKIT_MOCS) $(MK_BUILD_DIR)/qrc_icon.cpp $(MK_BUILD_DIR)/qrc_layout.cpp -Wl,--gc-sections -o $@ $(MK_LIBS)
+$(MK_BUILD_DIR)/snurra: $(SNURRA_SRCS) src/main.cpp app/estate.cpp app/estate.h app/now_playing.cpp app/now_playing.h $(MK_MOCS) $(SNURRA_HDRS) $(MK_FZN_OBJS) $(MK_QTKIT_SRCS) $(MK_QTKIT_HDRS) $(MK_QTKIT_MOCS) $(MK_BUILD_DIR)/qrc_icon.cpp $(MK_LAYOUT) VERSION
+	$(CXX) $(MK_FLAGS) -Iapp -I$(FUZZNET_DIR) -I$(QTKIT_DIR)/include -I$(QTKIT_DIR)/src -DQTKIT_HAVE_DBUS -DSNURRA_VERSION_TEXT='"$(VERSION)"' $(SNURRA_SRCS) src/main.cpp app/estate.cpp app/now_playing.cpp $(MK_MOCS) $(MK_FZN_OBJS) $(MK_QTKIT_SRCS) $(MK_QTKIT_MOCS) $(MK_BUILD_DIR)/qrc_icon.cpp $(MK_LAYOUT) -Wl,--gc-sections -o $@ $(MK_LIBS)
 
 check-mk: $(MK_BUILD_DIR)/snurra tests-build fuzznetd
 	SNURRA_BIN=$(abspath $(MK_BUILD_DIR)/snurra) SNURRA_FUZZNETD=$(FUZZNETD) timeout -k 10 $(TEST_TIMEOUT) ./$(TEST_BIN)
