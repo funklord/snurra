@@ -393,7 +393,7 @@ void snurra_follower::render_add(float *out, int frames, int rate, int64_t prese
 
 snurra_follower::lead_t snurra_follower_lead(const QList<snurra_tile *> &tiles) {
 	snurra_follower::lead_t lead;
-	float loudest = 0;
+	float loudest = SNURRA_FOLLOW_LEAST;
 	for (snurra_tile *tile : tiles) {
 		if (!tile || !tile->playing() || tile->deck()->heard_gain() <= loudest || !tile->beats().valid()) continue;
 		snurra_deck *sound = tile->deck();

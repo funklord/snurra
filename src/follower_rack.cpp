@@ -2,6 +2,7 @@
 
 #include <QFrame>
 #include <QHBoxLayout>
+#include <QLabel>
 #include <QLoggingCategory>
 #include <QMenu>
 #include <QPointer>
@@ -115,6 +116,16 @@ snurra_follower_rack::snurra_follower_rack(std::function<snurra_engine *()> engi
 	}
 	m_add->setMenu(menu);
 	m_outer->addWidget(m_add, 0, Qt::AlignTop | Qt::AlignLeft);
+
+	/* Over the devices rather than beside them: it comes and goes, and
+	 * would move them. */
+	m_waiting = new QLabel(this);
+	m_waiting->setObjectName(QStringLiteral("snurra-followers-waiting"));
+	m_waiting->setAutoFillBackground(true);
+	m_waiting->setFrameShape(QFrame::StyledPanel);
+	m_waiting->setMargin(3);
+	m_waiting->setAttribute(Qt::WA_TransparentForMouseEvents);
+	m_waiting->hide();
 
 	/* Those kept, or one of each until the person has chosen. */
 	const QSettings kept = settings();
@@ -322,6 +333,45 @@ void snurra_follower_rack::tell() {
 	const snurra_follower::lead_t lead = snurra_follower_lead(m_tiles());
 	for (const std::unique_ptr<device_t> &one : m_devices)
 		if (one->follower) one->follower->follow(lead);
+	say_waiting();
+}
+
+QString snurra_follower_rack::waiting() const {
+	const bool any = std::any_of(m_devices.begin(), m_devices.end(), [](const std::unique_ptr<device_t> &one) { return one->follower && one->follower->on(); });
+	if (!any || !m_tiles) return QString();
+	bool playing = false, heard = false;
+	for (snurra_tile *tile : m_tiles()) {
+		if (!tile || !tile->playing()) continue;
+		playing = true;
+		if (tile->deck()->heard_gain() <= SNURRA_FOLLOW_LEAST) continue;
+		heard = true;
+		if (tile->beats().valid()) return QString();
+	}
+	return !playing ? tr("The followers wait: nothing is playing")
+	       : !heard ? tr("The followers wait: what plays is not heard, its level or its side of the crossfader down")
+	                : tr("The followers wait: no beats are known in what is heard");
+}
+
+/* Once it has been so for half a second: a jump and a tune's change are
+ * silent for a moment, and said so each time. */
+void snurra_follower_rack::say_waiting() {
+	const QString why = waiting();
+	m_waited = why.isEmpty() ? 0 : m_waited + 1;
+	const bool shown = m_waited > 10;
+	if (shown && (m_waiting->isHidden() || m_waiting->text() != why)) {
+		qCDebug(follower_rack_log, "on and silent: %s", qPrintable(why));
+		m_waiting->setText(why);
+		m_waiting->setWordWrap(m_waiting->sizeHint().width() > width());
+		place_waiting();
+		m_waiting->show();
+		m_waiting->raise();
+	} else if (!shown) m_waiting->hide();
+}
+
+void snurra_follower_rack::place_waiting() {
+	const int wide = std::min(width(), m_waiting->wordWrap() ? width() : m_waiting->sizeHint().width());
+	const int high = m_waiting->wordWrap() ? m_waiting->heightForWidth(wide) : m_waiting->sizeHint().height();
+	m_waiting->setGeometry(0, std::max(0, height() - high), wide, high);
 }
 
 QList<QPair<QString, QWidget *>> snurra_follower_rack::controls() const {
@@ -367,6 +417,9 @@ void snurra_follower_rack::arrange() {
 void snurra_follower_rack::resizeEvent(QResizeEvent *event) {
 	QWidget::resizeEvent(event);
 	arrange();
+	m_waiting->setWordWrap(false);
+	m_waiting->setWordWrap(m_waiting->sizeHint().width() > width());
+	place_waiting();
 }
 
 QSize snurra_follower_rack::minimumSizeHint() const {

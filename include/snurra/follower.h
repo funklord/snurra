@@ -20,6 +20,11 @@
 class snurra_source;
 class snurra_tile;
 
+/* A deck at this level or under is not heard, and not followed: 60 dB
+ * down. The crossfader all the way over leaves the other side some 1e-7,
+ * not 0, and it was followed where the one heard had no beats known. */
+constexpr float SNURRA_FOLLOW_LEAST = 1e-3f;
+
 /*
  * What a generator that follows a deck shares (project.md sec 3g): the
  * bass follower and the drum follower each hear, compose and play their

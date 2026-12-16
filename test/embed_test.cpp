@@ -10788,7 +10788,17 @@ void embed_test::the_rack_holds_as_many_followers_as_are_added() {
 		QCOMPARE(engine->generators(), 7);
 		snurra_bass_follower *one = rack->follower_as<snurra_bass_follower>("bass"), *two = rack->follower_as<snurra_bass_follower>("bass2");
 		QVERIFY(one && two && one != two);
+		/* On with nothing playing: the rack says what they wait for, and
+		 * no more once something does; and so with its fader away. */
+		QLabel *waiting = rack->findChild<QLabel *>(QStringLiteral("snurra-followers-waiting"));
+		QVERIFY(waiting);
+		QTRY_VERIFY(!waiting->isHidden() && waiting->text().contains(QLatin1String("nothing is playing")));
 		deck->set_playing(true);
+		QTRY_VERIFY_WITH_TIMEOUT(waiting->isHidden(), 3000);
+		dj.set_crossfader(1);
+		QTRY_VERIFY_WITH_TIMEOUT(!waiting->isHidden() && waiting->text().contains(QLatin1String("crossfader")), 3000);
+		dj.set_crossfader(0);
+		QTRY_VERIFY_WITH_TIMEOUT(waiting->isHidden(), 3000);
 		QTRY_VERIFY_WITH_TIMEOUT(one->bar_now() >= 2 && two->bar_now() >= 2, 12000);
 		int bars = 0, unlike = 0;
 		for (int64_t bar = one->bar_now(); bar <= one->bar_now() + 1; ++bar) {

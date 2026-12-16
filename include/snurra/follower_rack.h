@@ -9,6 +9,7 @@
 
 class QBoxLayout;
 class QFrame;
+class QLabel;
 class QScrollArea;
 class QTimer;
 class QToolButton;
@@ -75,6 +76,11 @@ public:
 	QList<QPair<QString, QWidget *>> controls() const;
 	bool take(const QString &control, double at, int step, bool relative, bool off);
 
+	/* Why those that are on are silent -- nothing plays, nothing is heard,
+	 * or what is has no beats known -- or empty: shown over the rack's
+	 * foot while it is so, since silent and on looked broken. */
+	QString waiting() const;
+
 	QSize minimumSizeHint() const override;
 	QSize sizeHint() const override;
 
@@ -103,6 +109,10 @@ private:
 	void keep() const;
 	void arrange();
 	void tell();
+	void say_waiting();
+	void place_waiting();
+	QLabel *m_waiting = nullptr;
+	int m_waited = 0;   /* tells in a row it has been so */
 
 	std::function<snurra_engine *()> m_engine_of;
 	std::function<QList<snurra_tile *>()> m_tiles;

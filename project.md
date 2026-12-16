@@ -4238,7 +4238,12 @@ bar playing and the next are composed wherever they are, sixteen are
 held, and one composed since nothing changed is played again: a loop
 repeats its own bars. And what would be sounding where the deck lands --
 a chord held through its bar -- is taken up there (`lasts`) rather than
-waited for. A grid moved by hand makes the bars again too. Tested in
+waited for. A grid moved by hand makes the bars again too. Measured on
+ten files of the holder's library (mp3, m4a, opus, flac, mkv), composing
+one follower: back 0 to 130 ms after a jump, 0.3 to 0.8 s after being
+turned on, no gap between. Where they are on and have nothing to follow
+-- nothing playing, its level or fader down, no beats known -- the rack
+says which over its foot, after half a second of it. Tested in
 `a_follower_plays_on_wherever_the_deck_jumps`, which fails with either
 half taken out, `the_rack_holds_as_many_followers_as_are_added` and
 `the_rack_is_a_row_or_a_stack_and_folds`.
