@@ -824,19 +824,32 @@ static snurra_beat_grid find_grid(const onsets_t &found, int rate, const std::fu
 	const size_t minute = size_t(hops_a_second * 60);
 	constexpr size_t LONG_MINUTES = 8;
 	constexpr size_t PLACES = 12;
-	if (whole.valid() || found.all.size() < minute * LONG_MINUTES) return whole;
-	const size_t step = std::max(minute, (found.all.size() - minute) / (PLACES - 1));
+	/* Tried and not kept, 2026-12-15 and 16: doubling a tempo whose half-
+	 * beat line is a snare ("Vocoder Wave", "Beats Of Burden"). Their
+	 * half-beat lines have neither a kick's body nor a snare's crack to
+	 * speak of (10 to 60 % of one, 15 to 30 % of the other): the sound's
+	 * beat is the slow one, and twice it is a DJ's convention, which
+	 * "Twice the BPM" sets and keeps.
+	 * And a tune's, not only a set's: breakbeats clear in any twenty
+	 * seconds of them (confidence 9.4 for one of BREAKBEAT 09's) and
+	 * smeared over the whole, where the breaks move their accents --
+	 * eight of that album's nine had no grid (2026-12-16). Pieces of an
+	 * eighth of the tune, twenty seconds at least. */
+	const size_t size = found.all.size();
+	if (whole.valid() || size < size_t(hops_a_second * 80)) return whole;
+	const size_t piece = size >= minute * LONG_MINUTES ? minute : std::clamp(size / 8, size_t(hops_a_second * 20), minute);
+	const size_t step = std::max(piece / 2, (size - piece) / (PLACES - 1));
 	struct place_t {
 		size_t from;
 		snurra_beat_grid grid;
 	};
 	std::vector<place_t> clear;
 	size_t looked = 0;
-	for (size_t from = 0; from + minute <= found.all.size(); from += step) {
+	for (size_t from = 0; from + piece <= size; from += step) {
 		if (stop && stop()) return snurra_beat_grid{};
 		onsets_t part;
-		part.all.assign(found.all.begin() + long(from), found.all.begin() + long(from + minute));
-		part.body.assign(found.body.begin() + long(from), found.body.begin() + long(from + minute));
+		part.all.assign(found.all.begin() + long(from), found.all.begin() + long(from + piece));
+		part.body.assign(found.body.begin() + long(from), found.body.begin() + long(from + piece));
 		++looked;
 		const snurra_beat_grid grid = grid_of(part, rate, stop);
 		if (grid.valid()) clear.push_back({ from, grid });
@@ -861,6 +874,30 @@ static snurra_beat_grid find_grid(const onsets_t &found, int rate, const std::fu
 	grid.confidence = confidences[confidences.size() / 2];
 	const double first = double(agreeing.front()->from) * HOP + agreeing.front()->grid.first;
 	grid.first = std::fmod(first, grid.period);
+	/* A tune's tempo held from end to end: the period nearest the
+	 * pieces', within half a per cent, whose fold of the whole stands
+	 * highest, and its phase -- a piece's alone, a thousandth off, is a
+	 * beat late after a thousand. Where no such fold is clearer than the
+	 * pieces' place in it, a set whose phase moves keeps theirs. */
+	if (size < minute * LONG_MINUTES) {
+		const double period = middle / HOP;
+		const fold_t before = fold(found.all, period);
+		fold_t best = before;
+		double best_period = period;
+		constexpr int STEPS = 400;
+		for (int i = 0; i <= STEPS; ++i) {
+			if (stop && stop()) return snurra_beat_grid{};
+			const double candidate = period * (0.995 + 0.01 * i / STEPS);
+			const fold_t tried = fold(found.all, candidate);
+			if (tried.peak > best.peak) {
+				best = tried;
+				best_period = candidate;
+			}
+		}
+		grid.period = best_period * HOP;
+		grid.first = std::fmod(best.phase * HOP + WINDOW / 2.0, grid.period);
+	}
+	qCInfo(beats_log, "a beat from pieces: %zu of %zu agree on %.2f BPM (the whole %.1f)", agreeing.size(), looked, grid.bpm(), whole.confidence);
 	return grid;
 }
 

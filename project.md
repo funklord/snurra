@@ -1380,8 +1380,23 @@ set, right in tempo throughout and in phase from that minute until the
 next join moves it. The set now reads 129.01 BPM (confidence 10.1); a
 made ten minute set at 128 whose beat moves 0.37 at each minute reads
 128 on its first minute's beats, and gets none without the windows
-(whole fold 5.7) (`a_set_whose_phase_moves_has_its_tempo`). Not yet: a
-grid that follows the set's phase from track to track. **Tried and not
+(whole fold 5.7) (`a_set_whose_phase_moves_has_its_tempo`). **And a
+tune's, 2026-12-16**, from 80 seconds up: pieces of an eighth of it,
+twenty seconds at least, then its period and phase refined over the
+whole, since a piece's period a thousandth off is a beat late after a
+thousand. A band's drifting drummer and a breakbeat's moving accents
+smear over a whole tune and stand out in any piece: eight of 32
+collection tracks with no grid have one now, the ones with a tempo
+known elsewhere right -- "I Shot The Sheriff" 96.3, "Wild Thing"
+101.2, Wu-Tang's "Clan In Da Front" 96 -- or an even multiple ("Get
+Up, Stand Up" 156, twice the 78 it is usually given); Coil's drones
+still none. **Tried and not kept, 2026-12-15 and 16**: doubling a tempo
+whose half-beat line is a snare, for breaks read at half their tempo
+("Vocoder Wave" 70.9, "Beats Of Burden" 81.75): measured, those lines
+have neither a kick's body (3 to 74 % of the beat's) nor a snare's
+crack (9 to 35 %) to speak of, so the beat the sound has is the slow
+one; twice it is a DJ's convention, set by "Twice the BPM" and kept.
+Not yet: a grid that follows the set's phase from track to track. **Tried and not
 kept, 2026-11-23**, on a real set (a three hour festival livestream,
 25 minutes of it from 30:00, which folds clear as a whole at 132.97 BPM,
 confidence 6.9). Measured independently -- spectral flux at 11 kHz,

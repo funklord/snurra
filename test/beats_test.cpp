@@ -146,6 +146,7 @@ private slots:
 	void a_trains_overlap_brings_the_next_in_on_the_beat_data();
 	void a_trains_overlap_brings_the_next_in_on_the_beat();
 	void a_set_whose_phase_moves_has_its_tempo();
+	void a_tune_whose_accents_move_has_its_tempo();
 	void a_dotted_rhythm_is_not_taken_for_the_beat();
 	void a_fingerprint_knows_a_tune_however_it_is_encoded();
 	void acoustid_is_asked_and_its_answer_read();
@@ -1031,6 +1032,26 @@ int run_beats_tests(int argc, char **argv) {
  * its minutes do, and agree. Its grid is 128 BPM, on the first minute's
  * beats.
  */
+/*
+ * And a tune's (the holder's breakbeats, 2026-12-16: "Beats of Burden"'s
+ * album had eight of nine with no grid): three minutes at 128 whose beat
+ * moves 0.31 of itself every 25 seconds, too smeared over the whole for a
+ * grid and clear in any piece -- its tempo given, as a set's is.
+ */
+void beats_test::a_tune_whose_accents_move_has_its_tempo() {
+	std::vector<float> tune;
+	const double period = 60.0 * RATE / 128;
+	for (int piece = 0; piece < 7; ++piece) {
+		const double shift = std::fmod(0.31 * piece, 1.0) * period / RATE;
+		made_t part = beat(128, shift, true, 25);
+		tune.insert(tune.end(), part.mono.begin(), part.mono.end());
+	}
+	memory_source source(tune);
+	const snurra_beat_grid grid = snurra_find_beats(source, RATE);
+	QVERIFY2(grid.valid(), qPrintable(QStringLiteral("no beat found (confidence %1)").arg(grid.confidence)));
+	QVERIFY2(std::abs(grid.bpm() - 128) < 0.5, qPrintable(QStringLiteral("%1 BPM").arg(grid.bpm())));
+}
+
 void beats_test::a_set_whose_phase_moves_has_its_tempo() {
 	std::vector<float> set;
 	std::vector<double> first_minute;
