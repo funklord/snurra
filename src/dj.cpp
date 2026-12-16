@@ -3456,6 +3456,10 @@ snurra_dj::~snurra_dj() {
 	 * says so (on_window) -- a read of the freed `d`, which crashed one
 	 * run of the suite (2026-12-08). */
 	if (d->waves) {
+#ifdef CONFIG_SNURRA_LYRICS
+snurra_screen *snurra_dj::dance_screen() const { return d->dance_screen; }
+#endif
+
 		d->waves->fill = nullptr;
 		d->waves->on_window = nullptr;
 		d->waves->on_hold = nullptr;
@@ -4641,10 +4645,6 @@ void snurra_dj_private::stop_preview() {
 }
 
 #ifdef CONFIG_SNURRA_FOLLOWERS
-#ifdef CONFIG_SNURRA_LYRICS
-snurra_screen *snurra_dj::dance_screen() const { return d->dance_screen; }
-#endif
-
 snurra_bass_follower *snurra_dj::bass_follower() {
 	if (d->bass) return d->bass;
 	if (!d->engine) d->engine = snurra_shared_engine();
