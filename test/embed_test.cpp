@@ -224,6 +224,7 @@ private slots:
 	void the_bass_followers_panel_and_controller_set_it();
 	void the_rack_holds_as_many_followers_as_are_added();
 	void the_rack_is_a_row_or_a_stack_and_folds();
+	void a_decks_cues_are_found_and_named_until_a_hand_takes_them();
 	void a_letter_typed_over_ten_thousand_tunes_is_quick();
 	void the_browser_sees_what_comes_and_goes();
 	void the_browser_says_which_is_a_film();
@@ -5637,6 +5638,8 @@ void embed_test::back_closes_what_is_open_and_then_is_not_taken() {
  */
 void embed_test::a_hot_cue_set_in_a_loop_saves_the_loop() {
 #ifdef CONFIG_SNURRA_DJ
+	snurra_tile::set_finds_hot_cues(false);   /* the pads empty, for the hand */
+	auto finds = qScopeGuard([] { snurra_tile::set_finds_hot_cues(true); });
 	QTemporaryDir dir;
 	const QString path = dir.filePath(QStringLiteral("loops.wav"));
 	{
@@ -11300,6 +11303,99 @@ void embed_test::the_browser_says_which_is_a_film() {
 	QTRY_COMPARE(kind(QStringLiteral("only sound")), QStringLiteral("Music"));
 	QCOMPARE(kind(QStringLiteral("film")), QStringLiteral("Video"));
 	QCOMPARE(kind(QStringLiteral("cover")), QStringLiteral("Music"));
+}
+
+/*
+ * Cues found by themselves (sections.h): a track with none lands on a
+ * deck and has its first beat, drop, breakdown, second drop and outro on
+ * its pads, named so, and nothing kept as the person's. One renamed, they
+ * are the person's: the next deck has them as they were left. All
+ * cleared, they stay away until asked for; and off, none are looked for.
+ */
+void embed_test::a_decks_cues_are_found_and_named_until_a_hand_takes_them() {
+#ifdef CONFIG_SNURRA_DJ
+	QTemporaryDir dir;
+	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("cues")); });
+	const int part[] = { 8, 8, 8, 8, 8 };   /* bars: thin, full, no bass, full, thin */
+	auto make = [&](const QString &name) {
+		const QString path = dir.filePath(name);
+		QFile file(path);
+		if (!file.open(QIODevice::WriteOnly)) return QString();
+		file.write(make_wav_of(40 * 4 * 24000, [&part](int i) {
+			int bar = i / 96000, at = 0;
+			while (at < 4 && bar >= part[at]) bar -= part[at++];
+			const bool bass = at == 1 || at == 3, rest = at > 0 && at < 4;
+			return int(500 * std::sin(i * 1.9) + (rest ? 3000 * std::sin(2 * M_PI * 440 * i / 48000.0) : 0) + (bass ? 12000 * std::sin(2 * M_PI * 55 * i / 48000.0) : 0));
+		}));
+		file.close();
+		snurra_cache_beats(path, -1, snurra_beat_grid{ 24000, 0, 10, 48000 });
+		return path;
+	};
+	const QString path = make(QStringLiteral("parts.wav")), other = make(QStringLiteral("other.wav"));
+	QVERIFY(!path.isEmpty() && !other.isEmpty());
+	auto deck_with = [](snurra_dj &dj, const QString &track) {
+		snurra_media media;
+		media.path = track;
+		dj.load(0, media);
+		return dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChild<snurra_tile *>();
+	};
+	auto said = [](const snurra_tile *tile) {
+		QStringList all;
+		for (int i = 0; i < snurra_tile::HOT_CUES; ++i)
+			if (tile->hot_cue_us(i) >= 0) all << QStringLiteral("%1 %2 %3").arg(i + 1).arg(tile->hot_cue_name(i)).arg(tile->hot_cue_us(i) / 2000000);
+		return all.join(QStringLiteral(", "));
+	};
+	const QString found = QStringLiteral("1 first beat 0, 2 drop 8, 3 breakdown 16, 4 drop 2 24, 5 outro 32");
+	const QString key = snurra_kept_key(path, -1), file = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/snurra/hot-cues.ini");
+	{
+		snurra_dj dj;
+		dj.show();
+		snurra_tile *tile = deck_with(dj, path);
+		QVERIFY(tile);
+		QTRY_COMPARE_WITH_TIMEOUT(said(tile), found, 15000);
+		QVERIFY(tile->hot_cues_found());
+		QVERIFY(!QSettings(file, QSettings::IniFormat).contains(key));
+		tile->set_hot_cue_name(1, QStringLiteral("hands up"));
+		QVERIFY(!tile->hot_cues_found() && QSettings(file, QSettings::IniFormat).contains(key));
+	}
+	const QString mine = QString(found).replace(QStringLiteral("2 drop 8"), QStringLiteral("2 hands up 8"));
+	{
+		snurra_dj dj;
+		dj.show();
+		snurra_tile *tile = deck_with(dj, path);
+		QCOMPARE(said(tile), mine);
+		QTest::qWait(300);
+		QCOMPARE(said(tile), mine);
+		/* One cleared and asked for: it alone comes back. */
+		tile->clear_hot_cue(2);
+		QTRY_VERIFY(tile->beats().valid());
+		tile->find_hot_cues();
+		QTRY_COMPARE_WITH_TIMEOUT(said(tile), mine, 10000);
+		for (int i = 0; i < snurra_tile::HOT_CUES; ++i) tile->clear_hot_cue(i);
+	}
+	{
+		snurra_dj dj;
+		dj.show();
+		snurra_tile *tile = deck_with(dj, path);
+		QTRY_VERIFY(tile->beats().valid());
+		QTest::qWait(300);
+		/* Cleared by hand: none of them back by itself. */
+		QVERIFY2(said(tile).isEmpty(), qPrintable(said(tile)));
+		tile->find_hot_cues();
+		QTRY_COMPARE_WITH_TIMEOUT(said(tile), found, 10000);
+		snurra_tile::set_finds_hot_cues(false);
+	}
+	{
+		snurra_dj dj;
+		dj.show();
+		snurra_tile *tile = deck_with(dj, other);
+		QTRY_VERIFY(tile->beats().valid());
+		QTest::qWait(500);
+		QVERIFY(said(tile).isEmpty());
+	}
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*

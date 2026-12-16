@@ -74,6 +74,7 @@ android {
 
 SOURCES += \
     $$SNURRA_ROOT/src/beats.cpp \
+    $$SNURRA_ROOT/src/sections.cpp \
     $$SNURRA_ROOT/src/bytes_input.cpp \
     $$SNURRA_ROOT/src/deck.cpp \
     $$SNURRA_ROOT/src/embed.cpp \
@@ -203,6 +204,7 @@ contains(SNURRA_IN, FOLLOWERS) {
 
 HEADERS += \
     $$SNURRA_ROOT/include/snurra/beats.h \
+    $$SNURRA_ROOT/include/snurra/sections.h \
     $$SNURRA_ROOT/include/snurra/bytes_input.h \
     $$SNURRA_ROOT/include/snurra/clock.h \
     $$SNURRA_ROOT/include/snurra/deck.h \

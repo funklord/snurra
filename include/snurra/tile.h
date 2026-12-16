@@ -380,6 +380,18 @@ public:
 	qint64 hot_loop_us(int index) const { return index >= 0 && index < HOT_CUES ? m_hot_loops[index] : 0; }
 	/* Their pads, a row of eight: a deck's (the deck view sets them). */
 	void set_hot_cue_pads(bool shown);
+	/* Cues found by themselves (sections.h): on a deck, a track with none
+	 * set by hand has its first beat, its drops, breakdowns, hook and
+	 * outro on its pads, named so, once its beats are known -- while
+	 * cues/auto is not off. They are the analysis's until a hand sets,
+	 * names, moves or clears one, and then all of them are the person's,
+	 * kept as any set by hand. True while they are the analysis's. */
+	bool hot_cues_found() const { return m_cues_found; }
+	/* Asked for: the places found put on the pads still empty, but for
+	 * those a cue is at already. */
+	void find_hot_cues();
+	static bool finds_hot_cues();
+	static void set_finds_hot_cues(bool on);
 	/* Its deck's stems (project.md sec 3e; deck.h), a button each, lit
 	 * while heard: shown once the deck has some. A level 0 to 1. */
 	int stem_count() const;
@@ -713,6 +725,14 @@ private:
 	QToolButton *m_back = nullptr;
 	QToolButton *m_forward = nullptr;
 	std::unique_ptr<snurra_beats> m_beats;
+	std::unique_ptr<class snurra_sections> m_sections;   /* finding the cues */
+	bool m_cue_pads = false;       /* a deck's, its pads shown */
+	bool m_cues_kept = false;      /* set by hand, or cleared so */
+	bool m_cues_found = false;
+	bool m_cues_asked = false;     /* by a hand, over those set */
+	bool m_beats_known = false;    /* looked for, whether found or not */
+	void look_for_cues();
+	void take_cues(const std::vector<struct snurra_section> &found);
 	snurra_beat_grid m_grid;
 	/* A player in it (project.md sec 3f): its tracks' timeline and their
 	 * kept grids, and which track's grid it shows -- the one sounding --

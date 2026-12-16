@@ -2257,6 +2257,30 @@ loaded after the view is shown can still ask more than the window then
 has -- at the offscreen platform's own 720 px screen the strip still
 overlapped, so `make screenshots` gives it a 1600 x 1200 screen.
 
+**Cues found by themselves, 2026-12-16** {#auto-cues} (the holder: "an
+auto-cue point feature and editable names for the cue points that are
+auto-filled in. First could be the first starting beat, the second is
+the loud part, then breakdown etc."). `sections.h`: each beat's bass
+(under 150 Hz) and whole, in dB, against how loud the track gets (what a
+fifth of it is over); a bar is full with its bass within 7 dB of that and
+its whole within 6; a run under four bars is a fill and the part goes on;
+a place is the beat the change is greatest at. From it the first beat,
+the drops, the breakdowns, the hook (the catchiness meter's) and the
+outro, in time order, six at most so two pads stay free, named and
+coloured by what they are. Read on a thread of its own once the beats are
+known, 1 to 2.5 s a track, and kept in the cache with a version, the
+file's stamp and the grid. **On a deck, for a track with no cues of its
+own; until a hand sets, names, moves or clears one, and then all are the
+person's**, kept in `hot-cues.ini` and never found again -- all cleared
+is kept too. A pad's right-click has "Find cues in this track", which
+fills the empty pads beside cues set by hand, and "Find them by itself"
+(`cues/auto`, on by default). Tried on ten of the holder's tracks and
+read, not heard: "Show Me Love" drop 0:15, breakdown 1:31, drop 1:45.
+Tested in `a_tracks_parts_are_found_where_they_begin` and
+`a_decks_cues_are_found_and_named_until_a_hand_takes_them`;
+`SNURRA_SECTIONS_FILES=list ... the_parts_of_files_named` prints a
+list's.
+
 **Hot cues, built 2026-12-07** -- the other thing every DJ program has
 and snurra lacked (Traktor's, rekordbox's, Mixxx's; 31 of the 132
 mappings Mixxx 2.5 installs bind `hotcue_1_activate`). Eight a track

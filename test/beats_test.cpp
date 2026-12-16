@@ -31,6 +31,7 @@
 #include <vector>
 
 #include "snurra/beats.h"
+#include "snurra/sections.h"
 #include "snurra/deck.h"
 #include "snurra/timeline.h"
 #include "snurra/ride.h"
@@ -42,6 +43,7 @@
 #include "snurra/tile.h"
 #include "snurra/peaks.h"
 #include "snurra/source.h"
+#include "test_bytes.h"
 
 namespace {
 
@@ -159,6 +161,8 @@ private slots:
 	void a_loud_tune_is_cut_and_a_quiet_one_boosted_to_its_peak();
 	void a_song_whose_chorus_comes_back_is_catchier_than_chords_that_never_do();
 	void the_catchiness_of_files_named();
+	void a_tracks_parts_are_found_where_they_begin();
+	void the_parts_of_files_named();
 	void a_grid_set_by_hand_outlives_a_new_analysis();
 	void each_value_kept_has_its_own_version();
 };
@@ -914,6 +918,98 @@ void beats_test::the_catchiness_of_files_named() {
 		const int catchy = snurra_catchiness(grid, -1, &parts, voice);
 		std::printf("%3d  repeat %.2f hook %.2f pulse %.2f tonal %.2f voice %.2f (%.2f)  %.2f BPM  %s\n", catchy, parts.repeat, parts.hook, parts.pulse,
 		            parts.tonal, parts.voice, voice, grid.bpm(), qPrintable(QFileInfo(path).fileName()));
+		std::fflush(stdout);
+	}
+}
+
+/*
+ * A track's parts (sections.h): a made one at 125 BPM -- two seconds of
+ * nothing, sixteen bars of a hat, sixteen full, eight with the bass gone,
+ * sixteen full again with a bar's hole before the last eight, and eight of
+ * hat -- each found on its beat, the hole taken for none. Full from end to
+ * end, it has a first beat and nothing else; silent, nothing. Kept, they
+ * are given for that grid and that version alone.
+ */
+void beats_test::a_tracks_parts_are_found_where_they_begin() {
+	const double beat = 60.0 * RATE / 125;
+	const double lead_in = 2 * RATE;
+	struct part_t {
+		int bars;
+		bool bass, rest;
+	};
+	auto made = [&](const std::vector<part_t> &parts, const QString &path) {
+		std::vector<std::pair<double, part_t>> from;
+		double at = lead_in;
+		for (const part_t &one : parts) {
+			from.emplace_back(at, one);
+			at += one.bars * 4 * beat;
+		}
+		QFile file(path);
+		if (!file.open(QIODevice::WriteOnly)) return;
+		file.write(make_wav_of(int(at), [&](int i) {
+			const part_t *now = nullptr;
+			for (const auto &one : from)
+				if (i >= one.first) now = &one.second;
+			if (!now) return 0;
+			const double in_beat = std::fmod(i - lead_in, beat) / RATE;
+			double v = 900 * std::sin(i * 1.9) * std::exp(-in_beat * 40);
+			if (now->rest) v += 3500 * std::sin(2 * M_PI * 440 * i / RATE);
+			if (now->bass) v += 11000 * std::sin(2 * M_PI * 55 * i / RATE) + 6000 * std::sin(2 * M_PI * 60 * i / RATE) * std::exp(-in_beat * 9);
+			return int(v);
+		}));
+	};
+	QTemporaryDir dir;
+	const QString path = dir.filePath(QStringLiteral("parts.wav"));
+	made({ { 16, false, false }, { 16, true, true }, { 8, false, true }, { 8, true, true }, { 1, false, true }, { 8, true, true }, { 8, false, false } }, path);
+	const snurra_beat_grid grid{ beat, lead_in - 4 * beat, 10, RATE };
+	std::unique_ptr<snurra_source> source = snurra_open_source(path, RATE, 0);
+	const std::vector<snurra_section> found = snurra_find_sections(*source, RATE, grid);
+	QStringList said;
+	for (const snurra_section &one : found) said << QStringLiteral("%1 %2").arg(one.name()).arg((double(one.at_us) / 1e6 * RATE - lead_in) / (4 * beat), 0, 'f', 2);
+	QCOMPARE(said.join(QStringLiteral(", ")),
+	         QStringLiteral("first beat 0.00, drop 16.00, breakdown 32.00, drop 2 40.00, outro 57.00"));
+	const QString full = dir.filePath(QStringLiteral("full.wav"));
+	made({ { 40, true, true } }, full);
+	source = snurra_open_source(full, RATE, 0);
+	const std::vector<snurra_section> one = snurra_find_sections(*source, RATE, grid);
+	QVERIFY2(one.size() == 1 && one[0].kind == SNURRA_FIRST_BEAT, qPrintable(QString::number(one.size())));
+	const QString still = dir.filePath(QStringLiteral("still.wav"));
+	made({ { 0, false, false } }, still);
+	source = snurra_open_source(still, RATE, 0);
+	QVERIFY(snurra_find_sections(*source, RATE, snurra_beat_grid()).empty());
+
+	std::vector<snurra_section> kept;
+	QVERIFY(!snurra_cached_sections(path, -1, grid, kept));
+	snurra_cache_sections(path, -1, grid, found);
+	QVERIFY(snurra_cached_sections(path, -1, grid, kept));
+	QCOMPARE(kept.size(), found.size());
+	for (size_t i = 0; i < kept.size(); ++i) QVERIFY(kept[i].at_us == found[i].at_us && kept[i].name() == found[i].name());
+	snurra_beat_grid other = grid;
+	other.period *= 2;
+	QVERIFY(!snurra_cached_sections(path, -1, other, kept));
+}
+
+/* The parts of the files named, a line each in $SNURRA_SECTIONS_FILES, to
+ * be read beside the track: not a test. */
+void beats_test::the_parts_of_files_named() {
+	const QString list = qEnvironmentVariable("SNURRA_SECTIONS_FILES");
+	if (list.isEmpty()) QSKIP("no $SNURRA_SECTIONS_FILES");
+	QFile names(list);
+	QVERIFY(names.open(QIODevice::ReadOnly));
+	for (const QByteArray &line : names.readAll().split('\n')) {
+		const QString path = QString::fromUtf8(line).trimmed();
+		if (path.isEmpty()) continue;
+		std::unique_ptr<snurra_source> source = snurra_open_source(path, RATE, 0);
+		if (!source || source->stand_in()) continue;
+		snurra_beat_grid grid;
+		if (!snurra_cached_beats(path, -1, RATE, grid)) grid = snurra_find_beats(*source, RATE);
+		QElapsedTimer took;
+		took.start();
+		QStringList said;
+		for (const snurra_section &one : snurra_find_sections(*source, RATE, grid))
+			said << QStringLiteral("%1:%2 %3").arg(one.at_us / 60000000).arg(one.at_us / 1000000 % 60, 2, 10, QLatin1Char('0')).arg(one.name());
+		std::printf("%s (%.1f BPM, %d s, read in %lld ms)\n    %s\n", qPrintable(QFileInfo(path).fileName()), grid.bpm(), int(source->length() / RATE), (long long)took.elapsed(),
+		            qPrintable(said.join(QStringLiteral(" | "))));
 		std::fflush(stdout);
 	}
 }

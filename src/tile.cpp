@@ -54,6 +54,7 @@
 #include "snurra/beats.h"
 #include "snurra/deck.h"
 #ifdef CONFIG_SNURRA_STEMS
+#include "snurra/sections.h"
 #include "snurra/separate.h"
 #endif
 #include "snurra/library.h"
@@ -81,6 +82,20 @@ const struct {
 } HOT_COLOURS[] = { { QT_TRANSLATE_NOOP("QObject", "Red"), 0xffe03c3c },    { QT_TRANSLATE_NOOP("QObject", "Orange"), 0xffe88020 },
 	            { QT_TRANSLATE_NOOP("QObject", "Yellow"), 0xffc8a800 }, { QT_TRANSLATE_NOOP("QObject", "Green"), 0xff2ea84a },
 	            { QT_TRANSLATE_NOOP("QObject", "Purple"), 0xff8a50d8 }, { QT_TRANSLATE_NOOP("QObject", "Pink"), 0xffe050a0 } };
+
+/* A cue found by itself is coloured by what it is (HOT_COLOURS): a drop
+ * red, a breakdown purple, the hook pink, the outro orange, and the first
+ * beat the one blue, as one set by hand. */
+static QRgb colour_of_section(snurra_section_kind kind) {
+	switch (kind) {
+	case SNURRA_DROP: return HOT_COLOURS[0].colour;
+	case SNURRA_OUTRO: return HOT_COLOURS[1].colour;
+	case SNURRA_BREAKDOWN: return HOT_COLOURS[4].colour;
+	case SNURRA_HOOK: return HOT_COLOURS[5].colour;
+	case SNURRA_FIRST_BEAT: break;
+	}
+	return 0;
+}
 
 /*
  * A jump: the media keys' seek arrow and its step, "4 bars", or close-set
@@ -1244,6 +1259,7 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 		const QStringList kept = QSettings(hot_cue_file(), QSettings::IniFormat)
 		                                 .value(snurra_kept_key(state.source, state.audio_track))
 		                                 .toStringList();
+		m_cues_kept = kept.size() >= HOT_CUES;
 		for (int i = 0; i < HOT_CUES && i < kept.size(); ++i) m_hot_cues[i] = kept[i].toLongLong();
 		for (int i = 0; i < HOT_CUES; ++i) {
 			m_hot_names[i] = kept.value(HOT_CUES + i);
@@ -1759,7 +1775,10 @@ void snurra_tile::read_beats(std::shared_ptr<snurra_bytes> bytes) {
 	auto done = [self](const snurra_beat_grid &grid) {
 		QMetaObject::invokeMethod(
 		        self, [self, grid] {
-			        if (self) self->set_beats(grid);
+			        if (!self) return;
+			        self->set_beats(grid);
+			        self->m_beats_known = true;
+			        self->look_for_cues();
 		        },
 		        Qt::QueuedConnection);
 	};
@@ -2386,6 +2405,7 @@ snurra_tile::~snurra_tile() {
 	m_player_beats.reset();
 	m_video.reset();   /* its reader, joined */
 	m_beats.reset();
+	m_sections.reset();
 	delete m_full.data();
 	/* Drawers a window took out are the tile's still, and go with it. */
 	if (m_drawers_out) {
@@ -2690,9 +2710,78 @@ void snurra_tile::keep_hot_cues() {
 	}
 	/* The loops after the rest, so a file kept before them reads as it did. */
 	if (std::any_of(std::begin(m_hot_loops), std::end(m_hot_loops), [](qint64 l) { return l > 0; })) colours += loops;
-	/* None left: nothing kept, rather than blanks. */
-	if (std::any_of(std::begin(m_hot_cues), std::end(m_hot_cues), [](qint64 at) { return at >= 0; })) kept.setValue(key, places + names + colours);
-	else kept.remove(key);
+	/* None left is kept too, as blanks: cleared by hand, the ones found
+	 * by themselves would be back at the next load. */
+	kept.setValue(key, places + names + colours);
+	m_cues_found = false;
+	m_cues_kept = true;
+}
+
+bool snurra_tile::finds_hot_cues() {
+	return QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("cues/auto"), true).toBool();
+}
+
+void snurra_tile::set_finds_hot_cues(bool on) {
+	QSettings kept(QStringLiteral("snurra"), QStringLiteral("snurra"));
+	if (on) kept.remove(QStringLiteral("cues/auto"));
+	else kept.setValue(QStringLiteral("cues/auto"), false);
+}
+
+void snurra_tile::find_hot_cues() {
+	m_cues_asked = true;
+	look_for_cues();
+}
+
+/* Its parts looked for, or taken from what was kept, where they are
+ * wanted and there is all they need. */
+void snurra_tile::look_for_cues() {
+	if (!m_state.player.empty() || m_sections || !m_beats_known) return;
+	if (!m_cues_asked && (!m_cue_pads || m_cues_kept || m_cues_found || !finds_hot_cues())) return;
+	const QString source = m_state.sound_source();
+	if (!QFileInfo(source).isFile() && !snurra_name_lasts(source)) return;
+	const int track = m_state.audio_track;
+	std::vector<snurra_section> found;
+	if (snurra_cached_sections(source, track, m_grid, found)) {
+		take_cues(found);
+		return;
+	}
+	QPointer<snurra_tile> self = this;
+	m_sections = std::make_unique<snurra_sections>(source, track, m_deck->rate(), m_grid, [self](const std::vector<snurra_section> &found) {
+		QMetaObject::invokeMethod(
+		        qApp, [self, found] {
+			        if (!self) return;
+			        self->m_sections.reset();
+			        self->take_cues(found);
+		        },
+		        Qt::QueuedConnection);
+	});
+}
+
+void snurra_tile::take_cues(const std::vector<snurra_section> &found) {
+	const bool asked = m_cues_asked;
+	m_cues_asked = false;
+	/* One set by hand while they were looked for: the person's way. */
+	if (!asked && m_cues_kept) return;
+	const bool over = asked && m_cues_kept;
+	const double beat_us = m_grid.valid() && m_grid.rate > 0 ? m_grid.period * 1e6 / m_grid.rate : 500000;
+	int pad = 0;
+	bool any = false;
+	for (const snurra_section &one : found) {
+		if (std::any_of(std::begin(m_hot_cues), std::end(m_hot_cues), [&](qint64 at) { return at >= 0 && std::abs(double(at - one.at_us)) < beat_us; })) continue;
+		while (pad < HOT_CUES && m_hot_cues[pad] >= 0) ++pad;
+		if (pad == HOT_CUES) break;
+		m_hot_cues[pad] = one.at_us;
+		m_hot_names[pad] = one.name();
+		m_hot_colours[pad] = colour_of_section(one.kind);
+		m_hot_loops[pad] = 0;
+		any = true;
+	}
+	if (over) {
+		if (any) keep_hot_cues();
+	} else {
+		m_cues_found = any;
+	}
+	show_hot_cues();
 }
 
 /* What can be done with a cue that is set. */
@@ -2746,11 +2835,32 @@ void snurra_tile::loop_menu(const QPoint &at) {
 }
 
 void snurra_tile::hot_cue_menu(int index, const QPoint &at) {
-	if (m_hot_cues[index] < 0) return;
 	QMenu *menu = new QMenu(this);
 	menu->setObjectName(QStringLiteral("snurra-hot-cue-menu"));
 	menu->setAttribute(Qt::WA_DeleteOnClose);
 	if (static_cast<hot_pad *>(m_pad[index])->touch) menu->setStyleSheet(QStringLiteral("QMenu::item { padding: 7px 24px; }"));
+	/* On every pad, set or not: the cues found by themselves. */
+	auto finding = [this, menu] {
+		QAction *find = menu->addAction(tr("Find cues in this track"));
+		find->setObjectName(QStringLiteral("snurra-find-cues"));
+		find->setToolTip(tr("The first beat, the drops, the breakdowns, the hook and the outro, on the pads still empty"));
+		find->setEnabled(m_beats_known && !m_sections && !m_cues_found);
+		connect(find, &QAction::triggered, this, &snurra_tile::find_hot_cues);
+		QAction *always = menu->addAction(tr("Find them by itself"));
+		always->setObjectName(QStringLiteral("snurra-find-cues-always"));
+		always->setToolTip(tr("For every track that comes onto a deck with no cues of its own"));
+		always->setCheckable(true);
+		always->setChecked(finds_hot_cues());
+		connect(always, &QAction::toggled, this, [this](bool on) {
+			set_finds_hot_cues(on);
+			look_for_cues();
+		});
+	};
+	if (m_hot_cues[index] < 0) {
+		finding();
+		menu->popup(at);
+		return;
+	}
 	connect(menu->addAction(tr("Name...")), &QAction::triggered, this, [this, index] {
 		QInputDialog *asked = new QInputDialog(window());
 		asked->setAttribute(Qt::WA_DeleteOnClose);
@@ -2773,6 +2883,8 @@ void snurra_tile::hot_cue_menu(int index, const QPoint &at) {
 	};
 	colour(tr("Blue (default)"), 0);
 	for (const auto &one : HOT_COLOURS) colour(QObject::tr(one.name), one.colour);
+	menu->addSeparator();
+	finding();
 	menu->popup(at);
 }
 
@@ -2788,6 +2900,8 @@ void snurra_tile::set_waveform_window(double from, double to) {
 
 void snurra_tile::set_hot_cue_pads(bool shown) {
 	if (m_pads) m_pads->setVisible(shown);
+	m_cue_pads = shown;
+	look_for_cues();
 }
 
 int snurra_tile::stem_count() const {
