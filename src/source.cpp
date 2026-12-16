@@ -818,6 +818,11 @@ bool snurra_playable_by_name(const QString &path) {
 	       || name == QLatin1String("application/ogg");
 }
 
+bool snurra_video_by_name(const QString &path) {
+	static const QMimeDatabase types;
+	return types.mimeTypeForFile(path, QMimeDatabase::MatchExtension).name().startsWith(QLatin1String("video/"));
+}
+
 QStringList snurra_dropped(const QMimeData *mime, int folder_most) {
 	QStringList found;
 	if (!mime) return found;
@@ -1005,6 +1010,18 @@ snurra_tags snurra_read_tags(const QString &path) {
 		if (format->streams[i]->codecpar->codec_type != AVMEDIA_TYPE_AUDIO) continue;
 		if (tags.title.isEmpty()) tags.title = take(format->streams[i]->metadata, "title");
 		if (tags.artist.isEmpty()) tags.artist = take(format->streams[i]->metadata, "artist");
+	}
+	/* A moving picture, not a cover: one attached, or a still kept as a
+	 * stream of its own. */
+	if (format->nb_streams > 0) tags.video = 0;
+	for (unsigned i = 0; i < format->nb_streams; ++i) {
+		const AVStream *stream = format->streams[i];
+		const AVCodecID codec = stream->codecpar->codec_id;
+		if (stream->codecpar->codec_type != AVMEDIA_TYPE_VIDEO || (stream->disposition & AV_DISPOSITION_ATTACHED_PIC)) continue;
+		/* A codec stills are kept in is a film only with more than one --
+		 * an old camera's AVI is motion JPEG. */
+		const bool still = codec == AV_CODEC_ID_PNG || codec == AV_CODEC_ID_MJPEG || codec == AV_CODEC_ID_BMP || codec == AV_CODEC_ID_GIF;
+		if (!still || stream->nb_frames > 1) tags.video = 1;
 	}
 	avformat_close_input(&format);
 	return tags;

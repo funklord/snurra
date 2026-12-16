@@ -4,7 +4,10 @@
 #include <QPoint>
 #include <QStringList>
 #include <QHash>
+#include <QMap>
+#include <QPixmap>
 #include <QDateTime>
+#include <QElapsedTimer>
 #include <QTreeView>
 #include <QWidget>
 
@@ -158,6 +161,9 @@ public:
 	 * whether the folder is still being looked through. */
 	QStringList shown() const;
 	bool scanning() const { return m_scanning; }
+	/* What has come into the folder, or gone, since it was read: looked
+	 * for by itself while the list is in sight. */
+	void look_again();
 
 	/* A drag's data: the snurra files type, a path a line. */
 	static QMimeData *mime_for(const QStringList &paths);
@@ -177,6 +183,7 @@ signals:
 protected:
 	void resizeEvent(class QResizeEvent *event) override;
 	bool eventFilter(QObject *watched, QEvent *event) override;
+	bool event(QEvent *event) override;
 
 private:
 	void fit_columns();
@@ -227,6 +234,12 @@ private:
 	void stop_identify();
 	std::atomic<bool> m_stop{ false };
 	bool m_scanning = false;
+	void changed_under(const QHash<QString, qint64> &folders, const QStringList &come, const QStringList &gone);
+	std::thread m_looker;   /* look_again's */
+	std::atomic<bool> m_look_stop{ false };
+	bool m_looking = false;
+	QElapsedTimer m_looked;
+	QHash<QString, qint64> m_seen_folders;   /* each read, and when it was last changed */
 	/* Which scan is the folder's now: what an earlier one had already
 	 * handed over, still queued when it was stopped, is let fall. */
 	int m_generation = 0;
@@ -239,6 +252,7 @@ private:
 	QString m_last_folder;   /* the folder before a crate was shown */
 	QDateTime m_marks_seen;                     /* the marks file's time when last read */
 	void show_marks_of(QStandardItem *name, const QHash<QString, QMap<QString, QString>> &all);
+	QPixmap sign_of(int kind, bool played) const;
 	void set_status(const QString &text);   /* the line under the list, whole in its tooltip */
 };
 

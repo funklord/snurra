@@ -1151,6 +1151,24 @@ a phone could never identify). **Identify**, a button in the
   not played, or played somewhere else (driven through the real menu in
   the same test; with the action not wired, it fails). Not yet: sorting
   by marks, and other kinds.
+  **A sign for a film and one for music, 2026-12-16** (the holder: "it is
+  impossible to see which file is music and which is video"): before the
+  check, a filled frame with a play mark, or a note; by the file's type
+  as it is listed, by what it holds once its tags are read -- an .mp4 of
+  sound alone is music, as is an .mp3 with a cover.
+  **What comes into the folder is listed by itself, the same day** ("have
+  to load a dir to detect new music added"): every 15 s while the list is
+  in sight, and as its window is come back to, each folder's time of last
+  change is looked at on a thread of its own, and those changed are read.
+  Looked at, not told: the holder's library is on NFS, where inotify says
+  nothing of another machine's files. A file under 20 s old is read again
+  next time, being perhaps still written; the whole folder out of reach
+  empties nothing. **And the search no longer freezes**: under folders
+  (the view in use) the tree was remade for each run of rows a letter
+  took out -- 30 s for one letter over 10700 tunes, now under 0.1.
+  Tested in `the_browser_says_which_is_a_film`,
+  `the_browser_sees_what_comes_and_goes` and
+  `a_letter_typed_over_ten_thousand_tunes_is_quick`.
   **The key** (2026-11-13, sec 3e's "not yet"; Traktor shows it, for
   mixing in key): found in the same reading as the beat, so Find tempos
   finds both and `beats.ini` keeps both (an entry kept before keys is

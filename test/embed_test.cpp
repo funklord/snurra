@@ -224,6 +224,9 @@ private slots:
 	void the_bass_followers_panel_and_controller_set_it();
 	void the_rack_holds_as_many_followers_as_are_added();
 	void the_rack_is_a_row_or_a_stack_and_folds();
+	void a_letter_typed_over_ten_thousand_tunes_is_quick();
+	void the_browser_sees_what_comes_and_goes();
+	void the_browser_says_which_is_a_film();
 	void the_followers_levels_pull_out_beside_the_mixer();
 	void dynamics_takes_a_follower_down_with_the_music();
 	void the_bass_follower_hears_the_chords_in_their_stem();
@@ -11170,6 +11173,133 @@ void embed_test::dynamics_takes_a_follower_down_with_the_music() {
 #else
 	QSKIP("built without the followers (CONFIG_SNURRA_FOLLOWERS)");
 #endif
+}
+
+/*
+ * The search over a library of the holder's size, under folders, where a
+ * letter held the window for 30 s (2026-12-16): the tree was remade for
+ * each run of rows the search took out. Each within a second, on a
+ * machine much slower than it needs to be.
+ */
+void embed_test::a_letter_typed_over_ten_thousand_tunes_is_quick() {
+	QTemporaryDir dir;
+	const QStringList words{ "love", "night", "groove", "remix", "house", "live", "Bob", "funk", "sun", "baby", "disco", "original", "mix", "dub", "soul" };
+	int with_love = 0;
+	for (int i = 0; i < 10000; ++i) {
+		const QString folder = dir.path() + QStringLiteral("/%1").arg(i / 12);
+		if (i % 12 == 0) QVERIFY(QDir().mkpath(folder));
+		const QString name = QStringLiteral("%1 - %2 %3.mp3").arg(i).arg(words[i * 7 % 15], words[i * 3 % 13]);
+		with_love += name.contains(QLatin1String("love"));
+		QFile file(folder + QLatin1Char('/') + name);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+	}
+	snurra_library library(dir.path());
+	library.show();
+	QTRY_VERIFY_WITH_TIMEOUT(!library.scanning(), 30000);
+	for (snurra_library::view_t view : { snurra_library::list_view, snurra_library::tree_view, snurra_library::folder_view }) {
+		library.set_view(view);
+		for (const char *typed : { "l", "love", "", "bob sun", "" }) {
+			QElapsedTimer took;
+			took.start();
+			library.set_search(QString::fromLatin1(typed));
+			QCoreApplication::processEvents();
+			QVERIFY2(took.elapsed() < 1000, qPrintable(QStringLiteral("\"%1\" took %2 ms in view %3").arg(QLatin1String(typed)).arg(took.elapsed()).arg(view)));
+			if (view != snurra_library::folder_view && qstrcmp(typed, "love") == 0) QCOMPARE(int(library.shown().size()), with_love);
+		}
+	}
+}
+
+/*
+ * A tune put into the folder while it is shown is listed, in a folder new
+ * too, with its name searched by; one deleted, gone; the one chosen still
+ * chosen; and a folder that cannot be reached leaves the list as it was.
+ */
+void embed_test::the_browser_sees_what_comes_and_goes() {
+	QTemporaryDir dir;
+	const QString top = dir.path() + QStringLiteral("/music");
+	QVERIFY(QDir().mkpath(top + QStringLiteral("/old")));
+	auto put = [&top](const QString &name) {
+		QFile file(top + QLatin1Char('/') + name);
+		return file.open(QIODevice::WriteOnly) && file.write(make_wav_of(4800, [](int) { return 0; })) > 0;
+	};
+	QVERIFY(put(QStringLiteral("old/first.wav")) && put(QStringLiteral("old/second.wav")));
+	snurra_library library(top);
+	library.show();
+	QTRY_VERIFY(!library.scanning() && library.shown().size() == 2);
+	library.choose_row(1);
+	QCOMPARE(library.current(), top + QStringLiteral("/old/second.wav"));
+	QTest::qWait(30);   /* a folder's time is to the millisecond */
+	QVERIFY(put(QStringLiteral("old/third.wav")));
+	QVERIFY(QDir().mkpath(top + QStringLiteral("/new/deep")) && put(QStringLiteral("new/deep/fourth.wav")) && put(QStringLiteral("notes.txt")));
+	library.look_again();
+	QTRY_COMPARE(library.shown().size(), 4);
+	QVERIFY(library.shown().contains(top + QStringLiteral("/new/deep/fourth.wav")));
+	QCOMPARE(library.current(), top + QStringLiteral("/old/second.wav"));
+	library.set_search(QStringLiteral("fourth"));
+	QCOMPARE(library.shown().size(), 1);
+	library.set_search(QString());
+	QVERIFY(QFile::remove(top + QStringLiteral("/old/first.wav")) && QDir(top + QStringLiteral("/new")).removeRecursively());
+	QTRY_VERIFY2(([&] {
+		library.look_again();
+		QTest::qWait(50);
+		return library.shown().size() == 2;
+	}()), qPrintable(library.shown().join(QLatin1Char(' '))));
+	/* The whole of it out of reach, and back. */
+	QVERIFY(QDir().rename(top, dir.path() + QStringLiteral("/away")));
+	library.look_again();
+	QTest::qWait(300);
+	QCOMPARE(library.shown().size(), 2);
+	QVERIFY(QDir().rename(dir.path() + QStringLiteral("/away"), top));
+	QVERIFY(put(QStringLiteral("old/fifth.wav")));
+	QTRY_VERIFY(([&] {
+		library.look_again();
+		QTest::qWait(50);
+		return library.shown().size() == 3;
+	}()));
+	/* Come back to by its window, it looks by itself. */
+	QTest::qWait(2100);
+	QVERIFY(put(QStringLiteral("old/sixth.wav")));
+	QEvent back(QEvent::WindowActivate);
+	QCoreApplication::sendEvent(&library, &back);
+	QTRY_COMPARE(library.shown().size(), 4);
+}
+
+/*
+ * Music and films told apart by the sign before the name: by a file's
+ * type at first, and by what it holds once read -- an .mp4 of sound alone
+ * is music, and so is an .mp3 with a cover.
+ */
+void embed_test::the_browser_says_which_is_a_film() {
+	const QString ffmpeg = QStandardPaths::findExecutable(QStringLiteral("ffmpeg"));
+	if (ffmpeg.isEmpty()) QSKIP("no ffmpeg");
+	QTemporaryDir dir;
+	auto made = [&](const QStringList &args) {
+		QProcess encode;
+		encode.start(ffmpeg, QStringList{ "-nostdin", "-hide_banner", "-loglevel", "error", "-y" } + args);
+		return encode.waitForFinished(30000) && encode.exitCode() == 0;
+	};
+	const QStringList sound{ "-f", "lavfi", "-i", "sine=d=1" }, picture{ "-f", "lavfi", "-i", "testsrc2=s=160x120:r=10:d=1" };
+	QVERIFY(made(sound + picture + QStringList{ "-map", "0", "-map", "1", "-c:v", "mpeg4", "-c:a", "aac", dir.filePath("film.mp4") }));
+	QVERIFY(made(sound + QStringList{ "-c:a", "aac", dir.filePath("only sound.mp4") }));
+	QVERIFY(made(sound + QStringList{ "-f", "lavfi", "-i", "color=s=64x64:d=0.1", "-map", "0", "-map", "1", "-frames:v", "1", "-c:v", "mjpeg", "-disposition:v:0",
+	                                  "attached_pic", "-id3v2_version", "3", dir.filePath("cover.mp3") }));
+	snurra_library library(dir.path());
+	library.show();
+	QTRY_COMPARE(library.shown().size(), 3);
+	QTreeView *list = qobject_cast<QTreeView *>(library.list());
+	QVERIFY(list);
+	auto kind = [&](const QString &name) {
+		for (int row = 0; row < list->model()->rowCount(); ++row) {
+			const QModelIndex at = list->model()->index(row, 0);
+			if (!at.data().toString().startsWith(name)) continue;
+			if (at.data(Qt::DecorationRole).value<QPixmap>().isNull()) return QStringLiteral("no sign");
+			return at.data(Qt::ToolTipRole).toString().section(QLatin1Char('\n'), 1, 1);
+		}
+		return QString();
+	};
+	QTRY_COMPARE(kind(QStringLiteral("only sound")), QStringLiteral("Music"));
+	QCOMPARE(kind(QStringLiteral("film")), QStringLiteral("Video"));
+	QCOMPARE(kind(QStringLiteral("cover")), QStringLiteral("Music"));
 }
 
 /*

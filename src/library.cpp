@@ -34,6 +34,9 @@
 #include <QMenu>
 #include <QPainter>
 #include <QPixmap>
+#include <QScopeGuard>
+#include <QSet>
+#include <QElapsedTimer>
 #include <QTimer>
 #include <QMimeData>
 #include <QNetworkAccessManager>
@@ -69,12 +72,14 @@ constexpr int PATH_ROLE = Qt::UserRole + 1;   /* the full path, on the name */
 constexpr int KEY_ROLE = Qt::UserRole + 2;    /* the key (beats.h), on the key */
 constexpr int TIP_ROLE = Qt::UserRole + 3;    /* the name's tooltip before its marks are said */
 constexpr int MARKS_ROLE = Qt::UserRole + 4;  /* the kinds of mark shown, for a test or a sort */
+constexpr int KIND_ROLE = Qt::UserRole + 6;   /* 2 a film, 1 music, 0 not known */
 constexpr int TITLE_ROLE = Qt::UserRole + 5;  /* a file's own: its tag's title, "" where untagged; none for a host's */
 /* The list's columns. */
 /* Catchy last: a list's columns as kept (COLUMNS_KEY) stay where they
  * were. */
 enum { NAME, ARTIST, BPM, KEY, FOLDER, CATCHY, COLUMNS };
 constexpr int LISTED_MOST = 50000;            /* tunes listed */
+constexpr int LOOK_AGAIN_MS = 15000;
 constexpr int LOOKED_AT_MOST = 200000;        /* files looked at, a disk's worth */
 
 /* The settings file: ~/.config/snurra/snurra.conf. Only a folder chosen
@@ -580,6 +585,14 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 	QPushButton *choose = new QPushButton(tr("Folder..."), this);
 	m_model = new QStandardItemModel(0, COLUMNS, this);
 	m_model->setHorizontalHeaderLabels({ tr("Name"), tr("Artist"), tr("BPM"), tr("Key"), tr("Folder"), tr("Catchy") });
+	/* What has come into the folder meanwhile: looked for while the list is
+	 * in sight, and at once when its window is come back to (event). */
+	QTimer *again = new QTimer(this);
+	again->setInterval(LOOK_AGAIN_MS);
+	connect(again, &QTimer::timeout, this, [this] {
+		if (isVisible()) look_again();
+	});
+	again->start();
 	/* Marks another process made -- a tile counting its track as played
 	 * -- shown when the file changes, looked at every two seconds. */
 	QTimer *marks = new QTimer(this);
@@ -1178,7 +1191,13 @@ void snurra_library::add_entries(const std::vector<snurra_library_entry> &entrie
 
 void snurra_library::set_search(const QString &words) {
 	if (m_search->text() != words) m_search->setText(words);   /* comes back here */
+	/* The rows remade once for the search, not once for each run of rows
+	 * it takes out: a letter typed over 10700 tunes held the window for
+	 * 30 s under folders (the holder, 2026-12-16: "text searching can
+	 * freeze the whole UI"). */
+	m_folders->hold();
 	m_filter->set_words(words);
+	m_folders->release();
 	say();
 }
 
@@ -1213,6 +1232,34 @@ void snurra_library::dragged_out(const QStringList &paths, bool taken, const QPo
 	on_dropped_nowhere(paths, global);
 }
 
+namespace {
+/* All there is to say of a tune beside its name: its own tags, and what is
+ * kept of it. False where that is nothing. */
+bool tags_of(const QString &path, snurra_tags &tags) {
+	tags = snurra_read_tags(path);
+	/* The tempo where a deck has found it before (beats.h's cache):
+	 * nothing is analysed for the list. */
+	snurra_beat_grid grid;
+	if (snurra_cached_beats(path, -1, 48000, grid)) {
+		tags.bpm = grid.bpm();
+		tags.key = grid.key;
+		catchy_into(tags, path, grid);
+	}
+	/* AcoustID's name, where it was asked before (fingerprint.h). */
+	if (snurra_identity known; snurra_cached_identity(path, known)) {
+		tags.title = known.title;
+		tags.artist = known.artist;
+	}
+	const bool told_kind = tags.video >= 0 && (tags.video == 1) != snurra_video_by_name(path);
+	return told_kind || !tags.title.isEmpty() || !tags.artist.isEmpty() || tags.bpm > 0 || tags.key >= 0;
+}
+
+qint64 changed_at(const QString &path) {
+	const QDateTime at = QFileInfo(path).lastModified();
+	return at.isValid() ? at.toMSecsSinceEpoch() : -1;
+}
+}
+
 /* On a thread of its own, handed over in pieces: a large library lists as
  * it is found rather than after it all has been. */
 void snurra_library::scan() {
@@ -1231,11 +1278,18 @@ void snurra_library::scan() {
 		 * everything under it. */
 		const bool crate = QFileInfo(folder).isFile() && snurra_is_playlist(folder);
 		const QStringList named = crate ? snurra_playlist(folder, LISTED_MOST) : QStringList();
-		QDirIterator it(crate ? QString() : folder, QDir::Files | QDir::Readable,
+		/* Each folder as it was before it was read, so what comes into it
+		 * later is seen (look_again). */
+		QHash<QString, qint64> folders{ { folder, changed_at(folder) } };
+		QDirIterator it(crate ? QString() : folder, QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot | QDir::Readable,
 		                QDirIterator::Subdirectories | QDirIterator::FollowSymlinks);
 		auto more = [&] { return crate ? looked_at < int(named.size()) : it.hasNext(); };
 		while (more() && !m_stop.load(std::memory_order_relaxed) && looked_at++ < LOOKED_AT_MOST && listed < LISTED_MOST) {
 			const QString path = crate ? named.at(looked_at - 1) : it.next();
+			if (!crate && it.fileInfo().isDir()) {
+				folders.insert(path, changed_at(path));
+				continue;
+			}
 			if (!snurra_playable_by_name(path) || (crate && !QFileInfo(path).isFile())) continue;
 			piece << path;
 			all << path;
@@ -1251,29 +1305,18 @@ void snurra_library::scan() {
 		 * queued is still to come: a folder chosen while the first was
 		 * listed showed both (the_dj_player_loads_two_decks_..., under a
 		 * load of 25, 2026-11-21). */
-		QMetaObject::invokeMethod(this, [self, piece, generation] {
-			if (self && self->m_generation == generation) self->found(piece, true);
+		QMetaObject::invokeMethod(this, [self, piece, generation, folders] {
+			if (!self || self->m_generation != generation) return;
+			self->m_seen_folders = folders;
+			self->found(piece, true);
 		});
 		/* Then each file's own tags, as they are read: the list is there at
 		 * once, the names and artists come after it. */
 		std::vector<std::pair<QString, snurra_tags>> told;
 		for (const QString &path : all) {
 			if (m_stop.load(std::memory_order_relaxed)) return;
-			snurra_tags tags = snurra_read_tags(path);
-			/* The tempo where a deck has found it before (beats.h's cache):
-			 * nothing is analysed for the list. */
-			snurra_beat_grid grid;
-			if (snurra_cached_beats(path, -1, 48000, grid)) {
-				tags.bpm = grid.bpm();
-				tags.key = grid.key;
-				catchy_into(tags, path, grid);
-			}
-			/* AcoustID's name, where it was asked before (fingerprint.h). */
-			if (snurra_identity known; snurra_cached_identity(path, known)) {
-				tags.title = known.title;
-				tags.artist = known.artist;
-			}
-			if (tags.title.isEmpty() && tags.artist.isEmpty() && tags.bpm <= 0 && tags.key < 0) continue;
+			snurra_tags tags;
+			if (!tags_of(path, tags)) continue;
 			told.emplace_back(path, tags);
 			if (told.size() >= 200) {
 				QMetaObject::invokeMethod(this, [self, told, generation] {
@@ -1290,6 +1333,134 @@ void snurra_library::scan() {
 	});
 }
 
+/*
+ * What has come and gone under the folder since it was read (the holder,
+ * 2026-12-16: "have to load a dir to detect new music added"): the time
+ * each folder was last changed looked at again, and only those that were
+ * read anew. Looked at rather than waited to be told: a folder on a NAS
+ * tells nobody of what another computer put there. On a thread of its own,
+ * beside the one still reading tags.
+ */
+void snurra_library::look_again() {
+	if (m_scanning || m_looking || m_seen_folders.isEmpty()) return;
+	if (m_looker.joinable()) m_looker.join();   /* ended: m_looking is off */
+	m_looking = true;
+	m_looked.restart();
+	m_look_stop = false;
+	const QString folder = m_folder;
+	const int generation = m_generation;
+	const QHash<QString, qint64> seen = m_seen_folders;
+	const bool crate = !this->crate().isEmpty() || snurra_is_playlist(folder);
+	QStringList all;
+	all.reserve(m_items.size());
+	for (auto one = m_items.cbegin(); one != m_items.cend(); ++one)
+		if (one.value()->data(TITLE_ROLE).isValid()) all << one.key();   /* not a host's */
+	QPointer<snurra_library> self(this);
+	m_looker = std::thread([this, self, folder, generation, seen, all, crate] {
+		QHash<QString, QStringList> listed;   /* by folder, what is listed of it */
+		for (const QString &path : all) listed[crate ? folder : path.section(QLatin1Char('/'), 0, -2)] << path;
+		QHash<QString, qint64> now = seen;
+		QStringList come, gone;
+		auto hand_over = [&] {
+			QMetaObject::invokeMethod(this, [self, generation, now, come, gone] {
+				if (self && self->m_generation == generation) self->changed_under(now, come, gone);
+			});
+		};
+		/* Last of all, the tags read too: until then no other is begun,
+		 * which would wait for this one. */
+		auto ended = qScopeGuard([&] {
+			QMetaObject::invokeMethod(this, [self, generation] {
+				if (self && self->m_generation == generation) self->m_looking = false;
+			});
+		});
+		const qint64 top = changed_at(folder);
+		/* The whole of it gone -- a disk taken out, a NAS asleep -- is not
+		 * every tune deleted: left as it is until it is back. */
+		if (top < 0) {
+			hand_over();
+			return;
+		}
+		if (crate) {
+			if (top != seen.value(folder)) {
+				now.insert(folder, top);
+				const QStringList named = snurra_playlist(folder, LISTED_MOST);
+				const QSet<QString> was(listed.value(folder).begin(), listed.value(folder).end()), is(named.begin(), named.end());
+				for (const QString &path : named)
+					if (!was.contains(path) && snurra_playable_by_name(path) && QFileInfo(path).isFile()) come << path;
+				for (const QString &path : was)
+					if (!is.contains(path)) gone << path;
+			}
+		} else {
+			QStringList changed;
+			for (auto one = seen.cbegin(); one != seen.cend() && !m_look_stop; ++one) {
+				const qint64 at = one.key() == folder ? top : changed_at(one.key());
+				if (at < 0) {
+					now.remove(one.key());
+					gone << listed.value(one.key());
+				} else if (at != one.value()) {
+					now.insert(one.key(), at);
+					changed << one.key();
+				}
+			}
+			/* Each read, and the folders new in it after it. */
+			for (int i = 0; i < changed.size() && i < LOOKED_AT_MOST && !m_look_stop; ++i) {
+				const QString where = changed.at(i);
+				const QStringList before = listed.value(where);
+				const QSet<QString> was(before.begin(), before.end());
+				QSet<QString> is;
+				for (const QFileInfo &one : QDir(where).entryInfoList(QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot | QDir::Readable)) {
+					const QString path = where + QLatin1Char('/') + one.fileName();
+					if (one.isDir()) {
+						/* A link back up to a folder it is in would have no end. */
+						if (!now.contains(path) && !(one.isSymLink() && where.startsWith(one.canonicalFilePath()))) {
+							now.insert(path, changed_at(path));
+							changed << path;
+						}
+						continue;
+					}
+					if (!snurra_playable_by_name(path)) continue;
+					is.insert(path);
+					/* Still being written, perhaps: told again next time, for
+					 * its tags when they are there. */
+					const bool fresh = one.lastModified().msecsTo(QDateTime::currentDateTime()) < 20000;
+					if (fresh) now.insert(where, 0);
+					if (!was.contains(path) || fresh) come << path;
+				}
+				for (const QString &path : before)
+					if (!is.contains(path)) gone << path;
+			}
+		}
+		hand_over();
+		std::vector<std::pair<QString, snurra_tags>> told;
+		for (const QString &path : std::as_const(come)) {
+			if (m_look_stop) return;
+			snurra_tags tags;
+			if (tags_of(path, tags)) told.emplace_back(path, tags);
+		}
+		if (!told.empty())
+			QMetaObject::invokeMethod(this, [self, told, generation] {
+				if (self && self->m_generation == generation) self->tagged(told);
+			});
+	});
+}
+
+void snurra_library::changed_under(const QHash<QString, qint64> &folders, const QStringList &come, const QStringList &gone) {
+	m_seen_folders = folders;
+	QStringList new_ones;
+	for (const QString &path : come)
+		if (!m_items.contains(path) && !new_ones.contains(path) && m_model->rowCount() + new_ones.size() < LISTED_MOST) new_ones << path;
+	if (new_ones.isEmpty() && gone.isEmpty()) return;
+	qCDebug(library_log, "%d tunes have come and %d gone under %s", int(new_ones.size()), int(gone.size()), qUtf8Printable(m_folder));
+	m_filter->setDynamicSortFilter(false);
+	m_folders->hold();
+	for (const QString &path : gone)
+		if (QStandardItem *item = m_items.take(path)) m_model->removeRow(item->row());
+	m_folders->release();
+	m_filter->setDynamicSortFilter(true);
+	if (!new_ones.isEmpty()) found(new_ones, false);
+	else say();
+}
+
 /* A file's title in place of its name where it has one, and its artist:
  * shown only -- no file is renamed, and an untagged file keeps its name,
  * a YouTube ID and all (the holder, 2026-11-13). */
@@ -1299,12 +1470,20 @@ void snurra_library::tagged(const std::vector<std::pair<QString, snurra_tags>> &
 	const bool dynamic = m_filter->dynamicSortFilter();
 	m_filter->setDynamicSortFilter(false);
 	m_folders->hold();
+	QHash<QString, QMap<QString, QString>> marks;
 	for (const auto &[path, tags] : told) {
 		QStandardItem *name = m_items.value(path);
 		if (!name) continue;
 		if (!tags.title.isEmpty()) {
 			name->setText(snurra_shown_title(path, tags.title));
 			if (name->data(TITLE_ROLE).isValid()) name->setData(tags.title, TITLE_ROLE);
+		}
+		/* What it holds, where its name said otherwise. */
+		if (const int kind = tags.video < 0 ? 0 : tags.video + 1; kind > 0 && kind != name->data(KIND_ROLE).toInt()) {
+			name->setData(kind, KIND_ROLE);
+			name->setData(QVariant(), MARKS_ROLE);
+			if (marks.isEmpty()) marks = snurra_marks_by_key();
+			show_marks_of(name, marks);
 		}
 		if (QStandardItem *artist = m_model->item(name->row(), ARTIST); artist && !tags.artist.isEmpty()) artist->setText(tags.artist);
 		if (QStandardItem *bpm = m_model->item(name->row(), BPM); bpm && tags.bpm > 0) bpm->setText(QString::number(tags.bpm, 'f', 1));
@@ -1520,12 +1699,22 @@ void snurra_library::stop_scan() {
 	m_stop = true;
 	if (m_thread.joinable()) m_thread.join();
 	m_scanning = false;
+	m_look_stop = true;
+	if (m_looker.joinable()) m_looker.join();
+	m_looking = false;
+	m_seen_folders.clear();
 }
 
 void snurra_library::resizeEvent(QResizeEvent *event) {
 	QWidget::resizeEvent(event);
 	fold_buttons();
 	fit_columns();
+}
+
+bool snurra_library::event(QEvent *event) {
+	/* Come back to, from wherever a tune was just saved. */
+	if (event->type() == QEvent::WindowActivate && (!m_looked.isValid() || m_looked.elapsed() > 2000)) look_again();
+	return QWidget::event(event);
 }
 
 bool snurra_library::eventFilter(QObject *watched, QEvent *event) {
@@ -1598,34 +1787,62 @@ void snurra_library::show_marks_of(QStandardItem *name, const QHash<QString, QMa
 	const QDateTime played = QDateTime::fromString(marks.value(QStringLiteral("played")), Qt::ISODate);
 	const bool lately = snurra_played_lately(played);
 	QString tip = name->data(TIP_ROLE).toString();
+	const int kind = name->data(KIND_ROLE).toInt();
+	if (kind > 0) tip += QLatin1Char('\n') + (kind == 2 ? tr("Video") : tr("Music"));
 	if (lately) tip += QLatin1Char('\n') + tr("Played at %1").arg(QLocale().toString(played.toLocalTime().time(), QLocale::ShortFormat));
+	/* Only what has changed: told for every tune at every mark, 10700 of
+	 * them, it held the window for a fifth of a second. */
+	const QString said = lately ? QStringLiteral("played") : QString();
+	const QVariant was = name->data(MARKS_ROLE);
+	if (was.isValid() && was.toString() == said && name->toolTip() == tip) return;
 	name->setToolTip(tip);
-	name->setData(lately ? QStringLiteral("played") : QString(), MARKS_ROLE);
+	name->setData(said, MARKS_ROLE);
+	name->setData(sign_of(name->data(KIND_ROLE).toInt(), lately), Qt::DecorationRole);
+}
+
+/* Before a name, what it is and whether it was played: a film a filled
+ * frame with a play mark in it, music a note, then a check or the room for
+ * one, so every name starts at one place. (The holder, 2026-12-16: "it is
+ * impossible to see which file is music and which is video".) */
+QPixmap snurra_library::sign_of(int kind, bool played) const {
 	const int size = std::max(8, fontMetrics().height() * 2 / 3);
-	/* Unmarked, a blank of the same size, so every name starts at one
-	 * place whether or not the one above it is marked. */
-	static QPixmap blank;
-	if (blank.isNull() || blank.height() != size) {
-		blank = QPixmap(size, size);
-		blank.fill(Qt::transparent);
+	const QColor text = palette().color(QPalette::Text), accent = palette().color(QPalette::Highlight);
+	static QHash<QString, QPixmap> made;
+	const double ratio = devicePixelRatioF();
+	const QString key = QStringLiteral("%1 %2 %3 %4 %5 %6").arg(kind).arg(played).arg(size).arg(text.rgba()).arg(accent.rgba()).arg(ratio);
+	if (const auto found = made.constFind(key); found != made.constEnd()) return *found;
+	if (made.size() > 64) made.clear();
+	const int film = size * 3 / 2;
+	QPixmap sign(QSize(film + size / 3 + size, size) * ratio);
+	sign.setDevicePixelRatio(ratio);
+	sign.fill(Qt::transparent);
+	QPainter painter(&sign);
+	painter.setRenderHint(QPainter::Antialiasing);
+	QColor ink = text;
+	ink.setAlphaF(0.55f);
+	if (kind == 2) {
+		painter.setPen(Qt::NoPen);
+		painter.setBrush(accent);
+		painter.drawRoundedRect(QRectF(0, 0, film, size), size / 6.0, size / 6.0);
+		painter.setBrush(palette().color(QPalette::HighlightedText));
+		painter.drawPolygon(QPolygonF{ QPointF(film * 0.36, size * 0.22), QPointF(film * 0.36, size * 0.78), QPointF(film * 0.72, size * 0.5) });
+	} else if (kind == 1) {
+		/* An eighth note: its head, its stem, its flag. */
+		painter.setPen(Qt::NoPen);
+		painter.setBrush(ink);
+		painter.drawEllipse(QRectF(film * 0.22, size * 0.62, size * 0.42, size * 0.34));
+		painter.setPen(QPen(ink, std::max(1.2, size / 9.0), Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+		const double stem = film * 0.22 + size * 0.40;
+		painter.drawPolyline(QPolygonF{ QPointF(stem, size * 0.78), QPointF(stem, size * 0.08), QPointF(stem + size * 0.32, size * 0.36) });
 	}
-	if (!lately) {
-		name->setData(blank, Qt::DecorationRole);
-		name->setData(QString(), MARKS_ROLE);
-		return;
-	}
-	static QPixmap check;
-	if (check.isNull() || check.height() != size) {
-		check = QPixmap(size, size);
-		check.fill(Qt::transparent);
-		QPainter painter(&check);
-		painter.setRenderHint(QPainter::Antialiasing);
-		QColor ink = palette().color(QPalette::Text);
-		ink.setAlphaF(0.55f);
+	if (played) {
 		painter.setPen(QPen(ink, std::max(1.5, size / 7.0), Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-		painter.drawPolyline(QPolygonF{ QPointF(size * 0.15, size * 0.55), QPointF(size * 0.4, size * 0.8), QPointF(size * 0.85, size * 0.2) });
+		const double at = film + size / 3;
+		painter.drawPolyline(QPolygonF{ QPointF(at + size * 0.15, size * 0.55), QPointF(at + size * 0.4, size * 0.8), QPointF(at + size * 0.85, size * 0.2) });
 	}
-	name->setData(check, Qt::DecorationRole);
+	painter.end();
+	made.insert(key, sign);
+	return sign;
 }
 
 void snurra_library::set_status(const QString &text) {
@@ -1658,7 +1875,7 @@ void snurra_library::found(const QStringList &paths, bool last) {
 		name->setData(path, PATH_ROLE);
 		name->setData(QString(), TITLE_ROLE);
 		name->setData(path, TIP_ROLE);
-		name->setToolTip(path);
+		name->setData(snurra_video_by_name(path) ? 2 : 1, KIND_ROLE);
 		/* In a crate, the folder it is in itself, the crate's being none. */
 		QString where = crate ? QDir::toNativeSeparators(info.absolutePath()) : root.relativeFilePath(info.absolutePath());
 		if (where == QLatin1String(".")) where.clear();

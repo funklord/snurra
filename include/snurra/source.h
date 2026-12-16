@@ -232,8 +232,12 @@ struct snurra_tags {
 	int catchy = -1;       /* and its catchiness meter's, 0 to 100 */
 	bool catchy_sure = false;   /* its voice, the part that weighs most, known */
 	QString catchy_said;   /* with its parts, for a tooltip */
+	int video = -1;        /* a picture that moves in it: 1, none: 0, not known: -1 */
 };
 snurra_tags snurra_read_tags(const QString &path);
+/* Whether a file so named is a film rather than music, by its type alone:
+ * a .webm or .mp4 may hold sound only, which snurra_read_tags says. */
+bool snurra_video_by_name(const QString &path);
 
 std::vector<snurra_chapter> snurra_read_chapters(const QString &path);
 
