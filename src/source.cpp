@@ -44,7 +44,7 @@ static std::vector<snurra_chapter> chapters_in(const AVFormatContext *format);
 
 namespace {
 
-Q_LOGGING_CATEGORY(source_log, "snurra.source")
+Q_LOGGING_CATEGORY(source_log, "snurra.source", QtInfoMsg)
 
 /* FFmpeg's words for a code; a stream's index, not being an error, is
  * the decoder for it failing to open. */

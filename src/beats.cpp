@@ -18,7 +18,7 @@
 
 #include "snurra/source.h"
 
-Q_LOGGING_CATEGORY(beats_log, "snurra.beats")
+Q_LOGGING_CATEGORY(beats_log, "snurra.beats", QtInfoMsg)
 
 namespace {
 

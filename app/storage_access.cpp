@@ -13,7 +13,7 @@
 
 namespace {
 
-Q_LOGGING_CATEGORY(storage_log, "snurra.android.storage")
+Q_LOGGING_CATEGORY(storage_log, "snurra.android.storage", QtInfoMsg)
 
 const char *const JAVA = "se/vibes/snurra/snurra_storage";
 const char *const ASKED = "android/all_files_asked";

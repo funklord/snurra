@@ -15,7 +15,7 @@
 #include "snurra/separate.h"
 #include "snurra/source.h"
 
-Q_LOGGING_CATEGORY(lyrics_maker_log, "snurra.lyrics.maker")
+Q_LOGGING_CATEGORY(lyrics_maker_log, "snurra.lyrics.maker", QtInfoMsg)
 
 namespace {
 QString work_dir() {

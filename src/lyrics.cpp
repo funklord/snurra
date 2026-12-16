@@ -19,7 +19,7 @@
 
 #include "snurra/subtitles.h"
 
-Q_LOGGING_CATEGORY(lyrics_log, "snurra.lyrics")
+Q_LOGGING_CATEGORY(lyrics_log, "snurra.lyrics", QtInfoMsg)
 
 namespace {
 /* The lyrics' own version, as each value worked out has one (beats.cpp):

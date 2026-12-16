@@ -22,7 +22,7 @@ extern "C" {
 #include <libavformat/avformat.h>
 }
 
-Q_LOGGING_CATEGORY(separate_log, "snurra.stems")
+Q_LOGGING_CATEGORY(separate_log, "snurra.stems", QtInfoMsg)
 
 namespace {
 /* What Demucs makes, in the order a stem file holds them (Native

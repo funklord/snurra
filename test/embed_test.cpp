@@ -216,6 +216,7 @@ private slots:
 	void the_browser_previews_a_tune_in_the_headphones();
 	void the_bass_follower_plays_the_chords_roots_under_a_deck();
 	void the_screen_shows_the_line_sung_by_the_deck_heard_most();
+	void the_screen_shows_the_film_of_the_deck_heard_most();
 	void lyrics_are_made_from_the_vocals_whisper_hears();
 	void the_bass_followers_panel_and_controller_set_it();
 	void the_bass_follower_hears_the_chords_in_their_stem();
@@ -10255,6 +10256,53 @@ void embed_test::the_screen_shows_the_line_sung_by_the_deck_heard_most() {
 	/* Closed by its own window: the button off. */
 	screen->close();
 	QTRY_VERIFY(!button->isChecked());
+#else
+	QSKIP("built without the lyrics (CONFIG_SNURRA_LYRICS)");
+#endif
+}
+
+/*
+ * A film on a deck, its picture folded away as the decks do: the screen
+ * shows it all the same, in colour, moving as the deck plays, and not
+ * where black is chosen. The film's halves are red and blue, so the
+ * picture is known to be the deck's and of its time.
+ */
+void embed_test::the_screen_shows_the_film_of_the_deck_heard_most() {
+#ifdef CONFIG_SNURRA_LYRICS
+	const QString ffmpeg = QStandardPaths::findExecutable(QStringLiteral("ffmpeg"));
+	if (ffmpeg.isEmpty()) QSKIP("no ffmpeg");
+	QTemporaryDir dir;
+	const QString path = dir.filePath(QStringLiteral("film.mkv"));
+	QProcess encode;
+	encode.start(ffmpeg, { "-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "color=c=red:s=320x240:r=25:d=3", "-f", "lavfi",
+	                       "-i", "color=c=blue:s=320x240:r=25:d=20", "-f", "lavfi", "-i", "sine=f=220:d=23", "-filter_complex",
+	                       "[0:v][1:v]concat=n=2:v=1[v]", "-map", "[v]", "-map", "2:a", "-c:v", "mpeg4", "-q:v", "3", "-c:a", "flac", path });
+	QVERIFY(encode.waitForFinished(60000) && encode.exitCode() == 0);
+	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("screen")); });
+	snurra_dj dj;
+	dj.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&dj));
+	snurra_media media;
+	media.path = path;
+	QVERIFY(dj.load(0, media));
+	snurra_tile *deck = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChild<snurra_tile *>();
+	QVERIFY(deck);
+	QTRY_VERIFY_WITH_TIMEOUT(deck->has_video() && deck->deck()->length() > 0, 10000);
+	QVERIFY2(!deck->video_open(), "the deck's own picture is open");
+	snurra_screen *screen = dj.dance_screen();
+	dj.findChild<QToolButton *>(QStringLiteral("snurra-screen-toggle"))->click();
+	QTRY_VERIFY(screen->isVisible());
+	deck->set_playing(true);
+	auto middle = [screen] {
+		const QImage shown = screen->grab().toImage();
+		return shown.pixelColor(shown.width() / 2, shown.height() / 2);
+	};
+	QTRY_COMPARE_WITH_TIMEOUT(screen->film().size(), QSize(320, 240), 8000);
+	QTRY_VERIFY_WITH_TIMEOUT(middle().red() > 180 && middle().blue() < 80, 2500);
+	QTRY_VERIFY_WITH_TIMEOUT(middle().blue() > 180 && middle().red() < 80, 8000);
+	screen->set_behind(snurra_screen::black);
+	screen->look();
+	QVERIFY(screen->film().isNull());
 #else
 	QSKIP("built without the lyrics (CONFIG_SNURRA_LYRICS)");
 #endif

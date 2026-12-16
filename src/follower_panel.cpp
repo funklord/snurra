@@ -19,7 +19,7 @@
 #include "snurra/controls.h"
 #include "snurra/follower.h"
 
-Q_LOGGING_CATEGORY(follower_panel_log, "snurra.follower.panel")
+Q_LOGGING_CATEGORY(follower_panel_log, "snurra.follower.panel", QtInfoMsg)
 
 namespace {
 QSettings settings() { return QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")); }

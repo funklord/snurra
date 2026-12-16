@@ -1,6 +1,7 @@
 #ifndef SNURRA_SCREEN_H
 #define SNURRA_SCREEN_H
 
+#include <QImage>
 #include <QPointer>
 #include <QStringList>
 #include <QWidget>
@@ -58,6 +59,8 @@ public:
 	QString following() const { return m_source; }
 	QString line_shown() const;
 	int words_lit() const { return m_lit; }
+	/* The film's picture shown behind the words; null where none is. */
+	QImage film() const { return m_picture; }
 	/* Brought up to the decks as they are now, as each picture is. */
 	void look();
 

@@ -1073,7 +1073,7 @@ a phone could never identify). **Identify**, a button in the
   -- `t1` tempo, `k1` key, `l1` loudness, `c1` catchiness -- and a
   group of another version is not given, the rest are, the grid marked
   `complete` false so the reading is made again (a deck waits for it, a
-  list shows what is good meanwhile, "Find BPM and key" takes it). The
+  list shows what is good meanwhile, "Find tempos" takes it). The
   voice is `voice/KEY` with `v1`; stems a `.version` file of a few bytes
   beside the stem file; lyrics their LRC's `[re:snurra lyrics 1]`. What
   was kept before carries version 1 of each (the one-number form "a6"
@@ -4370,7 +4370,7 @@ sound can. **Not a model trained on listeners**, and said so.
   stems' energy -- the research's strongest sign, a voice that stands
   out -- from 0.05 (what Demucs leaves in an instrumental) to 0.35 and
   over. Measured off the GUI's thread when a separation finishes and by
-  "Find BPM and key", kept beside the grids (`voice/KEY` in beats.ini);
+  "Find tempos", kept beside the grids (`voice/KEY` in beats.ini);
   the list only reads what is kept. "Get Up, Stand Up" 0.41; Wu-Tang's
   "Bring Da Ruckus" instrumental 0.25 -- it keeps the film dialogue and
   the shouts, which Whisper heard too, six lines.
@@ -4424,7 +4424,7 @@ meter's sense of catchy, not necessarily the holder's.
 list's columns as kept stay where they were; hidden with Folder on a
 narrow list), sorted by number with the unknown last, its tooltip
 saying each part and where the hook is first heard; filled wherever the
-BPM is, from the same kept reading, and by "Find BPM and key" for the
+BPM is, from the same kept reading, and by "Find tempos" for the
 rest. The words' part is read cheaply for a list of thousands -- a look
 for `song.lrc` and for lyrics snurra made, no listing of the folder. On
 a deck, the beat jump's menu (right-click a jump) has "To the hook,

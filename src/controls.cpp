@@ -428,7 +428,7 @@ void snurra_menu_on_hold(QWidget *widget, QWidget *asking, bool on) {
 	widget->installEventFilter(made);
 }
 
-Q_LOGGING_CATEGORY(help_log, "snurra.controls.help")
+Q_LOGGING_CATEGORY(help_log, "snurra.controls.help", QtInfoMsg)
 
 namespace {
 /* What a control says of itself: its tooltip, else its name, else its

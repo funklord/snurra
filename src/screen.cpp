@@ -24,7 +24,7 @@
 #include "snurra/separate.h"
 #include "snurra/tile.h"
 
-Q_LOGGING_CATEGORY(screen_log, "snurra.screen")
+Q_LOGGING_CATEGORY(screen_log, "snurra.screen", QtInfoMsg)
 
 namespace {
 QSettings settings() { return QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")); }

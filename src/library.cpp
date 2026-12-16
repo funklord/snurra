@@ -63,7 +63,7 @@
 namespace {
 
 /* The browser's: what it listed, and when its list was remade. */
-Q_LOGGING_CATEGORY(library_log, "snurra.library")
+Q_LOGGING_CATEGORY(library_log, "snurra.library", QtInfoMsg)
 
 constexpr int PATH_ROLE = Qt::UserRole + 1;   /* the full path, on the name */
 constexpr int KEY_ROLE = Qt::UserRole + 2;    /* the key (beats.h), on the key */
@@ -728,7 +728,7 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 	top->addWidget(choose);
 	m_find = new QPushButton(tr("Find tempos"), this);
 	m_find->setObjectName(QStringLiteral("snurra-find-tempos"));
-	m_find->setToolTip(tr("Work out the BPM and key of every tune listed that has none yet; kept for next time"));
+	m_find->setToolTip(tr("Work out the BPM, the key and how catchy every tune listed is that has none yet; kept for next time"));
 	top->addWidget(m_find);
 	connect(m_find, &QPushButton::clicked, this, &snurra_library::find_tempos);
 	m_identify = new QPushButton(tr("Identify"), this);

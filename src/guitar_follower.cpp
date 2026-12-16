@@ -1,13 +1,9 @@
 #include "snurra/guitar_follower.h"
 
-#include <QLoggingCategory>
-
 #include <algorithm>
 #include <cmath>
 
 #include "snurra/chord_follower.h"
-
-Q_LOGGING_CATEGORY(guitar_log, "snurra.follower.guitar")
 
 /* ---- a stroke's notes ---------------------------------------------------- */
 

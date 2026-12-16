@@ -17,7 +17,7 @@ curve, and the transport, level, tempo, key and EQ below](doc/screenshot/player.
 
 ![The DJ player: two decks with their tempo, key and waveforms, a mixer
 strip of gain and EQ knobs between them, a crossfader, and the music
-browser listing each tune's BPM and key](doc/screenshot/dj.png)
+browser listing each tune's BPM, key and catchiness](doc/screenshot/dj.png)
 
 The DJ player's decks can be laid out as snurra lays them out, as
 Traktor's or Serato DJ's, with the mixer at the side, compact for a
@@ -26,24 +26,30 @@ layouts are plain `.ui` files in `layout/`, each part of the view an
 empty widget named after it. Each deck and the master has a DJ mixer's
 effects and a remix unit's scenes, rolls, releases and drum pads, on all
 of the sound or its lows, mids or highs alone. Auto DJ plays the
-listed tunes by itself, mixing each into the next. A bass follower plays
-a bass line under the deck you hear most, in its tempo and its chords --
-read from the track's own stems where it has them -- set by what the
-line should do rather than by notes: how closely it follows the chords,
-how busy it is, whether it sits with the kick or between, how far it
-moves and strays, how much of a phrase it keeps, whether it answers the
-track's bass or plays over it. A drum follower plays drums with it the
-same way: how far it takes the track's own groove, how busy and how
-broken, its swing, whether it doubles the track's drums or answers where
-they are quiet, its ghost notes and fills -- with the drum pads' own
-sounds where you have chosen some. A chord follower plays a pad over it,
-the track's own chords held under it or in stabs: how often and where in
-the beat, how coloured and how open the chords are, how smoothly one
-leads into the next, whether they play over the track's harmony or
-answer where it is quiet. Behind each channel's EQ a spectrum
-shows what the EQ is doing. One button records all it sends out as you
-play it; a set laid out as a train is rendered to a file faster than it
-plays.
+listed tunes by itself, mixing each into the next. Behind each channel's
+EQ a spectrum shows what the EQ is doing. One button records all it sends
+out as you play it; a set laid out as a train is rendered to a file
+faster than it plays.
+
+Five followers play along with the deck you hear most, in its tempo and
+its chords -- read from the track's own stems where it has them: a
+**bass**, **drums**, a **chord** pad, a **guitar** and an **organ**. You
+set what each should do rather than its notes: how closely it follows
+the chords, how busy it is, whether it sits on the beat or between, how
+much of a pattern it keeps, whether it plays over the track or answers
+where it is quiet. Each has its instruments or styles to start from: an
+808 or a slap bass, a boom bap kit, disco's muted guitar scratch, house's
+organ stabs.
+
+With [Demucs](https://github.com/adefossez/demucs) installed, a track is
+separated into drums, bass, vocals and the rest, each on or off on a
+deck. With [Whisper](https://github.com/openai/whisper) as well, snurra
+writes its lyrics down, every word timed, as an LRC file, and SCREEN
+opens a window for the dancefloor's projector: the film of the deck
+heard most, or a picture moving with its sound, and over it the line
+being sung. The browser lists each tune's tempo, key and how catchy it
+measures -- by what a listening study found makes a song's hook
+recognised -- and a deck jumps to the hook.
 
 It is also a library. Programs that need to play something -- a terminal
 showing a file on an SSH host, a file-sharing tool playing what is still
