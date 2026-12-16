@@ -62,15 +62,19 @@ struct snurra_beat_grid {
 
 /*
  * A catchiness meter (project.md sec 3i, the holder 2026-12-15: "can we
- * create a catchiness meter?"), 0 to 100, -1 where nothing is known: a
- * weighed mean of what is known of its parts -- how much comes back and
- * how often the hook does (the reading's), how clearly the beat stands
- * out and how clearly it is in a key, and, where it has lyrics, how much
- * of the words come back (`lyrics_repeat`, snurra_lyrics_repeat). What
- * the listening research found catchy (Burgoyne, Van Balen and others,
- * "Hooked", 2013-2016: recurrence, a clear beat, conventional harmony,
- * the voice), measured as far as a pass over the sound can; not a
- * model trained on listeners. `parts`, where given, has each 0 to 1. */
+ * create a catchiness meter?"; 2026-12-15: "objective catchiness rather
+ * than one biased by me"), 0 to 100, -1 where nothing is known: a mean
+ * of what is known of its parts, each weighed by the effect it was
+ * measured to have on how fast 973 listeners recognised 321 songs'
+ * sections (Van Balen, Burgoyne and others, "Corpus Analysis Tools for
+ * Computational Hook Discovery", ISMIR 2015, Table 2): the voice 0.14
+ * (where it has stems), repetition 0.12 (the more of what comes back as
+ * harmony and, with lyrics, as words: `lyrics_repeat`), the hook's
+ * recurrence 0.05, its harmony's fit to a key 0.05. How clear the beat
+ * is, and the words alone, are told in `parts` and not counted: the
+ * study has no effect for them. It compares a song's sections; songs
+ * against each other, its authors say, marketing and radio decide more
+ * than the sound. `parts`, where given, has each 0 to 1. */
 struct snurra_catchy_parts {
 	float repeat = -1, hook = -1, pulse = -1, tonal = -1, words = -1, voice = -1;
 };

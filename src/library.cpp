@@ -95,10 +95,13 @@ void catchy_into(snurra_tags &tags, const QString &path, const snurra_beat_grid 
 	snurra_catchy_parts parts;
 	tags.catchy = snurra_catchiness(grid, snurra_lyrics_repeat_of(path), &parts, snurra_cached_voice(path));
 	if (tags.catchy < 0) return;
+	tags.catchy_sure = parts.voice >= 0;
 	auto part = [](float value) { return value < 0 ? QStringLiteral("-") : QString::number(qRound(value * 100)); };
 	tags.catchy_said = QCoreApplication::translate("snurra_library", "Catchy %1 of 100: comes back %2, its hook %3, its beat %4, in a key %5, its words come back %6, its voice %7")
 	                           .arg(tags.catchy)
 	                           .arg(part(parts.repeat), part(parts.hook), part(parts.pulse), part(parts.tonal), part(parts.words), part(parts.voice));
+	if (!tags.catchy_sure)
+		tags.catchy_said += QCoreApplication::translate("snurra_library", " -- its voice, which weighs most, is known once it is separated into stems");
 	if (grid.hook_at >= 0 && grid.rate > 0) {
 		const int seconds = int(grid.hook_at / grid.rate);
 		tags.catchy_said += QCoreApplication::translate("snurra_library", "; the hook first at %1:%2").arg(seconds / 60).arg(seconds % 60, 2, 10, QLatin1Char('0'));
@@ -190,7 +193,11 @@ protected:
 			const QString x = left.data().toString();
 			const QString y = right.data().toString();
 			if (x.isEmpty() != y.isEmpty()) return (sortOrder() == Qt::AscendingOrder) == y.isEmpty();
-			if ((column == BPM || column == CATCHY) && x != y) return x.toDouble() < y.toDouble();
+			if (column == BPM && x != y) return x.toDouble() < y.toDouble();
+			if (column == CATCHY) {
+				const int m = QString(x).remove(QLatin1Char('?')).toInt(), n = QString(y).remove(QLatin1Char('?')).toInt();
+				if (m != n) return m < n;
+			}
 			const int p = snurra_key_order(left.data(KEY_ROLE).isValid() ? left.data(KEY_ROLE).toInt() : -1);
 			const int q = snurra_key_order(right.data(KEY_ROLE).isValid() ? right.data(KEY_ROLE).toInt() : -1);
 			if (column == KEY && p != q) return p < q;
@@ -1302,7 +1309,9 @@ void snurra_library::tagged(const std::vector<std::pair<QString, snurra_tags>> &
 		if (QStandardItem *artist = m_model->item(name->row(), ARTIST); artist && !tags.artist.isEmpty()) artist->setText(tags.artist);
 		if (QStandardItem *bpm = m_model->item(name->row(), BPM); bpm && tags.bpm > 0) bpm->setText(QString::number(tags.bpm, 'f', 1));
 		if (QStandardItem *catchy = m_model->item(name->row(), CATCHY); catchy && tags.catchy >= 0) {
-			catchy->setText(QString::number(tags.catchy));
+			/* Without its voice a guess, and told so: "Get Up, Stand Up"
+			 * 40 without, 64 with. */
+			catchy->setText(QString::number(tags.catchy) + (tags.catchy_sure ? QString() : QStringLiteral("?")));
 			catchy->setToolTip(tags.catchy_said);
 		}
 		if (QStandardItem *key = m_model->item(name->row(), KEY); key && tags.key >= 0) {

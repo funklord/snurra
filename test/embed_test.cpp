@@ -9336,7 +9336,8 @@ void embed_test::the_library_shows_how_catchy_and_a_deck_jumps_to_its_hook() {
 	does_not.key_fit = 0.3;
 	snurra_cache_beats(catchy, -1, comes_back);
 	snurra_cache_beats(plain, -1, does_not);
-	const int high = snurra_catchiness(comes_back, 2.0 / 3);
+	snurra_cache_voice(catchy, 0.4);
+	const int high = snurra_catchiness(comes_back, 2.0 / 3, nullptr, 0.4);
 	const int low = snurra_catchiness(does_not);
 	QVERIFY2(high > low, qPrintable(QStringLiteral("%1 %2").arg(high).arg(low)));
 	snurra_library library(dir.path());
@@ -9345,8 +9346,10 @@ void embed_test::the_library_shows_how_catchy_and_a_deck_jumps_to_its_hook() {
 	QAbstractItemModel *model = view->model();
 	QCOMPARE(model->headerData(5, Qt::Horizontal).toString(), QStringLiteral("Catchy"));
 	auto cell = [&](const QString &path) { return model->index(int(library.shown().indexOf(path)), 5); };
+	/* The first's voice known, kept: a sure number; the second's not. */
 	QTRY_COMPARE_WITH_TIMEOUT(cell(catchy).data().toString(), QString::number(high), 5000);
-	QCOMPARE(cell(plain).data().toString(), QString::number(low));
+	QCOMPARE(cell(plain).data().toString(), QString::number(low) + QLatin1Char('?'));
+	QVERIFY(cell(plain).data(Qt::ToolTipRole).toString().contains(QLatin1String("separated into stems")));
 	const QString said = cell(catchy).data(Qt::ToolTipRole).toString();
 	QVERIFY2(said.contains(QLatin1String("its words come back 67")) && said.contains(QLatin1String("the hook first at 0:08")), qPrintable(said));
 	view->sortByColumn(5, Qt::DescendingOrder);

@@ -4329,7 +4329,7 @@ words read by the holder.
 
 ## 3i. The catchiness meter {#catchiness}
 
-Status:  open 2026-12-15
+Status:  settled 2026-12-16
 Decides: catchiness-weights
 
 The holder, 2026-12-15: "can we create a catchiness meter?" Built as
@@ -4375,11 +4375,34 @@ sound can. **Not a model trained on listeners**, and said so.
   "Bring Da Ruckus" instrumental 0.25 -- it keeps the film dialogue and
   the shouts, which Whisper heard too, six lines.
 
-**The meter**, 0 to 100: their weighed mean, of the parts known --
-repeat 0.3, pulse 0.25, voice 0.2, hook 0.15 (it is 1 for nearly every
-tune with any structure, so it weighs least), tonal 0.15, words 0.15.
+**The meter**, 0 to 100, its parts weighed by what was measured, not by
+taste (the holder, 2026-12-15: "I wanted to see if we can have objective
+catchiness rather than one biased by me first"). Van Balen, Burgoyne,
+Bountouridis, Müllensiefen and Veltkamp, "Corpus Analysis Tools for
+Computational Hook Discovery" (ISMIR 2015, CC BY 4.0), had 973 people
+recognise the sections of 321 songs against the clock; its Table 2 gives
+each feature's effect on the log of that speed: **vocal prominence
+0.14**, melodic repetitivity 0.12, timbral conventionality 0.09, melodic
+0.06, harmonic 0.05, timbral recurrence 0.05. So: voice 0.14; repetition
+0.12, the larger of repeat and words (a line sung again is nearly always
+its melody again, which is what was measured); hook 0.05, for
+recurrence; tonal 0.05, for harmonic conventionality. **pulse** and
+**words** alone are shown and not counted: the study has no effect for
+them (the first weights, the writer's, gave pulse 0.25 and put every
+dance track at the top). Conventional timbre and melody are not
+measured: they need a corpus of pop to be typical of. Without stems the
+heaviest part is missing, so the browser shows such a number as "40?"
+("Get Up, Stand Up" is 40 without its voice and 64 with).
 
-**Measured on the collection, 2026-12-15** (32 tracks,
+**What no meter of the sound can do:** the study compares the sections
+of a song. Between songs its authors call it "likely impossible to model
+... from content-based features alone: it may arise from differences in
+marketing, radio play, or social appeal". The study's own data are not
+to be had (looked for 2026-12-16: the 2013 paper's 32 songs are said to
+be at mcg.uva.nl, which has no such page now). So: good for finding a
+song's hook, a hint for ranking songs.
+
+**Measured on the collection, 2026-12-15, with the first weights** (32 tracks,
 `SNURRA_CATCHY_FILES=list build-test/snurra-tests
 the_catchiness_of_files_named`): Chris Malinchak's "If U Got It" 88 and
 90, Aphrodite's "Spice" 86 and "Cross Channel" 80, Astral Projection 69
@@ -4411,10 +4434,8 @@ a deck, the beat jump's menu (right-click a jump) has "To the hook,
 hook at the first chorus, kept and given back) and
 `the_library_shows_how_catchy_and_a_deck_jumps_to_its_hook`.
 
-**Open, the holder's:** which tracks they find catchy and which not. A
-dozen named either way would let the weights be set against their ears
-rather than against what the research says in general; until then the
-weights above stand.
+**Not asked any more:** which tracks the holder finds catchy, to set
+the weights by; they wanted it objective.
 
 ## 4. State
 

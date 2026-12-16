@@ -230,6 +230,7 @@ struct snurra_tags {
 	double bpm = 0;   /* not tags: the library's, from beats.h's cache */
 	int key = -1;
 	int catchy = -1;       /* and its catchiness meter's, 0 to 100 */
+	bool catchy_sure = false;   /* its voice, the part that weighs most, known */
 	QString catchy_said;   /* with its parts, for a tooltip */
 };
 snurra_tags snurra_read_tags(const QString &path);
