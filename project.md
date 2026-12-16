@@ -1166,6 +1166,21 @@ a phone could never identify). **Identify**, a button in the
   empties nothing. **And the search no longer freezes**: under folders
   (the view in use) the tree was remade for each run of rows a letter
   took out -- 30 s for one letter over 10700 tunes, now under 0.1.
+  **The columns are the person's, 2026-12-16** {#browser-fields} (the
+  holder: "we also want the date released and (sounds like) year ... We
+  need the browser to have configurable fields ... these and more in the
+  catalog view"). A right-click on the header ticks which there are, and
+  dragging one moves it, the name always first; kept in their order as
+  `library/fields` once touched, and shown then however narrow the list
+  is; "The usual columns" goes back to those that fit. New: **released**
+  -- the first release's date where the tags tell it from a remaster's --
+  **album**, **genre** and **length**, from the tags, searched by and
+  sorted by; released is among the usual ones, the others once asked for.
+  A length is the one its header gives; a file without one shows none.
+  **Not yet: the year a tune sounds like**, "from a future sound
+  estimation scan" (the holder, the same day): a column then, beside the
+  catchiness's, with a version as every value worked out has.
+  Tested in `the_browsers_fields_are_the_persons`.
   Tested in `the_browser_says_which_is_a_film`,
   `the_browser_sees_what_comes_and_goes` and
   `a_letter_typed_over_ten_thousand_tunes_is_quick`.

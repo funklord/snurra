@@ -227,6 +227,7 @@ private slots:
 	void the_bass_followers_panel_and_controller_set_it();
 	void the_rack_holds_as_many_followers_as_are_added();
 	void the_rack_is_a_row_or_a_stack_and_folds();
+	void the_browsers_fields_are_the_persons();
 	void a_mixs_tracks_are_marked_on_the_waveforms();
 	void the_beat_lights_show_a_grid_that_is_wrong();
 	void the_set_is_rated_as_it_plays();
@@ -11607,6 +11608,74 @@ void embed_test::a_mixs_tracks_are_marked_on_the_waveforms() {
 #else
 	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
 #endif
+}
+
+/*
+ * The browser's columns chosen, moved and kept: the date a tune came out,
+ * its album, genre and length from its tags; the first release's date
+ * before a remaster's; searched by and sorted by; and the usual ones back.
+ */
+void embed_test::the_browsers_fields_are_the_persons() {
+	const QString ffmpeg = QStandardPaths::findExecutable(QStringLiteral("ffmpeg"));
+	if (ffmpeg.isEmpty()) QSKIP("no ffmpeg");
+	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("library/fields")); });
+	QTemporaryDir dir;
+	auto made = [&](const QString &name, int seconds, const QStringList &tags) {
+		QStringList args{ "-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", QStringLiteral("sine=d=%1").arg(seconds) };
+		for (const QString &tag : tags) args << "-metadata" << tag;
+		QProcess encode;
+		encode.start(ffmpeg, args << "-c:a" << "flac" << dir.filePath(name));
+		return encode.waitForFinished(30000) && encode.exitCode() == 0;
+	};
+	QVERIFY(made("a.flac", 2, { "date=20170301", "album=Night", "genre=House" }));
+	QVERIFY(made("b.flac", 65, { "date=2011", "originaldate=1996-05-20", "album=Day" }));
+	QVERIFY(made("c.flac", 1, { "date=no idea" }));
+	enum { RELEASED = 6, ALBUM, GENRE, LENGTH };
+	{
+		snurra_library library(dir.path());
+		library.resize(1400, 400);
+		library.show();
+		QHeaderView *header = qobject_cast<QTreeView *>(library.list())->header();
+		QAbstractItemModel *model = header->model();
+		auto cell = [&](const QString &name, int column) {
+			for (int row = 0; row < model->rowCount(); ++row)
+				if (model->index(row, 0).data().toString() == name) return model->index(row, column).data().toString();
+			return QStringLiteral("?");
+		};
+		QTRY_COMPARE(cell("b", LENGTH), QStringLiteral("1:05"));
+		QCOMPARE(cell("b", RELEASED), QStringLiteral("1996-05-20"));
+		QCOMPARE(cell("a", RELEASED), QStringLiteral("2017-03-01"));
+		QCOMPARE(cell("a", GENRE), QStringLiteral("House"));
+		QTRY_VERIFY(cell("c", LENGTH) == QLatin1String("0:01") && cell("c", RELEASED).isEmpty());
+		QVERIFY(!header->isSectionHidden(RELEASED) && header->isSectionHidden(ALBUM) && header->isSectionHidden(LENGTH));
+		library.set_search("1996");
+		QCOMPARE(library.shown().size(), 1);
+		library.set_search(QString());
+		qobject_cast<QTreeView *>(library.list())->sortByColumn(RELEASED, Qt::AscendingOrder);
+		QCOMPARE(model->index(0, 0).data().toString() + model->index(1, 0).data().toString() + model->index(2, 0).data().toString(), QStringLiteral("bac"));
+		/* The header's menu, as a person uses it. */
+		for (const char *field : { "snurra-field-album", "snurra-field-bpm" }) {
+			QTimer::singleShot(200, &library, [field] {
+				QMenu *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+				if (!menu) return;
+				for (QAction *one : menu->actions())
+					if (one->objectName() == QLatin1String(field)) one->trigger();
+				menu->close();
+			});
+			emit header->customContextMenuRequested(QPoint(5, 5));
+		}
+		QVERIFY(!header->isSectionHidden(ALBUM) && header->isSectionHidden(2));
+	}
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).setValue(QStringLiteral("library/fields"), QStringLiteral("name released flute length artist"));
+	snurra_library again(dir.path());
+	again.resize(500, 400);   /* narrow, and the person's all the same */
+	again.show();
+	QTest::qWait(50);
+	QHeaderView *header = qobject_cast<QTreeView *>(again.list())->header();
+	QStringList shown;
+	for (int at = 0; at < header->count(); ++at)
+		if (!header->isSectionHidden(header->logicalIndex(at))) shown << QString::number(header->logicalIndex(at));
+	QCOMPARE(shown.join(QLatin1Char(' ')), QStringLiteral("0 6 9 1"));
 }
 
 /*

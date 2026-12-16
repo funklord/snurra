@@ -248,6 +248,10 @@ private:
 	bool m_header_held = false;   /* the header pressed: a width changing is the person's */
 	bool m_fitting = false;
 	void fit_columns_again();
+	QList<int> m_fields;   /* the columns chosen, in their order; none, the usual */
+	QList<int> fields_shown() const;
+	void choose_fields(const QList<int> &fields);
+	void place_fields();
 	QHash<QString, QStandardItem *> m_items;   /* by path: the name's item */
 	QString m_last_folder;   /* the folder before a crate was shown */
 	QDateTime m_marks_seen;                     /* the marks file's time when last read */

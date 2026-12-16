@@ -77,7 +77,13 @@ constexpr int TITLE_ROLE = Qt::UserRole + 5;  /* a file's own: its tag's title, 
 /* The list's columns. */
 /* Catchy last: a list's columns as kept (COLUMNS_KEY) stay where they
  * were. */
-enum { NAME, ARTIST, BPM, KEY, FOLDER, CATCHY, COLUMNS };
+enum { NAME, ARTIST, BPM, KEY, FOLDER, CATCHY, RELEASED, ALBUM, GENRE, LENGTH, COLUMNS };
+/* Their names in the settings: library/fields, those chosen, in their
+ * order, once the person has chosen. */
+constexpr const char *FIELD[COLUMNS] = { "name", "artist", "bpm", "key", "folder", "catchy", "released", "album", "genre", "length" };
+const QString FIELDS_KEY = QStringLiteral("library/fields");
+/* How wide each is made, in the letter M: a key is "12A Dbm". */
+constexpr int LETTERS[COLUMNS] = { 20, 12, 4, 7, 12, 6, 7, 12, 8, 4 };
 constexpr int LISTED_MOST = 50000;            /* tunes listed */
 constexpr int LOOK_AGAIN_MS = 15000;
 constexpr int LOOKED_AT_MOST = 200000;        /* files looked at, a disk's worth */
@@ -181,7 +187,10 @@ protected:
 		if (m_words.isEmpty()) return true;
 		const QString text = sourceModel()->index(row, FOLDER, parent).data().toString() + QLatin1Char('/')
 		                     + sourceModel()->index(row, NAME, parent).data().toString() + QLatin1Char(' ')
-		                     + sourceModel()->index(row, ARTIST, parent).data().toString();
+		                     + sourceModel()->index(row, ARTIST, parent).data().toString() + QLatin1Char(' ')
+		                     + sourceModel()->index(row, RELEASED, parent).data().toString() + QLatin1Char(' ')
+		                     + sourceModel()->index(row, ALBUM, parent).data().toString() + QLatin1Char(' ')
+		                     + sourceModel()->index(row, GENRE, parent).data().toString();
 		for (const QString &word : m_words)
 			if (!text.contains(word, Qt::CaseInsensitive)) return false;
 		return true;
@@ -194,11 +203,13 @@ protected:
 		const QString a = sourceModel()->index(left.row(), NAME).data(PATH_ROLE).toString();
 		const QString b = sourceModel()->index(right.row(), NAME).data(PATH_ROLE).toString();
 		const int column = left.column();
-		if (column == BPM || column == KEY || column == CATCHY) {
+		if (column == BPM || column == KEY || column == CATCHY || column == RELEASED || column == LENGTH) {
 			const QString x = left.data().toString();
 			const QString y = right.data().toString();
 			if (x.isEmpty() != y.isEmpty()) return (sortOrder() == Qt::AscendingOrder) == y.isEmpty();
 			if (column == BPM && x != y) return x.toDouble() < y.toDouble();
+			if (column == RELEASED && x != y) return x < y;
+			if (column == LENGTH && x != y) return left.data(KEY_ROLE).toLongLong() < right.data(KEY_ROLE).toLongLong();
 			if (column == CATCHY) {
 				const int m = QString(x).remove(QLatin1Char('?')).toInt(), n = QString(y).remove(QLatin1Char('?')).toInt();
 				if (m != n) return m < n;
@@ -206,7 +217,7 @@ protected:
 			const int p = snurra_key_order(left.data(KEY_ROLE).isValid() ? left.data(KEY_ROLE).toInt() : -1);
 			const int q = snurra_key_order(right.data(KEY_ROLE).isValid() ? right.data(KEY_ROLE).toInt() : -1);
 			if (column == KEY && p != q) return p < q;
-		} else if (column == NAME || column == ARTIST) {
+		} else if (column == NAME || column == ARTIST || column == ALBUM || column == GENRE) {
 			const int words = m_counting.compare(left.data().toString(), right.data().toString());
 			if (words != 0) return words < 0;
 		}
@@ -584,7 +595,7 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 	m_search->setClearButtonEnabled(true);
 	QPushButton *choose = new QPushButton(tr("Folder..."), this);
 	m_model = new QStandardItemModel(0, COLUMNS, this);
-	m_model->setHorizontalHeaderLabels({ tr("Name"), tr("Artist"), tr("BPM"), tr("Key"), tr("Folder"), tr("Catchy") });
+	m_model->setHorizontalHeaderLabels({ tr("Name"), tr("Artist"), tr("BPM"), tr("Key"), tr("Folder"), tr("Catchy"), tr("Released"), tr("Album"), tr("Genre"), tr("Length") });
 	/* What has come into the folder meanwhile: looked for while the list is
 	 * in sight, and at once when its window is come back to (event). */
 	QTimer *again = new QTimer(this);
@@ -692,7 +703,9 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 	 */
 	QHeaderView *header = m_view->header();
 	header->setStretchLastSection(true);
-	header->setSectionsMovable(false);
+	/* And its place, but the name's, which comes first. */
+	header->setSectionsMovable(true);
+	header->setFirstSectionMovable(false);
 	for (int column = 0; column < COLUMNS; ++column) header->setSectionResizeMode(column, QHeaderView::Interactive);
 	header->setMinimumSectionSize(fontMetrics().horizontalAdvance(QLatin1Char('M')) * 2);
 	const QByteArray widths = QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(COLUMNS_KEY).toByteArray();
@@ -700,6 +713,14 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 		m_columns_set = true;
 		m_narrow = header->isSectionHidden(FOLDER);
 	}
+	for (const QString &field : QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(FIELDS_KEY).toString().split(QLatin1Char(' '), Qt::SkipEmptyParts))
+		for (int column = 0; column < COLUMNS; ++column)
+			if (field == QLatin1String(FIELD[column]) && !m_fields.contains(column)) m_fields << column;
+	place_fields();
+	connect(header, &QHeaderView::sectionMoved, this, [this] {
+		if (m_fitting || !m_header_held) return;
+		choose_fields(fields_shown());
+	});
 	header->viewport()->installEventFilter(this);
 	connect(header, &QHeaderView::sectionResized, this, [this] {
 		if (!m_header_held || m_fitting) return;
@@ -714,6 +735,25 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 		fit->setToolTip(tr("The widths fitted to the list again, as they were before any was dragged"));
 		fit->setEnabled(m_columns_set);
 		connect(fit, &QAction::triggered, this, &snurra_library::fit_columns_again);
+		/* Which there are, the name always; moved by dragging. */
+		menu.addSeparator();
+		for (int column = NAME + 1; column < COLUMNS; ++column) {
+			QAction *field = menu.addAction(m_model->headerData(column, Qt::Horizontal).toString());
+			field->setObjectName(QStringLiteral("snurra-field-%1").arg(QLatin1String(FIELD[column])));
+			field->setCheckable(true);
+			field->setChecked(!m_view->header()->isSectionHidden(column));
+			connect(field, &QAction::toggled, this, [this, column](bool on) {
+				QList<int> shown = fields_shown();
+				if (on) shown << column;
+				else shown.removeAll(column);
+				choose_fields(shown);
+			});
+		}
+		menu.addSeparator();
+		QAction *usual = menu.addAction(tr("The usual columns"));
+		usual->setObjectName(QStringLiteral("snurra-fields-usual"));
+		usual->setEnabled(!m_fields.isEmpty());
+		connect(usual, &QAction::triggered, this, [this] { choose_fields({}); });
 		menu.exec(m_view->header()->viewport()->mapToGlobal(at));
 	});
 	fit_columns();
@@ -1169,7 +1209,7 @@ void snurra_library::add_entries(const std::vector<snurra_library_entry> &entrie
 		name->setToolTip(entry.title);
 		show_marks_of(name, marks);
 		m_items.insert(entry.name, name);
-		m_model->appendRow({ name, new QStandardItem(entry.artist), new QStandardItem(), new QStandardItem(), new QStandardItem(entry.where), new QStandardItem() });
+		m_model->appendRow({ name, new QStandardItem(entry.artist), new QStandardItem(), new QStandardItem(), new QStandardItem(entry.where), new QStandardItem(), new QStandardItem(), new QStandardItem(), new QStandardItem(), new QStandardItem() });
 	}
 	/* Their tempo and key where kept (beats.h) -- a host's lasting names
 	 * are kept by the name -- as the folder's are: nothing is analysed. */
@@ -1251,7 +1291,7 @@ bool tags_of(const QString &path, snurra_tags &tags) {
 		tags.artist = known.artist;
 	}
 	const bool told_kind = tags.video >= 0 && (tags.video == 1) != snurra_video_by_name(path);
-	return told_kind || !tags.title.isEmpty() || !tags.artist.isEmpty() || tags.bpm > 0 || tags.key >= 0;
+	return told_kind || !tags.title.isEmpty() || !tags.artist.isEmpty() || !tags.released.isEmpty() || !tags.album.isEmpty() || !tags.genre.isEmpty() || tags.length_us > 0 || tags.bpm > 0 || tags.key >= 0;
 }
 
 qint64 changed_at(const QString &path) {
@@ -1486,6 +1526,15 @@ void snurra_library::tagged(const std::vector<std::pair<QString, snurra_tags>> &
 			show_marks_of(name, marks);
 		}
 		if (QStandardItem *artist = m_model->item(name->row(), ARTIST); artist && !tags.artist.isEmpty()) artist->setText(tags.artist);
+		if (QStandardItem *released = m_model->item(name->row(), RELEASED); released && !tags.released.isEmpty()) released->setText(tags.released);
+		if (QStandardItem *album = m_model->item(name->row(), ALBUM); album && !tags.album.isEmpty()) album->setText(tags.album);
+		if (QStandardItem *genre = m_model->item(name->row(), GENRE); genre && !tags.genre.isEmpty()) genre->setText(tags.genre);
+		if (QStandardItem *length = m_model->item(name->row(), LENGTH); length && tags.length_us > 0) {
+			const qint64 s = (tags.length_us + 500000) / 1000000;
+			length->setText(s >= 3600 ? QStringLiteral("%1:%2:%3").arg(s / 3600).arg(s / 60 % 60, 2, 10, QLatin1Char('0')).arg(s % 60, 2, 10, QLatin1Char('0'))
+			                          : QStringLiteral("%1:%2").arg(s / 60).arg(s % 60, 2, 10, QLatin1Char('0')));
+			length->setData(s, KEY_ROLE);
+		}
 		if (QStandardItem *bpm = m_model->item(name->row(), BPM); bpm && tags.bpm > 0) bpm->setText(QString::number(tags.bpm, 'f', 1));
 		if (QStandardItem *catchy = m_model->item(name->row(), CATCHY); catchy && tags.catchy >= 0) {
 			/* Without its voice a guess, and told so: "Get Up, Stand Up"
@@ -1739,15 +1788,16 @@ void snurra_library::fit_columns() {
 	QHeaderView *header = m_view->header();
 	const int letter = fontMetrics().horizontalAdvance(QLatin1Char('M'));
 	const int width = m_view->viewport()->width() > 0 ? m_view->viewport()->width() : this->width();
-	/* BPM 4 letters, Key 7 (fit to "12A Dbm"), Artist and Folder 12,
-	 * Catchy 6 (its word). */
+	/* Without the date, which comes only where there is room for it too. */
 	const int fixed = letter * (12 + 4 + 7 + 12 + 6);
 	const bool narrow = width - fixed < letter * 20;
 	m_fitting = true;
-	if (narrow != m_narrow) {
+	if (m_fields.isEmpty()) {
 		m_narrow = narrow;
 		header->setSectionHidden(FOLDER, narrow);
 		header->setSectionHidden(CATCHY, narrow);
+		for (int column : { ALBUM, GENRE, LENGTH }) header->setSectionHidden(column, true);   /* once asked for */
+		header->setSectionHidden(RELEASED, width - fixed - letter * LETTERS[RELEASED] < letter * 20);
 	}
 	if (!m_columns_set) {
 		/* Narrow, Artist is sized at every width, not only on becoming
@@ -1755,15 +1805,53 @@ void snurra_library::fit_columns() {
 		 * when the list settled narrower, and the name fell under half
 		 * (seen at a phone's 412, 2026-12-08). The name keeps half the
 		 * list at least. */
-		const int artist = narrow ? std::max(letter * 4, std::min((width - letter * (4 + 7)) / 4, width / 2 - letter * (4 + 7))) : letter * 12;
-		header->resizeSection(ARTIST, artist);
-		header->resizeSection(BPM, letter * 4);
-		/* A key is "12A Dbm": seven, or it was cut to "12A D...". */
-		header->resizeSection(KEY, letter * 7);
-		if (!narrow) header->resizeSection(FOLDER, letter * 12);
-		if (!narrow) header->resizeSection(CATCHY, letter * 6);
-		const int others = artist + letter * (4 + 7) + (narrow ? 0 : letter * (12 + 6));
+		int others = 0;
+		for (int column = NAME + 1; column < COLUMNS; ++column) {
+			if (header->isSectionHidden(column)) continue;
+			int wide = letter * LETTERS[column];
+			if (column == ARTIST && narrow) wide = std::max(letter * 4, std::min((width - letter * (4 + 7)) / 4, width / 2 - letter * (4 + 7)));
+			header->resizeSection(column, wide);
+			others += wide;
+		}
 		header->resizeSection(NAME, std::max(letter * 6, width - others - m_view->indentation() * (m_view_mode == tree_view ? 2 : 0)));
+	}
+	m_fitting = false;
+}
+
+/* The columns in sight, in the order they stand. */
+QList<int> snurra_library::fields_shown() const {
+	QList<int> shown;
+	const QHeaderView *header = m_view->header();
+	for (int at = 0; at < header->count(); ++at)
+		if (const int column = header->logicalIndex(at); !header->isSectionHidden(column)) shown << column;
+	return shown;
+}
+
+/* The person's columns, kept; none, the usual ones as they fit. */
+void snurra_library::choose_fields(const QList<int> &fields) {
+	m_fields = fields;
+	QStringList names;
+	for (int column : fields) names << QLatin1String(FIELD[column]);
+	QSettings kept(QStringLiteral("snurra"), QStringLiteral("snurra"));
+	if (fields.isEmpty()) kept.remove(FIELDS_KEY);
+	else kept.setValue(FIELDS_KEY, names.join(QLatin1Char(' ')));
+	place_fields();
+	fit_columns();
+}
+
+void snurra_library::place_fields() {
+	QHeaderView *header = m_view->header();
+	m_fitting = true;
+	if (m_fields.isEmpty()) {
+		for (int column = 0; column < COLUMNS; ++column) {
+			header->moveSection(header->visualIndex(column), column);
+			header->setSectionHidden(column, false);   /* fit_columns takes what does not fit */
+		}
+	} else {
+		int at = 1;   /* the name first */
+		for (int column : std::as_const(m_fields))
+			if (column != NAME) header->moveSection(header->visualIndex(column), at++);
+		for (int column = NAME + 1; column < COLUMNS; ++column) header->setSectionHidden(column, !m_fields.contains(column));
 	}
 	m_fitting = false;
 }
@@ -1880,7 +1968,7 @@ void snurra_library::found(const QStringList &paths, bool last) {
 		QString where = crate ? QDir::toNativeSeparators(info.absolutePath()) : root.relativeFilePath(info.absolutePath());
 		if (where == QLatin1String(".")) where.clear();
 		m_items.insert(path, name);
-		m_model->appendRow({ name, new QStandardItem(), new QStandardItem(), new QStandardItem(), new QStandardItem(where), new QStandardItem() });
+		m_model->appendRow({ name, new QStandardItem(), new QStandardItem(), new QStandardItem(), new QStandardItem(where), new QStandardItem(), new QStandardItem(), new QStandardItem(), new QStandardItem(), new QStandardItem() });
 	}
 	if (!paths.isEmpty()) {
 		const auto all = snurra_marks_by_key();

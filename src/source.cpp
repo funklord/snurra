@@ -992,6 +992,21 @@ QStringList snurra_stem_names(const QString &path) {
 	return own;
 }
 
+/* A date as tags write them -- "1996", "1996-05-20", "19960520", "1996-05-
+ * 20T00:00:00Z", "20/05/1996" -- as "1996" or "1996-05-20"; empty for
+ * none. */
+static QString date_of(const QString &said) {
+	static const QRegularExpression iso(QStringLiteral("^((?:19|20)[0-9]{2})(?:-?(0[1-9]|1[0-2])(?:-?(0[1-9]|[12][0-9]|3[01]))?)?(?![0-9])"));
+	static const QRegularExpression year(QStringLiteral("(?<![0-9])(?:19|20)[0-9]{2}(?![0-9])"));
+	if (const QRegularExpressionMatch whole = iso.match(said); whole.hasMatch()) {
+		QString date = whole.captured(1);
+		for (int part = 2; part <= 3 && !whole.captured(part).isEmpty(); ++part) date += QLatin1Char('-') + whole.captured(part);
+		return date;
+	}
+	const QRegularExpressionMatch only = year.match(said);
+	return only.hasMatch() ? only.captured(0) : QString();
+}
+
 snurra_tags snurra_read_tags(const QString &path) {
 	snurra_tags tags;
 	AVFormatContext *format = nullptr;
@@ -1010,6 +1025,28 @@ snurra_tags snurra_read_tags(const QString &path) {
 		if (format->streams[i]->codecpar->codec_type != AVMEDIA_TYPE_AUDIO) continue;
 		if (tags.title.isEmpty()) tags.title = take(format->streams[i]->metadata, "title");
 		if (tags.artist.isEmpty()) tags.artist = take(format->streams[i]->metadata, "artist");
+	}
+	/* The first release's before this one's: a remastered album's date is
+	 * the remaster's. */
+	for (const char *key : { "originaldate", "TDOR", "originalyear", "TORY", "date", "year" }) {
+		tags.released = date_of(take(format->metadata, key));
+		for (unsigned i = 0; i < format->nb_streams && tags.released.isEmpty(); ++i)
+			if (format->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_AUDIO) tags.released = date_of(take(format->streams[i]->metadata, key));
+		if (!tags.released.isEmpty()) break;
+	}
+	for (unsigned i = 0; i <= format->nb_streams; ++i) {
+		if (i > 0 && format->streams[i - 1]->codecpar->codec_type != AVMEDIA_TYPE_AUDIO) continue;
+		const AVDictionary *from = i == 0 ? format->metadata : format->streams[i - 1]->metadata;
+		if (tags.album.isEmpty()) tags.album = take(from, "album");
+		if (tags.genre.isEmpty()) tags.genre = take(from, "genre");
+	}
+	/* On the stream, as its header gives it: the container's own is worked
+	 * out only by probing every stream, which a list does not wait for. */
+	if (format->duration > 0) tags.length_us = format->duration;   /* AV_TIME_BASE: microseconds */
+	for (unsigned i = 0; i < format->nb_streams && tags.length_us <= 0; ++i) {
+		const AVStream *stream = format->streams[i];
+		if (stream->codecpar->codec_type == AVMEDIA_TYPE_AUDIO && stream->duration > 0)
+			tags.length_us = av_rescale_q(stream->duration, stream->time_base, AVRational{ 1, 1000000 });
 	}
 	/* A moving picture, not a cover: one attached, or a still kept as a
 	 * stream of its own. */

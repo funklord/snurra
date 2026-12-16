@@ -227,6 +227,11 @@ int snurra_playable_by_extension(const QString &suffix);
 struct snurra_tags {
 	QString title;
 	QString artist;
+	/* When it came out, as far as its tags say: "1996", "1996-05" or
+	 * "1996-05-20"; the first release's where they tell both. */
+	QString released;
+	QString album, genre;
+	qint64 length_us = 0;   /* as its container says, 0 unknown */
 	double bpm = 0;   /* not tags: the library's, from beats.h's cache */
 	int key = -1;
 	int catchy = -1;       /* and its catchiness meter's, 0 to 100 */
