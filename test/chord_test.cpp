@@ -3,14 +3,19 @@
  * composes from what it heard and its parameters, its voice, and the
  * follower reading a file a bar ahead.
  */
+#include <QDir>
+#include <QFile>
 #include <QTemporaryDir>
 #include <QtTest>
 
 #include <cmath>
+#include <cstdio>
 #include <set>
 
 #include "snurra/beats.h"
 #include "snurra/chord_follower.h"
+#include "snurra/guitar_follower.h"
+#include "snurra/organ_follower.h"
 #include "snurra/clock.h"
 #include "test_bytes.h"
 
@@ -94,6 +99,13 @@ private slots:
 	void memory_keeps_a_rhythm();
 	void the_voice_sounds_the_chord_and_lets_it_go();
 	void the_follower_plays_a_files_chords_a_bar_ahead();
+	void the_guitar_scratches_disco_sixteenths_over_the_chords();
+	void the_guitar_picks_an_arpeggio();
+	void the_guitar_rings_and_a_muted_stroke_does_not();
+	void the_guitar_heard_in_files();
+	void the_guitar_follower_plays_a_files_chords();
+	void the_organ_sounds_its_drawbars_and_the_house_organ_dies();
+	void the_organ_follower_plays_a_files_chords();
 };
 
 /*
@@ -346,9 +358,310 @@ void chord_test::the_follower_plays_a_files_chords_a_bar_ahead() {
 	}
 }
 
+/*
+ * The guitar follower (guitar_follower.h): disco's scratch over Am, F, C,
+ * G a beat each -- every sixteenth a stroke, down on the even ones and up
+ * on the odd; the off-beat eighths (push left) ringing, each beat's
+ * chord's own notes, high on the neck; every other stroke but a chord's
+ * first a muted scratch. Without mute, every one rings.
+ */
+void chord_test::the_guitar_scratches_disco_sixteenths_over_the_chords() {
+	snurra_bass_beat beats[4];
+	progression(beats);
+	snurra_guitar_params asked;
+	asked.follow = 1;
+	asked.density = 1;
+	asked.push = -0.5f;
+	asked.mute = 1;
+	asked.colour = 0;
+	asked.position = 1;
+	asked.memory = 1;
+	snurra_guitar_composer composer;
+	const snurra_guitar_bar bar = composer.compose(beats, LOUD, -1, asked);
+	for (int s = 0; s < 16; ++s) {
+		const snurra_guitar_step &step = bar[size_t(s)];
+		const QString at = QStringLiteral("step %1").arg(s);
+		QVERIFY2(step.on, qPrintable(at));
+		QCOMPARE(step.up, s % 2 == 1);
+		QCOMPARE(step.mask, triad(ROOTS[s / 4] % 12, MINOR[s / 4]));
+		const bool rings = s % 4 == 2 || s % 4 == 0;   /* the accents, and each beat's new chord */
+		QVERIFY2(step.dead == !rings, qPrintable(at));
+		if (!step.dead)
+			for (int n : step.notes()) QVERIFY2(n >= 59 && n <= 79, qPrintable(at + QStringLiteral(" note %1").arg(n)));
+	}
+	asked.mute = 0;
+	snurra_guitar_composer open;
+	const snurra_guitar_bar rung = open.compose(beats, LOUD, -1, asked);
+	for (int s = 0; s < 16; ++s) QVERIFY(rung[size_t(s)].on && !rung[size_t(s)].dead);
+}
+
+/* Picked: a note a stroke, up the chord and down again. */
+void chord_test::the_guitar_picks_an_arpeggio() {
+	snurra_bass_beat beats[4];
+	one_chord(beats);
+	snurra_guitar_params asked;
+	asked.follow = 1;
+	asked.density = 1;
+	asked.mute = 0;
+	asked.colour = 0;
+	asked.pick = 1;
+	asked.memory = 1;
+	snurra_guitar_composer composer;
+	const snurra_guitar_bar bar = composer.compose(beats, LOUD, -1, asked);
+	QStringList strings;
+	for (int s = 0; s < 8; ++s) strings << QString::number(bar[size_t(s)].string);
+	QCOMPARE(strings.join(QLatin1Char(' ')), QStringLiteral("0 1 2 1 0 1 2 1"));
+}
+
+/*
+ * The voice: A minor strummed rings, its A loudest of the three notes'
+ * neighbourhood and still sounding after half a second; a muted stroke
+ * is gone within a tenth of a second.
+ */
+void chord_test::the_guitar_rings_and_a_muted_stroke_does_not() {
+	snurra_guitar_params sound;
+	sound.wah = 0;
+	sound.level = 1;
+	auto peak = [](const std::vector<float> &out, size_t from, size_t to) {
+		float most = 0;
+		for (size_t i = 2 * from; i < 2 * to && i < out.size(); ++i) most = std::max(most, std::abs(out[i]));
+		return most;
+	};
+	const int chord[3] = { 57, 60, 64 };
+	snurra_guitar_voice rings;
+	rings.stroke(chord, 3, false, false, 1, RATE);
+	std::vector<float> out(size_t(2 * RATE), 0.0f);
+	rings.render_add(out.data(), RATE, RATE, sound);
+	QVERIFY2(peak(out, 0, RATE / 10) > 0.05f, qPrintable(QString::number(peak(out, 0, RATE / 10))));
+	QVERIFY2(peak(out, RATE / 2, RATE / 2 + RATE / 10) > 0.01f, qPrintable(QString::number(peak(out, RATE / 2, RATE / 2 + RATE / 10))));
+	/* Its A at 220 Hz: more there than a semitone off. */
+	double at = 0, off = 0;
+	for (int i = 0; i < RATE / 2; ++i) {
+		at += out[size_t(2 * i)] * std::sin(2 * M_PI * 220 * i / RATE);
+		off += out[size_t(2 * i)] * std::sin(2 * M_PI * 233 * i / RATE);
+	}
+	QVERIFY2(std::abs(at) > 2 * std::abs(off), qPrintable(QStringLiteral("%1 %2").arg(at).arg(off)));
+	snurra_guitar_voice muted;
+	muted.stroke(chord, 3, false, true, 1, RATE);
+	std::fill(out.begin(), out.end(), 0.0f);
+	muted.render_add(out.data(), RATE, RATE, sound);
+	QVERIFY2(peak(out, 0, RATE / 50) > 0.01f, "a scratch is heard");
+	QVERIFY2(peak(out, RATE / 10, RATE) < 1e-3f, qPrintable(QString::number(peak(out, RATE / 10, RATE))));
+}
+
+/*
+ * A listening, not a check: four bars of each of the guitar's styles over
+ * Am, F, C, G a beat each at 120 BPM, with a kick under them, written as
+ * WAV files into $SNURRA_GUITAR_HEARD (a folder) to be heard. Skipped
+ * without it.
+ */
+void chord_test::the_guitar_heard_in_files() {
+	const QString folder = qEnvironmentVariable("SNURRA_GUITAR_HEARD");
+	if (folder.isEmpty()) QSKIP("no $SNURRA_GUITAR_HEARD");
+	struct style_t {
+		const char *name;
+		float density, push, mute, colour, position, pick, length, swing, wah;
+	};
+	const style_t styles[] = { { "disco-scratch", 1.0f, -0.4f, 0.75f, 0.7f, 0.8f, 0, 0.2f, 0, 0.2f },
+		                       { "funk-chops", 0.6f, 0.2f, 0.5f, 0.8f, 0.6f, 0, 0.15f, 0.3f, 0.6f },
+		                       { "house-stabs", 0.2f, -1.0f, 0, 0.7f, 0.6f, 0, 0.35f, 0, 0.1f },
+		                       { "arpeggio", 0.75f, 0, 0, 0.5f, 0.4f, 1, 0.9f, 0, 0 } };
+	snurra_bass_beat beats[4];
+	progression(beats);
+	constexpr int SIXTEENTH = BEAT / 4;
+	for (const style_t &style : styles) {
+		snurra_guitar_params asked;
+		asked.follow = 1;
+		asked.density = style.density;
+		asked.push = style.push;
+		asked.mute = style.mute;
+		asked.colour = style.colour;
+		asked.position = style.position;
+		asked.pick = style.pick;
+		asked.length = style.length;
+		asked.wah = style.wah;
+		asked.level = 0.8f;
+		snurra_guitar_composer composer;
+		snurra_guitar_voice voice;
+		std::vector<float> out(size_t(2 * 16 * SIXTEENTH * 4), 0.0f);
+		/* As the follower plays them: each stroke at its sixteenth, an off
+		 * one swung late, and let go when its length is up. */
+		size_t ring_end = SIZE_MAX, made = 0;
+		auto render_to = [&](size_t to) {
+			while (made < to) {
+				const size_t until = ring_end > made && ring_end < to ? ring_end : to;
+				voice.render_add(out.data() + 2 * made, int(until - made), RATE, asked);
+				made = until;
+				if (made == ring_end) {
+					voice.release();
+					ring_end = SIZE_MAX;
+				}
+			}
+		};
+		for (int b = 0; b < 4; ++b) {
+			const snurra_guitar_bar bar = composer.compose(beats, LOUD, -1, asked, b);
+			for (int s = 0; s < 16; ++s) {
+				const snurra_guitar_step &step = bar[size_t(s)];
+				const size_t at = size_t((b * 16 + s) * SIXTEENTH) + (s % 2 ? size_t(style.swing / 3 * SIXTEENTH) : 0);
+				render_to(at);
+				if (!step.on) continue;
+				std::vector<int> notes = step.notes();
+				if (step.string >= 0 && step.string < int(notes.size())) notes = { notes[size_t(step.string)] };
+				voice.stroke(notes.data(), int(notes.size()), step.up, step.dead, step.velocity, RATE);
+				ring_end = at + size_t(step.steps * SIXTEENTH);
+			}
+		}
+		render_to(out.size() / 2);
+		/* A kick on each beat, so the pattern is heard against the beat. */
+		for (size_t f = 0; f * 2 < out.size(); ++f) {
+			const size_t into = f % size_t(BEAT);
+			const double kick = 0.5 * std::exp(-double(into) / 3000.0) * std::sin(2 * M_PI * 55 * double(into) / RATE);
+			out[2 * f] += float(kick);
+		}
+		QFile file(QDir(folder).filePath(QStringLiteral("guitar-%1.wav").arg(QLatin1String(style.name))));
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav_of(int(out.size() / 2), [&out](int i) { return int(std::lround(out[size_t(2 * i)] * 20000)); }));
+		std::printf("%s\n", qPrintable(file.fileName()));
+	}
+}
+
+/*
+ * Live, as the chord follower's: the guitar following a file of chords a
+ * bar each, its bar 1's ringing strokes the bar's chord.
+ */
+void chord_test::the_guitar_follower_plays_a_files_chords() {
+	QTemporaryDir dir;
+	const QString path = dir.filePath(QStringLiteral("chords.wav"));
+	{
+		QFile file(path);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav_of(RATE * 40, [&](int i) {
+			const int c = (i / (4 * BEAT)) % 4;
+			double v = 0;
+			for (int n : { ROOTS[c], ROOTS[c] + (MINOR[c] ? 3 : 4), ROOTS[c] + 7 }) v += std::sin(2 * M_PI * hz(n) * i / RATE);
+			return int(3000 * v);
+		}));
+	}
+	snurra_guitar_follower follower;
+	snurra_guitar_params asked;
+	asked.follow = 1;
+	asked.colour = 0;
+	asked.memory = 1;
+	follower.set_params(asked);
+	snurra_follower::lead_t lead;
+	lead.source = path;
+	lead.grid = snurra_beat_grid{ double(BEAT), 0, 10, RATE };
+	lead.at_us = snurra_clock_us();
+	lead.frame = int64_t(4.5 * BEAT);
+	lead.rate = RATE;
+	lead.tempo = 0.001;
+	lead.playing = true;
+	follower.follow(lead);
+	follower.set_on(true);
+	QTRY_COMPARE_WITH_TIMEOUT(follower.bar_now(), int64_t(1), 3000);
+	snurra_guitar_bar strokes;
+	QTRY_VERIFY_WITH_TIMEOUT(follower.strokes_of(1, strokes), 3000);
+	int rung = 0;
+	for (int s = 0; s < 16; ++s) {
+		if (!strokes[size_t(s)].on || strokes[size_t(s)].dead) continue;
+		++rung;
+		QCOMPARE(strokes[size_t(s)].mask, triad(ROOTS[1], MINOR[1]));
+	}
+	QVERIFY(rung > 0);
+}
+
+/*
+ * The organ (organ_follower.h): A3 held on the gospel organ sounds its
+ * 16' an octave down (110 Hz), its 8' (220) and its 4' (440), and not
+ * the jazz organ's missing 4' there; the house organ dies to a third
+ * while held, the gospel's does not; the rotor, at speed, moves the sound
+ * between left and right, still it does not.
+ */
+void chord_test::the_organ_sounds_its_drawbars_and_the_house_organ_dies() {
+	auto at = [](const std::vector<float> &out, double hz, size_t from, size_t frames) {
+		double c = 0, s = 0;
+		for (size_t i = 0; i < frames; ++i) {
+			const double x = out[2 * (from + i)];
+			c += x * std::cos(2 * M_PI * hz * double(i) / RATE);
+			s += x * std::sin(2 * M_PI * hz * double(i) / RATE);
+		}
+		return 2 * std::sqrt(c * c + s * s) / double(frames);
+	};
+	const int note[1] = { 57 };
+	auto play = [&](int organ, float rotor, float seconds) {
+		snurra_organ_params sound;
+		sound.organ = organ;
+		sound.rotor = rotor;
+		sound.percussion = 0;
+		sound.click = 0;
+		sound.drive = 0;
+		sound.level = 1;
+		snurra_organ_voice voice;
+		voice.chord(note, 1, 1);
+		std::vector<float> out(size_t(2 * RATE * seconds), 0.0f);
+		voice.render_add(out.data(), int(RATE * seconds), RATE, sound);
+		return out;
+	};
+	const std::vector<float> gospel = play(SNURRA_ORGAN_GOSPEL, 0, 2);
+	const double g110 = at(gospel, 110, RATE / 2, RATE / 2), g220 = at(gospel, 220, RATE / 2, RATE / 2), g440 = at(gospel, 440, RATE / 2, RATE / 2);
+	QVERIFY2(g110 > 0.01 && g220 > 0.01 && g440 > 0.01, qPrintable(QStringLiteral("%1 %2 %3").arg(g110).arg(g220).arg(g440)));
+	const std::vector<float> jazz = play(SNURRA_ORGAN_JAZZ, 0, 1);
+	QVERIFY2(at(jazz, 440, RATE / 2, RATE / 2) < 0.1 * at(jazz, 220, RATE / 2, RATE / 2), "the jazz organ's 4' out");
+	const double gospel_late = at(gospel, 220, size_t(1.5 * RATE), RATE / 4), gospel_early = at(gospel, 220, RATE / 10, RATE / 4);
+	QVERIFY2(std::abs(gospel_late / gospel_early - 1) < 0.05, qPrintable(QString::number(gospel_late / gospel_early)));
+	const std::vector<float> house = play(SNURRA_ORGAN_HOUSE, 0, 2);
+	const double house_late = at(house, 220, size_t(1.5 * RATE), RATE / 4), house_early = at(house, 220, RATE / 50, RATE / 10);
+	QVERIFY2(house_late < 0.6 * house_early, qPrintable(QString::number(house_late / house_early)));
+	/* Left against right, over a second once the rotor is up to speed. */
+	auto sway = [](const std::vector<float> &out) {
+		double most = 0;
+		for (size_t i = size_t(RATE); i + 1 < out.size() / 2; i += RATE / 200) most = std::max(most, std::abs(double(out[2 * i]) - out[2 * i + 1]));
+		return most;
+	};
+	QVERIFY2(sway(play(SNURRA_ORGAN_GOSPEL, 0, 2)) < 1e-6, "still, it sways");
+	QVERIFY2(sway(play(SNURRA_ORGAN_GOSPEL, 1, 2)) > 0.01, "at speed, it does not sway");
+}
+
+/* Live: the organ following a file of chords, its bar 1 the bar's chord. */
+void chord_test::the_organ_follower_plays_a_files_chords() {
+	QTemporaryDir dir;
+	const QString path = dir.filePath(QStringLiteral("chords.wav"));
+	{
+		QFile file(path);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav_of(RATE * 40, [&](int i) {
+			const int c = (i / (4 * BEAT)) % 4;
+			double v = 0;
+			for (int n : { ROOTS[c], ROOTS[c] + (MINOR[c] ? 3 : 4), ROOTS[c] + 7 }) v += std::sin(2 * M_PI * hz(n) * i / RATE);
+			return int(3000 * v);
+		}));
+	}
+	snurra_organ_follower follower;
+	snurra_organ_params asked;
+	asked.chords = plain();
+	asked.chords.density = 0.2f;
+	follower.set_params(asked);
+	snurra_follower::lead_t lead;
+	lead.source = path;
+	lead.grid = snurra_beat_grid{ double(BEAT), 0, 10, RATE };
+	lead.at_us = snurra_clock_us();
+	lead.frame = int64_t(4.5 * BEAT);
+	lead.rate = RATE;
+	lead.tempo = 0.001;
+	lead.playing = true;
+	follower.follow(lead);
+	follower.set_on(true);
+	QTRY_COMPARE_WITH_TIMEOUT(follower.bar_now(), int64_t(1), 3000);
+	snurra_chord_bar chords;
+	QTRY_VERIFY_WITH_TIMEOUT(follower.chords_of(1, chords), 3000);
+	QVERIFY(!onsets(chords).empty());
+	for (int s : onsets(chords)) QCOMPARE(chords[size_t(s)].mask, triad(ROOTS[1], MINOR[1]));
+}
+
 int run_chord_tests(int argc, char **argv) {
 	chord_test test;
 	return QTest::qExec(&test, argc, argv);
 }
 
 #include "chord_test.moc"
+

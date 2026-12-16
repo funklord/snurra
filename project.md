@@ -4114,6 +4114,80 @@ controller's knob learned as `chord_colour` heard and kept; off, gone
 within a second.
 **Not yet:** heard by the holder.
 
+### The guitar follower {#guitar-follower}
+
+Status:  settled 2026-12-16
+
+The holder, 2026-12-15: "We want another Funky Guitar Follower (It
+needs to be able to do Funky guitar like in disco house) Or can it be
+combined as a single Guitar follower?" **One follower, its playing a
+choice of style**: funk and any other guitar part hear the same chords
+and strum a pattern over them; what differs is the pattern and the
+touch, which are its knobs (`guitar_follower.h`). Hearing is the chord
+follower's (the "other" stem where there is one); the chords each beat's
+own as `follow` asks, coloured to sevenths and ninths, voiced close --
+four notes at most, a hand's -- low or **high** on the neck, nearest the
+voicing before.
+
+**The hand**: strokes on the sixteenths as **busy** asks, **down** on
+the beat's own sixteenths and **up** between, as a strumming hand moves;
+accents between the beats, even, or on them (**push**); every stroke off
+the accents **muted** to a scratch as far as asked -- disco's "chicken
+scratch" -- but a chord's first stroke where it moves always rings;
+**pick** at the right plays a note a stroke up and down the chord, an
+arpeggio; **length** chops a ringing stroke short or lets it ring;
+**swing** as the bass's and the drums'. The pattern and its mutes kept
+by **memory**. **The voice**: six Karplus-Strong strings -- a noise
+burst a period long running round a low pass -- strummed 6 ms apart, low
+to high down and the top three high to low up, a muted stroke struck
+and damped within a few periods, a string let go damped over some 30
+ms; then a **wah**, a band pass swept up by each stroke and falling back
+over 120 ms; **tone** and **attack** the pluck's brightness and edge.
+Styles: **disco scratch** (every sixteenth, three in four muted, the
+off-beats ringing, small chords high up), **funk chops**, **house
+stabs**, **arpeggio**. GUITAR on the decks' row (on a phone in "more" --
+the phone layouts have no section for it), "Guitar follower..." in a
+player window's right-click, `guitar_NAME` for a controller. Tested in
+`chord_test` (`the_guitar_scratches_disco_sixteenths_over_the_chords`,
+`the_guitar_picks_an_arpeggio`, `the_guitar_rings_and_a_muted_stroke_does_not`,
+`the_guitar_follower_plays_a_files_chords`) and in the decks' chord
+test (GUITAR, a style, its strokes the bar's chord);
+`SNURRA_GUITAR_HEARD=folder` writes each style over Am F C G as WAV to be
+heard. **Not yet:** heard by the holder.
+
+A phone's row of buttons shares the turned phone's foot with the
+sections' bar: wishing for every button's room, a third offered button
+put the ten section names on a second line past the phone's height
+(SCREEN first, which a phone's layouts no longer offer; then GUITAR).
+On a finger's layouts the row now wishes for one button and "more".
+
+### The organ follower {#organ-follower}
+
+Status:  settled 2026-12-16
+
+The holder, 2026-12-15: "Then we want Organ Follower too." **Its own
+follower and not an instrument of the chord follower's**, so an organ
+and a pad can play together; hearing and composing are the chord
+follower's (`snurra_chord_composer`, its step words shared as
+`snurra_chord_pack`), the sound its own (`organ_follower.h`): each note
+nine sines at the drawbars' footages, the organ chosen by a list --
+**gospel** (88 8800 000), **jazz** (88 8000 000, percussion sharp),
+**house stab** (the bright upper bars, each note dying to a third while
+held, as the M1's organ stabs do), **full** -- with **percussion** (the
+third harmonic struck and dying in 200 ms), the **click** of the key,
+a **rotor** (still; then 0.8 Hz, chorale, to 6.7 Hz, tremolo, getting
+there over a second: level, place left to right, a little pitch), and
+**drive**. A chord's notes it shares with the one before stay down, not
+struck again. Styles: gospel held, house stabs (off the beats), jazz
+comping. ORGAN on the decks' row ("more" on a phone), "Organ
+follower..." in a player window, `organ_NAME` for a controller. An
+organ follower derived from the chord follower was rejected: the engine
+finds its generators by `dynamic_cast`, and asking for the chord
+follower would have found the organ. Tested in `chord_test`
+(`the_organ_sounds_its_drawbars_and_the_house_organ_dies`,
+`the_organ_follower_plays_a_files_chords`) and the decks' chord test.
+**Not yet:** heard by the holder.
+
 ### Instruments, kits and the panels' groups {#follower-instruments}
 
 Status:  settled 2026-12-15

@@ -81,6 +81,11 @@ struct snurra_chord_step {
 	std::vector<int> notes() const;
 };
 using snurra_chord_bar = std::array<snurra_chord_step, 16>;
+/* A step as the follower keeps it, a word a sixteenth: sounding, the
+ * bottom note, the pitch classes, open, the velocity in eighths, the
+ * length in quarter sixteenths -- the organ's too (organ_follower.h). */
+uint32_t snurra_chord_pack(const snurra_chord_step &step);
+snurra_chord_step snurra_chord_unpack(uint32_t word);
 
 /* How loud a beat's harmony is: the root of its power, from the stem
  * named "other" where there is one. */

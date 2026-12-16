@@ -88,6 +88,8 @@
 #include "snurra/drum_panel.h"
 #include "snurra/chord_follower.h"
 #include "snurra/chord_panel.h"
+#include "snurra/guitar_panel.h"
+#include "snurra/organ_panel.h"
 #endif
 #include "snurra/beats.h"
 #include "snurra/midi.h"
@@ -1988,7 +1990,8 @@ void embed_test::a_controller_learned_by_holding_moves_the_deck() {
 	QToolButton *learn = nullptr;
 	for (QToolButton *button : dj.findChildren<QToolButton *>())
 		if (button->accessibleName() == QLatin1String("Learn controller bindings")) learn = button;
-	QVERIFY(learn && learn->isVisible());
+	/* On the row, or folded into its "more" where the row is full. */
+	QVERIFY(learn && (learn->isVisible() || learn->property("snurra_folded").toBool()));
 	learn->setChecked(true);
 	QTest::mousePress(level, Qt::LeftButton, Qt::NoModifier, level->rect().center());
 	for (int i = 0; i < 12; ++i) {
@@ -12121,6 +12124,61 @@ void embed_test::the_chord_follower_plays_a_decks_chords_and_its_panel_sets_it()
 			for (int n : step.notes()) QVERIFY2(n >= 43 && n < 72, qPrintable(QString::number(n)));
 		}
 		QVERIFY(sounding > 0);
+	}
+	/* And the guitar with it: GUITAR opens its panel, "disco scratch"
+	 * sets it, and its ringing strokes are the bar's chord. */
+	{
+		auto forget = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("guitar")); });
+		QToolButton *button = dj.findChild<QToolButton *>(QStringLiteral("snurra-guitar-toggle"));
+		QVERIFY(button);
+		button->click();
+		QWidget *window = dj.findChild<QWidget *>(QStringLiteral("snurra-guitar-window"));
+		QTRY_VERIFY(window && window->isVisible());
+		snurra_guitar_panel *panel = window->findChild<snurra_guitar_panel *>();
+		QVERIFY(panel);
+		QToolButton *style = panel->findChild<QToolButton *>(QStringLiteral("snurra-guitar-style"));
+		QVERIFY(style && style->menu() && !style->menu()->actions().isEmpty());
+		style->menu()->actions().first()->trigger();
+		panel->findChild<QToolButton *>(QStringLiteral("snurra-guitar-on"))->click();
+		snurra_guitar_follower *guitar = dj.guitar_follower();
+		QVERIFY(guitar && guitar->on());
+		QCOMPARE(guitar->params().density, 1.0f);
+		QTRY_VERIFY_WITH_TIMEOUT(guitar->bar_now() >= chords->bar_now() && guitar->bar_now() >= 2, 8000);
+		const int64_t bar = guitar->bar_now() + 1;
+		snurra_guitar_bar got;
+		QTRY_VERIFY_WITH_TIMEOUT(guitar->strokes_of(bar, got), 4000);
+		const int c = int(bar % 4);
+		const uint16_t triad = uint16_t(1u << (roots[c] % 12) | 1u << ((roots[c] + (minor[c] ? 3 : 4)) % 12) | 1u << ((roots[c] + 7) % 12));
+		int strokes = 0;
+		for (const snurra_guitar_step &step : got) {
+			if (!step.on) continue;
+			++strokes;
+			QCOMPARE(uint16_t(step.mask & triad), triad);
+		}
+		QCOMPARE(strokes, 16);
+		guitar->set_on(false);
+	}
+	/* And ORGAN: its panel, a style choosing the house organ. */
+	{
+		auto forget = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("organ")); });
+		QToolButton *button = dj.findChild<QToolButton *>(QStringLiteral("snurra-organ-toggle"));
+		QVERIFY(button);
+		button->click();
+		QWidget *window = dj.findChild<QWidget *>(QStringLiteral("snurra-organ-window"));
+		QTRY_VERIFY(window && window->isVisible());
+		snurra_organ_panel *panel = window->findChild<snurra_organ_panel *>();
+		QVERIFY(panel);
+		QAction *house = nullptr;
+		for (QAction *one : panel->findChild<QToolButton *>(QStringLiteral("snurra-organ-style"))->menu()->actions())
+			if (one->text() == QLatin1String("house stabs")) house = one;
+		QVERIFY(house);
+		house->trigger();
+		panel->findChild<QToolButton *>(QStringLiteral("snurra-organ-on"))->click();
+		snurra_organ_follower *organ = dj.organ_follower();
+		QVERIFY(organ && organ->on());
+		QCOMPARE(organ->params().organ, int(SNURRA_ORGAN_HOUSE));
+		QCOMPARE(organ->params().chords.push, -1.0f);
+		organ->set_on(false);
 	}
 	auto captured = [&captures] {
 		QFile file(QDir(captures.path()).filePath(QStringLiteral("%1.capture").arg(QCoreApplication::applicationPid())));

@@ -55,6 +55,10 @@
 #include "snurra/drum_follower.h"
 #include "snurra/drum_panel.h"
 #include "snurra/chord_follower.h"
+#include "snurra/guitar_follower.h"
+#include "snurra/guitar_panel.h"
+#include "snurra/organ_follower.h"
+#include "snurra/organ_panel.h"
 #include "snurra/chord_panel.h"
 #endif
 #include "snurra/beats.h"
@@ -545,13 +549,23 @@ public:
 	QToolButton *more = nullptr;
 	/* Never folded while it says so: a recording going. */
 	std::function<bool(QToolButton *)> keep;
+	/* On a finger's layouts it shares a row with the sections' bar, and
+	 * wishing for every button's room took the sections': a turned
+	 * phone's ten section names need 436 of its 852 pixels on one line,
+	 * which at the row's 3:2 for sections and crossfader leaves the
+	 * buttons some 115 -- two of them; a third (SCREEN, then GUITAR) put
+	 * the names on a second line, past the phone's height. There it
+	 * wishes for one and "more"; what else fits is still shown. */
+	bool modest = false;
 
 	QSize sizeHint() const override {
-		int wide = 0, high = 0;
+		int wide = 0, high = 0, counted = 0;
 		for (QToolButton *one : buttons()) {
+			if (modest && counted++ >= 1) continue;
 			wide += one->sizeHint().width() + row->spacing();
 			high = std::max(high, one->sizeHint().height());
 		}
+		if (modest) wide += more->sizeHint().width();
 		return { wide, std::max(high, more->sizeHint().height()) };
 	}
 	QSize minimumSizeHint() const override { return more->sizeHint(); }
@@ -799,10 +813,12 @@ public:
 			window->setVisible(on);
 		}
 	};
-	follower_ui bass_ui, drum_ui, chord_ui;
+	follower_ui bass_ui, drum_ui, chord_ui, guitar_ui, organ_ui;
 	snurra_bass_follower *bass = nullptr;
 	snurra_drum_follower *drums = nullptr;
 	snurra_chord_follower *chords = nullptr;
+	snurra_guitar_follower *guitar = nullptr;
+	snurra_organ_follower *organ = nullptr;
 	QTimer *follow_timer = nullptr;
 	void tell_followers();
 	void make_follower_ui(follower_ui &ui, const QString &word, const QString &title, const QString &button, const QString &tip,
@@ -879,7 +895,7 @@ public:
 	void name_master() {
 #ifdef CONFIG_SNURRA_FOLLOWERS
 		/* And the followers', wherever their windows are. */
-		for (follower_ui *ui : { &bass_ui, &drum_ui, &chord_ui })
+		for (follower_ui *ui : { &bass_ui, &drum_ui, &chord_ui, &guitar_ui, &organ_ui })
 			if (ui->panel)
 				for (const QPair<QString, QWidget *> &one : ui->panel->controls()) control_widget(one.second, one.first);
 #endif
@@ -984,6 +1000,8 @@ public:
 		found.removeAll(QStringLiteral("bass"));
 		found.removeAll(QStringLiteral("drummer"));
 		found.removeAll(QStringLiteral("chords"));
+		found.removeAll(QStringLiteral("guitar"));
+		found.removeAll(QStringLiteral("organ"));
 #endif
 		return found;
 	}
@@ -1090,6 +1108,10 @@ public:
 		slot_widgets.value(QStringLiteral("crossfader"))->setMaximumHeight(touch ? snurra_tile::TOUCH : QWIDGETSIZE_MAX);
 		crossfader->setMinimumHeight(touch ? 1 : 0);
 		snurra_take_fingers(crossfader, touch);
+		if (button_place) {
+			button_place->modest = touch;
+			button_place->updateGeometry();
+		}
 		for (const char *name : { "snurra-player-view", "snurra-master-toggle", "snurra-render" })
 			if (QToolButton *one = q->findChild<QToolButton *>(QLatin1String(name))) button_row::offer(one, !touch);
 		if (browser) browser->set_touch(touch);
@@ -3067,6 +3089,12 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 		d->make_follower_ui(d->chord_ui, QStringLiteral("chord"), tr("Chord follower"), tr("CHORDS"),
 		                    tr("A pad playing the chords of the deck heard most, in its tempo, held or in stabs"),
 		                    new snurra_chord_panel([this] { return chord_follower(); }, this));
+		d->make_follower_ui(d->guitar_ui, QStringLiteral("guitar"), tr("Guitar follower"), tr("GUITAR"),
+		                    tr("A guitar playing the chords of the deck heard most, in its tempo: disco's scratch, chops, stabs or arpeggios"),
+		                    new snurra_guitar_panel([this] { return guitar_follower(); }, this));
+		d->make_follower_ui(d->organ_ui, QStringLiteral("organ"), tr("Organ follower"), tr("ORGAN"),
+		                    tr("An organ playing the chords of the deck heard most, in its tempo: held, or house's stabs"),
+		                    new snurra_organ_panel([this] { return organ_follower(); }, this));
 #endif
 		/* The master's beat kept on the leading deck's, while it has any
 		 * effect: a few times a second is near enough for its phase,
@@ -3360,7 +3388,8 @@ bool snurra_dj::set_layout(const QString &which, QString *error) {
 		}
 #ifdef CONFIG_SNURRA_FOLLOWERS
 		for (auto [ui, slot] : { std::pair{ &d->bass_ui, QStringLiteral("bass") }, std::pair{ &d->drum_ui, QStringLiteral("drummer") },
-		                         std::pair{ &d->chord_ui, QStringLiteral("chords") } }) {
+		                         std::pair{ &d->chord_ui, QStringLiteral("chords") }, std::pair{ &d->guitar_ui, QStringLiteral("guitar") },
+		                         std::pair{ &d->organ_ui, QStringLiteral("organ") } }) {
 			ui->placed = placed.contains(slot);
 			button_row::offer(ui->button, !ui->placed);
 			if (ui->placed) {
@@ -3427,12 +3456,17 @@ void snurra_dj::choose_layout(const QString &which) {
 	else settings.setValue(QStringLiteral("decks/layout"), which);
 }
 
+#ifdef CONFIG_SNURRA_LYRICS
+snurra_screen *snurra_dj::dance_screen() const { return d->dance_screen; }
+#endif
+
 snurra_dj::~snurra_dj() {
 #ifdef CONFIG_SNURRA_FOLLOWERS
 	/* The followers stay with the shared engine; with these decks gone
 	 * they have nothing to follow. */
 	for (snurra_follower *one : { static_cast<snurra_follower *>(d->bass), static_cast<snurra_follower *>(d->drums),
-	                              static_cast<snurra_follower *>(d->chords) })
+	                              static_cast<snurra_follower *>(d->chords), static_cast<snurra_follower *>(d->guitar),
+	                              static_cast<snurra_follower *>(d->organ) })
 		if (one) {
 			one->set_on(false);
 			one->follow(snurra_follower::lead_t());
@@ -3456,10 +3490,6 @@ snurra_dj::~snurra_dj() {
 	 * says so (on_window) -- a read of the freed `d`, which crashed one
 	 * run of the suite (2026-12-08). */
 	if (d->waves) {
-#ifdef CONFIG_SNURRA_LYRICS
-snurra_screen *snurra_dj::dance_screen() const { return d->dance_screen; }
-#endif
-
 		d->waves->fill = nullptr;
 		d->waves->on_window = nullptr;
 		d->waves->on_hold = nullptr;
@@ -3775,7 +3805,7 @@ void snurra_sample_deck(snurra_tile *tile, snurra_fx::hit_t hit, int beats) {
  * the phase meters (mark_matches); told where it is twenty times a
  * second, so a tempo moved is followed within a beat's fraction. */
 void snurra_dj_private::tell_followers() {
-	if (!bass && !drums && !chords) return;
+	if (!bass && !drums && !chords && !guitar && !organ) return;
 	QList<snurra_tile *> tiles;
 	for (dj_deck *deck : decks)
 		if (deck->tile) tiles << deck->tile;
@@ -3783,6 +3813,8 @@ void snurra_dj_private::tell_followers() {
 	if (bass) bass->follow(lead);
 	if (drums) drums->follow(lead);
 	if (chords) chords->follow(lead);
+	if (guitar) guitar->follow(lead);
+	if (organ) organ->follow(lead);
 }
 
 /* A follower's panel in a window of its own, opened by a button on the
@@ -3973,6 +4005,14 @@ void snurra_dj_private::apply(const QString &control, snurra_control_kind kind, 
 	}
 	if (control.startsWith(QLatin1String("chord_")) && chord_ui.panel) {
 		chord_ui.panel->take(control, at, step, relative, off);
+		return;
+	}
+	if (control.startsWith(QLatin1String("guitar_")) && guitar_ui.panel) {
+		guitar_ui.panel->take(control, at, step, relative, off);
+		return;
+	}
+	if (control.startsWith(QLatin1String("organ_")) && organ_ui.panel) {
+		organ_ui.panel->take(control, at, step, relative, off);
 		return;
 	}
 #endif
@@ -4677,6 +4717,28 @@ snurra_chord_follower *snurra_dj::chord_follower() {
 	d->chord_ui.follower = d->chords;
 	start_following();
 	return d->chords;
+}
+
+snurra_guitar_follower *snurra_dj::guitar_follower() {
+	if (d->guitar) return d->guitar;
+	if (!d->engine) d->engine = snurra_shared_engine();
+	d->guitar = d->engine->generator<snurra_guitar_follower>();
+	if (!d->guitar) d->guitar = static_cast<snurra_guitar_follower *>(d->engine->add_generator(std::make_unique<snurra_guitar_follower>()));
+	if (!d->guitar) return nullptr;
+	d->guitar_ui.follower = d->guitar;
+	start_following();
+	return d->guitar;
+}
+
+snurra_organ_follower *snurra_dj::organ_follower() {
+	if (d->organ) return d->organ;
+	if (!d->engine) d->engine = snurra_shared_engine();
+	d->organ = d->engine->generator<snurra_organ_follower>();
+	if (!d->organ) d->organ = static_cast<snurra_organ_follower *>(d->engine->add_generator(std::make_unique<snurra_organ_follower>()));
+	if (!d->organ) return nullptr;
+	d->organ_ui.follower = d->organ;
+	start_following();
+	return d->organ;
 }
 
 /* Told twenty times a second, once any is asked for. */

@@ -7,6 +7,10 @@
 #include "snurra/drum_panel.h"
 #include "snurra/chord_follower.h"
 #include "snurra/chord_panel.h"
+#include "snurra/guitar_follower.h"
+#include "snurra/guitar_panel.h"
+#include "snurra/organ_follower.h"
+#include "snurra/organ_panel.h"
 #endif
 #include "snurra/controls.h"
 #include "snurra/wave_style.h"
@@ -1118,6 +1122,22 @@ snurra_chord_follower *snurra_node::chord_follower() {
 	return m_chords;
 }
 
+snurra_guitar_follower *snurra_node::guitar_follower() {
+	if (m_guitar) return m_guitar;
+	m_guitar = static_cast<snurra_guitar_follower *>(m_engine->add_generator(std::make_unique<snurra_guitar_follower>()));
+	if (!m_guitar) return nullptr;
+	start_following();
+	return m_guitar;
+}
+
+snurra_organ_follower *snurra_node::organ_follower() {
+	if (m_organ) return m_organ;
+	m_organ = static_cast<snurra_organ_follower *>(m_engine->add_generator(std::make_unique<snurra_organ_follower>()));
+	if (!m_organ) return nullptr;
+	start_following();
+	return m_organ;
+}
+
 /* The followers told where the lane heard most is, twenty times a
  * second, once any is asked for. */
 void snurra_node::start_following() {
@@ -1126,6 +1146,8 @@ void snurra_node::start_following() {
 		if (m_bass) m_bass->follow(lead);
 		if (m_drums) m_drums->follow(lead);
 		if (m_chords) m_chords->follow(lead);
+		if (m_guitar) m_guitar->follow(lead);
+		if (m_organ) m_organ->follow(lead);
 	};
 	if (!m_followers_timer) {
 		m_followers_timer = new QTimer(this);
@@ -2487,6 +2509,34 @@ void snurra_node::contextMenuEvent(QContextMenuEvent *event) {
 		}
 		m_chord_window->show();
 		m_chord_window->raise();
+	});
+	/* And a guitar with them. */
+	QAction *guitar = menu.addAction(tr("Guitar follower..."));
+	guitar->setObjectName(QStringLiteral("snurra-guitar"));
+	guitar->setToolTip(tr("A guitar playing the chords of the track heard most, in its tempo: disco's scratch, chops, stabs or arpeggios"));
+	connect(guitar, &QAction::triggered, this, [this] {
+		if (!m_guitar_window) {
+			m_guitar_window = new QDialog(this, Qt::Tool);
+			m_guitar_window->setObjectName(QStringLiteral("snurra-guitar-window"));
+			m_guitar_window->setWindowTitle(tr("Guitar follower"));
+			(new QVBoxLayout(m_guitar_window))->addWidget(new snurra_guitar_panel([this] { return guitar_follower(); }, m_guitar_window));
+		}
+		m_guitar_window->show();
+		m_guitar_window->raise();
+	});
+	/* And an organ. */
+	QAction *organ = menu.addAction(tr("Organ follower..."));
+	organ->setObjectName(QStringLiteral("snurra-organ"));
+	organ->setToolTip(tr("An organ playing the chords of the track heard most, in its tempo: held, or house's stabs"));
+	connect(organ, &QAction::triggered, this, [this] {
+		if (!m_organ_window) {
+			m_organ_window = new QDialog(this, Qt::Tool);
+			m_organ_window->setObjectName(QStringLiteral("snurra-organ-window"));
+			m_organ_window->setWindowTitle(tr("Organ follower"));
+			(new QVBoxLayout(m_organ_window))->addWidget(new snurra_organ_panel([this] { return organ_follower(); }, m_organ_window));
+		}
+		m_organ_window->show();
+		m_organ_window->raise();
 	});
 #endif
 	/* Who made it (the holder, 2026-11-23: in the right-click menu, as

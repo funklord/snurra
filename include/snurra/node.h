@@ -130,6 +130,11 @@ public:
 	/* And the chord follower (chord_follower.h): the right-click's
 	 * "Chord follower...". */
 	class snurra_chord_follower *chord_follower();
+	/* And the guitar follower (guitar_follower.h): the right-click's
+	 * "Guitar follower...". */
+	class snurra_guitar_follower *guitar_follower();
+	/* And the organ follower (organ_follower.h): "Organ follower...". */
+	class snurra_organ_follower *organ_follower();
 #endif
 
 	/* Files dropped from a file manager: a tile each, to the right a
@@ -379,6 +384,10 @@ private:
 	class QDialog *m_drum_window = nullptr;
 	class snurra_chord_follower *m_chords = nullptr;
 	class QDialog *m_chord_window = nullptr;
+	class snurra_guitar_follower *m_guitar = nullptr;
+	class QDialog *m_guitar_window = nullptr;
+	class snurra_organ_follower *m_organ = nullptr;
+	class QDialog *m_organ_window = nullptr;
 	class QTimer *m_followers_timer = nullptr;
 	void start_following();
 #endif

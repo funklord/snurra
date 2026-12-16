@@ -262,10 +262,9 @@ void snurra_chord_voice::render_add(float *out, int frames, int rate, const snur
 
 /* ---- the live follower --------------------------------------------------- */
 
-namespace {
 /* A sixteenth in a word: sounding, the bottom note, the pitch classes,
  * open, the velocity in eighths and the length in quarter sixteenths. */
-uint32_t pack(const snurra_chord_step &step) {
+uint32_t snurra_chord_pack(const snurra_chord_step &step) {
 	if (!step.on) return 0;
 	const uint32_t bottom = uint32_t(std::clamp(step.bottom, 0, 127));
 	const uint32_t velocity = uint32_t(std::lround(std::clamp(step.velocity, 0.0f, 1.0f) * 7));
@@ -273,7 +272,7 @@ uint32_t pack(const snurra_chord_step &step) {
 	return 1u | bottom << 1 | uint32_t(step.mask & 0xfff) << 8 | (step.open ? 1u : 0u) << 20 | velocity << 22 | steps << 25;
 }
 
-snurra_chord_step unpack(uint32_t word) {
+snurra_chord_step snurra_chord_unpack(uint32_t word) {
 	snurra_chord_step step;
 	step.on = word & 1u;
 	step.bottom = int(word >> 1 & 127u);
@@ -282,7 +281,6 @@ snurra_chord_step unpack(uint32_t word) {
 	step.velocity = float(word >> 22 & 7u) / 7.0f;
 	step.steps = float(word >> 25 & 127u) / 4.0f;
 	return step;
-}
 }
 
 snurra_chord_follower::snurra_chord_follower() : snurra_follower("other", true) {
@@ -325,7 +323,7 @@ void snurra_chord_follower::take_asked() {
 bool snurra_chord_follower::chords_of(int64_t bar, snurra_chord_bar &chords) const {
 	std::array<uint32_t, 16> words;
 	if (!words_of(bar, words)) return false;
-	for (int s = 0; s < 16; ++s) chords[size_t(s)] = unpack(words[size_t(s)]);
+	for (int s = 0; s < 16; ++s) chords[size_t(s)] = snurra_chord_unpack(words[size_t(s)]);
 	return true;
 }
 
@@ -363,12 +361,12 @@ std::array<uint32_t, 16> snurra_chord_follower::compose(int64_t bar, const lead_
 	for (int b = 0; b < 4; ++b) harmony[size_t(b)] = m_loudest > 1e-4f ? levels[size_t(b)] / m_loudest * up : 0.0f;
 	const snurra_chord_bar chords = m_composer.compose(beats, harmony, lead.grid.key, m_asked, bar);
 	std::array<uint32_t, 16> words{};
-	for (int s = 0; s < 16; ++s) words[size_t(s)] = pack(chords[size_t(s)]);
+	for (int s = 0; s < 16; ++s) words[size_t(s)] = snurra_chord_pack(chords[size_t(s)]);
 	return words;
 }
 
 void snurra_chord_follower::begin_step(int64_t step, uint32_t word, int, int transpose) {
-	const snurra_chord_step got = unpack(word);
+	const snurra_chord_step got = snurra_chord_unpack(word);
 	if (!got.on) return;
 	std::vector<int> notes = got.notes();
 	int moved[6];

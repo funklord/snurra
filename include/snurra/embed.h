@@ -288,6 +288,13 @@ public:
 	/* The chord follower (chord_follower.h), the same way: a pad playing
 	 * the chords of the deck heard most, held or in stabs. */
 	class snurra_chord_follower *chord_follower();
+	/* The guitar follower (guitar_follower.h), the same way: a guitar
+	 * playing the chords of the deck heard most -- disco's scratch,
+	 * chops, stabs or arpeggios. */
+	class snurra_guitar_follower *guitar_follower();
+	/* The organ follower (organ_follower.h), the same way: an organ
+	 * playing the chords of the deck heard most, held or in stabs. */
+	class snurra_organ_follower *organ_follower();
 #endif
 #ifdef CONFIG_SNURRA_LYRICS
 	/* The screen for the dancefloor (screen.h, project.md sec 3h): the
