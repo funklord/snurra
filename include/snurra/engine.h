@@ -160,6 +160,9 @@ public:
 	 * the first asking; none until then. The engine going ends it. The
 	 * engine's thread alone. */
 	snurra_recording &recording();
+	/* All that goes out, for one thread that listens to it (tap.h): made
+	 * at the first asking, and off until turned on. */
+	class snurra_tap &tap();
 	const snurra_recording *recording_made() const { return m_recording.get(); }
 
 	int rate() const;
@@ -212,6 +215,8 @@ private:
 	void master(float *out, int frames);
 	std::unique_ptr<snurra_recording> m_recording;
 	std::atomic<snurra_recording *> m_recorder{ nullptr };   /* the same, the callback's */
+	std::unique_ptr<class snurra_tap> m_tap;
+	std::atomic<class snurra_tap *> m_tapped{ nullptr };
 	std::unique_ptr<snurra_output> m_output;
 	bool m_running = false;
 	QList<snurra_deck *> m_unplaced;   /* no slot was free: silent, but a deck */

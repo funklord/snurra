@@ -40,7 +40,14 @@ the chords, how busy it is, whether it sits on the beat or between, how
 much of a pattern it keeps, whether it plays over the track or answers
 where it is quiet. Each has its instruments or styles to start from: an
 808 or a slap bass, a boom bap kit, disco's muted guitar scratch, house's
-organ stabs.
+organ stabs. Their levels pull out on long faders beside the mixer's, and
+"dynamics" makes one as loud as the music is: quiet in a break, back with
+the drop.
+
+A track that comes onto a deck has its cues found and named -- first beat,
+drop, breakdown, hook, outro -- until you change one, and then they are
+yours. RATE gives what goes out a number as you play, by the same measure
+the browser gives each tune.
 
 With [Demucs](https://github.com/adefossez/demucs) installed, a track is
 separated into drums, bass, vocals and the rest, each on or off on a

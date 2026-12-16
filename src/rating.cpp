@@ -1,0 +1,237 @@
+#include "snurra/rating.h"
+
+#include <QElapsedTimer>
+#include <QLoggingCategory>
+#include <QPainter>
+#include <QPainterPath>
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+
+#include "snurra/controls.h"
+#include "snurra/source.h"
+#include "snurra/tap.h"
+
+Q_LOGGING_CATEGORY(rating_log, "snurra.rating", QtInfoMsg)
+
+namespace {
+/* The window, as a source for snurra_find_beats. */
+class window_source : public snurra_source {
+public:
+	explicit window_source(const std::vector<float> &mono) : m_mono(mono) {}
+	int read(float *out, int frames) override {
+		const int n = int(std::min<int64_t>(frames, int64_t(m_mono.size()) - m_at));
+		for (int i = 0; i < n; ++i) out[2 * i] = out[2 * i + 1] = m_mono[size_t(m_at + i)];
+		m_at += std::max(0, n);
+		return std::max(0, n);
+	}
+	bool at_end() const override { return m_at >= int64_t(m_mono.size()); }
+	void seek(int64_t frame) override { m_at = std::clamp<int64_t>(frame, 0, int64_t(m_mono.size())); }
+	int64_t position() const override { return m_at; }
+	int64_t length() const override { return int64_t(m_mono.size()); }
+
+private:
+	const std::vector<float> &m_mono;
+	int64_t m_at = 0;
+};
+
+constexpr float SILENT = 1e-4f;   /* -80 dB */
+}
+
+snurra_rating::snurra_rating(snurra_tap *tap, int rate, QObject *parent) : QObject(parent), m_tap(tap), m_rate(std::max(8000, rate)) {
+	m_tap->skip();
+	m_tap->set_on(true);
+	m_thread = std::thread([this] { work(); });
+}
+
+snurra_rating::~snurra_rating() {
+	m_stop = true;
+	if (m_thread.joinable()) m_thread.join();
+	m_tap->set_on(false);
+}
+
+std::vector<snurra_rating::rated_t> snurra_rating::rated() const {
+	std::lock_guard<std::mutex> hold(m_lock);
+	return m_rated;
+}
+
+int snurra_rating::now() const {
+	std::lock_guard<std::mutex> hold(m_lock);
+	return m_silent || m_rated.empty() ? -1 : m_rated.back().score;
+}
+
+int snurra_rating::average() const {
+	std::lock_guard<std::mutex> hold(m_lock);
+	double sum = 0;
+	for (const rated_t &one : m_rated) sum += one.score;
+	return m_rated.empty() ? -1 : int(std::lround(sum / double(m_rated.size())));
+}
+
+int snurra_rating::best() const {
+	std::lock_guard<std::mutex> hold(m_lock);
+	int at = -1;
+	for (size_t i = 0; i < m_rated.size(); ++i)
+		if (at < 0 || m_rated[i].score > m_rated[size_t(at)].score) at = int(i);
+	return at;
+}
+
+void snurra_rating::work() {
+	/* Halved at a sound card's rates: what the meter hears, harmony and
+	 * onsets, is all under 12 kHz, and it is half the reading. */
+	const int by = m_rate >= 44100 ? 2 : 1, rate = m_rate / by;
+	std::vector<float> come, window;
+	double heard_s = 0, rated_at = 0, quiet_s = 0;
+	while (!m_stop) {
+		std::this_thread::sleep_for(std::chrono::milliseconds(200));
+		m_tap->take(come);
+		const size_t whole = come.size() / size_t(by);
+		float peak = 0;
+		for (size_t i = 0; i < whole; ++i) {
+			float v = 0;
+			for (int k = 0; k < by; ++k) v += come[i * size_t(by) + size_t(k)] / float(by);
+			window.push_back(v);
+			peak = std::max(peak, std::abs(v));
+		}
+		come.erase(come.begin(), come.begin() + std::ptrdiff_t(whole * size_t(by)));
+		const double seconds = double(whole) / rate;
+		quiet_s = peak > SILENT ? 0 : quiet_s + seconds;
+		/* Nothing for three seconds: the set has stopped, and what was is
+		 * no part of what comes after. Silence is not rated. */
+		if (quiet_s > 3) {
+			window.clear();
+			rated_at = heard_s;
+			if (!m_silent.exchange(true)) emit changed();
+			continue;
+		}
+		heard_s += seconds;
+		const size_t most = size_t(WINDOW_S) * size_t(rate);
+		if (window.size() > most + size_t(rate)) window.erase(window.begin(), window.end() - std::ptrdiff_t(most));
+		if (window.size() < size_t(LEAST_S) * size_t(rate) || heard_s - rated_at < EVERY_S) continue;
+		rated_at = heard_s;
+		QElapsedTimer took;
+		took.start();
+		window_source source(window);
+		const snurra_beat_grid grid = snurra_find_beats(source, rate, [this] { return m_stop.load(std::memory_order_relaxed); });
+		if (m_stop) return;
+		/* Without what comes back it has nothing to go by but its key. */
+		if (grid.repeat < 0) {
+			qCDebug(rating_log, "no number: %.0f s heard are too few to say what comes back", double(window.size()) / rate);
+			continue;
+		}
+		rated_t one;
+		one.at_s = heard_s;
+		const double voice = m_voice.load(std::memory_order_relaxed);
+		one.score = snurra_catchiness(grid, -1, &one.parts, voice);
+		one.sure = voice >= 0;
+		qCDebug(rating_log, "%d of 100 at %.0f s, from %.0f s of sound, worked out in %lld ms", one.score, heard_s, double(window.size()) / rate, (long long)took.elapsed());
+		if (one.score < 0) continue;
+		{
+			std::lock_guard<std::mutex> hold(m_lock);
+			m_rated.push_back(one);
+		}
+		m_silent = false;
+		emit changed();
+	}
+}
+
+/* ---- on screen ---------------------------------------------------------- */
+
+snurra_rating_view::snurra_rating_view(QWidget *parent) : QWidget(parent) {
+	setObjectName(QStringLiteral("snurra-rating"));
+	setAccessibleName(tr("How catchy the set is"));
+}
+
+QSize snurra_rating_view::sizeHint() const {
+	const int line = fontMetrics().height();
+	return { line * 26, line * 12 };
+}
+
+QSize snurra_rating_view::minimumSizeHint() const {
+	const int line = fontMetrics().height();
+	return { line * 14, line * 8 };
+}
+
+void snurra_rating_view::show_rating(const snurra_rating *rating) {
+	m_listening = rating;
+	m_rated = rating ? rating->rated() : std::vector<snurra_rating::rated_t>();
+	m_now = rating ? rating->now() : -1;
+	m_average = rating ? rating->average() : -1;
+	m_best = rating ? rating->best() : -1;
+	update();
+}
+
+void snurra_rating_view::paintEvent(QPaintEvent *) {
+	QPainter painter(this);
+	painter.setRenderHint(QPainter::Antialiasing);
+	const QPalette &colours = palette();
+	const int line = fontMetrics().height();
+	const QColor ink = colours.color(QPalette::WindowText), accent = colours.color(QPalette::Highlight);
+	QColor faint = ink;
+	faint.setAlphaF(0.55f);
+	auto clock = [](double seconds) {
+		const int s = int(seconds);
+		return QStringLiteral("%1:%2").arg(s / 60).arg(s % 60, 2, 10, QLatin1Char('0'));
+	};
+	/* The number now, large, and the set's beside it. */
+	QFont large = font();
+	snurra_scale_font(large, 3);
+	const QFontMetrics big(large);
+	painter.setFont(large);
+	painter.setPen(ink);
+	const bool sure = !m_rated.empty() && m_rated.back().sure;
+	const QString now = m_now >= 0 ? QString::number(m_now) + (sure ? QString() : QStringLiteral("?")) : QStringLiteral("--");
+	painter.drawText(line / 2, big.ascent(), now);
+	painter.setFont(font());
+	const int beside = line / 2 + big.horizontalAdvance(QStringLiteral("100?")) + line;
+	painter.drawText(beside, line + fontMetrics().ascent() - line / 2,
+	                 m_average >= 0 ? tr("The set: %1").arg(m_average) : m_listening ? tr("Listening: the first number after half a minute") : tr("Not listening"));
+	painter.setPen(faint);
+	if (m_best >= 0 && m_best < int(m_rated.size()))
+		painter.drawText(beside, 2 * line + fontMetrics().ascent() - line / 2, tr("Best: %1 at %2").arg(m_rated[size_t(m_best)].score).arg(clock(m_rated[size_t(m_best)].at_s)));
+	/* What it is made of, a bar each. */
+	int top = big.height() + line / 3;
+	const snurra_catchy_parts parts = m_rated.empty() ? snurra_catchy_parts() : m_rated.back().parts;
+	const std::pair<QString, float> each[] = { { tr("comes back"), parts.repeat }, { tr("hook"), parts.hook }, { tr("in a key"), parts.tonal }, { tr("voice"), parts.voice } };
+	const int wide = (width() - line) / 4;
+	QFont small = font();
+	snurra_scale_font(small, 0.8);
+	painter.setFont(small);
+	for (int i = 0; i < 4; ++i) {
+		const QRectF bar(line / 2 + i * wide, top + line, wide - line / 2, line / 4.0);
+		painter.setPen(faint);
+		painter.drawText(QRectF(bar.left(), top, bar.width(), line), Qt::AlignLeft | Qt::AlignVCenter, QFontMetrics(small).elidedText(each[i].first, Qt::ElideRight, int(bar.width())));
+		painter.setPen(Qt::NoPen);
+		QColor ground = ink;
+		ground.setAlphaF(0.15f);
+		painter.setBrush(ground);
+		painter.drawRect(bar);
+		painter.setBrush(accent);
+		if (each[i].second >= 0) painter.drawRect(QRectF(bar.left(), bar.top(), bar.width() * std::clamp(each[i].second, 0.0f, 1.0f), bar.height()));
+	}
+	/* The set, 0 to 100 up, its mean across it. */
+	const QRectF chart(line / 2, top + 2 * line, width() - line, height() - top - 2.5 * line);
+	if (chart.height() < line || m_rated.empty()) return;
+	const double from = m_rated.front().at_s, span = std::max(60.0, m_rated.back().at_s - from);
+	auto place = [&](double at, double score) { return QPointF(chart.left() + (at - from) / span * chart.width(), chart.bottom() - score / 100 * chart.height()); };
+	QColor rule = ink;
+	rule.setAlphaF(0.2f);
+	painter.setPen(QPen(rule, 1));
+	painter.drawLine(chart.bottomLeft(), chart.bottomRight());
+	if (m_average >= 0) {
+		painter.setPen(QPen(rule, 1, Qt::DashLine));
+		painter.drawLine(place(from, m_average), QPointF(chart.right(), place(from, m_average).y()));
+	}
+	QPainterPath path(place(from, m_rated.front().score));
+	for (size_t i = 1; i < m_rated.size(); ++i) {
+		/* Broken where the sound stopped between two. */
+		if (m_rated[i].at_s - m_rated[i - 1].at_s > 3 * snurra_rating::EVERY_S) path.moveTo(place(m_rated[i].at_s, m_rated[i].score));
+		else path.lineTo(place(m_rated[i].at_s, m_rated[i].score));
+	}
+	painter.setBrush(Qt::NoBrush);
+	painter.setPen(QPen(accent, 2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+	painter.drawPath(path);
+	painter.setPen(Qt::NoPen);
+	painter.setBrush(accent);
+	painter.drawEllipse(place(m_rated.back().at_s, m_rated.back().score), 3.5, 3.5);
+}

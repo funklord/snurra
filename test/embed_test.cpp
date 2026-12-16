@@ -41,6 +41,7 @@
 #include <QToolButton>
 
 #include <cmath>
+#include <random>
 #include <QLocalSocket>
 #include <QScopeGuard>
 #include <QDir>
@@ -98,6 +99,8 @@
 #include "snurra/tile_state.h"
 #include "snurra/timeline.h"
 #include "snurra/render.h"
+#include "snurra/rating.h"
+#include "snurra/tap.h"
 #include "snurra/record_button.h"
 #include "snurra/recording.h"
 #include "snurra/marks.h"
@@ -224,6 +227,7 @@ private slots:
 	void the_bass_followers_panel_and_controller_set_it();
 	void the_rack_holds_as_many_followers_as_are_added();
 	void the_rack_is_a_row_or_a_stack_and_folds();
+	void the_set_is_rated_as_it_plays();
 	void a_decks_cues_are_found_and_named_until_a_hand_takes_them();
 	void a_letter_typed_over_ten_thousand_tunes_is_quick();
 	void the_browser_sees_what_comes_and_goes();
@@ -11393,6 +11397,81 @@ void embed_test::a_decks_cues_are_found_and_named_until_a_hand_takes_them() {
 		QTest::qWait(500);
 		QVERIFY(said(tile).isEmpty());
 	}
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
+}
+
+/*
+ * The catchiness meter over what goes out (rating.h), fed faster than it
+ * plays: four chords coming round are rated over notes that never do, the
+ * voice said makes the number sure, silence has none, and what comes
+ * after it is rated by itself. On the decks, its button starts it on the
+ * engine's own output, its window closed leaves it going, and pressed
+ * again it ends.
+ */
+void embed_test::the_set_is_rated_as_it_plays() {
+#ifdef CONFIG_SNURRA_DJ
+	snurra_tap tap;
+	snurra_rating rating(&tap, 48000);
+	QSignalSpy changed(&rating, &snurra_rating::changed);
+	int64_t at = 0;
+	std::mt19937 random(5);
+	std::array<int, 3> chord{ 57, 60, 64 };
+	auto feed = [&](int seconds, int kind) {   /* 0 silence, 1 a loop, 2 never the same */
+		std::vector<float> block(2 * 48000);
+		for (int s = 0; s < seconds; ++s) {
+			for (int i = 0; i < 48000; ++i, ++at) {
+				const int64_t beat = at / 24000;
+				if (at % 24000 == 0) {
+					static const std::array<int, 3> loop[4] = { { 57, 60, 64 }, { 53, 57, 60 }, { 48, 52, 55 }, { 55, 59, 62 } };
+					if (kind == 1) chord = loop[beat / 4 % 4];
+					else
+						for (int &note : chord) note = 48 + int(random() % 24);
+				}
+				double v = 0;
+				for (int note : chord) v += 0.1 * std::sin(2 * M_PI * 440 * std::pow(2.0, (note - 69) / 12.0) * double(at) / 48000);
+				const double in_beat = double(at % 24000) / 48000;
+				v += 0.4 * std::sin(2 * M_PI * 55 * in_beat) * std::exp(-in_beat * 12);
+				block[size_t(2 * i)] = block[size_t(2 * i + 1)] = kind ? float(v) : 0.0f;
+			}
+			tap.put(block.data(), 48000);
+			if (s % 4 == 3) QTest::qWait(260);   /* the ring holds eight */
+		}
+		QTest::qWait(300);
+	};
+	feed(20, 1);
+	QCOMPARE(rating.now(), -1);   /* too little to say */
+	feed(80, 1);
+	QTRY_VERIFY_WITH_TIMEOUT(rating.now() >= 0, 10000);
+	QTest::qWait(1500);
+	const int loop = rating.now();
+	QVERIFY(!rating.rated().back().sure && rating.rated().back().parts.repeat > 0.9f);
+	rating.set_voice(0.9);
+	feed(8, 1);
+	QTRY_VERIFY_WITH_TIMEOUT(rating.rated().back().sure, 10000);
+	rating.set_voice(-1);
+	feed(8, 0);
+	QTRY_COMPARE_WITH_TIMEOUT(rating.now(), -1, 5000);
+	const size_t before = rating.rated().size();
+	feed(80, 2);
+	QTRY_VERIFY_WITH_TIMEOUT(rating.rated().size() > before && rating.now() >= 0, 10000);
+	QTest::qWait(1500);
+	QVERIFY2(rating.now() < loop - 20, qPrintable(QStringLiteral("a loop %1, never the same %2").arg(loop).arg(rating.now())));
+	QVERIFY(rating.best() >= 0 && rating.rated()[size_t(rating.best())].score >= loop && rating.average() < loop + 1);
+	QVERIFY(changed.count() >= 4);
+
+	snurra_dj dj;
+	dj.show();
+	QToolButton *button = dj.findChild<QToolButton *>(QStringLiteral("snurra-rating-toggle"));
+	QDialog *window = dj.findChild<QDialog *>(QStringLiteral("snurra-rating-window"));
+	QVERIFY(button && window && !window->isVisible());
+	button->click();
+	QTRY_VERIFY(window->isVisible());
+	window->close();
+	QVERIFY(button->isChecked());
+	button->click();
+	QVERIFY(!window->isVisible() && !button->isChecked());
 #else
 	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
 #endif

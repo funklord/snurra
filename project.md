@@ -4590,6 +4590,33 @@ hook at the first chorus, kept and given back) and
 **Not asked any more:** which tracks the holder finds catchy, to set
 the weights by; they wanted it objective.
 
+### The set rated as it plays {#live-rating}
+
+Status:  settled 2026-12-16
+
+The holder, 2026-12-16: "operate the catchiness rater in realtime over
+the entire output constantly rating the performance of the DJ." RATE on
+the decks' row (`rating.h`): the last 90 s of what the engine sends out,
+after its faders, effects, followers and limiter, read as a track is and
+given the same number, every 4 s from half a minute on. The button says
+it; its window has the set's mean, its best moment, the parts and the set
+as a line, and closed, the rating goes on.
+
+- **The voice cannot be heard in a mix**, and weighs most: the deck heard
+  most says its own where it is known; else the number has its "?", as
+  in the browser.
+- **Three seconds of silence end a stretch**: no number, and what comes
+  after is rated without what was before.
+- **What it costs**: 0.32 s of one core each 4 s at 90 s, on a thread of
+  its own, the sound halved to 24 kHz first; the callback copies a block
+  into a ring (`tap.h`) and waits for nobody. Off until pressed.
+- It says how much of the last minute and a half comes back and how well
+  it keeps to a key: a loop left running scores 100. It is the meter's
+  idea of catchy, not whether the floor is dancing.
+
+Tested in `the_set_is_rated_as_it_plays`: a loop 100, notes never the
+same 17, silence nothing.
+
 ## 4. State
 
 **A player to the system too, 2026-12-11** (a walk of the aims: a phone's

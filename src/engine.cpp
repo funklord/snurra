@@ -11,6 +11,7 @@
 #include "snurra/clock.h"
 #include "snurra/output.h"
 #include "snurra/recording.h"
+#include "snurra/tap.h"
 
 snurra_engine::snurra_engine(QObject *parent) : snurra_engine(QString::fromLocal8Bit(qgetenv("SNURRA_OUTPUT")), parent) {}
 
@@ -160,6 +161,14 @@ snurra_recording &snurra_engine::recording() {
 	return *m_recording;
 }
 
+snurra_tap &snurra_engine::tap() {
+	if (!m_tap) {
+		m_tap = std::make_unique<snurra_tap>();
+		m_tapped.store(m_tap.get(), std::memory_order_release);
+	}
+	return *m_tap;
+}
+
 snurra_fx_settings snurra_engine::master_effect() const {
 #ifdef CONFIG_SNURRA_FX
 	const snurra_fx *chosen = m_master_fx[0].load(std::memory_order_acquire);
@@ -198,6 +207,7 @@ void snurra_engine::render(float *out, int frames, int64_t present_us) {
 #endif
 	master(out, frames);
 	if (snurra_recording *recorder = m_recorder.load(std::memory_order_acquire)) recorder->put(out, frames);
+	if (snurra_tap *tap = m_tapped.load(std::memory_order_acquire)) tap->put(out, frames);
 	m_cycles.fetch_add(1, std::memory_order_release);
 }
 

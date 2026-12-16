@@ -77,6 +77,8 @@
 #include "snurra/wave_style.h"
 #include "snurra/deck_head.h"
 #include "snurra/mixer.h"
+#include "snurra/rating.h"
+#include "snurra/tap.h"
 #include "snurra/controls.h"
 #include "snurra/peaks.h"
 #include "snurra/wire.h"
@@ -836,6 +838,16 @@ public:
 	QToolButton *screen_button = nullptr;
 #endif
 	bool pad_placed = false;
+	/* The set rated as it is played (rating.h): its button says the number,
+	 * its window the rest; the window closed, it goes on. */
+	std::unique_ptr<snurra_rating> rating;
+	snurra_rating_view *rating_view = nullptr;
+	QDialog *rating_window = nullptr;
+	QToolButton *rating_button = nullptr;
+	void rate(bool on);
+	void rate_voice_of(snurra_tile *leader);
+	QString voice_of;
+	void show_rating();
 	/* Into its window, or away; where a layout has it, it is there. */
 	void name_targets() {
 		if (!pad) return;
@@ -3031,6 +3043,23 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 		snurra_show_on(d->pad_button);
 		snurra_dj_private::may_narrow(d->pad_button);
 		d->buttons->addWidget(d->pad_button);
+		d->rating_window = new QDialog(this, Qt::Tool);
+		d->rating_window->setObjectName(QStringLiteral("snurra-rating-window"));
+		d->rating_window->setWindowTitle(tr("How catchy the set is"));
+		d->rating_view = new snurra_rating_view(d->rating_window);
+		QVBoxLayout *rating_inside = new QVBoxLayout(d->rating_window);
+		rating_inside->setContentsMargins(4, 4, 4, 4);
+		rating_inside->addWidget(d->rating_view);
+		d->rating_button = new QToolButton(this);
+		d->rating_button->setObjectName(QStringLiteral("snurra-rating-toggle"));
+		d->rating_button->setText(tr("RATE"));
+		d->rating_button->setAccessibleName(tr("Rate the set as it plays"));
+		d->rating_button->setToolTip(tr("How catchy all that goes out is, 0 to 100, over the last minute and a half, again every few seconds; its window has the whole set, and closed it goes on"));
+		d->rating_button->setCheckable(true);
+		snurra_show_on(d->rating_button);
+		snurra_dj_private::may_narrow(d->rating_button);
+		d->buttons->addWidget(d->rating_button);
+		connect(d->rating_button, &QToolButton::toggled, this, [this](bool on) { d->rate(on); });
 #ifdef CONFIG_SNURRA_LYRICS
 		/* The screen for the dancefloor, a window of its own to put on a
 		 * projector; its button shows and hides it. */
@@ -3454,6 +3483,7 @@ snurra_screen *snurra_dj::dance_screen() const { return d->dance_screen; }
 #endif
 
 snurra_dj::~snurra_dj() {
+	d->rating.reset();   /* its thread, listening to the engine */
 #ifdef CONFIG_SNURRA_FOLLOWERS
 	/* First, while the engine and the decks it asks for are here: its
 	 * followers leave the shared engine, which outlives these decks. */
@@ -3790,6 +3820,35 @@ void snurra_sample_deck(snurra_tile *tile, snurra_fx::hit_t hit, int beats) {
 	wait->start();
 }
 
+void snurra_dj_private::rate(bool on) {
+	if (on == bool(rating)) return;
+	if (on) {
+		if (!engine) engine = snurra_shared_engine();
+		rating = std::make_unique<snurra_rating>(&engine->tap(), engine->rate());
+		voice_of.clear();
+		QObject::connect(rating.get(), &snurra_rating::changed, q, [this] { show_rating(); }, Qt::QueuedConnection);
+	} else {
+		rating.reset();
+	}
+	rating_window->setVisible(on);
+	show_rating();
+}
+
+void snurra_dj_private::show_rating() {
+	rating_view->show_rating(rating.get());
+	const int now = rating ? rating->now() : -1;
+	rating_button->setText(now >= 0 ? snurra_dj::tr("RATE %1").arg(now) : snurra_dj::tr("RATE"));
+}
+
+/* The voice of what is heard is the leading deck's, as far as it is known
+ * (beats.h): looked up as the tune changes. */
+void snurra_dj_private::rate_voice_of(snurra_tile *leader) {
+	const QString source = leader ? leader->state().sound_source() : QString();
+	if (!rating || source == voice_of) return;
+	voice_of = source;
+	rating->set_voice(source.isEmpty() ? -1 : snurra_cached_voice(source));
+}
+
 void snurra_dj_private::mark_matches() {
 	int key = -1;
 	double bpm = 0;
@@ -3809,6 +3868,7 @@ void snurra_dj_private::mark_matches() {
 		name = QObject::tr("deck %1").arg(QChar(QLatin1Char('A').unicode() + i));
 	}
 	if (browser) browser->set_match(key, bpm, name);
+	rate_voice_of(leader);
 	/* Each deck's phase meter against the same deck. */
 	for (dj_deck *deck : decks)
 		if (deck->head) deck->head->set_leader(leader);
