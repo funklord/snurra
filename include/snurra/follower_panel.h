@@ -6,6 +6,7 @@
 #include <functional>
 #include <vector>
 
+class QAbstractSlider;
 class QBoxLayout;
 class QFrame;
 class QGridLayout;
@@ -17,7 +18,9 @@ class snurra_knob;
 
 /*
  * A follower's panel (project.md sec 3g): on and off, "one" (this beat a
- * bar's first), and a knob for each of its parameters -- what it is to
+ * bar's first), its level a long fader down its side with "dynamics" under
+ * it (how far it is as loud as the music), and a knob for each other of its
+ * parameters -- what it is to
  * do above, the sound's below -- each named above it and in its tooltip
  * by what it does at either end. A knob's double-click puts it back. What
  * is turned is kept (WORD/NAME in the settings) as the person's choice; a
@@ -71,7 +74,7 @@ public:
 	void use_style(const style_spec &style);
 
 	/* `follower` -- another of its kind -- set as the knobs stand. */
-	void set_up(snurra_follower *follower) { apply(follower); }
+	void set_up(snurra_follower *follower);
 
 	bool on() const;
 	void set_on(bool on);
@@ -81,6 +84,10 @@ public:
 	/* Folded to its head -- on and off, and what a rack put beside it. */
 	void set_folded(bool folded);
 	bool folded() const { return m_folded; }
+	/* Its switch, and a control by its name ("level", "dynamics"), for
+	 * another view of them (follower_drawer.h); null for none. */
+	QToolButton *on_button() const { return m_on; }
+	QAbstractSlider *slider(const char *name) const;
 	/* Its head's row, for a rack's own buttons. */
 	QHBoxLayout *head() const { return m_head; }
 	/* The height its knobs need at `wide`, none of them scrolled away; and
@@ -114,7 +121,7 @@ protected:
 private:
 	struct knob_t {
 		const char *name;
-		snurra_knob *knob;
+		QAbstractSlider *knob;
 		int least, most, home;
 	};
 	/* The groups side by side or not, and each one's columns. */
@@ -125,6 +132,8 @@ private:
 	shape_t shape_at(int wide) const;
 	int knobs_high(const shape_t &shape) const;
 	int above_knobs() const;
+	int side_wide() const;
+	void keep_changes(const char *name, QAbstractSlider *slider, int home);
 	int least_wide() const;
 	void changed();
 	void reflow(int wide);
@@ -136,6 +145,8 @@ private:
 	QList<knob_t> m_knobs;
 	QHBoxLayout *m_head = nullptr;
 	QWidget *m_tools = nullptr;   /* "one", the instrument, the style */
+	QWidget *m_inside = nullptr;  /* all under the head */
+	QWidget *m_side = nullptr;    /* the level and the dynamics */
 	bool m_folded = false;
 	QBoxLayout *m_groups = nullptr;
 	QWidget *m_body = nullptr;
@@ -148,7 +159,7 @@ private:
 	QByteArray m_choice_name;
 	std::vector<const char *> m_choice_words;
 	/* The arrangement made: side by side, and each group's columns. */
-	bool m_side = false;
+	bool m_beside = false;
 	int m_plays_columns = 0, m_sounds_columns = 0;
 };
 

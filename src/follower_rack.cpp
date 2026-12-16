@@ -36,6 +36,7 @@ using get_t = std::function<snurra_follower *()>;
 struct kind_t {
 	const char *word;
 	const char *caption;
+	const char *brief;
 	const char *says;
 	snurra_follower_panel *(*panel)(get_t get, QWidget *parent, int number);
 	std::unique_ptr<snurra_follower> (*follower)(uint32_t seed);
@@ -52,19 +53,19 @@ std::unique_ptr<snurra_follower> made_follower(uint32_t seed) {
 }
 
 const kind_t KINDS[] = {
-	{ "bass", QT_TRANSLATE_NOOP("snurra_follower_rack", "Bass"),
+	{ "bass", QT_TRANSLATE_NOOP("snurra_follower_rack", "Bass"), QT_TRANSLATE_NOOP("snurra_follower_rack", "bass"),
 	  QT_TRANSLATE_NOOP("snurra_follower_rack", "A bass line that follows the deck heard most: its tempo, its chords, its kick"),
 	  made_panel<snurra_bass_panel, snurra_bass_follower>, made_follower<snurra_bass_follower> },
-	{ "drum", QT_TRANSLATE_NOOP("snurra_follower_rack", "Drums"),
+	{ "drum", QT_TRANSLATE_NOOP("snurra_follower_rack", "Drums"), QT_TRANSLATE_NOOP("snurra_follower_rack", "drums"),
 	  QT_TRANSLATE_NOOP("snurra_follower_rack", "Drums that follow the deck heard most: its tempo, its groove, doubling or answering its own"),
 	  made_panel<snurra_drum_panel, snurra_drum_follower>, made_follower<snurra_drum_follower> },
-	{ "chord", QT_TRANSLATE_NOOP("snurra_follower_rack", "Synth pad"),
+	{ "chord", QT_TRANSLATE_NOOP("snurra_follower_rack", "Synth pad"), QT_TRANSLATE_NOOP("snurra_follower_rack", "pad"),
 	  QT_TRANSLATE_NOOP("snurra_follower_rack", "A synth pad playing the chords of the deck heard most, in its tempo, held or in stabs"),
 	  made_panel<snurra_chord_panel, snurra_chord_follower>, made_follower<snurra_chord_follower> },
-	{ "guitar", QT_TRANSLATE_NOOP("snurra_follower_rack", "Guitar"),
+	{ "guitar", QT_TRANSLATE_NOOP("snurra_follower_rack", "Guitar"), QT_TRANSLATE_NOOP("snurra_follower_rack", "guitar"),
 	  QT_TRANSLATE_NOOP("snurra_follower_rack", "A guitar playing the chords of the deck heard most, in its tempo: disco's scratch, chops, stabs or arpeggios"),
 	  made_panel<snurra_guitar_panel, snurra_guitar_follower>, made_follower<snurra_guitar_follower> },
-	{ "organ", QT_TRANSLATE_NOOP("snurra_follower_rack", "Organ"),
+	{ "organ", QT_TRANSLATE_NOOP("snurra_follower_rack", "Organ"), QT_TRANSLATE_NOOP("snurra_follower_rack", "organ"),
 	  QT_TRANSLATE_NOOP("snurra_follower_rack", "An organ playing the chords of the deck heard most, in its tempo: held, or house's stabs"),
 	  made_panel<snurra_organ_panel, snurra_organ_follower>, made_follower<snurra_organ_follower> },
 };
@@ -299,6 +300,13 @@ bool snurra_follower_rack::move(const QString &word, int by) {
 snurra_follower_panel *snurra_follower_rack::panel(const QString &word) const {
 	const device_t *one = device(word);
 	return one ? one->panel : nullptr;
+}
+
+QString snurra_follower_rack::short_name(const QString &word) const {
+	const device_t *one = device(word);
+	if (!one) return QString();
+	const QString said = tr(KINDS[one->kind].brief);
+	return one->number > 1 ? QStringLiteral("%1 %2").arg(said).arg(one->number) : said;
 }
 
 snurra_follower *snurra_follower_rack::follower(const QString &word) {

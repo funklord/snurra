@@ -361,7 +361,43 @@ void snurra_follower::take_up(int64_t step, int rate, int transpose) {
 	}
 }
 
+/* Eased as a person hears loudness come and go: up within a tenth of a
+ * second, so a drop is met; down over some six, so it holds between two
+ * kicks. */
+void snurra_follower::music(float power, int frames, int rate) {
+	if (rate <= 0) return;
+	const float seconds = power > m_power ? 0.1f : 0.6f;
+	m_power += (power - m_power) * (1 - std::exp(-float(frames) / (seconds * float(rate))));
+}
+
 void snurra_follower::render_add(float *out, int frames, int rate, int64_t present_us) {
+	const float dynamics = std::clamp(m_dynamics.load(std::memory_order_relaxed), 0.0f, 1.0f);
+	/* -14 LUFS, where the decks bring every tune to, the weighting left
+	 * out; 6 dB over it at the most. */
+	constexpr float USUAL = 0.047f;
+	const float wanted = dynamics <= 0 ? 1.0f : std::pow(std::min(2.0f, std::sqrt(m_power / USUAL)), dynamics);
+	if (dynamics <= 0 && m_follow_gain == 1.0f) {
+		play(out, frames, rate, present_us);
+		return;
+	}
+	for (int at = 0; at < frames;) {
+		const int n = std::min(frames - at, int(m_own.size() / 2));
+		std::fill(m_own.begin(), m_own.begin() + 2 * n, 0.0f);
+		play(m_own.data(), n, rate, present_us + (rate > 0 ? int64_t(at) * 1000000 / rate : 0));
+		/* There by the block's end, each piece its share of the way. */
+		const float from = m_follow_gain, to = from + (wanted - from) * float(n) / float(frames - at);
+		for (int i = 0; i < n; ++i) {
+			const float gain = from + (to - from) * float(i + 1) / float(n);
+			out[2 * (at + i)] += gain * m_own[size_t(2 * i)];
+			out[2 * (at + i) + 1] += gain * m_own[size_t(2 * i + 1)];
+		}
+		m_follow_gain = to;
+		at += n;
+	}
+	if (std::abs(m_follow_gain - wanted) < 1e-5f) m_follow_gain = wanted;
+}
+
+void snurra_follower::play(float *out, int frames, int rate, int64_t present_us) {
 	/* The deck's beat clock, as last told; torn by a write, read again
 	 * next time. */
 	const uint32_t before = m_clock_version.load(std::memory_order_acquire);

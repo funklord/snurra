@@ -391,7 +391,9 @@ private:
 			lead.stem_levels = one.stem_levels;
 		}
 		m_along.assign(size_t(2 * frames), 0.0f);
+		const float power = snurra_power(out, frames);
 		for (const std::shared_ptr<snurra_follower> &one : m_followers) {
+			one->music(power, frames, m_rate);
 			one->conduct(lead);
 			one->render_add(m_along.data(), frames, m_rate, lead.at_us);
 		}

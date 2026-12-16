@@ -224,6 +224,8 @@ private slots:
 	void the_bass_followers_panel_and_controller_set_it();
 	void the_rack_holds_as_many_followers_as_are_added();
 	void the_rack_is_a_row_or_a_stack_and_folds();
+	void the_followers_levels_pull_out_beside_the_mixer();
+	void dynamics_takes_a_follower_down_with_the_music();
 	void the_bass_follower_hears_the_chords_in_their_stem();
 	void a_players_window_has_the_bass_follower_too();
 	void the_drum_follower_plays_under_a_deck_and_its_panel_sets_it();
@@ -11052,6 +11054,119 @@ void embed_test::the_rack_is_a_row_or_a_stack_and_folds() {
 	/* With no engine to play it, a follower does not say it is on. */
 	rack.panel(QStringLiteral("bass"))->set_on(true);
 	QVERIFY(!rack.panel(QStringLiteral("bass"))->on());
+#else
+	QSKIP("built without the followers (CONFIG_SNURRA_FOLLOWERS)");
+#endif
+}
+
+/*
+ * The drawer (follower_drawer.h): pulled out by its handle over the decks
+ * beside the mixer, in line with the channels' faders; its strips are the
+ * rack's own controls, either moving the other; a device added has a
+ * strip, and one taken out none; away with the mixer on a phone.
+ */
+void embed_test::the_followers_levels_pull_out_beside_the_mixer() {
+#if defined(CONFIG_SNURRA_DJ) && defined(CONFIG_SNURRA_FOLLOWERS)
+	auto forget = [] {
+		for (const char *group : { "followers", "bass", "bass2" }) QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QLatin1String(group));
+	};
+	forget();
+	auto clean = qScopeGuard(forget);
+	{
+		snurra_dj dj;
+		dj.resize(1200, 760);
+		dj.show();
+		QVERIFY(QTest::qWaitForWindowExposed(&dj));
+		QWidget *mixer = dj.findChild<QWidget *>(QStringLiteral("snurra-mixer"));
+		QToolButton *handle = dj.findChild<QToolButton *>(QStringLiteral("snurra-follower-drawer-handle"));
+		QWidget *drawer = dj.findChild<QWidget *>(QStringLiteral("snurra-follower-drawer"));
+		QVERIFY(mixer && handle && drawer);
+		QTRY_VERIFY(handle->isVisible() && !drawer->isVisible());
+		handle->click();
+		QTRY_VERIFY(drawer->isVisible());
+		QTest::qWait(60);
+		const QRect beside(mixer->mapTo(&dj, QPoint()), mixer->size()), out = drawer->geometry();
+		QVERIFY2(out.left() == beside.right() + 1 || out.right() == beside.left() - 1, qPrintable(QStringLiteral("%1..%2 beside %3..%4").arg(out.left()).arg(out.right()).arg(beside.left()).arg(beside.right())));
+		QVERIFY(out.left() > beside.right() && handle->mapTo(&dj, QPoint()).x() > beside.center().x());
+		QVERIFY(out.top() == beside.top() && out.height() == beside.height() && dj.rect().contains(out));
+		auto named = [&dj](const char *name) { return dj.findChild<QAbstractSlider *>(QString::fromLatin1(name)); };
+		QAbstractSlider *strip = named("snurra-bass-strip-level"), *level = named("snurra-bass-level");
+		QVERIFY(strip && level && strip->value() == level->value());
+		/* Long: more than half the drawer. */
+		QVERIFY2(strip->height() > out.height() / 2, qPrintable(QString::number(strip->height())));
+		strip->setValue(33);
+		QCOMPARE(level->value(), 33);
+		level->setValue(44);
+		QCOMPARE(strip->value(), 44);
+		QCOMPARE(QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("bass/level")).toInt(), 44);
+		named("snurra-bass-strip-dynamics")->setValue(70);
+		QCOMPARE(named("snurra-bass-dynamics")->value(), 70);
+		/* On there is on in the rack, and heard so. */
+		QToolButton *on = dj.findChild<QToolButton *>(QStringLiteral("snurra-bass-strip-on"));
+		on->click();
+		QVERIFY(dj.followers()->panel(QStringLiteral("bass"))->on());
+		QCOMPARE(dj.followers()->follower(QStringLiteral("bass"))->dynamics(), 0.7f);
+		dj.followers()->panel(QStringLiteral("bass"))->set_on(false);
+		QVERIFY(!on->isChecked());
+		QVERIFY(!dj.followers()->add(QStringLiteral("bass")).isEmpty());
+		QVERIFY(named("snurra-bass2-strip-level"));
+		QVERIFY(dj.followers()->remove(QStringLiteral("bass2")));
+		QTRY_VERIFY(!named("snurra-bass2-strip-level"));
+		/* The window made narrow enough for a phone: away with the mixer. */
+		dj.resize(412, 760);
+		QTRY_VERIFY(!mixer->isVisible() && !drawer->isVisible());
+		dj.resize(1200, 760);
+		QTRY_VERIFY(mixer->isVisible() && drawer->isVisible());
+	}
+	snurra_dj again;
+	QVERIFY(again.findChild<QToolButton *>(QStringLiteral("snurra-follower-drawer-handle"))->isChecked());
+#else
+	QSKIP("built without the decks view or the followers");
+#endif
+}
+
+/*
+ * "Dynamics" (follower.h): with the music at its usual loudness a
+ * follower sounds as it does without; with the music 20 dB down, at 1 it
+ * is 20 dB down with it, at a half 10, at 0 as it was; with none, gone.
+ */
+void embed_test::dynamics_takes_a_follower_down_with_the_music() {
+#ifdef CONFIG_SNURRA_FOLLOWERS
+	struct steady : snurra_follower {
+		steady() : snurra_follower("other", true) {}
+		~steady() override { stop(); }
+		void take_asked() override {}
+		void forget() override {}
+		void hear(int64_t, const float *, int64_t, const float *, int64_t, int) override {}
+		bool heard(int64_t) const override { return true; }
+		void forget_before(int64_t) override {}
+		std::array<uint32_t, 16> compose(int64_t, const lead_t &) override { return {}; }
+		void begin_step(int64_t, uint32_t, int, int) override {}
+		double act(double, int) override { return NEVER; }
+		void let_go() override {}
+		void sound(float *out, int frames, int) override {
+			for (int i = 0; i < 2 * frames; ++i) out[i] += 0.5f;
+		}
+	};
+	auto heard = [](float dynamics, float power) {
+		steady one;
+		one.set_dynamics(dynamics);
+		std::vector<float> out(2 * 3000);
+		for (int block = 0; block < 100; ++block) {
+			std::fill(out.begin(), out.end(), 0.0f);
+			one.music(power, 3000, 48000);
+			one.render_add(out.data(), 3000, 48000, block * 62500);
+		}
+		return out.back();
+	};
+	const float usual = 0.047f;
+	QCOMPARE(heard(0, usual), 0.5f);
+	QCOMPARE(heard(0, 0), 0.5f);
+	QVERIFY2(std::abs(heard(1, usual) - 0.5f) < 0.01f, qPrintable(QString::number(heard(1, usual))));
+	QVERIFY2(std::abs(heard(1, usual / 100) - 0.05f) < 0.005f, qPrintable(QString::number(heard(1, usual / 100))));
+	QVERIFY2(std::abs(heard(0.5f, usual / 100) - 0.158f) < 0.01f, qPrintable(QString::number(heard(0.5f, usual / 100))));
+	QVERIFY(heard(1, 0) < 1e-4f);
+	QVERIFY(heard(1, usual * 100) < 1.01f);
 #else
 	QSKIP("built without the followers (CONFIG_SNURRA_FOLLOWERS)");
 #endif

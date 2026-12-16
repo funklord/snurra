@@ -59,6 +59,9 @@ public:
 	/* Whether a layout has any use for it: a phone's has its decks' own
 	 * level and tempo, and no height for strips however wide it is. */
 	void set_wanted(bool wanted);
+	/* A drawer's handle (follower_drawer.h), kept at the row's end, or
+	 * its beginning. */
+	void set_handle(QWidget *handle, bool first = false);
 	bool master_open() const;
 	struct master_strip {
 		QWidget *box = nullptr;
@@ -134,6 +137,8 @@ private:
 	void take_room(int width);
 	QWidget *m_room = nullptr;   /* the view whose width it watches */
 	class QHBoxLayout *m_row;
+	QWidget *m_handle = nullptr;
+	bool m_handle_first = false;
 };
 
 /* A master section's controls, wired to `engine`, in a box of their own

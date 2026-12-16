@@ -169,12 +169,24 @@ snurra_fx_settings snurra_engine::master_effect() const {
 #endif
 }
 
+float snurra_power(const float *stereo, int frames) {
+	double sum = 0;
+	for (int i = 0; i < 2 * frames; ++i) sum += double(stereo[i]) * double(stereo[i]);
+	return frames > 0 ? float(sum / frames) : 0.0f;
+}
+
 void snurra_engine::render(float *out, int frames, int64_t present_us) {
 	for (std::atomic<snurra_deck *> &slot : m_slots)
 		if (snurra_deck *deck = slot.load(std::memory_order_acquire)) deck->render_add(out, frames, present_us);
 	const int made_at = m_output ? m_output->rate() : 48000;
+	/* Of the decks alone: measured before the first has added itself. */
+	float power = -1;
 	for (std::atomic<snurra_generator *> &slot : m_generators)
-		if (snurra_generator *one = slot.load(std::memory_order_acquire)) one->render_add(out, frames, made_at, present_us);
+		if (snurra_generator *one = slot.load(std::memory_order_acquire)) {
+			if (power < 0) power = snurra_power(out, frames);
+			one->music(power, frames, made_at);
+			one->render_add(out, frames, made_at, present_us);
+		}
 #ifdef CONFIG_SNURRA_FX
 	/* The master's effects, over the whole mix, on its beat. */
 	const double seconds = m_master_beat_seconds.load(std::memory_order_relaxed);

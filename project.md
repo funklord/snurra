@@ -4266,6 +4266,39 @@ says which over its foot, after half a second of it. Tested in
 half taken out, `the_rack_holds_as_many_followers_as_are_added` and
 `the_rack_is_a_row_or_a_stack_and_folds`.
 
+### Their levels and dynamics {#follower-levels}
+
+Status:  settled 2026-12-16
+
+The holder, 2026-12-16: "a knob for how much to follow the amplitude of
+the followed music ... the volume of the different followers could maybe
+stack next to the A/B(C/D) volume faders as a pullout drawer that goes
+over the channel views next to it? They should be long faders on the side
+of each follower too, and with that follow amplitude (better name) knob on
+top or below."
+
+- **Each level is a long fader down its device's side**, a mixer's, in
+  place of a knob; its name for settings and a controller stays `level`.
+- **Under it "dynamics"** (`WORD/dynamics`, 0 until turned: as it was):
+  0, always as loud as its level; 1, as far under or over that as the
+  music is under or over its usual -14 LUFS. **The music is what the
+  decks sound together**, measured in the engine's own block before the
+  first follower is added (`snurra_power`), not the file's loudness: so
+  a fader pulled, a band killed or a stem taken off takes the followers
+  with it, at no delay, and a render does the same. Up within 0.1 s, so
+  a drop is met; down over 0.6, so it holds between kicks; 6 dB over at
+  the most. "Follow" was taken (how closely the chords are), and "ride"
+  is a fader's written moves.
+- **The drawer** (`follower_drawer.h`): a handle at the mixer's edge
+  pulls out a strip a device -- switch, fader, dynamics -- in line with
+  the channels', over the deck beside it, or on the mixer's left where it
+  stands at the window's right. The controls are the panels' own, either
+  moving the other. Out or in is kept (`followers/drawer`); it goes with
+  the mixer on a phone, whose section has the devices' own faders.
+
+Tested in `dynamics_takes_a_follower_down_with_the_music` and
+`the_followers_levels_pull_out_beside_the_mixer`.
+
 ### Instruments, kits and the panels' groups {#follower-instruments}
 
 Status:  settled 2026-12-15

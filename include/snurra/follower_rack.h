@@ -63,6 +63,8 @@ public:
 	bool move(const QString &word, int by);
 
 	snurra_follower_panel *panel(const QString &word) const;
+	/* A device in a word, for a narrow strip: "bass", "pad 2". */
+	QString short_name(const QString &word) const;
 	/* The device's follower, made if it is not yet; null for no such
 	 * device, or an engine with no room. */
 	snurra_follower *follower(const QString &word);

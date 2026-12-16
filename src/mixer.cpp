@@ -220,8 +220,17 @@ void snurra_mixer::set_deck_count(int count) {
 		m_row->addWidget(one.box);
 		m_strips.push_back(one);
 	}
+	set_handle(m_handle, m_handle_first);
 	name_colours();
 	refresh();
+}
+
+void snurra_mixer::set_handle(QWidget *handle, bool first) {
+	m_handle = handle;
+	m_handle_first = first;
+	if (!handle || m_row->indexOf(handle) == (first ? 0 : m_row->count() - 1)) return;
+	m_row->removeWidget(handle);
+	m_row->insertWidget(first ? 0 : -1, handle);
 }
 
 /* Every deck's knob to the colour chosen, -1 the default, kept. */
@@ -417,6 +426,7 @@ void snurra_mixer::set_master(snurra_engine *engine) {
 	if (m_master.box) return;
 	m_master = snurra_master_strip(this, engine);
 	m_row->addWidget(m_master.box);
+	set_handle(m_handle, m_handle_first);
 	m_master.box->hide();
 }
 
@@ -434,6 +444,7 @@ void snurra_mixer::set_order(const std::vector<int> &decks) {
 	int at = 0;
 	for (int deck : decks)
 		if (deck >= 0 && deck < int(m_strips.size())) m_row->insertWidget(at++, m_strips[size_t(deck)].box);
+	set_handle(m_handle, m_handle_first);
 }
 
 int snurra_mixer::place_of(int deck) const {

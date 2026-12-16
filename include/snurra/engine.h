@@ -73,7 +73,18 @@ public:
 	 * `present_us` on the shared clock. On the callback: it must neither
 	 * lock nor allocate. */
 	virtual void render_add(float *out, int frames, int rate, int64_t present_us) = 0;
+	/* Before it, how loud the decks are together in this block, as heard:
+	 * the sum of both channels' mean squares (snurra_power). */
+	virtual void music(float power, int frames, int rate) {
+		(void)power;
+		(void)frames;
+		(void)rate;
+	}
 };
+
+/* The sum of both channels' mean squares, EBU R128's measure but for its
+ * weighting: -14 LUFS is some 0.047. */
+float snurra_power(const float *stereo, int frames);
 
 class snurra_engine : public QObject {
 	Q_OBJECT

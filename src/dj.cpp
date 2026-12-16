@@ -50,6 +50,7 @@
 #include <random>
 
 #ifdef CONFIG_SNURRA_FOLLOWERS
+#include "snurra/follower_drawer.h"
 #include "snurra/follower_rack.h"
 #endif
 #include "snurra/beats.h"
@@ -789,6 +790,8 @@ public:
 	snurra_follower_rack *rack = nullptr;
 	QDialog *rack_window = nullptr;
 	QToolButton *rack_button = nullptr;
+	/* Its levels, pulled out beside the mixer (follower_drawer.h). */
+	snurra_follower_drawer *drawer = nullptr;
 	bool rack_placed = false;
 	void show_rack(bool on) {
 		if (rack_placed) return;
@@ -872,6 +875,8 @@ public:
 		/* And the followers', wherever their rack is. */
 		if (rack)
 			for (const QPair<QString, QWidget *> &one : rack->controls()) control_widget(one.second, one.first);
+		if (drawer)
+			for (const QPair<QString, QWidget *> &one : drawer->controls()) control_widget(one.second, one.first);
 #endif
 		if (!mixer || !mixer->master().box) return;
 		control_widget(mixer->master().level, QStringLiteral("master_level"));
@@ -3083,6 +3088,8 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 		d->buttons->addWidget(d->rack_button);
 		connect(d->rack_button, &QToolButton::toggled, this, [this](bool on) { d->show_rack(on); });
 		connect(d->rack_window, &QDialog::finished, this, [this] { d->rack_button->setChecked(false); });
+		/* Before the line after: its strips are made anew, then named. */
+		d->drawer = new snurra_follower_drawer(d->rack, d->mixer, this);
 		/* A new device's knobs are a controller's to learn too. */
 		connect(d->rack, &snurra_follower_rack::devices_changed, this, [this] { d->name_master(); });
 #endif
@@ -3450,6 +3457,8 @@ snurra_dj::~snurra_dj() {
 #ifdef CONFIG_SNURRA_FOLLOWERS
 	/* First, while the engine and the decks it asks for are here: its
 	 * followers leave the shared engine, which outlives these decks. */
+	delete d->drawer;
+	d->drawer = nullptr;
 	delete d->rack;
 	d->rack = nullptr;
 #endif

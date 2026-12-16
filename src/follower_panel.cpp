@@ -53,11 +53,18 @@ snurra_follower_panel::snurra_follower_panel(const char *word, int number, const
 	m_head->addWidget(m_on);
 	m_head->addStretch(1);
 	column->addLayout(m_head);
-	m_tools = new QWidget(this);
+	/* Under it the tools and the knobs, and down their side the level. */
+	m_inside = new QWidget(this);
+	QHBoxLayout *inside = new QHBoxLayout(m_inside);
+	inside->setContentsMargins(0, 0, 0, 0);
+	QVBoxLayout *main = new QVBoxLayout;
+	inside->addLayout(main, 1);
+	column->addWidget(m_inside, 1);
+	m_tools = new QWidget(m_inside);
 	QHBoxLayout *top = new QHBoxLayout(m_tools);
 	top->setContentsMargins(0, 0, 0, 0);
 	top->addWidget(m_one);
-	column->addWidget(m_tools);
+	main->addWidget(m_tools);
 	QSettings kept = settings();
 	/* The two groups, and the line between them. */
 	m_plays = new QWidget(this);
@@ -111,7 +118,53 @@ snurra_follower_panel::snurra_follower_panel(const char *word, int number, const
 		top->addWidget(style);
 	}
 	top->addStretch(1);
+	/* The level as a mixer's fader, long, and how far it goes with the
+	 * music under it (the holder, 2026-12-16: "long faders on the side of
+	 * each follower too, and with that follow amplitude knob on top or
+	 * below"). */
+	m_side = new QWidget(m_inside);
+	m_side->setObjectName(QStringLiteral("snurra-%1-side").arg(m_word));
+	QVBoxLayout *side = new QVBoxLayout(m_side);
+	side->setContentsMargins(0, 0, 0, 0);
+	side->setSpacing(1);
+	auto side_word = [this, side](const QString &said) {
+		QLabel *word = new QLabel(said.toUpper(), m_side);
+		QFont small = word->font();
+		snurra_scale_font(small, 0.8);
+		word->setFont(small);
+		word->setAlignment(Qt::AlignHCenter);
+		side->addWidget(word);
+	};
 	for (const knob_spec &about : knobs) {
+		if (qstrcmp(about.name, "level") != 0) continue;
+		side_word(about.caption);
+		snurra_fader *fader = new snurra_fader(Qt::Vertical, m_side);
+		fader->setObjectName(QStringLiteral("snurra-%1-level").arg(m_word));
+		fader->setAccessibleName(tr("%1 level").arg(m_on->text()));
+		fader->setToolTip(tr("Level: how loud it is; a double-click puts it back"));
+		fader->setRange(about.least, about.most);
+		fader->set_home(about.home);
+		fader->setValue(kept.value(QStringLiteral("%1/level").arg(m_word), about.home).toInt());
+		/* Two lines at least: a phone turned has no more to give. */
+		fader->setMinimumHeight(fontMetrics().height() * 2);
+		side->addWidget(fader, 1, Qt::AlignHCenter);
+		m_knobs.append({ about.name, fader, about.least, about.most, about.home });
+		keep_changes(about.name, fader, about.home);
+	}
+	side_word(tr("dynamics"));
+	snurra_knob *dynamics = new snurra_knob(m_side);
+	dynamics->setObjectName(QStringLiteral("snurra-%1-dynamics").arg(m_word));
+	dynamics->setAccessibleName(tr("%1 dynamics").arg(m_on->text()));
+	dynamics->setToolTip(tr("Dynamics: left, always as loud as its level; right, as loud as the music is, quiet in its breaks and under the decks' faders"));
+	dynamics->setRange(0, 100);
+	dynamics->setNotchesVisible(true);
+	dynamics->setFixedSize(fontMetrics().height() * 5 / 2, fontMetrics().height() * 5 / 2);
+	dynamics->setValue(kept.value(QStringLiteral("%1/dynamics").arg(m_word), 0).toInt());
+	side->addWidget(dynamics, 0, Qt::AlignHCenter);
+	m_knobs.append({ "dynamics", dynamics, 0, 100, 0 });
+	keep_changes("dynamics", dynamics, 0);
+	for (const knob_spec &about : knobs) {
+		if (qstrcmp(about.name, "level") == 0) continue;
 		/* A cell: the knob and its word above it. */
 		QWidget *cell = new QWidget(about.sound ? m_sounds : m_plays);
 		QVBoxLayout *stack = new QVBoxLayout(cell);
@@ -137,14 +190,7 @@ snurra_follower_panel::snurra_follower_panel(const char *word, int number, const
 		stack->addWidget(knob, 0, Qt::AlignHCenter);
 		(about.sound ? m_sound_cells : m_line_cells).append(cell);
 		m_knobs.append({ about.name, knob, about.least, about.most, home });
-		connect(knob, &QDial::valueChanged, this, [this, name = about.name, home](int value) {
-			/* The person's choice kept; back at the default, nothing. */
-			QSettings kept = settings();
-			const QString key = QStringLiteral("%1/%2").arg(m_word, QLatin1String(name));
-			if (value == home) kept.remove(key);
-			else kept.setValue(key, value);
-			changed();
-		});
+		keep_changes(about.name, knob, home);
 	}
 	/* The groups in a pane that scrolls where the panel has less height
 	 * than they ask: a phone turned on its side has 364 pixels for the
@@ -163,13 +209,14 @@ snurra_follower_panel::snurra_follower_panel(const char *word, int number, const
 	m_scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
 	m_scroll->setWidgetResizable(true);
 	m_scroll->setWidget(m_body);
-	column->addWidget(m_scroll, 1);
+	main->addWidget(m_scroll, 1);
+	inside->addWidget(m_side);
 	/* Its own width is the knobs' to fill, as many to a row as fit. */
 	column->setSizeConstraint(QLayout::SetNoConstraint);
 	reflow(INT_MAX);
 	connect(m_on, &QToolButton::toggled, this, [this](bool on) {
 		if (snurra_follower *follower = m_follower ? m_follower() : nullptr) {
-			apply(follower);
+			set_up(follower);
 			follower->set_on(on);
 		} else if (on) {
 			/* None could be made: it is not on, and does not say so. */
@@ -179,10 +226,31 @@ snurra_follower_panel::snurra_follower_panel(const char *word, int number, const
 	});
 }
 
+/* The person's choice kept; back at the default, nothing. */
+void snurra_follower_panel::keep_changes(const char *name, QAbstractSlider *slider, int home) {
+	connect(slider, &QAbstractSlider::valueChanged, this, [this, name, home](int value) {
+		QSettings kept = settings();
+		const QString key = QStringLiteral("%1/%2").arg(m_word, QLatin1String(name));
+		if (value == home) kept.remove(key);
+		else kept.setValue(key, value);
+		changed();
+	});
+}
+
+void snurra_follower_panel::set_up(snurra_follower *follower) {
+	apply(follower);
+	follower->set_dynamics(float(value("dynamics")) / 100.0f);
+}
+
+QAbstractSlider *snurra_follower_panel::slider(const char *name) const {
+	for (const knob_t &one : m_knobs)
+		if (qstrcmp(one.name, name) == 0) return one.knob;
+	return nullptr;
+}
+
 void snurra_follower_panel::set_folded(bool folded) {
 	m_folded = folded;
-	m_tools->setVisible(!folded);
-	m_scroll->setVisible(!folded);
+	m_inside->setVisible(!folded);
 	updateGeometry();
 }
 
@@ -207,7 +275,7 @@ snurra_follower_panel::shape_t snurra_follower_panel::shape_at(int wide) const {
 	const int line = int(m_line_cells.size()), sound = int(m_sound_cells.size());
 	const int rule = m_rule->sizeHint().width() + 2 * m_groups->spacing();
 	/* Less a scroll bar's width, which may come. */
-	const int room = wide - layout()->contentsMargins().left() - layout()->contentsMargins().right() - style()->pixelMetric(QStyle::PM_ScrollBarExtent);
+	const int room = wide - side_wide() - layout()->contentsMargins().left() - layout()->contentsMargins().right() - style()->pixelMetric(QStyle::PM_ScrollBarExtent);
 	if (room >= (line + sound) * cell + rule) return { true, line, std::max(1, sound) };
 	const int across = std::max(1, room / std::max(1, cell));
 	return { false, std::clamp(across, 1, std::max(1, line)), std::clamp(across, 1, std::max(1, sound)) };
@@ -219,6 +287,9 @@ int snurra_follower_panel::knobs_high(const shape_t &shape) const {
 	return shape.side ? std::max(plays, sounds) : plays + m_rule->sizeHint().height() + 2 * m_groups->spacing() + sounds;
 }
 
+/* The side's column, and the gap before it. */
+int snurra_follower_panel::side_wide() const { return m_side->sizeHint().width() + m_inside->layout()->spacing(); }
+
 /* Its margins, its head and its tools: all but the knobs. */
 int snurra_follower_panel::above_knobs() const {
 	const int gap = layout()->spacing();
@@ -229,16 +300,21 @@ int snurra_follower_panel::above_knobs() const {
 int snurra_follower_panel::least_wide() const {
 	const int knob = m_folded ? 0 : widest().width() + style()->pixelMetric(QStyle::PM_ScrollBarExtent);
 	return layout()->contentsMargins().left() + layout()->contentsMargins().right()
-	       + std::max({ knob, m_head->sizeHint().width(), m_folded ? 0 : m_tools->sizeHint().width() });
+	       + std::max(m_head->sizeHint().width(), m_folded ? 0 : std::max(knob, m_tools->sizeHint().width()) + side_wide());
 }
 
-int snurra_follower_panel::height_at(int wide) const { return above_knobs() + (m_folded ? 0 : knobs_high(shape_at(wide))); }
+int snurra_follower_panel::height_at(int wide) const {
+	if (m_folded) return above_knobs();
+	const int margins = layout()->contentsMargins().top() + layout()->contentsMargins().bottom();
+	const int side = margins + m_head->sizeHint().height() + layout()->spacing() + m_side->minimumSizeHint().height();
+	return std::max(side, above_knobs() + knobs_high(shape_at(wide)));
+}
 
 int snurra_follower_panel::width_in(int high) const {
 	const int least = least_wide();
 	if (m_folded) return least;
 	const int cell = widest().width() + m_plays_grid->horizontalSpacing();
-	const int beside = layout()->contentsMargins().left() + layout()->contentsMargins().right() + style()->pixelMetric(QStyle::PM_ScrollBarExtent);
+	const int beside = side_wide() + layout()->contentsMargins().left() + layout()->contentsMargins().right() + style()->pixelMetric(QStyle::PM_ScrollBarExtent);
 	const int most = int(std::max(m_line_cells.size(), m_sound_cells.size()));
 	for (int columns = 1; columns < most; ++columns) {
 		const int wide = std::max(least, columns * cell + beside);
@@ -253,8 +329,8 @@ int snurra_follower_panel::width_in(int high) const {
 void snurra_follower_panel::reflow(int wide) {
 	if (m_line_cells.isEmpty()) return;
 	const auto [side, plays, sounds] = shape_at(wide);
-	if (side == m_side && plays == m_plays_columns && sounds == m_sounds_columns) return;
-	m_side = side;
+	if (side == m_beside && plays == m_plays_columns && sounds == m_sounds_columns) return;
+	m_beside = side;
 	m_plays_columns = plays;
 	m_sounds_columns = sounds;
 	/* Columns as wide as the widest word, so none is cut. */
@@ -272,7 +348,9 @@ QSize snurra_follower_panel::minimumSizeHint() const {
 	/* A row of knobs at least, the rest reached by scrolling; narrower
 	 * than now, it is arranged again. */
 	const int row = m_folded ? 0 : widest().height() + m_plays_grid->verticalSpacing();
-	return { least_wide(), above_knobs() + row };
+	const int margins = layout()->contentsMargins().top() + layout()->contentsMargins().bottom();
+	const int side = m_folded ? 0 : margins + m_head->sizeHint().height() + layout()->spacing() + m_side->minimumSizeHint().height();
+	return { least_wide(), std::max(side, above_knobs() + row) };
 }
 
 QSize snurra_follower_panel::sizeHint() const {
@@ -293,7 +371,7 @@ void snurra_follower_panel::set_on(bool on) { m_on->setChecked(on); }
 void snurra_follower_panel::changed() {
 	/* Not on yet: told when it is. */
 	if (!m_on->isChecked() || !m_follower) return;
-	if (snurra_follower *follower = m_follower()) apply(follower);
+	if (snurra_follower *follower = m_follower()) set_up(follower);
 }
 
 void snurra_follower_panel::use_style(const style_spec &style) {

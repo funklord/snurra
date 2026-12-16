@@ -87,6 +87,13 @@ public:
 	int64_t bar_now() const { return m_bar_now.load(std::memory_order_relaxed); }
 
 	void render_add(float *out, int frames, int rate, int64_t present_us) override;
+	void music(float power, int frames, int rate) override;
+	/* How far it is as loud as the music: 0, always as loud as its level
+	 * says; 1, as far under or over that as what the decks sound together
+	 * is under or over -14 LUFS -- gone with it in a break or under a
+	 * fader, back with it. */
+	void set_dynamics(float dynamics) { m_dynamics.store(dynamics, std::memory_order_relaxed); }
+	float dynamics() const { return m_dynamics.load(std::memory_order_relaxed); }
 
 protected:
 	/* `stem`: the stem a beat is heard from where the track has stems
@@ -142,6 +149,7 @@ protected:
 private:
 	void work();
 	bool pass(const lead_t &lead, uint64_t version, int64_t now_us);
+	void play(float *out, int frames, int rate, int64_t present_us);
 	void forget_bars();
 	void take_up(int64_t step, int rate, int transpose);
 	void publish(int64_t bar, const std::array<uint32_t, 16> &words);
@@ -192,6 +200,10 @@ private:
 
 	/* The callback's own. */
 	int64_t m_last_step = INT64_MIN;
+	std::atomic<float> m_dynamics{ 0 };
+	float m_power = 0;    /* the music's, eased */
+	float m_follow_gain = 1;
+	std::array<float, 2 * 1024> m_own{};
 	bool m_take_up = false;   /* come from elsewhere: what sounds here, once it is known */
 
 protected:
