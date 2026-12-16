@@ -11,6 +11,27 @@ double midi_hz(double note) { return 440.0 * std::pow(2.0, (note - 69.0) / 12.0)
  * 2 2/3', 2', 1 3/5', 1 1/3', 1'. */
 constexpr double RATIO[9] = { 0.5, 1.5, 1, 2, 3, 4, 5, 6, 8 };
 
+/* One turn of a sine, read between its points: within 2e-6 of the real
+ * one. Nine a note, 48000 times a second, std::sin took most of an organ's
+ * time, and an organ ten times what the other followers take. */
+class sine_t {
+public:
+	sine_t() {
+		for (int i = 0; i <= POINTS; ++i) m_at[size_t(i)] = float(std::sin(TAU * i / POINTS));
+	}
+	/* `phase` from 0 to 1. */
+	float operator()(double phase) const {
+		const float at = float(phase) * POINTS;
+		const int i = std::clamp(int(at), 0, POINTS - 1);
+		return m_at[size_t(i)] + (at - float(i)) * (m_at[size_t(i + 1)] - m_at[size_t(i)]);
+	}
+
+private:
+	static constexpr int POINTS = 2048;
+	std::array<float, POINTS + 1> m_at;
+};
+const sine_t SINE;
+
 struct organ_t {
 	int bars[9];      /* 0 to 8, a drawbar's own scale */
 	float decay_s;    /* a held note's dying: 0 none */
@@ -83,30 +104,42 @@ void snurra_organ_voice::render_add(float *out, int frames, int rate, const snur
 	const float wanted = rotor <= 0.01f ? 0.0f : 0.8f + 5.9f * rotor * rotor;
 	const float speed_step = 1.0f / float(rate);
 	const double second = 1.0 / rate;
+	/* Each note's pitch, and how far a house organ's has died, once a
+	 * block and stepped from there. */
+	double turns[VOICES];
+	float dying[VOICES];
+	const float dies = organ.decay_s > 0 ? float(std::exp(-second / organ.decay_s)) : 1.0f;
+	for (size_t n = 0; n < m_voices.size(); ++n) {
+		turns[n] = midi_hz(m_voices[n].note) * second;
+		dying[n] = organ.decay_s > 0 ? float(std::exp(-m_voices[n].age / organ.decay_s)) : 1.0f;
+	}
+	const float evened = level / std::tanh(drive);
 	for (int i = 0; i < frames; ++i) {
 		m_rotor_speed += (wanted - m_rotor_speed) * speed_step;
 		m_rotor += m_rotor_speed * second;
 		m_rotor -= std::floor(m_rotor);
-		const float turn = float(std::sin(TAU * m_rotor));
+		const float turn = SINE(m_rotor);
 		/* Doppler: a little pitch as the horn comes and goes. */
 		const double bend = 1 + 0.0025 * turn * std::min(1.0f, m_rotor_speed);
 		float mono = 0;
-		for (voice_t &one : m_voices) {
+		for (size_t n = 0; n < m_voices.size(); ++n) {
+			voice_t &one = m_voices[n];
 			if (!one.gate && one.level <= 1e-4f) continue;
 			/* The house organ dies to a third while held, as its stab does. */
-			const float held = organ.decay_s > 0 ? 0.3f + 0.7f * float(std::exp(-one.age / organ.decay_s)) : 1.0f;
+			const float held = organ.decay_s > 0 ? 0.3f + 0.7f * dying[n] : 1.0f;
+			dying[n] *= dies;
 			if (one.gate) one.level += (one.velocity * held - one.level) * attack;
 			else one.level *= release;
-			const double hz = midi_hz(one.note) * bend;
+			const double by = turns[n] * bend;
 			float v = 0;
 			for (int b = 0; b < BARS; ++b) {
-				one.phase[size_t(b)] += hz * RATIO[b] * second;
-				one.phase[size_t(b)] -= std::floor(one.phase[size_t(b)]);
-				if (bars[b] > 0) v += bars[b] * float(std::sin(TAU * one.phase[size_t(b)]));
+				one.phase[size_t(b)] += by * RATIO[b];
+				if (one.phase[size_t(b)] >= 1) one.phase[size_t(b)] -= std::floor(one.phase[size_t(b)]);
+				if (bars[b] > 0) v += bars[b] * SINE(one.phase[size_t(b)]);
 			}
 			/* Percussion, the third harmonic struck and dying; and the
 			 * key's click, a few milliseconds of noise. */
-			v += percussion * one.struck * 1.5f * float(std::sin(TAU * one.phase[4]));
+			v += percussion * one.struck * 1.5f * SINE(one.phase[4]);
 			if (one.age < 0.004 && click > 0) {
 				m_noise = m_noise * 1664525u + 1013904223u;
 				v += click * 0.8f * float(int32_t(m_noise)) / 2147483648.0f;
@@ -115,7 +148,7 @@ void snurra_organ_voice::render_add(float *out, int frames, int rate, const snur
 			one.age += second;
 			mono += v * one.level;
 		}
-		mono = std::tanh(mono * scale * drive) / std::tanh(drive) * level;
+		mono = std::tanh(mono * scale * drive) * evened;
 		/* The horn's turning: level, and place left to right. */
 		const float depth = std::min(1.0f, m_rotor_speed);
 		const float gain = 1 + 0.25f * depth * turn;

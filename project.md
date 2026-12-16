@@ -4220,6 +4220,12 @@ own line and knobs, and folds, moves and goes by its head.
 - **Taken out, it is turned off, left four seconds to die away, and
   deleted once the callback cannot hold it** (`remove_generator`), as a
   deck is. Closing the decks takes theirs out of the shared engine.
+- **What a device costs the callback**, measured 2026-12-16 on the ml350
+  with other work beside it, of the 21.3 ms a block of 1024 frames has:
+  bass 0.09, drums 0.17, synth pad 0.14, guitar 0.11 ms -- and the organ
+  0.94, nine sines a note by `std::sin`; read from a table instead it
+  takes a fourth of that, the sound within 98 dB of what it was. So a
+  full rack of sixteen fits.
 - **The engine held four generators and there were five followers**:
   the fifth turned on was refused and its panel said it was on. It holds
   64, a refusal is logged, and the switch goes back off.
