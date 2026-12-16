@@ -954,6 +954,7 @@ public:
 	qint64 last_follow_us = 0;
 	bool unfold_on_arrival = true;
 	void fill_wave(int deck, snurra_deck_waves::deck &where);
+	void fill_output_lights(snurra_deck_waves::lights_t &lights);
 	QSlider *crossfader = nullptr;
 	QLabel *left_side = nullptr, *right_side = nullptr;   /* which decks each end sends */
 	QComboBox *headphones = nullptr;   /* which listener a "listen" moves, with two or more */
@@ -2803,6 +2804,7 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 	 * (the holder's trial, 2026-11-24). */
 	d->waves = new snurra_deck_waves(this);
 	d->waves->fill = [this](int deck, snurra_deck_waves::deck &where) { d->fill_wave(deck, where); };
+	d->waves->fill_output = [this](snurra_deck_waves::lights_t &lights) { d->fill_output_lights(lights); };
 	/* Its lane's stretch boxed on the deck's stripe. */
 	d->waves->on_window = [this](int deck, double from, double to) {
 		if (deck >= 0 && deck < d->decks.size() && d->decks[deck]->tile) d->decks[deck]->tile->set_waveform_window(from, to);
@@ -3511,6 +3513,7 @@ snurra_dj::~snurra_dj() {
 	 * run of the suite (2026-12-08). */
 	if (d->waves) {
 		d->waves->fill = nullptr;
+		d->waves->fill_output = nullptr;
 		d->waves->on_window = nullptr;
 		d->waves->on_hold = nullptr;
 		d->waves->on_hand = nullptr;
@@ -4887,6 +4890,13 @@ void snurra_dj_private::fill_wave(int i, snurra_deck_waves::deck &where) {
 		where.beat = grid.period / grid.rate;
 		where.first = grid.first / grid.rate;
 	}
+	/* Its lights: where it is in its beats, and the kicks heard of it. */
+	sound->set_hits_heard(true);
+	if (where.playing) {
+		const int64_t now = snurra_clock_us(), hit = sound->hits().last(now);
+		const double tempo = std::max(0.25, double(sound->tempo()));
+		where.lights.set(where.beat > 0 ? (where.seconds - where.first) / where.beat : 0, where.beat > 0 ? tempo / where.beat : 0, hit == INT64_MIN ? -1 : double(now - hit) / 1000);
+	}
 	where.cue = tile->cue_us() >= 0 ? double(tile->cue_us()) / 1e6 : -1;
 	for (int h = 0; h < 8 && h < snurra_tile::HOT_CUES; ++h) where.hot[h] = tile->hot_cue_us(h) >= 0 ? double(tile->hot_cue_us(h)) / 1e6 : -1;
 	for (int h = 0; h < 8 && h < snurra_tile::HOT_CUES; ++h) {
@@ -4897,6 +4907,33 @@ void snurra_dj_private::fill_wave(int i, snurra_deck_waves::deck &where) {
 		where.loop_from = double(tile->loop_from()) / rate;
 		where.loop_to = double(tile->loop_to()) / rate;
 	}
+}
+
+/* All that goes out: its kicks as they are heard, against the beat of the
+ * deck heard most. */
+void snurra_dj_private::fill_output_lights(snurra_deck_waves::lights_t &lights) {
+	if (!engine) return;
+	snurra_tile *leader = nullptr;
+	float loudest = 1e-3f;
+	bool playing = false;
+	for (dj_deck *deck : decks) {
+		snurra_tile *tile = deck->tile;
+		if (!tile || !tile->playing()) continue;
+		playing = true;
+		if (tile->deck()->heard_gain() <= loudest || !tile->beats().valid()) continue;
+		loudest = tile->deck()->heard_gain();
+		leader = tile;
+	}
+	const int64_t now = snurra_clock_us(), hit = engine->hits().last(now);
+	if (!playing) return;
+	double beats = 0, a_second = 0;
+	if (leader) {
+		const snurra_beat_grid grid = leader->beats();
+		const double rate = std::max(1, leader->deck()->rate());
+		a_second = std::max(0.25, double(leader->deck()->tempo())) * grid.rate / grid.period;
+		beats = (double(leader->deck()->position_at(now)) / rate * grid.rate - grid.first) / grid.period;
+	}
+	lights.set(beats, a_second, hit == INT64_MIN ? -1 : double(now - hit) / 1000);
 }
 
 void snurra_dj::set_deck_count(int count) {

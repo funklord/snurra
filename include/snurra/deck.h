@@ -15,6 +15,7 @@
 #include <utility>
 #include <vector>
 
+#include "snurra/hits.h"
 #include "snurra/eq.h"
 #include "snurra/spsc.h"
 #include "snurra/stretch.h"
@@ -175,6 +176,11 @@ public:
 	 * oldest first, and says how many frames were ever kept, so a reader
 	 * can tell a deck that has gone quiet from one still sounding. */
 	static constexpr int SCOPE = 4096;
+	/* The kicks heard of it, at its fader (hits.h), for its beat lights:
+	 * the engine's callback hears them once asked to. */
+	snurra_hits &hits() { return m_hits; }
+	void set_hits_heard(bool on) { m_hits_heard.store(on, std::memory_order_relaxed); }
+	bool hits_heard() const { return m_hits_heard.load(std::memory_order_relaxed); }
 	void set_metered(bool metered) { m_metered.store(metered, std::memory_order_relaxed); }
 	/* The same for the dancefloor's screen (screen.h), apart from the
 	 * mixer's choice, so neither turns the other's off. */
@@ -503,6 +509,8 @@ private:
 	std::atomic<float> m_mix{ 1 };
 	std::atomic<float> m_heard_gain{ 0 };
 	std::atomic<bool> m_metered{ false };
+	snurra_hits m_hits;
+	std::atomic<bool> m_hits_heard{ false };
 	std::atomic<bool> m_watched{ false };
 	/* Written by the callback alone, a word at a time: a reader may see
 	 * a frame or two of the next period, which a picture does not mind. */

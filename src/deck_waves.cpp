@@ -35,7 +35,7 @@ snurra_deck_waves::snurra_deck_waves(QWidget *parent) : QWidget(parent) {
 			const double at = where.loaded ? where.seconds : -1;
 			if (at != m_last[size_t(i)]) moved = true;
 			/* A mark set, moved or cleared while it stands still. */
-			double marks = where.cue * 3 + where.loop_from * 5 + where.loop_to * 11;
+			double marks = (where.playing ? 7 : 0) + where.cue * 3 + where.loop_from * 5 + where.loop_to * 11;
 			for (int h = 0; h < 8; ++h) marks += where.hot[h] * (h + 13) + double((where.hot_colour[h] ^ unsigned(qHash(where.hot_name[h]))) % 100003) * (h + 1);
 			m_last_marks.resize(m_peaks.size(), 0);
 			if (marks != m_last_marks[size_t(i)]) moved = true;
@@ -219,7 +219,76 @@ void snurra_deck_waves::paintEvent(QPaintEvent *) {
 		}
 		paint_lane(painter, i, where, along, across);
 		painter.restore();
+		if (where.loaded) paint_lights(painter, lights_rect(i), where.lights, QString());
 	}
+	if (fill_output) {
+		lights_t all;
+		fill_output(all);
+		paint_lights(painter, lights_rect(-1), all, tr("OUT"));
+	}
+}
+
+void snurra_deck_waves::lights_t::set(double beats_now, double beats_a_second, double ms_since_hit) {
+	known = beats_a_second > 0;
+	beat = known ? beats_now : -1;
+	hit_ms = ms_since_hit;
+	if (!known || ms_since_hit < 0) return;
+	const double then = 2 * (beats_now - ms_since_hit / 1000 * beats_a_second);   /* in half beats */
+	hit_off = (then - std::floor(then + 0.5)) / 2;
+}
+
+QRectF snurra_deck_waves::lights_rect(int deck) const {
+	const double line = std::max(8.0, fontMetrics().height() * 0.8);
+	const double wide = line * 4.6;
+	if (deck < 0) return { width() - wide - line * 2.4, 2, wide + line * 2.2, line };
+	const int count = std::max(1, int(m_peaks.size()));
+	if (m_layout == stacked) return { 2, double(height() * deck / count) + 2, wide, line };
+	return { double(width() * deck / count) + 2, 2, wide, line };
+}
+
+void snurra_deck_waves::paint_lights(QPainter &painter, const QRectF &where, const lights_t &lights, const QString &name) const {
+	painter.save();
+	painter.setRenderHint(QPainter::Antialiasing);
+	QColor ground = palette().color(QPalette::Base);
+	ground.setAlphaF(0.75f);
+	painter.setPen(Qt::NoPen);
+	painter.setBrush(ground);
+	painter.drawRoundedRect(where, 3, 3);
+	const QColor ink = palette().color(QPalette::Text);
+	const double line = where.height();
+	double x = where.left() + 2;
+	if (!name.isEmpty()) {
+		QFont small = font();
+		snurra_scale_font(small, 0.65);
+		painter.setFont(small);
+		painter.setPen(ink);
+		painter.drawText(QRectF(x, where.top(), line * 2.2, line), Qt::AlignLeft | Qt::AlignVCenter, name);
+		painter.setPen(Qt::NoPen);
+		x += line * 2.2;
+	}
+	const double whole = std::floor(lights.beat), into = lights.beat - whole;
+	const int now = lights.known ? int(((int64_t(whole) % 4) + 4) % 4) : -1;
+	auto lamp = [&](QPointF at, double radius, QColor lit, double bright) {
+		QColor colour = ink;
+		colour.setAlphaF(0.2f);
+		painter.setBrush(colour);
+		painter.drawEllipse(at, radius, radius);
+		if (bright <= 0) return;
+		lit.setAlphaF(float(std::min(1.0, bright)));
+		painter.setBrush(lit);
+		painter.drawEllipse(at, radius, radius);
+	};
+	/* A beat's lamp is bright as it falls, then dims to the next. */
+	for (int k = 0; k < 4; ++k)
+		lamp(QPointF(x + line * (0.35 + 0.75 * k), where.top() + line * 0.36), line * (k == 0 ? 0.30 : 0.22), k == 0 ? QColor(0xe8, 0x30, 0x30) : QColor(0x30, 0xa0, 0xf0),
+		     k == now ? 1.0 - 0.7 * into : 0);
+	for (int k = 0; k < 4; ++k)
+		lamp(QPointF(x + line * (0.35 + 0.75 * k), where.top() + line * 0.84), line * 0.09, ink, now >= 0 && int(into * 4) == k ? 1.0 : 0);
+	/* The kick heard: 150 ms of light. */
+	const bool in_step = std::abs(lights.hit_off) < 0.08;
+	lamp(QPointF(x + line * 3.65, where.top() + line * 0.5), line * 0.36,
+	     !lights.known ? ink : in_step ? QColor(60, 190, 90) : QColor(0xf0, 0x90, 0x20), lights.hit_ms >= 0 && lights.hit_ms < 150 ? 1 - lights.hit_ms / 200 : 0);
+	painter.restore();
 }
 
 void snurra_deck_waves::paint_lane(QPainter &painter, int i, const deck &where, double along, double across) {

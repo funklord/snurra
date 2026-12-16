@@ -2257,6 +2257,23 @@ loaded after the view is shown can still ask more than the window then
 has -- at the offscreen platform's own 720 px screen the strip still
 overlapped, so `make screenshots` gives it a 1600 x 1200 screen.
 
+**Beat lights, 2026-12-16** {#beat-lights} (the holder: "a tiny beat
+view that flashes main and sub beats for each track and for the output
+totals. So we can tell if something is acting up or not following the
+right tempo"). In a corner of each deck's scrolling waveform, and at the
+other end for all that goes out: four lamps for a bar's beats, the first
+red and larger, a small one for the quarters, lit by the grid; **and a
+lamp for the kicks heard in the sound** (`hits.h`), since lights off the
+grid alone look right over a wrong one. Green within 8 % of a beat or a
+half beat, orange elsewhere. A hit is the bass under 150 Hz rising over
+two and a half times what it was the last tenth of a second; heard by the
+callback at the deck's own fader, so one faded out has none; timed by
+when it reaches the loudspeaker. The output's are held against the deck
+heard most. On the waveforms, which repaint at 60 a second already and
+cost the decks no height. Not told: a track with no bass to hear, or one
+whose kicks are meant to miss the beat. Tested in
+`the_beat_lights_show_a_grid_that_is_wrong`.
+
 **Cues found by themselves, 2026-12-16** {#auto-cues} (the holder: "an
 auto-cue point feature and editable names for the cue points that are
 auto-filled in. First could be the first starting beat, the second is

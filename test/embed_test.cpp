@@ -227,6 +227,7 @@ private slots:
 	void the_bass_followers_panel_and_controller_set_it();
 	void the_rack_holds_as_many_followers_as_are_added();
 	void the_rack_is_a_row_or_a_stack_and_folds();
+	void the_beat_lights_show_a_grid_that_is_wrong();
 	void the_set_is_rated_as_it_plays();
 	void a_decks_cues_are_found_and_named_until_a_hand_takes_them();
 	void a_letter_typed_over_ten_thousand_tunes_is_quick();
@@ -11472,6 +11473,82 @@ void embed_test::the_set_is_rated_as_it_plays() {
 	QVERIFY(button->isChecked());
 	button->click();
 	QVERIFY(!window->isVisible() && !button->isChecked());
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
+}
+
+/*
+ * The beat lights (deck_waves.h): kicks at 120 BPM played on a deck are
+ * heard on the beat by its lamp and by the output's, held against a grid
+ * that is right; against one a quarter beat out the lamps say so -- they
+ * come from the sound, not the grid.
+ */
+void embed_test::the_beat_lights_show_a_grid_that_is_wrong() {
+#ifdef CONFIG_SNURRA_DJ
+	QTemporaryDir dir;
+	const QString path = dir.filePath(QStringLiteral("kicks.wav"));
+	{
+		QFile file(path);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav_of(48000 * 40, [](int i) {
+			const double t = double(i % 24000) / 48000;
+			return int(16000 * std::sin(2 * M_PI * 55 * t) * std::exp(-t * 14) + 1500 * std::sin(2 * M_PI * 700 * i / 48000.0));
+		}));
+	}
+	snurra_cache_beats(path, -1, snurra_beat_grid{ 24000, 0, 10, 48000 });
+	snurra_dj dj;
+	dj.resize(1200, 760);
+	dj.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&dj));
+	snurra_media media;
+	media.path = path;
+	QVERIFY(dj.load(0, media));
+	snurra_tile *tile = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChild<snurra_tile *>();
+	QTRY_VERIFY_WITH_TIMEOUT(tile && tile->beats().valid() && tile->deck()->length() > 0, 10000);
+	snurra_deck_waves *waves = dj.findChild<snurra_deck_waves *>();
+	QVERIFY(waves && waves->fill && waves->fill_output);
+	dj.set_crossfader(-1);
+	tile->set_playing(true);
+	/* How far the kicks seen over two seconds were from the beat, at the
+	 * median, on the deck and on the output; and how many. */
+	auto seen = [&](bool output, int &count) {
+		std::vector<double> off;
+		double before = 1e9;
+		QElapsedTimer t;
+		t.start();
+		while (t.elapsed() < 2200) {
+			snurra_deck_waves::deck where;
+			waves->fill(0, where);
+			snurra_deck_waves::lights_t lights = where.lights;
+			if (output) waves->fill_output(lights);
+			if (lights.hit_ms >= 0 && lights.hit_ms < before) off.push_back(std::abs(lights.hit_off));
+			before = lights.hit_ms;
+			QTest::qWait(8);
+		}
+		count = int(off.size());
+		std::sort(off.begin(), off.end());
+		return off.empty() ? -1.0 : off[off.size() / 2];
+	};
+	QTest::qWait(800);
+	int count = 0;
+	for (const bool output : { false, true }) {
+		const double off = seen(output, count);
+		QVERIFY2(count >= 3 && count <= 6 && off < 0.06, qPrintable(QStringLiteral("%1 kicks, %2 off, output %3").arg(count).arg(off).arg(output)));
+	}
+	tile->set_beats(snurra_beat_grid{ 24000, 6000, 10, 48000 });
+	for (const bool output : { false, true }) {
+		const double off = seen(output, count);
+		QVERIFY2(count >= 3 && off > 0.17, qPrintable(QStringLiteral("a quarter out: %1 kicks, %2 off, output %3").arg(count).arg(off).arg(output)));
+	}
+	/* Drawn: the deck's in its lane, the output's at the other end. */
+	const QRectF lane = waves->lights_rect(0), all = waves->lights_rect(-1);
+	QVERIFY(QRectF(waves->rect()).contains(lane) && QRectF(waves->rect()).contains(all) && !lane.intersects(all));
+	tile->set_playing(false);
+	QTest::qWait(300);
+	snurra_deck_waves::deck where;
+	waves->fill(0, where);
+	QVERIFY(!where.lights.known && where.lights.hit_ms < 0);
 #else
 	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
 #endif

@@ -163,6 +163,11 @@ public:
 	/* All that goes out, for one thread that listens to it (tap.h): made
 	 * at the first asking, and off until turned on. */
 	class snurra_tap &tap();
+	/* The kicks heard in all that goes out (hits.h), once asked for. */
+	snurra_hits &hits() {
+		m_hits_heard.store(true, std::memory_order_relaxed);
+		return m_hits;
+	}
 	const snurra_recording *recording_made() const { return m_recording.get(); }
 
 	int rate() const;
@@ -215,6 +220,9 @@ private:
 	void master(float *out, int frames);
 	std::unique_ptr<snurra_recording> m_recording;
 	std::atomic<snurra_recording *> m_recorder{ nullptr };   /* the same, the callback's */
+	snurra_hits m_hits;
+	std::atomic<bool> m_hits_heard{ false };
+	std::array<float, 2 * 8192> m_before{};   /* the mix before a deck, the callback's */
 	std::unique_ptr<class snurra_tap> m_tap;
 	std::atomic<class snurra_tap *> m_tapped{ nullptr };
 	std::unique_ptr<snurra_output> m_output;

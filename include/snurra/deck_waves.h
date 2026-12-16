@@ -31,6 +31,23 @@ class snurra_deck_waves : public QWidget {
 public:
 	static constexpr int COLUMNS_A_SECOND = 100;
 
+	/*
+	 * Beat lights (the holder, 2026-12-16: "a tiny beat view that flashes
+	 * main and sub beats for each track and for the output totals"): four
+	 * lamps for a bar's beats, the first the larger, lit by the grid, a
+	 * small one under each beat's quarters; and beside them a lamp for the
+	 * kicks heard in the sound itself (hits.h) -- green on the beat or
+	 * half way between two, orange anywhere else: an orange lamp that
+	 * keeps coming is a grid, or a tempo, that is wrong.
+	 */
+	struct lights_t {
+		double beat = -1;      /* beats since the grid's first, -1 no grid */
+		double hit_ms = -1;    /* since the last kick was heard, -1 none */
+		double hit_off = 0;    /* how far that was from the nearest half beat, in beats */
+		bool known = false;    /* a grid to hold it against */
+		/* From a place in beats now, and the last kick's time before now. */
+		void set(double beats_now, double beats_a_second, double ms_since_hit);
+	};
 	struct deck {
 		bool loaded = false;
 		double seconds = 0;   /* where its playhead is, in the track */
@@ -44,6 +61,7 @@ public:
 		QString hot_name[8];
 		unsigned hot_colour[8] = {};   /* as QRgb, 0 for the blue */
 		double loop_from = 0, loop_to = 0;
+		lights_t lights;
 	};
 
 	explicit snurra_deck_waves(QWidget *parent = nullptr);
@@ -60,6 +78,10 @@ public:
 	double span() const { return m_span; }
 
 	std::function<void(int deck, snurra_deck_waves::deck &where)> fill;
+	/* The same for all that goes out: its lights, at the right end. */
+	std::function<void(lights_t &lights)> fill_output;
+	/* Where a lane's lights are drawn, and the output's (deck -1). */
+	QRectF lights_rect(int deck) const;
 	/* A scratch (project.md sec 3f, c3 step 3): a hand put on a deck's
 	 * lane, moved, and taken off -- `seconds` where the hand has the
 	 * record, in the track. */
@@ -134,6 +156,7 @@ private:
 	int m_held = -1;              /* the deck under the hand */
 	double m_held_from = 0;       /* where along its lane the hand went down */
 	double m_held_seconds = 0;    /* and where its record was then */
+	void paint_lights(class QPainter &painter, const QRectF &where, const lights_t &lights, const QString &name) const;
 	void paint_lane(class QPainter &painter, int index, const deck &where, double along, double across);
 };
 

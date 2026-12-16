@@ -186,7 +186,15 @@ float snurra_power(const float *stereo, int frames) {
 
 void snurra_engine::render(float *out, int frames, int64_t present_us) {
 	for (std::atomic<snurra_deck *> &slot : m_slots)
-		if (snurra_deck *deck = slot.load(std::memory_order_acquire)) deck->render_add(out, frames, present_us);
+		if (snurra_deck *deck = slot.load(std::memory_order_acquire)) {
+			/* What this deck adds, told from what was there before. */
+			const bool hear = deck->hits_heard() && size_t(2 * frames) <= m_before.size();
+			if (hear) std::copy(out, out + 2 * frames, m_before.begin());
+			deck->render_add(out, frames, present_us);
+			if (!hear) continue;
+			for (int i = 0; i < 2 * frames; ++i) m_before[size_t(i)] = out[i] - m_before[size_t(i)];
+			deck->hits().hear(m_before.data(), frames, m_output ? m_output->rate() : 48000, present_us);
+		}
 	const int made_at = m_output ? m_output->rate() : 48000;
 	/* Of the decks alone: measured before the first has added itself. */
 	float power = -1;
@@ -207,6 +215,7 @@ void snurra_engine::render(float *out, int frames, int64_t present_us) {
 #endif
 	master(out, frames);
 	if (snurra_recording *recorder = m_recorder.load(std::memory_order_acquire)) recorder->put(out, frames);
+	if (m_hits_heard.load(std::memory_order_relaxed)) m_hits.hear(out, frames, made_at, present_us);
 	if (snurra_tap *tap = m_tapped.load(std::memory_order_acquire)) tap->put(out, frames);
 	m_cycles.fetch_add(1, std::memory_order_release);
 }
