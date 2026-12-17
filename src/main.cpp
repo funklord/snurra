@@ -216,6 +216,24 @@ qint64 parse_time_us(const QString &text) {
 
 }
 
+/* What says or works something out and shows no window is asked over ssh
+ * and by scripts too, where there is no display and Qt would end the
+ * program before it was read. */
+static void need_no_display(int argc, char *argv[]) {
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+	if (qEnvironmentVariableIsSet("DISPLAY") || qEnvironmentVariableIsSet("WAYLAND_DISPLAY") || qEnvironmentVariableIsSet("QT_QPA_PLATFORM")) return;
+	for (int i = 1; i < argc && qstrcmp(argv[i], "--") != 0; ++i)
+		for (const char *quiet : { "--version", "--help", "-h", "--scan", "--export-scans", "--import-mapping" })
+			if (qstrncmp(argv[i], quiet, qstrlen(quiet)) == 0 && (argv[i][qstrlen(quiet)] == 0 || argv[i][qstrlen(quiet)] == '=')) {
+				qputenv("QT_QPA_PLATFORM", "offscreen");
+				return;
+			}
+#else
+	Q_UNUSED(argc)
+	Q_UNUSED(argv)
+#endif
+}
+
 /*
  * snurra: one tile per process (project.md sec 3b). Started with a file,
  * it opens a tile for it at the pointer -- where the file was clicked in a
@@ -223,6 +241,7 @@ qint64 parse_time_us(const QString &text) {
  * snurra is letting go, and shows nothing until that tile arrives.
  */
 int main(int argc, char *argv[]) {
+	need_no_display(argc, argv);
 	QApplication app(argc, argv);
 	/* Dark where the desktop is, and following it when it changes
 	 * (project.md sec 3b): qtkit's, as every GUI here; $SNURRA_THEME says
