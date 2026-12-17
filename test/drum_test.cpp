@@ -10,6 +10,7 @@
 #include <set>
 
 #include "snurra/drum_follower.h"
+#include "snurra/fill.h"
 #include "snurra/fx.h"
 #include "snurra/clock.h"
 #include "test_bytes.h"
@@ -100,6 +101,8 @@ private slots:
 	void every_kit_makes_each_part_its_own_way();
 	void the_follower_plays_with_a_deck_and_swings();
 	void a_sound_of_ones_own_is_played_at_the_tone();
+	void a_fill_starts_in_time_and_never_late();
+	void every_fill_is_one_gesture_and_lands_together();
 };
 
 /* A kick on the first beat's first sixteenth, a hat on its third, and a
@@ -415,6 +418,101 @@ void drum_test::a_sound_of_ones_own_is_played_at_the_tone() {
 		voice.render_add(rest.data(), RATE / 5, RATE, sound);
 		QVERIFY(!voice.sounding());
 	}
+}
+
+/* Wherever it is asked for, from a place still to come, half a bar long or
+ * a beat, and to the end of a bar. */
+void drum_test::a_fill_starts_in_time_and_never_late() {
+	for (int k = -320; k < 320; ++k) {
+		const double beat = k / 20.0;
+		snurra_fill fill;
+		const int64_t bar = snurra_fill_at(beat, fill);
+		QVERIFY(fill.from == 8 || fill.from == 12);
+		const double starts = 4.0 * double(bar) + fill.from / 4.0;
+		QVERIFY2(starts >= beat && starts - beat < 3, qPrintable(QStringLiteral("asked at %1, started at %2").arg(beat).arg(starts)));
+	}
+}
+
+/* Each gesture over a busy bar of each follower's: what is before it left
+ * as it was, nothing held into it, the notes the chord's own or the bass's
+ * walk home, the same silences for all where all are to be silent, and the
+ * bar after struck by every one on its first sixteenth. */
+void drum_test::every_fill_is_one_gesture_and_lands_together() {
+	const uint16_t a_minor = 1u << 9 | 1u << 0 | 1u << 4;
+	for (int kind = 0; kind < SNURRA_FILLS; ++kind) {
+		for (int from : { 8, 12 }) {
+			const snurra_fill fill{ from, kind };
+			const QByteArray where = QStringLiteral("gesture %1 from %2").arg(kind).arg(from).toLatin1();
+			snurra_drum_bar drums;
+			snurra_bass_bar bass;
+			snurra_chord_bar chords;
+			snurra_guitar_bar guitar;
+			for (size_t s = 0; s < 16; ++s) {
+				drums[s].velocity = { 0.5f, 0.5f, 0.5f };
+				if (s % 2) continue;
+				bass[s] = { true, 33, 6, 0.5f, false, false };
+				chords[s].on = guitar[s].on = true;
+				chords[s].bottom = guitar[s].bottom = 57;
+				chords[s].mask = guitar[s].mask = a_minor;
+				chords[s].steps = guitar[s].steps = 9;
+				chords[s].velocity = guitar[s].velocity = 0.5f;
+			}
+			const snurra_drum_bar was = drums;
+			snurra_fill_drums(drums, fill);
+			snurra_fill_bass(bass, fill, 33, 29);   /* A to F */
+			snurra_fill_chords(chords, fill);
+			snurra_fill_guitar(guitar, fill);
+			int struck = 0;
+			float last = 0;
+			for (int step = 0; step < 16; ++step) {
+				const size_t s = size_t(step);
+				if (step < from) {
+					QVERIFY2(drums[s].velocity == was[s].velocity, where.constData());
+					QVERIFY2(bass[s].on == (step % 2 == 0) && (!bass[s].on || step + bass[s].steps <= from), where.constData());
+					QVERIFY2(!chords[s].on || step + chords[s].steps <= from, where.constData());
+					QVERIFY2(!guitar[s].on || step + guitar[s].steps <= from, where.constData());
+					continue;
+				}
+				struck += drums[s].any();
+				if (drums[s].any()) last = std::max(drums[s].velocity[SNURRA_DRUM_SNARE], drums[s].velocity[SNURRA_DRUM_KICK]);
+				QCOMPARE(drums[s].velocity[SNURRA_DRUM_HAT], 0.0f);
+				if (bass[s].on) QVERIFY2(bass[s].pitch >= 28 && bass[s].pitch <= 57 && step + bass[s].steps <= 16, where.constData());
+				for (const bool on : { chords[s].on, guitar[s].on })
+					if (on) QVERIFY2(step + (chords[s].on ? chords[s].steps : guitar[s].steps) <= 16, where.constData());
+				if (chords[s].on) QCOMPARE(chords[s].mask, a_minor);
+				if (guitar[s].on) QCOMPARE(guitar[s].mask, a_minor);
+				/* Hits together, and silences together. */
+				if (kind == SNURRA_FILL_HITS) QVERIFY2(drums[s].any() == bass[s].on && bass[s].on == chords[s].on && chords[s].on == guitar[s].on, where.constData());
+				if (kind == SNURRA_FILL_BREAK && step < 14) QVERIFY2(!drums[s].any() && !bass[s].on && !chords[s].on && !guitar[s].on, where.constData());
+			}
+			QVERIFY2(struck >= 2 && last >= 0.95f, where.constData());   /* full by its end */
+			/* Into F from under it: its leading note, or its fifth. */
+			const int home = bass[15].on ? bass[15].pitch : bass[14].pitch;
+			QVERIFY2((bass[15].on && (home - 29 + 1) % 12 == 0) || (home - 29 + 5) % 12 == 0, qPrintable(QString::fromLatin1(where) + QStringLiteral(": %1").arg(home)));
+
+			snurra_drum_bar next_drums;
+			snurra_bass_bar next_bass;
+			snurra_chord_bar next_chords;
+			snurra_guitar_bar next_guitar;
+			next_bass[6] = { true, 36, 1, 0.5f, true, false };
+			next_chords[4] = chords[4];
+			next_guitar[6] = guitar[6];
+			next_guitar[6].dead = true;
+			snurra_land_drums(next_drums);
+			snurra_land_bass(next_bass, 29);
+			snurra_land_chords(next_chords);
+			snurra_land_guitar(next_guitar);
+			QCOMPARE(next_drums[0].velocity[SNURRA_DRUM_KICK], 1.0f);
+			QVERIFY(next_bass[0].on && next_bass[0].pitch == 29 && next_bass[0].velocity == 1 && next_bass[0].steps <= 6);
+			QVERIFY(next_chords[0].on && next_chords[0].velocity == 1 && next_chords[0].steps <= 4);
+			QVERIFY(next_guitar[0].on && !next_guitar[0].dead && next_guitar[0].velocity == 1);
+		}
+	}
+	/* One with no chords in the bar stays silent rather than invent one. */
+	snurra_chord_bar none;
+	snurra_fill_chords(none, snurra_fill{ 8, SNURRA_FILL_HITS });
+	snurra_land_chords(none);
+	for (const snurra_chord_step &step : none) QVERIFY(!step.on);
 }
 
 int run_drum_tests(int argc, char **argv) {

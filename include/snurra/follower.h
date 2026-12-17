@@ -17,6 +17,8 @@
 #include "snurra/beats.h"
 #include "snurra/engine.h"
 
+struct snurra_fill;
+
 class snurra_source;
 class snurra_tile;
 
@@ -86,6 +88,19 @@ public:
 	/* The bar playing now, for a view and for a test; -1 none. */
 	int64_t bar_now() const { return m_bar_now.load(std::memory_order_relaxed); }
 
+	/*
+	 * Fills (fill.h): `fill` played in bar `bar` as soon as it can be,
+	 * the next landed on; one at a time, the last asked. And by itself at
+	 * the end of every `bars` bars counted from the track's first, 0 for
+	 * never, the gestures in turn. fill_beat() is the beat, from the bars'
+	 * first, whose sound can still be changed if told now: false with
+	 * nothing followed. filling(): one is wanted and not over.
+	 */
+	void fill(int64_t bar, const snurra_fill &fill);
+	void set_fill_every(int bars);
+	bool fill_beat(int64_t ahead_us, double &beat) const;
+	bool filling() const;
+
 	void render_add(float *out, int frames, int rate, int64_t present_us) override;
 	void music(float power, int frames, int rate) override;
 	/* How far it is as loud as the music: 0, always as loud as its level
@@ -120,6 +135,11 @@ protected:
 	/* A bar, its four beats heard, in sixteen words for the callback. */
 	virtual std::array<uint32_t, 16> compose(int64_t bar, const lead_t &lead) = 0;
 
+	/* `words`, a bar composed, with `fill` in it; `next`, the one after
+	 * as composed, null where it is not yet. And a bar after one. */
+	virtual void fill_in(int64_t bar, const lead_t &lead, const snurra_fill &fill, const std::array<uint32_t, 16> *next, std::array<uint32_t, 16> &words) = 0;
+	virtual void land(int64_t bar, const lead_t &lead, std::array<uint32_t, 16> &words) = 0;
+
 	/* ---- the callback's ---- */
 	/* A sixteenth begins: its word, 0 where none is known. */
 	virtual void begin_step(int64_t step, uint32_t word, int rate, int transpose) = 0;
@@ -153,6 +173,8 @@ private:
 	void forget_bars();
 	void take_up(int64_t step, int rate, int transpose);
 	void publish(int64_t bar, const std::array<uint32_t, 16> &words);
+	bool fill_of(int64_t bar, snurra_fill &fill) const;
+	std::array<uint32_t, 16> filled(int64_t bar, const lead_t &lead);
 	bool word_of(int64_t bar, int step, uint32_t &word) const;
 
 	const QString m_stem_name;
@@ -161,6 +183,7 @@ private:
 	mutable std::mutex m_lock;
 	std::condition_variable m_wake;
 	bool m_stop = false;
+	bool m_told = false;   /* a fill asked: a pass at once */
 	lead_t m_lead;
 	uint64_t m_asked_version = 0;
 	std::thread m_worker;
@@ -183,6 +206,16 @@ private:
 	 * and a jump back finds them. */
 	uint64_t m_made = 1;
 	std::array<uint64_t, 16> m_slot_made{};
+	/* Each slot's bar as composed, and as given to the callback: the
+	 * same but for a fill, which is laid over it without its being
+	 * composed anew. */
+	std::array<std::array<uint32_t, 16>, 16> m_slot_composed{}, m_slot_given{};
+	std::array<int64_t, 16> m_slot_composed_bar{};
+
+	/* The fill asked, in three words; from 0 is none. */
+	std::atomic<int64_t> m_fill_bar{ INT64_MIN };
+	std::atomic<int> m_fill_from{ 0 }, m_fill_kind{ 0 };
+	std::atomic<int> m_fill_every{ 0 };
 
 	/* Shared with the callback, lock-free. */
 	std::array<std::atomic<int64_t>, 16> m_slot_bar{};

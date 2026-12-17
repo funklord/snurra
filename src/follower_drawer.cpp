@@ -78,6 +78,18 @@ void snurra_follower_drawer::fill() {
 	row->setContentsMargins(0, 0, 0, 0);
 	row->setSpacing(2);
 	const int size = fontMetrics().height() * 7 / 4;   /* a strip's knob (mixer.cpp) */
+	/* A fill by them all, where a hand is as they play. */
+	if (!m_rack->devices().isEmpty()) {
+		QToolButton *fill = new QToolButton(m_body);
+		fill->setObjectName(QStringLiteral("snurra-fill-strip"));
+		fill->setText(tr("FILL"));
+		fill->setAccessibleName(m_rack->fill_button()->accessibleName());
+		fill->setToolTip(m_rack->fill_button()->toolTip());
+		fill->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Expanding);
+		connect(fill, &QToolButton::pressed, m_rack, [rack = m_rack] { rack->fill(); });
+		row->addWidget(fill);
+		m_controls.append({ QStringLiteral("fill"), fill });
+	}
 	for (const QString &word : m_rack->devices()) {
 		snurra_follower_panel *panel = m_rack->panel(word);
 		QWidget *strip = new QWidget(m_body);

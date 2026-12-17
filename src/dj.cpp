@@ -52,6 +52,7 @@
 
 #ifdef CONFIG_SNURRA_FOLLOWERS
 #include "snurra/follower_drawer.h"
+#include "snurra/follower_panel.h"
 #include "snurra/follower_rack.h"
 #endif
 #include "snurra/beats.h"
@@ -87,10 +88,12 @@
 #include "snurra/timeline.h"
 #ifdef CONFIG_SNURRA_LYRICS
 #include "snurra/lyrics.h"
+#include "snurra/lyric_strip.h"
 #include "snurra/lyrics_maker.h"
 #include "snurra/screen.h"
 #endif
 
+Q_LOGGING_CATEGORY(decks_log, "snurra.decks", QtInfoMsg)
 Q_LOGGING_CATEGORY(continuous_log, "snurra.decks.continuous", QtInfoMsg)
 
 namespace {
@@ -323,8 +326,12 @@ public:
 	 * browser below holding empty rows (2026-12-08). Four decks with the
 	 * waveforms now ask some 1020 px; a shorter screen has `compact`. */
 	QSize minimumSizeHint() const override {
+		/* On a phone, what the section shown leaves it: the music's list
+		 * has better use for the rest. */
+		if (touched) return QFrame::minimumSizeHint();
 		return QFrame::minimumSizeHint().expandedTo(QSize(0, fontMetrics().height() * 8));
 	}
+	bool touched = false;   /* laid out for a finger */
 	std::function<void(const QString &path, qint64 from_us, qint64 to_us)> on_drop;   /* a mix's track, or 0 and -1 */
 	/* A tile of a window dropped here, as the drag carries it: its
 	 * process's socket and its index there (snurra_wire::TILE_MIME). */
@@ -602,12 +609,15 @@ public:
 		for (QToolButton *one : buttons()) {
 			if (modest && counted++ >= 1) continue;
 			wide += one->sizeHint().width() + row->spacing();
-			high = std::max(high, one->sizeHint().height());
+			high = std::max(high, height_of(one));
 		}
 		if (modest) wide += more->sizeHint().width();
-		return { wide, std::max(high, more->sizeHint().height()) };
+		return { wide, std::max(high, height_of(more)) };
 	}
-	QSize minimumSizeHint() const override { return more->sizeHint(); }
+	QSize minimumSizeHint() const override { return { more->sizeHint().width(), height_of(more) }; }
+	/* As made for a finger too, which is asked as a least height: the
+	 * hint alone left "record" 24 of its 42 pixels (2026-12-17). */
+	static int height_of(const QToolButton *one) { return std::max(one->sizeHint().height(), one->minimumHeight()); }
 
 	/* A button the layout offers on the row, or not -- a phone's that has
 	 * its section, or none for a finger -- as against one folded here. */
@@ -800,6 +810,7 @@ public:
 	/* The player also in a window, following it (sec 3f): beside the
 	 * strip, where a window can be started. */
 	QToolButton *set_window = nullptr;
+	QToolButton *master_button = nullptr;
 	void show_set(bool shown) {
 		set_view->setVisible(shown);
 #ifdef Q_OS_ANDROID
@@ -1066,6 +1077,47 @@ public:
 		}
 		for (QToolButton *one : slot_widgets.value(QStringLiteral("sections"))->findChildren<QToolButton *>()) one->setChecked(one->text() == name);
 	}
+	/* What is going in a section (snurra_show_active), by its name in the
+	 * layout: something heard, or that moves by itself, and left so when
+	 * the section is out of sight. */
+	bool going(const QString &name) const {
+		auto any = [this](const std::function<bool(const dj_deck &)> &one) {
+			return std::any_of(decks.begin(), decks.end(), [&](const dj_deck *deck) { return one(*deck); });
+		};
+		if (name == QLatin1String("FX")) return any([](const dj_deck &deck) { return deck.effects->effect_going(); });
+		if (name == QLatin1String("drums")) return any([](const dj_deck &deck) { return deck.effects->drums_going(); });
+		if (name == QLatin1String("cues")) return any([](const dj_deck &deck) { return deck.tile && (deck.tile->looping() || deck.tile->slip()); });
+		if (name == QLatin1String("EQ"))
+			return any([](const dj_deck &deck) {
+				return deck.onward->isChecked() || (deck.tile && (!(deck.tile->state().eq == snurra_eq()) || std::abs(deck.tile->filter()) >= 0.02f));
+			});
+		if (name == QLatin1String("pad")) return pad && (pad->touched() || pad->held());
+		if (name == QLatin1String("music")) return automatic && automatic->isChecked();
+		if (name == QLatin1String("master")) {
+			if (master_fx && (master_fx->effect_going() || master_fx->drums_going())) return true;
+			if (!engine) return false;
+			return engine->master_eq(0) != 0 || engine->master_eq(1) != 0 || engine->master_eq(2) != 0 || (engine->recording_made() && engine->recording_made()->going());
+		}
+#ifdef CONFIG_SNURRA_FOLLOWERS
+		if (name == QLatin1String("followers") && rack) {
+			const QStringList words = rack->devices();
+			return std::any_of(words.begin(), words.end(), [this](const QString &word) { return rack->panel(word)->on(); });
+		}
+#endif
+		return false;
+	}
+	/* Each button that opens one, a phone's section or the view's own row,
+	 * lit while it is so. */
+	void show_going() {
+		for (QToolButton *one : slot_widgets.value(QStringLiteral("sections"))->findChildren<QToolButton *>(Qt::FindDirectChildrenOnly))
+			snurra_show_active(one, going(one->text()));
+		snurra_show_active(pad_button, going(QStringLiteral("pad")));
+		snurra_show_active(master_button, going(QStringLiteral("master")));
+#ifdef CONFIG_SNURRA_FOLLOWERS
+		snurra_show_active(rack_button, going(QStringLiteral("followers")));
+		if (drawer) snurra_show_active(drawer->handle(), going(QStringLiteral("followers")));
+#endif
+	}
 	void make_sections() {
 		QWidget *bar = slot_widgets.value(QStringLiteral("sections"));
 		const QStringList names = all_sections();
@@ -1145,6 +1197,7 @@ public:
 	void set_touch(bool touch) {
 		const int high = touch ? snurra_tile::TOUCH : 0;
 		for (dj_deck *deck : decks) touch_deck(deck, touch);
+		name_sides();
 		for (const char *name : { "buttons", "sections" })
 			for (QToolButton *one : slot_widgets.value(QLatin1String(name))->findChildren<QToolButton *>()) one->setMinimumHeight(high);
 		slot_widgets.value(QStringLiteral("crossfader"))->setMaximumHeight(touch ? snurra_tile::TOUCH : QWIDGETSIZE_MAX);
@@ -1159,9 +1212,13 @@ public:
 		if (browser) browser->set_touch(touch);
 		if (master_fx) master_fx->set_touch(touch, touch);
 		if (pad) pad->set_touch(touch);
+#ifdef CONFIG_SNURRA_FOLLOWERS
+		if (rack) rack->set_touch(touch);
+#endif
 		if (mixer) mixer->set_wanted(!touch);
 	}
 	void touch_deck(dj_deck *deck, bool touch) {
+		deck->touched = touch;
 		for (const char *name : { "transport", "load", "tools" }) {
 			QWidget *part = deck->parts.value(QLatin1String(name));
 			QList<QToolButton *> buttons = part->findChildren<QToolButton *>();
@@ -1180,9 +1237,6 @@ public:
 		 * view wider than it was. */
 		deck->onward->setMinimumWidth(touch ? 0 : 1);
 		deck->onward->setSizePolicy(touch ? QSizePolicy::Fixed : QSizePolicy::Preferred, QSizePolicy::Fixed);
-		/* On a phone upright two decks share 317: the crossfader's side
-		 * and continuous play one over the other, each word whole. */
-		static_cast<QBoxLayout *>(deck->onward->parentWidget()->layout())->setDirection(touch && layout_now != QLatin1String("phone-wide") ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
 		const bool wide = layout_now == QLatin1String("phone-wide");
 		deck->effects->set_touch(touch, touch && wide);
 		if (!deck->tile) return;
@@ -1325,8 +1379,11 @@ public:
 			/* The deck's letter first: a loaded deck shows its track, not
 			 * its name, and decks can be arranged in any order. */
 			const QString letter(QChar(QLatin1Char(char('A' + i))));
+			/* On a phone two decks share 317, and this a row with another
+			 * button: short there, which end it is said at the fader's. */
 			decks[i]->side->setText(chosen ? snurra_dj::tr("%1: %2").arg(letter, word)
-			                               : snurra_dj::tr("%1: %2 (default)").arg(letter, word));
+			                        : layout.touch() ? snurra_dj::tr("%1: auto").arg(letter)
+			                                         : snurra_dj::tr("%1: %2 (default)").arg(letter, word));
 		}
 		left_side->setText(on[LEFT].join(QLatin1Char(' ')));
 		right_side->setText(on[RIGHT].join(QLatin1Char(' ')));
@@ -1811,7 +1868,11 @@ bool snurra_dj_private::unfold_player(const snurra_tile_state &outer, int deck, 
 	 * then, and the deck that held it stops on that frame. */
 	const qint64 now = snurra_clock_us();
 	const qint64 period_us = qint64(engine->period()) * 1000000 / rate;
-	const qint64 at = now + engine->latency_us() + period_us + 100000;
+	/* As long as the decks' tiles take to make, and no hurry: the one that
+	 * held it plays on till then. A tenth of a second was too short on a
+	 * busy machine, 200 ms to make two, and the rest was silence
+	 * (2026-12-17). */
+	const qint64 at = now + engine->latency_us() + period_us + 500000;
 	const int64_t time = snurra_us_to_frames(outer.playing ? outer.position_now(at) : outer.position_us, rate);
 	if (outer.playing && holder) {
 		/* On the one frame: the decks start there at their full, with the
@@ -2969,6 +3030,7 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 	 * made it yet -- making it opens the output. */
 	QToolButton *master = new QToolButton(this);
 	master->setObjectName(QStringLiteral("snurra-master-toggle"));
+	d->master_button = master;
 	master->setText(tr("MASTER"));
 	master->setCheckable(true);
 	snurra_show_on(master);
@@ -3144,6 +3206,19 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 		snurra_dj_private::may_narrow(d->screen_button);
 		d->buttons->addWidget(d->screen_button);
 		connect(d->screen_button, &QToolButton::toggled, d->dance_screen, [this](bool on) { d->dance_screen->setVisible(on); });
+		/* And the line sung, over the decks (lyric_strip.h). */
+		snurra_lyric_strip *strip = new snurra_lyric_strip([this] {
+			QList<snurra_tile *> tiles;
+			for (dj_deck *deck : d->decks)
+				if (deck->tile) tiles << deck->tile;
+			return tiles;
+		}, this);
+		d->slot_widgets.insert(QStringLiteral("lyrics"), strip);
+		connect(d->dance_screen, &snurra_screen::lyrics_made, strip, [strip](const QString &track) {
+			strip->set_making(track, QString());
+			strip->read_again(track);
+		});
+		connect(d->dance_screen, &snurra_screen::lyrics_making, strip, &snurra_lyric_strip::set_making);
 		/* Closed by its own window's button: the button off too. */
 		connect(d->dance_screen, &snurra_screen::shown, d->screen_button, &QToolButton::setChecked);
 #endif
@@ -3208,6 +3283,10 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 	match->setInterval(500);
 	connect(match, &QTimer::timeout, this, [this] { d->mark_matches(); });
 	match->start();
+	QTimer *going = new QTimer(this);
+	going->setInterval(150);
+	connect(going, &QTimer::timeout, this, [this] { d->show_going(); });
+	going->start();
 	connect(d->crossfader, &QSlider::valueChanged, this, [this](int value) {
 		d->position = value / 100.0;
 		d->apply_crossfader();
@@ -3505,6 +3584,7 @@ bool snurra_dj::set_layout(const QString &which, QString *error) {
 		 * not on a finger's layouts, whose row it would crowd. */
 		button_row::offer(d->screen_button, !d->layout.touch());
 		if (d->layout.touch()) d->dance_screen->hide();
+		static_cast<snurra_lyric_strip *>(d->slot_widgets.value(QStringLiteral("lyrics")))->set_placed(placed.contains(QStringLiteral("lyrics")));
 #endif
 		return true;
 	}
@@ -3523,7 +3603,9 @@ void snurra_dj::set_layout_by_screen(bool on) {
 void snurra_dj::follow_screen() {
 	if (!d->by_screen || QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).contains(QStringLiteral("decks/layout"))) return;
 	const QString wanted = d->default_layout();
-	if (wanted != d->layout_now) set_layout(wanted);
+	QString why;
+	if (wanted != d->layout_now && !set_layout(wanted, &why))
+		qCWarning(decks_log, "the layout for this screen, %s, could not be applied: %s; %s stays", qUtf8Printable(wanted), qUtf8Printable(why), qUtf8Printable(d->layout_now));
 }
 
 void snurra_dj::resizeEvent(QResizeEvent *event) {

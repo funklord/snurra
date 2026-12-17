@@ -39,6 +39,9 @@ public:
 	 * (decks/effect_pads; closed, the default, keeps nothing). */
 	void show_pads(bool shown);
 	bool pads_shown() const;
+	/* What is going in it: the effect or a pad held, and its drums. */
+	bool effect_going() const;
+	bool drums_going() const;
 	/* The pads opened or folded away, or its boxes onto other lines: the
 	 * window around it may fit itself again (a player's, which keeps its
 	 * height to what shows). */
@@ -106,6 +109,7 @@ private:
 	QWidget *m_pads;
 	QWidget *m_drums;
 	bool m_lent = false;
+	class QHBoxLayout *m_drum_how = nullptr, *m_drum_how_too = nullptr;   /* how the drums go: a line, or two */
 	snurra_knob *m_bands[3] = {};
 	snurra_knob *m_extra = nullptr;        /* a scene's last, shown where it has one */
 	QList<QToolButton *> m_rolls;          /* shortest first */

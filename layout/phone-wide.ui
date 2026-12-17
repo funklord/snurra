@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
  The deck view for a phone on its side: as phone.ui, in half the height:
- no lanes, each deck's play beside its waveform and its two faders and
- its jumps on one row, and the crossfader beside the sections.
+ no lanes, each deck's play and jumps beside its waveform, its two faders
+ under them where the section leaves room, and the crossfader beside the
+ sections.
 -->
 <ui version="4.0">
  <class>phone_wide</class>
@@ -14,12 +15,15 @@
    <string>snurra, for a phone on its side</string>
   </property>
   <property name="touch" stdset="0"><bool>true</bool></property>
-  <layout class="QVBoxLayout" name="column" stretch="1,100,100,0">
+  <layout class="QVBoxLayout" name="column" stretch="0,1,100,100,0">
    <property name="spacing"><number>3</number></property>
    <property name="leftMargin"><number>4</number></property>
    <property name="topMargin"><number>4</number></property>
    <property name="rightMargin"><number>4</number></property>
    <property name="bottomMargin"><number>4</number></property>
+   <item>
+    <widget class="QWidget" name="lyrics" native="true"/>
+   </item>
    <item>
     <widget class="QWidget" name="decks" native="true">
      <layout class="QVBoxLayout" name="deck" stretch="0,0,0,0,0,0,0,1">
@@ -48,9 +52,12 @@
        </layout>
       </item>
       <item>
-       <layout class="QHBoxLayout" name="deck_play" stretch="0,1">
+       <layout class="QHBoxLayout" name="deck_play" stretch="0,0,1">
         <item>
          <widget class="QWidget" name="transport" native="true"/>
+        </item>
+        <item>
+         <widget class="QWidget" name="jump" native="true"/>
         </item>
         <item>
          <widget class="QWidget" name="waveform" native="true"/>
@@ -58,17 +65,21 @@
        </layout>
       </item>
       <item>
-       <layout class="QHBoxLayout" name="deck_faders" stretch="1,1,0">
-        <item>
-         <widget class="QWidget" name="level" native="true"/>
-        </item>
-        <item>
-         <widget class="QWidget" name="speed" native="true"/>
-        </item>
-        <item>
-         <widget class="QWidget" name="jump" native="true"/>
-        </item>
-       </layout>
+       <widget class="QWidget" name="faders_part" native="true">
+        <property name="not_in" stdset="0"><string>music followers</string></property>
+        <layout class="QHBoxLayout" name="deck_faders" stretch="1,1">
+         <property name="leftMargin"><number>0</number></property>
+         <property name="topMargin"><number>0</number></property>
+         <property name="rightMargin"><number>0</number></property>
+         <property name="bottomMargin"><number>0</number></property>
+         <item>
+          <widget class="QWidget" name="level" native="true"/>
+         </item>
+         <item>
+          <widget class="QWidget" name="speed" native="true"/>
+         </item>
+        </layout>
+       </widget>
       </item>
       <item>
        <widget class="QWidget" name="cues_part" native="true">

@@ -44,7 +44,8 @@ where it is quiet. Each has its instruments or styles to start from: an
 808 or a slap bass, a boom bap kit, disco's muted guitar scratch, house's
 organ stabs. Their levels pull out on long faders beside the mixer's, and
 "dynamics" makes one as loud as the music is: quiet in a break, back with
-the drop.
+the drop. FILL has all of them play one fill together into the next bar,
+when you press it or every so many bars.
 
 A track that comes onto a deck has its cues found and named -- first beat,
 drop, breakdown, hook, outro -- until you change one, and then they are

@@ -408,6 +408,25 @@ void snurra_show_on(QAbstractButton *button) {
 	                              .arg(QLatin1String(kind)));
 }
 
+static const char ACTIVE[] = "snurra-active", PLAIN_STYLE[] = "snurra-plain-style";
+
+bool snurra_shown_active(const QAbstractButton *button) { return button->property(ACTIVE).toBool(); }
+
+void snurra_show_active(QAbstractButton *button, bool active) {
+	if (!button || snurra_shown_active(button) == active) return;
+	button->setProperty(ACTIVE, active);
+	if (!active) {
+		button->setStyleSheet(button->property(PLAIN_STYLE).toString());
+		return;
+	}
+	button->setProperty(PLAIN_STYLE, button->styleSheet());
+	/* White on this green is 4.9 to 1, on a light desktop or a dark one. */
+	const QString kind = button->inherits("QPushButton") ? QStringLiteral("QPushButton") : QStringLiteral("QToolButton");
+	button->setStyleSheet(QStringLiteral("%1 { background: #217a3c; color: white; border: 1px solid #217a3c; border-radius: 2px; }"
+	                                     "%1:checked { border: 2px solid palette(highlight); }")
+	                              .arg(kind));
+}
+
 void snurra_menu_on_hold(QWidget *widget) {
 	snurra_menu_on_hold(widget, widget, true);
 }

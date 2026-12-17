@@ -9,6 +9,7 @@
 #include "snurra/bass_follower.h"
 #include "snurra/clock.h"
 #include "snurra/deck.h"
+#include "snurra/fill.h"
 #include "snurra/source.h"
 #include "snurra/tile.h"
 
@@ -55,6 +56,7 @@ float snurra_follower::lead_t::stem_level(const QString &name) const {
 
 snurra_follower::snurra_follower(const char *stem, bool harmonic) : m_stem_name(QString::fromLatin1(stem)), m_harmonic(harmonic) {
 	for (std::atomic<int64_t> &bar : m_slot_bar) bar.store(WRITING);
+	m_slot_composed_bar.fill(WRITING);
 }
 
 snurra_follower::~snurra_follower() {
@@ -126,6 +128,63 @@ void snurra_follower::forget_bars() {
 	forget();
 	++m_made;
 	for (std::atomic<int64_t> &bar : m_slot_bar) bar.store(WRITING, std::memory_order_release);
+	m_slot_composed_bar.fill(WRITING);
+}
+
+void snurra_follower::fill(int64_t bar, const snurra_fill &fill) {
+	m_fill_bar.store(INT64_MIN, std::memory_order_release);   /* none, while its parts change */
+	m_fill_from.store(fill.from, std::memory_order_relaxed);
+	m_fill_kind.store(fill.kind, std::memory_order_relaxed);
+	m_fill_bar.store(bar, std::memory_order_release);
+	{
+		std::lock_guard<std::mutex> hold(m_lock);
+		m_told = true;
+	}
+	m_wake.notify_all();
+}
+
+void snurra_follower::set_fill_every(int bars) { m_fill_every.store(std::max(0, bars), std::memory_order_relaxed); }
+
+bool snurra_follower::fill_beat(int64_t ahead_us, double &beat) const {
+	const uint32_t before = m_clock_version.load(std::memory_order_acquire);
+	const int64_t at_us = m_clock_us.load(std::memory_order_relaxed);
+	const double at_beat = m_clock_beat.load(std::memory_order_relaxed), per_us = m_clock_rate.load(std::memory_order_relaxed);
+	std::atomic_thread_fence(std::memory_order_acquire);
+	if (!on() || per_us <= 0 || (before & 1u) || before != m_clock_version.load(std::memory_order_relaxed)) return false;
+	beat = at_beat + double(snurra_clock_us() + ahead_us - at_us) * per_us;
+	return true;
+}
+
+bool snurra_follower::filling() const {
+	const int64_t bar = m_fill_bar.load(std::memory_order_acquire), now = m_bar_now.load(std::memory_order_relaxed);
+	return on() && now >= 0 && bar >= now && bar <= now + 1;
+}
+
+/* The fill in bar `bar`, if any: the one asked for, else the one due. */
+bool snurra_follower::fill_of(int64_t bar, snurra_fill &fill) const {
+	if (m_fill_bar.load(std::memory_order_acquire) == bar) {
+		fill.from = m_fill_from.load(std::memory_order_relaxed);
+		fill.kind = m_fill_kind.load(std::memory_order_relaxed);
+		return true;
+	}
+	const int every = m_fill_every.load(std::memory_order_relaxed);
+	if (every <= 0 || bar < 0 || (bar + 1) % every != 0) return false;
+	fill.from = 8;
+	fill.kind = int((bar / every) % SNURRA_FILLS);
+	return true;
+}
+
+/* A bar composed as it is to be played: with its fill, and landed on
+ * where the one before has one. */
+std::array<uint32_t, 16> snurra_follower::filled(int64_t bar, const lead_t &lead) {
+	std::array<uint32_t, 16> words = m_slot_composed[slot_of(bar)];
+	snurra_fill fill;
+	if (fill_of(bar - 1, fill)) land(bar, lead, words);
+	if (fill_of(bar, fill)) {
+		const size_t next = slot_of(bar + 1);
+		fill_in(bar, lead, fill, m_slot_composed_bar[next] == bar + 1 ? &m_slot_composed[next] : nullptr, words);
+	}
+	return words;
 }
 
 void snurra_follower::publish(int64_t bar, const std::array<uint32_t, 16> &words) {
@@ -156,8 +215,9 @@ void snurra_follower::work() {
 		uint64_t version = 0;
 		{
 			std::unique_lock<std::mutex> hold(m_lock);
-			m_wake.wait_for(hold, std::chrono::milliseconds(30), [this] { return m_stop; });
+			m_wake.wait_for(hold, std::chrono::milliseconds(30), [this] { return m_stop || m_told; });
 			if (m_stop) return;
+			m_told = false;
 			lead = m_lead;
 			version = m_asked_version;
 			take_asked();
@@ -341,8 +401,20 @@ bool snurra_follower::pass(const lead_t &lead, uint64_t version, int64_t now_us)
 			const int64_t stem_got = m_stem && got > 0 ? read(m_stem.get(), stem_buffer, start) : 0;
 			hear(index, buffer.data(), got, stem_got > 0 ? stem_buffer.data() : nullptr, stem_got, lead.rate);
 		}
-		publish(bar, compose(bar, lead));
+		m_slot_composed[slot] = compose(bar, lead);
+		m_slot_composed_bar[slot] = bar;
 		m_slot_made[slot] = m_made;
+		m_slot_given[slot] = filled(bar, lead);
+		publish(bar, m_slot_given[slot]);
+	}
+	/* A fill laid over them where one is asked or due, or its next bar has
+	 * since been composed; told to the callback only where it differs. */
+	for (int64_t bar = bar_now; bar <= bar_now + 1; ++bar) {
+		const size_t slot = slot_of(bar);
+		const std::array<uint32_t, 16> words = filled(bar, lead);
+		if (words == m_slot_given[slot] && m_slot_bar[slot].load(std::memory_order_relaxed) == bar) continue;
+		m_slot_given[slot] = words;
+		publish(bar, words);
 	}
 	forget_before(4 * (bar_now - 1));
 	return false;

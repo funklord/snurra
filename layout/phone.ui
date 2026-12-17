@@ -5,10 +5,13 @@
  numbers, play, cue and sync, its own waveform, its level with the
  jumps back and forward beside it (in the cues' section they were gone
  whenever another was chosen; the holder, 2026-12-12: "they are
- important"), and its tempo) and one section at a time of the rest, chosen at the bottom where a thumb
+ important"), and its tempo; the lanes and the tempo give way where a section
+ needs their room, the music's list having been two rows high, 2026-12-17)
+ and one section at a time of the rest, chosen at the bottom where a thumb
  is: the music, the cues and loop, the EQ and key, the decks' effects and
  drums, the touch pad, the bass follower, the drum follower, the master's. A widget
- with a `section` property is one of those, and `touch` on the top widget
+ with a `section` property is one of those, one with `not_in` is gone from
+ those it names, and `touch` on the top widget
  asks for controls a finger can press (layout.h). Slots as in snurra.ui;
  the mixer's strips are left out, the decks having their own level and
  tempo here.
@@ -23,14 +26,29 @@
    <string>snurra, for a phone</string>
   </property>
   <property name="touch" stdset="0"><bool>true</bool></property>
-  <layout class="QVBoxLayout" name="column" stretch="0,1,100,100,0,0">
+  <layout class="QVBoxLayout" name="column" stretch="0,0,1,100,100,0,0">
    <property name="spacing"><number>3</number></property>
    <property name="leftMargin"><number>4</number></property>
    <property name="topMargin"><number>4</number></property>
    <property name="rightMargin"><number>4</number></property>
    <property name="bottomMargin"><number>4</number></property>
    <item>
+    <widget class="QWidget" name="lyrics_part" native="true">
+     <property name="not_in" stdset="0"><string>FX</string></property>
+     <layout class="QVBoxLayout" name="lyrics_rows">
+      <property name="leftMargin"><number>0</number></property>
+      <property name="topMargin"><number>0</number></property>
+      <property name="rightMargin"><number>0</number></property>
+      <property name="bottomMargin"><number>0</number></property>
+      <item>
+       <widget class="QWidget" name="lyrics" native="true"/>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
     <widget class="QWidget" name="waves_part" native="true">
+     <property name="not_in" stdset="0"><string>music followers</string></property>
      <property name="maximumSize"><size><width>16777215</width><height>112</height></size></property>
      <layout class="QVBoxLayout" name="waves_rows">
       <property name="leftMargin"><number>0</number></property>
@@ -91,7 +109,18 @@
        </layout>
       </item>
       <item>
-       <widget class="QWidget" name="speed" native="true"/>
+       <widget class="QWidget" name="speed_part" native="true">
+        <property name="not_in" stdset="0"><string>music followers FX</string></property>
+        <layout class="QVBoxLayout" name="speed_rows">
+         <property name="leftMargin"><number>0</number></property>
+         <property name="topMargin"><number>0</number></property>
+         <property name="rightMargin"><number>0</number></property>
+         <property name="bottomMargin"><number>0</number></property>
+         <item>
+          <widget class="QWidget" name="speed" native="true"/>
+         </item>
+        </layout>
+       </widget>
       </item>
       <item>
        <widget class="QWidget" name="cues_part" native="true">

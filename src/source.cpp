@@ -1037,6 +1037,18 @@ snurra_tags snurra_read_tags(const QString &path) {
 	};
 	tags.title = take(format->metadata, "title");
 	tags.artist = take(format->metadata, "artist");
+	/* Under any of the names there are: lyrics, lyrics-eng, SYNCEDLYRICS,
+	 * UNSYNCEDLYRICS; timed ones before plain. */
+	auto lyrics_in = [&tags](const AVDictionary *from) {
+		for (const AVDictionaryEntry *entry = nullptr; (entry = av_dict_iterate(from, entry));) {
+			if (!QString::fromUtf8(entry->key).contains(QLatin1String("lyrics"), Qt::CaseInsensitive)) continue;
+			const QString said = QString::fromUtf8(entry->value);
+			static const QRegularExpression timed(QStringLiteral("\\[\\d+:\\d\\d"));
+			if (tags.lyrics.isEmpty() || (said.contains(timed) && !tags.lyrics.contains(timed))) tags.lyrics = said;
+		}
+	};
+	lyrics_in(format->metadata);
+	for (unsigned i = 0; i < format->nb_streams; ++i) lyrics_in(format->streams[i]->metadata);
 	/* Ogg and Opus keep theirs on the stream -- the sound's: an MP3's
 	 * cover is a picture stream titled "Album cover", which every such
 	 * file was then called, on a deck and in the library (seen in the

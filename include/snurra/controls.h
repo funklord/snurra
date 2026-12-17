@@ -87,6 +87,15 @@ void snurra_scale_font(QFont &font, double by);
  * is a shade darker than its unchecked one, so a running Auto DJ looked
  * the same as one stopped. The size is the same either way. */
 void snurra_show_on(class QAbstractButton *button);
+/*
+ * A button that opens something lit while a thing inside it is going (the
+ * holder, 2026-12-17: "any of the buttons that has something active inside
+ * it, like the followers or FX should be coloured or highlighted"): green,
+ * whether what it opens is in sight or not; chosen as well, the highlight's
+ * edge round it. Called as often as wanted; it draws only on a change.
+ */
+void snurra_show_active(class QAbstractButton *button, bool active);
+bool snurra_shown_active(const class QAbstractButton *button);
 /* "?": pressed, the next control clicked or tapped says what it does --
  * its tooltip, or its name where it has none -- rather than doing it (the
  * holder 2026-12-15: "a question mark cursor button to tell us what the

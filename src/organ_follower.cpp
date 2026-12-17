@@ -1,4 +1,5 @@
 #include "snurra/organ_follower.h"
+#include "snurra/fill.h"
 
 #include <algorithm>
 #include <cmath>
@@ -238,6 +239,20 @@ std::array<uint32_t, 16> snurra_organ_follower::compose(int64_t bar, const lead_
 	std::array<uint32_t, 16> words{};
 	for (int s = 0; s < 16; ++s) words[size_t(s)] = snurra_chord_pack(chords[size_t(s)]);
 	return words;
+}
+
+void snurra_organ_follower::fill_in(int64_t, const lead_t &, const snurra_fill &fill, const std::array<uint32_t, 16> *, std::array<uint32_t, 16> &words) {
+	snurra_chord_bar bar;
+	for (size_t s = 0; s < 16; ++s) bar[s] = snurra_chord_unpack(words[s]);
+	snurra_fill_chords(bar, fill);
+	for (size_t s = 0; s < 16; ++s) words[s] = snurra_chord_pack(bar[s]);
+}
+
+void snurra_organ_follower::land(int64_t, const lead_t &, std::array<uint32_t, 16> &words) {
+	snurra_chord_bar bar;
+	for (size_t s = 0; s < 16; ++s) bar[s] = snurra_chord_unpack(words[s]);
+	snurra_land_chords(bar);
+	for (size_t s = 0; s < 16; ++s) words[s] = snurra_chord_pack(bar[s]);
 }
 
 void snurra_organ_follower::begin_step(int64_t step, uint32_t word, int, int transpose) {

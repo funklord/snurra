@@ -70,6 +70,7 @@
 #include "snurra/separate.h"
 #ifdef CONFIG_SNURRA_LYRICS
 #include "snurra/lyrics.h"
+#include "snurra/lyric_strip.h"
 #include "snurra/lyrics_maker.h"
 #include "snurra/screen.h"
 #endif
@@ -92,6 +93,7 @@
 #include "snurra/chord_panel.h"
 #include "snurra/guitar_panel.h"
 #include "snurra/organ_panel.h"
+#include "snurra/fill.h"
 #include "snurra/follower_rack.h"
 #endif
 #include "snurra/beats.h"
@@ -191,6 +193,10 @@ private slots:
 	void a_mappings_mixer_and_transport_reach_the_decks();
 	void a_phones_decks_fit_and_show_a_section_at_a_time();
 	void a_phones_browser_scrolls_under_a_finger_and_stays();
+	void every_control_on_a_phone_is_whole_and_within_reach_data();
+	void every_control_on_a_phone_is_whole_and_within_reach();
+	void a_phones_browser_opens_every_folder_by_a_finger_data();
+	void a_phones_browser_opens_every_folder_by_a_finger();
 	void a_decks_numbers_are_shown_whole_or_not_at_all();
 	void two_fingers_play_two_things_at_once();
 	void a_recording_is_what_was_sent_out();
@@ -226,6 +232,9 @@ private slots:
 	void lyrics_are_made_from_the_vocals_whisper_hears();
 	void the_bass_followers_panel_and_controller_set_it();
 	void the_rack_holds_as_many_followers_as_are_added();
+	void a_fill_is_played_by_every_follower_that_is_on();
+	void a_button_is_lit_while_something_in_it_goes();
+	void the_line_sung_is_shown_over_the_decks();
 	void the_rack_is_a_row_or_a_stack_and_folds();
 	void the_browsers_fields_are_the_persons();
 	void a_mix_opens_into_its_tracks_in_the_browser();
@@ -3397,7 +3406,7 @@ void embed_test::a_strips_spectrum_behind_its_eq_shows_the_eq_and_can_be_off() {
 	{
 		QFile file(path);
 		QVERIFY(file.open(QIODevice::WriteOnly));
-		file.write(make_wav_of(20 * 48000, [](int i) {
+		file.write(make_wav_of(90 * 48000, [](int i) {
 			return int(8200 * (std::sin(2 * M_PI * 100 * i / 48000.0) + std::sin(2 * M_PI * 6000 * i / 48000.0)));
 		}));
 	}
@@ -3440,7 +3449,7 @@ void embed_test::a_strips_spectrum_behind_its_eq_shows_the_eq_and_can_be_off() {
 	tile->set_eq(SNURRA_EQ_KILL, 0, 0);
 	/* Both at once: the bars glide, and on a busy machine the one was read
 	 * a tick before the other had settled (2026-12-17). */
-	QTRY_VERIFY2_WITH_TIMEOUT(a.spectrum->level_at(100) < -40 && a.spectrum->level_at(6000) > -16, qPrintable(said()), 3000);
+	QTRY_VERIFY2_WITH_TIMEOUT(a.spectrum->level_at(100) < -40 && a.spectrum->level_at(6000) > -16, qPrintable(said()), 10000);
 	tile->set_eq(0, 0, SNURRA_EQ_KILL);
 	QTRY_VERIFY2_WITH_TIMEOUT(a.spectrum->level_at(6000) < -40 && a.spectrum->level_at(100) > -16, qPrintable(said()), 3000);
 	tile->set_eq(0, 0, 0);
@@ -5974,6 +5983,269 @@ void embed_test::a_decks_numbers_are_shown_whole_or_not_at_all() {
 #endif
 }
 
+#ifdef CONFIG_SNURRA_DJ
+/* A finger's tap at `at` of `on`, as the screen sends it: a touch to the
+ * window, the mouse Qt makes of it, double where the last was near. */
+static void tap(QWidget *on, const QPoint &at, int held_ms = 30) {
+	static QPointingDevice *finger = QTest::createTouchDevice();
+	QWindow *window = on->window()->windowHandle();
+	const QPoint there = on->mapTo(on->window(), at);
+	QTest::touchEvent(window, finger).press(0, there);
+	QTest::qWait(held_ms);
+	QTest::touchEvent(window, finger).release(0, there);
+	QCoreApplication::processEvents();
+}
+
+/* The phone's deck view with its browser shown, reading `folder`. */
+static snurra_library *phone_browser(snurra_dj &dj, const QString &folder, const QSize &size) {
+	dj.set_layout_by_screen(true);
+	dj.resize(size);
+	dj.show();
+	if (!QTest::qWaitForWindowExposed(&dj) || !QTest::qWaitFor([&] { return dj.layout_name().startsWith("phone"); }, 2000)) return nullptr;
+	for (QToolButton *one : dj.findChild<QWidget *>(QStringLiteral("snurra-slot-sections"))->findChildren<QToolButton *>())
+		if (one->text() == QLatin1String("music")) one->click();
+	dj.set_browser_folder(folder);
+	return dj.findChild<snurra_library *>();
+}
+#endif
+
+/*
+ * Every folder opens under a finger (the holder, 2026-12-17: "it is not
+ * possible to select or open some dirs in the browser"): names of every
+ * sort, far down the list, entered in the folder view and opened in the
+ * tree, by touches -- and while the tunes are still being read, when the
+ * list is remade under the finger.
+ */
+void embed_test::a_phones_browser_opens_every_folder_by_a_finger_data() {
+	QTest::addColumn<int>("view");
+	QTest::addColumn<bool>("busy");
+	QTest::addColumn<QSize>("size");
+	for (const QSize &size : { QSize(412, 683), QSize(317, 790), QSize(860, 364) }) {
+		for (int view : { int(snurra_library::folder_view), int(snurra_library::tree_view) }) {
+			for (bool busy : { false, true }) {
+				QTest::newRow(qPrintable(QStringLiteral("%1 %2%3").arg(size.width()).arg(view == snurra_library::folder_view ? "folders" : "tree", busy ? ", still reading" : "")))
+				        << view << busy << size;
+			}
+		}
+	}
+}
+
+void embed_test::a_phones_browser_opens_every_folder_by_a_finger() {
+#ifdef CONFIG_SNURRA_DJ
+	QFETCH(int, view);
+	QFETCH(bool, busy);
+	QFETCH(QSize, size);
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("decks/layout"));
+	QTemporaryDir dir;
+	QStringList names{ "Abba", "abba", "Abba Gold", "2 Unlimited", "10cc", "#1 hits", "100% Dance", "[2004] Album", "a.b", "Sigur R\u00f3s", "\u00c4nglar",
+		           "\u041a\u0438\u043d\u043e", " led by a space", "ends in a space ", "it's", "back\\slash", "Music", "~home", "deep", "one tune in each of many words so long that no phone is wide enough for it" };
+	for (int i = 0; i < 25; ++i) names << QStringLiteral("filler %1").arg(i);
+	const QByteArray wav = make_wav(4800);
+	for (const QString &name : std::as_const(names)) {
+		const QString inside = name == QLatin1String("deep") ? name + QStringLiteral("/er/still") : name;
+		QVERIFY2(QDir(dir.path()).mkpath(inside), qPrintable(name));
+		for (int i = 0; i < 3; ++i) {
+			QFile file(dir.filePath(inside + QStringLiteral("/tune %1.wav").arg(i)));
+			QVERIFY(file.open(QIODevice::WriteOnly));
+			file.write(wav);
+		}
+	}
+	snurra_dj dj;
+	snurra_library *browser = phone_browser(dj, dir.path(), size);
+	QVERIFY(browser);
+	browser->set_view(snurra_library::view_t(view));
+	QTreeView *list = qobject_cast<QTreeView *>(browser->list());
+	QAbstractItemModel *rows = list->model();
+	QTRY_COMPARE_WITH_TIMEOUT(rows->rowCount(list->rootIndex()), int(names.size()), 10000);
+	/* Tunes arriving the while, as on a phone's first minutes. */
+	std::vector<snurra_library_entry> more;
+	QTimer arriving;
+	connect(&arriving, &QTimer::timeout, this, [&] {
+		snurra_library_entry one;
+		one.name = QStringLiteral("snurra-test:%1").arg(more.size());
+		one.title = QStringLiteral("arrived %1").arg(more.size());
+		more.push_back(one);
+		browser->set_entries(QStringLiteral("test"), more);
+	});
+	if (busy) arriving.start(120);
+	QStringList failed;
+	int tapped = 0;
+	/* All the names once; elsewhere a few, the far end of the list too. */
+	const bool all = size.width() == 412 && view == snurra_library::folder_view;
+	const QStringList tried = all ? names.mid(0, 22) << names.last() : QStringList{ "abba", "back\\slash", "deep", "filler 2", names.last() };
+	for (const QString &name : tried) {
+		auto row = [&]() -> QModelIndex {
+			for (int i = 0; i < rows->rowCount(); ++i)
+				if (rows->index(i, 0).data().toString() == name) return rows->index(i, 0);
+			return {};
+		};
+		if (!row().isValid()) {
+			failed << name + QStringLiteral(" (not listed)");
+			continue;
+		}
+		list->scrollTo(row(), QAbstractItemView::PositionAtCenter);
+		QTest::qWait(QApplication::doubleClickInterval() + 50);   /* apart from the tap before */
+		const QRect at = list->visualRect(row());
+		const QPoint on(std::min(at.left() + 60, list->viewport()->width() - 4), at.center().y());
+		/* One tap opens it; who taps twice gets the same, not the folder
+		 * or tune that came under the finger. */
+		tap(list->viewport(), on);
+		if (++tapped % 2) {
+			QTest::qWait(90);
+			tap(list->viewport(), on);
+		}
+		const auto here = [&] { return list->rootIndex().data().toString(); };
+		const auto opened = [&] { return view == snurra_library::folder_view ? list->rootIndex().isValid() && here() == name : list->isExpanded(row()); };
+		if (!QTest::qWaitFor(opened, 500)) failed << name + QStringLiteral(" (not opened, at \"%1\")").arg(here());
+		if (view == snurra_library::folder_view) {
+			/* Out again by its button, a finger's too. */
+			QTest::qWait(QApplication::doubleClickInterval() + 50);
+			QToolButton *up = browser->findChild<QToolButton *>(QStringLiteral("snurra-folder-up"));
+			tap(up, up->rect().center());
+			if (!QTest::qWaitFor([&] { return !list->rootIndex().isValid(); }, 500)) failed << name + QStringLiteral(" (not left)");
+			while (list->rootIndex().isValid() && browser->go_back()) {}
+		} else {
+			list->collapse(row());
+		}
+	}
+	/* And a tune in one, by its two taps, onto a deck. */
+	{
+		browser->set_view(snurra_library::list_view);
+		QModelIndex tune;
+		QVERIFY(QTest::qWaitFor([&] {
+			tune = {};
+			for (int i = 0; i < rows->rowCount() && !tune.isValid(); ++i)
+				if (rows->index(i, 0).data().toString().startsWith("tune")) tune = rows->index(i, 0);
+			return tune.isValid();
+		}, 2000));
+		list->scrollTo(tune, QAbstractItemView::PositionAtCenter);
+		QTest::qWait(QApplication::doubleClickInterval() + 50);
+		const QPoint on(60, list->visualRect(QModelIndex(tune)).center().y());
+		tap(list->viewport(), on);
+		QTest::qWait(100);
+		tap(list->viewport(), on);
+		QTRY_VERIFY_WITH_TIMEOUT(dj.loaded(0).startsWith("tune") || dj.loaded(1).startsWith("tune"), 2000);
+	}
+	QVERIFY2(failed.isEmpty(), qPrintable(failed.join(QStringLiteral("; "))));
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
+}
+
+/*
+ * The phone's view looked over as a person with a finger finds it (the
+ * holder, 2026-12-17: "on mobile there are a lot of UI bugs, make more
+ * tests"): in each section, two tunes on the decks, every control that is
+ * shown is inside the screen, or scrolled to; not under another; some 7 mm
+ * across the way a finger finds it; and its words whole. One list of all
+ * that is wrong, rather than the first.
+ */
+void embed_test::every_control_on_a_phone_is_whole_and_within_reach_data() {
+	QTest::addColumn<QSize>("size");
+	for (const QSize &size : { QSize(412, 683), QSize(360, 640), QSize(317, 790), QSize(860, 364), QSize(780, 360) })
+		QTest::newRow(qPrintable(QStringLiteral("%1 x %2").arg(size.width()).arg(size.height()))) << size;
+}
+
+void embed_test::every_control_on_a_phone_is_whole_and_within_reach() {
+#ifdef CONFIG_SNURRA_DJ
+	QFETCH(QSize, size);
+	QTemporaryDir dir;
+	for (const char *name : { "A long name of a tune by somebody", "b", "c" }) {
+		QDir().mkpath(dir.filePath(QLatin1String("folder")));
+		for (const char *in : { "", "folder/" }) {
+			QFile file(dir.filePath(QLatin1String(in) + QLatin1String(name) + ".wav"));
+			QVERIFY(file.open(QIODevice::WriteOnly));
+			file.write(make_wav(48000 * 12));
+		}
+		snurra_cache_beats(dir.filePath(QLatin1String(name) + ".wav"), -1, snurra_beat_grid{ 24000, 0, 10, 48000 });
+	}
+	{
+		/* With words, whose line takes its height from the rest. */
+		QFile lrc(dir.filePath(QStringLiteral("b.lrc")));
+		QVERIFY(lrc.open(QIODevice::WriteOnly));
+		lrc.write("[00:00.00]the first line of it\n[00:09.00]\n");
+	}
+	snurra_dj dj;
+	snurra_library *browser = phone_browser(dj, dir.path(), size);
+	QVERIFY(browser);
+	browser->set_view(snurra_library::folder_view);
+	QTRY_VERIFY(!browser->scanning() && browser->shown().size() == 3);
+	for (int deck = 0; deck < 2; ++deck) {
+		snurra_media media;
+		media.path = browser->shown().at(deck);
+		QVERIFY(dj.load(deck, media));
+	}
+	QTest::qWait(600);
+	constexpr int FINGER = 32;   /* the least either way; TOUCH, 42, is what the main ones have */
+	QStringList wrong;
+	auto name_of = [](const QWidget *one) {
+		const QString text = one->property("text").toString();
+		return (one->accessibleName().isEmpty() ? one->objectName().isEmpty() ? QString::fromLatin1(one->metaObject()->className()) : one->objectName() : one->accessibleName())
+		       + (text.isEmpty() ? QString() : QStringLiteral(" \"%1\"").arg(text));
+	};
+	for (QToolButton *section : dj.findChild<QWidget *>(QStringLiteral("snurra-slot-sections"))->findChildren<QToolButton *>()) {
+		const QString in = section->text();
+		section->click();
+		QTest::qWait(150);
+		if (qEnvironmentVariableIsSet("SNURRA_SHOTS")) dj.grab().save(QStringLiteral("%1/all-%2x%3-%4.png").arg(qEnvironmentVariable("SNURRA_SHOTS")).arg(size.width()).arg(size.height()).arg(in));
+		QSet<QString> said;
+		auto tell = [&](const QWidget *one, const QString &what) {
+			const QString line = QStringLiteral("%1: %2 %3").arg(in, name_of(one), what);
+			if (!said.contains(line)) wrong << line;
+			said.insert(line);
+		};
+		if (dj.size() != size) wrong << QStringLiteral("%1: the view is %2 x %3").arg(in).arg(dj.width()).arg(dj.height());
+		for (QWidget *one : dj.findChildren<QWidget *>()) {
+			const bool control = qobject_cast<QAbstractButton *>(one) || qobject_cast<QAbstractSlider *>(one) || qobject_cast<QComboBox *>(one) || qobject_cast<QLineEdit *>(one);
+			const QLabel *label = qobject_cast<QLabel *>(one);
+			if (!one->isVisible() || (!control && !label) || one->window() != &dj || qobject_cast<QScrollBar *>(one)) continue;
+			if (one->parentWidget() && (qobject_cast<QComboBox *>(one->parentWidget()) || qobject_cast<QLineEdit *>(one->parentWidget()))) continue;
+			/* In a scrolling part, brought into sight first. */
+			bool scrolled = false;
+			for (QWidget *up = one->parentWidget(); up && up != &dj; up = up->parentWidget())
+				if (QScrollArea *area = qobject_cast<QScrollArea *>(up)) {
+					area->ensureWidgetVisible(one, 0, 0);
+					scrolled = true;
+				}
+			if (scrolled) QCoreApplication::processEvents();
+			const QRect at(one->mapTo(&dj, QPoint(0, 0)), one->size());
+			if (label) {
+				if (label->text().isEmpty() || label->wordWrap() || label->sizePolicy().horizontalPolicy() == QSizePolicy::Ignored) continue;
+				if (label->textFormat() != Qt::RichText && label->fontMetrics().horizontalAdvance(label->text()) > label->width()) tell(one, QStringLiteral("cut: %1 wide").arg(label->width()));
+				continue;
+			}
+			if (!dj.rect().contains(at)) tell(one, QStringLiteral("outside: %1,%2 %3x%4").arg(at.x()).arg(at.y()).arg(at.width()).arg(at.height()));
+			/* A fader longer than the part it scrolls in is pulled where it shows. */
+			const bool longer = scrolled && one->height() > dj.height() / 3;
+			if (!longer && one->visibleRegion().boundingRect() != one->rect()) tell(one, QStringLiteral("clipped: %1x%2 shown of %3x%4").arg(one->visibleRegion().boundingRect().width()).arg(one->visibleRegion().boundingRect().height()).arg(one->width()).arg(one->height()));
+			QWidget *hit = dj.childAt(at.center());
+			while (hit && hit != one) hit = hit->parentWidget();
+			if (hit != one) {
+				QWidget *over = dj.childAt(at.center());
+				tell(one, QStringLiteral("covered by %1").arg(over ? name_of(over) : QStringLiteral("nothing")));
+			}
+			if (std::max(one->width(), one->height()) < FINGER || std::min(one->width(), one->height()) < FINGER * 2 / 3) tell(one, QStringLiteral("small: %1x%2").arg(one->width()).arg(one->height()));
+			if (QAbstractButton *button = qobject_cast<QAbstractButton *>(one); button && !button->text().isEmpty() && !(qobject_cast<QToolButton *>(one) && qobject_cast<QToolButton *>(one)->toolButtonStyle() == Qt::ToolButtonIconOnly && !button->icon().isNull())
+			    && button->fontMetrics().horizontalAdvance(button->text()) > button->width())
+				tell(one, QStringLiteral("cut: %1 wide of %2").arg(button->width()).arg(button->fontMetrics().horizontalAdvance(button->text())));
+			if (QComboBox *box = qobject_cast<QComboBox *>(one); box && box->fontMetrics().horizontalAdvance(box->currentText()) > box->width() - 8)
+				tell(one, QStringLiteral("cut: \"%1\" in %2").arg(box->currentText()).arg(box->width()));
+		}
+	}
+	/* And the music's list long enough to look through. */
+	for (QToolButton *section : dj.findChild<QWidget *>(QStringLiteral("snurra-slot-sections"))->findChildren<QToolButton *>())
+		if (section->text() == QLatin1String("music")) section->click();
+	QTest::qWait(150);
+	QTreeView *list = qobject_cast<QTreeView *>(browser->list());
+	const int rows = list->viewport()->height() / std::max(1, list->sizeHintForRow(0));
+	if (rows < (size.width() > size.height() ? 3 : 6)) wrong << QStringLiteral("music: the list shows %1 rows").arg(rows);
+	QVERIFY2(wrong.isEmpty(), qPrintable(QLatin1Char('\n') + wrong.join(QLatin1Char('\n'))));
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
+}
+
+
 /*
  * A phone's browser in the deck view scrolls under a finger, and stays
  * where it was left while a deck plays (the holder on the Fold3,
@@ -6187,6 +6459,16 @@ void embed_test::a_phones_decks_fit_and_show_a_section_at_a_time() {
 				}
 				for (const char *always : { "Play or pause", "Cue: set it paused, back to it playing", "Waveform", "Level", "Tempo" }) {
 					QWidget *one = named(place, QLatin1String(always));
+					/* But where a section needs the room more (the layouts'
+					 * `not_in`): the music's list and the followers' rack the
+					 * tempo, and on its side the level too; upright, the FX
+					 * the tempo. */
+					const bool tempo = QByteArray(always) == "Tempo", level = QByteArray(always) == "Level";
+					const bool roomy = section.first == QLatin1String("music") || section.first == QLatin1String("followers");
+					if ((tempo && (roomy || (!wide && section.first == QLatin1String("FX")))) || (level && wide && roomy)) {
+						QVERIFY2(one && !one->isVisible(), always);
+						continue;
+					}
 					QVERIFY2(one && one->isVisible(), always);
 					QVERIFY2(one->height() >= 34, qPrintable(QStringLiteral("%1 %2 high").arg(QLatin1String(always)).arg(one->height())));
 					if (one->inherits("QToolButton")) QVERIFY2(one->width() >= 34, qPrintable(QStringLiteral("%1 %2 wide").arg(QLatin1String(always)).arg(one->width())));
@@ -7201,7 +7483,10 @@ void embed_test::a_player_unfolded_while_it_plays_stays_as_loud() {
 	dj.set_crossfader(-1);   /* all of deck A, which holds it and then its first track */
 	QTest::qWait(1000);
 	const size_t asked = captured(captures.path()).size();
+	QElapsedTimer took;
+	took.start();
 	QVERIFY(dj.unfold(0));
+	qInfo("unfolded in %lld ms", (long long)took.elapsed());
 	QTRY_VERIFY_WITH_TIMEOUT(captured(captures.path()).size() > asked + 2 * 24000, 10000);
 	const std::vector<float> heard = captured(captures.path());
 	/* By a turn of the tone and a half, its peak. */
@@ -7519,12 +7804,12 @@ void embed_test::the_decks_take_a_layout_from_a_designer_file() {
 	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("decks/layout")); });
 	QHash<QString, QWidget *> named;
 	QWidget scratch;
-	for (const char *name : { "set", "waves", "decks", "buttons", "crossfader", "browser", "mixer", "folders" }) named.insert(QLatin1String(name), new QWidget(&scratch));
+	for (const char *name : { "set", "waves", "decks", "buttons", "crossfader", "browser", "mixer", "folders", "lyrics" }) named.insert(QLatin1String(name), new QWidget(&scratch));
 	for (const QString &builtin : snurra_dj::builtin_layouts()) {
 		QString why;
 		QStringList placed = snurra_layout::placed(snurra_dj::layout_file(builtin), named, &why);
 		placed.sort();
-		const QStringList expected = builtin == QLatin1String("compact") ? QStringList{ "browser", "buttons", "crossfader", "decks", "set" }
+		QStringList expected = builtin == QLatin1String("compact") ? QStringList{ "browser", "buttons", "crossfader", "decks", "set" }
 		                             : builtin == QLatin1String("side")
 		                                     ? QStringList{ "browser", "buttons", "crossfader", "decks", "mixer", "set", "waves" }
 		                             : builtin == QLatin1String("phone-wide") ? QStringList{ "browser", "buttons", "crossfader", "decks" }
@@ -7533,6 +7818,8 @@ void embed_test::the_decks_take_a_layout_from_a_designer_file() {
 		                             : builtin == QLatin1String("traktor")
 		                                     ? QStringList{ "browser", "buttons", "crossfader", "decks", "folders", "set", "waves" }
 		                                     : QStringList{ "browser", "buttons", "crossfader", "decks", "set", "waves" };
+		expected << QStringLiteral("lyrics");   /* the line sung, over every one's decks */
+		expected.sort();
 		QVERIFY2(placed == expected, qPrintable(builtin + QStringLiteral(": ") + placed.join(QLatin1Char(',')) + QLatin1Char(' ') + why));
 	}
 	/* And inside each one's decks, one deck: all its parts. */
@@ -11166,6 +11453,8 @@ void embed_test::dynamics_takes_a_follower_down_with_the_music() {
 		void hear(int64_t, const float *, int64_t, const float *, int64_t, int) override {}
 		bool heard(int64_t) const override { return true; }
 		void forget_before(int64_t) override {}
+		void fill_in(int64_t, const lead_t &, const snurra_fill &, const std::array<uint32_t, 16> *, std::array<uint32_t, 16> &) override {}
+		void land(int64_t, const lead_t &, std::array<uint32_t, 16> &) override {}
 		std::array<uint32_t, 16> compose(int64_t, const lead_t &) override { return {}; }
 		void begin_step(int64_t, uint32_t, int, int) override {}
 		double act(double, int) override { return NEVER; }
@@ -12006,6 +12295,9 @@ void embed_test::a_mix_opens_into_its_tracks_in_the_browser() {
 		snurra_tile *on = dj.findChild<QWidget *>(QLatin1String(deck))->findChild<snurra_tile *>();
 		return on ? on->state().position_us / 1000000 : -1;
 	};
+	list->selectionModel()->select(row_of("1. First", row_of("set", {})), QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+	list->selectionModel()->select(row_of("2. Second", row_of("set", {})), QItemSelectionModel::Select | QItemSelectionModel::Rows);
+	QCOMPARE(browser->chosen(), QStringList{ path });   /* two of its tracks: the one mix */
 	list->setCurrentIndex(row_of("3. Third", row_of("set", {})));
 	dj.findChild<QWidget *>(QStringLiteral("snurra-deck-b"))->findChild<QToolButton *>(QStringLiteral("snurra-deck-load"))->click();
 	QTRY_COMPARE(loaded_from("snurra-deck-b"), qint64(22));
@@ -13400,6 +13692,226 @@ void embed_test::the_drum_follower_plays_under_a_deck_and_its_panel_sets_it() {
 #endif
 #else
 	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
+}
+
+/* FILL, over a deck of Am F C G with four followers on: the same bar of
+ * each has the gesture, the bass led into the next bar's own root, and all
+ * of them strike that bar's first sixteenth. A follower off is left off.
+ * Then by itself every four bars, and kept. */
+void embed_test::a_fill_is_played_by_every_follower_that_is_on() {
+#if defined(CONFIG_SNURRA_DJ) && defined(CONFIG_SNURRA_FOLLOWERS)
+	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("followers")); });
+	QTemporaryDir dir;
+	const QString path = dir.filePath(QStringLiteral("chords.wav"));
+	const int played[4][3] = { { 69, 72, 76 }, { 72, 77, 81 }, { 72, 76, 79 }, { 74, 79, 83 } };
+	const int roots[4] = { 9, 5, 0, 7 };
+	{
+		QFile file(path);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav_of(48000 * 48, [&](int i) {
+			double v = 0;
+			for (int n : played[(i / 96000) % 4]) v += std::sin(2 * M_PI * 440.0 * std::pow(2.0, (n - 69) / 12.0) * i / 48000);
+			return int(4000 * v);
+		}));
+	}
+	snurra_cache_beats(path, -1, snurra_beat_grid{ 24000, 0, 10, 48000 });
+	snurra_dj dj;
+	dj.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&dj));
+	snurra_media media;
+	media.path = path;
+	QVERIFY(dj.load(0, media));
+	snurra_tile *deck = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChild<snurra_tile *>();
+	QTRY_VERIFY_WITH_TIMEOUT(deck->deck()->length() > 0 && deck->beats().valid(), 10000);
+	snurra_follower_rack *rack = dj.followers();
+	QVERIFY(!rack->fill());   /* none on: nothing to fill */
+	for (const char *word : { "bass", "drum", "chord", "guitar" }) rack->panel(QLatin1String(word))->on_button()->click();
+	snurra_bass_follower *bass = rack->follower_as<snurra_bass_follower>("bass");
+	snurra_drum_follower *drums = rack->follower_as<snurra_drum_follower>("drum");
+	snurra_chord_follower *chords = rack->follower_as<snurra_chord_follower>("chord");
+	snurra_guitar_follower *guitar = rack->follower_as<snurra_guitar_follower>("guitar");
+	deck->set_playing(true);
+	QTRY_VERIFY_WITH_TIMEOUT(bass->bar_now() >= 1 && drums->bar_now() >= 1 && chords->bar_now() >= 1 && guitar->bar_now() >= 1, 16000);
+	QTest::mousePress(rack->fill_button(), Qt::LeftButton);
+	QTest::mouseRelease(rack->fill_button(), Qt::LeftButton);
+	QVERIFY(drums->filling() && bass->filling());
+	/* The first gesture is the roll: its last four sixteenths, rising. */
+	int64_t bar = -1;
+	snurra_drum_bar hits;
+	auto rolled = [&] {
+		for (int64_t one = drums->bar_now(); one <= drums->bar_now() + 1; ++one)
+			if (drums->hits_of(one, hits) && hits[15].velocity[SNURRA_DRUM_SNARE] > 0.99f && hits[13].velocity[SNURRA_DRUM_SNARE] > 0.8f && hits[13].velocity[SNURRA_DRUM_HAT] == 0) {
+				bar = one;
+				return true;
+			}
+		return false;
+	};
+	QTRY_VERIFY_WITH_TIMEOUT(rolled(), 2000);
+	const int next = roots[(bar + 1) % 4];
+	snurra_bass_bar notes;
+	QTRY_VERIFY_WITH_TIMEOUT(bass->notes_of(bar, notes) && notes[15].on && notes[15].pitch % 12 == (next + 11) % 12, 4000);
+	QCOMPARE(notes[12].pitch % 12, (next + 7) % 12);
+	snurra_chord_bar chord_bar;
+	QTRY_VERIFY_WITH_TIMEOUT(chords->chords_of(bar, chord_bar) && chord_bar[14].on && chord_bar[14].velocity > 0.9f, 4000);
+	QCOMPARE(chord_bar[14].mask >> roots[bar % 4] & 1, 1);
+	/* Landed on by all of them. */
+	QTRY_VERIFY_WITH_TIMEOUT(drums->hits_of(bar + 1, hits) && hits[0].velocity[SNURRA_DRUM_KICK] == 1.0f, 4000);
+	QTRY_VERIFY_WITH_TIMEOUT(bass->notes_of(bar + 1, notes) && notes[0].on && notes[0].pitch % 12 == next && notes[0].velocity == 1.0f, 4000);
+	QTRY_VERIFY_WITH_TIMEOUT(chords->chords_of(bar + 1, chord_bar) && chord_bar[0].on && chord_bar[0].velocity == 1.0f, 4000);
+	snurra_guitar_bar strokes;
+	QTRY_VERIFY_WITH_TIMEOUT(guitar->strokes_of(bar + 1, strokes) && strokes[0].on && !strokes[0].dead, 4000);
+	QVERIFY(snurra_shown_active(rack->fill_button()));
+	QTRY_VERIFY_WITH_TIMEOUT(!snurra_shown_active(rack->fill_button()), 8000);   /* over */
+	QVERIFY(!rack->panel(QStringLiteral("organ"))->on());
+
+	/* By itself, every four. */
+	QComboBox *every = rack->findChild<QComboBox *>(QStringLiteral("snurra-followers-fill-every"));
+	every->setCurrentIndex(every->findData(4));
+	QCOMPARE(QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("followers/fill_every")).toInt(), 4);
+	QTRY_VERIFY_WITH_TIMEOUT(drums->bar_now() % 4 == 2, 12000);
+	const int64_t due = drums->bar_now() + 1;
+	auto due_is_filled = [&] {   /* from the pass after it was asked */
+		if (!drums->hits_of(due, hits)) return false;
+		snurra_drum_bar expected = hits;
+		snurra_fill_drums(expected, snurra_fill{ 8, int((due / 4) % SNURRA_FILLS) });
+		for (size_t s = 8; s < 16; ++s)
+			for (size_t part = 0; part < SNURRA_DRUM_PARTS; ++part)
+				if (std::abs(hits[s].velocity[part] - expected[s].velocity[part]) >= 0.01f) return false;
+		return true;
+	};
+	QTRY_VERIFY_WITH_TIMEOUT(due_is_filled(), 2000);
+	every->setCurrentIndex(0);
+	QVERIFY(!QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).contains(QStringLiteral("followers/fill_every")));
+#else
+	QSKIP("built without the decks view or the followers");
+#endif
+}
+
+/* The words over the decks, on a desktop and a phone, with no window of
+ * their own asked for (the holder, 2026-12-17: "i still haven't seen any
+ * lyrics"): from a file beside the tune, each word lit as it comes; from
+ * the tune's own tags; and no room taken by a tune with none. */
+void embed_test::the_line_sung_is_shown_over_the_decks() {
+#if defined(CONFIG_SNURRA_DJ) && defined(CONFIG_SNURRA_LYRICS)
+	QTemporaryDir dir;
+	for (const char *name : { "sung.wav", "silent.wav" }) write_wav(dir.filePath(QLatin1String(name)), std::vector<int>(48000 * 12, 3000));
+	{
+		QFile lrc(dir.filePath(QStringLiteral("sung.lrc")));
+		QVERIFY(lrc.open(QIODevice::WriteOnly));
+		lrc.write("[00:00.50]<00:00.50>one <00:01.00>two <00:01.50>three\n[00:03.00]and the next of them\n[00:06.00]\n");
+	}
+	const QString ffmpeg = QStandardPaths::findExecutable(QStringLiteral("ffmpeg"));
+	if (!ffmpeg.isEmpty())
+		QCOMPARE(QProcess::execute(ffmpeg, { "-v", "error", "-i", dir.filePath("silent.wav"), "-metadata", "lyrics=[00:00.00]carried inside\n[00:05.00]", dir.filePath("tagged.flac") }), 0);
+	snurra_dj dj;
+	dj.resize(1200, 800);
+	dj.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&dj));
+	snurra_lyric_strip *strip = dj.findChild<snurra_lyric_strip *>();
+	QVERIFY(strip);
+	QTest::qWait(150);
+	QVERIFY(strip->isHidden());
+	auto put = [&dj, &dir](const char *name) {
+		snurra_media media;
+		media.path = dir.filePath(QLatin1String(name));
+		return dj.load(0, media);
+	};
+	QVERIFY(put("sung.wav"));
+	dj.set_crossfader(-1);
+	QTRY_VERIFY(strip->isVisible() && strip->height() >= strip->fontMetrics().height());
+	QCOMPARE(strip->next(), QStringLiteral("one two three"));   /* cued: what comes first */
+	QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+	dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChild<snurra_tile *>()->set_playing(true);
+	QTRY_VERIFY_WITH_TIMEOUT(strip->line() == QLatin1String("one two three") && strip->lit() == 1, 4000);
+	QCOMPARE(strip->next(), QStringLiteral("and the next of them"));
+	const QImage first = strip->grab().toImage();
+	QTRY_COMPARE_WITH_TIMEOUT(strip->lit(), 3, 4000);
+	QVERIFY(strip->grab().toImage() != first);
+	QTRY_COMPARE_WITH_TIMEOUT(strip->line(), QStringLiteral("and the next of them"), 4000);
+	if (!ffmpeg.isEmpty()) {
+		QVERIFY(put("tagged.flac"));
+		QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+		dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChild<snurra_tile *>()->set_playing(true);
+		QTRY_COMPARE_WITH_TIMEOUT(strip->line(), QStringLiteral("carried inside"), 4000);
+	}
+	/* Being made: said; then none, no room. */
+	QVERIFY(put("silent.wav"));
+	QTRY_VERIFY(strip->isHidden());
+	strip->set_making(dir.filePath(QStringLiteral("silent.wav")), QStringLiteral("Making the lyrics: 40 %"));
+	QTRY_VERIFY(strip->isVisible() && strip->next().contains("40 %"));
+	strip->set_making(dir.filePath(QStringLiteral("silent.wav")), QString());
+	QTRY_VERIFY(strip->isHidden());
+	/* On a phone too. */
+	dj.set_layout_by_screen(true);
+	dj.resize(412, 683);
+	QVERIFY(put("sung.wav"));
+	QTRY_VERIFY(dj.layout_name() == QLatin1String("phone") && strip->isVisible() && strip->height() > 0);
+	QVERIFY(dj.rect().contains(QRect(strip->mapTo(&dj, QPoint(0, 0)), strip->size())));
+#else
+	QSKIP("built without the decks view or the lyrics");
+#endif
+}
+
+/* A button is lit while something it opens is going, though what it opens
+ * is out of sight, and goes out with it (snurra_show_active): a phone's
+ * sections and the desktop's row. */
+void embed_test::a_button_is_lit_while_something_in_it_goes() {
+#if defined(CONFIG_SNURRA_DJ) && defined(CONFIG_SNURRA_FOLLOWERS)
+	QTemporaryDir dir;
+	write_wav(dir.filePath(QStringLiteral("tune.wav")), std::vector<int>(48000 * 20, 3000));
+	snurra_dj dj;
+	snurra_library *browser = phone_browser(dj, dir.path(), QSize(412, 683));
+	QVERIFY(browser);
+	snurra_media media;
+	media.path = dir.filePath(QStringLiteral("tune.wav"));
+	QVERIFY(dj.load(0, media));
+	auto section = [&dj](const char *name) -> QToolButton * {
+		for (QToolButton *one : dj.findChild<QWidget *>(QStringLiteral("snurra-slot-sections"))->findChildren<QToolButton *>())
+			if (one->text() == QLatin1String(name)) return one;
+		return nullptr;
+	};
+	QTest::qWait(400);
+	for (const char *name : { "music", "cues", "EQ", "FX", "drums", "pad", "followers", "master" })
+		QVERIFY2(section(name) && !snurra_shown_active(section(name)), name);
+	QWidget *deck = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"));
+	snurra_tile *tile = deck->findChild<snurra_tile *>();
+	QAbstractButton *effect = nullptr, *loop = nullptr;
+	for (QAbstractButton *one : deck->findChildren<QAbstractButton *>()) {
+		if (one->accessibleName() == QLatin1String("Effect on")) effect = one;
+		if (one->accessibleName() == QLatin1String("Drum loop")) loop = one;
+	}
+	QVERIFY(effect && loop);
+	const struct {
+		const char *name;
+		std::function<void(bool)> set;
+	} each[] = {
+		{ "FX", [&](bool) { effect->click(); } },
+		{ "drums", [&](bool) { loop->click(); } },
+		{ "EQ", [&](bool on) { tile->set_eq(on ? SNURRA_EQ_KILL : 0, 0, 0); } },
+		{ "cues", [&](bool on) { tile->set_slip(on); } },
+		{ "followers", [&](bool) { dj.followers()->panel(QStringLiteral("bass"))->on_button()->click(); } },
+	};
+	for (const auto &one : each) {
+		one.set(true);
+		QTRY_VERIFY2_WITH_TIMEOUT(snurra_shown_active(section(one.name)), one.name, 2000);
+		const QImage lit = section(one.name)->grab().toImage();
+		for (const auto &other : each)
+			if (&other != &one) QVERIFY2(!snurra_shown_active(section(other.name)), other.name);
+		one.set(false);
+		QTRY_VERIFY2_WITH_TIMEOUT(!snurra_shown_active(section(one.name)), one.name, 2000);
+		QVERIFY2(section(one.name)->grab().toImage() != lit, one.name);
+	}
+	/* The desktop's row, its followers' button. */
+	dj.set_layout_by_screen(false);
+	QVERIFY(dj.set_layout(QStringLiteral("snurra")));
+	QToolButton *followers = dj.findChild<QToolButton *>(QStringLiteral("snurra-followers-toggle"));
+	QVERIFY(followers && !snurra_shown_active(followers));
+	dj.followers()->panel(QStringLiteral("bass"))->on_button()->click();
+	QTRY_VERIFY_WITH_TIMEOUT(snurra_shown_active(followers) && !followers->isChecked(), 2000);
+	dj.followers()->panel(QStringLiteral("bass"))->on_button()->click();
+#else
+	QSKIP("built without the decks view or the followers");
 #endif
 }
 

@@ -1,4 +1,5 @@
 #include "snurra/bass_follower.h"
+#include "snurra/fill.h"
 
 #include <algorithm>
 #include <chrono>
@@ -545,6 +546,36 @@ std::array<uint32_t, 16> snurra_bass_follower::compose(int64_t bar, const lead_t
 	std::array<uint32_t, 16> words{};
 	for (int s = 0; s < 16; ++s) words[size_t(s)] = pack(notes[size_t(s)]);
 	return words;
+}
+
+/* The root a beat is on, where the bass puts it. */
+int snurra_bass_follower::root_at(int64_t beat, const lead_t &lead) const {
+	std::array<float, 12> whole{};
+	for (int64_t b = 4 * (beat >= 0 ? beat / 4 : 0); b < 4 * (beat >= 0 ? beat / 4 : 0) + 4; ++b)
+		if (const auto known = m_heard.find(b); known != m_heard.end())
+			for (size_t pc = 0; pc < 12; ++pc) whole[pc] += known->second.chroma[pc];
+	const auto known = m_heard.find(beat);
+	const int pc = snurra_bass_chord_of(known != m_heard.end() ? known->second.chroma : std::array<float, 12>{}, lead.grid.key, m_asked.follow, whole).root;
+	const int lowest = std::clamp(m_asked.lowest, 28, 45);
+	return lowest + ((pc - lowest % 12) % 12 + 12) % 12;
+}
+
+void snurra_bass_follower::fill_in(int64_t number, const lead_t &lead, const snurra_fill &fill, const std::array<uint32_t, 16> *next,
+                                   std::array<uint32_t, 16> &words) {
+	snurra_bass_bar bar;
+	for (size_t s = 0; s < 16; ++s) bar[s] = unpack(words[s]);
+	const int root = root_at(4 * number + fill.from / 4, lead);
+	/* Into the next bar's chord once that is heard; till then, home to
+	 * this bar's own. */
+	snurra_fill_bass(bar, fill, root, root_at(next ? 4 * (number + 1) : 4 * number, lead));
+	for (size_t s = 0; s < 16; ++s) words[s] = pack(bar[s]);
+}
+
+void snurra_bass_follower::land(int64_t number, const lead_t &lead, std::array<uint32_t, 16> &words) {
+	snurra_bass_bar bar;
+	for (size_t s = 0; s < 16; ++s) bar[s] = unpack(words[s]);
+	snurra_land_bass(bar, root_at(4 * number, lead));
+	for (size_t s = 0; s < 16; ++s) words[s] = pack(bar[s]);
 }
 
 void snurra_bass_follower::begin_step(int64_t step, uint32_t word, int rate, int transpose) {

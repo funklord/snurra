@@ -203,13 +203,8 @@ void snurra_screen::load_lyrics(const QString &source) {
 	m_source = source;
 	m_lyrics = {};
 	if (source.isEmpty()) return;
-	const QString file = snurra_lyrics_file(source);
-	if (file.isEmpty()) {
-		qCDebug(screen_log, "no lyrics for %s", qPrintable(source));
-		return;
-	}
-	m_lyrics = snurra_read_lyrics(file);
-	qCInfo(screen_log, "%zu lines of lyrics from %s", m_lyrics.lines.size(), qPrintable(file));
+	m_lyrics = snurra_lyrics_of(source);
+	qCInfo(screen_log, "%zu lines of lyrics for %s", m_lyrics.lines.size(), qPrintable(source));
 }
 
 QString snurra_screen::line_shown() const {
@@ -421,12 +416,10 @@ void snurra_screen::contextMenuEvent(QContextMenuEvent *event) {
 	menu.exec(event->globalPos());
 }
 
-bool snurra_screen::make_on_load() { return settings().value(QStringLiteral("screen/make_on_load"), false).toBool(); }
+bool snurra_screen::make_on_load() { return settings().value(QStringLiteral("screen/make_on_load"), true).toBool(); }
 
 void snurra_screen::set_make_on_load(bool on) {
-	QSettings kept = settings();
-	if (on) kept.setValue(QStringLiteral("screen/make_on_load"), true);
-	else kept.remove(QStringLiteral("screen/make_on_load"));
+	settings().setValue(QStringLiteral("screen/make_on_load"), on);
 }
 
 void snurra_screen::track_loaded(const QString &path) {
@@ -456,6 +449,7 @@ void snurra_screen::make_lyrics(const QStringList &paths, bool quietly) {
 	if (!m_maker) {
 		m_maker = new snurra_lyrics_maker(this);
 		connect(m_maker, &snurra_lyrics_maker::progress, this, [this](const QString &doing, int percent) {
+			emit lyrics_making(m_maker->source(), tr("Making the lyrics: %1, %2 %").arg(doing).arg(percent));
 			if (!m_progress) return;
 			m_progress->setLabelText(tr("%1 of %2: %3").arg(m_made + 1).arg(m_made + m_queue.size()).arg(doing));
 			m_progress->setValue(percent);
@@ -471,7 +465,9 @@ void snurra_screen::make_lyrics(const QStringList &paths, bool quietly) {
 		});
 		connect(m_maker, &snurra_lyrics_maker::failed, this, [this](const QString &why) {
 			const QString path = m_queue.takeFirst();
+			emit lyrics_making(path, QString());
 			if (m_quiet.removeAll(path)) {
+				qCWarning(screen_log, "the lyrics of %s, loaded, were not made: %s", qPrintable(path), qPrintable(why));
 				make_next();
 				return;
 			}

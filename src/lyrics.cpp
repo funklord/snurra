@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "snurra/source.h"
 #include "snurra/subtitles.h"
 
 Q_LOGGING_CATEGORY(lyrics_log, "snurra.lyrics", QtInfoMsg)
@@ -307,6 +308,14 @@ QString snurra_lyrics_file(const QString &track) {
 	if (!beside.isEmpty()) return beside.first();
 	const QString kept = snurra_lyrics_kept_file(track);
 	return QFileInfo::exists(kept) && kept_current(kept) ? kept : QString();
+}
+
+snurra_lyrics snurra_lyrics_of(const QString &track) {
+	if (const QString file = snurra_lyrics_file(track); !file.isEmpty()) return snurra_read_lyrics(file);
+	if (!QFileInfo(track).isFile()) return {};
+	/* Untimed, there is no telling when a line is sung: no lines. */
+	const QString carried = snurra_read_tags(track).lyrics;
+	return carried.isEmpty() ? snurra_lyrics() : snurra_read_lrc(carried.toUtf8());
 }
 
 double snurra_lyrics_repeat(const snurra_lyrics &lyrics) {

@@ -15,7 +15,10 @@
   <property name="windowTitle">
    <string>snurra, laid out as Serato DJ</string>
   </property>
-  <layout class="QVBoxLayout" name="column" stretch="0,0,1">
+  <layout class="QVBoxLayout" name="column" stretch="0,0,0,1">
+   <item>
+    <widget class="QWidget" name="lyrics" native="true"/>
+   </item>
    <item>
     <layout class="QHBoxLayout" name="header" stretch="0,0,1">
      <item>

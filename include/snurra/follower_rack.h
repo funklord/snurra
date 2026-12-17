@@ -76,10 +76,25 @@ public:
 		return dynamic_cast<T *>(follower(QString::fromLatin1(word)));
 	}
 
+	/*
+	 * A fill by all of them that are on, at the next half bar or beat and
+	 * into the next bar together (fill.h), the gestures in turn, so no two
+	 * in a row are the same; false with none of them following anything.
+	 * Or by itself, every 4, 8 or 16 bars; 0, by hand only. Kept as
+	 * followers/fill_every where chosen.
+	 */
+	bool fill();
+	void set_fill_every(int bars);
+	int fill_every() const { return m_fill_every; }
+	QToolButton *fill_button() const { return m_fill; }
+
 	/* Every device's controls (follower_panel.h), and a controller's
 	 * message for one; false for a name of none of them. */
 	QList<QPair<QString, QWidget *>> controls() const;
 	bool take(const QString &control, double at, int step, bool relative, bool off);
+
+	/* Its buttons and scroll bars for a finger. */
+	void set_touch(bool touch);
 
 	/* Why those that are on are silent -- nothing plays, nothing is heard,
 	 * or what is has no beats known -- or empty: shown over the rack's
@@ -102,7 +117,7 @@ private:
 		int kind = 0, number = 1;
 		QFrame *frame = nullptr;
 		snurra_follower_panel *panel = nullptr;
-		QToolButton *fold = nullptr, *before = nullptr, *after = nullptr;
+		QToolButton *fold = nullptr, *before = nullptr, *after = nullptr, *out = nullptr;
 		snurra_follower *follower = nullptr;   /* the engine's */
 		/* What its follower's connections hang on: gone with the device
 		 * at once, where the frame waits for the event loop. */
@@ -113,6 +128,8 @@ private:
 	void let_go(device_t &device);
 	void keep() const;
 	void arrange();
+	void size_head(device_t &one);
+	bool m_touch = false;
 	void tell();
 	void say_waiting();
 	void place_waiting();
@@ -126,6 +143,12 @@ private:
 	QBoxLayout *m_outer = nullptr, *m_line = nullptr;
 	QScrollArea *m_scroll = nullptr;
 	QToolButton *m_add = nullptr;
+	QWidget *m_tools = nullptr;      /* the fill's button and choice, and "+" */
+	QBoxLayout *m_tools_line = nullptr;
+	QToolButton *m_fill = nullptr;
+	class QComboBox *m_every = nullptr;
+	int m_fill_every = 0;
+	int m_fills = 0;                 /* asked so far: the next one's gesture */
 	QTimer *m_timer = nullptr;
 };
 

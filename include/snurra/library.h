@@ -210,6 +210,8 @@ private:
 	library_folders_model *m_folders = nullptr;
 	view_t m_view_mode = list_view;
 	QString m_open;                 /* folder_view's folder entered */
+	QElapsedTimer m_tapped;         /* since a finger last opened a folder */
+	int m_indentation = 20;         /* the view's own, for a mouse */
 	QStringList m_opened_mixes;     /* mixes opened into their tracks, by path */
 	bool m_mixes = false;           /* there is one listed: rows can be opened */
 	QStringList m_opened;           /* tree_view's folders open, kept across a remake */

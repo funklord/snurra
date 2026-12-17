@@ -1,5 +1,6 @@
 #include "snurra/follower_rack.h"
 
+#include <QComboBox>
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -15,6 +16,8 @@
 
 #include <algorithm>
 
+#include "snurra/controls.h"
+#include "snurra/fill.h"
 #include "snurra/bass_panel.h"
 #include "snurra/chord_panel.h"
 #include "snurra/clock.h"
@@ -83,6 +86,9 @@ QString word_of(int kind, int number) {
 
 QSettings settings() { return QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")); }
 const QString DEVICES = QStringLiteral("followers/devices");
+const QString FILL_EVERY = QStringLiteral("followers/fill_every");
+/* How wide a scroll bar is for a finger. */
+constexpr int SCROLLED_BY = 26;
 QString fold_key(const QString &word) { return word + QStringLiteral("/folded"); }
 }
 
@@ -116,7 +122,32 @@ snurra_follower_rack::snurra_follower_rack(std::function<snurra_engine *()> engi
 		connect(action, &QAction::triggered, this, [this, word = QString::fromLatin1(kind.word)] { add(word); });
 	}
 	m_add->setMenu(menu);
-	m_outer->addWidget(m_add, 0, Qt::AlignTop | Qt::AlignLeft);
+	m_tools = new QWidget(this);
+	m_tools_line = new QBoxLayout(QBoxLayout::LeftToRight, m_tools);
+	m_tools_line->setContentsMargins(0, 0, 0, 0);
+	m_fill = new QToolButton(m_tools);
+	m_fill->setObjectName(QStringLiteral("snurra-followers-fill"));
+	m_fill->setText(tr("FILL"));
+	m_fill->setAccessibleName(tr("Fill"));
+	m_fill->setToolTip(tr("A fill by every follower that is on, together: at the next half bar, and all of them in on the next bar's one. Another each time: a rising roll, hits together, a break, kick and snare in turn"));
+	connect(m_fill, &QToolButton::pressed, this, [this] { fill(); });
+	m_every = new QComboBox(m_tools);
+	m_every->setObjectName(QStringLiteral("snurra-followers-fill-every"));
+	m_every->setAccessibleName(tr("Fills by themselves"));
+	m_every->setToolTip(tr("A fill by itself at the end of every so many bars, or only when FILL is pressed"));
+	m_every->addItem(tr("by hand"), 0);
+	for (int bars : { 4, 8, 16 }) m_every->addItem(tr("each %1 bars").arg(bars), bars);
+	m_every->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+	m_every->setMinimumWidth(1);
+	m_fill_every = settings().value(FILL_EVERY, 0).toInt();
+	m_every->setCurrentIndex(std::max(0, m_every->findData(m_fill_every)));
+	m_fill_every = m_every->currentData().toInt();
+	connect(m_every, &QComboBox::currentIndexChanged, this, [this](int at) { set_fill_every(m_every->itemData(at).toInt()); });
+	m_tools_line->addWidget(m_fill);
+	m_tools_line->addWidget(m_every);
+	m_tools_line->addWidget(m_add, 0, Qt::AlignTop | Qt::AlignLeft);
+	m_tools_line->addStretch(1);
+	m_outer->insertWidget(0, m_tools);
 
 	/* Over the devices rather than beside them: it comes and goes, and
 	 * would move them. */
@@ -203,6 +234,8 @@ snurra_follower_rack::device_t *snurra_follower_rack::make(int kind, int number)
 	QToolButton *out = button(QStringLiteral("remove"), tr("Take it out of the rack; its knobs are kept for when one is added again"));
 	out->setText(QStringLiteral("x"));
 	for (QToolButton *one : { made->before, made->after, out }) head->addWidget(one);
+	made->out = out;
+	size_head(*made);
 	snurra_follower_panel *panel = made->panel;
 	QToolButton *fold = made->fold;
 	auto folded = [panel, fold](bool on) {
@@ -323,6 +356,7 @@ snurra_follower *snurra_follower_rack::follower(const QString &word) {
 		return nullptr;
 	}
 	if (snurra_drum_follower *drums = dynamic_cast<snurra_drum_follower *>(one->follower)) snurra_drum_take_pad_sounds(drums, one->held.get());
+	one->follower->set_fill_every(m_fill_every);
 	if (!m_timer) {
 		m_timer = new QTimer(this);
 		m_timer->setInterval(50);
@@ -339,6 +373,7 @@ std::vector<std::shared_ptr<snurra_follower>> snurra_follower_rack::for_render()
 		if (!one->follower || !one->follower->on()) continue;
 		std::shared_ptr<snurra_follower> made = KINDS[one->kind].follower(uint32_t(one->number));
 		one->panel->set_up(made.get());
+		made->set_fill_every(m_fill_every);
 		/* The pads' sounds as they are now, and no word of later ones. */
 		QObject now;
 		if (snurra_drum_follower *drums = dynamic_cast<snurra_drum_follower *>(made.get())) snurra_drum_take_pad_sounds(drums, &now);
@@ -356,6 +391,8 @@ void snurra_follower_rack::tell() {
 	const snurra_follower::lead_t lead = snurra_follower_lead(m_tiles());
 	for (const std::unique_ptr<device_t> &one : m_devices)
 		if (one->follower) one->follower->follow(lead);
+	/* Lit from the press until it has been played. */
+	snurra_show_active(m_fill, std::any_of(m_devices.begin(), m_devices.end(), [](const std::unique_ptr<device_t> &one) { return one->follower && one->follower->filling(); }));
 	say_waiting();
 }
 
@@ -397,13 +434,54 @@ void snurra_follower_rack::place_waiting() {
 	m_waiting->setGeometry(0, std::max(0, height() - high), wide, high);
 }
 
+bool snurra_follower_rack::fill() {
+	/* What is heard now was made the output's latency ago, and a follower
+	 * takes some 30 ms more to be told: the beat that can still be played
+	 * otherwise is that far on. */
+	const int64_t ahead = (m_engine ? m_engine->latency_us() : 0) + 60000;
+	double beat = 0;
+	const bool any = std::any_of(m_devices.begin(), m_devices.end(), [&](const std::unique_ptr<device_t> &one) {
+		return one->follower && one->follower->fill_beat(ahead, beat);
+	});
+	if (!any) {
+		qCDebug(follower_rack_log, "no fill: no follower is on with a beat to follow");
+		return false;
+	}
+	snurra_fill fill;
+	fill.kind = m_fills++ % SNURRA_FILLS;
+	const int64_t bar = snurra_fill_at(beat, fill);
+	int told = 0;
+	for (const std::unique_ptr<device_t> &one : m_devices)
+		if (one->follower && one->follower->on()) {
+			one->follower->fill(bar, fill);
+			++told;
+		}
+	qCDebug(follower_rack_log, "fill %d in bar %lld from its sixteenth %d, asked at beat %.2f, told to %d followers", fill.kind, qlonglong(bar), fill.from, beat, told);
+	return true;
+}
+
+void snurra_follower_rack::set_fill_every(int bars) {
+	const int at = m_every->findData(bars);
+	if (at < 0) return;
+	m_fill_every = bars;
+	if (m_every->currentIndex() != at) m_every->setCurrentIndex(at);
+	if (bars) settings().setValue(FILL_EVERY, bars);
+	else settings().remove(FILL_EVERY);
+	for (const std::unique_ptr<device_t> &one : m_devices)
+		if (one->follower) one->follower->set_fill_every(bars);
+}
+
 QList<QPair<QString, QWidget *>> snurra_follower_rack::controls() const {
-	QList<QPair<QString, QWidget *>> all;
+	QList<QPair<QString, QWidget *>> all{ { QStringLiteral("fill"), m_fill } };
 	for (const std::unique_ptr<device_t> &one : m_devices) all += one->panel->controls();
 	return all;
 }
 
 bool snurra_follower_rack::take(const QString &control, double at, int step, bool relative, bool off) {
+	if (control == QLatin1String("fill")) {
+		if (!off) fill();
+		return true;
+	}
 	const device_t *one = device(control.section(QLatin1Char('_'), 0, 0));
 	return one && one->panel->take(control, at, step, relative, off);
 }
@@ -412,9 +490,15 @@ bool snurra_follower_rack::take(const QString &control, double at, int step, boo
 void snurra_follower_rack::arrange() {
 	const bool row = width() >= height();
 	const QBoxLayout::Direction way = row ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom;
-	m_outer->setDirection(way);
+	/* Over the devices, a line of its own, but where there is no height
+	 * for one -- a phone on its side -- beside them: beside, it took a
+	 * quarter of an upright phone's width. */
+	const bool beside = width() > 3 * height();
+	m_outer->setDirection(beside ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom);
 	m_line->setDirection(way);
-	const int bar = style()->pixelMetric(QStyle::PM_ScrollBarExtent);
+	m_tools_line->setDirection(beside ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
+	const int bar = m_touch ? SCROLLED_BY : style()->pixelMetric(QStyle::PM_ScrollBarExtent);
+	const int tall = height() - (beside ? 0 : m_tools->sizeHint().height() + m_outer->spacing());
 	const QSize add = m_add->sizeHint();
 	for (size_t i = 0; i < m_devices.size(); ++i) {
 		const device_t &one = *m_devices[i];
@@ -422,7 +506,7 @@ void snurra_follower_rack::arrange() {
 		if (row) {
 			one.frame->setMinimumHeight(0);
 			one.frame->setMaximumHeight(QWIDGETSIZE_MAX);
-			one.frame->setFixedWidth(one.panel->width_in(height() - bar - edge) + edge);
+			one.frame->setFixedWidth(one.panel->width_in(tall - bar - edge) + edge);
 		} else {
 			one.frame->setMinimumWidth(0);
 			one.frame->setMaximumWidth(QWIDGETSIZE_MAX);
@@ -433,7 +517,8 @@ void snurra_follower_rack::arrange() {
 		one.before->setEnabled(i > 0);
 		one.after->setEnabled(i + 1 < m_devices.size());
 	}
-	m_add->setMinimumSize(std::max(add.width(), add.height()), add.height());
+	const int finger = m_touch ? snurra_tile::TOUCH : 0;
+	m_add->setMinimumSize(std::max({ add.width(), add.height(), finger }), std::max(add.height(), finger));
 	m_add->setEnabled(int(m_devices.size()) < MOST);
 }
 
@@ -445,17 +530,38 @@ void snurra_follower_rack::resizeEvent(QResizeEvent *event) {
 	place_waiting();
 }
 
+void snurra_follower_rack::set_touch(bool touch) {
+	if (touch == m_touch) return;
+	m_touch = touch;
+	/* A bar a finger can pull: a swipe over the knobs turns them. */
+	m_scroll->setStyleSheet(touch ? QStringLiteral("QScrollBar:horizontal { height: %1px; } QScrollBar:vertical { width: %1px; }").arg(SCROLLED_BY) : QString());
+	for (const std::unique_ptr<device_t> &one : m_devices) size_head(*one);
+	m_fill->setMinimumSize(touch ? QSize(2 * snurra_tile::TOUCH, snurra_tile::TOUCH) : QSize(0, 0));
+	m_every->setMinimumHeight(touch ? snurra_tile::TOUCH : 0);
+	snurra_take_fingers(m_fill, touch);
+	arrange();
+	updateGeometry();
+}
+
+/* A device's small buttons, for a finger or a mouse. */
+void snurra_follower_rack::size_head(device_t &one) {
+	const QSize least = m_touch ? QSize(snurra_tile::TOUCH * 3 / 4, snurra_tile::TOUCH) : QSize(0, 0);
+	for (QToolButton *button : { one.fold, one.before, one.after, one.out }) button->setMinimumSize(least);
+}
+
 QSize snurra_follower_rack::minimumSizeHint() const {
 	/* One device's least, folded or not: the rest is reached by
 	 * scrolling. */
-	const int bar = style()->pixelMetric(QStyle::PM_ScrollBarExtent);
+	const int bar = m_touch ? SCROLLED_BY : style()->pixelMetric(QStyle::PM_ScrollBarExtent);
 	int wide = 0, high = 0;
 	for (const std::unique_ptr<device_t> &one : m_devices) {
 		wide = std::max(wide, one->panel->minimumSizeHint().width());
 		high = std::max(high, one->panel->minimumSizeHint().height());
 	}
-	const QSize add = m_add->sizeHint();
-	return { std::max(wide + bar, add.width()), std::max(high + bar, add.height()) };
+	const QSize tools = m_tools->minimumSizeHint();
+	/* The line of tools over a device's least; scrolled to where there
+	 * is less. */
+	return { std::max(wide + bar, tools.width()), std::max(high + bar, tools.height()) };
 }
 
 QSize snurra_follower_rack::sizeHint() const {

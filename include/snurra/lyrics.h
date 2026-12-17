@@ -82,5 +82,8 @@ QString snurra_lyrics_kept_file(const QString &track);
 /* The lyrics to show for `track`: a file beside it first, which somebody
  * put there to be shown, else ones made here. Empty where neither is. */
 QString snurra_lyrics_file(const QString &track);
+/* They, read; where there is no such file, the timed ones the track's own
+ * tags carry. Opens the track, so not for every row of a list. */
+snurra_lyrics snurra_lyrics_of(const QString &track);
 
 #endif

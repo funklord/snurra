@@ -67,6 +67,8 @@ public:
 signals:
 	/* Lyrics made and kept for `path`, or none heard in it. */
 	void lyrics_made(const QString &path, const QString &kept);
+	/* What is being done for `track`, each time it moves; empty when over. */
+	void lyrics_making(const QString &track, const QString &said);
 	/* Shown or hidden, by its button or its own window's. */
 	void shown(bool shown);
 

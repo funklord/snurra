@@ -145,6 +145,7 @@ snurra_fx_panel::snurra_fx_panel(QWidget *parent, const QString &title) : QWidge
 	m_on->setAccessibleName(tr("Effect on"));
 	m_on->setToolTip(tr("The effect on or off; an echo or a reverb rings on when it is turned off"));
 	m_on->setCheckable(true);
+	snurra_show_on(m_on);
 	m_amount = new snurra_knob(this);
 	m_amount->setAccessibleName(tr("Effect amount"));
 	m_amount->setToolTip(tr("How much of the effect: dry to wet, or its level; how far into a scene, turned over some bars as it builds"));
@@ -294,6 +295,7 @@ snurra_fx_panel::snurra_fx_panel(QWidget *parent, const QString &title) : QWidge
 	m_drum_loop->setAccessibleName(tr("Drum loop"));
 	m_drum_loop->setToolTip(tr("On, what is struck goes round every four beats, each pass over the last; off, it stops and is gone"));
 	m_drum_loop->setCheckable(true);
+	snurra_show_on(m_drum_loop);
 	connect(m_drum_loop, &QToolButton::toggled, this, [this](bool on) {
 		if (!m_unit || (!on && !(m_made && m_made()))) return;
 		apply_drums();
@@ -495,11 +497,14 @@ void snurra_fx_panel::arrange() {
 		QHBoxLayout *hits = new QHBoxLayout;
 		hits->setSpacing(2);
 		for (int i = 0; i <= snurra_fx::HITS; ++i) hits->addWidget(m_drum_row[i]);
-		QHBoxLayout *how = new QHBoxLayout;
-		how->setSpacing(2);
-		for (int i = snurra_fx::HITS + 1; i < m_drum_row.size(); ++i) how->addWidget(m_drum_row[i]);
+		m_drum_how = new QHBoxLayout;
+		m_drum_how->setSpacing(2);
+		m_drum_how_too = new QHBoxLayout;
+		m_drum_how_too->setSpacing(2);
+		for (int i = snurra_fx::HITS + 1; i < m_drum_row.size(); ++i) m_drum_how->addWidget(m_drum_row[i]);
 		inside->addLayout(hits);
-		inside->addLayout(how);
+		inside->addLayout(m_drum_how);
+		inside->addLayout(m_drum_how_too);
 		m_drums->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
 		m_unit_lines = new QVBoxLayout;
 		m_unit_lines->setSpacing(4);
@@ -509,6 +514,19 @@ void snurra_fx_panel::arrange() {
 		m_pad_lines->setContentsMargins(0, 0, 0, 0);
 		m_pad_lines->setSpacing(4);
 	}
+	/* On a deck's section of a phone, half its width, how they go takes two
+	 * lines: on one, loop, mute and sounds were a pixel wide each. */
+	const bool two = m_touch && m_lent && !m_wide;
+	if (two) {
+		for (QWidget *one : QList<QWidget *>{ m_drum_rate, m_drum_level, m_drum_pitch }) m_drum_how->addWidget(one);
+		for (QWidget *one : QList<QWidget *>{ m_drum_loop, m_drum_mute, m_drum_sounds }) m_drum_how_too->addWidget(one, 1);
+	} else {
+		for (QWidget *one : QList<QWidget *>{ m_drum_rate, m_drum_loop, m_drum_mute, m_drum_level, m_drum_pitch, m_drum_sounds }) m_drum_how->addWidget(one);
+	}
+	for (QToolButton *one : { m_drum_loop, m_drum_mute, m_drum_sounds }) one->setMinimumWidth(m_touch ? snurra_tile::TOUCH * 3 / 4 : 1);
+	if (m_touch) m_drum_sounds->setMinimumWidth(snurra_tile::TOUCH);   /* with its menu's mark */
+	for (QVBoxLayout *one : { m_unit_lines, m_pad_lines }) one->setSpacing(m_touch ? 2 : 4);
+	for (QWidget *one : { m_roll_box, m_hold_box }) one->setSizePolicy(m_touch ? QSizePolicy::Preferred : QSizePolicy::Maximum, QSizePolicy::Fixed);
 	/* For a finger: taller, and the pads' words a little smaller. */
 	const int high = !m_touch ? 0 : m_wide ? snurra_tile::TOUCH * 6 / 7 : snurra_tile::TOUCH;
 	for (const QList<QWidget *> &line : { m_unit_row, m_roll_row, m_band_row, m_drum_row })
@@ -522,6 +540,15 @@ void snurra_fx_panel::arrange() {
 				if (m_touch) snurra_scale_font(words, m_wide ? 0.76 : 0.82);
 				one->setFont(words);
 			}
+		}
+	/* The rolls and the pads beside them share their line for a finger: by
+	 * their words alone "1" had 13 pixels where "1/16" had 33. */
+	for (QWidget *one : m_roll_row)
+		if (qobject_cast<QToolButton *>(one)) {
+			/* Their words and a pixel either side at the least: alike, "brake"
+			 * lost its middle on a cover screen's half. */
+			one->setMinimumWidth(m_touch ? std::max(22, one->fontMetrics().horizontalAdvance(static_cast<QToolButton *>(one)->text()) + 5) : 1);
+			one->setSizePolicy(m_touch ? QSizePolicy::Expanding : QSizePolicy::Preferred, QSizePolicy::Fixed);
 		}
 	for (snurra_choice *one : { m_kind, m_beats, m_drum_rate }) one->set_touch(m_touch);
 	show_mutes();
@@ -543,6 +570,7 @@ void snurra_fx_panel::lend_drums(QBoxLayout *to) {
 	if (to) to->addWidget(m_drums);
 	else m_drums->setParent(m_pads);
 	m_drums->show();
+	arrange();
 	flow(true);
 }
 
@@ -606,6 +634,10 @@ void snurra_fx_panel::show_pads(bool shown) {
 bool snurra_fx_panel::pads_shown() const {
 	return !m_pads->isHidden();
 }
+
+bool snurra_fx_panel::effect_going() const { return m_on->isChecked() || (m_unit && m_made && m_made() && m_unit(1).on()); }
+
+bool snurra_fx_panel::drums_going() const { return m_drum_loop->isChecked(); }
 
 void snurra_fx_panel::bind(snurra_deck *deck) {
 	if (deck) bind([deck](int unit) -> snurra_fx & { return deck->fx(unit); }, [deck] { return deck->has_fx(); });

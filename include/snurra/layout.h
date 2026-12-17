@@ -33,11 +33,13 @@
  * shows one deck there. Where that widget has no layout, the file has
  * nothing to lay out and says so.
  *
- * Two things a file may say of its own, as properties added in Designer
- * (a string, a bool): a container's `section` names it one of several of
+ * Three things a file may say of its own, as properties added in Designer
+ * (two strings, a bool): a container's `section` names it one of several of
  * which one is shown at a time (show_section) -- a phone's, whose screen
- * holds one drawer and not five -- and the top widget's `touch`, that a
- * finger is what presses, so what is pressed is to be made for one.
+ * holds one drawer and not five; its `not_in`, names with spaces between,
+ * the sections it is not shown in, their room being wanted; and the top
+ * widget's `touch`, that a finger is what presses, so what is pressed is to
+ * be made for one.
  */
 class snurra_layout {
 public:
@@ -62,6 +64,7 @@ private:
 	bool m_touch = false;
 	bool m_free = false;
 	QList<QPair<QString, QPointer<QWidget>>> m_sections;
+	QList<QPair<QStringList, QPointer<QWidget>>> m_absent;   /* not shown in these */
 	QList<QPointer<QWidget>> m_made;   /* containers made by the last apply, gone at the next */
 	QList<QPointer<QWidget>> m_left_out;   /* slots it hid, shown again where the next places them */
 };

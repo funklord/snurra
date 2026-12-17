@@ -1,4 +1,5 @@
 #include "snurra/drum_follower.h"
+#include "snurra/fill.h"
 #include "snurra/fx.h"
 
 #include <algorithm>
@@ -484,6 +485,20 @@ void snurra_drum_follower::hit_all(uint32_t word) {
 	const snurra_drum_step hits = unpack(word);
 	for (int part = 0; part < SNURRA_DRUM_PARTS; ++part)
 		m_voice.hit(snurra_drum_part(part), hits.velocity[size_t(part)], m_samples[size_t(part)].load(std::memory_order_acquire));
+}
+
+void snurra_drum_follower::fill_in(int64_t, const lead_t &, const snurra_fill &fill, const std::array<uint32_t, 16> *, std::array<uint32_t, 16> &words) {
+	snurra_drum_bar bar;
+	for (size_t s = 0; s < 16; ++s) bar[s] = unpack(words[s]);
+	snurra_fill_drums(bar, fill);
+	for (size_t s = 0; s < 16; ++s) words[s] = pack(bar[s]);
+}
+
+void snurra_drum_follower::land(int64_t, const lead_t &, std::array<uint32_t, 16> &words) {
+	snurra_drum_bar bar;
+	for (size_t s = 0; s < 16; ++s) bar[s] = unpack(words[s]);
+	snurra_land_drums(bar);
+	for (size_t s = 0; s < 16; ++s) words[s] = pack(bar[s]);
 }
 
 /* An off sixteenth's hits come late by the swing, a third of a sixteenth

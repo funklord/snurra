@@ -586,13 +586,15 @@ namespace {
  * were let go. */
 class library_view : public QTreeView {
 public:
-	library_view(snurra_library *library, QWidget *parent) : QTreeView(parent), m_library(library) {}
+	library_view(snurra_library *library, QWidget *parent) : QTreeView(parent), m_library(library) {
+		connect(this, &QAbstractItemView::doubleClicked, this, [this] { m_doubled = true; });
+	}
+	/* For a finger: a folder's row pressed and let go. */
+	std::function<void(const QModelIndex &folder)> on_tap;
 
 protected:
 	void startDrag(Qt::DropActions) override {
-		QStringList paths;
-		for (const QModelIndex &index : selectionModel()->selectedRows(0))
-			if (!index.data(PATH_ROLE).toString().isEmpty()) paths << index.data(PATH_ROLE).toString();
+		const QStringList paths = m_library->chosen();
 		if (paths.isEmpty()) return;
 		QDrag *drag = new QDrag(this);
 		QMimeData *mime = snurra_library::mime_for(paths);
@@ -606,7 +608,43 @@ protected:
 	/* A mouse's back button out of the folder, as a file manager's. */
 	void mousePressEvent(QMouseEvent *event) override {
 		if (event->button() == Qt::BackButton && m_library->go_back()) return;
+		m_pressed = event->button() == Qt::LeftButton ? row_named(event->position().toPoint()) : QString();
 		QTreeView::mousePressEvent(event);
+	}
+	/*
+	 * What was pressed is told by its name: Qt goes by its index, and each
+	 * piece of a folder read, or a tune's tags, remakes the list, every
+	 * index gone with it -- so on a phone reading ten thousand tunes no
+	 * folder opened, the list remade between the two taps (the holder,
+	 * 2026-12-17: "it is not possible to select or open some dirs").
+	 */
+	void mouseDoubleClickEvent(QMouseEvent *event) override {
+		const QString name = row_named(event->position().toPoint());
+		const bool same = event->button() == Qt::LeftButton && !name.isEmpty() && name == m_pressed;
+		m_pressed = name;
+		m_doubled = false;
+		QTreeView::mouseDoubleClickEvent(event);
+		if (!same || m_doubled) return;
+		qCDebug(library_log, "the list was remade between two clicks on %s: taken as the double click they are", qUtf8Printable(name));
+		const QModelIndex at = indexAt(event->position().toPoint());
+		if (at.isValid()) emit doubleClicked(at);
+	}
+	void mouseReleaseEvent(QMouseEvent *event) override {
+		const QString name = event->button() == Qt::LeftButton ? row_named(event->position().toPoint()) : QString();
+		QTreeView::mouseReleaseEvent(event);
+		const bool same = !name.isEmpty() && name == m_pressed;
+		if (event->button() == Qt::LeftButton && on_tap && same) {
+			const QModelIndex at = indexAt(event->position().toPoint());
+			if (library_folders_model::is_folder(at)) on_tap(at);
+		}
+	}
+	/* A row by what it is of, the same however often the list is remade. */
+	QString row_named(const QPoint &at) const {
+		const QModelIndex index = indexAt(at);
+		if (!index.isValid()) return {};
+		if (library_folders_model::is_folder(index)) return QLatin1Char('/') + library_folders_model::folder_key(index);
+		const QModelIndex name = index.siblingAtColumn(0);
+		return name.data(PATH_ROLE).toString() + QLatin1Char('\n') + name.data(FROM_ROLE).toString();
 	}
 	void keyPressEvent(QKeyEvent *event) override {
 		if ((event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) && currentIndex().isValid()) {
@@ -631,6 +669,8 @@ protected:
 	}
 
 private:
+	QString m_pressed;
+	bool m_doubled = false;
 	snurra_library *m_library;
 };
 
@@ -665,6 +705,7 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 	m_folders = new library_folders_model(this);
 	m_folders->setSourceModel(m_filter);
 	m_view = new library_view(this, this);
+	m_indentation = m_view->indentation();
 	m_view->setModel(m_folders);
 	/* Remade as the rows change: what was open, entered and chosen kept. */
 	connect(m_folders, &QAbstractItemModel::modelAboutToBeReset, this, [this] {
@@ -965,6 +1006,7 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 	 * A folder is entered (the tree opens it itself). */
 	connect(m_view, &QAbstractItemView::doubleClicked, this, [this](const QModelIndex &index) {
 		if (library_folders_model::is_folder(index)) {
+			if (m_touch) return;   /* one tap has opened it (set_touch) */
 			if (m_view_mode == folder_view) enter_folder(library_folders_model::folder_key(index));
 			else m_view->setExpanded(index.siblingAtColumn(NAME), !m_view->isExpanded(index.siblingAtColumn(NAME)));
 			return;
@@ -1067,8 +1109,10 @@ void snurra_library::show_open(bool reveal) {
 	}
 	for (const QString &path : QStringList(m_opened_mixes))
 		if (QStandardItem *mix = m_items.value(path)) m_view->expand(m_folders->mapFromSource(m_filter->mapFromSource(mix->index())));
-	m_folder_bar->setVisible(m_view_mode == folder_view);
 	m_up->setEnabled(!m_open.isEmpty() || (!crate().isEmpty() && !m_last_folder.isEmpty()));
+	/* At the top there is nowhere up to go, and a phone's list has better
+	 * use for the line. */
+	m_folder_bar->setVisible(m_view_mode == folder_view && (!m_touch || m_up->isEnabled()));
 	const QString top = crate().isEmpty() ? shown_folder_name(m_folder) : crate();
 	m_where->setText(m_open.isEmpty() ? top : top + QStringLiteral(" / ") + QString(m_open).replace(QLatin1Char('/'), QStringLiteral(" / ")));
 	m_where->setToolTip(m_where->text());
@@ -1699,8 +1743,14 @@ void snurra_library::find_tempos() {
 
 QStringList snurra_library::chosen() const {
 	QStringList paths;
-	for (const QModelIndex &index : m_view->selectionModel()->selectedRows(NAME))
-		if (!library_folders_model::is_folder(index)) paths << index.data(PATH_ROLE).toString();
+	/* Tracks of one mix are its one file, once. */
+	QSet<QString> had;
+	for (const QModelIndex &index : m_view->selectionModel()->selectedRows(NAME)) {
+		const QString path = index.data(PATH_ROLE).toString();
+		if (library_folders_model::is_folder(index) || had.contains(path)) continue;
+		had.insert(path);
+		paths << path;
+	}
 	return paths;
 }
 
@@ -1839,6 +1889,9 @@ void snurra_library::stop_scan() {
 
 void snurra_library::resizeEvent(QResizeEvent *event) {
 	QWidget::resizeEvent(event);
+	/* A phone on its side: what the status says costs a tune's row, of
+	 * four. */
+	m_status->setVisible(!m_touch || height() > 240);
 	fold_buttons();
 	fit_columns();
 }
@@ -2170,6 +2223,24 @@ void snurra_library::set_touch(bool touch) {
 	 * press back a moment.
 	 */
 	m_view->setDragEnabled(!touch);
+	/*
+	 * A folder opens at one tap, as a phone's own file manager has it: a
+	 * finger has nothing else to do with a folder. A second tap of who
+	 * taps twice, landing on what is there by then, is not one more.
+	 */
+	library_view *view = static_cast<library_view *>(m_view);
+	view->on_tap = nullptr;
+	if (touch) {
+		view->on_tap = [this](const QModelIndex &folder) {
+			if (m_tapped.isValid() && m_tapped.elapsed() < QApplication::doubleClickInterval()) return;
+			m_tapped.start();
+			const QModelIndex name = folder.siblingAtColumn(NAME);
+			if (m_view_mode == folder_view) enter_folder(library_folders_model::folder_key(name));
+			else m_view->setExpanded(name, !m_view->isExpanded(name));
+		};
+	}
+	/* And the arrow by a mix or a folder wide enough to hit. */
+	m_view->setIndentation(touch ? snurra_tile::TOUCH * 2 / 3 : m_indentation);
 	if (touch) {
 		QScroller::grabGesture(m_view->viewport(), QScroller::LeftMouseButtonGesture);
 		/*
@@ -2196,7 +2267,12 @@ void snurra_library::set_touch(bool touch) {
 	 * load on -- from a finger held on them: a phone has no right
 	 * button, so none of it was on a phone (the emulator, 2026-12-13). */
 	snurra_menu_on_hold(m_view->viewport(), m_view, touch);
+	/* To the edges: a phone's 9 pixels round it were half a tune's row. */
+	if (touch) layout()->setContentsMargins(2, 2, 2, 2);
+	else layout()->setContentsMargins(style()->pixelMetric(QStyle::PM_LayoutLeftMargin), style()->pixelMetric(QStyle::PM_LayoutTopMargin),
+	                                  style()->pixelMetric(QStyle::PM_LayoutRightMargin), style()->pixelMetric(QStyle::PM_LayoutBottomMargin));
 	m_touch = touch;
+	m_folder_bar->setVisible(m_view_mode == folder_view && (!m_touch || m_up->isEnabled()));
 	fold_buttons();
 	say();
 }

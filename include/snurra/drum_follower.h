@@ -183,6 +183,8 @@ protected:
 	bool heard(int64_t index) const override { return m_heard.count(index) > 0; }
 	void forget_before(int64_t index) override { m_heard.erase(m_heard.begin(), m_heard.lower_bound(index)); }
 	std::array<uint32_t, 16> compose(int64_t bar, const lead_t &lead) override;
+	void fill_in(int64_t bar, const lead_t &lead, const snurra_fill &fill, const std::array<uint32_t, 16> *next, std::array<uint32_t, 16> &words) override;
+	void land(int64_t bar, const lead_t &lead, std::array<uint32_t, 16> &words) override;
 	void begin_step(int64_t step, uint32_t word, int rate, int transpose) override;
 	double act(double at, int rate) override;
 	void let_go() override { m_pending = 0; }

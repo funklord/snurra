@@ -4361,6 +4361,45 @@ says which over its foot, after half a second of it. Tested in
 half taken out, `the_rack_holds_as_many_followers_as_are_added` and
 `the_rack_is_a_row_or_a_stack_and_folds`.
 
+### A fill by all of them {#fills}
+
+Status:  settled 2026-12-17
+
+The holder, 2026-12-17: "we also want a fill feature that can affect all
+the followers always giving good results". FILL on the rack, beside the
+faders by the mixer, and a controller's `fill`: every follower that is on
+plays one fill together, at the next half bar, and all of them are in on the
+next bar's one. Beside it, "by hand" or by itself each 4, 8 or 16 bars
+(`followers/fill_every`, kept only where chosen).
+
+**Why it cannot come out badly** (`fill.h`): nothing about it is drawn.
+There are four gestures, each written as a band plays it, with a part for
+every instrument, and they are taken in turn:
+
+| gesture | drums | bass | pad, organ | guitar |
+|---|---|---|---|---|
+| roll | snare, eighths then sixteenths, rising; kick on the beats | root, then the next root's fifth, whole tone and semitone under it | held, then a stab | muted sixteenths rising, the last rings |
+| hits | kick and snare, 3 + 3 + 2 | the root with them | stabs with them | strokes with them |
+| break | silent, then two snares | silent, then two steps up into the root | silent | two scratches |
+| linear | kick and snare in turn, quiet snares between | on the kicks | on the snares | rings on the snares |
+
+The chords are the bar's own as they were already voiced; the bass's walk
+home is the only note outside them. Where it is asked for decides where it
+starts (`snurra_fill_at`): before a bar's half, its second half; before its
+last beat, that beat; later, the next bar's second half -- never late and
+never begun in its own middle, reckoned 60 ms and the output's latency past
+now, which is as soon as a follower can be told. A per-follower chance of a
+fill was rejected: each would fill alone, at its own time, and the drums'
+own `fill` knob already does that.
+
+**Laid over, not composed** (`snurra_follower::filled`): a bar is kept as
+composed and the fill put over the copy the callback reads, so asking for
+one changes nothing before it and draws nothing from what memory keeps; a
+render has the ones that come by themselves. Tested in `drum_test` (each
+gesture's silences shared, its notes the chord's, its end full, the landing
+by all) and `a_fill_is_played_by_every_follower_that_is_on`, over Am F C G
+on a deck. **Not yet:** heard by the holder.
+
 ### Their levels and dynamics {#follower-levels}
 
 Status:  settled 2026-12-16
@@ -4532,6 +4571,28 @@ which file comes first) and `embed_test`
 `lyrics_are_made_from_the_vocals_whisper_hears`, with stand-ins for
 Demucs and Whisper). **Not yet:** seen on a projector, and Whisper's
 words read by the holder.
+
+### In sight, and made unasked {#lyrics-in-sight}
+
+The holder, 2026-12-17: "i still haven't seen any lyrics". None were
+kept for any tune of theirs: they were made only by a right-click in the
+browser, and shown only on the dancefloor's window, which a phone does not have. So:
+
+- **The line sung stands over the decks** in every built-in layout, a
+  phone's too (`snurra_lyric_strip`, the layouts' slot "lyrics"): of the
+  deck heard most, each word lit as it is sung, the next line in grey
+  beside it; a tune cued up shows its first. No height where there are no
+  words. A phone's FX section goes without it, for its room.
+- **A tune loaded has its lyrics made by itself** where Whisper is
+  installed (`screen/make_on_load`, on unless turned off): the stems first
+  where there are none, then the words, the strip saying how far. The
+  first: "At Night" by Shakedown, 24 lines, in the holder's library.
+- **The words a file carries are shown**: timed lyrics in its tags, after a
+  song.lrc beside it and before none (`snurra_lyrics_of`).
+
+Tested in `the_line_sung_is_shown_over_the_decks`. Not yet: in a player's
+window; untimed lyrics; on a phone, anything but what the file or its
+folder carries, Whisper not being there.
 
 ## 3i. The catchiness meter {#catchiness}
 
@@ -4741,6 +4802,41 @@ the library says what it plays itself.
   cannot be read is passed over; an Auto DJ ended or begun again while
   their lengths are read takes none of them. Tested in
   `tunes_are_added_to_auto_djs_list_as_it_plays`.
+- **A phone looked over, 2026-12-17** {#phone-audit} (the holder: "on
+  mobile there are a lot of UI bugs, make more tests, like it is not
+  possible to select or open some dirs in the browser").
+  - **No folder opened while the music was being read.** Each piece found
+    or tagged remakes the list under folders, every index gone, and Qt
+    tells a double click by the index pressed: 10,000 tunes on a phone are
+    minutes of it. A row is told by its name now (`library_view`), for a
+    mouse too; and on a phone **one tap opens a folder**, as its file
+    manager has it, a second tap of who taps twice ignored.
+  - **Two rows of the list could be seen**, under the waveforms, the decks'
+    faders and a line of "Up" with nowhere to go. A layout's part may say
+    `not_in`, the sections it gives way to (layout.h): the lanes and the
+    tempo are gone from "music" and "followers" held upright, the faders on
+    its side, the jumps moved beside play there, since they stay; six rows and three, at the least.
+  - "record" and "more" showed 24 of their 42 pixels, the drums' loop, mute
+    and sounds one pixel each of a deck's half screen, the one-beat roll
+    13; on 360 x 640 the FX and the EQ ran off the deck; the rack's small
+    buttons were 24 and its scroll bar a mouse's.
+  Found, and held, by `every_control_on_a_phone_is_whole_and_within_reach`:
+  five sizes, every section, two tunes loaded; each control inside the
+  screen, uncovered, a finger's size, its words whole, and all that is
+  wrong in one list (`SNURRA_SHOTS=folder` for the pictures). And by
+  `a_phones_browser_opens_every_folder_by_a_finger`: touches, names of
+  every sort, at rest and while tunes arrive. Neither sees Android's own
+  font or dialogs.
+- **A button lit while something in it goes** (2026-12-17; the holder: "any
+  of the buttons that has something active inside it, like the followers or
+  FX should be coloured or highlighted"): green, `snurra_show_active`,
+  whether what it opens is shown or not -- a phone's sections, the desktop's
+  MASTER, X-Y FX and FOLLOWERS, FILL until it has been played. What counts
+  is heard or moves by itself: an effect or a held pad, a drum loop, a loop
+  or slip, an EQ or filter moved or a deck set to continuous, a follower
+  on, the master's EQ or effects or a recording, Auto DJ
+  (`snurra_dj_private::going`). Green rather than the highlight, which says
+  which section is chosen. `a_button_is_lit_while_something_in_it_goes`.
 - **Continuous play on a deck** {#continuous-play} (2026-12-17; the
   holder, 2026-12-16: "if we have continuous play mode set on a deck it
   picks up the next tune after it, if it is a mix like this, or if it's cut

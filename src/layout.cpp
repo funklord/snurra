@@ -147,6 +147,7 @@ public:
 	builder(const QHash<QString, QWidget *> &named, QList<QPointer<QWidget>> &made) : m_slots(named), m_made(made) {}
 	QSet<QString> placed;
 	QList<QPair<QString, QPointer<QWidget>>> sections;
+	QList<QPair<QStringList, QPointer<QWidget>>> absent;
 
 	QWidget *widget(const node &at, QWidget *parent) {
 		const QString name = at.attributes.value(QStringLiteral("name"));
@@ -176,6 +177,7 @@ public:
 		if (least.width() >= 0) made->setMinimumSize(least);
 		if (most.width() >= 0) made->setMaximumSize(most);
 		if (const node *section = at.property(QStringLiteral("section"))) sections.append({ section->text.trimmed(), made });
+		if (const node *hidden = at.property(QStringLiteral("not_in"))) absent.append({ hidden->text.split(QLatin1Char(' '), Qt::SkipEmptyParts), made });
 		m_made << made;
 		return made;
 	}
@@ -301,6 +303,7 @@ bool snurra_layout::apply(QWidget *host, const QByteArray &ui, const QHash<QStri
 	for (const QPointer<QWidget> &one : std::as_const(m_made))
 		if (one) one->show();
 	m_sections = build.sections;
+	m_absent = build.absent;
 	const node *touch = root->child(QStringLiteral("widget"))->property(QStringLiteral("touch"));
 	m_touch = touch && touch->text.trimmed() == QLatin1String("true");
 	for (auto it = named.constBegin(); it != named.constEnd(); ++it) {
@@ -325,4 +328,6 @@ QStringList snurra_layout::sections() const {
 void snurra_layout::show_section(const QString &name) {
 	for (const auto &one : std::as_const(m_sections))
 		if (one.second) one.second->setVisible(one.first == name);
+	for (const auto &one : std::as_const(m_absent))
+		if (one.second) one.second->setVisible(!one.first.contains(name));
 }

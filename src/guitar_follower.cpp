@@ -1,4 +1,5 @@
 #include "snurra/guitar_follower.h"
+#include "snurra/fill.h"
 
 #include <algorithm>
 #include <cmath>
@@ -384,6 +385,20 @@ void snurra_guitar_follower::play(uint32_t word, int rate, int transpose, double
 		if (count < 6) moved[count++] = n + transpose;
 	m_voice.stroke(moved, count, got.up, got.dead, got.velocity, rate);
 	m_ring_end = at + got.steps;
+}
+
+void snurra_guitar_follower::fill_in(int64_t, const lead_t &, const snurra_fill &fill, const std::array<uint32_t, 16> *, std::array<uint32_t, 16> &words) {
+	snurra_guitar_bar bar;
+	for (size_t s = 0; s < 16; ++s) bar[s] = unpack(words[s]);
+	snurra_fill_guitar(bar, fill);
+	for (size_t s = 0; s < 16; ++s) words[s] = pack(bar[s]);
+}
+
+void snurra_guitar_follower::land(int64_t, const lead_t &, std::array<uint32_t, 16> &words) {
+	snurra_guitar_bar bar;
+	for (size_t s = 0; s < 16; ++s) bar[s] = unpack(words[s]);
+	snurra_land_guitar(bar);
+	for (size_t s = 0; s < 16; ++s) words[s] = pack(bar[s]);
 }
 
 void snurra_guitar_follower::begin_step(int64_t step, uint32_t word, int rate, int transpose) {
