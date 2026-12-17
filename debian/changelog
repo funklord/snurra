@@ -1,3 +1,16 @@
+snurra (0.22) unstable; urgency=medium
+
+  * On a phone: a folder opens at one tap, also while the music is still
+    being read; the list of music shows six rows and more, not two; and the
+    buttons that were cut off or a pixel wide are whole.
+  * The line being sung stands over the decks, its words lit as they come;
+    a tune loaded has its lyrics made by itself where Whisper is installed.
+  * FILL has every follower play one fill together into the next bar, when
+    it is pressed or every so many bars.
+  * A button is lit while something in what it opens is going.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Thu, 17 Dec 2026 06:31:05 +0100
+
 snurra (0.21) unstable; urgency=medium
 
   * A deck set to "continuous" goes on into the next track of a mix, or the
