@@ -178,6 +178,33 @@ and everything above it knows nothing of SFTP or fuzznet.
 
 ## 3. Open -- the holder's, or to settle with the first code
 
+- **The suite played into the holder's amplifier, 2026-12-17.** Found by
+  looking, after a night of runs, at the ml350's log of who opened the sound
+  card: snurra-tests, five times, half a second each, the amplifier off by
+  luck. Two handover tests made an engine in the test's own process and
+  named no output, and the first free one is the machine's. Which, was told
+  by a run with the card's devices refused by strace
+  (`-P /dev/snd/pcmC1D3p -e inject=openat:error=ENODEV`), silent and
+  naming the moment. The suite now has no output and an ALSA whose default
+  is none from its first line (`test/main.cpp`); a test for the loopback
+  brings its own configuration.
+
+**Asked 2026-12-17, the holder's to say** {#asked-2026-12-17}: none of
+them holds anything else up.
+
+- *Lyrics on a phone.* Whisper does not run there, so it shows only what a
+  file or its folder carries. LRCLIB.net gives timed lyrics free by artist,
+  title and length, at once; it would be told what is played. Off until
+  wanted; best guess: a button, as Identify asks AcoustID, never by itself.
+- *Tags written into the files.* Other programs read BPM and key from a
+  file's own tags more readily than from rekordbox's XML. snurra has
+  written into no file so far; best guess: not unless asked, tune by tune.
+- *Whisper on every tune loaded.* On since 0.22, some minutes of the
+  graphics card a tune; if that is in the way of a set, off by
+  `screen/make_on_load`, or better, only while nothing plays.
+- *By ear:* the four fills (#fills), and continuous play over a mix cut into
+  files.
+
 - ~~`make deb` -- missing.~~ **Built 2026-12-07** (the holder,
   2026-11-25: "snurra has no make deb? aren't you following
   guidelines?"), by the `debian-packaging` skill: `dpkg-buildpackage -b

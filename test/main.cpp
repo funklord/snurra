@@ -1,4 +1,6 @@
 /* Every suite in one binary, so `make test` builds and runs one thing. */
+#include <cstdio>
+#include <QFile>
 #include <QApplication>
 #include <QSettings>
 #include <QDir>
@@ -50,6 +52,25 @@ int main(int argc, char **argv) {
 	 * the processes the tests start inherit it. */
 	QTemporaryDir cache;
 	qputenv("SNURRA_CACHE", cache.path().toLocal8Bit());
+	/*
+	 * And no sound of its own, whatever a test forgets: two of them made an
+	 * engine without naming an output and played half a second into the
+	 * holder's amplifier at every run, which three seconds switch on
+	 * (2026-12-17; the machine's own log of who opened the card found it).
+	 * snurra's output is none unless a test names one, and ALSA's default
+	 * is none for all that is started from here; a test that plays through
+	 * the loopback card brings a configuration of its own.
+	 */
+	qputenv("SNURRA_OUTPUT", "null");
+	{
+		QFile silent(cache.path() + QStringLiteral("/silent-alsa.conf"));
+		if (!silent.open(QIODevice::WriteOnly)
+		    || silent.write("</usr/share/alsa/alsa.conf>\npcm.!default { type null }\npcm.!sysdefault { type null }\npcm.!dmix { type null }\n") < 0) {
+			std::fprintf(stderr, "snurra-tests: no silent ALSA configuration could be written; not run\n");
+			return 1;
+		}
+	}
+	qputenv("ALSA_CONFIG_PATH", (cache.path() + QStringLiteral("/silent-alsa.conf")).toLocal8Bit());
 	/* And its own settings, for the same reason: a test that sets or clears
 	 * one -- the AcoustID key's absence, a library folder remembered --
 	 * would otherwise write the person's ~/.config/snurra/snurra.conf.
