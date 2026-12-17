@@ -788,6 +788,88 @@ snurra_beat_grid snurra_find_beats(snurra_source &source, int rate, const std::f
 	return grid;
 }
 
+namespace {
+/* Frames [from, from + frames) of a source, as one of its own. */
+class stretch_source : public snurra_source {
+public:
+	stretch_source(snurra_source &of, int64_t from, int64_t frames) : m_of(of), m_from(from), m_frames(frames) {}
+	int read(float *out, int frames) override {
+		const int n = m_at < m_frames ? m_of.read(out, int(std::min<int64_t>(frames, m_frames - m_at))) : 0;
+		m_at += std::max(0, n);
+		return std::max(0, n);
+	}
+	bool at_end() const override { return m_at >= m_frames; }
+	void seek(int64_t frame) override {
+		m_at = std::clamp<int64_t>(frame, 0, m_frames);
+		m_of.seek(m_from + m_at);
+	}
+	int64_t position() const override { return m_at; }
+	int64_t length() const override { return m_frames; }
+
+private:
+	snurra_source &m_of;
+	const int64_t m_from, m_frames;
+	int64_t m_at = 0;
+};
+}
+
+std::vector<std::pair<int64_t, int64_t>> snurra_glanced(int64_t length, int rate) {
+	const int64_t piece = 24 * int64_t(rate);
+	if (length < 3 * piece) return { { 0, length } };
+	return { { length / 4 - piece / 2, piece }, { length * 3 / 4 - piece / 2, piece } };
+}
+
+snurra_beat_grid snurra_glance_beats(snurra_source &source, int rate, const std::function<bool()> &stop) {
+	const std::vector<std::pair<int64_t, int64_t>> where = snurra_glanced(source.length(), rate);
+	if (where.size() < 2) return snurra_find_beats(source, rate, stop);   /* all of it: no guess */
+	std::vector<onsets_t> heard;
+	for (const auto &[from, frames] : where) {
+		stretch_source piece(source, from, frames);
+		heard.push_back(onsets(piece, rate, stop));
+		if (stop && stop()) return snurra_beat_grid{};
+	}
+	/* The key, the loudness and what comes back, of both together; the
+	 * beat of each, for where they meet there is none. */
+	onsets_t together = heard[0];
+	for (int note = 0; note < 12; ++note) together.notes[note] += heard[1].notes[note];
+	together.blocks.insert(together.blocks.end(), heard[1].blocks.begin(), heard[1].blocks.end());
+	snurra_beat_grid grid;
+	grid.rate = rate;
+	grid.key = key_of(together.notes, grid.key_fit);
+	grid.loudness_known = heard[0].loudness_known || heard[1].loudness_known;
+	const double loud[2] = { heard[0].loudness_known ? std::pow(10, heard[0].loudness / 10) : 0, heard[1].loudness_known ? std::pow(10, heard[1].loudness / 10) : 0 };
+	if (grid.loudness_known) grid.loudness = 10 * std::log10((loud[0] + loud[1]) / 2);
+	/* The loudest of what was not heard is not known: no boost past it. */
+	grid.peak = std::max({ heard[0].peak, heard[1].peak, 1.0 });
+	catchy_of(together.blocks, grid, rate);
+	grid.hook_at = -1;   /* a place in the pieces is none in the track */
+	snurra_beat_grid found[2];
+	for (size_t i = 0; i < 2; ++i) {
+		found[i] = find_grid(heard[i], rate, stop);
+		found[i].first += double(where[i].first);
+		grid.pulse = std::max(grid.pulse, pulse_of(heard[i], rate, stop));
+	}
+	grid.complete = false;
+	const snurra_beat_grid &a = found[0], &b = found[1];
+	grid.confidence = 1;
+	if (!a.valid() && !b.valid()) return grid;
+	if (a.valid() && b.valid() && std::abs(a.period / b.period - 1) < 0.01) {
+		/* One tempo, two beats far apart: the whole number of beats between
+		 * them says the period as finely as their distance. */
+		const double mean = (a.period + b.period) / 2, beats = std::round((b.first - a.first) / mean);
+		grid.period = beats > 0 ? (b.first - a.first) / beats : mean;
+		grid.first = a.first;
+		grid.confidence = std::min(a.confidence, b.confidence);
+	} else {
+		const snurra_beat_grid &clearer = !b.valid() || (a.valid() && a.confidence >= b.confidence) ? a : b;
+		grid.period = clearer.period;
+		grid.first = clearer.first;
+		grid.confidence = clearer.confidence;
+	}
+	grid.first = std::fmod(grid.first, grid.period);
+	return grid;
+}
+
 int snurra_catchiness(const snurra_beat_grid &grid, double lyrics_repeat, snurra_catchy_parts *parts, double voice) {
 	snurra_catchy_parts got;
 	got.repeat = grid.repeat;
@@ -1156,7 +1238,12 @@ snurra_beats::snurra_beats(const QString &source, int rate, std::function<void(c
 		std::unique_ptr<snurra_source> reader = snurra_open_source(source, rate, 0);
 		if (!reader || reader->length() <= 0) return;
 		if (audio_track >= 0 && reader->choose_audio_track(audio_track)) reader->seek(0);
-		snurra_beat_grid grid = snurra_find_beats(*reader, rate, [this] { return m_stop.load(std::memory_order_relaxed); });
+		const auto stopped = [this] { return m_stop.load(std::memory_order_relaxed); };
+		/* At a glance first, for who plays it now: the rest takes several
+		 * seconds of a long one. */
+		if (const snurra_beat_grid glance = snurra_glance_beats(*reader, rate, stopped); !glance.complete && glance.valid() && !m_stop.load()) done(glance);
+		if (m_stop.load()) return;
+		snurra_beat_grid grid = snurra_find_beats(*reader, rate, stopped);
 		if (m_stop.load()) return;
 		grid.rate = rate;
 		snurra_cache_beats(source, audio_track, grid);

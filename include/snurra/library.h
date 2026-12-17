@@ -4,6 +4,7 @@
 #include <QPoint>
 #include <QStringList>
 #include <QHash>
+#include <QSet>
 #include <QMap>
 #include <QPixmap>
 #include <QDateTime>
@@ -109,9 +110,9 @@ public:
 	/* `source`'s rows, in place of any it gave before, kept across a change
 	 * of folder; played, dragged and analysed by `name` as any other. */
 	void set_entries(const QString &source, const std::vector<snurra_library_entry> &entries);
-	/* The tempo of every tune listed that has none kept, found one after
-	 * another on a thread of its own and kept (beats.h): asked for, never
-	 * by itself -- it holds a core a while, and a phone's battery. */
+	/* Every tune listed scanned in full where it is not yet (scanner.h):
+	 * asked for, since it holds some cores a while. What is in sight and
+	 * unknown is glanced at by itself, scan/quick turned off or not. */
 	void find_tempos();
 	bool finding_tempos() const { return m_finding; }
 	/* AcoustID's names for `paths` (fingerprint.h): fingerprinted one after
@@ -224,11 +225,14 @@ private:
 	QToolButton *m_view_button[3] = {};
 	void show_open(bool reveal = true);   /* reveal: scrolled to the row chosen */
 	std::thread m_thread;
-	std::thread m_tempos;
-	std::atomic<bool> m_tempos_stop{ false };
+	QSet<QString> m_wanted;         /* asked to be scanned in full, and not yet */
+	int m_asked = 0, m_found = 0;
 	bool m_finding = false;
 	class QPushButton *m_find = nullptr;
 	void stop_tempos();
+	void tune_scanned(const QString &path);
+	void glance_at_rows();
+	void write_scans(const QStringList &paths, bool xml);
 	std::thread m_prints;
 	std::atomic<bool> m_prints_stop{ false };
 	bool m_identifying = false;

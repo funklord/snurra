@@ -8,6 +8,8 @@
 #include <cstdint>
 #include <functional>
 #include <thread>
+#include <utility>
+#include <vector>
 
 class snurra_bytes;
 class snurra_source;
@@ -101,6 +103,18 @@ double snurra_cached_voice(const QString &track);
  * `stop` returning true gives up, returning no grid.
  */
 snurra_beat_grid snurra_find_beats(snurra_source &source, int rate, const std::function<bool()> &stop = {});
+
+/*
+ * The same at a glance (project.md #scans): from two pieces of 24 s, a
+ * quarter and three quarters in, whatever the length of the rest -- the
+ * tempo to a hundredth of a beat a minute where it holds, the key and the
+ * loudness nearly, what comes back roughly. Its grid is not `complete`: a
+ * guess, for until all of the track has been heard. A track hardly longer
+ * than the pieces is heard whole.
+ */
+snurra_beat_grid snurra_glance_beats(snurra_source &source, int rate, const std::function<bool()> &stop = {});
+/* Where that listens: frames from, and how many. */
+std::vector<std::pair<int64_t, int64_t>> snurra_glanced(int64_t length, int rate);
 
 /*
  * The gain that brings `grid`'s tune to `reference` LUFS (snurra_tile, the

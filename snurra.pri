@@ -99,6 +99,12 @@ SOURCES += \
     $$SNURRA_ROOT/src/stretch.cpp \
     $$SNURRA_ROOT/src/subtitles.cpp \
     $$SNURRA_ROOT/src/lyrics.cpp \
+    $$SNURRA_ROOT/src/hot_cues.cpp \
+    $$SNURRA_ROOT/src/scan.cpp \
+    $$SNURRA_ROOT/src/scan_export.cpp \
+    $$SNURRA_ROOT/src/scan_steps.cpp \
+    $$SNURRA_ROOT/src/scanner.cpp \
+    $$SNURRA_ROOT/src/year.cpp \
     $$SNURRA_ROOT/src/midi.cpp \
     $$SNURRA_ROOT/src/palette.cpp \
     $$SNURRA_ROOT/src/timeline.cpp \
@@ -208,6 +214,7 @@ contains(SNURRA_IN, FOLLOWERS) {
 }
 
 HEADERS += \
+    $$SNURRA_ROOT/include/snurra/scanner.h \
     $$SNURRA_ROOT/include/snurra/beats.h \
     $$SNURRA_ROOT/include/snurra/sections.h \
     $$SNURRA_ROOT/include/snurra/bytes_input.h \

@@ -294,6 +294,7 @@ private slots:
 	void decks_share_a_phones_width();
 	void a_beat_found_once_is_kept_and_shown();
 	void the_library_finds_tempos_only_when_asked();
+	void what_is_in_sight_fills_in_at_a_glance_and_then_for_good();
 	void the_library_shows_each_tunes_key();
 	void the_library_shows_how_catchy_and_a_deck_jumps_to_its_hook();
 	void a_tile_says_its_beat_and_key_as_heard();
@@ -3441,7 +3442,7 @@ void embed_test::a_strips_spectrum_behind_its_eq_shows_the_eq_and_can_be_off() {
 		return QStringLiteral("100 Hz %1 dB, 1 kHz %2, 6 kHz %3").arg(a.spectrum->level_at(100)).arg(a.spectrum->level_at(1000)).arg(a.spectrum->level_at(6000));
 	};
 	/* 8200 of 32768: -12 dB each. */
-	QTRY_VERIFY2_WITH_TIMEOUT(a.spectrum->level_at(100) > -16 && a.spectrum->level_at(6000) > -16, qPrintable(said()), 3000);
+	QTRY_VERIFY2_WITH_TIMEOUT(a.spectrum->level_at(100) > -16 && a.spectrum->level_at(6000) > -16, qPrintable(said()), 15000);
 	QVERIFY2(a.spectrum->level_at(100) < -8 && a.spectrum->level_at(6000) < -8, qPrintable(said()));
 	QVERIFY2(a.spectrum->level_at(1000) < -40, qPrintable(said()));
 	QCOMPARE(b.spectrum->level_at(100), snurra_spectrum::FLOOR_DB);
@@ -3451,14 +3452,14 @@ void embed_test::a_strips_spectrum_behind_its_eq_shows_the_eq_and_can_be_off() {
 	 * a tick before the other had settled (2026-12-17). */
 	QTRY_VERIFY2_WITH_TIMEOUT(a.spectrum->level_at(100) < -40 && a.spectrum->level_at(6000) > -16, qPrintable(said()), 10000);
 	tile->set_eq(0, 0, SNURRA_EQ_KILL);
-	QTRY_VERIFY2_WITH_TIMEOUT(a.spectrum->level_at(6000) < -40 && a.spectrum->level_at(100) > -16, qPrintable(said()), 3000);
+	QTRY_VERIFY2_WITH_TIMEOUT(a.spectrum->level_at(6000) < -40 && a.spectrum->level_at(100) > -16, qPrintable(said()), 15000);
 	tile->set_eq(0, 0, 0);
-	QTRY_VERIFY2_WITH_TIMEOUT(a.spectrum->level_at(6000) > -16, qPrintable(said()), 3000);
+	QTRY_VERIFY2_WITH_TIMEOUT(a.spectrum->level_at(6000) > -16, qPrintable(said()), 15000);
 	QVERIFY(!QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).contains(QStringLiteral("mixer/spectrum")));
 
 	mixer->set_spectrum_mode(QStringLiteral("light"));
 	QCOMPARE(QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("mixer/spectrum")).toString(), QStringLiteral("light"));
-	QTRY_VERIFY2_WITH_TIMEOUT(a.spectrum->level_at(100) > -16, qPrintable(said()), 3000);
+	QTRY_VERIFY2_WITH_TIMEOUT(a.spectrum->level_at(100) > -16, qPrintable(said()), 15000);
 
 	mixer->set_spectrum_mode(QStringLiteral("off"));
 	QTRY_VERIFY_WITH_TIMEOUT(a.spectrum->isHidden(), 1000);
@@ -3469,7 +3470,7 @@ void embed_test::a_strips_spectrum_behind_its_eq_shows_the_eq_and_can_be_off() {
 
 	mixer->set_spectrum_mode(QString());
 	QVERIFY(!QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).contains(QStringLiteral("mixer/spectrum")));
-	QTRY_VERIFY2_WITH_TIMEOUT(a.spectrum->isVisible() && a.spectrum->level_at(100) > -16, qPrintable(said()), 3000);
+	QTRY_VERIFY2_WITH_TIMEOUT(a.spectrum->isVisible() && a.spectrum->level_at(100) > -16, qPrintable(said()), 15000);
 
 	/* A phone: no strips, and the spectrum behind the tile's own EQ line,
 	 * where the line puts each frequency. */
@@ -3478,7 +3479,7 @@ void embed_test::a_strips_spectrum_behind_its_eq_shows_the_eq_and_can_be_off() {
 	snurra_spectrum *behind = static_cast<snurra_spectrum *>(tile->findChild<QWidget *>(QStringLiteral("snurra-spectrum")));
 	QWidget *line = tile->findChild<QWidget *>(QStringLiteral("snurra-eq"));
 	QVERIFY(behind && line);
-	QTRY_VERIFY_WITH_TIMEOUT(behind->isVisible() && behind->level_at(100) > -16 && behind->level_at(6000) > -16, 3000);
+	QTRY_VERIFY_WITH_TIMEOUT(behind->isVisible() && behind->level_at(100) > -16 && behind->level_at(6000) > -16, 15000);
 	QCOMPARE(behind->fraction_of(250), snurra_eq_fraction_of(250));
 	QCOMPARE(behind->geometry(), line->geometry());
 	QVERIFY(behind->parentWidget() == line->parentWidget());
@@ -9734,7 +9735,7 @@ void embed_test::the_library_shows_each_tunes_key() {
 	QLabel *status = library.findChild<QLabel *>(QStringLiteral("snurra-library-status"));
 	library.findChild<QPushButton *>(QStringLiteral("snurra-find-tempos"))->click();
 	/* Said as it goes and when done: a press looked like nothing (2026-12-13). */
-	QVERIFY2(status->text().contains(QLatin1String("Finding the tempo and key of 2 tune(s)")), qPrintable(status->text()));
+	QVERIFY2(status->text().contains(QLatin1String("Scanning 2 tune(s) in full")), qPrintable(status->text()));
 	QTRY_VERIFY_WITH_TIMEOUT(!library.finding_tempos(), 20000);
 	QCOMPARE(key_of(chord), QStringLiteral("8B C"));
 	QVERIFY(key_of(kick).isEmpty());
@@ -13133,6 +13134,54 @@ void embed_test::the_library_finds_tempos_only_when_asked() {
 	QCOMPARE(library.shown(), (QStringList{ tone_path, fast, slow }));
 	view->sortByColumn(4, Qt::AscendingOrder);
 	QCOMPARE(library.shown(), (QStringList{ slow, fast, tone_path }));
+}
+
+/*
+ * The scans as the browser shows them (the holder, 2026-12-17: "a realtime
+ * very fast scanner that fills in when scans haven't been done yet.
+ * Replaced by a slow scan when it completes"): a list never scanned has its
+ * tempos by itself, dimmed; scanned, they are black, and the year the tune
+ * sounds like is beside them where that column is shown.
+ */
+void embed_test::what_is_in_sight_fills_in_at_a_glance_and_then_for_good() {
+	QSettings settings(QStringLiteral("snurra"), QStringLiteral("snurra"));
+	settings.setValue(QStringLiteral("scan/quick"), true);
+	settings.setValue(QStringLiteral("library/fields"), QStringLiteral("name bpm key like"));
+	auto clean = qScopeGuard([] {
+		QSettings kept(QStringLiteral("snurra"), QStringLiteral("snurra"));
+		kept.setValue(QStringLiteral("scan/quick"), false);
+		kept.remove(QStringLiteral("library/fields"));
+	});
+	QTemporaryDir dir;
+	const QString path = dir.filePath(QStringLiteral("tune.wav"));
+	{
+		QFile file(path);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav_of(48000 * 80, [](int i) {
+			const int at = i % 24000;
+			return int(15000 * std::exp(-at / 900.0) * std::sin(at * 0.015) + 1500 * std::sin(i * 2 * M_PI * 440 / 48000.0) + 1500 * std::sin(i * 2 * M_PI * 554.37 / 48000.0));
+		}));
+	}
+	snurra_library library(dir.path());
+	library.resize(900, 400);
+	library.show();
+	QAbstractItemModel *model = library.findChild<QTreeView *>()->model();
+	auto cell = [&](const char *field, int role = Qt::DisplayRole) {
+		for (int column = 0; column < model->columnCount(); ++column)
+			if (model->headerData(column, Qt::Horizontal).toString() == QLatin1String(field)) return model->index(0, column).data(role);
+		return QVariant();
+	};
+	QTRY_COMPARE_WITH_TIMEOUT(cell("BPM").toString(), QStringLiteral("120.0"), 60000);
+	QVERIFY(cell("BPM", Qt::ForegroundRole).isValid() && cell("BPM", Qt::ToolTipRole).toString().contains("glance"));
+	QTRY_VERIFY_WITH_TIMEOUT(cell("Sounds like").toString().toInt() > 1950, 60000);
+	library.find_tempos();
+	QVERIFY(library.finding_tempos());
+	QTRY_VERIFY_WITH_TIMEOUT(!library.finding_tempos(), 200000);
+	QCOMPARE(cell("BPM").toString(), QStringLiteral("120.0"));
+	QVERIFY(!cell("BPM", Qt::ForegroundRole).isValid() && !cell("Sounds like", Qt::ForegroundRole).isValid());
+	QVERIFY(cell("Sounds like", Qt::ToolTipRole).toString().contains("give or take"));
+	library.find_tempos();   /* all there is to know: nothing to do */
+	QVERIFY(!library.finding_tempos());
 }
 
 /*

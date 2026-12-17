@@ -1,3 +1,5 @@
+#include <QSaveFile>
+#include <QDirIterator>
 #include <QApplication>
 
 #include <algorithm>
@@ -38,6 +40,9 @@
 #include <QtCore/private/qandroidextras_p.h>
 #endif
 
+#include "snurra/scanner.h"
+#include "snurra/scan_steps.h"
+#include "snurra/scan_export.h"
 #include "snurra/clock.h"
 #include "snurra/embed.h"
 #include "snurra/library.h"
@@ -317,6 +322,13 @@ int main(int argc, char *argv[]) {
 	                                        QStringLiteral("file"));
 	const QCommandLineOption make_lyrics(QStringLiteral("make-lyrics"),
 	                                     QStringLiteral("Make the lyrics of the files given, with Demucs and Whisper, for the decks' screen; then end."));
+	const QCommandLineOption scan(QStringLiteral("scan"),
+	                              QStringLiteral("Scan the files and folders given in full -- beats, key, cues, the year they sound like -- and end. "
+	                                             "With VALUES, those and all they need: stems,lyrics too."),
+	                              QStringLiteral("values"));
+	const QCommandLineOption export_scans(QStringLiteral("export-scans"),
+	                                      QStringLiteral("Write what the full scans of the files and folders given found to FILE, rekordbox's XML or, named .json, all of it; then end."),
+	                                      QStringLiteral("file"));
 	const QCommandLineOption follow(QStringLiteral("follow"),
 	                                QStringLiteral("Show the player a deck view plays, following it (its \"In a window too\")."),
 	                                QStringLiteral("socket"));
@@ -343,6 +355,7 @@ int main(int argc, char *argv[]) {
 #ifdef CONFIG_SNURRA_LYRICS
 	parser.addOption(make_lyrics);
 #endif
+	parser.addOptions({ scan, export_scans });
 	parser.addOptions({ follow, adopt, token, index, at, paused, output, layout, version, start_at, full_screen, subtitles, volume, speed,
 	                    playlist, loop, shuffle, audio_file, chapters_file, dj, decks, listen, player_name, import_mapping });
 	parser.process(app);
@@ -416,6 +429,49 @@ int main(int argc, char *argv[]) {
 		return failed ? 1 : 0;
 	}
 #endif
+	if (parser.isSet(scan) || parser.isSet(export_scans)) {
+		QStringList paths;
+		for (const QString &given : parser.positionalArguments()) {
+			const QFileInfo info(given);
+			if (info.isFile()) paths << (snurra_is_playlist(given) ? snurra_playlist(given, 50000) : QStringList{ info.absoluteFilePath() });
+			QDirIterator in(info.isDir() ? info.absoluteFilePath() : QString(), QDir::Files, QDirIterator::Subdirectories | QDirIterator::FollowSymlinks);
+			while (info.isDir() && in.hasNext())
+				if (const QString path = in.next(); snurra_playable_by_name(path)) paths << path;
+		}
+		if (paths.isEmpty()) {
+			std::fprintf(stderr, "snurra: no files given to scan\n");
+			return 1;
+		}
+		if (parser.isSet(scan)) {
+			QStringList wanted = parser.value(scan).split(QLatin1Char(','), Qt::SkipEmptyParts);
+			wanted.removeAll(QStringLiteral("all"));
+			for (const QString &one : std::as_const(wanted))
+				if (!snurra_scan_all().step_for(one)) {
+					std::fprintf(stderr, "snurra: nothing scans for \"%s\"\n", qPrintable(one));
+					return 1;
+				}
+			QEventLoop wait;
+			int done = 0;
+			QObject::connect(&snurra_scanner::shared(), &snurra_scanner::scanned, &wait, [&](const QString &path) {
+				std::printf("%d of %d: %s\n", ++done, int(paths.size()), qPrintable(path));
+				std::fflush(stdout);
+				if (done == paths.size()) wait.quit();
+			});
+			snurra_scanner::shared().scan(paths, wanted);
+			wait.exec();
+		}
+		if (parser.isSet(export_scans)) {
+			const QString to = parser.value(export_scans);
+			const QByteArray said = to.endsWith(QLatin1String(".json"), Qt::CaseInsensitive) ? snurra_scans_json(paths) : snurra_rekordbox_xml(paths, QStringLiteral("snurra"));
+			QSaveFile file(to);
+			if (!file.open(QIODevice::WriteOnly) || file.write(said) != said.size() || !file.commit()) {
+				std::fprintf(stderr, "snurra: cannot write %s: %s\n", qPrintable(to), qPrintable(file.errorString()));
+				return 1;
+			}
+			std::printf("snurra: %d tunes written to %s\n", int(paths.size()), qPrintable(to));
+		}
+		return 0;
+	}
 	if (parser.isSet(layout)) qputenv("SNURRA_LAYOUT", parser.value(layout).toLocal8Bit());
 	/* As $SNURRA_OUTPUT, which the engine reads -- and which an app on
 	 * Android cannot be given, its arguments being all it has. A process

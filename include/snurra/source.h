@@ -244,6 +244,10 @@ struct snurra_tags {
 	QString catchy_said;   /* with its parts, for a tooltip */
 	std::vector<snurra_chapter> chapters;   /* a mix's tracks, where it tells them */
 	QString lyrics;        /* as its tags carry them, timed (LRC) or not */
+	int sounds_like = 0;   /* the year it sounds like (year.h), 0 none, and how many years either way */
+	int sounds_like_spread = 0;
+	enum guess_t { BPM = 1, KEY = 2, CATCHY = 4, LIKE = 8 };
+	int guessed = 0;       /* which of those a glance said, the full scan to come */
 	int video = -1;        /* a picture that moves in it: 1, none: 0, not known: -1 */
 };
 snurra_tags snurra_read_tags(const QString &path);

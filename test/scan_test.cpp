@@ -1,0 +1,384 @@
+/*
+ * The scans (scan.h): the pipeline's rules on made steps that cost nothing
+ * -- the order, what a better input makes stale, quick filling in and full
+ * taking its place -- then snurra's own on tunes made here.
+ */
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QTemporaryDir>
+#include <QXmlStreamReader>
+#include <QtTest>
+
+#include <cmath>
+
+#include "snurra/hot_cues.h"
+#include "snurra/scan.h"
+#include "snurra/scan_export.h"
+#include "snurra/scan_steps.h"
+#include "snurra/scanner.h"
+#include "snurra/source.h"
+#include "snurra/year.h"
+#include "test_bytes.h"
+
+namespace {
+/* A step that says what it was made of: "quick a", "full b(full a)". */
+snurra_scan_step step_of(const QString &name, const QStringList &needs, const QStringList &uses, int quick, int full, QStringList *ran) {
+	snurra_scan_step step;
+	step.name = name;
+	step.gives = { { name, quick, full } };
+	step.needs = needs;
+	step.uses = uses;
+	auto make = [=](const QString &tier) {
+		return [=](const snurra_scan_input &input, QHash<QString, QJsonObject> &made) {
+			QStringList of;
+			for (const QString &one : needs + uses)
+				if (input.known.contains(one)) of << input.value(one).value(QLatin1String("said")).toString();
+			if (ran) *ran << tier + QLatin1Char(' ') + name;
+			made.insert(name, { { QStringLiteral("said"), tier + QLatin1Char(' ') + name + (of.isEmpty() ? QString() : QLatin1Char('(') + of.join(QLatin1Char(',')) + QLatin1Char(')')) } });
+			return true;
+		};
+	};
+	if (quick) step.quick = make(QStringLiteral("quick"));
+	if (full) step.full = make(QStringLiteral("full"));
+	return step;
+}
+
+QString said(const snurra_scans &known, const char *name) { return known.value(QLatin1String(name)).value.value(QLatin1String("said")).toString(); }
+}
+
+class scan_test : public QObject {
+	Q_OBJECT
+private slots:
+	void steps_run_after_what_they_take_from();
+	void a_ring_of_steps_is_left_out_and_said();
+	void quick_fills_in_and_full_takes_its_place();
+	void a_better_input_makes_what_was_made_of_it_again();
+	void what_is_used_and_comes_late_makes_it_again();
+	void a_newer_version_is_made_again_and_an_older_one_never_wins();
+	void a_step_asked_only_waits_to_be_asked_with_all_it_needs();
+	void what_is_kept_is_read_back_while_the_file_is_the_same();
+	void a_glance_at_a_tune_is_the_full_hearings_beat();
+	void a_grid_set_by_hand_moves_what_was_found_on_the_old_one();
+	void the_year_is_told_by_the_sound_alone();
+	void the_scanner_glances_first_and_scans_in_full_behind();
+	void what_is_found_is_written_for_other_programs();
+};
+
+void scan_test::steps_run_after_what_they_take_from() {
+	QStringList ran;
+	/* Given in the worst order. */
+	const snurra_scan_pipeline line({ step_of("cues", { "beats" }, { "hook" }, 0, 1, &ran), step_of("hook", { "beats" }, {}, 0, 1, &ran), step_of("beats", {}, {}, 1, 1, &ran) });
+	snurra_scans known;
+	QStringList told;
+	QVERIFY(line.run("tune", known, SNURRA_SCAN_FULL, {}, [&told](const QStringList &names) { told += names; }));
+	QCOMPARE(ran, (QStringList{ "full beats", "full hook", "full cues" }));
+	QCOMPARE(told, (QStringList{ "beats", "hook", "cues" }));
+	QCOMPARE(said(known, "cues"), QString("full cues(full beats,full hook(full beats))"));
+	ran.clear();
+	QVERIFY(!line.run("tune", known, SNURRA_SCAN_FULL));   /* all fresh: nothing */
+	QVERIFY(ran.isEmpty());
+}
+
+void scan_test::a_ring_of_steps_is_left_out_and_said() {
+	QString why;
+	QTest::ignoreMessage(QtCriticalMsg, QRegularExpression("left out"));
+	const snurra_scan_pipeline line({ step_of("a", { "b" }, {}, 0, 1, nullptr), step_of("b", { "a" }, {}, 0, 1, nullptr), step_of("c", { "never" }, {}, 0, 1, nullptr),
+		                          step_of("d", {}, { "nobody's" }, 0, 1, nullptr) }, &why);
+	QCOMPARE(int(line.steps().size()), 1);   /* only used, by none given: no reason to wait */
+	QCOMPARE(line.steps()[0].name, QString("d"));
+	QVERIFY2(why.contains("a") && why.contains("b") && why.contains("c"), qPrintable(why));
+}
+
+void scan_test::quick_fills_in_and_full_takes_its_place() {
+	QStringList ran;
+	const snurra_scan_pipeline line({ step_of("beats", {}, {}, 1, 1, &ran), step_of("rating", { "beats" }, {}, 1, 1, &ran), step_of("slow", { "beats" }, {}, 0, 1, &ran) });
+	snurra_scans known;
+	QVERIFY(line.run("tune", known, SNURRA_SCAN_QUICK));
+	QCOMPARE(said(known, "rating"), QString("quick rating(quick beats)"));
+	QVERIFY(!known.contains("slow") && !line.fresh("rating", known));
+	QVERIFY(line.run("tune", known, SNURRA_SCAN_FULL));
+	QCOMPARE(said(known, "rating"), QString("full rating(full beats)"));
+	QCOMPARE(said(known, "slow"), QString("full slow(full beats)"));
+	ran.clear();
+	QVERIFY(!line.run("tune", known, SNURRA_SCAN_QUICK));   /* never back to quick */
+	QVERIFY(ran.isEmpty());
+}
+
+/* Beats made anew by a better way: what stood on them is stale to the end
+ * of the line, shown till then, and what did not is left alone. */
+void scan_test::a_better_input_makes_what_was_made_of_it_again() {
+	QStringList ran;
+	const std::vector<snurra_scan_step> old{ step_of("beats", {}, {}, 0, 1, &ran), step_of("year", {}, {}, 0, 1, &ran), step_of("hook", { "beats" }, {}, 0, 1, &ran),
+		                                 step_of("cues", { "hook" }, {}, 0, 1, &ran) };
+	snurra_scans known;
+	snurra_scan_pipeline(old).run("tune", known, SNURRA_SCAN_FULL);
+	std::vector<snurra_scan_step> better = old;
+	better[0] = step_of("beats", {}, {}, 0, 2, &ran);
+	const snurra_scan_pipeline line(better);
+	QVERIFY(!line.fresh("beats", known) && line.fresh("year", known) && known.value("cues").known());
+	ran.clear();
+	QVERIFY(line.run("tune", known, SNURRA_SCAN_FULL));
+	QCOMPARE(ran, (QStringList{ "full beats", "full hook", "full cues" }));
+	QVERIFY(line.fresh("cues", known));
+}
+
+void scan_test::what_is_used_and_comes_late_makes_it_again() {
+	const snurra_scan_pipeline line({ step_of("stems", {}, {}, 0, 1, nullptr), step_of("rating", {}, { "stems" }, 0, 1, nullptr) });
+	snurra_scans known;
+	line.run("tune", known, SNURRA_SCAN_FULL, { "rating" });
+	QCOMPARE(said(known, "rating"), QString("full rating"));   /* not asked for, nor waited for */
+	line.run("tune", known, SNURRA_SCAN_FULL, { "stems" });
+	QVERIFY(!line.fresh("rating", known));
+	line.run("tune", known, SNURRA_SCAN_FULL);
+	QCOMPARE(said(known, "rating"), QString("full rating(full stems)"));
+}
+
+void scan_test::a_newer_version_is_made_again_and_an_older_one_never_wins() {
+	snurra_scanned quick3, full1, full2;
+	quick3.tier = SNURRA_SCAN_QUICK, quick3.version = 3;
+	full1.tier = full2.tier = SNURRA_SCAN_FULL, full1.version = 1, full2.version = 2;
+	QVERIFY(snurra_scan_pipeline::better(quick3, {}) && snurra_scan_pipeline::better(full1, quick3) && snurra_scan_pipeline::better(full2, full1));
+	QVERIFY(!snurra_scan_pipeline::better(quick3, full1) && !snurra_scan_pipeline::better(full1, full2) && !snurra_scan_pipeline::better({}, quick3));
+	/* Read from a newer snurra's cache: kept, and not made worse. */
+	QStringList ran;
+	snurra_scans known{ { "beats", full2 } };
+	known["beats"].value.insert("said", "newer");
+	snurra_scan_pipeline({ step_of("beats", {}, {}, 0, 1, &ran) }).run("tune", known, SNURRA_SCAN_FULL);
+	QCOMPARE(said(known, "beats"), QString("newer"));
+}
+
+void scan_test::a_step_asked_only_waits_to_be_asked_with_all_it_needs() {
+	QStringList ran;
+	snurra_scan_step stems = step_of("stems", {}, {}, 0, 1, &ran), lyrics = step_of("lyrics", { "stems" }, {}, 1, 1, &ran);
+	stems.asked_only = lyrics.asked_only = lyrics.quick_alone = true;
+	const snurra_scan_pipeline line({ lyrics, stems, step_of("voice", { "stems" }, {}, 0, 1, &ran), step_of("beats", {}, {}, 0, 1, &ran) });
+	snurra_scans known;
+	line.run("tune", known, SNURRA_SCAN_FULL);
+	QCOMPARE(ran, QStringList{ "full beats" });
+	ran.clear();
+	line.run("tune", known, SNURRA_SCAN_QUICK, { "lyrics" });
+	QCOMPARE(ran, QStringList{ "quick lyrics" });   /* of the file alone */
+	ran.clear();
+	line.run("tune", known, SNURRA_SCAN_FULL, { "lyrics" });
+	QCOMPARE(ran, (QStringList{ "full stems", "full lyrics" }));
+	ran.clear();
+	line.run("tune", known, SNURRA_SCAN_FULL);
+	QCOMPARE(ran, QStringList{ "full voice" });   /* the stems there now */
+}
+
+void scan_test::what_is_kept_is_read_back_while_the_file_is_the_same() {
+	QTemporaryDir dir;
+	const QString path = dir.filePath("tune.wav");
+	auto write = [&path](int frames) {
+		QFile file(path);
+		return file.open(QIODevice::WriteOnly) && file.write(make_wav(frames)) > 0;
+	};
+	QVERIFY(write(4800));
+	snurra_scans known;
+	snurra_scan_pipeline({ step_of("beats", {}, {}, 0, 1, nullptr), step_of("cues", { "beats" }, {}, 0, 1, nullptr) }).run(path, known, SNURRA_SCAN_FULL);
+	snurra_keep_scans(path, known);
+	const snurra_scans back = snurra_kept_scans(path);
+	QCOMPARE(back.size(), 2);
+	QCOMPARE(snurra_scans_to_json(back), snurra_scans_to_json(known));
+	QVERIFY(!back.value("cues").from.isEmpty());
+	QVERIFY(write(9600));
+	QVERIFY(snurra_kept_scans(path).isEmpty());
+}
+
+/* Two pieces of 24 s say the tempo of three minutes to within a few
+ * thousandths of a beat at either end, in a fraction of the time. */
+void scan_test::a_glance_at_a_tune_is_the_full_hearings_beat() {
+	QTemporaryDir dir;
+	const QString path = dir.filePath("long.wav");
+	const double period = 48000 * 60 / 126.37, first = 9000;
+	{
+		QFile file(path);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav_of(48000 * 180, [&](int i) {
+			const double since = std::fmod(i - first + 100 * period, period) / 48000;
+			const int beat = int(std::floor((i - first) / period + 100));
+			const double kick = std::exp(-since / 0.08) * std::sin(2 * M_PI * (50 + 90 * std::exp(-since / 0.02)) * since);
+			const double chord = std::sin(i * 2 * M_PI * 440 / 48000) + std::sin(i * 2 * M_PI * 523.25 / 48000) + std::sin(i * 2 * M_PI * 659.25 / 48000);
+			return int(14000 * kick + (beat % 2 ? 5000 * std::exp(-since / 0.03) * ((i * 7919) % 200 - 100) / 100.0 : 0) + 900 * chord);
+		}));
+	}
+	QElapsedTimer took;
+	std::unique_ptr<snurra_source> source = snurra_open_source(path, 48000, 0);
+	took.start();
+	const snurra_beat_grid quick = snurra_glance_beats(*source, 48000);
+	const qint64 glance = took.restart();
+	const snurra_beat_grid full = snurra_find_beats(*source, 48000);
+	qInfo("a glance %lld ms, all of it %lld ms: %.3f and %.3f BPM", (long long)glance, (long long)took.elapsed(), quick.bpm(), full.bpm());
+	QVERIFY(quick.valid() && full.valid() && !quick.complete);
+	QVERIFY2(std::abs(quick.bpm() - 126.37) < 0.02, qPrintable(QString::number(quick.bpm())));
+	QCOMPARE(quick.key, full.key);
+	QVERIFY(std::abs(quick.loudness - full.loudness) < 1);
+	/* A beat of theirs at the end of it: the same one, a hundredth of a
+	 * second apart at the most. */
+	const double end = 48000.0 * 175, last = quick.first + std::floor((end - quick.first) / quick.period) * quick.period;
+	const double beats = (last - full.first) / full.period, off = (beats - std::round(beats)) * full.period;
+	QVERIFY2(std::abs(off) < 480, qPrintable(QString::number(off)));
+}
+
+void scan_test::a_grid_set_by_hand_moves_what_was_found_on_the_old_one() {
+	QTemporaryDir dir;
+	const QString path = dir.filePath("beat.wav");
+	{
+		QFile file(path);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav_of(48000 * 40, [](int i) { return i % 24000 < 1500 ? int(15000 * std::sin(i * 0.02)) : 0; }));
+	}
+	const snurra_scan_pipeline &all = snurra_scan_all();
+	snurra_scans known = snurra_known_scans(path);
+	all.run(path, known, SNURRA_SCAN_FULL, { "sections", "catchy" });
+	snurra_keep_scans(path, known);
+	known = snurra_known_scans(path);
+	QVERIFY(all.fresh("beats", known) && all.fresh("sections", known));
+	snurra_beat_grid hand;
+	hand.rate = 48000;
+	hand.period = 24000;
+	hand.first = 12345;
+	snurra_keep_hand_beats(path, -1, hand);
+	known = snurra_known_scans(path);
+	QVERIFY(known.value("beats").value.value("hand").toBool());
+	QVERIFY(all.fresh("beats", known) && !all.fresh("sections", known));   /* the hand's is as good as can be */
+	all.run(path, known, SNURRA_SCAN_FULL, { "sections" });
+	QVERIFY(all.fresh("sections", known));
+	snurra_beat_grid grid;
+	QVERIFY(snurra_grid_of(known, 48000, grid));
+	QCOMPARE(grid.first, 12345.0);
+}
+
+/* How loud it is says nothing; what is too short says nothing too. And the
+ * measurements are those it was taught on: a tilt an old record has, dark
+ * and steady, is put earlier than bright, dense noise. */
+void scan_test::the_year_is_told_by_the_sound_alone() {
+	class made : public snurra_source {
+	public:
+		made(double dark, double level, int64_t frames) : m_dark(dark), m_level(level), m_frames(frames) {}
+		int read(float *out, int frames) override {
+			const int n = int(std::min<int64_t>(frames, m_frames - m_at));
+			for (int i = 0; i < n; ++i, ++m_at) {
+				m_seed = m_seed * 1664525u + 1013904223u;
+				const double white = double(int32_t(m_seed)) / 2147483648.0;
+				m_low += (white - m_low) * m_dark;
+				const double swell = 0.6 + 0.4 * std::sin(double(m_at) * 2 * M_PI / 22050);
+				out[2 * i] = out[2 * i + 1] = float(m_level * m_low * swell);
+			}
+			return std::max(0, n);
+		}
+		bool at_end() const override { return m_at >= m_frames; }
+		void seek(int64_t frame) override { m_at = frame; }
+		int64_t position() const override { return m_at; }
+		int64_t length() const override { return m_frames; }
+
+	private:
+		double m_dark, m_level, m_low = 0;
+		int64_t m_frames, m_at = 0;
+		uint32_t m_seed = 1;
+	};
+	made dark(0.03, 0.5, 44100 * 30), bright(0.9, 0.5, 44100 * 30), quiet(0.9, 0.05, 44100 * 30), brief(0.9, 0.5, 44100 * 2);
+	const snurra_year old = snurra_sounds_like(dark, 44100), young = snurra_sounds_like(bright, 44100), hushed = snurra_sounds_like(quiet, 44100);
+	qInfo("dark %d +-%d, bright %d +-%d", old.year, old.spread, young.year, young.spread);
+	QVERIFY(old.year >= 1955 && young.year <= 2020 && old.spread > 0);
+	QCOMPARE(young.year, hushed.year);
+	QCOMPARE(snurra_sounds_like(brief, 44100).year, 0);
+}
+
+/* A list in sight, then scanned in full: quick values come first and are
+ * taken over, each said, and kept. */
+void scan_test::the_scanner_glances_first_and_scans_in_full_behind() {
+	QTemporaryDir dir;
+	QStringList paths;
+	for (int t = 0; t < 3; ++t) {
+		paths << dir.filePath(QStringLiteral("tune %1.wav").arg(t));
+		QFile file(paths.last());
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		const int beat = 22000 + 1000 * t;
+		file.write(make_wav_of(48000 * 76, [beat](int i) { return i % beat < 2000 ? int(16000 * std::exp(-(i % beat) / 500.0) * std::sin((i % beat) * 0.02)) : 0; }));
+	}
+	snurra_scanner &scanner = snurra_scanner::shared();
+	QHash<QString, QStringList> tiers;
+	const auto seen = connect(&scanner, &snurra_scanner::made, this, [&](const QString &path, const QStringList &names) {
+		if (names.contains("beats")) tiers[path] << (snurra_known_scans(path).value("beats").tier == SNURRA_SCAN_FULL ? "full" : "quick");
+	});
+	QSignalSpy scanned(&scanner, &snurra_scanner::scanned);
+	scanner.glance(paths);
+	QTRY_VERIFY_WITH_TIMEOUT(std::all_of(paths.begin(), paths.end(), [&](const QString &path) { return tiers.contains(path); }), 60000);
+	for (const QString &path : std::as_const(paths)) QCOMPARE(tiers.value(path), QStringList{ "quick" });
+	scanner.scan(paths);
+	QTRY_COMPARE_WITH_TIMEOUT(scanned.size(), 3, 300000);
+	QCOMPARE(scanned.last().at(1).toInt(), 0);
+	QTRY_VERIFY(std::all_of(paths.begin(), paths.end(), [&](const QString &path) { return tiers.value(path).last() == QLatin1String("full"); }));
+	for (int t = 0; t < 3; ++t) {
+		snurra_beat_grid grid;
+		const snurra_scans known = snurra_known_scans(paths[t]);
+		QVERIFY(snurra_grid_of(known, 48000, grid) && std::abs(grid.period - (22000 + 1000 * t)) < 2);
+		QVERIFY(snurra_scan_all().fresh("year", known) && snurra_scan_all().fresh("sections", known));
+		QVERIFY(!known.contains("stems"));   /* long: asked for by name only */
+	}
+	tiers.clear();
+	scanner.glance(paths);   /* nothing more to find quickly */
+	QTest::qWait(500);
+	QVERIFY(tiers.isEmpty());
+	disconnect(seen);
+}
+
+void scan_test::what_is_found_is_written_for_other_programs() {
+	QTemporaryDir dir;
+	const QString path = dir.filePath("R&B \u00e5 <1>.wav"), untold = dir.filePath("untold.wav");
+	for (const QString &one : { path, untold }) {
+		QFile file(one);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav_of(48000 * 40, [](int i) { return i % 24000 < 1500 ? int(15000 * std::sin(i * 0.02)) : 0; }));
+	}
+	snurra_scans known = snurra_known_scans(path), guessed;
+	snurra_scan_all().run(path, known, SNURRA_SCAN_FULL);
+	snurra_scanned year;
+	year.tier = SNURRA_SCAN_FULL, year.version = 1;
+	year.value = { { "year", 1994 }, { "spread", 8 } };
+	known.insert("year", year);
+	snurra_keep_scans(path, known);
+	snurra_scan_all().run(untold, guessed, SNURRA_SCAN_QUICK);
+	snurra_keep_scans(untold, guessed);
+	snurra_hot_cues cues;
+	cues[2].at_us = 4000000, cues[2].name = "drop", cues[2].loop_us = 2000000;
+	snurra_keep_hot_cues(path, -1, cues);
+
+	QXmlStreamReader xml(snurra_rekordbox_xml({ path, untold }, "a list"));
+	QList<QXmlStreamAttributes> tracks, tempos, marks;
+	int in_list = 0;
+	while (!xml.atEnd()) {
+		if (xml.readNext() != QXmlStreamReader::StartElement) continue;
+		if (xml.name() == QLatin1String("TRACK") && xml.attributes().hasAttribute("Key")) ++in_list;
+		else if (xml.name() == QLatin1String("TRACK")) tracks << xml.attributes();
+		else if (xml.name() == QLatin1String("TEMPO")) tempos << xml.attributes();
+		else if (xml.name() == QLatin1String("POSITION_MARK")) marks << xml.attributes();
+	}
+	QVERIFY2(!xml.hasError(), qPrintable(xml.errorString()));
+	QCOMPARE(tracks.size(), 2);
+	QCOMPARE(in_list, 2);
+	QCOMPARE(tracks[0].value("AverageBpm").toString(), QString("120.00"));
+	QCOMPARE(tracks[0].value("Name").toString(), QString("R&B \u00e5 <1>"));
+	QVERIFY(tracks[0].value("Location").toString().startsWith("file://localhost/") && tracks[0].value("Location").toString().endsWith("R%26B%20%C3%A5%20%3C1%3E.wav"));
+	QVERIFY(tracks[0].value("Comments").toString().contains("sounds like 1994 +-8"));
+	QVERIFY(!tracks[1].hasAttribute("AverageBpm"));   /* a guess is not given away */
+	QCOMPARE(tempos.size(), 1);
+	QCOMPARE(tempos[0].value("Bpm").toString(), QString("120.00"));
+	QCOMPARE(marks.size(), 1);   /* the person's, and not the sections found beside them */
+	QCOMPARE(marks[0].value("Name").toString(), QString("drop"));
+	QCOMPARE(marks[0].value("Type").toString(), QString("4"));
+	QCOMPARE(marks[0].value("Start").toDouble(), 4.0);
+	QCOMPARE(marks[0].value("End").toDouble(), 6.0);
+	const QJsonArray tunes = QJsonDocument::fromJson(snurra_scans_json({ path, untold })).object().value("tunes").toArray();
+	QCOMPARE(tunes.size(), 2);
+	QCOMPARE(tunes[0].toObject().value("scans").toObject().value("beats").toObject().value("tier").toString(), QString("full"));
+	QVERIFY(tunes[1].toObject().value("scans").toObject().isEmpty());
+}
+
+int run_scan_tests(int argc, char **argv) {
+	scan_test test;
+	return QTest::qExec(&test, argc, argv);
+}
+
+#include "scan_test.moc"

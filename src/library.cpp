@@ -35,6 +35,8 @@
 #include <QPainter>
 #include <QPixmap>
 #include <QScopeGuard>
+#include <QThreadPool>
+#include <QBrush>
 #include <QSet>
 #include <QElapsedTimer>
 #include <QTimer>
@@ -60,6 +62,9 @@
 
 #include "snurra/beats.h"
 #include "snurra/fingerprint.h"
+#include "snurra/scan_export.h"
+#include "snurra/scan_steps.h"
+#include "snurra/scanner.h"
 #include "snurra/source.h"
 #include "snurra/palette.h"
 
@@ -77,15 +82,15 @@ constexpr int TO_ROLE = Qt::UserRole + 8;
 constexpr int KIND_ROLE = Qt::UserRole + 6;   /* 2 a film, 1 music, 0 not known */
 constexpr int TITLE_ROLE = Qt::UserRole + 5;  /* a file's own: its tag's title, "" where untagged; none for a host's */
 /* The list's columns. */
-/* Catchy last: a list's columns as kept (COLUMNS_KEY) stay where they
+/* The newest last: a list's columns as kept (COLUMNS_KEY) stay where they
  * were. */
-enum { NAME, ARTIST, BPM, KEY, FOLDER, CATCHY, RELEASED, ALBUM, GENRE, LENGTH, COLUMNS };
+enum { NAME, ARTIST, BPM, KEY, FOLDER, CATCHY, RELEASED, ALBUM, GENRE, LENGTH, LIKE, COLUMNS };
 /* Their names in the settings: library/fields, those chosen, in their
  * order, once the person has chosen. */
-constexpr const char *FIELD[COLUMNS] = { "name", "artist", "bpm", "key", "folder", "catchy", "released", "album", "genre", "length" };
+constexpr const char *FIELD[COLUMNS] = { "name", "artist", "bpm", "key", "folder", "catchy", "released", "album", "genre", "length", "like" };
 const QString FIELDS_KEY = QStringLiteral("library/fields");
 /* How wide each is made, in the letter M: a key is "12A Dbm". */
-constexpr int LETTERS[COLUMNS] = { 20, 12, 4, 7, 12, 6, 7, 12, 8, 4 };
+constexpr int LETTERS[COLUMNS] = { 20, 12, 4, 7, 12, 6, 7, 12, 8, 4, 7 };
 constexpr int LISTED_MOST = 50000;            /* tunes listed */
 constexpr int LOOK_AGAIN_MS = 15000;
 constexpr int LOOKED_AT_MOST = 200000;        /* files looked at, a disk's worth */
@@ -119,6 +124,25 @@ void catchy_into(snurra_tags &tags, const QString &path, const snurra_beat_grid 
 		const int seconds = int(grid.hook_at / grid.rate);
 		tags.catchy_said += QCoreApplication::translate("snurra_library", "; the hook first at %1:%2").arg(seconds / 60).arg(seconds % 60, 2, 10, QLatin1Char('0'));
 	}
+}
+
+/* What has been worked out of a tune (scan_steps.h), and which of it only
+ * at a glance. */
+void scans_into(snurra_tags &tags, const QString &path) {
+	const snurra_scans known = snurra_known_scans(path);
+	snurra_beat_grid grid;
+	if (snurra_grid_of(known, 48000, grid)) {
+		tags.bpm = grid.bpm();
+		tags.key = grid.key;
+		catchy_into(tags, path, grid);
+		tags.guessed |= known.value(QStringLiteral("beats")).tier == SNURRA_SCAN_QUICK ? snurra_tags::BPM : 0;
+		tags.guessed |= known.value(QStringLiteral("key")).tier == SNURRA_SCAN_QUICK ? snurra_tags::KEY : 0;
+		tags.guessed |= known.value(QStringLiteral("repeats")).tier == SNURRA_SCAN_QUICK ? snurra_tags::CATCHY : 0;
+	}
+	const snurra_scanned year = known.value(QStringLiteral("year"));
+	tags.sounds_like = year.value.value(QLatin1String("year")).toInt();
+	tags.sounds_like_spread = year.value.value(QLatin1String("spread")).toInt();
+	tags.guessed |= year.tier == SNURRA_SCAN_QUICK ? snurra_tags::LIKE : 0;
 }
 
 /* A folder's name as shown: Android's storage, /storage/emulated/0,
@@ -211,12 +235,12 @@ protected:
 		const QString a = sourceModel()->index(left.row(), NAME).data(PATH_ROLE).toString();
 		const QString b = sourceModel()->index(right.row(), NAME).data(PATH_ROLE).toString();
 		const int column = left.column();
-		if (column == BPM || column == KEY || column == CATCHY || column == RELEASED || column == LENGTH) {
+		if (column == BPM || column == KEY || column == CATCHY || column == RELEASED || column == LENGTH || column == LIKE) {
 			const QString x = left.data().toString();
 			const QString y = right.data().toString();
 			if (x.isEmpty() != y.isEmpty()) return (sortOrder() == Qt::AscendingOrder) == y.isEmpty();
 			if (column == BPM && x != y) return x.toDouble() < y.toDouble();
-			if (column == RELEASED && x != y) return x < y;
+			if ((column == RELEASED || column == LIKE) && x != y) return x < y;
 			if (column == LENGTH && x != y) return left.data(KEY_ROLE).toLongLong() < right.data(KEY_ROLE).toLongLong();
 			if (column == CATCHY) {
 				const int m = QString(x).remove(QLatin1Char('?')).toInt(), n = QString(y).remove(QLatin1Char('?')).toInt();
@@ -683,7 +707,7 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 	m_search->setClearButtonEnabled(true);
 	QPushButton *choose = new QPushButton(tr("Folder..."), this);
 	m_model = new QStandardItemModel(0, COLUMNS, this);
-	m_model->setHorizontalHeaderLabels({ tr("Name"), tr("Artist"), tr("BPM"), tr("Key"), tr("Folder"), tr("Catchy"), tr("Released"), tr("Album"), tr("Genre"), tr("Length") });
+	m_model->setHorizontalHeaderLabels({ tr("Name"), tr("Artist"), tr("BPM"), tr("Key"), tr("Folder"), tr("Catchy"), tr("Released"), tr("Album"), tr("Genre"), tr("Length"), tr("Sounds like") });
 	/* What has come into the folder meanwhile: looked for while the list is
 	 * in sight, and at once when its window is come back to (event). */
 	QTimer *again = new QTimer(this);
@@ -700,6 +724,18 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 		if (QFileInfo(snurra_marks_file()).lastModified() != m_marks_seen) show_marks();
 	});
 	marks->start();
+	/* What the scanner makes, shown as it is made. */
+	connect(&snurra_scanner::shared(), &snurra_scanner::made, this, [this](const QString &path) {
+		if (!m_items.contains(path)) return;
+		snurra_tags tags;
+		scans_into(tags, path);
+		tagged({ { path, tags } });
+	});
+	connect(&snurra_scanner::shared(), &snurra_scanner::scanned, this, &snurra_library::tune_scanned);
+	QTimer *glances = new QTimer(this);
+	glances->setInterval(700);
+	connect(glances, &QTimer::timeout, this, &snurra_library::glance_at_rows);
+	glances->start();
 	m_filter = new library_filter(this);
 	m_filter->setSourceModel(m_model);
 	m_folders = new library_folders_model(this);
@@ -781,6 +817,11 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 			out->setObjectName(QStringLiteral("snurra-out-of-crate"));
 			connect(out, &QAction::triggered, this, [this, paths] { remove_from_crate(crate(), paths); });
 		}
+		QMenu *write = menu.addMenu(tr("Write for other programs"));
+		write->setObjectName(QStringLiteral("snurra-export"));
+		write->setToolTip(tr("What the full scans found -- tempo, beats, key, cues, the year and how catchy -- into a file"));
+		connect(write->addAction(tr("rekordbox XML...")), &QAction::triggered, this, [this, paths] { write_scans(paths, true); });
+		connect(write->addAction(tr("JSON, all of it...")), &QAction::triggered, this, [this, paths] { write_scans(paths, false); });
 		if (on_menu) on_menu(menu, paths);
 		menu.addSeparator();
 		snurra_add_names_menu(&menu);
@@ -874,9 +915,9 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 	QHBoxLayout *top = new QHBoxLayout;
 	top->addWidget(m_search, 1);
 	top->addWidget(choose);
-	m_find = new QPushButton(tr("Find tempos"), this);
+	m_find = new QPushButton(tr("Scan"), this);
 	m_find->setObjectName(QStringLiteral("snurra-find-tempos"));
-	m_find->setToolTip(tr("Work out the BPM, the key and how catchy every tune listed is that has none yet; kept for next time"));
+	m_find->setToolTip(tr("Hear every tune listed in full, where that is not done yet: its BPM, key, cues, how catchy it is and the year it sounds like; kept for next time. What is in sight is filled in at a glance meanwhile, dimmed"));
 	top->addWidget(m_find);
 	connect(m_find, &QPushButton::clicked, this, &snurra_library::find_tempos);
 	m_identify = new QPushButton(tr("Identify"), this);
@@ -1316,18 +1357,15 @@ void snurra_library::add_entries(const std::vector<snurra_library_entry> &entrie
 		name->setToolTip(entry.title);
 		show_marks_of(name, marks);
 		m_items.insert(entry.name, name);
-		m_model->appendRow({ name, new QStandardItem(entry.artist), new QStandardItem(), new QStandardItem(), new QStandardItem(entry.where), new QStandardItem(), new QStandardItem(), new QStandardItem(), new QStandardItem(), new QStandardItem() });
+		m_model->appendRow({ name, new QStandardItem(entry.artist), new QStandardItem(), new QStandardItem(), new QStandardItem(entry.where), new QStandardItem(), new QStandardItem(), new QStandardItem(), new QStandardItem(), new QStandardItem(), new QStandardItem() });
 	}
 	/* Their tempo and key where kept (beats.h) -- a host's lasting names
 	 * are kept by the name -- as the folder's are: nothing is analysed. */
 	std::vector<std::pair<QString, snurra_tags>> told;
 	for (const snurra_library_entry &entry : entries) {
-		snurra_beat_grid grid;
-		if (!snurra_cached_beats(entry.name, -1, 48000, grid)) continue;
 		snurra_tags tags;
-		tags.bpm = grid.bpm();
-		tags.key = grid.key;
-		catchy_into(tags, entry.name, grid);
+		scans_into(tags, entry.name);
+		if (tags.bpm <= 0 && tags.key < 0) continue;
 		told.emplace_back(entry.name, tags);
 	}
 	if (!told.empty()) tagged(told);
@@ -1386,19 +1424,14 @@ bool tags_of(const QString &path, snurra_tags &tags) {
 	tags = snurra_read_tags(path);
 	/* The tempo where a deck has found it before (beats.h's cache):
 	 * nothing is analysed for the list. */
-	snurra_beat_grid grid;
-	if (snurra_cached_beats(path, -1, 48000, grid)) {
-		tags.bpm = grid.bpm();
-		tags.key = grid.key;
-		catchy_into(tags, path, grid);
-	}
+	scans_into(tags, path);
 	/* AcoustID's name, where it was asked before (fingerprint.h). */
 	if (snurra_identity known; snurra_cached_identity(path, known)) {
 		tags.title = known.title;
 		tags.artist = known.artist;
 	}
 	const bool told_kind = tags.video >= 0 && (tags.video == 1) != snurra_video_by_name(path);
-	return told_kind || !tags.title.isEmpty() || !tags.artist.isEmpty() || !tags.released.isEmpty() || !tags.album.isEmpty() || !tags.genre.isEmpty() || tags.length_us > 0 || tags.chapters.size() > 1 || tags.bpm > 0 || tags.key >= 0;
+	return told_kind || !tags.title.isEmpty() || !tags.artist.isEmpty() || !tags.released.isEmpty() || !tags.album.isEmpty() || !tags.genre.isEmpty() || tags.length_us > 0 || tags.chapters.size() > 1 || tags.bpm > 0 || tags.key >= 0 || tags.sounds_like > 0;
 }
 
 qint64 changed_at(const QString &path) {
@@ -1662,16 +1695,32 @@ void snurra_library::tagged(const std::vector<std::pair<QString, snurra_tags>> &
 			                          : QStringLiteral("%1:%2").arg(s / 60).arg(s % 60, 2, 10, QLatin1Char('0')));
 			length->setData(s, KEY_ROLE);
 		}
-		if (QStandardItem *bpm = m_model->item(name->row(), BPM); bpm && tags.bpm > 0) bpm->setText(QString::number(tags.bpm, 'f', 1));
+		/* What a glance said, dimmed until all of the tune has been heard. */
+		auto guess = [this](QStandardItem *item, bool guessed) {
+			item->setData(guessed ? QVariant(QBrush(palette().color(QPalette::Disabled, QPalette::Text))) : QVariant(), Qt::ForegroundRole);
+			if (item->column() != CATCHY) item->setToolTip(guessed ? tr("Heard at a glance; scanned in full, it takes the place of this") : QString());
+		};
+		if (QStandardItem *bpm = m_model->item(name->row(), BPM); bpm && tags.bpm > 0) {
+			bpm->setText(QString::number(tags.bpm, 'f', 1));
+			guess(bpm, tags.guessed & snurra_tags::BPM);
+		}
+		if (QStandardItem *like = m_model->item(name->row(), LIKE); like && tags.sounds_like > 0) {
+			like->setText(QString::number(tags.sounds_like));
+			guess(like, tags.guessed & snurra_tags::LIKE);
+			like->setToolTip(tr("Sounds like music of %1, give or take %2 years%3").arg(tags.sounds_like).arg(tags.sounds_like_spread)
+			                         .arg(tags.guessed & snurra_tags::LIKE ? tr("; heard at a glance") : QString()));
+		}
 		if (QStandardItem *catchy = m_model->item(name->row(), CATCHY); catchy && tags.catchy >= 0) {
 			/* Without its voice a guess, and told so: "Get Up, Stand Up"
 			 * 40 without, 64 with. */
 			catchy->setText(QString::number(tags.catchy) + (tags.catchy_sure ? QString() : QStringLiteral("?")));
 			catchy->setToolTip(tags.catchy_said);
+			guess(catchy, tags.guessed & snurra_tags::CATCHY);
 		}
 		if (QStandardItem *key = m_model->item(name->row(), KEY); key && tags.key >= 0) {
 			key->setText(snurra_key_name(tags.key));
 			key->setData(tags.key, KEY_ROLE);
+			guess(key, tags.guessed & snurra_tags::KEY);
 		}
 	}
 	/* An artist's name now there is searched by (filterAcceptsRow). */
@@ -1682,62 +1731,73 @@ void snurra_library::tagged(const std::vector<std::pair<QString, snurra_tags>> &
 
 void snurra_library::find_tempos() {
 	if (m_finding) return;
+	/* What is there in full already is passed over tune by tune, where it is
+	 * quick to tell (snurra_scan_pipeline::fresh); here, what is plainly so. */
 	QStringList wanted;
-	for (int row = 0; row < m_model->rowCount(); ++row)
-		if (m_model->item(row, BPM)->text().isEmpty() || m_model->item(row, KEY)->text().isEmpty() || m_model->item(row, CATCHY)->text().isEmpty())
-			wanted << m_model->item(row, NAME)->data(PATH_ROLE).toString();
-	/* Said, from the start to what was found: the button did its work
-	 * without a word, so a press looked like nothing (seen 2026-12-13). */
+	for (int row = 0; row < m_model->rowCount(); ++row) {
+		const auto lacks = [&](int column) {
+			const QStandardItem *item = m_model->item(row, column);
+			return item->text().isEmpty() || item->data(Qt::ForegroundRole).isValid();
+		};
+		if (lacks(BPM) || lacks(KEY) || lacks(CATCHY) || lacks(LIKE)) wanted << m_model->item(row, NAME)->data(PATH_ROLE).toString();
+	}
 	if (wanted.isEmpty()) {
 		set_status(tr("Every tune listed has its tempo and key"));
 		return;
 	}
-	set_status(tr("Finding the tempo and key of %n tune(s) ...", nullptr, int(wanted.size())));
-	stop_tempos();
+	set_status(tr("Scanning %n tune(s) in full ...", nullptr, int(wanted.size())));
 	m_finding = true;
-	m_tempos_stop = false;
+	m_found = 0;
+	m_asked = int(wanted.size());
+	m_wanted = QSet<QString>(wanted.begin(), wanted.end());
 	m_find->setEnabled(false);
+	snurra_scanner::shared().scan(wanted);
+}
+
+/* One more of those asked for, done: from the scanner, in this thread. */
+void snurra_library::tune_scanned(const QString &path) {
+	if (!m_finding || !m_wanted.remove(path)) return;
+	if (QStandardItem *item = m_items.value(path); item && (!m_model->item(item->row(), BPM)->text().isEmpty() || !m_model->item(item->row(), KEY)->text().isEmpty())) ++m_found;
+	if (!m_wanted.isEmpty()) {
+		set_status(tr("Scanning in full: %1 of %2 done").arg(m_asked - m_wanted.size()).arg(m_asked));
+		return;
+	}
+	m_finding = false;
+	m_find->setEnabled(true);
+	set_status(tr("A tempo or key found for %1 of %n tune(s)", nullptr, m_asked).arg(m_found));
+}
+
+/* The rows in sight that nothing is known of, glanced at: so a library
+ * never scanned fills in under the eye, and a phone hears what is looked
+ * at and not ten thousand tunes. */
+void snurra_library::glance_at_rows() {
+	if (!isVisible() || !QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("scan/quick"), true).toBool()) return;
+	QStringList unknown;
+	for (QModelIndex at = m_view->indexAt(QPoint(4, 4)); at.isValid(); at = m_view->indexBelow(at)) {
+		if (m_view->visualRect(at).top() > m_view->viewport()->height()) break;
+		if (library_folders_model::is_folder(at) || library_folders_model::is_track(at)) continue;
+		if (!at.siblingAtColumn(BPM).data().toString().isEmpty() || !at.siblingAtColumn(KEY).data().toString().isEmpty()) continue;
+		const QString path = at.siblingAtColumn(NAME).data(PATH_ROLE).toString();
+		if (QFileInfo(path).isFile()) unknown << path;
+	}
+	if (!unknown.isEmpty()) snurra_scanner::shared().glance(unknown);
+}
+
+/* Into a file asked for; the tunes' tags are read again, so not here. */
+void snurra_library::write_scans(const QStringList &paths, bool xml) {
+	const QString to = QFileDialog::getSaveFileName(this, tr("What the scans found, for other programs"), QDir::homePath() + (xml ? QStringLiteral("/snurra.xml") : QStringLiteral("/snurra.json")),
+	                                                xml ? tr("rekordbox XML (*.xml)") : tr("JSON (*.json)"));
+	if (to.isEmpty()) return;
+	const QString name = crate().isEmpty() ? QStringLiteral("snurra") : crate();
 	QPointer<snurra_library> self(this);
-	m_tempos = std::thread([this, wanted, self] {
-		constexpr int RATE = 48000;
-		auto stopped = [this] { return m_tempos_stop.load(std::memory_order_relaxed); };
-		int found = 0;
-		for (const QString &path : wanted) {
-			if (stopped()) return;
-			snurra_beat_grid grid;
-			if (!snurra_cached_beats(path, -1, RATE, grid) || !grid.complete) {
-				std::unique_ptr<snurra_source> reader = snurra_open_source(path, RATE, 0);
-				if (!reader || reader->length() <= 0 || reader->stand_in()) continue;
-				grid = snurra_find_beats(*reader, RATE, stopped);
-				if (stopped()) return;
-				grid.rate = RATE;
-				snurra_cache_beats(path, -1, grid);
-				snurra_hand_over(path, -1, grid);
-			}
-			/* The voice's share where it has stems and none is kept. */
-			if (snurra_cached_voice(path) < 0) {
-				QString stems = snurra_stem_names(path).isEmpty() ? QString() : path;
-#ifdef CONFIG_SNURRA_STEMS
-				if (stems.isEmpty()) stems = snurra_separation::kept(path);
-#endif
-				if (!stems.isEmpty()) snurra_cache_voice(path, snurra_measure_voice(stems, stopped));
-				if (stopped()) return;
-			}
-			if (!grid.valid() && grid.key < 0) continue;
-			++found;
-			snurra_tags tags;
-			tags.bpm = grid.bpm();
-			tags.key = grid.key;
-			catchy_into(tags, path, grid);
-			std::vector<std::pair<QString, snurra_tags>> told{ { path, tags } };
-			QMetaObject::invokeMethod(this, [self, told] { if (self) self->tagged(told); });
-		}
-		QMetaObject::invokeMethod(this, [self, found, asked = int(wanted.size())] {
-			if (!self) return;
-			self->m_finding = false;
-			self->m_find->setEnabled(true);
-			self->set_status(tr("A tempo or key found for %1 of %n tune(s)", nullptr, asked).arg(found));
-		});
+	QThreadPool::globalInstance()->start([self, paths, xml, to, name] {
+		const QByteArray said = xml ? snurra_rekordbox_xml(paths, name) : snurra_scans_json(paths);
+		QSaveFile file(to);
+		const bool written = file.open(QIODevice::WriteOnly) && file.write(said) == said.size() && file.commit();
+		const QString why = file.errorString();
+		QMetaObject::invokeMethod(QCoreApplication::instance(), [self, written, to, why, many = int(paths.size())] {
+			if (self) self->set_status(written ? tr("%n tune(s) written to %1", nullptr, many).arg(to) : tr("%1 could not be written: %2").arg(to, why));
+		}, Qt::QueuedConnection);
 	});
 }
 
@@ -1871,9 +1931,9 @@ void snurra_library::stop_identify() {
 }
 
 void snurra_library::stop_tempos() {
-	m_tempos_stop = true;
-	if (m_tempos.joinable()) m_tempos.join();
+	if (m_finding) snurra_scanner::shared().stop_scans();
 	m_finding = false;
+	m_wanted.clear();
 	if (m_find) m_find->setEnabled(true);
 }
 
@@ -1932,7 +1992,7 @@ void snurra_library::fit_columns() {
 		m_narrow = narrow;
 		header->setSectionHidden(FOLDER, narrow);
 		header->setSectionHidden(CATCHY, narrow);
-		for (int column : { ALBUM, GENRE, LENGTH }) header->setSectionHidden(column, true);   /* once asked for */
+		for (int column : { ALBUM, GENRE, LENGTH, LIKE }) header->setSectionHidden(column, true);   /* once asked for */
 		header->setSectionHidden(RELEASED, width - fixed - letter * LETTERS[RELEASED] < letter * 20);
 	}
 	if (!m_columns_set) {
@@ -2104,7 +2164,7 @@ void snurra_library::found(const QStringList &paths, bool last) {
 		QString where = crate ? QDir::toNativeSeparators(info.absolutePath()) : root.relativeFilePath(info.absolutePath());
 		if (where == QLatin1String(".")) where.clear();
 		m_items.insert(path, name);
-		m_model->appendRow({ name, new QStandardItem(), new QStandardItem(), new QStandardItem(), new QStandardItem(where), new QStandardItem(), new QStandardItem(), new QStandardItem(), new QStandardItem(), new QStandardItem() });
+		m_model->appendRow({ name, new QStandardItem(), new QStandardItem(), new QStandardItem(), new QStandardItem(where), new QStandardItem(), new QStandardItem(), new QStandardItem(), new QStandardItem(), new QStandardItem(), new QStandardItem() });
 	}
 	if (!paths.isEmpty()) {
 		const auto all = snurra_marks_by_key();

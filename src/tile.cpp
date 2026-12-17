@@ -53,8 +53,9 @@
 
 #include "snurra/beats.h"
 #include "snurra/deck.h"
-#ifdef CONFIG_SNURRA_STEMS
+#include "snurra/hot_cues.h"
 #include "snurra/sections.h"
+#ifdef CONFIG_SNURRA_STEMS
 #include "snurra/separate.h"
 #endif
 #include "snurra/library.h"
@@ -67,13 +68,6 @@
 #include "snurra/marks.h"
 
 namespace {
-/* Where hot cues are kept: the person's data -- set by hand, they are not
- * a cache's to lose -- by the track's kept key (beats.h), with no stamp:
- * a file retagged keeps its places. */
-QString hot_cue_file() {
-	return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/snurra/hot-cues.ini");
-}
-
 /* The colours a cue may have: Traktor's and rekordbox's handful, each
  * told from the others at a pad's size. */
 const struct {
@@ -1302,16 +1296,12 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 	}
 	/* Its hot cues, as they were left (keep_hot_cues). */
 	if (QFileInfo(state.source).isFile() || snurra_name_lasts(state.source)) {
-		const QStringList kept = QSettings(hot_cue_file(), QSettings::IniFormat)
-		                                 .value(snurra_kept_key(state.source, state.audio_track))
-		                                 .toStringList();
-		m_cues_kept = kept.size() >= HOT_CUES;
-		for (int i = 0; i < HOT_CUES && i < kept.size(); ++i) m_hot_cues[i] = kept[i].toLongLong();
+		const snurra_hot_cues kept = snurra_kept_hot_cues(state.source, state.audio_track, &m_cues_kept);
 		for (int i = 0; i < HOT_CUES; ++i) {
-			m_hot_names[i] = kept.value(HOT_CUES + i);
-			const QColor colour = QColor::fromString(kept.value(2 * HOT_CUES + i));
-			m_hot_colours[i] = colour.isValid() ? colour.rgb() : 0;
-			m_hot_loops[i] = m_hot_cues[i] >= 0 ? std::max<qint64>(0, kept.value(3 * HOT_CUES + i).toLongLong()) : 0;
+			m_hot_cues[i] = kept[size_t(i)].at_us;
+			m_hot_names[i] = kept[size_t(i)].name;
+			m_hot_colours[i] = kept[size_t(i)].colour;
+			m_hot_loops[i] = kept[size_t(i)].loop_us;
 		}
 	}
 	m_title->setObjectName(QStringLiteral("snurra-handle"));
@@ -1824,6 +1814,9 @@ void snurra_tile::read_beats(std::shared_ptr<snurra_bytes> bytes) {
 		        self, [self, grid] {
 			        if (!self) return;
 			        self->set_beats(grid);
+			        /* A glance's, until all of it has been heard: good to
+			         * play by, and not to look for the cues on. */
+			        if (!grid.complete) return;
 			        self->m_beats_known = true;
 			        self->look_for_cues();
 		        },
@@ -2753,20 +2746,9 @@ void snurra_tile::set_hot_cue_colour(int index, QRgb colour) {
  * before there were names is the first eight alone. */
 void snurra_tile::keep_hot_cues() {
 	if (!QFileInfo(m_state.source).isFile() && !snurra_name_lasts(m_state.source)) return;
-	QSettings kept(hot_cue_file(), QSettings::IniFormat);
-	const QString key = snurra_kept_key(m_state.source, m_state.audio_track);
-	QStringList places, names, colours, loops;
-	for (int i = 0; i < HOT_CUES; ++i) {
-		places << QString::number(m_hot_cues[i]);
-		names << m_hot_names[i];
-		colours << (m_hot_colours[i] ? QColor::fromRgb(m_hot_colours[i]).name() : QString());
-		loops << (m_hot_loops[i] > 0 && m_hot_cues[i] >= 0 ? QString::number(m_hot_loops[i]) : QString());
-	}
-	/* The loops after the rest, so a file kept before them reads as it did. */
-	if (std::any_of(std::begin(m_hot_loops), std::end(m_hot_loops), [](qint64 l) { return l > 0; })) colours += loops;
-	/* None left is kept too, as blanks: cleared by hand, the ones found
-	 * by themselves would be back at the next load. */
-	kept.setValue(key, places + names + colours);
+	snurra_hot_cues cues;
+	for (int i = 0; i < HOT_CUES; ++i) cues[size_t(i)] = { m_hot_cues[i], m_hot_names[i], m_hot_colours[i], m_hot_loops[i] };
+	snurra_keep_hot_cues(m_state.source, m_state.audio_track, cues);
 	m_cues_found = false;
 	m_cues_kept = true;
 }

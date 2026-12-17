@@ -16,6 +16,7 @@ int run_deck_tests(int argc, char **argv);
 int run_bass_tests(int argc, char **argv);
 int run_drum_tests(int argc, char **argv);
 int run_chord_tests(int argc, char **argv);
+int run_scan_tests(int argc, char **argv);
 int run_embed_tests(int argc, char **argv);
 int run_video_tests(int argc, char **argv);
 int run_beats_tests(int argc, char **argv);
@@ -67,6 +68,8 @@ int main(int argc, char **argv) {
 	 * measure exact levels on files that would otherwise be trimmed to
 	 * -14 LUFS once analysed. The level match's own test turns it on. */
 	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).setValue(QStringLiteral("loudness/match"), false);
+	/* Nor anything glanced at because it is in sight: its own test asks. */
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).setValue(QStringLiteral("scan/quick"), false);
 	/* No lyrics made by themselves: where Demucs and Whisper are, every
 	 * tune a test loads would start them. */
 	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).setValue(QStringLiteral("screen/make_on_load"), false);
@@ -93,6 +96,7 @@ int main(int argc, char **argv) {
 	if (qEnvironmentVariable("SNURRA_TEST_CLASS") == QLatin1String("chord")) return run_chord_tests(argc, argv);
 #endif
 	if (qEnvironmentVariable("SNURRA_TEST_CLASS") == QLatin1String("embed")) return run_embed_tests(argc, argv);
+	if (qEnvironmentVariable("SNURRA_TEST_CLASS") == QLatin1String("scan")) return run_scan_tests(argc, argv);
 	if (qEnvironmentVariable("SNURRA_TEST_CLASS") == QLatin1String("video")) return run_video_tests(argc, argv);
 	const int handover = run_handover_tests(argc, argv);
 	const int codec = run_codec_tests(argc, argv);
@@ -100,6 +104,7 @@ int main(int argc, char **argv) {
 	const int embed = run_embed_tests(argc, argv);
 	const int video = run_video_tests(argc, argv);
 	const int beats = run_beats_tests(argc, argv);
+	const int scan = run_scan_tests(argc, argv);
 	const int subtitles = run_subtitles_tests(argc, argv);
 	const int estate = run_estate_tests(argc, argv);
 #ifdef CONFIG_SNURRA_FOLLOWERS
@@ -109,5 +114,5 @@ int main(int argc, char **argv) {
 #else
 	const int bass = 0, drum = 0, chord = 0;
 #endif
-	return handover || codec || deck || embed || video || beats || subtitles || estate || bass || drum || chord ? 1 : 0;
+	return handover || codec || deck || embed || video || beats || scan || subtitles || estate || bass || drum || chord ? 1 : 0;
 }

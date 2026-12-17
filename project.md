@@ -1187,9 +1187,8 @@ a phone could never identify). **Identify**, a button in the
   **album**, **genre** and **length**, from the tags, searched by and
   sorted by; released is among the usual ones, the others once asked for.
   A length is the one its header gives; a file without one shows none.
-  **Not yet: the year a tune sounds like**, "from a future sound
-  estimation scan" (the holder, the same day): a column then, beside the
-  catchiness's, with a version as every value worked out has.
+  **The year a tune sounds like**, "from a future sound estimation scan"
+  (the holder, the same day), a column since 2026-12-17: #sounds-like.
   Tested in `the_browsers_fields_are_the_persons`.
   Tested in `the_browser_says_which_is_a_film`,
   `the_browser_sees_what_comes_and_goes` and
@@ -4593,6 +4592,98 @@ browser, and shown only on the dancefloor's window, which a phone does not have.
 Tested in `the_line_sung_is_shown_over_the_decks`. Not yet: in a player's
 window; untimed lyrics; on a phone, anything but what the file or its
 folder carries, Whisper not being there.
+
+## 3j. The scans: a pipeline, quick and in full {#scans}
+
+Status:  settled 2026-12-17
+Decides: scans
+
+The holder, 2026-12-17: "We want almost all these song scanning features to
+be implemented in two versions, the batched version which offers unfailing
+accuracy (and trumping by better versions), and is exported to other
+software, and a realtime very fast scanner that fills in when scans haven't
+been done yet. Replaced by a slow scan when it completes"; "the: 'sounds
+like' year, bpm, beats, catchiness, stems etc, more will follow and they
+will develop over time"; "Make them a pipeline so that steps that depend on
+others come out right etc."; "Oh and the lyrics one too".
+
+**A value, a step, two ways** (`scan.h`). A step gives values by name and
+says which it needs and which it uses where they are there; the pipeline
+puts the steps in an order in which each follows what it takes from, and
+leaves out, saying so, one that waits for what never comes. Each value has
+a version for each way, raised when it would come out differently.
+
+| step | gives | from | at a glance | in full |
+|---|---|---|---|---|
+| hearing | beats, key, loudness, repeats | the file | two pieces of 24 s | all of it |
+| separating | stems | the file | - | Demucs; asked for |
+| voice | voice | stems | - | its share of them |
+| sections | sections (the cues) | beats, repeats | - | all of it |
+| lyrics | lyrics | the file; in full, stems | a file beside it, its tags | Whisper; asked for |
+| catchiness | catchy | repeats, key, voice, lyrics | from those | from those |
+| year | year | the file | the two pieces | all of it |
+
+**What makes a better input count**: a value is kept with a stamp of what it
+was made from -- each input's tier, version, own stamp and content -- and is
+as good as it can be only while that is what its inputs are now. So better
+beats make the sections found on the old ones stale, and what stands on
+those, to the end of the line and nothing beside it; stems that come later
+make the catchiness again; a grid set by hand does the same, and is never
+itself taken over. Stale, it is shown until its better is there. Rejected:
+a list of what to redo in each step, which every new step would have to be
+added to, and forgetting one would show nowhere.
+
+**Which wins** (`snurra_scan_pipeline::better`): full over quick whatever
+their versions, then the newer version, so what a newer snurra kept is not
+made worse by an older one.
+
+**Two lanes** (`scanner.h`): one thread for the glances, the last asked for
+first, and some for the full ones, behind the rest of the machine (nice
+10). The browser glances at the rows in sight that nothing is known of,
+dimmed until the full scan (`scan/quick`, on unless turned off); this takes
+the place of the rule that nothing is analysed unasked, the holder's word
+above. A deck takes its beat at a glance as it is loaded, a third of the
+time of the full one, its cues only on the full grid. "Scan" in the browser
+and `snurra --scan all FOLDER` do a whole list in full; `--scan lyrics`
+takes what needs Demucs and Whisper too.
+
+**Kept** a file a tune in the cache (`scans/`), by its path, size and time;
+what was in beats.ini, and stems made before, are taken over as they are.
+
+**For other software** (`scan_export.h`): rekordbox's XML -- tempo, first
+beat, key, the person's pads or else the sections, the rest in the comment
+-- and JSON with everything; from a right-click, or `--export-scans FILE`.
+Full values only. rekordbox's was taken since most DJ software reads it or
+a converter of it; Traktor's NML and tags written into the files are not
+done, the latter being the holder's to want: snurra writes into no file.
+
+Tested in `scan_test`, and
+`what_is_in_sight_fills_in_at_a_glance_and_then_for_good`. Adding a step is
+one entry in `scan_steps.cpp` and a row above.
+
+### The year it sounds like {#sounds-like}
+
+Status:  settled 2026-12-17
+
+What was measured before it was built, on 100,000 tracks of AcousticBrainz
+(CC0; first release dates from their tags) with artists held apart, and on
+696 dated tunes of the holder's library:
+
+- CLAP, a large audio model: over a minute of processor a tune on the
+  ml350, a week for the library. Not tried further.
+- All of AcousticBrainz's 1139 features: correlation 0.67, half within five
+  years. Its Bark bands alone (27 bands' mean, spread, median, and change
+  from frame to frame): 0.62, half within six -- and computed here in one
+  pass. Taken.
+- On the holder's tunes: 0.60, the decades in order (the sixties' middle
+  guess 1982, then 1988, 1991, 1999, 2003, 2005), the error evened over the
+  decades 11 years where one guess for all has 18.
+
+So it tells an old sound from a new one and not a year from the next, pulls
+towards the middle, and is shown with its spread. `year.cpp` agrees with the
+network as trained to the year on thirteen of those tunes. The weights are
+`year_weights.inc`, 32 units wide; a better one raises
+`SNURRA_YEAR_VERSION` and every year is worked out again.
 
 ## 3i. The catchiness meter {#catchiness}
 
