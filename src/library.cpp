@@ -1,7 +1,7 @@
 #include "snurra/library.h"
 #include "snurra/embed.h"
 #include "snurra/in_window.h"
-#ifdef CONFIG_SNURRA_LYRICS
+#ifdef CONFIG_SNURRA_LRCLIB
 #include "snurra/lrclib.h"
 #endif
 #include "snurra/names.h"
@@ -964,7 +964,7 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 	 * for ever: no request from this manager goes without a bound. */
 	m_network->setTransferTimeout(20000);
 	connect(m_identify, &QPushButton::clicked, this, [this] { identify(chosen()); });
-#ifdef CONFIG_SNURRA_LYRICS
+#ifdef CONFIG_SNURRA_LRCLIB
 	m_lyrics = new QPushButton(tr("Lyrics"), this);
 	m_lyrics->setObjectName(QStringLiteral("snurra-fetch-lyrics"));
 	m_lyrics->setToolTip(tr("Fetch the chosen tunes' lyrics from LRCLIB.net, which is told their artist and title; kept for next time, no file changed"));

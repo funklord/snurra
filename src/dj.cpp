@@ -89,7 +89,9 @@
 #include "snurra/timeline.h"
 #ifdef CONFIG_SNURRA_LYRICS
 #include "snurra/lyrics.h"
+#ifdef CONFIG_SNURRA_LRCLIB
 #include "snurra/lrclib.h"
+#endif
 #include "snurra/lyric_strip.h"
 #include "snurra/lyrics_maker.h"
 #include "snurra/screen.h"
@@ -3413,6 +3415,7 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 	const auto stems_menu = d->browser->on_menu;
 	d->browser->on_menu = [this, stems_menu](QMenu &menu, const QStringList &paths) {
 		stems_menu(menu, paths);
+#ifdef CONFIG_SNURRA_LRCLIB
 		QStringList fetched;
 		for (const QString &path : paths)
 			if (snurra_lyrics_fetched(path)) fetched << path;

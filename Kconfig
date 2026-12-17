@@ -80,3 +80,14 @@ config SNURRA_LYRICS
 	  the video, a picture moving with the music or black, the lyrics of
 	  the track heard most on it. Off, neither is compiled; lyrics files
 	  are still read (lyrics.h), as subtitles are.
+
+config SNURRA_LRCLIB
+	bool "Lyrics fetched from LRCLIB.net"
+	default y
+	depends on SNURRA_LYRICS
+	help
+	  The Lyrics button in the browser and "Fetch the lyrics from LRCLIB"
+	  in a player window's menu (lrclib.h). Nothing is asked without a
+	  press, and then that server is told the artist and the title. Off,
+	  neither the buttons nor the code that asks is there, for a program
+	  whose users are promised that no third party is (fuzzypickles).

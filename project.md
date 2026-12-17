@@ -4657,6 +4657,11 @@ page, which it would like as well.
   (bbq-predictor measured it) for one request. Identify would need the same
   way, had the kit's FFmpeg fingerprints.
 
+**A part of its own**, `CONFIG_SNURRA_LRCLIB`, buttons and code both, the
+same day: fuzzypickles promises its users no third party's server, and a
+player window's menu in a messenger had one. Identify's AcoustID is the
+browser's alone, which a host's tile does not reach.
+
 Run against the real service on the desktop and on the API 34 emulator
 (timed, and words alone); the tests have a stand-in for it.
 

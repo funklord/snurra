@@ -1,7 +1,9 @@
 #include "snurra/node.h"
 #include "snurra/in_window.h"
 #ifdef CONFIG_SNURRA_LYRICS
+#ifdef CONFIG_SNURRA_LRCLIB
 #include "snurra/lrclib.h"
+#endif
 #include "snurra/lyric_strip.h"
 #endif
 #include "snurra/names.h"
@@ -2415,7 +2417,7 @@ void snurra_node::contextMenuEvent(QContextMenuEvent *event) {
 			});
 		}
 #endif
-#ifdef CONFIG_SNURRA_LYRICS
+#ifdef CONFIG_SNURRA_LRCLIB
 		if (QFileInfo(over->state().sound_source()).isFile() && snurra_lyrics_beside(over->state().sound_source()).isEmpty()) {
 			const QString track = over->state().sound_source();
 			const bool had = snurra_lyrics_fetched(track);

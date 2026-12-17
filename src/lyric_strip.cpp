@@ -15,7 +15,9 @@
 #include "snurra/controls.h"
 #include "snurra/deck.h"
 #include "snurra/in_window.h"
+#ifdef CONFIG_SNURRA_LRCLIB
 #include "snurra/lrclib.h"
+#endif
 #include "snurra/source.h"
 #include "snurra/tile.h"
 
@@ -25,7 +27,11 @@ snurra_lyric_strip::snurra_lyric_strip(std::function<QList<snurra_tile *>()> til
         : QWidget(parent), m_tiles(std::move(tiles)), m_timer(new QTimer(this)) {
 	setObjectName(QStringLiteral("snurra-lyric-strip"));
 	setAccessibleName(tr("The words sung"));
+#ifdef CONFIG_SNURRA_LRCLIB
 	setToolTip(tr("The lyrics of the deck heard most, as they are sung: from a file beside the track (song.lrc), from LRCLIB or its own tags, or made by Whisper from its vocals. With \"~\", words that came without times, about where they are sung. A click shows them all"));
+#else
+	setToolTip(tr("The lyrics of the deck heard most, as they are sung: from a file beside the track (song.lrc), from its own tags, or made by Whisper from its vocals. With \"~\", words that came without times, about where they are sung. A click shows them all"));
+#endif
 	QFont large = font();
 	snurra_scale_font(large, 1.25);
 	large.setBold(true);
@@ -34,10 +40,12 @@ snurra_lyric_strip::snurra_lyric_strip(std::function<QList<snurra_tile *>()> til
 	m_timer->setInterval(50);
 	connect(m_timer, &QTimer::timeout, this, &snurra_lyric_strip::look);
 	m_timer->start();
+#ifdef CONFIG_SNURRA_LRCLIB
 	/* Whoever asked for them, of the track shown here. */
 	snurra_lrclib *online = &snurra_lrclib::shared();
 	connect(online, &snurra_lrclib::asking, this, &snurra_lyric_strip::set_making);
 	connect(online, &snurra_lrclib::fetched, this, &snurra_lyric_strip::read_again);
+#endif
 }
 
 QSize snurra_lyric_strip::sizeHint() const { return { 200, m_open ? fontMetrics().height() + 4 : 0 }; }

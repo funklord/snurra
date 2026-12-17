@@ -1,6 +1,8 @@
 #include "snurra/screen.h"
 #include "snurra/in_window.h"
+#ifdef CONFIG_SNURRA_LRCLIB
 #include "snurra/lrclib.h"
+#endif
 
 #include <QContextMenuEvent>
 #include <QFileInfo>
@@ -88,9 +90,11 @@ snurra_screen::snurra_screen(std::function<QList<snurra_tile *>()> tiles, QWidge
 	m_bands.assign(BANDS, 0.0f);
 	m_fft.resize(HEARD);
 	m_heard.resize(HEARD);
+#ifdef CONFIG_SNURRA_LRCLIB
 	connect(&snurra_lrclib::shared(), &snurra_lrclib::fetched, this, [this](const QString &track) {
 		if (track == m_source) load_lyrics(track);
 	});
+#endif
 	m_timer = new QTimer(this);
 	m_timer->setInterval(33);
 	connect(m_timer, &QTimer::timeout, this, [this] {

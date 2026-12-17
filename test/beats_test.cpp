@@ -43,7 +43,7 @@
 #include "snurra/tile_state.h"
 #include "snurra/fingerprint.h"
 #include "snurra/library.h"
-#ifdef CONFIG_SNURRA_LYRICS
+#ifdef CONFIG_SNURRA_LRCLIB
 #include "snurra/lrclib.h"
 #endif
 #include "snurra/lyrics.h"
@@ -1640,7 +1640,7 @@ void beats_test::the_library_identifies_a_tune_and_keeps_its_id() {
 	qunsetenv("SNURRA_ACOUSTID_URL");
 }
 
-#ifdef CONFIG_SNURRA_LYRICS
+#ifdef CONFIG_SNURRA_LRCLIB
 static QString wanted_said(const QList<snurra_lyrics_wanted> &wanted) {
 	QStringList all;
 	for (const snurra_lyrics_wanted &one : wanted) all << one.artist + QLatin1Char('|') + one.title;
@@ -1649,7 +1649,7 @@ static QString wanted_said(const QList<snurra_lyrics_wanted> &wanted) {
 #endif
 
 void beats_test::who_to_ask_lrclib_for_is_read_from_tags_and_names() {
-#ifdef CONFIG_SNURRA_LYRICS
+#ifdef CONFIG_SNURRA_LRCLIB
 	auto of = [](const char *artist, const char *title, const char *file) {
 		return wanted_said(snurra_lyrics_wanted_from(QString::fromUtf8(artist), QString::fromUtf8(title), QString::fromUtf8(file), 180));
 	};
@@ -1670,7 +1670,7 @@ void beats_test::who_to_ask_lrclib_for_is_read_from_tags_and_names() {
 }
 
 void beats_test::lrclibs_answer_is_the_same_recording_or_words_alone() {
-#ifdef CONFIG_SNURRA_LYRICS
+#ifdef CONFIG_SNURRA_LRCLIB
 	auto record = [](int id, const char *name, double seconds, const char *synced, const char *plain, bool instrumental = false) {
 		return QJsonObject{ { "id", id }, { "trackName", QString::fromUtf8(name) }, { "artistName", QString::fromUtf8("Beyonc\xc3\xa9") }, { "duration", seconds }, { "instrumental", instrumental },
 			                { "syncedLyrics", synced ? QJsonValue(QLatin1String(synced)) : QJsonValue() }, { "plainLyrics", plain ? QJsonValue(QLatin1String(plain)) : QJsonValue() } };
@@ -1707,7 +1707,7 @@ void beats_test::lrclibs_answer_is_the_same_recording_or_words_alone() {
 }
 
 void beats_test::the_lyrics_button_fetches_keeps_and_says() {
-#ifdef CONFIG_SNURRA_LYRICS
+#ifdef CONFIG_SNURRA_LRCLIB
 	acoustid_stand_in service;
 	QVERIFY(service.listen(QHostAddress::LocalHost));
 	qputenv("SNURRA_LRCLIB_URL", QStringLiteral("http://127.0.0.1:%1").arg(service.serverPort()).toLatin1());
