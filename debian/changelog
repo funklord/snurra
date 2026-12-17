@@ -1,3 +1,11 @@
+snurra (0.27) unstable; urgency=medium
+
+  * Lyrics: a button in the browser fetches the chosen tunes' lyrics from
+    LRCLIB.net, on a phone under "more"; a player window's menu has it too.
+    LRCLIB is told the artist and the title, and only when asked.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Thu, 17 Dec 2026 12:49:14 +0100
+
 snurra (0.26) unstable; urgency=medium
 
   * Auto DJ takes the tracks chosen out of a mix, not the whole mix.
