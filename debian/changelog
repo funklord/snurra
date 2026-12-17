@@ -1,3 +1,14 @@
+snurra (0.23) unstable; urgency=medium
+
+  * Tempo, key and the rest fill in at a glance for what is in sight in the
+    browser, dimmed until the full scan takes their place.
+  * A column for the year a tune sounds like.
+  * What the full scans found can be written for other programs, as
+    rekordbox's XML or as JSON; snurra --scan and --export-scans do it all
+    from the command line.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Thu, 17 Dec 2026 07:44:37 +0100
+
 snurra (0.22) unstable; urgency=medium
 
   * On a phone: a folder opens at one tap, also while the music is still
