@@ -46,7 +46,11 @@ where it is quiet. Each has its instruments or styles to start from: an
 organ stabs. Their levels pull out on long faders beside the mixer's, and
 "dynamics" makes one as loud as the music is: quiet in a break, back with
 the drop. FILL has all of them play one fill together into the next bar,
-when you press it or every so many bars.
+when you press it or every so many bars. They know what part of the track
+comes next: in full in a chorus or a drop, held back in a verse, thin in a
+breakdown, with a fill into each, until you let PARTS up. Each shows what it
+hears and what it is about to play, three bars ahead, and keeps time with a
+band as well as with a machine.
 
 The browser fills in tempo and key at a glance for what you are looking
 at, and "Scan" hears a whole list in full -- beats, key, cues, how catchy
@@ -55,11 +59,14 @@ rekordbox's XML for other programs. The line being sung is shown over the
 decks, from a lyrics file beside the track or made by Whisper, where it is
 installed, as the track is loaded. The Lyrics button fetches them from
 LRCLIB.net instead, which is told the artist and the title; nothing is
-asked of it until you press.
+asked of it until you press. Once a track has its stems its lyrics are
+checked against the singing: moved into time where they are off, and not
+shown where they are another song's.
 
-A track that comes onto a deck has its cues found and named -- first beat,
-drop, breakdown, hook, outro -- until you change one, and then they are
-yours. RATE gives what goes out a number as you play, by the same measure
+A track that comes onto a deck has its cues found and named by how it is
+made -- verse, chorus and bridge in a song, drop and breakdown in a club
+track, its own pattern of parts in anything else -- until you change one,
+and then they are yours. RATE gives what goes out a number as you play, by the same measure
 the browser gives each tune.
 
 With [Demucs](https://github.com/adefossez/demucs) installed, a track is

@@ -4203,8 +4203,14 @@ each measured:
   `beat_map.h` has every beat where it is, by Ellis's dynamic programming
   over the same seven bands, smoothed over eight either side. Where the
   grid does as well it is kept, right to the frame (`steady`), and a grid
-  a person set is theirs. The followers go by it; **the decks' sync, the
-  waveforms' beats and the loops still go by the grid alone.**
+  a person set is theirs. The followers go by it, **and so does a deck**
+  (2026-12-17): its loops, hot cues, phase meter, BPM, waveform, effects
+  and SYNC ask for a straight grid laid along the moving beats where it
+  stands (`snurra_tile::beats_here`), so each is right there without
+  knowing of a map; a steady track's is its grid, to the frame. SYNC
+  matches once, as it did: two decks drift apart again as a band does, and
+  holding them would move the tempo all the time. A window's tiles, which
+  are laid out by their grids, keep to them.
 
 **The bar's first beat** is told by what sits on a bar's four beats,
 learned from the Ballroom clips' marked bars: 85 in a hundred right on
@@ -4230,9 +4236,7 @@ snare and kick as it tells them apart; over it what it plays. A beat
 pressed is a bar's first from then on.
 
 **How far they see:** the sound of three bars to come, and the chords in
-it. Of where in the tune it is, nothing yet (the holder, the same day: "We
-want the followers to eventually know structurally what part of a track
-they are in so they can adjust their patterns accordingly").
+it; and the whole of its parts, once they are found (#follow-parts).
 
 ### The drum follower {#drum-follower}
 

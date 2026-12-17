@@ -4271,7 +4271,7 @@ void snurra_sample_deck(snurra_tile *tile, snurra_fx::hit_t hit, int beats) {
 	if (!tile) return;
 	snurra_deck *deck = tile->deck();
 	const double rate = deck->rate();
-	const snurra_beat_grid grid = tile->beats();
+	const snurra_beat_grid grid = tile->beats_here();
 	const double now = double(deck->position_at(snurra_clock_us()));
 	double period = rate / 2;
 	double end = now;
@@ -5369,7 +5369,7 @@ void snurra_dj_private::fill_wave(int i, snurra_deck_waves::deck &where) {
 	where.loaded = true;
 	where.playing = tile->playing();
 	where.seconds = double(sound->position_at(snurra_clock_us())) / rate;
-	const snurra_beat_grid grid = tile->beats();
+	const snurra_beat_grid grid = tile->beats_here();
 	if (grid.valid() && grid.rate > 0) {
 		where.beat = grid.period / grid.rate;
 		where.first = grid.first / grid.rate;
@@ -5406,7 +5406,7 @@ void snurra_dj_private::fill_output_lights(snurra_deck_waves::lights_t &lights) 
 		snurra_tile *tile = deck->tile;
 		if (!tile || !tile->playing()) continue;
 		playing = true;
-		if (tile->deck()->heard_gain() <= loudest || !tile->beats().valid()) continue;
+		if (tile->deck()->heard_gain() <= loudest || !tile->beats_here().valid()) continue;
 		loudest = tile->deck()->heard_gain();
 		leader = tile;
 	}
@@ -5414,7 +5414,7 @@ void snurra_dj_private::fill_output_lights(snurra_deck_waves::lights_t &lights) 
 	if (!playing) return;
 	double beats = 0, a_second = 0;
 	if (leader) {
-		const snurra_beat_grid grid = leader->beats();
+		const snurra_beat_grid grid = leader->beats_here();
 		const double rate = std::max(1, leader->deck()->rate());
 		a_second = std::max(0.25, double(leader->deck()->tempo())) * grid.rate / grid.period;
 		beats = (double(leader->deck()->position_at(now)) / rate * grid.rate - grid.first) / grid.period;

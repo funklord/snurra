@@ -23,6 +23,7 @@
 #include <QToolTip>
 #include <QApplication>
 #include <QInputDialog>
+#include <QLoggingCategory>
 #include <QMenu>
 #include <QMetaMethod>
 #include <QMimeData>
@@ -52,6 +53,7 @@
 #include <cmath>
 #include <complex>
 
+#include "snurra/beat_map.h"
 #include "snurra/beats.h"
 #include "snurra/deck.h"
 #include "snurra/hot_cues.h"
@@ -67,6 +69,8 @@
 #include "snurra/palette.h"
 #include "snurra/video.h"
 #include "snurra/marks.h"
+
+Q_LOGGING_CATEGORY(tile_beats_log, "snurra.tile.beats", QtInfoMsg)
 
 namespace {
 /* The colours a cue may have: Traktor's and rekordbox's handful, each
@@ -1864,8 +1868,46 @@ void snurra_tile::keep_match_trim(float trim) {
 	m_deck->set_trim(m_match_trim * std::pow(10.0f, m_gain_db / 20));
 }
 
+/* The beats one by one, for a deck, from the thread that finds them: a
+ * window's tiles are laid out by their grids, and stay by them. */
+void snurra_tile::learn_beats() {
+	constexpr int EACH = 20;   /* ticks, a second or so */
+	if (m_map) {
+		if (m_map->steady || !m_map->valid()) return;
+		const snurra_beat_grid here = beats_here();
+		m_deck->set_beat_grid(here.first, here.period);
+		return;
+	}
+	if (!m_cue_pads || !m_beats_known || !m_state.player.empty() || ++m_map_ticks % EACH != 1) return;
+	m_map = snurra_beat_map_of(m_state.sound_source(), m_state.audio_track, m_grid);
+	if (!m_map || m_map->steady || !m_map->valid()) return;
+	qCDebug(tile_beats_log, "%s: its tempo moves, and the deck goes by its %zu beats", qUtf8Printable(m_state.source), m_map->at.size());
+	show_beat();
+	show_loop();
+}
+
+snurra_beat_grid snurra_tile::beats_at(int64_t frame) const {
+	if (!m_map || m_map->steady || !m_map->valid()) return m_grid;
+	constexpr double AROUND = 4;
+	const double rate = std::max(1, m_deck->rate()), at = double(frame) / rate, beat = m_map->beat_of(at);
+	snurra_beat_grid here = m_grid;
+	here.rate = int(rate);
+	here.period = (m_map->time_of(beat + AROUND) - m_map->time_of(beat - AROUND)) / (2 * AROUND) * rate;
+	here.first = double(frame) - beat * here.period;
+	return here;
+}
+
+/* `beats` beats on from `from`, in frames. */
+int64_t snurra_tile::beats_on(int64_t from, double beats) const {
+	if (!m_map || m_map->steady || !m_map->valid()) return std::llround(beats * m_grid.period);
+	const double rate = std::max(1, m_deck->rate()), at = double(from) / rate;
+	return std::llround((m_map->time_of(m_map->beat_of(at) + beats) - at) * rate);
+}
+
 void snurra_tile::set_beats(const snurra_beat_grid &grid) {
 	m_grid = grid;
+	m_map.reset();
+	m_map_ticks = 0;
 	/* The deck's effects keep to it, in the deck's own frames. */
 	if (grid.valid() && grid.rate > 0) {
 		const double to_deck = double(m_deck->rate()) / double(grid.rate);
@@ -2714,7 +2756,7 @@ void snurra_tile::move_hot_cue(int index) {
 	if (index < 0 || index >= HOT_CUES) return;
 	int64_t frame = frame_now();
 	/* On the beat, as a DJ program's quantize: where the grid has one. */
-	if (m_grid.valid()) frame = std::max<int64_t>(0, std::llround(m_grid.first + std::round((double(frame) - m_grid.first) / m_grid.period) * m_grid.period));
+	if (const snurra_beat_grid grid = beats_at(frame); grid.valid()) frame = std::max<int64_t>(0, std::llround(grid.first + std::round((double(frame) - grid.first) / grid.period) * grid.period));
 	m_hot_loops[index] = 0;
 	/* Set while a loop plays: the loop, saved, from its start. */
 	if (m_looping && m_loop_to > m_loop_from) {
@@ -3024,7 +3066,7 @@ void snurra_tile::leading_beat(const QList<snurra_tile *> &tiles, int64_t &at_us
 	float loudest = 0;
 	for (snurra_tile *tile : tiles) {
 		if (!tile->playing()) continue;
-		const snurra_beat_grid grid = tile->beats();
+		const snurra_beat_grid grid = tile->beats_here();
 		snurra_deck *sound = tile->deck();
 		if (!grid.valid() || grid.rate <= 0 || sound->heard_gain() <= loudest) continue;
 		loudest = sound->heard_gain();
@@ -3041,11 +3083,12 @@ void snurra_tile::leading_beat(const QList<snurra_tile *> &tiles, int64_t &at_us
 }
 
 double snurra_tile::beat_phase(qint64 now) const {
-	if (!m_grid.valid() || m_grid.rate <= 0 || !m_deck) return std::nan("");
+	if (!m_deck) return std::nan("");
+	const int64_t frame = m_deck->position_at(now);
+	const snurra_beat_grid grid = beats_at(frame);
+	if (!grid.valid() || grid.rate <= 0) return std::nan("");
 	const double rate = std::max(1, m_deck->rate());
-	const double period = double(m_grid.period) * rate / m_grid.rate;
-	const double first = double(m_grid.first) * rate / m_grid.rate;
-	const double into = (double(m_deck->position_at(now)) - first) / period;
+	const double into = (double(frame) * grid.rate / rate - grid.first) / grid.period;
 	return into - std::floor(into);
 }
 
@@ -3127,9 +3170,9 @@ void snurra_tile::set_loop(bool on) {
 	if (m_looping) {
 		const int64_t frame = frame_now();
 		int64_t from = frame;
-		if (m_grid.valid()) from = int64_t(std::llround(m_grid.first + std::floor((double(frame) - m_grid.first) / m_grid.period) * m_grid.period));
+		if (const snurra_beat_grid grid = beats_at(frame); grid.valid()) from = int64_t(std::llround(grid.first + std::floor((double(frame) - grid.first) / grid.period) * grid.period));
 		m_loop_from = std::max<int64_t>(0, from);
-		m_loop_to = m_loop_from + loop_frames(m_loop_size);
+		m_loop_to = m_loop_from + loop_frames(m_loop_size, m_loop_from);
 		if (length_frames() > 0) m_loop_to = std::min(m_loop_to, length_frames());
 		m_loop_switch_us = INT64_MIN;
 		m_loop_left = false;
@@ -3140,15 +3183,16 @@ void snurra_tile::set_loop(bool on) {
 
 /* 2 to the size's power beats, or the jump's step (16 beats' worth)
  * scaled as far from 4. */
-int64_t snurra_tile::loop_frames(int size) const {
-	if (m_grid.valid()) return std::max<int64_t>(1, std::llround(std::ldexp(m_grid.period, size)));
+int64_t snurra_tile::loop_frames(int size, int64_t from) const {
+	if (from < 0) from = frame_now();
+	if (beats_at(from).valid()) return std::max<int64_t>(1, beats_on(from, std::ldexp(1.0, size)));
 	return std::max<int64_t>(1, std::llround(std::ldexp(double(us_to_frames(jump_us(false), m_deck->rate())), size - 4)));
 }
 
 void snurra_tile::set_loop_size(int size) {
 	size = std::clamp(size, loop_smallest(), LOOP_LARGEST);
 	if (m_looping) {
-		m_loop_to = m_loop_from + loop_frames(size);
+		m_loop_to = m_loop_from + loop_frames(size, m_loop_from);
 		if (length_frames() > 0) m_loop_to = std::min(m_loop_to, length_frames());
 		m_loop_switch_us = INT64_MIN;
 		into_loop();
@@ -3163,7 +3207,7 @@ void snurra_tile::change_loop(int direction) {
 	const int size = std::clamp(m_loop_size + (direction > 0 ? 1 : -1), loop_smallest(), LOOP_LARGEST);
 	if (m_looping) {
 		const int64_t now = m_loop_to - m_loop_from;
-		int64_t length = std::clamp<int64_t>(direction > 0 ? now * 2 : now / 2, loop_frames(loop_smallest()), loop_frames(LOOP_LARGEST));
+		int64_t length = std::clamp<int64_t>(direction > 0 ? now * 2 : now / 2, loop_frames(loop_smallest(), m_loop_from), loop_frames(LOOP_LARGEST, m_loop_from));
 		if (length_frames() > 0) length = std::min(length, length_frames() - m_loop_from);
 		if (length != now && length > 0) {
 			m_loop_to = m_loop_from + length;
@@ -3180,7 +3224,7 @@ void snurra_tile::loop_in() {
 	if (m_grouped || !m_owner) return;
 	const int64_t frame = frame_now();
 	int64_t in = frame;
-	if (m_grid.valid()) in = int64_t(std::llround(m_grid.first + std::round((double(frame) - m_grid.first) / m_grid.period) * m_grid.period));
+	if (const snurra_beat_grid grid = beats_at(frame); grid.valid()) in = int64_t(std::llround(grid.first + std::round((double(frame) - grid.first) / grid.period) * grid.period));
 	m_loop_in = std::max<int64_t>(0, in);
 	show_loop();
 }
@@ -3191,7 +3235,7 @@ void snurra_tile::loop_out() {
 	const int64_t from = m_loop_in >= 0 ? m_loop_in : m_looping ? m_loop_from : -1;
 	if (from < 0) return;
 	int64_t length = frame - from;
-	if (m_grid.valid()) length = std::max<int64_t>(int64_t(std::llround(m_grid.period)), std::llround(std::round(double(length) / m_grid.period) * m_grid.period));
+	if (const snurra_beat_grid grid = beats_at(from + length / 2); grid.valid()) length = beats_on(from, std::max(1.0, std::round(double(length) / grid.period)));
 	if (length <= 0) return;
 	if (!m_looping) slip_begin();
 	m_loop_from = from;
@@ -3320,7 +3364,7 @@ void snurra_tile::show_loop() {
 	if (!m_loop) return;
 	QString size;
 	if (m_looping && m_grid.valid()) {
-		const double beats = double(m_loop_to - m_loop_from) / m_grid.period;
+		const double beats = double(m_loop_to - m_loop_from) / beats_at((m_loop_from + m_loop_to) / 2).period;
 		const double whole = std::round(beats);
 		if (std::abs(beats - whole) < 0.01 && whole >= 1) size = QString::number(int(whole));
 		else if (beats < 1 && std::abs(1 / beats - std::round(1 / beats)) < 0.01) size = QStringLiteral("1/%1").arg(int(std::round(1 / beats)));
@@ -3491,9 +3535,9 @@ void snurra_tile::set_sync_available(bool available) {
  * round, for the caller to bend out. 0 where either has no beat.
  */
 qint64 snurra_tile::match_beat_of(const snurra_tile *leader) {
-	const snurra_beat_grid mine = beats();
-	if (!leader || !mine.valid() || !leader->beats().valid()) return 0;
-	const snurra_beat_grid theirs = leader->beats();
+	const snurra_beat_grid mine = beats_here();
+	if (!leader || !mine.valid() || !leader->beats_here().valid()) return 0;
+	const snurra_beat_grid theirs = leader->beats_here();
 	const double target = theirs.bpm() * leader->tempo();
 	double tempo = target / mine.bpm();
 	for (double octave : { 2.0, 0.5 })
@@ -4135,6 +4179,7 @@ void snurra_tile::notice_played() {
 
 void snurra_tile::tick() {
 	follow_player_beat();
+	learn_beats();
 	if (m_stems) show_stems();
 	notice_played();
 	if (m_heard && m_heard->isVisible()) m_heard->setValue(int(std::lround(100 * std::min(1.0f, m_deck->heard_gain()))));

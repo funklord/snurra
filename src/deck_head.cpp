@@ -261,7 +261,7 @@ void snurra_deck_head::refresh() {
 		m_play->setIcon(m_play->style()->standardIcon(QStyle::SP_MediaPlay));
 		return;
 	}
-	const snurra_beat_grid grid = tile->beats();
+	const snurra_beat_grid grid = tile->beats_here();
 	m_bpm->setText(grid.valid() ? QString::number(grid.bpm() * tile->tempo(), 'f', 1) : QStringLiteral("--"));
 	m_key->setText(snurra_key_name(tile->key_heard()));
 	const double moved = (double(tile->tempo()) - 1) * 100;

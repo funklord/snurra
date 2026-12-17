@@ -104,6 +104,7 @@
 #include "snurra/guitar_panel.h"
 #include "snurra/organ_panel.h"
 #include "snurra/arrange.h"
+#include "snurra/beat_map.h"
 #include "snurra/fill.h"
 #include "snurra/follower_rack.h"
 #endif
@@ -249,6 +250,7 @@ private slots:
 	void the_rack_holds_as_many_followers_as_are_added();
 	void a_fill_is_played_by_every_follower_that_is_on();
 	void followers_play_by_the_tracks_parts();
+	void a_deck_goes_by_a_moving_beat();
 	void a_button_is_lit_while_something_in_it_goes();
 	void the_line_sung_is_shown_over_the_decks();
 	void the_rack_is_a_row_or_a_stack_and_folds();
@@ -14562,6 +14564,63 @@ void embed_test::followers_play_by_the_tracks_parts() {
 	QVERIFY(!QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).contains(QStringLiteral("followers/by_parts")));
 #else
 	QSKIP("built without the decks view or the followers");
+#endif
+}
+
+/* A deck whose track slows down, from 120 to some 100 beats a minute (its
+ * beats kept as found, beat_map.h): a loop, a hot cue and the phase are on
+ * the beats where they are, though the grid is a straight one, and so is a
+ * deck brought to it by SYNC. In a window the same track keeps its grid. */
+void embed_test::a_deck_goes_by_a_moving_beat() {
+#ifdef CONFIG_SNURRA_DJ
+	snurra_tile::set_finds_hot_cues(false);
+	auto finds = qScopeGuard([] { snurra_tile::set_finds_hot_cues(true); });
+	QTemporaryDir dir;
+	const QString path = dir.filePath(QStringLiteral("slowing.wav")), other = dir.filePath(QStringLiteral("other.wav"));
+	for (const QString &one : { path, other }) {
+		QFile file(one);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav_of(60 * 48000, [](int i) { return (i / 2400) % 2 ? 9000 : 0; }));
+	}
+	const snurra_beat_grid grid{ 24000, 0, 10, 48000 };
+	snurra_cache_beats(path, -1, grid);
+	snurra_cache_beats(other, -1, grid);
+	snurra_beat_map map;
+	for (double at = 0.1, period = 0.5; at < 60; at += period, period += 0.001) map.at.push_back(at);
+	snurra_cache_beat_map(path, -1, grid, map);
+	auto near = [&map](double seconds) { return map.time_of(std::round(map.beat_of(seconds))); };
+	snurra_dj dj;
+	dj.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&dj));
+	for (int deck = 0; deck < 2; ++deck) {
+		snurra_media media;
+		media.path = deck ? other : path;
+		QVERIFY(dj.load(deck, media));
+	}
+	snurra_tile *tile = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChild<snurra_tile *>();
+	snurra_tile *steady = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-b"))->findChild<snurra_tile *>();
+	QTRY_VERIFY_WITH_TIMEOUT(tile->deck()->length() > 0 && tile->beats().valid() && steady->beats().valid(), 10000);
+	tile->seek_by(40000000);
+	QTRY_VERIFY_WITH_TIMEOUT(std::abs(tile->beats_here().bpm() - 60 / (map.time_of(map.beat_of(40) + 1) - 40)) < 0.5, 10000);
+	QCOMPARE(tile->beats().bpm(), 120.0);
+	const double rate = tile->deck()->rate();
+	tile->set_loop_size(2);
+	tile->set_loop(true);
+	const double from = double(tile->loop_from()) / rate, to = double(tile->loop_to()) / rate;
+	QVERIFY2(std::abs(from - near(from)) < 0.004 && std::abs(to - near(to)) < 0.004, qPrintable(QStringLiteral("%1 %2").arg(from - near(from)).arg(to - near(to))));
+	QCOMPARE(std::round(map.beat_of(to) - map.beat_of(from)), 4.0);
+	tile->set_loop(false);
+	tile->seek_by(3170000);
+	tile->move_hot_cue(0);
+	const double cue = double(tile->hot_cue_us(0)) / 1e6;
+	QVERIFY2(std::abs(cue - near(cue)) < 0.004 && std::abs(cue - 43.17) < 0.35, qPrintable(QString::number(cue)));
+	/* Another deck matched to it: as fast as it is there. */
+	steady->match_beat_of(tile);
+	QVERIFY2(std::abs(steady->beats().bpm() * double(steady->tempo()) - tile->beats_here().bpm()) < 0.5, qPrintable(QString::number(double(steady->tempo()))));
+	/* And that one, steady, goes by its grid to the frame. */
+	QVERIFY(steady->beats_here().first == steady->beats().first && steady->beats_here().period == steady->beats().period);
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
 #endif
 }
 

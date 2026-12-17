@@ -28,6 +28,7 @@ class QSlider;
 class QBoxLayout;
 class QToolButton;
 class snurra_bytes;
+struct snurra_beat_map;
 class snurra_deck;
 class snurra_timeline;
 class snurra_engine;
@@ -223,6 +224,15 @@ public:
 	qint64 hook_us() const;
 	void to_hook();
 	snurra_beat_grid beats() const { return m_grid; }
+	/*
+	 * The beat where it is heard now, or at `frame` of the deck: the grid,
+	 * and on a deck whose track's tempo moves -- people playing -- a straight
+	 * one laid along its own beats there (beat_map.h), right at that place
+	 * and some beats either side. What is cut, set, met or shown on the beat
+	 * goes by it; with no grid at all there can be one still.
+	 */
+	snurra_beat_grid beats_here() const { return beats_at(frame_now()); }
+	snurra_beat_grid beats_at(int64_t frame) const;
 	/* The grid moved by hand, as a CDJ's grid adjust and Serato's: a beat
 	 * where it is heard now; the whole grid earlier or later by `ms`; its
 	 * beats twice as many (2) or half (0.5), an analysis's commonest miss.
@@ -661,7 +671,9 @@ private:
 	void slip_advance();
 	void slip_end();
 	void keep_loop();
-	int64_t loop_frames(int size) const;
+	int64_t loop_frames(int size, int64_t from = -1) const;
+	int64_t beats_on(int64_t from, double beats) const;
+	void learn_beats();
 	void into_loop(bool escaped = false);
 	/* The deck keeps this loop itself, to the frame (snurra_deck::set_loop):
 	 * a DJ deck's, its history long enough to hold it. */
@@ -744,6 +756,8 @@ private:
 	void look_for_cues();
 	void take_cues(const std::vector<struct snurra_section> &found);
 	snurra_beat_grid m_grid;
+	std::shared_ptr<const snurra_beat_map> m_map;   /* a deck's, once known */
+	int m_map_ticks = 0;
 	/* A player in it (project.md sec 3f): its tracks' timeline and their
 	 * kept grids, and which track's grid it shows -- the one sounding --
 	 * so sync follows whichever track is heard. */
