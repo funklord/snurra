@@ -87,6 +87,13 @@ static QRgb colour_of_section(snurra_section_kind kind) {
 	case SNURRA_OUTRO: return HOT_COLOURS[1].colour;
 	case SNURRA_BREAKDOWN: return HOT_COLOURS[4].colour;
 	case SNURRA_HOOK: return HOT_COLOURS[5].colour;
+	/* A chorus is a song's drop, its bridge a breakdown; verses green,
+	 * and the parts of a pattern as they stand, yellow. */
+	case SNURRA_CHORUS: return HOT_COLOURS[0].colour;
+	case SNURRA_BRIDGE: return HOT_COLOURS[4].colour;
+	case SNURRA_VERSE: return HOT_COLOURS[3].colour;
+	case SNURRA_PART: return HOT_COLOURS[2].colour;
+	case SNURRA_INTRO:
 	case SNURRA_FIRST_BEAT: break;
 	}
 	return 0;
@@ -2777,18 +2784,18 @@ void snurra_tile::look_for_cues() {
 	const QString source = m_state.sound_source();
 	if (!QFileInfo(source).isFile() && !snurra_name_lasts(source)) return;
 	const int track = m_state.audio_track;
-	std::vector<snurra_section> found;
-	if (snurra_cached_sections(source, track, m_grid, found)) {
-		take_cues(found);
+	snurra_structure found;
+	if (snurra_cached_structure(source, track, m_grid, found)) {
+		take_cues(snurra_cues_of(found));
 		return;
 	}
 	QPointer<snurra_tile> self = this;
-	m_sections = std::make_unique<snurra_sections>(source, track, m_deck->rate(), m_grid, [self](const std::vector<snurra_section> &found) {
+	m_sections = std::make_unique<snurra_sections>(source, track, m_grid, [self](const snurra_structure &found) {
 		QMetaObject::invokeMethod(
 		        qApp, [self, found] {
 			        if (!self) return;
 			        self->m_sections.reset();
-			        self->take_cues(found);
+			        self->take_cues(snurra_cues_of(found));
 		        },
 		        Qt::QueuedConnection);
 	});

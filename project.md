@@ -2337,7 +2337,78 @@ cost the decks no height. Not told: a track with no bass to hear, or one
 whose kicks are meant to miss the beat. Tested in
 `the_beat_lights_show_a_grid_that_is_wrong`.
 
-**Cues found by themselves, 2026-12-16** {#auto-cues} (the holder: "an
+### The way a track is made, then its parts {#parts}
+
+Status:  settled 2026-12-17
+
+The holder, 2026-12-17: "for the auto-cue, not all tracks have the same
+structure, you should find the pattern they have first then name the parts
+accordingly". `snurra_find_structure` (`sections.h`, `structure.cpp`) says
+first which of three a track is, and names its parts by that:
+
+- **club**: a machine's tempo, its bass gone for four bars or more and back.
+  Drop, breakdown, hook, outro, as #auto-cues finds them.
+- **song**: words timed and sung, or a tempo people play and parts told
+  apart surely enough. Intro, verse, chorus, bridge, outro.
+- **parts**: neither. Its own pattern in letters, A B A B, like parts one
+  letter: what can be said without guessing.
+
+**How.** Two beats at a time by the beat map: the twelve notes against the
+track's own usual, thirteen bands' loudness. A cut is where what is on one
+side is least like the other, over 8 and 16 units of harmony and 4 and 8 of
+sound, parts of ten bars liked best (`cuts_of`). Likeness is of harmony
+lined up, and of sound; the letters group by it. Names by weights
+(`structure_weights.inc`) over each part's loudness, how much more alike
+the others it is, where in the track it stands, its neighbours', and, with
+words, how much is sung and how much of that comes again elsewhere. An
+intro comes before everything, an outro after.
+
+**Measured** on 44 of the holder's songs whose parts McGill's Billboard set
+and the Harmonix set mark by hand, learned on 43 and tried on the one left
+out: of the time, 68 in a hundred named right with words from LRCLIB, 56 by
+the sound alone, 34 for calling it all the commonest. Verses and choruses
+are the sure ones, 74 and 86 in a hundred; a bridge is right half the time.
+Cuts within three seconds of a marked one: F 0.53. The grouping into
+letters is weak: 0.65 a pair against 0.60 for putting all together.
+
+**Club or song** by two things measured: of 18 club tracks looked at one by
+one none whose bass goes wandered over 0.20 % in tempo, and the songs played
+by people whose bass rests through a verse began at 0.54; the line is at
+0.3. Of 53 club tracks 45 are read as club, the rest as parts, most having
+no bass to lose; of the 44 songs without words two are, both a machine's.
+**A machine's beat with no words known is never called a song**: "verse" on
+a techno track is worse than "part B", and the price is that a pop song on a
+drum machine is in letters until its words are there.
+
+Kept with the beats, by the words' file too, so a track whose words come
+later is read again. What uses it: the cues, the scans' `sections.pattern`,
+and the followers (#follow-parts).
+
+### The followers by the track's parts {#follow-parts}
+
+Status:  settled 2026-12-17
+
+The holder, 2026-12-17: "We want the followers to eventually know
+structurally what part of a track they are in so they can adjust their
+patterns accordingly." `arrange.h`: a chorus, a drop or a hook is played as
+the knobs ask, and that is the fullest there is; a verse and an outro held
+back -- no ghost notes, nothing between the eighths, a little softer; a
+breakdown, an intro and a quiet bridge thin -- no kick or snare, one held
+bass note and one held chord a half bar. A track in letters goes by each
+part's loudness: in full within 5 dB of its loudest, thin 9 dB under it.
+
+**The last bar of a part leads into the next** with a fill chosen by where
+it goes: up, a roll through half the bar; down, a break on the last beat; on
+as it was, a turn of a beat. Not out of a part under four bars. A fill asked
+for by hand is played over it.
+
+On by default, with PARTS on the rack to let it up (`followers/by_parts`,
+kept only where let up). Until a track's parts are known, some seconds the
+first time it is followed, all is played in full, as before. **Not heard
+yet by the holder**: how thin thin should be is theirs to say.
+
+**Cues found by themselves, 2026-12-16** {#auto-cues} (since 2026-12-17 for
+a club track; any other by #parts; the holder: "an
 auto-cue point feature and editable names for the cue points that are
 auto-filled in. First could be the first starting beat, the second is
 the loud part, then breakdown etc."). `sections.h`: each beat's bass

@@ -32,7 +32,7 @@ constexpr int LOUDNESS_FULL = 1, LOUDNESS_QUICK = 1;
 constexpr int REPEATS_FULL = 1, REPEATS_QUICK = 1;
 constexpr int STEMS_FULL = 1;      /* Demucs' htdemucs */
 constexpr int VOICE_FULL = 1;
-constexpr int SECTIONS_FULL = 1;
+constexpr int SECTIONS_FULL = 2;
 constexpr int LYRICS_FULL = 1;     /* Whisper's turbo, on the vocals */
 constexpr int LYRICS_QUICK = 1;    /* a file beside it, or its tags */
 constexpr int CATCHY_FULL = 1, CATCHY_QUICK = 1;
@@ -173,18 +173,12 @@ bool hear_voice(const snurra_scan_input &input, QHash<QString, QJsonObject> &mad
 bool find_sections(const snurra_scan_input &input, QHash<QString, QJsonObject> &made) {
 	snurra_beat_grid grid;
 	if (!snurra_grid_of(input.known, RATE, grid)) return false;
-	std::vector<snurra_section> found;
-	if (!snurra_cached_sections(input.path, -1, grid, found)) {
-		const std::unique_ptr<snurra_source> source = opened(input.path, input.stop);
-		if (!source) return false;
-		found = snurra_find_sections(*source, RATE, grid, input.stop);
-		if (input.stop && input.stop()) return false;
-		snurra_cache_sections(input.path, -1, grid, found);
-	}
+	const snurra_structure found = snurra_structure_of(input.path, -1, grid, input.stop);
+	if (input.stop && input.stop()) return false;
 	QJsonArray cues;
-	for (const snurra_section &one : found)
+	for (const snurra_section &one : snurra_cues_of(found))
 		cues.append(QJsonObject{ { QStringLiteral("kind"), int(one.kind) }, { QStringLiteral("number"), one.number }, { QStringLiteral("at_us"), one.at_us }, { QStringLiteral("name"), one.name() } });
-	made.insert(QStringLiteral("sections"), { { QStringLiteral("cues"), cues } });
+	made.insert(QStringLiteral("sections"), { { QStringLiteral("cues"), cues }, { QStringLiteral("pattern"), found.pattern() } });
 	return true;
 }
 
@@ -277,7 +271,7 @@ const snurra_scan_pipeline &snurra_scan_all() {
 			sections.name = QStringLiteral("sections");
 			sections.gives = { { QStringLiteral("sections"), 0, SECTIONS_FULL } };
 			sections.needs = QStringList{ QStringLiteral("beats") };
-			sections.uses = QStringList{ QStringLiteral("repeats") };
+			sections.uses = QStringList{ QStringLiteral("repeats"), QStringLiteral("lyrics") };
 			sections.full = find_sections;
 			steps.push_back(sections);
 		}

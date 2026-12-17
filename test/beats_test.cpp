@@ -177,6 +177,7 @@ private slots:
 	void a_song_whose_chorus_comes_back_is_catchier_than_chords_that_never_do();
 	void the_catchiness_of_files_named();
 	void a_tracks_parts_are_found_where_they_begin();
+	void a_songs_pattern_is_found_then_named();
 	void the_parts_of_files_named();
 	void a_grid_set_by_hand_outlives_a_new_analysis();
 	void each_value_kept_has_its_own_version();
@@ -993,15 +994,94 @@ void beats_test::a_tracks_parts_are_found_where_they_begin() {
 	source = snurra_open_source(still, RATE, 0);
 	QVERIFY(snurra_find_sections(*source, RATE, snurra_beat_grid()).empty());
 
-	std::vector<snurra_section> kept;
-	QVERIFY(!snurra_cached_sections(path, -1, grid, kept));
-	snurra_cache_sections(path, -1, grid, found);
-	QVERIFY(snurra_cached_sections(path, -1, grid, kept));
-	QCOMPARE(kept.size(), found.size());
-	for (size_t i = 0; i < kept.size(); ++i) QVERIFY(kept[i].at_us == found[i].at_us && kept[i].name() == found[i].name());
+	snurra_structure kept, structure;
+	structure.made = SNURRA_TRACK_CLUB;
+	structure.parts = found;
+	structure.parts[1].like = 3;
+	structure.parts[1].energy = 0.75f;
+	QVERIFY(!snurra_cached_structure(path, -1, grid, kept));
+	snurra_cache_structure(path, -1, grid, structure);
+	QVERIFY(snurra_cached_structure(path, -1, grid, kept));
+	QVERIFY(kept.made == SNURRA_TRACK_CLUB && kept.parts[1].like == 3 && kept.parts[1].energy == 0.75f);
+	QCOMPARE(kept.parts.size(), found.size());
+	for (size_t i = 0; i < found.size(); ++i) QVERIFY(kept.parts[i].at_us == found[i].at_us && kept.parts[i].name() == found[i].name());
 	snurra_beat_grid other = grid;
 	other.period *= 2;
-	QVERIFY(!snurra_cached_sections(path, -1, other, kept));
+	QVERIFY(!snurra_cached_structure(path, -1, other, kept));
+	/* Words come since: found again. */
+	QFile words(dir.filePath(QStringLiteral("parts.lrc")));
+	QVERIFY(words.open(QIODevice::WriteOnly) && words.write("[00:01.00]one\n") > 0);
+	words.close();
+	QVERIFY(!snurra_cached_structure(path, -1, grid, kept));
+}
+
+/*
+ * The way a track is made, found before its parts are named: eight bars of
+ * one harmony and twelve of another, louder, in turn at 120 BPM. With words
+ * sung, those of the second the same each time, they are verses and
+ * choruses; with none known, a machine's beat and the bass never gone, its
+ * own pattern in letters, and nothing called what it is not known to be.
+ * The places are the bars' own. A track of the same all through is one part.
+ */
+void beats_test::a_songs_pattern_is_found_then_named() {
+	constexpr int BEAT = RATE / 2, BAR = 4 * BEAT;
+	const int lengths[] = { 8, 12, 8, 12, 8, 12 };
+	std::vector<int> starts{ 0 };
+	for (int one : lengths) starts.push_back(starts.back() + one);
+	auto made = [&](bool changes, const QString &path) {
+		QFile file(path);
+		if (!file.open(QIODevice::WriteOnly)) return;
+		const int verse[4][3] = { { 57, 60, 64 }, { 53, 57, 60 }, { 57, 60, 64 }, { 52, 56, 59 } };
+		const int chorus[4][3] = { { 60, 64, 67 }, { 67, 71, 74 }, { 62, 66, 69 }, { 67, 71, 74 } };
+		file.write(make_wav_of(starts.back() * BAR, [&](int i) {
+			const int bar = i / BAR;
+			const int part = int(std::upper_bound(starts.begin(), starts.end(), bar) - starts.begin()) - 1;
+			const bool full = changes && part % 2 == 1;
+			const double in_beat = double(i % BEAT) / RATE;
+			double v = 0;
+			for (int note : (full ? chorus : verse)[bar % 4]) v += (full ? 2600 : 1300) * std::sin(2 * M_PI * 440 * std::pow(2.0, (note - 69) / 12.0) * i / RATE);
+			v += 7000 * std::sin(2 * M_PI * 60 * in_beat) * std::exp(-in_beat * 14);
+			v += (full ? 2500 : 700) * std::sin(i * 1.9) * std::exp(-std::fmod(in_beat, 0.25) * 40);
+			return int(v);
+		}));
+	};
+	QTemporaryDir dir;
+	const QString path = dir.filePath(QStringLiteral("song.wav"));
+	made(true, path);
+	const snurra_beat_grid grid{ double(BEAT), 0, 10, RATE };
+	snurra_structure found = snurra_structure_of(path, -1, grid);
+	QCOMPARE(int(found.made), int(SNURRA_TRACK_PARTS));
+	QCOMPARE(found.pattern(), QStringLiteral("ABABAB"));
+	QCOMPARE(found.parts[2].name(), QStringLiteral("part A 2"));
+	for (size_t i = 0; i < found.parts.size(); ++i)
+		QVERIFY2(std::abs(double(found.parts[i].at_us) / 1e6 - starts[i] * 2.0) <= 1.0, qPrintable(QString::number(double(found.parts[i].at_us) / 1e6)));
+	QVERIFY(found.parts[1].energy > 0.99f && found.parts[0].energy < 0.8f);
+
+	QByteArray words;
+	const char *verses[] = { "morning on the empty harbour", "seven letters in a drawer", "paint is falling off the windows", "nobody remembers why",
+		                     "evening trains and paper tickets", "every street a little longer", "someone left the kettle boiling", "rain against a yellow door",
+		                     "winter came without a warning", "all the clocks were running slow", "bicycles below the bridges", "silver on a frozen lake" };
+	const char *again[] = { "carry me home over the water", "carry me home before the light", "hold on hold on to me", "carry me home tonight" };
+	auto line = [&words](double at, const char *said) { words += QStringLiteral("[%1:%2]%3\n").arg(int(at) / 60, 2, 10, QLatin1Char('0')).arg(std::fmod(at, 60), 5, 'f', 2, QLatin1Char('0')).arg(QLatin1String(said)).toUtf8(); };
+	for (int part = 0; part < 6; ++part)
+		for (int k = 0; k < (part % 2 ? 6 : 4); ++k) line(starts[size_t(part)] * 2.0 + 0.5 + 4 * k, part % 2 ? again[k % 4] : verses[(part / 2) * 4 + k]);
+	QFile sung(dir.filePath(QStringLiteral("song.lrc")));
+	QVERIFY(sung.open(QIODevice::WriteOnly) && sung.write(words) > 0);
+	sung.close();
+	found = snurra_structure_of(path, -1, grid);
+	QCOMPARE(int(found.made), int(SNURRA_TRACK_SONG));
+	QStringList named;
+	for (const snurra_section &one : found.parts) named << one.name();
+	qInfo("%s", qPrintable(named.join(QStringLiteral(", "))));
+	QVERIFY2(named.contains(QStringLiteral("verse 2")) && named.contains(QStringLiteral("chorus 2")), qPrintable(named.join(QStringLiteral(", "))));
+	for (size_t i = 0; i < found.parts.size(); ++i)
+		if (found.parts[i].kind == SNURRA_CHORUS) QVERIFY(std::abs(double(found.parts[i].at_us) / 1e6 - 16) <= 1 || std::abs(double(found.parts[i].at_us) / 1e6 - 56) <= 1 || std::abs(double(found.parts[i].at_us) / 1e6 - 96) <= 1);
+	QVERIFY(int(snurra_cues_of(found).size()) <= SNURRA_SECTIONS_MOST);
+
+	const QString same = dir.filePath(QStringLiteral("same.wav"));
+	made(false, same);
+	found = snurra_structure_of(same, -1, grid);
+	QCOMPARE(found.pattern(), QStringLiteral("A"));
 }
 
 /* The parts of the files named, a line each in $SNURRA_SECTIONS_FILES, to
@@ -1014,17 +1094,18 @@ void beats_test::the_parts_of_files_named() {
 	for (const QByteArray &line : names.readAll().split('\n')) {
 		const QString path = QString::fromUtf8(line).trimmed();
 		if (path.isEmpty()) continue;
-		std::unique_ptr<snurra_source> source = snurra_open_source(path, RATE, 0);
-		if (!source || source->stand_in()) continue;
 		snurra_beat_grid grid;
-		if (!snurra_cached_beats(path, -1, RATE, grid)) grid = snurra_find_beats(*source, RATE);
+		if (!snurra_cached_beats(path, -1, RATE, grid)) {
+			std::unique_ptr<snurra_source> source = snurra_open_source(path, RATE, 0);
+			if (!source || source->stand_in()) continue;
+			grid = snurra_find_beats(*source, RATE);
+		}
 		QElapsedTimer took;
 		took.start();
+		const snurra_structure made = snurra_structure_of(path, -1, grid);
 		QStringList said;
-		for (const snurra_section &one : snurra_find_sections(*source, RATE, grid))
-			said << QStringLiteral("%1:%2 %3").arg(one.at_us / 60000000).arg(one.at_us / 1000000 % 60, 2, 10, QLatin1Char('0')).arg(one.name());
-		std::printf("%s (%.1f BPM, %d s, read in %lld ms)\n    %s\n", qPrintable(QFileInfo(path).fileName()), grid.bpm(), int(source->length() / RATE), (long long)took.elapsed(),
-		            qPrintable(said.join(QStringLiteral(" | "))));
+		for (const snurra_section &one : made.parts) said << QStringLiteral("%1 %2").arg(double(one.at_us) / 1e6, 0, 'f', 2).arg(one.name());
+		std::printf("%s\t%d\t%s\t%lld\t%s\n", qPrintable(path), int(made.made), qPrintable(made.pattern()), (long long)took.elapsed(), qPrintable(said.join(QStringLiteral(" | "))));
 		std::fflush(stdout);
 	}
 }

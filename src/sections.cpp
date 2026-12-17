@@ -1,21 +1,31 @@
 #include "snurra/sections.h"
 
 #include <QCoreApplication>
+#include <QDateTime>
+#include <QFileInfo>
+#include <QHash>
+#include <QMutex>
+#include <QThreadPool>
 #include <QLoggingCategory>
 #include <QSettings>
 #include <QStringList>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <mutex>
 
+#include "snurra/beat_map.h"
 #include "snurra/clock.h"
+#include "snurra/ear.h"
+#include "snurra/lyrics.h"
 #include "snurra/source.h"
 
 Q_LOGGING_CATEGORY(sections_log, "snurra.sections", QtInfoMsg)
 
 namespace {
 /* Raised when a track's parts would be found elsewhere than before. */
-constexpr int SECTIONS_VERSION = 1;
+constexpr int SECTIONS_VERSION = 2;   /* 2: the way the track is made found first */
 constexpr int BAR = 4;
 constexpr int RUN = 4;            /* bars a part lasts at the least */
 constexpr double QUIET = -90;     /* dB, of silence */
@@ -48,6 +58,11 @@ QString snurra_section::name() const {
 	case SNURRA_BREAKDOWN: said = QCoreApplication::translate("snurra_section", "breakdown"); break;
 	case SNURRA_HOOK: said = QCoreApplication::translate("snurra_section", "hook"); break;
 	case SNURRA_OUTRO: said = QCoreApplication::translate("snurra_section", "outro"); break;
+	case SNURRA_INTRO: said = QCoreApplication::translate("snurra_section", "intro"); break;
+	case SNURRA_VERSE: said = QCoreApplication::translate("snurra_section", "verse"); break;
+	case SNURRA_CHORUS: said = QCoreApplication::translate("snurra_section", "chorus"); break;
+	case SNURRA_BRIDGE: said = QCoreApplication::translate("snurra_section", "bridge"); break;
+	case SNURRA_PART: said = QCoreApplication::translate("snurra_section", "part %1").arg(QChar(char16_t(u'A' + like % 26))); break;
 	}
 	return number > 1 ? QStringLiteral("%1 %2").arg(said).arg(number) : said;
 }
@@ -171,15 +186,8 @@ std::vector<snurra_section> snurra_find_sections(snurra_source &source, int rate
 			found.push_back({ SNURRA_HOOK, hook });
 	}
 	std::stable_sort(found.begin(), found.end(), [](const found_t &a, const found_t &b) { return a.beat < b.beat; });
-	/* More than there is room for: the later breakdowns and drops go, the
-	 * last of them first; the first of each, the hook and the outro stay. */
-	while (int(found.size()) > SNURRA_SECTIONS_MOST) {
-		auto extra = std::find_if(found.rbegin(), found.rend(), [](const found_t &one) { return one.kind == SNURRA_DROP || one.kind == SNURRA_BREAKDOWN; });
-		if (extra == found.rend()) break;
-		found.erase(std::next(extra).base());
-	}
 	std::vector<snurra_section> sections;
-	int count[5] = {};
+	int count[SNURRA_SECTION_KINDS] = {};
 	for (const found_t &one : found) {
 		snurra_section made;
 		made.kind = one.kind;
@@ -199,42 +207,101 @@ QString grid_said(const snurra_beat_grid &grid) {
 }
 }
 
-bool snurra_cached_sections(const QString &path, int audio_track, const snurra_beat_grid &grid, std::vector<snurra_section> &sections) {
+/* The words a track has now: found anew where they came since. */
+static QString words_said(const QString &path) {
+	const QString file = snurra_lyrics_file(path);
+	return file.isEmpty() ? QStringLiteral("-") : QString::number(QFileInfo(file).lastModified().toSecsSinceEpoch());
+}
+
+bool snurra_cached_structure(const QString &path, int audio_track, const snurra_beat_grid &grid, snurra_structure &structure) {
 	const QStringList kept = QSettings(snurra_kept_file(), QSettings::IniFormat).value(QStringLiteral("sections/") + snurra_kept_key(path, audio_track)).toStringList();
-	if (kept.size() < 3 || kept.at(0) != QStringLiteral("v%1").arg(SECTIONS_VERSION) || kept.at(1) != snurra_kept_stamp(path) || kept.at(2) != grid_said(grid)) return false;
-	sections.clear();
-	for (int i = 3; i < kept.size() && int(sections.size()) < SNURRA_SECTIONS_MOST; ++i) {
+	if (kept.size() < 5 || kept.at(0) != QStringLiteral("v%1").arg(SECTIONS_VERSION) || kept.at(1) != snurra_kept_stamp(path) || kept.at(2) != grid_said(grid) || kept.at(3) != words_said(path)) return false;
+	structure = {};
+	structure.made = snurra_track_kind(std::clamp(kept.at(4).toInt(), int(SNURRA_TRACK_UNKNOWN), int(SNURRA_TRACK_PARTS)));
+	for (int i = 5; i < kept.size() && structure.parts.size() < 500; ++i) {
 		const QStringList parts = kept.at(i).split(QLatin1Char(' '));
-		if (parts.size() != 3) continue;
+		if (parts.size() != 5) continue;
 		snurra_section one;
-		one.kind = snurra_section_kind(std::clamp(parts.at(0).toInt(), int(SNURRA_FIRST_BEAT), int(SNURRA_OUTRO)));
+		one.kind = snurra_section_kind(std::clamp(parts.at(0).toInt(), 0, SNURRA_SECTION_KINDS - 1));
 		one.number = std::max(1, parts.at(1).toInt());
 		one.at_us = std::max<qint64>(0, parts.at(2).toLongLong());
-		sections.push_back(one);
+		one.like = std::clamp(parts.at(3).toInt(), 0, 500);
+		one.energy = std::clamp(parts.at(4).toFloat(), 0.0f, 1.0f);
+		structure.parts.push_back(one);
 	}
 	return true;
 }
 
-void snurra_cache_sections(const QString &path, int audio_track, const snurra_beat_grid &grid, const std::vector<snurra_section> &sections) {
-	QStringList kept{ QStringLiteral("v%1").arg(SECTIONS_VERSION), snurra_kept_stamp(path), grid_said(grid) };
-	for (const snurra_section &one : sections) kept << QStringLiteral("%1 %2 %3").arg(int(one.kind)).arg(one.number).arg(one.at_us);
+void snurra_cache_structure(const QString &path, int audio_track, const snurra_beat_grid &grid, const snurra_structure &structure) {
+	QStringList kept{ QStringLiteral("v%1").arg(SECTIONS_VERSION), snurra_kept_stamp(path), grid_said(grid), words_said(path), QString::number(int(structure.made)) };
+	for (const snurra_section &one : structure.parts)
+		kept << QStringLiteral("%1 %2 %3 %4 %5").arg(int(one.kind)).arg(one.number).arg(one.at_us).arg(one.like).arg(double(one.energy), 0, 'f', 2);
 	QSettings(snurra_kept_file(), QSettings::IniFormat).setValue(QStringLiteral("sections/") + snurra_kept_key(path, audio_track), kept);
 }
 
-snurra_sections::snurra_sections(const QString &source, int audio_track, int rate, const snurra_beat_grid &grid,
-                                 std::function<void(const std::vector<snurra_section> &)> done) {
-	m_thread = std::thread([this, source, audio_track, rate, grid, done = std::move(done)] {
+snurra_structure snurra_structure_of(const QString &path, int audio_track, const snurra_beat_grid &grid, const std::function<bool()> &stop) {
+	snurra_structure structure;
+	if (snurra_cached_structure(path, audio_track, grid, structure)) return structure;
+	/* One at a time: a deck's cues and its followers ask for the same at
+	 * once, and the second finds what the first kept. */
+	static std::timed_mutex one_at_a_time;
+	std::unique_lock<std::timed_mutex> hold(one_at_a_time, std::defer_lock);
+	while (!hold.try_lock_for(std::chrono::milliseconds(50)))
+		if (stop && stop()) return structure;
+	if (snurra_cached_structure(path, audio_track, grid, structure)) return structure;
+	const std::unique_ptr<snurra_source> source = snurra_open_source(path, SNURRA_EAR_RATE, 0, stop);
+	if (!source || source->stand_in()) {
+		qCDebug(sections_log, "no parts looked for: %s does not open", qUtf8Printable(path));
+		return structure;
+	}
+	if (audio_track >= 0) source->choose_audio_track(audio_track);
+	snurra_beat_map beats;
+	if (const std::shared_ptr<const snurra_beat_map> map = snurra_beat_map_of(path, audio_track, grid, true)) beats = *map;
+	else beats = snurra_find_beat_map(*source, grid, stop);
+	if (stop && stop()) return structure;
+	const snurra_lyrics words = snurra_lyrics_of(path);
+	structure = snurra_find_structure(*source, beats, words.empty() ? nullptr : &words, grid.hook_at >= 0 && grid.rate > 0 ? grid.hook_at / grid.rate : -1, stop);
+	if (!(stop && stop())) snurra_cache_structure(path, audio_track, grid, structure);
+	return structure;
+}
+
+namespace {
+struct known_t {
+	QMutex lock;
+	QHash<QString, std::shared_ptr<const snurra_structure>> ready;   /* null: being found */
+};
+known_t &known() {
+	static known_t *all = new known_t;   /* a pool's thread may outlast the statics */
+	return *all;
+}
+}
+
+std::shared_ptr<const snurra_structure> snurra_structure_known(const QString &path, int audio_track, const snurra_beat_grid &grid, bool wait) {
+	if (path.isEmpty() || !QFileInfo(path).isFile()) return nullptr;
+	const QString key = snurra_kept_key(path, audio_track) + QLatin1Char(' ') + grid_said(grid);
+	{
+		QMutexLocker hold(&known().lock);
+		const auto found = known().ready.constFind(key);
+		if (found != known().ready.constEnd() && (*found || !wait)) return *found;
+		if (known().ready.size() > 64) known().ready.clear();
+		known().ready.insert(key, nullptr);
+	}
+	auto make = [path, audio_track, grid, key] {
+		std::shared_ptr<const snurra_structure> structure = std::make_shared<snurra_structure>(snurra_structure_of(path, audio_track, grid));
+		QMutexLocker hold(&known().lock);
+		known().ready.insert(key, structure);
+		return structure;
+	};
+	if (wait) return make();
+	QThreadPool::globalInstance()->start([make] { make(); });
+	return nullptr;
+}
+
+snurra_sections::snurra_sections(const QString &source, int audio_track, const snurra_beat_grid &grid, std::function<void(const snurra_structure &)> done) {
+	m_thread = std::thread([this, source, audio_track, grid, done = std::move(done)] {
 		const auto stopped = [this] { return m_stop.load(std::memory_order_relaxed); };
-		std::unique_ptr<snurra_source> from = snurra_open_source(source, rate, 0, stopped);
-		if (!from || from->stand_in()) {
-			qCDebug(sections_log, "no parts looked for: %s does not open", qUtf8Printable(source));
-			return;
-		}
-		if (audio_track >= 0) from->choose_audio_track(audio_track);
-		const std::vector<snurra_section> sections = snurra_find_sections(*from, rate, grid, stopped);
-		if (stopped()) return;
-		snurra_cache_sections(source, audio_track, grid, sections);
-		done(sections);
+		const snurra_structure structure = snurra_structure_of(source, audio_track, grid, stopped);
+		if (!stopped()) done(structure);
 	});
 }
 

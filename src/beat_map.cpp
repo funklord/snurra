@@ -15,8 +15,8 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <complex>
 
+#include "snurra/ear.h"
 #include "snurra/source.h"
 
 Q_LOGGING_CATEGORY(beat_map_log, "snurra.beat_map", QtInfoMsg)
@@ -26,122 +26,13 @@ namespace {
 constexpr int MAP_VERSION = 1;
 constexpr int RATE = SNURRA_BEAT_MAP_RATE;
 
-/* Onsets: a hundred looks a second. */
-constexpr int HOP = 220, WINDOW = 1024;
+using heard_t = snurra_heard;
+constexpr int HOP = SNURRA_EAR_HOP, BANDS = SNURRA_EAR_RISES, NOTE_HOP = SNURRA_EAR_NOTE_HOP;
 constexpr double LOOKS = double(RATE) / HOP;
-constexpr int BANDS = 7;
-constexpr double BAND_FROM[BANDS + 1] = { 20, 110, 250, 600, 1500, 3500, 7000, 11025 };
-/* Harmony: the notes told apart down to 65 Hz. */
-constexpr int NOTE_HOP = 1024, NOTE_WINDOW = 4096;
 /* How strongly a beat is held to come a beat after the last: the square of
  * the tempo's change, in log. Tried at 30, 100 and 300 on forty songs whose
  * bars are marked: 71, 73 and 74 in a hundred. */
 constexpr double HOLD = 300;
-
-void fft(std::vector<std::complex<float>> &a) {
-	const size_t n = a.size();
-	for (size_t i = 1, j = 0; i < n; ++i) {
-		size_t bit = n >> 1;
-		for (; j & bit; bit >>= 1) j ^= bit;
-		j ^= bit;
-		if (i < j) std::swap(a[i], a[j]);
-	}
-	for (size_t length = 2; length <= n; length <<= 1) {
-		std::vector<std::complex<float>> turns(length / 2);
-		for (size_t k = 0; k < turns.size(); ++k) turns[k] = std::polar(1.0f, float(-2 * M_PI * double(k) / double(length)));
-		for (size_t i = 0; i < n; i += length)
-			for (size_t k = 0; k < length / 2; ++k) {
-				const std::complex<float> b = a[i + k + length / 2], turn = turns[k];
-				const std::complex<float> odd(b.real() * turn.real() - b.imag() * turn.imag(), b.real() * turn.imag() + b.imag() * turn.real());
-				const std::complex<float> even = a[i + k];
-				a[i + k] = even + odd;
-				a[i + k + length / 2] = even - odd;
-			}
-	}
-}
-
-struct heard_t {
-	std::array<std::vector<float>, BANDS> energy;   /* a look */
-	std::vector<std::array<float, 12>> notes;       /* a note look */
-	std::vector<std::array<float, 2>> low;          /* and its energy at 60 to 120 Hz, and all of it */
-};
-
-/* The sound once through; false where it was stopped. */
-bool hear(snurra_source &source, heard_t &heard, const std::function<bool()> &stop) {
-	std::vector<float> window(WINDOW), note_window(NOTE_WINDOW);
-	for (int i = 0; i < WINDOW; ++i) window[size_t(i)] = float(0.5 - 0.5 * std::cos(2 * M_PI * i / (WINDOW - 1)));
-	for (int i = 0; i < NOTE_WINDOW; ++i) note_window[size_t(i)] = float(0.5 - 0.5 * std::cos(2 * M_PI * i / (NOTE_WINDOW - 1)));
-	std::array<int, BANDS + 1> from{};
-	for (int b = 0; b <= BANDS; ++b) from[size_t(b)] = std::clamp(int(std::ceil(BAND_FROM[b] * WINDOW / RATE)), 1, WINDOW / 2 + 1);
-	/* A bin's share in each note: near the note's own pitch, all; a
-	 * quarter tone off, little. */
-	struct share_t {
-		int bin, note;
-		float share;
-	};
-	std::vector<share_t> shares;
-	for (int k = 1; k < NOTE_WINDOW / 2; ++k) {
-		const double hz = double(k) * RATE / NOTE_WINDOW;
-		if (hz <= 65 || hz >= 2100) continue;
-		const double midi = 69 + 12 * std::log2(hz / 440);
-		const int nearest = int(std::lround(midi));
-		for (int note = nearest - 1; note <= nearest + 1; ++note) {
-			const double off = (midi - note) / 0.3;
-			shares.push_back({ k, ((note % 12) + 12) % 12, float(std::exp(-0.5 * off * off)) });
-		}
-	}
-	const int low_from = int(std::ceil(60.0 * NOTE_WINDOW / RATE)), low_to = int(std::ceil(120.0 * NOTE_WINDOW / RATE));
-	/* Centred looks: half a window of silence before the start. */
-	std::vector<float> mono(NOTE_WINDOW / 2, 0.0f);
-	int64_t base = -NOTE_WINDOW / 2;   /* the frame mono[0] is */
-	int64_t next = -WINDOW / 2, next_note = -NOTE_WINDOW / 2;
-	std::vector<float> block(2 * 8192);
-	std::vector<std::complex<float>> spectrum(WINDOW), note_spectrum(NOTE_WINDOW);
-	source.seek(0);
-	bool more = true;
-	while (more) {
-		if (stop && stop()) return false;
-		const int n = source.read(block.data(), 8192);
-		if (n > 0) {
-			for (int i = 0; i < n; ++i) mono.push_back(0.5f * (block[size_t(2 * i)] + block[size_t(2 * i + 1)]));
-		} else {
-			more = false;
-			mono.insert(mono.end(), NOTE_WINDOW, 0.0f);
-		}
-		const int64_t have = base + int64_t(mono.size());
-		for (; next + WINDOW <= have; next += HOP) {
-			const float *at = mono.data() + (next - base);
-			for (int i = 0; i < WINDOW; ++i) spectrum[size_t(i)] = { at[i] * window[size_t(i)], 0 };
-			fft(spectrum);
-			for (int b = 0; b < BANDS; ++b) {
-				float sum = 0;
-				for (int k = from[size_t(b)]; k < from[size_t(b) + 1]; ++k) sum += std::norm(spectrum[size_t(k)]);
-				heard.energy[size_t(b)].push_back(sum);
-			}
-		}
-		for (; next_note + NOTE_WINDOW <= have; next_note += NOTE_HOP) {
-			const float *at = mono.data() + (next_note - base);
-			for (int i = 0; i < NOTE_WINDOW; ++i) note_spectrum[size_t(i)] = { at[i] * note_window[size_t(i)], 0 };
-			fft(note_spectrum);
-			std::array<float, 12> notes{};
-			for (const share_t &one : shares) notes[size_t(one.note)] += one.share * std::sqrt(std::abs(note_spectrum[size_t(one.bin)]));
-			float low = 0, all = 0;
-			for (int k = 1; k < NOTE_WINDOW / 2; ++k) {
-				const float power = std::norm(note_spectrum[size_t(k)]);
-				all += power;
-				if (k >= low_from && k < low_to) low += power;
-			}
-			heard.notes.push_back(notes);
-			heard.low.push_back({ low, all });
-		}
-		const int64_t done = std::min(next, next_note) - base;
-		if (done > 1 << 16) {
-			mono.erase(mono.begin(), mono.begin() + std::ptrdiff_t(done));
-			base += done;
-		}
-	}
-	return true;
-}
 
 /* A band's rises over two looks, against the second around, a unit its own
  * spread. */
@@ -304,7 +195,7 @@ void bars_of(const heard_t &heard, const std::array<std::vector<float>, BANDS> &
 			for (int note = 0; note < 12; ++note) notes[size_t(i)][size_t(note)] += share * heard.notes[size_t(k)][size_t(note)];
 		});
 		double power = 0, length = 1e-6;
-		mean(int(beats[size_t(i)] * looks + 0.5), int(beats[size_t(i) + 1] * looks + 0.5), [&](int k, double share) { power += share * heard.low[size_t(k)][0]; });
+		mean(int(beats[size_t(i)] * looks + 0.5), int(beats[size_t(i) + 1] * looks + 0.5), [&](int k, double share) { power += share * heard.bands[size_t(k)][1]; });
 		low[size_t(i)] = std::log10(power + 1e-6);
 		for (double v : notes[size_t(i)]) length += v * v;
 		for (double &v : notes[size_t(i)]) v /= std::sqrt(length);
@@ -373,7 +264,7 @@ double snurra_beat_map::time_of(double beat) const {
 snurra_beat_map snurra_find_beat_map(snurra_source &source, const snurra_beat_grid &grid, const std::function<bool()> &stop) {
 	snurra_beat_map map;
 	heard_t heard;
-	if (!hear(source, heard, stop)) return map;
+	if (!snurra_hear(source, heard, stop)) return map;
 	std::array<std::vector<float>, BANDS> rises;
 	for (size_t b = 0; b < BANDS; ++b) rises[b] = rises_of(heard.energy[b]);
 	std::vector<float> all(rises[0].size(), 0.0f);

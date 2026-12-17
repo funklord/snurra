@@ -75,7 +75,9 @@ android {
 SOURCES += \
     $$SNURRA_ROOT/src/beats.cpp \
     $$SNURRA_ROOT/src/beat_map.cpp \
+    $$SNURRA_ROOT/src/ear.cpp \
     $$SNURRA_ROOT/src/sections.cpp \
+    $$SNURRA_ROOT/src/structure.cpp \
     $$SNURRA_ROOT/src/bytes_input.cpp \
     $$SNURRA_ROOT/src/deck.cpp \
     $$SNURRA_ROOT/src/embed.cpp \
