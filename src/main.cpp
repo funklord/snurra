@@ -63,7 +63,8 @@
 #include "estate.h"   /* the player's, app/: the estate's music through fuzznet's node */
 #include "now_playing.h"
 #ifdef Q_OS_ANDROID
-#include "back_key.h"
+#include "step_back.h"
+#include "qtkit/qtkit_back_key.h"
 #include "storage_access.h"
 #include "opened.h"
 #endif
@@ -543,9 +544,8 @@ int main(int argc, char *argv[]) {
 			player->load(deck, media);
 		}
 #ifdef Q_OS_ANDROID
-		app.installEventFilter(new back_key(player, &app));
+		new qtkit_back_key(app, [player = QPointer<snurra_dj>(player)] { return snurra_step_back(player); });
 		snurra_keep_in_window(app);
-		back_key::take_from_android();
 		player->set_layout_by_screen(true);
 		player->showMaximized();
 		/* A tune given by another app, a file manager say: on a deck that

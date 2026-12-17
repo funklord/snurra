@@ -26,8 +26,8 @@ SOURCES += $$files($$FUZZNET_DIR/local/*.c) \
            $$FUZZNET_DIR/wire/generated/situ.c \
            $$FUZZNET_DIR/wire/generated/files_local.c \
            $$FUZZNET_DIR/wire/generated/status.c
-SOURCES += $$PWD/estate.cpp $$PWD/now_playing.cpp $$PWD/back_key.cpp
-HEADERS += $$PWD/estate.h $$PWD/now_playing.h $$PWD/back_key.h
+SOURCES += $$PWD/estate.cpp $$PWD/now_playing.cpp $$PWD/step_back.cpp
+HEADERS += $$PWD/estate.h $$PWD/now_playing.h $$PWD/step_back.h
 android {
 	SOURCES += $$PWD/opened.cpp $$PWD/storage_access.cpp
 	HEADERS += $$PWD/opened.h $$PWD/storage_access.h

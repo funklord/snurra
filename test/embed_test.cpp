@@ -65,7 +65,8 @@
 
 #include <memory>
 
-#include "back_key.h"
+#include "step_back.h"
+#include "qtkit/qtkit_back_key.h"
 #include "snurra/in_window.h"
 #ifdef CONFIG_SNURRA_FOLLOWERS
 #include "snurra/follower_view.h"
@@ -229,6 +230,7 @@ private slots:
 	void a_toggle_on_is_drawn_so();
 	void a_tune_cued_is_put_in_tempo_once_its_beats_are_found();
 	void back_closes_what_is_open_and_then_is_not_taken();
+	void a_tap_heard_late_is_no_hold();
 	void the_decks_take_a_layout_from_a_designer_file();
 	void a_filter_is_turned_on_the_strip_or_a_controller();
 	void hot_cues_are_set_gone_to_and_kept();
@@ -1467,8 +1469,7 @@ void embed_test::the_library_shows_its_folders_entered_or_as_a_tree() {
 	/* And a phone's Back, sent as it comes there: out of the folder, and
 	 * at the top not taken, so Android puts the player behind. */
 	{
-		back_key back(&library, nullptr);
-		qApp->installEventFilter(&back);
+		qtkit_back_key back(*qApp, [&library] { return snurra_step_back(&library); });
 		library.activateWindow();
 		QTRY_VERIFY_WITH_TIMEOUT(QApplication::activeWindow() == &library, 2000);
 		auto press = [&library] {
@@ -1483,7 +1484,6 @@ void embed_test::the_library_shows_its_folders_entered_or_as_a_tree() {
 		QVERIFY(press());
 		QCOMPARE(library.open_folder(), QString());
 		QVERIFY(!press());
-		qApp->removeEventFilter(&back);
 	}
 	/* Enter on a folder goes in, on a tune asks to play it. */
 	QSignalSpy asked(&library, &snurra_library::play_requested);
@@ -5635,7 +5635,7 @@ void embed_test::a_touch_pad_plays_its_effect_where_it_is_touched() {
 }
 
 /*
- * Android's Back (app/back_key.h), sent as it comes there, twice over: a
+ * Android's Back (qtkit_back_key.h), sent as it comes there, twice over: a
  * menu closed by one and the dialog under it left for the next; with
  * nothing open it is not taken, so Qt puts the player behind.
  */
@@ -5643,8 +5643,7 @@ void embed_test::back_closes_what_is_open_and_then_is_not_taken() {
 	QWidget player;
 	player.resize(400, 600);
 	player.show();
-	back_key back(&player, nullptr);
-	qApp->installEventFilter(&back);
+	qtkit_back_key back(*qApp, [&player] { return snurra_step_back(&player); });
 	auto press = [&player] {
 		bool taken = false;
 		for (const QEvent::Type type : { QEvent::KeyPress, QEvent::KeyPress, QEvent::KeyRelease, QEvent::KeyRelease }) {
@@ -5666,6 +5665,36 @@ void embed_test::back_closes_what_is_open_and_then_is_not_taken() {
 	QVERIFY(!dialog.isVisible());
 	QVERIFY(!press());
 	QVERIFY(player.isVisible());
+}
+
+/*
+ * A hold opens a place's menu (controls.h), and a tap whose release comes
+ * late, as everything does while the phone is busy, does not: there a tap
+ * was taken for a hold (qtkit, 2026-12-17).
+ */
+void embed_test::a_tap_heard_late_is_no_hold() {
+	QLabel place(QStringLiteral("held"));
+	place.resize(200, 60);
+	snurra_menu_on_hold(&place);
+	place.show();
+	QSignalSpy asked(&place, &QWidget::customContextMenuRequested);
+	const QPoint at(20, 20);
+	auto event = [&](QEvent::Type type) {
+		return new QMouseEvent(type, QPointF(at), QPointF(place.mapToGlobal(at)), Qt::LeftButton, type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton, Qt::NoModifier);
+	};
+	/* Nothing is heard for 0.8 s, and the release a tenth after that. */
+	QCoreApplication::postEvent(&place, event(QEvent::MouseButtonPress));
+	QTimer::singleShot(100, &place, [&] {
+		QThread::msleep(800);
+		QTimer::singleShot(100, &place, [&] { QCoreApplication::postEvent(&place, event(QEvent::MouseButtonRelease)); });
+	});
+	QTest::qWait(1600);
+	QCOMPARE(asked.size(), 0);
+	QCoreApplication::postEvent(&place, event(QEvent::MouseButtonPress));
+	QTRY_COMPARE_WITH_TIMEOUT(asked.size(), 1, 3000);
+	QCoreApplication::postEvent(&place, event(QEvent::MouseButtonRelease));
+	QTest::qWait(800);
+	QCOMPARE(asked.size(), 1);
 }
 
 /*
@@ -6295,7 +6324,7 @@ void embed_test::a_dialog_over_a_phones_view_is_closed_by_its_button_and_by_back
 	QToolButton *toggle = dj.findChild<QToolButton *>(QStringLiteral("snurra-pad-toggle"));
 	QDialog *pad = dj.findChild<QDialog *>(QStringLiteral("snurra-pad-window"));
 	QVERIFY(toggle && pad);
-	back_key back(&dj, nullptr);
+	qtkit_back_key back(*qApp, [&dj] { return snurra_step_back(&dj); });
 	for (int round = 0; round < 3; ++round) {
 		toggle->setChecked(true);
 		QVERIFY(pad->isVisible() && !pad->isWindow() && pad->window() == &dj);
@@ -6304,9 +6333,9 @@ void embed_test::a_dialog_over_a_phones_view_is_closed_by_its_button_and_by_back
 		QVERIFY(dj.rect().contains(QRect(pad->mapTo(&dj, QPoint()), pad->size())));
 		if (round == 1) {
 			QKeyEvent key(QEvent::KeyPress, Qt::Key_Back, Qt::NoModifier);
-			QVERIFY(back.eventFilter(&dj, &key));
+			QVERIFY(QCoreApplication::sendEvent(dj.windowHandle(), &key) && key.isAccepted());
 			QKeyEvent up(QEvent::KeyRelease, Qt::Key_Back, Qt::NoModifier);
-			back.eventFilter(&dj, &up);
+			QCoreApplication::sendEvent(dj.windowHandle(), &up);
 		} else {
 			QToolButton *shut = snurra_open_over()->findChild<QToolButton *>(QStringLiteral("snurra-cover-close"));
 			QVERIFY(shut && shut->accessibleName().contains(pad->windowTitle()));

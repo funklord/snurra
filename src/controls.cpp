@@ -366,8 +366,14 @@ class hold_filter : public QObject {
 public:
 	explicit hold_filter(QWidget *widget, QWidget *asking) : QObject(widget), m_widget(asking) {
 		m_timer.setSingleShot(true);
-		m_timer.setInterval(600);
 		QObject::connect(&m_timer, &QTimer::timeout, this, [this] {
+			/* Come late itself: the phone was busy, and a tap's release
+			 * may be on its way still. A while longer, then. */
+			constexpr int LATE_MS = 100, LONGER_MS = 300;
+			if (m_since.restart() > m_timer.interval() + LATE_MS) {
+				m_timer.start(LONGER_MS);
+				return;
+			}
 			if (m_widget) emit m_widget->customContextMenuRequested(m_at);
 		});
 	}
@@ -379,7 +385,8 @@ protected:
 			const QMouseEvent *press = static_cast<QMouseEvent *>(event);
 			if (press->button() != Qt::LeftButton) break;
 			m_at = press->position().toPoint();
-			m_timer.start();
+			m_since.start();
+			m_timer.start(600);
 			break;
 		}
 		case QEvent::MouseMove:
@@ -399,6 +406,7 @@ private:
 	QPointer<QWidget> m_widget;
 	QTimer m_timer;
 	QPoint m_at;
+	QElapsedTimer m_since;
 };
 }   // namespace
 

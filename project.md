@@ -2973,7 +2973,7 @@ double-click or Enter and left by Backspace or the arrow above the list
 (the folder come out of chosen) -- and since 2026-12-13 ("the folder
 view has no back entry/button?") by an "Up" button that reads as one,
 the parent-folder icon beside its word, framed and a finger's size on
-touch, and by Back: a phone's (`back_key`, after popups and dialogs,
+touch, and by Back: a phone's (`snurra_step_back`, after popups and dialogs,
 before the app goes behind) and a mouse's back button; and out of a
 crate to the folder it was opened from, as the Crates menu's "Back to",
 where a greyed Up had read as a dead end; Android's storage,
@@ -5103,19 +5103,14 @@ the library says what it plays itself.
   where nothing plays; beside a deck playing it waits on the free one, as
   a second snurra does on a desktop.
 - **Back closes a menu, a dialog or a full-screen picture first**
-  (`app/back_key.h`, after bbq-predictor's), and then puts snurra behind,
-  playing on. **Back is taken from Android before Qt sees it** (2026-12-11,
-  bbq-predictor's cure, the android-build skill): Qt delivered it
-  synchronously on Android's main thread while its own thread waited on
-  that one for a drop-down's surface, and the app stood still for good.
-  `android/.../snurra_back.java` wraps the window's callback and queues
-  `Key_Back` to Qt without waiting; the manifest turns
-  `enableOnBackInvokedCallback` off so a swipe comes as a key too; and
-  with nothing open the filter puts the task behind itself, which
-  Android's own Back did before. On the API 36 emulator, "more" opened
-  and Back 0 to 200 ms after: the build without it froze (an ANR waiting
-  on the Back key) at the first try in each of two runs; with it, none in
-  40, and Back with nothing open left snurra running behind.
+  (`qtkit_back_key.h` since 2026-12-17, snurra's own before), then goes out
+  of a folder entered (`app/step_back.h`), and then puts snurra behind,
+  playing on. **Back is taken from Android before Qt sees it**, by the Java
+  qtkit brings: Qt delivered it synchronously on Android's main thread
+  while its own waited on that one for a drop-down's surface, and the app
+  stood still for good, at the first try in each of two runs on the API 36
+  emulator and in none of 40 since (2026-12-11). qtkit's also has a Back
+  swiped beside a dialog, which Qt dropped before our filter heard of it.
 - **Auto DJ** (`snurra_dj::mix_list`, 2026-12-11): the decks stopped when
   a tune ended, so a phone could play one at a time. "Auto DJ" by the
   browser's search takes the tunes listed, from the chosen one down (200
