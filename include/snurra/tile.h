@@ -249,8 +249,9 @@ public:
 	}
 	void set_beats(const snurra_beat_grid &grid);
 	/* How far this tile's track is ahead of its lane's time: nudges. */
-	qint64 offset_us() const { return m_state.offset_us; }
-	void set_offset_us(qint64 offset) { m_state.offset_us = offset; }
+	/* In the file: a part's beginning counted in. */
+	qint64 offset_us() const { return m_state.from_us + m_state.offset_us; }
+	void set_offset_us(qint64 offset) { m_state.offset_us = offset - m_state.from_us; }
 	/* Where its lane begins on the group's timeline, kept by the lane's
 	 * first tile (tile_state.h) and said on its waveform. */
 	qint64 lane_start_us() const { return m_state.lane_start_us; }

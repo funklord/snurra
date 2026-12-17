@@ -138,6 +138,9 @@ public:
 	/* Where the one chosen is a mix's track, its stretch of current()'s
 	 * file: false for a whole tune. */
 	bool current_part(qint64 &from_us, qint64 &to_us) const;
+	/* All that is chosen, a mix's tracks each by itself; beside the whole
+	 * mix, they are in it. */
+	QList<struct snurra_part> chosen_parts() const;
 	/* Rows as high as a finger asks (a phone's layout). */
 	void set_touch(bool touch);
 	/* What a double click does here, as the status says it: the deck view's

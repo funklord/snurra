@@ -44,12 +44,16 @@ snurra_timeline timeline_of(const std::vector<const snurra_tile_state *> &order,
 		snurra_timeline_track track;
 		track.length = snurra_us_to_frames(state.end_us > 0 ? std::min(state.end_us, state.duration_us) : state.duration_us, rate);
 		track.tempo = std::clamp(double(state.tempo), 0.25, 4.0);
-		track.offset = snurra_us_to_frames(state.offset_us, rate);
+		/* A part of its file: shorter by what is before it, and read from there. */
+		const int64_t from = std::max<int64_t>(0, snurra_us_to_frames(state.from_us, rate));
+		if (from > 0 && track.length > 0) track.length = std::max<int64_t>(1, track.length - from);
+		track.offset = from + snurra_us_to_frames(state.offset_us, rate);
 		/* Its beat, where it has been analysed: a window's trains cross on
 		 * the bars (snurra_train_overlap), and these states are to cross
 		 * where they do there -- in a render, or as a deck's track. */
 		if (state.player.empty() && !snurra_cached_beats(state.sound_source(), state.audio_track, rate, track.grid))
 			track.grid = snurra_beat_grid{};
+		track.grid.first -= from;   /* as trains cross on it: from the part's beginning */
 		if (i == 0 || order[i - 1]->row != state.row) {
 			track.position = snurra_us_to_frames(state.lane_start_us, rate);
 		} else {
@@ -191,7 +195,7 @@ public:
 			made.name = state.sound_source();
 			made.player = state.player;
 			made.audio_track = state.audio_track;
-			made.fallback = track.length;
+			made.fallback = track.length + snurra_us_to_frames(state.from_us, rate);
 			made.level = float(std::clamp(state.level, 0, 100)) / 100.0f;
 			made.key_lock = state.key_lock;
 			made.pitch = std::pow(2.0, double(state.key_shift) / 12.0);
@@ -576,7 +580,7 @@ QList<snurra_tile_state> snurra_player_tracks(const snurra_tile_state &holder, i
 		const bool sounding = start <= time && time < end;
 		int64_t frame = one.offset;
 		if (sounding) frame = std::max<int64_t>(0, std::llround(double(time - start) * one.tempo) + one.offset);
-		else if (time >= end) frame = one.length;
+		else if (time >= end) frame = one.length + snurra_us_to_frames(track.from_us, rate);
 		track.position_us = snurra_frames_to_us(frame, rate);
 		track.sampled_at_us = holder.sampled_at_us;
 		track.playing = holder.playing && sounding;

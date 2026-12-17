@@ -1,14 +1,21 @@
 #include "snurra/lyric_strip.h"
 
+#include <QDialog>
 #include <QLoggingCategory>
+#include <QMouseEvent>
 #include <QPainter>
+#include <QPlainTextEdit>
+#include <QScroller>
 #include <QTimer>
+#include <QVBoxLayout>
 
 #include <algorithm>
 
 #include "snurra/clock.h"
 #include "snurra/controls.h"
 #include "snurra/deck.h"
+#include "snurra/in_window.h"
+#include "snurra/source.h"
 #include "snurra/tile.h"
 
 Q_LOGGING_CATEGORY(lyric_strip_log, "snurra.lyrics.strip", QtInfoMsg)
@@ -17,7 +24,7 @@ snurra_lyric_strip::snurra_lyric_strip(std::function<QList<snurra_tile *>()> til
         : QWidget(parent), m_tiles(std::move(tiles)), m_timer(new QTimer(this)) {
 	setObjectName(QStringLiteral("snurra-lyric-strip"));
 	setAccessibleName(tr("The words sung"));
-	setToolTip(tr("The lyrics of the deck heard most, as they are sung: from a file beside the track (song.lrc), or made by Whisper from its vocals"));
+	setToolTip(tr("The lyrics of the deck heard most, as they are sung: from a file beside the track (song.lrc), from its own tags, or made by Whisper from its vocals. With \"~\", words that came without times, about where they are sung. A click shows them all"));
 	QFont large = font();
 	snurra_scale_font(large, 1.25);
 	large.setBold(true);
@@ -48,7 +55,7 @@ void snurra_lyric_strip::set_making(const QString &track, const QString &said) {
  * tune cued up shows what its first words will be. */
 void snurra_lyric_strip::look() {
 	QString track;
-	int64_t at_us = 0;
+	int64_t at_us = 0, lasts_us = 0;
 	float loudest = -1;
 	for (snurra_tile *tile : m_tiles ? m_tiles() : QList<snurra_tile *>()) {
 		if (!tile) continue;
@@ -66,11 +73,17 @@ void snurra_lyric_strip::look() {
 		loudest = heard;
 		track = played.sound_source();
 		at_us = int64_t(frame * 1e6 / std::max(1, tile->deck()->rate()));
+		lasts_us = played.duration_us;
 	}
 	if (track != m_track) {
 		m_track = track;
 		m_lyrics = track.isEmpty() ? snurra_lyrics() : snurra_lyrics_of(track);
 		if (!track.isEmpty()) qCDebug(lyric_strip_log, "%zu lines of lyrics for %s", m_lyrics.lines.size(), qUtf8Printable(track));
+		m_untimed = m_lyrics.empty() && !track.isEmpty() ? snurra_words_of(track) : QStringList();
+		if (!m_untimed.isEmpty()) qCDebug(lyric_strip_log, "%d rows of words without times in %s: shown at a guess", int(m_untimed.size()), qUtf8Printable(track));
+		m_to_read = m_untimed;
+		for (const snurra_lyric_line &one : m_lyrics.lines) m_to_read << one.text;
+		setCursor(m_to_read.isEmpty() ? Qt::ArrowCursor : Qt::PointingHandCursor);
 	}
 	QString line, next;
 	QStringList words;
@@ -88,6 +101,11 @@ void snurra_lyric_strip::look() {
 		if (after >= 0) next = m_lyrics.lines[size_t(after)].text;
 	} else if (!track.isEmpty() && track == m_making_of) {
 		next = m_making;
+	} else if (!m_untimed.isEmpty() && lasts_us > 0) {
+		/* Their rows spread over the tune, less an intro and an end:
+		 * about where it is, said so by "~", and in the next line's grey. */
+		const double through = (double(at_us) / double(lasts_us) - 0.06) / 0.88;
+		next = QStringLiteral("~ ") + m_untimed.at(std::clamp(int(through * double(m_untimed.size())), 0, int(m_untimed.size()) - 1));
 	}
 	const bool open = !m_lyrics.empty() || !next.isEmpty();
 	const bool changed = line != m_line || next != m_next || lit != m_lit || words != m_words;
@@ -101,6 +119,25 @@ void snurra_lyric_strip::look() {
 		setVisible(m_placed && m_open);
 	}
 	if (changed) update();
+}
+
+/* All the words, to read beside what plays: it waits for nothing. */
+void snurra_lyric_strip::mouseReleaseEvent(QMouseEvent *event) {
+	if (event->button() != Qt::LeftButton || !rect().contains(event->position().toPoint()) || m_to_read.isEmpty()) return;
+	if (m_sheet) delete m_sheet;
+	m_sheet = new QDialog(this);
+	m_sheet->setObjectName(QStringLiteral("snurra-words"));
+	m_sheet->setAttribute(Qt::WA_DeleteOnClose);
+	m_sheet->setWindowTitle(tr("The words: %1").arg(snurra_title_of(m_track)));
+	QPlainTextEdit *words = new QPlainTextEdit(m_to_read.join(QLatin1Char('\n')), m_sheet);
+	words->setReadOnly(true);
+	words->setAccessibleName(tr("The words"));
+	QScroller::grabGesture(words->viewport(), QScroller::TouchGesture);
+	QVBoxLayout *inside = new QVBoxLayout(m_sheet);
+	inside->setContentsMargins(4, 4, 4, 4);
+	inside->addWidget(words);
+	m_sheet->resize(420, 520);
+	snurra_show_over(m_sheet, true);
 }
 
 void snurra_lyric_strip::paintEvent(QPaintEvent *) {

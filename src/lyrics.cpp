@@ -313,9 +313,25 @@ QString snurra_lyrics_file(const QString &track) {
 snurra_lyrics snurra_lyrics_of(const QString &track) {
 	if (const QString file = snurra_lyrics_file(track); !file.isEmpty()) return snurra_read_lyrics(file);
 	if (!QFileInfo(track).isFile()) return {};
-	/* Untimed, there is no telling when a line is sung: no lines. */
+	/* Untimed, there is no telling when a line is sung: no lines
+	 * (snurra_words_of). */
 	const QString carried = snurra_read_tags(track).lyrics;
 	return carried.isEmpty() ? snurra_lyrics() : snurra_read_lrc(carried.toUtf8());
+}
+
+QStringList snurra_words_of(const QString &track) {
+	if (!QFileInfo(track).isFile()) return {};
+	const QString carried = snurra_read_tags(track).lyrics;
+	if (carried.isEmpty() || !snurra_read_lrc(carried.toUtf8()).empty()) return {};
+	static const QRegularExpression ROW_END(QStringLiteral("\r\n|\n|\r"));
+	/* "[Chorus]", "[ar:...]": about the words, and not sung. */
+	static const QRegularExpression ABOUT(QStringLiteral("^\\[[^\\]]*\\]$"));
+	QStringList rows;
+	for (const QString &row : carried.split(ROW_END)) {
+		const QString words = row.simplified();
+		if (!words.isEmpty() && !ABOUT.match(words).hasMatch()) rows << words;
+	}
+	return rows;
 }
 
 double snurra_lyrics_repeat(const snurra_lyrics &lyrics) {

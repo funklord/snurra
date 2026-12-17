@@ -85,5 +85,8 @@ QString snurra_lyrics_file(const QString &track);
 /* They, read; where there is no such file, the timed ones the track's own
  * tags carry. Opens the track, so not for every row of a list. */
 snurra_lyrics snurra_lyrics_of(const QString &track);
+/* The words `track`'s own tags carry with no times, a row each, as most
+ * files that carry any do: not when they are sung, only what. */
+QStringList snurra_words_of(const QString &track);
 
 #endif

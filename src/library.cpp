@@ -1,4 +1,5 @@
 #include "snurra/library.h"
+#include "snurra/embed.h"
 #include "snurra/in_window.h"
 #include "snurra/names.h"
 #include "snurra/tile.h"
@@ -1833,6 +1834,21 @@ QStringList snurra_library::chosen() const {
 		paths << path;
 	}
 	return paths;
+}
+
+QList<snurra_part> snurra_library::chosen_parts() const {
+	QList<snurra_part> parts;
+	const QModelIndexList rows = m_view->selectionModel()->selectedRows(NAME);
+	QSet<QString> whole;
+	for (const QModelIndex &row : rows)
+		if (!library_folders_model::is_folder(row) && !library_folders_model::is_track(row)) whole.insert(row.data(PATH_ROLE).toString());
+	for (const QModelIndex &row : rows) {
+		if (library_folders_model::is_folder(row)) continue;
+		const QString path = row.data(PATH_ROLE).toString();
+		if (!library_folders_model::is_track(row)) parts << snurra_part{ path };
+		else if (!whole.contains(path)) parts << snurra_part{ path, row.data(FROM_ROLE).toLongLong(), row.data(TO_ROLE).toLongLong() };
+	}
+	return parts;
 }
 
 void snurra_library::choose_row(int at) {

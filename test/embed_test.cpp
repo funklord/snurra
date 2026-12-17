@@ -11,6 +11,7 @@
 #include <QDialog>
 #include <QMenu>
 #include <QAccessible>
+#include <QPlainTextEdit>
 #include <QListWidget>
 #include <QInputDialog>
 #include <QMessageBox>
@@ -245,6 +246,7 @@ private slots:
 	void the_rack_is_a_row_or_a_stack_and_folds();
 	void the_browsers_fields_are_the_persons();
 	void a_mix_opens_into_its_tracks_in_the_browser();
+	void auto_dj_takes_one_track_out_of_a_mix();
 	void a_deck_plays_on_into_the_next_tune_with_no_gap_data();
 	void a_deck_plays_on_into_the_next_tune_with_no_gap();
 	void a_recording_cut_in_two_is_whole_off_its_own_tempo();
@@ -9488,9 +9490,12 @@ void embed_test::the_dj_player_loads_two_decks_and_crosses_them() {
 			/* The jumps make do with a shorter face where they must: that
 			 * face whole, then. */
 			const bool jump = button->objectName() == QLatin1String("snurra-back") || button->objectName() == QLatin1String("snurra-forward");
-			const int wanted = jump ? button->fontMetrics().horizontalAdvance(button->text()) + button->iconSize().width() : button->sizeHint().width();
-			QVERIFY2(button->width() >= wanted,
-			         qPrintable(QStringLiteral("%1 %2 wide of %3").arg(button->objectName()).arg(button->width()).arg(wanted)));
+			auto wanted = [button, jump] { return jump ? button->fontMetrics().horizontalAdvance(button->text()) + button->iconSize().width() : button->sizeHint().width(); };
+			/* A word just changed has its room at the layout after it:
+			 * asked between the two, one run in seven said "loop 55 wide
+			 * of 64" (2026-12-16). */
+			QVERIFY2(QTest::qWaitFor([&] { return button->width() >= wanted(); }, 2000),
+			         qPrintable(QStringLiteral("%1 %2 wide of %3").arg(button->objectName()).arg(button->width()).arg(wanted())));
 		}
 	/* The browser's buttons too, and the search keeps room to type in. */
 	for (QPushButton *button : browser->findChildren<QPushButton *>())
@@ -12494,6 +12499,105 @@ void embed_test::a_mixs_track_plays_on_into_the_next_of_the_mix() {
 #endif
 }
 
+/*
+ * A mix's tracks in Auto DJ's list are those tracks (project.md
+ * #auto-dj-parts): each as long as it is in the mix, read from its place
+ * there, and crossed into the next. The file's sound is its own second, a
+ * level that says where it was read from.
+ */
+void embed_test::auto_dj_takes_one_track_out_of_a_mix() {
+#ifdef CONFIG_SNURRA_DJ
+	QTemporaryDir dir;
+	const QString path = dir.filePath(QStringLiteral("set.wav"));
+	{
+		QFile file(path);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav_of(48000 * 40, [](int i) { return 500 * (i / 48000); }));
+		QFile cue(dir.filePath(QStringLiteral("set.cue")));
+		QVERIFY(cue.open(QIODevice::WriteOnly));
+		cue.write("FILE \"set.wav\" WAVE\n  TRACK 01 AUDIO\n    TITLE \"First\"\n    INDEX 01 00:00:00\n  TRACK 02 AUDIO\n    TITLE \"Second\"\n    INDEX 01 00:10:00\n"
+		          "  TRACK 03 AUDIO\n    TITLE \"Third\"\n    INDEX 01 00:18:00\n  TRACK 04 AUDIO\n    TITLE \"Fourth\"\n    INDEX 01 00:30:00\n");
+	}
+	const QByteArray had = qgetenv("SNURRA_TRAIN_OVERLAP_MS");
+	qputenv("SNURRA_TRAIN_OVERLAP_MS", "2000");
+	auto after = qScopeGuard([had] { had.isNull() ? (void)qunsetenv("SNURRA_TRAIN_OVERLAP_MS") : (void)qputenv("SNURRA_TRAIN_OVERLAP_MS", had); });
+	/* As a source, as a render and a deck read it: 8 s of the second, 10
+	 * of the fourth, two across. */
+	std::vector<snurra_tile_state> states(2);
+	for (int i = 0; i < 2; ++i) {
+		states[size_t(i)].source = path;
+		states[size_t(i)].duration_us = 40000000;
+		states[size_t(i)].column = i;
+	}
+	states[0].from_us = 10000000;
+	states[0].to_us = states[0].end_us = 18000000;
+	states[1].from_us = 30000000;
+	const std::unique_ptr<snurra_source> source = snurra_open_timeline(states, 48000);
+	QVERIFY(source);
+	QCOMPARE(source->length(), int64_t(16 * 48000));
+	std::vector<float> sound(2 * 48000);
+	for (const auto &[second, said] : { std::pair{ 1, 11 }, std::pair{ 5, 15 }, std::pair{ 9, 33 }, std::pair{ 15, 39 } }) {
+		source->seek(int64_t(second) * 48000);
+		QVERIFY(source->read(sound.data(), 24000) > 12000);
+		QVERIFY2(std::abs(sound[2 * 12000] * 32768 / 500 - float(said)) < 0.1f, qPrintable(QStringLiteral("at %1 s: second %2 of the file").arg(second).arg(double(sound[2 * 12000]) * 32768 / 500)));
+	}
+	/* Over the wire and back. */
+	{
+		QByteArray bytes;
+		QDataStream out(&bytes, QIODevice::WriteOnly);
+		out << states[0];
+		QDataStream in(bytes);
+		snurra_tile_state back;
+		in >> back;
+		QVERIFY(in.status() == QDataStream::Ok && in.atEnd());
+		QCOMPARE(back.from_us, states[0].from_us);
+		QCOMPARE(back.to_us, states[0].to_us);
+	}
+	/* Chosen in the browser and given to Auto DJ. */
+	snurra_dj dj;
+	dj.resize(1200, 800);
+	dj.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&dj));
+	snurra_library *browser = dj.findChild<snurra_library *>();
+	browser->set_view(snurra_library::list_view);
+	browser->set_folder(dir.path());
+	QTreeView *list = qobject_cast<QTreeView *>(browser->list());
+	QAbstractItemModel *rows = list->model();
+	QTRY_VERIFY(rows->rowCount() == 1 && rows->rowCount(rows->index(0, 0)) == 4);
+	list->expand(rows->index(0, 0));
+	auto choose = [&](int row) {
+		list->selectionModel()->select(rows->index(row, 0, rows->index(0, 0)), QItemSelectionModel::Select | QItemSelectionModel::Rows);
+	};
+	list->clearSelection();
+	choose(1);
+	choose(3);
+	const QList<snurra_part> parts = browser->chosen_parts();
+	QCOMPARE(parts.size(), 2);
+	QCOMPARE(parts[0].from_us, qint64(10000000));
+	QCOMPARE(parts[0].to_us, qint64(18000000));
+	QCOMPARE(parts[1].from_us, qint64(30000000));
+	dj.add_to_mix(parts);
+	auto on = [&dj](const char *deck) { return dj.findChild<QWidget *>(QLatin1String(deck))->findChild<snurra_tile *>(); };
+	QTRY_VERIFY_WITH_TIMEOUT(on("snurra-deck-a") && on("snurra-deck-a")->playing(), 10000);
+	const qint64 first = on("snurra-deck-a")->state().position_us;
+	QVERIFY2(first > 9900000 && first < 12500000, qPrintable(QString::number(first)));
+	QCOMPARE(on("snurra-deck-a")->state().end_us, qint64(18000000));
+	QTRY_VERIFY_WITH_TIMEOUT(on("snurra-deck-b") && on("snurra-deck-b")->playing(), 12000);
+	/* Started ahead of its moment, it counts down to it. */
+	QTRY_VERIFY_WITH_TIMEOUT(on("snurra-deck-b")->state().position_us > 30000000, 3000);
+	const qint64 second = on("snurra-deck-b")->state().position_us;
+	QVERIFY2(second > 29900000 && second < 32500000, qPrintable(QString::number(second)));
+	const qint64 leaving = on("snurra-deck-a")->state().position_us;
+	QVERIFY2(leaving > 15500000 && leaving < 18000000, qPrintable(QString::number(leaving)));
+	/* Beside the whole mix its tracks are in it already. */
+	list->clearSelection();
+	list->selectionModel()->select(rows->index(0, 0), QItemSelectionModel::Select | QItemSelectionModel::Rows);
+	choose(2);
+	QCOMPARE(browser->chosen_parts().size(), 1);
+	QCOMPARE(browser->chosen_parts().first().to_us, qint64(-1));
+#endif
+}
+
 void embed_test::a_mix_opens_into_its_tracks_in_the_browser() {
 #ifdef CONFIG_SNURRA_DJ
 	QTemporaryDir dir;
@@ -14140,6 +14244,25 @@ void embed_test::the_line_sung_is_shown_over_the_decks() {
 		QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
 		dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChild<snurra_tile *>()->set_playing(true);
 		QTRY_COMPARE_WITH_TIMEOUT(strip->line(), QStringLiteral("carried inside"), 4000);
+	}
+	if (!ffmpeg.isEmpty()) {
+		/* Words without times, as most tags have them: about where they
+		 * are, marked as a guess, never as the line sung; all of them by a
+		 * click. */
+		QCOMPARE(QProcess::execute(ffmpeg, { "-v", "error", "-i", dir.filePath("silent.wav"), "-metadata", "lyrics=[Verse]\nrow one\n\nrow two\nrow three\nrow four", dir.filePath("plain.flac") }), 0);
+		QVERIFY(put("plain.flac"));
+		QTRY_COMPARE(strip->next(), QStringLiteral("~ row one"));
+		QVERIFY(strip->isVisible() && strip->line().isEmpty());
+		QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+		dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChild<snurra_tile *>()->hold_at(int64_t(11) * 48000);
+		QTRY_COMPARE(strip->next(), QStringLiteral("~ row four"));
+		QVERIFY(strip->line().isEmpty());
+		QTest::mouseClick(strip, Qt::LeftButton);
+		QPointer<QDialog> sheet = dj.findChild<QDialog *>(QStringLiteral("snurra-words"));
+		QVERIFY(sheet && sheet->isVisible() && !sheet->isModal());
+		QCOMPARE(sheet->findChild<QPlainTextEdit *>()->toPlainText(), QStringLiteral("row one\nrow two\nrow three\nrow four"));
+		sheet->close();
+		QTRY_VERIFY(!sheet);
 	}
 	/* Being made: said; then none, no room. */
 	QVERIFY(put("silent.wav"));

@@ -2,6 +2,7 @@
 #define SNURRA_LYRIC_STRIP_H
 
 #include <QList>
+#include <QPointer>
 #include <QWidget>
 
 #include <functional>
@@ -45,6 +46,7 @@ public:
 
 protected:
 	void paintEvent(QPaintEvent *event) override;
+	void mouseReleaseEvent(QMouseEvent *event) override;
 
 private:
 	void look();
@@ -52,6 +54,9 @@ private:
 	QTimer *m_timer;
 	QString m_track, m_making_of, m_making;
 	snurra_lyrics m_lyrics;
+	QStringList m_untimed;   /* the track's words where they carry no times */
+	QStringList m_to_read;   /* its words either way, for a click */
+	QPointer<class QDialog> m_sheet;
 	bool m_open = false;   /* there is something to say */
 	bool m_placed = true;
 	QString m_line, m_next;

@@ -48,6 +48,13 @@
 #define SNURRA_EMBED_VERSION 8
 
 /* One thing to play. */
+/* A file, or one tune of a mix: from and to in it, `to_us` -1 its end. */
+struct snurra_part {
+	QString path;
+	qint64 from_us = 0;
+	qint64 to_us = -1;
+};
+
 struct snurra_media {
 	QString name;                          /* shown as the title; its extension hints at its kind */
 	QString path;                          /* a local file, when there is one */
@@ -189,11 +196,13 @@ public:
 	 * empty list ends it, the decks playing on as they are. */
 	static constexpr int AUTO_MOST = 200;
 	void mix_list(const QStringList &paths);
+	void mix_list(const QList<snurra_part> &parts);
 	/* `paths` after the last of Auto DJ's list as it plays, crossing on
 	 * from it in turn, and in the list it goes round again with; with no
 	 * Auto DJ playing, Auto DJ of them. What cannot be read is passed
 	 * over. */
 	void add_to_mix(const QStringList &paths);
+	void add_to_mix(const QList<snurra_part> &parts);
 	/* Whether a player is unfolded here, to step along. */
 	bool mixing() const;
 	/* Its tracks, in order, by what each plays; none unfolded, none. */

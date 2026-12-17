@@ -973,7 +973,7 @@ public:
 	void match_cued(int64_t time);
 	void go_round();
 	void append(const std::vector<snurra_tile_state> &list);
-	void read_lengths(const QStringList &paths, std::shared_ptr<std::atomic<bool>> stop,
+	void read_lengths(const QList<snurra_part> &parts, std::shared_ptr<std::atomic<bool>> stop,
 	                  std::function<void(const std::vector<snurra_tile_state> &)> done);
 	std::vector<snurra_tile_state> round;   /* Auto DJ's list, to begin again */
 	QAction *shuffled = nullptr, *repeated = nullptr;   /* the person's, on its button's menu */
@@ -1985,7 +1985,7 @@ bool snurra_dj_private::write_ride(int track, std::vector<snurra_tile_state> &st
 				const double into = (frame - double(one.offset)) / tempo - out_from;
 				return ride.gain_at(frame) * (out > 0 && into > 0 ? std::cos(std::min(1.0, into / out) * M_PI_2) : 1.0);
 			}, frames, rate);
-			states[i].end_us = states[i].duration_us = snurra_frames_to_us(cut.length, rate);
+			states[i].end_us = states[i].duration_us = states[i].from_us + snurra_frames_to_us(cut.length, rate);
 			const snurra_timeline_track &after = score->timeline.tracks[n];
 			const double in = double(score->in[n]);
 			frames.clear();
@@ -2150,6 +2150,8 @@ void snurra_dj_private::append(const std::vector<snurra_tile_state> &list) {
 		one.sound = list[i].sound;
 		one.audio_track = list[i].audio_track;
 		one.duration_us = list[i].duration_us;
+		one.from_us = list[i].from_us;
+		one.to_us = one.end_us = list[i].to_us;
 		one.row = score->states.back().row;
 		one.column = score->states.back().column + 1;
 		score->states.push_back(one);
@@ -2179,7 +2181,10 @@ void snurra_dj_private::mix(std::vector<snurra_tile_state> list) {
 				first = i;
 	if (first >= 0) {
 		snurra_tile_state now = decks[first]->tile->state();
-		if (!list.empty() && list.front().source == now.source) list.erase(list.begin());
+		/* The same tune, or the part of a mix it is in. */
+		if (!list.empty() && list.front().source == now.source && now.position_us >= list.front().from_us
+		    && (list.front().to_us < 0 || now.position_us < list.front().to_us))
+			list.erase(list.begin());
 		now.row = 0;
 		now.lane_start_us = now.offset_us = 0;
 		now.overlap_us = -1;
@@ -2209,7 +2214,7 @@ void snurra_dj_private::mix(std::vector<snurra_tile_state> list) {
 	outer.player = list;
 	outer.playing = true;
 	outer.sampled_at_us = snurra_clock_us();
-	for (const snurra_tile_state &one : list) outer.duration_us += qint64(double(one.duration_us) / std::max(0.25, double(one.tempo)));
+	for (const snurra_tile_state &one : list) outer.duration_us += qint64(double((one.end_us > 0 ? one.end_us : one.duration_us) - one.from_us) / std::max(0.25, double(one.tempo)));
 	float gain = 0, filter = 0;
 	if (first >= 0) {
 		const snurra_tile *tile = decks[first]->tile;
@@ -2253,9 +2258,10 @@ void snurra_dj_private::step(int direction) {
 		const bool again = before < 0 || time - score->start[size_t(now)] > 4 * int64_t(rate);
 		const int to = again ? now : before;
 		/* Whole again, where stepping on had cut it. */
-		score->states[size_t(to)].end_us = -1;
+		const qint64 whole = score->states[size_t(to)].to_us;
+		score->states[size_t(to)].end_us = whole;
 		const int on = score->channel[size_t(to)];
-		if (on < decks.size() && score->on_deck[size_t(on)] == to && decks[on]->tile) decks[on]->tile->set_end_us(-1);
+		if (on < decks.size() && score->on_deck[size_t(on)] == to && decks[on]->tile) decks[on]->tile->set_end_us(whole);
 		retime();
 		seek_score(score->start[size_t(to)]);
 		return;
@@ -2765,7 +2771,16 @@ void snurra_dj::step(int direction) {
 	d->step(direction);
 }
 
-void snurra_dj::mix_list(const QStringList &paths) {
+static QList<snurra_part> whole_files(const QStringList &paths) {
+	QList<snurra_part> parts;
+	for (const QString &path : paths) parts << snurra_part{ path };
+	return parts;
+}
+
+void snurra_dj::mix_list(const QStringList &paths) { mix_list(whole_files(paths)); }
+void snurra_dj::add_to_mix(const QStringList &paths) { add_to_mix(whole_files(paths)); }
+
+void snurra_dj::mix_list(const QList<snurra_part> &paths) {
 	const int asked = ++d->list_asked;
 	if (d->list_stop) d->list_stop->store(true);
 	if (paths.isEmpty()) {
@@ -2782,25 +2797,27 @@ void snurra_dj::mix_list(const QStringList &paths) {
 
 /* Each opened for its length, on no thread that is waited for; then
  * `done` on the UI thread with those that could be read. */
-void snurra_dj_private::read_lengths(const QStringList &paths, std::shared_ptr<std::atomic<bool>> stop,
+void snurra_dj_private::read_lengths(const QList<snurra_part> &parts, std::shared_ptr<std::atomic<bool>> stop,
                                      std::function<void(const std::vector<snurra_tile_state> &)> done) {
 	const int rate = engine->rate();
-	QThreadPool::globalInstance()->start([stop, rate, paths, done] {
+	QThreadPool::globalInstance()->start([stop, rate, parts, done] {
 		std::vector<snurra_tile_state> list;
-		for (const QString &path : paths) {
+		for (const auto &[path, from_us, to_us] : parts) {
 			if (stop->load() || int(list.size()) >= snurra_dj::AUTO_MOST) break;
 			const std::unique_ptr<snurra_source> source = snurra_open_source(path, rate, 0, [stop] { return stop->load(); });
 			if (!source || source->stand_in() || source->length() <= 0) continue;
 			snurra_tile_state one;
 			one.source = path;
 			one.duration_us = snurra_frames_to_us(source->length(), rate);
+			if (from_us > 0 && from_us < one.duration_us) one.from_us = from_us;
+			if (to_us > one.from_us && to_us < one.duration_us) one.to_us = one.end_us = to_us;
 			list.push_back(std::move(one));
 		}
 		QMetaObject::invokeMethod(QCoreApplication::instance(), [done, list] { done(list); }, Qt::QueuedConnection);
 	});
 }
 
-void snurra_dj::add_to_mix(const QStringList &paths) {
+void snurra_dj::add_to_mix(const QList<snurra_part> &paths) {
 	if (paths.isEmpty()) return;
 	if (!d->score || !d->score->match) {
 		if (d->automatic) d->automatic->setChecked(true);
@@ -3365,7 +3382,10 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 			}
 		QAction *add = menu.addAction(mixing() && d->score->match ? tr("Add to Auto DJ") : tr("Auto DJ these"));
 		add->setObjectName(QStringLiteral("snurra-add-to-auto-dj"));
-		connect(add, &QAction::triggered, this, [this, paths] { add_to_mix(paths); });
+		/* The tracks of a mix chosen by themselves, where the menu is for what is chosen. */
+		QList<snurra_part> parts = d->browser->chosen_parts();
+		if (d->browser->chosen() != paths) parts = whole_files(paths);
+		connect(add, &QAction::triggered, this, [this, parts] { add_to_mix(parts); });
 		/* Heard in the headphones first (the browser's preview). */
 		if (paths.size() == 1 && !d->listeners.empty()) {
 			const bool now = d->previewing == paths.first();
@@ -3451,7 +3471,11 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 			}
 		}
 		if (on && paths.isEmpty()) d->automatic->setChecked(false);
-		mix_list(paths);
+		QList<snurra_part> parts = whole_files(paths);
+		/* From a mix's track chosen: the mix from there on, as it was made. */
+		qint64 from_us = 0, to_us = -1;
+		if (!parts.isEmpty() && d->browser->current_part(from_us, to_us)) parts.first().from_us = from_us;
+		mix_list(parts);
 	});
 	/* Its layout (layout.h): the one the person chose, kept; else, or
 	 * where that one can no longer be read, snurra's own. */

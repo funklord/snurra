@@ -102,6 +102,14 @@ struct snurra_tile_state {
 	 * `duration_us` is then this too. -1: the track's own end. */
 	qint64 end_us = -1;
 
+	/* A part of the file taken as a track, one tune of a mix (project.md
+	 * #auto-dj-parts): where it begins and ends in the file. Its place in
+	 * a train is its beginning's, where `offset_us` moves it on from; and
+	 * `to_us`, -1 for the file's end, is the end it has again when one
+	 * stepped to early is taken back. */
+	qint64 from_us = 0;
+	qint64 to_us = -1;
+
 	/* Where the sound comes from, where it is not `source` itself: a film
 	 * whose picture and sound are two streams, as a site serves them
 	 * (mplayer's -audiofile, mpv's --audio-file). Empty: the source's. */
@@ -135,7 +143,7 @@ inline QDataStream &operator<<(QDataStream &out, const snurra_tile_state &state)
 	for (float db : state.eq.db) out << db;
 	for (float db : state.eq.part) out << db;
 	out << qint32(state.key_shift) << state.overlap_us << state.sound << state.chapters << state.hand_faded << state.end_us
-	    << state.stem_levels << quint32(state.player.size());
+	    << state.from_us << state.to_us << state.stem_levels << quint32(state.player.size());
 	for (const snurra_tile_state &inner : state.player) out << inner;
 	return out;
 }
@@ -185,7 +193,7 @@ inline QDataStream &operator>>(QDataStream &in, snurra_tile_state &state) {
 	state.eq.splits = quint16((state.eq.splits | snurra_eq::THREE) & snurra_eq::TWELVE);
 	in >> key_shift >> state.overlap_us >> state.sound;
 	snurra_read_list(in, state.chapters);
-	in >> state.hand_faded >> state.end_us;
+	in >> state.hand_faded >> state.end_us >> state.from_us >> state.to_us;
 	snurra_read_list(in, state.stem_levels);
 	quint32 inner = 0;
 	in >> inner;

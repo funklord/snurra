@@ -1445,11 +1445,18 @@ int64_t snurra_node::lane_start(snurra_tile *tile) const {
 	return timeline().start(int(ordered().indexOf(tile)));
 }
 
+/* A tile's frames in its train: a part's are its own, not those before it. */
+static int64_t part_length(const snurra_tile *tile) {
+	const int64_t whole = tile->length_frames();
+	const int64_t from = snurra_us_to_frames(tile->state().from_us, tile->deck()->rate());
+	return whole > 0 && from > 0 ? std::max<int64_t>(1, whole - from) : whole;
+}
+
 /* A tile's length on its lane's timeline, in frames out: its track's
  * length at its tempo. */
 int64_t snurra_node::timeline_length(snurra_tile *tile) const {
 	snurra_timeline_track one;
-	one.length = tile->length_frames();
+	one.length = part_length(tile);
 	one.tempo = tile->deck()->tempo();
 	return snurra_timeline::length_out(one);
 }
@@ -1459,10 +1466,11 @@ snurra_timeline snurra_node::timeline() const {
 	for (snurra_tile *tile : ordered()) {
 		const QList<snurra_tile *> tiles = lane(tile->row());
 		snurra_timeline_track one;
-		one.length = tile->length_frames();
+		one.length = part_length(tile);
 		one.tempo = tile->deck()->tempo();
 		one.offset = snurra_us_to_frames(tile->offset_us(), m_engine->rate());
 		one.grid = tile->beats();
+		one.grid.first -= snurra_us_to_frames(tile->state().from_us, m_engine->rate());
 		/* A window's lane is a train: its first comes in at the lane's
 		 * begin, each after it follows the one before. */
 		if (tiles.first() == tile) {
@@ -2317,7 +2325,7 @@ void snurra_node::followed(const snurra_wire::message &m) {
 				timing = true;
 			}
 			if (now.offset_us != was.offset_us) {
-				tile->set_offset_us(now.offset_us);
+				tile->set_offset_us(now.from_us + now.offset_us);
 				timing = true;
 			}
 			if (now.row != was.row || now.column != was.column) {
@@ -2606,7 +2614,7 @@ void snurra_node::fade_in(const QString &token, qint64 start_us, qint64 length_u
 		};
 		crossing one;
 		one.start_us = now - out(next, into(next));
-		one.length_us = now + out(tile, tile->length_frames() - into(tile)) - one.start_us;
+		one.length_us = now + out(tile, part_length(tile) - into(tile)) - one.start_us;
 		if (one.length_us <= 0) continue;
 		crossings.insert(tile, one);
 		one.in = true;

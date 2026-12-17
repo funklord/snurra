@@ -4617,7 +4617,11 @@ browser, and shown only on the dancefloor's window, which a phone does not have.
   song.lrc beside it and before none (`snurra_lyrics_of`).
 
 A plain player's window has the line too, under its bar.
-Tested in `the_line_sung_is_shown_over_the_decks`. Not yet: untimed lyrics; on a phone, anything but what the file or its
+Tested in `the_line_sung_is_shown_over_the_decks`. **Words without
+times, 2026-12-17**, as most tags that carry any have them: shown at a
+guess, their rows spread over the tune, in the next line's grey and with a
+"~", never as the line sung and never on the dancefloor's screen. A click
+on the strip opens all the words, timed or not. Not yet: on a phone, anything but what the file or its
 folder carries, Whisper not being there.
 
 ## 3j. The scans: a pipeline, quick and in full {#scans}
@@ -5057,6 +5061,15 @@ the library says what it plays itself.
   noise and one broken, captured and compared to the sample; and at +6 %)
   and `a_mixs_track_plays_on_into_the_next_of_the_mix`. Not yet: heard by
   the holder; a window's train, whose tiles keep their silences.
+- **Auto DJ takes one track out of a mix, 2026-12-17** {#auto-dj-parts}. A
+  mix's track chosen gave Auto DJ the whole mix. The state has `from_us`
+  and `to_us`, the part of the file it is: the timeline counts it as that
+  long, read from there, its beats from its own beginning
+  (`timeline_of`, `snurra_node::timeline`), so a render and a window do as
+  the decks do. "Auto DJ these" takes each track chosen; the button, from
+  a track, the mix from there on as it was made. The wire's state is
+  longer by the two, so a 0.26 and an older snurra cannot hand a player
+  over to one another. Tested in `auto_dj_takes_one_track_out_of_a_mix`.
 - **An icon**, the record as Android's shapes take it; it had shown
   Android's blank one.
 
