@@ -1,3 +1,12 @@
+snurra (0.24) unstable; urgency=medium
+
+  * The list of music stays where it is while more of it is found, rather
+    than sliding on under a finger or the eye.
+  * The line being sung is shown in a plain player's window too.
+  * Less empty room round the decks and their browser: a row more of tunes.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Thu, 17 Dec 2026 08:56:00 +0100
+
 snurra (0.23) unstable; urgency=medium
 
   * Tempo, key and the rest fill in at a glance for what is in sight in the
