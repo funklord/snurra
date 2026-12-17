@@ -28,17 +28,23 @@ void fft(std::vector<std::complex<float>> &data) {
 		j ^= bit;
 		if (i < j) std::swap(data[i], data[j]);
 	}
-	for (size_t size = 2; size <= n; size <<= 1) {
-		const double angle = -2 * M_PI / double(size);
-		std::vector<std::complex<float>> turn(size / 2);
-		for (size_t k = 0; k < size / 2; ++k) turn[k] = { float(std::cos(angle * double(k))), float(std::sin(angle * double(k))) };
+	/* The turns of the one size there is, worked out once and not for each
+	 * of a track's some twenty thousand transforms; and multiplied out by
+	 * hand, as std::complex's own checks for infinities each time. */
+	static const std::vector<std::complex<float>> turns = [] {
+		std::vector<std::complex<float>> all(WINDOW / 2);
+		for (size_t k = 0; k < all.size(); ++k) all[k] = std::polar(1.0f, float(-2 * M_PI * double(k) / WINDOW));
+		return all;
+	}();
+	if (n != size_t(WINDOW)) return;
+	for (size_t size = 2, step = n / 2; size <= n; size <<= 1, step >>= 1)
 		for (size_t i = 0; i < n; i += size)
 			for (size_t k = 0; k < size / 2; ++k) {
-				const std::complex<float> a = data[i + k], b = data[i + k + size / 2] * turn[k];
+				const std::complex<float> a = data[i + k], c = data[i + k + size / 2], turn = turns[k * step];
+				const std::complex<float> b(c.real() * turn.real() - c.imag() * turn.imag(), c.real() * turn.imag() + c.imag() * turn.real());
 				data[i + k] = a + b;
 				data[i + k + size / 2] = a - b;
 			}
-	}
 }
 
 double mean_of(const std::vector<float> &values) {
