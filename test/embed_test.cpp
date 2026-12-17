@@ -11737,6 +11737,29 @@ void embed_test::a_mix_opens_into_its_tracks_in_the_browser() {
 	QCOMPARE(tile->state().source, path);
 	QTRY_VERIFY(std::abs(tile->state().position_us - 10000000) < 50000);
 	QCOMPARE(tile->state().end_us, qint64(22000000));
+	/* Chosen, the deck's load button takes that track too, and a drag of
+	 * it dropped on a deck; a whole tune is dragged whole. */
+	auto loaded_from = [&dj](const char *deck) {
+		snurra_tile *on = dj.findChild<QWidget *>(QLatin1String(deck))->findChild<snurra_tile *>();
+		return on ? on->state().position_us / 1000000 : -1;
+	};
+	list->setCurrentIndex(row_of("3. Third", row_of("set", {})));
+	dj.findChild<QWidget *>(QStringLiteral("snurra-deck-b"))->findChild<QToolButton *>(QStringLiteral("snurra-deck-load"))->click();
+	QTRY_COMPARE(loaded_from("snurra-deck-b"), qint64(22));
+	{
+		std::unique_ptr<QMimeData> mime(snurra_library::mime_for({ path }));
+		qint64 from = 5, to = 6;
+		QVERIFY(!snurra_dropped_part(mime.get(), from, to));
+		QCOMPARE(from, qint64(5));
+		mime->setData(QLatin1String(SNURRA_PART_MIME), "10000000\n22000000");
+		QWidget *deck = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-b"));
+		QDragEnterEvent enter(QPoint(5, 5), Qt::CopyAction, mime.get(), Qt::LeftButton, {});
+		QCoreApplication::sendEvent(deck, &enter);   /* as Qt asks, else the drop goes nowhere */
+		QVERIFY(enter.isAccepted());
+		QDropEvent drop(QPointF(5, 5), Qt::CopyAction, mime.get(), Qt::LeftButton, Qt::NoModifier);
+		QCoreApplication::sendEvent(deck, &drop);
+		QTRY_COMPARE(loaded_from("snurra-deck-b"), qint64(10));
+	}
 	/* Under folders too. */
 	browser->set_view(snurra_library::tree_view);
 	const QModelIndex folder = row_of("sets", {});

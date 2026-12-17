@@ -297,7 +297,7 @@ public:
 	QSize minimumSizeHint() const override {
 		return QFrame::minimumSizeHint().expandedTo(QSize(0, fontMetrics().height() * 8));
 	}
-	std::function<void(const QString &path)> on_drop;
+	std::function<void(const QString &path, qint64 from_us, qint64 to_us)> on_drop;   /* a mix's track, or 0 and -1 */
 	/* A tile of a window dropped here, as the drag carries it: its
 	 * process's socket and its index there (snurra_wire::TILE_MIME). */
 	std::function<void(const QString &giver, int index)> on_tile_drop;
@@ -355,7 +355,9 @@ protected:
 		const QStringList files = snurra_dropped(event->mimeData());
 		if (files.isEmpty() || !on_drop) return;
 		event->acceptProposedAction();
-		on_drop(files.first());
+		qint64 from = 0, to = -1;
+		snurra_dropped_part(event->mimeData(), from, to);
+		on_drop(files.first(), from, to);
 	}
 };
 
@@ -3212,6 +3214,7 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 				connect(onto, &QAction::triggered, this, [this, i, path = paths.first()] {
 					snurra_media media;
 					media.path = path;
+					d->browser->current_part(media.from_us, media.to_us);
 					load(i, media);
 				});
 			}
@@ -4010,6 +4013,7 @@ void snurra_dj_private::apply(const QString &control, snurra_control_kind kind, 
 		if (deck < 0 || deck >= decks.size() || chosen.isEmpty()) return;
 		snurra_media media;
 		media.path = chosen.first();
+		browser->current_part(media.from_us, media.to_us);
 		q->load(deck, media);
 		return;
 	}
@@ -4959,9 +4963,11 @@ void snurra_dj::set_deck_count(int count) {
 		const QChar letter(QLatin1Char(char('A' + i)));
 		dj_deck *deck = new dj_deck(QString(letter), this);
 		deck->setObjectName(QStringLiteral("snurra-deck-%1").arg(QChar(QLatin1Char(char('a' + i)))));
-		deck->on_drop = [this, i](const QString &path) {
+		deck->on_drop = [this, i](const QString &path, qint64 from_us, qint64 to_us) {
 			snurra_media media;
 			media.path = path;
+			media.from_us = from_us;
+			media.to_us = to_us;
 			load(i, media);
 		};
 		/* The giver is asked, as a window asks it (snurra_node::dropEvent):
@@ -4970,6 +4976,7 @@ void snurra_dj::set_deck_count(int count) {
 		connect(deck->load, &QToolButton::clicked, this, [this, i] {
 			snurra_media media;
 			media.path = d->browser->current();
+			d->browser->current_part(media.from_us, media.to_us);
 			if (!media.path.isEmpty()) load(i, media);
 		});
 		connect(deck->unfold, &QToolButton::clicked, this, [this, i] { unfold(i); });

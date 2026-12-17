@@ -823,6 +823,17 @@ bool snurra_video_by_name(const QString &path) {
 	return types.mimeTypeForFile(path, QMimeDatabase::MatchExtension).name().startsWith(QLatin1String("video/"));
 }
 
+bool snurra_dropped_part(const QMimeData *mime, qint64 &from_us, qint64 &to_us) {
+	if (!mime || !mime->hasFormat(QLatin1String(SNURRA_PART_MIME))) return false;
+	const QList<QByteArray> said = mime->data(QLatin1String(SNURRA_PART_MIME)).split('\n');
+	bool from_read = false, to_read = false;
+	const qint64 from = said.value(0).toLongLong(&from_read), to = said.value(1).toLongLong(&to_read);
+	if (!from_read || !to_read || from < 0 || (to >= 0 && to <= from)) return false;
+	from_us = from;
+	to_us = to;
+	return true;
+}
+
 QStringList snurra_dropped(const QMimeData *mime, int folder_most) {
 	QStringList found;
 	if (!mime) return found;

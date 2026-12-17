@@ -595,7 +595,11 @@ protected:
 			if (!index.data(PATH_ROLE).toString().isEmpty()) paths << index.data(PATH_ROLE).toString();
 		if (paths.isEmpty()) return;
 		QDrag *drag = new QDrag(this);
-		drag->setMimeData(snurra_library::mime_for(paths));
+		QMimeData *mime = snurra_library::mime_for(paths);
+		qint64 from = 0, to = -1;
+		if (paths.size() == 1 && m_library->current_part(from, to))
+			mime->setData(QLatin1String(SNURRA_PART_MIME), QByteArray::number(from) + '\n' + QByteArray::number(to));
+		drag->setMimeData(mime);
 		const Qt::DropAction done = drag->exec(Qt::CopyAction);
 		m_library->dragged_out(paths, done != Qt::IgnoreAction, QCursor::pos());
 	}
@@ -2251,4 +2255,14 @@ QString snurra_library::current() const {
 	if (!paths.isEmpty()) return paths.first();
 	const QModelIndex at = m_view->currentIndex();
 	return at.isValid() && !library_folders_model::is_folder(at) ? at.siblingAtColumn(NAME).data(PATH_ROLE).toString() : QString();
+}
+
+bool snurra_library::current_part(qint64 &from_us, qint64 &to_us) const {
+	const QModelIndexList rows = m_view->selectionModel()->selectedRows(NAME);
+	const QModelIndex at = rows.isEmpty() ? m_view->currentIndex() : rows.first();
+	if (!at.isValid() || !library_folders_model::is_track(at)) return false;
+	const QModelIndex track = at.siblingAtColumn(NAME);
+	from_us = track.data(FROM_ROLE).toLongLong();
+	to_us = track.data(TO_ROLE).toLongLong();
+	return true;
 }

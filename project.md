@@ -1171,8 +1171,10 @@ a phone could never identify). **Identify**, a button in the
   tracklist of two or more -- its chapters, or a cue sheet beside it --
   has a row each under it, in all three views; a search finds the mix by a
   track's name; one double-clicked loads from its start to its end
-  (`snurra_media`'s `from_us` and `to_us`, `snurra_node::play_part`). A
-  track dragged is the whole mix still. Tested in
+  (`snurra_media`'s `from_us` and `to_us`, `snurra_node::play_part`); a
+  deck's "load", a controller's, the menu's and a drag onto a deck take
+  that track too (`SNURRA_PART_MIME`; a drag into a window is the whole mix
+  still, whose lanes have no start of their own in a track). Tested in
   `a_mix_opens_into_its_tracks_in_the_browser`.
   **The columns are the person's, 2026-12-16** {#browser-fields} (the
   holder: "we also want the date released and (sounds like) year ... We

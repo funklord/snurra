@@ -210,6 +210,11 @@ QStringList snurra_playlist(const QString &path, int most = 1000);
 /* A drag of tunes from snurra's library (library.h): paths, a line each.
  * Its own type, not a URI list, so a desktop does not take it as a copy. */
 #define SNURRA_FILES_MIME "application/x-snurra-files"
+/* Beside it where the drag is one track of a mix, the mix being the file:
+ * from and to, microseconds, a line each, -1 for the file's end. */
+#define SNURRA_PART_MIME "application/x-snurra-part"
+/* False, and both left, where `mime` is of whole files. */
+bool snurra_dropped_part(const QMimeData *mime, qint64 &from_us, qint64 &to_us);
 
 /* Whether a folder's file is one to play, by the name's type: audio or
  * video, and no playlist or cue sheet. */

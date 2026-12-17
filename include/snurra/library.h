@@ -134,6 +134,9 @@ public:
 	/* The first of them, or with none chosen the one last pressed, which
 	 * looks no different. */
 	QString current() const;
+	/* Where the one chosen is a mix's track, its stretch of current()'s
+	 * file: false for a whole tune. */
+	bool current_part(qint64 &from_us, qint64 &to_us) const;
 	/* Rows as high as a finger asks (a phone's layout). */
 	void set_touch(bool touch);
 	/* What a double click does here, as the status says it: the deck view's
