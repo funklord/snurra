@@ -1,3 +1,11 @@
+snurra (0.28) unstable; urgency=medium
+
+  * A set laid out in a window is saved from its menu, "Save the set...",
+    and opens again as it was: its lanes, crossings, tempos and EQs. The
+    decks save and open one from the menu of "render".
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Thu, 17 Dec 2026 15:25:23 +0100
+
 snurra (0.27) unstable; urgency=medium
 
   * Lyrics: a button in the browser fetches the chosen tunes' lyrics from
