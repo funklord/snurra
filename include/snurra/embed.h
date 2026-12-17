@@ -215,6 +215,9 @@ public:
 	 * FLAC file through their master (render.h): `to`, else asked. False,
 	 * with nothing done, where no player is unfolded. The decks' "render". */
 	bool render_set(const QString &to = QString());
+	/* The set on the decks kept as a file (set_file.h), asked for where
+	 * none is given; false with no set here. load() opens one. */
+	bool save_set(const QString &to = QString());
 	/* (7) Whether a player handed onto a deck unfolds across the decks by
 	 * itself once it has faded in -- the default, one player or its decks
 	 * with no nesting on screen (sec 3f, 2026-11-24). Off, it stays on its

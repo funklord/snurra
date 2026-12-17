@@ -88,6 +88,7 @@ SOURCES += \
     $$SNURRA_ROOT/src/output.cpp \
     $$SNURRA_ROOT/src/peaks.cpp \
     $$SNURRA_ROOT/src/render.cpp \
+    $$SNURRA_ROOT/src/set_file.cpp \
     $$SNURRA_ROOT/src/ride.cpp \
     $$SNURRA_ROOT/src/deck_waves.cpp \
     $$SNURRA_ROOT/src/wave_style.cpp \

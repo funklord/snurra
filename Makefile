@@ -226,7 +226,9 @@ ICON_SIZES = 16 22 32 48 64 128
 APPS = $(DESTDIR)$(PREFIX)/share/applications
 HICOLOR = $(DESTDIR)$(PREFIX)/share/icons/hicolor
 MAN1 = $(DESTDIR)$(PREFIX)/share/man/man1
-INSTALLED = $(DESTDIR)$(PREFIX)/bin/snurra $(MAN1)/snurra.1 $(APPS)/$(ID).desktop $(HICOLOR)/scalable/apps/$(ID).svg \
+# What a .snurraset is, so that opening one starts snurra.
+MIME = $(DESTDIR)$(PREFIX)/share/mime
+INSTALLED = $(DESTDIR)$(PREFIX)/bin/snurra $(MAN1)/snurra.1 $(APPS)/$(ID).desktop $(MIME)/packages/$(ID).xml $(HICOLOR)/scalable/apps/$(ID).svg \
             $(foreach n,$(ICON_SIZES),$(HICOLOR)/$(n)x$(n)/apps/$(ID).png)
 # What an install before 2026-11-25 wrote, under the name the id replaced:
 # removed on install too, so a menu does not show snurra twice.
@@ -236,6 +238,7 @@ install: $(BIN)
 	install -D -m 0755 $(BIN) $(DESTDIR)$(PREFIX)/bin/snurra
 	install -D -m 0644 packaging/snurra.1 $(MAN1)/snurra.1
 	install -D -m 0644 packaging/$(ID).desktop $(APPS)/$(ID).desktop
+	install -D -m 0644 packaging/$(ID).xml $(MIME)/packages/$(ID).xml
 	install -D -m 0644 packaging/$(ID).svg $(HICOLOR)/scalable/apps/$(ID).svg
 	for n in $(ICON_SIZES); do \
 		install -D -m 0644 packaging/icon/$$n.png $(HICOLOR)/$${n}x$${n}/apps/$(ID).png || exit 1; \
@@ -244,6 +247,7 @@ install: $(BIN)
 	@# A packager's install refreshes nothing: the package's triggers do.
 	@# Otherwise what is present, and nothing that is not.
 	@if [ -z "$(DESTDIR)" ]; then \
+		! command -v update-mime-database >/dev/null || update-mime-database $(MIME) || true; \
 		! command -v update-desktop-database >/dev/null || update-desktop-database -q $(APPS) || true; \
 		! command -v gtk-update-icon-cache >/dev/null || gtk-update-icon-cache -q -t -f $(HICOLOR) || true; \
 		! command -v tdebuildsycoca >/dev/null || tdebuildsycoca >/dev/null 2>&1 || true; \

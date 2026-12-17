@@ -49,6 +49,7 @@
 #include "snurra/library.h"
 #include "snurra/midi.h"
 #include "snurra/node.h"
+#include "snurra/set_file.h"
 #include "snurra/source.h"
 #include "qtkit/qtkit_theme.h"
 #include "snurra/tile.h"
@@ -592,8 +593,11 @@ int main(int argc, char *argv[]) {
 	 * it names, in its place in the train. */
 	QStringList files;
 	for (const QString &name : parser.values(playlist)) files << snurra_playlist(name);
+	/* A set saved (set_file.h) is tiles of its own, laid out as they were. */
+	QStringList sets;
 	for (const QString &name : parser.positionalArguments())
-		files << (snurra_is_playlist(name) && QFileInfo(name).isFile() ? snurra_playlist(name) : QStringList{ name });
+		if (snurra_is_set(name) && QFileInfo(name).isFile()) sets << QFileInfo(name).absoluteFilePath();
+		else files << (snurra_is_playlist(name) && QFileInfo(name).isFile() ? snurra_playlist(name) : QStringList{ name });
 	/* mplayer's -shuffle, as `mplayer -shuffle *.mp3` is typed: the train
 	 * in a random order, the playlists' files among the rest. */
 	if (parser.isSet(shuffle)) std::shuffle(files.begin(), files.end(), std::mt19937(std::random_device{}()));
@@ -670,6 +674,11 @@ int main(int argc, char *argv[]) {
 		if (parser.isSet(no_sound)) tile->toggle_mute();
 		if (parser.isSet(no_video)) tile->set_picture_closed_at_first(true);
 	}
+	for (const QString &set : sets) {
+		if (node.open_set(set, first && !parser.isSet(paused))) first = false;
+		if (parser.isSet(no_sound))
+			for (snurra_tile *tile : node.findChildren<snurra_tile *>()) tile->toggle_mute();
+	}
 	if (parser.isSet(loop)) {
 		bool number = false;
 		const int times = parser.value(loop).toInt(&number);
@@ -700,7 +709,7 @@ int main(int argc, char *argv[]) {
 	 * for a tune double-clicked there; the process goes once both are
 	 * closed.
 	 */
-	if (files.isEmpty()) {
+	if (files.isEmpty() && sets.isEmpty()) {
 		snurra_library *library = new snurra_library;
 		library->setAttribute(Qt::WA_DeleteOnClose);
 		snurra_estate_offer(library);

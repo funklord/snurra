@@ -98,6 +98,12 @@ public:
 	 * can stop it (project.md sec 3, the holder, 2026-12-07). Given a
 	 * path, that file, without asking. */
 	void render_set(const QString &to = QString());
+	/* The set kept as a file, and opened again (set_file.h): into an empty
+	 * window as it was, playing from its beginning or standing there; into
+	 * one with tiles as lanes below them, coming in at timeline frame
+	 * `begin`. What could not be is said, in the window. */
+	bool save_set(const QString &to = QString());
+	bool open_set(const QString &path, bool play, int64_t begin = 0);
 	void own_end(snurra_tile *tile);
 #ifdef CONFIG_SNURRA_STEMS
 	/* "Separate into stems" (project.md sec 3e, step 2): Demucs run on
@@ -356,6 +362,7 @@ private:
 	QPoint m_drag_from;
 	QPoint m_window_from;
 	bool m_system_move_started = false;
+	QString m_set_file;             /* where this window's set was saved or came from */
 	snurra_marker *m_marker = nullptr;
 	QWidget *m_drop_hint = nullptr;   /* where a tile dropped here would go */
 	QPointer<snurra_tile> m_current;  /* the tile the keys act on, last touched */

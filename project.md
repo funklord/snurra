@@ -198,6 +198,11 @@ them holds anything else up.
 - *Whisper on every tune loaded.* On since 0.22, some minutes of the
   graphics card a tune; if that is in the way of a set, off by
   `screen/make_on_load`, or better, only while nothing plays.
+- *The drawn EQ as the master's* (open since 2026-11-25, sec 3f (e)): decided
+  that the player's drawn EQ is its whole output's, and the master section
+  has had three EQ knobs of its own since. Moving the line leaves a
+  window's track with no EQ of its own. The holder's, after trying the
+  master section; best guess: leave it as it is.
 - *By ear:* the four fills (#fills), and continuous play over a mix cut into
   files.
 
@@ -5102,6 +5107,24 @@ the library says what it plays itself.
   noise and one broken, captured and compared to the sample; and at +6 %)
   and `a_mixs_track_plays_on_into_the_next_of_the_mix`. Not yet: heard by
   the holder; a window's train, whose tiles keep their silences.
+- **A set is kept as a file, 2026-12-17** {#set-files}. What a window's
+  lanes were laid out as could be rendered and handed over and was
+  otherwise gone with the window. `set_file.h`: a `.snurraset` is JSON, each
+  track's file, place, times, part, tempo, key, EQ, level, envelope, stems
+  and player inside, and the master's level, EQ and limiter; a value at its
+  default is left out, so a later default reaches it, and a file from a
+  newer format is refused in words. The state's own stream is not used:
+  it is by position, and changes with the program (0.26's did).
+  - "Save the set..." in a window's menu, again to the same file at once;
+    in the decks on "render"'s menu, with "Open a set...". Opened by the
+    file manager (a MIME type of its own), on the command line, by a drop
+    into a window -- lanes below those there -- or loaded on a deck: across
+    the decks, and where one plays on the deck alone, so nothing is cut.
+  - Music is found where it was, else from the set's folder as it lay
+    then, so the two move together. A track gone stays in its place,
+    silent and named, and nothing after it moves.
+  - Not kept: the master's effect, the followers, and the decks' filters
+    and effects, which are a performance's. Not asked about on closing.
 - **Auto DJ takes one track out of a mix, 2026-12-17** {#auto-dj-parts}. A
   mix's track chosen gave Auto DJ the whole mix. The state has `from_us`
   and `to_us`, the part of the file it is: the timeline counts it as that

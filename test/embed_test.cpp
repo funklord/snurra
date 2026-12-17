@@ -67,6 +67,7 @@
 
 #include "back_key.h"
 #include "snurra/in_window.h"
+#include "snurra/set_file.h"
 #include "snurra/clock.h"
 #include "snurra/engine.h"
 #include "snurra/names.h"
@@ -247,6 +248,8 @@ private slots:
 	void the_browsers_fields_are_the_persons();
 	void a_mix_opens_into_its_tracks_in_the_browser();
 	void auto_dj_takes_one_track_out_of_a_mix();
+	void a_set_saved_opens_as_it_was();
+	void a_file_that_is_no_set_is_said_and_changes_nothing();
 	void a_deck_plays_on_into_the_next_tune_with_no_gap_data();
 	void a_deck_plays_on_into_the_next_tune_with_no_gap();
 	void a_recording_cut_in_two_is_whole_off_its_own_tempo();
@@ -6130,10 +6133,17 @@ void embed_test::a_phones_browser_opens_every_folder_by_a_finger() {
 		}, 2000));
 		list->scrollTo(tune, QAbstractItemView::PositionAtCenter);
 		QTest::qWait(QApplication::doubleClickInterval() + 50);
-		const QPoint on(60, list->visualRect(QModelIndex(tune)).center().y());
-		tap(list->viewport(), on);
-		QTest::qWait(100);
-		tap(list->viewport(), on);
+		/* Two taps a machine held up came 394 ms apart where 100 were asked
+		 * for, and were two taps and no double one: again, then. */
+		QElapsedTimer apart;
+		do {
+			QTest::qWait(QApplication::doubleClickInterval() + 50);
+			const QPoint on(60, list->visualRect(QModelIndex(tune)).center().y());
+			tap(list->viewport(), on);
+			apart.start();
+			QTest::qWait(60);
+			tap(list->viewport(), on);
+		} while (apart.elapsed() > QApplication::doubleClickInterval() / 2 && dj.loaded(0).isEmpty() && dj.loaded(1).isEmpty());
 		QTRY_VERIFY_WITH_TIMEOUT(dj.loaded(0).startsWith("tune") || dj.loaded(1).startsWith("tune"), 2000);
 	}
 	QVERIFY2(failed.isEmpty(), qPrintable(failed.join(QStringLiteral("; "))));
@@ -12497,6 +12507,211 @@ void embed_test::a_mixs_track_plays_on_into_the_next_of_the_mix() {
 #else
 	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
 #endif
+}
+
+/*
+ * A set kept as a file (project.md #set-files): opened again, every choice
+ * made in it is as it was and it sounds the same; moved with its music it
+ * finds it; with music gone, the rest stands where it stood.
+ */
+void embed_test::a_set_saved_opens_as_it_was() {
+	QTemporaryDir dir;
+	QVERIFY(QDir(dir.path()).mkpath(QStringLiteral("was/music")));
+	const QString was = dir.filePath(QStringLiteral("was"));
+	QStringList paths;
+	for (int i = 0; i < 3; ++i) {
+		paths << was + QStringLiteral("/music/%1.wav").arg(i);
+		QFile file(paths.last());
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav_of(48000 * 12, [i](int at) { return int(5000 * std::sin(at * 0.02 * (i + 1))); }));
+	}
+	const QString kept = was + QStringLiteral("/evening.snurraset");
+	std::vector<snurra_tile_state> made;
+	{
+		snurra_node node;
+		QVERIFY(node.listen());
+		for (int i = 0; i < 3; ++i) {
+			snurra_tile_state state;
+			state.source = paths[i];
+			state.duration_us = 12000000;
+			state.row = i == 2 ? 1 : 0;
+			state.column = i == 1 ? 1 : 0;
+			state.playing = false;
+			state.controls = i == 0;
+			if (i == 0) {
+				state.level = 70;
+				state.eq.part[0] = SNURRA_EQ_KILL;
+				state.eq.db[7] = -3.7f;
+				state.eq.splits = snurra_eq::SEVEN;
+				state.envelope = { { 0, 1.0f }, { 2000000, 0.3f }, { 9000000, 0.9f } };
+			} else if (i == 1) {
+				state.overlap_us = 3000000;
+				state.tempo = 1.0371f;
+				state.from_us = 1000000;
+				state.to_us = state.end_us = 9000000;
+			} else {
+				state.lane_start_us = 4321098;
+				state.key_shift = -3;
+				state.key_lock = false;
+				state.offset_us = -12345;
+				state.cue_us = 777;
+				state.chapters = { { 0, QStringLiteral("\u00c5ngstr\u00f6m \"one\"") } };
+			}
+			node.add_tile(state);
+		}
+		made = node.set_states();
+		QVERIFY(node.save_set(kept));
+	}
+	auto same = [&](const std::vector<snurra_tile_state> &now, const QString &folder) {
+		if (now.size() != made.size()) return QStringLiteral("%1 tracks").arg(now.size());
+		for (size_t i = 0; i < made.size(); ++i) {
+			const snurra_tile_state &a = made[i], &b = now[i];
+			if (QString(a.source).replace(was, folder) != b.source) return QStringLiteral("%1: source %2").arg(i).arg(b.source);
+			if (a.row != b.row || a.column != b.column || a.level != b.level || a.tempo != b.tempo || a.key_lock != b.key_lock || a.key_shift != b.key_shift) return QStringLiteral("%1: its knobs").arg(i);
+			if (!(a.eq == b.eq)) return QStringLiteral("%1: eq").arg(i);
+			if (a.envelope != b.envelope || a.chapters != b.chapters) return QStringLiteral("%1: envelope or chapters").arg(i);
+			if (a.lane_start_us != b.lane_start_us || a.overlap_us != b.overlap_us || a.offset_us != b.offset_us || a.from_us != b.from_us || a.to_us != b.to_us || a.end_us != b.end_us || a.cue_us != b.cue_us)
+				return QStringLiteral("%1: its times").arg(i);
+		}
+		return QString();
+	};
+	std::vector<snurra_tile_state> read;
+	snurra_master_settings master;
+	QStringList missing;
+	QVERIFY(snurra_read_set(kept, read, master, &missing));
+	QCOMPARE(same(read, was), QString());
+	QVERIFY(missing.isEmpty());
+	/* And sounds so, to the sample. */
+	{
+		const auto a = snurra_open_timeline(made, 48000), b = snurra_open_timeline(read, 48000);
+		QCOMPARE(a->length(), b->length());
+		std::vector<float> first(2 * 4800), second(2 * 4800);
+		float loudest = 0;
+		for (int at = 0; at < 18; ++at) {
+			a->seek(at * 48000);
+			b->seek(at * 48000);
+			QCOMPARE(a->read(first.data(), 4800), b->read(second.data(), 4800));
+			QVERIFY2(first == second, qPrintable(QStringLiteral("other sound at %1 s").arg(at)));
+			for (float one : first) loudest = std::max(loudest, std::abs(one));
+		}
+		QVERIFY(loudest > 0.05f);
+	}
+	/* Into a window, playing from its beginning. */
+	{
+		snurra_node node;
+		QVERIFY(node.listen());
+		node.show();
+		QVERIFY(node.open_set(kept, true));
+		QCOMPARE(same(node.set_states(), was), QString());
+		QTRY_VERIFY_WITH_TIMEOUT(node.set_states()[0].playing && node.set_states()[0].position_now() > 200000, 5000);
+		QVERIFY(node.set_states()[0].position_now() < 5000000);
+		/* Into one with tiles, lanes below from a given place. */
+		QVERIFY(node.open_set(kept, false, 2 * 48000));
+		const std::vector<snurra_tile_state> both = node.set_states();
+		QCOMPARE(both.size(), size_t(6));
+		QCOMPARE(both[3].row, 2);
+		QCOMPARE(both[5].row, 3);
+		QCOMPARE(both[5].lane_start_us, qint64(6321098));
+	}
+	/* The folder moved, set and music together. */
+	const QString now = dir.filePath(QStringLiteral("now"));
+	QVERIFY(QDir().rename(was, now));
+	QVERIFY(snurra_read_set(now + QStringLiteral("/evening.snurraset"), read, master, &missing));
+	QCOMPARE(same(read, now), QString());
+	/* One tune gone: said, and the rest where it was. */
+	QVERIFY(QFile::remove(now + QStringLiteral("/music/1.wav")));
+	{
+		snurra_node node;
+		QVERIFY(node.listen());
+		node.show();
+		QVERIFY(node.open_set(now + QStringLiteral("/evening.snurraset"), false));
+		QMessageBox *box = node.findChild<QMessageBox *>(QStringLiteral("snurra-set-said"));
+		QVERIFY(box && box->text().contains(QLatin1String("music/1.wav")) && !box->text().contains(QLatin1String("music/0.wav")));
+		box->close();
+		QCOMPARE(node.set_states().size(), size_t(3));
+		QCOMPARE(node.set_states()[2].lane_start_us, made[2].lane_start_us);
+	}
+#ifdef CONFIG_SNURRA_DJ
+	/* On the decks: across them, each track on one; saved from there, the
+	 * same set; and on one deck alone while another plays. */
+	{
+		snurra_dj dj;
+		dj.resize(1200, 900);
+		dj.show();
+		snurra_media media;
+		media.path = now + QStringLiteral("/evening.snurraset");
+		QVERIFY(dj.load(0, media));
+		for (QMessageBox *box : dj.findChildren<QMessageBox *>()) box->close();
+		QTRY_COMPARE(dj.mixed().size(), qsizetype(3));
+		const QString again = dir.filePath(QStringLiteral("again.snurraset"));
+		QVERIFY(dj.save_set(again));
+		QVERIFY(snurra_read_set(again, read, master, &missing));
+		QCOMPARE(read.size(), size_t(3));
+		QCOMPARE(read[1].overlap_us, made[1].overlap_us);
+		QVERIFY(read[0].eq == made[0].eq);
+	}
+	{
+		snurra_dj dj;
+		dj.resize(1200, 900);
+		dj.show();
+		snurra_media media;
+		media.path = now + QStringLiteral("/music/0.wav");
+		QVERIFY(dj.load(0, media));
+		snurra_tile *one = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChild<snurra_tile *>();
+		one->set_playing(true);
+		media.path = now + QStringLiteral("/evening.snurraset");
+		QVERIFY(dj.load(1, media));
+		for (QMessageBox *box : dj.findChildren<QMessageBox *>()) box->close();
+		QVERIFY(one->playing());
+		snurra_tile *two = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-b"))->findChild<snurra_tile *>();
+		QVERIFY(two);
+		QCOMPARE(two->state().player.size(), size_t(3));
+	}
+#endif
+}
+
+void embed_test::a_file_that_is_no_set_is_said_and_changes_nothing() {
+	QTemporaryDir dir;
+	const QString path = dir.filePath(QStringLiteral("x.snurraset"));
+	auto put = [&path](const QByteArray &bytes) {
+		QFile file(path);
+		return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size();
+	};
+	std::vector<snurra_tile_state> states;
+	snurra_master_settings master;
+	QByteArray deep = "{\"source\":\"tone:440\"}";
+	for (int i = 0; i < 40; ++i) deep = "{\"source\":\"x\",\"tracks\":[" + deep + "]}";
+	for (const QByteArray &bad : { QByteArray(), QByteArray("not it"), QByteArray("{}"), QByteArray("{\"snurra_set\":1}"), QByteArray("{\"snurra_set\":1,\"tracks\":[{}]}"),
+		                           QByteArray("{\"snurra_set\":2,\"tracks\":[{\"source\":\"tone:440\"}]}"), QByteArray("{\"snurra_set\":1,\"tracks\":[" + deep + "]}") }) {
+		QVERIFY(put(bad));
+		QString why;
+		QVERIFY2(!snurra_read_set(path, states, master, nullptr, &why), bad.left(60).constData());
+		QVERIFY(states.empty() && !why.isEmpty());
+	}
+	/* Values no knob gives are brought inside what one can. */
+	QVERIFY(put("{\"snurra_set\":1,\"tracks\":[{\"source\":\"tone:440\",\"tempo\":0,\"level\":1e300,\"lane\":-5,\"from_us\":-1e300,\"stems\":[9,\"x\"],\"envelope\":[[5,2],[1,0.5],[\"a\"]],\"eq\":{\"db\":[99]}}],\"master\":{\"level\":50}}"));
+	QVERIFY(snurra_read_set(path, states, master));
+	QCOMPARE(states[0].tempo, 0.25f);
+	QCOMPARE(states[0].level, 100);
+	QCOMPARE(states[0].row, 0);
+	QCOMPARE(states[0].from_us, qint64(0));
+	QCOMPARE(states[0].eq.db[0], 6.0f);
+	QCOMPARE(states[0].envelope.size(), 1);
+	QCOMPARE(states[0].envelope[0].second, 1.0f);
+	QCOMPARE(master.level, 1.0f);
+	/* In a window, said, and what is there stays. */
+	snurra_node node;
+	QVERIFY(node.listen());
+	node.show();
+	node.play_file(QStringLiteral("tone:440"));
+	QVERIFY(put("junk"));
+	QVERIFY(!node.open_set(path, true));
+	QCOMPARE(node.set_states().size(), size_t(1));
+	QMessageBox *box = node.findChild<QMessageBox *>(QStringLiteral("snurra-set-said"));
+	QVERIFY(box);
+	box->close();
+	/* Nor is a set written where it cannot be, and it is said. */
+	QVERIFY(!node.save_set(dir.filePath(QStringLiteral("no/such/folder/a.snurraset"))));
 }
 
 /*

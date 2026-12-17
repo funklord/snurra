@@ -68,6 +68,7 @@
 #include "snurra/marker.h"
 #include "snurra/record_button.h"
 #include "snurra/render.h"
+#include "snurra/set_file.h"
 #include "snurra/midi.h"
 #include "snurra/snap.h"
 #include "snurra/source.h"
@@ -2058,6 +2059,58 @@ std::vector<snurra_tile_state> snurra_node::set_states() const {
 	return states;
 }
 
+bool snurra_node::save_set(const QString &to) {
+	const std::vector<snurra_tile_state> states = set_states();
+	if (states.empty()) return false;
+	const QString path = !to.isEmpty() ? to : snurra_ask_set_file(this, QFileInfo(m_tiles.first()->title()).completeBaseName());
+	if (path.isEmpty()) return false;
+	QString why;
+	if (!snurra_write_set(path, states, m_engine->master_settings(), &why)) {
+		snurra_say(this, QMessageBox::Warning, tr("Save the set"), tr("%1 was not written: %2").arg(path, why), QStringLiteral("snurra-set-said"));
+		return false;
+	}
+	m_set_file = path;
+	return true;
+}
+
+bool snurra_node::open_set(const QString &path, bool play, int64_t begin) {
+	std::vector<snurra_tile_state> states;
+	snurra_master_settings master;
+	QStringList missing;
+	QString why;
+	if (!snurra_read_set(path, states, master, &missing, &why)) {
+		snurra_say(this, QMessageBox::Warning, tr("Open a set"), tr("%1 was not opened: %2").arg(QFileInfo(path).fileName(), why), QStringLiteral("snurra-set-said"));
+		return false;
+	}
+	const bool joining = !m_tiles.isEmpty();
+	int last_row = -1;
+	for (snurra_tile *tile : m_tiles) last_row = std::max(last_row, tile->row());
+	const qint64 begin_us = joining ? qint64(snurra_frames_to_us(std::max<int64_t>(0, begin), m_engine->rate())) : 0;
+	setUpdatesEnabled(false);
+	for (size_t i = 0; i < states.size(); ++i) {
+		snurra_tile_state &state = states[i];
+		state.controls = !joining && i == 0;
+		if (joining) {
+			state.row += last_row + 1;
+			state.lane_start_us += begin_us;
+		}
+		add_tile(state);
+	}
+	setUpdatesEnabled(true);
+	if (!joining) {
+		m_engine->set_master_level(master.level);
+		for (int part = 0; part < 3; ++part) m_engine->set_master_eq(part, master.db[part]);
+		m_engine->set_limiter(master.limiter);
+		m_set_file = path;
+		if (play) start_group_at(0);
+	}
+	if (!missing.isEmpty())
+		snurra_say(this, QMessageBox::Information, tr("Open a set"),
+		           tr("%n of its tracks are not where they were, and are silent:", nullptr, int(missing.size())) + QLatin1Char('\n') + missing.mid(0, 12).join(QLatin1Char('\n')),
+		           QStringLiteral("snurra-set-said"));
+	return true;
+}
+
 void snurra_node::render_set(const QString &to) {
 	const std::vector<snurra_tile_state> states = set_states();
 	if (states.empty()) return;
@@ -2461,6 +2514,16 @@ void snurra_node::contextMenuEvent(QContextMenuEvent *event) {
 		render->setObjectName(QStringLiteral("snurra-render"));
 		render->setToolTip(tr("The whole set as it plays, into one file, faster than it plays"));
 		connect(render, &QAction::triggered, this, [this] { render_set(); });
+		/* To where it was last, at once; or to another place. */
+		if (!m_set_file.isEmpty()) {
+			QAction *save = menu.addAction(tr("Save the set %1").arg(QFileInfo(m_set_file).completeBaseName()));
+			save->setObjectName(QStringLiteral("snurra-save-set"));
+			connect(save, &QAction::triggered, this, [this] { save_set(m_set_file); });
+		}
+		QAction *save_as = menu.addAction(m_set_file.isEmpty() ? tr("Save the set...") : tr("Save the set as..."));
+		save_as->setObjectName(QStringLiteral("snurra-save-set-as"));
+		save_as->setToolTip(tr("Its lanes, crossings, tempos and EQs, in a file that opens as this window is; the music stays where it is"));
+		connect(save_as, &QAction::triggered, this, [this] { save_set(); });
 	}
 #ifdef CONFIG_SNURRA_FOLLOWERS
 	/* Those that play along with the lane heard most (sec 3g), as on the
@@ -2972,6 +3035,17 @@ void snurra_node::dropEvent(QDropEvent *event) {
 	if (!from_a_peer(event->mimeData(), m_path)) {
 		QStringList files = snurra_dropped(event->mimeData());
 		if (files.isEmpty()) return;
+		/* A set's lanes, below the others, from where it is dropped. */
+		const int64_t dropped_at = time_at_x(event->position().toPoint().x());
+		for (const QString &file : QStringList(files))
+			if (snurra_is_set(file)) {
+				open_set(file, false, dropped_at);
+				files.removeAll(file);
+			}
+		if (files.isEmpty()) {
+			event->acceptProposedAction();
+			return;
+		}
 		/* Directly over a track, it takes its place; anywhere else --
 		 * by the lower end, by the right -- each a lane of its own, coming
 		 * in where the drop is along the timeline, snapped to the beats

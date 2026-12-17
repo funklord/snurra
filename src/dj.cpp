@@ -61,6 +61,7 @@
 #include "snurra/record_button.h"
 #include "snurra/recording.h"
 #include "snurra/render.h"
+#include "snurra/set_file.h"
 #include "snurra/ride.h"
 #ifdef CONFIG_SNURRA_STEMS
 #include "snurra/separate.h"
@@ -986,6 +987,7 @@ public:
 	std::shared_ptr<std::atomic<bool>> list_stop;
 	bool fold();
 	std::vector<snurra_tile_state> set_now() const;
+	bool load_set(int deck, const QString &path);
 	snurra_desk desk_now() const;
 	double fader_over_level(int deck) const;
 	int64_t frame_moved(int deck) const;
@@ -3072,7 +3074,7 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 	render->setObjectName(QStringLiteral("snurra-render"));
 	render->setText(tr("render"));
 	render->setAccessibleName(tr("Render the set to FLAC"));
-	render->setToolTip(tr("The player unfolded on these decks, as it plays, into one FLAC file"));
+	render->setToolTip(tr("The player unfolded on these decks, as it plays, into one FLAC file. A right-click, or a finger held: the set saved as a file, or one opened"));
 	/* With nothing to render, said so that whoever mixes tunes by hand --
 	 * the usual case -- knows what to press instead (seen 2026-12-13: two
 	 * tunes loaded, and "no player is on the decks"). */
@@ -3082,6 +3084,24 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 			                         tr("Nothing here to render: render plays a set laid out in a player's window, opened on "
 			                            "these decks, into one FLAC file. What is played here by hand is kept with \"record\"."));
 	});
+	/* And kept as a file, or one opened: by its menu, a right-click or a
+	 * finger held, as the other buttons' further choices are. */
+	render->setContextMenuPolicy(Qt::ActionsContextMenu);
+	QAction *save_set_as = new QAction(tr("Save the set..."), render);
+	save_set_as->setObjectName(QStringLiteral("snurra-save-set-as"));
+	connect(save_set_as, &QAction::triggered, this, [this] {
+		if (!save_set())
+			snurra_say(this, QMessageBox::Information, tr("Save the set"),
+			           tr("No set is on the decks: one laid out in a player's window and opened here, or Auto DJ's list, can be saved."), QStringLiteral("snurra-set-said"));
+	});
+	QAction *open_set = new QAction(tr("Open a set..."), render);
+	open_set->setObjectName(QStringLiteral("snurra-open-set"));
+	connect(open_set, &QAction::triggered, this, [this] {
+		const QString path = QFileDialog::getOpenFileName(this, tr("Open a set"), QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("sets/folder")).toString(), tr("snurra's sets (*.snurraset)"));
+		if (!path.isEmpty()) d->load_set(0, path);
+	});
+	render->addActions({ save_set_as, open_set });
+	snurra_menu_on_hold(render);
 	d->buttons->addWidget(render);
 	/* And what they play as it is played, hands and all (recording.h). */
 	d->record = new snurra_record_button([this](bool make) {
@@ -3429,6 +3449,7 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 				}
 			});
 		}
+#endif
 		QStringList none;
 		for (const QString &path : paths)
 			if (QFileInfo(path).isFile() && snurra_lyrics_file(path).isEmpty()) none << path;
@@ -3742,8 +3763,61 @@ int snurra_dj::open(const snurra_media &media) {
 	return deck;
 }
 
+/*
+ * A set from its file (set_file.h): a player, as one handed over from a
+ * window -- across the decks where none plays, else on this one alone, a
+ * channel with a prepared mix in it, so that nothing heard is cut.
+ */
+bool snurra_dj_private::load_set(int deck, const QString &path) {
+	std::vector<snurra_tile_state> states;
+	snurra_master_settings master;
+	QStringList missing;
+	QString why;
+	if (!snurra_read_set(path, states, master, &missing, &why)) {
+		snurra_say(q, QMessageBox::Warning, snurra_dj::tr("Open a set"), snurra_dj::tr("%1 was not opened: %2").arg(QFileInfo(path).fileName(), why), QStringLiteral("snurra-set-said"));
+		return false;
+	}
+	if (!engine) engine = snurra_shared_engine();
+	snurra_tile_state outer = snurra_player_state(states, engine->rate());
+	outer.playing = false;
+	outer.position_us = 0;
+	outer.sampled_at_us = snurra_clock_us();
+	outer.controls = true;
+	const bool sounding = std::any_of(decks.begin(), decks.end(), [](const dj_deck *one) { return one->tile && one->tile->playing(); });
+	bool across = false;
+	if (!sounding) {
+		engine->set_master_level(master.level);
+		for (int part = 0; part < 3; ++part) engine->set_master_eq(part, master.db[part]);
+		engine->set_limiter(master.limiter);
+		across = unfold_player(outer, -1, 0);
+	}
+	if (!across) {
+		if (!sounding) end_score();
+		unload(deck);
+		install(deck, snurra_tile::embedded(*engine, outer, nullptr, decks[deck]), QFileInfo(path).completeBaseName());
+	}
+	if (!missing.isEmpty())
+		snurra_say(q, QMessageBox::Information, snurra_dj::tr("Open a set"),
+		           snurra_dj::tr("%n of its tracks are not where they were, and are silent:", nullptr, int(missing.size())) + QLatin1Char('\n') + missing.mid(0, 12).join(QLatin1Char('\n')),
+		           QStringLiteral("snurra-set-said"));
+	return true;
+}
+
+bool snurra_dj::save_set(const QString &to) {
+	std::vector<snurra_tile_state> set = d->set_now();
+	if (set.empty()) return false;
+	const QString path = !to.isEmpty() ? to : snurra_ask_set_file(this, QFileInfo(set.front().source).completeBaseName());
+	if (path.isEmpty()) return true;
+	if (!d->engine) d->engine = snurra_shared_engine();
+	QString why;
+	if (!snurra_write_set(path, set, d->engine->master_settings(), &why))
+		snurra_say(this, QMessageBox::Warning, tr("Save the set"), tr("%1 was not written: %2").arg(path, why), QStringLiteral("snurra-set-said"));
+	return true;
+}
+
 bool snurra_dj::load(int deck, const snurra_media &media) {
 	if (deck < 0 || deck >= d->decks.size() || (!media.bytes && media.path.isEmpty())) return false;
+	if (!media.bytes && snurra_is_set(media.path)) return d->load_set(deck, media.path);
 	/* A tune put on a deck by hand: the decks are the hand's again. */
 	d->end_score();
 	if (!media.path.isEmpty() && media.path == d->previewing) d->stop_preview();

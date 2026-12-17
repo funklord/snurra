@@ -30,7 +30,8 @@ listed tunes by itself, mixing each into the next; a deck set to
 **continuous** goes on into the next track of a mix, or the next file,
 with no gap and no silence between them. Behind each channel's
 EQ a spectrum shows what the EQ is doing. One button records all it sends
-out as you play it; a set laid out as a train is rendered to a file
+out as you play it; a set laid out in a window is saved as a file that
+opens as it was, or rendered to a file
 faster than it plays.
 
 Followers play along with the deck you hear most, in its tempo and its
