@@ -14,6 +14,7 @@
 #include <thread>
 #include <vector>
 
+#include "snurra/beat_map.h"
 #include "snurra/beats.h"
 #include "snurra/engine.h"
 
@@ -54,6 +55,16 @@ public:
 		QString source;          /* the file the deck plays; empty: none */
 		int audio_track = -1;
 		snurra_beat_grid grid;   /* its beats; beat 0 taken as a bar's first */
+		/* Every beat where it is, once known (beat_map.h): where they move
+		 * they are followed and not the grid, which then need not be. */
+		std::shared_ptr<const snurra_beat_map> map;
+		bool moving() const { return map && map->valid() && !map->steady; }
+		bool has_beats() const { return grid.valid() || moving(); }
+		/* Beats counted from the grid's first, or the map's: which is
+		 * heard at `frame`, and the frame beat `beat` is at; in the deck's
+		 * frames, at `rate`. */
+		double beat_of(double frame) const;
+		double frame_of(double beat) const;
 		int64_t at_us = 0;       /* `frame` is heard at `at_us` */
 		int64_t frame = 0;       /* in the deck's frames, at `rate` */
 		int rate = 48000;
@@ -84,8 +95,26 @@ public:
 	 * the grid's, 0 to 3 -- found by ear when a file is first followed
 	 * (snurra_bass_downbeat), and pressed over that. */
 	void set_one();
+	/* The same of the beat `beat`, counted from the grid's or the map's
+	 * first. Either is kept with the track, for every time it is played;
+	 * until find_one(), by ear again. */
+	void set_one_at(int64_t beat);
+	void find_one();
+	bool one_pressed() const { return m_one_pressed.load(std::memory_order_relaxed); }
 	int one() const { return m_one.load(std::memory_order_relaxed); }
 	/* The bar playing now, for a view and for a test; -1 none. */
+	/* For a view of it (follower_view.h): what it follows; which beat is
+	 * heard at `now_us`, from the bars' first, false with nothing
+	 * followed; and a bar of what it hears and will play, in rows(). */
+	lead_t lead() const;
+	bool heard_now(double &beat, int64_t now_us) const;
+	struct row_t {
+		bool known = false;                /* the bar is composed */
+		std::array<float, 16> plays{};     /* each sixteenth, how hard; 0 not */
+		std::array<float, 128> heard{};    /* what it listened to there, 0 to 1 */
+	};
+	virtual std::vector<QString> rows() const { return { QString() }; }
+	virtual void row(int at, int64_t bar, row_t &shown) const;
 	int64_t bar_now() const { return m_bar_now.load(std::memory_order_relaxed); }
 
 	/*
@@ -200,6 +229,8 @@ private:
 	uint64_t m_shared_seen = 0;       /* the bars another follower told, last taken */
 	uint64_t m_heard_version = 0;     /* of what was asked */
 	snurra_beat_grid m_heard_grid;
+	std::shared_ptr<const snurra_beat_map> m_heard_map;
+	bool m_heard_moving = false;
 	std::vector<float> m_heard_levels;
 	/* What each slot's bar was composed from, by m_made: one composed
 	 * since nothing changed is kept, so a loop plays its own bars again

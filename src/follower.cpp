@@ -15,6 +15,12 @@
 
 namespace {
 constexpr int64_t WRITING = INT64_MIN;
+/* Bars composed before they come: the next for what is played, those
+ * after it to be seen coming. */
+constexpr int AHEAD = 3;
+/* A bar's first beat found by the map is taken where it stands out this
+ * much (beat_map.h); else by where the chords change alone. */
+constexpr double SURE = 0.5;
 
 int64_t floor_div(int64_t a, int64_t b) { return a >= 0 ? a / b : -((-a + b - 1) / b); }
 size_t slot_of(int64_t bar) { return size_t(((bar % 16) + 16) % 16); }
@@ -38,7 +44,8 @@ QHash<QString, shared_one_t> shared_ones;
 uint64_t shared_versions = 0;
 
 QString shared_key(const snurra_follower::lead_t &lead) {
-	return lead.source + QLatin1Char('|') + QString::number(lead.audio_track);
+	/* Beats counted from the map's first are other beats. */
+	return lead.source + QLatin1Char('|') + QString::number(lead.audio_track) + (lead.moving() ? QLatin1String("|moving") : QLatin1String());
 }
 
 void share_one(const QString &key, int one, bool pressed, bool over) {
@@ -47,6 +54,18 @@ void share_one(const QString &key, int one, bool pressed, bool over) {
 	if (shared_ones.size() > 64) shared_ones.clear();
 	shared_ones.insert(key, shared_one_t{ one, pressed, ++shared_versions });
 }
+}
+
+double snurra_follower::lead_t::beat_of(double frame) const {
+	if (moving()) return map->beat_of(frame / rate);
+	const double scale = grid.rate > 0 ? double(grid.rate) / rate : 1.0;
+	return (frame - grid.first / scale) / (grid.period / scale);
+}
+
+double snurra_follower::lead_t::frame_of(double beat) const {
+	if (moving()) return map->time_of(beat) * rate;
+	const double scale = grid.rate > 0 ? double(grid.rate) / rate : 1.0;
+	return grid.first / scale + beat * grid.period / scale;
 }
 
 float snurra_follower::lead_t::stem_level(const QString &name) const {
@@ -107,19 +126,59 @@ void snurra_follower::set_one() {
 	}
 	if (per_us <= 0) return;
 	/* The beat heard, counted from the grid's own 0. */
-	const int64_t heard = int64_t(std::floor(beat + 0.5)) + counted_from;
+	set_one_at(int64_t(std::floor(beat + 0.5)) + counted_from);
+}
+
+void snurra_follower::set_one_at(int64_t beat) {
 	m_one_pressed.store(true, std::memory_order_relaxed);
-	const int one = int(((heard % 4) + 4) % 4);
+	const int one = int(((beat % 4) + 4) % 4);
 	m_one.store(one, std::memory_order_relaxed);
-	QString key;
+	lead_t lead;
 	{
 		std::lock_guard<std::mutex> hold(m_lock);
 		++m_asked_version;
-		key = shared_key(m_lead);
+		lead = m_lead;
 	}
-	/* For the other followers of the file too. */
-	share_one(key, one, true, true);
+	/* For the other followers of the file too; and for every time it is
+	 * played from now on, as the place in the file it was said of. */
+	share_one(shared_key(lead), one, true, true);
+	if (lead.has_beats() && !lead.source.isEmpty()) snurra_keep_one(lead.source, lead.audio_track, std::max(0.0, lead.frame_of(double(beat)) / std::max(1, lead.rate)));
 	m_wake.notify_all();
+}
+
+void snurra_follower::find_one() {
+	lead_t lead;
+	{
+		std::lock_guard<std::mutex> hold(m_lock);
+		lead = m_lead;
+	}
+	snurra_keep_one(lead.source, lead.audio_track, -1);
+	m_one_pressed.store(false, std::memory_order_relaxed);
+	share_one(shared_key(lead), lead.map && lead.map->valid() ? lead.map->one : 0, false, true);
+	m_wake.notify_all();
+}
+
+bool snurra_follower::heard_now(double &beat, int64_t now_us) const {
+	const uint32_t before = m_clock_version.load(std::memory_order_acquire);
+	const int64_t at_us = m_clock_us.load(std::memory_order_relaxed);
+	const double at_beat = m_clock_beat.load(std::memory_order_relaxed), per_us = m_clock_rate.load(std::memory_order_relaxed);
+	std::atomic_thread_fence(std::memory_order_acquire);
+	if ((before & 1u) != 0 || before != m_clock_version.load(std::memory_order_relaxed) || per_us <= 0) return false;
+	beat = at_beat + double(now_us - at_us) * per_us;
+	return true;
+}
+
+snurra_follower::lead_t snurra_follower::lead() const {
+	std::lock_guard<std::mutex> hold(m_lock);
+	return m_lead;
+}
+
+void snurra_follower::row(int, int64_t bar, row_t &shown) const {
+	shown = {};
+	std::array<uint32_t, 16> words;
+	if (!words_of(bar, words)) return;
+	shown.known = true;
+	for (size_t s = 0; s < 16; ++s) shown.plays[s] = words[s] ? 1.0f : 0.0f;
 }
 
 /* Every bar held is of something else now -- another file, or bars that
@@ -247,17 +306,22 @@ void snurra_follower::conduct(const lead_t &lead) {
 bool snurra_follower::pass(const lead_t &lead, uint64_t version, int64_t now_us) {
 	std::vector<float> &buffer = m_buffer, &stem_buffer = m_stem_buffer;
 	const snurra_beat_grid &grid = lead.grid;
-	if (!on() || !lead.playing || !grid.valid() || lead.source.isEmpty() || lead.rate <= 0 || lead.tempo <= 0) {
+	if (!on() || !lead.playing || !lead.has_beats() || lead.source.isEmpty() || lead.rate <= 0 || lead.tempo <= 0) {
 		m_clock_rate.store(0, std::memory_order_relaxed);
 		m_bar_now.store(-1, std::memory_order_relaxed);
 		return false;
 	}
-	/* The grid in the deck's frames. */
-	const double scale = grid.rate > 0 ? double(grid.rate) / double(lead.rate) : 1.0;
+	/* Another count of the beats -- the map come, and its beats not the
+	 * grid's: which of them is a bar's first is found again in it. */
+	if (lead.moving() != m_heard_moving || (lead.map && !m_heard_map)) {
+		m_downbeat_sought = false;
+		m_shared_seen = 0;
+	}
 	const int one = m_one.load(std::memory_order_relaxed);
-	/* Bars from the beat taken as the first, `one` after the grid's. */
-	const double period = grid.period / scale, first = grid.first / scale + one * period;
-	const double beat_at = (double(lead.frame) - first) / period;
+	/* Bars from the beat taken as the first, `one` after the first. The
+	 * clock is straight from here to the next telling, at the tempo here. */
+	const double beat_at = lead.beat_of(double(lead.frame)) - one;
+	const double period = std::max(1.0, lead.frame_of(beat_at + one + 0.5) - lead.frame_of(beat_at + one - 0.5));
 	const double per_us = double(lead.rate) * lead.tempo / 1e6 / period;
 	m_clock_version.fetch_add(1, std::memory_order_relaxed);
 	std::atomic_thread_fence(std::memory_order_release);
@@ -305,11 +369,14 @@ bool snurra_follower::pass(const lead_t &lead, uint64_t version, int64_t now_us)
 	}
 	/* The beats heard are counted from the first: a new one, heard
 	 * again. */
-	if (one != m_heard_one || grid.period != m_heard_grid.period || grid.first != m_heard_grid.first) {
+	if (one != m_heard_one || grid.period != m_heard_grid.period || grid.first != m_heard_grid.first || lead.moving() != m_heard_moving) {
 		m_heard_one = one;
 		m_heard_grid = grid;
+		m_heard_map = lead.map;
 		forget_bars();
 	}
+	m_heard_map = lead.map;
+	m_heard_moving = lead.moving();
 	if (!m_reader) return false;
 	/* The stem it hears from, where the track has stems. */
 	if (lead.stems != m_stem_of) {
@@ -334,9 +401,10 @@ bool snurra_follower::pass(const lead_t &lead, uint64_t version, int64_t now_us)
 		for (size_t slot = 0; slot < m_slot_made.size(); ++slot)
 			if (slot != slot_of(bar_now)) m_slot_made[slot] = 0;
 	}
-	const int64_t frames = std::max<int64_t>(64, std::llround(period));
-	/* One beat from `start`: the mix's frames and the stem's. */
-	auto read = [&](snurra_source *from, std::vector<float> &into, int64_t start) {
+	/* One beat, `beat` from the first there is: the mix's frames and the
+	 * stem's. */
+	auto read = [&](snurra_source *from, std::vector<float> &into, int64_t beat) {
+		const int64_t start = std::llround(lead.frame_of(double(beat))), frames = std::max<int64_t>(64, std::llround(lead.frame_of(double(beat) + 1)) - start);
 		into.assign(size_t(2 * frames), 0.0f);
 		if (!from || start < 0) return int64_t(0);
 		from->seek(start);
@@ -358,8 +426,21 @@ bool snurra_follower::pass(const lead_t &lead, uint64_t version, int64_t now_us)
 	 */
 	if (!m_downbeat_sought) {
 		m_downbeat_sought = true;
-		const double grid_first = grid.first / scale;
-		const int64_t from = std::max<int64_t>(0, int64_t(std::floor((double(lead.frame) - grid_first) / period)));
+		/* As a person said once, whatever is found; else by all there is to
+		 * tell it by, over the whole of the track. */
+		const double kept = snurra_kept_one(lead.source, lead.audio_track);
+		const bool told = lead.map && lead.map->valid() && lead.map->sure >= SURE;
+		if (kept >= 0 || told) {
+			const int64_t beat = kept >= 0 ? std::llround(lead.beat_of(kept * lead.rate)) : lead.map->one;
+			const int is = int(((beat % 4) + 4) % 4);
+			share_one(shared_key(lead), is, kept >= 0, true);
+			if (is != one) {
+				m_one.store(is, std::memory_order_relaxed);
+				return true;
+			}
+			return false;
+		}
+		const int64_t from = std::max<int64_t>(0, int64_t(std::floor(lead.beat_of(double(lead.frame)))));
 		/* From the harmony for every follower, the drums' too, so the
 		 * bars are the ones the bass would hear: the stem carrying it
 		 * where there is one, else the mix. */
@@ -372,7 +453,7 @@ bool snurra_follower::pass(const lead_t &lead, uint64_t version, int64_t now_us)
 		}
 		std::vector<snurra_bass_beat> run;
 		for (int64_t k = 0; k < 32 && !m_one_pressed.load(std::memory_order_relaxed); ++k) {
-			const int64_t got = read(harmony, buffer, std::llround(grid_first + double(from + k) * period));
+			const int64_t got = read(harmony, buffer, from + k);
 			run.push_back(got > 0 ? snurra_bass_hear(buffer.data(), got, lead.rate) : snurra_bass_beat());
 		}
 		const int found = snurra_bass_downbeat(run);
@@ -390,15 +471,14 @@ bool snurra_follower::pass(const lead_t &lead, uint64_t version, int64_t now_us)
 	 * 2026-12-16: after a jump back nothing was composed before the
 	 * deck had come up to there again, and a loop of four bars lost
 	 * its first to the one after its last. */
-	for (int64_t bar = bar_now; bar <= bar_now + 1; ++bar) {
+	for (int64_t bar = bar_now; bar <= bar_now + AHEAD; ++bar) {
 		const size_t slot = slot_of(bar);
 		if (m_slot_bar[slot].load(std::memory_order_relaxed) == bar && m_slot_made[slot] == m_made) continue;
 		for (int b = 0; b < 4; ++b) {
 			const int64_t index = 4 * bar + b;
 			if (heard(index)) continue;
-			const int64_t start = std::llround(first + double(index) * period);
-			const int64_t got = read(m_reader.get(), buffer, start);
-			const int64_t stem_got = m_stem && got > 0 ? read(m_stem.get(), stem_buffer, start) : 0;
+			const int64_t got = read(m_reader.get(), buffer, index + one);
+			const int64_t stem_got = m_stem && got > 0 ? read(m_stem.get(), stem_buffer, index + one) : 0;
 			hear(index, buffer.data(), got, stem_got > 0 ? stem_buffer.data() : nullptr, stem_got, lead.rate);
 		}
 		m_slot_composed[slot] = compose(bar, lead);
@@ -409,7 +489,7 @@ bool snurra_follower::pass(const lead_t &lead, uint64_t version, int64_t now_us)
 	}
 	/* A fill laid over them where one is asked or due, or its next bar has
 	 * since been composed; told to the callback only where it differs. */
-	for (int64_t bar = bar_now; bar <= bar_now + 1; ++bar) {
+	for (int64_t bar = bar_now; bar <= bar_now + AHEAD; ++bar) {
 		const size_t slot = slot_of(bar);
 		const std::array<uint32_t, 16> words = filled(bar, lead);
 		if (words == m_slot_given[slot] && m_slot_bar[slot].load(std::memory_order_relaxed) == bar) continue;
@@ -526,7 +606,7 @@ snurra_follower::lead_t snurra_follower_lead(const QList<snurra_tile *> &tiles) 
 	snurra_follower::lead_t lead;
 	float loudest = SNURRA_FOLLOW_LEAST;
 	for (snurra_tile *tile : tiles) {
-		if (!tile || !tile->playing() || tile->deck()->heard_gain() <= loudest || !tile->beats().valid()) continue;
+		if (!tile || !tile->playing() || tile->deck()->heard_gain() <= loudest) continue;
 		snurra_deck *sound = tile->deck();
 		const int64_t at_us = snurra_clock_us();
 		/* A deck playing a whole player (sec 3f) is followed through the
@@ -546,12 +626,17 @@ snurra_follower::lead_t snurra_follower_lead(const QList<snurra_tile *> &tiles) 
 			if (track < 0 || !tile->player_track_at(track, frame, track_frame, track_tempo)) continue;
 			played = tile->player_track(track);
 			grid = tile->player_grid(track);
-			if (!played.player.empty() || !grid.valid() || track_tempo <= 0) continue;
+			if (!played.player.empty() || track_tempo <= 0) continue;
 			frame = int64_t(std::llround(track_frame));
 			tempo *= track_tempo;
 			semitones += played.key_shift + (played.key_lock ? 0 : int(std::lround(12 * std::log2(double(played.tempo)))));
 		}
+		/* Its beats one by one, read from the file on a thread of their own
+		 * the first time; a grid a person set is theirs, and stays. */
+		std::shared_ptr<const snurra_beat_map> map = snurra_beat_map_of(played.sound_source(), played.audio_track, grid);
+		if (!grid.valid() && !(map && map->valid())) continue;
 		loudest = sound->heard_gain();
+		lead.map = map;
 		lead.source = played.sound_source();
 		lead.audio_track = played.audio_track;
 		lead.grid = grid;

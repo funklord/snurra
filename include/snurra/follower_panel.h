@@ -95,6 +95,9 @@ public:
 	 * longer group in a row where none does. */
 	int height_at(int wide) const;
 	int width_in(int high) const;
+	/* Its view of what is coming (follower_view.h), away where a rack is
+	 * too low for it: a phone on its side. */
+	void set_view_shown(bool shown);
 	/* A knob's value, as it stands. */
 	int value(const char *name) const;
 	/* The instrument chosen, 0 where there is no list. */
@@ -132,6 +135,7 @@ private:
 	shape_t shape_at(int wide) const;
 	int knobs_high(const shape_t &shape) const;
 	int above_knobs() const;
+	int view_high() const;
 	int side_wide() const;
 	void keep_changes(const char *name, QAbstractSlider *slider, int home);
 	int least_wide() const;
@@ -145,6 +149,7 @@ private:
 	QList<knob_t> m_knobs;
 	QHBoxLayout *m_head = nullptr;
 	QWidget *m_tools = nullptr;   /* "one", the instrument, the style */
+	class snurra_follower_view *m_view = nullptr;
 	QWidget *m_inside = nullptr;  /* all under the head */
 	QWidget *m_side = nullptr;    /* the level and the dynamics */
 	bool m_folded = false;

@@ -2,6 +2,8 @@
 #include "snurra/fill.h"
 #include "snurra/fx.h"
 
+#include <QCoreApplication>
+
 #include <algorithm>
 #include <cmath>
 #include <numeric>
@@ -112,6 +114,7 @@ snurra_drum_beat snurra_drum_hear(const float *stereo, int64_t frames, int rate)
 		for (int part = 0; part < SNURRA_DRUM_PARTS; ++part) {
 			float &kept = beat.band[size_t(part)][q];
 			kept = std::max(kept, float(levels[part]));
+			beat.fine[size_t(part)][size_t(block)] = float(levels[part]);
 			beat.heard = beat.heard || levels[part] > 1e-5;
 		}
 	}
@@ -453,10 +456,40 @@ bool snurra_drum_follower::hits_of(int64_t bar, snurra_drum_bar &hits) const {
 	return true;
 }
 
+void snurra_drum_follower::forget() {
+	m_heard.clear();
+	std::lock_guard<std::mutex> hold(lock());
+	m_seen.clear();
+	m_seen_most.fill(0);
+}
+
 /* Where the drums hit, from their stem where there is one. */
 void snurra_drum_follower::hear(int64_t index, const float *mix, int64_t frames, const float *stem, int64_t stem_frames, int rate) {
-	if (stem && stem_frames > 0) m_heard[index] = snurra_drum_hear(stem, stem_frames, rate);
-	else m_heard[index] = frames > 0 ? snurra_drum_hear(mix, frames, rate) : snurra_drum_beat();
+	const snurra_drum_beat heard = stem && stem_frames > 0 ? snurra_drum_hear(stem, stem_frames, rate) : frames > 0 ? snurra_drum_hear(mix, frames, rate) : snurra_drum_beat();
+	m_heard[index] = heard;
+	std::lock_guard<std::mutex> hold(lock());
+	m_seen[index] = heard.fine;
+	while (m_seen.size() > 64) m_seen.erase(index > m_seen.begin()->first + 32 ? m_seen.begin() : std::prev(m_seen.end()));
+	for (size_t part = 0; part < SNURRA_DRUM_PARTS; ++part)
+		for (float one : heard.fine[part]) m_seen_most[part] = std::max(m_seen_most[part], one);
+}
+
+std::vector<QString> snurra_drum_follower::rows() const {
+	return { QCoreApplication::translate("snurra_drum_follower", "hat"), QCoreApplication::translate("snurra_drum_follower", "snare"), QCoreApplication::translate("snurra_drum_follower", "kick") };
+}
+
+void snurra_drum_follower::row(int at, int64_t bar, row_t &shown) const {
+	shown = {};
+	snurra_drum_bar hits;
+	if (at < 0 || at > 2 || !hits_of(bar, hits)) return;
+	const size_t part = at == 0 ? SNURRA_DRUM_HAT : at == 1 ? SNURRA_DRUM_SNARE : SNURRA_DRUM_KICK;
+	shown.known = true;
+	for (size_t s = 0; s < 16; ++s) shown.plays[s] = hits[s].velocity[part];
+	std::lock_guard<std::mutex> hold(lock());
+	if (m_seen_most[part] <= 0) return;
+	for (int b = 0; b < 4; ++b)
+		if (const auto known = m_seen.find(4 * bar + b); known != m_seen.end())
+			for (size_t i = 0; i < 32; ++i) shown.heard[size_t(32 * b) + i] = known->second[part][i] / m_seen_most[part];
 }
 
 std::array<uint32_t, 16> snurra_drum_follower::compose(int64_t bar, const lead_t &lead) {

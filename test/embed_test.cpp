@@ -67,6 +67,9 @@
 
 #include "back_key.h"
 #include "snurra/in_window.h"
+#ifdef CONFIG_SNURRA_FOLLOWERS
+#include "snurra/follower_view.h"
+#endif
 #include "snurra/set_file.h"
 #include "snurra/clock.h"
 #include "snurra/engine.h"
@@ -14243,6 +14246,28 @@ void embed_test::the_drum_follower_plays_under_a_deck_and_its_panel_sets_it() {
 	for (int s = 0; s < 16; ++s)
 		if (hits[size_t(s)].velocity[SNURRA_DRUM_KICK] > 0) kicks.insert(s);
 	QVERIFY2(kicks == (std::set<int>{ 0, 4, 8, 12 }), qPrintable(QStringLiteral("%1 kicks").arg(kicks.size())));
+	/* The view: what is coming is there before it is heard; a beat pressed
+	 * is a bar's first, at once, and the next time the track is played. */
+	{
+		snurra_follower_view *view = panel->findChild<snurra_follower_view *>();
+		QVERIFY(view && view->isVisible());
+		double now = 0;
+		QTRY_VERIFY_WITH_TIMEOUT(drums->heard_now(now, snurra_clock_us()), 10000);
+		const int64_t next = int64_t(std::floor(now / 4)) + 2;
+		snurra_follower::row_t kick;
+		QTRY_VERIFY_WITH_TIMEOUT((drums->row(2, next, kick), kick.known), 4000);
+		QVERIFY(kick.plays[0] > 0);
+		QTest::qWait(100);
+		const int was = drums->one();
+		const double pressed = std::floor(view->beat_at(view->width() / 2.0) / 4) * 4 + 3;   /* a bar's last beat */
+		QTest::mouseClick(view, Qt::LeftButton, {}, QPoint(int(std::lround(view->x_of(pressed))), view->height() / 2));
+		QCOMPARE(drums->one(), (was + 3) % 4);
+		QVERIFY(drums->one_pressed());
+		const double kept = snurra_kept_one(path, deck->state().audio_track);
+		QVERIFY2(kept >= 0 && std::abs(std::remainder(kept / 0.5 - drums->one(), 4)) < 0.05, qPrintable(QString::number(kept)));
+		drums->find_one();
+		QVERIFY(!drums->one_pressed() && snurra_kept_one(path, deck->state().audio_track) < 0);
+	}
 	/* The main output so far, its left channel. */
 	auto captured = [&captures] {
 		QFile file(QDir(captures.path()).filePath(QStringLiteral("%1.capture").arg(QCoreApplication::applicationPid())));

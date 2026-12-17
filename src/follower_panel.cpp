@@ -19,6 +19,7 @@
 
 #include "snurra/controls.h"
 #include "snurra/follower.h"
+#include "snurra/follower_view.h"
 
 Q_LOGGING_CATEGORY(follower_panel_log, "snurra.follower.panel", QtInfoMsg)
 
@@ -66,6 +67,10 @@ snurra_follower_panel::snurra_follower_panel(const char *word, int number, const
 	top->setContentsMargins(0, 0, 0, 0);
 	top->addWidget(m_one);
 	main->addWidget(m_tools);
+	/* What it plays to, and what it will play. */
+	m_view = new snurra_follower_view(m_follower, qstrcmp(word, "drum") == 0 ? 3 : 1, m_inside);
+	m_view->setObjectName(QStringLiteral("snurra-%1-view").arg(m_word));
+	main->addWidget(m_view);
 	QSettings kept = settings();
 	/* The two groups, and the line between them. */
 	m_plays = new QWidget(this);
@@ -291,11 +296,19 @@ int snurra_follower_panel::knobs_high(const shape_t &shape) const {
 /* The side's column, and the gap before it. */
 int snurra_follower_panel::side_wide() const { return m_side->sizeHint().width() + m_inside->layout()->spacing(); }
 
+int snurra_follower_panel::view_high() const { return m_view->isHidden() ? 0 : m_view->sizeHint().height() + layout()->spacing(); }
+
+void snurra_follower_panel::set_view_shown(bool shown) {
+	if (shown == !m_view->isHidden()) return;
+	m_view->setVisible(shown);
+	updateGeometry();
+}
+
 /* Its margins, its head and its tools: all but the knobs. */
 int snurra_follower_panel::above_knobs() const {
 	const int gap = layout()->spacing();
 	const int margins = layout()->contentsMargins().top() + layout()->contentsMargins().bottom();
-	return margins + m_head->sizeHint().height() + (m_folded ? 0 : gap + m_tools->sizeHint().height() + gap);
+	return margins + m_head->sizeHint().height() + (m_folded ? 0 : gap + m_tools->sizeHint().height() + gap + view_high());
 }
 
 int snurra_follower_panel::least_wide() const {
@@ -351,7 +364,8 @@ QSize snurra_follower_panel::minimumSizeHint() const {
 	const int row = m_folded ? 0 : widest().height() + m_plays_grid->verticalSpacing();
 	const int margins = layout()->contentsMargins().top() + layout()->contentsMargins().bottom();
 	const int side = m_folded ? 0 : margins + m_head->sizeHint().height() + layout()->spacing() + m_side->minimumSizeHint().height();
-	return { least_wide(), std::max(side, above_knobs() + row) };
+	/* Without the view, which goes where there is no height for it. */
+	return { least_wide(), std::max(side, above_knobs() - (m_folded ? 0 : view_high()) + row) };
 }
 
 QSize snurra_follower_panel::sizeHint() const {

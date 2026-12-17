@@ -26,7 +26,7 @@ namespace {
 constexpr int RATE = 48000;
 /* The versions of each value, as the two ways work them out: raised when
  * that way's value would come out differently. */
-constexpr int BEATS_FULL = 1, BEATS_QUICK = 1;
+constexpr int BEATS_FULL = 2, BEATS_QUICK = 2;   /* 2: on the beat, not between */
 constexpr int KEY_FULL = 1, KEY_QUICK = 1;
 constexpr int LOUDNESS_FULL = 1, LOUDNESS_QUICK = 1;
 constexpr int REPEATS_FULL = 1, REPEATS_QUICK = 1;
@@ -358,7 +358,7 @@ snurra_scans snurra_known_scans(const QString &path) {
 	if (snurra_cached_beats(path, -1, RATE, grid) && grid.complete) {
 		QHash<QString, QJsonObject> made;
 		put_hearing(grid, made);
-		for (const char *name : { "beats", "key", "loudness", "repeats" }) take(QLatin1String(name), 1, made.value(QLatin1String(name)));
+		for (const char *name : { "beats", "key", "loudness", "repeats" }) take(QLatin1String(name), qstrcmp(name, "beats") == 0 ? BEATS_FULL : 1, made.value(QLatin1String(name)));
 	}
 	/* A grid set by hand, over whatever was found: and what was made of
 	 * the one found is made again, its stamp another. */

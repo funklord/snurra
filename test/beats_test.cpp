@@ -34,6 +34,7 @@
 #include <cstdio>
 #include <vector>
 
+#include "snurra/beat_map.h"
 #include "snurra/beats.h"
 #include "snurra/sections.h"
 #include "snurra/deck.h"
@@ -159,6 +160,9 @@ private slots:
 	void a_tune_whose_accents_move_has_its_tempo();
 	void a_dotted_rhythm_is_not_taken_for_the_beat();
 	void a_fingerprint_knows_a_tune_however_it_is_encoded();
+	void a_house_beat_is_on_its_kicks_and_not_its_open_hats();
+	void a_bands_moving_beat_is_followed_where_a_grid_is_not();
+	void the_beats_of_files_named();
 	void acoustid_is_asked_and_its_answer_read();
 	void who_to_ask_lrclib_for_is_read_from_tags_and_names();
 	void lrclibs_answer_is_the_same_recording_or_words_alone();
@@ -1075,8 +1079,8 @@ void beats_test::a_grid_set_by_hand_outlives_a_new_analysis() {
 
 /*
  * Each value worked out kept with a version of its own (the holder,
- * 2026-12-15): a line of today's one-number form read as version 1 of
- * each; one whose catchiness is of another version given with its tempo,
+ * 2026-12-15): a line of the old one-number form is version 1 of each, its
+ * tempo's since outdone (2026-12-17) and so not given; one whose catchiness is of another version given with its tempo,
  * key and loudness but no catchiness, and marked to be read again; one
  * whose tempo is, not given at all. The voice the same.
  */
@@ -1097,11 +1101,10 @@ void beats_test::each_value_kept_has_its_own_version() {
 	};
 	snurra_beat_grid grid;
 	keep(QStringLiteral("a6 24000 100 12 48000 9 0.8 -9.5 0.9 0.7 1 96000 10"));
-	QVERIFY(snurra_cached_beats(file, -1, 48000, grid));
-	QVERIFY(grid.complete && grid.bpm() == 120 && grid.key == 9 && grid.loudness_known && std::abs(grid.repeat - 0.7f) < 1e-6f && grid.hook_at == 96000);
+	QVERIFY(!snurra_cached_beats(file, -1, 48000, grid));
 	keep(QStringLiteral("a5 24000 100 12 48000 9 0.8 -9.5 0.9"));
 	QVERIFY(!snurra_cached_beats(file, -1, 48000, grid));
-	keep(QStringLiteral("t1 24000 100 12 48000 k1 9 0.8 l1 -9.5 0.9 c999 0.7 1 96000 10"));
+	keep(QStringLiteral("t2 24000 100 12 48000 k1 9 0.8 l1 -9.5 0.9 c999 0.7 1 96000 10"));
 	grid = snurra_beat_grid{};
 	QVERIFY(snurra_cached_beats(file, -1, 48000, grid));
 	QVERIFY(!grid.complete && grid.bpm() == 120 && grid.key == 9 && grid.loudness_known && grid.repeat < 0);
@@ -1819,4 +1822,168 @@ void beats_test::the_lyrics_button_fetches_keeps_and_says() {
 #else
 	QSKIP("built without the lyrics");
 #endif
+}
+
+/*
+ * Four on the floor with the open hat between the kicks louder, in what
+ * rises over every high bin, than the kicks are: the grid stood on the
+ * hats in some twenty of the holder's 55 club tracks (2026-12-17).
+ */
+void beats_test::a_house_beat_is_on_its_kicks_and_not_its_open_hats() {
+	constexpr int RATE = 48000, BEAT = 23415;   /* 123 BPM */
+	const int first = 5000, frames = 60 * RATE;
+	std::vector<float> sound(size_t(2 * frames), 0.0f);
+	std::mt19937 random(5);
+	std::uniform_real_distribution<float> noise(-1, 1);
+	float before = 0;
+	for (int i = 0; i < frames; ++i) {
+		const int kick = ((i - first) % BEAT + BEAT) % BEAT, hat = ((i - first - BEAT / 2) % BEAT + BEAT) % BEAT;
+		const double t = double(kick) / RATE, h = double(hat) / RATE;
+		const float hiss = noise(random), bright = hiss - before;   /* the highs of it */
+		before = hiss;
+		double v = 0.8 * std::exp(-t / 0.12) * std::sin(2 * M_PI * (50 * t + 4 * (1 - std::exp(-t / 0.03))));
+		v += 0.12 * std::exp(-t / 0.02) * hiss;                      /* a clap on it, quiet */
+		v += 0.35 * std::exp(-h / 0.06) * bright;
+		sound[size_t(2 * i)] = sound[size_t(2 * i + 1)] = float(v);
+	}
+	class given : public snurra_source {
+	public:
+		explicit given(const std::vector<float> &sound) : m_sound(sound) {}
+		int read(float *out, int wanted) override {
+			const int n = int(std::min<int64_t>(wanted, length() - m_at));
+			std::copy_n(m_sound.begin() + 2 * m_at, 2 * std::max(0, n), out);
+			m_at += std::max(0, n);
+			return std::max(0, n);
+		}
+		bool at_end() const override { return m_at >= length(); }
+		void seek(int64_t frame) override { m_at = std::clamp<int64_t>(frame, 0, length()); }
+		int64_t position() const override { return m_at; }
+		int64_t length() const override { return int64_t(m_sound.size() / 2); }
+
+	private:
+		const std::vector<float> &m_sound;
+		int64_t m_at = 0;
+	} source(sound);
+	const snurra_beat_grid grid = snurra_find_beats(source, RATE);
+	QVERIFY(grid.valid());
+	QVERIFY2(std::abs(grid.bpm() - 123) < 0.1, qPrintable(QString::number(grid.bpm())));
+	const double off = std::remainder(grid.first - first, grid.period) / grid.period;
+	QVERIFY2(std::abs(off) < 0.06, qPrintable(QStringLiteral("%1 of a beat off the kick").arg(off)));
+}
+
+/*
+ * A band's tempo, from 100 to 108 and back over two minutes, is followed
+ * to within 35 ms of every hit where one tempo is off by beats; a drum
+ * machine's keeps the grid; and noise has no beat. The bar's first beat,
+ * where the notes change and the kick is, is found. Kept, it is the same.
+ */
+void beats_test::a_bands_moving_beat_is_followed_where_a_grid_is_not() {
+	constexpr int RATE = SNURRA_BEAT_MAP_RATE, SECONDS = 120;
+	class given : public snurra_source {
+	public:
+		explicit given(std::vector<float> sound) : m_sound(std::move(sound)) {}
+		int read(float *out, int wanted) override {
+			const int n = int(std::clamp<int64_t>(length() - m_at, 0, wanted));
+			std::copy_n(m_sound.begin() + 2 * m_at, 2 * n, out);
+			m_at += n;
+			return n;
+		}
+		bool at_end() const override { return m_at >= length(); }
+		void seek(int64_t frame) override { m_at = std::clamp<int64_t>(frame, 0, length()); }
+		int64_t position() const override { return m_at; }
+		int64_t length() const override { return int64_t(m_sound.size() / 2); }
+
+	private:
+		std::vector<float> m_sound;
+		int64_t m_at = 0;
+	};
+	/* Kick, snare, kick, snare, a chord a bar, from the second beat of one. */
+	auto played = [](const std::vector<double> &beats, int first_one) {
+		std::vector<float> sound(size_t(2 * SECONDS * RATE), 0.0f);
+		std::mt19937 random(3);
+		std::uniform_real_distribution<float> noise(-1, 1);
+		const double roots[4] = { 220, 174.6, 130.8, 196 };
+		for (size_t b = 0; b < beats.size(); ++b) {
+			const int in_bar = int((b + 4 - size_t(first_one)) % 4), bar = int((b + 4 - size_t(first_one)) / 4);
+			const int from = int(beats[b] * RATE);
+			const double until = b + 1 < beats.size() ? beats[b + 1] : SECONDS;
+			for (int i = from; i < std::min(int(until * RATE), SECONDS * RATE); ++i) {
+				const double t = double(i - from) / RATE, root = roots[bar % 4];
+				double v = 0.10 * (std::sin(2 * M_PI * root * i / RATE) + std::sin(2 * M_PI * root * 1.2599 * i / RATE) + std::sin(2 * M_PI * root * 1.4983 * i / RATE));
+				v += in_bar % 2 == 0 ? 0.6 * std::exp(-t / 0.1) * std::sin(2 * M_PI * 60 * t) : 0.3 * std::exp(-t / 0.06) * noise(random);
+				sound[size_t(2 * i)] = sound[size_t(2 * i + 1)] = float(v);
+			}
+		}
+		return sound;
+	};
+	std::vector<double> moving, even;
+	for (double at = 0.4; at < SECONDS - 0.7; at += 60 / (104 - 4 * std::cos(2 * M_PI * at / SECONDS))) moving.push_back(at);
+	for (double at = 0.4; at < SECONDS - 0.7; at += 60 / 104.0) even.push_back(at);
+	auto furthest = [](const snurra_beat_map &map, const std::vector<double> &beats) {
+		double most = 0;
+		for (size_t b = 4; b + 4 < beats.size(); ++b) {
+			const double at = map.beat_of(beats[b]);
+			most = std::max(most, std::abs(map.time_of(std::round(at)) - beats[b]));
+		}
+		return most;
+	};
+	{
+		given source(played(moving, 1));
+		const snurra_beat_map map = snurra_find_beat_map(source, snurra_beat_grid());
+		QVERIFY(map.valid() && !map.steady);
+		QVERIFY2(furthest(map, moving) < 0.035, qPrintable(QString::number(furthest(map, moving))));
+		/* A grid at its middle tempo is told from it. */
+		const snurra_beat_grid middle{ 60.0 / 104 * RATE, 0.4 * RATE, 10, RATE };
+		QVERIFY(!snurra_find_beat_map(source, middle).steady);
+		const int64_t one = std::llround(map.beat_of(moving[1]));
+		QCOMPARE(int64_t(map.one), one % 4);
+		QTemporaryDir dir;
+		const QString path = dir.filePath(QStringLiteral("a.wav"));
+		QFile file(path);
+		QVERIFY(file.open(QIODevice::WriteOnly) && file.write("x") == 1);
+		file.close();
+		snurra_cache_beat_map(path, -1, middle, map);
+		snurra_beat_map back;
+		QVERIFY(snurra_cached_beat_map(path, -1, middle, back));
+		QCOMPARE(back.at.size(), map.at.size());
+		QVERIFY(std::abs(back.at.back() - map.at.back()) < 1e-3 && back.one == map.one && back.steady == map.steady);
+		QVERIFY(!snurra_cached_beat_map(path, -1, snurra_beat_grid(), back));
+		/* There and back again, and on past either end. */
+		for (double at : { -3.0, 0.0, 17.3, 200.0, 400.5 }) QVERIFY(std::abs(map.beat_of(map.time_of(at)) - at) < 1e-6);
+	}
+	{
+		given source(played(even, 2));
+		const snurra_beat_grid grid{ 60.0 / 104 * RATE, 0.4 * RATE, 10, RATE };
+		const snurra_beat_map map = snurra_find_beat_map(source, grid);
+		QVERIFY(map.steady);
+		QVERIFY(furthest(map, even) < 0.001);
+		QCOMPARE(map.one, 2);
+	}
+	{
+		std::vector<float> sound(size_t(2 * 40 * RATE));
+		std::mt19937 random(9);
+		std::uniform_real_distribution<float> noise(-0.3f, 0.3f);
+		for (float &one : sound) one = noise(random);
+		given source(std::move(sound));
+		QVERIFY(!snurra_find_beat_map(source, snurra_beat_grid()).valid());
+	}
+}
+
+/* For a person: SNURRA_MAP_FILES names a list of files; each one's beats,
+ * on a line of its own, to SNURRA_MAP_OUT. */
+void beats_test::the_beats_of_files_named() {
+	QFile list(qEnvironmentVariable("SNURRA_MAP_FILES")), out(qEnvironmentVariable("SNURRA_MAP_OUT"));
+	if (!list.open(QIODevice::ReadOnly) || !out.open(QIODevice::WriteOnly)) QSKIP("no files named");
+	for (const QByteArray &line : list.readAll().split('\n')) {
+		if (line.isEmpty()) continue;
+		const QString path = QString::fromUtf8(line);
+		std::unique_ptr<snurra_source> whole = snurra_open_source(path, 48000, 0);
+		const snurra_beat_grid grid = snurra_find_beats(*whole, 48000);
+		std::unique_ptr<snurra_source> source = snurra_open_source(path, SNURRA_BEAT_MAP_RATE, 0);
+		const snurra_beat_map map = snurra_find_beat_map(*source, grid);
+		out.write(line + '\t' + (map.steady ? "steady" : "moving") + '\t' + QByteArray::number(map.one) + '\t' + QByteArray::number(map.sure) + '\t');
+		for (double at : map.at) out.write(QByteArray::number(at, 'f', 3) + ' ');
+		out.write("\n");
+		out.flush();
+	}
 }

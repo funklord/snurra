@@ -4107,6 +4107,62 @@ decks skipped as before, the lead is nothing and it fails).
 **Heard by the holder, 2026-12-14:** "working", after the stutter was
 fixed (ALSA's periods, sec 4).
 
+### In time with the track {#beat-map}
+
+Status: settled 2026-12-17
+Decides: follower-time
+
+The holder, 2026-12-17: "very often the followers, especially the drums
+seem to be in the wrong time." Two faults of the beat, not of the drums,
+each measured:
+
+- **The grid stood half a beat off**, on the open hats, in 21 of 52 club
+  tracks of the holder's (Toolroom, Yotto, Leger, Kolev and the like),
+  told by where the kick is. The fold takes the line where the most rises,
+  in log magnitude and over every high bin, and a hat fills them. So once
+  the grid is found, seven bands each say whether they rise more on it or
+  between, and count alike (`on_the_beat`, beats.cpp): none of the 52
+  then, and no worse on the 523 clips of the Ballroom set in four time. All
+  that stands on the grid was as wrong -- sync, cues, loops, trains -- so
+  beats found before are found again (`TEMPO_VERSION` 2).
+- **One tempo from end to end is not how people play.** Against bar lines
+  marked by hand (McGill's Billboard set, CC0, matched by name and length
+  to forty of the holder's songs) the grid had 53 in a hundred and a beat
+  that moves 74; eleven of the forty had no grid, and so no followers.
+  `beat_map.h` has every beat where it is, by Ellis's dynamic programming
+  over the same seven bands, smoothed over eight either side. Where the
+  grid does as well it is kept, right to the frame (`steady`), and a grid
+  a person set is theirs. The followers go by it; **the decks' sync, the
+  waveforms' beats and the loops still go by the grid alone.**
+
+**The bar's first beat** is told by what sits on a bar's four beats,
+learned from the Ballroom clips' marked bars: 85 in a hundred right on
+clips left out, where the chords alone had 56. On sixteen whole songs it
+was no better than the grid's first beat, 9 of them, so it is not yet
+trusted further than followers; "one" pressed, or a beat of the view, is
+over it and **kept with the track for good** (`bars.ini`), where it was
+forgotten at the next file.
+
+**The beat is the track's, not what is heard of it** (the holder, the same
+day: "if a beat has been excised from a track via stems, we can assume that
+the beat information scanned from that is still valid"): it is read from
+the whole file whatever stems are down. Open: what to keep to where two
+decks are mixed on each other's backbeat; now the one heard most leads.
+
+**The view** {#follower-view} (the holder: "it would help if I saw the beat
+it was trying to adhere to, and another view next to it for the triggers it
+produces ... a scrolling view with upcoming patterns overlayed on top of the
+waveform it was using"): `follower_view.h` in each follower's panel, now a
+fifth of the way across and three bars to come, which are composed that far
+ahead for it. Grey is what it listened to, for the drums a row each of hat,
+snare and kick as it tells them apart; over it what it plays. A beat
+pressed is a bar's first from then on.
+
+**How far they see:** the sound of three bars to come, and the chords in
+it. Of where in the tune it is, nothing yet (the holder, the same day: "We
+want the followers to eventually know structurally what part of a track
+they are in so they can adjust their patterns accordingly").
+
 ### The drum follower {#drum-follower}
 
 **The holder, 2026-12-14:** "we also want a drum follower", next after

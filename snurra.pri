@@ -74,6 +74,7 @@ android {
 
 SOURCES += \
     $$SNURRA_ROOT/src/beats.cpp \
+    $$SNURRA_ROOT/src/beat_map.cpp \
     $$SNURRA_ROOT/src/sections.cpp \
     $$SNURRA_ROOT/src/bytes_input.cpp \
     $$SNURRA_ROOT/src/deck.cpp \
@@ -207,6 +208,7 @@ contains(SNURRA_IN, FOLLOWERS) {
         $$SNURRA_ROOT/src/guitar_panel.cpp \
         $$SNURRA_ROOT/src/organ_panel.cpp \
         $$SNURRA_ROOT/src/follower_panel.cpp \
+        $$SNURRA_ROOT/src/follower_view.cpp \
         $$SNURRA_ROOT/src/follower_rack.cpp \
         $$SNURRA_ROOT/src/follower_drawer.cpp
     HEADERS += \
@@ -222,6 +224,7 @@ contains(SNURRA_IN, FOLLOWERS) {
         $$SNURRA_ROOT/include/snurra/guitar_panel.h \
         $$SNURRA_ROOT/include/snurra/organ_panel.h \
         $$SNURRA_ROOT/include/snurra/follower_panel.h \
+        $$SNURRA_ROOT/include/snurra/follower_view.h \
         $$SNURRA_ROOT/include/snurra/follower_rack.h \
         $$SNURRA_ROOT/include/snurra/follower_drawer.h
 }

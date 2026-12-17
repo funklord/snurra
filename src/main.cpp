@@ -595,9 +595,13 @@ int main(int argc, char *argv[]) {
 	for (const QString &name : parser.values(playlist)) files << snurra_playlist(name);
 	/* A set saved (set_file.h) is tiles of its own, laid out as they were. */
 	QStringList sets;
-	for (const QString &name : parser.positionalArguments())
-		if (snurra_is_set(name) && QFileInfo(name).isFile()) sets << QFileInfo(name).absoluteFilePath();
-		else files << (snurra_is_playlist(name) && QFileInfo(name).isFile() ? snurra_playlist(name) : QStringList{ name });
+	for (const QString &name : parser.positionalArguments()) {
+		if (snurra_is_set(name) && QFileInfo(name).isFile()) {
+			sets << QFileInfo(name).absoluteFilePath();
+			continue;
+		}
+		files << (snurra_is_playlist(name) && QFileInfo(name).isFile() ? snurra_playlist(name) : QStringList{ name });
+	}
 	/* mplayer's -shuffle, as `mplayer -shuffle *.mp3` is typed: the train
 	 * in a random order, the playlists' files among the rest. */
 	if (parser.isSet(shuffle)) std::shuffle(files.begin(), files.end(), std::mt19937(std::random_device{}()));

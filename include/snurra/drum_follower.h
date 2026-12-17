@@ -39,6 +39,7 @@ enum snurra_drum_part { SNURRA_DRUM_KICK, SNURRA_DRUM_SNARE, SNURRA_DRUM_HAT, SN
  * not judgements: the composer weighs them against the bar's own. */
 struct snurra_drum_beat {
 	std::array<std::array<float, 4>, SNURRA_DRUM_PARTS> band{};
+	std::array<std::array<float, 32>, SNURRA_DRUM_PARTS> fine{};   /* the same, a 32nd of the beat each, for a view */
 	bool heard = false;
 };
 
@@ -169,6 +170,8 @@ public:
 	/* A bar's hits, for a view and for a test; false where it is not
 	 * (yet, or any more) held. */
 	bool hits_of(int64_t bar, snurra_drum_bar &hits) const;
+	std::vector<QString> rows() const override;
+	void row(int at, int64_t bar, row_t &shown) const override;
 	/* A part's sound of one's own (the drum pads', drum_sounds.h), or
 	 * none for the one made: heard from its next hit. One thread's alone;
 	 * a sound replaced is kept until the follower goes, since the callback
@@ -178,7 +181,7 @@ public:
 
 protected:
 	void take_asked() override;
-	void forget() override { m_heard.clear(); }
+	void forget() override;
 	void hear(int64_t index, const float *mix, int64_t frames, const float *stem, int64_t stem_frames, int rate) override;
 	bool heard(int64_t index) const override { return m_heard.count(index) > 0; }
 	void forget_before(int64_t index) override { m_heard.erase(m_heard.begin(), m_heard.lower_bound(index)); }
@@ -196,6 +199,9 @@ private:
 	/* The worker's own. */
 	std::map<int64_t, snurra_drum_beat> m_heard;
 	snurra_drum_composer m_composer;
+	/* What it listened to, beat by beat, for the view; under lock(). */
+	std::map<int64_t, std::array<std::array<float, 32>, SNURRA_DRUM_PARTS>> m_seen;
+	std::array<float, SNURRA_DRUM_PARTS> m_seen_most{};
 	/* The sound and the swing, read by the callback at once. */
 	std::atomic<float> m_tone, m_clap, m_kick, m_snare, m_hat, m_level, m_swing;
 	std::atomic<int> m_kit{0};

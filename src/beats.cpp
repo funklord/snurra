@@ -109,9 +109,13 @@ std::vector<float> standing_out(const std::vector<float> &flux) {
  * the plain magnitude below 4 kHz, for which of them are strong -- in log
  * magnitude a quiet hat rises nearly as far as a kick (measured: hat-only
  * lines at 0.54 of the beats'), and has little below 4 kHz. */
+constexpr int BANDS = 7;
+/* Where each begins, in Hz; the last ends at 11 kHz. */
+constexpr double BAND_FROM[BANDS + 1] = { 20, 110, 250, 600, 1500, 3500, 7000, 11025 };
 struct onsets_t {
 	std::vector<float> all;
 	std::vector<float> body;
+	std::array<std::vector<float>, BANDS> bands;   /* each band's own rises (on_the_beat) */
 	double notes[12] = {};   /* chroma_t's, C first */
 	std::vector<std::array<float, 12>> blocks;   /* and its blocks' */
 	double loudness = 0;     /* loudness_t's */
@@ -308,6 +312,32 @@ private:
 	std::vector<float> m_window;
 };
 
+/* A band's rises from its energy a hop: in log magnitude, down to some
+ * 40 dB under what it gets to, against the second around. */
+std::vector<float> rises_of(const std::vector<float> &energy, int rate) {
+	std::vector<float> rises(energy.size(), 0.0f);
+	if (energy.size() < 3) return rises;
+	std::vector<float> sorted = energy;
+	const size_t high = std::min(sorted.size() - 1, size_t(0.95 * double(sorted.size())));
+	std::nth_element(sorted.begin(), sorted.begin() + std::ptrdiff_t(high), sorted.end());
+	const double loud = sorted[high];
+	if (loud <= 0) return rises;
+	double before = std::log10(1 + 1e4 * energy[0] / loud);
+	std::vector<double> sum(energy.size() + 1, 0.0);
+	for (size_t i = 0; i < energy.size(); ++i) {
+		const double now = std::log10(1 + 1e4 * energy[i] / loud);
+		rises[i] = float(std::max(0.0, now - before));
+		before = now;
+		sum[i + 1] = sum[i] + rises[i];
+	}
+	const size_t around = std::max<size_t>(1, size_t(rate / HOP / 2));
+	for (size_t i = 0; i < rises.size(); ++i) {
+		const size_t from = i > around ? i - around : 0, to = std::min(rises.size(), i + around + 1);
+		rises[i] = float(std::max(0.0, double(rises[i]) - (sum[to] - sum[from]) / double(to - from)));
+	}
+	return rises;
+}
+
 onsets_t onsets(snurra_source &source, int rate, const std::function<bool()> &stop) {
 	const int body_bins = int(4000.0 * WINDOW / rate);
 	std::vector<float> window(WINDOW);
@@ -319,6 +349,9 @@ onsets_t onsets(snurra_source &source, int rate, const std::function<bool()> &st
 	std::vector<float> previous_linear(WINDOW / 2 + 1, 0.0f);
 	std::vector<float> flux;
 	std::vector<float> body;
+	std::array<std::vector<float>, BANDS> energy;
+	std::array<int, BANDS + 1> band_from{};
+	for (int b = 0; b <= BANDS; ++b) band_from[size_t(b)] = std::clamp(int(std::lround(BAND_FROM[b] * WINDOW / rate)), 1, WINDOW / 2);
 	chroma_t chroma(rate);
 	loudness_t loud(rate);
 	source.seek(0);
@@ -350,6 +383,11 @@ onsets_t onsets(snurra_source &source, int rate, const std::function<bool()> &st
 			}
 			flux.push_back(rise);
 			body.push_back(body_rise);
+			for (int b = 0; b < BANDS; ++b) {
+				float sum = 0;
+				for (int k = band_from[size_t(b)]; k < std::max(band_from[size_t(b)] + 1, band_from[size_t(b) + 1]); ++k) sum += previous_linear[size_t(k)] * previous_linear[size_t(k)];
+				energy[size_t(b)].push_back(sum);
+			}
 			first = false;
 			at += HOP;
 		}
@@ -358,6 +396,7 @@ onsets_t onsets(snurra_source &source, int rate, const std::function<bool()> &st
 	onsets_t found;
 	found.all = standing_out(flux);
 	found.body = standing_out(body);
+	for (size_t b = 0; b < BANDS; ++b) found.bands[b] = rises_of(energy[b], rate);
 	std::copy(chroma.notes, chroma.notes + 12, found.notes);
 	found.blocks = std::move(chroma.blocks);
 	found.loudness_known = loud.integrated(found.loudness);
@@ -773,11 +812,14 @@ void catchy_of(const std::vector<std::array<float, 12>> &blocks, snurra_beat_gri
 }
 }
 
+static void on_the_beat(const onsets_t &found, snurra_beat_grid &grid);
+
 snurra_beat_grid snurra_find_beats(snurra_source &source, int rate, const std::function<bool()> &stop) {
 	const onsets_t found = onsets(source, rate, stop);
 	double fit = 0;
 	const int key = key_of(found.notes, fit);
 	snurra_beat_grid grid = find_grid(found, rate, stop);
+	on_the_beat(found, grid);
 	grid.key = key;
 	grid.key_fit = fit;
 	grid.loudness = found.loudness;
@@ -813,6 +855,41 @@ private:
 };
 }
 
+/*
+ * On the beat, or half a beat off it. The fold above takes the line where
+ * most rises, and in a house track that is the open hat between two kicks,
+ * in log magnitude as loud as they are and over every high bin: in some
+ * twenty of 55 of the holder's club tracks the grid stood on the hats, and
+ * what keeps to it, the followers' drums first, half a beat out (the
+ * holder, 2026-12-17: "very often the followers, especially the drums seem
+ * to be in the wrong time"). So each of seven bands is asked by itself
+ * where it rises more, on the line or halfway to the next, and they count
+ * alike however many bins they have. On the 523 clips of the Ballroom set
+ * in four time, their beats marked by hand, right for 95 in a hundred.
+ */
+static void on_the_beat(const onsets_t &found, snurra_beat_grid &grid) {
+	if (!grid.valid()) return;
+	const double period = grid.period / HOP, first = (grid.first - WINDOW / 2.0) / HOP;
+	double sum = 0;
+	for (const std::vector<float> &band : found.bands) {
+		double on = 0, off = 0;
+		/* The most within some 30 ms of a place. */
+		auto at = [&band](double place) {
+			const int middle = int(std::lround(place));
+			float most = 0;
+			for (int i = std::max(0, middle - 1); i <= std::min(int(band.size()) - 1, middle + 1); ++i) most = std::max(most, band[size_t(i)]);
+			return double(most);
+		};
+		for (double place = first; place + period < double(band.size()); place += period) {
+			on += at(place);
+			off += at(place + period / 2);
+		}
+		if (on + off > 0) sum += (on - off) / (on + off);
+	}
+	qCDebug(beats_log, "on the beat rather than between by %.2f of %d", sum, BANDS);
+	if (sum < 0) grid.first = std::fmod(grid.first + grid.period / 2, grid.period);
+}
+
 std::vector<std::pair<int64_t, int64_t>> snurra_glanced(int64_t length, int rate) {
 	const int64_t piece = 24 * int64_t(rate);
 	if (length < 3 * piece) return { { 0, length } };
@@ -846,6 +923,7 @@ snurra_beat_grid snurra_glance_beats(snurra_source &source, int rate, const std:
 	snurra_beat_grid found[2];
 	for (size_t i = 0; i < 2; ++i) {
 		found[i] = find_grid(heard[i], rate, stop);
+		on_the_beat(heard[i], found[i]);
 		found[i].first += double(where[i].first);
 		grid.pulse = std::max(grid.pulse, pulse_of(heard[i], rate, stop));
 	}
@@ -1020,7 +1098,7 @@ namespace {
  * a letter and the number before each group of a line: t tempo, k key,
  * l loudness, c catchiness. A line of the one-number form "a6" is of
  * version 1 of each, what that analysis made. */
-constexpr uint16_t TEMPO_VERSION = 1;
+constexpr uint16_t TEMPO_VERSION = 2;   /* 2: on the beat, not between (on_the_beat) */
 constexpr uint16_t KEY_VERSION = 1;
 constexpr uint16_t LOUDNESS_VERSION = 1;
 constexpr uint16_t CATCHY_VERSION = 1;

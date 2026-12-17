@@ -406,7 +406,7 @@ QString snurra_follower_rack::waiting() const {
 		playing = true;
 		if (tile->deck()->heard_gain() <= SNURRA_FOLLOW_LEAST) continue;
 		heard = true;
-		if (tile->beats().valid()) return QString();
+		if (tile->beats().valid() || snurra_follower_lead({ tile }).has_beats()) return QString();
 	}
 	return !playing ? tr("The followers wait: nothing is playing")
 	       : !heard ? tr("The followers wait: what plays is not heard, its level or its side of the crossfader down")
@@ -488,6 +488,9 @@ bool snurra_follower_rack::take(const QString &control, double at, int step, boo
 }
 
 /* A row where it is wider than tall, else a stack. */
+/* A row of devices this high has room for their views over the knobs. */
+static constexpr int VIEW_FROM = 300;
+
 void snurra_follower_rack::arrange() {
 	const bool row = width() >= height();
 	const QBoxLayout::Direction way = row ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom;
@@ -504,6 +507,7 @@ void snurra_follower_rack::arrange() {
 	for (size_t i = 0; i < m_devices.size(); ++i) {
 		const device_t &one = *m_devices[i];
 		const int edge = 2 * one.frame->frameWidth();
+		one.panel->set_view_shown(!row || tall - bar - edge >= VIEW_FROM);
 		if (row) {
 			one.frame->setMinimumHeight(0);
 			one.frame->setMaximumHeight(QWIDGETSIZE_MAX);

@@ -386,6 +386,7 @@ private:
 			lead.source = one.name;
 			lead.audio_track = one.audio_track;
 			lead.grid = track.grid;
+			lead.map = snurra_beat_map_of(one.name, one.audio_track, track.grid, true);
 			lead.frame = std::llround(double(m_position - m_starts[size_t(leading)]) * track.tempo + double(track.offset));
 			lead.tempo = track.tempo;
 			lead.playing = true;

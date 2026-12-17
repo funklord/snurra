@@ -16,6 +16,7 @@
 #include <QPainter>
 #include <QPointer>
 #include <QPushButton>
+#include <QScrollBar>
 #include <QTimer>
 #include <QToolButton>
 #include <QToolTip>
@@ -268,6 +269,8 @@ public:
 		if (!snurra_in_window()) return false;
 		if (event->type() == QEvent::ToolTip) return true;
 		if (event->type() != QEvent::ContextMenu) return false;
+		/* A scroll bar's, "Scroll here" and the like: nothing a finger needs. */
+		if (qobject_cast<QScrollBar *>(object)) return true;
 		QWidget *widget = qobject_cast<QWidget *>(object);
 		QMenu *menu = nullptr;
 		/* A field held for: cut, copy and paste. And a widget whose
