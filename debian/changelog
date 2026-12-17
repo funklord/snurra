@@ -1,3 +1,17 @@
+snurra (0.29) unstable; urgency=medium
+
+  * Beats are found on the kick: in many club tracks they were half a beat
+    off, on the open hat, and sync, loops, cues and followers with them.
+    Every track's beats are found again as it is loaded; a beat grid set
+    by hand stays.
+  * Followers keep time with music played by people, whose tempo moves,
+    and play along where no tempo could be found before.
+  * A view in each follower's panel of what it listens to and what it will
+    play, with the beats and bars it goes by. Press a beat to say a bar
+    begins there; that is remembered for the track.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Thu, 17 Dec 2026 19:18:42 +0100
+
 snurra (0.28) unstable; urgency=medium
 
   * A set laid out in a window is saved from its menu, "Save the set...",
