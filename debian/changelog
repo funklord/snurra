@@ -1,3 +1,13 @@
+snurra (0.21) unstable; urgency=medium
+
+  * A deck set to "continuous" goes on into the next track of a mix, or the
+    next file, with no gap and no silence between them.
+  * A mix opens into its tracks in the browser, each loaded alone.
+  * The last twentieth of a second of a tune is played when its tempo is
+    moved with the key locked.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Thu, 17 Dec 2026 03:34:38 +0100
+
 snurra (0.20) unstable; urgency=medium
 
   * The browser's columns can be chosen and moved; new ones for the release
