@@ -1,3 +1,13 @@
+snurra (0.26) unstable; urgency=medium
+
+  * Auto DJ takes the tracks chosen out of a mix, not the whole mix.
+  * Lyrics a file carries without times are shown, about where they are
+    sung; a click on the line opens all the words.
+  * Restart every snurra: one from before this cannot hand a player over
+    to one from after it.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Thu, 17 Dec 2026 11:36:49 +0100
+
 snurra (0.25) unstable; urgency=medium
 
   * On Android, usable with TalkBack: a menu, a list or a dialog opened
