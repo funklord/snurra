@@ -177,6 +177,9 @@ public:
 
 signals:
 	void play_requested(const QString &path);
+	/* A mix's track, double-clicked under it: from `from_us` to `to_us` of
+	 * the file, -1 its end. */
+	void track_requested(const QString &path, qint64 from_us, qint64 to_us);
 	/* Its folder, chosen anywhere (set_folder). */
 	void folder_changed(const QString &folder);
 
@@ -204,6 +207,8 @@ private:
 	library_folders_model *m_folders = nullptr;
 	view_t m_view_mode = list_view;
 	QString m_open;                 /* folder_view's folder entered */
+	QStringList m_opened_mixes;     /* mixes opened into their tracks, by path */
+	bool m_mixes = false;           /* there is one listed: rows can be opened */
 	QStringList m_opened;           /* tree_view's folders open, kept across a remake */
 	QString m_keep_current;         /* the row chosen, kept across a remake */
 	QStringList m_keep_chosen;      /* all chosen, kept across a remake */

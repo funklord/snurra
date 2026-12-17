@@ -1166,6 +1166,14 @@ a phone could never identify). **Identify**, a button in the
   empties nothing. **And the search no longer freezes**: under folders
   (the view in use) the tree was remade for each run of rows a letter
   took out -- 30 s for one letter over 10700 tunes, now under 0.1.
+  **A mix opens into its tracks, 2026-12-17** (the holder: "expandable
+  into a sublist where we can load that track alone"): a tune with a
+  tracklist of two or more -- its chapters, or a cue sheet beside it --
+  has a row each under it, in all three views; a search finds the mix by a
+  track's name; one double-clicked loads from its start to its end
+  (`snurra_media`'s `from_us` and `to_us`, `snurra_node::play_part`). A
+  track dragged is the whole mix still. Tested in
+  `a_mix_opens_into_its_tracks_in_the_browser`.
   **The columns are the person's, 2026-12-16** {#browser-fields} (the
   holder: "we also want the date released and (sounds like) year ... We
   need the browser to have configurable fields ... these and more in the

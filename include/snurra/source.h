@@ -237,6 +237,7 @@ struct snurra_tags {
 	int catchy = -1;       /* and its catchiness meter's, 0 to 100 */
 	bool catchy_sure = false;   /* its voice, the part that weighs most, known */
 	QString catchy_said;   /* with its parts, for a tooltip */
+	std::vector<snurra_chapter> chapters;   /* a mix's tracks, where it tells them */
 	int video = -1;        /* a picture that moves in it: 1, none: 0, not known: -1 */
 };
 snurra_tags snurra_read_tags(const QString &path);

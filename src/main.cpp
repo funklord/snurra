@@ -650,6 +650,10 @@ int main(int argc, char *argv[]) {
 			node.play_file(path);
 			if (!node.isVisible()) show_at_pointer(&node);
 		});
+		QObject::connect(library, &snurra_library::track_requested, &node, [&node, show_at_pointer](const QString &path, qint64 from_us, qint64 to_us) {
+			node.play_part(path, from_us, to_us);
+			if (!node.isVisible()) show_at_pointer(&node);
+		});
 		QObject::connect(library, &QObject::destroyed, &node, [&node] { node.set_stays_open(false); });
 		library->resize(640, 420);
 		library->move(QCursor::pos() - QPoint(320, 210));

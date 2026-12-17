@@ -1007,6 +1007,15 @@ static QString date_of(const QString &said) {
 	return only.hasMatch() ? only.captured(0) : QString();
 }
 
+static std::vector<snurra_chapter> chapters_in(const AVFormatContext *format);
+
+/* The cue sheet beside a file, where there is one. */
+static std::vector<snurra_chapter> cue_beside(const QString &path) {
+	const QFileInfo info(path);
+	const QString beside = info.dir().filePath(info.completeBaseName() + QStringLiteral(".cue"));
+	return QFileInfo(beside).isFile() ? snurra_read_cue(beside, path) : std::vector<snurra_chapter>();
+}
+
 snurra_tags snurra_read_tags(const QString &path) {
 	snurra_tags tags;
 	AVFormatContext *format = nullptr;
@@ -1060,7 +1069,9 @@ snurra_tags snurra_read_tags(const QString &path) {
 		const bool still = codec == AV_CODEC_ID_PNG || codec == AV_CODEC_ID_MJPEG || codec == AV_CODEC_ID_BMP || codec == AV_CODEC_ID_GIF;
 		if (!still || stream->nb_frames > 1) tags.video = 1;
 	}
+	tags.chapters = chapters_in(format);
 	avformat_close_input(&format);
+	if (tags.chapters.empty()) tags.chapters = cue_beside(path);
 	return tags;
 }
 
@@ -1102,11 +1113,7 @@ std::vector<snurra_chapter> snurra_read_chapters(const QString &path) {
 	if (snurra_avformat_open(&format, path) < 0) return {};
 	std::vector<snurra_chapter> chapters = chapters_in(format);
 	avformat_close_input(&format);
-	if (chapters.empty()) {
-		const QFileInfo info(path);
-		const QString beside = info.dir().filePath(info.completeBaseName() + QStringLiteral(".cue"));
-		if (QFileInfo(beside).isFile()) chapters = snurra_read_cue(beside, path);
-	}
+	if (chapters.empty()) chapters = cue_beside(path);
 	return chapters;
 }
 

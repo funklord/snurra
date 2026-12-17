@@ -141,6 +141,8 @@ public:
 	 * -- a mix -- keeps them and takes it at the end of its first lane's
 	 * train, paused, as a drop at its right edge. */
 	void play_file(const QString &path);
+	/* A stretch of a file alone, a mix's track: `to_us` -1 its end. */
+	void play_part(const QString &path, qint64 from_us, qint64 to_us);
 
 	/* Open while the library is (library.h): emptied, the window hides
 	 * rather than ending the process. Cleared, an empty one ends it. */

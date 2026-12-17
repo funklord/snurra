@@ -3186,6 +3186,13 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 		media.path = path;
 		load(d->idle_deck(), media);
 	});
+	connect(d->browser, &snurra_library::track_requested, this, [this](const QString &path, qint64 from_us, qint64 to_us) {
+		snurra_media media;
+		media.path = path;
+		media.from_us = from_us;
+		media.to_us = to_us;
+		load(d->idle_deck(), media);
+	});
 	d->automatic = d->browser->add_button(tr("Auto DJ"), tr("Plays the tunes listed, from the chosen one down, mixing each into the next over the decks; any deck is yours to take. Again, and it stops choosing. A right-click, or a finger held: shuffled, and round again"));
 	d->automatic->setObjectName(QStringLiteral("snurra-auto-dj"));
 	snurra_show_on(d->automatic);
@@ -3563,7 +3570,10 @@ bool snurra_dj::load(int deck, const snurra_media &media) {
 	 * playing if it plays -- the same moment of it twice, for a
 	 * beat juggle or a long blend of a tune with itself. */
 	QPointer<snurra_tile> doubled;
-	for (int other = 0; other < d->decks.size(); ++other) {
+	state.position_us = std::max<qint64>(0, media.from_us);
+	if (media.to_us > media.from_us) state.end_us = media.to_us;
+	const bool part = media.from_us > 0 || media.to_us > 0;   /* a mix's track: from where it starts */
+	for (int other = 0; other < d->decks.size() && !part; ++other) {
 		snurra_tile *twin = d->decks[other]->tile;
 		if (other == deck || !twin || twin->state().source != state.source || !twin->state().player.empty()) continue;
 		const qint64 now = snurra_clock_us();

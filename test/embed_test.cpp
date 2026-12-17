@@ -228,6 +228,7 @@ private slots:
 	void the_rack_holds_as_many_followers_as_are_added();
 	void the_rack_is_a_row_or_a_stack_and_folds();
 	void the_browsers_fields_are_the_persons();
+	void a_mix_opens_into_its_tracks_in_the_browser();
 	void a_mixs_tracks_are_marked_on_the_waveforms();
 	void the_beat_lights_show_a_grid_that_is_wrong();
 	void the_set_is_rated_as_it_plays();
@@ -11676,6 +11677,76 @@ void embed_test::the_browsers_fields_are_the_persons() {
 	for (int at = 0; at < header->count(); ++at)
 		if (!header->isSectionHidden(header->logicalIndex(at))) shown << QString::number(header->logicalIndex(at));
 	QCOMPARE(shown.join(QLatin1Char(' ')), QStringLiteral("0 6 9 1"));
+}
+
+/*
+ * A mix with a tracklist in the browser: its tracks are rows under it, in
+ * the list and under folders; found by a track's name; and one
+ * double-clicked loads that stretch alone onto a deck, from its start to
+ * its end. The mix itself still loads whole; a plain tune has no rows.
+ */
+void embed_test::a_mix_opens_into_its_tracks_in_the_browser() {
+#ifdef CONFIG_SNURRA_DJ
+	QTemporaryDir dir;
+	QVERIFY(QDir().mkpath(dir.filePath("sets")));
+	const QString path = dir.filePath(QStringLiteral("sets/set.wav"));
+	for (const QString &name : { path, dir.filePath(QStringLiteral("plain.wav")) }) {
+		QFile file(name);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav_of(48000 * 30, [](int i) { return int(6000 * std::sin(i * 0.05)); }));
+	}
+	{
+		QFile cue(dir.filePath(QStringLiteral("sets/set.cue")));
+		QVERIFY(cue.open(QIODevice::WriteOnly));
+		cue.write("FILE \"set.wav\" WAVE\n  TRACK 01 AUDIO\n    TITLE \"First\"\n    INDEX 01 00:00:00\n  TRACK 02 AUDIO\n    TITLE \"Second\"\n    INDEX 01 00:10:00\n"
+		          "  TRACK 03 AUDIO\n    TITLE \"Third\"\n    INDEX 01 00:22:00\n");
+	}
+	snurra_dj dj;
+	dj.resize(1200, 800);
+	dj.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&dj));
+	snurra_library *browser = dj.findChild<snurra_library *>();
+	browser->set_view(snurra_library::list_view);
+	browser->set_folder(dir.path());
+	QTreeView *list = qobject_cast<QTreeView *>(browser->list());
+	QAbstractItemModel *rows = list->model();
+	auto row_of = [&](const QString &name, const QModelIndex &under) {
+		for (int row = 0; row < rows->rowCount(under); ++row)
+			if (rows->index(row, 0, under).data().toString() == name) return rows->index(row, 0, under);
+		return QModelIndex();
+	};
+	QTRY_VERIFY(row_of("set", {}).isValid() && rows->rowCount(row_of("set", {})) == 3);
+	QCOMPARE(rows->rowCount(row_of("plain", {})), 0);
+	QModelIndex mix = row_of("set", {});
+	list->expand(mix);
+	const QModelIndex second = row_of("2. Second", mix);
+	QVERIFY(second.isValid() && second.parent() == mix && rows->rowCount(second) == 0);
+	QVERIFY(second.data(Qt::ToolTipRole).toString().contains("0:10 to 0:22"));
+	/* Sorted the other way, it is still open, and still that track's. */
+	const QPersistentModelIndex kept(second);
+	list->sortByColumn(0, Qt::DescendingOrder);
+	QVERIFY(kept.isValid() && kept.data().toString() == "2. Second" && list->isExpanded(kept.parent()));
+	browser->set_search("third");
+	QCOMPARE(browser->shown(), QStringList{ path });
+	browser->set_search(QString());
+	/* Loaded, by the double click a person gives it. */
+	mix = row_of("set", {});
+	emit list->doubleClicked(row_of("2. Second", mix));
+	snurra_tile *tile = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChild<snurra_tile *>();
+	QTRY_VERIFY_WITH_TIMEOUT(tile && tile->deck()->length() > 0, 10000);
+	QCOMPARE(tile->state().source, path);
+	QTRY_VERIFY(std::abs(tile->state().position_us - 10000000) < 50000);
+	QCOMPARE(tile->state().end_us, qint64(22000000));
+	/* Under folders too. */
+	browser->set_view(snurra_library::tree_view);
+	const QModelIndex folder = row_of("sets", {});
+	QVERIFY(folder.isValid());
+	mix = row_of("set", folder);
+	QVERIFY(mix.isValid() && rows->rowCount(mix) == 3 && row_of("3. Third", mix).parent() == mix);
+	QCOMPARE(browser->shown().size(), 2);
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 /*

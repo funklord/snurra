@@ -3237,12 +3237,14 @@ void snurra_node::swap_tiles(snurra_tile *a, snurra_tile *b) {
 	place_tiles();
 }
 
-void snurra_node::play_file(const QString &path) {
+void snurra_node::play_file(const QString &path) { play_part(path, 0, -1); }
+
+void snurra_node::play_part(const QString &path, qint64 from_us, qint64 to_us) {
 	/* Into a window of several, a lane of its own, coming in where the
 	 * timeline ends and on a beat once its beats are read (the holder,
 	 * 2026-12-12: "library play makes a lane"); a launch of several stays
 	 * a playlist, a train (main.cpp). */
-	if (m_tiles.size() > 1) {
+	if (m_tiles.size() > 1 && from_us <= 0 && to_us <= 0) {
 		add_lanes({ path }, time_at_x(width()));
 		return;
 	}
@@ -3250,6 +3252,8 @@ void snurra_node::play_file(const QString &path) {
 	snurra_tile_state state;
 	state.source = path;
 	state.duration_us = 180000000;
+	state.position_us = std::max<qint64>(0, from_us);
+	if (to_us > from_us) state.end_us = to_us;
 	state.sampled_at_us = snurra_clock_us();
 	state.controls = true;
 	state.playing = true;

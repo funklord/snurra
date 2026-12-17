@@ -57,6 +57,10 @@ struct snurra_media {
 	 * beside `path`, with bytes or without. Empty: those beside `path`
 	 * and what the file carries. */
 	QStringList subtitles;
+	/* (10) A stretch of it alone -- a track of a mix: where it starts, and
+	 * where it ends, -1 the file's own end. */
+	qint64 from_us = 0;
+	qint64 to_us = -1;
 	/* Later fields are added here, at the end, with defaults that keep today's meaning. */
 };
 

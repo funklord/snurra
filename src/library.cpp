@@ -72,6 +72,8 @@ constexpr int PATH_ROLE = Qt::UserRole + 1;   /* the full path, on the name */
 constexpr int KEY_ROLE = Qt::UserRole + 2;    /* the key (beats.h), on the key */
 constexpr int TIP_ROLE = Qt::UserRole + 3;    /* the name's tooltip before its marks are said */
 constexpr int MARKS_ROLE = Qt::UserRole + 4;  /* the kinds of mark shown, for a test or a sort */
+constexpr int FROM_ROLE = Qt::UserRole + 7;   /* a mix's track: where it starts and ends in it, us */
+constexpr int TO_ROLE = Qt::UserRole + 8;
 constexpr int KIND_ROLE = Qt::UserRole + 6;   /* 2 a film, 1 music, 0 not known */
 constexpr int TITLE_ROLE = Qt::UserRole + 5;  /* a file's own: its tag's title, "" where untagged; none for a host's */
 /* The list's columns. */
@@ -184,13 +186,17 @@ public:
 
 protected:
 	bool filterAcceptsRow(int row, const QModelIndex &parent) const override {
-		if (m_words.isEmpty()) return true;
-		const QString text = sourceModel()->index(row, FOLDER, parent).data().toString() + QLatin1Char('/')
+		/* A mix's tracks are there where it is, and found by: a tune in
+		 * one is found as a tune by itself. */
+		if (m_words.isEmpty() || parent.isValid()) return true;
+		QString text = sourceModel()->index(row, FOLDER, parent).data().toString() + QLatin1Char('/')
 		                     + sourceModel()->index(row, NAME, parent).data().toString() + QLatin1Char(' ')
 		                     + sourceModel()->index(row, ARTIST, parent).data().toString() + QLatin1Char(' ')
 		                     + sourceModel()->index(row, RELEASED, parent).data().toString() + QLatin1Char(' ')
 		                     + sourceModel()->index(row, ALBUM, parent).data().toString() + QLatin1Char(' ')
 		                     + sourceModel()->index(row, GENRE, parent).data().toString();
+		const QModelIndex mix = sourceModel()->index(row, NAME, parent);
+		for (int track = 0; track < sourceModel()->rowCount(mix); ++track) text += QLatin1Char(' ') + sourceModel()->index(track, NAME, mix).data().toString();
 		for (const QString &word : m_words)
 			if (!text.contains(word, Qt::CaseInsensitive)) return false;
 		return true;
@@ -200,6 +206,8 @@ protected:
 	 * that mix are side by side -- a tune with none after those with one,
 	 * whichever way; Folder -- the first order -- by path. Ties by path. */
 	bool lessThan(const QModelIndex &left, const QModelIndex &right) const override {
+		/* A mix's tracks as they come in it, whichever way the list is. */
+		if (left.parent().isValid()) return (left.row() < right.row()) == (sortOrder() == Qt::AscendingOrder);
 		const QString a = sourceModel()->index(left.row(), NAME).data(PATH_ROLE).toString();
 		const QString b = sourceModel()->index(right.row(), NAME).data(PATH_ROLE).toString();
 		const int column = left.column();
@@ -262,19 +270,27 @@ public:
 	void setSourceModel(QAbstractItemModel *source) override {
 		QAbstractProxyModel::setSourceModel(source);
 		connect(source, &QAbstractItemModel::rowsAboutToBeInserted, this, [this](const QModelIndex &parent, int first, int last) {
-			if (follows()) beginInsertRows(QModelIndex(), first, last);
+			if (parent.isValid()) {
+				if (m_remaking == 0) beginInsertRows(mapFromSource(parent), first, last);
+			} else if (follows()) beginInsertRows(QModelIndex(), first, last);
 			else if (!parent.isValid()) begin_remake();
 		});
 		connect(source, &QAbstractItemModel::rowsInserted, this, [this](const QModelIndex &parent) {
-			if (follows()) endInsertRows();
+			if (parent.isValid()) {
+				if (m_remaking == 0) endInsertRows();
+			} else if (follows()) endInsertRows();
 			else if (!parent.isValid()) end_remake();
 		});
 		connect(source, &QAbstractItemModel::rowsAboutToBeRemoved, this, [this](const QModelIndex &parent, int first, int last) {
-			if (follows()) beginRemoveRows(QModelIndex(), first, last);
+			if (parent.isValid()) {
+				if (m_remaking == 0) beginRemoveRows(mapFromSource(parent), first, last);
+			} else if (follows()) beginRemoveRows(QModelIndex(), first, last);
 			else if (!parent.isValid()) begin_remake();
 		});
 		connect(source, &QAbstractItemModel::rowsRemoved, this, [this](const QModelIndex &parent) {
-			if (follows()) endRemoveRows();
+			if (parent.isValid()) {
+				if (m_remaking == 0) endRemoveRows();
+			} else if (follows()) endRemoveRows();
 			else if (!parent.isValid()) end_remake();
 		});
 		connect(source, &QAbstractItemModel::layoutAboutToBeChanged, this, [this] { about_to_relayout(); });
@@ -320,8 +336,13 @@ public:
 			}
 		return at == m_root.get() ? QModelIndex() : createIndex(at->row, 0, const_cast<node *>(at->parent));
 	}
+	/* Whether `at` is a track of a mix: a row under a tune, which its
+	 * index points to -- the tune's own item, marked by its lowest bit,
+	 * which no item's or folder's address has. */
+	static bool is_track(const QModelIndex &at) { return at.isValid() && (at.internalId() & 1); }
 	/* Whether `at` is a folder, and its path of names ("a/b"). */
 	static bool is_folder(const QModelIndex &at) {
+		if (is_track(at)) return false;
 		const node *parent = static_cast<const node *>(at.internalPointer());
 		return at.isValid() && parent && at.row() < int(parent->folders.size());
 	}
@@ -334,6 +355,10 @@ public:
 	}
 
 	QModelIndex index(int row, int column, const QModelIndex &parent = {}) const override {
+		if (parent.isValid() && !is_folder(parent)) {
+			if (row < 0 || column < 0 || column >= COLUMNS || row >= rowCount(parent.siblingAtColumn(NAME))) return {};
+			return createIndex(row, column, quintptr(item_of(mapToSource(parent.siblingAtColumn(NAME)))) | 1);
+		}
 		if (m_flat) {
 			if (parent.isValid() || row < 0 || column < 0 || column >= COLUMNS || !sourceModel() || row >= sourceModel()->rowCount()) return {};
 			return createIndex(row, column, m_root.get());
@@ -343,12 +368,17 @@ public:
 		return createIndex(row, column, const_cast<node *>(at));
 	}
 	QModelIndex parent(const QModelIndex &child) const override {
+		if (is_track(child)) {
+			const QStandardItem *tune = reinterpret_cast<const QStandardItem *>(child.internalId() & ~quintptr(1));
+			return mapFromSource(static_cast<const QSortFilterProxyModel *>(sourceModel())->mapFromSource(tune->index()));
+		}
 		const node *at = child.isValid() ? static_cast<const node *>(child.internalPointer()) : nullptr;
 		if (!at || !at->parent) return {};
 		return createIndex(at->row, 0, const_cast<node *>(at->parent));
 	}
 	int rowCount(const QModelIndex &parent = {}) const override {
-		if (parent.column() > 0) return 0;
+		if (parent.column() > 0 || is_track(parent)) return 0;
+		if (parent.isValid() && !is_folder(parent)) return sourceModel()->rowCount(mapToSource(parent));
 		if (m_flat) return parent.isValid() || !sourceModel() ? 0 : sourceModel()->rowCount();
 		const node *at = folder_of(parent);
 		return at ? rows_of(at) : 0;
@@ -357,12 +387,17 @@ public:
 	bool hasChildren(const QModelIndex &parent = {}) const override { return rowCount(parent) > 0; }
 	QModelIndex mapToSource(const QModelIndex &at) const override {
 		if (!at.isValid() || is_folder(at)) return {};
+		if (is_track(at)) {
+			const QStandardItem *tune = reinterpret_cast<const QStandardItem *>(at.internalId() & ~quintptr(1));
+			return sourceModel()->index(at.row(), at.column(), static_cast<const QSortFilterProxyModel *>(sourceModel())->mapFromSource(tune->index()));
+		}
 		if (m_flat) return sourceModel()->index(at.row(), at.column());
 		const node *parent = static_cast<const node *>(at.internalPointer());
 		const size_t tune = size_t(at.row()) - parent->folders.size();
 		return tune < parent->tunes.size() ? sourceModel()->index(parent->tunes[tune], at.column()) : QModelIndex();
 	}
 	QModelIndex mapFromSource(const QModelIndex &at) const override {
+		if (at.isValid() && at.parent().isValid()) return createIndex(at.row(), at.column(), quintptr(item_of(at.parent())) | 1);
 		if (m_flat) return at.isValid() && !at.parent().isValid() ? createIndex(at.row(), at.column(), m_root.get()) : QModelIndex();
 		if (!at.isValid() || at.row() >= int(m_place.size())) return {};
 		const auto &[parent, row] = m_place[size_t(at.row())];
@@ -398,6 +433,11 @@ private:
 		std::vector<int> tunes;   /* the source's rows, in its order */
 		int under = 0;            /* tunes in it and below */
 	};
+	/* The item of the tune at `at`, an index of the source's. */
+	const QStandardItem *item_of(const QModelIndex &at) const {
+		const QSortFilterProxyModel *rows = static_cast<const QSortFilterProxyModel *>(sourceModel());
+		return static_cast<const QStandardItemModel *>(rows->sourceModel())->itemFromIndex(rows->mapToSource(at.siblingAtColumn(NAME)));
+	}
 	const node *folder_of(const QModelIndex &at) const {
 		if (!at.isValid()) return m_root.get();
 		if (!is_folder(at)) return nullptr;
@@ -509,6 +549,10 @@ private:
 	/* Changed rows, told a parent at a time. */
 	void forward(const QModelIndex &from, const QModelIndex &to, const QList<int> &roles) {
 		if (m_remaking > 0) return;
+		if (from.parent().isValid()) {
+			emit dataChanged(mapFromSource(from), mapFromSource(to), roles);
+			return;
+		}
 		if (m_flat) {
 			emit dataChanged(mapFromSource(from), mapFromSource(to), roles);
 			return;
@@ -635,10 +679,16 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 		m_view->verticalScrollBar()->setValue(m_keep_scrolled);
 	});
 	connect(m_view, &QTreeView::expanded, this, [this](const QModelIndex &at) {
-		const QString key = library_folders_model::folder_key(at);
-		if (!m_opened.contains(key)) m_opened << key;
+		/* A mix, by its path: opened again after a remake, as a folder. */
+		const QString key = library_folders_model::is_folder(at) ? library_folders_model::folder_key(at) : QString();
+		const QString mix = key.isEmpty() ? at.data(PATH_ROLE).toString() : QString();
+		if (!mix.isEmpty() && !m_opened_mixes.contains(mix)) m_opened_mixes << mix;
+		if (!key.isEmpty() && !m_opened.contains(key)) m_opened << key;
 	});
-	connect(m_view, &QTreeView::collapsed, this, [this](const QModelIndex &at) { m_opened.removeAll(library_folders_model::folder_key(at)); });
+	connect(m_view, &QTreeView::collapsed, this, [this](const QModelIndex &at) {
+		if (library_folders_model::is_folder(at)) m_opened.removeAll(library_folders_model::folder_key(at));
+		else m_opened_mixes.removeAll(at.data(PATH_ROLE).toString());
+	});
 	m_view->setRootIsDecorated(false);
 	m_view->setUniformRowHeights(true);
 	/* Two rows at least, not Qt's default: in the deck view the decks
@@ -912,6 +962,13 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 	connect(m_view, &QAbstractItemView::doubleClicked, this, [this](const QModelIndex &index) {
 		if (library_folders_model::is_folder(index)) {
 			if (m_view_mode == folder_view) enter_folder(library_folders_model::folder_key(index));
+			else m_view->setExpanded(index.siblingAtColumn(NAME), !m_view->isExpanded(index.siblingAtColumn(NAME)));
+			return;
+		}
+		/* A track of a mix: that stretch of it alone. */
+		if (library_folders_model::is_track(index)) {
+			const QModelIndex track = index.siblingAtColumn(NAME);
+			emit track_requested(track.data(PATH_ROLE).toString(), track.data(FROM_ROLE).toLongLong(), track.data(TO_ROLE).toLongLong());
 			return;
 		}
 		const QString path = index.siblingAtColumn(NAME).data(PATH_ROLE).toString();
@@ -969,9 +1026,9 @@ void snurra_library::set_view(view_t view, bool remember) {
 	/* The tune chosen stays chosen, and in a folder entered, its own. */
 	const QString was = current();
 	m_view_mode = view;
-	m_view->setRootIsDecorated(view == tree_view);
-	m_view->setItemsExpandable(view == tree_view);
-	m_view->setExpandsOnDoubleClick(view == tree_view);
+	m_view->setRootIsDecorated(view == tree_view || m_mixes);
+	m_view->setItemsExpandable(view == tree_view || m_mixes);
+	m_view->setExpandsOnDoubleClick(false);   /* a double click on a mix loads it */
 	m_folders->set_flat(view == list_view);   /* remade: show_open() */
 	if (view == folder_view && !was.isEmpty() && m_items.contains(was)) {
 		/* Into the folder the chosen tune is in. */
@@ -1004,6 +1061,8 @@ void snurra_library::show_open(bool reveal) {
 		const QStringList opened = m_opened;
 		for (const QString &key : opened) m_view->expand(m_folders->folder_index(key));
 	}
+	for (const QString &path : QStringList(m_opened_mixes))
+		if (QStandardItem *mix = m_items.value(path)) m_view->expand(m_folders->mapFromSource(m_filter->mapFromSource(mix->index())));
 	m_folder_bar->setVisible(m_view_mode == folder_view);
 	m_up->setEnabled(!m_open.isEmpty() || (!crate().isEmpty() && !m_last_folder.isEmpty()));
 	const QString top = crate().isEmpty() ? shown_folder_name(m_folder) : crate();
@@ -1291,7 +1350,7 @@ bool tags_of(const QString &path, snurra_tags &tags) {
 		tags.artist = known.artist;
 	}
 	const bool told_kind = tags.video >= 0 && (tags.video == 1) != snurra_video_by_name(path);
-	return told_kind || !tags.title.isEmpty() || !tags.artist.isEmpty() || !tags.released.isEmpty() || !tags.album.isEmpty() || !tags.genre.isEmpty() || tags.length_us > 0 || tags.bpm > 0 || tags.key >= 0;
+	return told_kind || !tags.title.isEmpty() || !tags.artist.isEmpty() || !tags.released.isEmpty() || !tags.album.isEmpty() || !tags.genre.isEmpty() || tags.length_us > 0 || tags.chapters.size() > 1 || tags.bpm > 0 || tags.key >= 0;
 }
 
 qint64 changed_at(const QString &path) {
@@ -1526,6 +1585,26 @@ void snurra_library::tagged(const std::vector<std::pair<QString, snurra_tags>> &
 			show_marks_of(name, marks);
 		}
 		if (QStandardItem *artist = m_model->item(name->row(), ARTIST); artist && !tags.artist.isEmpty()) artist->setText(tags.artist);
+		/* A mix's tracks, a row each under it: two at the least. */
+		if (tags.chapters.size() > 1 && name->rowCount() == 0) {
+			QList<QStandardItem *> tracks;
+			for (size_t i = 0; i < tags.chapters.size(); ++i) {
+				const qint64 from = tags.chapters[i].start_us, to = i + 1 < tags.chapters.size() ? tags.chapters[i + 1].start_us : tags.length_us;
+				const QString title = tags.chapters[i].title;
+				QStandardItem *track = new QStandardItem(QStringLiteral("%1. %2").arg(i + 1).arg(title.isEmpty() ? tr("untitled") : title));
+				track->setData(path, PATH_ROLE);
+				track->setData(from, FROM_ROLE);
+				track->setData(to > from ? to : -1, TO_ROLE);
+				track->setToolTip(snurra_chapter_said(int(i), title, double(from) / 1e6, double(std::max(from, to)) / 1e6));
+				tracks << track;
+			}
+			name->appendRows(tracks);
+			if (!m_mixes) {
+				m_mixes = true;
+				m_view->setRootIsDecorated(true);
+				m_view->setItemsExpandable(true);
+			}
+		}
 		if (QStandardItem *released = m_model->item(name->row(), RELEASED); released && !tags.released.isEmpty()) released->setText(tags.released);
 		if (QStandardItem *album = m_model->item(name->row(), ALBUM); album && !tags.album.isEmpty()) album->setText(tags.album);
 		if (QStandardItem *genre = m_model->item(name->row(), GENRE); genre && !tags.genre.isEmpty()) genre->setText(tags.genre);
