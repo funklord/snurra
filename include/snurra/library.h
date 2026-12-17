@@ -248,6 +248,7 @@ private:
 	bool m_identifying = false;
 	int m_asking = 0;   /* answers still to come */
 	class QPushButton *m_identify = nullptr;
+	QPushButton *m_lyrics = nullptr;   /* fetched from LRCLIB; none without the part */
 	QPushButton *m_folder_button = nullptr;
 	QPushButton *m_more = nullptr;   /* those three in a menu, where narrow or for a finger */
 	QPushButton *m_crates = nullptr;   /* into "more" too, where the search would be left too short */

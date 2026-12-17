@@ -1,6 +1,9 @@
 #include "snurra/library.h"
 #include "snurra/embed.h"
 #include "snurra/in_window.h"
+#ifdef CONFIG_SNURRA_LYRICS
+#include "snurra/lrclib.h"
+#endif
 #include "snurra/names.h"
 #include "snurra/tile.h"
 #include "snurra/marks.h"
@@ -961,6 +964,27 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 	 * for ever: no request from this manager goes without a bound. */
 	m_network->setTransferTimeout(20000);
 	connect(m_identify, &QPushButton::clicked, this, [this] { identify(chosen()); });
+#ifdef CONFIG_SNURRA_LYRICS
+	m_lyrics = new QPushButton(tr("Lyrics"), this);
+	m_lyrics->setObjectName(QStringLiteral("snurra-fetch-lyrics"));
+	m_lyrics->setToolTip(tr("Fetch the chosen tunes' lyrics from LRCLIB.net, which is told their artist and title; kept for next time, no file changed"));
+	top->addWidget(m_lyrics);
+	connect(m_lyrics, &QPushButton::clicked, this, [this] {
+		snurra_lrclib &online = snurra_lrclib::shared();
+		if (online.going()) return online.stop();
+		QStringList paths = chosen();
+		if (paths.isEmpty() && !current().isEmpty()) paths << current();
+		if (paths.isEmpty()) return set_status(tr("Choose a tune in the list, to fetch its lyrics"));
+		online.fetch(paths);
+	});
+	/* One press asks for many, and another stops it. */
+	connect(&snurra_lrclib::shared(), &snurra_lrclib::asking, this, [this](const QString &track, const QString &said) {
+		m_lyrics->setText(snurra_lrclib::shared().going() ? tr("Stop") : tr("Lyrics"));
+		if (!said.isEmpty()) set_status(tr("%1: %2").arg(snurra_title_of(track), said));
+	});
+	connect(&snurra_lrclib::shared(), &snurra_lrclib::told, this, [this](const QString &, const QString &said) { set_status(said); });
+	connect(&snurra_lrclib::shared(), &snurra_lrclib::finished, this, [this] { m_lyrics->setText(tr("Lyrics")); });
+#endif
 	/* These three behind one where there is no room for them
 	 * (fold_buttons). */
 	m_folder_button = choose;
@@ -987,9 +1011,11 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 			more->addMenu(m_crates->findChild<QMenu *>())->setObjectName(QStringLiteral("snurra-crates-line"));
 			more->addSeparator();
 		}
-		for (QPushButton *one : { m_folder_button, m_find, m_identify }) {
+		for (QPushButton *one : { m_folder_button, m_find, m_identify, m_lyrics }) {
+			if (!one) continue;
 			if (one == m_identify && !snurra_fingerprints_available()) continue;
 			QAction *line = more->addAction(one->text());
+			line->setObjectName(one->objectName() + QStringLiteral("-line"));
 			line->setEnabled(one->isEnabled());
 			connect(line, &QAction::triggered, one, &QPushButton::click);
 		}
@@ -2446,7 +2472,7 @@ void snurra_library::set_touch(bool touch) {
 QSize snurra_library::minimumSizeHint() const {
 	int wide = m_search->minimumSizeHint().width() + 2 * 6;
 	for (const QPushButton *one : findChildren<QPushButton *>())
-		if (one != m_folder_button && one != m_find && one != m_identify) wide += one->sizeHint().width() + 6;
+		if (one != m_folder_button && one != m_find && one != m_identify && one != m_lyrics) wide += one->sizeHint().width() + 6;
 	return QSize(std::min(wide, QWidget::minimumSizeHint().width()), QWidget::minimumSizeHint().height());
 }
 
@@ -2469,6 +2495,7 @@ void snurra_library::fold_buttons() {
 	m_folder_button->setVisible(!folded);
 	m_find->setVisible(!folded);
 	m_identify->setVisible(!folded && identify);
+	if (m_lyrics) m_lyrics->setVisible(!folded);
 	/* And folded, the crates too where the search would be left less
 	 * than ten letters or so (a fold's cover screen, 2026-12-12: "Sear..."
 	 * between Auto DJ, Crates and more). */

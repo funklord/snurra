@@ -192,10 +192,6 @@ and everything above it knows nothing of SFTP or fuzznet.
 **Asked 2026-12-17, the holder's to say** {#asked-2026-12-17}: none of
 them holds anything else up.
 
-- *Lyrics on a phone.* Whisper does not run there, so it shows only what a
-  file or its folder carries. LRCLIB.net gives timed lyrics free by artist,
-  title and length, at once; it would be told what is played. Off until
-  wanted; best guess: a button, as Identify asks AcoustID, never by itself.
 - *Tags written into the files.* Other programs read BPM and key from a
   file's own tags more readily than from rekordbox's XML. snurra has
   written into no file so far; best guess: not unless asked, tune by tune.
@@ -4621,8 +4617,48 @@ Tested in `the_line_sung_is_shown_over_the_decks`. **Words without
 times, 2026-12-17**, as most tags that carry any have them: shown at a
 guess, their rows spread over the tune, in the next line's grey and with a
 "~", never as the line sung and never on the dancefloor's screen. A click
-on the strip opens all the words, timed or not. Not yet: on a phone, anything but what the file or its
-folder carries, Whisper not being there.
+on the strip opens all the words, timed or not. On a
+phone, where there is no Whisper, they come from LRCLIB (below).
+
+### Fetched from LRCLIB, when asked {#lrclib}
+
+Status: settled 2026-12-17
+Decides: lyrics-online
+
+The holder, 2026-12-17: "add a button to fetch lyrics from LRCLIB".
+`lrclib.h`: **Lyrics** in the browser, beside Identify or under "more",
+for the tunes chosen, a second press stopping it; and "Fetch the lyrics
+from LRCLIB" in a player window's menu. **Never by itself**, not on a load
+and not in a scan, since LRCLIB.net is told what is played: the artist and
+the title and, as it asks of every caller, the program's name and version.
+Nothing of the person, the file or the machine, and no link to a project
+page, which it would like as well.
+
+- **Who to ask for** is the AcoustID name, then the tags, then the file's
+  name, each without "(Official Video)" and its like. A video's title
+  holds both names and its artist tag a channel's, so the title comes
+  first. A remix is another tune and stays in the title.
+- **Its times only from a recording as long, within 3 s.** The search
+  answers with up to twenty of a name -- for "One More Time" from 225 s to
+  322 -- and another edit's lines come at other times. Without one as
+  long, its words alone are kept and shown at a guess ("~").
+- Every word of the title and one of the artist's has to be in what it
+  answers, or it is not taken: its search is a loose one. Asked by field,
+  then by all the words anywhere, which finds names written in one field.
+- **Kept in the cache** beside Whisper's, under names of its own
+  (`fetched.lrc`, `fetched.txt`): after a file beside the track, before
+  Whisper's, since somebody asked for it. No music file or folder is
+  written to. A wrong one is taken away in the browser's menu.
+- Busy (429, 503) is waited for as long as it says and a little more,
+  three times, a minute at most; 300 ms between requests.
+- **On Android through `snurra_web.java`**, the phone's own HTTPS. Qt's
+  wants an OpenSSL, which the kit has not and which is only found with
+  every library of the app unpacked, some 60 MB more on the phone
+  (bbq-predictor measured it) for one request. Identify would need the same
+  way, had the kit's FFmpeg fingerprints.
+
+Run against the real service on the desktop and on the API 34 emulator
+(timed, and words alone); the tests have a stand-in for it.
 
 ## 3j. The scans: a pipeline, quick and in full {#scans}
 

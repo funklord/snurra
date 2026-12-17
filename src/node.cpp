@@ -1,6 +1,7 @@
 #include "snurra/node.h"
 #include "snurra/in_window.h"
 #ifdef CONFIG_SNURRA_LYRICS
+#include "snurra/lrclib.h"
 #include "snurra/lyric_strip.h"
 #endif
 #include "snurra/names.h"
@@ -2411,6 +2412,31 @@ void snurra_node::contextMenuEvent(QContextMenuEvent *event) {
 			split->setEnabled(can && !(m_separation && m_separation->running()));
 			connect(split, &QAction::triggered, this, [this, over] {
 				if (over) separate(over);
+			});
+		}
+#endif
+#ifdef CONFIG_SNURRA_LYRICS
+		if (QFileInfo(over->state().sound_source()).isFile() && snurra_lyrics_beside(over->state().sound_source()).isEmpty()) {
+			const QString track = over->state().sound_source();
+			const bool had = snurra_lyrics_fetched(track);
+			QAction *words = menu.addAction(had ? tr("Take away the lyrics from LRCLIB") : tr("Fetch the lyrics from LRCLIB"));
+			words->setObjectName(QStringLiteral("snurra-fetch-lyrics"));
+			words->setToolTip(tr("LRCLIB.net is told its artist and title"));
+			connect(words, &QAction::triggered, this, [this, track, had] {
+				snurra_lrclib &online = snurra_lrclib::shared();
+				if (had) {
+					snurra_forget_fetched(track);
+					emit online.fetched(track);   /* read again */
+					return;
+				}
+				/* Here there is no line to say it in but the words' own. */
+				QObject *until = new QObject(this);
+				connect(&online, &snurra_lrclib::told, until, [this, until, track](const QString &of, const QString &said) {
+					if (of != track) return;
+					until->deleteLater();
+					if (!snurra_lyrics_fetched(track)) snurra_say(this, QMessageBox::Information, tr("Lyrics"), said, QStringLiteral("snurra-lyrics-said"));
+				});
+				online.fetch({ track });
 			});
 		}
 #endif

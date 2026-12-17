@@ -234,6 +234,7 @@ int main(int argc, char *argv[]) {
 	                         .arg(QStringLiteral(SNURRA_VERSION_TEXT),
 	                              QStringLiteral("Copyright (C) 2026 Nabeel Sowan <nabeel@vibes.se>").toHtmlEscaped()));
 	QCoreApplication::setApplicationName(QStringLiteral("snurra"));
+	QCoreApplication::setApplicationVersion(QStringLiteral(SNURRA_VERSION_TEXT));
 	/* Its own icon, the record make install puts in the icon theme, on
 	 * every window; where it is not installed, the same PNGs compiled in
 	 * (packaging/icon.qrc) -- the generic player's icon it fell back to

@@ -89,6 +89,7 @@
 #include "snurra/timeline.h"
 #ifdef CONFIG_SNURRA_LYRICS
 #include "snurra/lyrics.h"
+#include "snurra/lrclib.h"
 #include "snurra/lyric_strip.h"
 #include "snurra/lyrics_maker.h"
 #include "snurra/screen.h"
@@ -3412,6 +3413,19 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 	const auto stems_menu = d->browser->on_menu;
 	d->browser->on_menu = [this, stems_menu](QMenu &menu, const QStringList &paths) {
 		stems_menu(menu, paths);
+		QStringList fetched;
+		for (const QString &path : paths)
+			if (snurra_lyrics_fetched(path)) fetched << path;
+		if (!fetched.isEmpty()) {
+			QAction *forget = menu.addAction(tr("Take away the lyrics from LRCLIB"));
+			forget->setObjectName(QStringLiteral("snurra-forget-lyrics"));
+			connect(forget, &QAction::triggered, this, [fetched] {
+				for (const QString &path : fetched) {
+					snurra_forget_fetched(path);
+					emit snurra_lrclib::shared().fetched(path);   /* read again */
+				}
+			});
+		}
 		QStringList none;
 		for (const QString &path : paths)
 			if (QFileInfo(path).isFile() && snurra_lyrics_file(path).isEmpty()) none << path;

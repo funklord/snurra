@@ -15,6 +15,10 @@
 #include <QInputDialog>
 #include <QScopeGuard>
 #include <QTcpServer>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSignalSpy>
 #include <QTcpSocket>
 #include <QUrlQuery>
 #include <QStandardPaths>
@@ -39,6 +43,10 @@
 #include "snurra/tile_state.h"
 #include "snurra/fingerprint.h"
 #include "snurra/library.h"
+#ifdef CONFIG_SNURRA_LYRICS
+#include "snurra/lrclib.h"
+#endif
+#include "snurra/lyrics.h"
 #include "snurra/node.h"
 #include "snurra/tile.h"
 #include "snurra/peaks.h"
@@ -152,6 +160,9 @@ private slots:
 	void a_dotted_rhythm_is_not_taken_for_the_beat();
 	void a_fingerprint_knows_a_tune_however_it_is_encoded();
 	void acoustid_is_asked_and_its_answer_read();
+	void who_to_ask_lrclib_for_is_read_from_tags_and_names();
+	void lrclibs_answer_is_the_same_recording_or_words_alone();
+	void the_lyrics_button_fetches_keeps_and_says();
 	void the_library_identifies_a_tune_and_keeps_its_id();
 	void a_key_is_found_data();
 	void a_key_is_found();
@@ -1456,6 +1467,10 @@ class acoustid_stand_in : public QTcpServer {
 public:
 	QByteArray answer;
 	QByteArray asked;   /* the last request's body */
+	QList<QByteArray> heads;
+	int status = 200;
+	QByteArray extra;   /* headers, each with its line's end */
+	std::function<QByteArray(const QUrl &url, int &status, QByteArray &extra)> answers;
 	int requests = 0;
 	acoustid_stand_in() {
 		connect(this, &QTcpServer::newConnection, this, [this] {
@@ -1470,8 +1485,10 @@ public:
 						if (line.toLower().startsWith("content-length:")) length = line.mid(15).trimmed().toLongLong();
 					if (in.size() < head + 4 + length) return;
 					asked = in.mid(head + 4, length);
+					heads << in.left(head);
 					++requests;
-					socket->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: "
+					if (answers) answer = answers(QUrl::fromEncoded(in.left(in.indexOf('\n')).split(' ').value(1)), status, extra);
+					socket->write("HTTP/1.1 " + QByteArray::number(status) + " said\r\n" + extra + "Content-Type: application/json\r\nContent-Length: "
 					              + QByteArray::number(answer.size()) + "\r\nConnection: close\r\n\r\n" + answer);
 					socket->disconnectFromHost();
 				});
@@ -1621,4 +1638,185 @@ void beats_test::the_library_identifies_a_tune_and_keeps_its_id() {
 	QCOMPARE(service.requests, asked);
 	qunsetenv("SNURRA_ACOUSTID_KEY");
 	qunsetenv("SNURRA_ACOUSTID_URL");
+}
+
+#ifdef CONFIG_SNURRA_LYRICS
+static QString wanted_said(const QList<snurra_lyrics_wanted> &wanted) {
+	QStringList all;
+	for (const snurra_lyrics_wanted &one : wanted) all << one.artist + QLatin1Char('|') + one.title;
+	return all.join(QLatin1Char(';'));
+}
+#endif
+
+void beats_test::who_to_ask_lrclib_for_is_read_from_tags_and_names() {
+#ifdef CONFIG_SNURRA_LYRICS
+	auto of = [](const char *artist, const char *title, const char *file) {
+		return wanted_said(snurra_lyrics_wanted_from(QString::fromUtf8(artist), QString::fromUtf8(title), QString::fromUtf8(file), 180));
+	};
+	QCOMPARE(of("Shakedown", "At Night", "05-Shakedown_-_At_Night.mp3"), QStringLiteral("Shakedown|At Night"));
+	QCOMPARE(of("", "", "05-Shakedown_-_At_Night.mp3"), QStringLiteral("Shakedown|At Night"));
+	/* A video: both in its title, and its channel for an artist. */
+	QCOMPARE(of("DaftPunkVEVO", "Daft Punk - One More Time (Official Video)", "Daft Punk - One More Time (Official Video) [FGBhQbmPwH8].webm"),
+	         QStringLiteral("Daft Punk|One More Time;DaftPunkVEVO|Daft Punk - One More Time"));
+	/* A remix is another tune; who else is on it is not asked for. */
+	QCOMPARE(of("Moloko feat. Somebody", "Sing It Back (Boris Dlugosch Mix) [Remastered 2009]", ""), QStringLiteral("Moloko|Sing It Back (Boris Dlugosch Mix)"));
+	/* A name that begins with a number is not numbered. */
+	QCOMPARE(of("", "", "2 Unlimited - No Limit.flac"), QStringLiteral("2 Unlimited|No Limit;Unlimited|No Limit"));
+	QCOMPARE(of("", "", "07 Moloko - Sing It Back.flac"), QStringLiteral("Moloko|Sing It Back"));
+	QCOMPARE(of("", "", "somewhere.wav"), QString());
+#else
+	QSKIP("built without the lyrics");
+#endif
+}
+
+void beats_test::lrclibs_answer_is_the_same_recording_or_words_alone() {
+#ifdef CONFIG_SNURRA_LYRICS
+	auto record = [](int id, const char *name, double seconds, const char *synced, const char *plain, bool instrumental = false) {
+		return QJsonObject{ { "id", id }, { "trackName", QString::fromUtf8(name) }, { "artistName", QString::fromUtf8("Beyonc\xc3\xa9") }, { "duration", seconds }, { "instrumental", instrumental },
+			                { "syncedLyrics", synced ? QJsonValue(QLatin1String(synced)) : QJsonValue() }, { "plainLyrics", plain ? QJsonValue(QLatin1String(plain)) : QJsonValue() } };
+	};
+	auto chosen = [](const QJsonArray &all, double seconds) {
+		return snurra_lyrics_chosen(QJsonDocument(all).toJson(), { QStringLiteral("Beyonce"), QStringLiteral("Halo"), seconds });
+	};
+	const char *LRC = "[00:01.00]one\n[00:02.00]two";
+	const QJsonObject longer = record(1, "Halo", 320, LRC, "one\ntwo"), same = record(2, "Halo (Album)", 262.4, LRC, "one\ntwo"), near = record(3, "Halo", 259, LRC, "one\ntwo");
+	snurra_lyrics_found found = chosen({ longer, near, same }, 261.5);
+	QCOMPARE(found.what, snurra_lyrics_found::timed);
+	QCOMPARE(found.id, 2);   /* the nearest in length, not the first */
+	/* None as long: the words, with no times to be wrong. */
+	found = chosen({ longer }, 261.5);
+	QCOMPARE(found.what, snurra_lyrics_found::words);
+	QCOMPARE(found.text, QStringLiteral("one\ntwo"));
+	found = chosen({ record(4, "Halo", 300, LRC, nullptr) }, 261.5);
+	QCOMPARE(found.text, QStringLiteral("one\ntwo"));
+	/* Its length not known, no times either. */
+	QCOMPARE(chosen({ same }, 0).what, snurra_lyrics_found::words);
+	/* "No words" is said of the same recording only, and gives way. */
+	QCOMPARE(chosen({ record(5, "Halo", 261, nullptr, nullptr, true) }, 261.5).what, snurra_lyrics_found::instrumental);
+	QCOMPARE(chosen({ record(5, "Halo", 100, nullptr, nullptr, true) }, 261.5).what, snurra_lyrics_found::nothing);
+	QCOMPARE(chosen({ record(5, "Halo", 261, nullptr, nullptr, true), longer }, 261.5).what, snurra_lyrics_found::words);
+	/* Another tune, whatever its length. */
+	QCOMPARE(chosen({ record(6, "Hello", 261.5, LRC, "x") }, 261.5).what, snurra_lyrics_found::nothing);
+	/* An hour named for it is a mix. */
+	QCOMPARE(chosen({ same }, 3600).what, snurra_lyrics_found::nothing);
+	for (const char *bad : { "", "{}", "[1, null, {}]", "[{\"trackName\": 5, \"duration\": \"x\"}]" })
+		QCOMPARE(snurra_lyrics_chosen(bad, { QStringLiteral("a"), QStringLiteral("b"), 10 }).what, snurra_lyrics_found::nothing);
+#else
+	QSKIP("built without the lyrics");
+#endif
+}
+
+void beats_test::the_lyrics_button_fetches_keeps_and_says() {
+#ifdef CONFIG_SNURRA_LYRICS
+	acoustid_stand_in service;
+	QVERIFY(service.listen(QHostAddress::LocalHost));
+	qputenv("SNURRA_LRCLIB_URL", QStringLiteral("http://127.0.0.1:%1").arg(service.serverPort()).toLatin1());
+	auto after = qScopeGuard([] { qunsetenv("SNURRA_LRCLIB_URL"); });
+	QTemporaryDir dir;
+	for (const char *name : { "Somebody - Timed & Told.wav", "Somebody - Words.wav", "Somebody - Unknown.wav", "Somebody - Beside.wav", "nobody.wav" }) {
+		QFile file(dir.filePath(QLatin1String(name)));
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(melody_wav(3, 40));
+	}
+	{
+		QFile beside(dir.filePath(QStringLiteral("Somebody - Beside.lrc")));
+		QVERIFY(beside.open(QIODevice::WriteOnly));
+		beside.write("[00:01.00]mine\n");
+	}
+	int busy = 1;
+	service.answers = [&busy](const QUrl &url, int &status, QByteArray &extra) {
+		status = 200;
+		extra.clear();
+		const QUrlQuery query(url);
+		/* The first time it is busy, for a second. */
+		if (busy-- > 0) {
+			status = 429;
+			extra = "Retry-After: 1\r\n";
+			return QByteArray("{}");
+		}
+		/* The first is found only by the looser way of asking. */
+		if (query.queryItemValue("q", QUrl::FullyDecoded) == QLatin1String("Somebody Timed & Told"))
+			return QByteArray(R"([{"id":7,"trackName":"Timed & Told","artistName":"Somebody","duration":41.0,"instrumental":false,"plainLyrics":"la","syncedLyrics":"[00:01.00]la la\n[00:03.00]and la"}])");
+		if (query.queryItemValue("track_name", QUrl::FullyDecoded) == QLatin1String("Words"))
+			return QByteArray(R"([{"id":8,"trackName":"Words","artistName":"Somebody","duration":90.0,"instrumental":false,"plainLyrics":"row one\nrow two","syncedLyrics":"[00:01.00]row one\n[00:03.00]row two"}])");
+		return QByteArray("[]");
+	};
+	snurra_library library(dir.path());
+	library.resize(1000, 400);
+	library.show();
+	QTreeView *view = library.findChild<QTreeView *>();
+	QTRY_COMPARE_WITH_TIMEOUT(view->model()->rowCount(), 5, 5000);
+	QPushButton *button = library.findChild<QPushButton *>(QStringLiteral("snurra-fetch-lyrics"));
+	QVERIFY(button);
+	/* Nothing is asked of it until the button is pressed. */
+	QTest::qWait(300);
+	QCOMPARE(service.requests, 0);
+	QSignalSpy told(&snurra_lrclib::shared(), &snurra_lrclib::told), fetched(&snurra_lrclib::shared(), &snurra_lrclib::fetched);
+	auto press_for = [&](const char *name) {
+		told.clear();
+		fetched.clear();
+		view->clearSelection();
+		for (int row = 0; row < 5; ++row)
+			if (view->model()->index(row, 0).data().toString().contains(QLatin1String(name)))
+				view->selectionModel()->select(view->model()->index(row, 0), QItemSelectionModel::Select | QItemSelectionModel::Rows);
+		const QString path = library.chosen().value(0);
+		button->click();
+		if (!QTest::qWaitFor([&] { return told.size() == 1; }, 15000)) return QString();
+		return path;
+	};
+	const QString timed = press_for("Timed");
+	QVERIFY(!timed.isEmpty());
+	QCOMPARE(service.requests, 3);   /* busy, by field, and by its words */
+	QCOMPARE(fetched.size(), 1);
+	QVERIFY(service.heads.last().toLower().contains("user-agent: snurra"));
+	const snurra_lyrics lyrics = snurra_lyrics_of(timed);
+	QCOMPARE(lyrics.lines.size(), size_t(2));
+	QCOMPARE(lyrics.lines[0].text, QStringLiteral("la la"));
+	QCOMPARE(lyrics.lines[1].start_us, int64_t(3000000));
+	QTRY_COMPARE(button->text(), QStringLiteral("Lyrics"));
+	/* Told what is asked for and no more: no path, no length. */
+	for (const QByteArray &head : std::as_const(service.heads)) {
+		QVERIFY(!head.contains(dir.path().toUtf8()));
+		QVERIFY(!head.contains("duration"));
+	}
+	/* Words of another length's recording: kept, without its times. */
+	const QString words = press_for("Words");
+	QVERIFY(snurra_lyrics_file(words).isEmpty() && snurra_lyrics_of(words).empty());
+	QCOMPARE(snurra_words_of(words), (QStringList{ QStringLiteral("row one"), QStringLiteral("row two") }));
+	/* Taken away again. */
+	QVERIFY(snurra_lyrics_fetched(words));
+	snurra_forget_fetched(words);
+	QVERIFY(!snurra_lyrics_fetched(words) && snurra_words_of(words).isEmpty());
+	/* None there; its own beside it, or nobody to ask for, not asked. */
+	QVERIFY(!snurra_lyrics_fetched(press_for("Unknown")));
+	QVERIFY2(told.first().at(1).toString().contains("Somebody - Unknown"), qPrintable(told.first().at(1).toString()));
+	const int asked = service.requests;
+	QVERIFY(!press_for("Beside").isEmpty());
+	QVERIFY(told.first().at(1).toString().contains("Somebody - Beside.lrc"));
+	QVERIFY(!press_for("nobody").isEmpty());
+	QCOMPARE(service.requests, asked);
+	/* Several, and stopped by another press. */
+	QTRY_VERIFY(!snurra_lrclib::shared().going());
+	service.answers = nullptr;
+	service.answer = "[]";
+	told.clear();
+	view->selectAll();
+	button->click();
+	QVERIFY(snurra_lrclib::shared().going());
+	QCOMPARE(button->text(), QStringLiteral("Stop"));
+	QTRY_VERIFY(told.size() >= 1);
+	button->click();
+	QVERIFY(!snurra_lrclib::shared().going());
+	QCOMPARE(button->text(), QStringLiteral("Lyrics"));
+	const int then = int(told.size());
+	QTest::qWait(900);
+	QCOMPARE(int(told.size()), then);
+	/* It cannot be reached: said, and nothing kept. */
+	service.close();
+	const QString none = press_for("Unknown");
+	QVERIFY(!none.isEmpty() && !snurra_lyrics_fetched(none));
+	QVERIFY2(told.first().at(1).toString().contains("could not be reached"), qPrintable(told.first().at(1).toString()));
+#else
+	QSKIP("built without the lyrics");
+#endif
 }

@@ -79,13 +79,19 @@ snurra_lyrics snurra_read_lyrics(const QString &file);
 QString snurra_track_key(const QString &track);
 /* Where lyrics made for `track` are kept, made or not. */
 QString snurra_lyrics_kept_file(const QString &track);
+/* Where those fetched for it are (lrclib.h), timed ones or words alone. */
+QString snurra_lyrics_fetched_file(const QString &track, bool timed);
+/* Whether there are any; and takes them away, a wrong tune's. */
+bool snurra_lyrics_fetched(const QString &track);
+void snurra_forget_fetched(const QString &track);
 /* The lyrics to show for `track`: a file beside it first, which somebody
- * put there to be shown, else ones made here. Empty where neither is. */
+ * put there to be shown, then ones fetched, which somebody asked for, else
+ * ones made here. Empty where neither is. */
 QString snurra_lyrics_file(const QString &track);
 /* They, read; where there is no such file, the timed ones the track's own
  * tags carry. Opens the track, so not for every row of a list. */
 snurra_lyrics snurra_lyrics_of(const QString &track);
-/* The words `track`'s own tags carry with no times, a row each, as most
+/* The words without times fetched for `track`, else those its own tags carry, a row each, as most
  * files that carry any do: not when they are sung, only what. */
 QStringList snurra_words_of(const QString &track);
 

@@ -292,6 +292,19 @@ QString snurra_lyrics_kept_file(const QString &track) {
 	return dir + QStringLiteral("/lyrics/") + snurra_track_key(track) + QLatin1Char('/') + QFileInfo(track).completeBaseName() + QStringLiteral(".lrc");
 }
 
+QString snurra_lyrics_fetched_file(const QString &track, bool timed) {
+	const QFileInfo made(snurra_lyrics_kept_file(track));
+	return made.absolutePath() + (timed ? QStringLiteral("/fetched.lrc") : QStringLiteral("/fetched.txt"));
+}
+
+bool snurra_lyrics_fetched(const QString &track) {
+	return QFileInfo::exists(snurra_lyrics_fetched_file(track, true)) || QFileInfo::exists(snurra_lyrics_fetched_file(track, false));
+}
+
+void snurra_forget_fetched(const QString &track) {
+	for (bool timed : { true, false }) QFile::remove(snurra_lyrics_fetched_file(track, timed));
+}
+
 namespace {
 /* Made by this version of what makes lyrics: its first line says. */
 bool kept_current(const QString &file) {
@@ -306,6 +319,7 @@ bool kept_current(const QString &file) {
 QString snurra_lyrics_file(const QString &track) {
 	const QStringList beside = snurra_lyrics_beside(track);
 	if (!beside.isEmpty()) return beside.first();
+	if (const QString fetched = snurra_lyrics_fetched_file(track, true); QFileInfo::exists(fetched)) return fetched;
 	const QString kept = snurra_lyrics_kept_file(track);
 	return QFileInfo::exists(kept) && kept_current(kept) ? kept : QString();
 }
@@ -321,7 +335,9 @@ snurra_lyrics snurra_lyrics_of(const QString &track) {
 
 QStringList snurra_words_of(const QString &track) {
 	if (!QFileInfo(track).isFile()) return {};
-	const QString carried = snurra_read_tags(track).lyrics;
+	QString carried;
+	if (QFile fetched(snurra_lyrics_fetched_file(track, false)); fetched.open(QIODevice::ReadOnly)) carried = text_of(fetched.read(1 << 20));
+	if (carried.isEmpty()) carried = snurra_read_tags(track).lyrics;
 	if (carried.isEmpty() || !snurra_read_lrc(carried.toUtf8()).empty()) return {};
 	static const QRegularExpression ROW_END(QStringLiteral("\r\n|\n|\r"));
 	/* "[Chorus]", "[ar:...]": about the words, and not sung. */
@@ -354,6 +370,7 @@ double snurra_lyrics_repeat_of(const QString &track) {
 	const QFileInfo info(track);
 	if (!info.isFile()) return -1;
 	QString file = info.absolutePath() + QLatin1Char('/') + info.completeBaseName() + QStringLiteral(".lrc");
+	if (!QFileInfo::exists(file)) file = snurra_lyrics_fetched_file(track, true);
 	if (!QFileInfo::exists(file)) {
 		file = snurra_lyrics_kept_file(track);
 		if (!QFileInfo::exists(file) || !kept_current(file)) return -1;

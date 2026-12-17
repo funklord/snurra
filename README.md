@@ -52,7 +52,9 @@ at, and "Scan" hears a whole list in full -- beats, key, cues, how catchy
 it is and the year it sounds like -- which can be written out as
 rekordbox's XML for other programs. The line being sung is shown over the
 decks, from a lyrics file beside the track or made by Whisper, where it is
-installed, as the track is loaded.
+installed, as the track is loaded. The Lyrics button fetches them from
+LRCLIB.net instead, which is told the artist and the title; nothing is
+asked of it until you press.
 
 A track that comes onto a deck has its cues found and named -- first beat,
 drop, breakdown, hook, outro -- until you change one, and then they are

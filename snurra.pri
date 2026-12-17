@@ -168,8 +168,8 @@ contains(SNURRA_IN, STEMS) {
 
 # Lyrics (sec 3h): made by Whisper from the vocal stem; the dancefloor's screen.
 contains(SNURRA_IN, LYRICS) {
-    SOURCES += $$SNURRA_ROOT/src/lyric_strip.cpp $$SNURRA_ROOT/src/lyrics_maker.cpp $$SNURRA_ROOT/src/screen.cpp
-    HEADERS += $$SNURRA_ROOT/include/snurra/lyric_strip.h $$SNURRA_ROOT/include/snurra/lyrics_maker.h $$SNURRA_ROOT/include/snurra/screen.h
+    SOURCES += $$SNURRA_ROOT/src/lrclib.cpp $$SNURRA_ROOT/src/lyric_strip.cpp $$SNURRA_ROOT/src/lyrics_maker.cpp $$SNURRA_ROOT/src/screen.cpp
+    HEADERS += $$SNURRA_ROOT/include/snurra/lrclib.h $$SNURRA_ROOT/include/snurra/lyric_strip.h $$SNURRA_ROOT/include/snurra/lyrics_maker.h $$SNURRA_ROOT/include/snurra/screen.h
 }
 
 # The drawn EQ and the spectrum behind the EQ (sec 3f): without them a
