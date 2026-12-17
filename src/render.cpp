@@ -1,4 +1,5 @@
 #include "snurra/render.h"
+#include "snurra/in_window.h"
 
 #include <QDir>
 #include <QFile>
@@ -84,6 +85,7 @@ void snurra_render_asked(QWidget *parent, const std::vector<snurra_tile_state> &
 	dialog->setAttribute(Qt::WA_DeleteOnClose);
 	dialog->setWindowModality(Qt::WindowModal);
 	dialog->setMinimumDuration(0);
+	if (snurra_in_window()) snurra_open(dialog);   /* else it shows itself */
 	std::thread([run, states, path, master, rate, desk] {
 		run->made = snurra_render_set(states, path, master, rate, [run](double done) {
 			run->permille.store(int(done * 1000));
@@ -108,7 +110,7 @@ void snurra_render_asked(QWidget *parent, const std::vector<snurra_tile_state> &
 		}
 		dialog->close();
 		if (!run->made && run->error != QLatin1String("stopped"))
-			QMessageBox::warning(parent, QObject::tr("Render the set to FLAC"), QObject::tr("%1 was not made: %2").arg(path, run->error));
+			snurra_say(parent, QMessageBox::Warning, QObject::tr("Render the set to FLAC"), QObject::tr("%1 was not made: %2").arg(path, run->error));
 	});
 	poll->start(100);
 }

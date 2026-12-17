@@ -1,4 +1,5 @@
 #include "snurra/embed.h"
+#include "snurra/in_window.h"
 
 #include <QAbstractButton>
 #include <QAction>
@@ -700,7 +701,7 @@ private:
 				if (button) button->click();
 			});
 		}
-		if (!menu.isEmpty()) menu.exec(more->mapToGlobal(QPoint(0, more->height())));
+		if (!menu.isEmpty()) snurra_exec_menu(&menu, this, more->mapToGlobal(QPoint(0, more->height())));
 	}
 };
 
@@ -866,7 +867,7 @@ public:
 			rack_window->layout()->addWidget(rack);
 			rack->show();
 		}
-		rack_window->setVisible(on);
+		snurra_show_over(rack_window, on);
 	}
 #endif
 	void stop_preview();
@@ -926,7 +927,7 @@ public:
 			pad_window->layout()->addWidget(pad);
 			pad->show();
 		}
-		pad_window->setVisible(on);
+		snurra_show_over(pad_window, on);
 	}
 	void show_master_fx() { master_fx->setVisible(master_fx_placed && (master_fx_open || layout.touch())); }
 	/* The beat of the deck the room hears most -- playing, its fader and
@@ -3000,7 +3001,7 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 	fader->addWidget(d->left_side);
 	fader->addWidget(d->crossfader, 2);
 	fader->addWidget(d->right_side);
-	d->headphones = new QComboBox(this);
+	d->headphones = new snurra_choice(this);
 	d->headphones->setAccessibleName(tr("Headphones"));
 	d->headphones->setToolTip(tr("Whose headphones a deck's \"listen\" plugs in"));
 	d->headphones->hide();
@@ -3057,7 +3058,7 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 	 * tunes loaded, and "no player is on the decks"). */
 	connect(render, &QToolButton::clicked, this, [this] {
 		if (!render_set())
-			QMessageBox::information(this, tr("Render the set to FLAC"),
+			snurra_say(this, QMessageBox::Information, tr("Render the set to FLAC"),
 			                         tr("Nothing here to render: render plays a set laid out in a player's window, opened on "
 			                            "these decks, into one FLAC file. What is played here by hand is kept with \"record\"."));
 	});
@@ -3206,7 +3207,10 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 		snurra_show_on(d->screen_button);
 		snurra_dj_private::may_narrow(d->screen_button);
 		d->buttons->addWidget(d->screen_button);
-		connect(d->screen_button, &QToolButton::toggled, d->dance_screen, [this](bool on) { d->dance_screen->setVisible(on); });
+		connect(d->screen_button, &QToolButton::toggled, d->dance_screen, [this](bool on) {
+			if (on && snurra_fills_inside()) snurra_fill_over(d->dance_screen, this);
+			else d->dance_screen->setVisible(on);
+		});
 		/* And the line sung, over the decks (lyric_strip.h). */
 		snurra_lyric_strip *strip = new snurra_lyric_strip([this] {
 			QList<snurra_tile *> tiles;
@@ -3313,7 +3317,7 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 			const QString key = QLatin1String(keys[i]);
 			connect(one, &QAction::triggered, this, [this, key] { d->choose_curve(key); });
 		}
-		menu.exec(on->mapToGlobal(at));
+		snurra_exec_menu(&menu, this, on->mapToGlobal(at));
 	};
 	for (QWidget *on : { static_cast<QWidget *>(d->crossfader), static_cast<QWidget *>(d->left_side), static_cast<QWidget *>(d->right_side) }) {
 		on->setContextMenuPolicy(Qt::CustomContextMenu);
@@ -3493,7 +3497,7 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 		layouts->addSeparator();
 		snurra_wave_style::shared().add_menus(layouts);
 	});
-	layout->setMenu(layouts);
+	snurra_attach_menu(layout, layouts);
 	d->buttons->addWidget(layout);
 	d->buttons->addWidget(snurra_help_button(this));
 	for (QToolButton *one : { player, master, render, static_cast<QToolButton *>(d->record), layout }) snurra_dj_private::may_narrow(one);
@@ -3627,7 +3631,7 @@ void snurra_dj::choose_layout(const QString &which) {
 	const QString applied = which.isEmpty() ? d->default_layout() : which;
 	QString why;
 	if (!set_layout(applied, &why)) {
-		QMessageBox::warning(this, tr("Layout"), tr("%1 is not a layout snurra can use: %2").arg(applied, why));
+		snurra_say(this, QMessageBox::Warning, tr("Layout"), tr("%1 is not a layout snurra can use: %2").arg(applied, why));
 		return;
 	}
 	if (which.isEmpty()) settings.remove(QStringLiteral("decks/layout"));
@@ -4192,7 +4196,7 @@ void snurra_dj_private::rate(bool on) {
 	} else {
 		rating.reset();
 	}
-	rating_window->setVisible(on);
+	snurra_show_over(rating_window, on);
 	show_rating();
 }
 
@@ -4683,7 +4687,7 @@ void snurra_dj_private::jog_dialog() {
 		keep(0);
 		asked->accept();
 	});
-	asked->open();
+	snurra_open(asked);
 }
 
 #ifdef CONFIG_SNURRA_STEMS
@@ -4734,7 +4738,7 @@ void snurra_dj_private::separate(const QStringList &paths, bool quietly) {
 			if (separate_progress) separate_progress->deleteLater();
 			separating.clear();
 			separating_quietly.clear();
-			QMessageBox::warning(q, QObject::tr("Separate into stems"), QStringLiteral("%1: %2").arg(which, why));
+			snurra_say(q, QMessageBox::Warning, QObject::tr("Separate into stems"), QStringLiteral("%1: %2").arg(which, why));
 		});
 	}
 	if (idle) {
@@ -4783,7 +4787,7 @@ void snurra_dj_private::separate_next() {
 		const QString why = separation->error();
 		separating.clear();
 		if (separate_progress) separate_progress->deleteLater();
-		QMessageBox::warning(q, QObject::tr("Separate into stems"), why);
+		snurra_say(q, QMessageBox::Warning, QObject::tr("Separate into stems"), why);
 	}
 }
 #endif
@@ -5211,7 +5215,7 @@ int snurra_dj::import_mapping(const QString &path) {
 		said->setInformativeText(tr("Not bound: %n. snurra has no such control, or a script moves it, which snurra does not run. \"learn\" binds any by hand.", nullptr, int(skipped.size())));
 		said->setDetailedText(skipped.join(QLatin1Char('\n')));
 	}
-	said->open();
+	snurra_open(said);
 	return bound;
 }
 
@@ -5405,7 +5409,7 @@ void snurra_dj::set_deck_count(int count) {
 				action->setChecked(now == choice.second);
 				connect(action, &QAction::triggered, this, [this, arrangement = choice.second] { arrange(arrangement); });
 			}
-			menu.exec(deck->mapToGlobal(at));
+			snurra_exec_menu(&menu, deck, deck->mapToGlobal(at));
 		});
 	}
 	d->place_decks();

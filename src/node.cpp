@@ -1,4 +1,5 @@
 #include "snurra/node.h"
+#include "snurra/in_window.h"
 #ifdef CONFIG_SNURRA_LYRICS
 #include "snurra/lyric_strip.h"
 #endif
@@ -1093,7 +1094,7 @@ void snurra_node::bar_more_menu() {
 	if (QAction *one = add(m_bar_picture, m_offer_picture, m_bar_picture->accessibleName()))
 		connect(one, &QAction::triggered, m_bar_picture, &QToolButton::toggle);
 	if (menu.isEmpty()) return;
-	menu.exec(m_bar_more->mapToGlobal(QPoint(0, m_bar_more->height())));
+	snurra_exec_menu(&menu, this, m_bar_more->mapToGlobal(QPoint(0, m_bar_more->height())));
 }
 
 /* The tiles placed again without the window's size changing -- shown, or
@@ -2077,11 +2078,11 @@ void snurra_node::separate(snurra_tile *tile) {
 		});
 		connect(m_separation, &snurra_separation::failed, this, [this](const QString &why) {
 			if (m_separate_progress) m_separate_progress->deleteLater();
-			QMessageBox::warning(this, tr("Separate into stems"), why);
+			snurra_say(this, QMessageBox::Warning, tr("Separate into stems"), why);
 		});
 	}
 	if (!m_separation->start(path)) {
-		QMessageBox::warning(this, tr("Separate into stems"), m_separation->error());
+		snurra_say(this, QMessageBox::Warning, tr("Separate into stems"), m_separation->error());
 		return;
 	}
 	m_separating = tile;
@@ -2433,7 +2434,7 @@ void snurra_node::contextMenuEvent(QContextMenuEvent *event) {
 	playing_along->setToolTip(tr("Basses, drums, chords, guitars and organs that play along with the track heard most, as many as you add"));
 	connect(playing_along, &QAction::triggered, this, [this] {
 		followers();
-		m_rack_window->show();
+		snurra_show_over(m_rack_window, true);
 		m_rack_window->raise();
 	});
 #endif
@@ -2448,9 +2449,9 @@ void snurra_node::contextMenuEvent(QContextMenuEvent *event) {
 		menu.addSeparator();
 		QAction *about = menu.addAction(tr("About snurra"));
 		about->setObjectName(QStringLiteral("snurra-about"));
-		connect(about, &QAction::triggered, this, [this] { QMessageBox::about(this, tr("About snurra"), about_text()); });
+		connect(about, &QAction::triggered, this, [this] { snurra_say(this, QMessageBox::NoIcon, tr("About snurra"), about_text()); });
 	}
-	menu.exec(event->globalPos());
+	snurra_exec_menu(&menu, this, event->globalPos());
 }
 
 /* ---- taking ------------------------------------------------------------ */

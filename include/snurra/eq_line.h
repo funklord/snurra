@@ -16,6 +16,7 @@
 #include <complex>
 #include <functional>
 
+#include "snurra/in_window.h"
 #include "snurra/controls.h"
 #include "snurra/deck.h"
 #include "snurra/eq.h"
@@ -231,7 +232,7 @@ protected:
 	bool event(QEvent *event) override {
 		if (event->type() != QEvent::ToolTip) return QWidget::event(event);
 		const QHelpEvent *help = static_cast<QHelpEvent *>(event);
-		QToolTip::showText(help->globalPos(), band_said(band_at(help->pos().x())) + QLatin1Char('\n') + toolTip(), this);
+		snurra_hint(help->globalPos(), band_said(band_at(help->pos().x())) + QLatin1Char('\n') + toolTip(), this);
 		return true;
 	}
 	QString band_said(int band) const {
@@ -259,7 +260,7 @@ protected:
 		/* And how the EQ is shown, everywhere (eq_knobs.h). */
 		menu.addSeparator();
 		snurra_add_eq_menu(&menu);
-		menu.exec(event->globalPos());
+		snurra_exec_menu(&menu, this, event->globalPos());
 	}
 
 public:

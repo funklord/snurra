@@ -3,6 +3,7 @@
  * sequencer, learning which control the hand moves, and the bindings.
  */
 #include "snurra/midi.h"
+#include "snurra/in_window.h"
 
 #include <QCursor>
 #include <QMouseEvent>
@@ -1035,7 +1036,7 @@ void snurra_controller::start(const QString &control) {
 		connect(m_timer, &QTimer::timeout, this, [this] { finish(false); });
 	}
 	m_timer->start();
-	QToolTip::showText(QCursor::pos(), tr("Move the control for %1").arg(control));
+	snurra_hint(QCursor::pos(), tr("Move the control for %1").arg(control));
 }
 
 void snurra_controller::finish(bool final) {
@@ -1058,9 +1059,9 @@ void snurra_controller::finish(bool final) {
 		m_bindings.load();   /* another player may have learned since */
 		m_bindings.bind(found.control, control, found.kind);
 		m_bindings.save();
-		QToolTip::showText(QCursor::pos(), QStringLiteral("%1 -> %2").arg(m_bindings.name_of(found.control), control));
+		snurra_hint(QCursor::pos(), QStringLiteral("%1 -> %2").arg(m_bindings.name_of(found.control), control));
 	} else {
-		QToolTip::showText(QCursor::pos(), found.why);
+		snurra_hint(QCursor::pos(), found.why);
 	}
 	m_learning.clear();
 	m_learn.stop();

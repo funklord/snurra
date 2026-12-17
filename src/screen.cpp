@@ -1,4 +1,5 @@
 #include "snurra/screen.h"
+#include "snurra/in_window.h"
 
 #include <QContextMenuEvent>
 #include <QFileInfo>
@@ -352,6 +353,7 @@ void snurra_screen::paintEvent(QPaintEvent *) {
 }
 
 void snurra_screen::mouseDoubleClickEvent(QMouseEvent *) {
+	if (!isWindow()) return;   /* it has all the window already */
 	if (isFullScreen()) showNormal();
 	else showFullScreen();
 	qCDebug(screen_log, "%s", isFullScreen() ? "full screen" : "in a window");
@@ -389,10 +391,10 @@ void snurra_screen::contextMenuEvent(QContextMenuEvent *event) {
 	words->setChecked(m_words);
 	connect(words, &QAction::toggled, this, [this](bool on) { set_words_shown(on); });
 	menu.addSeparator();
-	QAction *full = menu.addAction(isFullScreen() ? tr("Back into a window") : tr("Full screen"));
-	connect(full, &QAction::triggered, this, [this] { mouseDoubleClickEvent(nullptr); });
+	QAction *full = !isWindow() ? nullptr : menu.addAction(isFullScreen() ? tr("Back into a window") : tr("Full screen"));
+	if (full) connect(full, &QAction::triggered, this, [this] { mouseDoubleClickEvent(nullptr); });
 	const QList<QScreen *> screens = QGuiApplication::screens();
-	if (screens.size() > 1) {
+	if (isWindow() && screens.size() > 1) {
 		QMenu *on = menu.addMenu(tr("Full screen on"));
 		for (int i = 0; i < screens.size(); ++i) {
 			const QRect place = screens[i]->geometry();
@@ -413,7 +415,7 @@ void snurra_screen::contextMenuEvent(QContextMenuEvent *event) {
 	on_load->setChecked(make_on_load());
 	on_load->setEnabled(!snurra_lyrics_maker::program().isEmpty());
 	connect(on_load, &QAction::toggled, this, [](bool on) { set_make_on_load(on); });
-	menu.exec(event->globalPos());
+	snurra_exec_menu(&menu, this, event->globalPos());
 }
 
 bool snurra_screen::make_on_load() { return settings().value(QStringLiteral("screen/make_on_load"), true).toBool(); }
@@ -431,10 +433,7 @@ void snurra_screen::track_loaded(const QString &path) {
 /* Why lyrics were not made, in a box that waits for nobody: the decks
  * go on being played while it is up. */
 void snurra_screen::tell(const QString &why) {
-	QMessageBox *box = new QMessageBox(QMessageBox::Warning, tr("Make lyrics"), why, QMessageBox::Ok, parentWidget() ? parentWidget() : this);
-	box->setObjectName(QStringLiteral("snurra-lyrics-failed"));
-	box->setAttribute(Qt::WA_DeleteOnClose);
-	box->open();
+	snurra_say(parentWidget() ? parentWidget() : this, QMessageBox::Warning, tr("Make lyrics"), why, QStringLiteral("snurra-lyrics-failed"));
 }
 
 bool snurra_screen::making() const { return !m_queue.isEmpty(); }

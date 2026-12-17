@@ -1,4 +1,5 @@
 #include "snurra/deck_waves.h"
+#include "snurra/in_window.h"
 #include "snurra/controls.h"
 #include "snurra/wave_style.h"
 
@@ -262,7 +263,7 @@ bool snurra_deck_waves::event(QEvent *event) {
 		const QHelpEvent *asked = static_cast<QHelpEvent *>(event);
 		const QString said = chapter_said(QPointF(asked->pos()));
 		if (!said.isEmpty()) {
-			QToolTip::showText(asked->globalPos(), said, this);
+			snurra_hint(asked->globalPos(), said, this);
 			return true;
 		}
 	}
@@ -555,7 +556,7 @@ void snurra_deck_waves::contextMenuEvent(QContextMenuEvent *event) {
 	/* And how every waveform looks. */
 	menu.addSeparator();
 	snurra_wave_style::shared().add_menus(&menu);
-	menu.exec(event->globalPos());
+	snurra_exec_menu(&menu, this, event->globalPos());
 }
 
 void snurra_deck_waves::hideEvent(QHideEvent *event) {

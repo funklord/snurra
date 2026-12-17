@@ -10,6 +10,9 @@
 #include <QDialogButtonBox>
 #include <QDialog>
 #include <QMenu>
+#include <QAccessible>
+#include <QListWidget>
+#include <QInputDialog>
 #include <QMessageBox>
 #include <QTextDocument>
 #include <QToolTip>
@@ -62,6 +65,7 @@
 #include <memory>
 
 #include "back_key.h"
+#include "snurra/in_window.h"
 #include "snurra/clock.h"
 #include "snurra/engine.h"
 #include "snurra/names.h"
@@ -193,6 +197,9 @@ private slots:
 	void a_mappings_mixer_and_transport_reach_the_decks();
 	void a_phones_decks_fit_and_show_a_section_at_a_time();
 	void a_phones_browser_scrolls_under_a_finger_and_stays();
+	void nothing_on_a_phone_opens_a_window_of_its_own();
+	void a_dialog_over_a_phones_view_is_closed_by_its_button_and_by_back();
+	void a_screen_reader_opens_a_folder_on_a_phone();
 	void every_control_on_a_phone_is_whole_and_within_reach_data();
 	void every_control_on_a_phone_is_whole_and_within_reach();
 	void a_phones_browser_opens_every_folder_by_a_finger_data();
@@ -6141,6 +6148,263 @@ void embed_test::a_phones_browser_opens_every_folder_by_a_finger() {
  * across the way a finger finds it; and its words whole. One list of all
  * that is wrong, rather than the first.
  */
+/*
+ * A second window ends the program on Android while a screen reader runs
+ * (project.md #in-window). So every button of a phone's view is pressed,
+ * every menu asked for and every "?" answered, and no window but the
+ * player's is shown.
+ */
+void embed_test::nothing_on_a_phone_opens_a_window_of_its_own() {
+#ifdef CONFIG_SNURRA_DJ
+	class window_watch : public QObject {
+	public:
+		QWidget *player = nullptr;
+		QString by;
+		QStringList opened;
+		int closed = 0;
+		bool eventFilter(QObject *object, QEvent *event) override {
+			QWidget *widget = qobject_cast<QWidget *>(object);
+			if (event->type() == QEvent::Show && widget && widget->isWindow() && widget != player) {
+				opened << QStringLiteral("%1 by %2").arg(widget->objectName().isEmpty() ? QString::fromLatin1(widget->metaObject()->className()) : widget->objectName(), by);
+				/* Not left up: an exec() would wait in here for good. */
+				QMetaObject::invokeMethod(widget, &QWidget::close, Qt::QueuedConnection);
+			}
+			return false;
+		}
+	} watch;
+	QTemporaryDir dir;
+	for (const char *name : { "a", "b" }) {
+		QFile file(dir.filePath(QLatin1String(name) + ".wav"));
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav(48000 * 12));
+		file.close();
+		snurra_cache_beats(file.fileName(), -1, snurra_beat_grid{ 24000, 0, 10, 48000 });
+	}
+	snurra_set_in_window(true);   /* before anything is made, as on Android */
+	snurra_keep_in_window(*qApp);
+	/* What is pressed is kept, followers taken out among it: put back as
+	 * it was, or the tests after this one find it so. */
+	QSettings settings(QStringLiteral("snurra"), QStringLiteral("snurra"));
+	QHash<QString, QVariant> kept;
+	for (const QString &key : settings.allKeys()) kept.insert(key, settings.value(key));
+	auto after = qScopeGuard([&] {
+		snurra_set_in_window(false);
+		settings.sync();
+		for (const QString &key : settings.allKeys())
+			if (!kept.contains(key)) settings.remove(key);
+		for (auto one = kept.cbegin(); one != kept.cend(); ++one) settings.setValue(one.key(), one.value());
+		settings.sync();
+	});
+	snurra_dj dj;
+	snurra_library *browser = phone_browser(dj, dir.path(), QSize(412, 683));
+	QVERIFY(browser);
+	QTRY_VERIFY(!browser->scanning() && browser->shown().size() == 2);
+	for (int deck = 0; deck < 2; ++deck) {
+		snurra_media media;
+		media.path = browser->shown().at(deck);
+		QVERIFY(dj.load(deck, media));
+	}
+	QTest::qWait(600);
+	watch.player = &dj;
+	qApp->installEventFilter(&watch);
+	/* What opens is closed as Back would, from inside an exec() too. */
+	int sheets = 0;
+	QTimer shut;
+	shut.setInterval(20);
+	connect(&shut, &QTimer::timeout, &dj, [&sheets] {
+		if (QWidget *over = snurra_open_over()) {
+			++sheets;
+			over->close();
+		}
+	});
+	shut.start();
+	int pressed = 0, asked = 0;
+	QSet<QWidget *> done;
+	for (QToolButton *section : dj.findChild<QWidget *>(QStringLiteral("snurra-slot-sections"))->findChildren<QToolButton *>()) {
+		section->click();
+		QTest::qWait(60);
+		QList<QPointer<QWidget>> all;
+		for (QWidget *one : dj.findChildren<QWidget *>()) all << one;
+		for (const QPointer<QWidget> &one : all) {
+			if (!one || !one->isVisible() || one->window() != &dj || done.contains(one)) continue;
+			done << one;
+			watch.by = QStringLiteral("%1 %2").arg(QString::fromLatin1(one->metaObject()->className()), one->accessibleName().isEmpty() ? one->objectName() : one->accessibleName());
+			const QPoint middle = one->rect().center();
+			QContextMenuEvent menu(QContextMenuEvent::Mouse, middle, one->mapToGlobal(middle));
+			QCoreApplication::sendEvent(one, &menu);
+			++asked;
+			if (!one) continue;
+			QHelpEvent what(QEvent::WhatsThis, middle, one->mapToGlobal(middle));
+			QCoreApplication::sendEvent(one, &what);
+			if (QComboBox *list = qobject_cast<QComboBox *>(one)) list->showPopup();
+			QAbstractButton *button = qobject_cast<QAbstractButton *>(one);
+			/* Not "record", which writes into the person's own music. */
+			if (button && button->isEnabled() && !section->parentWidget()->isAncestorOf(button) && button != dj.findChild<QWidget *>(QStringLiteral("snurra-record"))) {
+				button->click();
+				++pressed;
+				QTest::qWait(30);
+				if (one && button->isCheckable() && button->isChecked() && button->isEnabled()) button->click();
+			}
+			QCoreApplication::processEvents();
+		}
+	}
+	/* And those folded away behind "...", which have windows of their own. */
+	for (const char *name : { "snurra-rating-toggle", "snurra-screen-toggle", "snurra-pad-toggle", "snurra-followers-toggle", "snurra-layout" }) {
+		QToolButton *button = dj.findChild<QToolButton *>(QLatin1String(name));
+		if (!button) continue;
+		watch.by = QLatin1String(name);
+		button->click();
+		QTest::qWait(80);
+		if (button->isChecked()) button->click();
+		QTest::qWait(40);
+	}
+	qInfo("%d pressed, %d menus asked for, %d opened over the player", pressed, asked, sheets);
+	qApp->removeEventFilter(&watch);
+	QVERIFY2(watch.opened.isEmpty(), qPrintable(watch.opened.join(QStringLiteral("; "))));
+	QVERIFY(pressed > 40 && sheets > 10);
+#endif
+}
+
+/* The X-Y surface's window, inside a phone's: titled, closed by its own button
+ * and by Back, its button on the row off with it, and shown again. */
+void embed_test::a_dialog_over_a_phones_view_is_closed_by_its_button_and_by_back() {
+#ifdef CONFIG_SNURRA_DJ
+	snurra_set_in_window(true);
+	auto after = qScopeGuard([] { snurra_set_in_window(false); });
+	snurra_dj dj;
+	dj.resize(412, 683);
+	dj.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&dj));
+	QToolButton *toggle = dj.findChild<QToolButton *>(QStringLiteral("snurra-pad-toggle"));
+	QDialog *pad = dj.findChild<QDialog *>(QStringLiteral("snurra-pad-window"));
+	QVERIFY(toggle && pad);
+	back_key back(&dj, nullptr);
+	for (int round = 0; round < 3; ++round) {
+		toggle->setChecked(true);
+		QVERIFY(pad->isVisible() && !pad->isWindow() && pad->window() == &dj);
+		QCOMPARE(snurra_open_over()->objectName(), QStringLiteral("snurra-cover"));
+		QCOMPARE(snurra_open_over()->geometry(), dj.rect());
+		QVERIFY(dj.rect().contains(QRect(pad->mapTo(&dj, QPoint()), pad->size())));
+		if (round == 1) {
+			QKeyEvent key(QEvent::KeyPress, Qt::Key_Back, Qt::NoModifier);
+			QVERIFY(back.eventFilter(&dj, &key));
+			QKeyEvent up(QEvent::KeyRelease, Qt::Key_Back, Qt::NoModifier);
+			back.eventFilter(&dj, &up);
+		} else {
+			QToolButton *shut = snurra_open_over()->findChild<QToolButton *>(QStringLiteral("snurra-cover-close"));
+			QVERIFY(shut && shut->accessibleName().contains(pad->windowTitle()));
+			QTest::mouseClick(shut, Qt::LeftButton);
+		}
+		QTRY_VERIFY(!pad->isVisible());
+		QVERIFY(!toggle->isChecked() && !snurra_open_over());
+		/* At once the second time: the last one's not cleared away yet. */
+		if (round == 0) QTest::qWait(50);
+	}
+	QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+	QVERIFY(dj.findChildren<QWidget *>(QStringLiteral("snurra-cover")).size() <= 1);
+	/* A screen reader's finger on a menu's row finds the row, and none of
+	 * what is behind; with the menu gone, what was behind. */
+	{
+		snurra_keep_in_window(*qApp);
+		snurra_dj read;
+		read.resize(412, 683);
+		read.show();
+		QVERIFY(QTest::qWaitForWindowExposed(&read));
+		QAccessibleInterface *window = QAccessible::queryAccessibleInterface(&read);
+		QVERIFY(window && window->childCount() > 3);
+		auto at = [window](const QPoint &place) {
+			QAccessibleInterface *one = window;
+			while (QAccessibleInterface *in = one->childAt(place.x(), place.y())) one = in;
+			return one->text(QAccessible::Name);
+		};
+		QMenu menu;
+		for (const char *row : { "first", "second" }) menu.addAction(QLatin1String(row));
+		snurra_popup_menu(&menu, &read, QPoint());
+		QListWidget *rows = snurra_open_over()->findChild<QListWidget *>();
+		QVERIFY(rows && rows->count() == 2);
+		const QPoint second = rows->viewport()->mapToGlobal(rows->visualItemRect(rows->item(1)).center());
+		QCOMPARE(window->childCount(), 1);
+		QCOMPARE(at(second), QStringLiteral("second"));
+		snurra_open_over()->close();
+		QVERIFY(window->childCount() > 3);
+		QVERIFY(at(second) != QLatin1String("second"));
+	}
+	/* A message and a line asked for, the same. */
+	QPointer<QMessageBox> said = snurra_say(&dj, QMessageBox::Information, QStringLiteral("Title"), QStringLiteral("Something said"));
+	QVERIFY(said->isVisible() && !said->isWindow());
+	QTest::mouseClick(said->button(QMessageBox::Ok), Qt::LeftButton);
+	QTRY_VERIFY(!said);
+	QString given;
+	snurra_ask_line(&dj, QStringLiteral("Name"), QStringLiteral("Its name:"), QStringLiteral("old"), [&given](const QString &line) { given = line; });
+	QInputDialog *line = dj.findChild<QInputDialog *>();
+	QVERIFY(line && line->isVisible() && !line->isWindow());
+	line->setTextValue(QStringLiteral("new"));
+	line->accept();
+	QTRY_COMPARE(given, QStringLiteral("new"));
+	QTRY_VERIFY(!snurra_open_over());
+#endif
+}
+
+/* As TalkBack's double tap: the row's cell toggled, which only selects. A
+ * folder is entered by it, and a tune chosen and not more. */
+void embed_test::a_screen_reader_opens_a_folder_on_a_phone() {
+#ifdef CONFIG_SNURRA_DJ
+	QTemporaryDir dir;
+	QVERIFY(QDir(dir.path()).mkpath(QStringLiteral("folder")));
+	for (const char *name : { "folder/inside", "outside" }) {
+		QFile file(dir.filePath(QLatin1String(name) + ".wav"));
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav(4800));
+	}
+	qApp->setProperty("snurra_read_aloud", true);
+	auto after = qScopeGuard([] { qApp->setProperty("snurra_read_aloud", QVariant()); });
+	snurra_dj dj;
+	snurra_library *browser = phone_browser(dj, dir.path(), QSize(412, 683));
+	QVERIFY(browser);
+	browser->set_view(snurra_library::folder_view);
+	QTreeView *list = browser->findChild<QTreeView *>();
+	auto names = [list] {
+		QStringList all;
+		for (int row = 0; row < list->model()->rowCount(list->rootIndex()); ++row) all << list->model()->index(row, 0, list->rootIndex()).data().toString();
+		return all;
+	};
+	QTRY_COMPARE(names(), (QStringList{ QStringLiteral("folder"), QStringLiteral("outside") }));
+	QTest::qWait(300);
+	auto reader_taps = [list](int row) {
+		QAccessibleInterface *table = QAccessible::queryAccessibleInterface(list);
+		QAccessibleInterface *cell = table && table->tableInterface() ? table->tableInterface()->cellAt(row, 0) : nullptr;
+		if (!cell || !cell->actionInterface()) return false;
+		cell->actionInterface()->doAction(QAccessibleActionInterface::toggleAction());
+		return true;
+	};
+	QVERIFY(reader_taps(1));
+	QTRY_COMPARE(browser->chosen().size(), 1);
+	QCOMPARE(browser->current(), dir.filePath(QStringLiteral("outside.wav")));
+	QTest::qWait(QApplication::doubleClickInterval());
+	QCOMPARE(names().size(), 2);
+	QVERIFY(reader_taps(0));
+	QTRY_COMPARE(names(), QStringList{ QStringLiteral("inside") });
+	/* Back, and in once more. */
+	QVERIFY(browser->go_back());
+	QTRY_COMPARE(names().size(), 2);
+	QTest::qWait(QApplication::doubleClickInterval() + 50);
+	QVERIFY(reader_taps(0));
+	QTRY_COMPARE(names(), QStringList{ QStringLiteral("inside") });
+	/* And in the tree: opened, and closed again. */
+	QVERIFY(browser->go_back());
+	browser->set_view(snurra_library::tree_view);
+	const QPersistentModelIndex folder = list->model()->index(0, 0);
+	QTRY_COMPARE(folder.data().toString(), QStringLiteral("folder"));
+	list->collapse(folder);
+	QTest::qWait(QApplication::doubleClickInterval());
+	QVERIFY(reader_taps(0));
+	QTRY_VERIFY(list->isExpanded(folder));
+	QTest::qWait(QApplication::doubleClickInterval() + 50);
+	QVERIFY(reader_taps(0));
+	QTRY_VERIFY(!list->isExpanded(folder));
+#endif
+}
+
 void embed_test::every_control_on_a_phone_is_whole_and_within_reach_data() {
 	QTest::addColumn<QSize>("size");
 	for (const QSize &size : { QSize(412, 683), QSize(360, 640), QSize(317, 790), QSize(860, 364), QSize(780, 360) })
@@ -13777,6 +14041,8 @@ void embed_test::a_fill_is_played_by_every_follower_that_is_on() {
 	QTest::mousePress(rack->fill_button(), Qt::LeftButton);
 	QTest::mouseRelease(rack->fill_button(), Qt::LeftButton);
 	QVERIFY(drums->filling() && bass->filling());
+	/* Lit at once, and not asked of the bar it ends on, which may be past. */
+	QTRY_VERIFY_WITH_TIMEOUT(snurra_shown_active(rack->fill_button()), 1000);
 	/* The first gesture is the roll: its last four sixteenths, rising. */
 	int64_t bar = -1;
 	snurra_drum_bar hits;
@@ -13802,7 +14068,6 @@ void embed_test::a_fill_is_played_by_every_follower_that_is_on() {
 	QTRY_VERIFY_WITH_TIMEOUT(chords->chords_of(bar + 1, chord_bar) && chord_bar[0].on && chord_bar[0].velocity == 1.0f, 4000);
 	snurra_guitar_bar strokes;
 	QTRY_VERIFY_WITH_TIMEOUT(guitar->strokes_of(bar + 1, strokes) && strokes[0].on && !strokes[0].dead, 4000);
-	QVERIFY(snurra_shown_active(rack->fill_button()));
 	QTRY_VERIFY_WITH_TIMEOUT(!snurra_shown_active(rack->fill_button()), 8000);   /* over */
 	QVERIFY(!rack->panel(QStringLiteral("organ"))->on());
 

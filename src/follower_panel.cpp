@@ -1,4 +1,5 @@
 #include "snurra/follower_panel.h"
+#include "snurra/in_window.h"
 
 #include <QGridLayout>
 #include <QFrame>
@@ -114,7 +115,7 @@ snurra_follower_panel::snurra_follower_panel(const char *word, int number, const
 			QAction *action = menu->addAction(one.caption);
 			connect(action, &QAction::triggered, this, [this, one] { use_style(one); });
 		}
-		style->setMenu(menu);
+		snurra_attach_menu(style, menu);
 		top->addWidget(style);
 	}
 	top->addStretch(1);

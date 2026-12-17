@@ -184,7 +184,8 @@ void snurra_rating_view::paintEvent(QPaintEvent *) {
 	painter.drawText(line / 2, big.ascent(), now);
 	painter.setFont(font());
 	const int beside = line / 2 + big.horizontalAdvance(QStringLiteral("100?")) + line;
-	painter.drawText(beside, line + fontMetrics().ascent() - line / 2,
+	/* Over two lines on a phone, where the second is free until there is a best. */
+	painter.drawText(QRect(beside, line / 2, std::max(1, width() - beside), 2 * line), Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap,
 	                 m_average >= 0 ? tr("The set: %1").arg(m_average) : m_listening ? tr("Listening: the first number after half a minute") : tr("Not listening"));
 	painter.setPen(faint);
 	if (m_best >= 0 && m_best < int(m_rated.size()))

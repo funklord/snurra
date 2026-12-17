@@ -1,4 +1,5 @@
 #include "snurra/record_button.h"
+#include "snurra/in_window.h"
 
 #include <QContextMenuEvent>
 #include <QDateTime>
@@ -117,14 +118,10 @@ void snurra_record_button::toggle_recording() {
 void snurra_record_button::said(const QString &what, bool wrong) {
 	setToolTip(what);
 	if (!wrong) {
-		QToolTip::showText(mapToGlobal(QPoint(0, height())), what, this, QRect(), 8000);
+		snurra_hint(mapToGlobal(QPoint(0, height())), what, this, 8000);
 		return;
 	}
-	QMessageBox *box = new QMessageBox(QMessageBox::Warning, tr("Record"), what, QMessageBox::Ok, window());
-	box->setObjectName(QStringLiteral("snurra-record-wrong"));
-	box->setAttribute(Qt::WA_DeleteOnClose);
-	box->setModal(false);
-	box->show();
+	snurra_say(window(), QMessageBox::Warning, tr("Record"), what, QStringLiteral("snurra-record-wrong"));
 }
 
 void snurra_record_button::show_state() {
@@ -162,5 +159,5 @@ void snurra_record_button::contextMenuEvent(QContextMenuEvent *event) {
 	});
 	if (QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).contains(FOLDER_KEY))
 		connect(menu.addAction(tr("Default folder")), &QAction::triggered, this, [] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(FOLDER_KEY); });
-	menu.exec(event->globalPos());
+	snurra_exec_menu(&menu, this, event->globalPos());
 }

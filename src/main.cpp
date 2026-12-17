@@ -45,6 +45,7 @@
 #include "snurra/scan_export.h"
 #include "snurra/clock.h"
 #include "snurra/embed.h"
+#include "snurra/in_window.h"
 #include "snurra/library.h"
 #include "snurra/midi.h"
 #include "snurra/node.h"
@@ -521,6 +522,7 @@ int main(int argc, char *argv[]) {
 		}
 #ifdef Q_OS_ANDROID
 		app.installEventFilter(new back_key(player, &app));
+		snurra_keep_in_window(app);
 		back_key::take_from_android();
 		player->set_layout_by_screen(true);
 		player->showMaximized();

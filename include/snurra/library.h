@@ -218,6 +218,7 @@ private:
 	QStringList m_opened;           /* tree_view's folders open, kept across a remake */
 	QString m_keep_current;         /* the row chosen, kept across a remake */
 	QStringList m_keep_chosen;      /* all chosen, kept across a remake */
+	QPersistentModelIndex m_current_settled;   /* the current row, a turn after it was made so (reader_chose) */
 	int m_keep_scrolled = 0;        /* where it was scrolled, kept across a remake */
 	QWidget *m_folder_bar = nullptr;   /* folder_view's way up, and where it is */
 	QToolButton *m_up = nullptr;
@@ -231,6 +232,7 @@ private:
 	class QPushButton *m_find = nullptr;
 	void stop_tempos();
 	void set_margins();
+	void reader_chose(const class QItemSelection &on, const QItemSelection &off);
 	void take_anchor();
 	void hold_anchor();
 	QString m_anchor;               /* the row held at the top, "/" before a folder's; empty none */

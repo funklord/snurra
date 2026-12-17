@@ -1,5 +1,6 @@
 #include "back_key.h"
 
+#include "snurra/in_window.h"
 #include "snurra/library.h"
 
 #include <QApplication>
@@ -60,6 +61,10 @@ bool back_key::pressed() {
 	const bool spent = m_spent.isValid() && m_spent.elapsed() < SWIPE_MS;
 	m_spent.invalidate();
 	if (spent) return true;
+	if (QWidget *over = snurra_open_over()) {
+		over->close();
+		return true;
+	}
 	if (QWidget *popup = QApplication::activePopupWidget()) {
 		popup->close();
 		return true;

@@ -1,4 +1,5 @@
 #include "snurra/follower_rack.h"
+#include "snurra/in_window.h"
 
 #include <QComboBox>
 #include <QFrame>
@@ -121,7 +122,7 @@ snurra_follower_rack::snurra_follower_rack(std::function<snurra_engine *()> engi
 		action->setToolTip(tr(kind.says));
 		connect(action, &QAction::triggered, this, [this, word = QString::fromLatin1(kind.word)] { add(word); });
 	}
-	m_add->setMenu(menu);
+	snurra_attach_menu(m_add, menu);
 	m_tools = new QWidget(this);
 	m_tools_line = new QBoxLayout(QBoxLayout::LeftToRight, m_tools);
 	m_tools_line->setContentsMargins(0, 0, 0, 0);
@@ -131,7 +132,7 @@ snurra_follower_rack::snurra_follower_rack(std::function<snurra_engine *()> engi
 	m_fill->setAccessibleName(tr("Fill"));
 	m_fill->setToolTip(tr("A fill by every follower that is on, together: at the next half bar, and all of them in on the next bar's one. Another each time: a rising roll, hits together, a break, kick and snare in turn"));
 	connect(m_fill, &QToolButton::pressed, this, [this] { fill(); });
-	m_every = new QComboBox(m_tools);
+	m_every = new snurra_choice(m_tools);
 	m_every->setObjectName(QStringLiteral("snurra-followers-fill-every"));
 	m_every->setAccessibleName(tr("Fills by themselves"));
 	m_every->setToolTip(tr("A fill by itself at the end of every so many bars, or only when FILL is pressed"));

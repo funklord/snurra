@@ -4949,6 +4949,35 @@ the library says what it plays itself.
   `a_phones_browser_opens_every_folder_by_a_finger`: touches, names of
   every sort, at rest and while tunes arrive. Neither sees Android's own
   font or dialogs.
+- **Nothing on Android opens a window of its own, 2026-12-17** {#in-window}.
+  Qt 6.12 there aborts a Widgets program that makes a second window while
+  an accessibility service runs, and TalkBack is one: snurra ended at the
+  first menu opened (the API 34 emulator, `Failed to acquire deadlock
+  protector for QAndroidPlatformOpenGLWindow::eglSurface()`). hydra found
+  it; qtkit has the sheets.
+  - `in_window.h` is the one file that names qtkit: its sheets for menus
+    and lists, and here a cover for what is ours, a dialog or tool window
+    with its title and a button to close it, the hints and the pictures. A
+    host without qtkit, or with one before its sheets, has windows as
+    before, so beerssh and fuzzypickles need do nothing to build.
+  - **Message boxes stay Android's own**, which Qt has for them, makes no
+    window for, and TalkBack reads. A picture that fills everything goes
+    inside only while a reader runs; by itself it has the bars' room too.
+  - **What is open hides what is behind from the reader.** Qt answers what
+    is under a finger by the first child there, and that was the list
+    under the menu. Told to qtkit, whose sheets all have it.
+  - **A reader's double tap only toggles the row in the selection**: a
+    folder could not be opened, and tunes tapped one after another were all
+    chosen (`snurra_library::reader_chose`). qtkit's own helper for this
+    is for lists of one choice.
+  - **Qt's, and left**: where a program is not drawn edge to edge -- before
+    Android 15 -- a finger exploring finds what is a status bar's height
+    above it, `QtAccessibilityDelegate` giving `hitTest()` the view's place
+    and Qt reading it as the screen's. Swiping from one to the next is
+    right.
+  - Tests: `nothing_on_a_phone_opens_a_window_of_its_own` presses and asks
+    of everything in the phone's view; it found the search field's menu and
+    Auto DJ's, both made by Qt itself.
 - **As compact as TDE's programs, 2026-12-17** (the holder, through
   claude-guidelines: "A lot of our Qt apps seem to initially be designed in
   a strange way where all the widgets are much taller than they'd normally

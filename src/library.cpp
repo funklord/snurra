@@ -1,4 +1,5 @@
 #include "snurra/library.h"
+#include "snurra/in_window.h"
 #include "snurra/names.h"
 #include "snurra/tile.h"
 #include "snurra/marks.h"
@@ -747,6 +748,10 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 	 * shows, and there was no row at the top to ask for. */
 	connect(m_folders, &QAbstractItemModel::modelAboutToBeReset, this, &snurra_library::take_anchor);
 	m_view->setModel(m_folders);
+	connect(m_view->selectionModel(), &QItemSelectionModel::selectionChanged, this, &snurra_library::reader_chose);
+	connect(m_view->selectionModel(), &QItemSelectionModel::currentChanged, this, [this](const QModelIndex &now) {
+		QTimer::singleShot(0, this, [this, row = QPersistentModelIndex(now.siblingAtColumn(NAME))] { m_current_settled = row; });
+	});
 	/* Remade as the rows change: what was open, entered and chosen kept. */
 	connect(m_folders, &QAbstractItemModel::modelAboutToBeReset, this, [this] {
 		const QModelIndex at = m_view->currentIndex();
@@ -822,9 +827,10 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 			connect(into->addAction(name), &QAction::triggered, this, [this, name, paths] { add_to_crate(name, paths); });
 		if (!into->isEmpty()) into->addSeparator();
 		connect(into->addAction(tr("New crate...")), &QAction::triggered, this, [this, paths] {
-			const QString name = QInputDialog::getText(this, tr("New crate"), tr("Its name:"));
-			if (!name.trimmed().isEmpty() && !add_to_crate(name, paths))
-				set_status(tr("No crate called %1 could be made in %2").arg(name, QDir::toNativeSeparators(crates_folder())));
+			snurra_ask_line(this, tr("New crate"), tr("Its name:"), QString(), [this, paths](const QString &name) {
+				if (!name.trimmed().isEmpty() && !add_to_crate(name, paths))
+					set_status(tr("No crate called %1 could be made in %2").arg(name, QDir::toNativeSeparators(crates_folder())));
+			});
 		});
 		if (!crate().isEmpty()) {
 			QAction *out = menu.addAction(tr("Take out of %1").arg(crate()));
@@ -839,7 +845,7 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 		if (on_menu) on_menu(menu, paths);
 		menu.addSeparator();
 		snurra_add_names_menu(&menu);
-		menu.exec(m_view->viewport()->mapToGlobal(at));
+		snurra_exec_menu(&menu, this, m_view->viewport()->mapToGlobal(at));
 	});
 	/*
 	 * Every column's width the person's to drag (the holder, 2026-12-12:
@@ -904,7 +910,7 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 		usual->setObjectName(QStringLiteral("snurra-fields-usual"));
 		usual->setEnabled(!m_fields.isEmpty());
 		connect(usual, &QAction::triggered, this, [this] { choose_fields({}); });
-		menu.exec(m_view->header()->viewport()->mapToGlobal(at));
+		snurra_exec_menu(&menu, this, m_view->header()->viewport()->mapToGlobal(at));
 	});
 	fit_columns();
 	/* Fitted to the list's own width as it changes: at the browser's
@@ -977,7 +983,7 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 		}
 		/* The crates, where they too were folded. */
 		if (m_crates && m_crates->isHidden()) {
-			more->addMenu(m_crates->menu())->setObjectName(QStringLiteral("snurra-crates-line"));
+			more->addMenu(m_crates->findChild<QMenu *>())->setObjectName(QStringLiteral("snurra-crates-line"));
 			more->addSeparator();
 		}
 		for (QPushButton *one : { m_folder_button, m_find, m_identify }) {
@@ -987,7 +993,7 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 			connect(line, &QAction::triggered, one, &QPushButton::click);
 		}
 	});
-	m_more->setMenu(more);
+	snurra_attach_menu(m_more, more);
 	top->addWidget(m_more);
 	fold_buttons();
 	/* The three ways to show them, before the search. */
@@ -1086,7 +1092,7 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 	crates_button->setToolTip(tr("Lists of tunes made by hand, kept in %1; right-click tunes to add them")
 	                                  .arg(QDir::toNativeSeparators(crates_folder())));
 	QMenu *crates_menu = new QMenu(crates_button);
-	crates_button->setMenu(crates_menu);
+	snurra_attach_menu(crates_button, crates_menu);
 	connect(crates_menu, &QMenu::aboutToShow, this, [this, crates_menu] {
 		crates_menu->clear();
 		if (!crate().isEmpty() && !m_last_folder.isEmpty())
@@ -1098,7 +1104,7 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 			one->setChecked(crate() == name);
 			connect(one, &QAction::triggered, this, [this, name] { set_folder(crate_file(name), true); });
 		}
-		if (crates().isEmpty()) crates_menu->addAction(tr("None yet: right-click tunes, Add to crate"))->setEnabled(false);
+		if (crates().isEmpty()) crates_menu->addAction(m_touch ? tr("None yet: hold a tune, Add to crate") : tr("None yet: right-click tunes, Add to crate"))->setEnabled(false);
 	});
 	top->insertWidget(top->indexOf(choose) + 1, crates_button);
 	crates_menu->setTitle(crates_button->text());
@@ -1892,14 +1898,16 @@ void snurra_library::identify(const QStringList &paths) {
 	 * a phone could never identify (seen 2026-12-13). The key is the
 	 * person's own to register. */
 	if (snurra_acoustid_key().isEmpty()) {
-		bool given = false;
-		const QString key = QInputDialog::getText(this, tr("An AcoustID key"),
-		                                          tr("Identify asks AcoustID, which wants a key of each person using it: "
-		                                             "register one, free, at acoustid.org, and paste it here. It is kept for next time."),
-		                                          QLineEdit::Normal, QString(), &given)
-		                            .trimmed();
-		if (!given || key.isEmpty()) return;
-		QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).setValue(QStringLiteral("acoustid/key"), key);
+		snurra_ask_line(this, tr("An AcoustID key"),
+		                tr("Identify asks AcoustID, which wants a key of each person using it: "
+		                   "register one, free, at acoustid.org, and paste it here. It is kept for next time."),
+		                QString(), [this, paths](const QString &line) {
+			                const QString key = line.trimmed();
+			                if (key.isEmpty()) return;
+			                QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).setValue(QStringLiteral("acoustid/key"), key);
+			                identify(paths);
+		                });
+		return;
 	}
 	stop_identify();
 	m_identifying = true;
@@ -2272,6 +2280,32 @@ void snurra_library_folders::show_folder(const QString &folder) {
 void snurra_library::set_double_click_loads(bool loads) {
 	m_double_click_loads = loads;
 	say();
+}
+
+/*
+ * A screen reader's double tap toggles the row in the selection and does
+ * no more: a folder could be read and never opened, and each tune tapped
+ * was chosen beside the last. Told from a finger by no button down, and
+ * from the program by a current row not moved in the same turn. The row is then the
+ * one chosen, and a folder entered, or opened and closed in the tree.
+ */
+void snurra_library::reader_chose(const QItemSelection &on, const QItemSelection &off) {
+	if (!m_touch || !snurra_read_aloud() || QGuiApplication::mouseButtons() != Qt::NoButton) return;
+	const QItemSelection &moved = on.isEmpty() ? off : on;
+	if (moved.size() != 1 || moved.first().height() != 1) return;
+	const QPersistentModelIndex row = QModelIndex(moved.first().topLeft()).siblingAtColumn(NAME);
+	const bool folder = library_folders_model::is_folder(row);
+	/* Taken out of the selection, a tune is no longer chosen; a folder was
+	 * tapped once more. */
+	if (on.isEmpty() && !folder) return;
+	if (m_view->currentIndex().siblingAtColumn(NAME) == row && m_current_settled != row) return;
+	QTimer::singleShot(0, this, [this, row, folder] {
+		if (!row.isValid()) return;
+		qCDebug(library_log, "chosen by a screen reader: %s", qPrintable(row.data().toString()));
+		m_view->selectionModel()->setCurrentIndex(row, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+		library_view *view = static_cast<library_view *>(m_view);
+		if (folder && view->on_tap) view->on_tap(row);
+	});
 }
 
 /*

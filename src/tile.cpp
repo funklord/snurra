@@ -1,4 +1,5 @@
 #include "snurra/tile.h"
+#include "snurra/in_window.h"
 #include "snurra/eq_line.h"
 #include "snurra/eq_knobs.h"
 #include "snurra/names.h"
@@ -458,7 +459,7 @@ protected:
 			const QString said = chapter_said(asked->pos().x());
 			/* Gone as the pointer leaves that track. */
 			if (said.isEmpty()) QToolTip::hideText();
-			else QToolTip::showText(asked->globalPos(), said, this);
+			else snurra_hint(asked->globalPos(), said, this);
 			return true;
 		}
 		return QWidget::event(event);
@@ -1699,7 +1700,7 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 		connect(asks, &QWidget::customContextMenuRequested, this, [this, asks](const QPoint &at) {
 			QMenu menu(this);
 			snurra_add_eq_menu(&menu);
-			menu.exec(asks->mapToGlobal(at));
+			snurra_exec_menu(&menu, this, asks->mapToGlobal(at));
 		});
 	}
 	connect(&snurra_eq_view::changes(), &snurra_eq_view::changed, this, [this] { show_eq(); });
@@ -1945,7 +1946,7 @@ void snurra_tile::jump_menu(const QPoint &at) {
 		hook->setToolTip(tr("Where the passage that comes back most is first heard, as the catchiness meter found it"));
 		connect(hook, &QAction::triggered, this, [this] { to_hook(); });
 	}
-	menu.exec(at);
+	snurra_exec_menu(&menu, this, at);
 }
 
 qint64 snurra_tile::hook_us() const {
@@ -2408,7 +2409,7 @@ void snurra_tile::set_full_screen(bool full) {
 	connect(this, &QObject::destroyed, view, &QObject::deleteLater);
 	m_full = view;
 	view->hide_pointer_when_still();
-	view->showFullScreen();
+	snurra_fill_over(view, this);
 	m_frames->start();
 	show_video_frame();
 }
@@ -2867,7 +2868,7 @@ void snurra_tile::loop_menu(const QPoint &at) {
 		one->setChecked(size == m_loop_size);
 		connect(one, &QAction::triggered, this, [this, size] { set_loop_size(size); });
 	}
-	menu->popup(at);
+	snurra_popup_menu(menu, this, at);
 }
 
 void snurra_tile::hot_cue_menu(int index, const QPoint &at) {
@@ -2894,17 +2895,12 @@ void snurra_tile::hot_cue_menu(int index, const QPoint &at) {
 	};
 	if (m_hot_cues[index] < 0) {
 		finding();
-		menu->popup(at);
+		snurra_popup_menu(menu, this, at);
 		return;
 	}
 	connect(menu->addAction(tr("Name...")), &QAction::triggered, this, [this, index] {
-		QInputDialog *asked = new QInputDialog(window());
-		asked->setAttribute(Qt::WA_DeleteOnClose);
-		asked->setWindowTitle(tr("Hot cue %1").arg(index + 1));
-		asked->setLabelText(tr("Its name:"));
-		asked->setTextValue(m_hot_names[index]);
-		connect(asked, &QInputDialog::textValueSelected, this, [this, index](const QString &name) { set_hot_cue_name(index, name); });
-		asked->open();
+		snurra_ask_line(this, tr("Hot cue %1").arg(index + 1), tr("Its name:"), m_hot_names[index],
+		                [this, index](const QString &name) { set_hot_cue_name(index, name); });
 	});
 	connect(menu->addAction(tr("Move here")), &QAction::triggered, this, [this, index] { move_hot_cue(index); });
 	connect(menu->addAction(tr("Clear")), &QAction::triggered, this, [this, index] { clear_hot_cue(index); });
@@ -2921,7 +2917,7 @@ void snurra_tile::hot_cue_menu(int index, const QPoint &at) {
 	for (const auto &one : HOT_COLOURS) colour(QObject::tr(one.name), one.colour);
 	menu->addSeparator();
 	finding();
-	menu->popup(at);
+	snurra_popup_menu(menu, this, at);
 }
 
 void snurra_tile::set_waveform_colour(const QColor &colour) {
@@ -3752,7 +3748,7 @@ void snurra_tile::tempo_menu(const QPoint &at) {
 	};
 	add(tr("Range: default (+-%1 %)").arg(TEMPO_RANGE / 10), 0);
 	for (int tenths : TEMPO_RANGES) add(tr("+-%1 %").arg(tenths / 10), tenths);
-	menu.exec(at);
+	snurra_exec_menu(&menu, this, at);
 }
 
 void snurra_tile::set_tempo(float tempo) {
@@ -3849,7 +3845,7 @@ void snurra_tile::beat_menu(const QPoint &at) {
 	menu.addSeparator();
 	add(tr("Twice the BPM"), [this] { scale_beats(2); });
 	add(tr("Half the BPM"), [this] { scale_beats(0.5); });
-	menu.exec(at);
+	snurra_exec_menu(&menu, this, at);
 }
 
 void snurra_tile::show_beat() {

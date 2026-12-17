@@ -1,4 +1,5 @@
 #include "snurra/controls.h"
+#include "snurra/in_window.h"
 
 #include <QAbstractButton>
 
@@ -236,7 +237,7 @@ QString snurra_choice::finger_rows(int rows) const {
 }
 
 void snurra_choice::showPopup() {
-	if (!m_touch) return QComboBox::showPopup();
+	if (!m_touch && !snurra_in_window()) return QComboBox::showPopup();
 	QList<int> groups;
 	for (int i = 0; i < count(); ++i)
 		if (!(model()->flags(model()->index(i, modelColumn())) & Qt::ItemIsSelectable)) groups << i;
@@ -254,7 +255,7 @@ void snurra_choice::showPopup() {
 			one->setChecked(currentIndex() >= from && currentIndex() < to);
 			connect(one, &QAction::triggered, this, [this, from, to] { QTimer::singleShot(0, this, [this, from, to] { show_items(from, to); }); });
 		}
-		menu->popup(mapToGlobal(QPoint(0, height())));
+		snurra_popup_menu(menu, this, mapToGlobal(QPoint(0, height())));
 	});
 }
 
@@ -268,7 +269,7 @@ void snurra_choice::show_items(int from, int to) {
 		one->setChecked(i == currentIndex());
 		connect(one, &QAction::triggered, this, [this, i] { setCurrentIndex(i); });
 	}
-	menu->popup(mapToGlobal(QPoint(0, height())));
+	snurra_popup_menu(menu, this, mapToGlobal(QPoint(0, height())));
 }
 
 /* ---- fingers ------------------------------------------------------------ */
@@ -477,7 +478,9 @@ public:
 		event->accept();
 		if (event->type() == QEvent::WhatsThis) {
 			qCDebug(help_log, "what's this: %s", qPrintable(widget->objectName()));
-			QWhatsThis::showText(static_cast<QHelpEvent *>(event)->globalPos(), text.toHtmlEscaped(), widget);
+			const QPoint at = static_cast<QHelpEvent *>(event)->globalPos();
+			if (snurra_in_window()) snurra_hint(at, text, widget);
+			else QWhatsThis::showText(at, text.toHtmlEscaped(), widget);
 		}
 		return true;
 	}

@@ -1,4 +1,5 @@
 #include "snurra/mixer.h"
+#include "snurra/in_window.h"
 #include "snurra/eq_knobs.h"
 #include "snurra/controls.h"
 
@@ -166,7 +167,7 @@ void snurra_mixer::set_deck_count(int count) {
 			};
 			add(tr("Knob: default (%1)").arg(snurra_tile::colour_name(snurra_tile::colour_filter)), -1);
 			for (int colour = 0; colour < snurra_tile::COLOURS; ++colour) add(snurra_tile::colour_name(colour), colour);
-			menu.exec(m_strips[size_t(deck)].filter->mapToGlobal(at));
+			snurra_exec_menu(&menu, this, m_strips[size_t(deck)].filter->mapToGlobal(at));
 		});
 		/* The drawn EQ -- every band, not three -- opened by hand: rarely
 		 * wanted, so hidden until asked for, as Traktor's (2026-11-25). */
@@ -376,7 +377,7 @@ void snurra_mixer::spectrum_menu(QWidget *on, const QPoint &at) {
 	add(tr("Spectrum full"), QStringLiteral("full"));
 	add(tr("Spectrum light, for a slow machine"), QStringLiteral("light"));
 	add(tr("Spectrum off"), QStringLiteral("off"));
-	menu.exec(on->mapToGlobal(at));
+	snurra_exec_menu(&menu, this, on->mapToGlobal(at));
 }
 
 #ifdef CONFIG_SNURRA_EQ_LINE

@@ -1606,7 +1606,8 @@ void beats_test::the_library_identifies_a_tune_and_keeps_its_id() {
 			}
 		});
 		asking.identify({ path });
-		QVERIFY2(offered, "no key was asked for");
+		QTRY_VERIFY2(offered, "no key was asked for");
+		QTRY_VERIFY(asking.identifying());
 		QCOMPARE(QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("acoustid/key")).toString(),
 		         QStringLiteral("typed-key"));
 		QTRY_VERIFY_WITH_TIMEOUT(!asking.identifying(), 30000);

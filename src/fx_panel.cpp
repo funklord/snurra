@@ -1,4 +1,5 @@
 #include "snurra/fx_panel.h"
+#include "snurra/in_window.h"
 
 #include <cmath>
 
@@ -336,7 +337,7 @@ snurra_fx_panel::snurra_fx_panel(QWidget *parent, const QString &title) : QWidge
 	m_drum_sounds->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
 	m_drum_sounds->setMinimumWidth(1);
 	QMenu *sounds = new QMenu(m_drum_sounds);
-	m_drum_sounds->setMenu(sounds);
+	snurra_attach_menu(m_drum_sounds, sounds);
 	connect(sounds, &QMenu::aboutToShow, this, [this, sounds] {
 		snurra_drum_sounds &all = snurra_drum_sounds::all();
 		sounds->clear();

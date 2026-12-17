@@ -158,7 +158,7 @@ $(BUILD_DIR)/qmake.stamp: $(BUILD_DIR)/includes.list $(BUILD_DIR)/Makefile
 $(BIN): $(BUILD_DIR)/Makefile $(BUILD_DIR)/qmake.stamp FORCE
 	$(MAKE) -C $(BUILD_DIR)
 
-$(TEST_BUILD_DIR)/Makefile: test/test.pro snurra.pri app/fuzznet.pri $(TEST_BUILD_DIR)/config.list | $(FUZZNET_PROBE)
+$(TEST_BUILD_DIR)/Makefile: test/test.pro snurra.pri app/fuzznet.pri $(TEST_BUILD_DIR)/config.list | $(FUZZNET_PROBE) $(QTKIT_PROBE)
 	mkdir -p $(TEST_BUILD_DIR)
 	cd $(TEST_BUILD_DIR) && $(QMAKE) $(CURDIR)/test/test.pro SNURRA_BIN=$(abspath $(BIN)) $(QMAKE_DIRS) $(SNURRA_CONFIG_ARG)
 	@# As the player's: a test built the old way passes against nothing.
@@ -531,10 +531,10 @@ $(MK_BUILD_DIR)/fzn/%.o: $(FUZZNET_DIR)/%.c | $(FUZZNET_PROBE)
 
 # And qtkit, the submodule at qtkit/, as its qtkit.pri names it (every
 # file qtkit_* since its 03bf906): its sources and the headers moc reads,
-# with the portal (Qt DBus is in SNURRA_PKGS). icons.cpp was missing here
-# since b0c44cc, which theme.cpp calls.
-MK_QTKIT_SRCS := $(addprefix $(QTKIT_DIR)/src/,qtkit_desktop_notifier.cpp qtkit_flow_layout.cpp qtkit_icons.cpp qtkit_theme.cpp)
-MK_QTKIT_HDRS := $(addprefix $(QTKIT_DIR)/,include/qtkit/qtkit_desktop_notifier.h include/qtkit/qtkit_flow_layout.h include/qtkit/qtkit_theme.h src/qtkit_portal_listener.h)
+# with the portal (Qt DBus is in SNURRA_PKGS). By what is there: named,
+# icons.cpp was once missing here, and its files went from 4 to 17.
+MK_QTKIT_SRCS = $(wildcard $(QTKIT_DIR)/src/qtkit_*.cpp)
+MK_QTKIT_HDRS = $(shell grep -l Q_OBJECT $(QTKIT_DIR)/include/qtkit/*.h $(QTKIT_DIR)/src/*.h 2>/dev/null)
 MK_QTKIT_MOCS := $(patsubst %.h,$(MK_BUILD_DIR)/qtkit/moc_%.cpp,$(notdir $(MK_QTKIT_HDRS)))
 $(MK_QTKIT_SRCS) $(MK_QTKIT_HDRS): | $(QTKIT_PROBE)
 $(MK_BUILD_DIR)/qtkit/moc_%.cpp: $(QTKIT_DIR)/include/qtkit/%.h
