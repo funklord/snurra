@@ -397,10 +397,9 @@ QString snurra_structure::pattern() const {
 	return letters;
 }
 
-snurra_structure snurra_find_structure(snurra_source &source, const snurra_beat_map &beats, const snurra_lyrics *words, double hook_s, const std::function<bool()> &stop) {
+snurra_structure snurra_find_structure(snurra_source &source, const snurra_heard &heard, const snurra_beat_map &beats, const snurra_lyrics *words, double hook_s, const std::function<bool()> &stop) {
 	snurra_structure found;
-	snurra_heard heard;
-	if (!snurra_hear(source, heard, stop) || heard.notes.empty()) return found;
+	if (heard.notes.empty()) return found;
 	const double lasts = double(heard.notes.size()) * SNURRA_EAR_NOTE_HOP / SNURRA_EAR_RATE;
 	/* Two beats at a time, from a bar's first; a beat and a bar as a
 	 * likely tempo has them, where it was found at half or twice it. With

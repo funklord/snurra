@@ -55,11 +55,13 @@ constexpr int SNURRA_SECTIONS_MOST = 6;
  * first of each kind, then the choruses and drops after it. */
 std::vector<snurra_section> snurra_cues_of(const snurra_structure &structure);
 
+struct snurra_heard;
 struct snurra_lyrics;
 struct snurra_beat_map;
-/* From a track read from its start to its end at SNURRA_EAR_RATE, with its
- * beats and its words, where it has them timed. */
-snurra_structure snurra_find_structure(snurra_source &source, const snurra_beat_map &beats, const snurra_lyrics *words, double hook_s = -1, const std::function<bool()> &stop = {});
+/* From a track heard (ear.h), with its beats and its words, where it has
+ * them timed; and the track itself at SNURRA_EAR_RATE, which a club track
+ * is read from again, more closely. */
+snurra_structure snurra_find_structure(snurra_source &source, const snurra_heard &heard, const snurra_beat_map &beats, const snurra_lyrics *words, double hook_s = -1, const std::function<bool()> &stop = {});
 
 /* As a club track's alone, by how loud each beat is, its bass and its
  * whole, against how loud the track gets: from a track read at `rate`, its

@@ -250,17 +250,18 @@ snurra_structure snurra_structure_of(const QString &path, int audio_track, const
 		if (stop && stop()) return structure;
 	if (snurra_cached_structure(path, audio_track, grid, structure)) return structure;
 	const std::unique_ptr<snurra_source> source = snurra_open_source(path, SNURRA_EAR_RATE, 0, stop);
-	if (!source || source->stand_in()) {
-		qCDebug(sections_log, "no parts looked for: %s does not open", qUtf8Printable(path));
+	/* Held from here, so its beats are found from the same hearing. */
+	const std::shared_ptr<const snurra_heard> heard = source && !source->stand_in() ? snurra_heard_of(path, audio_track, stop) : nullptr;
+	if (!heard) {
+		if (!(stop && stop())) qCDebug(sections_log, "no parts looked for: %s does not open", qUtf8Printable(path));
 		return structure;
 	}
 	if (audio_track >= 0) source->choose_audio_track(audio_track);
 	snurra_beat_map beats;
 	if (const std::shared_ptr<const snurra_beat_map> map = snurra_beat_map_of(path, audio_track, grid, true)) beats = *map;
-	else beats = snurra_find_beat_map(*source, grid, stop);
 	if (stop && stop()) return structure;
 	const snurra_lyrics words = snurra_lyrics_of(path);
-	structure = snurra_find_structure(*source, beats, words.empty() ? nullptr : &words, grid.hook_at >= 0 && grid.rate > 0 ? grid.hook_at / grid.rate : -1, stop);
+	structure = snurra_find_structure(*source, *heard, beats, words.empty() ? nullptr : &words, grid.hook_at >= 0 && grid.rate > 0 ? grid.hook_at / grid.rate : -1, stop);
 	if (!(stop && stop())) snurra_cache_structure(path, audio_track, grid, structure);
 	return structure;
 }

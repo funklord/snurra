@@ -9,6 +9,7 @@
 
 #include "snurra/beats.h"
 
+struct snurra_heard;
 class snurra_source;
 
 /*
@@ -40,6 +41,8 @@ struct snurra_beat_map {
  * its grid where it has one. Not valid for what has no beat. */
 constexpr int SNURRA_BEAT_MAP_RATE = 22050;
 snurra_beat_map snurra_find_beat_map(snurra_source &source, const snurra_beat_grid &grid, const std::function<bool()> &stop = {});
+/* From one heard (ear.h). */
+snurra_beat_map snurra_find_beat_map(const snurra_heard &heard, const snurra_beat_grid &grid);
 
 /* Kept with the scans' cache, by the file's size and time and its grid. */
 bool snurra_cached_beat_map(const QString &path, int audio_track, const snurra_beat_grid &grid, snurra_beat_map &map);

@@ -262,9 +262,12 @@ double snurra_beat_map::time_of(double beat) const {
 }
 
 snurra_beat_map snurra_find_beat_map(snurra_source &source, const snurra_beat_grid &grid, const std::function<bool()> &stop) {
-	snurra_beat_map map;
 	heard_t heard;
-	if (!snurra_hear(source, heard, stop)) return map;
+	return snurra_hear(source, heard, stop) ? snurra_find_beat_map(heard, grid) : snurra_beat_map();
+}
+
+snurra_beat_map snurra_find_beat_map(const snurra_heard &heard, const snurra_beat_grid &grid) {
+	snurra_beat_map map;
 	std::array<std::vector<float>, BANDS> rises;
 	for (size_t b = 0; b < BANDS; ++b) rises[b] = rises_of(heard.energy[b]);
 	std::vector<float> all(rises[0].size(), 0.0f);
@@ -425,10 +428,9 @@ std::shared_ptr<const snurra_beat_map> made_now(const QString &path, int audio_t
 	auto map = std::make_shared<snurra_beat_map>();
 	if (snurra_cached_beat_map(path, audio_track, grid, *map)) return map;
 	const auto stop = [] { return QCoreApplication::closingDown(); };
-	const std::unique_ptr<snurra_source> source = snurra_open_source(path, SNURRA_BEAT_MAP_RATE, 0, stop);
-	if (!source || source->stand_in()) return map;
-	if (audio_track >= 0) source->choose_audio_track(audio_track);
-	*map = snurra_find_beat_map(*source, grid, stop);
+	const std::shared_ptr<const snurra_heard> heard = snurra_heard_of(path, audio_track, stop);
+	if (!heard) return map;
+	*map = snurra_find_beat_map(*heard, grid);
 	/* A grid a person set is theirs, and kept to. */
 	if (snurra_beat_grid hand = grid; map->valid() && !map->steady && grid.valid() && snurra_hand_over(path, audio_track, hand)) {
 		const double period = grid.period / grid.rate, end = map->at.back();

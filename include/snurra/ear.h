@@ -1,8 +1,11 @@
 #ifndef SNURRA_EAR_H
 #define SNURRA_EAR_H
 
+#include <QString>
+
 #include <array>
 #include <functional>
+#include <memory>
 #include <vector>
 
 class snurra_source;
@@ -29,5 +32,8 @@ struct snurra_heard {
 
 /* False where `stop` had it given up. Looks are centred on their time. */
 bool snurra_hear(snurra_source &source, snurra_heard &heard, const std::function<bool()> &stop = {});
+/* A file so heard, once for all that want it while any of them has it: it
+ * is the costly half of either. Null where it does not open. */
+std::shared_ptr<const snurra_heard> snurra_heard_of(const QString &path, int audio_track, const std::function<bool()> &stop = {});
 
 #endif

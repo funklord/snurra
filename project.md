@@ -2381,7 +2381,11 @@ a techno track is worse than "part B", and the price is that a pop song on a
 drum machine is in letters until its words are there.
 
 Kept with the beats, by the words' file too, so a track whose words come
-later is read again. What uses it: the cues, the scans' `sections.pattern`,
+later is read again. **What it costs**: a track is heard once for its beats
+and its parts together (`snurra_heard_of`), its spectra two looks to one
+transform with the transform's turns worked out once: 1.9 to 5 s of one
+core for a five-minute track on the ml350, where the first version took 14
+to 20. What uses it: the cues, the scans' `sections.pattern`,
 and the followers (#follow-parts).
 
 ### The followers by the track's parts {#follow-parts}
