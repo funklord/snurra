@@ -222,12 +222,13 @@ qint64 parse_time_us(const QString &text) {
 static void need_no_display(int argc, char *argv[]) {
 #if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
 	if (qEnvironmentVariableIsSet("DISPLAY") || qEnvironmentVariableIsSet("WAYLAND_DISPLAY") || qEnvironmentVariableIsSet("QT_QPA_PLATFORM")) return;
-	for (int i = 1; i < argc && qstrcmp(argv[i], "--") != 0; ++i)
-		for (const char *quiet : { "--version", "--help", "-h", "--scan", "--export-scans", "--import-mapping" })
-			if (qstrncmp(argv[i], quiet, qstrlen(quiet)) == 0 && (argv[i][qstrlen(quiet)] == 0 || argv[i][qstrlen(quiet)] == '=')) {
-				qputenv("QT_QPA_PLATFORM", "offscreen");
-				return;
-			}
+	static const QStringList QUIET{ QStringLiteral("version"), QStringLiteral("help"), QStringLiteral("scan"), QStringLiteral("export-scans"), QStringLiteral("import-mapping") };
+	for (int i = 1; i < argc && qstrcmp(argv[i], "--") != 0; ++i) {
+		const QString said = QString::fromLocal8Bit(argv[i]);
+		if (said != QLatin1String("-h") && !(said.startsWith(QLatin1String("--")) && QUIET.contains(said.mid(2).section(QLatin1Char('='), 0, 0)))) continue;
+		qputenv("QT_QPA_PLATFORM", "offscreen");
+		return;
+	}
 #else
 	Q_UNUSED(argc)
 	Q_UNUSED(argv)
