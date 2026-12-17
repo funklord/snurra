@@ -87,6 +87,11 @@ public:
 	void set_fill_every(int bars);
 	int fill_every() const { return m_fill_every; }
 	QToolButton *fill_button() const { return m_fill; }
+	/* Whether they play by what part of the track they are in (arrange.h);
+	 * they do until PARTS is let up, kept as followers/by_parts then. */
+	void set_by_parts(bool by);
+	bool by_parts() const { return m_by_parts; }
+	QToolButton *parts_button() const { return m_parts; }
 
 	/* Every device's controls (follower_panel.h), and a controller's
 	 * message for one; false for a name of none of them. */
@@ -148,6 +153,8 @@ private:
 	QToolButton *m_fill = nullptr;
 	class QComboBox *m_every = nullptr;
 	int m_fill_every = 0;
+	bool m_by_parts = true;
+	QToolButton *m_parts = nullptr;
 	int m_fills = 0;                 /* asked so far: the next one's gesture */
 	QTimer *m_timer = nullptr;
 };

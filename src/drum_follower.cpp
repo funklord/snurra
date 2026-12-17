@@ -1,4 +1,5 @@
 #include "snurra/drum_follower.h"
+#include "snurra/arrange.h"
 #include "snurra/fill.h"
 #include "snurra/fx.h"
 
@@ -531,6 +532,13 @@ void snurra_drum_follower::land(int64_t, const lead_t &, std::array<uint32_t, 16
 	snurra_drum_bar bar;
 	for (size_t s = 0; s < 16; ++s) bar[s] = unpack(words[s]);
 	snurra_land_drums(bar);
+	for (size_t s = 0; s < 16; ++s) words[s] = pack(bar[s]);
+}
+
+void snurra_drum_follower::arrange(snurra_playing playing, std::array<uint32_t, 16> &words) {
+	snurra_drum_bar bar;
+	for (size_t s = 0; s < 16; ++s) bar[s] = unpack(words[s]);
+	snurra_arrange_drums(bar, playing);
 	for (size_t s = 0; s < 16; ++s) words[s] = pack(bar[s]);
 }
 

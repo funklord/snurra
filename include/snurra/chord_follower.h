@@ -176,6 +176,7 @@ protected:
 	std::array<uint32_t, 16> compose(int64_t bar, const lead_t &lead) override;
 	void fill_in(int64_t bar, const lead_t &lead, const snurra_fill &fill, const std::array<uint32_t, 16> *next, std::array<uint32_t, 16> &words) override;
 	void land(int64_t bar, const lead_t &lead, std::array<uint32_t, 16> &words) override;
+	void arrange(snurra_playing playing, std::array<uint32_t, 16> &words) override;
 	void begin_step(int64_t step, uint32_t word, int rate, int transpose) override;
 	double act(double at, int rate) override;
 	double lasts(uint32_t word) const override { return double(snurra_chord_unpack(word).steps); }

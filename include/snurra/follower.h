@@ -18,7 +18,10 @@
 #include "snurra/beats.h"
 #include "snurra/engine.h"
 
+enum snurra_playing : int;
 struct snurra_fill;
+struct snurra_place;
+struct snurra_structure;
 
 class snurra_source;
 class snurra_tile;
@@ -58,6 +61,8 @@ public:
 		/* Every beat where it is, once known (beat_map.h): where they move
 		 * they are followed and not the grid, which then need not be. */
 		std::shared_ptr<const snurra_beat_map> map;
+		/* Its parts (sections.h), once known; null till then. */
+		std::shared_ptr<const snurra_structure> structure;
 		bool moving() const { return map && map->valid() && !map->steady; }
 		bool has_beats() const { return grid.valid() || moving(); }
 		/* Beats counted from the grid's first, or the map's: which is
@@ -127,6 +132,10 @@ public:
 	 */
 	void fill(int64_t bar, const snurra_fill &fill);
 	void set_fill_every(int bars);
+	/* Whether it plays by what part of the track a bar is in (arrange.h),
+	 * with a fill out of each; on, until told not. */
+	void set_by_parts(bool by) { m_by_parts.store(by, std::memory_order_relaxed); }
+	bool by_parts() const { return m_by_parts.load(std::memory_order_relaxed); }
 	bool fill_beat(int64_t ahead_us, double &beat) const;
 	bool filling() const;
 
@@ -168,6 +177,8 @@ protected:
 	 * as composed, null where it is not yet. And a bar after one. */
 	virtual void fill_in(int64_t bar, const lead_t &lead, const snurra_fill &fill, const std::array<uint32_t, 16> *next, std::array<uint32_t, 16> &words) = 0;
 	virtual void land(int64_t bar, const lead_t &lead, std::array<uint32_t, 16> &words) = 0;
+	/* And one held back or thinned, as its part wants (arrange.h). */
+	virtual void arrange(snurra_playing playing, std::array<uint32_t, 16> &words) = 0;
 
 	/* ---- the callback's ---- */
 	/* A sixteenth begins: its word, 0 where none is known. */
@@ -202,7 +213,8 @@ private:
 	void forget_bars();
 	void take_up(int64_t step, int rate, int transpose);
 	void publish(int64_t bar, const std::array<uint32_t, 16> &words);
-	bool fill_of(int64_t bar, snurra_fill &fill) const;
+	snurra_place place_of(int64_t bar, const lead_t &lead) const;
+	bool fill_of(int64_t bar, const lead_t &lead, snurra_fill &fill) const;
 	std::array<uint32_t, 16> filled(int64_t bar, const lead_t &lead);
 	bool word_of(int64_t bar, int step, uint32_t &word) const;
 
@@ -247,6 +259,7 @@ private:
 	std::atomic<int64_t> m_fill_bar{ INT64_MIN };
 	std::atomic<int> m_fill_from{ 0 }, m_fill_kind{ 0 };
 	std::atomic<int> m_fill_every{ 0 };
+	std::atomic<bool> m_by_parts{ true };
 
 	/* Shared with the callback, lock-free. */
 	std::array<std::atomic<int64_t>, 16> m_slot_bar{};

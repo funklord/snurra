@@ -9,6 +9,7 @@
 #include "snurra/bass_follower.h"
 #include "snurra/clock.h"
 #include "snurra/deck.h"
+#include "snurra/arrange.h"
 #include "snurra/fill.h"
 #include "snurra/source.h"
 #include "snurra/tile.h"
@@ -219,11 +220,25 @@ bool snurra_follower::filling() const {
 	return on() && now >= 0 && bar >= now && bar <= now + 1;
 }
 
-/* The fill in bar `bar`, if any: the one asked for, else the one due. */
-bool snurra_follower::fill_of(int64_t bar, snurra_fill &fill) const {
+/* Where bar `bar` is among the track's parts; as with none, where they are
+ * not known or not to be played by. */
+snurra_place snurra_follower::place_of(int64_t bar, const lead_t &lead) const {
+	if (!by_parts() || !lead.structure || lead.rate <= 0) return {};
+	const double from = lead.frame_of(double(4 * bar + m_one.load(std::memory_order_relaxed))), to = lead.frame_of(double(4 * bar + 4 + m_one.load(std::memory_order_relaxed)));
+	return snurra_place_of(*lead.structure, std::llround((from + to) / 2 * 1e6 / lead.rate), std::llround((to - from) * 1e6 / lead.rate));
+}
+
+/* The fill in bar `bar`, if any: the one asked for, else the one out of its
+ * part, else the one due. */
+bool snurra_follower::fill_of(int64_t bar, const lead_t &lead, snurra_fill &fill) const {
 	if (m_fill_bar.load(std::memory_order_acquire) == bar) {
 		fill.from = m_fill_from.load(std::memory_order_relaxed);
 		fill.kind = m_fill_kind.load(std::memory_order_relaxed);
+		return true;
+	}
+	const snurra_place place = place_of(bar, lead);
+	if (place.leads) {
+		fill = place.fill;
 		return true;
 	}
 	const int every = m_fill_every.load(std::memory_order_relaxed);
@@ -237,9 +252,11 @@ bool snurra_follower::fill_of(int64_t bar, snurra_fill &fill) const {
  * where the one before has one. */
 std::array<uint32_t, 16> snurra_follower::filled(int64_t bar, const lead_t &lead) {
 	std::array<uint32_t, 16> words = m_slot_composed[slot_of(bar)];
+	const snurra_place place = place_of(bar, lead);
+	if (place.playing != SNURRA_PLAY_FULL) arrange(place.playing, words);
 	snurra_fill fill;
-	if (fill_of(bar - 1, fill)) land(bar, lead, words);
-	if (fill_of(bar, fill)) {
+	if (fill_of(bar - 1, lead, fill)) land(bar, lead, words);
+	if (fill_of(bar, lead, fill)) {
 		const size_t next = slot_of(bar + 1);
 		fill_in(bar, lead, fill, m_slot_composed_bar[next] == bar + 1 ? &m_slot_composed[next] : nullptr, words);
 	}
@@ -637,6 +654,7 @@ snurra_follower::lead_t snurra_follower_lead(const QList<snurra_tile *> &tiles) 
 		if (!grid.valid() && !(map && map->valid())) continue;
 		loudest = sound->heard_gain();
 		lead.map = map;
+		lead.structure = snurra_structure_known(played.sound_source(), played.audio_track, grid);
 		lead.source = played.sound_source();
 		lead.audio_track = played.audio_track;
 		lead.grid = grid;

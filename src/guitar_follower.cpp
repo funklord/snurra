@@ -1,4 +1,5 @@
 #include "snurra/guitar_follower.h"
+#include "snurra/arrange.h"
 #include "snurra/fill.h"
 
 #include <algorithm>
@@ -398,6 +399,13 @@ void snurra_guitar_follower::land(int64_t, const lead_t &, std::array<uint32_t, 
 	snurra_guitar_bar bar;
 	for (size_t s = 0; s < 16; ++s) bar[s] = unpack(words[s]);
 	snurra_land_guitar(bar);
+	for (size_t s = 0; s < 16; ++s) words[s] = pack(bar[s]);
+}
+
+void snurra_guitar_follower::arrange(snurra_playing playing, std::array<uint32_t, 16> &words) {
+	snurra_guitar_bar bar;
+	for (size_t s = 0; s < 16; ++s) bar[s] = unpack(words[s]);
+	snurra_arrange_guitar(bar, playing);
 	for (size_t s = 0; s < 16; ++s) words[s] = pack(bar[s]);
 }
 

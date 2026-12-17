@@ -203,6 +203,7 @@ contains(SNURRA_IN, FOLLOWERS) {
         $$SNURRA_ROOT/src/guitar_follower.cpp \
         $$SNURRA_ROOT/src/organ_follower.cpp \
         $$SNURRA_ROOT/src/follower.cpp \
+        $$SNURRA_ROOT/src/arrange.cpp \
         $$SNURRA_ROOT/src/fill.cpp \
         $$SNURRA_ROOT/src/bass_panel.cpp \
         $$SNURRA_ROOT/src/drum_panel.cpp \

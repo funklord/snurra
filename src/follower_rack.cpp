@@ -88,6 +88,7 @@ QString word_of(int kind, int number) {
 QSettings settings() { return QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")); }
 const QString DEVICES = QStringLiteral("followers/devices");
 const QString FILL_EVERY = QStringLiteral("followers/fill_every");
+const QString BY_PARTS = QStringLiteral("followers/by_parts");
 /* How wide a scroll bar is for a finger. */
 constexpr int SCROLLED_BY = 26;
 QString fold_key(const QString &word) { return word + QStringLiteral("/folded"); }
@@ -146,6 +147,16 @@ snurra_follower_rack::snurra_follower_rack(std::function<snurra_engine *()> engi
 	connect(m_every, &QComboBox::currentIndexChanged, this, [this](int at) { set_fill_every(m_every->itemData(at).toInt()); });
 	m_tools_line->addWidget(m_fill);
 	m_tools_line->addWidget(m_every);
+	m_parts = new QToolButton(m_tools);
+	m_parts->setObjectName(QStringLiteral("snurra-followers-parts"));
+	m_parts->setText(tr("PARTS"));
+	m_parts->setAccessibleName(tr("Play by the track's parts"));
+	m_parts->setToolTip(tr("Play by what part of the track it is: in full in a chorus or a drop, held back in a verse, thin in a breakdown or an intro, with a fill into each new part. Let up, the same all through"));
+	m_parts->setCheckable(true);
+	m_by_parts = settings().value(BY_PARTS, true).toBool();
+	m_parts->setChecked(m_by_parts);
+	connect(m_parts, &QToolButton::toggled, this, [this](bool by) { set_by_parts(by); });
+	m_tools_line->addWidget(m_parts);
 	m_tools_line->addWidget(m_add, 0, Qt::AlignTop | Qt::AlignLeft);
 	m_tools_line->addStretch(1);
 	m_outer->insertWidget(0, m_tools);
@@ -358,6 +369,7 @@ snurra_follower *snurra_follower_rack::follower(const QString &word) {
 	}
 	if (snurra_drum_follower *drums = dynamic_cast<snurra_drum_follower *>(one->follower)) snurra_drum_take_pad_sounds(drums, one->held.get());
 	one->follower->set_fill_every(m_fill_every);
+	one->follower->set_by_parts(m_by_parts);
 	if (!m_timer) {
 		m_timer = new QTimer(this);
 		m_timer->setInterval(50);
@@ -375,6 +387,7 @@ std::vector<std::shared_ptr<snurra_follower>> snurra_follower_rack::for_render()
 		std::shared_ptr<snurra_follower> made = KINDS[one->kind].follower(uint32_t(one->number));
 		one->panel->set_up(made.get());
 		made->set_fill_every(m_fill_every);
+		made->set_by_parts(m_by_parts);
 		/* The pads' sounds as they are now, and no word of later ones. */
 		QObject now;
 		if (snurra_drum_follower *drums = dynamic_cast<snurra_drum_follower *>(made.get())) snurra_drum_take_pad_sounds(drums, &now);
@@ -472,8 +485,17 @@ void snurra_follower_rack::set_fill_every(int bars) {
 		if (one->follower) one->follower->set_fill_every(bars);
 }
 
+void snurra_follower_rack::set_by_parts(bool by) {
+	m_by_parts = by;
+	if (m_parts->isChecked() != by) m_parts->setChecked(by);
+	if (by) settings().remove(BY_PARTS);
+	else settings().setValue(BY_PARTS, false);
+	for (const std::unique_ptr<device_t> &one : m_devices)
+		if (one->follower) one->follower->set_by_parts(by);
+}
+
 QList<QPair<QString, QWidget *>> snurra_follower_rack::controls() const {
-	QList<QPair<QString, QWidget *>> all{ { QStringLiteral("fill"), m_fill } };
+	QList<QPair<QString, QWidget *>> all{ { QStringLiteral("fill"), m_fill }, { QStringLiteral("parts"), m_parts } };
 	for (const std::unique_ptr<device_t> &one : m_devices) all += one->panel->controls();
 	return all;
 }
@@ -541,6 +563,7 @@ void snurra_follower_rack::set_touch(bool touch) {
 	/* A bar a finger can pull: a swipe over the knobs turns them. */
 	m_scroll->setStyleSheet(touch ? QStringLiteral("QScrollBar:horizontal { height: %1px; } QScrollBar:vertical { width: %1px; }").arg(SCROLLED_BY) : QString());
 	for (const std::unique_ptr<device_t> &one : m_devices) size_head(*one);
+	m_parts->setMinimumHeight(touch ? snurra_tile::TOUCH : 0);
 	m_fill->setMinimumSize(touch ? QSize(2 * snurra_tile::TOUCH, snurra_tile::TOUCH) : QSize(0, 0));
 	m_every->setMinimumHeight(touch ? snurra_tile::TOUCH : 0);
 	snurra_take_fingers(m_fill, touch);

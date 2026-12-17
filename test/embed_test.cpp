@@ -102,6 +102,7 @@
 #include "snurra/chord_panel.h"
 #include "snurra/guitar_panel.h"
 #include "snurra/organ_panel.h"
+#include "snurra/arrange.h"
 #include "snurra/fill.h"
 #include "snurra/follower_rack.h"
 #endif
@@ -245,6 +246,7 @@ private slots:
 	void the_bass_followers_panel_and_controller_set_it();
 	void the_rack_holds_as_many_followers_as_are_added();
 	void a_fill_is_played_by_every_follower_that_is_on();
+	void followers_play_by_the_tracks_parts();
 	void a_button_is_lit_while_something_in_it_goes();
 	void the_line_sung_is_shown_over_the_decks();
 	void the_rack_is_a_row_or_a_stack_and_folds();
@@ -11738,6 +11740,7 @@ void embed_test::dynamics_takes_a_follower_down_with_the_music() {
 		void forget_before(int64_t) override {}
 		void fill_in(int64_t, const lead_t &, const snurra_fill &, const std::array<uint32_t, 16> *, std::array<uint32_t, 16> &) override {}
 		void land(int64_t, const lead_t &, std::array<uint32_t, 16> &) override {}
+		void arrange(snurra_playing, std::array<uint32_t, 16> &) override {}
 		std::array<uint32_t, 16> compose(int64_t, const lead_t &) override { return {}; }
 		void begin_step(int64_t, uint32_t, int, int) override {}
 		double act(double, int) override { return NEVER; }
@@ -11917,7 +11920,8 @@ void embed_test::a_decks_cues_are_found_and_named_until_a_hand_takes_them() {
 			int bar = i / 96000, at = 0;
 			while (at < 4 && bar >= part[at]) bar -= part[at++];
 			const bool bass = at == 1 || at == 3, rest = at > 0 && at < 4;
-			return int(500 * std::sin(i * 1.9) + (rest ? 3000 * std::sin(2 * M_PI * 440 * i / 48000.0) : 0) + (bass ? 12000 * std::sin(2 * M_PI * 55 * i / 48000.0) : 0));
+			/* 6.9 kHz: parts are found from what is under 11. */
+			return int(500 * std::sin(i * 0.9) + (rest ? 3000 * std::sin(2 * M_PI * 440 * i / 48000.0) : 0) + (bass ? 12000 * std::sin(2 * M_PI * 55 * i / 48000.0) : 0));
 		}));
 		file.close();
 		snurra_cache_beats(path, -1, snurra_beat_grid{ 24000, 0, 10, 48000 });
@@ -14433,6 +14437,100 @@ void embed_test::a_fill_is_played_by_every_follower_that_is_on() {
 	QTRY_VERIFY_WITH_TIMEOUT(due_is_filled(), 2000);
 	every->setCurrentIndex(0);
 	QVERIFY(!QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).contains(QStringLiteral("followers/fill_every")));
+#else
+	QSKIP("built without the decks view or the followers");
+#endif
+}
+
+/* The followers by the track's parts (arrange.h): a track kept as a
+ * breakdown to its ninth bar and a drop from there is played on with no
+ * kick and one held bass note a half bar until then, rolled out of, landed
+ * on and played in full after; PARTS let up, in full all through, and that
+ * is kept. And what each part asks, by the rules alone. */
+void embed_test::followers_play_by_the_tracks_parts() {
+#if defined(CONFIG_SNURRA_DJ) && defined(CONFIG_SNURRA_FOLLOWERS)
+	snurra_structure made;
+	made.made = SNURRA_TRACK_CLUB;
+	auto part = [&made](snurra_section_kind kind, qint64 at_us, float energy) {
+		snurra_section one;
+		one.kind = kind;
+		one.at_us = at_us;
+		one.energy = energy;
+		made.parts.push_back(one);
+	};
+	constexpr qint64 BAR = 2000000;
+	part(SNURRA_BREAKDOWN, 0, 0.2f);
+	part(SNURRA_DROP, 8 * BAR, 1);
+	part(SNURRA_VERSE, 16 * BAR, 0.7f);
+	part(SNURRA_PART, 18 * BAR, 0.9f);
+	part(SNURRA_PART, 30 * BAR, 0.4f);
+	auto place = [&made](int bar) { return snurra_place_of(made, bar * BAR + BAR / 2, BAR); };
+	QCOMPARE(int(place(0).playing), int(SNURRA_PLAY_THIN));
+	QVERIFY(!place(6).leads && place(7).leads && place(7).fill.kind == SNURRA_FILL_ROLL && place(7).fill.from == 8);
+	QCOMPARE(int(place(8).playing), int(SNURRA_PLAY_FULL));
+	QVERIFY(place(15).leads && place(15).fill.kind == SNURRA_FILL_BREAK && place(15).fill.from == 12);
+	QVERIFY(place(16).playing == SNURRA_PLAY_HELD && !place(17).leads);   /* two bars: no part to lead out of */
+	QVERIFY(place(20).playing == SNURRA_PLAY_FULL && place(31).playing == SNURRA_PLAY_HELD && !place(60).leads);
+	QCOMPARE(int(snurra_place_of(snurra_structure(), 0, BAR).playing), int(SNURRA_PLAY_FULL));
+
+	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("followers")); });
+	QTemporaryDir dir;
+	const QString path = dir.filePath(QStringLiteral("parts.wav"));
+	{
+		QFile file(path);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav_of(48000 * 48, [](int i) {
+			const double in_beat = std::fmod(i, 24000.0) / 48000;
+			return int(5000 * std::sin(2 * M_PI * 220 * i / 48000.0) + 14000 * std::sin(2 * M_PI * 55 * in_beat) * std::exp(-in_beat * 12));
+		}));
+	}
+	const snurra_beat_grid grid{ 24000, 0, 10, 48000 };
+	snurra_cache_beats(path, -1, grid);
+	made.parts.resize(2);
+	snurra_cache_structure(path, -1, grid, made);
+	snurra_dj dj;
+	dj.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&dj));
+	snurra_media media;
+	media.path = path;
+	QVERIFY(dj.load(0, media));
+	snurra_tile *deck = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChild<snurra_tile *>();
+	QTRY_VERIFY_WITH_TIMEOUT(deck->deck()->length() > 0 && deck->beats().valid(), 10000);
+	snurra_follower_rack *rack = dj.followers();
+	QVERIFY(rack->by_parts() && rack->parts_button()->isChecked());
+	for (const char *word : { "bass", "drum" }) rack->panel(QLatin1String(word))->on_button()->click();
+	snurra_bass_follower *bass = rack->follower_as<snurra_bass_follower>("bass");
+	snurra_drum_follower *drums = rack->follower_as<snurra_drum_follower>("drum");
+	drums->set_one_at(0);   /* the bars where the parts are */
+	deck->set_playing(true);
+	auto kicks = [drums](int64_t bar) {
+		snurra_drum_bar hits;
+		if (!drums->hits_of(bar, hits)) return -1;
+		return int(std::count_if(hits.begin(), hits.end(), [](const snurra_drum_step &one) { return one.velocity[SNURRA_DRUM_KICK] > 0; }));
+	};
+	QTRY_VERIFY_WITH_TIMEOUT(drums->bar_now() >= 1 && drums->bar_now() < 6, 20000);
+	const int64_t early = drums->bar_now() + 1;
+	QTRY_VERIFY_WITH_TIMEOUT(kicks(early) == 0, 4000);
+	snurra_bass_bar notes;
+	auto held = [&] {
+		if (!bass->notes_of(early, notes)) return false;
+		const int struck = int(std::count_if(notes.begin(), notes.end(), [](const snurra_bass_step &one) { return one.on; }));
+		return struck >= 1 && struck <= 2;
+	};
+	QTRY_VERIFY_WITH_TIMEOUT(held(), 4000);
+	deck->seek_by(6 * BAR - qint64(deck->deck()->position_at(snurra_clock_us()) * 1000000 / deck->deck()->rate()));
+	snurra_drum_bar hits;
+	QTRY_VERIFY_WITH_TIMEOUT(drums->hits_of(7, hits) && hits[15].velocity[SNURRA_DRUM_SNARE] > 0.99f && hits[13].velocity[SNURRA_DRUM_SNARE] > 0.8f, 8000);
+	QTRY_VERIFY_WITH_TIMEOUT(drums->hits_of(8, hits) && hits[0].velocity[SNURRA_DRUM_KICK] == 1.0f, 8000);
+	QTRY_VERIFY_WITH_TIMEOUT(kicks(9) > 1, 8000);
+	/* Let up: in full where it was thin. */
+	rack->parts_button()->click();
+	QVERIFY(!rack->by_parts() && !drums->by_parts());
+	QCOMPARE(QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("followers/by_parts")).toBool(), false);
+	deck->seek_by(2 * BAR - qint64(deck->deck()->position_at(snurra_clock_us()) * 1000000 / deck->deck()->rate()));
+	QTRY_VERIFY_WITH_TIMEOUT(kicks(4) > 1, 8000);
+	rack->parts_button()->click();
+	QVERIFY(!QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).contains(QStringLiteral("followers/by_parts")));
 #else
 	QSKIP("built without the decks view or the followers");
 #endif
