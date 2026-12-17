@@ -4,6 +4,9 @@
 #include "snurra/lrclib.h"
 #endif
 
+#include <QCoreApplication>
+#include <QPointer>
+#include <QThreadPool>
 #include <QContextMenuEvent>
 #include <QFileInfo>
 #include <QGuiApplication>
@@ -24,6 +27,7 @@
 
 #include "snurra/clock.h"
 #include "snurra/deck.h"
+#include "snurra/lyric_fit.h"
 #include "snurra/lyrics_maker.h"
 #include "snurra/separate.h"
 #include "snurra/tile.h"
@@ -93,6 +97,7 @@ snurra_screen::snurra_screen(std::function<QList<snurra_tile *>()> tiles, QWidge
 #ifdef CONFIG_SNURRA_LRCLIB
 	connect(&snurra_lrclib::shared(), &snurra_lrclib::fetched, this, [this](const QString &track) {
 		if (track == m_source) load_lyrics(track);
+		judge(track, true);
 	});
 #endif
 	m_timer = new QTimer(this);
@@ -432,7 +437,24 @@ void snurra_screen::set_make_on_load(bool on) {
 	settings().setValue(QStringLiteral("screen/make_on_load"), on);
 }
 
+/* Judged by its voice where that has not been done, off this thread; and
+ * where what it had was not its own, made then, as with none. */
+void snurra_screen::judge(const QString &path, bool then_make) {
+	QPointer<snurra_screen> self(this);
+	QThreadPool::globalInstance()->start([self, path, then_make] {
+		const bool changed = snurra_lyrics_unjudged(path) && snurra_judge_lyrics(path);
+		QMetaObject::invokeMethod(QCoreApplication::instance(), [self, path, then_make, changed] {
+			if (!self || !changed) return;
+			if (path == self->m_source) self->load_lyrics(path);
+			const QString file = snurra_lyrics_file(path);
+			emit self->lyrics_made(path, file);
+			if (file.isEmpty() && then_make) self->track_loaded(path);
+		}, Qt::QueuedConnection);
+	});
+}
+
 void snurra_screen::track_loaded(const QString &path) {
+	if (QFileInfo(path).isFile()) judge(path, true);
 	if (!make_on_load() || !QFileInfo(path).isFile() || !snurra_lyrics_file(path).isEmpty() || snurra_lyrics_maker::program().isEmpty()) return;
 	qCInfo(screen_log, "making the lyrics of %s, loaded", qPrintable(path));
 	make_lyrics({ path }, true);
@@ -468,6 +490,7 @@ void snurra_screen::make_lyrics(const QStringList &paths, bool quietly) {
 			/* The track shown now: its words from now. */
 			if (path == m_source) load_lyrics(path);
 			emit lyrics_made(path, kept);
+			judge(path, false);
 			make_next();
 		});
 		connect(m_maker, &snurra_lyrics_maker::failed, this, [this](const QString &why) {

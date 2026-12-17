@@ -4797,6 +4797,53 @@ browser's alone, which a host's tile does not reach.
 Run against the real service on the desktop and on the API 34 emulator
 (timed, and words alone); the tests have a stand-in for it.
 
+### Judged by the voice, and mended {#lyrics-judged}
+
+Status:  settled 2026-12-17
+
+The holder, 2026-12-17: "When we download lyrics/subtitles we should
+evaluate them for quality and even attempt to fix them. Else we scan the
+data ourselves. The process should be fairly automatic." `lyric_fit.h`: a
+line is sung where a voice comes in, so right lyrics laid over the vocals
+stem fit at one place and much worse at any other, and another song's fit
+nowhere. How far over chance the best place is says whether they are the
+track's, and where it is says how far off.
+
+By itself, once for each set of files a track has, off the GUI's thread:
+when it lands on a deck, when LRCLIB has answered, when Whisper is done, and
+in a scan. Then, in this order:
+
+- they fit, within a quarter of a second: they stay;
+- they fit moved by up to three seconds: a copy moved is shown
+  (`mended.lrc` in the cache). **The file beside a track is never written
+  to**;
+- another of LRCLIB's copies fits, one of another length moved by up to
+  twenty seconds too: that one. All it answers with, twenty at most, are
+  kept (`offered.json`), so it is not asked again;
+- words with no times, or right words at wrong times: each row where Whisper
+  heard it, half of them at least;
+- fetched or in the tags, and they fit nowhere: shown no more, and Whisper
+  makes them, where it is and a load may ask it (`screen/make_on_load`).
+  Those beside the track stay, as somebody put them there.
+
+**Measured** on the vocals of 16 songs, 12 of them through the program,
+against LRCLIB's copies and other songs' words: of copies as long as the
+recording 86 in a hundred are sure, of other songs' seven in a thousand; by
+the wider search none of those. 11 of the 12 had a sure copy. Of the sure
+ones 42 in a hundred were over a quarter of a second off, 19 over a half.
+Beside the times Whisper hears the same words the moves agree within a song,
+all some 0.4 s later, as Whisper begins a word in the silence before it.
+
+**By the mix alone it does not work**, so a track with no stems is not
+judged, and its lyrics stay as they came: it finds the place nearly as well,
+39 of 43, but another song's words pass 18 times in a hundred where 61 of
+the right ones do. Whisper alone is the worse text: 48 words of one song's
+several hundred. **LRCLIB is still asked only at a person's press**
+(#lrclib): automatic is what is done with its answer.
+
+Tested in `lyrics_are_judged_and_mended_by_the_voice`; `SNURRA_FIT_FILES`
+prints how files named fit.
+
 ## 3j. The scans: a pipeline, quick and in full {#scans}
 
 Status:  settled 2026-12-17

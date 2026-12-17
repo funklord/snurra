@@ -2,6 +2,7 @@
 #define SNURRA_LYRICS_H
 
 #include <QByteArray>
+#include <QList>
 #include <QString>
 #include <QStringList>
 
@@ -86,8 +87,28 @@ bool snurra_lyrics_fetched(const QString &track);
 void snurra_forget_fetched(const QString &track);
 /* The lyrics to show for `track`: a file beside it first, which somebody
  * put there to be shown, then ones fetched, which somebody asked for, else
- * ones made here. Empty where neither is. */
+ * ones made here. Empty where neither is. Judged against its voice
+ * (lyric_fit.h), the mended ones instead; and none that are not its own. */
 QString snurra_lyrics_file(const QString &track);
+/* Those made here, where there are any; those mended, made or not. */
+QString snurra_lyrics_made_file(const QString &track);
+QString snurra_lyrics_mended_file(const QString &track);
+
+/* What was judged of the lyrics it has now; another file come or gone, not
+ * any more. */
+enum snurra_lyrics_verdict { SNURRA_LYRICS_UNJUDGED, SNURRA_LYRICS_KEPT, SNURRA_LYRICS_MENDED, SNURRA_LYRICS_WRONG };
+snurra_lyrics_verdict snurra_lyrics_judged_now(const QString &track);
+bool snurra_keep_verdict(const QString &track, snurra_lyrics_verdict verdict);
+
+/* Copies LRCLIB had by that name, each with its recording's length, kept
+ * so that the one that fits can be chosen without asking again. */
+struct snurra_lyrics_offer {
+	int id = 0;
+	double seconds = 0;
+	QString lrc;
+};
+QList<snurra_lyrics_offer> snurra_lyrics_offers(const QString &track);
+bool snurra_keep_offers(const QString &track, const QList<snurra_lyrics_offer> &offers);
 /* They, read; where there is no such file, the timed ones the track's own
  * tags carry. Opens the track, so not for every row of a list. */
 snurra_lyrics snurra_lyrics_of(const QString &track);

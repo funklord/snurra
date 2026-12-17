@@ -134,6 +134,29 @@ QList<snurra_lyrics_wanted> snurra_lyrics_wanted_of(const QString &track) {
 	return wanted;
 }
 
+/* Every word of the title, and one at least of who it is by: the search is
+ * a loose one, and another tune's words are worse than none. */
+static bool is_wanted(const QJsonObject &one, const QStringList &title, const QStringList &artist) {
+	const QStringList names = words_in(one.value(QStringLiteral("trackName")).toString()), all = names + words_in(one.value(QStringLiteral("artistName")).toString());
+	return std::all_of(title.begin(), title.end(), [&](const QString &word) { return names.contains(word); })
+	       && std::any_of(artist.begin(), artist.end(), [&](const QString &word) { return all.contains(word); });
+}
+
+QList<snurra_lyrics_offer> snurra_lyrics_offered(const QByteArray &json, const snurra_lyrics_wanted &wanted) {
+	constexpr int MOST = 20;
+	QList<snurra_lyrics_offer> offers;
+	if (wanted.seconds <= 0 || wanted.seconds >= 1200) return offers;
+	const QStringList title = words_in(wanted.title), artist = words_in(wanted.artist);
+	for (const QJsonValue &value : QJsonDocument::fromJson(json).array()) {
+		const QJsonObject one = value.toObject();
+		const snurra_lyrics_offer offer{ one.value(QStringLiteral("id")).toInt(), one.value(QStringLiteral("duration")).toDouble(), one.value(QStringLiteral("syncedLyrics")).toString() };
+		if (!is_wanted(one, title, artist) || snurra_read_lrc(offer.lrc.toUtf8()).empty()) continue;
+		if (std::none_of(offers.begin(), offers.end(), [&](const snurra_lyrics_offer &had) { return had.lrc == offer.lrc; })) offers << offer;
+	}
+	std::stable_sort(offers.begin(), offers.end(), [&](const snurra_lyrics_offer &a, const snurra_lyrics_offer &b) { return std::abs(a.seconds - wanted.seconds) < std::abs(b.seconds - wanted.seconds); });
+	return offers.mid(0, MOST);
+}
+
 snurra_lyrics_found snurra_lyrics_chosen(const QByteArray &json, const snurra_lyrics_wanted &wanted) {
 	snurra_lyrics_found best;
 	double nearest = INFINITY;
@@ -141,12 +164,7 @@ snurra_lyrics_found snurra_lyrics_chosen(const QByteArray &json, const snurra_ly
 	for (const QJsonValue &value : QJsonDocument::fromJson(json).array()) {
 		const QJsonObject one = value.toObject();
 		const QString name = one.value(QStringLiteral("trackName")).toString(), by = one.value(QStringLiteral("artistName")).toString();
-		/* Every word of the title, and one at least of who it is by: the
-		 * search is a loose one, and another tune's words are worse than
-		 * none. */
-		const QStringList names = words_in(name), all = names + words_in(by);
-		if (!std::all_of(title.begin(), title.end(), [&](const QString &word) { return names.contains(word); })) continue;
-		if (!std::any_of(artist.begin(), artist.end(), [&](const QString &word) { return all.contains(word); })) continue;
+		if (!is_wanted(one, title, artist)) continue;
 		const double seconds = one.value(QStringLiteral("duration")).toDouble();
 		const double off = wanted.seconds > 0 && seconds > 0 ? std::abs(seconds - wanted.seconds) : 1e6;
 		const QString synced = one.value(QStringLiteral("syncedLyrics")).toString(), plain = one.value(QStringLiteral("plainLyrics")).toString();
@@ -210,6 +228,7 @@ void snurra_lrclib::next() {
 	const QString track = m_queue.first();
 	m_wanted.clear();
 	m_kept = {};
+	m_offered.clear();
 	m_loosely = false;
 	m_waited = 0;
 	const int turn = ++m_turn;
@@ -322,7 +341,11 @@ void snurra_lrclib::answered(int status, int retry_after_s, const QByteArray &bo
 	qCDebug(lrclib_log, "%s - %s, %.0f s: %s (%s)", qUtf8Printable(wanted.artist), qUtf8Printable(wanted.title), wanted.seconds,
 	        found.what == snurra_lyrics_found::timed ? "timed" : found.what == snurra_lyrics_found::words ? "words" : found.what == snurra_lyrics_found::instrumental ? "instrumental" : "nothing", qUtf8Printable(found.said));
 	const QString track = m_queue.first();
+	if (status == 200)
+		for (const snurra_lyrics_offer &offer : snurra_lyrics_offered(body, wanted))
+			if (std::none_of(m_offered.begin(), m_offered.end(), [&](const snurra_lyrics_offer &had) { return had.lrc == offer.lrc; })) m_offered << offer;
 	if (found.what == snurra_lyrics_found::timed) {
+		snurra_keep_offers(track, m_offered);
 		if (!write(snurra_lyrics_fetched_file(track, true), QStringLiteral("[re:LRCLIB %1]\n").arg(found.id) + found.text)) return done(tr("The lyrics could not be kept"));
 		emit fetched(track);
 		return done(tr("The lyrics of %1, timed").arg(found.said));
@@ -338,6 +361,7 @@ void snurra_lrclib::answered(int status, int retry_after_s, const QByteArray &bo
 	m_loosely = false;
 	m_wanted.removeFirst();
 	if (!m_wanted.isEmpty()) return again_in(APART_MS);
+	if (!m_offered.isEmpty()) snurra_keep_offers(track, m_offered);
 	if (m_kept.what == snurra_lyrics_found::words) {
 		if (!write(snurra_lyrics_fetched_file(track, false), m_kept.text)) return done(tr("The lyrics could not be kept"));
 		emit fetched(track);

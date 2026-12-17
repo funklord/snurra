@@ -47,6 +47,7 @@
 #ifdef CONFIG_SNURRA_LRCLIB
 #include "snurra/lrclib.h"
 #endif
+#include "snurra/lyric_fit.h"
 #include "snurra/lyrics.h"
 #include "snurra/node.h"
 #include "snurra/tile.h"
@@ -179,6 +180,8 @@ private slots:
 	void a_tracks_parts_are_found_where_they_begin();
 	void a_songs_pattern_is_found_then_named();
 	void the_parts_of_files_named();
+	void lyrics_are_judged_and_mended_by_the_voice();
+	void the_lyrics_of_files_named_fit();
 	void a_grid_set_by_hand_outlives_a_new_analysis();
 	void each_value_kept_has_its_own_version();
 };
@@ -1788,6 +1791,154 @@ void beats_test::lrclibs_answer_is_the_same_recording_or_words_alone() {
 #else
 	QSKIP("built without the lyrics");
 #endif
+}
+
+/*
+ * Lyrics against the voice (lyric_fit.h), on a stem file whose voice is a
+ * tone that comes and goes as two dozen lines are sung. Right ones beside
+ * the track stay; a second and more off, they are moved, the file itself
+ * untouched; fetched ones of another song are shown no more, and another
+ * copy offered, of a recording eight seconds longer, is taken and moved;
+ * and words with no times have them from what was heard, misheard here and
+ * there. Each once, until its files change.
+ */
+void beats_test::lyrics_are_judged_and_mended_by_the_voice() {
+#ifdef CONFIG_SNURRA_STEMS
+	const QString ffmpeg = QStandardPaths::findExecutable(QStringLiteral("ffmpeg"));
+	if (ffmpeg.isEmpty()) QSKIP("no ffmpeg");
+	QTemporaryDir dir;
+	const QByteArray was = qgetenv("SNURRA_CACHE");
+	qputenv("SNURRA_CACHE", dir.path().toUtf8());
+	auto put_back = qScopeGuard([was] { was.isNull() ? qunsetenv("SNURRA_CACHE") : qputenv("SNURRA_CACHE", was); });
+	/* Lines from one to eight words, gaps of no one length. */
+	std::vector<std::pair<double, int>> sung;
+	uint32_t seed = 7;
+	auto next = [&seed](int below) { return int((seed = seed * 1103515245u + 12345u) >> 16) % below; };
+	double at = 6.3;
+	while (at < 100) {
+		const int words = 2 + next(7);
+		sung.emplace_back(at, words);
+		at += 0.32 * words + 0.9 + next(40) / 10.0 + (sung.size() % 6 == 0 ? 5 : 0);
+	}
+	const int lasts = int(at) + 6;
+	auto said = [](size_t line, int words) {
+		QStringList all;
+		for (int w = 0; w < words; ++w) all << QStringLiteral("w%1x%2").arg(line).arg(w);
+		return all.join(QLatin1Char(' '));
+	};
+	auto lrc = [&](double later, double stretched = 1) {
+		QByteArray out;
+		for (size_t i = 0; i < sung.size(); ++i) {
+			const double from = std::max(0.0, sung[i].first * stretched + later);
+			out += QStringLiteral("[%1:%2]%3\n").arg(int(from) / 60, 2, 10, QLatin1Char('0')).arg(std::fmod(from, 60), 5, 'f', 2, QLatin1Char('0')).arg(said(i, sung[i].second)).toUtf8();
+		}
+		return out;
+	};
+	const QString voice = dir.filePath(QStringLiteral("voice.wav")), track = dir.filePath(QStringLiteral("song.stem.mp4"));
+	auto put = [](const QString &path, const QByteArray &bytes) {
+		QDir().mkpath(QFileInfo(path).absolutePath());
+		QFile file(path);
+		return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size();
+	};
+	QVERIFY(put(voice, make_wav_of(lasts * 48000, [&](int i) {
+		const double t = i / 48000.0;
+		for (const auto &[from, words] : sung)
+			if (t >= from && t < from + 0.32 * words) return int(9000 * std::sin(2 * M_PI * 300 * t));
+		return 0;
+	})));
+	QStringList args{ QStringLiteral("-v"), QStringLiteral("error"), QStringLiteral("-y"), QStringLiteral("-i"), voice, QStringLiteral("-f"), QStringLiteral("lavfi"), QStringLiteral("-i"), QStringLiteral("sine=110:d=%1").arg(lasts) };
+	for (const char *map : { "0", "1", "1", "1", "0" }) args << QStringLiteral("-map") << QLatin1String(map);
+	QCOMPARE(QProcess::execute(ffmpeg, args << QStringLiteral("-c:a") << QStringLiteral("aac") << track), 0);
+	QVERIFY(snurra_stem_names(track).contains(QStringLiteral("vocals")));
+	auto off = [&] {   /* the most any line of what is shown is off, 99 with none */
+		const snurra_lyrics shown = snurra_lyrics_of(track);
+		if (shown.lines.size() != sung.size()) return 99.0;
+		double most = 0;
+		for (size_t i = 0; i < sung.size(); ++i) most = std::max(most, std::abs(double(shown.lines[i].start_us) / 1e6 - sung[i].first));
+		return most;
+	};
+
+	const QString beside = dir.filePath(QStringLiteral("song.stem.lrc"));
+	QVERIFY(put(beside, lrc(0)));
+	QVERIFY(snurra_lyrics_unjudged(track));
+	QVERIFY(!snurra_judge_lyrics(track));
+	QCOMPARE(snurra_lyrics_judged_now(track), SNURRA_LYRICS_KEPT);
+	QVERIFY(!snurra_lyrics_unjudged(track));
+	QCOMPARE(snurra_lyrics_file(track), beside);
+
+	QVERIFY(put(beside, lrc(-1.4)));
+	QVERIFY(snurra_lyrics_unjudged(track));   /* another file now */
+	QVERIFY(snurra_judge_lyrics(track));
+	QCOMPARE(snurra_lyrics_judged_now(track), SNURRA_LYRICS_MENDED);
+	QVERIFY2(off() < 0.2, qPrintable(QString::number(off())));
+	QFile untouched(beside);
+	QVERIFY(untouched.open(QIODevice::ReadOnly));
+	QCOMPARE(untouched.readAll(), lrc(-1.4));
+	/* Another song's, but put there by a person: theirs. */
+	QVERIFY(put(beside, lrc(3, 0.77)));
+	snurra_judge_lyrics(track);
+	QCOMPARE(snurra_lyrics_file(track), beside);
+	QVERIFY(QFile::remove(beside));
+
+	QVERIFY(put(snurra_lyrics_fetched_file(track, true), lrc(3, 0.77)));
+	QVERIFY(!snurra_lyrics_of(track).empty());
+	QVERIFY(snurra_judge_lyrics(track));
+	QCOMPARE(snurra_lyrics_judged_now(track), SNURRA_LYRICS_WRONG);
+	QVERIFY(snurra_lyrics_of(track).empty() && snurra_lyrics_file(track).isEmpty());
+	QVERIFY(snurra_keep_offers(track, { { 1, double(lasts), QString::fromUtf8(lrc(3, 0.8)) }, { 2, lasts + 8.0, QString::fromUtf8(lrc(7.5)) } }));
+	QVERIFY(snurra_judge_lyrics(track));
+	QCOMPARE(snurra_lyrics_judged_now(track), SNURRA_LYRICS_MENDED);
+	QVERIFY2(off() < 0.2, qPrintable(QString::number(off())));
+	snurra_forget_fetched(track);
+	QVERIFY(snurra_lyrics_of(track).empty() && snurra_lyrics_offers(track).isEmpty());
+
+	/* The words alone, and Whisper's with every fifth misheard and two
+	 * lines not heard at all. */
+	QByteArray words;
+	snurra_lyrics heard;
+	int count = 0;
+	for (size_t i = 0; i < sung.size(); ++i) {
+		words += said(i, sung[i].second).toUtf8() + '\n';
+		if (i == 5 || i == 11) continue;
+		snurra_lyric_line line;
+		for (int w = 0; w < sung[i].second; ++w) {
+			const int64_t start = std::llround((sung[i].first + 0.32 * w) * 1e6);
+			line.words.push_back({ start, start + 300000, ++count % 5 ? QStringLiteral("w%1x%2").arg(i).arg(w) : QStringLiteral("hm") });
+		}
+		line.start_us = line.words.front().start_us;
+		heard.lines.push_back(line);
+	}
+	QVERIFY(put(snurra_lyrics_fetched_file(track, false), words));
+	QVERIFY(put(snurra_lyrics_kept_file(track), snurra_write_lrc(heard)));
+	QVERIFY(snurra_judge_lyrics(track));
+	const snurra_lyrics timed = snurra_lyrics_of(track);
+	QCOMPARE(timed.lines.size(), sung.size());
+	for (size_t i = 0; i < sung.size(); ++i) {
+		QCOMPARE(timed.lines[i].text, said(i, sung[i].second));
+		if (i != 5 && i != 11) QVERIFY2(std::abs(double(timed.lines[i].start_us) / 1e6 - sung[i].first) < 0.5, qPrintable(QString::number(i)));
+	}
+	/* Nothing of what was heard in them: no times made up. */
+	QVERIFY(snurra_time_words({ QStringLiteral("other words"), QStringLiteral("than these") }, heard).empty());
+#else
+	QSKIP("built without stems");
+#endif
+}
+
+/* How the lyrics of files named fit, a voice alone and an LRC file to a
+ * line of $SNURRA_FIT_FILES with a tab between: not a test. */
+void beats_test::the_lyrics_of_files_named_fit() {
+	const QString list = qEnvironmentVariable("SNURRA_FIT_FILES");
+	if (list.isEmpty()) QSKIP("no $SNURRA_FIT_FILES");
+	QFile names(list);
+	QVERIFY(names.open(QIODevice::ReadOnly));
+	for (const QByteArray &line : names.readAll().split('\n')) {
+		const QStringList two = QString::fromUtf8(line).split(QLatin1Char('\t'));
+		if (two.size() < 2) continue;
+		const std::unique_ptr<snurra_source> source = snurra_open_source(two[0], 22050, 0);
+		const std::vector<float> voice = snurra_voice_level(*source, 22050);
+		const snurra_lyric_fit fit = snurra_fit_lyrics(voice, snurra_read_lyrics(two[1])), wide = snurra_fit_lyrics(voice, snurra_read_lyrics(two[1]), 20);
+		std::printf("FIT\t%s\t%.2f\t%.1f\t%.2f\t%.1f\n", qPrintable(two[1]), fit.move_s, fit.sure, wide.move_s, wide.sure);
+	}
 }
 
 void beats_test::the_lyrics_button_fetches_keeps_and_says() {

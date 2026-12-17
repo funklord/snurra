@@ -83,6 +83,7 @@ protected:
 private:
 	void watch(bool on);
 	void load_lyrics(const QString &source);
+	void judge(const QString &path, bool then_make);
 	void make_next();
 	void tell(const QString &why);
 	void hear_sound();

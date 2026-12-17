@@ -10,6 +10,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLoggingCategory>
+#include <QSaveFile>
 #include <QRegularExpression>
 #include <QStandardPaths>
 #include <QStringDecoder>
@@ -297,12 +298,75 @@ QString snurra_lyrics_fetched_file(const QString &track, bool timed) {
 	return made.absolutePath() + (timed ? QStringLiteral("/fetched.lrc") : QStringLiteral("/fetched.txt"));
 }
 
-bool snurra_lyrics_fetched(const QString &track) {
-	return QFileInfo::exists(snurra_lyrics_fetched_file(track, true)) || QFileInfo::exists(snurra_lyrics_fetched_file(track, false));
+QString snurra_lyrics_mended_file(const QString &track) { return QFileInfo(snurra_lyrics_kept_file(track)).absolutePath() + QStringLiteral("/mended.lrc"); }
+
+namespace {
+QString offers_file(const QString &track) { return QFileInfo(snurra_lyrics_kept_file(track)).absolutePath() + QStringLiteral("/offered.json"); }
+QString verdict_file(const QString &track) { return QFileInfo(snurra_lyrics_kept_file(track)).absolutePath() + QStringLiteral("/judged"); }
+
+/* How lyrics are judged (lyric_fit.cpp): raised, all are judged again. */
+constexpr int FIT_VERSION = 1;
+
+/* The files a verdict was given on, by their sizes and times. */
+QByteArray judged_on(const QString &track) {
+	QStringList files = snurra_lyrics_beside(track);
+	files << snurra_lyrics_fetched_file(track, true) << snurra_lyrics_fetched_file(track, false) << offers_file(track) << snurra_lyrics_kept_file(track);
+	QString said = QString::number(FIT_VERSION);
+	for (const QString &file : files) {
+		const QFileInfo info(file);
+		if (info.exists()) said += QStringLiteral("|%1 %2 %3").arg(info.fileName()).arg(info.size()).arg(info.lastModified().toMSecsSinceEpoch());
+	}
+	return QCryptographicHash::hash(said.toUtf8(), QCryptographicHash::Sha1).toHex().left(16);
+}
 }
 
 void snurra_forget_fetched(const QString &track) {
 	for (bool timed : { true, false }) QFile::remove(snurra_lyrics_fetched_file(track, timed));
+	QFile::remove(offers_file(track));
+}
+
+snurra_lyrics_verdict snurra_lyrics_judged_now(const QString &track) {
+	QFile in(verdict_file(track));
+	if (!in.open(QIODevice::ReadOnly)) return SNURRA_LYRICS_UNJUDGED;
+	const QList<QByteArray> said = in.read(64).trimmed().split(' ');
+	if (said.size() != 2 || said[0] != judged_on(track)) return SNURRA_LYRICS_UNJUDGED;
+	return snurra_lyrics_verdict(std::clamp(said[1].toInt(), int(SNURRA_LYRICS_UNJUDGED), int(SNURRA_LYRICS_WRONG)));
+}
+
+bool snurra_keep_verdict(const QString &track, snurra_lyrics_verdict verdict) {
+	const QString file = verdict_file(track);
+	QDir().mkpath(QFileInfo(file).absolutePath());
+	QSaveFile out(file);
+	if (out.open(QIODevice::WriteOnly) && out.write(judged_on(track) + ' ' + QByteArray::number(int(verdict)) + '\n') > 0 && out.commit()) return true;
+	qCWarning(lyrics_log, "What was judged of the lyrics of %s could not be kept: %s", qUtf8Printable(track), qUtf8Printable(out.errorString()));
+	return false;
+}
+
+QList<snurra_lyrics_offer> snurra_lyrics_offers(const QString &track) {
+	QFile in(offers_file(track));
+	QList<snurra_lyrics_offer> offers;
+	if (!in.open(QIODevice::ReadOnly)) return offers;
+	for (const QJsonValue &value : QJsonDocument::fromJson(in.read(8 << 20)).array()) {
+		const QJsonObject one = value.toObject();
+		offers << snurra_lyrics_offer{ one.value(QStringLiteral("id")).toInt(), one.value(QStringLiteral("seconds")).toDouble(), one.value(QStringLiteral("lrc")).toString() };
+	}
+	return offers;
+}
+
+bool snurra_keep_offers(const QString &track, const QList<snurra_lyrics_offer> &offers) {
+	QJsonArray all;
+	for (const snurra_lyrics_offer &one : offers) all << QJsonObject{ { QStringLiteral("id"), one.id }, { QStringLiteral("seconds"), one.seconds }, { QStringLiteral("lrc"), one.lrc } };
+	const QString file = offers_file(track);
+	QDir().mkpath(QFileInfo(file).absolutePath());
+	QSaveFile out(file);
+	const QByteArray bytes = QJsonDocument(all).toJson(QJsonDocument::Compact);
+	if (out.open(QIODevice::WriteOnly) && out.write(bytes) == bytes.size() && out.commit()) return true;
+	qCWarning(lyrics_log, "LRCLIB's other copies for %s could not be kept: %s", qUtf8Printable(track), qUtf8Printable(out.errorString()));
+	return false;
+}
+
+bool snurra_lyrics_fetched(const QString &track) {
+	return QFileInfo::exists(snurra_lyrics_fetched_file(track, true)) || QFileInfo::exists(snurra_lyrics_fetched_file(track, false));
 }
 
 namespace {
@@ -316,17 +380,23 @@ bool kept_current(const QString &file) {
 }
 }
 
-QString snurra_lyrics_file(const QString &track) {
-	const QStringList beside = snurra_lyrics_beside(track);
-	if (!beside.isEmpty()) return beside.first();
-	if (const QString fetched = snurra_lyrics_fetched_file(track, true); QFileInfo::exists(fetched)) return fetched;
+QString snurra_lyrics_made_file(const QString &track) {
 	const QString kept = snurra_lyrics_kept_file(track);
 	return QFileInfo::exists(kept) && kept_current(kept) ? kept : QString();
 }
 
+QString snurra_lyrics_file(const QString &track) {
+	const snurra_lyrics_verdict verdict = snurra_lyrics_judged_now(track);
+	if (const QString mended = snurra_lyrics_mended_file(track); verdict == SNURRA_LYRICS_MENDED && QFileInfo::exists(mended)) return mended;
+	const QStringList beside = snurra_lyrics_beside(track);
+	if (!beside.isEmpty()) return beside.first();
+	if (const QString fetched = snurra_lyrics_fetched_file(track, true); verdict != SNURRA_LYRICS_WRONG && QFileInfo::exists(fetched)) return fetched;
+	return snurra_lyrics_made_file(track);
+}
+
 snurra_lyrics snurra_lyrics_of(const QString &track) {
 	if (const QString file = snurra_lyrics_file(track); !file.isEmpty()) return snurra_read_lyrics(file);
-	if (!QFileInfo(track).isFile()) return {};
+	if (!QFileInfo(track).isFile() || snurra_lyrics_judged_now(track) == SNURRA_LYRICS_WRONG) return {};
 	/* Untimed, there is no telling when a line is sung: no lines
 	 * (snurra_words_of). */
 	const QString carried = snurra_read_tags(track).lyrics;

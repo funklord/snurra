@@ -9,6 +9,7 @@
 #include <cmath>
 #include <memory>
 
+#include "snurra/lyric_fit.h"
 #include "snurra/lyrics.h"
 #include "snurra/sections.h"
 #include "snurra/source.h"
@@ -33,7 +34,7 @@ constexpr int REPEATS_FULL = 1, REPEATS_QUICK = 1;
 constexpr int STEMS_FULL = 1;      /* Demucs' htdemucs */
 constexpr int VOICE_FULL = 1;
 constexpr int SECTIONS_FULL = 2;
-constexpr int LYRICS_FULL = 1;     /* Whisper's turbo, on the vocals */
+constexpr int LYRICS_FULL = 2;     /* Whisper's turbo, on the vocals; 2: judged by the voice */
 constexpr int LYRICS_QUICK = 1;    /* a file beside it, or its tags */
 constexpr int CATCHY_FULL = 1, CATCHY_QUICK = 1;
 
@@ -192,6 +193,8 @@ bool put_lyrics(const QString &path, QHash<QString, QJsonObject> &made) {
 
 #ifdef CONFIG_SNURRA_LYRICS
 bool make_lyrics(const snurra_scan_input &input, QHash<QString, QJsonObject> &made) {
+	/* What it has judged first, and made where that was not its own. */
+	snurra_judge_lyrics(input.path, input.stop);
 	if (snurra_lyrics_file(input.path).isEmpty()) {
 		snurra_lyrics_maker maker;
 		QEventLoop loop;
@@ -205,6 +208,7 @@ bool make_lyrics(const snurra_scan_input &input, QHash<QString, QJsonObject> &ma
 			return false;
 		}
 		loop.exec();
+		snurra_judge_lyrics(input.path, input.stop);
 	}
 	return put_lyrics(input.path, made);
 }

@@ -7,6 +7,8 @@
 
 #include <functional>
 
+#include "snurra/lyrics.h"
+
 /*
  * Lyrics from LRCLIB.net, a free collection of them with their times
  * (project.md #lrclib; the holder, 2026-12-17: "add a button to fetch
@@ -38,6 +40,10 @@ struct snurra_lyrics_found {
 	QString said;   /* whose: "artist - title" as they have it */
 };
 snurra_lyrics_found snurra_lyrics_chosen(const QByteArray &json, const snurra_lyrics_wanted &wanted);
+/* Every timed one of that name in it, whatever its length, the nearest in
+ * length first and no two alike: one of them may be moved into time once
+ * there is a voice to judge by (lyric_fit.h). */
+QList<snurra_lyrics_offer> snurra_lyrics_offered(const QByteArray &json, const snurra_lyrics_wanted &wanted);
 
 class QNetworkAccessManager;
 
@@ -73,6 +79,7 @@ private:
 	QNetworkAccessManager *m_network = nullptr;
 	QStringList m_queue;
 	QList<snurra_lyrics_wanted> m_wanted;   /* the first track's, still to ask for */
+	QList<snurra_lyrics_offer> m_offered;   /* every timed one, for this one */
 	snurra_lyrics_found m_kept;             /* words alone, while timed ones are looked for */
 	bool m_loosely = false;                 /* the second way of asking for the first wanted */
 	int m_turn = 0;                         /* an answer to one stopped is nobody's */
