@@ -229,6 +229,10 @@ private slots:
 	void the_rack_is_a_row_or_a_stack_and_folds();
 	void the_browsers_fields_are_the_persons();
 	void a_mix_opens_into_its_tracks_in_the_browser();
+	void a_deck_plays_on_into_the_next_tune_with_no_gap_data();
+	void a_deck_plays_on_into_the_next_tune_with_no_gap();
+	void a_recording_cut_in_two_is_whole_off_its_own_tempo();
+	void a_mixs_track_plays_on_into_the_next_of_the_mix();
 	void a_mixs_tracks_are_marked_on_the_waveforms();
 	void the_beat_lights_show_a_grid_that_is_wrong();
 	void the_set_is_rated_as_it_plays();
@@ -3434,8 +3438,9 @@ void embed_test::a_strips_spectrum_behind_its_eq_shows_the_eq_and_can_be_off() {
 	QCOMPARE(b.spectrum->level_at(100), snurra_spectrum::FLOOR_DB);
 	/* LOW killed: the 100 Hz falls out, smoothly; the 6 kHz stays. */
 	tile->set_eq(SNURRA_EQ_KILL, 0, 0);
-	QTRY_VERIFY2_WITH_TIMEOUT(a.spectrum->level_at(100) < -40, qPrintable(said()), 3000);
-	QVERIFY2(a.spectrum->level_at(6000) > -16, qPrintable(said()));
+	/* Both at once: the bars glide, and on a busy machine the one was read
+	 * a tick before the other had settled (2026-12-17). */
+	QTRY_VERIFY2_WITH_TIMEOUT(a.spectrum->level_at(100) < -40 && a.spectrum->level_at(6000) > -16, qPrintable(said()), 3000);
 	tile->set_eq(0, 0, SNURRA_EQ_KILL);
 	QTRY_VERIFY2_WITH_TIMEOUT(a.spectrum->level_at(6000) < -40 && a.spectrum->level_at(100) > -16, qPrintable(said()), 3000);
 	tile->set_eq(0, 0, 0);
@@ -6134,6 +6139,13 @@ void embed_test::a_phones_decks_fit_and_show_a_section_at_a_time() {
 			         qPrintable(QStringLiteral("%1 asks %2 x %3 and is %4 x %5").arg(section.first).arg(least.width()).arg(least.height()).arg(dj.width()).arg(dj.height())));
 			QCOMPARE(browser->isVisible(), section.first == QLatin1String("music"));
 			QCOMPARE(dj.findChild<QWidget *>(QStringLiteral("snurra-master-fx"))->isVisible(), section.first == QLatin1String("master"));
+			/* Continuous play, beside the EQ on both decks, its word whole. */
+			if (section.first == QLatin1String("EQ"))
+				for (QToolButton *onward : dj.findChildren<QToolButton *>(QStringLiteral("snurra-deck-continuous")))
+					if (onward->isVisible())
+						QVERIFY2(onward->width() >= onward->sizeHint().width(),
+						         qPrintable(QStringLiteral("\"%1\" %2 wide of %3, at %4").arg(onward->text()).arg(onward->width()).arg(onward->sizeHint().width()).arg(size.width())));
+			if (qEnvironmentVariableIsSet("SNURRA_SHOTS")) dj.grab().save(QStringLiteral("%1/phone-%2-%3.png").arg(qEnvironmentVariable("SNURRA_SHOTS")).arg(size.width()).arg(section.first));
 			/* The EQ's row whole in its deck: at 317, the Fold3's cover,
 			 * its knobs beside the line ran 18 past a deck's 155. */
 			if (section.first == QLatin1String("EQ"))
@@ -11685,6 +11697,257 @@ void embed_test::the_browsers_fields_are_the_persons() {
  * double-clicked loads that stretch alone onto a deck, from its start to
  * its end. The mix itself still loads whole; a plain tune has no rows.
  */
+#ifdef CONFIG_SNURRA_DJ
+/* Noise, the same for a frame each time it is asked: a frame lost, heard
+ * twice or put a frame off shows in the first sample compared. */
+static int noise_at(int64_t frame) {
+	uint32_t x = uint32_t(frame) * 2654435761u + 12345u;
+	x ^= x >> 15;
+	x *= 2246822519u;
+	x ^= x >> 13;
+	return int(x % 12000u) - 6000;
+}
+
+/* Where `heard` (stereo) and `expected` (the left channel, as 16 bits) part,
+ * once heard has begun: the first 20 ms, the fade in, left out. -1 where
+ * they never do; -2 where it was never heard. */
+static int64_t parts_at(const std::vector<float> &heard, const std::vector<int> &expected) {
+	const int64_t frames = int64_t(heard.size() / 2), lead = 960;
+	auto same = [&](int64_t at, int64_t i) { return std::abs(heard[size_t(2 * (at + i))] * 32768.0f - float(expected[size_t(i)])) < 0.51f; };
+	for (int64_t at = -lead; at + lead + 200 < frames; ++at) {
+		if (at < 0) continue;
+		bool found = true;
+		for (int64_t i = lead; found && i < lead + 200; ++i) found = same(at, i);
+		if (!found) continue;
+		for (int64_t i = lead; i < int64_t(expected.size()); ++i)
+			if (at + i >= frames || !same(at, i)) return i;
+		return -1;
+	}
+	return -2;
+}
+
+static void write_wav(const QString &path, const std::vector<int> &samples) {
+	QFile file(path);
+	QVERIFY(file.open(QIODevice::WriteOnly));
+	file.write(make_wav_of(int(samples.size()), [&](int i) { return samples[size_t(i)]; }));
+}
+#endif
+
+/*
+ * Continuous play (sec 3f): one recording cut into two files, then a tune
+ * with silence at both ends, then another, on one deck: what goes out is
+ * their sound end to end, to the sample, the silences left out. Counted as
+ * people count: 10 after 2.
+ */
+void embed_test::a_deck_plays_on_into_the_next_tune_with_no_gap_data() {
+	QTest::addColumn<double>("tempo");
+	QTest::newRow("as recorded") << 1.0;
+	QTest::newRow("6 % faster") << 1.06;   /* told from the silence: none is heard between them */
+}
+
+void embed_test::a_deck_plays_on_into_the_next_tune_with_no_gap() {
+#ifdef CONFIG_SNURRA_DJ
+	QFETCH(double, tempo);
+	QTemporaryDir dir, captures;
+	std::vector<int> expected;
+	auto noise = [](int64_t from, int count, int quiet_before, int quiet_after) {
+		std::vector<int> made(size_t(quiet_before), 0);
+		for (int i = 0; i < count; ++i) made.push_back(noise_at(from + i) | 64);   /* never silent at its ends */
+		made.insert(made.end(), size_t(quiet_after), 0);
+		return made;
+	};
+	struct { const char *name; int64_t from; int count, before, after; } const files[] = {
+		{ "part 1.wav", 0, 100001, 0, 0 }, { "part 2.wav", 100001, 77777, 0, 0 }, { "part 10.wav", 500000, 60000, 24000, 96000 }, { "part 11.wav", 900000, 48000, 0, 0 }
+	};
+	for (const auto &file : files) {
+		write_wav(dir.filePath(QLatin1String(file.name)), noise(file.from, file.count, file.before, file.after));
+		const std::vector<int> sound = noise(file.from, file.count, 0, 0);
+		expected.insert(expected.end(), sound.begin(), sound.end());
+	}
+	/* One that cannot be played, between: passed over. */
+	{
+		QFile bad(dir.filePath(QStringLiteral("part 3.wav")));
+		QVERIFY(bad.open(QIODevice::WriteOnly));
+		bad.write("not a wave");
+	}
+	QSettings settings(QStringLiteral("snurra"), QStringLiteral("snurra"));
+	settings.setValue(QStringLiteral("loudness/match"), false);
+	qputenv("SNURRA_OUTPUT", "capture:" + captures.path().toLocal8Bit());
+	auto after = qScopeGuard([] {
+		qputenv("SNURRA_OUTPUT", "null");
+		QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("loudness/match"));
+	});
+	{
+		snurra_dj dj;
+		dj.resize(1200, 800);
+		dj.show();
+		QVERIFY(QTest::qWaitForWindowExposed(&dj));
+		/* The browser elsewhere: the folder's own order is used. */
+		QWidget *deck = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"));
+		QToolButton *onward = deck->findChild<QToolButton *>(QStringLiteral("snurra-deck-continuous"));
+		QVERIFY(onward && !onward->isChecked());
+		snurra_media media;
+		media.path = dir.filePath(QStringLiteral("part 1.wav"));
+		QVERIFY(dj.load(0, media));
+		dj.set_crossfader(-1);   /* full on its side: in the middle it is 3 dB down */
+		onward->click();
+		snurra_tile *first = deck->findChild<snurra_tile *>();
+		first->set_level(100);
+		first->set_tempo(float(tempo));
+		first->set_playing(true);
+		auto on_deck = [&] {
+			snurra_tile *tile = deck->findChild<snurra_tile *>();
+			return tile ? QFileInfo(tile->state().source).fileName() : QString();
+		};
+		QTRY_COMPARE_WITH_TIMEOUT(on_deck(), QStringLiteral("part 2.wav"), 10000);
+		QTRY_COMPARE_WITH_TIMEOUT(on_deck(), QStringLiteral("part 10.wav"), 10000);
+		QTRY_COMPARE_WITH_TIMEOUT(on_deck(), QStringLiteral("part 11.wav"), 10000);
+		/* The last: nothing after it, and the deck stops at its end. */
+		QTRY_VERIFY_WITH_TIMEOUT(!deck->findChild<snurra_tile *>()->playing(), 10000);
+		QCOMPARE(on_deck(), QStringLiteral("part 11.wav"));
+		QCOMPARE(double(deck->findChild<snurra_tile *>()->tempo()), double(float(tempo)));
+	}
+	const std::vector<float> heard = captured(captures.path());
+	if (tempo == 1.0) {
+		QCOMPARE(parts_at(heard, expected), int64_t(-1));
+		return;
+	}
+	int64_t from = 0, to = int64_t(heard.size() / 2), quiet = 0, most = 0;
+	while (from < to && heard[size_t(2 * from)] == 0) ++from;
+	while (to > from && heard[size_t(2 * to - 2)] == 0) --to;
+	/* Up to 15 ms less at the very end: key lock plays from that far on
+	 * in the track, and past the last one there is nothing (stretch.h). */
+	const double over = double(to - from) - double(expected.size()) / tempo;
+	QVERIFY2(over < 50 && over > -770,
+	         qPrintable(QStringLiteral("%1 frames heard of %2").arg(to - from).arg(double(expected.size()) / tempo)));
+	for (int64_t i = from; i < to; ++i) {
+		quiet = heard[size_t(2 * i)] == 0 ? quiet + 1 : 0;
+		most = std::max(most, quiet);
+	}
+	QVERIFY2(most < 3, qPrintable(QStringLiteral("%1 frames of silence between them").arg(most)));
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
+}
+
+/*
+ * A steady tone cut in two, its tempo 6 % up with the key locked: the
+ * stretch goes on across the cut, so no sample is further from the one
+ * before than the tone's own steepest, and no more or less of it is heard.
+ */
+void embed_test::a_recording_cut_in_two_is_whole_off_its_own_tempo() {
+#ifdef CONFIG_SNURRA_DJ
+	QTemporaryDir dir, captures;
+	const double turn = 2 * M_PI * 220 / 48000;
+	std::vector<int> whole;
+	for (int i = 0; i < 150000; ++i) whole.push_back(int(std::lround(9000 * std::sin(i * turn))));
+	const int cut = 80037;   /* not where the tone crosses zero */
+	write_wav(dir.filePath(QStringLiteral("1.wav")), std::vector<int>(whole.begin(), whole.begin() + cut));
+	write_wav(dir.filePath(QStringLiteral("2.wav")), std::vector<int>(whole.begin() + cut, whole.end()));
+	qputenv("SNURRA_OUTPUT", "capture:" + captures.path().toLocal8Bit());
+	auto after = qScopeGuard([] { qputenv("SNURRA_OUTPUT", "null"); });
+	{
+		snurra_dj dj;
+		dj.resize(1200, 800);
+		dj.show();
+		QVERIFY(QTest::qWaitForWindowExposed(&dj));
+		QWidget *deck = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"));
+		snurra_media media;
+		media.path = dir.filePath(QStringLiteral("1.wav"));
+		QVERIFY(dj.load(0, media));
+		dj.set_crossfader(-1);
+		deck->findChild<QToolButton *>(QStringLiteral("snurra-deck-continuous"))->click();
+		snurra_tile *first = deck->findChild<snurra_tile *>();
+		QVERIFY(first->key_lock());
+		first->set_tempo(1.06f);
+		first->set_playing(true);
+		auto tile = [deck] { return deck->findChild<snurra_tile *>(); };
+		QTRY_VERIFY_WITH_TIMEOUT(tile() && tile()->state().source.endsWith("2.wav"), 10000);
+		QTRY_VERIFY_WITH_TIMEOUT(!tile()->playing(), 10000);
+	}
+	const std::vector<float> heard = captured(captures.path());
+	int64_t from = 0, to = int64_t(heard.size() / 2);
+	while (from < to && std::abs(heard[size_t(2 * from)]) < 0.001f) ++from;
+	while (to > from && std::abs(heard[size_t(2 * to - 2)]) < 0.001f) --to;
+	QVERIFY2(std::abs(double(to - from) - 150000 / 1.06) < 300, qPrintable(QStringLiteral("%1 frames heard of %2").arg(to - from).arg(150000 / 1.06)));
+	double steepest = 0;
+	int64_t where = 0;
+	for (int64_t i = from + 480; i + 480 < to; ++i) {
+		const double step = std::abs(double(heard[size_t(2 * i + 2)]) - double(heard[size_t(2 * i)]));
+		if (step > steepest) where = i - from;
+		steepest = std::max(steepest, step);
+	}
+	const double own = 9000.0 / 32768 * turn;
+	QVERIFY2(steepest < 1.1 * own, qPrintable(QStringLiteral("a step of %1 of the tone's own, %2 frames in").arg(steepest / own).arg(where)));
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
+}
+
+/* And a mix's track, loaded alone: on into the mix's next, the same tile
+ * and reader, then past the mix's end into the tune after it as the browser
+ * lists them. Turned off, it ends where it did. */
+void embed_test::a_mixs_track_plays_on_into_the_next_of_the_mix() {
+#ifdef CONFIG_SNURRA_DJ
+	QTemporaryDir dir, captures;
+	std::vector<int> mix, other;
+	for (int i = 0; i < 48000 * 5; ++i) mix.push_back(noise_at(i) | 64);
+	for (int i = 0; i < 48000; ++i) other.push_back(noise_at(700000 + i) | 64);
+	write_wav(dir.filePath(QStringLiteral("a set.wav")), mix);
+	write_wav(dir.filePath(QStringLiteral("b tune.wav")), other);
+	{
+		QFile cue(dir.filePath(QStringLiteral("a set.cue")));
+		QVERIFY(cue.open(QIODevice::WriteOnly));
+		cue.write("FILE \"a set.wav\" WAVE\n  TRACK 01 AUDIO\n    TITLE \"First\"\n    INDEX 01 00:00:00\n  TRACK 02 AUDIO\n    TITLE \"Second\"\n    INDEX 01 00:02:00\n"
+		          "  TRACK 03 AUDIO\n    TITLE \"Third\"\n    INDEX 01 00:03:00\n");
+	}
+	QSettings settings(QStringLiteral("snurra"), QStringLiteral("snurra"));
+	settings.setValue(QStringLiteral("loudness/match"), false);
+	qputenv("SNURRA_OUTPUT", "capture:" + captures.path().toLocal8Bit());
+	auto after = qScopeGuard([] {
+		qputenv("SNURRA_OUTPUT", "null");
+		QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("loudness/match"));
+	});
+	{
+		snurra_dj dj;
+		dj.resize(1200, 800);
+		dj.show();
+		QVERIFY(QTest::qWaitForWindowExposed(&dj));
+		snurra_library *browser = dj.findChild<snurra_library *>();
+		browser->set_folder(dir.path());
+		QTRY_COMPARE(browser->shown().size(), 2);
+		QWidget *deck = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"));
+		QToolButton *onward = deck->findChild<QToolButton *>(QStringLiteral("snurra-deck-continuous"));
+		snurra_media media;
+		media.path = dir.filePath(QStringLiteral("a set.wav"));
+		media.from_us = 2000000;
+		media.to_us = 3000000;
+		QVERIFY(dj.load(0, media));
+		dj.set_crossfader(-1);   /* full on its side: in the middle it is 3 dB down */
+		onward->click();
+		snurra_tile *tile = deck->findChild<snurra_tile *>();
+		tile->set_playing(true);
+		QTRY_COMPARE_WITH_TIMEOUT(tile->state().end_us, qint64(-1), 10000);
+		QCOMPARE(deck->findChild<snurra_tile *>(), tile);
+		QTRY_VERIFY_WITH_TIMEOUT(deck->findChild<snurra_tile *>() && deck->findChild<snurra_tile *>()->state().source.endsWith("b tune.wav"), 10000);
+		QTRY_VERIFY_WITH_TIMEOUT(!deck->findChild<snurra_tile *>()->playing(), 10000);
+		/* Off, the same track stops at its own end. */
+		onward->click();
+		QVERIFY(dj.load(0, media));
+		QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);   /* the tile it took the place of */
+		tile = deck->findChild<snurra_tile *>();
+		tile->set_playing(true);
+		QTRY_VERIFY_WITH_TIMEOUT(tile->deck()->ended(), 10000);
+		QCOMPARE(tile->state().end_us, qint64(3000000));
+	}
+	std::vector<int> expected(mix.begin() + 2 * 48000, mix.end());
+	expected.insert(expected.end(), other.begin(), other.end());
+	QCOMPARE(parts_at(captured(captures.path()), expected), int64_t(-1));
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
+}
+
 void embed_test::a_mix_opens_into_its_tracks_in_the_browser() {
 #ifdef CONFIG_SNURRA_DJ
 	QTemporaryDir dir;

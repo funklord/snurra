@@ -38,6 +38,7 @@
 #include <memory>
 #include <vector>
 
+#include "snurra/sound_ends.h"
 #include "snurra/source.h"
 
 namespace {
@@ -169,6 +170,8 @@ private slots:
 	void initTestCase();
 	void every_codec_keeps_time_data();
 	void every_codec_keeps_time();
+	void what_an_encoder_adds_is_left_out_data();
+	void what_an_encoder_adds_is_left_out();
 
 private:
 	QString m_ffmpeg;
@@ -286,6 +289,55 @@ void codec_test::every_codec_keeps_time() {
 	if (timed)
 		QVERIFY2(qAbs(int64_t(through.size()) - int64_t(expected_length)) <= 1,
 		         qPrintable(QStringLiteral("%1 frames play of %2 written").arg(through.size()).arg(expected_length)));
+}
+
+/*
+ * Continuous play over encoded files (project.md, #continuous-play): three
+ * seconds of sound up to both its ends, encoded; where snurra finds the
+ * sound to begin and end is as long as what was encoded, whatever the
+ * format put round it and whether or not it says so.
+ */
+void codec_test::what_an_encoder_adds_is_left_out_data() {
+	QTest::addColumn<QStringList>("as");
+	QTest::addColumn<QString>("suffix");
+	QTest::addColumn<int>("apart");
+	QTest::newRow("flac") << QStringList{ "-c:a", "flac" } << "flac" << 480;
+	QTest::newRow("mp3") << QStringList{ "-c:a", "libmp3lame", "-b:a", "192k" } << "mp3" << 480;
+	QTest::newRow("mp3, its padding not said") << QStringList{ "-c:a", "libmp3lame", "-b:a", "192k", "-write_xing", "0" } << "mp3" << 480;
+	QTest::newRow("aac") << QStringList{ "-c:a", "aac", "-b:a", "192k" } << "m4a" << 480;
+	/* No word of its priming, which rings above the line rather than being
+	 * silent: some 26 ms of it stay (measured 2026-12-17). */
+	QTest::newRow("raw aac") << QStringList{ "-c:a", "aac", "-b:a", "192k" } << "aac" << 2112;
+	QTest::newRow("opus") << QStringList{ "-c:a", "libopus", "-b:a", "160k" } << "opus" << 480;
+	QTest::newRow("vorbis") << QStringList{ "-c:a", "libvorbis", "-q:a", "6" } << "ogg" << 480;
+}
+
+void codec_test::what_an_encoder_adds_is_left_out() {
+#ifdef CONFIG_SNURRA_DJ
+	QFETCH(QStringList, as);
+	QFETCH(QString, suffix);
+	QFETCH(int, apart);
+	const int frames = 3 * RATE;
+	const QString path = m_dir.filePath(QStringLiteral("full.") + suffix);
+	QProcess ffmpeg;
+	ffmpeg.setProcessChannelMode(QProcess::ForwardedErrorChannel);
+	ffmpeg.start(m_ffmpeg, QStringList{ "-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i",
+	                                    QStringLiteral("sine=frequency=330:sample_rate=48000:duration=3,volume=3") }
+	                               + as + QStringList{ path });
+	QVERIFY(ffmpeg.waitForFinished(30000));
+	QCOMPARE(ffmpeg.exitCode(), 0);
+	std::unique_ptr<snurra_source> source = snurra_open_source(path, RATE, 0);
+	QVERIFY(source && !source->stand_in());
+	const int64_t first = snurra_sound_ends::first(*source, nullptr);
+	int64_t length = 0;
+	const int64_t last = snurra_sound_ends::last(*source, RATE, length, nullptr);
+	qInfo("%s: %lld frames, sounding from %lld to %lld: %lld more than was encoded", qPrintable(suffix), (long long)length, (long long)first, (long long)last,
+	      (long long)(last - first - frames));
+	QVERIFY(first >= 0 && last > first);
+	QVERIFY(std::abs(last - first - frames) < apart);
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
 }
 
 int run_codec_tests(int argc, char **argv) {

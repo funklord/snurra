@@ -1857,6 +1857,12 @@ void snurra_tile::set_gain_db(float db) {
 	m_deck->set_trim(m_match_trim * std::pow(10.0f, m_gain_db / 20));
 }
 
+void snurra_tile::keep_match_trim(float trim) {
+	m_match_kept = true;
+	m_match_trim = trim;
+	m_deck->set_trim(m_match_trim * std::pow(10.0f, m_gain_db / 20));
+}
+
 void snurra_tile::set_beats(const snurra_beat_grid &grid) {
 	m_grid = grid;
 	/* The deck's effects keep to it, in the deck's own frames. */
@@ -1866,7 +1872,7 @@ void snurra_tile::set_beats(const snurra_beat_grid &grid) {
 	} else {
 		m_deck->set_beat_grid(0, 0);
 	}
-	m_match_trim = loudness_matched() ? snurra_loudness_gain(grid, SNURRA_LOUDNESS_REFERENCE) : 1.0f;
+	if (!m_match_kept) m_match_trim = loudness_matched() ? snurra_loudness_gain(grid, SNURRA_LOUDNESS_REFERENCE) : 1.0f;
 	m_deck->set_trim(m_match_trim * std::pow(10.0f, m_gain_db / 20));
 	show_beat();
 	show_loop();
@@ -2537,11 +2543,12 @@ void snurra_tile::retire_deck_at(int64_t at_us) {
 
 snurra_tile *snurra_tile::embedded(snurra_engine &engine, const snurra_tile_state &state,
                                    std::shared_ptr<snurra_bytes> bytes, QWidget *parent,
-                                   std::shared_ptr<snurra_bytes> peak_bytes, bool taking) {
+                                   std::shared_ptr<snurra_bytes> peak_bytes, bool taking, const snurra_deck *after) {
 	snurra_deck::start_t start = start_for(state, engine.rate());
 	if (bytes) start.source = state.source;   /* a hint at the bytes' kind */
 	start.bytes = std::move(bytes);
 	start.held = start.anchored = taking && state.playing;
+	start.after = after;
 	snurra_tile *tile = new snurra_tile(state, engine.add(start), parent);
 	tile->m_owner = &engine;
 	/* A second read the host allows: the waveform's, the picture's and

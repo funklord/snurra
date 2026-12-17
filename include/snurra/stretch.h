@@ -41,6 +41,14 @@ public:
 
 	/* From track frame `frame`, nothing held. */
 	void reset(int64_t frame);
+	/*
+	 * From track frame `frame` as another track's sound goes on where
+	 * `before` is now, at its tempo and key (continuous play, deck.h): the
+	 * next frame out `over` of a frame further, and with key lock the first
+	 * segment placed where it best meets what `before` was about to play,
+	 * and crossed into from it, as `before`'s own next would have been.
+	 */
+	void go_on(int64_t frame, const snurra_stretch &before, double over);
 
 	/* The next frame out; false when the track has not enough in yet. */
 	bool next(float *frame, double tempo, bool key_lock, double pitch = 1);

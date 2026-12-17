@@ -74,7 +74,10 @@ public:
 	 * giver's position until fade() brings it in (snurra_dj). */
 	static snurra_tile *embedded(snurra_engine &engine, const snurra_tile_state &state,
 	                             std::shared_ptr<snurra_bytes> bytes, QWidget *parent = nullptr,
-	                             std::shared_ptr<snurra_bytes> peak_bytes = nullptr, bool taking = false);
+	                             std::shared_ptr<snurra_bytes> peak_bytes = nullptr, bool taking = false,
+	                             const snurra_deck *after = nullptr);
+	/* `after`: silent until that deck of the engine's has played out, then
+	 * on from its very last frame (snurra_deck::waits_for). */
 	/* What a deck for `state` starts with, at `rate`: its sound, where it
 	 * stands, its level, its track -- and a player in it, opened as its
 	 * source (project.md sec 3f). */
@@ -169,6 +172,11 @@ public:
 	 * by hand, on top of the level match's trim, before the fader. */
 	void set_gain_db(float db);
 	float gain_db() const { return m_gain_db; }
+	/* The level match's part of its trim; and kept at another's, for one
+	 * recording cut into files, which matched a file at a time would step
+	 * at every cut. */
+	float match_trim() const { return m_match_trim; }
+	void keep_match_trim(float trim);
 	/* A DJ mixer's filter, -1 low pass to 1 high pass, 0 none
 	 * (snurra_deck::set_filter): the channel's, live, not kept in the
 	 * tile's state -- a performance's sweep, as the crossfader's. Or,
@@ -757,6 +765,7 @@ private:
 	bool m_sync_available = false;   /* offered outside a group */
 	float m_gain_db = 0;
 	float m_match_trim = 1;   /* the level match's part of the deck's trim */
+	bool m_match_kept = false;   /* another's (keep_match_trim), whatever its own loudness */
 	bool m_picture_closed_at_first = false;
 	bool m_failed_said = false;
 	bool m_settled = false;   /* constructed, readers started: a failure can be judged */

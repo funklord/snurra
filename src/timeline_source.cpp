@@ -447,8 +447,7 @@ private:
 		if (!heard.source || heard.next_time != from) start(i, from);
 		if (!heard.stretch) return;
 		/* As a deck: straight from the track at tempo 1 with no key lock
-		 * or shift, through the stretch only otherwise -- whose cubic
-		 * wants frames past a track's last, and so would drop them. */
+		 * or shift, through the stretch only otherwise. */
 		/* Key lock at the track's own tempo is the track as it is. */
 		const bool straight = track.tempo == 1 && one.pitch == 1;
 		const double fade_in = double(m_in[i]), fade_out = double(m_out[i]);
@@ -520,7 +519,13 @@ private:
 				++self->chunk_at;
 				return true;
 			};
-			heard.stretch = std::make_unique<snurra_stretch>(m_rate, [self](float *frame) { return self->pull(frame[0], frame[1]); });
+			heard.stretch = std::make_unique<snurra_stretch>(m_rate, [self](float *frame) {
+				/* Past the track's last frame, silence: the stretch reads
+				 * some 55 ms ahead, and a track's last 55 ms were never
+				 * heard off its own tempo. Its end is the timeline's. */
+				if (!self->pull(frame[0], frame[1])) frame[0] = frame[1] = 0;
+				return true;
+			});
 		}
 		const int64_t frame = std::max<int64_t>(0, std::llround(double(time - m_starts[i]) * track.tempo) + track.offset);
 		heard.source->seek(frame);

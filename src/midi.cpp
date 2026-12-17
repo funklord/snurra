@@ -377,7 +377,7 @@ static QString mixxx_control(const QString &group, const QString &key) {
 /* A control pressed rather than moved. */
 static bool pressed_control(const QString &control) {
 	for (const char *end : { "_play", "_cue", "_listen", "_sync", "_load", "_key_lock", "_loop", "_kill", "_bend_up", "_bend_down", "_jump_back", "_jump_forward", "_slip", "_beat_here", "_grid_earlier", "_grid_later", "_bpm_double", "_bpm_halve",
-	                         "_loop_halve", "_loop_double", "_loop_in", "_loop_out" })
+	                         "_loop_halve", "_loop_double", "_loop_in", "_loop_out", "_continuous" })
 		if (control.endsWith(QLatin1String(end))) return true;
 	if (control.contains(QLatin1String("_loop_size_")) || control.contains(QLatin1String("_jump_"))) return true;
 	return control == QLatin1String("record") || control == QLatin1String("bass_on") || control == QLatin1String("bass_one") || control == QLatin1String("drum_on") || control == QLatin1String("drum_one") || control == QLatin1String("preview") || control == QLatin1String("browse_next") || control == QLatin1String("browse_prev") || control.contains(QLatin1String("_hotcue_"));

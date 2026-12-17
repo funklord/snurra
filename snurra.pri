@@ -118,11 +118,13 @@ contains(SNURRA_IN, DJ) {
         $$SNURRA_ROOT/src/deck_head.cpp \
         $$SNURRA_ROOT/src/layout.cpp \
         $$SNURRA_ROOT/src/rating.cpp \
+        $$SNURRA_ROOT/src/sound_ends.cpp \
         $$SNURRA_ROOT/src/touch_pad.cpp
     HEADERS += \
         $$SNURRA_ROOT/include/snurra/deck_head.h \
         $$SNURRA_ROOT/include/snurra/layout.h \
         $$SNURRA_ROOT/include/snurra/rating.h \
+        $$SNURRA_ROOT/include/snurra/sound_ends.h \
         $$SNURRA_ROOT/include/snurra/touch_pad.h
     RESOURCES += $$SNURRA_ROOT/layout/layout.qrc
 }

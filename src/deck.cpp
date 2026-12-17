@@ -11,11 +11,7 @@
 
 snurra_deck::snurra_deck(const start_t &start)
     : m_rate(start.rate), m_blocks(new block[BLOCKS]), m_playing(start.playing), m_level(start.level),
-      m_stretch(start.rate, [this](float *frame) {
-	      if (!next_frame(frame[0], frame[1], frame + 2)) return false;
-	      ++m_position;
-	      return true;
-      }) {
+      m_stretch(start.rate, [this](float *frame) { return pull_ahead(frame); }) {
 	/* Room for stems only where there may be some: 786 KB a deck. */
 	if (!start.stems.isEmpty() || start.stems_room) {
 		m_stem_frames.reset(new float[size_t(BLOCKS) * STEMS * 2 * BLOCK_FRAMES]());
@@ -24,6 +20,7 @@ snurra_deck::snurra_deck(const start_t &start)
 	for (int i = 0; i < BLOCKS; ++i) m_free.push(&m_blocks[i]);
 	m_eq.make(m_rate, snurra_eq::THREE);
 	set_end(start.end_frame);
+	m_after.store(start.after, std::memory_order_relaxed);
 	if (start.history_seconds > 0) m_history.assign(size_t(2 * std::max(1.0, start.history_seconds * m_rate)), 0.0f);
 
 	/*
@@ -117,6 +114,55 @@ bool snurra_deck::attach_stems(const QString &stems) {
 QStringList snurra_deck::audio_tracks() const {
 	std::lock_guard<std::mutex> lock(m_audio_mutex);
 	return m_audio_tracks;
+}
+
+/*
+ * The stretch's next frame. It reads ahead of what it plays -- key lock a
+ * segment and its search, 55 ms -- and the source's end ended the deck when
+ * it was read, not when it was heard: the last of every track off its own
+ * tempo was never played (found 2026-12-17, when tunes were to follow on
+ * with no gap). Read past its end it is given what follows (set_beyond),
+ * else silence, and the deck ends where the end is heard (render_dry).
+ */
+bool snurra_deck::pull_ahead(float *frame) {
+	if (next_frame(frame[0], frame[1], frame + 2)) {
+		++m_position;
+		m_padded = 0;
+		if (m_ends_at <= 0 || m_position - 1 < m_ends_at) return true;
+	} else {
+		if (!m_source_over) return false;
+		if (m_over_at < 0 || m_position < m_over_at) m_over_at = m_position;
+		++m_padded;
+	}
+	/* The frame just given, counted from the end. */
+	const int64_t end = m_ends_at > 0 && (m_over_at < 0 || m_ends_at < m_over_at) ? m_ends_at : m_over_at;
+	const int64_t past = m_position + m_padded - 1 - end;
+	const std::vector<float> *beyond = m_beyond.load(std::memory_order_acquire);
+	const bool there = beyond && past >= 0 && size_t(2 * past + 1) < beyond->size();
+	if (m_padded == 0 && !beyond) return true;   /* ended early, its own frames going on */
+	frame[0] = there ? (*beyond)[size_t(2 * past)] : 0;
+	frame[1] = there ? (*beyond)[size_t(2 * past + 1)] : 0;
+	frame[2] = frame[3] = 0;
+	return true;
+}
+
+void snurra_deck::set_beyond(std::vector<float> frames) {
+	if (frames.empty()) {
+		m_beyond.store(nullptr, std::memory_order_release);
+		return;
+	}
+	m_beyonds.push_back(std::make_unique<const std::vector<float>>(std::move(frames)));
+	m_beyond.store(m_beyonds.back().get(), std::memory_order_release);
+}
+
+void snurra_deck::stop_waiting(const snurra_deck &before) {
+	m_at_once = true;
+	if (before.m_speed) {
+		const double over = before.m_stretch.position() - std::floor(before.m_stretch.position());
+		m_stretch.go_on(m_position, before.m_stretch, over);
+		m_speed = true;
+	}
+	m_after.store(nullptr, std::memory_order_release);
 }
 
 snurra_deck::~snurra_deck() {
@@ -912,6 +958,7 @@ void snurra_deck::render_add(float *out, int frames, int64_t present_us) {
 
 void snurra_deck::render_dry(float *out, int frames, int64_t present_us, float *sent) {
 	m_sending = sent != nullptr;   /* next_frame splits the sent part off */
+	m_finished_at = -1;
 	/* A hand on the platter: the scratch, and nothing of the rest. */
 	if (m_hand_on.load(std::memory_order_acquire) && !m_history.empty()) {
 		render_held(out, frames, present_us);
@@ -1060,8 +1107,16 @@ void snurra_deck::render_dry(float *out, int frames, int64_t present_us, float *
 	}
 	const float level = m_level.load(std::memory_order_relaxed) * m_trim_now * m_mix.load(std::memory_order_relaxed);
 	const float target = playing ? level : 0.0f;
+	if (m_at_once) {
+		m_slew = target;   /* the one before it stopped at full: so it begins */
+		m_at_once = false;
+	}
 	const float step = 1.0f / (0.005f * float(m_rate));   /* 5 ms from silence to full */
 	const bool ended = m_ended_generation.load(std::memory_order_acquire) == int64_t(m_seen_generation);
+	int64_t end = m_end.load(std::memory_order_relaxed);
+	if (const int64_t quiet = m_sound_end.load(std::memory_order_relaxed); quiet > 0 && (end <= 0 || quiet < end)) end = quiet;
+	m_ends_at = end;
+	m_source_over = ended;
 
 	const float tempo = m_tempo.load(std::memory_order_relaxed);
 	const bool key_lock = m_key_lock.load(std::memory_order_relaxed);
@@ -1104,7 +1159,6 @@ void snurra_deck::render_dry(float *out, int frames, int64_t present_us, float *
 	const bool metered = m_metered.load(std::memory_order_relaxed) || m_watched.load(std::memory_order_relaxed);
 	uint32_t scope_at = m_scope_at.load(std::memory_order_relaxed);
 	float last_gain = 0;
-	const int64_t end = m_end.load(std::memory_order_relaxed);
 	for (int i = 0; i < frames; ++i) {
 		if (m_slew < target) m_slew = std::min(target, m_slew + step);
 		else if (m_slew > target) m_slew = std::max(target, m_slew - step);
@@ -1123,8 +1177,9 @@ void snurra_deck::render_dry(float *out, int frames, int64_t present_us, float *
 		 * the frames from the history (set_loop). */
 		const bool loop_kept = loop_to > loop_from && !m_anchored && m_history_first <= loop_from && m_history_end >= loop_to;
 		turn(heard);
-		if (end > 0 && heard >= end) {
+		if ((end > 0 && heard >= end) || (m_speed && m_over_at >= 0 && heard >= m_over_at)) {
 			m_finished.store(true, std::memory_order_relaxed);
+			m_finished_at = i;
 			if (!playing) m_slew = 0;
 			break;
 		}
@@ -1144,7 +1199,10 @@ void snurra_deck::render_dry(float *out, int frames, int64_t present_us, float *
 				++advanced;
 				continue;
 			}
-			if (ended) m_finished.store(true, std::memory_order_relaxed);
+			if (ended) {
+				m_finished.store(true, std::memory_order_relaxed);
+				m_finished_at = i;
+			}
 			/* Nothing sounding to slew down from: paused while starved,
 			 * the data that comes later must not play its first 5 ms. */
 			if (!playing) m_slew = 0;

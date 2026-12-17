@@ -28,6 +28,21 @@ void snurra_stretch::reset(int64_t frame) {
 	m_shift_primed = false;
 }
 
+void snurra_stretch::go_on(int64_t frame, const snurra_stretch &before, double over) {
+	reset(frame);
+	m_place = m_nominal = m_nominal_out = double(frame) + over;
+	m_mode = before.m_mode;
+	if (m_mode == VARISPEED || !before.m_have_middle) return;
+	/* What it has made and not given out, then the end it kept for its next
+	 * segment: these follow one another in the track. */
+	for (int j = 0; j < m_overlap; ++j) {
+		const int made = before.m_out_len - before.m_out_at;
+		const float *from = j < made ? before.m_out.data() + size_t(C * (before.m_out_at + j)) : before.m_middle.data() + size_t(C * std::min(j - made, m_overlap - 1));
+		std::copy_n(from, C, m_middle.data() + size_t(C * j));
+	}
+	m_have_middle = true;
+}
+
 bool snurra_stretch::have(int64_t until) {
 	while (m_in_start + m_in_len < until) {
 		if (m_in_len >= CAPACITY) drop_before(m_in_start + m_in_len - CAPACITY / 2);

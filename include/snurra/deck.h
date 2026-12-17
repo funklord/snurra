@@ -117,6 +117,9 @@ public:
 		 * never scratched pays nothing. Fixed when the deck is made, so
 		 * the callback never allocates. */
 		double history_seconds = 0;
+		/* Silent, and rendered not at all, until this deck of the same
+		 * engine has played its last frame; then from the next (follow). */
+		const snurra_deck *after = nullptr;
 		/* Opens the source in place of `source` and `bytes` where set: a
 		 * player's output (timeline.h), which the deck need not know. */
 		std::function<std::unique_ptr<snurra_source>(int rate, std::function<bool()> interrupted)> open;
@@ -367,6 +370,31 @@ public:
 	/* To end at `frame`, as its source's end would; 0, with the source. */
 	void set_end(int64_t frame) { m_end.store(std::max<int64_t>(0, frame), std::memory_order_relaxed); }
 	int rate() const { return m_rate; }
+	/* Where its sound ends, what is left being silence: played no further,
+	 * though its length -- what is drawn and sought in -- stays. 0: none. */
+	void set_sound_end(int64_t frame) { m_sound_end.store(std::max<int64_t>(0, frame), std::memory_order_relaxed); }
+
+	/*
+	 * Continuous play (project.md sec 3f): a deck made with start_t::after
+	 * waits for that one to finish -- its source, its end, or its sound's
+	 * -- and the engine's callback starts it on the very next frame out.
+	 * Told by the frames and not by the clock, so neither a tempo moved, a
+	 * pause or a seek meanwhile, nor the output's clock being filtered, nor
+	 * a busy UI thread, opens a gap or an overlap. Null once it has begun;
+	 * the one waited for is compared, never looked into.
+	 */
+	const snurra_deck *waits_for() const { return m_after.load(std::memory_order_acquire); }
+	/* The callback's: waits no more, at its level from its first frame;
+	 * off the track's own tempo, its stretch going on from `before`'s. */
+	void stop_waiting(const snurra_deck &before);
+	/* What will be heard after its end (stereo): read by its stretch, which
+	 * looks some 55 ms ahead of what it plays, in place of silence -- so
+	 * that the end is crossed into what follows as any place in a track is.
+	 * Empty: silence. Any thread but the callback. */
+	void set_beyond(std::vector<float> frames);
+	/* The callback's: the frame of the period last rendered at which it
+	 * had finished, -1 where it had not. */
+	int finished_at() const { return m_finished_at; }
 
 	/* Playing in step with its anchor (or never anchored). */
 	bool locked() const { return m_locked.load(std::memory_order_acquire); }
@@ -601,6 +629,19 @@ private:
 	/* From the reader. */
 	std::atomic<int64_t> m_length{ 0 };
 	std::atomic<int64_t> m_end{ 0 };   /* asked: where it ends; 0 with its source */
+	std::atomic<int64_t> m_sound_end{ 0 };   /* asked: where only silence is left; 0 none */
+	std::atomic<const snurra_deck *> m_after{ nullptr };   /* waited for; the callback clears it */
+	bool m_at_once = false;    /* the callback's: no rise from silence, nor to the mixer's side */
+	int m_finished_at = -1;    /* the callback's */
+	/* The stretch read past the end: from frame m_over_at, -1 not yet,
+	 * with m_padded frames not the source's so far; the callback's. */
+	bool m_source_over = false;
+	int64_t m_ends_at = 0;
+	int64_t m_over_at = -1;
+	int64_t m_padded = 0;
+	std::vector<std::unique_ptr<const std::vector<float>>> m_beyonds;   /* every one set, for as long as the deck is */
+	std::atomic<const std::vector<float> *> m_beyond{ nullptr };
+	bool pull_ahead(float *frame);
 	std::atomic<int64_t> m_ended_generation{ -1 };
 	uint64_t m_reader_generation = 0;   /* the reader's own */
 

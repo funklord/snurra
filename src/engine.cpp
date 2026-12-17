@@ -185,17 +185,37 @@ float snurra_power(const float *stereo, int frames) {
 }
 
 void snurra_engine::render(float *out, int frames, int64_t present_us) {
+	const int made_at = m_output ? m_output->rate() : 48000;
+	auto add = [this, made_at](snurra_deck *deck, float *to, int count, int64_t at_us) {
+		/* What this deck adds, told from what was there before. */
+		const bool hear = deck->hits_heard() && size_t(2 * count) <= m_before.size();
+		if (hear) std::copy(to, to + 2 * count, m_before.begin());
+		deck->render_add(to, count, at_us);
+		if (!hear) return;
+		for (int i = 0; i < 2 * count; ++i) m_before[size_t(i)] = to[i] - m_before[size_t(i)];
+		deck->hits().hear(m_before.data(), count, made_at, at_us);
+	};
+	/* Those waiting for another to finish, after all the others: begun in
+	 * the period it finished in, on the frame after its last. */
+	snurra_deck *waiting[SLOTS];
+	int waits = 0;
 	for (std::atomic<snurra_deck *> &slot : m_slots)
 		if (snurra_deck *deck = slot.load(std::memory_order_acquire)) {
-			/* What this deck adds, told from what was there before. */
-			const bool hear = deck->hits_heard() && size_t(2 * frames) <= m_before.size();
-			if (hear) std::copy(out, out + 2 * frames, m_before.begin());
-			deck->render_add(out, frames, present_us);
-			if (!hear) continue;
-			for (int i = 0; i < 2 * frames; ++i) m_before[size_t(i)] = out[i] - m_before[size_t(i)];
-			deck->hits().hear(m_before.data(), frames, m_output ? m_output->rate() : 48000, present_us);
+			if (deck->waits_for()) waiting[waits++] = deck;
+			else add(deck, out, frames, present_us);
 		}
-	const int made_at = m_output ? m_output->rate() : 48000;
+	for (int w = 0; w < waits; ++w)
+		for (std::atomic<snurra_deck *> &slot : m_slots) {
+			const snurra_deck *before = slot.load(std::memory_order_acquire);
+			if (!before || before != waiting[w]->waits_for() || before->waits_for()) continue;
+			/* Finished in an earlier period -- this one's file was slow to
+			 * open -- and perhaps paused since: at once. */
+			const int from = before->finished_at() >= 0 || !before->ended() ? before->finished_at() : 0;
+			if (from < 0) break;
+			waiting[w]->stop_waiting(*before);
+			if (from < frames) add(waiting[w], out + 2 * from, frames - from, present_us + int64_t(from) * 1000000 / made_at);
+			break;
+		}
 	/* Of the decks alone: measured before the first has added itself. */
 	float power = -1;
 	for (std::atomic<snurra_generator *> &slot : m_generators)

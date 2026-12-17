@@ -4741,6 +4741,65 @@ the library says what it plays itself.
   cannot be read is passed over; an Auto DJ ended or begun again while
   their lengths are read takes none of them. Tested in
   `tunes_are_added_to_auto_djs_list_as_it_plays`.
+- **Continuous play on a deck** {#continuous-play} (2026-12-17; the
+  holder, 2026-12-16: "if we have continuous play mode set on a deck it
+  picks up the next tune after it, if it is a mix like this, or if it's cut
+  up into files (all files not just mixes) they play straight after each
+  other, try to ensure there is no pause from file format jitter or
+  complete silence"). "continuous" in a deck's tools row, a controller's
+  `ch_N_continuous`; off each time the decks open, as Auto DJ is, since a
+  deck that goes on by itself should be asked to. Auto DJ mixes over two
+  decks; this joins on one, crossing nothing.
+  - **What comes after**: the track after it in the mix, where a track of
+    one was loaded; else the tune after it in what the browser lists now;
+    else as the browser listed when it was loaded; else the next playable
+    file in its folder, counted as people count. One that cannot be played,
+    or is silence throughout, is passed over.
+  - **A mix's next track has no join**: the end is moved, and the same
+    reader goes on.
+  - **Another file is joined by the engine, to the frame**
+    (`snurra_deck::start_t::after`, `waits_for`): opened up to 30 s ahead
+    on a deck of its own, it is not rendered until the one it waits for
+    finishes, and then from the frame after, in the same period.
+    **Not by the clock, the way a train's next tile starts**
+    (`start_at`): the moment would be worked out some 300 ms before from a
+    filtered clock, a few frames off as often as not, and every pause, seek
+    and tempo move until then would have to be followed by a UI thread that
+    may be busy. Told by the frames, none of that can open a gap. The UI
+    puts the new tile in the deck's place within 50 ms, after the fact.
+  - **The silence left out** (`sound_ends.h`): a file begins at its first
+    frame over -72 dB and the one before ends after its last, so an
+    encoder's padding a file does not own up to (an MP3 with no gapless
+    tag; FFmpeg drops what is declared) and a track's empty end go alike.
+    A quiet passage, and a record's surface, is over that and is kept.
+    Measured over encodings of three seconds of tone
+    (`what_an_encoder_adds_is_left_out`): nothing left of an untagged MP3's
+    1103 frames in front but 5 in all, nothing added by FLAC, tagged MP3,
+    Opus or Vorbis; raw AAC keeps some 26 ms, its priming ringing above
+    the line and the stream saying nothing of it.
+  - **Off its own tempo too.** The stretch reads up to 55 ms ahead of what
+    it plays, and a deck ended when the source's end was read: with the
+    tempo moved and the key locked -- the default -- the last 40 to 55 ms
+    of every tune were never played, on a deck or in a render. It reads
+    past the end now: what follows, where something does (`set_beyond`),
+    else silence, and the deck ends where the end is heard. The next deck's
+    stretch goes on from this one's (`snurra_stretch::go_on`), its first
+    segment placed where it meets the last, so a tone cut in two at +6 % has
+    no step in it steeper than its own
+    (`a_recording_cut_in_two_is_whole_off_its_own_tempo`; without it, one
+    24 times as steep at the cut). At the very last track's end key lock
+    still lacks up to 15 ms, its search's reach.
+  - **The deck stays as it is set** -- fader, gain, filter, EQ, tempo, key
+    -- up to the join and past it. One recording cut into files, side by
+    side and sounding up to the cut on both sides, keeps the level match of
+    the one before, which a file at a time would step at every cut.
+  - A beat effect held over the join is the old deck's until then and the
+    new one's from the tile's swap, up to 50 ms later, its tail ringing on
+    under it: audible as a moment's dry on a gate, not on an echo.
+  Tested in `a_deck_plays_on_into_the_next_tune_with_no_gap` (four files of
+  noise and one broken, captured and compared to the sample; and at +6 %)
+  and `a_mixs_track_plays_on_into_the_next_of_the_mix`. Not yet: heard by
+  the holder; a window's train, whose tiles keep their silences.
 - **An icon**, the record as Android's shapes take it; it had shown
   Android's blank one.
 

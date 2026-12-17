@@ -32,6 +32,7 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QList>
+#include <QLoggingCategory>
 #include <QMenu>
 
 #include <map>
@@ -78,6 +79,7 @@
 #include "snurra/deck_head.h"
 #include "snurra/mixer.h"
 #include "snurra/rating.h"
+#include "snurra/sound_ends.h"
 #include "snurra/tap.h"
 #include "snurra/controls.h"
 #include "snurra/peaks.h"
@@ -88,6 +90,8 @@
 #include "snurra/lyrics_maker.h"
 #include "snurra/screen.h"
 #endif
+
+Q_LOGGING_CATEGORY(continuous_log, "snurra.decks.continuous", QtInfoMsg)
 
 namespace {
 
@@ -182,6 +186,13 @@ public:
 		listen->setToolTip(QObject::tr("Your headphones hear this deck, before its fader and the crossfader"));
 		listen->setCheckable(true);
 		listen->hide();
+		/* Continuous play (the holder, 2026-12-16): the tune after. */
+		onward = new QToolButton(this);
+		onward->setObjectName(QStringLiteral("snurra-deck-continuous"));
+		onward->setText(QObject::tr("continuous"));
+		onward->setAccessibleName(QObject::tr("Continuous play"));
+		onward->setToolTip(QObject::tr("When this tune ends the next one follows on the same deck with no pause: the next track of the mix, or the next tune in the music below; silence at either end is left out"));
+		onward->setCheckable(true);
 		/* A deck in a player unfolded: gather it back into one deck. */
 		fold = new QToolButton(this);
 		fold->setText(QObject::tr("Fold back into one deck"));
@@ -204,6 +215,7 @@ public:
 		tools->addWidget(fold);
 		tools->addWidget(unfold);
 		tools->addStretch(1);
+		tools->addWidget(onward);
 		tools->addWidget(listen);
 		tools->addWidget(side);
 		/* Where its tile goes, and what is said while it has none. */
@@ -254,6 +266,22 @@ public:
 		drums->setContentsMargins(0, 0, 0, 0);
 		parts.insert(QStringLiteral("drums"), drums_part);
 		parts.insert(QStringLiteral("tile"), tile_part);
+	}
+	~dj_deck() override { drop_next(); }
+	/* What was to follow on this deck, let go: nothing waits, and what is
+	 * still being looked for is not wanted. */
+	void drop_next() {
+		++next_asked;
+		next_looking = false;
+		if (next_stop) next_stop->store(true);
+		next_stop.reset();
+		if (tile) {
+			tile->deck()->set_sound_end(0);
+			tile->deck()->set_beyond({});
+		}
+		if (!next) return;
+		next->deck()->stop_reading();
+		delete next.data();
 	}
 	/*
 	 * The deck's parts as the layout file arranges one deck: the layout
@@ -313,6 +341,21 @@ public:
 	snurra_fader *tempo;
 	QToolButton *side;
 	QToolButton *listen;
+	QToolButton *onward;
+	/*
+	 * Continuous play (play_on): the tune to follow, a tile with no place
+	 * yet whose deck waits for this one's last frame; where this one's
+	 * sound ends, by a reader of its own, for the source in `ends_of`; and
+	 * what the browser listed as this tune was loaded, for when it lists
+	 * something else by the time it ends.
+	 */
+	QPointer<snurra_tile> next;
+	QStringList listed;
+	QString ends_of;
+	qint64 sound_end = 0, sound_length = 0;   /* frames; 0 not known */
+	bool ends_known = false, next_looking = false, next_none = false;
+	int next_asked = 0;
+	std::shared_ptr<std::atomic<bool>> next_stop;
 	QMenu *listen_menu = nullptr;   /* a player's tracks, while it holds one */
 	QToolButton *fold;
 	QToolButton *unfold;
@@ -707,6 +750,15 @@ public:
 	void abort_give(const QString &token);
 	/* The deck's tile gone from it, its deck left to the engine's retire. */
 	void detach(int deck);
+
+	/* ---- continuous play (sec 3f) ---- */
+	QTimer *onward = nullptr;   /* while any deck plays on */
+	void play_on(int deck);
+	void find_ends(int deck);
+	void look_next(int deck);
+	void set_next(int deck, const QString &path, int64_t first, int64_t length, const std::vector<float> &begins);
+	void take_next(int deck);
+	void loaded(const QString &path);   /* a file now on a deck: its stems, its words */
 
 	/* ---- a player unfolded across the decks (sec 3f, step 4) ---- */
 	struct score_t {
@@ -1124,6 +1176,13 @@ public:
 				if (one->text().isEmpty() && QByteArray(name) == "transport") one->setMinimumWidth(touch ? snurra_tile::TOUCH : 0);
 			}
 		}
+		/* Elsewhere it gives way as the buttons above do, not holding the
+		 * view wider than it was. */
+		deck->onward->setMinimumWidth(touch ? 0 : 1);
+		deck->onward->setSizePolicy(touch ? QSizePolicy::Fixed : QSizePolicy::Preferred, QSizePolicy::Fixed);
+		/* On a phone upright two decks share 317: the crossfader's side
+		 * and continuous play one over the other, each word whole. */
+		static_cast<QBoxLayout *>(deck->onward->parentWidget()->layout())->setDirection(touch && layout_now != QLatin1String("phone-wide") ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
 		const bool wide = layout_now == QLatin1String("phone-wide");
 		deck->effects->set_touch(touch, touch && wide);
 		if (!deck->tile) return;
@@ -1355,6 +1414,8 @@ public:
 		deck->unfold->hide();
 		deck->out->hide();
 		deck->listen->setMenu(nullptr);
+		deck->drop_next();
+		deck->next_none = false;
 		if (!deck->tile) return;
 		snurra_tile *tile = deck->tile;
 		deck->tile = nullptr;
@@ -3534,6 +3595,7 @@ snurra_dj::~snurra_dj() {
 		d->server = nullptr;
 	}
 	for (dj_deck *deck : d->decks) {
+		if (deck) deck->drop_next();   /* its deck the engine's, which `d` may be the last to hold */
 		if (!deck || !deck->tile) continue;
 		snurra_tile *tile = deck->tile;
 		tile->disconnect(this);
@@ -3603,16 +3665,216 @@ bool snurra_dj::load(int deck, const snurra_media &media) {
 			if (!subtitles.contains(beside)) subtitles << beside;
 	tile->set_subtitle_files(subtitles);
 	d->install(deck, tile, media.name.isEmpty() ? snurra_title_of(media.path) : media.name);
+	place->listed = d->browser->shown();
+	if (!media.bytes) d->loaded(media.path);
+	return true;
+}
+
+void snurra_dj_private::loaded(const QString &path) {
+	(void)path;
 	/* Separate on load: a file of this computer with no stems yet. */
 #ifdef CONFIG_SNURRA_STEMS
-	if (separate_on_load() && !media.bytes && QFileInfo(media.path).isFile() && snurra_stem_names(media.path).isEmpty()
-	    && snurra_separation::kept(media.path).isEmpty() && !snurra_separation::program().isEmpty())
-		d->separate({ media.path }, true);
+	if (q->separate_on_load() && QFileInfo(path).isFile() && snurra_stem_names(path).isEmpty()
+	    && snurra_separation::kept(path).isEmpty() && !snurra_separation::program().isEmpty())
+		separate({ path }, true);
 #endif
 #ifdef CONFIG_SNURRA_LYRICS
-	if (!media.bytes) d->dance_screen->track_loaded(media.path);
+	dance_screen->track_loaded(path);
 #endif
-	return true;
+}
+
+/*
+ * Continuous play on a deck (the holder, 2026-12-16: "it picks up the next
+ * tune after it, if it is a mix like this, or if it's cut up into files ...
+ * they play straight after each other, try to ensure there is no pause from
+ * file format jitter or complete silence"). A track of a mix: its end is
+ * moved to the next one's, the same reader going on, so there is no join at
+ * all. Another file: opened ahead on a deck of its own, at its first frame
+ * that sounds, waiting in the engine for this one's last (snurra_deck::
+ * waits_for); this, every 50 ms, only prepares it and afterwards puts it in
+ * the deck's place. A player on the deck, or the decks an unfolded one
+ * plays over, has its own order and is left alone.
+ */
+void snurra_dj_private::play_on(int i) {
+	dj_deck *place = decks[i];
+	snurra_tile *tile = place->tile;
+	if (place->next && !place->next->deck()->waits_for()) {
+		take_next(i);
+		return;
+	}
+	/* Waiting for a deck that has gone from here, it would wait for ever. */
+	if (place->next && (!tile || place->next->deck()->waits_for() != tile->deck())) place->drop_next();
+	if (!place->onward->isChecked() || !tile || score || !tile->state().player.empty() || tile->live()) {
+		if (place->next || place->next_looking) place->drop_next();
+		return;
+	}
+	const snurra_tile_state state = tile->state();
+	const int rate = engine->rate();
+	const int64_t length = tile->deck()->length();
+	if (length <= 0 || !tile->deck()->opened()) return;
+	if (place->ends_of != state.sound_source()) find_ends(i);
+	const int64_t end = place->sound_end > 0 ? std::min<int64_t>(length, place->sound_end) : length;
+	const double left = double(end - tile->frame_now()) / rate / std::max(0.25, double(state.tempo));
+	if (state.end_us > 0) {
+		const std::vector<snurra_chapter> &tracks = tile->chapters();
+		for (size_t track = 1; track < tracks.size(); ++track) {
+			if (std::abs(tracks[track].start_us - state.end_us) > 2000) continue;
+			if (left < 5 && tile->playing() && !tile->looping()) {
+				const qint64 to = track + 1 < tracks.size() ? tracks[track + 1].start_us : -1;
+				qCDebug(continuous_log, "deck %d plays on into track %d of %s, its end moved from %lld to %lld us (-1 the file's)", i + 1, int(track) + 1,
+				        qUtf8Printable(state.source), qlonglong(state.end_us), qlonglong(to));
+				tile->set_end_us(to);
+			}
+			return;
+		}
+	}
+	if (left > 60) {
+		/* Gone back in it, or not near its end: what follows is asked
+		 * then, as the list stands then. */
+		if (place->next || place->next_looking) place->drop_next();
+		place->next_none = false;
+		return;
+	}
+	if (place->next) {
+		/* As the deck is set until the very end: what comes after is this
+		 * deck's, at its fader, its tempo and its EQ. */
+		snurra_tile *next = place->next;
+		const snurra_tile_state then = next->state();
+		if (then.level != state.level) next->set_level(state.level);
+		if (next->gain_db() != tile->gain_db()) next->set_gain_db(tile->gain_db());
+		if (next->filter() != tile->filter()) next->set_filter(tile->filter());
+		if (!(then.eq == state.eq)) next->set_eq(state.eq);
+		if (then.tempo != state.tempo) next->set_tempo(state.tempo);
+		if (then.key_lock != state.key_lock) next->set_key_lock(state.key_lock);
+		if (then.key_shift != state.key_shift) next->set_key_shift(state.key_shift);
+		next->deck()->set_mix(tile->deck()->mix());
+		tile->deck()->set_sound_end(place->sound_end);
+		return;
+	}
+	if (left < 30 && place->ends_known && tile->playing() && !tile->looping() && !place->next_looking && !place->next_none) look_next(i);
+}
+
+/* Where the sound of what is on the deck ends, read by a reader of its own
+ * as soon as it is there: a track may end in minutes of nothing. */
+void snurra_dj_private::find_ends(int i) {
+	dj_deck *place = decks[i];
+	const snurra_tile_state state = place->tile->state();
+	const QString source = state.sound_source();
+	place->ends_of = source;
+	place->sound_end = place->sound_length = 0;
+	place->ends_known = false;
+	const int rate = engine->rate(), track = state.audio_track;
+	QPointer<dj_deck> held = place;
+	QThreadPool::globalInstance()->start([held, source, rate, track] {
+		const std::unique_ptr<snurra_source> file = snurra_open_source(source, rate, 0);
+		int64_t length = 0, last = 0;
+		if (file && !file->stand_in() && file->length() > 0) {
+			if (track >= 0) file->choose_audio_track(track);
+			last = std::max<int64_t>(0, snurra_sound_ends::last(*file, rate, length, nullptr));
+		}
+		qCDebug(continuous_log, "%s sounds to frame %lld of %lld", qUtf8Printable(source), qlonglong(last), qlonglong(length));
+		QMetaObject::invokeMethod(QCoreApplication::instance(), [held, source, last, length] {
+			if (!held || held->ends_of != source) return;
+			held->sound_end = last;
+			held->sound_length = length;
+			held->ends_known = true;
+		}, Qt::QueuedConnection);
+	});
+}
+
+/* The tune after the deck's: in what the browser lists now; else as it
+ * listed when this one was loaded; else in its folder. One that cannot be
+ * played, or is silence all through, is passed over. */
+void snurra_dj_private::look_next(int i) {
+	dj_deck *place = decks[i];
+	const QString now = place->tile->state().source;
+	QStringList list = browser->shown();
+	if (!list.contains(now)) list = place->listed;
+	const bool in_list = list.contains(now);
+	const QStringList after = in_list ? list.mid(list.indexOf(now) + 1) : QStringList();
+	const int rate = engine->rate(), asked = ++place->next_asked;
+	place->next_looking = true;
+	const auto stop = place->next_stop = std::make_shared<std::atomic<bool>>(false);
+	QPointer<snurra_dj> self = q;
+	QPointer<dj_deck> held = place;
+	QThreadPool::globalInstance()->start([this, self, held, stop, asked, rate, now, after, in_list, i] {
+		const auto stopped = [stop] { return stop->load(); };
+		QString found;
+		int64_t first = -1, length = 0;
+		std::vector<float> begins;   /* its first tenth of a second, for the end before it (set_beyond) */
+		for (const QString &path : in_list ? after : snurra_sound_ends::after_in_folder(now)) {
+			if (stopped()) return;
+			const std::unique_ptr<snurra_source> file = snurra_open_source(path, rate, 0, stopped);
+			first = file && !file->stand_in() && file->length() > 0 ? snurra_sound_ends::first(*file, stopped) : -1;
+			if (first < 0) {
+				qCDebug(continuous_log, "passing over %s after %s: it cannot be played, or nothing in it sounds", qUtf8Printable(path), qUtf8Printable(now));
+				continue;
+			}
+			found = path;
+			length = file->length();
+			file->seek(first);
+			begins.assign(size_t(2 * (rate / 10)), 0.0f);
+			for (int had = 0; had < rate / 10;) {
+				const int n = file->read(begins.data() + 2 * had, rate / 10 - had);
+				if (n <= 0) break;
+				had += n;
+			}
+			break;
+		}
+		QMetaObject::invokeMethod(QCoreApplication::instance(), [this, self, held, asked, i, now, found, first, length, begins] {
+			if (!self || !held || held->next_asked != asked) return;
+			held->next_looking = false;
+			held->next_none = found.isEmpty();
+			if (found.isEmpty()) {
+				qCInfo(continuous_log, "deck %d stops after %s: nothing to play follows it", i + 1, qUtf8Printable(now));
+				return;
+			}
+			set_next(i, found, first, length, begins);
+		}, Qt::QueuedConnection);
+	});
+}
+
+void snurra_dj_private::set_next(int i, const QString &path, int64_t first, int64_t length, const std::vector<float> &begins) {
+	dj_deck *place = decks[i];
+	snurra_tile *tile = place->tile;
+	if (!tile) return;
+	const int rate = engine->rate();
+	snurra_tile_state state = tile->state();
+	snurra_tile_state next;
+	next.source = path;
+	next.duration_us = snurra_frames_to_us(length, rate);
+	next.position_us = snurra_frames_to_us(first, rate);
+	next.sampled_at_us = snurra_clock_us();
+	next.playing = true;
+	next.level = state.level;
+	next.tempo = state.tempo;
+	next.key_lock = state.key_lock;
+	next.key_shift = state.key_shift;
+	next.eq = state.eq;
+	place->next = snurra_tile::embedded(*engine, next, nullptr, nullptr, nullptr, false, tile->deck());
+	place->next->hide();
+	tile->deck()->set_beyond(begins);
+	/* One recording cut into files -- side by side, and sounding up to the
+	 * cut on both sides, but for what an encoder adds -- keeps its level. */
+	const int64_t little = rate / 10;
+	const bool cut = QFileInfo(path).path() == QFileInfo(state.source).path() && first < little && place->sound_end > 0
+	                 && place->sound_length - place->sound_end < little;
+	if (cut) place->next->keep_match_trim(tile->match_trim());
+	qCInfo(continuous_log, "deck %d goes on from %s to %s, from its frame %lld%s", i + 1, qUtf8Printable(state.source), qUtf8Printable(path),
+	       qlonglong(first), cut ? ", at the same level as one recording cut in two" : "");
+	play_on(i);   /* as the deck is set now, before it can be heard */
+}
+
+/* The next is sounding: into the deck's place, the one before gone -- an
+ * echo over its end ringing on, as at any load (unload). */
+void snurra_dj_private::take_next(int i) {
+	dj_deck *place = decks[i];
+	snurra_tile *next = place->next;
+	place->next = nullptr;
+	const QString path = next->state().source;
+	unload(i);
+	install(i, next, snurra_title_of(path));
+	loaded(path);
 }
 
 void snurra_dj_private::install(int deck, snurra_tile *tile, const QString &name) {
@@ -3767,6 +4029,7 @@ void snurra_dj_private::name_controls(int deck) {
 	/* The deck's own socket: a cue button on a controller is a plug with
 	 * a fixed place (sec 3f). */
 	control_widget(decks[deck]->listen, slot + QStringLiteral("listen"));
+	control_widget(decks[deck]->onward, slot + QStringLiteral("continuous"));
 	/* Its hot cues' pads, a deck's, each learned as a controller's pad. */
 	tile->set_hot_cue_pads(true);
 	/* The deck's, not only the tile's: its layout may hold them apart. */
@@ -3924,6 +4187,7 @@ double snurra_dj_private::light_value(const QString &control) const {
 			if (one->deck == deck) return 1;
 		return 0;
 	}
+	if (what == QLatin1String("continuous")) return deck >= 0 && deck < decks.size() && decks[deck]->onward->isChecked() ? 1 : 0;
 	if (!tile) return 0;
 	if (what == QLatin1String("play")) return tile->playing() ? 1 : 0;
 	if (what == QLatin1String("key_lock")) return tile->key_lock() ? 1 : 0;
@@ -4062,6 +4326,10 @@ void snurra_dj_private::apply(const QString &control, snurra_control_kind kind, 
 	if (!tile) return;
 	if (what == QLatin1String("jog") || what == QLatin1String("jog_touch")) {
 		jog(deck, what == QLatin1String("jog_touch"), off, relative ? step : 0);
+		return;
+	}
+	if (what == QLatin1String("continuous")) {
+		if (!off) decks[deck]->onward->toggle();
 		return;
 	}
 	if (what == QLatin1String("listen")) {
@@ -4983,6 +5251,23 @@ void snurra_dj::set_deck_count(int count) {
 		connect(deck->side, &QToolButton::clicked, this, [this, i] { d->next_side(i); });
 		connect(deck->fold, &QToolButton::clicked, this, [this] { fold(); });
 		connect(deck->out, &QToolButton::clicked, this, [this, i] { d->to_window(i, d->decks[i]->mapToGlobal(QPoint())); });
+		connect(deck->onward, &QToolButton::toggled, this, [this, i](bool on) {
+			qCDebug(continuous_log, "continuous play on deck %d %s", i + 1, on ? "on" : "off");
+			if (!on && d->decks[i]->next && d->decks[i]->next->deck()->waits_for()) d->decks[i]->drop_next();
+			if (on && !d->onward) {
+				d->onward = new QTimer(this);
+				d->onward->setInterval(50);
+				connect(d->onward, &QTimer::timeout, this, [this] {
+					bool any = false;
+					for (int deck = 0; deck < d->decks.size(); ++deck) {
+						d->play_on(deck);
+						any = any || d->decks[deck]->onward->isChecked() || d->decks[deck]->next;
+					}
+					if (!any) d->onward->stop();
+				});
+			}
+			if (on) d->onward->start();
+		});
 		connect(deck->listen, &QToolButton::toggled, this, [this, i](bool on) { d->plug(d->chosen_listener, on ? i : -1); });
 		/* A deck playing a player: each of its tracks a socket of its own,
 		 * on the button's menu -- the deck itself on the button. */
