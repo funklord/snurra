@@ -4589,8 +4589,8 @@ browser, and shown only on the dancefloor's window, which a phone does not have.
 - **The words a file carries are shown**: timed lyrics in its tags, after a
   song.lrc beside it and before none (`snurra_lyrics_of`).
 
-Tested in `the_line_sung_is_shown_over_the_decks`. Not yet: in a player's
-window; untimed lyrics; on a phone, anything but what the file or its
+A plain player's window has the line too, under its bar.
+Tested in `the_line_sung_is_shown_over_the_decks`. Not yet: untimed lyrics; on a phone, anything but what the file or its
 folder carries, Whisper not being there.
 
 ## 3j. The scans: a pipeline, quick and in full {#scans}
@@ -4902,6 +4902,10 @@ the library says what it plays itself.
     minutes of it. A row is told by its name now (`library_view`), for a
     mouse too; and on a phone **one tap opens a folder**, as its file
     manager has it, a second tap of who taps twice ignored.
+  - **The list slid on under the finger** while tunes came in above, its
+    scroll kept and not its rows, so two taps fell on two tunes. The row at
+    the top is held there (`snurra_library::take_anchor`), taken before the
+    view has the model's reset, which forgets its rows first.
   - **Two rows of the list could be seen**, under the waveforms, the decks'
     faders and a line of "Up" with nowhere to go. A layout's part may say
     `not_in`, the sections it gives way to (layout.h): the lanes and the
@@ -4918,6 +4922,16 @@ the library says what it plays itself.
   `a_phones_browser_opens_every_folder_by_a_finger`: touches, names of
   every sort, at rest and while tunes arrive. Neither sees Android's own
   font or dialogs.
+- **As compact as TDE's programs, 2026-12-17** (the holder, through
+  claude-guidelines: "A lot of our Qt apps seem to initially be designed in
+  a strange way where all the widgets are much taller than they'd normally
+  be"). Looked at beside Konqueror at the holder's 8 point font: rows,
+  buttons and fields were its size, the browser's rows 19 px to its 20; the
+  margins were not, 11 px round the decks and 9 again round the browser in
+  them, where it has none. Now 4 round a window and between its parts and
+  none round a part (`snurra_library::set_margins`, the layouts' files).
+  A finger's sizes come only with a layout made for one, which only
+  Android chooses by itself.
 - **A button lit while something in it goes** (2026-12-17; the holder: "any
   of the buttons that has something active inside it, like the followers or
   FX should be coloured or highlighted"): green, `snurra_show_active`,

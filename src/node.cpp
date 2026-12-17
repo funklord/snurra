@@ -1,4 +1,7 @@
 #include "snurra/node.h"
+#ifdef CONFIG_SNURRA_LYRICS
+#include "snurra/lyric_strip.h"
+#endif
 #include "snurra/names.h"
 #ifdef CONFIG_SNURRA_FOLLOWERS
 #include "snurra/follower_rack.h"
@@ -405,6 +408,11 @@ snurra_node::snurra_node(QWidget *parent) : QWidget(parent) {
 	m_bar_fixed = { m_bar_controls, minimise, close };
 	for (QWidget *child : m_bar->findChildren<QWidget *>()) child->setFocusPolicy(Qt::NoFocus);
 	outer->addWidget(m_bar);
+#ifdef CONFIG_SNURRA_LYRICS
+	/* The words sung, under the bar: of the track heard most; no room
+	 * taken without any (lyric_strip.h). */
+	outer->addWidget(new snurra_lyric_strip([this] { return m_tiles; }, this));
+#endif
 	snurra_ruler *bars = new snurra_ruler(this);
 	bars->fill = [this](snurra_ruler &made) { fill_ruler(made); };
 	m_ruler = bars;

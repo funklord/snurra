@@ -3070,6 +3070,7 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 	d->buttons->addWidget(d->record);
 	d->browser = new snurra_library(QString(), this);
 	d->browser->setWindowFlags(Qt::Widget);
+	d->browser->set_touch(false);   /* its margins, as a part of this */
 	/* Let go over nothing, a tune is not a new player here: the decks are. */
 	d->browser->on_dropped_nowhere = nullptr;
 	d->slot_widgets.insert(QStringLiteral("browser"), d->browser);

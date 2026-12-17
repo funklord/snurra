@@ -47,6 +47,13 @@ organ stabs. Their levels pull out on long faders beside the mixer's, and
 the drop. FILL has all of them play one fill together into the next bar,
 when you press it or every so many bars.
 
+The browser fills in tempo and key at a glance for what you are looking
+at, and "Scan" hears a whole list in full -- beats, key, cues, how catchy
+it is and the year it sounds like -- which can be written out as
+rekordbox's XML for other programs. The line being sung is shown over the
+decks, from a lyrics file beside the track or made by Whisper, where it is
+installed, as the track is loaded.
+
 A track that comes onto a deck has its cues found and named -- first beat,
 drop, breakdown, hook, outro -- until you change one, and then they are
 yours. RATE gives what goes out a number as you play, by the same measure

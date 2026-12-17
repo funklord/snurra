@@ -2349,8 +2349,12 @@ void video_test::a_large_library_lists_and_is_tagged_without_remaking_the_list()
 		QStringList chosen = library.chosen();
 		chosen.sort();
 		view->verticalScrollBar()->setValue(view->verticalScrollBar()->maximum() / 3);
-		const int scrolled = view->verticalScrollBar()->value();
-		QVERIFY(scrolled > 0);
+		QVERIFY(view->verticalScrollBar()->value() > 0);
+		/* The same tune at the top of what is seen, whatever comes in above
+		 * it: the same scroll, as this asked until 2026-12-17, slid the list
+		 * on under the eye, a row for each. */
+		auto at_top = [view] { return view->indexAt(QPoint(4, 1)).siblingAtColumn(0).data(Qt::UserRole + 1).toString(); };   /* its path */
+		const QString scrolled = at_top();
 		QTRY_VERIFY_WITH_TIMEOUT(!library.scanning(), 30000);
 		const qint64 listed = took.elapsed();
 		auto all_tagged = [&library] {
@@ -2369,7 +2373,7 @@ void video_test::a_large_library_lists_and_is_tagged_without_remaking_the_list()
 		QStringList still = library.chosen();
 		still.sort();
 		QCOMPARE(still, chosen);
-		QCOMPARE(view->verticalScrollBar()->value(), scrolled);
+		QTRY_COMPARE(at_top(), scrolled);
 		/* Flat, never; else once a batch found (500) or tagged (200), at most. */
 		if (view_mode == snurra_library::list_view) QCOMPARE(resets, 0);
 		else QVERIFY2(resets <= TUNES / 500 + TUNES / 200 + 4, qPrintable(QString::number(resets)));

@@ -6112,11 +6112,11 @@ void embed_test::a_phones_browser_opens_every_folder_by_a_finger() {
 	/* And a tune in one, by its two taps, onto a deck. */
 	{
 		browser->set_view(snurra_library::list_view);
-		QModelIndex tune;
+		QPersistentModelIndex tune;   /* the same one, whatever arrives above it */
 		QVERIFY(QTest::qWaitFor([&] {
-			tune = {};
+			tune = QPersistentModelIndex();
 			for (int i = 0; i < rows->rowCount() && !tune.isValid(); ++i)
-				if (rows->index(i, 0).data().toString().startsWith("tune")) tune = rows->index(i, 0);
+				if (rows->index(i, 0).data().toString().startsWith("tune")) tune = QPersistentModelIndex(rows->index(i, 0));
 			return tune.isValid();
 		}, 2000));
 		list->scrollTo(tune, QAbstractItemView::PositionAtCenter);
@@ -12060,13 +12060,9 @@ void embed_test::a_deck_plays_on_into_the_next_tune_with_no_gap() {
 		QVERIFY(bad.open(QIODevice::WriteOnly));
 		bad.write("not a wave");
 	}
-	QSettings settings(QStringLiteral("snurra"), QStringLiteral("snurra"));
-	settings.setValue(QStringLiteral("loudness/match"), false);
+	/* Their levels left as they are: main.cpp turns the match off. */
 	qputenv("SNURRA_OUTPUT", "capture:" + captures.path().toLocal8Bit());
-	auto after = qScopeGuard([] {
-		qputenv("SNURRA_OUTPUT", "null");
-		QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("loudness/match"));
-	});
+	auto after = qScopeGuard([] { qputenv("SNURRA_OUTPUT", "null"); });
 	{
 		snurra_dj dj;
 		dj.resize(1200, 800);
@@ -12191,13 +12187,9 @@ void embed_test::a_mixs_track_plays_on_into_the_next_of_the_mix() {
 		cue.write("FILE \"a set.wav\" WAVE\n  TRACK 01 AUDIO\n    TITLE \"First\"\n    INDEX 01 00:00:00\n  TRACK 02 AUDIO\n    TITLE \"Second\"\n    INDEX 01 00:02:00\n"
 		          "  TRACK 03 AUDIO\n    TITLE \"Third\"\n    INDEX 01 00:03:00\n");
 	}
-	QSettings settings(QStringLiteral("snurra"), QStringLiteral("snurra"));
-	settings.setValue(QStringLiteral("loudness/match"), false);
+	/* Their levels left as they are: main.cpp turns the match off. */
 	qputenv("SNURRA_OUTPUT", "capture:" + captures.path().toLocal8Bit());
-	auto after = qScopeGuard([] {
-		qputenv("SNURRA_OUTPUT", "null");
-		QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("loudness/match"));
-	});
+	auto after = qScopeGuard([] { qputenv("SNURRA_OUTPUT", "null"); });
 	{
 		snurra_dj dj;
 		dj.resize(1200, 800);
@@ -13891,6 +13883,16 @@ void embed_test::the_line_sung_is_shown_over_the_decks() {
 	QTRY_VERIFY(strip->isVisible() && strip->next().contains("40 %"));
 	strip->set_making(dir.filePath(QStringLiteral("silent.wav")), QString());
 	QTRY_VERIFY(strip->isHidden());
+	/* And in a plain player's window, the everyday one. */
+	{
+		snurra_node node;
+		QVERIFY(node.listen());
+		node.show();
+		node.play_file(dir.filePath(QStringLiteral("sung.wav")));
+		snurra_lyric_strip *own = node.findChild<snurra_lyric_strip *>();
+		QVERIFY(own);
+		QTRY_VERIFY_WITH_TIMEOUT(own->isVisible() && own->line() == QLatin1String("one two three"), 5000);
+	}
 	/* On a phone too. */
 	dj.set_layout_by_screen(true);
 	dj.resize(412, 683);

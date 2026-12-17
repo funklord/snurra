@@ -57,6 +57,7 @@
 #include <QTreeView>
 
 #include <algorithm>
+#include <utility>
 #include <cmath>
 #include <QVBoxLayout>
 
@@ -742,6 +743,9 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 	m_folders->setSourceModel(m_filter);
 	m_view = new library_view(this, this);
 	m_indentation = m_view->indentation();
+	/* Before the view has the model: its own slot, first, forgets what it
+	 * shows, and there was no row at the top to ask for. */
+	connect(m_folders, &QAbstractItemModel::modelAboutToBeReset, this, &snurra_library::take_anchor);
 	m_view->setModel(m_folders);
 	/* Remade as the rows change: what was open, entered and chosen kept. */
 	connect(m_folders, &QAbstractItemModel::modelAboutToBeReset, this, [this] {
@@ -752,12 +756,22 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 		m_keep_chosen = chosen();
 		m_keep_scrolled = m_view->verticalScrollBar()->value();
 	});
+	/* Flat, rows come one at a time: held once for all of a batch. */
+	auto held = [this] {
+		if (!m_anchor.isEmpty()) return;
+		take_anchor();
+		if (!m_anchor.isEmpty()) QTimer::singleShot(0, this, [this] { hold_anchor(); });
+	};
+	connect(m_folders, &QAbstractItemModel::rowsAboutToBeInserted, this, held);
+	connect(m_folders, &QAbstractItemModel::rowsAboutToBeRemoved, this, held);
+	connect(m_folders, &QAbstractItemModel::layoutAboutToBeChanged, this, held);   /* put in order anew, as their titles come */
 	/* Where it was scrolled, not back to the tune chosen: a batch of
 	 * tunes found or tagged scrolled the list from under a finger. */
 	connect(m_folders, &QAbstractItemModel::modelReset, this, [this] {
 		show_open(false);
 		m_view->doItemsLayout();
 		m_view->verticalScrollBar()->setValue(m_keep_scrolled);
+		hold_anchor();
 	});
 	connect(m_view, &QTreeView::expanded, this, [this](const QModelIndex &at) {
 		/* A mix, by its path: opened again after a remake, as a folder. */
@@ -1035,6 +1049,7 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 	column->addWidget(m_view, 1);
 	column->addWidget(m_status);
 	resize(640, 420);
+	set_margins();
 
 	connect(m_search, &QLineEdit::textChanged, this, &snurra_library::set_search);
 	/* Enter in the search plays what is first listed. */
@@ -2259,6 +2274,48 @@ void snurra_library::set_double_click_loads(bool loads) {
 	say();
 }
 
+/*
+ * The row at the top of what is in sight, by its name, and held there
+ * while rows come in above it: kept by its scroll alone, a list still
+ * being read slid on under the finger, a row a piece, and a double tap
+ * began on one tune and ended on another (2026-12-17). At the very top,
+ * what comes first is shown.
+ */
+void snurra_library::take_anchor() {
+	m_anchor.clear();
+	if (m_view->verticalScrollBar()->value() <= 0) return;
+	const QModelIndex top = m_view->indexAt(QPoint(4, 1));
+	if (!top.isValid() || library_folders_model::is_track(top)) return;
+	m_anchor = library_folders_model::is_folder(top) ? QLatin1Char('/') + library_folders_model::folder_key(top) : top.siblingAtColumn(NAME).data(PATH_ROLE).toString();
+	m_anchor_at = m_view->visualRect(top).top();
+}
+
+void snurra_library::hold_anchor() {
+	if (m_anchor.isEmpty()) return;
+	const QString name = std::exchange(m_anchor, QString());
+	QModelIndex row;
+	if (QStandardItem *item = m_items.value(name)) row = m_folders->mapFromSource(m_filter->mapFromSource(item->index()));
+	else if (name.startsWith(QLatin1Char('/'))) row = m_folders->folder_index(name.mid(1));
+	/* Another folder by now, or filtered out: as it is. */
+	if (!row.isValid() || (m_view_mode == folder_view && row.parent() != m_view->rootIndex())) return;
+	const QRect now = m_view->visualRect(row);
+	if (!now.isValid() || now.top() == m_anchor_at) return;
+	QScrollBar *bar = m_view->verticalScrollBar();
+	const int moved = now.top() - m_anchor_at;
+	qCDebug(library_log, "the list moved %d pixels under what was at its top, %s: scrolled after it from %d", moved, qUtf8Printable(name), bar->value());
+	bar->setValue(bar->value() + (m_view->verticalScrollMode() == QAbstractItemView::ScrollPerPixel ? moved : moved / std::max(1, now.height())));
+}
+
+/* As TDE's programs have theirs (the holder, 2026-12-17: ours came out
+ * "much taller than they'd normally be"): four pixels in a window of its
+ * own, none in another's, whose own they are; a phone's two. Qt's 9 to 11
+ * were there twice, round the decks and again round their browser. */
+void snurra_library::set_margins() {
+	const int round = m_touch ? 2 : isWindow() ? 4 : 0;
+	layout()->setContentsMargins(round, round, round, round);
+	layout()->setSpacing(4);
+}
+
 void snurra_library::set_touch(bool touch) {
 	/* The chosen row's text said too, and from the highlight itself: the
 	 * palette Qt makes on Android pairs a dark highlight with dark text
@@ -2327,11 +2384,8 @@ void snurra_library::set_touch(bool touch) {
 	 * load on -- from a finger held on them: a phone has no right
 	 * button, so none of it was on a phone (the emulator, 2026-12-13). */
 	snurra_menu_on_hold(m_view->viewport(), m_view, touch);
-	/* To the edges: a phone's 9 pixels round it were half a tune's row. */
-	if (touch) layout()->setContentsMargins(2, 2, 2, 2);
-	else layout()->setContentsMargins(style()->pixelMetric(QStyle::PM_LayoutLeftMargin), style()->pixelMetric(QStyle::PM_LayoutTopMargin),
-	                                  style()->pixelMetric(QStyle::PM_LayoutRightMargin), style()->pixelMetric(QStyle::PM_LayoutBottomMargin));
 	m_touch = touch;
+	set_margins();
 	m_folder_bar->setVisible(m_view_mode == folder_view && (!m_touch || m_up->isEnabled()));
 	fold_buttons();
 	say();

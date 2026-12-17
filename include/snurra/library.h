@@ -230,6 +230,11 @@ private:
 	bool m_finding = false;
 	class QPushButton *m_find = nullptr;
 	void stop_tempos();
+	void set_margins();
+	void take_anchor();
+	void hold_anchor();
+	QString m_anchor;               /* the row held at the top, "/" before a folder's; empty none */
+	int m_anchor_at = 0;            /* where its top was */
 	void tune_scanned(const QString &path);
 	void glance_at_rows();
 	void write_scans(const QStringList &paths, bool xml);
