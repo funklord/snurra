@@ -7,6 +7,9 @@ snurra (0.36) unstable; urgency=medium
     siren's falling sweep and square tone; the air horn sounds while held,
     as a rave horn.
   * Headroom set up in a dialog, from the master's LIMIT button's menu.
+  * The catchiness meter no longer marks a track down for having no voice;
+    a voice where there is one raises it. A set rated as it plays counts
+    two decks heard together off each other's beat.
 
  -- Nabeel Sowan <nabeel@vibes.se>  Fri, 18 Dec 2026 18:06:01 +0100
 
