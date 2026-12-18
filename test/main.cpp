@@ -2,6 +2,8 @@
 #include <cstdio>
 #include <QFile>
 #include <QApplication>
+
+#include "qtkit/qtkit_plain.h"
 #include <QSettings>
 #include <QDir>
 #include <QTemporaryDir>
@@ -85,6 +87,8 @@ int main(int argc, char **argv) {
 	 * would hold their real one. The test that wants a bus starts its own. */
 	qunsetenv("DBUS_SESSION_BUS_ADDRESS");
 	QApplication app(argc, argv);
+	/* As the player has it (main.cpp): labels and tooltips plain. */
+	qtkit_show_words_as_written(app);
 	/* Tunes left at their own levels: the trains' and stacks' tests
 	 * measure exact levels on files that would otherwise be trimmed to
 	 * -14 LUFS once analysed. The level match's own test turns it on. */

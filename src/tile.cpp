@@ -3155,7 +3155,7 @@ void snurra_tile::show_hot_cues() {
 			pad->name = m_hot_names[i];
 			pad->colour = set ? QColor::fromRgb(hot_cue_colour(i)) : QColor();
 			pad->loop = set && m_hot_loops[i] > 0;
-			const QString called = m_hot_names[i].isEmpty() ? tr("Hot cue %1").arg(i + 1) : tr("Hot cue %1, %2").arg(i + 1).arg(m_hot_names[i].toHtmlEscaped());
+			const QString called = m_hot_names[i].isEmpty() ? tr("Hot cue %1").arg(i + 1) : tr("Hot cue %1, %2").arg(i + 1).arg(m_hot_names[i]);
 			pad->setToolTip(!set                 ? tr("Hot cue %1: set it here; set while a loop plays, it saves the loop").arg(i + 1)
 			                : m_hot_loops[i] > 0 ? tr("%1, a saved loop: into it, looping; a right-click, or a finger held, to name, colour, move or clear it").arg(called)
 			                                     : tr("%1: go to it; a right-click, or a finger held, to name, colour, move or clear it").arg(called));

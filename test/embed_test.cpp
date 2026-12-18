@@ -12113,6 +12113,13 @@ void embed_test::a_decks_cues_are_found_and_named_until_a_hand_takes_them() {
 		QVERIFY(!QSettings(file, QSettings::IniFormat).contains(key));
 		tile->set_hot_cue_name(1, QStringLiteral("hands up"));
 		QVERIFY(!tile->hot_cues_found() && QSettings(file, QSettings::IniFormat).contains(key));
+		/* A name like markup in its tooltip as it is written (qtkit_plain.h). */
+		tile->set_hot_cue_name(2, QStringLiteral("<b>loud</b> & low"));
+		bool told = false;
+		for (QToolButton *pad : tile->findChildren<QToolButton *>())
+			if (pad->accessibleName() == QLatin1String("Hot cue 3")) told = pad->toolTip().contains(QLatin1String("<b>loud</b> & low"));
+		QVERIFY(told);
+		tile->set_hot_cue_name(2, QStringLiteral("breakdown"));
 	}
 	const QString mine = QString(found).replace(QStringLiteral("2 drop 8"), QStringLiteral("2 hands up 8"));
 	{

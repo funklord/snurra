@@ -51,6 +51,7 @@
 #include "snurra/node.h"
 #include "snurra/set_file.h"
 #include "snurra/source.h"
+#include "qtkit/qtkit_plain.h"
 #include "qtkit/qtkit_theme.h"
 #include "snurra/tile.h"
 #include "snurra/wire.h"
@@ -249,6 +250,10 @@ int main(int argc, char *argv[]) {
 	 * (project.md sec 3b): qtkit's, as every GUI here; $SNURRA_THEME says
 	 * dark or light over it. A host embedding the library keeps its own. */
 	qtkit_follow_desktop(app, "SNURRA_THEME");
+	/* A tune, a folder or a cue named like markup shown as it is named, not
+	 * as markup (qtkit 7c89e1a): labels and tooltips are plain unless they
+	 * say otherwise. */
+	qtkit_show_words_as_written(app);
 	/* The right-click menu's About: the line --version prints, the
 	 * address escaped, since the box reads rich text and would drop it
 	 * as an unknown tag. */
