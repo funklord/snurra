@@ -27,17 +27,21 @@ enum snurra_fill_kind {
 };
 
 struct snurra_fill {
-	int from = 8;   /* the bar's sixteenth it starts on: 8, its second half, or 12, its last beat */
+	int from = 8;   /* the bar's sixteenth it starts on, 0 to 14: 8 its second half, 12 its last beat */
 	int kind = SNURRA_FILL_ROLL;
 };
 
 /*
  * Where one asked for at `beat` (counted from a bar's first, where the
  * followers will be when they can next be told) is played: from the next
- * half bar, else the bar's last beat, else the next bar's second half --
- * never late, never begun in the middle of itself. The bar is returned.
+ * beat, any of the four, or `at_once` from the next sixteenth, and worked
+ * up to the bar's end, as a performance keyboard's fill does (the holder,
+ * 2026-12-18: "it could start on any one of the 1/4 ... on some they start
+ * immediately and work themselves up to the end of that 1/4 or 4/4"). Too
+ * near the end for a gesture -- past the last beat, or the 15th sixteenth
+ * at once -- the next bar whole. Never late. The bar is returned.
  */
-int64_t snurra_fill_at(double beat, snurra_fill &fill);
+int64_t snurra_fill_at(double beat, snurra_fill &fill, bool at_once = false);
 
 /*
  * Each follower's bar with the fill in its steps from `fill.from` on, what

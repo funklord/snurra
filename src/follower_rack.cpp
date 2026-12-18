@@ -1,6 +1,7 @@
 #include "snurra/follower_rack.h"
 #include "snurra/in_window.h"
 
+#include <QActionGroup>
 #include <QComboBox>
 #include <QFrame>
 #include <QHBoxLayout>
@@ -89,6 +90,7 @@ QSettings settings() { return QSettings(QStringLiteral("snurra"), QStringLiteral
 const QString DEVICES = QStringLiteral("followers/devices");
 const QString FILL_EVERY = QStringLiteral("followers/fill_every");
 const QString BY_PARTS = QStringLiteral("followers/by_parts");
+const QString FILL_AT_ONCE = QStringLiteral("followers/fill_at_once");
 /* How wide a scroll bar is for a finger. */
 constexpr int SCROLLED_BY = 26;
 QString fold_key(const QString &word) { return word + QStringLiteral("/folded"); }
@@ -131,8 +133,27 @@ snurra_follower_rack::snurra_follower_rack(std::function<snurra_engine *()> engi
 	m_fill->setObjectName(QStringLiteral("snurra-followers-fill"));
 	m_fill->setText(tr("FILL"));
 	m_fill->setAccessibleName(tr("Fill"));
-	m_fill->setToolTip(tr("A fill by every follower that is on, together: at the next half bar, and all of them in on the next bar's one. Another each time: a rising roll, hits together, a break, kick and snare in turn"));
+	m_fill->setToolTip(tr("A fill by every follower that is on, together: from the next beat, or at once, worked up to the bar's end, and all of them in on the next bar's one. Another each time: a rising roll, hits together, a break, kick and snare in turn. Its menu: when it starts"));
 	connect(m_fill, &QToolButton::pressed, this, [this] { fill(); });
+	/* When a fill pressed starts, in its menu: the next beat, as chosen
+	 * where nothing is kept, or at once (followers/fill_at_once). */
+	m_fill_at_once = settings().value(FILL_AT_ONCE, false).toBool();
+	m_fill->setContextMenuPolicy(Qt::CustomContextMenu);
+	snurra_menu_on_hold(m_fill);
+	connect(m_fill, &QWidget::customContextMenuRequested, this, [this](const QPoint &at) {
+		auto *menu = new QMenu(m_fill);
+		menu->setAttribute(Qt::WA_DeleteOnClose);
+		auto *group = new QActionGroup(menu);
+		for (const bool now : { false, true }) {
+			QAction *one = menu->addAction(now ? tr("Fill at once, from the next sixteenth") : tr("Fill from the next beat"));
+			one->setObjectName(now ? QStringLiteral("snurra-fill-at-once") : QStringLiteral("snurra-fill-on-the-beat"));
+			one->setCheckable(true);
+			one->setChecked(m_fill_at_once == now);
+			group->addAction(one);
+			connect(one, &QAction::triggered, this, [this, now] { set_fill_at_once(now); });
+		}
+		snurra_popup_menu(menu, m_fill, m_fill->mapToGlobal(at));
+	});
 	m_every = new snurra_choice(m_tools);
 	m_every->setObjectName(QStringLiteral("snurra-followers-fill-every"));
 	m_every->setAccessibleName(tr("Fills by themselves"));
@@ -463,7 +484,7 @@ bool snurra_follower_rack::fill() {
 	}
 	snurra_fill fill;
 	fill.kind = m_fills++ % SNURRA_FILLS;
-	const int64_t bar = snurra_fill_at(beat, fill);
+	const int64_t bar = snurra_fill_at(beat, fill, m_fill_at_once);
 	int told = 0;
 	for (const std::unique_ptr<device_t> &one : m_devices)
 		if (one->follower && one->follower->on()) {
@@ -483,6 +504,13 @@ void snurra_follower_rack::set_fill_every(int bars) {
 	else settings().remove(FILL_EVERY);
 	for (const std::unique_ptr<device_t> &one : m_devices)
 		if (one->follower) one->follower->set_fill_every(bars);
+}
+
+void snurra_follower_rack::set_fill_at_once(bool now) {
+	m_fill_at_once = now;
+	if (now) settings().setValue(FILL_AT_ONCE, true);
+	else settings().remove(FILL_AT_ONCE);
+	qCDebug(follower_rack_log, "a fill pressed starts %s", now ? "at the next sixteenth" : "on the next beat");
 }
 
 void snurra_follower_rack::set_by_parts(bool by) {

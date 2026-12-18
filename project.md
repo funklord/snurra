@@ -212,12 +212,9 @@ them holds anything else up.
   judged and mended by itself, and LRCLIB is still asked only at a press,
   since it is told what is played. Asked by itself for every tune loaded
   would be more automatic and tell it more. Best guess: at a press.
-- *The fills' "earliest opportune moment (only 4/4)"* (2026-12-18,
-  #follow-parts): taken as the fills held to the track's 4-bar count; now
-  counted from each part, parts on a phrase. If it meant a fill pressed by
-  hand -- which starts at the next half bar, or on the last beat -- say
-  where it should start instead. And *"the drums are getting half 1/4 beat
-  off occasionally still"*: an eighth of a beat late or early, or half a
+- ~~*The fills' "earliest opportune moment"*~~ **Answered 2026-12-18**:
+  any quarter, or at once, up to the bar's end -- built (#fills). And
+  *"the drums are getting half 1/4 beat off occasionally still"*: an eighth of a beat late or early, or half a
   beat? With which track, so it can be measured.
 
 - ~~`make deb` -- missing.~~ **Built 2026-12-07** (the holder,
@@ -4629,6 +4626,23 @@ gesture's silences shared, its notes the chord's, its end full, the landing
 by all) and `a_fill_is_played_by_every_follower_that_is_on`, over Am F C G
 on a deck. **Not yet:** heard by the holder.
 
+
+**A fill pressed starts on the next beat, any of the four, or at once**
+(the holder, 2026-12-18, answering what "the earliest opportune moment"
+meant: "it could start on any one of the 1/4, like how a fill function
+often works on digital performance keyboards, on some they start
+immediately and work themselves up to the end of that 1/4 or 4/4"). Each
+gesture is written for any start from the bar's 1st sixteenth to its 15th
+and works up to the bar's end: the roll's eighths and its last beat's
+sixteenths rising from where it began, stop-time's hits three apart back
+from the 15th, the linear one's kicks and snares the same in each half
+bar, the bass's walk home on the last beat. FILL's menu (the right button
+or a held finger) chooses *from the next beat*, the default, or *at once*
+(the next sixteenth; `followers/fill_at_once`, kept only when chosen).
+Pressed in the last beat -- or past the 15th sixteenth at once -- it is
+the next bar whole. Fills into a part and every N bars keep their half bar
+and last beat. Not built: a fill that ends with its quarter, the other
+reading of "to the end of that 1/4"; a fill lands on a bar's one.
 ### Their levels and dynamics {#follower-levels}
 
 Status:  settled 2026-12-16

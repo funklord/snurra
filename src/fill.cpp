@@ -21,24 +21,39 @@ template <typename bar_t> auto voiced_at(const bar_t &bar, int step) {
 	return typename bar_t::value_type{};
 }
 
-/* How far through the half bar `step` is, for what rises: 0.5 to 1. */
-float rise(int step) { return 0.5f + 0.5f * float(step - 8) / 7.0f; }
+/* How far through the fill `step` is, for what rises: 0.5 to 1. */
+float rise(int step, int from) { return 0.5f + 0.5f * float(step - from) / float(std::max(1, 15 - from)); }
 
-/* Stop-time's hits: three, three and two sixteenths apart. */
-bool is_hit(int step) { return step == 8 || step == 11 || step == 14; }
-/* With the last beat alone, two, an eighth apart. */
-bool is_hit(int step, int from) { return from < 12 ? is_hit(step) : step == 12 || step == 14; }
-
-/* The linear one's kicks and main snares; between them, quiet snares. */
-bool is_kick(int step) { return step == 8 || step == 11 || step == 13; }
-bool is_snare(int step) { return step == 10 || step == 12 || step == 14 || step == 15; }
+/* Stop-time's hits: three, three and two sixteenths apart, back from the
+ * bar's 15th -- 8, 11, 14 from its half; with less room, where it begins
+ * and the 15th, or the 15th and the 16th. */
+bool is_hit(int step, int from) {
+	int count = 0;
+	for (int s = 14; s >= from; s -= 3) ++count;
+	if (count >= 2) return step >= from && (14 - step) % 3 == 0;
+	if (from < 14) return step == from || step == 14;
+	return step == 14 || step == 15;
 }
 
-int64_t snurra_fill_at(double beat, snurra_fill &fill) {
-	const int64_t bar = int64_t(std::floor(beat / 4));
+/* The linear one's kicks and main snares, the same in each half bar; between
+ * them, quiet snares. */
+bool is_kick(int step) { return step % 8 == 0 || step % 8 == 3 || step % 8 == 5; }
+bool is_snare(int step) { return step % 8 == 2 || step % 8 == 4 || step % 8 == 6 || step % 8 == 7; }
+bool is_main_snare(int step) { return step % 8 == 2 || step % 8 == 4 || step % 8 == 6; }
+}
+
+int64_t snurra_fill_at(double beat, snurra_fill &fill, bool at_once) {
+	int64_t bar = int64_t(std::floor(beat / 4));
 	const double in = beat - 4 * double(bar);
-	fill.from = in > 2 && in <= 3 ? 12 : 8;
-	return in > 3 ? bar + 1 : bar;
+	/* The next sixteenth, or the next beat; one too near the bar's end for
+	 * a gesture, the next bar whole. */
+	int from = at_once ? int(std::ceil(in * 4 - 1e-9)) : 4 * int(std::ceil(in - 1e-9));
+	if (from > (at_once ? 14 : 12)) {
+		from = 0;
+		++bar;
+	}
+	fill.from = from;
+	return bar;
 }
 
 void snurra_fill_drums(snurra_drum_bar &bar, const snurra_fill &fill) {
@@ -53,12 +68,12 @@ void snurra_fill_drums(snurra_drum_bar &bar, const snurra_fill &fill) {
 			break;
 		case SNURRA_FILL_LINEAR:
 			if (is_kick(s)) hit[SNURRA_DRUM_KICK] = 0.95f;
-			else hit[SNURRA_DRUM_SNARE] = is_snare(s) ? 0.75f + 0.25f * rise(s) : 0.3f;
+			else hit[SNURRA_DRUM_SNARE] = is_snare(s) ? 0.75f + 0.25f * rise(s, fill.from) : 0.3f;
 			break;
 		default:
-			/* Eighths, then sixteenths, louder all the way; the kick under
-			 * the beats, so the floor is not lost. */
-			if (s >= 12 || s % 2 == 0) hit[SNURRA_DRUM_SNARE] = rise(s);
+			/* Eighths, then sixteenths on the last beat, louder all the
+			 * way; the kick under the beats, so the floor is not lost. */
+			if (s >= 12 || s % 2 == 0) hit[SNURRA_DRUM_SNARE] = rise(s, fill.from);
 			if (s % 4 == 0) hit[SNURRA_DRUM_KICK] = 0.85f;
 			break;
 		}
@@ -84,20 +99,36 @@ void snurra_fill_bass(snurra_bass_bar &bar, const snurra_fill &fill, int root, i
 		 * below, which wants to go home. */
 		for (int s = fill.from; s < 14; ++s)
 			if (is_hit(s, fill.from)) play(s, root, 1, 1);
-		play(14, next - 5, 1.5f, 1);
+		if (is_hit(15, fill.from)) {
+			play(14, next - 5, 1, 1);
+			play(15, next - 1, 1, 1);
+		} else {
+			play(14, next - 5, 1.5f, 1);
+		}
 		break;
 	case SNURRA_FILL_BREAK:
 		play(14, next - 2, 1, 0.85f);
 		play(15, next - 1, 1, 1);
 		break;
-	case SNURRA_FILL_LINEAR:
-		play(8, root, 1.5f, 1);
-		play(11, root + 12, 1, 0.9f);
-		play(13, next - 5, 1.5f, 0.95f);
+	case SNURRA_FILL_LINEAR: {
+		/* On the kicks, the root and its octave in turn, the last on the
+		 * next one's fifth below; its leading note last. */
+		bool octave = false;
+		for (int s = fill.from; s < 15; ++s) {
+			if (!is_kick(s)) continue;
+			int after = s + 1;
+			while (after < 15 && !is_kick(after)) ++after;
+			if (s == 13) play(s, next - 5, 1.5f, 0.95f);
+			else play(s, octave ? root + 12 : root, std::min(1.5f, float(after - s)), octave ? 0.9f : 1.0f);
+			octave = !octave;
+		}
 		play(15, next - 1, 1, 1);
 		break;
+	}
 	default:
-		play(8, root, 3, 0.85f);
+		/* The root held, then the walk home from the last beat. */
+		if (fill.from < 8) play(fill.from, root, float(std::min(4, 8 - fill.from)), 0.8f);
+		if (fill.from < 12) play(std::max(8, fill.from), root, float(std::min(3, 12 - std::max(8, fill.from))), 0.85f);
 		play(12, next - 5, 1.8f, 0.9f);
 		play(14, next - 2, 1, 0.95f);
 		play(15, next - 1, 1, 1);
@@ -123,12 +154,12 @@ void snurra_fill_chords(snurra_chord_bar &bar, const snurra_fill &fill) {
 		break;
 	case SNURRA_FILL_BREAK: break;
 	case SNURRA_FILL_LINEAR:
-		play(10, 1, 0.8f);
-		play(12, 1, 0.9f);
+		for (int s = fill.from; s < 14; ++s)
+			if (is_main_snare(s)) play(s, 1, 0.8f + 0.1f * float(s - fill.from) / float(std::max(1, 14 - fill.from)));
 		play(14, 1.5f, 1);
 		break;
 	default:
-		play(fill.from, float(14 - fill.from), 0.65f);
+		if (fill.from < 14) play(fill.from, float(14 - fill.from), 0.65f);
 		play(14, 1.5f, 1);
 		break;
 	}
@@ -162,7 +193,7 @@ void snurra_fill_guitar(snurra_guitar_bar &bar, const snurra_fill &fill) {
 		for (int s = fill.from; s < 16; ++s) play(s, !is_snare(s), is_snare(s) ? 1.0f : 0.5f, is_snare(s) ? 1.0f : 0.5f);
 		break;
 	default:
-		for (int s = fill.from; s < 15; ++s) play(s, true, 0.5f, rise(s));
+		for (int s = fill.from; s < 15; ++s) play(s, true, 0.5f, rise(s, fill.from));
 		play(15, false, 1, 1);
 		break;
 	}

@@ -84,6 +84,10 @@ public:
 	 * followers/fill_every where chosen.
 	 */
 	bool fill();
+	/* Whether a fill pressed starts at the next sixteenth rather than on
+	 * the next beat; kept. */
+	void set_fill_at_once(bool now);
+	bool fill_at_once() const { return m_fill_at_once; }
 	void set_fill_every(int bars);
 	int fill_every() const { return m_fill_every; }
 	QToolButton *fill_button() const { return m_fill; }
@@ -152,6 +156,7 @@ private:
 	QBoxLayout *m_tools_line = nullptr;
 	QToolButton *m_fill = nullptr;
 	class QComboBox *m_every = nullptr;
+	bool m_fill_at_once = false;
 	int m_fill_every = 0;
 	bool m_by_parts = true;
 	QToolButton *m_parts = nullptr;

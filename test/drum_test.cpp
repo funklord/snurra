@@ -422,17 +422,31 @@ void drum_test::a_sound_of_ones_own_is_played_at_the_tone() {
 	}
 }
 
-/* Wherever it is asked for, from a place still to come, half a bar long or
- * a beat, and to the end of a bar. */
+/* Wherever it is asked for, from a place still to come: the next beat,
+ * any of the four, or at once the next sixteenth; to the end of a bar, and
+ * the next bar whole where too little of this one is left. */
 void drum_test::a_fill_starts_in_time_and_never_late() {
-	for (int k = -320; k < 320; ++k) {
-		const double beat = k / 20.0;
-		snurra_fill fill;
-		const int64_t bar = snurra_fill_at(beat, fill);
-		QVERIFY(fill.from == 8 || fill.from == 12);
-		const double starts = 4.0 * double(bar) + fill.from / 4.0;
-		QVERIFY2(starts >= beat && starts - beat < 3, qPrintable(QStringLiteral("asked at %1, started at %2").arg(beat).arg(starts)));
+	for (const bool at_once : { false, true }) {
+		for (int k = -320; k < 320; ++k) {
+			const double beat = k / 20.0;
+			snurra_fill fill;
+			const int64_t bar = snurra_fill_at(beat, fill, at_once);
+			QVERIFY(fill.from >= 0 && fill.from <= 14);
+			if (!at_once) QCOMPARE(fill.from % 4, 0);
+			const double starts = 4.0 * double(bar) + fill.from / 4.0;
+			const QString said = QStringLiteral("asked at %1, started at %2").arg(beat).arg(starts);
+			QVERIFY2(starts >= beat - 1e-9 && starts - beat <= (at_once ? 0.5 : 1.0) + 1e-9, qPrintable(said));
+		}
 	}
+	/* In a bar's first beat: from its second; at once, the next sixteenth. */
+	snurra_fill fill;
+	QCOMPARE(snurra_fill_at(0.3, fill), int64_t(0));
+	QCOMPARE(fill.from, 4);
+	QCOMPARE(snurra_fill_at(0.3, fill, true), int64_t(0));
+	QCOMPARE(fill.from, 2);
+	/* In its last beat: the next bar, whole. */
+	QCOMPARE(snurra_fill_at(3.3, fill), int64_t(1));
+	QCOMPARE(fill.from, 0);
 }
 
 /* Each gesture over a busy bar of each follower's: what is before it left
@@ -442,7 +456,7 @@ void drum_test::a_fill_starts_in_time_and_never_late() {
 void drum_test::every_fill_is_one_gesture_and_lands_together() {
 	const uint16_t a_minor = 1u << 9 | 1u << 0 | 1u << 4;
 	for (int kind = 0; kind < SNURRA_FILLS; ++kind) {
-		for (int from : { 8, 12 }) {
+		for (int from = 0; from <= 14; ++from) {
 			const snurra_fill fill{ from, kind };
 			const QByteArray where = QStringLiteral("gesture %1 from %2").arg(kind).arg(from).toLatin1();
 			snurra_drum_bar drums;
@@ -460,6 +474,8 @@ void drum_test::every_fill_is_one_gesture_and_lands_together() {
 				chords[s].velocity = guitar[s].velocity = 0.5f;
 			}
 			const snurra_drum_bar was = drums;
+			const snurra_chord_bar chords_before = chords;
+			const snurra_guitar_bar guitar_before = guitar;
 			snurra_fill_drums(drums, fill);
 			snurra_fill_bass(bass, fill, 33, 29);   /* A to F */
 			snurra_fill_chords(chords, fill);
@@ -497,8 +513,8 @@ void drum_test::every_fill_is_one_gesture_and_lands_together() {
 			snurra_chord_bar next_chords;
 			snurra_guitar_bar next_guitar;
 			next_bass[6] = { true, 36, 1, 0.5f, true, false };
-			next_chords[4] = chords[4];
-			next_guitar[6] = guitar[6];
+			next_chords[4] = chords_before[4];
+			next_guitar[6] = guitar_before[6];
 			next_guitar[6].dead = true;
 			snurra_land_drums(next_drums);
 			snurra_land_bass(next_bass, 29);
