@@ -5295,6 +5295,24 @@ tagged tunes as examples -- a tune weighed against its nearest tagged
 neighbours in those, the taxonomy giving the names and the subgenres. Not
 shown in the browser until it says something.
 
+### A deck's waveform opened into its stems {#stem-lanes}
+
+Status:  settled 2026-12-18
+
+The holder, 2026-12-18: "In each waveform view we should be able to
+expand them to show the 4 stems so we can do time operations on them
+later. Also it's a row/place to put direct operations on too."
+`deck_waves.h`: a deck's lane, by its right-click menu (*Show its stems*,
+for a deck that has them), opens into its own waveform above and a row a
+stem under it, on the same time and playhead, each stem's peaks read
+from its stem file's track (the file's own, or Demucs's kept) only once
+opened, and shut, read no more. Each row begins with its name and its
+controls -- *on* (heard or not: its level on the deck) and *FX* (sent to
+the deck's effects) -- which is where operations on a stem go, the time
+operations to come among them. In lanes along the width (stacked, side
+by side); vertical lanes would want their stems as columns, not built.
+The view grows a line a stem while one is open.
+
 ### Loudness on what goes out {#out-loudness}
 
 Status:  settled 2026-12-18

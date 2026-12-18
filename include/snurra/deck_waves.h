@@ -8,6 +8,7 @@
 #include <QImage>
 #include <QColor>
 
+#include <array>
 #include <functional>
 #include <vector>
 
@@ -63,6 +64,12 @@ public:
 		unsigned hot_colour[8] = {};   /* as QRgb, 0 for the blue */
 		double loop_from = 0, loop_to = 0;
 		lights_t lights;
+		/* Its stems, where it has them (deck.h): names, and each heard or
+		 * not and sent to the effects or not. */
+		int stems = 0;
+		QString stem_name[4];
+		bool stem_on[4] = { true, true, true, true };
+		bool stem_fx[4] = {};
 		/* A mix's tracks, where it has a tracklist; and how long it is. */
 		const std::vector<snurra_chapter> *chapters = nullptr;
 		double length = 0;
@@ -77,6 +84,33 @@ public:
 	void clear_peaks(int deck);
 	/* How many columns a deck has, as read so far. */
 	int columns(int deck) const { return deck >= 0 && deck < int(m_peaks.size()) ? int(m_peaks[size_t(deck)].size()) : 0; }
+	/*
+	 * A deck's lane opened into its four stems (the holder, 2026-12-18:
+	 * "In each waveform view we should be able to expand them to show the
+	 * 4 stems so we can do time operations on them later. Also it's a
+	 * row/place to put direct operations on too"): its own waveform above,
+	 * then a row a stem, on the same time, each its name and its controls
+	 * at the row's start -- heard or not, sent to the effects or not --
+	 * where more are to come. On the lane's right-click menu, in a lane
+	 * along the width (stacked, side by side).
+	 */
+	void set_stems_open(int deck, bool open);
+	bool stems_open(int deck) const { return deck >= 0 && deck < int(m_open.size()) && m_open[size_t(deck)]; }
+	void set_stem_peaks(int deck, int stem, int first, const std::vector<snurra_peak> &values);
+	void clear_stem_peaks(int deck);
+	/* How much of a stem's peaks has been read, in columns. */
+	int stem_peaks_read(int deck, int stem) const {
+		return deck >= 0 && deck < int(m_stem_peaks.size()) && stem >= 0 && stem < 4 ? int(m_stem_peaks[size_t(deck)][size_t(stem)].size()) : 0;
+	}
+	/* Opened or shut by hand: the stems' peaks wanted, or not. */
+	std::function<void(int deck, bool open)> on_stems_open;
+	/* A stem's control pressed: `what` 0 heard, 1 sent to the effects. */
+	std::function<void(int deck, int stem, int what)> on_stem;
+	/* A stem's row and its controls, in the widget, where it is shown; an
+	 * empty rect where not. */
+	QRectF stem_row(int deck, int stem) const;
+	QRectF stem_control(int deck, int stem, int what) const;
+
 	/* Seconds shown across the width; the wheel changes it. */
 	void set_span(double seconds);
 	double span() const { return m_span; }
@@ -132,6 +166,10 @@ protected:
 
 private:
 	std::vector<std::vector<snurra_peak>> m_peaks;
+	std::vector<bool> m_open;   /* each deck's lane opened into its stems */
+	std::vector<std::array<std::vector<snurra_peak>, 4>> m_stem_peaks;
+	QRect lane_rect(int deck) const;
+	void paint_stems(class QPainter &painter, int index, const deck &where, const QRect &lane);
 	double m_span = 8;
 	layout_t m_layout = stacked;
 	/* Each deck's peaks halved again and again, each entry the loudest of

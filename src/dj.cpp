@@ -394,6 +394,11 @@ public:
 	 * track in `fine_of`. */
 	std::unique_ptr<snurra_peaks> fine;
 	QString fine_of;
+	/* Its stems read finely too, once its lane is opened into them
+	 * (deck_waves.h): from `stems_of`, a stem file, a track a stem. */
+	std::unique_ptr<snurra_peaks> stem_fine[4];
+	QString stems_of;
+	QStringList stem_names;
 	/* A controller's jog wheel (sec 3f, c3 step 4): touched, where the
 	 * hand has the record, a track frame; and the let-go of a turn made
 	 * without a touch. */
@@ -2994,6 +2999,21 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 	 * (the holder's trial, 2026-11-24). */
 	d->waves = new snurra_deck_waves(this);
 	d->waves->fill = [this](int deck, snurra_deck_waves::deck &where) { d->fill_wave(deck, where); };
+	/* A lane opened into its stems or shut: their reading begun on the next
+	 * frame (fill_wave), or ended; a stem's controls to its deck. */
+	d->waves->on_stems_open = [this](int deck, bool open) {
+		if (open || deck < 0 || deck >= d->decks.size()) return;
+		for (auto &one : d->decks[deck]->stem_fine) one.reset();
+		d->waves->clear_stem_peaks(deck);
+	};
+	d->waves->on_stem = [this](int deck, int stem, int what) {
+		snurra_tile *tile = deck >= 0 && deck < d->decks.size() ? d->decks[deck]->tile.data() : nullptr;
+		if (!tile) return;
+		snurra_deck *sound = tile->deck();
+		if (what == 0) sound->set_stem_level(stem, sound->stem_level(stem) > 0.01f ? 0.0f : 1.0f);
+		else sound->set_stem_fx(stem, !sound->stem_fx(stem));
+		qCDebug(decks_log, "deck %d's stem %d %s from its lane", deck, stem, what == 0 ? "heard or not" : "sent or not");
+	};
 	d->waves->fill_output = [this](snurra_deck_waves::lights_t &lights) { d->fill_output_lights(lights); };
 	/* Its lane's stretch boxed on the deck's stripe. */
 	d->waves->on_window = [this](int deck, double from, double to) {
@@ -5501,6 +5521,38 @@ void snurra_dj_private::fill_wave(int i, snurra_deck_waves::deck &where) {
 	if (!tile || source.isEmpty()) return;
 	snurra_deck *sound = tile->deck();
 	const int rate = std::max(1, sound->rate());
+	/* Its stems: the file's own, or Demucs's kept; read once its lane is
+	 * opened into them. */
+	where.stems = sound->stem_count();
+	if (where.stems > 0) {
+		const QString stems = !snurra_stem_names(source).isEmpty() ? source : snurra_separation::kept(source);
+		if (stems != deck->stems_of) {
+			for (auto &one : deck->stem_fine) one.reset();
+			deck->stems_of = stems;
+			deck->stem_names = stems.isEmpty() ? QStringList() : snurra_stem_names(stems);
+			waves->clear_stem_peaks(i);
+		}
+		if (waves->stems_open(i) && !stems.isEmpty() && !deck->stem_fine[0]) {
+			QPointer<snurra_deck_waves> to = waves;
+			for (int s = 0; s < 4; ++s)
+				deck->stem_fine[s] = std::make_unique<snurra_peaks>(
+				        stems, rate, snurra_peaks::per_second(snurra_deck_waves::COLUMNS_A_SECOND),
+				        [to, i, s](int first, const std::vector<snurra_peak> &values) {
+					        QMetaObject::invokeMethod(
+					                to, [to, i, s, first, values] {
+						                if (to) to->set_stem_peaks(i, s, first, values);
+					                },
+					                Qt::QueuedConnection);
+				        },
+				        s + 1);
+			qCDebug(decks_log, "deck %d's stems read for its lane, from %s", i, qUtf8Printable(stems));
+		}
+		for (int s = 0; s < 4; ++s) {
+			where.stem_name[s] = s < deck->stem_names.size() ? deck->stem_names[s] : QString();
+			where.stem_on[s] = sound->stem_level(s) > 0.01f;
+			where.stem_fx[s] = sound->stem_fx(s);
+		}
+	}
 	where.loaded = true;
 	where.playing = tile->playing();
 	where.seconds = double(sound->position_at(snurra_clock_us())) / rate;

@@ -62,18 +62,25 @@ snurra_deck_waves::snurra_deck_waves(QWidget *parent) : QWidget(parent) {
 
 void snurra_deck_waves::set_deck_count(int count) {
 	m_peaks.resize(size_t(std::max(0, count)));
+	m_open.resize(m_peaks.size(), false);
+	m_stem_peaks.resize(m_peaks.size());
 	/* Never squeezed out by the decks below: enough to see a beat --
 	 * stacked, a row a deck; side by side, one row; vertical, a lane
 	 * tall enough to read ahead in. 40 a row stacked: 48 left the deck
 	 * view taller than a 768-high laptop's screen. */
-	setMinimumHeight(m_layout == stacked ? std::max(1, count) * 40 : m_layout == side_by_side ? 64 : 240);
+	/* A lane open into its stems wants a line a stem more. */
+	const int opened_rows = upright() ? 0 : int(std::count(m_open.begin(), m_open.end(), true)) * 4 * (fontMetrics().height() + 4);
+	setMinimumHeight((m_layout == stacked ? std::max(1, count) * 40 : m_layout == side_by_side ? 64 : 240) + (m_layout == side_by_side ? std::min(opened_rows, 4 * (fontMetrics().height() + 4)) : opened_rows));
 	/* And never so tall it stops reading as a waveform: maximized, rows
 	 * as high as the window made each a wall of colour (the holder,
 	 * 2026-11-25, "don't look very good or readable maximized"). Vertical
 	 * lanes run along the height, which they use. */
 	const int line = fontMetrics().height();
-	setMaximumHeight(m_layout == stacked ? std::max(1, count) * std::max(64, line * 7)
-	                 : m_layout == side_by_side ? std::max(80, line * 8) : QWIDGETSIZE_MAX);
+	/* A lane open into its stems has four rows more, each a line high. */
+	const int opened = int(std::count(m_open.begin(), m_open.end(), true));
+	setMaximumHeight(m_layout == stacked        ? std::max(1, count) * std::max(64, line * 7) + opened * 4 * (line + 4)
+	                 : m_layout == side_by_side ? std::max(80, line * 8) + (opened ? 4 * (line + 4) : 0)
+	                                            : QWIDGETSIZE_MAX);
 	updateGeometry();
 	update();
 }
@@ -87,6 +94,98 @@ void snurra_deck_waves::set_peaks(int deck, int first, const std::vector<snurra_
 	m_pyramid[size_t(deck)].clear();   /* built again when next drawn */
 	bump_generation(deck);
 	m_stale = true;
+}
+
+void snurra_deck_waves::set_stems_open(int deck, bool open) {
+	if (deck < 0 || deck >= int(m_open.size()) || m_open[size_t(deck)] == open) return;
+	m_open[size_t(deck)] = open;
+	set_deck_count(int(m_peaks.size()));   /* its height again */
+	if (on_stems_open) on_stems_open(deck, open);
+}
+
+void snurra_deck_waves::set_stem_peaks(int deck, int stem, int first, const std::vector<snurra_peak> &values) {
+	if (deck < 0 || deck >= int(m_stem_peaks.size()) || stem < 0 || stem >= 4 || first < 0) return;
+	std::vector<snurra_peak> &peaks = m_stem_peaks[size_t(deck)][size_t(stem)];
+	if (peaks.size() < size_t(first) + values.size()) peaks.resize(size_t(first) + values.size());
+	std::copy(values.begin(), values.end(), peaks.begin() + first);
+	update();
+}
+
+void snurra_deck_waves::clear_stem_peaks(int deck) {
+	if (deck < 0 || deck >= int(m_stem_peaks.size())) return;
+	for (std::vector<snurra_peak> &one : m_stem_peaks[size_t(deck)]) one.clear();
+	update();
+}
+
+/* A deck's lane: a row of the whole width stacked, else a column. */
+QRect snurra_deck_waves::lane_rect(int i) const {
+	const int count = std::max(1, int(m_peaks.size()));
+	return m_layout == stacked ? QRect(0, height() * i / count, width(), height() * (i + 1) / count - height() * i / count)
+	                           : QRect(width() * i / count, 0, width() * (i + 1) / count - width() * i / count, height());
+}
+
+QRectF snurra_deck_waves::stem_row(int deck, int stem) const {
+	if (upright() || !stems_open(deck) || stem < 0 || stem >= 4) return {};
+	const QRect lane = lane_rect(deck);
+	const double top = lane.top() + lane.height() * 0.4, each = (lane.bottom() + 1 - top) / 4;
+	return QRectF(lane.left(), top + each * stem, lane.width(), each);
+}
+
+QRectF snurra_deck_waves::stem_control(int deck, int stem, int what) const {
+	const QRectF row = stem_row(deck, stem);
+	if (row.isEmpty()) return {};
+	const double name = fontMetrics().horizontalAdvance(QStringLiteral("vocals")) + 6, button = fontMetrics().horizontalAdvance(QStringLiteral("FX")) + 8;
+	return QRectF(row.left() + name + what * (button + 2), row.top() + 1, button, row.height() - 2);
+}
+
+/* Each stem a row under its deck's own waveform, on the same time: its
+ * peaks about the row's middle in its colour, dimmed where it is not
+ * heard; and at its start, over it, its name and its controls. */
+void snurra_deck_waves::paint_stems(QPainter &painter, int i, const deck &where, const QRect &lane) {
+	static const QColor colours[4] = { QColor(0xe0, 0x60, 0x50), QColor(0x50, 0x90, 0xe0), QColor(0x60, 0xc0, 0x70), QColor(0xe0, 0xc0, 0x40) };
+	const double pixels_a_second = lane.width() / m_span;
+	const QColor ground = palette().color(QPalette::Base);
+	for (int s = 0; s < 4; ++s) {
+		const QRectF row = stem_row(i, s);
+		if (row.isEmpty()) continue;
+		painter.fillRect(row.adjusted(0, 0, 0, -1), ground);
+		QColor colour = colours[s];
+		if (!where.stem_on[s]) colour.setAlphaF(0.25f);
+		const std::vector<snurra_peak> &peaks = m_stem_peaks[size_t(i)][size_t(s)];
+		const double middle = row.center().y(), half = row.height() / 2 - 1;
+		/* Column by column, the loudest of what it stands for. */
+		for (int x = 0; x < int(row.width()); ++x) {
+			const double from = where.seconds + (x - row.width() / 2) / pixels_a_second, to = from + 1 / pixels_a_second;
+			const int a = int(std::floor(from * COLUMNS_A_SECOND)), b = std::max(a + 1, int(std::ceil(to * COLUMNS_A_SECOND)));
+			float most = 0;
+			for (int k = std::max(0, a); k < std::min(int(peaks.size()), b); ++k) most = std::max(most, peaks[size_t(k)].all);
+			if (most <= 0) continue;
+			const double h = std::min(1.0, double(most)) * half;
+			painter.fillRect(QRectF(row.left() + x, middle - h, 1, 2 * h), colour);
+		}
+		/* Its start: the name, and a box a control, lit where on. */
+		const QColor text = palette().color(QPalette::Text);
+		const QString name = where.stem_name[s].isEmpty() ? QStringLiteral("%1").arg(s + 1) : where.stem_name[s];
+		QRectF label(row.left(), row.top(), stem_control(i, s, 0).left() - row.left(), row.height());
+		QColor shade = ground;
+		shade.setAlphaF(0.8f);
+		painter.fillRect(QRectF(row.left(), row.top(), stem_control(i, s, 1).right() + 2 - row.left(), row.height()), shade);
+		painter.setPen(text);
+		painter.drawText(label.adjusted(3, 0, 0, 0), Qt::AlignVCenter | Qt::AlignLeft, name);
+		for (int what = 0; what < 2; ++what) {
+			const QRectF box = stem_control(i, s, what);
+			const bool on = what == 0 ? where.stem_on[s] : where.stem_fx[s];
+			painter.setPen(on ? colours[s] : text);
+			painter.setBrush(on ? QBrush(QColor(colours[s].red(), colours[s].green(), colours[s].blue(), 90)) : Qt::NoBrush);
+			painter.drawRect(box.adjusted(0.5, 0.5, -0.5, -0.5));
+			painter.setPen(text);
+			painter.drawText(box, Qt::AlignCenter, what == 0 ? tr("on") : tr("FX"));
+		}
+		painter.setBrush(Qt::NoBrush);
+	}
+	/* The playhead through them all. */
+	QColor head = palette().color(QPalette::Text);
+	painter.fillRect(QRectF(lane.left() + lane.width() / 2.0, stem_row(i, 0).top(), 1, lane.bottom() + 1 - stem_row(i, 0).top()), head);
 }
 
 void snurra_deck_waves::clear_peaks(int deck) {
@@ -134,6 +233,17 @@ int snurra_deck_waves::lane_at(QPointF at, double &along) const {
  * go, it plays on. Traktor's and Serato's waveforms scratch so.
  */
 void snurra_deck_waves::mousePressEvent(QMouseEvent *event) {
+	/* A stem's control, before a scratch. */
+	if (event->button() == Qt::LeftButton)
+		for (int deck = 0; deck < int(m_open.size()); ++deck)
+			for (int stem = 0; stem < 4 && stems_open(deck); ++stem)
+				for (int what = 0; what < 2; ++what)
+					if (stem_control(deck, stem, what).contains(event->position())) {
+						if (on_stem) on_stem(deck, stem, what);
+						update();
+						event->accept();
+						return;
+					}
 	double along = 0;
 	const int deck = event->button() == Qt::LeftButton ? lane_at(event->position(), along) : -1;
 	snurra_deck_waves::deck where;
@@ -194,12 +304,14 @@ void snurra_deck_waves::paintEvent(QPaintEvent *) {
 	QColor line = colours.color(QPalette::Text);
 	line.setAlphaF(0.15f);
 	for (int i = 0; i < count; ++i) {
-		/* Its lane: a row of the whole width stacked, else a column. */
-		const QRect lane = m_layout == stacked ? QRect(0, height() * i / count, width(), height() * (i + 1) / count - height() * i / count)
-		                                       : QRect(width() * i / count, 0, width() * (i + 1) / count - width() * i / count, height());
+		QRect lane = lane_rect(i);
 		if (i > 0) painter.fillRect(m_layout == stacked ? QRect(0, lane.top(), width(), 1) : QRect(lane.left(), 0, 1, height()), line);
 		deck where;
 		if (fill) fill(i, where);
+		/* Opened into its stems: its own waveform above them. */
+		const bool stems = !upright() && stems_open(i) && where.stems > 0;
+		const QRect whole = lane;
+		if (stems) lane.setHeight(int(lane.height() * 0.4));
 		painter.save();
 		/* A vertical lane is a horizontal one turned a quarter: time runs
 		 * down it, what is to come below the playhead. */
@@ -222,6 +334,7 @@ void snurra_deck_waves::paintEvent(QPaintEvent *) {
 		}
 		paint_lane(painter, i, where, along, across);
 		painter.restore();
+		if (stems) paint_stems(painter, i, where, whole);
 		if (where.loaded) paint_lights(painter, lights_rect(i), where.lights, QString());
 	}
 	if (fill_output) {
@@ -552,6 +665,19 @@ void snurra_deck_waves::contextMenuEvent(QContextMenuEvent *event) {
 		action->setCheckable(true);
 		action->setChecked(chosen == choice.second);
 		connect(action, &QAction::triggered, this, [this, value = choice.second] { choose_layout(value); });
+	}
+	/* The lane under the hand, opened into its stems or shut. */
+	double along = 0;
+	const int deck = lane_at(event->pos(), along);
+	if (deck >= 0 && !upright()) {
+		snurra_deck_waves::deck where;
+		if (fill) fill(deck, where);
+		menu.addSeparator();
+		QAction *stems = menu.addAction(stems_open(deck) ? tr("Hide its stems") : tr("Show its stems"));
+		stems->setObjectName(QStringLiteral("snurra-waves-stems"));
+		stems->setEnabled(where.stems > 0 || stems_open(deck));
+		if (where.stems <= 0) stems->setToolTip(tr("It has no stems: separate it first"));
+		connect(stems, &QAction::triggered, this, [this, deck] { set_stems_open(deck, !stems_open(deck)); });
 	}
 	/* And how every waveform looks. */
 	menu.addSeparator();

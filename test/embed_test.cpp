@@ -242,6 +242,7 @@ private slots:
 	void hot_cues_are_set_gone_to_and_kept();
 	void a_hot_cue_set_in_a_loop_saves_the_loop();
 	void a_deck_shows_its_tracks_stems_and_a_controller_turns_one_off();
+	void a_decks_waveform_opens_into_its_stems();
 	void a_deck_playing_a_track_has_its_stems_once_it_is_separated();
 	void a_track_is_separated_on_its_load_when_asked();
 	void the_browser_marks_what_mixes_with_the_deck_heard();
@@ -10891,6 +10892,72 @@ void embed_test::a_deck_playing_a_track_has_its_stems_once_it_is_separated() {
 #endif
 #else
 	QSKIP("built without stems (CONFIG_SNURRA_STEMS)");
+#endif
+}
+
+/*
+ * A deck's waveform opened into its four stems (deck_waves.h): a row a
+ * stem under its own, each stem's peaks read, its name, and its controls
+ * working the deck -- heard or not, sent to the effects or not. Shut, no
+ * more is read.
+ */
+void embed_test::a_decks_waveform_opens_into_its_stems() {
+#if defined(CONFIG_SNURRA_STEMS) && defined(CONFIG_SNURRA_DJ)
+	const QString ffmpeg = QStandardPaths::findExecutable(QStringLiteral("ffmpeg"));
+	if (ffmpeg.isEmpty()) QSKIP("no ffmpeg");
+	QTemporaryDir dir;
+	auto encode = [&](const QStringList &args) {
+		QProcess one;
+		one.start(ffmpeg, QStringList{ "-nostdin", "-hide_banner", "-loglevel", "error", "-y" } + args);
+		return one.waitForFinished(30000) && one.exitCode() == 0;
+	};
+	const QString plain = dir.filePath(QStringLiteral("plain.flac"));
+	QVERIFY(encode({ "-f", "lavfi", "-i", "sine=f=440:d=6", "-c:a", "flac", plain }));
+	const QString kept = snurra_separation::kept_file(plain);
+	QVERIFY(QDir().mkpath(QFileInfo(kept).path()));
+	QStringList args{ "-i", plain };
+	for (int k = 0; k < 4; ++k) args << "-f" << "lavfi" << "-i" << QStringLiteral("sine=f=%1:d=6").arg(220 * (k + 1));
+	for (int k = 0; k < 5; ++k) args << "-map" << QString::number(k);
+	const QStringList names{ "drums", "bass", "other", "vocals" };
+	for (int k = 0; k < 4; ++k) args << QStringLiteral("-metadata:s:a:%1").arg(k + 1) << QStringLiteral("title=") + names[k];
+	args << "-c:a" << "flac" << "-f" << "matroska" << kept;
+	QVERIFY(encode(args));
+	auto gone = qScopeGuard([kept] { QFile::remove(kept); });
+	snurra_dj dj;
+	dj.resize(1400, 900);
+	dj.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&dj));
+	snurra_media media;
+	media.path = plain;
+	QVERIFY(dj.load(0, media));
+	snurra_tile *tile = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChild<snurra_tile *>();
+	QVERIFY(tile);
+	QTRY_VERIFY_WITH_TIMEOUT(tile->deck()->stem_count() == 4, 10000);
+	auto *waves = dj.findChild<snurra_deck_waves *>();
+	QVERIFY(waves && waves->isVisible());
+	QVERIFY(waves->stem_row(0, 0).isEmpty());
+	const int was = waves->maximumHeight();
+	waves->set_stems_open(0, true);
+	QVERIFY(waves->maximumHeight() > was);
+	QTRY_VERIFY_WITH_TIMEOUT(waves->stem_peaks_read(0, 3) > 300, 10000);   /* 6 s, 100 a second */
+	for (int s = 0; s < 4; ++s) QVERIFY(!waves->stem_row(0, s).isEmpty());
+	QVERIFY(waves->stem_row(0, 3).bottom() <= waves->stem_row(1, 0).top() || waves->stem_row(1, 0).isEmpty());
+	/* Its controls: the bass off, the vocals sent. */
+	QTRY_VERIFY(waves->stem_control(0, 1, 0).height() > 4);
+	QTest::mouseClick(waves, Qt::LeftButton, {}, waves->stem_control(0, 1, 0).center().toPoint());
+	QCOMPARE(tile->deck()->stem_level(1), 0.0f);
+	QTest::mouseClick(waves, Qt::LeftButton, {}, waves->stem_control(0, 1, 0).center().toPoint());
+	QCOMPARE(tile->deck()->stem_level(1), 1.0f);
+	QTest::mouseClick(waves, Qt::LeftButton, {}, waves->stem_control(0, 3, 1).center().toPoint());
+	QVERIFY(tile->deck()->stem_fx(3));
+	/* Shut: nothing of them left, nor read. */
+	waves->set_stems_open(0, false);
+	QCOMPARE(waves->stem_peaks_read(0, 0), 0);
+	QTest::qWait(300);
+	QCOMPARE(waves->stem_peaks_read(0, 0), 0);
+	QCOMPARE(waves->maximumHeight(), was);
+#else
+	QSKIP("built without stems or the decks view");
 #endif
 }
 
