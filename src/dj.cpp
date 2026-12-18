@@ -890,6 +890,16 @@ public:
 	snurra_sound_fx_panel *sounds = nullptr;
 	QDialog *sounds_window = nullptr;
 	QToolButton *sounds_button = nullptr;
+	/* Or in a layout's slot "sounds" (a phone's section). */
+	bool sounds_placed = false;
+	void show_sounds(bool on) {
+		if (sounds_placed) return;
+		if (on) {
+			sounds_window->layout()->addWidget(sounds);
+			sounds->show();
+		}
+		snurra_show_over(sounds_window, on);
+	}
 	void stop_preview();
 	int chosen_listener = 0;     /* the one a "listen here" moves */
 	QTimer *follow = nullptr;
@@ -1242,6 +1252,7 @@ public:
 		if (pad) pad->set_touch(touch);
 #ifdef CONFIG_SNURRA_FOLLOWERS
 		if (rack) rack->set_touch(touch);
+		if (sounds) sounds->set_touch(touch);
 #endif
 		if (mixer) mixer->set_wanted(!touch);
 	}
@@ -3345,8 +3356,9 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 			        if (!d->engine) d->engine = snurra_shared_engine();
 			        return d->engine.get();
 		        },
-		        [this](int64_t &at_us, double &seconds) { d->leading_beat(at_us, seconds); }, d->sounds_window);
-		d->sounds_window->layout()->addWidget(d->sounds);
+		        [this](int64_t &at_us, double &seconds) { d->leading_beat(at_us, seconds); }, this);
+		d->sounds->hide();
+		d->slot_widgets.insert(QStringLiteral("sounds"), d->sounds);
 		d->sounds_button = new QToolButton(this);
 		d->sounds_button->setObjectName(QStringLiteral("snurra-sounds-toggle"));
 		d->sounds_button->setText(tr("SOUNDS"));
@@ -3356,7 +3368,7 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 		snurra_show_on(d->sounds_button);
 		snurra_dj_private::may_narrow(d->sounds_button);
 		d->buttons->addWidget(d->sounds_button);
-		connect(d->sounds_button, &QToolButton::toggled, this, [this](bool on) { snurra_show_over(d->sounds_window, on); });
+		connect(d->sounds_button, &QToolButton::toggled, this, [this](bool on) { d->show_sounds(on); });
 		connect(d->sounds_window, &QDialog::finished, this, [this] { d->sounds_button->setChecked(false); });
 		d->name_master();
 		/* The master's beat kept on the leading deck's, while it has any
@@ -3695,6 +3707,16 @@ bool snurra_dj::set_layout(const QString &which, QString *error) {
 			d->show_rack(d->rack_button->isChecked());
 		}
 #endif
+		d->sounds_placed = placed.contains(QStringLiteral("sounds"));
+		button_row::offer(d->sounds_button, !d->sounds_placed);
+		if (d->sounds_placed) {
+			d->sounds_button->setChecked(false);
+			d->sounds_window->hide();
+			d->sounds->show();
+		} else {
+			d->sounds->hide();
+			d->show_sounds(d->sounds_button->isChecked());
+		}
 		d->layout_now = which;
 		d->make_sections();
 		d->set_touch(d->layout.touch());

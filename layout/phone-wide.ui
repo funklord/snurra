@@ -180,13 +180,18 @@
    <item>
     <widget class="QWidget" name="pad_part" native="true">
      <property name="section" stdset="0"><string>pad</string></property>
-     <layout class="QVBoxLayout" name="pad_rows">
+     <!-- The sound effects' pads beside the touch pad: a side's height is
+          what the screen has least of. -->
+     <layout class="QHBoxLayout" name="pad_rows" stretch="3,2">
       <property name="leftMargin"><number>0</number></property>
       <property name="topMargin"><number>0</number></property>
       <property name="rightMargin"><number>0</number></property>
       <property name="bottomMargin"><number>0</number></property>
       <item>
        <widget class="QWidget" name="pad" native="true"/>
+      </item>
+      <item>
+       <widget class="QWidget" name="sounds" native="true"/>
       </item>
      </layout>
     </widget>

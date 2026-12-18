@@ -9,7 +9,8 @@
  needs their room, the music's list having been two rows high, 2026-12-17)
  and one section at a time of the rest, chosen at the bottom where a thumb
  is: the music, the cues and loop, the EQ and key, the decks' effects and
- drums, the touch pad, the bass follower, the drum follower, the master's. A widget
+ drums, the touch pad and the sound effects' pads, the bass follower, the
+ drum follower, the master's. A widget
  with a `section` property is one of those, one with `not_in` is gone from
  those it names, and `touch` on the top widget
  asks for controls a finger can press (layout.h). Slots as in snurra.ui;
@@ -222,6 +223,9 @@
       <property name="bottomMargin"><number>0</number></property>
       <item>
        <widget class="QWidget" name="pad" native="true"/>
+      </item>
+      <item>
+       <widget class="QWidget" name="sounds" native="true"/>
       </item>
      </layout>
     </widget>

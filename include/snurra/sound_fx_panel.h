@@ -8,11 +8,13 @@
 
 #include "snurra/sound_fx.h"
 
-class QComboBox;
 class QGridLayout;
+class snurra_choice;
 class QLabel;
 class QPushButton;
+class QToolButton;
 class QTimer;
+class QVBoxLayout;
 class snurra_engine;
 class snurra_knob;
 
@@ -42,6 +44,9 @@ public:
 	/* A pad's sound as played: the kit's usual, or as changed. */
 	snurra_sound sound(int pad) const { return m_pads[size_t(pad)]; }
 	QPushButton *pad_button(int pad) const { return m_buttons[size_t(pad)]; }
+	/* For a finger (a phone's section): the kit, the quantize and the
+	 * pads in a row, to play; a pad's settings are the desktop's. */
+	void set_touch(bool touch);
 	/* The sounds' maker, once a press has made it; none before. */
 	snurra_sound_fx *maker() const { return m_fx; }
 
@@ -62,11 +67,17 @@ private:
 	int m_chosen = 0;
 	std::array<snurra_sound, SNURRA_SOUND_PADS> m_pads;
 	std::array<QPushButton *, SNURRA_SOUND_PADS> m_buttons{};
-	QComboBox *m_kits = nullptr;
-	QComboBox *m_quantize = nullptr;
-	QComboBox *m_kind = nullptr;
-	QComboBox *m_trigger = nullptr;
-	QComboBox *m_echo_time = nullptr;
+	snurra_choice *m_kits = nullptr;
+	snurra_choice *m_quantize = nullptr;
+	snurra_choice *m_kind = nullptr;
+	snurra_choice *m_trigger = nullptr;
+	snurra_choice *m_echo_time = nullptr;
+	QGridLayout *m_pad_grid = nullptr;
+	QWidget *m_editing = nullptr;   /* the chosen pad's row, its knobs, the echo */
+	QWidget *m_top = nullptr;       /* the kit and the quantize, as lists */
+	QToolButton *m_more = nullptr;  /* the same in a menu, for a finger */
+	QVBoxLayout *m_column = nullptr;
+	bool m_touch = false;
 	snurra_knob *m_level = nullptr;
 	snurra_knob *m_echo_feedback = nullptr;
 	snurra_knob *m_echo_mix = nullptr;

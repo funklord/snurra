@@ -5080,7 +5080,14 @@ into.
   and only then (`sounds/kitK/padP/...`); *Usual* forgets them.
 - **A controller plays them**: `sound_pad_1` to `_5` (a note on to its
   note off, lit while sounding), `sound_level` and `sound_echo`, learned
-  as any control is. Not yet: a phone's section.
+  as any control is.
+- **On a phone, a row to play** in the touch pad's section: the five pads
+  and a *Kit* button whose sheet chooses the kit and the quantize; beside
+  the touch pad when the phone lies on its side, whose height is least.
+  A pad's settings are the desktop's. A section of its own was tried
+  first: one more button wrapped the section bar into a second row and
+  every other section lost the height (the phone tests' EQ asked 685 of
+  683).
 - Rejected: samples on a card, as the device has (the holder: synthesized,
   with parameters, and small); the effect units' own *siren*
   (`fx.h`), which stays a beat effect with one setting.

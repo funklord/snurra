@@ -8,6 +8,8 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLoggingCategory>
+#include <QMenu>
+#include <QToolButton>
 #include <QPushButton>
 #include <QSettings>
 #include <QTimer>
@@ -18,6 +20,8 @@
 
 #include "snurra/clock.h"
 #include "snurra/controls.h"
+#include "snurra/in_window.h"
+#include "snurra/tile.h"
 #include "snurra/engine.h"
 
 Q_LOGGING_CATEGORY(sound_fx_panel_log, "snurra.sound_fx.panel")
@@ -48,17 +52,20 @@ snurra_sound_fx_panel::snurra_sound_fx_panel(std::function<snurra_engine *()> en
         : QWidget(parent), m_engine(std::move(engine)), m_beat(std::move(beat)) {
 	setObjectName(QStringLiteral("snurra-sounds"));
 	auto *column = new QVBoxLayout(this);
+	m_column = column;
 	column->setContentsMargins(4, 4, 4, 4);
 
 	/* The kit, and how presses keep time. */
-	auto *top = new QHBoxLayout;
-	m_kits = new QComboBox(this);
+	m_top = new QWidget(this);
+	auto *top = new QHBoxLayout(m_top);
+	top->setContentsMargins(0, 0, 0, 0);
+	m_kits = new snurra_choice(m_top);
 	m_kits->setObjectName(QStringLiteral("snurra-sounds-kit"));
 	m_kits->setAccessibleName(tr("Sound kit"));
 	m_kits->setToolTip(tr("Which kit the pads play: each kind of music its own sounds"));
 	for (int k = 0; k < SNURRA_SOUND_KITS; ++k) m_kits->addItem(snurra_sound_kit_usual(k).name);
 	top->addWidget(m_kits, 1);
-	m_quantize = new QComboBox(this);
+	m_quantize = new snurra_choice(m_top);
 	m_quantize->setObjectName(QStringLiteral("snurra-sounds-quantize"));
 	m_quantize->setAccessibleName(tr("Quantize"));
 	m_quantize->setToolTip(tr("A press waits for the next beat, or part of one, of the deck heard most; off, it plays at once"));
@@ -69,10 +76,11 @@ snurra_sound_fx_panel::snurra_sound_fx_panel(std::function<snurra_engine *()> en
 	m_quantize->addItem(tr("To 2 beats"));
 	m_quantize->addItem(tr("To the bar"));
 	top->addWidget(m_quantize);
-	column->addLayout(top);
+	column->addWidget(m_top);
 
 	/* The pads: the big one, then four, as on the device. */
 	auto *pads = new QGridLayout;
+	m_pad_grid = pads;
 	for (int p = 0; p < SNURRA_SOUND_PADS; ++p) {
 		auto *button = new QPushButton(this);
 		button->setObjectName(QStringLiteral("snurra-sounds-pad-%1").arg(p));
@@ -85,22 +93,56 @@ snurra_sound_fx_panel::snurra_sound_fx_panel(std::function<snurra_engine *()> en
 		connect(button, &QPushButton::released, this, [this, p] { release(p); });
 		/* Its own toggling is not its state: the sound is. */
 		connect(button, &QPushButton::clicked, this, [this] { light(); });
-		if (p == 0) pads->addWidget(button, 0, 0, 1, 4);
-		else pads->addWidget(button, 1, p - 1);
 	}
+	/* For a finger: the kit and the quantize in a menu at the row's end. */
+	m_more = new QToolButton(this);
+	m_more->setObjectName(QStringLiteral("snurra-sounds-more"));
+	m_more->setText(tr("Kit"));
+	m_more->setAccessibleName(tr("Sound kit and quantize"));
+	/* A sheet over the window, as a phone's menus are (in_window.h). */
+	connect(m_more, &QToolButton::clicked, this, [this] {
+		auto *menu = new QMenu(m_more);
+		menu->setAttribute(Qt::WA_DeleteOnClose);
+		for (int k = 0; k < m_kits->count(); ++k) {
+			QAction *one = menu->addAction(m_kits->itemText(k), this, [this, k] {
+				m_kits->setCurrentIndex(k);
+				emit m_kits->activated(k);
+			});
+			one->setCheckable(true);
+			one->setChecked(k == m_kit);
+		}
+		menu->addSeparator();
+		for (int q = 0; q < m_quantize->count(); ++q) {
+			QAction *one = menu->addAction(m_quantize->itemText(q), this, [this, q] {
+				m_quantize->setCurrentIndex(q);
+				emit m_quantize->activated(q);
+			});
+			one->setCheckable(true);
+			one->setChecked(q == m_quantize->currentIndex());
+		}
+		snurra_popup_menu(menu, m_more, m_more->mapToGlobal(QPoint(0, m_more->height())));
+	});
 	column->addLayout(pads);
+	set_touch(false);
+
+	/* What a finger does not need: below, to hide in one. */
+	m_editing = new QWidget(this);
+	auto *editing = new QVBoxLayout(m_editing);
+	editing->setContentsMargins(0, 0, 0, 0);
+	column->addWidget(m_editing);
+	column->addStretch(1);
 
 	/* The pad last played: its kind, its trigger, its settings. */
 	auto *chosen_row = new QHBoxLayout;
-	m_chosen_name = new QLabel(this);
+	m_chosen_name = new QLabel(m_editing);
 	chosen_row->addWidget(m_chosen_name);
-	m_kind = new QComboBox(this);
+	m_kind = new snurra_choice(this);
 	m_kind->setObjectName(QStringLiteral("snurra-sounds-kind"));
 	m_kind->setAccessibleName(tr("Sound"));
 	m_kind->setToolTip(tr("What the pad plays, made as it plays: nothing is sampled"));
 	for (int k = 0; k < SNURRA_SOUND_KINDS; ++k) m_kind->addItem(snurra_sound_name(snurra_sound_kind(k)));
 	chosen_row->addWidget(m_kind, 1);
-	m_trigger = new QComboBox(this);
+	m_trigger = new snurra_choice(this);
 	m_trigger->setObjectName(QStringLiteral("snurra-sounds-trigger"));
 	m_trigger->setAccessibleName(tr("Trigger"));
 	m_trigger->setToolTip(tr("Held: sounds while pressed. Latched: one press on, the next off. Once: a press plays it through"));
@@ -112,7 +154,7 @@ snurra_sound_fx_panel::snurra_sound_fx_panel(std::function<snurra_engine *()> en
 	m_usual->setObjectName(QStringLiteral("snurra-sounds-usual"));
 	m_usual->setToolTip(tr("The pad as its kit has it, forgetting what was changed"));
 	chosen_row->addWidget(m_usual);
-	column->addLayout(chosen_row);
+	editing->addLayout(chosen_row);
 
 	auto *knobs = new QHBoxLayout;
 	for (int i = 0; i < SNURRA_SOUND_PARAMS; ++i) {
@@ -127,11 +169,11 @@ snurra_sound_fx_panel::snurra_sound_fx_panel(std::function<snurra_engine *()> en
 			if (!m_showing) set_param(i, value / 100.0f);
 		});
 	}
-	column->addLayout(knobs);
+	editing->addLayout(knobs);
 
 	/* The echo over them all, and their level. */
 	auto *bottom = new QHBoxLayout;
-	m_echo_time = new QComboBox(this);
+	m_echo_time = new snurra_choice(this);
 	m_echo_time->setObjectName(QStringLiteral("snurra-sounds-echo-time"));
 	m_echo_time->setAccessibleName(tr("Echo time"));
 	m_echo_time->setToolTip(tr("How long the echo takes to come back, in beats of the deck heard most"));
@@ -153,7 +195,7 @@ snurra_sound_fx_panel::snurra_sound_fx_panel(std::function<snurra_engine *()> en
 	m_echo_feedback = knob(QStringLiteral("snurra-sounds-echo-feedback"), tr("Repeats"), tr("How much of the echo comes back again"), 45);
 	m_echo_mix = knob(QStringLiteral("snurra-sounds-echo-mix"), tr("Echo"), tr("How much of the echo is heard"), 35);
 	m_level = knob(QStringLiteral("snurra-sounds-level"), tr("Level"), tr("How loud the sounds are over the mix"), 70);
-	column->addLayout(bottom);
+	editing->addLayout(bottom);
 
 	/* What was chosen before; where nothing was, the usual. */
 	const QSettings kept = settings();
@@ -214,6 +256,36 @@ snurra_sound_fx_panel::snurra_sound_fx_panel(std::function<snurra_engine *()> en
 
 snurra_sound_fx_panel::~snurra_sound_fx_panel() {
 	if (m_fx && m_engine_used) m_engine_used->remove_generator(m_fx, snurra_clock_us() + DYING_US);
+}
+
+void snurra_sound_fx_panel::set_touch(bool touch) {
+	m_touch = touch;
+	m_column->setContentsMargins(touch ? 0 : 4, touch ? 0 : 4, touch ? 0 : 4, touch ? 0 : 4);
+	m_top->setVisible(!touch);
+	m_pad_grid->removeWidget(m_more);
+	if (touch) m_pad_grid->addWidget(m_more, 0, SNURRA_SOUND_PADS);
+	m_more->setVisible(touch);
+	m_more->setMinimumHeight(touch ? snurra_tile::TOUCH : 0);
+	for (int p = 0; p < SNURRA_SOUND_PADS; ++p) {
+		QPushButton *button = m_buttons[size_t(p)];
+		m_pad_grid->removeWidget(button);
+		/* A finger's row shares the width, whatever the names. */
+		button->setSizePolicy(touch ? QSizePolicy::Ignored : QSizePolicy::Preferred, QSizePolicy::Fixed);
+		if (touch) {
+			m_pad_grid->addWidget(button, 0, p);
+			button->setMinimumHeight(snurra_tile::TOUCH);
+		} else {
+			if (p == 0) m_pad_grid->addWidget(button, 0, 0, 1, 4);
+			else m_pad_grid->addWidget(button, 1, p - 1);
+			button->setMinimumHeight(p == 0 ? 72 : 48);
+		}
+	}
+	for (snurra_choice *one : { m_kits, m_quantize, m_kind, m_trigger, m_echo_time }) {
+		if (!one) continue;
+		one->set_touch(touch);
+		one->setMinimumHeight(touch ? snurra_tile::TOUCH : 0);
+	}
+	if (m_editing) m_editing->setVisible(!touch);
 }
 
 void snurra_sound_fx_panel::load_kit() {
