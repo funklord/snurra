@@ -1,3 +1,9 @@
+snurra (0.32-001) unstable; urgency=medium
+
+  * Every section fits the Fold3's cover screen with Android's large text.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Fri, 18 Dec 2026 02:17:10 +0100
+
 snurra (0.32) unstable; urgency=medium
 
   * On a deck, loops, hot cues, SYNC, the phase meter and the waveform's
