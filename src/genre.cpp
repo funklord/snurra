@@ -137,6 +137,7 @@ const std::vector<snurra_genre> GENRES = {
 	{ "Electronica", "Glitch", 80, 140, BR, VN, 1998, 0, "glitch;glitch hop", "electronic" },
 	{ "Electronica", "Folktronica", 80, 130, AF, VS, 2000, 0, "folktronica", "electronic" },
 	/* synth and electronic pop */
+	{ "Synth", "Synth", 90, 150, AF, VA, 1977, 0, "synth;synthesizer music;electronic pop", "electronic" },
 	{ "Synth", "Synthpop", 105, 135, F4, VL, 1979, 1992, "synthpop;synth pop;synth-pop;electropop", "electronic" },
 	{ "Synth", "New Wave", 110, 160, AF, VL, 1977, 1988, "new wave", "band" },
 	{ "Synth", "Italo Disco", 110, 128, F4, VL, 1979, 1990, "italo disco;italo", "electronic" },

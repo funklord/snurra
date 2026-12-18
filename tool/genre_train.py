@@ -1,0 +1,248 @@
+#!/usr/bin/env python3
+"""The genre's network, taught on the AcousticBrainz Genre dataset by what
+its sources agree on (project.md #genre).
+
+	genre_train.py DATA_DIR OUT.inc [--hidden 64] [--epochs 6] [--quick]
+
+DATA_DIR holds the dataset's label files (*-train.tsv.bz2 and
+*-validation.tsv.bz2 of discogs, lastfm, tagtraum) and features/*.bin from
+genre_features.py. Each source's labels are put onto snurra's taxonomy
+(src/genre.cpp, read for its names and aliases, spellings to letters only:
+"deephouse" is "deep house"); a recording is taught the most particular
+entry two sources agree on, or, where one source alone speaks, its entry
+at half the weight; where they disagree, it is left out. The network is
+year.cpp's shape -- the 135 numbers, each against its mean and spread,
+one hidden layer -- with an output for every entry: a family is the sum
+of its entries. Judged on the dataset's validation half, never taught on.
+OUT.inc is for genre.cpp to include.
+"""
+
+import bz2
+import glob
+import math
+import os
+import re
+import sys
+import time
+
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+BANDS = 27
+WIDTH = 5 * BANDS
+
+
+def letters(text):
+	return re.sub(r"[^a-z]", "", text.lower())
+
+
+def taxonomy():
+	"""The entries of src/genre.cpp: (family, name, aliases) each."""
+	source = open(os.path.join(HERE, "..", "src", "genre.cpp")).read()
+	entries = re.findall(r'\{ "([^"]+)", "([^"]+)", [^,]+, [^,]+, \w+, \w+, \d+, \d+, "([^"]*)", "(\w+)" \}', source)
+	nodes = [(family, name, [a for a in aliases.split(";") if a]) for family, name, aliases, _ in entries]
+	by = {}
+	for i, (family, name, aliases) in enumerate(nodes):
+		for word in [name] + aliases:
+			by.setdefault(letters(word), i)
+	family_of = []
+	for family, name, _ in nodes:
+		family_of.append(next(i for i, n in enumerate(nodes) if n[1] == family))
+	return nodes, by, family_of
+
+
+def entries_of(label, by):
+	"""A dataset label's entries: its subgenre's, else its genre's; parts of
+	"funk / soul" and "folk, world, & country" each."""
+	found = set()
+	for part in re.split(r"[/,&]", label.split("---")[-1]):
+		if letters(part) in by:
+			found.add(by[letters(part)])
+	if not found and "---" in label:
+		for part in re.split(r"[/,&]", label.split("---")[0]):
+			if letters(part) in by:
+				found.add(by[letters(part)])
+	return found
+
+
+def labels(data, split, by, family_of):
+	"""recording id -> (entry, weight) by the sources' agreement."""
+	votes = {}
+	for source in ("discogs", "lastfm", "tagtraum"):
+		path = os.path.join(data, f"acousticbrainz-mediaeval-{source}-{split}.tsv.bz2")
+		with bz2.open(path, "rt") as f:
+			next(f)
+			for line in f:
+				parts = line.rstrip("\n").split("\t")
+				said = set()
+				for label in parts[2:]:
+					if label:
+						said |= entries_of(label, by)
+				if said:
+					votes.setdefault(parts[0], []).append(said)
+	out = {}
+	for recording, said in votes.items():
+		count = {}
+		for one in said:
+			# A subgenre speaks for its family too.
+			for e in one | {family_of[e] for e in one}:
+				count[e] = count.get(e, 0) + 1
+		agreed = [e for e, n in count.items() if n >= 2]
+		subs = [e for e in agreed if family_of[e] != e]
+		fams = [e for e in agreed if family_of[e] == e]
+		if len(subs) == 1:
+			out[recording] = subs[0], 1.0
+		elif len(fams) == 1:
+			out[recording] = fams[0], 1.0
+		elif len(said) == 1:
+			subs = [e for e in said[0] if family_of[e] != e]
+			fams = {family_of[e] for e in said[0]}
+			if len(subs) == 1:
+				out[recording] = subs[0], 0.5
+			elif len(fams) == 1:
+				out[recording] = fams.pop(), 0.5
+	return out
+
+
+def features(data, quick):
+	files = sorted(glob.glob(os.path.join(data, "features", "*.bin")))
+	if quick:
+		files = files[:1]
+	kind = np.dtype([("id", "S16"), ("x", "<f4", (WIDTH,))])
+	parts = [np.fromfile(f, dtype=kind) for f in files]
+	every = np.concatenate(parts) if parts else np.zeros(0, dtype=kind)
+	import uuid
+	index = {uuid.UUID(bytes=bytes(r)).hex: i for i, r in enumerate(every["id"])}
+	return every["x"], index
+
+
+def main():
+	args = [a for a in sys.argv[1:] if not a.startswith("--")]
+	if len(args) != 2:
+		sys.exit(__doc__)
+	data, target = args
+	hidden = int(sys.argv[sys.argv.index("--hidden") + 1]) if "--hidden" in sys.argv else 64
+	epochs = int(sys.argv[sys.argv.index("--epochs") + 1]) if "--epochs" in sys.argv else 6
+	quick = "--quick" in sys.argv
+	nodes, by, family_of = taxonomy()
+	classes = len(nodes)
+	print(f"{classes} entries in the taxonomy, {len(set(family_of))} families", flush=True)
+	x, index = features(data, quick)
+	print(f"{len(index)} recordings' numbers", flush=True)
+	sets = {}
+	for split in ("train", "validation"):
+		told = labels(data, split, by, family_of)
+		rows, ys, ws = [], [], []
+		for recording, (entry, weight) in told.items():
+			i = index.get(recording.replace("-", ""))
+			if i is not None:
+				rows.append(i)
+				ys.append(entry)
+				ws.append(weight)
+		sets[split] = (np.array(rows, dtype=np.int64), np.array(ys, dtype=np.int64), np.array(ws, dtype=np.float32))
+		print(f"{split}: {len(told)} labelled by agreement, {len(rows)} of them with numbers", flush=True)
+	if quick and len(sets["validation"][0]) == 0:
+		# One archive alone: a tenth of its own taught kept back to judge by.
+		rows, ys, ws = sets["train"]
+		cut = len(rows) // 10
+		sets["validation"] = (rows[:cut], ys[:cut], ws[:cut])
+		sets["train"] = (rows[cut:], ys[cut:], ws[cut:])
+	train_rows, train_y, train_w = sets["train"]
+	# The rare weighed up: rock has some thirty times house's examples, and
+	# taught as they come it would answer rock. By one over the square root
+	# of an entry's count, the usual middle way between as they come and
+	# all alike.
+	counts = np.bincount(train_y, minlength=classes).astype(np.float32)
+	train_w = train_w * (1 / np.sqrt(np.maximum(counts[train_y], 1)))
+	train_w = (train_w / train_w.mean()).astype(np.float32)
+	mean = x[train_rows].mean(axis=0)
+	scale = x[train_rows].std(axis=0) + 1e-6
+
+	def scaled(rows):
+		return np.clip((x[rows] - mean) / scale, -4, 4).astype(np.float32)
+
+	rng = np.random.default_rng(1)
+	w1 = (rng.standard_normal((hidden, WIDTH)) * math.sqrt(2 / WIDTH)).astype(np.float32)
+	b1 = np.zeros(hidden, np.float32)
+	w2 = (rng.standard_normal((classes, hidden)) * math.sqrt(1 / hidden)).astype(np.float32)
+	b2 = np.zeros(classes, np.float32)
+	params = [w1, b1, w2, b2]
+	m = [np.zeros_like(p) for p in params]
+	v = [np.zeros_like(p) for p in params]
+	step = 0
+	rate, batch = 1e-3, 1024
+	for epoch in range(epochs):
+		order = rng.permutation(len(train_rows))
+		took = time.time()
+		loss_sum = 0.0
+		for start in range(0, len(order), batch):
+			pick = order[start:start + batch]
+			xb, yb, wb = scaled(train_rows[pick]), train_y[pick], train_w[pick]
+			h = xb @ w1.T + b1
+			a = np.maximum(h, 0)
+			z = a @ w2.T + b2
+			z -= z.max(axis=1, keepdims=True)
+			p = np.exp(z)
+			p /= p.sum(axis=1, keepdims=True)
+			loss_sum += float(-(np.log(p[np.arange(len(yb)), yb] + 1e-9) * wb).sum())
+			g = p
+			g[np.arange(len(yb)), yb] -= 1
+			g *= (wb / wb.sum())[:, None]
+			grads = [None] * 4
+			grads[2] = g.T @ a
+			grads[3] = g.sum(axis=0)
+			ga = (g @ w2) * (h > 0)
+			grads[0] = ga.T @ xb
+			grads[1] = ga.sum(axis=0)
+			step += 1
+			for k in range(4):
+				m[k] = 0.9 * m[k] + 0.1 * grads[k]
+				v[k] = 0.999 * v[k] + 0.001 * grads[k] * grads[k]
+				params[k] -= rate * (m[k] / (1 - 0.9 ** step)) / (np.sqrt(v[k] / (1 - 0.999 ** step)) + 1e-8)
+		print(f"epoch {epoch + 1}: loss {loss_sum / max(1, train_w.sum()):.3f}, {time.time() - took:.0f} s", flush=True)
+
+	# Judged on what it was not taught.
+	rows, ys, ws = sets["validation"]
+	fam = np.array(family_of)
+	z = np.maximum(scaled(rows) @ w1.T + b1, 0) @ w2.T + b2
+	z -= z.max(axis=1, keepdims=True)
+	p = np.exp(z)
+	p /= p.sum(axis=1, keepdims=True)
+	families = sorted(set(family_of))
+	fp = np.stack([p[:, fam == f].sum(axis=1) for f in families], axis=1)
+	best = np.array(families)[fp.argmax(axis=1)]
+	right = best == fam[ys]
+	print(f"validation: {len(rows)} recordings; the family right {100 * right.mean():.1f}%")
+	sure = np.sort(fp, axis=1)
+	margin = sure[:, -1] - sure[:, -2]
+	for least in (0.2, 0.4, 0.6):
+		named = margin >= least
+		if named.any():
+			print(f"  where the family stands {least} above the next: {100 * named.mean():.0f}% named, {100 * right[named].mean():.1f}% right")
+	is_sub = fam[ys] != ys
+	if is_sub.any():
+		sub_right = p[is_sub].argmax(axis=1) == ys[is_sub]
+		print(f"  subgenres taught: {is_sub.sum()}, the entry right {100 * sub_right.mean():.1f}%")
+
+	with open(target, "w") as out:
+		out.write("/* The network genre.cpp asks, as taught (project.md #genre): made by\n * tool/genre_train.py, not written. */\n")
+		out.write(f"constexpr int GENRE_BANDS = {BANDS}, GENRE_HIDDEN = {hidden}, GENRE_CLASSES = {classes};\n")
+		out.write("constexpr const char *GENRE_NAMES[GENRE_CLASSES] = {\n" + ",\n".join(f'\t"{n[1]}"' for n in nodes) + "\n};\n")
+
+		def array(name, values):
+			out.write(f"constexpr float {name}[{len(values)}] = {{\n")
+			for i in range(0, len(values), 12):
+				out.write("\t" + ", ".join(f"{float(x):.4g}f" for x in values[i:i + 12]) + ",\n")
+			out.write("};\n")
+
+		array("GENRE_MEAN", mean)
+		array("GENRE_SCALE", scale)
+		array("GENRE_IN", w1.ravel())
+		array("GENRE_IN_BIAS", b1)
+		array("GENRE_OUT", w2.ravel())
+		array("GENRE_OUT_BIAS", b2)
+	print(f"written to {target}")
+
+
+if __name__ == "__main__":
+	main()
