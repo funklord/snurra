@@ -11,6 +11,7 @@
 
 #include "snurra/drum_follower.h"
 #include "snurra/fill.h"
+#include "snurra/arrange.h"
 #include "snurra/fx.h"
 #include "snurra/clock.h"
 #include "test_bytes.h"
@@ -89,6 +90,7 @@ class drum_test : public QObject {
 	Q_OBJECT
 
 private slots:
+	void parts_begin_on_a_phrase_and_fills_lead_into_them();
 	void it_hears_where_each_part_hits();
 	void follow_takes_the_tracks_own_pattern();
 	void density_is_the_hits_in_a_bar();
@@ -513,6 +515,48 @@ void drum_test::every_fill_is_one_gesture_and_lands_together() {
 	snurra_fill_chords(none, snurra_fill{ 8, SNURRA_FILL_HITS });
 	snurra_land_chords(none);
 	for (const snurra_chord_step &step : none) QVERIFY(!step.on);
+}
+
+/* Parts found a little off: each begun on its nearest bar, then on a
+ * phrase from the one before; the fill in the bar before each, not one
+ * early; a fill every 4 bars counted from its part's first, not from the
+ * track's. A part's time here is its bar, in seconds. */
+void drum_test::parts_begin_on_a_phrase_and_fills_lead_into_them() {
+	snurra_structure structure;
+	for (double bar : { 1.0, 8.6, 16.3, 23.2, 24.6 }) {
+		snurra_section part;
+		part.kind = SNURRA_PART;
+		part.at_us = qint64(bar * 1e6);
+		structure.parts.push_back(part);
+	}
+	structure.parts[1].energy = 0.1f;   /* a quiet one between */
+	const std::vector<int64_t> starts = snurra_part_bars(structure, [](qint64 us) { return double(us) / 1e6; });
+	/* 8.6 is 8 bars after 1 less a bar: 9. 16.3 is 7 after: 17. 23.2 is 6
+	 * after, no phrase within a bar: 23. 24.6 is 2 after: 25. */
+	QCOMPARE(starts, (std::vector<int64_t>{ 1, 9, 17, 23, 25 }));
+	/* Down into the quiet part, from the bar before it, and not before. */
+	QVERIFY(!snurra_place_in_bars(structure, starts, 7, 0).leads);
+	snurra_place place = snurra_place_in_bars(structure, starts, 8, 0);
+	QVERIFY(place.leads);
+	QCOMPARE(place.fill.kind, int(SNURRA_FILL_BREAK));
+	QCOMPARE(snurra_place_in_bars(structure, starts, 9, 0).playing, SNURRA_PLAY_THIN);
+	/* Up out of it, a roll through half the bar. */
+	place = snurra_place_in_bars(structure, starts, 16, 0);
+	QVERIFY(place.leads);
+	QCOMPARE(place.fill.from, 8);
+	QCOMPARE(place.fill.kind, int(SNURRA_FILL_ROLL));
+	/* A part of 2 bars leads into nothing. */
+	QVERIFY(!snurra_place_in_bars(structure, starts, 24, 0).leads);
+	/* Every 4 bars from where the part began, bar 1: bars 4 and 8 (8 leads
+	 * anyway); from 17, bar 20 -- not 19, as counted from the track's. */
+	QVERIFY(snurra_place_in_bars(structure, starts, 4, 4).leads);
+	QVERIFY(!snurra_place_in_bars(structure, starts, 3, 4).leads);
+	QVERIFY(snurra_place_in_bars(structure, starts, 20, 4).leads);
+	QVERIFY(!snurra_place_in_bars(structure, starts, 19, 4).leads);
+	/* None known: every 4 from the track's first bar, as before. */
+	QVERIFY(snurra_place_in_bars(snurra_structure{}, {}, 3, 4).leads);
+	QVERIFY(!snurra_place_in_bars(snurra_structure{}, {}, 4, 4).leads);
+	QCOMPARE(snurra_place_in_bars(snurra_structure{}, {}, 4, 0).playing, SNURRA_PLAY_FULL);
 }
 
 int run_drum_tests(int argc, char **argv) {

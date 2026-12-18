@@ -220,12 +220,15 @@ bool snurra_follower::filling() const {
 	return on() && now >= 0 && bar >= now && bar <= now + 1;
 }
 
-/* Where bar `bar` is among the track's parts; as with none, where they are
- * not known or not to be played by. */
+/* Where bar `bar` is among the track's parts, each begun on a bar and a
+ * phrase (snurra_part_bars); as with none, where they are not known or not
+ * to be played by. A fill every so many bars counts from its part's first. */
 snurra_place snurra_follower::place_of(int64_t bar, const lead_t &lead) const {
-	if (!by_parts() || !lead.structure || lead.rate <= 0) return {};
-	const double from = lead.frame_of(double(4 * bar + m_one.load(std::memory_order_relaxed))), to = lead.frame_of(double(4 * bar + 4 + m_one.load(std::memory_order_relaxed)));
-	return snurra_place_of(*lead.structure, std::llround((from + to) / 2 * 1e6 / lead.rate), std::llround((to - from) * 1e6 / lead.rate));
+	const int every = m_fill_every.load(std::memory_order_relaxed);
+	if (!by_parts() || !lead.structure || lead.rate <= 0) return snurra_place_in_bars(snurra_structure{}, {}, bar, every);
+	const int one = m_one.load(std::memory_order_relaxed);
+	const std::vector<int64_t> starts = snurra_part_bars(*lead.structure, [&lead, one](qint64 us) { return (lead.beat_of(double(us) * lead.rate / 1e6) - one) / 4; });
+	return snurra_place_in_bars(*lead.structure, starts, bar, every);
 }
 
 /* The fill in bar `bar`, if any: the one asked for, else the one out of its
@@ -237,14 +240,8 @@ bool snurra_follower::fill_of(int64_t bar, const lead_t &lead, snurra_fill &fill
 		return true;
 	}
 	const snurra_place place = place_of(bar, lead);
-	if (place.leads) {
-		fill = place.fill;
-		return true;
-	}
-	const int every = m_fill_every.load(std::memory_order_relaxed);
-	if (every <= 0 || bar < 0 || (bar + 1) % every != 0) return false;
-	fill.from = 8;
-	fill.kind = int((bar / every) % SNURRA_FILLS);
+	if (!place.leads || bar < 0) return false;
+	fill = place.fill;
 	return true;
 }
 

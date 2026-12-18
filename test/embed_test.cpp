@@ -14696,14 +14696,15 @@ void embed_test::followers_play_by_the_tracks_parts() {
 	part(SNURRA_VERSE, 16 * BAR, 0.7f);
 	part(SNURRA_PART, 18 * BAR, 0.9f);
 	part(SNURRA_PART, 30 * BAR, 0.4f);
-	auto place = [&made](int bar) { return snurra_place_of(made, bar * BAR + BAR / 2, BAR); };
+	const std::vector<int64_t> starts = snurra_part_bars(made, [](qint64 us) { return double(us) / BAR; });
+	auto place = [&made, &starts](int bar) { return snurra_place_in_bars(made, starts, bar, 0); };
 	QCOMPARE(int(place(0).playing), int(SNURRA_PLAY_THIN));
 	QVERIFY(!place(6).leads && place(7).leads && place(7).fill.kind == SNURRA_FILL_ROLL && place(7).fill.from == 8);
 	QCOMPARE(int(place(8).playing), int(SNURRA_PLAY_FULL));
 	QVERIFY(place(15).leads && place(15).fill.kind == SNURRA_FILL_BREAK && place(15).fill.from == 12);
 	QVERIFY(place(16).playing == SNURRA_PLAY_HELD && !place(17).leads);   /* two bars: no part to lead out of */
 	QVERIFY(place(20).playing == SNURRA_PLAY_FULL && place(31).playing == SNURRA_PLAY_HELD && !place(60).leads);
-	QCOMPARE(int(snurra_place_of(snurra_structure(), 0, BAR).playing), int(SNURRA_PLAY_FULL));
+	QCOMPARE(int(snurra_place_in_bars(snurra_structure(), {}, 0, 0).playing), int(SNURRA_PLAY_FULL));
 
 	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("followers")); });
 	QTemporaryDir dir;

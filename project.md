@@ -212,6 +212,13 @@ them holds anything else up.
   judged and mended by itself, and LRCLIB is still asked only at a press,
   since it is told what is played. Asked by itself for every tune loaded
   would be more automatic and tell it more. Best guess: at a press.
+- *The fills' "earliest opportune moment (only 4/4)"* (2026-12-18,
+  #follow-parts): taken as the fills held to the track's 4-bar count; now
+  counted from each part, parts on a phrase. If it meant a fill pressed by
+  hand -- which starts at the next half bar, or on the last beat -- say
+  where it should start instead. And *"the drums are getting half 1/4 beat
+  off occasionally still"*: an eighth of a beat late or early, or half a
+  beat? With which track, so it can be measured.
 
 - ~~`make deb` -- missing.~~ **Built 2026-12-07** (the holder,
   2026-11-25: "snurra has no make deb? aren't you following
@@ -2407,6 +2414,20 @@ back -- no ghost notes, nothing between the eighths, a little softer; a
 breakdown, an intro and a quiet bridge thin -- no kick or snare, one held
 bass note and one held chord a half bar. A track in letters goes by each
 part's loudness: in full within 5 dB of its loudest, thin 9 dB under it.
+
+**Parts begin on a bar and a phrase** (the holder, 2026-12-18, seeing it in
+the followers' view: "The 4/8/16 fills aren't aligning correctly (one too
+early), which means music structure detection isn't 100%"). A bar led
+into the next part when the next bar's middle was in it, so a part found
+more than half a bar early took the fill a bar early; and *fill every*
+counted from the track's first bar, so a track whose phrases do not begin
+there -- a pickup, an odd intro -- had every fill out. Now each part
+begins on its nearest bar, and one within a bar of a whole number of 4
+bars after the one before is put there (`snurra_part_bars`); the fill
+every 4, 8 or 16 counts from its part's first bar. Assumed: the holder's
+"the fills don't come in at the earliest opportune moment (only 4/4)" is
+the same fault seen from the other side, the fills held to the track's
+4-bar count rather than the music's; asked (#asked-2026-12-17).
 
 **The last bar of a part leads into the next** with a fill chosen by where
 it goes: up, a roll through half the bar; down, a break on the last beat; on

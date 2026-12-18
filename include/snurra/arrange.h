@@ -8,6 +8,10 @@
 #include "snurra/guitar_follower.h"
 #include "snurra/sections.h"
 
+#include <cstdint>
+#include <functional>
+#include <vector>
+
 /*
  * The followers playing as a band does, by what part of the track they are
  * in (project.md #follow-parts; the holder, 2026-12-17: "we want the
@@ -28,9 +32,19 @@ struct snurra_place {
 	bool leads = false;   /* its part's last bar, and `fill` takes it to the next */
 	snurra_fill fill;
 };
-/* Of a bar whose middle is at `us`, a bar lasting `bar_us`. Before the
- * first part and with no parts known: full, as with no parts at all. */
-snurra_place snurra_place_of(const snurra_structure &structure, qint64 us, qint64 bar_us);
+/*
+ * The bar each part starts on, the parts' times given in bars (`bar_of`,
+ * from the bars' count): the nearest bar, then onto a phrase -- a part a
+ * bar either side of a whole number of 4 bars after the one before is
+ * taken as that number, as a band plays them and a part is found a little
+ * off (the holder, 2026-12-18: fills "one too early, which means music
+ * structure detection isn't 100%").
+ */
+std::vector<int64_t> snurra_part_bars(const snurra_structure &structure, const std::function<double(qint64 us)> &bar_of);
+/* Bar `bar`'s place among them -- before the first part and with no parts
+ * known, full, as with no parts at all; with `every` (bars, 0 none), a fill also
+ * on the last bar of each `every` counted from its part's first. */
+snurra_place snurra_place_in_bars(const snurra_structure &structure, const std::vector<int64_t> &starts, int64_t bar, int every);
 
 void snurra_arrange_drums(snurra_drum_bar &bar, snurra_playing playing);
 void snurra_arrange_bass(snurra_bass_bar &bar, snurra_playing playing);
