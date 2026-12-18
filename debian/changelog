@@ -1,3 +1,17 @@
+snurra (0.33) unstable; urgency=medium
+
+  * A large library starts quickly: its tags are kept in an SQLite store,
+    and tags coming in no longer remake the list under folders.
+  * What is found of each tune is written beside it: a .snurra.json in each
+    folder, with the hot cues set by hand, and the lyrics as song.lrc.
+  * The whole library is scanned ahead in the background, the tunes on the
+    decks first, and last each tune's lyrics by Whisper while nothing plays.
+  * A channel's EQ is three knobs with kill switches by default, or the
+    drawn line for every channel; the master's EQ is drawn.
+  * Names that look like markup are shown as they are written.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Fri, 18 Dec 2026 13:08:33 +0100
+
 snurra (0.32-001) unstable; urgency=medium
 
   * Every section fits the Fold3's cover screen with Android's large text.

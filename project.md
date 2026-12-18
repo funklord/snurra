@@ -192,12 +192,13 @@ and everything above it knows nothing of SFTP or fuzznet.
 **Asked 2026-12-17, the holder's to say** {#asked-2026-12-17}: none of
 them holds anything else up.
 
-- *Tags written into the files.* Other programs read BPM and key from a
-  file's own tags more readily than from rekordbox's XML. snurra has
-  written into no file so far; best guess: not unless asked, tune by tune.
-- *Whisper on every tune loaded.* On since 0.22, some minutes of the
-  graphics card a tune; if that is in the way of a set, off by
-  `screen/make_on_load`, or better, only while nothing plays.
+- ~~*Tags written into the files.*~~ **Answered 2026-12-18** (the holder:
+  "Write everything into files next to the files or into the files tags"):
+  beside them, `.snurra.json` and `song.lrc` (#scans, *Written beside the
+  tunes*); into their own tags not yet, as that changes every stamp kept.
+- ~~*Whisper on every tune loaded.*~~ **Answered 2026-12-18** ("Whisper
+  probably should run last on every track"): every tune of the library,
+  last, while nothing plays (#scans, *Ahead*).
 - ~~*The drawn EQ as the master's*~~ **Answered 2026-12-18** (the holder:
   "We need an EQ per track and a main EQ. The main EQ is always a drawn EQ
   the per channel EQ is settable to drawn EQ (for all simultaneously) but
