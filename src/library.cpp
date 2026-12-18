@@ -490,27 +490,63 @@ private:
 	}
 	/* Flat, the rows' new places -- a sort -- told by the source's own
 	 * indexes, so what is chosen stays chosen; under folders, remade. */
+	/*
+	 * Under folders a sort moves tunes within their folders and no tune
+	 * into another, so the folders stay and each one's tunes are put in
+	 * the new order: a re-sort as each batch of tags came was a whole
+	 * remaking, a reset of the view, ten thousand tunes 79 times over two
+	 * minutes from the start, up to a second of the window each (the
+	 * holder, 2026-12-18: "the huge dir loading slowdown when snurra is
+	 * started").
+	 */
 	void about_to_relayout() {
-		if (!follows()) {
+		if (m_remaking > 0) {
 			begin_remake();
 			return;
 		}
 		emit layoutAboutToBeChanged();
 		m_kept = persistentIndexList();
 		m_kept_source.clear();
-		for (const QModelIndex &one : std::as_const(m_kept)) m_kept_source << QPersistentModelIndex(mapToSource(one));
+		for (const QModelIndex &one : std::as_const(m_kept)) m_kept_source << QPersistentModelIndex(is_folder(one) ? QModelIndex() : mapToSource(one));
+		m_rows_before.clear();
+		if (!m_flat && sourceModel()) {
+			const int rows = sourceModel()->rowCount();
+			m_rows_before.reserve(rows);
+			for (int row = 0; row < rows; ++row) m_rows_before << QPersistentModelIndex(sourceModel()->index(row, NAME));
+		}
+		m_relaying = true;
 	}
 	void relayout() {
-		if (!follows()) {
+		if (!m_relaying) {
 			end_remake();
 			return;
 		}
+		m_relaying = false;
+		if (!m_flat) {
+			std::vector<int> moved(m_rows_before.size(), -1);
+			bool whole = sourceModel() && int(moved.size()) == sourceModel()->rowCount();
+			for (qsizetype row = 0; whole && row < m_rows_before.size(); ++row) whole = (moved[size_t(row)] = m_rows_before[row].row()) >= 0;
+			if (whole) {
+				reorder(m_root.get(), moved);
+			} else {
+				qCDebug(library_log, "a sort that lost tunes: the list remade");
+				remake();
+			}
+			m_rows_before.clear();
+		}
 		QModelIndexList now;
-		for (int i = 0; i < m_kept.size(); ++i) now << mapFromSource(m_kept_source.value(i));
+		for (int i = 0; i < m_kept.size(); ++i) now << (m_kept_source.value(i).isValid() || !is_folder(m_kept[i]) ? mapFromSource(m_kept_source.value(i)) : m_kept[i]);
 		changePersistentIndexList(m_kept, now);
 		m_kept.clear();
 		m_kept_source.clear();
 		emit layoutChanged();
+	}
+	/* Each folder's tunes at their rows after a sort, in its order. */
+	void reorder(node *at, const std::vector<int> &moved) {
+		for (int &tune : at->tunes) tune = moved[size_t(tune)];
+		std::sort(at->tunes.begin(), at->tunes.end());
+		for (size_t i = 0; i < at->tunes.size(); ++i) m_place[size_t(at->tunes[i])] = { at, int(at->folders.size() + i) };
+		for (const auto &folder : at->folders) reorder(folder.get(), moved);
 	}
 
 	/* The tree, under folders; flat, nothing but an empty root. */
@@ -539,14 +575,14 @@ private:
 					common = same;
 				}
 			}
+		/* Each folder's by name, as a folder may hold hundreds. */
+		QHash<const node *, QHash<QString, node *>> named;
 		for (int row = 0; row < rows; ++row) {
 			node *at = m_root.get();
 			if (!m_flat) {
 				const QStringList &path = parts[size_t(row)];
 				for (int i = std::max(0, common); i < path.size(); ++i) {
-					node *next = nullptr;
-					for (const auto &child : at->folders)
-						if (child->name == path[i]) next = child.get();
+					node *&next = named[at][path[i]];
 					if (!next) {
 						at->folders.push_back(std::make_unique<node>());
 						next = at->folders.back().get();
@@ -605,8 +641,10 @@ private:
 	bool m_flat = true;
 	int m_remaking = 0;   /* begun and not yet ended */
 	bool m_held = false;
-	QModelIndexList m_kept;                       /* across a sort, flat */
+	QModelIndexList m_kept;                       /* across a sort */
 	QList<QPersistentModelIndex> m_kept_source;
+	QList<QPersistentModelIndex> m_rows_before;   /* each tune, under folders, as a sort begins */
+	bool m_relaying = false;
 	QCollator m_counting;
 };
 
@@ -746,6 +784,14 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 	m_filter->setSourceModel(m_model);
 	m_folders = new library_folders_model(this);
 	m_folders->setSourceModel(m_filter);
+	m_resort = new QTimer(this);
+	m_resort->setSingleShot(true);
+	m_resort->setInterval(1500);
+	connect(m_resort, &QTimer::timeout, this, [this] {
+		if (!std::exchange(m_resort_wanted, false)) return;
+		qCDebug(library_log, "tags came: %d tunes sorted again", int(m_model->rowCount()));
+		m_filter->setDynamicSortFilter(true);
+	});
 	m_view = new library_view(this, this);
 	m_indentation = m_view->indentation();
 	/* Before the view has the model: its own slot, first, forgets what it
@@ -1695,9 +1741,11 @@ void snurra_library::changed_under(const QHash<QString, qint64> &folders, const 
 void snurra_library::tagged(const std::vector<std::pair<QString, snurra_tags>> &told) {
 	/* Sorted and searched once for the batch, not once a tune: sorted by
 	 * name, each title re-sorted the whole list. */
-	const bool dynamic = m_filter->dynamicSortFilter();
+	const bool dynamic = m_filter->dynamicSortFilter() || m_resort_wanted;
 	m_filter->setDynamicSortFilter(false);
-	m_folders->hold();
+	/* No folder moves for a tag: the folders are kept, and a sort puts
+	 * each one's tunes in order (library_folders_model::relayout). Held,
+	 * each batch was the whole list remade. */
 	QHash<QString, QMap<QString, QString>> marks;
 	for (const auto &[path, tags] : told) {
 		QStandardItem *name = m_items.value(path);
@@ -1773,8 +1821,14 @@ void snurra_library::tagged(const std::vector<std::pair<QString, snurra_tags>> &
 	}
 	/* An artist's name now there is searched by (filterAcceptsRow). */
 	if (!m_search->text().trimmed().isEmpty()) m_filter->set_words(m_search->text());
-	if (dynamic) m_filter->setDynamicSortFilter(true);
-	m_folders->release();
+	/* Sorted again a second and a half after tags begin to come, and so
+	 * at most that often, not after each batch: ten thousand names compared as people count, a batch every
+	 * few hundred milliseconds as a big folder is read, held the window
+	 * up and moved the list under a finger. */
+	if (dynamic) {
+		m_resort_wanted = true;
+		if (!m_resort->isActive()) m_resort->start();
+	}
 }
 
 void snurra_library::find_tempos() {

@@ -25,6 +25,7 @@ class QLabel;
 class QLineEdit;
 class QMimeData;
 class QStandardItem;
+class QTimer;
 class QStandardItemModel;
 class QTreeView;
 class library_filter;
@@ -232,6 +233,9 @@ private:
 	QSet<QString> m_wanted;         /* asked to be scanned in full, and not yet */
 	int m_asked = 0, m_found = 0;
 	bool m_finding = false;
+	/* Sorted again at most each 1.5 s while tags come (tagged). */
+	QTimer *m_resort = nullptr;
+	bool m_resort_wanted = false;
 	class QPushButton *m_find = nullptr;
 	void stop_tempos();
 	void set_margins();

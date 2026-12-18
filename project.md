@@ -3012,7 +3012,18 @@ tune is looked for first now. Across a remaking, the folder entered, those
 opened and the rows chosen are kept by name, and the list stays where it
 was scrolled (`a_large_library_lists_and_is_tagged_without_remaking_the_list`,
 all three views: flat 0 remakings, under folders a batch's worth at
-most). `shown()`, the
+most). **Tags are no remaking at all since 2026-12-18** (the holder: "the
+huge dir loading slowdown when snurra is started"): a tag moves no tune
+into another folder, so a sort under folders keeps the folders and puts
+each one's tunes in their new order, a layout change and no reset, with
+what is open and chosen as it was. The holder's 10,714 tunes over NFS
+were remade 79 times in the first two minutes after the start, up to a
+second of the window each, and are remade only while the folder is first
+read now; and sorted again at most every second and a half while tags
+come, not for each batch, as ten thousand names compared as people count
+were most of what was left. The window's own thread spent 3.7 s of the
+first 40 where it spent 7.0
+(`tags_coming_in_move_tunes_within_their_folders`). `shown()`, the
 browse knob and Enter follow the view: a folder's own tunes, the tree
 in its order. A folder of the browser's slot (`folders`, below) is
 still the top folder; Folders and Tree are inside it. Tested in

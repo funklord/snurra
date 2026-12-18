@@ -165,6 +165,7 @@ private slots:
 	void loop_plays_again_from_the_start();
 	void the_library_lists_finds_and_hands_out_tunes();
 	void the_library_shows_its_folders_entered_or_as_a_tree();
+	void tags_coming_in_move_tunes_within_their_folders();
 	void a_fingers_library_scrolls_rather_than_drags();
 	void the_librarys_columns_keep_the_widths_dragged();
 	void a_file_dropped_on_a_tile_takes_its_place();
@@ -1397,6 +1398,54 @@ void embed_test::a_fingers_library_scrolls_rather_than_drags() {
 	/* For a mouse a held press is the start of a drag: no menu. */
 	held();
 	QVERIFY2(offered.isEmpty(), qPrintable(offered.join(QLatin1Char(' '))));
+}
+
+/*
+ * Tags read as a folder is shown, under folders: the list is not made
+ * anew for them -- no reset, a folder open stays open and the tune chosen
+ * stays chosen -- and sorted by name, each folder's tunes come into the
+ * order of their titles. Made anew for each batch, ten thousand tunes were reset 79
+ * times in the first two minutes (the holder, 2026-12-18: "the huge dir
+ * loading slowdown when snurra is started").
+ */
+void embed_test::tags_coming_in_move_tunes_within_their_folders() {
+	const QString ffmpeg = QStandardPaths::findExecutable(QStringLiteral("ffmpeg"));
+	if (ffmpeg.isEmpty()) QSKIP("no ffmpeg");
+	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("library/view")); });
+	QTemporaryDir dir;
+	/* Named in one order, titled in the other. */
+	const QStringList files{ QStringLiteral("a/1.mp3"), QStringLiteral("a/2.mp3"), QStringLiteral("a/3.mp3"), QStringLiteral("b/4.mp3") };
+	const QStringList titles{ QStringLiteral("zulu"), QStringLiteral("yankee"), QStringLiteral("xray"), QStringLiteral("whiskey") };
+	for (int i = 0; i < files.size(); ++i) {
+		QVERIFY(QDir(dir.path()).mkpath(QFileInfo(files[i]).path()));
+		QCOMPARE(QProcess::execute(ffmpeg, { QStringLiteral("-v"), QStringLiteral("error"), QStringLiteral("-y"), QStringLiteral("-f"), QStringLiteral("lavfi"), QStringLiteral("-i"),
+		                                     QStringLiteral("sine=440:d=1"), QStringLiteral("-metadata"), QStringLiteral("title=") + titles[i], dir.filePath(files[i]) }),
+		         0);
+	}
+	snurra_library library;
+	library.resize(900, 500);
+	library.set_view(snurra_library::tree_view);
+	library.set_folder(dir.path());
+	library.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&library));
+	QTreeView *view = library.findChild<QTreeView *>();
+	QAbstractItemModel *model = view->model();
+	QTRY_VERIFY_WITH_TIMEOUT(!library.scanning() && model->rowCount() == 2, 5000);
+	const QModelIndex a = model->index(0, 0);
+	QCOMPARE(a.data().toString(), QStringLiteral("a"));
+	view->expand(a);
+	view->sortByColumn(0, Qt::AscendingOrder);   /* by name, as its header pressed */
+	QSignalSpy reset(model, &QAbstractItemModel::modelAboutToBeReset);
+	auto in_a = [&] {
+		QStringList seen;
+		for (int row = 0; row < model->rowCount(model->index(0, 0)); ++row) seen << model->index(row, 0, model->index(0, 0)).data().toString();
+		return seen;
+	};
+	view->setCurrentIndex(model->index(0, 0, model->index(0, 0)));
+	QTRY_COMPARE_WITH_TIMEOUT(in_a(), (QStringList{ "xray", "yankee", "zulu" }), 10000);
+	QCOMPARE(reset.size(), 0);
+	QVERIFY(view->isExpanded(model->index(0, 0)));
+	QCOMPARE(view->currentIndex().data().toString(), QStringLiteral("zulu"));
 }
 
 void embed_test::the_library_shows_its_folders_entered_or_as_a_tree() {
