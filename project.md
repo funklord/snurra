@@ -5377,9 +5377,35 @@ heard most, by how loud it is beside it, in time within 15 ms and wholly
 apart at half a beat; the rating's 90 s window's mean takes the set's
 number down to 60 of itself at worst (`in_time`). It compares two
 tracks' grids, never a track's onsets with its own grid, so a shuffle,
-a 2-step or a syncopation cannot lower it. **Next:** syncopation as a
-part that raises the number -- Witek and others (2014) found groove and
-pleasure highest at a middle amount of it.
+a 2-step or a syncopation cannot lower it.
+
+**Syncopation adds** (the holder: it "often actually increase[s]
+catchiness substantially rather than reducing" it; Witek, Clarke,
+Wallentin, Kringelbach and Vuust, "Syncopation, body-movement and
+pleasure in groove music", PLOS ONE 2014: groove and pleasure highest at
+a middle amount). Measured per track (`syncopation`, kept as its own
+group, `s1`, so every kept reading is read again by the scan): below 3.5
+kHz -- not the hats, whose offbeats are none -- each beat's sixteenths, a
+strike on a weak one with the stronger after it empty, weighed by how
+much weaker (Longuet-Higgins and Lee), a shuffle's late "e" and "a"
+looked for up to a triplet's lateness; as a share of all struck. On the
+collection, 2026-12-18: progressive house four on the floor 0.10 to 0.18
+(Voight Kampff, Savannah), UK garage and 2-step 0.22 to 0.37 (Artful
+Dodger's "Outrageous", MJ Cole's "Gotta Have It", Sunship's "Quilts"),
+jungle and breakbeat 0.25 (Shy FX's "Original Nuttah", The Prodigy's
+"Breathe"), the KLF's "It's Grim Up North" 0.40; James Brown none (no
+grid: his tempo drifts). Its **groove**: none at 0.12 and under, most at
+0.27, none again from 0.42; up to a quarter of the way to the top, never
+down. Ten tracks are the whole of its calibration: say so where it
+matters.
+
+**The holder's test of the live rating** (2026-12-18): "KLF - It's grim
+up north (Radio edit)" -- "purposely made uncompromisingly bad to see if
+DJs would still play it", in the holder's account -- rated a steady 2 to
+4 as it played, rising only at the end with its anthem: "the rating is
+working exceptionally well". As a whole track it measures 57 (0.40 of it
+comes back); a 90 s window of it, little. Measured again after the
+voice's change: unchanged, its voice not known.
 
 ### The set rated as it plays {#live-rating}
 

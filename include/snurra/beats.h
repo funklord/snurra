@@ -52,6 +52,11 @@ struct snurra_beat_grid {
 	 * track its beat smears (James Brown's "I Got You" 0.0 whole, 0.34
 	 * so). -1 not known. */
 	float pulse = -1;
+	/* How much of its beat is struck off the strong places with the strong
+	 * place after left empty -- syncopation, after Longuet-Higgins and Lee
+	 * -- below 3.5 kHz, a shuffle's late sixteenths allowed for: 0 none,
+	 * 1 all. -1 not known. */
+	float syncopation = -1;
 
 	/* Every value as the analysis now works it out; false where some were
 	 * kept by an older version of theirs, unknown here, and want the
@@ -85,7 +90,7 @@ struct snurra_beat_grid {
  * say, marketing and radio decide more than the sound. `parts`, where
  * given, has each 0 to 1. */
 struct snurra_catchy_parts {
-	float repeat = -1, hook = -1, pulse = -1, tonal = -1, words = -1, voice = -1, in_time = -1;
+	float repeat = -1, hook = -1, pulse = -1, tonal = -1, words = -1, voice = -1, in_time = -1, groove = -1;
 };
 int snurra_catchiness(const snurra_beat_grid &grid, double lyrics_repeat = -1, snurra_catchy_parts *parts = nullptr, double voice = -1, double in_time = -1);
 

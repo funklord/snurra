@@ -813,6 +813,7 @@ void catchy_of(const std::vector<std::array<float, 12>> &blocks, snurra_beat_gri
 }
 
 static void on_the_beat(const onsets_t &found, snurra_beat_grid &grid);
+static float syncopation_of(const onsets_t &found, const snurra_beat_grid &grid);
 
 snurra_beat_grid snurra_find_beats(snurra_source &source, int rate, const std::function<bool()> &stop) {
 	const onsets_t found = onsets(source, rate, stop);
@@ -827,6 +828,7 @@ snurra_beat_grid snurra_find_beats(snurra_source &source, int rate, const std::f
 	grid.peak = found.peak;
 	if (!(stop && stop())) catchy_of(found.blocks, grid, rate);
 	grid.pulse = pulse_of(found, rate, stop);
+	grid.syncopation = syncopation_of(found, grid);
 	return grid;
 }
 
@@ -867,6 +869,49 @@ private:
  * alike however many bins they have. On the 523 clips of the Ballroom set
  * in four time, their beats marked by hand, right for 95 in a hundred.
  */
+/*
+ * Syncopation (snurra_beat_grid::syncopation): in each band below 3.5 kHz
+ * -- the kick, the bass, the snare's body, what plays the riff; not the
+ * hats, whose offbeats are no syncopation -- each beat's sixteenths, a
+ * strike on a weak one with the stronger after it empty: the "and" or the
+ * "a" with the next beat empty, the "e" with the "and" empty, weighed by
+ * how much weaker (Longuet-Higgins and Lee's metric weights: beat 0,
+ * "and" -1, "e" and "a" -2). As a share of all that is struck. A shuffle
+ * plays its "e" and "a" late, up to a triplet's: they are looked for that
+ * far on.
+ */
+static float syncopation_of(const onsets_t &found, const snurra_beat_grid &grid) {
+	if (!grid.valid()) return -1;
+	const double period = grid.period / HOP, first = (grid.first - WINDOW / 2.0) / HOP;
+	if (period < 8) return -1;
+	double off = 0, all = 0;
+	for (size_t b = 0; b < 5; ++b) {
+		const std::vector<float> &band = found.bands[b];
+		if (band.size() < 64) continue;
+		/* Each band by its own strong strikes. */
+		std::vector<float> sorted(band);
+		std::nth_element(sorted.begin(), sorted.begin() + std::ptrdiff_t(sorted.size() * 95 / 100), sorted.end());
+		const double strong = std::max(1e-9, double(sorted[sorted.size() * 95 / 100]));
+		auto at = [&band, strong](double from, double to) {
+			float most = 0;
+			for (int i = std::max(0, int(std::floor(from))); i <= std::min(int(band.size()) - 1, int(std::ceil(to))); ++i) most = std::max(most, band[size_t(i)]);
+			return std::min(1.0, double(most) / strong);
+		};
+		const double sixteenth = period / 4, swing = period / 12;
+		for (double place = first; place + 2 * period < double(band.size()); place += period) {
+			if (place < 1) continue;
+			const double one = at(place - 1, place + 1);
+			const double e = at(place + sixteenth - 1, place + sixteenth + swing);
+			const double and_ = at(place + 2 * sixteenth - 1, place + 2 * sixteenth + 1);
+			const double a = at(place + 3 * sixteenth - 1, place + 3 * sixteenth + swing);
+			const double next = at(place + period - 1, place + period + 1);
+			off += and_ * (1 - next) * 1 + a * (1 - next) * 2 + e * (1 - and_) * 1;
+			all += one + e + and_ + a;
+		}
+	}
+	return all > 0 ? float(std::min(1.0, off / all)) : -1.0f;
+}
+
 static void on_the_beat(const onsets_t &found, snurra_beat_grid &grid) {
 	if (!grid.valid()) return;
 	const double period = grid.period / HOP, first = (grid.first - WINDOW / 2.0) / HOP;
@@ -964,6 +1009,10 @@ int snurra_catchiness(const snurra_beat_grid &grid, double lyrics_repeat, snurra
 	 * 0.05 of leakage, a song's voice is a third and more of it. */
 	got.voice = voice >= 0 ? float(std::clamp((voice - 0.05) / 0.3, 0.0, 1.0)) : -1.0f;
 	got.in_time = in_time >= 0 ? float(std::clamp(in_time, 0.0, 1.0)) : -1.0f;
+	/* Syncopation's groove: none at 0.12 and under (four on the floor),
+	 * most at 0.27 (2-step garage, breakbeats), none again from 0.42 -- by
+	 * ten tracks of the collection, 2026-12-18 (project.md sec 3i). */
+	if (grid.syncopation >= 0) got.groove = float(std::clamp(1 - std::abs(double(grid.syncopation) - 0.27) / 0.15, 0.0, 1.0));
 	if (parts) *parts = got;
 	/* The effects measured (beats.h): vocal prominence, melodic
 	 * repetitivity, timbral recurrence, harmonic conventionality. What
@@ -983,6 +1032,10 @@ int snurra_catchiness(const snurra_beat_grid &grid, double lyrics_repeat, snurra
 	 * none, or the leakage Demucs leaves, nothing either way. */
 	constexpr double VOICE_SHARE = 0.14 / (0.14 + 0.12 + 0.05 + 0.05);
 	if (got.voice > 0) score += VOICE_SHARE * double(got.voice) * (100 - score);
+	/* Groove, the holder's (2026-12-18: syncopation "often actually
+	 * increase[s] catchiness substantially rather than reducing" it): up
+	 * to a quarter of the way to the top, never down. */
+	if (got.groove > 0) score += 0.25 * double(got.groove) * (100 - score);
 	/* Off each other's beat, as much as 40 of it gone. */
 	if (got.in_time >= 0) score *= 0.6 + 0.4 * double(got.in_time);
 	return int(std::lround(score));
@@ -1110,6 +1163,7 @@ constexpr uint16_t TEMPO_VERSION = 2;   /* 2: on the beat, not between (on_the_b
 constexpr uint16_t KEY_VERSION = 1;
 constexpr uint16_t LOUDNESS_VERSION = 1;
 constexpr uint16_t CATCHY_VERSION = 1;
+constexpr uint16_t SYNCOPATION_VERSION = 1;
 constexpr uint16_t VOICE_VERSION = 1;
 
 }   // namespace
@@ -1238,6 +1292,8 @@ bool kept_beats(const QString &path, int audio_track, int rate, snurra_beat_grid
 	} else {
 		grid.complete = false;
 	}
+	if (current(QLatin1Char('s'), SYNCOPATION_VERSION, 1)) grid.syncopation = groups.value(QLatin1Char('s')).at(0).toFloat();
+	else grid.complete = false;
 	if (!grid.complete) qCDebug(beats_log, "%s: kept from an older analysis in part, worked out again", qPrintable(path));
 	return true;
 }
@@ -1292,7 +1348,7 @@ void snurra_cache_beats(const QString &path, int audio_track, const snurra_beat_
 	if ((!QFileInfo(path).isFile() && !snurra_name_lasts(path)) || grid.rate <= 0) return;
 	QSettings kept(snurra_kept_file(), QSettings::IniFormat);
 	kept.setValue(snurra_kept_key(path, audio_track),
-	              QStringLiteral("%1 t%2 %3 %4 %5 %6 k%7 %8 %9 l%10 %11 %12 c%13 %14 %15 %16 %17")
+	              QStringLiteral("%1 t%2 %3 %4 %5 %6 k%7 %8 %9 l%10 %11 %12 c%13 %14 %15 %16 %17 s%18 %19")
 	                      .arg(snurra_kept_stamp(path))
 	                      .arg(TEMPO_VERSION)
 	                      .arg(grid.period, 0, 'g', 17)
@@ -1309,7 +1365,9 @@ void snurra_cache_beats(const QString &path, int audio_track, const snurra_beat_
 	                      .arg(grid.repeat, 0, 'g', 4)
 	                      .arg(grid.hook, 0, 'g', 4)
 	                      .arg(grid.hook_at, 0, 'g', 12)
-	                      .arg(grid.pulse, 0, 'g', 4));
+	                      .arg(grid.pulse, 0, 'g', 4)
+	                      .arg(SYNCOPATION_VERSION)
+	                      .arg(grid.syncopation, 0, 'g', 4));
 }
 
 snurra_beats::snurra_beats(const QString &source, int rate, std::function<void(const snurra_beat_grid &)> done,

@@ -216,7 +216,7 @@ void snurra_rating_view::paintEvent(QPaintEvent *) {
 	/* What it is made of, a bar each. */
 	int top = big.height() + line / 3;
 	const snurra_catchy_parts parts = m_rated.empty() ? snurra_catchy_parts() : m_rated.back().parts;
-	const std::pair<QString, float> each[] = { { tr("comes back"), parts.repeat }, { tr("hook"), parts.hook }, { tr("in a key"), parts.tonal }, { tr("voice"), parts.voice }, { tr("in time"), parts.in_time } };
+	const std::pair<QString, float> each[] = { { tr("comes back"), parts.repeat }, { tr("hook"), parts.hook }, { tr("in a key"), parts.tonal }, { tr("voice"), parts.voice }, { tr("in time"), parts.in_time }, { tr("groove"), parts.groove } };
 	const int wide = (width() - line) / 4;
 	QFont small = font();
 	snurra_scale_font(small, 0.8);

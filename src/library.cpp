@@ -122,9 +122,9 @@ void catchy_into(snurra_tags &tags, const QString &path, const snurra_beat_grid 
 	if (tags.catchy < 0) return;
 	tags.catchy_sure = parts.voice >= 0;
 	auto part = [](float value) { return value < 0 ? QStringLiteral("-") : QString::number(qRound(value * 100)); };
-	tags.catchy_said = QCoreApplication::translate("snurra_library", "Catchy %1 of 100: comes back %2, its hook %3, its beat %4, in a key %5, its words come back %6, its voice %7")
+	tags.catchy_said = QCoreApplication::translate("snurra_library", "Catchy %1 of 100: comes back %2, its hook %3, its beat %4, in a key %5, its words come back %6, its voice %7, its groove %8")
 	                           .arg(tags.catchy)
-	                           .arg(part(parts.repeat), part(parts.hook), part(parts.pulse), part(parts.tonal), part(parts.words), part(parts.voice));
+	                           .arg(part(parts.repeat), part(parts.hook), part(parts.pulse), part(parts.tonal), part(parts.words), part(parts.voice), part(parts.groove));
 	if (!tags.catchy_sure)
 		tags.catchy_said += QCoreApplication::translate("snurra_library", " -- a voice, where it has one, raises it: known once it is separated into stems");
 	if (grid.hook_at >= 0 && grid.rate > 0) {

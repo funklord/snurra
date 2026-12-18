@@ -178,6 +178,7 @@ private slots:
 	void a_song_whose_chorus_comes_back_is_catchier_than_chords_that_never_do();
 	void the_catchiness_of_files_named();
 	void a_voice_adds_where_there_is_one_and_off_the_beat_takes_away();
+	void syncopation_is_heard_and_its_groove_adds();
 	void a_tracks_parts_are_found_where_they_begin();
 	void a_songs_pattern_is_found_then_named();
 	void the_parts_of_files_named();
@@ -963,6 +964,66 @@ void beats_test::a_voice_adds_where_there_is_one_and_off_the_beat_takes_away() {
 	}
 }
 
+/*
+ * Kicks four on the floor against a 2-step's -- the first beat, and the
+ * second's "and" with the third left empty -- with a hat on every "and":
+ * the hats are no syncopation, the 2-step's kicks are. Its groove adds,
+ * four on the floor's takes nothing away, and both are kept.
+ */
+void beats_test::syncopation_is_heard_and_its_groove_adds() {
+	auto kicks = [](const std::vector<double> &places) {
+		const int beat = RATE / 2;   /* 120 BPM */
+		std::vector<float> mono(size_t(beat) * 4 * 24, 0.0f);
+		for (size_t bar = 0; bar < 24; ++bar) {
+			for (double place : places) {
+				const size_t at = bar * 4 * size_t(beat) + size_t(place * beat);
+				for (size_t i = 0; i < size_t(RATE / 8) && at + i < mono.size(); ++i)
+					mono[at + i] += float(0.8 * std::sin(2 * M_PI * 55 * double(i) / RATE) * std::exp(-double(i) / (RATE / 30.0)));
+			}
+			for (int b = 0; b < 4; ++b) {
+				const size_t at = bar * 4 * size_t(beat) + size_t((b + 0.5) * beat);
+				for (size_t i = 0; i < size_t(RATE / 40) && at + i < mono.size(); ++i)
+					mono[at + i] += float(0.2 * (((i * 7919) % 200) / 100.0 - 1) * std::exp(-double(i) / (RATE / 200.0)));
+			}
+		}
+		return mono;
+	};
+	memory_source floor(kicks({ 0, 1, 2, 3 }));
+	memory_source two_step(kicks({ 0, 1.5, 3 }));
+	const snurra_beat_grid steady = snurra_find_beats(floor, RATE), broken = snurra_find_beats(two_step, RATE);
+	qInfo("four on the floor: syncopation %.3f; a 2-step: %.3f", steady.syncopation, broken.syncopation);
+	QVERIFY(steady.syncopation >= 0 && steady.syncopation < 0.12);
+	QVERIFY(broken.syncopation > steady.syncopation + 0.1);
+	snurra_catchy_parts parts;
+	snurra_beat_grid plain = steady;
+	plain.repeat = 0.5f;
+	plain.hook = 0.5f;
+	plain.syncopation = -1;
+	const int without = snurra_catchiness(plain);
+	plain.syncopation = steady.syncopation;
+	QCOMPARE(snurra_catchiness(plain, -1, &parts), without);
+	QCOMPARE(parts.groove, 0.0f);
+	plain.syncopation = 0.27f;
+	QVERIFY(snurra_catchiness(plain, -1, &parts) > without);
+	QCOMPARE(parts.groove, 1.0f);
+	/* Kept and given back. */
+	QTemporaryDir dir;
+	const QByteArray was = qgetenv("SNURRA_CACHE");
+	qputenv("SNURRA_CACHE", dir.path().toUtf8());
+	auto put_back = qScopeGuard([was] { qputenv("SNURRA_CACHE", was); });
+	const QString file = dir.filePath(QStringLiteral("two_step.wav"));
+	{
+		QFile out(file);
+		QVERIFY(out.open(QIODevice::WriteOnly));
+		out.write("stands for the file");
+	}
+	snurra_cache_beats(file, -1, broken);
+	snurra_beat_grid back;
+	QVERIFY(snurra_cached_beats(file, -1, RATE, back));
+	QVERIFY(back.complete);
+	QVERIFY(std::abs(back.syncopation - broken.syncopation) < 1e-3f);
+}
+
 void beats_test::the_catchiness_of_files_named() {
 	const QString list = qEnvironmentVariable("SNURRA_CATCHY_FILES");
 	if (list.isEmpty()) QSKIP("no $SNURRA_CATCHY_FILES");
@@ -978,8 +1039,8 @@ void beats_test::the_catchiness_of_files_named() {
 		const double voice = snurra_stem_names(path).isEmpty() ? -1 : snurra_measure_voice(path);
 		snurra_catchy_parts parts;
 		const int catchy = snurra_catchiness(grid, -1, &parts, voice);
-		std::printf("%3d  repeat %.2f hook %.2f pulse %.2f tonal %.2f voice %.2f (%.2f)  %.2f BPM  %s\n", catchy, parts.repeat, parts.hook, parts.pulse,
-		            parts.tonal, parts.voice, voice, grid.bpm(), qPrintable(QFileInfo(path).fileName()));
+		std::printf("%3d  repeat %.2f hook %.2f pulse %.2f tonal %.2f voice %.2f (%.2f) syncopation %.3f  %.2f BPM  %s\n", catchy, parts.repeat, parts.hook,
+		            parts.pulse, parts.tonal, parts.voice, voice, grid.syncopation, grid.bpm(), qPrintable(QFileInfo(path).fileName()));
 		std::fflush(stdout);
 	}
 }
