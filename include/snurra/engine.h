@@ -10,6 +10,7 @@
 #include <memory>
 #include <vector>
 
+#include "snurra/meter.h"
 #include "snurra/deck.h"
 
 class QTimer;
@@ -167,6 +168,10 @@ public:
 	 * thread (scanner.h asks, before it takes the machine for lyrics). */
 	int64_t heard_last_us() const { return m_heard_last_us.load(std::memory_order_relaxed); }
 	float take_master_reduction() { return m_master_reduction.exchange(1.0f, std::memory_order_relaxed); }
+	/* How loud what goes out is (meter.h): RMS and LUFS; the integrated
+	 * from the last reset. Any thread. */
+	snurra_loudness master_loudness() const { return m_master_loudness.read(); }
+	void reset_master_loudness() { m_master_loudness.reset(); }
 	/* The same two for the headroom's keeper (headroom.h), each taken
 	 * apart from the meter's, which takes its own. */
 	float take_headroom_peak() { return m_headroom_peak.exchange(0.0f, std::memory_order_relaxed); }
@@ -235,7 +240,8 @@ private:
 	std::atomic<float> m_headroom_peak{ 0.0f };
 	std::atomic<float> m_headroom_reduction{ 1.0f };
 	std::atomic<float> m_master_trim{ 1.0f };
-	snurra_master_stage m_master_stage;   /* the callback's */
+	snurra_master_stage m_master_stage;
+	snurra_loudness_meter m_master_loudness;   /* the callback's to feed */   /* the callback's */
 #ifdef CONFIG_SNURRA_FX
 	std::unique_ptr<snurra_fx> m_master_fx_owned[3];
 #endif

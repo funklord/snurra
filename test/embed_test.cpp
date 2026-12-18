@@ -4805,6 +4805,13 @@ void embed_test::the_master_shapes_all_that_goes_out() {
 	QVERIFY(heard(rms, peak));
 	const double plain = rms;
 	QVERIFY2(qAbs(plain - 0.1414) < 0.01, qPrintable(QString::number(plain)));
+	/* Measured as it went: the master's and the deck's own, the deck
+	 * alone, both its RMS (0.1414, -17.0 dBFS) and a loudness. */
+	for (const snurra_loudness &now : { engine.master_loudness(), deck->loudness() }) {
+		qInfo("RMS %.2f dBFS, momentary %.2f LUFS", double(now.rms_db), double(now.momentary));
+		QVERIFY2(qAbs(now.rms_db + 17.0) < 0.5, qPrintable(QString::number(double(now.rms_db))));
+		QVERIFY(now.momentary > -30 && now.momentary < -10);
+	}
 	engine.set_master_level(0.5f);
 	QTest::qWait(500);
 	QVERIFY(heard(rms, peak));

@@ -34,6 +34,7 @@
 #include <cstdio>
 #include <vector>
 
+#include "snurra/meter.h"
 #include "snurra/beat_map.h"
 #include "snurra/beats.h"
 #include "snurra/sections.h"
@@ -179,6 +180,7 @@ private slots:
 	void the_catchiness_of_files_named();
 	void a_voice_adds_where_there_is_one_and_off_the_beat_takes_away();
 	void syncopation_is_heard_and_its_groove_adds();
+	void the_loudness_meter_reads_as_ebu_r128_says();
 	void a_tracks_parts_are_found_where_they_begin();
 	void a_songs_pattern_is_found_then_named();
 	void the_parts_of_files_named();
@@ -1022,6 +1024,51 @@ void beats_test::syncopation_is_heard_and_its_groove_adds() {
 	QVERIFY(snurra_cached_beats(file, -1, RATE, back));
 	QVERIFY(back.complete);
 	QVERIFY(std::abs(back.syncopation - broken.syncopation) < 1e-3f);
+}
+
+/*
+ * The meters on what goes out (meter.h), against EBU Tech 3341's own
+ * case: a 1 kHz sine at -23 dBFS on both channels is -23 LUFS, momentary,
+ * short-term and integrated, within 0.1; its RMS 3 dB under its peak.
+ * Then near silence, which the gate leaves out: the integrated stays.
+ */
+void beats_test::the_loudness_meter_reads_as_ebu_r128_says() {
+	snurra_loudness_meter meter;
+	constexpr int rate = 48000;
+	const double amplitude = std::pow(10.0, -23.0 / 20);
+	std::vector<float> block(2 * 480);
+	auto play = [&](double level, double seconds, double &phase) {
+		for (int b = 0; b < int(seconds * 100); ++b) {
+			for (size_t i = 0; i < block.size() / 2; ++i) {
+				const float x = float(level * std::sin(phase));
+				phase += 2 * M_PI * 1000 / rate;
+				block[2 * i] = block[2 * i + 1] = x;
+			}
+			meter.measure(block.data(), int(block.size() / 2), rate);
+		}
+	};
+	double phase = 0;
+	play(amplitude, 5, phase);
+	snurra_loudness now = meter.read();
+	qInfo("-23 dBFS: momentary %.2f, short-term %.2f, integrated %.2f LUFS; RMS %.2f dBFS", double(now.momentary), double(now.short_term),
+	      double(now.integrated), double(now.rms_db));
+	QVERIFY(std::abs(now.momentary + 23) < 0.1);
+	QVERIFY(std::abs(now.short_term + 23) < 0.1);
+	QVERIFY(std::abs(now.integrated + 23) < 0.1);
+	QVERIFY(std::abs(now.rms_db + 26.01) < 0.1);
+	play(amplitude * 1e-4, 5, phase);   /* -103 dBFS: under the gate */
+	now = meter.read();
+	QVERIFY(now.momentary < -90);
+	/* The silence left out; the three blocks across the fall, partly
+	 * loud, are over both gates and counted, as the spec has them. */
+	qInfo("then near silence: integrated %.2f LUFS", double(now.integrated));
+	QVERIFY(std::abs(now.integrated + 23) < 0.2);
+	/* Reset: from now. */
+	meter.reset();
+	play(amplitude / 2, 3, phase);
+	now = meter.read();
+	qInfo("reset, then -29 dBFS: integrated %.2f LUFS", double(now.integrated));
+	QVERIFY(std::abs(now.integrated + 29.02) < 0.3);
 }
 
 void beats_test::the_catchiness_of_files_named() {

@@ -5241,6 +5241,31 @@ dB back down and snurra's output up as much.
   holder's amplifier chain. Not yet: a measured dB per step for
   technics-ir's knob, which needs sound through the amplifier.
 
+### Loudness on what goes out {#out-loudness}
+
+Status:  settled 2026-12-18
+
+The holder, 2026-12-18: "we want RMS/LUFS measurement on the outputs of
+total and each channel". `meter.h`: on the callback, without a lock or
+an allocation, each deck's own part of the mix (what it adds, as the
+engine already told it apart) and the master after its stage: RMS over
+300 ms, and EBU R128's loudness -- K-weighted as BS.1770-4, the same
+weighting as the library's reading of a track, now one function --
+momentary (400 ms), short-term (3 s) and integrated, gated at -70 LUFS
+and 10 LU under its mean through a histogram of its blocks rather than
+a list of them. Checked against EBU Tech 3341's 1 kHz sine at -23 dBFS:
+-22.99 LUFS, RMS -26.01 dBFS. Each mixer strip and the master show the
+short-term LUFS small under them, the rest in the tooltip.
+
+**Which for what** (the holder: "I believe we'd use RMS for the
+headroom features, but LUFS for channel equalization right?"): LUFS to
+match channels, yes -- loudness is what it measures, as the library's
+integrated figure already serves a track's gain. Headroom is a matter
+of peaks, not RMS: a track at -14 dB RMS can still reach full scale on
+a kick, so the headroom's keeper watches the peak and what the limiter
+takes (#headroom). RMS beside the peak is the crest factor, how much
+room a sound's dynamics want -- what to turn up by, not when.
+
 ## 3i. The catchiness meter {#catchiness}
 
 Status:  settled 2026-12-16

@@ -31,6 +31,9 @@
 #include <cmath>
 #include <complex>
 
+static QLabel *loudness_label(QWidget *parent, const QString &name);
+static void show_loudness(QLabel *label, const snurra_loudness &now);
+
 namespace {
 
 /* An EQ knob as a DJ mixer's: 0 dB at twelve o'clock, the left half
@@ -199,6 +202,8 @@ void snurra_mixer::set_deck_count(int count) {
 		one.cue->setCheckable(true);
 		one.cue->setAccessibleName(tr("Deck %1 cue: the headphones here").arg(letter));
 		column->addWidget(one.cue, 0, Qt::AlignHCenter);
+		one.loudness = loudness_label(one.box, tr("Deck %1 loudness").arg(letter));
+		column->addWidget(one.loudness, 0, Qt::AlignHCenter);
 		/* By hand: to the tile, whose own state is what is read back. */
 		auto eq = [this, deck] {
 			snurra_tile *tile = tile_of ? tile_of(deck) : nullptr;
@@ -351,6 +356,8 @@ snurra_mixer::master_strip snurra_master_strip(QWidget *parent, snurra_engine *e
 	m_master.reduction->setMinimumWidth(parent->fontMetrics().horizontalAdvance(QStringLiteral("-88.8")));
 	out->addWidget(m_master.reduction);
 	column->addLayout(out);
+	m_master.loudness = loudness_label(m_master.box, QObject::tr("Master loudness"));
+	column->addWidget(m_master.loudness, 0, Qt::AlignHCenter);
 	column->addStretch(1);
 	QObject::connect(m_master.level, &QDial::valueChanged, m_master.box, [engine](int level) {
 		if (engine) engine->set_master_level(float(level) / 100);
@@ -441,6 +448,28 @@ void snurra_mixer::place_spectrum(const strip &) {}
 void snurra_mixer::spectrum_tick() {}
 #endif
 
+/* A strip's loudness, small under it: its short-term LUFS, what a DJ
+ * matches channels by; its tooltip the momentary, the integrated and the
+ * RMS (meter.h). */
+static QLabel *loudness_label(QWidget *parent, const QString &name) {
+	auto *label = new QLabel(parent);
+	label->setAccessibleName(name);
+	QFont small = label->font();
+	snurra_scale_font(small, 0.8);
+	label->setFont(small);
+	label->setAlignment(Qt::AlignHCenter);
+	label->setMinimumWidth(label->fontMetrics().horizontalAdvance(QStringLiteral("-88.8")));
+	return label;
+}
+
+static void show_loudness(QLabel *label, const snurra_loudness &now) {
+	if (!label) return;
+	auto said = [](float value) { return value > -199 ? QString::number(double(value), 'f', 1) : QStringLiteral("-"); };
+	label->setText(now.short_term > -70 ? QString::number(double(now.short_term), 'f', 1) : QString());
+	label->setToolTip(QObject::tr("Loudness: %1 LUFS over 3 s, %2 over 0.4 s, %3 since it began; RMS %4 dBFS over 0.3 s")
+	                          .arg(said(now.short_term), said(now.momentary), said(now.integrated), said(now.rms_db)));
+}
+
 /* What the engine has now, onto the strip -- a knob held is left alone --
  * and the meter from what went out since the last look. */
 void snurra_master_refresh(const snurra_mixer::master_strip &m_master, snurra_engine *m_engine) {
@@ -466,6 +495,7 @@ void snurra_master_refresh(const snurra_mixer::master_strip &m_master, snurra_en
 	m_master.meter->setValue(peak > 0 ? std::clamp(int(std::lround(20 * std::log10(peak))), -48, 0) : -48);
 	const float taken = m_engine->take_master_reduction();
 	m_master.reduction->setText(taken < 0.999f ? QStringLiteral("%1").arg(20 * std::log10(taken), 0, 'f', 1) : QString());
+	show_loudness(m_master.loudness, m_engine->master_loudness());
 }
 
 void snurra_mixer::set_master(snurra_engine *engine) {
@@ -536,6 +566,7 @@ void snurra_mixer::refresh() {
 		one.knobs->show_kills(state.eq.kill);
 		show(one.filter, int(std::lround(tile->filter() * 100)));
 		show(one.fader, state.level);
+		show_loudness(one.loudness, tile->deck()->loudness());
 	}
 }
 

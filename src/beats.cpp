@@ -1,4 +1,5 @@
 #include "snurra/beats.h"
+#include "snurra/meter.h"
 
 #include <QCryptographicHash>
 #include <QHash>
@@ -152,28 +153,11 @@ struct loudness_t {
 	double peak = 0;
 
 	explicit loudness_t(int rate) : step(std::max(1, rate / 10)) {
-		{
-			const double f0 = 1681.974450955533, gain_db = 3.999843853973347, q = 0.7071752369554196;
-			const double k = std::tan(M_PI * f0 / rate);
-			const double vh = std::pow(10.0, gain_db / 20);
-			const double vb = std::pow(vh, 0.4996667741545416);
-			const double a0 = 1 + k / q + k * k;
-			shelf.b0 = (vh + vb * k / q + k * k) / a0;
-			shelf.b1 = 2 * (k * k - vh) / a0;
-			shelf.b2 = (vh - vb * k / q + k * k) / a0;
-			shelf.a1 = 2 * (k * k - 1) / a0;
-			shelf.a2 = (1 - k / q + k * k) / a0;
-		}
-		{
-			const double f0 = 38.13547087602444, q = 0.5003270373238773;
-			const double k = std::tan(M_PI * f0 / rate);
-			const double a0 = 1 + k / q + k * k;
-			high_pass.b0 = 1;
-			high_pass.b1 = -2;
-			high_pass.b2 = 1;
-			high_pass.a1 = 2 * (k * k - 1) / a0;
-			high_pass.a2 = (1 - k / q + k * k) / a0;
-		}
+		/* The same weighting as the meters on what goes out (meter.h). */
+		double k[5], h[5];
+		snurra_k_weighting(rate, k, h);
+		shelf = { k[0], k[1], k[2], k[3], k[4] };
+		high_pass = { h[0], h[1], h[2], h[3], h[4] };
 	}
 	void add(float left, float right) {
 		peak = std::max({ peak, double(std::abs(left)), double(std::abs(right)) });

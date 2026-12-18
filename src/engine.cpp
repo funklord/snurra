@@ -191,13 +191,15 @@ float snurra_power(const float *stereo, int frames) {
 void snurra_engine::render(float *out, int frames, int64_t present_us) {
 	const int made_at = m_output ? m_output->rate() : 48000;
 	auto add = [this, made_at](snurra_deck *deck, float *to, int count, int64_t at_us) {
-		/* What this deck adds, told from what was there before. */
-		const bool hear = deck->hits_heard() && size_t(2 * count) <= m_before.size();
-		if (hear) std::copy(to, to + 2 * count, m_before.begin());
+		/* What this deck adds, told from what was there before: how loud
+		 * it is, and its hits heard where asked. */
+		const bool told = size_t(2 * count) <= m_before.size();
+		if (told) std::copy(to, to + 2 * count, m_before.begin());
 		deck->render_add(to, count, at_us);
-		if (!hear) return;
+		if (!told) return;
 		for (int i = 0; i < 2 * count; ++i) m_before[size_t(i)] = to[i] - m_before[size_t(i)];
-		deck->hits().hear(m_before.data(), count, made_at, at_us);
+		deck->loudness_meter().measure(m_before.data(), count, made_at);
+		if (deck->hits_heard()) deck->hits().hear(m_before.data(), count, made_at, at_us);
 	};
 	/* Those waiting for another to finish, after all the others: begun in
 	 * the period it finished in, on the frame after its last. */
@@ -320,6 +322,7 @@ void snurra_engine::master(float *out, int frames) {
 	heard.eq.splits = m_master_splits.load(std::memory_order_relaxed);
 	for (int fine = 0; fine < SNURRA_EQ_BANDS; ++fine) heard.eq.db[fine] = m_master_band[size_t(fine)].load(std::memory_order_relaxed);
 	m_master_stage.run(out, frames, m_output ? m_output->rate() : 48000, heard, peak, least);
+	m_master_loudness.measure(out, frames, m_output ? m_output->rate() : 48000);
 	if (peak > m_master_peak.load(std::memory_order_relaxed)) m_master_peak.store(peak, std::memory_order_relaxed);
 	if (peak > 1e-3f) {
 		const int64_t now = snurra_clock_us();

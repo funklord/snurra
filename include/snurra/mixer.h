@@ -72,6 +72,7 @@ public:
 		QToolButton *limit = nullptr;
 		QProgressBar *meter = nullptr;
 		QLabel *reduction = nullptr;
+		QLabel *loudness = nullptr;   /* short-term LUFS; the rest its tooltip */
 		class snurra_eq_knobs *knobs = nullptr;
 		class snurra_eq_line *line = nullptr;   /* the master's EQ, drawn */
 	};
@@ -99,6 +100,7 @@ public:
 		QLabel *high_name = nullptr;
 		snurra_spectrum *spectrum = nullptr;   /* behind the EQ's knobs */
 		class snurra_eq_knobs *knobs = nullptr;   /* HI, MID, LOW, FILTER */
+		QLabel *loudness = nullptr;   /* what it adds: short-term LUFS, the rest its tooltip */
 	};
 	const strip &strip_of(int deck) const { return m_strips.at(size_t(deck)); }
 	/* The channel knob's effect, every deck's (snurra_tile's colour). */

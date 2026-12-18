@@ -15,6 +15,7 @@
 #include <utility>
 #include <vector>
 
+#include "snurra/meter.h"
 #include "snurra/hits.h"
 #include "snurra/eq.h"
 #include "snurra/spsc.h"
@@ -185,6 +186,10 @@ public:
 	void set_hits_heard(bool on) { m_hits_heard.store(on, std::memory_order_relaxed); }
 	bool hits_heard() const { return m_hits_heard.load(std::memory_order_relaxed); }
 	void set_metered(bool metered) { m_metered.store(metered, std::memory_order_relaxed); }
+	/* How loud what it adds to the mix is (meter.h): fed by the engine on
+	 * the callback, read by any thread. */
+	snurra_loudness_meter &loudness_meter() { return m_loudness; }
+	snurra_loudness loudness() const { return m_loudness.read(); }
 	/* The same for the dancefloor's screen (screen.h), apart from the
 	 * mixer's choice, so neither turns the other's off. */
 	void set_watched(bool watched) { m_watched.store(watched, std::memory_order_relaxed); }
@@ -537,6 +542,7 @@ private:
 	std::atomic<float> m_mix{ 1 };
 	std::atomic<float> m_heard_gain{ 0 };
 	std::atomic<bool> m_metered{ false };
+	snurra_loudness_meter m_loudness;
 	snurra_hits m_hits;
 	std::atomic<bool> m_hits_heard{ false };
 	std::atomic<bool> m_watched{ false };
