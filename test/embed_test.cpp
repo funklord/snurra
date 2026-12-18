@@ -167,6 +167,7 @@ private slots:
 	void a_trains_next_tile_dragged_comes_in_on_the_beat();
 	void loop_plays_again_from_the_start();
 	void the_library_lists_finds_and_hands_out_tunes();
+	void a_search_cleared_leaves_the_list_in_its_order();
 	void the_library_shows_its_folders_entered_or_as_a_tree();
 	void tags_coming_in_move_tunes_within_their_folders();
 	void a_folder_opened_again_is_shown_as_kept_and_holds_still();
@@ -1786,6 +1787,33 @@ void embed_test::the_librarys_columns_keep_the_widths_dragged() {
  * it asks for a tile there. The window then plays a tune in place of its
  * one tile, and with several takes it as a lane of its own, paused.
  */
+/*
+ * The list sorted only when asked (library.h) is still in its order once
+ * a search is cleared: the rows a search let back came back in the order
+ * they were added -- a folder's own reading order -- which a NAS gave
+ * otherwise than a local disk, and 10.wav stood before 2.wav there.
+ */
+void embed_test::a_search_cleared_leaves_the_list_in_its_order() {
+	snurra_library library;
+	library.set_view(snurra_library::list_view);
+	library.show();
+	std::vector<snurra_library_entry> entries;
+	for (const char *name : { "delta", "charlie", "bravo", "alpha" }) {
+		snurra_library_entry one;
+		one.name = QStringLiteral("host:") + QLatin1String(name);
+		one.title = QLatin1String(name);
+		entries.push_back(one);
+	}
+	library.set_entries(QStringLiteral("host"), entries);
+	library.findChild<QTreeView *>()->sortByColumn(0, Qt::AscendingOrder);
+	const QStringList sorted{ "host:alpha", "host:bravo", "host:charlie", "host:delta" };
+	QCOMPARE(library.shown(), sorted);
+	library.set_search(QStringLiteral("charlie"));
+	QCOMPARE(library.shown(), QStringList{ "host:charlie" });
+	library.set_search(QString());
+	QCOMPARE(library.shown(), sorted);
+}
+
 void embed_test::the_library_lists_finds_and_hands_out_tunes() {
 	QTemporaryDir dir;
 	const QStringList names{ QStringLiteral("a/2.wav"), QStringLiteral("a/10.wav"), QStringLiteral("b/song.flac"),

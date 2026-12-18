@@ -1504,6 +1504,10 @@ void snurra_library::set_search(const QString &words) {
 	 * freeze the whole UI"). */
 	m_folders->hold();
 	m_filter->set_words(words);
+	/* What the search lets back comes back in the order it was added, not
+	 * the list's (sorted only when asked): sorted again, the search being
+	 * the person's doing. */
+	sort_now();
 	m_folders->release();
 	say();
 }
