@@ -5026,6 +5026,57 @@ network as trained to the year on thirteen of those tunes. The weights are
 `year_weights.inc`, 32 units wide; a better one raises
 `SNURRA_YEAR_VERSION` and every year is worked out again.
 
+## 3k. Sound effects played by hand, a kit for each music {#sound-fx}
+
+Status:  settled 2026-12-18
+Decides: sound-fx
+
+**The holder, 2026-12-18**, after a video of a dub siren: analyse what the
+device does and build such a device into snurra; "Those sirens are so
+common, ubiquitous and very useful for anyone who'd be DJing dub that it
+would completely mind-blowing for them to have them built in to
+DJ-equipment, Maybe make it one of several categories of sound-FX for
+different genres of music, like the horns for 90s-2000s trance and hard
+house"; "Many of these can be synthesized instead of holding samples. Then
+we can have parameters and save space"; "a quantize-to selector for
+anything that is triggered like this. Default off"; first "(32?)" sounds
+at once, then "reduce to 16".
+
+**The device** is Oficina de Sonido's *La Golden Acapulco* (Mexico): an
+analogue siren with pitch and rate knobs, a depth knob, three waveforms
+and three trigger modes (the toggles: manual, held, latched), a volume
+for the siren and one for a sampler of 12 sounds on an SD card in three
+banks of four (the L/G/A switch), five arcade buttons -- the big one the
+siren, LGA 1 to 4 the bank's samples. Matched by its panel against the
+maker's and sellers' listings; its successor adds a delay and a
+microphone. In the video it is played over a dub track: the siren at
+about 1.0 to 1.4 kHz, swept up and down a few times a second, then
+samples -- the sweep and its rate moved by hand.
+
+**What snurra makes of it** (`sound_fx.h`): five pads, the first the big
+one; three kits in place of the banks -- dub (siren, air horn, gunshot,
+laser, a two-tone alarm), trance and hard house (hoover, horn, riser,
+fall, horn stabs), jungle (the rising whoop, horn, gunshot, hoover,
+zap). **Nothing is sampled**: eight kinds are made as they play, each
+from up to six settings 0 to 1, the device's own names kept where it has
+them (pitch, rate, depth, wave). Held, latched or played through, as the
+device's triggers. An echo over them, in beats of what plays, its
+repeats darkening and crossing sides, its time sliding when moved as a
+tape's does -- the device's successor's delay, which dub plays a siren
+into.
+
+- **16 sound at once**, every press its own sound so a pad pressed again
+  plays over itself; a press beyond them ends the one sounding longest.
+  Two at full level, more made room for (16 at a third), and rounded off
+  rather than clipped beyond -- 32 summed raw measured 8.9 RMS.
+- **Quantize, off by default**: a press waits for the next quarter, half,
+  one, two or four beats of the deck leading; one up to 25 ms late plays
+  at once, so a press on the beat is not pushed a whole grid away. A held
+  sound let go before its beat plays a grid's length from it.
+- Rejected: samples on a card, as the device has (the holder: synthesized,
+  with parameters, and small); the effect units' own *siren*
+  (`fx.h`), which stays a beat effect with one setting.
+
 ## 3i. The catchiness meter {#catchiness}
 
 Status:  settled 2026-12-16

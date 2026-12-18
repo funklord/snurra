@@ -164,15 +164,17 @@ contains(SNURRA_IN, LRCLIB):!contains(SNURRA_IN, LYRICS) {
 }
 
 # The effects (sec 3f): the decks' and the master's units, their panel,
-# the drum pads' sounds.
+# the drum pads' sounds, the sound effects played by hand.
 contains(SNURRA_IN, FX) {
     SOURCES += \
         $$SNURRA_ROOT/src/fx.cpp \
         $$SNURRA_ROOT/src/drum_sounds.cpp \
-        $$SNURRA_ROOT/src/fx_panel.cpp
+        $$SNURRA_ROOT/src/fx_panel.cpp \
+        $$SNURRA_ROOT/src/sound_fx.cpp
     HEADERS += \
         $$SNURRA_ROOT/include/snurra/drum_sounds.h \
-        $$SNURRA_ROOT/include/snurra/fx_panel.h
+        $$SNURRA_ROOT/include/snurra/fx_panel.h \
+        $$SNURRA_ROOT/include/snurra/sound_fx.h
 }
 
 # Stems (sec 3e): a track's drums, bass, other and vocals, made by Demucs

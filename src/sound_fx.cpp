@@ -1,0 +1,539 @@
+/*
+ * Sound effects played by hand over the mix (sound_fx.h): each made from
+ * its few settings as it plays, nothing sampled.
+ */
+#include "snurra/sound_fx.h"
+
+#include <QCoreApplication>
+#include <QLoggingCategory>
+
+#include <algorithm>
+#include <cmath>
+
+Q_LOGGING_CATEGORY(sound_fx_log, "snurra.sound_fx")
+
+namespace {
+constexpr double TWO_PI = 2 * M_PI;
+
+/* From `low` to `high` as `x` goes 0 to 1, evenly in pitch. */
+double between(double low, double high, double x) {
+	return low * std::pow(high / low, std::clamp(x, 0.0, 1.0));
+}
+
+double fraction(double x) {
+	return x - std::floor(x);
+}
+
+/* A sawtooth smoothed at its edge, so a high one does not alias into a
+ * whistle (polyBLEP). */
+double saw(double phase, double step) {
+	double s = 2 * phase - 1;
+	if (phase < step) {
+		const double t = phase / step;
+		s -= t + t - t * t - 1;
+	} else if (phase > 1 - step) {
+		const double t = (phase - 1) / step;
+		s -= t * t + t + t + 1;
+	}
+	return s;
+}
+
+/* Sine to near square as `hard` goes 0 to 1. */
+double hardened(double sine, double hard) {
+	if (hard <= 0.001) return sine;
+	const double k = 1 + 9 * hard;
+	return std::tanh(k * sine) / std::tanh(k);
+}
+
+struct kind_info_t {
+	const char *name;
+	int params;
+	const char *param[SNURRA_SOUND_PARAMS];
+	std::array<float, SNURRA_SOUND_PARAMS> usual;
+	snurra_sound::trigger_t trigger;
+};
+
+/* The settings' names stay the device's where it has them: pitch, rate,
+ * depth. */
+const kind_info_t KINDS[SNURRA_SOUND_KINDS] = {
+	{ QT_TRANSLATE_NOOP("snurra_sound_fx", "Siren"), 6,
+	  { QT_TRANSLATE_NOOP("snurra_sound_fx", "Pitch"), QT_TRANSLATE_NOOP("snurra_sound_fx", "Rate"),
+			  QT_TRANSLATE_NOOP("snurra_sound_fx", "Depth"), QT_TRANSLATE_NOOP("snurra_sound_fx", "Wave"),
+			  QT_TRANSLATE_NOOP("snurra_sound_fx", "Hardness"), QT_TRANSLATE_NOOP("snurra_sound_fx", "Glide") },
+	  { 0.62f, 0.45f, 0.25f, 0.0f, 0.2f, 0.15f }, snurra_sound::HOLD },
+	{ QT_TRANSLATE_NOOP("snurra_sound_fx", "Air horn"), 5,
+	  { QT_TRANSLATE_NOOP("snurra_sound_fx", "Pitch"), QT_TRANSLATE_NOOP("snurra_sound_fx", "Blasts"),
+			  QT_TRANSLATE_NOOP("snurra_sound_fx", "Length"), QT_TRANSLATE_NOOP("snurra_sound_fx", "Brightness"),
+			  QT_TRANSLATE_NOOP("snurra_sound_fx", "Bend") },
+	  { 0.45f, 0.6f, 0.35f, 0.6f, 0.4f }, snurra_sound::ONCE },
+	{ QT_TRANSLATE_NOOP("snurra_sound_fx", "Gunshot"), 4,
+	  { QT_TRANSLATE_NOOP("snurra_sound_fx", "Decay"), QT_TRANSLATE_NOOP("snurra_sound_fx", "Tone"),
+			  QT_TRANSLATE_NOOP("snurra_sound_fx", "Thump"), QT_TRANSLATE_NOOP("snurra_sound_fx", "Pitch") },
+	  { 0.4f, 0.55f, 0.6f, 0.4f }, snurra_sound::ONCE },
+	{ QT_TRANSLATE_NOOP("snurra_sound_fx", "Laser"), 5,
+	  { QT_TRANSLATE_NOOP("snurra_sound_fx", "Pitch"), QT_TRANSLATE_NOOP("snurra_sound_fx", "Fall"),
+			  QT_TRANSLATE_NOOP("snurra_sound_fx", "Length"), QT_TRANSLATE_NOOP("snurra_sound_fx", "Repeats"),
+			  QT_TRANSLATE_NOOP("snurra_sound_fx", "Hardness") },
+	  { 0.6f, 0.3f, 0.25f, 0.3f, 0.3f }, snurra_sound::ONCE },
+	{ QT_TRANSLATE_NOOP("snurra_sound_fx", "Hoover"), 5,
+	  { QT_TRANSLATE_NOOP("snurra_sound_fx", "Pitch"), QT_TRANSLATE_NOOP("snurra_sound_fx", "Detune"),
+			  QT_TRANSLATE_NOOP("snurra_sound_fx", "Bend"), QT_TRANSLATE_NOOP("snurra_sound_fx", "Wobble"),
+			  QT_TRANSLATE_NOOP("snurra_sound_fx", "Brightness") },
+	  { 0.45f, 0.5f, 0.5f, 0.3f, 0.55f }, snurra_sound::HOLD },
+	{ QT_TRANSLATE_NOOP("snurra_sound_fx", "Horn"), 6,
+	  { QT_TRANSLATE_NOOP("snurra_sound_fx", "Pitch"), QT_TRANSLATE_NOOP("snurra_sound_fx", "Chord"),
+			  QT_TRANSLATE_NOOP("snurra_sound_fx", "Detune"), QT_TRANSLATE_NOOP("snurra_sound_fx", "Length"),
+			  QT_TRANSLATE_NOOP("snurra_sound_fx", "Brightness"), QT_TRANSLATE_NOOP("snurra_sound_fx", "Stabs") },
+	  { 0.5f, 0.9f, 0.4f, 0.3f, 0.6f, 0.0f }, snurra_sound::ONCE },
+	{ QT_TRANSLATE_NOOP("snurra_sound_fx", "Riser"), 4,
+	  { QT_TRANSLATE_NOOP("snurra_sound_fx", "Beats"), QT_TRANSLATE_NOOP("snurra_sound_fx", "From"),
+			  QT_TRANSLATE_NOOP("snurra_sound_fx", "Rise"), QT_TRANSLATE_NOOP("snurra_sound_fx", "Tone") },
+	  { 0.5f, 0.3f, 0.6f, 0.3f }, snurra_sound::ONCE },
+	{ QT_TRANSLATE_NOOP("snurra_sound_fx", "Fall"), 4,
+	  { QT_TRANSLATE_NOOP("snurra_sound_fx", "Beats"), QT_TRANSLATE_NOOP("snurra_sound_fx", "From"),
+			  QT_TRANSLATE_NOOP("snurra_sound_fx", "Boom"), QT_TRANSLATE_NOOP("snurra_sound_fx", "Noise") },
+	  { 0.4f, 0.7f, 0.6f, 0.7f }, snurra_sound::ONCE },
+};
+
+/* A riser's or fall's length in beats, by its first setting. */
+double beats_of(float setting, bool fall) {
+	static const double RISE[] = { 2, 4, 8, 16, 32 };
+	static const double FALL[] = { 1, 2, 4, 8 };
+	if (fall) return FALL[std::min(3, int(setting * 4))];
+	return RISE[std::min(4, int(setting * 5))];
+}
+
+/* An air horn's blasts, the last one long: ba ba ba baaaa. */
+struct blasts_t {
+	int count;
+	double length, gap;
+	double at(int k) const { return k * (length + gap); }
+	double last_length() const { return count > 1 ? length * 2.5 : length; }
+	double total() const { return at(count - 1) + last_length(); }
+};
+blasts_t blasts_of(const std::array<float, SNURRA_SOUND_PARAMS> &p) {
+	blasts_t b;
+	b.count = 1 + std::min(5, int(p[1] * 6));
+	b.length = 0.08 + p[2] * 0.35;
+	b.gap = b.length * 0.35;
+	return b;
+}
+} // namespace
+
+QString snurra_sound_name(snurra_sound_kind kind) {
+	if (kind < 0 || kind >= SNURRA_SOUND_KINDS) return QString();
+	return QCoreApplication::translate("snurra_sound_fx", KINDS[kind].name);
+}
+
+int snurra_sound_param_count(snurra_sound_kind kind) {
+	if (kind < 0 || kind >= SNURRA_SOUND_KINDS) return 0;
+	return KINDS[kind].params;
+}
+
+QString snurra_sound_param_name(snurra_sound_kind kind, int index) {
+	if (index < 0 || index >= snurra_sound_param_count(kind)) return QString();
+	return QCoreApplication::translate("snurra_sound_fx", KINDS[kind].param[index]);
+}
+
+snurra_sound snurra_sound_usual(snurra_sound_kind kind) {
+	snurra_sound s;
+	if (kind < 0 || kind >= SNURRA_SOUND_KINDS) return s;
+	s.kind = kind;
+	s.param = KINDS[kind].usual;
+	s.trigger = KINDS[kind].trigger;
+	return s;
+}
+
+snurra_sound_kit snurra_sound_kit_usual(int kit) {
+	snurra_sound_kit k;
+	auto with = [](snurra_sound_kind kind, std::initializer_list<std::pair<int, float>> set) {
+		snurra_sound s = snurra_sound_usual(kind);
+		for (const auto &[i, v] : set) s.param[size_t(i)] = v;
+		return s;
+	};
+	switch (kit) {
+	default:
+	case 0:
+		/* Dub: the siren on the big button, as on the device; a second
+		 * siren fast and square, the two-tone alarm. */
+		k.name = QCoreApplication::translate("snurra_sound_fx", "Dub");
+		k.pads = { snurra_sound_usual(SNURRA_SOUND_SIREN), snurra_sound_usual(SNURRA_SOUND_AIRHORN),
+			   snurra_sound_usual(SNURRA_SOUND_GUNSHOT), snurra_sound_usual(SNURRA_SOUND_LASER),
+			   with(SNURRA_SOUND_SIREN, { { 0, 0.5f }, { 1, 0.75f }, { 2, 0.12f }, { 3, 0.9f }, { 4, 0.7f }, { 5, 0.0f } }) };
+		break;
+	case 1:
+		k.name = QCoreApplication::translate("snurra_sound_fx", "Trance and hard house");
+		k.pads = { snurra_sound_usual(SNURRA_SOUND_HOOVER), snurra_sound_usual(SNURRA_SOUND_HORN),
+			   snurra_sound_usual(SNURRA_SOUND_RISER), snurra_sound_usual(SNURRA_SOUND_FALL),
+			   with(SNURRA_SOUND_HORN, { { 1, 0.1f }, { 3, 0.12f }, { 5, 0.7f } }) };
+		break;
+	case 2:
+		/* Jungle: the siren rising, the whoop. */
+		k.name = QCoreApplication::translate("snurra_sound_fx", "Jungle");
+		k.pads = { with(SNURRA_SOUND_SIREN, { { 0, 0.4f }, { 1, 0.55f }, { 2, 0.6f }, { 3, 0.4f } }),
+			   with(SNURRA_SOUND_AIRHORN, { { 1, 0.0f }, { 2, 0.9f } }), snurra_sound_usual(SNURRA_SOUND_GUNSHOT),
+			   with(SNURRA_SOUND_HOOVER, { { 0, 0.3f }, { 2, 0.8f } }),
+			   with(SNURRA_SOUND_LASER, { { 0, 0.8f }, { 3, 0.0f } }) };
+		break;
+	}
+	return k;
+}
+
+struct snurra_sound_fx::voice_t {
+	bool on = false;
+	int pad = 0;
+	int64_t wait = 0;         /* frames before it starts: its beat */
+	int64_t release_in = -1;  /* frames until it is let go; -1, not yet */
+	bool released = false;
+	snurra_sound sound;
+	double t = 0;            /* seconds since the press */
+	double released_t = 0;   /* seconds since the release */
+	double length = 0;       /* a sound played through: how long; else 0 */
+	double beat = 0.5;       /* the beat when pressed */
+	double phase[6] = {};
+	double lfo = 0;
+	double hz = 0;           /* a glide's pitch now */
+	double low = 0, band = 0;   /* a filter's state */
+	double lp = 0;
+};
+
+snurra_sound_fx::snurra_sound_fx() {
+	m_voices = new voice_t[VOICES];
+	/* Two seconds at 96 kHz, made here: the callback allocates nothing. */
+	m_echo.assign(size_t(2 * 2 * 96000), 0.0f);
+}
+
+snurra_sound_fx::~snurra_sound_fx() {
+	delete[] m_voices;
+}
+
+void snurra_sound_fx::press(int pad, const snurra_sound &sound) {
+	if (pad < 0 || pad >= SNURRA_SOUND_PADS) return;
+	const uint32_t w = m_written.load(std::memory_order_relaxed);
+	if (w - m_read.load(std::memory_order_acquire) >= EVENTS) {
+		qCWarning(sound_fx_log, "pad %d pressed but %d presses wait already; this one is dropped", pad, EVENTS);
+		return;
+	}
+	m_events[w % EVENTS] = event_t{ pad, true, quantize(), sound };
+	m_written.store(w + 1, std::memory_order_release);
+	/* Shown at once; the callback says otherwise when it ends. */
+	m_sounding[size_t(pad)].store(true, std::memory_order_relaxed);
+	qCDebug(sound_fx_log, "pad %d pressed: %s", pad, qPrintable(snurra_sound_name(sound.kind)));
+}
+
+void snurra_sound_fx::release(int pad) {
+	if (pad < 0 || pad >= SNURRA_SOUND_PADS) return;
+	const uint32_t w = m_written.load(std::memory_order_relaxed);
+	if (w - m_read.load(std::memory_order_acquire) >= EVENTS) {
+		qCWarning(sound_fx_log, "pad %d released but %d presses wait already; the release is dropped", pad, EVENTS);
+		return;
+	}
+	m_events[w % EVENTS] = event_t{ pad, false, quantize(), {} };
+	m_written.store(w + 1, std::memory_order_release);
+}
+
+bool snurra_sound_fx::sounding(int pad) const {
+	if (pad < 0 || pad >= SNURRA_SOUND_PADS) return false;
+	return m_sounding[size_t(pad)].load(std::memory_order_relaxed);
+}
+
+void snurra_sound_fx::set_echo(float beats, float feedback, float mix) {
+	m_echo_beats.store(std::clamp(beats, 0.0f, 4.0f), std::memory_order_relaxed);
+	m_echo_feedback.store(std::clamp(feedback, 0.0f, 0.95f), std::memory_order_relaxed);
+	m_echo_mix.store(std::clamp(mix, 0.0f, 1.0f), std::memory_order_relaxed);
+}
+
+void snurra_sound_fx::render_add(float *out, int frames, int rate, int64_t present_us) {
+	(void)present_us;
+	if (rate <= 0) return;
+	const double dt = 1.0 / rate;
+	const double beat = m_beat.load(std::memory_order_relaxed);
+
+	/* The presses and releases told since the last block, each waiting
+	 * for its beat where they are quantized. */
+	const int64_t beat_at = m_beat_at.load(std::memory_order_relaxed);
+	auto delay_of = [&](float quantize) -> int64_t {
+		if (quantize <= 0 || beat_at == 0 || present_us == 0) return 0;
+		const double grid = quantize * beat * 1e6;
+		const double since = double(present_us - beat_at);
+		const double late = since - std::floor(since / grid) * grid;
+		if (late < 25000) return 0;
+		return int64_t((grid - late) * rate / 1e6);
+	};
+	const uint32_t written = m_written.load(std::memory_order_acquire);
+	for (uint32_t r = m_read.load(std::memory_order_relaxed); r != written; ++r) {
+		const event_t &e = m_events[r % EVENTS];
+		const int64_t delay = delay_of(e.quantize);
+		if (!e.down) {
+			/* Let go: what the pad holds ends -- one still waiting for its
+			 * beat, a grid's length after it starts. */
+			const int64_t grid = e.quantize > 0 ? int64_t(e.quantize * beat * rate) : 0;
+			for (int n = 0; n < VOICES; ++n) {
+				voice_t &v = m_voices[n];
+				if (!v.on || v.pad != e.pad || v.released || v.release_in >= 0 || v.sound.trigger != snurra_sound::HOLD) continue;
+				v.release_in = v.wait > 0 ? v.wait + grid : 0;
+			}
+			continue;
+		}
+		if (e.sound.trigger == snurra_sound::LATCH) {
+			/* A latched pad pressed again: off, on its beat. */
+			bool ended = false;
+			for (int n = 0; n < VOICES; ++n) {
+				voice_t &v = m_voices[n];
+				if (!v.on || v.pad != e.pad || v.released || v.release_in >= 0 || v.sound.trigger != snurra_sound::LATCH) continue;
+				v.release_in = std::max(delay, v.wait);
+				ended = true;
+			}
+			if (ended) continue;
+		}
+		/* A voice free, or the one sounding longest. */
+		int chosen = 0;
+		for (int n = 0; n < VOICES; ++n) {
+			if (!m_voices[n].on) {
+				chosen = n;
+				break;
+			}
+			if (m_voices[n].t > m_voices[chosen].t) chosen = n;
+		}
+		voice_t &v = m_voices[chosen];
+		v = voice_t{};
+		v.on = true;
+		v.pad = e.pad;
+		v.wait = delay;
+		v.sound = e.sound;
+		v.beat = beat;
+		const auto &p = v.sound.param;
+		switch (v.sound.kind) {
+		case SNURRA_SOUND_AIRHORN: v.length = blasts_of(p).total(); break;
+		case SNURRA_SOUND_GUNSHOT: v.length = 0.25 + p[0] * 1.2; break;
+		case SNURRA_SOUND_LASER: v.length = (0.05 + p[2] * 0.6) * (1 + std::min(7, int(p[3] * 8))); break;
+		case SNURRA_SOUND_HORN: {
+			const int stabs = 1 + std::min(3, int(p[5] * 4));
+			v.length = (stabs - 1) * beat / 2 + 0.1 + p[3] * 1.1;
+			break;
+		}
+		case SNURRA_SOUND_RISER: v.length = beats_of(p[0], false) * beat; break;
+		case SNURRA_SOUND_FALL: v.length = beats_of(p[0], true) * beat; break;
+		default: v.length = 0; break;
+		}
+		if (v.sound.trigger != snurra_sound::ONCE) v.length = 0;
+	}
+	m_read.store(written, std::memory_order_release);
+
+	if (rate != m_rate) {
+		m_rate = rate;
+		std::fill(m_echo.begin(), m_echo.end(), 0.0f);
+		m_echo_at = 0;
+		m_echo_time = 0;
+	}
+	const size_t echo_frames = m_echo.size() / 2;
+	const double asked = std::clamp(double(m_echo_beats.load(std::memory_order_relaxed)) * beat * rate, 1.0, double(echo_frames - 2));
+	if (m_echo_time <= 0) m_echo_time = float(asked);
+	const float feedback = m_echo_feedback.load(std::memory_order_relaxed);
+	const float mix = m_echo_mix.load(std::memory_order_relaxed);
+	const float level = m_level.load(std::memory_order_relaxed);
+	/* The echo's feedback darkens each time round, as a tape's does. */
+	const float dark = float(1 - std::exp(-TWO_PI * 2500.0 / rate));
+	/* A moved time slides there, the tape's pitch bending with it. */
+	const float ease = float(1 - std::exp(-dt / 0.15));
+
+	for (int i = 0; i < frames; ++i) {
+		double sum = 0;
+		int sounding = 0;
+		for (int n = 0; n < VOICES; ++n) {
+			voice_t &v = m_voices[n];
+			if (!v.on) continue;
+			if (v.wait > 0) {
+				--v.wait;
+				if (v.release_in > 0) --v.release_in;
+				continue;
+			}
+			if (v.release_in >= 0 && !v.released) {
+				if (v.release_in == 0) {
+					v.released = true;
+					v.released_t = 0;
+				} else {
+					--v.release_in;
+				}
+			}
+			const auto &p = v.sound.param;
+			double s = 0;
+			double env = std::min(1.0, v.t / 0.005);
+			switch (v.sound.kind) {
+			case SNURRA_SOUND_SIREN: {
+				const double lfo_hz = between(0.25, 16, p[1]);
+				v.lfo = fraction(v.lfo + lfo_hz * dt);
+				double m;
+				switch (std::min(3, int(p[3] * 4))) {
+				case 0: m = v.lfo < 0.5 ? 2 * v.lfo : 2 - 2 * v.lfo; break;   /* up and down */
+				case 1: m = v.lfo; break;                                     /* rising: the whoop */
+				case 2: m = 1 - v.lfo; break;                                 /* falling */
+				default: m = v.lfo < 0.5 ? 0 : 1; break;                      /* two tones */
+				}
+				const double target = between(150, 2500, p[0]) * std::pow(2.0, 2.0 * p[2] * m);
+				const double tau = 0.0005 + 0.08 * p[5] * p[5];
+				v.hz = v.hz <= 0 ? target : v.hz + (target - v.hz) * (1 - std::exp(-dt / tau));
+				v.phase[0] = fraction(v.phase[0] + v.hz * dt);
+				s = 0.4 * hardened(std::sin(TWO_PI * v.phase[0]), p[4]);
+				break;
+			}
+			case SNURRA_SOUND_AIRHORN: {
+				const blasts_t b = blasts_of(p);
+				const int k = std::min(b.count - 1, int(v.t / (b.length + b.gap)));
+				const double tb = v.t - b.at(k);
+				const double length = k == b.count - 1 ? b.last_length() : b.length;
+				if (tb >= length + 0.02) break;
+				env = std::min({ 1.0, tb / 0.008, (length + 0.02 - tb) / 0.02 });
+				const double bend = std::pow(2.0, -p[4] * 3.0 / 12 * std::exp(-tb / 0.04));
+				const double hz = between(200, 800, p[0]) * bend;
+				const double ratios[3] = { 1.0, 1.5, 2.01 };
+				for (int o = 0; o < 3; ++o) {
+					const double step = hz * ratios[o] * dt;
+					v.phase[o] = fraction(v.phase[o] + step);
+					s += saw(v.phase[o], step) / 3;
+				}
+				const double cut = between(800, 6000, p[3]);
+				v.lp += (s - v.lp) * (1 - std::exp(-TWO_PI * cut * dt));
+				s = 0.45 * std::tanh(2 * v.lp);
+				break;
+			}
+			case SNURRA_SOUND_GUNSHOT: {
+				const double decay = (0.25 + p[0] * 1.2) * 0.22;
+				m_noise ^= m_noise << 13;
+				m_noise ^= m_noise >> 17;
+				m_noise ^= m_noise << 5;
+				const double noise = double(m_noise) / 2147483648.0 - 1;
+				const double cut = between(800, 12000, p[1]) * std::exp(-v.t / (decay * 2));
+				v.lp += (noise - v.lp) * (1 - std::exp(-TWO_PI * std::max(100.0, cut) * dt));
+				const double crack = v.t < 0.003 ? noise : 0;
+				const double thump_hz = between(40, 200, p[3]) * std::exp(-v.t / 0.05) + 35;
+				v.phase[0] = fraction(v.phase[0] + thump_hz * dt);
+				const double thump = p[2] * std::sin(TWO_PI * v.phase[0]) * std::exp(-v.t / 0.12);
+				s = 0.6 * ((v.lp * 1.6 + crack) * std::exp(-v.t / decay) + thump);
+				break;
+			}
+			case SNURRA_SOUND_LASER: {
+				const double one = 0.05 + p[2] * 0.6;
+				const double tl = std::fmod(v.t, one);
+				const double from = between(400, 6000, p[0]);
+				const double to = from * between(0.05, 0.8, 1 - p[1]);
+				const double hz = from * std::pow(to / from, tl / one);
+				v.phase[0] = fraction(v.phase[0] + hz * dt);
+				s = 0.35 * hardened(std::sin(TWO_PI * v.phase[0]), p[4]) * std::sqrt(std::max(0.0, 1 - tl / one));
+				break;
+			}
+			case SNURRA_SOUND_HOOVER: {
+				/* From below, gliding up to the note: the hoover's whoop. */
+				const double glide = -12.0 * p[2] * std::exp(-v.t / 0.12);
+				const double wobble = 0.35 * p[3] * std::sin(TWO_PI * 5.5 * v.t);
+				const double hz = between(40, 400, p[0]) * std::pow(2.0, (glide + wobble) / 12);
+				const double spread[5] = { -1, -0.5, 0, 0.5, 1 };
+				for (int o = 0; o < 5; ++o) {
+					const double step = hz * std::pow(2.0, spread[o] * 0.6 * p[1] / 12) * dt;
+					v.phase[o] = fraction(v.phase[o] + step);
+					s += saw(v.phase[o], step) / 5;
+				}
+				/* An octave down, a pulse: its weight. */
+				v.phase[5] = fraction(v.phase[5] + hz / 2 * dt);
+				s += 0.4 * (v.phase[5] < 0.3 ? 1 : -1);
+				const double cut = between(300, 8000, p[4]);
+				v.lp += (s - v.lp) * (1 - std::exp(-TWO_PI * cut * dt));
+				s = 0.4 * std::tanh(1.5 * v.lp);
+				break;
+			}
+			case SNURRA_SOUND_HORN: {
+				const int stabs = 1 + std::min(3, int(p[5] * 4));
+				const double spacing = v.beat / 2;
+				const int k = std::min(stabs - 1, int(v.t / spacing));
+				const double ts = v.t - k * spacing;
+				const double length = 0.1 + p[3] * 1.1;
+				if (ts >= length) break;
+				env = std::min({ 1.0, ts / 0.004, (length - ts) / 0.03 });
+				static const int CHORDS[3][4] = { { 0, 7, 12, 19 }, { 0, 3, 7, 12 }, { 0, 4, 7, 12 } };
+				const int *chord = CHORDS[std::min(2, int(p[1] * 3))];
+				const double hz = between(100, 800, p[0]);
+				for (int o = 0; o < 4; ++o) {
+					const double cents = (o % 2 ? 1 : -1) * 18 * p[2];
+					const double step = hz * std::pow(2.0, (chord[o] + cents / 100) / 12) * dt;
+					v.phase[o] = fraction(v.phase[o] + step);
+					s += saw(v.phase[o], step) / 4;
+				}
+				/* Bright at the stab, closing: the horn's bite. */
+				const double cut = between(500, 9000, p[4]) * (0.35 + 0.65 * std::exp(-ts / 0.15));
+				v.lp += (s - v.lp) * (1 - std::exp(-TWO_PI * cut * dt));
+				s = 0.5 * std::tanh(1.8 * v.lp);
+				break;
+			}
+			case SNURRA_SOUND_RISER:
+			case SNURRA_SOUND_FALL: {
+				const bool fall = v.sound.kind == SNURRA_SOUND_FALL;
+				const double length = std::max(0.05, v.length > 0 ? v.length : beats_of(p[0], fall) * v.beat);
+				const double x = std::min(1.0, v.t / length);
+				double hz;
+				if (fall) hz = between(1000, 10000, p[1]) * std::pow(60.0 / between(1000, 10000, p[1]), x);
+				else hz = between(100, 2000, p[1]) * std::pow(between(2, 16, p[2]), x);
+				m_noise ^= m_noise << 13;
+				m_noise ^= m_noise >> 17;
+				m_noise ^= m_noise << 5;
+				const double noise = double(m_noise) / 2147483648.0 - 1;
+				/* A filter swept with it, its band ringing. */
+				const double f = 2 * std::sin(M_PI * std::min(hz, rate / 6.0) * dt);
+				const double q = 0.25;
+				v.low += f * v.band;
+				const double high = noise - v.low - q * v.band;
+				v.band += f * high;
+				v.phase[0] = fraction(v.phase[0] + hz * dt);
+				const double tone = std::sin(TWO_PI * v.phase[0]);
+				if (fall) {
+					const double boom_hz = 80 * std::exp(-v.t / 0.4) + 30;
+					v.phase[1] = fraction(v.phase[1] + boom_hz * dt);
+					const double boom = p[2] * std::sin(TWO_PI * v.phase[1]) * std::exp(-v.t / 0.6);
+					s = 0.5 * (p[3] * v.band * 0.6 * (1 - x) + boom);
+				} else {
+					s = 0.45 * x * x * ((1 - p[3]) * v.band * 0.6 + p[3] * tone);
+				}
+				if (v.length > 0) env = std::min(env, (v.length - v.t) / 0.01);
+				break;
+			}
+			case SNURRA_SOUND_KINDS: break;
+			}
+			if (v.released) {
+				env *= std::max(0.0, 1 - v.released_t / 0.08);
+				v.released_t += dt;
+				if (v.released_t >= 0.08) v.on = false;
+			}
+			if (v.length > 0 && v.t >= v.length) v.on = false;
+			sum += s * std::clamp(env, 0.0, 1.0);
+			v.t += dt;
+			++sounding;
+		}
+
+		/* Many at once are made room for: two at full, 16 at a third,
+		 * the change eased so that it is not heard as a step. */
+		const float gain = float(1 / std::sqrt(std::max(1.0, sounding / 2.0)));
+		m_gain += (gain - m_gain) * (gain < m_gain ? 0.01f : 0.0005f);
+		sum *= m_gain;
+
+		/* The echo over them all. */
+		m_echo_time += (float(asked) - m_echo_time) * ease;
+		const double back = double(m_echo_at) + echo_frames - m_echo_time;
+		const size_t a = size_t(back) % echo_frames;
+		const size_t b = (a + 1) % echo_frames;
+		const float w = float(back - std::floor(back));
+		float wet[2];
+		for (int side = 0; side < 2; ++side) {
+			wet[side] = m_echo[2 * a + side] * (1 - w) + m_echo[2 * b + side] * w;
+			m_echo_low[side] += (wet[side] - m_echo_low[side]) * dark;
+		}
+		/* Ping-pong: what comes back crosses sides. */
+		m_echo[2 * m_echo_at] = float(sum) + m_echo_low[1] * feedback;
+		m_echo[2 * m_echo_at + 1] = float(sum) * 0.5f + m_echo_low[0] * feedback;
+		m_echo_at = (m_echo_at + 1) % echo_frames;
+		/* Rounded off rather than clipped where it still goes past full. */
+		for (int side = 0; side < 2; ++side) out[2 * i + side] += level * std::tanh(float(sum) + wet[side] * mix);
+	}
+	bool any[SNURRA_SOUND_PADS] = {};
+	for (int n = 0; n < VOICES; ++n)
+		if (m_voices[n].on) any[m_voices[n].pad] = true;
+	for (int pad = 0; pad < SNURRA_SOUND_PADS; ++pad) m_sounding[size_t(pad)].store(any[pad], std::memory_order_relaxed);
+}
