@@ -3,6 +3,8 @@ snurra (0.32) unstable; urgency=medium
   * On a deck, loops, hot cues, SYNC, the phase meter and the waveform's
     beats follow a tempo that moves, as a band's does.
   * Finding a track's beats and parts takes a fifth of the time it did.
+  * The Fold3's cover screen shows the cue page whole with a wider font,
+    and a phone's main screen every section with large text.
 
  -- Nabeel Sowan <nabeel@vibes.se>  Thu, 17 Dec 2026 23:24:08 +0100
 
