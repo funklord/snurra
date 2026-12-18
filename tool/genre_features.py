@@ -1,0 +1,83 @@
+#!/usr/bin/env python3
+"""The 135 Bark-band numbers snurra's year and genre are taught on, read
+from the AcousticBrainz Genre dataset's feature archives (project.md
+#genre, #sounds-like): for each recording, each of the 27 bands' share of
+the whole and four ratios to it -- spread, median, the mean change from
+frame to frame and its spread -- as year.cpp works them out from the sound,
+here from Essentia's barkbands mean, var, median, dmean and dvar.
+
+	genre_features.py ARCHIVE.tar.bz2 OUT.bin
+
+Reads the archive as a stream, a recording's JSON at a time, and writes for
+each: its MusicBrainz recording id (16 bytes) and 135 float32, little-
+endian, bands within each of the five. Standard library only, to run on the
+NAS beside the data. Ends at the archive's end; a recording without bark
+bands is passed over and counted.
+"""
+
+import bz2
+import json
+import math
+import struct
+import sys
+import tarfile
+import uuid
+
+BANDS = 27
+
+
+def numbers_of(low):
+	bark = low.get("lowlevel", {}).get("barkbands")
+	if not bark:
+		return None
+	mean, var, median = bark.get("mean"), bark.get("var"), bark.get("median")
+	dmean, dvar = bark.get("dmean"), bark.get("dvar")
+	if not all(isinstance(x, list) and len(x) == BANDS for x in (mean, var, median, dmean, dvar)):
+		return None
+	total = sum(mean)
+	if total < 1e-12:
+		return None
+	out = [0.0] * (5 * BANDS)
+	for b in range(BANDS):
+		m = mean[b] / total + 1e-12
+		scale = 1 / total
+		of = (
+			math.log(m),
+			math.log(math.sqrt(max(var[b], 0)) * scale + 1e-12) - math.log(m),
+			math.log(median[b] * scale + 1e-12) - math.log(m),
+			math.log(dmean[b] * scale + 1e-12) - math.log(m),
+			math.log(math.sqrt(max(dvar[b], 0)) * scale + 1e-12) - math.log(m),
+		)
+		for k in range(5):
+			out[k * BANDS + b] = of[k]
+	return out
+
+
+def main():
+	if len(sys.argv) != 3:
+		sys.exit(__doc__)
+	source, target = sys.argv[1], sys.argv[2]
+	kept = passed = 0
+	record = struct.Struct("<16s%df" % (5 * BANDS))
+	with bz2.open(source, "rb") as raw, tarfile.open(fileobj=raw, mode="r|") as archive, open(target, "wb") as out:
+		for member in archive:
+			if not member.isfile() or not member.name.endswith(".json"):
+				continue
+			name = member.name.rsplit("/", 1)[-1][: -len(".json")]
+			try:
+				recording = uuid.UUID(name.split("-", 5)[0] if len(name) < 36 else name[:36])
+				numbers = numbers_of(json.load(archive.extractfile(member)))
+			except (ValueError, json.JSONDecodeError):
+				numbers = None
+			if numbers is None:
+				passed += 1
+				continue
+			out.write(record.pack(recording.bytes, *numbers))
+			kept += 1
+			if kept % 50000 == 0:
+				print(f"{source}: {kept} recordings so far", flush=True)
+	print(f"{source}: {kept} recordings written to {target}, {passed} passed over")
+
+
+if __name__ == "__main__":
+	main()
