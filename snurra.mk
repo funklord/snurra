@@ -30,6 +30,11 @@ SNURRA_QRC      := $(SNURRA_DIR)/layout/layout.qrc
 SNURRA_QRC_DEPS := $(wildcard $(SNURRA_DIR)/layout/*.ui)
 SNURRA_PKGS     := libavformat libavcodec libswresample libavutil alsa xcb Qt6DBus
 SNURRA_DEFINES  := -DSNURRA_ALSA=1 -DSNURRA_XCB=1 -DSNURRA_DBUS=1
+# The store (store.h): SQLite through Qt, where Qt has it; else nothing kept.
+ifneq ($(shell pkg-config --exists Qt6Sql && echo yes),)
+SNURRA_PKGS     += Qt6Sql
+SNURRA_DEFINES  += -DSNURRA_STORE=1
+endif
 ifeq ($(SNURRA_QT_AUDIO),1)
 SNURRA_SRCS     += $(SNURRA_DIR)/src/output_qt.cpp
 SNURRA_PKGS     += Qt6Multimedia

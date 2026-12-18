@@ -20,9 +20,11 @@
 #include "snurra/scan.h"
 #include "snurra/scan_export.h"
 #include "snurra/scan_steps.h"
+#include "snurra/beside.h"
 #include "snurra/lyrics.h"
 #include "snurra/scanner.h"
 #include "snurra/separate.h"
+#include "snurra/store.h"
 #include "snurra/source.h"
 #include "snurra/year.h"
 #include "test_bytes.h"
@@ -69,6 +71,7 @@ private slots:
 	void the_year_is_told_by_the_sound_alone();
 	void the_scanner_glances_first_and_scans_in_full_behind();
 	void a_library_is_scanned_ahead_and_its_lyrics_heard_last();
+	void what_is_found_is_written_beside_and_read_from_there();
 	void what_is_found_is_written_for_other_programs();
 };
 
@@ -476,6 +479,81 @@ void scan_test::a_library_is_scanned_ahead_and_its_lyrics_heard_last() {
 #else
 	QSKIP("built without the lyrics");
 #endif
+}
+
+/*
+ * What is found, kept in the store and written beside the tune (beside.h,
+ * store.h; the holder, 2026-12-18: "Write everything into files next to
+ * the files or into the files tags, we also cache all of this in an
+ * sqlite db"): in full only, a folder's file for all its tunes; and read
+ * from there where nothing else is kept -- another machine's cache -- but
+ * not once the tune has changed.
+ */
+void scan_test::what_is_found_is_written_beside_and_read_from_there() {
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).setValue(QStringLiteral("scan/beside"), true);
+	auto off = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).setValue(QStringLiteral("scan/beside"), false); });
+	QTemporaryDir dir, other_cache;
+	const QString path = dir.filePath(QStringLiteral("tune.wav")), second = dir.filePath(QStringLiteral("other.wav"));
+	for (const QString &one : { path, second }) {
+		QFile file(one);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav_of(48000 * 30, [](int i) { return i % 24000 < 1500 ? int(15000 * std::sin(i * 0.02)) : 0; }));
+	}
+	snurra_scans known = snurra_known_scans(path), guessed;
+	snurra_scan_all().run(path, known, SNURRA_SCAN_FULL);
+	snurra_keep_scans(path, known);
+	snurra_scan_all().run(second, guessed, SNURRA_SCAN_QUICK);
+	snurra_keep_scans(second, guessed);
+	QVERIFY(snurra_store_ready());
+	/* The cues a person set, and lyrics made here. */
+	snurra_hot_cues cues;
+	cues[3].at_us = 2500000;
+	cues[3].name = QStringLiteral("drop");
+	snurra_keep_hot_cues(path, -1, cues);
+	QByteArray made = "[re:snurra lyrics 1]\n";
+	for (int i = 0; i < 8; ++i) made += QStringLiteral("[00:%1.00]line %2\n").arg(i * 3 + 2, 2, 10, QLatin1Char('0')).arg(i).toUtf8();
+	{
+		QDir().mkpath(QFileInfo(snurra_lyrics_kept_file(path)).absolutePath());
+		QFile file(snurra_lyrics_kept_file(path));
+		QVERIFY(file.open(QIODevice::WriteOnly) && file.write(made) > 0);
+	}
+	snurra_put_lyrics_beside(path);
+	const QString lrc = dir.filePath(QStringLiteral("tune.lrc"));
+	QVERIFY(QFileInfo::exists(lrc));
+	QVERIFY(snurra_lyrics_beside(path).isEmpty() && snurra_lyrics_ours_beside(path) == lrc);   /* snurra's own, no person's */
+	snurra_write_beside_now();
+	QFile beside(dir.filePath(QLatin1String(SNURRA_BESIDE_NAME)));
+	QVERIFY(beside.open(QIODevice::ReadOnly));
+	const QJsonObject tunes = QJsonDocument::fromJson(beside.readAll()).object().value(QLatin1String("tunes")).toObject();
+	QCOMPARE(tunes.keys(), QStringList{ QStringLiteral("tune.wav") });   /* the glance's guesses are not written */
+	QVERIFY(tunes.value(QLatin1String("tune.wav")).toObject().value(QLatin1String("scans")).toObject().contains(QLatin1String("beats")));
+	QCOMPARE(tunes.value(QLatin1String("tune.wav")).toObject().value(QLatin1String("cues")).toArray().at(3).toObject().value(QLatin1String("name")).toString(), QStringLiteral("drop"));
+	QCOMPARE(snurra_read_cues_beside(path).size(), SNURRA_HOT_CUES);
+	/* Another cache, empty: read from beside it, and into that store. */
+	const QByteArray was = qgetenv("SNURRA_CACHE");
+	qputenv("SNURRA_CACHE", other_cache.path().toUtf8());
+	auto back = qScopeGuard([was] { qputenv("SNURRA_CACHE", was); });
+	const snurra_scans read = snurra_kept_scans(path);
+	QCOMPARE(read.value(QStringLiteral("beats")).value, known.value(QStringLiteral("beats")).value);
+	QVERIFY(QFileInfo::exists(other_cache.filePath(QStringLiteral("snurra.db"))));
+	QCOMPARE(snurra_lyrics_file(path), lrc);
+	QCOMPARE(snurra_lyrics_of(path).lines.size(), size_t(8));
+	/* A person's own beside it is never written over. */
+	{
+		QFile own(lrc);
+		QVERIFY(own.open(QIODevice::WriteOnly) && own.write("[00:01.00]mine\n") > 0);
+	}
+	snurra_put_lyrics_beside(path);
+	QFile still(lrc);
+	QVERIFY(still.open(QIODevice::ReadOnly));
+	QCOMPARE(still.readAll(), QByteArray("[00:01.00]mine\n"));
+	/* The tune changed: what is beside it is of another, and not taken. */
+	{
+		QFile file(path);
+		QVERIFY(file.open(QIODevice::Append));
+		file.write(QByteArray(4, '\0'));
+	}
+	QVERIFY(snurra_kept_scans(path).isEmpty());
 }
 
 #include "scan_test.moc"

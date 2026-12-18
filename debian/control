@@ -10,7 +10,7 @@ Rules-Requires-Root: no
 
 Package: snurra
 Architecture: any
-Depends: ${shlibs:Depends}, ${misc:Depends}
+Depends: ${shlibs:Depends}, ${misc:Depends}, libqt6sql6-sqlite
 Description: tiny media player that mixes
  A small graphical player for sound and video: a file opens as a tile
  where it was clicked, several play as a train one after the next, and

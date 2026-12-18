@@ -71,6 +71,7 @@
 #include "snurra/scan_export.h"
 #include "snurra/scan_steps.h"
 #include "snurra/scanner.h"
+#include "snurra/store.h"
 #include "snurra/source.h"
 #include "snurra/palette.h"
 
@@ -1516,7 +1517,12 @@ namespace {
 /* All there is to say of a tune beside its name: its own tags, and what is
  * kept of it. False where that is nothing. */
 bool tags_of(const QString &path, snurra_tags &tags) {
-	tags = snurra_read_tags(path);
+	/* As read before where the file is as it was (store.h): each one
+	 * opened at every start was the most of a large library's loading. */
+	if (!snurra_stored_tags(path, tags)) {
+		tags = snurra_read_tags(path);
+		snurra_store_tags(path, tags);
+	}
 	/* The tempo where a deck has found it before (beats.h's cache):
 	 * nothing is analysed for the list. */
 	scans_into(tags, path);

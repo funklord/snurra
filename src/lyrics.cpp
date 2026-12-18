@@ -1,5 +1,7 @@
 #include "snurra/lyrics.h"
 
+#include "snurra/beside.h"
+
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
@@ -238,6 +240,20 @@ snurra_lyrics snurra_lyrics_from_whisper(const QByteArray &json, QString *langua
 	return lyrics;
 }
 
+namespace {
+/* One snurra wrote beside it: its first line says so (snurra_write_lrc). */
+bool written_here(const QString &file) {
+	QFile in(file);
+	return in.open(QIODevice::ReadOnly) && in.readLine(64).startsWith("[re:snurra");
+}
+}
+
+QString snurra_lyrics_ours_beside(const QString &track) {
+	const QFileInfo info(track);
+	const QString own = info.absolutePath() + QLatin1Char('/') + info.completeBaseName() + QStringLiteral(".lrc");
+	return QFileInfo::exists(own) && written_here(own) ? own : QString();
+}
+
 QStringList snurra_lyrics_beside(const QString &track) {
 	const QFileInfo info(track);
 	const QDir dir = info.absoluteDir();
@@ -245,7 +261,7 @@ QStringList snurra_lyrics_beside(const QString &track) {
 	QStringList found;
 	for (const char *suffix : { "lrc", "srt" }) {
 		const QString own = base + QLatin1Char('.') + QLatin1String(suffix);
-		if (dir.exists(own)) found << dir.filePath(own);
+		if (dir.exists(own) && !(qstrcmp(suffix, "lrc") == 0 && written_here(dir.filePath(own)))) found << dir.filePath(own);
 		QStringList others = dir.entryList({ base + QStringLiteral(".*.") + QLatin1String(suffix) }, QDir::Files, QDir::Name);
 		for (const QString &other : others) found << dir.filePath(other);
 	}
@@ -391,7 +407,26 @@ QString snurra_lyrics_file(const QString &track) {
 	const QStringList beside = snurra_lyrics_beside(track);
 	if (!beside.isEmpty()) return beside.first();
 	if (const QString fetched = snurra_lyrics_fetched_file(track, true); verdict != SNURRA_LYRICS_WRONG && QFileInfo::exists(fetched)) return fetched;
-	return snurra_lyrics_made_file(track);
+	if (const QString made = snurra_lyrics_made_file(track); !made.isEmpty()) return made;
+	/* Last, those this or another snurra wrote beside it: nothing else
+	 * here, as on another machine. */
+	return snurra_lyrics_ours_beside(track);
+}
+
+void snurra_put_lyrics_beside(const QString &track) {
+	if (!QFileInfo(track).isFile() || !snurra_beside_on() || !snurra_lyrics_beside(track).isEmpty()) return;
+	const snurra_lyrics lyrics = snurra_lyrics_of(track);
+	if (lyrics.empty()) return;
+	const QFileInfo info(track);
+	const QString to = info.absolutePath() + QLatin1Char('/') + info.completeBaseName() + QStringLiteral(".lrc");
+	const QByteArray bytes = snurra_write_lrc(lyrics);
+	if (QFile was(to); was.open(QIODevice::ReadOnly) && was.readAll() == bytes) return;
+	QSaveFile out(to);
+	if (out.open(QIODevice::WriteOnly) && out.write(bytes) == bytes.size() && out.commit()) {
+		qCInfo(lyrics_log, "the lyrics of %s written beside it, %s", qUtf8Printable(track), qUtf8Printable(info.completeBaseName() + QStringLiteral(".lrc")));
+		return;
+	}
+	qCWarning(lyrics_log, "the lyrics of %s could not be written beside it: %s", qUtf8Printable(track), qUtf8Printable(out.errorString()));
 }
 
 snurra_lyrics snurra_lyrics_of(const QString &track) {

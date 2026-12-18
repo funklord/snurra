@@ -97,6 +97,8 @@ int main(int argc, char **argv) {
 	/* Nor a library scanned ahead, its lyrics by Demucs and Whisper on the
 	 * graphics card of the machine that runs the suite. */
 	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).setValue(QStringLiteral("scan/ahead"), false);
+	/* Nor what is found written beside the tunes: the test of it asks. */
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).setValue(QStringLiteral("scan/beside"), false);
 	/*
 	 * And no crash handler at all: a crash ends the run there. A double
 	 * free in a reader thread (2026-11-14) set QtTest's handler printing

@@ -4961,8 +4961,34 @@ Both are under "Scanned ahead" in the browser's menu. Tested in
 Demucs and Whisper: nothing heard while playing; one separation and one
 hearing a tune; no stems kept). The suite turns both off.
 
-**Kept** a file a tune in the cache (`scans/`), by its path, size and time;
-what was in beats.ini, and stems made before, are taken over as they are.
+**Kept** in the store, one SQLite file in the cache (`snurra.db`, `store.h`;
+the holder, 2026-12-18: "we also cache all of this in an sqlite db for
+faster loading"), by path, size and time; the file a tune it was kept in
+before (`scans/`) is read once and moved in, and what was in beats.ini, and
+stems made before, are taken over as they are. **A tune's tags are kept
+there too**: the browser opened every file with FFmpeg at each start to
+read them, 10,714 over NFS; from the store all were in after 12 s and 9.3 s
+of processor, where reading them took 33 s and 29.8 s. Where Qt has no
+SQLite (a host built without it), nothing is kept and all is read as
+before; the package depends on Qt's SQLite plugin.
+
+**Written beside the tunes** (`beside.h`; the holder, the same day: "Write
+everything into files next to the files or into the files tags"): a
+hidden `.snurra.json` in each folder holds its tunes' full scans by file
+name, with the size and time each had then, and the hot cues a person set
+(no stamp: a file retagged keeps its places); a glance's guesses are not
+written. Read where nothing else is kept -- another machine, a reinstall --
+and then put in the store. Written a folder at a time, at most every 20 s
+while scans come in and as snurra ends: a write for each step of each tune
+would be gigabytes over a network's disk. **Lyrics are written as
+`song.lrc`**, the form other players read, once judged (#lyrics-judged),
+marked as snurra's in their first line: snurra takes its own only where it
+has nothing else, writes over them as they get better, and never writes
+over a person's. A folder that cannot be written to is said once and left.
+`scan/beside`, on unless turned off. **Into the files' own tags, nothing
+yet**: rewriting ten thousand files on a network's disk changes their size
+and time, and so every stamp kept of them; and the files beside are what
+the holder asked for as well.
 
 **For other software** (`scan_export.h`): rekordbox's XML -- tempo, first
 beat, key, the person's pads or else the sections, the rest in the comment

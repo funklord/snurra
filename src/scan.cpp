@@ -1,5 +1,8 @@
 #include "snurra/scan.h"
 
+#include "snurra/beside.h"
+#include "snurra/store.h"
+
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
@@ -194,23 +197,45 @@ QString kept_in(const QString &path) {
 }
 }
 
+/* From the store; else the file it was kept in before the store, or the
+ * one beside it, another machine's maybe -- each then put in the store. */
 snurra_scans snurra_kept_scans(const QString &path) {
-	QFile file(kept_in(path));
-	if (!file.open(QIODevice::ReadOnly)) return {};
-	const QJsonObject all = QJsonDocument::fromJson(file.readAll()).object();
-	if (all.value(QLatin1String("stamp")).toString() != snurra_kept_stamp(path)) {
+	const QString now = snurra_kept_stamp(path);
+	QString stamp;
+	QByteArray json;
+	if (snurra_stored_scans(path, stamp, json)) {
+		if (stamp == now) return snurra_scans_from_json(QJsonDocument::fromJson(json).object());
 		qCDebug(scan_log, "%s has changed since it was scanned: what was kept of it is not used", qUtf8Printable(path));
-		return {};
 	}
-	return snurra_scans_from_json(all.value(QLatin1String("scans")).toObject());
+	QJsonObject found;
+	if (QFile file(kept_in(path)); file.open(QIODevice::ReadOnly)) {
+		const QJsonObject all = QJsonDocument::fromJson(file.readAll()).object();
+		if (all.value(QLatin1String("stamp")).toString() == now) found = all.value(QLatin1String("scans")).toObject();
+	}
+	if (found.isEmpty() && QFileInfo(path).isFile()) found = snurra_read_beside(path, now);
+	if (found.isEmpty()) return {};
+	if (snurra_store_ready()) snurra_store_scans(path, now, QJsonDocument(found).toJson(QJsonDocument::Compact));
+	return snurra_scans_from_json(found);
 }
 
+/*
+ * Kept in the store (store.h), and written beside the tune (beside.h);
+ * where Qt has no SQLite here, in a file of its own in the cache, as before
+ * the store.
+ */
 void snurra_keep_scans(const QString &path, const snurra_scans &scans) {
+	const QString stamp = snurra_kept_stamp(path);
+	const QJsonObject json = snurra_scans_to_json(scans);
+	snurra_put_beside(path, stamp, json);
+	if (snurra_store_ready()) {
+		snurra_store_scans(path, stamp, QJsonDocument(json).toJson(QJsonDocument::Compact));
+		return;
+	}
 	const QString where = kept_in(path);
 	QDir().mkpath(QFileInfo(where).absolutePath());
 	QSaveFile file(where);   /* whole or not at all, two snurras at it or none */
 	const QJsonObject all{ { QStringLiteral("format"), 1 }, { QStringLiteral("path"), QFileInfo(path).absoluteFilePath() },
-		                   { QStringLiteral("stamp"), snurra_kept_stamp(path) }, { QStringLiteral("scans"), snurra_scans_to_json(scans) } };
+		                   { QStringLiteral("stamp"), stamp }, { QStringLiteral("scans"), json } };
 	if (!file.open(QIODevice::WriteOnly) || file.write(QJsonDocument(all).toJson(QJsonDocument::Compact)) < 0 || !file.commit())
 		qCWarning(scan_log, "what was found of %s could not be kept in %s: %s", qUtf8Printable(path), qUtf8Printable(where), qUtf8Printable(file.errorString()));
 }

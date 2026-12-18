@@ -229,6 +229,7 @@ bool snurra_judge_lyrics(const QString &track, const std::function<bool()> &stop
 	const bool heard_here = snurra_lyrics_file(track) == snurra_lyrics_kept_file(track);
 	if (heard_here && snurra_lyrics_offers(track).isEmpty() && snurra_words_of(track).isEmpty()) {
 		snurra_keep_verdict(track, SNURRA_LYRICS_KEPT);
+		snurra_put_lyrics_beside(track);
 		return false;
 	}
 	const QString stems = stems_of(track);
@@ -291,6 +292,7 @@ bool snurra_judge_lyrics(const QString &track, const std::function<bool()> &stop
 	const QByteArray before = snurra_write_lrc(own);
 	if (verdict == SNURRA_LYRICS_MENDED && !write(snurra_lyrics_mended_file(track), snurra_write_lrc(best))) return false;
 	if (!snurra_keep_verdict(track, verdict)) return false;
+	if (verdict != SNURRA_LYRICS_WRONG) snurra_put_lyrics_beside(track);
 	qCInfo(lyric_fit_log, "the lyrics of %s %s: %s", qUtf8Printable(track),
 	       verdict == SNURRA_LYRICS_MENDED ? "are mended" : verdict == SNURRA_LYRICS_WRONG ? "are not its own" : "stay", qUtf8Printable(why.isEmpty() ? QStringLiteral("nothing better") : why));
 	return snurra_write_lrc(snurra_lyrics_of(track)) != before;

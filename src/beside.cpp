@@ -1,0 +1,151 @@
+#include "snurra/beside.h"
+
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QHash>
+#include <QJsonDocument>
+#include <QLoggingCategory>
+#include <QSaveFile>
+#include <QSet>
+#include <QSettings>
+
+#include <chrono>
+#include <condition_variable>
+#include <mutex>
+#include <thread>
+
+Q_LOGGING_CATEGORY(beside_log, "snurra.beside", QtInfoMsg)
+
+namespace {
+
+constexpr int FORMAT = 1;
+constexpr auto EVERY = std::chrono::seconds(20);
+/* A file a folder's tunes in it; past this it is no list of a folder. */
+constexpr qint64 LARGEST = 64 << 20;
+
+QString file_of(const QString &path) { return QFileInfo(path).absolutePath() + QLatin1Char('/') + QLatin1String(SNURRA_BESIDE_NAME); }
+
+QJsonObject read_file(const QString &file) {
+	QFile in(file);
+	if (!in.open(QIODevice::ReadOnly) || in.size() > LARGEST) return {};
+	const QJsonObject all = QJsonDocument::fromJson(in.readAll()).object();
+	return all.value(QLatin1String("snurra_beside")).toInt() == FORMAT ? all.value(QLatin1String("tunes")).toObject() : QJsonObject();
+}
+
+/* Only what holds: a glance's guesses are not written. */
+QJsonObject full_of(const QJsonObject &scans) {
+	QJsonObject kept;
+	for (auto it = scans.constBegin(); it != scans.constEnd(); ++it)
+		if (it.value().toObject().value(QLatin1String("tier")).toString() == QLatin1String("full")) kept.insert(it.key(), it.value());
+	return kept;
+}
+
+class writer {
+public:
+	static writer &shared() {
+		static writer one;
+		return one;
+	}
+	~writer() {
+		{
+			std::lock_guard<std::mutex> hold(m_lock);
+			m_stop = true;
+		}
+		m_wake.notify_all();
+		if (m_thread.joinable()) m_thread.join();
+		flush();
+	}
+	/* What comes of a tune, laid over what waits of it already. */
+	void put(const QString &path, const QJsonObject &fields) {
+		std::lock_guard<std::mutex> hold(m_lock);
+		QJsonObject &folder = m_waiting[file_of(path)];
+		QJsonObject one = folder.value(QFileInfo(path).fileName()).toObject();
+		for (auto it = fields.constBegin(); it != fields.constEnd(); ++it) one.insert(it.key(), it.value());
+		folder.insert(QFileInfo(path).fileName(), one);
+		if (!m_thread.joinable()) m_thread = std::thread([this] { run(); });
+	}
+	void flush() {
+		QHash<QString, QJsonObject> waiting;
+		{
+			std::lock_guard<std::mutex> hold(m_lock);
+			waiting.swap(m_waiting);
+		}
+		for (auto it = waiting.constBegin(); it != waiting.constEnd(); ++it) write(it.key(), it.value());
+	}
+
+private:
+	void run() {
+		std::unique_lock<std::mutex> hold(m_lock);
+		while (!m_stop) {
+			m_wake.wait_for(hold, EVERY, [this] { return m_stop; });
+			if (m_stop) return;
+			hold.unlock();
+			flush();
+			hold.lock();
+		}
+	}
+	void write(const QString &file, const QJsonObject &news) {
+		if (m_refused.contains(QFileInfo(file).absolutePath())) return;
+		QJsonObject tunes = read_file(file);
+		bool changed = false;
+		for (auto it = news.constBegin(); it != news.constEnd(); ++it) {
+			const QJsonObject one = it.value().toObject();
+			QJsonObject entry = tunes.value(it.key()).toObject();
+			if (one.contains(QLatin1String("scans"))) {
+				const QJsonObject full = full_of(one.value(QLatin1String("scans")).toObject());
+				if (!full.isEmpty()) {
+					entry.insert(QStringLiteral("stamp"), one.value(QLatin1String("stamp")));
+					entry.insert(QStringLiteral("scans"), full);
+				}
+			}
+			if (one.contains(QLatin1String("cues"))) entry.insert(QStringLiteral("cues"), one.value(QLatin1String("cues")));
+			if (entry.isEmpty() || tunes.value(it.key()).toObject() == entry) continue;
+			tunes.insert(it.key(), entry);
+			changed = true;
+		}
+		if (!changed) return;
+		QSaveFile out(file);
+		const QByteArray bytes = QJsonDocument(QJsonObject{ { "snurra_beside", FORMAT }, { "tunes", tunes } }).toJson(QJsonDocument::Compact);
+		if (out.open(QIODevice::WriteOnly) && out.write(bytes) == bytes.size() && out.commit()) {
+			qCDebug(beside_log, "%d tunes' scans written beside them in %s", int(tunes.size()), qUtf8Printable(file));
+			return;
+		}
+		qCWarning(beside_log, "what was found of the tunes in %s could not be written beside them, and is not tried again: %s",
+		          qUtf8Printable(QFileInfo(file).absolutePath()), qUtf8Printable(out.errorString()));
+		m_refused.insert(QFileInfo(file).absolutePath());
+	}
+
+	std::mutex m_lock;
+	std::condition_variable m_wake;
+	QHash<QString, QJsonObject> m_waiting;   /* by the folder's file, each tune by its name */
+	QSet<QString> m_refused;                 /* folders that could not be written to, the writer's own */
+	bool m_stop = false;
+	std::thread m_thread;
+};
+
+}
+
+bool snurra_beside_on() { return QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("scan/beside"), true).toBool(); }
+
+void snurra_put_beside(const QString &path, const QString &stamp, const QJsonObject &scans) {
+	if (!QFileInfo(path).isFile() || full_of(scans).isEmpty() || !snurra_beside_on()) return;
+	writer::shared().put(path, QJsonObject{ { "stamp", stamp }, { "scans", scans } });
+}
+
+QJsonObject snurra_read_beside(const QString &path, const QString &stamp) {
+	const QJsonObject one = read_file(file_of(path)).value(QFileInfo(path).fileName()).toObject();
+	if (one.value(QLatin1String("stamp")).toString() != stamp) return {};
+	return one.value(QLatin1String("scans")).toObject();
+}
+
+void snurra_write_beside_now() { writer::shared().flush(); }
+
+void snurra_put_cues_beside(const QString &path, const QJsonArray &cues) {
+	if (!QFileInfo(path).isFile() || !snurra_beside_on()) return;
+	writer::shared().put(path, QJsonObject{ { "cues", cues } });
+}
+
+QJsonArray snurra_read_cues_beside(const QString &path) {
+	return read_file(file_of(path)).value(QFileInfo(path).fileName()).toObject().value(QLatin1String("cues")).toArray();
+}

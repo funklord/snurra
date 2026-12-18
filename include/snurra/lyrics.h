@@ -72,6 +72,15 @@ double snurra_lyrics_repeat_of(const QString &track);
 /* Lyrics files beside `track`: song.lrc, then song.*.lrc, then the
  * SubRip files beside it (song.srt, song.*.srt), in that order. */
 QStringList snurra_lyrics_beside(const QString &track);
+/* Those snurra wrote beside it (snurra_put_lyrics_beside), which
+ * snurra_lyrics_beside leaves out: an output, not a person's; empty for
+ * none. */
+QString snurra_lyrics_ours_beside(const QString &track);
+/* What it shows now, written beside it as song.lrc for other players and
+ * other machines (beside.h; the holder, 2026-12-18: "Write everything into
+ * files next to the files"), where no file of a person's is there. Marked
+ * as snurra's in its first line, so it is written over as it gets better. */
+void snurra_put_lyrics_beside(const QString &track);
 /* Read from `file`, by its suffix: .srt as SubRip, else LRC. */
 snurra_lyrics snurra_read_lyrics(const QString &file);
 

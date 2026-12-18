@@ -44,6 +44,11 @@ for (part, SNURRA_PARTS) {
 }
 
 QT += widgets network
+# The store (store.h): SQLite through Qt, where Qt has it; else nothing kept.
+qtHaveModule(sql) {
+    QT += sql
+    DEFINES += SNURRA_STORE=1
+}
 CONFIG += c++17 link_pkgconfig
 INCLUDEPATH += $$SNURRA_ROOT/include
 
@@ -100,6 +105,8 @@ SOURCES += \
     $$SNURRA_ROOT/src/controls.cpp \
     $$SNURRA_ROOT/src/snap.cpp \
     $$SNURRA_ROOT/src/source.cpp \
+    $$SNURRA_ROOT/src/store.cpp \
+    $$SNURRA_ROOT/src/beside.cpp \
     $$SNURRA_ROOT/src/stretch.cpp \
     $$SNURRA_ROOT/src/subtitles.cpp \
     $$SNURRA_ROOT/src/lyrics.cpp \
