@@ -1623,10 +1623,11 @@ void snurra_library::scan() {
 					told.clear();
 				}
 			}
-			if (!told.empty())
+			if (!told.empty()) {
 				QMetaObject::invokeMethod(this, [self, told, generation] {
 					if (self && self->m_generation == generation) self->tagged(told);
 				});
+			}
 			qCInfo(library_log, "%d of %d tunes of %s had changed since kept, read again in place", changed, int(kept.size()), qUtf8Printable(folder));
 			QMetaObject::invokeMethod(this, [self, generation] {
 				if (self && self->m_generation == generation) self->look_again();
