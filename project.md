@@ -5351,6 +5351,36 @@ hook at the first chorus, kept and given back) and
 **Not asked any more:** which tracks the holder finds catchy, to set
 the weights by; they wanted it objective.
 
+**A voice adds, and none takes nothing away** (the holder, 2026-12-18:
+"a good example for a catchy proghouse hit tune 'nick warren & tripswitch
+- voight kampff (cid inc. remix)' ... no song, it repeats patterns that
+are catchy enough to be repeated for a long track. I think the
+catchiness meter weighs in voice. Most dancefloor hits have no voice so
+it needs to affect the total +- a bad voice spoils an anotherwise good
+track"). Measured: its voice, kept from its stems, is 0.00001 -- none --
+and weighed in at 0.14 of 0.36 that took it from 84 to 51. Now the
+number is repetition, hook and key alone, and a voice where there is one
+pulls it toward 100 by its prominence and the study's share (0.14 of
+0.36). The four Voight Kampff versions measure 84 to 93 by it, Chris
+Malinchak's "If U Got It" 91, "Savannah" 78. **Not yet:** a bad voice
+taking it down -- in tune and in time it would have to be heard, from the
+vocals stem against the track's key and beat.
+
+**In time, in a mix** (the holder: "do we accurately detect on-timeness
+also? Like off-beat beat-mixing?"; and "on-timeness needs to take into
+account shuffle/2step beat and syncopation that often actually increase
+catchiness"). Not from the sound: the beat's clarity is full from 12,
+and two copies of a track a sixteenth or an eighth apart read 13.6 and
+16.2 -- as full as one (beats_test). So the DJ view says it, twice a
+second, from the decks' own beats: each other deck heard with the one
+heard most, by how loud it is beside it, in time within 15 ms and wholly
+apart at half a beat; the rating's 90 s window's mean takes the set's
+number down to 60 of itself at worst (`in_time`). It compares two
+tracks' grids, never a track's onsets with its own grid, so a shuffle,
+a 2-step or a syncopation cannot lower it. **Next:** syncopation as a
+part that raises the number -- Witek and others (2014) found groove and
+pleasure highest at a middle amount of it.
+
 ### The set rated as it plays {#live-rating}
 
 Status:  settled 2026-12-16

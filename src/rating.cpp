@@ -9,6 +9,7 @@
 #include <chrono>
 #include <cmath>
 
+#include "snurra/clock.h"
 #include "snurra/controls.h"
 #include "snurra/source.h"
 #include "snurra/tap.h"
@@ -122,7 +123,8 @@ void snurra_rating::work() {
 		rated_t one;
 		one.at_s = heard_s;
 		const double voice = m_voice.load(std::memory_order_relaxed);
-		one.score = snurra_catchiness(grid, -1, &one.parts, voice);
+		const double in_time = in_time_now(snurra_clock_us());
+		one.score = snurra_catchiness(grid, -1, &one.parts, voice, in_time);
 		one.sure = voice >= 0;
 		qCDebug(rating_log, "%d of 100 at %.0f s, from %.0f s of sound, worked out in %lld ms", one.score, heard_s, double(window.size()) / rate, (long long)took.elapsed());
 		if (one.score < 0) continue;
@@ -133,6 +135,27 @@ void snurra_rating::work() {
 		m_silent = false;
 		emit changed();
 	}
+}
+
+void snurra_rating::note_in_time(double in_time, double weight) {
+	if (weight <= 0) return;
+	std::lock_guard<std::mutex> hold(m_lock);
+	m_in_time.push_back({ snurra_clock_us(), std::clamp(in_time, 0.0, 1.0), weight });
+}
+
+/* The window's: how much of what two decks played together kept to one
+ * beat, by how loud the quieter was; -1 where only one was heard. */
+double snurra_rating::in_time_now(int64_t now_us) {
+	std::lock_guard<std::mutex> hold(m_lock);
+	const int64_t from = now_us - int64_t(WINDOW_S) * 1000000;
+	m_in_time.erase(m_in_time.begin(), std::find_if(m_in_time.begin(), m_in_time.end(), [from](const in_time_t &one) { return one.at_us >= from; }));
+	double sum = 0, weights = 0;
+	for (const in_time_t &one : m_in_time) {
+		sum += one.in_time * one.weight;
+		weights += one.weight;
+	}
+	/* Some seconds of two together, at full, before it says. */
+	return weights >= 4 ? sum / weights : -1;
 }
 
 /* ---- on screen ---------------------------------------------------------- */
@@ -193,7 +216,7 @@ void snurra_rating_view::paintEvent(QPaintEvent *) {
 	/* What it is made of, a bar each. */
 	int top = big.height() + line / 3;
 	const snurra_catchy_parts parts = m_rated.empty() ? snurra_catchy_parts() : m_rated.back().parts;
-	const std::pair<QString, float> each[] = { { tr("comes back"), parts.repeat }, { tr("hook"), parts.hook }, { tr("in a key"), parts.tonal }, { tr("voice"), parts.voice } };
+	const std::pair<QString, float> each[] = { { tr("comes back"), parts.repeat }, { tr("hook"), parts.hook }, { tr("in a key"), parts.tonal }, { tr("voice"), parts.voice }, { tr("in time"), parts.in_time } };
 	const int wide = (width() - line) / 4;
 	QFont small = font();
 	snurra_scale_font(small, 0.8);

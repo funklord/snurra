@@ -4444,6 +4444,22 @@ void snurra_dj_private::mark_matches() {
 	}
 	if (browser) browser->set_match(key, bpm, name);
 	rate_voice_of(leader);
+	/* Another deck heard with it, by their own beats: in time, or apart
+	 * -- 15 ms is as near as hands get, half a beat as far as it goes. */
+	if (rating && leader && loudest > 0) {
+		const qint64 now = snurra_clock_us();
+		for (dj_deck *deck : decks) {
+			snurra_tile *tile = deck->tile;
+			if (!tile || tile == leader || !tile->playing() || !tile->beats().valid()) continue;
+			const double weight = tile->deck()->heard_gain() / loudest;
+			if (weight < 0.1) continue;
+			double apart = tile->beat_phase(now) - leader->beat_phase(now);
+			if (std::isnan(apart)) continue;
+			apart = std::abs(apart - std::floor(apart + 0.5));
+			const double slack = 0.015 / std::max(0.2, 60 / std::max(1.0, tile->beats().bpm()));
+			rating->note_in_time(1 - std::clamp((apart - slack) / (0.5 - slack), 0.0, 1.0), weight);
+		}
+	}
 	/* Each deck's phase meter against the same deck. */
 	for (dj_deck *deck : decks)
 		if (deck->head) deck->head->set_leader(leader);

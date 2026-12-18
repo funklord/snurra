@@ -42,6 +42,12 @@ public:
 	~snurra_rating() override;
 
 	void set_voice(double share) { m_voice.store(share, std::memory_order_relaxed); }
+	/* Two decks heard together, `in_time` 1 on one beat and 0 half a beat
+	 * apart, `weight` how loud the quieter is beside the other: from the
+	 * decks' own beats, which a mix heard cannot say (the holder,
+	 * 2026-12-18: "do we accurately detect on-timeness also? Like off-beat
+	 * beat-mixing?"). Any thread; the window's mean is the rating's. */
+	void note_in_time(double in_time, double weight);
 
 	/* Every rating since it was made, in order; the last is now's. */
 	std::vector<rated_t> rated() const;
@@ -60,6 +66,12 @@ private:
 	snurra_tap *m_tap;
 	int m_rate;
 	std::atomic<double> m_voice{ -1 };
+	struct in_time_t {
+		int64_t at_us;
+		double in_time, weight;
+	};
+	std::vector<in_time_t> m_in_time;   /* under m_lock */
+	double in_time_now(int64_t now_us);
 	std::atomic<bool> m_stop{ false };
 	std::atomic<bool> m_silent{ true };
 	mutable std::mutex m_lock;

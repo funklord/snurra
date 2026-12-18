@@ -948,7 +948,7 @@ snurra_beat_grid snurra_glance_beats(snurra_source &source, int rate, const std:
 	return grid;
 }
 
-int snurra_catchiness(const snurra_beat_grid &grid, double lyrics_repeat, snurra_catchy_parts *parts, double voice) {
+int snurra_catchiness(const snurra_beat_grid &grid, double lyrics_repeat, snurra_catchy_parts *parts, double voice, double in_time) {
 	snurra_catchy_parts got;
 	got.repeat = grid.repeat;
 	got.hook = grid.hook;
@@ -963,13 +963,14 @@ int snurra_catchiness(const snurra_beat_grid &grid, double lyrics_repeat, snurra
 	/* The vocals' share of the energy: Demucs leaves an instrumental some
 	 * 0.05 of leakage, a song's voice is a third and more of it. */
 	got.voice = voice >= 0 ? float(std::clamp((voice - 0.05) / 0.3, 0.0, 1.0)) : -1.0f;
+	got.in_time = in_time >= 0 ? float(std::clamp(in_time, 0.0, 1.0)) : -1.0f;
 	if (parts) *parts = got;
 	/* The effects measured (beats.h): vocal prominence, melodic
 	 * repetitivity, timbral recurrence, harmonic conventionality. What
 	 * snurra hears of each is a stand-in: repetition by harmony or by
 	 * words -- a line sung again is nearly always its melody again -- and
 	 * recurrence by how often the hook's passage comes. */
-	const std::pair<float, double> weighed[] = { { got.voice, 0.14 }, { std::max(got.repeat, got.words), 0.12 }, { got.hook, 0.05 }, { got.tonal, 0.05 } };
+	const std::pair<float, double> weighed[] = { { std::max(got.repeat, got.words), 0.12 }, { got.hook, 0.05 }, { got.tonal, 0.05 } };
 	double sum = 0, weights = 0;
 	for (const auto &[value, weight] : weighed) {
 		if (value < 0) continue;
@@ -977,7 +978,14 @@ int snurra_catchiness(const snurra_beat_grid &grid, double lyrics_repeat, snurra
 		weights += weight;
 	}
 	if (grid.repeat < 0 || weights <= 0) return -1;
-	return int(std::lround(100 * sum / weights));
+	double score = 100 * sum / weights;
+	/* A voice that stands out, toward the top by the study's share for it;
+	 * none, or the leakage Demucs leaves, nothing either way. */
+	constexpr double VOICE_SHARE = 0.14 / (0.14 + 0.12 + 0.05 + 0.05);
+	if (got.voice > 0) score += VOICE_SHARE * double(got.voice) * (100 - score);
+	/* Off each other's beat, as much as 40 of it gone. */
+	if (got.in_time >= 0) score *= 0.6 + 0.4 * double(got.in_time);
+	return int(std::lround(score));
 }
 
 static snurra_beat_grid find_grid(const onsets_t &found, int rate, const std::function<bool()> &stop) {

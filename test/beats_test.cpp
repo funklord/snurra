@@ -177,6 +177,7 @@ private slots:
 	void a_loud_tune_is_cut_and_a_quiet_one_boosted_to_its_peak();
 	void a_song_whose_chorus_comes_back_is_catchier_than_chords_that_never_do();
 	void the_catchiness_of_files_named();
+	void a_voice_adds_where_there_is_one_and_off_the_beat_takes_away();
 	void a_tracks_parts_are_found_where_they_begin();
 	void a_songs_pattern_is_found_then_named();
 	void the_parts_of_files_named();
@@ -920,6 +921,48 @@ void beats_test::a_song_whose_chorus_comes_back_is_catchier_than_chords_that_nev
  * was set against the holder's collection (project.md sec 3i). Skipped
  * without it.
  */
+/*
+ * A voice moves the number only where there is one (the holder,
+ * 2026-12-18: "Most dancefloor hits have no voice"): none, or Demucs's
+ * leakage, the same as not known; one that stands out, toward the top.
+ * Off the beat (a mix: rating.h) takes it down, to 60 at worst. And why
+ * that is told by the decks and not heard: the beat's clarity, full from
+ * 12, is as full for one deck as for two a sixteenth or an eighth apart.
+ */
+void beats_test::a_voice_adds_where_there_is_one_and_off_the_beat_takes_away() {
+	const std::vector<std::array<int, 3>> verse{ { 57, 60, 64 }, { 53, 57, 60 }, { 60, 64, 67 }, { 55, 59, 62 } };
+	std::vector<std::array<int, 3>> form;
+	for (int i = 0; i < 6; ++i) form.insert(form.end(), verse.begin(), verse.end());
+	const std::vector<float> one = song(form);
+	memory_source made(one);
+	snurra_beat_grid grid = snurra_find_beats(made, RATE);
+	/* Less of it coming back than this loop, to leave room above. */
+	grid.repeat = 0.4f;
+	grid.hook = 0.5f;
+	const int unknown = snurra_catchiness(grid);
+	QVERIFY(unknown > 0 && unknown < 80);
+	QCOMPARE(snurra_catchiness(grid, -1, nullptr, 0.0), unknown);
+	QCOMPARE(snurra_catchiness(grid, -1, nullptr, 0.05), unknown);
+	const int sung = snurra_catchiness(grid, -1, nullptr, 0.4);
+	qInfo("without a voice %d, with one standing out %d", unknown, sung);
+	QVERIFY(sung > unknown && sung <= 100);
+	QCOMPARE(snurra_catchiness(grid, -1, nullptr, -1, 1.0), unknown);
+	QVERIFY(std::abs(snurra_catchiness(grid, -1, nullptr, -1, 0.0) - unknown * 0.6) <= 1);
+
+	auto mixed = [&one](double beats_late) {
+		std::vector<float> out = one;
+		const size_t late = size_t(beats_late * RATE / 2);   /* 120 BPM */
+		for (size_t i = late; i < out.size(); ++i) out[i] = 0.5f * (one[i] + one[i - late]);
+		return out;
+	};
+	for (const double late : { 0.25, 0.5 }) {
+		memory_source apart(mixed(late));
+		snurra_catchy_parts parts;
+		snurra_catchiness(snurra_find_beats(apart, RATE), -1, &parts);
+		qInfo("two a beat's %.2f apart: its clarity %.2f, as full as one", late, parts.pulse);
+	}
+}
+
 void beats_test::the_catchiness_of_files_named() {
 	const QString list = qEnvironmentVariable("SNURRA_CATCHY_FILES");
 	if (list.isEmpty()) QSKIP("no $SNURRA_CATCHY_FILES");

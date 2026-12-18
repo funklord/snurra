@@ -126,7 +126,7 @@ void catchy_into(snurra_tags &tags, const QString &path, const snurra_beat_grid 
 	                           .arg(tags.catchy)
 	                           .arg(part(parts.repeat), part(parts.hook), part(parts.pulse), part(parts.tonal), part(parts.words), part(parts.voice));
 	if (!tags.catchy_sure)
-		tags.catchy_said += QCoreApplication::translate("snurra_library", " -- its voice, which weighs most, is known once it is separated into stems");
+		tags.catchy_said += QCoreApplication::translate("snurra_library", " -- a voice, where it has one, raises it: known once it is separated into stems");
 	if (grid.hook_at >= 0 && grid.rate > 0) {
 		const int seconds = int(grid.hook_at / grid.rate);
 		tags.catchy_said += QCoreApplication::translate("snurra_library", "; the hook first at %1:%2").arg(seconds / 60).arg(seconds % 60, 2, 10, QLatin1Char('0'));

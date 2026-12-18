@@ -69,18 +69,25 @@ struct snurra_beat_grid {
  * of what is known of its parts, each weighed by the effect it was
  * measured to have on how fast 973 listeners recognised 321 songs'
  * sections (Van Balen, Burgoyne and others, "Corpus Analysis Tools for
- * Computational Hook Discovery", ISMIR 2015, Table 2): the voice 0.14
- * (where it has stems), repetition 0.12 (the more of what comes back as
- * harmony and, with lyrics, as words: `lyrics_repeat`), the hook's
- * recurrence 0.05, its harmony's fit to a key 0.05. How clear the beat
- * is, and the words alone, are told in `parts` and not counted: the
- * study has no effect for them. It compares a song's sections; songs
- * against each other, its authors say, marketing and radio decide more
- * than the sound. `parts`, where given, has each 0 to 1. */
+ * Computational Hook Discovery", ISMIR 2015, Table 2): repetition 0.12
+ * (the more of what comes back as harmony and, with lyrics, as words:
+ * `lyrics_repeat`), the hook's recurrence 0.05, its harmony's fit to a
+ * key 0.05. The voice, 0.14 there, is not a part a track without one
+ * lacks (the holder, 2026-12-18: "Most dancefloor hits have no voice so
+ * it needs to affect the total +-"): where stems say there is one, it
+ * pulls the number toward 100 by its prominence and the study's share,
+ * 0.14 of 0.36; where there is none, nothing. A bad voice spoiling a
+ * track is not heard yet. `in_time`, 0 to 1 where it is known (a mix:
+ * rating.h), how much of what was heard together kept to one beat: off
+ * it, the number falls to as little as 60 of itself. How clear the beat
+ * is, and the words alone, are told in `parts` and not counted. It
+ * compares a song's sections; songs against each other, its authors
+ * say, marketing and radio decide more than the sound. `parts`, where
+ * given, has each 0 to 1. */
 struct snurra_catchy_parts {
-	float repeat = -1, hook = -1, pulse = -1, tonal = -1, words = -1, voice = -1;
+	float repeat = -1, hook = -1, pulse = -1, tonal = -1, words = -1, voice = -1, in_time = -1;
 };
-int snurra_catchiness(const snurra_beat_grid &grid, double lyrics_repeat = -1, snurra_catchy_parts *parts = nullptr, double voice = -1);
+int snurra_catchiness(const snurra_beat_grid &grid, double lyrics_repeat = -1, snurra_catchy_parts *parts = nullptr, double voice = -1, double in_time = -1);
 
 /* The voice's part (the research's strongest: a voice that stands out),
  * where a track has stems: the stem named "vocals"'s share of the stems'
