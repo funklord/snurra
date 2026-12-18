@@ -208,6 +208,15 @@ them holds anything else up.
   files; and how the followers play by the parts (#follow-parts): how thin
   in a breakdown, how held back in a verse, and whether PARTS should be on
   from the start. Best guess: as it is, on.
+- *A Traktor Kontrol S4 Mk1* (the holder, 2026-12-18: "Did you create
+  Traktor S4 Mk1 support before?"): no -- controllers are MIDI only, HID
+  is still "not yet" (3f). The S4 Mk1 is no MIDI device: on Linux
+  `snd-usb-caiaq` gives its buttons, knobs, faders and jogs as input
+  events and its lights as mixer controls, and is its sound card. A
+  device made by uinput can be read here, so the input half could be
+  built and tested without it; the jogs, the lights and the four outputs
+  want the device. Asked: whether it is wanted, and where it is plugged
+  in -- it is on neither the ml350 nor acemagic-s1.
 - *LRCLIB "fairly automatic"* (#lyrics-judged): what is fetched is now
   judged and mended by itself, and LRCLIB is still asked only at a press,
   since it is told what is played. Asked by itself for every tune loaded

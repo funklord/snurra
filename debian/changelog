@@ -1,3 +1,15 @@
+snurra (0.36) unstable; urgency=medium
+
+  * A fill pressed starts on the next beat, any of the four, or at once
+    (FILL's menu), and works up to the bar's end.
+  * The sound effects: every kit's pads on one page, a group each, and on
+    a phone a section of their own, sfx. The usual siren is the dub
+    siren's falling sweep and square tone; the air horn sounds while held,
+    as a rave horn.
+  * Headroom set up in a dialog, from the master's LIMIT button's menu.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Fri, 18 Dec 2026 18:06:01 +0100
+
 snurra (0.35) unstable; urgency=medium
 
   * The followers' fills land in the bar before a new part, not one early:
