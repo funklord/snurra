@@ -270,6 +270,7 @@ namespace {
 struct known_t {
 	QMutex lock;
 	QHash<QString, std::shared_ptr<const snurra_structure>> ready;   /* null: being found */
+	QHash<QString, std::pair<qint64, QString>> words;              /* a track's words as last looked for, and when */
 };
 known_t &known() {
 	static known_t *all = new known_t;   /* a pool's thread may outlast the statics */
@@ -279,7 +280,26 @@ known_t &known() {
 
 std::shared_ptr<const snurra_structure> snurra_structure_known(const QString &path, int audio_track, const snurra_beat_grid &grid, bool wait) {
 	if (path.isEmpty() || !QFileInfo(path).isFile()) return nullptr;
-	const QString key = snurra_kept_key(path, audio_track) + QLatin1Char(' ') + grid_said(grid);
+	/* And its words, as what is kept on disk: a song's parts are named
+	 * again once they come, or are mended. Looked for every few seconds,
+	 * not each time: that lists the track's folder, and this is asked
+	 * twenty times a second. */
+	constexpr qint64 LOOK_AGAIN_MS = 3000;
+	QString words;
+	{
+		QMutexLocker hold(&known().lock);
+		const auto seen = known().words.constFind(path);
+		const qint64 now = QDateTime::currentMSecsSinceEpoch();
+		if (seen != known().words.constEnd() && now - seen->first < LOOK_AGAIN_MS) words = seen->second;
+		else {
+			hold.unlock();
+			words = words_said(path);
+			hold.relock();
+			if (known().words.size() > 64) known().words.clear();
+			known().words.insert(path, { now, words });
+		}
+	}
+	const QString key = snurra_kept_key(path, audio_track) + QLatin1Char(' ') + grid_said(grid) + QLatin1Char(' ') + words;
 	{
 		QMutexLocker hold(&known().lock);
 		const auto found = known().ready.constFind(key);
