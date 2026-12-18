@@ -1,3 +1,17 @@
+snurra (0.34) unstable; urgency=medium
+
+  * Sound effects played by hand over the mix, a kit for each kind of
+    music -- dub, trance and hard house, jungle: sirens, air horns,
+    gunshots, lasers, hoovers, horns, risers and falls, all made as they
+    play from a few knobs each, nothing sampled, with an echo to the beat.
+    Five pads by the SOUNDS button, a row in a phone's pad section, and a
+    controller's pads; quantized to the beat when asked, 16 at once.
+  * Headroom kept by turning up what comes after snurra: near full scale,
+    a mixer or an amplifier goes up and snurra's output down as much, and
+    back when quiet and on leaving. Off unless set up.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Fri, 18 Dec 2026 14:17:38 +0100
+
 snurra (0.33) unstable; urgency=medium
 
   * A large library starts quickly: its tags are kept in an SQLite store,
