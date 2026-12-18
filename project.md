@@ -5102,8 +5102,12 @@ microphone. In the video it is played over a dub track: the siren at
 about 1.0 to 1.4 kHz, swept up and down a few times a second, then
 samples -- the sweep and its rate moved by hand.
 
-**What snurra makes of it** (`sound_fx.h`): five pads, the first the big
-one; three kits in place of the banks -- dub (siren, air horn, gunshot,
+**What snurra makes of it** (`sound_fx.h`): five pads to a kit, the first
+the big one, every kit's on one page in a group of its own (the holder,
+2026-12-18: "instead of the different combobox choices, put them all on
+one page. Just categorized in groups"; until then a list chose the kit,
+as the device's switch chooses its bank), 15 pads, `sound_pad_1` to
+`_15` for a controller; three kits in place of the banks -- dub (siren, air horn, gunshot,
 laser, a two-tone alarm), trance and hard house (hoover, horn, riser,
 fall, horn stabs), jungle (the rising whoop, horn, gunshot, hoover,
 zap). **Nothing is sampled**: eight kinds are made as they play, each
@@ -5148,13 +5152,15 @@ into.
 - **A controller plays them**: `sound_pad_1` to `_5` (a note on to its
   note off, lit while sounding), `sound_level` and `sound_echo`, learned
   as any control is.
-- **On a phone, a row to play** in the touch pad's section: the five pads
-  and a *Kit* button whose sheet chooses the kit and the quantize; beside
-  the touch pad when the phone lies on its side, whose height is least.
-  A pad's settings are the desktop's. A section of its own was tried
-  first: one more button wrapped the section bar into a second row and
-  every other section lost the height (the phone tests' EQ asked 685 of
-  683).
+- **On a phone, a section of its own, *sfx***: the pads a row a group,
+  33 pixels high and in a smaller letter, and a *Q* button whose sheet
+  chooses the quantize; a pad's settings are the desktop's. Tried and
+  measured by the phone tests first: in the touch pad's section, and
+  then under the master's effects, three rows clipped what was there
+  (the master's own effects to 18 of 36 pixels); a section named
+  *sounds* wrapped the section bar into a row more at 360 by 640 and at
+  412 by 683 with larger letters (the EQ asked 685 of 683). *sfx*, the
+  DJ's word, fits the bar's rows.
 - Rejected: samples on a card, as the device has (the holder: synthesized,
   with parameters, and small); the effect units' own *siren*
   (`fx.h`), which stays a beat effect with one setting.

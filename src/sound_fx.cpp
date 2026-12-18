@@ -214,7 +214,7 @@ snurra_sound_fx::~snurra_sound_fx() {
 }
 
 void snurra_sound_fx::press(int pad, const snurra_sound &sound) {
-	if (pad < 0 || pad >= SNURRA_SOUND_PADS) return;
+	if (pad < 0 || pad >= SNURRA_SOUND_ALL) return;
 	const uint32_t w = m_written.load(std::memory_order_relaxed);
 	if (w - m_read.load(std::memory_order_acquire) >= EVENTS) {
 		qCWarning(sound_fx_log, "pad %d pressed but %d presses wait already; this one is dropped", pad, EVENTS);
@@ -228,7 +228,7 @@ void snurra_sound_fx::press(int pad, const snurra_sound &sound) {
 }
 
 void snurra_sound_fx::release(int pad) {
-	if (pad < 0 || pad >= SNURRA_SOUND_PADS) return;
+	if (pad < 0 || pad >= SNURRA_SOUND_ALL) return;
 	const uint32_t w = m_written.load(std::memory_order_relaxed);
 	if (w - m_read.load(std::memory_order_acquire) >= EVENTS) {
 		qCWarning(sound_fx_log, "pad %d released but %d presses wait already; the release is dropped", pad, EVENTS);
@@ -239,7 +239,7 @@ void snurra_sound_fx::release(int pad) {
 }
 
 bool snurra_sound_fx::sounding(int pad) const {
-	if (pad < 0 || pad >= SNURRA_SOUND_PADS) return false;
+	if (pad < 0 || pad >= SNURRA_SOUND_ALL) return false;
 	return m_sounding[size_t(pad)].load(std::memory_order_relaxed);
 }
 
@@ -554,8 +554,8 @@ void snurra_sound_fx::render_add(float *out, int frames, int rate, int64_t prese
 		/* Rounded off rather than clipped where it still goes past full. */
 		for (int side = 0; side < 2; ++side) out[2 * i + side] += level * std::tanh(float(sum) + wet[side] * mix);
 	}
-	bool any[SNURRA_SOUND_PADS] = {};
+	bool any[SNURRA_SOUND_ALL] = {};
 	for (int n = 0; n < VOICES; ++n)
 		if (m_voices[n].on) any[m_voices[n].pad] = true;
-	for (int pad = 0; pad < SNURRA_SOUND_PADS; ++pad) m_sounding[size_t(pad)].store(any[pad], std::memory_order_relaxed);
+	for (int pad = 0; pad < SNURRA_SOUND_ALL; ++pad) m_sounding[size_t(pad)].store(any[pad], std::memory_order_relaxed);
 }

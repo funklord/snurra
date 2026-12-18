@@ -371,9 +371,13 @@ void sound_fx_test::the_panel_plays_its_pads_and_keeps_only_what_is_changed() {
 		panel.findChild<QPushButton *>(QStringLiteral("snurra-sounds-usual"))->click();
 		QCOMPARE(panel.sound(2).param[0], snurra_sound_kit_usual(0).pads[2].param[0]);
 		QVERIFY(sounds().isEmpty());
-		/* Another kit: its own pads. */
-		panel.set_kit(1);
-		QCOMPARE(panel.sound(0).kind, SNURRA_SOUND_HOOVER);
+		/* Every group on the one page: trance and hard house's pads too. */
+		QCOMPARE(panel.sound(SNURRA_SOUND_PADS).kind, SNURRA_SOUND_HOOVER);
+		QCOMPARE(panel.pad_button(SNURRA_SOUND_ALL - 1)->text(), snurra_sound_name(snurra_sound_kit_usual(2).pads[4].kind));
+		/* One of them played, and its settings the ones shown. */
+		QTest::mousePress(panel.pad_button(SNURRA_SOUND_PADS + 1), Qt::LeftButton);
+		QTest::mouseRelease(panel.pad_button(SNURRA_SOUND_PADS + 1), Qt::LeftButton);
+		QCOMPARE(panel.chosen(), SNURRA_SOUND_PADS + 1);
 	}
 }
 

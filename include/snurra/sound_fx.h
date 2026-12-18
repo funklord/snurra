@@ -64,6 +64,10 @@ struct snurra_sound_kit {
 };
 /* The kits made here: dub, trance and hard house, jungle. */
 constexpr int SNURRA_SOUND_KITS = 3;
+/* Every kit's pads, played from one page (the holder, 2026-12-18: "put
+ * them all on one page. Just categorized in groups"): kit K's pad P is
+ * K * SNURRA_SOUND_PADS + P. */
+constexpr int SNURRA_SOUND_ALL = SNURRA_SOUND_KITS * SNURRA_SOUND_PADS;
 snurra_sound_kit snurra_sound_kit_usual(int kit);
 
 class snurra_sound_fx : public snurra_generator {
@@ -111,7 +115,7 @@ private:
 	static constexpr int EVENTS = 64;
 	std::array<event_t, EVENTS> m_events;
 	std::atomic<uint32_t> m_written{ 0 }, m_read{ 0 };
-	std::array<std::atomic<bool>, SNURRA_SOUND_PADS> m_sounding{};
+	std::array<std::atomic<bool>, SNURRA_SOUND_ALL> m_sounding{};
 	std::atomic<float> m_level{ 0.7f };
 	std::atomic<float> m_echo_beats{ 0.75f }, m_echo_feedback{ 0.45f }, m_echo_mix{ 0.35f };
 	std::atomic<double> m_beat{ 0.5 };

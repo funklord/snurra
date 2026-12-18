@@ -988,7 +988,7 @@ public:
 #endif
 		/* The sound effects' pads, their level and echo. */
 		if (sounds) {
-			for (int p = 0; p < SNURRA_SOUND_PADS; ++p) control_widget(sounds->pad_button(p), QStringLiteral("sound_pad_%1").arg(p + 1));
+			for (int p = 0; p < SNURRA_SOUND_ALL; ++p) control_widget(sounds->pad_button(p), QStringLiteral("sound_pad_%1").arg(p + 1));
 			control_widget(sounds->findChild<QWidget *>(QStringLiteral("snurra-sounds-level")), QStringLiteral("sound_level"));
 			control_widget(sounds->findChild<QWidget *>(QStringLiteral("snurra-sounds-echo-mix")), QStringLiteral("sound_echo"));
 		}
@@ -1130,6 +1130,11 @@ public:
 				return deck.onward->isChecked() || (deck.tile && (!(deck.tile->state().eq == snurra_eq()) || std::abs(deck.tile->filter()) >= 0.02f));
 			});
 		if (name == QLatin1String("pad")) return pad && (pad->touched() || pad->held());
+		if (name == QLatin1String("sfx") && sounds && sounds->maker()) {
+			for (int p = 0; p < SNURRA_SOUND_ALL; ++p)
+				if (sounds->maker()->sounding(p)) return true;
+			return false;
+		}
 		if (name == QLatin1String("music")) return automatic && automatic->isChecked();
 		if (name == QLatin1String("master")) {
 			if (master_fx && (master_fx->effect_going() || master_fx->drums_going())) return true;
@@ -4557,7 +4562,7 @@ void snurra_dj_private::apply(const QString &control, snurra_control_kind kind, 
 	/* A sound effect's pad: sounding while held, as its trigger says. */
 	if (control.startsWith(QLatin1String("sound_pad_"))) {
 		const int pad = control.mid(10).toInt() - 1;
-		if (!sounds || pad < 0 || pad >= SNURRA_SOUND_PADS) return;
+		if (!sounds || pad < 0 || pad >= SNURRA_SOUND_ALL) return;
 		if (off) sounds->release(pad);
 		else sounds->press(pad);
 		return;
