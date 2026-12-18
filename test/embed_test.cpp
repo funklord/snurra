@@ -89,6 +89,7 @@
 #include "snurra/fx.h"
 #include "snurra/drum_sounds.h"
 #include "snurra/fx_panel.h"
+#include "snurra/sound_fx_panel.h"
 #include "snurra/touch_pad.h"
 #include "snurra/deck.h"
 #include "snurra/deck_head.h"
@@ -182,6 +183,7 @@ private slots:
 	void a_mixxx_mappings_plain_bindings_move_the_decks();
 	void a_mappings_lights_show_the_deck_playing();
 	void each_player_takes_the_bindings_named_for_it();
+	void a_controllers_pad_plays_a_sound_while_held();
 	void each_deck_has_its_side_of_the_crossfader();
 	void the_crossfaders_curve_is_chosen_and_kept();
 	void the_tempos_range_is_chosen_and_kept();
@@ -2867,6 +2869,55 @@ void embed_test::a_mappings_lights_show_the_deck_playing() {
  * and not deck A, `ch_1_play` deck A and not the window -- and a note
  * learned on the window's play button replaces what played it.
  */
+/* A pad of a controller bound to the main sound pad: the siren sounds
+ * from its note on to its note off, and its learned name is the pad's. */
+void embed_test::a_controllers_pad_plays_a_sound_while_held() {
+#ifdef CONFIG_SNURRA_DJ
+	snd_seq_t *sender = nullptr;
+	if (snd_seq_open(&sender, "default", SND_SEQ_OPEN_OUTPUT, 0) < 0) QSKIP("no ALSA sequencer");
+	auto close_sender = qScopeGuard([sender] { snd_seq_close(sender); });
+	snd_seq_set_client_name(sender, "snurra test sound pads");
+	const int out = snd_seq_create_simple_port(sender, "pads", SND_SEQ_PORT_CAP_READ | SND_SEQ_PORT_CAP_NO_EXPORT,
+	                                           SND_SEQ_PORT_TYPE_MIDI_GENERIC);
+	QVERIFY(out >= 0);
+	{
+		QSettings settings(QStringLiteral("snurra"), QStringLiteral("snurra"));
+		settings.remove(QStringLiteral("controllers"));
+		settings.remove(QStringLiteral("sounds"));
+		settings.setValue(QStringLiteral("controllers/bindings"),
+		                  QStringList{ QStringLiteral("snurra test sound pads:pads/ch1/note60 -> sound_pad_1 (button)") });
+	}
+	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("controllers")); });
+	snurra_dj dj;
+	dj.show();
+	QVERIFY(dj.take_controllers());
+	snurra_midi_in *in = dj.findChild<snurra_midi_in *>();
+	QVERIFY(in);
+	QVERIFY(snd_seq_connect_to(sender, out, in->client(), in->port()) >= 0);
+	auto *sounds = dj.findChild<snurra_sound_fx_panel *>();
+	QVERIFY(sounds);
+	QCOMPARE(sounds->pad_button(0)->property("snurra_control").toString(), QStringLiteral("sound_pad_1"));
+	auto send = [sender, out](bool on) {
+		snd_seq_event_t event;
+		snd_seq_ev_clear(&event);
+		snd_seq_ev_set_source(&event, out);
+		snd_seq_ev_set_subs(&event);
+		snd_seq_ev_set_direct(&event);
+		if (on) snd_seq_ev_set_noteon(&event, 0, 60, 100);
+		else snd_seq_ev_set_noteoff(&event, 0, 60, 0);
+		snd_seq_event_output_direct(sender, &event);
+	};
+	send(true);
+	QTRY_VERIFY_WITH_TIMEOUT(sounds->maker() && sounds->maker()->sounding(0), 2000);
+	QTest::qWait(300);
+	QVERIFY(sounds->maker()->sounding(0));   /* held: still */
+	send(false);
+	QTRY_VERIFY_WITH_TIMEOUT(!sounds->maker()->sounding(0), 2000);
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
+}
+
 void embed_test::each_player_takes_the_bindings_named_for_it() {
 #ifdef CONFIG_SNURRA_DJ
 	snd_seq_t *sender = nullptr;

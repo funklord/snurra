@@ -5077,8 +5077,10 @@ into.
   (`sound_fx_panel.h`): the kit, the quantize, the pads -- a pad lit while
   it sounds -- and the settings of the pad last played, with the echo and
   level beneath. A pad's settings changed by a hand are kept for it whole,
-  and only then (`sounds/kitK/padP/...`); *Usual* forgets them. Not yet:
-  a controller's pads learning to play them, and a phone's section.
+  and only then (`sounds/kitK/padP/...`); *Usual* forgets them.
+- **A controller plays them**: `sound_pad_1` to `_5` (a note on to its
+  note off, lit while sounding), `sound_level` and `sound_echo`, learned
+  as any control is. Not yet: a phone's section.
 - Rejected: samples on a card, as the device has (the holder: synthesized,
   with parameters, and small); the effect units' own *siren*
   (`fx.h`), which stays a beat effect with one setting.

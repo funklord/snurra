@@ -381,6 +381,7 @@ static bool pressed_control(const QString &control) {
 	                         "_loop_halve", "_loop_double", "_loop_in", "_loop_out", "_continuous" })
 		if (control.endsWith(QLatin1String(end))) return true;
 	if (control.contains(QLatin1String("_loop_size_")) || control.contains(QLatin1String("_jump_"))) return true;
+	if (control.startsWith(QLatin1String("sound_pad_"))) return true;
 	return control == QLatin1String("record") || control == QLatin1String("fill") || control == QLatin1String("bass_on") || control == QLatin1String("bass_one") || control == QLatin1String("drum_on") || control == QLatin1String("drum_one") || control == QLatin1String("preview") || control == QLatin1String("browse_next") || control == QLatin1String("browse_prev") || control.contains(QLatin1String("_hotcue_"));
 }
 

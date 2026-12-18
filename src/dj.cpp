@@ -976,6 +976,12 @@ public:
 		if (drawer)
 			for (const QPair<QString, QWidget *> &one : drawer->controls()) control_widget(one.second, one.first);
 #endif
+		/* The sound effects' pads, their level and echo. */
+		if (sounds) {
+			for (int p = 0; p < SNURRA_SOUND_PADS; ++p) control_widget(sounds->pad_button(p), QStringLiteral("sound_pad_%1").arg(p + 1));
+			control_widget(sounds->findChild<QWidget *>(QStringLiteral("snurra-sounds-level")), QStringLiteral("sound_level"));
+			control_widget(sounds->findChild<QWidget *>(QStringLiteral("snurra-sounds-echo-mix")), QStringLiteral("sound_echo"));
+		}
 		if (!mixer || !mixer->master().box) return;
 		control_widget(mixer->master().level, QStringLiteral("master_level"));
 		control_widget(mixer->master().low, QStringLiteral("master_eq_low"));
@@ -3352,6 +3358,7 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 		d->buttons->addWidget(d->sounds_button);
 		connect(d->sounds_button, &QToolButton::toggled, this, [this](bool on) { snurra_show_over(d->sounds_window, on); });
 		connect(d->sounds_window, &QDialog::finished, this, [this] { d->sounds_button->setChecked(false); });
+		d->name_master();
 		/* The master's beat kept on the leading deck's, while it has any
 		 * effect: a few times a second is near enough for its phase,
 		 * which the engine carries on from the clock between. */
@@ -3759,6 +3766,9 @@ snurra_dj::~snurra_dj() {
 	delete d->rack;
 	d->rack = nullptr;
 #endif
+	/* So too the sound effects, which hand their sounds back to it. */
+	delete d->sounds;
+	d->sounds = nullptr;
 	if (d->list_stop) d->list_stop->store(true);
 	/* The lanes' readers, joined while the lanes are still here: each hands
 	 * its pieces to them from a thread of its own, and went on doing so as
@@ -4437,6 +4447,10 @@ float eq_knob(float now, bool relative, double at, int step) {
  * plug in it, its key lock -- 1 or 0. */
 double snurra_dj_private::light_value(const QString &control) const {
 	if (control == QLatin1String("record")) return engine && engine->recording_made() && engine->recording_made()->going() ? 1 : 0;
+	if (control.startsWith(QLatin1String("sound_pad_"))) {
+		const int pad = control.mid(10).toInt() - 1;
+		return sounds && sounds->maker() && sounds->maker()->sounding(pad) ? 1 : 0;
+	}
 	if (!control.startsWith(QLatin1String("ch_"))) return 0;
 	const int deck = control.section(QLatin1Char('_'), 1, 1).toInt() - 1;
 	const QString what = control.section(QLatin1Char('_'), 2);
@@ -4516,6 +4530,21 @@ void snurra_dj_private::apply(const QString &control, snurra_control_kind kind, 
 		else if (event.kind == snurra_midi_event::note_on || (event.kind == snurra_midi_event::cc && kind == snurra_control_kind::button))
 			return;
 		else browser->choose_row(int(std::lround(at * double(std::max(0, int(browser->shown().size()) - 1)))));
+		return;
+	}
+	/* A sound effect's pad: sounding while held, as its trigger says. */
+	if (control.startsWith(QLatin1String("sound_pad_"))) {
+		const int pad = control.mid(10).toInt() - 1;
+		if (!sounds || pad < 0 || pad >= SNURRA_SOUND_PADS) return;
+		if (off) sounds->release(pad);
+		else sounds->press(pad);
+		return;
+	}
+	if (control == QLatin1String("sound_level") || control == QLatin1String("sound_echo")) {
+		auto *knob = sounds ? sounds->findChild<QDial *>(control == QLatin1String("sound_level") ? QStringLiteral("snurra-sounds-level")
+		                                                                                         : QStringLiteral("snurra-sounds-echo-mix"))
+		                    : nullptr;
+		if (knob) knob->setValue(relative ? knob->value() + step : int(std::lround(at * 100)));
 		return;
 	}
 	/* The chosen tune previewed, or the preview stopped (Mixxx's
