@@ -225,6 +225,7 @@ void snurra_scanner::scanning() {
 				job = { m_ahead.front(), {} };
 				m_ahead.erase(m_ahead.begin());
 				is_ahead = true;
+				++m_ahead_busy;
 				batch = m_batch.load();
 			}
 		}
@@ -233,6 +234,10 @@ void snurra_scanner::scanning() {
 		                      [this, batch, is_ahead] { return m_stop.load() || (!is_ahead && m_batch.load() != batch); });
 		if (is_ahead) {
 			/* Its words last, once every tune ahead is scanned. */
+			{
+				std::lock_guard<std::mutex> hold(m_lock);
+				--m_ahead_busy;
+			}
 			if (lyrics_ahead_on() && !m_stop.load()) {
 				std::lock_guard<std::mutex> hold(m_lock);
 				m_lyrics.push_back(job.path);
@@ -267,7 +272,7 @@ void snurra_scanner::hearing_lyrics() {
 		QString path;
 		{
 			std::unique_lock<std::mutex> hold(m_lock);
-			m_wake.wait(hold, [this] { return m_stop.load() || (!m_lyrics.empty() && m_jobs.empty() && m_ahead.empty() && m_busy == 0); });
+			m_wake.wait(hold, [this] { return m_stop.load() || (!m_lyrics.empty() && m_jobs.empty() && m_ahead.empty() && m_busy == 0 && m_ahead_busy == 0); });
 			if (m_stop.load()) return;
 		}
 		if (!quiet()) {
@@ -316,7 +321,10 @@ void snurra_scanner::hearing_lyrics() {
 			maker.cancel();
 			continue;
 		}
+		/* Judged where there is something else to judge by its vocals; and
+		 * written beside it, Whisper's own carrying the voice's own times. */
 		snurra_judge_lyrics(path, [this] { return m_stop.load(); });
+		snurra_put_lyrics_beside(path);
 		snurra_scans known = snurra_known_scans(path);
 		snurra_scan_all().run(path, known, SNURRA_SCAN_QUICK, { QStringLiteral("lyrics") }, [&](const QStringList &names) { keep(path, known, names); }, [this] { return m_stop.load(); });
 		qCInfo(scanner_log, "the lyrics of %s heard ahead, %d still to hear", qUtf8Printable(path), lyrics_left());

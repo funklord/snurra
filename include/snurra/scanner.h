@@ -87,6 +87,7 @@ private:
 	std::vector<QString> m_lyrics;    /* scanned ahead, their words to hear, the first next */
 	std::function<bool()> m_quiet;
 	bool m_lyrics_started = false;
+	int m_ahead_busy = 0;   /* tunes ahead being scanned now */
 	int m_busy = 0;
 	std::atomic<bool> m_stop{ false };
 	std::atomic<uint64_t> m_batch{ 0 };   /* raised by stop_scans */

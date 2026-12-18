@@ -6,6 +6,7 @@
 #include <QProcess>
 #include <QSettings>
 #include <QStandardPaths>
+#include <QElapsedTimer>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -410,7 +411,8 @@ void scan_test::a_library_is_scanned_ahead_and_its_lyrics_heard_last() {
 		QFile file(paths.last());
 		QVERIFY(file.open(QIODevice::WriteOnly));
 		const int beat = 22000 + 1000 * t;
-		file.write(make_wav_of(48000 * 40, [beat](int i) { return i % beat < 2000 ? int(16000 * std::exp(-(i % beat) / 500.0) * std::sin((i % beat) * 0.02)) : 0; }));
+		/* Of other lengths, so they are done one after another. */
+		file.write(make_wav_of(48000 * (t == 0 ? 10 : t == 1 ? 40 : 80), [beat](int i) { return i % beat < 2000 ? int(16000 * std::exp(-(i % beat) / 500.0) * std::sin((i % beat) * 0.02)) : 0; }));
 	}
 	const QString vocals = dir.filePath(QStringLiteral("vocals.mp3"));
 	QCOMPARE(QProcess::execute(ffmpeg, { QStringLiteral("-v"), QStringLiteral("error"), QStringLiteral("-f"), QStringLiteral("lavfi"), QStringLiteral("-i"), QStringLiteral("sine=d=3"), vocals }), 0);
@@ -456,15 +458,20 @@ void scan_test::a_library_is_scanned_ahead_and_its_lyrics_heard_last() {
 		QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).setValue(QStringLiteral("scan/ahead"), false);
 	});
 	QVERIFY(snurra_scanner::ahead_on() && snurra_scanner::lyrics_ahead_on());
+	playing = false;
 	scanner.ahead(paths);
 	auto full = [&] {
 		return std::all_of(paths.begin(), paths.end(), [](const QString &path) { return snurra_known_scans(path).value("beats").tier == SNURRA_SCAN_FULL; });
 	};
-	QTRY_VERIFY_WITH_TIMEOUT(full(), 120000);
-	/* While something plays, no lyrics. */
-	QTest::qWait(1500);
-	QVERIFY(!QFileInfo::exists(asked));
-	playing = false;
+	/* Last: quiet from the start, and not one lyric before every tune is
+	 * scanned in full. */
+	QElapsedTimer waited;
+	waited.start();
+	while (!full() && waited.elapsed() < 120000) {
+		QVERIFY2(!QFileInfo::exists(asked), "lyrics before the library was scanned");
+		QTest::qWait(20);
+	}
+	QVERIFY(full());
 	auto heard = [&] {
 		return std::all_of(paths.begin(), paths.end(), [](const QString &path) { return !snurra_lyrics_of(path).empty(); });
 	};
@@ -476,6 +483,18 @@ void scan_test::a_library_is_scanned_ahead_and_its_lyrics_heard_last() {
 	const QList<QByteArray> lines = log.readAll().trimmed().split('\n');
 	QCOMPARE(lines.size(), 6);   /* a separation and a hearing a tune, no more */
 	QTRY_COMPARE_WITH_TIMEOUT(scanner.lyrics_left(), 0, 5000);
+
+	/* One more while something plays: scanned in full, and its words
+	 * heard only once nothing is. */
+	playing = true;
+	const QString later = dir.filePath(QStringLiteral("later.wav"));
+	QVERIFY(QFile::copy(paths[0], later));
+	scanner.ahead({ later });
+	QTRY_VERIFY_WITH_TIMEOUT(snurra_known_scans(later).value("beats").tier == SNURRA_SCAN_FULL, 60000);
+	QTest::qWait(1500);
+	QVERIFY(snurra_lyrics_of(later).empty());
+	playing = false;
+	QTRY_VERIFY_WITH_TIMEOUT(!snurra_lyrics_of(later).empty(), 60000);
 #else
 	QSKIP("built without the lyrics");
 #endif
