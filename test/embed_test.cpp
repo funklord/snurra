@@ -1441,7 +1441,13 @@ void embed_test::tags_coming_in_move_tunes_within_their_folders() {
 		for (int row = 0; row < model->rowCount(model->index(0, 0)); ++row) seen << model->index(row, 0, model->index(0, 0)).data().toString();
 		return seen;
 	};
-	view->setCurrentIndex(model->index(0, 0, model->index(0, 0)));
+	/* The tune of 1.mp3 chosen, wherever its tags have put it by now. */
+	for (int row = 0; row < model->rowCount(a); ++row)
+		if (model->index(row, 0, a).data(Qt::ToolTipRole).toString().endsWith(QLatin1String("1.mp3")) || model->index(row, 0, a).data().toString() == QLatin1String("zulu")
+		    || model->index(row, 0, a).data().toString() == QLatin1String("1"))
+			view->setCurrentIndex(model->index(row, 0, a));
+	const QString chosen = view->currentIndex().data().toString();
+	QVERIFY2(chosen == QLatin1String("1") || chosen == QLatin1String("zulu"), qPrintable(chosen));
 	QTRY_COMPARE_WITH_TIMEOUT(in_a(), (QStringList{ "xray", "yankee", "zulu" }), 10000);
 	QCOMPARE(reset.size(), 0);
 	QVERIFY(view->isExpanded(model->index(0, 0)));
@@ -1687,9 +1693,16 @@ void embed_test::the_library_lists_finds_and_hands_out_tunes() {
 	QTreeView *view = library.findChild<QTreeView *>();
 	QVERIFY(view);
 	const QRect row = view->visualRect(view->model()->index(1, 0));
+	auto rows_now = [&] {
+		QStringList seen;
+		for (int i = 0; i < view->model()->rowCount(); ++i) seen << view->model()->index(i, 0).data().toString();
+		return seen.join(QLatin1Char(' '));
+	};
+	qInfo("before the click: %s", qPrintable(rows_now()));
 	QTest::mouseClick(view->viewport(), Qt::LeftButton, {}, row.center());
 	QVERIFY2(asked.isEmpty(), "one click played");
 	QTest::mouseDClick(view->viewport(), Qt::LeftButton, {}, row.center());
+	qInfo("after it: %s, at %d %d of %d", qPrintable(rows_now()), row.center().x(), row.center().y(), view->viewport()->height());
 	QCOMPARE(asked, tunes[1]);
 	asked.clear();
 	QTest::keyClick(view, Qt::Key_Return);
@@ -3381,8 +3394,9 @@ void embed_test::no_control_shows_twice_on_the_decks() {
 	QTRY_VERIFY_WITH_TIMEOUT(mixer->isHidden(), 2000);
 	QVERIFY(!tile->on_mixer());
 	QVERIFY(shown(QStringLiteral("Level")));
+	/* Its knobs, a channel's EQ by default (2026-12-18). */
 #ifdef CONFIG_SNURRA_EQ_LINE
-	QVERIFY(shown(QStringLiteral("snurra-eq")));
+	QVERIFY(shown(QStringLiteral("EQ low")) && !shown(QStringLiteral("snurra-eq")));
 #else
 	QVERIFY(shown(QStringLiteral("EQ low")));   /* knobs only */
 #endif
