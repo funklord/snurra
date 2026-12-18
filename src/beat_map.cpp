@@ -23,7 +23,7 @@ Q_LOGGING_CATEGORY(beat_map_log, "snurra.beat_map", QtInfoMsg)
 
 namespace {
 
-constexpr int MAP_VERSION = 1;
+constexpr int MAP_VERSION = 2;   /* 2: slips mended */
 constexpr int RATE = SNURRA_BEAT_MAP_RATE;
 
 using heard_t = snurra_heard;
@@ -319,6 +319,7 @@ snurra_beat_map snurra_find_beat_map(const snurra_heard &heard, const snurra_bea
 		for (size_t i = 0; i + 1 < beats.size(); ++i) beats[i] = (beats[i] + beats[i + 1]) / 2;
 		beats.pop_back();
 	}
+	if (const int mended = snurra_mend_slips(beats)) qCInfo(beat_map_log, "%d stretches half a beat off put back on the beat", mended);
 	for (double &one : beats) one /= LOOKS;
 	if (known) {
 		const double period = grid.period / grid.rate;
@@ -349,6 +350,86 @@ snurra_beat_map snurra_find_beat_map(const snurra_heard &heard, const snurra_bea
 	bars_of(heard, rises, beats, map.one, map.sure);
 	qCInfo(beat_map_log, "%zu beats, %s; bars from beat %d, by %.1f", map.at.size(), map.steady ? "steady" : "moving", map.one, map.sure);
 	return map;
+}
+
+int snurra_mend_slips(std::vector<double> &beats) {
+	/* Steady for this many beats either side; a jump over at most JUMP. */
+	constexpr int STEADY = 8, JUMP = 3;
+	const int n = int(beats.size());
+	if (n < 3 * STEADY) return 0;
+	std::vector<double> step(size_t(n - 1)), period(size_t(n - 1));
+	for (int i = 0; i + 1 < n; ++i) step[size_t(i)] = beats[size_t(i) + 1] - beats[size_t(i)];
+	for (int i = 0; i + 1 < n; ++i) {
+		std::vector<double> near(step.begin() + std::max(0, i - 16), step.begin() + std::min(n - 1, i + 17));
+		std::nth_element(near.begin(), near.begin() + std::ptrdiff_t(near.size() / 2), near.end());
+		period[size_t(i)] = near[near.size() / 2];
+	}
+	/* How far ahead of its own tempo each beat has come, in beats. */
+	std::vector<double> ahead(size_t(n), 0.0);
+	for (int i = 0; i + 1 < n; ++i) ahead[size_t(i) + 1] = ahead[size_t(i)] + (step[size_t(i)] - period[size_t(i)]) / period[size_t(i)];
+	auto steady = [&ahead](int from, int to, double around) {
+		for (int j = from; j <= to; ++j)
+			if (std::abs(ahead[size_t(j)] - around) >= 0.1) return false;
+		return true;
+	};
+	auto mean = [&ahead](int from, int to) {
+		double sum = 0;
+		for (int j = from; j <= to; ++j) sum += ahead[size_t(j)];
+		return sum / (to - from + 1);
+	};
+	struct jump_t {
+		int from, to;
+		double by;
+	};
+	std::vector<jump_t> jumps;
+	for (int i = STEADY; i + JUMP + STEADY + 1 < n;) {
+		int found = 0;
+		for (int k = 1; k <= JUMP && !found; ++k) {
+			const double by = ahead[size_t(i + k)] - ahead[size_t(i)];
+			const double sign = by > 0 ? 1 : -1;
+			if (std::abs(by) < 0.3 || std::abs(by) > 0.7) continue;
+			bool each = true;
+			for (int j = i; j < i + k; ++j) each = each && sign * (ahead[size_t(j) + 1] - ahead[size_t(j)]) >= 0.08;
+			if (each && steady(i - STEADY, i, ahead[size_t(i)]) && steady(i + k, i + k + STEADY, ahead[size_t(i + k)])) found = k;
+		}
+		if (!found) {
+			++i;
+			continue;
+		}
+		jumps.push_back({ i, i + found, mean(i + found, i + found + STEADY - 1) - mean(i - STEADY + 1, i) });
+		i += found + STEADY;
+	}
+	if (jumps.empty()) return 0;
+	/* Which stretch each beat is in, after how many jumps; those within a
+	 * jump in none. */
+	std::vector<int> stretch(size_t(n), 0);
+	std::vector<bool> jumping(size_t(n), false);
+	int on[2] = {};
+	for (int j = 0, k = 0; j < n; ++j) {
+		while (k < int(jumps.size()) && j >= jumps[size_t(k)].to) ++k;
+		stretch[size_t(j)] = k;
+		for (const jump_t &one : jumps) jumping[size_t(j)] = jumping[size_t(j)] || (j > one.from && j < one.to);
+		if (!jumping[size_t(j)]) ++on[k % 2];
+	}
+	const int right = on[0] >= on[1] ? 0 : 1;
+	std::vector<double> mended = beats;
+	for (int j = 0; j < n; ++j) {
+		const int k = stretch[size_t(j)];
+		if (jumping[size_t(j)] || k % 2 == right) continue;
+		/* Back by the jump that led here, or on by the one that leaves. */
+		const double by = k > 0 ? -jumps[size_t(k) - 1].by : jumps[size_t(k)].by;
+		mended[size_t(j)] = beats[size_t(j)] + by * period[size_t(std::min(j, n - 2))];
+	}
+	for (const jump_t &one : jumps)
+		for (int j = one.from + 1; j < one.to; ++j)
+			mended[size_t(j)] = mended[size_t(one.from)] + double(j - one.from) / (one.to - one.from) * (mended[size_t(one.to)] - mended[size_t(one.from)]);
+	for (int j = 0; j + 1 < n; ++j)
+		if (mended[size_t(j) + 1] <= mended[size_t(j)]) {
+			qCWarning(beat_map_log, "%zu slips found, but putting them back would turn beat %d before the one before it; left as they are", jumps.size(), j + 1);
+			return 0;
+		}
+	beats = std::move(mended);
+	return int(jumps.size());
 }
 
 namespace {

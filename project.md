@@ -4295,6 +4295,19 @@ pressed is a bar's first from then on.
 **How far they see:** the sound of three bars to come, and the chords in
 it; and the whole of its parts, once they are found (#follow-parts).
 
+
+**Slips of half a beat put back** (2026-12-18; the holder: "the drums are
+getting half 1/4 beat off occasionally still"). Measured in the maps kept
+here: in 54 of 72 that move, 256 times, the beats run short or long for 1
+to 3 beats, adding up to about half a beat, then go on steady on the
+offbeats -- the tracker holds the tempo and lets go of the phase, and may
+come back many bars later (8 bars of one track on the offbeats). Each such
+jump, steady 8 beats either side, is found; whichever phase holds most
+beats is the beat, the rest moved back by the jump, and the jump's beats
+spread evenly (`snurra_mend_slips`; maps of version 2 are found again).
+Two jumps the same way lose a whole beat; that stays, as taking a beat
+out would move the bars. Not yet known: whether the holder's "half 1/4
+beat" was these, half a beat, or an eighth of one; asked.
 ### The drum follower {#drum-follower}
 
 **The holder, 2026-12-14:** "we also want a drum follower", next after

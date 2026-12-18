@@ -44,6 +44,20 @@ snurra_beat_map snurra_find_beat_map(snurra_source &source, const snurra_beat_gr
 /* From one heard (ear.h). */
 snurra_beat_map snurra_find_beat_map(const snurra_heard &heard, const snurra_beat_grid &grid);
 
+/*
+ * Beats that slipped half a beat and stayed there, put back (the holder,
+ * 2026-12-18: "the drums are getting half 1/4 beat off occasionally
+ * still"). A tracker holding the tempo can still take the offbeats for a
+ * stretch -- a hat louder than a kick, a break with none -- and come back
+ * later: in 54 of 72 moving maps kept here, 256 times, each over 1 to 3
+ * beats with 8 steady either side. Whichever phase most beats are on is
+ * the beat (the rises have already said which, over the whole track); the
+ * others are moved back by the jump that took them there, and the beats
+ * of each jump spread evenly. In place, in any unit; how many were put
+ * back.
+ */
+int snurra_mend_slips(std::vector<double> &beats);
+
 /* Kept with the scans' cache, by the file's size and time and its grid. */
 bool snurra_cached_beat_map(const QString &path, int audio_track, const snurra_beat_grid &grid, snurra_beat_map &map);
 void snurra_cache_beat_map(const QString &path, int audio_track, const snurra_beat_grid &grid, const snurra_beat_map &map);

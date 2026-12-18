@@ -140,6 +140,7 @@ class beats_test : public QObject {
 	Q_OBJECT
 
 private slots:
+	void beats_that_slipped_half_a_beat_are_put_back();
 	void a_timeline_places_its_tiles();
 	void channels_are_seated_so_none_overlaps();
 	void a_player_sounds_as_its_tiles();
@@ -1211,6 +1212,47 @@ void beats_test::each_value_kept_has_its_own_version() {
 	QCOMPARE(snurra_cached_voice(file), -1.0);
 	snurra_cache_voice(file, 0.3);
 	QCOMPARE(snurra_cached_voice(file), 0.3);
+}
+
+/* A player's beats a half second apart, a little uneven, that slip half a
+ * beat early over two beats at the 60th and back over three at the 120th,
+ * as a tracker does on offbeats: put back on the beat, all within 20 ms,
+ * and the slips' own beats even. A tempo that moves of itself, and beats
+ * with no slip, are left as they are. */
+void beats_test::beats_that_slipped_half_a_beat_are_put_back() {
+	uint32_t noise = 1;
+	auto jitter = [&noise] {
+		noise = noise * 1664525u + 1013904223u;
+		return (double(noise >> 8) / double(1u << 24) - 0.5) * 0.008;
+	};
+	std::vector<double> truth, heard;
+	for (int i = 0; i < 200; ++i) {
+		truth.push_back(i * 0.5 + jitter());
+		double slipped = 0;
+		if (i >= 61 && i < 63) slipped = -0.125 * (i - 60);
+		else if (i >= 63 && i < 121) slipped = -0.25;
+		else if (i >= 121 && i < 123) slipped = -0.25 + 0.25 * (i - 120) / 3.0;
+		heard.push_back(truth.back() + slipped);
+	}
+	std::vector<double> mended = heard;
+	QCOMPARE(snurra_mend_slips(mended), 2);
+	double worst = 0;
+	for (size_t i = 0; i < mended.size(); ++i) worst = std::max(worst, std::abs(mended[i] - truth[i]));
+	qInfo("put back: %.1f ms from the beat at most", worst * 1000);
+	QVERIFY(worst < 0.02);
+
+	std::vector<double> moving;
+	double at = 0;
+	for (int i = 0; i < 200; ++i) {
+		moving.push_back(at + jitter());
+		at += 60.0 / (120 + 10.0 * std::min(1.0, std::max(0.0, (i - 60) / 64.0)));
+	}
+	std::vector<double> kept = moving;
+	QCOMPARE(snurra_mend_slips(kept), 0);
+	QCOMPARE(kept, moving);
+	kept = truth;
+	QCOMPARE(snurra_mend_slips(kept), 0);
+	QCOMPARE(kept, truth);
 }
 
 int run_beats_tests(int argc, char **argv) {
