@@ -238,6 +238,10 @@ private:
 	/* Sorted again at most each 1.5 s while tags come (tagged). */
 	QTimer *m_resort = nullptr;
 	bool m_resort_wanted = false;
+	bool m_filling = false;   /* a folder's first rows and names coming in: sorted as they come */
+	void filled();
+	void sort_now();
+	void keep_listing();
 	class QPushButton *m_find = nullptr;
 	void stop_tempos();
 	void set_margins();

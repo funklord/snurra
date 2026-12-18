@@ -782,6 +782,8 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 	connect(glances, &QTimer::timeout, this, &snurra_library::glance_at_rows);
 	glances->start();
 	m_filter = new library_filter(this);
+	/* Sorted when asked, never by a row changing (sort_now). */
+	m_filter->setDynamicSortFilter(false);
 	m_filter->setSourceModel(m_model);
 	m_folders = new library_folders_model(this);
 	m_folders->setSourceModel(m_filter);
@@ -789,9 +791,9 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 	m_resort->setSingleShot(true);
 	m_resort->setInterval(1500);
 	connect(m_resort, &QTimer::timeout, this, [this] {
-		if (!std::exchange(m_resort_wanted, false)) return;
-		qCDebug(library_log, "tags came: %d tunes sorted again", int(m_model->rowCount()));
-		m_filter->setDynamicSortFilter(true);
+		if (!std::exchange(m_resort_wanted, false) || !m_filling) return;
+		qCDebug(library_log, "tags came while filling: %d tunes sorted again", int(m_model->rowCount()));
+		sort_now();
 	});
 	m_view = new library_view(this, this);
 	m_indentation = m_view->indentation();
@@ -1466,7 +1468,6 @@ void snurra_library::add_entries(const std::vector<snurra_library_entry> &entrie
 	}
 	if (!told.empty()) tagged(told);
 	if (m_filter->sortColumn() < 0) m_filter->sort(FOLDER, m_filter->sortOrder());
-	m_filter->setDynamicSortFilter(true);
 	m_folders->release();
 }
 
@@ -1535,6 +1536,18 @@ bool tags_of(const QString &path, snurra_tags &tags) {
 	return told_kind || !tags.title.isEmpty() || !tags.artist.isEmpty() || !tags.released.isEmpty() || !tags.album.isEmpty() || !tags.genre.isEmpty() || tags.length_us > 0 || tags.chapters.size() > 1 || tags.bpm > 0 || tags.key >= 0 || tags.sounds_like > 0;
 }
 
+/* Its tags as last kept, whatever the file is now (store.h), with what
+ * else is known of it as tags_of adds; and the stamp they were kept by. */
+bool kept_tags_of(const QString &path, snurra_tags &tags, QString &stamp) {
+	if (!snurra_stored_tags_as_kept(path, tags, stamp)) return false;
+	scans_into(tags, path);
+	if (snurra_identity known; snurra_cached_identity(path, known)) {
+		tags.title = known.title;
+		tags.artist = known.artist;
+	}
+	return true;
+}
+
 qint64 changed_at(const QString &path) {
 	const QDateTime at = QFileInfo(path).lastModified();
 	return at.isValid() ? at.toMSecsSinceEpoch() : -1;
@@ -1550,7 +1563,76 @@ void snurra_library::scan() {
 	const QString folder = m_folder;
 	const int generation = ++m_generation;
 	QPointer<snurra_library> self(this);
+	m_filling = true;
 	m_thread = std::thread([this, folder, self, generation] {
+		/* Read before: shown at once as it was, its tags with it, so the
+		 * list is sorted once and nothing moves; then each file is looked
+		 * at by its size and time, and only what changed read again, in
+		 * its place; what came or went in a folder is look_again's, by
+		 * the folders' times (the holder, 2026-12-18: "some sort of cache
+		 * and heuristic and background updater. It should not move or
+		 * jump around if a file is updated"). */
+		QStringList kept;
+		QHash<QString, qint64> kept_folders;
+		if (!snurra_is_playlist(folder) && snurra_stored_listing(folder, kept, kept_folders)) {
+			if (kept.size() > LISTED_MOST) kept = kept.mid(0, LISTED_MOST);
+			QElapsedTimer took;
+			took.start();
+			QHash<QString, QString> stamps;
+			QStringList piece;
+			std::vector<std::pair<QString, snurra_tags>> told;
+			auto hand = [&](bool last) {
+				QMetaObject::invokeMethod(this, [self, piece, told, generation, last, kept_folders] {
+					if (!self || self->m_generation != generation) return;
+					if (last) self->m_seen_folders = kept_folders;
+					self->found(piece, last);
+					if (!told.empty()) self->tagged(told);
+					if (last) self->filled();
+				});
+				piece.clear();
+				told.clear();
+			};
+			for (const QString &path : std::as_const(kept)) {
+				if (m_stop.load(std::memory_order_relaxed)) return;
+				piece << path;
+				snurra_tags tags;
+				QString stamp;
+				if (kept_tags_of(path, tags, stamp)) {
+					stamps.insert(path, stamp);
+					told.emplace_back(path, tags);
+				}
+				if (piece.size() >= 2000) hand(false);
+			}
+			hand(true);
+			qCInfo(library_log, "%d tunes of %s shown as kept, in %lld ms; each looked at again behind them", int(kept.size()), qUtf8Printable(folder),
+			       (long long)took.elapsed());
+			/* Each file as it is now: what changed, read again. */
+			int changed = 0;
+			for (const QString &path : std::as_const(kept)) {
+				if (m_stop.load(std::memory_order_relaxed)) return;
+				const QString now = snurra_store_stamp(path);
+				if (now.isEmpty() || now == stamps.value(path)) continue;   /* gone is look_again's */
+				snurra_tags tags;
+				if (!tags_of(path, tags)) continue;
+				++changed;
+				told.emplace_back(path, tags);
+				if (told.size() >= 200) {
+					QMetaObject::invokeMethod(this, [self, told, generation] {
+						if (self && self->m_generation == generation) self->tagged(told);
+					});
+					told.clear();
+				}
+			}
+			if (!told.empty())
+				QMetaObject::invokeMethod(this, [self, told, generation] {
+					if (self && self->m_generation == generation) self->tagged(told);
+				});
+			qCInfo(library_log, "%d of %d tunes of %s had changed since kept, read again in place", changed, int(kept.size()), qUtf8Printable(folder));
+			QMetaObject::invokeMethod(this, [self, generation] {
+				if (self && self->m_generation == generation) self->look_again();
+			});
+			return;
+		}
 		QStringList piece;
 		QStringList all;
 		int listed = 0;
@@ -1611,7 +1693,25 @@ void snurra_library::scan() {
 				if (self && self->m_generation == generation) self->tagged(told);
 			});
 		}
+		/* Kept for the next time, and sorted once all is in. */
+		if (!crate && !m_stop.load(std::memory_order_relaxed)) snurra_store_listing(folder, all, folders);
+		QMetaObject::invokeMethod(this, [self, generation] {
+			if (self && self->m_generation == generation) self->filled();
+		});
 	});
+}
+
+/* A folder's filling over: sorted once, and from now on a row that
+ * changes stays where it is. */
+void snurra_library::filled() {
+	m_filling = false;
+	sort_now();
+}
+
+void snurra_library::sort_now() {
+	const int column = m_filter->sortColumn() < 0 ? FOLDER : m_filter->sortColumn();
+	qCDebug(library_log, "%d tunes sorted by column %d", int(m_model->rowCount()), column);
+	m_filter->sort(column, m_filter->sortOrder());
 }
 
 /*
@@ -1725,6 +1825,16 @@ void snurra_library::look_again() {
 	});
 }
 
+/* What is listed now, kept as the folder's listing (store.h). */
+void snurra_library::keep_listing() {
+	if (!crate().isEmpty() || snurra_is_playlist(m_folder) || m_scanning) return;
+	QStringList paths;
+	paths.reserve(m_items.size());
+	for (auto one = m_items.cbegin(); one != m_items.cend(); ++one)
+		if (one.value()->data(TITLE_ROLE).isValid()) paths << one.key();   /* not a host's */
+	snurra_store_listing(m_folder, paths, m_seen_folders);
+}
+
 void snurra_library::changed_under(const QHash<QString, qint64> &folders, const QStringList &come, const QStringList &gone) {
 	m_seen_folders = folders;
 	QStringList new_ones;
@@ -1732,24 +1842,24 @@ void snurra_library::changed_under(const QHash<QString, qint64> &folders, const 
 		if (!m_items.contains(path) && !new_ones.contains(path) && m_model->rowCount() + new_ones.size() < LISTED_MOST) new_ones << path;
 	if (new_ones.isEmpty() && gone.isEmpty()) return;
 	qCDebug(library_log, "%d tunes have come and %d gone under %s", int(new_ones.size()), int(gone.size()), qUtf8Printable(m_folder));
-	m_filter->setDynamicSortFilter(false);
 	m_folders->hold();
 	for (const QString &path : gone)
 		if (QStandardItem *item = m_items.take(path)) m_model->removeRow(item->row());
 	m_folders->release();
-	m_filter->setDynamicSortFilter(true);
+	/* New ones at the end, until the list is next sorted: nothing on
+	 * screen moves for them. */
 	if (!new_ones.isEmpty()) found(new_ones, false);
 	else say();
+	keep_listing();
 }
 
 /* A file's title in place of its name where it has one, and its artist:
  * shown only -- no file is renamed, and an untagged file keeps its name,
  * a YouTube ID and all (the holder, 2026-11-13). */
 void snurra_library::tagged(const std::vector<std::pair<QString, snurra_tags>> &told) {
-	/* Sorted and searched once for the batch, not once a tune: sorted by
-	 * name, each title re-sorted the whole list. */
-	const bool dynamic = m_filter->dynamicSortFilter() || m_resort_wanted;
-	m_filter->setDynamicSortFilter(false);
+	/* Sorted again only while a folder is first filled, its names coming
+	 * in; after that a row changed stays where it is. */
+	const bool dynamic = m_filling;
 	/* No folder moves for a tag: the folders are kept, and a sort puts
 	 * each one's tunes in order (library_folders_model::relayout). Held,
 	 * each batch was the whole list remade. */
@@ -2307,7 +2417,6 @@ void snurra_library::show_marks() {
 void snurra_library::found(const QStringList &paths, bool last) {
 	const QDir root(m_folder);
 	const bool crate = !this->crate().isEmpty();
-	m_filter->setDynamicSortFilter(false);
 	m_folders->hold();
 	for (const QString &path : paths) {
 		const QFileInfo info(path);
@@ -2326,9 +2435,9 @@ void snurra_library::found(const QStringList &paths, bool last) {
 		const auto all = snurra_marks_by_key();
 		for (const QString &path : paths) show_marks_of(m_items.value(path), all);
 	}
-	/* Sorted as it is made dynamic again (QSortFilterProxyModel's own). */
-	if (m_filter->sortColumn() < 0) m_filter->sort(FOLDER, m_filter->sortOrder());
-	m_filter->setDynamicSortFilter(true);
+	/* While a folder fills, each batch sorted in; after, new rows wait at
+	 * the end for the next sort (filled, or a header pressed). */
+	if (m_filling || m_filter->sortColumn() < 0) sort_now();
 	m_folders->release();
 	if (last) {
 		m_scanning = false;

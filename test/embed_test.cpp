@@ -73,6 +73,7 @@
 #endif
 #include "snurra/set_file.h"
 #include "snurra/clock.h"
+#include "snurra/store.h"
 #include "snurra/engine.h"
 #include "snurra/names.h"
 #include "snurra/eq_knobs.h"
@@ -167,6 +168,7 @@ private slots:
 	void the_library_lists_finds_and_hands_out_tunes();
 	void the_library_shows_its_folders_entered_or_as_a_tree();
 	void tags_coming_in_move_tunes_within_their_folders();
+	void a_folder_opened_again_is_shown_as_kept_and_holds_still();
 	void a_fingers_library_scrolls_rather_than_drags();
 	void the_librarys_columns_keep_the_widths_dragged();
 	void a_file_dropped_on_a_tile_takes_its_place();
@@ -1454,6 +1456,65 @@ void embed_test::tags_coming_in_move_tunes_within_their_folders() {
 	QCOMPARE(reset.size(), 0);
 	QVERIFY(view->isExpanded(model->index(0, 0)));
 	QCOMPARE(view->currentIndex().data().toString(), QStringLiteral("zulu"));
+}
+
+/*
+ * A folder opened again is shown as it was kept (store.h), its titles with
+ * it, and only then each file looked at; one changed since is read again
+ * in its place, and does not move though its new title sorts it elsewhere
+ * (the holder, 2026-12-18: "It should not move or jump around if a file
+ * is updated").
+ */
+void embed_test::a_folder_opened_again_is_shown_as_kept_and_holds_still() {
+	const QString ffmpeg = QStandardPaths::findExecutable(QStringLiteral("ffmpeg"));
+	if (ffmpeg.isEmpty()) QSKIP("no ffmpeg");
+	if (!snurra_store_ready()) QSKIP("no SQLite store");
+	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("library/view")); });
+	QTemporaryDir dir;
+	auto make = [&](const QString &name, const QString &title) {
+		return QProcess::execute(ffmpeg, { QStringLiteral("-v"), QStringLiteral("error"), QStringLiteral("-y"), QStringLiteral("-f"), QStringLiteral("lavfi"), QStringLiteral("-i"),
+		                                   QStringLiteral("sine=440:d=1"), QStringLiteral("-metadata"), QStringLiteral("title=") + title, dir.filePath(name) });
+	};
+	QCOMPARE(make(QStringLiteral("1.mp3"), QStringLiteral("alpha")), 0);
+	QCOMPARE(make(QStringLiteral("2.mp3"), QStringLiteral("bravo")), 0);
+	QCOMPARE(make(QStringLiteral("3.mp3"), QStringLiteral("charlie")), 0);
+	const QStringList order{ dir.filePath(QStringLiteral("1.mp3")), dir.filePath(QStringLiteral("2.mp3")), dir.filePath(QStringLiteral("3.mp3")) };
+	auto title_of = [](snurra_library &library, int row) {
+		QTreeView *view = library.findChild<QTreeView *>();
+		return view->model()->index(row, 0).data().toString();
+	};
+	{
+		snurra_library first;
+		first.set_view(snurra_library::list_view);
+		first.set_folder(dir.path());
+		first.show();
+		QTRY_VERIFY_WITH_TIMEOUT(!first.scanning() && first.shown().size() == 3, 5000);
+		first.findChild<QTreeView *>()->sortByColumn(0, Qt::AscendingOrder);
+		QTRY_COMPARE_WITH_TIMEOUT(title_of(first, 0), QStringLiteral("alpha"), 5000);
+		QCOMPARE(first.shown(), order);
+		QTest::qWait(300);   /* the listing kept as the reading ends */
+	}
+	/* Changed while no list was open: its title now last of all. */
+	QTest::qWait(1100);   /* a new time, whatever the file system's grain */
+	QCOMPARE(make(QStringLiteral("1.mp3"), QStringLiteral("zulu")), 0);
+	snurra_library again;
+	again.set_view(snurra_library::list_view);
+	again.findChild<QTreeView *>()->sortByColumn(0, Qt::AscendingOrder);
+	QSignalSpy moved(again.findChild<QTreeView *>()->model(), &QAbstractItemModel::layoutChanged);
+	again.set_folder(dir.path());
+	again.show();
+	/* As kept: the old title, in the kept order. */
+	QTRY_VERIFY_WITH_TIMEOUT(again.shown().size() == 3 && !title_of(again, 0).isEmpty(), 5000);
+	QCOMPARE(again.shown(), order);
+	/* Read again in its place: zulu where alpha was, nothing moved. */
+	QTRY_COMPARE_WITH_TIMEOUT(title_of(again, 0), QStringLiteral("zulu"), 5000);
+	const int sorts = int(moved.size());
+	QTest::qWait(2000);
+	QCOMPARE(again.shown(), order);
+	QCOMPARE(int(moved.size()), sorts);
+	/* Sorted when asked: now last. */
+	again.findChild<QTreeView *>()->sortByColumn(0, Qt::AscendingOrder);
+	QCOMPARE(again.shown().last(), order.first());
 }
 
 void embed_test::the_library_shows_its_folders_entered_or_as_a_tree() {

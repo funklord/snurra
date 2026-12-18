@@ -92,7 +92,8 @@ QSqlDatabase connection() {
 	QSqlQuery query(made);
 	for (const char *said : { "PRAGMA journal_mode=WAL", "PRAGMA synchronous=NORMAL",
 	                          "CREATE TABLE IF NOT EXISTS tags (path TEXT PRIMARY KEY, stamp TEXT NOT NULL, version INTEGER NOT NULL, data TEXT NOT NULL)",
-	                          "CREATE TABLE IF NOT EXISTS scans (path TEXT PRIMARY KEY, stamp TEXT NOT NULL, data TEXT NOT NULL)" })
+	                          "CREATE TABLE IF NOT EXISTS scans (path TEXT PRIMARY KEY, stamp TEXT NOT NULL, data TEXT NOT NULL)",
+	                          "CREATE TABLE IF NOT EXISTS listings (folder TEXT PRIMARY KEY, data TEXT NOT NULL)" })
 		if (!query.exec(QLatin1String(said))) qCWarning(store_log, "%s: %s", said, qUtf8Printable(query.lastError().text()));
 	return made;
 }
@@ -123,6 +124,76 @@ bool snurra_stored_tags(const QString &path, snurra_tags &tags) {
 	(void)path;
 	(void)tags;
 	return false;
+#endif
+}
+
+bool snurra_stored_tags_as_kept(const QString &path, snurra_tags &tags, QString &stamp) {
+#ifdef SNURRA_STORE
+	QSqlDatabase db = connection();
+	if (!db.isOpen()) return false;
+	QSqlQuery query(db);
+	query.prepare(QStringLiteral("SELECT stamp, version, data FROM tags WHERE path = ?"));
+	query.addBindValue(path);
+	if (!query.exec() || !query.next() || query.value(1).toInt() != TAGS_VERSION) return false;
+	stamp = query.value(0).toString();
+	tags = tags_of(QJsonDocument::fromJson(query.value(2).toByteArray()).object());
+	return true;
+#else
+	(void)path;
+	(void)tags;
+	(void)stamp;
+	return false;
+#endif
+}
+
+QString snurra_store_stamp(const QString &path) {
+	return stamp_of(path);
+}
+
+bool snurra_stored_listing(const QString &folder, QStringList &paths, QHash<QString, qint64> &folders) {
+#ifdef SNURRA_STORE
+	QSqlDatabase db = connection();
+	if (!db.isOpen()) return false;
+	QSqlQuery query(db);
+	query.prepare(QStringLiteral("SELECT data FROM listings WHERE folder = ?"));
+	query.addBindValue(folder);
+	if (!query.exec() || !query.next()) return false;
+	const QJsonObject kept = QJsonDocument::fromJson(query.value(0).toByteArray()).object();
+	if (kept.value(QStringLiteral("version")).toInt() != 1) return false;
+	paths.clear();
+	for (const QJsonValue &one : kept.value(QStringLiteral("paths")).toArray()) paths << one.toString();
+	folders.clear();
+	const QJsonObject times = kept.value(QStringLiteral("folders")).toObject();
+	for (auto one = times.begin(); one != times.end(); ++one) folders.insert(one.key(), qint64(one.value().toDouble()));
+	return !folders.isEmpty();
+#else
+	(void)folder;
+	(void)paths;
+	(void)folders;
+	return false;
+#endif
+}
+
+void snurra_store_listing(const QString &folder, const QStringList &paths, const QHash<QString, qint64> &folders) {
+#ifdef SNURRA_STORE
+	QSqlDatabase db = connection();
+	if (!db.isOpen()) return;
+	QJsonObject kept;
+	kept.insert(QStringLiteral("version"), 1);
+	kept.insert(QStringLiteral("paths"), QJsonArray::fromStringList(paths));
+	QJsonObject times;
+	for (auto one = folders.begin(); one != folders.end(); ++one) times.insert(one.key(), double(one.value()));
+	kept.insert(QStringLiteral("folders"), times);
+	QSqlQuery query(db);
+	query.prepare(QStringLiteral("INSERT OR REPLACE INTO listings (folder, data) VALUES (?, ?)"));
+	query.addBindValue(folder);
+	query.addBindValue(QJsonDocument(kept).toJson(QJsonDocument::Compact));
+	if (!query.exec()) qCWarning(store_log, "the listing of %s could not be kept: %s", qUtf8Printable(folder), qUtf8Printable(query.lastError().text()));
+	else qCDebug(store_log, "the listing of %s kept: %d tunes, %d folders", qUtf8Printable(folder), int(paths.size()), int(folders.size()));
+#else
+	(void)folder;
+	(void)paths;
+	(void)folders;
 #endif
 }
 

@@ -5031,6 +5031,27 @@ of processor, where reading them took 33 s and 29.8 s. Where Qt has no
 SQLite (a host built without it), nothing is kept and all is read as
 before; the package depends on Qt's SQLite plugin.
 
+**A folder opened again is shown as kept, and holds still** (the holder,
+2026-12-18: "The updating of files each time snurra browser is opened
+needs to be fixed, some sort of cache and heuristic and background
+updater. It should not move or jump around if a file is updated"). Each
+opening walked the whole tree, file by file over the NAS, then read each
+file's tags and re-sorted as they came, and a sorted list moved a row
+whenever anything of it changed -- the proxy sorted dynamically. Now:
+
+- **The listing is kept** in the store (`listings`): the folder's tunes,
+  and every folder under it with its change time. Opened again, it is
+  shown at once with its tags as kept, so it is sorted once.
+- **Then, behind it**, each file's size and time against the kept stamp:
+  only what changed is read again, and updated in its row. What came or
+  went is `look_again`'s, by the folders' times -- a folder whose time is
+  the same has the same entries, and is not read.
+- **Sorted when asked, never by a change**: while a folder first fills,
+  each batch is sorted in; once filled, sorted once; after that only a
+  header pressed sorts, and new tunes wait at the end.
+- Tested by `a_folder_opened_again_is_shown_as_kept_and_holds_still`
+  (with dynamic sorting back, the changed row moved and it failed).
+
 **Written beside the tunes** (`beside.h`; the holder, the same day: "Write
 everything into files next to the files or into the files tags"): a
 hidden `.snurra.json` in each folder holds its tunes' full scans by file
