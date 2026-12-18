@@ -5114,6 +5114,24 @@ repeats darkening and crossing sides, its time sliding when moved as a
 tape's does -- the device's successor's delay, which dub plays a siren
 into.
 
+- **The usual sounds are the measured ones** (the holder, 2026-12-18:
+  "The pads don't sound exactly like those dub sounds ... they should
+  default to the recognizable sounds"; "siren sounds like an 80s phone
+  ringer by default"; "the air horn sounds like a toy car not the typical
+  rave horn, it should stay as long as the button is held"). Measured
+  from the video's sound, here: the siren's tone near square (odd
+  harmonics; the 3rd 14 dB under the 1st through a phone's microphone,
+  the 2nd 35 dB), falling along a saw from 1.41 to 1 kHz 1.9 times a
+  second and back up at once; later a whoop rising 645 Hz to 1 kHz 3.75
+  times a second, gliding back down in some 0.09 s; and a falling one,
+  1.23 kHz to 880 Hz, 3.7 a second. The first is the siren's usual, the
+  second the dub kit's other siren and the jungle kit's; the first
+  defaults were a near sine warbling up and down, and a two-tone trill,
+  which is a telephone's. The horn is held now, and made as a canister
+  horn sounds: a narrow pulse (a reed), two a hair apart beating and a
+  third a minor third up, through the bell's ring near 1.8 kHz, driven
+  hard; played once, its blasts. Its sound is not measured against one:
+  none is in the video.
 - **16 sound at once**, every press its own sound so a pad pressed again
   plays over itself; a press beyond them ends the one sounding longest.
   Two at full level, more made room for (16 at a third), and rounded off

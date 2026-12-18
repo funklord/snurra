@@ -62,6 +62,7 @@ class sound_fx_test : public QObject {
 private slots:
 	void every_kind_sounds_and_stays_in_range();
 	void the_siren_sings_at_its_pitch_and_moves_by_its_depth();
+	void the_usual_siren_and_horn_are_the_ones_heard_in_dub();
 	void held_stops_at_release_once_plays_through_latched_turns_off();
 	void the_echo_comes_back_after_its_beats();
 	void every_kit_names_sounds_with_their_settings();
@@ -114,6 +115,75 @@ void sound_fx_test::the_siren_sings_at_its_pitch_and_moves_by_its_depth() {
 	QVERIFY(std::abs(high / low - 2) < 0.03);
 }
 
+/* As measured from the device the holder showed (project.md #sound-fx):
+ * the siren falls from about 1.41 to 1 kHz, 1.9 times a second, its tone
+ * near square -- odd harmonics, the second far under the third. The horn
+ * sounds as long as it is held, buzzing well above its note. */
+void sound_fx_test::the_usual_siren_and_horn_are_the_ones_heard_in_dub() {
+	std::unique_ptr<snurra_sound_fx> fx(dry());
+	fx->press(0, snurra_sound_usual(SNURRA_SOUND_SIREN));
+	const std::vector<float> out = played(*fx, 2.2);
+	double highest = 0, lowest = 1e9;
+	std::vector<double> track;
+	for (double t = 0.2; t + 0.05 < 2.2; t += 0.02) {
+		const double hz = pitch(out, t, t + 0.05);
+		track.push_back(hz);
+		highest = std::max(highest, hz);
+		lowest = std::min(lowest, hz);
+	}
+	qInfo("siren: %.0f to %.0f Hz", lowest, highest);
+	QVERIFY(highest > 1300 && highest < 1500);
+	QVERIFY(lowest > 950 && lowest < 1080);
+	/* Falling: up through its middle 3 or 4 times in 2 s, at 1.9 a second,
+	 * each time fast; down only slowly. */
+	int cycles = 0;
+	double fastest_up = 0, fastest_down = 0;
+	const double middle = (highest + lowest) / 2;
+	for (size_t i = 1; i < track.size(); ++i) {
+		const double moved = track[i] - track[i - 1];
+		fastest_up = std::max(fastest_up, moved);
+		fastest_down = std::max(fastest_down, -moved);
+		cycles += track[i - 1] < middle && track[i] >= middle;
+	}
+	qInfo("siren: %d cycles, up by %.0f Hz at most in a step, down by %.0f", cycles, fastest_up, fastest_down);
+	QVERIFY(cycles >= 3 && cycles <= 5);
+	QVERIFY(fastest_up > 2 * fastest_down);
+	/* Odd harmonics: the third well over the second, and near a square's. */
+	auto power_at = [](const std::vector<float> &in, double hz, double from, double to) {
+		double re = 0, im = 0;
+		for (size_t i = size_t(from * RATE); i < size_t(to * RATE); ++i) {
+			re += in[2 * i] * std::cos(2 * M_PI * hz * double(i) / RATE);
+			im += in[2 * i] * std::sin(2 * M_PI * hz * double(i) / RATE);
+		}
+		return re * re + im * im;
+	};
+	snurra_sound steady = snurra_sound_usual(SNURRA_SOUND_SIREN);
+	steady.param[2] = 0;   /* no sweep, to measure its tone */
+	steady.param[1] = 0;
+	fx.reset(dry());
+	fx->press(0, steady);
+	const std::vector<float> tone = played(*fx, 0.6);
+	const double f0 = 150 * std::pow(2500.0 / 150, double(steady.param[0]));
+	auto near = [&](double hz) {
+		double most = 0;
+		for (double off = -3; off <= 3; off += 0.5) most = std::max(most, power_at(tone, hz + off, 0.1, 0.6));
+		return most;
+	};
+	const double h1 = near(f0), h2 = near(2 * f0), h3 = near(3 * f0);
+	qInfo("siren tone at %.0f Hz: the third %.1f dB under the first, the second %.1f", f0, 10 * std::log10(h1 / h3), 10 * std::log10(h1 / std::max(1e-12, h2)));
+	QVERIFY(10 * std::log10(h1 / h3) < 14);
+	QVERIFY(h3 > 30 * h2);
+
+	/* The horn: held 2 s, sounding all through; buzzing above 1 kHz. */
+	fx.reset(dry());
+	fx->press(1, snurra_sound_usual(SNURRA_SOUND_AIRHORN));
+	const std::vector<float> horn = played(*fx, 2.0);
+	QVERIFY(rms(horn, 1.6, 2.0) > 0.1);
+	QVERIFY(fx->sounding(1));
+	fx->release(1);
+	QCOMPARE(rms(played(*fx, 0.5), 0.15), 0.0);
+}
+
 void sound_fx_test::held_stops_at_release_once_plays_through_latched_turns_off() {
 	/* Held: silent within 0.1 s of its release. */
 	std::unique_ptr<snurra_sound_fx> fx(dry());
@@ -128,6 +198,7 @@ void sound_fx_test::held_stops_at_release_once_plays_through_latched_turns_off()
 
 	/* Played through: a release does nothing, and it ends by itself. */
 	snurra_sound horn = snurra_sound_usual(SNURRA_SOUND_AIRHORN);
+	horn.trigger = snurra_sound::ONCE;
 	horn.param[1] = 0.5f;   /* four blasts */
 	fx.reset(dry());
 	fx->press(2, horn);

@@ -60,12 +60,16 @@ const kind_info_t KINDS[SNURRA_SOUND_KINDS] = {
 	  { QT_TRANSLATE_NOOP("snurra_sound_fx", "Pitch"), QT_TRANSLATE_NOOP("snurra_sound_fx", "Rate"),
 			  QT_TRANSLATE_NOOP("snurra_sound_fx", "Depth"), QT_TRANSLATE_NOOP("snurra_sound_fx", "Wave"),
 			  QT_TRANSLATE_NOOP("snurra_sound_fx", "Hardness"), QT_TRANSLATE_NOOP("snurra_sound_fx", "Glide") },
-	  { 0.62f, 0.45f, 0.25f, 0.0f, 0.2f, 0.15f }, snurra_sound::HOLD },
+	  /* As the device in the holder's video plays it (project.md #sound-fx):
+	   * a near-square tone falling from 1.41 kHz to 1 kHz along a saw,
+	   * 1.9 times a second, back up at once. */
+	  { 0.674f, 0.488f, 0.248f, 0.6f, 0.85f, 0.262f }, snurra_sound::HOLD },
 	{ QT_TRANSLATE_NOOP("snurra_sound_fx", "Air horn"), 5,
 	  { QT_TRANSLATE_NOOP("snurra_sound_fx", "Pitch"), QT_TRANSLATE_NOOP("snurra_sound_fx", "Blasts"),
 			  QT_TRANSLATE_NOOP("snurra_sound_fx", "Length"), QT_TRANSLATE_NOOP("snurra_sound_fx", "Brightness"),
 			  QT_TRANSLATE_NOOP("snurra_sound_fx", "Bend") },
-	  { 0.45f, 0.6f, 0.35f, 0.6f, 0.4f }, snurra_sound::ONCE },
+	  /* Held, the rave's horn; played once, its blasts. */
+	  { 0.486f, 0.6f, 0.35f, 0.6f, 0.5f }, snurra_sound::HOLD },
 	{ QT_TRANSLATE_NOOP("snurra_sound_fx", "Gunshot"), 4,
 	  { QT_TRANSLATE_NOOP("snurra_sound_fx", "Decay"), QT_TRANSLATE_NOOP("snurra_sound_fx", "Tone"),
 			  QT_TRANSLATE_NOOP("snurra_sound_fx", "Thump"), QT_TRANSLATE_NOOP("snurra_sound_fx", "Pitch") },
@@ -155,11 +159,13 @@ snurra_sound_kit snurra_sound_kit_usual(int kit) {
 	default:
 	case 0:
 		/* Dub: the siren on the big button, as on the device; a second
-		 * siren fast and square, the two-tone alarm. */
+		 * siren, its rising whoop. */
 		k.name = QCoreApplication::translate("snurra_sound_fx", "Dub");
 		k.pads = { snurra_sound_usual(SNURRA_SOUND_SIREN), snurra_sound_usual(SNURRA_SOUND_AIRHORN),
 			   snurra_sound_usual(SNURRA_SOUND_GUNSHOT), snurra_sound_usual(SNURRA_SOUND_LASER),
-			   with(SNURRA_SOUND_SIREN, { { 0, 0.5f }, { 1, 0.75f }, { 2, 0.12f }, { 3, 0.9f }, { 4, 0.7f }, { 5, 0.0f } }) };
+			   /* The video's other: a whoop rising from 645 Hz to 1 kHz, 3.75
+			    * times a second, gliding back down. */
+			   with(SNURRA_SOUND_SIREN, { { 0, 0.518f }, { 1, 0.651f }, { 2, 0.323f }, { 3, 0.4f }, { 4, 0.85f }, { 5, 0.553f } }) };
 		break;
 	case 1:
 		k.name = QCoreApplication::translate("snurra_sound_fx", "Trance and hard house");
@@ -170,7 +176,7 @@ snurra_sound_kit snurra_sound_kit_usual(int kit) {
 	case 2:
 		/* Jungle: the siren rising, the whoop. */
 		k.name = QCoreApplication::translate("snurra_sound_fx", "Jungle");
-		k.pads = { with(SNURRA_SOUND_SIREN, { { 0, 0.4f }, { 1, 0.55f }, { 2, 0.6f }, { 3, 0.4f } }),
+		k.pads = { with(SNURRA_SOUND_SIREN, { { 0, 0.518f }, { 1, 0.651f }, { 2, 0.323f }, { 3, 0.4f }, { 4, 0.85f }, { 5, 0.553f } }),
 			   with(SNURRA_SOUND_AIRHORN, { { 1, 0.0f }, { 2, 0.9f } }), snurra_sound_usual(SNURRA_SOUND_GUNSHOT),
 			   with(SNURRA_SOUND_HOOVER, { { 0, 0.3f }, { 2, 0.8f } }),
 			   with(SNURRA_SOUND_LASER, { { 0, 0.8f }, { 3, 0.0f } }) };
@@ -378,23 +384,39 @@ void snurra_sound_fx::render_add(float *out, int frames, int rate, int64_t prese
 				break;
 			}
 			case SNURRA_SOUND_AIRHORN: {
-				const blasts_t b = blasts_of(p);
-				const int k = std::min(b.count - 1, int(v.t / (b.length + b.gap)));
-				const double tb = v.t - b.at(k);
-				const double length = k == b.count - 1 ? b.last_length() : b.length;
-				if (tb >= length + 0.02) break;
-				env = std::min({ 1.0, tb / 0.008, (length + 0.02 - tb) / 0.02 });
-				const double bend = std::pow(2.0, -p[4] * 3.0 / 12 * std::exp(-tb / 0.04));
-				const double hz = between(200, 800, p[0]) * bend;
-				const double ratios[3] = { 1.0, 1.5, 2.01 };
+				/* A canister horn: a reed, so a narrow pulse, buzzing; two a
+				 * hair apart beating, a third a minor third up; through the
+				 * bell's ring near 1.8 kHz, the reed driven hard. Held, it
+				 * sounds as long as the pad is; played once, in blasts. */
+				double tb = v.t;
+				if (v.sound.trigger == snurra_sound::ONCE) {
+					const blasts_t b = blasts_of(p);
+					const int k = std::min(b.count - 1, int(v.t / (b.length + b.gap)));
+					tb = v.t - b.at(k);
+					const double length = k == b.count - 1 ? b.last_length() : b.length;
+					if (tb >= length + 0.02) break;
+					env = std::min({ 1.0, tb / 0.01, (length + 0.02 - tb) / 0.02 });
+				} else {
+					env = std::min(1.0, tb / 0.012);
+				}
+				const double bend = std::pow(2.0, -p[4] * 4.0 / 12 * std::exp(-tb / 0.06));
+				const double hz = between(250, 800, p[0]) * bend;
+				const double ratios[3] = { 1.0, 1.0045, 1.19 };
+				const double weights[3] = { 0.42, 0.38, 0.28 };
 				for (int o = 0; o < 3; ++o) {
 					const double step = hz * ratios[o] * dt;
 					v.phase[o] = fraction(v.phase[o] + step);
-					s += saw(v.phase[o], step) / 3;
+					/* A pulse a fifth of the cycle wide: two saws apart. */
+					s += weights[o] * (saw(v.phase[o], step) - saw(fraction(v.phase[o] + 0.2), step));
 				}
-				const double cut = between(800, 6000, p[3]);
+				/* The bell: a ring near 1.8 kHz over what goes through. */
+				const double f = 2 * std::sin(M_PI * 1800.0 * dt);
+				v.low += f * v.band;
+				const double high = s - v.low - 0.35 * v.band;
+				v.band += f * high;
+				const double cut = between(1500, 9000, p[3]);
 				v.lp += (s - v.lp) * (1 - std::exp(-TWO_PI * cut * dt));
-				s = 0.45 * std::tanh(2 * v.lp);
+				s = 0.38 * std::tanh(2.2 * (0.7 * v.lp + 0.5 * v.band));
 				break;
 			}
 			case SNURRA_SOUND_GUNSHOT: {
