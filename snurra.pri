@@ -170,11 +170,13 @@ contains(SNURRA_IN, FX) {
         $$SNURRA_ROOT/src/fx.cpp \
         $$SNURRA_ROOT/src/drum_sounds.cpp \
         $$SNURRA_ROOT/src/fx_panel.cpp \
-        $$SNURRA_ROOT/src/sound_fx.cpp
+        $$SNURRA_ROOT/src/sound_fx.cpp \
+        $$SNURRA_ROOT/src/sound_fx_panel.cpp
     HEADERS += \
         $$SNURRA_ROOT/include/snurra/drum_sounds.h \
         $$SNURRA_ROOT/include/snurra/fx_panel.h \
-        $$SNURRA_ROOT/include/snurra/sound_fx.h
+        $$SNURRA_ROOT/include/snurra/sound_fx.h \
+        $$SNURRA_ROOT/include/snurra/sound_fx_panel.h
 }
 
 # Stems (sec 3e): a track's drums, bass, other and vocals, made by Demucs

@@ -79,6 +79,7 @@
 #include "snurra/tile.h"
 #include "snurra/deck_waves.h"
 #include "snurra/fx_panel.h"
+#include "snurra/sound_fx_panel.h"
 #include "snurra/touch_pad.h"
 #include "snurra/drum_sounds.h"
 #include "snurra/wave_style.h"
@@ -884,6 +885,11 @@ public:
 		snurra_show_over(rack_window, on);
 	}
 #endif
+	/* The sound effects played by hand (sound_fx_panel.h), in a window its
+	 * button opens. */
+	snurra_sound_fx_panel *sounds = nullptr;
+	QDialog *sounds_window = nullptr;
+	QToolButton *sounds_button = nullptr;
 	void stop_preview();
 	int chosen_listener = 0;     /* the one a "listen here" moves */
 	QTimer *follow = nullptr;
@@ -3322,6 +3328,30 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 		/* A new device's knobs are a controller's to learn too. */
 		connect(d->rack, &snurra_follower_rack::devices_changed, this, [this] { d->name_master(); });
 #endif
+		/* The sound effects: sirens, horns and their like, played by hand
+		 * over the mix, on the beat of the deck heard most. */
+		d->sounds_window = new QDialog(this, Qt::Tool);
+		d->sounds_window->setObjectName(QStringLiteral("snurra-sounds-window"));
+		d->sounds_window->setWindowTitle(tr("Sounds"));
+		(new QVBoxLayout(d->sounds_window))->setContentsMargins(4, 4, 4, 4);
+		d->sounds = new snurra_sound_fx_panel(
+		        [this] {
+			        if (!d->engine) d->engine = snurra_shared_engine();
+			        return d->engine.get();
+		        },
+		        [this](int64_t &at_us, double &seconds) { d->leading_beat(at_us, seconds); }, d->sounds_window);
+		d->sounds_window->layout()->addWidget(d->sounds);
+		d->sounds_button = new QToolButton(this);
+		d->sounds_button->setObjectName(QStringLiteral("snurra-sounds-toggle"));
+		d->sounds_button->setText(tr("SOUNDS"));
+		d->sounds_button->setAccessibleName(tr("Sounds window"));
+		d->sounds_button->setToolTip(tr("Sirens, horns, risers and their like, played by hand over the mix: a kit for each kind of music"));
+		d->sounds_button->setCheckable(true);
+		snurra_show_on(d->sounds_button);
+		snurra_dj_private::may_narrow(d->sounds_button);
+		d->buttons->addWidget(d->sounds_button);
+		connect(d->sounds_button, &QToolButton::toggled, this, [this](bool on) { snurra_show_over(d->sounds_window, on); });
+		connect(d->sounds_window, &QDialog::finished, this, [this] { d->sounds_button->setChecked(false); });
 		/* The master's beat kept on the leading deck's, while it has any
 		 * effect: a few times a second is near enough for its phase,
 		 * which the engine carries on from the clock between. */

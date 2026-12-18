@@ -10,6 +10,13 @@
 #include <vector>
 
 #include "snurra/sound_fx.h"
+#include "snurra/sound_fx_panel.h"
+#include "snurra/controls.h"
+#include "snurra/engine.h"
+
+#include <QComboBox>
+#include <QPushButton>
+#include <QSettings>
 
 namespace {
 constexpr int RATE = 48000;
@@ -60,6 +67,7 @@ private slots:
 	void every_kit_names_sounds_with_their_settings();
 	void presses_wait_for_their_beat_when_quantized();
 	void sixteen_sound_at_once_and_a_press_beyond_ends_the_oldest();
+	void the_panel_plays_its_pads_and_keeps_only_what_is_changed();
 };
 
 void sound_fx_test::every_kind_sounds_and_stays_in_range() {
@@ -247,6 +255,55 @@ void sound_fx_test::sixteen_sound_at_once_and_a_press_beyond_ends_the_oldest() {
 	qInfo("16 at once: rms %.3f", one);
 	QVERIFY(one > 0.3 && one < 1.0);
 	QCOMPARE(snurra_sound_fx::VOICES, 16);
+}
+
+void sound_fx_test::the_panel_plays_its_pads_and_keeps_only_what_is_changed() {
+	auto sounds = [] {
+		QSettings kept(QStringLiteral("snurra"), QStringLiteral("snurra"));
+		kept.beginGroup(QStringLiteral("sounds"));
+		return kept.allKeys();
+	};
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("sounds"));
+	snurra_engine engine;
+	{
+		snurra_sound_fx_panel panel([&] { return &engine; }, [](int64_t &at, double &seconds) {
+			at = 0;
+			seconds = 0;
+		});
+		QVERIFY(!panel.maker());
+		QCOMPARE(panel.pad_button(0)->text(), snurra_sound_name(SNURRA_SOUND_SIREN));
+		/* A press of the big pad: made, and sounding while held. */
+		QTest::mousePress(panel.pad_button(0), Qt::LeftButton);
+		QVERIFY(panel.maker());
+		QTRY_VERIFY(panel.pad_button(0)->isChecked());
+		QTest::mouseRelease(panel.pad_button(0), Qt::LeftButton);
+		QTRY_VERIFY_WITH_TIMEOUT(!panel.maker()->sounding(0), 2000);
+		QTRY_VERIFY(!panel.pad_button(0)->isChecked());
+		/* Played and untouched: nothing written. */
+		QVERIFY2(sounds().isEmpty(), qPrintable(sounds().join(QLatin1Char(' '))));
+		QCOMPARE(panel.maker()->quantize(), 0.0f);
+
+		/* A pad's knob turned: that pad kept, whole, and played so. */
+		panel.choose(2);
+		auto *knob = panel.findChild<snurra_knob *>(QStringLiteral("snurra-sounds-param-0"));
+		QVERIFY(knob);
+		knob->setValue(90);
+		QCOMPARE(panel.sound(2).param[0], 0.9f);
+		QVERIFY(sounds().contains(QStringLiteral("kit0/pad2/kind")));
+		QCOMPARE(sounds().filter(QStringLiteral("pad")).filter(QStringLiteral("pad2")).size(), sounds().size());
+	}
+	{
+		/* Kept across a start; "Usual" forgets it. */
+		snurra_sound_fx_panel panel([&] { return &engine; }, nullptr);
+		QCOMPARE(panel.sound(2).param[0], 0.9f);
+		panel.choose(2);
+		panel.findChild<QPushButton *>(QStringLiteral("snurra-sounds-usual"))->click();
+		QCOMPARE(panel.sound(2).param[0], snurra_sound_kit_usual(0).pads[2].param[0]);
+		QVERIFY(sounds().isEmpty());
+		/* Another kit: its own pads. */
+		panel.set_kit(1);
+		QCOMPARE(panel.sound(0).kind, SNURRA_SOUND_HOOVER);
+	}
 }
 
 int run_sound_fx_tests(int argc, char **argv) {

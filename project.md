@@ -5073,6 +5073,12 @@ into.
   one, two or four beats of the deck leading; one up to 25 ms late plays
   at once, so a press on the beat is not pushed a whole grid away. A held
   sound let go before its beat plays a grid's length from it.
+- **Played from the DJ view's SOUNDS button**, a window of its own
+  (`sound_fx_panel.h`): the kit, the quantize, the pads -- a pad lit while
+  it sounds -- and the settings of the pad last played, with the echo and
+  level beneath. A pad's settings changed by a hand are kept for it whole,
+  and only then (`sounds/kitK/padP/...`); *Usual* forgets them. Not yet:
+  a controller's pads learning to play them, and a phone's section.
 - Rejected: samples on a card, as the device has (the holder: synthesized,
   with parameters, and small); the effect units' own *siren*
   (`fx.h`), which stays a beat effect with one setting.
