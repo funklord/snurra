@@ -108,22 +108,24 @@ def features(data, quick):
 	files = sorted(glob.glob(os.path.join(data, "features", "*.bin")))
 	if quick:
 		files = files[:1]
-	kind = np.dtype([("id", "S16"), ("x", "<f4", (WIDTH,))])
+	kind = np.dtype([("id", "u1", (16,)), ("x", "<f4", (WIDTH,))])
 	parts = [np.fromfile(f, dtype=kind) for f in files]
 	every = np.concatenate(parts) if parts else np.zeros(0, dtype=kind)
 	import uuid
-	index = {uuid.UUID(bytes=bytes(r)).hex: i for i, r in enumerate(every["id"])}
+	index = {uuid.UUID(bytes=r.tobytes()).hex: i for i, r in enumerate(every["id"])}
 	return every["x"], index
 
 
 def main():
-	args = [a for a in sys.argv[1:] if not a.startswith("--")]
-	if len(args) != 2:
-		sys.exit(__doc__)
-	data, target = args
-	hidden = int(sys.argv[sys.argv.index("--hidden") + 1]) if "--hidden" in sys.argv else 64
-	epochs = int(sys.argv[sys.argv.index("--epochs") + 1]) if "--epochs" in sys.argv else 6
-	quick = "--quick" in sys.argv
+	import argparse
+	parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+	parser.add_argument("data")
+	parser.add_argument("target")
+	parser.add_argument("--hidden", type=int, default=64)
+	parser.add_argument("--epochs", type=int, default=6)
+	parser.add_argument("--quick", action="store_true", help="the first feature file alone, a tenth of it kept back to judge by")
+	given = parser.parse_args()
+	data, target, hidden, epochs, quick = given.data, given.target, given.hidden, given.epochs, given.quick
 	nodes, by, family_of = taxonomy()
 	classes = len(nodes)
 	print(f"{classes} entries in the taxonomy, {len(set(family_of))} families", flush=True)
