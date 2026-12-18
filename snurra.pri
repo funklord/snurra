@@ -89,6 +89,7 @@ SOURCES += \
     $$SNURRA_ROOT/src/engine.cpp \
     $$SNURRA_ROOT/src/headroom.cpp \
     $$SNURRA_ROOT/src/meter.cpp \
+    $$SNURRA_ROOT/src/genre.cpp \
     $$SNURRA_ROOT/src/headroom_dialog.cpp \
     $$SNURRA_ROOT/src/fingerprint.cpp \
     $$SNURRA_ROOT/src/names.cpp \
@@ -262,6 +263,7 @@ HEADERS += \
     $$SNURRA_ROOT/include/snurra/engine.h \
     $$SNURRA_ROOT/include/snurra/headroom.h \
     $$SNURRA_ROOT/include/snurra/meter.h \
+    $$SNURRA_ROOT/include/snurra/genre.h \
     $$SNURRA_ROOT/include/snurra/headroom_dialog.h \
     $$SNURRA_ROOT/include/snurra/library.h \
     $$SNURRA_ROOT/include/snurra/marker.h \

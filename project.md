@@ -5262,6 +5262,39 @@ dB back down and snurra's output up as much.
   holder's amplifier chain. Not yet: a measured dB per step for
   technics-ir's knob, which needs sound through the amplifier.
 
+### A tune's genre, found from what was heard {#genre}
+
+Status:  open 2026-12-18
+Decides: genre
+
+The holder, 2026-12-18: "we should try to find the genre very carefully
+based on scanned properties"; "For genres we need to use a much richer set
+than any of the databases out there have, most genres have subgenres for
+example". `genre.h`: a taxonomy of families and their subgenres -- house
+alone some 25 of them, techno, trance, breakbeat, drum and bass, UK
+garage, dubstep and bass, hardcore, downtempo, ambient, electronica,
+synth, disco, funk, soul, R&B, hip hop, reggae, jazz, blues, rock, pop,
+folk, Latin, world -- each with the tempo, beat, voice and years it
+usually has, and the spellings file tags use for it ("Minimal/tech house"
+is Tech House; "House / Deep House" the more particular). A tune is weighed
+against each -- a tempo read at half or twice allowed for, a wide range
+saying less than a narrow one -- and named only as far as one stands
+clearly above the next: a subgenre, or its family, or nothing. A file's own
+tag is the strongest sign, and is never written over.
+
+**Measured on the collection, 2026-12-18**, the tags held back
+(`the_genres_of_files_named`): 6,623 of 10,714 tunes are tagged, in 228
+spellings; 1,354 have both a tag it knows and a kept grid. From the grid
+alone -- a tempo and the beat's clarity; syncopation comes as the scan
+reads each again -- it named 2: **a tempo cannot tell house from techno,
+disco or dance pop**, and its "likeliest" was a coin toss. So it waits for
+more heard, in two steps, **not yet built**: the full scan's properties
+(the bass's share, brightness, the hats' busyness, the kick on the beat,
+the dynamics, besides syncopation and the voice), and the collection's own
+tagged tunes as examples -- a tune weighed against its nearest tagged
+neighbours in those, the taxonomy giving the names and the subgenres. Not
+shown in the browser until it says something.
+
 ### Loudness on what goes out {#out-loudness}
 
 Status:  settled 2026-12-18

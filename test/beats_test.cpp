@@ -34,6 +34,7 @@
 #include <cstdio>
 #include <vector>
 
+#include "snurra/genre.h"
 #include "snurra/meter.h"
 #include "snurra/beat_map.h"
 #include "snurra/beats.h"
@@ -181,6 +182,8 @@ private slots:
 	void a_voice_adds_where_there_is_one_and_off_the_beat_takes_away();
 	void syncopation_is_heard_and_its_groove_adds();
 	void the_loudness_meter_reads_as_ebu_r128_says();
+	void a_genre_is_named_as_far_as_it_is_clear();
+	void the_genres_of_files_named();
 	void a_tracks_parts_are_found_where_they_begin();
 	void a_songs_pattern_is_found_then_named();
 	void the_parts_of_files_named();
@@ -1069,6 +1072,106 @@ void beats_test::the_loudness_meter_reads_as_ebu_r128_says() {
 	now = meter.read();
 	qInfo("reset, then -29 dBFS: integrated %.2f LUFS", double(now.integrated));
 	QVERIFY(std::abs(now.integrated + 29.02) < 0.3);
+}
+
+/*
+ * Genres (genre.h): a file's tag however it is written finds its entry,
+ * the most particular of several; a tune is named only as far as it is
+ * clear -- drum and bass at its tempo is named, at half it not, being as
+ * like hip hop there; a house tune's tag keeps it in house.
+ */
+void beats_test::a_genre_is_named_as_far_as_it_is_clear() {
+	const auto &all = snurra_genres();
+	auto name = [&all](int i) { return i < 0 ? QString() : QString::fromLatin1(all[size_t(i)].name); };
+	QCOMPARE(name(snurra_genre_of_tag(QStringLiteral("Deep house"))), QStringLiteral("Deep House"));
+	QCOMPARE(name(snurra_genre_of_tag(QStringLiteral("  deep   HOUSE "))), QStringLiteral("Deep House"));
+	QCOMPARE(name(snurra_genre_of_tag(QStringLiteral("Minimal/tech house"))), QStringLiteral("Tech House"));
+	QCOMPARE(name(snurra_genre_of_tag(QStringLiteral("House / Deep House"))), QStringLiteral("Deep House"));
+	QCOMPARE(name(snurra_genre_of_tag(QStringLiteral("Drum & Bass"))), QStringLiteral("Drum and Bass"));
+	QCOMPARE(snurra_genre_of_tag(QStringLiteral("Podcastish nonsense")), -1);
+	/* Every alias names one entry only. */
+	QSet<QString> seen;
+	for (const snurra_genre &one : all) {
+		for (const QString &alias : QString::fromLatin1(one.aliases).split(QLatin1Char(';'), Qt::SkipEmptyParts)) {
+			QVERIFY2(!seen.contains(alias), qPrintable(alias));
+			seen.insert(alias);
+		}
+	}
+
+	snurra_heard_traits dnb;
+	dnb.bpm = 174;
+	dnb.syncopation = 0.28;
+	dnb.pulse = 11;
+	snurra_genre_found got = snurra_find_genre(dnb);
+	QCOMPARE(name(got.family), QStringLiteral("Drum and Bass"));
+	/* At half that, a broken beat is hip hop's or trip hop's as well as
+	 * drum and bass read at half: nothing heard here tells them apart,
+	 * and none is named. */
+	dnb.bpm = 87;
+	QCOMPARE(snurra_find_genre(dnb).family, -1);
+	snurra_heard_traits house;
+	house.bpm = 123;
+	house.syncopation = 0.08;
+	house.pulse = 12;
+	house.tag = QStringLiteral("House");
+	got = snurra_find_genre(house);
+	QCOMPARE(name(got.family), QStringLiteral("House"));
+	/* Nothing heard, no tag: nothing said. */
+	QCOMPARE(snurra_find_genre(snurra_heard_traits{}).genre, -1);
+}
+
+/*
+ * How well the genre is found from what was heard alone, against the
+ * files' own tags, with $SNURRA_GENRE_FILES a list of "path<TAB>tag": the
+ * tag held back, the grids as kept. A measurement, not a pass or fail.
+ */
+void beats_test::the_genres_of_files_named() {
+	const QString list = qEnvironmentVariable("SNURRA_GENRE_FILES");
+	if (list.isEmpty()) QSKIP("no $SNURRA_GENRE_FILES");
+	QFile names(list);
+	QVERIFY(names.open(QIODevice::ReadOnly));
+	/* The grids from a copy of a cache, named by $SNURRA_GENRE_CACHE: the
+	 * suite's own is empty, and a real one is not written to. */
+	const QByteArray was = qgetenv("SNURRA_CACHE");
+	if (qEnvironmentVariableIsSet("SNURRA_GENRE_CACHE")) qputenv("SNURRA_CACHE", qgetenv("SNURRA_GENRE_CACHE"));
+	auto put_back = qScopeGuard([was] { qputenv("SNURRA_CACHE", was); });
+	const auto &all = snurra_genres();
+	auto family_of = [&all](int i) { return QString::fromLatin1(all[size_t(i)].family); };
+	int asked = 0, named = 0, family_right = 0, genre_right = 0, genre_named = 0, likeliest_right = 0;
+	QMap<QString, int> wrong, chosen;
+	while (!names.atEnd()) {
+		const QStringList line = QString::fromUtf8(names.readLine()).trimmed().split(QLatin1Char('\t'));
+		if (line.size() < 2) continue;
+		const int truth = snurra_genre_of_tag(line[1]);
+		if (truth < 0) continue;
+		snurra_beat_grid grid;
+		if (!snurra_cached_beats(line[0], -1, 48000, grid) || !grid.valid()) continue;
+		snurra_heard_traits heard;
+		heard.bpm = grid.bpm();
+		heard.syncopation = grid.syncopation;
+		heard.pulse = grid.pulse;   /* kept as the detector says it */
+		heard.key_fit = grid.key_fit;
+		++asked;
+		const snurra_genre_found got = snurra_find_genre(heard);
+		if (got.likeliest >= 0 && family_of(got.likeliest) == family_of(truth)) ++likeliest_right;
+		if (got.likeliest >= 0) chosen[family_of(got.likeliest)]++;
+		if (got.family < 0) continue;
+		++named;
+		if (family_of(got.family) == family_of(truth)) ++family_right;
+		else wrong[family_of(truth) + QStringLiteral(" as ") + family_of(got.family)]++;
+		if (got.genre != got.family && QString::fromLatin1(all[size_t(truth)].name) != family_of(truth)) {
+			++genre_named;
+			if (got.genre == truth) ++genre_right;
+		}
+	}
+	std::printf("%d tunes with a tag it knows and a grid: %d named, the family right %d (%.0f%%); a subgenre said %d times where the tag has one, right %d;"
+	            " the likeliest family, named or not, right %d (%.0f%%)\n",
+	            asked, named, family_right, named ? 100.0 * family_right / named : 0, genre_named, genre_right, likeliest_right, asked ? 100.0 * likeliest_right / asked : 0);
+	for (auto one = chosen.begin(); one != chosen.end(); ++one) std::printf("  likeliest %s: %d\n", qPrintable(one.key()), one.value());
+	QList<QPair<int, QString>> worst;
+	for (auto one = wrong.begin(); one != wrong.end(); ++one) worst << qMakePair(one.value(), one.key());
+	std::sort(worst.begin(), worst.end(), [](const auto &a, const auto &b) { return a.first > b.first; });
+	for (int i = 0; i < std::min<int>(15, int(worst.size())); ++i) std::printf("  %4d  %s\n", worst[i].first, qPrintable(worst[i].second));
 }
 
 void beats_test::the_catchiness_of_files_named() {
