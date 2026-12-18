@@ -73,6 +73,7 @@
 #endif
 #include "snurra/set_file.h"
 #include "snurra/clock.h"
+#include "snurra/beside.h"
 #include "snurra/store.h"
 #include "snurra/engine.h"
 #include "snurra/names.h"
@@ -169,6 +170,7 @@ private slots:
 	void the_library_shows_its_folders_entered_or_as_a_tree();
 	void tags_coming_in_move_tunes_within_their_folders();
 	void a_folder_opened_again_is_shown_as_kept_and_holds_still();
+	void a_genre_given_by_hand_is_kept_beside_and_shown_over_the_files();
 	void a_fingers_library_scrolls_rather_than_drags();
 	void the_librarys_columns_keep_the_widths_dragged();
 	void a_file_dropped_on_a_tile_takes_its_place();
@@ -1516,6 +1518,60 @@ void embed_test::a_folder_opened_again_is_shown_as_kept_and_holds_still() {
 	/* Sorted when asked: now last. */
 	again.findChild<QTreeView *>()->sortByColumn(0, Qt::AscendingOrder);
 	QCOMPARE(again.shown().last(), order.first());
+}
+
+/*
+ * A genre given by hand (the holder, 2026-12-18: the Genre column "not
+ * filled in or manually filled in"): shown at once over the file's own,
+ * kept beside the tune, there in a list opened after; and the file's own
+ * again when taken away. The file itself is not written.
+ */
+void embed_test::a_genre_given_by_hand_is_kept_beside_and_shown_over_the_files() {
+	const QString ffmpeg = QStandardPaths::findExecutable(QStringLiteral("ffmpeg"));
+	if (ffmpeg.isEmpty()) QSKIP("no ffmpeg");
+	QSettings settings(QStringLiteral("snurra"), QStringLiteral("snurra"));
+	const QVariant beside = settings.value(QStringLiteral("scan/beside"));
+	settings.setValue(QStringLiteral("scan/beside"), true);
+	auto clean = qScopeGuard([beside] {
+		QSettings back(QStringLiteral("snurra"), QStringLiteral("snurra"));
+		if (beside.isValid()) back.setValue(QStringLiteral("scan/beside"), beside);
+		else back.remove(QStringLiteral("scan/beside"));
+		back.remove(QStringLiteral("library/view"));
+	});
+	QTemporaryDir dir;
+	const QString path = dir.filePath(QStringLiteral("one.mp3"));
+	QCOMPARE(QProcess::execute(ffmpeg, { "-v", "error", "-y", "-f", "lavfi", "-i", "sine=440:d=1", "-metadata", "title=one", "-metadata", "genre=Pop", path }), 0);
+	const QByteArray before = [&path] {
+		QFile file(path);
+		return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+	}();
+	auto genre_shown = [](snurra_library &library) {
+		QTreeView *view = library.findChild<QTreeView *>();
+		return view->model()->index(0, 8).data().toString();   /* GENRE */
+	};
+	{
+		snurra_library library;
+		library.set_view(snurra_library::list_view);
+		library.set_folder(dir.path());
+		library.show();
+		QTRY_COMPARE_WITH_TIMEOUT(genre_shown(library), QStringLiteral("Pop"), 5000);
+		library.set_genre({ path }, QStringLiteral("Deep House"));
+		QCOMPARE(genre_shown(library), QStringLiteral("Deep House"));
+		QCOMPARE(snurra_read_genre_beside(path), QStringLiteral("Deep House"));
+	}
+	{
+		snurra_library again;
+		again.set_view(snurra_library::list_view);
+		again.set_folder(dir.path());
+		again.show();
+		QTRY_COMPARE_WITH_TIMEOUT(genre_shown(again), QStringLiteral("Deep House"), 5000);
+		again.set_genre({ path }, QString());
+		QCOMPARE(genre_shown(again), QStringLiteral("Pop"));
+		QVERIFY(snurra_read_genre_beside(path).isEmpty());
+	}
+	QFile file(path);
+	QVERIFY(file.open(QIODevice::ReadOnly));
+	QCOMPARE(file.readAll(), before);
 }
 
 void embed_test::the_library_shows_its_folders_entered_or_as_a_tree() {

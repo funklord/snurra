@@ -242,6 +242,11 @@ private:
 	void filled();
 	void sort_now();
 	void keep_listing();
+public:
+	/* `genre` given these by hand, beside them (beside.h); empty, the
+	 * file's own again. */
+	void set_genre(const QStringList &paths, const QString &genre);
+private:
 	class QPushButton *m_find = nullptr;
 	void stop_tempos();
 	void set_margins();

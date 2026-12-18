@@ -5295,6 +5295,32 @@ tagged tunes as examples -- a tune weighed against its nearest tagged
 neighbours in those, the taxonomy giving the names and the subgenres. Not
 shown in the browser until it says something.
 
+**By hand meanwhile** (the holder, 2026-12-18: "Genre can stay in the
+browser, not filled in or manually filled in. But I want our detector to
+eventually be good enough to replace manual inputs, as many of them are
+simply wrong"; "My collections metadata is pretty much useless for these
+purposes"). The list's right-click menu has *Genre*: the families and
+their subgenres, *Other...*, and *As the file says*; given, it is kept
+beside the tune (`.snurra.json`, no stamp, as the cues are), shown over
+the file's own tag with a tooltip saying so, and the file is not written.
+So a file's tag is a weak sign, not the truth, and an evaluation against
+tags measures agreement with them, nothing more. Folder names are no
+better: where a folder's name and the tag both name one, the family
+agrees 760 times of 2,108 -- a compilation "From a Funky House
+Perspective" holds pop and funk. The holder: genre "needs all aspects of a
+track to be weighed in, there are no shortcuts. It's a messy and big
+deal."
+
+**Taught as the year is** (the holder: "This should be similar difficulty
+level as 'sounds like'-year"): the same 135 Bark-band numbers, which
+AcousticBrainz's features give as `barkbands` mean, var, median, dmean
+and dvar. The AcousticBrainz Genre dataset (MediaEval 2018, Zenodo
+2553414, CC BY-NC-SA 4.0: Discogs, Last.fm and tagtraum labels with
+subgenres; AllMusic's, for research only, left out) kept on the NAS at
+`~/nas/snurra-data/acousticbrainz-genre` (the holder: "keep the data this
+time"). First whether its sources can be authoritative at all (the
+holder: "Need to check first"), by how they agree with each other.
+
 ### A deck's waveform opened into its stems {#stem-lanes}
 
 Status:  settled 2026-12-18

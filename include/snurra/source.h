@@ -236,6 +236,7 @@ struct snurra_tags {
 	 * "1996-05-20"; the first release's where they tell both. */
 	QString released;
 	QString album, genre;
+	QString genre_by_hand;   /* a genre a person gave it, beside it (beside.h); shown over `genre` */
 	qint64 length_us = 0;   /* as its container says, 0 unknown */
 	double bpm = 0;   /* not tags: the library's, from beats.h's cache */
 	int key = -1;

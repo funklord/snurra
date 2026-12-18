@@ -26,11 +26,34 @@ constexpr qint64 LARGEST = 64 << 20;
 
 QString file_of(const QString &path) { return QFileInfo(path).absolutePath() + QLatin1Char('/') + QLatin1String(SNURRA_BESIDE_NAME); }
 
-QJsonObject read_file(const QString &file) {
+QJsonObject read_file_now(const QString &file) {
 	QFile in(file);
 	if (!in.open(QIODevice::ReadOnly) || in.size() > LARGEST) return {};
 	const QJsonObject all = QJsonDocument::fromJson(in.readAll()).object();
 	return all.value(QLatin1String("snurra_beside")).toInt() == FORMAT ? all.value(QLatin1String("tunes")).toObject() : QJsonObject();
+}
+
+/* A folder's file as last read, kept: a list of ten thousand reads its
+ * genres a tune at a time. Dropped as it is written here. */
+std::mutex read_lock;
+QHash<QString, QJsonObject> &read_kept() {
+	static QHash<QString, QJsonObject> kept;
+	return kept;
+}
+QJsonObject read_file(const QString &file) {
+	{
+		std::lock_guard<std::mutex> hold(read_lock);
+		if (auto found = read_kept().constFind(file); found != read_kept().constEnd()) return found.value();
+	}
+	const QJsonObject read = read_file_now(file);
+	std::lock_guard<std::mutex> hold(read_lock);
+	if (read_kept().size() > 4000) read_kept().clear();
+	read_kept().insert(file, read);
+	return read;
+}
+void forget_read(const QString &file) {
+	std::lock_guard<std::mutex> hold(read_lock);
+	read_kept().remove(file);
 }
 
 /* Only what holds: a glance's guesses are not written. */
@@ -100,11 +123,23 @@ private:
 				}
 			}
 			if (one.contains(QLatin1String("cues"))) entry.insert(QStringLiteral("cues"), one.value(QLatin1String("cues")));
+			if (one.contains(QLatin1String("genre"))) {
+				if (one.value(QLatin1String("genre")).toString().isEmpty()) entry.remove(QStringLiteral("genre"));
+				else entry.insert(QStringLiteral("genre"), one.value(QLatin1String("genre")));
+			}
+			/* Nothing left of it -- a genre taken away, the last thing kept --
+			 * and it goes from the file. */
+			if (entry.isEmpty() && tunes.contains(it.key())) {
+				tunes.remove(it.key());
+				changed = true;
+				continue;
+			}
 			if (entry.isEmpty() || tunes.value(it.key()).toObject() == entry) continue;
 			tunes.insert(it.key(), entry);
 			changed = true;
 		}
 		if (!changed) return;
+		forget_read(file);
 		QSaveFile out(file);
 		const QByteArray bytes = QJsonDocument(QJsonObject{ { "snurra_beside", FORMAT }, { "tunes", tunes } }).toJson(QJsonDocument::Compact);
 		if (out.open(QIODevice::WriteOnly) && out.write(bytes) == bytes.size() && out.commit()) {
@@ -144,6 +179,15 @@ void snurra_write_beside_now() { writer::shared().flush(); }
 void snurra_put_cues_beside(const QString &path, const QJsonArray &cues) {
 	if (!QFileInfo(path).isFile() || !snurra_beside_on()) return;
 	writer::shared().put(path, QJsonObject{ { "cues", cues } });
+}
+
+void snurra_put_genre_beside(const QString &path, const QString &genre) {
+	if (!QFileInfo(path).isFile() || !snurra_beside_on()) return;
+	writer::shared().put(path, QJsonObject{ { "genre", genre.trimmed() } });
+}
+
+QString snurra_read_genre_beside(const QString &path) {
+	return read_file(file_of(path)).value(QFileInfo(path).fileName()).toObject().value(QLatin1String("genre")).toString();
 }
 
 QJsonArray snurra_read_cues_beside(const QString &path) {

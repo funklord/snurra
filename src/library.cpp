@@ -71,6 +71,8 @@
 #include "snurra/scan_export.h"
 #include "snurra/scan_steps.h"
 #include "snurra/scanner.h"
+#include "snurra/genre.h"
+#include "snurra/beside.h"
 #include "snurra/store.h"
 #include "snurra/source.h"
 #include "snurra/palette.h"
@@ -873,6 +875,29 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 		played->setChecked(all_played);
 		played->setToolTip(tr("Marked as played tonight: a check before the name"));
 		connect(played, &QAction::toggled, this, [this, paths](bool on) { mark_played(paths, on); });
+		/* Their genre by hand, from the families and their subgenres
+		 * (genre.h), or as typed; or the file's own again. */
+		QMenu *genres = menu.addMenu(tr("Genre"));
+		genres->setObjectName(QStringLiteral("snurra-set-genre"));
+		QMap<QString, QMenu *> families;
+		for (const snurra_genre &one : snurra_genres()) {
+			const QString family = QString::fromLatin1(one.family), name = QString::fromLatin1(one.name);
+			QMenu *under = families.value(family);
+			if (!under) {
+				under = genres->addMenu(family);
+				families.insert(family, under);
+			}
+			connect(under->addAction(name), &QAction::triggered, this, [this, paths, name] { set_genre(paths, name); });
+		}
+		genres->addSeparator();
+		connect(genres->addAction(tr("Other...")), &QAction::triggered, this, [this, paths] {
+			snurra_ask_line(this, tr("Genre"), tr("The genre:"), QString(), [this, paths](const QString &name) {
+				if (!name.trimmed().isEmpty()) set_genre(paths, name.trimmed());
+			});
+		});
+		QAction *own = genres->addAction(tr("As the file says"));
+		own->setObjectName(QStringLiteral("snurra-genre-as-file"));
+		connect(own, &QAction::triggered, this, [this, paths] { set_genre(paths, QString()); });
 		/* Into a crate, or out of the one shown. */
 		QMenu *into = menu.addMenu(tr("Add to crate"));
 		into->setObjectName(QStringLiteral("snurra-add-to-crate"));
@@ -1532,6 +1557,7 @@ bool tags_of(const QString &path, snurra_tags &tags) {
 		tags.title = known.title;
 		tags.artist = known.artist;
 	}
+	tags.genre_by_hand = snurra_read_genre_beside(path);
 	const bool told_kind = tags.video >= 0 && (tags.video == 1) != snurra_video_by_name(path);
 	return told_kind || !tags.title.isEmpty() || !tags.artist.isEmpty() || !tags.released.isEmpty() || !tags.album.isEmpty() || !tags.genre.isEmpty() || tags.length_us > 0 || tags.chapters.size() > 1 || tags.bpm > 0 || tags.key >= 0 || tags.sounds_like > 0;
 }
@@ -1545,6 +1571,7 @@ bool kept_tags_of(const QString &path, snurra_tags &tags, QString &stamp) {
 		tags.title = known.title;
 		tags.artist = known.artist;
 	}
+	tags.genre_by_hand = snurra_read_genre_beside(path);
 	return true;
 }
 
@@ -1902,7 +1929,13 @@ void snurra_library::tagged(const std::vector<std::pair<QString, snurra_tags>> &
 		}
 		if (QStandardItem *released = m_model->item(name->row(), RELEASED); released && !tags.released.isEmpty()) released->setText(tags.released);
 		if (QStandardItem *album = m_model->item(name->row(), ALBUM); album && !tags.album.isEmpty()) album->setText(tags.album);
-		if (QStandardItem *genre = m_model->item(name->row(), GENRE); genre && !tags.genre.isEmpty()) genre->setText(tags.genre);
+		/* Given by hand over the file's own tag, which may well be wrong. */
+		if (QStandardItem *genre = m_model->item(name->row(), GENRE); genre && (!tags.genre.isEmpty() || !tags.genre_by_hand.isEmpty())) {
+			genre->setText(tags.genre_by_hand.isEmpty() ? tags.genre : tags.genre_by_hand);
+			genre->setToolTip(tags.genre_by_hand.isEmpty() ? QString()
+			                  : tags.genre.isEmpty() ? tr("Given by hand")
+			                                         : tr("Given by hand; the file says %1").arg(tags.genre));
+		}
 		if (QStandardItem *length = m_model->item(name->row(), LENGTH); length && tags.length_us > 0) {
 			const qint64 s = (tags.length_us + 500000) / 1000000;
 			length->setText(s >= 3600 ? QStringLiteral("%1:%2:%3").arg(s / 3600).arg(s / 60 % 60, 2, 10, QLatin1Char('0')).arg(s % 60, 2, 10, QLatin1Char('0'))
@@ -2394,6 +2427,24 @@ QPixmap snurra_library::sign_of(int kind, bool played) const {
 	painter.end();
 	made.insert(key, sign);
 	return sign;
+}
+
+/* Written beside them now, not in 20 s: a list opened before would read
+ * the old (beside.h); shown at once, in their rows, where they stand. */
+void snurra_library::set_genre(const QStringList &paths, const QString &genre) {
+	for (const QString &path : paths) {
+		snurra_put_genre_beside(path, genre);
+		QStandardItem *name = m_items.value(path);
+		QStandardItem *cell = name ? m_model->item(name->row(), GENRE) : nullptr;
+		if (!cell) continue;
+		snurra_tags own;
+		QString stamp;
+		const QString file = snurra_stored_tags_as_kept(path, own, stamp) ? own.genre : QString();
+		cell->setText(genre.isEmpty() ? file : genre);
+		cell->setToolTip(genre.isEmpty() ? QString() : file.isEmpty() ? tr("Given by hand") : tr("Given by hand; the file says %1").arg(file));
+	}
+	snurra_write_beside_now();
+	qCInfo(library_log, "%d tunes given the genre \"%s\" by hand", int(paths.size()), qUtf8Printable(genre));
 }
 
 void snurra_library::set_status(const QString &text) {

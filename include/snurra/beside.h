@@ -30,6 +30,12 @@ QJsonObject snurra_read_beside(const QString &path, const QString &stamp);
  * no stamp: a file retagged keeps its places. Empty where none are. */
 void snurra_put_cues_beside(const QString &path, const QJsonArray &cues);
 QJsonArray snurra_read_cues_beside(const QString &path);
+/* A genre a person gave it (the holder, 2026-12-18: "Genre can stay in
+ * the browser, not filled in or manually filled in"), beside it with no
+ * stamp, as the cues are; empty, none -- the file's own tag shown again.
+ * The file itself is not written. */
+void snurra_put_genre_beside(const QString &path, const QString &genre);
+QString snurra_read_genre_beside(const QString &path);
 /* All that waits, written now. */
 void snurra_write_beside_now();
 bool snurra_beside_on();
