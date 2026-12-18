@@ -11,6 +11,12 @@
 #include <memory>
 
 #include "snurra/headroom.h"
+#include "snurra/headroom_dialog.h"
+#include "snurra/engine.h"
+
+#include <QCheckBox>
+#include <QDoubleSpinBox>
+#include <QLineEdit>
 
 namespace {
 struct pretend_t {
@@ -57,6 +63,7 @@ private slots:
 	void a_stage_left_turned_up_is_turned_down_at_the_next_start();
 	void a_stage_short_of_what_was_asked_is_followed();
 	void it_is_off_unless_the_person_says();
+	void the_dialog_sets_it_up_and_remakes_the_keeper();
 };
 
 void headroom_test::it_turns_the_first_stage_up_and_snurra_down_as_much() {
@@ -177,6 +184,39 @@ void headroom_test::it_is_off_unless_the_person_says() {
 	                                                                        [] { return 0.0; }, nullptr));
 	QVERIFY(keeper);
 	QCOMPARE(keeper->stages(), 1);
+}
+
+/* A command stage set in the dialog, headroom on: written, and the
+ * engine's keeper made with it; read back as written; off again, no
+ * keeper and no "on" kept. The commands are `true`: nothing is turned. */
+void headroom_test::the_dialog_sets_it_up_and_remakes_the_keeper() {
+	snurra_engine engine;
+	QVERIFY(engine.findChildren<snurra_headroom *>().isEmpty());
+	{
+		snurra_headroom_dialog dialog(&engine);
+		dialog.findChild<QCheckBox *>(QStringLiteral("snurra-headroom-on"))->setChecked(true);
+		QWidget *stage = dialog.add_stage(QStringLiteral("command"));
+		QVERIFY(stage);
+		stage->findChild<QLineEdit *>(QStringLiteral("up"))->setText(QStringLiteral("true up {steps}"));
+		stage->findChild<QLineEdit *>(QStringLiteral("down"))->setText(QStringLiteral("true down {steps}"));
+		stage->findChild<QDoubleSpinBox *>(QStringLiteral("step_db"))->setValue(1.5);
+		stage->findChild<QDoubleSpinBox *>(QStringLiteral("ceiling_db"))->setValue(9);
+		QVERIFY(!dialog.add_stage(QStringLiteral("nonsense")));
+		dialog.save();
+	}
+	QList<snurra_headroom *> keepers = engine.findChildren<snurra_headroom *>();
+	QCOMPARE(keepers.size(), 1);
+	QCOMPARE(keepers.first()->stages(), 1);
+	{
+		snurra_headroom_dialog again(&engine);
+		QVERIFY(again.findChild<QCheckBox *>(QStringLiteral("snurra-headroom-on"))->isChecked());
+		QCOMPARE(again.findChild<QLineEdit *>(QStringLiteral("up"))->text(), QStringLiteral("true up {steps}"));
+		QCOMPARE(again.findChild<QDoubleSpinBox *>(QStringLiteral("ceiling_db"))->value(), 9.0);
+		again.findChild<QCheckBox *>(QStringLiteral("snurra-headroom-on"))->setChecked(false);
+		again.save();
+	}
+	QVERIFY(engine.findChildren<snurra_headroom *>().isEmpty());
+	QVERIFY(!QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).contains(QStringLiteral("headroom/on")));
 }
 
 int run_headroom_tests(int argc, char **argv) {

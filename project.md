@@ -5162,7 +5162,12 @@ dB back down and snurra's output up as much.
   down (`headroom/raised/ID`) until it is: a run that crashed leaves it,
   and the next start turns that stage down first. An amplifier left up is
   the next program's surprise.
-- **Off unless set**, and only by the settings for now:
+- **Off unless set**: in the dialog *Headroom...*, on the menu of the
+  master's LIMIT button (right button, or a held finger) -- on or off, and
+  the stages in order, an ALSA control picked from those the machine's
+  cards have (read, never set) or a command, each with its ceiling. OK
+  writes them and makes the keeper again, the old one giving back first.
+  As written:
 
       [headroom]
       on=true
@@ -5186,8 +5191,8 @@ dB back down and snurra's output up as much.
   the stage with room, through technics-ir.
 - **Tested with pretend stages only** (`test/headroom_test.cpp`): the
   ALSA stage has not turned a real control, since the one here is the
-  holder's amplifier chain. Not yet: a panel to set the stages, and a
-  measured dB per step for technics-ir's knob.
+  holder's amplifier chain. Not yet: a measured dB per step for
+  technics-ir's knob, which needs sound through the amplifier.
 
 ## 3i. The catchiness meter {#catchiness}
 

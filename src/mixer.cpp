@@ -10,6 +10,7 @@
 #include "snurra/eq.h"
 #include "snurra/tile.h"
 #include "snurra/engine.h"
+#include "snurra/headroom_dialog.h"
 #include "snurra/deck.h"
 
 #include <QProgressBar>
@@ -371,6 +372,21 @@ snurra_mixer::master_strip snurra_master_strip(QWidget *parent, snurra_engine *e
 	});
 	QObject::connect(m_master.limit, &QToolButton::toggled, m_master.box, [engine](bool on) {
 		if (engine) engine->set_limiter(on);
+	});
+	/* Its menu, by the right button or a held finger: the headroom kept by
+	 * what comes after (headroom.h). */
+	m_master.limit->setContextMenuPolicy(Qt::CustomContextMenu);
+	snurra_menu_on_hold(m_master.limit);
+	QToolButton *limit = m_master.limit;
+	QObject::connect(limit, &QWidget::customContextMenuRequested, limit, [engine, limit](const QPoint &at) {
+		auto *menu = new QMenu(limit);
+		menu->setAttribute(Qt::WA_DeleteOnClose);
+		menu->addAction(QObject::tr("Headroom..."), limit, [engine, limit] {
+			auto *dialog = new snurra_headroom_dialog(engine, limit->window());
+			dialog->setAttribute(Qt::WA_DeleteOnClose);
+			snurra_show_over(dialog, true);
+		});
+		snurra_popup_menu(menu, limit, limit->mapToGlobal(at));
 	});
 	return m_master;
 }

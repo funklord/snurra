@@ -8,6 +8,8 @@
 #include <QSettings>
 #include <QTimer>
 
+#include "snurra/engine.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -159,6 +161,48 @@ std::unique_ptr<snurra_gain_stage> snurra_alsa_gain_stage(const QString &card, c
 std::unique_ptr<snurra_gain_stage> snurra_command_gain_stage(const QString &up, const QString &down, double step_db, double latency_s,
                                                              double move_s) {
 	return std::make_unique<command_stage>(up, down, step_db, latency_s, move_s);
+}
+
+QList<snurra_alsa_control> snurra_alsa_controls() {
+	QList<snurra_alsa_control> found;
+#ifdef SNURRA_ALSA
+	for (int card = -1; snd_card_next(&card) == 0 && card >= 0;) {
+		snd_ctl_t *ctl = nullptr;
+		const QByteArray hw = "hw:" + QByteArray::number(card);
+		if (snd_ctl_open(&ctl, hw.constData(), 0) < 0) continue;
+		snd_ctl_card_info_t *info;
+		snd_ctl_card_info_alloca(&info);
+		QString id = hw;
+		if (snd_ctl_card_info(ctl, info) == 0) id = QString::fromUtf8(snd_ctl_card_info_get_id(info));
+		snd_ctl_close(ctl);
+		snd_mixer_t *mixer = nullptr;
+		if (snd_mixer_open(&mixer, 0) < 0) continue;
+		if (snd_mixer_attach(mixer, hw.constData()) < 0 || snd_mixer_selem_register(mixer, nullptr, nullptr) < 0 || snd_mixer_load(mixer) < 0) {
+			qCDebug(headroom_log, "the mixer of %s (%s) could not be read; its controls are not offered", hw.constData(), qPrintable(id));
+			snd_mixer_close(mixer);
+			continue;
+		}
+		for (snd_mixer_elem_t *element = snd_mixer_first_elem(mixer); element; element = snd_mixer_elem_next(element)) {
+			if (!snd_mixer_selem_is_active(element) || !snd_mixer_selem_has_playback_volume(element)) continue;
+			long low = 0, high = 0;
+			snurra_alsa_control one;
+			one.card = id;
+			one.control = QString::fromUtf8(snd_mixer_selem_get_name(element));
+			one.in_db = snd_mixer_selem_get_playback_dB_range(element, &low, &high) == 0 && high > low;
+			found << one;
+		}
+		snd_mixer_close(mixer);
+	}
+#endif
+	return found;
+}
+
+void snurra_headroom_remake(snurra_engine *engine) {
+	if (!engine) return;
+	qDeleteAll(engine->findChildren<snurra_headroom *>(Qt::FindDirectChildrenOnly));
+	snurra_headroom::from_settings(
+	        [engine] { return snurra_headroom::measure_t{ engine->take_headroom_peak(), engine->take_headroom_reduction() }; },
+	        [engine](float gain) { engine->set_master_trim(gain); }, [engine] { return engine->latency_us() / 1e6; }, engine);
 }
 
 struct snurra_headroom::stage_t {

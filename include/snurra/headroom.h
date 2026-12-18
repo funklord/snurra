@@ -2,6 +2,7 @@
 #define SNURRA_HEADROOM_H
 
 #include <QObject>
+#include <QList>
 #include <QString>
 
 #include <cstdint>
@@ -58,6 +59,19 @@ std::unique_ptr<snurra_gain_stage> snurra_alsa_gain_stage(const QString &card, c
  * a step is; it cannot be read back. */
 std::unique_ptr<snurra_gain_stage> snurra_command_gain_stage(const QString &up, const QString &down, double step_db, double latency_s,
                                                              double move_s);
+
+/* The playback controls of the machine's sound cards, as an ALSA stage
+ * names them -- read, never set -- and whether each says its dB. */
+struct snurra_alsa_control {
+	QString card, control;
+	bool in_db = false;
+};
+QList<snurra_alsa_control> snurra_alsa_controls();
+
+class snurra_engine;
+/* The engine's keeper made again from the settings, the old one giving
+ * back what it turned up first; none where headroom/on is not set. */
+void snurra_headroom_remake(snurra_engine *engine);
 
 class snurra_headroom : public QObject {
 	Q_OBJECT

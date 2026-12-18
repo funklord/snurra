@@ -20,10 +20,7 @@ std::shared_ptr<snurra_engine> snurra_shared_engine() {
 		one = engine;
 		/* Its headroom kept by turning up what comes after it, where the
 		 * person has said what that is (headroom.h); nothing otherwise. */
-		snurra_engine *raw = engine.get();
-		snurra_headroom::from_settings(
-		        [raw] { return snurra_headroom::measure_t{ raw->take_headroom_peak(), raw->take_headroom_reduction() }; },
-		        [raw](float gain) { raw->set_master_trim(gain); }, [raw] { return raw->latency_us() / 1e6; }, raw);
+		snurra_headroom_remake(engine.get());
 	}
 	return engine;
 }
