@@ -1,6 +1,9 @@
 #include "snurra/mixer.h"
 #include "snurra/in_window.h"
 #include "snurra/eq_knobs.h"
+#ifdef CONFIG_SNURRA_EQ_LINE
+#include "snurra/eq_line.h"
+#endif
 #include "snurra/controls.h"
 
 #include "snurra/deck_waves.h"
@@ -203,6 +206,9 @@ void snurra_mixer::set_deck_count(int count) {
 			tile->set_eq(db_of(s.low->value()), db_of(s.mid->value()), db_of(s.high->value()));
 		};
 		for (QDial *knob : { one.high, one.mid, one.low }) connect(knob, &QDial::valueChanged, this, eq);
+		connect(one.knobs, &snurra_eq_knobs::kill_toggled, this, [this, deck](int part, bool on) {
+			if (snurra_tile *tile = tile_of ? tile_of(deck) : nullptr) tile->set_kill(part, on);
+		});
 		connect(one.filter, &QDial::valueChanged, this, [this, deck](int at) {
 			if (snurra_tile *tile = tile_of ? tile_of(deck) : nullptr) tile->set_filter(float(at) / 100.0f);
 		});
@@ -301,6 +307,19 @@ snurra_mixer::master_strip snurra_master_strip(QWidget *parent, snurra_engine *e
 	knobs->addWidget(bands, 0, Qt::AlignTop);
 	knobs->addStretch(1);
 	column->addLayout(knobs);
+#ifdef CONFIG_SNURRA_EQ_LINE
+	/* The master's EQ is drawn (the holder, 2026-12-18: "the main EQ is
+	 * always a drawn EQ"): every band of it under the knobs, which move
+	 * its parts as a channel's do. */
+	m_master.line = new snurra_eq_line(m_master.box);
+	m_master.line->setObjectName(QStringLiteral("snurra-master-eq-line"));
+	m_master.line->setAccessibleName(QObject::tr("Master EQ, drawn"));
+	m_master.line->show_eq(engine ? engine->master_shape() : snurra_eq());
+	m_master.line->changed = [line = m_master.line, engine] {
+		if (engine) engine->set_master_eq(line->eq());
+	};
+	column->addWidget(m_master.line);
+#endif
 	m_master.high = bands->high;
 	m_master.mid = bands->mid;
 	m_master.low = bands->low;
@@ -343,6 +362,13 @@ snurra_mixer::master_strip snurra_master_strip(QWidget *parent, snurra_engine *e
 	eq(0, m_master.low);
 	eq(1, m_master.mid);
 	eq(2, m_master.high);
+	m_master.knobs = bands;
+	QObject::connect(bands, &snurra_eq_knobs::kill_toggled, m_master.box, [engine](int part, bool on) {
+		if (!engine) return;
+		snurra_eq eq = engine->master_shape();
+		eq.set_kill(part, on);
+		engine->set_master_eq(eq);
+	});
 	QObject::connect(m_master.limit, &QToolButton::toggled, m_master.box, [engine](bool on) {
 		if (engine) engine->set_limiter(on);
 	});
@@ -413,6 +439,10 @@ void snurra_master_refresh(const snurra_mixer::master_strip &m_master, snurra_en
 	show(m_master.low, step_of(m_engine->master_eq(0)));
 	show(m_master.mid, step_of(m_engine->master_eq(1)));
 	show(m_master.high, step_of(m_engine->master_eq(2)));
+	if (m_master.knobs) m_master.knobs->show_kills(m_engine->master_shape().kill);
+#ifdef CONFIG_SNURRA_EQ_LINE
+	if (m_master.line) m_master.line->show_eq(m_engine->master_shape());
+#endif
 	m_master.limit->blockSignals(true);
 	m_master.limit->setChecked(m_engine->limiter());
 	m_master.limit->blockSignals(false);
@@ -487,6 +517,7 @@ void snurra_mixer::refresh() {
 		show(one.low, step_of(state.eq.part[0]));
 		show(one.mid, step_of(state.eq.part[1]));
 		show(one.high, step_of(state.eq.part[2]));
+		one.knobs->show_kills(state.eq.kill);
 		show(one.filter, int(std::lround(tile->filter() * 100)));
 		show(one.fader, state.level);
 	}

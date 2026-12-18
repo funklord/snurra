@@ -198,11 +198,11 @@ them holds anything else up.
 - *Whisper on every tune loaded.* On since 0.22, some minutes of the
   graphics card a tune; if that is in the way of a set, off by
   `screen/make_on_load`, or better, only while nothing plays.
-- *The drawn EQ as the master's* (open since 2026-11-25, sec 3f (e)): decided
-  that the player's drawn EQ is its whole output's, and the master section
-  has had three EQ knobs of its own since. Moving the line leaves a
-  window's track with no EQ of its own. The holder's, after trying the
-  master section; best guess: leave it as it is.
+- ~~*The drawn EQ as the master's*~~ **Answered 2026-12-18** (the holder:
+  "We need an EQ per track and a main EQ. The main EQ is always a drawn EQ
+  the per channel EQ is settable to drawn EQ (for all simultaneously) but
+  as most control boards only have 3 knobs per channel we default to that,
+  they also often have kill switches"): built, see *The EQs* (3f).
 - *By ear:* the four fills (#fills), and continuous play over a mix cut into
   files; and how the followers play by the parts (#follow-parts): how thin
   in a breakdown, how held back in a verse, and whether PARTS should be on
@@ -2543,7 +2543,21 @@ Read back from the tile ten times a second. Tested in
 1.03; the tile's 1.05 shown; with the direction flipped, it fails). **Open, asked
 2026-11-25: the drawn EQ as the master's (3b).** Decided 2026-11-24 that
 the player's drawn EQ is its master EQ; the master section since has its
-own three EQ knobs on all that goes out. Moving the drawn line there too
+own three EQ knobs on all that goes out. **Settled 2026-12-18, The EQs:**
+a track keeps an EQ of its own, and **the master's EQ is drawn**: the line
+of every band under its three knobs, which move its parts as a channel's
+do, applied once to all that goes out (`snurra_engine::set_master_eq`,
+kept in a set as its knobs and its shape, a set of before read as its
+knobs). **A channel's EQ is three knobs by default**, as most controllers
+have, the line for every channel at once where chosen (`eq/shown`), and
+**each has kill switches**, L, M and H under its knobs: the part gone and
+its knob where it was, as a mixer's kill (`snurra_eq::kill`); a
+controller's kill buttons are the same switches, and a knob all the way
+down still kills. On a phone the switches are left out, three under two
+knobs being less than a finger each. The spectrum stands behind the knobs
+where the line is not shown, as on a mixer's strip. Tested in
+`the_master_shapes_all_that_goes_out`, `a_tiles_eq_is_shown_as_chosen`
+and `a_mappings_mixer_and_transport_reach_the_decks`. Moving the drawn line there too
 changes what a window's EQ does today -- the track's, under its panel --
 into the whole output's, and a window would then have no EQ of a track
 of its own. Built either way the rest of the master stands; the

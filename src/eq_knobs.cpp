@@ -1,6 +1,9 @@
 #include "snurra/eq_knobs.h"
 
 #include <QGridLayout>
+#include <QSignalBlocker>
+#include <QToolButton>
+#include <QHBoxLayout>
 #include <QAction>
 #include <QLabel>
 #include <QMenu>
@@ -52,7 +55,36 @@ snurra_eq_knobs::snurra_eq_knobs(QWidget *parent, const QString &who, bool with_
 		/* Its place kept, so the master's three sit where a deck's do. */
 		grid->setColumnMinimumWidth(1, size);
 	}
+	/* The kills under them, low to high as a mixer's row of them. */
+	QHBoxLayout *kills = new QHBoxLayout;
+	kills->setContentsMargins(0, 2, 0, 0);
+	kills->setSpacing(1);
+	const char *const words[3] = { QT_TR_NOOP("L"), QT_TR_NOOP("M"), QT_TR_NOOP("H") };
+	const char *const said[3] = { QT_TR_NOOP("kill the lows"), QT_TR_NOOP("kill the mids"), QT_TR_NOOP("kill the highs") };
+	for (int part = 0; part < 3; ++part) {
+		QToolButton *one = new QToolButton(this);
+		one->setObjectName(QStringLiteral("snurra-eq-kill-%1").arg(part));
+		one->setText(tr(words[part]));
+		one->setCheckable(true);
+		one->setAccessibleName(QStringLiteral("%1 %2").arg(who, tr(said[part])));
+		one->setToolTip(tr("Kill: none of this part while it is on, its knob where it was when let go"));
+		one->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+		one->setMinimumWidth(1);
+		snurra_show_on(one);
+		connect(one, &QToolButton::toggled, this, [this, part](bool on) { emit kill_toggled(part, on); });
+		kills->addWidget(one);
+		kill[part] = one;
+	}
+	grid->addLayout(kills, 4, 0, 1, 2);
 	set_knob_size(size);
+}
+
+void snurra_eq_knobs::show_kills(const bool (&on)[3]) {
+	for (int part = 0; part < 3; ++part) {
+		if (kill[part]->isChecked() == on[part]) continue;
+		const QSignalBlocker quiet(kill[part]);
+		kill[part]->setChecked(on[part]);
+	}
 }
 
 void snurra_eq_knobs::set_knob_size(int size) {
@@ -93,8 +125,11 @@ QString snurra_eq_shown() {
 #ifndef CONFIG_SNURRA_EQ_LINE
 	return QStringLiteral("knobs");   /* built without the line */
 #endif
+	/* Knobs unless the line is chosen, for every channel at once (the
+	 * holder, 2026-12-18: "as most control boards only have 3 knobs per
+	 * channel we default to that"). The line until then. */
 	const QString chosen = eq_settings().value(QStringLiteral("eq/shown")).toString();
-	return chosen == QLatin1String("knobs") || chosen == QLatin1String("both") ? chosen : QStringLiteral("line");
+	return chosen == QLatin1String("line") || chosen == QLatin1String("both") ? chosen : QStringLiteral("knobs");
 }
 
 bool snurra_eq_line_bands() {
@@ -126,7 +161,7 @@ void snurra_add_eq_menu(QMenu *into) {
 		one->setChecked(chosen == mode);
 		QObject::connect(one, &QAction::triggered, menu, [mode] { choose(QStringLiteral("eq/shown"), mode.isEmpty() ? QVariant() : QVariant(mode)); });
 	};
-	shown(QObject::tr("Default (the line)"), QString(), QStringLiteral("snurra-eq-shown-default"));
+	shown(QObject::tr("Default (knobs)"), QString(), QStringLiteral("snurra-eq-shown-default"));
 	shown(QObject::tr("The line, drawn"), QStringLiteral("line"), QStringLiteral("snurra-eq-shown-line"));
 	shown(QObject::tr("Knobs only"), QStringLiteral("knobs"), QStringLiteral("snurra-eq-shown-knobs"));
 	shown(QObject::tr("Knobs and the line"), QStringLiteral("both"), QStringLiteral("snurra-eq-shown-both"));

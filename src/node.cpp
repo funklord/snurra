@@ -2099,7 +2099,7 @@ bool snurra_node::open_set(const QString &path, bool play, int64_t begin) {
 	setUpdatesEnabled(true);
 	if (!joining) {
 		m_engine->set_master_level(master.level);
-		for (int part = 0; part < 3; ++part) m_engine->set_master_eq(part, master.db[part]);
+		m_engine->set_master_eq(master.eq);
 		m_engine->set_limiter(master.limiter);
 		m_set_file = path;
 		if (play) start_group_at(0);

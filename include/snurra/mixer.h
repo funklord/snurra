@@ -72,6 +72,8 @@ public:
 		QToolButton *limit = nullptr;
 		QProgressBar *meter = nullptr;
 		QLabel *reduction = nullptr;
+		class snurra_eq_knobs *knobs = nullptr;
+		class snurra_eq_line *line = nullptr;   /* the master's EQ, drawn */
 	};
 	const master_strip &master() const { return m_master; }
 

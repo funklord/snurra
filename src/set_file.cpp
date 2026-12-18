@@ -166,7 +166,7 @@ bool snurra_write_set(const QString &path, const std::vector<snurra_tile_state> 
 	QJsonArray tracks;
 	for (const snurra_tile_state &state : states) tracks << written(state, beside);
 	const QJsonObject all{ { "snurra_set", FORMAT }, { "tracks", tracks },
-		                   { "master", QJsonObject{ { "level", double(master.level) }, { "eq", floats(master.db, 3) }, { "limiter", master.limiter } } } };
+		                   { "master", QJsonObject{ { "level", double(master.level) }, { "eq", floats(master.eq.part, 3) }, { "shape", QJsonObject{ { "splits", int(master.eq.splits) }, { "db", floats(master.eq.db, SNURRA_EQ_BANDS) } } }, { "limiter", master.limiter } } } };
 	const QByteArray bytes = QJsonDocument(all).toJson();
 	/* Whole or not at all, so a full disk leaves the one before. What
 	 * Android hands out for a place is no path, and is written as it is. */
@@ -213,7 +213,13 @@ bool snurra_read_set(const QString &path, std::vector<snurra_tile_state> &states
 	master = {};
 	master.level = float(number(out, "level", 1, 0, 1));
 	const QJsonArray db = out.value(QLatin1String("eq")).toArray();
-	for (int i = 0; i < 3; ++i) master.db[i] = float(std::clamp(db.at(i).toDouble(), double(SNURRA_EQ_KILL), 6.0));
+	for (int i = 0; i < 3; ++i) master.eq.part[i] = float(std::clamp(db.at(i).toDouble(), double(SNURRA_EQ_KILL), 6.0));
+	/* The line drawn, in sets since 2026-12-18; before, its three knobs. */
+	if (const QJsonObject shape = out.value(QLatin1String("shape")).toObject(); !shape.isEmpty()) {
+		master.eq.splits = quint16((quint16(number(shape, "splits", snurra_eq::THREE, 0, 65535)) | snurra_eq::THREE) & snurra_eq::TWELVE);
+		const QJsonArray bands = shape.value(QLatin1String("db")).toArray();
+		for (int i = 0; i < SNURRA_EQ_BANDS; ++i) master.eq.db[i] = float(std::clamp(bands.at(i).toDouble(), double(SNURRA_EQ_KILL), 6.0));
+	}
 	master.limiter = out.value(QLatin1String("limiter")).toBool(true);
 	return true;
 }

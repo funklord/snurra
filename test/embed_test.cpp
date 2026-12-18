@@ -2589,13 +2589,17 @@ void embed_test::a_mappings_mixer_and_transport_reach_the_decks() {
 	QCOMPARE(a->gain_db(), 12.0f);
 	send(snurra_midi_event::cc, 10, 64);
 	QCOMPARE(a->gain_db(), 0.0f);
-	/* A kill, and back. */
+	/* A kill, and back, its knob where it was all the while. */
+	a->set_eq(-6, 0, 0);
 	send(snurra_midi_event::note_on, 20, 127);
 	send(snurra_midi_event::note_off, 20, 0);
-	QCOMPARE(a->state().eq.part_db(0), SNURRA_EQ_KILL);
-	QCOMPARE(a->state().eq.part_db(1), 0.0f);
+	QVERIFY(a->state().eq.killed(0) && !a->state().eq.killed(1));
+	QCOMPARE(a->state().eq.level(0), SNURRA_EQ_KILL);
+	QCOMPARE(a->state().eq.part_db(0), -6.0f);
 	send(snurra_midi_event::note_on, 20, 127);
-	QCOMPARE(a->state().eq.part_db(0), 0.0f);
+	QVERIFY(!a->state().eq.killed(0));
+	QCOMPARE(a->state().eq.level(0), -6.0f);
+	a->set_eq(0, 0, 0);
 	/* The jump is the tile's own step, 10 s where no beat is known. */
 	const int64_t from = a->frame_now();
 	send(snurra_midi_event::note_on, 22, 127);
@@ -3540,14 +3544,24 @@ void embed_test::a_strips_spectrum_behind_its_eq_shows_the_eq_and_can_be_off() {
 	QVERIFY(!QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).contains(QStringLiteral("mixer/spectrum")));
 	QTRY_VERIFY2_WITH_TIMEOUT(a.spectrum->isVisible() && a.spectrum->level_at(100) > -16, qPrintable(said()), 15000);
 
-	/* A phone: no strips, and the spectrum behind the tile's own EQ line,
-	 * where the line puts each frequency. */
+	/* A phone: no strips, and the spectrum behind the tile's own knobs,
+	 * the channel's EQ by default (2026-12-18), as on a strip; and behind
+	 * its EQ line, where the line puts each frequency, where that is
+	 * chosen. */
 	dj.resize(412, 915);
 	QTRY_VERIFY_WITH_TIMEOUT(mixer->isHidden(), 2000);
 	snurra_spectrum *behind = static_cast<snurra_spectrum *>(tile->findChild<QWidget *>(QStringLiteral("snurra-spectrum")));
 	QWidget *line = tile->findChild<QWidget *>(QStringLiteral("snurra-eq"));
-	QVERIFY(behind && line);
-	QTRY_VERIFY_WITH_TIMEOUT(behind->isVisible() && behind->level_at(100) > -16 && behind->level_at(6000) > -16, 15000);
+	QWidget *eq_knobs = tile->findChild<snurra_eq_knobs *>();
+	QVERIFY(behind && line && eq_knobs);
+	QTRY_VERIFY_WITH_TIMEOUT(behind->isVisible() && behind->level_at(100) > -16 && behind->level_at(6000) > -16 && behind->geometry() == eq_knobs->geometry(), 15000);
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).setValue(QStringLiteral("eq/shown"), QStringLiteral("line"));
+	emit snurra_eq_view::changes().changed();
+	auto line_back = qScopeGuard([] {
+		QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("eq/shown"));
+		emit snurra_eq_view::changes().changed();
+	});
+	QTRY_VERIFY_WITH_TIMEOUT(behind->isVisible() && behind->level_at(100) > -16 && behind->level_at(6000) > -16 && behind->geometry() == line->geometry(), 15000);
 	QCOMPARE(behind->fraction_of(250), snurra_eq_fraction_of(250));
 	QCOMPARE(behind->geometry(), line->geometry());
 	QVERIFY(behind->parentWidget() == line->parentWidget());
@@ -4544,7 +4558,9 @@ void embed_test::names_are_shown_as_chosen_everywhere_at_once() {
 /*
  * A tile's EQ as chosen (eq_knobs.h; the holder, 2026-12-14: "The eq
  * should be fully configurable to plain knobs or less features on the
- * line"): by default the line, with the filter's knob beside it; "Knobs
+ * line"): by default the knobs since 2026-12-18 (the holder: "as most
+ * control boards only have 3 knobs per channel we default to that"), with
+ * their kill switches; "the line", with the filter's knob beside it; "Knobs
  * only", the knobs and no line, a knob turned reaching the deck and the
  * EQ set elsewhere moving the knobs; both; "the filter drawn on the line"
  * off, the line flat however the filter is turned; the defaults followed
@@ -4568,8 +4584,19 @@ void embed_test::a_tiles_eq_is_shown_as_chosen() {
 	auto *knobs = node.findChild<snurra_eq_knobs *>();
 	QVERIFY(line);
 	QVERIFY(knobs);
-	QTRY_VERIFY_WITH_TIMEOUT(line->isVisible(), 2000);
-	QVERIFY(knobs->filter->isVisible() && !knobs->high->isVisible() && !knobs->low->isVisible());
+	QTRY_VERIFY_WITH_TIMEOUT(knobs->high->isVisible() && knobs->low->isVisible() && knobs->filter->isVisible(), 2000);
+	QVERIFY(!line->isVisible());
+	/* A kill switch: the lows gone, the knob kept, and back. */
+	QVERIFY(knobs->kill[0]->isVisible());
+	tile->set_eq(-3, 0, 0);
+	knobs->kill[0]->click();
+	QVERIFY(tile->state().eq.killed(0) && tile->state().eq.level(0) <= SNURRA_EQ_KILL && tile->state().eq.part_db(0) == -3.0f);
+	knobs->kill[0]->click();
+	QVERIFY(!tile->state().eq.killed(0) && tile->state().eq.level(0) == -3.0f);
+	tile->set_kill(2, true);
+	QVERIFY(knobs->kill[2]->isChecked());
+	tile->set_eq(snurra_eq());
+	QVERIFY(!knobs->kill[2]->isChecked());
 
 	QMenu menu;
 	snurra_add_eq_menu(&menu);
@@ -4578,6 +4605,8 @@ void embed_test::a_tiles_eq_is_shown_as_chosen() {
 		QVERIFY2(one, name);
 		one->trigger();
 	};
+	pick("snurra-eq-shown-line");
+	QTRY_VERIFY_WITH_TIMEOUT(line->isVisible() && knobs->filter->isVisible() && !knobs->high->isVisible() && !knobs->low->isVisible(), 1000);
 	pick("snurra-eq-shown-knobs");
 	QTRY_VERIFY_WITH_TIMEOUT(!line->isVisible() && knobs->high->isVisible() && knobs->mid->isVisible() && knobs->low->isVisible(), 1000);
 	QVERIFY(knobs->filter->isVisible());
@@ -4667,8 +4696,8 @@ void embed_test::the_master_section_opens_and_closes() {
  * A 440 Hz tone, captured: untouched, flat and at full with the limiter
  * on, it goes out as it is; at half the master level, half; a deck pushed
  * eight times over full scale is held at full by the limiter, and is not
- * without it; the mid part killed, the tone is gone; the meter says its
- * peak.
+ * without it; the mid part killed, the tone is gone, and so with its band
+ * drawn down; the meter says its peak.
  */
 void embed_test::the_master_shapes_all_that_goes_out() {
 	QTemporaryDir captures;
@@ -4732,6 +4761,32 @@ void embed_test::the_master_shapes_all_that_goes_out() {
 	QVERIFY(heard(rms, peak));
 	QVERIFY2(rms < 0.01, qPrintable(QStringLiteral("the mid killed, still %1").arg(rms)));
 	engine.set_master_eq(1, 0);
+	/* Drawn (the holder, 2026-12-18: "the main EQ is always a drawn
+	 * EQ"): the band from 250 Hz to 1 kHz drawn down takes the tone; the
+	 * one above it, nothing of it. And a kill switch, the knob kept. */
+	snurra_eq drawn;
+	drawn.split(5, true);
+	const int tone_band = drawn.band_of(snurra_eq::fine_at(440));
+	drawn.set_band_level(tone_band, SNURRA_EQ_KILL);
+	engine.set_master_eq(drawn);
+	QTest::qWait(500);
+	QVERIFY(heard(rms, peak));
+	QVERIFY2(rms < 0.01, qPrintable(QStringLiteral("its band drawn down, still %1").arg(rms)));
+	drawn = snurra_eq();
+	drawn.split(5, true);
+	drawn.set_band_level(tone_band + 1, SNURRA_EQ_KILL);
+	engine.set_master_eq(drawn);
+	QTest::qWait(500);
+	QVERIFY(heard(rms, peak));
+	QVERIFY2(qAbs(rms - plain) < 0.02, qPrintable(QStringLiteral("the band above drawn down: %1 of %2").arg(rms).arg(plain)));
+	QCOMPARE(engine.master_shape().splits, drawn.splits);
+	engine.set_master_eq(snurra_eq());
+	engine.set_master_eq(1, -6);
+	snurra_eq killed = engine.master_shape();
+	killed.set_kill(0, true);
+	engine.set_master_eq(killed);
+	QVERIFY(engine.master_shape().killed(0) && engine.master_eq(1) == -6.0f);
+	engine.set_master_eq(snurra_eq());
 	engine.take_master_peak();
 	QTest::qWait(300);
 	const float said = engine.take_master_peak();
@@ -12797,6 +12852,20 @@ void embed_test::a_file_that_is_no_set_is_said_and_changes_nothing() {
 	QCOMPARE(states[0].envelope.size(), 1);
 	QCOMPARE(states[0].envelope[0].second, 1.0f);
 	QCOMPARE(master.level, 1.0f);
+	/* A master's drawn EQ kept with the set, its knobs too; a set of
+	 * before, its knobs alone. */
+	snurra_master_settings drawn;
+	drawn.eq.split(4, true);
+	drawn.eq.set_band_level(2, -9);
+	drawn.eq.set_part(2, 3);
+	const QString written = dir.filePath(QStringLiteral("drawn.snurraset"));
+	QVERIFY(snurra_write_set(written, states, drawn));
+	snurra_master_settings back;
+	QVERIFY(snurra_read_set(written, states, back));
+	QVERIFY(back.eq == drawn.eq);
+	QVERIFY(put("{\"snurra_set\":1,\"tracks\":[{\"source\":\"tone:440\"}],\"master\":{\"eq\":[-3,0,2]}}"));
+	QVERIFY(snurra_read_set(path, states, back));
+	QVERIFY(back.eq.part_db(0) == -3.0f && back.eq.part_db(2) == 2.0f && back.eq.splits == snurra_eq::THREE);
 	/* In a window, said, and what is there stays. */
 	snurra_node node;
 	QVERIFY(node.listen());

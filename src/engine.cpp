@@ -241,13 +241,14 @@ void snurra_engine::render(float *out, int frames, int64_t present_us) {
 }
 
 void snurra_master_stage::run(float *out, int frames, int rate, const snurra_master_settings &asked, float &peak, float &least) {
-	if (!m_made) {
-		m_eq.make(rate, snurra_eq::THREE);
+	if (!m_made || asked.eq.splits != m_layout) {
+		m_eq.make(rate, asked.eq.splits);
+		m_layout = asked.eq.splits;
 		m_made = true;
 	}
-	const bool flat = asked.db[0] == 0 && asked.db[1] == 0 && asked.db[2] == 0;
+	const bool flat = asked.eq.flat();
 	if (!flat) {
-		for (int band = 0; band < 3; ++band) m_gain[band] = asked.db[band] <= SNURRA_EQ_KILL / 2 ? 0.0f : std::pow(10.0f, asked.db[band] / 20);
+		m_eq.gains(asked.eq, m_gain);
 		for (int i = 0; i < frames; ++i) {
 			out[2 * i] = m_eq.run(out[2 * i], 0, m_gain);
 			out[2 * i + 1] = m_eq.run(out[2 * i + 1], 1, m_gain);
@@ -281,14 +282,31 @@ void snurra_master_stage::run(float *out, int frames, int rate, const snurra_mas
 snurra_master_settings snurra_engine::master_settings() const {
 	snurra_master_settings now;
 	now.level = m_master_level.load(std::memory_order_relaxed);
-	for (int part = 0; part < 3; ++part) now.db[part] = m_master_db[size_t(part)].load(std::memory_order_relaxed);
+	now.eq = m_master_shape;
 	now.limiter = m_limiter.load(std::memory_order_relaxed);
 	return now;
 }
 
+void snurra_engine::set_master_eq(const snurra_eq &asked) {
+	snurra_eq eq = asked;
+	eq.splits = quint16((eq.splits | snurra_eq::THREE) & snurra_eq::TWELVE);
+	for (float &db : eq.part) db = std::isnan(db) ? 0.0f : db < -24.0f ? SNURRA_EQ_KILL : std::min(db, 6.0f);
+	for (float &db : eq.db) db = std::isnan(db) ? 0.0f : db <= SNURRA_EQ_KILL ? SNURRA_EQ_KILL : std::clamp(db, -54.0f, 30.0f);
+	m_master_shape = eq;
+	for (int fine = 0; fine < SNURRA_EQ_BANDS; ++fine) m_master_band[size_t(fine)].store(eq.level(fine), std::memory_order_relaxed);
+	m_master_splits.store(eq.splits, std::memory_order_relaxed);
+}
+
 void snurra_engine::master(float *out, int frames) {
 	float peak = 0, least = 1;
-	m_master_stage.run(out, frames, m_output ? m_output->rate() : 48000, master_settings(), peak, least);
+	/* What each band is heard at, as the GUI thread last set it: a shape
+	 * flat of knobs, each band its level. */
+	snurra_master_settings heard;
+	heard.level = m_master_level.load(std::memory_order_relaxed);
+	heard.limiter = m_limiter.load(std::memory_order_relaxed);
+	heard.eq.splits = m_master_splits.load(std::memory_order_relaxed);
+	for (int fine = 0; fine < SNURRA_EQ_BANDS; ++fine) heard.eq.db[fine] = m_master_band[size_t(fine)].load(std::memory_order_relaxed);
+	m_master_stage.run(out, frames, m_output ? m_output->rate() : 48000, heard, peak, least);
 	if (peak > m_master_peak.load(std::memory_order_relaxed)) m_master_peak.store(peak, std::memory_order_relaxed);
 	if (least < m_master_reduction.load(std::memory_order_relaxed)) m_master_reduction.store(least, std::memory_order_relaxed);
 }

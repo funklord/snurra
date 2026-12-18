@@ -4,6 +4,7 @@
 #include <QWidget>
 
 class QLabel;
+class QToolButton;
 class snurra_knob;
 
 /*
@@ -29,6 +30,10 @@ public:
 	snurra_knob *high = nullptr, *mid = nullptr, *low = nullptr;
 	snurra_knob *filter = nullptr;   /* none on the master */
 	QLabel *high_name = nullptr, *mid_name = nullptr, *low_name = nullptr, *filter_name = nullptr;
+	/* A mixer's kill switches, low, mid and high (eq.h, snurra_eq::kill),
+	 * under the knobs; told by kill_toggled, shown by show_kills. */
+	QToolButton *kill[3] = {};
+	void show_kills(const bool (&on)[3]);
 
 	/* A knob's side, for a finger or a mouse: the arrangement stays. */
 	void set_knob_size(int size);
@@ -36,6 +41,9 @@ public:
 	/* The steps a knob runs in, as dB, and back. */
 	static float db_of(int step);
 	static int step_of(float db);
+
+signals:
+	void kill_toggled(int part, bool on);
 };
 
 /*

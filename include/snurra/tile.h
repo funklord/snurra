@@ -457,6 +457,8 @@ public:
 	 * follows. */
 	void set_eq(float low_db, float mid_db, float high_db);
 	void set_eq(const snurra_eq &eq);
+	/* A kill switch, low, mid or high: the part gone, its knob kept. */
+	void set_kill(int part, bool on);
 	qint64 cue_us() const { return m_state.cue_us; }
 
 	/* The envelope, as in snurra_tile_state: shown on the waveform, heard
@@ -733,6 +735,7 @@ private:
 	int chapter_at(qint64 us) const;
 	void show_chapters();
 	class snurra_eq_line *m_eq = nullptr;
+	QWidget *m_spectrum_over = nullptr;   /* what the spectrum is behind: the line or the knobs */
 	class snurra_eq_knobs *m_eq_knobs = nullptr;   /* HI, MID, LOW and the filter (eq_knobs.h) */
 	QWidget *m_eq_row = nullptr;   /* the EQ's row, which may put its knobs under the line on a touch screen */
 	class snurra_spectrum *m_spectrum = nullptr;   /* behind the EQ line, off a mixer */

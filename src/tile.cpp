@@ -1702,6 +1702,7 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 			set_eq(snurra_eq_knobs::db_of(m_eq_knobs->low->value()), snurra_eq_knobs::db_of(m_eq_knobs->mid->value()),
 			       snurra_eq_knobs::db_of(m_eq_knobs->high->value()));
 		});
+	connect(m_eq_knobs, &snurra_eq_knobs::kill_toggled, this, [this](int part, bool on) { set_kill(part, on); });
 	/* Its name and the knobs' ask how the EQ is shown: a right-click, or
 	 * a finger held. */
 	for (QWidget *asks : std::initializer_list<QWidget *>{ eq_name, m_eq_knobs->high_name, m_eq_knobs->mid_name, m_eq_knobs->low_name,
@@ -2714,8 +2715,15 @@ void snurra_tile::set_eq(const snurra_eq &asked) {
 			const QSignalBlocker quiet(knob);
 			knob->setValue(step);
 		}
+		m_eq_knobs->show_kills(eq.kill);
 	}
 	m_deck->set_eq(eq);
+}
+
+void snurra_tile::set_kill(int part, bool on) {
+	snurra_eq eq = m_state.eq;
+	eq.set_kill(part, on);
+	set_eq(eq);
 }
 
 void snurra_tile::cue() {
@@ -4019,6 +4027,10 @@ void snurra_tile::set_touch(bool touch, bool wide) {
 	QGridLayout *pads = static_cast<QGridLayout *>(m_pads->layout());
 	for (int i = 0; i < HOT_CUES; ++i) static_cast<hot_pad *>(m_pad[i])->touch = touch;
 	static_cast<hot_pad *>(m_loop)->touch = touch;
+	/* No kill switches on a phone: three under two knobs are less than a
+	 * finger each. A knob all the way down kills, and a controller's
+	 * switches work as ever. */
+	for (QToolButton *kill : m_eq_knobs->kill) kill->setVisible(!touch);
 	for (int i = 0; i < HOT_CUES; ++i) pads->addWidget(m_pad[i], touch && !wide ? i / 4 : 0, touch && !wide ? i % 4 : i);
 	if (m_eq) m_eq->setFixedHeight(touch ? (wide ? TOUCH * 2 : TOUCH * 5 / 2) : fontMetrics().height() * 3);
 }
@@ -4200,14 +4212,18 @@ void snurra_tile::tick() {
 #ifdef CONFIG_SNURRA_EQ_LINE
 	if (m_spectrum && !m_on_mixer) {
 		const QString mode = snurra_spectrum_shown();
-		const bool shown = mode != QLatin1String("off") && m_eq && m_eq->isVisible();
+		/* Behind the line where it is shown, else behind the knobs, low to
+		 * high across them, as on a mixer's strip. */
+		QWidget *over = m_eq && m_eq->isVisible() ? static_cast<QWidget *>(m_eq) : m_eq_knobs && m_eq_knobs->high->isVisible() ? m_eq_knobs : nullptr;
+		const bool shown = mode != QLatin1String("off") && over;
 		m_deck->set_metered(shown);
-		/* Beside the line, wherever its row has put it, and under it. */
-		if (shown && m_spectrum->parentWidget() != m_eq->parentWidget()) {
-			m_spectrum->setParent(m_eq->parentWidget());
-			m_spectrum->stackUnder(m_eq);
+		/* Beside it, wherever its row has put it, and under it. */
+		if (shown && (m_spectrum->parentWidget() != over->parentWidget() || m_spectrum_over != over)) {
+			m_spectrum->setParent(over->parentWidget());
+			m_spectrum->stackUnder(over);
+			m_spectrum_over = over;
 		}
-		if (shown && m_spectrum->geometry() != m_eq->geometry()) m_spectrum->setGeometry(m_eq->geometry());
+		if (shown && m_spectrum->geometry() != over->geometry()) m_spectrum->setGeometry(over->geometry());
 		if (shown != m_spectrum->isVisible()) m_spectrum->setVisible(shown);
 		if (shown) m_spectrum->show_deck(m_deck, mode == QLatin1String("full"));
 	} else if (m_spectrum && m_spectrum->isVisible()) {

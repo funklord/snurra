@@ -1,5 +1,6 @@
 #include "snurra/embed.h"
 #include "snurra/in_window.h"
+#include "snurra/eq_knobs.h"
 #include "qtkit/qtkit_flow_layout.h"
 
 #include <QAbstractButton>
@@ -1110,7 +1111,7 @@ public:
 		if (name == QLatin1String("master")) {
 			if (master_fx && (master_fx->effect_going() || master_fx->drums_going())) return true;
 			if (!engine) return false;
-			return engine->master_eq(0) != 0 || engine->master_eq(1) != 0 || engine->master_eq(2) != 0 || (engine->recording_made() && engine->recording_made()->going());
+			return !engine->master_shape().flat() || (engine->recording_made() && engine->recording_made()->going());
 		}
 #ifdef CONFIG_SNURRA_FOLLOWERS
 		if (name == QLatin1String("followers") && rack) {
@@ -3800,7 +3801,7 @@ bool snurra_dj_private::load_set(int deck, const QString &path) {
 	bool across = false;
 	if (!sounding) {
 		engine->set_master_level(master.level);
-		for (int part = 0; part < 3; ++part) engine->set_master_eq(part, master.db[part]);
+		engine->set_master_eq(master.eq);
 		engine->set_limiter(master.limiter);
 		across = unfold_player(outer, -1, 0);
 	}
@@ -4234,6 +4235,9 @@ void snurra_dj_private::name_controls(int deck) {
 		else if (said == QLatin1String("EQ high")) control_widget(widget, slot + QStringLiteral("eq_high"));
 		else if (said == QLatin1String("EQ mid")) control_widget(widget, slot + QStringLiteral("eq_mid"));
 		else if (said == QLatin1String("EQ low")) control_widget(widget, slot + QStringLiteral("eq_low"));
+		else if (said.endsWith(QLatin1String("kill the lows"))) control_widget(widget, slot + QStringLiteral("eq_low_kill"));
+		else if (said.endsWith(QLatin1String("kill the mids"))) control_widget(widget, slot + QStringLiteral("eq_mid_kill"));
+		else if (said.endsWith(QLatin1String("kill the highs"))) control_widget(widget, slot + QStringLiteral("eq_high_kill"));
 		else if (said == QLatin1String("Play") || said == QLatin1String("Pause")) control_widget(widget, slot + QStringLiteral("play"));
 		/* The record itself: a jog wheel, its turn and, learned the same
 		 * way, its touch (snurra_controller names a button learned here
@@ -4265,6 +4269,8 @@ void snurra_dj_private::name_controls(int deck) {
 		control_widget(strip.high, slot + QStringLiteral("eq_high"));
 		control_widget(strip.mid, slot + QStringLiteral("eq_mid"));
 		control_widget(strip.low, slot + QStringLiteral("eq_low"));
+		if (strip.knobs)
+			for (int part = 0; part < 3; ++part) control_widget(strip.knobs->kill[part], slot + QLatin1String(part == 0 ? "eq_low_kill" : part == 1 ? "eq_mid_kill" : "eq_high_kill"));
 		control_widget(strip.gain, slot + QStringLiteral("gain"));
 		control_widget(strip.filter, slot + QStringLiteral("filter"));
 		control_widget(strip.fader, slot + QStringLiteral("level"));
@@ -4409,7 +4415,7 @@ double snurra_dj_private::light_value(const QString &control) const {
 	if (what == QLatin1String("slip")) return tile->slip() ? 1 : 0;
 	if (what == QLatin1String("loop")) return tile->looping() ? 1 : 0;
 	if (what.startsWith(QLatin1String("loop_size_"))) return tile->looping() && tile->loop_size() == what.mid(10).toInt() ? 1 : 0;
-	if (what.endsWith(QLatin1String("_kill"))) return tile->state().eq.part_db(eq_part(what)) <= SNURRA_EQ_KILL ? 1 : 0;
+	if (what.endsWith(QLatin1String("_kill"))) return tile->state().eq.killed(eq_part(what)) || tile->state().eq.part_db(eq_part(what)) <= SNURRA_EQ_KILL ? 1 : 0;
 	/* A stem's pad lit while it is heard. */
 	if (what.startsWith(QLatin1String("stem_")) && what.endsWith(QLatin1String("_fx")))
 		return tile->stem_fx(what.section(QLatin1Char('_'), 1, 1).toInt() - 1) ? 1 : 0;
@@ -4660,10 +4666,16 @@ void snurra_dj_private::apply(const QString &control, snurra_control_kind kind, 
 			if (size.isEmpty()) tile->jump(direction, false);
 			else tile->jump_beats(direction, size.toInt());
 		} else {
-			float db[3] = { tile->state().eq.part_db(0), tile->state().eq.part_db(1), tile->state().eq.part_db(2) };
-			float &part = db[eq_part(what)];
-			part = part <= SNURRA_EQ_KILL ? 0 : SNURRA_EQ_KILL;
-			tile->set_eq(db[0], db[1], db[2]);
+			/* The switch, its knob kept; a knob turned all the way
+			 * down is a kill too, and the press brings it up. */
+			const int part = eq_part(what);
+			if (tile->state().eq.part_db(part) <= SNURRA_EQ_KILL && !tile->state().eq.killed(part)) {
+				float db[3] = { tile->state().eq.part_db(0), tile->state().eq.part_db(1), tile->state().eq.part_db(2) };
+				db[part] = 0;
+				tile->set_eq(db[0], db[1], db[2]);
+			} else {
+				tile->set_kill(part, !tile->state().eq.killed(part));
+			}
 		}
 		return;
 	}

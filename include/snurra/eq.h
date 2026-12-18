@@ -50,6 +50,10 @@ struct snurra_eq {
 	 * part, the shape kept, so a kill and back finds it as it was (the
 	 * holder, 2026-11-21). */
 	float part[3] = {};
+	/* A mixer's kill switches, one a part: none of the part heard while
+	 * on, and its knob where it was when let go (the holder, 2026-12-18:
+	 * "they also often have kill switches"). */
+	bool kill[3] = {};
 
 	int bands() const {
 		int count = 1;
@@ -79,6 +83,7 @@ struct snurra_eq {
 	/* What a narrowest band is heard at: its shape moved by its part's
 	 * knob, no higher than +6 dB; killed where either is. */
 	float level(int fine) const {
+		if (kill[part_of(fine)]) return SNURRA_EQ_KILL;
 		const float knob = part[part_of(fine)], own = db[fine];
 		if (knob <= SNURRA_EQ_KILL || own <= SNURRA_EQ_KILL) return SNURRA_EQ_KILL;
 		return std::min(own + knob, 6.0f);
@@ -186,13 +191,15 @@ struct snurra_eq {
 	/* A part's knob, -24 to +6 dB or SNURRA_EQ_KILL. */
 	void set_part(int which, float value) { part[std::clamp(which, 0, 2)] = value; }
 	float part_db(int which) const { return part[std::clamp(which, 0, 2)]; }
+	void set_kill(int which, bool on) { kill[std::clamp(which, 0, 2)] = on; }
+	bool killed(int which) const { return kill[std::clamp(which, 0, 2)]; }
 	bool flat() const {
 		for (int fine = 0; fine < SNURRA_EQ_BANDS; ++fine)
 			if (level(fine) != 0) return false;
 		return true;
 	}
 	bool operator==(const snurra_eq &other) const {
-		return splits == other.splits && std::equal(db, db + SNURRA_EQ_BANDS, other.db) && std::equal(part, part + 3, other.part);
+		return splits == other.splits && std::equal(db, db + SNURRA_EQ_BANDS, other.db) && std::equal(part, part + 3, other.part) && std::equal(kill, kill + 3, other.kill);
 	}
 	bool operator!=(const snurra_eq &other) const { return !(*this == other); }
 };

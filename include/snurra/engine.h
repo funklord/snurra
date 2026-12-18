@@ -27,7 +27,9 @@ class snurra_output;
  */
 struct snurra_master_settings {
 	float level = 1.0f;
-	float db[3] = { 0, 0, 0 };   /* low, mid, high; SNURRA_EQ_KILL a kill */
+	/* Its EQ, drawn (the holder, 2026-12-18: "the main EQ is always a
+	 * drawn EQ"): the line's bands, moved by the three knobs' parts. */
+	snurra_eq eq;
 	bool limiter = true;
 };
 
@@ -39,6 +41,7 @@ public:
 
 private:
 	snurra_isolator m_eq;
+	quint16 m_layout = 0;   /* the splits m_eq was made for */
 	float m_gain[SNURRA_EQ_BANDS] = {};
 	float m_now = 1.0f;          /* the level, eased */
 	float m_limit_gain = 1.0f;   /* the limiter's, now */
@@ -144,10 +147,16 @@ public:
 	 * was not over. Flat, at full and unlimited, the sum is untouched. */
 	void set_master_level(float level) { m_master_level.store(level, std::memory_order_relaxed); }
 	float master_level() const { return m_master_level.load(std::memory_order_relaxed); }
+	/* The master's EQ, the GUI thread's to set: a part's knob, or the
+	 * whole shape drawn. */
 	void set_master_eq(int part, float db) {
-		if (part >= 0 && part < 3) m_master_db[size_t(part)].store(db, std::memory_order_relaxed);
+		snurra_eq eq = m_master_shape;
+		eq.set_part(part, db);
+		set_master_eq(eq);
 	}
-	float master_eq(int part) const { return part >= 0 && part < 3 ? m_master_db[size_t(part)].load(std::memory_order_relaxed) : 0.0f; }
+	void set_master_eq(const snurra_eq &eq);
+	float master_eq(int part) const { return m_master_shape.part_db(part); }
+	const snurra_eq &master_shape() const { return m_master_shape; }
 	void set_limiter(bool on) { m_limiter.store(on, std::memory_order_relaxed); }
 	bool limiter() const { return m_limiter.load(std::memory_order_relaxed); }
 	snurra_master_settings master_settings() const;
@@ -204,7 +213,9 @@ private:
 	std::atomic<uint64_t> m_cycles{ 0 };
 	/* The master: asked by any thread, applied by the callback. */
 	std::atomic<float> m_master_level{ 1.0f };
-	std::array<std::atomic<float>, 3> m_master_db{};
+	snurra_eq m_master_shape;                                      /* the GUI thread's */
+	std::array<std::atomic<float>, SNURRA_EQ_BANDS> m_master_band{};   /* each heard at, for the callback */
+	std::atomic<quint16> m_master_splits{ snurra_eq::THREE };
 	std::atomic<bool> m_limiter{ true };
 	std::atomic<float> m_master_peak{ 0.0f };
 	std::atomic<float> m_master_reduction{ 1.0f };
