@@ -6702,7 +6702,17 @@ void embed_test::a_phones_decks_fit_and_show_a_section_at_a_time() {
 			}
 		return false;
 	};
-	for (const QSize &size : { QSize(412, 683), QSize(860, 364), QSize(317, 790) }) {
+	/* And with letters 15 % larger, as Android's "large" text has them.
+	 * The Fold3's cover screen asked 3 px more than it has under a font a
+	 * little wider than this machine's (2026-12-18); with large text it
+	 * still asks more on most sections: open (project.md #phone-audit). */
+	const QFont usual = QApplication::font();
+	auto put_back = qScopeGuard([usual] { QApplication::setFont(usual); });
+	for (const auto &[size, larger] : std::initializer_list<std::pair<QSize, double>>{
+	             { QSize(412, 683), 1 }, { QSize(860, 364), 1 }, { QSize(317, 790), 1 }, { QSize(412, 683), 1.15 }, { QSize(860, 364), 1.15 } }) {
+		QFont font = usual;
+		font.setPointSizeF(usual.pointSizeF() * larger);
+		QApplication::setFont(font);
 		dj.resize(size);
 		const bool wide = size.width() > size.height();
 		QTRY_COMPARE_WITH_TIMEOUT(dj.layout_name(), wide ? QStringLiteral("phone-wide") : QStringLiteral("phone"), 1000);
@@ -6721,7 +6731,7 @@ void embed_test::a_phones_decks_fit_and_show_a_section_at_a_time() {
 			QTest::qWait(60);
 			const QSize least = dj.minimumSizeHint();
 			QVERIFY2(least.width() <= size.width() && least.height() <= size.height() && dj.size() == size,
-			         qPrintable(QStringLiteral("%1 asks %2 x %3 and is %4 x %5").arg(section.first).arg(least.width()).arg(least.height()).arg(dj.width()).arg(dj.height())));
+			         qPrintable(QStringLiteral("%1 asks %2 x %3 and is %4 x %5").arg(section.first).arg(least.width()).arg(least.height()).arg(dj.width()).arg(dj.height()) + QStringLiteral(", letters x%1").arg(larger)));
 			QCOMPARE(browser->isVisible(), section.first == QLatin1String("music"));
 			QCOMPARE(dj.findChild<QWidget *>(QStringLiteral("snurra-master-fx"))->isVisible(), section.first == QLatin1String("master"));
 			/* Continuous play, beside the EQ on both decks, its word whole. */

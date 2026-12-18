@@ -1237,6 +1237,11 @@ public:
 				 * the waveform on a phone on its side it was 22 px between
 				 * CUE and SYNC. A finger's width at least. */
 				if (one->text().isEmpty() && QByteArray(name) == "transport") one->setMinimumWidth(touch ? snurra_tile::TOUCH : 0);
+				/* CUE and SYNC give up their padding before the window is too
+				 * narrow, never a letter: with larger text a deck asked a
+				 * pixel more than the Fold3's cover screen has. */
+				else if (QByteArray(name) == "transport")
+					one->setMinimumWidth(touch ? one->fontMetrics().horizontalAdvance(one->text()) + 8 : 0);
 			}
 		}
 		/* Elsewhere it gives way as the buttons above do, not holding the

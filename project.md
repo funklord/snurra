@@ -204,7 +204,13 @@ them holds anything else up.
   window's track with no EQ of its own. The holder's, after trying the
   master section; best guess: leave it as it is.
 - *By ear:* the four fills (#fills), and continuous play over a mix cut into
-  files.
+  files; and how the followers play by the parts (#follow-parts): how thin
+  in a breakdown, how held back in a verse, and whether PARTS should be on
+  from the start. Best guess: as it is, on.
+- *LRCLIB "fairly automatic"* (#lyrics-judged): what is fetched is now
+  judged and mended by itself, and LRCLIB is still asked only at a press,
+  since it is told what is played. Asked by itself for every tune loaded
+  would be more automatic and tell it more. Best guess: at a press.
 
 - ~~`make deb` -- missing.~~ **Built 2026-12-07** (the holder,
   2026-11-25: "snurra has no make deb? aren't you following
@@ -5150,6 +5156,15 @@ the library says what it plays itself.
 - **A phone looked over, 2026-12-17** {#phone-audit} (the holder: "on
   mobile there are a lot of UI bugs, make more tests, like it is not
   possible to select or open some dirs in the browser").
+  - **Larger text, and the Fold3's cover screen** (2026-12-18). With a
+    font a little wider than the emulator's the cue page asked 320 px of
+    the cover screen's 317: a deck's loop row put the time, the shape and
+    the loop side by side. On a phone it is two columns now, the slider
+    over the time and the loop over the shape; CUE and SYNC give up their
+    padding before a letter; a lying fader asks two and a half lines. The
+    test also has Android's "large" text (15 % larger) on the main screen.
+    **Open:** the cover screen with large text, where the EQ page still
+    asks 350 px and the others are not yet measured.
   - **No folder opened while the music was being read.** Each piece found
     or tagged remakes the list under folders, every index gone, and Qt
     tells a double click by the index pressed: 10,000 tunes on a phone are

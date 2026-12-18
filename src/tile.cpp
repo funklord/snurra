@@ -3977,10 +3977,21 @@ void snurra_tile::place_position(bool apart) {
 		m_where->removeWidget(one);
 	m_position_apart = apart;
 	const int row = apart ? 1 : 0, from = apart ? 0 : 1;
-	m_where->addWidget(m_position, 0, 0, 1, apart ? 4 : 1);
-	m_where->addWidget(m_time, row, from);
-	m_where->addWidget(m_shape, row, from + 1);
-	m_where->addWidget(m_loop, row, from + 2);
+	/* Apart, on a phone, in two columns: the slider over the time, the loop
+	 * over the shape. All three in the row under the slider asked 145 px,
+	 * where the Fold3's cover screen gives a deck 158, and with a font a
+	 * little larger than the emulator's more than that (2026-12-18). */
+	if (apart) {
+		m_where->addWidget(m_position, 0, 0);
+		m_where->addWidget(m_loop, 0, 1);
+		m_where->addWidget(m_time, 1, 0);
+		m_where->addWidget(m_shape, 1, 1, Qt::AlignRight);
+	} else {
+		m_where->addWidget(m_position, 0, 0);
+		m_where->addWidget(m_time, row, from);
+		m_where->addWidget(m_shape, row, from + 1);
+		m_where->addWidget(m_loop, row, from + 2);
+	}
 	for (int column = 0; column < 4; ++column) m_where->setColumnStretch(column, 0);
 	/* The slider, or apart the time under it, takes what is left. */
 	m_where->setColumnStretch(0, 1);

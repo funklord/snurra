@@ -136,7 +136,9 @@ QSize snurra_fader::sizeHint() const {
 
 QSize snurra_fader::minimumSizeHint() const {
 	const int line = fontMetrics().height();
-	if (m_compact) return orientation() == Qt::Vertical ? QSize(line * 3 / 2, line * 3) : QSize(line * 3, line * 3 / 2);
+	/* Lying, two and a half lines of travel at the least: a deck's level
+	 * beside its jump buttons on the Fold3's cover screen, letters large. */
+	if (m_compact) return orientation() == Qt::Vertical ? QSize(line * 3 / 2, line * 3) : QSize(line * 5 / 2, line * 3 / 2);
 	return orientation() == Qt::Vertical ? QSize(line * 3, line * 4) : QSize(line * 6, line * 3);
 }
 
