@@ -3,19 +3,26 @@
  * -- the order, what a better input makes stale, quick filling in and full
  * taking its place -- then snurra's own on tunes made here.
  */
+#include <QProcess>
+#include <QSettings>
+#include <QStandardPaths>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QTemporaryDir>
 #include <QXmlStreamReader>
 #include <QtTest>
 
+#include <atomic>
 #include <cmath>
 
 #include "snurra/hot_cues.h"
 #include "snurra/scan.h"
 #include "snurra/scan_export.h"
 #include "snurra/scan_steps.h"
+#include "snurra/lyrics.h"
 #include "snurra/scanner.h"
+#include "snurra/separate.h"
 #include "snurra/source.h"
 #include "snurra/year.h"
 #include "test_bytes.h"
@@ -61,6 +68,7 @@ private slots:
 	void a_grid_set_by_hand_moves_what_was_found_on_the_old_one();
 	void the_year_is_told_by_the_sound_alone();
 	void the_scanner_glances_first_and_scans_in_full_behind();
+	void a_library_is_scanned_ahead_and_its_lyrics_heard_last();
 	void what_is_found_is_written_for_other_programs();
 };
 
@@ -379,6 +387,95 @@ void scan_test::what_is_found_is_written_for_other_programs() {
 int run_scan_tests(int argc, char **argv) {
 	scan_test test;
 	return QTest::qExec(&test, argc, argv);
+}
+
+/*
+ * A library ahead (scanner.h; the holder, 2026-12-18: "we run the heavy one
+ * on the library in advance", "Whisper probably should run last on every
+ * track"): each tune in full, then each one's lyrics -- not while anything
+ * plays, and from its vocals separated for that alone, no stems kept.
+ * Stand-ins for Demucs and Whisper, which say what they were asked.
+ */
+void scan_test::a_library_is_scanned_ahead_and_its_lyrics_heard_last() {
+#ifdef CONFIG_SNURRA_LYRICS
+	const QString ffmpeg = QStandardPaths::findExecutable(QStringLiteral("ffmpeg"));
+	if (ffmpeg.isEmpty()) QSKIP("no ffmpeg");
+	QTemporaryDir dir;
+	QStringList paths;
+	for (int t = 0; t < 3; ++t) {
+		paths << dir.filePath(QStringLiteral("tune %1.wav").arg(t));
+		QFile file(paths.last());
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		const int beat = 22000 + 1000 * t;
+		file.write(make_wav_of(48000 * 40, [beat](int i) { return i % beat < 2000 ? int(16000 * std::exp(-(i % beat) / 500.0) * std::sin((i % beat) * 0.02)) : 0; }));
+	}
+	const QString vocals = dir.filePath(QStringLiteral("vocals.mp3"));
+	QCOMPARE(QProcess::execute(ffmpeg, { QStringLiteral("-v"), QStringLiteral("error"), QStringLiteral("-f"), QStringLiteral("lavfi"), QStringLiteral("-i"), QStringLiteral("sine=d=3"), vocals }), 0);
+	auto script = [&](const QString &name, const QString &body) {
+		const QString at = dir.filePath(name);
+		QFile file(at);
+		if (!file.open(QIODevice::WriteOnly)) return QString();
+		file.write(body.toUtf8());
+		file.close();
+		file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+		return at;
+	};
+	const QString asked = dir.filePath(QStringLiteral("asked.log"));
+	/* Asked for the vocals alone, or it fails. */
+	const QString demucs = script(QStringLiteral("demucs"), QStringLiteral("#!/bin/sh\n"
+	                                                                       "echo \"demucs $*\" >> '%2'\n"
+	                                                                       "out=; two=\n"
+	                                                                       "while [ $# -gt 0 ]; do case \"$1\" in -o) out=$2; shift ;; --two-stems) two=$2; shift ;; esac; shift; done\n"
+	                                                                       "[ \"$two\" = vocals ] || exit 5\n"
+	                                                                       "mkdir -p \"$out/htdemucs\" && cp '%1' \"$out/htdemucs/vocals.mp3\"\n")
+	                                                                .arg(vocals, asked));
+	const QString whisper = script(QStringLiteral("whisper"), QStringLiteral("#!/bin/sh\n"
+	                                                                         "echo \"whisper $1\" >> '%1'\n"
+	                                                                         "out=\n"
+	                                                                         "while [ $# -gt 0 ]; do case \"$1\" in --output_dir) out=$2; shift ;; esac; shift; done\n"
+	                                                                         "cat > \"$out/vocals.json\" <<'JSON'\n"
+	                                                                         "{\"language\": \"en\", \"segments\": [{\"start\": 0.5, \"end\": 2.0, \"text\": \" Hello there\","
+	                                                                         " \"no_speech_prob\": 0.01, \"avg_logprob\": -0.2, \"compression_ratio\": 1.0,"
+	                                                                         " \"words\": [{\"word\": \" Hello\", \"start\": 0.5, \"end\": 1.0}, {\"word\": \" there\", \"start\": 1.0, \"end\": 2.0}]}]}\n"
+	                                                                         "JSON\n")
+	                                                                  .arg(asked));
+	qputenv("SNURRA_DEMUCS", demucs.toUtf8());
+	qputenv("SNURRA_WHISPER", whisper.toUtf8());
+	std::atomic<bool> playing{ true };
+	snurra_scanner &scanner = snurra_scanner::shared();
+	scanner.set_quiet([&playing] { return !playing.load(); });
+	QSettings settings(QStringLiteral("snurra"), QStringLiteral("snurra"));
+	settings.setValue(QStringLiteral("scan/ahead"), true);
+	auto back = qScopeGuard([&scanner] {
+		qunsetenv("SNURRA_DEMUCS");
+		qunsetenv("SNURRA_WHISPER");
+		scanner.set_quiet({});
+		QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).setValue(QStringLiteral("scan/ahead"), false);
+	});
+	QVERIFY(snurra_scanner::ahead_on() && snurra_scanner::lyrics_ahead_on());
+	scanner.ahead(paths);
+	auto full = [&] {
+		return std::all_of(paths.begin(), paths.end(), [](const QString &path) { return snurra_known_scans(path).value("beats").tier == SNURRA_SCAN_FULL; });
+	};
+	QTRY_VERIFY_WITH_TIMEOUT(full(), 120000);
+	/* While something plays, no lyrics. */
+	QTest::qWait(1500);
+	QVERIFY(!QFileInfo::exists(asked));
+	playing = false;
+	auto heard = [&] {
+		return std::all_of(paths.begin(), paths.end(), [](const QString &path) { return !snurra_lyrics_of(path).empty(); });
+	};
+	QTRY_VERIFY_WITH_TIMEOUT(heard(), 60000);
+	QCOMPARE(snurra_lyrics_of(paths[0]).lines[0].text, QStringLiteral("Hello there"));
+	for (const QString &path : std::as_const(paths)) QVERIFY(snurra_separation::kept(path).isEmpty());
+	QFile log(asked);
+	QVERIFY(log.open(QIODevice::ReadOnly));
+	const QList<QByteArray> lines = log.readAll().trimmed().split('\n');
+	QCOMPARE(lines.size(), 6);   /* a separation and a hearing a tune, no more */
+	QTRY_COMPARE_WITH_TIMEOUT(scanner.lyrics_left(), 0, 5000);
+#else
+	QSKIP("built without the lyrics");
+#endif
 }
 
 #include "scan_test.moc"

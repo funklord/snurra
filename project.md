@@ -4937,6 +4937,30 @@ time of the full one, its cues only on the full grid. "Scan" in the browser
 and `snurra --scan all FOLDER` do a whole list in full; `--scan lyrics`
 takes what needs Demucs and Whisper too.
 
+**Ahead, and the tunes in use first** (the holder, 2026-12-18: "we have a
+heavy scan function and a light one that runs in real time. We run the
+heavy one on the library in advance or we use the faster than realtime one
+on the tunes in use"; "Whisper probably should run last on every track").
+Three more lanes, in this order of who goes first:
+- **A tune put on a deck** is glanced at at once and scanned in full before
+  anything else waiting (`snurra_scanner::first`).
+- **The library**, once a folder is read, is scanned in full ahead, behind
+  everything asked (`ahead`, `scan/ahead`: on, but not on a phone, for its
+  battery); a tune done is passed over quickly the next time.
+- **Then, last, each tune's lyrics by Whisper** (`scan/lyrics_ahead`, on),
+  where it has none: one tune at a time, once nothing in full is waiting,
+  and only while nothing has been heard going out for ten seconds
+  (`snurra_heard_last_us`), as Demucs and Whisper take the graphics card
+  and the processor some half a minute a tune. **Its vocals alone are
+  separated for it and not kept**: the stems this library had cost some
+  290 MB a tune, terabytes for all of them; Demucs is asked for two stems,
+  in the lyrics maker's scratch (`set_vocals_only`). What it hears is
+  judged by the voice as any lyrics are (#lyrics-judged).
+Both are under "Scanned ahead" in the browser's menu. Tested in
+`a_library_is_scanned_ahead_and_its_lyrics_heard_last` (stand-ins for
+Demucs and Whisper: nothing heard while playing; one separation and one
+hearing a tune; no stems kept). The suite turns both off.
+
 **Kept** a file a tune in the cache (`scans/`), by its path, size and time;
 what was in beats.ini, and stems made before, are taken over as they are.
 

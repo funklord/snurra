@@ -32,6 +32,10 @@ public:
 	/* Starts on `track`; false with the reason in error() when it cannot
 	 * (no Whisper, no Demucs and no stems, one running, not a file). */
 	bool start(const QString &track);
+	/* For a track with no stems, its vocals separated for this alone, in
+	 * its own scratch, and not kept (scanner.h, ahead): a library's stems
+	 * would be terabytes. Before start(). */
+	void set_vocals_only(bool only) { m_vocals_only = only; }
 	void cancel();
 	bool running() const;
 	QString error() const { return m_error; }
@@ -45,6 +49,7 @@ signals:
 
 private:
 	void from_stems(const QString &stems);
+	void separate_vocals(bool on_cpu = false);
 	/* On the graphics card, as Whisper chooses, and again on the processor
 	 * where the card has no room. */
 	void hear(const QString &vocals, bool on_cpu = false);
@@ -55,6 +60,7 @@ private:
 	QProcess *m_process = nullptr;
 	QTemporaryDir *m_work = nullptr;
 	QString m_track;
+	bool m_vocals_only = false;
 	QString m_error;
 	QByteArray m_said;
 };

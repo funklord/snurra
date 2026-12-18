@@ -1,6 +1,7 @@
 #include "snurra/embed.h"
 #include "snurra/in_window.h"
 #include "snurra/eq_knobs.h"
+#include "snurra/scanner.h"
 #include "qtkit/qtkit_flow_layout.h"
 
 #include <QAbstractButton>
@@ -3834,6 +3835,13 @@ bool snurra_dj::load(int deck, const snurra_media &media) {
 	if (!media.bytes && snurra_is_set(media.path)) return d->load_set(deck, media.path);
 	/* A tune put on a deck by hand: the decks are the hand's again. */
 	d->end_score();
+	/* In use: what is not known of it found at once at a glance, and in
+	 * full before anything else (scanner.h), as the browser glances at
+	 * what is in sight unless that is turned off (scan/quick). */
+	if (!media.bytes && QFileInfo(media.path).isFile() && QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("scan/quick"), true).toBool()) {
+		snurra_scanner::shared().glance({ media.path });
+		snurra_scanner::shared().first({ media.path });
+	}
 	if (!media.path.isEmpty() && media.path == d->previewing) d->stop_preview();
 	if (!d->engine) d->engine = snurra_shared_engine();
 	d->unload(deck);

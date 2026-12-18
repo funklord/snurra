@@ -1,6 +1,7 @@
 #include "snurra/lyrics_maker.h"
 
 #include <QDir>
+#include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
 #include <QLoggingCategory>
@@ -100,6 +101,11 @@ bool snurra_lyrics_maker::start(const QString &track) {
 		m_work = nullptr;
 		return false;
 	}
+	if (m_vocals_only) {
+		qCInfo(lyrics_maker_log, "Lyrics of %s: its vocals alone separated first, and not kept", qPrintable(track));
+		separate_vocals();
+		return m_error.isEmpty();
+	}
 	qCInfo(lyrics_maker_log, "Lyrics of %s: separating it first", qPrintable(track));
 	m_separation = new snurra_separation(this);
 	connect(m_separation, &snurra_separation::progress, this, [this](int percent) { emit progress(tr("Separating the vocals"), percent); });
@@ -147,6 +153,40 @@ QProcess *snurra_lyrics_maker::run(const QString &program, const QStringList &ar
 	qCDebug(lyrics_maker_log, "Running %s %s", qPrintable(program), qPrintable(arguments.join(QLatin1Char(' '))));
 	m_process->start(program, arguments);
 	return m_process;
+}
+
+/* Demucs's two stems, the vocals and the rest, in the scratch; the vocals
+ * heard and both gone with it. */
+void snurra_lyrics_maker::separate_vocals(bool on_cpu) {
+	emit progress(tr("Separating the vocals"), 0);
+	QStringList arguments{ QStringLiteral("-n"), QStringLiteral("htdemucs"), QStringLiteral("--two-stems"), QStringLiteral("vocals"), QStringLiteral("--mp3"),
+		                   QStringLiteral("-o"), m_work->path(), QStringLiteral("--filename"), QStringLiteral("{stem}.{ext}"), m_track };
+	if (on_cpu) arguments << QStringLiteral("-d") << QStringLiteral("cpu");
+	QProcess *process = run(snurra_separation::program(), arguments);
+	connect(process, &QProcess::finished, this, [this, process, on_cpu](int code, QProcess::ExitStatus status) {
+		if (process != m_process) return;
+		if (status != QProcess::NormalExit || code != 0) {
+			if (!on_cpu && (m_said.contains("OutOfMemoryError") || m_said.contains("CUDA out of memory"))) {
+				qCWarning(lyrics_maker_log, "Lyrics of %s: the graphics card has no room for Demucs, separating on the processor", qPrintable(m_track));
+				m_process->deleteLater();
+				m_process = nullptr;
+				separate_vocals(true);
+				return;
+			}
+			fail(tr("The vocals could not be separated: %1").arg(last_line(m_said)));
+			return;
+		}
+		m_process->deleteLater();
+		m_process = nullptr;
+		/* Under a folder named for its model. */
+		QDirIterator found(m_work->path(), { QStringLiteral("vocals.mp3") }, QDir::Files, QDirIterator::Subdirectories);
+		const QString vocals = found.hasNext() ? found.next() : QString();
+		if (vocals.isEmpty()) {
+			fail(tr("Demucs wrote no vocals: %1").arg(last_line(m_said)));
+			return;
+		}
+		hear(vocals);
+	});
 }
 
 void snurra_lyrics_maker::from_stems(const QString &stems) {

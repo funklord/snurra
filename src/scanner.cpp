@@ -1,6 +1,10 @@
 #include "snurra/scanner.h"
 
+#include <QEventLoop>
+#include <QFileInfo>
 #include <QLoggingCategory>
+#include <QSettings>
+#include <QTimer>
 
 #include <algorithm>
 
@@ -10,7 +14,14 @@
 #include <unistd.h>
 #endif
 
+#include "snurra/clock.h"
+#include "snurra/engine.h"
+#include "snurra/lyric_fit.h"
+#include "snurra/lyrics.h"
 #include "snurra/scan_steps.h"
+#ifdef CONFIG_SNURRA_LYRICS
+#include "snurra/lyrics_maker.h"
+#endif
 
 Q_LOGGING_CATEGORY(scanner_log, "snurra.scanner", QtInfoMsg)
 
@@ -63,16 +74,85 @@ void snurra_scanner::scan(const QStringList &paths, const QStringList &wanted) {
 		std::lock_guard<std::mutex> hold(m_lock);
 		for (const QString &path : paths) m_jobs.push_back({ path, wanted });
 		if (m_jobs.empty()) return;
-		if (!m_full_started) {
-			m_full_started = true;
-			/* A quarter of the cores: the decks, their readers and the
-			 * rest of what the person does have the others. */
-			const int threads = std::clamp(int(std::thread::hardware_concurrency()) / 4, 1, 6);
-			for (int i = 0; i < threads; ++i) m_threads.emplace_back([this] { scanning(); });
-		}
+		start_full();
 		qCInfo(scanner_log, "%d tunes to scan in full (%s)", int(paths.size()), wanted.isEmpty() ? "all but what is asked for by name" : qUtf8Printable(wanted.join(QLatin1Char(' '))));
 	}
 	m_wake.notify_all();
+}
+
+/* Under m_lock. */
+void snurra_scanner::start_full() {
+	if (m_full_started) return;
+	m_full_started = true;
+	/* A quarter of the cores: the decks, their readers and the rest of
+	 * what the person does have the others. */
+	const int threads = std::clamp(int(std::thread::hardware_concurrency()) / 4, 1, 6);
+	for (int i = 0; i < threads; ++i) m_threads.emplace_back([this] { scanning(); });
+}
+
+void snurra_scanner::first(const QStringList &paths) {
+	if (paths.isEmpty()) return;
+	{
+		std::lock_guard<std::mutex> hold(m_lock);
+		for (auto it = paths.crbegin(); it != paths.crend(); ++it) m_jobs.insert(m_jobs.begin(), { *it, {} });
+		start_full();
+		qCDebug(scanner_log, "%d tunes in use to scan in full first", int(paths.size()));
+	}
+	m_wake.notify_all();
+}
+
+bool snurra_scanner::ahead_on() {
+#ifdef Q_OS_ANDROID
+	const bool usual = false;   /* a phone's battery */
+#else
+	const bool usual = true;
+#endif
+	return QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("scan/ahead"), usual).toBool();
+}
+
+bool snurra_scanner::lyrics_ahead_on() {
+	return ahead_on() && QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("scan/lyrics_ahead"), true).toBool();
+}
+
+void snurra_scanner::ahead(const QStringList &paths) {
+	if (!ahead_on()) return;
+	int asked = 0;
+	{
+		std::lock_guard<std::mutex> hold(m_lock);
+		for (const QString &path : paths) {
+			if (m_ahead_asked.contains(path)) continue;
+			m_ahead_asked.insert(path);
+			m_ahead.push_back(path);
+			++asked;
+		}
+		if (asked == 0) return;
+		start_full();
+		qCInfo(scanner_log, "%d tunes to scan ahead, %zu in all", asked, m_ahead.size());
+	}
+	m_wake.notify_all();
+}
+
+void snurra_scanner::set_quiet(std::function<bool()> quiet) {
+	std::lock_guard<std::mutex> hold(m_lock);
+	m_quiet = std::move(quiet);
+}
+
+bool snurra_scanner::quiet() const {
+	std::function<bool()> asked;
+	{
+		std::lock_guard<std::mutex> hold(m_lock);
+		asked = m_quiet;
+	}
+	if (asked) return asked();
+	/* Nothing heard going out for ten seconds. */
+	constexpr int64_t QUIET_US = 10000000;
+	const int64_t last = snurra_heard_last_us();
+	return last == 0 || snurra_clock_us() - last > QUIET_US;
+}
+
+int snurra_scanner::lyrics_left() const {
+	std::lock_guard<std::mutex> hold(m_lock);
+	return int(m_lyrics.size());
 }
 
 void snurra_scanner::stop_scans() {
@@ -130,18 +210,40 @@ void snurra_scanner::scanning() {
 	for (;;) {
 		job_t job;
 		uint64_t batch = 0;
+		bool is_ahead = false;
 		{
 			std::unique_lock<std::mutex> hold(m_lock);
-			m_wake.wait(hold, [this] { return m_stop.load() || !m_jobs.empty(); });
+			m_wake.wait(hold, [this] { return m_stop.load() || !m_jobs.empty() || !m_ahead.empty(); });
 			if (m_stop.load()) return;
-			job = m_jobs.front();
-			m_jobs.erase(m_jobs.begin());
-			++m_busy;
-			batch = m_batch.load();
+			/* What was asked, and what is in use, before what is ahead. */
+			if (!m_jobs.empty()) {
+				job = m_jobs.front();
+				m_jobs.erase(m_jobs.begin());
+				++m_busy;
+				batch = m_batch.load();
+			} else {
+				job = { m_ahead.front(), {} };
+				m_ahead.erase(m_ahead.begin());
+				is_ahead = true;
+				batch = m_batch.load();
+			}
 		}
 		snurra_scans known = snurra_known_scans(job.path);
 		snurra_scan_all().run(job.path, known, SNURRA_SCAN_FULL, job.wanted, [&](const QStringList &names) { keep(job.path, known, names); },
-		                      [this, batch] { return m_stop.load() || m_batch.load() != batch; });
+		                      [this, batch, is_ahead] { return m_stop.load() || (!is_ahead && m_batch.load() != batch); });
+		if (is_ahead) {
+			/* Its words last, once every tune ahead is scanned. */
+			if (lyrics_ahead_on() && !m_stop.load()) {
+				std::lock_guard<std::mutex> hold(m_lock);
+				m_lyrics.push_back(job.path);
+				if (!m_lyrics_started) {
+					m_lyrics_started = true;
+					m_threads.emplace_back([this] { hearing_lyrics(); });
+				}
+			}
+			m_wake.notify_all();
+			continue;
+		}
 		int left = 0;
 		{
 			std::lock_guard<std::mutex> hold(m_lock);
@@ -149,5 +251,75 @@ void snurra_scanner::scanning() {
 			left = int(m_jobs.size()) + m_busy;
 		}
 		emit scanned(job.path, left);
+	}
+}
+
+/*
+ * The library's lyrics, last: one tune at a time, once nothing in full is
+ * left to do, and only while nothing plays -- Demucs and Whisper take the
+ * graphics card and the processor for some half a minute a tune. A tune
+ * with lyrics already, or heard to have none, is passed over.
+ */
+void snurra_scanner::hearing_lyrics() {
+	yield_to_others();
+	constexpr auto LOOK_AGAIN = std::chrono::seconds(5);
+	for (;;) {
+		QString path;
+		{
+			std::unique_lock<std::mutex> hold(m_lock);
+			m_wake.wait(hold, [this] { return m_stop.load() || (!m_lyrics.empty() && m_jobs.empty() && m_ahead.empty() && m_busy == 0); });
+			if (m_stop.load()) return;
+		}
+		if (!quiet()) {
+			std::unique_lock<std::mutex> hold(m_lock);
+			m_wake.wait_for(hold, LOOK_AGAIN, [this] { return m_stop.load(); });
+			continue;
+		}
+		{
+			std::lock_guard<std::mutex> hold(m_lock);
+			if (m_lyrics.empty()) continue;
+			path = m_lyrics.front();
+			m_lyrics.erase(m_lyrics.begin());
+		}
+		if (!snurra_lyrics_file(path).isEmpty() || QFileInfo::exists(snurra_lyrics_kept_file(path))) continue;
+#ifdef CONFIG_SNURRA_LYRICS
+		if (snurra_lyrics_maker::program().isEmpty()) {
+			qCInfo(scanner_log, "no Whisper: the lyrics of %zu tunes are not heard ahead", size_t(lyrics_left()) + 1);
+			std::lock_guard<std::mutex> hold(m_lock);
+			m_lyrics.clear();
+			continue;
+		}
+		snurra_lyrics_maker maker;
+		maker.set_vocals_only(true);
+		QEventLoop loop;
+		bool made = false;
+		QObject::connect(&maker, &snurra_lyrics_maker::finished, &loop, [&] {
+			made = true;
+			loop.quit();
+		});
+		QObject::connect(&maker, &snurra_lyrics_maker::failed, &loop, [&](const QString &why) {
+			qCWarning(scanner_log, "the lyrics of %s were not heard ahead: %s", qUtf8Printable(path), qUtf8Printable(why));
+			loop.quit();
+		});
+		/* Given up at once when snurra ends. */
+		QTimer stopping;
+		QObject::connect(&stopping, &QTimer::timeout, &loop, [&] {
+			if (m_stop.load()) loop.quit();
+		});
+		stopping.start(500);
+		if (!maker.start(path)) {
+			qCWarning(scanner_log, "the lyrics of %s cannot be heard ahead: %s", qUtf8Printable(path), qUtf8Printable(maker.error()));
+			continue;
+		}
+		loop.exec();
+		if (!made) {
+			maker.cancel();
+			continue;
+		}
+		snurra_judge_lyrics(path, [this] { return m_stop.load(); });
+		snurra_scans known = snurra_known_scans(path);
+		snurra_scan_all().run(path, known, SNURRA_SCAN_QUICK, { QStringLiteral("lyrics") }, [&](const QStringList &names) { keep(path, known, names); }, [this] { return m_stop.load(); });
+		qCInfo(scanner_log, "the lyrics of %s heard ahead, %d still to hear", qUtf8Printable(path), lyrics_left());
+#endif
 	}
 }

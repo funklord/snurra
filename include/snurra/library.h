@@ -232,6 +232,8 @@ private:
 	std::thread m_thread;
 	QSet<QString> m_wanted;         /* asked to be scanned in full, and not yet */
 	int m_asked = 0, m_found = 0;
+	void scan_ahead();
+	void add_ahead_menu(class QMenu *into);
 	bool m_finding = false;
 	/* Sorted again at most each 1.5 s while tags come (tagged). */
 	QTimer *m_resort = nullptr;

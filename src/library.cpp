@@ -894,6 +894,7 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 		connect(write->addAction(tr("JSON, all of it...")), &QAction::triggered, this, [this, paths] { write_scans(paths, false); });
 		if (on_menu) on_menu(menu, paths);
 		menu.addSeparator();
+		add_ahead_menu(&menu);
 		snurra_add_names_menu(&menu);
 		snurra_exec_menu(&menu, this, m_view->viewport()->mapToGlobal(at));
 	});
@@ -1885,6 +1886,36 @@ void snurra_library::glance_at_rows() {
 	if (!unknown.isEmpty()) snurra_scanner::shared().glance(unknown);
 }
 
+/* All of it in full ahead, and their lyrics last (scanner.h), what is
+ * listed being the library. */
+void snurra_library::scan_ahead() {
+	if (!snurra_scanner::ahead_on()) return;
+	QStringList all;
+	for (int row = 0; row < m_model->rowCount(); ++row) {
+		const QString path = m_model->item(row, NAME)->data(PATH_ROLE).toString();
+		if (QFileInfo(path).isFile()) all << path;
+	}
+	snurra_scanner::shared().ahead(all);
+}
+
+void snurra_library::add_ahead_menu(QMenu *into) {
+	QMenu *menu = into->addMenu(tr("Scanned ahead"));
+	menu->setObjectName(QStringLiteral("snurra-scan-ahead-menu"));
+	auto toggle = [&](const QString &words, const QString &key, bool now, const QString &name) {
+		QAction *one = menu->addAction(words);
+		one->setObjectName(name);
+		one->setCheckable(true);
+		one->setChecked(now);
+		connect(one, &QAction::toggled, this, [this, key](bool on) {
+			QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).setValue(key, on);
+			if (on) scan_ahead();
+		});
+	};
+	toggle(tr("The whole library, in full, behind everything else"), QStringLiteral("scan/ahead"), snurra_scanner::ahead_on(), QStringLiteral("snurra-scan-ahead"));
+	toggle(tr("And then each tune's lyrics, by Whisper, while nothing plays"), QStringLiteral("scan/lyrics_ahead"), snurra_scanner::lyrics_ahead_on(),
+	       QStringLiteral("snurra-lyrics-ahead"));
+}
+
 /* Into a file asked for; the tunes' tags are read again, so not here. */
 void snurra_library::write_scans(const QStringList &paths, bool xml) {
 	const QString to = QFileDialog::getSaveFileName(this, tr("What the scans found, for other programs"), QDir::homePath() + (xml ? QStringLiteral("/snurra.xml") : QStringLiteral("/snurra.json")),
@@ -2296,6 +2327,7 @@ void snurra_library::found(const QStringList &paths, bool last) {
 	if (last) {
 		m_scanning = false;
 		qCDebug(library_log, "%d tunes listed from %s", int(m_model->rowCount()), qUtf8Printable(m_folder));
+		scan_ahead();
 	}
 	say();
 }

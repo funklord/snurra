@@ -7,6 +7,7 @@
 
 #include <atomic>
 #include <condition_variable>
+#include <functional>
 #include <mutex>
 #include <thread>
 #include <vector>
@@ -32,6 +33,25 @@ public:
 	/* In full, after those asked before: every step not asked_only, or
 	 * `wanted` and all they take from (scan.h). */
 	void scan(const QStringList &paths, const QStringList &wanted = {});
+	/* In full before anything else asked: the tunes on the decks. */
+	void first(const QStringList &paths);
+	/*
+	 * Ahead, behind everything asked: a whole library in full, all but
+	 * what is asked for by name (the holder, 2026-12-18: "we run the
+	 * heavy one on the library in advance"); and after all of those, last,
+	 * each one's lyrics heard by Whisper where it has none ("Whisper
+	 * probably should run last on every track"), one at a time and only
+	 * while quiet() says nothing is playing. The vocals are separated for
+	 * that alone and not kept: stems of every tune would be terabytes.
+	 * Where scan/ahead or scan/lyrics_ahead are off, not those.
+	 */
+	void ahead(const QStringList &paths);
+	static bool ahead_on();
+	static bool lyrics_ahead_on();
+	/* Whether nothing plays now, asked of the program; true if none says. */
+	void set_quiet(std::function<bool()> quiet);
+	/* How many lyrics are still to be heard ahead. */
+	int lyrics_left() const;
 	/* No more of those in full; what is being made is given up. */
 	void stop_scans();
 	/* How many are still to be done in full. */
@@ -52,6 +72,9 @@ private:
 	snurra_scanner();
 	void glancing();
 	void scanning();
+	void hearing_lyrics();
+	void start_full();
+	bool quiet() const;
 	void keep(const QString &path, const snurra_scans &known, const QStringList &names);
 
 	mutable std::mutex m_lock;
@@ -59,6 +82,11 @@ private:
 	std::vector<QString> m_glances;   /* the last is next */
 	QSet<QString> m_glanced;          /* asked this run, so a list shown again is not */
 	std::vector<job_t> m_jobs;        /* the first is next */
+	std::vector<QString> m_ahead;     /* the first is next, after every job */
+	QSet<QString> m_ahead_asked;      /* this run, so a library shown again is not asked again */
+	std::vector<QString> m_lyrics;    /* scanned ahead, their words to hear, the first next */
+	std::function<bool()> m_quiet;
+	bool m_lyrics_started = false;
 	int m_busy = 0;
 	std::atomic<bool> m_stop{ false };
 	std::atomic<uint64_t> m_batch{ 0 };   /* raised by stop_scans */

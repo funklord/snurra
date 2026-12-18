@@ -163,6 +163,9 @@ public:
 	/* The loudest sample sent out, and the most the limiter took off (a
 	 * gain, 1 for nothing), since asked last: for a meter. */
 	float take_master_peak() { return m_master_peak.exchange(0.0f, std::memory_order_relaxed); }
+	/* When anything was last heard going out, on snurra_clock_us; any
+	 * thread (scanner.h asks, before it takes the machine for lyrics). */
+	int64_t heard_last_us() const { return m_heard_last_us.load(std::memory_order_relaxed); }
 	float take_master_reduction() { return m_master_reduction.exchange(1.0f, std::memory_order_relaxed); }
 
 	/* What is sent out, into a file as it is played (recording.h): made at
@@ -213,6 +216,7 @@ private:
 	std::atomic<uint64_t> m_cycles{ 0 };
 	/* The master: asked by any thread, applied by the callback. */
 	std::atomic<float> m_master_level{ 1.0f };
+	std::atomic<int64_t> m_heard_last_us{ 0 };
 	snurra_eq m_master_shape;                                      /* the GUI thread's */
 	std::array<std::atomic<float>, SNURRA_EQ_BANDS> m_master_band{};   /* each heard at, for the callback */
 	std::atomic<quint16> m_master_splits{ snurra_eq::THREE };
@@ -248,5 +252,8 @@ private:
 /* The process's one engine, made on first use and kept while any player
  * or deck view holds it (embed.h: the engine is inside). */
 std::shared_ptr<snurra_engine> snurra_shared_engine();
+/* When any engine of the process last sent out sound, on snurra_clock_us;
+ * 0, never. Any thread. */
+int64_t snurra_heard_last_us();
 
 #endif

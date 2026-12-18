@@ -94,6 +94,9 @@ int main(int argc, char **argv) {
 	/* No lyrics made by themselves: where Demucs and Whisper are, every
 	 * tune a test loads would start them. */
 	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).setValue(QStringLiteral("screen/make_on_load"), false);
+	/* Nor a library scanned ahead, its lyrics by Demucs and Whisper on the
+	 * graphics card of the machine that runs the suite. */
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).setValue(QStringLiteral("scan/ahead"), false);
 	/*
 	 * And no crash handler at all: a crash ends the run there. A double
 	 * free in a reader thread (2026-11-14) set QtTest's handler printing

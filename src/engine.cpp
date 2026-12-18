@@ -279,6 +279,15 @@ void snurra_master_stage::run(float *out, int frames, int rate, const snurra_mas
 }
 
 /* The master section (snurra_master_stage), as the person set it. */
+namespace {
+std::atomic<int64_t> &heard_last() {
+	static std::atomic<int64_t> when{ 0 };
+	return when;
+}
+}
+
+int64_t snurra_heard_last_us() { return heard_last().load(std::memory_order_relaxed); }
+
 snurra_master_settings snurra_engine::master_settings() const {
 	snurra_master_settings now;
 	now.level = m_master_level.load(std::memory_order_relaxed);
@@ -308,6 +317,11 @@ void snurra_engine::master(float *out, int frames) {
 	for (int fine = 0; fine < SNURRA_EQ_BANDS; ++fine) heard.eq.db[fine] = m_master_band[size_t(fine)].load(std::memory_order_relaxed);
 	m_master_stage.run(out, frames, m_output ? m_output->rate() : 48000, heard, peak, least);
 	if (peak > m_master_peak.load(std::memory_order_relaxed)) m_master_peak.store(peak, std::memory_order_relaxed);
+	if (peak > 1e-3f) {
+		const int64_t now = snurra_clock_us();
+		m_heard_last_us.store(now, std::memory_order_relaxed);
+		heard_last().store(now, std::memory_order_relaxed);
+	}
 	if (least < m_master_reduction.load(std::memory_order_relaxed)) m_master_reduction.store(least, std::memory_order_relaxed);
 }
 
