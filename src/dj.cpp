@@ -1,5 +1,6 @@
 #include "snurra/embed.h"
 #include "snurra/in_window.h"
+#include "qtkit/qtkit_flow_layout.h"
 
 #include <QAbstractButton>
 #include <QAction>
@@ -223,9 +224,16 @@ public:
 		tools->addWidget(fold);
 		tools->addWidget(unfold);
 		tools->addStretch(1);
-		tools->addWidget(onward);
-		tools->addWidget(listen);
-		tools->addWidget(side);
+		/* On the right, and one under another where they do not fit
+		 * beside: on the Fold3's cover screen with large text the row
+		 * asked 160 px of a deck's 158 (2026-12-18). */
+		QWidget *right = new QWidget(tools_part);
+		right->setObjectName(QStringLiteral("snurra-deck-tools-right"));
+		qtkit_flow_layout *flow = new qtkit_flow_layout(right, 0);
+		flow->addWidget(onward);
+		flow->addWidget(listen);
+		flow->addWidget(side);
+		tools->addWidget(right);
 		/* Where its tile goes, and what is said while it has none. */
 		QWidget *tile_part = new QWidget(this);
 		tile_part->setObjectName(QStringLiteral("snurra-deck-tile"));

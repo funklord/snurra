@@ -5161,10 +5161,12 @@ the library says what it plays itself.
     the cover screen's 317: a deck's loop row put the time, the shape and
     the loop side by side. On a phone it is two columns now, the slider
     over the time and the loop over the shape; CUE and SYNC give up their
-    padding before a letter; a lying fader asks two and a half lines. The
-    test also has Android's "large" text (15 % larger) on the main screen.
-    **Open:** the cover screen with large text, where the EQ page still
-    asks 350 px and the others are not yet measured.
+    padding before a letter; a lying fader asks two and a half lines; and
+    a deck's tools row puts "continuous" and the crossfader side one under
+    the other where they do not fit beside (qtkit's flow layout), which on
+    the EQ page asked 350 px. Every section fits the cover screen, the main
+    screen and the phone on its side, with the font as it is and with
+    Android's "large" text (15 % larger); the test has all six.
   - **No folder opened while the music was being read.** Each piece found
     or tagged remakes the list under folders, every index gone, and Qt
     tells a double click by the index pressed: 10,000 tunes on a phone are

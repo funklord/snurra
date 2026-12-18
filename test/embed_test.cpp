@@ -2070,7 +2070,7 @@ void embed_test::a_controller_learned_by_holding_moves_the_deck() {
 	 * listener in there, and out again. */
 	QCOMPARE(dj.add_listener(QStringLiteral("null")), 0);
 	QToolButton *socket = nullptr;
-	for (QToolButton *button : place->findChild<QWidget *>(QStringLiteral("snurra-deck-tools"))->findChildren<QToolButton *>(QString(), Qt::FindDirectChildrenOnly))
+	for (QToolButton *button : place->findChild<QWidget *>(QStringLiteral("snurra-deck-tools"))->findChildren<QToolButton *>())
 		if (button->accessibleName() == QLatin1String("Listen here")) socket = button;
 	QVERIFY(socket && socket->isVisible());
 	QCOMPARE(socket->property("snurra_control").toString(), QStringLiteral("ch_1_listen"));
@@ -3064,7 +3064,7 @@ void embed_test::each_deck_has_its_side_of_the_crossfader() {
 	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("decks")); });
 	auto side_button = [](snurra_dj &dj, int deck) {
 		QWidget *place = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-%1").arg(QChar(QLatin1Char(char('a' + deck)))));
-		for (QToolButton *button : place->findChild<QWidget *>(QStringLiteral("snurra-deck-tools"))->findChildren<QToolButton *>(QString(), Qt::FindDirectChildrenOnly))
+		for (QToolButton *button : place->findChild<QWidget *>(QStringLiteral("snurra-deck-tools"))->findChildren<QToolButton *>())
 			if (button->accessibleName() == QLatin1String("Crossfader side")) return button;
 		return static_cast<QToolButton *>(nullptr);
 	};
@@ -6702,14 +6702,15 @@ void embed_test::a_phones_decks_fit_and_show_a_section_at_a_time() {
 			}
 		return false;
 	};
-	/* And with letters 15 % larger, as Android's "large" text has them.
-	 * The Fold3's cover screen asked 3 px more than it has under a font a
-	 * little wider than this machine's (2026-12-18); with large text it
-	 * still asks more on most sections: open (project.md #phone-audit). */
+	/* And with letters 15 % larger, as Android's "large" text has them:
+	 * the Fold3's cover screen asked 3 px more than it has under a font a
+	 * little wider than this machine's, and more with large text
+	 * (2026-12-18). */
 	const QFont usual = QApplication::font();
 	auto put_back = qScopeGuard([usual] { QApplication::setFont(usual); });
-	for (const auto &[size, larger] : std::initializer_list<std::pair<QSize, double>>{
-	             { QSize(412, 683), 1 }, { QSize(860, 364), 1 }, { QSize(317, 790), 1 }, { QSize(412, 683), 1.15 }, { QSize(860, 364), 1.15 } }) {
+	const std::initializer_list<std::pair<QSize, double>> sizes{ { QSize(412, 683), 1 },    { QSize(860, 364), 1 },    { QSize(317, 790), 1 },
+		                                                      { QSize(317, 790), 1.15 }, { QSize(412, 683), 1.15 }, { QSize(860, 364), 1.15 } };
+	for (const auto &[size, larger] : sizes) {
 		QFont font = usual;
 		font.setPointSizeF(usual.pointSizeF() * larger);
 		QApplication::setFont(font);
@@ -8732,7 +8733,7 @@ void embed_test::a_listener_hears_the_deck_its_plug_is_in() {
 	QCOMPARE(listener, 0);
 	QToolButton *listen = nullptr;
 	/* The deck's own socket, not its tile's (shown only in a window). */
-	for (QToolButton *button : dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChild<QWidget *>(QStringLiteral("snurra-deck-tools"))->findChildren<QToolButton *>(QString(), Qt::FindDirectChildrenOnly))
+	for (QToolButton *button : dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChild<QWidget *>(QStringLiteral("snurra-deck-tools"))->findChildren<QToolButton *>())
 		if (button->accessibleName() == QLatin1String("Listen here")) listen = button;
 	QVERIFY2(listen && listen->isVisible(), "no socket on deck A");
 
