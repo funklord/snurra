@@ -5339,10 +5339,19 @@ it stands 0.4 above the next family, which it does for 46% of them**; 93% at
 186 out, `src/genre_weights.inc`, 420 kB of source. snurra hears the genre in
 the same pass and from the same numbers as the year (`snurra_hear_bands`),
 and names a family only where it stands 0.4 above the next, a subgenre of it
-where that holds over half the family. Shown in the Genre column, in italics
-and saying so, only where nothing was given by hand; the file's own tag where
-nothing stood out. `the_heard_genres_of_files_named` measures it against the
-collection's tags -- agreement with weak labels, not rightness.
+where that holds over half the family. `the_heard_genres_of_files_named`
+measures it against the collection's tags -- agreement with weak labels, not
+rightness: **on 255 of the holder's tunes, 2026-12-19, it named 47 and agreed
+with the tag for 33 (70%)**; the likeliest family, named or not, agreed for
+36%. Its disagreements were mostly plain mistakes -- Techno as Reggae, R&B as
+Rock, House as Trance -- and electronic music, most of the collection, is
+what the dataset has least of. So it is **not shown as an answer**: the
+Genre column keeps what was given by hand or the file's tag, and the heard
+genre is only told in that cell's tooltip ("Sounds like ..., a guess"). What
+is next: the dataset's electronic subgenres taught with more weight, and
+the scan's other properties (beats, syncopation, the voice, the parts) beside
+the Bark bands, which the dataset cannot give and the collection's own tagged
+tunes can.
 
 ### A deck's waveform opened into its stems {#stem-lanes}
 

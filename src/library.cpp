@@ -1937,21 +1937,18 @@ void snurra_library::tagged(const std::vector<std::pair<QString, snurra_tags>> &
 		}
 		if (QStandardItem *released = m_model->item(name->row(), RELEASED); released && !tags.released.isEmpty()) released->setText(tags.released);
 		if (QStandardItem *album = m_model->item(name->row(), ALBUM); album && !tags.album.isEmpty()) album->setText(tags.album);
-		/* Given by hand first; then as heard, where one stood out; then the
-		 * file's own tag, which may well be wrong (project.md #genre). */
+		/* Given by hand over the file's own tag, which may well be wrong. The
+		 * genre heard is only told, in the tooltip: on the holder's tunes it
+		 * named 47 of 255 and agreed with the tag for 33, and its mistakes
+		 * were plain ones (project.md #genre) -- not shown as an answer until
+		 * it is good. */
 		if (QStandardItem *genre = m_model->item(name->row(), GENRE); genre && (!tags.genre.isEmpty() || !tags.genre_by_hand.isEmpty() || !tags.genre_heard.isEmpty())) {
-			const bool heard = tags.genre_by_hand.isEmpty() && !tags.genre_heard.isEmpty();
-			genre->setText(!tags.genre_by_hand.isEmpty() ? tags.genre_by_hand : heard ? tags.genre_heard : tags.genre);
-			QString said;
-			if (!tags.genre_by_hand.isEmpty()) said = tags.genre.isEmpty() ? tr("Given by hand") : tr("Given by hand; the file says %1").arg(tags.genre);
-			else if (heard)
-				said = (tags.genre.isEmpty() ? tr("Heard as this, %1 over the next family").arg(tags.genre_heard_sure, 0, 'f', 2)
-				                             : tr("Heard as this, %1 over the next family; the file says %2").arg(tags.genre_heard_sure, 0, 'f', 2).arg(tags.genre))
-				       + tr(" -- right some nine times in ten on the recordings it was taught by");
-			genre->setToolTip(said);
-			QFont font = genre->font();
-			font.setItalic(heard);
-			genre->setFont(font);
+			genre->setText(tags.genre_by_hand.isEmpty() ? tags.genre : tags.genre_by_hand);
+			QStringList said;
+			if (!tags.genre_by_hand.isEmpty()) said << (tags.genre.isEmpty() ? tr("Given by hand") : tr("Given by hand; the file says %1").arg(tags.genre));
+			if (!tags.genre_heard.isEmpty())
+				said << tr("Sounds like %1 (%2 over the next family; a guess, still being taught)").arg(tags.genre_heard).arg(tags.genre_heard_sure, 0, 'f', 2);
+			genre->setToolTip(said.join(QLatin1Char('\n')));
 		}
 		if (QStandardItem *length = m_model->item(name->row(), LENGTH); length && tags.length_us > 0) {
 			const qint64 s = (tags.length_us + 500000) / 1000000;
