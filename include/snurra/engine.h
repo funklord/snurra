@@ -167,6 +167,15 @@ public:
 	 * thread (scanner.h asks, before it takes the machine for lyrics). */
 	int64_t heard_last_us() const { return m_heard_last_us.load(std::memory_order_relaxed); }
 	float take_master_reduction() { return m_master_reduction.exchange(1.0f, std::memory_order_relaxed); }
+	/* The same two for the headroom's keeper (headroom.h), each taken
+	 * apart from the meter's, which takes its own. */
+	float take_headroom_peak() { return m_headroom_peak.exchange(0.0f, std::memory_order_relaxed); }
+	float take_headroom_reduction() { return m_headroom_reduction.exchange(1.0f, std::memory_order_relaxed); }
+	/* A gain on what goes out, below the person's master level and
+	 * unseen by its fader: what the headroom's keeper took off while it
+	 * turned a stage after this one up (headroom.h). 1, none. */
+	void set_master_trim(float gain) { m_master_trim.store(gain, std::memory_order_relaxed); }
+	float master_trim() const { return m_master_trim.load(std::memory_order_relaxed); }
 
 	/* What is sent out, into a file as it is played (recording.h): made at
 	 * the first asking; none until then. The engine going ends it. The
@@ -223,6 +232,9 @@ private:
 	std::atomic<bool> m_limiter{ true };
 	std::atomic<float> m_master_peak{ 0.0f };
 	std::atomic<float> m_master_reduction{ 1.0f };
+	std::atomic<float> m_headroom_peak{ 0.0f };
+	std::atomic<float> m_headroom_reduction{ 1.0f };
+	std::atomic<float> m_master_trim{ 1.0f };
 	snurra_master_stage m_master_stage;   /* the callback's */
 #ifdef CONFIG_SNURRA_FX
 	std::unique_ptr<snurra_fx> m_master_fx_owned[3];

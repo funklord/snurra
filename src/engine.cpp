@@ -1,4 +1,5 @@
 #include "snurra/engine.h"
+#include "snurra/headroom.h"
 #include "snurra/fx.h"
 
 #include <algorithm>
@@ -50,6 +51,9 @@ snurra_engine::snurra_engine(const QString &output, QObject *parent) : QObject(p
 }
 
 snurra_engine::~snurra_engine() {
+	/* A headroom's keeper (headroom.h) gives back what it turned up as it
+	 * ends, trimming this engine: before anything of it is gone. */
+	qDeleteAll(findChildren<snurra_headroom *>(Qt::FindDirectChildrenOnly));
 	if (m_output) m_output->stop();
 	m_recording.reset();
 	for (std::atomic<snurra_generator *> &slot : m_generators) slot.store(nullptr);
@@ -311,7 +315,7 @@ void snurra_engine::master(float *out, int frames) {
 	/* What each band is heard at, as the GUI thread last set it: a shape
 	 * flat of knobs, each band its level. */
 	snurra_master_settings heard;
-	heard.level = m_master_level.load(std::memory_order_relaxed);
+	heard.level = m_master_level.load(std::memory_order_relaxed) * m_master_trim.load(std::memory_order_relaxed);
 	heard.limiter = m_limiter.load(std::memory_order_relaxed);
 	heard.eq.splits = m_master_splits.load(std::memory_order_relaxed);
 	for (int fine = 0; fine < SNURRA_EQ_BANDS; ++fine) heard.eq.db[fine] = m_master_band[size_t(fine)].load(std::memory_order_relaxed);
@@ -323,6 +327,8 @@ void snurra_engine::master(float *out, int frames) {
 		heard_last().store(now, std::memory_order_relaxed);
 	}
 	if (least < m_master_reduction.load(std::memory_order_relaxed)) m_master_reduction.store(least, std::memory_order_relaxed);
+	if (peak > m_headroom_peak.load(std::memory_order_relaxed)) m_headroom_peak.store(peak, std::memory_order_relaxed);
+	if (least < m_headroom_reduction.load(std::memory_order_relaxed)) m_headroom_reduction.store(least, std::memory_order_relaxed);
 }
 
 void snurra_engine::sweep() {

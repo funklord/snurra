@@ -5083,6 +5083,68 @@ into.
   with parameters, and small); the effect units' own *siren*
   (`fx.h`), which stays a beat effect with one setting.
 
+## 3l. Headroom kept by turning up what comes after snurra {#headroom}
+
+Status:  settled 2026-12-18
+Decides: headroom
+
+**The holder, 2026-12-18:** "We also want headroom remote control so if
+we run out of headroom we reduce main output and increase the amp volume
+instead. Like on this machine the amp is controlled by a normal local alsa
+mixer. But it could be hooked up in various other ways, regardless we take
+into account the possibility of having multiple stages."
+
+**What it does** (`headroom.h`): the stages after snurra, in the order the
+sound goes through them -- a sound card's mixer, then an amplifier's
+volume. Ten times a second it reads what went out, the limiter's work
+added back (its own measure: the mixer's meter *takes* the master peak, so
+a second reader would have robbed it). Above -1 dBFS it turns the first
+stage with room up by whole steps, enough to bring the level to -4 dBFS
+or as far as the stage may go, and snurra's output down by exactly that:
+a trim on the master below the person's fader, which the fader never
+shows. As loud in the room, the headroom back. The next stage takes over
+when one is at its ceiling (6 dB above where the person left it, unless
+told). Quiet for 20 s (below -10 dBFS), the last stage turned up comes 3
+dB back down and snurra's output up as much.
+
+- **Timed so the louder never comes first**: whichever is heard later
+  goes first -- snurra's output is heard its output latency after it is
+  set, a stage its own latency after, a motor-driven knob over its move
+  time -- and snurra's own lowering 20 ms early. A stage that turned less
+  than asked (read back where it can be) is followed: the trim takes back
+  the difference. While a slow stage moves, the room is briefly quieter,
+  never louder.
+- **Given back** when the keeper ends, and what was turned up is written
+  down (`headroom/raised/ID`) until it is: a run that crashed leaves it,
+  and the next start turns that stage down first. An amplifier left up is
+  the next program's surprise.
+- **Off unless set**, and only by the settings for now:
+
+      [headroom]
+      on=true
+      stages\1\kind=alsa
+      stages\1\card=NVidia
+      stages\1\control=Master
+      stages\1\ceiling_db=6
+      stages\2\kind=command
+      stages\2\up=technics-ir up {steps}
+      stages\2\down=technics-ir down {steps}
+      stages\2\step_db=1.5
+      stages\2\move_s=0.5
+      stages\size=2
+
+  An ALSA control without dB of its own (technics-ir's slider is in per
+  cent of the knob's travel) takes `db_per_percent`, and is refused
+  without it. Optional: `trigger_db`, `aim_db`, `give_back_s`, an `id` per
+  stage.
+- On the ml350 the chain is snurra, softvol's *Master* (dB, at its top of
+  0 dB, so no room), the Dell's line out, the amplifier: the amplifier is
+  the stage with room, through technics-ir.
+- **Tested with pretend stages only** (`test/headroom_test.cpp`): the
+  ALSA stage has not turned a real control, since the one here is the
+  holder's amplifier chain. Not yet: a panel to set the stages, and a
+  measured dB per step for technics-ir's knob.
+
 ## 3i. The catchiness meter {#catchiness}
 
 Status:  settled 2026-12-16
