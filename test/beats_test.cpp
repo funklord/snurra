@@ -34,6 +34,7 @@
 #include <cstdio>
 #include <vector>
 
+#include "snurra/year.h"
 #include "snurra/genre.h"
 #include "snurra/meter.h"
 #include "snurra/beat_map.h"
@@ -183,6 +184,8 @@ private slots:
 	void syncopation_is_heard_and_its_groove_adds();
 	void the_loudness_meter_reads_as_ebu_r128_says();
 	void a_genre_is_named_as_far_as_it_is_clear();
+	void the_genre_is_heard_as_it_was_taught();
+	void the_heard_genres_of_files_named();
 	void the_genres_of_files_named();
 	void a_tracks_parts_are_found_where_they_begin();
 	void a_songs_pattern_is_found_then_named();
@@ -1121,6 +1124,43 @@ void beats_test::a_genre_is_named_as_far_as_it_is_clear() {
 }
 
 /*
+ * The genre's network in snurra gives what it was taught to give
+ * (tool/genre_train.py): one recording of the dataset's validation half,
+ * never taught on, its 135 Bark-band numbers here as genre_features.py
+ * read them, heard as the family Python's reading of genre_weights.inc
+ * finds, by as much. Taught again, this is made again with it.
+ */
+void beats_test::the_genre_is_heard_as_it_was_taught() {
+	snurra_bands_heard heard;
+	heard.known = true;
+	heard.raw = {
+		-10.7726f, -4.10249f, -3.22877f, -2.95595f, -1.6786f, -1.73562f, -2.36158f, -1.70586f,
+		-2.29299f, -3.00975f, -3.37468f, -3.87614f, -3.94525f, -4.55978f, -4.83897f, -5.39549f,
+		-5.78934f, -6.57831f, -7.20581f, -8.39648f, -9.75686f, -10.6036f, -12.182f, -13.7959f,
+		-15.268f, -16.4532f, -16.4881f, 0.565599f, 1.40185f, 1.28463f, 1.07449f, 0.88106f,
+		0.774927f, 0.81919f, 1.09793f, 0.886619f, 1.1098f, 0.941287f, 1.19075f, 1.0399f,
+		0.943824f, 1.47278f, 1.18905f, 1.88659f, 1.91553f, 1.73411f, 1.65154f, 1.47241f,
+		2.43658f, 2.07475f, 2.07062f, 2.21103f, 0.871538f, 0.356436f, -0.860974f, -3.29639f,
+		-3.14834f, -2.58881f, -2.00997f, -1.5922f, -1.79544f, -2.21492f, -2.17779f, -2.40332f,
+		-2.16016f, -2.46113f, -2.75673f, -2.63216f, -2.91087f, -3.17149f, -3.82528f, -4.37277f,
+		-4.72923f, -4.57433f, -5.33175f, -5.45741f, -4.95343f, -3.56676f, -2.11817f, -0.797267f,
+		-0.536414f, -0.250323f, -0.571281f, -0.749599f, -0.491798f, -0.828983f, -0.859942f, -1.02102f,
+		-0.830264f, -0.894521f, -0.706489f, -0.724614f, -0.653376f, -0.773485f, -0.728811f, -0.699395f,
+		-0.733027f, -0.518093f, -0.435477f, -0.558521f, -0.536321f, -0.692982f, -0.256573f, -0.262048f,
+		-0.139021f, -0.110365f, -0.374871f, -0.502339f, 0.395053f, 0.989985f, 0.587174f, 0.74773f,
+		0.326546f, 0.195659f, -0.0903524f, 0.47719f, 0.25908f, 0.680429f, 0.466935f, 0.802981f,
+		0.544884f, 0.434439f, 0.97101f, 0.75514f, 1.71487f, 1.97098f, 1.56011f, 1.51178f,
+		1.09076f, 2.58554f, 2.04278f, 2.19071f, 2.30881f, 0.935306f, 0.439238f,
+	};
+	const snurra_genre_found found = snurra_genre_of_bands(heard);
+	QVERIFY(found.family >= 0);
+	QCOMPARE(QString::fromLatin1(snurra_genres()[size_t(found.family)].name), QStringLiteral("Classical"));
+	QVERIFY2(std::abs(found.sure - 0.6863) < 0.002, qPrintable(QString::number(found.sure)));
+	/* And nothing heard, nothing said. */
+	QCOMPARE(snurra_genre_of_bands(snurra_bands_heard{}).family, -1);
+}
+
+/*
  * How well the genre is found from what was heard alone, against the
  * files' own tags, with $SNURRA_GENRE_FILES a list of "path<TAB>tag": the
  * tag held back, the grids as kept. A measurement, not a pass or fail.
@@ -1168,6 +1208,50 @@ void beats_test::the_genres_of_files_named() {
 	            " the likeliest family, named or not, right %d (%.0f%%)\n",
 	            asked, named, family_right, named ? 100.0 * family_right / named : 0, genre_named, genre_right, likeliest_right, asked ? 100.0 * likeliest_right / asked : 0);
 	for (auto one = chosen.begin(); one != chosen.end(); ++one) std::printf("  likeliest %s: %d\n", qPrintable(one.key()), one.value());
+	QList<QPair<int, QString>> worst;
+	for (auto one = wrong.begin(); one != wrong.end(); ++one) worst << qMakePair(one.value(), one.key());
+	std::sort(worst.begin(), worst.end(), [](const auto &a, const auto &b) { return a.first > b.first; });
+	for (int i = 0; i < std::min<int>(15, int(worst.size())); ++i) std::printf("  %4d  %s\n", worst[i].first, qPrintable(worst[i].second));
+}
+
+/*
+ * The network's genre (snurra_genre_of_bands) against the files' own tags,
+ * with $SNURRA_GENRE_FILES as above: each file heard whole, as the full
+ * scan does, every $SNURRA_GENRE_EVERY-th of the list (default 5) so a
+ * long list is sampled across. The tags are weak -- the holder's
+ * collection's are often wrong -- so this says how far the two agree,
+ * not how often the network is right. A measurement, not a pass or fail.
+ */
+void beats_test::the_heard_genres_of_files_named() {
+	const QString list = qEnvironmentVariable("SNURRA_GENRE_FILES");
+	if (list.isEmpty()) QSKIP("no $SNURRA_GENRE_FILES");
+	QFile names(list);
+	QVERIFY(names.open(QIODevice::ReadOnly));
+	const int every = std::max(1, qEnvironmentVariableIntValue("SNURRA_GENRE_EVERY") ? qEnvironmentVariableIntValue("SNURRA_GENRE_EVERY") : 5);
+	const auto &all = snurra_genres();
+	auto family_of = [&all](int i) { return QString::fromLatin1(all[size_t(i)].family); };
+	int line_number = 0, asked = 0, named = 0, family_right = 0, likeliest_right = 0;
+	QMap<QString, int> wrong;
+	while (!names.atEnd()) {
+		const QStringList line = QString::fromUtf8(names.readLine()).trimmed().split(QLatin1Char('\t'));
+		if (line.size() < 2 || line_number++ % every) continue;
+		const int truth = snurra_genre_of_tag(line[1]);
+		if (truth < 0) continue;
+		std::unique_ptr<snurra_source> source = snurra_open_source(line[0], SNURRA_YEAR_RATE, 0);
+		if (!source || source->stand_in()) continue;
+		const snurra_genre_found got = snurra_genre_of_bands(snurra_hear_bands(*source, SNURRA_YEAR_RATE));
+		++asked;
+		if (got.likeliest >= 0 && family_of(got.likeliest) == family_of(truth)) ++likeliest_right;
+		if (got.family >= 0) {
+			++named;
+			if (family_of(got.family) == family_of(truth)) ++family_right;
+			else wrong[family_of(truth) + QStringLiteral(" as ") + family_of(got.family)]++;
+		}
+		std::printf("%-22s %-50s  %s\n", qPrintable(line[1].left(22)), qPrintable(got.why.left(50)), qPrintable(QFileInfo(line[0]).fileName().left(50)));
+		std::fflush(stdout);
+	}
+	std::printf("%d tunes heard: %d named, the family as the tag says %d (%.0f%%); the likeliest family as the tag says %d (%.0f%%)\n", asked, named,
+	            family_right, named ? 100.0 * family_right / named : 0, likeliest_right, asked ? 100.0 * likeliest_right / asked : 0);
 	QList<QPair<int, QString>> worst;
 	for (auto one = wrong.begin(); one != wrong.end(); ++one) worst << qMakePair(one.value(), one.key());
 	std::sort(worst.begin(), worst.end(), [](const auto &a, const auto &b) { return a.first > b.first; });

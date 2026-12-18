@@ -9,6 +9,9 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <tuple>
+
+#include "snurra/year.h"
 
 Q_LOGGING_CATEGORY(genre_log, "snurra.genre")
 
@@ -397,5 +400,73 @@ snurra_genre_found snurra_find_genre(const snurra_heard_traits &heard) {
 	}
 	found.why = QStringLiteral("%1 by %2 over the next family").arg(QLatin1String(GENRES[size_t(best)].name)).arg(family_sure, 0, 'f', 2);
 	qCDebug(genre_log, "%s: %s (%.2f)", qUtf8Printable(heard.tag), GENRES[size_t(found.genre)].name, found.sure);
+	return found;
+}
+
+namespace {
+#include "genre_weights.inc"   /* GENRE_BANDS, _HIDDEN, _CLASSES, _NAMES; _MEAN, _SCALE; _IN, _IN_BIAS; _OUT, _OUT_BIAS */
+static_assert(GENRE_BANDS * 5 == int(std::tuple_size<decltype(snurra_bands_heard::raw)>::value), "the genre's network hears what the year's pass gives");
+}
+
+snurra_genre_found snurra_genre_of_bands(const snurra_bands_heard &bands) {
+	snurra_genre_found found;
+	if (!bands.known) return found;
+	/* Its outputs by name to the taxonomy's entries: an entry added or
+	 * moved since it was taught is no other's. */
+	static const std::vector<int> entry_of = [] {
+		std::vector<int> made(GENRE_CLASSES, -1);
+		for (int c = 0; c < GENRE_CLASSES; ++c)
+			for (int i = 0; i < int(GENRES.size()); ++i)
+				if (QLatin1String(GENRES[size_t(i)].name) == QLatin1String(GENRE_NAMES[c])) made[size_t(c)] = i;
+		return made;
+	}();
+	constexpr int WIDTH = 5 * GENRE_BANDS;
+	float heard[WIDTH];
+	for (int i = 0; i < WIDTH; ++i) heard[i] = float(std::clamp((double(bands.raw[size_t(i)]) - GENRE_MEAN[i]) / GENRE_SCALE[i], -4.0, 4.0));
+	if (genre_log().isDebugEnabled()) {
+		QString seen;
+		for (int i = 0; i < WIDTH; ++i) seen += QString::number(heard[i], 'f', 1) + QLatin1Char(' ');
+		qCDebug(genre_log, "the numbers heard against the taught: %s", qUtf8Printable(seen));
+	}
+	std::vector<double> said(GENRE_CLASSES, 0.0);
+	for (int h = 0; h < GENRE_HIDDEN; ++h) {
+		double v = GENRE_IN_BIAS[h];
+		for (int i = 0; i < WIDTH; ++i) v += double(GENRE_IN[h * WIDTH + i]) * heard[i];
+		if (v <= 0) continue;
+		for (int c = 0; c < GENRE_CLASSES; ++c) said[size_t(c)] += v * double(GENRE_OUT[c * GENRE_HIDDEN + h]);
+	}
+	double top = -1e300;
+	for (int c = 0; c < GENRE_CLASSES; ++c) top = std::max(top, said[size_t(c)] += GENRE_OUT_BIAS[c]);
+	double all = 0;
+	for (double &v : said) all += v = std::exp(v - top);
+	std::map<int, double> families;
+	for (int c = 0; c < GENRE_CLASSES; ++c) {
+		said[size_t(c)] /= all;
+		if (entry_of[size_t(c)] >= 0) families[family_of(entry_of[size_t(c)])] += said[size_t(c)];
+	}
+	int best = -1;
+	double first = 0, second = 0;
+	for (const auto &[f, p] : families) {
+		if (p > first) {
+			second = first;
+			first = p;
+			best = f;
+		} else if (p > second) {
+			second = p;
+		}
+	}
+	found.likeliest = best;
+	if (best < 0 || first - second < 0.4) {
+		found.why = QStringLiteral("heard as no one family: %1 by %2").arg(best >= 0 ? QLatin1String(GENRES[size_t(best)].name) : QLatin1String("-")).arg(first - second, 0, 'f', 2);
+		return found;
+	}
+	found.family = found.genre = best;
+	found.sure = first - second;
+	for (int c = 0; c < GENRE_CLASSES; ++c) {
+		const int e = entry_of[size_t(c)];
+		if (e >= 0 && e != best && family_of(e) == best && said[size_t(c)] > 0.5 * first) found.genre = e;
+	}
+	found.why = QStringLiteral("heard as %1, %2 of it, %3 over the next").arg(QLatin1String(GENRES[size_t(found.genre)].name)).arg(first, 0, 'f', 2).arg(first - second, 0, 'f', 2);
+	qCDebug(genre_log, "%s", qUtf8Printable(found.why));
 	return found;
 }

@@ -237,6 +237,8 @@ struct snurra_tags {
 	QString released;
 	QString album, genre;
 	QString genre_by_hand;   /* a genre a person gave it, beside it (beside.h); shown over `genre` */
+	QString genre_heard;     /* the genre heard (genre.h), where one stands out; and by how much */
+	double genre_heard_sure = 0;
 	qint64 length_us = 0;   /* as its container says, 0 unknown */
 	double bpm = 0;   /* not tags: the library's, from beats.h's cache */
 	int key = -1;

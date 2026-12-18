@@ -67,4 +67,16 @@ struct snurra_genre_found {
 };
 snurra_genre_found snurra_find_genre(const snurra_heard_traits &heard);
 
+/*
+ * The genre heard, as the year is (year.h, project.md #genre): the Bark
+ * bands put through a network taught on the AcousticBrainz Genre dataset
+ * by what its sources -- Discogs, Last.fm, tagtraum -- agree on. A family
+ * named where its probability stands 0.4 above the next family's (on the
+ * dataset's own recordings, right some nine times in ten); a subgenre of
+ * it where it holds over half the family's. `sure` is that margin.
+ */
+constexpr int SNURRA_GENRE_VERSION = 1;
+struct snurra_bands_heard;
+snurra_genre_found snurra_genre_of_bands(const snurra_bands_heard &heard);
+
 #endif

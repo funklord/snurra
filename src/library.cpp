@@ -152,6 +152,10 @@ void scans_into(snurra_tags &tags, const QString &path) {
 	tags.sounds_like = year.value.value(QLatin1String("year")).toInt();
 	tags.sounds_like_spread = year.value.value(QLatin1String("spread")).toInt();
 	tags.guessed |= year.tier == SNURRA_SCAN_QUICK ? snurra_tags::LIKE : 0;
+	/* The genre heard with it, where one stood out (genre.h). */
+	const snurra_scanned genre = known.value(QStringLiteral("genre"));
+	tags.genre_heard = genre.value.value(QLatin1String("genre")).toString();
+	tags.genre_heard_sure = genre.value.value(QLatin1String("sure")).toDouble();
 }
 
 /* A folder's name as shown: Android's storage, /storage/emulated/0,
@@ -1933,12 +1937,21 @@ void snurra_library::tagged(const std::vector<std::pair<QString, snurra_tags>> &
 		}
 		if (QStandardItem *released = m_model->item(name->row(), RELEASED); released && !tags.released.isEmpty()) released->setText(tags.released);
 		if (QStandardItem *album = m_model->item(name->row(), ALBUM); album && !tags.album.isEmpty()) album->setText(tags.album);
-		/* Given by hand over the file's own tag, which may well be wrong. */
-		if (QStandardItem *genre = m_model->item(name->row(), GENRE); genre && (!tags.genre.isEmpty() || !tags.genre_by_hand.isEmpty())) {
-			genre->setText(tags.genre_by_hand.isEmpty() ? tags.genre : tags.genre_by_hand);
-			genre->setToolTip(tags.genre_by_hand.isEmpty() ? QString()
-			                  : tags.genre.isEmpty() ? tr("Given by hand")
-			                                         : tr("Given by hand; the file says %1").arg(tags.genre));
+		/* Given by hand first; then as heard, where one stood out; then the
+		 * file's own tag, which may well be wrong (project.md #genre). */
+		if (QStandardItem *genre = m_model->item(name->row(), GENRE); genre && (!tags.genre.isEmpty() || !tags.genre_by_hand.isEmpty() || !tags.genre_heard.isEmpty())) {
+			const bool heard = tags.genre_by_hand.isEmpty() && !tags.genre_heard.isEmpty();
+			genre->setText(!tags.genre_by_hand.isEmpty() ? tags.genre_by_hand : heard ? tags.genre_heard : tags.genre);
+			QString said;
+			if (!tags.genre_by_hand.isEmpty()) said = tags.genre.isEmpty() ? tr("Given by hand") : tr("Given by hand; the file says %1").arg(tags.genre);
+			else if (heard)
+				said = (tags.genre.isEmpty() ? tr("Heard as this, %1 over the next family").arg(tags.genre_heard_sure, 0, 'f', 2)
+				                             : tr("Heard as this, %1 over the next family; the file says %2").arg(tags.genre_heard_sure, 0, 'f', 2).arg(tags.genre))
+				       + tr(" -- right some nine times in ten on the recordings it was taught by");
+			genre->setToolTip(said);
+			QFont font = genre->font();
+			font.setItalic(heard);
+			genre->setFont(font);
 		}
 		if (QStandardItem *length = m_model->item(name->row(), LENGTH); length && tags.length_us > 0) {
 			const qint64 s = (tags.length_us + 500000) / 1000000;
@@ -2436,18 +2449,14 @@ QPixmap snurra_library::sign_of(int kind, bool played) const {
 /* Written beside them now, not in 20 s: a list opened before would read
  * the old (beside.h); shown at once, in their rows, where they stand. */
 void snurra_library::set_genre(const QStringList &paths, const QString &genre) {
-	for (const QString &path : paths) {
-		snurra_put_genre_beside(path, genre);
-		QStandardItem *name = m_items.value(path);
-		QStandardItem *cell = name ? m_model->item(name->row(), GENRE) : nullptr;
-		if (!cell) continue;
-		snurra_tags own;
-		QString stamp;
-		const QString file = snurra_stored_tags_as_kept(path, own, stamp) ? own.genre : QString();
-		cell->setText(genre.isEmpty() ? file : genre);
-		cell->setToolTip(genre.isEmpty() ? QString() : file.isEmpty() ? tr("Given by hand") : tr("Given by hand; the file says %1").arg(file));
-	}
+	for (const QString &path : paths) snurra_put_genre_beside(path, genre);
 	snurra_write_beside_now();
+	/* Shown as any change of a row is, where it stands (tagged): given by
+	 * hand, else heard, else the file's. */
+	std::vector<std::pair<QString, snurra_tags>> told;
+	for (const QString &path : paths)
+		if (snurra_tags tags; m_items.contains(path) && tags_of(path, tags)) told.emplace_back(path, tags);
+	if (!told.empty()) tagged(told);
 	qCInfo(library_log, "%d tunes given the genre \"%s\" by hand", int(paths.size()), qUtf8Printable(genre));
 }
 

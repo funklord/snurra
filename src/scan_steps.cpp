@@ -14,6 +14,7 @@
 #include "snurra/sections.h"
 #include "snurra/source.h"
 #include "snurra/year.h"
+#include "snurra/genre.h"
 #ifdef CONFIG_SNURRA_STEMS
 #include "snurra/separate.h"
 #endif
@@ -233,12 +234,28 @@ bool put_year(const snurra_year &found, QHash<QString, QJsonObject> &made) {
 	return true;
 }
 
+/* The genre heard from the same Bark bands as the year (genre.h): kept
+ * where a family stands out, with what was likeliest otherwise too. */
+void put_genre(const snurra_genre_found &found, QHash<QString, QJsonObject> &made) {
+	const auto &all = snurra_genres();
+	auto name = [&all](int i) { return i >= 0 ? QString::fromLatin1(all[size_t(i)].name) : QString(); };
+	made.insert(QStringLiteral("genre"), { { QStringLiteral("genre"), name(found.genre) }, { QStringLiteral("family"), name(found.family) },
+	                                       { QStringLiteral("likeliest"), name(found.likeliest) }, { QStringLiteral("sure"), found.sure } });
+}
+
 bool hear_year(const snurra_scan_input &input, bool quick, QHash<QString, QJsonObject> &made) {
 	const std::unique_ptr<snurra_source> source = snurra_open_source(input.path, SNURRA_YEAR_RATE, 0, input.stop);
 	if (!source || source->stand_in() || source->length() <= 0) return false;
-	if (!quick) return put_year(snurra_sounds_like(*source, SNURRA_YEAR_RATE, input.stop), made);
-	pieces_source pieces(*source, glanced(source->length(), SNURRA_YEAR_RATE));
-	return put_year(snurra_sounds_like(pieces, SNURRA_YEAR_RATE, input.stop), made);
+	snurra_bands_heard bands;
+	if (!quick) {
+		bands = snurra_hear_bands(*source, SNURRA_YEAR_RATE, input.stop);
+	} else {
+		pieces_source pieces(*source, glanced(source->length(), SNURRA_YEAR_RATE));
+		bands = snurra_hear_bands(pieces, SNURRA_YEAR_RATE, input.stop);
+	}
+	if (!bands.known) return false;
+	put_genre(snurra_genre_of_bands(bands), made);
+	return put_year(snurra_year_of(bands), made);
 }
 }
 
@@ -304,7 +321,7 @@ const snurra_scan_pipeline &snurra_scan_all() {
 		{
 			snurra_scan_step year;
 			year.name = QStringLiteral("year");
-			year.gives = { { QStringLiteral("year"), SNURRA_YEAR_VERSION, SNURRA_YEAR_VERSION } };
+			year.gives = { { QStringLiteral("year"), SNURRA_YEAR_VERSION, SNURRA_YEAR_VERSION }, { QStringLiteral("genre"), SNURRA_GENRE_VERSION, SNURRA_GENRE_VERSION } };
 			year.quick = [](const snurra_scan_input &input, QHash<QString, QJsonObject> &made) { return hear_year(input, true, made); };
 			year.full = [](const snurra_scan_input &input, QHash<QString, QJsonObject> &made) { return hear_year(input, false, made); };
 			steps.push_back(year);

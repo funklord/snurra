@@ -5264,7 +5264,7 @@ dB back down and snurra's output up as much.
 
 ### A tune's genre, found from what was heard {#genre}
 
-Status:  open 2026-12-18
+Status:  open 2026-12-19
 Decides: genre
 
 The holder, 2026-12-18: "we should try to find the genre very carefully
@@ -5320,6 +5320,29 @@ subgenres; AllMusic's, for research only, left out) kept on the NAS at
 `~/nas/snurra-data/acousticbrainz-genre` (the holder: "keep the data this
 time"). First whether its sources can be authoritative at all (the
 holder: "Need to check first"), by how they agree with each other.
+
+**Whether the sources can be authoritative** (measured 2026-12-18, their
+spellings evened out): none can alone. Pairs agree on the family 65 to 76
+per cent of the time, all three 60; on the subgenre 33 to 55. Discogs
+labels a release, not a recording. So a recording is taught by
+agreement (`tool/genre_train.py`): the most particular entry two sources
+name alike; where one source alone speaks, its entry at half the weight;
+where they disagree, nothing. Rock is most of the dataset, so each entry's
+examples weigh 1/sqrt of their number.
+
+**Taught, 2026-12-19**: 1.77 million recordings' numbers read
+(`tool/genre_features.py`, from the dataset's ten archives, 37 GB), 890,037
+taught and the network judged on the 190,967 of the validation half, never
+taught on: a family right 61% of the time when made to answer; **86% where
+it stands 0.4 above the next family, which it does for 46% of them**; 93% at
+0.6 (a third); the very subgenre 38% where there is one. 135 in, 128 hidden,
+186 out, `src/genre_weights.inc`, 420 kB of source. snurra hears the genre in
+the same pass and from the same numbers as the year (`snurra_hear_bands`),
+and names a family only where it stands 0.4 above the next, a subgenre of it
+where that holds over half the family. Shown in the Genre column, in italics
+and saying so, only where nothing was given by hand; the file's own tag where
+nothing stood out. `the_heard_genres_of_files_named` measures it against the
+collection's tags -- agreement with weak labels, not rightness.
 
 ### A deck's waveform opened into its stems {#stem-lanes}
 

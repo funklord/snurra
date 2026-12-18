@@ -60,7 +60,7 @@ double variance_of(const std::vector<float> &values, double mean) {
 }
 }
 
-snurra_year snurra_sounds_like(snurra_source &source, int rate, const std::function<bool()> &stop) {
+snurra_bands_heard snurra_hear_bands(snurra_source &source, int rate, const std::function<bool()> &stop) {
 	if (rate <= 0) return {};
 	std::array<int, ALL_BANDS + 1> edge{};
 	for (int b = 0; b <= ALL_BANDS; ++b) edge[size_t(b)] = std::min(WINDOW / 2 + 1, int(std::lround(EDGE[b] * WINDOW / rate)));
@@ -101,12 +101,13 @@ snurra_year snurra_sounds_like(snurra_source &source, int rate, const std::funct
 	std::array<double, BANDS> mean{};
 	for (size_t b = 0; b < size_t(BANDS); ++b) sum += mean[b] = mean_of(bands[b]);
 	if (frames < 400 || sum < 1e-6) {
-		qCDebug(year_log, "%zu frames of %.3g in all: too little to say a year by", frames, sum);
+		qCDebug(year_log, "%zu frames of %.3g in all: too little to say a year or a genre by", frames, sum);
 		return {};
 	}
 	/* As taught: each band against its own mean, the means against their
 	 * sum, so how loud it is says nothing. */
-	std::array<float, 5 * BANDS> heard{};
+	snurra_bands_heard out;
+	out.known = true;
 	for (size_t b = 0; b < size_t(BANDS); ++b) {
 		std::vector<float> &band = bands[b];
 		const double m = mean[b] / sum + 1e-12, scale = 1 / sum;
@@ -117,8 +118,19 @@ snurra_year snurra_sounds_like(snurra_source &source, int rate, const std::funct
 		std::nth_element(band.begin(), band.begin() + std::ptrdiff_t(frames / 2), band.end());
 		const double of[5] = { std::log(m), std::log(deviation + 1e-12) - std::log(m), std::log(double(band[frames / 2]) * scale + 1e-12) - std::log(m),
 			               std::log(change_mean * scale + 1e-12) - std::log(m), std::log(change_deviation + 1e-12) - std::log(m) };
-		for (size_t k = 0; k < 5; ++k) heard[k * size_t(BANDS) + b] = float(std::clamp((of[k] - double(MEAN[k * size_t(BANDS) + b])) / double(SCALE[k * size_t(BANDS) + b]), -4.0, 4.0));
+		for (size_t k = 0; k < 5; ++k) out.raw[k * size_t(BANDS) + b] = float(of[k]);
 	}
+	return out;
+}
+
+snurra_year snurra_sounds_like(snurra_source &source, int rate, const std::function<bool()> &stop) {
+	return snurra_year_of(snurra_hear_bands(source, rate, stop));
+}
+
+snurra_year snurra_year_of(const snurra_bands_heard &bands) {
+	if (!bands.known) return {};
+	std::array<float, 5 * BANDS> heard{};
+	for (size_t i = 0; i < heard.size(); ++i) heard[i] = float(std::clamp((double(bands.raw[i]) - double(MEAN[i])) / double(SCALE[i]), -4.0, 4.0));
 	std::array<double, CLASSES> said{};
 	for (size_t h = 0; h < size_t(HIDDEN); ++h) {
 		double v = double(IN_BIAS[h]);
