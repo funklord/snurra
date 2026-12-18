@@ -5534,17 +5534,16 @@ void snurra_dj_private::fill_wave(int i, snurra_deck_waves::deck &where) {
 		}
 		if (waves->stems_open(i) && !stems.isEmpty() && !deck->stem_fine[0]) {
 			QPointer<snurra_deck_waves> to = waves;
-			for (int s = 0; s < 4; ++s)
-				deck->stem_fine[s] = std::make_unique<snurra_peaks>(
-				        stems, rate, snurra_peaks::per_second(snurra_deck_waves::COLUMNS_A_SECOND),
-				        [to, i, s](int first, const std::vector<snurra_peak> &values) {
-					        QMetaObject::invokeMethod(
-					                to, [to, i, s, first, values] {
-						                if (to) to->set_stem_peaks(i, s, first, values);
-					                },
-					                Qt::QueuedConnection);
-				        },
-				        s + 1);
+			for (int s = 0; s < 4; ++s) {
+				auto told = [to, i, s](int first, const std::vector<snurra_peak> &values) {
+					QMetaObject::invokeMethod(
+					        to, [to, i, s, first, values] {
+						        if (to) to->set_stem_peaks(i, s, first, values);
+					        },
+					        Qt::QueuedConnection);
+				};
+				deck->stem_fine[s] = std::make_unique<snurra_peaks>(stems, rate, snurra_peaks::per_second(snurra_deck_waves::COLUMNS_A_SECOND), told, s + 1);
+			}
 			qCDebug(decks_log, "deck %d's stems read for its lane, from %s", i, qUtf8Printable(stems));
 		}
 		for (int s = 0; s < 4; ++s) {
