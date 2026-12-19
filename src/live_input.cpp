@@ -395,7 +395,11 @@ void snurra_live_input::find_own() {
 			both += y * (double(sample(from + i, c)) - sample(from + i - 1, c));
 			sent += y * y;
 		}
-	const float gain = float(std::clamp(both / std::max(1e-12, sent) / std::max(1e-6f, m_gain.load(std::memory_order_relaxed)), 0.0, 4.0));
+	float gain = float(std::clamp(both / std::max(1e-12, sent) / std::max(1e-6f, m_gain.load(std::memory_order_relaxed)), 0.0, 4.0));
+	/* One second's is some per cent off, by what the two tunes have in
+	 * common just then; the volume itself stands still, until moved. */
+	const float before = own_found();
+	if (before > 0 && std::abs(gain / before - 1) < 0.15f) gain = before + 0.2f * (gain - before);
 	if (!m_own_there.load(std::memory_order_relaxed) || m_own_by.load(std::memory_order_relaxed) != exact)
 		qCInfo(live_input_log, "snurra's own sound is in it, %lld frames from where the output says, at %.3f: taken out", (long long)(exact - by), double(gain));
 	m_own_by.store(exact, std::memory_order_relaxed);

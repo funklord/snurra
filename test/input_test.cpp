@@ -13,6 +13,7 @@
 
 #include "snurra/capture.h"
 #include "snurra/clock.h"
+#include "snurra/engine.h"
 #include "snurra/live_input.h"
 #include "snurra/own_sound.h"
 #include "snurra/source.h"
@@ -60,9 +61,9 @@ private:
 /* A tune: a kick on each beat, a hat between, a snare on two and four, a
  * chord a bar, i VI III VII in A minor, the same four bars round. Its
  * first beat on its first frame. */
-std::vector<float> tune(double bpm, double seconds, int rate, double noise = 0) {
+std::vector<float> tune(double bpm, double seconds, int rate, double noise = 0, unsigned seed = 3) {
 	std::vector<float> out(size_t(seconds * rate));
-	std::mt19937 random(3);
+	std::mt19937 random(seed);
 	std::normal_distribution<double> hiss(0, 1);
 	const std::array<std::array<int, 3>, 4> chords{ { { 57, 60, 64 }, { 53, 57, 60 }, { 60, 64, 67 }, { 55, 59, 62 } } };
 	const double beat = 60.0 / bpm;
@@ -163,6 +164,7 @@ private slots:
 	void snurras_own_sound_is_taken_out_of_it();
 	void alsas_capture_gives_what_was_played_and_when();
 	void what_the_computer_plays_is_heard_and_nothing_kept_from_it();
+	void another_players_beat_is_heard_past_snurras_own();
 };
 
 void input_test::it_is_heard_only_when_told_and_whole_whatever_its_clock() {
@@ -569,7 +571,7 @@ void input_test::snurras_own_sound_is_taken_out_of_it() {
 		std::shared_ptr<snurra_live_input> input = snurra_live_input::run(std::move(owned));
 		auto own = std::make_shared<snurra_own_sound>();
 		input->take_out(own);
-		const std::vector<float> deck = tune(120, 30, 48000), other = tune(133, 30, 48000);
+		const std::vector<float> deck = tune(120, 30, 48000), other = tune(133, 30, 48000, 0, 4);
 		const int64_t origin = snurra_clock_us();
 		std::vector<float> sent(2 * 480), come(2 * 480);
 		float wrongly = 0;
@@ -708,6 +710,76 @@ void input_test::what_the_computer_plays_is_heard_and_nothing_kept_from_it() {
 	QTest::qWait(1500);
 	QVERIFY(input->loudness().rms_db < -100);
 	QVERIFY(input->newest() > to + 48000);
+#else
+	QSKIP("no ALSA");
+#endif
+}
+
+/*
+ * The whole way: snurra's engine playing a tune of 120 and another player
+ * one of 133 on one card, shared by a dmix on the loopback; the input
+ * reads the card's buffer, finds what the engine sent in it as it was sent
+ * and takes it out, and hears the other's beat where the other has it.
+ */
+void input_test::another_players_beat_is_heard_past_snurras_own() {
+#if SNURRA_ALSA
+	if (snd_card_get_index("Loopback") < 0) QSKIP("no loopback card here");
+	const QByteArray card = QByteArray::number(snd_card_get_index("Loopback"));
+	QTemporaryDir dir;
+	QFile config(dir.filePath(QStringLiteral("asound.conf")));
+	QVERIFY(config.open(QIODevice::WriteOnly));
+	config.write("</usr/share/alsa/alsa.conf>\npcm.!default { type null }\npcm.room { type plug slave.pcm { type dmix ipc_key " + QByteArray::number(int(getpid()) % 30000 + 110000)
+	             + " slave { pcm \"hw:" + card + ",0,5\" format S32_LE rate 48000 period_size 1024 buffer_size 8192 } bindings { 0 0 1 1 } } }\n");
+	config.close();
+	const QByteArray was = qgetenv("ALSA_CONFIG_PATH");
+	qputenv("ALSA_CONFIG_PATH", config.fileName().toLocal8Bit());
+	auto back = qScopeGuard([&was] {
+		qputenv("ALSA_CONFIG_PATH", was);
+		snd_config_update_free_global();
+	});
+	snd_config_update_free_global();
+	class plays : public snurra_generator {
+	public:
+		explicit plays(std::vector<float> mono) : m_mono(std::move(mono)) {}
+		void render_add(float *out, int frames, int, int64_t) override {
+			for (int i = 0; i < frames; ++i, ++m_at)
+				for (int c = 0; c < 2; ++c) out[2 * i + c] += 0.7f * m_mono[m_at % m_mono.size()];
+		}
+
+	private:
+		std::vector<float> m_mono;
+		size_t m_at = 0;
+	};
+	auto engine = std::make_shared<snurra_engine>(QStringLiteral("alsa:room"), nullptr);
+	QCOMPARE(engine->output_name(), QStringLiteral("alsa:room"));
+	engine->add_generator(std::make_unique<plays>(tune(120, 32, 48000)));
+	std::atomic<bool> stop{ false };
+	std::thread other([&stop] {
+		snd_pcm_t *player = nullptr;
+		if (snd_pcm_open(&player, "room", SND_PCM_STREAM_PLAYBACK, 0) < 0) return;
+		snd_pcm_set_params(player, SND_PCM_FORMAT_FLOAT, SND_PCM_ACCESS_RW_INTERLEAVED, 2, 48000, 0, 150000);
+		const std::vector<float> mono = tune(133, 60.0 / 133 * 64, 48000, 0.01, 4);
+		std::vector<float> block(2 * 4800);
+		for (size_t at = 0; !stop; at += 4800) {
+			for (size_t i = 0; i < 4800; ++i) block[2 * i] = block[2 * i + 1] = 0.3f * mono[(at + i) % mono.size()];
+			if (snd_pcm_writei(player, block.data(), 4800) < 0) snd_pcm_prepare(player);
+		}
+		snd_pcm_close(player);
+	});
+	auto joined = qScopeGuard([&] {
+		stop = true;
+		other.join();
+	});
+	QString why;
+	std::shared_ptr<snurra_live_input> input = snurra_live_input::open(QStringLiteral("system:") + QString::fromLatin1(card) + QStringLiteral(",0,5"), &why);
+	QVERIFY2(input, qPrintable(why));
+	input->take_out(std::shared_ptr<snurra_own_sound>(engine, &engine->own_sound()));
+	QTRY_VERIFY_WITH_TIMEOUT(input->own_found() > 0, 10000);
+	QTest::qWait(18000);
+	qInfo("snurra's own at %.4f; the beat %.2f", double(input->own_found()), input->heard().bpm());
+	QVERIFY(std::abs(input->own_found() - 1) < 0.03f);
+	QVERIFY(input->heard().beat);
+	QVERIFY(std::abs(input->heard().bpm() - 133) < 0.4 || std::abs(input->heard().bpm() - 66.5) < 0.2);
 #else
 	QSKIP("no ALSA");
 #endif
