@@ -67,6 +67,7 @@
 #include "step_back.h"
 #include "qtkit/qtkit_back_key.h"
 #include "storage_access.h"
+#include "listening.h"
 #include "opened.h"
 #endif
 
@@ -551,6 +552,7 @@ int main(int argc, char *argv[]) {
 #ifdef Q_OS_ANDROID
 		new qtkit_back_key(app, [player = QPointer<snurra_dj>(player)] { return snurra_step_back(player); });
 		snurra_keep_in_window(app);
+		snurra_listen_on(player);
 		player->set_layout_by_screen(true);
 		player->showMaximized();
 		/* A tune given by another app, a file manager say: on a deck that

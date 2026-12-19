@@ -5420,6 +5420,15 @@ recognition, the one Android's compatibility rules hold to a flat response
 with no noise suppression or automatic gain -- and `file:` for the tests.
 The suite opens none unless a test names it (`SNURRA_INPUT`).
 
+**On a phone with its screen off** (2026-12-19) Android silences an app's
+microphone once it has been out of sight for a minute, unless a foreground
+service of the type microphone was started while it was in sight:
+`snurra_listening.java`, for as long as LISTEN is on, its notification with a
+Stop. Apart from `snurra_session`, which is for what plays. Measured on API
+34, the same minutes with and without: silenced after 59 s, and not after
+100. A declaration of it is Google Play's to ask for. Not yet: a real
+microphone; the emulator gives silence, and its injectAudio crashes it.
+
 **In the decks' view** (`input_panel.h`, INPUT): LISTEN opens it, HEAR puts
 it in the mix, CUE in the headphones, SYNC DECKS keeps every deck that plays
 on its beat, heard or not: four times a second the deck's tempo is the
