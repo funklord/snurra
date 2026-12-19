@@ -209,25 +209,29 @@ bool snurra_live_input::frame_at(int64_t us, double &frame) const {
 }
 
 /* The ear: every other second the last quarter of a minute is read as a
- * track is, at half the rate, which holds all that beats and keys are in. */
+ * track is -- less often on a machine it takes longer, so that it is never
+ * over an eighth of a core. At the whole rate: at half, as the rating has
+ * it, the detector's steps are 21 ms, and the beat was found within 9 ms
+ * and 0.1 BPM where this has it within 3 and 0.02, for 154 ms of work
+ * instead of 80 (the ml350, 2026-12-19). */
 void snurra_live_input::listen() {
 	int64_t heard_to = 0;
+	double every = EVERY_S;
 	while (!m_stop) {
 		std::this_thread::sleep_for(std::chrono::milliseconds(50));
 		const int64_t to = newest();
-		if (double(to - heard_to) < EVERY_S * m_rate || double(to) < LEAST_S * m_rate) continue;
+		if (double(to - heard_to) < every * m_rate || double(to) < LEAST_S * m_rate) continue;
 		heard_to = to;
-		const int by = m_rate >= 44100 ? 2 : 1, rate = m_rate / by;
 		const int64_t from = std::max<int64_t>(0, to - int64_t(EAR_S * m_rate));
 		std::vector<float> window;
-		window.reserve(size_t((to - from) / by));
+		window.reserve(size_t(to - from));
 		double late = 0;   /* the last two seconds' */
-		for (int64_t i = from; i + by <= to; i += by) {
-			const float v = by == 2 ? 0.5f * (mono(i) + mono(i + 1)) : mono(i);
+		for (int64_t i = from; i < to; ++i) {
+			const float v = mono(i);
 			window.push_back(v);
 			if (to - i < 2 * m_rate) late += double(v) * v;
 		}
-		if (std::sqrt(late * by / (2.0 * m_rate)) < double(QUIET)) {
+		if (std::sqrt(late / (2.0 * m_rate)) < double(QUIET)) {
 			std::lock_guard<std::mutex> hold(m_lock);
 			if (m_beat || m_key >= 0) qCDebug(live_input_log, "quiet: its beat is let go of");
 			m_beat = false;
@@ -237,11 +241,12 @@ void snurra_live_input::listen() {
 		}
 		const int64_t began = snurra_clock_us();
 		heard_source source(std::move(window));
-		const snurra_beat_grid found = snurra_find_beats(source, rate, [this] { return m_stop.load(std::memory_order_relaxed); });
+		const snurra_beat_grid found = snurra_find_beats(source, m_rate, [this] { return m_stop.load(std::memory_order_relaxed); });
 		if (m_stop) return;
 		qCDebug(live_input_log, "heard %.1f s in %lld ms: %.2f BPM (%.1f), key %d (%.2f)", double(to - from) / m_rate, (long long)(snurra_clock_us() - began) / 1000,
 		        found.valid() ? found.bpm() : 0.0, found.confidence, found.key, found.key_fit);
-		follow_beat(found, double(from) + found.first * by, double(to));
+		every = std::max(EVERY_S, 8 * double(snurra_clock_us() - began) / 1e6);
+		follow_beat(found, double(from) + found.first, double(to));
 	}
 }
 

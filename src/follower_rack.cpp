@@ -423,7 +423,19 @@ std::vector<std::shared_ptr<snurra_follower>> snurra_follower_rack::for_render()
  * followed within a beat's fraction. */
 void snurra_follower_rack::tell() {
 	if (!m_tiles) return;
-	const snurra_follower::lead_t lead = snurra_follower_lead(m_tiles());
+	snurra_follower::lead_t lead = snurra_follower_lead(m_tiles());
+	snurra_live_input::lead_t live;
+	m_live = !lead.playing && other_lead && other_lead(live);
+	if (m_live) {
+		lead = snurra_follower::lead_t();
+		lead.source = live.source;
+		lead.grid = live.grid;
+		lead.at_us = live.at_us;
+		lead.frame = live.frame;
+		lead.rate = live.grid.rate;
+		lead.tempo = live.tempo;
+		lead.playing = true;
+	}
 	for (const std::unique_ptr<device_t> &one : m_devices)
 		if (one->follower) one->follower->follow(lead);
 	/* Lit from the press until it has been played. */
@@ -433,7 +445,7 @@ void snurra_follower_rack::tell() {
 
 QString snurra_follower_rack::waiting() const {
 	const bool any = std::any_of(m_devices.begin(), m_devices.end(), [](const std::unique_ptr<device_t> &one) { return one->follower && one->follower->on(); });
-	if (!any || !m_tiles) return QString();
+	if (!any || !m_tiles || m_live) return QString();
 	bool playing = false, heard = false;
 	for (snurra_tile *tile : m_tiles()) {
 		if (!tile || !tile->playing()) continue;

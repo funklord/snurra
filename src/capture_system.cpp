@@ -81,13 +81,14 @@ stream_t find_running() {
 	for (const QString &card : cards.entryList({ QStringLiteral("card[0-9]*") }, QDir::Dirs, QDir::Name)) {
 		const QDir at(cards.filePath(card));
 		const bool looped = read_all(at.filePath(QStringLiteral("id"))).trimmed() == "Loopback";
-		for (const QString &pcm : at.entryList({ QStringLiteral("pcm*p") }, QDir::Dirs, QDir::Name))
+		for (const QString &pcm : at.entryList({ QStringLiteral("pcm*p") }, QDir::Dirs, QDir::Name)) {
 			for (const QString &sub : QDir(at.filePath(pcm)).entryList({ QStringLiteral("sub*") }, QDir::Dirs, QDir::Name)) {
 				const stream_t one = running(card.mid(4).toInt(), pcm.mid(3, pcm.size() - 4).toInt(), sub.mid(3).toInt());
 				if (one.format == stream_t::NONE) continue;
 				if (!looped) return one;
 				if (loopback.format == stream_t::NONE) loopback = one;
 			}
+		}
 	}
 	return loopback;
 }

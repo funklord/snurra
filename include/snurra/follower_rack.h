@@ -7,6 +7,8 @@
 #include <memory>
 #include <vector>
 
+#include "snurra/live_input.h"
+
 class QBoxLayout;
 class QFrame;
 class QLabel;
@@ -50,6 +52,10 @@ public:
 	 * may follow, asked twenty times a second once there is one. */
 	snurra_follower_rack(std::function<snurra_engine *()> engine, std::function<QList<snurra_tile *>()> tiles, QWidget *parent = nullptr);
 	~snurra_follower_rack() override;
+
+	/* What they follow where no tile leads: sound coming in (live_input.h);
+	 * false, nothing. */
+	std::function<bool(snurra_live_input::lead_t &)> other_lead;
 
 	/* The kinds there are: bass, drum, chord, guitar, organ. */
 	static QStringList kinds();
@@ -143,6 +149,7 @@ private:
 	void say_waiting();
 	void place_waiting();
 	QLabel *m_waiting = nullptr;
+	bool m_live = false;   /* what comes in leads them now */
 	int m_waited = 0;   /* tells in a row it has been so */
 
 	std::function<snurra_engine *()> m_engine_of;

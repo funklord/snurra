@@ -17,6 +17,16 @@
 #include "snurra/source.h"
 #ifdef CONFIG_SNURRA_DJ
 #include "snurra/rating.h"
+#include "snurra/controls.h"
+#include "snurra/embed.h"
+#include "snurra/follower_rack.h"
+#include "snurra/input_panel.h"
+#include "snurra/tile.h"
+
+#include <QComboBox>
+#include <QLabel>
+#include <QSettings>
+#include <QToolButton>
 #endif
 #ifdef CONFIG_SNURRA_FOLLOWERS
 #include "snurra/drum_follower.h"
@@ -109,6 +119,27 @@ std::vector<float> through(snurra_input_channel &channel, told_capture *device, 
 }
 }
 
+namespace {
+QString wav_of(const QTemporaryDir &dir, const QString &name, const std::vector<float> &mono, int rate) {
+	const QString path = dir.filePath(name);
+	QFile file(path);
+	if (!file.open(QIODevice::WriteOnly)) return QString();
+	QByteArray bytes;
+	QDataStream to(&bytes, QIODevice::WriteOnly);
+	to.setByteOrder(QDataStream::LittleEndian);
+	const quint32 size = quint32(mono.size() * 2);
+	to.writeRawData("RIFF", 4);
+	to << quint32(36 + size);
+	to.writeRawData("WAVEfmt ", 8);
+	to << quint32(16) << quint16(1) << quint16(1) << quint32(rate) << quint32(rate * 2) << quint16(2) << quint16(16);
+	to.writeRawData("data", 4);
+	to << size;
+	for (float v : mono) to << qint16(std::lround(std::clamp(v, -1.0f, 1.0f) * 32767));
+	file.write(bytes);
+	return path;
+}
+}
+
 class input_test : public QObject {
 	Q_OBJECT
 private slots:
@@ -120,6 +151,9 @@ private slots:
 	void a_file_comes_in_as_a_device_would_give_it();
 #ifdef CONFIG_SNURRA_DJ
 	void it_is_rated_though_unheard();
+	void noise_is_not_rated();
+	void the_decks_keep_to_it_and_all_take_it_where_none_plays();
+	void the_panel_opens_nothing_unasked_and_keeps_only_what_is_chosen();
 #endif
 #ifdef CONFIG_SNURRA_FOLLOWERS
 	void the_drums_follow_it();
@@ -216,7 +250,7 @@ void input_test::its_beat_and_key_are_found_through_a_rooms_noise() {
 			const double ratio = heard.bpm() / bpm;
 			qInfo("%.0f BPM, noise %.2f: %.2f BPM, a beat %.1f ms off, key %d", bpm, noise, heard.bpm(), beats * 60000 / bpm, heard.key);
 			QVERIFY2(std::abs(ratio - 1) < 0.003 || std::abs(ratio - 0.5) < 0.0015, qPrintable(QString::number(heard.bpm())));
-			QVERIFY2(std::abs(beats * 60000 / bpm) < 20, qPrintable(QString::number(beats * 60000 / bpm)));
+			QVERIFY2(std::abs(beats * 60000 / bpm) < 10, qPrintable(QString::number(beats * 60000 / bpm)));
 			/* A minor, or C major, which are the same notes. */
 			QVERIFY2(heard.key == 21 || heard.key == 0, qPrintable(QString::number(heard.key)));
 		}
@@ -240,26 +274,6 @@ void input_test::noise_and_quiet_have_no_beat() {
 	}
 }
 
-namespace {
-QString wav_of(const QTemporaryDir &dir, const QString &name, const std::vector<float> &mono, int rate) {
-	const QString path = dir.filePath(name);
-	QFile file(path);
-	if (!file.open(QIODevice::WriteOnly)) return QString();
-	QByteArray bytes;
-	QDataStream to(&bytes, QIODevice::WriteOnly);
-	to.setByteOrder(QDataStream::LittleEndian);
-	const quint32 size = quint32(mono.size() * 2);
-	to.writeRawData("RIFF", 4);
-	to << quint32(36 + size);
-	to.writeRawData("WAVEfmt ", 8);
-	to << quint32(16) << quint16(1) << quint16(1) << quint32(rate) << quint32(rate * 2) << quint16(2) << quint16(16);
-	to.writeRawData("data", 4);
-	to << size;
-	for (float v : mono) to << qint16(std::lround(std::clamp(v, -1.0f, 1.0f) * 32767));
-	file.write(bytes);
-	return path;
-}
-}
 
 void input_test::a_file_comes_in_as_a_device_would_give_it() {
 	QTemporaryDir dir;
@@ -299,6 +313,151 @@ void input_test::it_is_rated_though_unheard() {
 	QTRY_VERIFY_WITH_TIMEOUT(rating.now() >= 0, 20000);
 	qInfo("rated %d", rating.now());
 	QVERIFY(rating.now() > 40);
+}
+
+/* A room with nothing playing in it is no tune: a hiss at a microphone's
+ * level gets no number. */
+void input_test::noise_is_not_rated() {
+	auto owned = std::make_unique<told_capture>(48000);
+	told_capture *device = owned.get();
+	std::shared_ptr<snurra_live_input> input = snurra_live_input::run(std::move(owned));
+	snurra_rating rating(&input->tap(), input->rate());
+	std::mt19937 random(5);
+	for (const float level : { 0.003f, 0.05f }) {
+		std::normal_distribution<float> hiss(0, level);
+		std::vector<float> mono(48000 * 48);
+		for (float &v : mono) v = hiss(random);
+		const int64_t origin = snurra_clock_us();
+		for (size_t at = 0; at < mono.size(); at += 48000 * 3) {
+			give(device, mono, at, at + 48000 * 3, origin);
+			QTest::qWait(250);
+		}
+		QTest::qWait(1500);
+		qInfo("a hiss of %.3f rated %d", double(level), rating.now());
+		QCOMPARE(rating.now(), -1);
+	}
+}
+
+/*
+ * The decks' view with an input of 124 BPM: SYNC DECKS on, a deck playing
+ * a tune of 120 goes at 124, its beat on the input's within 10 ms and held
+ * there, with nothing of the input heard; SYNC, with no other deck, meets
+ * it too. And where no deck plays the followers and the rating take it.
+ */
+void input_test::the_decks_keep_to_it_and_all_take_it_where_none_plays() {
+	QTemporaryDir dir;
+	/* Whole phrases, so it goes round on the beat. */
+	qputenv("SNURRA_INPUT", "file:" + wav_of(dir, QStringLiteral("room.wav"), tune(124, 60.0 / 124 * 64, 48000), 48000).toLocal8Bit());
+	auto none = qScopeGuard([] { qputenv("SNURRA_INPUT", "none"); });
+	const QString slow = wav_of(dir, QStringLiteral("slow.wav"), tune(120, 64, 48000), 48000);
+	snurra_beat_grid grid;
+	grid.period = 24000;
+	grid.rate = 48000;
+	grid.confidence = 9;
+	grid.key = 21;
+	grid.key_fit = 0.9;
+	snurra_cache_beats(slow, -1, grid);
+	snurra_dj dj;
+	dj.resize(1100, 800);
+	dj.show();
+	auto *panel = dj.findChild<snurra_input_panel *>();
+	QVERIFY(panel && !panel->listening());
+	auto *lock = panel->findChild<QToolButton *>(QStringLiteral("snurra-input-lock"));
+	lock->click();   /* which listens as well */
+	QVERIFY(panel->listening() && panel->leads_decks() && !panel->heard());
+	int64_t at_us = 0;
+	double seconds = 0;
+	QTRY_VERIFY_WITH_TIMEOUT(panel->beat(at_us, seconds), 25000);
+	QVERIFY(std::abs(60 / seconds - 124) < 0.3);
+	/* RATE turns to it, nothing playing here; and back once a deck does. */
+	QTest::ignoreMessage(QtInfoMsg, QRegularExpression(QStringLiteral("^rated now: file:")));
+	dj.findChild<QToolButton *>(QStringLiteral("snurra-rating-toggle"))->click();
+	QTest::qWait(1000);
+#ifdef CONFIG_SNURRA_FOLLOWERS
+	auto *rack = dj.findChild<snurra_follower_rack *>();
+	snurra_follower *drums = rack->follower(QStringLiteral("drum"));
+	QVERIFY(drums);
+	drums->set_on(true);
+	QTRY_VERIFY_WITH_TIMEOUT(drums->bar_now() >= 0, 5000);
+	QVERIFY(drums->lead().source.startsWith(QLatin1String("snurra-live:")));
+	QVERIFY(rack->waiting().isEmpty());
+	drums->set_on(false);
+#endif
+	snurra_media media;
+	media.path = slow;
+	QVERIFY(dj.load(0, media));
+	snurra_tile *tile = dj.findChild<snurra_tile *>();
+	QVERIFY(tile);
+	QTRY_VERIFY_WITH_TIMEOUT(tile->beats().valid(), 10000);
+	QTest::ignoreMessage(QtInfoMsg, "rated now: what goes out");
+	tile->set_playing(true);
+	/* How far the deck's beat is from the input's now, in ms. */
+	auto apart = [&]() -> double {
+		if (!panel->beat(at_us, seconds)) return 1e9;
+		const int64_t now = snurra_clock_us();
+		double off = double(now - at_us) / 1e6 / seconds - tile->beat_phase(now);
+		return (off - std::round(off)) * seconds * 1000;
+	};
+	QTRY_VERIFY_WITH_TIMEOUT(std::abs(apart()) < 10, 8000);
+	double worst = 0;
+	for (int n = 0; n < 60; ++n) {
+		QTest::qWait(100);
+		worst = std::max(worst, std::abs(apart()));
+	}
+	qInfo("the deck at %.2f BPM, at most %.1f ms from the input's beat", tile->beats().bpm() * double(tile->tempo()), worst);
+	QVERIFY(std::abs(tile->beats().bpm() * double(tile->tempo()) - 124) < 0.3);
+	QVERIFY2(worst < 15, qPrintable(QString::number(worst)));
+	/* Let go of and set off, it stays off, until SYNC. */
+	lock->click();
+	tile->set_tempo(1);
+	QTest::qWait(1200);
+	QCOMPARE(tile->tempo(), 1.0f);
+	tile->request_sync();
+	QVERIFY(std::abs(tile->beats().bpm() * double(tile->tempo()) - 124) < 0.3);
+	QTRY_VERIFY_WITH_TIMEOUT(std::abs(apart()) < 12, 6000);
+	tile->request_key_sync();
+	auto *listen = panel->findChild<QToolButton *>(QStringLiteral("snurra-input-listen"));
+	listen->click();
+	QVERIFY(!panel->listening() && !panel->beat(at_us, seconds));
+}
+
+void input_test::the_panel_opens_nothing_unasked_and_keeps_only_what_is_chosen() {
+	QSettings kept(QStringLiteral("snurra"), QStringLiteral("snurra"));
+	kept.remove(QStringLiteral("input"));
+	QTemporaryDir dir;
+	std::shared_ptr<snurra_engine> engine = snurra_shared_engine();
+	const int before = engine->generators();
+	{
+		snurra_input_panel panel([engine] { return engine.get(); }, nullptr);
+		panel.show();
+		QVERIFY(!panel.listening());
+		kept.beginGroup(QStringLiteral("input"));
+		QVERIFY(kept.allKeys().isEmpty());
+		kept.endGroup();
+		/* None there: said, and nothing left on. */
+		auto *listen = panel.findChild<QToolButton *>(QStringLiteral("snurra-input-listen"));
+		auto *said = panel.findChild<QLabel *>(QStringLiteral("snurra-input-said"));
+		listen->click();
+		QVERIFY(!panel.listening() && !listen->isChecked());
+		QVERIFY(said->text().contains(QStringLiteral("no input of that kind")));
+		qputenv("SNURRA_INPUT", "file:" + wav_of(dir, QStringLiteral("tone.wav"), std::vector<float>(48000, 0.5f), 48000).toLocal8Bit());
+		auto none = qScopeGuard([] { qputenv("SNURRA_INPUT", "none"); });
+		listen->click();
+		QVERIFY(panel.listening());
+		QCOMPARE(engine->generators(), before);   /* listened to, not heard */
+		panel.findChild<QToolButton *>(QStringLiteral("snurra-input-hear"))->click();
+		QCOMPARE(engine->generators(), before + 1);
+		QVERIFY(panel.heard());
+		QTRY_VERIFY_WITH_TIMEOUT(engine->master_loudness().rms_db > -20, 4000);
+		auto *talk = panel.findChild<snurra_knob *>(QStringLiteral("snurra-input-talkover-db"));
+		talk->setValue(12);
+		QCOMPARE(kept.value(QStringLiteral("input/talkover_db")).toInt(), 12);
+		talk->setValue(talk->home());
+		kept.sync();
+		QVERIFY(!kept.contains(QStringLiteral("input/talkover_db")));
+	}
+	/* Gone, it leaves the mix. */
+	QTRY_COMPARE_WITH_TIMEOUT(engine->generators(), before, 5000);
 }
 #endif
 

@@ -80,6 +80,7 @@
 #include "snurra/deck_waves.h"
 #include "snurra/fx_panel.h"
 #include "snurra/sound_fx_panel.h"
+#include "snurra/input_panel.h"
 #include "snurra/touch_pad.h"
 #include "snurra/drum_sounds.h"
 #include "snurra/wave_style.h"
@@ -104,6 +105,7 @@
 
 Q_LOGGING_CATEGORY(decks_log, "snurra.decks", QtInfoMsg)
 Q_LOGGING_CATEGORY(continuous_log, "snurra.decks.continuous", QtInfoMsg)
+Q_LOGGING_CATEGORY(rated_log, "snurra.decks.rated", QtInfoMsg)
 
 namespace {
 
@@ -905,6 +907,27 @@ public:
 		}
 		snurra_show_over(sounds_window, on);
 	}
+	/* Sound coming in (input_panel.h), in a window its button opens or a
+	 * layout's slot "input"; and the decks kept on its beat, a few times a
+	 * second, while that is asked. */
+	snurra_input_panel *input = nullptr;
+	QDialog *input_window = nullptr;
+	QToolButton *input_button = nullptr;
+	bool input_placed = false;
+	void show_input(bool on) {
+		if (input_placed) return;
+		if (on) {
+			input_window->layout()->addWidget(input);
+			input->show();
+		}
+		snurra_show_over(input_window, on);
+	}
+	void keep_to_input();
+	/* What the rating listens to: what goes out; or the input, where that
+	 * is on and no deck has been heard for a while. */
+	std::shared_ptr<snurra_live_input> rated_input;
+	QString rates;   /* "", by itself; "output"; "input" */
+	void choose_rated();
 	void stop_preview();
 	int chosen_listener = 0;     /* the one a "listen here" moves */
 	QTimer *follow = nullptr;
@@ -997,6 +1020,8 @@ public:
 			control_widget(sounds->findChild<QWidget *>(QStringLiteral("snurra-sounds-level")), QStringLiteral("sound_level"));
 			control_widget(sounds->findChild<QWidget *>(QStringLiteral("snurra-sounds-echo-mix")), QStringLiteral("sound_echo"));
 		}
+		if (input)
+			for (const QPair<QString, QWidget *> &one : input->controls()) control_widget(one.second, one.first);
 		if (!mixer || !mixer->master().box) return;
 		control_widget(mixer->master().level, QStringLiteral("master_level"));
 		control_widget(mixer->master().low, QStringLiteral("master_eq_low"));
@@ -1135,6 +1160,7 @@ public:
 				return deck.onward->isChecked() || (deck.tile && (!(deck.tile->state().eq == snurra_eq()) || std::abs(deck.tile->filter()) >= 0.02f));
 			});
 		if (name == QLatin1String("pad")) return pad && (pad->touched() || pad->held());
+		if (name == QLatin1String("input")) return input && input->listening();
 		if (name == QLatin1String("sfx") && sounds && sounds->maker()) {
 			for (int p = 0; p < SNURRA_SOUND_ALL; ++p)
 				if (sounds->maker()->sounding(p)) return true;
@@ -1161,6 +1187,7 @@ public:
 			snurra_show_active(one, going(one->text()));
 		snurra_show_active(pad_button, going(QStringLiteral("pad")));
 		snurra_show_active(master_button, going(QStringLiteral("master")));
+		snurra_show_active(input_button, going(QStringLiteral("input")));
 #ifdef CONFIG_SNURRA_FOLLOWERS
 		snurra_show_active(rack_button, going(QStringLiteral("followers")));
 		if (drawer) snurra_show_active(drawer->handle(), going(QStringLiteral("followers")));
@@ -1260,6 +1287,7 @@ public:
 		if (browser) browser->set_touch(touch);
 		if (master_fx) master_fx->set_touch(touch, touch);
 		if (pad) pad->set_touch(touch);
+		if (input) input->set_touch(touch);
 #ifdef CONFIG_SNURRA_FOLLOWERS
 		if (rack) rack->set_touch(touch);
 		if (sounds) sounds->set_touch(touch);
@@ -3281,7 +3309,25 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 		d->rating_view = new snurra_rating_view(d->rating_window);
 		QVBoxLayout *rating_inside = new QVBoxLayout(d->rating_window);
 		rating_inside->setContentsMargins(4, 4, 4, 4);
-		rating_inside->addWidget(d->rating_view);
+		/* What is rated: by itself, where it is not chosen. */
+		d->rates = QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("rating/of")).toString();
+		auto *rated = new snurra_choice(d->rating_window);
+		rated->setObjectName(QStringLiteral("snurra-rating-of"));
+		rated->setAccessibleName(tr("What is rated"));
+		rated->setToolTip(tr("What goes out, or what comes in (INPUT); by itself, the input while it is listened to and nothing plays here"));
+		rated->addItem(tr("Rates: by itself"), QString());
+		rated->addItem(tr("Rates what goes out"), QStringLiteral("output"));
+		rated->addItem(tr("Rates the input"), QStringLiteral("input"));
+		rated->setCurrentIndex(std::max(0, rated->findData(d->rates)));
+		connect(rated, &QComboBox::activated, this, [this, rated] {
+			d->rates = rated->currentData().toString();
+			QSettings kept(QStringLiteral("snurra"), QStringLiteral("snurra"));
+			if (d->rates.isEmpty()) kept.remove(QStringLiteral("rating/of"));
+			else kept.setValue(QStringLiteral("rating/of"), d->rates);
+			d->choose_rated();
+		});
+		rating_inside->addWidget(rated);
+		rating_inside->addWidget(d->rating_view, 1);
 		d->rating_button = new QToolButton(this);
 		d->rating_button->setObjectName(QStringLiteral("snurra-rating-toggle"));
 		d->rating_button->setText(tr("RATE"));
@@ -3395,6 +3441,42 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 		d->buttons->addWidget(d->sounds_button);
 		connect(d->sounds_button, &QToolButton::toggled, this, [this](bool on) { d->show_sounds(on); });
 		connect(d->sounds_window, &QDialog::finished, this, [this] { d->sounds_button->setChecked(false); });
+		/* Sound coming in. */
+		d->input_window = new QDialog(this, Qt::Tool);
+		d->input_window->setObjectName(QStringLiteral("snurra-input-window"));
+		d->input_window->setWindowTitle(tr("Input"));
+		(new QVBoxLayout(d->input_window))->setContentsMargins(4, 4, 4, 4);
+		d->input = new snurra_input_panel(
+		        [this] {
+			        if (!d->engine) d->engine = snurra_shared_engine();
+			        return d->engine.get();
+		        },
+		        [this]() -> snurra_engine * {
+			        const size_t at = size_t(std::max(0, d->chosen_listener));
+			        return at < d->listeners.size() ? d->listeners[at]->engine.get() : nullptr;
+		        },
+		        this);
+		d->input->hide();
+		d->slot_widgets.insert(QStringLiteral("input"), d->input);
+		d->input_button = new QToolButton(this);
+		d->input_button->setObjectName(QStringLiteral("snurra-input-toggle"));
+		d->input_button->setText(tr("INPUT"));
+		d->input_button->setAccessibleName(tr("Input window"));
+		d->input_button->setToolTip(tr("A microphone, a line input, or what other programs here play: heard in the mix or not, rated, followed, and the decks kept on its beat"));
+		d->input_button->setCheckable(true);
+		snurra_show_on(d->input_button);
+		snurra_dj_private::may_narrow(d->input_button);
+		d->buttons->addWidget(d->input_button);
+		connect(d->input_button, &QToolButton::toggled, this, [this](bool on) { d->show_input(on); });
+		connect(d->input_window, &QDialog::finished, this, [this] { d->input_button->setChecked(false); });
+		connect(d->input, &snurra_input_panel::changed, this, [this] { d->choose_rated(); });
+#ifdef CONFIG_SNURRA_FOLLOWERS
+		d->rack->other_lead = [this](snurra_live_input::lead_t &lead) { return d->input->lead(lead); };
+#endif
+		QTimer *keeping = new QTimer(this);
+		keeping->setInterval(250);
+		connect(keeping, &QTimer::timeout, this, [this] { d->keep_to_input(); });
+		keeping->start();
 		d->name_master();
 		/* The master's beat kept on the leading deck's, while it has any
 		 * effect: a few times a second is near enough for its phase,
@@ -3742,6 +3824,16 @@ bool snurra_dj::set_layout(const QString &which, QString *error) {
 			d->sounds->hide();
 			d->show_sounds(d->sounds_button->isChecked());
 		}
+		d->input_placed = placed.contains(QStringLiteral("input"));
+		button_row::offer(d->input_button, !d->input_placed);
+		if (d->input_placed) {
+			d->input_button->setChecked(false);
+			d->input_window->hide();
+			d->input->show();
+		} else {
+			d->input->hide();
+			d->show_input(d->input_button->isChecked());
+		}
 		d->layout_now = which;
 		d->make_sections();
 		d->set_touch(d->layout.touch());
@@ -3805,6 +3897,7 @@ snurra_screen *snurra_dj::dance_screen() const { return d->dance_screen; }
 
 snurra_dj::~snurra_dj() {
 	d->rating.reset();   /* its thread, listening to the engine */
+	d->rated_input.reset();
 #ifdef CONFIG_SNURRA_FOLLOWERS
 	/* First, while the engine and the decks it asks for are here: its
 	 * followers leave the shared engine, which outlives these decks. */
@@ -3813,6 +3906,8 @@ snurra_dj::~snurra_dj() {
 	delete d->rack;
 	d->rack = nullptr;
 #endif
+	delete d->input;   /* out of the engines, as the followers are */
+	d->input = nullptr;
 	/* So too the sound effects, which hand their sounds back to it. */
 	delete d->sounds;
 	d->sounds = nullptr;
@@ -4251,11 +4346,19 @@ void snurra_dj_private::install(int deck, snurra_tile *tile, const QString &name
 	/* Sync: this deck's beat onto the other's, the phase bent out. */
 	QObject::connect(tile, &snurra_tile::sync_requested, dj, [this, deck](snurra_tile *asking) {
 		snurra_tile *other = other_than(deck);
-		const qint64 delta_us = asking->match_beat_of(other);
+		/* No other playing: to what comes in, where that has a beat. */
+		int64_t at_us = 0;
+		double seconds = 0;
+		const bool to_input = !(other && other->playing()) && input && input->beat(at_us, seconds);
+		const qint64 delta_us = to_input ? asking->match_beat(at_us, seconds) : asking->match_beat_of(other);
 		if (delta_us != 0) asking->deck()->bend(snurra_us_to_frames(delta_us, asking->deck()->rate()));
 	});
 	QObject::connect(tile, &snurra_tile::key_sync_requested, dj,
-	                 [this, deck](snurra_tile *asking) { asking->match_key_of(other_than(deck)); });
+	                 [this, deck](snurra_tile *asking) {
+		                 snurra_tile *other = other_than(deck);
+		                 if (!(other && other->playing()) && input && input->key() >= 0) asking->match_key(input->key());
+		                 else asking->match_key_of(other);
+	                 });
 #ifdef CONFIG_SNURRA_STEMS
 	/* "Make stems" on the deck: its stems when Demucs has made them, or
 	 * at once where they were kept. */
@@ -4421,12 +4524,60 @@ void snurra_dj_private::rate(bool on) {
 		if (!engine) engine = snurra_shared_engine();
 		rating = std::make_unique<snurra_rating>(&engine->tap(), engine->rate());
 		voice_of.clear();
+		rated_input.reset();   /* what goes out, which it was made on */
 		QObject::connect(rating.get(), &snurra_rating::changed, q, [this] { show_rating(); }, Qt::QueuedConnection);
+		choose_rated();
 	} else {
 		rating.reset();
 	}
 	snurra_show_over(rating_window, on);
 	show_rating();
+}
+
+void snurra_dj_private::choose_rated() {
+	if (!rating) return;
+	const std::shared_ptr<snurra_live_input> live = input ? input->input() : nullptr;
+	std::shared_ptr<snurra_live_input> wanted;
+	if (rates == QLatin1String("input")) wanted = live;
+	/* Two seconds of nothing from here before it turns to the input: a
+	 * break in a tune is not the end of the set. One heard here is in
+	 * what goes out already. */
+	else if (rates.isEmpty() && live && !input->heard() && snurra_clock_us() - engine->heard_last_us() > 2000000) wanted = live;
+	if (wanted == rated_input) return;
+	rated_input = wanted;
+	qCInfo(rated_log, "rated now: %s", wanted ? qUtf8Printable(wanted->name()) : "what goes out");
+	if (wanted) {
+		/* The tap held by what it is in. */
+		rating->listen_to(std::shared_ptr<snurra_tap>(wanted, &wanted->tap()), wanted->rate());
+		rating->set_voice(-1);
+		voice_of.clear();
+	} else {
+		rating->listen_to(std::shared_ptr<snurra_tap>(engine, &engine->tap()), engine->rate());
+	}
+	show_rating();
+}
+
+/*
+ * The decks on the input's beat (the holder, 2026-12-19: "synchronize to
+ * the input music (and optionally not play it)"): four times a second each
+ * that plays has the input's tempo, and the way left to its beat taken a
+ * little at a time by a bend, which is a tenth faster at most and has no
+ * gap; what is left under 4 ms is left, as the input's beat is known no
+ * nearer. Not while an automatic mix moves the decks: its tempos are its.
+ */
+void snurra_dj_private::keep_to_input() {
+	if (!input || !input->leads_decks() || (score && score->playing)) return;
+	int64_t at_us = 0;
+	double seconds = 0;
+	if (!input->beat(at_us, seconds)) return;
+	for (dj_deck *deck : decks) {
+		snurra_tile *tile = deck->tile;
+		if (!tile || !tile->playing() || !tile->beats().valid()) continue;
+		const qint64 off = tile->match_beat(at_us, seconds);
+		if (std::abs(off) < 4000) continue;
+		const qint64 step = std::abs(off) > 12000 ? std::clamp<qint64>(off, -22000, 22000) : off / 2;
+		tile->deck()->bend(std::llround(double(step) / 1e6 * tile->deck()->rate() * double(tile->tempo())));
+	}
 }
 
 void snurra_dj_private::show_rating() {
@@ -4439,7 +4590,7 @@ void snurra_dj_private::show_rating() {
  * (beats.h): looked up as the tune changes. */
 void snurra_dj_private::rate_voice_of(snurra_tile *leader) {
 	const QString source = leader ? leader->state().sound_source() : QString();
-	if (!rating || source == voice_of) return;
+	if (!rating || rated_input || source == voice_of) return;
 	voice_of = source;
 	rating->set_voice(source.isEmpty() ? -1 : snurra_cached_voice(source), source.isEmpty() ? -1 : snurra_cached_sung(source));
 }
@@ -4462,7 +4613,16 @@ void snurra_dj_private::mark_matches() {
 		bpm = grid.valid() ? grid.bpm() * std::max(0.25, double(tile->deck()->tempo())) : 0;
 		name = QObject::tr("deck %1").arg(QChar(QLatin1Char('A').unicode() + i));
 	}
+	/* No deck playing: what comes in, if its beat or key is known. */
+	if (key < 0 && bpm <= 0 && input && input->listening()) {
+		int64_t at_us = 0;
+		double seconds = 0;
+		key = input->key();
+		if (input->beat(at_us, seconds)) bpm = 60 / seconds;
+		name = QObject::tr("the input");
+	}
 	if (browser) browser->set_match(key, bpm, name);
+	choose_rated();
 	rate_voice_of(leader);
 	/* Another deck heard with it, by their own beats: in time, or apart
 	 * -- 15 ms is as near as hands get, half a beat as far as it goes. */
@@ -4490,6 +4650,7 @@ void snurra_dj_private::leading_beat(int64_t &at_us, double &seconds) const {
 	for (dj_deck *deck : decks)
 		if (deck->tile) tiles << deck->tile;
 	snurra_tile::leading_beat(tiles, at_us, seconds);
+	if (seconds <= 0 && input && !input->beat(at_us, seconds)) seconds = 0;
 }
 
 namespace {

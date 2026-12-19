@@ -3833,10 +3833,29 @@ int snurra_tile::key_heard() const {
 	return snurra_key_shifted(m_grid.key, key_shift());
 }
 
-bool snurra_tile::match_key_of(const snurra_tile *leader) {
-	if (!leader || m_grid.key < 0) return false;
-	const int theirs = leader->key_heard();
-	if (theirs < 0) return false;
+qint64 snurra_tile::match_beat(int64_t at_us, double seconds) {
+	const snurra_beat_grid mine = beats_here();
+	if (!mine.valid() || !m_deck || seconds <= 0) return 0;
+	const double own = mine.period / std::max(1, mine.rate);
+	double beat = seconds;
+	for (double octave : { 2.0, 0.5 })
+		if (std::abs(std::log2(own / (seconds * octave))) < std::abs(std::log2(own / beat))) beat = seconds * octave;
+	const float wanted = float(own / beat);
+	if (std::abs(wanted / tempo() - 1) > 0.0003f) set_tempo(wanted);
+	const int64_t now = snurra_clock_us();
+	const double frame = double(m_deck->position_at(now)) * mine.rate / std::max(1, m_deck->rate());
+	/* Both as beats of this deck's gone by; at half the other's tempo,
+	 * either of its beats is one. */
+	double ahead = double(now - at_us) / 1e6 / beat - (frame - mine.first) / mine.period;
+	const double turn = std::min(1.0, seconds / beat);
+	ahead -= std::round(ahead / turn) * turn;
+	return qint64(std::llround(ahead * beat * 1e6));
+}
+
+bool snurra_tile::match_key_of(const snurra_tile *leader) { return leader && match_key(leader->key_heard()); }
+
+bool snurra_tile::match_key(int theirs) {
+	if (m_grid.key < 0 || theirs < 0) return false;
 	const int by_tempo = key_shift() - m_state.key_shift;
 	/* Each number is twelve semitones round, so one of these reaches it. */
 	for (int shift : { 0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6 })

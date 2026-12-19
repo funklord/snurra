@@ -5404,8 +5404,8 @@ the master, the limiter and the meters have it. The talkover takes down what
 is in the mix before it.
 
 **Its beat** is snurra_find_beats on the last 16 s, every other second
-(measured: within 5 ms of the beat and 0.1 BPM, with a hiss a tenth of the
-kick's height over it), nudged half the way each time; one that is elsewhere
+(measured: within 3 ms of the beat and 0.02 BPM, with a hiss a tenth of the
+kick's height over it; at half the rate, 9 ms and 0.1 BPM), nudged half the way each time; one that is elsewhere
 has to be found twice. Under -55 dBFS it is quiet, and has none.
 
 **The followers** read a file a bar ahead, and what comes in has no ahead: so
@@ -5419,6 +5419,24 @@ once.
 recognition, the one Android's compatibility rules hold to a flat response
 with no noise suppression or automatic gain -- and `file:` for the tests.
 The suite opens none unless a test names it (`SNURRA_INPUT`).
+
+**In the decks' view** (`input_panel.h`, INPUT): LISTEN opens it, HEAR puts
+it in the mix, CUE in the headphones, SYNC DECKS keeps every deck that plays
+on its beat, heard or not: four times a second the deck's tempo is the
+input's and what is left to its beat is bent out (`keep_to_input`). Held
+within 3 ms over six seconds on a tune of 120 against an input of 124. SYNC on one deck, with no other playing, meets
+the input once; "in key" its key. Where no deck plays, the followers, the
+beat of the effects and sounds, the browser's marks for what mixes, and the
+rating take the input; the rating can be told which (`rating/of`). OFFSET is
+how much later the room hears the input than it comes in, for what is down a
+long cable. Not while an automatic mix moves the decks, whose tempos are
+its. LISTEN is never kept: a program that opens a microphone as it starts is
+none to trust. On a phone it is a sheet from the row's menu, as RATE is: an
+eleventh section wrapped the bar and cut the cues and the EQ off at 360 and
+412 wide.
+
+**An empty room is not rated**: sound in no key and with no beat has no
+number, where a hiss had 0 of 100.
 
 **What the computer plays** (`system`, `capture_system.cpp`): the ml350 has
 neither PulseAudio nor PipeWire, and ALSA's dmix, which its players share,

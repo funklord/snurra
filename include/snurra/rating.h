@@ -5,6 +5,7 @@
 #include <QWidget>
 
 #include <atomic>
+#include <memory>
 #include <mutex>
 #include <thread>
 #include <vector>
@@ -41,6 +42,10 @@ public:
 	snurra_rating(snurra_tap *tap, int rate, QObject *parent = nullptr);
 	~snurra_rating() override;
 
+	/* From now on `tap`, which it holds, at `rate`: what went before is no
+	 * part of what comes after, but the set's line goes on. */
+	void listen_to(std::shared_ptr<snurra_tap> tap, int rate);
+
 	void set_voice(double share, double sung = -1) {
 		m_voice.store(share, std::memory_order_relaxed);
 		m_sung.store(sung, std::memory_order_relaxed);
@@ -66,8 +71,10 @@ signals:
 
 private:
 	void work();
-	snurra_tap *m_tap;
+	snurra_tap *m_tap;             /* the worker's, once it has begun */
 	int m_rate;
+	std::shared_ptr<snurra_tap> m_held, m_next;   /* m_next under m_lock */
+	int m_next_rate = 0;
 	std::atomic<double> m_voice{ -1 };
 	std::atomic<double> m_sung{ -1 };   /* how well it is sung (snurra_sung) */
 	struct in_time_t {

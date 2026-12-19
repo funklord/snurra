@@ -52,6 +52,12 @@ snurra_rating::~snurra_rating() {
 	m_tap->set_on(false);
 }
 
+void snurra_rating::listen_to(std::shared_ptr<snurra_tap> tap, int rate) {
+	std::lock_guard<std::mutex> hold(m_lock);
+	m_next = std::move(tap);
+	m_next_rate = std::max(8000, rate);
+}
+
 std::vector<snurra_rating::rated_t> snurra_rating::rated() const {
 	std::lock_guard<std::mutex> hold(m_lock);
 	return m_rated;
@@ -80,11 +86,33 @@ int snurra_rating::best() const {
 void snurra_rating::work() {
 	/* Halved at a sound card's rates: what the meter hears, harmony and
 	 * onsets, is all under 12 kHz, and it is half the reading. */
-	const int by = m_rate >= 44100 ? 2 : 1, rate = m_rate / by;
+	int by = m_rate >= 44100 ? 2 : 1, rate = m_rate / by;
 	std::vector<float> come, window;
 	double heard_s = 0, rated_at = 0, quiet_s = 0;
 	while (!m_stop) {
 		std::this_thread::sleep_for(std::chrono::milliseconds(200));
+		std::shared_ptr<snurra_tap> next;
+		int next_rate = 0;
+		{
+			std::lock_guard<std::mutex> hold(m_lock);
+			next.swap(m_next);
+			next_rate = m_next_rate;
+		}
+		if (next) {
+			m_tap->set_on(false);
+			m_held = std::move(next);
+			m_tap = m_held.get();
+			m_tap->skip();
+			m_tap->set_on(true);
+			m_rate = next_rate;
+			by = m_rate >= 44100 ? 2 : 1;
+			rate = m_rate / by;
+			come.clear();
+			window.clear();
+			rated_at = heard_s;
+			quiet_s = 0;
+			if (!m_silent.exchange(true)) emit changed();
+		}
 		m_tap->take(come);
 		const size_t whole = come.size() / size_t(by);
 		float peak = 0;
@@ -128,6 +156,13 @@ void snurra_rating::work() {
 		one.sure = voice >= 0;
 		qCDebug(rating_log, "%d of 100 at %.0f s, from %.0f s of sound, worked out in %lld ms", one.score, heard_s, double(window.size()) / rate, (long long)took.elapsed());
 		if (one.score < 0) continue;
+		/* In no key and with no beat it is no music: an empty room through
+		 * a microphone, an applause. Not a bad tune, 0 of 100; nothing. */
+		if (!grid.valid() && one.parts.tonal <= 0 && one.parts.pulse <= 0) {
+			qCDebug(rating_log, "no number: neither a key (%.2f) nor a beat in it", grid.key_fit);
+			if (!m_silent.exchange(true)) emit changed();
+			continue;
+		}
 		{
 			std::lock_guard<std::mutex> hold(m_lock);
 			m_rated.push_back(one);
@@ -217,11 +252,11 @@ void snurra_rating_view::paintEvent(QPaintEvent *) {
 	int top = big.height() + line / 3;
 	const snurra_catchy_parts parts = m_rated.empty() ? snurra_catchy_parts() : m_rated.back().parts;
 	const std::pair<QString, float> each[] = { { tr("comes back"), parts.repeat }, { tr("hook"), parts.hook }, { tr("in a key"), parts.tonal }, { tr("voice"), parts.voice }, { tr("in time"), parts.in_time }, { tr("groove"), parts.groove } };
-	const int wide = (width() - line) / 4;
+	const int count = int(std::size(each)), wide = (width() - line) / count;
 	QFont small = font();
 	snurra_scale_font(small, 0.8);
 	painter.setFont(small);
-	for (int i = 0; i < 4; ++i) {
+	for (int i = 0; i < count; ++i) {
 		const QRectF bar(line / 2 + i * wide, top + line, wide - line / 2, line / 4.0);
 		painter.setPen(faint);
 		painter.drawText(QRectF(bar.left(), top, bar.width(), line), Qt::AlignLeft | Qt::AlignVCenter, QFontMetrics(small).elidedText(each[i].first, Qt::ElideRight, int(bar.width())));

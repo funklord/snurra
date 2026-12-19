@@ -346,6 +346,12 @@ public:
 	 * the leader's now, in microseconds, for the caller to bend; 0 where
 	 * either has no beat. */
 	qint64 match_beat_of(const snurra_tile *leader);
+	/* The same to a beat that is no tile's -- one coming in (live_input.h)
+	 * -- heard at `at_us` and `seconds` long, at the tempo nearest this
+	 * one's own of it, its half and its double. The tempo set only where
+	 * it is not that already. */
+	qint64 match_beat(int64_t at_us, double seconds);
+	bool match_key(int key);
 	/* The sync button offered outside a window's group too (a DJ player's
 	 * decks), wherever this track has a beat. */
 	void set_sync_available(bool available);
