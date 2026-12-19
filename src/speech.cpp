@@ -253,11 +253,12 @@ std::vector<snurra_syllable> snurra_syllables_of(const std::vector<uint8_t> &pho
 	if (all.size() > 1) {
 		if (word.endsWith(QLatin1String("TION")) || word.endsWith(QLatin1String("SION")) || word.endsWith(QLatin1String("IC"))) at = all.size() - 2;
 		else if (word.endsWith(QLatin1String("ITY")) && all.size() > 2) at = all.size() - 3;
-		else
+		else {
 			for (const char *prefix : { "RE", "DE", "BE", "A", "EN", "EX", "SUR", "TO", "UN", "DIS", "CON", "COM" })
 				if (word.startsWith(QLatin1String(prefix)) && all[1].vowel != SNURRA_PH_AX && all[1].vowel != SNURRA_PH_ER
 				    && (all[0].vowel == SNURRA_PH_AX || all[0].vowel == SNURRA_PH_IH || (all.size() == 2 && all[0].vowel == SNURRA_PH_IY)))
 					at = 1;
+		}
 		while (at + 1 < all.size() && all[at].vowel == SNURRA_PH_AX) ++at;
 	}
 	all[at].stressed = all.size() > 1 || !weak(word);
