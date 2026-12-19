@@ -104,7 +104,15 @@ def labels(data, split, by, family_of):
 	return out
 
 
-def features(data, quick):
+def tempo_numbers(bpm):
+	"""A tempo as the network takes it, as genre.cpp gives it: its octave's
+	log against 120, and where it falls within an octave as a turn -- alike
+	for a tempo read at half or twice."""
+	octave = np.log2(np.asarray(bpm, dtype=np.float64) / 120)
+	return np.stack([octave, np.sin(2 * np.pi * octave), np.cos(2 * np.pi * octave)], axis=-1).astype(np.float32)
+
+
+def features(data, quick, tempo):
 	files = sorted(glob.glob(os.path.join(data, "features", "*.bin")))
 	if quick:
 		files = files[:1]
@@ -112,8 +120,19 @@ def features(data, quick):
 	parts = [np.fromfile(f, dtype=kind) for f in files]
 	every = np.concatenate(parts) if parts else np.zeros(0, dtype=kind)
 	import uuid
-	index = {uuid.UUID(bytes=r.tobytes()).hex: i for i, r in enumerate(every["id"])}
-	return every["x"], index
+	ids = [uuid.UUID(bytes=r.tobytes()).hex for r in every["id"]]
+	x = every["x"]
+	if tempo:
+		# A recording without a tempo is left out, rather than taught one.
+		bpm_of = {}
+		for f in files:
+			for r in np.fromfile(f[: -len(".bin")] + ".bpm", dtype=np.dtype([("id", "u1", (16,)), ("bpm", "<f4")])):
+				bpm_of[uuid.UUID(bytes=r["id"].tobytes()).hex] = float(r["bpm"])
+		keep = np.array([i in bpm_of for i in ids])
+		x = np.concatenate([x[keep], tempo_numbers([bpm_of[i] for i, k in zip(ids, keep) if k])], axis=1)
+		ids = [i for i, k in zip(ids, keep) if k]
+		print(f"{int(keep.sum())} of {len(keep)} with a tempo", flush=True)
+	return x, {i: n for n, i in enumerate(ids)}
 
 
 def main():
@@ -125,6 +144,7 @@ def main():
 	parser.add_argument("--epochs", type=int, default=6)
 	parser.add_argument("--quick", action="store_true", help="the first feature file alone, a tenth of it kept back to judge by")
 	parser.add_argument("--rare", type=float, default=0.5, help="each example weighed by one over its entry's count to this power: 0 as they come, 1 all entries alike")
+	parser.add_argument("--tempo", action="store_true", help="the tempo too (features/*.bpm, genre_features.py --bpm)")
 	parser.add_argument("--collection", help="a collection's own tunes to judge by too: lines of a tag, a tab and the 135 numbers snurra heard"
 	                                         " (the_heard_genres_of_files_named with $SNURRA_GENRE_DUMP)")
 	given = parser.parse_args()
@@ -132,7 +152,8 @@ def main():
 	nodes, by, family_of = taxonomy()
 	classes = len(nodes)
 	print(f"{classes} entries in the taxonomy, {len(set(family_of))} families", flush=True)
-	x, index = features(data, quick)
+	x, index = features(data, quick, given.tempo)
+	width = x.shape[1]
 	print(f"{len(index)} recordings' numbers", flush=True)
 	sets = {}
 	for split in ("train", "validation"):
@@ -167,7 +188,7 @@ def main():
 		return np.clip((x[rows] - mean) / scale, -4, 4).astype(np.float32)
 
 	rng = np.random.default_rng(1)
-	w1 = (rng.standard_normal((hidden, WIDTH)) * math.sqrt(2 / WIDTH)).astype(np.float32)
+	w1 = (rng.standard_normal((hidden, width)) * math.sqrt(2 / width)).astype(np.float32)
 	b1 = np.zeros(hidden, np.float32)
 	w2 = (rng.standard_normal((classes, hidden)) * math.sqrt(1 / hidden)).astype(np.float32)
 	b2 = np.zeros(classes, np.float32)
@@ -237,20 +258,27 @@ def main():
 		# A tag names its entry where all it names is of one family; the
 		# tags are weak (project.md #genre), so this is agreement with them.
 		numbers, ys = [], []
+		# Lines of a tag, the tempo snurra's beats found (0 none) and the 135.
 		for line in open(given.collection):
-			tag, _, rest = line.rstrip("\n").partition("\t")
-			found = entries_of(tag, by)
+			fields = line.rstrip("\n").split("\t")
+			if len(fields) != 3:
+				continue
+			found = entries_of(fields[0], by)
 			if not found or len({family_of[e] for e in found}) > 1:
 				continue
-			values = [float(v) for v in rest.split()]
-			if len(values) == WIDTH:
-				numbers.append(values)
-				ys.append(min(found))
+			values = [float(v) for v in fields[2].split()]
+			if len(values) != WIDTH:
+				continue
+			if given.tempo:
+				bpm = float(fields[1])
+				values += list(tempo_numbers(bpm)) if 30 < bpm < 300 else list(mean[WIDTH:])
+			numbers.append(values)
+			ys.append(min(found))
 		if ys:
 			judge("collection", np.array(numbers), np.array(ys))
 	with open(target, "w") as out:
 		out.write("/* The network genre.cpp asks, as taught (project.md #genre): made by\n * tool/genre_train.py, not written. */\n")
-		out.write(f"constexpr int GENRE_BANDS = {BANDS}, GENRE_HIDDEN = {hidden}, GENRE_CLASSES = {classes};\n")
+		out.write(f"constexpr int GENRE_BANDS = {BANDS}, GENRE_TEMPO = {int(given.tempo)}, GENRE_HIDDEN = {hidden}, GENRE_CLASSES = {classes};\n")
 		out.write("constexpr const char *GENRE_NAMES[GENRE_CLASSES] = {\n" + ",\n".join(f'\t"{n[1]}"' for n in nodes) + "\n};\n")
 
 		def array(name, values):

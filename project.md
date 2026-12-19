@@ -5359,7 +5359,17 @@ weighing the rare entries more (`--rare 0.8`) moved that to 61% and cost
 the validation half 4 points: the bands alone are what limits it. Nor is
 it a fault in how snurra reads them: its tunes' frame-to-frame change sits
 one spread above the dataset's mean, and so does the dataset's own House
-(+0.9), Techno (+1.0) and Trance (+0.7). What is next: the dataset's electronic subgenres taught with more weight, and
+(+0.9), Techno (+1.0) and Trance (+0.7).
+
+**With the tempo**, the same night: the dataset's tempos (Essentia's
+`rhythm.bpm`, `genre_features.py --bpm`) taught beside the bands, as the
+octave's log and where the tempo falls within an octave -- alike for one
+read at half or twice; in snurra the beats' tempo, the taught's mean where
+there are no beats. The validation half hardly moved (86.3% right where it
+stands 0.4 above the next, 47% named); the holder's 1,182 tunes did: the
+likeliest family as the tag says 38% (33 without), and where it stands 0.4
+above the next 22% named and 63% agreeing (17% and 57%). House as Trance,
+the commonest disagreement, is what a tempo tells apart. What is next: the dataset's electronic subgenres taught with more weight, and
 the scan's other properties (beats, syncopation, the voice, the parts) beside
 the Bark bands, which the dataset cannot give and the collection's own tagged
 tunes can.

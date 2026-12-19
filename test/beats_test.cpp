@@ -1128,7 +1128,8 @@ void beats_test::a_genre_is_named_as_far_as_it_is_clear() {
  * (tool/genre_train.py): one recording of the dataset's validation half,
  * never taught on, its 135 Bark-band numbers here as genre_features.py
  * read them, heard as the family Python's reading of genre_weights.inc
- * finds, by as much. Taught again, this is made again with it.
+ * finds, by as much, with and without a tempo. Taught again, this is made
+ * again with it.
  */
 void beats_test::the_genre_is_heard_as_it_was_taught() {
 	snurra_bands_heard heard;
@@ -1152,10 +1153,13 @@ void beats_test::the_genre_is_heard_as_it_was_taught() {
 		0.544884f, 0.434439f, 0.97101f, 0.75514f, 1.71487f, 1.97098f, 1.56011f, 1.51178f,
 		1.09076f, 2.58554f, 2.04278f, 2.19071f, 2.30881f, 0.935306f, 0.439238f,
 	};
-	const snurra_genre_found found = snurra_genre_of_bands(heard);
-	QVERIFY(found.family >= 0);
+	/* Its tempo unknown, as the taught's mean; and at 80 BPM, which takes
+	 * something off how sure it is. */
+	const snurra_genre_found found = snurra_genre_of_bands(heard), slow = snurra_genre_of_bands(heard, 80);
+	QVERIFY(found.family >= 0 && slow.family == found.family);
 	QCOMPARE(QString::fromLatin1(snurra_genres()[size_t(found.family)].name), QStringLiteral("Classical"));
-	QVERIFY2(std::abs(found.sure - 0.6863) < 0.002, qPrintable(QString::number(found.sure)));
+	QVERIFY2(std::abs(found.sure - 0.8147) < 0.002, qPrintable(QString::number(found.sure)));
+	QVERIFY2(std::abs(slow.sure - 0.4857) < 0.002, qPrintable(QString::number(slow.sure)));
 	/* And nothing heard, nothing said. */
 	QCOMPARE(snurra_genre_of_bands(snurra_bands_heard{}).family, -1);
 }
@@ -1237,6 +1241,9 @@ void beats_test::the_heard_genres_of_files_named() {
 	 * for tool/genre_train.py --collection to judge its networks by. */
 	QFile dump(qEnvironmentVariable("SNURRA_GENRE_DUMP"));
 	if (!dump.fileName().isEmpty()) QVERIFY(dump.open(QIODevice::WriteOnly | QIODevice::Truncate));
+	const QByteArray was = qgetenv("SNURRA_CACHE");
+	if (qEnvironmentVariableIsSet("SNURRA_GENRE_CACHE")) qputenv("SNURRA_CACHE", qgetenv("SNURRA_GENRE_CACHE"));
+	auto put_back = qScopeGuard([was] { qputenv("SNURRA_CACHE", was); });
 	while (!names.atEnd()) {
 		const QStringList line = QString::fromUtf8(names.readLine()).trimmed().split(QLatin1Char('\t'));
 		if (line.size() < 2 || line_number++ % every) continue;
@@ -1245,10 +1252,14 @@ void beats_test::the_heard_genres_of_files_named() {
 		std::unique_ptr<snurra_source> source = snurra_open_source(line[0], SNURRA_YEAR_RATE, 0);
 		if (!source || source->stand_in()) continue;
 		const snurra_bands_heard bands = snurra_hear_bands(*source, SNURRA_YEAR_RATE);
-		const snurra_genre_found got = snurra_genre_of_bands(bands);
+		/* The tempo from the beats kept for it, where they are (with
+		 * $SNURRA_GENRE_CACHE, a copy of a cache); 0 where not. */
+		snurra_beat_grid grid;
+		const double bpm = snurra_cached_beats(line[0], -1, 48000, grid) && grid.valid() ? grid.bpm() : 0;
+		const snurra_genre_found got = snurra_genre_of_bands(bands, bpm);
 		++asked;
 		if (dump.isOpen() && bands.known) {
-			QByteArray row = line[1].toUtf8() + '\t';
+			QByteArray row = line[1].toUtf8() + '\t' + QByteArray::number(bpm, 'f', 2) + '\t';
 			for (float v : bands.raw) row += QByteArray::number(v, 'g', 7) + ' ';
 			dump.write(row + '\n');
 		}
