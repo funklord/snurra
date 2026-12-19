@@ -1689,9 +1689,14 @@ void beats_test::each_value_kept_has_its_own_version() {
 	grid = snurra_beat_grid{};
 	QVERIFY(snurra_cached_beats(file, -1, 48000, grid));
 	QVERIFY(grid.complete && grid.key == 3 && grid.repeat == 0.5f);
-	/* The voice: the first form, without a version, is version 1. */
+	/* The voice: the first form, without a version, is version 1, and
+	 * older than how well it is sung (version 2), so heard again. */
 	QSettings(snurra_kept_file(), QSettings::IniFormat).setValue(QStringLiteral("voice/") + snurra_kept_key(file, -1), stamp + QStringLiteral(" 0.4"));
+	QCOMPARE(snurra_cached_voice(file), -1.0);
+	QCOMPARE(snurra_cached_sung(file), -1.0);
+	snurra_cache_voice(file, 0.4, 0.7);
 	QCOMPARE(snurra_cached_voice(file), 0.4);
+	QCOMPARE(snurra_cached_sung(file), 0.7);
 	QSettings(snurra_kept_file(), QSettings::IniFormat).setValue(QStringLiteral("voice/") + snurra_kept_key(file, -1), stamp + QStringLiteral(" v999 0.4"));
 	QCOMPARE(snurra_cached_voice(file), -1.0);
 	snurra_cache_voice(file, 0.3);
