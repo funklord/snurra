@@ -1,3 +1,13 @@
+snurra (0.40) unstable; urgency=medium
+
+  * The genre a tune sounds like is heard with its tempo too, which tells
+    house from trance where the spectrum hardly does, and is a scan step
+    of its own, from numbers the year's step keeps: taught again, it is
+    made again without reading the sound. Every tune's year is heard
+    once more for them. Still told only in the Genre column's tooltip.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Sat, 19 Dec 2026 02:35:17 +0100
+
 snurra (0.39) unstable; urgency=medium
 
   * The genre a tune sounds like is heard in the same pass as the year,
