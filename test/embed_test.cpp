@@ -218,6 +218,7 @@ private slots:
 	void a_screen_reader_opens_a_folder_on_a_phone();
 	void every_control_on_a_phone_is_whole_and_within_reach_data();
 	void every_control_on_a_phone_is_whole_and_within_reach();
+	void a_phones_list_goes_by_name_and_has_no_playlists();
 	void a_phones_browser_opens_every_folder_by_a_finger_data();
 	void a_phones_browser_opens_every_folder_by_a_finger();
 	void a_decks_numbers_are_shown_whole_or_not_at_all();
@@ -6779,6 +6780,28 @@ void embed_test::every_control_on_a_phone_is_whole_and_within_reach_data() {
 	QTest::addColumn<QSize>("size");
 	for (const QSize &size : { QSize(412, 683), QSize(360, 640), QSize(317, 790), QSize(860, 364), QSize(780, 360) })
 		QTest::newRow(qPrintable(QStringLiteral("%1 x %2").arg(size.width()).arg(size.height()))) << size;
+}
+
+/* The folders' column hidden, their order looked like none; and a playlist
+ * is no tune, which Android's Qt takes it for. */
+void embed_test::a_phones_list_goes_by_name_and_has_no_playlists() {
+	QTemporaryDir dir;
+	for (const char *name : { "a/zebra.wav", "b/ant.wav", "c/moth.wav", "b/empty.m3u", "b/mix.M3U8", "b/radio.pls" }) {
+		const QString path = dir.filePath(QLatin1String(name));
+		QVERIFY(QDir().mkpath(QFileInfo(path).path()));
+		QFile file(path);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		if (path.endsWith(QLatin1String(".wav"))) file.write(make_wav(48000));
+		else QVERIFY(!snurra_playable_by_name(path));
+	}
+	snurra_dj dj;
+	snurra_library *browser = phone_browser(dj, dir.path(), QSize(412, 683));
+	QVERIFY(browser);
+	browser->set_view(snurra_library::list_view);
+	QTRY_VERIFY(!browser->scanning() && browser->shown().size() == 3);
+	QStringList names;
+	for (const QString &path : browser->shown()) names << QFileInfo(path).completeBaseName();
+	QCOMPARE(names, QStringList({ "ant", "moth", "zebra" }));
 }
 
 void embed_test::every_control_on_a_phone_is_whole_and_within_reach() {

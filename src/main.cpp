@@ -68,6 +68,7 @@
 #include "qtkit/qtkit_back_key.h"
 #include "storage_access.h"
 #include "listening.h"
+#include "hang_watch.h"
 #include "opened.h"
 #endif
 
@@ -524,6 +525,9 @@ int main(int argc, char *argv[]) {
 	(void)as_dj;
 #else
 	if (as_dj) {
+#ifdef Q_OS_ANDROID
+		snurra_watch_for_hangs();
+#endif
 		snurra_dj *player = new snurra_dj;
 		player->setAttribute(Qt::WA_DeleteOnClose);
 		/* The estate's music in its browser, where a node answers. */

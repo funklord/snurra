@@ -1630,6 +1630,7 @@ void snurra_library::scan() {
 			};
 			for (const QString &path : std::as_const(kept)) {
 				if (m_stop.load(std::memory_order_relaxed)) return;
+				if (snurra_is_playlist(path)) continue;   /* listed as a tune before 0.43-002 */
 				piece << path;
 				snurra_tags tags;
 				QString stamp;
@@ -2039,7 +2040,7 @@ void snurra_library::tune_scanned(const QString &path) {
  * never scanned fills in under the eye, and a phone hears what is looked
  * at and not ten thousand tunes. */
 void snurra_library::glance_at_rows() {
-	if (!isVisible() || !QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("scan/quick"), true).toBool()) return;
+	if (!isVisible() || !snurra_scanner::quick_on()) return;
 	QStringList unknown;
 	for (QModelIndex at = m_view->indexAt(QPoint(4, 4)); at.isValid(); at = m_view->indexBelow(at)) {
 		if (m_view->visualRect(at).top() > m_view->viewport()->height()) break;
@@ -2073,9 +2074,12 @@ void snurra_library::add_ahead_menu(QMenu *into) {
 		one->setChecked(now);
 		connect(one, &QAction::toggled, this, [this, key](bool on) {
 			QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).setValue(key, on);
-			if (on) scan_ahead();
+			if (!on) return;
+			if (key == QLatin1String("scan/quick")) glance_at_rows();
+			else scan_ahead();
 		});
 	};
+	toggle(tr("What is in sight, and what is put on a deck"), QStringLiteral("scan/quick"), snurra_scanner::quick_on(), QStringLiteral("snurra-scan-quick"));
 	toggle(tr("The whole library, in full, behind everything else"), QStringLiteral("scan/ahead"), snurra_scanner::ahead_on(), QStringLiteral("snurra-scan-ahead"));
 	toggle(tr("And then each tune's lyrics, by Whisper, while nothing plays"), QStringLiteral("scan/lyrics_ahead"), snurra_scanner::lyrics_ahead_on(),
 	       QStringLiteral("snurra-lyrics-ahead"));
@@ -2306,6 +2310,8 @@ void snurra_library::fit_columns() {
 	if (m_fields.isEmpty()) {
 		m_narrow = narrow;
 		header->setSectionHidden(FOLDER, narrow);
+		/* By a folder nobody sees, the names look to be in no order. */
+		if (narrow && header->sortIndicatorSection() == FOLDER) m_view->sortByColumn(NAME, Qt::AscendingOrder);
 		header->setSectionHidden(CATCHY, narrow);
 		for (int column : { ALBUM, GENRE, LENGTH, LIKE }) header->setSectionHidden(column, true);   /* once asked for */
 		header->setSectionHidden(RELEASED, width - fixed - letter * LETTERS[RELEASED] < letter * 20);

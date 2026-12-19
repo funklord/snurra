@@ -308,7 +308,7 @@ std::shared_ptr<const snurra_structure> snurra_structure_known(const QString &pa
 		known().ready.insert(key, nullptr);
 	}
 	auto make = [path, audio_track, grid, key] {
-		std::shared_ptr<const snurra_structure> structure = std::make_shared<snurra_structure>(snurra_structure_of(path, audio_track, grid));
+		std::shared_ptr<const snurra_structure> structure = std::make_shared<snurra_structure>(snurra_structure_of(path, audio_track, grid, [] { return QCoreApplication::closingDown(); }));
 		QMutexLocker hold(&known().lock);
 		known().ready.insert(key, structure);
 		return structure;

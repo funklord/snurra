@@ -4020,7 +4020,7 @@ bool snurra_dj::load(int deck, const snurra_media &media) {
 	/* In use: what is not known of it found at once at a glance, and in
 	 * full before anything else (scanner.h), as the browser glances at
 	 * what is in sight unless that is turned off (scan/quick). */
-	if (!media.bytes && QFileInfo(media.path).isFile() && QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("scan/quick"), true).toBool()) {
+	if (!media.bytes && QFileInfo(media.path).isFile() && snurra_scanner::quick_on()) {
 		snurra_scanner::shared().glance({ media.path });
 		snurra_scanner::shared().first({ media.path });
 	}

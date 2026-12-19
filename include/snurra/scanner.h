@@ -47,6 +47,9 @@ public:
 	 */
 	void ahead(const QStringList &paths);
 	static bool ahead_on();
+	/* Whether what is in sight and what is put on a deck are scanned
+	 * unasked (scan/quick): not on a phone, unless told to. */
+	static bool quick_on();
 	static bool lyrics_ahead_on();
 	/* Whether nothing plays now, asked of the program; true if none says. */
 	void set_quiet(std::function<bool()> quiet);

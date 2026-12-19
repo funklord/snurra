@@ -5419,6 +5419,32 @@ the scan's other properties (beats, syncopation, the voice, the parts) beside
 the Bark bands, which the dataset cannot give and the collection's own tagged
 tunes can.
 
+### What a phone's app was doing, written down {#hang-watch}
+
+Status:  settled 2026-12-19
+
+The holder, 2026-12-19, of 0.43 on the Fold3: "snurra is hanging on the
+phone", "can't you see what it's doing?" Nobody could: debugging is off
+there, and Android shows one app nothing of another. So the Android player
+writes into Download/, which can be fetched:
+
+- `snurra-hangs.txt` (`app/hang_watch.cpp`): the event loop not come round
+  for four seconds, the frames its thread stands in, as library and offset,
+  and the last 60 lines logged; again at 20 and 60 s; and when it went on.
+- `snurra-exits.txt` and a `.trace` each (`snurra_exits.java`): how the app
+  ended before, as Android 11 and later keep it and tell the app alone, with
+  a hang's trace as text and a crash's as a tombstone. At the next start.
+
+Nothing is sent. Tried on the emulator by standing still and by a signal;
+the frame walk of ARM not yet, as the emulator's ARM has no way in.
+
+**Nothing is scanned unasked on a phone** ("I did not tell it to scan
+anything."): neither what is in sight nor what is put on a deck, unless
+turned on under "Scanned ahead" (`snurra_scanner::quick_on`). A deck still
+hears its own tune's beat. **A narrow list goes by name**: by folder, its
+column hidden there, it looked to be in no order. **No playlist is a tune**:
+Android's Qt files .m3u under audio, and 96 stood in the holder's list.
+
 ### Sound coming in: a microphone, a line, another player {#direct-input}
 
 Status:  settled 2026-12-19

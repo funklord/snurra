@@ -806,6 +806,9 @@ int snurra_playable_by_extension(const QString &suffix) {
  * first is known as text, and the other two are named, having no text
  * among their ancestors in Qt's database (measured, Qt 6.8). */
 bool snurra_playable_by_name(const QString &path) {
+	/* Asked by its ending first: Android's Qt knows no .m3u as text, and 96
+	 * of them stood among a phone's tunes (the holder, 2026-12-19). */
+	if (snurra_is_playlist(path)) return false;
 	static const QMimeDatabase types;
 	const QMimeType type = types.mimeTypeForFile(path, QMimeDatabase::MatchExtension);
 	const QString name = type.name();

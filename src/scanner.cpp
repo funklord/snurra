@@ -110,6 +110,15 @@ bool snurra_scanner::ahead_on() {
 	return QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("scan/ahead"), usual).toBool();
 }
 
+bool snurra_scanner::quick_on() {
+#ifdef Q_OS_ANDROID
+	const bool usual = false;   /* the holder, 2026-12-19: "I did not tell it to scan anything." */
+#else
+	const bool usual = true;
+#endif
+	return QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("scan/quick"), usual).toBool();
+}
+
 bool snurra_scanner::lyrics_ahead_on() {
 	return ahead_on() && QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("scan/lyrics_ahead"), true).toBool();
 }

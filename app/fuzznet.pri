@@ -29,8 +29,8 @@ SOURCES += $$files($$FUZZNET_DIR/local/*.c) \
 SOURCES += $$PWD/estate.cpp $$PWD/now_playing.cpp $$PWD/step_back.cpp
 HEADERS += $$PWD/estate.h $$PWD/now_playing.h $$PWD/step_back.h
 android {
-	SOURCES += $$PWD/opened.cpp $$PWD/storage_access.cpp $$PWD/listening.cpp
-	HEADERS += $$PWD/opened.h $$PWD/storage_access.h $$PWD/listening.h
+	SOURCES += $$PWD/opened.cpp $$PWD/storage_access.cpp $$PWD/listening.cpp $$PWD/hang_watch.cpp
+	HEADERS += $$PWD/opened.h $$PWD/storage_access.h $$PWD/listening.h $$PWD/hang_watch.h
 }
 # Sections collected, and not only for size: rpc.c's calls for cards,
 # stickers and locations reach fuzznet modules this closure leaves out, so
