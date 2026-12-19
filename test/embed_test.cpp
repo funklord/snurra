@@ -86,6 +86,7 @@
 #include "snurra/lyrics_maker.h"
 #include "snurra/screen.h"
 #endif
+#include "snurra/beat_map.h"
 #include "snurra/deck_waves.h"
 #include "snurra/wave_style.h"
 #include "snurra/fx.h"
@@ -107,7 +108,6 @@
 #include "snurra/guitar_panel.h"
 #include "snurra/organ_panel.h"
 #include "snurra/arrange.h"
-#include "snurra/beat_map.h"
 #include "snurra/fill.h"
 #include "snurra/follower_rack.h"
 #endif
