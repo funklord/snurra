@@ -1,3 +1,12 @@
+snurra (0.41) unstable; urgency=medium
+
+  * A voice sung out of tune, or off the key, takes the catchiness meter
+    down, the more as the voice stands out: its pitch is followed through
+    the notes it holds, in the vocals stem. Every separated tune's voice
+    is heard once more for it.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Sat, 19 Dec 2026 03:45:50 +0100
+
 snurra (0.40) unstable; urgency=medium
 
   * The genre a tune sounds like is heard with its tempo too, which tells
