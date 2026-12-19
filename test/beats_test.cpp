@@ -1220,7 +1220,8 @@ void beats_test::the_genres_of_files_named() {
  * scan does, every $SNURRA_GENRE_EVERY-th of the list (default 5) so a
  * long list is sampled across. The tags are weak -- the holder's
  * collection's are often wrong -- so this says how far the two agree,
- * not how often the network is right. A measurement, not a pass or fail.
+ * not how often the network is right. A measurement, not a pass or fail;
+ * it takes minutes, so QTEST_FUNCTION_TIMEOUT wants raising.
  */
 void beats_test::the_heard_genres_of_files_named() {
 	const QString list = qEnvironmentVariable("SNURRA_GENRE_FILES");
@@ -1232,6 +1233,10 @@ void beats_test::the_heard_genres_of_files_named() {
 	auto family_of = [&all](int i) { return QString::fromLatin1(all[size_t(i)].family); };
 	int line_number = 0, asked = 0, named = 0, family_right = 0, likeliest_right = 0;
 	QMap<QString, int> wrong;
+	/* With $SNURRA_GENRE_DUMP, each tune's tag and numbers written there,
+	 * for tool/genre_train.py --collection to judge its networks by. */
+	QFile dump(qEnvironmentVariable("SNURRA_GENRE_DUMP"));
+	if (!dump.fileName().isEmpty()) QVERIFY(dump.open(QIODevice::WriteOnly | QIODevice::Truncate));
 	while (!names.atEnd()) {
 		const QStringList line = QString::fromUtf8(names.readLine()).trimmed().split(QLatin1Char('\t'));
 		if (line.size() < 2 || line_number++ % every) continue;
@@ -1239,8 +1244,14 @@ void beats_test::the_heard_genres_of_files_named() {
 		if (truth < 0) continue;
 		std::unique_ptr<snurra_source> source = snurra_open_source(line[0], SNURRA_YEAR_RATE, 0);
 		if (!source || source->stand_in()) continue;
-		const snurra_genre_found got = snurra_genre_of_bands(snurra_hear_bands(*source, SNURRA_YEAR_RATE));
+		const snurra_bands_heard bands = snurra_hear_bands(*source, SNURRA_YEAR_RATE);
+		const snurra_genre_found got = snurra_genre_of_bands(bands);
 		++asked;
+		if (dump.isOpen() && bands.known) {
+			QByteArray row = line[1].toUtf8() + '\t';
+			for (float v : bands.raw) row += QByteArray::number(v, 'g', 7) + ' ';
+			dump.write(row + '\n');
+		}
 		if (got.likeliest >= 0 && family_of(got.likeliest) == family_of(truth)) ++likeliest_right;
 		if (got.family >= 0) {
 			++named;

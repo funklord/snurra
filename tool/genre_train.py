@@ -124,6 +124,9 @@ def main():
 	parser.add_argument("--hidden", type=int, default=64)
 	parser.add_argument("--epochs", type=int, default=6)
 	parser.add_argument("--quick", action="store_true", help="the first feature file alone, a tenth of it kept back to judge by")
+	parser.add_argument("--rare", type=float, default=0.5, help="each example weighed by one over its entry's count to this power: 0 as they come, 1 all entries alike")
+	parser.add_argument("--collection", help="a collection's own tunes to judge by too: lines of a tag, a tab and the 135 numbers snurra heard"
+	                                         " (the_heard_genres_of_files_named with $SNURRA_GENRE_DUMP)")
 	given = parser.parse_args()
 	data, target, hidden, epochs, quick = given.data, given.target, given.hidden, given.epochs, given.quick
 	nodes, by, family_of = taxonomy()
@@ -155,7 +158,7 @@ def main():
 	# of an entry's count, the usual middle way between as they come and
 	# all alike.
 	counts = np.bincount(train_y, minlength=classes).astype(np.float32)
-	train_w = train_w * (1 / np.sqrt(np.maximum(counts[train_y], 1)))
+	train_w = train_w * np.maximum(counts[train_y], 1) ** -given.rare
 	train_w = (train_w / train_w.mean()).astype(np.float32)
 	mean = x[train_rows].mean(axis=0)
 	scale = x[train_rows].std(axis=0) + 1e-6
@@ -203,29 +206,48 @@ def main():
 				params[k] -= rate * (m[k] / (1 - 0.9 ** step)) / (np.sqrt(v[k] / (1 - 0.999 ** step)) + 1e-8)
 		print(f"epoch {epoch + 1}: loss {loss_sum / max(1, train_w.sum()):.3f}, {time.time() - took:.0f} s", flush=True)
 
+	fam = np.array(family_of)
+	families = sorted(set(family_of))
+
+	def judge(what, numbers, ys):
+		"""How often the family is right, and where it is sure."""
+		z = np.maximum(np.clip((numbers - mean) / scale, -4, 4) @ w1.T + b1, 0) @ w2.T + b2
+		z -= z.max(axis=1, keepdims=True)
+		p = np.exp(z)
+		p /= p.sum(axis=1, keepdims=True)
+		fp = np.stack([p[:, fam == f].sum(axis=1) for f in families], axis=1)
+		best = np.array(families)[fp.argmax(axis=1)]
+		right = best == fam[ys]
+		print(f"{what}: {len(ys)} recordings; the family right {100 * right.mean():.1f}%")
+		sure = np.sort(fp, axis=1)
+		margin = sure[:, -1] - sure[:, -2]
+		for least in (0.2, 0.4, 0.6):
+			named = margin >= least
+			if named.any():
+				print(f"  where the family stands {least} above the next: {100 * named.mean():.0f}% named, {100 * right[named].mean():.1f}% right")
+		is_sub = fam[ys] != ys
+		if is_sub.any():
+			sub_right = p[is_sub].argmax(axis=1) == ys[is_sub]
+			print(f"  subgenres given: {is_sub.sum()}, the entry right {100 * sub_right.mean():.1f}%")
+
 	# Judged on what it was not taught.
 	rows, ys, ws = sets["validation"]
-	fam = np.array(family_of)
-	z = np.maximum(scaled(rows) @ w1.T + b1, 0) @ w2.T + b2
-	z -= z.max(axis=1, keepdims=True)
-	p = np.exp(z)
-	p /= p.sum(axis=1, keepdims=True)
-	families = sorted(set(family_of))
-	fp = np.stack([p[:, fam == f].sum(axis=1) for f in families], axis=1)
-	best = np.array(families)[fp.argmax(axis=1)]
-	right = best == fam[ys]
-	print(f"validation: {len(rows)} recordings; the family right {100 * right.mean():.1f}%")
-	sure = np.sort(fp, axis=1)
-	margin = sure[:, -1] - sure[:, -2]
-	for least in (0.2, 0.4, 0.6):
-		named = margin >= least
-		if named.any():
-			print(f"  where the family stands {least} above the next: {100 * named.mean():.0f}% named, {100 * right[named].mean():.1f}% right")
-	is_sub = fam[ys] != ys
-	if is_sub.any():
-		sub_right = p[is_sub].argmax(axis=1) == ys[is_sub]
-		print(f"  subgenres taught: {is_sub.sum()}, the entry right {100 * sub_right.mean():.1f}%")
-
+	judge("validation", x[rows], ys)
+	if given.collection:
+		# A tag names its entry where all it names is of one family; the
+		# tags are weak (project.md #genre), so this is agreement with them.
+		numbers, ys = [], []
+		for line in open(given.collection):
+			tag, _, rest = line.rstrip("\n").partition("\t")
+			found = entries_of(tag, by)
+			if not found or len({family_of[e] for e in found}) > 1:
+				continue
+			values = [float(v) for v in rest.split()]
+			if len(values) == WIDTH:
+				numbers.append(values)
+				ys.append(min(found))
+		if ys:
+			judge("collection", np.array(numbers), np.array(ys))
 	with open(target, "w") as out:
 		out.write("/* The network genre.cpp asks, as taught (project.md #genre): made by\n * tool/genre_train.py, not written. */\n")
 		out.write(f"constexpr int GENRE_BANDS = {BANDS}, GENRE_HIDDEN = {hidden}, GENRE_CLASSES = {classes};\n")
