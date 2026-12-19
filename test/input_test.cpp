@@ -1,0 +1,428 @@
+/*
+ * Sound coming in (capture.h, live_input.h): heard in the mix when told
+ * to, its two clocks' drift taken up; its beat and key found, through a
+ * room's noise too; rated, and followed, whether heard or not.
+ */
+#include <QtTest>
+
+#include <array>
+#include <cmath>
+#include <random>
+#include <vector>
+
+#include "snurra/capture.h"
+#include "snurra/clock.h"
+#include "snurra/live_input.h"
+#include "snurra/source.h"
+#ifdef CONFIG_SNURRA_DJ
+#include "snurra/rating.h"
+#endif
+#ifdef CONFIG_SNURRA_FOLLOWERS
+#include "snurra/drum_follower.h"
+#endif
+
+#if SNURRA_ALSA
+#include <alsa/asoundlib.h>
+#endif
+
+namespace {
+/* A device that gives what the test tells it to, when it tells it. */
+class told_capture : public snurra_capture {
+public:
+	explicit told_capture(int rate) : m_rate(rate) {}
+	bool start(came_t came) override {
+		give = std::move(came);
+		return true;
+	}
+	void stop() override { give = nullptr; }
+	int rate() const override { return m_rate; }
+	int period() const override { return 480; }
+	QString name() const override { return QStringLiteral("told"); }
+	came_t give;
+
+private:
+	int m_rate;
+};
+
+/* A tune: a kick on each beat, a hat between, a snare on two and four, a
+ * chord a bar, i VI III VII in A minor, the same four bars round. Its
+ * first beat on its first frame. */
+std::vector<float> tune(double bpm, double seconds, int rate, double noise = 0) {
+	std::vector<float> out(size_t(seconds * rate));
+	std::mt19937 random(3);
+	std::normal_distribution<double> hiss(0, 1);
+	const std::array<std::array<int, 3>, 4> chords{ { { 57, 60, 64 }, { 53, 57, 60 }, { 60, 64, 67 }, { 55, 59, 62 } } };
+	const double beat = 60.0 / bpm;
+	for (size_t i = 0; i < out.size(); ++i) {
+		const double t = double(i) / rate, beats = t / beat, into = (beats - std::floor(beats)) * beat;
+		const int bar = int(beats / 4) % 4, in_bar = int(beats) % 4;
+		double v = 0.5 * std::exp(-into * 18) * std::sin(2 * M_PI * (50 * into + 4 * (1 - std::exp(-into * 40))));
+		const double half = into - beat / 2;
+		if (half > 0) v += 0.10 * std::exp(-half * 60) * hiss(random);
+		if (in_bar % 2) v += 0.18 * std::exp(-into * 25) * hiss(random);
+		for (int note : chords[size_t(bar)])
+			for (int h = 1; h <= 3; ++h) v += 0.04 / h * std::sin(2 * M_PI * 440 * std::pow(2.0, (note - 69) / 12.0) * h * t);
+		v += noise * hiss(random);
+		out[i] = float(v);
+	}
+	return out;
+}
+
+/* `mono` given in blocks from `frame` on, its frame 0 captured at `origin`. */
+void give(told_capture *device, const std::vector<float> &mono, size_t from, size_t to, int64_t origin) {
+	std::vector<float> block(2 * 480);
+	for (size_t at = from; at + 480 <= to; at += 480) {
+		for (size_t i = 0; i < 480; ++i) block[2 * i] = block[2 * i + 1] = mono[(at + i) % mono.size()];
+		device->give(block.data(), 480, origin + int64_t(at) * 1000000 / device->rate());
+	}
+}
+
+double rms(const std::vector<float> &stereo, size_t from, size_t to) {
+	double sum = 0;
+	for (size_t i = 2 * from; i < 2 * to; ++i) sum += double(stereo[i]) * stereo[i];
+	return std::sqrt(sum / double(2 * (to - from)));
+}
+
+/* A sine given by a device `ppm` fast, beside a render at 48 kHz in blocks
+ * of 1024; what is rendered. */
+std::vector<float> through(snurra_input_channel &channel, told_capture *device, double hz, double ppm, double seconds, float under = 0) {
+	std::vector<float> out;
+	const int64_t origin = 1000000000;
+	const double in_rate = device->rate() * (1 + ppm / 1e6);
+	std::vector<float> block(2 * 480);
+	int64_t given = 0;
+	for (int64_t n = 0; n * 1024 < int64_t(seconds * 48000); ++n) {
+		const int64_t now = origin + n * 1024 * 1000000 / 48000;
+		/* All that was captured by now. */
+		while (double(given + 480) / in_rate <= double(now - origin) / 1e6) {
+			for (int i = 0; i < 480; ++i) block[size_t(2 * i)] = block[size_t(2 * i + 1)] = 0.25f * float(std::sin(2 * M_PI * hz * double(given + i) / in_rate));
+			device->give(block.data(), 480, origin + int64_t(std::llround(double(given) / in_rate * 1e6)));
+			given += 480;
+		}
+		const size_t at = out.size();
+		out.resize(at + 2 * 1024, under);
+		channel.render_add(out.data() + at, 1024, 48000, now + 40000);
+	}
+	return out;
+}
+}
+
+class input_test : public QObject {
+	Q_OBJECT
+private slots:
+	void it_is_heard_only_when_told_and_whole_whatever_its_clock();
+	void the_music_goes_down_under_a_voice();
+	void a_microphone_on_one_side_is_on_both();
+	void its_beat_and_key_are_found_through_a_rooms_noise();
+	void noise_and_quiet_have_no_beat();
+	void a_file_comes_in_as_a_device_would_give_it();
+#ifdef CONFIG_SNURRA_DJ
+	void it_is_rated_though_unheard();
+#endif
+#ifdef CONFIG_SNURRA_FOLLOWERS
+	void the_drums_follow_it();
+#endif
+	void a_tune_heard_ahead_is_its_last_phrase();
+	void alsas_capture_gives_what_was_played_and_when();
+};
+
+void input_test::it_is_heard_only_when_told_and_whole_whatever_its_clock() {
+	for (const int rate : { 48000, 44100 }) {
+		for (const double ppm : { 0.0, 300.0, -300.0 }) {
+			auto owned = std::make_unique<told_capture>(rate);
+			told_capture *device = owned.get();
+			std::shared_ptr<snurra_live_input> input = snurra_live_input::run(std::move(owned));
+			QVERIFY(input);
+			snurra_input_channel off(input), on(input);
+			on.set_on(true);
+			const std::vector<float> out = through(on, device, 440, ppm, 20);
+			QCOMPARE(on.dry(), 0);
+			QVERIFY(on.late_us() > 0 && on.late_us() < 80000);
+			/* As loud as it came, at its pitch, and nowhere a step a 440
+			 * Hz sine of a quarter does not make: 0.0144 a frame. */
+			const size_t half = out.size() / 4, end = out.size() / 2;
+			QVERIFY(std::abs(rms(out, half, end) - 0.25 / std::sqrt(2)) < 0.002);
+			double step = 0;
+			int turns = 0;
+			for (size_t i = 48000; i < end; ++i) {
+				step = std::max(step, std::abs(double(out[2 * i]) - out[2 * i - 2]));
+				turns += i > half && out[2 * i - 2] < 0 && out[2 * i] >= 0;
+			}
+			qInfo("%d Hz, %+.0f ppm: %lld us late, the greatest step %.4f, %.2f Hz", rate, ppm, (long long)on.late_us(), step, turns / (double(end - half) / 48000));
+			QVERIFY2(step < 0.0150, qPrintable(QString::number(step)));
+			QVERIFY(std::abs(turns / (double(end - half) / 48000) - 440) < 0.3);
+			std::vector<float> none(2 * 1024, 0.0f);
+			off.render_add(none.data(), 1024, 48000, 1020000000);
+			QVERIFY(std::all_of(none.begin(), none.end(), [](float v) { return v == 0; }));
+		}
+	}
+}
+
+void input_test::the_music_goes_down_under_a_voice() {
+	auto owned = std::make_unique<told_capture>(48000);
+	told_capture *device = owned.get();
+	std::shared_ptr<snurra_live_input> input = snurra_live_input::run(std::move(owned));
+	snurra_input_channel channel(input);
+	channel.set_on(true);
+	channel.set_talkover_db(12);
+	/* The music a constant, so it is what the mix's mean is. */
+	const std::vector<float> out = through(channel, device, 400, 0, 3, 0.2f);
+	double mean = 0;
+	for (size_t i = 96000; i < 2 * 96000; ++i) mean += out[i];
+	mean /= 96000;
+	QVERIFY2(std::abs(mean - 0.2 * std::pow(10, -12 / 20.0)) < 0.002, qPrintable(QString::number(mean)));
+	/* Nobody speaking, it comes back. */
+	std::vector<float> still(2 * 480, 0.0f), later(2 * 48000 * 2, 0.2f);
+	for (int n = 0; n < 250; ++n) device->give(still.data(), 480, 1003000000 + n * 10000);
+	for (int n = 0; n < 93; ++n) channel.render_add(later.data() + 2 * 1024 * n, 1024, 48000, 1003040000 + int64_t(n) * 1024 * 1000000 / 48000);
+	QVERIFY2(std::abs(later[2 * 1024 * 92] - 0.2f) < 0.001f, qPrintable(QString::number(double(later[2 * 1024 * 92]))));
+}
+
+void input_test::a_microphone_on_one_side_is_on_both() {
+	auto owned = std::make_unique<told_capture>(48000);
+	told_capture *device = owned.get();
+	std::shared_ptr<snurra_live_input> input = snurra_live_input::run(std::move(owned));
+	std::vector<float> block(2 * 480);
+	for (int i = 0; i < 480; ++i) block[size_t(2 * i)] = 0.5f;
+	block[2 * 100] = std::nanf("");   /* and a driver's nonsense is nothing */
+	input->set_side(snurra_live_input::LEFT);
+	device->give(block.data(), 480, 1000000);
+	QCOMPARE(input->sample(479, 0), 0.5f);
+	QCOMPARE(input->sample(479, 1), 0.5f);
+	QCOMPARE(input->sample(100, 0), 0.0f);
+	QCOMPARE(input->take_peak(), 0.5f);
+	input->set_side(snurra_live_input::RIGHT);
+	device->give(block.data(), 480, 1010000);
+	QCOMPARE(input->sample(959, 0), 0.0f);
+}
+
+void input_test::its_beat_and_key_are_found_through_a_rooms_noise() {
+	for (const double bpm : { 124.0, 138.0, 96.0, 174.0 }) {
+		for (const double noise : { 0.0, 0.05 }) {
+			auto owned = std::make_unique<told_capture>(48000);
+			told_capture *device = owned.get();
+			std::shared_ptr<snurra_live_input> input = snurra_live_input::run(std::move(owned));
+			const std::vector<float> mono = tune(bpm, 20, 48000, noise);
+			/* Captured by now: the last of it just came. */
+			const int64_t origin = snurra_clock_us() - 20000000;
+			give(device, mono, 0, mono.size(), origin);
+			QTRY_VERIFY_WITH_TIMEOUT(input->heard().beat, 20000);
+			const snurra_live_input::heard_t heard = input->heard();
+			double beats = double(heard.at_us - origin) / 1e6 * bpm / 60;
+			beats -= std::round(beats);
+			const double ratio = heard.bpm() / bpm;
+			qInfo("%.0f BPM, noise %.2f: %.2f BPM, a beat %.1f ms off, key %d", bpm, noise, heard.bpm(), beats * 60000 / bpm, heard.key);
+			QVERIFY2(std::abs(ratio - 1) < 0.003 || std::abs(ratio - 0.5) < 0.0015, qPrintable(QString::number(heard.bpm())));
+			QVERIFY2(std::abs(beats * 60000 / bpm) < 20, qPrintable(QString::number(beats * 60000 / bpm)));
+			/* A minor, or C major, which are the same notes. */
+			QVERIFY2(heard.key == 21 || heard.key == 0, qPrintable(QString::number(heard.key)));
+		}
+	}
+}
+
+void input_test::noise_and_quiet_have_no_beat() {
+	for (const double level : { 0.1, 0.0005 }) {
+		auto owned = std::make_unique<told_capture>(48000);
+		told_capture *device = owned.get();
+		std::shared_ptr<snurra_live_input> input = snurra_live_input::run(std::move(owned));
+		std::mt19937 random(5);
+		std::normal_distribution<float> hiss(0, float(level));
+		std::vector<float> mono(48000 * 20);
+		for (float &v : mono) v = hiss(random);
+		give(device, mono, 0, mono.size(), snurra_clock_us() - 20000000);
+		QTest::qWait(3000);
+		QVERIFY(!input->heard().beat);
+		snurra_live_input::lead_t lead;
+		QVERIFY(!input->lead(lead));
+	}
+}
+
+namespace {
+QString wav_of(const QTemporaryDir &dir, const QString &name, const std::vector<float> &mono, int rate) {
+	const QString path = dir.filePath(name);
+	QFile file(path);
+	if (!file.open(QIODevice::WriteOnly)) return QString();
+	QByteArray bytes;
+	QDataStream to(&bytes, QIODevice::WriteOnly);
+	to.setByteOrder(QDataStream::LittleEndian);
+	const quint32 size = quint32(mono.size() * 2);
+	to.writeRawData("RIFF", 4);
+	to << quint32(36 + size);
+	to.writeRawData("WAVEfmt ", 8);
+	to << quint32(16) << quint16(1) << quint16(1) << quint32(rate) << quint32(rate * 2) << quint16(2) << quint16(16);
+	to.writeRawData("data", 4);
+	to << size;
+	for (float v : mono) to << qint16(std::lround(std::clamp(v, -1.0f, 1.0f) * 32767));
+	file.write(bytes);
+	return path;
+}
+}
+
+void input_test::a_file_comes_in_as_a_device_would_give_it() {
+	QTemporaryDir dir;
+	std::vector<float> ramp(48000);
+	for (size_t i = 0; i < ramp.size(); ++i) ramp[i] = float(i) / 48000;
+	QString why;
+	std::shared_ptr<snurra_live_input> input = snurra_live_input::open(QStringLiteral("file:") + wav_of(dir, QStringLiteral("ramp.wav"), ramp, 48000), &why);
+	QVERIFY2(input, qPrintable(why));
+	QTest::qWait(1500);
+	/* By its times, a second of it a second; and round again. */
+	double a = 0, b = 0;
+	const int64_t now = snurra_clock_us();
+	QVERIFY(input->frame_at(now, a) && input->frame_at(now + 1000000, b));
+	QVERIFY(std::abs(b - a - 48000) < 1);
+	QVERIFY(std::abs(a - double(input->newest())) < 4800);
+	const int64_t at = input->newest() - 100;
+	/* One channel in both, 3 dB down, as every file of one is played. */
+	QVERIFY2(std::abs(input->sample(at, 0) - float(at % 48000) / 48000 * float(M_SQRT1_2)) < 0.001f,
+	         qPrintable(QStringLiteral("%1 at %2").arg(double(input->sample(at, 0))).arg(at)));
+	QVERIFY(!snurra_live_input::open(QStringLiteral("file:/nowhere.wav"), &why));
+	QVERIFY(!why.isEmpty());
+	QVERIFY(!snurra_live_input::open(QStringLiteral("none"), &why));
+}
+
+#ifdef CONFIG_SNURRA_DJ
+void input_test::it_is_rated_though_unheard() {
+	auto owned = std::make_unique<told_capture>(48000);
+	told_capture *device = owned.get();
+	std::shared_ptr<snurra_live_input> input = snurra_live_input::run(std::move(owned));
+	snurra_rating rating(&input->tap(), input->rate());
+	const std::vector<float> mono = tune(124, 60 * 16 / 124.0 * 8, 48000, 0.02);
+	const int64_t origin = snurra_clock_us();
+	for (size_t at = 0; at < mono.size(); at += 48000 * 3) {
+		give(device, mono, at, std::min(mono.size(), at + 48000 * 3), origin);
+		QTest::qWait(250);
+	}
+	QTRY_VERIFY_WITH_TIMEOUT(rating.now() >= 0, 20000);
+	qInfo("rated %d", rating.now());
+	QVERIFY(rating.now() > 40);
+}
+#endif
+
+void input_test::a_tune_heard_ahead_is_its_last_phrase() {
+	auto owned = std::make_unique<told_capture>(48000);
+	told_capture *device = owned.get();
+	std::shared_ptr<snurra_live_input> input = snurra_live_input::run(std::move(owned));
+	const std::vector<float> mono = tune(120, 24, 48000);
+	const int64_t origin = snurra_clock_us() - 24000000;
+	give(device, mono, 0, mono.size(), origin);
+	snurra_live_input::lead_t lead;
+	QTRY_VERIFY_WITH_TIMEOUT(input->lead(lead), 20000);
+	QVERIFY(std::abs(lead.grid.bpm() - 120) < 0.2);
+	/* Eight beats on from now: the tune's own, four bars round. */
+	std::unique_ptr<snurra_source> ahead = snurra_open_source(lead.source, 48000, 0);
+	QVERIFY(ahead && !ahead->stand_in());
+	for (const int beats : { -6, 1, 8, 14 }) {
+		const int64_t beat = std::llround(double(lead.frame) / lead.grid.period) + beats;
+		ahead->seek(std::llround(double(beat) * lead.grid.period));
+		std::vector<float> got(2 * 24000);
+		QCOMPARE(ahead->read(got.data(), 24000), 24000);
+		/* Where that is in the tune, by the clock: `frame` at at_us. */
+		double seconds = double(lead.at_us - origin) / 1e6 + (double(beat) * lead.grid.period - double(lead.frame)) / 48000 / lead.tempo;
+		if (beats > 0)
+			while (seconds + 0.5 > 24) seconds -= 8;   /* not come: the phrase before */
+		/* Within 5 ms: a tempo told 0.03 % off is 3 ms in sixteen beats,
+		 * half a turn of the chord's upper notes. */
+		double alike = 0;
+		for (int lag = -240; lag <= 240; lag += 4) {
+			double both = 0, one = 0, other = 0;
+			for (size_t i = 0; i < 24000; ++i) {
+				const float is = mono[size_t(std::llround(seconds * 48000) + int64_t(i) + lag + int64_t(mono.size())) % mono.size()];
+				both += double(is) * got[2 * i];
+				one += double(is) * is;
+				other += double(got[2 * i]) * got[2 * i];
+			}
+			alike = std::max(alike, both / std::sqrt(std::max(1e-9, one * other)));
+		}
+		qInfo("%+d beats: alike %.2f", beats, alike);
+		QVERIFY2(alike > 0.8, qPrintable(QString::number(alike)));
+	}
+	/* Gone with its input. */
+	ahead.reset();
+	input.reset();
+	QVERIFY(snurra_open_source(lead.source, 48000, 0)->stand_in());
+}
+
+#ifdef CONFIG_SNURRA_FOLLOWERS
+void input_test::the_drums_follow_it() {
+	QTemporaryDir dir;
+	/* Sixteen bars, so it goes round on the beat. */
+	std::shared_ptr<snurra_live_input> input = snurra_live_input::open(QStringLiteral("file:") + wav_of(dir, QStringLiteral("tune.wav"), tune(120, 32, 48000), 48000));
+	QVERIFY(input);
+	snurra_drum_follower drums(1);
+	drums.set_on(true);
+	double energy = 0;
+	std::array<double, 16> steps{};
+	std::vector<float> block(2 * 480);
+	const int64_t began = snurra_clock_us();
+	int64_t rendered = began;
+	while (snurra_clock_us() - began < 22000000) {
+		QTest::qWait(10);
+		snurra_live_input::lead_t live;
+		snurra_follower::lead_t lead;
+		if (input->lead(live)) {
+			lead.source = live.source;
+			lead.grid = live.grid;
+			lead.at_us = live.at_us;
+			lead.frame = live.frame;
+			lead.rate = live.grid.rate;
+			lead.tempo = live.tempo;
+			lead.playing = true;
+		}
+		drums.follow(lead);
+		for (; rendered < snurra_clock_us(); rendered += 10000) {
+			std::fill(block.begin(), block.end(), 0.0f);
+			drums.render_add(block.data(), 480, 48000, rendered);
+			double sum = 0;
+			for (float v : block) sum += double(v) * v;
+			energy += sum;
+			const snurra_live_input::heard_t heard = input->heard();
+			if (!heard.beat) continue;
+			double into = double(rendered - heard.at_us) / 1e6 / heard.seconds;
+			steps[size_t((into - std::floor(into)) * 16)] += sum;
+		}
+	}
+	const double loudest = *std::max_element(steps.begin(), steps.end());
+	qInfo("the drums' energy %.2f; into the beat, in sixteenths of it: %.2f %.2f %.2f %.2f .. %.2f", energy, steps[0] / loudest, steps[1] / loudest, steps[2] / loudest,
+	      steps[3] / loudest, steps[15] / loudest);
+	QVERIFY(energy > 1);
+	/* Struck on the beat, not just before it. */
+	QVERIFY(steps[0] + steps[1] > 4 * (steps[14] + steps[15]));
+}
+#endif
+
+void input_test::alsas_capture_gives_what_was_played_and_when() {
+#if SNURRA_ALSA
+	/* The loopback card's last pair, which nothing else here uses. */
+	snd_pcm_t *player = nullptr;
+	if (snd_pcm_open(&player, "hw:Loopback,0,7", SND_PCM_STREAM_PLAYBACK, 0) < 0) QSKIP("no loopback card here");
+	auto closed = qScopeGuard([&player] { snd_pcm_close(player); });
+	QCOMPARE(snd_pcm_set_params(player, SND_PCM_FORMAT_S16, SND_PCM_ACCESS_RW_INTERLEAVED, 2, 48000, 0, 100000), 0);
+	QString why;
+	std::shared_ptr<snurra_live_input> input = snurra_live_input::open(QStringLiteral("alsa:plughw:CARD=Loopback,DEV=1,SUBDEV=7"), &why);
+	QVERIFY2(input, qPrintable(why));
+	std::vector<int16_t> block(2 * 4800);
+	for (int n = 0; n < 20; ++n) {
+		for (int i = 0; i < 4800; ++i) block[size_t(2 * i)] = block[size_t(2 * i + 1)] = int16_t(8000 * std::sin(2 * M_PI * 440 * (n * 4800 + i) / 48000.0));
+		if (snd_pcm_writei(player, block.data(), 4800) < 0) snd_pcm_prepare(player);
+	}
+	const snurra_loudness loud = input->loudness();
+	QVERIFY2(std::abs(loud.rms_db - 20 * std::log10(8000 / 32768.0 / std::sqrt(2))) < 0.5, qPrintable(QString::number(double(loud.rms_db))));
+	double now = 0;
+	QVERIFY(input->frame_at(snurra_clock_us(), now));
+	qInfo("%s: rms %.1f dB, the newest frame %.1f ms old", qUtf8Printable(input->name()), double(loud.rms_db), (now - double(input->newest())) / 48);
+	QVERIFY(std::abs(now - double(input->newest())) < 48 * 60);
+	bool listed = false;
+	for (const snurra_capture_device &one : snurra_capture_devices()) listed |= one.spec == QLatin1String("alsa:plughw:CARD=Loopback,DEV=1");
+	QVERIFY(listed);
+#else
+	QSKIP("no ALSA");
+#endif
+}
+
+int run_input_tests(int argc, char **argv) {
+	input_test tests;
+	return QTest::qExec(&tests, argc, argv);
+}
+
+#include "input_test.moc"

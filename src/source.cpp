@@ -1,4 +1,5 @@
 #include "snurra/source.h"
+#include "snurra/live_input.h"
 #include "snurra/names.h"
 
 #include "snurra/bytes_input.h"
@@ -1292,6 +1293,11 @@ std::unique_ptr<snurra_source> snurra_open_source(const QString &name, int rate,
 	if (name.startsWith(QLatin1String("tone:"))) {
 		const double hz = name.mid(5).toDouble();
 		if (hz > 0 && hz < rate / 2) return std::make_unique<tone>(hz, rate, fallback_length);
+	}
+	/* Sound coming in, as a follower reads it (live_input.h). */
+	if (name.startsWith(QLatin1String("snurra-live:"))) {
+		if (std::unique_ptr<snurra_source> live = snurra_live_input::open_source(name)) return live;
+		return std::make_unique<silence>(fallback_length);
 	}
 	snurra_bytes_resolver resolver;
 	{

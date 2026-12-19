@@ -61,7 +61,7 @@ android {
     INCLUDEPATH += $$SNURRA_FFMPEG_INCLUDE
     LIBS += -L$$[QT_INSTALL_LIBS] -lavformat -lavcodec -lswresample -lavutil
     # Output: AAudio, Android's own (API 26, the floor here).
-    SOURCES += $$SNURRA_ROOT/src/output_aaudio.cpp
+    SOURCES += $$SNURRA_ROOT/src/output_aaudio.cpp $$SNURRA_ROOT/src/capture_aaudio.cpp
     LIBS += -laaudio
     DEFINES += SNURRA_AAUDIO=1
     # Tracker modules, through libopenmpt, which the kit's FFmpeg lacks:
@@ -87,6 +87,8 @@ SOURCES += \
     $$SNURRA_ROOT/src/deck.cpp \
     $$SNURRA_ROOT/src/embed.cpp \
     $$SNURRA_ROOT/src/engine.cpp \
+    $$SNURRA_ROOT/src/capture.cpp \
+    $$SNURRA_ROOT/src/live_input.cpp \
     $$SNURRA_ROOT/src/headroom.cpp \
     $$SNURRA_ROOT/src/meter.cpp \
     $$SNURRA_ROOT/src/genre.cpp \
@@ -261,6 +263,8 @@ HEADERS += \
     $$SNURRA_ROOT/include/snurra/names.h \
     $$SNURRA_ROOT/include/snurra/embed.h \
     $$SNURRA_ROOT/include/snurra/engine.h \
+    $$SNURRA_ROOT/include/snurra/capture.h \
+    $$SNURRA_ROOT/include/snurra/live_input.h \
     $$SNURRA_ROOT/include/snurra/headroom.h \
     $$SNURRA_ROOT/include/snurra/meter.h \
     $$SNURRA_ROOT/include/snurra/genre.h \
@@ -309,7 +313,7 @@ linux:!android {
         QT += dbus
         DEFINES += SNURRA_DBUS=1
     }
-    SOURCES += $$SNURRA_ROOT/src/output_alsa.cpp
+    SOURCES += $$SNURRA_ROOT/src/output_alsa.cpp $$SNURRA_ROOT/src/capture_alsa.cpp
     PKGCONFIG += alsa
     DEFINES += SNURRA_ALSA=1
     # Whether an X11 window may be other than a rectangle: a compositor's

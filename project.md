@@ -5379,6 +5379,47 @@ the scan's other properties (beats, syncopation, the voice, the parts) beside
 the Bark bands, which the dataset cannot give and the collection's own tagged
 tunes can.
 
+### Sound coming in: a microphone, a line, another player {#direct-input}
+
+Status:  settled 2026-12-19
+Decides: direct-input
+
+The holder, 2026-12-19: "We need to add features to add mic or other input
+and ensure the rating and other features work on direct input. The mic on
+mobile needs to work too"; "Also to listen to the other players on the same
+PC"; "And then a feature to synchronize to the input music (and optionally
+not play it)".
+
+**Listened to and heard are two things** (`live_input.h`). A
+`snurra_live_input` is what a capture gives -- levelled, metered, kept for
+43 s -- and a thread that finds its beat and key; a `snurra_input_channel`
+puts it in an engine's mix, and is off until told: a microphone before its
+own speakers howls, and a phone rating a room plays nothing. Not a deck,
+though that would have brought a deck's controls: a deck reads half a second
+ahead, and a voice cannot be half a second late. The channel reads as close
+behind as the two devices' blocks allow, by both's filtered times, so their
+clocks' drift is taken up (300 ppm either way, 44.1 and 48 kHz, tested for
+20 s with no step in a sine). It goes in as a generator, so the recording,
+the master, the limiter and the meters have it. The talkover takes down what
+is in the mix before it.
+
+**Its beat** is snurra_find_beats on the last 16 s, every other second
+(measured: within 5 ms of the beat and 0.1 BPM, with a hiss a tenth of the
+kick's height over it), nudged half the way each time; one that is elsewhere
+has to be found twice. Under -55 dBFS it is quiet, and has none.
+
+**The followers** read a file a bar ahead, and what comes in has no ahead: so
+it is given to them as a file (`snurra-live:`, opened by
+snurra_open_source) whose beats to come are those sixteen before, a phrase of
+four bars ago -- a bar ago until a phrase has come. They then hear, compose
+and play as they do with a deck; what they miss is a change until it has been
+once.
+
+**Captures** (`capture.h`): `alsa:`, `aaudio` -- its preset left at voice
+recognition, the one Android's compatibility rules hold to a flat response
+with no noise suppression or automatic gain -- and `file:` for the tests.
+The suite opens none unless a test names it (`SNURRA_INPUT`).
+
 ### A deck's waveform opened into its stems {#stem-lanes}
 
 Status:  settled 2026-12-18

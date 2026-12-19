@@ -16,7 +16,7 @@ include(../app/fuzznet.pri)
 # windows (in_window.cpp). Its SOURCES are added to, below (qtkit.pri).
 isEmpty(QTKIT_DIR): QTKIT_DIR = $$PWD/../qtkit
 include($$QTKIT_DIR/qtkit.pri)
-SOURCES += main.cpp handover_test.cpp codec_test.cpp deck_test.cpp embed_test.cpp video_test.cpp beats_test.cpp subtitles_test.cpp scan_test.cpp estate_test.cpp headroom_test.cpp
+SOURCES += main.cpp handover_test.cpp codec_test.cpp deck_test.cpp embed_test.cpp video_test.cpp beats_test.cpp subtitles_test.cpp scan_test.cpp estate_test.cpp headroom_test.cpp input_test.cpp
 HEADERS += test_bytes.h
 # A part's own tests only where it is built (Kconfig, snurra.pri).
 contains(SNURRA_IN, FOLLOWERS): SOURCES += bass_test.cpp drum_test.cpp chord_test.cpp

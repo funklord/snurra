@@ -403,12 +403,14 @@ void snurra_cache_beat_map(const QString &path, int audio_track, const snurra_be
 }
 
 double snurra_kept_one(const QString &path, int audio_track) {
+	if (path.startsWith(QLatin1String("snurra-live:"))) return -1;   /* sound coming in: no track to keep it with */
 	bool number = false;
 	const double at = QSettings(ones_file(), QSettings::IniFormat).value(snurra_kept_key(path, audio_track)).toDouble(&number);
 	return number ? at : -1;
 }
 
 void snurra_keep_one(const QString &path, int audio_track, double seconds) {
+	if (path.startsWith(QLatin1String("snurra-live:"))) return;
 	QSettings kept(ones_file(), QSettings::IniFormat);
 	if (seconds < 0) kept.remove(snurra_kept_key(path, audio_track));
 	else kept.setValue(snurra_kept_key(path, audio_track), QString::number(seconds, 'f', 4));
