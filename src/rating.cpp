@@ -157,8 +157,9 @@ void snurra_rating::work() {
 		qCDebug(rating_log, "%d of 100 at %.0f s, from %.0f s of sound, worked out in %lld ms", one.score, heard_s, double(window.size()) / rate, (long long)took.elapsed());
 		if (one.score < 0) continue;
 		/* In no key and with no beat it is no music: an empty room through
-		 * a microphone, an applause. Not a bad tune, 0 of 100; nothing. */
-		if (!grid.valid() && one.parts.tonal <= 0 && one.parts.pulse <= 0) {
+		 * a microphone, an applause. Not a bad tune, 0 of 100; nothing. A
+		 * hiss fits its nearest key at 0.30, a tune at 0.8. */
+		if (!grid.valid() && grid.key_fit < 0.4 && one.parts.pulse <= 0) {
 			qCDebug(rating_log, "no number: neither a key (%.2f) nor a beat in it", grid.key_fit);
 			if (!m_silent.exchange(true)) emit changed();
 			continue;

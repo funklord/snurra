@@ -5463,7 +5463,10 @@ keeps what it sent; where that is in what comes in is found once a second by
 the phases' correlation, to the frame, about where the output's times say,
 and taken out at the level it is there. A dmix adds samples, so it goes out
 exactly; resampled on its way, in part. Found at one place twice running
-before anything is taken out. Tested: a deck of 120 BPM, louder than another
+before anything is taken out. After that the ear hears only what has come since,
+and a read too late is a silence of exactly as many frames: lost uncounted,
+they put it out of line for a second or two, and that stayed in the sixteen
+the ear goes by (one run in six said the deck's own 120). Tested: a deck of 120 BPM, louder than another
 player's 133, found at 0.5995 of 0.60 and the beat heard 133.00.
 
 ### A deck's waveform opened into its stems {#stem-lanes}

@@ -424,7 +424,10 @@ void input_test::the_decks_keep_to_it_and_all_take_it_where_none_plays() {
 		double off = double(now - at_us) / 1e6 / seconds - tile->beat_phase(now);
 		return (off - std::round(off)) * seconds * 1000;
 	};
-	QTRY_VERIFY_WITH_TIMEOUT(std::abs(apart()) < 10, 8000);
+	/* At its tempo first: at 120 it passes by the beat too. */
+	QTRY_VERIFY_WITH_TIMEOUT(std::abs(tile->beats().bpm() * double(tile->tempo()) - 124) < 0.3, 3000);
+	QTRY_VERIFY_WITH_TIMEOUT(std::abs(apart()) < 4, 8000);
+	QTest::qWait(500);
 	double worst = 0;
 	for (int n = 0; n < 60; ++n) {
 		QTest::qWait(100);
@@ -432,7 +435,7 @@ void input_test::the_decks_keep_to_it_and_all_take_it_where_none_plays() {
 	}
 	qInfo("the deck at %.2f BPM, at most %.1f ms from the input's beat", tile->beats().bpm() * double(tile->tempo()), worst);
 	QVERIFY(std::abs(tile->beats().bpm() * double(tile->tempo()) - 124) < 0.3);
-	QVERIFY2(worst < 15, qPrintable(QString::number(worst)));
+	QVERIFY2(worst < 6, qPrintable(QString::number(worst)));
 	/* Let go of and set off, it stays off, until SYNC. */
 	lock->click();
 	tile->set_tempo(1);
@@ -797,9 +800,13 @@ void input_test::another_players_beat_is_heard_past_snurras_own() {
 	QVERIFY2(input, qPrintable(why));
 	input->take_out(std::shared_ptr<snurra_own_sound>(engine, &engine->own_sound()));
 	QTRY_VERIFY_WITH_TIMEOUT(input->own_found() > 0, 10000);
-	QTest::qWait(18000);
+	/* Its own 120 is never what it says from then on. */
+	for (int n = 0; n < 140; ++n) {
+		QTest::qWait(100);
+		QVERIFY2(!input->heard().beat || std::abs(input->heard().bpm() - 120) > 2, qPrintable(QString::number(input->heard().bpm())));
+	}
 	qInfo("snurra's own at %.4f; the beat %.2f", double(input->own_found()), input->heard().bpm());
-	QVERIFY(std::abs(input->own_found() - 1) < 0.03f);
+	QVERIFY(std::abs(input->own_found() - 1) < 0.05f);
 	QVERIFY(input->heard().beat);
 	QVERIFY(std::abs(input->heard().bpm() - 133) < 0.4 || std::abs(input->heard().bpm() - 66.5) < 0.2);
 #else

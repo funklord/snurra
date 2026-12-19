@@ -155,6 +155,7 @@ private:
 	void find_own();
 	int m_own_missed = 0;                            /* the ear's */
 	int64_t m_own_seen = INT64_MIN;
+	int64_t m_clean_from = 0;                        /* before it, snurra's own is in what was kept */
 	float m_own_now = 0;                             /* the capture's: eased */
 
 	std::atomic<bool> m_stop{ false };

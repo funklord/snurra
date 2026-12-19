@@ -233,12 +233,16 @@ private:
 			if (data != MAP_FAILED) {
 				const int64_t sounding = int64_t(status.hw_ptr);
 				const int64_t to = sounding + std::min<int64_t>(int64_t(stream.rate) * 8 / 1000, stream.buffer / 2);
-				/* Late, and it has been blanked; or the pointer gone round. */
-				if (next < sounding || next > to + stream.rate) next = sounding;
+				/* The pointer gone round, or the stream begun again. */
+				if (next < sounding - stream.rate || next > to + stream.rate) next = sounding;
 				captured = int64_t(status.tstamp.tv_sec) * 1000000 + status.tstamp.tv_nsec / 1000;
 				if (!on_our_clock(captured)) captured = snurra_clock_us();
 				captured += (next - sounding) * 1000000 / stream.rate;
 				const int right = stream.channels > 1 ? stream.bytes() : 0;
+				/* Read too late, and blanked: a silence of just as many
+				 * frames, so that what is found at a place in it -- snurra's
+				 * own sound -- is there still. */
+				for (; next < sounding; ++next) block.insert(block.end(), 2, 0.0f);
 				for (; next < to; ++next) {
 					const unsigned char *at = static_cast<const unsigned char *>(data) + size_t(next % stream.buffer) * frame_bytes;
 					block.push_back(sample_of(at, stream.format));

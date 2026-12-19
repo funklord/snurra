@@ -242,7 +242,11 @@ void snurra_live_input::listen() {
 		}
 		if (double(to - heard_to) < every * m_rate || double(to) < LEAST_S * m_rate) continue;
 		heard_to = to;
-		const int64_t from = std::max<int64_t>(0, to - int64_t(EAR_S * m_rate));
+		/* Not with snurra's own sound in it, from before it was found or
+		 * while it had slipped: what was known stands until enough has
+		 * come since. */
+		const int64_t from = std::max(m_clean_from, to - int64_t(EAR_S * m_rate));
+		if (double(to - from) < LEAST_S * m_rate) continue;
 		std::vector<float> window;
 		window.reserve(size_t(to - from));
 		double late = 0;   /* the last two seconds' */
@@ -282,7 +286,7 @@ void snurra_live_input::listen() {
 void snurra_live_input::hear_year(int64_t to, double bpm) {
 	const double step = double(m_rate) / SNURRA_YEAR_RATE;
 	const int64_t from = to - int64_t(30.0 * m_rate);
-	if (from < 2) return;
+	if (from < std::max<int64_t>(2, m_clean_from)) return;
 	std::vector<float> window(size_t(double(to - from - 4) / step));
 	for (size_t i = 0; i < window.size(); ++i) {
 		const double place = double(from) + double(i) * step;
@@ -433,11 +437,13 @@ void snurra_live_input::find_own() {
 	 * common just then; the volume itself stands still, until moved. */
 	const float before = own_found();
 	if (before > 0 && std::abs(gain / before - 1) < 0.15f) gain = before + 0.2f * (gain - before);
-	if (!m_own_there.load(std::memory_order_relaxed) || m_own_by.load(std::memory_order_relaxed) != exact)
+	const bool moved = !m_own_there.load(std::memory_order_relaxed) || m_own_by.load(std::memory_order_relaxed) != exact;
+	if (moved)
 		qCInfo(live_input_log, "snurra's own sound is in it, %lld frames from where the output says, at %.3f: taken out", (long long)(exact - by), double(gain));
 	m_own_by.store(exact, std::memory_order_relaxed);
 	m_own_gain.store(gain, std::memory_order_relaxed);
 	m_own_there.store(true, std::memory_order_release);
+	if (moved) m_clean_from = newest() + m_rate / 50;   /* the block being taken now is as it was */
 }
 
 snurra_live_input::heard_t snurra_live_input::heard() const {
