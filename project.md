@@ -4982,6 +4982,32 @@ several hundred. **LRCLIB is still asked only at a person's press**
 Tested in `lyrics_are_judged_and_mended_by_the_voice`; `SNURRA_FIT_FILES`
 prints how files named fit.
 
+### The Android app updates itself {#self-update}
+
+Status:  settled 2026-12-19
+Decides: self-update
+
+The holder's rule for every app (the `android-build` skill), after
+beerssh's: `make android-update` builds an app that looks for a newer one on
+the holder's server a minute after it starts and each six hours, fetches it
+where the network is not metered, and puts up a notice whose tap opens
+Android's installer.
+
+- **No other build has a trace of it.** The class lies in `update/`, outside
+  `android/`; `tool/update_source.py` copies it in and adds its manifest
+  parts. It is a ContentProvider, which Android starts with the app, so
+  nothing in snurra names it. (beerssh's idles in every build, Play's too.)
+- **What is offered is believed only where it is signed** by the publishing
+  key, whose public half the app carries (`update/publish.pub`); then the APK
+  fetched is read, and deleted unless it is this package, the version said,
+  newer, and signed as the app installed.
+- **Two keys, made once, outside every tree** in `~/.android-keys`: `make
+  android-release-key`, and the holder's own `make android-publish-key`,
+  whose passphrase is written nowhere. `tool/update_out.py` refuses an app
+  that can be debugged, which Android lets go back to an older version. Every
+  APK until now was such a one, signed with the machine's debug key, so the
+  first of these needs one uninstall.
+
 ## 3j. The scans: a pipeline, quick and in full {#scans}
 
 Status:  settled 2026-12-17

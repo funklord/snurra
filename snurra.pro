@@ -40,6 +40,8 @@ android {
 	# Qt's own manifest template, changed in one place -- the package, the
 	# APP_ID -- so a Qt upgrade can be diffed against the new template.
 	ANDROID_PACKAGE_SOURCE_DIR = $$PWD/android
+	# An updating build's is a copy with the updater in it (Makefile).
+	!isEmpty(SNURRA_PACKAGE_SOURCE): ANDROID_PACKAGE_SOURCE_DIR = $$SNURRA_PACKAGE_SOURCE
 	# The phone's music, for the DJ player's browser, asked for at start
 	# (main.cpp); declared in android/AndroidManifest.xml.
 	QT += core-private

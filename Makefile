@@ -17,6 +17,8 @@
 #   make android    the player for Android (a Qt kit, NDK, SDK, JDK); and
 #                   android-install, -run, -log, -uninstall, -check from
 #                   tool/android.mk
+#   make android-update   the one that updates itself, and what the server
+#                   offers it; android-update-sign is its last step alone
 #   make screenshots  the README's pictures, into doc/screenshot/
 #   make style      the style gate: its own suite, whitespace, indentation, the docs
 #   make hooks      install the commit-msg hook
@@ -350,10 +352,29 @@ VERSION ?= $(shell cat VERSION)
 # Before the fragment: its kit record's rule names a file in it, and a rule's
 # target is expanded as the rule is read. ANDROID_ABI is the fragment's,
 # set before that rule; this is expanded when used.
-ANDROID_BUILD_DIR ?= build-android-$(ANDROID_ABI)
+ANDROID_BUILD_DIR ?= build-android-$(ANDROID_ABI)$(if $(ANDROID_UPDATE_URL),-update)
 include tool/android.mk
 
 ANDROID_ARTIFACT = $(ANDROID_BUILD_DIR)/$(TARGET)-$(VERSION)-$(ANDROID_ABI).apk
+
+# The app's own key, outside every tree, its password in the file beside it.
+# With it the package is a release one, which cannot be debugged; without,
+# the account's debug key signs, and the package installs over no release.
+ANDROID_KEYS ?= $(HOME)/.android-keys
+ANDROID_KEYSTORE ?= $(wildcard $(ANDROID_KEYS)/$(TARGET)-release.jks)
+ANDROID_KEYSTORE_PASS_FILE ?= $(basename $(ANDROID_KEYSTORE)).pass
+ANDROID_KEY_ALIAS ?= $(TARGET)
+ANDROID_TOOLS = $(lastword $(sort $(wildcard $(ANDROID_SDK_ROOT)/build-tools/*)))
+
+# Updates from the holder's server (project.md #self-update): `make
+# android-update` sets the address, and with it the build directory.
+# latest.txt is signed by a key of its own, which only the holder can use;
+# its public half, committed, goes into the app.
+ANDROID_UPDATE_OUT ?= build-android-update
+ANDROID_UPDATE_ADDRESS ?= http://vibes.se/$(TARGET)/update/
+ANDROID_PUBLISH_KEY ?= $(ANDROID_KEYS)/$(TARGET)-publish.pem
+ANDROID_PUBLISH_PUBLIC ?= update/publish.pub
+ANDROID_PACKAGE_SOURCE = $(ANDROID_BUILD_DIR)/package-source
 
 # FFmpeg on Android is the kit's: the libraries Qt ships for its own
 # multimedia, 7.1, without headers. The desktop's 7.1 headers serve, but
@@ -466,7 +487,8 @@ $(ANDROID_BUILD_DIR)/Makefile: $(ANDROID_BUILD_DIR)/ffmpeg-include/.copied $(AND
 	        SNURRA_FFMPEG_INCLUDE=$(abspath $(ANDROID_BUILD_DIR)/ffmpeg-include) \
 	        SNURRA_OPENMPT_INCLUDE=$(abspath $(OPENMPT_SRC)) SNURRA_OPENMPT_LIB=$(abspath $(OPENMPT_LIB)) \
 	        SNURRA_VERSION=$(VERSION) SNURRA_VERSION_CODE=$(ANDROID_VERSION_CODE) \
-	        SNURRA_TARGET_API=$(ANDROID_TARGET_API)
+	        SNURRA_TARGET_API=$(ANDROID_TARGET_API) \
+	        $(if $(ANDROID_UPDATE_URL),SNURRA_PACKAGE_SOURCE=$(abspath $(ANDROID_PACKAGE_SOURCE)))
 	$(MAKE) -C $(ANDROID_BUILD_DIR) clean
 	rm -f $(ANDROID_BUILD_DIR)/lib$(TARGET)_$(ANDROID_ABI).so
 
@@ -488,19 +510,66 @@ android-staged-fresh:
 	@case "$(ANDROID_BUILD_DIR)" in ""|/*|*..*) echo "android: unsafe ANDROID_BUILD_DIR '$(ANDROID_BUILD_DIR)'" >&2; exit 1;; esac
 	@if [ -d "$(ANDROID_STAGED_LIBS)" ]; then find "$(ANDROID_STAGED_LIBS)" -type f \( -name '*.so' -o -name '*.jar' \) -print -delete; fi
 
-android: android-fresh android-staged-fresh android-ffmpeg-fresh $(ANDROID_BUILD_DIR)/Makefile
+# The updater's parts, into a copy of android/.
+android-update-source:
+	@test -r "$(ANDROID_PUBLISH_PUBLIC)" || { \
+		echo "android: an updating build carries $(ANDROID_PUBLISH_PUBLIC), and there is none." >&2; \
+		echo "android:   The holder makes the key, once: make android-publish-key" >&2; exit 1; }
+	@test -n "$(ANDROID_KEYSTORE)" || { \
+		echo "android: an updating build is signed with $(TARGET)'s own key, and there is no" >&2; \
+		echo "android:   $(ANDROID_KEYS)/$(TARGET)-release.jks. Once: make android-release-key" >&2; exit 1; }
+	@mkdir -p $(ANDROID_BUILD_DIR)
+	python3 tool/update_source.py android update $(ANDROID_PACKAGE_SOURCE) "$(ANDROID_UPDATE_URL)" $(ANDROID_PUBLISH_PUBLIC)
+
+android: android-fresh android-staged-fresh android-ffmpeg-fresh $(if $(ANDROID_UPDATE_URL),android-update-source) $(ANDROID_BUILD_DIR)/Makefile
 	$(MAKE) -C $(ANDROID_BUILD_DIR) apk_install_target
 	$(ANDROID_DEPLOY_QT) \
 	        --input $(ANDROID_BUILD_DIR)/android-$(TARGET)-deployment-settings.json \
 	        --output $(ANDROID_BUILD_DIR)/android-build \
 	        --android-platform $(ANDROID_PLATFORM) \
 	        --apk $(ANDROID_BUILD_DIR)/android-build/$(TARGET).apk
-	cd $(ANDROID_BUILD_DIR)/android-build && ./gradlew assembleDebug
-	@src=$$(find $(ANDROID_BUILD_DIR)/android-build/build/outputs/apk -name '*.apk' -print -quit); \
+	cd $(ANDROID_BUILD_DIR)/android-build && ./gradlew $(if $(ANDROID_KEYSTORE),assembleRelease,assembleDebug)
+	@src=$$(find $(ANDROID_BUILD_DIR)/android-build/build/outputs/apk/$(if $(ANDROID_KEYSTORE),release,debug) -name '*.apk' -print -quit); \
 	if [ -z "$$src" ]; then echo "android: no .apk was produced" >&2; exit 1; fi; \
-	cp "$$src" $(ANDROID_ARTIFACT); \
+	if [ -z "$(ANDROID_KEYSTORE)" ]; then \
+		echo "android: no $(ANDROID_KEYS)/$(TARGET)-release.jks: signed with the debug key" >&2; \
+		cp "$$src" $(ANDROID_ARTIFACT) || exit 1; \
+	else \
+		$(ANDROID_TOOLS)/zipalign -f -P 16 4 "$$src" $(ANDROID_BUILD_DIR)/aligned.apk && \
+		$(ANDROID_TOOLS)/apksigner sign --ks $(ANDROID_KEYSTORE) --ks-key-alias $(ANDROID_KEY_ALIAS) \
+			--ks-pass file:$(ANDROID_KEYSTORE_PASS_FILE) --v4-signing-enabled false \
+			--out $(ANDROID_ARTIFACT) $(ANDROID_BUILD_DIR)/aligned.apk || exit 1; \
+	fi; \
 	echo "android: $(ANDROID_ARTIFACT)"
 	$(call android_verify_signature,$(ANDROID_ARTIFACT))
+
+# The app that updates itself, and what the server offers it, in
+# ANDROID_UPDATE_OUT. Signing asks for the publishing key's passphrase, so
+# the last step is the holder's, alone as android-update-sign.
+android-update:
+	$(MAKE) --no-print-directory android ANDROID_UPDATE_URL=$(ANDROID_UPDATE_ADDRESS)
+	$(MAKE) --no-print-directory android-update-sign
+
+android-update-sign:
+	python3 tool/update_out.py build-android-$(ANDROID_ABI)-update/$(TARGET)-$(VERSION)-$(ANDROID_ABI).apk \
+	        $(ANDROID_TOOLS)/aapt2 $(ANDROID_UPDATE_OUT) $(ANDROID_PUBLISH_KEY) $(ANDROID_PUBLISH_PUBLIC)
+
+# Each once, and neither replaces a key that is there. The release key signs
+# the app for as long as it lives; its password is made up, and kept beside it.
+android-release-key:
+	@test ! -e "$(ANDROID_KEYS)/$(TARGET)-release.jks" || { echo "android: $(TARGET)'s release key is there already, and is not replaced" >&2; exit 1; }
+	@umask 077; key="$(ANDROID_KEYS)/$(TARGET)-release"; mkdir -p "$(ANDROID_KEYS)" && openssl rand -hex 16 > "$$key.pass" && \
+	keytool -genkeypair -storetype PKCS12 -keystore "$$key.jks" -alias $(ANDROID_KEY_ALIAS) -keyalg RSA -keysize 4096 \
+	        -validity 10000 -dname "CN=$(TARGET), O=vibes.se" -storepass:file "$$key.pass" && echo "android: $$key.jks; losing it ends updates"
+
+# The holder's: asks for a passphrase, which is written nowhere.
+android-publish-key:
+	@test ! -e "$(ANDROID_PUBLISH_KEY)" || { echo "android: $(ANDROID_PUBLISH_KEY) is there already, and is not replaced" >&2; exit 1; }
+	@umask 077; mkdir -p $(dir $(ANDROID_PUBLISH_KEY)) && \
+	openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -aes-256-cbc -out $(ANDROID_PUBLISH_KEY)
+	@echo "Once more, to take its public half out:"
+	@openssl pkey -in $(ANDROID_PUBLISH_KEY) -pubout -out $(ANDROID_PUBLISH_PUBLIC)
+	@chmod 644 $(ANDROID_PUBLISH_PUBLIC); echo "android: $(ANDROID_PUBLISH_PUBLIC) goes into the tree: commit it"
 
 # --- snurra.mk, proved -----------------------------------------------------
 # A consumer with a hand-written Makefile builds from snurra.mk, which
@@ -607,5 +676,5 @@ hooks:
 help:
 	@sed -n '/^# TARGETS/,/^#$$/p' $(firstword $(MAKEFILE_LIST)) | sed 's/^# \{0,1\}//'
 
-.PHONY: all screenshots deb deb-clean version-check man-check tests-build test test-estate-loss fuzznetd fuzznetd-faults check-mk check-parts install uninstall android android-staged-fresh android-ffmpeg-fresh style style-tool hooks help FORCE
+.PHONY: all screenshots deb deb-clean version-check man-check tests-build test test-estate-loss fuzznetd fuzznetd-faults check-mk check-parts install uninstall android android-staged-fresh android-ffmpeg-fresh android-update android-update-source android-update-sign android-release-key android-publish-key style style-tool hooks help FORCE
 FORCE:
