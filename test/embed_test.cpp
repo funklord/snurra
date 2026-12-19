@@ -6839,7 +6839,8 @@ void embed_test::every_control_on_a_phone_is_whole_and_within_reach() {
 			bool scrolled = false;
 			for (QWidget *up = one->parentWidget(); up && up != &dj; up = up->parentWidget())
 				if (QScrollArea *area = qobject_cast<QScrollArea *>(up)) {
-					area->ensureWidgetVisible(one, 0, 0);
+					/* Of a text field Qt brings the cursor alone. */
+					area->ensureWidgetVisible(one, 0, qobject_cast<QLineEdit *>(one) ? one->height() : 0);
 					scrolled = true;
 				}
 			if (scrolled) QCoreApplication::processEvents();
@@ -11900,7 +11901,7 @@ void embed_test::the_rack_holds_as_many_followers_as_are_added() {
 	snurra_cache_beats(path, -1, snurra_beat_grid{ 24000, 0, 10, 48000 });
 	const std::shared_ptr<snurra_engine> engine = snurra_shared_engine();
 	QTRY_COMPARE_WITH_TIMEOUT(engine->generators(), 0, 8000);   /* an earlier test's, dying away */
-	const QStringList each{ "bass", "drum", "chord", "guitar", "organ" };
+	const QStringList each{ "bass", "drum", "chord", "guitar", "organ", "voice" };
 	{
 		snurra_dj dj;
 		dj.show();
@@ -11942,7 +11943,7 @@ void embed_test::the_rack_holds_as_many_followers_as_are_added() {
 			snurra_follower *follower = rack->follower(word);
 			QVERIFY2(follower && follower->on() && rack->panel(word)->on(), qPrintable(word));
 		}
-		QCOMPARE(engine->generators(), 7);
+		QCOMPARE(engine->generators(), 8);
 		snurra_bass_follower *one = rack->follower_as<snurra_bass_follower>("bass"), *two = rack->follower_as<snurra_bass_follower>("bass2");
 		QVERIFY(one && two && one != two);
 		/* On with nothing playing: the rack says what they wait for, and
@@ -11979,16 +11980,16 @@ void embed_test::the_rack_holds_as_many_followers_as_are_added() {
 		}
 		/* Moved, which stops none of them; and one taken out, by its
 		 * button, the other playing on. */
-		QVERIFY(rack->move(QStringLiteral("bass2"), -4));
-		QCOMPARE(rack->devices(), QStringList({ "bass", "bass2", "drum", "chord", "guitar", "organ", "drum2" }));
+		QVERIFY(rack->move(QStringLiteral("bass2"), -5));
+		QCOMPARE(rack->devices(), QStringList({ "bass", "bass2", "drum", "chord", "guitar", "organ", "voice", "drum2" }));
 		QVERIFY(!rack->move(QStringLiteral("bass"), -1));
 		QVERIFY(one->on() && two->on());
 		rack->findChild<QToolButton *>(QStringLiteral("snurra-bass-remove"))->click();
 		QTRY_VERIFY(!rack->devices().contains(QStringLiteral("bass")));
 		QCOMPARE(rack->follower_as<snurra_bass_follower>("bass2"), two);
 		QVERIFY(two->on());
-		QCOMPARE(engine->generators(), 7);   /* dying away */
-		QTRY_COMPARE_WITH_TIMEOUT(engine->generators(), 6, 8000);
+		QCOMPARE(engine->generators(), 8);   /* dying away */
+		QTRY_COMPARE_WITH_TIMEOUT(engine->generators(), 7, 8000);
 		/* The lowest number free: the first again, its knobs as they were. */
 		QCOMPARE(rack->add(QStringLiteral("bass")), QStringLiteral("bass"));
 		QCOMPARE(rack->panel(QStringLiteral("bass"))->value("density"), 50);
@@ -12002,7 +12003,7 @@ void embed_test::the_rack_holds_as_many_followers_as_are_added() {
 	QTRY_COMPARE_WITH_TIMEOUT(engine->generators(), 0, 8000);
 	{
 		snurra_dj again;
-		QCOMPARE(again.followers()->devices(), QStringList({ "bass2", "drum", "chord", "guitar", "organ", "drum2", "bass" }));
+		QCOMPARE(again.followers()->devices(), QStringList({ "bass2", "drum", "chord", "guitar", "organ", "voice", "drum2", "bass" }));
 		for (const QString &word : again.followers()->devices()) QVERIFY(again.followers()->remove(word));
 	}
 	{

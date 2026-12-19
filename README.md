@@ -43,7 +43,9 @@ the chords, how busy it is, whether it sits on the beat or between, how
 much of a pattern it keeps, whether it plays over the track or answers
 where it is quiet. Each has its instruments or styles to start from: an
 808 or a slap bass, a boom bap kit, disco's muted guitar scratch, house's
-organ stabs. Their levels pull out on long faders beside the mixer's, and
+organ stabs. And a **voice**: write some words, and it says or sings them in
+time and to the chords, as a robot, a vocoder, a giant, a whisper, a man, a
+woman, a child or a choir. Their levels pull out on long faders beside the mixer's, and
 "dynamics" makes one as loud as the music is: quiet in a break, back with
 the drop. FILL has all of them play one fill together into the next bar,
 when you press it or every so many bars. They know what part of the track

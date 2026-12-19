@@ -232,6 +232,13 @@ snurra_follower_panel::snurra_follower_panel(const char *word, int number, const
 	});
 }
 
+void snurra_follower_panel::add_row(QWidget *row, const QList<QPair<QByteArray, QToolButton *>> &buttons) {
+	m_row_buttons = buttons;
+	m_head->insertWidget(1, row, 100);   /* beside its switch, the gap after it given up */
+	for (const auto &one : buttons) static_cast<QHBoxLayout *>(m_tools->layout())->insertWidget(1, one.second);
+	updateGeometry();
+}
+
 /* The person's choice kept; back at the default, nothing. */
 void snurra_follower_panel::keep_changes(const char *name, QAbstractSlider *slider, int home) {
 	connect(slider, &QAbstractSlider::valueChanged, this, [this, name, home](int value) {
@@ -314,7 +321,7 @@ int snurra_follower_panel::above_knobs() const {
 int snurra_follower_panel::least_wide() const {
 	const int knob = m_folded ? 0 : widest().width() + style()->pixelMetric(QStyle::PM_ScrollBarExtent);
 	return layout()->contentsMargins().left() + layout()->contentsMargins().right()
-	       + std::max(m_head->sizeHint().width(), m_folded ? 0 : std::max(knob, m_tools->sizeHint().width()) + side_wide());
+	       + std::max(m_head->minimumSize().width(), m_folded ? 0 : std::max(knob, m_tools->sizeHint().width()) + side_wide());
 }
 
 int snurra_follower_panel::height_at(int wide) const {
@@ -414,6 +421,7 @@ QList<QPair<QString, QWidget *>> snurra_follower_panel::controls() const {
 	all.append({ m_word + QStringLiteral("_on"), m_on });
 	all.append({ m_word + QStringLiteral("_one"), m_one });
 	if (m_choice) all.append({ QStringLiteral("%1_%2").arg(m_word, QLatin1String(m_choice_name)), m_choice });
+	for (const auto &one : m_row_buttons) all.append({ QStringLiteral("%1_%2").arg(m_word, QLatin1String(one.first)), one.second });
 	for (const knob_t &one : m_knobs) all.append({ QStringLiteral("%1_%2").arg(m_word, QLatin1String(one.name)), one.knob });
 	return all;
 }
@@ -425,6 +433,14 @@ bool snurra_follower_panel::take(const QString &control, double at, int step, bo
 	}
 	if (control == m_word + QStringLiteral("_one")) {
 		if (!off) m_one->click();
+		return true;
+	}
+	for (const auto &one : m_row_buttons) {
+		if (control != QStringLiteral("%1_%2").arg(m_word, QLatin1String(one.first))) continue;
+		if (!off) {
+			emit one.second->pressed();
+			emit one.second->released();
+		}
 		return true;
 	}
 	if (m_choice && control == QStringLiteral("%1_%2").arg(m_word, QLatin1String(m_choice_name))) {

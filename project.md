@@ -4531,6 +4531,46 @@ follower would have found the organ. Tested in `chord_test`
 `the_organ_follower_plays_a_files_chords`) and the decks' chord test.
 **Not yet:** heard by the holder.
 
+### The voice follower {#voice-follower}
+
+Status:  settled 2026-12-19
+Decides: voice-follower
+
+The holder, 2026-12-19: "We need a voice synth that talks/sings in time too.
+With many different voices, robot to people." One more kind in the rack, so
+the beat, the chords, fills, several at once, a render and the input's lead
+came with it. What is typed in its head is said line by line, in bars.
+
+- **Words to sounds** (`speech.h`): English by letter-to-sound rules after the
+  Naval Research Laboratory's (1976) and some 300 words no rule gets right.
+  Against festival's dictionary, which is only measured with: of the
+  thousand commonest words of our own documents 71 % right to the sound and
+  98 % with the right number of syllables, which is what timing hangs on.
+  `{HH AH L OW}` says the sounds themselves. Other languages are read as
+  English; not yet otherwise.
+- **Syllables onto sixteenths** (`snurra_voice_composer::rhythm`): the best of
+  every way of placing them, what is leaned on on strong places, none closer
+  than 110 ms.
+- **On the beat is the vowel**: a syllable's consonants are begun before its
+  sixteenth, by as long as they take, as a singer does. Measured: 36 vowels
+  13 ms after their places, all within 4 ms of that, ten of it the
+  measure's own window.
+- **The tune**: SING from talk through one note to a walk by steps of the
+  scale, home at the line's end, strong places on the chord heard; PARTS
+  sings chord notes over it.
+- **The sound** (`voice_synth.h`): a source and five resonances, after Klatt
+  (1980), nothing sampled: fifteen voices -- robot, vocoder, toy, machine,
+  alien, giant, whisper, radio, old man, deep man, man, woman, diva, child,
+  choir -- each a row of numbers, and knobs over them. Whisper (the
+  recognizer, large-v3-turbo) wrote down four odd sentences from each
+  nearly word for word. A breath after a stop as loud as half its vowel was
+  found by the timing test, and made quieter.
+- **How human**: a formant voice is understood and is plainly a synthesizer,
+  its people as well. A voice taken for a person's is a trained network's
+  work; a speech program that has one, where it is installed, would be taken
+  as Demucs and Whisper are, its syllables laid on the same places. None is
+  installed here; asked.
+
 ### The rack {#follower-rack}
 
 Status:  settled 2026-12-16

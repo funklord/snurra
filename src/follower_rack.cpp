@@ -27,6 +27,7 @@
 #include "snurra/engine.h"
 #include "snurra/guitar_panel.h"
 #include "snurra/organ_panel.h"
+#include "snurra/voice_panel.h"
 #include "snurra/tile.h"
 
 Q_LOGGING_CATEGORY(follower_rack_log, "snurra.follower.rack", QtInfoMsg)
@@ -73,6 +74,9 @@ const kind_t KINDS[] = {
 	{ "organ", QT_TRANSLATE_NOOP("snurra_follower_rack", "Organ"), QT_TRANSLATE_NOOP("snurra_follower_rack", "organ"),
 	  QT_TRANSLATE_NOOP("snurra_follower_rack", "An organ playing the chords of the deck heard most, in its tempo: held, or house's stabs"),
 	  made_panel<snurra_organ_panel, snurra_organ_follower>, made_follower<snurra_organ_follower> },
+	{ "voice", QT_TRANSLATE_NOOP("snurra_follower_rack", "Voice"), QT_TRANSLATE_NOOP("snurra_follower_rack", "voice"),
+	  QT_TRANSLATE_NOOP("snurra_follower_rack", "A voice saying or singing what you write, in the tempo of the deck heard most and to its chords: robots, people, a choir"),
+	  made_panel<snurra_voice_panel, snurra_voice_follower>, made_follower<snurra_voice_follower> },
 };
 
 int kind_of(const QString &word) {

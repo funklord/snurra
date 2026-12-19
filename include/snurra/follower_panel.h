@@ -117,6 +117,12 @@ protected:
 	snurra_follower_panel(const char *word, int number, const words_t &words, const std::vector<knob_spec> &knobs,
 	                      std::function<snurra_follower *()> follower, QWidget *parent, const choice_spec &choice = {},
 	                      const std::vector<style_spec> &styles = {});
+	/* A field of a follower's own in its head, there folded too -- the
+	 * voice's words -- and its buttons, beside "one", that a controller may
+	 * press, each by a name. */
+	void add_row(QWidget *row, const QList<QPair<QByteArray, QToolButton *>> &buttons);
+	/* What is not a knob has changed. */
+	void told_again() { changed(); }
 	/* The knobs as they stand, told to the follower. */
 	virtual void apply(snurra_follower *follower) = 0;
 	void resizeEvent(QResizeEvent *event) override;
@@ -148,6 +154,7 @@ private:
 	QToolButton *m_one = nullptr;
 	QList<knob_t> m_knobs;
 	QHBoxLayout *m_head = nullptr;
+	QList<QPair<QByteArray, QToolButton *>> m_row_buttons;
 	QWidget *m_tools = nullptr;   /* "one", the instrument, the style */
 	class snurra_follower_view *m_view = nullptr;
 	QWidget *m_inside = nullptr;  /* all under the head */

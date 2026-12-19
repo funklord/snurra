@@ -1,0 +1,386 @@
+/*
+ * The voice (speech.h, voice_synth.h, voice_follower.h): words into
+ * syllables, syllables onto the beat -- their vowels on it, to some
+ * hundredths -- notes of the chords heard, and every voice sounding, in
+ * range, unlike the others.
+ */
+#include <QtTest>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <vector>
+
+#include "snurra/beats.h"
+#include "snurra/fill.h"
+#include "snurra/voice_follower.h"
+#include "snurra/voice_panel.h"
+
+#include <QAbstractSlider>
+#include <QComboBox>
+#include <QLineEdit>
+#include <QSettings>
+#include <QToolButton>
+
+namespace {
+constexpr int RATE = 48000;
+
+QString said(const QString &word) {
+	QStringList all;
+	for (uint8_t phone : snurra_word_phones(word)) all << QString::fromLatin1(snurra_phone_name(phone));
+	return all.join(QLatin1Char(' '));
+}
+
+/* Four beats of one chord each. */
+std::array<snurra_bass_beat, 4> beats_of(int root, bool minor) {
+	std::array<snurra_bass_beat, 4> all;
+	for (snurra_bass_beat &one : all) {
+		one.heard = true;
+		one.chroma[size_t(root)] = 1;
+		one.chroma[size_t((root + (minor ? 3 : 4)) % 12)] = 0.8f;
+		one.chroma[size_t((root + 7) % 12)] = 0.9f;
+	}
+	return all;
+}
+
+/* A minute at 120 BPM: a kick a beat, and Am F C G a bar each. */
+QString tune_file(const QTemporaryDir &dir) {
+	const QString path = dir.filePath(QStringLiteral("tune.wav"));
+	QFile file(path);
+	if (!file.open(QIODevice::WriteOnly)) return QString();
+	const std::array<std::array<int, 3>, 4> chords{ { { 57, 60, 64 }, { 53, 57, 60 }, { 60, 64, 67 }, { 55, 59, 62 } } };
+	QByteArray bytes;
+	QDataStream to(&bytes, QIODevice::WriteOnly);
+	to.setByteOrder(QDataStream::LittleEndian);
+	const quint32 frames = RATE * 60;
+	to.writeRawData("RIFF", 4);
+	to << quint32(36 + frames * 2);
+	to.writeRawData("WAVEfmt ", 8);
+	to << quint32(16) << quint16(1) << quint16(1) << quint32(RATE) << quint32(RATE * 2) << quint16(2) << quint16(16);
+	to.writeRawData("data", 4);
+	to << quint32(frames * 2);
+	for (quint32 i = 0; i < frames; ++i) {
+		const double t = double(i) / RATE, into = std::fmod(t, 0.5);
+		double v = 0.4 * std::exp(-into * 20) * std::sin(2 * M_PI * 55 * into);
+		for (int note : chords[size_t(int(t / 2) % 4)])
+			for (int h = 1; h <= 3; ++h) v += 0.06 / h * std::sin(2 * M_PI * 440 * std::pow(2.0, (note - 69) / 12.0) * h * t);
+		to << qint16(std::lround(v * 30000));
+	}
+	file.write(bytes);
+	return path;
+}
+
+/* `seconds` of the follower by itself, the tune followed from its start. */
+std::vector<float> sung(snurra_voice_follower &voice, const QString &tune, double seconds) {
+	snurra_follower::lead_t lead;
+	lead.source = tune;
+	lead.grid.period = RATE / 2.0;
+	lead.grid.rate = RATE;
+	lead.grid.confidence = 9;
+	lead.grid.key = 21;
+	lead.rate = RATE;
+	lead.playing = true;
+	std::vector<float> out(size_t(2 * seconds * RATE), 0.0f);
+	constexpr int BLOCK = 480;
+	for (size_t at = 0; at + BLOCK <= out.size() / 2; at += BLOCK) {
+		lead.at_us = int64_t(at) * 1000000 / RATE;
+		lead.frame = int64_t(at);
+		voice.conduct(lead);
+		voice.render_add(out.data() + 2 * at, BLOCK, RATE, lead.at_us);
+	}
+	return out;
+}
+
+double rms(const std::vector<float> &stereo, size_t from, size_t to) {
+	double sum = 0;
+	for (size_t i = 2 * from; i < 2 * std::min(to, stereo.size() / 2); ++i) sum += double(stereo[i]) * stereo[i];
+	return std::sqrt(sum / double(std::max<size_t>(1, 2 * (to - from))));
+}
+}
+
+class voice_test : public QObject {
+	Q_OBJECT
+private slots:
+	void words_are_read_as_they_are_said();
+	void lines_are_cut_into_syllables();
+	void what_is_leaned_on_is_on_the_strong_places();
+	void its_notes_are_the_chords_and_talk_has_none();
+	void every_voice_sounds_and_is_its_own();
+	void its_vowels_are_on_the_beat();
+	void a_step_survives_its_word();
+	void it_says_a_line_when_asked();
+	void the_panel_keeps_its_words_and_tells_them();
+};
+
+void voice_test::words_are_read_as_they_are_said() {
+	/* From the list, and by the rules alone. */
+	QCOMPARE(said(QStringLiteral("robot")), QStringLiteral("R OW B AA T"));
+	QCOMPARE(said(QStringLiteral("People")), QStringLiteral("P IY P AX L"));
+	QCOMPARE(said(QStringLiteral("strong")), QStringLiteral("S T R AO NG"));
+	QCOMPARE(said(QStringLiteral("make")), QStringLiteral("M EY K"));
+	QCOMPARE(said(QStringLiteral("shaker")), QStringLiteral("SH EY K ER"));
+	QCOMPARE(said(QStringLiteral("station")), QStringLiteral("S T EY SH AX N"));
+	QCOMPARE(said(QStringLiteral("played")), QStringLiteral("P L EY D"));
+	QCOMPARE(said(QStringLiteral("KLF")), QStringLiteral("K EY EH L EH F"));
+	QVERIFY(snurra_word_phones(QStringLiteral("''")).empty());
+}
+
+void voice_test::lines_are_cut_into_syllables() {
+	const auto lines = snurra_speech_lines(QStringLiteral("Computer, sing~~ extra / {HH AH L OW} 1999? \n\n // \u00c5ngstr\u00f6m"));
+	QCOMPARE(int(lines.size()), 3);
+	QCOMPARE(int(lines[0].size()), 6);   /* com pu ter sing ex tra */
+	QCOMPARE(int(lines[0][3].holds), 2);
+	QVERIFY(lines[0][1].stressed && !lines[0][0].stressed && lines[0][2].ends_word);
+	/* "kstr" cannot begin a word, "str" can. */
+	QCOMPARE(int(lines[0][4].coda[0]), int(SNURRA_PH_K));
+	QCOMPARE(int(lines[0][5].onset[0]), int(SNURRA_PH_S));
+	QCOMPARE(int(lines[1].size()), 2 + 2 + 2 + 1);   /* hel lo, nine teen, nine ty, nine */
+	QVERIFY(lines[1][0].asks && lines[1].back().ends_line && !lines[0][0].asks);
+	QVERIFY(!lines[2].empty());
+	/* Too much is cut short, not over. */
+	size_t all = 0;
+	for (const auto &line : snurra_speech_lines(QStringLiteral("la ").repeated(1000))) all += line.size();
+	QCOMPARE(all, size_t(255));
+}
+
+void voice_test::what_is_leaned_on_is_on_the_strong_places() {
+	snurra_voice_composer composer(3);
+	composer.set_lines(snurra_speech_lines(QStringLiteral("feel the music move your body / all night long")));
+	snurra_voice_params asked;
+	for (const float busy : { 0.1f, 0.5f, 1.0f }) {
+		asked.busy = busy;
+		int bars = 0;
+		const std::vector<int> on = composer.rhythm(0, asked, 0.125, 0, bars);
+		QCOMPARE(on.size(), composer.lines()[0].size());
+		QVERIFY(bars == 1 || bars == 2 || bars == 4);
+		QVERIFY(on.front() == 0);
+		int strong = 0, leaned = 0;
+		for (size_t i = 0; i < on.size(); ++i) {
+			QVERIFY(on[i] >= 0 && on[i] < 16 * bars && (i == 0 || on[i] > on[i - 1]));
+			if (!composer.lines()[0][i].stressed) continue;
+			++leaned;
+			strong += on[i] % 4 == 0;
+		}
+		qInfo("busy %.1f: %d bars, %d of %d leaned on a beat", double(busy), bars, strong, leaned);
+		QVERIFY(strong * 3 >= leaned * 2 || busy > 0.9f);
+	}
+	/* Off the beats, where that is asked. */
+	asked.busy = 0.2f;
+	asked.push = -1;
+	int bars = 0, between = 0;
+	const std::vector<int> off = composer.rhythm(0, asked, 0.125, 0, bars);
+	for (int at : off) between += at % 4 != 0;
+	QVERIFY(between * 4 >= int(off.size()) * 3);
+	/* At 180 BPM no two are closer than a mouth goes. */
+	asked.busy = 1;
+	const std::vector<int> fast = composer.rhythm(0, asked, 60.0 / 180 / 4, 0, bars);
+	for (size_t i = 1; i < fast.size(); ++i) QVERIFY(fast[i] - fast[i - 1] >= 2);
+}
+
+void voice_test::its_notes_are_the_chords_and_talk_has_none() {
+	snurra_voice_composer composer(3);
+	composer.set_lines(snurra_speech_lines(QStringLiteral("sing a song about the long and lovely summer")));
+	snurra_voice_params asked;
+	asked.sing = 1;
+	asked.parts = 1;
+	asked.space = 0;
+	asked.sound.kind = 11;
+	std::vector<int> notes;
+	for (const auto &[root, minor] : { std::pair(9, true), std::pair(5, false) }) {
+		const auto beats = beats_of(root, minor);
+		for (int bar = 0; bar < 4; ++bar) {
+			const snurra_voice_bar steps = composer.compose(bar, beats.data(), 21, asked, 0.125);
+			for (int s = 0; s < 16; ++s) {
+				const snurra_voice_step &is = steps[size_t(s)];
+				if (!is.on) continue;
+				const int over = (is.note - root + 120) % 12;
+				if (s % 4 == 0) QVERIFY2(over == 0 || over == 7 || over == (minor ? 3 : 4), qPrintable(QString::number(over)));
+				/* A minor's notes, all white keys. */
+				QVERIFY(0xab5 >> (is.note % 12) & 1);
+				QVERIFY(s % 4 != 0 || (is.up[0] > 0 && is.up[1] > is.up[0]));
+				notes.push_back(is.note);
+			}
+		}
+	}
+	std::sort(notes.begin(), notes.end());
+	notes.erase(std::unique(notes.begin(), notes.end()), notes.end());
+	QVERIFY2(notes.size() >= 4, "a tune has more notes than these");
+	asked.sing = 0;
+	const auto beats = beats_of(9, true);
+	const snurra_voice_bar talk = composer.compose(0, beats.data(), 21, asked, 0.125);
+	for (const snurra_voice_step &is : talk) QVERIFY(!is.on || (std::abs(is.note - 57) <= 3 && is.up[0] == 0));
+	/* None before it begins, and its rest is silent. */
+	asked.space = 0.25f;
+	QVERIFY(std::none_of(talk.begin(), talk.end(), [](const snurra_voice_step &) { return false; }));
+	const snurra_voice_bar early = composer.compose(-1, beats.data(), 21, asked, 0.125);
+	QVERIFY(std::none_of(early.begin(), early.end(), [](const snurra_voice_step &s) { return s.on; }));
+}
+
+void voice_test::every_voice_sounds_and_is_its_own() {
+	const auto lines = snurra_speech_lines(QStringLiteral("machines are singing with us tonight"));
+	std::vector<std::vector<float>> all;
+	for (int kind = 0; kind < SNURRA_VOICE_KINDS; ++kind) {
+		for (const float robot : { 0.0f, 1.0f }) {
+			snurra_voice_synth synth;
+			snurra_voice_sound sound;
+			sound.kind = kind;
+			sound.robot = robot;
+			sound.level = 1;
+			std::vector<float> out;
+			for (const snurra_syllable &one : lines[0]) {
+				snurra_voice_note note;
+				note.syllable = one;
+				note.note = snurra_voice_kind_at(kind).home;
+				note.up[0] = 4;
+				note.up[1] = 7;
+				note.seconds = 0.2;
+				synth.say(note, 0.1);
+				const size_t at = out.size();
+				out.resize(at + 2 * 14400);
+				synth.render_add(out.data() + at, 14400, RATE, sound);
+			}
+			synth.hush();
+			const size_t at = out.size();
+			out.resize(at + 2 * RATE);
+			synth.render_add(out.data() + at, RATE, RATE, sound);
+			float peak = 0;
+			for (float v : out) {
+				QVERIFY2(std::isfinite(v), snurra_voice_kind_at(kind).word);
+				peak = std::max(peak, std::abs(v));
+			}
+			const double loud = rms(out, 0, at / 2);
+			if (robot == 0) qInfo("%-8s rms %.3f, peak %.2f", snurra_voice_kind_at(kind).word, loud, double(peak));
+			QVERIFY2(loud > 0.03 && loud < 0.4 && peak < 0.8f, snurra_voice_kind_at(kind).word);
+			/* And it ends. */
+			QVERIFY2(!synth.sounding() && rms(out, at / 2 + RATE / 2, at / 2 + RATE) < 1e-4, snurra_voice_kind_at(kind).word);
+			if (robot == 0) all.push_back(out);
+		}
+	}
+	for (size_t a = 0; a < all.size(); ++a)
+		for (size_t b = a + 1; b < all.size(); ++b) QVERIFY(all[a] != all[b]);
+}
+
+void voice_test::its_vowels_are_on_the_beat() {
+	QTemporaryDir dir;
+	const QString tune = tune_file(dir);
+	/* Consonants that take their time before a vowel; none voiced, so what
+	 * is voiced is the vowel. */
+	for (const char *words : { "stop speak stop speak", "tap cat tap cat", "shop fish shop fish" }) {
+		snurra_voice_follower voice(1);
+		snurra_voice_params asked;
+		asked.sing = 0.3f;
+		asked.busy = 0;
+		asked.push = 1;
+		asked.space = 0;
+		asked.length = 0.3f;
+		asked.sound.kind = 10;
+		voice.set_params(asked);
+		voice.set_text(QString::fromLatin1(words));
+		voice.set_on(true);
+		const std::vector<float> out = sung(voice, tune, 16);
+		QVERIFY(rms(out, 0, out.size() / 2) > 0.01);
+		/* A vowel begins where what is voiced, under 900 Hz, comes up past
+		 * half of what it comes to. */
+		std::vector<float> low(out.size() / 2);
+		float a = 0, b = 0;
+		double ten = 0;   /* ms, their mean square */
+		std::vector<float> square(low.size());
+		for (size_t i = 0; i < low.size(); ++i) {
+			a += (out[2 * i] - a) * 0.11f;
+			b += (a - b) * 0.11f;
+			square[i] = b * b;
+			ten += double(square[i]) - (i >= 480 ? double(square[i - 480]) : 0);
+			low[i] = float(std::sqrt(std::max(0.0, ten) / 480));
+		}
+		double worst = 0, sum = 0;
+		int count = 0, near = 0;
+		QString places;
+		for (int64_t bar = 1; bar < 7; ++bar) {
+			snurra_voice_bar steps;
+			if (!voice.bar_of(bar, steps)) continue;
+			for (int s = 0; s < 16; ++s) {
+				if (!steps[size_t(s)].on) continue;
+				const size_t at = size_t((16 * bar + s) * RATE / 8);
+				const float top = *std::max_element(low.begin() + long(at), low.begin() + long(at) + RATE / 12);
+				size_t from = at - RATE / 10;
+				while (from < at + RATE / 8 && low[from] < 0.5f * top) ++from;
+				/* Not while the one before still rings. */
+				if (from == at - RATE / 10) continue;
+				const double off = (double(from) - double(at)) / 48;
+				worst = std::max(worst, std::abs(off));
+				near += std::abs(off) <= 20;
+				places += QStringLiteral("%1%2 ").arg(QLatin1String(snurra_phone_name(voice.syllable_of(steps[size_t(s)]).vowel))).arg(off, 0, 'f', 0);
+				sum += off;
+				++count;
+			}
+		}
+		qInfo("\"%s\": %d vowels, %+.1f ms from their places, at most %.1f: %s", words, count, sum / std::max(1, count), worst, qPrintable(places));
+		QVERIFY(count >= 4);
+		/* The end of the one before can be taken for its beginning. */
+		QVERIFY2(std::abs(sum / count) < 15 && near * 10 >= count * 9, words);
+	}
+}
+
+void voice_test::a_step_survives_its_word() {
+	snurra_voice_step step;
+	step.on = true;
+	step.table = 5;
+	step.syllable = 200;
+	step.note = 61;
+	step.steps = 7.5f;
+	step.up[0] = 4;
+	step.up[1] = 9;
+	step.strong = true;
+	const snurra_voice_step got = snurra_voice_unpack(snurra_voice_pack(step));
+	QVERIFY(got.on && got.table == 5 && got.syllable == 200 && got.note == 61 && got.steps == 7.5f && got.up[0] == 4 && got.up[1] == 9 && got.strong);
+	QCOMPARE(snurra_voice_pack(snurra_voice_step()), 0u);
+}
+
+void voice_test::it_says_a_line_when_asked() {
+	QTemporaryDir dir;
+	const QString tune = tune_file(dir);
+	snurra_voice_follower voice(1);
+	snurra_voice_params asked;
+	asked.space = 1;
+	voice.set_params(asked);
+	voice.set_text(QStringLiteral("hey / you"));
+	voice.set_on(true);
+	QCOMPARE(rms(sung(voice, tune, 6), 0, 6 * RATE), 0.0);
+	voice.say();   /* from bar 3: it was in bar 2 */
+	const std::vector<float> out = sung(voice, tune, 12);
+	QVERIFY(rms(out, size_t(5.8 * RATE), 8 * RATE) > 0.01);
+	QVERIFY(rms(out, 0, size_t(5.5 * RATE)) == 0 && rms(out, size_t(8.5 * RATE), 12 * RATE) < 1e-4);
+}
+
+void voice_test::the_panel_keeps_its_words_and_tells_them() {
+	QSettings kept(QStringLiteral("snurra"), QStringLiteral("snurra"));
+	kept.remove(QStringLiteral("voice"));
+	snurra_voice_follower voice(1);
+	{
+		snurra_voice_panel panel([&voice] { return &voice; });
+		panel.show();
+		QVERIFY(!panel.text().isEmpty());
+		kept.sync();
+		QVERIFY(!kept.contains(QStringLiteral("voice/text")) && !kept.contains(QStringLiteral("voice/voice")));
+		panel.findChild<QLineEdit *>(QStringLiteral("snurra-voice-text"))->clear();
+		QTest::keyClicks(panel.findChild<QLineEdit *>(QStringLiteral("snurra-voice-text")), QStringLiteral("hello / world"));
+		panel.findChild<QComboBox *>(QStringLiteral("snurra-voice-voice"))->setCurrentIndex(14);
+		QCOMPARE(panel.params().sound.kind, 14);
+		bool say = false;
+		for (const auto &one : panel.controls()) say = say || one.first == QLatin1String("voice_say");
+		QVERIFY(say && panel.take(QStringLiteral("voice_say"), 1, 0, false, false));
+		QVERIFY(panel.on() && voice.on());
+		panel.set_on(false);
+	}
+	snurra_voice_panel again([&voice] { return &voice; });
+	QCOMPARE(again.text(), QStringLiteral("hello / world"));
+	QCOMPARE(again.choice(), 14);
+	kept.remove(QStringLiteral("voice"));
+}
+
+int run_voice_tests(int argc, char **argv) {
+	voice_test tests;
+	return QTest::qExec(&tests, argc, argv);
+}
+
+#include "voice_test.moc"

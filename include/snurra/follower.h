@@ -204,6 +204,13 @@ protected:
 	std::mutex &lock() const { return m_lock; }
 	void wake() { m_wake.notify_all(); }
 
+	/* A sixteenth's seconds as the deck goes now, for the callback; 0
+	 * stopped. */
+	double sixteenth_seconds() const {
+		const double per_us = m_clock_rate.load(std::memory_order_relaxed);
+		return per_us > 0 ? 1 / (4e6 * per_us) : 0;
+	}
+
 	static constexpr double NEVER = std::numeric_limits<double>::infinity();
 
 private:
