@@ -1,3 +1,13 @@
+snurra (0.39) unstable; urgency=medium
+
+  * The genre a tune sounds like is heard in the same pass as the year,
+    by a network taught on what Discogs, Last.fm and tagtraum agree on,
+    and told in the Genre column's tooltip as a guess; the column keeps
+    the genre given by hand, or the file's own. Every tune is heard
+    again once for it.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Sat, 19 Dec 2026 01:17:42 +0100
+
 snurra (0.38) unstable; urgency=medium
 
   * The browser opens a folder as it was kept, at once and with its tags,
