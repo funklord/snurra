@@ -70,6 +70,7 @@ private slots:
 	void a_glance_at_a_tune_is_the_full_hearings_beat();
 	void a_grid_set_by_hand_moves_what_was_found_on_the_old_one();
 	void the_year_is_told_by_the_sound_alone();
+	void the_genre_is_made_from_the_bands_the_year_kept();
 	void the_scanner_glances_first_and_scans_in_full_behind();
 	void a_library_is_scanned_ahead_and_its_lyrics_heard_last();
 	void what_is_found_is_written_beside_and_read_from_there();
@@ -573,6 +574,52 @@ void scan_test::what_is_found_is_written_beside_and_read_from_there() {
 		file.write(QByteArray(4, '\0'));
 	}
 	QVERIFY(snurra_kept_scans(path).isEmpty());
+}
+
+
+/*
+ * The scan's genre step reads no sound: the 135 numbers the year step
+ * keeps beside the year, and the beats' tempo where there are beats --
+ * one recording of the AcousticBrainz validation half, heard as Classical
+ * (beats_test's the_genre_is_heard_as_it_was_taught). A year kept without
+ * them, as before they were kept, gives nothing.
+ */
+void scan_test::the_genre_is_made_from_the_bands_the_year_kept() {
+	const std::vector<snurra_scan_step> &steps = snurra_scan_all().steps();
+	const auto genre = std::find_if(steps.begin(), steps.end(), [](const snurra_scan_step &step) { return step.name == QLatin1String("genre"); });
+	QVERIFY(genre != steps.end());
+	QVERIFY(genre->uses.contains(QStringLiteral("year")));
+	const double heard[] = {
+		-10.7726, -4.10249, -3.22877, -2.95595, -1.6786, -1.73562, -2.36158, -1.70586,
+		-2.29299, -3.00975, -3.37468, -3.87614, -3.94525, -4.55978, -4.83897, -5.39549,
+		-5.78934, -6.57831, -7.20581, -8.39648, -9.75686, -10.6036, -12.182, -13.7959,
+		-15.268, -16.4532, -16.4881, 0.565599, 1.40185, 1.28463, 1.07449, 0.88106,
+		0.774927, 0.81919, 1.09793, 0.886619, 1.1098, 0.941287, 1.19075, 1.0399,
+		0.943824, 1.47278, 1.18905, 1.88659, 1.91553, 1.73411, 1.65154, 1.47241,
+		2.43658, 2.07475, 2.07062, 2.21103, 0.871538, 0.356436, -0.860974, -3.29639,
+		-3.14834, -2.58881, -2.00997, -1.5922, -1.79544, -2.21492, -2.17779, -2.40332,
+		-2.16016, -2.46113, -2.75673, -2.63216, -2.91087, -3.17149, -3.82528, -4.37277,
+		-4.72923, -4.57433, -5.33175, -5.45741, -4.95343, -3.56676, -2.11817, -0.797267,
+		-0.536414, -0.250323, -0.571281, -0.749599, -0.491798, -0.828983, -0.859942, -1.02102,
+		-0.830264, -0.894521, -0.706489, -0.724614, -0.653376, -0.773485, -0.728811, -0.699395,
+		-0.733027, -0.518093, -0.435477, -0.558521, -0.536321, -0.692982, -0.256573, -0.262048,
+		-0.139021, -0.110365, -0.374871, -0.502339, 0.395053, 0.989985, 0.587174, 0.74773,
+		0.326546, 0.195659, -0.0903524, 0.47719, 0.25908, 0.680429, 0.466935, 0.802981,
+		0.544884, 0.434439, 0.97101, 0.75514, 1.71487, 1.97098, 1.56011, 1.51178,
+		1.09076, 2.58554, 2.04278, 2.19071, 2.30881, 0.935306, 0.439238,
+	};
+	QJsonArray bands;
+	for (double v : heard) bands.append(v);
+	snurra_scans known;
+	known.insert(QStringLiteral("year"), { SNURRA_SCAN_FULL, SNURRA_YEAR_VERSION, QString(), { { QStringLiteral("year"), 1990 }, { QStringLiteral("bands"), bands } } });
+	QHash<QString, QJsonObject> made;
+	QVERIFY(genre->full({ QStringLiteral("/nowhere.flac"), known, {} }, made));
+	QCOMPARE(made.value(QStringLiteral("genre")).value(QLatin1String("family")).toString(), QStringLiteral("Classical"));
+	snurra_scans old;
+	old.insert(QStringLiteral("year"), { SNURRA_SCAN_FULL, 1, QString(), { { QStringLiteral("year"), 1990 } } });
+	made.clear();
+	QVERIFY(!genre->full({ QStringLiteral("/nowhere.flac"), old, {} }, made));
+	QVERIFY(made.isEmpty());
 }
 
 #include "scan_test.moc"

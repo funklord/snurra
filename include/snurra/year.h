@@ -22,7 +22,7 @@ struct snurra_year {
 	int spread = 0;
 };
 /* Raised when the network or what it hears changes. */
-constexpr int SNURRA_YEAR_VERSION = 1;
+constexpr int SNURRA_YEAR_VERSION = 2;   /* 2: the bands kept beside it, for the genre */
 /* Read at this rate, the one it was taught at. */
 constexpr int SNURRA_YEAR_RATE = 44100;
 snurra_year snurra_sounds_like(snurra_source &source, int rate, const std::function<bool()> &stop = {});

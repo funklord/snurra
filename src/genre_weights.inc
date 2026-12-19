@@ -1,6 +1,6 @@
 /* The network genre.cpp asks, as taught (project.md #genre): made by
  * tool/genre_train.py, not written. */
-constexpr int GENRE_BANDS = 27, GENRE_HIDDEN = 128, GENRE_CLASSES = 186;
+constexpr int GENRE_BANDS = 27, GENRE_TEMPO = 0, GENRE_HIDDEN = 128, GENRE_CLASSES = 186;
 constexpr const char *GENRE_NAMES[GENRE_CLASSES] = {
 	"House",
 	"Chicago House",

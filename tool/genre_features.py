@@ -7,6 +7,11 @@ frame to frame and its spread -- as year.cpp works them out from the sound,
 here from Essentia's barkbands mean, var, median, dmean and dvar.
 
 	genre_features.py ARCHIVE.tar.bz2 OUT.bin
+	genre_features.py --bpm ARCHIVE.tar.bz2 OUT.bpm
+
+With --bpm, each recording's tempo instead (Essentia's rhythm.bpm), as its
+id and one float32: what tells house from trance, which the bands hardly
+do, and what snurra's beats give it too.
 
 Reads the archive as a stream, a recording's JSON at a time, and writes for
 each: its MusicBrainz recording id (16 bytes) and 135 float32, little-
@@ -53,12 +58,20 @@ def numbers_of(low):
 	return out
 
 
+def bpm_of(low):
+	bpm = low.get("rhythm", {}).get("bpm")
+	return [float(bpm)] if isinstance(bpm, (int, float)) and 30 < bpm < 300 else None
+
+
 def main():
-	if len(sys.argv) != 3:
+	tempo = sys.argv[1:2] == ["--bpm"]
+	given = sys.argv[2:] if tempo else sys.argv[1:]
+	if len(given) != 2:
 		sys.exit(__doc__)
-	source, target = sys.argv[1], sys.argv[2]
+	source, target = given
 	kept = passed = 0
-	record = struct.Struct("<16s%df" % (5 * BANDS))
+	record = struct.Struct("<16sf") if tempo else struct.Struct("<16s%df" % (5 * BANDS))
+	read = bpm_of if tempo else numbers_of
 	with bz2.open(source, "rb") as raw, tarfile.open(fileobj=raw, mode="r|") as archive, open(target, "wb") as out:
 		for member in archive:
 			if not member.isfile() or not member.name.endswith(".json"):
@@ -66,7 +79,7 @@ def main():
 			name = member.name.rsplit("/", 1)[-1][: -len(".json")]
 			try:
 				recording = uuid.UUID(name.split("-", 5)[0] if len(name) < 36 else name[:36])
-				numbers = numbers_of(json.load(archive.extractfile(member)))
+				numbers = read(json.load(archive.extractfile(member)))
 			except (ValueError, json.JSONDecodeError):
 				numbers = None
 			if numbers is None:

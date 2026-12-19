@@ -404,11 +404,11 @@ snurra_genre_found snurra_find_genre(const snurra_heard_traits &heard) {
 }
 
 namespace {
-#include "genre_weights.inc"   /* GENRE_BANDS, _HIDDEN, _CLASSES, _NAMES; _MEAN, _SCALE; _IN, _IN_BIAS; _OUT, _OUT_BIAS */
+#include "genre_weights.inc"   /* GENRE_BANDS, _TEMPO, _HIDDEN, _CLASSES, _NAMES; _MEAN, _SCALE; _IN, _IN_BIAS; _OUT, _OUT_BIAS */
 static_assert(GENRE_BANDS * 5 == int(std::tuple_size<decltype(snurra_bands_heard::raw)>::value), "the genre's network hears what the year's pass gives");
 }
 
-snurra_genre_found snurra_genre_of_bands(const snurra_bands_heard &bands) {
+snurra_genre_found snurra_genre_of_bands(const snurra_bands_heard &bands, double bpm) {
 	snurra_genre_found found;
 	if (!bands.known) return found;
 	/* Its outputs by name to the taxonomy's entries: an entry added or
@@ -420,9 +420,27 @@ snurra_genre_found snurra_genre_of_bands(const snurra_bands_heard &bands) {
 				if (QLatin1String(GENRES[size_t(i)].name) == QLatin1String(GENRE_NAMES[c])) made[size_t(c)] = i;
 		return made;
 	}();
-	constexpr int WIDTH = 5 * GENRE_BANDS;
+	/* The bands, then where taught the tempo as genre_train.py gives it:
+	 * its octave's log, and where it falls within one as a turn, which a
+	 * tempo read at half or twice leaves alike. Unknown, as the taught's
+	 * mean. */
+	constexpr int WIDTH = 5 * GENRE_BANDS + (GENRE_TEMPO ? 3 : 0);
+	double given[WIDTH];
+	for (int i = 0; i < 5 * GENRE_BANDS; ++i) given[i] = double(bands.raw[size_t(i)]);
+	if (GENRE_TEMPO) {
+		const int at = 5 * GENRE_BANDS;
+		if (bpm > 30 && bpm < 300) {
+			const double octave = std::log2(bpm / 120);
+			given[at] = octave;
+			given[at + 1] = std::sin(2 * M_PI * octave);
+			given[at + 2] = std::cos(2 * M_PI * octave);
+		} else {
+			qCDebug(genre_log, "no tempo (%.1f): heard by the bands alone", bpm);
+			for (int i = at; i < WIDTH; ++i) given[i] = GENRE_MEAN[i];
+		}
+	}
 	float heard[WIDTH];
-	for (int i = 0; i < WIDTH; ++i) heard[i] = float(std::clamp((double(bands.raw[size_t(i)]) - GENRE_MEAN[i]) / GENRE_SCALE[i], -4.0, 4.0));
+	for (int i = 0; i < WIDTH; ++i) heard[i] = float(std::clamp((given[i] - GENRE_MEAN[i]) / GENRE_SCALE[i], -4.0, 4.0));
 	if (genre_log().isDebugEnabled()) {
 		QString seen;
 		for (int i = 0; i < WIDTH; ++i) seen += QString::number(heard[i], 'f', 1) + QLatin1Char(' ');

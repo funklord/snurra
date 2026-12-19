@@ -5347,8 +5347,19 @@ with the tag for 33 (70%)**; the likeliest family, named or not, agreed for
 Rock, House as Trance -- and electronic music, most of the collection, is
 what the dataset has least of. So it is **not shown as an answer**: the
 Genre column keeps what was given by hand or the file's tag, and the heard
-genre is only told in that cell's tooltip ("Sounds like ..., a guess"). What
-is next: the dataset's electronic subgenres taught with more weight, and
+genre is only told in that cell's tooltip ("Sounds like ..., a guess").
+
+Its own scan step since 2026-12-19: the year step keeps its 135 numbers
+beside the year (`year.bands`), and the genre step makes the genre from
+those and the beats' tempo, reading no sound -- so a network taught again
+costs a pass over what is kept, not over every file. Measured the same day,
+on 1,182 of the holder's tunes heard and kept (`--collection`): where the
+family stands 0.4 above the next, 17% named, 57% agreeing with the tag;
+weighing the rare entries more (`--rare 0.8`) moved that to 61% and cost
+the validation half 4 points: the bands alone are what limits it. Nor is
+it a fault in how snurra reads them: its tunes' frame-to-frame change sits
+one spread above the dataset's mean, and so does the dataset's own House
+(+0.9), Techno (+1.0) and Trance (+0.7). What is next: the dataset's electronic subgenres taught with more weight, and
 the scan's other properties (beats, syncopation, the voice, the parts) beside
 the Bark bands, which the dataset cannot give and the collection's own tagged
 tunes can.

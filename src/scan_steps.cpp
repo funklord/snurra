@@ -243,6 +243,20 @@ void put_genre(const snurra_genre_found &found, QHash<QString, QJsonObject> &mad
 	                                       { QStringLiteral("likeliest"), name(found.likeliest) }, { QStringLiteral("sure"), found.sure } });
 }
 
+/* The genre from the bands the year step kept and the beats' tempo: no
+ * sound read, so a network taught again is only this again. */
+bool hear_genre(const snurra_scan_input &input, QHash<QString, QJsonObject> &made) {
+	const QJsonArray kept = input.value(QStringLiteral("year")).value(QLatin1String("bands")).toArray();
+	snurra_bands_heard bands;
+	if (kept.size() != int(bands.raw.size())) return false;
+	for (int i = 0; i < kept.size(); ++i) bands.raw[size_t(i)] = float(kept[i].toDouble());
+	bands.known = true;
+	snurra_beat_grid grid;
+	const double bpm = snurra_grid_of(input.known, RATE, grid) && grid.valid() ? grid.bpm() : 0;
+	put_genre(snurra_genre_of_bands(bands, bpm), made);
+	return true;
+}
+
 bool hear_year(const snurra_scan_input &input, bool quick, QHash<QString, QJsonObject> &made) {
 	const std::unique_ptr<snurra_source> source = snurra_open_source(input.path, SNURRA_YEAR_RATE, 0, input.stop);
 	if (!source || source->stand_in() || source->length() <= 0) return false;
@@ -254,8 +268,13 @@ bool hear_year(const snurra_scan_input &input, bool quick, QHash<QString, QJsonO
 		bands = snurra_hear_bands(pieces, SNURRA_YEAR_RATE, input.stop);
 	}
 	if (!bands.known) return false;
-	put_genre(snurra_genre_of_bands(bands), made);
-	return put_year(snurra_year_of(bands), made);
+	if (!put_year(snurra_year_of(bands), made)) return false;
+	QJsonArray kept;
+	for (float v : bands.raw) kept.append(double(v));
+	QJsonObject year = made.value(QStringLiteral("year"));
+	year.insert(QStringLiteral("bands"), kept);
+	made.insert(QStringLiteral("year"), year);
+	return true;
 }
 }
 
@@ -321,10 +340,18 @@ const snurra_scan_pipeline &snurra_scan_all() {
 		{
 			snurra_scan_step year;
 			year.name = QStringLiteral("year");
-			year.gives = { { QStringLiteral("year"), SNURRA_YEAR_VERSION, SNURRA_YEAR_VERSION }, { QStringLiteral("genre"), SNURRA_GENRE_VERSION, SNURRA_GENRE_VERSION } };
+			year.gives = { { QStringLiteral("year"), SNURRA_YEAR_VERSION, SNURRA_YEAR_VERSION } };
 			year.quick = [](const snurra_scan_input &input, QHash<QString, QJsonObject> &made) { return hear_year(input, true, made); };
 			year.full = [](const snurra_scan_input &input, QHash<QString, QJsonObject> &made) { return hear_year(input, false, made); };
 			steps.push_back(year);
+		}
+		{
+			snurra_scan_step genre;
+			genre.name = QStringLiteral("genre");
+			genre.gives = { { QStringLiteral("genre"), SNURRA_GENRE_VERSION, SNURRA_GENRE_VERSION } };
+			genre.uses = QStringList{ QStringLiteral("year"), QStringLiteral("beats") };
+			genre.quick = genre.full = hear_genre;
+			steps.push_back(genre);
 		}
 		return snurra_scan_pipeline(steps);
 	}();

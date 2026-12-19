@@ -75,8 +75,9 @@ snurra_genre_found snurra_find_genre(const snurra_heard_traits &heard);
  * dataset's own recordings, right some nine times in ten); a subgenre of
  * it where it holds over half the family's. `sure` is that margin.
  */
-constexpr int SNURRA_GENRE_VERSION = 1;
+constexpr int SNURRA_GENRE_VERSION = 2;
 struct snurra_bands_heard;
-snurra_genre_found snurra_genre_of_bands(const snurra_bands_heard &heard);
+/* `bpm` the beats' tempo, where the network was taught one; 0 unknown. */
+snurra_genre_found snurra_genre_of_bands(const snurra_bands_heard &heard, double bpm = 0);
 
 #endif
