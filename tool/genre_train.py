@@ -112,7 +112,10 @@ def tempo_numbers(bpm):
 	return np.stack([octave, np.sin(2 * np.pi * octave), np.cos(2 * np.pi * octave)], axis=-1).astype(np.float32)
 
 
-def features(data, quick, tempo):
+MORE = ("replay gain", "dynamic complexity", "onset rate", "danceability")
+
+
+def features(data, quick, tempo, more=()):
 	files = sorted(glob.glob(os.path.join(data, "features", "*.bin")))
 	if quick:
 		files = files[:1]
@@ -132,6 +135,16 @@ def features(data, quick, tempo):
 		x = np.concatenate([x[keep], tempo_numbers([bpm_of[i] for i, k in zip(ids, keep) if k])], axis=1)
 		ids = [i for i, k in zip(ids, keep) if k]
 		print(f"{int(keep.sum())} of {len(keep)} with a tempo", flush=True)
+	if more:
+		# To try before snurra measures them (genre_features.py --more).
+		more_of = {}
+		for f in files:
+			for r in np.fromfile(f[: -len(".bin")] + ".more", dtype=np.dtype([("id", "u1", (16,)), ("v", "<f4", (len(MORE),))])):
+				more_of[uuid.UUID(bytes=r["id"].tobytes()).hex] = r["v"][list(more)]
+		keep = np.array([i in more_of for i in ids])
+		x = np.concatenate([x[keep], np.array([more_of[i] for i, k in zip(ids, keep) if k], dtype=np.float32)], axis=1)
+		ids = [i for i, k in zip(ids, keep) if k]
+		print(f"{int(keep.sum())} of {len(keep)} with the {', '.join(MORE[m] for m in more)}", flush=True)
 	return x, {i: n for n, i in enumerate(ids)}
 
 
@@ -145,6 +158,7 @@ def main():
 	parser.add_argument("--quick", action="store_true", help="the first feature file alone, a tenth of it kept back to judge by")
 	parser.add_argument("--rare", type=float, default=0.5, help="each example weighed by one over its entry's count to this power: 0 as they come, 1 all entries alike")
 	parser.add_argument("--tempo", action="store_true", help="the tempo too (features/*.bpm, genre_features.py --bpm)")
+	parser.add_argument("--more", default="", help="numbers of genre_features.py --more to try too, by place: 0 ReplayGain, 1 dynamic complexity, 2 onset rate, 3 danceability")
 	parser.add_argument("--collection", help="a collection's own tunes to judge by too: lines of a tag, a tab and the 135 numbers snurra heard"
 	                                         " (the_heard_genres_of_files_named with $SNURRA_GENRE_DUMP)")
 	given = parser.parse_args()
@@ -152,7 +166,8 @@ def main():
 	nodes, by, family_of = taxonomy()
 	classes = len(nodes)
 	print(f"{classes} entries in the taxonomy, {len(set(family_of))} families", flush=True)
-	x, index = features(data, quick, given.tempo)
+	more = tuple(int(m) for m in given.more.split(",") if m)
+	x, index = features(data, quick, given.tempo, more)
 	width = x.shape[1]
 	print(f"{len(index)} recordings' numbers", flush=True)
 	sets = {}
@@ -271,11 +286,15 @@ def main():
 				continue
 			if given.tempo:
 				bpm = float(fields[1])
-				values += list(tempo_numbers(bpm)) if 30 < bpm < 300 else list(mean[WIDTH:])
+				values += list(tempo_numbers(bpm)) if 30 < bpm < 300 else list(mean[WIDTH:WIDTH + 3])
+			values += list(mean[len(values):])   # what the collection has not, as the taught's mean
 			numbers.append(values)
 			ys.append(min(found))
 		if ys:
 			judge("collection", np.array(numbers), np.array(ys))
+	if more:
+		print(f"{target} not written: snurra does not measure the {', '.join(MORE[m] for m in more)} yet")
+		return
 	with open(target, "w") as out:
 		out.write("/* The network genre.cpp asks, as taught (project.md #genre): made by\n * tool/genre_train.py, not written. */\n")
 		out.write(f"constexpr int GENRE_BANDS = {BANDS}, GENRE_TEMPO = {int(given.tempo)}, GENRE_HIDDEN = {hidden}, GENRE_CLASSES = {classes};\n")

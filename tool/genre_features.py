@@ -8,10 +8,13 @@ here from Essentia's barkbands mean, var, median, dmean and dvar.
 
 	genre_features.py ARCHIVE.tar.bz2 OUT.bin
 	genre_features.py --bpm ARCHIVE.tar.bz2 OUT.bpm
+	genre_features.py --more ARCHIVE.tar.bz2 OUT.more
 
 With --bpm, each recording's tempo instead (Essentia's rhythm.bpm), as its
 id and one float32: what tells house from trance, which the bands hardly
-do, and what snurra's beats give it too.
+do, and what snurra's beats give it too. With --more, four more to try
+before snurra measures any of them: the ReplayGain, the dynamic complexity,
+the onset rate and the danceability, as its id and four float32.
 
 Reads the archive as a stream, a recording's JSON at a time, and writes for
 each: its MusicBrainz recording id (16 bytes) and 135 float32, little-
@@ -63,15 +66,21 @@ def bpm_of(low):
 	return [float(bpm)] if isinstance(bpm, (int, float)) and 30 < bpm < 300 else None
 
 
+def more_of(low):
+	gain = low.get("metadata", {}).get("audio_properties", {}).get("replay_gain")
+	found = [gain, low.get("lowlevel", {}).get("dynamic_complexity"), low.get("rhythm", {}).get("onset_rate"), low.get("rhythm", {}).get("danceability")]
+	return [float(v) for v in found] if all(isinstance(v, (int, float)) for v in found) else None
+
+
 def main():
-	tempo = sys.argv[1:2] == ["--bpm"]
-	given = sys.argv[2:] if tempo else sys.argv[1:]
+	mode = sys.argv[1] if sys.argv[1:2] in (["--bpm"], ["--more"]) else ""
+	given = sys.argv[2:] if mode else sys.argv[1:]
 	if len(given) != 2:
 		sys.exit(__doc__)
 	source, target = given
 	kept = passed = 0
-	record = struct.Struct("<16sf") if tempo else struct.Struct("<16s%df" % (5 * BANDS))
-	read = bpm_of if tempo else numbers_of
+	record = {"--bpm": struct.Struct("<16sf"), "--more": struct.Struct("<16s4f")}.get(mode, struct.Struct("<16s%df" % (5 * BANDS)))
+	read = {"--bpm": bpm_of, "--more": more_of}.get(mode, numbers_of)
 	with bz2.open(source, "rb") as raw, tarfile.open(fileobj=raw, mode="r|") as archive, open(target, "wb") as out:
 		for member in archive:
 			if not member.isfile() or not member.name.endswith(".json"):

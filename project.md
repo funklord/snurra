@@ -5369,7 +5369,12 @@ there are no beats. The validation half hardly moved (86.3% right where it
 stands 0.4 above the next, 47% named); the holder's 1,182 tunes did: the
 likeliest family as the tag says 38% (33 without), and where it stands 0.4
 above the next 22% named and 63% agreeing (17% and 57%). House as Trance,
-the commonest disagreement, is what a tempo tells apart. What is next: the dataset's electronic subgenres taught with more weight, and
+the commonest disagreement, is what a tempo tells apart. A wider network
+(256 hidden, 14 passes) learned the dataset closer and the holder's tunes
+worse -- 58% agreeing where it stands 0.4 above, not 63 -- so 128 stays.
+Next to try, before snurra measures any: the dataset's ReplayGain, dynamic
+complexity, onset rate and danceability (`genre_features.py --more`,
+`genre_train.py --more`), judged on the validation half. What is next: the dataset's electronic subgenres taught with more weight, and
 the scan's other properties (beats, syncopation, the voice, the parts) beside
 the Bark bands, which the dataset cannot give and the collection's own tagged
 tunes can.
