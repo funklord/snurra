@@ -1,3 +1,19 @@
+snurra (0.42) unstable; urgency=medium
+
+  * INPUT: sound coming in from a microphone, a line input, a phone's own
+    microphone, or what the other programs on the computer play. It is
+    listened to without being heard, unless HEAR is on: its beat and key
+    are found, it is rated, the followers play along with it, and the
+    browser marks what mixes with it.
+  * SYNC DECKS keeps every deck that plays on the input's beat. snurra's
+    own sound is taken out of what the computer plays first.
+  * Heard, the input has its level, EQ, echo, and a talkover that takes
+    the music down while somebody speaks.
+  * The rating gives an empty room no number, where it said 0, and its
+    window shows "in time" and "groove" as well.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Sat, 19 Dec 2026 08:05:58 +0100
+
 snurra (0.41) unstable; urgency=medium
 
   * A voice sung out of tune, or off the key, takes the catchiness meter
