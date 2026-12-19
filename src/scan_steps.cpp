@@ -33,7 +33,7 @@ constexpr int KEY_FULL = 1, KEY_QUICK = 1;
 constexpr int LOUDNESS_FULL = 1, LOUDNESS_QUICK = 1;
 constexpr int REPEATS_FULL = 1, REPEATS_QUICK = 1;
 constexpr int STEMS_FULL = 1;      /* Demucs' htdemucs */
-constexpr int VOICE_FULL = 1;
+constexpr int VOICE_FULL = 2;   /* 2: how well it is sung */
 constexpr int SECTIONS_FULL = 2;
 constexpr int LYRICS_FULL = 2;     /* Whisper's turbo, on the vocals; 2: judged by the voice */
 constexpr int LYRICS_QUICK = 1;    /* a file beside it, or its tags */
@@ -164,11 +164,10 @@ bool separate(const snurra_scan_input &input, QHash<QString, QJsonObject> &made)
 bool hear_voice(const snurra_scan_input &input, QHash<QString, QJsonObject> &made) {
 	double share = snurra_cached_voice(input.path);
 	if (share < 0) {
-		share = snurra_measure_voice(input.value(QStringLiteral("stems")).value(QLatin1String("file")).toString(), input.stop);
+		share = snurra_hear_voice_of(input.path, input.value(QStringLiteral("stems")).value(QLatin1String("file")).toString(), input.stop);
 		if (share < 0) return false;
-		snurra_cache_voice(input.path, share);
 	}
-	made.insert(QStringLiteral("voice"), { { QStringLiteral("share"), share } });
+	made.insert(QStringLiteral("voice"), { { QStringLiteral("share"), share }, { QStringLiteral("sung"), snurra_cached_sung(input.path) } });
 	return true;
 }
 
@@ -220,7 +219,8 @@ bool rate_catchy(const snurra_scan_input &input, QHash<QString, QJsonObject> &ma
 	snurra_grid_of(input.known, RATE, grid);
 	const QJsonObject voice = input.value(QStringLiteral("voice")), lyrics = input.value(QStringLiteral("lyrics"));
 	snurra_catchy_parts parts;
-	const int score = snurra_catchiness(grid, lyrics.value(QLatin1String("repeat")).toDouble(-1), &parts, voice.value(QLatin1String("share")).toDouble(-1));
+	const int score = snurra_catchiness(grid, lyrics.value(QLatin1String("repeat")).toDouble(-1), &parts, voice.value(QLatin1String("share")).toDouble(-1), -1,
+	                                    voice.value(QLatin1String("sung")).toDouble(-1));
 	if (score < 0) return false;
 	made.insert(QStringLiteral("catchy"),
 	            { { QStringLiteral("score"), score }, { QStringLiteral("repeat"), double(parts.repeat) }, { QStringLiteral("hook"), double(parts.hook) }, { QStringLiteral("pulse"), double(parts.pulse) },

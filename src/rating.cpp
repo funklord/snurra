@@ -124,7 +124,7 @@ void snurra_rating::work() {
 		one.at_s = heard_s;
 		const double voice = m_voice.load(std::memory_order_relaxed);
 		const double in_time = in_time_now(snurra_clock_us());
-		one.score = snurra_catchiness(grid, -1, &one.parts, voice, in_time);
+		one.score = snurra_catchiness(grid, -1, &one.parts, voice, in_time, m_sung.load(std::memory_order_relaxed));
 		one.sure = voice >= 0;
 		qCDebug(rating_log, "%d of 100 at %.0f s, from %.0f s of sound, worked out in %lld ms", one.score, heard_s, double(window.size()) / rate, (long long)took.elapsed());
 		if (one.score < 0) continue;

@@ -4441,7 +4441,7 @@ void snurra_dj_private::rate_voice_of(snurra_tile *leader) {
 	const QString source = leader ? leader->state().sound_source() : QString();
 	if (!rating || source == voice_of) return;
 	voice_of = source;
-	rating->set_voice(source.isEmpty() ? -1 : snurra_cached_voice(source));
+	rating->set_voice(source.isEmpty() ? -1 : snurra_cached_voice(source), source.isEmpty() ? -1 : snurra_cached_sung(source));
 }
 
 void snurra_dj_private::mark_matches() {
@@ -4982,7 +4982,7 @@ void snurra_dj_private::separate(const QStringList &paths, bool quietly) {
 			const QString path = separating.takeFirst();
 			/* The catchiness meter's voice, now there are stems to hear it in:
 			 * off the GUI's thread, a second or two. */
-			QThreadPool::globalInstance()->start([path, stems] { snurra_cache_voice(path, snurra_measure_voice(stems)); });
+			QThreadPool::globalInstance()->start([path, stems] { snurra_hear_voice_of(path, stems); });
 			separating_quietly.remove(path);
 			/* A deck playing it has its stems from its next block on, and
 			 * so has a pre-listen's mirror of that deck. */

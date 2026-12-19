@@ -41,7 +41,10 @@ public:
 	snurra_rating(snurra_tap *tap, int rate, QObject *parent = nullptr);
 	~snurra_rating() override;
 
-	void set_voice(double share) { m_voice.store(share, std::memory_order_relaxed); }
+	void set_voice(double share, double sung = -1) {
+		m_voice.store(share, std::memory_order_relaxed);
+		m_sung.store(sung, std::memory_order_relaxed);
+	}
 	/* Two decks heard together, `in_time` 1 on one beat and 0 half a beat
 	 * apart, `weight` how loud the quieter is beside the other: from the
 	 * decks' own beats, which a mix heard cannot say (the holder,
@@ -66,6 +69,7 @@ private:
 	snurra_tap *m_tap;
 	int m_rate;
 	std::atomic<double> m_voice{ -1 };
+	std::atomic<double> m_sung{ -1 };   /* how well it is sung (snurra_sung) */
 	struct in_time_t {
 		int64_t at_us;
 		double in_time, weight;

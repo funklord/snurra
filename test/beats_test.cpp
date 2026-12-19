@@ -186,6 +186,8 @@ private slots:
 	void a_genre_is_named_as_far_as_it_is_clear();
 	void the_genre_is_heard_as_it_was_taught();
 	void the_heard_genres_of_files_named();
+	void the_voices_of_files_named();
+	void a_voice_sung_out_of_tune_and_off_the_key_takes_catchiness_down();
 	void the_genres_of_files_named();
 	void a_tracks_parts_are_found_where_they_begin();
 	void a_songs_pattern_is_found_then_named();
@@ -1278,6 +1280,129 @@ void beats_test::the_heard_genres_of_files_named() {
 	for (auto one = wrong.begin(); one != wrong.end(); ++one) worst << qMakePair(one.value(), one.key());
 	std::sort(worst.begin(), worst.end(), [](const auto &a, const auto &b) { return a.first > b.first; });
 	for (int i = 0; i < std::min<int>(15, int(worst.size())); ++i) std::printf("  %4d  %s\n", worst[i].first, qPrintable(worst[i].second));
+}
+
+/*
+ * A voice judged (snurra_judge_voice): a stem file made, its vocals stem a
+ * sung line of thirty-two notes of a third of a second, a harmonic tone
+ * with a slight vibrato, on C major's scale and in tune; and the same line
+ * sung badly -- every note up to 40 cents off either way, at random, and
+ * every second one of the notes C major has not. (Notes alternately 30 cents sharp
+ * and flat would read as 20 cents off a tuning a quarter-tone away, which
+ * they are as much as anything.) The first well sung and the
+ * second not, and the second takes a catchy tune's number down where its
+ * voice stands out.
+ */
+void beats_test::a_voice_sung_out_of_tune_and_off_the_key_takes_catchiness_down() {
+	const QString ffmpeg = QStandardPaths::findExecutable(QStringLiteral("ffmpeg"));
+	if (ffmpeg.isEmpty()) QSKIP("no ffmpeg");
+	QTemporaryDir dir;
+	constexpr int SUNG_RATE = 22050;
+	const int scale[] = { 0, 2, 4, 5, 7, 9, 11, 12, 11, 9, 7, 5, 4, 2, 0, 4 }, off_scale[] = { 1, 3, 6, 8, 10 };
+	std::vector<double> sung_off;   /* each bad note's semitones from the scale */
+	auto make = [&](bool badly) {
+		std::vector<float> line;
+		std::mt19937 seed(7);
+		std::uniform_real_distribution<double> scatter(-0.4, 0.4);
+		for (int n = 0; n < 32; ++n) {
+			/* From middle C, semitones; the note's frequency. */
+			double semitone = scale[n % 16] - 9 + (badly ? scatter(seed) : 0);
+			/* Every second note, badly, one of the five C major has not. */
+			if (badly && n % 2) semitone = off_scale[n / 2 % 5] - 9 + scatter(seed);
+			if (badly) sung_off.push_back(semitone - std::round(semitone));
+			const double hz = 440 * std::pow(2.0, semitone / 12);
+			double phase = 0;
+			for (int i = 0; i < SUNG_RATE / 3; ++i) {
+				/* A vibrato of 10 cents either way at 5 Hz, its phase summed. */
+				const double t = double(i) / SUNG_RATE, swing = std::pow(2.0, 0.1 / 12 * std::sin(2 * M_PI * 5 * t));
+				phase += 2 * M_PI * hz * swing / SUNG_RATE;
+				double v = 0;
+				for (int h = 1; h <= 4; ++h) v += std::sin(phase * h) / h;
+				line.push_back(float(0.2 * v));
+			}
+		}
+		const QString raw = dir.filePath(badly ? QStringLiteral("bad.f32") : QStringLiteral("good.f32"));
+		QFile out(raw);
+		if (!out.open(QIODevice::WriteOnly)) return QString();
+		out.write(reinterpret_cast<const char *>(line.data()), qint64(line.size() * sizeof(float)));
+		out.close();
+		const QString path = dir.filePath(badly ? QStringLiteral("bad.stem.mka") : QStringLiteral("good.stem.mka"));
+		QStringList args{ "-nostdin", "-hide_banner", "-loglevel", "error", "-y" };
+		args << "-f" << "f32le" << "-ar" << QString::number(SUNG_RATE) << "-ac" << "1" << "-i" << raw;
+		args << "-f" << "lavfi" << "-i" << QStringLiteral("anullsrc=r=%1:cl=mono").arg(SUNG_RATE);
+		args << "-map" << "0" << "-map" << "1" << "-map" << "1" << "-map" << "1" << "-map" << "0" << "-shortest";
+		const QStringList names{ "drums", "bass", "other", "vocals" };
+		for (int k = 0; k < 4; ++k) args << QStringLiteral("-metadata:s:a:%1").arg(k + 1) << QStringLiteral("title=") + names[k];
+		args << "-c:a" << "flac" << path;
+		QProcess encode;
+		encode.start(ffmpeg, args);
+		return encode.waitForFinished(30000) && encode.exitCode() == 0 ? path : QString();
+	};
+	const QString good = make(false), bad = make(true);
+	QVERIFY(!good.isEmpty() && !bad.isEmpty());
+	snurra_beat_grid grid;
+	grid.key = 0;   /* C major */
+	const snurra_voice_judged well = snurra_judge_voice(good, grid), badly = snurra_judge_voice(bad, grid);
+	qInfo("well: %d notes, %.1f cents, %.2f in key; badly: %d notes, %.1f cents, %.2f in key", well.notes, well.in_tune, well.in_key, badly.notes, badly.in_tune,
+	      badly.in_key);
+	QVERIFY(well.notes >= 28 && badly.notes >= 28);
+	QVERIFY(well.in_tune < 5 && well.in_key > 0.95);
+	/* What the made notes are, from their own best tuning, as the
+	 * judgement reckons it: the median of their distances. */
+	double c = 0, s = 0;
+	for (double off : sung_off) {
+		c += std::cos(2 * M_PI * off);
+		s += std::sin(2 * M_PI * off);
+	}
+	const double tuning = std::atan2(s, c) / (2 * M_PI);
+	std::vector<double> made_off;
+	for (double off : sung_off) made_off.push_back(100 * std::abs(off - tuning - std::round(off - tuning)));
+	std::sort(made_off.begin(), made_off.end());
+	qInfo("the bad notes made %.1f cents from a semitone", made_off[made_off.size() / 2]);
+	QVERIFY(std::abs(badly.in_tune - made_off[made_off.size() / 2]) < 3);
+	QVERIFY(badly.in_key < 0.65);
+	QVERIFY(snurra_sung(well) > 0.9);
+	QVERIFY(snurra_sung(badly) < 0.45);
+	/* Too few notes say nothing. */
+	snurra_voice_judged few = well;
+	few.notes = 5;
+	QCOMPARE(snurra_sung(few), -1.0);
+
+	snurra_beat_grid catchy;
+	catchy.period = 24000;
+	catchy.rate = 48000;
+	catchy.repeat = 0.6f;
+	catchy.hook = 0.6f;
+	catchy.key_fit = 0.8;
+	const int plain = snurra_catchiness(catchy, -1, nullptr, 0.35), sung_well = snurra_catchiness(catchy, -1, nullptr, 0.35, -1, snurra_sung(well)),
+	          sung_badly = snurra_catchiness(catchy, -1, nullptr, 0.35, -1, snurra_sung(badly));
+	qInfo("a voice standing out: %d not judged, %d sung well, %d sung badly", plain, sung_well, sung_badly);
+	QVERIFY(sung_well >= plain - 1 && sung_badly < plain * 0.85);
+	/* An instrumental's leakage is no voice, sung or not. */
+	QCOMPARE(snurra_catchiness(catchy, -1, nullptr, 0.04, -1, 0.0), snurra_catchiness(catchy, -1, nullptr, 0.04));
+}
+
+/*
+ * How well each stem file's voice is sung (snurra_judge_voice), its beats
+ * and key from the file's own mix: $SNURRA_VOICE_FILES a list of stem
+ * files. A measurement, not a pass or fail.
+ */
+void beats_test::the_voices_of_files_named() {
+	const QString list = qEnvironmentVariable("SNURRA_VOICE_FILES");
+	if (list.isEmpty()) QSKIP("no $SNURRA_VOICE_FILES");
+	QFile names(list);
+	QVERIFY(names.open(QIODevice::ReadOnly));
+	for (const QByteArray &line : names.readAll().split('\n')) {
+		const QString path = QString::fromUtf8(line).trimmed();
+		if (path.isEmpty()) continue;
+		std::unique_ptr<snurra_source> source = snurra_open_source(path, RATE, 0);
+		if (!source || source->stand_in()) continue;
+		const snurra_beat_grid grid = snurra_find_beats(*source, RATE);
+		const snurra_voice_judged voice = snurra_judge_voice(path, grid);
+		std::printf("%4d notes  %5.1f cents  %.2f in key  %.2f of a 16th  share %.2f  key %d  %s\n", voice.notes, voice.in_tune, voice.in_key, voice.in_time,
+		            snurra_measure_voice(path), grid.key, qPrintable(QFileInfo(path).fileName().left(60)));
+		std::fflush(stdout);
+	}
 }
 
 void beats_test::the_catchiness_of_files_named() {

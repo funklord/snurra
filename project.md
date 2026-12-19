@@ -5543,9 +5543,26 @@ and weighed in at 0.14 of 0.36 that took it from 84 to 51. Now the
 number is repetition, hook and key alone, and a voice where there is one
 pulls it toward 100 by its prominence and the study's share (0.14 of
 0.36). The four Voight Kampff versions measure 84 to 93 by it, Chris
-Malinchak's "If U Got It" 91, "Savannah" 78. **Not yet:** a bad voice
-taking it down -- in tune and in time it would have to be heard, from the
-vocals stem against the track's key and beat.
+Malinchak's "If U Got It" 91, "Savannah" 78.
+
+**A bad voice takes it down** (2026-12-19; the holder: "a bad voice
+spoils an otherwise good track"). `snurra_judge_voice` follows the vocals
+stem's pitch (YIN) through the notes it holds -- a tenth of a second and
+more within 50 cents -- and says how far they sit from a semitone, the
+song's own tuning allowed for (the median, in cents), and how much of the
+held time is on the track's key's scale. `snurra_sung` makes one number
+of the two, 0 to 1: in tune from 25 cents to 10, on the scale from half
+to 0.85. Measured on the fourteen stem files kept, 2026-12-19: Chicane
+with Bryan Adams 8 cents and all on the scale (1.0), AC Soul Symphony 9
+and 0.94 (1.0), "Good 4 U" 18 and 0.83 (0.70), Bob Marley 19 and 0.77
+(0.58, reggae's loose singing), The Globetroddas' "Love" 22 and 0.55
+(0.16). A voice sung badly takes as much as 40 of the number away, scaled
+by how much it stands out -- so a few per cent for those, all of it for a
+voice that is most of a song. **In time is measured and left out**: the
+notes' starts sat a quarter of a sixteenth from one, which is chance, for
+Bryan Adams as for the rest -- a sung note's start is not where its
+pitch settles. Kept with the voice's share (its version 2), so every
+voice is heard once more.
 
 **In time, in a mix** (the holder: "do we accurately detect on-timeness
 also? Like off-beat beat-mixing?"; and "on-timeness needs to take into

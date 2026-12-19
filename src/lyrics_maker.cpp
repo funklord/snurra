@@ -111,7 +111,7 @@ bool snurra_lyrics_maker::start(const QString &track) {
 	connect(m_separation, &snurra_separation::progress, this, [this](int percent) { emit progress(tr("Separating the vocals"), percent); });
 	connect(m_separation, &snurra_separation::finished, this, [this](const QString &made) {
 		/* The catchiness meter's voice, as the decks' separation does. */
-		QThreadPool::globalInstance()->start([track = m_track, made] { snurra_cache_voice(track, snurra_measure_voice(made)); });
+		QThreadPool::globalInstance()->start([track = m_track, made] { snurra_hear_voice_of(track, made); });
 		m_separation->deleteLater();
 		m_separation = nullptr;
 		from_stems(made);

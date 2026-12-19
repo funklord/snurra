@@ -977,7 +977,7 @@ snurra_beat_grid snurra_glance_beats(snurra_source &source, int rate, const std:
 	return grid;
 }
 
-int snurra_catchiness(const snurra_beat_grid &grid, double lyrics_repeat, snurra_catchy_parts *parts, double voice, double in_time) {
+int snurra_catchiness(const snurra_beat_grid &grid, double lyrics_repeat, snurra_catchy_parts *parts, double voice, double in_time, double sung) {
 	snurra_catchy_parts got;
 	got.repeat = grid.repeat;
 	got.hook = grid.hook;
@@ -993,6 +993,7 @@ int snurra_catchiness(const snurra_beat_grid &grid, double lyrics_repeat, snurra
 	 * 0.05 of leakage, a song's voice is a third and more of it. */
 	got.voice = voice >= 0 ? float(std::clamp((voice - 0.05) / 0.3, 0.0, 1.0)) : -1.0f;
 	got.in_time = in_time >= 0 ? float(std::clamp(in_time, 0.0, 1.0)) : -1.0f;
+	got.sung = sung >= 0 && got.voice > 0 ? float(std::clamp(sung, 0.0, 1.0)) : -1.0f;
 	/* Syncopation's groove: none at 0.12 and under (four on the floor),
 	 * most at 0.27 (2-step garage, breakbeats), none again from 0.42 -- by
 	 * ten tracks of the collection, 2026-12-18 (project.md sec 3i). */
@@ -1016,6 +1017,10 @@ int snurra_catchiness(const snurra_beat_grid &grid, double lyrics_repeat, snurra
 	 * none, or the leakage Demucs leaves, nothing either way. */
 	constexpr double VOICE_SHARE = 0.14 / (0.14 + 0.12 + 0.05 + 0.05);
 	if (got.voice > 0) score += VOICE_SHARE * double(got.voice) * (100 - score);
+	/* A bad voice spoils it (the holder, 2026-12-18): sung out of tune or
+	 * off the key, as much as 40 of it gone, the more as the voice stands
+	 * out. */
+	if (got.sung >= 0) score *= 1 - 0.4 * double(got.voice) * (1 - double(got.sung));
 	/* Groove, the holder's (2026-12-18: syncopation "often actually
 	 * increase[s] catchiness substantially rather than reducing" it): up
 	 * to a quarter of the way to the top, never down. */
@@ -1148,7 +1153,7 @@ constexpr uint16_t KEY_VERSION = 1;
 constexpr uint16_t LOUDNESS_VERSION = 1;
 constexpr uint16_t CATCHY_VERSION = 1;
 constexpr uint16_t SYNCOPATION_VERSION = 1;
-constexpr uint16_t VOICE_VERSION = 1;
+constexpr uint16_t VOICE_VERSION = 2;   /* 2: how well it is sung kept beside the share */
 
 }   // namespace
 
@@ -1424,22 +1429,192 @@ double snurra_measure_voice(const QString &stems, const std::function<bool()> &s
 	return share;
 }
 
-void snurra_cache_voice(const QString &track, double share) {
+/* A frame's pitch by YIN (de Cheveigne and Kawahara, 2002): the
+ * cumulative mean normalised difference's first dip under the threshold,
+ * refined by a parabola; 0 where none -- breath, noise, a chord. */
+static double yin_pitch(const float *x, int size, int rate, double low, double high) {
+	const int shortest = std::max(2, int(rate / high)), longest = std::min(size / 2, int(rate / low));
+	if (longest <= shortest + 2) return 0;
+	std::vector<double> d(size_t(longest) + 2, 0.0);
+	const int span = size - longest - 1;
+	for (int tau = 1; tau <= longest + 1; ++tau) {
+		double sum = 0;
+		for (int i = 0; i < span; ++i) {
+			const double diff = double(x[i]) - double(x[i + tau]);
+			sum += diff * diff;
+		}
+		d[size_t(tau)] = sum;
+	}
+	double running = 0;
+	std::vector<double> normal(d.size(), 1.0);
+	for (size_t tau = 1; tau < d.size(); ++tau) {
+		running += d[tau];
+		normal[tau] = running > 0 ? d[tau] * double(tau) / running : 1;
+	}
+	constexpr double THRESHOLD = 0.12;
+	for (int tau = shortest; tau <= longest; ++tau) {
+		if (normal[size_t(tau)] >= THRESHOLD) continue;
+		while (tau + 1 <= longest && normal[size_t(tau) + 1] < normal[size_t(tau)]) ++tau;
+		const double a = normal[size_t(tau) - 1], b = normal[size_t(tau)], c = normal[size_t(tau) + 1];
+		const double bend = a - 2 * b + c, shift = bend > 0 ? std::clamp(0.5 * (a - c) / bend, -1.0, 1.0) : 0;
+		return double(rate) / (tau + shift);
+	}
+	return 0;
+}
+
+snurra_voice_judged snurra_judge_voice(const QString &stems, const snurra_beat_grid &grid, const std::function<bool()> &stop) {
+	snurra_voice_judged judged;
+	const int vocals = int(snurra_stem_names(stems).indexOf(QStringLiteral("vocals")));
+	if (vocals < 0) return judged;
+	constexpr int RATE = 22050, SIZE = 1024, HOP = 512;
+	std::unique_ptr<snurra_source> source = snurra_open_source(stems, RATE, 0, stop);
+	if (!source || source->stand_in() || (!source->choose_audio_track(vocals + 1) && source->audio_track() != vocals + 1)) {
+		qCWarning(beats_log, "the voice of %s: its vocals stem cannot be read", qPrintable(stems));
+		return judged;
+	}
+	source->seek(0);
+	/* Every frame's loudness and pitch, mono. */
+	std::vector<float> mono, block(2 * 4096);
+	for (int n; (n = source->read(block.data(), 4096)) > 0;) {
+		if (stop && stop()) return judged;
+		for (int i = 0; i < n; ++i) mono.push_back(0.5f * (block[size_t(2 * i)] + block[size_t(2 * i + 1)]));
+	}
+	const size_t frames = mono.size() >= SIZE ? (mono.size() - SIZE) / HOP + 1 : 0;
+	std::vector<double> level(frames), pitch(frames, 0.0);
+	for (size_t f = 0; f < frames; ++f) {
+		double sum = 0;
+		for (int i = 0; i < SIZE; ++i) sum += double(mono[f * HOP + size_t(i)]) * mono[f * HOP + size_t(i)];
+		level[f] = sum / SIZE;
+	}
+	/* Sung where it is within 25 dB of the voice's loud frames: Demucs
+	 * leaves the rest a whisper of the instruments. */
+	std::vector<double> sorted = level;
+	std::sort(sorted.begin(), sorted.end());
+	const double loud = sorted.empty() ? 0 : sorted[sorted.size() * 95 / 100];
+	if (loud <= 1e-9) {
+		qCInfo(beats_log, "the voice of %s: nothing sung to judge", qPrintable(stems));
+		return judged;
+	}
+	for (size_t f = 0; f < frames; ++f) {
+		if (stop && stop()) return judged;
+		if (level[f] > loud * 0.003) pitch[f] = yin_pitch(mono.data() + f * HOP, SIZE, RATE, 80, 1000);
+	}
+	/* Notes held: runs of frames whose pitch stays within 50 cents of the
+	 * run's start for a tenth of a second and more -- a glide or a
+	 * vibrato's swing ends one. A note's pitch is its middle frames'
+	 * median, in semitones from A 440. */
+	struct note_t {
+		double semitone, start, seconds;
+	};
+	std::vector<note_t> notes;
+	auto semitone = [](double hz) { return 12 * std::log2(hz / 440); };
+	const size_t least = size_t(0.1 * RATE / HOP);
+	for (size_t f = 0; f < frames;) {
+		if (pitch[f] <= 0) {
+			++f;
+			continue;
+		}
+		size_t end = f + 1;
+		while (end < frames && pitch[end] > 0 && std::abs(semitone(pitch[end]) - semitone(pitch[f])) < 0.5) ++end;
+		if (end - f >= least) {
+			std::vector<double> held;
+			for (size_t i = f + (end - f) / 4; i < end - (end - f) / 4; ++i) held.push_back(semitone(pitch[i]));
+			std::nth_element(held.begin(), held.begin() + long(held.size() / 2), held.end());
+			notes.push_back({ held[held.size() / 2], double(f * HOP) / RATE, double((end - f) * HOP) / RATE });
+		}
+		f = end;
+	}
+	judged.notes = int(notes.size());
+	if (notes.size() < 12) {
+		qCInfo(beats_log, "the voice of %s: %zu held notes, too few to judge", qPrintable(stems), notes.size());
+		return judged;
+	}
+	/* The song's tuning, the circular mean of where in a semitone its
+	 * notes sit, weighed by how long; then each note's distance from the
+	 * nearest semitone of it. */
+	double c = 0, s = 0;
+	for (const note_t &note : notes) {
+		c += note.seconds * std::cos(2 * M_PI * note.semitone);
+		s += note.seconds * std::sin(2 * M_PI * note.semitone);
+	}
+	const double tuning = std::atan2(s, c) / (2 * M_PI);
+	std::vector<double> off;
+	double on_scale = 0, all = 0;
+	static const int MAJOR[] = { 0, 2, 4, 5, 7, 9, 11 }, MINOR[] = { 0, 2, 3, 5, 7, 8, 10 };
+	for (const note_t &note : notes) {
+		const double tuned = note.semitone - tuning, nearest = std::round(tuned);
+		off.push_back(100 * std::abs(tuned - nearest));
+		if (grid.key >= 0) {
+			/* Semitones from A; the key's tonic from C. */
+			const int pitch_class = ((int(nearest) + 9) % 12 + 12) % 12, from_tonic = ((pitch_class - grid.key % 12) % 12 + 12) % 12;
+			const int *scale = grid.key < 12 ? MAJOR : MINOR;
+			if (std::find(scale, scale + 7, from_tonic) != scale + 7) on_scale += note.seconds;
+			all += note.seconds;
+		}
+	}
+	std::nth_element(off.begin(), off.begin() + long(off.size() / 2), off.end());
+	judged.in_tune = off[off.size() / 2];
+	if (all > 0) judged.in_key = on_scale / all;
+	/* Where notes start against the grid's sixteenths. */
+	if (grid.valid() && grid.rate > 0) {
+		const double sixteenth = grid.period / grid.rate / 4, first = grid.first / grid.rate;
+		std::vector<double> late;
+		for (const note_t &note : notes) {
+			const double at = (note.start - first) / sixteenth;
+			late.push_back(std::abs(at - std::round(at)));
+		}
+		std::nth_element(late.begin(), late.begin() + long(late.size() / 2), late.end());
+		judged.in_time = late[late.size() / 2];
+	}
+	qCInfo(beats_log, "the voice of %s: %d held notes, %.0f cents from a semitone, %.2f on the key's scale, %.2f of a sixteenth from one (tuning %+.0f cents)",
+	       qPrintable(stems), judged.notes, judged.in_tune, judged.in_key, judged.in_time, 100 * tuning);
+	return judged;
+}
+
+void snurra_cache_voice(const QString &track, double share, double sung) {
 	if (share < 0 || (!QFileInfo(track).isFile() && !snurra_name_lasts(track))) return;
 	QSettings kept(snurra_kept_file(), QSettings::IniFormat);
 	kept.setValue(QStringLiteral("voice/") + snurra_kept_key(track, -1),
-	              QStringLiteral("%1 v%2 %3").arg(snurra_kept_stamp(track)).arg(VOICE_VERSION).arg(share, 0, 'g', 4));
+	              QStringLiteral("%1 v%2 %3 %4").arg(snurra_kept_stamp(track)).arg(VOICE_VERSION).arg(share, 0, 'g', 4).arg(sung, 0, 'g', 4));
+}
+
+double snurra_sung(const snurra_voice_judged &judged) {
+	if (judged.notes < 12 || judged.in_tune < 0) return -1;
+	const double tune = std::clamp((25 - judged.in_tune) / 15, 0.0, 1.0);
+	if (judged.in_key < 0) return tune;
+	return (tune + std::clamp((judged.in_key - 0.5) / 0.35, 0.0, 1.0)) / 2;
+}
+
+double snurra_hear_voice_of(const QString &track, const QString &stems, const std::function<bool()> &stop) {
+	const double share = snurra_measure_voice(stems, stop);
+	if (share < 0) return -1;
+	snurra_beat_grid grid;
+	if (!snurra_cached_beats(track, -1, 48000, grid)) qCDebug(beats_log, "the voice of %s: no beats kept, so not judged against its key", qPrintable(track));
+	const double sung = share > 0.05 ? snurra_sung(snurra_judge_voice(stems, grid, stop)) : -1;
+	if (stop && stop()) return -1;
+	snurra_cache_voice(track, share, sung);
+	return share;
+}
+
+static QStringList kept_voice(const QString &track) {
+	QSettings kept(snurra_kept_file(), QSettings::IniFormat);
+	const QStringList value = kept.value(QStringLiteral("voice/") + snurra_kept_key(track, -1)).toString().split(QLatin1Char(' '));
+	/* size time version share sung */
+	if (value.size() != 5 || QStringList(value.mid(0, 2)).join(QLatin1Char(' ')) != snurra_kept_stamp(track) || value.at(2) != QStringLiteral("v%1").arg(VOICE_VERSION))
+		return {};
+	return value;
+}
+
+double snurra_cached_sung(const QString &track) {
+	const QStringList value = kept_voice(track);
+	bool read = false;
+	const double sung = value.isEmpty() ? -1 : value.at(4).toDouble(&read);
+	return read ? sung : -1;
 }
 
 double snurra_cached_voice(const QString &track) {
-	QSettings kept(snurra_kept_file(), QSettings::IniFormat);
-	QStringList value = kept.value(QStringLiteral("voice/") + snurra_kept_key(track, -1)).toString().split(QLatin1Char(' '));
-	/* size time version share; the first kept, without one, version 1 */
-	if (value.size() == 3) value.insert(2, QStringLiteral("v1"));
-	if (value.size() != 4 || QStringList(value.mid(0, 2)).join(QLatin1Char(' ')) != snurra_kept_stamp(track)
-	    || value.at(2) != QStringLiteral("v%1").arg(VOICE_VERSION))
-		return -1;
+	const QStringList value = kept_voice(track);
 	bool read = false;
-	const double share = value.at(3).toDouble(&read);
+	const double share = value.isEmpty() ? -1 : value.at(3).toDouble(&read);
 	return read ? share : -1;
 }

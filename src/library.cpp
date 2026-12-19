@@ -120,13 +120,14 @@ const QString COLUMNS_KEY = QStringLiteral("library/columns");
  * where it has lyrics, and its parts said for the tooltip. */
 void catchy_into(snurra_tags &tags, const QString &path, const snurra_beat_grid &grid) {
 	snurra_catchy_parts parts;
-	tags.catchy = snurra_catchiness(grid, snurra_lyrics_repeat_of(path), &parts, snurra_cached_voice(path));
+	tags.catchy = snurra_catchiness(grid, snurra_lyrics_repeat_of(path), &parts, snurra_cached_voice(path), -1, snurra_cached_sung(path));
 	if (tags.catchy < 0) return;
 	tags.catchy_sure = parts.voice >= 0;
 	auto part = [](float value) { return value < 0 ? QStringLiteral("-") : QString::number(qRound(value * 100)); };
-	tags.catchy_said = QCoreApplication::translate("snurra_library", "Catchy %1 of 100: comes back %2, its hook %3, its beat %4, in a key %5, its words come back %6, its voice %7, its groove %8")
+	tags.catchy_said = QCoreApplication::translate("snurra_library", "Catchy %1 of 100: comes back %2, its hook %3, its beat %4, in a key %5, its words come back %6, its voice %7, sung %9, its groove %8")
 	                           .arg(tags.catchy)
-	                           .arg(part(parts.repeat), part(parts.hook), part(parts.pulse), part(parts.tonal), part(parts.words), part(parts.voice), part(parts.groove));
+	                           .arg(part(parts.repeat), part(parts.hook), part(parts.pulse), part(parts.tonal), part(parts.words), part(parts.voice), part(parts.groove),
+	                                part(parts.sung));
 	if (!tags.catchy_sure)
 		tags.catchy_said += QCoreApplication::translate("snurra_library", " -- a voice, where it has one, raises it: known once it is separated into stems");
 	if (grid.hook_at >= 0 && grid.rate > 0) {

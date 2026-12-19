@@ -90,9 +90,10 @@ struct snurra_beat_grid {
  * say, marketing and radio decide more than the sound. `parts`, where
  * given, has each 0 to 1. */
 struct snurra_catchy_parts {
-	float repeat = -1, hook = -1, pulse = -1, tonal = -1, words = -1, voice = -1, in_time = -1, groove = -1;
+	float repeat = -1, hook = -1, pulse = -1, tonal = -1, words = -1, voice = -1, in_time = -1, groove = -1, sung = -1;
 };
-int snurra_catchiness(const snurra_beat_grid &grid, double lyrics_repeat = -1, snurra_catchy_parts *parts = nullptr, double voice = -1, double in_time = -1);
+int snurra_catchiness(const snurra_beat_grid &grid, double lyrics_repeat = -1, snurra_catchy_parts *parts = nullptr, double voice = -1, double in_time = -1,
+                      double sung = -1);
 
 /* The voice's part (the research's strongest: a voice that stands out),
  * where a track has stems: the stem named "vocals"'s share of the stems'
@@ -101,8 +102,40 @@ int snurra_catchiness(const snurra_beat_grid &grid, double lyrics_repeat = -1, s
  * vocals stem or `stop` said to. Kept by the track, as its grid is, and
  * asked of what is kept without reading anything else. */
 double snurra_measure_voice(const QString &stems, const std::function<bool()> &stop = {});
-void snurra_cache_voice(const QString &track, double share);
+void snurra_cache_voice(const QString &track, double share, double sung = -1);
+
+/*
+ * How well the voice is sung (project.md sec 3i; the holder, 2026-12-18:
+ * "a bad voice spoils an otherwise good track"): from the stem named
+ * "vocals", its pitch followed (YIN) through the notes it holds.
+ * `in_tune` how far held notes sit from a semitone, in cents, the song's
+ * own tuning allowed for -- the median of them; `in_key` the share of
+ * held time on the scale of `key` (as snurra_beat_grid's; -1 none: not
+ * said); `in_time` how far notes start from the nearest sixteenth of
+ * `grid`, in sixteenths, the median -- chance alone 0.25 (not said
+ * without a grid). Each -1 where not heard; `notes` how many held notes
+ * it heard, too few to say anything under a dozen.
+ */
+struct snurra_voice_judged {
+	double in_tune = -1, in_key = -1, in_time = -1;
+	int notes = 0;
+};
+snurra_voice_judged snurra_judge_voice(const QString &stems, const snurra_beat_grid &grid, const std::function<bool()> &stop = {});
+/* The judgement as one number for the catchiness meter, 0 badly sung to 1
+ * well: in tune from 25 cents (0) to 10 (1), and on the key's scale from
+ * half (0) to 0.85 (1), the mean of what is known -- by fourteen stem
+ * files, 2026-12-19 (project.md sec 3i). Not in time: the notes' starts
+ * sat at chance, a sixteenth's quarter, for singers on the beat and off
+ * it alike. -1 too few notes. */
+double snurra_sung(const snurra_voice_judged &judged);
+/* A track's voice heard from its stems and kept: its share and how well
+ * it is sung, against the beats kept for the track. Off the GUI's thread;
+ * the share, or -1. */
+double snurra_hear_voice_of(const QString &track, const QString &stems, const std::function<bool()> &stop = {});
 double snurra_cached_voice(const QString &track);
+/* How well it is sung, 0 to 1 (snurra_sung), as kept with the share; -1
+ * not known. */
+double snurra_cached_sung(const QString &track);
 
 /*
  * snurra's own detector, no third-party code (so none of sec 3e's
