@@ -1,4 +1,5 @@
 #include "snurra/engine.h"
+#include "snurra/own_sound.h"
 #include "snurra/headroom.h"
 #include "snurra/fx.h"
 
@@ -173,6 +174,14 @@ snurra_tap &snurra_engine::tap() {
 	return *m_tap;
 }
 
+snurra_own_sound &snurra_engine::own_sound() {
+	if (!m_own_sound) {
+		m_own_sound = std::make_unique<snurra_own_sound>();
+		m_own_kept.store(m_own_sound.get(), std::memory_order_release);
+	}
+	return *m_own_sound;
+}
+
 snurra_fx_settings snurra_engine::master_effect() const {
 #ifdef CONFIG_SNURRA_FX
 	const snurra_fx *chosen = m_master_fx[0].load(std::memory_order_acquire);
@@ -243,6 +252,7 @@ void snurra_engine::render(float *out, int frames, int64_t present_us) {
 	if (snurra_recording *recorder = m_recorder.load(std::memory_order_acquire)) recorder->put(out, frames);
 	if (m_hits_heard.load(std::memory_order_relaxed)) m_hits.hear(out, frames, made_at, present_us);
 	if (snurra_tap *tap = m_tapped.load(std::memory_order_acquire)) tap->put(out, frames);
+	if (snurra_own_sound *own = m_own_kept.load(std::memory_order_acquire)) own->put(out, frames, made_at, present_us);
 	m_cycles.fetch_add(1, std::memory_order_release);
 }
 

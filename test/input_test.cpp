@@ -14,6 +14,7 @@
 #include "snurra/capture.h"
 #include "snurra/clock.h"
 #include "snurra/live_input.h"
+#include "snurra/own_sound.h"
 #include "snurra/source.h"
 #ifdef CONFIG_SNURRA_DJ
 #include "snurra/rating.h"
@@ -159,6 +160,7 @@ private slots:
 	void the_drums_follow_it();
 #endif
 	void a_tune_heard_ahead_is_its_last_phrase();
+	void snurras_own_sound_is_taken_out_of_it();
 	void alsas_capture_gives_what_was_played_and_when();
 	void what_the_computer_plays_is_heard_and_nothing_kept_from_it();
 };
@@ -428,7 +430,7 @@ void input_test::the_panel_opens_nothing_unasked_and_keeps_only_what_is_chosen()
 	std::shared_ptr<snurra_engine> engine = snurra_shared_engine();
 	const int before = engine->generators();
 	{
-		snurra_input_panel panel([engine] { return engine.get(); }, nullptr);
+		snurra_input_panel panel([engine] { return engine; }, nullptr);
 		panel.show();
 		QVERIFY(!panel.listening());
 		kept.beginGroup(QStringLiteral("input"));
@@ -552,6 +554,49 @@ void input_test::the_drums_follow_it() {
 	QVERIFY(steps[0] + steps[1] > 4 * (steps[14] + steps[15]));
 }
 #endif
+
+/*
+ * All this computer plays, a deck of snurra's own at 120 among it, louder
+ * than the other player's 133: the deck's sound is found, 331 frames from
+ * where the output says, at the level the system's mixer gives it, and
+ * taken out, so the beat is the other's. And where it is not in it,
+ * nothing is.
+ */
+void input_test::snurras_own_sound_is_taken_out_of_it() {
+	for (const double level : { 0.6, 0.0 }) {
+		auto owned = std::make_unique<told_capture>(48000);
+		told_capture *device = owned.get();
+		std::shared_ptr<snurra_live_input> input = snurra_live_input::run(std::move(owned));
+		auto own = std::make_shared<snurra_own_sound>();
+		input->take_out(own);
+		const std::vector<float> deck = tune(120, 30, 48000), other = tune(133, 30, 48000);
+		const int64_t origin = snurra_clock_us();
+		std::vector<float> sent(2 * 480), come(2 * 480);
+		float wrongly = 0;
+		for (size_t at = 0; at + 480 <= deck.size(); at += 480) {
+			if (level == 0) wrongly = std::max(wrongly, input->own_found());
+			for (size_t i = 0; i < 480; ++i) {
+				/* Sent 4000 frames before it is heard, as a card's buffer. */
+				const size_t s = at + 4000 + i;
+				sent[2 * i] = s < deck.size() ? deck[s] : 0;
+				sent[2 * i + 1] = 0.8f * sent[2 * i];
+				const float is = at + i + 331 < deck.size() ? deck[at + i + 331] : 0;
+				come[2 * i] = 0.4f * other[at + i] + float(level) * is;
+				come[2 * i + 1] = 0.4f * other[at + i] + float(level) * 0.8f * is;
+			}
+			const int64_t now = origin + int64_t(at) * 1000000 / 48000;
+			own->put(sent.data(), 480, 48000, now + int64_t(4000) * 1000000 / 48000);
+			device->give(come.data(), 480, now);
+			const int64_t wait = now - snurra_clock_us();
+			if (wait > 1000) QTest::qWait(int(wait / 1000));
+		}
+		qInfo("own sound at %.2f: found at %.4f, the beat %.2f", level, double(input->own_found()), input->heard().bpm());
+		QVERIFY(std::abs(double(input->own_found()) - level) < 0.01);
+		QCOMPARE(wrongly, 0.0f);
+		QVERIFY(input->heard().beat);
+		QVERIFY(std::abs(input->heard().bpm() - 133) < 0.3 || std::abs(input->heard().bpm() - 66.5) < 0.15);
+	}
+}
 
 void input_test::alsas_capture_gives_what_was_played_and_when() {
 #if SNURRA_ALSA

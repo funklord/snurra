@@ -5453,6 +5453,15 @@ loopback card: two players at their levels to four figures, and one opening
 the card alone, twenty times over, never refused. Never in the mix itself:
 it is heard already, and would go round.
 
+**snurra's own sound is taken out of it** (`own_sound.h`, `find_own`), or a
+deck kept on "what the computer plays" would be kept on itself. The engine
+keeps what it sent; where that is in what comes in is found once a second by
+the phases' correlation, to the frame, about where the output's times say,
+and taken out at the level it is there. A dmix adds samples, so it goes out
+exactly; resampled on its way, in part. Found at one place twice running
+before anything is taken out. Tested: a deck of 120 BPM, louder than another
+player's 133, found at 0.5995 of 0.60 and the beat heard 133.00.
+
 ### A deck's waveform opened into its stems {#stem-lanes}
 
 Status:  settled 2026-12-18

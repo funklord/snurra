@@ -31,7 +31,7 @@ class snurra_input_panel : public QWidget {
 public:
 	/* `engine`: the one it is heard in, asked for when it first is.
 	 * `phones`: a listener's headphones, null for none. */
-	snurra_input_panel(std::function<snurra_engine *()> engine, std::function<snurra_engine *()> phones, QWidget *parent = nullptr);
+	snurra_input_panel(std::function<std::shared_ptr<snurra_engine>()> engine, std::function<snurra_engine *()> phones, QWidget *parent = nullptr);
 	~snurra_input_panel() override;
 
 	/* LISTEN, after asking for the microphone where that is asked for. */
@@ -71,6 +71,7 @@ private:
 	void open();
 	void close();
 	void say(const QString &text);
+	void begin();
 	void tick();
 	void tell();
 	void fill_choices();
@@ -82,7 +83,8 @@ private:
 	void leave(snurra_engine *&engine, snurra_input_channel *&channel);
 	int value(const char *key) const;
 
-	std::function<snurra_engine *()> m_engine_of, m_phones_of;
+	std::function<std::shared_ptr<snurra_engine>()> m_engine_of;
+	std::function<snurra_engine *()> m_phones_of;
 	std::shared_ptr<snurra_live_input> m_input;
 	snurra_engine *m_engine = nullptr, *m_phones = nullptr;
 	snurra_input_channel *m_channel = nullptr, *m_cue = nullptr;   /* the engines' */
@@ -94,6 +96,8 @@ private:
 	std::vector<knob_t> m_knobs;
 	QTimer *m_timer = nullptr;
 	int m_ticks = 0, m_lost_ticks = 0;
+	int64_t m_came = 0;   /* how much had come, half a second ago */
+	bool m_dry = false;
 	bool m_touch = false, m_wanted = false;
 	int m_columns = 0;
 };

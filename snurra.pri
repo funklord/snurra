@@ -276,6 +276,7 @@ HEADERS += \
     $$SNURRA_ROOT/include/snurra/marks.h \
     $$SNURRA_ROOT/include/snurra/node.h \
     $$SNURRA_ROOT/include/snurra/output.h \
+    $$SNURRA_ROOT/include/snurra/own_sound.h \
     $$SNURRA_ROOT/include/snurra/peaks.h \
     $$SNURRA_ROOT/include/snurra/render.h \
     $$SNURRA_ROOT/include/snurra/ride.h \

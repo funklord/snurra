@@ -7,8 +7,10 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <utility>
 
 #include "snurra/clock.h"
+#include "snurra/own_sound.h"
 #ifdef CONFIG_SNURRA_FX
 #include "snurra/fx.h"
 #endif
@@ -137,6 +139,7 @@ snurra_live_input::~snurra_live_input() {
 	m_stop = true;
 	m_capture->stop();
 	if (m_ear.joinable()) m_ear.join();
+	if (m_own) m_own->set_on(false);
 	std::lock_guard<std::mutex> hold(named_lock);
 	named().remove(m_name);
 }
@@ -160,6 +163,9 @@ void snurra_live_input::came(const float *stereo, int frames, int64_t captured_u
 			m_come.store(at + lost, std::memory_order_release);
 		}
 	}
+	const snurra_own_sound *own = m_own_used.load(std::memory_order_acquire);
+	const int64_t own_by = m_own_by.load(std::memory_order_relaxed);
+	const float own_gain = own_found() * m_gain.load(std::memory_order_relaxed);
 	const int side = m_side.load(std::memory_order_relaxed);
 	for (int from = 0; from < frames;) {
 		const int count = std::min(frames - from, int(m_block.size() / 2));
@@ -178,6 +184,13 @@ void snurra_live_input::came(const float *stereo, int frames, int64_t captured_u
 			const size_t place = size_t(((at + i) & (STEREO - 1)) * 2);
 			m_stereo[place].store(left, std::memory_order_relaxed);
 			m_stereo[place + 1].store(right, std::memory_order_relaxed);
+			if (own) {
+				m_own_now += std::clamp(own_gain - m_own_now, -0.002f, 0.002f);
+				left -= m_own_now * own->sample(at + i + own_by, 0);
+				right -= m_own_now * own->sample(at + i + own_by, 1);
+				m_block[size_t(2 * i)] = left;
+				m_block[size_t(2 * i + 1)] = right;
+			}
 			m_mono[size_t((at + i) & (MONO - 1))].store(0.5f * (left + right), std::memory_order_relaxed);
 			peak = std::max({ peak, std::abs(left), std::abs(right) });
 		}
@@ -217,9 +230,14 @@ bool snurra_live_input::frame_at(int64_t us, double &frame) const {
 void snurra_live_input::listen() {
 	int64_t heard_to = 0;
 	double every = EVERY_S;
+	int64_t sought = 0;
 	while (!m_stop) {
 		std::this_thread::sleep_for(std::chrono::milliseconds(50));
 		const int64_t to = newest();
+		if (m_own_used.load(std::memory_order_acquire) && to - sought > m_rate) {
+			sought = to;
+			find_own();
+		}
 		if (double(to - heard_to) < every * m_rate || double(to) < LEAST_S * m_rate) continue;
 		heard_to = to;
 		const int64_t from = std::max<int64_t>(0, to - int64_t(EAR_S * m_rate));
@@ -301,6 +319,88 @@ void snurra_live_input::follow_beat(const snurra_beat_grid &found, double first,
 		named().insert(m_name, self);
 	}
 	qCInfo(live_input_log, "its beat: %.2f BPM", 60.0 * m_rate / m_beat_now);
+}
+
+void snurra_live_input::take_out(std::shared_ptr<snurra_own_sound> own) {
+	if (m_own || !own) return;
+	m_own = std::move(own);
+	m_own->set_on(true);
+	m_own_used.store(m_own.get(), std::memory_order_release);
+}
+
+/*
+ * Where snurra's own sound is in what came last. The output's times say it
+ * within some milliseconds; the rest is the phases' correlation (each
+ * frequency counted alike, so a bass note does not say "about here"), a
+ * single tall point where the same samples are in both and no point
+ * anywhere where they are not.
+ */
+void snurra_live_input::find_own() {
+	const snurra_own_sound &own = *m_own;
+	constexpr int SIZE = 1 << 15, LOOK = SIZE - (1 << 13), REACH = 1 << 12;
+	/* A little back from the newest, so that what was sent a little after
+	 * is there as well, however short the output's buffer. */
+	const int64_t to = newest() - REACH, from = to - LOOK;
+	if (from < 0 || own.rate() != m_rate) return;
+	double ours = 0, now = 0;
+	const int64_t us = snurra_clock_us();
+	if (!own.frame_at(us, ours) || !frame_at(us, now)) return;
+	/* Own frames [first, first + SIZE) against ours [from, to). */
+	const int64_t by = std::llround(ours - now), first = from + by - REACH;
+	if (first < 0 || first + SIZE > own.newest() || own.newest() - first > snurra_own_sound::FRAMES) return;
+	std::vector<std::complex<float>> a(SIZE), b(SIZE);
+	double loud = 0;
+	for (int i = 0; i < SIZE; ++i) {
+		const float sent = own.sample(first + i, 0) + own.sample(first + i, 1);
+		b[size_t(i)] = sent;
+		loud += double(sent) * sent;
+		if (i < LOOK) a[size_t(i)] = sample(from + i, 0) + sample(from + i, 1);
+	}
+	/* Nothing sent to speak of: what was found stands. */
+	if (loud / SIZE < 1e-7) return;
+	snurra_fft(a);
+	snurra_fft(b);
+	for (size_t i = 0; i < a.size(); ++i) {
+		const std::complex<float> both = b[i] * std::conj(a[i]);
+		const float size = std::abs(both);
+		/* Back by the same transform: the conjugate's is the inverse's. */
+		a[i] = size > 1e-12f ? std::conj(both / size) : std::complex<float>();
+	}
+	snurra_fft(a);
+	int best = 0;
+	double all = 0;
+	for (int i = 0; i < 2 * REACH; ++i) {
+		all += std::norm(a[size_t(i)]);
+		if (a[size_t(i)].real() > a[size_t(best)].real()) best = i;
+	}
+	const double tall = a[size_t(best)].real() / std::sqrt(std::max(1e-30, all / (2 * REACH)));
+	if (tall < 12) {
+		if (m_own_there.load(std::memory_order_relaxed) && ++m_own_missed >= 3) {
+			qCInfo(live_input_log, "snurra's own sound is not in it any more");
+			m_own_there.store(false, std::memory_order_relaxed);
+		}
+		return;
+	}
+	m_own_missed = 0;
+	const int64_t exact = first + best - from;
+	/* At one place twice running, before anything is taken out: two tunes
+	 * with one sample in them can be alike for a moment. */
+	if (std::exchange(m_own_seen, exact) != exact) return;
+	double both = 0, sent = 0;
+	/* By each frame's step from the last: two tunes in one key have the
+	 * bass and chords in common, and told the level 2 % low. */
+	for (int i = 1; i < LOOK; ++i)
+		for (int c = 0; c < 2; ++c) {
+			const double y = double(own.sample(from + i + exact, c)) - own.sample(from + i + exact - 1, c);
+			both += y * (double(sample(from + i, c)) - sample(from + i - 1, c));
+			sent += y * y;
+		}
+	const float gain = float(std::clamp(both / std::max(1e-12, sent) / std::max(1e-6f, m_gain.load(std::memory_order_relaxed)), 0.0, 4.0));
+	if (!m_own_there.load(std::memory_order_relaxed) || m_own_by.load(std::memory_order_relaxed) != exact)
+		qCInfo(live_input_log, "snurra's own sound is in it, %lld frames from where the output says, at %.3f: taken out", (long long)(exact - by), double(gain));
+	m_own_by.store(exact, std::memory_order_relaxed);
+	m_own_gain.store(gain, std::memory_order_relaxed);
+	m_own_there.store(true, std::memory_order_release);
 }
 
 snurra_live_input::heard_t snurra_live_input::heard() const {

@@ -23,6 +23,7 @@
 
 #include "snurra/beats.h"
 #include "snurra/clock.h"
+#include "snurra/own_sound.h"
 #include "snurra/controls.h"
 #include "snurra/eq_knobs.h"
 #ifdef CONFIG_SNURRA_FX
@@ -56,7 +57,7 @@ const kind_t KNOBS[] = {
 constexpr int TICK_MS = 100;
 }
 
-snurra_input_panel::snurra_input_panel(std::function<snurra_engine *()> engine, std::function<snurra_engine *()> phones, QWidget *parent)
+snurra_input_panel::snurra_input_panel(std::function<std::shared_ptr<snurra_engine>()> engine, std::function<snurra_engine *()> phones, QWidget *parent)
         : QWidget(parent), m_engine_of(std::move(engine)), m_phones_of(std::move(phones)) {
 	setObjectName(QStringLiteral("snurra-input"));
 	auto *column = new QVBoxLayout(this);
@@ -255,11 +256,21 @@ void snurra_input_panel::open() {
 		fill_choices();
 		return;
 	}
-	m_ticks = 0;
+	begin();
 	m_timer->start();
 	say(tr("Listening"));
 	tell();
 	emit changed();
+}
+
+/* An input just opened. What the computer plays has what snurra plays in
+ * it, which is not what the decks are to keep to. */
+void snurra_input_panel::begin() {
+	m_ticks = 0;
+	m_came = 0;
+	m_dry = false;
+	if (!plays_itself()) return;
+	if (const std::shared_ptr<snurra_engine> engine = m_engine_of()) m_input->take_out(std::shared_ptr<snurra_own_sound>(engine, &engine->own_sound()));
 }
 
 void snurra_input_panel::leave(snurra_engine *&engine, snurra_input_channel *&channel) {
@@ -313,7 +324,7 @@ void snurra_input_panel::tell() {
 	if (!m_input) return;
 	m_input->set_gain_db(float(value("gain_db")));
 	m_input->set_side(snurra_live_input::side_t(m_side->currentIndex()));
-	if (heard() && !m_channel && (m_engine = m_engine_of())) m_channel = channel_in(m_engine);
+	if (heard() && !m_channel && (m_engine = m_engine_of().get())) m_channel = channel_in(m_engine);
 	const bool cued = m_phone->isChecked() && !own && m_phones_of;
 	if (cued && !m_cue && (m_phones = m_phones_of())) m_cue = channel_in(m_phones);
 	if (m_cue) m_cue->set_on(cued);
@@ -362,18 +373,27 @@ void snurra_input_panel::tick() {
 		leave(m_phones, m_cue);
 		m_input = std::move(again);
 		m_lost_ticks = 0;
+		begin();
 		tell();
 		emit changed();
 		return;
 	}
 	if (++m_ticks % 5) return;
+	const bool dry = m_input->newest() == m_came;
+	m_came = m_input->newest();
+	if (dry != m_dry) qCInfo(input_panel_log, dry ? "nothing at all comes from the input" : "sound comes from the input again");
+	m_dry = dry;
+	if (dry) {
+		say(tr("The input is open and gives nothing at all"));
+		return;
+	}
 	const snurra_live_input::heard_t now = m_input->heard();
 	const snurra_loudness loud = m_input->loudness();
 	QStringList said;
 	if (now.beat) said << tr("%1 BPM").arg(now.bpm(), 0, 'f', 1);
 	if (now.key >= 0) said << snurra_key_name(now.key);
 	if (loud.short_term > -70) said << tr("%1 LUFS").arg(double(loud.short_term), 0, 'f', 0);
-	if (loud.short_term <= -70) said << tr("Nothing comes in");
+	if (loud.short_term <= -70) said << tr("Silence comes in");
 	else if (!now.beat) said << (m_ticks < 120 ? tr("listening for a beat") : tr("no beat in it"));
 	say(said.join(QStringLiteral("   ")));
 #ifdef CONFIG_SNURRA_FX

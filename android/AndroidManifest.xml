@@ -14,6 +14,10 @@
          know (a tracker module, WavPack) are hidden from the two above.
          Granted on Android's settings page (app/storage_access.cpp). -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+    <!-- Sound coming in (input_panel.cpp), asked for when LISTEN is first
+         pressed and not before. No phone without a microphone is kept out. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <!-- Playing on with another app in front or the screen off
          (snurra_session.java). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />

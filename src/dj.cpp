@@ -3449,7 +3449,7 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 		d->input = new snurra_input_panel(
 		        [this] {
 			        if (!d->engine) d->engine = snurra_shared_engine();
-			        return d->engine.get();
+			        return d->engine;
 		        },
 		        [this]() -> snurra_engine * {
 			        const size_t at = size_t(std::max(0, d->chosen_listener));
@@ -3461,7 +3461,7 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 		d->input_button = new QToolButton(this);
 		d->input_button->setObjectName(QStringLiteral("snurra-input-toggle"));
 		d->input_button->setText(tr("INPUT"));
-		d->input_button->setAccessibleName(tr("Input window"));
+		d->input_button->setAccessibleName(tr("Microphone or other input"));
 		d->input_button->setToolTip(tr("A microphone, a line input, or what other programs here play: heard in the mix or not, rated, followed, and the decks kept on its beat"));
 		d->input_button->setCheckable(true);
 		snurra_show_on(d->input_button);

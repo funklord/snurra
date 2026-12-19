@@ -3,6 +3,7 @@
 
 #include <QString>
 
+#include <complex>
 #include <atomic>
 #include <memory>
 #include <cstdint>
@@ -147,6 +148,8 @@ double snurra_cached_sung(const QString &track);
  * candidate period. A track whose fold shows no clear peak has no beat.
  * `stop` returning true gives up, returning no grid.
  */
+/* The detector's transform, in place: a power of two of points. */
+void snurra_fft(std::vector<std::complex<float>> &data);
 snurra_beat_grid snurra_find_beats(snurra_source &source, int rate, const std::function<bool()> &stop = {});
 
 /*

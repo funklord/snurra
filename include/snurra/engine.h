@@ -189,6 +189,9 @@ public:
 	/* All that goes out, for one thread that listens to it (tap.h): made
 	 * at the first asking, and off until turned on. */
 	class snurra_tap &tap();
+	/* The same with when it is heard, for an input that hears it too
+	 * (own_sound.h): made at the first asking, off until turned on. */
+	class snurra_own_sound &own_sound();
 	/* The kicks heard in all that goes out (hits.h), once asked for. */
 	snurra_hits &hits() {
 		m_hits_heard.store(true, std::memory_order_relaxed);
@@ -258,6 +261,8 @@ private:
 	std::array<float, 2 * 8192> m_before{};   /* the mix before a deck, the callback's */
 	std::unique_ptr<class snurra_tap> m_tap;
 	std::atomic<class snurra_tap *> m_tapped{ nullptr };
+	std::unique_ptr<class snurra_own_sound> m_own_sound;
+	std::atomic<class snurra_own_sound *> m_own_kept{ nullptr };
 	std::unique_ptr<snurra_output> m_output;
 	bool m_running = false;
 	QList<snurra_deck *> m_unplaced;   /* no slot was free: silent, but a deck */

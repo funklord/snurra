@@ -799,6 +799,8 @@ void catchy_of(const std::vector<std::array<float, 12>> &blocks, snurra_beat_gri
 static void on_the_beat(const onsets_t &found, snurra_beat_grid &grid);
 static float syncopation_of(const onsets_t &found, const snurra_beat_grid &grid);
 
+void snurra_fft(std::vector<std::complex<float>> &data) { fft(data); }
+
 snurra_beat_grid snurra_find_beats(snurra_source &source, int rate, const std::function<bool()> &stop) {
 	const onsets_t found = onsets(source, rate, stop);
 	double fit = 0;

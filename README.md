@@ -52,6 +52,13 @@ breakdown, with a fill into each, until you let PARTS up. Each shows what it
 hears and what it is about to play, three bars ahead, and keeps time with a
 band as well as with a machine.
 
+INPUT takes sound in: a microphone, a line input, a phone's own
+microphone, or whatever the other programs on the computer play. It is
+listened to without being heard, unless you press HEAR: its beat and key
+are found, it can be rated, the followers play along with it, and SYNC
+DECKS keeps every deck that plays on its beat. Heard, it has its level,
+EQ, echo and a talkover that takes the music down while you speak.
+
 The browser fills in tempo and key at a glance for what you are looking
 at, and "Scan" hears a whole list in full -- beats, key, cues, how catchy
 it is and the year it sounds like -- which can be written out as

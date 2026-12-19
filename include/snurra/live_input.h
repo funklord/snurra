@@ -84,6 +84,17 @@ public:
 	};
 	bool lead(lead_t &lead) const;
 
+	/*
+	 * `own`, which it holds, is in what it hears: snurra's own sound,
+	 * where the input is all this computer plays. Found in it by
+	 * correlation once a second, to the frame, and taken out at the level
+	 * it is there, before anything listens. One that is not there -- muted
+	 * in the system's mixer, or on another card -- is left alone.
+	 */
+	void take_out(std::shared_ptr<class snurra_own_sound> own);
+	/* How much of it is there now, as a gain; 0 for none found. */
+	float own_found() const { return m_own_there.load(std::memory_order_relaxed) ? m_own_gain.load(std::memory_order_relaxed) : 0; }
+
 	/* ---- the channels' and the sources' ---- */
 	/* Frames come so far; the last STEREO of them are there. */
 	int64_t newest() const { return m_come.load(std::memory_order_acquire); }
@@ -130,6 +141,18 @@ private:
 	int m_key = -1;
 	QString m_name;
 	int m_apart = 0, m_missed = 0;   /* the ear's: told otherwise, or nothing, in a row */
+
+	/* snurra's own sound: frame f of what comes in has its frame
+	 * f + m_own_by in it. m_stereo keeps what came, with it still in. */
+	std::shared_ptr<class snurra_own_sound> m_own;   /* set before the ear and the capture see m_own_used */
+	std::atomic<class snurra_own_sound *> m_own_used{ nullptr };
+	std::atomic<int64_t> m_own_by{ 0 };
+	std::atomic<float> m_own_gain{ 0 };
+	std::atomic<bool> m_own_there{ false };
+	void find_own();
+	int m_own_missed = 0;                            /* the ear's */
+	int64_t m_own_seen = INT64_MIN;
+	float m_own_now = 0;                             /* the capture's: eased */
 
 	std::atomic<bool> m_stop{ false };
 	std::thread m_ear;
