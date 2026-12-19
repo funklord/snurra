@@ -5435,6 +5435,10 @@ none to trust. On a phone it is a sheet from the row's menu, as RATE is: an
 eleventh section wrapped the bar and cut the cues and the EQ off at 360 and
 412 wide.
 
+The year it sounds like is heard of its last half minute, every quarter,
+and shown ("like 1998"); the genre, where one stands out, in that line's
+tooltip as a guess (#genre).
+
 **An empty room is not rated**: sound in no key and with no beat has no
 number, where a hiss had 0 of 100.
 

@@ -64,6 +64,8 @@ public:
 		double seconds = 0;      /* a beat's length */
 		int64_t at_us = 0;       /* a beat was captured then, on the shared clock */
 		int key = -1;            /* as snurra_beat_grid's */
+		int year = 0;            /* it sounds like (year.h), 0 not known */
+		int genre = -1;          /* and as (genre.h), where one stands out */
 		double bpm() const { return seconds > 0 ? 60 / seconds : 0; }
 	};
 	heard_t heard() const;
@@ -138,7 +140,8 @@ private:
 	mutable std::mutex m_lock;
 	bool m_beat = false;
 	double m_anchor = 0, m_beat_now = 0, m_beat_named = 0;
-	int m_key = -1;
+	int m_key = -1, m_year = 0, m_genre = -1;
+	void hear_year(int64_t to, double bpm);
 	QString m_name;
 	int m_apart = 0, m_missed = 0;   /* the ear's: told otherwise, or nothing, in a row */
 

@@ -14,7 +14,9 @@
 #ifdef CONFIG_SNURRA_FX
 #include "snurra/fx.h"
 #endif
+#include "snurra/genre.h"
 #include "snurra/source.h"
+#include "snurra/year.h"
 
 Q_LOGGING_CATEGORY(live_input_log, "snurra.input", QtInfoMsg)
 
@@ -230,7 +232,7 @@ bool snurra_live_input::frame_at(int64_t us, double &frame) const {
 void snurra_live_input::listen() {
 	int64_t heard_to = 0;
 	double every = EVERY_S;
-	int64_t sought = 0;
+	int64_t sought = 0, dated = 0;
 	while (!m_stop) {
 		std::this_thread::sleep_for(std::chrono::milliseconds(50));
 		const int64_t to = newest();
@@ -253,7 +255,9 @@ void snurra_live_input::listen() {
 			std::lock_guard<std::mutex> hold(m_lock);
 			if (m_beat || m_key >= 0) qCDebug(live_input_log, "quiet: its beat is let go of");
 			m_beat = false;
-			m_key = -1;
+			m_key = m_genre = -1;
+			m_year = 0;
+			dated = to;   /* another tune may come: from here on */
 			m_apart = m_missed = 0;
 			continue;
 		}
@@ -265,7 +269,36 @@ void snurra_live_input::listen() {
 		        found.valid() ? found.bpm() : 0.0, found.confidence, found.key, found.key_fit);
 		every = std::max(EVERY_S, 8 * double(snurra_clock_us() - began) / 1e6);
 		follow_beat(found, double(from) + found.first, double(to));
+		/* Half a minute of it says the year, every quarter. */
+		if (double(to - dated) > 30.0 * m_rate) {
+			dated = to - int64_t(15.0 * m_rate);
+			hear_year(to, found.valid() ? found.bpm() : 0);
+		}
 	}
+}
+
+/* The year and the genre the last half minute sounds like, as a track's
+ * are, at the rate they were taught at. */
+void snurra_live_input::hear_year(int64_t to, double bpm) {
+	const double step = double(m_rate) / SNURRA_YEAR_RATE;
+	const int64_t from = to - int64_t(30.0 * m_rate);
+	if (from < 2) return;
+	std::vector<float> window(size_t(double(to - from - 4) / step));
+	for (size_t i = 0; i < window.size(); ++i) {
+		const double place = double(from) + double(i) * step;
+		const int64_t at = int64_t(place);
+		const float t = float(place - double(at)), a = mono(at - 1), b = mono(at), d = mono(at + 1), e = mono(at + 2);
+		window[i] = b + 0.5f * t * (d - a + t * (2 * a - 5 * b + 4 * d - e + t * (3 * (b - d) + e - a)));
+	}
+	heard_source source(std::move(window));
+	const snurra_bands_heard bands = snurra_hear_bands(source, SNURRA_YEAR_RATE, [this] { return m_stop.load(std::memory_order_relaxed); });
+	if (!bands.known) return;
+	const snurra_year year = snurra_year_of(bands);
+	const snurra_genre_found genre = snurra_genre_of_bands(bands, bpm);
+	qCDebug(live_input_log, "it sounds like %d (+-%d); %s", year.year, year.spread, qUtf8Printable(genre.why));
+	std::lock_guard<std::mutex> hold(m_lock);
+	m_year = year.year;
+	m_genre = genre.genre;
 }
 
 /* What was found, taken into what is followed. `first`: one of its beats,
@@ -414,6 +447,8 @@ snurra_live_input::heard_t snurra_live_input::heard() const {
 	const bool known = frame_at(now, frame);
 	std::lock_guard<std::mutex> hold(m_lock);
 	told.key = m_key;
+	told.year = m_year;
+	told.genre = m_genre;
 	if (!m_beat || !known) return told;
 	const double into = (frame - m_anchor) / m_beat_now;
 	told.beat = true;

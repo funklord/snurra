@@ -17,6 +17,7 @@
 #include "snurra/live_input.h"
 #include "snurra/own_sound.h"
 #include "snurra/source.h"
+#include "snurra/year.h"
 #ifdef CONFIG_SNURRA_DJ
 #include "snurra/rating.h"
 #include "snurra/controls.h"
@@ -150,6 +151,7 @@ private slots:
 	void a_microphone_on_one_side_is_on_both();
 	void its_beat_and_key_are_found_through_a_rooms_noise();
 	void noise_and_quiet_have_no_beat();
+	void it_sounds_like_the_year_its_file_does();
 	void a_file_comes_in_as_a_device_would_give_it();
 #ifdef CONFIG_SNURRA_DJ
 	void it_is_rated_though_unheard();
@@ -300,6 +302,26 @@ void input_test::a_file_comes_in_as_a_device_would_give_it() {
 	QVERIFY(!snurra_live_input::open(QStringLiteral("file:/nowhere.wav"), &why));
 	QVERIFY(!why.isEmpty());
 	QVERIFY(!snurra_live_input::open(QStringLiteral("none"), &why));
+}
+
+/* Half a minute coming in at 48 kHz sounds like the year the same half
+ * minute read as a file does. */
+void input_test::it_sounds_like_the_year_its_file_does() {
+	QTemporaryDir dir;
+	const std::vector<float> mono = tune(124, 40, 48000, 0.01);
+	std::unique_ptr<snurra_source> file = snurra_open_source(wav_of(dir, QStringLiteral("tune.wav"), mono, 48000), SNURRA_YEAR_RATE, 0);
+	const snurra_year wanted = snurra_sounds_like(*file, SNURRA_YEAR_RATE);
+	QVERIFY(wanted.year > 0);
+	auto owned = std::make_unique<told_capture>(48000);
+	told_capture *device = owned.get();
+	std::shared_ptr<snurra_live_input> input = snurra_live_input::run(std::move(owned));
+	give(device, mono, 0, mono.size(), snurra_clock_us() - 40000000);
+	QTRY_VERIFY_WITH_TIMEOUT(input->heard().year > 0, 20000);
+	qInfo("the file like %d (+-%d), coming in like %d", wanted.year, wanted.spread, input->heard().year);
+	QVERIFY(std::abs(input->heard().year - wanted.year) <= 2);
+	/* And quiet, like none. */
+	give(device, std::vector<float>(48000 * 4, 0.0f), 0, 48000 * 4, snurra_clock_us());
+	QTRY_COMPARE_WITH_TIMEOUT(input->heard().year, 0, 10000);
 }
 
 #ifdef CONFIG_SNURRA_DJ

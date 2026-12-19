@@ -26,6 +26,7 @@
 #include "snurra/own_sound.h"
 #include "snurra/controls.h"
 #include "snurra/eq_knobs.h"
+#include "snurra/genre.h"
 #ifdef CONFIG_SNURRA_FX
 #include "snurra/fx.h"
 #endif
@@ -392,6 +393,8 @@ void snurra_input_panel::tick() {
 	QStringList said;
 	if (now.beat) said << tr("%1 BPM").arg(now.bpm(), 0, 'f', 1);
 	if (now.key >= 0) said << snurra_key_name(now.key);
+	if (now.year > 0) said << tr("like %1").arg(now.year);
+	m_said->setToolTip(now.genre < 0 ? QString() : tr("Sounds like %1 (a guess, still being taught)").arg(QString::fromLatin1(snurra_genres()[size_t(now.genre)].name)));
 	if (loud.short_term > -70) said << tr("%1 LUFS").arg(double(loud.short_term), 0, 'f', 0);
 	if (loud.short_term <= -70) said << tr("Silence comes in");
 	else if (!now.beat) said << (m_ticks < 120 ? tr("listening for a beat") : tr("no beat in it"));
