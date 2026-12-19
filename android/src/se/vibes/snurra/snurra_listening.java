@@ -48,6 +48,10 @@ public class snurra_listening extends Service {
 		});
 	}
 
+	/* Asked for by the program in this process, whose library is loaded then:
+	 * the notification of one that ended starts the service alone. */
+	private static boolean here_listening() { return wanted; }
+
 	@Override public IBinder onBind(Intent intent) { return null; }
 
 	@Override public void onCreate() {
@@ -70,7 +74,7 @@ public class snurra_listening extends Service {
 			return START_NOT_STICKY;
 		}
 		if (intent != null && "stop".equals(intent.getAction())) {
-			stopped();
+			if (here_listening()) stopped();
 			stopSelf();
 		} else if (!wanted) {
 			stopSelf();   /* turned off again before it came */
@@ -80,7 +84,7 @@ public class snurra_listening extends Service {
 
 	/* Swept from the recent apps: nothing listens on unseen. */
 	@Override public void onTaskRemoved(Intent root) {
-		stopped();
+		if (here_listening()) stopped();
 		stopSelf();
 	}
 

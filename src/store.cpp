@@ -8,7 +8,9 @@
 #include <QJsonObject>
 #include <QLoggingCategory>
 #include <QStandardPaths>
-#include <QThread>
+#include <QCoreApplication>
+
+#include <atomic>
 
 #include "snurra/source.h"
 
@@ -71,8 +73,21 @@ QString store_file() {
 
 /* This thread's connection, as Qt has a connection used only by the thread
  * that made it; open, with its tables, or not valid. */
+struct held_t {
+	const QString name = QStringLiteral("snurra-store-%1").arg(next.fetch_add(1));
+	~held_t() {
+		/* Not once Qt itself is being taken down, as the main thread's is. */
+		if (QCoreApplication::instance() && QSqlDatabase::contains(name)) QSqlDatabase::removeDatabase(name);
+	}
+	static std::atomic<int> next;
+};
+std::atomic<int> held_t::next{ 0 };
+
 QSqlDatabase connection() {
-	const QString name = QStringLiteral("snurra-store-%1").arg(quintptr(QThread::currentThreadId()));
+	/* By a number of its own and closed as the thread ends: by the thread's
+	 * id, which is used again, a new thread took a dead one's. */
+	static thread_local held_t held;
+	const QString &name = held.name;
 	if (QSqlDatabase::contains(name)) {
 		QSqlDatabase known = QSqlDatabase::database(name, false);
 		if (known.isOpen() && known.databaseName() == store_file()) return known;

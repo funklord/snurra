@@ -219,6 +219,7 @@ private slots:
 	void every_control_on_a_phone_is_whole_and_within_reach_data();
 	void every_control_on_a_phone_is_whole_and_within_reach();
 	void a_phones_list_goes_by_name_and_has_no_playlists();
+	void a_browser_closes_while_a_folder_of_photos_is_read();
 	void a_phones_browser_opens_every_folder_by_a_finger_data();
 	void a_phones_browser_opens_every_folder_by_a_finger();
 	void a_decks_numbers_are_shown_whole_or_not_at_all();
@@ -6802,6 +6803,38 @@ void embed_test::a_phones_list_goes_by_name_and_has_no_playlists() {
 	QStringList names;
 	for (const QString &path : browser->shown()) names << QFileInfo(path).completeBaseName();
 	QCOMPARE(names, QStringList({ "ant", "moth", "zebra" }));
+}
+
+/* It waits for its reader as it closes, so the reader has to stop within a
+ * folder and not only between them. Where the disk is fast it stops anyway:
+ * SNURRA_PHOTOS=20000 with strace's -e inject=access:delay_enter=1000 is a
+ * phone's. */
+void embed_test::a_browser_closes_while_a_folder_of_photos_is_read() {
+	QTemporaryDir dir;
+	const int photos = qEnvironmentVariableIsSet("SNURRA_PHOTOS") ? qEnvironmentVariableIntValue("SNURRA_PHOTOS") : 2000;
+	QVERIFY(QDir(dir.path()).mkpath(QStringLiteral("camera")));
+	auto photo = [&](int n) {
+		QFile file(dir.filePath(QStringLiteral("camera/%1.jpg").arg(n)));
+		return file.open(QIODevice::WriteOnly);
+	};
+	QFile tune(dir.filePath(QStringLiteral("tune.wav")));
+	QVERIFY(tune.open(QIODevice::WriteOnly));
+	tune.write(make_wav(48000));
+	tune.close();
+	{
+		snurra_library first;
+		first.set_folder(dir.path());
+		QTRY_VERIFY(!first.scanning() && first.shown().size() == 1);
+	}
+	for (int n = 0; n < photos; ++n) QVERIFY(photo(n));
+	auto again = std::make_unique<snurra_library>();
+	again->set_folder(dir.path());
+	QTRY_VERIFY(!again->scanning() && again->shown().size() == 1);
+	QTest::qWait(200);   /* its reader in the photos */
+	QElapsedTimer took;
+	took.start();
+	again.reset();
+	QVERIFY2(took.elapsed() < 1500, qPrintable(QStringLiteral("%1 ms to close").arg(took.elapsed())));
 }
 
 void embed_test::every_control_on_a_phone_is_whole_and_within_reach() {

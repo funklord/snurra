@@ -94,6 +94,13 @@
             android:exported="false"
             android:foregroundServiceType="microphone" />
 
+        <!-- First of all, so that a crash is written down (snurra_crashes.java). -->
+        <provider
+            android:name="se.vibes.snurra.snurra_crashes"
+            android:authorities="${applicationId}.crashes"
+            android:exported="false"
+            android:initOrder="1000" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.qtprovider"

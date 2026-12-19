@@ -5435,8 +5435,25 @@ writes into Download/, which can be fetched:
   ended before, as Android 11 and later keep it and tell the app alone, with
   a hang's trace as text and a crash's as a tombstone. At the next start.
 
-Nothing is sent. Tried on the emulator by standing still and by a signal;
-the frame walk of ARM not yet, as the emulator's ARM has no way in.
+- `snurra-crashes.txt` (`snurra_crashes.java`): what a crash in Java said,
+  which Android's record leaves out.
+
+Nothing is sent. **Within the hour they had found both faults** (0.43-004):
+
+- **The hang: closing waited for a reader that did not stop.** The thread
+  that looks for new files asked the rights of every file of a folder at once,
+  stopping only between folders: thousands of photos, on a phone's storage.
+  Opened again meanwhile, the app met the one still closing. Made again here
+  with 20,000 files and a millisecond each: 23.5 s to close, and now at once.
+- **The crash: a button of the notification left behind**, pressed with the
+  program gone, starts the service alone, and that called into a library not
+  loaded; Android tries once more, so it crashed twice. The notification goes
+  with the program now, and a service alone ends itself.
+- Beside them: **a thread's id is used again once it has ended**, so a new
+  thread found a dead one's database connection, 99 times of 100 in the test;
+  each has a number of its own now, closed as it ends. And Qt on Android can
+  neither fold case nor count in sorting, so it sorts by `name_order.h`.
+- Still slow there: 11,767 tunes take 12 s to be listed at a start.
 
 **Nothing is scanned unasked on a phone** ("I did not tell it to scan
 anything."): neither what is in sight nor what is put on a deck, unless

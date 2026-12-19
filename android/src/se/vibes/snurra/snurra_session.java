@@ -30,12 +30,25 @@ import android.os.Looper;
  * it and a call's end starts it again; and a pause when headphones are
  * pulled out, rather than the room hearing the rest.
  *
- * Everything here is on the main thread; asked() is snurra's, which takes
+ * Everything here is on the main thread; ask() is snurra's, which takes
  * it to its own.
  */
 public class snurra_session extends Service {
 	/* What is asked: 0 pause, 1 play, 2 next, 3 previous, 4 seek. */
 	static native void asked(int what, long at_ms);
+
+	/* False where the program is not there to ask: this process was started
+	 * for the service alone, by the notification of one that has ended. It
+	 * was called all the same, and the app ended in an UnsatisfiedLinkError
+	 * (the Fold3, 2026-12-19, twice at each of two restarts). */
+	private static boolean ask(int what, long at_ms) {
+		if (!program_here) {
+			android.util.Log.i("snurra", "asked " + what + " with the program gone; nothing to ask it of");
+			return false;
+		}
+		asked(what, at_ms);
+		return true;
+	}
 
 	private static final String CHANNEL = "playing";
 	private static final int ID = 1;
@@ -43,6 +56,7 @@ public class snurra_session extends Service {
 
 	/* As last said. */
 	private static boolean playing, can_step;
+	private static volatile boolean program_here;   /* it has spoken (say), so its library is loaded */
 	private static String title = "", artist = "";
 	private static long position_ms, duration_ms, said_at;
 	private static float rate = 1;
@@ -55,12 +69,13 @@ public class snurra_session extends Service {
 	private boolean has_focus, again;   /* again: paused by a call, to go on after it */
 	private boolean watching;
 	private final BroadcastReceiver noisy = new BroadcastReceiver() {
-		@Override public void onReceive(Context context, Intent intent) { asked(0, 0); }
+		@Override public void onReceive(Context context, Intent intent) { ask(0, 0); }
 	};
 
 	static void say(Context context, boolean plays, String name, String by, long at_ms, long long_ms, float speed, boolean steps) {
 		final long now = android.os.SystemClock.elapsedRealtime();
 		final Context app = context.getApplicationContext();
+		program_here = true;
 		main.post(() -> {
 			playing = plays;
 			title = name;
@@ -84,7 +99,15 @@ public class snurra_session extends Service {
 		});
 	}
 
+	/* The program ends: its notification with it, now, since the process may
+	 * be gone before the main thread comes round. */
 	static void end() {
+		program_here = false;
+		final snurra_session service = here;
+		if (service != null) {
+			service.stopForeground(STOP_FOREGROUND_REMOVE);
+			((NotificationManager) service.getSystemService(NOTIFICATION_SERVICE)).cancel(ID);
+		}
 		main.post(() -> {
 			playing = false;
 			if (here != null) here.stopSelf();
@@ -103,12 +126,12 @@ public class snurra_session extends Service {
 		((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).createNotificationChannel(channel);
 		session = new MediaSession(this, "snurra");
 		session.setCallback(new MediaSession.Callback() {
-			@Override public void onPlay() { asked(1, 0); }
+			@Override public void onPlay() { ask(1, 0); }
 			@Override public void onPause() { hold(); }
 			@Override public void onStop() { hold(); }
-			@Override public void onSkipToNext() { asked(2, 0); }
-			@Override public void onSkipToPrevious() { asked(3, 0); }
-			@Override public void onSeekTo(long at) { asked(4, at); }
+			@Override public void onSkipToNext() { ask(2, 0); }
+			@Override public void onSkipToPrevious() { ask(3, 0); }
+			@Override public void onSeekTo(long at) { ask(4, at); }
 		});
 		session.setActive(true);
 	}
@@ -118,14 +141,19 @@ public class snurra_session extends Service {
 		/* In front first, whatever was asked: Android ends an app that
 		 * starts such a service and does not say so within seconds. */
 		in_front();
-		if (what != null) asked(Integer.parseInt(what), 0);
+		if (!program_here) {
+			stopForeground(STOP_FOREGROUND_REMOVE);
+			stopSelf();
+			return START_NOT_STICKY;
+		}
+		if (what != null) ask(Integer.parseInt(what), 0);
 		else show();
 		return START_NOT_STICKY;
 	}
 
 	/* Swept from the recent apps: the app goes, and this with it. */
 	@Override public void onTaskRemoved(Intent root) {
-		asked(0, 0);
+		ask(0, 0);
 		stopSelf();
 	}
 
@@ -179,7 +207,7 @@ public class snurra_session extends Service {
 	private void hold() {
 		final boolean waiting = again;
 		again = false;
-		asked(0, 0);
+		ask(0, 0);
 		if (waiting && !playing) show();
 	}
 
@@ -194,23 +222,23 @@ public class snurra_session extends Service {
 				.build();
 		}
 		has_focus = audio.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
-		if (!has_focus) asked(0, 0);   /* in a call: not over it */
+		if (!has_focus) ask(0, 0);   /* in a call: not over it */
 	}
 
 	private void focus_changed(int change) {
 		switch (change) {
 		case AudioManager.AUDIOFOCUS_GAIN:
-			if (again) asked(1, 0);
+			if (again) ask(1, 0);
 			break;
 		case AudioManager.AUDIOFOCUS_LOSS_TRANSIENT:
 			/* Twice for one call, as it rings and as it is answered. */
 			again = again || playing;
-			asked(0, 0);
+			ask(0, 0);
 			break;
 		case AudioManager.AUDIOFOCUS_LOSS:
 			has_focus = false;
 			again = false;
-			asked(0, 0);
+			ask(0, 0);
 			break;
 		default:
 			break;   /* a notification's sound: Android turns us down itself */

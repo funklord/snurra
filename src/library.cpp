@@ -1,4 +1,5 @@
 #include "snurra/library.h"
+#include "snurra/name_order.h"
 #include "snurra/embed.h"
 #include "snurra/in_window.h"
 #ifdef CONFIG_SNURRA_LRCLIB
@@ -19,7 +20,6 @@
 #include <QStyle>
 #include <QToolButton>
 #include <QApplication>
-#include <QCollator>
 #include <QCoreApplication>
 #include <QDir>
 #include <QDirIterator>
@@ -183,8 +183,6 @@ QString default_folder() {
 class library_filter : public QSortFilterProxyModel {
 public:
 	explicit library_filter(QObject *parent) : QSortFilterProxyModel(parent) {
-		m_counting.setNumericMode(true);
-		m_counting.setCaseSensitivity(Qt::CaseInsensitive);
 	}
 	void set_words(const QString &words) {
 		m_words = words.split(QLatin1Char(' '), Qt::SkipEmptyParts);
@@ -276,7 +274,7 @@ private:
 	double m_bpm = 0;
 	QColor m_tint;
 	QString m_said;
-	QCollator m_counting;
+	snurra_name_order m_counting;
 };
 
 /*
@@ -292,8 +290,6 @@ private:
 class library_folders_model : public QAbstractProxyModel {
 public:
 	explicit library_folders_model(QObject *parent) : QAbstractProxyModel(parent) {
-		m_counting.setNumericMode(true);
-		m_counting.setCaseSensitivity(Qt::CaseInsensitive);
 	}
 	/*
 	 * Flat, the rows are the source's, one for one, and follow it a change
@@ -653,7 +649,7 @@ private:
 	QList<QPersistentModelIndex> m_kept_source;
 	QList<QPersistentModelIndex> m_rows_before;   /* each tune, under folders, as a sort begins */
 	bool m_relaying = false;
-	QCollator m_counting;
+	snurra_name_order m_counting;
 };
 
 namespace {
@@ -1392,9 +1388,7 @@ QStringList snurra_library::crates() {
 	QStringList names;
 	for (const QFileInfo &file : QDir(crates_folder()).entryInfoList({ QStringLiteral("*.m3u8") }, QDir::Files))
 		names << file.completeBaseName();
-	QCollator counting;
-	counting.setNumericMode(true);
-	counting.setCaseSensitivity(Qt::CaseInsensitive);
+	snurra_name_order counting;
 	std::sort(names.begin(), names.end(), [&](const QString &a, const QString &b) { return counting.compare(a, b) < 0; });
 	return names;
 }
@@ -1827,7 +1821,15 @@ void snurra_library::look_again() {
 				const QStringList before = listed.value(where);
 				const QSet<QString> was(before.begin(), before.end());
 				QSet<QString> is;
-				for (const QFileInfo &one : QDir(where).entryInfoList(QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot | QDir::Readable)) {
+				/* One at a time, and nothing asked of a file that is no tune:
+				 * all of them at once, a phone's thousands of photos held up
+				 * the closing of the program, which waits for this thread, by
+				 * more than 20 s (the Fold3, 2026-12-19). */
+				QDirIterator in(where, QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot);
+				while (in.hasNext()) {
+					if (m_look_stop) return;
+					in.next();
+					const QFileInfo one = in.fileInfo();
 					const QString path = where + QLatin1Char('/') + one.fileName();
 					if (one.isDir()) {
 						/* A link back up to a folder it is in would have no end. */
@@ -1837,7 +1839,7 @@ void snurra_library::look_again() {
 						}
 						continue;
 					}
-					if (!snurra_playable_by_name(path)) continue;
+					if (!snurra_playable_by_name(path) || !one.isReadable()) continue;
 					is.insert(path);
 					/* Still being written, perhaps: told again next time, for
 					 * its tags when they are there. */

@@ -1,3 +1,4 @@
+#include <thread>
 /*
  * The scans (scan.h): the pipeline's rules on made steps that cost nothing
  * -- the order, what a better input makes stale, quick filling in and full
@@ -25,6 +26,7 @@
 #include "snurra/lyrics.h"
 #include "snurra/scanner.h"
 #include "snurra/separate.h"
+#include "snurra/name_order.h"
 #include "snurra/store.h"
 #include "snurra/source.h"
 #include "snurra/year.h"
@@ -59,6 +61,8 @@ QString said(const snurra_scans &known, const char *name) { return known.value(Q
 class scan_test : public QObject {
 	Q_OBJECT
 private slots:
+	void names_go_as_people_look_for_them();
+	void a_thread_that_ends_takes_its_connection_along();
 	void steps_run_after_what_they_take_from();
 	void a_ring_of_steps_is_left_out_and_said();
 	void quick_fills_in_and_full_takes_its_place();
@@ -76,6 +80,45 @@ private slots:
 	void what_is_found_is_written_beside_and_read_from_there();
 	void what_is_found_is_written_for_other_programs();
 };
+
+/* Where Qt's collator cannot: on Android (name_order.h). */
+void scan_test::names_go_as_people_look_for_them() {
+	QStringList names{ "Zebra", "tune 10", "apple", "Tune 2", "Bee", "ant", "01", "\u00c5se", "asb", "1 a", "tune 2 b" };
+	std::sort(names.begin(), names.end(), [](const QString &a, const QString &b) { return snurra_plain_name_order(a, b) < 0; });
+	QCOMPARE(names, QStringList({ "01", "1 a", "ant", "apple", "asb", "\u00c5se", "Bee", "Tune 2", "tune 2 b", "tune 10", "Zebra" }));
+	QCOMPARE(snurra_plain_name_order("track 00000000000000000000002", "Track 2"), 0);
+	QVERIFY(snurra_plain_name_order("99999999999999999999999998", "99999999999999999999999999") < 0);
+}
+
+/* A thread's id is used again once it has ended: the next one to have it
+ * found the dead one's connection, which Qt refuses; and none was closed. */
+void scan_test::a_thread_that_ends_takes_its_connection_along() {
+	if (!snurra_store_ready()) QSKIP("no SQLite in this Qt");
+	static std::atomic<int> refused{ 0 };
+	static QtMessageHandler passed_to = nullptr;
+	refused = 0;
+	passed_to = qInstallMessageHandler([](QtMsgType type, const QMessageLogContext &context, const QString &text) {
+		if (text.contains(QLatin1String("calling thread")) || text.contains(QLatin1String("still in use"))) ++refused;
+		passed_to(type, context, text);
+	});
+	const int files = int(QDir(QStringLiteral("/proc/self/fd")).entryList(QDir::Files | QDir::System).size());
+	int kept = 0;
+	for (int i = 0; i < 100; ++i) {
+		std::thread one([&kept, i] {
+			const QString path = QStringLiteral("/thread/%1").arg(i);
+			QString stamp;
+			QByteArray json;
+			snurra_store_scans(path, QStringLiteral("now"), "{}");
+			kept += snurra_stored_scans(path, stamp, json);
+		});
+		one.join();
+	}
+	qInstallMessageHandler(passed_to);
+	QCOMPARE(kept, 100);
+	QCOMPARE(refused.load(), 0);
+	const int left = int(QDir(QStringLiteral("/proc/self/fd")).entryList(QDir::Files | QDir::System).size());
+	QVERIFY2(left <= files + 3, qPrintable(QStringLiteral("%1 files open, %2 before").arg(left).arg(files)));
+}
 
 void scan_test::steps_run_after_what_they_take_from() {
 	QStringList ran;

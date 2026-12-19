@@ -1,6 +1,5 @@
 #include "snurra/sound_ends.h"
 
-#include <QCollator>
 #include <QDir>
 #include <QFileInfo>
 
@@ -8,6 +7,7 @@
 #include <cmath>
 #include <vector>
 
+#include "snurra/name_order.h"
 #include "snurra/source.h"
 
 namespace {
@@ -61,9 +61,7 @@ QStringList snurra_sound_ends::after_in_folder(const QString &path) {
 	if (!file.isFile()) return {};
 	QStringList names = file.dir().entryList(QDir::Files);
 	names.erase(std::remove_if(names.begin(), names.end(), [](const QString &name) { return !snurra_playable_by_name(name); }), names.end());
-	QCollator counting;
-	counting.setNumericMode(true);
-	counting.setCaseSensitivity(Qt::CaseInsensitive);
+	snurra_name_order counting;
 	std::sort(names.begin(), names.end(), [&](const QString &a, const QString &b) { return counting.compare(a, b) < 0; });
 	QStringList after;
 	for (const QString &name : names.mid(names.indexOf(file.fileName()) + 1)) after << file.dir().filePath(name);

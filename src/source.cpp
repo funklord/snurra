@@ -1,10 +1,10 @@
 #include "snurra/source.h"
+#include "snurra/name_order.h"
 #include "snurra/live_input.h"
 #include "snurra/names.h"
 
 #include "snurra/bytes_input.h"
 
-#include <QCollator>
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
@@ -867,8 +867,7 @@ QStringList snurra_dropped(const QMimeData *mime, int folder_most) {
 				const QString path = it.next();
 				if (snurra_playable_by_name(path)) inside << path;
 			}
-			QCollator counting;
-			counting.setNumericMode(true);
+			snurra_name_order counting;
 			std::sort(inside.begin(), inside.end(),
 			          [&counting](const QString &a, const QString &b) { return counting.compare(a, b) < 0; });
 			found << inside.mid(0, folder_most);
