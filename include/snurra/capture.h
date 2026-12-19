@@ -38,6 +38,9 @@ public:
  *   alsa:<device>    ALSA: alsa:default, or alsa:plughw:CARD=x,DEV=n
  *   aaudio[:<id>]    Android's AAudio: what Android routes the microphone
  *                    to, or the device of that id; needs the permission
+ *   system           what this computer plays, every program's together
+ *                    (Linux, not a phone); system:<card>,<device>,<sub>
+ *                    one stream of it alone
  *   file:<path>      a sound file played in by the clock, round and round,
  *                    as a device would: for the tests
  *
@@ -45,6 +48,7 @@ public:
  */
 std::unique_ptr<snurra_capture> snurra_open_capture(const QString &spec, QString *why = nullptr);
 std::unique_ptr<snurra_capture> snurra_open_capture_alsa(const QString &device, QString *why);
+std::unique_ptr<snurra_capture> snurra_open_capture_system(const QString &which, QString *why);
 std::unique_ptr<snurra_capture> snurra_open_capture_aaudio(int device, QString *why);
 
 /* The inputs there are, the default first, always there: it is what is

@@ -8,6 +8,7 @@
 #include <array>
 #include <cmath>
 #include <random>
+#include <thread>
 #include <vector>
 
 #include "snurra/capture.h"
@@ -23,6 +24,7 @@
 
 #if SNURRA_ALSA
 #include <alsa/asoundlib.h>
+#include <unistd.h>
 #endif
 
 namespace {
@@ -124,6 +126,7 @@ private slots:
 #endif
 	void a_tune_heard_ahead_is_its_last_phrase();
 	void alsas_capture_gives_what_was_played_and_when();
+	void what_the_computer_plays_is_heard_and_nothing_kept_from_it();
 };
 
 void input_test::it_is_heard_only_when_told_and_whole_whatever_its_clock() {
@@ -415,6 +418,92 @@ void input_test::alsas_capture_gives_what_was_played_and_when() {
 	bool listed = false;
 	for (const snurra_capture_device &one : snurra_capture_devices()) listed |= one.spec == QLatin1String("alsa:plughw:CARD=Loopback,DEV=1");
 	QVERIFY(listed);
+#else
+	QSKIP("no ALSA");
+#endif
+}
+
+/*
+ * Two players sharing a card by a dmix of the test's own, on a loopback
+ * pair nothing else uses: both are heard, at their levels and when they
+ * sound; and one gone, the card is free for the next at once.
+ */
+void input_test::what_the_computer_plays_is_heard_and_nothing_kept_from_it() {
+#if SNURRA_ALSA
+	if (snd_card_get_index("Loopback") < 0) QSKIP("no loopback card here");
+	const QByteArray card = QByteArray::number(snd_card_get_index("Loopback"));
+	snd_config_t *config = nullptr;
+	snd_input_t *text = nullptr;
+	QVERIFY(snd_config_top(&config) == 0);
+	const QByteArray mixer = "</usr/share/alsa/alsa.conf>\npcm.both { type plug slave.pcm { type dmix ipc_key " + QByteArray::number(int(getpid()) % 30000 + 70000)
+	                         + " slave { pcm \"hw:" + card + ",0,6\" format S32_LE rate 48000 period_size 1024 buffer_size 8192 } bindings { 0 0 1 1 } } }\n";
+	QVERIFY(snd_input_buffer_open(&text, mixer.constData(), mixer.size()) >= 0);
+	QVERIFY(snd_config_load(config, text) >= 0);
+	snd_input_close(text);
+	auto unload = qScopeGuard([&config] { snd_config_delete(config); });
+	snd_pcm_t *players[2] = {};
+	auto play = [&](int which, double hz, double level, int tenths, int64_t from) {
+		std::vector<int16_t> block(2 * 4800);
+		for (int n = 0; n < tenths; ++n) {
+			for (int i = 0; i < 4800; ++i) block[size_t(2 * i)] = block[size_t(2 * i + 1)] = int16_t(32768 * level * std::sin(2 * M_PI * hz * double(from + n * 4800 + i) / 48000.0));
+			if (snd_pcm_writei(players[which], block.data(), 4800) < 0) snd_pcm_prepare(players[which]);
+		}
+	};
+	for (snd_pcm_t *&one : players) {
+		const int error = snd_pcm_open_lconf(&one, "both", SND_PCM_STREAM_PLAYBACK, 0, config);
+		QVERIFY2(error >= 0, snd_strerror(error));
+		QCOMPARE(snd_pcm_set_params(one, SND_PCM_FORMAT_S16, SND_PCM_ACCESS_RW_INTERLEAVED, 2, 48000, 0, 150000), 0);
+	}
+	std::thread first([&] { play(0, 440, 0.25, 30, 0); }), second([&] { play(1, 1000, 0.125, 30, 0); });
+	QTest::qWait(300);
+	QString why;
+	std::shared_ptr<snurra_live_input> input = snurra_live_input::open(QStringLiteral("system:") + QString::fromLatin1(card) + QStringLiteral(",0,6"), &why);
+	QVERIFY2(input, qPrintable(why));
+	QTest::qWait(1600);
+	/* The last half second, taken apart. */
+	const int64_t to = input->newest(), from = to - 24000;
+	auto much = [&](double hz) {
+		double s = 0, c = 0;
+		for (int64_t i = from; i < to; ++i) {
+			s += input->sample(i, 0) * std::sin(2 * M_PI * hz * double(i) / 48000);
+			c += input->sample(i, 0) * std::cos(2 * M_PI * hz * double(i) / 48000);
+		}
+		return 2 * std::hypot(s, c) / 24000;
+	};
+	const double a = much(440), b = much(1000), none = much(700);
+	double now = 0;
+	QVERIFY(input->frame_at(snurra_clock_us(), now));
+	qInfo("440 Hz %.4f, 1 kHz %.4f, 700 Hz %.5f; read %.1f ms before it sounds", a, b, none, (double(to) - now) / 48);
+	first.join();
+	second.join();
+	QVERIFY(std::abs(a - 0.25) < 0.003 && std::abs(b - 0.125) < 0.003 && none < 0.001);
+	QVERIFY(std::abs(double(to) - now) < 48 * 30);
+	/* Both gone while it listens, and the card taken by one that shares
+	 * with nobody, twenty times over: never refused. */
+	for (snd_pcm_t *one : players) snd_pcm_close(one);
+	int refused = 0;
+	for (int n = 0; n < 20; ++n) {
+		const QByteArray alone = "hw:" + card + ",0,6";
+		snd_pcm_t *next = nullptr;
+		if (snd_pcm_open(&next, alone.constData(), SND_PCM_STREAM_PLAYBACK, SND_PCM_NONBLOCK) < 0) {
+			++refused;
+			continue;
+		}
+		if (snd_pcm_set_params(next, SND_PCM_FORMAT_S16, SND_PCM_ACCESS_RW_INTERLEAVED, 2, 48000, 0, 100000) < 0) ++refused;
+		std::vector<int16_t> block(2 * 2400, 1000);
+		snd_pcm_writei(next, block.data(), 2400);
+		snd_pcm_start(next);
+		QTest::qWait(30);
+		/* And set up anew, without letting go of it. */
+		snd_pcm_drop(next);
+		if (snd_pcm_set_params(next, SND_PCM_FORMAT_S16, SND_PCM_ACCESS_RW_INTERLEAVED, 2, 48000, 0, 60000) < 0) ++refused;
+		snd_pcm_close(next);
+	}
+	QCOMPARE(refused, 0);
+	/* Silence, and time going on, with nothing playing. */
+	QTest::qWait(1500);
+	QVERIFY(input->loudness().rms_db < -100);
+	QVERIFY(input->newest() > to + 48000);
 #else
 	QSKIP("no ALSA");
 #endif

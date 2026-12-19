@@ -95,6 +95,8 @@ std::unique_ptr<snurra_capture> snurra_open_capture(const QString &spec, QString
 #if SNURRA_ALSA
 	} else if (spec.startsWith(QLatin1String("alsa:"))) {
 		made = snurra_open_capture_alsa(spec.mid(5), &said);
+	} else if (spec == QLatin1String("system") || spec.startsWith(QLatin1String("system:"))) {
+		made = snurra_open_capture_system(spec.mid(7), &said);
 #endif
 #if SNURRA_AAUDIO
 	} else if (spec == QLatin1String("aaudio") || spec.startsWith(QLatin1String("aaudio:"))) {
@@ -112,6 +114,7 @@ std::unique_ptr<snurra_capture> snurra_open_capture(const QString &spec, QString
 QList<snurra_capture_device> snurra_capture_devices() {
 	QList<snurra_capture_device> all{ { snurra_capture_default(), QCoreApplication::translate("snurra_capture", "Default input") } };
 #if SNURRA_ALSA
+	all << snurra_capture_device{ QStringLiteral("system"), QCoreApplication::translate("snurra_capture", "What this computer plays") };
 	all += snurra_capture_devices_alsa();
 #endif
 #if SNURRA_AAUDIO

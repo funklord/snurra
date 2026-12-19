@@ -145,6 +145,21 @@ void snurra_live_input::set_gain_db(float db) { m_gain.store(std::pow(10.0f, std
 
 /* The capture's thread: nothing here locks or allocates. */
 void snurra_live_input::came(const float *stereo, int frames, int64_t captured_us) {
+	/* Sound lost on the way is a silence as long, so that frames stay as
+	 * far apart as the sound was, and a beat found stays where it is. */
+	double due = 0;
+	if (frame_at(captured_us, due)) {
+		const int64_t lost = std::min<int64_t>(int64_t(due) - m_come.load(std::memory_order_relaxed), 3 * m_rate);
+		if (lost > m_rate / 50) {
+			const int64_t at = m_come.load(std::memory_order_relaxed);
+			for (int64_t i = at; i < at + lost; ++i) {
+				m_mono[size_t(i & (MONO - 1))].store(0, std::memory_order_relaxed);
+				m_stereo[size_t((i & (STEREO - 1)) * 2)].store(0, std::memory_order_relaxed);
+				m_stereo[size_t((i & (STEREO - 1)) * 2 + 1)].store(0, std::memory_order_relaxed);
+			}
+			m_come.store(at + lost, std::memory_order_release);
+		}
+	}
 	const int side = m_side.load(std::memory_order_relaxed);
 	for (int from = 0; from < frames;) {
 		const int count = std::min(frames - from, int(m_block.size() / 2));

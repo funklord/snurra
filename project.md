@@ -5420,6 +5420,21 @@ recognition, the one Android's compatibility rules hold to a flat response
 with no noise suppression or automatic gain -- and `file:` for the tests.
 The suite opens none unless a test names it (`SNURRA_INPUT`).
 
+**What the computer plays** (`system`, `capture_system.cpp`): the ml350 has
+neither PulseAudio nor PipeWire, and ALSA's dmix, which its players share,
+has nowhere to listen. But the kernel opens a stream that is open once more
+when asked with O_APPEND -- dmix's own clients share one so -- and its
+buffer, the mix of every program, can be read before it sounds. Rejected:
+routing the players through a loopback, which wants every machine's ALSA
+set up and the players started again; and a monitor of PipeWire's, which
+the ml350 has not got and whose mix ends in the same buffer. **Opened, copied
+from and closed again every 5 ms, never held**: held, it would keep the next
+player out once the last had gone ("device busy"), and mapped, it would
+refuse a player a new format. Tested on a dmix of the test's own on the
+loopback card: two players at their levels to four figures, and one opening
+the card alone, twenty times over, never refused. Never in the mix itself:
+it is heard already, and would go round.
+
 ### A deck's waveform opened into its stems {#stem-lanes}
 
 Status:  settled 2026-12-18

@@ -313,7 +313,7 @@ linux:!android {
         QT += dbus
         DEFINES += SNURRA_DBUS=1
     }
-    SOURCES += $$SNURRA_ROOT/src/output_alsa.cpp $$SNURRA_ROOT/src/capture_alsa.cpp
+    SOURCES += $$SNURRA_ROOT/src/output_alsa.cpp $$SNURRA_ROOT/src/capture_alsa.cpp $$SNURRA_ROOT/src/capture_system.cpp
     PKGCONFIG += alsa
     DEFINES += SNURRA_ALSA=1
     # Whether an X11 window may be other than a rectangle: a compositor's
