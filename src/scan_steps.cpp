@@ -1,6 +1,7 @@
 #include "snurra/scan_steps.h"
 
 #include <QEventLoop>
+#include <QTimer>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QLoggingCategory>
@@ -133,6 +134,20 @@ bool hear_quick(const snurra_scan_input &input, QHash<QString, QJsonObject> &mad
 	return true;
 }
 
+#if defined(CONFIG_SNURRA_STEMS) || defined(CONFIG_SNURRA_LYRICS)
+/* Until `loop` is told to end, or `stop` says to give it up. */
+void wait_on(QEventLoop &loop, const std::function<bool()> &stop) {
+	QTimer asking;
+	if (stop) {
+		QObject::connect(&asking, &QTimer::timeout, &loop, [&] {
+			if (stop()) loop.quit();
+		});
+		asking.start(200);
+	}
+	loop.exec();
+}
+#endif
+
 #ifdef CONFIG_SNURRA_STEMS
 /* An outside program's work waited for, on this thread, with a loop of its
  * own for what Qt's process tells. */
@@ -153,7 +168,7 @@ bool separate(const snurra_scan_input &input, QHash<QString, QJsonObject> &made)
 			qCWarning(steps_log, "%s cannot be separated: %s", qUtf8Printable(input.path), qUtf8Printable(separation.error()));
 			return false;
 		}
-		loop.exec();
+		wait_on(loop, input.stop);
 	}
 	if (file.isEmpty()) return false;
 	made.insert(QStringLiteral("stems"), { { QStringLiteral("file"), file } });
@@ -207,7 +222,8 @@ bool make_lyrics(const snurra_scan_input &input, QHash<QString, QJsonObject> &ma
 			qCWarning(steps_log, "the lyrics of %s cannot be made: %s", qUtf8Printable(input.path), qUtf8Printable(maker.error()));
 			return false;
 		}
-		loop.exec();
+		wait_on(loop, input.stop);
+		if (input.stop && input.stop()) return false;
 		snurra_judge_lyrics(input.path, input.stop);
 	}
 	return put_lyrics(input.path, made);

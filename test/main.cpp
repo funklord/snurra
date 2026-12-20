@@ -2,6 +2,8 @@
 #include <cstdio>
 #include <QFile>
 #include <QApplication>
+#include <QElapsedTimer>
+#include <QFileInfo>
 
 #include "qtkit/qtkit_plain.h"
 #include <QSettings>
@@ -13,6 +15,8 @@
 #include <vector>
 
 #include <sys/resource.h>
+
+#include "snurra/scanner.h"
 
 int run_handover_tests(int argc, char **argv);
 int run_codec_tests(int argc, char **argv);
@@ -127,6 +131,14 @@ int main(int argc, char **argv) {
 	 * (test/estate_two_hosts.py): the others would fail its name. */
 	if (qEnvironmentVariable("SNURRA_TEST_CLASS") == QLatin1String("estate")) return run_estate_tests(argc, argv);
 #ifdef CONFIG_SNURRA_FOLLOWERS
+	/* Left while a tune is separated: what
+	 * scan_test::a_program_left_while_it_scans_ends starts. */
+	if (const QString tune = qEnvironmentVariable("SNURRA_TEST_LEAVING"); !tune.isEmpty()) {
+		snurra_scanner::shared().scan({ tune }, { QStringLiteral("stems") });
+		QElapsedTimer waited;
+		for (waited.start(); !QFileInfo::exists(tune + QStringLiteral(".begun")) && waited.elapsed() < 20000;) app.processEvents(QEventLoop::AllEvents, 20);
+		return QFileInfo::exists(tune + QStringLiteral(".begun")) ? 0 : 7;
+	}
 	if (qEnvironmentVariable("SNURRA_TEST_CLASS") == QLatin1String("codec")) return run_codec_tests(argc, argv);
 	if (qEnvironmentVariable("SNURRA_TEST_CLASS") == QLatin1String("bass")) return run_bass_tests(argc, argv);
 	if (qEnvironmentVariable("SNURRA_TEST_CLASS") == QLatin1String("drum")) return run_drum_tests(argc, argv);

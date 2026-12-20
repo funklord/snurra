@@ -1,5 +1,6 @@
 #include "snurra/scanner.h"
 
+#include <QCoreApplication>
 #include <QEventLoop>
 #include <QFileInfo>
 #include <QLoggingCategory>
@@ -36,20 +37,41 @@ void yield_to_others() {
 
 snurra_scanner &snurra_scanner::shared() {
 	static snurra_scanner one;
+	/* Stopped with the application, not after it: a static's end comes once
+	 * Qt is gone, and what waits there for Demucs or Whisper in a loop of
+	 * its own hears no timer and no process any more, so it went round at
+	 * full speed for ever and the program never ended -- two closed windows
+	 * stood so for a day and a half, a core each (found 2026-12-20). */
+	static const bool ends = [] {
+		qAddPostRoutine([] { shared().stop(); });
+		return true;
+	}();
+	Q_UNUSED(ends);
 	return one;
 }
 
 snurra_scanner::snurra_scanner() = default;
 
 snurra_scanner::~snurra_scanner() {
+	stop();
+}
+
+void snurra_scanner::stop() {
 	m_stop.store(true);
-	{
-		std::lock_guard<std::mutex> hold(m_lock);
-		m_glances.clear();
-		m_jobs.clear();
+	for (;;) {
+		std::vector<std::thread> ending;
+		{
+			std::lock_guard<std::mutex> hold(m_lock);
+			m_glances.clear();
+			m_jobs.clear();
+			ending.swap(m_threads);
+		}
+		m_wake.notify_all();
+		if (ending.empty()) return;
+		qCDebug(scanner_log, "ending %zu threads that scan", ending.size());
+		/* One of them may have started another meanwhile: round again. */
+		for (std::thread &one : ending) one.join();
 	}
-	m_wake.notify_all();
-	for (std::thread &one : m_threads) one.join();
 }
 
 void snurra_scanner::glance(const QStringList &paths) {

@@ -77,6 +77,7 @@ private slots:
 	void the_genre_is_made_from_the_bands_the_year_kept();
 	void the_scanner_glances_first_and_scans_in_full_behind();
 	void a_library_is_scanned_ahead_and_its_lyrics_heard_last();
+	void a_program_left_while_it_scans_ends();
 	void what_is_found_is_written_beside_and_read_from_there();
 	void what_is_found_is_written_for_other_programs();
 };
@@ -541,6 +542,42 @@ void scan_test::a_library_is_scanned_ahead_and_its_lyrics_heard_last() {
 	QTRY_VERIFY_WITH_TIMEOUT(!snurra_lyrics_of(later).empty(), 60000);
 #else
 	QSKIP("built without the lyrics");
+#endif
+}
+
+/* Closed while Demucs was at work, snurra never ended (2026-12-20). */
+void scan_test::a_program_left_while_it_scans_ends() {
+#ifdef CONFIG_SNURRA_STEMS
+	QTemporaryDir dir;
+	const QString tune = dir.filePath(QStringLiteral("tune.wav")), demucs = dir.filePath(QStringLiteral("demucs"));
+	QFile file(tune);
+	QVERIFY(file.open(QIODevice::WriteOnly));
+	file.write(make_wav_of(48000 * 2, [](int i) { return int(8000 * std::sin(i * 0.05)); }));
+	file.close();
+	QFile program(demucs);
+	QVERIFY(program.open(QIODevice::WriteOnly));
+	program.write(QStringLiteral("#!/bin/sh\n: > '%1.begun'\nexec sleep 40\n").arg(tune).toUtf8());
+	program.close();
+	program.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+	QProcess child;
+	QProcessEnvironment with = QProcessEnvironment::systemEnvironment();
+	with.insert(QStringLiteral("SNURRA_TEST_LEAVING"), tune);
+	with.insert(QStringLiteral("SNURRA_DEMUCS"), demucs);
+	with.insert(QStringLiteral("SNURRA_CACHE"), dir.filePath(QStringLiteral("cache")));
+	child.setProcessEnvironment(with);
+	child.setProcessChannelMode(QProcess::ForwardedErrorChannel);
+	child.start(QCoreApplication::applicationFilePath(), QStringList());
+	QVERIFY(child.waitForStarted());
+	const bool ended = child.waitForFinished(30000);
+	if (!ended) {
+		child.kill();
+		child.waitForFinished(5000);
+	}
+	QVERIFY2(ended, "still there 30 s later");
+	QCOMPARE(child.exitStatus(), QProcess::NormalExit);
+	QCOMPARE(child.exitCode(), 0);
+#else
+	QSKIP("built without the stems");
 #endif
 }
 

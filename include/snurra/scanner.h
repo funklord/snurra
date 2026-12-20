@@ -57,6 +57,8 @@ public:
 	int lyrics_left() const;
 	/* No more of those in full; what is being made is given up. */
 	void stop_scans();
+	/* Everything given up and its threads ended, for good. */
+	void stop();
 	/* How many are still to be done in full. */
 	int left() const;
 
