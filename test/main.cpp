@@ -127,6 +127,7 @@ int main(int argc, char **argv) {
 	 * (test/estate_two_hosts.py): the others would fail its name. */
 	if (qEnvironmentVariable("SNURRA_TEST_CLASS") == QLatin1String("estate")) return run_estate_tests(argc, argv);
 #ifdef CONFIG_SNURRA_FOLLOWERS
+	if (qEnvironmentVariable("SNURRA_TEST_CLASS") == QLatin1String("codec")) return run_codec_tests(argc, argv);
 	if (qEnvironmentVariable("SNURRA_TEST_CLASS") == QLatin1String("bass")) return run_bass_tests(argc, argv);
 	if (qEnvironmentVariable("SNURRA_TEST_CLASS") == QLatin1String("drum")) return run_drum_tests(argc, argv);
 	if (qEnvironmentVariable("SNURRA_TEST_CLASS") == QLatin1String("chord")) return run_chord_tests(argc, argv);

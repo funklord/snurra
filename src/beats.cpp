@@ -1151,6 +1151,12 @@ namespace {
  * l loudness, c catchiness. A line of the one-number form "a6" is of
  * version 1 of each, what that analysis made. */
 constexpr uint16_t TEMPO_VERSION = 2;   /* 2: on the beat, not between (on_the_beat) */
+/* 3 for Matroska and WebM alone: until 2026-12-20 their Opus was read 6.5 ms
+ * later than it plays (source.cpp, learn_packets). */
+int tempo_version(const QString &path) {
+	const QString ending = QFileInfo(path).suffix().toLower();
+	return ending == QLatin1String("webm") || ending == QLatin1String("mkv") || ending == QLatin1String("mka") ? 3 : TEMPO_VERSION;
+}
 constexpr uint16_t KEY_VERSION = 1;
 constexpr uint16_t LOUDNESS_VERSION = 1;
 constexpr uint16_t CATCHY_VERSION = 1;
@@ -1249,7 +1255,7 @@ bool kept_beats(const QString &path, int audio_track, int rate, snurra_beat_grid
 		return versions.value(letter) == version && groups.value(letter).size() == fields;
 	};
 	/* Without the tempo, nothing: every other value is read in its pass. */
-	if (!current(QLatin1Char('t'), TEMPO_VERSION, 4)) return false;
+	if (!current(QLatin1Char('t'), tempo_version(path), 4)) return false;
 	const QStringList tempo = groups.value(QLatin1Char('t'));
 	const int found_at = tempo.at(3).toInt();
 	if (found_at <= 0) return false;
@@ -1341,7 +1347,7 @@ void snurra_cache_beats(const QString &path, int audio_track, const snurra_beat_
 	kept.setValue(snurra_kept_key(path, audio_track),
 	              QStringLiteral("%1 t%2 %3 %4 %5 %6 k%7 %8 %9 l%10 %11 %12 c%13 %14 %15 %16 %17 s%18 %19")
 	                      .arg(snurra_kept_stamp(path))
-	                      .arg(TEMPO_VERSION)
+	                      .arg(tempo_version(path))
 	                      .arg(grid.period, 0, 'g', 17)
 	                      .arg(grid.first, 0, 'g', 17)
 	                      .arg(grid.confidence, 0, 'g', 6)

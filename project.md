@@ -6200,6 +6200,20 @@ What building it found and fixed:
   AC3 within two 16-bit steps, since their decoders dither from a state
   no seek can rebuild (eight times the pre-roll changed nothing).
   Without the pre-roll, Opus and an MP3 seek over bytes fail.
+- **Matroska, WebM and FLV are placed by packet, not by time** (2026-12-20,
+  `learn_packets`). They write times in whole milliseconds, YouTube's WebM
+  writes its first as 0 where it is -7, and FFmpeg drops Opus's pre-skip
+  only when played from opening, not after a seek to the front. So such a
+  file played 7.5 ms early after any seek against played through, found on
+  the holder's mixes as .webm beside the same sound repacked as .opus
+  (30 files, 2026-12-19): the .opus was exact. Its packets are one length,
+  so a time nearly right names its packet. Vorbis's are of two lengths and
+  keep their times, +-0.5 ms. A grid kept from such a file is found again
+  (`tempo_version`); one carried over to the .opus by hand is 6.5 ms late.
+- **Why other players trouble over .webm** is the ending: Android and many
+  players take it for a film and leave it out of the music, though they
+  decode the Opus in it; .opus (Ogg) is listed as music. Repacking with
+  `ffmpeg -i x.webm -c copy x.opus` changes the container alone.
 - **WAV over arriving bytes never started**: FFmpeg's WAV reader seeks
   past the audio for trailing chunks, and stream analysis reads five
   seconds to estimate what the header says. Bytes not all here open as a

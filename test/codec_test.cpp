@@ -124,8 +124,8 @@ double find_chirp(const std::vector<float> &left, int64_t first, int k) {
 	if (shape.empty())
 		for (int i = 0; i < int(CHIRP_LONG * RATE); ++i) shape.push_back(chirp(double(i) / RATE));
 	const double expected = chirp_at(k) * RATE;
-	const int64_t lo = int64_t(expected) - RATE / 50 - first;
-	const int64_t hi = int64_t(expected) + RATE / 50 - first;
+	const int64_t lo = int64_t(expected) - RATE / 25 - first;
+	const int64_t hi = int64_t(expected) + RATE / 25 - first;
 	if (lo < 1 || hi + int64_t(shape.size()) + 1 >= int64_t(left.size())) return NAN;
 	std::vector<double> score(size_t(hi - lo + 1));
 	for (int64_t at = lo; at <= hi; ++at) {
@@ -202,6 +202,12 @@ void codec_test::every_codec_keeps_time_data() {
 		{ "aac", "m4a", { "-c:a", "aac", "-b:a", "192k" }, true },          /* the edit list */
 		{ "opus", "opus", { "-c:a", "libopus", "-b:a", "128k" }, true },    /* pre-skip, granules */
 		{ "vorbis", "ogg", { "-c:a", "libvorbis", "-q:a", "6" }, true },
+		/* Times in whole milliseconds, and the packet before nought left out
+		 * or written as nought, as YouTube's are (2026-12-20). */
+		{ "opus-webm", "webm", { "-c:a", "libopus", "-b:a", "128k" }, true },
+		{ "opus-youtube", "webm", { "-c:a", "libopus", "-b:a", "128k", "-bsf:a", "setts=ts=if(eq(N\\,0)\\,0\\,TS+360)" }, true },
+		{ "aac-mka", "mka", { "-c:a", "aac", "-b:a", "192k" }, false },   /* its priming stays */
+		{ "mp3-mka", "mka", { "-c:a", "libmp3lame", "-b:a", "192k" }, false },
 		{ "mp2", "mp2", { "-c:a", "mp2", "-b:a", "256k" }, false, 2.0 / 32768 },   /* raw: no word of either */
 		{ "ac3", "ac3", { "-c:a", "ac3", "-b:a", "256k" }, false, 2.0 / 32768 },
 	};

@@ -280,6 +280,7 @@ public:
 			m_length = av_rescale_q(stream->duration, stream->time_base, AVRational{ 1, m_rate });
 		else if (m_format->duration > 0)
 			m_length = av_rescale(m_format->duration, m_rate, AV_TIME_BASE);
+		if (!m_input.bytes() || m_input.bytes()->has(0, std::min<int64_t>(m_input.bytes()->size(), 262144))) learn_packets();
 		/* Only from bytes all here: read for its end, a file still
 		 * arriving would wait for its last bytes before playing its first. */
 		snurra_bytes *bytes = m_input.bytes();
@@ -346,6 +347,73 @@ public:
 
 private:
 	/*
+	 * Matroska, WebM and FLV write times in whole milliseconds, 48 samples
+	 * at 48 kHz, so a packet's time says only about where it is; and a
+	 * seek to the front of an Opus one has the decoder give the pre-skip it
+	 * drops when played from opening. What YouTube hands out as .webm
+	 * played 7.5 ms early after any seek against played through, 0.5 ms more
+	 * or less from packet to packet (the holder's mixes, 2026-12-20). But
+	 * the packets are all one length, so a time that is nearly right names
+	 * its packet exactly, and the packet's number its place. Learnt from the
+	 * first few, before anything has been sought: how long one is, and how
+	 * far the written times are from the places. Where they do not agree --
+	 * Vorbis, whose blocks are of two lengths -- the times stand as they are.
+	 */
+	void learn_packets() {
+		const AVStream *stream = m_format->streams[m_stream];
+		const AVCodecParameters *parameters = stream->codecpar;
+		const int rate = m_codec->sample_rate;
+		m_packet_frames = 0;
+		if (rate <= 0 || !m_format->pb || !(m_format->pb->seekable & AVIO_SEEKABLE_NORMAL)
+		    || int64_t(stream->time_base.num) * rate <= stream->time_base.den)
+			return;
+		const bool opus = parameters->codec_id == AV_CODEC_ID_OPUS;
+		const int64_t dropped = opus ? parameters->initial_padding : 0;
+		int64_t frames = opus ? 0 : parameters->frame_size;
+		std::vector<int64_t> times;
+		for (int packets = 0; packets < 400 && times.size() < 9 && av_read_frame(m_format, m_packet) >= 0; ++packets) {
+			if (m_packet->stream_index == m_stream) {
+				if (m_packet->pts == AV_NOPTS_VALUE) {
+					av_packet_unref(m_packet);
+					return;
+				}
+				if (opus && frames == 0) frames = av_rescale_q(m_packet->duration, stream->time_base, AVRational{ 1, rate });
+				times.push_back(av_rescale_q(m_packet->pts, stream->time_base, AVRational{ 1, rate }));
+			}
+			av_packet_unref(m_packet);
+		}
+		if (times.size() < 9 || frames <= 0) return;
+		/* The first is not asked: its time is often cut to nought. */
+		std::vector<int64_t> off;
+		for (size_t i = 1; i < times.size(); ++i) off.push_back(times[i] - (int64_t(i) * frames - dropped));
+		std::sort(off.begin(), off.end());
+		const int64_t tick = av_rescale_q(1, stream->time_base, AVRational{ 1, rate });
+		if (off.back() - off.front() > 2 * tick) {
+			qCDebug(source_log, "%s: packets not of one length (%lld apart); placed by their times",
+			        m_format->url, static_cast<long long>(off.back() - off.front()));
+			return;
+		}
+		m_packet_frames = frames;
+		m_packet_dropped = dropped;
+		m_packet_off = off[off.size() / 2];
+		qCDebug(source_log, "%s: packets of %lld samples, times %lld late, %lld dropped at the front", m_format->url,
+		        static_cast<long long>(frames), static_cast<long long>(m_packet_off), static_cast<long long>(dropped));
+	}
+
+	/* Where a packet's first sample is, in the sound's own samples, by its
+	 * written time: a whole number of packets where that is as near as the
+	 * times can say, else -- after a gap -- what the time says. */
+	int64_t packet_place(int64_t pts) const {
+		const AVStream *stream = m_format->streams[m_stream];
+		const AVRational samples{ 1, m_codec->sample_rate };
+		const int64_t said = av_rescale_q(pts, stream->time_base, samples) - m_packet_off + m_packet_dropped;
+		const int64_t whole = std::llround(double(said) / double(m_packet_frames)) * m_packet_frames;
+		const bool near = std::llabs(whole - said) <= 2 * av_rescale_q(1, stream->time_base, samples);
+		/* The first packet's own time may be further out than that. */
+		return (near || said < m_packet_frames / 2 ? std::max<int64_t>(0, whole) : said) - m_packet_dropped;
+	}
+
+	/*
 	 * The length, from the last packets rather than the stream's duration:
 	 * Opus counts its pre-skip in the duration and MP3 its padding, and an
 	 * AAC file in MP4 ends its last packet early -- 256 of 1024 samples --
@@ -370,6 +438,7 @@ private:
 			return;
 		int64_t end = AV_NOPTS_VALUE;
 		int64_t previous = 0;
+		int64_t end_in = 0;   /* in the sound's own samples, where its packets are known */
 		for (int packets = 0; packets < 100000 && av_read_frame(m_format, m_packet) >= 0; ++packets) {
 			if (m_packet->stream_index == m_stream && m_packet->pts != AV_NOPTS_VALUE && m_packet->duration > 0) {
 				int64_t here = m_packet->pts + m_packet->duration;
@@ -380,13 +449,19 @@ private:
 				if (whole && skip && size >= 8 && m_codec->sample_rate > 0) {
 					const int64_t trailing = int64_t(AV_RL32(skip + 4));
 					here -= av_rescale_q(trailing, AVRational{ 1, m_codec->sample_rate }, stream->time_base);
+					if (m_packet_frames > 0) end_in = std::max(end_in, packet_place(m_packet->pts) + m_packet_frames - trailing);
+				} else if (m_packet_frames > 0) {
+					end_in = std::max(end_in, packet_place(m_packet->pts) + m_packet_frames);
 				}
 				end = std::max(end, here);
 			}
 			av_packet_unref(m_packet);
 		}
 		if (end == AV_NOPTS_VALUE || end <= origin) return;
-		m_length = av_rescale_q(end - origin, stream->time_base, AVRational{ 1, m_rate });
+		if (m_packet_frames > 0)
+			m_length = av_rescale(end_in, m_rate, m_codec->sample_rate);
+		else
+			m_length = av_rescale_q(end - origin, stream->time_base, AVRational{ 1, m_rate });
 		m_exact_length = true;
 	}
 
@@ -573,6 +648,13 @@ private:
 			const int64_t whole = av_rescale_q(m_front_duration, base, AVRational{ 1, in_rate });
 			if (whole > frame->nb_samples) first_in += whole - frame->nb_samples;
 		}
+		if (m_packet_frames > 0 && m_front_pts != AV_NOPTS_VALUE) {
+			first_in = packet_place(m_front_pts);
+			/* From opening the decoder drops the pre-skip itself; from a
+			 * seek back to the front it does not, and it is dropped here,
+			 * as lying before nought. */
+			if (first_in < 0 && frame->nb_samples < m_packet_frames) first_in += m_packet_frames - frame->nb_samples;
+		}
 
 		const int64_t common = std::gcd(int64_t(in_rate), int64_t(m_rate));
 		const int64_t per_in = in_rate / common;
@@ -624,6 +706,11 @@ private:
 	int m_untimed = 0;   /* frames with no time dropped before placing, since the seek */
 	int64_t m_trim_to = 0;
 	int64_t m_skip = 0;   /* frames still to drop to reach m_trim_to */
+	/* For times too coarse to place by (learn_packets): how long each packet
+	 * is, 0 where that is not so, the pre-skip and how late the times are. */
+	int64_t m_packet_frames = 0;
+	int64_t m_packet_dropped = 0;
+	int64_t m_packet_off = 0;
 	int64_t m_preroll = 0;   /* frames decoded and dropped before a seek's target */
 	int64_t m_front_pts = AV_NOPTS_VALUE;   /* the first packet after a seek */
 	int64_t m_front_duration = 0;
