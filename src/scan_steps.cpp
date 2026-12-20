@@ -36,8 +36,8 @@ constexpr int REPEATS_FULL = 1, REPEATS_QUICK = 1;
 constexpr int STEMS_FULL = 1;      /* Demucs' htdemucs */
 constexpr int VOICE_FULL = 2;   /* 2: how well it is sung */
 constexpr int SECTIONS_FULL = 2;
-constexpr int LYRICS_FULL = 2;     /* Whisper's turbo, on the vocals; 2: judged by the voice */
-constexpr int LYRICS_QUICK = 1;    /* a file beside it, or its tags */
+constexpr int LYRICS_FULL = 3;     /* Whisper, on the vocals; 2: judged by the voice; 3: only what is sung */
+constexpr int LYRICS_QUICK = 2;    /* a file beside it, or its tags */
 constexpr int CATCHY_FULL = 1, CATCHY_QUICK = 1;
 
 /* Pieces of a track end to end, as a track of their own: what the quick

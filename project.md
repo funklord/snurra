@@ -4864,6 +4864,43 @@ which file comes first) and `embed_test`
 Demucs and Whisper). **Not yet:** seen on a projector, and Whisper's
 words read by the holder.
 
+### Only what is sung is kept {#lyrics-sung}
+
+Status:  settled 2026-12-20
+Decides: lyrics-sung
+
+The holder, 2026-12-19: "What's with all the "Thank you"s in lyrics, seems
+like a bug ... The offline processing should be fixed to not have problems,
+run as long as it takes"; "Try to do proper stem separation before lyrics
+detection". Of the 413 tunes heard by then 312 had "Thank you." in them,
+5430 lines of it, and many nothing else: what Whisper writes where nobody
+sings, from the ends of films. It was heard from separated vocals already.
+Measured on tunes whose words LRCLIB has, words right in their order:
+
+    heard as it was      Ghost Town   0 of 136    Cinderella  29 of 258
+    each passage alone              118                      173
+    and vocals by htdemucs_ft       114                      187
+    and large-v3 for turbo          120                      182
+
+- **Whisper was told what it had written last** (its own default,
+  `condition_on_previous_text`), and once that was "Thank you." it went on
+  with it through the singing. Told nothing, it hears the song. That was the
+  fault; the rest is small beside it.
+- **Nobody sings, nobody asks**: the vocals' loud passages 30 dB or more
+  under the tune's are what leaks from an instrumental (43 dB in one whose
+  singer is taken out, 1 to 5 in songs), and Whisper is not run.
+- **What is left is gone through** (`snurra_lyrics_sung`): a line where there
+  is no voice, and filler (`snurra_lyric_filler`), but for a "Thank you"
+  amid lines that stand.
+- **All of it is heard again** (lyrics version 2): the old ones are not shown
+  from the moment this is installed, kept or beside the tune, and the scan
+  ahead makes them anew, writing over them or, where nobody sings, taking
+  the file beside the tune away -- only those that say snurra wrote them.
+- **Not taken up:** large-v3, three to six times slower and no better here;
+  htdemucs_ft, four times slower for some words more in one of two;
+  `clip_timestamps`, Whisper given only the passages with a voice: no better
+  than going through it after.
+
 ### In sight, and made unasked {#lyrics-in-sight}
 
 The holder, 2026-12-17: "i still haven't seen any lyrics". None were

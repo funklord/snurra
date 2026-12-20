@@ -59,6 +59,13 @@ QByteArray snurra_write_lrc(const snurra_lyrics &lyrics);
  * speech -- it hears words in an instrumental -- is left out. `language`
  * is what it heard. */
 snurra_lyrics snurra_lyrics_from_whisper(const QByteArray &json, QString *language = nullptr);
+/*
+ * What Whisper writes where nobody sings: the ends of the films it was
+ * taught on -- "Thank you.", "Thanks for watching", "We'll be right back",
+ * "Transcription by CastingWords" -- and bare punctuation. 5430 of the
+ * lines in 413 tunes' lyrics were "Thank you." alone (2026-12-20).
+ */
+bool snurra_lyric_filler(const QString &line);
 
 /* The share of its lines sung more than once -- a chorus's -- their
  * words compared without case or punctuation; -1 for none. The

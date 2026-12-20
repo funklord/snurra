@@ -95,6 +95,77 @@ std::vector<float> snurra_voice_level(snurra_source &vocals, int rate, const std
 	return level;
 }
 
+snurra_voice snurra_voice_in(snurra_source &vocals, snurra_source &whole, int rate, const std::function<bool()> &stop) {
+	/* The 95th percentile of each tenth of a second's level, of both. */
+	const auto loud = [&](snurra_source &source) {
+		std::vector<float> block(2 * 8192), level;
+		double sum = 0;
+		int64_t frames = 0;
+		const int64_t each = rate / 10;
+		source.seek(0);
+		for (int n; (n = source.read(block.data(), 8192)) > 0;) {
+			if (stop && stop()) return 0.0;
+			for (int i = 0; i < n; ++i) {
+				const double one = 0.5 * (block[size_t(2 * i)] + block[size_t(2 * i) + 1]);
+				sum += one * one;
+				if (++frames < each) continue;
+				level.push_back(float(10 * std::log10(sum / double(each) + 1e-10)));
+				sum = 0;
+				frames = 0;
+			}
+		}
+		if (level.empty()) return 0.0;
+		const size_t high = size_t(0.95 * double(level.size() - 1));
+		std::nth_element(level.begin(), level.begin() + std::ptrdiff_t(high), level.end());
+		return double(level[high]);
+	};
+	snurra_voice voice;
+	const double sung = loud(vocals), all = loud(whole);
+	if ((stop && stop()) || sung == 0 || all == 0) return voice;
+	vocals.seek(0);
+	voice.level = snurra_voice_level(vocals, rate, stop);
+	voice.over_db = sung - all;
+	voice.known = true;
+	return voice;
+}
+
+snurra_lyrics snurra_lyrics_sung(const snurra_lyrics &heard, const snurra_voice &voice) {
+	snurra_lyrics sung;
+	if (voice.known && !voice.sung()) return sung;
+	/* A line's share with a voice in it, a quarter of a second let go at
+	 * its ends, where Whisper is early or late. */
+	const auto there = [&voice](const snurra_lyric_line &line) {
+		if (voice.level.empty()) return 1.0;
+		int64_t from = line.start_us, to = line.end_us;
+		if (!line.words.empty()) {
+			from = line.words.front().start_us;
+			to = line.words.back().end_us;
+		}
+		const int n = int(voice.level.size());
+		const int a = std::clamp(int((double(from) / 1e6 - 0.25) * SNURRA_VOICE_LOOKS), 0, n), b = std::clamp(int((double(to) / 1e6 + 0.25) * SNURRA_VOICE_LOOKS) + 1, a, n);
+		double most = 0;
+		for (int i = a; i < b; ++i) most += voice.level[size_t(i)] > 0.5f;
+		return b > a ? most / (b - a) : 0.0;
+	};
+	std::vector<bool> stands;
+	for (const snurra_lyric_line &line : heard.lines) stands.push_back(!snurra_lyric_filler(line.text) && there(line) >= 0.25);
+	int filler = 0, unsung = 0;
+	for (size_t i = 0; i < heard.lines.size(); ++i) {
+		bool keep = stands[i];
+		if (!keep && snurra_lyric_filler(heard.lines[i].text) && there(heard.lines[i]) >= 0.5) {
+			/* Amid the song: a line that stands within ten seconds on both sides. */
+			const bool before = i > 0 && stands[i - 1] && heard.lines[i].start_us - heard.lines[i - 1].end_us < 10000000;
+			const bool after = i + 1 < heard.lines.size() && stands[i + 1] && heard.lines[i + 1].start_us - heard.lines[i].end_us < 10000000;
+			keep = before && after && !heard.lines[i].text.trimmed().isEmpty() && heard.lines[i].text.contains(QLatin1String("thank you"), Qt::CaseInsensitive);
+		}
+		if (keep) sung.lines.push_back(heard.lines[i]);
+		else if (snurra_lyric_filler(heard.lines[i].text)) ++filler;
+		else ++unsung;
+	}
+	qCInfo(lyric_fit_log, "of %zu lines heard %zu were sung: %d filler, %d where there is no voice; the vocals %.0f dB against the tune", heard.lines.size(), sung.lines.size(), filler, unsung, voice.over_db);
+	return sung;
+}
+
 snurra_lyric_fit snurra_fit_lyrics(const std::vector<float> &voice, const snurra_lyrics &lyrics, double within_s) {
 	const int n = int(voice.size());
 	struct line_t {

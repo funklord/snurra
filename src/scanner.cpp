@@ -317,7 +317,7 @@ void snurra_scanner::hearing_lyrics() {
 			path = m_lyrics.front();
 			m_lyrics.erase(m_lyrics.begin());
 		}
-		if (!snurra_lyrics_file(path).isEmpty() || QFileInfo::exists(snurra_lyrics_kept_file(path))) continue;
+		if (!snurra_lyrics_file(path).isEmpty() || !snurra_lyrics_made_file(path).isEmpty()) continue;
 #ifdef CONFIG_SNURRA_LYRICS
 		if (snurra_lyrics_maker::program().isEmpty()) {
 			qCInfo(scanner_log, "no Whisper: the lyrics of %zu tunes are not heard ahead", size_t(lyrics_left()) + 1);

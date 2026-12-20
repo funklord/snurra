@@ -6,6 +6,7 @@
 #include <QFileInfo>
 #include <QLoggingCategory>
 #include <QProcess>
+#include <QPointer>
 #include <QRegularExpression>
 #include <QStandardPaths>
 #include <QTemporaryDir>
@@ -58,7 +59,7 @@ QString snurra_lyrics_maker::model() {
 	return given.isEmpty() ? QStringLiteral("turbo") : given;
 }
 
-bool snurra_lyrics_maker::running() const { return m_process || m_separation; }
+bool snurra_lyrics_maker::running() const { return m_process || m_separation || m_looking; }
 
 bool snurra_lyrics_maker::start(const QString &track) {
 	m_error.clear();
@@ -79,6 +80,7 @@ bool snurra_lyrics_maker::start(const QString &track) {
 		return false;
 	}
 	m_track = track;
+	m_voice = {};
 	QDir().mkpath(work_dir());
 	m_work = new QTemporaryDir(work_dir() + QStringLiteral("/work-XXXXXX"));
 	if (!m_work->isValid()) {
@@ -185,7 +187,7 @@ void snurra_lyrics_maker::separate_vocals(bool on_cpu) {
 			fail(tr("Demucs wrote no vocals: %1").arg(last_line(m_said)));
 			return;
 		}
-		hear(vocals);
+		look_for_voice(vocals);
 	});
 }
 
@@ -211,13 +213,46 @@ void snurra_lyrics_maker::from_stems(const QString &stems) {
 		}
 		m_process->deleteLater();
 		m_process = nullptr;
-		hear(out);
+		look_for_voice(out);
+	});
+}
+
+void snurra_lyrics_maker::look_for_voice(const QString &vocals) {
+	emit progress(tr("Looking for a voice"), 0);
+	const auto stop = m_looking = std::make_shared<std::atomic<bool>>(false);
+	QPointer<snurra_lyrics_maker> self = this;
+	QThreadPool::globalInstance()->start([self, stop, vocals, track = m_track, to = thread()] {
+		constexpr int RATE = 22050;
+		const auto stopped = [stop] { return stop->load(); };
+		snurra_voice voice;
+		const std::unique_ptr<snurra_source> sung = snurra_open_source(vocals, RATE, 0, stopped), whole = snurra_open_source(track, RATE, 0, stopped);
+		if (sung && whole && !sung->stand_in() && !whole->stand_in()) voice = snurra_voice_in(*sung, *whole, RATE, stopped);
+		/* Back on the maker's own thread, whichever that is, where it still is. */
+		QObject *there = new QObject;
+		there->moveToThread(to);
+		QMetaObject::invokeMethod(there, [self, stop, vocals, voice, there] {
+			there->deleteLater();
+			if (!self || stop->load() || self->m_looking != stop) return;
+			self->m_looking.reset();
+			self->m_voice = voice;
+			if (voice.known && !voice.sung()) {
+				qCInfo(lyrics_maker_log, "Lyrics of %s: nobody sings in it, its vocals %.0f dB against the whole", qPrintable(self->m_track), voice.over_db);
+				self->keep({}, QString());
+				return;
+			}
+			self->hear(vocals);
+		}, Qt::QueuedConnection);
 	});
 }
 
 void snurra_lyrics_maker::hear(const QString &vocals, bool on_cpu) {
 	emit progress(on_cpu ? tr("Hearing the words, on the processor") : tr("Hearing the words"), 0);
 	QStringList arguments{ vocals, QStringLiteral("--model"), model(), QStringLiteral("--word_timestamps"), QStringLiteral("True"),
+		                   /* Each passage by itself: told what it wrote last, it went on
+		                    * writing that -- of "Ghost Town"'s 136 words it heard none and
+		                    * "Thank you." ten times, and so 118 (2026-12-20). */
+		                   QStringLiteral("--condition_on_previous_text"), QStringLiteral("False"),
+		                   QStringLiteral("--hallucination_silence_threshold"), QStringLiteral("2"),
 		                   QStringLiteral("--output_format"), QStringLiteral("json"), QStringLiteral("--output_dir"), m_work->path(),
 		                   QStringLiteral("--verbose"), QStringLiteral("False") };
 	if (on_cpu) arguments << QStringLiteral("--device") << QStringLiteral("cpu");
@@ -248,7 +283,11 @@ void snurra_lyrics_maker::heard() {
 		return;
 	}
 	QString language;
-	const snurra_lyrics lyrics = snurra_lyrics_from_whisper(json.readAll(), &language);
+	const snurra_lyrics lyrics = snurra_lyrics_sung(snurra_lyrics_from_whisper(json.readAll(), &language), m_voice);
+	keep(lyrics, language);
+}
+
+void snurra_lyrics_maker::keep(const snurra_lyrics &lyrics, const QString &language) {
 	if (lyrics.empty()) {
 		/* Kept all the same, empty: an instrumental is not heard again. */
 		qCInfo(lyrics_maker_log, "Lyrics of %s: Whisper heard no words", qPrintable(m_track));
@@ -269,7 +308,7 @@ void snurra_lyrics_maker::heard() {
 		return;
 	}
 	qCInfo(lyrics_maker_log, "Lyrics of %s: %zu lines in %s, kept in %s", qPrintable(m_track), lyrics.lines.size(), qPrintable(language), qPrintable(to));
-	m_process->deleteLater();
+	if (m_process) m_process->deleteLater();
 	m_process = nullptr;
 	delete m_work;
 	m_work = nullptr;
@@ -277,6 +316,8 @@ void snurra_lyrics_maker::heard() {
 }
 
 void snurra_lyrics_maker::cancel() {
+	if (m_looking) m_looking->store(true);
+	m_looking.reset();
 	if (m_separation) {
 		m_separation->disconnect(this);
 		m_separation->cancel();

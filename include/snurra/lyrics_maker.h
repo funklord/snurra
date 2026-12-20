@@ -1,6 +1,10 @@
 #ifndef SNURRA_LYRICS_MAKER_H
 #define SNURRA_LYRICS_MAKER_H
 
+#include <atomic>
+#include <memory>
+
+#include "snurra/lyric_fit.h"
 #include <QObject>
 #include <QString>
 
@@ -53,6 +57,10 @@ private:
 	/* On the graphics card, as Whisper chooses, and again on the processor
 	 * where the card has no room. */
 	void hear(const QString &vocals, bool on_cpu = false);
+	/* First whether anybody sings in it: where nobody does, Whisper is not
+	 * asked, and none kept. */
+	void look_for_voice(const QString &vocals);
+	void keep(const snurra_lyrics &lyrics, const QString &language);
 	void heard();
 	void fail(const QString &why);
 	QProcess *run(const QString &program, const QStringList &arguments);
@@ -63,6 +71,8 @@ private:
 	bool m_vocals_only = false;
 	QString m_error;
 	QByteArray m_said;
+	snurra_voice m_voice;
+	std::shared_ptr<std::atomic<bool>> m_looking;   /* for one: told to stop by true */
 };
 
 #endif

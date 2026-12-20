@@ -26,6 +26,24 @@ class snurra_source;
  * sounds the vocals alone, read from its start. */
 constexpr int SNURRA_VOICE_LOOKS = 20;
 std::vector<float> snurra_voice_level(snurra_source &vocals, int rate, const std::function<bool()> &stop = {});
+/*
+ * Whether anyone sings in a tune at all, and where: `over_db` is how loud
+ * the loud of its vocals is against the loud of the whole tune. A
+ * separation of an instrumental is not silent but what leaks, some 40 dB
+ * under it, and Whisper hears words in that too.
+ */
+struct snurra_voice {
+	std::vector<float> level;   /* snurra_voice_level; empty for none */
+	double over_db = -100;
+	bool known = false;
+	static constexpr double LEAST_DB = -30;
+	bool sung() const { return over_db >= LEAST_DB; }
+};
+snurra_voice snurra_voice_in(snurra_source &vocals, snurra_source &whole, int rate, const std::function<bool()> &stop = {});
+/* The lines of what Whisper heard that were sung: those where there is a
+ * voice for the most of them, and no filler (lyrics.h) -- but for "Thank
+ * you" between lines that stand, which is a song's own as often as not. */
+snurra_lyrics snurra_lyrics_sung(const snurra_lyrics &heard, const snurra_voice &voice);
 
 struct snurra_lyric_fit {
 	double move_s = 0;   /* how much later every line is sung than said */

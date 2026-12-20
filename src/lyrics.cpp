@@ -30,7 +30,7 @@ namespace {
  * raised when what makes them -- Whisper's model, which of its doubts are
  * left out -- would make them differently, so older ones are made again.
  * In the file's [re:] tag; those made before it had one are version 1. */
-constexpr int LYRICS_VERSION = 1;
+constexpr int LYRICS_VERSION = 2;   /* 2: only where a voice is, each passage heard by itself (2026-12-20) */
 
 /* Singing stopped this long ends a line's showing. */
 constexpr int64_t GAP_US = 2000000;
@@ -200,6 +200,18 @@ QByteArray snurra_write_lrc(const snurra_lyrics &lyrics) {
 	return out.toUtf8();
 }
 
+bool snurra_lyric_filler(const QString &line) {
+	static const QRegularExpression NOT_WORD(QStringLiteral("[^\\p{L}\\p{N}]+"));
+	const QString said = line.toLower().remove(QLatin1Char('\'')).remove(QChar(0x2019)).split(NOT_WORD, Qt::SkipEmptyParts).join(QLatin1Char(' '));
+	if (said.isEmpty()) return true;
+	static const QRegularExpression KNOWN(QStringLiteral(
+	        "^(thank you( (very|so) much)?( thank you)*|thanks|thanks? (you )?for (watching|listening|your attention)( .*)?|(please )?(like and )?subscribe( .*)?"
+	        "|(well|were|ill) be right back|were right back|you|bye( bye)*|the end|music|applause|silence|amen"
+	        "|((transcription|transcribed|transcript|subtitles|subtitled|captions|captioned)( (by|outsourcing))?( .*)?)|castingwords( .*)?"
+	        "|(undertexter|undertitlar|untertitel|sous titres|sottotitoli|subtitulos|subtítulos|legendas|ondertiteld|ondertiteling|napisy)( .*)?)$"));
+	return KNOWN.match(said).hasMatch();
+}
+
 snurra_lyrics snurra_lyrics_from_whisper(const QByteArray &json, QString *language) {
 	snurra_lyrics lyrics;
 	QJsonParseError error;
@@ -241,6 +253,17 @@ snurra_lyrics snurra_lyrics_from_whisper(const QByteArray &json, QString *langua
 }
 
 namespace {
+/* Made by this version of what makes lyrics: its first line says. */
+bool kept_current(const QString &file) {
+	QFile in(file);
+	if (!in.open(QIODevice::ReadOnly)) return false;
+	const QByteArray first = in.readLine(64).trimmed();
+	if (first == "[re:snurra]") return LYRICS_VERSION == 1;
+	return first == QStringLiteral("[re:snurra lyrics %1]").arg(LYRICS_VERSION).toUtf8();
+}
+}
+
+namespace {
 /* One snurra wrote beside it: its first line says so (snurra_write_lrc). */
 bool written_here(const QString &file) {
 	QFile in(file);
@@ -251,7 +274,8 @@ bool written_here(const QString &file) {
 QString snurra_lyrics_ours_beside(const QString &track) {
 	const QFileInfo info(track);
 	const QString own = info.absolutePath() + QLatin1Char('/') + info.completeBaseName() + QStringLiteral(".lrc");
-	return QFileInfo::exists(own) && written_here(own) ? own : QString();
+	/* An older version's are made again, and then written over or away. */
+	return QFileInfo::exists(own) && written_here(own) && kept_current(own) ? own : QString();
 }
 
 QStringList snurra_lyrics_beside(const QString &track) {
@@ -385,17 +409,6 @@ bool snurra_lyrics_fetched(const QString &track) {
 	return QFileInfo::exists(snurra_lyrics_fetched_file(track, true)) || QFileInfo::exists(snurra_lyrics_fetched_file(track, false));
 }
 
-namespace {
-/* Made by this version of what makes lyrics: its first line says. */
-bool kept_current(const QString &file) {
-	QFile in(file);
-	if (!in.open(QIODevice::ReadOnly)) return false;
-	const QByteArray first = in.readLine(64).trimmed();
-	if (first == "[re:snurra]") return LYRICS_VERSION == 1;
-	return first == QStringLiteral("[re:snurra lyrics %1]").arg(LYRICS_VERSION).toUtf8();
-}
-}
-
 QString snurra_lyrics_made_file(const QString &track) {
 	const QString kept = snurra_lyrics_kept_file(track);
 	return QFileInfo::exists(kept) && kept_current(kept) ? kept : QString();
@@ -416,9 +429,14 @@ QString snurra_lyrics_file(const QString &track) {
 void snurra_put_lyrics_beside(const QString &track) {
 	if (!QFileInfo(track).isFile() || !snurra_beside_on() || !snurra_lyrics_beside(track).isEmpty()) return;
 	const snurra_lyrics lyrics = snurra_lyrics_of(track);
-	if (lyrics.empty()) return;
 	const QFileInfo info(track);
 	const QString to = info.absolutePath() + QLatin1Char('/') + info.completeBaseName() + QStringLiteral(".lrc");
+	if (lyrics.empty()) {
+		/* Words heard by an older version, and now nobody heard to sing. */
+		if (QFileInfo::exists(to) && written_here(to) && !kept_current(to) && !snurra_lyrics_made_file(track).isEmpty() && QFile::remove(to))
+			qCInfo(lyrics_log, "the lyrics written beside %s taken away: nobody sings in it", qUtf8Printable(track));
+		return;
+	}
 	const QByteArray bytes = snurra_write_lrc(lyrics);
 	if (QFile was(to); was.open(QIODevice::ReadOnly) && was.readAll() == bytes) return;
 	QSaveFile out(to);
@@ -475,7 +493,7 @@ double snurra_lyrics_repeat_of(const QString &track) {
 	const QFileInfo info(track);
 	if (!info.isFile()) return -1;
 	QString file = info.absolutePath() + QLatin1Char('/') + info.completeBaseName() + QStringLiteral(".lrc");
-	if (!QFileInfo::exists(file)) file = snurra_lyrics_fetched_file(track, true);
+	if (!QFileInfo::exists(file) || (written_here(file) && !kept_current(file))) file = snurra_lyrics_fetched_file(track, true);
 	if (!QFileInfo::exists(file)) {
 		file = snurra_lyrics_kept_file(track);
 		if (!QFileInfo::exists(file) || !kept_current(file)) return -1;

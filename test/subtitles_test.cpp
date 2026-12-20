@@ -16,6 +16,7 @@
 #include "snurra/clock.h"
 #include "snurra/deck.h"
 #include "snurra/embed.h"
+#include "snurra/lyric_fit.h"
 #include "snurra/lyrics.h"
 #include "snurra/node.h"
 #include "snurra/subtitles.h"
@@ -73,6 +74,7 @@ private slots:
 	void lrc_lines_and_words_read_as_people_write_them();
 	void lyrics_written_read_back_the_same();
 	void whispers_lines_are_lyrics_and_its_doubts_are_not();
+	void only_what_is_sung_is_kept_of_what_whisper_heard();
 	void lyrics_beside_a_track_come_before_those_made();
 
 private:
@@ -610,6 +612,36 @@ void subtitles_test::whispers_lines_are_lyrics_and_its_doubts_are_not() {
 	QVERIFY(snurra_lyrics_from_whisper("not json").empty());
 }
 
+/* "Thank you." where nobody sings, and its like (2026-12-20): away; as a
+ * song's own line, kept. */
+void subtitles_test::only_what_is_sung_is_kept_of_what_whisper_heard() {
+	for (const char *filler : { "Thank you.", " Thank you very much. Thank you!", "Thanks for watching!", "We'll be right back.", "We\u2019ll be right back", ".", "...", "You", "Transcription by CastingWords",
+	                            "Subtitles by the Amara.org community", "Amen." })
+		QVERIFY2(snurra_lyric_filler(QString::fromUtf8(filler)), filler);
+	for (const char *sung : { "Thank you for the music", "I want to thank you", "You and I", "We'll be right back where we started from here", "Oh yeah", "Amen brother" })
+		QVERIFY2(!snurra_lyric_filler(QString::fromUtf8(sung)), sung);
+	auto line = [](double from, double to, const char *text) {
+		return snurra_lyric_line{ int64_t(from * 1e6), int64_t(to * 1e6), {}, QString::fromUtf8(text) };
+	};
+	snurra_lyrics heard;
+	heard.lines = { line(1, 2, "Thank you."), line(10, 13, "Hello there"), line(14, 15, "Thank you"), line(16, 18, "Goodbye now"), line(40, 42, "words in a solo"), line(50, 51, "Thank you.") };
+	/* A voice from 10 s to 20, and a breath of one at 50. */
+	snurra_voice voice;
+	voice.known = true;
+	voice.over_db = -4;
+	for (int i = 0; i < 60 * SNURRA_VOICE_LOOKS; ++i) {
+		const double at = double(i) / SNURRA_VOICE_LOOKS;
+		voice.level.push_back((at >= 10 && at < 20) || (at >= 50 && at < 51) ? 1.0f : 0.0f);
+	}
+	QStringList kept;
+	for (const snurra_lyric_line &one : snurra_lyrics_sung(heard, voice).lines) kept << one.text;
+	QCOMPARE(kept, (QStringList{ "Hello there", "Thank you", "Goodbye now" }));
+	voice.over_db = -43;   /* what leaks into the vocals of an instrumental */
+	QVERIFY(snurra_lyrics_sung(heard, voice).empty());
+	/* Nothing known of the voice: only the filler goes. */
+	QCOMPARE(snurra_lyrics_sung(heard, {}).lines.size(), size_t(4));
+}
+
 void subtitles_test::lyrics_beside_a_track_come_before_those_made() {
 	QTemporaryDir dir;
 	QTemporaryDir cache;
@@ -629,7 +661,13 @@ void subtitles_test::lyrics_beside_a_track_come_before_those_made() {
 	QVERIFY(kept.startsWith(cache.path() + QStringLiteral("/lyrics/")));
 	write(kept, "[re:snurra lyrics 999]\n[00:01.00]made by another version\n");
 	QVERIFY2(snurra_lyrics_file(track).isEmpty(), "lyrics of another version given");
-	write(kept, "[re:snurra]\n[00:01.00]made here\n");   /* the first, version 1 */
+	write(kept, "[re:snurra]\n[00:01.00]Thank you.\n");   /* the first, version 1 */
+	QVERIFY(snurra_lyrics_file(track).isEmpty());
+	write(dir.filePath(QStringLiteral("song.lrc")), "[re:snurra lyrics 1]\n[00:01.00]Thank you.\n");   /* and as it wrote them beside it */
+	QVERIFY(snurra_lyrics_file(track).isEmpty());
+	QCOMPARE(snurra_lyrics_repeat_of(track), -1.0);
+	write(kept, "[re:snurra lyrics 2]\n[00:01.00]made here\n");
+	QFile::remove(dir.filePath(QStringLiteral("song.lrc")));
 	QCOMPARE(snurra_lyrics_file(track), kept);
 	write(dir.filePath(QStringLiteral("song.en.srt")), "1\n00:00:01,000 --> 00:00:02,000\nfrom <i>a</i> file\n\n");
 	QCOMPARE(snurra_lyrics_file(track), dir.filePath(QStringLiteral("song.en.srt")));

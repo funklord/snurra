@@ -11625,7 +11625,7 @@ void embed_test::lyrics_are_made_from_the_vocals_whisper_hears() {
 	{
 		QFile lrc(kept);
 		QVERIFY(lrc.open(QIODevice::ReadOnly));
-		QCOMPARE(lrc.readLine().trimmed(), QByteArray("[re:snurra lyrics 1]"));
+		QCOMPARE(lrc.readLine().trimmed(), QByteArray("[re:snurra lyrics 2]"));
 	}
 	/* The catchiness meter's voice, heard in the stems made: the vocals
 	 * three seconds of the same tone where the others are six, so 3 of
