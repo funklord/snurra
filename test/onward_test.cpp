@@ -26,6 +26,7 @@
 
 #include <QLineEdit>
 #include <QMimeData>
+#include <QProgressBar>
 #include <QToolButton>
 #include <QTreeView>
 
@@ -102,6 +103,7 @@ private slots:
 	void a_dull_tune_is_brought_to_the_others_balance();
 	void a_playlist_is_built_in_the_order_given();
 	void a_deck_says_what_is_still_being_made_ready();
+	void a_list_says_how_far_identify_has_got();
 
 private:
 #ifdef CONFIG_SNURRA_DJ
@@ -478,6 +480,32 @@ void onward_test::a_deck_says_what_is_still_being_made_ready() {
 #else
 	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
 #endif
+}
+
+/* Identify asked of tunes (fingerprint.h): the list's bar counts them, and
+ * goes when it is told to stop as when all are told. */
+void onward_test::a_list_says_how_far_identify_has_got() {
+	QTemporaryDir dir;
+	QStringList tunes;
+	for (int i = 0; i < 3; ++i) {
+		tunes << dir.filePath(QStringLiteral("%1.wav").arg(i));
+		write_wav(tunes.last(), RATE * 30, tone);
+	}
+	qputenv("SNURRA_ACOUSTID_KEY", "not-a-key");
+	const auto back = qScopeGuard([] { qunsetenv("SNURRA_ACOUSTID_KEY"); });
+	snurra_library library(dir.path());
+	library.resize(600, 400);
+	library.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&library));
+	QTRY_VERIFY(!library.loading());
+	QProgressBar *bar = library.findChild<QProgressBar *>(QStringLiteral("snurra-library-loading"));
+	QVERIFY(bar);
+	QTRY_VERIFY(bar->isHidden());
+	library.identify(tunes);
+	QVERIFY(!bar->isHidden());
+	QCOMPARE(bar->maximum(), 3);
+	library.stop_identify();
+	QVERIFY(bar->isHidden());
 }
 
 int run_onward_tests(int argc, char **argv) {

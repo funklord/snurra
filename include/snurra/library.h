@@ -127,6 +127,8 @@ public:
 	 * their fingerprints, so only when asked -- shown and kept, never
 	 * written into a file or its name. */
 	void identify(const QStringList &paths);
+	/* Given up, what is still to be asked of it. */
+	void stop_identify();
 	bool identifying() const { return m_identifying; }
 	/* Each tune's marks (marks.h) as a small sign before its name -- a
 	 * check for one played tonight -- read again whenever another process
@@ -270,6 +272,7 @@ private:
 	std::atomic<bool> m_prints_stop{ false };
 	bool m_identifying = false;
 	int m_asking = 0;   /* answers still to come */
+	int m_identify_asked = 0;
 	class QPushButton *m_identify = nullptr;
 	QPushButton *m_lyrics = nullptr;   /* fetched from LRCLIB; none without the part */
 	QPushButton *m_folder_button = nullptr;
@@ -279,7 +282,6 @@ private:
 	bool m_double_click_loads = false;
 	void fold_buttons();
 	class QNetworkAccessManager *m_network = nullptr;
-	void stop_identify();
 	std::atomic<bool> m_stop{ false };
 	bool m_scanning = false;
 	void changed_under(const QHash<QString, qint64> &folders, const QStringList &come, const QStringList &gone);
@@ -311,6 +313,7 @@ private:
 	 * where that is 0, and away where it is under it. */
 	void set_loading(int done, int total);
 	void place_loading();
+	void show_loading();
 	class QProgressBar *m_loading = nullptr;
 };
 

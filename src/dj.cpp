@@ -6031,7 +6031,9 @@ void snurra_dj_private::fill_wave(int i, snurra_deck_waves::deck &where) {
 	{
 		/* The deck's own, and its lane's finer waveform with them. */
 		const snurra_tile::loading_t now = tile->loading();
-		const bool fine = deck->fine && !deck->fine->done();
+		bool fine = deck->fine && !deck->fine->done();
+		/* And its stems' lanes, while they are open and being read. */
+		for (const auto &one : deck->stem_fine) fine = fine || (one && !one->done());
 		where.loading = fine || !now.doing.isEmpty();
 		where.loading_share = now.share;
 	}

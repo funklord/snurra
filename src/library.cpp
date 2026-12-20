@@ -1865,7 +1865,7 @@ void snurra_library::scan() {
  * changes stays where it is. */
 void snurra_library::filled() {
 	m_filling = false;
-	set_loading(m_finding ? int(m_asked - m_wanted.size()) : 0, m_finding ? m_asked : -1);
+	show_loading();
 	sort_now();
 }
 
@@ -2156,7 +2156,7 @@ void snurra_library::find_tempos() {
 	m_asked = int(wanted.size());
 	m_wanted = QSet<QString>(wanted.begin(), wanted.end());
 	m_find->setEnabled(false);
-	set_loading(0, m_asked);
+	show_loading();
 	snurra_scanner::shared().scan(wanted);
 }
 
@@ -2164,7 +2164,7 @@ void snurra_library::find_tempos() {
 void snurra_library::tune_scanned(const QString &path) {
 	if (!m_finding || !m_wanted.remove(path)) return;
 	if (QStandardItem *item = m_items.value(path); item && (!m_model->item(item->row(), BPM)->text().isEmpty() || !m_model->item(item->row(), KEY)->text().isEmpty())) ++m_found;
-	if (!m_filling) set_loading(int(m_asked - m_wanted.size()), m_wanted.isEmpty() ? -1 : m_asked);
+	show_loading();
 	if (!m_wanted.isEmpty()) {
 		set_status(tr("Scanning in full: %1 of %2 done").arg(m_asked - m_wanted.size()).arg(m_asked));
 		return;
@@ -2347,7 +2347,8 @@ void snurra_library::identify(const QStringList &paths) {
 	m_identifying = true;
 	m_identify->setEnabled(false);
 	m_prints_stop = false;
-	m_asking = int(paths.size());
+	m_asking = m_identify_asked = int(paths.size());
+	show_loading();
 	set_status(tr("Identifying %n tune(s) through AcoustID ...", nullptr, int(paths.size())));
 	QPointer<snurra_library> self(this);
 	m_prints = std::thread([this, paths, self] {
@@ -2372,6 +2373,7 @@ void snurra_library::identify(const QStringList &paths) {
 						self->m_identifying = false;
 						self->m_identify->setEnabled(true);
 					}
+					self->show_loading();
 				};
 				if (!print.valid()) done(snurra_identity{}, tr("no fingerprint could be made"));
 				else snurra_identify(self->m_network, print, int(std::lround(print.length)), done);
@@ -2385,6 +2387,7 @@ void snurra_library::stop_identify() {
 	if (m_prints.joinable()) m_prints.join();
 	m_identifying = false;
 	if (m_identify) m_identify->setEnabled(true);
+	show_loading();
 }
 
 void snurra_library::stop_tempos() {
@@ -2392,6 +2395,7 @@ void snurra_library::stop_tempos() {
 	m_finding = false;
 	m_wanted.clear();
 	if (m_find) m_find->setEnabled(true);
+	show_loading();
 }
 
 void snurra_library::stop_scan() {
@@ -2399,7 +2403,7 @@ void snurra_library::stop_scan() {
 	if (m_thread.joinable()) m_thread.join();
 	m_scanning = false;
 	m_filling = false;
-	if (m_loading) set_loading(0, -1);
+	show_loading();
 	m_look_stop = true;
 	if (m_looker.joinable()) m_looker.join();
 	m_looking = false;
@@ -2605,6 +2609,17 @@ void snurra_library::set_genre(const QStringList &paths, const QString &genre) {
 		if (snurra_tags tags; m_items.contains(path) && tags_of(path, tags)) told.emplace_back(path, tags);
 	if (!told.empty()) tagged(told);
 	qCInfo(library_log, "%d tunes given the genre \"%s\" by hand", int(paths.size()), qUtf8Printable(genre));
+}
+
+/* The bar, from what is under way: the list read, then the scans asked
+ * for, then Identify -- worked out each time rather than set and cleared,
+ * so no way of ending leaves it standing. */
+void snurra_library::show_loading() {
+	if (!m_loading) return;
+	if (m_filling) return;   /* its reader says how far, as it goes */
+	if (m_finding && !m_wanted.isEmpty()) set_loading(int(m_asked - m_wanted.size()), m_asked);
+	else if (m_identifying && m_identify_asked > 0) set_loading(m_identify_asked - m_asking, m_identify_asked);
+	else set_loading(0, -1);
 }
 
 void snurra_library::set_loading(int done, int total) {

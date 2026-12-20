@@ -5570,9 +5570,12 @@ The holder's list of 2026-12-19, as built (`test/onward_test.cpp`):
   one made empty, tunes dragged to a place in it, Alt+Up and Alt+Down.
 - **A loading bar** along the foot of what is still being made ready:
   the list's over its first pixels, a deck's under its waveforms
-  (`snurra_tile::loading`: opening, stems made, waveform, beats). It is
-  worked out from what is there each time rather than set and cleared, so
-  no way of ending leaves one standing.
+  (`snurra_tile::loading`: opening, stems made, waveform, beats; a stem's
+  lane while it is read), and the list's for its tunes read, the scans asked
+  for and Identify (`show_loading`). It is worked out from what is there
+  each time rather than set and cleared, so no way of ending leaves one
+  standing. The lyrics strip, the followers and LRCLIB say how far in words
+  of their own, already there.
 
 ### Sound coming in: a microphone, a line, another player {#direct-input}
 
