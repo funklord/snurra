@@ -1119,9 +1119,13 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 	connect(&snurra_lrclib::shared(), &snurra_lrclib::asking, this, [this](const QString &track, const QString &said) {
 		m_lyrics->setText(snurra_lrclib::shared().going() ? tr("Stop") : tr("Lyrics"));
 		if (!said.isEmpty()) set_status(tr("%1: %2").arg(snurra_title_of(track), said));
+		show_loading();
 	});
 	connect(&snurra_lrclib::shared(), &snurra_lrclib::told, this, [this](const QString &, const QString &said) { set_status(said); });
-	connect(&snurra_lrclib::shared(), &snurra_lrclib::finished, this, [this] { m_lyrics->setText(tr("Lyrics")); });
+	connect(&snurra_lrclib::shared(), &snurra_lrclib::finished, this, [this] {
+		m_lyrics->setText(tr("Lyrics"));
+		show_loading();
+	});
 #endif
 	/* These three behind one where there is no room for them
 	 * (fold_buttons). */
@@ -2619,6 +2623,9 @@ void snurra_library::show_loading() {
 	if (m_filling) return;   /* its reader says how far, as it goes */
 	if (m_finding && !m_wanted.isEmpty()) set_loading(int(m_asked - m_wanted.size()), m_asked);
 	else if (m_identifying && m_identify_asked > 0) set_loading(m_identify_asked - m_asking, m_identify_asked);
+#ifdef CONFIG_SNURRA_LRCLIB
+	else if (snurra_lrclib::shared().going()) set_loading(snurra_lrclib::shared().asked() - snurra_lrclib::shared().left(), snurra_lrclib::shared().asked());
+#endif
 	else set_loading(0, -1);
 }
 

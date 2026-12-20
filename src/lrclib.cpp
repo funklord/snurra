@@ -205,8 +205,12 @@ snurra_lrclib &snurra_lrclib::shared() {
 
 void snurra_lrclib::fetch(const QStringList &tracks) {
 	const bool idle = m_queue.isEmpty();
+	if (idle) m_asked = 0;
 	for (const QString &track : tracks)
-		if (!m_queue.contains(track)) m_queue << track;
+		if (!m_queue.contains(track)) {
+			m_queue << track;
+			++m_asked;
+		}
 	if (idle) next();
 }
 

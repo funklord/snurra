@@ -9,6 +9,7 @@
 #include <QAbstractItemModel>
 #include <QItemSelectionModel>
 #include <QProcess>
+#include <QProgressBar>
 #include <QPushButton>
 #include <QTreeView>
 #include <QSettings>
@@ -2529,10 +2530,16 @@ void beats_test::the_lyrics_button_fetches_keeps_and_says() {
 	button->click();
 	QVERIFY(snurra_lrclib::shared().going());
 	QCOMPARE(button->text(), QStringLiteral("Stop"));
+	/* The list's bar says how far it has got, and goes when it is over. */
+	QProgressBar *bar = library.findChild<QProgressBar *>(QStringLiteral("snurra-library-loading"));
+	QVERIFY(bar && !bar->isHidden());
+	QCOMPARE(bar->maximum(), 5);
 	QTRY_VERIFY(told.size() >= 1);
+	QTRY_VERIFY(bar->value() >= 1);
 	button->click();
 	QVERIFY(!snurra_lrclib::shared().going());
 	QCOMPARE(button->text(), QStringLiteral("Lyrics"));
+	QVERIFY(bar->isHidden());
 	const int then = int(told.size());
 	QTest::qWait(900);
 	QCOMPARE(int(told.size()), then);

@@ -57,6 +57,10 @@ public:
 	void fetch(const QStringList &tracks);
 	void stop();
 	bool going() const { return !m_queue.isEmpty(); }
+	/* Of those asked for since it was last idle, how many; and how many
+	 * are still to be asked, the one being asked among them. */
+	int asked() const { return m_asked; }
+	int left() const { return int(m_queue.size()); }
 
 signals:
 	/* What is being done for `track`, empty when that is over. */
@@ -84,6 +88,7 @@ private:
 	bool m_loosely = false;                 /* the second way of asking for the first wanted */
 	int m_turn = 0;                         /* an answer to one stopped is nobody's */
 	int m_waited = 0;                       /* times told to come back later, for this one */
+	int m_asked = 0;                        /* since it was last idle */
 };
 
 #endif
