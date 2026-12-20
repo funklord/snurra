@@ -53,7 +53,16 @@ struct snurra_person_take {
 	};
 	std::vector<place_t> places;
 	bool has(size_t syllable) const { return syllable < places.size() && places[syllable].vowel >= 0; }
+	/* Where the folds close, a sample each period, where it is voiced
+	 * (snurra_person_mark): what a period is moved by, to sing it on a
+	 * note or hold it longer. And the voice's own pitch, its median. */
+	std::vector<int32_t> marks;
+	float own_hz = 0;
 };
+
+/* The take's periods found: its pitch heard frame by frame (autocorrelation,
+ * 60 to 400 Hz), and a mark on each period's peak through what is voiced. */
+void snurra_person_mark(snurra_person_take &take);
 
 /* Said by Piper; blocking, some seconds the first time a voice is loaded.
  * False with `why` where it could not be. `stop` asked ends it early. */
@@ -63,23 +72,42 @@ bool snurra_person_say(const snurra_person_voice &voice, const std::vector<std::
 /*
  * A take's syllables played, in the audio callback: one begun puts its
  * vowel `lead` seconds on, and ends where it is told to, faded; the one
- * before it fades as it begins. It neither locks nor allocates.
+ * before it fades as it begins. Sung, what is voiced is a period at a time
+ * (PSOLA: each a grain two of its periods wide, laid down as often as the
+ * note asks) on the note, in the octave nearest the voice's own; held
+ * longer than it was said, its vowel's periods are laid down again. It
+ * neither locks nor allocates.
  */
 class snurra_person_player {
 public:
-	void say(const snurra_person_take *take, size_t syllable, double lead, double seconds, float velocity);
+	/* `note` MIDI, or under 0 its own pitch; `vibrato` semitones either
+	 * way on a note held. */
+	void say(const snurra_person_take *take, size_t syllable, double lead, double seconds, float velocity, float note = -1, float vibrato = 0);
 	void hush();
 	bool sounding() const;
 	void render_add(float *out, int frames, int rate, float level);
 
 private:
+	struct grain_t {
+		double centre = 0, off = 0;   /* its mark, and how far from it now */
+		float half = 0, gain = 0;     /* a period, in the take's samples */
+		bool on = false;
+	};
+	static constexpr int GRAINS = 8;
 	struct one_t {
 		const snurra_person_take *take = nullptr;
 		double at = 0;        /* in the take's samples; under the start, silence */
-		int64_t start = 0, end = 0;
+		int64_t start = 0, end = 0, vowel = 0;
 		double gone = 0;      /* fading out: of 1, how far */
 		float gain = 0;
 		bool fading = false;
+		float hz = 0;         /* sung at; 0 its own */
+		float vibrato = 0;
+		double slower = 1;    /* from its vowel on: of a sample, how far on each */
+		double till = 0;      /* the next grain laid down, in the take's samples */
+		double since = 0;     /* seconds from its vowel */
+		float periods = 0;    /* how far it is said in periods, 0 to 1 */
+		std::array<grain_t, GRAINS> grains{};
 	};
 	static constexpr int AT_ONCE = 4;
 	std::array<one_t, AT_ONCE> m_ones{};

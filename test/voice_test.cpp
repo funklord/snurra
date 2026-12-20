@@ -153,6 +153,7 @@ private slots:
 	void it_says_a_line_when_asked();
 	void the_panel_keeps_its_words_and_tells_them();
 	void a_person_says_its_vowels_on_the_beat();
+	void a_person_sings_on_the_note_and_holds_it();
 };
 
 void voice_test::words_are_read_as_they_are_said() {
@@ -397,18 +398,12 @@ int run_voice_tests(int argc, char **argv) {
 
 #include "voice_test.moc"
 
-/*
- * A person's voice (voice_person.h), by a Piper stood in for: a script that
- * answers as the helper does, each syllable 60 ms of hiss and then its
- * vowel, 150 ms at 150 Hz, and says where each is. So what is tested is
- * snurra's part -- the voices found, the words sent, the take made by its
- * thread and its vowels put on the sixteenths -- and not Piper.
- */
-void voice_test::a_person_says_its_vowels_on_the_beat() {
-	QTemporaryDir dir;
-	const QString tune = tune_file(dir);
+/* A script answering as Piper's helper does (voice_person.cpp), each
+ * syllable 60 ms of hiss and then its vowel, 150 ms at 150 Hz; and the
+ * voices it answers for, set to be the only ones found. */
+bool stand_in_for_piper(const QTemporaryDir &dir) {
 	QFile script(dir.filePath(QStringLiteral("piper.py")));
-	QVERIFY(script.open(QIODevice::WriteOnly));
+	if (!script.open(QIODevice::WriteOnly)) return false;
 	script.write(R"PY(
 import json, math, random, struct, sys, time
 asked = json.loads(sys.stdin.buffer.readline().decode("utf-8"))
@@ -432,7 +427,7 @@ sys.stdout.buffer.write(struct.pack("<%df" % len(audio), *audio))
 )PY");
 	script.close();
 	QFile python(dir.filePath(QStringLiteral("python")));
-	QVERIFY(python.open(QIODevice::WriteOnly));
+	if (!python.open(QIODevice::WriteOnly)) return false;
 	python.write(QStringLiteral("#!/bin/sh\nexec python3 %1\n").arg(script.fileName()).toUtf8());
 	python.close();
 	python.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
@@ -440,11 +435,25 @@ sys.stdout.buffer.write(struct.pack("<%df" % len(audio), *audio))
 	for (const char *name : { "en_US-tester-medium", "en_GB-broken-low", "en_US-slow-low", "sv_SE-nst-medium" }) {
 		QFile model(dir.filePath(QStringLiteral("voices/%1.onnx").arg(QLatin1String(name))));
 		QFile about(model.fileName() + QStringLiteral(".json"));
-		QVERIFY(model.open(QIODevice::WriteOnly) && about.open(QIODevice::WriteOnly));
+		if (!model.open(QIODevice::WriteOnly) || !about.open(QIODevice::WriteOnly)) return false;
 		about.write(QByteArrayLiteral("{\"language\": {\"code\": \"") + QByteArray(name).left(5) + "\"}, \"num_speakers\": 1}");
 	}
 	qputenv("SNURRA_PIPER_PYTHON", python.fileName().toUtf8());
 	qputenv("SNURRA_PIPER_VOICES", dir.filePath(QStringLiteral("voices")).toUtf8());
+	return true;
+}
+
+/*
+ * A person's voice (voice_person.h), by a Piper stood in for: a script that
+ * answers as the helper does, each syllable 60 ms of hiss and then its
+ * vowel, 150 ms at 150 Hz, and says where each is. So what is tested is
+ * snurra's part -- the voices found, the words sent, the take made by its
+ * thread and its vowels put on the sixteenths -- and not Piper.
+ */
+void voice_test::a_person_says_its_vowels_on_the_beat() {
+	QTemporaryDir dir;
+	const QString tune = tune_file(dir);
+	QVERIFY(stand_in_for_piper(dir));
 	QStringList found;
 	for (const snurra_person_voice &one : snurra_person_voices()) found << QString::fromUtf8(one.word);
 	/* What is not English is not offered: the words are read as English. */
@@ -510,6 +519,98 @@ sys.stdout.buffer.write(struct.pack("<%df" % len(audio), *audio))
 		QVERIFY(slow.person_failed().isEmpty());
 		panel.set_on(false);
 		kept.remove(QStringLiteral("voice"));
+	}
+	qunsetenv("SNURRA_PIPER_PYTHON");
+	qunsetenv("SNURRA_PIPER_VOICES");
+}
+
+/* Sung, a person's vowel is on its note, in the octave nearest the voice's
+ * own 150 Hz; talking, at its own; and "~" holds it past the 150 ms it was
+ * said in. */
+void voice_test::a_person_sings_on_the_note_and_holds_it() {
+	QTemporaryDir dir;
+	const QString tune = tune_file(dir);
+	QVERIFY(stand_in_for_piper(dir));
+	/* Its pitch from where it crosses zero going up, 30 to 110 ms after
+	 * its vowel's place. */
+	auto pitch_at = [](const std::vector<float> &out, size_t at) {
+		int ups = 0;
+		size_t first = 0, last = 0;
+		for (size_t i = at + RATE * 3 / 100; i < at + RATE * 11 / 100; ++i)
+			if (out[2 * i] <= 0 && out[2 * i + 2] > 0) {
+				if (!ups++) first = i;
+				last = i;
+			}
+		return ups > 2 ? double(ups - 1) * RATE / double(last - first) : 0.0;
+	};
+	for (const float sing : { 1.0f, 0.0f }) {
+		snurra_voice_follower voice(1);
+		snurra_voice_params asked;
+		asked.sing = sing;
+		asked.busy = 0;
+		asked.space = 0;
+		asked.length = 0.3f;
+		asked.sound.vibrato = 0;
+		asked.person = "piper:en_US-tester-medium";
+		voice.set_params(asked);
+		voice.set_text(QStringLiteral("la la la la / la la la la"));
+		voice.set_on(true);
+		sung(voice, tune, 2);
+		QTRY_VERIFY_WITH_TIMEOUT(!voice.person_making(), 20000);
+		const std::vector<float> out = sung(voice, tune, 16);
+		int count = 0, near = 0;
+		QString heard;
+		for (int64_t bar = 1; bar < 7; ++bar) {
+			snurra_voice_bar steps;
+			if (!voice.bar_of(bar, steps)) continue;
+			for (int s = 0; s < 16; ++s) {
+				if (!steps[size_t(s)].on) continue;
+				double wanted = 150;
+				if (sing > 0.5f) {
+					wanted = 440.0 * std::pow(2.0, (steps[size_t(s)].note - 69) / 12.0);
+					wanted *= std::pow(2.0, std::round(std::log2(150 / wanted)));
+				}
+				const double hz = pitch_at(out, size_t((16 * bar + s) * RATE / 8));
+				heard += QStringLiteral("%1/%2 ").arg(hz, 0, 'f', 0).arg(wanted, 0, 'f', 0);
+				near += std::abs(hz / wanted - 1) < 0.03;
+				++count;
+			}
+		}
+		qInfo("sing %.0f: heard/wanted %s", double(sing), qPrintable(heard));
+		QVERIFY(count >= 6);
+		QVERIFY2(near == count, qPrintable(heard));
+	}
+
+	/* Held: three "~" make its step some 640 ms with LENGTH left; it is
+	 * still heard 400 ms on, where said as it was it is over at 190. */
+	for (const char *text : { "la~~~ / la~~~", "la / la" }) {
+		snurra_voice_follower voice(1);
+		snurra_voice_params asked;
+		asked.sing = 1;
+		asked.busy = 0;
+		asked.space = 0;
+		asked.length = 0;
+		asked.person = "piper:en_US-tester-medium";
+		voice.set_params(asked);
+		voice.set_text(QString::fromLatin1(text));
+		voice.set_on(true);
+		sung(voice, tune, 2);
+		QTRY_VERIFY_WITH_TIMEOUT(!voice.person_making(), 20000);
+		const std::vector<float> out = sung(voice, tune, 16);
+		int count = 0, held = 0;
+		for (int64_t bar = 1; bar < 7; ++bar) {
+			snurra_voice_bar steps;
+			if (!voice.bar_of(bar, steps)) continue;
+			for (int s = 0; s < 16; ++s) {
+				if (!steps[size_t(s)].on) continue;
+				const size_t at = size_t((16 * bar + s) * RATE / 8);
+				held += rms(out, at + RATE * 40 / 100, at + RATE * 45 / 100) > 0.05;
+				++count;
+			}
+		}
+		qInfo("\"%s\": %d of %d held 400 ms", text, held, count);
+		QVERIFY(count >= 2);
+		QCOMPARE(held, text[2] == '~' ? count : 0);
 	}
 	qunsetenv("SNURRA_PIPER_PYTHON");
 	qunsetenv("SNURRA_PIPER_VOICES");

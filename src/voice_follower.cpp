@@ -483,7 +483,9 @@ void snurra_voice_follower::begin_one(int64_t step, const snurra_voice_step &is,
 	note.seconds = std::max(0.05, (ends - double(step)) * sixteenth);
 	if (m_person_on.load(std::memory_order_relaxed)) {
 		/* Said by the person, once made; till then not at all. */
-		if (const snurra_person_take *take = take_of(is)) m_person.say(take, size_t(is.syllable), std::max(0.0, lead_s), note.seconds, note.velocity);
+		if (const snurra_person_take *take = take_of(is))
+			m_person.say(take, size_t(is.syllable), std::max(0.0, lead_s), note.seconds, note.velocity, talk > 0.5f ? -1.0f : note.note,
+			             0.6f * m_sound[3].load(std::memory_order_relaxed));
 		return;
 	}
 	m_voice.say(note, std::max(0.0, lead_s));

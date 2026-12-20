@@ -195,7 +195,7 @@ std::vector<QString> snurra_person_phones(const snurra_syllable &syllable, int &
 	for (uint8_t phone : syllable.onset)
 		if (phone) sounds.push_back(QString::fromUtf8(IPA[phone < SNURRA_PHONES ? phone : 0]));
 	vowel = int(sounds.size());
-	QString said = QString::fromUtf8(IPA[syllable.vowel < SNURRA_PHONES ? syllable.vowel : SNURRA_PH_AX]);
+	QString said = QString::fromUtf8(IPA[syllable.vowel < SNURRA_PHONES ? syllable.vowel : uint8_t(SNURRA_PH_AX)]);
 	if (!syllable.stressed && syllable.vowel == SNURRA_PH_AH) said = QStringLiteral("ə");
 	else if (!syllable.stressed && syllable.vowel == SNURRA_PH_ER) said = QStringLiteral("ɚ");
 	sounds.push_back((syllable.stressed ? QStringLiteral("ˈ") : QString()) + said);
@@ -274,13 +274,101 @@ bool snurra_person_say(const snurra_person_voice &voice, const std::vector<std::
 		if (place.start < 0 || place.end > samples || place.vowel > place.end) place = {};
 		take.places.push_back(place);
 	}
-	qCInfo(person_log, "%s said %d syllables in %.1f s of sound", voice.word.constData(), int(count), double(samples) / std::max(1, take.rate));
-	return take.rate > 0;
+	if (take.rate <= 0) {
+		why = QStringLiteral("Piper told no rate");
+		return false;
+	}
+	snurra_person_mark(take);
+	qCInfo(person_log, "%s said %d syllables in %.1f s of sound, at %.0f Hz of its own", voice.word.constData(), int(count), double(samples) / take.rate, double(take.own_hz));
+	return true;
+}
+
+void snurra_person_mark(snurra_person_take &take) {
+	take.marks.clear();
+	take.own_hz = 0;
+	const std::vector<float> &x = take.audio;
+	const int rate = take.rate;
+	if (rate <= 0 || x.size() < size_t(rate / 10)) return;
+	const int hop = rate / 200, wide = rate * 3 / 100;
+	const int shortest = rate / 400, longest = rate / 60;
+	float loudest = 0;
+	for (float v : x) loudest = std::max(loudest, std::abs(v));
+	const size_t frames = (x.size() - size_t(wide + longest)) / size_t(hop);
+	/* Each frame's period, 0 where it is not voiced. */
+	std::vector<int> period(frames, 0);
+	std::vector<double> r(size_t(longest + 1), 0);
+	for (size_t f = 0; f < frames; ++f) {
+		const float *w = x.data() + f * size_t(hop);
+		double energy = 0;
+		for (int n = 0; n < wide; ++n) energy += double(w[n]) * w[n];
+		if (std::sqrt(energy / wide) < 0.03 * loudest) continue;
+		double best = 0;
+		for (int lag = shortest; lag <= longest; ++lag) {
+			double sum = 0, there = 0;
+			for (int n = 0; n < wide; ++n) {
+				sum += double(w[n]) * w[n + lag];
+				there += double(w[n + lag]) * w[n + lag];
+			}
+			r[size_t(lag)] = sum / std::sqrt(std::max(1e-12, energy * there));
+			best = std::max(best, r[size_t(lag)]);
+		}
+		if (best < 0.5) continue;
+		/* The first peak nearly as high as the highest: not an octave
+		 * under it. */
+		for (int lag = shortest + 1; lag < longest; ++lag)
+			if (r[size_t(lag)] >= 0.85 * best && r[size_t(lag)] >= r[size_t(lag - 1)] && r[size_t(lag)] >= r[size_t(lag + 1)]) {
+				period[f] = lag;
+				break;
+			}
+	}
+	/* A lone frame's guess evened out by its neighbours'. */
+	std::vector<int> even = period;
+	for (size_t f = 2; f + 2 < frames; ++f) {
+		std::array<int, 5> around{ period[f - 2], period[f - 1], period[f], period[f + 1], period[f + 2] };
+		if (std::count(around.begin(), around.end(), 0) > 2 || !period[f]) continue;
+		std::sort(around.begin(), around.end());
+		even[f] = around[size_t(2 + std::count(around.begin(), around.end(), 0) / 2)];
+	}
+	auto period_at = [&](int64_t at) {
+		const int64_t f = (at - wide / 2) / hop;
+		return f >= 0 && size_t(f) < frames ? even[size_t(f)] : 0;
+	};
+	std::vector<int> heard;
+	for (int64_t at = wide / 2; at + longest < int64_t(x.size());) {
+		const int p = period_at(at);
+		if (!p) {
+			at += hop;
+			continue;
+		}
+		/* A run begun on the highest peak of its first period, and each
+		 * mark after on the highest near a period on. */
+		int64_t mark = at;
+		for (int64_t n = at; n < at + p; ++n)
+			if (x[size_t(n)] > x[size_t(mark)]) mark = n;
+		while (true) {
+			take.marks.push_back(int32_t(mark));
+			const int q = period_at(mark);
+			if (!q) break;
+			heard.push_back(q);
+			const int64_t guess = mark + q, reach = q / 5;
+			if (guess + reach >= int64_t(x.size())) break;
+			int64_t best = guess;
+			for (int64_t n = guess - reach; n <= guess + reach; ++n)
+				if (x[size_t(n)] > x[size_t(best)]) best = n;
+			mark = best;
+		}
+		at = mark + hop;
+	}
+	if (!heard.empty()) {
+		std::nth_element(heard.begin(), heard.begin() + long(heard.size() / 2), heard.end());
+		take.own_hz = float(rate) / float(heard[heard.size() / 2]);
+	}
+	qCDebug(person_log, "%d periods marked, the voice's own pitch %.0f Hz", int(take.marks.size()), double(take.own_hz));
 }
 
 /* ---- the callback's ---- */
 
-void snurra_person_player::say(const snurra_person_take *take, size_t syllable, double lead, double seconds, float velocity) {
+void snurra_person_player::say(const snurra_person_take *take, size_t syllable, double lead, double seconds, float velocity, float note, float vibrato) {
 	if (!take || !take->has(syllable) || take->rate <= 0) return;
 	for (one_t &one : m_ones)
 		if (one.take && !one.fading) one.fading = true;
@@ -288,18 +376,30 @@ void snurra_person_player::say(const snurra_person_take *take, size_t syllable, 
 	m_next = (m_next + 1) % AT_ONCE;
 	const snurra_person_take::place_t &place = take->places[syllable];
 	const double rate = take->rate;
+	one = one_t{};
 	one.take = take;
 	/* Its consonants hurried where there is not time for them: begun
 	 * that far into them. */
 	one.at = double(place.vowel) - std::max(0.0, lead) * rate;
 	one.start = std::max<int64_t>(place.start, int64_t(std::floor(std::max(one.at, 0.0))));
 	if (one.at > double(place.start)) one.start = int64_t(one.at);
-	/* To its own end and a breath after it, or where the next is coming. */
-	const int64_t told = place.vowel + int64_t(std::max(0.05, seconds) * rate);
-	one.end = std::min<int64_t>({ told, place.end + int64_t(0.04 * rate), int64_t(take->audio.size()) });
+	one.vowel = place.vowel;
+	/* On the note, in the octave nearest the voice's own. */
+	if (note >= 0 && take->own_hz > 0) {
+		double hz = 440.0 * std::pow(2.0, (note - 69) / 12.0);
+		hz *= std::pow(2.0, std::round(std::log2(take->own_hz / hz)));
+		one.hz = float(hz);
+		one.vibrato = vibrato;
+	}
+	/* Held longer than it was said: its vowel's periods laid down again,
+	 * up to four times as long. */
+	const double wanted = std::max(0.05, seconds) * rate, said = double(place.end - place.vowel);
+	const auto first = std::lower_bound(take->marks.begin(), take->marks.end(), int32_t(place.vowel));
+	const bool voiced = first != take->marks.end() && *first < place.end;
+	if (voiced && wanted > 1.1 * said) one.slower = std::max(0.25, said / wanted);
+	const int64_t told = place.vowel + int64_t(one.slower < 1 ? said : wanted);
+	one.end = std::min<int64_t>({ told, place.end + int64_t(0.04 * rate), int64_t(take->audio.size()) - 1 });
 	one.gain = velocity;
-	one.gone = 0;
-	one.fading = false;
 }
 
 void snurra_person_player::hush() {
@@ -316,27 +416,81 @@ void snurra_person_player::render_add(float *out, int frames, int rate, float le
 	for (one_t &one : m_ones) {
 		if (!one.take) continue;
 		const std::vector<float> &audio = one.take->audio;
-		const double step = double(one.take->rate) / rate;
-		const double fade_in = 0.004 * one.take->rate, fade_out = 0.015 * one.take->rate;
+		const std::vector<int32_t> &marks = one.take->marks;
+		const double own = one.take->rate;
+		const double step = own / rate;
+		const double fade_in = 0.004 * own, fade_out = 0.015 * own;
 		const double let_go = 1.0 / (0.012 * rate);
 		const float gain = 0.8f * level * one.gain;
-		for (int i = 0; i < frames; ++i, one.at += step) {
+		const float ease = 1 - std::exp(-1.0f / (0.003f * float(rate)));
+		const bool moved = one.hz > 0 || one.slower < 1;
+		auto read = [&audio](double at) {
+			if (at < 0 || at >= double(audio.size() - 1)) return 0.0f;
+			const size_t k = size_t(at);
+			return audio[k] + (audio[k + 1] - audio[k]) * float(at - double(k));
+		};
+		for (int i = 0; i < frames; ++i) {
 			if (one.fading) {
 				one.gone += let_go;
 				if (one.gone >= 1) break;
 			}
-			if (one.at < double(one.start)) continue;
+			if (one.at < double(one.start)) {
+				one.at += step;
+				continue;
+			}
 			if (one.at >= double(one.end - 1)) {
 				one.gone = 1;
 				break;
 			}
-			const size_t k = size_t(one.at);
-			const float frac = float(one.at - double(k));
-			float v = audio[k] + (audio[k + 1] - audio[k]) * frac;
+			/* Between two marks a period apart, it is voiced; looked at a
+			 * period ahead, where the next grain is taken from. */
+			auto around = [&marks, own](double x, double &period, double &nearest) {
+				const auto after = std::upper_bound(marks.begin(), marks.end(), int32_t(x));
+				if (after == marks.begin() || after == marks.end()) return false;
+				const double before = *(after - 1), next = *after;
+				period = next - before;
+				nearest = x - before < next - x ? before : next;
+				return period < own / 55;
+			};
+			double period = 0, mark = 0;
+			const bool here = moved && around(one.at, period, mark);
+			const bool voiced = moved && around(one.at + (here ? period : own / 120), period, mark);
+			one.periods += ((voiced ? 1.0f : 0.0f) - one.periods) * ease;
+			float v = read(one.at) * (1 - one.periods);
+			if (moved) {
+				one.till -= step;
+				if (voiced && one.till <= 0) {
+					double hz = one.hz;
+					if (hz > 0 && one.vibrato > 0) {
+						const double deep = one.vibrato * std::clamp((one.since - 0.15) / 0.2, 0.0, 1.0);
+						hz *= std::pow(2.0, deep * std::sin(2 * M_PI * 5.5 * one.since) / 12);
+					}
+					const double laid = hz > 0 ? own / hz : period;
+					/* The mark a period ahead, so its centre sounds when it
+					 * would have: what is heard is what was said then. */
+					for (grain_t &grain : one.grains)
+						if (!grain.on) {
+							grain = { mark, -period, float(period), float(laid / period), true };
+							break;
+						}
+					one.till += laid;
+				} else if (!voiced) one.till = std::max(0.0, one.till);
+				float sum = 0;
+				for (grain_t &grain : one.grains) {
+					if (!grain.on) continue;
+					const float window = 0.5f + 0.5f * std::cos(float(M_PI) * float(grain.off) / grain.half);
+					sum += grain.gain * window * read(grain.centre + grain.off);
+					grain.off += step;
+					if (grain.off >= grain.half) grain.on = false;
+				}
+				v += sum * one.periods;
+			}
 			const double in = (one.at - double(one.start)) / fade_in, left = (double(one.end) - one.at) / fade_out;
 			v *= float(std::min({ 1.0, in, left, 1 - one.gone })) * gain;
 			out[2 * i] += v;
 			out[2 * i + 1] += v;
+			if (one.at >= double(one.vowel)) one.since += 1.0 / rate;
+			one.at += step * (here && one.at >= double(one.vowel) ? one.slower : 1);
 		}
 		if (one.gone >= 1) one = one_t{};
 	}

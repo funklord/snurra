@@ -4598,14 +4598,35 @@ offered. `voice_person.h`.
   voice in its place -- and a bar runs along the words' foot. A take
   replaced is kept five seconds, as the callback may be saying it.
 - **Only English voices are offered**, as the words are read as English.
-- **Not yet**: singing. Piper speaks with its own pitch, so the tune is not
-  heard from a person; SING and PARTS do nothing with one, nor do the
-  sound's knobs but level. Pitched to the note would need its periods moved
-  (PSOLA) in the callback. `~` does not hold a syllable longer either.
+- **Sung** (SING from a fifth of the way): what is voiced is laid down a
+  period at a time on the note (TD-PSOLA). The take's periods are found
+  once, when it is made -- pitch frame by frame by autocorrelation, 60 to
+  400 Hz, and a mark on each period's peak -- and in the callback each
+  grain, two periods wide and Hann-windowed, is taken from the mark a
+  period ahead and laid down as often as the note asks. The note is moved
+  to the octave nearest the voice's own (its median: Ryan 190 Hz, Jenny
+  197, Lessac 210 -- YIN, measured apart, the same), so a man stays a man.
+  VIBRATO is a third of a semitone either way at its middle. Talking keeps
+  the voice's own pitch, as said.
+- **Held**: where a syllable is to last longer than Piper said its vowel
+  -- LENGTH, or "~" -- the vowel's periods are laid down again, up to four
+  times as long.
+- **Not yet**: PARTS (a second voice over it in the chord) and the sound's
+  knobs other than level and vibrato do nothing with a person.
+- First, grains were laid where the playhead was and a period later than
+  their marks: vowels 10 ms late. Then from the playhead's own sample:
+  every grain read what plain playback read, and the pitch did not move
+  (174 Hz heard for 131). The mark a period ahead, its grain begun a period
+  before its centre, is right: vowels 1.8 ms from their places, the pitch
+  on every note.
 - Measured: four lines through the follower, Ryan's and Jenny's, written
   down by Whisper (base.en) as "the music / move your body / all night
   long / hello there, how are you today" and "feel the music ... who are
-  you today". In the test (`a_person_says_its_vowels_on_the_beat`) a script
+  you today"; sung (SING 80), "kill the music / move your body / all
+  night long / hello there, how are you today" and "feel the music ...
+  hold it long ...". `a_person_sings_on_the_note_and_holds_it`: twelve
+  vowels on their notes within 3 %, talk at the voice's own 150 Hz, "~"
+  heard 400 ms on and a plain one not. In the test (`a_person_says_its_vowels_on_the_beat`) a script
   stands in for Piper, each syllable 60 ms of hiss before its vowel: 12
   vowels 2.4 ms after their places, all of it the measure's own filter; with
   the vowel's place left out of the player's sum, 62 ms, and it fails.
