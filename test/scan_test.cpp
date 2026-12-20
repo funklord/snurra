@@ -610,7 +610,7 @@ void scan_test::what_is_found_is_written_beside_and_read_from_there() {
 	cues[3].at_us = 2500000;
 	cues[3].name = QStringLiteral("drop");
 	snurra_keep_hot_cues(path, -1, cues);
-	QByteArray made = "[re:snurra lyrics 1]\n";
+	QByteArray made = "[re:snurra lyrics 2]\n";
 	for (int i = 0; i < 8; ++i) made += QStringLiteral("[00:%1.00]line %2\n").arg(i * 3 + 2, 2, 10, QLatin1Char('0')).arg(i).toUtf8();
 	{
 		QDir().mkpath(QFileInfo(snurra_lyrics_kept_file(path)).absolutePath());
