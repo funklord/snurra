@@ -673,6 +673,10 @@ void snurra_deck::set_eq(float low_db, float mid_db, float high_db) {
 	set_eq(eq);
 }
 
+void snurra_deck::set_tone(const float add[3]) {
+	for (int band = 0; band < 3; ++band) m_tone_db[band].store(std::isfinite(add[band]) ? std::clamp(add[band], -12.0f, 12.0f) : 0.0f, std::memory_order_relaxed);
+}
+
 void snurra_deck::set_eq(const snurra_eq &eq) {
 	/* What each band is heard at: its shape moved by its part's knob. */
 	auto band = [](float db) { return std::isnan(db) ? 0.0f : db <= SNURRA_EQ_KILL ? SNURRA_EQ_KILL : std::min(db, 6.0f); };
@@ -1050,6 +1054,7 @@ void snurra_deck::render_dry(float *out, int frames, int64_t present_us, float *
 	bool eq_asked = false;
 	for (int fine = 0; fine < SNURRA_EQ_BANDS; ++fine) {
 		asked.db[fine] = m_eq_db[fine].load(std::memory_order_relaxed);
+		if (asked.db[fine] > SNURRA_EQ_KILL) asked.db[fine] += m_tone_db[fine <= 3 ? 0 : fine <= 7 ? 1 : 2].load(std::memory_order_relaxed);
 		eq_asked = eq_asked || asked.db[fine] != 0;
 	}
 	asked.splits = quint16(m_eq_splits.load(std::memory_order_relaxed));

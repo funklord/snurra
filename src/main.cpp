@@ -50,6 +50,7 @@
 #include "snurra/midi.h"
 #include "snurra/node.h"
 #include "snurra/set_file.h"
+#include "snurra/sound_ends.h"
 #include "snurra/source.h"
 #include "qtkit/qtkit_plain.h"
 #include "qtkit/qtkit_theme.h"
@@ -305,7 +306,7 @@ int main(int argc, char *argv[]) {
 	 * the hands type; --ss works as well. */
 	parser.setSingleDashWordOptionMode(QCommandLineParser::ParseAsLongOptions);
 	parser.addHelpOption();
-	parser.addPositionalArgument(QStringLiteral("file"), QStringLiteral("What to play."));
+	parser.addPositionalArgument(QStringLiteral("file"), QStringLiteral("What to play: files, playlists, or a folder, played through and then the folders in it."));
 	const QCommandLineOption adopt(QStringLiteral("adopt"), QStringLiteral("Take a tile from this socket."),
 	                               QStringLiteral("socket"));
 	const QCommandLineOption token(QStringLiteral("token"), QStringLiteral("The handover's token."),
@@ -626,13 +627,30 @@ int main(int argc, char *argv[]) {
 	for (const QString &name : parser.values(playlist)) files << snurra_playlist(name);
 	/* A set saved (set_file.h) is tiles of its own, laid out as they were. */
 	QStringList sets;
+	QString folder;
 	for (const QString &name : parser.positionalArguments()) {
 		if (snurra_is_set(name) && QFileInfo(name).isFile()) {
 			sets << QFileInfo(name).absoluteFilePath();
 			continue;
 		}
+		/* A folder is its first file, and the rest of it and of the folders
+		 * in it as each ends (snurra_node::set_play_on). */
+		if (QFileInfo(name).isDir()) {
+			const QString root = QFileInfo(name).absoluteFilePath();
+			const QStringList in_it = snurra_sound_ends::first_in(root, nullptr);
+			if (in_it.isEmpty()) {
+				std::fprintf(stderr, "snurra: nothing to play in %s\n", qPrintable(name));
+				return 1;
+			}
+			files << in_it.first();
+			folder = root;
+			continue;
+		}
 		files << (snurra_is_playlist(name) && QFileInfo(name).isFile() ? snurra_playlist(name) : QStringList{ name });
 	}
+	/* Several files named are what was asked for, and end where they end. */
+	if (!folder.isEmpty() && files.size() == 1) node.set_play_on(true, folder);
+	else if (files.size() <= 1 && snurra_node::play_on_kept()) node.set_play_on(true);
 	/* mplayer's -shuffle, as `mplayer -shuffle *.mp3` is typed: the train
 	 * in a random order, the playlists' files among the rest. */
 	if (parser.isSet(shuffle)) std::shuffle(files.begin(), files.end(), std::mt19937(std::random_device{}()));
@@ -749,7 +767,8 @@ int main(int argc, char *argv[]) {
 		library->setAttribute(Qt::WA_DeleteOnClose);
 		snurra_estate_offer(library);
 		node.set_stays_open(true);
-		QObject::connect(library, &snurra_library::play_requested, &node, [&node, show_at_pointer](const QString &path) {
+		QObject::connect(library, &snurra_library::play_requested, &node, [&node, library, show_at_pointer](const QString &path) {
+			if (node.plays_on()) node.set_play_on(true, library->folder());
 			node.play_file(path);
 			if (!node.isVisible()) show_at_pointer(&node);
 		});

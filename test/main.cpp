@@ -26,6 +26,7 @@ int run_drum_tests(int argc, char **argv);
 int run_sound_fx_tests(int argc, char **argv);
 int run_headroom_tests(int argc, char **argv);
 int run_input_tests(int argc, char **argv);
+int run_onward_tests(int argc, char **argv);
 int run_chord_tests(int argc, char **argv);
 int run_voice_tests(int argc, char **argv);
 int run_scan_tests(int argc, char **argv);
@@ -150,6 +151,8 @@ int main(int argc, char **argv) {
 #endif
 	if (qEnvironmentVariable("SNURRA_TEST_CLASS") == QLatin1String("headroom")) return run_headroom_tests(argc, argv);
 	if (qEnvironmentVariable("SNURRA_TEST_CLASS") == QLatin1String("input")) return run_input_tests(argc, argv);
+	if (qEnvironmentVariable("SNURRA_TEST_CLASS") == QLatin1String("subtitles")) return run_subtitles_tests(argc, argv);
+	if (qEnvironmentVariable("SNURRA_TEST_CLASS") == QLatin1String("onward")) return run_onward_tests(argc, argv);
 	if (qEnvironmentVariable("SNURRA_TEST_CLASS") == QLatin1String("beats")) return run_beats_tests(argc, argv);
 	if (qEnvironmentVariable("SNURRA_TEST_CLASS") == QLatin1String("embed")) return run_embed_tests(argc, argv);
 	if (qEnvironmentVariable("SNURRA_TEST_CLASS") == QLatin1String("scan")) return run_scan_tests(argc, argv);
@@ -165,6 +168,7 @@ int main(int argc, char **argv) {
 	const int estate = run_estate_tests(argc, argv);
 	const int headroom = run_headroom_tests(argc, argv);
 	const int input = run_input_tests(argc, argv);
+	const int onward = run_onward_tests(argc, argv);
 #ifdef CONFIG_SNURRA_FOLLOWERS
 	const int bass = run_bass_tests(argc, argv);
 	const int drum = run_drum_tests(argc, argv);
@@ -178,5 +182,5 @@ int main(int argc, char **argv) {
 #else
 	const int sound_fx = 0;
 #endif
-	return handover || codec || deck || embed || video || beats || scan || subtitles || estate || bass || drum || chord || sound_fx || headroom || input || voice ? 1 : 0;
+	return handover || codec || deck || embed || video || beats || scan || subtitles || estate || bass || drum || chord || sound_fx || headroom || input || onward || voice ? 1 : 0;
 }

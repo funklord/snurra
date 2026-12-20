@@ -2996,7 +2996,7 @@ their tiles out as before. Tested in the same test: in Traktor's the
 jumps, the loop and the pads in their parts and the EQ in the tile,
 and back in snurra's the rows in their order again (giving a row back
 at the end instead, or lending only the pads, fails it).
-**Crates** (2026-12-12; Serato's crates, rekordbox's playlists -- the
+**Crates**, "Playlists" on the screen since 2026-12-20 (#onward) (2026-12-12; Serato's crates, rekordbox's playlists -- the
 holder's "anything that is now standard"): lists of tunes made by hand,
 each an `.m3u8` of whole paths in `$XDG_DATA_HOME/snurra/crates/`, so
 Mixxx, Traktor or any player reads them too. Right-click tunes, "Add to
@@ -5525,6 +5525,55 @@ hears its own tune's beat. **A narrow list goes by name**: by folder, its
 column hidden there, it looked to be in no order. **No playlist is a tune**:
 Android's Qt files .m3u under audio, and 96 stood in the holder's list.
 
+### Played on, cut to, synced and paused {#onward}
+
+Status:  settled 2026-12-20
+Decides: onward
+
+The holder's list of 2026-12-19, as built (`test/onward_test.cpp`):
+
+- **A folder in order, and on into the next** (`sound_ends.h`,
+  `in_next_folder`): a folder's own files, then the folders in it, then the
+  one after it. A deck with "continuous" on does so past the last of what
+  the browser lists where that is the whole of the tune's folder; a search,
+  a playlist and a list of many folders are what was asked for and end where
+  they end. The player has "Play on through the folder" in its menu, off
+  unless chosen and kept (`player/play_on`), and `snurra FOLDER` plays one
+  through; > goes to the next at once, and what has been played leaves the
+  window. Never further than the music folder, or for a file outside it its
+  own folder: what is beside a file in Downloads is nobody's next album.
+- **A file dropped on a deck that plays** is cut to (`cut_to`, `set_cut`):
+  its beats found, at a glance where not known, its tempo matched, and the
+  one playing ended to the frame where its next part begins, or on a fourth
+  bar's line, the new one's first beat straight after. By the engine, as
+  continuous play joins. Another drop, or a tune loaded, takes its place;
+  stopped meanwhile, the deck is simply loaded. Put on with "load" it is
+  still loaded at once: that is how a deck is taken over on purpose.
+- **Sync plays** a deck that stands, from where it is, when its place in the
+  beat is the other's. A right-click chooses the tempo alone or the place
+  alone, one choice for every deck, on the buttons, kept (`decks/sync`).
+  Nothing limits how far the tempo moves, nor Auto DJ's: the nearest of a
+  tempo, its half and its double is never more than 41 % off.
+- **Space** pauses every deck, or the mix, at one moment, and plays them
+  again in step. A recording going waits, taking up with the next sound, so
+  its file has no gap (`snurra_recording::hold`). In a field it is typed; on
+  a button come to by Tab it presses that.
+- **Tone matching**, "tone", a switch a deck (`tone.h`, `decks/tone_N`): bass,
+  middle and treble, split as the EQ is, heard in sixteen places through
+  each tune with the quiet ones left out; the deck's brought to the one that
+  plays, at most 6 dB, under its EQ and not shown on it. Set while the deck
+  is not heard, and then left: a change under the ear is the hand's. How
+  loud a tune is stays the loudness match's. On a phone, whose decks have no
+  room for the button, it is in the menu of "continuous", held.
+- **A playlist is made in the browser**: "crates" until now, and not found by
+  the holder, who asked for one. Named "Playlists", in the order given, a new
+  one made empty, tunes dragged to a place in it, Alt+Up and Alt+Down.
+- **A loading bar** along the foot of what is still being made ready:
+  the list's over its first pixels, a deck's under its waveforms
+  (`snurra_tile::loading`: opening, stems made, waveform, beats). It is
+  worked out from what is there each time rather than set and cleared, so
+  no way of ending leaves one standing.
+
 ### Sound coming in: a microphone, a line, another player {#direct-input}
 
 Status:  settled 2026-12-19
@@ -5921,7 +5970,7 @@ the library says what it plays itself.
   at most), reads their lengths off the UI thread and unfolds them over
   the decks as the train a window would make of them: crossing on the
   bars where their beats are kept, each in the tempo of the one before
-  where its own is within 6 % of it, else its own -- told from the beats
+  however far that is (within 6 % until 2026-12-20) -- told from the beats
   kept, or from those found while it waits on its deck. Decided so because it
   is one mechanism, not two: a hand takes any deck as it does in an
   unfolded player, and the set can be rendered, recorded, or folded and

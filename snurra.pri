@@ -112,6 +112,7 @@ SOURCES += \
     $$SNURRA_ROOT/src/snap.cpp \
     $$SNURRA_ROOT/src/source.cpp \
     $$SNURRA_ROOT/src/name_order.cpp \
+    $$SNURRA_ROOT/src/sound_ends.cpp \
     $$SNURRA_ROOT/src/store.cpp \
     $$SNURRA_ROOT/src/beside.cpp \
     $$SNURRA_ROOT/src/stretch.cpp \
@@ -145,14 +146,14 @@ contains(SNURRA_IN, DJ) {
         $$SNURRA_ROOT/src/layout.cpp \
         $$SNURRA_ROOT/src/input_panel.cpp \
         $$SNURRA_ROOT/src/rating.cpp \
-        $$SNURRA_ROOT/src/sound_ends.cpp \
+        $$SNURRA_ROOT/src/tone.cpp \
         $$SNURRA_ROOT/src/touch_pad.cpp
     HEADERS += \
         $$SNURRA_ROOT/include/snurra/deck_head.h \
         $$SNURRA_ROOT/include/snurra/layout.h \
         $$SNURRA_ROOT/include/snurra/input_panel.h \
         $$SNURRA_ROOT/include/snurra/rating.h \
-        $$SNURRA_ROOT/include/snurra/sound_ends.h \
+        $$SNURRA_ROOT/include/snurra/tone.h \
         $$SNURRA_ROOT/include/snurra/touch_pad.h
     RESOURCES += $$SNURRA_ROOT/layout/layout.qrc
 }
@@ -298,6 +299,7 @@ HEADERS += \
     $$SNURRA_ROOT/include/snurra/snap.h \
     $$SNURRA_ROOT/include/snurra/source.h \
     $$SNURRA_ROOT/include/snurra/name_order.h \
+    $$SNURRA_ROOT/include/snurra/sound_ends.h \
     $$SNURRA_ROOT/include/snurra/spsc.h \
     $$SNURRA_ROOT/include/snurra/stretch.h \
     $$SNURRA_ROOT/include/snurra/subtitles.h \

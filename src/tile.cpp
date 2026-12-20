@@ -333,6 +333,27 @@ public:
 		update();
 	}
 
+	/* How much of it has been read, of what there is to read. */
+	double read_share() const {
+		if (m_peaks.empty()) return 0;
+		const size_t end = std::max<size_t>(1, size_t(std::lround(double(m_peaks.size()) * std::clamp(m_share, 0.0, 1.0))));
+		size_t read = 0;
+		for (size_t i = 0; i < end && i < m_peaks.size(); ++i) read += m_peaks[i].all >= 0;
+		return double(read) / double(end);
+	}
+
+	/* The bar along its foot: `share` done of what is being made ready, or
+	 * one that goes to and fro where that is -1; none without a word of
+	 * what. */
+	void set_loading(const QString &doing, double share) {
+		const bool going = !doing.isEmpty() && share < 0;
+		if (doing == m_loading && share == m_loading_share && !going) return;
+		if (doing != m_loading) setAccessibleDescription(doing);
+		m_loading = doing;
+		m_loading_share = share;
+		update();
+	}
+
 	/* Of all that was read, the share this is: the rest is past its end. */
 	void set_share(double share) {
 		if (share == m_share) return;
@@ -473,6 +494,11 @@ protected:
 			else snurra_hint(asked->globalPos(), said, this);
 			return true;
 		}
+		if (event->type() == QEvent::ToolTip && !m_loading.isEmpty() && m_message.isEmpty()) {
+			const QHelpEvent *asked = static_cast<QHelpEvent *>(event);
+			QToolTip::showText(asked->globalPos(), m_loading_share < 0 ? m_loading + QStringLiteral("...") : QStringLiteral("%1: %2 %").arg(m_loading).arg(int(m_loading_share * 100)), this);
+			return true;
+		}
 		return QWidget::event(event);
 	}
 	void paintEvent(QPaintEvent *event) override {
@@ -493,6 +519,10 @@ protected:
 			painter.fillRect(box, under);
 			painter.setPen(palette().color(QPalette::WindowText));
 			painter.drawText(box.adjusted(3, 0, 0, 0), Qt::AlignLeft | Qt::AlignVCenter, said);
+		}
+		if (!m_loading.isEmpty()) {
+			QPainter painter(this);
+			snurra_paint_loading(painter, rect(), m_loading_share, palette());
 		}
 		if (!m_chapter_starts.isEmpty()) {
 			QPainter painter(this);
@@ -806,6 +836,8 @@ private:
 	QColor m_colour;   /* its deck's, or none */
 	double m_window_from = 0, m_window_to = 0;   /* the lane's stretch boxed; equal for none */
 	std::vector<snurra_peak> m_peaks;   /* all -1: not read yet */
+	QString m_loading;
+	double m_loading_share = -1;
 	float m_loudest = 0;
 	/* The waveform drawn whole, what is to come and what was played, kept
 	 * until the peaks, the size, the look or the palette change. */
@@ -1403,6 +1435,8 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 	m_play = new QToolButton(m_controls);
 	m_play->setObjectName(QStringLiteral("snurra-play"));
 	m_play->setAutoRaise(true);
+	/* The button most pressed, and the largest (the holder, 2026-12-19). */
+	m_play->setIconSize(QSize(fontMetrics().height() * 7 / 4, fontMetrics().height() * 7 / 4));
 	m_play->setCheckable(true);
 	transport->addWidget(m_play);
 	m_cue = new QToolButton(m_controls);
@@ -1650,9 +1684,9 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 	m_sync = new QToolButton(m_controls);
 	m_sync->setObjectName(QStringLiteral("snurra-sync"));
 	m_sync->setAutoRaise(true);
-	m_sync->setText(tr("sync"));
+	m_sync->setText(sync_said(chosen_sync(), true));
 	m_sync->setAccessibleName(tr("Sync"));
-	m_sync->setToolTip(tr("Match this tile's beat to another playing tile's: its tempo, then its phase"));
+	m_sync->setToolTip(tr("Match this tile's beat to another playing tile's, and play it: its tempo, then its phase; a right-click chooses one of them"));
 	m_sync->setEnabled(false);
 	keys->addWidget(m_sync);
 	keys->addStretch(1);
@@ -1758,6 +1792,9 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 	connect(m_key_shift, &QDial::valueChanged, this, &snurra_tile::set_key_shift);
 	connect(m_key_sync, &QToolButton::clicked, this, &snurra_tile::request_key_sync);
 	connect(m_sync, &QToolButton::clicked, this, &snurra_tile::request_sync);
+	m_sync->setContextMenuPolicy(Qt::CustomContextMenu);
+	snurra_menu_on_hold(m_sync);
+	connect(m_sync, &QWidget::customContextMenuRequested, this, [this](const QPoint &at) { sync_menu(m_sync, m_sync->mapToGlobal(at)); });
 	connect(m_cue, &QToolButton::clicked, this, &snurra_tile::cue);
 	connect(m_loop, &QToolButton::toggled, this, &snurra_tile::set_loop);
 	show_loop();
@@ -3542,7 +3579,67 @@ void snurra_tile::set_sync_available(bool available) {
  * tempo -- and how far its phase is from the leader's now, the shorter way
  * round, for the caller to bend out. 0 where either has no beat.
  */
-qint64 snurra_tile::match_beat_of(const snurra_tile *leader) {
+snurra_tile::sync_t snurra_tile::chosen_sync() {
+	const QString kept = QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("decks/sync")).toString();
+	return kept == QLatin1String("tempo") ? sync_tempo : kept == QLatin1String("place") ? sync_place : sync_all;
+}
+
+void snurra_tile::choose_sync(sync_t sync) {
+	QSettings settings(QStringLiteral("snurra"), QStringLiteral("snurra"));
+	if (sync == sync_all) settings.remove(QStringLiteral("decks/sync"));
+	else settings.setValue(QStringLiteral("decks/sync"), sync == sync_tempo ? QStringLiteral("tempo") : QStringLiteral("place"));
+}
+
+/* On a button, a word as short as "sync". */
+QString snurra_tile::sync_said(sync_t sync, bool button) {
+	if (button) return sync == sync_tempo ? tr("bpm") : sync == sync_place ? tr("beat") : tr("sync");
+	return sync == sync_tempo ? tr("Sync the tempo only") : sync == sync_place ? tr("Sync the place in the beat only") : tr("Sync the tempo and the place in the beat");
+}
+
+void snurra_tile::sync_menu(QWidget *over, const QPoint &at) {
+	QMenu menu(over);
+	menu.setObjectName(QStringLiteral("snurra-sync-menu"));
+	for (const sync_t one : { sync_all, sync_tempo, sync_place }) {
+		QAction *action = menu.addAction(sync_said(one, false));
+		action->setCheckable(true);
+		action->setChecked(one == chosen_sync());
+		connect(action, &QAction::triggered, this, [this, one] {
+			choose_sync(one);
+			request_sync();
+		});
+	}
+	snurra_exec_menu(&menu, over, at);
+}
+
+void snurra_tile::start_on_beat_of(const snurra_tile *leader, qint64 ahead_us) {
+	const snurra_beat_grid mine = beats_here();
+	if (!leader || !mine.valid() || !leader->beats_here().valid()) {
+		set_playing(true);
+		return;
+	}
+	const snurra_beat_grid theirs = leader->beats_here();
+	const int rate = leader->deck()->rate();
+	const qint64 at = snurra_clock_us();
+	const double into = (double(leader->deck()->position_at(at)) - theirs.first) / theirs.period;
+	const double beat = theirs.period / rate / std::max(0.01, double(leader->tempo()));
+	start_on_beat(at - qint64((into - std::floor(into)) * beat * 1e6), beat, ahead_us);
+}
+
+void snurra_tile::start_on_beat(int64_t at_us, double seconds, qint64 ahead_us) {
+	const snurra_beat_grid mine = beats_here();
+	const int64_t frame = frame_now();
+	if (!mine.valid() || seconds <= 0) {
+		set_playing(true);
+		return;
+	}
+	const double into = (double(frame) - mine.first) / mine.period;
+	const double place = double(at_us) / 1e6 + (into - std::floor(into)) * seconds;
+	const double soonest = double(snurra_clock_us() + ahead_us) / 1e6;
+	const double at = place + std::max(0.0, std::ceil((soonest - place) / seconds)) * seconds;
+	play_from(frame, qint64(std::llround(at * 1e6)));
+}
+
+qint64 snurra_tile::match_beat_of(const snurra_tile *leader, bool tempo_too) {
 	const snurra_beat_grid mine = beats_here();
 	if (!leader || !mine.valid() || !leader->beats_here().valid()) return 0;
 	const snurra_beat_grid theirs = leader->beats_here();
@@ -3550,7 +3647,7 @@ qint64 snurra_tile::match_beat_of(const snurra_tile *leader) {
 	double tempo = target / mine.bpm();
 	for (double octave : { 2.0, 0.5 })
 		if (std::abs(std::log2(tempo * octave)) < std::abs(std::log2(tempo))) tempo *= octave;
-	set_tempo(float(tempo));
+	if (tempo_too) set_tempo(float(tempo));
 	auto phase = [](const snurra_beat_grid &grid, int64_t frame) {
 		const double beats = (double(frame) - grid.first) / grid.period;
 		return beats - std::floor(beats);
@@ -3833,7 +3930,7 @@ int snurra_tile::key_heard() const {
 	return snurra_key_shifted(m_grid.key, key_shift());
 }
 
-qint64 snurra_tile::match_beat(int64_t at_us, double seconds) {
+qint64 snurra_tile::match_beat(int64_t at_us, double seconds, bool tempo_too) {
 	const snurra_beat_grid mine = beats_here();
 	if (!mine.valid() || !m_deck || seconds <= 0) return 0;
 	const double own = mine.period / std::max(1, mine.rate);
@@ -3841,7 +3938,7 @@ qint64 snurra_tile::match_beat(int64_t at_us, double seconds) {
 	for (double octave : { 2.0, 0.5 })
 		if (std::abs(std::log2(own / (seconds * octave))) < std::abs(std::log2(own / beat))) beat = seconds * octave;
 	const float wanted = float(own / beat);
-	if (std::abs(wanted / tempo() - 1) > 0.0003f) set_tempo(wanted);
+	if (tempo_too && std::abs(wanted / tempo() - 1) > 0.0003f) set_tempo(wanted);
 	const int64_t now = snurra_clock_us();
 	const double frame = double(m_deck->position_at(now)) * mine.rate / std::max(1, m_deck->rate());
 	/* Both as beats of this deck's gone by; at half the other's tempo,
@@ -4219,11 +4316,27 @@ void snurra_tile::notice_played() {
 	if (history_on_decks) snurra_library::add_to_history(m_state.source);
 }
 
+snurra_tile::loading_t snurra_tile::loading() const {
+	if (!m_deck || m_deck->failed() || !m_settled) return {};
+	if (!m_deck->opened()) return { tr("Opening"), -1 };
+	if (m_separating >= 0) return { tr("Making its stems"), m_separating / 100.0 };
+	if (m_peaks && !m_peaks->done()) return { tr("Reading its waveform"), m_waveform ? m_waveform->read_share() : -1 };
+	if (m_beats && !m_beats->done()) return { tr("Finding its beats"), -1 };
+	return {};
+}
+
 void snurra_tile::tick() {
+	if (m_waveform) {
+		const loading_t now = loading();
+		m_waveform->set_loading(now.doing, now.share);
+	}
 	follow_player_beat();
 	learn_beats();
 	if (m_stems) show_stems();
 	notice_played();
+	/* Chosen on another deck's button, it is this one's too. */
+	if (m_sync && m_sync->isVisible() && !(m_sync_seen++ % 5))
+		if (const QString said = sync_said(chosen_sync(), true); said != m_sync->text()) m_sync->setText(said);
 	if (m_heard && m_heard->isVisible()) m_heard->setValue(int(std::lround(100 * std::min(1.0f, m_deck->heard_gain()))));
 	/* Off a mixer, the spectrum behind the EQ line (mixer.h,
 	 * snurra_spectrum), at this tick: on a mixer its strip has the

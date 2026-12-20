@@ -46,6 +46,11 @@ public:
 	QString path() const { return m_path; }   /* the last one's, after it too */
 	QString error() const;
 
+	/* Paused with what it records (the holder, 2026-12-19: space pauses
+	 * "all playback, metering etc."): silence is left out until something
+	 * sounds again, so the file has no gap where the pause was. */
+	void hold() { m_held.store(true, std::memory_order_release); }
+
 	/* ---- the callback ---- */
 	void put(const float *sound, int frames);
 
@@ -59,6 +64,7 @@ private:
 	std::atomic<bool> m_going{ false };
 	std::atomic<bool> m_failed{ false };
 	std::atomic<bool> m_end{ false };
+	std::atomic<bool> m_held{ false };
 	std::atomic<int64_t> m_put{ 0 }, m_got{ 0 };   /* frames ever, in and out of the ring */
 	std::atomic<int64_t> m_taken{ 0 }, m_lost{ 0 };
 	std::thread m_writer;

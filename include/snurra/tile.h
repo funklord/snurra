@@ -345,12 +345,29 @@ public:
 	/* Its tempo matched to the leader's beat, and its phase's distance from
 	 * the leader's now, in microseconds, for the caller to bend; 0 where
 	 * either has no beat. */
-	qint64 match_beat_of(const snurra_tile *leader);
+	qint64 match_beat_of(const snurra_tile *leader, bool tempo = true);
+	/*
+	 * What the sync buttons do, chosen on a right-click (the holder,
+	 * 2026-12-19: "only sync bpm, only sync to correct starting point"):
+	 * both, the tempo alone, or the place in the beat alone. One choice for
+	 * every deck, kept (decks/sync); on the buttons, what is chosen.
+	 */
+	enum sync_t { sync_all, sync_tempo, sync_place };
+	static sync_t chosen_sync();
+	static void choose_sync(sync_t sync);
+	void sync_menu(QWidget *over, const QPoint &at);
+	static QString sync_said(sync_t sync, bool button);
+	/* Paused, played from where it is, on the leader's beat: at the first
+	 * moment its place in the beat is the leader's, `ahead_us` from now at
+	 * the soonest -- the output's latency, and the reader's time to be there. */
+	void start_on_beat_of(const snurra_tile *leader, qint64 ahead_us);
+	/* The same on a beat heard at `at_us`, each `seconds` long. */
+	void start_on_beat(int64_t at_us, double seconds, qint64 ahead_us);
 	/* The same to a beat that is no tile's -- one coming in (live_input.h)
 	 * -- heard at `at_us` and `seconds` long, at the tempo nearest this
 	 * one's own of it, its half and its double. The tempo set only where
 	 * it is not that already. */
-	qint64 match_beat(int64_t at_us, double seconds);
+	qint64 match_beat(int64_t at_us, double seconds, bool tempo = true);
 	bool match_key(int key);
 	/* The sync button offered outside a window's group too (a DJ player's
 	 * decks), wherever this track has a beat. */
@@ -358,6 +375,20 @@ public:
 	/* A listener can be plugged in here (a deck view has one, project.md
 	 * sec 3f): its "listen" socket shown; and whether the plug is in. */
 	void set_listen_available(bool available);
+	/*
+	 * What is still being made ready of it (the holder, 2026-12-20: "a
+	 * loading bar in each widget that might be loading and correctly set
+	 * it at each state"): what, in a few words, and how much of that is
+	 * done, 0 to 1, or -1 where nobody can say. Empty once nothing is --
+	 * all there, failed, or given up alike.
+	 */
+	struct loading_t {
+		QString doing;
+		double share = -1;
+	};
+	loading_t loading() const;
+	/* Its stems being made, by whoever has the tile: 0 to 100; -1 no more. */
+	void set_separating(int percent) { m_separating = percent; }
 	void set_listened(bool listened);
 	/* A meter under its level of what is heard of it -- the automation's
 	 * fades and envelope on top of the hand's level -- where a player
@@ -653,6 +684,8 @@ private:
 	QSlider *m_tempo = nullptr;
 	static constexpr int TEMPO_RANGE = 160;   /* the default, tenths of a per cent: +-16 % */
 	int m_tempo_range = TEMPO_RANGE;
+	int m_separating = -1;
+	int m_sync_seen = 0;   /* ticks, for the choice looked at each half second */
 	void tempo_menu(const QPoint &at);
 	void keep_beats(snurra_beat_grid grid);
 	void beat_menu(const QPoint &at);

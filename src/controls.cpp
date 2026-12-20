@@ -1,4 +1,5 @@
 #include "snurra/controls.h"
+#include "snurra/clock.h"
 #include "snurra/in_window.h"
 
 #include <QAbstractButton>
@@ -513,4 +514,22 @@ QToolButton *snurra_help_button(QWidget *parent) {
 		else QWhatsThis::enterWhatsThisMode();
 	});
 	return button;
+}
+
+void snurra_paint_loading(QPainter &painter, const QRect &in, double share, const QPalette &palette) {
+	const int thick = std::clamp(in.height() / 12, 3, 6);
+	const QRect foot(in.left(), in.bottom() + 1 - thick, in.width(), thick);
+	QColor ground = palette.color(QPalette::WindowText);
+	ground.setAlphaF(0.25f);
+	painter.fillRect(foot, ground);
+	const int whole = foot.width();
+	if (share >= 0) {
+		painter.fillRect(QRect(foot.left(), foot.top(), int(std::lround(std::clamp(share, 0.0, 1.0) * whole)), thick), palette.color(QPalette::Highlight));
+		return;
+	}
+	constexpr qint64 THERE_AND_BACK_US = 2400000;
+	const double at = double(snurra_clock_us() % THERE_AND_BACK_US) / double(THERE_AND_BACK_US);
+	const double way = at < 0.5 ? 2 * at : 2 - 2 * at;
+	const int piece = std::max(8, whole / 5);
+	painter.fillRect(QRect(foot.left() + int(std::lround(way * (whole - piece))), foot.top(), std::min(piece, whole), thick), palette.color(QPalette::Highlight));
 }

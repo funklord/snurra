@@ -1,6 +1,8 @@
 #ifndef SNURRA_NODE_H
 #define SNURRA_NODE_H
 
+#include <memory>
+#include <atomic>
 #include <QHash>
 #include <QList>
 #include <QPointer>
@@ -161,6 +163,16 @@ public:
 	/* mplayer's -loop: the group played `times` times in all, from the
 	 * timeline's start each time it ends of itself; 0 for ever. 1, once,
 	 * is the default. */
+	/*
+	 * On from the last file to the one after it in its folder, and from a
+	 * folder's last to the next folder's first, no further than `root`
+	 * (sound_ends.h; empty: root_for's), with nothing between; what has been
+	 * played goes from the window as it ends. Kept for the next start where
+	 * `keep`. A window of several lanes is a mix, and ends where it ends.
+	 */
+	void set_play_on(bool on, const QString &root = QString(), bool keep = false);
+	bool plays_on() const { return m_play_on; }
+	static bool play_on_kept();
 	void set_loop(int times) { m_loops_left = times <= 0 ? -1 : times - 1; }
 
 protected:
@@ -401,6 +413,14 @@ private:
 	qint64 m_last_started = 0;   /* the last crossfade taken: its start */
 	qint64 m_last_stopped = 0;   /* and its end */
 	bool m_stays_open = false;
+	bool m_play_on = false;
+	QString m_play_on_root;
+	QString m_play_on_after;        /* what the one after is being looked for, or was not found */
+	bool m_play_on_now = false;     /* and is wanted at once: > was pressed */
+	std::shared_ptr<std::atomic<bool>> m_play_on_stop;
+	QPointer<snurra_tile> m_play_on_played;   /* ended, to go */
+	void look_on(snurra_tile *last);
+	void run_play_on();
 	int m_loops_left = 0;           /* plays still to come; -1 for ever */
 	bool m_sounding = false;        /* some tile played at the last tick */
 	bool m_stopped = false;         /* by a pause or a tile going: not an end */

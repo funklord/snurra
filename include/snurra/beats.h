@@ -246,8 +246,11 @@ public:
 	snurra_beats(std::shared_ptr<snurra_bytes> bytes, const QString &name, int rate,
 	             std::function<void(const snurra_beat_grid &)> done);
 	~snurra_beats();
+	/* All of it heard, or given up. */
+	bool done() const { return m_done.load(std::memory_order_acquire); }
 
 private:
+	std::atomic<bool> m_done{ false };
 	std::atomic<bool> m_stop{ false };
 	std::thread m_thread;
 };

@@ -33,6 +33,7 @@ bool snurra_recording::start(const QString &path) {
 	m_lost.store(0);
 	m_failed.store(false);
 	m_end.store(false);
+	m_held.store(false);
 	m_going.store(true, std::memory_order_release);
 	m_writer = std::thread([this] { write_on(); });
 	m_open.store(true, std::memory_order_release);
@@ -50,6 +51,10 @@ bool snurra_recording::stop() {
 
 void snurra_recording::put(const float *sound, int frames) {
 	if (!m_open.load(std::memory_order_acquire)) return;
+	if (m_held.load(std::memory_order_acquire)) {
+		if (std::all_of(sound, sound + 2 * frames, [](float one) { return one == 0; })) return;
+		m_held.store(false, std::memory_order_release);
+	}
 	const int64_t put = m_put.load(std::memory_order_relaxed);
 	if (put + frames - m_got.load(std::memory_order_acquire) > m_room) {
 		m_lost.fetch_add(frames, std::memory_order_relaxed);

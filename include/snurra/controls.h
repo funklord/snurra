@@ -101,8 +101,15 @@ bool snurra_shown_active(const class QAbstractButton *button);
  * holder 2026-12-15: "a question mark cursor button to tell us what the
  * buttons do"). A finger has no hover, so no tooltip, and this is how a
  * phone reads them. */
+class QRect;
+class QPalette;
+class QPainter;
 class QToolButton *snurra_help_button(QWidget *parent);
 void snurra_menu_on_hold(QWidget *widget);
+/* A loading bar drawn along the foot of `in`: `share` of it, 0 to 1, or a
+ * piece going to and fro where that is under 0, by the clock, so every one
+ * on a window goes together. */
+void snurra_paint_loading(QPainter &painter, const QRect &in, double share, const QPalette &palette);
 /* The same for a press on `widget` asking `asking`'s menu -- a list's
  * viewport its list's, whose menu is asked at viewport places -- and
  * taken off again with `on` false, for a list a mouse uses too: held,

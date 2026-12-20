@@ -27,8 +27,12 @@ empty widget named after it. Each deck and the master has a DJ mixer's
 effects and a remix unit's scenes, rolls, releases and drum pads, on all
 of the sound or its lows, mids or highs alone. Auto DJ plays the
 listed tunes by itself, mixing each into the next; a deck set to
-**continuous** goes on into the next track of a mix, or the next file,
-with no gap and no silence between them. Behind each channel's
+**continuous** goes on into the next track of a mix, or the next file, and
+from a folder into the one after it, with no gap and no silence between them.
+A file dropped on a deck that plays is switched to on the beat, in its tempo.
+**sync** plays a deck in time with the other -- a right-click chooses the
+tempo or the beat alone -- and **tone** brings its bass, middle and treble to
+the other's balance. Space pauses all of it and plays it again. Behind each channel's
 EQ a spectrum shows what the EQ is doing. One button records all it sends
 out as you play it; a set laid out in a window is saved as a file that
 opens as it was, or rendered to a file

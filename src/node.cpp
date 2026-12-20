@@ -36,6 +36,7 @@
 #include <QStyle>
 #include <QToolButton>
 #include <QMenu>
+#include <QLoggingCategory>
 #include <QMessageBox>
 #include <QScreen>
 #include <QGuiApplication>
@@ -44,6 +45,8 @@
 #include <QMap>
 #include <QProcess>
 #include <QProgressDialog>
+#include <QSettings>
+#include <QThreadPool>
 #include <QSizeGrip>
 #include <QDialog>
 #include <QTimer>
@@ -65,17 +68,22 @@
 #include "snurra/separate.h"
 #endif
 #include "snurra/engine.h"
+#include "snurra/library.h"
 #include "snurra/marker.h"
 #include "snurra/record_button.h"
+#include "snurra/recording.h"
 #include "snurra/render.h"
 #include "snurra/set_file.h"
 #include "snurra/midi.h"
 #include "snurra/snap.h"
+#include "snurra/sound_ends.h"
 #include "snurra/source.h"
 #include "snurra/tile.h"
 
 using namespace snurra_wire::timing;
 using snurra_wire::TILE_MIME;
+
+Q_LOGGING_CATEGORY(node_log, "snurra.player", QtInfoMsg)
 
 static QString &about_text() {
 	static QString text;
@@ -1339,6 +1347,7 @@ void snurra_node::run_trains() {
 				 * stopped (below), and the next fell silent with it. */
 				if (before->controls() && it->next && it->next->playing()) it->next->set_controls(true);
 				before->set_controls(false);
+				if (m_play_on && rows().size() == 1 && it->next && it->next->playing()) m_play_on_played = before;
 			}
 			/* Its fade out is done with: played again, it is heard. */
 			before->deck()->fade(0, 0, 1, 1);
@@ -1384,6 +1393,7 @@ void snurra_node::run_trains() {
 		m_following.insert(tile, following{ next, start });
 	}
 	show_crossfades();
+	run_play_on();
 
 	/* An end, not a pause: the group plays again from the start while
 	 * -loop has plays left. */
@@ -1395,6 +1405,83 @@ void snurra_node::run_trains() {
 		sounding = true;
 	}
 	m_sounding = sounding;
+}
+
+bool snurra_node::play_on_kept() {
+	return QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("player/play_on"), false).toBool();
+}
+
+void snurra_node::set_play_on(bool on, const QString &root, bool keep) {
+	m_play_on = on;
+	m_play_on_root = root;
+	m_play_on_after.clear();
+	m_play_on_now = false;
+	if (m_play_on_stop) m_play_on_stop->store(true);
+	m_play_on_stop.reset();
+	if (keep) {
+		/* Off is how it is unless it was turned on: no choice to keep. */
+		QSettings settings(QStringLiteral("snurra"), QStringLiteral("snurra"));
+		if (on) settings.setValue(QStringLiteral("player/play_on"), true);
+		else settings.remove(QStringLiteral("player/play_on"));
+	}
+	qCInfo(node_log, "playing on through the folder %s", on ? "on" : "off");
+}
+
+/* On every tick of the trains: what has been played taken away, and what
+ * comes after the last looked for well before its end. */
+void snurra_node::run_play_on() {
+	if (m_play_on_played) {
+		snurra_tile *played = m_play_on_played;
+		m_play_on_played = nullptr;
+		/* A hand back on it, it is being played again: it stays. */
+		if (m_tiles.contains(played) && !played->playing() && m_tiles.size() > 1) {
+			qCDebug(node_log, "%s played: taken from the window", qUtf8Printable(played->state().source));
+			remove_tile(played);
+		}
+	}
+	if (!m_play_on || m_loops_left != 0 || follows_decks() || rows().size() != 1) return;
+	snurra_tile *last = lane(rows().first()).last();
+	if (!last->playing() || last->live() || !last->deck()->opened() || last->deck()->length() <= 0) return;
+	constexpr double AHEAD_S = 20;
+	const double left = double(last->deck()->length() - last->frame_now()) / last->deck()->rate() / std::max(0.25, double(last->tempo()));
+	if (left < AHEAD_S) look_on(last);
+}
+
+void snurra_node::look_on(snurra_tile *last) {
+	const QString now = last->state().source;
+	if (m_play_on_after == now || !QFileInfo(now).isFile()) return;
+	m_play_on_after = now;
+	const auto stop = m_play_on_stop = std::make_shared<std::atomic<bool>>(false);
+	const int rate = m_engine->rate();
+	const QString root = m_play_on_root.isEmpty() ? snurra_sound_ends::root_for(now, snurra_library::usual_folder()) : m_play_on_root;
+	QPointer<snurra_node> self = this;
+	QPointer<snurra_tile> held = last;
+	QThreadPool::globalInstance()->start([self, held, stop, rate, now, root] {
+		const snurra_sound_ends::next_t next =
+		        snurra_sound_ends::next_after(now, snurra_sound_ends::after_in_folder(now), root, rate, [stop] { return stop->load(); });
+		QMetaObject::invokeMethod(QCoreApplication::instance(), [self, held, stop, now, next] {
+			if (!self || !held || stop->load() || !self->m_play_on || !self->m_tiles.contains(held)) return;
+			const bool at_once = self->m_play_on_now;
+			self->m_play_on_now = false;
+			if (next.path.isEmpty()) {
+				qCInfo(node_log, "%s is the last of its folders: nothing is played after it", qUtf8Printable(now));
+				return;
+			}
+			/* Something else was put after it meanwhile. */
+			if (self->lane(held->row()).last() != held) return;
+			qCInfo(node_log, "after %s comes %s", qUtf8Printable(now), qUtf8Printable(next.path));
+			snurra_tile_state state;
+			state.source = next.path;
+			state.duration_us = 180000000;
+			state.sampled_at_us = snurra_clock_us();
+			state.row = held->row();
+			state.column = held->column() + 1;
+			state.level = held->level();
+			state.overlap_us = 0;   /* straight after: an album's tracks run on into each other */
+			snurra_tile *tile = self->add_tile(state);
+			if (at_once && tile) self->step_train(held, 1);
+		}, Qt::QueuedConnection);
+	});
 }
 
 /*
@@ -1604,7 +1691,13 @@ void snurra_node::step_train(snurra_tile *tile, int direction) {
 	for (snurra_tile *candidate : tiles)
 		if (candidate->playing()) now = candidate;
 	const int to = qBound(0, int(tiles.indexOf(now)) + direction, int(tiles.size()) - 1);
-	if (direction > 0 && to == tiles.indexOf(now)) return;   /* after the last: nothing */
+	if (direction > 0 && to == tiles.indexOf(now)) {
+		/* After the last: the folder's next, where it is played on. */
+		if (!m_play_on || rows().size() != 1) return;
+		m_play_on_now = true;
+		look_on(now);
+		return;
+	}
 	snurra_tile *next = tiles.at(to);
 	seek_group(next, next->offset_us());
 }
@@ -1758,8 +1851,9 @@ bool snurra_node::sync(snurra_tile *tile) {
 		}
 	if (!leader) return false;
 	/* The phase bent out as a nudge, kept as the lane's offset too. */
-	const qint64 delta_us = tile->match_beat_of(leader);
-	if (delta_us != 0) nudge_lane(tile, delta_us);
+	const snurra_tile::sync_t kind = snurra_tile::chosen_sync();
+	const qint64 delta_us = tile->match_beat_of(leader, kind != snurra_tile::sync_place);
+	if (delta_us != 0 && kind != snurra_tile::sync_tempo) nudge_lane(tile, delta_us);
 	return true;
 }
 
@@ -2505,6 +2599,12 @@ void snurra_node::contextMenuEvent(QContextMenuEvent *event) {
 		}
 		menu.addSeparator();
 	}
+	QAction *onward = menu.addAction(tr("Play on through the folder"));
+	onward->setObjectName(QStringLiteral("snurra-play-on"));
+	onward->setToolTip(tr("After the last file here, the next in its folder, and then the next folder"));
+	onward->setCheckable(true);
+	onward->setChecked(m_play_on);
+	connect(onward, &QAction::triggered, this, [this](bool on) { set_play_on(on, m_play_on_root, true); });
 	QAction *decks = menu.addAction(tr("Open in the decks"));
 	decks->setToolTip(tr("This player onto a DJ's decks, each track on its deck"));
 	connect(decks, &QAction::triggered, this, &snurra_node::open_decks);
@@ -3424,6 +3524,8 @@ void snurra_node::keyPressEvent(QKeyEvent *event) {
 	case Qt::Key_MediaPlay:   /* most keyboards' one key, whichever way it stands */
 	case Qt::Key_P:
 		if (!tile->playing() && !tile->controls()) tile->set_controls(true);
+		/* A recording waits too, and goes on with what sounds next. */
+		if (tile->playing() && m_engine && m_engine->recording_made() && m_engine->recording_made()->going()) m_engine->recording().hold();
 		tile->request_playing(!tile->playing());
 		break;
 	/* mplayer's two levels, at the track's step (sec 4): the arrows left

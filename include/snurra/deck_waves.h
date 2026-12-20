@@ -52,6 +52,10 @@ public:
 	};
 	struct deck {
 		bool loaded = false;
+		/* Something of it still being made ready: its share, 0 to 1, or
+		 * under 0 where that is not known. */
+		bool loading = false;
+		double loading_share = -1;
 		double seconds = 0;   /* where its playhead is, in the track */
 		double beat = 0;      /* seconds a beat, 0 for none */
 		double first = 0;     /* a beat, in seconds into the track */

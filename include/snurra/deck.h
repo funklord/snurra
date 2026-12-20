@@ -288,6 +288,11 @@ public:
 	/* Any layout of bands (eq.h). A new layout is heard once the old has
 	 * faded out to the dry track and the new in, 10 ms each way. */
 	void set_eq(const snurra_eq &eq);
+	/* Under the EQ and unseen by it: so much more of the bass, the middle
+	 * and the treble, in dB, to bring this tune to another's balance
+	 * (tone.h). A band killed stays so. */
+	void set_tone(const float add[3]);
+	float tone(int band) const { return m_tone_db[band].load(std::memory_order_relaxed); }
 	/*
 	 * A DJ mixer's filter, one knob (Traktor's and Mixxx's quick filter):
 	 * -1 to 0 a low pass swept down from the top of hearing to 80 Hz, 0
@@ -559,6 +564,7 @@ private:
 	void make_sample();
 	std::atomic<float> m_trim{ 1 };
 	float m_trim_now = -1;   /* the callback's: where the trim has got to; -1 before the first */
+	std::atomic<float> m_tone_db[3] = {};
 	std::atomic<float> m_eq_db[SNURRA_EQ_BANDS] = {};   /* asked, by the grid's narrowest bands */
 	std::atomic<int> m_eq_splits{ snurra_eq::THREE };     /* asked: the layout */
 	/* The callback's own: the isolator's fixed crossovers (make_eq), each

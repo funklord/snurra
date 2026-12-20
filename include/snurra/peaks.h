@@ -88,8 +88,11 @@ public:
 	snurra_peaks(std::function<std::unique_ptr<snurra_source>(std::function<bool()> stopped)> open, int columns,
 	             snurra_peaks_piece piece, int rate = 48000);
 	~snurra_peaks();
+	/* Nothing more to come: all read, or given up. */
+	bool done() const { return m_done.load(std::memory_order_acquire); }
 
 private:
+	std::atomic<bool> m_done{ false };
 	std::atomic<bool> m_stop{ false };
 	std::thread m_thread;
 };

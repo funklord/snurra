@@ -40,6 +40,8 @@ public:
 	void set_tile(snurra_tile *tile);
 	/* What an empty deck's title says, where the layout has no other
 	 * place for how to fill it. */
+	/* What is to come on the deck, in the artist's place until then. */
+	void set_coming(const QString &said);
 	void set_empty_text(const QString &said);
 	/* The deck its phase meter is read against: the one heard most, set
 	 * by the deck view; none, or itself, shows no meter. */

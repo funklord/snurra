@@ -1,10 +1,16 @@
 #include "snurra/embed.h"
 #include "snurra/in_window.h"
 #include "snurra/eq_knobs.h"
+#include "snurra/scan.h"
+#include "snurra/scan_steps.h"
 #include "snurra/scanner.h"
+#include <QJsonArray>
+#include <QJsonObject>
 #include "qtkit/qtkit_flow_layout.h"
 
 #include <QAbstractButton>
+#include <QApplication>
+#include <QShortcut>
 #include <QAction>
 #include <QDial>
 #include <QLocalServer>
@@ -88,6 +94,7 @@
 #include "snurra/mixer.h"
 #include "snurra/rating.h"
 #include "snurra/sound_ends.h"
+#include "snurra/tone.h"
 #include "snurra/tap.h"
 #include "snurra/controls.h"
 #include "snurra/peaks.h"
@@ -207,6 +214,23 @@ public:
 		onward->setAccessibleName(QObject::tr("Continuous play"));
 		onward->setToolTip(QObject::tr("When this tune ends the next one follows on the same deck with no pause: the next track of the mix, or the next tune in the music below; silence at either end is left out"));
 		onward->setCheckable(true);
+		/* Tone matching, a switch a deck (the holder, 2026-12-19), kept. */
+		evened = new QToolButton(this);
+		evened->setObjectName(QStringLiteral("snurra-deck-tone"));
+		evened->setText(QObject::tr("tone"));
+		evened->setAccessibleName(QObject::tr("Tone matching"));
+		evened->setToolTip(QObject::tr("This deck's bass, middle and treble brought to the balance of the tune playing on the other, set while this one is not heard"));
+		evened->setCheckable(true);
+		onward->setContextMenuPolicy(Qt::CustomContextMenu);
+		snurra_menu_on_hold(onward);
+		QObject::connect(onward, &QWidget::customContextMenuRequested, this, [this](const QPoint &at) {
+			QMenu menu(this);
+			QAction *tone = menu.addAction(QObject::tr("Tone matching"));
+			tone->setCheckable(true);
+			tone->setChecked(evened->isChecked());
+			QObject::connect(tone, &QAction::triggered, evened, &QAbstractButton::setChecked);
+			snurra_exec_menu(&menu, this, onward->mapToGlobal(at));
+		});
 		/* A deck in a player unfolded: gather it back into one deck. */
 		fold = new QToolButton(this);
 		fold->setText(QObject::tr("Fold back into one deck"));
@@ -236,6 +260,7 @@ public:
 		right->setObjectName(QStringLiteral("snurra-deck-tools-right"));
 		qtkit_flow_layout *flow = new qtkit_flow_layout(right, 0);
 		flow->addWidget(onward);
+		flow->addWidget(evened);
 		flow->addWidget(listen);
 		flow->addWidget(side);
 		tools->addWidget(right);
@@ -296,6 +321,13 @@ public:
 		next_looking = false;
 		if (next_stop) next_stop->store(true);
 		next_stop.reset();
+		if (!cutting.isEmpty()) {
+			cutting.clear();
+			if (tile) {
+				tile->set_end_us(cut_end_was);
+				head->set_tile(tile);
+			}
+		}
 		if (tile) {
 			tile->deck()->set_sound_end(0);
 			tile->deck()->set_beyond({});
@@ -367,6 +399,11 @@ public:
 	QToolButton *side;
 	QToolButton *listen;
 	QToolButton *onward;
+	/* Tone matching (tone.h): its switch, and what its tune was heard to be. */
+	QToolButton *evened;
+	snurra_tone tone;
+	QString tone_of;
+	bool tone_set = false;   /* for the tune on it now */
 	/*
 	 * Continuous play (play_on): the tune to follow, a tile with no place
 	 * yet whose deck waits for this one's last frame; where this one's
@@ -381,6 +418,10 @@ public:
 	bool ends_known = false, next_looking = false, next_none = false;
 	int next_asked = 0;
 	std::shared_ptr<std::atomic<bool>> next_stop;
+	/* A file dropped while this plays (cut_to): what it is, and where this
+	 * one was to end before it was made to end there. */
+	QString cutting;
+	qint64 cut_end_was = -1;
 	QMenu *listen_menu = nullptr;   /* a player's tracks, while it holds one */
 	QToolButton *fold;
 	QToolButton *unfold;
@@ -787,6 +828,14 @@ public:
 	/* ---- continuous play (sec 3f) ---- */
 	QTimer *onward = nullptr;   /* while any deck plays on */
 	void play_on(int deck);
+	void run_onward();
+	/* Each deck's tune heard for its balance, and one that asks for it
+	 * brought to the other's: twice a second. */
+	void even_tones();
+	int even_count = 0;
+	/* Something put on a deck that plays, switched to at the best moment. */
+	void cut_to(int deck, const snurra_media &media);
+	void set_cut(int deck, const snurra_media &media, int64_t first, int64_t length, const snurra_beat_grid &grid, const std::vector<float> &begins);
 	void find_ends(int deck);
 	void look_next(int deck);
 	void set_next(int deck, const QString &path, int64_t first, int64_t length, const std::vector<float> &begins);
@@ -929,6 +978,10 @@ public:
 	QString rates;   /* "", by itself; "output"; "input" */
 	void choose_rated();
 	void stop_preview();
+	/* Space: all that plays paused, and the same again from where it was. */
+	void pause_all();
+	std::vector<QPointer<snurra_tile>> paused;   /* by it, in step */
+	bool paused_score = false;
 	int chosen_listener = 0;     /* the one a "listen here" moves */
 	QTimer *follow = nullptr;
 	void plug(int listener, int deck, int track = -1);
@@ -1318,6 +1371,9 @@ public:
 		/* Elsewhere it gives way as the buttons above do, not holding the
 		 * view wider than it was. */
 		deck->onward->setMinimumWidth(touch ? 0 : 1);
+		/* A phone's deck has no room for one more: held, "continuous" has it. */
+		deck->evened->setVisible(!touch);
+		deck->evened->setMinimumWidth(1);
 		deck->onward->setSizePolicy(touch ? QSizePolicy::Fixed : QSizePolicy::Preferred, QSizePolicy::Fixed);
 		const bool wide = layout_now == QLatin1String("phone-wide");
 		deck->effects->set_touch(touch, touch && wide);
@@ -1357,6 +1413,7 @@ public:
 	/* Tracks being separated into stems from the library (sec 3e), one
 	 * after another; the first is the one Demucs has. */
 	snurra_separation *separation = nullptr;
+	int separated_percent = 0;
 	QStringList separating;
 	/* Of those, the ones a load asked for (separate on load): no progress
 	 * window, and a failure said in the log, not in a box. */
@@ -2172,14 +2229,15 @@ bool snurra_dj_private::fold() {
 }
 
 /* The tempo that puts a tune of `own` BPM in step with `heard`, at half or
- * double time too; as recorded where that is more than 6 % off, or either
- * is not known. */
+ * double time too, however far that is (the holder, 2026-12-19: "eliminate
+ * the limits on pitch/speed up and down when automixing"; it was as recorded
+ * from 6 % off); as recorded where either is not known. */
 static double matching_tempo(double heard, double own) {
 	if (heard <= 0 || own <= 0) return 1;
 	double tempo = heard / own;
 	for (const double octave : { 2.0, 0.5 })
 		if (std::abs(std::log2(tempo * octave)) < std::abs(std::log2(tempo))) tempo *= octave;
-	return std::abs(tempo - 1) > 0.06 ? 1 : tempo;
+	return tempo;
 }
 
 /* A tune cued, its beats found since the list was read: in tempo with the
@@ -2967,6 +3025,17 @@ QString snurra_dj::socket_path() const {
 
 snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snurra_dj_private>()) {
 	d->q = this;
+	/* Space pauses everything, and plays it again, wherever the hand was
+	 * last -- typed, in a field; pressed, on a button come to by Tab, which
+	 * is how a keyboard presses one. */
+	QShortcut *space = new QShortcut(QKeySequence(Qt::Key_Space), this, nullptr, nullptr, Qt::WidgetWithChildrenShortcut);
+	space->setObjectName(QStringLiteral("snurra-pause-all"));
+	space->setAutoRepeat(false);
+	connect(space, &QShortcut::activated, this, [this] {
+		QAbstractButton *button = qobject_cast<QAbstractButton *>(QApplication::focusWidget());
+		if (button && button->focusPolicy() == Qt::TabFocus) button->click();
+		else d->pause_all();
+	});
 	/* Decks are scratched: six seconds of each kept to scratch back
 	 * through (some 2.3 MB a deck at 48 kHz). */
 	snurra_tile::set_scratch_seconds(6);
@@ -4089,6 +4158,185 @@ void snurra_dj_private::loaded(const QString &path) {
 #endif
 }
 
+/* What comes after is this deck's: at its fader, its EQ, and -- where the
+ * two are not matched to each other -- its tempo. */
+static void as_the_deck(snurra_tile &next, const snurra_tile &tile, bool tempo) {
+	const snurra_tile_state state = tile.state(), then = next.state();
+	if (then.level != state.level) next.set_level(state.level);
+	if (next.gain_db() != tile.gain_db()) next.set_gain_db(tile.gain_db());
+	if (next.filter() != tile.filter()) next.set_filter(tile.filter());
+	if (!(then.eq == state.eq)) next.set_eq(state.eq);
+	if (tempo && then.tempo != state.tempo) next.set_tempo(state.tempo);
+	if (then.key_lock != state.key_lock) next.set_key_lock(state.key_lock);
+	if (tempo && then.key_shift != state.key_shift) next.set_key_shift(state.key_shift);
+	next.deck()->set_mix(tile.deck()->mix());
+}
+
+void snurra_dj_private::run_onward() {
+	if (!onward) {
+		onward = new QTimer(q);
+		onward->setInterval(50);
+		QObject::connect(onward, &QTimer::timeout, q, [this] {
+			bool any = false;
+			for (int deck = 0; deck < decks.size(); ++deck) {
+				play_on(deck);
+				any = any || decks[deck]->onward->isChecked() || decks[deck]->next || !decks[deck]->cutting.isEmpty();
+			}
+			if (!any) onward->stop();
+		});
+	}
+	onward->start();
+}
+
+void snurra_dj_private::even_tones() {
+	bool any = false;
+	for (dj_deck *one : decks) any = any || one->evened->isChecked();
+	for (int i = 0; i < decks.size(); ++i) {
+		dj_deck *place = decks[i];
+		snurra_tile *tile = place->tile;
+		if (!any || !tile || !tile->state().player.empty() || tile->live()) continue;
+		const QString source = tile->state().sound_source();
+		if (place->tone_of != source) {
+			place->tone_of = source;
+			place->tone = {};
+			place->tone_set = false;
+			if (!QFileInfo(source).isFile()) continue;
+			const int rate = engine->rate();
+			QPointer<dj_deck> held = place;
+			QThreadPool::globalInstance()->start([held, source, rate] {
+				snurra_tone tone;
+				if (const std::unique_ptr<snurra_source> file = snurra_open_source(source, rate, 0); file && !file->stand_in()) tone = snurra_tone_of(*file, rate);
+				QMetaObject::invokeMethod(QCoreApplication::instance(), [held, source, tone] {
+					if (held && held->tone_of == source) held->tone = tone;
+				}, Qt::QueuedConnection);
+			});
+		}
+		if (!place->evened->isChecked()) continue;
+		/* Heard, it is left as it is: a change under the ear is the hand's. */
+		const bool heard = tile->playing() && tile->deck()->heard_gain() > 0.02f;
+		if (place->tone_set && heard) continue;
+		const snurra_tile *lead = nullptr;
+		const dj_deck *from = nullptr;
+		for (const dj_deck *other : decks)
+			if (other != place && other->tile && other->tile->playing() && other->tone.known
+			    && (!lead || other->tile->deck()->heard_gain() > lead->deck()->heard_gain())) {
+				lead = other->tile;
+				from = other;
+			}
+		if (!lead || !place->tone.known) continue;
+		/* As that one sounds, what it was itself given counted in. */
+		snurra_tone theirs = from->tone;
+		for (int band = 0; band < 3; ++band) theirs.db[band] += double(lead->deck()->tone(band));
+		float add[3];
+		snurra_tone_match(place->tone, theirs, add);
+		const bool same = std::abs(add[0] - tile->deck()->tone(0)) < 0.05f && std::abs(add[1] - tile->deck()->tone(1)) < 0.05f && std::abs(add[2] - tile->deck()->tone(2)) < 0.05f;
+		place->tone_set = true;
+		if (same) continue;
+		tile->deck()->set_tone(add);
+		place->evened->setToolTip(QObject::tr("Brought to the balance of %1: bass %2 dB, middle %3 dB, treble %4 dB").arg(lead->title())
+		                                  .arg(double(add[0]), 0, 'f', 1).arg(double(add[1]), 0, 'f', 1).arg(double(add[2]), 0, 'f', 1));
+		qCInfo(decks_log, "deck %d's tone to %s's: bass %+.1f, middle %+.1f, treble %+.1f dB", i + 1, qUtf8Printable(lead->title()), double(add[0]), double(add[1]), double(add[2]));
+	}
+}
+
+/*
+ * A file dropped on a deck that plays (the holder, 2026-12-19: "it should
+ * try to automix them together with a direct switch over at the most
+ * opportune moment and continue playing the new track"): its beats found, at
+ * a glance where they are not known; its tempo matched; and the one playing
+ * ended, to the frame, where a part of it begins, or else on every fourth
+ * bar's line, the new one's first beat straight after. Until then the deck
+ * plays as it did and says what is coming; loaded, unloaded or dropped on
+ * again, the last thing asked stands. Where no beat is known, at once.
+ */
+void snurra_dj_private::cut_to(int i, const snurra_media &media) {
+	dj_deck *place = decks[i];
+	place->drop_next();
+	place->cutting = media.path;
+	place->cut_end_was = place->tile->state().end_us;
+	place->head->set_coming(QObject::tr("next: %1").arg(snurra_title_of(media.path)));
+	const int rate = engine->rate(), asked = ++place->next_asked;
+	const auto stop = place->next_stop = std::make_shared<std::atomic<bool>>(false);
+	QPointer<snurra_dj> self = q;
+	QPointer<dj_deck> held = place;
+	run_onward();
+	QThreadPool::globalInstance()->start([this, self, held, stop, asked, rate, media, i] {
+		const auto stopped = [stop] { return stop->load(); };
+		const snurra_sound_ends::next_t next = snurra_sound_ends::next_after(media.path, { media.path }, QString(), rate, stopped);
+		snurra_beat_grid grid;
+		if (!next.path.isEmpty() && !stopped() && !snurra_cached_beats(media.path, -1, rate, grid))
+			if (const std::unique_ptr<snurra_source> file = snurra_open_source(media.path, rate, 0, stopped)) grid = snurra_glance_beats(*file, rate, stopped);
+		if (stopped()) return;
+		QMetaObject::invokeMethod(QCoreApplication::instance(), [this, self, held, asked, i, media, next, grid] {
+			if (!self || !held || held->next_asked != asked) return;
+			if (next.path.isEmpty()) {
+				qCWarning(decks_log, "%s was dropped on deck %d and cannot be played: the deck plays on as it was", qUtf8Printable(media.path), i + 1);
+				held->drop_next();
+				emit self->failed(held->name, snurra_dj::tr("snurra cannot play %1: it is not sound or video it can read.").arg(snurra_title_of(media.path)));
+				return;
+			}
+			set_cut(i, media, next.first, next.length, grid, next.begins);
+		}, Qt::QueuedConnection);
+	});
+}
+
+void snurra_dj_private::set_cut(int i, const snurra_media &media, int64_t first, int64_t length, const snurra_beat_grid &grid, const std::vector<float> &begins) {
+	dj_deck *place = decks[i];
+	snurra_tile *tile = place->tile;
+	if (!tile) return;
+	if (!tile->playing()) {
+		/* Stopped while its beats were looked for: then simply loaded. */
+		snurra_media again = media;
+		place->drop_next();
+		q->load(i, again);
+		return;
+	}
+	const int rate = engine->rate();
+	const snurra_beat_grid mine = tile->beats_here();
+	const double tempo = std::max(0.25, double(tile->tempo()));
+	if (media.from_us > 0) first = snurra_us_to_frames(media.from_us, rate);
+	/* The new one from its first beat, not the half of one before it. */
+	if (grid.valid()) first = std::max(first, int64_t(std::llround(grid.first + std::ceil((double(first) - grid.first) / grid.period - 0.02) * grid.period)));
+	/* The moment: a second and a half off, for its reader to be there. */
+	const int64_t soonest = tile->frame_now() + int64_t(1.5 * rate * tempo), end = tile->deck()->length();
+	int64_t at = soonest;
+	QString why = QObject::tr("no beat known");
+	if (mine.valid()) {
+		constexpr int BEATS = 16;
+		const auto line = [&](double frame) { return mine.first + std::round((frame - mine.first) / mine.period) * mine.period; };
+		at = int64_t(std::llround(mine.first + std::ceil((double(soonest) - mine.first) / (BEATS * mine.period)) * BEATS * mine.period));
+		why = QObject::tr("the fourth bar's line");
+		/* A part of it beginning before then, or soon after, is better. */
+		for (const QJsonValue &one : snurra_known_scans(tile->state().sound_source()).value(QStringLiteral("sections")).value.value(QLatin1String("cues")).toArray()) {
+			const int64_t part = int64_t(std::llround(line(double(snurra_us_to_frames(qint64(one.toObject().value(QLatin1String("at_us")).toDouble()), rate)))));
+			if (part < soonest || part > soonest + int64_t(2 * BEATS * mine.period)) continue;
+			at = part;
+			why = one.toObject().value(QLatin1String("name")).toString();
+			break;
+		}
+	}
+	if (end > 0) at = std::min(at, end);
+	snurra_tile_state state = tile->state();
+	snurra_tile_state next;
+	next.source = media.path;
+	next.duration_us = snurra_frames_to_us(length, rate);
+	next.position_us = snurra_frames_to_us(first, rate);
+	next.sampled_at_us = snurra_clock_us();
+	next.playing = true;
+	next.level = state.level;
+	next.tempo = float(matching_tempo(mine.valid() ? mine.bpm() * tempo : 0, grid.valid() ? grid.bpm() : 0));
+	next.key_lock = state.key_lock;
+	next.eq = state.eq;
+	if (media.to_us > media.from_us) next.end_us = media.to_us;
+	place->next = snurra_tile::embedded(*engine, next, nullptr, nullptr, nullptr, false, tile->deck());
+	place->next->hide();
+	tile->deck()->set_beyond(begins);
+	tile->set_end_us(snurra_frames_to_us(at, rate));
+	qCInfo(decks_log, "deck %d cuts from %s to %s in %.1f s, at its frame %lld (%s), at %.1f %% of its own tempo", i + 1, qUtf8Printable(state.source), qUtf8Printable(media.path),
+	       double(at - tile->frame_now()) / rate / tempo, qlonglong(at), qUtf8Printable(why), double(next.tempo) * 100);
+	play_on(i);
+}
+
 /*
  * Continuous play on a deck (the holder, 2026-12-16: "it picks up the next
  * tune after it, if it is a mix like this, or if it's cut up into files ...
@@ -4110,6 +4358,11 @@ void snurra_dj_private::play_on(int i) {
 	}
 	/* Waiting for a deck that has gone from here, it would wait for ever. */
 	if (place->next && (!tile || place->next->deck()->waits_for() != tile->deck())) place->drop_next();
+	/* What was dropped on it comes next, whatever else would. */
+	if (!place->cutting.isEmpty()) {
+		if (place->next) as_the_deck(*place->next, *tile, false);
+		return;
+	}
 	if (!place->onward->isChecked() || !tile || score || !tile->state().player.empty() || tile->live()) {
 		if (place->next || place->next_looking) place->drop_next();
 		return;
@@ -4144,16 +4397,7 @@ void snurra_dj_private::play_on(int i) {
 	if (place->next) {
 		/* As the deck is set until the very end: what comes after is this
 		 * deck's, at its fader, its tempo and its EQ. */
-		snurra_tile *next = place->next;
-		const snurra_tile_state then = next->state();
-		if (then.level != state.level) next->set_level(state.level);
-		if (next->gain_db() != tile->gain_db()) next->set_gain_db(tile->gain_db());
-		if (next->filter() != tile->filter()) next->set_filter(tile->filter());
-		if (!(then.eq == state.eq)) next->set_eq(state.eq);
-		if (then.tempo != state.tempo) next->set_tempo(state.tempo);
-		if (then.key_lock != state.key_lock) next->set_key_lock(state.key_lock);
-		if (then.key_shift != state.key_shift) next->set_key_shift(state.key_shift);
-		next->deck()->set_mix(tile->deck()->mix());
+		as_the_deck(*place->next, *tile, true);
 		tile->deck()->set_sound_end(place->sound_end);
 		return;
 	}
@@ -4189,8 +4433,9 @@ void snurra_dj_private::find_ends(int i) {
 }
 
 /* The tune after the deck's: in what the browser lists now; else as it
- * listed when this one was loaded; else in its folder. One that cannot be
- * played, or is silence all through, is passed over. */
+ * listed when this one was loaded; else in its folder; and after a folder's
+ * last, the next folder's (sound_ends.h). One that cannot be played, or is
+ * silence all through, is passed over. */
 void snurra_dj_private::look_next(int i) {
 	dj_deck *place = decks[i];
 	const QString now = place->tile->state().source;
@@ -4203,39 +4448,29 @@ void snurra_dj_private::look_next(int i) {
 	const auto stop = place->next_stop = std::make_shared<std::atomic<bool>>(false);
 	QPointer<snurra_dj> self = q;
 	QPointer<dj_deck> held = place;
-	QThreadPool::globalInstance()->start([this, self, held, stop, asked, rate, now, after, in_list, i] {
+	const QString root = snurra_sound_ends::root_for(now, browser->folder());
+	QThreadPool::globalInstance()->start([this, self, held, stop, asked, rate, now, after, list, in_list, root, i] {
 		const auto stopped = [stop] { return stop->load(); };
-		QString found;
-		int64_t first = -1, length = 0;
-		std::vector<float> begins;   /* its first tenth of a second, for the end before it (set_beyond) */
-		for (const QString &path : in_list ? after : snurra_sound_ends::after_in_folder(now)) {
-			if (stopped()) return;
-			const std::unique_ptr<snurra_source> file = snurra_open_source(path, rate, 0, stopped);
-			first = file && !file->stand_in() && file->length() > 0 ? snurra_sound_ends::first(*file, stopped) : -1;
-			if (first < 0) {
-				qCDebug(continuous_log, "passing over %s after %s: it cannot be played, or nothing in it sounds", qUtf8Printable(path), qUtf8Printable(now));
-				continue;
-			}
-			found = path;
-			length = file->length();
-			file->seek(first);
-			begins.assign(size_t(2 * (rate / 10)), 0.0f);
-			for (int had = 0; had < rate / 10;) {
-				const int n = file->read(begins.data() + 2 * had, rate / 10 - had);
-				if (n <= 0) break;
-				had += n;
-			}
-			break;
-		}
-		QMetaObject::invokeMethod(QCoreApplication::instance(), [this, self, held, asked, i, now, found, first, length, begins] {
+		/* Past the last, into the next folder: where what was listed is the
+		 * whole of the tune's own, or the tune was of none of it. A search, a
+		 * crate and a list of many folders are what was asked for, and end
+		 * where they end. */
+		const QString folder = QFileInfo(now).absolutePath();
+		const bool one = !in_list
+		                 || (std::all_of(list.begin(), list.end(), [&folder](const QString &path) { return QFileInfo(path).absolutePath() == folder; })
+		                     && list.size() == snurra_sound_ends::in_folder(folder).size());
+		const snurra_sound_ends::next_t next =
+		        snurra_sound_ends::next_after(now, in_list ? after : snurra_sound_ends::after_in_folder(now), one ? root : QString(), rate, stopped);
+		if (stopped()) return;
+		QMetaObject::invokeMethod(QCoreApplication::instance(), [this, self, held, asked, i, now, next] {
 			if (!self || !held || held->next_asked != asked) return;
 			held->next_looking = false;
-			held->next_none = found.isEmpty();
-			if (found.isEmpty()) {
+			held->next_none = next.path.isEmpty();
+			if (next.path.isEmpty()) {
 				qCInfo(continuous_log, "deck %d stops after %s: nothing to play follows it", i + 1, qUtf8Printable(now));
 				return;
 			}
-			set_next(i, found, first, length, begins);
+			set_next(i, next.path, next.first, next.length, next.begins);
 		}, Qt::QueuedConnection);
 	});
 }
@@ -4277,6 +4512,7 @@ void snurra_dj_private::take_next(int i) {
 	dj_deck *place = decks[i];
 	snurra_tile *next = place->next;
 	place->next = nullptr;
+	place->cutting.clear();   /* done: nothing to put back */
 	const QString path = next->state().source;
 	unload(i);
 	install(i, next, snurra_title_of(path));
@@ -4293,6 +4529,7 @@ void snurra_dj_private::install(int deck, snurra_tile *tile, const QString &name
 	tile->set_picture_closed_at_first(true);
 	place->tile = tile;
 	place->head->set_tile(tile);
+	place->tone_of.clear();   /* a deck of its own: heard, and evened, anew */
 	/* Its effects onto the deck's sound; a release effect's end stops
 	 * this tile, and a beat is its grid's at its tempo. */
 	place->effects->bind(tile->deck());
@@ -4350,8 +4587,19 @@ void snurra_dj_private::install(int deck, snurra_tile *tile, const QString &name
 		int64_t at_us = 0;
 		double seconds = 0;
 		const bool to_input = !(other && other->playing()) && input && input->beat(at_us, seconds);
-		const qint64 delta_us = to_input ? asking->match_beat(at_us, seconds) : asking->match_beat_of(other);
-		if (delta_us != 0) asking->deck()->bend(snurra_us_to_frames(delta_us, asking->deck()->rate()));
+		const snurra_tile::sync_t kind = snurra_tile::chosen_sync();
+		const bool tempo = kind != snurra_tile::sync_place;
+		const qint64 delta_us = to_input ? asking->match_beat(at_us, seconds, tempo) : asking->match_beat_of(other, tempo);
+		if (asking->playing()) {
+			if (delta_us != 0 && kind != snurra_tile::sync_tempo) asking->deck()->bend(snurra_us_to_frames(delta_us, asking->deck()->rate()));
+			return;
+		}
+		/* And played (the holder, 2026-12-19: "sync button starts playing"):
+		 * on the beat, unless the tempo alone was asked for. */
+		qCInfo(decks_log, "deck %d synced and played, %s", deck + 1, qUtf8Printable(snurra_tile::sync_said(kind, false)));
+		if (kind == snurra_tile::sync_tempo) asking->set_playing(true);
+		else if (to_input) asking->start_on_beat(at_us, seconds, engine->latency_us() + 100000);
+		else asking->start_on_beat_of(other && other->playing() ? other : nullptr, engine->latency_us() + 100000);
 	});
 	QObject::connect(tile, &snurra_tile::key_sync_requested, dj,
 	                 [this, deck](snurra_tile *asking) {
@@ -4643,6 +4891,16 @@ void snurra_dj_private::mark_matches() {
 	/* Each deck's phase meter against the same deck. */
 	for (dj_deck *deck : decks)
 		if (deck->head) deck->head->set_leader(leader);
+	if (even_count++ % 8 == 0) even_tones();
+#ifdef CONFIG_SNURRA_STEMS
+	/* Looked at rather than told: however the making of them ended -- done,
+	 * failed, stopped -- a deck no longer waiting says so. */
+	for (dj_deck *deck : decks)
+		if (deck->tile) {
+			const QString source = deck->tile->state().sound_source();
+			deck->tile->set_separating(!separating.contains(source) ? -1 : separating.first() == source ? separated_percent : 0);
+		}
+#endif
 }
 
 void snurra_dj_private::leading_beat(int64_t &at_us, double &seconds) const {
@@ -5138,6 +5396,7 @@ void snurra_dj_private::separate(const QStringList &paths, bool quietly) {
 		separation = new snurra_separation(q);
 		QObject::connect(separation, &snurra_separation::progress, q, [this](int percent) {
 			if (separate_progress) separate_progress->setValue(percent);
+			separated_percent = percent;
 		});
 		QObject::connect(separation, &snurra_separation::finished, q, [this](const QString &stems) {
 			const QString path = separating.takeFirst();
@@ -5184,6 +5443,7 @@ void snurra_dj_private::separate_next() {
 		return;
 	}
 	const QString path = separating.first();
+	separated_percent = 0;
 	/* Asked by a load: no window; the deck has its stems when done. */
 	if (separating_quietly.contains(path)) {
 		if (separate_progress) separate_progress->deleteLater();
@@ -5467,6 +5727,59 @@ void snurra_dj_private::show_plugs() {
 	}
 }
 
+/*
+ * The space bar (the holder, 2026-12-19: "space button should pause all
+ * playback, metering etc. and restart all playback and the rest on a second
+ * press"). What started meanwhile by hand is paused by the next press as
+ * well, and what was put on a deck instead is not started by it.
+ */
+void snurra_dj_private::pause_all() {
+	if (!engine) return;
+	std::vector<QPointer<snurra_tile>> playing;
+	for (dj_deck *one : decks)
+		if (one->tile && one->tile->playing()) playing.push_back(one->tile);
+	const bool on = score && score->playing;
+	const bool heard = preview != nullptr;
+	if (playing.empty() && !on) {
+		if (heard) {
+			stop_preview();
+			return;
+		}
+		/* Together, each from its own frame at one moment: in step as they were. */
+		const qint64 at = snurra_clock_us() + engine->latency_us() + 100000;
+		int again = 0;
+		if (paused_score && score) {
+			play_score(true);
+			++again;
+		} else {
+			for (const QPointer<snurra_tile> &tile : paused) {
+				bool here = false;
+				for (dj_deck *one : decks) here = here || one->tile == tile;
+				if (!tile || !here) continue;
+				tile->play_from(tile->frame_now(), at);
+				++again;
+			}
+		}
+		qCInfo(decks_log, "space: %d played again of %d paused", again, int(paused.size()) + int(paused_score));
+		paused.clear();
+		paused_score = false;
+		return;
+	}
+	if (engine->recording_made() && engine->recording_made()->going()) engine->recording().hold();
+	if (heard) stop_preview();
+	paused = playing;
+	paused_score = on;
+	if (on) {
+		play_score(false);
+	} else {
+		/* At one moment too, not each as its turn comes. */
+		std::vector<int64_t> frames;
+		for (const QPointer<snurra_tile> &tile : playing) frames.push_back(tile->frame_now());
+		for (size_t i = 0; i < playing.size(); ++i) playing[i]->hold_at(frames[i]);
+	}
+	qCInfo(decks_log, "space: paused, %d decks%s", int(playing.size()), on ? " of the mix" : "");
+}
+
 void snurra_dj_private::stop_preview() {
 	if (preview && preview_engine) preview_engine->retire(preview);
 	preview = nullptr;
@@ -5715,6 +6028,13 @@ void snurra_dj_private::fill_wave(int i, snurra_deck_waves::deck &where) {
 	}
 	where.loaded = true;
 	where.playing = tile->playing();
+	{
+		/* The deck's own, and its lane's finer waveform with them. */
+		const snurra_tile::loading_t now = tile->loading();
+		const bool fine = deck->fine && !deck->fine->done();
+		where.loading = fine || !now.doing.isEmpty();
+		where.loading_share = now.share;
+	}
 	where.seconds = double(sound->position_at(snurra_clock_us())) / rate;
 	const snurra_beat_grid grid = tile->beats_here();
 	if (grid.valid() && grid.rate > 0) {
@@ -5785,7 +6105,9 @@ void snurra_dj::set_deck_count(int count) {
 			media.path = path;
 			media.from_us = from_us;
 			media.to_us = to_us;
-			load(i, media);
+			const snurra_tile *now = d->decks[i]->tile;
+			if (now && now->playing() && !d->score && now->state().player.empty() && !now->live() && QFileInfo(path).isFile()) d->cut_to(i, media);
+			else load(i, media);
 		};
 		/* The giver is asked, as a window asks it (snurra_node::dropEvent):
 		 * the handover is its to make -- the tile, or with Shift the whole
@@ -5800,22 +6122,26 @@ void snurra_dj::set_deck_count(int count) {
 		connect(deck->side, &QToolButton::clicked, this, [this, i] { d->next_side(i); });
 		connect(deck->fold, &QToolButton::clicked, this, [this] { fold(); });
 		connect(deck->out, &QToolButton::clicked, this, [this, i] { d->to_window(i, d->decks[i]->mapToGlobal(QPoint())); });
+		{
+			const QString key = QStringLiteral("decks/tone_%1").arg(i + 1);
+			deck->evened->setChecked(QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(key, false).toBool());
+			connect(deck->evened, &QToolButton::toggled, this, [this, i, key](bool on) {
+				QSettings settings(QStringLiteral("snurra"), QStringLiteral("snurra"));
+				if (on) settings.setValue(key, true);
+				else settings.remove(key);
+				dj_deck *place = d->decks[i];
+				place->tone_set = false;
+				if (!on && place->tile) {
+					const float none[3] = {};
+					place->tile->deck()->set_tone(none);
+				}
+				d->even_tones();
+			});
+		}
 		connect(deck->onward, &QToolButton::toggled, this, [this, i](bool on) {
 			qCDebug(continuous_log, "continuous play on deck %d %s", i + 1, on ? "on" : "off");
-			if (!on && d->decks[i]->next && d->decks[i]->next->deck()->waits_for()) d->decks[i]->drop_next();
-			if (on && !d->onward) {
-				d->onward = new QTimer(this);
-				d->onward->setInterval(50);
-				connect(d->onward, &QTimer::timeout, this, [this] {
-					bool any = false;
-					for (int deck = 0; deck < d->decks.size(); ++deck) {
-						d->play_on(deck);
-						any = any || d->decks[deck]->onward->isChecked() || d->decks[deck]->next;
-					}
-					if (!any) d->onward->stop();
-				});
-			}
-			if (on) d->onward->start();
+			if (!on && d->decks[i]->cutting.isEmpty() && d->decks[i]->next && d->decks[i]->next->deck()->waits_for()) d->decks[i]->drop_next();
+			if (on) d->run_onward();
 		});
 		connect(deck->listen, &QToolButton::toggled, this, [this, i](bool on) { d->plug(d->chosen_listener, on ? i : -1); });
 		/* A deck playing a player: each of its tracks a socket of its own,

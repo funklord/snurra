@@ -5457,8 +5457,7 @@ static QStringList tunes_for_a_list(const QTemporaryDir &dir, const QList<double
 /*
  * "Auto DJ" (snurra_dj::mix_list): the browser's list from the chosen row
  * down, what is no tune passed over; the first plays, the next is cued at
- * the first's tempo where it is near it, the third at its own where it is
- * not; stepped on, the next comes in over the one that goes, which is cut
+ * the first's tempo, and so is the third, however far off it is; stepped on, the next comes in over the one that goes, which is cut
  * there, and the third is cued after it; stepped back near a beginning,
  * the one before, whole again. Stopped, what plays plays on.
  */
@@ -5505,7 +5504,7 @@ void embed_test::a_list_plays_and_mixes_itself() {
 	QVERIFY(on(A)->playing());   /* crossing */
 	QVERIFY2(on(A)->state().end_us > 0 && on(A)->state().end_us < 7000000, qPrintable(QString::number(on(A)->state().end_us)));
 	QTRY_VERIFY_WITH_TIMEOUT(on(A) && on(A)->state().source == paths[2], 7000);
-	QCOMPARE(on(A)->tempo(), 1.0f);
+	QVERIFY2(std::abs(on(A)->tempo() - 120.0f / 90) < 1e-3f, qPrintable(QString::number(double(on(A)->tempo()))));   /* however far */
 	QVERIFY(on(B)->playing() && !on(A)->playing());
 	/* Back from well into it: to its own beginning; then, near that, to
 	 * the first, which its own length is again. */

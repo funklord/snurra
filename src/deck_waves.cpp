@@ -38,7 +38,9 @@ snurra_deck_waves::snurra_deck_waves(QWidget *parent) : QWidget(parent) {
 			const double at = where.loaded ? where.seconds : -1;
 			if (at != m_last[size_t(i)]) moved = true;
 			/* A mark set, moved or cleared while it stands still. */
-			double marks = (where.playing ? 7 : 0) + where.cue * 3 + where.loop_from * 5 + where.loop_to * 11;
+			/* Its loading bar, while there is one and as it goes. */
+			if (where.loading) moved = true;
+			double marks = (where.playing ? 7 : 0) + (where.loading ? 1234.5 : 0) + where.cue * 3 + where.loop_from * 5 + where.loop_to * 11;
 			for (int h = 0; h < 8; ++h) marks += where.hot[h] * (h + 13) + double((where.hot_colour[h] ^ unsigned(qHash(where.hot_name[h]))) % 100003) * (h + 1);
 			m_last_marks.resize(m_peaks.size(), 0);
 			if (marks != m_last_marks[size_t(i)]) moved = true;
@@ -335,6 +337,7 @@ void snurra_deck_waves::paintEvent(QPaintEvent *) {
 		paint_lane(painter, i, where, along, across);
 		painter.restore();
 		if (stems) paint_stems(painter, i, where, whole);
+		if (where.loading) snurra_paint_loading(painter, whole, where.loading_share, colours);
 		if (where.loaded) paint_lights(painter, lights_rect(i), where.lights, QString());
 	}
 	if (fill_output) {

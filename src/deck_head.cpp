@@ -173,7 +173,15 @@ snurra_deck_head::snurra_deck_head(int deck, QWidget *parent) : QObject(parent),
 	m_play = button(QString(), tr("Play or pause"));
 	m_play->setIcon(transport_part->style()->standardIcon(QStyle::SP_MediaPlay));
 	m_cue = button(tr("CUE"), tr("Cue: set it paused, back to it playing"));
-	m_sync = button(tr("SYNC"), tr("Sync: this deck's beat to the other's"));
+	const QFontMetrics big_letters(big);
+	m_play->setIconSize(QSize(big_letters.height() * 5 / 4, big_letters.height() * 5 / 4));   /* the one most pressed (2026-12-19) */
+	m_sync = button(snurra_tile::sync_said(snurra_tile::chosen_sync(), true).toUpper(), tr("Sync: this deck's beat to the other's, and play it; a right-click chooses the tempo or the beat alone"));
+	m_sync->setContextMenuPolicy(Qt::CustomContextMenu);
+	snurra_menu_on_hold(m_sync);
+	connect(m_sync, &QWidget::customContextMenuRequested, this, [this](const QPoint &at) {
+		if (m_tile) m_tile->sync_menu(m_sync, m_sync->mapToGlobal(at));
+		refresh();
+	});
 	connect(m_play, &QToolButton::clicked, this, [this] {
 		if (m_tile) m_tile->set_playing(!m_tile->playing());
 		refresh();
@@ -234,6 +242,8 @@ void snurra_deck_head::set_tile(snurra_tile *tile) {
 	refresh();
 }
 
+void snurra_deck_head::set_coming(const QString &said) { m_artist->setText(said); }
+
 void snurra_deck_head::set_empty_text(const QString &said) {
 	m_empty_text = said;
 	if (!m_tile) m_title->setText(said);
@@ -241,6 +251,7 @@ void snurra_deck_head::set_empty_text(const QString &said) {
 
 void snurra_deck_head::refresh() {
 	snurra_tile *tile = m_tile;
+	if (const QString said = snurra_tile::sync_said(snurra_tile::chosen_sync(), true).toUpper(); said != m_sync->text()) m_sync->setText(said);
 	/* Against the leader, both playing, each with a grid. */
 	{
 		double apart = std::nan("");

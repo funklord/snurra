@@ -7,6 +7,7 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QMutex>
+#include <QScopeGuard>
 #include <QSettings>
 #include <QStandardPaths>
 
@@ -1383,6 +1384,7 @@ void snurra_cache_beats(const QString &path, int audio_track, const snurra_beat_
 snurra_beats::snurra_beats(const QString &source, int rate, std::function<void(const snurra_beat_grid &)> done,
                            int audio_track) {
 	m_thread = std::thread([this, source, rate, done, audio_track] {
+		const auto through = qScopeGuard([this] { m_done.store(true, std::memory_order_release); });
 		/* Kept from before: at once, where a set took 27 s to find. */
 		snurra_beat_grid kept;
 		if (snurra_cached_beats(source, audio_track, rate, kept) && kept.complete) {
@@ -1409,6 +1411,7 @@ snurra_beats::snurra_beats(const QString &source, int rate, std::function<void(c
 snurra_beats::snurra_beats(std::shared_ptr<snurra_bytes> bytes, const QString &name, int rate,
                            std::function<void(const snurra_beat_grid &)> done) {
 	m_thread = std::thread([this, bytes, name, rate, done] {
+		const auto through = qScopeGuard([this] { m_done.store(true, std::memory_order_release); });
 		auto stopped = [this] { return m_stop.load(std::memory_order_relaxed); };
 		std::unique_ptr<snurra_source> reader = snurra_open_source(bytes, name, rate, stopped);
 		if (!reader || reader->length() <= 0) return;
