@@ -2,8 +2,12 @@
 
 #include <QComboBox>
 #include <QLineEdit>
+#include <QPainter>
 #include <QSettings>
+#include <QTimer>
 #include <QToolButton>
+
+#include "snurra/controls.h"
 
 #include <cmath>
 
@@ -60,6 +64,8 @@ snurra_follower_panel::words_t words() {
 snurra_follower_panel::choice_spec voices() {
 	snurra_follower_panel::choice_spec all{ "voice", snurra_voice_panel::tr("Voice: who says it, from a robot to a choir"), {} };
 	for (int i = 0; i < SNURRA_VOICE_KINDS; ++i) all.items.push_back({ snurra_voice_kind_at(i).word, snurra_voice_panel::tr(snurra_voice_kind_at(i).caption) });
+	/* After them, the people's voices installed: a name is a name. */
+	for (const snurra_person_voice &one : snurra_person_voices()) all.items.push_back({ one.word.constData(), one.caption });
 	return all;
 }
 
@@ -85,14 +91,28 @@ std::vector<snurra_follower_panel::style_spec> styles() {
 }
 
 QSettings settings() { return QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")); }
+
+/* Along the foot of the words, while a person's voice reads them. */
+class making_t : public QWidget {
+public:
+	using QWidget::QWidget;
+
+protected:
+	void paintEvent(QPaintEvent *) override {
+		QPainter painter(this);
+		snurra_paint_loading(painter, rect(), -1, palette());
+	}
+};
 }
 
 snurra_voice_panel::snurra_voice_panel(std::function<snurra_voice_follower *()> follower, QWidget *parent, int number)
-        : snurra_follower_panel("voice", number, words(), specs(), [follower] { return follower ? static_cast<snurra_follower *>(follower()) : nullptr; }, parent, voices(), styles()) {
+        : snurra_follower_panel("voice", number, words(), specs(), [follower] { return follower ? static_cast<snurra_follower *>(follower()) : nullptr; }, parent, voices(), styles()),
+          m_follower(follower) {
 	m_words = new QLineEdit;
 	m_words->setObjectName(QStringLiteral("snurra-%1-text").arg(word()));
 	m_words->setAccessibleName(tr("What it says"));
 	m_words->setToolTip(tr("What it says: \"/\" between lines, \"~\" after a word to hold it longer, \"?\" for a question, and {HH AH L OW} for the sounds themselves where a name is read wrong"));
+	m_words->setProperty("snurra-tip", m_words->toolTip());
 	m_words->setPlaceholderText(tr("write what it says / line by line"));
 	/* None kept, the build's own, and a line emptied is kept empty. */
 	m_words->setText(settings().value(word() + QStringLiteral("/text"), tr("feel the music / move your body / all night long~")).toString());
@@ -117,6 +137,32 @@ snurra_voice_panel::snurra_voice_panel(std::function<snurra_voice_follower *()> 
 		voices->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
 	}
 	add_row(m_words, { { "say", say } });
+	m_making = new making_t(m_words);
+	m_making->setObjectName(QStringLiteral("snurra-%1-making").arg(word()));
+	m_making->setAttribute(Qt::WA_TransparentForMouseEvents);
+	m_making->hide();
+	auto *looks = new QTimer(this);
+	looks->setInterval(100);
+	connect(looks, &QTimer::timeout, this, &snurra_voice_panel::show_making);
+	looks->start();
+}
+
+/* The bar while a person's voice reads the words; where it could not, the
+ * words say why when pointed at. */
+void snurra_voice_panel::show_making() {
+	snurra_voice_follower *one = m_follower ? m_follower() : nullptr;
+	const bool person = choice() >= SNURRA_VOICE_KINDS;
+	const bool making = person && one && one->on() && one->person_making();
+	if (making) {
+		m_making->setGeometry(m_words->rect());
+		m_making->show();
+		m_making->raise();
+		m_making->update();
+	} else m_making->hide();
+	const QString failed = person && one ? one->person_failed() : QString();
+	const QString tip = failed.isEmpty() ? m_words->property("snurra-tip").toString() : tr("The voice could not say this: %1").arg(failed);
+	if (making) m_words->setToolTip(tr("The voice is reading the words: some seconds"));
+	else if (m_words->toolTip() != tip) m_words->setToolTip(tip);
 }
 
 QString snurra_voice_panel::text() const { return m_words->text(); }
@@ -134,6 +180,11 @@ snurra_voice_params snurra_voice_panel::params() const {
 		else *param_of(p, about.name) = float(value(about.name)) / 100.0f;
 	}
 	p.sound.kind = choice();
+	if (p.sound.kind >= SNURRA_VOICE_KINDS) {
+		const size_t person = size_t(p.sound.kind - SNURRA_VOICE_KINDS);
+		if (person < snurra_person_voices().size()) p.person = snurra_person_voices()[person].word;
+		p.sound.kind = place("man");
+	}
 	return p;
 }
 

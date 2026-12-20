@@ -3,6 +3,7 @@
 #include <QLoggingCategory>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <random>
 
@@ -232,7 +233,86 @@ snurra_voice_follower::snurra_voice_follower(uint32_t seed) : snurra_follower("o
 	start();
 }
 
-snurra_voice_follower::~snurra_voice_follower() { stop(); }
+snurra_voice_follower::~snurra_voice_follower() {
+	stop();
+	m_making_stop.store(true);
+	if (m_making.joinable()) m_making.join();
+}
+
+QString snurra_voice_follower::person_failed() const {
+	std::lock_guard<std::mutex> hold(m_take_lock);
+	return m_person_state.load(std::memory_order_relaxed) == 2 ? m_why : QString();
+}
+
+namespace {
+int64_t now_ms() { return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+}
+
+/* The worker's, at each bar composed: a take wanted and not made is begun
+ * -- of this table's text in the voice asked -- and one being made that is
+ * no longer wanted is stopped. The thread making it puts it in place
+ * itself, at once. */
+void snurra_voice_follower::want_take() {
+	const QByteArray &wanted = m_asked.person;
+	if (m_making.joinable() && m_making_done.load()) m_making.join();
+	std::lock_guard<std::mutex> hold(m_take_lock);
+	/* What the callback may still be saying is let go of some seconds on. */
+	const int64_t now = now_ms();
+	m_old.erase(std::remove_if(m_old.begin(), m_old.end(), [now](const auto &one) { return now - one.first > 5000; }), m_old.end());
+	if (wanted.isEmpty()) {
+		if (m_making.joinable()) m_making_stop.store(true);
+		m_person_state.store(0, std::memory_order_relaxed);
+		return;
+	}
+	const size_t t = size_t(m_table);
+	if (m_making.joinable()) {
+		if (m_making_table != m_table || m_making_voice != wanted) m_making_stop.store(true);
+		return;
+	}
+	if (m_take_voice[t] == wanted) return;
+	const snurra_person_voice *voice = snurra_person_voice_named(wanted);
+	if (!voice) {
+		m_why = QStringLiteral("the voice %1 is not installed").arg(QString::fromUtf8(wanted));
+		m_take_voice[t] = wanted;
+		m_person_state.store(2, std::memory_order_relaxed);
+		qCWarning(voice_log, "the voice %s asked for is not installed", wanted.constData());
+		return;
+	}
+	m_making_table = m_table;
+	m_making_voice = wanted;
+	m_making_stop.store(false);
+	m_making_done.store(false);
+	m_person_state.store(1, std::memory_order_relaxed);
+	qCDebug(voice_log, "the words to be said by %s", wanted.constData());
+	m_making = std::thread([this, one = *voice, lines = m_composer.lines(), t] {
+		auto take = std::make_unique<snurra_person_take>();
+		QString why;
+		const bool made = snurra_person_say(one, lines, *take, why, &m_making_stop);
+		{
+			std::lock_guard<std::mutex> hold(m_take_lock);
+			if (made && !m_making_stop.load()) {
+				if (m_owned[t]) m_old.emplace_back(now_ms(), std::move(m_owned[t]));
+				m_owned[t] = std::move(take);
+				m_take_voice[t] = one.word;
+				m_takes[t].store(m_owned[t].get(), std::memory_order_release);
+				m_person_state.store(0, std::memory_order_relaxed);
+			} else if (!m_making_stop.load()) {
+				qCWarning(voice_log, "the voice %s could not say the words: %s", one.word.constData(), qPrintable(why));
+				m_why = why;
+				m_take_voice[t] = one.word;   /* not again until asked again */
+				m_person_state.store(2, std::memory_order_relaxed);
+			}
+		}
+		m_making_done.store(true);
+		wake();
+	});
+}
+
+const snurra_person_take *snurra_voice_follower::take_of(const snurra_voice_step &is) const {
+	if (!m_person_on.load(std::memory_order_relaxed)) return nullptr;
+	const snurra_person_take *take = m_takes[size_t(is.table)].load(std::memory_order_acquire);
+	return take && take->has(size_t(is.syllable)) ? take : nullptr;
+}
 
 void snurra_voice_follower::set_params(const snurra_voice_params &asked) {
 	{
@@ -245,6 +325,7 @@ void snurra_voice_follower::set_params(const snurra_voice_params &asked) {
 	for (size_t i = 0; i < 8; ++i) m_sound[i].store(all[i], std::memory_order_relaxed);
 	m_kind.store(s.kind, std::memory_order_relaxed);
 	m_talk.store(std::clamp(1 - (asked.sing - 0.1f) / 0.15f, 0.0f, 1.0f), std::memory_order_relaxed);
+	m_person_on.store(!asked.person.isEmpty(), std::memory_order_relaxed);
 	wake();
 }
 
@@ -294,8 +375,15 @@ std::array<uint32_t, 16> snurra_voice_follower::compose(int64_t bar, const lead_
 		size_t i = 0;
 		for (const std::vector<snurra_syllable> &line : m_composer.lines())
 			for (const snurra_syllable &one : line) m_tables[size_t(m_table)][i++] = one;
+		{
+			std::lock_guard<std::mutex> hold(m_take_lock);
+			m_takes[size_t(m_table)].store(nullptr, std::memory_order_release);
+			if (m_owned[size_t(m_table)]) m_old.emplace_back(now_ms(), std::move(m_owned[size_t(m_table)]));
+			m_take_voice[size_t(m_table)].clear();
+		}
 		qCDebug(voice_log, "%d lines, %d syllables to say", int(m_composer.lines().size()), int(i));
 	}
+	want_take();
 	snurra_bass_beat beats[4];
 	for (int b = 0; b < 4; ++b) {
 		const auto known = m_heard.find(4 * bar + b);
@@ -370,7 +458,9 @@ bool snurra_voice_follower::next_after(int64_t step, int64_t within, int64_t &fo
 /* When one is begun for its vowel to be on its sixteenth: not before the
  * one said now has had most of its own. */
 double snurra_voice_follower::begins(int64_t step, const snurra_voice_step &is, double sixteenth) const {
-	const double lead = snurra_voice_synth::lead_of(syllable_of(is)) / sixteenth;
+	const snurra_person_take *take = take_of(is);
+	const snurra_person_take::place_t *place = take ? &take->places[size_t(is.syllable)] : nullptr;
+	const double lead = (place ? double(place->vowel - place->start) / take->rate : snurra_voice_synth::lead_of(syllable_of(is))) / sixteenth;
 	double at = double(step) - lead;
 	if (m_said != INT64_MIN && m_said < step) at = std::max(at, double(m_said) + 0.45 * double(step - m_said));
 	return at;
@@ -391,6 +481,11 @@ void snurra_voice_follower::begin_one(int64_t step, const snurra_voice_step &is,
 	snurra_voice_step next;
 	if (next_after(step, 32, then, next)) ends = std::min(ends, begins(then, next, sixteenth));
 	note.seconds = std::max(0.05, (ends - double(step)) * sixteenth);
+	if (m_person_on.load(std::memory_order_relaxed)) {
+		/* Said by the person, once made; till then not at all. */
+		if (const snurra_person_take *take = take_of(is)) m_person.say(take, size_t(is.syllable), std::max(0.0, lead_s), note.seconds, note.velocity);
+		return;
+	}
 	m_voice.say(note, std::max(0.0, lead_s));
 }
 
@@ -421,6 +516,7 @@ double snurra_voice_follower::act(double at, int) {
 void snurra_voice_follower::let_go() {
 	m_said = INT64_MIN;
 	m_voice.hush();
+	m_person.hush();
 }
 
 void snurra_voice_follower::sound(float *out, int frames, int rate) {
@@ -429,4 +525,5 @@ void snurra_voice_follower::sound(float *out, int frames, int rate) {
 	float *const all[8] = { &s.robot, &s.size, &s.breath, &s.vibrato, &s.bright, &s.glide, &s.width, &s.level };
 	for (size_t i = 0; i < 8; ++i) *all[i] = m_sound[i].load(std::memory_order_relaxed);
 	m_voice.render_add(out, frames, rate, s);
+	m_person.render_add(out, frames, rate, s.level);
 }

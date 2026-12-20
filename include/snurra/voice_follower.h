@@ -7,11 +7,15 @@
 #include <atomic>
 #include <cstdint>
 #include <map>
+#include <memory>
+#include <mutex>
+#include <thread>
 #include <vector>
 
 #include "snurra/bass_follower.h"
 #include "snurra/follower.h"
 #include "snurra/speech.h"
+#include "snurra/voice_person.h"
 #include "snurra/voice_synth.h"
 
 /*
@@ -50,6 +54,9 @@ struct snurra_voice_params {
 	/* Semitones over the voice's own place. */
 	int pitch = 0;
 	snurra_voice_sound sound;
+	/* A person's voice (voice_person.h) in place of sound's, by its word;
+	 * empty, none. */
+	QByteArray person;
 };
 
 struct snurra_voice_step {
@@ -95,6 +102,10 @@ public:
 	/* A bar as composed, for a test. */
 	bool bar_of(int64_t bar, snurra_voice_bar &steps) const;
 	snurra_syllable syllable_of(const snurra_voice_step &step) const { return m_tables[size_t(step.table)][size_t(step.syllable)]; }
+	/* A person's voice asked: whether what it says is still being made,
+	 * and why it could not be, where it could not. */
+	bool person_making() const { return m_person_state.load(std::memory_order_relaxed) == 1; }
+	QString person_failed() const;
 
 protected:
 	void take_asked() override;
@@ -115,6 +126,10 @@ private:
 	bool next_after(int64_t step, int64_t within, int64_t &found, snurra_voice_step &is) const;
 	double begins(int64_t step, const snurra_voice_step &is, double sixteenth) const;
 	void begin_one(int64_t step, const snurra_voice_step &is, double lead_s, double sixteenth);
+	/* The worker's: a take of the text in the voice asked, made where
+	 * there is none, and taken up once made. */
+	void want_take();
+	const snurra_person_take *take_of(const snurra_voice_step &is) const;
 
 	/* The host's, under lock(), and the worker's copies. */
 	snurra_voice_params m_params, m_asked;
@@ -134,7 +149,24 @@ private:
 	std::atomic<int> m_kind{ 0 };
 	std::array<std::atomic<float>, 8> m_sound{};
 	std::atomic<float> m_talk{ 0 };
+	/* A person's voice: the takes of the tables; a take replaced is kept
+	 * some seconds, for the callback may be saying it. One is made at a
+	 * time, by a thread of its own. */
+	std::array<std::atomic<const snurra_person_take *>, TABLES> m_takes{};
+	std::array<std::unique_ptr<snurra_person_take>, TABLES> m_owned;
+	std::array<QByteArray, TABLES> m_take_voice;
+	std::vector<std::pair<int64_t, std::unique_ptr<snurra_person_take>>> m_old;
+	std::thread m_making;
+	std::atomic<bool> m_making_stop{ false }, m_making_done{ false };
+	int m_making_table = -1;
+	QByteArray m_making_voice;
+	std::atomic<int> m_person_state{ 0 };              /* 0 none or ready, 1 making, 2 failed */
+	/* Over the takes owned and why one failed; never the callback's. */
+	mutable std::mutex m_take_lock;
+	QString m_why;
+	std::atomic<bool> m_person_on{ false };
 	/* The callback's. */
+	snurra_person_player m_person;
 	snurra_voice_synth m_voice;
 	int64_t m_said = INT64_MIN;   /* the last sixteenth begun */
 	int m_transpose = 0;

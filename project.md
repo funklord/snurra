@@ -4567,9 +4567,48 @@ came with it. What is typed in its head is said line by line, in bars.
   found by the timing test, and made quieter.
 - **How human**: a formant voice is understood and is plainly a synthesizer,
   its people as well. A voice taken for a person's is a trained network's
-  work; a speech program that has one, where it is installed, would be taken
-  as Demucs and Whisper are, its syllables laid on the same places. None is
-  installed here; asked.
+  work: Piper's, where it is installed (#voice-person).
+
+### A person's voice {#voice-person}
+
+Status:  settled 2026-12-20
+Decides: voice-person
+
+The holder, 2026-12-20, asked whether a neural speech program may be
+installed: "Yes. we need better speech synths." Piper (piper-tts 1.9.2,
+onnxruntime, on the processor) is in a venv of its own,
+`~/.local/share/piper`, apart from Demucs's, with six English voices in
+`voices/` (432 MB): Ryan and Lessac (US men), Alan (GB), Amy (US) and
+Jenny (GB), and LibriTTS-R, a model of 904 speakers, of whom eight are
+offered. `voice_person.h`.
+
+- **Our syllables are its sounds.** Piper is not given the text: each
+  syllable the composer placed goes as espeak's IPA for its sounds (the
+  ARPABET mapped, the stressed vowel marked), a line at a time, so it says
+  what was placed and nothing else, and its alignment output -- the samples
+  each sound took -- gives every syllable's start, vowel and end. The vowel
+  is put on the sixteenth, the consonants before it, as the formant voice's
+  are. Its own phonemizer would say the words better than our rules (71 %
+  of words right) but in syllables of its own, which the rhythm could not be
+  laid on; better rules help both voices.
+- **Made once a text, by a thread of its own**: a run of Piper's
+  interpreter with a short script (in `voice_person.cpp`) reading JSON and
+  writing the samples. Five to nine seconds for a text of nineteen
+  syllables, the voice's loading most of it. Silent till then -- no formant
+  voice in its place -- and a bar runs along the words' foot. A take
+  replaced is kept five seconds, as the callback may be saying it.
+- **Only English voices are offered**, as the words are read as English.
+- **Not yet**: singing. Piper speaks with its own pitch, so the tune is not
+  heard from a person; SING and PARTS do nothing with one, nor do the
+  sound's knobs but level. Pitched to the note would need its periods moved
+  (PSOLA) in the callback. `~` does not hold a syllable longer either.
+- Measured: four lines through the follower, Ryan's and Jenny's, written
+  down by Whisper (base.en) as "the music / move your body / all night
+  long / hello there, how are you today" and "feel the music ... who are
+  you today". In the test (`a_person_says_its_vowels_on_the_beat`) a script
+  stands in for Piper, each syllable 60 ms of hiss before its vowel: 12
+  vowels 2.4 ms after their places, all of it the measure's own filter; with
+  the vowel's place left out of the player's sum, 62 ms, and it fails.
 
 ### The rack {#follower-rack}
 

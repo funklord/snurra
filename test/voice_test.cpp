@@ -15,6 +15,7 @@
 #include "snurra/fill.h"
 #include "snurra/voice_follower.h"
 #include "snurra/voice_panel.h"
+#include "snurra/voice_person.h"
 
 #include <QAbstractSlider>
 #include <QComboBox>
@@ -96,6 +97,47 @@ double rms(const std::vector<float> &stereo, size_t from, size_t to) {
 	for (size_t i = 2 * from; i < 2 * std::min(to, stereo.size() / 2); ++i) sum += double(stereo[i]) * stereo[i];
 	return std::sqrt(sum / double(std::max<size_t>(1, 2 * (to - from))));
 }
+/* Where each vowel of bars 1 to 6 begins, against its sixteenth: where
+ * what is voiced, under 900 Hz, comes up past half of what it comes to. */
+struct placed_t {
+	int count = 0, near = 0;
+	double sum = 0, worst = 0;
+	QString places;
+};
+placed_t vowels_placed(const snurra_voice_follower &voice, const std::vector<float> &out) {
+	placed_t placed;
+	std::vector<float> low(out.size() / 2);
+	float a = 0, b = 0;
+	double ten = 0;   /* ms, their mean square */
+	std::vector<float> square(low.size());
+	for (size_t i = 0; i < low.size(); ++i) {
+		a += (out[2 * i] - a) * 0.11f;
+		b += (a - b) * 0.11f;
+		square[i] = b * b;
+		ten += double(square[i]) - (i >= 480 ? double(square[i - 480]) : 0);
+		low[i] = float(std::sqrt(std::max(0.0, ten) / 480));
+	}
+	for (int64_t bar = 1; bar < 7; ++bar) {
+		snurra_voice_bar steps;
+		if (!voice.bar_of(bar, steps)) continue;
+		for (int s = 0; s < 16; ++s) {
+			if (!steps[size_t(s)].on) continue;
+			const size_t at = size_t((16 * bar + s) * RATE / 8);
+			const float top = *std::max_element(low.begin() + long(at), low.begin() + long(at) + RATE / 12);
+			size_t from = at - RATE / 10;
+			while (from < at + RATE / 8 && low[from] < 0.5f * top) ++from;
+			/* Not while the one before still rings. */
+			if (from == at - RATE / 10) continue;
+			const double off = (double(from) - double(at)) / 48;
+			placed.worst = std::max(placed.worst, std::abs(off));
+			placed.near += std::abs(off) <= 20;
+			placed.places += QStringLiteral("%1%2 ").arg(QLatin1String(snurra_phone_name(voice.syllable_of(steps[size_t(s)]).vowel))).arg(off, 0, 'f', 0);
+			placed.sum += off;
+			++placed.count;
+		}
+	}
+	return placed;
+}
 }
 
 class voice_test : public QObject {
@@ -110,6 +152,7 @@ private slots:
 	void a_step_survives_its_word();
 	void it_says_a_line_when_asked();
 	void the_panel_keeps_its_words_and_tells_them();
+	void a_person_says_its_vowels_on_the_beat();
 };
 
 void voice_test::words_are_read_as_they_are_said() {
@@ -279,41 +322,10 @@ void voice_test::its_vowels_are_on_the_beat() {
 		voice.set_on(true);
 		const std::vector<float> out = sung(voice, tune, 16);
 		QVERIFY(rms(out, 0, out.size() / 2) > 0.01);
-		/* A vowel begins where what is voiced, under 900 Hz, comes up past
-		 * half of what it comes to. */
-		std::vector<float> low(out.size() / 2);
-		float a = 0, b = 0;
-		double ten = 0;   /* ms, their mean square */
-		std::vector<float> square(low.size());
-		for (size_t i = 0; i < low.size(); ++i) {
-			a += (out[2 * i] - a) * 0.11f;
-			b += (a - b) * 0.11f;
-			square[i] = b * b;
-			ten += double(square[i]) - (i >= 480 ? double(square[i - 480]) : 0);
-			low[i] = float(std::sqrt(std::max(0.0, ten) / 480));
-		}
-		double worst = 0, sum = 0;
-		int count = 0, near = 0;
-		QString places;
-		for (int64_t bar = 1; bar < 7; ++bar) {
-			snurra_voice_bar steps;
-			if (!voice.bar_of(bar, steps)) continue;
-			for (int s = 0; s < 16; ++s) {
-				if (!steps[size_t(s)].on) continue;
-				const size_t at = size_t((16 * bar + s) * RATE / 8);
-				const float top = *std::max_element(low.begin() + long(at), low.begin() + long(at) + RATE / 12);
-				size_t from = at - RATE / 10;
-				while (from < at + RATE / 8 && low[from] < 0.5f * top) ++from;
-				/* Not while the one before still rings. */
-				if (from == at - RATE / 10) continue;
-				const double off = (double(from) - double(at)) / 48;
-				worst = std::max(worst, std::abs(off));
-				near += std::abs(off) <= 20;
-				places += QStringLiteral("%1%2 ").arg(QLatin1String(snurra_phone_name(voice.syllable_of(steps[size_t(s)]).vowel))).arg(off, 0, 'f', 0);
-				sum += off;
-				++count;
-			}
-		}
+		const placed_t placed = vowels_placed(voice, out);
+		const int count = placed.count, near = placed.near;
+		const double sum = placed.sum, worst = placed.worst;
+		const QString places = placed.places;
 		qInfo("\"%s\": %d vowels, %+.1f ms from their places, at most %.1f: %s", words, count, sum / std::max(1, count), worst, qPrintable(places));
 		QVERIFY(count >= 4);
 		/* The end of the one before can be taken for its beginning. */
@@ -384,3 +396,121 @@ int run_voice_tests(int argc, char **argv) {
 }
 
 #include "voice_test.moc"
+
+/*
+ * A person's voice (voice_person.h), by a Piper stood in for: a script that
+ * answers as the helper does, each syllable 60 ms of hiss and then its
+ * vowel, 150 ms at 150 Hz, and says where each is. So what is tested is
+ * snurra's part -- the voices found, the words sent, the take made by its
+ * thread and its vowels put on the sixteenths -- and not Piper.
+ */
+void voice_test::a_person_says_its_vowels_on_the_beat() {
+	QTemporaryDir dir;
+	const QString tune = tune_file(dir);
+	QFile script(dir.filePath(QStringLiteral("piper.py")));
+	QVERIFY(script.open(QIODevice::WriteOnly));
+	script.write(R"PY(
+import json, math, random, struct, sys, time
+asked = json.loads(sys.stdin.buffer.readline().decode("utf-8"))
+if "broken" in asked["model"]:
+    sys.stderr.write("no such voice\n")
+    sys.exit(2)
+if "slow" in asked["model"]:
+    time.sleep(1.5)
+rate, audio, places = 22050, [], []
+for line in asked["lines"]:
+    for syllable in line["syllables"]:
+        assert syllable["sounds"][syllable["vowel"]], syllable
+        start = len(audio)
+        audio += [random.uniform(-0.1, 0.1) for _ in range(int(0.06 * rate))]
+        vowel = len(audio)
+        audio += [0.5 * math.sin(2 * math.pi * 150 * i / rate) for i in range(int(0.15 * rate))]
+        places.append([start, vowel, len(audio)])
+        audio += [0.0] * int(0.03 * rate)
+sys.stdout.buffer.write((json.dumps({"rate": rate, "samples": len(audio), "places": places}) + "\n").encode())
+sys.stdout.buffer.write(struct.pack("<%df" % len(audio), *audio))
+)PY");
+	script.close();
+	QFile python(dir.filePath(QStringLiteral("python")));
+	QVERIFY(python.open(QIODevice::WriteOnly));
+	python.write(QStringLiteral("#!/bin/sh\nexec python3 %1\n").arg(script.fileName()).toUtf8());
+	python.close();
+	python.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+	QDir(dir.path()).mkdir(QStringLiteral("voices"));
+	for (const char *name : { "en_US-tester-medium", "en_GB-broken-low", "en_US-slow-low", "sv_SE-nst-medium" }) {
+		QFile model(dir.filePath(QStringLiteral("voices/%1.onnx").arg(QLatin1String(name))));
+		QFile about(model.fileName() + QStringLiteral(".json"));
+		QVERIFY(model.open(QIODevice::WriteOnly) && about.open(QIODevice::WriteOnly));
+		about.write(QByteArrayLiteral("{\"language\": {\"code\": \"") + QByteArray(name).left(5) + "\"}, \"num_speakers\": 1}");
+	}
+	qputenv("SNURRA_PIPER_PYTHON", python.fileName().toUtf8());
+	qputenv("SNURRA_PIPER_VOICES", dir.filePath(QStringLiteral("voices")).toUtf8());
+	QStringList found;
+	for (const snurra_person_voice &one : snurra_person_voices()) found << QString::fromUtf8(one.word);
+	/* What is not English is not offered: the words are read as English. */
+	QCOMPARE(found, QStringList({ QStringLiteral("piper:en_GB-broken-low"), QStringLiteral("piper:en_US-slow-low"), QStringLiteral("piper:en_US-tester-medium") }));
+	QCOMPARE(snurra_person_voice_named("piper:en_US-tester-medium")->caption, QStringLiteral("Tester (US)"));
+
+	for (const char *words : { "stop speak stop speak", "tap cat tap cat" }) {
+		snurra_voice_follower voice(1);
+		snurra_voice_params asked;
+		asked.busy = 0;
+		asked.push = 1;
+		asked.space = 0;
+		asked.length = 0.3f;
+		asked.person = "piper:en_US-tester-medium";
+		voice.set_params(asked);
+		voice.set_text(QString::fromLatin1(words));
+		voice.set_on(true);
+		/* The take is made by its thread once a bar is composed. */
+		sung(voice, tune, 2);
+		QTRY_VERIFY_WITH_TIMEOUT(!voice.person_making(), 20000);
+		QVERIFY2(voice.person_failed().isEmpty(), qPrintable(voice.person_failed()));
+		const std::vector<float> out = sung(voice, tune, 16);
+		QVERIFY(rms(out, 0, out.size() / 2) > 0.01);
+		const placed_t placed = vowels_placed(voice, out);
+		qInfo("\"%s\" by a person: %d vowels, %+.1f ms from their places, at most %.1f: %s", words, placed.count, placed.sum / std::max(1, placed.count), placed.worst,
+		      qPrintable(placed.places));
+		QVERIFY(placed.count >= 4);
+		QVERIFY2(std::abs(placed.sum / placed.count) < 8 && placed.near == placed.count, words);
+	}
+
+	/* A voice that cannot say it says why, and is not asked again. */
+	snurra_voice_follower voice(1);
+	snurra_voice_params asked;
+	asked.space = 0;
+	asked.person = "piper:en_GB-broken-low";
+	voice.set_params(asked);
+	voice.set_text(QStringLiteral("hey you"));
+	voice.set_on(true);
+	sung(voice, tune, 2);
+	QTRY_VERIFY_WITH_TIMEOUT(!voice.person_making(), 20000);
+	QVERIFY2(voice.person_failed().contains(QLatin1String("no such voice")), qPrintable(voice.person_failed()));
+	QCOMPARE(rms(sung(voice, tune, 6), 0, 6 * RATE), 0.0);
+
+	/* The panel offers them after its own, and while one reads the words
+	 * a bar runs along their foot, gone once it has. */
+	{
+		QSettings kept(QStringLiteral("snurra"), QStringLiteral("snurra"));
+		kept.remove(QStringLiteral("voice"));
+		snurra_voice_follower slow(1);
+		snurra_voice_panel panel([&slow] { return &slow; });
+		panel.show();
+		QComboBox *voices = panel.findChild<QComboBox *>(QStringLiteral("snurra-voice-voice"));
+		QCOMPARE(voices->count(), SNURRA_VOICE_KINDS + 3);
+		voices->setCurrentIndex(SNURRA_VOICE_KINDS + 1);
+		QCOMPARE(panel.params().person, QByteArray("piper:en_US-slow-low"));
+		panel.set_on(true);
+		slow.set_params(panel.params());
+		QWidget *making = panel.findChild<QWidget *>(QStringLiteral("snurra-voice-making"));
+		QVERIFY(making && making->isHidden());
+		sung(slow, tune, 2);
+		QTRY_VERIFY_WITH_TIMEOUT(making->isVisible(), 2000);
+		QTRY_VERIFY_WITH_TIMEOUT(making->isHidden(), 20000);
+		QVERIFY(slow.person_failed().isEmpty());
+		panel.set_on(false);
+		kept.remove(QStringLiteral("voice"));
+	}
+	qunsetenv("SNURRA_PIPER_PYTHON");
+	qunsetenv("SNURRA_PIPER_VOICES");
+}

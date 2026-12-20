@@ -227,6 +227,7 @@ contains(SNURRA_IN, FOLLOWERS) {
         $$SNURRA_ROOT/src/speech.cpp \
         $$SNURRA_ROOT/src/voice_synth.cpp \
         $$SNURRA_ROOT/src/voice_follower.cpp \
+        $$SNURRA_ROOT/src/voice_person.cpp \
         $$SNURRA_ROOT/src/voice_panel.cpp \
         $$SNURRA_ROOT/src/follower.cpp \
         $$SNURRA_ROOT/src/arrange.cpp \
@@ -249,6 +250,7 @@ contains(SNURRA_IN, FOLLOWERS) {
         $$SNURRA_ROOT/include/snurra/speech.h \
         $$SNURRA_ROOT/include/snurra/voice_synth.h \
         $$SNURRA_ROOT/include/snurra/voice_follower.h \
+        $$SNURRA_ROOT/include/snurra/voice_person.h \
         $$SNURRA_ROOT/include/snurra/voice_panel.h \
         $$SNURRA_ROOT/include/snurra/follower.h \
         $$SNURRA_ROOT/include/snurra/bass_panel.h \

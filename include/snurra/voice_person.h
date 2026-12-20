@@ -1,0 +1,89 @@
+#ifndef SNURRA_VOICE_PERSON_H
+#define SNURRA_VOICE_PERSON_H
+
+#include <QByteArray>
+#include <QString>
+
+#include <array>
+#include <atomic>
+#include <cstdint>
+#include <vector>
+
+#include "snurra/speech.h"
+
+/*
+ * A person's voice (project.md #voice-person): what the voice follower says
+ * spoken by a trained network -- Piper, where it is installed, as Demucs and
+ * Whisper are taken where they are -- in place of the formant voice. The
+ * holder, 2026-12-20: "Yes. we need better speech synths."
+ *
+ * Piper is given our own syllables as its sounds, a line at a time, so it
+ * says what the composer has placed, and tells how many of its samples each
+ * sound took: so where each syllable's vowel begins is known, and that is
+ * put on the sixteenth, as the formant voice's is.
+ */
+struct snurra_person_voice {
+	QByteArray word;      /* "piper:en_US-ryan-high", ":12" after it for a speaker */
+	QString caption;      /* "Ryan (US)" */
+	QString model;        /* the .onnx */
+	int speaker = -1;     /* of a model of many; -1 its only one */
+};
+
+/* What is installed: Piper's English voices in $SNURRA_PIPER_VOICES
+ * (directories between colons) where it is set, else ~/.local/share/piper/voices
+ * and /usr/share/piper-voices; where Piper itself is found. Looked for once. */
+const std::vector<snurra_person_voice> &snurra_person_voices();
+/* The voice by its word; null where it is not installed. */
+const snurra_person_voice *snurra_person_voice_named(const QByteArray &word);
+/* Piper's interpreter: $SNURRA_PIPER_PYTHON, ~/.local/share/piper/bin/python3,
+ * or the one `piper` on PATH is run by; empty, none. */
+QString snurra_person_python();
+
+/* A syllable's sounds as Piper's (IPA, as espeak writes English), its vowel
+ * marked stressed; `vowel` is which of them it is. */
+std::vector<QString> snurra_person_phones(const snurra_syllable &syllable, int &vowel);
+
+/* A text said: one run of audio, and where each syllable is in it -- its
+ * first sample, its vowel's first, its end -- in the order of the lines'. */
+struct snurra_person_take {
+	int rate = 0;
+	std::vector<float> audio;
+	struct place_t {
+		int64_t start = -1, vowel = -1, end = -1;
+	};
+	std::vector<place_t> places;
+	bool has(size_t syllable) const { return syllable < places.size() && places[syllable].vowel >= 0; }
+};
+
+/* Said by Piper; blocking, some seconds the first time a voice is loaded.
+ * False with `why` where it could not be. `stop` asked ends it early. */
+bool snurra_person_say(const snurra_person_voice &voice, const std::vector<std::vector<snurra_syllable>> &lines, snurra_person_take &take,
+                       QString &why, const std::atomic<bool> *stop = nullptr);
+
+/*
+ * A take's syllables played, in the audio callback: one begun puts its
+ * vowel `lead` seconds on, and ends where it is told to, faded; the one
+ * before it fades as it begins. It neither locks nor allocates.
+ */
+class snurra_person_player {
+public:
+	void say(const snurra_person_take *take, size_t syllable, double lead, double seconds, float velocity);
+	void hush();
+	bool sounding() const;
+	void render_add(float *out, int frames, int rate, float level);
+
+private:
+	struct one_t {
+		const snurra_person_take *take = nullptr;
+		double at = 0;        /* in the take's samples; under the start, silence */
+		int64_t start = 0, end = 0;
+		double gone = 0;      /* fading out: of 1, how far */
+		float gain = 0;
+		bool fading = false;
+	};
+	static constexpr int AT_ONCE = 4;
+	std::array<one_t, AT_ONCE> m_ones{};
+	int m_next = 0;
+};
+
+#endif

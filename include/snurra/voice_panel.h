@@ -11,7 +11,8 @@ class QLineEdit;
 /*
  * The voice follower's panel (project.md #voice-follower; follower_panel.h):
  * its words, in a line of their own with SAY beside them; its voices, from
- * robot to choir; its knobs -- sing, busy, push, space, length, memory,
+ * robot to choir, and the people's of Piper where it is installed
+ * (voice_person.h), a bar along the words' foot while one reads them; its knobs -- sing, busy, push, space, length, memory,
  * parts -- and the sound's -- pitch, robot, size, breath, vibrato, glide,
  * bright, width, level -- kept as voice/NAME and learned as voice_NAME, SAY
  * as voice_say.
@@ -28,7 +29,11 @@ protected:
 	void apply(snurra_follower *follower) override;
 
 private:
+	void show_making();
+
 	QLineEdit *m_words = nullptr;
+	QWidget *m_making = nullptr;
+	std::function<snurra_voice_follower *()> m_follower;
 };
 
 #endif
