@@ -370,7 +370,7 @@ std::array<uint32_t, 16> snurra_voice_follower::compose(int64_t bar, const lead_
 	if (!m_made || m_text_asked != m_text_made) {
 		m_text_made = m_text_asked;
 		m_made = true;
-		m_composer.set_lines(snurra_speech_lines(m_text_made));
+		m_composer.set_lines(snurra_speech_lines(m_text_made, true));
 		m_table = (m_table + 1) % TABLES;
 		size_t i = 0;
 		for (const std::vector<snurra_syllable> &line : m_composer.lines())

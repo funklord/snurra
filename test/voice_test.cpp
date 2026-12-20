@@ -154,6 +154,7 @@ private slots:
 	void the_panel_keeps_its_words_and_tells_them();
 	void a_person_says_its_vowels_on_the_beat();
 	void a_person_sings_on_the_note_and_holds_it();
+	void words_are_read_by_espeak_where_it_is_there();
 };
 
 void voice_test::words_are_read_as_they_are_said() {
@@ -666,4 +667,58 @@ void voice_test::a_person_sings_on_the_note_and_holds_it() {
 	}
 	qunsetenv("SNURRA_PIPER_PYTHON");
 	qunsetenv("SNURRA_PIPER_VOICES");
+}
+
+/* Where espeak is there, the words are read by it -- the few written out
+ * here and those nobody leans on not asked for -- its stress taken; where
+ * it gives a sound not known here, or is not there, by the rules. */
+void voice_test::words_are_read_by_espeak_where_it_is_there() {
+	QTemporaryDir dir;
+	QFile script(dir.filePath(QStringLiteral("espeak")));
+	QVERIFY(script.open(QIODevice::WriteOnly));
+	/* Plain literals: moc does not read a raw string with these in it. */
+	script.write(QStringLiteral("#!/bin/sh\n"
+	                            "tee %1/asked >/dev/null\n"
+	                            "sed -e 's/,$//' %1/asked | while read word; do\n"
+	                            "\tcase \"$word\" in\n"
+	                            "\thistory) echo \" h_'I_s_t_3_r_i\" ;;\n"
+	                            "\tCinderella) echo \" s_,I_n_d_I2_r_'E_l_@\" ;;\n"
+	                            "\t*) echo \" q_'Q\" ;;\n"
+	                            "\tesac\n"
+	                            "done\n")
+	                     .arg(dir.path())
+	                     .toUtf8());
+	script.close();
+	script.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+	qputenv("SNURRA_ESPEAK", script.fileName().toUtf8());
+	const auto back = qScopeGuard([] { qunsetenv("SNURRA_ESPEAK"); });
+	const auto lines = snurra_speech_lines(QStringLiteral("the history of Cinderella / zebra"), true);
+	QFile asked(dir.filePath(QStringLiteral("asked")));
+	QVERIFY(asked.open(QIODevice::ReadOnly));
+	QCOMPARE(QString::fromUtf8(asked.readAll()), QStringLiteral("history,\nCinderella,\nzebra,\n"));
+	QCOMPARE(lines.size(), size_t(2));
+	/* The sounds, a stressed vowel with a 1. */
+	auto sounds = [](const std::vector<snurra_syllable> &line, size_t from, size_t count) {
+		QStringList all;
+		for (size_t i = from; i < from + count; ++i) {
+			const snurra_syllable &one = line[i];
+			for (uint8_t p : one.onset)
+				if (p) all << QLatin1String(snurra_phone_name(p));
+			all << QLatin1String(snurra_phone_name(one.vowel)) + (one.stressed ? QStringLiteral("1") : QString());
+			for (uint8_t p : one.coda)
+				if (p) all << QLatin1String(snurra_phone_name(p));
+		}
+		return all.join(QLatin1Char(' '));
+	};
+	/* "the" and "of" by the rules; "history" one r; Cinderella leaned on
+	 * where espeak leans. */
+	QCOMPARE(sounds(lines[0], 0, 1), QStringLiteral("DH AX"));
+	QCOMPARE(sounds(lines[0], 1, 3), QStringLiteral("HH IH1 S T ER IY"));
+	QCOMPARE(sounds(lines[0], 4, 1), QStringLiteral("AX V"));
+	QCOMPARE(sounds(lines[0], 5, 4), QStringLiteral("S IH N D IH R EH1 L AX"));
+	/* A sound it gave that is not known here: the rules, as without it. */
+	qputenv("SNURRA_ESPEAK", "none");
+	const auto ruled = snurra_speech_lines(QStringLiteral("zebra"));
+	QCOMPARE(sounds(lines[1], 0, lines[1].size()), sounds(ruled[0], 0, ruled[0].size()));
+	QCOMPARE(sounds(snurra_speech_lines(QStringLiteral("history"), true)[0], 0, 3), sounds(snurra_speech_lines(QStringLiteral("history"))[0], 0, 3));
 }

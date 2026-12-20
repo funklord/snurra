@@ -44,15 +44,33 @@ struct snurra_syllable {
 /* A word's sounds. Letters and apostrophes; anything else is not read. */
 std::vector<uint8_t> snurra_word_phones(const QString &word);
 /* Their syllables, each consonant with the vowel after it as far as a word
- * could begin so; which is stressed, guessed. */
-std::vector<snurra_syllable> snurra_syllables_of(const std::vector<uint8_t> &phones, const QString &word = QString());
+ * could begin so; which is stressed, guessed -- or, of a word of more than
+ * one, where `leaned` says, a flag a vowel. */
+std::vector<snurra_syllable> snurra_syllables_of(const std::vector<uint8_t> &phones, const QString &word = QString(),
+                                                 const std::vector<bool> *leaned = nullptr);
+
+/*
+ * Words as espeak reads them, where it is installed: $SNURRA_ESPEAK, else
+ * espeak-ng or espeak on PATH; "none" for none. Its English is right to the
+ * sound for 90 % of the thousand commonest words of project.md against
+ * festival's dictionary, where the rules are for 79 % (#voice-follower).
+ * One run for them all, a word a line; a word it gave nothing for, or all
+ * of them where it is not there or failed, empty.
+ */
+struct snurra_word_said {
+	std::vector<uint8_t> phones;
+	std::vector<bool> leaned;   /* its vowels', where espeak puts the stress */
+};
+std::vector<snurra_word_said> snurra_espeak_words(const QStringList &words);
 
 /*
  * What is typed, as lines to sing: "/" or a new line between them; numbers
  * read out; "~" after a word holds its last syllable longer, each one more;
  * {HH AH L OW} says the sounds themselves, for a name the rules get wrong.
- * At most 255 syllables in all.
+ * At most 255 syllables in all. `by_espeak`: words read by espeak where it
+ * is installed, but for the few written out here and those nobody leans on,
+ * which it reads as though they stood alone ("a" as "ay").
  */
-std::vector<std::vector<snurra_syllable>> snurra_speech_lines(const QString &text);
+std::vector<std::vector<snurra_syllable>> snurra_speech_lines(const QString &text, bool by_espeak = false);
 
 #endif

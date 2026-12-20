@@ -1,12 +1,16 @@
 #include "snurra/speech.h"
 
+#include <QFileInfo>
 #include <QHash>
 #include <QLoggingCategory>
+#include <QProcess>
 #include <QRegularExpression>
+#include <QStandardPaths>
 #include <QStringList>
 
 #include <algorithm>
 #include <cstring>
+#include <functional>
 
 Q_LOGGING_CATEGORY(speech_log, "snurra.speech", QtInfoMsg)
 
@@ -217,7 +221,7 @@ std::vector<uint8_t> snurra_word_phones(const QString &said) {
 	return all;
 }
 
-std::vector<snurra_syllable> snurra_syllables_of(const std::vector<uint8_t> &phones, const QString &said) {
+std::vector<snurra_syllable> snurra_syllables_of(const std::vector<uint8_t> &phones, const QString &said, const std::vector<bool> *leaned) {
 	std::vector<snurra_syllable> all;
 	std::vector<uint8_t> waiting;   /* consonants since the last vowel */
 	auto put = [](std::array<uint8_t, 4> &to, const uint8_t *from, int count) {
@@ -246,9 +250,14 @@ std::vector<snurra_syllable> snurra_syllables_of(const std::vector<uint8_t> &pho
 		all.push_back(one);
 	} else put(all.back().coda, waiting.data(), int(waiting.size()));
 	all.back().ends_word = true;
+	const QString word = said.toUpper();
+	/* Where it is known which are leaned on, those. */
+	if (leaned && all.size() > 1 && leaned->size() == all.size() && std::count(leaned->begin(), leaned->end(), true) > 0) {
+		for (size_t i = 0; i < all.size(); ++i) all[i].stressed = (*leaned)[i];
+		return all;
+	}
 	/* The stress: a schwa has none; before -tion, -ic, -ity; past a
 	 * prefix; else the first. */
-	const QString word = said.toUpper();
 	size_t at = 0;
 	if (all.size() > 1) {
 		if (word.endsWith(QLatin1String("TION")) || word.endsWith(QLatin1String("SION")) || word.endsWith(QLatin1String("IC"))) at = all.size() - 2;
@@ -265,7 +274,9 @@ std::vector<snurra_syllable> snurra_syllables_of(const std::vector<uint8_t> &pho
 	return all;
 }
 
-std::vector<std::vector<snurra_syllable>> snurra_speech_lines(const QString &text) {
+namespace {
+/* The lines, each word's syllables by `word_said`. */
+std::vector<std::vector<snurra_syllable>> lines_of(const QString &text, const std::function<std::vector<snurra_syllable>(const QString &)> &word_said) {
 	std::vector<std::vector<snurra_syllable>> lines;
 	size_t count = 0;
 	static const QRegularExpression ends(QStringLiteral("[/\\n\\r]+")), token(QStringLiteral("\\{[^}]*\\}|[0-9]+|[\\p{L}]+(?:'[\\p{L}]+)*|~+|\\?"));
@@ -289,7 +300,7 @@ std::vector<std::vector<snurra_syllable>> snurra_speech_lines(const QString &tex
 				const QStringList words = said.isEmpty() ? one.split(QString(), Qt::SkipEmptyParts) : said.split(QLatin1Char(' '));
 				for (const QString &word : words) {
 					const QString name = word[0].isDigit() ? number_said(word.toInt()) : word;
-					add(snurra_syllables_of(snurra_word_phones(name), name));
+					add(word_said(name));
 				}
 			} else if (one[0] == QLatin1Char('~')) {
 				if (!line.empty()) line.back().holds = uint8_t(std::min<int>(15, line.back().holds + int(one.size())));
@@ -297,7 +308,7 @@ std::vector<std::vector<snurra_syllable>> snurra_speech_lines(const QString &tex
 			/* Another language's letters by their nearest English ones. */
 			else {
 				const QString plain = one.normalized(QString::NormalizationForm_D).remove(QRegularExpression(QStringLiteral("\\p{Mn}")));
-				add(snurra_syllables_of(snurra_word_phones(plain), plain));
+				add(word_said(plain));
 			}
 		}
 		if (line.empty()) continue;
@@ -306,4 +317,121 @@ std::vector<std::vector<snurra_syllable>> snurra_speech_lines(const QString &tex
 		lines.push_back(std::move(line));
 	}
 	return lines;
+}
+
+/* What espeak is asked for: not a word written out here, nor one nobody
+ * leans on, which it says as though it stood alone. */
+bool for_espeak(const QString &word) {
+	const QString upper = word.toUpper();
+	return !weak(upper) && !known_words().contains(upper.toLatin1());
+}
+
+QString espeak_program() {
+	const QString asked = qEnvironmentVariable("SNURRA_ESPEAK");
+	if (asked == QLatin1String("none")) return QString();
+	if (!asked.isEmpty()) return QFileInfo(asked).isExecutable() ? asked : QString();
+	for (const char *name : { "espeak-ng", "espeak" }) {
+		const QString found = QStandardPaths::findExecutable(QLatin1String(name));
+		if (!found.isEmpty()) return found;
+	}
+	return QString();
+}
+
+/* espeak's English sounds (its -x names) as ours, the longest first. */
+struct espeak_sound_t {
+	const char *name, *ours;
+};
+const espeak_sound_t ESPEAK[] = {
+	{ "aI@", "AY ER" }, { "aI3", "AY ER" }, { "aU@", "AW ER" }, { "i@3", "IH R" },
+	{ "A@", "AA R" }, { "O@", "AO R" }, { "o@", "AO R" }, { "e@", "EH R" }, { "i@", "IH R" }, { "U@", "UH R" },
+	{ "3:", "ER" }, { "A:", "AA" }, { "O:", "AO" }, { "i:", "IY" }, { "u:", "UW" }, { "aU", "AW" }, { "aI", "AY" }, { "eI", "EY" }, { "oU", "OW" }, { "OI", "OY" },
+	{ "@L", "AX L" }, { "@2", "AX" }, { "@5", "AX" }, { "@-", "AX" }, { "a#", "AX" }, { "I2", "IH" }, { "I#", "IH" },
+	{ "tS", "CH" }, { "dZ", "JH" }, { "t#", "T" }, { "d#", "D" }, { "t2", "T" }, { "d2", "D" }, { "n-", "AX N" }, { "l-", "AX L" }, { "r-", "R" },
+	{ "@", "AX" }, { "3", "ER" }, { "a", "AE" }, { "V", "AH" }, { "E", "EH" }, { "I", "IH" }, { "i", "IY" }, { "U", "UH" }, { "u", "UW" }, { "0", "AA" }, { "O", "AO" },
+	{ "T", "TH" }, { "D", "DH" }, { "S", "SH" }, { "Z", "ZH" }, { "N", "NG" }, { "j", "Y" }, { "r", "R" }, { "?", "T" }, { "x", "K" },
+	{ "p", "P" }, { "b", "B" }, { "t", "T" }, { "d", "D" }, { "k", "K" }, { "g", "G" }, { "f", "F" }, { "v", "V" }, { "s", "S" }, { "z", "Z" },
+	{ "h", "HH" }, { "m", "M" }, { "n", "N" }, { "l", "L" }, { "w", "W" },
+};
+
+/* One line of `espeak -x --sep=_`: false where a sound is not known. */
+bool read_espeak(const QString &line, snurra_word_said &said) {
+	for (QString sound : line.split(QRegularExpression(QStringLiteral("[_ ]+")), Qt::SkipEmptyParts)) {
+		bool leaned = false;
+		while (!sound.isEmpty() && QStringLiteral("',%=").contains(sound[0])) {
+			leaned = leaned || sound[0] == QLatin1Char('\'');
+			sound.remove(0, 1);
+		}
+		if (sound.isEmpty() || sound == QLatin1String(":") || sound == QLatin1String(";") || sound == QLatin1String("!")) continue;
+		const auto found = std::find_if(std::begin(ESPEAK), std::end(ESPEAK), [&sound](const espeak_sound_t &one) { return sound == QLatin1String(one.name); });
+		if (found == std::end(ESPEAK)) {
+			qCDebug(speech_log, "espeak's sound %s is not known here", qUtf8Printable(sound));
+			return false;
+		}
+		bool first = true;
+		for (uint8_t phone : phones_in(found->ours)) {
+			/* Its r-coloured schwa before an r: one r. */
+			if (phone == SNURRA_PH_R && !said.phones.empty() && said.phones.back() == SNURRA_PH_ER) continue;
+			said.phones.push_back(phone);
+			if (snurra_vowel(phone)) {
+				said.leaned.push_back(leaned && first);
+				first = false;
+			}
+		}
+	}
+	return !said.phones.empty();
+}
+}
+
+std::vector<snurra_word_said> snurra_espeak_words(const QStringList &words) {
+	const QString program = espeak_program();
+	if (program.isEmpty() || words.isEmpty()) return {};
+	QProcess espeak;
+	espeak.start(program, { QStringLiteral("-q"), QStringLiteral("-x"), QStringLiteral("--sep=_"), QStringLiteral("-v"), QStringLiteral("en-us") });
+	if (!espeak.waitForStarted(5000)) {
+		qCWarning(speech_log, "espeak (%s) did not start: %s; the words are read by the rules", qUtf8Printable(program), qUtf8Printable(espeak.errorString()));
+		return {};
+	}
+	/* A word a clause, so each is a line of its own. */
+	espeak.write(words.join(QStringLiteral(",\n")).toUtf8() + ",\n");
+	espeak.closeWriteChannel();
+	if (!espeak.waitForFinished(10000) || espeak.exitStatus() != QProcess::NormalExit || espeak.exitCode() != 0) {
+		espeak.kill();
+		espeak.waitForFinished(1000);
+		qCWarning(speech_log, "espeak (%s) failed or took over ten seconds for %d words; the words are read by the rules", qUtf8Printable(program), int(words.size()));
+		return {};
+	}
+	const QStringList lines = QString::fromUtf8(espeak.readAllStandardOutput()).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+	QStringList kept;
+	for (const QString &line : lines)
+		if (!line.trimmed().isEmpty()) kept << line.trimmed();
+	if (kept.size() != words.size()) {
+		qCWarning(speech_log, "espeak gave %d lines for %d words; the words are read by the rules", int(kept.size()), int(words.size()));
+		return {};
+	}
+	std::vector<snurra_word_said> all(size_t(words.size()));
+	int read = 0;
+	for (qsizetype i = 0; i < words.size(); ++i)
+		if (read_espeak(kept[i], all[size_t(i)])) ++read;
+		else all[size_t(i)] = {};
+	qCDebug(speech_log, "espeak read %d of %d words", read, int(words.size()));
+	return all;
+}
+
+std::vector<std::vector<snurra_syllable>> snurra_speech_lines(const QString &text, bool by_espeak) {
+	auto by_rules = [](const QString &word) { return snurra_syllables_of(snurra_word_phones(word), word); };
+	if (!by_espeak) return lines_of(text, by_rules);
+	QStringList wanted;
+	lines_of(text, [&wanted](const QString &word) {
+		if (for_espeak(word)) wanted << word;
+		return std::vector<snurra_syllable>();
+	});
+	const std::vector<snurra_word_said> said = snurra_espeak_words(wanted);
+	size_t next = 0;
+	return lines_of(text, [&](const QString &word) {
+		if (for_espeak(word) && next < said.size()) {
+			const snurra_word_said &one = said[next++];
+			if (!one.phones.empty()) return snurra_syllables_of(one.phones, word, &one.leaned);
+		}
+		return by_rules(word);
+	});
 }

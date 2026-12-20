@@ -4548,6 +4548,19 @@ came with it. What is typed in its head is said line by line, in bars.
   98 % with the right number of syllables, which is what timing hangs on.
   `{HH AH L OW}` says the sounds themselves. Other languages are read as
   English; not yet otherwise.
+- **Where espeak is installed, it reads the words** (2026-12-20;
+  `snurra_espeak_words`): one run of `espeak -x` for a text, a word a line,
+  its sounds named as ours and its stress taken. Of the thousand commonest
+  words of project.md, against festival's dictionary: espeak 788 of 875
+  right to the sound (90 %), the rules 695 (79 %); syllables 99 and 98 %.
+  Not asked: the words written out here (they were written for being
+  right) and those nobody leans on, which it reads as though they stood
+  alone, "a" as "ay". A sound it gives that is not named here, a line count
+  that does not match, or no espeak: the rules. Ryan's voice, "the colonel
+  sailed his yacht to the island / we laughed through the beautiful
+  night", written down by Whisper as "The Colonel [d]ailed his yacht to the
+  island ... through the beautiful night"; by the rules, "Columnal sailed
+  his yachts to the Istlan ... ruined the beautiful night".
 - **Syllables onto sixteenths** (`snurra_voice_composer::rhythm`): the best of
   every way of placing them, what is leaned on on strong places, none closer
   than 110 ms.
