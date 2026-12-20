@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "snurra/beats.h"
+#include "snurra/clock.h"
 #include "snurra/fill.h"
 #include "snurra/voice_follower.h"
 #include "snurra/voice_panel.h"
@@ -71,8 +72,8 @@ QString tune_file(const QTemporaryDir &dir) {
 	return path;
 }
 
-/* `seconds` of the follower by itself, the tune followed from its start. */
-std::vector<float> sung(snurra_voice_follower &voice, const QString &tune, double seconds) {
+/* The tune followed from its start. */
+snurra_follower::lead_t lead_of(const QString &tune) {
 	snurra_follower::lead_t lead;
 	lead.source = tune;
 	lead.grid.period = RATE / 2.0;
@@ -81,6 +82,12 @@ std::vector<float> sung(snurra_voice_follower &voice, const QString &tune, doubl
 	lead.grid.key = 21;
 	lead.rate = RATE;
 	lead.playing = true;
+	return lead;
+}
+
+/* `seconds` of the follower by itself, rendered. */
+std::vector<float> sung(snurra_voice_follower &voice, const QString &tune, double seconds) {
+	snurra_follower::lead_t lead = lead_of(tune);
 	std::vector<float> out(size_t(2 * seconds * RATE), 0.0f);
 	constexpr int BLOCK = 480;
 	for (size_t at = 0; at + BLOCK <= out.size() / 2; at += BLOCK) {
@@ -501,6 +508,27 @@ void voice_test::a_person_says_its_vowels_on_the_beat() {
 	QVERIFY2(voice.person_failed().contains(QLatin1String("no such voice")), qPrintable(voice.person_failed()));
 	QCOMPARE(rms(sung(voice, tune, 6), 0, 6 * RATE), 0.0);
 
+	/* A render waits for the take: heard from its first syllable, where it
+	 * would be over before a voice that takes 1.5 s had said anything. */
+	{
+		snurra_voice_follower rendered(1);
+		snurra_voice_params asked;
+		asked.space = 0;
+		asked.busy = 0;
+		asked.person = "piper:en_US-slow-low";
+		rendered.set_params(asked);
+		rendered.set_text(QStringLiteral("la la la la"));
+		rendered.set_on(true);
+		const std::vector<float> out = sung(rendered, tune, 4);
+		snurra_voice_bar steps;
+		QVERIFY(rendered.bar_of(0, steps));
+		int first = 0;
+		while (first < 16 && !steps[size_t(first)].on) ++first;
+		QVERIFY(first < 16);
+		const size_t at = size_t(first * RATE / 8);
+		QVERIFY2(rms(out, at, at + RATE / 5) > 0.05, "the first syllable of a render is heard");
+	}
+
 	/* The panel offers them after its own, and while one reads the words
 	 * a bar runs along their foot, gone once it has. */
 	{
@@ -517,8 +545,12 @@ void voice_test::a_person_says_its_vowels_on_the_beat() {
 		slow.set_params(panel.params());
 		QWidget *making = panel.findChild<QWidget *>(QStringLiteral("snurra-voice-making"));
 		QVERIFY(making && making->isHidden());
-		sung(slow, tune, 2);
-		QTRY_VERIFY_WITH_TIMEOUT(making->isVisible(), 2000);
+		/* Played, not rendered: its own thread composes, and the take is
+		 * made beside it. */
+		snurra_follower::lead_t lead = lead_of(tune);
+		lead.at_us = snurra_clock_us();
+		slow.follow(lead);
+		QTRY_VERIFY_WITH_TIMEOUT(making->isVisible(), 3000);
 		QTRY_VERIFY_WITH_TIMEOUT(making->isHidden(), 20000);
 		QVERIFY(slow.person_failed().isEmpty());
 		panel.set_on(false);

@@ -251,8 +251,17 @@ int64_t now_ms() { return std::chrono::duration_cast<std::chrono::milliseconds>(
 /* The worker's, at each bar composed: a take wanted and not made is begun
  * -- of this table's text in the voice asked -- and one being made that is
  * no longer wanted is stopped. The thread making it puts it in place
- * itself, at once. */
+ * itself, at once; a render waits for it. */
 void snurra_voice_follower::want_take() {
+	want_take_now();
+	/* A render waits for it: it would be over before the voice was made. */
+	if (conducted() && m_making.joinable()) {
+		qCDebug(voice_log, "a render waits for %s to say the words", m_making_voice.constData());
+		m_making.join();
+	}
+}
+
+void snurra_voice_follower::want_take_now() {
 	const QByteArray &wanted = m_asked.person;
 	if (m_making.joinable() && m_making_done.load()) m_making.join();
 	std::lock_guard<std::mutex> hold(m_take_lock);

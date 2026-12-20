@@ -158,6 +158,9 @@ protected:
 	void start();
 	/* Stopped by the follower made last, before its part goes. */
 	void stop();
+	/* Driven by conduct(), a render's, which waits for nothing: what takes
+	 * time to make is made before it goes on. */
+	bool conducted() const { return m_conducted.load(std::memory_order_relaxed); }
 
 	/* ---- the worker's ---- */
 	/* What the follower asks, copied for a pass; under lock(). */
@@ -280,6 +283,7 @@ private:
 	std::atomic<int> m_one{ 0 };
 	std::atomic<bool> m_one_pressed{ false };   /* until another file */
 	std::atomic<bool> m_on{ false };
+	std::atomic<bool> m_conducted{ false };
 	std::atomic<int64_t> m_bar_now{ -1 };
 
 	/* The callback's own. */

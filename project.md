@@ -4611,6 +4611,10 @@ LibriTTS-R, a model of 904 speakers, of whom eight are offered.
   syllables, the voice's loading most of it. Silent till then -- no formant
   voice in its place -- and a bar runs along the words' foot. A take
   replaced is kept five seconds, as the callback may be saying it.
+- **A render waits for it** (a set's, `timeline_source.cpp`, through
+  `conduct()`): rendered faster than it plays, it was over before a voice
+  was made, and the voice was not in it. Tested with a voice that takes
+  1.5 s: its first syllable heard; without the wait, silence.
 - **Only English voices are offered**, as the words are read as English.
 - **Sung** (SING from a fifth of the way): what is voiced is laid down a
   period at a time on the note (TD-PSOLA). The take's periods are found

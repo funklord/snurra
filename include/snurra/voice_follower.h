@@ -129,6 +129,7 @@ private:
 	/* The worker's: a take of the text in the voice asked, made where
 	 * there is none, and taken up once made. */
 	void want_take();
+	void want_take_now();
 	const snurra_person_take *take_of(const snurra_voice_step &is) const;
 
 	/* The host's, under lock(), and the worker's copies. */

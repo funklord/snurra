@@ -302,6 +302,7 @@ void snurra_follower::work() {
 
 void snurra_follower::conduct(const lead_t &lead) {
 	stop();
+	m_conducted.store(true, std::memory_order_relaxed);
 	m_on.store(true, std::memory_order_relaxed);
 	uint64_t version = 0;
 	{
