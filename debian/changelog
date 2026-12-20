@@ -1,3 +1,17 @@
+snurra (0.45) unstable; urgency=medium
+
+  * The voice follower speaks with people's voices where Piper is installed
+    (~/.local/share/piper, or a piper on PATH): its English voices follow the
+    fifteen made here. They talk, sing on the notes and their parts, and hold
+    what is held, on the beat. A bar runs along the words while one reads them.
+  * Where espeak is installed, the voice reads its words with it, and far more
+    of them right.
+  * A bar shows how far Identify, the scans, lyrics fetched, the folder tree and
+    a deck's stem lanes have got.
+  * A film keeps a phone's screen awake.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Mon, 21 Dec 2026 00:46:29 +0100
+
 snurra (0.44) unstable; urgency=medium
 
   * Your library is listed at once, where a large one stood empty for minutes;
