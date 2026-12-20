@@ -410,9 +410,10 @@ std::vector<snurra_word_said> snurra_espeak_words(const QStringList &words) {
 	}
 	std::vector<snurra_word_said> all(size_t(words.size()));
 	int read = 0;
-	for (qsizetype i = 0; i < words.size(); ++i)
+	for (qsizetype i = 0; i < words.size(); ++i) {
 		if (read_espeak(kept[i], all[size_t(i)])) ++read;
 		else all[size_t(i)] = {};
+	}
 	qCDebug(speech_log, "espeak read %d of %d words", read, int(words.size()));
 	return all;
 }
