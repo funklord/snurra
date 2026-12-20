@@ -1,3 +1,26 @@
+snurra (0.44) unstable; urgency=medium
+
+  * Your library is listed at once, where a large one stood empty for minutes;
+    a bar says what is still being read; and the list keeps its place.
+  * A .webm, and an Opus or AAC sound in Matroska, plays exactly where it says
+    after a seek: it was 7.5 ms off, enough to be heard in a mix.
+  * A window closed while tunes are scanned ends, where it went on unseen with
+    a processor of its own.
+  * Lyrics are heard properly: "Thank you." where nobody sings is gone, and far
+    more of the words are right. Those made before are made again.
+  * A folder plays through and on into the next: a deck set to "continuous",
+    "Play on through the folder" in the player's menu, or `snurra FOLDER`.
+  * Playlists, until now "crates": in the order you give them, with tunes
+    dragged to their place.
+  * A file dropped on a deck that plays is switched to on the beat.
+  * Sync starts a deck on the beat; right-click it for the tempo or the beat
+    alone. Neither it nor Auto DJ is limited in how far the tempo goes.
+  * Space pauses everything and plays it again; "tone" brings a deck's bass,
+    middle and treble to the other's balance; the play button is larger.
+  * On a TDE desktop the letters have the desktop's own size.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Sun, 20 Dec 2026 20:34:44 +0100
+
 snurra (0.43-004) unstable; urgency=medium
 
   * On a phone: nothing is scanned unless asked for; a narrow list goes by
