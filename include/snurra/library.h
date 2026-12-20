@@ -329,15 +329,24 @@ class snurra_library_folders : public QTreeView {
 public:
 	explicit snurra_library_folders(snurra_library *library, QWidget *parent = nullptr);
 	QSize sizeHint() const override;
+	/* A folder it waits for is still being read: a bar runs along its top. */
+	bool loading() const { return !m_reading.isEmpty(); }
 
 protected:
 	void showEvent(QShowEvent *event) override;
+	void paintEvent(QPaintEvent *event) override;
 
 private:
 	void show_folder(const QString &folder);
+	void wait_for(const QString &folder);
+	void read(const QString &folder);
 	snurra_library *m_library;
 	class QFileSystemModel *m_model = nullptr;
 	QString m_showing;   /* the folder opened to, as the model reads its way there */
+	/* The folders waited for, and since when (ms of the clock); one the
+	 * model never tells of is given up after 20 s. */
+	QHash<QString, qint64> m_reading;
+	class QTimer *m_moving = nullptr;
 };
 
 #endif

@@ -8,6 +8,7 @@
 #include "snurra/names.h"
 #include "snurra/tile.h"
 #include "snurra/marks.h"
+#include "snurra/clock.h"
 #include "snurra/controls.h"
 #include "snurra/lyrics.h"
 #ifdef CONFIG_SNURRA_STEMS
@@ -2747,6 +2748,20 @@ void snurra_library_folders::showEvent(QShowEvent *event) {
 	m_model = new QFileSystemModel(this);
 	/* Folders only, the hidden ones left out, as a file manager's tree. */
 	m_model->setFilter(QDir::AllDirs | QDir::NoDotAndDotDot);
+	m_moving = new QTimer(this);
+	m_moving->setInterval(50);
+	connect(m_moving, &QTimer::timeout, this, [this] {
+		const qint64 now = snurra_clock_us() / 1000;
+		for (auto it = m_reading.begin(); it != m_reading.end();) {
+			if (now - it.value() > 20000) {
+				qCInfo(library_log, "the folder tree gave up waiting for %s to be read", qUtf8Printable(it.key()));
+				it = m_reading.erase(it);
+			} else ++it;
+		}
+		if (m_reading.isEmpty()) m_moving->stop();
+		viewport()->update();
+	});
+	wait_for(QDir::rootPath());
 	m_model->setRootPath(QDir::rootPath());
 	setModel(m_model);
 	setRootIndex(m_model->index(QDir::rootPath()));
@@ -2754,10 +2769,33 @@ void snurra_library_folders::showEvent(QShowEvent *event) {
 	/* The model reads folders on a thread of its own: opened to the
 	 * library's once each folder on the way there is read. */
 	connect(m_model, &QFileSystemModel::directoryLoaded, this, [this](const QString &loaded) {
+		read(loaded);
 		if (!m_showing.isEmpty() && (m_showing == loaded || m_showing.startsWith(loaded + QLatin1Char('/')) || loaded == QDir::rootPath()))
 			show_folder(m_showing);
 	});
+	/* A folder opened that has nothing in it yet is being read. */
+	connect(this, &QTreeView::expanded, this, [this](const QModelIndex &at) {
+		if (m_model->rowCount(at) == 0 && m_model->hasChildren(at)) wait_for(m_model->filePath(at));
+	});
 	show_folder(m_library->folder());
+}
+
+void snurra_library_folders::wait_for(const QString &folder) {
+	if (folder.isEmpty() || m_reading.contains(folder)) return;
+	m_reading.insert(folder, snurra_clock_us() / 1000);
+	if (m_moving && !m_moving->isActive()) m_moving->start();
+	viewport()->update();
+}
+
+void snurra_library_folders::read(const QString &folder) {
+	if (m_reading.remove(folder)) viewport()->update();
+}
+
+void snurra_library_folders::paintEvent(QPaintEvent *event) {
+	QTreeView::paintEvent(event);
+	if (m_reading.isEmpty()) return;
+	QPainter painter(viewport());
+	snurra_paint_loading(painter, QRect(0, 0, viewport()->width(), std::max(4, fontMetrics().height() / 3)), -1, palette());
 }
 
 QSize snurra_library_folders::sizeHint() const {
@@ -2768,7 +2806,11 @@ QSize snurra_library_folders::sizeHint() const {
 void snurra_library_folders::show_folder(const QString &folder) {
 	m_showing = folder;
 	const QModelIndex at = m_model->index(folder);
-	if (!at.isValid()) return;
+	if (!at.isValid()) {
+		wait_for(folder);
+		return;
+	}
+	read(folder);
 	for (QModelIndex up = at.parent(); up.isValid(); up = up.parent()) expand(up);
 	setCurrentIndex(at);
 	scrollTo(at, QAbstractItemView::PositionAtCenter);

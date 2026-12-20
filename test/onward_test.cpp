@@ -24,6 +24,7 @@
 #include "snurra/tone.h"
 #endif
 
+#include <QFileSystemModel>
 #include <QLineEdit>
 #include <QMimeData>
 #include <QProgressBar>
@@ -104,6 +105,7 @@ private slots:
 	void a_playlist_is_built_in_the_order_given();
 	void a_deck_says_what_is_still_being_made_ready();
 	void a_list_says_how_far_identify_has_got();
+	void the_folder_tree_says_while_it_reads();
 
 private:
 #ifdef CONFIG_SNURRA_DJ
@@ -506,6 +508,22 @@ void onward_test::a_list_says_how_far_identify_has_got() {
 	QCOMPARE(bar->maximum(), 3);
 	library.stop_identify();
 	QVERIFY(bar->isHidden());
+}
+
+/* The tree reads folders on a thread of its own: while one it waits for
+ * is read, a bar runs along its top, gone once it is open there. */
+void onward_test::the_folder_tree_says_while_it_reads() {
+	QTemporaryDir dir;
+	const QString deep = dir.filePath(QStringLiteral("a/b/c"));
+	QVERIFY(QDir().mkpath(deep));
+	snurra_library library(deep);
+	snurra_library_folders tree(&library);
+	tree.resize(300, 400);
+	tree.show();
+	QVERIFY(tree.loading());
+	/* Well before the 20 s after which it gives up waiting. */
+	QVERIFY(QTest::qWaitFor([&tree] { return !tree.loading(); }, 8000));
+	QCOMPARE(tree.currentIndex().data(QFileSystemModel::FilePathRole).toString(), deep);
 }
 
 int run_onward_tests(int argc, char **argv) {
