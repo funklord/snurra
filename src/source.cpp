@@ -14,6 +14,8 @@
 #include <QJsonObject>
 #include <QMap>
 #include <QMimeData>
+#include <QHash>
+#include <QMutex>
 #include <QMimeDatabase>
 #include <QSet>
 #include <QLoggingCategory>
@@ -892,7 +894,24 @@ int snurra_playable_by_extension(const QString &suffix) {
  * though shared-mime-info files .m3u, .pls and .asx under audio/: the
  * first is known as text, and the other two are named, having no text
  * among their ancestors in Qt's database (measured, Qt 6.8). */
-bool snurra_playable_by_name(const QString &path) {
+namespace {
+/* A type is told by a name's ending, so once for each ending: asked of ten
+ * thousand tunes, Qt opened the desktop's descriptions of types as often. */
+bool told_by_ending(const QString &path, QHash<QString, bool> &known, QMutex &lock, bool (*ask)(const QString &)) {
+	const QString ending = QFileInfo(path).suffix().toLower();
+	if (ending.isEmpty()) return ask(path);
+	{
+		QMutexLocker hold(&lock);
+		if (const auto found = known.constFind(ending); found != known.constEnd()) return found.value();
+	}
+	const bool is = ask(QStringLiteral("name.") + ending);
+	QMutexLocker hold(&lock);
+	if (known.size() > 4000) known.clear();
+	known.insert(ending, is);
+	return is;
+}
+
+bool playable_asked(const QString &path) {
 	/* Asked by its ending first: Android's Qt knows no .m3u as text, and 96
 	 * of them stood among a phone's tunes (the holder, 2026-12-19). */
 	if (snurra_is_playlist(path)) return false;
@@ -908,10 +927,21 @@ bool snurra_playable_by_name(const QString &path) {
 	return name.startsWith(QLatin1String("audio/")) || name.startsWith(QLatin1String("video/"))
 	       || name == QLatin1String("application/ogg");
 }
+}
+
+bool snurra_playable_by_name(const QString &path) {
+	static QHash<QString, bool> known;
+	static QMutex lock;
+	return told_by_ending(path, known, lock, playable_asked);
+}
 
 bool snurra_video_by_name(const QString &path) {
-	static const QMimeDatabase types;
-	return types.mimeTypeForFile(path, QMimeDatabase::MatchExtension).name().startsWith(QLatin1String("video/"));
+	static QHash<QString, bool> known;
+	static QMutex lock;
+	return told_by_ending(path, known, lock, [](const QString &name) {
+		static const QMimeDatabase types;
+		return types.mimeTypeForFile(name, QMimeDatabase::MatchExtension).name().startsWith(QLatin1String("video/"));
+	});
 }
 
 bool snurra_dropped_part(const QMimeData *mime, qint64 &from_us, qint64 &to_us) {

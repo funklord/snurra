@@ -6,6 +6,7 @@
 #include <QLoggingCategory>
 #include <QDir>
 #include <QFileInfo>
+#include <QMutex>
 #include <QSettings>
 #include <QStandardPaths>
 
@@ -1118,8 +1119,20 @@ static snurra_beat_grid find_grid(const onsets_t &found, int rate, const std::fu
 QString snurra_kept_file() {
 	QString dir = qEnvironmentVariable("SNURRA_CACHE");
 	if (dir.isEmpty()) dir = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + QStringLiteral("/snurra");
-	QDir().mkpath(dir);
-	return dir + QStringLiteral("/beats.ini");
+	const QString file = dir + QStringLiteral("/beats.ini");
+	/* One of them held open for good: Qt reads such a file once for all that
+	 * are open at a time, and lets a large one go with the last. Opened and
+	 * closed for each tune it was read for each, 4 MB of it, and a library of
+	 * 10714 stood empty for minutes (the holder, 2026-12-20: "Snurra shows no
+	 * music now?"). */
+	static QMutex lock;
+	static QHash<QString, QSettings *> held;
+	QMutexLocker hold(&lock);
+	if (!held.contains(file)) {
+		QDir().mkpath(dir);
+		held.insert(file, new QSettings(file, QSettings::IniFormat));
+	}
+	return file;
 }
 
 /* The key: a hash of the path and the track, so any path is a plain key --

@@ -5,6 +5,9 @@
 #include <QString>
 #include <QStringList>
 
+#include <utility>
+#include <vector>
+
 struct snurra_tags;
 
 /*
@@ -24,9 +27,6 @@ void snurra_store_tags(const QString &path, const snurra_tags &tags);
  * false where none is kept. */
 bool snurra_stored_scans(const QString &path, QString &stamp, QByteArray &json);
 void snurra_store_scans(const QString &path, const QString &stamp, const QByteArray &json);
-/* Its tags as last kept, whatever the file is now, and the stamp (size and
- * time) it had then: a list shown at once, the files looked at after. */
-bool snurra_stored_tags_as_kept(const QString &path, snurra_tags &tags, QString &stamp);
 /* A file's stamp now, as the store compares them. */
 QString snurra_store_stamp(const QString &path);
 /* A folder's listing as last read: its tunes, and each folder under it
@@ -34,6 +34,18 @@ QString snurra_store_stamp(const QString &path);
  * has the same entries, and need not be read again. */
 bool snurra_stored_listing(const QString &folder, QStringList &paths, QHash<QString, qint64> &folders);
 void snurra_store_listing(const QString &folder, const QStringList &paths, const QHash<QString, qint64> &folders);
+/*
+ * A tune as the library showed it last: its tags, and what was worked out
+ * of it, in one; all of a folder's read at once. Put together anew from
+ * where each is kept, ten thousand took 40 s on a busy machine, the list
+ * empty or half of it there (the holder, 2026-12-20: "Snurra shows no music
+ * now?"). Shown first, and what is different then told after. The lyrics
+ * its tags carry are not in it.
+ */
+QHash<QString, snurra_tags> snurra_stored_rows(const QString &folder);
+void snurra_store_rows(const std::vector<std::pair<QString, snurra_tags>> &rows);
+/* Whether two would look the same in the list. */
+bool snurra_same_row(const snurra_tags &a, const snurra_tags &b);
 /* Whether the store can be used at all here. */
 bool snurra_store_ready();
 

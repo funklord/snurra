@@ -2263,7 +2263,7 @@ void video_test::the_library_shows_a_files_own_title_and_artist() {
 	const QStringList before = QDir(dir.path()).entryList(QDir::Files, QDir::Name);
 
 	snurra_library library(dir.path());
-	QTRY_VERIFY_WITH_TIMEOUT(!library.scanning(), 5000);
+	QTRY_VERIFY_WITH_TIMEOUT(!library.loading(), 20000);   /* sorted by the names its tags gave, for good */
 	QTreeView *view = library.findChild<QTreeView *>();
 	QAbstractItemModel *model = view->model();
 	auto row_of = [&library](const QString &file) { return int(library.shown().indexOf(file)); };

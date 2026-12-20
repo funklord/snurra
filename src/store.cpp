@@ -63,11 +63,50 @@ snurra_tags tags_of(const QJsonObject &json) {
 	return tags;
 }
 
+/* What the list shows of it, its lyrics' text aside. */
+QJsonObject row_of(const snurra_tags &tags) {
+	QJsonObject row = json_of(tags);
+	row.remove(QLatin1String("lyrics"));
+	row.insert(QLatin1String("genre_by_hand"), tags.genre_by_hand);
+	row.insert(QLatin1String("genre_heard"), tags.genre_heard);
+	row.insert(QLatin1String("genre_heard_sure"), tags.genre_heard_sure);
+	row.insert(QLatin1String("bpm"), tags.bpm);
+	row.insert(QLatin1String("key"), tags.key);
+	row.insert(QLatin1String("catchy"), tags.catchy);
+	row.insert(QLatin1String("catchy_sure"), tags.catchy_sure);
+	row.insert(QLatin1String("catchy_said"), tags.catchy_said);
+	row.insert(QLatin1String("sounds_like"), tags.sounds_like);
+	row.insert(QLatin1String("sounds_like_spread"), tags.sounds_like_spread);
+	row.insert(QLatin1String("guessed"), tags.guessed);
+	return row;
+}
+
 #ifdef SNURRA_STORE
+/* Raised when a row would hold more, or otherwise. */
+constexpr int ROWS_VERSION = 1;
+
+snurra_tags tags_of_row(const QJsonObject &row) {
+	snurra_tags tags = tags_of(row);
+	tags.genre_by_hand = row.value(QLatin1String("genre_by_hand")).toString();
+	tags.genre_heard = row.value(QLatin1String("genre_heard")).toString();
+	tags.genre_heard_sure = row.value(QLatin1String("genre_heard_sure")).toDouble();
+	tags.bpm = row.value(QLatin1String("bpm")).toDouble();
+	tags.key = row.value(QLatin1String("key")).toInt(-1);
+	tags.catchy = row.value(QLatin1String("catchy")).toInt(-1);
+	tags.catchy_sure = row.value(QLatin1String("catchy_sure")).toBool();
+	tags.catchy_said = row.value(QLatin1String("catchy_said")).toString();
+	tags.sounds_like = row.value(QLatin1String("sounds_like")).toInt();
+	tags.sounds_like_spread = row.value(QLatin1String("sounds_like_spread")).toInt();
+	tags.guessed = row.value(QLatin1String("guessed")).toInt();
+	return tags;
+}
+
 QString store_file() {
 	QString dir = qEnvironmentVariable("SNURRA_CACHE");
 	if (dir.isEmpty()) dir = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + QStringLiteral("/snurra");
-	QDir().mkpath(dir);
+	/* Made once: asked for at each query, it was a good part of each. */
+	static thread_local QString made;
+	if (made != dir && QDir().mkpath(dir)) made = dir;
 	return dir + QStringLiteral("/snurra.db");
 }
 
@@ -108,6 +147,7 @@ QSqlDatabase connection() {
 	for (const char *said : { "PRAGMA journal_mode=WAL", "PRAGMA synchronous=NORMAL",
 	                          "CREATE TABLE IF NOT EXISTS tags (path TEXT PRIMARY KEY, stamp TEXT NOT NULL, version INTEGER NOT NULL, data TEXT NOT NULL)",
 	                          "CREATE TABLE IF NOT EXISTS scans (path TEXT PRIMARY KEY, stamp TEXT NOT NULL, data TEXT NOT NULL)",
+	                          "CREATE TABLE IF NOT EXISTS shown (path TEXT PRIMARY KEY, version INTEGER NOT NULL, data TEXT NOT NULL)",
 	                          "CREATE TABLE IF NOT EXISTS listings (folder TEXT PRIMARY KEY, data TEXT NOT NULL)" })
 		if (!query.exec(QLatin1String(said))) qCWarning(store_log, "%s: %s", said, qUtf8Printable(query.lastError().text()));
 	return made;
@@ -138,25 +178,6 @@ bool snurra_stored_tags(const QString &path, snurra_tags &tags) {
 #else
 	(void)path;
 	(void)tags;
-	return false;
-#endif
-}
-
-bool snurra_stored_tags_as_kept(const QString &path, snurra_tags &tags, QString &stamp) {
-#ifdef SNURRA_STORE
-	QSqlDatabase db = connection();
-	if (!db.isOpen()) return false;
-	QSqlQuery query(db);
-	query.prepare(QStringLiteral("SELECT stamp, version, data FROM tags WHERE path = ?"));
-	query.addBindValue(path);
-	if (!query.exec() || !query.next() || query.value(1).toInt() != TAGS_VERSION) return false;
-	stamp = query.value(0).toString();
-	tags = tags_of(QJsonDocument::fromJson(query.value(2).toByteArray()).object());
-	return true;
-#else
-	(void)path;
-	(void)tags;
-	(void)stamp;
 	return false;
 #endif
 }
@@ -228,6 +249,56 @@ void snurra_store_tags(const QString &path, const snurra_tags &tags) {
 	(void)path;
 	(void)tags;
 #endif
+}
+
+QHash<QString, snurra_tags> snurra_stored_rows(const QString &folder) {
+	QHash<QString, snurra_tags> rows;
+#ifdef SNURRA_STORE
+	QSqlDatabase db = connection();
+	if (!db.isOpen()) return rows;
+	QSqlQuery query(db);
+	query.setForwardOnly(true);
+	/* All that begins with the folder's name and a slash: '0' is the next
+	 * character after it. */
+	const QString under = folder.endsWith(QLatin1Char('/')) ? folder.chopped(1) : folder;
+	query.prepare(QStringLiteral("SELECT path, data FROM shown WHERE path >= ? AND path < ? AND version = ?"));
+	query.addBindValue(under + QLatin1Char('/'));
+	query.addBindValue(under + QLatin1Char('0'));
+	query.addBindValue(ROWS_VERSION);
+	if (!query.exec()) {
+		qCWarning(store_log, "the rows shown last of %s could not be read: %s", qUtf8Printable(folder), qUtf8Printable(query.lastError().text()));
+		return rows;
+	}
+	while (query.next()) rows.insert(query.value(0).toString(), tags_of_row(QJsonDocument::fromJson(query.value(1).toByteArray()).object()));
+#else
+	(void)folder;
+#endif
+	return rows;
+}
+
+void snurra_store_rows(const std::vector<std::pair<QString, snurra_tags>> &rows) {
+#ifdef SNURRA_STORE
+	QSqlDatabase db = connection();
+	if (rows.empty() || !db.isOpen()) return;
+	const bool together = db.transaction();
+	QSqlQuery query(db);
+	query.prepare(QStringLiteral("INSERT OR REPLACE INTO shown (path, version, data) VALUES (?, ?, ?)"));
+	for (const auto &[path, tags] : rows) {
+		query.addBindValue(path);
+		query.addBindValue(ROWS_VERSION);
+		query.addBindValue(QJsonDocument(row_of(tags)).toJson(QJsonDocument::Compact));
+		if (query.exec()) continue;
+		qCWarning(store_log, "how %s is shown was not kept: %s", qUtf8Printable(path), qUtf8Printable(query.lastError().text()));
+		break;
+	}
+	if (together && !db.commit()) qCWarning(store_log, "how %zu tunes are shown was not kept: %s", rows.size(), qUtf8Printable(db.lastError().text()));
+#else
+	(void)rows;
+#endif
+}
+
+bool snurra_same_row(const snurra_tags &a, const snurra_tags &b) {
+	return row_of(a) == row_of(b);
 }
 
 bool snurra_stored_scans(const QString &path, QString &stamp, QByteArray &json) {

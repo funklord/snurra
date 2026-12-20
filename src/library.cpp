@@ -48,6 +48,7 @@
 #include <QMimeData>
 #include <QNetworkAccessManager>
 #include <QPointer>
+#include <QProgressBar>
 #include <QProcess>
 #include <QPushButton>
 #include <QResizeEvent>
@@ -89,6 +90,7 @@ constexpr int MARKS_ROLE = Qt::UserRole + 4;  /* the kinds of mark shown, for a 
 constexpr int FROM_ROLE = Qt::UserRole + 7;   /* a mix's track: where it starts and ends in it, us */
 constexpr int TO_ROLE = Qt::UserRole + 8;
 constexpr int KIND_ROLE = Qt::UserRole + 6;   /* 2 a film, 1 music, 0 not known */
+constexpr int ORDER_ROLE = Qt::UserRole + 9;  /* in a playlist, its place there; none in a folder */
 constexpr int TITLE_ROLE = Qt::UserRole + 5;  /* a file's own: its tag's title, "" where untagged; none for a host's */
 /* The list's columns. */
 /* The newest last: a list's columns as kept (COLUMNS_KEY) stay where they
@@ -247,6 +249,11 @@ protected:
 		const QString a = sourceModel()->index(left.row(), NAME).data(PATH_ROLE).toString();
 		const QString b = sourceModel()->index(right.row(), NAME).data(PATH_ROLE).toString();
 		const int column = left.column();
+		/* A playlist as it was made, where the folders' order would be. */
+		if (column == FOLDER) {
+			const QVariant x = sourceModel()->index(left.row(), NAME).data(ORDER_ROLE), y = sourceModel()->index(right.row(), NAME).data(ORDER_ROLE);
+			if (x.isValid() && y.isValid()) return x.toInt() < y.toInt();
+		}
 		if (column == BPM || column == KEY || column == CATCHY || column == RELEASED || column == LENGTH || column == LIKE) {
 			const QString x = left.data().toString();
 			const QString y = right.data().toString();
@@ -351,6 +358,7 @@ public:
 		m_held = true;
 		begin_remake();
 	}
+	bool held() const { return m_held || m_remaking > 0; }
 	void release() {
 		if (!m_held) return;
 		m_held = false;
@@ -665,6 +673,26 @@ public:
 	std::function<void(const QModelIndex &folder)> on_tap;
 
 protected:
+	/* Into a playlist shown, at the row it is let go on: its own tunes, to
+	 * another place in it, or files from elsewhere. */
+	void dragEnterEvent(QDragEnterEvent *event) override { offered(event); }
+	void dragMoveEvent(QDragMoveEvent *event) override { offered(event); }
+	void dragLeaveEvent(QDragLeaveEvent *) override { mark_place(-1); }
+	void dropEvent(QDropEvent *event) override {
+		mark_place(-1);
+		const QStringList paths = snurra_dropped(event->mimeData());
+		if (m_library->crate().isEmpty() || paths.isEmpty()) return event->ignore();
+		const QModelIndex on = indexAt(event->position().toPoint());
+		const QModelIndex name = on.siblingAtColumn(0);
+		event->acceptProposedAction();
+		m_library->put_in_crate(m_library->crate(), paths, on.isValid() ? name.data(ORDER_ROLE).toInt() : -1);
+	}
+	void paintEvent(QPaintEvent *event) override {
+		QTreeView::paintEvent(event);
+		if (m_place < 0) return;
+		QPainter painter(viewport());
+		painter.fillRect(QRect(0, m_place - 1, viewport()->width(), 3), palette().highlight());
+	}
 	void startDrag(Qt::DropActions) override {
 		const QStringList paths = m_library->chosen();
 		if (paths.isEmpty()) return;
@@ -741,12 +769,30 @@ protected:
 	}
 
 private:
+	void offered(QDragMoveEvent *event) {
+		if (m_library->crate().isEmpty() || !snurra_drop_offers(event->mimeData())) {
+			event->ignore();
+			return;
+		}
+		event->acceptProposedAction();
+		const QModelIndex on = indexAt(event->position().toPoint());
+		const QModelIndex last = model()->index(model()->rowCount(rootIndex()) - 1, 0, rootIndex());
+		mark_place(on.isValid() ? visualRect(on).top() : last.isValid() ? visualRect(last).bottom() : 1);
+	}
+	void mark_place(int at) {
+		if (at == m_place) return;
+		m_place = at;
+		viewport()->update();
+	}
+	int m_place = -1;   /* where a drop would go in, a line there; -1 none */
 	QString m_pressed;
 	bool m_doubled = false;
 	snurra_library *m_library;
 };
 
 }   // namespace
+
+QString snurra_library::usual_folder() { return default_folder(); }
 
 snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget(parent) {
 	setWindowTitle(tr("snurra -- music"));
@@ -859,6 +905,10 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 	m_view->setSortingEnabled(true);
 	m_view->sortByColumn(FOLDER, Qt::AscendingOrder);   /* the folders' order first */
 	m_view->setDragDropMode(QAbstractItemView::DragOnly);
+	for (const int by : { -1, 1 }) {
+		QShortcut *move = new QShortcut(QKeySequence(Qt::ALT | (by < 0 ? Qt::Key_Up : Qt::Key_Down)), m_view, nullptr, nullptr, Qt::WidgetShortcut);
+		connect(move, &QShortcut::activated, this, [this, by] { move_in_crate(chosen(), by); });
+	}
 	/* A right-click on the chosen tunes: their played mark, by hand. */
 	m_view->setContextMenuPolicy(Qt::CustomContextMenu);
 	connect(m_view, &QWidget::customContextMenuRequested, this, [this](const QPoint &at) {
@@ -900,21 +950,26 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 		own->setObjectName(QStringLiteral("snurra-genre-as-file"));
 		connect(own, &QAction::triggered, this, [this, paths] { set_genre(paths, QString()); });
 		/* Into a crate, or out of the one shown. */
-		QMenu *into = menu.addMenu(tr("Add to crate"));
+		QMenu *into = menu.addMenu(tr("Add to playlist"));
 		into->setObjectName(QStringLiteral("snurra-add-to-crate"));
 		for (const QString &name : crates())
 			connect(into->addAction(name), &QAction::triggered, this, [this, name, paths] { add_to_crate(name, paths); });
 		if (!into->isEmpty()) into->addSeparator();
-		connect(into->addAction(tr("New crate...")), &QAction::triggered, this, [this, paths] {
-			snurra_ask_line(this, tr("New crate"), tr("Its name:"), QString(), [this, paths](const QString &name) {
+		connect(into->addAction(tr("New playlist...")), &QAction::triggered, this, [this, paths] {
+			snurra_ask_line(this, tr("New playlist"), tr("Its name:"), QString(), [this, paths](const QString &name) {
 				if (!name.trimmed().isEmpty() && !add_to_crate(name, paths))
-					set_status(tr("No crate called %1 could be made in %2").arg(name, QDir::toNativeSeparators(crates_folder())));
+					set_status(tr("No playlist called %1 could be made in %2").arg(name, QDir::toNativeSeparators(crates_folder())));
 			});
 		});
 		if (!crate().isEmpty()) {
 			QAction *out = menu.addAction(tr("Take out of %1").arg(crate()));
 			out->setObjectName(QStringLiteral("snurra-out-of-crate"));
 			connect(out, &QAction::triggered, this, [this, paths] { remove_from_crate(crate(), paths); });
+			for (const int by : { -1, 1 }) {
+				QAction *move = menu.addAction(by < 0 ? tr("Move up\tAlt+Up") : tr("Move down\tAlt+Down"));
+				move->setObjectName(by < 0 ? QStringLiteral("snurra-move-up") : QStringLiteral("snurra-move-down"));
+				connect(move, &QAction::triggered, this, [this, paths, by] { move_in_crate(paths, by); });
+			}
 		}
 		QMenu *write = menu.addMenu(tr("Write for other programs"));
 		write->setObjectName(QStringLiteral("snurra-export"));
@@ -999,6 +1054,13 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 	 * columns at full width, Folder hidden (Traktor's layout, 1400 px,
 	 * 2026-12-08). */
 	m_view->viewport()->installEventFilter(this);
+	/* Over the list's first pixels, so nothing moves as it comes and goes. */
+	m_loading = new QProgressBar(m_view);
+	m_loading->setObjectName(QStringLiteral("snurra-library-loading"));
+	m_loading->setAccessibleName(tr("How much of the list is read"));
+	m_loading->setTextVisible(false);
+	m_loading->setAttribute(Qt::WA_TransparentForMouseEvents);
+	m_loading->hide();
 	m_status = new QLabel(this);
 	m_status->setObjectName(QStringLiteral("snurra-library-status"));
 	/* Owing no width: a long folder's line otherwise set the window's least
@@ -1144,7 +1206,7 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 	m_up->setText(tr("Up"));
 	m_up->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
 	m_up->setAccessibleName(tr("Out of this folder"));
-	m_up->setToolTip(tr("Out of this folder, or this crate (Backspace, or Back)"));
+	m_up->setToolTip(tr("Out of this folder, or this playlist (Backspace, or Back)"));
 	connect(m_up, &QToolButton::clicked, this, &snurra_library::go_back);
 	m_where = new QLabel(m_folder_bar);
 	m_where->setObjectName(QStringLiteral("snurra-folder-where"));
@@ -1190,9 +1252,9 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 		if (!chosen.isEmpty()) set_folder(chosen, true);
 	});
 	/* The crates, one chosen in place of the folder, and back. */
-	QPushButton *crates_button = new QPushButton(tr("Crates"), this);
+	QPushButton *crates_button = new QPushButton(tr("Playlists"), this);
 	crates_button->setObjectName(QStringLiteral("snurra-crates"));
-	crates_button->setToolTip(tr("Lists of tunes made by hand, kept in %1; right-click tunes to add them")
+	crates_button->setToolTip(tr("Lists of tunes made by hand, in the order you give them, kept in %1; right-click tunes to add them, drag them in the list to move them")
 	                                  .arg(QDir::toNativeSeparators(crates_folder())));
 	QMenu *crates_menu = new QMenu(crates_button);
 	snurra_attach_menu(crates_button, crates_menu);
@@ -1207,7 +1269,16 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 			one->setChecked(crate() == name);
 			connect(one, &QAction::triggered, this, [this, name] { set_folder(crate_file(name), true); });
 		}
-		if (crates().isEmpty()) crates_menu->addAction(m_touch ? tr("None yet: hold a tune, Add to crate") : tr("None yet: right-click tunes, Add to crate"))->setEnabled(false);
+		crates_menu->addSeparator();
+		connect(crates_menu->addAction(tr("New playlist...")), &QAction::triggered, this, [this] {
+			snurra_ask_line(this, tr("New playlist"), tr("Its name:"), QString(), [this](const QString &name) {
+				/* Opened, empty: what is dragged or added goes in. */
+				if (name.trimmed().isEmpty()) return;
+				if (add_to_crate(name, {})) set_folder(crate_file(name.trimmed()), true);
+				else set_status(tr("No playlist called %1 could be made in %2").arg(name, QDir::toNativeSeparators(crates_folder())));
+			});
+		});
+		if (crates().isEmpty()) crates_menu->addAction(m_touch ? tr("None yet: hold a tune, Add to playlist") : tr("None yet: right-click tunes, Add to playlist"))->setEnabled(false);
 	});
 	top->insertWidget(top->indexOf(choose) + 1, crates_button);
 	crates_menu->setTitle(crates_button->text());
@@ -1277,7 +1348,7 @@ void snurra_library::show_open(bool reveal) {
 	m_up->setEnabled(!m_open.isEmpty() || (!crate().isEmpty() && !m_last_folder.isEmpty()));
 	/* At the top there is nowhere up to go, and a phone's list has better
 	 * use for the line. */
-	m_folder_bar->setVisible(m_view_mode == folder_view && (!m_touch || m_up->isEnabled()));
+	m_folder_bar->setVisible((m_view_mode == folder_view || !crate().isEmpty()) && (!m_touch || m_up->isEnabled()));
 	const QString top = crate().isEmpty() ? shown_folder_name(m_folder) : crate();
 	m_where->setText(m_open.isEmpty() ? top : top + QStringLiteral(" / ") + QString(m_open).replace(QLatin1Char('/'), QStringLiteral(" / ")));
 	m_where->setToolTip(m_where->text());
@@ -1368,6 +1439,19 @@ void snurra_library::set_folder(const QString &folder, bool remember) {
 		const QString music = QStandardPaths::writableLocation(QStandardPaths::MusicLocation);
 		m_last_folder = QFileInfo(before).isDir() ? before : QFileInfo(music).isDir() ? music : QDir::homePath();
 	}
+	/* A playlist is a list, in its own order, whichever way the folders
+	 * are shown: they as they were once out of it. */
+	const bool list = !crate().isEmpty();
+	m_view->viewport()->setAcceptDrops(list);
+	if (list && m_view_before < 0) {
+		m_view_before = m_view_mode;
+		set_view(list_view);
+		m_view->sortByColumn(FOLDER, Qt::AscendingOrder);
+	} else if (!list && m_view_before >= 0) {
+		const view_t before = view_t(m_view_before);
+		m_view_before = -1;
+		set_view(before);
+	}
 	if (remember) {
 		QSettings kept(QStringLiteral("snurra"), QStringLiteral("snurra"));
 		kept.setValue(FOLDER_KEY, m_folder);
@@ -1445,6 +1529,53 @@ QString snurra_library::history_crate(const QDateTime &at) {
 
 bool snurra_library::add_to_history(const QString &path) {
 	return QFileInfo(path).isFile() && append_to_crate(history_crate(QDateTime::currentDateTime()), { path });
+}
+
+bool snurra_library::put_in_crate(const QString &name, const QStringList &paths, int at) {
+	const QString file = crate_file(name);
+	if (paths.isEmpty() || !QFileInfo(file).isFile()) return false;
+	const QStringList was = snurra_playlist(file, 100000);
+	QStringList put, kept;
+	for (const QString &path : paths)
+		if (const QString whole = QFileInfo(path).absoluteFilePath(); !put.contains(whole)) put << whole;
+	int place = 0;
+	for (int i = 0; i < was.size(); ++i) {
+		if (i == at) place = int(kept.size());
+		if (!put.contains(was.at(i))) kept << was.at(i);
+	}
+	if (at < 0 || at >= was.size()) place = int(kept.size());
+	for (int i = 0; i < put.size(); ++i) kept.insert(place + i, put.at(i));
+	if (kept == was) return true;
+	if (!write_crate(file, kept)) {
+		set_status(tr("The playlist %1 could not be written in %2").arg(name, QDir::toNativeSeparators(crates_folder())));
+		return false;
+	}
+	qCInfo(library_log, "playlist %s: %d put at %d, %d in it", qUtf8Printable(name), int(put.size()), place, int(kept.size()));
+	if (crate() != name) return true;
+	if (kept.size() != was.size()) {
+		set_folder(file);
+		return true;
+	}
+	/* The same ones in another order: moved where they stand. */
+	for (int i = 0; i < kept.size(); ++i)
+		if (QStandardItem *item = m_items.value(kept.at(i))) item->setData(i, ORDER_ROLE);
+	m_seen_folders.insert(m_folder, QFileInfo(m_folder).lastModified().toMSecsSinceEpoch());
+	m_filter->sort(m_filter->sortColumn() < 0 ? FOLDER : m_filter->sortColumn(), m_filter->sortOrder());
+	return true;
+}
+
+void snurra_library::move_in_crate(const QStringList &paths, int by) {
+	if (crate().isEmpty() || paths.isEmpty()) return;
+	const QStringList now = snurra_playlist(m_folder, 100000);
+	int first = int(now.size()), last = -1;
+	for (const QString &path : paths) {
+		const int at = int(now.indexOf(QFileInfo(path).absoluteFilePath()));
+		if (at < 0) continue;
+		first = std::min(first, at);
+		last = std::max(last, at);
+	}
+	if (last < 0 || (by < 0 && first == 0) || (by > 0 && last + 1 >= now.size())) return;
+	put_in_crate(crate(), paths, by < 0 ? first - 1 : last + 2);
 }
 
 bool snurra_library::remove_from_crate(const QString &name, const QStringList &paths) {
@@ -1565,19 +1696,6 @@ bool tags_of(const QString &path, snurra_tags &tags) {
 	return told_kind || !tags.title.isEmpty() || !tags.artist.isEmpty() || !tags.released.isEmpty() || !tags.album.isEmpty() || !tags.genre.isEmpty() || tags.length_us > 0 || tags.chapters.size() > 1 || tags.bpm > 0 || tags.key >= 0 || tags.sounds_like > 0;
 }
 
-/* Its tags as last kept, whatever the file is now (store.h), with what
- * else is known of it as tags_of adds; and the stamp they were kept by. */
-bool kept_tags_of(const QString &path, snurra_tags &tags, QString &stamp) {
-	if (!snurra_stored_tags_as_kept(path, tags, stamp)) return false;
-	scans_into(tags, path);
-	if (snurra_identity known; snurra_cached_identity(path, known)) {
-		tags.title = known.title;
-		tags.artist = known.artist;
-	}
-	tags.genre_by_hand = snurra_read_genre_beside(path);
-	return true;
-}
-
 qint64 changed_at(const QString &path) {
 	const QDateTime at = QFileInfo(path).lastModified();
 	return at.isValid() ? at.toMSecsSinceEpoch() : -1;
@@ -1589,6 +1707,7 @@ qint64 changed_at(const QString &path) {
 void snurra_library::scan() {
 	m_scanning = true;
 	m_stop = false;
+	set_loading(0, 0);
 	say();
 	const QString folder = m_folder;
 	const int generation = ++m_generation;
@@ -1602,61 +1721,66 @@ void snurra_library::scan() {
 		 * the folders' times (the holder, 2026-12-18: "some sort of cache
 		 * and heuristic and background updater. It should not move or
 		 * jump around if a file is updated"). */
+		const auto told_loading = [this, self, generation](int done, int total) {
+			QMetaObject::invokeMethod(this, [self, generation, done, total] {
+				if (self && self->m_generation == generation && self->m_filling) self->set_loading(done, total);
+			});
+		};
 		QStringList kept;
 		QHash<QString, qint64> kept_folders;
 		if (!snurra_is_playlist(folder) && snurra_stored_listing(folder, kept, kept_folders)) {
 			if (kept.size() > LISTED_MOST) kept = kept.mid(0, LISTED_MOST);
 			QElapsedTimer took;
 			took.start();
-			QHash<QString, QString> stamps;
+			const QHash<QString, snurra_tags> rows = snurra_stored_rows(folder);
 			QStringList piece;
 			std::vector<std::pair<QString, snurra_tags>> told;
-			auto hand = [&](bool last) {
-				QMetaObject::invokeMethod(this, [self, piece, told, generation, last, kept_folders] {
-					if (!self || self->m_generation != generation) return;
-					if (last) self->m_seen_folders = kept_folders;
-					self->found(piece, last);
-					if (!told.empty()) self->tagged(told);
-					if (last) self->filled();
-				});
-				piece.clear();
-				told.clear();
-			};
 			for (const QString &path : std::as_const(kept)) {
-				if (m_stop.load(std::memory_order_relaxed)) return;
 				if (snurra_is_playlist(path)) continue;   /* listed as a tune before 0.43-002 */
 				piece << path;
-				snurra_tags tags;
-				QString stamp;
-				if (kept_tags_of(path, tags, stamp)) {
-					stamps.insert(path, stamp);
-					told.emplace_back(path, tags);
-				}
-				if (piece.size() >= 2000) hand(false);
+				if (const auto row = rows.constFind(path); row != rows.constEnd()) told.emplace_back(path, row.value());
 			}
-			hand(true);
-			qCInfo(library_log, "%d tunes of %s shown as kept, in %lld ms; each looked at again behind them", int(kept.size()), qUtf8Printable(folder),
-			       (long long)took.elapsed());
-			/* Each file as it is now: what changed, read again. */
-			int changed = 0;
-			for (const QString &path : std::as_const(kept)) {
-				if (m_stop.load(std::memory_order_relaxed)) return;
-				const QString now = snurra_store_stamp(path);
-				if (now.isEmpty() || now == stamps.value(path)) continue;   /* gone is look_again's */
-				snurra_tags tags;
-				if (!tags_of(path, tags)) continue;
-				++changed;
-				told.emplace_back(path, tags);
-				if (told.size() >= 200) {
-					QMetaObject::invokeMethod(this, [self, told, generation] {
-						if (self && self->m_generation == generation) self->tagged(told);
-					});
-					told.clear();
-				}
-			}
-			if (!told.empty()) {
+			/* All of them known: nothing more to wait for, and what is looked
+			 * at again is put right in its place. */
+			const bool whole = told.size() == size_t(piece.size());
+			QMetaObject::invokeMethod(this, [self, piece, told, generation, kept_folders, whole] {
+				if (!self || self->m_generation != generation) return;
+				self->m_seen_folders = kept_folders;
+				self->found(piece, true);
+				if (!told.empty()) self->tagged(told);
+				if (whole) self->filled();
+			});
+			qCInfo(library_log, "%d tunes of %s shown as kept, %d of them with all known of them, in %lld ms; each looked at again behind them", int(piece.size()),
+			       qUtf8Printable(folder), int(told.size()), (long long)took.elapsed());
+			/* Each as it is now: what differs, told. */
+			told.clear();
+			auto hand = [&] {
+				if (told.empty()) return;
 				QMetaObject::invokeMethod(this, [self, told, generation] {
 					if (self && self->m_generation == generation) self->tagged(told);
+				});
+				snurra_store_rows(told);
+				told.clear();
+			};
+			int changed = 0, read = 0;
+			for (const QString &path : std::as_const(piece)) {
+				if (m_stop.load(std::memory_order_relaxed)) {
+					snurra_store_rows(told);
+					return;
+				}
+				if (!whole && read++ % 100 == 0) told_loading(read, int(piece.size()));
+				if (snurra_store_stamp(path).isEmpty()) continue;   /* gone is look_again's */
+				snurra_tags tags;
+				tags_of(path, tags);
+				if (const auto row = rows.constFind(path); row != rows.constEnd() && snurra_same_row(row.value(), tags)) continue;
+				++changed;
+				told.emplace_back(path, tags);
+				if (told.size() >= 200) hand();
+			}
+			hand();
+			if (!whole) {
+				QMetaObject::invokeMethod(this, [self, generation] {
+					if (self && self->m_generation == generation) self->filled();
 				});
 			}
 			qCInfo(library_log, "%d of %d tunes of %s had changed since kept, read again in place", changed, int(kept.size()), qUtf8Printable(folder));
@@ -1708,19 +1832,23 @@ void snurra_library::scan() {
 		/* Then each file's own tags, as they are read: the list is there at
 		 * once, the names and artists come after it. */
 		std::vector<std::pair<QString, snurra_tags>> told;
+		int read = 0;
 		for (const QString &path : all) {
 			if (m_stop.load(std::memory_order_relaxed)) return;
+			if (read++ % 20 == 0) told_loading(read, int(all.size()));
 			snurra_tags tags;
-			if (!tags_of(path, tags)) continue;
+			tags_of(path, tags);
 			told.emplace_back(path, tags);
 			if (told.size() >= 200) {
 				QMetaObject::invokeMethod(this, [self, told, generation] {
 					if (self && self->m_generation == generation) self->tagged(told);
 				});
+				snurra_store_rows(told);
 				told.clear();
 			}
 		}
 		if (!told.empty()) {
+			snurra_store_rows(told);
 			QMetaObject::invokeMethod(this, [self, told, generation] {
 				if (self && self->m_generation == generation) self->tagged(told);
 			});
@@ -1737,6 +1865,7 @@ void snurra_library::scan() {
  * changes stays where it is. */
 void snurra_library::filled() {
 	m_filling = false;
+	set_loading(m_finding ? int(m_asked - m_wanted.size()) : 0, m_finding ? m_asked : -1);
 	sort_now();
 }
 
@@ -1744,6 +1873,11 @@ void snurra_library::sort_now() {
 	const int column = m_filter->sortColumn() < 0 ? FOLDER : m_filter->sortColumn();
 	qCDebug(library_log, "%d tunes sorted by column %d", int(m_model->rowCount()), column);
 	m_filter->sort(column, m_filter->sortOrder());
+	/* At once, before anything is drawn: put off to the event loop, the
+	 * list was seen where it had moved to, and what came next measured
+	 * from there (the holder, 2026-12-20: "browser keeps losing its
+	 * position"). */
+	if (!m_folders->held()) hold_anchor();
 }
 
 /*
@@ -2022,6 +2156,7 @@ void snurra_library::find_tempos() {
 	m_asked = int(wanted.size());
 	m_wanted = QSet<QString>(wanted.begin(), wanted.end());
 	m_find->setEnabled(false);
+	set_loading(0, m_asked);
 	snurra_scanner::shared().scan(wanted);
 }
 
@@ -2029,6 +2164,7 @@ void snurra_library::find_tempos() {
 void snurra_library::tune_scanned(const QString &path) {
 	if (!m_finding || !m_wanted.remove(path)) return;
 	if (QStandardItem *item = m_items.value(path); item && (!m_model->item(item->row(), BPM)->text().isEmpty() || !m_model->item(item->row(), KEY)->text().isEmpty())) ++m_found;
+	if (!m_filling) set_loading(int(m_asked - m_wanted.size()), m_wanted.isEmpty() ? -1 : m_asked);
 	if (!m_wanted.isEmpty()) {
 		set_status(tr("Scanning in full: %1 of %2 done").arg(m_asked - m_wanted.size()).arg(m_asked));
 		return;
@@ -2262,6 +2398,8 @@ void snurra_library::stop_scan() {
 	m_stop = true;
 	if (m_thread.joinable()) m_thread.join();
 	m_scanning = false;
+	m_filling = false;
+	if (m_loading) set_loading(0, -1);
 	m_look_stop = true;
 	if (m_looker.joinable()) m_looker.join();
 	m_looking = false;
@@ -2284,7 +2422,10 @@ bool snurra_library::event(QEvent *event) {
 }
 
 bool snurra_library::eventFilter(QObject *watched, QEvent *event) {
-	if (m_view && watched == m_view->viewport() && event->type() == QEvent::Resize) fit_columns();
+	if (m_view && watched == m_view->viewport() && event->type() == QEvent::Resize) {
+		fit_columns();
+		if (m_loading) place_loading();
+	}
 	/* A width changed while the header is held is the person's. */
 	if (m_view && watched == m_view->header()->viewport()) {
 		if (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonDblClick) m_header_held = true;
@@ -2466,6 +2607,23 @@ void snurra_library::set_genre(const QStringList &paths, const QString &genre) {
 	qCInfo(library_log, "%d tunes given the genre \"%s\" by hand", int(paths.size()), qUtf8Printable(genre));
 }
 
+void snurra_library::set_loading(int done, int total) {
+	if (total < 0) {
+		m_loading->hide();
+		return;
+	}
+	m_loading->setRange(0, total);
+	m_loading->setValue(std::min(done, total));
+	place_loading();
+	m_loading->show();
+	m_loading->raise();
+}
+
+void snurra_library::place_loading() {
+	const QRect list = m_view->viewport()->geometry();
+	m_loading->setGeometry(list.left(), list.top(), list.width(), std::max(4, fontMetrics().height() / 3));
+}
+
 void snurra_library::set_status(const QString &text) {
 	m_status->setText(text);
 	m_status->setToolTip(text);
@@ -2488,6 +2646,7 @@ void snurra_library::show_marks() {
 void snurra_library::found(const QStringList &paths, bool last) {
 	const QDir root(m_folder);
 	const bool crate = !this->crate().isEmpty();
+	const QStringList order = crate ? snurra_playlist(m_folder, 100000) : QStringList();
 	m_folders->hold();
 	for (const QString &path : paths) {
 		const QFileInfo info(path);
@@ -2499,6 +2658,7 @@ void snurra_library::found(const QStringList &paths, bool last) {
 		/* In a crate, the folder it is in itself, the crate's being none. */
 		QString where = crate ? QDir::toNativeSeparators(info.absolutePath()) : root.relativeFilePath(info.absolutePath());
 		if (where == QLatin1String(".")) where.clear();
+		if (crate) name->setData(int(order.indexOf(path)), ORDER_ROLE);
 		m_items.insert(path, name);
 		m_model->appendRow({ name, new QStandardItem(), new QStandardItem(), new QStandardItem(), new QStandardItem(where), new QStandardItem(), new QStandardItem(), new QStandardItem(), new QStandardItem(), new QStandardItem(), new QStandardItem() });
 	}
@@ -2510,6 +2670,7 @@ void snurra_library::found(const QStringList &paths, bool last) {
 	 * the end for the next sort (filled, or a header pressed). */
 	if (m_filling || m_filter->sortColumn() < 0) sort_now();
 	m_folders->release();
+	hold_anchor();
 	if (last) {
 		m_scanning = false;
 		qCDebug(library_log, "%d tunes listed from %s", int(m_model->rowCount()), qUtf8Printable(m_folder));
@@ -2734,7 +2895,7 @@ void snurra_library::set_touch(bool touch) {
 	snurra_menu_on_hold(m_view->viewport(), m_view, touch);
 	m_touch = touch;
 	set_margins();
-	m_folder_bar->setVisible(m_view_mode == folder_view && (!m_touch || m_up->isEnabled()));
+	m_folder_bar->setVisible((m_view_mode == folder_view || !crate().isEmpty()) && (!m_touch || m_up->isEnabled()));
 	fold_buttons();
 	say();
 }

@@ -220,6 +220,11 @@ private slots:
 	void every_control_on_a_phone_is_whole_and_within_reach();
 	void a_phones_list_goes_by_name_and_has_no_playlists();
 	void a_browser_closes_while_a_folder_of_photos_is_read();
+	void the_list_says_how_far_it_is_read();
+	void the_list_stays_where_it_is_as_a_tune_is_loaded_data();
+	void the_list_stays_where_it_is_as_it_is_filled_data();
+	void the_list_stays_where_it_is_as_it_is_filled();
+	void the_list_stays_where_it_is_as_a_tune_is_loaded();
 	void a_phones_browser_opens_every_folder_by_a_finger_data();
 	void a_phones_browser_opens_every_folder_by_a_finger();
 	void a_decks_numbers_are_shown_whole_or_not_at_all();
@@ -6837,6 +6842,213 @@ void embed_test::a_browser_closes_while_a_folder_of_photos_is_read() {
 	QVERIFY2(took.elapsed() < 1500, qPrintable(QStringLiteral("%1 ms to close").arg(took.elapsed())));
 }
 
+/* A list still being read looks like one with no music (the holder,
+ * 2026-12-20): its bar is there from the first moment, says how far where
+ * that is known, only goes on, and is away once all is read, given up or
+ * found to be nothing. */
+void embed_test::the_list_says_how_far_it_is_read() {
+	QTemporaryDir dir, empty;
+	for (int n = 0; n < 300; ++n) {
+		QFile tune(dir.filePath(QStringLiteral("%1.wav").arg(n)));
+		QVERIFY(tune.open(QIODevice::WriteOnly));
+		tune.write(make_wav(480));
+	}
+	for (const bool kept : { false, true }) {
+		snurra_library browser;
+		browser.resize(600, 400);
+		browser.show();
+		QProgressBar *bar = browser.findChild<QProgressBar *>(QStringLiteral("snurra-library-loading"));
+		QVERIFY(bar && QTest::qWaitForWindowExposed(&browser));
+		QTRY_VERIFY(bar->isHidden());
+		std::vector<int> seen;
+		connect(bar, &QProgressBar::valueChanged, bar, [&] { if (bar->maximum() > 0) seen.push_back(bar->value() * 100 / bar->maximum()); });
+		browser.set_folder(dir.path());
+		QVERIFY(!bar->isHidden());
+		QTRY_VERIFY2(bar->isHidden(), kept ? "kept" : "new");
+		QCOMPARE(browser.shown().size(), 300);
+		/* Kept, all of it is there at once, and nothing to count. */
+		QVERIFY((kept || seen.size() > 1) && std::is_sorted(seen.begin(), seen.end()));
+		browser.set_folder(dir.path());
+		browser.set_folder(empty.path());
+		QVERIFY(!bar->isHidden());
+		QTRY_VERIFY(bar->isHidden());
+		QCOMPARE(browser.shown().size(), 0);
+	}
+}
+
+/* The holder, 2026-12-20: "browser keeps losing its position after loading
+ * something, this happens very often." What follows a load -- the tune
+ * scanned, its finds written beside it, marked as played, what mixes with it
+ * tinted, the decks' parts coming and going -- leaves the same tune at the
+ * same height, the same one chosen and the same folder open. */
+void embed_test::the_list_stays_where_it_is_as_a_tune_is_loaded_data() {
+	QTest::addColumn<int>("view");
+	QTest::addColumn<QString>("search");
+	QTest::addColumn<QSize>("size");
+	QTest::addColumn<int>("column");
+	for (const QSize size : { QSize(1400, 900), QSize(412, 683) }) {
+		for (const int view : { snurra_library::list_view, snurra_library::folder_view, snurra_library::tree_view }) {
+			for (const char *search : { "", "tune" }) {
+				for (const int column : { 0, 2 })
+					QTest::addRow("%d view %d '%s' by %d", size.width(), view, search, column) << view << QString::fromLatin1(search) << size << column;
+			}
+		}
+	}
+}
+
+void embed_test::the_list_stays_where_it_is_as_a_tune_is_loaded() {
+	QFETCH(int, view);
+	QFETCH(QString, search);
+	QFETCH(QSize, size);
+	QFETCH(int, column);
+	QSettings settings(QStringLiteral("snurra"), QStringLiteral("snurra"));
+	settings.setValue(QStringLiteral("scan/quick"), true);
+	const auto back = qScopeGuard([&] { settings.setValue(QStringLiteral("scan/quick"), false); });
+	QTemporaryDir dir;
+	const QByteArray sound = make_wav(48000 * 4);
+	for (int n = 0; n < 120; ++n) {
+		const QString path = dir.filePath(QStringLiteral("%1/inside/tune %2.wav").arg(n < 60 ? QStringLiteral("one") : QStringLiteral("two")).arg(n));
+		QVERIFY(QDir().mkpath(QFileInfo(path).path()));
+		QFile tune(path);
+		QVERIFY(tune.open(QIODevice::WriteOnly) && tune.write(sound) > 0);
+	}
+	snurra_dj dj;
+	snurra_library *browser = nullptr;
+	if (size.width() < 600) browser = phone_browser(dj, dir.path(), size);
+	else {
+		browser = dj.findChild<snurra_library *>();
+		dj.resize(size);
+		dj.show();
+		QVERIFY(browser && QTest::qWaitForWindowExposed(&dj));
+		browser->set_folder(dir.path());
+	}
+	QVERIFY(browser);
+	QTRY_VERIFY(!browser->scanning() && browser->shown().size() == 120);
+	QTreeView *list = qobject_cast<QTreeView *>(browser->list());
+	list->sortByColumn(column, Qt::AscendingOrder);
+	browser->set_view(snurra_library::view_t(view));
+	if (!search.isEmpty()) browser->set_search(search);
+	/* Down to the tunes, under folders. */
+	if (view == snurra_library::tree_view) {
+		list->expandAll();
+	} else if (view == snurra_library::folder_view) {
+		for (int deep = 0; deep < 2; ++deep) {
+			const QModelIndex folder = list->model()->index(0, 0, list->rootIndex());
+			if (size.width() < 600) QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, list->visualRect(folder).center());
+			else emit list->doubleClicked(folder);
+			QTest::qWait(QApplication::doubleClickInterval() + 50);   /* apart from the tap after */
+		}
+		QVERIFY(list->rootIndex().isValid());
+	}
+	QTest::qWait(300);
+	QScrollBar *bar = list->verticalScrollBar();
+	QVERIFY(bar->maximum() > 4);
+	bar->setValue(bar->maximum() / 2);
+	QTest::qWait(1200);   /* what is in sight glanced at */
+	const auto seen = [&] {
+		const QModelIndex row = list->indexAt(QPoint(4, 1));
+		return QStringLiteral("%1 at %2 in %3").arg(row.data().toString()).arg(list->visualRect(row).top()).arg(list->rootIndex().data().toString());
+	};
+	const QModelIndex wanted = list->indexBelow(list->indexBelow(list->indexAt(QPoint(4, 1))));
+	const QPoint at = list->visualRect(wanted).center();
+	const QString tune = wanted.data().toString();
+	const QString before = seen();
+	QStringList moved;
+	const auto watch = [&](int ms, const char *when) {
+		for (QElapsedTimer took = [] { QElapsedTimer t; t.start(); return t; }(); took.elapsed() < ms;) {
+			QTest::qWait(20);
+			const QString now = seen(), chosen = list->currentIndex().siblingAtColumn(0).data().toString();
+			if (now == before && chosen == tune) continue;
+			moved << QStringLiteral("%1 +%2 ms: %3, chosen %4; was %5, %6").arg(QLatin1String(when)).arg(took.elapsed()).arg(now, chosen, before, tune);
+			return;
+		}
+	};
+	QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, at);
+	QTest::mouseDClick(list->viewport(), Qt::LeftButton, {}, at);
+	QTRY_VERIFY(!dj.loaded(0).isEmpty());
+	watch(2500, "loaded");
+	if (moved.isEmpty()) {
+		const QList<snurra_tile *> tiles = dj.findChildren<snurra_tile *>();
+		for (snurra_tile *one : tiles) one->set_playing(true);
+		watch(1500, "playing");
+		QApplication::sendEvent(browser->window(), new QEvent(QEvent::WindowActivate));
+		watch(1500, "come back to");
+	}
+	QVERIFY2(moved.isEmpty(), qPrintable(moved.join(QLatin1Char('\n'))));
+}
+
+/* And the same as what is in the background comes in: the list's own tunes
+ * and their names while it fills, and new ones in their folders after. */
+void embed_test::the_list_stays_where_it_is_as_it_is_filled_data() {
+	QTest::addColumn<int>("view");
+	QTest::addColumn<bool>("kept");
+	for (const int view : { snurra_library::list_view, snurra_library::folder_view, snurra_library::tree_view })
+		for (const bool kept : { false, true }) QTest::addRow("view %d %s", view, kept ? "kept" : "new") << view << kept;
+}
+
+void embed_test::the_list_stays_where_it_is_as_it_is_filled() {
+	QFETCH(int, view);
+	QFETCH(bool, kept);
+	QTemporaryDir dir;
+	const QByteArray sound = make_wav(480);
+	const auto make = [&](const QString &name) {
+		const QString path = dir.filePath(name);
+		QFile tune(path);
+		return QDir().mkpath(QFileInfo(path).path()) && tune.open(QIODevice::WriteOnly) && tune.write(sound) > 0;
+	};
+	for (int n = 0; n < 6000; ++n) QVERIFY(make(QStringLiteral("f%1/tune %2.wav").arg(n % 4).arg(n)));
+	if (kept) {
+		snurra_library first;
+		first.set_folder(dir.path());
+		QTRY_VERIFY_WITH_TIMEOUT(!first.loading() && first.shown().size() == 6000, 60000);
+	}
+	snurra_library browser;
+	browser.resize(700, 500);
+	browser.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&browser));
+	QTreeView *list = qobject_cast<QTreeView *>(browser.list());
+	list->sortByColumn(0, Qt::AscendingOrder);
+	browser.set_view(snurra_library::view_t(view));
+	browser.set_folder(dir.path());
+	QTRY_VERIFY(list->model()->rowCount() > 0);
+	if (view == snurra_library::folder_view) {
+		QTRY_VERIFY(list->model()->rowCount() > 1);
+		emit list->doubleClicked(list->model()->index(1, 0, list->rootIndex()));
+	}
+	if (view == snurra_library::tree_view) {
+		QTRY_VERIFY(list->model()->rowCount() > 1);
+		list->expand(list->model()->index(1, 0));
+	}
+	QTest::qWait(1);
+	QScrollBar *bar = list->verticalScrollBar();
+	QTRY_VERIFY(bar->maximum() > 60);
+	bar->setValue(40);
+	const auto seen = [&] {
+		const QModelIndex row = list->indexAt(QPoint(4, 1));
+		return QStringLiteral("%1 at %2 in %3").arg(row.data().toString()).arg(list->visualRect(row).top()).arg(list->rootIndex().data().toString());
+	};
+	QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, list->visualRect(list->indexBelow(list->indexAt(QPoint(4, 1)))).center());
+	const QString before = seen(), chosen = browser.current();
+	QVERIFY(!chosen.isEmpty());
+	QStringList moved;
+	const auto watch = [&](const char *when, const std::function<bool()> &until) {
+		for (QElapsedTimer took = [] { QElapsedTimer t; t.start(); return t; }(); moved.isEmpty() && !until() && took.elapsed() < 60000;) {
+			QTest::qWait(2);
+			if (seen() != before || browser.current() != chosen)
+				moved << QStringLiteral("%1 +%2 ms: %3, chosen %4; was %5, %6").arg(QLatin1String(when)).arg(took.elapsed()).arg(seen(), browser.current(), before, chosen);
+		}
+	};
+	watch("filling", [&] { return !browser.loading(); });
+	const qsizetype listed = browser.shown().size();
+	QVERIFY(make(QStringLiteral("f1/aaa.wav")) && make(QStringLiteral("f0/aaa.wav")) && make(QStringLiteral("a new one/tune.wav")));
+	QApplication::sendEvent(&browser, new QEvent(QEvent::WindowActivate));
+	watch("new ones", [&] { return browser.shown().size() > listed; });
+	QElapsedTimer more;
+	more.start();
+	watch("after", [&] { return more.elapsed() > 2500; });
+	QVERIFY2(moved.isEmpty(), qPrintable(moved.join(QLatin1Char('\n'))));
+}
+
 void embed_test::every_control_on_a_phone_is_whole_and_within_reach() {
 #ifdef CONFIG_SNURRA_DJ
 	QFETCH(QSize, size);
@@ -9944,6 +10156,7 @@ void embed_test::the_dj_player_loads_two_decks_and_crosses_them() {
 	/* A fold's cover screen, 317 wide: the crates go into "more" rather
 	 * than leave the search "Sear..." (seen 2026-12-12). */
 	dj.resize(317, 892);
+	browser->setMaximumWidth(307);   /* as a phone's layout has it: this one's decks are wider */
 	QTest::qWait(50);
 	qInfo("browser at 317: search %d wide", search->width());
 	QVERIFY2(search->width() >= 80, qPrintable(QString::number(search->width())));
@@ -9954,6 +10167,7 @@ void embed_test::the_dj_player_loads_two_decks_and_crosses_them() {
 	bool crates_offered = false;
 	for (QAction *action : more->actions()) crates_offered = crates_offered || action->objectName() == QLatin1String("snurra-crates-line");
 	QVERIFY(crates_offered);
+	browser->setMaximumWidth(QWIDGETSIZE_MAX);
 	dj.resize(1366, 600);
 	QTest::qWait(50);
 	/* At a 1366 x 768 laptop's width (900 until 2026-12-14, when the

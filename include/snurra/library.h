@@ -64,6 +64,8 @@ public:
 	void add_under_list(QWidget *widget);
 
 	QString folder() const { return m_folder; }
+	/* The one it opens with: chosen last, else the desktop's for music. */
+	static QString usual_folder();
 
 	/* How the tunes are shown, switched in one press by the buttons
 	 * before the search -- where those are folded, the first lines of
@@ -100,6 +102,10 @@ public:
 	 * not there yet is made. The list again where it is the one shown. */
 	bool add_to_crate(const QString &name, const QStringList &paths);
 	bool remove_from_crate(const QString &name, const QStringList &paths);
+	/* At a place in it, -1 its end: new ones put in there, those already in
+	 * it moved. And one place up (-1) or down (1) in the one shown. */
+	bool put_in_crate(const QString &name, const QStringList &paths, int at);
+	void move_in_crate(const QStringList &paths, int by);
 	/* The crate shown, or empty for a folder. */
 	QString crate() const;
 	/* The night's history, Serato's and rekordbox's: a crate a deck
@@ -169,6 +175,8 @@ public:
 	 * whether the folder is still being looked through. */
 	QStringList shown() const;
 	bool scanning() const { return m_scanning; }
+	/* Until the tags of all it lists are read as well. */
+	bool loading() const { return m_scanning || m_filling; }
 	/* What has come into the folder, or gone, since it was read: looked
 	 * for by itself while the list is in sight. */
 	void look_again();
@@ -293,11 +301,17 @@ private:
 	void choose_fields(const QList<int> &fields);
 	void place_fields();
 	QHash<QString, QStandardItem *> m_items;   /* by path: the name's item */
+	int m_view_before = -1;   /* the folders' view, while a playlist is shown as a list */
 	QString m_last_folder;   /* the folder before a crate was shown */
 	QDateTime m_marks_seen;                     /* the marks file's time when last read */
 	void show_marks_of(QStandardItem *name, const QHash<QString, QMap<QString, QString>> &all);
 	QPixmap sign_of(int kind, bool played) const;
 	void set_status(const QString &text);   /* the line under the list, whole in its tooltip */
+	/* The bar over the list: `done` of `total`, going with no end known
+	 * where that is 0, and away where it is under it. */
+	void set_loading(int done, int total);
+	void place_loading();
+	class QProgressBar *m_loading = nullptr;
 };
 
 /*
