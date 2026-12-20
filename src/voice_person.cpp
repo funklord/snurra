@@ -3,6 +3,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -98,13 +99,23 @@ const char *const IPA[SNURRA_PHONES] = {
 
 QString home_piper() { return QDir::homePath() + QStringLiteral("/.local/share/piper"); }
 
-/* "en_US-ryan-high" -> "Ryan (US)"; "en_US-libritts_r-medium" -> "Libritts R (US)". */
-QString caption_of(const QString &name) {
+/* "en_US-ryan-high" -> "Ryan (US)", "en_US-hfc_male-medium" -> "HFC man
+ * (US)", "en_US-libritts_r-medium" -> "LibriTTS-R (US)": a name as it is
+ * written, the corpora's as theirs. */
+QString caption_of(const QString &name, int number) {
+	static const QHash<QString, QString> SAID{ { QStringLiteral("hfc"), QStringLiteral("HFC") }, { QStringLiteral("libritts"), QStringLiteral("LibriTTS") },
+		                                   { QStringLiteral("male"), QStringLiteral("man") }, { QStringLiteral("female"), QStringLiteral("woman") } };
 	const QStringList parts = name.split(QLatin1Char('-'));
-	QString who = parts.size() > 1 ? parts[1] : name;
-	QStringList words = who.split(QLatin1Char('_'), Qt::SkipEmptyParts);
-	for (QString &one : words) one[0] = one[0].toUpper();
-	who = words.join(QLatin1Char(' '));
+	QStringList words = (parts.size() > 1 ? parts[1] : name).split(QLatin1Char('_'), Qt::SkipEmptyParts);
+	QString who;
+	for (int i = 0; i < words.size(); ++i) {
+		QString one = SAID.value(words[i], words[i]);
+		if (one == words[i]) one[0] = one[0].toUpper();
+		/* LibriTTS-R: a corpus's letter after it. */
+		who += i == 0 ? one : (one.size() == 1 ? QLatin1Char('-') : QLatin1Char(' ')) + one;
+	}
+	/* Of a model of many, which. */
+	if (number > 0) who += QStringLiteral(" %1").arg(number);
 	const QString country = parts[0].section(QLatin1Char('_'), 1);
 	return country.isEmpty() ? who : QStringLiteral("%1 (%2)").arg(who, country);
 }
@@ -143,11 +154,10 @@ std::vector<snurra_person_voice> look() {
 				snurra_person_voice one;
 				one.model = model;
 				one.word = "piper:" + name.toUtf8();
-				one.caption = caption_of(name);
+				one.caption = caption_of(name, speakers > 1 ? i + 1 : 0);
 				if (speakers > 1) {
 					one.speaker = i * speakers / shown;
 					one.word += ':' + QByteArray::number(one.speaker);
-					one.caption += QStringLiteral(" %1").arg(i + 1);
 				}
 				found.push_back(one);
 			}

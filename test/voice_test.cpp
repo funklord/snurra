@@ -433,7 +433,7 @@ sys.stdout.buffer.write(struct.pack("<%df" % len(audio), *audio))
 	python.close();
 	python.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
 	QDir(dir.path()).mkdir(QStringLiteral("voices"));
-	for (const char *name : { "en_US-tester-medium", "en_GB-broken-low", "en_US-slow-low", "sv_SE-nst-medium" }) {
+	for (const char *name : { "en_US-tester-medium", "en_GB-broken-low", "en_US-slow-low", "en_US-hfc_female-medium", "sv_SE-nst-medium" }) {
 		QFile model(dir.filePath(QStringLiteral("voices/%1.onnx").arg(QLatin1String(name))));
 		QFile about(model.fileName() + QStringLiteral(".json"));
 		if (!model.open(QIODevice::WriteOnly) || !about.open(QIODevice::WriteOnly)) return false;
@@ -458,8 +458,11 @@ void voice_test::a_person_says_its_vowels_on_the_beat() {
 	QStringList found;
 	for (const snurra_person_voice &one : snurra_person_voices()) found << QString::fromUtf8(one.word);
 	/* What is not English is not offered: the words are read as English. */
-	QCOMPARE(found, QStringList({ QStringLiteral("piper:en_GB-broken-low"), QStringLiteral("piper:en_US-slow-low"), QStringLiteral("piper:en_US-tester-medium") }));
+	QCOMPARE(found, QStringList({ QStringLiteral("piper:en_GB-broken-low"), QStringLiteral("piper:en_US-hfc_female-medium"), QStringLiteral("piper:en_US-slow-low"),
+	                              QStringLiteral("piper:en_US-tester-medium") }));
 	QCOMPARE(snurra_person_voice_named("piper:en_US-tester-medium")->caption, QStringLiteral("Tester (US)"));
+	QCOMPARE(snurra_person_voice_named("piper:en_GB-broken-low")->caption, QStringLiteral("Broken (GB)"));
+	QCOMPARE(snurra_person_voice_named("piper:en_US-hfc_female-medium")->caption, QStringLiteral("HFC woman (US)"));
 
 	for (const char *words : { "stop speak stop speak", "tap cat tap cat" }) {
 		snurra_voice_follower voice(1);
@@ -507,8 +510,8 @@ void voice_test::a_person_says_its_vowels_on_the_beat() {
 		snurra_voice_panel panel([&slow] { return &slow; });
 		panel.show();
 		QComboBox *voices = panel.findChild<QComboBox *>(QStringLiteral("snurra-voice-voice"));
-		QCOMPARE(voices->count(), SNURRA_VOICE_KINDS + 3);
-		voices->setCurrentIndex(SNURRA_VOICE_KINDS + 1);
+		QCOMPARE(voices->count(), SNURRA_VOICE_KINDS + 4);
+		voices->setCurrentIndex(SNURRA_VOICE_KINDS + 2);
 		QCOMPARE(panel.params().person, QByteArray("piper:en_US-slow-low"));
 		panel.set_on(true);
 		slow.set_params(panel.params());

@@ -4590,10 +4590,11 @@ Decides: voice-person
 The holder, 2026-12-20, asked whether a neural speech program may be
 installed: "Yes. we need better speech synths." Piper (piper-tts 1.9.2,
 onnxruntime, on the processor) is in a venv of its own,
-`~/.local/share/piper`, apart from Demucs's, with six English voices in
-`voices/` (432 MB): Ryan and Lessac (US men), Alan (GB), Amy (US) and
-Jenny (GB), and LibriTTS-R, a model of 904 speakers, of whom eight are
-offered. `voice_person.h`.
+`~/.local/share/piper`, apart from Demucs's, with ten English voices in
+`voices/` (673 MB): Ryan, Lessac and HFC's man (US), Alan and a northern
+English man (GB), Amy, Kristin and HFC's woman (US), Jenny (GB), and
+LibriTTS-R, a model of 904 speakers, of whom eight are offered.
+`voice_person.h`.
 
 - **Our syllables are its sounds.** Piper is not given the text: each
   syllable the composer placed goes as espeak's IPA for its sounds (the
