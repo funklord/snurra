@@ -81,8 +81,10 @@ bool snurra_person_say(const snurra_person_voice &voice, const std::vector<std::
 class snurra_person_player {
 public:
 	/* `note` MIDI, or under 0 its own pitch; `vibrato` semitones either
-	 * way on a note held. */
-	void say(const snurra_person_take *take, size_t syllable, double lead, double seconds, float velocity, float note = -1, float vibrato = 0);
+	 * way on a note held; `up` parts sung with it so many semitones over,
+	 * 0 none -- of the same periods, as a singer's double. */
+	void say(const snurra_person_take *take, size_t syllable, double lead, double seconds, float velocity, float note = -1, float vibrato = 0,
+	         const float *up = nullptr);
 	void hush();
 	bool sounding() const;
 	void render_add(float *out, int frames, int rate, float level);
@@ -104,10 +106,13 @@ private:
 		float hz = 0;         /* sung at; 0 its own */
 		float vibrato = 0;
 		double slower = 1;    /* from its vowel on: of a sample, how far on each */
-		double till = 0;      /* the next grain laid down, in the take's samples */
 		double since = 0;     /* seconds from its vowel */
 		float periods = 0;    /* how far it is said in periods, 0 to 1 */
-		std::array<grain_t, GRAINS> grains{};
+		/* The note and the parts over it: each its own grains. */
+		static constexpr int PARTS = 3;
+		std::array<float, PARTS> over{};                  /* as a ratio; 0 not sung */
+		std::array<double, PARTS> till{};                 /* the next grain, in the take's samples */
+		std::array<std::array<grain_t, GRAINS>, PARTS> grains{};
 	};
 	static constexpr int AT_ONCE = 4;
 	std::array<one_t, AT_ONCE> m_ones{};

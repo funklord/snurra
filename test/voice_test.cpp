@@ -581,6 +581,58 @@ void voice_test::a_person_sings_on_the_note_and_holds_it() {
 		QVERIFY2(near == count, qPrintable(heard));
 	}
 
+	/* With PARTS, a second sung over it in the chord: heard at both
+	 * notes, and not between them, held long enough -- LENGTH right --
+	 * for 300 ms to tell a third apart. */
+	{
+		snurra_voice_follower voice(1);
+		snurra_voice_params asked;
+		asked.sing = 1;
+		asked.busy = 0;
+		asked.space = 0;
+		asked.length = 1;
+		asked.parts = 0.5f;
+		asked.sound.vibrato = 0;
+		asked.person = "piper:en_US-tester-medium";
+		voice.set_params(asked);
+		voice.set_text(QStringLiteral("la la la la / la la la la"));
+		voice.set_on(true);
+		sung(voice, tune, 2);
+		QTRY_VERIFY_WITH_TIMEOUT(!voice.person_making(), 20000);
+		const std::vector<float> out = sung(voice, tune, 16);
+		auto power = [&out](size_t at, double hz) {
+			double re = 0, im = 0;
+			/* Windowed, so a note a third away leaks little in. */
+			const size_t from = at + RATE * 5 / 100, to = at + RATE * 35 / 100;
+			for (size_t i = from; i < to; ++i) {
+				const double w = 2 * M_PI * hz * double(i) / RATE, hann = 0.5 - 0.5 * std::cos(2 * M_PI * double(i - from) / double(to - from));
+				re += hann * out[2 * i] * std::cos(w);
+				im += hann * out[2 * i] * std::sin(w);
+			}
+			return std::sqrt(re * re + im * im);
+		};
+		int count = 0, both = 0;
+		QString heard;
+		for (int64_t bar = 1; bar < 7; ++bar) {
+			snurra_voice_bar steps;
+			if (!voice.bar_of(bar, steps)) continue;
+			for (int s = 0; s < 16; ++s) {
+				const snurra_voice_step &is = steps[size_t(s)];
+				if (!is.on || is.up[0] < 3) continue;
+				double hz = 440.0 * std::pow(2.0, (is.note - 69) / 12.0);
+				hz *= std::pow(2.0, std::round(std::log2(150 / hz)));
+				const size_t at = size_t((16 * bar + s) * RATE / 8);
+				const double low = power(at, hz), high = power(at, hz * std::pow(2.0, is.up[0] / 12.0)), between = power(at, hz * std::pow(2.0, is.up[0] / 24.0));
+				heard += QStringLiteral("+%1: %2 %3 %4  ").arg(is.up[0]).arg(low, 0, 'f', 0).arg(high, 0, 'f', 0).arg(between, 0, 'f', 0);
+				both += high > 0.2 * low && between < 0.1 * std::min(low, high);
+				++count;
+			}
+		}
+		qInfo("parts, the note's, the part's and between: %s", qPrintable(heard));
+		QVERIFY(count >= 4);
+		QVERIFY2(both == count, qPrintable(heard));
+	}
+
 	/* Held: three "~" make its step some 640 ms with LENGTH left; it is
 	 * still heard 400 ms on, where said as it was it is over at 190. */
 	for (const char *text : { "la~~~ / la~~~", "la / la" }) {

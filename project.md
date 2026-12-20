@@ -4611,8 +4611,12 @@ offered. `voice_person.h`.
 - **Held**: where a syllable is to last longer than Piper said its vowel
   -- LENGTH, or "~" -- the vowel's periods are laid down again, up to four
   times as long.
-- **Not yet**: PARTS (a second voice over it in the chord) and the sound's
-  knobs other than level and vibrato do nothing with a person.
+- **PARTS**: the chord's notes over it, each laid from the same periods
+  at its own rate, a little softer -- a singer doubled, as a harmonizer
+  does it. Measured with 300 ms of a held vowel: the note and the part a
+  third to a fourth over it both heard, between them a hundredth.
+- **Not yet**: the sound's knobs other than level and vibrato do nothing
+  with a person.
 - First, grains were laid where the playhead was and a period later than
   their marks: vowels 10 ms late. Then from the playhead's own sample:
   every grain read what plain playback read, and the pitch did not move

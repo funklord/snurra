@@ -368,7 +368,8 @@ void snurra_person_mark(snurra_person_take &take) {
 
 /* ---- the callback's ---- */
 
-void snurra_person_player::say(const snurra_person_take *take, size_t syllable, double lead, double seconds, float velocity, float note, float vibrato) {
+void snurra_person_player::say(const snurra_person_take *take, size_t syllable, double lead, double seconds, float velocity, float note, float vibrato,
+                                const float *up) {
 	if (!take || !take->has(syllable) || take->rate <= 0) return;
 	for (one_t &one : m_ones)
 		if (one.take && !one.fading) one.fading = true;
@@ -390,7 +391,10 @@ void snurra_person_player::say(const snurra_person_take *take, size_t syllable, 
 		hz *= std::pow(2.0, std::round(std::log2(take->own_hz / hz)));
 		one.hz = float(hz);
 		one.vibrato = vibrato;
+		for (int i = 0; up && i < 2; ++i)
+			if (up[i] > 0) one.over[size_t(1 + i)] = std::pow(2.0f, up[i] / 12);
 	}
+	one.over[0] = 1;
 	/* Held longer than it was said: its vowel's periods laid down again,
 	 * up to four times as long. */
 	const double wanted = std::max(0.05, seconds) * rate, said = double(place.end - place.vowel);
@@ -458,32 +462,40 @@ void snurra_person_player::render_add(float *out, int frames, int rate, float le
 			one.periods += ((voiced ? 1.0f : 0.0f) - one.periods) * ease;
 			float v = read(one.at) * (1 - one.periods);
 			if (moved) {
-				one.till -= step;
-				if (voiced && one.till <= 0) {
-					double hz = one.hz;
-					if (hz > 0 && one.vibrato > 0) {
-						const double deep = one.vibrato * std::clamp((one.since - 0.15) / 0.2, 0.0, 1.0);
-						hz *= std::pow(2.0, deep * std::sin(2 * M_PI * 5.5 * one.since) / 12);
-					}
-					const double laid = hz > 0 ? own / hz : period;
-					/* The mark a period ahead, so its centre sounds when it
-					 * would have: what is heard is what was said then. */
-					for (grain_t &grain : one.grains)
-						if (!grain.on) {
-							grain = { mark, -period, float(period), float(laid / period), true };
-							break;
-						}
-					one.till += laid;
-				} else if (!voiced) one.till = std::max(0.0, one.till);
-				float sum = 0;
-				for (grain_t &grain : one.grains) {
-					if (!grain.on) continue;
-					const float window = 0.5f + 0.5f * std::cos(float(M_PI) * float(grain.off) / grain.half);
-					sum += grain.gain * window * read(grain.centre + grain.off);
-					grain.off += step;
-					if (grain.off >= grain.half) grain.on = false;
+				double hz = one.hz;
+				if (hz > 0 && one.vibrato > 0) {
+					const double deep = one.vibrato * std::clamp((one.since - 0.15) / 0.2, 0.0, 1.0);
+					hz *= std::pow(2.0, deep * std::sin(2 * M_PI * 5.5 * one.since) / 12);
 				}
-				v += sum * one.periods;
+				float sum = 0;
+				int parts = 0;
+				for (size_t part = 0; part < size_t(one_t::PARTS); ++part) {
+					if (one.over[part] <= 0) continue;
+					++parts;
+					double &till = one.till[part];
+					till -= step;
+					if (voiced && till <= 0) {
+						const double laid = hz > 0 ? own / (hz * one.over[part]) : period;
+						/* The mark a period ahead, so its centre sounds when
+						 * it would have: what is heard is what was said
+						 * then. */
+						for (grain_t &grain : one.grains[part])
+							if (!grain.on) {
+								grain = { mark, -period, float(period), float(laid / period), true };
+								break;
+							}
+						till += laid;
+					} else if (!voiced) till = std::max(0.0, till);
+					for (grain_t &grain : one.grains[part]) {
+						if (!grain.on) continue;
+						const float window = 0.5f + 0.5f * std::cos(float(M_PI) * float(grain.off) / grain.half);
+						sum += grain.gain * window * read(grain.centre + grain.off) * (part ? 0.7f : 1.0f);
+						grain.off += step;
+						if (grain.off >= grain.half) grain.on = false;
+					}
+				}
+				/* As loud with its parts as without. */
+				v += sum * one.periods / std::sqrt(1 + 0.49f * float(std::max(0, parts - 1)));
 			}
 			const double in = (one.at - double(one.start)) / fade_in, left = (double(one.end) - one.at) / fade_out;
 			v *= float(std::min({ 1.0, in, left, 1 - one.gone })) * gain;
