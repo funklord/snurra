@@ -2030,8 +2030,9 @@ static qint64 x_idle_ms(const QString &display) {
 
 /*
  * A film playing keeps the screen saver and the locker away, as mplayer's
- * heartbeat does: on an X server nobody touches, twelve seconds in, the
- * idle time a saver reads has been reset within the last ten.
+ * heartbeat does: on an X server nobody touches, past a half minute in, the
+ * idle time a saver reads has been reset within the last half minute --
+ * qtkit_awake's beat, half of the shortest wait a desktop offers.
  */
 void handover_test::a_film_playing_keeps_the_screen_awake() {
 	const QString ffmpeg = QStandardPaths::findExecutable(QStringLiteral("ffmpeg"));
@@ -2042,8 +2043,8 @@ void handover_test::a_film_playing_keeps_the_screen_awake() {
 	const QString film = m_dir->filePath(QStringLiteral("film.mp4"));
 	QProcess make;
 	make.start(ffmpeg, { QStringLiteral("-v"), QStringLiteral("error"), QStringLiteral("-y"), QStringLiteral("-f"),
-	                     QStringLiteral("lavfi"), QStringLiteral("-i"), QStringLiteral("testsrc=s=64x48:r=10:d=20"),
-	                     QStringLiteral("-f"), QStringLiteral("lavfi"), QStringLiteral("-i"), QStringLiteral("sine=d=20"),
+	                     QStringLiteral("lavfi"), QStringLiteral("-i"), QStringLiteral("testsrc=s=64x48:r=10:d=50"),
+	                     QStringLiteral("-f"), QStringLiteral("lavfi"), QStringLiteral("-i"), QStringLiteral("sine=d=50"),
 	                     QStringLiteral("-pix_fmt"), QStringLiteral("yuv420p"), film });
 	QVERIFY(make.waitForFinished(60000) && make.exitCode() == 0);
 
@@ -2052,10 +2053,10 @@ void handover_test::a_film_playing_keeps_the_screen_awake() {
 	x11.insert(QStringLiteral("QT_QPA_PLATFORM"), QStringLiteral("xcb"));
 	QProcess *a = start({ QStringLiteral("-fs"), film }, QStringLiteral("null"), x11);
 	QVERIFY(a->waitForStarted() && wait_for_socket(socket_of(a)));
-	QTest::qWait(12000);
+	QTest::qWait(36000);
 	const qint64 idle = x_idle_ms(name);
-	qInfo("awake: the X server idle %lld ms, twelve seconds in", idle);
-	QVERIFY2(idle >= 0 && idle < 10500, "the screen saver's idle time was not reset while the film played");
+	qInfo("awake: the X server idle %lld ms, 36 seconds in", idle);
+	QVERIFY2(idle >= 0 && idle < 30500, "the screen saver's idle time was not reset while the film played");
 }
 
 int run_handover_tests(int argc, char **argv) {

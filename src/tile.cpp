@@ -1,4 +1,5 @@
 #include "snurra/tile.h"
+#include "qtkit/qtkit_awake.h"
 #include "snurra/in_window.h"
 #include "snurra/eq_line.h"
 #include "snurra/eq_knobs.h"
@@ -2305,93 +2306,13 @@ void snurra_tile::fit_video_drawer() {
 	}
 }
 
-/*
- * The screen saver put off while a film plays, as mplayer's heartbeat does:
- * on X11 the server's idle time reset (ForceScreenSaver, Reset), which is
- * what its own saver and DPMS count from, and what lockers like TDE's and
- * xautolock read -- so it holds whatever the desktop, where a D-Bus
- * inhibit holds only on desktops that serve one. libxcb is resolved when
- * first needed, on Qt's own connection, so nobody linking snurra builds
- * against it; nothing on Wayland, offscreen or Android.
- */
-static void keep_screen_awake() {
-#if QT_CONFIG(xcb)
-	auto *x11 = qGuiApp ? qGuiApp->nativeInterface<QNativeInterface::QX11Application>() : nullptr;
-	if (!x11 || !x11->connection()) return;
-	struct cookie {
-		unsigned int sequence;   /* xcb_void_cookie_t */
-	};
-	using force_t = cookie (*)(xcb_connection_t *, uint8_t);
-	using flush_t = int (*)(xcb_connection_t *);
-	static const force_t force = reinterpret_cast<force_t>(QLibrary::resolve(QStringLiteral("xcb"), 1, "xcb_force_screen_saver"));
-	static const flush_t flush = reinterpret_cast<flush_t>(QLibrary::resolve(QStringLiteral("xcb"), 1, "xcb_flush"));
-	if (!force || !flush) return;
-	force(x11->connection(), 0);   /* XCB_SCREEN_SAVER_RESET */
-	flush(x11->connection());
-#endif
-}
-
-/*
- * Where there is no X server to tell -- Wayland -- the screen is kept on
- * by the desktop portal's Inhibit (idle), held while a film plays where it
- * can be seen and closed when it stops being, the portal being what GNOME,
- * KDE and wlroots desktops serve a sandboxed or plain program alike. Only
- * where a session bus is named: asked with none, Qt autolaunches a
- * dbus-daemon nothing reaps (qtkit found it). Asynchronous, so a desktop
- * with no portal costs the player nothing but an error it ignores.
- */
-#if SNURRA_DBUS
-static const QString PORTAL = QStringLiteral("org.freedesktop.portal.Desktop");
-
-static bool portal_keeps_awake() {
-	if (qEnvironmentVariableIsEmpty("DBUS_SESSION_BUS_ADDRESS")) return false;
-#if QT_CONFIG(xcb)
-	auto *x11 = qGuiApp ? qGuiApp->nativeInterface<QNativeInterface::QX11Application>() : nullptr;
-	if (x11 && x11->connection()) return false;   /* the heartbeat's, above */
-#endif
-	return true;
-}
-
-static void close_inhibit(const QString &handle) {
-	if (handle.isEmpty()) return;
-	QDBusConnection::sessionBus().asyncCall(
-	        QDBusMessage::createMethodCall(PORTAL, handle, QStringLiteral("org.freedesktop.portal.Request"), QStringLiteral("Close")));
-}
-#endif
-
+/* A film playing keeps the screen from blanking, on a desktop by its portal
+ * or its screen saver and on a phone by the window (qtkit_awake.h): a phone
+ * playing one went dark before. */
 void snurra_tile::hold_screen_awake(bool want) {
-#if SNURRA_DBUS
-	if (want == m_inhibit_wanted) return;
-	m_inhibit_wanted = want;
-	const int asking = ++m_inhibit_asking;
-	if (!want) {
-		close_inhibit(m_inhibit_handle);
-		m_inhibit_handle.clear();
-		return;
-	}
-	if (!portal_keeps_awake()) return;
-	QDBusMessage call = QDBusMessage::createMethodCall(PORTAL, QStringLiteral("/org/freedesktop/portal/desktop"),
-	                                                   QStringLiteral("org.freedesktop.portal.Inhibit"), QStringLiteral("Inhibit"));
-	call << QString() << uint(8) /* idle */
-	     << QVariantMap{ { QStringLiteral("reason"), QStringLiteral("Playing a film") } };
-	auto *watcher = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(call));
-	QPointer<snurra_tile> self = this;
-	QObject::connect(watcher, &QDBusPendingCallWatcher::finished, watcher, [self, asking](QDBusPendingCallWatcher *done) {
-		done->deleteLater();
-		const QDBusPendingReply<QDBusObjectPath> reply = *done;
-		if (reply.isError()) return;
-		const QString handle = reply.value().path();
-		/* Granted after it stopped being wanted, or to a tile gone: given
-		 * back at once, or the screen would stay on for good. */
-		if (!self || self->m_inhibit_asking != asking) {
-			close_inhibit(handle);
-			return;
-		}
-		self->m_inhibit_handle = handle;
-	});
-#else
-	(void)want;
-#endif
+	if (want == (m_screen_kept && m_screen_kept->is_set())) return;
+	if (!m_screen_kept) m_screen_kept = new qtkit_awake(qtkit_awake::what::screen, this);
+	m_screen_kept->set(want, tr("Playing a film"));
 }
 
 void snurra_tile::set_quiet(bool quiet) {
@@ -2410,12 +2331,6 @@ void snurra_tile::set_quiet(bool quiet) {
 
 void snurra_tile::show_video_frame() {
 	if (!m_video || m_quiet) return;
-	/* Each ten seconds while a picture plays where it can be seen. */
-	constexpr qint64 AWAKE_MS = 10000;
-	if (m_state.playing && (m_full || video_open()) && (!m_awake.isValid() || m_awake.elapsed() >= AWAKE_MS)) {
-		keep_screen_awake();
-		m_awake.start();
-	}
 	/* Made as wide as it is shown -- the picture fitted in the drawer or
 	 * on the full screen, the wider, in device pixels -- so it is drawn
 	 * one to one. The view's width alone made a 4K film 3440 wide on a

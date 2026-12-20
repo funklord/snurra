@@ -53,6 +53,7 @@
 #include "snurra/sound_ends.h"
 #include "snurra/source.h"
 #include "qtkit/qtkit_plain.h"
+#include "qtkit/qtkit_stop_signals.h"
 #include "qtkit/qtkit_theme.h"
 #include "snurra/tile.h"
 #include "snurra/wire.h"
@@ -79,34 +80,7 @@ extern "C" {
 
 namespace {
 
-int quit_pipe[2] = { -1, -1 };
 
-void ask_to_quit(int) {
-	const char byte = 0;
-	(void)!write(quit_pipe[1], &byte, 1);
-}
-
-/*
- * SIGTERM and SIGINT end the event loop rather than the process, so the
- * engine closes its output: a shared ALSA device (dmix) frees its shared
- * memory only when its last client closes, and a player killed at logout
- * left two segments and a semaphore set behind each time. The handler
- * only writes a byte; the loop reads it.
- */
-void quit_on_signals(QCoreApplication &app) {
-	if (pipe(quit_pipe) != 0) return;
-	fcntl(quit_pipe[0], F_SETFD, FD_CLOEXEC);
-	fcntl(quit_pipe[1], F_SETFD, FD_CLOEXEC);
-	fcntl(quit_pipe[1], F_SETFL, O_NONBLOCK);
-	QSocketNotifier *notifier = new QSocketNotifier(quit_pipe[0], QSocketNotifier::Read, &app);
-	QObject::connect(notifier, &QSocketNotifier::activated, &app, [] { QCoreApplication::quit(); });
-	struct sigaction action {};
-	action.sa_handler = ask_to_quit;
-	sigemptyset(&action.sa_mask);
-	action.sa_flags = SA_RESTART;
-	sigaction(SIGTERM, &action, nullptr);
-	sigaction(SIGINT, &action, nullptr);
-}
 
 /*
  * A time as mplayer's -ss takes one: seconds, or minutes:seconds, or
@@ -275,7 +249,12 @@ int main(int argc, char *argv[]) {
 	QIcon compiled_in;
 	for (int size : {16, 22, 32, 48, 64, 128}) compiled_in.addFile(QStringLiteral(":/icon/%1.png").arg(size), QSize(size, size));
 	QApplication::setWindowIcon(QIcon::fromTheme(QStringLiteral("se.vibes.snurra"), compiled_in));
-	quit_on_signals(app);
+	/* SIGTERM, SIGINT and SIGHUP end the event loop rather than the process,
+	 * so the engine closes its output: a shared ALSA device (dmix) frees its
+	 * shared memory only when its last client closes, and a player killed at
+	 * logout left two segments and a semaphore set behind each time. A
+	 * second one ends it where it stands, should that ending hang. */
+	qtkit_on_stop_signals();
 	/* FFmpeg's errors only, as it reads files: its warnings went to the
 	 * terminal a bare `snurra FILE` was typed in, three "Could not update
 	 * timestamps for skipped samples" for an opus DJ set (2026-12-13),
