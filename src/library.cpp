@@ -1481,6 +1481,11 @@ snurra_library::~snurra_library() {
 	stop_identify();
 	stop_tempos();
 	stop_scan();
+	/* Its widgets go while it is whole: left to QWidget's destructor, they
+	 * went after this one's members, and what they said as they went -- a
+	 * header's section resized -- ran this one's slots and event filters
+	 * on what was by then a QWidget alone (UBSan, 2026-12-21). */
+	for (QWidget *child : findChildren<QWidget *>(Qt::FindDirectChildrenOnly)) delete child;
 }
 
 void snurra_library::set_folder(const QString &folder, bool remember) {
