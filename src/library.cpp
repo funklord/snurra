@@ -2003,6 +2003,14 @@ void snurra_library::look_again() {
 			QStringList changed;
 			for (auto one = seen.cbegin(); one != seen.cend() && !m_look_stop; ++one) {
 				const qint64 at = one.key() == folder ? top : changed_at(one.key());
+				/* A link whose far end cannot be reached now -- a disk not
+				 * plugged in, a share not mounted -- is kept as it was, as
+				 * the top folder is: gone, nothing would read it again when
+				 * it came back. */
+				if (at < 0 && QFileInfo(one.key()).isSymLink()) {
+					qCInfo(library_log, "%s is a link that leads nowhere now: its tunes are kept", qUtf8Printable(one.key()));
+					continue;
+				}
 				if (at < 0) {
 					now.remove(one.key());
 					gone << listed.value(one.key());
