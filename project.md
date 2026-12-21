@@ -5126,9 +5126,15 @@ Android's installer.
   (`~/.claude/tool/android-publish`) by the session that makes it; the
   holder, 2026-12-21: a step of theirs in each "defeats the purpose of the
   auto-update feature". `tool/update_out.py` refuses an app
-  that can be debugged, which Android lets go back to an older version. Every
-  APK until now was such a one, signed with the machine's debug key, so the
-  first of these needs one uninstall.
+  that can be debugged, which Android lets go back to an older version.
+- **Nobody uninstalls** (the holder, 2026-12-21). Every APK until 0.45-001
+  was signed with the machine's debug key; an updating build carries that
+  key's signed word for the release key (`~/.claude/tool/android-carry-key`,
+  in `make android-update`), so it installs over such a copy and keeps its
+  data. Every later one carries it too, or the updater, which Android gives
+  the oldest certificate, deletes it. The keys stay as they are.
+- **A server not reached is asked again in fifteen minutes**, not six hours:
+  Android 16 cuts the network of an app that has left the screen.
 
 ## 3j. The scans: a pipeline, quick and in full {#scans}
 

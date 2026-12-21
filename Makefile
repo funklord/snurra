@@ -545,8 +545,13 @@ android: android-fresh android-staged-fresh android-ffmpeg-fresh $(if $(ANDROID_
 
 # The app that updates itself, and what the server offers it, in
 # ANDROID_UPDATE_OUT. ~/.claude/tool/android-publish puts that on the server.
+# Signed again in between with the old key's word for the new, which every
+# update has to carry: it goes over a copy with the debug key and keeps its
+# data, and without it the updater deletes it as another key's.
+ANDROID_CARRY_KEY ?= $(HOME)/.claude/tool/android-carry-key
 android-update:
 	$(MAKE) --no-print-directory android ANDROID_UPDATE_URL=$(ANDROID_UPDATE_ADDRESS)
+	$(ANDROID_CARRY_KEY) $(TARGET) build-android-$(ANDROID_ABI)-update/$(TARGET)-$(VERSION)-$(ANDROID_ABI).apk
 	$(MAKE) --no-print-directory android-update-sign
 
 android-update-sign:
