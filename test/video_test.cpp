@@ -504,6 +504,20 @@ void video_test::full_screen_asked_before_the_picture_comes_with_it() {
 	QTRY_VERIFY_WITH_TIMEOUT(tile->full_screen(), 5000);
 	tile->set_full_screen(false);
 	QVERIFY(!tile->full_screen());
+	/* With the drawer's picture closed, full screen closed by the window
+	 * system: no frames go on being made for nobody. */
+	tile->set_video_open(false);
+	tile->set_full_screen(true);
+	QTRY_VERIFY_WITH_TIMEOUT(tile->full_screen(), 5000);
+	QTimer *frames = tile->findChild<QTimer *>(QStringLiteral("snurra-frames"));
+	QVERIFY(frames && frames->isActive());
+	QWidget *view = nullptr;
+	for (QWidget *top : QApplication::topLevelWidgets())
+		if (top != &node && top->isVisible() && top->testAttribute(Qt::WA_DeleteOnClose)) view = top;
+	QVERIFY(view);
+	QVERIFY(view->close());
+	QTRY_VERIFY_WITH_TIMEOUT(!tile->full_screen(), 2000);
+	QVERIFY(!frames->isActive());
 }
 
 /* mplayer's .: paused, the frame after the one shown, each time exactly the

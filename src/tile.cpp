@@ -2170,6 +2170,7 @@ void snurra_tile::build_video_drawer(bool open) {
 	if (m_picture_closed_at_first) open = false;
 
 	m_frames = new QTimer(this);
+	m_frames->setObjectName(QStringLiteral("snurra-frames"));
 	m_frames->setInterval(16);
 	connect(m_frames, &QTimer::timeout, this, &snurra_tile::show_video_frame);
 	find_subtitles();
@@ -2429,6 +2430,13 @@ void snurra_tile::set_full_screen(bool full) {
 		view->setAcceptDrops(true);
 	}
 	connect(this, &QObject::destroyed, view, &QObject::deleteLater);
+	/* Closed by the window system rather than left: no frames for a
+	 * picture nobody sees, where the drawer's is closed too. */
+	connect(view, &QObject::destroyed, this, [this] {
+		if (m_full) return;   /* another took its place */
+		m_full_wanted = false;
+		if (!video_open()) m_frames->stop();
+	});
 	m_full = view;
 	view->hide_pointer_when_still();
 	snurra_fill_over(view, this);
