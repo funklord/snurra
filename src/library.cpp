@@ -2195,7 +2195,16 @@ void snurra_library::tagged(const std::vector<std::pair<QString, snurra_tags>> &
 		}
 	}
 	/* An artist's name now there is searched by (filterAcceptsRow). */
-	if (!m_search->text().trimmed().isEmpty()) m_filter->set_words(m_search->text());
+	/* Held while it filters again, as a search typed is: under folders each
+	 * run of rows in or out was a remaking of its own, the 30 s a search once
+	 * took, through a second door. */
+	if (!m_search->text().trimmed().isEmpty()) {
+		/* Not let go here where a caller holds it: a hold is not counted. */
+		const bool holding = !m_folders->held();
+		if (holding) m_folders->hold();
+		m_filter->set_words(m_search->text());
+		if (holding) m_folders->release();
+	}
 	/* Sorted again a second and a half after tags begin to come, and so
 	 * at most that often, not after each batch: ten thousand names compared as people count, a batch every
 	 * few hundred milliseconds as a big folder is read, held the window
