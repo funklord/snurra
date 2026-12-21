@@ -192,6 +192,7 @@ private slots:
 	void a_file_dropped_on_a_tile_keeps_nothing_of_its_track();
 	void a_long_playlist_is_read_whole();
 	void what_is_written_beside_at_once_from_many_threads_is_all_kept();
+	void down_from_the_search_goes_into_the_list();
 	void a_player_in_a_tile_beats_with_the_track_it_sounds();
 	void a_follower_reads_the_track_a_players_deck_sounds();
 	void a_browse_knob_and_load_buttons_fill_the_decks();
@@ -756,6 +757,37 @@ void embed_test::what_is_written_beside_at_once_from_many_threads_is_all_kept() 
 	int kept = 0;
 	for (int i = 0; i < 200; ++i) kept += snurra_read_genre_beside(tune(i)) == QStringLiteral("genre %1").arg(i);
 	QCOMPARE(kept, 200);
+}
+
+/*
+ * The library opens with the search in hand; Down goes from it into the
+ * list, the first tune chosen, and Down again the next, which Enter
+ * plays -- as a file manager's search does. The arrows did nothing there.
+ */
+void embed_test::down_from_the_search_goes_into_the_list() {
+	QTemporaryDir dir;
+	for (const char *name : { "a.wav", "b.wav", "c.wav" }) {
+		QFile file(dir.filePath(QLatin1String(name)));
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav(4800));
+	}
+	snurra_library library(dir.path());
+	library.set_view(snurra_library::list_view);
+	library.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&library));
+	QTRY_VERIFY(!library.loading() && library.shown().size() == 3);
+	QLineEdit *search = library.findChild<QLineEdit *>();
+	QVERIFY(search);
+	search->setFocus();
+	QTest::keyClick(search, Qt::Key_Down);
+	QTreeView *list = qobject_cast<QTreeView *>(library.list());
+	QVERIFY(list && library.focusWidget() == list);   /* the window's focus, active or not */
+	QCOMPARE(list->currentIndex().row(), 0);
+	QTest::keyClick(list, Qt::Key_Down);
+	QSignalSpy played(&library, &snurra_library::play_requested);
+	QTest::keyClick(list, Qt::Key_Return);
+	QCOMPARE(played.size(), 1);
+	QCOMPARE(played.first().first().toString(), library.shown().value(1));
 }
 
 /*
