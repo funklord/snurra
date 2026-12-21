@@ -1,3 +1,18 @@
+snurra (0.46) unstable; urgency=medium
+
+  * INPUT names the tune that comes in, through a microphone or from another
+    program, where it is one of yours, and how far into it; SHOW beside it
+    chooses it in the browser. Nothing is asked of anybody: each tune is learnt
+    once as it is scanned in full, which the library is again, in the
+    background, some 25 KB of the cache a tune.
+  * "Find my tunes in it", with a right-click in the browser on a DJ set without
+    a tracklist: those of yours that are in it become its tracklist, kept as a
+    cue sheet beside it.
+  * The Android app looks again for a newer one after a quarter of an hour
+    where it could not reach the server.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Mon, 21 Dec 2026 19:30:00 +0100
+
 snurra (0.45-001) unstable; urgency=medium
 
   * A set rendered to a file waits for a person's voice to be made, where the

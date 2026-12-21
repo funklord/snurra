@@ -695,7 +695,7 @@ std::vector<snurra_known_tunes::part_t> snurra_known_tunes::parts_of(const QStri
 	std::atomic<bool> given_up{ false };
 	std::vector<std::thread> threads;
 	const int many = std::clamp(int(std::thread::hardware_concurrency()) / 4, 1, 6);
-	for (int i = 0; i < many; ++i)
+	for (int i = 0; i < many; ++i) {
 		threads.emplace_back([&] {
 			for (;;) {
 				look_t one;
@@ -712,6 +712,7 @@ std::vector<snurra_known_tunes::part_t> snurra_known_tunes::parts_of(const QStri
 				found[size_t(one.at)] = here;
 			}
 		});
+	}
 	std::vector<float> mono, block(2 * 8192);
 	source->seek(0);
 	int count = 0;
