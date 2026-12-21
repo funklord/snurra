@@ -183,6 +183,7 @@ private slots:
 	void a_nested_track_is_brought_to_the_level_its_deck_would_give();
 	void a_set_rung_out_plays_again_when_sought_back();
 	void a_click_on_the_position_bar_goes_there();
+	void a_player_closed_by_the_window_system_stops();
 	void a_player_in_a_tile_beats_with_the_track_it_sounds();
 	void a_follower_reads_the_track_a_players_deck_sounds();
 	void a_browse_knob_and_load_buttons_fill_the_decks();
@@ -582,6 +583,25 @@ void embed_test::a_click_on_the_position_bar_goes_there() {
 	QTRY_VERIFY_WITH_TIMEOUT(tile->state().position_us > 12000000, 2000);
 	QTest::qWait(300);   /* and stays there over the next ticks */
 	QVERIFY2(tile->state().position_us > 12000000 && tile->state().position_us < 18000000, qPrintable(QString::number(tile->state().position_us)));
+}
+
+/*
+ * The player closed by the window system -- its close button, Alt+F4 --
+ * while the library keeps the process: its tiles go, as with the bar's
+ * close, not hidden and playing on with nothing to stop them.
+ */
+void embed_test::a_player_closed_by_the_window_system_stops() {
+	snurra_node node;
+	node.set_stays_open(true);
+	snurra_tile_state state = placed(QStringLiteral("a"), 0, 0);
+	state.playing = true;
+	node.add_tile(state);
+	node.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&node));
+	QCOMPARE(node.tile_count(), 1);
+	QVERIFY(node.close());
+	QCOMPARE(node.tile_count(), 0);
+	QVERIFY(!node.isVisible());
 }
 
 /*

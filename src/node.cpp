@@ -29,6 +29,7 @@
 #include <QPainter>
 #include <QVariant>
 #include <QPixmap>
+#include <QCloseEvent>
 #include <QContextMenuEvent>
 #include <QGridLayout>
 #include <QHBoxLayout>
@@ -773,6 +774,18 @@ snurra_tile *snurra_node::panel_tile() const {
 		if (tile->controls()) return tile;
 	const QList<snurra_tile *> all = ordered();
 	return all.isEmpty() ? nullptr : all.first();
+}
+
+/* Closed by the window system -- its close button, Alt+F4, the taskbar --
+ * as by the bar's: the tiles go with it. Only hidden, they played on with
+ * nothing to stop them while the library stayed open, and kept the
+ * process when it closed. */
+void snurra_node::closeEvent(QCloseEvent *event) {
+	if (!m_tiles.isEmpty()) {
+		qCInfo(node_log, "the window closed with %lld tiles: they close with it", (long long)m_tiles.size());
+		close_all();
+	}
+	QWidget::closeEvent(event);
 }
 
 /* The bar's close: every tile, and so the window. */
