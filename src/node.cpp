@@ -284,7 +284,7 @@ protected:
 snurra_node::snurra_node(QWidget *parent) : QWidget(parent) {
 	m_drawers_look = look_with_drawers();
 	if (m_drawers_look && see_through()) setAttribute(Qt::WA_TranslucentBackground);
-	qInfo("snurra: the %s look", m_drawers_look ? "drawers" : "square");
+	qCDebug(node_log, "the %s look", m_drawers_look ? "drawers" : "square");
 	m_engine = new snurra_engine(this);
 	/* The last fade heard out: an empty window goes -- not one following
 	 * the decks, empty only until the player it gave them has spread
