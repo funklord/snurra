@@ -1484,8 +1484,23 @@ snurra_library::~snurra_library() {
 	/* Its widgets go while it is whole: left to QWidget's destructor, they
 	 * went after this one's members, and what they said as they went -- a
 	 * header's section resized -- ran this one's slots and event filters
-	 * on what was by then a QWidget alone (UBSan, 2026-12-21). */
+	 * on what was by then a QWidget alone (UBSan, 2026-12-21). And first
+	 * nothing of theirs reaches it at all: deleted, the list's events as
+	 * it went still came to the filter, which asked the half-gone list. */
+	if (m_view) {
+		m_view->viewport()->removeEventFilter(this);
+		m_view->header()->viewport()->removeEventFilter(this);
+		m_view->header()->disconnect(this);
+		if (m_view->selectionModel()) m_view->selectionModel()->disconnect(this);
+		m_view->disconnect(this);
+	}
+	if (m_search) {
+		m_search->removeEventFilter(this);
+		m_search->disconnect(this);
+	}
 	for (QWidget *child : findChildren<QWidget *>(Qt::FindDirectChildrenOnly)) delete child;
+	m_view = nullptr;
+	m_search = nullptr;
 }
 
 void snurra_library::set_folder(const QString &folder, bool remember) {

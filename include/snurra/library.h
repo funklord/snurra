@@ -229,7 +229,7 @@ private:
 	QHash<QString, std::vector<snurra_library_entry>> m_entries;   /* by source */
 
 	QString m_folder;
-	QLineEdit *m_search;
+	QLineEdit *m_search = nullptr;
 	QTreeView *m_view = nullptr;
 	QLabel *m_status;
 	QStandardItemModel *m_model;
