@@ -213,7 +213,10 @@ void snurra_fill_over(QWidget *picture, QWidget *over) {
 	if (over && over->window() && over->window()->screen()) {
 		QScreen *screen = over->window()->screen();
 		picture->setScreen(screen);
-		picture->move(screen->geometry().topLeft());
+		/* The whole of it, too: full screen is asked of the window
+		 * manager, and with none -- a bare X server -- it stayed the size
+		 * it opened at, in a corner. */
+		picture->setGeometry(screen->geometry());
 	}
 	picture->showFullScreen();
 }
