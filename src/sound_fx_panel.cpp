@@ -215,10 +215,20 @@ snurra_sound_fx_panel::snurra_sound_fx_panel(std::function<snurra_engine *()> en
 		settings().setValue(QStringLiteral("sounds/echo_time"), index);
 		tell_settings();
 	});
-	connect(m_echo_feedback, &QDial::sliderReleased, this, [this] { settings().setValue(QStringLiteral("sounds/echo_feedback"), m_echo_feedback->value()); });
-	connect(m_echo_mix, &QDial::sliderReleased, this, [this] { settings().setValue(QStringLiteral("sounds/echo_mix"), m_echo_mix->value()); });
-	connect(m_level, &QDial::sliderReleased, this, [this] { settings().setValue(QStringLiteral("sounds/level"), m_level->value()); });
-	for (snurra_knob *one : { m_echo_feedback, m_echo_mix, m_level }) connect(one, &QDial::valueChanged, this, [this] { tell_settings(); });
+	/* Kept at every change, the wheel's, the keys' and a double-click home
+	 * too, not only a drag let go; and back home, forgotten, so the knob
+	 * follows its home again rather than pinning it. Read above before
+	 * these are connected: what was read is not written back. */
+	const std::pair<snurra_knob *, QString> kept_knobs[] = { { m_echo_feedback, QStringLiteral("sounds/echo_feedback") },
+		                                            { m_echo_mix, QStringLiteral("sounds/echo_mix") },
+		                                            { m_level, QStringLiteral("sounds/level") } };
+	for (const auto &[one, key] : kept_knobs)
+		connect(one, &QDial::valueChanged, this, [this, one = one, key = key](int value) {
+			QSettings kept = settings();
+			if (value == one->home()) kept.remove(key);
+			else kept.setValue(key, value);
+			tell_settings();
+		});
 	connect(m_kind, &QComboBox::activated, this, [this](int index) {
 		/* A new kind comes with its own settings and way of playing. */
 		m_pads[size_t(m_chosen)] = snurra_sound_usual(snurra_sound_kind(index));

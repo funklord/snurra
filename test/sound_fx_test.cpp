@@ -378,6 +378,14 @@ void sound_fx_test::the_panel_plays_its_pads_and_keeps_only_what_is_changed() {
 		QTest::mousePress(panel.pad_button(SNURRA_SOUND_PADS + 1), Qt::LeftButton);
 		QTest::mouseRelease(panel.pad_button(SNURRA_SOUND_PADS + 1), Qt::LeftButton);
 		QCOMPARE(panel.chosen(), SNURRA_SOUND_PADS + 1);
+		/* The level kept when set by any hand, not only a drag let go;
+		 * set home again -- a double-click -- forgotten. */
+		snurra_knob *level = panel.findChild<snurra_knob *>(QStringLiteral("snurra-sounds-level"));
+		QVERIFY(level);
+		level->setValue(20);
+		QCOMPARE(QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("sounds/level")).toInt(), 20);
+		level->setValue(level->home());
+		QVERIFY(!QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).contains(QStringLiteral("sounds/level")));
 	}
 }
 
