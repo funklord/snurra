@@ -158,26 +158,52 @@ static std::shared_ptr<snurra_bytes> stdin_resolver(const QString &name) {
 
 /*
  * mplayer's -geometry: "+x+y" or "x:y" a place, "WxH+x+y" a size and a
- * place, "WxH" a size alone (then where the pointer is: an invalid
- * place). A minus counts from the right or bottom edge, as X11's
- * geometry does, against the primary screen. A size of 1x1 means none
- * given. An invalid rectangle for what it cannot read.
+ * place, "WxH" a size alone (then where the pointer is). A minus counts
+ * from the right or bottom edge, as X11's geometry does, against the
+ * primary screen -- reckoned once the window's size is known, since it
+ * is the window's far edge that stands there. Not `read` for what it
+ * cannot read.
  */
-static QRect parse_geometry(const QString &text) {
+struct geometry_t {
+	bool read = false;
+	QSize size;            /* empty where none was given */
+	bool placed = false;
+	int x = 0, y = 0;
+	bool from_right = false, from_bottom = false;
+};
+
+static geometry_t parse_geometry(const QString &text) {
 	static const QRegularExpression colon(QStringLiteral("^(\\d+):(\\d+)$"));
 	static const QRegularExpression x11(QStringLiteral("^(?:(\\d+)x(\\d+))?(?:([+-]\\d+)([+-]\\d+))?$"));
-	if (const QRegularExpressionMatch m = colon.match(text); m.hasMatch())
-		return QRect(m.captured(1).toInt(), m.captured(2).toInt(), 1, 1);
+	geometry_t made;
+	if (const QRegularExpressionMatch m = colon.match(text); m.hasMatch()) {
+		made.read = made.placed = true;
+		made.x = m.captured(1).toInt();
+		made.y = m.captured(2).toInt();
+		return made;
+	}
 	const QRegularExpressionMatch m = x11.match(text);
-	if (!m.hasMatch() || text.isEmpty()) return QRect();
-	const int w = m.captured(1).isEmpty() ? 1 : m.captured(1).toInt();
-	const int h = m.captured(2).isEmpty() ? 1 : m.captured(2).toInt();
-	if (m.captured(3).isEmpty()) return QRect();   /* a size alone: no place to put it */
+	if (!m.hasMatch() || text.isEmpty()) return made;
+	made.read = true;
+	if (!m.captured(1).isEmpty()) made.size = QSize(m.captured(1).toInt(), m.captured(2).toInt());
+	if (!m.captured(3).isEmpty()) {
+		made.placed = true;
+		made.x = m.captured(3).toInt();
+		made.y = m.captured(4).toInt();
+		made.from_right = m.captured(3).startsWith(QLatin1Char('-'));
+		made.from_bottom = m.captured(4).startsWith(QLatin1Char('-'));
+	}
+	return made;
+}
+
+/* Where `window`, at its size now, stands for `asked`. */
+static QPoint geometry_place(const geometry_t &asked, const QWidget *window) {
 	const QRect screen = QGuiApplication::primaryScreen() ? QGuiApplication::primaryScreen()->geometry() : QRect(0, 0, 1920, 1080);
-	int x = m.captured(3).toInt(), y = m.captured(4).toInt();
-	if (m.captured(3).startsWith(QLatin1Char('-'))) x = screen.right() + 1 + x - w;
-	if (m.captured(4).startsWith(QLatin1Char('-'))) y = screen.bottom() + 1 + y - h;
-	return QRect(x, y, w, h);
+	const QSize frame = window->frameGeometry().size().expandedTo(window->size());
+	QPoint at(asked.x, asked.y);
+	if (asked.from_right) at.setX(screen.right() + 1 + asked.x - frame.width());
+	if (asked.from_bottom) at.setY(screen.bottom() + 1 + asked.y - frame.height());
+	return at;
 }
 
 qint64 parse_time_us(const QString &text) {
@@ -643,8 +669,8 @@ int main(int argc, char *argv[]) {
 		std::fprintf(stderr, "snurra: -endpos takes seconds, m:ss or h:mm:ss, not \"%s\"\n", qPrintable(parser.value(end_at)));
 		return 2;
 	}
-	QRect placed;
-	if (parser.isSet(geometry) && !(placed = parse_geometry(parser.value(geometry))).isValid()) {
+	geometry_t placed;
+	if (parser.isSet(geometry) && !(placed = parse_geometry(parser.value(geometry))).read) {
 		std::fprintf(stderr, "snurra: -geometry takes +x+y, x:y or WxH+x+y, not \"%s\"\n", qPrintable(parser.value(geometry)));
 		return 2;
 	}
@@ -736,8 +762,8 @@ int main(int argc, char *argv[]) {
 	/* At the pointer -- where the file was clicked, on X11 -- and clamped
 	 * to the screen it is on (project.md sec 3b), so a file by the edge
 	 * does not open half off it. */
-	auto show_at_pointer = [](QWidget *window) {
-		window->adjustSize();
+	auto show_at_pointer = [](QWidget *window, bool sized = false) {
+		if (!sized) window->adjustSize();
 		const QPoint pointer = QCursor::pos();
 		QRect place(pointer - QPoint(window->width() / 2, window->height() / 2), window->size());
 		if (const QScreen *screen = QGuiApplication::screenAt(pointer)) {
@@ -775,13 +801,16 @@ int main(int argc, char *argv[]) {
 		return app.exec();
 	}
 	if (parser.isSet(on_top)) node.setWindowFlag(Qt::WindowStaysOnTopHint);
-	if (placed.isValid()) {
+	if (placed.read) {
 		node.adjustSize();
-		if (placed.width() > 1 && placed.height() > 1) node.resize(placed.size().expandedTo(node.minimumSizeHint()));
-		node.move(placed.topLeft());
+		if (!placed.size.isEmpty()) node.resize(placed.size.expandedTo(node.minimumSizeHint()));
+	}
+	if (placed.placed) {
+		node.move(geometry_place(placed, &node));
 		node.show();
 		return app.exec();
 	}
-	show_at_pointer(&node);
+	/* A size alone, or none: where the pointer is. */
+	show_at_pointer(&node, !placed.size.isEmpty());
 	return app.exec();
 }

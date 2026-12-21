@@ -19,6 +19,8 @@
 #include <QProcess>
 #include <QScopeGuard>
 #include <QImage>
+#include <QGuiApplication>
+#include <QScreen>
 #include <QStandardPaths>
 
 #include <cmath>
@@ -1502,6 +1504,22 @@ void handover_test::mplayers_everyday_options_are_taken() {
 	QCOMPARE(frame.topLeft(), QPoint(50, 60));
 	a->terminate();
 	QVERIFY(ended(a, 5000));
+
+	/* A size alone opens, at that size; a minus counts the window's far
+	 * edge from the screen's, at the size it opened at. */
+	QProcess *sized = start({ QStringLiteral("-geometry"), QStringLiteral("900x500"), QStringLiteral("a.flac") });
+	QVERIFY(sized->waitForStarted() && wait_for_socket(socket_of(sized)));
+	QTRY_VERIFY_WITH_TIMEOUT((frame = ask(socket_of(sized), where).frame).isValid(), 5000);
+	QVERIFY2(frame.width() >= 900 && frame.height() >= 500, qPrintable(QStringLiteral("%1x%2").arg(frame.width()).arg(frame.height())));
+	sized->terminate();
+	QVERIFY(ended(sized, 5000));
+	QProcess *right = start({ QStringLiteral("-geometry"), QStringLiteral("-0+0"), QStringLiteral("a.flac") });
+	QVERIFY(right->waitForStarted() && wait_for_socket(socket_of(right)));
+	QTRY_VERIFY_WITH_TIMEOUT((frame = ask(socket_of(right), where).frame).isValid(), 5000);
+	const QRect screen = QGuiApplication::primaryScreen()->geometry();
+	QVERIFY2(frame.right() == screen.right() && frame.left() > screen.left(), qPrintable(QStringLiteral("%1..%2 on a screen to %3").arg(frame.left()).arg(frame.right()).arg(screen.right())));
+	right->terminate();
+	QVERIFY(ended(right, 5000));
 
 	QElapsedTimer played;
 	played.start();
