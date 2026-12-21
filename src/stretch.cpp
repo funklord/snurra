@@ -237,6 +237,12 @@ bool snurra_stretch::step(double tempo) {
 	m_out_tempo = tempo;
 	m_nominal_out = m_nominal;
 	m_nominal += double(body) * tempo;
-	drop_before(int64_t(std::floor(m_nominal)) - 4);
+	/* Kept from where the frames out stand, not from the next segment's
+	 * start a segment on: a switch of way (next) goes on from position(),
+	 * and with that dropped read the first frame kept again and again
+	 * until it caught up -- some 32 ms held, a click, as key lock is let
+	 * go at tempo 1 or a key shift is put back to 0. A few frames before
+	 * it for the shift's, which lag by up to three out. */
+	drop_before(int64_t(std::floor(m_nominal_out)) - 8);
 	return true;
 }

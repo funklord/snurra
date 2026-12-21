@@ -27,6 +27,7 @@
 #include "snurra/fx.h"
 #include "snurra/peaks.h"
 #include "snurra/source.h"
+#include "snurra/stretch.h"
 #include "test_bytes.h"
 
 namespace {
@@ -145,6 +146,7 @@ private slots:
 	void a_seek_just_after_a_pause_is_heard_as_nothing();
 	void a_tempo_without_key_lock_reads_between_the_frames();
 	void key_lock_keeps_the_pitch_as_the_tempo_moves();
+	void a_stretch_changing_its_way_holds_no_frame();
 	void the_eq_cuts_its_band_and_leaves_the_rest();
 	void the_filter_sweeps_low_or_high_and_leaves_the_middle_exact();
 	void the_eq_splits_into_more_bands_and_is_heard_as_drawn();
@@ -989,6 +991,31 @@ void deck_test::the_eq_splits_into_more_bands_and_is_heard_as_drawn() {
  * fast, and its level holds through every join of segments: no dip, no
  * doubling.
  */
+/*
+ * The stretch switched from WSOLA to reading between the frames partway
+ * through a segment -- key lock let go at a tempo, a key shift put back
+ * -- goes on from where the sound is. Over a ramp, every frame out is
+ * further along than the one before; no frame is held while the reading
+ * catches up with what had been dropped.
+ */
+void deck_test::a_stretch_changing_its_way_holds_no_frame() {
+	snurra_stretch stretch(48000, [at = int64_t(0)](float *frame) mutable {
+		std::fill(frame, frame + snurra_stretch::CHANNELS, float(double(at++) * 1e-6));
+		return true;
+	});
+	float frame[snurra_stretch::CHANNELS];
+	for (int i = 0; i < 48000 / 3 + 700; ++i) QVERIFY(stretch.next(frame, 1.2, true));   /* mid-segment */
+	float before = frame[0];
+	int held = 0, most_held = 0;
+	for (int i = 0; i < 4800; ++i) {
+		QVERIFY(stretch.next(frame, 1.2, false));
+		held = frame[0] <= before ? held + 1 : 0;
+		most_held = std::max(most_held, held);
+		before = frame[0];
+	}
+	QVERIFY2(most_held < 3, qPrintable(QStringLiteral("%1 frames held").arg(most_held)));
+}
+
 void deck_test::key_lock_keeps_the_pitch_as_the_tempo_moves() {
 	auto run = [this](bool key_lock, double &hz, double &speed, double &level_low, double &level_high, float tempo = 1.2f,
 	                  int shift = 0) {
