@@ -886,6 +886,15 @@ void handover_test::a_tile_dragged_onto_another_window_joins_it() {
 	const QRect group = ask(socket_of(b), where).frame;
 	/* The second lane's, a.flac's, under b.flac's. */
 	const QPoint second_waveform(group.x() + group.width() / 2 + 24, group.y() + 130);
+	/* Let go over itself, inside its own window: it stays where it was,
+	 * not torn out into a window of its own. */
+	{
+		const int before = int(sockets().size());
+		drag(second_waveform, second_waveform + QPoint(60, 0));
+		QTest::qWait(1500);
+		QCOMPARE(ask(socket_of(b), status_request()).states.size(), 2);
+		QCOMPARE(int(sockets().size()), before);
+	}
 	drag(second_waveform, QPoint(200, 650));
 	QString pulled;
 	QElapsedTimer waited;

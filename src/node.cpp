@@ -3045,6 +3045,8 @@ void snurra_node::drag_out(snurra_tile *tile) {
 	const QPixmap look = tile->grab();
 	drag->setPixmap(look.scaledToWidth(qMin(look.width(), 160)));
 	const Qt::DropAction done = drag->exec(Qt::MoveAction);
+	/* Let go where nothing took it, it is a window of its own; over its own
+	 * window the drop is taken (dropEvent), and it stays. */
 	if (done == Qt::IgnoreAction && m_tiles.size() > 1 && m_tiles.contains(tile))
 		release(int(m_tiles.indexOf(tile)), can_place_windows() ? QCursor::pos() : QPoint());
 }
@@ -3130,13 +3132,14 @@ void snurra_node::dragMoveEvent(QDragMoveEvent *event) {
 	const int own = own_tile(event->mimeData(), m_path);
 	if (own >= 0) {
 		snurra_tile *over = tile_at(event->position().toPoint(), false);
-		if (over && own < m_tiles.size() && over != m_tiles.at(own)) {
-			event->acceptProposedAction();
-			hint_drop(true, snurra_wire::RIGHT, over);
-		} else {
-			event->ignore();
-			hint_drop(false);
-		}
+		/* Anywhere else over its own window it is taken too, to stay
+		 * where it was: refused, the drag ended as a drop on nothing, and
+		 * tore it out into a window of its own -- on Wayland and a phone,
+		 * where this is how tiles move, as it does not where windows are
+		 * placed (handle_released). */
+		event->acceptProposedAction();
+		if (over && own < m_tiles.size() && over != m_tiles.at(own)) hint_drop(true, snurra_wire::RIGHT, over);
+		else hint_drop(false);
 		return;
 	}
 	if (!from_a_peer(event->mimeData(), m_path) && !snurra_drop_offers(event->mimeData())) return;
@@ -3154,7 +3157,11 @@ void snurra_node::dropEvent(QDropEvent *event) {
 	const int own = own_tile(event->mimeData(), m_path);
 	if (own >= 0) {
 		snurra_tile *over = tile_at(event->position().toPoint(), false);
-		if (!over || own >= m_tiles.size() || over == m_tiles.at(own)) return;
+		if (!over || own >= m_tiles.size() || over == m_tiles.at(own)) {
+			qCDebug(node_log, "a tile let go over its own window: it stays");
+			event->acceptProposedAction();
+			return;
+		}
 		swap_tiles(m_tiles.at(own), over);
 		event->acceptProposedAction();
 		return;
