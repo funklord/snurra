@@ -35,7 +35,9 @@ const program_t PROGRAMS[] = {
 	{ QT_TRANSLATE_NOOP("QObject", "Band pass"), snurra_fx::band_pass, PARAM, EXTRA, "centre", "peak", 1, 0.5f, 1 },
 	{ QT_TRANSLATE_NOOP("QObject", "Delay"), snurra_fx::echo, BEATS, PARAM, "time", "feedback", 0.6f, 0.5f, 1 },
 	{ QT_TRANSLATE_NOOP("QObject", "Ping-pong delay"), snurra_fx::ping_pong, BEATS, PARAM, "time", "feedback", 0.6f, 0.5f, 1 },
-	{ QT_TRANSLATE_NOOP("QObject", "Looper"), snurra_fx::roll, BEATS, AMOUNT, "length", "mix", 1, 0.5f, 0.25f },
+	/* Up says nothing: a roll takes the sound's place whole (fx.h,
+	 * replaces), as on the decks, so there is no mix to move. */
+	{ QT_TRANSLATE_NOOP("QObject", "Looper"), snurra_fx::roll, BEATS, AMOUNT, "length", "", 1, 0.5f, 0.25f },
 	{ QT_TRANSLATE_NOOP("QObject", "Loop roll"), snurra_fx::none, PARAM, PARAM, "1/32 to 4 beats", "", 1, 0.5f, 1, true },
 	{ QT_TRANSLATE_NOOP("QObject", "Gate"), snurra_fx::gate, BEATS, PARAM, "step", "open", 1, 0.5f, 0.25f },
 	{ QT_TRANSLATE_NOOP("QObject", "Slicer"), snurra_fx::slicer, PARAM, AMOUNT, "order", "mix", 1, 0.5f, 0.25f },
