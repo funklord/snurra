@@ -1819,6 +1819,9 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 	connect(m_level, &QSlider::sliderPressed, this, [this] { emit level_held(this, true); });
 	connect(m_level, &QSlider::sliderReleased, this, [this] { emit level_held(this, false); });
 	connect(m_level, &QSlider::valueChanged, this, [this](int level) {
+		/* Moved by hand off silence, the mute is over: m mutes again
+		 * rather than going back to the level before. */
+		if (level != 0) m_muted_from = -1;
 		m_state.level = level;
 		m_deck->set_level(float(level) / 100);
 	});

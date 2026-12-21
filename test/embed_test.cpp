@@ -184,6 +184,7 @@ private slots:
 	void a_set_rung_out_plays_again_when_sought_back();
 	void a_click_on_the_position_bar_goes_there();
 	void a_player_closed_by_the_window_system_stops();
+	void a_level_moved_by_hand_ends_the_mute();
 	void a_player_in_a_tile_beats_with_the_track_it_sounds();
 	void a_follower_reads_the_track_a_players_deck_sounds();
 	void a_browse_knob_and_load_buttons_fill_the_decks();
@@ -602,6 +603,32 @@ void embed_test::a_player_closed_by_the_window_system_stops() {
 	QVERIFY(node.close());
 	QCOMPARE(node.tile_count(), 0);
 	QVERIFY(!node.isVisible());
+}
+
+/*
+ * mplayer's m: muted, then the level moved by hand to 40, m mutes again
+ * -- it does not go back to the 70 it stood at before.
+ */
+void embed_test::a_level_moved_by_hand_ends_the_mute() {
+	snurra_node node;
+	snurra_tile_state state = placed(QStringLiteral("a"), 0, 0);
+	state.controls = true;
+	snurra_tile *tile = node.add_tile(state);
+	node.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&node));
+	QSlider *level = nullptr;
+	for (QSlider *slider : node.findChildren<QSlider *>())
+		if (slider->accessibleName() == QLatin1String("Level")) level = slider;
+	QVERIFY(level);
+	tile->set_level(70);
+	tile->toggle_mute();
+	QCOMPARE(tile->state().level, 0);
+	level->setValue(40);   /* as dragged */
+	QCOMPARE(tile->state().level, 40);
+	tile->toggle_mute();
+	QCOMPARE(tile->state().level, 0);
+	tile->toggle_mute();
+	QCOMPARE(tile->state().level, 40);
 }
 
 /*
