@@ -30,6 +30,7 @@
 #include "snurra/deck.h"
 #include "snurra/node.h"
 #include "snurra/output.h"
+#include "snurra/set_file.h"
 #include "snurra/snap.h"
 #include "snurra/tile.h"
 #include "snurra/source.h"
@@ -1508,6 +1509,27 @@ void handover_test::mplayers_everyday_options_are_taken() {
 	QVERIFY(b->waitForStarted() && wait_for_socket(socket_of(b)));
 	QVERIFY2(ended(b, 8000), "-endpos 1: still playing");
 	QVERIFY2(played.elapsed() >= 800, qPrintable(QStringLiteral("ended after %1 ms").arg(played.elapsed())));
+
+	/* -nosound with a set after a file: every tile muted, the file's
+	 * not toggled back by the set's. */
+	std::vector<snurra_tile_state> one(1);
+	one[0].source = m_dir->filePath(QStringLiteral("a.flac"));
+	one[0].duration_us = 2000000;
+	one[0].level = 70;
+	const QString set = m_dir->filePath(QStringLiteral("muted.snurraset"));
+	QVERIFY(snurra_write_set(set, one, snurra_master_settings{}));
+	QProcess *c = start({ QStringLiteral("-nosound"), QStringLiteral("a.flac"), set });
+	QVERIFY(c->waitForStarted() && wait_for_socket(socket_of(c)));
+	QTRY_COMPARE_WITH_TIMEOUT((states = ask(socket_of(c), status_request()).states).size(), 2, 5000);
+	for (const snurra_tile_state &each : states) QVERIFY2(each.level == 0, qPrintable(QStringLiteral("%1 at %2").arg(each.source).arg(each.level)));
+	c->terminate();
+	QVERIFY(ended(c, 5000));
+
+	/* A count -loop cannot read is refused before anything plays. */
+	QProcess *d = start({ QStringLiteral("-loop"), QStringLiteral("often"), QStringLiteral("a.flac") });
+	QVERIFY(d->waitForStarted());
+	QVERIFY(ended(d, 5000));
+	QCOMPARE(d->exitCode(), 2);
 }
 
 /*

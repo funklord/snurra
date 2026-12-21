@@ -648,6 +648,17 @@ int main(int argc, char *argv[]) {
 		std::fprintf(stderr, "snurra: -geometry takes +x+y, x:y or WxH+x+y, not \"%s\"\n", qPrintable(parser.value(geometry)));
 		return 2;
 	}
+	/* Refused before anything opens, as -ss and -endpos are: not after a
+	 * moment of sound. */
+	int loop_times = 0;
+	if (parser.isSet(loop)) {
+		bool number = false;
+		loop_times = parser.value(loop).toInt(&number);
+		if (!number || loop_times < 0) {
+			std::fprintf(stderr, "snurra: -loop takes a count, 0 for ever, not \"%s\"\n", qPrintable(parser.value(loop)));
+			return 2;
+		}
+	}
 	bool first = !snurra_wire::any_peer_alive(node.socket_path());
 	int column = 0;
 	for (const QString &file : files) {
@@ -693,11 +704,17 @@ int main(int argc, char *argv[]) {
 				const qint64 stop_at = start_us + end_us;
 				QTimer *watch = new QTimer(&node);
 				watch->setInterval(20);
-				QObject::connect(watch, &QTimer::timeout, &node, [tile, stop_at, watch] {
-					const snurra_tile_state now = tile->state();
+				const QPointer<snurra_tile> watched = tile;
+				QObject::connect(watch, &QTimer::timeout, &node, [watched, stop_at, watch] {
+					/* Closed before, by q or its close: nothing to end. */
+					if (!watched) {
+						watch->stop();
+						return;
+					}
+					const snurra_tile_state now = watched->state();
 					if (now.position_now(snurra_clock_us()) < stop_at) return;
 					watch->stop();
-					tile->set_playing(false);
+					watched->set_playing(false);
 					QCoreApplication::quit();
 				});
 				watch->start();
@@ -707,19 +724,15 @@ int main(int argc, char *argv[]) {
 		if (parser.isSet(no_video)) tile->set_picture_closed_at_first(true);
 	}
 	for (const QString &set : sets) {
+		const QList<snurra_tile *> before = node.findChildren<snurra_tile *>();
 		if (node.open_set(set, first && !parser.isSet(paused))) first = false;
+		/* The set's own tiles: a toggle again of those muted already
+		 * would sound them. */
 		if (parser.isSet(no_sound))
-			for (snurra_tile *tile : node.findChildren<snurra_tile *>()) tile->toggle_mute();
+			for (snurra_tile *tile : node.findChildren<snurra_tile *>())
+				if (!before.contains(tile)) tile->toggle_mute();
 	}
-	if (parser.isSet(loop)) {
-		bool number = false;
-		const int times = parser.value(loop).toInt(&number);
-		if (!number || times < 0) {
-			std::fprintf(stderr, "snurra: -loop takes a count, 0 for ever, not \"%s\"\n", qPrintable(parser.value(loop)));
-			return 2;
-		}
-		node.set_loop(times);
-	}
+	if (parser.isSet(loop)) node.set_loop(loop_times);
 	/* At the pointer -- where the file was clicked, on X11 -- and clamped
 	 * to the screen it is on (project.md sec 3b), so a file by the edge
 	 * does not open half off it. */
