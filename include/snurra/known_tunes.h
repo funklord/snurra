@@ -1,0 +1,88 @@
+#ifndef SNURRA_KNOWN_TUNES_H
+#define SNURRA_KNOWN_TUNES_H
+
+#include <QHash>
+#include <QString>
+
+#include <atomic>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <vector>
+
+class snurra_source;
+
+/*
+ * The person's own tunes known by ear (project.md #known-tunes): a few
+ * seconds of one, out of the middle of it, through a microphone and a
+ * room's noise or at a DJ's tempo, and which it is. Nothing is asked of
+ * anybody: what is compared with is worked out here, once a tune.
+ *
+ * A sound's landmarks are the loudest points of its spectrum, a few a
+ * second, and each is kept with some that follow it: the two pitches and
+ * the time between them, one number, and when it was. Noise takes some
+ * away and adds others and leaves the rest as they were, so what is heard
+ * is the tune most of whose numbers it has at one distance in time.
+ * AcoustID's fingerprint (fingerprint.h) cannot do it: it knows a tune
+ * from its beginning, and not through a room.
+ */
+struct snurra_landmark {
+	uint32_t what;   /* 24 bits: the first's bin, how far the second is above, the hops between */
+	uint32_t at;     /* in hops of SNURRA_LANDMARK_HOP at SNURRA_LANDMARK_RATE */
+};
+constexpr int SNURRA_LANDMARK_RATE = 11025, SNURRA_LANDMARK_HOP = 256;
+
+/* A tune's, in order of time, to be kept; `stop` had it given up: empty. */
+std::vector<snurra_landmark> snurra_landmarks_of(snurra_source &source, const std::function<bool()> &stop = {});
+/* `mono` at SNURRA_LANDMARK_RATE, with nothing of what is above folded in. */
+std::vector<float> snurra_at_landmark_rate(const std::vector<float> &mono, int rate);
+/* Of a piece heard, at that rate: many more, as the noise has taken some. */
+std::vector<snurra_landmark> snurra_landmarks_heard(const std::vector<float> &mono);
+
+/*
+ * Every tune whose landmarks are kept, in the cache: one file for all of
+ * them (landmarks.idx), read where it lies and not into memory, and one for each
+ * learnt since (landmarks/), put into it when the next listening begins.
+ */
+class snurra_known_tunes {
+public:
+	static snurra_known_tunes &shared();
+	/* Of a cache of its own, for the tests; else shared()'s. */
+	explicit snurra_known_tunes(const QString &folder);
+	~snurra_known_tunes();
+
+	/* Whether `path`, as it is now, is there. */
+	bool knows(const QString &path);
+	/* Heard through and kept, where it is not there; false where it could
+	 * not be, or was stopped. Any thread. */
+	bool learn(const QString &path, const std::function<bool()> &stop = {});
+	/* What has been learnt since, by any snurra, put into the one file. */
+	void gather();
+	int count();
+
+	struct found_t {
+		QString path;        /* empty: none of them, or not to be told */
+		double at_s = 0;     /* where in it the end of what was heard is */
+		double tempo = 1;    /* how much faster than it is kept, its pitch too or not */
+		int score = 0;       /* how many moments of it agree */
+		int others = 0;      /* and in what is there by chance */
+		bool sure = false;   /* beyond chance by itself; else only if found again */
+	};
+	/* `mono` at SNURRA_LANDMARK_RATE, ten to thirty seconds. `tempo` is
+	 * tried first beside its own, and the others up to 6 % off where that
+	 * says nothing. */
+	found_t find(const std::vector<float> &mono, double tempo = 1, const std::function<bool()> &stop = {});
+
+private:
+	struct index_t;
+	std::shared_ptr<const index_t> index();
+	QString loose(const QString &path) const;
+	const QString m_folder;
+	std::mutex m_lock;
+	std::shared_ptr<const index_t> m_index;
+	QString m_index_stamp;
+	std::atomic<int> m_learnt{ 0 };
+};
+
+#endif

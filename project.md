@@ -170,7 +170,10 @@ and everything above it knows nothing of SFTP or fuzznet.
   three -- FX, STEMS, EQ_LINE -- keeping what plays, seeks and shows
   where it is, video and subtitles; with them and FOLLOWERS and DJ left
   out it takes the pin past 9a321d0. Measured the same way after this
-  part: 612 kB with every part, 537 kB with those five out. **Next:** the player's window
+  part: 612 kB with every part, 537 kB with those five out. KNOWN: the
+  person's tunes known by ear (#known-tunes); it needs DJ, whose INPUT
+  names them, so a host without the decks view is without it unasked.
+  **Next:** the player's window
   (`snurra_node`, the wire, the master strip it shares with the mixer),
   which no host links: compile time, not size.
 - **No licence yet.** Absent on purpose until the holder decides; not a
@@ -5766,6 +5769,52 @@ and a read too late is a silence of exactly as many frames: lost uncounted,
 they put it out of line for a second or two, and that stayed in the sixteen
 the ear goes by (one run in six said the deck's own 120). Tested: a deck of 120 BPM, louder than another
 player's 133, found at 0.5995 of 0.60 and the beat heard 133.00.
+
+### Which of one's own tunes comes in {#known-tunes}
+
+Status:  settled 2026-12-21
+Decides: known-tunes
+
+The holder, 2026-12-19: identify over the input, "like Shazam". AcoustID,
+which Identify asks, knows a tune from its beginning and not a piece out of
+the middle; a service that does (AudD, ACRCloud) is paid and is sent the
+sound of the room. **Built: the person's own tunes, here, asking nobody**
+(`known_tunes.h`). A paid service beside it, for tunes one has not got, is
+the holder's to choose (dirigent 33).
+
+**Landmarks**, as Shazam's published method has them: the loudest points of
+the spectrum, four a second, each with the three after it -- two pitches and
+the time between, 24 bits. INPUT's line then says which tune it is and how
+far into it, and SHOW beside it chooses it in the browser.
+- **The moments that agree are counted, no more than there are different
+  pairs of pitches among them**, not the landmarks: a held chord is many at
+  once, and a loop's one stroke comes round with every beat. Counting
+  moments alone, 4 to 6 of 25 tunes not in the index were taken for others;
+  landmarks that differ, up to 3; pairs of pitches, none.
+- **At a DJ's tempo**: where the sound as it is says nothing, it is tried a
+  per cent slower and faster at a time, to six: with its pitch, as a turntable
+  has it, and with the pitch kept, as decks do, where the landmarks are the
+  same and only their times are scaled.
+- **Chance is what the fifth best tune has**, not the second: a library holds
+  one recording several times over, and those are all as good. Twice the
+  chance is told at once; less, when the next look, five seconds on, finds
+  it as much further into the tune.
+- **Learnt as each tune is scanned in full** (`scanner.cpp`), a decoding of its
+  own, some 3 s of a processor and 23 KB a tune. No step of the pipeline: a
+  value there goes beside the tune and to other machines, and this is one
+  index over all of them. `landmarks.idx` in the cache is mapped, not read:
+  a library of 10,700 is some 250 MB of disk and little memory. Tunes learnt
+  since lie one to a file in `landmarks/` until they are run together, at the
+  start of listening, every ten minutes of it and every 500.
+- **Measured** (2026-12-21) with 2000 of the holder's tunes learnt, twenty
+  seconds out of 25 of them and of 25 others, one look each: as it is, 25 of
+  25; through a made-up small room, a telephone's band and pink noise 5 dB
+  under, 20; as loud as the tune, 16; that and 3 % faster or 6 % slower, 20
+  and 19. Of the others, none was named. One answer was another album's copy
+  of the same recording. Listening goes on, and what one look
+  misses the next may have. With the pitch kept, 4 % faster and 3 % slower
+  in the 5 dB room, 12 and 13 of 18. Not yet tried: a real microphone in a
+  room.
 
 ### A deck's waveform opened into its stems {#stem-lanes}
 

@@ -171,6 +171,10 @@ public:
 	bool key_matches(int row) const;
 	bool bpm_matches(int row) const;
 	void choose_row(int at);
+	/* `path` chosen and in sight, its folder entered where folders are
+	 * shown, a search that hides it taken away; false, and said, where
+	 * it is not listed. */
+	bool show_tune(const QString &path);
 	QWidget *list() const;
 	/* What is listed, as full paths, in the list's order -- in a folder
 	 * entered, its own tunes; in the tree, every one in its order -- and

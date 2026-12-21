@@ -66,6 +66,10 @@ public:
 		int key = -1;            /* as snurra_beat_grid's */
 		int year = 0;            /* it sounds like (year.h), 0 not known */
 		int genre = -1;          /* and as (genre.h), where one stands out */
+		QString tune;            /* one of the person's own (known_tunes.h): its path, empty for none */
+		double tune_s = 0;       /* where in it, at tune_us */
+		int64_t tune_us = 0;
+		double tune_tempo = 1;   /* how much faster than it is kept */
 		double bpm() const { return seconds > 0 ? 60 / seconds : 0; }
 	};
 	heard_t heard() const;
@@ -155,11 +159,17 @@ private:
 	void find_own();
 	int m_own_missed = 0;                            /* the ear's */
 	int64_t m_own_seen = INT64_MIN;
-	int64_t m_clean_from = 0;                        /* before it, snurra's own is in what was kept */
+	std::atomic<int64_t> m_clean_from{ 0 };          /* before it, snurra's own is in what was kept */
 	float m_own_now = 0;                             /* the capture's: eased */
 
 	std::atomic<bool> m_stop{ false };
 	std::thread m_ear;
+#ifdef CONFIG_SNURRA_KNOWN
+	/* Which tune it is, looked for beside the ear, as it may take longer. */
+	void name_tune();
+	std::thread m_namer;
+#endif
+	heard_t m_named;   /* its tune alone, under m_lock */
 };
 
 /*

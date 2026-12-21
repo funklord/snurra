@@ -15,8 +15,12 @@
 #include "snurra/clock.h"
 #include "snurra/engine.h"
 #include "snurra/live_input.h"
+#ifdef CONFIG_SNURRA_KNOWN
+#include "snurra/known_tunes.h"
+#endif
 #include "snurra/own_sound.h"
 #include "snurra/source.h"
+#include "snurra/stretch.h"
 #include "snurra/year.h"
 #ifdef CONFIG_SNURRA_DJ
 #include "snurra/rating.h"
@@ -24,9 +28,12 @@
 #include "snurra/embed.h"
 #include "snurra/follower_rack.h"
 #include "snurra/input_panel.h"
+#include "snurra/library.h"
 #include "snurra/tile.h"
 
 #include <QComboBox>
+#include <QDir>
+#include <QFileInfo>
 #include <QLabel>
 #include <QSettings>
 #include <QToolButton>
@@ -151,6 +158,10 @@ private slots:
 	void a_microphone_on_one_side_is_on_both();
 	void its_beat_and_key_are_found_through_a_rooms_noise();
 	void noise_and_quiet_have_no_beat();
+#ifdef CONFIG_SNURRA_KNOWN
+	void a_tune_of_ones_own_is_known_by_ear();
+	void what_was_learnt_is_gathered_and_replaced();
+#endif
 	void it_sounds_like_the_year_its_file_does();
 	void a_file_comes_in_as_a_device_would_give_it();
 #ifdef CONFIG_SNURRA_DJ
@@ -158,6 +169,9 @@ private slots:
 	void noise_is_not_rated();
 	void the_decks_keep_to_it_and_all_take_it_where_none_plays();
 	void the_panel_opens_nothing_unasked_and_keeps_only_what_is_chosen();
+#ifdef CONFIG_SNURRA_KNOWN
+	void the_tune_heard_is_shown_in_the_browser();
+#endif
 #endif
 #ifdef CONFIG_SNURRA_FOLLOWERS
 	void the_drums_follow_it();
@@ -303,6 +317,153 @@ void input_test::a_file_comes_in_as_a_device_would_give_it() {
 	QVERIFY(!why.isEmpty());
 	QVERIFY(!snurra_live_input::open(QStringLiteral("none"), &why));
 }
+
+#ifdef CONFIG_SNURRA_KNOWN
+namespace {
+/* Music no two of which are alike: a random phrase of notes for each seed,
+ * never quite the same twice, over a kick. */
+std::vector<float> song(unsigned seed, double seconds, int rate) {
+	std::mt19937 random(seed);
+	std::vector<float> out(size_t(seconds * rate));
+	const double step = 0.21 + 0.01 * double(seed % 7);
+	for (double at = 0; at < seconds; at += step) {
+		const double hz = 220 * std::pow(2.0, double(random() % 40) / 12);
+		const size_t from = size_t(at * rate), to = std::min(out.size(), from + size_t(0.5 * rate));
+		for (size_t i = from; i < to; ++i) {
+			const double t = double(i - from) / rate;
+			for (int h = 1; h <= 4; ++h) out[i] += float(0.08 / h * std::exp(-t * 6) * std::sin(2 * M_PI * hz * h * t));
+			out[i] += float(0.2 * std::exp(-t * 30) * std::sin(2 * M_PI * 55 * t));
+		}
+	}
+	return out;
+}
+std::vector<float> through_a_room(std::vector<float> sound, double noise) {
+	std::mt19937 random(9);
+	std::normal_distribution<double> hiss(0, noise);
+	double low = 0;
+	for (float &v : sound) {
+		low += 0.4 * (double(v) + hiss(random) - low);
+		v = float(low);
+	}
+	return sound;
+}
+}
+
+/* Out of the middle of it, through a noise near as loud as it, and 3 %
+ * faster on a turntable: which it is, and where in it. One not learnt is
+ * none of them. */
+void input_test::a_tune_of_ones_own_is_known_by_ear() {
+	QTemporaryDir dir;
+	snurra_known_tunes known(dir.path());
+	QStringList paths;
+	for (unsigned seed = 1; seed <= 6; ++seed) {
+		paths << wav_of(dir, QStringLiteral("song %1.wav").arg(seed), song(seed, 60, 44100), 44100);
+		QVERIFY(!known.knows(paths.back()));
+		QVERIFY(known.learn(paths.back()));
+		QVERIFY(known.knows(paths.back()));
+	}
+	known.gather();
+	QCOMPARE(known.count(), 6);
+	QVERIFY(known.knows(paths[2]));
+	const std::vector<float> whole = song(3, 60, 48000);
+	auto piece = [](const std::vector<float> &of, double from, double to) { return std::vector<float>(of.begin() + std::ptrdiff_t(from * 48000), of.begin() + std::ptrdiff_t(to * 48000)); };
+	const snurra_known_tunes::found_t heard = known.find(snurra_at_landmark_rate(through_a_room(piece(whole, 20, 35), 0.1), 48000));
+	qInfo("%s at %.2f s, %d against %d", qUtf8Printable(heard.path), heard.at_s, heard.score, heard.others);
+	QCOMPARE(heard.path, paths[2]);
+	QVERIFY(heard.sure);
+	QVERIFY2(std::abs(heard.at_s - 35) < 0.15, qPrintable(QString::number(heard.at_s)));
+	/* A turntable: pitch and all. */
+	std::vector<float> fast;
+	for (double at = 20 * 48000; at < 40 * 48000; at += 1.03) fast.push_back(whole[size_t(at)]);
+	const snurra_known_tunes::found_t faster = known.find(snurra_at_landmark_rate(through_a_room(fast, 0.05), 48000));
+	QCOMPARE(faster.path, paths[2]);
+	QVERIFY(std::abs(faster.tempo - 1.03) < 0.006);
+	QVERIFY2(std::abs(faster.at_s - 40) < 0.4, qPrintable(QString::number(faster.at_s)));
+	/* A deck that keeps the pitch: 4 % faster, note for note. */
+	{
+		std::vector<float> quick;
+		snurra_stretch stretch(48000, [at = size_t(20 * 48000), &whole](float *frame) mutable {
+			std::fill(frame, frame + snurra_stretch::CHANNELS, at < whole.size() ? whole[at] : 0.0f);
+			++at;
+			return true;
+		});
+		float frame[snurra_stretch::CHANNELS];
+		while (quick.size() < 18 * 48000 && stretch.next(frame, 1.04, true)) quick.push_back(frame[0]);
+		const snurra_known_tunes::found_t kept = known.find(snurra_at_landmark_rate(through_a_room(quick, 0.05), 48000));
+		QCOMPARE(kept.path, paths[2]);
+		QVERIFY(std::abs(kept.tempo - 1.04) < 0.011);
+	}
+	for (unsigned seed = 21; seed < 23; ++seed) {
+		const snurra_known_tunes::found_t none = known.find(snurra_at_landmark_rate(piece(song(seed, 40, 48000), 10, 30), 48000));
+		QVERIFY2(!none.sure, qPrintable(QStringLiteral("%1 for a stranger: %2 against %3").arg(none.path).arg(none.score).arg(none.others)));
+	}
+	QVERIFY(known.find({}).path.isEmpty());
+	/* The same figure in every bar of both is not the same tune: it
+	 * agrees at each bar, and is a few landmarks. */
+	auto stroked = [](std::vector<float> sound, int rate) {
+		for (size_t i = 0; i < sound.size(); ++i) {
+			const double t = std::fmod(double(i) / rate, 1.0), after = t - 0.15;
+			double stroke = std::exp(-t * 25) * std::sin(2 * M_PI * 1200 * t);
+			if (after > 0) stroke += std::exp(-after * 25) * std::sin(2 * M_PI * 1700 * after);
+			sound[i] = 0.3f * sound[i] + float(0.3 * stroke);
+		}
+		return sound;
+	};
+	QVERIFY(known.learn(wav_of(dir, QStringLiteral("stroked.wav"), stroked(song(9, 60, 44100), 44100), 44100)));
+	known.gather();
+	const snurra_known_tunes::found_t stroke = known.find(snurra_at_landmark_rate(piece(stroked(song(31, 40, 48000), 48000), 10, 30), 48000));
+	qInfo("a stroke in common: \"%s\", %d against %d", qUtf8Printable(stroke.path), stroke.score, stroke.others);
+	QVERIFY(stroke.path.isEmpty());
+
+	/* And as it comes in: named, and gone when it has stopped. */
+	QVERIFY(snurra_known_tunes::shared().learn(paths[2]));
+	auto owned = std::make_unique<told_capture>(48000);
+	told_capture *device = owned.get();
+	std::shared_ptr<snurra_live_input> input = snurra_live_input::run(std::move(owned));
+	QVERIFY(input);
+	give(device, whole, 12 * 48000, 36 * 48000, snurra_clock_us() - int64_t(36) * 1000000);
+	QTRY_COMPARE_WITH_TIMEOUT(input->heard().tune, paths[2], 20000);
+	QVERIFY2(std::abs(input->heard().tune_s - 36) < 0.2, qPrintable(QString::number(input->heard().tune_s)));
+	give(device, std::vector<float>(48000 * 6, 0.0f), 0, 48000 * 6, snurra_clock_us());
+	QTRY_VERIFY_WITH_TIMEOUT(input->heard().tune.isEmpty(), 20000);
+}
+
+/* One changed since is learnt again, and the one before it gone; a torn
+ * index is none, and is not read past its end. */
+void input_test::what_was_learnt_is_gathered_and_replaced() {
+	QTemporaryDir dir;
+	snurra_known_tunes known(dir.path());
+	const QString one = wav_of(dir, QStringLiteral("one.wav"), song(1, 40, 44100), 44100), two = wav_of(dir, QStringLiteral("two.wav"), song(2, 40, 44100), 44100);
+	QVERIFY(known.learn(one) && known.learn(two));
+	known.gather();
+	QVERIFY(QDir(dir.path() + QStringLiteral("/landmarks")).entryList(QDir::Files).isEmpty());
+	auto of = [&](unsigned seed) {
+		const std::vector<float> whole = song(seed, 40, 11025);
+		return known.find(std::vector<float>(whole.begin() + 11025 * 10, whole.begin() + 11025 * 30)).path;
+	};
+	QCOMPARE(of(1), one);
+	QCOMPARE(of(2), two);
+	/* The file is another tune now. */
+	wav_of(dir, QStringLiteral("one.wav"), song(5, 45, 44100), 44100);
+	QVERIFY(!known.knows(one));
+	QVERIFY(known.learn(one));
+	known.gather();
+	QCOMPARE(known.count(), 2);
+	QCOMPARE(of(5), one);
+	QCOMPARE(of(2), two);
+	QVERIFY(of(1) != one);
+	/* Another snurra of the same cache has them. */
+	QVERIFY(snurra_known_tunes(dir.path()).knows(two));
+	const QString index = dir.path() + QStringLiteral("/landmarks.idx");
+	const qint64 whole = QFileInfo(index).size();
+	QVERIFY(QFile::resize(index, whole / 2));
+	QCOMPARE(known.count(), 0);
+	QVERIFY(of(2).isEmpty());
+	QVERIFY(known.learn(two));
+	known.gather();
+	QCOMPARE(of(2), two);
+}
+#endif
 
 /* Half a minute coming in at 48 kHz sounds like the year the same half
  * minute read as a file does. */
@@ -488,6 +649,47 @@ void input_test::the_panel_opens_nothing_unasked_and_keeps_only_what_is_chosen()
 	/* Gone, it leaves the mix. */
 	QTRY_COMPARE_WITH_TIMEOUT(engine->generators(), before, 5000);
 }
+
+#ifdef CONFIG_SNURRA_KNOWN
+/* Named by INPUT, and SHOW chooses it in the browser: in its folder, out
+ * from under a search that hid it. */
+void input_test::the_tune_heard_is_shown_in_the_browser() {
+	QTemporaryDir dir;
+	QVERIFY(QDir(dir.path()).mkpath(QStringLiteral("deep/er")));
+	const std::vector<float> heard = song(14, 40, 44100);
+	const QString wanted = wav_of(dir, QStringLiteral("deep/er/wanted.wav"), heard, 44100);
+	wav_of(dir, QStringLiteral("deep/other.wav"), song(15, 40, 44100), 44100);
+	wav_of(dir, QStringLiteral("another.wav"), song(16, 40, 44100), 44100);
+	QVERIFY(snurra_known_tunes::shared().learn(wanted));
+	QTemporaryDir room;
+	qputenv("SNURRA_INPUT", "file:" + wav_of(room, QStringLiteral("room.wav"), heard, 44100).toLocal8Bit());
+	auto none = qScopeGuard([] { qputenv("SNURRA_INPUT", "none"); });
+	snurra_dj dj;
+	dj.set_browser_folder(dir.path());
+	dj.set_browser_visible(true);
+	dj.resize(1200, 900);
+	dj.show();
+	auto *panel = dj.findChild<snurra_input_panel *>();
+	auto *browser = dj.findChild<snurra_library *>();
+	auto *show = dj.findChild<QToolButton *>(QStringLiteral("snurra-input-show"));
+	QVERIFY(panel && browser && show);
+	browser->set_view(snurra_library::folder_view);
+	QTRY_VERIFY_WITH_TIMEOUT(!browser->loading(), 20000);
+	QVERIFY(!browser->show_tune(QStringLiteral("/nowhere.wav")));
+	browser->set_search(QStringLiteral("another"));
+	QVERIFY(show->isHidden());
+	panel->set_listening(true);
+	QVERIFY(panel->listening());
+	QTRY_VERIFY_WITH_TIMEOUT(!show->isHidden(), 60000);
+	show->click();
+	QTRY_COMPARE_WITH_TIMEOUT(browser->current(), wanted, 5000);
+	browser->set_view(snurra_library::list_view);
+	QVERIFY(browser->show_tune(wanted));
+	QCOMPARE(browser->current(), wanted);
+	panel->set_listening(false);
+	QVERIFY(show->isHidden());
+}
+#endif
 #endif
 
 void input_test::a_tune_heard_ahead_is_its_last_phrase() {

@@ -27,6 +27,7 @@
 #include "snurra/controls.h"
 #include "snurra/eq_knobs.h"
 #include "snurra/genre.h"
+#include "snurra/source.h"
 #ifdef CONFIG_SNURRA_FX
 #include "snurra/fx.h"
 #endif
@@ -98,7 +99,7 @@ snurra_input_panel::snurra_input_panel(std::function<std::shared_ptr<snurra_engi
 		return one;
 	};
 	m_listen = toggle(QStringLiteral("snurra-input-listen"), tr("LISTEN"), tr("Listen to the input"),
-	                  tr("The input opened and listened to: its beat and key found, the followers and the rating taking it where no deck plays. It is not heard until HEAR is on"));
+	                  tr("The input opened and listened to: its beat and key found, its name where it is a tune of yours scanned in full, the followers and the rating taking it where no deck plays. It is not heard until HEAR is on"));
 	m_hear = toggle(QStringLiteral("snurra-input-hear"), tr("HEAR"), tr("Hear the input"),
 	                tr("The input in the mix, with its level, EQ and echo. A microphone near the speakers will howl"));
 	m_phone = toggle(QStringLiteral("snurra-input-cue"), tr("CUE"), tr("The input in the headphones"), tr("The input in your headphones, whether or not it is in the mix"));
@@ -119,7 +120,19 @@ snurra_input_panel::snurra_input_panel(std::function<std::shared_ptr<snurra_engi
 	m_said->setTextFormat(Qt::PlainText);
 	m_said->setWordWrap(true);
 	m_said->setMinimumHeight(fontMetrics().height());
-	column->addWidget(m_said);
+	auto *line = new QHBoxLayout;
+	line->addWidget(m_said, 1);
+	m_show = new QToolButton(this);
+	m_show->setObjectName(QStringLiteral("snurra-input-show"));
+	m_show->setText(tr("SHOW"));
+	m_show->setAccessibleName(tr("Show the tune heard in the browser"));
+	m_show->setToolTip(tr("The tune it is, chosen in the browser: to be loaded, or played on from"));
+	m_show->hide();
+	connect(m_show, &QToolButton::clicked, this, [this] {
+		if (!m_tune.isEmpty()) emit tune_asked(m_tune);
+	});
+	line->addWidget(m_show);
+	column->addLayout(line);
 
 	m_knob_grid = new QGridLayout;
 	m_knob_grid->setSpacing(2);
@@ -289,6 +302,7 @@ void snurra_input_panel::close() {
 	leave(m_engine, m_channel);
 	leave(m_phones, m_cue);
 	m_meter->setValue(0);
+	name(QString());
 	if (!m_input) return;
 	m_input.reset();
 	emit changed();
@@ -351,6 +365,11 @@ void snurra_input_panel::tell() {
 	m_channel->set_on(heard());
 }
 
+void snurra_input_panel::name(const QString &tune) {
+	m_tune = tune;
+	m_show->setVisible(!tune.isEmpty());
+}
+
 void snurra_input_panel::say(const QString &text) {
 	m_said->setText(text.isEmpty() ? tr("LISTEN opens the input; nothing is heard of it until HEAR") : text);
 }
@@ -391,6 +410,12 @@ void snurra_input_panel::tick() {
 	const snurra_live_input::heard_t now = m_input->heard();
 	const snurra_loudness loud = m_input->loudness();
 	QStringList said;
+	name(now.tune);
+	/* One of the person's own, by its name, and how far into it. */
+	if (!now.tune.isEmpty()) {
+		const int at = std::max(0, int(now.tune_s + double(snurra_clock_us() - now.tune_us) / 1e6 * now.tune_tempo));
+		said << tr("%1, %2:%3 into it").arg(snurra_title_of(now.tune)).arg(at / 60).arg(at % 60, 2, 10, QLatin1Char('0'));
+	}
 	if (now.beat) said << tr("%1 BPM").arg(now.bpm(), 0, 'f', 1);
 	if (now.key >= 0) said << snurra_key_name(now.key);
 	if (now.year > 0) said << tr("like %1").arg(now.year);

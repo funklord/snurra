@@ -15,6 +15,9 @@
 #include "snurra/fx.h"
 #endif
 #include "snurra/genre.h"
+#ifdef CONFIG_SNURRA_KNOWN
+#include "snurra/known_tunes.h"
+#endif
 #include "snurra/source.h"
 #include "snurra/year.h"
 
@@ -131,6 +134,9 @@ std::shared_ptr<snurra_live_input> snurra_live_input::run(std::unique_ptr<snurra
 		return nullptr;
 	}
 	input->m_ear = std::thread([self] { self->listen(); });
+#ifdef CONFIG_SNURRA_KNOWN
+	input->m_namer = std::thread([self] { self->name_tune(); });
+#endif
 	return input;
 }
 
@@ -141,6 +147,9 @@ snurra_live_input::~snurra_live_input() {
 	m_stop = true;
 	m_capture->stop();
 	if (m_ear.joinable()) m_ear.join();
+#ifdef CONFIG_SNURRA_KNOWN
+	if (m_namer.joinable()) m_namer.join();
+#endif
 	if (m_own) m_own->set_on(false);
 	std::lock_guard<std::mutex> hold(named_lock);
 	named().remove(m_name);
@@ -245,7 +254,7 @@ void snurra_live_input::listen() {
 		/* Not with snurra's own sound in it, from before it was found or
 		 * while it had slipped: what was known stands until enough has
 		 * come since. */
-		const int64_t from = std::max(m_clean_from, to - int64_t(EAR_S * m_rate));
+		const int64_t from = std::max(m_clean_from.load(), to - int64_t(EAR_S * m_rate));
 		if (double(to - from) < LEAST_S * m_rate) continue;
 		std::vector<float> window;
 		window.reserve(size_t(to - from));
@@ -281,12 +290,78 @@ void snurra_live_input::listen() {
 	}
 }
 
+#ifdef CONFIG_SNURRA_KNOWN
+/*
+ * The last twenty seconds looked for among the tunes known by ear, every
+ * five. One that stands out is named at once; one that is only likelier
+ * than the rest when the next look finds it again, as much further on in it
+ * as time has gone. Named, it stays until three looks have not found it:
+ * a break or a voice over it is not another tune. Less often where a look
+ * takes long, a large library's on a phone: an eighth of a core at most.
+ */
+void snurra_live_input::name_tune() {
+	constexpr double HEARD_S = 20, LEAST_HEARD_S = 10, LOOK_S = 5, GATHER_S = 600;
+	constexpr double APART_S = 0.5;
+	snurra_known_tunes &known = snurra_known_tunes::shared();
+	int64_t looked = 0, gathered = 0;
+	double every = LOOK_S;
+	snurra_known_tunes::found_t was;
+	int64_t was_to = 0;
+	int missed = 0;
+	while (!m_stop) {
+		std::this_thread::sleep_for(std::chrono::milliseconds(100));
+		const int64_t to = newest();
+		if (gathered == 0 || double(to - gathered) > GATHER_S * m_rate) {
+			gathered = std::max<int64_t>(1, to);
+			known.gather();
+			if (known.count() == 0) qCInfo(live_input_log, "no tunes are known by ear yet: a full scan learns them");
+		}
+		if (double(to - looked) < every * m_rate || double(to) < LEAST_HEARD_S * m_rate) continue;
+		looked = to;
+		if (known.count() == 0) continue;
+		const int64_t from = std::max({ int64_t(0), to - int64_t(HEARD_S * m_rate), m_clean_from.load() });
+		if (double(to - from) < LEAST_HEARD_S * m_rate) continue;
+		std::vector<float> window(size_t(to - from));
+		double late = 0;
+		for (int64_t i = from; i < to; ++i) {
+			const float v = window[size_t(i - from)] = mono(i);
+			if (to - i < 2 * m_rate) late += double(v) * v;
+		}
+		snurra_known_tunes::found_t found;
+		const bool quiet = std::sqrt(late / (2.0 * m_rate)) < double(QUIET);
+		const int64_t began = snurra_clock_us();
+		if (!quiet) found = known.find(snurra_at_landmark_rate(window, m_rate), was.path.isEmpty() ? 1 : was.tempo, [this] { return m_stop.load(std::memory_order_relaxed); });
+		if (m_stop) return;
+		every = std::max(LOOK_S, 8 * double(snurra_clock_us() - began) / 1e6);
+		const double gone = double(to - was_to) / m_rate * found.tempo;
+		const bool again = !found.path.isEmpty() && found.path == was.path && std::abs(found.at_s - was.at_s - gone) < APART_S;
+		if (found.sure || again) {
+			missed = 0;
+			std::lock_guard<std::mutex> hold(m_lock);
+			if (m_named.tune != found.path)
+				qCInfo(live_input_log, "it is %s, %.1f s into it at %.2f of its tempo (%d against %d)", qUtf8Printable(found.path), found.at_s, found.tempo, found.score, found.others);
+			m_named.tune = found.path;
+			m_named.tune_s = found.at_s;
+			m_named.tune_us = snurra_clock_us() - int64_t(double(newest() - to) / m_rate * 1e6);
+			m_named.tune_tempo = found.tempo;
+		} else if (quiet || ++missed >= 3) {
+			std::lock_guard<std::mutex> hold(m_lock);
+			if (!m_named.tune.isEmpty()) qCInfo(live_input_log, "it is %s no more", qUtf8Printable(m_named.tune));
+			m_named = {};
+			missed = 0;
+		}
+		was = found;
+		was_to = to;
+	}
+}
+#endif
+
 /* The year and the genre the last half minute sounds like, as a track's
  * are, at the rate they were taught at. */
 void snurra_live_input::hear_year(int64_t to, double bpm) {
 	const double step = double(m_rate) / SNURRA_YEAR_RATE;
 	const int64_t from = to - int64_t(30.0 * m_rate);
-	if (from < std::max<int64_t>(2, m_clean_from)) return;
+	if (from < std::max<int64_t>(2, m_clean_from.load())) return;
 	std::vector<float> window(size_t(double(to - from - 4) / step));
 	for (size_t i = 0; i < window.size(); ++i) {
 		const double place = double(from) + double(i) * step;
@@ -455,6 +530,10 @@ snurra_live_input::heard_t snurra_live_input::heard() const {
 	told.key = m_key;
 	told.year = m_year;
 	told.genre = m_genre;
+	told.tune = m_named.tune;
+	told.tune_s = m_named.tune_s;
+	told.tune_us = m_named.tune_us;
+	told.tune_tempo = m_named.tune_tempo;
 	if (!m_beat || !known) return told;
 	const double into = (frame - m_anchor) / m_beat_now;
 	told.beat = true;

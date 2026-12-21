@@ -91,3 +91,13 @@ config SNURRA_LRCLIB
 	  press, and then that server is told the artist and the title. Off,
 	  neither the buttons nor the code that asks is there, for a program
 	  whose users are promised that no third party is (fuzzypickles).
+
+config SNURRA_KNOWN
+	bool "The person's own tunes known by ear when they come in"
+	default y
+	depends on SNURRA_DJ
+	help
+	  INPUT names the tune it hears where it is one of the person's own
+	  (known_tunes.h): each is learnt as it is scanned in full, some 25
+	  KB of the cache a tune, and nothing is asked of anybody. Off,
+	  nothing is learnt or named, and known_tunes.cpp is not compiled.

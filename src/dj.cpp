@@ -3539,6 +3539,9 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 		connect(d->input_button, &QToolButton::toggled, this, [this](bool on) { d->show_input(on); });
 		connect(d->input_window, &QDialog::finished, this, [this] { d->input_button->setChecked(false); });
 		connect(d->input, &snurra_input_panel::changed, this, [this] { d->choose_rated(); });
+		connect(d->input, &snurra_input_panel::tune_asked, this, [this](const QString &path) {
+			if (d->browser) d->browser->show_tune(path);
+		});
 #ifdef CONFIG_SNURRA_FOLLOWERS
 		d->rack->other_lead = [this](snurra_live_input::lead_t &lead) { return d->input->lead(lead); };
 #endif

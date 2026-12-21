@@ -58,6 +58,8 @@ public:
 signals:
 	/* Listening or not any more, or to another. */
 	void changed();
+	/* SHOW: the tune it was found to be, a file's path. */
+	void tune_asked(const QString &path);
 
 protected:
 	void resizeEvent(QResizeEvent *event) override;
@@ -92,6 +94,9 @@ private:
 	QToolButton *m_listen = nullptr, *m_hear = nullptr, *m_lock = nullptr, *m_phone = nullptr;
 	QProgressBar *m_meter = nullptr;
 	QLabel *m_said = nullptr;
+	QToolButton *m_show = nullptr;   /* there while a tune is named */
+	QString m_tune;
+	void name(const QString &tune);
 	QGridLayout *m_knob_grid = nullptr;
 	std::vector<knob_t> m_knobs;
 	QTimer *m_timer = nullptr;

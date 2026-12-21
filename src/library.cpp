@@ -1389,6 +1389,26 @@ void snurra_library::enter_folder(const QString &names) {
 	say();
 }
 
+bool snurra_library::show_tune(const QString &path) {
+	QStandardItem *item = m_items.value(path);
+	auto shown = [&] { return item ? m_folders->mapFromSource(m_filter->mapFromSource(item->index())) : QModelIndex(); };
+	if (item && !shown().isValid()) {
+		set_search(QString());
+		item = m_items.value(path);
+	}
+	const QModelIndex at = shown();
+	if (!at.isValid()) {
+		qCInfo(library_log, "%s is asked for and is not in the list", qUtf8Printable(path));
+		set_status(tr("%1 is not in the list shown here").arg(snurra_title_of(path)));
+		return false;
+	}
+	if (m_view_mode == folder_view) m_open = at.parent().isValid() ? library_folders_model::folder_key(at.parent()) : QString();
+	m_keep_current = path;
+	show_open();
+	say();
+	return true;
+}
+
 bool snurra_library::go_back() {
 	if (!isVisible()) return false;
 	if (m_view_mode == folder_view && !m_open.isEmpty()) {

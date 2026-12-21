@@ -22,7 +22,7 @@ SNURRA_ROOT = $$PWD
 # CONFIG_SNURRA_X=1 to the code and its files to the build; one out
 # compiles none of them, and a part that needs another refuses to be in
 # without it. Read here, so a consumer needs nothing but qmake.
-SNURRA_PARTS = FOLLOWERS DJ FX STEMS EQ_LINE LYRICS LRCLIB
+SNURRA_PARTS = FOLLOWERS DJ FX STEMS EQ_LINE LYRICS LRCLIB KNOWN
 SNURRA_CONFIG_LINES =
 !isEmpty(SNURRA_CONFIG) {
     !exists($$SNURRA_CONFIG): error("snurra: no configuration at $$SNURRA_CONFIG")
@@ -171,6 +171,15 @@ contains(SNURRA_IN, LYRICS):!contains(SNURRA_IN, DJ)|!contains(SNURRA_IN, STEMS)
 contains(SNURRA_IN, LRCLIB):!contains(SNURRA_IN, LYRICS) {
     SNURRA_IN -= LRCLIB
     DEFINES -= CONFIG_SNURRA_LRCLIB=1
+}
+contains(SNURRA_IN, KNOWN):!contains(SNURRA_IN, DJ) {
+    SNURRA_IN -= KNOWN
+    DEFINES -= CONFIG_SNURRA_KNOWN=1
+}
+# The person's own tunes known by ear.
+contains(SNURRA_IN, KNOWN) {
+    SOURCES += $$SNURRA_ROOT/src/known_tunes.cpp
+    HEADERS += $$SNURRA_ROOT/include/snurra/known_tunes.h
 }
 
 # The effects (sec 3f): the decks' and the master's units, their panel,

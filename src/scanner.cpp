@@ -17,6 +17,9 @@
 
 #include "snurra/clock.h"
 #include "snurra/engine.h"
+#ifdef CONFIG_SNURRA_KNOWN
+#include "snurra/known_tunes.h"
+#endif
 #include "snurra/lyric_fit.h"
 #include "snurra/lyrics.h"
 #include "snurra/scan_steps.h"
@@ -260,9 +263,15 @@ void snurra_scanner::scanning() {
 				batch = m_batch.load();
 			}
 		}
+		const auto given_up = [this, batch, is_ahead] { return m_stop.load() || (!is_ahead && m_batch.load() != batch); };
 		snurra_scans known = snurra_known_scans(job.path);
 		snurra_scan_all().run(job.path, known, SNURRA_SCAN_FULL, job.wanted, [&](const QStringList &names) { keep(job.path, known, names); },
-		                      [this, batch, is_ahead] { return m_stop.load() || (!is_ahead && m_batch.load() != batch); });
+		                      given_up);
+#ifdef CONFIG_SNURRA_KNOWN
+		/* No step of the pipeline: what it makes is one index of them all,
+		 * and not a value that goes beside the tune to another machine. */
+		if (job.wanted.isEmpty() && !given_up()) snurra_known_tunes::shared().learn(job.path, given_up);
+#endif
 		if (is_ahead) {
 			/* Its words last, once every tune ahead is scanned. */
 			{
