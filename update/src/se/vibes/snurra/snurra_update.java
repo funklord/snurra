@@ -282,9 +282,13 @@ public final class snurra_update extends ContentProvider {
 		}
 		final NotificationManager notices = context.getSystemService(NotificationManager.class);
 		notices.createNotificationChannel(new NotificationChannel(CHANNEL, tr("Updates"), NotificationManager.IMPORTANCE_DEFAULT));
+		/* CLEAR_TASK too: with NEW_TASK alone, an "App installed" screen
+		 * left with neither Done nor Open comes back at the next notice,
+		 * and installs nothing (bbq-predictor, API 36). */
 		final Intent install = new Intent(Intent.ACTION_VIEW)
 			.setDataAndType(Uri.parse("content://se.vibes.snurra.update/" + APK), APK_TYPE)
-			.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+			.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK
+				| Intent.FLAG_ACTIVITY_CLEAR_TASK);
 		/* Kept after a tap: an installer closed by mistake would leave
 		 * nothing to tap for six hours. */
 		notices.notify(NOTICE, new Notification.Builder(context, CHANNEL)
