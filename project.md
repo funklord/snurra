@@ -5806,6 +5806,9 @@ far into it, and SHOW beside it chooses it in the browser.
   a library of 10,700 is some 250 MB of disk and little memory. Tunes learnt
   since lie one to a file in `landmarks/` until they are run together, at the
   start of listening, every ten minutes of it and every 500.
+- **How many it knows is said**: the line's tooltip has the count, and where it
+  is none the line says so -- on a first start the library is being learnt for
+  an hour or two, and an input naming nothing would look broken.
 - **Measured** (2026-12-21) with 2000 of the holder's tunes learnt, twenty
   seconds out of 25 of them and of 25 others, one look each: as it is, 25 of
   25; through a made-up small room, a telephone's band and pink noise 5 dB

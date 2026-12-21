@@ -425,6 +425,7 @@ void input_test::a_tune_of_ones_own_is_known_by_ear() {
 	QVERIFY(input);
 	give(device, whole, 12 * 48000, 36 * 48000, snurra_clock_us() - int64_t(36) * 1000000);
 	QTRY_COMPARE_WITH_TIMEOUT(input->heard().tune, paths[2], 20000);
+	QVERIFY2(input->heard().tunes_known >= 1, qPrintable(QString::number(input->heard().tunes_known)));
 	QVERIFY2(std::abs(input->heard().tune_s - 36) < 0.2, qPrintable(QString::number(input->heard().tune_s)));
 	give(device, std::vector<float>(48000 * 6, 0.0f), 0, 48000 * 6, snurra_clock_us());
 	QTRY_VERIFY_WITH_TIMEOUT(input->heard().tune.isEmpty(), 20000);
@@ -743,6 +744,10 @@ void input_test::the_tune_heard_is_shown_in_the_browser() {
 	panel->set_listening(true);
 	QVERIFY(panel->listening());
 	QTRY_VERIFY_WITH_TIMEOUT(!show->isHidden(), 60000);
+	/* How many it knows is said, so an input naming nothing on a first start is not taken for broken. */
+	bool told = false;
+	for (QLabel *one : panel->findChildren<QLabel *>()) told |= one->toolTip().contains(QStringLiteral("of your tunes by ear"));
+	QVERIFY(told);
 	show->click();
 	QTRY_COMPARE_WITH_TIMEOUT(browser->current(), wanted, 5000);
 	browser->set_view(snurra_library::list_view);

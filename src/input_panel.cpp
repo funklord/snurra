@@ -415,11 +415,18 @@ void snurra_input_panel::tick() {
 	if (!now.tune.isEmpty()) {
 		const int at = std::max(0, int(now.tune_s + double(snurra_clock_us() - now.tune_us) / 1e6 * now.tune_tempo));
 		said << tr("%1, %2:%3 into it").arg(snurra_title_of(now.tune)).arg(at / 60).arg(at % 60, 2, 10, QLatin1Char('0'));
+	} else if (now.tunes_known == 0) {
+		/* On the first start the library is still being learnt, and an
+		 * input that names nothing would look broken. */
+		said << tr("knows none of your tunes by ear yet");
 	}
 	if (now.beat) said << tr("%1 BPM").arg(now.bpm(), 0, 'f', 1);
 	if (now.key >= 0) said << snurra_key_name(now.key);
 	if (now.year > 0) said << tr("like %1").arg(now.year);
-	m_said->setToolTip(now.genre < 0 ? QString() : tr("Sounds like %1 (a guess, still being taught)").arg(QString::fromLatin1(snurra_genres()[size_t(now.genre)].name)));
+	QStringList tip;
+	if (now.genre >= 0) tip << tr("Sounds like %1 (a guess, still being taught)").arg(QString::fromLatin1(snurra_genres()[size_t(now.genre)].name));
+	if (now.tunes_known >= 0) tip << tr("Knows %n of your tunes by ear: each is learnt when it is scanned in full", nullptr, now.tunes_known);
+	m_said->setToolTip(tip.join(QLatin1Char('\n')));
 	if (loud.short_term > -70) said << tr("%1 LUFS").arg(double(loud.short_term), 0, 'f', 0);
 	if (loud.short_term <= -70) said << tr("Silence comes in");
 	else if (!now.beat) said << (m_ticks < 120 ? tr("listening for a beat") : tr("no beat in it"));

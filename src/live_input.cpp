@@ -314,7 +314,8 @@ void snurra_live_input::name_tune() {
 		if (gathered == 0 || double(to - gathered) > GATHER_S * m_rate) {
 			gathered = std::max<int64_t>(1, to);
 			known.gather();
-			if (known.count() == 0) qCInfo(live_input_log, "no tunes are known by ear yet: a full scan learns them");
+			m_tunes_known = known.count();
+			if (m_tunes_known == 0) qCInfo(live_input_log, "no tunes are known by ear yet: a full scan learns them");
 		}
 		if (double(to - looked) < every * m_rate || double(to) < LEAST_HEARD_S * m_rate) continue;
 		looked = to;
@@ -534,6 +535,7 @@ snurra_live_input::heard_t snurra_live_input::heard() const {
 	told.tune_s = m_named.tune_s;
 	told.tune_us = m_named.tune_us;
 	told.tune_tempo = m_named.tune_tempo;
+	told.tunes_known = m_tunes_known;
 	if (!m_beat || !known) return told;
 	const double into = (frame - m_anchor) / m_beat_now;
 	told.beat = true;

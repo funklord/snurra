@@ -70,6 +70,7 @@ public:
 		double tune_s = 0;       /* where in it, at tune_us */
 		int64_t tune_us = 0;
 		double tune_tempo = 1;   /* how much faster than it is kept */
+		int tunes_known = -1;    /* how many it could name, -1 not yet looked or not built */
 		double bpm() const { return seconds > 0 ? 60 / seconds : 0; }
 	};
 	heard_t heard() const;
@@ -170,6 +171,7 @@ private:
 	std::thread m_namer;
 #endif
 	heard_t m_named;   /* its tune alone, under m_lock */
+	std::atomic<int> m_tunes_known{ -1 };
 };
 
 /*
