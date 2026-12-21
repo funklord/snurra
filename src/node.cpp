@@ -1332,12 +1332,14 @@ double snurra_node::mix_for(snurra_tile *lead, QImage &other) {
 
 void snurra_node::run_trains() {
 	show_picture();
-	if (m_ruler)
-		for (snurra_tile *tile : m_tiles)
-			if (tile->playing()) {
-				m_ruler->update();
-				break;
-			}
+	/* Repainted when its marker moves: playing, or a seek while paused. */
+	if (m_ruler) {
+		const int64_t now = ruler_now();
+		if (now != m_ruler_now) {
+			m_ruler_now = now;
+			m_ruler->update();
+		}
+	}
 	const qint64 now = snurra_clock_us();
 	constexpr qint64 LEAD_US = 1500000;   /* for the next one's reader to be ahead */
 
@@ -3417,11 +3419,16 @@ void snurra_node::fill_ruler(snurra_ruler &made) const {
 		made.period = grid.period * scale / tempo;
 		made.first = double(lane_start(leader)) + (grid.first * scale - offset) / tempo;
 	}
+	made.now = ruler_now();
+}
+
+/* Where the ruler's marker stands: the group's time where a tile plays,
+ * else where it is held -- paused, the marker stays and follows a seek. */
+int64_t snurra_node::ruler_now() const {
 	for (snurra_tile *tile : m_tiles)
-		if (tile->playing()) {
-			made.now = group_time(tile);
-			break;
-		}
+		if (tile->playing()) return group_time(tile);
+	snurra_tile *held = m_current && m_tiles.contains(m_current) ? m_current.data() : (m_tiles.isEmpty() ? nullptr : m_tiles.first());
+	return held ? group_time(held) : -1;
 }
 
 void snurra_node::show_ghost(snurra_tile *moving, int row) {

@@ -296,6 +296,8 @@ private:
 	/* The beats and bars along the top (sec 3b). */
 	QWidget *m_ruler = nullptr;
 	void fill_ruler(snurra_ruler &made) const;
+	int64_t ruler_now() const;
+	int64_t m_ruler_now = -2;   /* where it was last painted */
 	/* A tile dragged into a lane of its own (sec 3b): where, and its
 	 * preview. */
 	int new_lane_at(const QPoint &local, snurra_tile *moving, snurra_tile **over) const;
