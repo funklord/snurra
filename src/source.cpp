@@ -285,11 +285,13 @@ public:
 			m_length = av_rescale(m_format->duration, m_rate, AV_TIME_BASE);
 		if (!m_input.bytes() || m_input.bytes()->has(0, std::min<int64_t>(m_input.bytes()->size(), 262144))) learn_packets();
 		/* Only from bytes all here: read for its end, a file still
-		 * arriving would wait for its last bytes before playing its first. */
+		 * arriving would wait for its last bytes before playing its first.
+		 * All of them, not its last 256 KiB: an .m4a's index at its end is
+		 * fetched first, and the ten seconds read back from there -- far
+		 * more than that in a film -- were not, and opening waited. */
 		snurra_bytes *bytes = m_input.bytes();
-		if (!bytes || (bytes->size() > 0 && bytes->has(std::max<int64_t>(0, bytes->size() - 262144),
-		                                               std::min<int64_t>(bytes->size(), 262144))))
-			find_end();
+		if (!bytes || (bytes->size() > 0 && bytes->has(0, bytes->size()))) find_end();
+		else qCDebug(source_log, "%s: still arriving, its end is not read for: the length is the container's", m_format->url);
 		seek(0);
 		qCDebug(source_log, "%s (%s): sound by %s at %d Hz, %lld frames at %d Hz", m_format->url,
 		        m_format->iformat ? m_format->iformat->name : "?", m_codec->codec ? m_codec->codec->name : "?",
