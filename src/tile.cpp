@@ -3392,7 +3392,8 @@ void snurra_tile::show_loop() {
 		const double beats = double(m_loop_to - m_loop_from) / beats_at((m_loop_from + m_loop_to) / 2).period;
 		const double whole = std::round(beats);
 		if (std::abs(beats - whole) < 0.01 && whole >= 1) size = QString::number(int(whole));
-		else if (beats < 1 && std::abs(1 / beats - std::round(1 / beats)) < 0.01) size = QStringLiteral("1/%1").arg(int(std::round(1 / beats)));
+		/* Not for a loop of no length yet, as it is set: 1 / 0 (UBSan). */
+		else if (beats > 0 && beats < 1 && std::abs(1 / beats - std::round(1 / beats)) < 0.01) size = QStringLiteral("1/%1").arg(int(std::round(1 / beats)));
 		else size = QString::number(beats, 'f', 1);
 	} else if (m_grid.valid()) {
 		size = m_loop_size >= 0 ? QString::number(1 << m_loop_size) : QStringLiteral("1/%1").arg(1 << -m_loop_size);
