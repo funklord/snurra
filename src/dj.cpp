@@ -4594,7 +4594,11 @@ void snurra_dj_private::install(int deck, snurra_tile *tile, const QString &name
 		const bool tempo = kind != snurra_tile::sync_place;
 		const qint64 delta_us = to_input ? asking->match_beat(at_us, seconds, tempo) : asking->match_beat_of(other, tempo);
 		if (asking->playing()) {
-			if (delta_us != 0 && kind != snurra_tile::sync_tempo) asking->deck()->bend(snurra_us_to_frames(delta_us, asking->deck()->rate()));
+			/* The input's way to its beat is real time; a bend is the
+			 * track's own frames, a tempo's more of them (keep_to_input). */
+			if (delta_us != 0 && kind != snurra_tile::sync_tempo)
+				asking->deck()->bend(to_input ? std::llround(double(delta_us) / 1e6 * asking->deck()->rate() * double(asking->tempo()))
+				                              : snurra_us_to_frames(delta_us, asking->deck()->rate()));
 			return;
 		}
 		/* And played (the holder, 2026-12-19: "sync button starts playing"):
