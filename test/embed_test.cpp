@@ -14605,6 +14605,22 @@ void embed_test::slip_plays_on_from_where_the_track_got_to() {
 	deck->hot_cue_released();
 	QTest::qWait(400);
 	QVERIFY2(std::abs(off_ms()) < 10, qPrintable(QStringLiteral("hot cue: %1 ms off").arg(off_ms())));
+	/* The same by its pad, held past the hold that opens its menu: the
+	 * slip ends on letting go, not held for good by a menu that took the
+	 * press. */
+	QToolButton *pad = nullptr;
+	for (QToolButton *one : deck->findChildren<QToolButton *>())
+		if (one->accessibleName() == QLatin1String("Hot cue 1")) pad = one;
+	QVERIFY(pad);
+	deck->set_touch(true);   /* where a hold opens the pad's menu */
+	QTest::mousePress(pad, Qt::LeftButton);
+	QTest::qWait(1000);
+	QVERIFY(pad->isDown());
+	QVERIFY(off_ms() < -1000);
+	QTest::mouseRelease(pad, Qt::LeftButton);
+	QTest::qWait(400);
+	QVERIFY2(std::abs(off_ms()) < 10, qPrintable(QStringLiteral("hot cue pad: %1 ms off").arg(off_ms())));
+	deck->set_touch(false);
 
 	/* The control: slip off, the loop let go plays on from inside it. */
 	deck->set_slip(false);

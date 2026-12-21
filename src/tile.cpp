@@ -174,11 +174,15 @@ public:
 		m_hold.setInterval(600);
 		QObject::connect(&m_hold, &QTimer::timeout, this, [this] {
 			if (!isDown()) return;
+			/* Held as a gesture of its own, the hold is not for the menu:
+			 * let go of here, it would never be released. */
+			if (holding && holding()) return;
 			setDown(false);
 			if (on_held) on_held();
 		});
 	}
 	std::function<void()> on_held;
+	std::function<bool()> holding;   /* held for what it plays, not for its menu */
 	std::function<void(int)> on_wheel;   /* up 1, down -1 */
 	bool touch = false;
 	bool hold_always = false;   /* held for its menu with no cue set */
@@ -1551,6 +1555,10 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 		});
 		connect(pad, &QWidget::customContextMenuRequested, this, [this, i, pad](const QPoint &at) { hot_cue_menu(i, pad->mapToGlobal(at)); });
 		pad->on_held = [this, i, pad] { hot_cue_menu(i, pad->mapToGlobal(QPoint(0, pad->height()))); };
+		/* In slip a set pad held plays from its cue until let go: the menu
+		 * took the press, the release never came, and the slip stayed held
+		 * for good -- and the next pad's click was taken for its end. */
+		pad->holding = [this] { return m_cue_pad_slipped; };
 		pads->addWidget(pad, 0, i);
 		m_pad[i] = pad;
 	}
