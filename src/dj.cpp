@@ -5240,7 +5240,11 @@ void snurra_dj_private::apply(const QString &control, snurra_control_kind kind, 
 	} else if (what == QLatin1String("tempo")) {
 		/* The deck's own range (+-16 % by default), the middle 1. */
 		const double range = tile->tempo_range();
-		tile->set_tempo(float(relative ? tile->tempo() + step * 0.001 : 1 + (at * 2 - 1) * range));
+		/* A 7-bit control's middle, 64 of 127, is no exact half: caught,
+		 * as the filter's and the gain's are, else "zero" on the hardware
+		 * was +0.13 % at +-16 % and drifted against a deck at 1. */
+		const double centred = std::abs(at - 0.5) < 1.0 / 127 ? 0.5 : at;
+		tile->set_tempo(float(relative ? tile->tempo() + step * 0.001 : 1 + (centred * 2 - 1) * range));
 	} else if (what.startsWith(QLatin1String("eq_"))) {
 		const int band = eq_part(what);
 		float db[3] = { tile->state().eq.part_db(0), tile->state().eq.part_db(1), tile->state().eq.part_db(2) };
