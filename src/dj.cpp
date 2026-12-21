@@ -2234,6 +2234,19 @@ bool snurra_dj_private::fold() {
 			unload(deck);
 		}
 	}
+	/* Deck A may hold a tune outside the score -- paused there while the
+	 * mix seated its first channel on another deck: the folded player
+	 * takes its place, so it goes as the score's do, not left beneath it. */
+	if (snurra_tile *left = decks[0]->tile) {
+		qCInfo(decks_log, "deck 1 held a tune outside the mix: it makes way for the folded player");
+		if (left->playing()) {
+			left->deck()->fade(at, CROSSFADE_US, left->deck()->fade_at(at), 0);
+			left->retire_deck_at(at + CROSSFADE_US + period_us);
+			detach(0);
+		} else {
+			unload(0);
+		}
+	}
 	end_score();
 	snurra_tile *tile = snurra_tile::embedded(*engine, holder, nullptr, decks[0], nullptr, playing);
 	if (playing) tile->deck()->fade(at, CROSSFADE_US, 0, 1);
