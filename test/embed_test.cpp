@@ -45,6 +45,7 @@
 #include <QToolButton>
 
 #include <cmath>
+#include <thread>
 #include <random>
 #include <QLocalSocket>
 #include <QScopeGuard>
@@ -190,6 +191,7 @@ private slots:
 	void the_heard_clock_starts_afresh_after_a_restart();
 	void a_file_dropped_on_a_tile_keeps_nothing_of_its_track();
 	void a_long_playlist_is_read_whole();
+	void what_is_written_beside_at_once_from_many_threads_is_all_kept();
 	void a_player_in_a_tile_beats_with_the_track_it_sounds();
 	void a_follower_reads_the_track_a_players_deck_sounds();
 	void a_browse_knob_and_load_buttons_fill_the_decks();
@@ -719,6 +721,41 @@ void embed_test::a_long_playlist_is_read_whole() {
 	const QStringList read = snurra_playlist(path, 100000);
 	QCOMPARE(read.size(), written.size());
 	QCOMPARE(read.last(), written.last());
+}
+
+/*
+ * Genres given beside the tunes of one folder from four threads at once,
+ * each writing at once as the library does: every one is kept. Two
+ * writes laid over the same file as it was had lost one of them.
+ */
+void embed_test::what_is_written_beside_at_once_from_many_threads_is_all_kept() {
+	QSettings settings(QStringLiteral("snurra"), QStringLiteral("snurra"));
+	const QVariant beside = settings.value(QStringLiteral("scan/beside"));
+	settings.setValue(QStringLiteral("scan/beside"), true);
+	auto clean = qScopeGuard([beside] {
+		QSettings back(QStringLiteral("snurra"), QStringLiteral("snurra"));
+		if (beside.isValid()) back.setValue(QStringLiteral("scan/beside"), beside);
+		else back.remove(QStringLiteral("scan/beside"));
+	});
+	QTemporaryDir dir;
+	auto tune = [&](int i) { return dir.filePath(QStringLiteral("tune %1.wav").arg(i)); };
+	for (int i = 0; i < 200; ++i) {
+		QFile file(tune(i));
+		QVERIFY(file.open(QIODevice::WriteOnly));
+	}
+	std::vector<std::thread> threads;
+	for (int t = 0; t < 4; ++t)
+		threads.emplace_back([&, t] {
+			for (int i = t; i < 200; i += 4) {
+				snurra_put_genre_beside(tune(i), QStringLiteral("genre %1").arg(i));
+				snurra_write_beside_now();
+			}
+		});
+	for (std::thread &one : threads) one.join();
+	snurra_write_beside_now();
+	int kept = 0;
+	for (int i = 0; i < 200; ++i) kept += snurra_read_genre_beside(tune(i)) == QStringLiteral("genre %1").arg(i);
+	QCOMPARE(kept, 200);
 }
 
 /*

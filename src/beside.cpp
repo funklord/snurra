@@ -48,12 +48,20 @@ QJsonObject read_file(const QString &file) {
 	const QJsonObject read = read_file_now(file);
 	std::lock_guard<std::mutex> hold(read_lock);
 	if (read_kept().size() > 4000) read_kept().clear();
+	/* Not over one kept meanwhile: that is a write's, newer than this. */
+	if (auto found = read_kept().constFind(file); found != read_kept().constEnd()) return found.value();
 	read_kept().insert(file, read);
 	return read;
 }
 void forget_read(const QString &file) {
 	std::lock_guard<std::mutex> hold(read_lock);
 	read_kept().remove(file);
+}
+/* As it now is on disk, once it is: a reader between dropping the old and
+ * the new one's commit read the old from disk and kept it again. */
+void keep_read(const QString &file, const QJsonObject &tunes) {
+	std::lock_guard<std::mutex> hold(read_lock);
+	read_kept().insert(file, tunes);
 }
 
 /* Only what holds: a glance's guesses are not written. */
@@ -89,6 +97,9 @@ public:
 		if (!m_thread.joinable()) m_thread = std::thread([this] { run(); });
 	}
 	void flush() {
+		/* One at a time: the writer's thread and a write asked for now
+		 * each laid theirs over the same file as it was, and one was lost. */
+		std::lock_guard<std::mutex> writing(m_write_lock);
 		QHash<QString, QJsonObject> waiting;
 		{
 			std::lock_guard<std::mutex> hold(m_lock);
@@ -139,19 +150,21 @@ private:
 			changed = true;
 		}
 		if (!changed) return;
-		forget_read(file);
 		QSaveFile out(file);
 		const QByteArray bytes = QJsonDocument(QJsonObject{ { "snurra_beside", FORMAT }, { "tunes", tunes } }).toJson(QJsonDocument::Compact);
 		if (out.open(QIODevice::WriteOnly) && out.write(bytes) == bytes.size() && out.commit()) {
+			keep_read(file, tunes);
 			qCDebug(beside_log, "%d tunes' scans written beside them in %s", int(tunes.size()), qUtf8Printable(file));
 			return;
 		}
+		forget_read(file);
 		qCWarning(beside_log, "what was found of the tunes in %s could not be written beside them, and is not tried again: %s",
 		          qUtf8Printable(QFileInfo(file).absolutePath()), qUtf8Printable(out.errorString()));
 		m_refused.insert(QFileInfo(file).absolutePath());
 	}
 
 	std::mutex m_lock;
+	std::mutex m_write_lock;   /* held by a flush, the files and m_refused with it */
 	std::condition_variable m_wake;
 	QHash<QString, QJsonObject> m_waiting;   /* by the folder's file, each tune by its name */
 	QSet<QString> m_refused;                 /* folders that could not be written to, the writer's own */
