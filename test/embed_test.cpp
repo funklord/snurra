@@ -127,6 +127,7 @@
 #include "snurra/wire.h"
 #include "snurra/node.h"
 #include "snurra/output.h"
+#include "snurra/scanner.h"
 #include "snurra/beats.h"
 #include "snurra/library.h"
 #include "snurra/source.h"
@@ -1713,6 +1714,9 @@ void embed_test::a_genre_given_by_hand_is_kept_beside_and_shown_over_the_files()
 		library.set_genre({ path }, QStringLiteral("Deep House"));
 		QCOMPARE(genre_shown(library), QStringLiteral("Deep House"));
 		QCOMPARE(snurra_read_genre_beside(path), QStringLiteral("Deep House"));
+		/* Something made for it by the scanner leaves the genre as it is. */
+		emit snurra_scanner::shared().made(path, { QStringLiteral("genre") });
+		QCOMPARE(genre_shown(library), QStringLiteral("Deep House"));
 	}
 	{
 		snurra_library again;

@@ -95,6 +95,8 @@ constexpr int FROM_ROLE = Qt::UserRole + 7;   /* a mix's track: where it starts 
 constexpr int TO_ROLE = Qt::UserRole + 8;
 constexpr int KIND_ROLE = Qt::UserRole + 6;   /* 2 a film, 1 music, 0 not known */
 constexpr int ORDER_ROLE = Qt::UserRole + 9;  /* in a playlist, its place there; none in a folder */
+constexpr int GENRE_FILE_ROLE = Qt::UserRole + 10;   /* on the genre: the file's own tag's */
+constexpr int GENRE_HAND_ROLE = Qt::UserRole + 11;   /* and the one given by hand, beside it */
 constexpr int TITLE_ROLE = Qt::UserRole + 5;  /* a file's own: its tag's title, "" where untagged; none for a host's */
 /* The list's columns. */
 /* The newest last: a list's columns as kept (COLUMNS_KEY) stay where they
@@ -831,6 +833,13 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 		if (!m_items.contains(path)) return;
 		snurra_tags tags;
 		scans_into(tags, path);
+		/* What the scans made says nothing of the file's genre or the one
+		 * given by hand: those the row has, kept, not blanked. */
+		if (QStandardItem *name = m_items.value(path))
+			if (QStandardItem *genre = m_model->item(name->row(), GENRE)) {
+				tags.genre = genre->data(GENRE_FILE_ROLE).toString();
+				tags.genre_by_hand = genre->data(GENRE_HAND_ROLE).toString();
+			}
 		tagged({ { path, tags } });
 	});
 	connect(&snurra_scanner::shared(), &snurra_scanner::scanned, this, &snurra_library::tune_scanned);
@@ -2133,8 +2142,10 @@ void snurra_library::tagged(const std::vector<std::pair<QString, snurra_tags>> &
 		 * named 47 of 255 and agreed with the tag for 33, and its mistakes
 		 * were plain ones (project.md #genre) -- not shown as an answer until
 		 * it is good. */
-		if (QStandardItem *genre = m_model->item(name->row(), GENRE); genre && (!tags.genre.isEmpty() || !tags.genre_by_hand.isEmpty() || !tags.genre_heard.isEmpty())) {
+		if (QStandardItem *genre = m_model->item(name->row(), GENRE); genre && (!tags.genre.isEmpty() || !tags.genre_by_hand.isEmpty() || !tags.genre_heard.isEmpty() || !genre->text().isEmpty())) {
 			genre->setText(tags.genre_by_hand.isEmpty() ? tags.genre : tags.genre_by_hand);
+			genre->setData(tags.genre, GENRE_FILE_ROLE);
+			genre->setData(tags.genre_by_hand, GENRE_HAND_ROLE);
 			QStringList said;
 			if (!tags.genre_by_hand.isEmpty()) said << (tags.genre.isEmpty() ? tr("Given by hand") : tr("Given by hand; the file says %1").arg(tags.genre));
 			if (!tags.genre_heard.isEmpty())
