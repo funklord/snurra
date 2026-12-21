@@ -187,6 +187,7 @@ private slots:
 	void a_player_closed_by_the_window_system_stops();
 	void a_level_moved_by_hand_ends_the_mute();
 	void the_heard_clock_starts_afresh_after_a_restart();
+	void a_file_dropped_on_a_tile_keeps_nothing_of_its_track();
 	void a_player_in_a_tile_beats_with_the_track_it_sounds();
 	void a_follower_reads_the_track_a_players_deck_sounds();
 	void a_browse_knob_and_load_buttons_fill_the_decks();
@@ -650,6 +651,50 @@ void embed_test::the_heard_clock_starts_afresh_after_a_restart() {
 		const int64_t heard = clock.next(exact, frames, rate);
 		QVERIFY2(std::abs(heard - exact) <= 1, qPrintable(QStringLiteral("reading %1 after the restart: %2 us off").arg(i).arg(heard - exact)));
 	}
+}
+
+/*
+ * A file dropped on a tile takes its place with its own track, nothing of
+ * the last one's: not the film's sound file it came with, its chapters,
+ * or the part of it played -- else the new picture played the old sound.
+ */
+void embed_test::a_file_dropped_on_a_tile_keeps_nothing_of_its_track() {
+	QTemporaryDir dir;
+	const QString fresh = dir.filePath(QStringLiteral("fresh.wav"));
+	{
+		QFile file(fresh);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav(48000));
+	}
+	snurra_node node;
+	snurra_tile_state state = placed(QStringLiteral("film"), 0, 0);
+	state.sound = QStringLiteral("film-sound");
+	state.chapters << qMakePair(qint64(1000000), QStringLiteral("one"));
+	state.from_us = 1000000;
+	state.to_us = 3000000;
+	state.level = 60;
+	snurra_tile *old = node.add_tile(state);
+	node.resize(400, 200);
+	node.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&node));
+	QMimeData mime;
+	mime.setUrls({ QUrl::fromLocalFile(fresh) });
+	const QPoint at = old->mapTo(&node, old->rect().center());
+	QDragEnterEvent enter(at, Qt::CopyAction, &mime, Qt::LeftButton, {});
+	QCoreApplication::sendEvent(&node, &enter);
+	QDropEvent drop(QPointF(at), Qt::CopyAction, &mime, Qt::LeftButton, {});
+	QCoreApplication::sendEvent(&node, &drop);
+	QVERIFY(drop.isAccepted());
+	QTRY_COMPARE_WITH_TIMEOUT(node.tile_count(), 1, 2000);
+	snurra_tile *taken = nullptr;
+	for (snurra_tile *tile : node.findChildren<snurra_tile *>())
+		if (tile->state().source == fresh) taken = tile;
+	QVERIFY(taken);
+	QCOMPARE(taken->state().level, 60);
+	QVERIFY2(taken->state().sound.isEmpty(), qPrintable(taken->state().sound));
+	QVERIFY(taken->state().chapters.isEmpty());
+	QCOMPARE(taken->state().from_us, qint64(0));
+	QCOMPARE(taken->state().to_us, qint64(-1));
 }
 
 /*

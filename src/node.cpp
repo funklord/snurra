@@ -3302,8 +3302,8 @@ void snurra_node::snap_when_beats_known(snurra_tile *tile) {
 /*
  * A file dropped on a tile takes its place: the same row and column, level,
  * controls and lane begin; its own track from the start, at tempo 1, with
- * no envelope, nudge or sound track of the last one's; playing if that
- * one was.
+ * nothing of the last one's -- no envelope, nudge, sound track, sound
+ * file, player, chapters, part, cue or key; playing if that one was.
  */
 void snurra_node::replace_tile(snurra_tile *tile, const QString &file) {
 	snurra_tile_state state = tile->state();
@@ -3317,6 +3317,19 @@ void snurra_node::replace_tile(snurra_tile *tile, const QString &file) {
 	state.offset_us = 0;
 	state.tempo = 1;
 	state.audio_track = -1;
+	/* And nothing else of the last track's: its film's sound file, a
+	 * player it held, its chapters, its part's bounds, cue, crossing,
+	 * stems and key -- else the new picture played the old one's sound,
+	 * or the old mix. */
+	state.sound.clear();
+	state.player.clear();
+	state.chapters.clear();
+	state.from_us = 0;
+	state.to_us = -1;
+	state.cue_us = -1;
+	state.overlap_us = -1;
+	state.stem_levels.clear();
+	state.key_shift = 0;
 	const bool current = m_current == tile;
 	/* In first, then the old one out: the other way the grid closes up
 	 * the gap and renumbers before the new one takes its place. */
