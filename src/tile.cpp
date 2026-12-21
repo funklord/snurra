@@ -1319,6 +1319,10 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 		const QString was = m_title_base;
 		m_title_base = name.isEmpty() ? m_state.source : name;
 		m_title->setText(m_title->text().replace(0, was.size(), m_title_base));
+		/* In a window the bar is hidden and the waveform's corner is the
+		 * name shown: renamed there too, not at the next chapter. */
+		if (!m_bar_shown && m_waveform) m_waveform->set_name(m_title->text());
+		if (m_full) m_full->setWindowTitle(m_title->text());
 	});
 	/* A mix's tracklist: chapters, read from a file here (a URL's or a
 	 * host's bytes are not opened twice for it). */

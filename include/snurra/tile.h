@@ -640,7 +640,7 @@ private:
 	snurra_tile_state m_state;
 	snurra_deck *m_deck;
 	QLabel *m_title;
-	snurra_waveform *m_waveform;
+	snurra_waveform *m_waveform = nullptr;
 	QToolButton *m_pull;
 	QToolButton *m_close = nullptr;
 	bool m_bar_shown = true;
