@@ -1803,7 +1803,10 @@ void handover_test::a_window_opens_its_player_in_the_decks() {
 	QTest::qWait(200);
 	xdotool(name, { QStringLiteral("click"), QStringLiteral("3") });
 	QTest::qWait(400);
-	xdotool(name, { QStringLiteral("key"), QStringLiteral("Down"), QStringLiteral("Return") });
+	/* The second of the window's own: "Play on through the folder" has
+	 * stood first since df5bd96 (2026-12-20), and one Down took it --
+	 * unseen, the test needing an Xvfb the NAS has not. */
+	xdotool(name, { QStringLiteral("key"), QStringLiteral("Down"), QStringLiteral("Down"), QStringLiteral("Return") });
 
 	QString decks;
 	QElapsedTimer waited;
