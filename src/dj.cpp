@@ -4444,7 +4444,9 @@ void snurra_dj_private::find_ends(int i) {
 	place->ends_known = false;
 	const int rate = engine->rate(), track = state.audio_track;
 	QPointer<dj_deck> held = place;
-	QThreadPool::globalInstance()->start([held, source, rate, track] {
+	/* Where its sound ends, which continuous play cuts by: with the next's
+	 * look, not behind the global pool's long work. */
+	snurra_sound_ends::pool()->start([held, source, rate, track] {
 		const std::unique_ptr<snurra_source> file = snurra_open_source(source, rate, 0);
 		int64_t length = 0, last = 0;
 		if (file && !file->stand_in() && file->length() > 0) {
