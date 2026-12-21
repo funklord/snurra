@@ -38,6 +38,7 @@
 #include <QScrollBar>
 #include <QSizeGrip>
 #include <QTreeView>
+#include <QWheelEvent>
 #include <QSignalSpy>
 #include <QMouseEvent>
 #include <QTemporaryDir>
@@ -592,6 +593,27 @@ void embed_test::a_click_on_the_position_bar_goes_there() {
 	QTRY_VERIFY_WITH_TIMEOUT(tile->state().position_us > 12000000, 2000);
 	QTest::qWait(300);   /* and stays there over the next ticks */
 	QVERIFY2(tile->state().position_us > 12000000 && tile->state().position_us < 18000000, qPrintable(QString::number(tile->state().position_us)));
+	/* The wheel on it goes where it moves the bar, and stays there. */
+	const qint64 before_wheel = tile->state().position_us;
+	{
+		const QPoint at(position->width() / 2, position->height() / 2);
+		QWheelEvent wheel(QPointF(at), QPointF(position->mapToGlobal(at)), QPoint(), QPoint(0, -120), Qt::NoButton, Qt::NoModifier,
+		                  Qt::NoScrollPhase, false);
+		QCoreApplication::sendEvent(position, &wheel);
+	}
+	QTest::qWait(300);
+	QVERIFY2(tile->state().position_us != before_wheel, "the wheel moved the bar and nothing was sought");
+	/* Played, dragged to 6 s and held there a while before letting go: it
+	 * plays on from there, not back to 6 s again as it is let go. */
+	tile->request_playing(true);
+	QTRY_VERIFY(tile->playing());
+	const int y = position->height() / 2;
+	QTest::mousePress(position, Qt::LeftButton, Qt::NoModifier, QPoint(position->width() / 5, y));
+	QTest::mouseMove(position, QPoint(position->width() * 3 / 10, y));
+	QTest::qWait(900);
+	QTest::mouseRelease(position, Qt::LeftButton, Qt::NoModifier, QPoint(position->width() * 3 / 10, y));
+	QTest::qWait(100);
+	QVERIFY2(tile->state().position_now() > 6500000, qPrintable(QString::number(tile->state().position_now())));
 }
 
 /*

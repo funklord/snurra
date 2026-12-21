@@ -1797,8 +1797,13 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 		set_envelope(envelope);
 	};
 	connect(m_position, &QSlider::sliderMoved, this, [this](int tenths) { seek(qint64(tenths) * 100000); });
-	/* A click sets the bar before it is held, so moves nothing: let go, it is sought. */
-	connect(m_position, &QSlider::sliderReleased, this, [this] { seek(qint64(m_position->sliderPosition()) * 100000); });
+	/* A click sets the bar before it is held, and the wheel moves it never
+	 * held: neither is a move of a drag, so each is sought here, where the
+	 * bar has gone. Not let go too: after a drag that was a second seek to
+	 * where it had been held, playing its last stretch again. */
+	connect(m_position, &QAbstractSlider::actionTriggered, this, [this](int) {
+		if (!m_position->isSliderDown()) seek(qint64(m_position->sliderPosition()) * 100000);
+	});
 	connect(m_tempo, &QSlider::valueChanged, this, [this](int tenths) {
 		/* Held near the middle while dragged, it is the middle: a pitch
 		 * fader's centre is felt, not found to the tenth by eye. Keys
