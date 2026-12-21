@@ -67,7 +67,7 @@ public:
 	/* How wide the picture is shown, in device pixels: frames are made
 	 * no wider (nor wider than the film), so a picture in a small drawer
 	 * costs little and one full screen is sharp. 1280 until told. */
-	void set_shown_width(int width) { m_widest.store(std::max(64, width), std::memory_order_relaxed); }
+	void set_shown_width(int width);
 
 	snurra_video_frame frame_at(int64_t us);
 	/* Pictures decoded so far, shown or not: what a seek cost. */
@@ -94,13 +94,14 @@ private:
 	std::deque<snurra_video_frame> m_frames;   /* in time order, ahead of the target */
 	snurra_video_frame m_shown;                 /* the last given, given again while waiting */
 	int64_t m_target = 0;
+	std::chrono::steady_clock::time_point m_target_moved;   /* when it last changed: still, it is paused */
 	int64_t m_floor = INT64_MIN;    /* every frame for a time from here on is here, or coming */
 	int64_t m_newest = INT64_MIN;   /* the last frame decoded */
 	bool m_ended = false;
 	bool m_seeking = false;         /* decoding toward a seek's target, not there yet */
 	int64_t m_seek_asked = 0;       /* that target, as asked */
 	std::chrono::steady_clock::time_point m_seek_began;
-	bool m_stop = false;
+	std::atomic<bool> m_stop{ false };   /* read in the read loop without the lock too */
 	QSize m_size;
 	int64_t m_frame_us = 40000;     /* one frame's length, from the stream's rate */
 	std::function<void(bool)> m_on_open;

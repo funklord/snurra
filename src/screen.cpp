@@ -209,7 +209,7 @@ void snurra_screen::look() {
 		}
 	}
 	const bool video = m_tile && m_tile->has_video() && (m_behind == video_else_moving || m_behind == video_else_black);
-	m_picture = video ? m_tile->picture_now() : QImage();
+	m_picture = video ? m_tile->picture_now(int(std::lround(width() * devicePixelRatioF()))) : QImage();
 	if (m_behind == moving || (m_picture.isNull() && m_behind == video_else_moving)) hear_sound();
 }
 

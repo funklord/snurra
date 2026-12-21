@@ -89,6 +89,7 @@ private slots:
 	void the_video_drawer_opens_upward_and_shows_what_is_heard();
 	void a_film_window_widened_stays_on_the_screen();
 	void full_screen_asked_before_the_picture_comes_with_it();
+	void a_paused_picture_is_made_again_full_screen();
 	void a_period_steps_one_frame_on_paused();
 	void plus_and_minus_move_the_picture_against_the_sound();
 	void less_and_greater_step_along_the_train();
@@ -513,11 +514,47 @@ void video_test::full_screen_asked_before_the_picture_comes_with_it() {
 	QVERIFY(frames && frames->isActive());
 	QWidget *view = nullptr;
 	for (QWidget *top : QApplication::topLevelWidgets())
-		if (top != &node && top->isVisible() && top->testAttribute(Qt::WA_DeleteOnClose)) view = top;
+		/* This film's, not one an earlier test's tile has yet to take down. */
+		if (top->accessibleName() == QLatin1String("Video") && top->isVisible() && top->windowTitle().contains(QLatin1String("full")))
+			view = top;
 	QVERIFY(view);
 	QVERIFY(view->close());
 	QTRY_VERIFY_WITH_TIMEOUT(!tile->full_screen(), 2000);
 	QVERIFY(!frames->isActive());
+}
+
+/* Paused, then full screen: the frame shown is made again at the width it
+ * is shown, not left at the drawer's, scaled up, until it played. And a
+ * jump back gives the last picture until the reader is there, for the
+ * screen, not none. */
+void video_test::a_paused_picture_is_made_again_full_screen() {
+	if (m_ffmpeg.isEmpty() || m_ffprobe.isEmpty()) QSKIP("no ffmpeg and ffprobe");
+	const QString film = m_dir.filePath(QStringLiteral("wide.mp4"));
+	QProcess ffmpeg;
+	ffmpeg.start(m_ffmpeg, { QStringLiteral("-v"), QStringLiteral("error"), QStringLiteral("-y"), QStringLiteral("-f"), QStringLiteral("lavfi"),
+	                         QStringLiteral("-i"), QStringLiteral("testsrc2=s=1280x720:r=25:d=4"), QStringLiteral("-c:v"),
+	                         QStringLiteral("libx264"), QStringLiteral("-pix_fmt"), QStringLiteral("yuv420p"), film });
+	QVERIFY(ffmpeg.waitForFinished(60000) && ffmpeg.exitCode() == 0);
+	snurra_node node;
+	snurra_tile_state state;
+	state.source = film;
+	state.controls = true;
+	state.position_us = 2000000;
+	state.sampled_at_us = snurra_clock_us();
+	snurra_tile *tile = node.add_tile(state);
+	node.resize(420, 300);
+	node.show();
+	QTRY_VERIFY_WITH_TIMEOUT(tile->video_open(), 5000);
+	QTRY_VERIFY_WITH_TIMEOUT(!tile->picture_now().isNull(), 5000);
+	QTest::qWait(500);
+	const int in_drawer = tile->picture_now().width();
+	QVERIFY2(in_drawer < 600, qPrintable(QString::number(in_drawer)));
+	tile->set_full_screen(true);
+	QTRY_VERIFY_WITH_TIMEOUT(tile->full_screen(), 5000);
+	QTRY_VERIFY2_WITH_TIMEOUT(tile->picture_now().width() > in_drawer * 3 / 2, qPrintable(QString::number(tile->picture_now().width())), 5000);
+	tile->set_full_screen(false);
+	tile->seek_by(-2000000);
+	QVERIFY2(!tile->picture_now().isNull(), "a jump back gave no picture while the reader went there");
 }
 
 /* mplayer's .: paused, the frame after the one shown, each time exactly the

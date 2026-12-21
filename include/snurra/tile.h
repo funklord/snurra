@@ -529,7 +529,7 @@ public:
 	/* Whether it has a picture to show at all. */
 	bool has_video() const { return m_view != nullptr; }
 	/* The picture for what is heard now; null without one. */
-	QImage picture_now();
+	QImage picture_now(int width = 0);   /* `width`: how wide it is shown there, in pixels */
 	/* Asked at each picture shown: another to mix over it, and how much
 	 * of it, 0 to 1 -- a window's one picture through a crossfade (sec
 	 * 3b). */
@@ -641,6 +641,10 @@ private:
 	snurra_deck *m_deck;
 	QLabel *m_title;
 	snurra_waveform *m_waveform = nullptr;
+	QImage m_last_picture;          /* picture_now's last, given while none comes */
+	int m_view_width = 0;           /* the tile's own views', as last made */
+	int m_asked_width = 0;          /* and the screen's, asked at */
+	qint64 m_asked_width_at = 0;
 	QToolButton *m_pull;
 	QToolButton *m_close = nullptr;
 	bool m_bar_shown = true;

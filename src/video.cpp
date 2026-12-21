@@ -5,6 +5,7 @@
 #include "snurra/subtitles.h"
 
 #include <QFile>
+#include <QLoggingCategory>
 #include <QTransform>
 
 #include <algorithm>
@@ -20,6 +21,8 @@ extern "C" {
 #include <libavutil/display.h>
 #include <libavutil/pixdesc.h>
 }
+
+Q_LOGGING_CATEGORY(video_log, "snurra.video", QtInfoMsg)
 
 namespace {
 
@@ -417,8 +420,29 @@ void snurra_video::set_on_open(std::function<void(bool)> on_open) {
  * every frame, or will -- follows the target forward. A target behind the
  * floor is a seek, which the reader sees and makes.
  */
+/*
+ * How wide the picture is shown, which the frames are made at. Made far
+ * wider while it stands still -- paused, then full screen or a window
+ * widened -- the frame shown and those ahead were made at the old width
+ * and nothing would make them again until it played: they are, now, by a
+ * seek to where it stands. Playing, the next frames come at the new width
+ * soon enough, and a seek would only stall it.
+ */
+void snurra_video::set_shown_width(int width) {
+	width = std::max(64, width);
+	if (width == m_widest.exchange(width, std::memory_order_relaxed)) return;
+	std::unique_lock<std::mutex> lock(m_mutex);
+	const bool still = std::chrono::steady_clock::now() - m_target_moved > std::chrono::milliseconds(300);
+	if (!still || !m_shown.valid() || m_shown.image.isNull() || m_shown.image.width() * 3 / 2 >= width) return;
+	qCDebug(video_log, "shown %d wide, its frame made %d wide, standing still: made again", width, m_shown.image.width());
+	m_floor = INT64_MAX;   /* the target is behind it: a seek, to the target */
+	lock.unlock();
+	m_wake.notify_all();
+}
+
 snurra_video_frame snurra_video::frame_at(int64_t us) {
 	std::unique_lock<std::mutex> lock(m_mutex);
+	if (us != m_target) m_target_moved = std::chrono::steady_clock::now();
 	m_target = us;
 	if (us >= m_floor) {
 		while (m_frames.size() >= 2 && m_frames[1].pts_us <= us) m_frames.pop_front();
@@ -473,13 +497,17 @@ void snurra_video::run(const QString &path, std::shared_ptr<snurra_bytes> bytes)
 	int rotation = 0;   /* degrees clockwise the picture is turned to be shown */
 
 	auto opened = [this](bool has_video) {
+		/* Said under the lock the callback is set under: set after the
+		 * copy and before the store, it was neither called nor told by
+		 * has_video(), and a film had sound and no picture. Now one of
+		 * them is; both, and its drawer is built once (build_video_drawer). */
 		std::function<void(bool)> on_open;
 		{
 			std::lock_guard<std::mutex> lock(m_mutex);
+			m_has_video.store(has_video, std::memory_order_release);
+			m_opened.store(true, std::memory_order_release);
 			on_open = m_on_open;
 		}
-		m_has_video.store(has_video, std::memory_order_release);
-		m_opened.store(true, std::memory_order_release);
 		if (on_open) on_open(has_video);
 	};
 
@@ -520,7 +548,7 @@ void snurra_video::run(const QString &path, std::shared_ptr<snurra_bytes> bytes)
 		if (bytes) {
 			format = input.open(bytes, path, [this] {
 				std::lock_guard<std::mutex> lock(m_mutex);
-				return m_stop;
+				return m_stop.load();
 			});
 			if (!format) return false;
 		} else {
@@ -696,11 +724,21 @@ void snurra_video::run(const QString &path, std::shared_ptr<snurra_bytes> bytes)
 		bound.stand = INT64_MAX;
 	};
 
-	auto push = [&](const AVFrame *from, int64_t pts_us) {
+	auto push = [&](AVFrame *from, int64_t pts_us) {
+		/* The shape as the opening took it (m_size): the container's word
+		 * over the codec's, as FFmpeg chooses -- an MKV's display size with
+		 * a codec that says 1:1 was made squeezed in a drawer sized right. */
+		if (format && stream) from->sample_aspect_ratio = av_guess_sample_aspect_ratio(format, stream, from);
 		/*
 		 * At the width shown (to_rgb averages where that is far smaller).
 		 */
-		snurra_video_frame next{ to_rgb(from, m_widest.load(std::memory_order_relaxed)), pts_us };
+		/* Turned a quarter, its stored width is its shown height: the width
+		 * asked of it is the shown width's share of that, else a phone's
+		 * upright 1080x1920, full screen at 1920, was made 341x607. */
+		int widest = m_widest.load(std::memory_order_relaxed);
+		if ((rotation == 90 || rotation == 270) && from->height > 0)
+			widest = int(std::lround(double(widest) * from->width / from->height));
+		snurra_video_frame next{ to_rgb(from, widest), pts_us };
 		if (rotation != 0 && !next.image.isNull()) next.image = next.image.transformed(QTransform().rotate(rotation));
 		std::lock_guard<std::mutex> lock(m_mutex);
 		m_frames.push_back(std::move(next));

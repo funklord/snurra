@@ -2144,6 +2144,7 @@ void snurra_tile::show_jumps() {
  * sound is placed by, looked at each 16 ms while it shows.
  */
 void snurra_tile::read_video(bool open, std::shared_ptr<snurra_bytes> bytes) {
+	m_last_picture = QImage();   /* another film's is not this one's */
 	m_video = bytes ? std::make_unique<snurra_video>(std::move(bytes), m_state.source)
 	                : std::make_unique<snurra_video>(m_state.source);
 	QPointer<snurra_tile> self = this;
@@ -2383,6 +2384,9 @@ void snurra_tile::show_video_frame() {
 	int shown = 0;
 	if (m_view && video_open()) shown = fitted_width(m_view);
 	if (m_full) shown = std::max(shown, fitted_width(m_full));
+	m_view_width = shown;
+	/* And the screen's, while it asks (picture_now). */
+	if (snurra_clock_us() - m_asked_width_at < 1000000) shown = std::max(shown, m_asked_width);
 	if (shown > 0) m_video->set_shown_width(shown);
 	const qint64 heard = qint64(snurra_frames_to_us(m_deck->position_at(snurra_clock_us()), m_deck->rate()));
 	const qint64 picture = heard + m_sound_delay;
@@ -2417,16 +2421,32 @@ void snurra_tile::show_video_frame() {
 	}
 }
 
-QImage snurra_tile::picture_now() {
+/*
+ * The picture now, for the screen and a crossing's mix: as wide as `width`
+ * asks, where it says, and the last picture while the reader is on its way
+ * to a time behind it -- a jump back, a loop come round -- as the tile's own
+ * view keeps its last; empty, the screen went to its moving picture or to
+ * black each time.
+ */
+QImage snurra_tile::picture_now(int width) {
 	if (!m_video) return {};
+	if (width > 0) {
+		m_asked_width = width;
+		m_asked_width_at = snurra_clock_us();
+		m_video->set_shown_width(std::max(width, m_view_width));
+	}
 	const qint64 heard = qint64(snurra_frames_to_us(m_deck->position_at(snurra_clock_us()), m_deck->rate()));
-	return m_video->frame_at(heard + m_sound_delay).image;
+	const QImage now = m_video->frame_at(heard + m_sound_delay).image;
+	if (!now.isNull()) m_last_picture = now;
+	return now.isNull() ? m_last_picture : now;
 }
 
 void snurra_tile::set_full_screen(bool full) {
 	m_full_wanted = full;
 	if (full == bool(m_full) || !m_view) return;
 	if (!full) {
+		/* Gone from the screen at once, not when the loop next comes round. */
+		m_full->hide();
 		m_full->deleteLater();
 		m_full = nullptr;
 		if (!video_open()) m_frames->stop();
