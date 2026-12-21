@@ -6002,7 +6002,11 @@ void snurra_dj_private::fill_wave(int i, snurra_deck_waves::deck &where) {
 	 * opened into them. */
 	where.stems = sound->stem_count();
 	if (where.stems > 0) {
+#ifdef CONFIG_SNURRA_STEMS
 		const QString stems = !snurra_stem_names(source).isEmpty() ? source : snurra_separation::kept(source);
+#else
+		const QString stems = snurra_stem_names(source).isEmpty() ? QString() : source;
+#endif
 		if (stems != deck->stems_of) {
 			for (auto &one : deck->stem_fine) one.reset();
 			deck->stems_of = stems;
