@@ -23,8 +23,9 @@ SNURRA_DIR ?= snurra
 
 SNURRA_INCLUDE  := $(SNURRA_DIR)/include
 # Not main.cpp (the player's, not the library's), nor output_qt.cpp (opt-in,
-# below), nor output_aaudio.cpp (Android's, which builds through qmake).
-SNURRA_SRCS     := $(filter-out $(SNURRA_DIR)/src/main.cpp $(SNURRA_DIR)/src/output_qt.cpp $(SNURRA_DIR)/src/output_aaudio.cpp,$(wildcard $(SNURRA_DIR)/src/*.cpp))
+# below), nor output_aaudio.cpp and capture_aaudio.cpp (Android's, which
+# builds through qmake).
+SNURRA_SRCS     := $(filter-out $(SNURRA_DIR)/src/main.cpp $(SNURRA_DIR)/src/output_qt.cpp $(SNURRA_DIR)/src/output_aaudio.cpp $(SNURRA_DIR)/src/capture_aaudio.cpp,$(wildcard $(SNURRA_DIR)/src/*.cpp))
 SNURRA_HDRS     := $(wildcard $(SNURRA_INCLUDE)/snurra/*.h)
 SNURRA_QRC      := $(SNURRA_DIR)/layout/layout.qrc
 SNURRA_QRC_DEPS := $(wildcard $(SNURRA_DIR)/layout/*.ui)
