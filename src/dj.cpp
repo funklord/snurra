@@ -803,6 +803,7 @@ public:
 	struct giving_t {
 		QPointer<QLocalSocket> socket;
 		int deck = -1;
+		QPointer<snurra_tile> tile;   /* the one offered: another loaded since is not given */
 		QTimer *expiry = nullptr;
 	};
 	QHash<QString, giving_t> giving;
@@ -1907,6 +1908,7 @@ void snurra_dj_private::offer(QLocalSocket *socket, const QString &token, int de
 	giving_t give;
 	give.socket = socket;
 	give.deck = deck;
+	give.tile = decks[deck]->tile;
 	give.expiry = new QTimer(q);
 	give.expiry->setSingleShot(true);
 	QObject::connect(give.expiry, &QTimer::timeout, q, [this, token] { abort_give(token); });
@@ -1922,6 +1924,17 @@ void snurra_dj_private::complete_give(QLocalSocket *socket, const snurra_wire::m
 	giving.erase(it);
 	if (give.expiry) give.expiry->deleteLater();
 	if (give.deck < 0 || give.deck >= decks.size() || !decks[give.deck]->tile) return;
+	/* Another tune loaded on the deck since the offer: that one stays, and
+	 * the window that took the old one is told it is not given -- else the
+	 * new one was faded and taken away while the window played the old. */
+	if (decks[give.deck]->tile != give.tile) {
+		qCInfo(decks_log, "deck %d has another tune than the one offered to a window: not given", give.deck + 1);
+		snurra_wire::message abort;
+		abort.type = snurra_wire::ABORT;
+		abort.token = ready.token;
+		send(socket, abort);
+		return;
+	}
 	/* As a window gives (snurra_node::complete_give): out over the same
 	 * stretch the taker comes in, the deck sounding on through it. */
 	snurra_tile *tile = decks[give.deck]->tile;
