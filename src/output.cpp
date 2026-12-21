@@ -108,10 +108,12 @@ int64_t snurra_heard_clock::next(int64_t measured, int frames, int rate) {
 		} else {
 			m_predicted = double(measured);
 			m_count = 0;
+			m_next = 0;   /* the next error is the first the median reads */
 		}
 	} else {
 		m_predicted = double(measured);
 		m_count = 0;
+		m_next = 0;   /* the next error is the first the median reads */
 	}
 	const int64_t heard = int64_t(std::llround(m_predicted));
 	m_predicted += period_us;   /* the frames now being written */

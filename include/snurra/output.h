@@ -89,6 +89,7 @@ public:
 	void restart() {
 		m_predicted = 0;
 		m_count = 0;
+		m_next = 0;   /* the next error is the first the median reads */
 	}
 
 	double worst_error() const { return m_worst; }

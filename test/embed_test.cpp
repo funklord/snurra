@@ -126,6 +126,7 @@
 #include <QProgressDialog>
 #include "snurra/wire.h"
 #include "snurra/node.h"
+#include "snurra/output.h"
 #include "snurra/beats.h"
 #include "snurra/library.h"
 #include "snurra/source.h"
@@ -185,6 +186,7 @@ private slots:
 	void a_click_on_the_position_bar_goes_there();
 	void a_player_closed_by_the_window_system_stops();
 	void a_level_moved_by_hand_ends_the_mute();
+	void the_heard_clock_starts_afresh_after_a_restart();
 	void a_player_in_a_tile_beats_with_the_track_it_sounds();
 	void a_follower_reads_the_track_a_players_deck_sounds();
 	void a_browse_knob_and_load_buttons_fill_the_decks();
@@ -629,6 +631,25 @@ void embed_test::a_level_moved_by_hand_ends_the_mute() {
 	QCOMPARE(tile->state().level, 0);
 	tile->toggle_mute();
 	QCOMPARE(tile->state().level, 40);
+}
+
+/*
+ * The output's clock (output.h): after an underrun's restart it reads
+ * the device afresh. Readings of the old regime, all a few ms late, are
+ * not in the median of the new one: exact readings after the restart
+ * are taken as they are, not moved by what was before it.
+ */
+void embed_test::the_heard_clock_starts_afresh_after_a_restart() {
+	snurra_heard_clock clock;
+	const int frames = 512, rate = 48000;
+	const double period = double(frames) * 1e6 / rate;
+	for (int i = 0; i < 20; ++i) clock.next(int64_t(1000000 + i * period + (i ? 3000 : 0)), frames, rate);
+	clock.restart();
+	for (int i = 0; i < 12; ++i) {
+		const int64_t exact = int64_t(std::llround(5000000 + i * period));
+		const int64_t heard = clock.next(exact, frames, rate);
+		QVERIFY2(std::abs(heard - exact) <= 1, qPrintable(QStringLiteral("reading %1 after the restart: %2 us off").arg(i).arg(heard - exact)));
+	}
 }
 
 /*
