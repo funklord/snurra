@@ -433,6 +433,11 @@ void onward_test::a_playlist_is_built_in_the_order_given() {
 	QCOMPARE(library.shown(), (QStringList{ tunes[3], tunes[1], tunes[2], tunes[0] }));
 	library.move_in_crate({ tunes[0] }, 1);   /* the last: nowhere to */
 	QCOMPARE(snurra_playlist(file), (QStringList{ tunes[3], tunes[1], tunes[2], tunes[0] }));
+	/* Narrow, as a phone's or a deck view's: still in its own order, not
+	 * by name, though the folders' column is hidden. */
+	library.resize(280, 400);
+	QTest::qWait(200);
+	QCOMPARE(library.shown(), (QStringList{ tunes[3], tunes[1], tunes[2], tunes[0] }));
 	/* Out of it, the folders as they were shown. */
 	QVERIFY(library.go_back());
 	QCOMPARE(library.view(), snurra_library::folder_view);

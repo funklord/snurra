@@ -2590,7 +2590,8 @@ void snurra_library::fit_columns() {
 		m_narrow = narrow;
 		header->setSectionHidden(FOLDER, narrow);
 		/* By a folder nobody sees, the names look to be in no order. */
-		if (narrow && header->sortIndicatorSection() == FOLDER) m_view->sortByColumn(NAME, Qt::AscendingOrder);
+		/* In a playlist that sort is its own order, kept however narrow. */
+		if (narrow && header->sortIndicatorSection() == FOLDER && crate().isEmpty()) m_view->sortByColumn(NAME, Qt::AscendingOrder);
 		header->setSectionHidden(CATCHY, narrow);
 		for (int column : { ALBUM, GENRE, LENGTH, LIKE }) header->setSectionHidden(column, true);   /* once asked for */
 		header->setSectionHidden(RELEASED, width - fixed - letter * LETTERS[RELEASED] < letter * 20);
