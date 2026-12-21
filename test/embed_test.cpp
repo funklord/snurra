@@ -182,6 +182,7 @@ private slots:
 	void a_controller_learned_by_holding_moves_the_deck();
 	void a_nested_track_is_brought_to_the_level_its_deck_would_give();
 	void a_set_rung_out_plays_again_when_sought_back();
+	void a_click_on_the_position_bar_goes_there();
 	void a_player_in_a_tile_beats_with_the_track_it_sounds();
 	void a_follower_reads_the_track_a_players_deck_sounds();
 	void a_browse_knob_and_load_buttons_fill_the_decks();
@@ -549,6 +550,38 @@ void embed_test::a_tile_dragged_below_another_is_a_lane_of_its_own() {
 	/* It comes in where it did: after a, as the train had it. */
 	QVERIFY2(b->state().lane_start_us > came_in, qPrintable(QString::number(b->state().lane_start_us)));
 	QVERIFY(b->state().lane_start_us >= 2000000);
+}
+
+/*
+ * A click on the position bar goes there, as a player's seek bar does,
+ * not a second on and back again at the next tick.
+ */
+void embed_test::a_click_on_the_position_bar_goes_there() {
+	QTemporaryDir dir;
+	const QString path = dir.filePath(QStringLiteral("twenty.wav"));
+	{
+		QFile file(path);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav(48000 * 20));
+	}
+	snurra_node node;
+	snurra_tile_state state;
+	state.source = path;
+	state.duration_us = 180000000;
+	state.controls = true;
+	state.playing = false;
+	snurra_tile *tile = node.add_tile(state);
+	node.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&node));
+	QTRY_COMPARE_WITH_TIMEOUT(tile->state().duration_us, qint64(20000000), 5000);
+	QSlider *position = nullptr;
+	for (QSlider *slider : node.findChildren<QSlider *>())
+		if (slider->accessibleName() == QLatin1String("Position")) position = slider;
+	QVERIFY(position && position->isVisible());
+	QTest::mouseClick(position, Qt::LeftButton, Qt::NoModifier, QPoint(position->width() * 3 / 4, position->height() / 2));
+	QTRY_VERIFY_WITH_TIMEOUT(tile->state().position_us > 12000000, 2000);
+	QTest::qWait(300);   /* and stays there over the next ticks */
+	QVERIFY2(tile->state().position_us > 12000000 && tile->state().position_us < 18000000, qPrintable(QString::number(tile->state().position_us)));
 }
 
 /*

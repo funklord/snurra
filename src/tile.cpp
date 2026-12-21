@@ -34,6 +34,7 @@
 #include <QSettings>
 #include <QStandardPaths>
 #include <QPainter>
+#include <QProxyStyle>
 #include <QRandomGenerator>
 #include <QSlider>
 #include <QStyle>
@@ -1479,6 +1480,20 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 	m_shape->setAccessibleName(tr("Edit the envelope"));
 	m_shape->setToolTip(m_shape->accessibleName());
 	m_position = new QSlider(Qt::Horizontal, m_controls);
+	{
+		/* A click on the bar goes there, as a player's seek bar does: as
+		 * QSlider has it, a click is a page step, a second, put back by
+		 * the next tick and never sought. */
+		struct click_goes_there : QProxyStyle {
+			int styleHint(StyleHint hint, const QStyleOption *option, const QWidget *widget, QStyleHintReturn *returned) const override {
+				if (hint == QStyle::SH_Slider_AbsoluteSetButtons) return int(Qt::LeftButton | Qt::MiddleButton);
+				return QProxyStyle::styleHint(hint, option, widget, returned);
+			}
+		};
+		QProxyStyle *style = new click_goes_there;
+		style->setParent(m_position);
+		m_position->setStyle(style);
+	}
 	m_position->setAccessibleName(tr("Position"));
 	m_position->setRange(0, int(qMax<qint64>(1, state.duration_us / 100000)));
 	transport->addStretch(1);
@@ -1782,6 +1797,8 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 		set_envelope(envelope);
 	};
 	connect(m_position, &QSlider::sliderMoved, this, [this](int tenths) { seek(qint64(tenths) * 100000); });
+	/* A click sets the bar before it is held, so moves nothing: let go, it is sought. */
+	connect(m_position, &QSlider::sliderReleased, this, [this] { seek(qint64(m_position->sliderPosition()) * 100000); });
 	connect(m_tempo, &QSlider::valueChanged, this, [this](int tenths) {
 		/* Held near the middle while dragged, it is the middle: a pitch
 		 * fader's centre is felt, not found to the tenth by eye. Keys
