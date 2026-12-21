@@ -196,6 +196,7 @@ private slots:
 	void what_is_written_beside_at_once_from_many_threads_is_all_kept();
 	void down_from_the_search_goes_into_the_list();
 	void a_tune_played_at_its_end_plays_from_the_start();
+	void a_train_started_in_its_crossing_goes_on_to_the_next();
 	void a_player_in_a_tile_beats_with_the_track_it_sounds();
 	void a_follower_reads_the_track_a_players_deck_sounds();
 	void a_browse_knob_and_load_buttons_fill_the_decks();
@@ -862,6 +863,46 @@ void embed_test::a_tune_played_at_its_end_plays_from_the_start() {
 	QTRY_VERIFY_WITH_TIMEOUT(tile->playing(), 2000);
 	QTest::qWait(200);
 	QVERIFY2(tile->playing() && tile->state().position_now() < 600000, qPrintable(QStringLiteral("%1 at %2 us").arg(tile->playing() ? "playing" : "stopped").arg(tile->state().position_now())));
+}
+
+/*
+ * Two files given, a train, started a little before the first one's end
+ * -- inside the crossing to the next, as -ss into its last bars is: the
+ * next comes in and plays on. Its moment gone, it never came, and the
+ * window stopped at the first one's end.
+ */
+void embed_test::a_train_started_in_its_crossing_goes_on_to_the_next() {
+	QTemporaryDir dir;
+	QStringList paths;
+	for (const char *name : { "first.wav", "second.wav" }) {
+		paths << dir.filePath(QLatin1String(name));
+		QFile file(paths.last());
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav(48000 * 3));
+	}
+	snurra_node node;
+	node.set_stays_open(true);
+	snurra_tile *first = nullptr, *second = nullptr;
+	for (int column = 0; column < 2; ++column) {
+		snurra_tile_state state;
+		state.source = paths[column];
+		state.duration_us = 3000000;
+		state.column = column;
+		state.controls = column == 0;
+		/* As main.cpp gives -ss: the head's own position, played. */
+		if (column == 0) {
+			state.position_us = 2800000;   /* 0.2 s before its end: in any crossing */
+			state.playing = true;
+			state.sampled_at_us = snurra_clock_us();
+		}
+		(column == 0 ? first : second) = node.add_tile(state);
+	}
+	node.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&node));
+	QTRY_VERIFY_WITH_TIMEOUT(second->playing(), 2000);
+	QTest::qWait(600);
+	QVERIFY2(second->playing() && second->state().position_now() > 300000,
+	         qPrintable(QStringLiteral("the second %1 at %2 us").arg(second->playing() ? "playing" : "stopped").arg(second->state().position_now())));
 }
 
 /*

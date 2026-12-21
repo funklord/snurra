@@ -1395,17 +1395,31 @@ void snurra_node::run_trains() {
 		if (advanced <= 0) continue;   /* starved or paused: no moment to aim at */
 		const int64_t overlap = this->overlap(tile, next);
 		const qint64 start = at + snurra_frames_to_us(int64_t(std::llround((double(length) - double(overlap) * tempo - double(frame)) / tempo)), rate);
-		if (start - now > LEAD_US || start < now) continue;
 		const qint64 fade_us = snurra_frames_to_us(overlap, rate);
-		next->deck()->start_at(0, start);
+		if (start - now > LEAD_US) continue;
+		/* Its moment gone already -- the group started or sought inside
+		 * the crossing, as -ss into a train's last bars: it comes in now,
+		 * as far into itself as it would be, the rest of the crossing still
+		 * crossed. Skipped, it never came, and the window stopped at the
+		 * first one's end. Past the crossing, the group's start chose it. */
+		qint64 begin = start, into_us = 0;
+		if (start < now) {
+			if (start + fade_us < now) continue;
+			begin = now + LEAD_US / 10;
+			into_us = begin - start;
+			qCInfo(node_log, "the next tile comes in %lld ms into its crossing, the group having started inside it", (long long)(into_us / 1000));
+		}
+		const double gone = fade_us > 0 ? std::clamp(double(into_us) / double(fade_us), 0.0, 1.0) : 1.0;
+		const qint64 left_us = std::max<qint64>(0, fade_us - into_us);
+		next->deck()->start_at(int64_t(std::llround(double(snurra_us_to_frames(into_us, rate)) * next->deck()->tempo())), begin);
 		/* Not where a hand crossed them, which both envelopes hold. */
 		const bool faded = !next->state().hand_faded;
-		if (faded) next->deck()->fade(start, fade_us, 0, 1, true);
+		if (faded) next->deck()->fade(begin, left_us, float(gone), 1, true);
 		else next->deck()->fade(0, 0, 1, 1);
 		next->set_playing(true);
 		next->set_controls(true);
-		if (faded) deck->fade(start, fade_us, 1, 0, true);
-		m_following.insert(tile, following{ next, start });
+		if (faded) deck->fade(begin, left_us, float(1 - gone), 0, true);
+		m_following.insert(tile, following{ next, begin });
 	}
 	show_crossfades();
 	run_play_on();
