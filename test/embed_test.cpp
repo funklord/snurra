@@ -195,6 +195,7 @@ private slots:
 	void a_long_playlist_is_read_whole();
 	void what_is_written_beside_at_once_from_many_threads_is_all_kept();
 	void down_from_the_search_goes_into_the_list();
+	void a_tune_played_at_its_end_plays_from_the_start();
 	void a_player_in_a_tile_beats_with_the_track_it_sounds();
 	void a_follower_reads_the_track_a_players_deck_sounds();
 	void a_browse_knob_and_load_buttons_fill_the_decks();
@@ -829,6 +830,38 @@ void embed_test::down_from_the_search_goes_into_the_list() {
 	QTest::keyClick(list, Qt::Key_Return);
 	QCOMPARE(played.size(), 1);
 	QCOMPARE(played.first().first().toString(), library.shown().value(1));
+}
+
+/*
+ * A tune played to its end and played again starts from its beginning, as
+ * Winamp's play after the end does. Driven on a hidden screen, space at
+ * the end did nothing: the time at the end still found the tune.
+ */
+void embed_test::a_tune_played_at_its_end_plays_from_the_start() {
+	QTemporaryDir dir;
+	const QString path = dir.filePath(QStringLiteral("short.wav"));
+	{
+		QFile file(path);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav(48000));
+	}
+	snurra_node node;
+	node.set_stays_open(true);
+	snurra_tile_state state;
+	state.source = path;
+	state.duration_us = 180000000;
+	state.controls = true;
+	state.playing = true;
+	state.sampled_at_us = snurra_clock_us();
+	snurra_tile *tile = node.add_tile(state);
+	node.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&node));
+	QTRY_VERIFY_WITH_TIMEOUT(tile->deck()->ended(), 5000);
+	QTRY_VERIFY_WITH_TIMEOUT(!tile->playing(), 2000);
+	tile->request_playing(true);
+	QTRY_VERIFY_WITH_TIMEOUT(tile->playing(), 2000);
+	QTest::qWait(200);
+	QVERIFY2(tile->playing() && tile->state().position_now() < 600000, qPrintable(QStringLiteral("%1 at %2 us").arg(tile->playing() ? "playing" : "stopped").arg(tile->state().position_now())));
 }
 
 /*

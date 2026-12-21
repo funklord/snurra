@@ -1618,8 +1618,13 @@ void snurra_node::play_group(snurra_tile *from, bool playing) {
 	bool any = false;
 	for (int row : rows()) {
 		int64_t frame = 0;
-		any = any || lane_at(row, time, frame) != nullptr;
+		/* Standing on its last frame, a tile ended is no more to play: the
+		 * time at the end still found it, and play started there, ended
+		 * at once and stayed at the end, so space did nothing at all. */
+		const snurra_tile *there = lane_at(row, time, frame);
+		any = any || (there && !there->deck()->ended());
 	}
+	if (!any) qCInfo(node_log, "played at its end: from the start again");
 	start_group_at(any ? time : 0);
 }
 
