@@ -190,6 +190,7 @@ private slots:
 	void a_player_closed_by_the_window_system_stops();
 	void a_level_moved_by_hand_ends_the_mute();
 	void the_heard_clock_starts_afresh_after_a_restart();
+	void a_state_goes_on_at_its_tempo();
 	void a_file_dropped_on_a_tile_keeps_nothing_of_its_track();
 	void a_long_playlist_is_read_whole();
 	void what_is_written_beside_at_once_from_many_threads_is_all_kept();
@@ -659,6 +660,24 @@ void embed_test::a_level_moved_by_hand_ends_the_mute() {
 	QCOMPARE(tile->state().level, 0);
 	tile->toggle_mute();
 	QCOMPARE(tile->state().level, 40);
+}
+
+/*
+ * A tile's state carried on from its sample goes at its tempo: a second
+ * later at 1.5 it is a second and a half on in its track, as the deck is.
+ */
+void embed_test::a_state_goes_on_at_its_tempo() {
+	snurra_tile_state state;
+	state.playing = true;
+	state.duration_us = 60000000;
+	state.position_us = 1000000;
+	state.sampled_at_us = 50000000;
+	state.tempo = 1.5f;
+	QCOMPARE(state.position_now(51000000), qint64(2500000));
+	state.tempo = 1;
+	QCOMPARE(state.position_now(51000000), qint64(2000000));
+	state.playing = false;
+	QCOMPARE(state.position_now(51000000), qint64(1000000));
 }
 
 /*

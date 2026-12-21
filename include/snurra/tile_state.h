@@ -2,6 +2,8 @@
 #define SNURRA_TILE_STATE_H
 
 #include <QDataStream>
+
+#include <cmath>
 #include <QIODevice>
 #include <QList>
 #include <QPair>
@@ -130,10 +132,13 @@ struct snurra_tile_state {
 	std::vector<snurra_tile_state> player;
 
 	/* Where it is at `now`, carried along from the sample -- either way,
-	 * since a sample's time can be just ahead, when it is heard. */
+	 * since a sample's time can be just ahead, when it is heard -- at its
+	 * tempo: the track's time goes that much faster than the clock's, so
+	 * a handover at +8 % landed 44 ms off, and a mirror drifted. */
 	qint64 position_now(qint64 now = snurra_clock_us()) const {
 		if (!playing) return position_us;
-		return qBound<qint64>(0, position_us + (now - sampled_at_us), qMax<qint64>(0, duration_us));
+		const double gone = double(now - sampled_at_us) * double(tempo > 0 ? tempo : 1);
+		return qBound<qint64>(0, position_us + qint64(std::llround(gone)), qMax<qint64>(0, duration_us));
 	}
 };
 
