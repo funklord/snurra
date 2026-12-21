@@ -189,6 +189,7 @@ private slots:
 	void a_level_moved_by_hand_ends_the_mute();
 	void the_heard_clock_starts_afresh_after_a_restart();
 	void a_file_dropped_on_a_tile_keeps_nothing_of_its_track();
+	void a_long_playlist_is_read_whole();
 	void a_player_in_a_tile_beats_with_the_track_it_sounds();
 	void a_follower_reads_the_track_a_players_deck_sounds();
 	void a_browse_knob_and_load_buttons_fill_the_decks();
@@ -696,6 +697,28 @@ void embed_test::a_file_dropped_on_a_tile_keeps_nothing_of_its_track() {
 	QVERIFY(taken->state().chapters.isEmpty());
 	QCOMPARE(taken->state().from_us, qint64(0));
 	QCOMPARE(taken->state().to_us, qint64(-1));
+}
+
+/*
+ * A playlist of 15,000 tunes with long paths, 1.6 MB: read whole, where
+ * the first megabyte was all, and a change to it wrote that back.
+ */
+void embed_test::a_long_playlist_is_read_whole() {
+	QTemporaryDir dir;
+	const QString path = dir.filePath(QStringLiteral("long.m3u"));
+	QStringList written;
+	{
+		QFile file(path);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		for (int i = 0; i < 15000; ++i) {
+			written << dir.filePath(QStringLiteral("a folder with a long name/and another inside it/tune number %1.flac").arg(i, 5, 10, QLatin1Char('0')));
+			file.write(written.last().toUtf8() + '\n');
+		}
+		QVERIFY(file.size() > (1 << 20));
+	}
+	const QStringList read = snurra_playlist(path, 100000);
+	QCOMPARE(read.size(), written.size());
+	QCOMPARE(read.last(), written.last());
 }
 
 /*

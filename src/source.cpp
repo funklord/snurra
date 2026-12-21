@@ -1005,7 +1005,17 @@ QStringList snurra_playlist(const QString &path, int most) {
 	QFile file(path);
 	if (!file.open(QIODevice::ReadOnly)) return entries;
 	const QDir beside = QFileInfo(path).absoluteDir();
-	const QStringList lines = QString::fromUtf8(file.read(1 << 20)).split(QLatin1Char('\n'));
+	/* Bounded, a file named so that is no list being all it might be; at
+	 * 64 MiB, as many entries as anyone asks of one with long paths -- at
+	 * 1 MiB a playlist of some 10,000 tunes was cut, and a change to it
+	 * written back the cut one. A line the bound cuts is not an entry. */
+	constexpr qint64 MOST_BYTES = qint64(64) << 20;
+	QByteArray bytes = file.read(MOST_BYTES);
+	if (!file.atEnd()) {
+		bytes.truncate(bytes.lastIndexOf('\n') + 1);
+		qCWarning(source_log, "%s is over %lld bytes: only its first are read as a list", qUtf8Printable(path), (long long)MOST_BYTES);
+	}
+	const QStringList lines = QString::fromUtf8(bytes).split(QLatin1Char('\n'));
 	const bool pls = QFileInfo(path).suffix().compare(QLatin1String("pls"), Qt::CaseInsensitive) == 0;
 	QMap<int, QString> numbered;   /* pls: FileN=, in N's order */
 	static const QRegularExpression file_n(QStringLiteral("^File(\\d+)=(.*)$"), QRegularExpression::CaseInsensitiveOption);
