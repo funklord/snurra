@@ -217,6 +217,41 @@ void headroom_test::the_dialog_sets_it_up_and_remakes_the_keeper() {
 	}
 	QVERIFY(engine.findChildren<snurra_headroom *>().isEmpty());
 	QVERIFY(!QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).contains(QStringLiteral("headroom/on")));
+
+	/* Opened over what is kept and OK'd unchanged, it writes the same: a
+	 * control's card and name apart, not its name for both; and what no
+	 * field shows -- a command's latency, an id -- kept. */
+	{
+		QSettings kept(QStringLiteral("snurra"), QStringLiteral("snurra"));
+		kept.remove(QStringLiteral("headroom"));
+		kept.beginWriteArray(QStringLiteral("headroom/stages"), 2);
+		kept.setArrayIndex(0);
+		kept.setValue(QStringLiteral("kind"), QStringLiteral("alsa"));
+		kept.setValue(QStringLiteral("card"), QStringLiteral("NoSuchCard"));
+		kept.setValue(QStringLiteral("control"), QStringLiteral("Master"));
+		kept.setArrayIndex(1);
+		kept.setValue(QStringLiteral("kind"), QStringLiteral("command"));
+		kept.setValue(QStringLiteral("up"), QStringLiteral("true"));
+		kept.setValue(QStringLiteral("down"), QStringLiteral("true"));
+		kept.setValue(QStringLiteral("latency_s"), 0.4);
+		kept.setValue(QStringLiteral("id"), QStringLiteral("amplifier"));
+		kept.endArray();
+		kept.sync();
+	}
+	{
+		snurra_headroom_dialog unchanged(&engine);
+		unchanged.save();
+	}
+	QSettings kept(QStringLiteral("snurra"), QStringLiteral("snurra"));
+	QCOMPARE(kept.beginReadArray(QStringLiteral("headroom/stages")), 2);
+	kept.setArrayIndex(0);
+	QCOMPARE(kept.value(QStringLiteral("card")).toString(), QStringLiteral("NoSuchCard"));
+	QCOMPARE(kept.value(QStringLiteral("control")).toString(), QStringLiteral("Master"));
+	kept.setArrayIndex(1);
+	QCOMPARE(kept.value(QStringLiteral("latency_s")).toDouble(), 0.4);
+	QCOMPARE(kept.value(QStringLiteral("id")).toString(), QStringLiteral("amplifier"));
+	kept.endArray();
+	kept.remove(QStringLiteral("headroom"));
 }
 
 int run_headroom_tests(int argc, char **argv) {

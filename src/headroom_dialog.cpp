@@ -87,9 +87,23 @@ snurra_headroom_dialog::snurra_headroom_dialog(snurra_engine *engine, QWidget *p
 		rows << row;
 	}
 	kept.endArray();
-	for (const row_t &row : rows) {
+	for (row_t row : rows) {
 		QWidget *stage = add_stage(row.kind);
 		if (!stage) continue;
+		/* A control's card and name are kept apart and listed as one,
+		 * "card/control": joined, else it was "not found now", and OK
+		 * wrote its name for the card as well. */
+		if (row.kind == QLatin1String("alsa") && row.values.contains(QStringLiteral("card"))) {
+			row.values.insert(QStringLiteral("control"), row.values.value(QStringLiteral("card")).toString() + QLatin1Char('/')
+			                                             + row.values.value(QStringLiteral("control")).toString());
+			row.values.remove(QStringLiteral("card"));
+		}
+		/* What it holds and nothing here shows -- a latency, an id set by
+		 * hand -- is written back as it was, not lost at OK. */
+		QVariantMap unshown;
+		for (auto it = row.values.begin(); it != row.values.end(); ++it)
+			if (it.key() != QLatin1String("kind") && !stage->findChild<QWidget *>(it.key())) unshown.insert(it.key(), it.value());
+		stage->setProperty("unshown", unshown);
 		for (auto it = row.values.begin(); it != row.values.end(); ++it) {
 			QWidget *field = stage->findChild<QWidget *>(it.key());
 			if (auto *line = qobject_cast<QLineEdit *>(field)) line->setText(it.value().toString());
@@ -169,6 +183,8 @@ void snurra_headroom_dialog::save() {
 		QWidget *stage = m_stages[i];
 		kept.setArrayIndex(i);
 		const QString kind = stage->property("kind").toString();
+		const QVariantMap unshown = stage->property("unshown").toMap();
+		for (auto it = unshown.begin(); it != unshown.end(); ++it) kept.setValue(it.key(), it.value());
 		kept.setValue(QStringLiteral("kind"), kind);
 		if (kind == QLatin1String("alsa")) {
 			const QString both = stage->findChild<QComboBox *>(QStringLiteral("control"))->currentData().toString();
