@@ -9,6 +9,7 @@
 #include <QFrame>
 #include <QInputDialog>
 #include <QLabel>
+#include <QScreen>
 #include <QLineEdit>
 #include <QLoggingCategory>
 #include <QMenu>
@@ -205,8 +206,16 @@ bool snurra_fills_inside() {
 }
 
 void snurra_fill_over(QWidget *picture, QWidget *over) {
-	if (snurra_fills_inside()) show_inside(picture, over, true);
-	else picture->showFullScreen();
+	if (snurra_fills_inside()) return show_inside(picture, over, true);
+	/* On the screen `over` is on: a top-level window comes up on the first
+	 * screen otherwise, so f with the player on a second monitor filled
+	 * the first. */
+	if (over && over->window() && over->window()->screen()) {
+		QScreen *screen = over->window()->screen();
+		picture->setScreen(screen);
+		picture->move(screen->geometry().topLeft());
+	}
+	picture->showFullScreen();
 }
 
 void snurra_open(QDialog *dialog) {
