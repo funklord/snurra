@@ -2429,16 +2429,18 @@ void snurra_library::identify(const QStringList &paths) {
 	m_identify->setEnabled(false);
 	m_prints_stop = false;
 	m_asking = m_identify_asked = int(paths.size());
+	const int run = ++m_identify_run;
 	show_loading();
 	set_status(tr("Identifying %n tune(s) through AcoustID ...", nullptr, int(paths.size())));
 	QPointer<snurra_library> self(this);
-	m_prints = std::thread([this, paths, self] {
+	m_prints = std::thread([this, paths, self, run] {
 		for (const QString &path : paths) {
 			if (m_prints_stop.load()) return;
 			const snurra_fingerprint print = snurra_fingerprint_of(path, 120, [this] { return m_prints_stop.load(); });
-			QMetaObject::invokeMethod(this, [self, path, print] {
-				if (!self) return;
-				auto done = [self, path](const snurra_identity &identity, const QString &error) {
+			QMetaObject::invokeMethod(this, [self, path, print, run] {
+				/* Stopped, or another begun: not asked of AcoustID. */
+				if (!self || run != self->m_identify_run || !self->m_identifying) return;
+				auto done = [self, path, run](const snurra_identity &identity, const QString &error) {
 					if (!self) return;
 					if (identity.found()) {
 						snurra_cache_identity(path, identity);
@@ -2450,6 +2452,9 @@ void snurra_library::identify(const QStringList &paths) {
 					} else {
 						self->set_status(tr("%1: %2").arg(QFileInfo(path).fileName(), error));
 					}
+					/* An answer to a run stopped since: told, not counted
+					 * against the one under way. */
+					if (run != self->m_identify_run) return;
 					if (--self->m_asking <= 0) {
 						self->m_identifying = false;
 						self->m_identify->setEnabled(true);

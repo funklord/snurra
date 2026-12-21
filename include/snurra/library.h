@@ -287,6 +287,7 @@ private:
 	int m_hunting = 0, m_hunted = 0;   /* sets being looked through; a hundredth of one each */
 	bool m_identifying = false;
 	int m_asking = 0;   /* answers still to come */
+	int m_identify_run = 0;   /* which Identify is under way: answers of an earlier one are not counted */
 	int m_identify_asked = 0;
 	class QPushButton *m_identify = nullptr;
 	QPushButton *m_lyrics = nullptr;   /* fetched from LRCLIB; none without the part */
