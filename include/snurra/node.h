@@ -189,6 +189,7 @@ protected:
 	/* mplayer's keys, on the tile last touched (src/node.cpp). */
 	void keyPressEvent(QKeyEvent *event) override;
 	void closeEvent(QCloseEvent *event) override;
+	void refuse_focus(QWidget *drawer);
 	bool eventFilter(QObject *watched, QEvent *event) override;
 	void contextMenuEvent(QContextMenuEvent *event) override;
 

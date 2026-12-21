@@ -4783,6 +4783,10 @@ void embed_test::the_players_master_opens_from_its_bar() {
 		if (one->accessibleName() == QLatin1String("Master level")) level = one;
 	QVERIFY(level);
 	level->setValue(50);
+	/* A knob clicked keeps no keys: the arrows still go to the window,
+	 * to seek, not to turn the master. */
+	for (QWidget *one : drawer->findChildren<QWidget *>())
+		QVERIFY2(one->focusPolicy() == Qt::NoFocus, qPrintable(one->metaObject()->className() + QStringLiteral(" ") + one->accessibleName()));
 	/* Apart: a window of its own; closed, back as the drawer. */
 	QToolButton *apart = drawer->findChild<QToolButton *>(QStringLiteral("snurra-master-apart"));
 	QVERIFY(apart);

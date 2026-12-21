@@ -2050,6 +2050,16 @@ void snurra_node::changeEvent(QEvent *event) {
 	if (event->type() == QEvent::WindowStateChange) update_quiet();
 }
 
+/*
+ * The window takes the keys (keyPressEvent), so nothing in `drawer` takes
+ * focus, as nothing in a tile does: a master knob clicked kept the arrows
+ * and the page keys, and turned where they should have sought.
+ */
+void snurra_node::refuse_focus(QWidget *drawer) {
+	if (!drawer) return;
+	for (QWidget *child : drawer->findChildren<QWidget *>()) child->setFocusPolicy(Qt::NoFocus);
+}
+
 void snurra_node::show_master(bool open) {
 	m_master_open = open;
 	if (!m_master_drawer) {
@@ -2102,10 +2112,12 @@ void snurra_node::show_master(bool open) {
 			 * had before its boxes moved. */
 			QTimer::singleShot(0, this, [this] {
 				if (m_master_drawer && m_master_drawer->parentWidget() == this) fit_to_drawers();
+				refuse_focus(m_master_drawer);   /* the pads made since */
 			});
 		};
 		rows->addWidget(effects);
 #endif
+		refuse_focus(m_master_drawer);
 		QTimer *look = new QTimer(m_master_drawer);
 		look->setInterval(100);
 		connect(look, &QTimer::timeout, m_master_drawer, [this] {
