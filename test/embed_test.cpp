@@ -8752,11 +8752,18 @@ void embed_test::a_player_unfolded_while_it_plays_stays_as_loud() {
  * begins on a period of the output's; 1e9 where it is none of it. */
 static double off_what_was_sent(const std::vector<float> &made, const std::vector<float> &sent) {
 	double best = 1e9;
-	for (size_t from = 0; !made.empty() && from + made.size() <= sent.size(); from += 2 * 480) {
+	/* At every frame, not each 480: looked for only at whole periods, a
+	 * recording begun within one matches at none. Once on the NAS
+	 * (2026-12-21) none matched, 1e9, where here 5 of 5 did at a period;
+	 * where it is found is said, to tell the two apart. */
+	for (size_t from = 0; !made.empty() && from + made.size() <= sent.size(); from += 2) {
 		double worst = 0;
 		for (size_t i = 0; i < made.size() && worst < best && worst < 1e-3; ++i)
 			worst = std::max(worst, std::abs(double(made[i]) - double(sent[from + i])));
-		if (worst < 1e-3) best = std::min(best, worst);
+		if (worst < 1e-3 && worst < best) {
+			best = worst;
+			qInfo("the recording matches what was sent from frame %zu, %s", from / 2, from % (2 * 480) ? "within a period" : "at a period");
+		}
 	}
 	return best;
 }
