@@ -5121,8 +5121,11 @@ Android's installer.
   fetched is read, and deleted unless it is this package, the version said,
   newer, and signed as the app installed.
 - **Two keys, made once, outside every tree** in `~/.android-keys`: `make
-  android-release-key`, and the holder's own `make android-publish-key`,
-  whose passphrase is written nowhere. `tool/update_out.py` refuses an app
+  android-release-key` and `make android-publish-key`. Neither asks for
+  anything, so a release is signed and put on the server
+  (`~/.claude/tool/android-publish`) by the session that makes it; the
+  holder, 2026-12-21: a step of theirs in each "defeats the purpose of the
+  auto-update feature". `tool/update_out.py` refuses an app
   that can be debugged, which Android lets go back to an older version. Every
   APK until now was such a one, signed with the machine's debug key, so the
   first of these needs one uninstall.

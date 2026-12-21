@@ -1,3 +1,12 @@
+snurra (0.45-001) unstable; urgency=medium
+
+  * A set rendered to a file waits for a person's voice to be made, where the
+    first words were silent.
+  * People's voices are named as they are written, ten of them.
+  * The Android app looks for a newer one by itself, and offers to install it.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Mon, 21 Dec 2026 14:40:00 +0100
+
 snurra (0.45) unstable; urgency=medium
 
   * The voice follower speaks with people's voices where Piper is installed
