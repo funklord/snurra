@@ -498,6 +498,7 @@ private:
 	void decode_some() {
 		const int got = avcodec_receive_frame(m_codec, m_frame);
 		if (got == 0) {
+			m_bad_frames = 0;
 			append(m_frame);
 			av_frame_unref(m_frame);
 			return;
@@ -507,7 +508,16 @@ private:
 			m_ended = true;
 			return;
 		}
+		/* A frame that does not decode -- a damaged MP3's, an AAC's -- is
+		 * passed over, as one sent that does not is: the tune goes on after
+		 * it rather than ending there. Many in a row is no tune. */
 		if (got != AVERROR(EAGAIN)) {
+			constexpr int MOST_BAD = 64;
+			if (++m_bad_frames <= MOST_BAD) {
+				qCInfo(source_log, "%s: a frame does not decode (%s): passed over", m_format->url, qPrintable(av_error(got)));
+				return;
+			}
+			qCWarning(source_log, "%s: %d frames in a row do not decode: taken as its end", m_format->url, MOST_BAD);
 			m_ended = true;
 			return;
 		}
@@ -705,6 +715,7 @@ private:
 	size_t m_pending_from = 0;
 	bool m_ended = false;
 	bool m_draining = false;
+	int m_bad_frames = 0;   /* in a row that did not decode */
 	bool m_place_next = false;
 	int m_untimed = 0;   /* frames with no time dropped before placing, since the seek */
 	int64_t m_trim_to = 0;

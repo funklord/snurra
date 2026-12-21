@@ -170,6 +170,8 @@ private slots:
 	void initTestCase();
 	void every_codec_keeps_time_data();
 	void every_codec_keeps_time();
+	void a_damaged_frame_is_passed_over_data();
+	void a_damaged_frame_is_passed_over();
 	void what_an_encoder_adds_is_left_out_data();
 	void what_an_encoder_adds_is_left_out();
 
@@ -303,6 +305,62 @@ void codec_test::every_codec_keeps_time() {
  * sound to begin and end is as long as what was encoded, whatever the
  * format put round it and whether or not it says so.
  */
+/*
+ * A file damaged in its middle -- a few kilobytes of noise where frames
+ * were, as a bad download or disk leaves -- plays on past the damage to
+ * its end, not ending where the first frame does not decode. FFmpeg says
+ * these as a packet is sent, which was passed over already; one said as
+ * a frame is received is now passed over too (source.cpp, decode_some).
+ */
+void codec_test::a_damaged_frame_is_passed_over_data() {
+	QTest::addColumn<QString>("extension");
+	QTest::addColumn<QStringList>("arguments");
+	QTest::newRow("mp3") << QStringLiteral("mp3") << QStringList{ "-c:a", "libmp3lame", "-b:a", "192k" };
+	QTest::newRow("aac") << QStringLiteral("m4a") << QStringList{ "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart" };
+	QTest::newRow("opus") << QStringLiteral("opus") << QStringList{ "-c:a", "libopus", "-b:a", "128k" };
+}
+
+void codec_test::a_damaged_frame_is_passed_over() {
+	QFETCH(QString, extension);
+	QFETCH(QStringList, arguments);
+	const QString reference = m_dir.filePath(QStringLiteral("reference-48000.wav"));
+	const QString damaged = m_dir.filePath(QStringLiteral("damaged.%1").arg(extension));
+	QProcess ffmpeg;
+	ffmpeg.setProcessChannelMode(QProcess::ForwardedErrorChannel);
+	ffmpeg.start(m_ffmpeg, QStringList{ "-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-i", reference } + arguments + QStringList{ damaged });
+	QVERIFY(ffmpeg.waitForFinished(30000));
+	QCOMPARE(ffmpeg.exitCode(), 0);
+	int64_t whole = 0;
+	{
+		std::unique_ptr<snurra_source> source = snurra_open_source(damaged, RATE, 0);
+		QVERIFY(source->length() > 0);
+		whole = source->length();
+	}
+	{
+		QFile file(damaged);
+		QVERIFY(file.open(QIODevice::ReadWrite));
+		const qint64 middle = file.size() / 2;
+		QByteArray noise(4096, Qt::Uninitialized);
+		uint32_t state = 12345;
+		for (char &byte : noise) byte = char((state = state * 1103515245u + 12345u) >> 24);
+		QVERIFY(file.seek(middle));
+		QCOMPARE(file.write(noise), qint64(noise.size()));
+	}
+	std::unique_ptr<snurra_source> source = snurra_open_source(damaged, RATE, 0);
+	std::vector<float> block(2 * 4096);
+	int64_t read = 0;
+	for (int guard = 0; guard < 10000 && !source->at_end(); ++guard) {
+		const int n = source->read(block.data(), 4096);
+		if (n <= 0 && source->at_end()) break;
+		read += std::max(0, n);
+	}
+	/* What the damage itself takes is gone -- an Ogg page whose sum is
+	 * wrong is dropped whole, about a second -- but the rest plays: well
+	 * past the middle, where it was damaged. */
+	qInfo("%s: %lld of %lld frames read past the damage", qPrintable(extension), (long long)read, (long long)whole);
+	QVERIFY2(read > whole * 6 / 10, qPrintable(QStringLiteral("%1 of %2").arg(read).arg(whole)));
+}
+
 void codec_test::what_an_encoder_adds_is_left_out_data() {
 	QTest::addColumn<QStringList>("as");
 	QTest::addColumn<QString>("suffix");
