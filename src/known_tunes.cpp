@@ -6,15 +6,21 @@
 #include <QFileInfo>
 #include <QLockFile>
 #include <QLoggingCategory>
+#include <QRegularExpression>
 #include <QSaveFile>
+#include <QSet>
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <complex>
+#include <condition_variable>
 #include <cstring>
+#include <deque>
+#include <thread>
 
 #include "snurra/beats.h"
+#include "snurra/beside.h"
 #include "snurra/clock.h"
 #include "snurra/source.h"
 
@@ -35,7 +41,7 @@ constexpr int NEAR = 3, FAR = 95, APART = 110;   /* hops, hops, bins */
  * another segment. */
 constexpr int AT_BITS = 15;
 constexpr uint32_t EARLY = 1024, SEGMENT = (1u << AT_BITS) - 2 * EARLY;
-constexpr char MARK[] = "snurra-landmarks-1";
+constexpr char MARK[] = "snurra-landmarks-2";   /* 2: how long each tune is */
 constexpr int TABLE = (1 << 16) + 1;
 
 void fft(std::vector<std::complex<float>> &data) {
@@ -162,6 +168,7 @@ std::vector<float> faster(const std::vector<float> &mono, double by) {
 /* One tune learnt, as its own file has it. */
 struct learnt_t {
 	QString path, stamp;
+	quint32 seconds = 0;
 	std::vector<snurra_landmark> marks;
 };
 
@@ -171,7 +178,7 @@ bool read_learnt(const QString &file, learnt_t &learnt, bool marks) {
 	QDataStream in(&from);
 	in.setVersion(QDataStream::Qt_6_0);
 	QByteArray mark, body;
-	in >> mark >> learnt.path >> learnt.stamp;
+	in >> mark >> learnt.path >> learnt.stamp >> learnt.seconds;
 	if (in.status() != QDataStream::Ok || mark != MARK) return false;
 	if (!marks) return true;
 	in >> body;
@@ -253,7 +260,7 @@ struct snurra_known_tunes::index_t {
 	};
 	struct tune_t {
 		QString path, stamp;
-		quint32 first = 0, segments = 0;
+		quint32 first = 0, segments = 0, seconds = 0;
 	};
 	QFile file;
 	const uchar *bytes = nullptr;
@@ -289,7 +296,7 @@ struct snurra_known_tunes::index_t {
 		in >> count;
 		for (quint32 i = 0; i < count && in.status() == QDataStream::Ok; ++i) {
 			tune_t one;
-			in >> one.path >> one.stamp >> one.segments;
+			in >> one.path >> one.stamp >> one.segments >> one.seconds;
 			one.first = segment;
 			segment += one.segments;
 			by_path.insert(one.path, int(tunes.size()));
@@ -357,7 +364,7 @@ bool snurra_known_tunes::learn(const QString &path, const std::function<bool()> 
 	if (file.open(QIODevice::WriteOnly)) {
 		QDataStream out(&file);
 		out.setVersion(QDataStream::Qt_6_0);
-		out << QByteArray(MARK) << QFileInfo(path).absoluteFilePath() << stamp
+		out << QByteArray(MARK) << QFileInfo(path).absoluteFilePath() << stamp << quint32(std::max<int64_t>(source->position(), 0) / RATE)
 		    << QByteArray::fromRawData(reinterpret_cast<const char *>(marks.data()), qsizetype(marks.size() * sizeof(snurra_landmark)));
 	}
 	if (!file.commit()) {
@@ -418,7 +425,7 @@ void snurra_known_tunes::gather() {
 			const bool replaced = newest.contains(one.path);
 			for (quint32 i = 0; i < one.segments; ++i) now_is.push_back(replaced ? GONE : segment++);
 			if (replaced) continue;
-			out << one.path << one.stamp << one.segments;
+			out << one.path << one.stamp << one.segments << one.seconds;
 			++tunes;
 		}
 		std::vector<uint64_t> all;
@@ -433,7 +440,7 @@ void snurra_known_tunes::gather() {
 				const quint32 half = mark.at / 2, in = segment + half / SEGMENT;
 				all.push_back(uint64_t(mark.what) << 32 | in << AT_BITS | (half % SEGMENT + EARLY));
 			}
-			out << one.path << one.stamp << segments;
+			out << one.path << one.stamp << segments << one.seconds;
 			segment += segments;
 			++tunes;
 			one.marks = {};
@@ -519,7 +526,11 @@ void snurra_known_tunes::gather() {
 
 snurra_known_tunes::found_t snurra_known_tunes::find(const std::vector<float> &mono, double tempo, const std::function<bool()> &stop) {
 	const std::shared_ptr<const index_t> all = index();
-	if (all->marks == 0 || int(mono.size()) < 4 * RATE) return {};
+	return find_in(*all, mono, tempo, {}, stop);
+}
+
+snurra_known_tunes::found_t snurra_known_tunes::find_in(const index_t &all, const std::vector<float> &mono, double tempo, const among_t &among, const std::function<bool()> &stop) const {
+	if (all.marks == 0 || int(mono.size()) < 4 * RATE) return {};
 	const int64_t began = snurra_clock_us();
 	struct place_t {
 		int score;
@@ -548,14 +559,14 @@ snurra_known_tunes::found_t snurra_known_tunes::find(const std::vector<float> &m
 			}
 		votes.clear();
 		/* What every tune has says nothing. */
-		const quint64 common = 64 + all->marks / 50000;
+		const quint64 common = 64 + all.marks / 50000;
 		for (size_t which = 0; which < heard.size(); ++which) {
 			const snurra_landmark &mark = heard[which];
 			const quint32 upper = mark.what >> 8;
-			const quint8 *from = all->low + all->table[upper], *to = all->low + all->table[upper + 1];
+			const quint8 *from = all.low + all.table[upper], *to = all.low + all.table[upper + 1];
 			const auto same = std::equal_range(from, to, quint8(mark.what & 0xff));
 			if (quint64(same.second - same.first) > common) continue;
-			for (const quint8 *one = same.first; one != same.second; ++one) votes.push_back(quint64(all->where[one - all->low] - mark.at / 2) << 32 | which);
+			for (const quint8 *one = same.first; one != same.second; ++one) votes.push_back(quint64(all.where[one - all.low] - mark.at / 2) << 32 | which);
 		}
 		std::sort(votes.begin(), votes.end());
 		/* How many within a tenth of a second or so of one distance. */
@@ -567,7 +578,11 @@ snurra_known_tunes::found_t snurra_known_tunes::find(const std::vector<float> &m
 			const quint32 key = quint32(votes[i] >> 32);
 			while (j < votes.size() && quint32(votes[j] >> 32) - key < WIDE) score += moments[heard[quint32(votes[j++])].at / MOMENT]++ == 0;
 			if (score >= 4) {
-				const int tune = all->tune_of(key >> AT_BITS);
+				const int tune = all.tune_of(key >> AT_BITS);
+				if (tune >= 0 && !among.except.isEmpty() && (all.tunes[size_t(tune)].path == among.except || (among.longest_s > 0 && all.tunes[size_t(tune)].seconds > among.longest_s))) {
+					score -= --moments[heard[quint32(votes[i])].at / MOMENT] == 0;
+					continue;
+				}
 				if (here.empty() || here.back().tune != tune) here.push_back({ score, key, at, tune });
 				else if (score > here.back().score) here.back() = { score, key, at, tune };
 			}
@@ -611,7 +626,7 @@ snurra_known_tunes::found_t snurra_known_tunes::find(const std::vector<float> &m
 		found.others = others;
 		found.sure = found.score >= 12 && found.score >= 2 * others;
 		if (found.score < 8 || double(found.score) < 1.4 * others) return found;
-		const index_t::tune_t &tune = all->tunes[size_t(best[0].tune)];
+		const index_t::tune_t &tune = all.tunes[size_t(best[0].tune)];
 		found.path = tune.path;
 		found.tempo = best[0].tempo;
 		const double half = double(best[0].key & ((1u << AT_BITS) - 1)) - EARLY + double((best[0].key >> AT_BITS) - tune.first) * SEGMENT;
@@ -636,4 +651,207 @@ snurra_known_tunes::found_t snurra_known_tunes::find(const std::vector<float> &m
 	qCDebug(known_log, "%.0f s heard: %s, %d moments against %d, at %.2f of its tempo; in %lld ms", double(mono.size()) / RATE,
 	        found.path.isEmpty() ? "none of the tunes known" : qUtf8Printable(found.path), found.score, found.others, found.tempo, (long long)(snurra_clock_us() - began) / 1000);
 	return found;
+}
+
+/* By their names: "03 - DJ Pied Piper - Do You Really Like It (Radio Edit)"
+ * and "Do_U_Really_Like_It_(DJ Pied Piper)", most of whose words are the
+ * same. What is in brackets is which version, and a number its place. */
+static bool same_tune(const QString &one, const QString &other) {
+	if (one == other) return true;
+	auto words = [](const QString &path) {
+		static const QRegularExpression brackets(QStringLiteral("\\([^)]*\\)|\\[[^\\]]*\\]")), between(QStringLiteral("[^\\p{L}\\p{N}]+"));
+		QSet<QString> all;
+		for (const QString &word : QFileInfo(path).completeBaseName().toLower().remove(brackets).split(between, Qt::SkipEmptyParts)) {
+			bool number = false;
+			word.toInt(&number);
+			if (!number) all << word;
+		}
+		return all;
+	};
+	const QSet<QString> a = words(one), b = words(other);
+	const qsizetype least = std::min(a.size(), b.size());
+	return least >= 2 && double((a & b).size()) >= 0.75 * double(least);
+}
+
+std::vector<snurra_known_tunes::part_t> snurra_known_tunes::parts_of(const QString &path, const std::function<bool()> &stop, const std::function<void(double)> &told) {
+	constexpr int HEARD = 20 * RATE, EVERY = 10 * RATE;
+	constexpr size_t WAITING = 8;
+	const std::unique_ptr<snurra_source> source = snurra_open_source(path, RATE, 0, stop);
+	if (!source || source->stand_in()) return {};
+	gather();
+	const std::shared_ptr<const index_t> all = index();
+	if (all->marks == 0) return {};
+	const int64_t began = snurra_clock_us();
+	const among_t among{ QFileInfo(path).absoluteFilePath(), LONGEST_TUNE_S };
+	struct look_t {
+		int at;
+		std::vector<float> mono;
+	};
+	std::mutex lock;
+	std::condition_variable wake;
+	std::deque<look_t> looks;
+	std::vector<found_t> found;
+	bool ended = false;
+	std::atomic<bool> given_up{ false };
+	std::vector<std::thread> threads;
+	const int many = std::clamp(int(std::thread::hardware_concurrency()) / 4, 1, 6);
+	for (int i = 0; i < many; ++i)
+		threads.emplace_back([&] {
+			for (;;) {
+				look_t one;
+				{
+					std::unique_lock<std::mutex> hold(lock);
+					wake.wait(hold, [&] { return ended || !looks.empty(); });
+					if (looks.empty()) return;
+					one = std::move(looks.front());
+					looks.pop_front();
+				}
+				wake.notify_all();
+				const found_t here = find_in(*all, one.mono, 1, among, [&] { return given_up.load(); });
+				const std::lock_guard<std::mutex> hold(lock);
+				found[size_t(one.at)] = here;
+			}
+		});
+	std::vector<float> mono, block(2 * 8192);
+	source->seek(0);
+	int count = 0;
+	for (bool more = true; more;) {
+		if (stop && stop()) {
+			given_up = true;
+			break;
+		}
+		const int n = source->read(block.data(), 8192);
+		more = n > 0;
+		for (int i = 0; i < n; ++i) mono.push_back(0.5f * (block[size_t(2 * i)] + block[size_t(2 * i + 1)]));
+		if (int(mono.size()) < HEARD) continue;
+		{
+			std::unique_lock<std::mutex> hold(lock);
+			wake.wait(hold, [&] { return looks.size() < WAITING; });
+			found.emplace_back();
+			looks.push_back({ count++, std::vector<float>(mono.begin(), mono.begin() + HEARD) });
+		}
+		wake.notify_all();
+		mono.erase(mono.begin(), mono.begin() + EVERY);
+		if (told && source->length() > 0) told(std::min(1.0, double(source->position()) / double(source->length())));
+	}
+	{
+		const std::lock_guard<std::mutex> hold(lock);
+		ended = true;
+		if (given_up) looks.clear();
+	}
+	wake.notify_all();
+	for (std::thread &one : threads) one.join();
+	if (given_up) return {};
+
+	/* The looks that go on from one another; a break or a voice over it may
+	 * hide some between, and in a mix two tunes take turns. */
+	constexpr double APART_S = 1, HIDDEN_S = 90;
+	constexpr double HEARD_S = double(HEARD) / RATE, EVERY_S = double(EVERY) / RATE;
+	struct run_t {
+		part_t part;
+		double last_s, last_at;
+		bool sure;
+	};
+	std::vector<run_t> runs;
+	for (size_t i = 0; i < found.size(); ++i) {
+		const found_t &one = found[i];
+		if (one.path.isEmpty()) continue;
+		const double end = double(i) * EVERY_S + HEARD_S;
+		auto run = std::find_if(runs.rbegin(), runs.rend(), [&](const run_t &had) {
+			return had.part.path == one.path && end - had.last_s < HIDDEN_S && std::abs(one.at_s - had.last_at - (end - had.last_s) * one.tempo) < APART_S;
+		});
+		if (run == runs.rend()) {
+			runs.push_back({ { one.path, end - HEARD_S, end, one.at_s - HEARD_S * one.tempo, one.tempo, 1, one.score }, end, one.at_s, one.sure });
+			continue;
+		}
+		run->part.to_s = run->last_s = end;
+		run->last_at = one.at_s;
+		run->sure = run->sure || one.sure;
+		run->part.score = std::max(run->part.score, one.score);
+		++run->part.looks;
+	}
+	/* A library holds a tune in several copies and versions, which take
+	 * turns: what lies mostly under one with more looks is that one. */
+	std::sort(runs.begin(), runs.end(), [](const run_t &a, const run_t &b) { return a.part.looks != b.part.looks ? a.part.looks > b.part.looks : a.part.score > b.part.score; });
+	std::vector<part_t> parts;
+	for (const run_t &run : runs) {
+		if (run.part.looks < 2 && !run.sure) continue;
+		double covered = 0;
+		for (const part_t &had : parts) covered += std::max(0.0, std::min(had.to_s, run.part.to_s) - std::max(had.from_s, run.part.from_s));
+		if (covered < 0.5 * (run.part.to_s - run.part.from_s)) parts.push_back(run.part);
+	}
+	std::sort(parts.begin(), parts.end(), [](const part_t &a, const part_t &b) { return a.from_s < b.from_s; });
+	/* Looped, cut back in it, or gone on in another version of it. */
+	std::vector<part_t> whole;
+	for (const part_t &part : parts) {
+		if (whole.empty() || part.from_s - whole.back().to_s > HIDDEN_S || !same_tune(whole.back().path, part.path)) {
+			whole.push_back(part);
+			continue;
+		}
+		part_t &had = whole.back();
+		if (part.looks > had.looks) had.path = part.path;
+		had.to_s = std::max(had.to_s, part.to_s);
+		had.looks += part.looks;
+		had.score = std::max(had.score, part.score);
+	}
+	parts = std::move(whole);
+	qCInfo(known_log, "%s: %zu tunes known in %.0f minutes of it, in %.1f s", qUtf8Printable(path), parts.size(), double(source->position()) / RATE / 60, double(snurra_clock_us() - began) / 1e6);
+	return parts;
+}
+
+namespace {
+constexpr char WRITTEN_HERE[] = "REM COMMENT \"The tunes snurra knew in it, by ear\"";
+
+bool written_here(const QString &cue) {
+	QFile file(cue);
+	return file.open(QIODevice::ReadOnly) && file.read(4096).contains(WRITTEN_HERE);
+}
+}
+
+bool snurra_has_own_tracks(const QString &set) {
+	return !snurra_read_chapters(set).empty() && !written_here(snurra_cue_of(set));
+}
+
+QString snurra_put_tracks(const QString &set, const std::vector<snurra_known_tunes::part_t> &parts) {
+	if (parts.empty() || snurra_has_own_tracks(set)) return QString();
+	/* Between two, what is not known: past so long it is a track. */
+	constexpr double GAP_S = 60;
+	struct track_t {
+		double from_s;
+		QString title, artist;
+	};
+	std::vector<track_t> tracks;
+	double to = 0;
+	const QString unknown = QStringLiteral("?");
+	for (const snurra_known_tunes::part_t &part : parts) {
+		if (part.from_s - to > GAP_S) tracks.push_back({ to, unknown, QString() });
+		const snurra_tags tags = snurra_read_tags(part.path);
+		track_t one{ part.from_s, tags.title, tags.title.isEmpty() ? QString() : tags.artist };
+		if (one.title.isEmpty()) one.title = snurra_title_of(part.path);
+		/* Two copies of one recording, taking turns. */
+		if (tracks.empty() || tracks.back().title != one.title || tracks.back().artist != one.artist) tracks.push_back(one);
+		to = std::max(to, part.to_s);
+	}
+	if (const snurra_tags tags = snurra_read_tags(set); double(tags.length_us) / 1e6 - to > GAP_S) tracks.push_back({ to, unknown, QString() });
+	auto quoted = [](QString text) { return QLatin1Char('"') + text.replace(QLatin1Char('"'), QLatin1Char('\'')).simplified() + QLatin1Char('"'); };
+	QString sheet = QLatin1String(WRITTEN_HERE) + QStringLiteral("\nFILE ") + quoted(QFileInfo(set).fileName()) + QStringLiteral(" WAVE\n");
+	for (size_t i = 0; i < tracks.size(); ++i) {
+		const int64_t frames = std::llround(tracks[i].from_s * 75);
+		sheet += QStringLiteral("  TRACK %1 AUDIO\n    TITLE %2\n").arg(int(i) + 1, 2, 10, QLatin1Char('0')).arg(quoted(tracks[i].title));
+		if (!tracks[i].artist.isEmpty()) sheet += QStringLiteral("    PERFORMER %1\n").arg(quoted(tracks[i].artist));
+		sheet += QStringLiteral("    INDEX 01 %1:%2:%3\n").arg(frames / 75 / 60, 2, 10, QLatin1Char('0')).arg(frames / 75 % 60, 2, 10, QLatin1Char('0')).arg(frames % 75, 2, 10, QLatin1Char('0'));
+	}
+	const QByteArray bytes = sheet.toUtf8();
+	const QString beside = snurra_cue_beside(set), kept = snurra_cue_kept(set);
+	for (const QString &to_file : { snurra_beside_on() ? beside : QString(), kept }) {
+		if (to_file.isEmpty() || (QFileInfo::exists(to_file) && !written_here(to_file))) continue;
+		QDir().mkpath(QFileInfo(to_file).absolutePath());
+		QSaveFile file(to_file);
+		if (file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size() && file.commit()) {
+			qCInfo(known_log, "the tunes in %s written in %s", qUtf8Printable(set), qUtf8Printable(to_file));
+			return to_file;
+		}
+		qCInfo(known_log, "the tunes in %s cannot be written in %s: %s", qUtf8Printable(set), qUtf8Printable(to_file), qUtf8Printable(file.errorString()));
+	}
+	return QString();
 }

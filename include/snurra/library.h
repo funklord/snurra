@@ -129,6 +129,14 @@ public:
 	void identify(const QStringList &paths);
 	/* Given up, what is still to be asked of it. */
 	void stop_identify();
+#ifdef CONFIG_SNURRA_KNOWN
+	/* The person's own tunes in these DJ sets (known_tunes.h), one set
+	 * after another on a thread: each then opens into its tracks, as one
+	 * with a tracklist does. Those that have one of their own are left. */
+	void find_tunes_in(const QStringList &sets);
+	void stop_finding_tunes();
+	bool finding_tunes() const { return m_hunting > 0; }
+#endif
 	bool identifying() const { return m_identifying; }
 	/* Each tune's marks (marks.h) as a small sign before its name -- a
 	 * check for one played tonight -- read again whenever another process
@@ -274,6 +282,9 @@ private:
 	void write_scans(const QStringList &paths, bool xml);
 	std::thread m_prints;
 	std::atomic<bool> m_prints_stop{ false };
+	std::thread m_hunt;
+	std::atomic<bool> m_hunt_stop{ false };
+	int m_hunting = 0, m_hunted = 0;   /* sets being looked through; a hundredth of one each */
 	bool m_identifying = false;
 	int m_asking = 0;   /* answers still to come */
 	int m_identify_asked = 0;

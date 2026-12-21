@@ -1111,15 +1111,12 @@ a phone could never identify). **Identify**, a button in the
   kept fails it). The button is shown only where fingerprints can be
   made: the Android kit's FFmpeg (6.12.0, both ABIs) has no chromaprint
   muxer, so a phone has no Identify. The suite's settings are its own since: it had read
-  and written the person's `~/.config/snurra`. **Not built: finding the
-  library's tunes inside a DJ set** by fingerprint, measured first
-  (2026-11-14): a real tune (the holder's "Impulse") sped up by 1 % came
-  out 0.247 of bits from itself, 2 % 0.342, 3 % 0.390, 6 % 0.413 --
-  chance is about 0.41 -- since Chromaprint compares pitch bands and a
-  DJ's tempo moves them. Doing it would take the set fingerprinted again
-  at some 25 trial speeds (25 times the decoding) and an index over the
-  library's whole tunes, for what a saved mix's tracklist (hydra's)
-  already gives; left until a set without one needs it. **A file's own tags are shown**
+  and written the person's `~/.config/snurra`. **Finding the
+  library's tunes inside a DJ set** cannot go by these: a tune (the holder's
+  "Impulse") sped up by 1 % came out 0.247 of bits from itself, 3 % 0.390,
+  chance about 0.41 (2026-11-14), since Chromaprint compares pitch bands and
+  a DJ's tempo moves them. It goes by landmarks since 2026-12-21
+  (#tunes-in-a-set). **A file's own tags are shown**
   (2026-11-13): Name is its title where it has one, beside an Artist
   column -- ID3, Vorbis comments, MP4 and Matroska tags through FFmpeg,
   the container's or else the first stream's (Ogg keeps them there) --
@@ -5818,6 +5815,42 @@ far into it, and SHOW beside it chooses it in the browser.
   misses the next may have. With the pitch kept, 4 % faster and 3 % slower
   in the 5 dB room, 12 and 13 of 18. Not yet tried: a real microphone in a
   room.
+
+### One's own tunes in a DJ set {#tunes-in-a-set}
+
+Status:  settled 2026-12-21
+Decides: tunes-in-a-set
+
+A set with a tracklist opens into its tracks and is marked on every
+waveform; a downloaded one mostly has none. "Find my tunes in it", in the
+browser's right-click menu on what is longer than twelve minutes, listens
+it through against the tunes known by ear (#known-tunes), twenty seconds
+every ten, on a quarter of the cores (`snurra_known_tunes::parts_of`).
+
+- **A tune counts where two looks agree on where in it they are**, or one is
+  sure: in a mix two take turns while one goes over into the other, so a
+  look need not follow the last. Not the set itself, which the library has
+  learnt too, nor anything over twenty minutes, which is another set.
+- **What is found is the set's cue sheet**, beside it as the holder has what
+  is worked out ("Write everything into files next to the files"), or in the
+  cache where that is off or cannot be: so all that reads tracklists has it,
+  other programs too. It says in its first line that snurra wrote it. A
+  sheet or chapters from elsewhere are never written over. Where nothing is
+  known for a minute there is a track called "?".
+- Rejected: searching each set unasked. It is worth no more than the tunes
+  learnt, and done before the library is, it would have to be done again.
+- **The library's copies and versions of one tune take turns** in it: a run
+  that lies mostly under one with more looks is that one, and neighbours
+  whose names say the same tune are one track. Without that a radio mix of 97
+  minutes came out as 22 pieces of seven tunes.
+- **Measured** (2026-12-21). A set made of nine of the holder's tunes, each
+  at a tempo from 0.96 to 1.05 with the pitch kept or not, crossfaded over 16
+  s: the seven of them in the part looked through were found, each within ten
+  seconds of its place. With 529 garage tunes learnt, that radio mix from
+  the holder's folder gave the seven, three to six minutes of each, at 1.01
+  to 1.04 of their tempo, in 96 s on a busy machine; one of 100 minutes with
+  a host talking over it, found too. Nobody has compared these with what was
+  really played.
 
 ### A deck's waveform opened into its stems {#stem-lanes}
 

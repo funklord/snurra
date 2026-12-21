@@ -74,8 +74,31 @@ public:
 	 * says nothing. */
 	found_t find(const std::vector<float> &mono, double tempo = 1, const std::function<bool()> &stop = {});
 
+	/*
+	 * The tunes known that are in a DJ set, in the order they come: `path`
+	 * listened to from end to end, twenty seconds at a time and every ten.
+	 * One counts where two of those agree on where in it they are, or one is
+	 * sure. Not the set itself, nor anything longer than a tune is, which
+	 * would be another set or this one again. On threads of its own, a
+	 * quarter of the cores; `told` hears how far, 0 to 1, on the caller's.
+	 */
+	struct part_t {
+		QString path;
+		double from_s = 0, to_s = 0;   /* of the set, as far as it was heard */
+		double at_s = 0, tempo = 1;    /* where in it, at from_s */
+		int looks = 0, score = 0;      /* how many agreed, and the best of them */
+	};
+	std::vector<part_t> parts_of(const QString &path, const std::function<bool()> &stop = {}, const std::function<void(double)> &told = {});
+	static constexpr double LONGEST_TUNE_S = 20 * 60;
+
 private:
 	struct index_t;
+	/* Which tunes are looked for: all but `except` and those longer. */
+	struct among_t {
+		QString except;
+		double longest_s = 0;   /* 0, however long */
+	};
+	found_t find_in(const index_t &all, const std::vector<float> &mono, double tempo, const among_t &among, const std::function<bool()> &stop) const;
 	std::shared_ptr<const index_t> index();
 	QString loose(const QString &path) const;
 	const QString m_folder;
@@ -84,5 +107,16 @@ private:
 	QString m_index_stamp;
 	std::atomic<int> m_learnt{ 0 };
 };
+
+/*
+ * What parts_of found in `set`, as its cue sheet, which snurra_read_chapters
+ * reads and other programs too: beside it, or in the cache where that is
+ * not allowed (beside.h) or cannot be written. Where nothing is known for a
+ * while there is a track called "?". A sheet somebody else wrote is never
+ * written over. Its file, empty for none.
+ */
+QString snurra_put_tracks(const QString &set, const std::vector<snurra_known_tunes::part_t> &parts);
+/* Whether `set` has a tracklist that is not one of those. */
+bool snurra_has_own_tracks(const QString &set);
 
 #endif

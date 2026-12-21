@@ -37,6 +37,7 @@
 #include <QLabel>
 #include <QSettings>
 #include <QToolButton>
+#include <QTreeView>
 #endif
 #ifdef CONFIG_SNURRA_FOLLOWERS
 #include "snurra/drum_follower.h"
@@ -161,6 +162,7 @@ private slots:
 #ifdef CONFIG_SNURRA_KNOWN
 	void a_tune_of_ones_own_is_known_by_ear();
 	void what_was_learnt_is_gathered_and_replaced();
+	void ones_own_tunes_are_found_in_a_set();
 #endif
 	void it_sounds_like_the_year_its_file_does();
 	void a_file_comes_in_as_a_device_would_give_it();
@@ -426,6 +428,66 @@ void input_test::a_tune_of_ones_own_is_known_by_ear() {
 	QVERIFY2(std::abs(input->heard().tune_s - 36) < 0.2, qPrintable(QString::number(input->heard().tune_s)));
 	give(device, std::vector<float>(48000 * 6, 0.0f), 0, 48000 * 6, snurra_clock_us());
 	QTRY_VERIFY_WITH_TIMEOUT(input->heard().tune.isEmpty(), 20000);
+}
+
+/* Two tunes of one's own in a set, one of them faster, with a stranger
+ * between: found at their places, and the set opens into them. */
+void input_test::ones_own_tunes_are_found_in_a_set() {
+	constexpr int AT = 22050;
+	QTemporaryDir dir, music;
+	snurra_known_tunes &known = snurra_known_tunes::shared();
+	const QString one = wav_of(music, QStringLiteral("One.wav"), song(41, 90, AT), AT), two = wav_of(music, QStringLiteral("Two.wav"), song(42, 90, AT), AT);
+	QVERIFY(known.learn(one) && known.learn(two));
+	/* The library has it twice, as libraries do. */
+	QVERIFY(QFile::copy(two, music.filePath(QStringLiteral("Two, again.wav"))) && known.learn(music.filePath(QStringLiteral("Two, again.wav"))));
+	std::vector<float> set = song(41, 90, AT);
+	set.erase(set.begin(), set.begin() + 20 * AT);              /* 70 s of it, from 20 s in */
+	const std::vector<float> stranger = song(77, 90, AT), other = song(42, 90, AT);
+	set.insert(set.end(), stranger.begin(), stranger.end());    /* to 2:40 */
+	for (double at = 5 * AT; at < 90 * AT - 1; at += 1.03) set.push_back(other[size_t(at)]);
+	const QString path = wav_of(dir, QStringLiteral("Set.wav"), set, AT);
+	/* Itself learnt, as a library's sets are, and not taken for its own. */
+	QVERIFY(known.learn(path));
+	double told = 0;
+	const std::vector<snurra_known_tunes::part_t> parts = known.parts_of(path, {}, [&](double part) { told = part; });
+	for (const auto &part : parts) qInfo("%s: %.0f to %.0f s, from %.1f s in it at %.2f, %d looks", qUtf8Printable(part.path), part.from_s, part.to_s, part.at_s, part.tempo, part.looks);
+	QVERIFY(told > 0.9);
+	QCOMPARE(parts.size(), size_t(2));
+	QCOMPARE(parts[0].path, one);
+	QVERIFY(QFileInfo(parts[1].path).fileName().startsWith(QStringLiteral("Two")));
+	QVERIFY(parts[0].from_s < 1 && std::abs(parts[0].at_s - 20) < 0.5);
+	QVERIFY(std::abs(parts[1].from_s - 160) <= 12 && std::abs(parts[1].tempo - 1.03) < 0.011);
+	/* Given up at once. */
+	QVERIFY(known.parts_of(path, [] { return true; }).empty());
+
+	/* In the browser: a row for each, and one for what is not known. */
+	snurra_library library(dir.path());
+	library.resize(900, 600);
+	library.show();
+	QTRY_VERIFY_WITH_TIMEOUT(!library.loading() && library.shown().contains(path), 20000);
+	library.find_tunes_in({ path });
+	QVERIFY(library.finding_tunes());
+	QTRY_VERIFY_WITH_TIMEOUT(!library.finding_tunes(), 60000);
+	const std::vector<snurra_chapter> tracks = snurra_read_chapters(path);
+	QCOMPARE(tracks.size(), size_t(3));
+	QCOMPARE(tracks[0].title, QStringLiteral("One"));
+	QCOMPARE(tracks[1].title, QStringLiteral("?"));
+	QVERIFY(tracks[2].title.startsWith(QStringLiteral("Two")));
+	QVERIFY(std::abs(double(tracks[2].start_us) / 1e6 - parts[1].from_s) < 0.1);
+	const auto *view = library.findChild<QTreeView *>();
+	QVERIFY(view);
+	const QModelIndexList rows = view->model()->match(view->model()->index(0, 0), Qt::DisplayRole, QStringLiteral("Two"), 1, Qt::MatchContains | Qt::MatchRecursive);
+	QVERIFY(!rows.isEmpty() && rows[0].parent().isValid());
+	/* Its own sheet may be written again; another's is left. */
+	QVERIFY(!snurra_has_own_tracks(path));
+	QCOMPARE(snurra_put_tracks(path, parts), snurra_cue_of(path));
+	QFile sheet(dir.filePath(QStringLiteral("Set.cue")));
+	QVERIFY(sheet.open(QIODevice::WriteOnly | QIODevice::Truncate));
+	sheet.write("FILE \"Set.wav\" WAVE\n TRACK 01 AUDIO\n  TITLE \"By hand\"\n  INDEX 01 00:00:00\n");
+	sheet.close();
+	QVERIFY(snurra_has_own_tracks(path));
+	QVERIFY(snurra_put_tracks(path, parts).isEmpty());
+	QCOMPARE(snurra_read_chapters(path)[0].title, QStringLiteral("By hand"));
 }
 
 /* One changed since is learnt again, and the one before it gone; a torn

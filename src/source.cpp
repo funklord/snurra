@@ -1,4 +1,5 @@
 #include "snurra/source.h"
+#include "snurra/beats.h"
 #include "snurra/name_order.h"
 #include "snurra/live_input.h"
 #include "snurra/names.h"
@@ -1140,11 +1141,25 @@ static QString date_of(const QString &said) {
 
 static std::vector<snurra_chapter> chapters_in(const AVFormatContext *format);
 
-/* The cue sheet beside a file, where there is one. */
-static std::vector<snurra_chapter> cue_beside(const QString &path) {
+QString snurra_cue_beside(const QString &path) {
 	const QFileInfo info(path);
-	const QString beside = info.dir().filePath(info.completeBaseName() + QStringLiteral(".cue"));
-	return QFileInfo(beside).isFile() ? snurra_read_cue(beside, path) : std::vector<snurra_chapter>();
+	return info.dir().filePath(info.completeBaseName() + QStringLiteral(".cue"));
+}
+
+QString snurra_cue_kept(const QString &path) {
+	return QFileInfo(snurra_kept_file()).absolutePath() + QStringLiteral("/cues/") + snurra_kept_key(path, -1) + QStringLiteral(".cue");
+}
+
+QString snurra_cue_of(const QString &path) {
+	for (const QString &cue : { snurra_cue_beside(path), snurra_cue_kept(path) })
+		if (QFileInfo(cue).isFile()) return cue;
+	return QString();
+}
+
+/* The cue sheet of a file, where there is one. */
+static std::vector<snurra_chapter> cue_beside(const QString &path) {
+	const QString cue = snurra_cue_of(path);
+	return cue.isEmpty() ? std::vector<snurra_chapter>() : snurra_read_cue(cue, path);
 }
 
 snurra_tags snurra_read_tags(const QString &path) {

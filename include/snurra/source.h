@@ -280,6 +280,11 @@ void snurra_set_chapters_resolver(snurra_chapters_resolver resolver);
  * -- its name with .cue -- where the file has no chapters of its own, as
  * hydra writes one beside a saved mix. */
 std::vector<snurra_chapter> snurra_read_cue(const QString &cue, const QString &audio);
+/* Where a file's cue sheet is: beside it, or in the cache where snurra
+ * worked it out and it could not be put there; empty for none. */
+QString snurra_cue_beside(const QString &path);
+QString snurra_cue_kept(const QString &path);
+QString snurra_cue_of(const QString &path);
 
 /* Whether a drag might bring any, cheaply -- a folder not looked into --
  * for a drag still moving. */
