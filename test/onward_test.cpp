@@ -4,6 +4,10 @@
  * the beat; a deck synced and started on another's beat; and the space bar,
  * which pauses all of it and plays it again (the holder, 2026-12-19).
  */
+#include <QThreadPool>
+#include <atomic>
+#include <QScopeGuard>
+#include <QThread>
 #include <QtTest>
 
 #include <cmath>
@@ -95,6 +99,7 @@ class onward_test : public QObject {
 private slots:
 	void folders_come_one_after_the_other();
 	void the_player_plays_a_folder_and_on_into_the_next();
+	void a_folder_plays_on_while_the_pool_is_busy();
 	void a_deck_plays_on_into_the_next_folder();
 	void sync_starts_a_deck_on_the_beat_data();
 	void sync_starts_a_deck_on_the_beat();
@@ -152,7 +157,12 @@ void onward_test::the_player_plays_a_folder_and_on_into_the_next() {
 		return names;
 	};
 	for (const char *name : { "a/1.wav", "a/2.wav", "a/inside/1.wav", "b 2/1.wav" }) {
-		QTRY_COMPARE_WITH_TIMEOUT(playing(), QStringList{ QLatin1String(name) }, 10000);
+		/* Said where it stops: on the NAS (2026-12-22) it stopped with
+		 * nothing playing, run after every other class in one process. */
+		if (!QTest::qWaitFor([&] { return playing() == QStringList{ QLatin1String(name) }; }, 10000))
+			qWarning("waiting for %s: playing %s; the global pool has %d of %d threads busy", name, qPrintable(playing().join(QLatin1Char(','))),
+			         QThreadPool::globalInstance()->activeThreadCount(), QThreadPool::globalInstance()->maxThreadCount());
+		QCOMPARE(playing(), QStringList{ QLatin1String(name) });
 		/* What has been played goes: the window does not grow. */
 		QTRY_VERIFY_WITH_TIMEOUT(node.findChildren<snurra_tile *>().size() <= 2, 10000);
 		if (!qstrcmp(name, "a/2.wav")) node.step(1);   /* > goes there at once */
@@ -161,6 +171,37 @@ void onward_test::the_player_plays_a_folder_and_on_into_the_next() {
 	QTRY_COMPARE_WITH_TIMEOUT(playing(), QStringList(), 10000);   /* the last of them */
 	QTest::qWait(1000);
 	QCOMPARE(playing(), QStringList());
+}
+
+/* Played on while every thread of Qt's global pool is busy -- as a scan, a
+ * beat map and the lyrics' hearing keep them, and every class before this
+ * one left them on the NAS: the next file is still found and played. */
+void onward_test::a_folder_plays_on_while_the_pool_is_busy() {
+	QTemporaryDir dir;
+	const QDir root(dir.path());
+	make_folders(root, RATE * 2);
+	std::atomic<bool> done{ false };
+	const int busy = QThreadPool::globalInstance()->maxThreadCount();
+	for (int i = 0; i < busy; ++i)
+		QThreadPool::globalInstance()->start([&done] {
+			for (int waited = 0; waited < 300 && !done.load(); ++waited) QThread::msleep(100);
+		});
+	auto release = qScopeGuard([&done] {
+		done = true;
+		QThreadPool::globalInstance()->waitForDone(5000);
+	});
+	snurra_node node;
+	node.set_play_on(true, dir.path());
+	node.show();
+	node.play_file(root.filePath(QStringLiteral("a/1.wav")));
+	auto playing = [&] {
+		QStringList names;
+		for (snurra_tile *tile : node.findChildren<snurra_tile *>())
+			if (tile->playing()) names << root.relativeFilePath(tile->state().source);
+		return names;
+	};
+	QTRY_COMPARE_WITH_TIMEOUT(playing(), QStringList{ QStringLiteral("a/1.wav") }, 5000);
+	QTRY_COMPARE_WITH_TIMEOUT(playing(), QStringList{ QStringLiteral("a/2.wav") }, 8000);
 }
 
 void onward_test::a_deck_plays_on_into_the_next_folder() {

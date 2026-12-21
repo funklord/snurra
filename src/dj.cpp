@@ -4289,7 +4289,7 @@ void snurra_dj_private::cut_to(int i, const snurra_media &media) {
 	QPointer<snurra_dj> self = q;
 	QPointer<dj_deck> held = place;
 	run_onward();
-	QThreadPool::globalInstance()->start([this, self, held, stop, asked, rate, media, i] {
+	snurra_sound_ends::pool()->start([this, self, held, stop, asked, rate, media, i] {
 		const auto stopped = [stop] { return stop->load(); };
 		const snurra_sound_ends::next_t next = snurra_sound_ends::next_after(media.path, { media.path }, QString(), rate, stopped);
 		snurra_beat_grid grid;
@@ -4478,7 +4478,7 @@ void snurra_dj_private::look_next(int i) {
 	QPointer<snurra_dj> self = q;
 	QPointer<dj_deck> held = place;
 	const QString root = snurra_sound_ends::root_for(now, browser->folder());
-	QThreadPool::globalInstance()->start([this, self, held, stop, asked, rate, now, after, list, in_list, root, i] {
+	snurra_sound_ends::pool()->start([this, self, held, stop, asked, rate, now, after, list, in_list, root, i] {
 		const auto stopped = [stop] { return stop->load(); };
 		/* Past the last, into the next folder: where what was listed is the
 		 * whole of the tune's own, or the tune was of none of it. A search, a

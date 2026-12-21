@@ -3,6 +3,7 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QLoggingCategory>
+#include <QThreadPool>
 
 #include <algorithm>
 #include <cmath>
@@ -163,4 +164,15 @@ snurra_sound_ends::next_t snurra_sound_ends::next_after(const QString &now, cons
 		folder = QFileInfo(files.first()).absolutePath();
 		qCDebug(ends_log, "after %s, on into %s: %d to play", qUtf8Printable(now), qUtf8Printable(folder), int(files.size()));
 	}
+}
+
+QThreadPool *snurra_sound_ends::pool() {
+	/* Made once and kept: two, a deck's and a window's looking at once. */
+	static QThreadPool *made = [] {
+		QThreadPool *one = new QThreadPool;
+		one->setMaxThreadCount(2);
+		one->setObjectName(QStringLiteral("snurra-next"));
+		return one;
+	}();
+	return made;
 }

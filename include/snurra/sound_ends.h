@@ -3,6 +3,8 @@
 
 #include <QStringList>
 
+class QThreadPool;
+
 #include <cstdint>
 #include <functional>
 #include <vector>
@@ -58,6 +60,12 @@ struct next_t {
 	std::vector<float> begins;   /* its first tenth of a second of sound */
 };
 next_t next_after(const QString &now, const QStringList &after, const QString &root, int rate, const std::function<bool()> &stop);
+
+/* Where to look for the next: threads of its own, not Qt's global pool,
+ * where a scan, a beat map or the lyrics' hearing may hold every thread
+ * for minutes, and the next was found after the last had ended -- or
+ * never played (onward_test, a_folder_plays_on_while_the_pool_is_busy). */
+QThreadPool *pool();
 }
 
 #endif

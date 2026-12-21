@@ -1485,7 +1485,7 @@ void snurra_node::look_on(snurra_tile *last) {
 	const QString root = m_play_on_root.isEmpty() ? snurra_sound_ends::root_for(now, snurra_library::usual_folder()) : m_play_on_root;
 	QPointer<snurra_node> self = this;
 	QPointer<snurra_tile> held = last;
-	QThreadPool::globalInstance()->start([self, held, stop, rate, now, root] {
+	snurra_sound_ends::pool()->start([self, held, stop, rate, now, root] {
 		const snurra_sound_ends::next_t next =
 		        snurra_sound_ends::next_after(now, snurra_sound_ends::after_in_folder(now), root, rate, [stop] { return stop->load(); });
 		QMetaObject::invokeMethod(QCoreApplication::instance(), [self, held, stop, now, next] {
