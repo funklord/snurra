@@ -181,6 +181,7 @@ private slots:
 	void the_control_moved_is_told_from_the_noise();
 	void a_controller_learned_by_holding_moves_the_deck();
 	void a_nested_track_is_brought_to_the_level_its_deck_would_give();
+	void a_set_rung_out_plays_again_when_sought_back();
 	void a_player_in_a_tile_beats_with_the_track_it_sounds();
 	void a_follower_reads_the_track_a_players_deck_sounds();
 	void a_browse_knob_and_load_buttons_fill_the_decks();
@@ -2365,6 +2366,48 @@ void embed_test::a_nested_track_is_brought_to_the_level_its_deck_would_give() {
 	}
 	QVERIFY(compared > 1000);
 }
+
+#ifdef CONFIG_SNURRA_FX
+/*
+ * A set through an effect plays on past its end until it has rung out,
+ * its tracks closed by then. Sought back into it -- a click on its
+ * waveform, play from the start -- it plays its tracks again, through
+ * the effect again, where it read past the end of the closed ones.
+ */
+void embed_test::a_set_rung_out_plays_again_when_sought_back() {
+	QTemporaryDir dir;
+	const QString path = dir.filePath(QStringLiteral("short.wav"));
+	{
+		QFile file(path);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav(48000 / 2));
+	}
+	std::vector<snurra_tile_state> player(1);
+	player[0].source = path;
+	player[0].duration_us = 500000;
+	snurra_desk desk;
+	desk.master.kind = snurra_fx::reverb;
+	desk.master.on = true;
+	std::unique_ptr<snurra_source> source = snurra_open_timeline(player, 48000, desk);
+	QVERIFY(source);
+	std::vector<float> out(2 * 1024);
+	int64_t read = 0;
+	while (!source->at_end() && read < int64_t(48000) * 400) read += source->read(out.data(), 1024);
+	QVERIFY(source->at_end());
+	QVERIFY2(read > source->length(), qPrintable(QString::number(read)));
+	source->seek(0);
+	QVERIFY(!source->at_end());
+	float loudest = 0;
+	int64_t again = 0;
+	while (again < source->length()) {
+		const int n = source->read(out.data(), 1024);
+		QVERIFY(n > 0 && n <= 1024);
+		for (int i = 0; i < 2 * n; ++i) loudest = std::max(loudest, std::abs(out[size_t(i)]));
+		again += n;
+	}
+	QVERIFY2(loudest > 0.05f, qPrintable(QString::number(loudest)));
+}
+#endif
 
 /*
  * Sync with a player in a deck (project.md sec 3f: "sync follows the beat

@@ -152,7 +152,7 @@ struct snurra_desk {
  * heard most. Where the set ends the effects are let go, and the source
  * goes on past its length() until an echo or a reverb has rung out (five
  * minutes at most). Read from the start: a seek does not take an effect
- * back.
+ * back, but one back into the set after it rang out begins it all again.
  */
 std::unique_ptr<snurra_source> snurra_open_timeline(const std::vector<snurra_tile_state> &states, int rate, const snurra_desk &desk);
 

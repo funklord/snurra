@@ -7,6 +7,7 @@
 #include "snurra/timeline.h"
 
 #include <QList>
+#include <QLoggingCategory>
 #include <QObject>
 #include <QSettings>
 
@@ -23,6 +24,8 @@
 #include "snurra/stretch.h"
 #include "snurra/tile.h"
 #include "snurra/tile_state.h"
+
+Q_LOGGING_CATEGORY(timeline_log, "snurra.timeline", QtInfoMsg)
 
 namespace {
 
@@ -247,13 +250,12 @@ public:
 			m_out.push_back(after >= 0 && !order[size_t(after)]->hand_faded ? m_timeline.overlap(int(i)) : 0);
 			m_length = std::max(m_length, m_ends.back());
 		}
-		for (const snurra_fx_settings &asked : desk.effects) m_channels.push_back(effect_of(asked));
-		m_master = effect_of(desk.master);
+		m_effects_asked = desk.effects;
+		m_master_asked = desk.master;
 #ifdef CONFIG_SNURRA_FOLLOWERS
 		m_followers = desk.followers;
 #endif
-		m_ringing = m_master.unit != nullptr || follows();
-		for (const effect &one : m_channels) m_ringing = m_ringing || one.unit;
+		make_effects();
 	}
 
 	int read(float *out, int frames) override {
@@ -280,7 +282,19 @@ public:
 	}
 
 	bool at_end() const override { return m_position >= m_length && !m_ringing; }
-	void seek(int64_t frame) override { m_position = std::clamp<int64_t>(frame, 0, m_length); }
+	void seek(int64_t frame) override {
+		m_position = std::clamp<int64_t>(frame, 0, m_length);
+		/* Back into the set after it rang out: its tracks were closed and
+		 * its effects let go, so all is begun again as at the start. */
+		if (m_rung > 0 && m_position < m_length) {
+			qCDebug(timeline_log, "the set sought back to frame %lld after ringing out %lld frames: its parts and effects begun again",
+			        (long long)m_position, (long long)m_rung);
+			m_voices.clear();
+			m_voices.resize(m_parts.size());
+			m_rung = 0;
+			make_effects();
+		}
+	}
 	int64_t position() const override { return m_position; }
 	int64_t length() const override { return m_length; }
 	void set_interrupt(std::function<bool()> interrupted) override {
@@ -303,6 +317,15 @@ private:
 		double phase = -1;
 	};
 	static constexpr int STEP = 512;   /* frames an effect is given at once */
+
+	/* The desk's effects as asked, on, and the set ringing on through them. */
+	void make_effects() {
+		m_channels.clear();
+		for (const snurra_fx_settings &asked : m_effects_asked) m_channels.push_back(effect_of(asked));
+		m_master = effect_of(m_master_asked);
+		m_ringing = m_master.unit != nullptr || follows();
+		for (const effect &one : m_channels) m_ringing = m_ringing || one.unit;
+	}
 
 	effect effect_of(const snurra_fx_settings &asked) const {
 		effect made;
@@ -555,6 +578,8 @@ private:
 	effect m_master;
 	bool m_ringing = false;   /* a desk's effects go on past the set's end */
 	int64_t m_rung = 0;
+	std::vector<snurra_fx_settings> m_effects_asked;
+	snurra_fx_settings m_master_asked;
 	int64_t m_length = 0;
 	int64_t m_position = 0;
 };
