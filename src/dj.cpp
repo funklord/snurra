@@ -5373,7 +5373,20 @@ void snurra_dj_private::jog(int i, bool touch, bool off, int step) {
 		deck->jog_release->setSingleShot(true);
 		deck->jog_release->setInterval(120);
 		QObject::connect(deck->jog_release, &QTimer::timeout, deck, [deck] {
-			if (deck->tile && !deck->jog_touched) deck->tile->hold_by_hand(false);
+			if (!deck->tile || deck->jog_touched) return;
+			snurra_tile *tile = deck->tile.data();
+			snurra_deck *sound = tile->deck();
+			deck->tile->hold_by_hand(false);
+			/* Paused, where the hand put it, whether or not the sound's
+			 * own thread came by while it held: one that did not -- a
+			 * loaded machine, a long buffer -- left the record where it
+			 * was (the S4's test on the NAS, 2026-12-22). */
+			if (!tile->playing()) {
+				const double rate = std::max(1, sound->rate());
+				const double now = double(sound->position_at(snurra_clock_us()));
+				const qint64 off_us = qint64(std::llround((deck->jog_hand - now) / rate * 1e6));
+				if (std::abs(off_us) > 1000) tile->seek_by(off_us);
+			}
 		});
 	}
 	deck->jog_release->start();
