@@ -1997,11 +1997,14 @@ void video_test::planes_carry_ffmpegs_colours() {
 		QVERIFY(reference.waitForFinished(60000));
 		const QByteArray rgb = reference.readAllStandardOutput();
 		QCOMPARE(rgb.size(), 64 * 48 * 3);
+		/* Asked as it opens; the frames it made before it was asked carry
+		 * none, so one well after them is looked at (the colour is the
+		 * same throughout). */
 		snurra_video video(path);
 		video.set_planes_wanted(true, 0, true);
 		QTRY_VERIFY_WITH_TIMEOUT(video.opened(), 5000);
 		snurra_video_frame frame;
-		QTRY_VERIFY_WITH_TIMEOUT((frame = video.frame_at(100000)).valid(), 5000);
+		QTRY_VERIFY_WITH_TIMEOUT((frame = video.frame_at(600000)).valid() && frame.pts_us >= 500000, 5000);
 		QVERIFY2(frame.planes, "the frame came without its planes");
 		QVERIFY2(frame.image.isNull(), "a picture was made where none was asked");
 		const snurra_video_planes &planes = *frame.planes;
@@ -2040,7 +2043,7 @@ void video_test::planes_carry_ffmpegs_colours() {
 	video.set_planes_wanted(true, 32, true);
 	QTRY_VERIFY_WITH_TIMEOUT(video.opened(), 5000);
 	snurra_video_frame frame;
-	QTRY_VERIFY_WITH_TIMEOUT((frame = video.frame_at(100000)).valid(), 5000);
+	QTRY_VERIFY_WITH_TIMEOUT((frame = video.frame_at(600000)).valid() && frame.pts_us >= 500000, 5000);
 	QVERIFY(frame.planes);
 	QCOMPARE(frame.image.width(), 32);
 #endif
