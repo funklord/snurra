@@ -8933,9 +8933,20 @@ void embed_test::a_recording_is_what_was_sent_out() {
 	QCOMPARE(one.size(), 1);
 	const std::vector<float> made = frames_of(QDir(into).filePath(one.first()));
 	QVERIFY2(made.size() > 2 * 48000, qPrintable(QString::number(made.size() / 2)));
-	const double worst = off_what_was_sent(made, captured(captures.path()));
+	/* What was sent is captured along the clock, its last part a moment
+	 * after the recording has stopped: read at once on a loaded machine (the
+	 * NAS, twice), it was shorter than the recording's end, which then fitted
+	 * nowhere in it. It is given a while to catch up. */
+	double worst = 1e9;
+	size_t sent_frames = 0;
+	QTRY_VERIFY2_WITH_TIMEOUT((worst = off_what_was_sent(made, [&] {
+		                          const std::vector<float> sent = captured(captures.path());
+		                          sent_frames = sent.size() / 2;
+		                          return sent;
+	                          }())) <= 1.0 / 8388608,
+	                          qPrintable(QStringLiteral("at worst %1 from what was sent; %2 frames recorded, %3 captured").arg(worst).arg(made.size() / 2).arg(sent_frames)),
+	                          5000);
 	qInfo("%.3f s recorded, at worst %.3g from what was sent", double(made.size() / 2) / 48000, worst);
-	QVERIFY2(worst <= 1.0 / 8388608, qPrintable(QString::number(worst)));
 	float loudest = 0;
 	for (float v : made) loudest = std::max(loudest, std::abs(v));
 	QVERIFY(loudest > 0.1f);
