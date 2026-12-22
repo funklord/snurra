@@ -1051,7 +1051,9 @@ public:
 	 */
 	void draw_on_card() {
 #if SNURRA_GL
-		if (m_gl || !snurra_video_gl_usable()) return;
+		/* Not inside the player's window, all of which would then be
+		 * drawn through OpenGL. */
+		if (m_gl || snurra_fills_inside() || !snurra_video_gl_usable()) return;
 		m_gl = new snurra_video_gl(this);
 		m_gl->setGeometry(rect());
 		m_gl->paint_over = [this](QPainter &painter, const QRect &at) { paint_over(painter, at); };
@@ -2233,6 +2235,7 @@ void snurra_tile::show_jumps() {
  */
 void snurra_tile::read_video(bool open, std::shared_ptr<snurra_bytes> bytes) {
 	m_last_picture = QImage();   /* another film's is not this one's */
+	m_last_frame = {};
 	m_video = bytes ? std::make_unique<snurra_video>(std::move(bytes), m_state.source)
 	                : std::make_unique<snurra_video>(m_state.source);
 	QPointer<snurra_tile> self = this;
@@ -2477,19 +2480,13 @@ void snurra_tile::show_video_frame() {
 	int shown = 0;
 	if (drawer) shown = fitted_width(m_view);
 	/* Full screen on the card, the frames carry their planes and a
-	 * picture only as wide as the drawer and the screen ask. */
-	const bool planes = m_full && static_cast<snurra_video_view *>(m_full.data())->draws_planes();
-	int pictured = shown;
+	 * picture only as wide as the drawer and the screen ask (want_planes). */
+	m_drawer_width = shown;
 	if (m_full) shown = std::max(shown, fitted_width(m_full));
 	m_view_width = shown;
 	/* And the screen's, while it asks (picture_now). */
-	if (snurra_clock_us() - m_asked_width_at < 1000000) {
-		shown = std::max(shown, m_asked_width);
-		pictured = std::max(pictured, m_asked_width);
-	}
-	m_pictured_width = pictured;
-	m_planes_wanted = planes;
-	m_video->set_planes_wanted(planes, pictured);
+	if (snurra_clock_us() - m_asked_width_at < 1000000) shown = std::max(shown, m_asked_width);
+	want_planes();
 	if (shown > 0) m_video->set_shown_width(shown);
 	const qint64 heard = qint64(snurra_frames_to_us(m_deck->position_at(snurra_clock_us()), m_deck->rate()));
 	const qint64 picture = heard + m_sound_delay;
@@ -2537,7 +2534,7 @@ QImage snurra_tile::picture_now(int width) {
 		m_asked_width = width;
 		m_asked_width_at = snurra_clock_us();
 		m_video->set_shown_width(std::max(width, m_view_width));
-		if (m_planes_wanted) m_video->set_planes_wanted(true, std::max(width, m_pictured_width));
+		want_planes();
 	}
 	const qint64 heard = qint64(snurra_frames_to_us(m_deck->position_at(snurra_clock_us()), m_deck->rate()));
 	const QImage now = m_video->frame_at(heard + m_sound_delay).image;
@@ -2545,10 +2542,40 @@ QImage snurra_tile::picture_now(int width) {
 	return now.isNull() ? m_last_picture : now;
 }
 
-/* No view draws the planes now: pictures alone, as wide as shown. */
+snurra_video_frame snurra_tile::frame_now(int width) {
+	if (!m_video) return {};
+	m_screen_planes_at = snurra_clock_us();
+	/* A layout given no planes is made as wide as it is shown. */
+	if (width > 0) m_video->set_shown_width(std::max(width, m_view_width));
+	want_planes();
+	const qint64 heard = qint64(snurra_frames_to_us(m_deck->position_at(snurra_clock_us()), m_deck->rate()));
+	const snurra_video_frame now = m_video->frame_at(heard + m_sound_delay);
+	if (now.valid()) m_last_frame = now;
+	return now.valid() ? now : m_last_frame;
+}
+
+/*
+ * Whether the frames carry their planes, and how wide a picture beside
+ * them, decided in one place for every view, so two do not take turns:
+ * planes while the full-screen view draws them or the screen asked for
+ * them in the last second (frame_now); a picture as wide as the drawer
+ * shows it and as picture_now asked in the last second.
+ */
+void snurra_tile::want_planes() {
+	if (!m_video) return;
+	const qint64 now = snurra_clock_us();
+	const bool full = m_full && static_cast<snurra_video_view *>(m_full.data())->draws_planes();
+	const bool planes = full || now - m_screen_planes_at < 1000000;
+	int pictured = m_drawer_width;
+	if (now - m_asked_width_at < 1000000) pictured = std::max(pictured, m_asked_width);
+	m_planes_wanted = planes;
+	m_video->set_planes_wanted(planes, pictured);
+}
+
+/* No view draws the planes now, maybe: asked again. */
 void snurra_tile::planes_no_more() {
-	m_planes_wanted = false;
-	if (m_video) m_video->set_planes_wanted(false, 0);
+	m_drawer_width = m_view && video_open() ? m_drawer_width : 0;
+	want_planes();
 }
 
 void snurra_tile::set_full_screen(bool full) {

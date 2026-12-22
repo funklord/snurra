@@ -18,6 +18,7 @@
 #include "snurra/deck.h"
 #include "snurra/source.h"
 #include "snurra/tile_state.h"
+#include "snurra/video.h"
 
 class QGridLayout;
 class QHBoxLayout;
@@ -33,7 +34,6 @@ class snurra_deck;
 class snurra_timeline;
 class snurra_engine;
 class snurra_peaks;
-class snurra_video;
 class snurra_video_view;
 class snurra_subtitles;
 class snurra_waveform;
@@ -530,6 +530,9 @@ public:
 	bool has_video() const { return m_view != nullptr; }
 	/* The picture for what is heard now; null without one. */
 	QImage picture_now(int width = 0);   /* `width`: how wide it is shown there, in pixels */
+	/* The same as a frame, with its planes, for a screen that draws them
+	 * on the graphics card (video_gl.h); `width` as picture_now's. */
+	snurra_video_frame frame_now(int width);
 	/* Asked at each picture shown: another to mix over it, and how much
 	 * of it, 0 to 1 -- a window's one picture through a crossfade (sec
 	 * 3b). */
@@ -632,6 +635,7 @@ private:
 	void read_beats(std::shared_ptr<snurra_bytes> bytes);
 	void build_video_drawer(bool open);
 	void planes_no_more();
+	void want_planes();
 	void fit_video_drawer();
 	void show_video_frame();
 	void find_subtitles();
@@ -647,7 +651,9 @@ private:
 	int m_asked_width = 0;          /* and the screen's, asked at */
 	qint64 m_asked_width_at = 0;
 	bool m_planes_wanted = false;   /* full screen on the card: frames carry their planes */
-	int m_pictured_width = 0;       /* and their picture as wide as the rest ask */
+	int m_drawer_width = 0;         /* the drawer's picture, 0 closed or covered */
+	qint64 m_screen_planes_at = INT64_MIN / 2;   /* when the screen last asked for planes */
+	snurra_video_frame m_last_frame;   /* frame_now's last, given while none comes */
 	QToolButton *m_pull;
 	QToolButton *m_close = nullptr;
 	bool m_bar_shown = true;

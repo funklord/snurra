@@ -171,6 +171,12 @@ void snurra_video_gl::initializeGL() {
 }
 
 void snurra_video_gl::show_frame(const snurra_video_frame &frame) {
+	/* The frame held already -- a screen asks more often than frames
+	 * come, or stands paused: painted again, not uploaded again. */
+	if (frame.planes ? frame.planes == m_planes : (!m_planes && frame.image.cacheKey() == m_image.cacheKey())) {
+		update();
+		return;
+	}
 	if (frame.planes) {
 		m_planes = frame.planes;
 		m_image = QImage();

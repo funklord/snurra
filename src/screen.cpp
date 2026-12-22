@@ -31,6 +31,9 @@
 #include "snurra/lyrics_maker.h"
 #include "snurra/separate.h"
 #include "snurra/tile.h"
+#if SNURRA_GL
+#include "snurra/video_gl.h"
+#endif
 
 Q_LOGGING_CATEGORY(screen_log, "snurra.screen", QtInfoMsg)
 
@@ -104,8 +107,31 @@ snurra_screen::snurra_screen(std::function<QList<snurra_tile *>()> tiles, QWidge
 	m_timer->setInterval(33);
 	connect(m_timer, &QTimer::timeout, this, [this] {
 		look();
+#if SNURRA_GL
+		if (on_card()) return m_gl->show_frame(m_frame);
+#endif
 		update();
 	});
+	/* Made before the window is first shown: added to a window already
+	 * on the screen, it stayed black (2026-12-22). */
+#if SNURRA_GL
+	if (!snurra_fills_inside() && snurra_video_gl_usable()) {
+		m_gl = new snurra_video_gl(this);
+		m_gl->setGeometry(rect());
+		m_gl->paint_over = [this](QPainter &painter, const QRect &) {
+			const bool video = m_frame.planes || !m_picture.isNull();
+			painter.setRenderHint(QPainter::Antialiasing);
+			if (!video && (m_behind == moving || m_behind == video_else_moving)) paint_moving(painter);
+			paint_words(painter, video);
+		};
+		m_gl->on_failed = [this] {
+			m_gl->hide();
+			m_frame = {};
+			update();
+		};
+		qCDebug(screen_log, "drawn on the graphics card");
+	}
+#endif
 }
 
 snurra_screen::~snurra_screen() {
@@ -143,9 +169,32 @@ void snurra_screen::watch(bool on) {
 	}
 }
 
+/*
+ * A window of its own, the picture drawn on the graphics card where it
+ * can be (video_gl.h, project.md #video-on-the-card): the deck's frames
+ * as planes, and the moving picture and the words painted over them. Not
+ * where it fills inside another window, which would be drawn through
+ * OpenGL whole.
+ */
+bool snurra_screen::on_card() const {
+#if SNURRA_GL
+	return m_gl && !m_gl->failed();
+#else
+	return false;
+#endif
+}
+
+void snurra_screen::resizeEvent(QResizeEvent *event) {
+#if SNURRA_GL
+	if (m_gl) m_gl->setGeometry(rect());
+#endif
+	QWidget::resizeEvent(event);
+}
+
 void snurra_screen::showEvent(QShowEvent *event) {
 	QWidget::showEvent(event);
 	qCDebug(screen_log, "shown");
+
 	watch(true);
 	m_timer->start();
 	look();
@@ -209,8 +258,16 @@ void snurra_screen::look() {
 		}
 	}
 	const bool video = m_tile && m_tile->has_video() && (m_behind == video_else_moving || m_behind == video_else_black);
-	m_picture = video ? m_tile->picture_now(int(std::lround(width() * devicePixelRatioF()))) : QImage();
-	if (m_behind == moving || (m_picture.isNull() && m_behind == video_else_moving)) hear_sound();
+	const int wide = int(std::lround(width() * devicePixelRatioF()));
+	m_frame = {};
+	if (video && on_card()) {
+		m_frame = m_tile->frame_now(wide);
+		m_picture = m_frame.planes ? QImage() : m_frame.image;
+	} else {
+		m_picture = video ? m_tile->picture_now(wide) : QImage();
+	}
+	const bool pictured = m_frame.planes || !m_picture.isNull();
+	if (m_behind == moving || (!pictured && m_behind == video_else_moving)) hear_sound();
 }
 
 void snurra_screen::load_lyrics(const QString &source) {
@@ -348,6 +405,7 @@ void snurra_screen::paint_words(QPainter &painter, bool over_video) {
 }
 
 void snurra_screen::paintEvent(QPaintEvent *) {
+	if (on_card()) return;   /* the card's widget covers it */
 	QPainter painter(this);
 	painter.setRenderHint(QPainter::Antialiasing);
 	painter.fillRect(rect(), Qt::black);

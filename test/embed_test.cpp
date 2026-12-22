@@ -12181,12 +12181,17 @@ void embed_test::the_screen_shows_the_film_of_the_deck_heard_most() {
 		const QImage shown = screen->grab().toImage();
 		return shown.pixelColor(shown.width() / 2, shown.height() / 2);
 	};
-	QTRY_COMPARE_WITH_TIMEOUT(screen->film().size(), QSize(320, 240), 8000);
-	QTRY_VERIFY_WITH_TIMEOUT(middle().red() > 180 && middle().blue() < 80, 2500);
-	QTRY_VERIFY_WITH_TIMEOUT(middle().blue() > 180 && middle().red() < 80, 8000);
+	/* On the graphics card, where there is one, from the frame's planes. */
+	auto film_size = [screen] {
+		const snurra_video_frame frame = screen->film_frame();
+		return frame.planes ? frame.planes->shown : screen->film().size();
+	};
+	QTRY_COMPARE_WITH_TIMEOUT(film_size(), QSize(320, 240), 8000);
+	QTRY_VERIFY2_WITH_TIMEOUT(middle().red() > 180 && middle().blue() < 80, qPrintable(middle().name()), 2500);
+	QTRY_VERIFY2_WITH_TIMEOUT(middle().blue() > 180 && middle().red() < 80, qPrintable(middle().name()), 8000);
 	screen->set_behind(snurra_screen::black);
 	screen->look();
-	QVERIFY(screen->film().isNull());
+	QVERIFY(screen->film().isNull() && !screen->film_frame().planes);
 #else
 	QSKIP("built without the lyrics (CONFIG_SNURRA_LYRICS)");
 #endif

@@ -8040,7 +8040,15 @@ controls; each tile very compact but resizeable).
   itself; `$SNURRA_HWDEC=0` says never. The picture handed to the card
   without the copy back (CUDA-GL interop, dmabuf) would save the last
   upload; not done, as the copy is now most of what is left and works
-  with every device the same way.
+  with every device the same way. The dancefloor's screen (sec 3h), a window of
+  its own, is drawn the same way: the deck's frames as planes
+  (`frame_now`), the moving picture and the words painted over them;
+  the card's widget is made with the window, as one added to a window
+  already shown stayed black. Neither goes on the card where windows
+  fill the player's own (in-window mode), which would draw all of it
+  through OpenGL. Which frames carry planes, and how wide a picture
+  beside them, is decided in one place for the drawer, full screen and
+  the screen (`want_planes`), so two views do not take turns.
   **Pictures are converted by libswscale
   where the build has it, since 2026-12-22** (snurra.pri, `SNURRA_SWSCALE`):
   the holder found full screen poor again, and on the ml350 a 4K VP9 film
