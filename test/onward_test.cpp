@@ -159,10 +159,16 @@ void onward_test::the_player_plays_a_folder_and_on_into_the_next() {
 	for (const char *name : { "a/1.wav", "a/2.wav", "a/inside/1.wav", "b 2/1.wav" }) {
 		/* Said where it stops: on the NAS (2026-12-22) it stopped with
 		 * nothing playing, run after every other class in one process. */
-		if (!QTest::qWaitFor([&] { return playing() == QStringList{ QLatin1String(name) }; }, 10000))
-			qWarning("waiting for %s: playing %s; the global pool has %d of %d threads busy", name, qPrintable(playing().join(QLatin1Char(','))),
-			         QThreadPool::globalInstance()->activeThreadCount(), QThreadPool::globalInstance()->maxThreadCount());
-		QCOMPARE(playing(), QStringList{ QLatin1String(name) });
+		/* In the failure's own words: the warnings of a test after 2000 of
+		 * the process's are not printed, and in one process they had been. */
+		const bool came = QTest::qWaitFor([&] { return playing() == QStringList{ QLatin1String(name) }; }, 10000);
+		QStringList tiles;
+		for (snurra_tile *tile : node.findChildren<snurra_tile *>())
+			tiles << QStringLiteral("%1 %2 at %3 of %4").arg(root.relativeFilePath(tile->state().source), tile->playing() ? QStringLiteral("playing") : QStringLiteral("stopped"))
+			                 .arg(tile->state().position_now() / 1000).arg(tile->deck()->length() * 1000 / RATE);
+		QVERIFY2(came, qPrintable(QStringLiteral("waiting for %1, playing [%2]; tiles: %3; the global pool %4 of %5 busy")
+		                                  .arg(QLatin1String(name), playing().join(QLatin1Char(',')), tiles.join(QStringLiteral("; ")))
+		                                  .arg(QThreadPool::globalInstance()->activeThreadCount()).arg(QThreadPool::globalInstance()->maxThreadCount())));
 		/* What has been played goes: the window does not grow. */
 		QTRY_VERIFY_WITH_TIMEOUT(node.findChildren<snurra_tile *>().size() <= 2, 10000);
 		if (!qstrcmp(name, "a/2.wav")) node.step(1);   /* > goes there at once */
