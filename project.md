@@ -8022,8 +8022,11 @@ controls; each tile very compact but resizeable).
   painted onto it: snurra 1.82, decoding 1.11 of it (mpv's 1.06), the
   rest mostly the upload, 5.6 ms a frame. The drawer, covered full screen
   on the same screen, is given no frames then (its 264-wide picture cost
-  9.5 ms a frame). 8-bit planar YUV and NV12 go as planes; 10-bit and the
-  rest are converted here and drawn from the picture. Not where OpenGL's
+  9.5 ms a frame). 8-bit planar YUV and NV12 go as planes, and on desktop
+  OpenGL (not ES 2) planar 9- to 16-bit and P010 too, as 16-bit textures;
+  the rest are converted here and drawn from the picture. A 4K HEVC 10-bit
+  film, decoded on the card into P010: 0.48 processors, 7.7 ms a frame the
+  upload, against 1.03 and the X server 0.21 drawn by the processors. Not where OpenGL's
   renderer is a processor's -- llvmpipe in Xvfb: mpv there took 2.3
   processors and dropped 450 frames in 20 s, so the card is asked for
   only when it is one -- nor with `$SNURRA_VIDEO_GL=0`, nor on Android

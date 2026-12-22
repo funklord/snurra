@@ -23,11 +23,16 @@ class snurra_subtitles;
 /*
  * A decoded picture as the decoder gave it, YUV, for a view that turns it
  * into colour itself -- on the graphics card (video_gl.h) -- rather than a
- * picture converted here. Planar 8-bit YUV (4:2:0, 4:2:2, 4:4:4) or NV12;
+ * picture converted here. Planar YUV (4:2:0, 4:2:2, 4:4:4) or NV12, in
+ * bytes; with `deep`, 16-bit little-endian samples -- planar 10-bit, its
+ * value in the low bits, or P010, NV12's 10-bit kin, in the high ones.
  * `keep` holds the decoder's buffers for as long as this is held.
  */
 struct snurra_video_planes {
 	enum layout_t { planar, nv12 } layout = planar;
+	bool deep = false;                      /* 16-bit samples */
+	int depth = 8;                          /* bits of each sample that count */
+	bool high_bits = false;                 /* P010: those bits at the top of the 16 */
 	int width = 0, height = 0;              /* the luma plane's */
 	int chroma_shift_x = 1, chroma_shift_y = 1;
 	const uint8_t *data[3] = { nullptr, nullptr, nullptr };
@@ -93,8 +98,9 @@ public:
 	/* A view that draws the planes itself is showing it: frames carry
 	 * them, and their picture is made only `image_width` wide -- for the
 	 * drawer, the screen -- or none at 0. A layout with no planes is
-	 * made at the shown width as before. */
-	void set_planes_wanted(bool wanted, int image_width);
+	 * made at the shown width as before. `deep`: the view takes 16-bit
+	 * samples too (10-bit films). */
+	void set_planes_wanted(bool wanted, int image_width, bool deep = false);
 
 	snurra_video_frame frame_at(int64_t us);
 	/* Pictures decoded so far, shown or not: what a seek cost. */
@@ -142,6 +148,7 @@ private:
 	std::atomic<int64_t> m_length_us{ 0 };
 	std::atomic<int> m_widest{ 1280 };
 	std::atomic<bool> m_planes_wanted{ false };
+	std::atomic<bool> m_deep_wanted{ false };
 	std::atomic<int> m_image_width{ 0 };   /* with planes: how wide the picture beside them */
 	std::atomic<int64_t> m_decoded{ 0 };
 	std::atomic<int64_t> m_convert_ns{ 0 };

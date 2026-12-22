@@ -1953,6 +1953,8 @@ void video_test::colours_are_ffmpegs_own_data() {
 	QTest::newRow("BT.709 4:4:4") << QStringList{ QStringLiteral("-vf"), QStringLiteral("scale=out_color_matrix=bt709,format=yuv444p"),
 		                                       QStringLiteral("-colorspace"), QStringLiteral("bt709") };
 	QTest::newRow("NV12") << QStringList{ QStringLiteral("-vf"), QStringLiteral("format=nv12"), QStringLiteral("-c:v"), QStringLiteral("rawvideo") };
+	QTest::newRow("BT.709 10-bit") << QStringList{ QStringLiteral("-vf"), QStringLiteral("scale=out_color_matrix=bt709,format=yuv420p10le"),
+		                                        QStringLiteral("-colorspace"), QStringLiteral("bt709") };
 	/* Decoded on the graphics card where there is one (CUDA's comes back
 	 * as NV12), else by the processors. */
 	QTest::newRow("h264") << QStringList{ QStringLiteral("-vf"), QStringLiteral("format=yuv420p"), QStringLiteral("-c:v"), QStringLiteral("libx264"),
@@ -1996,7 +1998,7 @@ void video_test::planes_carry_ffmpegs_colours() {
 		const QByteArray rgb = reference.readAllStandardOutput();
 		QCOMPARE(rgb.size(), 64 * 48 * 3);
 		snurra_video video(path);
-		video.set_planes_wanted(true, 0);
+		video.set_planes_wanted(true, 0, true);
 		QTRY_VERIFY_WITH_TIMEOUT(video.opened(), 5000);
 		snurra_video_frame frame;
 		QTRY_VERIFY_WITH_TIMEOUT((frame = video.frame_at(100000)).valid(), 5000);
@@ -2008,14 +2010,21 @@ void video_test::planes_carry_ffmpegs_colours() {
 		if (coding.contains(QStringLiteral("pc"))) QVERIFY(planes.full_range);
 		const int x = 32, y = 24;
 		const int cx = x >> planes.chroma_shift_x, cy = y >> planes.chroma_shift_y;
-		double yuv[3] = { planes.data[0][y * planes.stride[0] + x] / 255.0, 0, 0 };
+		/* A sample as a texture reads it: 0..1 of a byte, or of 16 bits. */
+		auto sample = [&planes](int plane, int row, int column) {
+			const uint8_t *at = planes.data[plane] + row * planes.stride[plane];
+			if (!planes.deep) return at[column] / 255.0;
+			return (at[column * 2] | at[column * 2 + 1] << 8) / 65535.0;
+		};
+		double yuv[3] = { sample(0, y, x), 0, 0 };
 		if (planes.layout == snurra_video_planes::nv12) {
-			yuv[1] = planes.data[1][cy * planes.stride[1] + cx * 2] / 255.0;
-			yuv[2] = planes.data[1][cy * planes.stride[1] + cx * 2 + 1] / 255.0;
+			yuv[1] = sample(1, cy, cx * 2);
+			yuv[2] = sample(1, cy, cx * 2 + 1);
 		} else {
-			yuv[1] = planes.data[1][cy * planes.stride[1] + cx] / 255.0;
-			yuv[2] = planes.data[2][cy * planes.stride[2] + cx] / 255.0;
+			yuv[1] = sample(1, cy, cx);
+			yuv[2] = sample(2, cy, cx);
 		}
+		if (coding.join(QLatin1Char(' ')).contains(QLatin1String("10le"))) QVERIFY2(planes.deep && planes.depth == 10, "10 bits not given as such");
 		float matrix[9], offset[3];
 		snurra_video_gl_matrix(planes, matrix, offset);
 		const int middle = (24 * 64 + 32) * 3;
@@ -2028,7 +2037,7 @@ void video_test::planes_carry_ffmpegs_colours() {
 	}
 	/* Asked a picture beside them, one is made that wide. */
 	snurra_video video(last);
-	video.set_planes_wanted(true, 32);
+	video.set_planes_wanted(true, 32, true);
 	QTRY_VERIFY_WITH_TIMEOUT(video.opened(), 5000);
 	snurra_video_frame frame;
 	QTRY_VERIFY_WITH_TIMEOUT((frame = video.frame_at(100000)).valid(), 5000);

@@ -21,9 +21,12 @@
  * never, =1 always, a software renderer too (for a test). Asked once.
  */
 bool snurra_video_gl_usable();
+/* And it takes 16-bit samples (10-bit films) as they are: desktop OpenGL. */
+bool snurra_video_gl_deep();
 
-/* The shader's colour: rgb = matrix * yuv + offset, each 0..1, `matrix`
- * row by row, for the planes' matrix and range. */
+/* The shader's colour: rgb = matrix * yuv + offset, yuv each 0..1 of its
+ * storage (a byte, or 16 bits where deep), `matrix` row by row, for the
+ * planes' matrix, range and depth. */
 void snurra_video_gl_matrix(const snurra_video_planes &planes, float matrix[9], float offset[3]);
 
 /*

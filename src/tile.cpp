@@ -2569,7 +2569,11 @@ void snurra_tile::want_planes() {
 	int pictured = m_drawer_width;
 	if (now - m_asked_width_at < 1000000) pictured = std::max(pictured, m_asked_width);
 	m_planes_wanted = planes;
+#if SNURRA_GL
+	m_video->set_planes_wanted(planes, pictured, planes && snurra_video_gl_deep());
+#else
 	m_video->set_planes_wanted(planes, pictured);
+#endif
 }
 
 /* No view draws the planes now, maybe: asked again. */

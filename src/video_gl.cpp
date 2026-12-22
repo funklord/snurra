@@ -12,6 +12,18 @@
 
 Q_LOGGING_CATEGORY(video_gl_log, "snurra.video.gl", QtInfoMsg)
 
+namespace {
+/* 16-bit textures of one and two channels: desktop OpenGL's, not ES 2's. */
+bool &deep_ok() {
+	static bool ok = false;
+	return ok;
+}
+}
+
+bool snurra_video_gl_deep() {
+	return snurra_video_gl_usable() && deep_ok();
+}
+
 bool snurra_video_gl_usable() {
 	static const bool usable = [] {
 		const QByteArray asked = qgetenv("SNURRA_VIDEO_GL");
@@ -31,6 +43,7 @@ bool snurra_video_gl_usable() {
 			qCInfo(video_gl_log, "films drawn by the processors: no OpenGL context could be made");
 			return false;
 		}
+		deep_ok() = !context.isOpenGLES();
 		const char *renderer = reinterpret_cast<const char *>(context.functions()->glGetString(GL_RENDERER));
 		const QString name = QString::fromLatin1(renderer ? renderer : "");
 		context.doneCurrent();
@@ -99,18 +112,26 @@ void main() {
 
 }
 
-/* YUV to RGB for the matrix and range the stream says: rgb = M yuv + o,
- * M row by row, as QMatrix3x3 takes it. */
+/* YUV to RGB for the matrix, range and depth the stream says: rgb = M yuv
+ * + o, yuv as the textures read them, M row by row, as QMatrix3x3 takes it. */
 void snurra_video_gl_matrix(const snurra_video_planes &planes, float matrix[9], float offset[3]) {
 	double kr = 0.299, kb = 0.114;
 	if (planes.matrix == snurra_video_planes::bt709) kr = 0.2126, kb = 0.0722;
 	if (planes.matrix == snurra_video_planes::bt2020) kr = 0.2627, kb = 0.0593;
 	const double kg = 1 - kr - kb;
-	/* Limited range: luma 16..235, chroma 16..240 of 255. */
-	const double ys = planes.full_range ? 1.0 : 255.0 / 219.0;
-	const double cs = planes.full_range ? 1.0 : 255.0 / 224.0;
-	const double y0 = planes.full_range ? 0.0 : 16.0 / 255.0;
-	const double c0 = 128.0 / 255.0;
+	/* Limited range: luma 16..235, chroma 16..240 of 255, as many times
+	 * more as the depth has bits more. */
+	const int depth = std::clamp(planes.depth, 8, 16);
+	const double top = double((1 << depth) - 1);
+	const double grow = double(1 << (depth - 8));
+	const double ys = planes.full_range ? 1.0 : top / (219.0 * grow);
+	const double cs = planes.full_range ? 1.0 : top / (224.0 * grow);
+	const double y0 = planes.full_range ? 0.0 : 16.0 * grow / top;
+	const double c0 = 128.0 * grow / top;
+	/* A sample as the texture reads it, 0..1 of its storage, made 0..1 of
+	 * its depth: 10 bits low in 16 read as 1023/65535 at the most. */
+	const double storage = planes.deep ? 65535.0 : 255.0;
+	const double read = planes.high_bits ? storage / (top * double(1 << (16 - depth))) : storage / top;
 	/* Rows: R, G, B; columns: y, u (Cb), v (Cr). */
 	const double rows[3][3] = {
 		{ ys, 0, cs * 2 * (1 - kr) },
@@ -119,7 +140,7 @@ void snurra_video_gl_matrix(const snurra_video_planes &planes, float matrix[9], 
 	};
 	for (int r = 0; r < 3; ++r) {
 		offset[r] = float(-(rows[r][0] * y0 + rows[r][1] * c0 + rows[r][2] * c0));
-		for (int c = 0; c < 3; ++c) matrix[r * 3 + c] = float(rows[r][c]);
+		for (int c = 0; c < 3; ++c) matrix[r * 3 + c] = float(rows[r][c] * read);
 	}
 }
 
@@ -195,23 +216,34 @@ QRect snurra_video_gl::picture_rect() const {
 	return QRect(QPoint((width() - fitted.width()) / 2, (height() - fitted.height()) / 2), fitted);
 }
 
+#ifndef GL_LUMINANCE16
+#define GL_LUMINANCE16 0x8042
+#endif
+#ifndef GL_LUMINANCE16_ALPHA16
+#define GL_LUMINANCE16_ALPHA16 0x8048
+#endif
+
 void snurra_video_gl::upload(const snurra_video_planes &planes) {
-	glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+	glPixelStorei(GL_UNPACK_ALIGNMENT, planes.deep ? 2 : 1);
 	const int count = planes.layout == snurra_video_planes::nv12 ? 2 : 3;
+	const int bytes = planes.deep ? 2 : 1;
+	const GLenum type = planes.deep ? GL_UNSIGNED_SHORT : GL_UNSIGNED_BYTE;
 	for (int p = 0; p < count; ++p) {
 		const bool pairs = planes.layout == snurra_video_planes::nv12 && p == 1;
 		const int format = pairs ? GL_LUMINANCE_ALPHA : GL_LUMINANCE;
-		const int wide = pairs ? planes.stride[p] / 2 : planes.stride[p];
+		/* 16 bits kept as 16, not the 8 an unsized format may be given. */
+		const int inside = !planes.deep ? format : pairs ? GL_LUMINANCE16_ALPHA16 : GL_LUMINANCE16;
+		const int wide = planes.stride[p] / bytes / (pairs ? 2 : 1);
 		const int high = p == 0 ? planes.height : (planes.height + (1 << planes.chroma_shift_y) - 1) >> planes.chroma_shift_y;
 		glActiveTexture(GL_TEXTURE0 + p);
 		glBindTexture(GL_TEXTURE_2D, m_textures[p]);
-		if (wide != m_texture_width[p] || high != m_texture_height[p] || format != m_texture_format[p]) {
-			glTexImage2D(GL_TEXTURE_2D, 0, format, wide, high, 0, GLenum(format), GL_UNSIGNED_BYTE, planes.data[p]);
+		if (wide != m_texture_width[p] || high != m_texture_height[p] || inside != m_texture_format[p]) {
+			glTexImage2D(GL_TEXTURE_2D, 0, inside, wide, high, 0, GLenum(format), type, planes.data[p]);
 			m_texture_width[p] = wide;
 			m_texture_height[p] = high;
-			m_texture_format[p] = format;
+			m_texture_format[p] = inside;
 		} else {
-			glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, wide, high, GLenum(format), GL_UNSIGNED_BYTE, planes.data[p]);
+			glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, wide, high, GLenum(format), type, planes.data[p]);
 		}
 	}
 	m_uploaded = m_given;

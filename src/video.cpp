@@ -452,23 +452,35 @@ QImage scaled_rgb(scaler_t &scaler, const AVFrame *from, int widest, int64_t *sp
 
 /*
  * The frame's planes as they are, for a view that turns them into colour
- * itself: 8-bit planar YUV or NV12, a reference to the decoder's buffers
- * held as long as they are. Null for any other layout (10-bit, RGB, a
- * palette, a picture still on the graphics card): converted here then.
+ * itself: planar YUV or NV12 in bytes, and with `deep` planar 9- to 16-bit
+ * and P010, a reference to the decoder's buffers held as long as they are.
+ * Null for any other layout (RGB, a palette, a picture still on the
+ * graphics card): converted here then.
  */
-std::shared_ptr<const snurra_video_planes> planes_of(const AVFrame *from, int rotation) {
+std::shared_ptr<const snurra_video_planes> planes_of(const AVFrame *from, int rotation, bool deep) {
 	const AVPixelFormat format = AVPixelFormat(from->format);
 	const AVPixFmtDescriptor *desc = av_pix_fmt_desc_get(format);
 	if (!desc || from->width <= 0 || from->height <= 0) return nullptr;
 	auto planes = std::make_shared<snurra_video_planes>();
 	if (format == AV_PIX_FMT_NV12) {
 		planes->layout = snurra_video_planes::nv12;
+	} else if (format == AV_PIX_FMT_P010LE) {
+		if (!deep) return nullptr;
+		planes->layout = snurra_video_planes::nv12;
+		planes->deep = planes->high_bits = true;
+		planes->depth = 10;
 	} else {
 		const uint64_t refused = AV_PIX_FMT_FLAG_RGB | AV_PIX_FMT_FLAG_PAL | AV_PIX_FMT_FLAG_BE | AV_PIX_FMT_FLAG_HWACCEL | AV_PIX_FMT_FLAG_BITSTREAM;
 		if ((desc->flags & refused) || !(desc->flags & AV_PIX_FMT_FLAG_PLANAR) || desc->nb_components != 3) return nullptr;
+		/* 8-bit, or with `deep` 9 to 16 in two bytes, the value low. */
+		const int depth = desc->comp[0].depth;
+		const int step = depth > 8 ? 2 : 1;
+		if (depth > 8 && (!deep || depth > 16)) return nullptr;
 		for (int c = 0; c < 3; ++c)
-			if (desc->comp[c].depth != 8 || desc->comp[c].plane != c || desc->comp[c].step != 1) return nullptr;
+			if (desc->comp[c].depth != depth || desc->comp[c].plane != c || desc->comp[c].step != step || desc->comp[c].shift != 0) return nullptr;
 		planes->layout = snurra_video_planes::planar;
+		planes->deep = depth > 8;
+		planes->depth = depth;
 	}
 	planes->chroma_shift_x = desc->log2_chroma_w;
 	planes->chroma_shift_y = desc->log2_chroma_h;
@@ -648,7 +660,8 @@ void snurra_video::set_shown_width(int width) {
 	m_wake.notify_all();
 }
 
-void snurra_video::set_planes_wanted(bool wanted, int image_width) {
+void snurra_video::set_planes_wanted(bool wanted, int image_width, bool deep) {
+	m_deep_wanted.store(deep, std::memory_order_relaxed);
 	image_width = std::max(0, image_width);
 	const int was_width = m_image_width.exchange(image_width, std::memory_order_relaxed);
 	const bool was = m_planes_wanted.exchange(wanted, std::memory_order_relaxed);
@@ -999,7 +1012,7 @@ void snurra_video::run(const QString &path, std::shared_ptr<snurra_bytes> bytes)
 		/* For a view drawing the planes itself: those, and a picture only
 		 * as wide as the others showing it ask (none at 0). */
 		if (m_planes_wanted.load(std::memory_order_relaxed)) {
-			next.planes = planes_of(from, rotation);
+			next.planes = planes_of(from, rotation, m_deep_wanted.load(std::memory_order_relaxed));
 			if (next.planes) {
 				widest = m_image_width.load(std::memory_order_relaxed);
 				if ((rotation == 90 || rotation == 270) && from->height > 0 && widest > 0)
