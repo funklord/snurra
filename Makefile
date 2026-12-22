@@ -382,7 +382,7 @@ ANDROID_PACKAGE_SOURCE = $(ANDROID_BUILD_DIR)/package-source
 # an NDK compile's path -- so the four FFmpeg directories alone are copied,
 # by name, into this build's tree.
 FFMPEG_HEADERS ?= $(shell pkg-config --variable=includedir libavformat)
-FFMPEG_DIRS     = libavformat libavcodec libavutil libswresample
+FFMPEG_DIRS     = libavformat libavcodec libavutil libswresample libswscale
 
 #
 # The headers must be the kit's FFmpeg's, or one version's structures are
@@ -407,7 +407,13 @@ android-ffmpeg-fresh:
 	if [ -n "$$copied" ] && [ "$$copied" != "$$kit" ]; then \
 		echo "android: the copied FFmpeg headers are libavformat $$copied, the kit's $$kit: copying again"; \
 		rm -f $(ANDROID_BUILD_DIR)/ffmpeg-include/.copied; \
-	fi
+	fi; \
+	for d in $(FFMPEG_DIRS); do \
+		if [ -f $(ANDROID_BUILD_DIR)/ffmpeg-include/.copied ] && [ ! -d $(ANDROID_BUILD_DIR)/ffmpeg-include/$$d ]; then \
+			echo "android: the copied FFmpeg headers have no $$d: copying again"; \
+			rm -f $(ANDROID_BUILD_DIR)/ffmpeg-include/.copied; \
+		fi; \
+	done
 
 $(ANDROID_BUILD_DIR)/ffmpeg-include/.copied: $(FFMPEG_KIT_LIB)
 	@test -n "$(ANDROID_BUILD_DIR)" || { echo "ANDROID_BUILD_DIR is empty" >&2; exit 1; }

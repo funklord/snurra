@@ -8081,7 +8081,19 @@ controls; each tile very compact but resizeable).
   part a build may leave out (Kconfig, the holder 2026-12-22: "we have
   config options to remove what isn't needed"): `VIDEO_GL`, `VIDEO_HWDEC`
   and `SWSCALE`, each built and linked without it here, and `snurra.mk`
-  gives them too, where it compiled `video_gl.cpp` with no OpenGL module. The dancefloor's screen (sec 3h), a window of
+  gives them too, where it compiled `video_gl.cpp` with no OpenGL module. **On Android too** (the holder, 2026-12-22: "we
+  implement this on phone too"): libswscale from Qt's kit, its headers
+  staged beside the others (copied again where an earlier copy lacks
+  them); the card's drawing through OpenGL ES 2 (8-bit planes only, no
+  CUDA); and MediaCodec, which FFmpeg gives as decoders of their own
+  (`h264_mediacodec`, `hevc_mediacodec`, `vp9_mediacodec`, `av1_mediacodec`
+  and the rest), tried first within the card's budget, Java's machine
+  given to FFmpeg first, their frames copied back as NV12 or planar YUV;
+  the processors' decoder where one will not open. On the emulator
+  (bssh_api34, drawing with the ml350's card): a 1080p h264 film
+  decoded by MediaCodec and its deck's picture drawn on the card, the
+  colours right. The phone layout shows no picture of a deck; the
+  desktop layout's video button does. The dancefloor's screen (sec 3h), a window of
   its own, is drawn the same way: the deck's frames as planes
   (`frame_now`), the moving picture and the words painted over them;
   the card's widget is made with the window, as one added to a window

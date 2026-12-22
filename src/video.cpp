@@ -6,6 +6,9 @@
 #include "snurra/subtitles.h"
 
 #include <QFile>
+#ifdef Q_OS_ANDROID
+#include <QJniEnvironment>
+#endif
 #include <QLoggingCategory>
 #include <QTransform>
 
@@ -21,6 +24,9 @@ extern "C" {
 #include <libavformat/avformat.h>
 #include <libavutil/display.h>
 #include <libavutil/hwcontext.h>
+#if defined(Q_OS_ANDROID) && defined(CONFIG_SNURRA_VIDEO_HWDEC)
+#include <libavcodec/jni.h>
+#endif
 /* FFmpeg's CUDA header without CUDA's own: the context is a pointer. */
 #define CUDA_VERSION 0
 typedef struct CUctx_st *CUcontext;
@@ -597,6 +603,25 @@ bool claim_card(int64_t pixels_per_s) {
 	return true;
 }
 
+#if defined(Q_OS_ANDROID) && defined(CONFIG_SNURRA_VIDEO_HWDEC)
+/* MediaCodec's decoder for `id`, as FFmpeg names them, Java's machine
+ * given to FFmpeg first, as they are Java's underneath; null where the
+ * kit has none for it. */
+const AVCodec *mediacodec_for(AVCodecID id) {
+	static const bool refused = qgetenv("SNURRA_HWDEC") == "0";
+	if (refused) return nullptr;
+	static const bool given = [] {
+		const int set = av_jni_set_java_vm(QJniEnvironment::javaVM(), nullptr);
+		if (set < 0) qCWarning(video_log, "FFmpeg was not given Java's machine: MediaCodec will not be used");
+		return set >= 0;
+	}();
+	if (!given) return nullptr;
+	QByteArray name = avcodec_get_name(id);
+	if (name == "mpeg2video") name = "mpeg2";
+	return avcodec_find_decoder_by_name((name + "_mediacodec").constData());
+}
+#endif
+
 /* The decoder's choice of layout: the card's where it is offered -- not
  * for a profile the card cannot decode, which FFmpeg then decodes on the
  * processors -- else the first the processors' decoder gives. */
@@ -918,6 +943,29 @@ void snurra_video::run(const QString &path, std::shared_ptr<snurra_bytes> bytes)
 			codec->opaque = reinterpret_cast<void *>(intptr_t(hw.format));
 			codec->get_format = choose_format;
 		}
+#if defined(Q_OS_ANDROID) && defined(CONFIG_SNURRA_VIDEO_HWDEC)
+		/* On Android the card's decoder is MediaCodec, which FFmpeg gives
+		 * as decoders of their own, their frames copied back as NV12 or
+		 * planar YUV; tried first, within the card's budget, and the
+		 * processors' decoder where it will not open. */
+		if (const AVCodec *phone = mediacodec_for(stream->codecpar->codec_id); phone && card_claim == 0 && claim_card(pixels_per_s)) {
+			AVCodecContext *tried = avcodec_alloc_context3(phone);
+			if (tried && avcodec_parameters_to_context(tried, stream->codecpar) >= 0 && avcodec_open2(tried, phone, nullptr) >= 0) {
+				avcodec_free_context(&codec);
+				codec = tried;
+				decoder = phone;
+				card_claim = pixels_per_s;
+				qCInfo(video_log, "%s %dx%d decoded by MediaCodec, %s", avcodec_get_name(stream->codecpar->codec_id), codec->width, codec->height,
+				       phone->name);
+			} else {
+				avcodec_free_context(&tried);
+				card_pixels().fetch_sub(pixels_per_s);
+				qCInfo(video_log, "%s %dx%d: MediaCodec's %s would not open; by the processors", avcodec_get_name(stream->codecpar->codec_id),
+				       codec->width, codec->height, phone->name);
+			}
+		}
+		if (codec->codec != decoder || !avcodec_is_open(codec))
+#endif
 		if (avcodec_open2(codec, decoder, nullptr) < 0) return false;
 		/* A phone's video, recorded upright, is stored sideways with a
 		 * matrix saying how to turn it; turned here as ffmpeg's own

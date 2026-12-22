@@ -60,6 +60,12 @@ android {
     isEmpty(SNURRA_FFMPEG_INCLUDE): error("snurra: set SNURRA_FFMPEG_INCLUDE to FFmpeg 7.1's headers")
     INCLUDEPATH += $$SNURRA_FFMPEG_INCLUDE
     LIBS += -L$$[QT_INSTALL_LIBS] -lavformat -lavcodec -lswresample -lavutil
+    # libswscale, which the kit ships too (CONFIG_SNURRA_SWSCALE), where its
+    # headers were staged beside the others.
+    contains(SNURRA_IN, SWSCALE):exists($$SNURRA_FFMPEG_INCLUDE/libswscale/swscale.h) {
+        LIBS += -lswscale
+        DEFINES += SNURRA_SWSCALE=1
+    }
     # Output: AAudio, Android's own (API 26, the floor here).
     SOURCES += $$SNURRA_ROOT/src/output_aaudio.cpp $$SNURRA_ROOT/src/capture_aaudio.cpp
     LIBS += -laaudio
