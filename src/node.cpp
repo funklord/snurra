@@ -1352,7 +1352,12 @@ void snurra_node::run_trains() {
 			continue;
 		}
 		if (!before->playing()) {
-			if (now < it->at_us && it->next) {
+			/* Stopped by a hand before the next began: that is taken back.
+			 * Not one that ended: a tile reads to its end a little before
+			 * the moment worked out for the next, and its end, taken for a
+			 * pause, stopped the next as it came in -- played on, the next
+			 * file stood at 14 ms, nothing playing. */
+			if (now < it->at_us && it->next && !before->deck()->ended()) {
 				it->next->set_playing(false);
 				it->next->deck()->fade(0, 0, 1, 1);
 			} else {
@@ -1419,7 +1424,10 @@ void snurra_node::run_trains() {
 		next->set_playing(true);
 		next->set_controls(true);
 		if (faded) deck->fade(begin, left_us, float(1 - gone), 0, true);
-		m_following.insert(tile, following{ next, begin });
+		/* Its moment as it was due: come in late, a little after now, and
+		 * the last one ending first, it would be taken for one stopped
+		 * before it began, and stopped -- played on, the next file stood. */
+		m_following.insert(tile, following{ next, start });
 	}
 	show_crossfades();
 	run_play_on();
