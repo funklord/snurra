@@ -1437,10 +1437,12 @@ void snurra_node::run_trains() {
 	bool sounding = false;
 	for (snurra_tile *tile : m_tiles) sounding = sounding || tile->playing();
 	if (m_sounding && !sounding && !m_stopped && m_loops_left != 0 && !m_tiles.isEmpty()) {
+		qCInfo(node_log, "played to its end: from the start again, %d plays left after this", m_loops_left < 0 ? -1 : m_loops_left - 1);
 		if (m_loops_left > 0) --m_loops_left;
 		start_group_at(0);
 		sounding = true;
 	}
+	if (m_sounding && !sounding) qCDebug(node_log, "the group fell silent, %s, %d plays left", m_stopped ? "stopped" : "at its end", m_loops_left);
 	m_sounding = sounding;
 }
 

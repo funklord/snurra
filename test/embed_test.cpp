@@ -197,6 +197,7 @@ private slots:
 	void down_from_the_search_goes_into_the_list();
 	void a_tune_played_at_its_end_plays_from_the_start();
 	void a_train_started_in_its_crossing_goes_on_to_the_next();
+	void a_loop_of_two_plays_a_tune_twice();
 	void a_player_in_a_tile_beats_with_the_track_it_sounds();
 	void a_follower_reads_the_track_a_players_deck_sounds();
 	void a_browse_knob_and_load_buttons_fill_the_decks();
@@ -903,6 +904,36 @@ void embed_test::a_train_started_in_its_crossing_goes_on_to_the_next() {
 	QTest::qWait(600);
 	QVERIFY2(second->playing() && second->state().position_now() > 300000,
 	         qPrintable(QStringLiteral("the second %1 at %2 us").arg(second->playing() ? "playing" : "stopped").arg(second->state().position_now())));
+}
+
+/*
+ * mplayer's -loop 2: a tune played twice, then left at its end. Driven
+ * on a hidden screen, a three-second file played once and stood there.
+ */
+void embed_test::a_loop_of_two_plays_a_tune_twice() {
+	QTemporaryDir dir;
+	const QString path = dir.filePath(QStringLiteral("short.wav"));
+	{
+		QFile file(path);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav(48000));
+	}
+	snurra_node node;
+	node.set_stays_open(true);
+	snurra_tile_state state;
+	state.source = path;
+	state.duration_us = 180000000;
+	state.controls = true;
+	state.playing = true;
+	state.sampled_at_us = snurra_clock_us();
+	snurra_tile *tile = node.add_tile(state);
+	node.set_loop(2);
+	node.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&node));
+	QTRY_VERIFY_WITH_TIMEOUT(tile->deck()->ended() || !tile->playing(), 4000);
+	/* Played again from its start. */
+	QTRY_VERIFY2_WITH_TIMEOUT(tile->playing() && tile->state().position_now() < 700000,
+	                          qPrintable(QStringLiteral("%1 at %2 us").arg(tile->playing() ? "playing" : "stopped").arg(tile->state().position_now())), 2000);
 }
 
 /*
