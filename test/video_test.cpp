@@ -552,10 +552,20 @@ void video_test::a_paused_picture_is_made_again_full_screen() {
 	node.resize(420, 300);
 	node.show();
 	QTRY_VERIFY_WITH_TIMEOUT(tile->video_open(), 5000);
-	QTRY_VERIFY_WITH_TIMEOUT(!tile->picture_now().isNull(), 5000);
-	QTest::qWait(500);
-	const int in_drawer = tile->picture_now().width();
-	QVERIFY2(in_drawer < 600, qPrintable(QString::number(in_drawer)));
+	/* The drawer on the graphics card too (a window made ready for it,
+	 * video_gl.h) draws from the planes: nothing is made small there. */
+	QWidget *drawer = nullptr;
+	for (QWidget *w : node.findChildren<QWidget *>())
+		if (w->accessibleName() == QLatin1String("Video")) drawer = w;
+	QVERIFY(drawer);
+	const bool drawer_on_card = drawer->property("card").toBool();
+	int in_drawer = 0;
+	if (!drawer_on_card) {
+		QTRY_VERIFY_WITH_TIMEOUT(!tile->picture_now().isNull(), 5000);
+		QTest::qWait(500);
+		in_drawer = tile->picture_now().width();
+		QVERIFY2(in_drawer < 600, qPrintable(QString::number(in_drawer)));
+	}
 	tile->set_full_screen(true);
 	QTRY_VERIFY_WITH_TIMEOUT(tile->full_screen(), 5000);
 	QWidget *full = nullptr;
@@ -570,11 +580,13 @@ void video_test::a_paused_picture_is_made_again_full_screen() {
 		QTRY_VERIFY2_WITH_TIMEOUT(tile->picture_now().width() > in_drawer * 3 / 2, qPrintable(QString::number(tile->picture_now().width())), 5000);
 	/* And what the full-screen view shows, not only what it could: the
 	 * frame made again has the time of the one shown, and was passed over. */
-	QTRY_VERIFY2_WITH_TIMEOUT(full->property("made").toSize().width() > in_drawer * 3 / 2,
-	                          qPrintable(QString::number(full->property("made").toSize().width())), 5000);
+	if (!drawer_on_card)
+		QTRY_VERIFY2_WITH_TIMEOUT(full->property("made").toSize().width() > in_drawer * 3 / 2,
+		                          qPrintable(QString::number(full->property("made").toSize().width())), 5000);
 	tile->set_full_screen(false);
 	tile->seek_by(-2000000);
-	QVERIFY2(!tile->picture_now().isNull(), "a jump back gave no picture while the reader went there");
+	if (drawer_on_card) QVERIFY2(tile->frame_now(0).valid(), "a jump back gave no frame while the reader went there");
+	else QVERIFY2(!tile->picture_now().isNull(), "a jump back gave no picture while the reader went there");
 }
 
 /*
@@ -2190,7 +2202,8 @@ void video_test::a_picture_is_made_as_wide_as_it_is_shown() {
 	auto fitted = [](const QWidget *view) {
 		return int(std::lround(std::min(double(view->width()), view->height() * 4.0 / 3) * view->devicePixelRatioF()));
 	};
-	QTRY_COMPARE_WITH_TIMEOUT(small->property("made").toSize().width(), fitted(small), 3000);
+	/* On the card, drawn from the planes at the film's own size. */
+	QTRY_COMPARE_WITH_TIMEOUT(small->property("made").toSize().width(), small->property("card").toBool() ? 640 : fitted(small), 3000);
 	tile->set_full_screen(true);
 	QTRY_VERIFY_WITH_TIMEOUT(tile->full_screen(), 3000);
 	QWidget *full = nullptr;

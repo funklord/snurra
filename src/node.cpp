@@ -1,4 +1,7 @@
 #include "snurra/node.h"
+#if SNURRA_GL
+#include "snurra/video_gl.h"
+#endif
 #include "snurra/in_window.h"
 #ifdef CONFIG_SNURRA_LYRICS
 #ifdef CONFIG_SNURRA_LRCLIB
@@ -282,6 +285,11 @@ protected:
 };
 
 snurra_node::snurra_node(QWidget *parent) : QWidget(parent) {
+#if SNURRA_GL
+	/* Its films' pictures on the card (video_gl.h): made ready before it
+	 * is shown, as a window of its own. */
+	if (!parent) snurra_video_gl_prepare(this);
+#endif
 	m_drawers_look = look_with_drawers();
 	if (m_drawers_look && see_through()) setAttribute(Qt::WA_TranslucentBackground);
 	qCDebug(node_log, "the %s look", m_drawers_look ? "drawers" : "square");

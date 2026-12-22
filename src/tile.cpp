@@ -2505,6 +2505,7 @@ void snurra_tile::show_video_frame() {
 	const qint64 heard = qint64(snurra_frames_to_us(m_deck->position_at(snurra_clock_us()), m_deck->rate()));
 	const qint64 picture = heard + m_sound_delay;
 	const snurra_video_frame frame = m_video->frame_at(picture);
+	if (frame.valid()) m_last_frame = frame;   /* frame_now's, given while the reader goes to a jump's time */
 	const QString name = subtitles_name();
 	std::vector<snurra_cue> cues;
 	if (!name.isEmpty()) cues = m_subtitle_tracks[size_t(m_subtitle)]->at(picture - m_subtitle_delay);
@@ -2551,7 +2552,16 @@ QImage snurra_tile::picture_now(int width) {
 		want_planes();
 	}
 	const qint64 heard = qint64(snurra_frames_to_us(m_deck->position_at(snurra_clock_us()), m_deck->rate()));
-	const QImage now = m_video->frame_at(heard + m_sound_delay).image;
+	const snurra_video_frame frame = m_video->frame_at(heard + m_sound_delay);
+	/* Asked with no width -- a crossfade's other film -- where its views
+	 * draw on the card and its frames carry no picture: one is asked of
+	 * the frames that follow, as a crossfade's own view is small. */
+	if (width <= 0 && frame.valid() && frame.image.isNull() && frame.planes) {
+		m_asked_width = std::max(m_asked_width, 640);
+		m_asked_width_at = snurra_clock_us();
+		want_planes();
+	}
+	const QImage now = frame.image;
 	if (!now.isNull()) m_last_picture = now;
 	return now.isNull() ? m_last_picture : now;
 }
