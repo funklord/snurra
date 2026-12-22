@@ -172,8 +172,10 @@ contains(SNURRA_IN, DJ) {
         $$SNURRA_ROOT/src/input_panel.cpp \
         $$SNURRA_ROOT/src/rating.cpp \
         $$SNURRA_ROOT/src/tone.cpp \
-        $$SNURRA_ROOT/src/touch_pad.cpp
+        $$SNURRA_ROOT/src/touch_pad.cpp \
+        $$SNURRA_ROOT/src/traktor_s4.cpp
     HEADERS += \
+        $$SNURRA_ROOT/include/snurra/traktor_s4.h \
         $$SNURRA_ROOT/include/snurra/deck_head.h \
         $$SNURRA_ROOT/include/snurra/layout.h \
         $$SNURRA_ROOT/include/snurra/input_panel.h \

@@ -1,0 +1,5 @@
+# A Traktor Kontrol S4 (Mk1) read by snurra (traktor_s4.h): its input
+# events, which snd-usb-caiaq gives as an input device that is root's and
+# the input group's, given to whoever sits at the machine, as Mixxx's
+# rules give a controller's.
+SUBSYSTEM=="input", ATTRS{idVendor}=="17cc", ATTRS{idProduct}=="baff", TAG+="uaccess"

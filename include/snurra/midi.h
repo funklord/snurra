@@ -244,6 +244,8 @@ public:
 	 * pointer to move windows (TDE's and KDE 3's do by default). */
 	void set_learning(bool on) { m_learn_mode = on; }
 	bool learning_mode() const { return m_learn_mode; }
+	/* A control is listening for the hardware moved now. */
+	bool learning_now() const { return !m_learning.isEmpty(); }
 	snurra_bindings &bindings() { return m_bindings; }
 	/* A Mixxx mapping taken while it runs (import_mixxx): kept, its lights
 	 * shown at once. The count bound, -1 for no mapping. */

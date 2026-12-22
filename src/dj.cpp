@@ -1,4 +1,5 @@
 #include "snurra/embed.h"
+#include "snurra/traktor_s4.h"
 #if SNURRA_GL
 #include "snurra/video_gl.h"
 #endif
@@ -1002,6 +1003,7 @@ public:
 
 	/* ---- controllers (sec 3f, step 6) ---- */
 	snurra_controller *controller = nullptr;
+	snurra_traktor_s4 *s4 = nullptr;   /* a Traktor Kontrol S4, read beside MIDI */
 	void name_controls(int deck);
 	void name_effects(snurra_fx_panel *panel, const QString &slot);
 	bool apply_effect(snurra_fx_panel *panel, const QString &what, bool off, bool relative, double at, int step, bool key);
@@ -5942,12 +5944,35 @@ int snurra_dj::plugged_track(int listener) const {
 	return listener >= 0 && listener < int(d->listeners.size()) ? d->listeners[size_t(listener)]->track : -1;
 }
 
+bool snurra_dj::take_traktor_s4(int fd) {
+	if (!d->controller) {
+		if (fd < 0) return false;
+		if (!take_controllers()) {
+			/* No MIDI here: the controller for the S4 alone. */
+			d->controller = new snurra_controller(
+			        QString(), [this](const QString &control, snurra_control_kind kind, const snurra_midi_event &event) { d->apply(control, kind, event); },
+			        this);
+		}
+	}
+	if (!d->s4)
+		d->s4 = new snurra_traktor_s4(
+		        d->controller, [this](const QString &control, snurra_control_kind kind, const snurra_midi_event &event) { d->apply(control, kind, event); },
+		        this);
+	return fd >= 0 ? d->s4->open_fd(fd) : d->s4->open();
+}
+
 bool snurra_dj::take_controllers() {
 	if (d->controller) return true;
 	d->controller = new snurra_controller(
 	        QString(), [this](const QString &control, snurra_control_kind kind, const snurra_midi_event &event) { d->apply(control, kind, event); },
 	        this);
-	if (!d->controller->open()) {
+	/* A Traktor Kontrol S4 is read beside MIDI (traktor_s4.h): either is
+	 * enough. */
+	const bool midi = d->controller->open();
+	take_traktor_s4();
+	if (!midi && !(d->s4 && d->s4->is_open())) {
+		delete d->s4;
+		d->s4 = nullptr;
 		delete d->controller;
 		d->controller = nullptr;
 		return false;

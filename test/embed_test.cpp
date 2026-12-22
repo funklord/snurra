@@ -60,6 +60,10 @@
 #include <QFileInfo>
 #include <QFileSystemModel>
 #include <QtTest>
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+#include <linux/input.h>
+#include <unistd.h>
+#endif
 
 #include <set>
 
@@ -207,6 +211,7 @@ private slots:
 	void each_player_takes_the_bindings_named_for_it();
 	void a_controllers_pad_plays_a_sound_while_held();
 	void each_deck_has_its_side_of_the_crossfader();
+	void a_traktor_s4s_faders_and_jogs_move_the_decks();
 	void the_crossfaders_curve_is_chosen_and_kept();
 	void the_tempos_range_is_chosen_and_kept();
 	void the_channel_knob_plays_the_colour_chosen();
@@ -3761,6 +3766,73 @@ void embed_test::the_channel_knob_plays_the_colour_chosen() {
  * and D clicked to left goes with A; both choices are kept and a deck view
  * made again has them; D clicked round to its default again forgets it.
  */
+/*
+ * A Traktor Kontrol S4 (traktor_s4.h; the holder, 2026-12-22): its input
+ * events, as snd-usb-caiaq writes them, through a pipe in the device's
+ * place. The crossfader, a channel's volume fader and EQ move the deck
+ * view's at once, built in; a jog turns the deck it is beside.
+ */
+void embed_test::a_traktor_s4s_faders_and_jogs_move_the_decks() {
+#if defined(CONFIG_SNURRA_DJ) && defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+	snurra_dj dj;
+	dj.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&dj));
+	/* A file, which a hand on the record turns (a generated tone it does not). */
+	QTemporaryDir dir;
+	const QString path = dir.filePath(QStringLiteral("s4.wav"));
+	{
+		QFile file(path);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav_of(12 * 48000, [](int i) { return (i / 2400) % 2 ? 12000 : 0; }));
+	}
+	for (int deck = 0; deck < 2; ++deck) {
+		snurra_media media;
+		media.path = path;
+		QVERIFY(dj.load(deck, media));
+	}
+	int ends[2];
+	QVERIFY(::pipe(ends) == 0);
+	auto close_writer = qScopeGuard([&ends] { ::close(ends[1]); });
+	QVERIFY(dj.take_traktor_s4(ends[0]));
+	auto send = [&ends](int type, int code, int value) {
+		input_event event{};
+		event.type = __u16(type);
+		event.code = __u16(code);
+		event.value = value;
+		input_event sync{};
+		sync.type = EV_SYN;
+		QVERIFY(::write(ends[1], &event, sizeof event) == ssize_t(sizeof event));
+		QVERIFY(::write(ends[1], &sync, sizeof sync) == ssize_t(sizeof sync));
+	};
+	snurra_tile *a = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChild<snurra_tile *>();
+	QVERIFY(a);
+	/* The crossfader, axis 7: all the way one way, then the other. */
+	send(EV_ABS, ABS_HAT0X + 7, 0);
+	QTRY_COMPARE_WITH_TIMEOUT(dj.crossfader(), -1.0, 2000);
+	send(EV_ABS, ABS_HAT0X + 7, 0xfff);
+	QTRY_COMPARE_WITH_TIMEOUT(dj.crossfader(), 1.0, 2000);
+	/* Channel A's volume fader, axis 2, half way; its low EQ, axis 25,
+	 * all the way down: killed. */
+	send(EV_ABS, ABS_HAT0X + 2, 0x7ff);
+	QTRY_VERIFY_WITH_TIMEOUT(std::abs(a->level() - 50) <= 1, 2000);
+	send(EV_ABS, ABS_HAT0X + 25, 0);
+	QTRY_VERIFY_WITH_TIMEOUT(a->state().eq.part_db(0) <= SNURRA_EQ_KILL, 2000);
+	/* The left jog, axis 36: where it stands first, then a turn forward
+	 * across its 10 bits' end at once moves deck A on, not back. */
+	QTRY_VERIFY_WITH_TIMEOUT(a->deck()->length() > 0, 5000);
+	a->seek_by(5000000);
+	QTRY_VERIFY_WITH_TIMEOUT(std::abs(a->state().position_us - 5000000) < 100000, 2000);
+	/* Held by the hand, as a paused deck turned is: its sound's place. */
+	auto place = [a] { return a->deck()->position_at(snurra_clock_us()); };
+	const int64_t before = place();
+	send(EV_ABS, ABS_HAT0X + 36, 1020);
+	for (int at = 1030; at < 1024 + 300; at += 10) send(EV_ABS, ABS_HAT0X + 36, at % 1024);
+	QTRY_VERIFY2_WITH_TIMEOUT(place() > before, qPrintable(QStringLiteral("%1 from %2").arg(place()).arg(before)), 2000);
+#else
+	QSKIP("no decks view, or no Linux input events");
+#endif
+}
+
 void embed_test::each_deck_has_its_side_of_the_crossfader() {
 #ifdef CONFIG_SNURRA_DJ
 	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("decks"));

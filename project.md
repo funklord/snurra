@@ -214,15 +214,29 @@ them holds anything else up.
   files; and how the followers play by the parts (#follow-parts): how thin
   in a breakdown, how held back in a verse, and whether PARTS should be on
   from the start. Best guess: as it is, on.
-- *A Traktor Kontrol S4 Mk1* (the holder, 2026-12-18: "Did you create
-  Traktor S4 Mk1 support before?"): no -- controllers are MIDI only, HID
-  is still "not yet" (3f). The S4 Mk1 is no MIDI device: on Linux
-  `snd-usb-caiaq` gives its buttons, knobs, faders and jogs as input
-  events and its lights as mixer controls, and is its sound card. A
-  device made by uinput can be read here, so the input half could be
-  built and tested without it; the jogs, the lights and the four outputs
-  want the device. Asked: whether it is wanted, and where it is plugged
-  in -- it is on neither the ml350 nor acemagic-s1.
+- ~~*A Traktor Kontrol S4 Mk1*~~ **Answered 2026-12-22**: "Yes we want
+  Traktor S4 MK1 support". <a id="traktor-s4"></a>Built (traktor_s4.h),
+  the input half, from snd-usb-caiaq's own tables (sound/usb/caiaq/input.c
+  and control.c, read 2026-12-22): the device is 17cc:baff, an input node
+  with 96 buttons as BTN_MISC + n and 46 axes as ABS_HAT0X + n -- 0..35
+  knobs and faders of 12 bits, 36 and 37 the jogs of 10 bits turning
+  round, 38..46 encoders of 4 bits. Each becomes a MIDI-like event of the
+  port "Traktor Kontrol S4" for snurra_controller: a button a note, a
+  knob a controller of its axis' number (7 bits), the tempo faders bends
+  on channels 2 and 3 (14 bits), jogs and encoders relative steps across
+  their wrap. What the kernel names moves the deck view at once, unless
+  bound otherwise, and nothing of it is written to the settings: the
+  four channels' volume faders, filters and EQs (A left, B right, C and
+  D outer, as the kernel's comments put them), the crossfader, the tempo
+  faders, the jogs. The buttons and encoders the kernel only numbers are
+  bound by learning, as any controller's. Read beside MIDI; the package's
+  udev rule gives the input node to whoever sits at the machine
+  (`uaccess`), as it is root's and the input group's. Tested with the
+  kernel's events through a pipe (`a_traktor_s4s_faders_and_jogs_move_the_decks`).
+  Still wanting the device: the buttons' names (which number is Play),
+  the tempo faders' direction, the lights -- 163 ALSA controls "LED: Deck
+  A: Play" and so on, 0..31, which snurra does not drive yet -- and its
+  four outputs. Not plugged into the ml350 nor acemagic-s1.
 - *LRCLIB "fairly automatic"* (#lyrics-judged): what is fetched is now
   judged and mended by itself, and LRCLIB is still asked only at a press,
   since it is told what is played. Asked by itself for every tune loaded

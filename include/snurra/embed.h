@@ -263,6 +263,9 @@ public:
 	 * control meant. False where there is no MIDI (not Linux, no
 	 * sequencer). */
 	bool take_controllers();
+	/* A Traktor Kontrol S4 among them (traktor_s4.h), where one is plugged
+	 * in and may be read; `fd`, a test's input events in its place. */
+	bool take_traktor_s4(int fd = -1);
 	/* A Mixxx mapping's file (midi.h, import_mixxx) for them, and what came
 	 * of it said over the decks: how many controls it bound, -1 for none. */
 	int import_mapping(const QString &path);
