@@ -1,0 +1,4 @@
+# The udev rule gives a Traktor Kontrol S4's input node to whoever sits at
+# the machine (traktor_s4.h); snurra ships no AppStream metadata, which
+# would have to state a project licence the holder has not chosen.
+snurra: appstream-metadata-missing-modalias-provide [usr/lib/udev/rules.d/60-snurra.rules]
