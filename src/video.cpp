@@ -449,6 +449,53 @@ QImage scaled_rgb(scaler_t &scaler, const AVFrame *from, int widest, int64_t *sp
 }
 #endif
 
+/*
+ * The frame's planes as they are, for a view that turns them into colour
+ * itself: 8-bit planar YUV or NV12, a reference to the decoder's buffers
+ * held as long as they are. Null for any other layout (10-bit, RGB, a
+ * palette, a picture still on the graphics card): converted here then.
+ */
+std::shared_ptr<const snurra_video_planes> planes_of(const AVFrame *from, int rotation) {
+	const AVPixelFormat format = AVPixelFormat(from->format);
+	const AVPixFmtDescriptor *desc = av_pix_fmt_desc_get(format);
+	if (!desc || from->width <= 0 || from->height <= 0) return nullptr;
+	auto planes = std::make_shared<snurra_video_planes>();
+	if (format == AV_PIX_FMT_NV12) {
+		planes->layout = snurra_video_planes::nv12;
+	} else {
+		const uint64_t refused = AV_PIX_FMT_FLAG_RGB | AV_PIX_FMT_FLAG_PAL | AV_PIX_FMT_FLAG_BE | AV_PIX_FMT_FLAG_HWACCEL | AV_PIX_FMT_FLAG_BITSTREAM;
+		if ((desc->flags & refused) || !(desc->flags & AV_PIX_FMT_FLAG_PLANAR) || desc->nb_components != 3) return nullptr;
+		for (int c = 0; c < 3; ++c)
+			if (desc->comp[c].depth != 8 || desc->comp[c].plane != c || desc->comp[c].step != 1) return nullptr;
+		planes->layout = snurra_video_planes::planar;
+	}
+	planes->chroma_shift_x = desc->log2_chroma_w;
+	planes->chroma_shift_y = desc->log2_chroma_h;
+	AVFrame *kept = av_frame_clone(from);
+	if (!kept) return nullptr;
+	planes->keep = std::shared_ptr<void>(kept, [](void *frame) {
+		AVFrame *held = static_cast<AVFrame *>(frame);
+		av_frame_free(&held);
+	});
+	planes->width = from->width;
+	planes->height = from->height;
+	for (int p = 0; p < (planes->layout == snurra_video_planes::nv12 ? 2 : 3); ++p) {
+		planes->data[p] = kept->data[p];
+		planes->stride[p] = kept->linesize[p];
+		if (!planes->data[p] || planes->stride[p] <= 0) return nullptr;   /* a bottom-up picture, say: converted */
+	}
+	planes->matrix = from->colorspace == AVCOL_SPC_BT709 ? snurra_video_planes::bt709
+	                 : (from->colorspace == AVCOL_SPC_BT2020_NCL || from->colorspace == AVCOL_SPC_BT2020_CL) ? snurra_video_planes::bt2020
+	                                                                                                       : snurra_video_planes::bt601;
+	planes->full_range = from->color_range == AVCOL_RANGE_JPEG || format == AV_PIX_FMT_YUVJ420P || format == AV_PIX_FMT_YUVJ422P
+	                     || format == AV_PIX_FMT_YUVJ444P;
+	planes->rotation = rotation;
+	QSize shown = shown_size(from, INT_MAX);
+	if (rotation == 90 || rotation == 270) shown.transpose();
+	planes->shown = shown;
+	return planes;
+}
+
 /* A subtitle stream's decoder, and the track its cues go to. */
 struct subtitle_reader {
 	int index = -1;
@@ -532,6 +579,26 @@ void snurra_video::set_shown_width(int width) {
 	if (!still || !m_shown.valid() || m_shown.image.isNull() || m_shown.image.width() * 3 / 2 >= width) return;
 	qCDebug(video_log, "shown %d wide, its frame made %d wide, standing still: made again", width, m_shown.image.width());
 	m_floor = INT64_MAX;   /* the target is behind it: a seek, to the target */
+	lock.unlock();
+	m_wake.notify_all();
+}
+
+void snurra_video::set_planes_wanted(bool wanted, int image_width) {
+	image_width = std::max(0, image_width);
+	const int was_width = m_image_width.exchange(image_width, std::memory_order_relaxed);
+	const bool was = m_planes_wanted.exchange(wanted, std::memory_order_relaxed);
+	if (was == wanted && (!wanted || was_width == image_width)) return;
+	if (was != wanted) qCDebug(video_log, "frames given %s", wanted ? "with their planes, for a view that draws them" : "as pictures alone");
+	/* Standing still, the frame shown was made the other way, or its
+	 * picture too narrow for what now asks, and nothing would make it
+	 * again until it played: made again, by a seek to where it stands, as
+	 * set_shown_width does. */
+	std::unique_lock<std::mutex> lock(m_mutex);
+	const bool still = std::chrono::steady_clock::now() - m_target_moved > std::chrono::milliseconds(300);
+	if (!still || !m_shown.valid()) return;
+	const bool narrow = wanted && m_shown.planes && image_width > 0 && (m_shown.image.isNull() || m_shown.image.width() * 3 / 2 < image_width);
+	if (bool(m_shown.planes) == wanted && !narrow) return;
+	m_floor = INT64_MAX;
 	lock.unlock();
 	m_wake.notify_all();
 }
@@ -823,6 +890,7 @@ void snurra_video::run(const QString &path, std::shared_ptr<snurra_bytes> bytes)
 #if SNURRA_SWSCALE
 	scaler_t scaler;   /* before push, which uses it, and after nothing it outlives */
 #endif
+	bool planes_refused = false;   /* said once: a layout the planes do not carry */
 	auto push = [&](AVFrame *from, int64_t pts_us) {
 		/* The shape as the opening took it (m_size): the container's word
 		 * over the codec's, as FFmpeg chooses -- an MKV's display size with
@@ -839,19 +907,35 @@ void snurra_video::run(const QString &path, std::shared_ptr<snurra_bytes> bytes)
 			widest = int(std::lround(double(widest) * from->width / from->height));
 		/* Its own thread's turning, and every band's converting. */
 		int64_t banded = 0;
-		snurra_video_frame next{ QImage(), pts_us };
+		snurra_video_frame next{ QImage(), pts_us, nullptr };
+		/* For a view drawing the planes itself: those, and a picture only
+		 * as wide as the others showing it ask (none at 0). */
+		if (m_planes_wanted.load(std::memory_order_relaxed)) {
+			next.planes = planes_of(from, rotation);
+			if (next.planes) {
+				widest = m_image_width.load(std::memory_order_relaxed);
+				if ((rotation == 90 || rotation == 270) && from->height > 0 && widest > 0)
+					widest = int(std::lround(double(widest) * from->width / from->height));
+			} else if (!planes_refused) {
+				planes_refused = true;
+				qCInfo(video_log, "pictures in %s are not given as planes: converted here", av_get_pix_fmt_name(AVPixelFormat(from->format)));
+			}
+		}
+		if (widest > 0) {
 #if SNURRA_SWSCALE
-		/* $SNURRA_OWN_CONVERSION: snurra's own, to measure or compare it. */
-		static const bool own = qEnvironmentVariableIsSet("SNURRA_OWN_CONVERSION");
-		if (!own) next.image = scaled_rgb(scaler, from, widest, &banded);
+			/* $SNURRA_OWN_CONVERSION: snurra's own, to measure or compare it. */
+			static const bool own = qEnvironmentVariableIsSet("SNURRA_OWN_CONVERSION");
+			if (!own) next.image = scaled_rgb(scaler, from, widest, &banded);
 #endif
-		if (next.image.isNull()) next.image = to_rgb(from, widest, &banded);
+			if (next.image.isNull()) next.image = to_rgb(from, widest, &banded);
+		}
 		const int64_t began_ns = snurra_thread_cpu_ns();
 		if (rotation != 0 && !next.image.isNull()) next.image = next.image.transformed(QTransform().rotate(rotation));
 		m_convert_ns.fetch_add(banded + snurra_thread_cpu_ns() - began_ns, std::memory_order_relaxed);
 		if (m_converted.fetch_add(1, std::memory_order_relaxed) % 250 == 249)
-			qCDebug(video_log, "%lld frames made, %.2f ms of a processor each, the last %dx%d from %dx%d", (long long)m_converted.load(),
-			        double(m_convert_ns.load()) / 1e6 / double(m_converted.load()), next.image.width(), next.image.height(), from->width, from->height);
+			qCDebug(video_log, "%lld frames made, %.2f ms of a processor each, the last %dx%d from %dx%d%s", (long long)m_converted.load(),
+			        double(m_convert_ns.load()) / 1e6 / double(m_converted.load()), next.image.width(), next.image.height(), from->width, from->height,
+			        next.planes ? ", with its planes" : "");
 		std::lock_guard<std::mutex> lock(m_mutex);
 		m_frames.push_back(std::move(next));
 		m_newest = pts_us;

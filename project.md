@@ -8009,7 +8009,27 @@ controls; each tile very compact but resizeable).
   players' now (the holder, 2026-11-13): in the picture's bottom right
   corner while the pointer moves over it, gone two seconds after it
   stops or leaves; full screen the same button leaves, and goes with
-  the pointer after a second still. **Pictures are converted by libswscale
+  the pointer after a second still. <a id="video-on-the-card"></a>**Full
+  screen, a film is drawn on the graphics card, since 2026-12-22**
+  (snurra.pri, `SNURRA_GL`; video_gl.h): the holder asked for it to be
+  measured against other players, not against snurra before. On the
+  ml350's RTX 3060, the 4K VP9 film full screen at 3440x1440, in
+  processors: snurra 0.47 2.81 and the X server 0.38 more; mpv as it comes
+  (decoding on the processors, drawing on the card) 1.61; mpv over XVideo
+  2.13 and the X server 0.74; mpv decoding on the card too 0.11. The
+  decoder's planes now go to the card as they are, a shader turns them
+  into colour, scales and turns them, and what is over the picture is
+  painted onto it: snurra 1.82, decoding 1.11 of it (mpv's 1.06), the
+  rest mostly the upload, 5.6 ms a frame. The drawer, covered full screen
+  on the same screen, is given no frames then (its 264-wide picture cost
+  9.5 ms a frame). 8-bit planar YUV and NV12 go as planes; 10-bit and the
+  rest are converted here and drawn from the picture. Not where OpenGL's
+  renderer is a processor's -- llvmpipe in Xvfb: mpv there took 2.3
+  processors and dropped 450 frames in 20 s, so the card is asked for
+  only when it is one -- nor with `$SNURRA_VIDEO_GL=0`, nor on Android
+  yet, for libswscale's reason. MPlayer (1.0) and ffplay (12) were no
+  measure: MPlayer decoded on one thread and fell 11 s behind in 25.
+  **Pictures are converted by libswscale
   where the build has it, since 2026-12-22** (snurra.pri, `SNURRA_SWSCALE`):
   the holder found full screen poor again, and on the ml350 a 4K VP9 film
   shown at 2560x1440 cost 61 ms of processor time a frame to convert here,

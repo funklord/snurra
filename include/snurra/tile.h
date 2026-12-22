@@ -631,6 +631,7 @@ private:
 	void read_video(bool open, std::shared_ptr<snurra_bytes> bytes = nullptr);
 	void read_beats(std::shared_ptr<snurra_bytes> bytes);
 	void build_video_drawer(bool open);
+	void planes_no_more();
 	void fit_video_drawer();
 	void show_video_frame();
 	void find_subtitles();
@@ -645,6 +646,8 @@ private:
 	int m_view_width = 0;           /* the tile's own views', as last made */
 	int m_asked_width = 0;          /* and the screen's, asked at */
 	qint64 m_asked_width_at = 0;
+	bool m_planes_wanted = false;   /* full screen on the card: frames carry their planes */
+	int m_pictured_width = 0;       /* and their picture as wide as the rest ask */
 	QToolButton *m_pull;
 	QToolButton *m_close = nullptr;
 	bool m_bar_shown = true;

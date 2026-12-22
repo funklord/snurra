@@ -8,6 +8,9 @@
 #include "snurra/controls.h"
 #include "snurra/spectrum.h"
 #include "snurra/source.h"
+#if SNURRA_GL
+#include "snurra/video_gl.h"
+#endif
 
 #include <QCoreApplication>
 #include <QDial>
@@ -1013,21 +1016,57 @@ public:
 			m_mix = QImage();
 			m_mix_amount = 0;
 			setProperty("mix", 0.0);
-			update();
+			refresh();
 			return;
 		}
 		if (other.cacheKey() == m_mix.cacheKey() && std::abs(amount - m_mix_amount) < 0.004) return;
 		m_mix = other;
 		m_mix_amount = amount;
 		setProperty("mix", amount);
-		update();
+		refresh();
 	}
 	void show_frame(const snurra_video_frame &frame) {
 		if (!frame.valid() || frame.pts_us == property("pts").toLongLong()) return;
 		m_image = frame.image;
 		setProperty("pts", qint64(frame.pts_us));
-		setProperty("made", frame.image.size());   /* as made, before it is fitted */
+		/* As made, before it is fitted: its planes' shape where drawn from them. */
+		setProperty("made", frame.planes && draws_planes() ? QSize(frame.planes->width, frame.planes->height) : frame.image.size());
+#if SNURRA_GL
+		if (draws_planes()) {
+			m_gl->show_frame(frame);
+			return;
+		}
+#endif
 		update();
+	}
+	/*
+	 * Full screen, the picture drawn on the graphics card where it can be
+	 * (video_gl.h): a widget of its own over this one, which paints what
+	 * is over the picture with this one's paint_over; mouse and keys still
+	 * come here. Given up for this view's own painting if it fails.
+	 */
+	void draw_on_card() {
+#if SNURRA_GL
+		if (m_gl || !snurra_video_gl_usable()) return;
+		m_gl = new snurra_video_gl(this);
+		m_gl->setGeometry(rect());
+		m_gl->paint_over = [this](QPainter &painter, const QRect &at) { paint_over(painter, at); };
+		m_gl->on_failed = [this] {
+			m_gl->hide();
+			update();
+		};
+		m_gl->show();
+		if (m_corner) m_corner->raise();
+		setProperty("card", true);
+#endif
+	}
+	/* Its frames drawn from their planes, on the graphics card. */
+	bool draws_planes() const {
+#if SNURRA_GL
+		return m_gl && !m_gl->failed();
+#else
+		return false;
+#endif
 	}
 	/* The subtitles showing now; `subtitle` is their words, a line each,
 	 * so a test can read what is on screen. */
@@ -1045,15 +1084,15 @@ public:
 				words << text;
 			}
 		setProperty("subtitle", words.join(QLatin1Char('\n')));
-		update();
+		refresh();
 	}
 	/* A word on screen for two seconds: which subtitles, or none. */
 	void show_notice(const QString &notice) {
 		m_notice = notice;
 		m_notice_age.start();
 		setProperty("notice", notice);
-		update();
-		QTimer::singleShot(NOTICE_MS + 50, this, [this] { update(); });
+		refresh();
+		QTimer::singleShot(NOTICE_MS + 50, this, [this] { refresh(); });
 	}
 	/* Where it is and how long, held on screen (mplayer's o) until
 	 * cleared with an empty string. */
@@ -1061,7 +1100,7 @@ public:
 		if (clock == m_clock) return;
 		m_clock = clock;
 		setProperty("clock", clock);
-		update();
+		refresh();
 	}
 	/* Full screen, the pointer goes after a second still, as mplayer's
 	 * does, and comes back when moved: it would sit on the film. */
@@ -1092,6 +1131,7 @@ protected:
 	 * picture_costs): the frame, its bars and what is over it. */
 	int64_t painted_ns = 0, paints = 0;
 	void paintEvent(QPaintEvent *event) override {
+		if (draws_planes()) return;   /* the card's widget covers it */
 		const int64_t began_ns = snurra_thread_cpu_ns();
 		paint(event);
 		painted_ns += snurra_thread_cpu_ns() - began_ns;
@@ -1115,6 +1155,16 @@ protected:
 		 * drawn as it is. */
 		if (m_image.size() != fitted) painter.setRenderHint(QPainter::SmoothPixmapTransform);
 		painter.drawImage(at, m_image);
+		paint_over(painter, at);
+	}
+	/* What is over the picture at `at`: the film mixed in, subtitles, a
+	 * word, the clock. */
+	void paint_over(QPainter &painter, const QRect &at) {
+#if SNURRA_GL
+		if (draws_planes() && m_gl->paints() % 250 == 249)
+			qCDebug(tile_log, "the picture drawn on the card %lld times at %dx%d, %.2f ms of a processor each", (long long)m_gl->paints() + 1, width(),
+			        height(), double(m_gl->painted_ns()) / 1e6 / double(m_gl->paints()));
+#endif
 		if (!m_mix.isNull() && m_mix_amount > 0) {
 			const QSize mixed = m_mix.size().scaled(size(), Qt::KeepAspectRatio);
 			painter.setOpacity(m_mix_amount);
@@ -1163,6 +1213,9 @@ protected:
 		event->accept();
 	}
 	void resizeEvent(QResizeEvent *event) override {
+#if SNURRA_GL
+		if (m_gl) m_gl->setGeometry(rect());
+#endif
 		place_corner();
 		QWidget::resizeEvent(event);
 	}
@@ -1184,6 +1237,16 @@ protected:
 	}
 
 private:
+	/* Painted again: by the card's widget where it draws. */
+	void refresh() {
+#if SNURRA_GL
+		if (draws_planes()) return m_gl->update();
+#endif
+		update();
+	}
+#if SNURRA_GL
+	snurra_video_gl *m_gl = nullptr;
+#endif
 	void place_corner() {
 		if (!m_corner) return;
 		const QSize size = m_corner->sizeHint();
@@ -2401,12 +2464,27 @@ void snurra_tile::show_video_frame() {
 		const double width = std::min(double(view->width()), double(view->height()) * film.width() / film.height());
 		return int(std::lround(width * view->devicePixelRatioF()));
 	};
+	/* Full screen over the player's window, on its screen, the drawer is
+	 * covered: no frames are made for it, nor painted (the 264-wide
+	 * picture cost a 4K film 9.5 ms a frame, 2026-12-22). */
+	const bool covered = m_full && m_full->isVisible() && m_full->screen() == window()->screen();
+	const bool drawer = m_view && video_open() && !covered;
 	int shown = 0;
-	if (m_view && video_open()) shown = fitted_width(m_view);
+	if (drawer) shown = fitted_width(m_view);
+	/* Full screen on the card, the frames carry their planes and a
+	 * picture only as wide as the drawer and the screen ask. */
+	const bool planes = m_full && static_cast<snurra_video_view *>(m_full.data())->draws_planes();
+	int pictured = shown;
 	if (m_full) shown = std::max(shown, fitted_width(m_full));
 	m_view_width = shown;
 	/* And the screen's, while it asks (picture_now). */
-	if (snurra_clock_us() - m_asked_width_at < 1000000) shown = std::max(shown, m_asked_width);
+	if (snurra_clock_us() - m_asked_width_at < 1000000) {
+		shown = std::max(shown, m_asked_width);
+		pictured = std::max(pictured, m_asked_width);
+	}
+	m_pictured_width = pictured;
+	m_planes_wanted = planes;
+	m_video->set_planes_wanted(planes, pictured);
 	if (shown > 0) m_video->set_shown_width(shown);
 	const qint64 heard = qint64(snurra_frames_to_us(m_deck->position_at(snurra_clock_us()), m_deck->rate()));
 	const qint64 picture = heard + m_sound_delay;
@@ -2426,7 +2504,7 @@ void snurra_tile::show_video_frame() {
 		};
 		clock = live() ? tr("%1 live").arg(text(heard)) : text(heard) + QStringLiteral(" / ") + text(m_state.duration_us);
 	}
-	if (m_view) {
+	if (m_view && !covered) {
 		m_view->show_frame(frame);
 		QImage other;
 		const double amount = mix_in ? mix_in(other) : 0.0;
@@ -2454,11 +2532,18 @@ QImage snurra_tile::picture_now(int width) {
 		m_asked_width = width;
 		m_asked_width_at = snurra_clock_us();
 		m_video->set_shown_width(std::max(width, m_view_width));
+		if (m_planes_wanted) m_video->set_planes_wanted(true, std::max(width, m_pictured_width));
 	}
 	const qint64 heard = qint64(snurra_frames_to_us(m_deck->position_at(snurra_clock_us()), m_deck->rate()));
 	const QImage now = m_video->frame_at(heard + m_sound_delay).image;
 	if (!now.isNull()) m_last_picture = now;
 	return now.isNull() ? m_last_picture : now;
+}
+
+/* No view draws the planes now: pictures alone, as wide as shown. */
+void snurra_tile::planes_no_more() {
+	m_planes_wanted = false;
+	if (m_video) m_video->set_planes_wanted(false, 0);
 }
 
 void snurra_tile::set_full_screen(bool full) {
@@ -2469,6 +2554,7 @@ void snurra_tile::set_full_screen(bool full) {
 		m_full->hide();
 		m_full->deleteLater();
 		m_full = nullptr;
+		planes_no_more();
 		if (!video_open()) m_frames->stop();
 		return;
 	}
@@ -2492,9 +2578,11 @@ void snurra_tile::set_full_screen(bool full) {
 	connect(view, &QObject::destroyed, this, [this] {
 		if (m_full) return;   /* another took its place */
 		m_full_wanted = false;
+		planes_no_more();
 		if (!video_open()) m_frames->stop();
 	});
 	m_full = view;
+	view->draw_on_card();
 	view->hide_pointer_when_still();
 	snurra_fill_over(view, this);
 	m_frames->start();

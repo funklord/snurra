@@ -64,6 +64,9 @@ extern "C" {
 }
 #include "snurra/tile.h"
 #include "snurra/video.h"
+#if SNURRA_GL
+#include "snurra/video_gl.h"
+#endif
 #include "test_bytes.h"
 
 namespace {
@@ -114,6 +117,8 @@ private slots:
 	void a_cover_pictures_title_is_not_the_tracks();
 	void colours_are_ffmpegs_own_data();
 	void colours_are_ffmpegs_own();
+	void planes_carry_ffmpegs_colours_data();
+	void planes_carry_ffmpegs_colours();
 	void a_full_screen_button_shows_while_the_pointer_moves();
 	void a_picture_is_made_as_wide_as_it_is_shown();
 	void a_local_films_srt_is_found_when_its_bytes_are_given();
@@ -1932,6 +1937,87 @@ void video_test::colours_are_ffmpegs_own_data() {
 		                                         QStringLiteral("-colorspace"), QStringLiteral("bt709") };
 	QTest::newRow("BT.601 full") << QStringList{ QStringLiteral("-vf"), QStringLiteral("scale=out_range=full,format=yuvj420p"),
 		                                      QStringLiteral("-color_range"), QStringLiteral("pc") };
+	QTest::newRow("BT.709 4:4:4") << QStringList{ QStringLiteral("-vf"), QStringLiteral("scale=out_color_matrix=bt709,format=yuv444p"),
+		                                       QStringLiteral("-colorspace"), QStringLiteral("bt709") };
+	QTest::newRow("NV12") << QStringList{ QStringLiteral("-vf"), QStringLiteral("format=nv12"), QStringLiteral("-c:v"), QStringLiteral("rawvideo") };
+}
+
+void video_test::planes_carry_ffmpegs_colours_data() {
+	colours_are_ffmpegs_own_data();
+}
+
+/*
+ * Frames for a view that draws them on the graphics card (video_gl.h):
+ * their planes as decoded, no picture made where none is asked, and the
+ * shader's colour sums on them giving ffmpeg's own colour.
+ */
+void video_test::planes_carry_ffmpegs_colours() {
+	if (m_ffmpeg.isEmpty()) QSKIP("no ffmpeg");
+#if !SNURRA_GL
+	QSKIP("built without OpenGL widgets");
+#else
+	QFETCH(QStringList, coding);
+	const QStringList colours{ QStringLiteral("0xe03020"), QStringLiteral("0x20c040"), QStringLiteral("0x3040e0"), QStringLiteral("0xd8a080") };
+	QString last;
+	for (const QString &colour : colours) {
+		/* Matroska keeps the matrix and range said; raw NV12 goes in NUT. */
+		const bool raw = coding.contains(QStringLiteral("-c:v"));
+		const QString path = m_dir.filePath(raw ? QStringLiteral("planes.nut") : QStringLiteral("planes.mkv"));
+		last = path;
+		QStringList args{ QStringLiteral("-v"), QStringLiteral("error"), QStringLiteral("-y"), QStringLiteral("-f"), QStringLiteral("lavfi"),
+			          QStringLiteral("-i"), QStringLiteral("color=c=%1:s=64x48:r=25:d=1").arg(colour) };
+		args << coding;
+		if (!coding.contains(QStringLiteral("-c:v"))) args << QStringLiteral("-c:v") << QStringLiteral("ffv1");
+		QProcess make;
+		make.start(m_ffmpeg, args << path);
+		QVERIFY(make.waitForFinished(60000) && make.exitCode() == 0);
+		QProcess reference;
+		reference.start(m_ffmpeg, { QStringLiteral("-v"), QStringLiteral("error"), QStringLiteral("-i"), path, QStringLiteral("-frames:v"),
+		                            QStringLiteral("1"), QStringLiteral("-f"), QStringLiteral("rawvideo"), QStringLiteral("-pix_fmt"),
+		                            QStringLiteral("rgb24"), QStringLiteral("-") });
+		QVERIFY(reference.waitForFinished(60000));
+		const QByteArray rgb = reference.readAllStandardOutput();
+		QCOMPARE(rgb.size(), 64 * 48 * 3);
+		snurra_video video(path);
+		video.set_planes_wanted(true, 0);
+		QTRY_VERIFY_WITH_TIMEOUT(video.opened(), 5000);
+		snurra_video_frame frame;
+		QTRY_VERIFY_WITH_TIMEOUT((frame = video.frame_at(100000)).valid(), 5000);
+		QVERIFY2(frame.planes, "the frame came without its planes");
+		QVERIFY2(frame.image.isNull(), "a picture was made where none was asked");
+		const snurra_video_planes &planes = *frame.planes;
+		QCOMPARE(planes.shown, QSize(64, 48));
+		if (coding.join(QLatin1Char(' ')).contains(QLatin1String("bt709"))) QCOMPARE(int(planes.matrix), int(snurra_video_planes::bt709));
+		if (coding.contains(QStringLiteral("pc"))) QVERIFY(planes.full_range);
+		const int x = 32, y = 24;
+		const int cx = x >> planes.chroma_shift_x, cy = y >> planes.chroma_shift_y;
+		double yuv[3] = { planes.data[0][y * planes.stride[0] + x] / 255.0, 0, 0 };
+		if (planes.layout == snurra_video_planes::nv12) {
+			yuv[1] = planes.data[1][cy * planes.stride[1] + cx * 2] / 255.0;
+			yuv[2] = planes.data[1][cy * planes.stride[1] + cx * 2 + 1] / 255.0;
+		} else {
+			yuv[1] = planes.data[1][cy * planes.stride[1] + cx] / 255.0;
+			yuv[2] = planes.data[2][cy * planes.stride[2] + cx] / 255.0;
+		}
+		float matrix[9], offset[3];
+		snurra_video_gl_matrix(planes, matrix, offset);
+		const int middle = (24 * 64 + 32) * 3;
+		for (int c = 0; c < 3; ++c) {
+			const double value = matrix[c * 3] * yuv[0] + matrix[c * 3 + 1] * yuv[1] + matrix[c * 3 + 2] * yuv[2] + offset[c];
+			const int got = int(std::lround(std::clamp(value, 0.0, 1.0) * 255));
+			const int want = uchar(rgb[middle + c]);
+			QVERIFY2(qAbs(want - got) <= 4, qPrintable(QStringLiteral("%1, channel %2: ffmpeg %3, the planes %4").arg(colour).arg(c).arg(want).arg(got)));
+		}
+	}
+	/* Asked a picture beside them, one is made that wide. */
+	snurra_video video(last);
+	video.set_planes_wanted(true, 32);
+	QTRY_VERIFY_WITH_TIMEOUT(video.opened(), 5000);
+	snurra_video_frame frame;
+	QTRY_VERIFY_WITH_TIMEOUT((frame = video.frame_at(100000)).valid(), 5000);
+	QVERIFY(frame.planes);
+	QCOMPARE(frame.image.width(), 32);
+#endif
 }
 
 void video_test::colours_are_ffmpegs_own() {
@@ -1940,12 +2026,14 @@ void video_test::colours_are_ffmpegs_own() {
 	const QStringList colours{ QStringLiteral("0xe03020"), QStringLiteral("0x20c040"), QStringLiteral("0x3040e0"),
 		                   QStringLiteral("0xd8a080"), QStringLiteral("0xc020c0") };
 	for (const QString &colour : colours) {
-		const QString path = m_dir.filePath(QStringLiteral("colour.mkv"));
+		const QString path = m_dir.filePath(coding.contains(QStringLiteral("-c:v")) ? QStringLiteral("colour.nut") : QStringLiteral("colour.mkv"));
 		QProcess make;
 		make.start(m_ffmpeg, QStringList{ QStringLiteral("-v"), QStringLiteral("error"), QStringLiteral("-y"), QStringLiteral("-f"),
 		                                  QStringLiteral("lavfi"), QStringLiteral("-i"),
 		                                  QStringLiteral("color=c=%1:s=64x48:r=25:d=1").arg(colour) }
-		                         << coding << QStringList{ QStringLiteral("-c:v"), QStringLiteral("ffv1"), path });
+		                         << coding
+		                         << (coding.contains(QStringLiteral("-c:v")) ? QStringList() : QStringList{ QStringLiteral("-c:v"), QStringLiteral("ffv1") })
+		                         << path);
 		QVERIFY(make.waitForFinished(60000) && make.exitCode() == 0);
 		QProcess reference;
 		reference.start(m_ffmpeg, { QStringLiteral("-v"), QStringLiteral("error"), QStringLiteral("-i"), path, QStringLiteral("-frames:v"),

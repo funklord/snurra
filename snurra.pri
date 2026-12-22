@@ -85,6 +85,15 @@ android {
         PKGCONFIG += libswscale
         DEFINES += SNURRA_SWSCALE=1
     }
+    # A film full screen drawn on the graphics card (video_gl.h), where Qt
+    # has OpenGL widgets: its planes uploaded, the colour and the scaling
+    # a shader's. Not on Android yet, for the reason libswscale is not.
+    qtHaveModule(openglwidgets) {
+        QT += openglwidgets
+        DEFINES += SNURRA_GL=1
+        SOURCES += $$SNURRA_ROOT/src/video_gl.cpp
+        HEADERS += $$SNURRA_ROOT/include/snurra/video_gl.h
+    }
 }
 
 SOURCES += \

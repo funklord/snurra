@@ -1,0 +1,283 @@
+#include "snurra/video_gl.h"
+#include "snurra/clock.h"
+
+#include <QGuiApplication>
+#include <QLoggingCategory>
+#include <QOffscreenSurface>
+#include <QOpenGLContext>
+#include <QPainter>
+
+#include <algorithm>
+#include <cmath>
+
+Q_LOGGING_CATEGORY(video_gl_log, "snurra.video.gl", QtInfoMsg)
+
+bool snurra_video_gl_usable() {
+	static const bool usable = [] {
+		const QByteArray asked = qgetenv("SNURRA_VIDEO_GL");
+		if (asked == "0") {
+			qCInfo(video_gl_log, "films drawn by the processors: $SNURRA_VIDEO_GL=0");
+			return false;
+		}
+		const QString platform = QGuiApplication::platformName();
+		if (platform == QLatin1String("offscreen") || platform == QLatin1String("minimal") || platform == QLatin1String("vnc")) {
+			qCInfo(video_gl_log, "films drawn by the processors: the %s platform has no graphics card", qUtf8Printable(platform));
+			return false;
+		}
+		QOpenGLContext context;
+		QOffscreenSurface surface;
+		surface.create();
+		if (!context.create() || !surface.isValid() || !context.makeCurrent(&surface)) {
+			qCInfo(video_gl_log, "films drawn by the processors: no OpenGL context could be made");
+			return false;
+		}
+		const char *renderer = reinterpret_cast<const char *>(context.functions()->glGetString(GL_RENDERER));
+		const QString name = QString::fromLatin1(renderer ? renderer : "");
+		context.doneCurrent();
+		const bool software = name.contains(QLatin1String("llvmpipe"), Qt::CaseInsensitive) || name.contains(QLatin1String("softpipe"), Qt::CaseInsensitive)
+		                      || name.contains(QLatin1String("SwiftShader"), Qt::CaseInsensitive)
+		                      || name.contains(QLatin1String("Software Rasterizer"), Qt::CaseInsensitive)
+		                      || name.contains(QLatin1String("Basic Render"), Qt::CaseInsensitive) || name.isEmpty();
+		if (software && asked != "1") {
+			qCInfo(video_gl_log, "films drawn by the processors: OpenGL's renderer, %s, draws on them too", qUtf8Printable(name));
+			return false;
+		}
+		qCInfo(video_gl_log, "films drawn on the graphics card, by %s%s", qUtf8Printable(name), software ? " ($SNURRA_VIDEO_GL=1)" : "");
+		return true;
+	}();
+	return usable;
+}
+
+namespace {
+
+/* GLSL that both desktop OpenGL's compatibility context and OpenGL ES 2
+ * take: Qt's widgets ask for neither a version nor a core profile. */
+const char *const VERTEX = R"(
+attribute vec2 position;
+attribute vec2 corner;
+varying vec2 at;
+void main() {
+	at = corner;
+	gl_Position = vec4(position, 0.0, 1.0);
+}
+)";
+
+/* Each plane's texture is as wide as its rows are long (stride), so `fit`
+ * takes the corner's 0..1 to the part that is picture, and `edge` keeps
+ * the last column from blending with the padding beyond it. */
+const char *const FRAGMENT = R"(
+#ifdef GL_ES
+precision highp float;
+#endif
+varying vec2 at;
+uniform sampler2D plane0;
+uniform sampler2D plane1;
+uniform sampler2D plane2;
+uniform vec2 fit0;
+uniform vec2 fit1;
+uniform vec2 fit2;
+uniform vec2 edge0;
+uniform vec2 edge1;
+uniform vec2 edge2;
+uniform int nv12;
+uniform mat3 matrix;
+uniform vec3 offset;
+void main() {
+	float y = texture2D(plane0, min(at * fit0, edge0)).r;
+	vec2 uv;
+	if (nv12 == 1) {
+		vec4 both = texture2D(plane1, min(at * fit1, edge1));
+		uv = vec2(both.r, both.a);
+	} else {
+		uv = vec2(texture2D(plane1, min(at * fit1, edge1)).r, texture2D(plane2, min(at * fit2, edge2)).r);
+	}
+	vec3 rgb = matrix * vec3(y, uv) + offset;
+	gl_FragColor = vec4(clamp(rgb, 0.0, 1.0), 1.0);
+}
+)";
+
+
+}
+
+/* YUV to RGB for the matrix and range the stream says: rgb = M yuv + o,
+ * M row by row, as QMatrix3x3 takes it. */
+void snurra_video_gl_matrix(const snurra_video_planes &planes, float matrix[9], float offset[3]) {
+	double kr = 0.299, kb = 0.114;
+	if (planes.matrix == snurra_video_planes::bt709) kr = 0.2126, kb = 0.0722;
+	if (planes.matrix == snurra_video_planes::bt2020) kr = 0.2627, kb = 0.0593;
+	const double kg = 1 - kr - kb;
+	/* Limited range: luma 16..235, chroma 16..240 of 255. */
+	const double ys = planes.full_range ? 1.0 : 255.0 / 219.0;
+	const double cs = planes.full_range ? 1.0 : 255.0 / 224.0;
+	const double y0 = planes.full_range ? 0.0 : 16.0 / 255.0;
+	const double c0 = 128.0 / 255.0;
+	/* Rows: R, G, B; columns: y, u (Cb), v (Cr). */
+	const double rows[3][3] = {
+		{ ys, 0, cs * 2 * (1 - kr) },
+		{ ys, -cs * 2 * kb * (1 - kb) / kg, -cs * 2 * kr * (1 - kr) / kg },
+		{ ys, cs * 2 * (1 - kb), 0 },
+	};
+	for (int r = 0; r < 3; ++r) {
+		offset[r] = float(-(rows[r][0] * y0 + rows[r][1] * c0 + rows[r][2] * c0));
+		for (int c = 0; c < 3; ++c) matrix[r * 3 + c] = float(rows[r][c]);
+	}
+}
+
+snurra_video_gl::snurra_video_gl(QWidget *parent) : QOpenGLWidget(parent) {
+	setAttribute(Qt::WA_TransparentForMouseEvents);
+	setFocusPolicy(Qt::NoFocus);
+}
+
+snurra_video_gl::~snurra_video_gl() {
+	if (!m_ready || !context()) return;
+	makeCurrent();
+	glDeleteTextures(3, m_textures);
+	doneCurrent();
+}
+
+void snurra_video_gl::fail(const char *why) {
+	if (m_failed) return;
+	m_failed = true;
+	qCWarning(video_gl_log, "films drawn by the processors after all: %s", why);
+	if (on_failed) QMetaObject::invokeMethod(this, [this] { if (on_failed) on_failed(); }, Qt::QueuedConnection);
+}
+
+void snurra_video_gl::initializeGL() {
+	if (!context() || !context()->isValid()) return fail("no OpenGL context for the picture");
+	initializeOpenGLFunctions();
+	if (!m_program.addShaderFromSourceCode(QOpenGLShader::Vertex, VERTEX) || !m_program.addShaderFromSourceCode(QOpenGLShader::Fragment, FRAGMENT)) {
+		qCWarning(video_gl_log, "the shader: %s", qUtf8Printable(m_program.log()));
+		return fail("the colour shader would not build");
+	}
+	m_program.bindAttributeLocation("position", 0);
+	m_program.bindAttributeLocation("corner", 1);
+	if (!m_program.link()) {
+		qCWarning(video_gl_log, "the shader: %s", qUtf8Printable(m_program.log()));
+		return fail("the colour shader would not link");
+	}
+	glGenTextures(3, m_textures);
+	for (unsigned texture : m_textures) {
+		glBindTexture(GL_TEXTURE_2D, texture);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+	}
+	m_uploaded = 0;
+	m_texture_width[0] = m_texture_width[1] = m_texture_width[2] = 0;
+	m_ready = true;
+	qCDebug(video_gl_log, "drawing films with OpenGL %d.%d%s", context()->format().majorVersion(), context()->format().minorVersion(),
+	        context()->isOpenGLES() ? " ES" : "");
+}
+
+void snurra_video_gl::show_frame(const snurra_video_frame &frame) {
+	if (frame.planes) {
+		m_planes = frame.planes;
+		m_image = QImage();
+	} else {
+		m_planes.reset();
+		m_image = frame.image;
+	}
+	++m_given;
+	update();
+}
+
+QRect snurra_video_gl::picture_rect() const {
+	const QSize shape = m_planes ? m_planes->shown : m_image.size();
+	if (shape.isEmpty()) return rect();
+	const QSize fitted = shape.scaled(size(), Qt::KeepAspectRatio);
+	return QRect(QPoint((width() - fitted.width()) / 2, (height() - fitted.height()) / 2), fitted);
+}
+
+void snurra_video_gl::upload(const snurra_video_planes &planes) {
+	glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+	const int count = planes.layout == snurra_video_planes::nv12 ? 2 : 3;
+	for (int p = 0; p < count; ++p) {
+		const bool pairs = planes.layout == snurra_video_planes::nv12 && p == 1;
+		const int format = pairs ? GL_LUMINANCE_ALPHA : GL_LUMINANCE;
+		const int wide = pairs ? planes.stride[p] / 2 : planes.stride[p];
+		const int high = p == 0 ? planes.height : (planes.height + (1 << planes.chroma_shift_y) - 1) >> planes.chroma_shift_y;
+		glActiveTexture(GL_TEXTURE0 + p);
+		glBindTexture(GL_TEXTURE_2D, m_textures[p]);
+		if (wide != m_texture_width[p] || high != m_texture_height[p] || format != m_texture_format[p]) {
+			glTexImage2D(GL_TEXTURE_2D, 0, format, wide, high, 0, GLenum(format), GL_UNSIGNED_BYTE, planes.data[p]);
+			m_texture_width[p] = wide;
+			m_texture_height[p] = high;
+			m_texture_format[p] = format;
+		} else {
+			glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, wide, high, GLenum(format), GL_UNSIGNED_BYTE, planes.data[p]);
+		}
+	}
+	m_uploaded = m_given;
+}
+
+void snurra_video_gl::draw_planes(const snurra_video_planes &planes, const QRect &at) {
+	if (m_uploaded != m_given) upload(planes);
+	const qreal ratio = devicePixelRatioF();
+	/* OpenGL counts up from the bottom. */
+	glViewport(GLint(std::lround(at.x() * ratio)), GLint(std::lround((height() - at.bottom() - 1) * ratio)), GLsizei(std::lround(at.width() * ratio)),
+	           GLsizei(std::lround(at.height() * ratio)));
+	glDisable(GL_BLEND);
+	glDisable(GL_DEPTH_TEST);
+	glDisable(GL_SCISSOR_TEST);
+	m_program.bind();
+	const bool nv12 = planes.layout == snurra_video_planes::nv12;
+	const char *const samplers[3] = { "plane0", "plane1", "plane2" };
+	const char *const fits[3] = { "fit0", "fit1", "fit2" };
+	const char *const edges[3] = { "edge0", "edge1", "edge2" };
+	for (int p = 0; p < 3; ++p) {
+		m_program.setUniformValue(samplers[p], p);
+		const int wide = p == 0 ? planes.width : (planes.width + (1 << planes.chroma_shift_x) - 1) >> planes.chroma_shift_x;
+		const int texture = std::max(1, m_texture_width[p]);
+		const int high = std::max(1, m_texture_height[p]);
+		m_program.setUniformValue(fits[p], float(wide) / float(texture), 1.0f);
+		m_program.setUniformValue(edges[p], (float(wide) - 0.5f) / float(texture), (float(high) - 0.5f) / float(high));
+	}
+	m_program.setUniformValue("nv12", nv12 ? 1 : 0);
+	float matrix[9], offset[3];
+	snurra_video_gl_matrix(planes, matrix, offset);
+	m_program.setUniformValue("matrix", QMatrix3x3(matrix));
+	m_program.setUniformValue("offset", offset[0], offset[1], offset[2]);
+	/* The shown corners, top left, top right, bottom left, bottom right,
+	 * and where each is on the stored picture once turned clockwise. */
+	const float position[8] = { -1, 1, 1, 1, -1, -1, 1, -1 };
+	const float shown[4][2] = { { 0, 0 }, { 1, 0 }, { 0, 1 }, { 1, 1 } };
+	float corner[8];
+	for (int c = 0; c < 4; ++c) {
+		const float x = shown[c][0], y = shown[c][1];
+		float u = x, v = y;
+		if (planes.rotation == 90) u = y, v = 1 - x;
+		else if (planes.rotation == 180) u = 1 - x, v = 1 - y;
+		else if (planes.rotation == 270) u = 1 - y, v = x;
+		corner[c * 2] = u;
+		corner[c * 2 + 1] = v;
+	}
+	m_program.enableAttributeArray(0);
+	m_program.enableAttributeArray(1);
+	m_program.setAttributeArray(0, GL_FLOAT, position, 2);
+	m_program.setAttributeArray(1, GL_FLOAT, corner, 2);
+	glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+	m_program.disableAttributeArray(0);
+	m_program.disableAttributeArray(1);
+	m_program.release();
+	glActiveTexture(GL_TEXTURE0);
+	glViewport(0, 0, GLsizei(std::lround(width() * ratio)), GLsizei(std::lround(height() * ratio)));
+}
+
+void snurra_video_gl::paintGL() {
+	const int64_t began_ns = snurra_thread_cpu_ns();
+	glClearColor(0, 0, 0, 1);
+	glClear(GL_COLOR_BUFFER_BIT);
+	const QRect at = picture_rect();
+	if (m_ready && m_planes) draw_planes(*m_planes, at);
+	{
+		QPainter painter(this);
+		if (!m_planes && !m_image.isNull()) {
+			if (m_image.size() != at.size()) painter.setRenderHint(QPainter::SmoothPixmapTransform);
+			painter.drawImage(at, m_image);
+		}
+		if (paint_over) paint_over(painter, at);
+	}
+	m_painted_ns += snurra_thread_cpu_ns() - began_ns;
+	++m_paints;
+}

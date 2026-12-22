@@ -20,10 +20,32 @@
 class snurra_bytes;
 class snurra_subtitles;
 
+/*
+ * A decoded picture as the decoder gave it, YUV, for a view that turns it
+ * into colour itself -- on the graphics card (video_gl.h) -- rather than a
+ * picture converted here. Planar 8-bit YUV (4:2:0, 4:2:2, 4:4:4) or NV12;
+ * `keep` holds the decoder's buffers for as long as this is held.
+ */
+struct snurra_video_planes {
+	enum layout_t { planar, nv12 } layout = planar;
+	int width = 0, height = 0;              /* the luma plane's */
+	int chroma_shift_x = 1, chroma_shift_y = 1;
+	const uint8_t *data[3] = { nullptr, nullptr, nullptr };
+	int stride[3] = { 0, 0, 0 };            /* bytes a row */
+	enum matrix_t { bt601, bt709, bt2020 } matrix = bt601;
+	bool full_range = false;
+	int rotation = 0;                       /* degrees clockwise to be shown */
+	QSize shown;                            /* its shape shown: aspect and rotation taken */
+	std::shared_ptr<void> keep;
+};
+
 /* A picture and the time on the track it is shown from, in microseconds. */
 struct snurra_video_frame {
 	QImage image;
 	int64_t pts_us = INT64_MIN;   /* none */
+	/* Where asked for (set_planes_wanted) and the layout allows: the
+	 * picture unconverted; `image` is then made only as wide as asked. */
+	std::shared_ptr<const snurra_video_planes> planes;
 	bool valid() const { return pts_us != INT64_MIN; }
 };
 
@@ -68,6 +90,11 @@ public:
 	 * no wider (nor wider than the film), so a picture in a small drawer
 	 * costs little and one full screen is sharp. 1280 until told. */
 	void set_shown_width(int width);
+	/* A view that draws the planes itself is showing it: frames carry
+	 * them, and their picture is made only `image_width` wide -- for the
+	 * drawer, the screen -- or none at 0. A layout with no planes is
+	 * made at the shown width as before. */
+	void set_planes_wanted(bool wanted, int image_width);
 
 	snurra_video_frame frame_at(int64_t us);
 	/* Pictures decoded so far, shown or not: what a seek cost. */
@@ -114,6 +141,8 @@ private:
 	std::atomic<bool> m_opened{ false };
 	std::atomic<int64_t> m_length_us{ 0 };
 	std::atomic<int> m_widest{ 1280 };
+	std::atomic<bool> m_planes_wanted{ false };
+	std::atomic<int> m_image_width{ 0 };   /* with planes: how wide the picture beside them */
 	std::atomic<int64_t> m_decoded{ 0 };
 	std::atomic<int64_t> m_convert_ns{ 0 };
 	std::atomic<int64_t> m_converted{ 0 };
