@@ -90,6 +90,7 @@ private slots:
 	void a_film_window_widened_stays_on_the_screen();
 	void full_screen_asked_before_the_picture_comes_with_it();
 	void a_paused_picture_is_made_again_full_screen();
+	void a_4k_frame_is_made_within_its_budget();
 	void a_period_steps_one_frame_on_paused();
 	void plus_and_minus_move_the_picture_against_the_sound();
 	void less_and_greater_step_along_the_train();
@@ -555,6 +556,66 @@ void video_test::a_paused_picture_is_made_again_full_screen() {
 	tile->set_full_screen(false);
 	tile->seek_by(-2000000);
 	QVERIFY2(!tile->picture_now().isNull(), "a jump back gave no picture while the reader went there");
+}
+
+/*
+ * What making a frame costs, held to a budget whatever else the machine
+ * runs (the holder, 2026-12-22: "performance tests that are somehow
+ * independent of load"). Counted in the threads' own processor time, which
+ * stands still while they wait, so another program's load hardly moves it;
+ * and against a yardstick timed in this thread, in this run -- a table
+ * read and a store a pixel, as many pixels -- so a slower or busier
+ * machine's caches and memory move both alike. A 4K film shown at
+ * 2560x1440, as full screen on the holder's 3440x1440 screen.
+ */
+void video_test::a_4k_frame_is_made_within_its_budget() {
+	if (m_ffmpeg.isEmpty()) QSKIP("no ffmpeg");
+	const QString film = m_dir.filePath(QStringLiteral("4k.mp4"));
+	QProcess ffmpeg;
+	ffmpeg.start(m_ffmpeg, { QStringLiteral("-v"), QStringLiteral("error"), QStringLiteral("-y"), QStringLiteral("-f"), QStringLiteral("lavfi"),
+	                         QStringLiteral("-i"), QStringLiteral("testsrc2=s=3840x2160:r=25:d=3"), QStringLiteral("-c:v"), QStringLiteral("libx264"),
+	                         QStringLiteral("-preset"), QStringLiteral("ultrafast"), QStringLiteral("-pix_fmt"), QStringLiteral("yuv420p"), film });
+	QVERIFY(ffmpeg.waitForFinished(120000) && ffmpeg.exitCode() == 0);
+	snurra_video video(film);
+	video.set_shown_width(2560);
+	QTRY_VERIFY_WITH_TIMEOUT(video.opened() && video.has_video(), 10000);
+	/* Asked along, as a player asks: its frames made ahead as they go. */
+	for (int64_t at = 0; at < 2800000 && video.converted() < 40; at += 40000) {
+		video.frame_at(at);
+		QTest::qWait(20);
+	}
+	QVERIFY2(video.converted() >= 20, qPrintable(QString::number(video.converted())));
+	const double pixels = 2560.0 * 1440.0;
+	const double per_pixel = double(video.convert_ns()) / double(video.converted()) / pixels;
+	/* The yardstick: the best of five, as a measure is taken. */
+	std::vector<uint8_t> from(size_t(3840) * 2160);
+	for (size_t i = 0; i < from.size(); ++i) from[i] = uint8_t(i * 7);
+	std::vector<uint32_t> into(static_cast<size_t>(pixels));
+	uint32_t table[256];
+	for (int i = 0; i < 256; ++i) table[i] = 0xff000000u | uint32_t(i * 65793);
+	int64_t yardstick = INT64_MAX;
+	for (int turn = 0; turn < 5; ++turn) {
+		const int64_t began = snurra_thread_cpu_ns();
+		for (int y = 0; y < 1440; ++y) {
+			const uint8_t *row = from.data() + size_t(y) * 3 / 2 * 3840;
+			uint32_t *out = into.data() + size_t(y) * 2560;
+			for (int x = 0; x < 2560; ++x) out[x] = table[row[x * 3 / 2]];
+		}
+		yardstick = std::min(yardstick, snurra_thread_cpu_ns() - began);
+	}
+	const double ratio = per_pixel * pixels / double(yardstick);
+	qInfo("a 4K frame made at 2560x1440: %.2f ns a pixel of processor time, %.1f times the yardstick's %.2f ms", per_pixel, ratio,
+	      double(yardstick) / 1e6);
+	QVERIFY2(into[12345] != 0, "the yardstick was not run");
+	/* Measured on the ml350, 2026-12-22: by libswscale 4 times the
+	 * yardstick, by snurra's own conversion 15; the budget leaves room
+	 * for machines and builds, and no room for a step back to before. */
+#if SNURRA_SWSCALE
+	const double BUDGET = qEnvironmentVariableIsSet("SNURRA_OWN_CONVERSION") ? 20 : 6;
+#else
+	const double BUDGET = 20;
+#endif
+	QVERIFY2(ratio < BUDGET, qPrintable(QStringLiteral("%1 times the yardstick, over %2").arg(ratio, 0, 'f', 1).arg(BUDGET)));
 }
 
 /* mplayer's .: paused, the frame after the one shown, each time exactly the

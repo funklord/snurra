@@ -841,7 +841,9 @@ void snurra_video::run(const QString &path, std::shared_ptr<snurra_bytes> bytes)
 		int64_t banded = 0;
 		snurra_video_frame next{ QImage(), pts_us };
 #if SNURRA_SWSCALE
-		next.image = scaled_rgb(scaler, from, widest, &banded);
+		/* $SNURRA_OWN_CONVERSION: snurra's own, to measure or compare it. */
+		static const bool own = qEnvironmentVariableIsSet("SNURRA_OWN_CONVERSION");
+		if (!own) next.image = scaled_rgb(scaler, from, widest, &banded);
 #endif
 		if (next.image.isNull()) next.image = to_rgb(from, widest, &banded);
 		const int64_t began_ns = snurra_thread_cpu_ns();
