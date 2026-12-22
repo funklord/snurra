@@ -3,6 +3,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <time.h>
 
 /*
  * The one clock every snurra process shares: monotonic, in microseconds.
@@ -25,6 +26,18 @@ inline int64_t snurra_clock_us() {
  * program seeks and cues to the sample, so the conversions must not be
  * where it is lost.
  */
+/* This thread's own processor time, ns: what a piece of work costs, which
+ * another program's load hardly moves where the clock above would. */
+inline int64_t snurra_thread_cpu_ns() {
+#if defined(CLOCK_THREAD_CPUTIME_ID)
+	timespec now{};
+	clock_gettime(CLOCK_THREAD_CPUTIME_ID, &now);
+	return int64_t(now.tv_sec) * 1000000000 + now.tv_nsec;
+#else
+	return 0;
+#endif
+}
+
 inline int64_t snurra_round_divide(int64_t numerator, int64_t denominator) {
 	return numerator >= 0 ? (numerator + denominator / 2) / denominator : -((-numerator + denominator / 2) / denominator);
 }

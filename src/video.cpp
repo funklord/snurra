@@ -1,5 +1,6 @@
 #include "snurra/video.h"
 #include "snurra/source.h"
+#include "snurra/clock.h"
 
 #include "snurra/bytes_input.h"
 #include "snurra/subtitles.h"
@@ -20,6 +21,9 @@ extern "C" {
 #include <libavformat/avformat.h>
 #include <libavutil/display.h>
 #include <libavutil/pixdesc.h>
+#if SNURRA_SWSCALE
+#include <libswscale/swscale.h>
+#endif
 }
 
 Q_LOGGING_CATEGORY(video_log, "snurra.video", QtInfoMsg)
@@ -112,21 +116,31 @@ QImage packed_to_rgb(const AVFrame *from, int widest) {
  * 4K film at 60 to 13 pictures a second, even with its helpers inlined
  * (2026-11-14); a phone has the cores too.
  */
-template <typename rows_t> void in_bands(int height, const rows_t &rows) {
+/* Rows in bands on threads of their own; what they cost, every band's
+ * thread's own processor time summed, in ns: the work a picture is, not
+ * how long it waited. */
+template <typename rows_t> int64_t in_bands(int height, const rows_t &rows) {
+	std::atomic<int64_t> bands_ns{ 0 };
 	const int cores = int(std::max(1u, std::thread::hardware_concurrency()));
 	const int bands = std::clamp(std::min(4, cores / 2), 1, std::max(1, height / 64));
+	auto timed = [&rows, &bands_ns](int from, int to) {
+		const int64_t began = snurra_thread_cpu_ns();
+		rows(from, to);
+		bands_ns.fetch_add(snurra_thread_cpu_ns() - began, std::memory_order_relaxed);
+	};
 	if (bands <= 1) {
-		rows(0, height);
-		return;
+		timed(0, height);
+		return bands_ns.load();
 	}
 	std::vector<std::thread> others;
 	for (int band = 1; band < bands; ++band)
-		others.emplace_back([&rows, band, bands, height] { rows(height * band / bands, height * (band + 1) / bands); });
-	rows(0, height / bands);
+		others.emplace_back([&timed, band, bands, height] { timed(height * band / bands, height * (band + 1) / bands); });
+	timed(0, height / bands);
 	for (std::thread &other : others) other.join();
+	return bands_ns.load();
 }
 
-QImage to_rgb(const AVFrame *from, int widest) {
+QImage to_rgb(const AVFrame *from, int widest, int64_t *spent_ns = nullptr) {
 	if (QImage packed = packed_to_rgb(from, widest); !packed.isNull()) return packed;
 	const AVPixelFormat format = AVPixelFormat(from->format);
 	int x_shift = 0;
@@ -247,7 +261,7 @@ QImage to_rgb(const AVFrame *from, int widest) {
 			luma_across[size_t(x)] = 1.0f / float(x1 - x0);
 			chroma_across[size_t(x)] = 1.0f / float(chroma_to[size_t(x)] - chroma_from[size_t(x)]);
 		}
-		in_bands(height, [&](int band_from, int band_to) {
+		const int64_t spent = in_bands(height, [&](int band_from, int band_to) {
 			std::vector<int> luma_sum(static_cast<size_t>(from->width));
 			std::vector<int> cb_sum(static_cast<size_t>(chroma_width));
 			std::vector<int> cr_sum(static_cast<size_t>(chroma_width));
@@ -329,9 +343,43 @@ QImage to_rgb(const AVFrame *from, int widest) {
 				}
 			}
 		});
+		if (spent_ns) *spent_ns += spent;
 		return image;
 	}
-	in_bands(height, [&](int band_from, int band_to) {
+	/*
+	 * Nearer the film's width than half -- a 4K film full screen at 2560,
+	 * 1080p in a window -- each pixel is the sample under it. The 8-bit
+	 * planar case, nearly every film, in a loop with no test a pixel and
+	 * each column's chroma found once: with the tests for wide and
+	 * interleaved samples inside it, as -Os leaves them, a 4K film at 2560
+	 * took 66 ms of a processor a frame, 1.6 cores at 25 (2026-12-22).
+	 */
+	if (!wide && !interleaved) {
+		std::vector<int> chroma_columns(static_cast<size_t>(width));
+		for (int x = 0; x < width; ++x) chroma_columns[size_t(x)] = columns[size_t(x)] >> x_shift;
+		const int *const luma_at = columns.data();
+		const int *const chroma_at = chroma_columns.data();
+		const int64_t spent = in_bands(height, [&](int band_from, int band_to) {
+			for (int y = band_from; y < band_to; ++y) {
+				const int sy = int(int64_t(y) * from->height / height);
+				const uint8_t *const luma = from->data[0] + int64_t(sy) * from->linesize[0];
+				const int cy = sy >> y_shift;
+				const uint8_t *const cb_row = from->data[swapped ? 2 : 1] + int64_t(cy) * from->linesize[swapped ? 2 : 1];
+				const uint8_t *const cr_row = from->data[swapped ? 1 : 2] + int64_t(cy) * from->linesize[swapped ? 1 : 2];
+				QRgb *const out = reinterpret_cast<QRgb *>(image.scanLine(y));
+				for (int x = 0; x < width; ++x) {
+					const int cx = chroma_at[x];
+					const int cb = cb_row[cx];
+					const int cr = cr_row[cx];
+					const int l = luma_part[luma[luma_at[x]]];
+					out[x] = pixel(to_byte(l + r_from_v[cr]), to_byte(l + g_from_u[cb] + g_from_v[cr]), to_byte(l + b_from_u[cb]));
+				}
+			}
+		});
+		if (spent_ns) *spent_ns += spent;
+		return image;
+	}
+	const int64_t spent = in_bands(height, [&](int band_from, int band_to) {
 		for (int y = band_from; y < band_to; ++y) {
 			const int sy = int(int64_t(y) * from->height / height);
 			const uint8_t *luma = from->data[0] + int64_t(sy) * from->linesize[0];
@@ -350,8 +398,56 @@ QImage to_rgb(const AVFrame *from, int widest) {
 			}
 		}
 	});
+	if (spent_ns) *spent_ns += spent;
 	return image;
 }
+
+#if SNURRA_SWSCALE
+/*
+ * libswscale's conversion, where the build has it (snurra.pri): the same
+ * picture at the same size as to_rgb's, its colour matrix and range as
+ * the frame says them, area-averaged where it is far smaller, bilinear
+ * otherwise. One a reader, its context kept while the frames stay alike.
+ * Empty where libswscale takes not the frame's format: to_rgb then.
+ */
+struct scaler_t {
+	SwsContext *context = nullptr;
+	int flags = 0;
+	int colorspace = -2, range = -2;
+	~scaler_t() { sws_freeContext(context); }
+};
+
+QImage scaled_rgb(scaler_t &scaler, const AVFrame *from, int widest, int64_t *spent_ns) {
+	const AVPixelFormat format = AVPixelFormat(from->format);
+	if (!sws_isSupportedInput(format)) return QImage();
+	const QSize shown = shown_size(from, widest);
+	if (shown.width() <= 0 || shown.height() <= 0) return QImage();
+	const int64_t began = snurra_thread_cpu_ns();
+	const int flags = from->width >= 2 * shown.width() ? SWS_AREA : SWS_FAST_BILINEAR;
+	SwsContext *context = sws_getCachedContext(scaler.context, from->width, from->height, format, shown.width(), shown.height(), AV_PIX_FMT_BGRA,
+	                                           flags | SWS_ACCURATE_RND, nullptr, nullptr, nullptr);
+	if (!context) return QImage();
+	if (context != scaler.context) scaler.colorspace = scaler.range = -2;
+	scaler.context = context;
+	/* The matrix as to_rgb takes it: BT.709 or BT.2020 where said, else
+	 * BT.601; full range where the frame says JPEG's. */
+	const int colorspace = from->colorspace == AVCOL_SPC_BT709 ? SWS_CS_ITU709
+	                       : (from->colorspace == AVCOL_SPC_BT2020_NCL || from->colorspace == AVCOL_SPC_BT2020_CL) ? SWS_CS_BT2020
+	                                                                                                             : SWS_CS_DEFAULT;
+	const bool jpeg = from->color_range == AVCOL_RANGE_JPEG || format == AV_PIX_FMT_YUVJ420P || format == AV_PIX_FMT_YUVJ422P || format == AV_PIX_FMT_YUVJ444P;
+	if (colorspace != scaler.colorspace || int(jpeg) != scaler.range) {
+		sws_setColorspaceDetails(context, sws_getCoefficients(colorspace), jpeg ? 1 : 0, sws_getCoefficients(SWS_CS_DEFAULT), 1, 0, 1 << 16, 1 << 16);
+		scaler.colorspace = colorspace;
+		scaler.range = int(jpeg);
+	}
+	QImage image(shown, QImage::Format_RGB32);   /* BGRA in memory, here */
+	uint8_t *into[4] = { image.bits(), nullptr, nullptr, nullptr };
+	const int stride[4] = { int(image.bytesPerLine()), 0, 0, 0 };
+	if (sws_scale(context, from->data, from->linesize, 0, from->height, into, stride) <= 0) return QImage();
+	if (spent_ns) *spent_ns += snurra_thread_cpu_ns() - began;
+	return image;
+}
+#endif
 
 /* A subtitle stream's decoder, and the track its cues go to. */
 struct subtitle_reader {
@@ -724,6 +820,9 @@ void snurra_video::run(const QString &path, std::shared_ptr<snurra_bytes> bytes)
 		bound.stand = INT64_MAX;
 	};
 
+#if SNURRA_SWSCALE
+	scaler_t scaler;   /* before push, which uses it, and after nothing it outlives */
+#endif
 	auto push = [&](AVFrame *from, int64_t pts_us) {
 		/* The shape as the opening took it (m_size): the container's word
 		 * over the codec's, as FFmpeg chooses -- an MKV's display size with
@@ -738,8 +837,19 @@ void snurra_video::run(const QString &path, std::shared_ptr<snurra_bytes> bytes)
 		int widest = m_widest.load(std::memory_order_relaxed);
 		if ((rotation == 90 || rotation == 270) && from->height > 0)
 			widest = int(std::lround(double(widest) * from->width / from->height));
-		snurra_video_frame next{ to_rgb(from, widest), pts_us };
+		/* Its own thread's turning, and every band's converting. */
+		int64_t banded = 0;
+		snurra_video_frame next{ QImage(), pts_us };
+#if SNURRA_SWSCALE
+		next.image = scaled_rgb(scaler, from, widest, &banded);
+#endif
+		if (next.image.isNull()) next.image = to_rgb(from, widest, &banded);
+		const int64_t began_ns = snurra_thread_cpu_ns();
 		if (rotation != 0 && !next.image.isNull()) next.image = next.image.transformed(QTransform().rotate(rotation));
+		m_convert_ns.fetch_add(banded + snurra_thread_cpu_ns() - began_ns, std::memory_order_relaxed);
+		if (m_converted.fetch_add(1, std::memory_order_relaxed) % 250 == 249)
+			qCDebug(video_log, "%lld frames made, %.2f ms of a processor each, the last %dx%d from %dx%d", (long long)m_converted.load(),
+			        double(m_convert_ns.load()) / 1e6 / double(m_converted.load()), next.image.width(), next.image.height(), from->width, from->height);
 		std::lock_guard<std::mutex> lock(m_mutex);
 		m_frames.push_back(std::move(next));
 		m_newest = pts_us;

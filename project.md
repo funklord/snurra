@@ -8009,7 +8009,14 @@ controls; each tile very compact but resizeable).
   players' now (the holder, 2026-11-13): in the picture's bottom right
   corner while the pointer moves over it, gone two seconds after it
   stops or leaves; full screen the same button leaves, and goes with
-  the pointer after a second still. Pictures are converted to RGB here, not
+  the pointer after a second still. **Pictures are converted by libswscale
+  where the build has it, since 2026-12-22** (snurra.pri, `SNURRA_SWSCALE`):
+  the holder found full screen poor again, and on the ml350 a 4K VP9 film
+  shown at 2560x1440 cost 61 ms of processor time a frame to convert here,
+  15.7 by libswscale, smoothed as well; the whole player went from 3.7 to
+  1.9 processors. Not on Android, where it would be every consumer's APK's
+  too and the holder's to decide, nor where it is missing; the conversion
+  below is kept for both. Before, pictures were converted to RGB here, not
   by libswscale, which this machine had no headers for and a tiny
   player need not link -- in whole numbers from tables made once a
   frame since 2026-11-13, when the holder found video "very poor": in

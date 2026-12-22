@@ -75,6 +75,16 @@ android {
     }
 } else {
     PKGCONFIG += libavformat libavcodec libswresample libavutil
+    # Pictures converted and scaled by libswscale, where the system has it:
+    # about half the processor time of snurra's own conversion for a 4K
+    # film shown at 2560 on the ml350 (16 against 58 ms a frame, measured
+    # 2026-12-22), and smoothed. Not on Android, where it would be every
+    # consumer's APK's too (the holder's to decide), nor where it is
+    # missing: snurra's own conversion is kept for both.
+    packagesExist(libswscale) {
+        PKGCONFIG += libswscale
+        DEFINES += SNURRA_SWSCALE=1
+    }
 }
 
 SOURCES += \

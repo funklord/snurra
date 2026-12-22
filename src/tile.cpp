@@ -73,6 +73,7 @@
 #include "snurra/marks.h"
 
 Q_LOGGING_CATEGORY(tile_beats_log, "snurra.tile.beats", QtInfoMsg)
+Q_LOGGING_CATEGORY(tile_log, "snurra.tile", QtInfoMsg)
 
 namespace {
 /* The colours a cue may have: Traktor's and rekordbox's handful, each
@@ -1087,13 +1088,32 @@ public:
 	std::function<void(const QStringList &)> on_drop;
 
 protected:
-	void paintEvent(QPaintEvent *) override {
+	/* What painting it costs this thread, ns and how many times (tile.h,
+	 * picture_costs): the frame, its bars and what is over it. */
+	int64_t painted_ns = 0, paints = 0;
+	void paintEvent(QPaintEvent *event) override {
+		const int64_t began_ns = snurra_thread_cpu_ns();
+		paint(event);
+		painted_ns += snurra_thread_cpu_ns() - began_ns;
+		if (++paints % 250 == 0)
+			qCDebug(tile_log, "the picture painted %lld times at %dx%d, %.2f ms of a processor each", (long long)paints, width(), height(), double(painted_ns) / 1e6 / double(paints));
+	}
+	void paint(QPaintEvent *) {
 		QPainter painter(this);
-		painter.fillRect(rect(), Qt::black);
-		if (m_image.isNull()) return;
+		if (m_image.isNull()) {
+			painter.fillRect(rect(), Qt::black);
+			return;
+		}
 		const QSize fitted = m_image.size().scaled(size(), Qt::KeepAspectRatio);
 		const QRect at(QPoint((width() - fitted.width()) / 2, (height() - fitted.height()) / 2), fitted);
-		painter.setRenderHint(QPainter::SmoothPixmapTransform);
+		/* Black beside and above it alone, not under it too: the whole of a
+		 * 3440x1440 screen filled each frame, then drawn over, was most of
+		 * a frame's painting (2026-12-22). */
+		const QRegion bars = QRegion(rect()).subtracted(QRegion(at));
+		for (const QRect &bar : bars) painter.fillRect(bar, Qt::black);
+		/* Smoothed only where it is scaled: made at the width shown, it is
+		 * drawn as it is. */
+		if (m_image.size() != fitted) painter.setRenderHint(QPainter::SmoothPixmapTransform);
 		painter.drawImage(at, m_image);
 		if (!m_mix.isNull() && m_mix_amount > 0) {
 			const QSize mixed = m_mix.size().scaled(size(), Qt::KeepAspectRatio);

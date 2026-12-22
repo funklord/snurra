@@ -72,6 +72,11 @@ public:
 	snurra_video_frame frame_at(int64_t us);
 	/* Pictures decoded so far, shown or not: what a seek cost. */
 	int64_t decoded() const { return m_decoded.load(std::memory_order_relaxed); }
+	/* The reader's own processor time making the frames shown -- each
+	 * converted to the width shown and turned -- in ns, of its thread's
+	 * clock, which another program's load hardly moves; and how many. */
+	int64_t convert_ns() const { return m_convert_ns.load(std::memory_order_relaxed); }
+	int64_t converted() const { return m_converted.load(std::memory_order_relaxed); }
 	/* When the frame after the one shown for `us` begins, from those
 	 * decoded ahead; one frame's length on, by the stream's rate, where
 	 * none is decoded yet (mplayer's . steps by it). */
@@ -110,6 +115,8 @@ private:
 	std::atomic<int64_t> m_length_us{ 0 };
 	std::atomic<int> m_widest{ 1280 };
 	std::atomic<int64_t> m_decoded{ 0 };
+	std::atomic<int64_t> m_convert_ns{ 0 };
+	std::atomic<int64_t> m_converted{ 0 };
 	std::vector<std::shared_ptr<snurra_subtitles>> m_subtitles;
 	int m_subtitle_default = -1;
 };
