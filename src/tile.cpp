@@ -402,6 +402,7 @@ public:
 		m_chapter_starts = starts;
 		m_chapter_names = names;
 		m_seconds = seconds;
+		setProperty("chapters", int(starts.size()));
 		update();
 	}
 	/* The chapter at `x`, said: "3. Name, 12:34 to 17:20"; empty for none. */
@@ -1505,6 +1506,11 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 		const double frames = fraction * double(length_frames()) / double(m_deck->tempo());
 		emit shift_requested(this, qint64(snurra_frames_to_us(std::llround(frames), m_deck->rate())), done, snap);
 	};
+	/* Its tracklist marked at once: given the length as it loads (a mix
+	 * from the library knows it), the length never changes after, and
+	 * the marks waited for that -- the title named the track, the
+	 * waveform showed none (the holder, 2026-12-22). */
+	show_chapters();
 	column->addWidget(m_waveform, 1);
 	m_rows.push_back({ QStringLiteral("waveform"), m_waveform, column, 1 });
 	m_order.push_back(m_waveform);

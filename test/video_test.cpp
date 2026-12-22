@@ -131,6 +131,7 @@ private slots:
 	void kinds_no_type_database_knows_are_listed_where_ffmpeg_plays_them();
 	void a_crate_lists_the_tunes_put_in_it();
 	void a_mixs_chapters_are_its_tracklist();
+	void a_mix_loaded_with_its_length_shows_its_tracklist();
 
 private:
 	bool make(const QString &name, const QStringList &video_args, double offset);
@@ -2662,4 +2663,38 @@ void video_test::a_mixs_chapters_are_its_tracklist() {
 	QTest::keyClick(&node, Qt::Key_Exclam);
 	QTest::keyClick(&node, Qt::Key_Exclam);
 	QTRY_VERIFY_WITH_TIMEOUT(tile->state().position_us < 30000, 2000);
+}
+
+/*
+ * A mix loaded with its length already known -- as the library and a
+ * kept tile give it -- has its tracklist on its waveform too: the marks
+ * waited for the length to change, which it then never did, while the
+ * title named the track playing (the holder, 2026-12-22).
+ */
+void video_test::a_mix_loaded_with_its_length_shows_its_tracklist() {
+	if (m_ffmpeg.isEmpty()) QSKIP("no ffmpeg");
+	const QString meta = m_dir.filePath(QStringLiteral("known.txt"));
+	{
+		QFile file(meta);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(";FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND=3000\ntitle=One\n"
+		           "[CHAPTER]\nTIMEBASE=1/1000\nSTART=3000\nEND=6000\ntitle=Two\n");
+	}
+	const QString mix = m_dir.filePath(QStringLiteral("known.mka"));
+	QProcess ffmpeg;
+	ffmpeg.start(m_ffmpeg, { QStringLiteral("-v"), QStringLiteral("error"), QStringLiteral("-y"), QStringLiteral("-f"), QStringLiteral("lavfi"),
+	                         QStringLiteral("-i"), QStringLiteral("sine=d=6"), QStringLiteral("-i"), meta, QStringLiteral("-map_chapters"),
+	                         QStringLiteral("1"), QStringLiteral("-c:a"), QStringLiteral("flac"), mix });
+	QVERIFY(ffmpeg.waitForFinished(30000) && ffmpeg.exitCode() == 0);
+	snurra_node node;
+	snurra_tile_state state;
+	state.source = mix;
+	state.playing = false;
+	snurra_tile *first = node.add_tile(state);
+	QTRY_VERIFY_WITH_TIMEOUT(first->state().duration_us > 0, 5000);
+	state.duration_us = first->state().duration_us;   /* known as it loads */
+	snurra_tile *known = node.add_tile(state);
+	QWidget *waveform = known->findChild<QWidget *>(QStringLiteral("snurra-waveform"));
+	QVERIFY(waveform);
+	QTRY_COMPARE_WITH_TIMEOUT(waveform->property("chapters").toInt(), 2, 3000);
 }
