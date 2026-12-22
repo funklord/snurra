@@ -1940,6 +1940,10 @@ void video_test::colours_are_ffmpegs_own_data() {
 	QTest::newRow("BT.709 4:4:4") << QStringList{ QStringLiteral("-vf"), QStringLiteral("scale=out_color_matrix=bt709,format=yuv444p"),
 		                                       QStringLiteral("-colorspace"), QStringLiteral("bt709") };
 	QTest::newRow("NV12") << QStringList{ QStringLiteral("-vf"), QStringLiteral("format=nv12"), QStringLiteral("-c:v"), QStringLiteral("rawvideo") };
+	/* Decoded on the graphics card where there is one (CUDA's comes back
+	 * as NV12), else by the processors. */
+	QTest::newRow("h264") << QStringList{ QStringLiteral("-vf"), QStringLiteral("format=yuv420p"), QStringLiteral("-c:v"), QStringLiteral("libx264"),
+		                               QStringLiteral("-qp"), QStringLiteral("0") };
 }
 
 void video_test::planes_carry_ffmpegs_colours_data() {

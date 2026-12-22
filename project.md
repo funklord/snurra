@@ -8029,6 +8029,18 @@ controls; each tile very compact but resizeable).
   only when it is one -- nor with `$SNURRA_VIDEO_GL=0`, nor on Android
   yet, for libswscale's reason. MPlayer (1.0) and ffplay (12) were no
   measure: MPlayer decoded on one thread and fell 11 s behind in 25.
+  **And decoded on the card**, where FFmpeg has a device for it -- CUDA
+  (NVIDIA's NVDEC), VAAPI, VDPAU, the first that opens, one for the whole
+  program -- and the card takes the stream: each frame kept is copied
+  back as NV12 (P010 for 10-bit) and given as planes, or converted. The
+  4K film full screen: 0.32 processors, 4.3 ms a frame the upload, as
+  mpv's own copy-back (nvdec-copy, 0.41) costs; in a window with the
+  drawer, 0.35 against 1.39. A profile or size the card refuses (the
+  tests' 64x48 VP9 and HEVC) is decoded on the processors by FFmpeg
+  itself; `$SNURRA_HWDEC=0` says never. The picture handed to the card
+  without the copy back (CUDA-GL interop, dmabuf) would save the last
+  upload; not done, as the copy is now most of what is left and works
+  with every device the same way.
   **Pictures are converted by libswscale
   where the build has it, since 2026-12-22** (snurra.pri, `SNURRA_SWSCALE`):
   the holder found full screen poor again, and on the ml350 a 4K VP9 film

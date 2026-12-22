@@ -20,6 +20,7 @@ extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
 #include <libavutil/display.h>
+#include <libavutil/hwcontext.h>
 #include <libavutil/pixdesc.h>
 #if SNURRA_SWSCALE
 #include <libswscale/swscale.h>
@@ -496,6 +497,70 @@ std::shared_ptr<const snurra_video_planes> planes_of(const AVFrame *from, int ro
 	return planes;
 }
 
+/*
+ * Decoding on the graphics card (project.md #video-on-the-card): one
+ * device of each kind for the whole program, made the first time a film
+ * asks and kept, as making one takes a tenth of a second and a card's
+ * memory; each decoder holds a reference. CUDA (NVIDIA's NVDEC), VAAPI
+ * (Intel, AMD), VDPAU, in that order; none where the build or the
+ * machine has none, or $SNURRA_HWDEC=0.
+ */
+struct hw_device_t {
+	AVHWDeviceType type = AV_HWDEVICE_TYPE_NONE;
+	AVBufferRef *device = nullptr;
+	AVPixelFormat format = AV_PIX_FMT_NONE;
+};
+
+AVBufferRef *shared_device(AVHWDeviceType type) {
+	static std::mutex mutex;
+	static AVBufferRef *made[32] = {};
+	static bool tried[32] = {};
+	if (int(type) < 0 || int(type) >= 32) return nullptr;
+	std::lock_guard<std::mutex> lock(mutex);
+	if (!tried[type]) {
+		tried[type] = true;
+		const int made_it = av_hwdevice_ctx_create(&made[type], type, nullptr, nullptr, 0);
+		if (made_it < 0) {
+			char why[AV_ERROR_MAX_STRING_SIZE] = {};
+			av_strerror(made_it, why, sizeof why);
+			qCDebug(video_log, "no %s device for decoding on the graphics card: %s", av_hwdevice_get_type_name(type), why);
+			made[type] = nullptr;
+		} else {
+			qCInfo(video_log, "films decoded on the graphics card where they can be, by %s", av_hwdevice_get_type_name(type));
+		}
+	}
+	return made[type];
+}
+
+hw_device_t hw_device_for(const AVCodec *decoder) {
+	static const bool refused = qgetenv("SNURRA_HWDEC") == "0";
+	if (refused) return {};
+	for (const AVHWDeviceType type : { AV_HWDEVICE_TYPE_CUDA, AV_HWDEVICE_TYPE_VAAPI, AV_HWDEVICE_TYPE_VDPAU }) {
+		for (int i = 0;; ++i) {
+			const AVCodecHWConfig *config = avcodec_get_hw_config(decoder, i);
+			if (!config) break;
+			if (config->device_type != type || !(config->methods & AV_CODEC_HW_CONFIG_METHOD_HW_DEVICE_CTX)) continue;
+			if (AVBufferRef *device = shared_device(type)) return { type, device, config->pix_fmt };
+		}
+	}
+	return {};
+}
+
+/* The decoder's choice of layout: the card's where it is offered -- not
+ * for a profile the card cannot decode, which FFmpeg then decodes on the
+ * processors -- else the first the processors' decoder gives. */
+AVPixelFormat choose_format(AVCodecContext *codec, const AVPixelFormat *offered) {
+	const AVPixelFormat wanted = AVPixelFormat(reinterpret_cast<intptr_t>(codec->opaque));
+	for (const AVPixelFormat *format = offered; *format != AV_PIX_FMT_NONE; ++format)
+		if (*format == wanted) return wanted;
+	qCInfo(video_log, "%s %dx%d is not decoded on the graphics card: by the processors", avcodec_get_name(codec->codec_id), codec->width, codec->height);
+	for (const AVPixelFormat *format = offered; *format != AV_PIX_FMT_NONE; ++format) {
+		const AVPixFmtDescriptor *desc = av_pix_fmt_desc_get(*format);
+		if (desc && !(desc->flags & AV_PIX_FMT_FLAG_HWACCEL)) return *format;
+	}
+	return offered[0];
+}
+
 /* A subtitle stream's decoder, and the track its cues go to. */
 struct subtitle_reader {
 	int index = -1;
@@ -743,6 +808,11 @@ void snurra_video::run(const QString &path, std::shared_ptr<snurra_bytes> bytes)
 		codec = avcodec_alloc_context3(decoder);
 		if (!codec || avcodec_parameters_to_context(codec, stream->codecpar) < 0) return false;
 		codec->thread_count = 0;   /* as many as FFmpeg finds useful */
+		if (const hw_device_t hw = hw_device_for(decoder); hw.device) {
+			codec->hw_device_ctx = av_buffer_ref(hw.device);
+			codec->opaque = reinterpret_cast<void *>(intptr_t(hw.format));
+			codec->get_format = choose_format;
+		}
 		if (avcodec_open2(codec, decoder, nullptr) < 0) return false;
 		/* A phone's video, recorded upright, is stored sideways with a
 		 * matrix saying how to turn it; turned here as ffmpeg's own
@@ -891,7 +961,25 @@ void snurra_video::run(const QString &path, std::shared_ptr<snurra_bytes> bytes)
 	scaler_t scaler;   /* before push, which uses it, and after nothing it outlives */
 #endif
 	bool planes_refused = false;   /* said once: a layout the planes do not carry */
+	AVFrame *fetched = av_frame_alloc();   /* a frame decoded on the card, copied back */
+	bool fetch_failed = false;
 	auto push = [&](AVFrame *from, int64_t pts_us) {
+		/* Decoded on the card: copied back, as NV12 (or P010), only the
+		 * frames kept -- not those a seek decodes through. */
+		if (const AVPixFmtDescriptor *desc = av_pix_fmt_desc_get(AVPixelFormat(from->format)); desc && (desc->flags & AV_PIX_FMT_FLAG_HWACCEL)) {
+			av_frame_unref(fetched);
+			const int copied = av_hwframe_transfer_data(fetched, from, 0);
+			if (copied < 0 || av_frame_copy_props(fetched, from) < 0) {
+				if (!fetch_failed) {
+					char why[AV_ERROR_MAX_STRING_SIZE] = {};
+					av_strerror(copied, why, sizeof why);
+					qCWarning(video_log, "a frame decoded on the graphics card could not be copied back: %s", why);
+				}
+				fetch_failed = true;
+				return;
+			}
+			from = fetched;
+		}
 		/* The shape as the opening took it (m_size): the container's word
 		 * over the codec's, as FFmpeg chooses -- an MKV's display size with
 		 * a codec that says 1:1 was made squeezed in a drawer sized right. */
@@ -1085,6 +1173,7 @@ void snurra_video::run(const QString &path, std::shared_ptr<snurra_bytes> bytes)
 
 	av_frame_free(&pending);
 	av_frame_free(&frame);
+	av_frame_free(&fetched);
 	av_packet_free(&packet);
 	avcodec_free_context(&codec);
 	for (subtitle_reader &reader : subtitles) avcodec_free_context(&reader.codec);
