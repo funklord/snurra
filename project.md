@@ -8043,7 +8043,15 @@ controls; each tile very compact but resizeable).
   itself; `$SNURRA_HWDEC=0` says never. The picture handed to the card
   without the copy back (CUDA-GL interop, dmabuf) would save the last
   upload; not done, as the copy is now most of what is left and works
-  with every device the same way. The dancefloor's screen (sec 3h), a window of
+  with every device the same way. **The card's decoder has a budget**, 640 million
+  pixels a second (three 4K films at 25; `$SNURRA_HWDEC_BUDGET`): four 4K
+  films kept the RTX 3060's NVDEC at 90 to 99%, where it falls behind
+  however free the processors are, so a film that would take it over is
+  decoded on the processors. Four decks each playing a 4K film, their
+  pictures open and the screen showing (`four_decks_films_keep_their_pace`,
+  the holder's "mixing video from up to 4 channels onto 1 output"): 95%
+  of the frames shown, steadily, at 2.7 processors; all four on the card
+  gave 75 to 95%, as another program used the decoder too. The dancefloor's screen (sec 3h), a window of
   its own, is drawn the same way: the deck's frames as planes
   (`frame_now`), the moving picture and the words painted over them;
   the card's widget is made with the window, as one added to a window

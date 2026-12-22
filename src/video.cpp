@@ -558,6 +558,36 @@ hw_device_t hw_device_for(const AVCodec *decoder) {
 	return {};
 }
 
+/*
+ * What the card's decoder is asked for, in pixels a second, by the films
+ * decoded on it now, against what it can do: four 4K films kept the
+ * RTX 3060's NVDEC at 90 to 99% (2026-12-22), and past that it falls
+ * behind however free the processors are. A film that would take it over
+ * is decoded on the processors, which have room. $SNURRA_HWDEC_BUDGET in
+ * millions of pixels a second; 640, three 4K films at 25, by default.
+ */
+std::atomic<int64_t> &card_pixels() {
+	static std::atomic<int64_t> used{ 0 };
+	return used;
+}
+
+bool claim_card(int64_t pixels_per_s) {
+	static const int64_t budget = [] {
+		bool ok = false;
+		const int64_t given = qEnvironmentVariable("SNURRA_HWDEC_BUDGET").toLongLong(&ok);
+		return (ok && given > 0 ? given : 640) * 1000000;
+	}();
+	int64_t used = card_pixels().load();
+	do {
+		if (used > 0 && used + pixels_per_s > budget) {
+			qCInfo(video_log, "the graphics card's decoder has %lld million pixels a second of %lld already: this film's %lld on the processors",
+			       (long long)(used / 1000000), (long long)(budget / 1000000), (long long)(pixels_per_s / 1000000));
+			return false;
+		}
+	} while (!card_pixels().compare_exchange_weak(used, used + pixels_per_s));
+	return true;
+}
+
 /* The decoder's choice of layout: the card's where it is offered -- not
  * for a profile the card cannot decode, which FFmpeg then decodes on the
  * processors -- else the first the processors' decoder gives. */
@@ -736,6 +766,7 @@ void snurra_video::run(const QString &path, std::shared_ptr<snurra_bytes> bytes)
 	AVStream *stream = nullptr;
 	std::vector<subtitle_reader> subtitles;
 	int rotation = 0;   /* degrees clockwise the picture is turned to be shown */
+	int64_t card_claim = 0;   /* the card decoder's pixels a second this film holds */
 
 	auto opened = [this](bool has_video) {
 		/* Said under the lock the callback is set under: set after the
@@ -821,7 +852,11 @@ void snurra_video::run(const QString &path, std::shared_ptr<snurra_bytes> bytes)
 		codec = avcodec_alloc_context3(decoder);
 		if (!codec || avcodec_parameters_to_context(codec, stream->codecpar) < 0) return false;
 		codec->thread_count = 0;   /* as many as FFmpeg finds useful */
-		if (const hw_device_t hw = hw_device_for(decoder); hw.device) {
+		const AVRational guessed = av_guess_frame_rate(format, stream, nullptr);
+		const double per_s = guessed.num > 0 && guessed.den > 0 ? av_q2d(guessed) : 30.0;
+		const int64_t pixels_per_s = int64_t(double(codec->width) * double(codec->height) * std::clamp(per_s, 1.0, 240.0));
+		if (const hw_device_t hw = hw_device_for(decoder); hw.device && claim_card(pixels_per_s)) {
+			card_claim = pixels_per_s;
 			codec->hw_device_ctx = av_buffer_ref(hw.device);
 			codec->opaque = reinterpret_cast<void *>(intptr_t(hw.format));
 			codec->get_format = choose_format;
@@ -1184,6 +1219,7 @@ void snurra_video::run(const QString &path, std::shared_ptr<snurra_bytes> bytes)
 		for (AVPacket *left : queued) av_packet_free(&left);
 	}
 
+	card_pixels().fetch_sub(card_claim);
 	av_frame_free(&pending);
 	av_frame_free(&frame);
 	av_frame_free(&fetched);
