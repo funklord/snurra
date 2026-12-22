@@ -1,3 +1,27 @@
+snurra (0.49) unstable; urgency=medium
+
+  * A film decoded on NVIDIA's card stays there and is copied into the
+    picture by the card: a 4K film full screen 0.11 processors, where it was
+    0.3. The player's and the DJ's windows draw their films' pictures on the
+    card too.
+  * The dancefloor's screen mixes the decks' films as they are heard: up to
+    four, each by how loud it is in the mix.
+  * The card's decoder is given no more than it can do (three 4K films);
+    another film is decoded by the processors.
+  * The phone: films drawn on the card, decoded by MediaCodec, and converted
+    by libswscale.
+  * A Traktor Kontrol S4 (Mk1): its faders, EQs, crossfader, tempo faders
+    and jogs move the decks; its buttons are bound by learning. The package
+    gives its controls to whoever sits at the machine.
+  * Drawing on the card, decoding on it and libswscale are parts a build
+    may leave out.
+  * A mix's tracklist is marked on its waveform when its length was known
+    as it loaded.
+  * A paused deck turned by a jog stays where the hand put it, on a loaded
+    machine too.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Tue, 22 Dec 2026 22:11:43 +0100
+
 snurra (0.48) unstable; urgency=medium
 
   * Films are decoded and drawn on the graphics card where there is one:
