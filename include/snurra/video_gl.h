@@ -8,9 +8,12 @@
 #include <QOpenGLShaderProgram>
 #include <QOpenGLWidget>
 
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <utility>
+#include <vector>
 
 /*
  * Whether a film may be drawn on the graphics card here (project.md
@@ -44,6 +47,10 @@ public:
 	~snurra_video_gl() override;
 
 	void show_frame(const snurra_video_frame &frame);
+	/* Up to four frames, each by its weight: together their mean -- the
+	 * decks' films mixed as they are heard. The first's place is the
+	 * picture's (picture_rect). */
+	void show_frames(const std::vector<std::pair<snurra_video_frame, double>> &frames);
 	/* Where the picture is, as large as fits and centred. */
 	QRect picture_rect() const;
 	/* The context could not be made or the shader would not build: the
@@ -60,17 +67,23 @@ protected:
 	void paintGL() override;
 
 private:
+	struct layer_t {
+		std::shared_ptr<const snurra_video_planes> planes;
+		QImage image;
+		double weight = 0;
+		uint64_t given = 0, uploaded = 0;   /* frames given, and which of them the textures hold */
+		unsigned textures[3] = { 0, 0, 0 };
+		int texture_width[3] = { 0, 0, 0 }, texture_height[3] = { 0, 0, 0 };
+		int texture_format[3] = { 0, 0, 0 };
+	};
 	void fail(const char *why);
-	void upload(const snurra_video_planes &planes);
-	void draw_planes(const snurra_video_planes &planes, const QRect &at);
+	void upload(layer_t &layer);
+	void draw_planes(layer_t &layer, const QRect &at, float opacity);
+	QRect fitted(const layer_t &layer) const;
 
-	std::shared_ptr<const snurra_video_planes> m_planes;
-	uint64_t m_given = 0, m_uploaded = 0;   /* frames given, and which of them the textures hold */
-	QImage m_image;
 	QOpenGLShaderProgram m_program;
-	unsigned m_textures[3] = { 0, 0, 0 };
-	int m_texture_width[3] = { 0, 0, 0 }, m_texture_height[3] = { 0, 0, 0 };
-	int m_texture_format[3] = { 0, 0, 0 };
+	std::array<layer_t, 4> m_layers;
+	size_t m_count = 0;
 	bool m_ready = false;
 	bool m_failed = false;
 	int64_t m_painted_ns = 0, m_paints = 0;

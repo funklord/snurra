@@ -108,7 +108,7 @@ snurra_screen::snurra_screen(std::function<QList<snurra_tile *>()> tiles, QWidge
 	connect(m_timer, &QTimer::timeout, this, [this] {
 		look();
 #if SNURRA_GL
-		if (on_card()) return m_gl->show_frame(m_frame);
+		if (on_card()) return m_gl->show_frames(m_mixed);
 #endif
 		update();
 	});
@@ -257,14 +257,45 @@ void snurra_screen::look() {
 				if (word.start_us <= at_us) ++m_lit;
 		}
 	}
-	const bool video = m_tile && m_tile->has_video() && (m_behind == video_else_moving || m_behind == video_else_black);
+	/*
+	 * The decks' one picture (the holder, 2026-12-22: "mixing video from
+	 * up to 4 channels onto 1 output channel"): every deck heard that has
+	 * a film, each by how loud it is heard, the loudest first -- a
+	 * crossfade between two films is seen as it is heard. One heard at
+	 * less than a fiftieth of the loudest is left out.
+	 */
+	const bool video_behind = m_behind == video_else_moving || m_behind == video_else_black;
+	std::vector<std::pair<snurra_tile *, double>> heard;
+	if (video_behind)
+		for (snurra_tile *tile : tiles)
+			if (tile && tile->playing() && tile->has_video() && tile->deck()->heard_gain() > 0) heard.push_back({ tile, tile->deck()->heard_gain() });
+	std::stable_sort(heard.begin(), heard.end(), [](const auto &a, const auto &b) { return a.second > b.second; });
+	if (!heard.empty()) {
+		const double floor = heard.front().second / 50;
+		heard.erase(std::remove_if(heard.begin(), heard.end(), [floor](const auto &one) { return one.second < floor; }), heard.end());
+		if (heard.size() > 4) heard.resize(4);
+	}
 	const int wide = int(std::lround(width() * devicePixelRatioF()));
 	m_frame = {};
-	if (video && on_card()) {
-		m_frame = m_tile->frame_now(wide);
+	m_picture = QImage();
+	m_mixed.clear();
+	m_mixed_pictures.clear();
+	for (const auto &[tile, gain] : heard) {
+		if (on_card()) {
+			const snurra_video_frame frame = tile->frame_now(wide);
+			if (!frame.valid()) continue;
+			m_mixed.push_back({ frame, gain });
+		} else {
+			const QImage picture = tile->picture_now(wide);
+			if (picture.isNull()) continue;
+			m_mixed_pictures.push_back({ picture, gain });
+		}
+	}
+	if (!m_mixed.empty()) {
+		m_frame = m_mixed.front().first;
 		m_picture = m_frame.planes ? QImage() : m_frame.image;
-	} else {
-		m_picture = video ? m_tile->picture_now(wide) : QImage();
+	} else if (!m_mixed_pictures.empty()) {
+		m_picture = m_mixed_pictures.front().first;
 	}
 	const bool pictured = m_frame.planes || !m_picture.isNull();
 	if (m_behind == moving || (!pictured && m_behind == video_else_moving)) hear_sound();
@@ -409,14 +440,21 @@ void snurra_screen::paintEvent(QPaintEvent *) {
 	QPainter painter(this);
 	painter.setRenderHint(QPainter::Antialiasing);
 	painter.fillRect(rect(), Qt::black);
-	const bool video = !m_picture.isNull();
+	const bool video = !m_mixed_pictures.empty();
 	if (video) {
-		/* The whole picture, as large as fits, black about it. */
-		QSizeF size = m_picture.size();
-		size.scale(this->size(), Qt::KeepAspectRatio);
-		const QRectF place(QPointF((width() - size.width()) / 2, (height() - size.height()) / 2), size);
+		/* Each picture as large as fits, black about it, over those before
+		 * it at its weight's share of all so far: their mean by weight. */
+		double so_far = 0;
 		painter.setRenderHint(QPainter::SmoothPixmapTransform);
-		painter.drawImage(place, m_picture);
+		for (const auto &[picture, weight] : m_mixed_pictures) {
+			so_far += weight;
+			QSizeF size = picture.size();
+			size.scale(this->size(), Qt::KeepAspectRatio);
+			const QRectF place(QPointF((width() - size.width()) / 2, (height() - size.height()) / 2), size);
+			painter.setOpacity(weight / so_far);
+			painter.drawImage(place, picture);
+		}
+		painter.setOpacity(1);
 	} else if (m_behind == moving || m_behind == video_else_moving) {
 		paint_moving(painter);
 	}

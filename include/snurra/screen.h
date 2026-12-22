@@ -60,10 +60,12 @@ public:
 	QString following() const { return m_source; }
 	QString line_shown() const;
 	int words_lit() const { return m_lit; }
-	/* The film's picture shown behind the words; null where none is, or
-	 * where it is drawn from its planes on the card (film_frame). */
+	/* The loudest film's picture shown behind the words; null where none
+	 * is, or where it is drawn from its planes on the card (film_frame). */
 	QImage film() const { return m_picture; }
 	snurra_video_frame film_frame() const { return m_frame; }
+	/* How many films are mixed into it, each by how loud it is heard. */
+	int films_mixed() const { return int(std::max(m_mixed.size(), m_mixed_pictures.size())); }
 	bool on_card() const;
 	/* Brought up to the decks as they are now, as each picture is. */
 	void look();
@@ -107,7 +109,10 @@ private:
 	snurra_lyrics m_lyrics;
 	int m_line = -1, m_next = -1, m_lit = 0;
 	QImage m_picture;
-	snurra_video_frame m_frame;   /* on the card: the frame drawn, with its planes */
+	snurra_video_frame m_frame;   /* on the card: the loudest's frame, with its planes */
+	/* The decks heard, each's frame (on the card) or picture, and weight. */
+	std::vector<std::pair<snurra_video_frame, double>> m_mixed;
+	std::vector<std::pair<QImage, double>> m_mixed_pictures;
 #if SNURRA_GL
 	class snurra_video_gl *m_gl = nullptr;
 #endif

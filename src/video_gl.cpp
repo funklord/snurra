@@ -95,6 +95,7 @@ uniform vec2 edge2;
 uniform int nv12;
 uniform mat3 matrix;
 uniform vec3 offset;
+uniform float opacity;
 void main() {
 	float y = texture2D(plane0, min(at * fit0, edge0)).r;
 	vec2 uv;
@@ -105,7 +106,7 @@ void main() {
 		uv = vec2(texture2D(plane1, min(at * fit1, edge1)).r, texture2D(plane2, min(at * fit2, edge2)).r);
 	}
 	vec3 rgb = matrix * vec3(y, uv) + offset;
-	gl_FragColor = vec4(clamp(rgb, 0.0, 1.0), 1.0);
+	gl_FragColor = vec4(clamp(rgb, 0.0, 1.0), opacity);
 }
 )";
 
@@ -152,7 +153,7 @@ snurra_video_gl::snurra_video_gl(QWidget *parent) : QOpenGLWidget(parent) {
 snurra_video_gl::~snurra_video_gl() {
 	if (!m_ready || !context()) return;
 	makeCurrent();
-	glDeleteTextures(3, m_textures);
+	for (layer_t &layer : m_layers) glDeleteTextures(3, layer.textures);
 	doneCurrent();
 }
 
@@ -176,44 +177,57 @@ void snurra_video_gl::initializeGL() {
 		qCWarning(video_gl_log, "the shader: %s", qUtf8Printable(m_program.log()));
 		return fail("the colour shader would not link");
 	}
-	glGenTextures(3, m_textures);
-	for (unsigned texture : m_textures) {
-		glBindTexture(GL_TEXTURE_2D, texture);
-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+	for (layer_t &layer : m_layers) {
+		glGenTextures(3, layer.textures);
+		for (unsigned texture : layer.textures) {
+			glBindTexture(GL_TEXTURE_2D, texture);
+			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+		}
+		layer.uploaded = 0;
+		layer.texture_width[0] = layer.texture_width[1] = layer.texture_width[2] = 0;
 	}
-	m_uploaded = 0;
-	m_texture_width[0] = m_texture_width[1] = m_texture_width[2] = 0;
 	m_ready = true;
 	qCDebug(video_gl_log, "drawing films with OpenGL %d.%d%s", context()->format().majorVersion(), context()->format().minorVersion(),
 	        context()->isOpenGLES() ? " ES" : "");
 }
 
 void snurra_video_gl::show_frame(const snurra_video_frame &frame) {
-	/* The frame held already -- a screen asks more often than frames
-	 * come, or stands paused: painted again, not uploaded again. */
-	if (frame.planes ? frame.planes == m_planes : (!m_planes && frame.image.cacheKey() == m_image.cacheKey())) {
-		update();
-		return;
+	show_frames({ { frame, 1.0 } });
+}
+
+void snurra_video_gl::show_frames(const std::vector<std::pair<snurra_video_frame, double>> &frames) {
+	const size_t count = std::min(frames.size(), m_layers.size());
+	for (size_t i = 0; i < count; ++i) {
+		layer_t &layer = m_layers[i];
+		const snurra_video_frame &frame = frames[i].first;
+		layer.weight = std::max(0.0, frames[i].second);
+		/* The frame held already -- a screen asks more often than frames
+		 * come, or stands paused: painted again, not uploaded again. */
+		if (frame.planes ? frame.planes == layer.planes : (!layer.planes && frame.image.cacheKey() == layer.image.cacheKey())) continue;
+		layer.planes = frame.planes;
+		layer.image = frame.planes ? QImage() : frame.image;
+		++layer.given;
 	}
-	if (frame.planes) {
-		m_planes = frame.planes;
-		m_image = QImage();
-	} else {
-		m_planes.reset();
-		m_image = frame.image;
+	for (size_t i = count; i < m_layers.size(); ++i) {
+		m_layers[i].planes.reset();
+		m_layers[i].image = QImage();
 	}
-	++m_given;
+	m_count = count;
 	update();
 }
 
-QRect snurra_video_gl::picture_rect() const {
-	const QSize shape = m_planes ? m_planes->shown : m_image.size();
+QRect snurra_video_gl::fitted(const layer_t &layer) const {
+	const QSize shape = layer.planes ? layer.planes->shown : layer.image.size();
 	if (shape.isEmpty()) return rect();
-	const QSize fitted = shape.scaled(size(), Qt::KeepAspectRatio);
-	return QRect(QPoint((width() - fitted.width()) / 2, (height() - fitted.height()) / 2), fitted);
+	const QSize fit = shape.scaled(size(), Qt::KeepAspectRatio);
+	return QRect(QPoint((width() - fit.width()) / 2, (height() - fit.height()) / 2), fit);
+}
+
+QRect snurra_video_gl::picture_rect() const {
+	return m_count > 0 ? fitted(m_layers[0]) : rect();
 }
 
 #ifndef GL_LUMINANCE16
@@ -223,7 +237,8 @@ QRect snurra_video_gl::picture_rect() const {
 #define GL_LUMINANCE16_ALPHA16 0x8048
 #endif
 
-void snurra_video_gl::upload(const snurra_video_planes &planes) {
+void snurra_video_gl::upload(layer_t &layer) {
+	const snurra_video_planes &planes = *layer.planes;
 	glPixelStorei(GL_UNPACK_ALIGNMENT, planes.deep ? 2 : 1);
 	const int count = planes.layout == snurra_video_planes::nv12 ? 2 : 3;
 	const int bytes = planes.deep ? 2 : 1;
@@ -236,26 +251,34 @@ void snurra_video_gl::upload(const snurra_video_planes &planes) {
 		const int wide = planes.stride[p] / bytes / (pairs ? 2 : 1);
 		const int high = p == 0 ? planes.height : (planes.height + (1 << planes.chroma_shift_y) - 1) >> planes.chroma_shift_y;
 		glActiveTexture(GL_TEXTURE0 + p);
-		glBindTexture(GL_TEXTURE_2D, m_textures[p]);
-		if (wide != m_texture_width[p] || high != m_texture_height[p] || inside != m_texture_format[p]) {
+		glBindTexture(GL_TEXTURE_2D, layer.textures[p]);
+		if (wide != layer.texture_width[p] || high != layer.texture_height[p] || inside != layer.texture_format[p]) {
 			glTexImage2D(GL_TEXTURE_2D, 0, inside, wide, high, 0, GLenum(format), type, planes.data[p]);
-			m_texture_width[p] = wide;
-			m_texture_height[p] = high;
-			m_texture_format[p] = inside;
+			layer.texture_width[p] = wide;
+			layer.texture_height[p] = high;
+			layer.texture_format[p] = inside;
 		} else {
 			glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, wide, high, GLenum(format), type, planes.data[p]);
 		}
 	}
-	m_uploaded = m_given;
+	layer.uploaded = layer.given;
 }
 
-void snurra_video_gl::draw_planes(const snurra_video_planes &planes, const QRect &at) {
-	if (m_uploaded != m_given) upload(planes);
+void snurra_video_gl::draw_planes(layer_t &layer, const QRect &at, float opacity) {
+	if (layer.uploaded != layer.given) upload(layer);
+	const snurra_video_planes &planes = *layer.planes;
 	const qreal ratio = devicePixelRatioF();
 	/* OpenGL counts up from the bottom. */
 	glViewport(GLint(std::lround(at.x() * ratio)), GLint(std::lround((height() - at.bottom() - 1) * ratio)), GLsizei(std::lround(at.width() * ratio)),
 	           GLsizei(std::lround(at.height() * ratio)));
-	glDisable(GL_BLEND);
+	/* Over what is drawn already, by `opacity`: each layer after the first
+	 * so, at its weight's share of all so far, makes their weighted mean. */
+	if (opacity < 1) {
+		glEnable(GL_BLEND);
+		glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+	} else {
+		glDisable(GL_BLEND);
+	}
 	glDisable(GL_DEPTH_TEST);
 	glDisable(GL_SCISSOR_TEST);
 	m_program.bind();
@@ -264,14 +287,17 @@ void snurra_video_gl::draw_planes(const snurra_video_planes &planes, const QRect
 	const char *const fits[3] = { "fit0", "fit1", "fit2" };
 	const char *const edges[3] = { "edge0", "edge1", "edge2" };
 	for (int p = 0; p < 3; ++p) {
+		glActiveTexture(GL_TEXTURE0 + p);
+		glBindTexture(GL_TEXTURE_2D, layer.textures[p]);
 		m_program.setUniformValue(samplers[p], p);
 		const int wide = p == 0 ? planes.width : (planes.width + (1 << planes.chroma_shift_x) - 1) >> planes.chroma_shift_x;
-		const int texture = std::max(1, m_texture_width[p]);
-		const int high = std::max(1, m_texture_height[p]);
+		const int texture = std::max(1, layer.texture_width[p]);
+		const int high = std::max(1, layer.texture_height[p]);
 		m_program.setUniformValue(fits[p], float(wide) / float(texture), 1.0f);
 		m_program.setUniformValue(edges[p], (float(wide) - 0.5f) / float(texture), (float(high) - 0.5f) / float(high));
 	}
 	m_program.setUniformValue("nv12", nv12 ? 1 : 0);
+	m_program.setUniformValue("opacity", opacity);
 	float matrix[9], offset[3];
 	snurra_video_gl_matrix(planes, matrix, offset);
 	m_program.setUniformValue("matrix", QMatrix3x3(matrix));
@@ -298,6 +324,7 @@ void snurra_video_gl::draw_planes(const snurra_video_planes &planes, const QRect
 	m_program.disableAttributeArray(0);
 	m_program.disableAttributeArray(1);
 	m_program.release();
+	glDisable(GL_BLEND);
 	glActiveTexture(GL_TEXTURE0);
 	glViewport(0, 0, GLsizei(std::lround(width() * ratio)), GLsizei(std::lround(height() * ratio)));
 }
@@ -306,15 +333,29 @@ void snurra_video_gl::paintGL() {
 	const int64_t began_ns = snurra_thread_cpu_ns();
 	glClearColor(0, 0, 0, 1);
 	glClear(GL_COLOR_BUFFER_BIT);
-	const QRect at = picture_rect();
-	if (m_ready && m_planes) draw_planes(*m_planes, at);
+	/* Each layer over those before it at its weight's share of all of
+	 * them so far: together, their mean by weight. */
+	double so_far = 0;
+	std::vector<std::pair<size_t, float>> pictures;   /* layers drawn from a picture, and their opacity */
+	for (size_t i = 0; i < m_count; ++i) {
+		layer_t &layer = m_layers[i];
+		if (layer.weight <= 0 || (!layer.planes && layer.image.isNull())) continue;
+		so_far += layer.weight;
+		const float opacity = float(layer.weight / so_far);
+		if (m_ready && layer.planes) draw_planes(layer, fitted(layer), opacity);
+		else pictures.push_back({ i, opacity });
+	}
 	{
 		QPainter painter(this);
-		if (!m_planes && !m_image.isNull()) {
-			if (m_image.size() != at.size()) painter.setRenderHint(QPainter::SmoothPixmapTransform);
-			painter.drawImage(at, m_image);
+		for (const auto &[i, opacity] : pictures) {
+			const layer_t &layer = m_layers[i];
+			const QRect at = fitted(layer);
+			if (layer.image.size() != at.size()) painter.setRenderHint(QPainter::SmoothPixmapTransform);
+			painter.setOpacity(opacity);
+			painter.drawImage(at, layer.image);
 		}
-		if (paint_over) paint_over(painter, at);
+		painter.setOpacity(1);
+		if (paint_over) paint_over(painter, picture_rect());
 	}
 	m_painted_ns += snurra_thread_cpu_ns() - began_ns;
 	++m_paints;

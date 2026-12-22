@@ -8051,7 +8051,15 @@ controls; each tile very compact but resizeable).
   pictures open and the screen showing (`four_decks_films_keep_their_pace`,
   the holder's "mixing video from up to 4 channels onto 1 output"): 95%
   of the frames shown, steadily, at 2.7 processors; all four on the card
-  gave 75 to 95%, as another program used the decoder too. The dancefloor's screen (sec 3h), a window of
+  gave 75 to 95%, as another program used the decoder too. **The screen is the decks' one
+  picture**: every deck heard that has a film, up to four, each by how
+  loud it is heard, the loudest first and one under a fiftieth of it
+  left out -- a crossfade between two films is seen as it is heard
+  (`the_screen_mixes_the_films_as_they_are_heard`). On the card each is a
+  layer drawn over those before at its weight's share of all so far,
+  which makes their mean; drawn by the processors, the same with the
+  painter's opacity. Four 4K films so mixed left the GUI thread uploading
+  four 12 MB frames each picture: 62% of the frames, all decks alike. The dancefloor's screen (sec 3h), a window of
   its own, is drawn the same way: the deck's frames as planes
   (`frame_now`), the moving picture and the words painted over them;
   the card's widget is made with the window, as one added to a window
