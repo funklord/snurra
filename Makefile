@@ -382,7 +382,10 @@ ANDROID_PACKAGE_SOURCE = $(ANDROID_BUILD_DIR)/package-source
 # an NDK compile's path -- so the four FFmpeg directories alone are copied,
 # by name, into this build's tree.
 FFMPEG_HEADERS ?= $(shell pkg-config --variable=includedir libavformat)
-FFMPEG_DIRS     = libavformat libavcodec libavutil libswresample libswscale
+FFMPEG_DIRS     = libavformat libavcodec libavutil libswresample
+# Copied where the headers have it: libswscale, which the kit ships and
+# snurra.pri links only where its headers were staged (CONFIG_SNURRA_SWSCALE).
+FFMPEG_OPTIONAL_DIRS = libswscale
 
 #
 # The headers must be the kit's FFmpeg's, or one version's structures are
@@ -407,13 +410,7 @@ android-ffmpeg-fresh:
 	if [ -n "$$copied" ] && [ "$$copied" != "$$kit" ]; then \
 		echo "android: the copied FFmpeg headers are libavformat $$copied, the kit's $$kit: copying again"; \
 		rm -f $(ANDROID_BUILD_DIR)/ffmpeg-include/.copied; \
-	fi; \
-	for d in $(FFMPEG_DIRS); do \
-		if [ -f $(ANDROID_BUILD_DIR)/ffmpeg-include/.copied ] && [ ! -d $(ANDROID_BUILD_DIR)/ffmpeg-include/$$d ]; then \
-			echo "android: the copied FFmpeg headers have no $$d: copying again"; \
-			rm -f $(ANDROID_BUILD_DIR)/ffmpeg-include/.copied; \
-		fi; \
-	done
+	fi
 
 $(ANDROID_BUILD_DIR)/ffmpeg-include/.copied: $(FFMPEG_KIT_LIB)
 	@test -n "$(ANDROID_BUILD_DIR)" || { echo "ANDROID_BUILD_DIR is empty" >&2; exit 1; }
@@ -439,7 +436,8 @@ $(ANDROID_BUILD_DIR)/ffmpeg-include/.copied: $(FFMPEG_KIT_LIB)
 	if [ "$$header" != "$$kit" ]; then echo "android: FFmpeg headers are libavformat $$header, the kit's library $$kit: give FFMPEG_HEADERS for $$kit" >&2; exit 1; fi; \
 	echo "android: FFmpeg headers and kit both libavformat $$kit"; \
 	mkdir -p $(ANDROID_BUILD_DIR)/ffmpeg-include && \
-	for d in $(FFMPEG_DIRS); do cp -r "$$from/$$d" $(ANDROID_BUILD_DIR)/ffmpeg-include/ || exit 1; done
+	for d in $(FFMPEG_DIRS); do cp -r "$$from/$$d" $(ANDROID_BUILD_DIR)/ffmpeg-include/ || exit 1; done; \
+	for d in $(FFMPEG_OPTIONAL_DIRS); do [ -d "$$from/$$d" ] && cp -r "$$from/$$d" $(ANDROID_BUILD_DIR)/ffmpeg-include/ || echo "android: no $$d among the headers: built without it"; done
 	touch $@
 
 # Tracker modules on Android: the kit's FFmpeg is built without

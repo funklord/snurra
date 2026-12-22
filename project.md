@@ -8096,9 +8096,11 @@ controls; each tile very compact but resizeable).
   config options to remove what isn't needed"): `VIDEO_GL`, `VIDEO_HWDEC`
   and `SWSCALE`, each built and linked without it here, and `snurra.mk`
   gives them too, where it compiled `video_gl.cpp` with no OpenGL module. **On Android too** (the holder, 2026-12-22: "we
-  implement this on phone too"): libswscale from Qt's kit, its headers
-  staged beside the others (copied again where an earlier copy lacks
-  them); the card's drawing through OpenGL ES 2 (8-bit planes only, no
+  implement this on phone too"): libswscale from Qt's kit where its
+  headers are staged beside the others -- the kit ships none, and its
+  FFmpeg is 9.0 (Lavf 63.1.101) where this machine's are 7.1, so it is
+  built without for now, the films drawn from their planes on the card
+  needing none; the card's drawing through OpenGL ES 2 (8-bit planes only, no
   CUDA); and MediaCodec, which FFmpeg gives as decoders of their own
   (`h264_mediacodec`, `hevc_mediacodec`, `vp9_mediacodec`, `av1_mediacodec`
   and the rest), tried first within the card's budget, Java's machine
