@@ -21,6 +21,11 @@ extern "C" {
 #include <libavformat/avformat.h>
 #include <libavutil/display.h>
 #include <libavutil/hwcontext.h>
+/* FFmpeg's CUDA header without CUDA's own: the context is a pointer. */
+#define CUDA_VERSION 0
+typedef struct CUctx_st *CUcontext;
+typedef struct CUstream_st *CUstream;
+#include <libavutil/hwcontext_cuda.h>
 #include <libavutil/pixdesc.h>
 #if SNURRA_SWSCALE
 #include <libswscale/swscale.h>
@@ -603,6 +608,50 @@ AVPixelFormat choose_format(AVCodecContext *codec, const AVPixelFormat *offered)
 	return offered[0];
 }
 
+/*
+ * A frame decoded by CUDA, left where it is for a view that copies it on
+ * the card (video_gl.h): its planes' card addresses, NV12 or P010, and
+ * the context they are in. Null for any other.
+ */
+std::shared_ptr<const snurra_video_planes> planes_on_card(const AVFrame *from, int rotation, bool deep) {
+	if (from->format != AV_PIX_FMT_CUDA || !from->hw_frames_ctx || from->width <= 0 || from->height <= 0) return nullptr;
+	const AVHWFramesContext *frames = reinterpret_cast<const AVHWFramesContext *>(from->hw_frames_ctx->data);
+	if (!frames->device_ctx || frames->device_ctx->type != AV_HWDEVICE_TYPE_CUDA) return nullptr;
+	auto planes = std::make_shared<snurra_video_planes>();
+	planes->layout = snurra_video_planes::nv12;
+	if (frames->sw_format == AV_PIX_FMT_P010LE) {
+		if (!deep) return nullptr;
+		planes->deep = planes->high_bits = true;
+		planes->depth = 10;
+	} else if (frames->sw_format != AV_PIX_FMT_NV12) {
+		return nullptr;
+	}
+	AVFrame *kept = av_frame_clone(from);
+	if (!kept) return nullptr;
+	planes->keep = std::shared_ptr<void>(kept, [](void *frame) {
+		AVFrame *held = static_cast<AVFrame *>(frame);
+		av_frame_free(&held);
+	});
+	planes->on_card = true;
+	planes->card_context = static_cast<const AVCUDADeviceContext *>(frames->device_ctx->hwctx)->cuda_ctx;
+	planes->width = from->width;
+	planes->height = from->height;
+	for (int p = 0; p < 2; ++p) {
+		planes->data[p] = kept->data[p];
+		planes->stride[p] = kept->linesize[p];
+		if (!planes->data[p] || planes->stride[p] <= 0) return nullptr;
+	}
+	planes->matrix = from->colorspace == AVCOL_SPC_BT709 ? snurra_video_planes::bt709
+	                 : (from->colorspace == AVCOL_SPC_BT2020_NCL || from->colorspace == AVCOL_SPC_BT2020_CL) ? snurra_video_planes::bt2020
+	                                                                                                       : snurra_video_planes::bt601;
+	planes->full_range = from->color_range == AVCOL_RANGE_JPEG;
+	planes->rotation = rotation;
+	QSize shown = shown_size(from, INT_MAX);
+	if (rotation == 90 || rotation == 270) shown.transpose();
+	planes->shown = shown;
+	return planes;
+}
+
 /* A subtitle stream's decoder, and the track its cues go to. */
 struct subtitle_reader {
 	int index = -1;
@@ -690,8 +739,9 @@ void snurra_video::set_shown_width(int width) {
 	m_wake.notify_all();
 }
 
-void snurra_video::set_planes_wanted(bool wanted, int image_width, bool deep) {
+void snurra_video::set_planes_wanted(bool wanted, int image_width, bool deep, bool on_card) {
 	m_deep_wanted.store(deep, std::memory_order_relaxed);
+	m_on_card_wanted.store(on_card && wanted && image_width == 0, std::memory_order_relaxed);
 	image_width = std::max(0, image_width);
 	const int was_width = m_image_width.exchange(image_width, std::memory_order_relaxed);
 	const bool was = m_planes_wanted.exchange(wanted, std::memory_order_relaxed);
@@ -858,6 +908,9 @@ void snurra_video::run(const QString &path, std::shared_ptr<snurra_bytes> bytes)
 		if (const hw_device_t hw = hw_device_for(decoder); hw.device && claim_card(pixels_per_s)) {
 			card_claim = pixels_per_s;
 			codec->hw_device_ctx = av_buffer_ref(hw.device);
+			/* No surfaces asked beyond the decoder's own: with any, NVDEC
+			 * refused a 4K VP9 film (2026-12-22); the frames held ahead and
+			 * shown fit in its pool, 500 of 500 made in 20 s. */
 			codec->opaque = reinterpret_cast<void *>(intptr_t(hw.format));
 			codec->get_format = choose_format;
 		}
@@ -1014,6 +1067,19 @@ void snurra_video::run(const QString &path, std::shared_ptr<snurra_bytes> bytes)
 	auto push = [&](AVFrame *from, int64_t pts_us) {
 		/* Decoded on the card: copied back, as NV12 (or P010), only the
 		 * frames kept -- not those a seek decodes through. */
+		/* Or left there, for a view that takes it so and no picture beside. */
+		if (m_on_card_wanted.load(std::memory_order_relaxed) && m_planes_wanted.load(std::memory_order_relaxed)) {
+			if (format && stream) from->sample_aspect_ratio = av_guess_sample_aspect_ratio(format, stream, from);
+			if (auto planes = planes_on_card(from, rotation, m_deep_wanted.load(std::memory_order_relaxed))) {
+				snurra_video_frame next{ QImage(), pts_us, std::move(planes) };
+				if (m_converted.fetch_add(1, std::memory_order_relaxed) % 250 == 249)
+					qCDebug(video_log, "%lld frames made, the last left on the graphics card, %dx%d", (long long)m_converted.load(), from->width, from->height);
+				std::lock_guard<std::mutex> lock(m_mutex);
+				m_frames.push_back(std::move(next));
+				m_newest = pts_us;
+				return;
+			}
+		}
 		if (const AVPixFmtDescriptor *desc = av_pix_fmt_desc_get(AVPixelFormat(from->format)); desc && (desc->flags & AV_PIX_FMT_FLAG_HWACCEL)) {
 			av_frame_unref(fetched);
 			const int copied = av_hwframe_transfer_data(fetched, from, 0);

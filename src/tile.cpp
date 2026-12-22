@@ -2263,6 +2263,12 @@ void snurra_tile::build_video_drawer(bool open) {
 	drawer->setContentsMargins(2, 2, 2, 2);
 	m_view = new snurra_video_view(m_above);
 	m_view->on_wheel = [this](int direction) { jump(direction, false); };
+	/* On the card too where the window was made ready for it (video_gl.h,
+	 * snurra_video_gl_prepare): four decks' pictures each converted and
+	 * scaled by the processors held the GUI thread to half their frames. */
+#if SNURRA_GL
+	if (window() && window()->property("snurra_card").toBool()) m_view->draw_on_card();
+#endif
 	drawer->addWidget(m_view);
 	m_view->set_corner(false, [this] { set_full_screen(!m_full); });
 	m_maximize = m_view->corner();
@@ -2487,7 +2493,9 @@ void snurra_tile::show_video_frame() {
 	if (drawer) shown = fitted_width(m_view);
 	/* Full screen on the card, the frames carry their planes and a
 	 * picture only as wide as the drawer and the screen ask (want_planes). */
-	m_drawer_width = shown;
+	/* The drawer on the card takes the planes, and no picture beside. */
+	m_drawer_planes = drawer && m_view->draws_planes();
+	m_drawer_width = m_drawer_planes ? 0 : shown;
 	if (m_full) shown = std::max(shown, fitted_width(m_full));
 	m_view_width = shown;
 	/* And the screen's, while it asks (picture_now). */
@@ -2571,12 +2579,12 @@ void snurra_tile::want_planes() {
 	if (!m_video) return;
 	const qint64 now = snurra_clock_us();
 	const bool full = m_full && static_cast<snurra_video_view *>(m_full.data())->draws_planes();
-	const bool planes = full || now - m_screen_planes_at < 1000000;
+	const bool planes = full || m_drawer_planes || now - m_screen_planes_at < 1000000;
 	int pictured = m_drawer_width;
 	if (now - m_asked_width_at < 1000000) pictured = std::max(pictured, m_asked_width);
 	m_planes_wanted = planes;
 #if SNURRA_GL
-	m_video->set_planes_wanted(planes, pictured, planes && snurra_video_gl_deep());
+	m_video->set_planes_wanted(planes, pictured, planes && snurra_video_gl_deep(), planes && snurra_video_gl_card_frames());
 #else
 	m_video->set_planes_wanted(planes, pictured);
 #endif

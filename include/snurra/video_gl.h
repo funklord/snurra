@@ -26,6 +26,18 @@
 bool snurra_video_gl_usable();
 /* And it takes 16-bit samples (10-bit films) as they are: desktop OpenGL. */
 bool snurra_video_gl_deep();
+/* And frames decoded by CUDA where they are, copied into its textures on
+ * the card: NVIDIA's driver there, $SNURRA_CARD_COPY not 0, and no copy
+ * gone wrong yet. */
+bool snurra_video_gl_card_frames();
+
+/*
+ * A window its films' pictures may be drawn on the card in, made so as it
+ * is made: a card widget added to a window already on the screen left it
+ * black (2026-12-22), so a hidden one is put in first, and the window
+ * says so in its property "snurra_card". Nothing where the card cannot.
+ */
+void snurra_video_gl_prepare(QWidget *window);
 
 /* The shader's colour: rgb = matrix * yuv + offset, yuv each 0..1 of its
  * storage (a byte, or 16 bits where deep), `matrix` row by row, for the
@@ -75,9 +87,13 @@ private:
 		unsigned textures[3] = { 0, 0, 0 };
 		int texture_width[3] = { 0, 0, 0 }, texture_height[3] = { 0, 0, 0 };
 		int texture_format[3] = { 0, 0, 0 };
+		void *registered[2] = { nullptr, nullptr };   /* the textures as CUDA has them */
+		bool on_card_textures = false;                /* filled on the card: RG, not luminance-alpha */
 	};
 	void fail(const char *why);
 	void upload(layer_t &layer);
+	bool upload_on_card(layer_t &layer);
+	void let_go(layer_t &layer, int plane);
 	void draw_planes(layer_t &layer, const QRect &at, float opacity);
 	QRect fitted(const layer_t &layer) const;
 

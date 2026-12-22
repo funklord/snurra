@@ -8059,7 +8059,25 @@ controls; each tile very compact but resizeable).
   layer drawn over those before at its weight's share of all so far,
   which makes their mean; drawn by the processors, the same with the
   painter's opacity. Four 4K films so mixed left the GUI thread uploading
-  four 12 MB frames each picture: 62% of the frames, all decks alike. The dancefloor's screen (sec 3h), a window of
+  four 12 MB frames each picture: 62% of the frames, all decks alike. **A frame decoded by CUDA now stays on the card**
+  where every view of it draws there and no picture beside it is asked
+  for: its planes' card addresses go to the view, which has the card copy
+  them into textures CUDA may write (R8/RG8, R16/RG16 for P010), and
+  nothing crosses to the processors' memory. libcuda is loaded when first
+  asked, its few calls declared here, as CUDA's header is not installed;
+  a copy gone wrong once copies every later frame back
+  (`$SNURRA_CARD_COPY=0` from the start). The 4K VP9 film full screen:
+  0.11 processors, mpv's own figure with its decoding on the card; asking
+  the decoder for surfaces beyond its own made NVDEC refuse that film,
+  so none are asked. The DJ window is made ready for the card as it is
+  made (`snurra_video_gl_prepare`, a hidden card widget, since one added
+  to a window on the screen left it black), and its decks' pictures are
+  drawn there too. Measured while the holder played and worked on the
+  machine (load 11 to 26), so the counts are rough: four 4K decks with
+  their pictures open went from 57% of the frames at 2.8 processors to
+  86% at 1.6; four small ones on the card 75 to 94% from run to run,
+  whether the copy was on the card or not, whether swaps waited for the
+  screen or not. To measure again on a quiet machine. The dancefloor's screen (sec 3h), a window of
   its own, is drawn the same way: the deck's frames as planes
   (`frame_now`), the moving picture and the words painted over them;
   the card's widget is made with the window, as one added to a window

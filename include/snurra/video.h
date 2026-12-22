@@ -41,6 +41,11 @@ struct snurra_video_planes {
 	bool full_range = false;
 	int rotation = 0;                       /* degrees clockwise to be shown */
 	QSize shown;                            /* its shape shown: aspect and rotation taken */
+	/* Still on the graphics card where it was decoded (CUDA): `data` are
+	 * the card's addresses, NV12 or P010, and `card_context` the CUDA
+	 * context they are in; a view copies them on the card (video_gl.h). */
+	bool on_card = false;
+	void *card_context = nullptr;
 	std::shared_ptr<void> keep;
 };
 
@@ -99,8 +104,9 @@ public:
 	 * them, and their picture is made only `image_width` wide -- for the
 	 * drawer, the screen -- or none at 0. A layout with no planes is
 	 * made at the shown width as before. `deep`: the view takes 16-bit
-	 * samples too (10-bit films). */
-	void set_planes_wanted(bool wanted, int image_width, bool deep = false);
+	 * samples too (10-bit films); `on_card`: it takes a frame decoded on
+	 * the card where it is, with no picture beside it asked for. */
+	void set_planes_wanted(bool wanted, int image_width, bool deep = false, bool on_card = false);
 
 	snurra_video_frame frame_at(int64_t us);
 	/* Pictures decoded so far, shown or not: what a seek cost. */
@@ -149,6 +155,7 @@ private:
 	std::atomic<int> m_widest{ 1280 };
 	std::atomic<bool> m_planes_wanted{ false };
 	std::atomic<bool> m_deep_wanted{ false };
+	std::atomic<bool> m_on_card_wanted{ false };
 	std::atomic<int> m_image_width{ 0 };   /* with planes: how wide the picture beside them */
 	std::atomic<int64_t> m_decoded{ 0 };
 	std::atomic<int64_t> m_convert_ns{ 0 };

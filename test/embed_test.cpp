@@ -12278,6 +12278,15 @@ void embed_test::four_decks_films_keep_their_pace() {
 		if (frame.valid()) on_screen.insert(frame.pts_us);
 		QTest::qWait(8);
 	}
+	/* Each deck's picture is the film, wherever it is drawn: not black. */
+	for (int i = 0; i < 4; ++i) {
+		QWidget *view = view_of(decks[size_t(i)]);
+		QVERIFY(view);
+		const QImage shown = view->grab().toImage();
+		const QColor middle = shown.pixelColor(shown.width() / 2, shown.height() / 3);
+		QVERIFY2(middle.red() + middle.green() + middle.blue() > 60,
+		         qPrintable(QStringLiteral("deck %1's picture is %2%3").arg(i).arg(middle.name(), view->property("card").toBool() ? QStringLiteral(", on the card") : QString())));
+	}
 	const double wanted = 25.0 * double(clock.elapsed()) / 1000.0;
 	QString said;
 	bool smooth = true;

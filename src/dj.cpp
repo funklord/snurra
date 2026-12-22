@@ -1,4 +1,7 @@
 #include "snurra/embed.h"
+#if SNURRA_GL
+#include "snurra/video_gl.h"
+#endif
 #include "snurra/in_window.h"
 #include "snurra/eq_knobs.h"
 #include "snurra/scan.h"
@@ -3050,6 +3053,10 @@ QString snurra_dj::socket_path() const {
 }
 
 snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snurra_dj_private>()) {
+#if SNURRA_GL
+	/* Its decks' pictures on the card (video_gl.h): made ready before it is shown. */
+	snurra_video_gl_prepare(this);
+#endif
 	d->q = this;
 	/* Space pauses everything, and plays it again, wherever the hand was
 	 * last -- typed, in a field; pressed, on a button come to by Tab, which

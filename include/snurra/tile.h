@@ -651,7 +651,8 @@ private:
 	int m_asked_width = 0;          /* and the screen's, asked at */
 	qint64 m_asked_width_at = 0;
 	bool m_planes_wanted = false;   /* full screen on the card: frames carry their planes */
-	int m_drawer_width = 0;         /* the drawer's picture, 0 closed or covered */
+	int m_drawer_width = 0;         /* the drawer's picture, 0 closed, covered or on the card */
+	bool m_drawer_planes = false;   /* the drawer shown on the card, from the planes */
 	qint64 m_screen_planes_at = INT64_MIN / 2;   /* when the screen last asked for planes */
 	snurra_video_frame m_last_frame;   /* frame_now's last, given while none comes */
 	QToolButton *m_pull;

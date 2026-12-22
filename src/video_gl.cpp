@@ -9,6 +9,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <atomic>
+#include <dlfcn.h>
+#include <type_traits>
 
 Q_LOGGING_CATEGORY(video_gl_log, "snurra.video.gl", QtInfoMsg)
 
@@ -18,6 +21,100 @@ bool &deep_ok() {
 	static bool ok = false;
 	return ok;
 }
+}
+
+
+namespace {
+
+/*
+ * The CUDA driver's calls for copying a frame decoded on the card into a
+ * texture on it (project.md #video-on-the-card), loaded from libcuda --
+ * the driver's own library, beside NVIDIA's OpenGL -- when first asked,
+ * so nothing is linked to it and a machine without it is no different.
+ * Declared here as CUDA's header has them; it is not installed.
+ */
+struct cuda_api_t {
+	typedef int result_t;
+	typedef unsigned long long device_ptr_t;
+	struct copy_t {   /* CUDA_MEMCPY2D */
+		size_t src_x_bytes, src_y;
+		int src_type;
+		const void *src_host;
+		device_ptr_t src_device;
+		void *src_array;
+		size_t src_pitch;
+		size_t dst_x_bytes, dst_y;
+		int dst_type;
+		void *dst_host;
+		device_ptr_t dst_device;
+		void *dst_array;
+		size_t dst_pitch;
+		size_t width_bytes, height;
+	};
+	enum { memory_device = 2, memory_array = 3, register_write_discard = 2 };
+	result_t (*push)(void *context);
+	result_t (*pop)(void **context);
+	result_t (*register_image)(void **resource, unsigned texture, unsigned target, unsigned flags);
+	result_t (*unregister)(void *resource);
+	result_t (*map)(unsigned count, void **resources, void *stream);
+	result_t (*unmap)(unsigned count, void **resources, void *stream);
+	result_t (*mapped_array)(void **array, void *resource, unsigned index, unsigned level);
+	result_t (*copy)(const copy_t *copy);
+	result_t (*error_name)(result_t error, const char **name);
+};
+
+const cuda_api_t *cuda_api() {
+	static const cuda_api_t *api = []() -> const cuda_api_t * {
+		if (qgetenv("SNURRA_CARD_COPY") == "0") {
+			qCInfo(video_gl_log, "frames decoded on the card are copied back: $SNURRA_CARD_COPY=0");
+			return nullptr;
+		}
+		void *library = dlopen("libcuda.so.1", RTLD_NOW | RTLD_LOCAL);
+		if (!library) {
+			qCDebug(video_gl_log, "no CUDA driver to copy frames on the card: %s", dlerror());
+			return nullptr;
+		}
+		static cuda_api_t loaded{};
+		auto get = [library](auto &into, const char *name) {
+			into = reinterpret_cast<std::remove_reference_t<decltype(into)>>(dlsym(library, name));
+			if (!into) qCWarning(video_gl_log, "the CUDA driver has no %s: frames decoded on the card are copied back", name);
+			return into != nullptr;
+		};
+		const bool all = get(loaded.push, "cuCtxPushCurrent_v2") && get(loaded.pop, "cuCtxPopCurrent_v2")
+		                 && get(loaded.register_image, "cuGraphicsGLRegisterImage") && get(loaded.unregister, "cuGraphicsUnregisterResource")
+		                 && get(loaded.map, "cuGraphicsMapResources") && get(loaded.unmap, "cuGraphicsUnmapResources")
+		                 && get(loaded.mapped_array, "cuGraphicsSubResourceGetMappedArray") && get(loaded.copy, "cuMemcpy2D_v2")
+		                 && get(loaded.error_name, "cuGetErrorName");
+		return all ? &loaded : nullptr;
+	}();
+	return api;
+}
+
+/* Gone wrong once: copied back from then on. */
+std::atomic<bool> &card_copy_failed() {
+	static std::atomic<bool> failed{ false };
+	return failed;
+}
+
+bool &card_copy_ok() {   /* the context takes sized one- and two-channel textures */
+	static bool ok = false;
+	return ok;
+}
+
+}
+
+bool snurra_video_gl_card_frames() {
+	return snurra_video_gl_usable() && card_copy_ok() && !card_copy_failed().load() && cuda_api();
+}
+
+void snurra_video_gl_prepare(QWidget *window) {
+	if (!window || window->property("snurra_card").toBool() || !snurra_video_gl_usable()) return;
+	snurra_video_gl *ready = new snurra_video_gl(window);
+	ready->setObjectName(QStringLiteral("snurra-card-ready"));
+	ready->setGeometry(0, 0, 1, 1);
+	ready->hide();
+	window->setProperty("snurra_card", true);
+	qCDebug(video_gl_log, "%s made ready to draw films on the graphics card", qUtf8Printable(window->objectName()));
 }
 
 bool snurra_video_gl_deep() {
@@ -44,6 +141,7 @@ bool snurra_video_gl_usable() {
 			return false;
 		}
 		deep_ok() = !context.isOpenGLES();
+		card_copy_ok() = !context.isOpenGLES() && (context.format().majorVersion() >= 3 || context.hasExtension("GL_ARB_texture_rg"));
 		const char *renderer = reinterpret_cast<const char *>(context.functions()->glGetString(GL_RENDERER));
 		const QString name = QString::fromLatin1(renderer ? renderer : "");
 		context.doneCurrent();
@@ -93,6 +191,7 @@ uniform vec2 edge0;
 uniform vec2 edge1;
 uniform vec2 edge2;
 uniform int nv12;
+uniform int green;
 uniform mat3 matrix;
 uniform vec3 offset;
 uniform float opacity;
@@ -101,7 +200,7 @@ void main() {
 	vec2 uv;
 	if (nv12 == 1) {
 		vec4 both = texture2D(plane1, min(at * fit1, edge1));
-		uv = vec2(both.r, both.a);
+		uv = green == 1 ? vec2(both.r, both.g) : vec2(both.r, both.a);
 	} else {
 		uv = vec2(texture2D(plane1, min(at * fit1, edge1)).r, texture2D(plane2, min(at * fit2, edge2)).r);
 	}
@@ -153,7 +252,11 @@ snurra_video_gl::snurra_video_gl(QWidget *parent) : QOpenGLWidget(parent) {
 snurra_video_gl::~snurra_video_gl() {
 	if (!m_ready || !context()) return;
 	makeCurrent();
-	for (layer_t &layer : m_layers) glDeleteTextures(3, layer.textures);
+	for (layer_t &layer : m_layers) {
+		let_go(layer, 0);
+		let_go(layer, 1);
+		glDeleteTextures(3, layer.textures);
+	}
 	doneCurrent();
 }
 
@@ -237,8 +340,105 @@ QRect snurra_video_gl::picture_rect() const {
 #define GL_LUMINANCE16_ALPHA16 0x8048
 #endif
 
+#ifndef GL_R8
+#define GL_R8 0x8229
+#endif
+#ifndef GL_R16
+#define GL_R16 0x822A
+#endif
+#ifndef GL_RG8
+#define GL_RG8 0x822B
+#endif
+#ifndef GL_RG16
+#define GL_RG16 0x822C
+#endif
+#ifndef GL_RED
+#define GL_RED 0x1903
+#endif
+#ifndef GL_RG
+#define GL_RG 0x8227
+#endif
+
+/* A texture CUDA had, given back before it is made anew or goes. */
+void snurra_video_gl::let_go(layer_t &layer, int plane) {
+	if (plane < 0 || plane >= 2 || !layer.registered[plane]) return;   /* two planes only are CUDA's */
+	if (const cuda_api_t *cu = cuda_api()) cu->unregister(layer.registered[plane]);
+	layer.registered[plane] = nullptr;
+}
+
+/*
+ * A frame still on the card copied into the layer's textures by the
+ * card itself (project.md #video-on-the-card): luma and the chroma pairs
+ * as one- and two-channel textures CUDA may write, each its plane's own
+ * width, so nothing crosses to the processors' memory. Gone wrong, every
+ * later frame is copied back (card_copy_failed) and this one is black.
+ */
+bool snurra_video_gl::upload_on_card(layer_t &layer) {
+	const snurra_video_planes &planes = *layer.planes;
+	const cuda_api_t *cu = cuda_api();
+	if (!cu || card_copy_failed().load()) return false;
+	auto failed = [&](const char *what, cuda_api_t::result_t error) {
+		const char *name = nullptr;
+		cu->error_name(error, &name);
+		qCWarning(video_gl_log, "copying a frame on the graphics card: %s gave %s; frames are copied back from now on", what, name ? name : "?");
+		card_copy_failed().store(true);
+		return false;
+	};
+	if (const cuda_api_t::result_t error = cu->push(planes.card_context)) return failed("making CUDA's context current", error);
+	bool ok = true;
+	for (int p = 0; p < 2 && ok; ++p) {
+		const bool pairs = p == 1;
+		const int inside = planes.deep ? (pairs ? GL_RG16 : GL_R16) : (pairs ? GL_RG8 : GL_R8);
+		const int wide = pairs ? (planes.width + 1) / 2 : planes.width;
+		const int high = pairs ? (planes.height + 1) / 2 : planes.height;
+		glActiveTexture(GL_TEXTURE0 + p);
+		glBindTexture(GL_TEXTURE_2D, layer.textures[p]);
+		if (wide != layer.texture_width[p] || high != layer.texture_height[p] || inside != layer.texture_format[p] || !layer.registered[p]) {
+			let_go(layer, p);
+			glTexImage2D(GL_TEXTURE_2D, 0, inside, wide, high, 0, pairs ? GL_RG : GL_RED, planes.deep ? GL_UNSIGNED_SHORT : GL_UNSIGNED_BYTE, nullptr);
+			layer.texture_width[p] = wide;
+			layer.texture_height[p] = high;
+			layer.texture_format[p] = inside;
+			if (const cuda_api_t::result_t error = cu->register_image(&layer.registered[p], layer.textures[p], GL_TEXTURE_2D, cuda_api_t::register_write_discard)) {
+				layer.registered[p] = nullptr;
+				ok = failed("giving CUDA a texture", error);
+				break;
+			}
+		}
+		void *array = nullptr;
+		if (const cuda_api_t::result_t error = cu->map(1, &layer.registered[p], nullptr)) {
+			ok = failed("mapping a texture", error);
+			break;
+		}
+		cuda_api_t::copy_t copy{};
+		copy.src_type = cuda_api_t::memory_device;
+		copy.src_device = cuda_api_t::device_ptr_t(reinterpret_cast<uintptr_t>(planes.data[p]));
+		copy.src_pitch = size_t(planes.stride[p]);
+		copy.dst_type = cuda_api_t::memory_array;
+		copy.width_bytes = size_t(wide) * (pairs ? 2 : 1) * (planes.deep ? 2 : 1);
+		copy.height = size_t(high);
+		cuda_api_t::result_t error = cu->mapped_array(&array, layer.registered[p], 0, 0);
+		if (!error) {
+			copy.dst_array = array;
+			error = cu->copy(&copy);
+		}
+		cu->unmap(1, &layer.registered[p], nullptr);
+		if (error) ok = failed("copying a plane", error);
+	}
+	void *was = nullptr;
+	cu->pop(&was);
+	layer.on_card_textures = ok;
+	layer.uploaded = layer.given;
+	return ok;
+}
+
 void snurra_video_gl::upload(layer_t &layer) {
 	const snurra_video_planes &planes = *layer.planes;
+	if (planes.on_card) {
+		upload_on_card(layer);
+		return;
+	}
+	layer.on_card_textures = false;
 	glPixelStorei(GL_UNPACK_ALIGNMENT, planes.deep ? 2 : 1);
 	const int count = planes.layout == snurra_video_planes::nv12 ? 2 : 3;
 	const int bytes = planes.deep ? 2 : 1;
@@ -252,7 +452,9 @@ void snurra_video_gl::upload(layer_t &layer) {
 		const int high = p == 0 ? planes.height : (planes.height + (1 << planes.chroma_shift_y) - 1) >> planes.chroma_shift_y;
 		glActiveTexture(GL_TEXTURE0 + p);
 		glBindTexture(GL_TEXTURE_2D, layer.textures[p]);
-		if (wide != layer.texture_width[p] || high != layer.texture_height[p] || inside != layer.texture_format[p]) {
+		const bool cudas = p < 2 && layer.registered[p];
+		if (wide != layer.texture_width[p] || high != layer.texture_height[p] || inside != layer.texture_format[p] || cudas) {
+			let_go(layer, p);
 			glTexImage2D(GL_TEXTURE_2D, 0, inside, wide, high, 0, GLenum(format), type, planes.data[p]);
 			layer.texture_width[p] = wide;
 			layer.texture_height[p] = high;
@@ -297,6 +499,7 @@ void snurra_video_gl::draw_planes(layer_t &layer, const QRect &at, float opacity
 		m_program.setUniformValue(edges[p], (float(wide) - 0.5f) / float(texture), (float(high) - 0.5f) / float(high));
 	}
 	m_program.setUniformValue("nv12", nv12 ? 1 : 0);
+	m_program.setUniformValue("green", layer.on_card_textures ? 1 : 0);
 	m_program.setUniformValue("opacity", opacity);
 	float matrix[9], offset[3];
 	snurra_video_gl_matrix(planes, matrix, offset);
@@ -342,7 +545,11 @@ void snurra_video_gl::paintGL() {
 		if (layer.weight <= 0 || (!layer.planes && layer.image.isNull())) continue;
 		so_far += layer.weight;
 		const float opacity = float(layer.weight / so_far);
-		if (m_ready && layer.planes) draw_planes(layer, fitted(layer), opacity);
+		if (m_ready && layer.planes) {
+			if (layer.uploaded != layer.given) upload(layer);
+			if (layer.planes->on_card && !layer.on_card_textures) continue;   /* black: copied back from the next frame on */
+			draw_planes(layer, fitted(layer), opacity);
+		}
 		else pictures.push_back({ i, opacity });
 	}
 	{
