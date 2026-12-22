@@ -1,3 +1,18 @@
+snurra (0.48) unstable; urgency=medium
+
+  * Films are decoded and drawn on the graphics card where there is one:
+    full screen, a 4K film took 2.8 processors and the X server 0.4 more on
+    the ml350; now 0.3, and 0.35 in a window. The card is used only where
+    it is a real one (CUDA, VAAPI or VDPAU to decode, OpenGL to draw);
+    $SNURRA_HWDEC=0 and $SNURRA_VIDEO_GL=0 turn each off.
+  * 10-bit films (HEVC releases, VP9 profile 2) are drawn on the card from
+    their planes too: a 4K one full screen, 0.5 processors where it was 1.2.
+  * The dancefloor's screen draws the deck's film on the card too.
+  * Paused, then full screen, the picture is made again at full size and
+    shown, not the drawer's small one scaled up.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Tue, 22 Dec 2026 19:33:38 +0100
+
 snurra (0.47) unstable; urgency=medium
 
   * Full screen takes half the processors it did: pictures are converted by
