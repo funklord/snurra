@@ -278,6 +278,7 @@ private slots:
 	void the_bass_follower_plays_the_chords_roots_under_a_deck();
 	void the_screen_shows_the_line_sung_by_the_deck_heard_most();
 	void the_screen_shows_the_film_of_the_deck_heard_most();
+	void four_decks_films_keep_their_pace();
 	void lyrics_are_made_from_the_vocals_whisper_hears();
 	void the_bass_followers_panel_and_controller_set_it();
 	void the_rack_holds_as_many_followers_as_are_added();
@@ -12143,6 +12144,93 @@ void embed_test::the_screen_shows_the_line_sung_by_the_deck_heard_most() {
 #else
 	QSKIP("built without the lyrics (CONFIG_SNURRA_LYRICS)");
 #endif
+}
+
+/*
+ * Four decks each playing a film, each picture open, and the screen
+ * showing the one heard most (the holder, 2026-12-22: "mixing video from
+ * up to 4 channels onto 1 output channel and they all need to play back
+ * relatively smoothly"). Each view's frames are counted as shown: most of
+ * a 25-a-second film's must come. $SNURRA_FOUR_DECKS_SIZE makes the films
+ * larger, to measure (3840x2160); small, the suite's.
+ */
+void embed_test::four_decks_films_keep_their_pace() {
+	const QString ffmpeg = QStandardPaths::findExecutable(QStringLiteral("ffmpeg"));
+	if (ffmpeg.isEmpty()) QSKIP("no ffmpeg");
+	const QString size = qEnvironmentVariableIsSet("SNURRA_FOUR_DECKS_SIZE") ? qEnvironmentVariable("SNURRA_FOUR_DECKS_SIZE") : QStringLiteral("640x360");
+	const int seconds = qEnvironmentVariableIntValue("SNURRA_FOUR_DECKS_SECONDS") > 0 ? qEnvironmentVariableIntValue("SNURRA_FOUR_DECKS_SECONDS") : 4;
+	QTemporaryDir dir;
+	QStringList films;
+	for (int i = 0; i < 4; ++i) {
+		const QString path = dir.filePath(QStringLiteral("film%1.mp4").arg(i));
+		QProcess encode;
+		encode.start(ffmpeg, { QStringLiteral("-nostdin"), QStringLiteral("-loglevel"), QStringLiteral("error"), QStringLiteral("-y"), QStringLiteral("-f"),
+		                       QStringLiteral("lavfi"), QStringLiteral("-i"), QStringLiteral("testsrc2=s=%1:r=25:d=%2").arg(size).arg(seconds + 4),
+		                       QStringLiteral("-f"), QStringLiteral("lavfi"), QStringLiteral("-i"), QStringLiteral("sine=f=%1:d=%2").arg(220 + 110 * i).arg(seconds + 4),
+		                       QStringLiteral("-c:v"), QStringLiteral("libx264"), QStringLiteral("-preset"), QStringLiteral("ultrafast"), QStringLiteral("-pix_fmt"),
+		                       QStringLiteral("yuv420p"), QStringLiteral("-c:a"), QStringLiteral("aac"), path });
+		QVERIFY(encode.waitForFinished(300000) && encode.exitCode() == 0);
+		films << path;
+	}
+	snurra_dj dj;
+	dj.set_deck_count(4);
+	dj.resize(1600, 1000);
+	dj.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&dj));
+	std::vector<snurra_tile *> decks;
+	for (int i = 0; i < 4; ++i) {
+		snurra_media media;
+		media.path = films[i];
+		QVERIFY(dj.load(i, media));
+		QWidget *holder = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-%1").arg(QChar(QLatin1Char(char('a' + i)))));
+		QVERIFY(holder);
+		snurra_tile *deck = holder->findChild<snurra_tile *>();
+		QVERIFY(deck);
+		decks.push_back(deck);
+	}
+	for (snurra_tile *deck : decks) QTRY_VERIFY_WITH_TIMEOUT(deck->has_video() && deck->deck()->length() > 0, 20000);
+	for (snurra_tile *deck : decks) {
+		deck->set_video_open(true);
+		deck->set_playing(true);
+	}
+	snurra_screen *screen = dj.dance_screen();
+	dj.findChild<QToolButton *>(QStringLiteral("snurra-screen-toggle"))->click();
+	QTRY_VERIFY(screen->isVisible());
+	auto view_of = [](snurra_tile *deck) {
+		for (QWidget *w : deck->findChildren<QWidget *>())
+			if (w->accessibleName() == QLatin1String("Video")) return w;
+		return static_cast<QWidget *>(nullptr);
+	};
+	QTest::qWait(1000);   /* begun: the first frames and any seek behind */
+	std::vector<std::set<qint64>> shown(4);
+	std::set<qint64> on_screen;
+	/* The whole process's processor time over the count, as a measure. */
+	auto used_s = [] {
+		timespec at{};
+		clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &at);
+		return double(at.tv_sec) + double(at.tv_nsec) / 1e9;
+	};
+	const double began_s = used_s();
+	QElapsedTimer clock;
+	clock.start();
+	while (clock.elapsed() < seconds * 1000) {
+		for (int i = 0; i < 4; ++i)
+			if (QWidget *view = view_of(decks[size_t(i)])) shown[size_t(i)].insert(view->property("pts").toLongLong());
+		const snurra_video_frame frame = screen->film_frame();
+		if (frame.valid()) on_screen.insert(frame.pts_us);
+		QTest::qWait(8);
+	}
+	const double wanted = 25.0 * double(clock.elapsed()) / 1000.0;
+	QString said;
+	bool smooth = true;
+	for (int i = 0; i < 4; ++i) {
+		said += QStringLiteral("deck %1: %2 of %3 frames; ").arg(i).arg(shown[size_t(i)].size()).arg(wanted, 0, 'f', 0);
+		smooth = smooth && double(shown[size_t(i)].size()) > wanted * 0.8;
+	}
+	qInfo("%s the screen %zu; at %s, %.2f processors", qPrintable(said), on_screen.size(), qPrintable(size),
+	      (used_s() - began_s) / (double(clock.elapsed()) / 1000.0));
+	QVERIFY2(smooth, qPrintable(said));
+	for (snurra_tile *deck : decks) deck->set_playing(false);
 }
 
 /*
