@@ -22,7 +22,7 @@ SNURRA_ROOT = $$PWD
 # CONFIG_SNURRA_X=1 to the code and its files to the build; one out
 # compiles none of them, and a part that needs another refuses to be in
 # without it. Read here, so a consumer needs nothing but qmake.
-SNURRA_PARTS = FOLLOWERS DJ FX STEMS EQ_LINE LYRICS LRCLIB KNOWN
+SNURRA_PARTS = FOLLOWERS DJ FX STEMS EQ_LINE LYRICS LRCLIB KNOWN VIDEO_GL VIDEO_HWDEC SWSCALE
 SNURRA_CONFIG_LINES =
 !isEmpty(SNURRA_CONFIG) {
     !exists($$SNURRA_CONFIG): error("snurra: no configuration at $$SNURRA_CONFIG")
@@ -78,22 +78,22 @@ android {
     # Pictures converted and scaled by libswscale, where the system has it:
     # about half the processor time of snurra's own conversion for a 4K
     # film shown at 2560 on the ml350 (16 against 58 ms a frame, measured
-    # 2026-12-22), and smoothed. Not on Android, where it would be every
-    # consumer's APK's too (the holder's to decide), nor where it is
-    # missing: snurra's own conversion is kept for both.
-    packagesExist(libswscale) {
+    # 2026-12-22), and smoothed. Where it is missing snurra's own
+    # conversion is kept.
+    # CONFIG_SNURRA_SWSCALE (Kconfig) leaves it out.
+    contains(SNURRA_IN, SWSCALE):packagesExist(libswscale) {
         PKGCONFIG += libswscale
         DEFINES += SNURRA_SWSCALE=1
     }
-    # A film full screen drawn on the graphics card (video_gl.h), where Qt
-    # has OpenGL widgets: its planes uploaded, the colour and the scaling
-    # a shader's. Not on Android yet, for the reason libswscale is not.
-    qtHaveModule(openglwidgets) {
-        QT += openglwidgets
-        DEFINES += SNURRA_GL=1
-        SOURCES += $$SNURRA_ROOT/src/video_gl.cpp
-        HEADERS += $$SNURRA_ROOT/include/snurra/video_gl.h
-    }
+}
+# A film drawn on the graphics card (video_gl.h, CONFIG_SNURRA_VIDEO_GL),
+# where Qt has OpenGL widgets: its planes uploaded, the colour, the
+# scaling and the decks' mix a shader's.
+contains(SNURRA_IN, VIDEO_GL):qtHaveModule(openglwidgets) {
+    QT += openglwidgets
+    DEFINES += SNURRA_GL=1
+    SOURCES += $$SNURRA_ROOT/src/video_gl.cpp
+    HEADERS += $$SNURRA_ROOT/include/snurra/video_gl.h
 }
 
 SOURCES += \

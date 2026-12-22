@@ -8077,7 +8077,11 @@ controls; each tile very compact but resizeable).
   their pictures open went from 57% of the frames at 2.8 processors to
   86% at 1.6; four small ones on the card 75 to 94% from run to run,
   whether the copy was on the card or not, whether swaps waited for the
-  screen or not. To measure again on a quiet machine. The dancefloor's screen (sec 3h), a window of
+  screen or not. To measure again on a quiet machine. Each of the three is a
+  part a build may leave out (Kconfig, the holder 2026-12-22: "we have
+  config options to remove what isn't needed"): `VIDEO_GL`, `VIDEO_HWDEC`
+  and `SWSCALE`, each built and linked without it here, and `snurra.mk`
+  gives them too, where it compiled `video_gl.cpp` with no OpenGL module. The dancefloor's screen (sec 3h), a window of
   its own, is drawn the same way: the deck's frames as planes
   (`frame_now`), the moving picture and the words painted over them;
   the card's widget is made with the window, as one added to a window

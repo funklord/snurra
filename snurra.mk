@@ -51,7 +51,7 @@ SNURRA_MOC_HDRS := $(shell grep -l '\bQ_OBJECT\b' $(SNURRA_HDRS) /dev/null)
 # leaves its files out of the lists above; one in is -DCONFIG_SNURRA_X=1.
 # Each part's files are named here as in snurra.pri: a part added to
 # Kconfig is added to both.
-SNURRA_PARTS := FOLLOWERS DJ FX STEMS EQ_LINE LYRICS LRCLIB KNOWN
+SNURRA_PARTS := FOLLOWERS DJ FX STEMS EQ_LINE LYRICS LRCLIB KNOWN VIDEO_GL VIDEO_HWDEC SWSCALE
 SNURRA_PART_FILES_FOLLOWERS := bass_follower drum_follower chord_follower guitar_follower organ_follower follower arrange fill bass_panel drum_panel chord_panel guitar_panel organ_panel follower_panel follower_view follower_rack follower_drawer
 SNURRA_PART_FILES_DJ        := dj deck_head layout touch_pad tone rating
 SNURRA_PART_FILES_FX        := fx drum_sounds fx_panel sound_fx sound_fx_panel
@@ -60,6 +60,7 @@ SNURRA_PART_FILES_EQ_LINE   := spectrum
 SNURRA_PART_FILES_LYRICS    := lyrics_maker lyric_strip screen
 SNURRA_PART_FILES_LRCLIB    := lrclib
 SNURRA_PART_FILES_KNOWN     := known_tunes
+SNURRA_PART_FILES_VIDEO_GL  := video_gl
 ifneq ($(SNURRA_CONFIG),)
 ifeq ($(wildcard $(SNURRA_CONFIG)),)
 $(error snurra: no configuration at $(SNURRA_CONFIG))
@@ -90,6 +91,23 @@ endif
 ifeq ($(filter DJ,$(SNURRA_IN)),)
 SNURRA_OFF      += KNOWN
 SNURRA_IN       := $(filter-out KNOWN,$(SNURRA_IN))
+endif
+# Drawing on the graphics card needs Qt's OpenGL widgets, and is left out
+# where Qt has none; libswscale is linked where the system has it.
+ifneq ($(filter VIDEO_GL,$(SNURRA_IN)),)
+ifneq ($(shell pkg-config --exists Qt6OpenGLWidgets && echo yes),)
+SNURRA_PKGS     += Qt6OpenGL Qt6OpenGLWidgets
+SNURRA_DEFINES  += -DSNURRA_GL=1
+else
+SNURRA_OFF      += VIDEO_GL
+SNURRA_IN       := $(filter-out VIDEO_GL,$(SNURRA_IN))
+endif
+endif
+ifneq ($(filter SWSCALE,$(SNURRA_IN)),)
+ifneq ($(shell pkg-config --exists libswscale && echo yes),)
+SNURRA_PKGS     += libswscale
+SNURRA_DEFINES  += -DSNURRA_SWSCALE=1
+endif
 endif
 SNURRA_DEFINES  += $(foreach p,$(SNURRA_IN),-DCONFIG_SNURRA_$(p)=1)
 SNURRA_LEFT_OUT := $(foreach p,$(SNURRA_OFF),$(SNURRA_PART_FILES_$(p)))

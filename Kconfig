@@ -101,3 +101,35 @@ config SNURRA_KNOWN
 	  (known_tunes.h): each is learnt as it is scanned in full, some 25
 	  KB of the cache a tune, and nothing is asked of anybody. Off,
 	  nothing is learnt or named, and known_tunes.cpp is not compiled.
+
+config SNURRA_VIDEO_GL
+	bool "Films drawn on the graphics card"
+	default y
+	help
+	  A film full screen, in a window made ready for it and on the
+	  dancefloor's screen drawn by OpenGL from its decoded planes, the
+	  colour, scaling and mixing of the decks' films a shader's
+	  (video_gl.h, project.md #video-on-the-card), where the card is a
+	  real one. Needs Qt's OpenGL widgets, and is left out where Qt has
+	  none. Off, every picture is converted and painted by the
+	  processors, and video_gl.cpp is not compiled.
+
+config SNURRA_VIDEO_HWDEC
+	bool "Films decoded on the graphics card"
+	default y
+	help
+	  Films decoded by the card's own decoder where FFmpeg has a device
+	  for it -- CUDA, VAAPI or VDPAU, MediaCodec on Android -- within
+	  what the decoder can do; a frame left on the card where it is
+	  drawn there. Off, every film is decoded by the processors.
+
+config SNURRA_SWSCALE
+	bool "Pictures converted by libswscale"
+	default y
+	help
+	  A film's picture converted and scaled by FFmpeg's libswscale,
+	  about half the processors' time of snurra's own conversion and
+	  smoothed, where the system or the Android kit has it. Off, or
+	  where it is missing, snurra's own conversion is used, and nothing
+	  links libswscale.
+

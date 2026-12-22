@@ -550,6 +550,10 @@ AVBufferRef *shared_device(AVHWDeviceType type) {
 }
 
 hw_device_t hw_device_for(const AVCodec *decoder) {
+#ifndef CONFIG_SNURRA_VIDEO_HWDEC
+	(void)decoder;
+	return {};   /* built without it (Kconfig) */
+#endif
 	static const bool refused = qgetenv("SNURRA_HWDEC") == "0";
 	if (refused) return {};
 	for (const AVHWDeviceType type : { AV_HWDEVICE_TYPE_CUDA, AV_HWDEVICE_TYPE_VAAPI, AV_HWDEVICE_TYPE_VDPAU }) {
