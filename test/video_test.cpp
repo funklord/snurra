@@ -557,7 +557,20 @@ void video_test::a_paused_picture_is_made_again_full_screen() {
 	QVERIFY2(in_drawer < 600, qPrintable(QString::number(in_drawer)));
 	tile->set_full_screen(true);
 	QTRY_VERIFY_WITH_TIMEOUT(tile->full_screen(), 5000);
-	QTRY_VERIFY2_WITH_TIMEOUT(tile->picture_now().width() > in_drawer * 3 / 2, qPrintable(QString::number(tile->picture_now().width())), 5000);
+	QWidget *full = nullptr;
+	for (QWidget *top : QApplication::topLevelWidgets())
+		if (top->accessibleName() == QLatin1String("Video") && top->isVisible()) full = top;
+	QVERIFY(full);
+	/* On the graphics card, drawn from the frame's planes, at the film's
+	 * own size, which the card scales (video_gl.h). */
+	if (full->property("card").toBool())
+		QTRY_COMPARE_WITH_TIMEOUT(full->property("made").toSize(), QSize(1280, 720), 5000);
+	else
+		QTRY_VERIFY2_WITH_TIMEOUT(tile->picture_now().width() > in_drawer * 3 / 2, qPrintable(QString::number(tile->picture_now().width())), 5000);
+	/* And what the full-screen view shows, not only what it could: the
+	 * frame made again has the time of the one shown, and was passed over. */
+	QTRY_VERIFY2_WITH_TIMEOUT(full->property("made").toSize().width() > in_drawer * 3 / 2,
+	                          qPrintable(QString::number(full->property("made").toSize().width())), 5000);
 	tile->set_full_screen(false);
 	tile->seek_by(-2000000);
 	QVERIFY2(!tile->picture_now().isNull(), "a jump back gave no picture while the reader went there");
@@ -2171,12 +2184,15 @@ void video_test::a_picture_is_made_as_wide_as_it_is_shown() {
 	for (QWidget *top : QApplication::topLevelWidgets())
 		if (top->accessibleName() == QLatin1String("Video") && top->isVisible()) full = top;
 	QVERIFY(full);
-	QTRY_COMPARE_WITH_TIMEOUT(full->property("made").toSize().width(), qMin(640, fitted(full)), 3000);
+	/* On the graphics card, the frame is drawn from its planes as decoded
+	 * and the card scales it (video_gl.h). */
+	const bool card = full->property("card").toBool();
+	QTRY_COMPARE_WITH_TIMEOUT(full->property("made").toSize().width(), card ? 640 : qMin(640, fitted(full)), 3000);
 	/* Fitted, not the view's width: a screen wider than the picture's
 	 * shape (the holder's 3440 x 1440 with a 16:9 film) had it made as
 	 * wide as the screen and scaled down again on every paint. */
 	full->resize(1200, 300);
-	QTRY_COMPARE_WITH_TIMEOUT(full->property("made").toSize().width(), 400, 3000);
+	QTRY_COMPARE_WITH_TIMEOUT(full->property("made").toSize().width(), card ? 640 : 400, 3000);
 	tile->set_full_screen(false);
 }
 

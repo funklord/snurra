@@ -1026,8 +1026,12 @@ public:
 		refresh();
 	}
 	void show_frame(const snurra_video_frame &frame) {
-		if (!frame.valid() || frame.pts_us == property("pts").toLongLong()) return;
+		/* The same time made again -- paused, then wider or on the card --
+		 * is shown too: only the very frame shown already is passed over. */
+		if (!frame.valid()) return;
+		if (frame.pts_us == property("pts").toLongLong() && frame.image.cacheKey() == m_image.cacheKey() && frame.planes == m_planes) return;
 		m_image = frame.image;
+		m_planes = frame.planes;
 		setProperty("pts", qint64(frame.pts_us));
 		/* As made, before it is fitted: its planes' shape where drawn from them. */
 		setProperty("made", frame.planes && draws_planes() ? QSize(frame.planes->width, frame.planes->height) : frame.image.size());
@@ -1117,6 +1121,7 @@ public:
 	std::function<void()> on_leave;   /* full screen: Escape or a double-click */
 	QImage m_mix;
 	double m_mix_amount = 0;
+	std::shared_ptr<const snurra_video_planes> m_planes;   /* the frame shown's, held to tell it again */
 	/* Full screen, a window of its own: every other key, to the player's
 	 * window, as if pressed there -- or space, f and the rest do nothing
 	 * once the picture fills the screen. */
