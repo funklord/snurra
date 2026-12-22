@@ -147,6 +147,7 @@ private slots:
 	void a_tempo_without_key_lock_reads_between_the_frames();
 	void key_lock_keeps_the_pitch_as_the_tempo_moves();
 	void a_stretch_changing_its_way_holds_no_frame();
+	void a_seconds_audio_is_made_within_its_budget();
 	void the_eq_cuts_its_band_and_leaves_the_rest();
 	void the_filter_sweeps_low_or_high_and_leaves_the_middle_exact();
 	void the_eq_splits_into_more_bands_and_is_heard_as_drawn();
@@ -1014,6 +1015,60 @@ void deck_test::a_stretch_changing_its_way_holds_no_frame() {
 		before = frame[0];
 	}
 	QVERIFY2(most_held < 3, qPrintable(QStringLiteral("%1 frames held").arg(most_held)));
+}
+
+/*
+ * What a deck's second of sound costs, held to a budget whatever else the
+ * machine runs (the holder, 2026-12-22): its render, as the output thread
+ * asks it, at 1.08 with the key kept -- the stretch's WSOLA, the dearest
+ * way -- and an echo on, counted in this thread's own processor time and
+ * against a yardstick timed here, a multiply and an add a sample, as many.
+ */
+void deck_test::a_seconds_audio_is_made_within_its_budget() {
+	snurra_deck::start_t start = start_for(nullptr, QStringLiteral("tone:440"));
+	start.fallback_length = RATE * 30;
+	snurra_deck deck(start);
+	int64_t present = snurra_clock_us();
+	play(deck, present, 2000, [](const std::vector<rendered_t> &b) { return advanced_by(b) > RATE / 10; });
+	deck.set_key_lock(true);
+	deck.set_tempo(1.08f);
+	snurra_fx &echo = deck.fx(0);
+	echo.set_kind(snurra_fx::echo);
+	echo.set_amount(0.5f);
+	echo.set_on(true);
+	for (int i = 0; i < 20; ++i) render(deck, present);   /* in */
+	int64_t spent = 0, made = 0;
+	for (int block = 0; block < 5 * RATE / PERIOD; ++block) {
+		std::vector<float> out(2 * PERIOD, 0.0f);
+		const int64_t began = snurra_thread_cpu_ns();
+		deck.render_add(out.data(), PERIOD, present);
+		spent += snurra_thread_cpu_ns() - began;
+		present += snurra_frames_to_us(PERIOD, RATE);
+		int64_t first = 0, at = 0, advanced = 0;
+		deck.last_rendered(first, at, advanced);
+		made += advanced;
+		/* Its reader a moment to keep ahead, as it has in a player. */
+		if (block % 20 == 0) QTest::qWait(1);
+	}
+	QVERIFY2(made > 4 * RATE, qPrintable(QString::number(made)));
+	std::vector<float> samples(2 * RATE, 0.25f);
+	float sum = 0;
+	int64_t yardstick = INT64_MAX;
+	for (int turn = 0; turn < 5; ++turn) {
+		const int64_t began = snurra_thread_cpu_ns();
+		for (float &one : samples) {
+			one = one * 0.999f + 0.0001f;
+			sum += one;
+		}
+		yardstick = std::min(yardstick, snurra_thread_cpu_ns() - began);
+	}
+	const double second = double(spent) * RATE / double(made);
+	const double ratio = second / double(std::max<int64_t>(1, yardstick));
+	qInfo("a second of a deck at 1.08, key kept, an echo on: %.2f ms of processor time, %.0f times the yardstick's %.3f ms (%g)", second / 1e6,
+	      ratio, double(yardstick) / 1e6, double(sum));
+	/* Measured on the ml350, 2026-12-22: 102 to 106 times, three runs;
+	 * the budget about twice it. */
+	QVERIFY2(ratio < 200, qPrintable(QStringLiteral("%1 times the yardstick").arg(ratio, 0, 'f', 0)));
 }
 
 void deck_test::key_lock_keeps_the_pitch_as_the_tempo_moves() {
