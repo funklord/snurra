@@ -87,6 +87,8 @@ enum type_t : quint8 {
 	CHANGE,        /* to a deck view, from a window following its player: states, twice as many as its tracks --
 	                * each as the window has it now, then each as the window was told it; what differs between
 	                * the two is what the window changed, and only that is taken */
+	PREVIEW,       /* path, states, side; frame: the pointer, as it is dragged over the taker; empty when it
+	                * goes; image: its waveform, a PNG, the first time -- shown where its lane would land */
 };
 
 /* Where the giver's tiles go relative to the taker's: a train continues to
@@ -109,6 +111,7 @@ struct message {
 	 * 3f), -1 none -- then an OFFER's `frame` holds the point it was let
 	 * go at, which the deck view finds its deck under. */
 	qint32 deck = -1;
+	QByteArray image;     /* PREVIEW: the waveform, as a PNG */
 };
 
 QByteArray encode(const message &m);

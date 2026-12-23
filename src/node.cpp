@@ -20,6 +20,7 @@
 #endif
 #include "snurra/mixer.h"
 
+#include <QBuffer>
 #include <QCoreApplication>
 #include <QCursor>
 #include <QDrag>
@@ -886,6 +887,13 @@ void snurra_node::lay_out_timeline() {
 			edges.push_back(std::max(to, from + 1));
 		}
 	}
+	/* A window dragged over this one, shown as the lane it would be
+	 * (preview_join): a span of the timeline as a track's is. */
+	const bool phantom = m_phantom_to > m_phantom_from && m_preview && !m_tiles.isEmpty();
+	if (phantom) {
+		edges.push_back(m_phantom_from);
+		edges.push_back(m_phantom_to);
+	}
 	std::sort(edges.begin(), edges.end());
 	edges.erase(std::unique(edges.begin(), edges.end()), edges.end());
 	/* The scale at which the tile that asks most for its time -- a short
@@ -896,6 +904,7 @@ void snurra_node::lay_out_timeline() {
 		const int least = span.tile->minimumSizeHint().width();
 		per_frame = std::max(per_frame, double(least) / double(span.to - span.from));
 	}
+	if (phantom) per_frame = std::max(per_frame, double(m_tiles.first()->minimumSizeHint().width()) / double(m_phantom_to - m_phantom_from));
 	m_timeline_wanted = edges.size() > 1 ? int(std::ceil(per_frame * double(edges.back() - edges.front()))) : 0;
 	/*
 	 * The window's one control panel (the holder, 2026-11-21: "Each
@@ -914,6 +923,7 @@ void snurra_node::lay_out_timeline() {
 		m_grid->removeWidget(span.tile->drawer_above());
 		m_grid->removeWidget(span.tile->drawer_below());
 	}
+	if (m_preview) m_grid->removeWidget(m_preview);
 	for (int column = 0; column < m_grid->columnCount(); ++column) m_grid->setColumnStretch(column, 0);
 	for (int row = 0; row < m_grid->rowCount(); ++row) m_grid->setRowStretch(row, 0);
 	/* Stretches in tenths of a second: an int, and finer than a pixel. */
@@ -926,7 +936,15 @@ void snurra_node::lay_out_timeline() {
 		m_grid->addWidget(span.tile, lane + 1, column, 1, across);
 		span.tile->show();
 	}
-	const int lanes = int(rows().size());
+	int lanes = int(rows().size());
+	if (phantom) {
+		int last = -1;
+		for (int row : rows()) last = std::max(last, row);
+		const int column = column_of(m_phantom_from);
+		m_grid->addWidget(m_preview, 3 * (last + 1) + 1, column, 1, std::max(1, column_of(m_phantom_to) - column));
+		m_preview->show();
+		lanes = std::max(lanes, last + 2);
+	}
 	if (panel) m_grid->addWidget(panel->drawer_below(), 3 * lanes, 0, 1, std::max(1, int(edges.size()) - 1));
 	/* The master's drawer, opened, under the panel and as wide. */
 	if (m_master_drawer) {
@@ -1909,6 +1927,165 @@ void snurra_node::cross_fade(snurra_tile *tile, bool in, qint64 length_us, bool 
  * with a beat. By less than half a beat; never before the timeline's
  * start. Unchanged where either has no beat.
  */
+/* The tempo `grid` plays at to keep `leader`'s beat: its double or half
+ * where nearer, as a deck's sync has it. */
+double snurra_node::tempo_matching(const snurra_beat_grid &grid, const snurra_tile *leader) {
+	if (!leader || !grid.valid() || !leader->beats().valid()) return 1;
+	double tempo = leader->beats().bpm() * double(leader->tempo()) / grid.bpm();
+	for (double octave : { 2.0, 0.5 })
+		if (std::abs(std::log2(tempo * octave)) < std::abs(std::log2(tempo))) tempo *= octave;
+	return tempo;
+}
+
+/* Where timeline frame `time` is across the window, by the tiles laid out
+ * there; past the last, on at the timeline's scale. */
+int snurra_node::x_of_time(int64_t time) const {
+	int right = 0;
+	int64_t end = 0;
+	double per_frame = 0;
+	for (snurra_tile *tile : m_tiles) {
+		if (!tile->isVisible()) continue;
+		const QList<snurra_tile *> tiles = lane(tile->row());
+		const int at = int(tiles.indexOf(tile));
+		const int64_t from = lane_start(tile);
+		const int64_t to = at + 1 < tiles.size() ? lane_start(tiles.at(at + 1)) : from + timeline_length(tile);
+		const QRect place = tile->geometry();
+		if (to > from) per_frame = std::max(per_frame, double(place.width()) / double(to - from));
+		if (to > end) {
+			end = to;
+			right = place.right() + 1;
+		}
+		if (time >= from && time < to) return place.left() + int(std::lround(double(time - from) * double(place.width() - 1) / double(to - from)));
+	}
+	return right + int(std::lround(double(time - end) * per_frame));
+}
+
+/* This window's tracks, as an offer would give them, to `peer`, with the
+ * pointer where it is: a preview of the join (preview_join), at most every
+ * 30 ms, its waveform the first time. */
+void snurra_node::send_preview(const QString &peer, const QPoint &global, snurra_wire::side_t side) {
+	const qint64 now = snurra_clock_us();
+	if (peer == m_preview_peer && m_preview_socket && now - m_preview_sent_us < 30000) return;
+	bool first = false;
+	if (peer != m_preview_peer || !m_preview_socket) {
+		end_preview();
+		m_preview_socket = new QLocalSocket(this);
+		connect(m_preview_socket, &QLocalSocket::disconnected, m_preview_socket, &QObject::deleteLater);
+		connect(m_preview_socket, &QLocalSocket::errorOccurred, m_preview_socket, &QObject::deleteLater);
+		m_preview_socket->connectToServer(peer);
+		m_preview_peer = peer;
+		first = true;
+	}
+	snurra_wire::message m;
+	m.type = snurra_wire::PREVIEW;
+	m.path = m_path;
+	m.side = side;
+	m.frame = QRect(global, QSize(1, 1));
+	for (snurra_tile *tile : m_tiles) m.states << tile->state();
+	if (first && !m_tiles.isEmpty())
+		if (QWidget *wave = m_tiles.first()->findChild<QWidget *>(QStringLiteral("snurra-waveform"))) {
+			QBuffer png(&m.image);
+			png.open(QIODevice::WriteOnly);
+			wave->grab().save(&png, "PNG");
+		}
+	m_preview_sent_us = now;
+	QLocalSocket *socket = m_preview_socket;
+	if (socket->state() == QLocalSocket::ConnectedState) send(socket, m);
+	else connect(socket, &QLocalSocket::connected, this, [this, socket, m] { send(socket, m); }, Qt::SingleShotConnection);
+}
+
+/* The preview's end, said to the one shown it. */
+void snurra_node::end_preview() {
+	if (m_preview_socket) {
+		snurra_wire::message m;
+		m.type = snurra_wire::PREVIEW;
+		m.path = m_path;
+		send(m_preview_socket, m);
+		m_preview_socket->disconnectFromServer();
+	}
+	m_preview_socket = nullptr;
+	m_preview_peer.clear();
+}
+
+/*
+ * A window dragged over this one, before it is let go (the holder,
+ * 2026-12-23: "the initial view before dropping the other process should
+ * show where the waveform is going to end up and exactly what it would
+ * look like. So almost nothing changes after it is dropped"): its first
+ * track where its lane would come in -- below every lane, at the time the
+ * pointer is over (take), at the tempo and on the beat of the lane it
+ * comes in on (snap_when_beats_known), as long as it lasts there -- its
+ * waveform as the giver draws it, and the window grown by the lane it
+ * would add. Gone with an empty frame, or a second and a half without
+ * word.
+ */
+void snurra_node::preview_join(const snurra_wire::message &m) {
+	if (!m.image.isEmpty()) m_preview_picture.loadFromData(m.image, "PNG");
+	const snurra_tile_state *head = nullptr;
+	for (const snurra_tile_state &state : m.states)
+		if (state.column == 0 && !head) head = &state;
+	if (!m.frame.isValid() || !head || m_tiles.isEmpty() || follows_decks() || head->duration_us <= 0) {
+		hide_preview(true);
+		return;
+	}
+	if (!m_preview) {
+		m_preview = new QLabel(this);
+		m_preview->setObjectName(QStringLiteral("snurra-join-preview"));
+		m_preview->setAttribute(Qt::WA_TransparentForMouseEvents);
+		m_preview->setStyleSheet(QStringLiteral("border: 2px solid palette(highlight);"));
+		m_preview->setScaledContents(true);
+		m_preview->setMinimumWidth(1);
+		m_preview->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+		m_preview_ends = new QTimer(this);
+		m_preview_ends->setSingleShot(true);
+		connect(m_preview_ends, &QTimer::timeout, this, [this] { hide_preview(true); });
+	}
+	if (!m_preview_picture.isNull()) m_preview->setPixmap(m_preview_picture);
+	m_preview->setFixedHeight(m_tiles.first()->height());
+	/* Where it would land at the window as it stands; then the window
+	 * laid out with it as it will be -- wider or narrower, the timeline
+	 * at another scale -- and the pointer over another time there: again,
+	 * until it stands still. */
+	for (int round = 0; round < 4; ++round) {
+		const QPoint at = mapFromGlobal(m.frame.topLeft());
+		/* A track playing keeps its lane where it was, as it comes (take). */
+		int64_t begin = 0;
+		if (!head->playing) {
+			if (rect().contains(at)) begin = time_at_x(at.x());
+			else if (m.side == snurra_wire::RIGHT) begin = time_at_x(width());
+		}
+		begin += snurra_us_to_frames(head->lane_start_us, m_engine->rate());
+		double tempo = head->tempo > 0 ? head->tempo : 1;
+		snurra_beat_grid grid;
+		if (!head->playing && snurra_cached_beats(head->source, head->audio_track, m_engine->rate(), grid) && grid.valid()) {
+			if (head->tempo == 1.0f) tempo = tempo_matching(grid, beat_under(-1, begin));
+			begin = snapped_to_beats(grid, tempo, double(snurra_us_to_frames(head->offset_us, m_engine->rate())), -1, begin);
+		}
+		const int64_t to = begin + std::max<int64_t>(1, int64_t(double(snurra_us_to_frames(head->duration_us, m_engine->rate())) / tempo));
+		if (begin == m_phantom_from && to == m_phantom_to && m_preview->isVisible()) break;
+		m_phantom_from = begin;
+		m_phantom_to = to;
+		qCDebug(node_log, "%s would come in at %.2f s, at %.4f", qPrintable(QFileInfo(head->source).fileName()),
+		        double(snurra_frames_to_us(begin, m_engine->rate())) / 1e6, tempo);
+		place_tiles();
+		layout()->activate();
+	}
+	m_preview->raise();
+	m_preview_ends->start(1500);
+}
+
+/* The preview gone, the window laid out without it again -- unless the
+ * lane it showed has come, which lays it out itself. */
+void snurra_node::hide_preview(bool lay_out) {
+	if (m_preview_ends) m_preview_ends->stop();
+	const bool was = m_phantom_to > m_phantom_from;
+	m_phantom_from = m_phantom_to = 0;
+	if (!m_preview) return;
+	m_grid->removeWidget(m_preview);
+	m_preview->hide();
+	if (was && lay_out) place_tiles();
+}
+
 /* The tile another lane sounds at `at` on the timeline, with beats: the
  * first such lane, in row order; none where none does. */
 snurra_tile *snurra_node::beat_under(int row, int64_t at) const {
@@ -1925,10 +2102,13 @@ int64_t snurra_node::snapped_begin(int row, int64_t begin) const {
 	const QList<snurra_tile *> tiles = lane(row);
 	if (tiles.isEmpty()) return begin;
 	snurra_tile *mine = tiles.first();
-	const snurra_beat_grid grid = mine->beats();
-	if (!grid.valid()) return begin;
-	const double tempo = mine->deck()->tempo();
-	const double offset = double(snurra_us_to_frames(mine->offset_us(), m_engine->rate()));
+	return snapped_to_beats(mine->beats(), mine->deck()->tempo(), double(snurra_us_to_frames(mine->offset_us(), m_engine->rate())), row, begin);
+}
+
+/* The same for a track with `grid`, played at `tempo` and `offset` frames
+ * on, in lane `row` (-1: none yet, every lane another's). */
+int64_t snurra_node::snapped_to_beats(const snurra_beat_grid &grid, double tempo, double offset, int row, int64_t begin) const {
+	if (!grid.valid() || tempo <= 0) return begin;
 	const double beat = double(begin) + (grid.first - offset) / tempo;   /* the first beat, on the timeline */
 	for (int other : rows()) {
 		if (other == row) continue;
@@ -3003,7 +3183,11 @@ void snurra_node::handle(QLocalSocket *socket, const snurra_wire::message &m) {
 		}
 		socket->disconnectFromServer();
 		break;
+	case snurra_wire::PREVIEW:
+		preview_join(m);
+		break;
 	case snurra_wire::OFFER:
+		hide_preview(false);
 		/* Not into a window following the decks: unanswered, the giver
 		 * plays on (ABORT). */
 		if (!follows_decks()) take(socket, m);
@@ -3138,7 +3322,18 @@ void snurra_node::handle_moved(snurra_tile *tile, const QPoint &global) {
 	if (can_place_windows()) {
 		move(m_window_from + (global - m_drag_from));
 		const snurra_snap snap = snurra_find_snap(frameGeometry(), m_peer_frames, &global);
-		mark(snap.landing, snap.shape);
+		/* Over a player, that one shows where this would come in, as it
+		 * would look there, and this window stands aside, faint; the old
+		 * marker's shape says nothing of a lane. */
+		if (!snap.peer.isEmpty() && m_peer_frames.value(snap.peer).contains(global)) {
+			mark(QRect(), QRect());
+			send_preview(snap.peer, global, snap.side);
+			setWindowOpacity(0.35);
+		} else {
+			end_preview();
+			setWindowOpacity(1);
+			mark(snap.landing, snap.shape);
+		}
 	} else if (!m_system_move_started && windowHandle()) {
 		m_system_move_started = windowHandle()->startSystemMove();
 	}
@@ -3432,10 +3627,7 @@ void snurra_node::snap_when_beats_known(snurra_tile *tile) {
 		 * in 25 s). Not where a hand set its tempo already. */
 		if (made->tempo() == 1.0f)
 			if (snurra_tile *leader = beat_under(made->row(), snurra_us_to_frames(begin_us, m_engine->rate()))) {
-				const double target = leader->beats().bpm() * double(leader->tempo());
-				double tempo = target / made->beats().bpm();
-				for (double octave : { 2.0, 0.5 })
-					if (std::abs(std::log2(tempo * octave)) < std::abs(std::log2(tempo))) tempo *= octave;
+				const double tempo = tempo_matching(made->beats(), leader);
 				qCInfo(node_log, "%s: at %.4f, %.2f BPM as the lane it comes in on", qPrintable(QFileInfo(made->state().source).fileName()), tempo,
 				       made->beats().bpm() * tempo);
 				made->set_tempo(float(tempo));
@@ -3777,6 +3969,8 @@ void snurra_node::handle_released(snurra_tile *tile, const QPoint &global) {
 	m_drag_from = QPoint();
 	mark(QRect(), QRect());
 	hint_drop(false);
+	end_preview();
+	setWindowOpacity(1);
 	if (from.isNull() || follows_decks()) return;
 
 	/* Let go over a deck view (project.md sec 3f): onto the deck there --

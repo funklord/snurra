@@ -13,6 +13,8 @@
 #include "snurra/timeline.h"
 #include "snurra/wire.h"
 
+#include <QPixmap>
+
 class QGridLayout;
 class QImage;
 class QLabel;
@@ -304,6 +306,15 @@ private:
 	void show_ghost(snurra_tile *moving, int row);
 	void move_to_new_lane(snurra_tile *tile, int row);
 	QLabel *m_ghost = nullptr;
+	/* A window dragged over this one: where its lane would land (preview_join). */
+	QLabel *m_preview = nullptr;
+	QTimer *m_preview_ends = nullptr;
+	QPixmap m_preview_picture;
+	int64_t m_phantom_from = 0, m_phantom_to = 0;   /* its span of the timeline, none when equal */
+	/* This one dragged over another: the one told, and how (send_preview). */
+	QPointer<QLocalSocket> m_preview_socket;
+	QString m_preview_peer;
+	qint64 m_preview_sent_us = 0;
 	QWidget *m_ghost_line = nullptr;
 	int m_ghost_row = -1;
 	snurra_tile *m_ghost_tile = nullptr;
@@ -332,6 +343,13 @@ private:
 	void shift_lane(snurra_tile *tile, double pixels, bool done, bool snap);
 	void cross_fade(snurra_tile *tile, bool in, qint64 length_us, bool done);
 	snurra_tile *beat_under(int row, int64_t at) const;
+	static double tempo_matching(const snurra_beat_grid &grid, const snurra_tile *leader);
+	int64_t snapped_to_beats(const snurra_beat_grid &grid, double tempo, double offset, int row, int64_t begin) const;
+	int x_of_time(int64_t time) const;
+	void preview_join(const snurra_wire::message &m);
+	void hide_preview(bool lay_out);
+	void send_preview(const QString &peer, const QPoint &global, snurra_wire::side_t side);
+	void end_preview();
 	int64_t snapped_begin(int row, int64_t begin) const;
 	int64_t overlap(snurra_tile *tile, snurra_tile *next) const;
 	void step_train(snurra_tile *tile, int direction);

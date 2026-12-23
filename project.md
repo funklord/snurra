@@ -973,6 +973,24 @@ does the same with a tile's playback:
   clicks stay within 2 ms of the other's in what goes out
   (`a_lane_put_in_plays_in_time_with_the_one_it_comes_in_on`); several dropped at once
   each a lane, all at that place (an assumption: a lane is easily moved).
+  **Shown where it will land, before it is let go** (2026-12-23; the
+  holder: "the initial view before dropping the other process should
+  show where the waveform is going to end up and exactly what it would
+  look like. So almost nothing changes after it is dropped"): a window
+  dragged over a player -- X11, where it moves under the hand -- tells
+  that player (`PREVIEW`, its tracks, the pointer, its waveform as a PNG
+  the first time), stands aside faint, and the player lays itself out
+  with a lane more, the waveform in it: where the release would put it,
+  at the tempo and on the beat it would take, the window as wide as it
+  will be and the timeline at that scale, the pointer read again at it.
+  A phantom span of `lay_out_timeline`'s own, so what is shown is what
+  the layout will do; let go, the track's tile comes within a few pixels
+  of it -- the window's fit to its timeline settles so -- and gone, the
+  window lays itself out without it
+  (`a_window_dragged_over_a_player_is_shown_where_it_will_land`; with no
+  preview, it fails). Not yet: the drag and drop of Wayland, which says
+  nothing of the tracks it carries until the drop, still shows the edge
+  strip; and the X11 sender side is not tried by a test, only the taker.
   A whole window joined -- snapped, let go over a player, or dropped on
   Wayland -- arrives the same way, its lanes below, at the release point
   or the timeline's end where only an edge was near; a tile playing as

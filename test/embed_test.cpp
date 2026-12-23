@@ -365,6 +365,7 @@ private slots:
 	void a_lane_moves_with_the_pointer_as_it_is_dragged();
 	void a_fade_handle_fades_a_lane_and_crosses_the_one_under_it();
 	void a_lane_put_in_plays_in_time_with_the_one_it_comes_in_on();
+	void a_window_dragged_over_a_player_is_shown_where_it_will_land();
 	void a_beat_loop_plays_its_bars_again_seamlessly();
 	void a_loops_length_knob_turns_it_down_to_a_32nd_as_it_plays();
 	void a_controller_plays_the_touch_pad_across_up_and_by_its_touch();
@@ -1469,6 +1470,132 @@ void embed_test::tiles_are_as_wide_as_their_time_on_the_timeline() {
 	QTRY_VERIFY2_WITH_TIMEOUT(check(35, 55, 60, 0, 60), qPrintable(said()), 3000);
 	c->set_lane_start_us(10000000);
 	QTRY_VERIFY2_WITH_TIMEOUT(check(35, 55, 70, 10, 70), qPrintable(said()), 3000);
+}
+
+/*
+ * A window dragged over a player is shown there before it is let go (the
+ * holder, 2026-12-23: "the initial view before dropping the other process
+ * should show where the waveform is going to end up and exactly what it
+ * would look like. So almost nothing changes after it is dropped"): B,
+ * 125 BPM and 20 s, over A's window -- the window as wide as it will be
+ * with B, B below A from a beat of A's by the pointer, as long as its 20 s
+ * last at A's tempo. Then let go there, B's tile is where its preview
+ * was; and a preview that ends gives the window back as it was.
+ */
+void embed_test::a_window_dragged_over_a_player_is_shown_where_it_will_land() {
+	QTemporaryDir dir;
+	auto clicks = [&](const QString &name, int period, int seconds) {
+		const QString path = dir.filePath(name);
+		QFile file(path);
+		if (!file.open(QIODevice::WriteOnly)) return QString();
+		file.write(make_wav_of(48000 * seconds, [period](int i) { return i % period < 96 ? 20000 : 0; }));
+		file.close();
+		snurra_cache_beats(path, -1, snurra_beat_grid{ double(period), 0, 10, 48000 });
+		return path;
+	};
+	const QString a_path = clicks(QStringLiteral("a.wav"), 24000, 60), b_path = clicks(QStringLiteral("b.wav"), 23040, 20);
+	snurra_node node;
+	QVERIFY(node.listen());
+	snurra_tile_state a_state;
+	a_state.source = a_path;
+	a_state.duration_us = 60000000;
+	a_state.sampled_at_us = snurra_clock_us();
+	snurra_tile *a = node.add_tile(a_state);
+	/* As a window stands by itself: fitted to its timeline, not to a
+	 * width a hand gave it. */
+	node.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&node));
+	QTRY_VERIFY_WITH_TIMEOUT(a->beats().valid() && a->length_frames() > 0, 5000);
+	QTest::qWait(300);
+	const int x = a->geometry().left() + int(std::lround(10.1 / 60 * (a->geometry().width() - 1)));
+	snurra_tile_state b;
+	b.source = b_path;
+	b.duration_us = 20000000;
+	b.sampled_at_us = snurra_clock_us();
+	snurra_wire::message preview;
+	preview.type = snurra_wire::PREVIEW;
+	preview.path = QStringLiteral("/nowhere");
+	preview.side = snurra_wire::BELOW;
+	preview.states << b;
+	preview.frame = QRect(node.mapToGlobal(QPoint(x, a->geometry().center().y())), QSize(1, 1));
+	{
+		QImage picture(200, 50, QImage::Format_RGB32);
+		picture.fill(Qt::red);
+		QBuffer png(&preview.image);
+		png.open(QIODevice::WriteOnly);
+		picture.save(&png, "PNG");
+	}
+	QLocalSocket giver;
+	giver.connectToServer(node.socket_path());
+	QVERIFY(giver.waitForConnected(2000));
+	snurra_wire::message gone;
+	gone.type = snurra_wire::PREVIEW;
+	gone.path = preview.path;
+	/* Once shown and gone, as a window stands once it has fitted itself
+	 * to its timeline: what it comes back to. */
+	giver.write(snurra_wire::encode(preview));
+	giver.write(snurra_wire::encode(gone));
+	giver.flush();
+	QTest::qWait(500);
+	const int height_before = node.height();
+	const QRect a_place = a->geometry();
+	giver.write(snurra_wire::encode(preview));
+	giver.flush();
+	QLabel *shown = nullptr;
+	QTRY_VERIFY_WITH_TIMEOUT((shown = node.findChild<QLabel *>(QStringLiteral("snurra-join-preview"))) && shown->isVisible(), 3000);
+	const QRect place = shown->geometry();
+	/* The window as wide as it will be with B: A at that scale already. */
+	const QRect a_now = a->geometry();
+	const double per_px = 60.0 / a_now.width();
+	qInfo("previewed at %d,%d %dx%d; A %d,%d %dx%d", place.x(), place.y(), place.width(), place.height(), a_place.x(), a_place.y(), a_place.width(),
+	      a_place.height());
+	/* From a beat of A's (every half second), within half a beat of the
+	 * time the pointer is over at that scale. */
+	const double starts = (place.left() - a_now.left()) * per_px, pointed = (node.mapFromGlobal(preview.frame.topLeft()).x() - a_now.left()) * per_px;
+	QVERIFY2(std::abs(starts - pointed) < 0.25 + 2 * per_px, qPrintable(QStringLiteral("from %1 s, the pointer over %2 s").arg(starts).arg(pointed)));
+	QVERIFY2(std::abs(starts * 2 - std::round(starts * 2)) < 2 * 2 * per_px, qPrintable(QStringLiteral("from %1 s").arg(starts)));
+	QVERIFY2(std::abs(place.width() * per_px - 20.0 / 0.96) < 0.8, qPrintable(QString::number(place.width() * per_px)));
+	QVERIFY(place.top() > a_now.bottom());
+	QVERIFY2(place.bottom() < node.height(), qPrintable(QStringLiteral("%1 of %2").arg(place.bottom()).arg(node.height())));   /* room for it */
+	QVERIFY(!shown->pixmap().isNull());
+	/* It goes: the room given back. */
+	giver.write(snurra_wire::encode(gone));
+	giver.flush();
+	/* Within a few pixels: the window's fit to its timeline settles so. */
+	QTRY_VERIFY2_WITH_TIMEOUT(!shown->isVisible() && std::abs(node.height() - height_before) <= 4 && std::abs(a->width() - a_place.width()) <= 8,
+	                          qPrintable(QStringLiteral("%1 high (was %2), A %3 wide (was %4)").arg(node.height()).arg(height_before).arg(a->width()).arg(a_place.width())),
+	                          3000);
+	/* Shown again, and let go there: B is where it was shown. */
+	giver.write(snurra_wire::encode(preview));
+	giver.flush();
+	QTRY_VERIFY_WITH_TIMEOUT(shown->isVisible(), 3000);
+	QTest::qWait(200);
+	const QRect last = shown->geometry();   /* the preview as it stands when let go */
+	snurra_wire::message offer;
+	offer.type = snurra_wire::OFFER;
+	offer.token = QStringLiteral("preview-test");
+	offer.side = snurra_wire::BELOW;
+	offer.states << b;
+	offer.frame = preview.frame;
+	giver.write(snurra_wire::encode(offer));
+	giver.flush();
+	QTRY_COMPARE_WITH_TIMEOUT(node.tile_count(), 2, 3000);
+	snurra_tile *came = nullptr;
+	for (snurra_tile *one : node.findChildren<snurra_tile *>())
+		if (one != a && one->state().source == b_path) came = one;
+	QVERIFY(came);
+	QTest::qWait(2000);
+
+	QTRY_VERIFY_WITH_TIMEOUT(std::abs(came->tempo() - 0.96f) < 0.001f, 5000);
+	/* Within a few pixels: the window's least width, a little other with
+	 * the track in it than reckoned before. */
+	QTRY_VERIFY2_WITH_TIMEOUT(std::abs(came->geometry().left() - last.left()) <= 6 && std::abs(came->geometry().width() - last.width()) <= 6
+	                                  && std::abs(came->geometry().top() - last.top()) <= 8,
+	                          qPrintable(QStringLiteral("came at %1,%2 %3x%4, shown at %5,%6 %7x%8")
+	                                             .arg(came->geometry().x()).arg(came->geometry().y()).arg(came->geometry().width()).arg(came->geometry().height())
+	                                             .arg(last.x()).arg(last.y()).arg(last.width()).arg(last.height())),
+	                          5000);
+	QVERIFY(!shown->isVisible());
 }
 
 /*
