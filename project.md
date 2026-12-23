@@ -1409,7 +1409,16 @@ a phone could never identify). **Identify**, a button in the
   It is set by dragging any of the lane's waveforms with Ctrl -- Ctrl,
   since it is already the key that moves a track in time (the nudge),
   and the waveform, since that is the track to move -- never before the
-  timeline's start. Played from before it, the lane waits, its first
+  timeline's start. **It moves with the pointer as it is dragged**
+  (2026-12-23; the holder: "when dragging tracks against each other it
+  doesn't show anything while dragging"): until then the window was laid
+  out again only at the release, since the drag was measured on the
+  waveform the layout would move under it; now it is measured on the
+  screen and turned into time by the timeline's own scale (the tile's
+  width over the time it spans), so the lane, snapping to beats, is where
+  the pointer has it at each step, the window's size left till the
+  release (`a_lane_moves_with_the_pointer_as_it_is_dragged`; laid out
+  only at the release, it fails). Played from before it, the lane waits, its first
   tile started for the moment on the shared clock that its begin
   names (a start to come, as a train's next tile's); paused, it holds at
   its start. Released while the group plays, the group is started

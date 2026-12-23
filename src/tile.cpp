@@ -469,8 +469,8 @@ public:
 		update();
 	}
 
-	/* A drag with Ctrl: the lane moved, by fractions of this track. */
-	std::function<void(double fraction, bool done, bool snap)> on_shift;
+	/* A drag with Ctrl: the lane moved, by so many pixels on the screen. */
+	std::function<void(double pixels, bool done, bool snap)> on_shift;
 	/* Pressed and moved, the tile itself dragged (the holder, 2026-11-21:
 	 * "we move/drag/drop tiles by dragging the waveform tile itself"):
 	 * where the pointer is, and whether it was let go. Set, a click seeks
@@ -738,7 +738,10 @@ protected:
 	void mousePressEvent(QMouseEvent *event) override {
 		if (!m_editing && on_shift && event->button() == Qt::LeftButton && (event->modifiers() & Qt::ControlModifier)) {
 			m_shifting = true;
-			m_shift_x = event->position().x();
+			/* On the screen, not on the waveform: the lane is laid out
+			 * again as it is dragged, its waveform moving under the
+			 * pointer, and a distance on it would shrink as it went. */
+			m_shift_x = event->globalPosition().x();
 			return;
 		}
 		if (!m_editing) {
@@ -783,7 +786,7 @@ protected:
 			return;
 		}
 		if (m_shifting) {
-			on_shift((event->position().x() - m_shift_x) / qMax(1, width()), false,
+			on_shift(event->globalPosition().x() - m_shift_x, false,
 			         !(event->modifiers() & Qt::ShiftModifier));
 			return;
 		}
@@ -811,7 +814,7 @@ protected:
 		}
 		if (m_shifting) {
 			m_shifting = false;
-			on_shift((event->position().x() - m_shift_x) / qMax(1, width()), true,
+			on_shift(event->globalPosition().x() - m_shift_x, true,
 			         !(event->modifiers() & Qt::ShiftModifier));
 			return;
 		}
@@ -878,7 +881,7 @@ private:
 	bool m_moving = false;     /* and moved far enough to be a drag */
 	QPointF m_press_at;
 	QString m_name;
-	double m_shift_x = 0;      /* where it began, in pixels */
+	double m_shift_x = 0;      /* where it began, in pixels on the screen */
 	double m_share = 1;
 	double m_fade_in = 0;    /* fractions of the track; 0: none */
 	double m_fade_out = 0;
@@ -1499,12 +1502,10 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 	m_waveform->setObjectName(QStringLiteral("snurra-waveform"));
 	m_waveform->setAccessibleName(tr("Waveform"));
 	m_waveform->on_seek = [this](double fraction) { seek(qint64(fraction * m_state.duration_us)); };
-	/* A fraction of this track is that much of its lane's time, at its
-	 * tempo. Only in a group: alone there is no timeline to move along. */
-	m_waveform->on_shift = [this](double fraction, bool done, bool snap) {
-		if (!m_grouped) return;
-		const double frames = fraction * double(length_frames()) / double(m_deck->tempo());
-		emit shift_requested(this, qint64(snurra_frames_to_us(std::llround(frames), m_deck->rate())), done, snap);
+	/* So many pixels along the window's timeline, which says how much time
+	 * that is. Only in a group: alone there is no timeline to move along. */
+	m_waveform->on_shift = [this](double pixels, bool done, bool snap) {
+		if (m_grouped) emit shift_requested(this, pixels, done, snap);
 	};
 	/* Its tracklist marked at once: given the length as it loads (a mix
 	 * from the library knows it), the length never changes after, and

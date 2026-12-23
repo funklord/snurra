@@ -362,6 +362,7 @@ private slots:
 	void the_library_shows_how_catchy_and_a_deck_jumps_to_its_hook();
 	void a_tile_says_its_beat_and_key_as_heard();
 	void a_tile_says_the_key_of_the_part_it_plays();
+	void a_lane_moves_with_the_pointer_as_it_is_dragged();
 	void a_beat_loop_plays_its_bars_again_seamlessly();
 	void a_loops_length_knob_turns_it_down_to_a_32nd_as_it_plays();
 	void a_controller_plays_the_touch_pad_across_up_and_by_its_touch();
@@ -1469,6 +1470,61 @@ void embed_test::tiles_are_as_wide_as_their_time_on_the_timeline() {
 }
 
 /*
+ * A lane dragged along the timeline moves with the pointer as it goes
+ * (the holder, 2026-12-23: "when dragging tracks against each other it
+ * doesn't show anything while dragging"): its tile is where the pointer
+ * has taken it before the release, the pointer and the waveform keep
+ * together however the layout moves it under them, and the release keeps
+ * where it was let go.
+ */
+void embed_test::a_lane_moves_with_the_pointer_as_it_is_dragged() {
+	snurra_node node;
+	snurra_tile_state a_state = placed(QStringLiteral("a"), 0, 0);
+	snurra_tile_state b_state = placed(QStringLiteral("b"), 1, 0);
+	a_state.duration_us = 60000000;
+	b_state.duration_us = 20000000;
+	snurra_tile *a = node.add_tile(a_state);
+	snurra_tile *b = node.add_tile(b_state);
+	node.resize(900, 300);
+	node.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&node));
+	QTRY_VERIFY_WITH_TIMEOUT(a->length_frames() > 0 && b->length_frames() > 0, 3000);
+	QTRY_VERIFY_WITH_TIMEOUT(b->width() > 0 && b->width() < a->width(), 3000);
+	QWidget *wave = waveform_of(b);
+	QVERIFY(wave);
+	const int x_before = b->mapTo(&node, QPoint(0, 0)).x();
+	/* The timeline's scale: B's twenty seconds over its width. */
+	const double us_a_pixel = 20000000.0 / b->width();
+	const QPointF from(wave->width() / 2.0, wave->height() / 2.0);
+	const QPoint global_from = wave->mapToGlobal(from).toPoint();
+	auto send = [&](QEvent::Type type, int dx) {
+		const QPoint global = global_from + QPoint(dx, 0);
+		const QPointF local = wave->mapFromGlobal(QPointF(global));
+		QMouseEvent event(type, local, QPointF(global), Qt::LeftButton, type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton,
+		                  Qt::ControlModifier | Qt::ShiftModifier);
+		QCoreApplication::sendEvent(wave, &event);
+	};
+	send(QEvent::MouseButtonPress, 0);
+	/* Along by 40 pixels at a time, the event loop let run between. */
+	for (int dx = 40; dx <= 200; dx += 40) {
+		send(QEvent::MouseMove, dx);
+		QTest::qWait(30);
+	}
+	const qint64 held = b->lane_start_us();
+	QVERIFY2(std::abs(held - 200 * us_a_pixel) < 3 * us_a_pixel, qPrintable(QStringLiteral("%1 us for 200 px").arg(held)));
+	/* Shown where it is, before the release. */
+	QTRY_VERIFY2_WITH_TIMEOUT(std::abs(b->mapTo(&node, QPoint(0, 0)).x() - x_before - 200) <= 3,
+	                          qPrintable(QStringLiteral("at %1, from %2").arg(b->mapTo(&node, QPoint(0, 0)).x()).arg(x_before)), 2000);
+	/* The pointer where it was, the waveform moved under it: no further. */
+	send(QEvent::MouseMove, 200);
+	QTest::qWait(30);
+	QCOMPARE(b->lane_start_us(), held);
+	send(QEvent::MouseButtonRelease, 200);
+	QCOMPARE(b->lane_start_us(), held);
+	QTRY_VERIFY_WITH_TIMEOUT(std::abs(b->mapTo(&node, QPoint(0, 0)).x() - x_before - 200) <= 3, 2000);
+}
+
+/*
  * Connecting on the beat (the holder, 2026-11-18): B after A in one lane,
  * both 60 s at 120 BPM, B's first beat 0.1 s in. B's waveform dragged
  * with Ctrl comes in where it is put, its first beat moved onto the
@@ -1618,8 +1674,11 @@ void embed_test::a_lane_dragged_later_starts_later_on_the_beat() {
 		QCoreApplication::sendEvent(wave_b, &release);
 	};
 	const qint64 pixel_us = 4000000 / w + 1;
+	/* Pixels as the timeline's time: its four seconds over the tile's
+	 * width, a little wider than its waveform. */
+	const qint64 wanted_us = qint64(0.5 * w * 4000000.0 / b->width());
 	drag(0.5, Qt::ControlModifier);
-	QVERIFY2(qAbs(b->lane_start_us() - 2000000) <= pixel_us, qPrintable(QString::number(b->lane_start_us())));
+	QVERIFY2(qAbs(b->lane_start_us() - wanted_us) <= pixel_us, qPrintable(QStringLiteral("%1, not %2").arg(b->lane_start_us()).arg(wanted_us)));
 	QCOMPARE(a->lane_start_us(), qint64(0));
 
 	auto seek_a = [&](double fraction) {
@@ -1649,8 +1708,10 @@ void embed_test::a_lane_dragged_later_starts_later_on_the_beat() {
 	drag(0.325, Qt::ControlModifier);
 	QVERIFY2(qAbs(b->lane_start_us() - 1400000) <= 25, qPrintable(QString::number(b->lane_start_us())));
 	b->set_lane_start_us(0);
+	QTest::qWait(250);   /* laid out again where it now begins */
+	const qint64 put_us = qint64(0.325 * wave_b->width() * 4000000.0 / b->width());
 	drag(0.325, Qt::ControlModifier | Qt::ShiftModifier);
-	QVERIFY2(qAbs(b->lane_start_us() - 1300000) <= pixel_us, qPrintable(QString::number(b->lane_start_us())));
+	QVERIFY2(qAbs(b->lane_start_us() - put_us) <= pixel_us, qPrintable(QStringLiteral("%1, not %2").arg(b->lane_start_us()).arg(put_us)));
 
 	/* A handover keeps it. */
 	QByteArray bytes;

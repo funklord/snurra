@@ -953,15 +953,19 @@ void snurra_node::lay_out_timeline() {
 
 /* A length known, a tempo moved, beats found, a lane's begin set: laid
  * out again once the event loop is back, as one -- a tempo slider dragged
- * says so at every step. Not while a lane is dragged along the timeline,
- * whose waveform the pointer is on; its release says so again. */
+ * says so at every step. While a lane is dragged along the timeline it is
+ * moved with the pointer, at once, the window's size left alone till the
+ * release says so again: until 2026-12-23 nothing moved until then (the
+ * holder: "when dragging tracks against each other it doesn't show
+ * anything while dragging"), the drag being measured on the waveform the
+ * layout would have moved under it -- on the screen since. */
 void snurra_node::timing_changed() {
 	if (m_timing_queued) return;
 	m_timing_queued = true;
-	QTimer::singleShot(100, this, [this] {
+	QTimer::singleShot(m_shift_row >= 0 ? 0 : 100, this, [this] {
 		m_timing_queued = false;
 		if (m_shift_row >= 0) {
-			timing_changed();
+			lay_out_timeline();
 			return;
 		}
 		setUpdatesEnabled(false);
@@ -1785,9 +1789,20 @@ void snurra_node::start_group_at(int64_t time, bool moving) {
  * Released while the group plays, the group is started again where it
  * was, so the moved lane is heard where it now is.
  */
-void snurra_node::shift_lane(snurra_tile *tile, qint64 delta_us, bool done, bool snap) {
+void snurra_node::shift_lane(snurra_tile *tile, double pixels, bool done, bool snap) {
 	const QList<snurra_tile *> tiles = lane(tile->row());
 	if (tiles.isEmpty()) return;
+	/* The pixels as the timeline's time, at its scale when the drag began
+	 * -- the tile's width over the time it spans there -- so the lane and
+	 * the pointer keep together as it is laid out again under it. */
+	const bool begun = m_shift_row != tile->row() && m_shift_tile != tile;
+	if (begun || m_shift_per_frame <= 0) {
+		const int i = int(tiles.indexOf(tile));
+		const int64_t from = lane_start(tile);
+		const int64_t to = i + 1 < tiles.size() ? lane_start(tiles.at(i + 1)) : from + timeline_length(tile);
+		m_shift_per_frame = double(std::max(1, tile->width())) / double(std::max<int64_t>(1, to - from));
+	}
+	const qint64 delta_us = qint64(snurra_frames_to_us(std::llround(pixels / m_shift_per_frame), m_engine->rate()));
 	/* A train's later tile: where it comes in, along the one before it --
 	 * later, a shorter crossing; earlier, a longer -- its first beat on a
 	 * beat of the one before (the holder, 2026-11-18: "they need to snap
@@ -1812,6 +1827,7 @@ void snurra_node::shift_lane(snurra_tile *tile, qint64 delta_us, bool done, bool
 		if (!done) return;
 		m_shift_tile = nullptr;
 		m_shift_row = -1;
+		m_shift_per_frame = 0;
 		snurra_tile *clock = nullptr;
 		for (snurra_tile *other : m_tiles)
 			if (other->playing() && (!clock || clock == tile)) clock = other;
@@ -1827,6 +1843,7 @@ void snurra_node::shift_lane(snurra_tile *tile, qint64 delta_us, bool done, bool
 	tiles.first()->set_lane_start_us(qint64(snurra_frames_to_us(begin, m_engine->rate())));
 	if (!done) return;
 	m_shift_row = -1;
+	m_shift_per_frame = 0;
 	/* The time now, from a tile sounding in another lane if one is: the
 	 * moved lane's own tiles no longer say it. */
 	snurra_tile *clock = nullptr;

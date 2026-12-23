@@ -597,7 +597,8 @@ signals:
 	/* The waveform dragged with Ctrl: its lane moved along the timeline by
 	 * `delta_us` from where the drag began; `done` on the release; `snap`
 	 * unless Shift is held. */
-	void shift_requested(snurra_tile *tile, qint64 delta_us, bool done, bool snap);
+	/* Its waveform dragged with Ctrl, by so many pixels: its lane moved. */
+	void shift_requested(snurra_tile *tile, double pixels, bool done, bool snap);
 	void sync_requested(snurra_tile *tile);
 	/* Its level's slider taken by the hand, and let go: what takes a deck
 	 * out of a player's automation while held (project.md sec 3f). */
