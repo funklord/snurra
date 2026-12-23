@@ -1183,6 +1183,7 @@ bool snurra_node::event(QEvent *event) {
  * and a drop's hint while one shows. After the layout has settled.
  */
 void snurra_node::reshape() {
+	if (m_standing_aside) return;
 	if (!m_drawers_look || m_shape_queued) return;
 	m_shape_queued = true;
 	QTimer::singleShot(0, this, [this] {
@@ -1215,6 +1216,7 @@ void snurra_node::reshape() {
 		add(m_drop_hint);
 		add(m_ghost);
 		add(m_ghost_line);
+		add(m_preview);
 		setMask(shape);
 	});
 }
@@ -1992,6 +1994,26 @@ void snurra_node::send_preview(const QString &peer, const QPoint &global, snurra
 	QLocalSocket *socket = m_preview_socket;
 	if (socket->state() == QLocalSocket::ConnectedState) send(socket, m);
 	else connect(socket, &QLocalSocket::connected, this, [this, socket, m] { send(socket, m); }, Qt::SingleShotConnection);
+}
+
+/*
+ * This window over a player that shows where it would land: out of the
+ * way of that, its outline alone -- a shape, which X11 has without a
+ * compositor, where a faint window needs one -- still the one the pointer
+ * drags; whole again when it leaves or is let go.
+ */
+void snurra_node::stand_aside(bool aside) {
+	if (aside == m_standing_aside) return;
+	m_standing_aside = aside;
+	if (aside) {
+		const QRect all = rect();
+		setMask(QRegion(all) - QRegion(all.adjusted(3, 3, -3, -3)));
+		setWindowOpacity(0.35);
+		return;
+	}
+	setWindowOpacity(1);
+	clearMask();
+	reshape();
 }
 
 /* The preview's end, said to the one shown it. */
@@ -3328,10 +3350,10 @@ void snurra_node::handle_moved(snurra_tile *tile, const QPoint &global) {
 		if (!snap.peer.isEmpty() && m_peer_frames.value(snap.peer).contains(global)) {
 			mark(QRect(), QRect());
 			send_preview(snap.peer, global, snap.side);
-			setWindowOpacity(0.35);
+			stand_aside(true);
 		} else {
 			end_preview();
-			setWindowOpacity(1);
+			stand_aside(false);
 			mark(snap.landing, snap.shape);
 		}
 	} else if (!m_system_move_started && windowHandle()) {
@@ -3970,7 +3992,7 @@ void snurra_node::handle_released(snurra_tile *tile, const QPoint &global) {
 	mark(QRect(), QRect());
 	hint_drop(false);
 	end_preview();
-	setWindowOpacity(1);
+	stand_aside(false);
 	if (from.isNull() || follows_decks()) return;
 
 	/* Let go over a deck view (project.md sec 3f): onto the deck there --

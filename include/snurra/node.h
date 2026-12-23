@@ -315,6 +315,7 @@ private:
 	QPointer<QLocalSocket> m_preview_socket;
 	QString m_preview_peer;
 	qint64 m_preview_sent_us = 0;
+	bool m_standing_aside = false;   /* its outline alone, over a player (stand_aside) */
 	QWidget *m_ghost_line = nullptr;
 	int m_ghost_row = -1;
 	snurra_tile *m_ghost_tile = nullptr;
@@ -350,6 +351,7 @@ private:
 	void hide_preview(bool lay_out);
 	void send_preview(const QString &peer, const QPoint &global, snurra_wire::side_t side);
 	void end_preview();
+	void stand_aside(bool aside);
 	int64_t snapped_begin(int row, int64_t begin) const;
 	int64_t overlap(snurra_tile *tile, snurra_tile *next) const;
 	void step_train(snurra_tile *tile, int direction);
