@@ -1690,6 +1690,14 @@ void snurra_node::play_group(snurra_tile *from, bool playing) {
 	}
 	if (!playing) {
 		m_stopped = true;
+		/* Where the group stands while paused: the latest of the lanes
+		 * playing -- not the place of whichever track is touched next,
+		 * which moved the ruler and where play began again (the
+		 * evaluation of 2026-12-23). */
+		int64_t held = -1;
+		for (snurra_tile *tile : m_tiles)
+			if (tile->playing()) held = std::max(held, group_time(tile));
+		if (held >= 0) m_held_time = held;
 		for (snurra_tile *tile : m_tiles)
 			if (tile->playing()) tile->set_playing(false);
 		return;
@@ -1697,7 +1705,8 @@ void snurra_node::play_group(snurra_tile *from, bool playing) {
 	/* Played at its end -- every lane past its last tile -- it plays
 	 * again from the start, as Winamp's play after the end does; else
 	 * nothing at all would sound. */
-	int64_t time = group_time(from);
+	int64_t time = m_held_time >= 0 ? m_held_time : group_time(from);
+	m_held_time = -1;
 	bool any = false;
 	for (int row : rows()) {
 		int64_t frame = 0;
@@ -1764,6 +1773,7 @@ void snurra_node::seek_group(snurra_tile *from, qint64 position_us) {
 		m_follow_held = -1;
 		return;
 	}
+	m_held_time = std::max<int64_t>(0, time);   /* paused, the group stands here now */
 	for (snurra_tile *tile : m_tiles) {
 		if (tile->playing()) {
 			start_group_at(time, true);
@@ -1810,6 +1820,7 @@ void snurra_node::step_train(snurra_tile *tile, int direction) {
 
 void snurra_node::start_group_at(int64_t time, bool moving) {
 	m_stopped = false;
+	m_held_time = -1;
 	const qint64 now = snurra_clock_us();
 	const qint64 at = now + m_engine->latency_us() + 50000;
 	/* Playing, `time` is the group's time now, and the switch is heard at
@@ -3921,6 +3932,7 @@ void snurra_node::fill_ruler(snurra_ruler &made) const {
 int64_t snurra_node::ruler_now() const {
 	for (snurra_tile *tile : m_tiles)
 		if (tile->playing()) return group_time(tile);
+	if (m_held_time >= 0) return m_held_time;
 	snurra_tile *held = m_current && m_tiles.contains(m_current) ? m_current.data() : (m_tiles.isEmpty() ? nullptr : m_tiles.first());
 	return held ? group_time(held) : -1;
 }

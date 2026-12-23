@@ -891,7 +891,10 @@ protected:
 			 * as anywhere else on the waveform -- its corner is where a
 			 * track's start is clicked. */
 			if (!m_fade_moved) {
-				if (on_seek && width() > 0) on_seek(qBound(0.0, m_fade_press.x() / width(), 1.0));
+				/* The fade in's, at its rest: the track's start, which a
+				 * click there means. The fade out's would be its end -- a
+				 * jump there, heard while playing (2026-12-23). */
+				if (in && fade_of(true) <= 0 && on_seek && width() > 0) on_seek(0);
 				return;
 			}
 			on_fade(in, fraction, true);
@@ -4718,7 +4721,7 @@ void snurra_tile::tick() {
 		 * was all an unplayable file gave. */
 		m_waveform->set_message(tr("snurra cannot play this: it is not sound or video it can read."));
 	}
-	const qint64 now = frames_to_us(m_deck->position_at(snurra_clock_us()), m_deck->rate());
+	qint64 now = frames_to_us(m_deck->position_at(snurra_clock_us()), m_deck->rate());
 	m_state.position_us = now;
 	m_state.sampled_at_us = snurra_clock_us();
 	hold_screen_awake(m_state.playing && (m_full || video_open()));
@@ -4736,6 +4739,9 @@ void snurra_tile::tick() {
 		m_waveform->set_fraction(0);
 		return;
 	}
+	/* Never past its own end: a lane ended while the others play on said
+	 * "1:16 / 0:40" (the evaluation of 2026-12-23). */
+	if (m_state.duration_us > 0) now = std::min(now, m_state.duration_us);
 	if (!m_position->isSliderDown()) m_position->setValue(int(now / 100000));
 	/* Close-set under the position on a phone, where a deck may be 155
 	 * wide: "0:07 / 1:3" was cut. */

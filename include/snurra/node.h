@@ -239,6 +239,7 @@ private:
 	bool m_resizing_self = false;
 	int m_timeline_wanted = 0;   /* lay_out_timeline's: that width, for the tiles */
 	bool m_may_narrow = false;   /* something went: the next fit may narrow it */
+	int64_t m_held_time = -1;    /* paused or sought paused: where the group stands, -1 by its tracks */
 	void keep_on_screen();
 	void timing_changed();
 	void fit_to_drawers();
