@@ -73,7 +73,26 @@ struct snurra_guitar_params {
 	float wah = 0.3f;
 	float attack = 0.6f;
 	float level = 0.6f;
+	/* The pattern, one of snurra_guitar_pattern: which family of strokes
+	 * the knobs above shape (project.md #follower-patterns). */
+	int pattern = 0;
 };
+
+/* The guitar's patterns (the holder 2026-12-23: "more types of
+ * patterns"): each a rule for where the strokes fall, its steps sure,
+ * likely, possible or rare; the sure and likely ring, the less sure are
+ * scratched as far as `mute` asks. The first is the follower's own, as
+ * it was before there were others. */
+enum snurra_guitar_pattern {
+	SNURRA_GUITAR_OWN,       /* the hand's own strokes, accented by `push`, scratched by `mute` */
+	SNURRA_GUITAR_SKANK,     /* reggae's chop: an upstroke on each off-beat eighth, short */
+	SNURRA_GUITAR_STRUM,     /* down, down-up, up-down-up: the campfire's eighths */
+	SNURRA_GUITAR_POWER,     /* the root and fifth alone, low, each eighth down and palm-muted */
+	SNURRA_GUITAR_FUNK,      /* sixteenths, three ringing -- one, two's and, three's and -- the rest scratched */
+	SNURRA_GUITAR_ARPEGGIO,  /* picked, a note a stroke, up and down, whatever `pick` says */
+	SNURRA_GUITAR_PATTERNS
+};
+float snurra_guitar_leaning(int pattern, int step);
 
 /* One sixteenth's stroke, or none: its notes are `mask`'s pitch classes
  * rising from `bottom` (as snurra_chord_step's), at most four; `up` an

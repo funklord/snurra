@@ -86,14 +86,42 @@ snurra_follower_panel::words_t words() {
 		     snurra_chord_panel::tr("Pressed on a bar's first beat: the pad's bars start there"),
 		     snurra_chord_panel::tr("chords"), snurra_chord_panel::tr("sound") };
 }
+
+/* In the order of snurra_chord_pattern; the first the follower's own. */
+snurra_follower_panel::choice_spec patterns() {
+	return { "pattern", snurra_chord_panel::tr("Pattern: which family of rhythms the knobs shape; the first the follower's own, placed by \"push\""),
+		     { { "own", snurra_chord_panel::tr("own rhythm") },
+		       { "stabs", snurra_chord_panel::tr("off-beat stabs") },
+		       { "skank", snurra_chord_panel::tr("reggae skank") },
+		       { "pads", snurra_chord_panel::tr("held pads") },
+		       { "comping", snurra_chord_panel::tr("comping") },
+		       { "arpeggio", snurra_chord_panel::tr("arpeggio") },
+		       { "pump", snurra_chord_panel::tr("pumping eighths") } } };
+}
+
+/* Presets: a pattern and the knobs that make it, each then the person's
+ * to move. Knobs in hundredths, "pattern" its place in the list. */
+std::vector<snurra_follower_panel::style_spec> styles() {
+	using S = snurra_follower_panel::style_spec;
+	return {
+		S{ snurra_chord_panel::tr("deep house"), { { "pattern", SNURRA_CHORD_STABS }, { "density", 20 }, { "colour", 80 }, { "spread", 40 }, { "smooth", 80 }, { "length", 40 }, { "memory", 90 }, { "attack", 5 }, { "release", 40 } } },
+		S{ snurra_chord_panel::tr("ambient pads"), { { "pattern", SNURRA_CHORD_PADS }, { "colour", 70 }, { "spread", 70 }, { "smooth", 100 }, { "length", 100 }, { "attack", 80 }, { "release", 90 }, { "width", 80 } } },
+		S{ snurra_chord_panel::tr("reggae"), { { "pattern", SNURRA_CHORD_SKANK }, { "density", 30 }, { "colour", 20 }, { "spread", 0 }, { "smooth", 70 }, { "length", 30 }, { "attack", 0 }, { "release", 15 } } },
+		S{ snurra_chord_panel::tr("jazz"), { { "pattern", SNURRA_CHORD_COMPING }, { "density", 20 }, { "colour", 100 }, { "spread", 50 }, { "smooth", 100 }, { "length", 60 }, { "memory", 60 }, { "attack", 10 } } },
+		S{ snurra_chord_panel::tr("trance"), { { "pattern", SNURRA_CHORD_ARPEGGIO }, { "density", 80 }, { "colour", 30 }, { "spread", 60 }, { "smooth", 60 }, { "length", 70 }, { "attack", 0 }, { "release", 30 }, { "bright", 70 } } },
+		S{ snurra_chord_panel::tr("piano house"), { { "pattern", SNURRA_CHORD_PUMP }, { "density", 30 }, { "colour", 60 }, { "spread", 30 }, { "smooth", 80 }, { "length", 40 }, { "attack", 0 }, { "release", 25 }, { "bright", 60 } } },
+	};
+}
 }
 
 snurra_chord_panel::snurra_chord_panel(std::function<snurra_chord_follower *()> follower, QWidget *parent, int number)
-        : snurra_follower_panel("chord", number, words(), specs(), [follower] { return follower ? static_cast<snurra_follower *>(follower()) : nullptr; }, parent) {}
+        : snurra_follower_panel("chord", number, words(), specs(), [follower] { return follower ? static_cast<snurra_follower *>(follower()) : nullptr; }, parent,
+                                {}, styles(), patterns()) {}
 
 snurra_chord_params snurra_chord_panel::params() const {
 	snurra_chord_params p;
 	for (const about_t &about : ABOUT) set_from_knob(p, about.name, value(about.name));
+	p.pattern = pattern();
 	return p;
 }
 

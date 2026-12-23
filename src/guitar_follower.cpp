@@ -63,6 +63,35 @@ bool accented(int s, float push) {
 }
 }
 
+namespace {
+/* The patterns, each a line of sixteen leanings: X sure, x likely, o
+ * possible, . rare, - hardly. Busy takes in X alone at none, X and x
+ * at a busyness of 0.4, all but - from 0.8 (the default). */
+constexpr const char *PATTERNS[SNURRA_GUITAR_PATTERNS] = {
+	nullptr,
+	"--X--.X---X--.X-",   /* skank */
+	"X-o-X-x-o-x-X-x-",   /* strum */
+	"X.x.X.x.X.x.X.x.",   /* power */
+	"X.o.o.X.o.X.o.o.",   /* funk */
+	"X.x.X.x.X.x.X.x.",   /* arpeggio */
+};
+
+float leaning(char said) {
+	switch (said) {
+	case 'X': return 1.0f;
+	case 'x': return 0.7f;
+	case 'o': return 0.4f;
+	case '.': return 0.15f;
+	default: return 0.03f;
+	}
+}
+}
+
+float snurra_guitar_leaning(int pattern, int step) {
+	if (pattern <= SNURRA_GUITAR_OWN || pattern >= SNURRA_GUITAR_PATTERNS || step < 0 || step > 15) return 0;
+	return leaning(PATTERNS[pattern][step]);
+}
+
 void snurra_guitar_composer::make_pattern(const snurra_bass_beat beats[4], const snurra_guitar_params &asked) {
 	std::uniform_real_distribution<float> noise(0.9f, 1.1f), die(0.0f, 1.0f);
 	const float push = std::clamp(asked.push, -1.0f, 1.0f);
@@ -97,11 +126,23 @@ snurra_guitar_bar snurra_guitar_composer::compose(const snurra_bass_beat beats[4
 	if (m_density < 0 || std::abs(asked.density - m_density) > 0.04f || std::abs(asked.push - m_push) > 0.1f ||
 	    chance(m_random) < (1 - memory) * (1 - memory))
 		make_pattern(beats, asked);
+	const int pattern = asked.pattern > SNURRA_GUITAR_OWN && asked.pattern < SNURRA_GUITAR_PATTERNS ? asked.pattern : int(SNURRA_GUITAR_OWN);
 	std::array<bool, 16> on = m_on;
-	/* A chord that moves is sounded where it comes. */
-	for (int b = 1; b < 4; ++b) {
-		const bool moved = m_chords[size_t(b)].root != m_chords[size_t(b - 1)].root || m_chords[size_t(b)].minor != m_chords[size_t(b - 1)].minor;
-		if (moved) on[size_t(4 * b)] = true;
+	if (pattern == SNURRA_GUITAR_OWN) {
+		/* A chord that moves is sounded where it comes. */
+		for (int b = 1; b < 4; ++b) {
+			const bool moved = m_chords[size_t(b)].root != m_chords[size_t(b - 1)].root || m_chords[size_t(b)].minor != m_chords[size_t(b - 1)].minor;
+			if (moved) on[size_t(4 * b)] = true;
+		}
+	} else {
+		/* The pattern's places to the busyness's mark, its sure ones
+		 * always, the others nudged by the pattern's draws as far as
+		 * memory lets go. */
+		const float mark = std::max(0.1f, 0.85f - 0.9f * std::clamp(asked.density, 0.0f, 1.0f));
+		for (int s = 0; s < 16; ++s) {
+			const float lean = snurra_guitar_leaning(pattern, s);
+			on[size_t(s)] = lean >= 1 || lean + 0.3f * (m_dice[size_t((s + 7) % 16)] - 0.5f) * (1 - memory) >= mark;
+		}
 	}
 	const float space = std::clamp(asked.space, 0.0f, 1.0f);
 	for (int s = 0; s < 16; ++s)
@@ -109,8 +150,10 @@ snurra_guitar_bar snurra_guitar_composer::compose(const snurra_bass_beat beats[4
 
 	const float colour = std::clamp(asked.colour, 0.0f, 1.0f), mute = std::clamp(asked.mute, 0.0f, 1.0f);
 	const float push = std::clamp(asked.push, -1.0f, 1.0f);
-	const bool picked = asked.pick >= 0.5f;
-	const int low = 52 + int(std::lround(std::clamp(asked.position, 0.0f, 1.0f) * 14));
+	const bool picked = asked.pick >= 0.5f || pattern == SNURRA_GUITAR_ARPEGGIO;
+	/* Power chords sit at the bottom of the neck, whatever the position. */
+	const int low = pattern == SNURRA_GUITAR_POWER ? 40 + int(std::lround(std::clamp(asked.position, 0.0f, 1.0f) * 7))
+	                                               : 52 + int(std::lround(std::clamp(asked.position, 0.0f, 1.0f) * 14));
 	snurra_guitar_bar bar;
 	int picks = 0;
 	for (int s = 0; s < 16; ++s) {
@@ -120,6 +163,13 @@ snurra_guitar_bar snurra_guitar_composer::compose(const snurra_bass_beat beats[4
 		step.on = true;
 		step.up = s % 2 == 1;
 		step.mask = mask_of(chord, colour, whole);
+		/* Eighths strummed: down on the beat's half, up between; power
+		 * chords all down, the root and fifth alone. */
+		if (pattern == SNURRA_GUITAR_SKANK || pattern == SNURRA_GUITAR_STRUM || pattern == SNURRA_GUITAR_ARPEGGIO) step.up = s % 4 == 2;
+		if (pattern == SNURRA_GUITAR_POWER) {
+			step.up = false;
+			step.mask = uint16_t(1u << chord.root | 1u << ((chord.root + 7) % 12));
+		}
 		/* Voiced nearest the voicing before, its bottom near `low`. */
 		int best = low;
 		double least = 1e9;
@@ -141,6 +191,13 @@ snurra_guitar_bar snurra_guitar_composer::compose(const snurra_bass_beat beats[4
 		const bool fresh = s == 0 || (s % 4 == 0 && !(chord.root == m_chords[size_t(s / 4 - 1)].root && chord.minor == m_chords[size_t(s / 4 - 1)].minor));
 		step.dead = !accent && !fresh && m_dice[size_t(s)] < mute;
 		step.velocity = step.dead ? 0.5f : accent ? 1.0f : 0.75f;
+		if (pattern != SNURRA_GUITAR_OWN) {
+			/* A pattern's sure and likely strokes ring -- the funk's sure
+			 * ones alone -- the rest scratched as far as mute asks. */
+			const float lean = snurra_guitar_leaning(pattern, s);
+			step.dead = lean < (pattern == SNURRA_GUITAR_FUNK ? 1.0f : 0.7f) && m_dice[size_t(s)] < mute;
+			step.velocity = step.dead ? 0.5f : lean >= 1 ? 1.0f : 0.8f;
+		}
 		/* Picked: a note a stroke, up the chord and down again. */
 		if (picked && !step.dead) {
 			const int count = int(m_last.size());
@@ -159,6 +216,8 @@ snurra_guitar_bar snurra_guitar_composer::compose(const snurra_bass_beat beats[4
 		while (next < 16 && !bar[size_t(next)].on) ++next;
 		const int gap = next - s;
 		bar[size_t(s)].steps = bar[size_t(s)].dead ? 0.25f : std::max(0.25f, float(gap) * std::max(0.1f, length));
+		/* A skank's chop and a palm-muted power chord are short. */
+		if (pattern == SNURRA_GUITAR_SKANK || pattern == SNURRA_GUITAR_POWER) bar[size_t(s)].steps = std::min(bar[size_t(s)].steps, 0.75f);
 	}
 	return bar;
 }

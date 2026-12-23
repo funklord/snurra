@@ -65,7 +65,31 @@ struct snurra_chord_params {
 	float bright = 0.4f;
 	float width = 0.5f;
 	float level = 0.6f;
+	/* The pattern, one of snurra_chord_pattern: which family of rhythms
+	 * the knobs above shape (project.md #follower-patterns). */
+	int pattern = 0;
 };
+
+/* The chords' patterns, the organ's too (the holder 2026-12-23: "more
+ * types of patterns"): each a rule for where the chords fall, its steps
+ * sure, likely, possible or rare. Busy takes in the less sure as it is
+ * turned up, memory keeps the draws that vary it; colour, spread, smooth,
+ * space and length shape each as the first. The first is the follower's
+ * own, as it was before there were others. */
+enum snurra_chord_pattern {
+	SNURRA_CHORD_OWN,       /* the follower's own rhythm, pushed by `push`, each chord heard sounded */
+	SNURRA_CHORD_STABS,     /* house's: short, on each off-beat eighth */
+	SNURRA_CHORD_SKANK,     /* reggae's: short, on two and four, doubled on their ands */
+	SNURRA_CHORD_PADS,      /* held: one where the bar starts and each time the harmony moves, into the next */
+	SNURRA_CHORD_COMPING,   /* the Charleston: one, two's and, a push into the bar after */
+	SNURRA_CHORD_ARPEGGIO,  /* the chord's notes one at a time, up and down, each eighth */
+	SNURRA_CHORD_PUMP,      /* each eighth, short, the off-beats leaning */
+	SNURRA_CHORD_PATTERNS
+};
+/* How a pattern leans to a chord on `step`, as snurra_drum_leaning; 0 for
+ * the follower's own and for the pads, which have rules rather than
+ * lines. */
+float snurra_chord_leaning(int pattern, int step);
 
 /* One sixteenth's chord, or none: its notes are `mask`'s pitch classes
  * rising from `bottom`, each the first of its class at or above the one
@@ -109,6 +133,9 @@ public:
 private:
 	void make_rhythm(const snurra_bass_beat beats[4], const snurra_chord_params &asked);
 	std::array<bool, 16> m_on{};
+	/* A pattern's draws, each step's, renewed with its rhythm. */
+	std::array<float, 16> m_dice{};
+	bool m_diced = false;
 	float m_density = -1, m_push = 0;
 	std::vector<int> m_last;   /* the voicing last played */
 	std::array<snurra_bass_chord, 4> m_chords{};

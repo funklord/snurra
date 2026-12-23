@@ -5084,7 +5084,7 @@ patterns and the presets; the controls and the overview are another
 piece of work.
 
 **A pattern is a family of lines the knobs shape, not a fixed bar.**
-The drums and the bass have a list `pattern` in the head beside the
+Each follower but the voice has a list `pattern` in its head beside its
 switch, taking the head's spare room -- in sight folded too -- and down
 to a letter or two on a phone, its list saying each whole: beside "one",
 with the instrument and the presets, the bass panel needed 321 pixels
@@ -5139,6 +5139,25 @@ pattern's kicks toward the broken beat's.
   slide is a tie with a glide); dub (the root and, after a space, the
   fifth). Presets added: deep house, techno, acid, walking jazz, reggae;
   disco and dub now choose their patterns.
+- **Chords and organ** (`snurra_chord_pattern`, one list for both, as
+  they share the composer): off-beat stabs, reggae skank (two and four
+  and their ands), held pads (one at the bar's start and each chord
+  change, held into the next: busy does nothing), comping (the
+  Charleston: one, two's and, four's and), arpeggio (a voicing's notes
+  one at a time, up and down, the whole voicing kept for `smooth`), and
+  pumping eighths. Stabs, skank and pump are short whatever the length
+  -- at most the length in sixteenths. The synth pad gets its first
+  presets (deep house, ambient pads, reggae, jazz, trance, piano house),
+  the organ four more (reggae bubble, soul Charleston, rave stabs,
+  church pads).
+- **Guitar** (`snurra_guitar_pattern`): reggae skank (an upstroke each
+  off-beat eighth, short), strummed eighths (down, down-up, up-down-up),
+  power chords (root and fifth, low on the neck, all down, palm-muted
+  short), funk sixteenths (one and the ands of two and three ring, the
+  rest scratched as far as `mute`), arpeggio (picked whatever `pick`
+  says). A pattern's sure and likely strokes ring; the rest are scratched
+  as far as mute asks. Presets added: reggae, pop strum, rock, funk
+  sixteenths, folk picking.
 
 Memory keeps a pattern's draws as it keeps a riff: the less sure steps
 are nudged by draws renewed as memory lets go (and only then), so a
@@ -5161,7 +5180,9 @@ are the person's. Tested by `each_pattern_plays_its_own_places`,
 `a_preset_chooses_the_pattern_and_keeps_only_choices` (drums),
 `each_pattern_plays_its_own_line`,
 `walking_moves_each_beat_by_a_chord_tone_or_into_the_next`,
-`acid_is_accented_and_slid_by_its_seed` (bass).
+`acid_is_accented_and_slid_by_its_seed` (bass),
+`each_chord_pattern_plays_its_own_places`,
+`each_guitar_pattern_plays_its_own_strokes` (chords, guitar).
 
 Not done: the voice follower has no patterns (its rhythm is its words');
 a pattern's roll or rest is not drawn differently by the follower view.

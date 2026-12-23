@@ -77,19 +77,36 @@ snurra_follower_panel::choice_spec organs() {
 		       { "full", snurra_organ_panel::tr("full") } } };
 }
 
+
+/* In the order of snurra_chord_pattern; the first the follower's own. */
+snurra_follower_panel::choice_spec patterns() {
+	return { "pattern", snurra_organ_panel::tr("Pattern: which family of rhythms the knobs shape; the first the follower's own, placed by \"push\""),
+		     { { "own", snurra_organ_panel::tr("own rhythm") },
+		       { "stabs", snurra_organ_panel::tr("off-beat stabs") },
+		       { "skank", snurra_organ_panel::tr("reggae skank") },
+		       { "pads", snurra_organ_panel::tr("held pads") },
+		       { "comping", snurra_organ_panel::tr("comping") },
+		       { "arpeggio", snurra_organ_panel::tr("arpeggio") },
+		       { "pump", snurra_organ_panel::tr("pumping eighths") } } };
+}
+
 std::vector<snurra_follower_panel::style_spec> styles() {
 	using S = snurra_follower_panel::style_spec;
 	return {
 		S{ snurra_organ_panel::tr("gospel, held"), { { "density", 10 }, { "push", 0 }, { "colour", 50 }, { "spread", 30 }, { "length", 95 }, { "rotor", 40 }, { "percussion", 40 }, { "organ", SNURRA_ORGAN_GOSPEL } } },
 		S{ snurra_organ_panel::tr("house stabs"), { { "density", 25 }, { "push", -100 }, { "colour", 60 }, { "spread", 20 }, { "length", 30 }, { "rotor", 0 }, { "percussion", 20 }, { "organ", SNURRA_ORGAN_HOUSE } } },
 		S{ snurra_organ_panel::tr("jazz comping"), { { "density", 35 }, { "push", 30 }, { "colour", 90 }, { "spread", 40 }, { "length", 50 }, { "rotor", 20 }, { "percussion", 80 }, { "organ", SNURRA_ORGAN_JAZZ } } },
+		S{ snurra_organ_panel::tr("reggae bubble"), { { "pattern", SNURRA_CHORD_SKANK }, { "density", 40 }, { "colour", 20 }, { "spread", 0 }, { "length", 30 }, { "rotor", 10 }, { "percussion", 60 }, { "organ", SNURRA_ORGAN_JAZZ } } },
+		S{ snurra_organ_panel::tr("soul, Charleston"), { { "pattern", SNURRA_CHORD_COMPING }, { "density", 20 }, { "colour", 70 }, { "spread", 30 }, { "length", 60 }, { "rotor", 50 }, { "percussion", 50 }, { "organ", SNURRA_ORGAN_GOSPEL } } },
+		S{ snurra_organ_panel::tr("rave stabs"), { { "pattern", SNURRA_CHORD_STABS }, { "density", 20 }, { "colour", 60 }, { "spread", 30 }, { "length", 30 }, { "rotor", 0 }, { "percussion", 30 }, { "drive", 60 }, { "organ", SNURRA_ORGAN_HOUSE } } },
+		S{ snurra_organ_panel::tr("church pads"), { { "pattern", SNURRA_CHORD_PADS }, { "colour", 40 }, { "spread", 60 }, { "smooth", 100 }, { "rotor", 30 }, { "percussion", 0 }, { "click", 0 }, { "organ", SNURRA_ORGAN_FULL } } },
 	};
 }
 }
 
 snurra_organ_panel::snurra_organ_panel(std::function<snurra_organ_follower *()> follower, QWidget *parent, int number)
         : snurra_follower_panel("organ", number, words(), specs(), [follower] { return follower ? static_cast<snurra_follower *>(follower()) : nullptr; },
-                                parent, organs(), styles()) {}
+                                parent, organs(), styles(), patterns()) {}
 
 snurra_organ_params snurra_organ_panel::params() const {
 	snurra_organ_params p;
@@ -98,6 +115,7 @@ snurra_organ_params snurra_organ_panel::params() const {
 		else *field(p, about.name) = float(value(about.name)) / 100.0f;
 	}
 	p.organ = choice();
+	p.chords.pattern = pattern();
 	return p;
 }
 

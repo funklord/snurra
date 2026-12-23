@@ -73,6 +73,36 @@ int movement(const std::vector<int> &from, const std::vector<int> &to) {
 }
 }
 
+namespace {
+/* The patterns, each a line of sixteen leanings: X sure, x likely, o
+ * possible, . rare, - hardly. Busy takes in X alone at none, X and x at
+ * the default, all but - at its most. The pads have a rule instead. */
+constexpr const char *PATTERNS[SNURRA_CHORD_PATTERNS] = {
+	nullptr,
+	"--X--.X---X--.X-",   /* stabs */
+	"--.-X-x---.-X-x-",   /* skank */
+	nullptr,              /* pads */
+	"X-----X-o-----x-",   /* comping */
+	"X.x.X.x.X.x.X.x.",   /* arpeggio */
+	"x-X-x-X-x-X-x-X-",   /* pump */
+};
+
+float leaning(char said) {
+	switch (said) {
+	case 'X': return 1.0f;
+	case 'x': return 0.7f;
+	case 'o': return 0.4f;
+	case '.': return 0.15f;
+	default: return 0.03f;
+	}
+}
+}
+
+float snurra_chord_leaning(int pattern, int step) {
+	if (pattern <= SNURRA_CHORD_OWN || pattern >= SNURRA_CHORD_PATTERNS || !PATTERNS[pattern] || step < 0 || step > 15) return 0;
+	return leaning(PATTERNS[pattern][step]);
+}
+
 void snurra_chord_composer::make_rhythm(const snurra_bass_beat beats[4], const snurra_chord_params &asked) {
 	std::uniform_real_distribution<float> noise(0.92f, 1.08f);
 	std::array<float, 16> want{};
@@ -108,16 +138,38 @@ snurra_chord_bar snurra_chord_composer::compose(const snurra_bass_beat beats[4],
 	 * start as memory lets go; otherwise kept. */
 	const float memory = std::clamp(asked.memory, 0.0f, 1.0f);
 	std::uniform_real_distribution<float> chance(0.0f, 1.0f);
-	if (m_density < 0 || std::abs(asked.density - m_density) > 0.04f || std::abs(asked.push - m_push) > 0.1f ||
-	    chance(m_random) < (1 - memory) * (1 - memory))
-		make_rhythm(beats, asked);
+	const int pattern = asked.pattern > SNURRA_CHORD_OWN && asked.pattern < SNURRA_CHORD_PATTERNS ? asked.pattern : int(SNURRA_CHORD_OWN);
+	const bool renew = m_density < 0 || std::abs(asked.density - m_density) > 0.04f || std::abs(asked.push - m_push) > 0.1f ||
+	                   chance(m_random) < (1 - memory) * (1 - memory);
+	if (renew) make_rhythm(beats, asked);
+	if (pattern != SNURRA_CHORD_OWN && (renew || !m_diced)) {
+		for (float &die : m_dice) die = chance(m_random);
+		m_diced = true;
+	}
 	std::array<bool, 16> on = m_on;
-	/* Each chord heard sounds: a beat whose chord is not the one before
-	 * and that has no chord of its own in the rhythm is given one. */
-	for (int b = 0; b < 4; ++b) {
-		const bool moved = b == 0 || m_chords[size_t(b)].root != m_chords[size_t(b - 1)].root || m_chords[size_t(b)].minor != m_chords[size_t(b - 1)].minor;
-		const bool has = on[size_t(4 * b)] || on[size_t(4 * b + 1)] || on[size_t(4 * b + 2)] || on[size_t(4 * b + 3)];
-		if (moved && !has) on[size_t(4 * b)] = true;
+	if (pattern == SNURRA_CHORD_OWN) {
+		/* Each chord heard sounds: a beat whose chord is not the one
+		 * before and that has no chord of its own in the rhythm is given
+		 * one. */
+		for (int b = 0; b < 4; ++b) {
+			const bool moved = b == 0 || m_chords[size_t(b)].root != m_chords[size_t(b - 1)].root || m_chords[size_t(b)].minor != m_chords[size_t(b - 1)].minor;
+			const bool has = on[size_t(4 * b)] || on[size_t(4 * b + 1)] || on[size_t(4 * b + 2)] || on[size_t(4 * b + 3)];
+			if (moved && !has) on[size_t(4 * b)] = true;
+		}
+	} else if (pattern == SNURRA_CHORD_PADS) {
+		/* Held: where the bar starts and each time the harmony moves. */
+		on.fill(false);
+		for (int b = 0; b < 4; ++b)
+			on[size_t(4 * b)] = b == 0 || m_chords[size_t(b)].root != m_chords[size_t(b - 1)].root || m_chords[size_t(b)].minor != m_chords[size_t(b - 1)].minor;
+	} else {
+		/* The pattern's places to the busyness's mark, its sure ones
+		 * always; the others nudged by its draws as far as memory lets
+		 * go, so a bar may gain or lose one. */
+		const float mark = std::max(0.1f, 0.85f - 0.9f * std::clamp(asked.density, 0.0f, 1.0f));
+		for (int s = 0; s < 16; ++s) {
+			const float lean = snurra_chord_leaning(pattern, s);
+			on[size_t(s)] = lean >= 1 || lean + 0.3f * (m_dice[size_t(s)] - 0.5f) * (1 - memory) >= mark;
+		}
 	}
 	/* Room for the track's own harmony: none where it is loud. */
 	const float space = std::clamp(asked.space, 0.0f, 1.0f);
@@ -130,6 +182,7 @@ snurra_chord_bar snurra_chord_composer::compose(const snurra_bass_beat beats[4],
 	const float spread = std::clamp(asked.spread, 0.0f, 1.0f);
 	const int lowest = std::clamp(asked.lowest, 48, 72);
 	snurra_chord_bar bar;
+	int picked = 0;
 	for (int s = 0; s < 16; ++s) {
 		if (!on[size_t(s)]) continue;
 		const snurra_bass_chord &chord = m_chords[size_t(s / 4)];
@@ -154,6 +207,18 @@ snurra_chord_bar snurra_chord_composer::compose(const snurra_bass_beat beats[4],
 		step.bottom = best;
 		step.velocity = 0.7f + 0.3f * METRIC[s];
 		m_last = step.notes();
+		if (pattern != SNURRA_CHORD_OWN && pattern != SNURRA_CHORD_PADS) step.velocity = 0.6f + 0.35f * snurra_chord_leaning(pattern, s);
+		if (pattern == SNURRA_CHORD_ARPEGGIO) {
+			/* One of the voicing's notes, up it and down again; the
+			 * voicing kept whole for the next to move from. */
+			const int count = int(m_last.size());
+			const int round = std::max(1, 2 * count - 2);
+			const int at = picked++ % round;
+			const int note = m_last[size_t(at < count ? at : round - at)];
+			step.bottom = note;
+			step.mask = uint16_t(1u << ((note % 12 + 12) % 12));
+			step.open = false;
+		}
 		bar[size_t(s)] = step;
 	}
 	/* How long each is held: its share of the gap to the next; past 0.9
@@ -165,8 +230,12 @@ snurra_chord_bar snurra_chord_composer::compose(const snurra_bass_beat beats[4],
 		int next = s + 1;
 		while (next < 16 && !bar[size_t(next)].on) ++next;
 		const int gap = next - s;
-		if (length > 0.9f) bar[size_t(s)].steps = next < 16 ? float(gap) : float(gap + 16);
+		if (length > 0.9f || pattern == SNURRA_CHORD_PADS) bar[size_t(s)].steps = next < 16 ? float(gap) : float(gap + 16);
 		else bar[size_t(s)].steps = std::max(0.25f, float(gap) * std::max(0.1f, length / 0.9f));
+		/* A stab, a skank, a pump: short whatever the length, a
+		 * sixteenth at the most. */
+		if (pattern == SNURRA_CHORD_STABS || pattern == SNURRA_CHORD_SKANK || pattern == SNURRA_CHORD_PUMP)
+			bar[size_t(s)].steps = std::min(bar[size_t(s)].steps, std::max(0.25f, length));
 	}
 	return bar;
 }

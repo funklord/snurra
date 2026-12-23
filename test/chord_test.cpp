@@ -109,6 +109,8 @@ private slots:
 	void the_organ_follower_plays_a_files_chords();
 	void a_follower_plays_on_wherever_the_deck_jumps();
 	void the_default_patterns_compose_as_before();
+	void each_chord_pattern_plays_its_own_places();
+	void each_guitar_pattern_plays_its_own_strokes();
 };
 
 /*
@@ -745,6 +747,113 @@ void chord_test::a_follower_plays_on_wherever_the_deck_jumps() {
 	lead.playing = true;
 	at_beat(4 * 2 + 1.6);
 	QTRY_VERIFY_WITH_TIMEOUT(loudness() > 0.01, 3000);
+}
+
+/*
+ * Each of the chords' patterns, a little busy, over Am F C G: stabs on
+ * the off-beat eighths, short; the skank on two and four and their ands;
+ * comping on one, two's and and four's and; the arpeggio and the pump on
+ * each eighth -- the arpeggio a note at a time, up its chord and down;
+ * the pads one at each chord, held into the next, over one chord the bar
+ * through and on.
+ */
+void chord_test::each_chord_pattern_plays_its_own_places() {
+	snurra_bass_beat beats[4];
+	progression(beats);
+	const auto bar_of_pattern = [&beats](int pattern, float length = 0.95f) {
+		snurra_chord_params asked = plain();
+		asked.density = 0.2f;
+		asked.pattern = pattern;
+		asked.length = length;
+		snurra_chord_composer composer(3);
+		return composer.compose(beats, LOUD, -1, asked);
+	};
+	snurra_chord_bar bar = bar_of_pattern(SNURRA_CHORD_STABS, 0.3f);
+	QCOMPARE(said(onsets(bar)), QStringLiteral("2 6 10 14"));
+	for (int s : onsets(bar)) {
+		QVERIFY(bar[size_t(s)].steps <= 0.3f);
+		QCOMPARE(bar[size_t(s)].mask, triad(ROOTS[s / 4], MINOR[s / 4]));
+	}
+	QCOMPARE(said(onsets(bar_of_pattern(SNURRA_CHORD_SKANK))), QStringLiteral("4 6 12 14"));
+	for (const snurra_chord_step &step : bar_of_pattern(SNURRA_CHORD_SKANK))
+		if (step.on) QVERIFY(step.steps <= 0.95f);
+	QCOMPARE(said(onsets(bar_of_pattern(SNURRA_CHORD_COMPING))), QStringLiteral("0 6 14"));
+	QCOMPARE(said(onsets(bar_of_pattern(SNURRA_CHORD_PUMP))), QStringLiteral("0 2 4 6 8 10 12 14"));
+	bar = bar_of_pattern(SNURRA_CHORD_PADS, 0.2f);
+	QCOMPARE(said(onsets(bar)), QStringLiteral("0 4 8 12"));
+	QCOMPARE(bar[0].steps, 4.0f);
+	QCOMPARE(bar[12].steps, 20.0f);
+	one_chord(beats);
+	bar = bar_of_pattern(SNURRA_CHORD_PADS, 0.2f);
+	QCOMPARE(said(onsets(bar)), QStringLiteral("0"));
+	QCOMPARE(bar[0].steps, 32.0f);
+	bar = bar_of_pattern(SNURRA_CHORD_ARPEGGIO);
+	QCOMPARE(said(onsets(bar)), QStringLiteral("0 2 4 6 8 10 12 14"));
+	std::vector<int> notes;
+	for (int s : onsets(bar)) {
+		QCOMPARE(int(bar[size_t(s)].notes().size()), 1);
+		notes.push_back(bar[size_t(s)].bottom);
+	}
+	QVERIFY2(notes[0] < notes[1] && notes[1] < notes[2] && notes[3] == notes[1] && notes[4] == notes[0] && notes[5] == notes[1],
+	         qPrintable(QStringLiteral("%1 %2 %3 %4 %5 %6").arg(notes[0]).arg(notes[1]).arg(notes[2]).arg(notes[3]).arg(notes[4]).arg(notes[5])));
+	QCOMPARE(uint16_t(1u << (notes[0] % 12) | 1u << (notes[1] % 12) | 1u << (notes[2] % 12)), triad(57, true));
+}
+
+/*
+ * Each of the guitar's patterns, over Am F C G: the skank an upstroke on
+ * each off-beat eighth, ringing and short; the strum down, down-up,
+ * up-down-up; power chords each eighth down, the root and fifth alone,
+ * low; the funk's sixteenths, one and the ands of two and three ringing,
+ * the rest scratched; the arpeggio a string at a stroke, though `pick`
+ * says strum.
+ */
+void chord_test::each_guitar_pattern_plays_its_own_strokes() {
+	snurra_bass_beat beats[4];
+	progression(beats);
+	const auto bar_of_pattern = [&beats](int pattern, float density, float mute) {
+		snurra_guitar_params asked;
+		asked.follow = 1;
+		asked.memory = 1;
+		asked.colour = 0;
+		asked.pick = 0;
+		asked.density = density;
+		asked.mute = mute;
+		asked.pattern = pattern;
+		snurra_guitar_composer composer(3);
+		return composer.compose(beats, LOUD, -1, asked);
+	};
+	const auto strokes = [](const snurra_guitar_bar &bar) {
+		std::set<int> got;
+		for (int s = 0; s < 16; ++s)
+			if (bar[size_t(s)].on) got.insert(s);
+		return got;
+	};
+	snurra_guitar_bar bar = bar_of_pattern(SNURRA_GUITAR_SKANK, 0.4f, 1);
+	QCOMPARE(said(strokes(bar)), QStringLiteral("2 6 10 14"));
+	for (int s : strokes(bar)) {
+		QVERIFY(bar[size_t(s)].up && !bar[size_t(s)].dead && bar[size_t(s)].steps <= 0.75f);
+		QCOMPARE(bar[size_t(s)].mask, triad(ROOTS[s / 4] % 12, MINOR[s / 4]));
+	}
+	bar = bar_of_pattern(SNURRA_GUITAR_STRUM, 0.4f, 1);
+	QCOMPARE(said(strokes(bar)), QStringLiteral("0 4 6 10 12 14"));
+	for (int s : strokes(bar)) QVERIFY2(bar[size_t(s)].up == (s % 4 == 2) && !bar[size_t(s)].dead, qPrintable(QString::number(s)));
+	bar = bar_of_pattern(SNURRA_GUITAR_POWER, 0.4f, 0);
+	QCOMPARE(said(strokes(bar)), QStringLiteral("0 2 4 6 8 10 12 14"));
+	for (int s : strokes(bar)) {
+		const snurra_guitar_step &step = bar[size_t(s)];
+		QVERIFY(!step.up);
+		QCOMPARE(step.mask, uint16_t(1u << (ROOTS[s / 4] % 12) | 1u << ((ROOTS[s / 4] + 7) % 12)));
+		QVERIFY2(step.bottom < 52, qPrintable(QString::number(step.bottom)));
+	}
+	bar = bar_of_pattern(SNURRA_GUITAR_FUNK, 0.8f, 1);
+	QCOMPARE(int(strokes(bar).size()), 16);
+	for (int s = 0; s < 16; ++s) QVERIFY2(bar[size_t(s)].dead == !(s == 0 || s == 6 || s == 10), qPrintable(QString::number(s)));
+	bar = bar_of_pattern(SNURRA_GUITAR_ARPEGGIO, 0.4f, 0);
+	QCOMPARE(said(strokes(bar)), QStringLiteral("0 2 4 6 8 10 12 14"));
+	for (int s : strokes(bar)) QVERIFY(bar[size_t(s)].string >= 0);
+	/* The hand's own, as asked: pick at nothing, every string strummed. */
+	for (const snurra_guitar_step &step : bar_of_pattern(SNURRA_GUITAR_OWN, 0.4f, 0))
+		if (step.on) QCOMPARE(step.string, -1);
 }
 
 int run_chord_tests(int argc, char **argv) {
