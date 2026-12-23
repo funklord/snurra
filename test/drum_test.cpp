@@ -4,12 +4,18 @@
  * its voice. The music heard is made by the voice itself, so a track's
  * kick is the kick the follower would play.
  */
+#include <QComboBox>
+#include <QMenu>
+#include <QSettings>
+#include <QToolButton>
 #include <QtTest>
 
 #include <cmath>
+#include <map>
 #include <set>
 
 #include "snurra/drum_follower.h"
+#include "snurra/drum_panel.h"
 #include "snurra/fill.h"
 #include "snurra/arrange.h"
 #include "snurra/fx.h"
@@ -107,6 +113,12 @@ private slots:
 	void a_fill_starts_in_time_and_never_late();
 	void every_fill_is_one_gesture_and_lands_together();
 	void the_default_pattern_composes_as_before();
+	void each_pattern_plays_its_own_places();
+	void busy_takes_in_a_patterns_less_sure_steps();
+	void a_pattern_is_kept_by_its_seed();
+	void trap_rolls_its_hats_and_only_trap();
+	void a_roll_strikes_the_hat_through_its_sixteenth();
+	void a_preset_chooses_the_pattern_and_keeps_only_choices();
 };
 
 /* A kick on the first beat's first sixteenth, a hat on its third, and a
@@ -575,6 +587,233 @@ void drum_test::parts_begin_on_a_phrase_and_fills_lead_into_them() {
 	QVERIFY(snurra_place_in_bars(snurra_structure{}, {}, 3, 4).leads);
 	QVERIFY(!snurra_place_in_bars(snurra_structure{}, {}, 4, 4).leads);
 	QCOMPARE(snurra_place_in_bars(snurra_structure{}, {}, 4, 0).playing, SNURRA_PLAY_FULL);
+}
+
+/*
+ * Each pattern, nothing heard and following nothing at the busyness of
+ * four kicks, plays its own places: its sure and likely steps, and none
+ * of what it holds possible or rare. And no two patterns' bars are alike.
+ */
+void drum_test::each_pattern_plays_its_own_places() {
+	struct place_t {
+		int pattern;
+		const char *kick, *snare, *hat;
+	};
+	const place_t places[] = {
+		{ SNURRA_DRUM_HOUSE, "0 4 8 12", "4 12", "2 6 10 14" },
+		{ SNURRA_DRUM_BREAKBEAT, "0 2 10", "4 7 9 12", "0 2 4 6 8 10 12 14" },
+		{ SNURRA_DRUM_GARAGE, "0 10", "4 12", "2 6 10 14" },
+		{ SNURRA_DRUM_HALF_TIME, "0", "8", "0 2 4 6 8 10 12 14" },
+		{ SNURRA_DRUM_TRAP, "0 7 10", "8", "0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15" },
+		{ SNURRA_DRUM_CLAVE, "0 8", "0 3 6 10 12", "0 2 4 6 8 10 12 14" },
+		{ SNURRA_DRUM_DEMBOW, "0 4 8 12", "3 6 11 14", "" },
+		{ SNURRA_DRUM_DNB, "0 10", "4 12", "0 2 4 6 8 10 12 14" },
+		{ SNURRA_DRUM_ROCK, "0 8 10", "4 12", "0 2 4 6 8 10 12 14" },
+	};
+	snurra_drum_beat quiet[4];
+	std::vector<snurra_drum_bar> bars;
+	for (const place_t &place : places) {
+		snurra_drum_params asked = plain();
+		asked.pattern = place.pattern;
+		snurra_drum_composer composer(3);
+		const snurra_drum_bar bar = composer.compose(quiet, asked);
+		QCOMPARE(said(steps_of(bar, SNURRA_DRUM_KICK)), QLatin1String(place.kick));
+		QCOMPARE(said(steps_of(bar, SNURRA_DRUM_SNARE)), QLatin1String(place.snare));
+		QCOMPARE(said(steps_of(bar, SNURRA_DRUM_HAT)), QLatin1String(place.hat));
+		bars.push_back(bar);
+	}
+	/* The clave on the rim, lighter than a snare. */
+	{
+		snurra_drum_params asked = plain();
+		asked.pattern = SNURRA_DRUM_CLAVE;
+		snurra_drum_composer composer(3);
+		QCOMPARE(composer.compose(quiet, asked)[3].velocity[SNURRA_DRUM_SNARE], 0.65f);
+	}
+	for (size_t a = 0; a < bars.size(); ++a)
+		for (size_t b = a + 1; b < bars.size(); ++b) {
+			bool same = true;
+			for (int s = 0; s < 16; ++s)
+				for (int part = 0; part < SNURRA_DRUM_PARTS; ++part)
+					same = same && (bars[a][size_t(s)].velocity[size_t(part)] > 0) == (bars[b][size_t(s)].velocity[size_t(part)] > 0);
+			QVERIFY2(!same, qPrintable(QStringLiteral("patterns %1 and %2 alike").arg(places[a].pattern).arg(places[b].pattern)));
+		}
+}
+
+/* Busy at none plays a pattern's sure steps alone -- dembow's kicks and
+ * snares and no hat, house's off-beat hats; at its most every step but
+ * the hardly, the hats every sixteenth, house's rare kick before the
+ * bar's last beat. A pattern's places are kept as it is turned. */
+void drum_test::busy_takes_in_a_patterns_less_sure_steps() {
+	snurra_drum_beat quiet[4];
+	const auto bar_at = [&quiet](int pattern, float density) {
+		snurra_drum_params asked = plain();
+		asked.pattern = pattern;
+		asked.density = density;
+		snurra_drum_composer composer(3);
+		return composer.compose(quiet, asked);
+	};
+	snurra_drum_bar bar = bar_at(SNURRA_DRUM_DEMBOW, 0);
+	QCOMPARE(said(steps_of(bar, SNURRA_DRUM_KICK)), QStringLiteral("0 4 8 12"));
+	QCOMPARE(said(steps_of(bar, SNURRA_DRUM_SNARE)), QStringLiteral("3 6 11 14"));
+	QCOMPARE(said(steps_of(bar, SNURRA_DRUM_HAT)), QString());
+	bar = bar_at(SNURRA_DRUM_DEMBOW, 1);
+	QCOMPARE(said(steps_of(bar, SNURRA_DRUM_SNARE)), QStringLiteral("3 6 11 14"));
+	QCOMPARE(int(steps_of(bar, SNURRA_DRUM_HAT).size()), 16);
+	bar = bar_at(SNURRA_DRUM_HOUSE, 0);
+	QCOMPARE(said(steps_of(bar, SNURRA_DRUM_KICK)), QStringLiteral("0 4 8 12"));
+	QCOMPARE(said(steps_of(bar, SNURRA_DRUM_HAT)), QStringLiteral("2 6 10 14"));
+	bar = bar_at(SNURRA_DRUM_HOUSE, 1);
+	QCOMPARE(said(steps_of(bar, SNURRA_DRUM_KICK)), QStringLiteral("0 4 8 12 14"));
+	QCOMPARE(said(steps_of(bar, SNURRA_DRUM_SNARE)), QStringLiteral("4 12 15"));
+	QCOMPARE(int(steps_of(bar, SNURRA_DRUM_HAT).size()), 16);
+	/* Between, the possible steps come in: half time's kick on three's and. */
+	QVERIFY(!steps_of(bar_at(SNURRA_DRUM_HALF_TIME, 0.3f), SNURRA_DRUM_KICK).count(10));
+	QVERIFY(steps_of(bar_at(SNURRA_DRUM_HALF_TIME, 0.6f), SNURRA_DRUM_KICK).count(10));
+}
+
+/* A pattern's bars are its seed's: two composers from one seed play the
+ * same eight bars, renewed and varied as memory lets them; from another
+ * seed the variations differ, the pattern's sure places kept. */
+void drum_test::a_pattern_is_kept_by_its_seed() {
+	const auto eight = [](uint32_t seed) {
+		snurra_drum_params asked = plain();
+		asked.pattern = SNURRA_DRUM_BREAKBEAT;
+		asked.density = 0.7f;
+		asked.memory = 0.2f;
+		asked.ghost = 0.5f;
+		snurra_drum_composer composer(seed);
+		std::vector<snurra_drum_bar> bars;
+		for (int64_t bar = 0; bar < 8; ++bar) {
+			snurra_drum_beat beats[4];
+			follower_bars::drums_of(bar, beats);
+			bars.push_back(composer.compose(beats, asked, bar));
+		}
+		return bars;
+	};
+	const auto text = [](const std::vector<snurra_drum_bar> &bars) {
+		QString all;
+		for (const snurra_drum_bar &bar : bars)
+			all += said(steps_of(bar, SNURRA_DRUM_KICK)) + '/' + said(steps_of(bar, SNURRA_DRUM_SNARE)) + '/' + said(steps_of(bar, SNURRA_DRUM_HAT)) + '\n';
+		return all;
+	};
+	const std::vector<snurra_drum_bar> one = eight(11), again = eight(11), other = eight(12);
+	QCOMPARE(text(again), text(one));
+	QVERIFY(text(other) != text(one));
+	for (const std::vector<snurra_drum_bar> *bars : { &one, &other })
+		for (const snurra_drum_bar &bar : *bars) {
+			const std::set<int> kicks = steps_of(bar, SNURRA_DRUM_KICK), snares = steps_of(bar, SNURRA_DRUM_SNARE);
+			QVERIFY(kicks.count(0) && kicks.count(10));
+			QVERIFY(snares.count(4) && snares.count(12));
+		}
+}
+
+/* Trap rolls its hats -- on its off sixteenths and the bar's last beat,
+ * two to four strokes -- more as it is busier; no other pattern rolls. */
+void drum_test::trap_rolls_its_hats_and_only_trap() {
+	const auto rolls = [](int pattern, float density) {
+		std::map<int, int> got;
+		for (uint32_t seed = 1; seed <= 8; ++seed) {
+			snurra_drum_params asked = plain();
+			asked.pattern = pattern;
+			asked.density = density;
+			asked.memory = 0;
+			snurra_drum_composer composer(seed);
+			for (int64_t bar = 0; bar < 8; ++bar) {
+				snurra_drum_beat quiet[4];
+				const snurra_drum_bar made = composer.compose(quiet, asked, bar);
+				for (int s = 0; s < 16; ++s)
+					if (made[size_t(s)].roll > 1) {
+						got[s] += 1;
+						if (made[size_t(s)].roll > 4 || made[size_t(s)].velocity[SNURRA_DRUM_HAT] <= 0) got[-1] += 1;
+					}
+			}
+		}
+		return got;
+	};
+	const std::map<int, int> busy = rolls(SNURRA_DRUM_TRAP, 0.8f), sparse = rolls(SNURRA_DRUM_TRAP, 0.2f);
+	int many = 0, few = 0;
+	for (const auto &[step, count] : busy) {
+		QVERIFY2(step == 3 || step == 7 || step == 11 || step == 13 || step == 14 || step == 15, qPrintable(QString::number(step)));
+		many += count;
+	}
+	for (const auto &[step, count] : sparse) few += count;
+	QVERIFY2(many > few && few > 0, qPrintable(QStringLiteral("%1 rolls busy, %2 sparse").arg(many).arg(few)));
+	for (int pattern = 0; pattern < SNURRA_DRUM_PATTERNS; ++pattern)
+		if (pattern != SNURRA_DRUM_TRAP) QVERIFY2(rolls(pattern, 0.8f).empty(), qPrintable(QString::number(pattern)));
+}
+
+namespace {
+/* The follower's playing of a step, without a deck. */
+class drum_probe : public snurra_drum_follower {
+public:
+	using snurra_drum_follower::act;
+	using snurra_drum_follower::begin_step;
+};
+}
+
+/* A roll of three on the sixteenth at 5: the first hat at once, the next
+ * two a third of a sixteenth apart, then nothing more due; swung, the
+ * three in what the swing leaves of it. */
+void drum_test::a_roll_strikes_the_hat_through_its_sixteenth() {
+	const uint32_t rolled = 200u << (8 * SNURRA_DRUM_HAT) | 3u << 24;
+	drum_probe drums;
+	drums.begin_step(4, rolled, RATE, 0);
+	QCOMPARE(drums.act(4.0, RATE), 4 + 1.0 / 3);
+	QCOMPARE(drums.act(4.34, RATE), 4 + 2.0 / 3);
+	QVERIFY(drums.act(4.67, RATE) > 1e9);
+	/* Unrolled: nothing after the first. */
+	drums.begin_step(6, 200u << (8 * SNURRA_DRUM_HAT), RATE, 0);
+	QVERIFY(drums.act(6.0, RATE) > 1e9);
+	/* Swung: the first a sixth late, the others through the rest. */
+	snurra_drum_params asked = drums.params();
+	asked.swing = 0.5f;
+	drums.set_params(asked);
+	drums.begin_step(5, rolled, RATE, 0);
+	QCOMPARE(drums.act(5.0, RATE), 5 + 1.0 / 6);
+	QCOMPARE(drums.act(5.17, RATE), 5 + 1.0 / 6 + (5.0 / 6) / 3);
+}
+
+/*
+ * A preset on the panel: its pattern chosen in the list and its knobs
+ * turned, each kept as the person's choice by its word; a preset naming
+ * no pattern puts the list back on the follower's own, which keeps
+ * nothing. The list moved by hand is kept by its word too.
+ */
+void drum_test::a_preset_chooses_the_pattern_and_keeps_only_choices() {
+	QSettings kept(QStringLiteral("snurra"), QStringLiteral("snurra"));
+	kept.remove(QStringLiteral("drum"));
+	auto forget = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("drum")); });
+	snurra_drum_panel panel(nullptr);
+	QComboBox *list = panel.findChild<QComboBox *>(QStringLiteral("snurra-drum-pattern"));
+	QToolButton *preset = panel.findChild<QToolButton *>(QStringLiteral("snurra-drum-style"));
+	QVERIFY(list && preset && preset->menu());
+	QCOMPARE(list->count(), int(SNURRA_DRUM_PATTERNS));
+	QCOMPARE(panel.params().pattern, int(SNURRA_DRUM_OWN));
+	QVERIFY(kept.allKeys().filter(QStringLiteral("drum/")).isEmpty());
+	const auto use = [preset](const char *caption) {
+		for (QAction *one : preset->menu()->actions())
+			if (one->text() == QLatin1String(caption)) {
+				one->trigger();
+				return true;
+			}
+		return false;
+	};
+	QVERIFY(use("reggaeton"));
+	QCOMPARE(panel.params().pattern, int(SNURRA_DRUM_DEMBOW));
+	QCOMPARE(panel.params().kit, int(SNURRA_DRUM_KIT_808));
+	QCOMPARE(kept.value(QStringLiteral("drum/pattern")).toString(), QStringLiteral("dembow"));
+	QCOMPARE(kept.value(QStringLiteral("drum/follow")).toInt(), 10);
+	/* The default busyness the preset names keeps nothing. */
+	QCOMPARE(panel.params().density, 0.4f);
+	QVERIFY(!kept.contains(QStringLiteral("drum/density")));
+	QVERIFY(use("funk"));
+	QCOMPARE(panel.params().pattern, int(SNURRA_DRUM_OWN));
+	QVERIFY(!kept.contains(QStringLiteral("drum/pattern")));
+	list->setCurrentIndex(SNURRA_DRUM_CLAVE);
+	QCOMPARE(kept.value(QStringLiteral("drum/pattern")).toString(), QStringLiteral("clave"));
+	/* Kept: a panel made again takes it up. */
+	snurra_drum_panel again(nullptr, nullptr, 1);
+	QCOMPARE(again.params().pattern, int(SNURRA_DRUM_CLAVE));
 }
 
 int run_drum_tests(int argc, char **argv) {

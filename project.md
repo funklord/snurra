@@ -5050,8 +5050,9 @@ filter thrown open and shut in some 20 ms, a sine at the note under
 the bright saw -- without it the octave was the loudest, 110 Hz over
 55). A **style** button sets knobs and instrument together (house,
 disco, funk, hip hop, dub), each then the person's to move and kept as
-their choice. With the bass's twenty knobs, a panel's knobs scroll by a
-bar where it has less height than they ask -- a turned phone has 364
+their choice (a "preset" since 2026-12-23, choosing a pattern too:
+#follower-patterns). With the bass's twenty knobs, a panel's knobs
+scroll by a bar where it has less height than they ask -- a turned phone has 364
 pixels for the whole view; by the bar only, since a finger dragging
 turns a knob. (`funk_and_disco_touch_the_line`,
 `swing_sounds_the_off_sixteenths_late`, and the panel test's style.)
@@ -5071,6 +5072,83 @@ widget from its tooltip, or its name where it has none, by one filter on
 the application -- not a what's-this text written for each of some
 hundreds of controls, which would be a second copy of every tooltip to
 keep. On a phone, with no hover, it is the one way to read a tooltip.
+
+### Patterns and presets {#follower-patterns}
+
+Status:  settled 2026-12-23
+Decides: follower-patterns
+
+The holder, 2026-12-23: "making the followers better. More types of
+patterns, better controls, more presets, better overview." This is the
+patterns and the presets; the controls and the overview are another
+piece of work.
+
+**A pattern is a family of lines the knobs shape, not a fixed bar.**
+The drums have a list `pattern` in the head beside the
+switch, taking the head's spare room -- in sight folded too -- and down
+to a letter or two on a phone, its list saying each whole: beside "one",
+with the instrument and the presets, the bass panel needed 321 pixels
+where a 317-pixel rack has 303, and in the head with five letters 306
+(`the_rack_is_a_row_or_a_stack_and_folds`). Kept as `WORD/pattern` by
+its word, the first keeping nothing, and learned as `WORD_pattern`.
+
+The first is always **the follower's own**, composed exactly as before
+there were others: the four composers are held to digests of what they
+composed before (`the_default_pattern_composes_as_before`,
+`the_default_patterns_compose_as_before`: eight bars from one seed over
+bars made by hand, several asks each, recorded from the code before the
+patterns), so a person's settings sound as they did. Every other
+pattern is a line of sixteen leanings in the source -- `X` sure, `x`
+likely, `o` possible, `.` rare, `-` hardly; 1, 0.7, 0.4, 0.15, 0.03 --
+and busy takes the steps leaning at least `0.85 - 0.9 * busy`: the sure
+ones alone at none, sure and likely at the default, all but the hardly
+at the most (kick, snare, bass and chords never below 0.1, so busy at
+its most puts no kick on every sixteenth; the hats then play every
+one). A line is read at a glance and a pattern added is a line, which
+is why it is text rather than numbers. Follow, space, memory, length,
+the funk knobs and the sound work on a pattern as on the first. `push`
+(bass, chords, guitar) places the first pattern's notes and does nothing
+in the others, whose places are their own; `broken` (drums) pulls a
+pattern's kicks toward the broken beat's.
+
+- **Drums** (`snurra_drum_pattern`): house (kick each beat, clap two and
+  four, off-beat hats); breakbeat (the amen's kicks on one, one's and,
+  three's and; snares two, four, two's a and three's e); two-step garage
+  (kicks one and three's and, none on two and four); half time (the
+  snare on three alone); trap (half time, sixteenth hats, the 808's
+  kick skips, and **hat rolls**: a step's `roll`, 2 to 4 strokes evenly
+  through what the swing leaves of the sixteenth, a little harder each,
+  in the word's last byte -- by the pattern's own draws on its off
+  sixteenths and last beat, more as it is busier; trap alone rolls); son
+  clave 3-2 (1, 1a, 2&, 3&, 4 on the snare at 0.65, a rim's lightness);
+  dembow (a kick each beat, the snare on each beat's last sixteenth and
+  the next's and: 3 6 11 14); drum and bass (kicks one and three's and,
+  snares two and four, eighth hats); rock (kicks one, three, three's
+  and). Thirteen presets: deep house, techno, disco, funk, breaks, hip
+  hop, garage, dub, trap, latin, reggaeton, drum and bass, rock.
+
+Memory keeps a pattern's draws as it keeps a riff: the less sure steps
+are nudged by draws renewed as memory lets go (and only then), so a
+pattern is the same from one seed and varies by another while its sure
+places stay (`a_pattern_is_kept_by_its_seed`). A pattern's draws are
+made only when it is chosen, so the first pattern's sequence of draws is
+untouched.
+
+**The style button is now "preset"** -- "style" beside a list called
+pattern read as one thing twice. It sets the knobs it names and the
+instrument and the pattern, each then the person's to move and kept as
+their choice, a knob at its default keeping nothing; a preset that
+names no pattern means the follower's own, so the older presets sound as
+they did. A preset sets only what it names, as before: knobs it leaves
+are the person's. Tested by `each_pattern_plays_its_own_places`,
+`busy_takes_in_a_patterns_less_sure_steps`,
+`trap_rolls_its_hats_and_only_trap`,
+`a_roll_strikes_the_hat_through_its_sixteenth`,
+`a_pattern_is_kept_by_its_seed`,
+`a_preset_chooses_the_pattern_and_keeps_only_choices` (drums).
+
+Not done: the voice follower has no patterns (its rhythm is its words');
+a pattern's roll or rest is not drawn differently by the follower view.
 
 ## 3h. Lyrics and the screen for the dancefloor {#lyrics-screen}
 

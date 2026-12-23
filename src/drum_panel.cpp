@@ -100,16 +100,54 @@ snurra_follower_panel::choice_spec kits() {
 		       { "909", snurra_drum_panel::tr("909") },
 		       { "boom_bap", snurra_drum_panel::tr("boom bap") } } };
 }
+
+/* In the order of snurra_drum_pattern; the first the follower's own. */
+snurra_follower_panel::choice_spec patterns() {
+	return { "pattern", snurra_drum_panel::tr("Pattern: which family of grooves the knobs shape; the first the follower's own, four on the floor broken by \"broken\""),
+		     { { "own", snurra_drum_panel::tr("own groove") },
+		       { "house", snurra_drum_panel::tr("house") },
+		       { "breakbeat", snurra_drum_panel::tr("breakbeat") },
+		       { "garage", snurra_drum_panel::tr("two-step garage") },
+		       { "half_time", snurra_drum_panel::tr("half time") },
+		       { "trap", snurra_drum_panel::tr("trap") },
+		       { "clave", snurra_drum_panel::tr("son clave 3-2") },
+		       { "dembow", snurra_drum_panel::tr("dembow") },
+		       { "dnb", snurra_drum_panel::tr("drum and bass") },
+		       { "rock", snurra_drum_panel::tr("rock backbeat") } } };
+}
+
+/* Presets: a pattern and the knobs that make it, each then the person's
+ * to move. Knobs in hundredths; "kit" and "pattern" places in their
+ * lists. */
+std::vector<snurra_follower_panel::style_spec> styles() {
+	using S = snurra_follower_panel::style_spec;
+	return {
+		S{ snurra_drum_panel::tr("deep house"), { { "pattern", SNURRA_DRUM_HOUSE }, { "follow", 20 }, { "density", 40 }, { "broken", 0 }, { "swing", 15 }, { "ghost", 10 }, { "fill", 20 }, { "memory", 90 }, { "kit", SNURRA_DRUM_KIT_909 } } },
+		S{ snurra_drum_panel::tr("techno"), { { "pattern", SNURRA_DRUM_HOUSE }, { "follow", 10 }, { "density", 60 }, { "broken", 0 }, { "swing", 0 }, { "ghost", 0 }, { "fill", 10 }, { "memory", 100 }, { "kit", SNURRA_DRUM_KIT_909 } } },
+		S{ snurra_drum_panel::tr("disco"), { { "pattern", SNURRA_DRUM_HOUSE }, { "follow", 30 }, { "density", 90 }, { "broken", 0 }, { "swing", 10 }, { "ghost", 20 }, { "fill", 40 }, { "memory", 80 }, { "kit", SNURRA_DRUM_KIT_ELECTRO } } },
+		S{ snurra_drum_panel::tr("funk"), { { "pattern", SNURRA_DRUM_OWN }, { "follow", 40 }, { "density", 65 }, { "broken", 60 }, { "swing", 35 }, { "ghost", 70 }, { "fill", 40 }, { "memory", 70 }, { "kit", SNURRA_DRUM_KIT_BOOM_BAP } } },
+		S{ snurra_drum_panel::tr("breaks"), { { "pattern", SNURRA_DRUM_BREAKBEAT }, { "follow", 20 }, { "density", 45 }, { "broken", 0 }, { "swing", 20 }, { "ghost", 40 }, { "fill", 30 }, { "memory", 80 }, { "kit", SNURRA_DRUM_KIT_BOOM_BAP } } },
+		S{ snurra_drum_panel::tr("hip hop"), { { "pattern", SNURRA_DRUM_OWN }, { "follow", 30 }, { "density", 35 }, { "broken", 80 }, { "swing", 55 }, { "ghost", 30 }, { "fill", 20 }, { "memory", 90 }, { "kit", SNURRA_DRUM_KIT_BOOM_BAP } } },
+		S{ snurra_drum_panel::tr("garage"), { { "pattern", SNURRA_DRUM_GARAGE }, { "follow", 20 }, { "density", 50 }, { "broken", 0 }, { "swing", 60 }, { "ghost", 30 }, { "fill", 30 }, { "memory", 80 }, { "kit", SNURRA_DRUM_KIT_909 } } },
+		S{ snurra_drum_panel::tr("dub"), { { "pattern", SNURRA_DRUM_HALF_TIME }, { "follow", 10 }, { "density", 30 }, { "broken", 0 }, { "swing", 25 }, { "ghost", 20 }, { "fill", 15 }, { "memory", 100 }, { "kit", SNURRA_DRUM_KIT_BOOM_BAP } } },
+		S{ snurra_drum_panel::tr("trap"), { { "pattern", SNURRA_DRUM_TRAP }, { "follow", 10 }, { "density", 50 }, { "broken", 0 }, { "swing", 0 }, { "ghost", 0 }, { "fill", 20 }, { "memory", 70 }, { "kit", SNURRA_DRUM_KIT_808 } } },
+		S{ snurra_drum_panel::tr("latin"), { { "pattern", SNURRA_DRUM_CLAVE }, { "follow", 20 }, { "density", 45 }, { "broken", 0 }, { "swing", 0 }, { "ghost", 10 }, { "fill", 20 }, { "memory", 100 }, { "kit", SNURRA_DRUM_KIT_ELECTRO } } },
+		S{ snurra_drum_panel::tr("reggaeton"), { { "pattern", SNURRA_DRUM_DEMBOW }, { "follow", 10 }, { "density", 40 }, { "broken", 0 }, { "swing", 0 }, { "ghost", 0 }, { "fill", 20 }, { "memory", 100 }, { "kit", SNURRA_DRUM_KIT_808 } } },
+		S{ snurra_drum_panel::tr("drum and bass"), { { "pattern", SNURRA_DRUM_DNB }, { "follow", 20 }, { "density", 55 }, { "broken", 0 }, { "swing", 0 }, { "ghost", 50 }, { "fill", 30 }, { "memory", 80 }, { "kit", SNURRA_DRUM_KIT_BOOM_BAP } } },
+		S{ snurra_drum_panel::tr("rock"), { { "pattern", SNURRA_DRUM_ROCK }, { "follow", 20 }, { "density", 45 }, { "broken", 0 }, { "swing", 0 }, { "ghost", 20 }, { "fill", 50 }, { "memory", 90 }, { "kit", SNURRA_DRUM_KIT_BOOM_BAP } } },
+	};
+}
 }
 
 snurra_drum_panel::snurra_drum_panel(std::function<snurra_drum_follower *()> follower, QWidget *parent, int number)
         : snurra_follower_panel("drum", number, words(), specs(), [follower] { return follower ? static_cast<snurra_follower *>(follower()) : nullptr; }, parent,
-                                kits()) {}
+                                kits(), styles(), patterns()) {}
 
 snurra_drum_params snurra_drum_panel::params() const {
 	snurra_drum_params p;
 	for (const about_t &about : ABOUT) set_from_knob(p, about.name, value(about.name));
 	p.kit = choice();
+	p.pattern = pattern();
 	return p;
 }
 

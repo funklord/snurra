@@ -80,7 +80,34 @@ struct snurra_drum_params {
 	float level = 0.7f;
 	/* The kit, one of snurra_drum_kit. */
 	int kit = 0;
+	/* The pattern, one of snurra_drum_pattern: which family of grooves
+	 * the knobs above shape (project.md #follower-patterns). */
+	int pattern = 0;
 };
+
+/* The drums' patterns (the holder 2026-12-23: "more types of
+ * patterns"): each a rule for where each part leans on each sixteenth,
+ * its steps sure, likely, possible or rare; busy takes in the less sure
+ * as it is turned up, follow and space weigh the track's drums against
+ * it as before, broken pulls its kicks toward the broken beat's. The
+ * first is the follower's own, as it was before there were others. */
+enum snurra_drum_pattern {
+	SNURRA_DRUM_OWN,         /* four on the floor, broken by `broken` */
+	SNURRA_DRUM_HOUSE,       /* a kick each beat, the clap on two and four, the hats between */
+	SNURRA_DRUM_BREAKBEAT,   /* the amen's: kicks on one, its and, three's and; snares on two, four and between */
+	SNURRA_DRUM_GARAGE,      /* two-step: the kick on one and three's and, skipping two and four */
+	SNURRA_DRUM_HALF_TIME,   /* the snare on three alone, the bar felt at half its speed */
+	SNURRA_DRUM_TRAP,        /* half time, sixteenth hats and their rolls, the kick's 808 skips */
+	SNURRA_DRUM_CLAVE,       /* son clave 3-2 on the snare's rim, the bombo on one and three */
+	SNURRA_DRUM_DEMBOW,      /* reggaeton: a kick each beat, the snare on each beat's last sixteenth and the next's and */
+	SNURRA_DRUM_DNB,         /* drum'n'bass two-step: kicks on one and three's and, snares on two and four */
+	SNURRA_DRUM_ROCK,        /* the backbeat: kicks on one and three, snares on two and four, eighth hats */
+	SNURRA_DRUM_PATTERNS
+};
+/* How a pattern leans to `part` on `step`: 1 sure, 0.7 likely, 0.4
+ * possible, 0.15 rare, 0.03 hardly; 0 for the follower's own, which has
+ * its rule rather than a line. */
+float snurra_drum_leaning(int pattern, int part, int step);
 
 /* The drums' kits (the holder 2026-12-15: "what is lacking is a variety
  * in ... the drums"). Each makes the three parts its own way; a sound of
@@ -93,9 +120,12 @@ enum snurra_drum_kit {
 	SNURRA_DRUM_KITS
 };
 
-/* One sixteenth: each part's velocity, 0 for none. */
+/* One sixteenth: each part's velocity, 0 for none; `roll` the hat
+ * struck that many times evenly through the sixteenth (2 a pair of 32nds,
+ * 3 a triplet), 0 or 1 once. */
 struct snurra_drum_step {
 	std::array<float, SNURRA_DRUM_PARTS> velocity{};
+	int roll = 0;
 	bool any() const { return velocity[0] > 0 || velocity[1] > 0 || velocity[2] > 0; }
 };
 using snurra_drum_bar = std::array<snurra_drum_step, 16>;
@@ -191,7 +221,10 @@ protected:
 	void arrange(snurra_playing playing, std::array<uint32_t, 16> &words) override;
 	void begin_step(int64_t step, uint32_t word, int rate, int transpose) override;
 	double act(double at, int rate) override;
-	void let_go() override { m_pending = 0; }
+	void let_go() override {
+		m_pending = 0;
+		m_roll_left = 0;
+	}
 	void sound(float *out, int frames, int rate) override;
 
 private:
@@ -213,6 +246,11 @@ private:
 	std::vector<std::shared_ptr<const snurra_sample>> m_samples_kept;
 	uint32_t m_pending = 0;
 	double m_due = 0;
+	/* A roll's hats still to strike: how many, the next one's time and
+	 * the time between them, in sixteenths, and how hard. */
+	int m_roll_left = 0;
+	double m_roll_due = 0, m_roll_every = 0;
+	float m_roll_velocity = 0;
 };
 
 #endif
