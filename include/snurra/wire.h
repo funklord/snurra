@@ -59,6 +59,8 @@ inline constexpr int COMMIT_WAIT_MS = 2000;
 /* The MIME type of a tile in a drag: its process's socket, a newline,
  * and its index there. */
 inline constexpr const char *TILE_MIME = "application/x-snurra-tile";
+/* Beside it, a PREVIEW message, framed: what a window dragged over shows. */
+inline constexpr const char *PREVIEW_MIME = "application/x-snurra-tile-preview";
 
 /* A deck view's socket ends so (snurra_dj::listen), a window's in
  * ".sock" alone: both are peers, and only a window is a player already

@@ -366,6 +366,7 @@ private slots:
 	void a_fade_handle_fades_a_lane_and_crosses_the_one_under_it();
 	void a_lane_put_in_plays_in_time_with_the_one_it_comes_in_on();
 	void a_window_dragged_over_a_player_is_shown_where_it_will_land();
+	void a_file_dragged_over_a_player_is_shown_where_it_will_land();
 	void a_beat_loop_plays_its_bars_again_seamlessly();
 	void a_loops_length_knob_turns_it_down_to_a_32nd_as_it_plays();
 	void a_controller_plays_the_touch_pad_across_up_and_by_its_touch();
@@ -1470,6 +1471,77 @@ void embed_test::tiles_are_as_wide_as_their_time_on_the_timeline() {
 	QTRY_VERIFY2_WITH_TIMEOUT(check(35, 55, 60, 0, 60), qPrintable(said()), 3000);
 	c->set_lane_start_us(10000000);
 	QTRY_VERIFY2_WITH_TIMEOUT(check(35, 55, 70, 10, 70), qPrintable(said()), 3000);
+}
+
+/*
+ * A file from a file manager, dragged over a player, is shown there as the
+ * lane it would be, as a window dragged over is: below the lanes, from
+ * where it is over, as long as it plays, its name in it; let go, its
+ * track is where it was shown. Over a track it would take the place of,
+ * that track is outlined and no lane is shown.
+ */
+void embed_test::a_file_dragged_over_a_player_is_shown_where_it_will_land() {
+	QTemporaryDir dir;
+	auto file_of = [&](const QString &name, int seconds) {
+		const QString path = dir.filePath(name);
+		QFile file(path);
+		if (!file.open(QIODevice::WriteOnly)) return QString();
+		file.write(make_wav(48000 * seconds));
+		return path;
+	};
+	const QString a_path = file_of(QStringLiteral("a.wav"), 60), b_path = file_of(QStringLiteral("dropped.wav"), 20);
+	snurra_node node;
+	snurra_tile_state a_state;
+	a_state.source = a_path;
+	a_state.duration_us = 60000000;
+	a_state.sampled_at_us = snurra_clock_us();
+	snurra_tile *a = node.add_tile(a_state);
+	node.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&node));
+	QTRY_VERIFY_WITH_TIMEOUT(a->length_frames() > 0, 5000);
+	QTest::qWait(300);
+	QMimeData mime;
+	mime.setUrls({ QUrl::fromLocalFile(b_path) });
+	/* Below A, where a drop adds: a fifth of the window from its bottom. */
+	const QPoint at(a->geometry().left() + a->width() / 3, node.height() - 4);
+	QDragEnterEvent enter(at, Qt::CopyAction, &mime, Qt::LeftButton, {});
+	QCoreApplication::sendEvent(&node, &enter);
+	QDragMoveEvent move(at, Qt::CopyAction, &mime, Qt::LeftButton, {});
+	QCoreApplication::sendEvent(&node, &move);
+	QLabel *shown = node.findChild<QLabel *>(QStringLiteral("snurra-join-preview"));
+	QVERIFY(shown && shown->isVisible());
+	/* As it stands once the window has fitted itself to it. */
+	QRect place = shown->geometry();
+	for (int still = 0, i = 0; still < 6 && i < 60; ++i) {
+		QTest::qWait(50);
+		still = shown->geometry() == place ? still + 1 : 0;
+		place = shown->geometry();
+	}
+	QCOMPARE(shown->text(), QStringLiteral("dropped"));
+	QVERIFY(place.top() > a->geometry().bottom());
+	const double per_px = 60.0 / a->width();
+	QVERIFY2(std::abs(place.width() * per_px - 20) < 1.0, qPrintable(QString::number(place.width() * per_px)));
+	QDropEvent drop(at, Qt::CopyAction, &mime, Qt::LeftButton, {});
+	QCoreApplication::sendEvent(&node, &drop);
+	QTRY_COMPARE_WITH_TIMEOUT(node.tile_count(), 2, 3000);
+	snurra_tile *came = nullptr;
+	for (snurra_tile *one : node.findChildren<snurra_tile *>())
+		if (one != a && one->state().source == b_path) came = one;
+	QVERIFY(came);
+	QVERIFY(!shown->isVisible());
+	QTRY_VERIFY2_WITH_TIMEOUT(std::abs(came->geometry().left() - place.left()) <= 6 && std::abs(came->geometry().width() - place.width()) <= 6
+	                                  && std::abs(came->geometry().top() - place.top()) <= 8,
+	                          qPrintable(QStringLiteral("came at %1,%2 %3x%4, shown at %5,%6 %7x%8")
+	                                             .arg(came->geometry().x()).arg(came->geometry().y()).arg(came->geometry().width()).arg(came->geometry().height())
+	                                             .arg(place.x()).arg(place.y()).arg(place.width()).arg(place.height())),
+	                          3000);
+	/* Over a track's middle: that track is taken, outlined; no lane. */
+	const QPoint over = came->geometry().center();
+	QDragMoveEvent on_it(over, Qt::CopyAction, &mime, Qt::LeftButton, {});
+	QCoreApplication::sendEvent(&node, &on_it);
+	QVERIFY(!shown->isVisible());
+	QDragLeaveEvent leave;
+	QCoreApplication::sendEvent(&node, &leave);
 }
 
 /*
@@ -2696,10 +2768,13 @@ void embed_test::a_file_dropped_on_a_tile_takes_its_place() {
 }
 
 /*
- * A tile let go on another of its window trades places with it (the
- * holder, 2026-11-13): A and B in a train, C below beginning 1 s late.
- * A's title let go over C: A heads the lower lane, still 1 s late, and C
- * the upper. Then, as Wayland's drag and drop, A dropped on B.
+ * A track let go over the middle of another of its window goes to a lane
+ * of its own below it, keeping its time (2026-12-23; until then the two
+ * traded places, the lanes' begins staying with the places, which moved
+ * the track not touched along the timeline): A and B in a train, C below
+ * beginning 1 s late. A let go over C's middle: a lane of its own under
+ * C, at its own time, C where it was. Then, as Wayland's drag and drop, B
+ * dropped on A's middle: a lane under A's.
  */
 void embed_test::a_tile_dropped_on_another_trades_places() {
 	snurra_node node;
@@ -2710,38 +2785,31 @@ void embed_test::a_tile_dropped_on_another_trades_places() {
 	node.resize(600, 300);
 	node.show();
 	QVERIFY(QTest::qWaitForWindowExposed(&node));
-	auto place = [](snurra_tile *tile) { return qMakePair(tile->row(), tile->column()); };
-
+	const qint64 a_at = a->lane_start_us(), c_at = c->lane_start_us();
 	const QPoint on_c = node.mapToGlobal(c->geometry().center());
 	emit a->handle_moved(a, node.mapToGlobal(a->geometry().center()));
 	emit a->handle_moved(a, on_c);
 	emit a->handle_released(a, on_c);
-	QCOMPARE(place(a), qMakePair(1, 0));
-	QCOMPARE(place(c), qMakePair(0, 0));
-	QCOMPARE(a->lane_start_us(), qint64(1000000));
-	QCOMPARE(c->lane_start_us(), qint64(0));
-	QTRY_VERIFY_WITH_TIMEOUT(a->geometry().top() > c->geometry().top(), 2000);
+	QCOMPARE(c->row(), 1);
+	QCOMPARE(a->row(), 2);
+	QCOMPARE(c->lane_start_us(), c_at);
+	QCOMPARE(a->lane_start_us(), a_at);
 
-	/* The window's own index of A, its first tile added: 0. */
+	/* As Wayland's drag and drop: B, its window's second tile added. */
+	QTRY_VERIFY_WITH_TIMEOUT(a->geometry().top() > c->geometry().top(), 2000);
 	QMimeData mime;
-	mime.setData(QStringLiteral("application/x-snurra-tile"), (node.socket_path() + QStringLiteral("\n0")).toUtf8());
-	const QPoint on_b = b->geometry().center();
-	QDragEnterEvent enter(on_b, Qt::MoveAction, &mime, Qt::LeftButton, {});
+	mime.setData(QStringLiteral("application/x-snurra-tile"), (node.socket_path() + QStringLiteral("\n1")).toUtf8());
+	const QPoint on_a = a->geometry().center();
+	QDragEnterEvent enter(on_a, Qt::MoveAction, &mime, Qt::LeftButton, {});
 	QCoreApplication::sendEvent(&node, &enter);
 	QVERIFY(enter.isAccepted());
-	QDropEvent drop(QPointF(on_b), Qt::MoveAction, &mime, Qt::LeftButton, {});
+	QDropEvent drop(QPointF(on_a), Qt::MoveAction, &mime, Qt::LeftButton, {});
 	QCoreApplication::sendEvent(&node, &drop);
 	QVERIFY(drop.isAccepted());
-	QCOMPARE(place(a), qMakePair(0, 1));
-	QCOMPARE(place(b), qMakePair(1, 0));
-	QCOMPARE(b->lane_start_us(), qint64(1000000));
+	QCOMPARE(b->row(), a->row() + 1);
+	QCOMPARE(c->lane_start_us(), c_at);
 }
 
-/*
- * The tempo slider (the holder, 2026-11-13): +-16 %, key lock off by
- * default so the pitch moves with it; dragged within 0.5 % of the middle
- * it is the middle, beyond that its own tenth; set by a key, any tenth.
- */
 void embed_test::the_tempo_reaches_16_and_snaps_to_the_middle() {
 	snurra_node node;
 	snurra_tile_state state = placed(QStringLiteral("a"), 0, 0);

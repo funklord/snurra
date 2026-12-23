@@ -22,6 +22,7 @@ class QToolButton;
 class snurra_ruler;
 class QLocalServer;
 class QLocalSocket;
+class QMimeData;
 class QTimer;
 class snurra_engine;
 class snurra_tile;
@@ -237,6 +238,7 @@ private:
 	bool m_width_chosen = false;
 	bool m_resizing_self = false;
 	int m_timeline_wanted = 0;   /* lay_out_timeline's: that width, for the tiles */
+	bool m_may_narrow = false;   /* something went: the next fit may narrow it */
 	void keep_on_screen();
 	void timing_changed();
 	void fit_to_drawers();
@@ -251,7 +253,6 @@ private:
 	 * in the strip along the right and bottom edges, which add. */
 	snurra_tile *tile_at(const QPoint &local, bool strips = true) const;
 	/* Two tiles of this window trade places (and their lanes' begins). */
-	void swap_tiles(snurra_tile *a, snurra_tile *b);
 	void replace_tile(snurra_tile *tile, const QString &file);
 	void leave_if_empty();
 	/* The window's one bar (sec 3b). */
@@ -310,11 +311,15 @@ private:
 	QLabel *m_preview = nullptr;
 	QTimer *m_preview_ends = nullptr;
 	QPixmap m_preview_picture;
+	QString m_preview_from;   /* whose picture it is */
 	int64_t m_phantom_from = 0, m_phantom_to = 0;   /* its span of the timeline, none when equal */
+	int64_t m_taking_shown = -1;   /* an offer's: where its preview stood as it came */
 	/* This one dragged over another: the one told, and how (send_preview). */
 	QPointer<QLocalSocket> m_preview_socket;
 	QString m_preview_peer;
 	qint64 m_preview_sent_us = 0;
+	snurra_wire::message m_preview_last;   /* said again while the hand holds still */
+	QTimer *m_preview_again = nullptr;
 	bool m_standing_aside = false;   /* its outline alone, over a player (stand_aside) */
 	QWidget *m_ghost_line = nullptr;
 	int m_ghost_row = -1;
@@ -349,9 +354,11 @@ private:
 	void preview_join(const snurra_wire::message &m);
 	void hide_preview(bool lay_out);
 	void send_preview(const QString &peer, const QPoint &global, snurra_wire::side_t side);
-	void end_preview();
+	void end_preview(bool tell = true);
 	void stand_aside(bool aside);
 	QString player_under(const QPoint &global) const;
+	static qint64 length_of(const QString &path);
+	void preview_drop(const QMimeData *mime, const QPoint &local);
 	int64_t snapped_begin(int row, int64_t begin) const;
 	int64_t overlap(snurra_tile *tile, snurra_tile *next) const;
 	void step_train(snurra_tile *tile, int direction);
