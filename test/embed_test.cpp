@@ -1336,6 +1336,10 @@ void embed_test::files_dropped_on_a_window_join_it() {
 	const QPoint lower(node.width() / 2, node.height() - 2);
 	const int64_t lower_frame = node.time_at_x(lower.x());
 	QVERIFY(lower_frame > 0 && snurra_frames_to_us(lower_frame, 48000) < right_at);
+	/* The first's beats known before, so the one dropped has a beat to
+	 * come in on however soon its own are read. */
+	for (snurra_tile *tile : node.findChildren<snurra_tile *>())
+		if (tile->state().source == QLatin1String("first")) tile->set_beats(snurra_beat_grid{ 24000, 0, 10, 48000 });
 	QVERIFY(drop({ paths[2] }, lower));
 	QTRY_COMPARE_WITH_TIMEOUT(node.tile_count(), 4, 2000);
 	QMap<QString, snurra_tile *> by_file;
@@ -1354,7 +1358,11 @@ void embed_test::files_dropped_on_a_window_join_it() {
 	QCOMPARE(by_file.value(QStringLiteral("one.wav"))->lane_start_us(), right_at);
 	QCOMPARE(by_file.value(QStringLiteral("two.wav"))->lane_start_us(), right_at);
 	snurra_tile *three = by_file.value(QStringLiteral("three.wav"));
-	QCOMPARE(three->lane_start_us(), qint64(snurra_frames_to_us(lower_frame, 48000)));
+	/* Where its preview stood as it was dragged there, which is where the
+	 * pointer was over the layout then -- within a pixel's time. */
+	const qint64 pixel_us = qint64(snurra_frames_to_us(node.time_at_x(lower.x() + 1) - lower_frame, 48000)) + 1;
+	QVERIFY2(std::abs(three->lane_start_us() - qint64(snurra_frames_to_us(lower_frame, 48000))) <= 2 * pixel_us,
+	         qPrintable(QStringLiteral("%1, not %2").arg(three->lane_start_us()).arg(snurra_frames_to_us(lower_frame, 48000))));
 	/* Its beats known, it comes in on a beat of the lane sounding there:
 	 * 120 a minute, a beat every 24000 frames from the first's start. */
 	QTest::qWait(500);   /* the files' own reading of their beats, done */

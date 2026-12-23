@@ -994,9 +994,26 @@ does the same with a tile's playback:
   xdotool: B's outline over A, A showing B's lane under its own at 35 s;
   let go, B came at +0:35.5 under it, the window 7 px narrower than the
   preview had it (its least width, a little other with the track in).
-  Not yet: the drag and drop of Wayland, which says nothing of the tracks
-  it carries until the drop, still shows the edge strip.
-  A whole window joined -- snapped, let go over a player, or dropped on
+  **Every drop so** (the same day): files from a file manager, the
+  first of them shown as its lane, its name in it and as long as it plays
+  (`length_of`, the file opened once -- and a lane put in from a file is
+  that long from the start, not three minutes until its reader says);
+  and Wayland's drag and drop, which carries the same PREVIEW in its data
+  (`PREVIEW_MIME`). The drop lands where the preview stood, not where the
+  pointer reads on the layout since. A pointer held still keeps the
+  preview -- the giver says it again twice a second -- and let go over the
+  player shown it, the offer takes the preview's place rather than being
+  told it ended first, which gave the room back before the track came.
+  **A window narrows only where something went** -- a track taken out, a
+  preview given up -- and widens where the timeline needs it: fitted down
+  at every layout, it went 192, 220, 192 px as the panel moved between two
+  tracks, whose panels say their jumps and tempos in other words, and
+  after one drop 241 or 223 at random; its width is that of the widest
+  panel its tracks would show, not the one out. Tried on Xvfb: preview
+  and the track come at the same place, the window 248 px before and
+  after; a touch on the other track moves nothing. Tested in
+  `a_file_dragged_over_a_player_is_shown_where_it_will_land`.
+  A whole window joined -- let go over a player, or dropped on
   Wayland -- arrives the same way, its lanes below, at the release point
   or the timeline's end where only an edge was near; a tile playing as
   it comes keeps its lane where it was, so it is not heard to jump. A
@@ -1049,8 +1066,10 @@ does the same with a tile's playback:
   before the drop"). A tile dragged by its waveform over the top or
   bottom third of a tile of its window lands in a new lane above or
   below that tile's, the lanes from there moving down; under the last
-  lane, a new last one; over another's middle the two trade places as
-  before. While held, a faint copy of it shows where it would sound --
+  lane, a new last one; over another's middle, a lane below it too
+  (2026-12-23: the two traded places until then, the lanes' begins
+  staying with the places -- a rule of trains of tunes in order, which in
+  lanes moved the track not touched along the timeline). While held, a faint copy of it shows where it would sound --
   across where it is now, at the same moment -- on a line between the
   lanes it would come between; let go, it is there, its lane beginning
   when it came in, and the train it left closing up as when a tile goes.

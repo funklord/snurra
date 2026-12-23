@@ -314,6 +314,8 @@ private:
 	QString m_preview_from;   /* whose picture it is */
 	int64_t m_phantom_from = 0, m_phantom_to = 0;   /* its span of the timeline, none when equal */
 	int64_t m_taking_shown = -1;   /* an offer's: where its preview stood as it came */
+	QString m_shown_from;          /* whose preview stood last, and where */
+	int64_t m_shown_at = -1;
 	/* This one dragged over another: the one told, and how (send_preview). */
 	QPointer<QLocalSocket> m_preview_socket;
 	QString m_preview_peer;
@@ -353,7 +355,7 @@ private:
 	int64_t snapped_to_beats(const snurra_beat_grid &grid, double tempo, double offset, int row, int64_t begin) const;
 	void preview_join(const snurra_wire::message &m);
 	void hide_preview(bool lay_out);
-	void send_preview(const QString &peer, const QPoint &global, snurra_wire::side_t side);
+	void send_preview(const QString &peer, const QPoint &global, snurra_wire::side_t side, int index = -1);
 	void end_preview(bool tell = true);
 	void stand_aside(bool aside);
 	QString player_under(const QPoint &global) const;
