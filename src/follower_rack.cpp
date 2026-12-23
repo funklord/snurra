@@ -427,7 +427,11 @@ std::vector<std::shared_ptr<snurra_follower>> snurra_follower_rack::for_render()
  * followed within a beat's fraction. */
 void snurra_follower_rack::tell() {
 	if (!m_tiles) return;
-	snurra_follower::lead_t lead = snurra_follower_lead(m_tiles());
+	snurra_tile *chosen = nullptr;
+	snurra_follower::lead_t lead = snurra_follower_lead(m_tiles(), m_led.data(), &chosen);
+	if (chosen != m_led.data() && chosen && m_led)
+		qCDebug(follower_rack_log, "the followers follow another deck now, heard %.3f against %.3f", double(chosen->deck()->heard_gain()), double(m_led->deck()->heard_gain()));
+	m_led = chosen;
 	snurra_live_input::lead_t live;
 	m_live = !lead.playing && other_lead && other_lead(live);
 	if (m_live) {

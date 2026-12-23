@@ -1,6 +1,7 @@
 #ifndef SNURRA_FOLLOWER_RACK_H
 #define SNURRA_FOLLOWER_RACK_H
 
+#include <QPointer>
 #include <QWidget>
 
 #include <functional>
@@ -150,6 +151,7 @@ private:
 	void place_waiting();
 	QLabel *m_waiting = nullptr;
 	bool m_live = false;   /* what comes in leads them now */
+	QPointer<snurra_tile> m_led;   /* the deck they follow now, held over one heard alike */
 	int m_waited = 0;   /* tells in a row it has been so */
 
 	std::function<snurra_engine *()> m_engine_of;

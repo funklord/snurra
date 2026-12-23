@@ -306,7 +306,15 @@ protected:
  * playing a whole player, the track it sounds now, in that track's own
  * frames, tempo and pitch -- where it is heard, its tempo, pitch and
  * stems; nothing playing, a lead that is not.
+ *
+ * `held`, the deck followed until now, stays the lead while it plays and
+ * is heard, until another is heard 3 dB over it: two decks crossing --
+ * a crossfader in the middle, a controller's fader a step either way --
+ * would otherwise turn every follower from file to file, each time
+ * opened, its bars forgotten and its first beat sought again. `chosen`
+ * says which it is.
  */
-snurra_follower::lead_t snurra_follower_lead(const QList<snurra_tile *> &tiles);
+constexpr float SNURRA_FOLLOW_OVER = 1.41f;
+snurra_follower::lead_t snurra_follower_lead(const QList<snurra_tile *> &tiles, const snurra_tile *held = nullptr, snurra_tile **chosen = nullptr);
 
 #endif

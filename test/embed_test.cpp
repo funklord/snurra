@@ -204,6 +204,7 @@ private slots:
 	void a_loop_of_two_plays_a_tune_twice();
 	void a_player_in_a_tile_beats_with_the_track_it_sounds();
 	void a_follower_reads_the_track_a_players_deck_sounds();
+	void the_followers_keep_to_their_deck_as_another_comes_level();
 	void a_browse_knob_and_load_buttons_fill_the_decks();
 	void an_encoder_about_64_steps_both_ways();
 	void a_mixxx_mappings_plain_bindings_move_the_decks();
@@ -2903,6 +2904,74 @@ void embed_test::a_follower_reads_the_track_a_players_deck_sounds() {
 	const double expected = (double(tile->deck()->position_at(lead.at_us)) - double(second)) * 1.25;
 	QVERIFY2(qAbs(double(lead.frame) - expected) < 2, qPrintable(QStringLiteral("at %1, meant %2").arg(lead.frame).arg(expected)));
 	QVERIFY2(lead.frame > 0 && lead.frame < 8 * 48000, qPrintable(QString::number(lead.frame)));
+#endif
+}
+
+/*
+ * Two decks heard alike -- a crossfader in the middle, a controller's
+ * fader a step either way -- do not turn the followers from one to the
+ * other and back: each turn opened the other file, forgot the bars and
+ * sought the first beat again. The deck followed is held until another is
+ * heard 3 dB over it, and a quiet one is passed over.
+ */
+void embed_test::the_followers_keep_to_their_deck_as_another_comes_level() {
+#ifdef CONFIG_SNURRA_DJ
+	QTemporaryDir dir;
+	snurra_node node;
+	snurra_tile *tiles[2] = {};
+	for (int i = 0; i < 2; ++i) {
+		const QString path = dir.filePath(QStringLiteral("tune%1.wav").arg(i));
+		QFile file(path);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav(20 * 48000));
+		file.close();
+		snurra_cache_beats(path, -1, snurra_beat_grid{ 24000, 0, 10, 48000 });
+		snurra_tile_state state;
+		state.source = path;
+		state.duration_us = 20000000;
+		state.sampled_at_us = snurra_clock_us();
+		tiles[i] = node.add_tile(state);
+		QTRY_VERIFY_WITH_TIMEOUT(tiles[i]->beats().valid(), 2000);
+		tiles[i]->set_playing(true);
+	}
+	const QList<snurra_tile *> both{ tiles[0], tiles[1] };
+	QTRY_VERIFY_WITH_TIMEOUT(tiles[0]->deck()->heard_gain() > 0 && tiles[1]->deck()->heard_gain() > 0, 3000);
+	tiles[0]->set_level(80);
+	tiles[1]->set_level(60);
+	QTRY_VERIFY_WITH_TIMEOUT(tiles[1]->deck()->heard_gain() < tiles[0]->deck()->heard_gain(), 2000);
+	snurra_tile *led = nullptr;
+	QCOMPARE(snurra_follower_lead(both, nullptr, &led).source, tiles[0]->state().source);
+	QCOMPARE(led, tiles[0]);
+	/* B a step over A, then under, then over: still A. */
+	int turns = 0;
+	for (const int b : { 82, 78, 83, 79, 84 }) {
+		tiles[1]->set_level(b);
+		/* Heard so by the next callback's end. */
+		QTest::qWait(80);
+		QVERIFY2((tiles[1]->deck()->heard_gain() > tiles[0]->deck()->heard_gain()) == (b > 80), qPrintable(QString::number(b)));
+		snurra_tile *now = nullptr;
+		snurra_follower_lead(both, led, &now);
+		turns += now != led;
+		led = now ? now : led;
+	}
+	QCOMPARE(turns, 0);
+	QCOMPARE(led, tiles[0]);
+	/* Without the deck held, the loudest of the moment: B. */
+	snurra_tile *free = nullptr;
+	snurra_follower_lead(both, nullptr, &free);
+	QCOMPARE(free, tiles[1]);
+	/* A taken well down, B clearly over it: B. */
+	tiles[0]->set_level(30);
+	QTRY_VERIFY_WITH_TIMEOUT(tiles[0]->deck()->heard_gain() * SNURRA_FOLLOW_OVER < tiles[1]->deck()->heard_gain(), 2000);
+	QCOMPARE(snurra_follower_lead(both, led, &led).source, tiles[1]->state().source);
+	QCOMPARE(led, tiles[1]);
+	/* The one held stopped: the other, however quiet. */
+	tiles[1]->set_playing(false);
+	QTRY_VERIFY_WITH_TIMEOUT(!tiles[1]->playing(), 2000);
+	snurra_follower_lead(both, led, &led);
+	QCOMPARE(led, tiles[0]);
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
 #endif
 }
 

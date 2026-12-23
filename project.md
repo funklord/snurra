@@ -4140,6 +4140,26 @@ output, 23 of 24 half beats with a bass in them have it on the root of
 the chord heard with them (the one off where A rings into F); with
 `follow` forced to 0, 10 of 24, and it fails. Off, the low end is quiet
 within a beat.
+**The deck followed is held** (2026-12-23; the holder: "there might be
+some feedback loop problems between the followers ... There might also be
+scanning of the other track that is quiet, if it's playing"). Chosen
+afresh twenty times a second, the deck heard most changed with every
+step either way of two decks heard alike -- a crossfader in the middle,
+a controller's fader jittering a step -- and each change opened the other
+file in every follower, forgot the bars composed and sought the first
+beat again: the followers turned between two tracks. Now the deck
+followed stays the lead while it plays and is heard, until another is
+heard 3 dB over it (`SNURRA_FOLLOW_OVER`), and it is looked at first, so
+a quieter deck playing beside it is not read for its beats at all.
+Tested in `the_followers_keep_to_their_deck_as_another_comes_level`: B
+stepped over and under A five times, no turn; with no margin, five.
+Looked at and not a loop: a follower makes sound and hears none --
+each reads the deck's file, and the loudness `dynamics` follows is
+measured before any follower is added; the kicks heard in the output
+light the meters only; the first beat found is shared between the
+followers of a file, the first found kept and only one set by hand put
+over it; and live input takes snurra's own sound out, followers
+included, where it is this computer's own output.
 **Step 3, the same day: its panel.** A BASS button on the decks'
 row opens it in a window of its own, as the touch pad's: a switch, the
 line's eight knobs above and the sound's six below, each with its word

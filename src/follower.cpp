@@ -617,11 +617,18 @@ void snurra_follower::play(float *out, int frames, int rate, int64_t present_us)
 	}
 }
 
-snurra_follower::lead_t snurra_follower_lead(const QList<snurra_tile *> &tiles) {
+snurra_follower::lead_t snurra_follower_lead(const QList<snurra_tile *> &tiles, const snurra_tile *held, snurra_tile **chosen) {
 	snurra_follower::lead_t lead;
+	if (chosen) *chosen = nullptr;
 	float loudest = SNURRA_FOLLOW_LEAST;
-	for (snurra_tile *tile : tiles) {
-		if (!tile || !tile->playing() || tile->deck()->heard_gain() <= loudest) continue;
+	/* The one held counted 3 dB louder than it is, so another must be so
+	 * much over it; first, so that one heard alike after it does not win. */
+	QList<snurra_tile *> order = tiles;
+	if (held && order.removeOne(const_cast<snurra_tile *>(held))) order.prepend(const_cast<snurra_tile *>(held));
+	for (snurra_tile *tile : order) {
+		if (!tile || !tile->playing() || tile->deck()->heard_gain() <= SNURRA_FOLLOW_LEAST) continue;
+		const float heard = tile->deck()->heard_gain() * (tile == held ? SNURRA_FOLLOW_OVER : 1.0f);
+		if (heard <= loudest) continue;
 		snurra_deck *sound = tile->deck();
 		const int64_t at_us = snurra_clock_us();
 		/* A deck playing a whole player (sec 3f) is followed through the
@@ -650,7 +657,8 @@ snurra_follower::lead_t snurra_follower_lead(const QList<snurra_tile *> &tiles) 
 		 * the first time; a grid a person set is theirs, and stays. */
 		std::shared_ptr<const snurra_beat_map> map = snurra_beat_map_of(played.sound_source(), played.audio_track, grid);
 		if (!grid.valid() && !(map && map->valid())) continue;
-		loudest = sound->heard_gain();
+		loudest = heard;
+		if (chosen) *chosen = tile;
 		lead.map = map;
 		lead.structure = snurra_structure_known(played.sound_source(), played.audio_track, grid);
 		lead.source = played.sound_source();
