@@ -29,7 +29,7 @@ QSettings settings() { return QSettings(QStringLiteral("snurra"), QStringLiteral
 
 snurra_follower_panel::snurra_follower_panel(const char *word, int number, const words_t &words, const std::vector<knob_spec> &knobs,
                                              std::function<snurra_follower *()> follower, QWidget *parent, const choice_spec &choice,
-                                             const std::vector<style_spec> &styles)
+                                             const std::vector<style_spec> &styles, const choice_spec &patterns)
         : QWidget(parent), m_word(number > 1 ? QString::fromLatin1(word) + QString::number(number) : QString::fromLatin1(word)), m_follower(std::move(follower)) {
 	setObjectName(QStringLiteral("snurra-%1-panel").arg(m_word));
 	QVBoxLayout *column = new QVBoxLayout(this);
@@ -84,36 +84,25 @@ snurra_follower_panel::snurra_follower_panel(const char *word, int number, const
 	m_plays_grid = new QGridLayout(m_plays);
 	m_sounds_grid = new QGridLayout(m_sounds);
 	for (QGridLayout *grid : { m_plays_grid, m_sounds_grid }) grid->setContentsMargins(0, 0, 0, 0);
-	if (!choice.items.empty()) {
-		m_choice_name = choice.name;
-		m_choice = new snurra_choice(this);
-		m_choice->setObjectName(QStringLiteral("snurra-%1-%2").arg(m_word, QLatin1String(choice.name)));
-		m_choice->setAccessibleName(choice.says.section(QLatin1Char(':'), 0, 0));
-		m_choice->setToolTip(choice.says);
-		for (const auto &item : choice.items) {
-			m_choice->addItem(item.second);
-			m_choice_words.push_back(item.first);
-		}
-		const QString key = QStringLiteral("%1/%2").arg(m_word, QLatin1String(choice.name));
-		const QByteArray chosen = kept.value(key).toString().toLatin1();
-		for (size_t i = 0; i < m_choice_words.size(); ++i)
-			if (chosen == m_choice_words[i]) m_choice->setCurrentIndex(int(i));
-		connect(m_choice, &QComboBox::currentIndexChanged, this, [this, key](int index) {
-			/* The first is the default, and kept as nothing. */
-			QSettings kept = settings();
-			if (index <= 0) kept.remove(key);
-			else kept.setValue(key, QLatin1String(m_choice_words[size_t(index)]));
-			qCDebug(follower_panel_log, "%s: instrument %s", qPrintable(m_word), index >= 0 ? m_choice_words[size_t(index)] : "none");
-			changed();
-		});
-		top->addWidget(m_choice);
+	m_list = make_list(choice, kept);
+	if (m_list.box) top->addWidget(m_list.box);
+	m_patterns = make_list(patterns, kept);
+	if (m_patterns.box) {
+		/* In the head beside its switch, so what it plays is in sight
+		 * folded too, sharing the head's room: wide enough for its
+		 * names where the panel is, down to a few letters on a phone,
+		 * its list saying each whole. Beside "one", with the instrument
+		 * and the presets, it left no room at a phone's 317 pixels. */
+		m_patterns.box->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+		m_patterns.box->setMinimumContentsLength(1);
+		m_head->insertWidget(1, m_patterns.box, 1);
 	}
 	if (!styles.empty()) {
 		QToolButton *style = new QToolButton(this);
 		style->setObjectName(QStringLiteral("snurra-%1-style").arg(m_word));
-		style->setText(tr("style"));
-		style->setAccessibleName(tr("Style"));
-		style->setToolTip(tr("Knobs set together for a style, each then yours to move"));
+		style->setText(tr("preset"));
+		style->setAccessibleName(tr("Preset"));
+		style->setToolTip(tr("Knobs and pattern set together for a style, each then yours to move"));
 		style->setPopupMode(QToolButton::InstantPopup);
 		QMenu *menu = new QMenu(style);
 		for (const style_spec &one : styles) {
@@ -396,19 +385,66 @@ void snurra_follower_panel::changed() {
 	if (snurra_follower *follower = m_follower()) set_up(follower);
 }
 
+snurra_follower_panel::list_t snurra_follower_panel::make_list(const choice_spec &spec, QSettings &kept) {
+	list_t list;
+	if (spec.items.empty()) return list;
+	list.name = spec.name;
+	list.box = new snurra_choice(this);
+	list.box->setObjectName(QStringLiteral("snurra-%1-%2").arg(m_word, QLatin1String(spec.name)));
+	list.box->setAccessibleName(spec.says.section(QLatin1Char(':'), 0, 0));
+	list.box->setToolTip(spec.says);
+	for (const auto &item : spec.items) {
+		list.box->addItem(item.second);
+		list.words.push_back(item.first);
+	}
+	const QString key = QStringLiteral("%1/%2").arg(m_word, QLatin1String(spec.name));
+	const QByteArray chosen = kept.value(key).toString().toLatin1();
+	for (size_t i = 0; i < list.words.size(); ++i)
+		if (chosen == list.words[i]) list.box->setCurrentIndex(int(i));
+	if (!chosen.isEmpty() && list.box->currentIndex() <= 0 && chosen != list.words[0])
+		qCInfo(follower_panel_log, "%s: %s \"%s\" kept is none of this build's; the default taken", qPrintable(m_word), spec.name, chosen.constData());
+	const std::vector<const char *> words = list.words;
+	const QByteArray name = list.name;
+	connect(list.box, &QComboBox::currentIndexChanged, this, [this, key, words, name](int index) {
+		/* The first is the default, and kept as nothing. */
+		QSettings kept = settings();
+		if (index <= 0) kept.remove(key);
+		else kept.setValue(key, QLatin1String(words[size_t(index)]));
+		qCDebug(follower_panel_log, "%s: %s %s", qPrintable(m_word), name.constData(), index >= 0 ? words[size_t(index)] : "none");
+		changed();
+	});
+	return list;
+}
+
+bool snurra_follower_panel::take_list(const list_t &list, const QString &control, double at, int step, bool relative) {
+	if (!list.box || control != QStringLiteral("%1_%2").arg(m_word, QLatin1String(list.name))) return false;
+	/* A knob's place along the list, or a step to the next. */
+	const int count = list.box->count();
+	const int index = relative ? list.box->currentIndex() + (step > 0 ? 1 : step < 0 ? -1 : 0) : int(at * count);
+	list.box->setCurrentIndex(std::clamp(index, 0, count - 1));
+	return true;
+}
+
 void snurra_follower_panel::use_style(const style_spec &style) {
 	qCDebug(follower_panel_log, "%s: style %s", qPrintable(m_word), qPrintable(style.caption));
+	/* A style is a pattern too: the default one where it names none. */
+	if (m_patterns.box) m_patterns.box->setCurrentIndex(0);
 	for (const auto &[name, value] : style.values) {
-		if (m_choice && m_choice_name == name) {
-			m_choice->setCurrentIndex(std::clamp(value, 0, m_choice->count() - 1));
-			continue;
-		}
+		bool listed = false;
+		for (const list_t *list : { &m_list, &m_patterns })
+			if (list->box && list->name == name) {
+				list->box->setCurrentIndex(std::clamp(value, 0, list->box->count() - 1));
+				listed = true;
+			}
+		if (listed) continue;
 		for (const knob_t &one : m_knobs)
 			if (qstrcmp(one.name, name) == 0) one.knob->setValue(std::clamp(value, one.least, one.most));
 	}
 }
 
-int snurra_follower_panel::choice() const { return m_choice ? std::max(0, m_choice->currentIndex()) : 0; }
+int snurra_follower_panel::choice() const { return m_list.box ? std::max(0, m_list.box->currentIndex()) : 0; }
+
+int snurra_follower_panel::pattern() const { return m_patterns.box ? std::max(0, m_patterns.box->currentIndex()) : 0; }
 
 int snurra_follower_panel::value(const char *name) const {
 	for (const knob_t &one : m_knobs)
@@ -420,7 +456,8 @@ QList<QPair<QString, QWidget *>> snurra_follower_panel::controls() const {
 	QList<QPair<QString, QWidget *>> all;
 	all.append({ m_word + QStringLiteral("_on"), m_on });
 	all.append({ m_word + QStringLiteral("_one"), m_one });
-	if (m_choice) all.append({ QStringLiteral("%1_%2").arg(m_word, QLatin1String(m_choice_name)), m_choice });
+	for (const list_t *list : { &m_list, &m_patterns })
+		if (list->box) all.append({ QStringLiteral("%1_%2").arg(m_word, QLatin1String(list->name)), list->box });
 	for (const auto &one : m_row_buttons) all.append({ QStringLiteral("%1_%2").arg(m_word, QLatin1String(one.first)), one.second });
 	for (const knob_t &one : m_knobs) all.append({ QStringLiteral("%1_%2").arg(m_word, QLatin1String(one.name)), one.knob });
 	return all;
@@ -443,13 +480,7 @@ bool snurra_follower_panel::take(const QString &control, double at, int step, bo
 		}
 		return true;
 	}
-	if (m_choice && control == QStringLiteral("%1_%2").arg(m_word, QLatin1String(m_choice_name))) {
-		/* A knob's place along the list, or a step to the next. */
-		const int count = m_choice->count();
-		const int index = relative ? m_choice->currentIndex() + (step > 0 ? 1 : step < 0 ? -1 : 0) : int(at * count);
-		m_choice->setCurrentIndex(std::clamp(index, 0, count - 1));
-		return true;
-	}
+	if (take_list(m_list, control, at, step, relative) || take_list(m_patterns, control, at, step, relative)) return true;
 	for (const knob_t &one : m_knobs) {
 		if (control != QStringLiteral("%1_%2").arg(m_word, QLatin1String(one.name))) continue;
 		const int span = one.most - one.least;

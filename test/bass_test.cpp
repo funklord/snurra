@@ -15,6 +15,7 @@
 #include "snurra/clock.h"
 #include "snurra/drum_follower.h"
 #include "test_bytes.h"
+#include "follower_bars.h"
 
 namespace {
 constexpr int RATE = 48000;
@@ -97,6 +98,7 @@ private slots:
 	void the_bars_first_beat_is_heard_where_the_chords_change();
 	void the_follower_finds_the_bars_when_the_grid_starts_mid_bar();
 	void the_bass_and_the_drums_keep_one_bar_between_them();
+	void the_default_pattern_composes_as_before();
 };
 
 /*
@@ -778,4 +780,50 @@ int run_bass_tests(int argc, char **argv) {
 	return QTest::qExec(&test, argc, argv);
 }
 
+
+/*
+ * The line as the default pattern composes it, bar by bar, held to what it
+ * composed before there were patterns to choose from: a person's settings
+ * sound as they did. Three asks -- as made, funk's touches, a drone --
+ * eight bars each from one seed, over a pattern of chords made by hand.
+ */
+void bass_test::the_default_pattern_composes_as_before() {
+	const auto composed = [](snurra_bass_params asked) {
+		snurra_bass_composer composer(5);
+		QString text;
+		for (int64_t bar = 0; bar < 8; ++bar) {
+			snurra_bass_beat beats[4];
+			follower_bars::harmony_of(bar, beats);
+			const snurra_bass_bar notes = composer.compose(beats, bar < 4 ? -1 : 21, asked, bar);
+			for (const snurra_bass_step &step : notes) {
+				if (step.on) {
+					text += QStringLiteral("%1,%2,%3,%4,%5 ").arg(step.pitch).arg(follower_bars::hundredths(step.steps), follower_bars::hundredths(step.velocity))
+					                .arg(int(step.glide)).arg(int(step.ghost));
+				} else {
+					text += QStringLiteral(". ");
+				}
+			}
+			text += QLatin1Char('\n');
+		}
+		return text;
+	};
+	snurra_bass_params funk;
+	funk.octaves = 0.5f;
+	funk.ghosts = 0.5f;
+	funk.early = 0.5f;
+	funk.first = 1;
+	funk.memory = 0.4f;
+	funk.phrase = 2;
+	funk.density = 0.7f;
+	funk.tension = 0.7f;
+	funk.length = 0.95f;
+	snurra_bass_params drone;
+	drone.follow = 0;
+	drone.density = 0.1f;
+	drone.push = 0.5f;
+	const QString made = composed(snurra_bass_params()), funky = composed(funk), droned = composed(drone);
+	QCOMPARE(follower_bars::digest(made), QStringLiteral("fb413c82221de882"));
+	QCOMPARE(follower_bars::digest(funky), QStringLiteral("10b4591a6b95aeb9"));
+	QCOMPARE(follower_bars::digest(droned), QStringLiteral("2bac0267b966880e"));
+}
 #include "bass_test.moc"

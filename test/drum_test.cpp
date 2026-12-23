@@ -15,6 +15,7 @@
 #include "snurra/fx.h"
 #include "snurra/clock.h"
 #include "test_bytes.h"
+#include "follower_bars.h"
 
 namespace {
 constexpr int RATE = 48000;
@@ -105,6 +106,7 @@ private slots:
 	void a_sound_of_ones_own_is_played_at_the_tone();
 	void a_fill_starts_in_time_and_never_late();
 	void every_fill_is_one_gesture_and_lands_together();
+	void the_default_pattern_composes_as_before();
 };
 
 /* A kick on the first beat's first sixteenth, a hat on its third, and a
@@ -580,4 +582,38 @@ int run_drum_tests(int argc, char **argv) {
 	return QTest::qExec(&test, argc, argv);
 }
 
+
+/*
+ * The bars as the default pattern composes them, held to what it composed
+ * before there were patterns to choose from: a person's settings sound as
+ * they did. Two asks -- as made, and busy, broken and following -- eight
+ * bars each from one seed, over a track's drums made by hand.
+ */
+void drum_test::the_default_pattern_composes_as_before() {
+	const auto composed = [](snurra_drum_params asked) {
+		snurra_drum_composer composer(5);
+		QString text;
+		for (int64_t bar = 0; bar < 8; ++bar) {
+			snurra_drum_beat beats[4];
+			follower_bars::drums_of(bar, beats);
+			const snurra_drum_bar hits = composer.compose(beats, asked, bar);
+			for (const snurra_drum_step &step : hits)
+				text += QStringLiteral("%1,%2,%3 ").arg(follower_bars::hundredths(step.velocity[0]), follower_bars::hundredths(step.velocity[1]),
+				                                       follower_bars::hundredths(step.velocity[2]));
+			text += QLatin1Char('\n');
+		}
+		return text;
+	};
+	snurra_drum_params busy;
+	busy.density = 0.8f;
+	busy.broken = 0.6f;
+	busy.ghost = 0.6f;
+	busy.fill = 0.8f;
+	busy.memory = 0.3f;
+	busy.phrase = 2;
+	busy.follow = 0.7f;
+	busy.space = 0.3f;
+	QCOMPARE(follower_bars::digest(composed(snurra_drum_params())), QStringLiteral("40d5818cb977323a"));
+	QCOMPARE(follower_bars::digest(composed(busy)), QStringLiteral("80b3271047f65a1c"));
+}
 #include "drum_test.moc"

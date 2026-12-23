@@ -61,11 +61,13 @@ public:
 		QString says;
 		std::vector<std::pair<const char *, QString>> items;
 	};
-	/* A style: knobs set together from its menu (the holder 2026-12-15:
-	 * the bass "can be even better with more settings"), each value then
-	 * kept as the person's choice and theirs to move; a knob's name and
-	 * its value as the knob has it, or "voice" and the instrument's place
-	 * in the list. */
+	/* A style, a preset: knobs set together from its menu (the holder
+	 * 2026-12-15: the bass "can be even better with more settings";
+	 * 2026-12-23: "more presets"), each value then kept as the person's
+	 * choice and theirs to move; a knob's name and its value as the knob
+	 * has it, or the instrument list's name ("voice", "kit") and its place
+	 * in the list, or "pattern" and the pattern's. A style naming no
+	 * pattern means the first, the default one. */
 	struct style_spec {
 		QString caption;
 		std::vector<std::pair<const char *, int>> values;
@@ -102,6 +104,9 @@ public:
 	int value(const char *name) const;
 	/* The instrument chosen, 0 where there is no list. */
 	int choice() const;
+	/* The pattern chosen (project.md #follower-patterns), 0 where there
+	 * is no list of them. */
+	int pattern() const;
 	/* Each control's name for a controller and its widget; and a
 	 * controller's message for one: a position 0 to 1, or a step, or a
 	 * press. False for a name not its own. */
@@ -116,7 +121,7 @@ protected:
 	 * the engine is made when it is needed. */
 	snurra_follower_panel(const char *word, int number, const words_t &words, const std::vector<knob_spec> &knobs,
 	                      std::function<snurra_follower *()> follower, QWidget *parent, const choice_spec &choice = {},
-	                      const std::vector<style_spec> &styles = {});
+	                      const std::vector<style_spec> &styles = {}, const choice_spec &patterns = {});
 	/* A field of a follower's own in its head, there folded too -- the
 	 * voice's words -- and its buttons, beside "one", that a controller may
 	 * press, each by a name. */
@@ -167,9 +172,15 @@ private:
 	QFrame *m_rule = nullptr;
 	QGridLayout *m_plays_grid = nullptr, *m_sounds_grid = nullptr;
 	QList<QWidget *> m_line_cells, m_sound_cells;
-	snurra_choice *m_choice = nullptr;
-	QByteArray m_choice_name;
-	std::vector<const char *> m_choice_words;
+	/* A list: the instrument's, or the pattern's. */
+	struct list_t {
+		snurra_choice *box = nullptr;
+		QByteArray name;
+		std::vector<const char *> words;
+	};
+	list_t make_list(const choice_spec &spec, class QSettings &kept);
+	bool take_list(const list_t &list, const QString &control, double at, int step, bool relative);
+	list_t m_list, m_patterns;
 	/* The arrangement made: side by side, and each group's columns. */
 	bool m_beside = false;
 	int m_plays_columns = 0, m_sounds_columns = 0;

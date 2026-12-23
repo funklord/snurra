@@ -18,6 +18,7 @@
 #include "snurra/organ_follower.h"
 #include "snurra/clock.h"
 #include "test_bytes.h"
+#include "follower_bars.h"
 
 namespace {
 constexpr int RATE = 48000;
@@ -107,6 +108,7 @@ private slots:
 	void the_organ_sounds_its_drawbars_and_the_house_organ_dies();
 	void the_organ_follower_plays_a_files_chords();
 	void a_follower_plays_on_wherever_the_deck_jumps();
+	void the_default_patterns_compose_as_before();
 };
 
 /*
@@ -750,5 +752,72 @@ int run_chord_tests(int argc, char **argv) {
 	return QTest::qExec(&test, argc, argv);
 }
 
+
+/*
+ * The chords and the guitar's strokes as their default patterns compose
+ * them, held to what they composed before there were patterns to choose
+ * from: a person's settings sound as they did (the organ plays the chord
+ * composer's). Two asks each, eight bars from one seed, over a pattern of
+ * chords made by hand.
+ */
+void chord_test::the_default_patterns_compose_as_before() {
+	const std::array<float, 4> harmony{ { 1, 0.5f, 1, 0.2f } };
+	const auto chords = [&harmony](snurra_chord_params asked) {
+		snurra_chord_composer composer(5);
+		QString text;
+		for (int64_t bar = 0; bar < 8; ++bar) {
+			snurra_bass_beat beats[4];
+			follower_bars::harmony_of(bar, beats);
+			const snurra_chord_bar made = composer.compose(beats, harmony, bar < 4 ? -1 : 21, asked, bar);
+			for (const snurra_chord_step &step : made) {
+				if (step.on) {
+					text += QStringLiteral("%1,%2,%3,%4,%5 ").arg(step.bottom).arg(step.mask).arg(int(step.open))
+					                .arg(follower_bars::hundredths(step.velocity), follower_bars::hundredths(step.steps));
+				} else {
+					text += QStringLiteral(". ");
+				}
+			}
+			text += QLatin1Char('\n');
+		}
+		return text;
+	};
+	const auto strokes = [&harmony](snurra_guitar_params asked) {
+		snurra_guitar_composer composer(5);
+		QString text;
+		for (int64_t bar = 0; bar < 8; ++bar) {
+			snurra_bass_beat beats[4];
+			follower_bars::harmony_of(bar, beats);
+			const snurra_guitar_bar made = composer.compose(beats, harmony, bar < 4 ? -1 : 21, asked, bar);
+			for (const snurra_guitar_step &step : made) {
+				if (step.on) {
+					text += QStringLiteral("%1,%2,%3,%4,%5,%6,%7 ").arg(step.bottom).arg(step.mask).arg(int(step.up)).arg(int(step.dead)).arg(step.string)
+					                .arg(follower_bars::hundredths(step.velocity), follower_bars::hundredths(step.steps));
+				} else {
+					text += QStringLiteral(". ");
+				}
+			}
+			text += QLatin1Char('\n');
+		}
+		return text;
+	};
+	snurra_chord_params stabs;
+	stabs.density = 0.7f;
+	stabs.push = -0.8f;
+	stabs.colour = 0.8f;
+	stabs.spread = 0.8f;
+	stabs.smooth = 0;
+	stabs.memory = 0.3f;
+	stabs.length = 0.4f;
+	snurra_guitar_params picked;
+	picked.pick = 1;
+	picked.mute = 0.2f;
+	picked.density = 0.5f;
+	picked.push = 0.5f;
+	picked.memory = 0.3f;
+	QCOMPARE(follower_bars::digest(chords(snurra_chord_params())), QStringLiteral("87dfeea7dcd57cca"));
+	QCOMPARE(follower_bars::digest(chords(stabs)), QStringLiteral("84f7c00592d15604"));
+	QCOMPARE(follower_bars::digest(strokes(snurra_guitar_params())), QStringLiteral("02cbe8d55cb0139e"));
+	QCOMPARE(follower_bars::digest(strokes(picked)), QStringLiteral("b5c813c738168290"));
+}
 #include "chord_test.moc"
 
