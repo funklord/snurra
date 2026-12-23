@@ -1543,7 +1543,13 @@ a phone could never identify). **Identify**, a button in the
   without). Not yet: the crossfade's other half has no handle of its own;
   it follows the fade in. **The ruler's bars** come from the first track
   with beats, not the top one: a beatless track put on top took them from
-  every lane.
+  every lane. **Pulled out**, a track's panel stays out on another track of
+  the window it left, which had none at all; and alone in its own window it
+  begins at that timeline's start, not at the "+0:43.0" it came in at
+  (`a_track_pulled_out_leaves_the_panel_and_starts_at_its_start`). **A
+  track playing as it joins keeps its tempo**, as it keeps its lane: matched
+  then, it would be heard to change speed; one paused takes the tempo of
+  the lane it comes in on, and sync matches a playing one by hand.
 
 **"Tiny" kept honest by building in steps**, each usable before the
 next: (1) the tile -- one file, play/pause/seek, opened at the pointer,

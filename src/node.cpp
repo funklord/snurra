@@ -1252,9 +1252,17 @@ void snurra_node::drop_tile(snurra_tile *tile) {
 	 * up behind it as from the timeline's start -- the next tile takes it. */
 	const QList<snurra_tile *> tiles = lane(tile->row());
 	if (tiles.size() > 1 && tiles.first() == tile) tiles.at(1)->set_lane_start_us(tile->lane_start_us());
+	const bool had_panel = tile->controls();
 	if (!m_tiles.removeOne(tile)) return;
 	m_crossed.remove(tile);
 	m_may_narrow = true;   /* fitted to what is left (place_tiles) */
+	/* The panel out on it stays out, on another: pulled out with it, the
+	 * window it left had no controls at all, only its grip (the
+	 * evaluation of 2026-12-23). */
+	if (had_panel && !m_tiles.isEmpty()) {
+		snurra_tile *next = m_current && m_current != tile && m_tiles.contains(m_current) ? m_current.data() : m_tiles.first();
+		next->set_controls(true);
+	}
 	m_grid->removeWidget(tile);
 	m_grid->removeWidget(tile->drawer_above());
 	m_grid->removeWidget(tile->drawer_below());
@@ -3101,6 +3109,11 @@ void snurra_node::take(QLocalSocket *socket, const snurra_wire::message &m) {
 	QList<snurra_tile_state> states = m.states;
 	if (m_tiles.isEmpty() && states.size() == 1 && !states.first().player.empty())
 		states = snurra_player_tracks(states.first(), m_engine->rate());
+	/* One track alone into an empty window -- pulled out of another -- is
+	 * at its timeline's start: it kept the lane's "+0:43.0" it came in at
+	 * there, playing from 0 here (the evaluation of 2026-12-23). */
+	else if (m_tiles.isEmpty() && states.size() == 1)
+		states.first().lane_start_us = 0;
 	const bool joining = !m_tiles.isEmpty();
 	int64_t begin = 0;
 	if (joining) {

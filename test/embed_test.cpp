@@ -365,6 +365,7 @@ private slots:
 	void a_lane_moves_with_the_pointer_as_it_is_dragged();
 	void a_fade_handle_fades_a_lane_and_crosses_the_one_under_it();
 	void a_crossfade_takes_the_nearest_lane_and_moves_with_its_own();
+	void a_track_pulled_out_leaves_the_panel_and_starts_at_its_start();
 	void a_lane_put_in_plays_in_time_with_the_one_it_comes_in_on();
 	void a_window_dragged_over_a_player_is_shown_where_it_will_land();
 	void a_file_dragged_over_a_player_is_shown_where_it_will_land();
@@ -1774,6 +1775,42 @@ void embed_test::a_lane_put_in_plays_in_time_with_the_one_it_comes_in_on() {
 	}
 	qInfo("B's clicks from A's, ms: %s", qPrintable(said.join(QLatin1Char(' '))));
 	QVERIFY2(worst < 0.004, qPrintable(QStringLiteral("at worst %1 ms: %2").arg(worst * 1000).arg(said.join(QLatin1Char(' ')))));
+}
+
+/*
+ * A track pulled out of a window (the evaluation of 2026-12-23): the
+ * panel that was out on it stays out on another of the window it left;
+ * and where it comes alone into a window of its own, it begins at that
+ * timeline's start, not at the "+0:43.0" it came in at in the other.
+ */
+void embed_test::a_track_pulled_out_leaves_the_panel_and_starts_at_its_start() {
+	snurra_node node;
+	snurra_tile_state a_state = placed(QStringLiteral("a"), 0, 0), b_state = placed(QStringLiteral("b"), 1, 0);
+	a_state.controls = true;
+	snurra_tile *a = node.add_tile(a_state);
+	snurra_tile *b = node.add_tile(b_state);
+	node.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&node));
+	QTRY_VERIFY_WITH_TIMEOUT(a->controls(), 2000);
+	emit a->close_requested(a);
+	QTRY_COMPARE_WITH_TIMEOUT(node.tile_count(), 1, 2000);
+	QVERIFY2(b->controls(), "the window it left has no panel");
+
+	snurra_node alone;
+	QVERIFY(alone.listen());
+	snurra_tile_state late = placed(QStringLiteral("late"), 3, 0);
+	late.lane_start_us = 43000000;
+	snurra_wire::message offer;
+	offer.type = snurra_wire::OFFER;
+	offer.token = QStringLiteral("pulled-out");
+	offer.states << late;
+	QLocalSocket giver;
+	giver.connectToServer(alone.socket_path());
+	QVERIFY(giver.waitForConnected(2000));
+	giver.write(snurra_wire::encode(offer));
+	giver.flush();
+	QTRY_COMPARE_WITH_TIMEOUT(alone.tile_count(), 1, 3000);
+	QCOMPARE(alone.findChildren<snurra_tile *>().first()->lane_start_us(), qint64(0));
 }
 
 /*
