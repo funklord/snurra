@@ -136,7 +136,31 @@ struct snurra_bass_params {
 	float first = 0;
 	float early = 0;
 	float swing = 0;
+	/* The pattern, one of snurra_bass_pattern: which family of lines the
+	 * knobs above shape (project.md #follower-patterns). */
+	int pattern = 0;
 };
+
+/* The bass's patterns (the holder 2026-12-23: "more types of patterns"):
+ * each a rule for where its notes fall, its steps sure, likely, possible
+ * or rare, and which part of the chord each plays. Busy takes in the less
+ * sure as it is turned up; follow, space, length, lowest and the funk and
+ * disco knobs work on each as on the first; memory keeps its draws. The
+ * first is the follower's own, as it was before there were others. */
+enum snurra_bass_pattern {
+	SNURRA_BASS_OWN,       /* a riff of the follower's own, pushed and moved by the knobs */
+	SNURRA_BASS_WALKING,   /* a note each beat, a chord tone or a step, never the same twice, leading into the next chord */
+	SNURRA_BASS_DISCO,     /* octaves: each eighth, the root on the beat and the octave between */
+	SNURRA_BASS_ROLLING,   /* the three sixteenths after each kick on the root, the kick's own left */
+	SNURRA_BASS_ONE_DROP,  /* reggae: the bar's first held, the third and fifth answering, a lead into the next */
+	SNURRA_BASS_ACID_LINE, /* a 303's sixteenths: root, octave and the minor's notes, accented and slid by its draws */
+	SNURRA_BASS_DUB,       /* the root held long and low, a fifth and an octave in the space after */
+	SNURRA_BASS_PATTERNS
+};
+/* How a pattern leans to a note on `step`: 1 sure, 0.7 likely, 0.4
+ * possible, 0.15 rare, 0.03 hardly; 0 for the follower's own, which has
+ * its rule rather than a line. */
+float snurra_bass_leaning(int pattern, int step);
 
 /* The bass's instruments (the holder 2026-12-15: "what is lacking is a
  * variety in the bass instrument"). */
@@ -188,6 +212,9 @@ private:
 	};
 	void make_rhythm(riff_t &riff, const snurra_bass_beat beats[4], const snurra_bass_params &asked, int from = 0);
 	role_t pick_role(int step, const snurra_bass_params &asked);
+	/* A bar of a pattern other than the follower's own, from the riff's
+	 * draws. */
+	snurra_bass_bar patterned(const riff_t &riff, const snurra_bass_beat beats[4], const snurra_bass_params &asked, int lowest) const;
 	/* A phrase's bars, each a riff. */
 	std::array<riff_t, 4> m_riffs{};
 	std::array<snurra_bass_chord, 4> m_chords{};

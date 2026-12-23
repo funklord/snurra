@@ -174,6 +174,48 @@ namespace {
 constexpr float METRIC[16] = { 1.0f, 0.3f, 0.5f, 0.3f, 0.8f, 0.3f, 0.5f, 0.3f, 0.9f, 0.3f, 0.5f, 0.3f, 0.8f, 0.3f, 0.5f, 0.3f };
 }
 
+namespace {
+/* The patterns, each a line of sixteen leanings -- X sure, x likely, o
+ * possible, . rare, - hardly -- and a line of the chord's parts its
+ * notes play: r root, o octave, f fifth, t third, s a step of the scale,
+ * a a semitone under the next beat's root, ? drawn (the acid's), w walked
+ * (the walking's). Busy takes in X alone at none, X and x at the
+ * default, everything but - at its most. */
+struct pattern_t {
+	const char *lean, *part;
+};
+constexpr pattern_t PATTERNS[SNURRA_BASS_PATTERNS] = {
+	{ nullptr, nullptr },
+	/* walking: a note each beat; at its busiest a skip before the next */
+	{ "X--.X--.X--.X--.", "w--sw--sw--sw--s" },
+	/* disco: root, octave, each eighth; the sixteenth before the beat */
+	{ "X-X.X-X.X-X.X-X.", "r-oor-oor-oor-oo" },
+	/* rolling */
+	{ "-XxX-XxX-XxX-XxX", "-rrr-rrr-rrr-rro" },
+	/* one drop */
+	{ "X-----x-X-x---o-", "r-----t-r-f---a-" },
+	/* acid */
+	{ "XxoxXoxxXxoxXoxx", "r???????r???????" },
+	/* dub */
+	{ "X------x--o---.-", "r------f--o---a-" },
+};
+
+float leaning(char said) {
+	switch (said) {
+	case 'X': return 1.0f;
+	case 'x': return 0.7f;
+	case 'o': return 0.4f;
+	case '.': return 0.15f;
+	default: return 0.03f;
+	}
+}
+}
+
+float snurra_bass_leaning(int pattern, int step) {
+	if (pattern <= SNURRA_BASS_OWN || pattern >= SNURRA_BASS_PATTERNS || step < 0 || step > 15) return 0;
+	return leaning(PATTERNS[pattern].lean[step]);
+}
+
 /* The riff's rhythm and parts from step `from` on, those before kept: a
  * whole bar, or the second half of an answering one. */
 void snurra_bass_composer::make_rhythm(riff_t &riff, const snurra_bass_beat beats[4], const snurra_bass_params &asked, int from) {
@@ -214,6 +256,80 @@ void snurra_bass_composer::make_rhythm(riff_t &riff, const snurra_bass_beat beat
 	riff.made = true;
 }
 
+snurra_bass_bar snurra_bass_composer::patterned(const riff_t &riff, const snurra_bass_beat beats[4], const snurra_bass_params &asked, int lowest) const {
+	const pattern_t &pattern = PATTERNS[asked.pattern];
+	auto root_note = [lowest](int pc) { return lowest + ((pc - lowest % 12) % 12 + 12) % 12; };
+	const float density = std::clamp(asked.density, 0.0f, 1.0f), space = std::clamp(asked.space, 0.0f, 1.0f);
+	const float mark = std::max(0.1f, 0.85f - 0.9f * density);
+	snurra_bass_bar bar;
+	int last = -1;
+	for (int s = 0; s < 16; ++s) {
+		const float lean = leaning(pattern.lean[s]);
+		if (lean < mark) continue;
+		/* Room left where the track's own bass is, but never on a sure
+		 * step: the pattern's own. */
+		const snurra_bass_beat &beat = beats[s / 4];
+		const float kick = beat.heard ? beat.low[size_t(s % 4)] : (s % 4 == 0 ? 1.0f : 0.0f);
+		if (lean < 1 && space * std::clamp(3 * beat.bass * kick, 0.0f, 1.0f) > 0.5f) continue;
+		const snurra_bass_chord &chord = m_chords[size_t(s / 4)];
+		/* The next beat's chord; the bar's last beat leads to its first,
+		 * the riff's own turn. */
+		const snurra_bass_chord &next = m_chords[size_t((s / 4 + 1) % 4)];
+		const int base = root_note(chord.root), third = base + (chord.minor ? 3 : 4);
+		const float die = riff.dice[size_t(s)];
+		int pitch = base;
+		switch (pattern.part[s]) {
+		case 'o': pitch = base + 12; break;
+		case 'f': pitch = base + 7; break;
+		case 't': pitch = third; break;
+		case 's': {
+			/* A step of the scale from the beat's note toward the next
+			 * beat's root. */
+			const int to = root_note(next.root);
+			pitch = last < 0 ? base + 2 : last + (to >= last ? 2 : -2);
+			if (pitch == last) pitch += 1;
+			break;
+		}
+		case 'a': pitch = root_note(next.root) - 1; break;
+		case '?': {
+			/* The acid's: mostly the root, then its octave, the minor
+			 * third, the flat seventh and the fifth. */
+			const int steps[8] = { 0, 0, 0, 12, 12, 3, 10, 7 };
+			pitch = base + steps[std::min(7, int(die * 8))];
+			break;
+		}
+		case 'w': {
+			/* Walked: the root where the chord comes in; then a chord
+			 * tone; and where the next beat's chord is another, a step
+			 * or a semitone into its root -- never the note before. */
+			const bool arrives = s == 0 || chord.root != m_chords[size_t(s / 4 - 1)].root || chord.minor != m_chords[size_t(s / 4 - 1)].minor;
+			const bool leaves = next.root != chord.root || next.minor != chord.minor;
+			const int to = root_note(next.root);
+			if (arrives) pitch = base;
+			else if (leaves) pitch = to + (die < 0.5f ? -1 : die < 0.75f ? 1 : 2);
+			else {
+				const int tones[3] = { third, base + 7, base + 12 };
+				pitch = tones[std::min(2, int(die * 3))];
+			}
+			if (pitch == last) pitch = pitch == base ? base + 7 : base;
+			break;
+		}
+		default: break;
+		}
+		snurra_bass_step &step = bar[size_t(s)];
+		step.on = true;
+		step.pitch = pitch;
+		step.velocity = 0.7f + 0.3f * lean;
+		if (pattern.part[s] == '?') {
+			/* The acid's accents, by a draw of their own. */
+			const float accent = riff.dice[size_t((s + 5) % 16)];
+			step.velocity = accent < 0.35f ? 1.0f : 0.7f;
+		}
+		last = pitch;
+	}
+	return bar;
+}
+
 snurra_bass_composer::role_t snurra_bass_composer::pick_role(int step, const snurra_bass_params &asked) {
 	const float motion = std::clamp(asked.motion, 0.0f, 1.0f), tension = std::clamp(asked.tension, 0.0f, 1.0f);
 	const float weights[6] = {
@@ -248,6 +364,7 @@ snurra_bass_bar snurra_bass_composer::compose(const snurra_bass_beat beats[4], i
 		for (riff_t &one : m_riffs) one.made = false;
 	riff_t &riff = m_riffs[size_t(place)];
 	if (!m_riffs[0].made) make_rhythm(m_riffs[0], beats, asked);
+	const bool own = asked.pattern <= SNURRA_BASS_OWN || asked.pattern >= SNURRA_BASS_PATTERNS;
 	if (!riff.made) {
 		/* An answer: the first bar's first half, a second half its own. */
 		riff = m_riffs[0];
@@ -259,12 +376,17 @@ snurra_bass_bar snurra_bass_composer::compose(const snurra_bass_beat beats[4], i
 			if (!first && chance(m_random) < 0.5f * (1 - memory)) riff.role[size_t(s)] = pick_role(s, asked);
 			first = false;
 		}
+		/* A pattern's draws varied as memory lets them, bar by bar. */
+		if (!own)
+			for (float &die : riff.dice)
+				if (chance(m_random) < 0.3f * (1 - memory)) die = chance(m_random);
 	}
 	/* The riff onto this bar's chords. */
 	const int lowest = std::clamp(asked.lowest, 28, 45);
 	auto root_note = [lowest](int pc) { return lowest + ((pc - lowest % 12) % 12 + 12) % 12; };
 	snurra_bass_bar bar;
-	for (int s = 0; s < 16; ++s) {
+	if (!own) bar = patterned(riff, beats, asked, lowest);
+	for (int s = 0; s < 16 && own; ++s) {
 		if (!riff.on[size_t(s)]) continue;
 		const snurra_bass_chord &chord = m_chords[size_t(s / 4)];
 		const int base = root_note(chord.root);
@@ -328,14 +450,16 @@ snurra_bass_bar snurra_bass_composer::compose(const snurra_bass_beat beats[4], i
 			if (s % 2 == 1 && riff.dice[size_t(s)] < 0.7f * ghosts) bar[size_t(s)] = { true, last, 0.25f, 0.3f, false, true };
 		}
 	}
-	/* How long each is held: its share of the gap to the next. */
+	/* How long each is held: its share of the gap to the next. The acid
+	 * slides, by its draws, a note tied into the next. */
 	const float length = std::clamp(asked.length, 0.0f, 1.0f);
 	for (int s = 0; s < 16; ++s) {
 		if (!bar[size_t(s)].on || bar[size_t(s)].ghost) continue;
 		int next = s + 1;
 		while (next < 16 && !bar[size_t(next)].on) ++next;
 		const int gap = next - s;
-		if (length > 0.9f && next < 16) {
+		const bool slide = !own && asked.pattern == SNURRA_BASS_ACID_LINE && next < 16 && riff.dice[size_t((s + 11) % 16)] < 0.3f;
+		if ((length > 0.9f || slide) && next < 16) {
 			bar[size_t(s)].steps = float(gap);
 			bar[size_t(next)].glide = true;
 		} else {

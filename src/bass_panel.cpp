@@ -116,28 +116,47 @@ snurra_follower_panel::choice_spec instruments() {
 		       { "slap", snurra_bass_panel::tr("slap") } } };
 }
 
-/* Styles: knobs set together, each then the person's to move. Knobs in
- * hundredths; "voice" the instrument's place in the list. */
+/* In the order of snurra_bass_pattern; the first the follower's own. */
+snurra_follower_panel::choice_spec patterns() {
+	return { "pattern", snurra_bass_panel::tr("Pattern: which family of lines the knobs shape; the first the follower's own riff"),
+		     { { "own", snurra_bass_panel::tr("own riff") },
+		       { "walking", snurra_bass_panel::tr("walking") },
+		       { "disco", snurra_bass_panel::tr("disco octaves") },
+		       { "rolling", snurra_bass_panel::tr("rolling") },
+		       { "one_drop", snurra_bass_panel::tr("reggae one drop") },
+		       { "acid", snurra_bass_panel::tr("acid") },
+		       { "dub", snurra_bass_panel::tr("dub") } } };
+}
+
+/* Styles, the presets: a pattern and knobs set together, each then the
+ * person's to move. Knobs in hundredths; "voice" the instrument's place
+ * in the list, "pattern" the pattern's. */
 std::vector<snurra_follower_panel::style_spec> styles() {
 	using S = snurra_follower_panel::style_spec;
 	return {
 		S{ snurra_bass_panel::tr("house"), { { "push", -50 }, { "density", 40 }, { "motion", 30 }, { "length", 60 }, { "octaves", 0 }, { "ghosts", 0 }, { "first", 0 }, { "early", 0 }, { "swing", 0 }, { "voice", SNURRA_BASS_SYNTH } } },
-		S{ snurra_bass_panel::tr("disco"), { { "push", 0 }, { "density", 60 }, { "motion", 30 }, { "tension", 20 }, { "length", 45 }, { "octaves", 100 }, { "ghosts", 10 }, { "first", 30 }, { "early", 0 }, { "swing", 0 }, { "voice", SNURRA_BASS_FINGER } } },
+		S{ snurra_bass_panel::tr("deep house"), { { "push", -70 }, { "density", 30 }, { "motion", 40 }, { "tension", 30 }, { "length", 75 }, { "octaves", 0 }, { "ghosts", 20 }, { "first", 0 }, { "early", 20 }, { "swing", 20 }, { "voice", SNURRA_BASS_FINGER } } },
+		S{ snurra_bass_panel::tr("disco"), { { "pattern", SNURRA_BASS_DISCO }, { "push", 0 }, { "density", 60 }, { "motion", 30 }, { "tension", 20 }, { "length", 45 }, { "octaves", 100 }, { "ghosts", 10 }, { "first", 30 }, { "early", 0 }, { "swing", 0 }, { "voice", SNURRA_BASS_FINGER } } },
+		S{ snurra_bass_panel::tr("techno"), { { "pattern", SNURRA_BASS_ROLLING }, { "follow", 40 }, { "density", 40 }, { "length", 50 }, { "octaves", 0 }, { "ghosts", 0 }, { "first", 0 }, { "early", 0 }, { "swing", 0 }, { "voice", SNURRA_BASS_REESE } } },
+		S{ snurra_bass_panel::tr("acid"), { { "pattern", SNURRA_BASS_ACID_LINE }, { "follow", 30 }, { "density", 45 }, { "length", 50 }, { "octaves", 0 }, { "ghosts", 0 }, { "first", 0 }, { "early", 0 }, { "swing", 10 }, { "voice", SNURRA_BASS_ACID } } },
+		S{ snurra_bass_panel::tr("walking jazz"), { { "pattern", SNURRA_BASS_WALKING }, { "follow", 100 }, { "density", 40 }, { "length", 85 }, { "octaves", 0 }, { "ghosts", 20 }, { "first", 0 }, { "early", 0 }, { "swing", 50 }, { "voice", SNURRA_BASS_FINGER } } },
+		S{ snurra_bass_panel::tr("reggae"), { { "pattern", SNURRA_BASS_ONE_DROP }, { "follow", 80 }, { "density", 45 }, { "length", 80 }, { "octaves", 0 }, { "ghosts", 0 }, { "first", 0 }, { "early", 0 }, { "swing", 20 }, { "voice", SNURRA_BASS_FINGER } } },
 		S{ snurra_bass_panel::tr("funk"), { { "push", 30 }, { "density", 65 }, { "motion", 60 }, { "tension", 50 }, { "length", 35 }, { "octaves", 20 }, { "ghosts", 60 }, { "first", 100 }, { "early", 50 }, { "swing", 30 }, { "voice", SNURRA_BASS_SLAP } } },
 		S{ snurra_bass_panel::tr("hip hop"), { { "push", 60 }, { "density", 25 }, { "motion", 20 }, { "length", 80 }, { "octaves", 0 }, { "ghosts", 0 }, { "first", 70 }, { "early", 20 }, { "swing", 40 }, { "voice", SNURRA_BASS_808 } } },
-		S{ snurra_bass_panel::tr("dub"), { { "push", -20 }, { "density", 30 }, { "follow", 30 }, { "motion", 20 }, { "length", 90 }, { "octaves", 0 }, { "ghosts", 0 }, { "first", 0 }, { "early", 0 }, { "swing", 15 }, { "voice", SNURRA_BASS_SYNTH } } },
+		S{ snurra_bass_panel::tr("dub"), { { "pattern", SNURRA_BASS_DUB }, { "push", -20 }, { "density", 50 }, { "follow", 30 }, { "motion", 20 }, { "length", 90 }, { "octaves", 0 }, { "ghosts", 0 }, { "first", 0 }, { "early", 0 }, { "swing", 15 }, { "voice", SNURRA_BASS_SYNTH } } },
 	};
 }
 }
 
 snurra_bass_panel::snurra_bass_panel(std::function<snurra_bass_follower *()> follower, QWidget *parent, int number)
         : snurra_follower_panel("bass", number, words(), specs(), [follower] { return follower ? static_cast<snurra_follower *>(follower()) : nullptr; }, parent,
-                                instruments(), styles()) {}
+                                instruments(), styles(), patterns()) {}
 
 snurra_bass_params snurra_bass_panel::params() const {
 	snurra_bass_params p;
 	for (const about_t &about : ABOUT) set_from_knob(p, about.name, value(about.name));
 	p.voice = choice();
+	p.pattern = pattern();
 	return p;
 }
 

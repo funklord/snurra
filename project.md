@@ -5084,7 +5084,7 @@ patterns and the presets; the controls and the overview are another
 piece of work.
 
 **A pattern is a family of lines the knobs shape, not a fixed bar.**
-The drums have a list `pattern` in the head beside the
+The drums and the bass have a list `pattern` in the head beside the
 switch, taking the head's spare room -- in sight folded too -- and down
 to a letter or two on a phone, its list saying each whole: beside "one",
 with the instrument and the presets, the bass panel needed 321 pixels
@@ -5126,6 +5126,19 @@ pattern's kicks toward the broken beat's.
   snares two and four, eighth hats); rock (kicks one, three, three's
   and). Thirteen presets: deep house, techno, disco, funk, breaks, hip
   hop, garage, dub, trap, latin, reggaeton, drum and bass, rock.
+- **Bass** (`snurra_bass_pattern`; a second line says which part of the
+  chord each step plays): walking (a note each beat: the root where a
+  chord comes in, a step or a semitone into the next chord's root on the
+  beat before it -- the bar's last into its first, the riff's own turn --
+  else its third, fifth or octave, never the note before; busier, a scale
+  step before each beat); disco octaves (root on the beat, octave on the
+  and); rolling (the three sixteenths after each kick, the kick's own
+  left); reggae one drop (the bar's root, the third and fifth answering,
+  a lead into the next); acid (sixteenths of root, octave, minor third,
+  flat seventh and fifth, accented and slid by the riff's draws -- a
+  slide is a tie with a glide); dub (the root and, after a space, the
+  fifth). Presets added: deep house, techno, acid, walking jazz, reggae;
+  disco and dub now choose their patterns.
 
 Memory keeps a pattern's draws as it keeps a riff: the less sure steps
 are nudged by draws renewed as memory lets go (and only then), so a
@@ -5145,7 +5158,10 @@ are the person's. Tested by `each_pattern_plays_its_own_places`,
 `trap_rolls_its_hats_and_only_trap`,
 `a_roll_strikes_the_hat_through_its_sixteenth`,
 `a_pattern_is_kept_by_its_seed`,
-`a_preset_chooses_the_pattern_and_keeps_only_choices` (drums).
+`a_preset_chooses_the_pattern_and_keeps_only_choices` (drums),
+`each_pattern_plays_its_own_line`,
+`walking_moves_each_beat_by_a_chord_tone_or_into_the_next`,
+`acid_is_accented_and_slid_by_its_seed` (bass).
 
 Not done: the voice follower has no patterns (its rhythm is its words');
 a pattern's roll or rest is not drawn differently by the follower view.

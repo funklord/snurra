@@ -99,6 +99,9 @@ private slots:
 	void the_follower_finds_the_bars_when_the_grid_starts_mid_bar();
 	void the_bass_and_the_drums_keep_one_bar_between_them();
 	void the_default_pattern_composes_as_before();
+	void each_pattern_plays_its_own_line();
+	void walking_moves_each_beat_by_a_chord_tone_or_into_the_next();
+	void acid_is_accented_and_slid_by_its_seed();
 };
 
 /*
@@ -773,6 +776,157 @@ void bass_test::the_bass_and_the_drums_keep_one_bar_between_them() {
 	bass.set_one();
 	QTRY_COMPARE(bass.one(), 2);
 	QTRY_COMPARE_WITH_TIMEOUT(drums.one(), 2, 2000);
+}
+
+namespace {
+/* Four beats with the chords given (pitch classes, minor), made by hand:
+ * each its triad's chroma, a kick on the beat. */
+void chords_of(snurra_bass_beat beats[4], const int roots[4], const bool minor[4]) {
+	for (int b = 0; b < 4; ++b) {
+		beats[b] = {};
+		beats[b].chroma[size_t(roots[b])] = 1;
+		beats[b].chroma[size_t((roots[b] + (minor[b] ? 3 : 4)) % 12)] = 0.8f;
+		beats[b].chroma[size_t((roots[b] + 7) % 12)] = 0.7f;
+		beats[b].low = { 1, 0.1f, 0.2f, 0.1f };
+		beats[b].heard = true;
+	}
+}
+
+std::set<int> onsets_of(const snurra_bass_bar &bar) {
+	std::set<int> got;
+	for (int s = 0; s < 16; ++s)
+		if (bar[size_t(s)].on) got.insert(s);
+	return got;
+}
+
+QString steps_said(const std::set<int> &steps) {
+	QStringList words;
+	for (int s : steps) words << QString::number(s);
+	return words.join(QLatin1Char(' '));
+}
+
+snurra_bass_params patterned(int pattern) {
+	snurra_bass_params asked;
+	asked.follow = 1;
+	asked.memory = 1;
+	asked.pattern = pattern;
+	return asked;
+}
+
+/* A minor two beats, F major two: A1 is 33, F2 41. */
+const int AF_ROOTS[4] = { 9, 9, 5, 5 };
+const bool AF_MINOR[4] = { true, true, false, false };
+}
+
+/*
+ * Each pattern, at the default busyness over A minor and F a half bar
+ * each, plays its places and its parts of the chords: disco the root on
+ * each beat and its octave between; rolling the three sixteenths after
+ * each kick, the root, an octave lead at the end; one drop the bar's
+ * root, the third answering, F's root and fifth; dub the root and,
+ * after a space, the fifth.
+ */
+void bass_test::each_pattern_plays_its_own_line() {
+	snurra_bass_beat beats[4];
+	chords_of(beats, AF_ROOTS, AF_MINOR);
+	const auto bar_of_pattern = [&beats](int pattern) {
+		snurra_bass_composer composer(3);
+		return composer.compose(beats, -1, patterned(pattern));
+	};
+	snurra_bass_bar bar = bar_of_pattern(SNURRA_BASS_DISCO);
+	QCOMPARE(steps_said(onsets_of(bar)), QStringLiteral("0 2 4 6 8 10 12 14"));
+	for (int s = 0; s < 16; s += 2) QCOMPARE(bar[size_t(s)].pitch, (s < 8 ? 33 : 41) + (s % 4 == 2 ? 12 : 0));
+	bar = bar_of_pattern(SNURRA_BASS_ROLLING);
+	QCOMPARE(steps_said(onsets_of(bar)), QStringLiteral("1 2 3 5 6 7 9 10 11 13 14 15"));
+	for (int s : onsets_of(bar)) QCOMPARE(bar[size_t(s)].pitch, (s < 8 ? 33 : 41) + (s == 15 ? 12 : 0));
+	bar = bar_of_pattern(SNURRA_BASS_ONE_DROP);
+	QCOMPARE(steps_said(onsets_of(bar)), QStringLiteral("0 6 8 10"));
+	QCOMPARE(bar[0].pitch, 33);
+	QCOMPARE(bar[6].pitch, 36);
+	QCOMPARE(bar[8].pitch, 41);
+	QCOMPARE(bar[10].pitch, 48);
+	bar = bar_of_pattern(SNURRA_BASS_DUB);
+	QCOMPARE(steps_said(onsets_of(bar)), QStringLiteral("0 7"));
+	QCOMPARE(bar[7].pitch, 40);
+	bar = bar_of_pattern(SNURRA_BASS_WALKING);
+	QCOMPARE(steps_said(onsets_of(bar)), QStringLiteral("0 4 8 12"));
+	bar = bar_of_pattern(SNURRA_BASS_ACID_LINE);
+	QCOMPARE(steps_said(onsets_of(bar)), QStringLiteral("0 1 3 4 6 7 8 9 11 12 14 15"));
+	/* Busier, the less sure come in: one drop's lead into the next bar. */
+	snurra_bass_params busy = patterned(SNURRA_BASS_ONE_DROP);
+	busy.density = 0.6f;
+	snurra_bass_composer composer(3);
+	bar = composer.compose(beats, -1, busy);
+	QCOMPARE(steps_said(onsets_of(bar)), QStringLiteral("0 6 8 10 14"));
+	QCOMPARE(bar[14].pitch, 32);   /* a semitone under A, the bar's first */
+}
+
+/*
+ * Walking, from eight seeds: a note on each beat, never the one before;
+ * the root where a chord comes in, a step or a semitone into the next
+ * chord's root on the beat before it -- the bar's last beat into its
+ * first -- and over one chord the others its third, fifth or octave.
+ */
+void bass_test::walking_moves_each_beat_by_a_chord_tone_or_into_the_next() {
+	for (uint32_t seed = 1; seed <= 8; ++seed) {
+		snurra_bass_beat beats[4];
+		chords_of(beats, AF_ROOTS, AF_MINOR);
+		snurra_bass_composer composer(seed);
+		snurra_bass_bar bar = composer.compose(beats, -1, patterned(SNURRA_BASS_WALKING));
+		const QString at = QStringLiteral("seed %1: %2 %3 %4 %5").arg(seed).arg(bar[0].pitch).arg(bar[4].pitch).arg(bar[8].pitch).arg(bar[12].pitch);
+		QVERIFY2(bar[0].pitch == 33 && bar[8].pitch == 41, qPrintable(at));
+		QVERIFY2(bar[4].pitch == 40 || bar[4].pitch == 42 || bar[4].pitch == 43, qPrintable(at));
+		QVERIFY2(bar[12].pitch == 32 || bar[12].pitch == 34 || bar[12].pitch == 35, qPrintable(at));
+		const int roots[4] = { 9, 9, 9, 9 };
+		const bool minor[4] = { true, true, true, true };
+		chords_of(beats, roots, minor);
+		snurra_bass_composer one(seed);
+		bar = one.compose(beats, -1, patterned(SNURRA_BASS_WALKING));
+		const QString over = QStringLiteral("seed %1 over A minor: %2 %3 %4 %5").arg(seed).arg(bar[0].pitch).arg(bar[4].pitch).arg(bar[8].pitch).arg(bar[12].pitch);
+		QVERIFY2(bar[0].pitch == 33, qPrintable(over));
+		for (int s = 4; s < 16; s += 4) {
+			QVERIFY2(bar[size_t(s)].pitch != bar[size_t(s - 4)].pitch, qPrintable(over));
+			const int p = bar[size_t(s)].pitch;
+			QVERIFY2(p == 33 || p == 36 || p == 40 || p == 45, qPrintable(over));
+		}
+	}
+}
+
+/*
+ * The acid's notes are the root, its octave, the minor third, the flat
+ * seventh and the fifth; some accented and some not, some slid into, by
+ * its draws -- the same from one seed, others from another.
+ */
+void bass_test::acid_is_accented_and_slid_by_its_seed() {
+	const auto eight = [](uint32_t seed) {
+		snurra_bass_params asked = patterned(SNURRA_BASS_ACID_LINE);
+		asked.memory = 0.3f;
+		snurra_bass_composer composer(seed);
+		QString text;
+		int accents = 0, plain = 0, glides = 0;
+		for (int64_t bar = 0; bar < 8; ++bar) {
+			snurra_bass_beat beats[4];
+			follower_bars::harmony_of(bar, beats);
+			const snurra_bass_bar notes = composer.compose(beats, -1, asked, bar);
+			const std::array<snurra_bass_chord, 4> chords = composer.chords();
+			for (int s = 0; s < 16; ++s) {
+				const snurra_bass_step &step = notes[size_t(s)];
+				if (!step.on) continue;
+				const int from = ((step.pitch - chords[size_t(s / 4)].root) % 12 + 12) % 12;
+				if (from != 0 && from != 3 && from != 7 && from != 10) text += QStringLiteral("off ");
+				(step.velocity >= 1 ? accents : plain) += 1;
+				glides += step.glide;
+				text += QString::number(step.pitch) + (step.glide ? QStringLiteral("~ ") : QStringLiteral(" "));
+			}
+			text += QLatin1Char('\n');
+		}
+		return std::make_tuple(text, accents, plain, glides);
+	};
+	const auto [text, accents, plain, glides] = eight(4);
+	QVERIFY2(!text.contains(QLatin1String("off")), qPrintable(text));
+	QVERIFY2(accents > 0 && plain > 0 && glides > 0, qPrintable(QStringLiteral("%1 accents, %2 not, %3 glides").arg(accents).arg(plain).arg(glides)));
+	QCOMPARE(std::get<0>(eight(4)), text);
+	QVERIFY(std::get<0>(eight(5)) != text);
 }
 
 int run_bass_tests(int argc, char **argv) {
