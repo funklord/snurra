@@ -505,6 +505,9 @@ public:
 	 * through the deck, and edited on the waveform while the envelope
 	 * control (in the controls, sec 3c) is on. */
 	void set_envelope(const QList<QPair<qint64, float>> &points);
+	/* A fade in from silence, or out to it at the end, `length_us` of the
+	 * track long (0 none): equal power, as envelope points. */
+	void set_fade(bool in, qint64 length_us);
 	QList<QPair<qint64, float>> envelope() const { return m_state.envelope; }
 	/* A train's crossfade, drawn on the waveform: how much of the track
 	 * fades in from its start and out to its end, as fractions of it --
@@ -599,6 +602,9 @@ signals:
 	 * unless Shift is held. */
 	/* Its waveform dragged with Ctrl, by so many pixels: its lane moved. */
 	void shift_requested(snurra_tile *tile, double pixels, bool done, bool snap);
+	/* A fade's handle pulled: the fade set on the tile, for the window to
+	 * cross another lane's out with it. */
+	void fade_set(snurra_tile *tile, bool in, qint64 length_us, bool done);
 	void sync_requested(snurra_tile *tile);
 	/* Its level's slider taken by the hand, and let go: what takes a deck
 	 * out of a player's automation while held (project.md sec 3f). */

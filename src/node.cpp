@@ -643,6 +643,7 @@ snurra_tile *snurra_node::add_tile(const snurra_tile_state &state, bool held) {
 #endif
 	connect(tile, &snurra_tile::seek_requested, this, &snurra_node::seek_group);
 	connect(tile, &snurra_tile::shift_requested, this, &snurra_node::shift_lane);
+	connect(tile, &snurra_tile::fade_set, this, &snurra_node::cross_fade);
 	/* Dropped on the full-screen picture, where nothing else of the window
 	 * shows -- no place along the timeline to drop at: lanes of their
 	 * own, coming in where it ends, as the library's play (2026-12-12). */
@@ -1216,6 +1217,7 @@ void snurra_node::drop_tile(snurra_tile *tile) {
 	const QList<snurra_tile *> tiles = lane(tile->row());
 	if (tiles.size() > 1 && tiles.first() == tile) tiles.at(1)->set_lane_start_us(tile->lane_start_us());
 	if (!m_tiles.removeOne(tile)) return;
+	m_crossed.remove(tile);
 	m_grid->removeWidget(tile);
 	m_grid->removeWidget(tile->drawer_above());
 	m_grid->removeWidget(tile->drawer_below());
@@ -1850,6 +1852,54 @@ void snurra_node::shift_lane(snurra_tile *tile, double pixels, bool done, bool s
 	for (snurra_tile *other : m_tiles)
 		if (other->playing() && (!clock || clock->row() == tile->row())) clock = other;
 	if (clock) start_group_at(group_time(clock), true);
+}
+
+/*
+ * A crossfade between lanes (the holder, 2026-12-23: "No way to do
+ * envelopes and crossfades"): a track's fade in pulled where another lane
+ * sounds -- the first such, in row order -- fades that one out over the
+ * same stretch of the timeline, equal power, and holds it silent after; a
+ * fade in taken away gives it back its level from there. Its track's time
+ * is its own: the stretch at its tempo.
+ */
+void snurra_node::cross_fade(snurra_tile *tile, bool in, qint64 length_us, bool done) {
+	Q_UNUSED(done);
+	if (!in) return;
+	const int64_t begin = lane_start(tile);
+	snurra_tile *theirs = nullptr;
+	qint64 from_us = 0;
+	if (const auto crossed = m_crossed.constFind(tile); crossed != m_crossed.cend() && crossed->first) {
+		theirs = crossed->first;
+		from_us = crossed->second;
+	} else {
+		for (int other : rows()) {
+			if (other == tile->row()) continue;
+			int64_t frame = 0, wait = 0;
+			snurra_tile *found = lane_at(other, begin, frame, &wait);
+			if (!found || wait > 0 || found == tile) continue;
+			theirs = found;
+			from_us = qint64(snurra_frames_to_us(frame, m_engine->rate()));
+			break;
+		}
+	}
+	if (!theirs) return;
+	const double stretch = double(length_us) / std::max(0.01, double(tile->deck()->tempo())) * std::max(0.01, double(theirs->deck()->tempo()));
+	QList<QPair<qint64, float>> envelope;
+	for (const auto &point : theirs->envelope())
+		if (point.first < from_us) envelope << point;
+	if (length_us > 0) {
+		constexpr int STEPS = 4;
+		for (int k = 0; k <= STEPS; ++k) {
+			const double t = double(k) / STEPS;
+			envelope << qMakePair(from_us + qint64(t * stretch), float(std::cos(M_PI / 2 * t)));
+		}
+		m_crossed.insert(tile, qMakePair(QPointer<snurra_tile>(theirs), from_us));
+	} else {
+		m_crossed.remove(tile);
+	}
+	theirs->set_envelope(envelope);
+	qCDebug(node_log, "%s fades in over %.2f s; %s out with it from %.2f s", qPrintable(QFileInfo(tile->state().source).fileName()),
+	        double(length_us) / 1e6, qPrintable(QFileInfo(theirs->state().source).fileName()), double(from_us) / 1e6);
 }
 
 /*

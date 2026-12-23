@@ -1461,6 +1461,21 @@ a phone could never identify). **Identify**, a button in the
   away shaded -- the same overlap the train plays, refreshed with the
   trains' tick. Shown, not edited: the user's envelope is the curve to
   edit, and multiplies with it.
+  **Fades and crossfades by hand, between lanes** (2026-12-23; the holder:
+  "No way to do envelopes and crossfades" -- the "~" toggle by the time
+  was all there was, and not found, and since 12-12 files go to lanes
+  rather than a train, whose crossfade was the only one): every track of
+  a window has a handle at each top corner, as an audio editor's clip
+  has, pulled in to fade in from silence or out to it -- the envelope's
+  own points, a quarter sine over five, so heard, kept and handed over
+  as any envelope is; the cursor says a handle is there. A fade in pulled
+  where another lane sounds -- the first in row order -- fades that one
+  out over the same stretch of the timeline, at its own tempo, and holds
+  it down after; pushed back to nothing, it has its level again from
+  there. Tested in
+  `a_fade_handle_fades_a_lane_and_crosses_the_one_under_it` (the window's
+  crossing taken away, it fails at the lane under it). Not yet: the
+  crossfade's other half has no handle of its own; it follows the fade in.
 
 **"Tiny" kept honest by building in steps**, each usable before the
 next: (1) the tile -- one file, play/pause/seek, opened at the pointer,

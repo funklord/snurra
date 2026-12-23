@@ -461,6 +461,37 @@ public:
 	}
 	std::function<void(const QList<QPointF> &)> on_envelope;
 
+	/*
+	 * Fades by hand (the holder, 2026-12-23: "No way to do envelopes and
+	 * crossfades"; the "~" toggle beside the time was all there was, and
+	 * not seen): a handle at each top corner, as an audio editor's clip
+	 * has, pulled in to fade in from silence or out to it -- the envelope's
+	 * own points, so heard, kept and handed over as it is. Where the
+	 * envelope begins at silence and rises to full, that is its fade in,
+	 * and the handle stands where it is full.
+	 */
+	void set_handles(bool shown) {
+		if (shown == m_handles) return;
+		m_handles = shown;
+		setMouseTracking(shown);
+		update();
+	}
+	std::function<void(bool in, double fraction, bool done)> on_fade;
+	/* The fade in's length, or the fade out's, as a fraction of the track. */
+	double fade_of(bool in) const {
+		if (m_envelope.isEmpty()) return 0;
+		if (in) {
+			if (m_envelope.first().x() > 1e-6 || m_envelope.first().y() > 0.01) return 0;
+			for (const QPointF &point : m_envelope)
+				if (point.y() >= 0.99) return point.x();
+			return 0;
+		}
+		if (m_envelope.last().x() < 1 - 1e-6 || m_envelope.last().y() > 0.01) return 0;
+		for (int i = int(m_envelope.size()) - 1; i >= 0; --i)
+			if (m_envelope.at(i).y() >= 0.99) return 1 - m_envelope.at(i).x();
+		return 0;
+	}
+
 	/* Said small at the top left -- the right, where its name is said:
 	 * where its lane begins, when late. */
 	void set_note(const QString &note) {
@@ -627,8 +658,36 @@ protected:
 		               qBound(0.0, 1 - at.y() / qMax(1, height() - 1), 1.0));
 	}
 
+	static constexpr int HANDLE = 7;   /* a fade handle's side, and its reach */
+	QPointF handle_at(bool in) const {
+		const double x = in ? fade_of(true) * width() : (1 - fade_of(false)) * width();
+		return QPointF(qBound(HANDLE / 2.0, x, width() - HANDLE / 2.0), HANDLE / 2.0 + 1);
+	}
+	void paint_handles(QPainter &painter) {
+		if (!m_handles || m_editing) return;
+		painter.save();
+		painter.setPen(palette().color(QPalette::Base));
+		painter.setBrush(palette().color(QPalette::Link));
+		for (bool in : { true, false }) painter.drawRect(QRectF(handle_at(in) - QPointF(HANDLE / 2.0, HANDLE / 2.0), QSizeF(HANDLE, HANDLE)));
+		painter.restore();
+	}
+	/* The handle under `at`: 1 the fade in's, 2 the fade out's, 0 none. */
+	int handle_under(const QPointF &at) const {
+		if (!m_handles || m_editing) return 0;
+		for (bool in : { true, false })
+			if (QLineF(handle_at(in), at).length() <= HANDLE) return in ? 1 : 2;
+		return 0;
+	}
+
 	void paint_envelope() {
-		if (m_envelope.isEmpty() && !m_editing) return;
+		if (m_envelope.isEmpty() && !m_editing) {
+			if (m_handles) {
+				QPainter painter(this);
+				painter.setRenderHint(QPainter::Antialiasing);
+				paint_handles(painter);
+			}
+			return;
+		}
 		QPainter painter(this);
 		painter.setRenderHint(QPainter::Antialiasing);
 		QPen pen(palette().color(QPalette::Link));
@@ -643,6 +702,7 @@ protected:
 			line << to_widget(QPointF(1, m_envelope.last().y()));
 		}
 		painter.drawPolyline(line);
+		paint_handles(painter);
 		if (!m_editing) return;
 		painter.setBrush(palette().color(QPalette::Link));
 		for (const QPointF &point : m_envelope) painter.drawRect(QRectF(to_widget(point) - QPointF(3, 3), QSizeF(6, 6)));
@@ -736,6 +796,11 @@ protected:
 	}
 
 	void mousePressEvent(QMouseEvent *event) override {
+		if (event->button() == Qt::LeftButton && on_fade && !(event->modifiers() & Qt::ControlModifier))
+			if (const int handle = handle_under(event->position())) {
+				m_fading = handle;
+				return;
+			}
 		if (!m_editing && on_shift && event->button() == Qt::LeftButton && (event->modifiers() & Qt::ControlModifier)) {
 			m_shifting = true;
 			/* On the screen, not on the waveform: the lane is laid out
@@ -771,6 +836,15 @@ protected:
 	}
 
 	void mouseMoveEvent(QMouseEvent *event) override {
+		if (m_fading) {
+			on_fade(m_fading == 1, fade_fraction(event->position()), false);
+			return;
+		}
+		if (!(event->buttons() & Qt::LeftButton) && m_handles) {
+			/* Said by the pointer, where nothing else says it. */
+			setCursor(handle_under(event->position()) ? Qt::SizeHorCursor : m_editing ? Qt::CrossCursor : Qt::IBeamCursor);
+			if (!m_pressed && !m_shifting) return;
+		}
 		if (m_pressed) {
 			/* A drag and drop swallows the release: the button is up. */
 			if (!(event->buttons() & Qt::LeftButton)) {
@@ -804,6 +878,13 @@ protected:
 	}
 
 	void mouseReleaseEvent(QMouseEvent *event) override {
+		if (m_fading) {
+			const bool in = m_fading == 1;
+			const double fraction = fade_fraction(event->position());
+			m_fading = 0;
+			on_fade(in, fraction, true);
+			return;
+		}
 		if (m_pressed) {
 			const bool moved = m_moving;
 			m_pressed = m_moving = false;
@@ -877,6 +958,16 @@ private:
 	QStringList m_chapter_names;
 	double m_seconds = 0;
 	bool m_shifting = false;   /* a Ctrl drag moving the lane */
+	bool m_handles = false;    /* the fades' handles shown */
+	int m_fading = 0;          /* a fade's handle held: 1 in, 2 out */
+	/* How long the fade held is to be, where the pointer is: never past
+	 * the other fade's start, nor under a few pixels (none). */
+	double fade_fraction(const QPointF &at) const {
+		const double x = qBound(0.0, at.x() / qMax(1, width()), 1.0);
+		const double wanted = m_fading == 1 ? x : 1 - x;
+		const double room = 1 - fade_of(m_fading != 1);
+		return wanted * width() < 3 ? 0.0 : qMin(wanted, room);
+	}
 	bool m_pressed = false;    /* on_drag's: pressed, not yet let go */
 	bool m_moving = false;     /* and moved far enough to be a drag */
 	QPointF m_press_at;
@@ -1899,6 +1990,11 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 	connect(m_pull, &QToolButton::toggled, this, &snurra_tile::set_controls);
 	connect(m_play, &QToolButton::toggled, this, &snurra_tile::request_playing);
 	connect(m_shape, &QToolButton::toggled, this, [this](bool on) { m_waveform->set_editing(on); });
+	m_waveform->on_fade = [this](bool in, double fraction, bool done) {
+		const qint64 length = qint64(fraction * double(m_state.duration_us));
+		set_fade(in, length);
+		emit fade_set(this, in, length, done);
+	};
 	m_waveform->on_envelope = [this](const QList<QPointF> &points) {
 		QList<QPair<qint64, float>> envelope;
 		for (const QPointF &point : points)
@@ -3601,6 +3697,39 @@ void snurra_tile::set_grouped(bool grouped) {
 	if (m_loop) m_loop->setEnabled(!grouped);
 	if (grouped && m_looping) set_loop(false);
 	if (grouped && m_slip) set_slip(false);
+	/* A window's tracks have their fades' handles: an arrangement's. */
+	m_waveform->set_handles(grouped);
+}
+
+/*
+ * A fade by its handle (snurra_waveform::on_fade), as envelope points: the
+ * old fade's points taken away, and over the new one's length a quarter
+ * sine from silence (or to it at the end), equal power, five points;
+ * what the envelope has between the two fades stays.
+ */
+void snurra_tile::set_fade(bool in, qint64 length_us) {
+	const qint64 duration = m_state.duration_us;
+	if (duration <= 0) return;
+	length_us = qBound<qint64>(0, length_us, duration);
+	const double old = m_waveform->fade_of(in) * double(duration);
+	QList<QPair<qint64, float>> kept;
+	for (const auto &point : m_state.envelope) {
+		const bool in_old = in ? double(point.first) <= old + 1 : double(point.first) >= double(duration) - old - 1;
+		const bool in_new = in ? point.first <= length_us : point.first >= duration - length_us;
+		if (!(in_old && old > 0) && !in_new) kept << point;
+	}
+	QList<QPair<qint64, float>> made;
+	constexpr int STEPS = 4;
+	if (length_us > 0)
+		for (int k = 0; k <= STEPS; ++k) {
+			const double t = double(k) / STEPS;
+			const qint64 at = in ? qint64(t * double(length_us)) : duration - length_us + qint64(t * double(length_us));
+			made << qMakePair(at, float(in ? std::sin(M_PI / 2 * t) : std::cos(M_PI / 2 * t)));
+		}
+	QList<QPair<qint64, float>> all = in ? made + kept : kept + made;
+	std::stable_sort(all.begin(), all.end(), [](const auto &a, const auto &b) { return a.first < b.first; });
+	qCDebug(tile_log, "%s: faded %s over %.2f s", qPrintable(QFileInfo(m_state.source).fileName()), in ? "in" : "out", double(length_us) / 1e6);
+	set_envelope(all);
 }
 
 int snurra_tile::loop_smallest() const {

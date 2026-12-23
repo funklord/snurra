@@ -363,6 +363,7 @@ private slots:
 	void a_tile_says_its_beat_and_key_as_heard();
 	void a_tile_says_the_key_of_the_part_it_plays();
 	void a_lane_moves_with_the_pointer_as_it_is_dragged();
+	void a_fade_handle_fades_a_lane_and_crosses_the_one_under_it();
 	void a_beat_loop_plays_its_bars_again_seamlessly();
 	void a_loops_length_knob_turns_it_down_to_a_32nd_as_it_plays();
 	void a_controller_plays_the_touch_pad_across_up_and_by_its_touch();
@@ -1467,6 +1468,71 @@ void embed_test::tiles_are_as_wide_as_their_time_on_the_timeline() {
 	QTRY_VERIFY2_WITH_TIMEOUT(check(35, 55, 60, 0, 60), qPrintable(said()), 3000);
 	c->set_lane_start_us(10000000);
 	QTRY_VERIFY2_WITH_TIMEOUT(check(35, 55, 70, 10, 70), qPrintable(said()), 3000);
+}
+
+/*
+ * Fades by hand (the holder, 2026-12-23: "No way to do envelopes and
+ * crossfades"): each track of a window has a handle at its top corners.
+ * B, a lane coming in 20 s into A, its fade in pulled a quarter of the
+ * way: B rises from silence over 5 s, and A, sounding there, falls to it
+ * over the same 5 s and stays down; B's fade out pulled in at its end;
+ * the fade in pushed back to nothing gives A its level back.
+ */
+void embed_test::a_fade_handle_fades_a_lane_and_crosses_the_one_under_it() {
+	snurra_node node;
+	snurra_tile_state a_state = placed(QStringLiteral("a"), 0, 0);
+	snurra_tile_state b_state = placed(QStringLiteral("b"), 1, 0);
+	a_state.duration_us = 60000000;
+	b_state.duration_us = 20000000;
+	b_state.lane_start_us = 20000000;
+	snurra_tile *a = node.add_tile(a_state);
+	snurra_tile *b = node.add_tile(b_state);
+	node.resize(900, 300);
+	node.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&node));
+	QTRY_VERIFY_WITH_TIMEOUT(a->length_frames() > 0 && b->length_frames() > 0, 3000);
+	QWidget *wave = waveform_of(b);
+	QVERIFY(wave);
+	QTRY_VERIFY_WITH_TIMEOUT(wave->hasMouseTracking(), 2000);   /* its handles shown */
+	auto pull = [&](QPointF from, double to_x) {
+		const QPointF to(to_x, from.y());
+		QMouseEvent press(QEvent::MouseButtonPress, from, wave->mapToGlobal(from), Qt::LeftButton, Qt::LeftButton, {});
+		QCoreApplication::sendEvent(wave, &press);
+		QMouseEvent move(QEvent::MouseMove, to, wave->mapToGlobal(to), Qt::NoButton, Qt::LeftButton, {});
+		QCoreApplication::sendEvent(wave, &move);
+		QMouseEvent release(QEvent::MouseButtonRelease, to, wave->mapToGlobal(to), Qt::LeftButton, Qt::NoButton, {});
+		QCoreApplication::sendEvent(wave, &release);
+	};
+	auto gain_at = [](const QList<QPair<qint64, float>> &points, qint64 us) {
+		if (points.isEmpty()) return 1.0;
+		if (us <= points.first().first) return double(points.first().second);
+		for (int i = 1; i < points.size(); ++i)
+			if (us <= points.at(i).first) {
+				const double t = double(us - points.at(i - 1).first) / double(std::max<qint64>(1, points.at(i).first - points.at(i - 1).first));
+				return points.at(i - 1).second + t * (points.at(i).second - points.at(i - 1).second);
+			}
+		return double(points.last().second);
+	};
+	const int w = wave->width();
+	pull(QPointF(3, 4), 0.25 * w);
+	const qint64 fade = qint64(0.25 * 20000000);
+	QVERIFY2(std::abs(gain_at(b->envelope(), 0)) < 0.01, qPrintable(QString::number(gain_at(b->envelope(), 0))));
+	QVERIFY(std::abs(gain_at(b->envelope(), fade + 100000) - 1) < 0.01);
+	QVERIFY(std::abs(gain_at(b->envelope(), fade / 2) - std::sin(M_PI / 4)) < 0.05);
+	/* A, under it: full before, falling over the same five seconds, down after. */
+	QVERIFY(std::abs(gain_at(a->envelope(), 19000000) - 1) < 0.01);
+	QVERIFY2(std::abs(gain_at(a->envelope(), 20000000 + fade / 2) - std::cos(M_PI / 4)) < 0.05, qPrintable(QString::number(gain_at(a->envelope(), 22500000))));
+	QVERIFY(gain_at(a->envelope(), 20000000 + fade + 100000) < 0.01);
+	QVERIFY(gain_at(a->envelope(), 50000000) < 0.01);
+	/* B's fade out, its last tenth. */
+	pull(QPointF(w - 3, 4), 0.9 * w);
+	QVERIFY(std::abs(gain_at(b->envelope(), 17000000) - 1) < 0.01);
+	QVERIFY(gain_at(b->envelope(), 20000000) < 0.01);
+	QVERIFY(std::abs(gain_at(b->envelope(), fade / 2) - std::sin(M_PI / 4)) < 0.05);   /* the fade in kept */
+	/* The fade in pushed back to nothing: A as it was. */
+	pull(QPointF(0.25 * w, 4), 0);
+	QVERIFY(std::abs(gain_at(b->envelope(), 0) - 1) < 0.01);
+	QVERIFY(std::abs(gain_at(a->envelope(), 30000000) - 1) < 0.01);
 }
 
 /*
