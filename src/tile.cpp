@@ -799,6 +799,8 @@ protected:
 		if (event->button() == Qt::LeftButton && on_fade && !(event->modifiers() & Qt::ControlModifier))
 			if (const int handle = handle_under(event->position())) {
 				m_fading = handle;
+				m_fade_moved = false;
+				m_fade_press = event->position();
 				return;
 			}
 		if (!m_editing && on_shift && event->button() == Qt::LeftButton && (event->modifiers() & Qt::ControlModifier)) {
@@ -837,6 +839,9 @@ protected:
 
 	void mouseMoveEvent(QMouseEvent *event) override {
 		if (m_fading) {
+			/* A fade once it moves; till then maybe a click, to seek. */
+			if (!m_fade_moved && (event->position() - m_fade_press).manhattanLength() < QApplication::startDragDistance()) return;
+			m_fade_moved = true;
 			on_fade(m_fading == 1, fade_fraction(event->position()), false);
 			return;
 		}
@@ -882,6 +887,13 @@ protected:
 			const bool in = m_fading == 1;
 			const double fraction = fade_fraction(event->position());
 			m_fading = 0;
+			/* Pressed on a handle and let go there: a click, which seeks
+			 * as anywhere else on the waveform -- its corner is where a
+			 * track's start is clicked. */
+			if (!m_fade_moved) {
+				if (on_seek && width() > 0) on_seek(qBound(0.0, m_fade_press.x() / width(), 1.0));
+				return;
+			}
 			on_fade(in, fraction, true);
 			return;
 		}
@@ -960,6 +972,8 @@ private:
 	bool m_shifting = false;   /* a Ctrl drag moving the lane */
 	bool m_handles = false;    /* the fades' handles shown */
 	int m_fading = 0;          /* a fade's handle held: 1 in, 2 out */
+	bool m_fade_moved = false; /* and moved since: a fade, not a click */
+	QPointF m_fade_press;
 	/* How long the fade held is to be, where the pointer is: never past
 	 * the other fade's start, nor under a few pixels (none). */
 	double fade_fraction(const QPointF &at) const {
