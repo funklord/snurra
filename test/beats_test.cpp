@@ -40,6 +40,7 @@
 #include "snurra/meter.h"
 #include "snurra/beat_map.h"
 #include "snurra/beats.h"
+#include "snurra/scan_steps.h"
 #include "snurra/sections.h"
 #include "snurra/deck.h"
 #include "snurra/timeline.h"
@@ -175,6 +176,7 @@ private slots:
 	void the_library_identifies_a_tune_and_keeps_its_id();
 	void a_key_is_found_data();
 	void a_key_is_found();
+	void where_the_key_moves_within_a_track_is_found_and_kept();
 	void keys_are_named_on_the_camelot_wheel();
 	void loudness_is_measured_as_ebu_r128_says_data();
 	void loudness_is_measured_as_ebu_r128_says();
@@ -1823,6 +1825,65 @@ void beats_test::a_key_is_found() {
 	const snurra_beat_grid grid = snurra_find_beats(source, RATE);
 	qInfo("found %d (%s), fit %.3f", grid.key, qPrintable(snurra_key_name(grid.key)), grid.key_fit);
 	QCOMPARE(grid.key, key);
+}
+
+/*
+ * A track whose key moves (the holder, 2026-12-23): forty seconds of I IV
+ * V I in C major, then forty in E major, under a drum loop -- two parts,
+ * the second from within a few seconds of where E begins; one key all
+ * through has none. Kept with the grid and read back, from the cache and
+ * from what a scan keeps, at another rate.
+ */
+void beats_test::where_the_key_moves_within_a_track_is_found_and_kept() {
+	const std::vector<float> c = chords({ { 60, 64, 67 }, { 65, 69, 72 }, { 67, 71, 74 }, { 60, 64, 67 } }, true);
+	const std::vector<float> e = chords({ { 64, 68, 71 }, { 69, 73, 76 }, { 71, 75, 78 }, { 64, 68, 71 } }, true);
+	std::vector<float> both(c.begin(), c.begin() + 40 * RATE);
+	both.insert(both.end(), e.begin(), e.begin() + 40 * RATE);
+	memory_source moving(both);
+	const snurra_beat_grid grid = snurra_find_beats(moving, RATE);
+	QStringList said;
+	for (const snurra_key_part &part : grid.key_parts) said << QStringLiteral("%1 from %2 s").arg(snurra_key_name(part.key)).arg(part.from / RATE, 0, 'f', 1);
+	qInfo("the whole %s; %s", qPrintable(snurra_key_name(grid.key)), qPrintable(said.join(QStringLiteral(", "))));
+	QVERIFY(grid.valid());
+	QCOMPARE(int(grid.key_parts.size()), 2);
+	QCOMPARE(grid.key_parts[0].key, 0);
+	QCOMPARE(grid.key_parts[1].key, 4);
+	QVERIFY2(std::abs(grid.key_parts[1].from / RATE - 40) < 6, qPrintable(said.join(QStringLiteral(", "))));
+	QCOMPARE(grid.key_at(10.0 * RATE), 0);
+	QCOMPARE(grid.key_at(70.0 * RATE), 4);
+
+	memory_source still(c);
+	QVERIFY(snurra_find_beats(still, RATE).key_parts.empty());
+
+	/* Kept, and read at another rate. */
+	QTemporaryDir dir;
+	const QString path = dir.filePath(QStringLiteral("moving.wav"));
+	{
+		QFile file(path);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write("not read");
+	}
+	snurra_cache_beats(path, -1, grid);
+	snurra_beat_grid kept;
+	QVERIFY(snurra_cached_beats(path, -1, 2 * RATE, kept));
+	QCOMPARE(int(kept.key_parts.size()), 2);
+	QCOMPARE(kept.key_parts[1].key, 4);
+	QVERIFY(std::abs(kept.key_parts[1].from - 2 * grid.key_parts[1].from) < 3);
+	/* As a scan keeps it. */
+	snurra_scans scans;
+	snurra_scanned beats, key;
+	beats.tier = key.tier = SNURRA_SCAN_FULL;
+	beats.value = { { QStringLiteral("period"), grid.period }, { QStringLiteral("first"), grid.first }, { QStringLiteral("rate"), RATE } };
+	QJsonArray parts;
+	for (const snurra_key_part &part : grid.key_parts) parts.append(QJsonArray{ part.from, part.key });
+	key.value = { { QStringLiteral("key"), grid.key }, { QStringLiteral("parts"), parts }, { QStringLiteral("rate"), RATE } };
+	scans.insert(QStringLiteral("beats"), beats);
+	scans.insert(QStringLiteral("key"), key);
+	snurra_beat_grid read;
+	QVERIFY(snurra_grid_of(scans, 2 * RATE, read));
+	QCOMPARE(int(read.key_parts.size()), 2);
+	QVERIFY(std::abs(read.key_parts[1].from - 2 * grid.key_parts[1].from) < 1);
+	QCOMPARE(read.key_at(read.key_parts[1].from + 1), 4);
 }
 
 using loudness_parts = QList<QPair<double, double>>;   /* dBFS, seconds */

@@ -524,7 +524,8 @@ void snurra_follower::heard_notes(int64_t index, const std::array<float, 12> &no
 }
 
 int snurra_follower::key_at(int64_t bar, const lead_t &lead) const {
-	const int whole = lead.grid.key;
+	/* The track's own key there: its part's, where the scan found it moves. */
+	const int whole = lead.grid.key_parts.empty() ? lead.grid.key : lead.grid.key_at(lead.frame_of(double(4 * bar + m_one.load(std::memory_order_relaxed))));
 	double notes[12] = {};
 	int beats = 0;
 	for (auto it = m_notes.lower_bound(4 * (bar - KEY_BARS + 1)); it != m_notes.end() && it->first < 4 * (bar + 1); ++it, ++beats) {

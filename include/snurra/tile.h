@@ -334,8 +334,11 @@ public:
 	void request_sync() { emit sync_requested(this); }
 	void request_key_sync() { emit key_sync_requested(this); }
 	/* The key as heard (beats.h's numbering), -1 for none: its shift,
-	 * and without key lock the tempo's. */
+	 * and without key lock the tempo's -- of the part playing, where the
+	 * key moves within the track (snurra_beat_grid::key_parts). */
 	int key_heard() const;
+	/* The file's key where it plays now, unshifted. */
+	int key_here() const;
 	/* How far that is from the file's, in semitones. */
 	int key_shift() const;
 	/* Its key shift set so its key is the leader's on the Camelot wheel --
@@ -703,6 +706,7 @@ private:
 	static constexpr int TEMPO_SNAP = 5;      /* +-0.5 %, dragged, is the middle */
 	QLabel *m_tempo_label = nullptr;
 	QLabel *m_beat_label = nullptr;
+	int m_shown_key = -2;   /* the part's key the label says, -2 none said yet */
 	class QDial *m_key_shift = nullptr;
 	class QToolButton *m_key_sync = nullptr;
 	class QToolButton *m_loop = nullptr;

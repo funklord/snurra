@@ -2092,7 +2092,7 @@ void snurra_tile::set_beats(const snurra_beat_grid &grid) {
 	show_beat();
 	show_loop();
 	if (m_sync) m_sync->setEnabled(grid.valid() && (m_grouped || m_sync_available));
-	if (m_key_sync) m_key_sync->setEnabled(grid.key >= 0 && (m_grouped || m_sync_available));
+	if (m_key_sync) m_key_sync->setEnabled((grid.key >= 0 || !grid.key_parts.empty()) && (m_grouped || m_sync_available));
 	const double length = double(length_frames());
 	if (grid.valid() && length > 0) m_waveform->set_beats(grid.first / length, grid.period / length);
 	else m_waveform->set_beats(0, 0);
@@ -3718,7 +3718,7 @@ void snurra_tile::set_listened(bool listened) {
 void snurra_tile::set_sync_available(bool available) {
 	m_sync_available = available;
 	if (m_sync) m_sync->setEnabled(m_grid.valid() && (m_grouped || m_sync_available));
-	if (m_key_sync) m_key_sync->setEnabled(m_grid.key >= 0 && (m_grouped || m_sync_available));
+	if (m_key_sync) m_key_sync->setEnabled((m_grid.key >= 0 || !m_grid.key_parts.empty()) && (m_grouped || m_sync_available));
 }
 
 /*
@@ -4075,8 +4075,13 @@ int snurra_tile::key_shift() const {
 	return m_state.key_shift + (m_state.key_lock ? 0 : int(std::lround(12 * std::log2(double(m_state.tempo)))));
 }
 
+int snurra_tile::key_here() const {
+	if (m_grid.key_parts.empty() || !m_deck || m_deck->rate() <= 0 || m_grid.rate <= 0) return m_grid.key;
+	return m_grid.key_at(double(m_deck->position_at(snurra_clock_us())) * m_grid.rate / m_deck->rate());
+}
+
 int snurra_tile::key_heard() const {
-	return snurra_key_shifted(m_grid.key, key_shift());
+	return snurra_key_shifted(key_here(), key_shift());
 }
 
 qint64 snurra_tile::match_beat(int64_t at_us, double seconds, bool tempo_too) {
@@ -4101,11 +4106,12 @@ qint64 snurra_tile::match_beat(int64_t at_us, double seconds, bool tempo_too) {
 bool snurra_tile::match_key_of(const snurra_tile *leader) { return leader && match_key(leader->key_heard()); }
 
 bool snurra_tile::match_key(int theirs) {
-	if (m_grid.key < 0 || theirs < 0) return false;
+	const int mine = key_here();
+	if (mine < 0 || theirs < 0) return false;
 	const int by_tempo = key_shift() - m_state.key_shift;
 	/* Each number is twelve semitones round, so one of these reaches it. */
 	for (int shift : { 0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6 })
-		if (snurra_key_order(snurra_key_shifted(m_grid.key, by_tempo + shift)) / 2 == snurra_key_order(theirs) / 2) {
+		if (snurra_key_order(snurra_key_shifted(mine, by_tempo + shift)) / 2 == snurra_key_order(theirs) / 2) {
 			set_key_shift(shift);
 			return true;
 		}
@@ -4176,7 +4182,8 @@ void snurra_tile::show_beat() {
 	if (!m_beat_label) return;
 	QStringList said;
 	if (m_grid.valid()) said << tr("%1 BPM").arg(m_grid.bpm() * double(m_state.tempo), 0, 'f', 1);
-	const QString key = snurra_key_name(m_grid.key, key_shift());
+	m_shown_key = key_here();
+	const QString key = snurra_key_name(m_shown_key, key_shift());
 	if (!key.isEmpty()) said << key.section(QLatin1Char(' '), 0, 0);
 	m_beat_label->setText(said.join(QLatin1Char(' ')));
 	m_beat_label->setToolTip(key.isEmpty() ? QString() : tr("Key %1 as heard").arg(key));
@@ -4481,6 +4488,8 @@ void snurra_tile::tick() {
 	}
 	follow_player_beat();
 	learn_beats();
+	/* Into another part of the track, another key. */
+	if (!m_grid.key_parts.empty() && key_here() != m_shown_key) show_beat();
 	if (m_stems) show_stems();
 	notice_played();
 	/* Chosen on another deck's button, it is this one's too. */

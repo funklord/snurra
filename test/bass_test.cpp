@@ -205,6 +205,12 @@ void bass_test::its_home_is_the_key_the_bars_are_in() {
 	QCOMPARE(both.key_at(7, lead), 0);
 	lead.grid.key = 9 + 12;
 	QCOMPARE(both.key_at(7, lead), 9 + 12);
+	/* Nothing heard yet, and the scan found E from bar 10: the part's. */
+	bass_probe fresh;
+	lead.grid.key = 0;
+	lead.grid.key_parts = { { 0, 0 }, { 40.0 * BEAT, 4 } };
+	QCOMPARE(fresh.key_at(9, lead), 0);
+	QCOMPARE(fresh.key_at(12, lead), 4);
 }
 
 void bass_test::density_is_the_notes_in_a_bar() {

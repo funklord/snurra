@@ -30,7 +30,7 @@ constexpr int RATE = 48000;
 /* The versions of each value, as the two ways work them out: raised when
  * that way's value would come out differently. */
 constexpr int BEATS_FULL = 2, BEATS_QUICK = 2;   /* 2: on the beat, not between */
-constexpr int KEY_FULL = 1, KEY_QUICK = 1;
+constexpr int KEY_FULL = 2, KEY_QUICK = 1;   /* full 2: where it moves within the track */
 constexpr int LOUDNESS_FULL = 1, LOUDNESS_QUICK = 1;
 constexpr int REPEATS_FULL = 1, REPEATS_QUICK = 1;
 constexpr int STEMS_FULL = 1;      /* Demucs' htdemucs */
@@ -101,8 +101,16 @@ void put_hearing(const snurra_beat_grid &grid, QHash<QString, QJsonObject> &made
 	if (grid.valid())
 		made.insert(QStringLiteral("beats"), { { QStringLiteral("period"), grid.period }, { QStringLiteral("first"), grid.first }, { QStringLiteral("rate"), grid.rate },
 		                                       { QStringLiteral("bpm"), std::round(grid.bpm() * 1000) / 1000 }, { QStringLiteral("confidence"), grid.confidence } });
-	if (grid.key >= 0)
-		made.insert(QStringLiteral("key"), { { QStringLiteral("key"), grid.key }, { QStringLiteral("name"), snurra_key_name(grid.key) }, { QStringLiteral("fit"), grid.key_fit } });
+	if (grid.key >= 0 || !grid.key_parts.empty()) {
+		QJsonObject key{ { QStringLiteral("key"), grid.key }, { QStringLiteral("name"), snurra_key_name(grid.key) }, { QStringLiteral("fit"), grid.key_fit } };
+		if (!grid.key_parts.empty()) {
+			QJsonArray parts;
+			for (const snurra_key_part &part : grid.key_parts) parts.append(QJsonArray{ part.from, part.key });
+			key.insert(QStringLiteral("parts"), parts);
+			key.insert(QStringLiteral("rate"), grid.rate);
+		}
+		made.insert(QStringLiteral("key"), key);
+	}
 	QJsonObject loud{ { QStringLiteral("peak"), grid.peak } };
 	if (grid.loudness_known) loud.insert(QStringLiteral("lufs"), grid.loudness);
 	made.insert(QStringLiteral("loudness"), loud);
@@ -385,6 +393,11 @@ bool snurra_grid_of(const snurra_scans &scans, int rate, snurra_beat_grid &grid,
 	grid.confidence = beats.value.value(QLatin1String("confidence")).toDouble();
 	grid.key = key.value.value(QLatin1String("key")).toInt(-1);
 	grid.key_fit = key.value.value(QLatin1String("fit")).toDouble();
+	const double key_rate = key.value.value(QLatin1String("rate")).toDouble();
+	for (const QJsonValue &one : key.value.value(QLatin1String("parts")).toArray()) {
+		const QJsonArray part = one.toArray();
+		if (part.size() == 2) grid.key_parts.push_back({ part.at(0).toDouble() * (key_rate > 0 ? rate / key_rate : 1), std::clamp(part.at(1).toInt(-1), -1, 23) });
+	}
 	const QJsonObject loud = scans.value(QStringLiteral("loudness")).value, repeats = scans.value(QStringLiteral("repeats")).value;
 	grid.loudness_known = loud.contains(QLatin1String("lufs"));
 	grid.loudness = loud.value(QLatin1String("lufs")).toDouble();
@@ -416,7 +429,7 @@ snurra_scans snurra_known_scans(const QString &path) {
 	if (snurra_cached_beats(path, -1, RATE, grid) && grid.complete) {
 		QHash<QString, QJsonObject> made;
 		put_hearing(grid, made);
-		for (const char *name : { "beats", "key", "loudness", "repeats" }) take(QLatin1String(name), qstrcmp(name, "beats") == 0 ? BEATS_FULL : 1, made.value(QLatin1String(name)));
+		for (const char *name : { "beats", "key", "loudness", "repeats" }) take(QLatin1String(name), qstrcmp(name, "beats") == 0 ? BEATS_FULL : qstrcmp(name, "key") == 0 ? KEY_FULL : 1, made.value(QLatin1String(name)));
 	}
 	/* A grid set by hand, over whatever was found: and what was made of
 	 * the one found is made again, its stamp another. */

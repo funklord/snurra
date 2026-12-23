@@ -4182,6 +4182,26 @@ a mix, a player's tracks and live input alike. Tested in
 E major, the file saying C, are E at the sixteenth; Am7 held is whichever
 the file says. Held to the file's key it fails there, and with no margin
 at the Am7.
+**And the scan finds where the key moves** (the same day; the holder, on
+whether it is worth scanning every tune again for it: "We are developing
+a world class piece of software, not just my library, of course we rescan
+for any additional benefit, especially one as important as this").
+`snurra_find_beats` keeps `key_parts`: a bar at a time, the chromagram's
+blocks of the eight bars about it, a key changed only where another fits
+0.05 better four bars running, a stretch under eight bars the one
+before's; none where it is all the track's key. A tune of C major then E
+major, which as a whole reads E minor -- neither half -- is C from 0 s and
+E from 41.1 s (E begins at 40). Kept in the cache's key group (version 2:
+its parts after the fit) and in the scan (`key` full version 2, `parts`
+and their rate), so every tune is scanned again; one kept by version 1
+keeps its whole key, shown, until it is. A deck says and matches the key
+where it plays (`key_here`, the label changed as it crosses into another
+part), and a follower's fallback home before it has heard four bars is
+its part's key. A glance (the quick scan of two pieces) finds no parts.
+Tested in `where_the_key_moves_within_a_track_is_found_and_kept` (with no
+change ever clear enough, it fails) and
+`a_tile_says_the_key_of_the_part_it_plays` (the deck held to the whole's,
+it fails).
 **On the deck's beat, measured** (the same day): the drum follower's kicks
 against a deck of clicks on its grid, in what goes out, are 3.0 ms after
 them at tempo 1 and 1.0 to 2.5 ms at +8 % with key lock (WSOLA), the

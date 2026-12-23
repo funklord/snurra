@@ -361,6 +361,7 @@ private slots:
 	void the_library_shows_each_tunes_key();
 	void the_library_shows_how_catchy_and_a_deck_jumps_to_its_hook();
 	void a_tile_says_its_beat_and_key_as_heard();
+	void a_tile_says_the_key_of_the_part_it_plays();
 	void a_beat_loop_plays_its_bars_again_seamlessly();
 	void a_loops_length_knob_turns_it_down_to_a_32nd_as_it_plays();
 	void a_controller_plays_the_touch_pad_across_up_and_by_its_touch();
@@ -11335,6 +11336,49 @@ void embed_test::the_library_shows_how_catchy_and_a_deck_jumps_to_its_hook() {
 	                          qPrintable(QStringLiteral("at %1 s").arg(double(tile->frame_now()) / tile->deck()->rate())), 5000);
 	tile.reset();
 	engine.retire(deck);
+}
+
+/*
+ * A track whose key moves (beats.h, key_parts): a deck says the key where
+ * it is -- C before ten seconds, E after -- and matches another's by it.
+ */
+void embed_test::a_tile_says_the_key_of_the_part_it_plays() {
+	QTemporaryDir dir;
+	const QString path = dir.filePath(QStringLiteral("moving.wav"));
+	{
+		QFile file(path);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav(20 * 48000));
+	}
+	snurra_beat_grid grid;
+	grid.rate = 48000;
+	grid.period = 24000;
+	grid.key = 0;
+	grid.key_parts = { { 0, 0 }, { 10.0 * 48000, 4 } };
+	/* Kept for the file, so the deck finds it there and no other. */
+	snurra_cache_beats(path, -1, grid);
+	snurra_node nodes[2];
+	snurra_tile *tiles[2] = {};
+	for (int i = 0; i < 2; ++i) {
+		snurra_tile_state state;
+		state.source = path;
+		state.duration_us = 20000000;
+		state.position_us = i == 0 ? 2000000 : 12000000;
+		state.controls = true;
+		state.sampled_at_us = snurra_clock_us();
+		tiles[i] = nodes[i].add_tile(state);
+		QTRY_VERIFY_WITH_TIMEOUT(tiles[i]->deck()->length() > 0 && tiles[i]->beats().valid(), 5000);
+		QCOMPARE(int(tiles[i]->beats().key_parts.size()), 2);
+	}
+	QLabel *early = nodes[0].findChild<QLabel *>(QStringLiteral("snurra-beat")), *late = nodes[1].findChild<QLabel *>(QStringLiteral("snurra-beat"));
+	QVERIFY(early && late);
+	QTRY_COMPARE(tiles[1]->key_here(), 4);
+	QCOMPARE(tiles[0]->key_here(), 0);
+	QCOMPARE(early->text(), QStringLiteral("120.0 BPM 8B"));
+	QTRY_COMPARE(late->text(), QStringLiteral("120.0 BPM 12B"));
+	/* Matched to the other where each is: E is four semitones over C. */
+	QVERIFY(tiles[0]->match_key_of(tiles[1]));
+	QCOMPARE(tiles[0]->key_heard(), 4);
 }
 
 /*

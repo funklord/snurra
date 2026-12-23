@@ -21,6 +21,14 @@ class snurra_source;
  * a bar is counted as four beats from any beat, so a jump of whole bars
  * keeps the place in the beat, which is what a DJ hears.
  */
+/* Where a track's key changes: from frame `from` (at the grid's rate) on,
+ * `key`, as snurra_beat_grid::key. */
+struct snurra_key_part {
+	double from = 0;
+	int key = -1;
+	bool operator==(const snurra_key_part &other) const { return from == other.from && key == other.key; }
+};
+
 struct snurra_beat_grid {
 	double period = 0;       /* frames a beat; 0: no beat found */
 	double first = 0;        /* the first beat's frame */
@@ -58,6 +66,21 @@ struct snurra_beat_grid {
 	 * -- below 3.5 kHz, a shuffle's late sixteenths allowed for: 0 none,
 	 * 1 all. -1 not known. */
 	float syncopation = -1;
+
+	/* Where the key moves within it -- a mix of many tunes, a song's last
+	 * chorus a step up -- each stretch of eight bars and more in a key of
+	 * its own, in order; empty where it is `key` throughout. Found in
+	 * full only (snurra_find_beats), not by a glance. */
+	std::vector<snurra_key_part> key_parts = {};
+	/* The key at `frame`: its part's, else `key`. */
+	int key_at(double frame) const {
+		int here = key;
+		for (const snurra_key_part &part : key_parts) {
+			if (part.from > frame) break;
+			here = part.key;
+		}
+		return here;
+	}
 
 	/* Every value as the analysis now works it out; false where some were
 	 * kept by an older version of theirs, unknown here, and want the

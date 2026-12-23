@@ -802,6 +802,84 @@ void catchy_of(const std::vector<std::array<float, 12>> &blocks, snurra_beat_gri
 	grid.hook_at = best_times > 1 ? from + first * unit : -1;
 	qCDebug(beats_log, "catchiness: %d units, %.0f%% come back, the hook %d times from unit %d", n, 100.0 * grid.repeat, best_times, best);
 }
+
+/*
+ * Where the key moves within a track (the holder, 2026-12-23: "of course
+ * we rescan for any additional benefit"): one key for a whole file is
+ * wrong for a mix of many tunes and a song gone up a step. A bar at a
+ * time (two seconds where there is no beat), the chromagram's blocks of
+ * the eight bars about it, each block counted alike; its key changes only
+ * where another fits those bars KEY_OVER better than the one it is in,
+ * four bars running -- a key and its relative minor have the same notes
+ * -- and a stretch under eight bars is the one before's. Empty where all
+ * of it is the track's key.
+ */
+constexpr double KEY_OVER = 0.05;
+constexpr int KEY_AROUND = 4, KEY_HELD = 4, KEY_SHORTEST = 8;
+
+std::vector<snurra_key_part> key_parts_of(const std::vector<std::array<float, 12>> &blocks, const snurra_beat_grid &grid, int rate) {
+	std::vector<snurra_key_part> parts;
+	const double unit = grid.valid() ? 4 * grid.period : 2.0 * rate;
+	const double from = grid.valid() ? std::fmod(grid.first, unit) : 0;
+	const int n = int((double(blocks.size()) * KEY_WINDOW - from) / unit);
+	if (n < 4 * KEY_SHORTEST) return parts;
+	/* Each block made unit length, and summed along. */
+	std::vector<std::array<double, 12>> sums(blocks.size() + 1, std::array<double, 12>{});
+	for (size_t i = 0; i < blocks.size(); ++i) {
+		double size = 0;
+		for (float v : blocks[i]) size += double(v) * v;
+		sums[i + 1] = sums[i];
+		if (size > 0)
+			for (int k = 0; k < 12; ++k) sums[i + 1][size_t(k)] += blocks[i][size_t(k)] / std::sqrt(size);
+	}
+	auto notes_about = [&](int u, double notes[12]) {
+		const double start = from + (u - KEY_AROUND) * unit, end = from + (u + 1 + KEY_AROUND) * unit;
+		const size_t a = size_t(std::clamp(start / KEY_WINDOW, 0.0, double(blocks.size()))), b = size_t(std::clamp(end / KEY_WINDOW, 0.0, double(blocks.size())));
+		for (int k = 0; k < 12; ++k) notes[k] = sums[b][size_t(k)] - sums[a][size_t(k)];
+	};
+	/* Each bar's key, the one it is in held over one barely better. */
+	std::vector<int> in(size_t(n), grid.key);
+	int now = grid.key, wanted = -1, wanted_for = 0;
+	for (int u = 0; u < n; ++u) {
+		double notes[12];
+		notes_about(u, notes);
+		double fit = 0;
+		const int here = snurra_key_of(notes, fit);
+		if (now < 0 && here >= 0) now = here;
+		const bool better = here >= 0 && here != now && fit - snurra_key_fit(notes, now) >= KEY_OVER;
+		if (!better) {
+			wanted_for = 0;
+		} else if (here == wanted) {
+			++wanted_for;
+		} else {
+			wanted = here;
+			wanted_for = 1;
+		}
+		if (wanted_for >= KEY_HELD) {
+			now = wanted;
+			wanted_for = 0;
+			for (int back = std::max(0, u - KEY_HELD + 1); back <= u; ++back) in[size_t(back)] = now;
+		}
+		in[size_t(u)] = now;
+	}
+	/* Runs of one key; one too short is the one before's. */
+	std::vector<std::pair<int, int>> runs;   /* first bar, key */
+	for (int u = 0; u < n; ++u)
+		if (runs.empty() || runs.back().second != in[size_t(u)]) runs.push_back({ u, in[size_t(u)] });
+	std::vector<std::pair<int, int>> kept;
+	for (size_t r = 0; r < runs.size(); ++r) {
+		const int length = (r + 1 < runs.size() ? runs[r + 1].first : n) - runs[r].first;
+		if (length < KEY_SHORTEST && !kept.empty()) continue;
+		if (!kept.empty() && kept.back().second == runs[r].second) continue;
+		kept.push_back(runs[r]);
+	}
+	if (kept.size() < 2 && (kept.empty() || kept.front().second == grid.key)) return parts;
+	for (const auto &[bar, key] : kept) parts.push_back({ bar == 0 ? 0.0 : from + bar * unit, key });
+	QStringList said;
+	for (const snurra_key_part &part : parts) said << QStringLiteral("%1 from %2 s").arg(snurra_key_name(part.key)).arg(part.from / rate, 0, 'f', 1);
+	qCInfo(beats_log, "the key moves within it: %s", qPrintable(said.join(QStringLiteral(", "))));
+	return parts;
+}
 }
 
 static void on_the_beat(const onsets_t &found, snurra_beat_grid &grid);
@@ -821,6 +899,7 @@ snurra_beat_grid snurra_find_beats(snurra_source &source, int rate, const std::f
 	grid.loudness_known = found.loudness_known;
 	grid.peak = found.peak;
 	if (!(stop && stop())) catchy_of(found.blocks, grid, rate);
+	if (!(stop && stop())) grid.key_parts = key_parts_of(found.blocks, grid, rate);
 	grid.pulse = pulse_of(found, rate, stop);
 	grid.syncopation = syncopation_of(found, grid);
 	return grid;
@@ -1177,7 +1256,7 @@ int tempo_version(const QString &path) {
 	const QString ending = QFileInfo(path).suffix().toLower();
 	return ending == QLatin1String("webm") || ending == QLatin1String("mkv") || ending == QLatin1String("mka") ? 3 : TEMPO_VERSION;
 }
-constexpr uint16_t KEY_VERSION = 1;
+constexpr uint16_t KEY_VERSION = 2;   /* 2: where it moves within the track, its parts after the fit */
 constexpr uint16_t LOUDNESS_VERSION = 1;
 constexpr uint16_t CATCHY_VERSION = 1;
 constexpr uint16_t SYNCOPATION_VERSION = 1;
@@ -1285,10 +1364,19 @@ bool kept_beats(const QString &path, int audio_track, int rate, snurra_beat_grid
 	grid.confidence = tempo.at(2).toDouble();
 	grid.rate = rate;
 	grid.complete = true;
-	if (current(QLatin1Char('k'), KEY_VERSION, 2)) {
-		const QStringList key = groups.value(QLatin1Char('k'));
+	/* key fit, then how many parts and each one's frame and key */
+	const QStringList key = groups.value(QLatin1Char('k'));
+	if (versions.value(QLatin1Char('k')) == KEY_VERSION && key.size() >= 3 && key.size() == 3 + 2 * key.at(2).toInt()) {
 		grid.key = std::clamp(key.at(0).toInt(), -1, 23);
 		grid.key_fit = key.at(1).toDouble();
+		for (int i = 0; i < key.at(2).toInt(); ++i)
+			grid.key_parts.push_back({ key.at(3 + 2 * i).toDouble() * scale, std::clamp(key.at(4 + 2 * i).toInt(), -1, 23) });
+	} else if (versions.value(QLatin1Char('k')) == 1 && key.size() == 2) {
+		/* The whole's key, from before its parts were looked for: still
+		 * right as the whole's, and shown until it is found again. */
+		grid.key = std::clamp(key.at(0).toInt(), -1, 23);
+		grid.key_fit = key.at(1).toDouble();
+		grid.complete = false;
 	} else {
 		grid.complete = false;
 	}
@@ -1363,9 +1451,11 @@ bool snurra_hand_over(const QString &path, int audio_track, snurra_beat_grid &gr
 
 void snurra_cache_beats(const QString &path, int audio_track, const snurra_beat_grid &grid) {
 	if ((!QFileInfo(path).isFile() && !snurra_name_lasts(path)) || grid.rate <= 0) return;
+	QStringList parts{ QString::number(grid.key_parts.size()) };
+	for (const snurra_key_part &part : grid.key_parts) parts << QString::number(part.from, 'f', 0) << QString::number(part.key);
 	QSettings kept(snurra_kept_file(), QSettings::IniFormat);
 	kept.setValue(snurra_kept_key(path, audio_track),
-	              QStringLiteral("%1 t%2 %3 %4 %5 %6 k%7 %8 %9 l%10 %11 %12 c%13 %14 %15 %16 %17 s%18 %19")
+	              QStringLiteral("%1 t%2 %3 %4 %5 %6 k%7 %8 %9 %20 l%10 %11 %12 c%13 %14 %15 %16 %17 s%18 %19")
 	                      .arg(snurra_kept_stamp(path))
 	                      .arg(tempo_version(path))
 	                      .arg(grid.period, 0, 'g', 17)
@@ -1384,7 +1474,8 @@ void snurra_cache_beats(const QString &path, int audio_track, const snurra_beat_
 	                      .arg(grid.hook_at, 0, 'g', 12)
 	                      .arg(grid.pulse, 0, 'g', 4)
 	                      .arg(SYNCOPATION_VERSION)
-	                      .arg(grid.syncopation, 0, 'g', 4));
+	                      .arg(grid.syncopation, 0, 'g', 4)
+	                      .arg(parts.join(QLatin1Char(' '))));
 }
 
 snurra_beats::snurra_beats(const QString &source, int rate, std::function<void(const snurra_beat_grid &)> done,
