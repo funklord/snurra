@@ -134,7 +134,6 @@ SOURCES += \
     $$SNURRA_ROOT/src/mixer.cpp \
     $$SNURRA_ROOT/src/eq_knobs.cpp \
     $$SNURRA_ROOT/src/controls.cpp \
-    $$SNURRA_ROOT/src/snap.cpp \
     $$SNURRA_ROOT/src/source.cpp \
     $$SNURRA_ROOT/src/name_order.cpp \
     $$SNURRA_ROOT/src/sound_ends.cpp \
@@ -334,7 +333,6 @@ HEADERS += \
     $$SNURRA_ROOT/include/snurra/mixer.h \
     $$SNURRA_ROOT/include/snurra/eq_knobs.h \
     $$SNURRA_ROOT/include/snurra/controls.h \
-    $$SNURRA_ROOT/include/snurra/snap.h \
     $$SNURRA_ROOT/include/snurra/source.h \
     $$SNURRA_ROOT/include/snurra/name_order.h \
     $$SNURRA_ROOT/include/snurra/sound_ends.h \

@@ -346,12 +346,12 @@ private:
 	snurra_tile *beat_under(int row, int64_t at) const;
 	static double tempo_matching(const snurra_beat_grid &grid, const snurra_tile *leader);
 	int64_t snapped_to_beats(const snurra_beat_grid &grid, double tempo, double offset, int row, int64_t begin) const;
-	int x_of_time(int64_t time) const;
 	void preview_join(const snurra_wire::message &m);
 	void hide_preview(bool lay_out);
 	void send_preview(const QString &peer, const QPoint &global, snurra_wire::side_t side);
 	void end_preview();
 	void stand_aside(bool aside);
+	QString player_under(const QPoint &global) const;
 	int64_t snapped_begin(int row, int64_t begin) const;
 	int64_t overlap(snurra_tile *tile, snurra_tile *next) const;
 	void step_train(snurra_tile *tile, int direction);
@@ -410,7 +410,7 @@ private:
 	QPointer<QProgressDialog> m_separate_progress;
 #endif
 	void stems_in(snurra_tile *tile, const QString &kept);
-	void mark(const QRect &landing, const QRect &shape);
+	void mark(const QRect &landing);
 	snurra_engine *m_engine = nullptr;
 #ifdef CONFIG_SNURRA_FOLLOWERS
 	class snurra_follower_rack *m_rack = nullptr;

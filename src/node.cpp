@@ -80,7 +80,6 @@
 #include "snurra/render.h"
 #include "snurra/set_file.h"
 #include "snurra/midi.h"
-#include "snurra/snap.h"
 #include "snurra/sound_ends.h"
 #include "snurra/source.h"
 #include "snurra/tile.h"
@@ -1939,29 +1938,6 @@ double snurra_node::tempo_matching(const snurra_beat_grid &grid, const snurra_ti
 	return tempo;
 }
 
-/* Where timeline frame `time` is across the window, by the tiles laid out
- * there; past the last, on at the timeline's scale. */
-int snurra_node::x_of_time(int64_t time) const {
-	int right = 0;
-	int64_t end = 0;
-	double per_frame = 0;
-	for (snurra_tile *tile : m_tiles) {
-		if (!tile->isVisible()) continue;
-		const QList<snurra_tile *> tiles = lane(tile->row());
-		const int at = int(tiles.indexOf(tile));
-		const int64_t from = lane_start(tile);
-		const int64_t to = at + 1 < tiles.size() ? lane_start(tiles.at(at + 1)) : from + timeline_length(tile);
-		const QRect place = tile->geometry();
-		if (to > from) per_frame = std::max(per_frame, double(place.width()) / double(to - from));
-		if (to > end) {
-			end = to;
-			right = place.right() + 1;
-		}
-		if (time >= from && time < to) return place.left() + int(std::lround(double(time - from) * double(place.width() - 1) / double(to - from)));
-	}
-	return right + int(std::lround(double(time - end) * per_frame));
-}
-
 /* This window's tracks, as an offer would give them, to `peer`, with the
  * pointer where it is: a preview of the join (preview_join), at most every
  * 30 ms, its waveform the first time. */
@@ -3297,13 +3273,13 @@ void snurra_node::ask_where() {
 	}
 }
 
-void snurra_node::mark(const QRect &landing, const QRect &shape) {
+void snurra_node::mark(const QRect &landing) {
 	/* Only where a program may place a window of its own; on Wayland the
 	 * compositor's drag shows the window itself and nothing more. */
 	if (!can_place_windows()) return;
 	if (!m_marker && landing.isEmpty()) return;
 	if (!m_marker) m_marker = new snurra_marker;
-	m_marker->show_at(landing, shape);
+	m_marker->show_at(landing);
 }
 
 void snurra_node::handle_moved(snurra_tile *tile, const QPoint &global) {
@@ -3327,7 +3303,7 @@ void snurra_node::handle_moved(snurra_tile *tile, const QPoint &global) {
 	 */
 	if (m_tiles.size() > 1) {
 		if (frameGeometry().contains(global)) {
-			mark(QRect(), QRect());
+			mark(QRect());
 			snurra_tile *over = nullptr;
 			const int row = new_lane_at(mapFromGlobal(global), tile, &over);
 			show_ghost(tile, row);
@@ -3335,26 +3311,26 @@ void snurra_node::handle_moved(snurra_tile *tile, const QPoint &global) {
 		} else {
 			show_ghost(nullptr, -1);
 			hint_drop(false);
-			mark(QRect(global, tile->size()), QRect());
+			mark(QRect(global, tile->size()));
 		}
 		return;
 	}
-	/* A lone tile: the window moves with the hand, and the marker says
-	 * where it would join, and the shape the group would take. */
+	/* A lone tile: the window moves with the hand. Over a player, that
+	 * one shows where this would come in, as it would look there, and this
+	 * window stands aside; anywhere else it is a window being moved, and
+	 * joins nothing -- an edge near another's joined it until 2026-12-23,
+	 * beside or under as trains and stacks did before every track was a
+	 * lane (the holder: "even the old code is still there that should have
+	 * been deleted"). */
 	if (can_place_windows()) {
 		move(m_window_from + (global - m_drag_from));
-		const snurra_snap snap = snurra_find_snap(frameGeometry(), m_peer_frames, &global);
-		/* Over a player, that one shows where this would come in, as it
-		 * would look there, and this window stands aside, faint; the old
-		 * marker's shape says nothing of a lane. */
-		if (!snap.peer.isEmpty() && m_peer_frames.value(snap.peer).contains(global)) {
-			mark(QRect(), QRect());
-			send_preview(snap.peer, global, snap.side);
+		const QString player = player_under(global);
+		if (!player.isEmpty()) {
+			send_preview(player, global, snurra_wire::RIGHT);
 			stand_aside(true);
 		} else {
 			end_preview();
 			stand_aside(false);
-			mark(snap.landing, snap.shape);
 		}
 	} else if (!m_system_move_started && windowHandle()) {
 		m_system_move_started = windowHandle()->startSystemMove();
@@ -3989,7 +3965,7 @@ void snurra_node::keyPressEvent(QKeyEvent *event) {
 void snurra_node::handle_released(snurra_tile *tile, const QPoint &global) {
 	const QPoint from = m_drag_from;
 	m_drag_from = QPoint();
-	mark(QRect(), QRect());
+	mark(QRect());
 	hint_drop(false);
 	end_preview();
 	stand_aside(false);
@@ -4017,7 +3993,14 @@ void snurra_node::handle_released(snurra_tile *tile, const QPoint &global) {
 		return;
 	}
 
-	/* A lone tile joins where the marker showed: the same answer. */
-	const snurra_snap snap = snurra_find_snap(frameGeometry(), m_peer_frames, &global);
-	if (!snap.peer.isEmpty()) merge_into(snap.peer, snap.side, -1, -1, global);
+	/* A lone tile let go over a player joins it where its preview showed. */
+	const QString player = player_under(global);
+	if (!player.isEmpty()) merge_into(player, snurra_wire::RIGHT, -1, -1, global);
+}
+
+/* The player -- not a deck view -- whose window is under `global`. */
+QString snurra_node::player_under(const QPoint &global) const {
+	for (auto it = m_peer_frames.constBegin(); it != m_peer_frames.constEnd(); ++it)
+		if (!m_peer_decks.contains(it.key()) && !it.value().isNull() && it.value().contains(global)) return it.key();
+	return QString();
 }

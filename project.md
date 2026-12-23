@@ -1028,7 +1028,7 @@ does the same with a tile's playback:
   window). Its tiles show no title row of their own (the tile still has
   one, shown where it is embedded alone, a deck's or a host's): each is
   named small in its waveform's corner. Held, the bar moves the window --
-  a lone tile's as that tile, so it snaps as a title did (sec 3d), a
+  a lone tile's as that tile, so it is let go over a player (sec 3d), a
   group's by the window system where it can. A tile is dragged by its
   waveform: pulled out, onto another window, onto a deck view, traded
   with another; so a click on a waveform seeks when let go, not when
@@ -1394,6 +1394,17 @@ a phone could never identify). **Identify**, a button in the
   Measured under Xvfb with twin: 0 of 3 before, 6 of 6 after; tested in
   `a_window_let_go_over_the_end_of_a_player_joins_it`. It joins as a lane of its
   own, not on the player's row (the same day, sec 3b, files dropped).
+  **And only so, since 2026-12-23** (the holder: "There are still so many
+  bugs with dragging and dropping, I mean even the old code is still
+  there that should have been deleted"): an edge near another's, the
+  pointer not over it, joined it still -- by the right edge at the
+  timeline's end, by the bottom at its start, with the marker drawing the
+  two windows side by side, as trains and stacks were before every track
+  was a lane -- so one drag had two answers, one shown and one not. The
+  edges join nothing now: a window moved near another is a window moved;
+  let go over a player, it joins where that player showed it would
+  (`player_under`, preview_join). `snurra_find_snap` and its test are
+  gone, and the marker shows only where a track pulled out opens.
 - **Why not one process from the start:** a tile that crashes on a bad
   file takes only itself down, a lone tile stays a small program, and
   the merge is needed only where mixing begins.
@@ -1852,15 +1863,16 @@ they asked for.
 ## 3d. A marker for where a drag lands
 
 The holder, 2026-11-12: a marker for the shape and where the window would
-land on each drag and drop, connecting and disconnecting. While a lone
-tile is dragged near another snurra, a marker shows **where it would
-land, filled, and the shape of the group it would make, outlined**;
-while a tile is dragged out of a group, it shows **where its new window
-opens**. The marker and the release use one answer
-(`snurra_find_snap()`, `src/snap.cpp`), so what is shown is what
-happens. It is a frameless window of its own that takes no input, so the
-drag goes on through it; on Wayland, where a program cannot place a
-window, it is not shown.
+land on each drag and drop, connecting and disconnecting. **Connecting**,
+since 2026-12-23: a window let go over a player is shown in it as the lane
+it would be, at its place, before the release (sec 3b, *Shown where it
+will land*); near another's edge it joins nothing, so there is nothing to
+mark -- the shape of two windows side by side, which the marker drew
+until then, was of trains and stacks that no longer join so.
+**Disconnecting**: while a track is dragged out of a window, a marker
+shows **where its new window opens**, filled. It is a frameless window of
+its own that takes no input, so the drag goes on through it; on Wayland,
+where a program cannot place a window, it is not shown.
 
 ## 3f. Decks and the train: one timeline, two views, nested {#decks-and-train}
 
