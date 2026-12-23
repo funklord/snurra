@@ -316,6 +316,7 @@ private slots:
 	void the_bass_follower_hears_the_chords_in_their_stem();
 	void a_players_window_has_the_bass_follower_too();
 	void the_drum_follower_plays_under_a_deck_and_its_panel_sets_it();
+	void the_drum_followers_kicks_land_on_the_decks_beats();
 	void the_chord_follower_plays_a_decks_chords_and_its_panel_sets_it();
 	void a_phase_meter_shows_a_deck_against_the_one_heard();
 	void the_master_shapes_all_that_goes_out();
@@ -15672,6 +15673,146 @@ int run_embed_tests(int argc, char **argv) {
  * deck view telling the drum follower nothing, it never composes and the
  * test fails.
  */
+/*
+ * Where the drum follower's kicks land against the deck's own beats, in
+ * what goes out: a deck of 4 kHz clicks on its grid's beats and a kick
+ * on each, their onsets within a few milliseconds -- at the deck's own
+ * tempo, and 8 % faster with the key locked, read through WSOLA. Two
+ * beats are heard as a flam from about 5 ms (the holder, 2026-12-23:
+ * "the beat detection isn't perfect").
+ */
+void embed_test::the_drum_followers_kicks_land_on_the_decks_beats() {
+#ifdef CONFIG_SNURRA_DJ
+#ifdef CONFIG_SNURRA_FOLLOWERS
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("drum"));
+	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("drum")); });
+	QTemporaryDir dir, captures;
+	qputenv("SNURRA_OUTPUT", "capture:" + captures.path().toLocal8Bit());
+	auto quiet = qScopeGuard([] { qputenv("SNURRA_OUTPUT", "null"); });
+	const QString path = dir.filePath(QStringLiteral("clicks.wav"));
+	{
+		QFile file(path);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		/* 2 ms of 4 kHz at each beat, 120 BPM, nothing below. */
+		file.write(make_wav_of(48000 * 40, [](int i) {
+			const int into = i % 24000;
+			return into < 96 ? int(26000 * std::sin(2 * M_PI * 4000 * into / 48000.0)) : 0;
+		}));
+	}
+	snurra_cache_beats(path, -1, snurra_beat_grid{ 24000, 0, 10, 48000 });
+	snurra_dj dj;
+	dj.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&dj));
+	snurra_media media;
+	media.path = path;
+	QVERIFY(dj.load(0, media));
+	snurra_tile *deck = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChild<snurra_tile *>();
+	QVERIFY(deck);
+	QTRY_VERIFY_WITH_TIMEOUT(deck->deck()->length() > 0 && deck->beats().valid(), 10000);
+	snurra_drum_follower *drums = dj.followers()->follower_as<snurra_drum_follower>("drum");
+	QVERIFY(drums);
+	snurra_drum_params asked;
+	asked.follow = 0;
+	asked.ghost = 0;
+	asked.fill = 0;
+	asked.snare = 0;
+	asked.hat = 0;
+	asked.clap = 0;
+	asked.kick = 0.9f;
+	asked.level = 0.5f;
+	drums->set_params(asked);
+	drums->set_fill_every(0);
+	drums->set_by_parts(false);
+	drums->set_on(true);
+	auto captured = [&captures] {
+		QFile file(QDir(captures.path()).filePath(QStringLiteral("%1.capture").arg(QCoreApplication::applicationPid())));
+		std::vector<float> left;
+		if (!file.open(QIODevice::ReadOnly)) return left;
+		const QByteArray all = file.readAll();
+		for (qsizetype at = 0; at + 12 <= all.size();) {
+			int32_t frames = 0;
+			std::memcpy(&frames, all.constData() + at + 8, 4);
+			const qsizetype size = 12 + qsizetype(frames) * 8;
+			if (at + size > all.size()) break;
+			const float *samples = reinterpret_cast<const float *>(all.constData() + at + 12);
+			for (int i = 0; i < frames; ++i) left.push_back(samples[2 * i]);
+			at += size;
+		}
+		return left;
+	};
+	/* Each click's onset (over 2 kHz) and the kick's after it (under 200 Hz),
+	 * from `from` on: their distances in ms, the kick's later. */
+	auto apart = [](const std::vector<float> &x, size_t from, double beat_frames) {
+		const double rc_high = 1 / (2 * M_PI * 2000), rc_low = 1 / (2 * M_PI * 200), dt = 1 / 48000.0;
+		const float a_high = float(rc_high / (rc_high + dt)), a_low = float(dt / (rc_low + dt));
+		std::vector<float> high(x.size()), low(x.size());
+		float h = 0, l1 = 0, l2 = 0, last = 0;
+		for (size_t i = 0; i < x.size(); ++i) {
+			h = a_high * (h + x[i] - last);
+			last = x[i];
+			l1 += a_low * (x[i] - l1);
+			l2 += a_low * (l1 - l2);
+			high[i] = std::abs(h);
+			low[i] = std::abs(l2);
+		}
+		std::vector<double> ms;
+		const size_t half = size_t(beat_frames / 2);
+		for (size_t i = from; i + 2 * size_t(beat_frames) < x.size(); ++i) {
+			if (high[i] < 0.2f) continue;
+			/* A click: the kick within half a beat either side, its onset
+			 * where its envelope (the loudest of the last 10 ms, a 50 Hz
+			 * period's half and more) rises fastest over 5 ms -- the tail
+			 * of the one before is still there. */
+			const size_t a = i - std::min(i, half) + 720, b = i + half;
+			double rise_most = 0;
+			size_t at = 0;
+			auto envelope = [&low](size_t k) {
+				float most = 0;
+				for (size_t j = k - 480; j <= k; ++j) most = std::max(most, low[j]);
+				return most;
+			};
+			for (size_t k = a; k < b; k += 24) {
+				const double rise = envelope(k) - envelope(k - 240);
+				if (rise > rise_most) {
+					rise_most = rise;
+					at = k;
+				}
+			}
+			if (rise_most > 0.02) ms.push_back((double(at) - double(i)) / 48.0);
+			i += half;
+		}
+		return ms;
+	};
+	for (const float tempo : { 1.0f, 1.08f }) {
+		deck->set_key_lock(true);
+		deck->set_tempo(tempo);
+		deck->set_playing(true);
+		QTRY_VERIFY_WITH_TIMEOUT(drums->bar_now() >= 2, 16000);
+		const size_t from = captured().size();
+		QTest::qWait(4000);
+		const std::vector<float> heard = captured();
+		deck->set_playing(false);
+		const std::vector<double> ms = apart(heard, from, 24000 / tempo);
+		QStringList said;
+		double worst = 0, mean = 0;
+		for (double m : ms) {
+			said << QString::number(m, 'f', 1);
+			worst = std::max(worst, std::abs(m));
+			mean += m / double(ms.size());
+		}
+		qInfo("tempo %.2f: the kicks %.1f ms after the deck's beats on average, at worst %.1f (%s)", double(tempo), mean, worst, qPrintable(said.join(QLatin1Char(' '))));
+		QVERIFY2(ms.size() >= 5, qPrintable(said.join(QLatin1Char(' '))));
+		QVERIFY2(worst < 5, qPrintable(QStringLiteral("tempo %1: %2").arg(tempo).arg(said.join(QLatin1Char(' ')))));
+		QTest::qWait(300);
+	}
+#else
+	QSKIP("built without the followers (CONFIG_SNURRA_FOLLOWERS)");
+#endif
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
+}
+
 void embed_test::the_drum_follower_plays_under_a_deck_and_its_panel_sets_it() {
 #ifdef CONFIG_SNURRA_DJ
 #ifdef CONFIG_SNURRA_FOLLOWERS

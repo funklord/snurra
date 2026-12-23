@@ -4182,6 +4182,27 @@ a mix, a player's tracks and live input alike. Tested in
 E major, the file saying C, are E at the sixteenth; Am7 held is whichever
 the file says. Held to the file's key it fails there, and with no margin
 at the Am7.
+**On the deck's beat, measured** (the same day): the drum follower's kicks
+against a deck of clicks on its grid, in what goes out, are 3.0 ms after
+them at tempo 1 and 1.0 to 2.5 ms at +8 % with key lock (WSOLA), the
+measure's own lag some 3 ms of that -- a grid moved 10 ms reads -7.0. So
+where a follower is heard off the music, it is the grid it was given --
+the beat detection's -- and not how it plays to it
+(`the_drum_followers_kicks_land_on_the_decks_beats`, under 5 ms).
+**And the grids, on real music** (the same day, a minute of 40 tunes of
+the holder's at random, then whole tracks; measured outside snurra, with
+ffmpeg and filters of its own): the tempo is right -- over a whole track
+the kicks drift from the kept grid by under 1.5 ms a minute (138.000,
+123.000, 127.975, 134.004 BPM) -- and so is the phase: averaged over every
+beat, the attack above 4 kHz and the body from 150 Hz to 4 kHz rise
+through half height within 5 ms of the grid's beat, mostly 2.5, in the
+tunes that looked late and the ones that did not. What comes 28 to 78 ms
+after is the sub under 150 Hz -- a kick's long build or a sidechained sub
+bass -- which a first measure of the low band alone took for the beat and
+read as grids up to 47 ms early; a step setting the phase by the strong
+onsets moved none of them, and is not kept. Not measured: music without a
+kick on the beat (breaks, a band), where that measure found nothing to
+judge by.
 **Step 3, the same day: its panel.** A BASS button on the decks'
 row opens it in a window of its own, as the touch pad's: a switch, the
 line's eight knobs above and the sound's six below, each with its word
