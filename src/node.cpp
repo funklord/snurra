@@ -1909,6 +1909,18 @@ void snurra_node::cross_fade(snurra_tile *tile, bool in, qint64 length_us, bool 
  * with a beat. By less than half a beat; never before the timeline's
  * start. Unchanged where either has no beat.
  */
+/* The tile another lane sounds at `at` on the timeline, with beats: the
+ * first such lane, in row order; none where none does. */
+snurra_tile *snurra_node::beat_under(int row, int64_t at) const {
+	for (int other : rows()) {
+		if (other == row) continue;
+		int64_t frame = 0, wait = 0;
+		snurra_tile *theirs = lane_at(other, at, frame, &wait);
+		if (theirs && wait <= 0 && theirs->beats().valid()) return theirs;
+	}
+	return nullptr;
+}
+
 int64_t snurra_node::snapped_begin(int row, int64_t begin) const {
 	const QList<snurra_tile *> tiles = lane(row);
 	if (tiles.isEmpty()) return begin;
@@ -3413,6 +3425,21 @@ void snurra_node::snap_when_beats_known(snurra_tile *tile) {
 		}
 		if (!made->beats().valid()) return;
 		wait->deleteLater();
+		/* At the tempo of the lane it comes in on, as a deck's sync has it
+		 * -- its double or half where nearer -- or its beats leave that
+		 * lane's after the first (the holder, 2026-12-23: "the tracks
+		 * aren't exactly playing aligned"; 125 BPM over 120 was a beat out
+		 * in 25 s). Not where a hand set its tempo already. */
+		if (made->tempo() == 1.0f)
+			if (snurra_tile *leader = beat_under(made->row(), snurra_us_to_frames(begin_us, m_engine->rate()))) {
+				const double target = leader->beats().bpm() * double(leader->tempo());
+				double tempo = target / made->beats().bpm();
+				for (double octave : { 2.0, 0.5 })
+					if (std::abs(std::log2(tempo * octave)) < std::abs(std::log2(tempo))) tempo *= octave;
+				qCInfo(node_log, "%s: at %.4f, %.2f BPM as the lane it comes in on", qPrintable(QFileInfo(made->state().source).fileName()), tempo,
+				       made->beats().bpm() * tempo);
+				made->set_tempo(float(tempo));
+			}
 		const int64_t snapped = snapped_begin(made->row(), snurra_us_to_frames(begin_us, m_engine->rate()));
 		made->set_lane_start_us(qint64(snurra_frames_to_us(snapped, m_engine->rate())));
 		place_tiles();

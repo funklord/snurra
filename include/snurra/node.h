@@ -331,6 +331,7 @@ private:
 	int64_t lane_begin(int row) const;
 	void shift_lane(snurra_tile *tile, double pixels, bool done, bool snap);
 	void cross_fade(snurra_tile *tile, bool in, qint64 length_us, bool done);
+	snurra_tile *beat_under(int row, int64_t at) const;
 	int64_t snapped_begin(int row, int64_t begin) const;
 	int64_t overlap(snurra_tile *tile, snurra_tile *next) const;
 	void step_train(snurra_tile *tile, int direction);

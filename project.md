@@ -965,7 +965,13 @@ does the same with a tile's playback:
   where the drop is along the timeline (`time_at_x`, the tiles' spans
   stretched over their widths) and, once its beats are read, moved by
   less than half a beat onto a beat of the lane sounding there
-  (`snapped_begin`, as a lane dragged with Ctrl); several dropped at once
+  (`snapped_begin`, as a lane dragged with Ctrl) -- **and played at that
+  lane's tempo** (2026-12-23; the holder: "the tracks aren't exactly
+  playing aligned"), its double or half where nearer, as a deck's sync
+  has it, unless its tempo was set already: on its first beat alone, a
+  125 BPM lane over a 120 one slipped 20 ms a beat; at its tempo, its
+  clicks stay within 2 ms of the other's in what goes out
+  (`a_lane_put_in_plays_in_time_with_the_one_it_comes_in_on`); several dropped at once
   each a lane, all at that place (an assumption: a lane is easily moved).
   A whole window joined -- snapped, let go over a player, or dropped on
   Wayland -- arrives the same way, its lanes below, at the release point

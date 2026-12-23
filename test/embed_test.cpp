@@ -364,6 +364,7 @@ private slots:
 	void a_tile_says_the_key_of_the_part_it_plays();
 	void a_lane_moves_with_the_pointer_as_it_is_dragged();
 	void a_fade_handle_fades_a_lane_and_crosses_the_one_under_it();
+	void a_lane_put_in_plays_in_time_with_the_one_it_comes_in_on();
 	void a_beat_loop_plays_its_bars_again_seamlessly();
 	void a_loops_length_knob_turns_it_down_to_a_32nd_as_it_plays();
 	void a_controller_plays_the_touch_pad_across_up_and_by_its_touch();
@@ -1468,6 +1469,103 @@ void embed_test::tiles_are_as_wide_as_their_time_on_the_timeline() {
 	QTRY_VERIFY2_WITH_TIMEOUT(check(35, 55, 60, 0, 60), qPrintable(said()), 3000);
 	c->set_lane_start_us(10000000);
 	QTRY_VERIFY2_WITH_TIMEOUT(check(35, 55, 70, 10, 70), qPrintable(said()), 3000);
+}
+
+/*
+ * Lanes in time (the holder, 2026-12-23: "the tracks aren't exactly
+ * playing aligned"): A clicks at 120 BPM, B at 125, put in as a lane four
+ * seconds in, as a drop or the library's play puts one. It comes in on a
+ * beat of A, and plays at A's tempo, so its clicks stay on A's all the
+ * way -- in what goes out, within a few milliseconds. Its first beat on
+ * one of A's and its tempo left, they part by a beat in 25 s.
+ */
+void embed_test::a_lane_put_in_plays_in_time_with_the_one_it_comes_in_on() {
+	QTemporaryDir dir, captures;
+	qputenv("SNURRA_OUTPUT", "capture:" + captures.path().toLocal8Bit());
+	auto quiet = qScopeGuard([] { qputenv("SNURRA_OUTPUT", "null"); });
+	auto clicks = [&](const QString &name, int period, double hz) {
+		const QString path = dir.filePath(name);
+		QFile file(path);
+		if (!file.open(QIODevice::WriteOnly)) return QString();
+		file.write(make_wav_of(48000 * 30, [period, hz](int i) {
+			const int into = i % period;
+			return into < 96 ? int(20000 * std::sin(2 * M_PI * hz * into / 48000.0)) : 0;
+		}));
+		file.close();
+		snurra_cache_beats(path, -1, snurra_beat_grid{ double(period), 0, 10, 48000 });
+		return path;
+	};
+	const QString a_path = clicks(QStringLiteral("a.wav"), 24000, 1000), b_path = clicks(QStringLiteral("b.wav"), 23040, 6000);
+	QVERIFY(!a_path.isEmpty() && !b_path.isEmpty());
+	snurra_node node;
+	snurra_tile_state state;
+	state.source = a_path;
+	state.duration_us = 30000000;
+	state.sampled_at_us = snurra_clock_us();
+	snurra_tile *a = node.add_tile(state);
+	node.resize(900, 300);
+	node.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&node));
+	QTRY_VERIFY_WITH_TIMEOUT(a->beats().valid() && a->length_frames() > 0, 5000);
+	/* In 4.1 s: off A's beats by a tenth, which the snap takes away. */
+	node.add_lanes({ b_path }, 4100 * 48);
+	QTRY_COMPARE_WITH_TIMEOUT(node.tile_count(), 2, 3000);
+	snurra_tile *b = nullptr;
+	for (snurra_tile *one : node.findChildren<snurra_tile *>())
+		if (one != a && one->state().source == b_path) b = one;
+	QVERIFY(b);
+	QTRY_VERIFY_WITH_TIMEOUT(b->beats().valid() && b->lane_start_us() != 4100000, 5000);
+	qInfo("B in at %.3f s, tempo %.4f", double(b->lane_start_us()) / 1e6, double(b->tempo()));
+	a->request_playing(true);
+	QTest::qWait(14000);
+	a->request_playing(false);
+	QFile file(QDir(captures.path()).filePath(QStringLiteral("%1.capture").arg(QCoreApplication::applicationPid())));
+	QVERIFY(file.open(QIODevice::ReadOnly));
+	const QByteArray all = file.readAll();
+	std::vector<float> left;
+	for (qsizetype at = 0; at + 12 <= all.size();) {
+		int32_t frames = 0;
+		std::memcpy(&frames, all.constData() + at + 8, 4);
+		const qsizetype size = 12 + qsizetype(frames) * 8;
+		if (at + size > all.size()) break;
+		const float *samples = reinterpret_cast<const float *>(all.constData() + at + 12);
+		for (int i = 0; i < frames; ++i) left.push_back(samples[2 * i]);
+		at += size;
+	}
+	/* Each click's onset by its band: a Goertzel's power over 1 ms windows. */
+	auto onsets = [&left](double hz) {
+		std::vector<double> at;
+		const int n = 48;
+		const double c = 2 * std::cos(2 * M_PI * hz / 48000);
+		double last = -1;
+		for (size_t from = 0; from + n <= left.size(); from += n) {
+			double s1 = 0, s2 = 0;
+			for (size_t i = from; i < from + n; ++i) {
+				const double v = left[i] + c * s1 - s2;
+				s2 = s1;
+				s1 = v;
+			}
+			const double power = s1 * s1 + s2 * s2 - c * s1 * s2;
+			const double t = double(from) / 48000;
+			if (power > 5 && (last < 0 || t - last > 0.2)) {
+				at.push_back(t);
+				last = t;
+			}
+		}
+		return at;
+	};
+	const std::vector<double> as = onsets(1000), bs = onsets(6000);
+	QVERIFY2(as.size() > 20 && bs.size() > 15, qPrintable(QStringLiteral("%1 and %2 clicks").arg(as.size()).arg(bs.size())));
+	double worst = 0;
+	QStringList said;
+	for (double t : bs) {
+		double nearest = 1e9;
+		for (double u : as) nearest = std::abs(t - u) < std::abs(nearest) ? t - u : nearest;
+		worst = std::max(worst, std::abs(nearest));
+		if (said.size() < 30) said << QString::number(nearest * 1000, 'f', 1);
+	}
+	qInfo("B's clicks from A's, ms: %s", qPrintable(said.join(QLatin1Char(' '))));
+	QVERIFY2(worst < 0.004, qPrintable(QStringLiteral("at worst %1 ms: %2").arg(worst * 1000).arg(said.join(QLatin1Char(' ')))));
 }
 
 /*
