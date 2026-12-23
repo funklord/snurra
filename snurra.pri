@@ -275,7 +275,8 @@ contains(SNURRA_IN, FOLLOWERS) {
         $$SNURRA_ROOT/src/follower_panel.cpp \
         $$SNURRA_ROOT/src/follower_view.cpp \
         $$SNURRA_ROOT/src/follower_rack.cpp \
-        $$SNURRA_ROOT/src/follower_drawer.cpp
+        $$SNURRA_ROOT/src/follower_drawer.cpp \
+        $$SNURRA_ROOT/src/follower_overview.cpp
     HEADERS += \
         $$SNURRA_ROOT/include/snurra/bass_follower.h \
         $$SNURRA_ROOT/include/snurra/drum_follower.h \
@@ -296,7 +297,8 @@ contains(SNURRA_IN, FOLLOWERS) {
         $$SNURRA_ROOT/include/snurra/follower_panel.h \
         $$SNURRA_ROOT/include/snurra/follower_view.h \
         $$SNURRA_ROOT/include/snurra/follower_rack.h \
-        $$SNURRA_ROOT/include/snurra/follower_drawer.h
+        $$SNURRA_ROOT/include/snurra/follower_drawer.h \
+        $$SNURRA_ROOT/include/snurra/follower_overview.h
 }
 
 HEADERS += \

@@ -4917,6 +4917,61 @@ says which over its foot, after half a second of it. Tested in
 half taken out, `the_rack_holds_as_many_followers_as_are_added` and
 `the_rack_is_a_row_or_a_stack_and_folds`.
 
+### The overview, and what the knobs say {#follower-overview}
+
+Status:  settled 2026-12-23
+Decides: follower-overview
+
+The holder, 2026-12-23: "making the followers better ... better controls
+... better overview." Seen first on a virtual screen, the rack over the
+decks at 1600 x 900 with a deck of Am F C G at 120 BPM: two of the six
+devices were in sight, the other four a scroll away, so which were on could
+not be told without scrolling; each device's own view (#follower-view) was
+one row 30 pixels high; the knobs had a word each and no value, all of them
+alike whether turned or as made; nothing said which part of the track a bar
+was in or what chord was played, though the deck's pads named the part.
+
+- **The overview** (`follower_overview.h`): over the devices, a lane each
+  in the rack's order -- its name, lit while it is on, its level a line
+  under the name; across it, what it will play in each sixteenth of the
+  four bars to come, as tall as it is hard, the drums a row each of hat,
+  snare and kick, as the devices' own views have them. Over the lanes each
+  bar's number, the part it is in with how they play it there ("breakdown,
+  thin", "verse, held back"), "fill" where one comes by itself, and the
+  chords the pad -- else the organ -- plays, named ("Am", "G7"). A name
+  pressed turns its device on or off; a lane pressed scrolls the rack to
+  it. It asks the followers that are made and makes none: a follower is
+  made in the engine at its first turning on, and a view is no reason.
+- **Where it is shown**: where a device's least height still fits under
+  it, so on a phone on its side, or a rack pulled low, the knobs come first;
+  and in a row only where the devices' own views still fit too, if they
+  would have been there without it -- each has what its follower heard and
+  takes the beat pressed as a bar's first, which the overview does not. The
+  first version took their room in the rack's window over the decks, and
+  `the_drum_follower_plays_under_a_deck_and_its_panel_sets_it` found its
+  view gone; the window is now as much taller as the overview is.
+- **A knob's value where its word is**, while it is pointed at or turned
+  and 1.5 s after, as a person reads it: a number, signed where the middle
+  is nothing (push), a note (how low: "E1"), the bars of a phrase. A
+  count is not spelled out: "%n bar(s)" reads so in English until a
+  catalogue is written, too long over a knob. Its tooltip says
+  it too, and where it was made. Not a value line under every knob, which
+  would make the bass's panel some 45 pixels taller -- a phone's section
+  has none to spare (#follower-instruments).
+- **A word lit is a knob turned from its default**: which are the person's
+  choices, at a glance.
+- **reset** on each device: every knob and the instrument back as made,
+  keeping nothing, so a default changed later is followed. Its level and
+  dynamics are left: they are the mix's, set while playing, beside the
+  decks' faders. Off while nothing is turned.
+
+Not built: a mute apart from off (a follower off dies away and composes
+nothing; a mute that went on composing would need a gain of its own in
+each follower); the heard grey in the overview's lanes, which would hide
+the notes at that height. Tested in
+`the_racks_overview_shows_every_follower_on_the_bars_to_come` and
+`a_followers_knobs_say_their_values_and_reset`.
+
 ### A fill by all of them {#fills}
 
 Status:  settled 2026-12-17

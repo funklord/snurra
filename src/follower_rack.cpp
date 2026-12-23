@@ -1,4 +1,5 @@
 #include "snurra/follower_rack.h"
+#include "snurra/follower_overview.h"
 #include "snurra/in_window.h"
 
 #include <QActionGroup>
@@ -185,6 +186,8 @@ snurra_follower_rack::snurra_follower_rack(std::function<snurra_engine *()> engi
 	m_tools_line->addWidget(m_add, 0, Qt::AlignTop | Qt::AlignLeft);
 	m_tools_line->addStretch(1);
 	m_outer->insertWidget(0, m_tools);
+	m_overview = new snurra_follower_overview(this, this);
+	m_outer->insertWidget(1, m_overview);
 
 	/* Over the devices rather than beside them: it comes and goes, and
 	 * would move them. */
@@ -405,6 +408,15 @@ snurra_follower *snurra_follower_rack::follower(const QString &word) {
 	return one->follower;
 }
 
+snurra_follower *snurra_follower_rack::made(const QString &word) const {
+	const device_t *one = device(word);
+	return one ? one->follower : nullptr;
+}
+
+void snurra_follower_rack::show_device(const QString &word) {
+	if (const device_t *one = device(word)) m_scroll->ensureWidgetVisible(one->frame, 0, 0);
+}
+
 std::vector<std::shared_ptr<snurra_follower>> snurra_follower_rack::for_render() const {
 	std::vector<std::shared_ptr<snurra_follower>> all;
 	for (const std::unique_ptr<device_t> &one : m_devices) {
@@ -572,7 +584,24 @@ void snurra_follower_rack::arrange() {
 	m_line->setDirection(way);
 	m_tools_line->setDirection(beside ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
 	const int bar = m_touch ? SCROLLED_BY : style()->pixelMetric(QStyle::PM_ScrollBarExtent);
-	const int tall = height() - (beside ? 0 : m_tools->sizeHint().height() + m_outer->spacing());
+	const int under_tools = height() - (beside ? 0 : m_tools->sizeHint().height() + m_outer->spacing());
+	/* The overview over them where a device's least still fits under it,
+	 * and in a row where the devices' own views do too, if they would have
+	 * been there without it: they have what each heard, and the beat
+	 * pressed as a bar's first. On a phone on its side, or a rack pulled
+	 * low, the knobs come first. */
+	int least = 0, edge = 0;
+	for (const std::unique_ptr<device_t> &one : m_devices) {
+		least = std::max(least, one->panel->minimumSizeHint().height() + 2 * one->frame->frameWidth());
+		edge = std::max(edge, 2 * one->frame->frameWidth());
+	}
+	const int over = m_overview->sizeHint().height() + m_outer->spacing();
+	const bool views = row && under_tools - bar - edge >= VIEW_FROM;
+	const bool overview = !beside && !m_devices.empty() && under_tools - over - bar >= least && (!views || under_tools - over - bar - edge >= VIEW_FROM);
+	if (overview == m_overview->isHidden())
+		qCDebug(follower_rack_log, "the overview %s: %d pixels under the tools, %d for it and %d for a device's least", overview ? "shown" : "hidden", under_tools, over, least);
+	m_overview->setVisible(overview);
+	const int tall = under_tools - (overview ? over : 0);
 	const QSize add = m_add->sizeHint();
 	for (size_t i = 0; i < m_devices.size(); ++i) {
 		const device_t &one = *m_devices[i];
@@ -643,5 +672,6 @@ QSize snurra_follower_rack::minimumSizeHint() const {
 QSize snurra_follower_rack::sizeHint() const {
 	/* Two or three devices beside each other, their knobs in sight. */
 	const int text = fontMetrics().height();
-	return { 56 * text, 24 * text };
+	/* With the overview over them, and their own views. */
+	return { 56 * text, 24 * text + m_overview->sizeHint().height() + m_outer->spacing() };
 }

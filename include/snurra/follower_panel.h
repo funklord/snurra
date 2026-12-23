@@ -22,7 +22,10 @@ class snurra_knob;
  * it (how far it is as loud as the music), and a knob for each other of its
  * parameters -- what it is to
  * do above, the sound's below -- each named above it and in its tooltip
- * by what it does at either end. A knob's double-click puts it back. What
+ * by what it does at either end, its value read where its word is while
+ * it is pointed at or turned, and the word lit while it is turned from its
+ * default; "reset" puts every knob and the instrument back, the level and
+ * the dynamics left. A knob's double-click puts it back. What
  * is turned is kept (WORD/NAME in the settings) as the person's choice; a
  * knob at its default keeps nothing, so a default changed later is
  * followed. Each control is a controller's to learn as WORD_NAME,
@@ -100,8 +103,14 @@ public:
 	/* Its view of what is coming (follower_view.h), away where a rack is
 	 * too low for it: a phone on its side. */
 	void set_view_shown(bool shown);
-	/* A knob's value, as it stands. */
+	/* A knob's value, as it stands, and as it reads on it. */
 	int value(const char *name) const;
+	QString value_text(const char *name) const;
+	/* Every knob and the instrument back at their defaults, keeping
+	 * nothing; the level and the dynamics, the mix's, are left. False
+	 * where all were there already. */
+	bool reset();
+	QToolButton *reset_button() const { return m_reset; }
 	/* The instrument chosen, 0 where there is no list. */
 	int choice() const;
 	/* The pattern chosen (project.md #follower-patterns), 0 where there
@@ -131,13 +140,23 @@ protected:
 	/* The knobs as they stand, told to the follower. */
 	virtual void apply(snurra_follower *follower) = 0;
 	void resizeEvent(QResizeEvent *event) override;
+	bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
 	struct knob_t {
 		const char *name;
 		QAbstractSlider *knob;
 		int least, most, home;
+		/* Its word over it, and what it says: a knob's own only. */
+		class QLabel *said = nullptr;
+		QString caption, says;
 	};
+	/* A knob's value as a person reads it: "40", "+20", "E1", "2 bars". */
+	QString shown(const knob_t &one, int value) const;
+	/* Its word lit where it is turned from its default, and its value in
+	 * place of the word while it is turned or pointed at. */
+	void mark(const knob_t &one, bool value_shown);
+	void marks_again();
 	/* The groups side by side or not, and each one's columns. */
 	struct shape_t {
 		bool side;
@@ -157,6 +176,9 @@ private:
 	std::function<snurra_follower *()> m_follower;
 	QToolButton *m_on = nullptr;
 	QToolButton *m_one = nullptr;
+	QToolButton *m_reset = nullptr;
+	class QTimer *m_shown_for = nullptr;   /* a value shown, back to the word */
+	const char *m_shown_name = nullptr;
 	QList<knob_t> m_knobs;
 	QHBoxLayout *m_head = nullptr;
 	QList<QPair<QByteArray, QToolButton *>> m_row_buttons;

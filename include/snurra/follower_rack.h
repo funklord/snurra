@@ -75,6 +75,14 @@ public:
 	/* The device's follower, made if it is not yet; null for no such
 	 * device, or an engine with no room. */
 	snurra_follower *follower(const QString &word);
+	/* The same where it is made already, else null: for a view, which is
+	 * no reason to make one. */
+	snurra_follower *made(const QString &word) const;
+	/* Its device scrolled into sight. */
+	void show_device(const QString &word);
+	/* Every device at once on the bars to come (follower_overview.h),
+	 * over them where there is the height. */
+	class snurra_follower_overview *overview() const { return m_overview; }
 	/* Those that are on, made again with the same knobs and the same
 	 * draws, for a render to play (snurra_desk::followers). */
 	std::vector<std::shared_ptr<snurra_follower>> for_render() const;
@@ -150,6 +158,7 @@ private:
 	void say_waiting();
 	void place_waiting();
 	QLabel *m_waiting = nullptr;
+	class snurra_follower_overview *m_overview = nullptr;
 	bool m_live = false;   /* what comes in leads them now */
 	QPointer<snurra_tile> m_led;   /* the deck they follow now, held over one heard alike */
 	int m_waited = 0;   /* tells in a row it has been so */

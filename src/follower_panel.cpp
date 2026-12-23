@@ -1,6 +1,7 @@
 #include "snurra/follower_panel.h"
 #include "snurra/in_window.h"
 
+#include <QEvent>
 #include <QGridLayout>
 #include <QFrame>
 #include <QHBoxLayout>
@@ -10,6 +11,7 @@
 #include <QSettings>
 #include <QStyle>
 #include <QScrollArea>
+#include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
 
@@ -112,6 +114,15 @@ snurra_follower_panel::snurra_follower_panel(const char *word, int number, const
 		snurra_attach_menu(style, menu);
 		top->addWidget(style);
 	}
+	/* Back as made: every knob and the instrument, the mix's level and
+	 * dynamics left as they are. */
+	m_reset = new QToolButton(this);
+	m_reset->setObjectName(QStringLiteral("snurra-%1-reset").arg(m_word));
+	m_reset->setText(tr("reset"));
+	m_reset->setAccessibleName(tr("Reset its knobs"));
+	m_reset->setToolTip(tr("Every knob and the instrument back as they were made, keeping no choice of yours; its level and dynamics are left. The words lit are those turned from where they were made"));
+	connect(m_reset, &QToolButton::clicked, this, [this] { reset(); });
+	top->addWidget(m_reset);
 	top->addStretch(1);
 	/* The level as a mixer's fader, long, and how far it goes with the
 	 * music under it (the holder, 2026-12-16: "long faders on the side of
@@ -143,7 +154,7 @@ snurra_follower_panel::snurra_follower_panel(const char *word, int number, const
 		/* Two lines at least: a phone turned has no more to give. */
 		fader->setMinimumHeight(fontMetrics().height() * 2);
 		side->addWidget(fader, 1, Qt::AlignHCenter);
-		m_knobs.append({ about.name, fader, about.least, about.most, about.home });
+		m_knobs.append({ about.name, fader, about.least, about.most, about.home, nullptr, QString(), QString() });
 		keep_changes(about.name, fader, about.home);
 	}
 	side_word(tr("dynamics"));
@@ -156,7 +167,7 @@ snurra_follower_panel::snurra_follower_panel(const char *word, int number, const
 	dynamics->setFixedSize(fontMetrics().height() * 5 / 2, fontMetrics().height() * 5 / 2);
 	dynamics->setValue(kept.value(QStringLiteral("%1/dynamics").arg(m_word), 0).toInt());
 	side->addWidget(dynamics, 0, Qt::AlignHCenter);
-	m_knobs.append({ "dynamics", dynamics, 0, 100, 0 });
+	m_knobs.append({ "dynamics", dynamics, 0, 100, 0, nullptr, QString(), QString() });
 	keep_changes("dynamics", dynamics, 0);
 	for (const knob_spec &about : knobs) {
 		if (qstrcmp(about.name, "level") == 0) continue;
@@ -181,12 +192,22 @@ snurra_follower_panel::snurra_follower_panel(const char *word, int number, const
 		snurra_scale_font(small, 0.8);
 		said->setFont(small);
 		said->setAlignment(Qt::AlignHCenter);
+		said->setObjectName(QStringLiteral("snurra-%1-%2-said").arg(m_word, QLatin1String(about.name)));
 		stack->addWidget(said);
 		stack->addWidget(knob, 0, Qt::AlignHCenter);
 		(about.sound ? m_sound_cells : m_line_cells).append(cell);
-		m_knobs.append({ about.name, knob, about.least, about.most, home });
+		m_knobs.append({ about.name, knob, about.least, about.most, home, said, about.caption.toUpper(), about.says });
 		keep_changes(about.name, knob, home);
+		/* Its value where its word is while it is pointed at or turned. */
+		knob->installEventFilter(this);
 	}
+	m_shown_for = new QTimer(this);
+	m_shown_for->setSingleShot(true);
+	m_shown_for->setInterval(1500);
+	connect(m_shown_for, &QTimer::timeout, this, [this] {
+		for (const knob_t &one : m_knobs)
+			if (one.said && qstrcmp(one.name, m_shown_name) == 0 && !one.knob->underMouse()) mark(one, false);
+	});
 	/* The groups in a pane that scrolls where the panel has less height
 	 * than they ask: a phone turned on its side has 364 pixels for the
 	 * whole view, and the bass's twenty knobs take two rows there. By its
@@ -206,6 +227,7 @@ snurra_follower_panel::snurra_follower_panel(const char *word, int number, const
 	m_scroll->setWidget(m_body);
 	main->addWidget(m_scroll, 1);
 	inside->addWidget(m_side);
+	marks_again();
 	/* Its own width is the knobs' to fill, as many to a row as fit. */
 	column->setSizeConstraint(QLayout::SetNoConstraint);
 	reflow(INT_MAX);
@@ -230,11 +252,17 @@ void snurra_follower_panel::add_row(QWidget *row, const QList<QPair<QByteArray, 
 
 /* The person's choice kept; back at the default, nothing. */
 void snurra_follower_panel::keep_changes(const char *name, QAbstractSlider *slider, int home) {
-	connect(slider, &QAbstractSlider::valueChanged, this, [this, name, home](int value) {
+	connect(slider, &QAbstractSlider::valueChanged, this, [this, name, slider, home](int value) {
 		QSettings kept = settings();
 		const QString key = QStringLiteral("%1/%2").arg(m_word, QLatin1String(name));
 		if (value == home) kept.remove(key);
 		else kept.setValue(key, value);
+		for (const knob_t &one : m_knobs)
+			if (one.knob == slider && one.said && m_shown_for) {
+				m_shown_name = name;
+				m_shown_for->start();
+			}
+		marks_again();
 		changed();
 	});
 }
@@ -411,6 +439,7 @@ snurra_follower_panel::list_t snurra_follower_panel::make_list(const choice_spec
 		if (index <= 0) kept.remove(key);
 		else kept.setValue(key, QLatin1String(words[size_t(index)]));
 		qCDebug(follower_panel_log, "%s: %s %s", qPrintable(m_word), name.constData(), index >= 0 ? words[size_t(index)] : "none");
+		marks_again();
 		changed();
 	});
 	return list;
@@ -445,6 +474,68 @@ void snurra_follower_panel::use_style(const style_spec &style) {
 int snurra_follower_panel::choice() const { return m_list.box ? std::max(0, m_list.box->currentIndex()) : 0; }
 
 int snurra_follower_panel::pattern() const { return m_patterns.box ? std::max(0, m_patterns.box->currentIndex()) : 0; }
+
+namespace {
+const char *const NOTES[12] = { "C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B" };
+}
+
+QString snurra_follower_panel::shown(const knob_t &one, int value) const {
+	/* Those not in hundredths, by name: the same in every follower. */
+	if (qstrcmp(one.name, "lowest") == 0) return QLatin1String(NOTES[((value % 12) + 12) % 12]) + QString::number(value / 12 - 1);
+	if (qstrcmp(one.name, "phrase") == 0) return QString::number(1 << std::clamp(value, 0, 4));   /* bars */
+	if (one.least < 0) return value > 0 ? QStringLiteral("+%1").arg(value) : QString::number(value);
+	return QString::number(value);
+}
+
+QString snurra_follower_panel::value_text(const char *name) const {
+	for (const knob_t &one : m_knobs)
+		if (qstrcmp(one.name, name) == 0) return shown(one, one.knob->value());
+	return QString();
+}
+
+void snurra_follower_panel::mark(const knob_t &one, bool value_shown) {
+	if (!one.said) return;
+	const int value = one.knob->value();
+	const bool turned = value != one.home;
+	one.said->setText(value_shown ? shown(one, value) : one.caption);
+	/* Lit where it is turned from its default: which knobs are a choice
+	 * of the person's, at a glance. */
+	QPalette lit = palette();
+	if (turned) lit.setColor(QPalette::WindowText, palette().color(QPalette::Highlight).lighter(130));
+	one.said->setPalette(lit);
+	one.knob->setToolTip(turned ? tr("%1 -- now %2, made at %3").arg(one.says, shown(one, value), shown(one, one.home))
+	                            : tr("%1 -- now %2, as made").arg(one.says, shown(one, value)));
+}
+
+void snurra_follower_panel::marks_again() {
+	bool any = (m_list.box && m_list.box->currentIndex() > 0) || (m_patterns.box && m_patterns.box->currentIndex() > 0);
+	for (const knob_t &one : m_knobs) {
+		if (!one.said) continue;
+		any = any || one.knob->value() != one.home;
+		mark(one, m_shown_for && m_shown_for->isActive() && qstrcmp(m_shown_name, one.name) == 0);
+	}
+	if (m_reset) m_reset->setEnabled(any);
+}
+
+bool snurra_follower_panel::reset() {
+	if (!m_reset || !m_reset->isEnabled()) return false;
+	qCDebug(follower_panel_log, "%s: every knob, the instrument and the pattern reset", qPrintable(m_word));
+	for (const knob_t &one : m_knobs)
+		if (one.said) one.knob->setValue(one.home);
+	if (m_list.box) m_list.box->setCurrentIndex(0);
+	if (m_patterns.box) m_patterns.box->setCurrentIndex(0);
+	m_shown_for->stop();
+	marks_again();
+	return true;
+}
+
+bool snurra_follower_panel::eventFilter(QObject *watched, QEvent *event) {
+	if (event->type() == QEvent::Enter || event->type() == QEvent::Leave)
+		for (const knob_t &one : m_knobs)
+			if (one.knob == watched && one.said) mark(one, event->type() == QEvent::Enter);
+	return QWidget::eventFilter(watched, event);
+}
+
 
 int snurra_follower_panel::value(const char *name) const {
 	for (const knob_t &one : m_knobs)

@@ -78,6 +78,7 @@
 #include "snurra/in_window.h"
 #ifdef CONFIG_SNURRA_FOLLOWERS
 #include "snurra/follower_view.h"
+#include "snurra/follower_overview.h"
 #endif
 #include "snurra/set_file.h"
 #include "snurra/clock.h"
@@ -299,6 +300,8 @@ private slots:
 	void a_button_is_lit_while_something_in_it_goes();
 	void the_line_sung_is_shown_over_the_decks();
 	void the_rack_is_a_row_or_a_stack_and_folds();
+	void the_racks_overview_shows_every_follower_on_the_bars_to_come();
+	void a_followers_knobs_say_their_values_and_reset();
 	void the_browsers_fields_are_the_persons();
 	void a_mix_opens_into_its_tracks_in_the_browser();
 	void auto_dj_takes_one_track_out_of_a_mix();
@@ -13718,7 +13721,9 @@ void embed_test::the_rack_is_a_row_or_a_stack_and_folds() {
 			/* In a stack every knob is there without a scroll of its own. */
 			QScrollArea *knobs = device(word)->findChild<QScrollArea *>(QStringLiteral("snurra-%1-knobs").arg(QLatin1String(word)));
 			QVERIFY(knobs);
-			if (!row || size.height() >= 380) QVERIFY2(knobs->verticalScrollBar()->maximum() == 0, qPrintable(QStringLiteral("%1: %2 hidden%3").arg(QLatin1String(word)).arg(knobs->verticalScrollBar()->maximum()).arg(at)));
+			/* Once the pane has taken its new height: a turn or two of the
+			 * event loop after the rack's. */
+			if (!row || size.height() >= 380) QTRY_VERIFY2(knobs->verticalScrollBar()->maximum() == 0, qPrintable(QStringLiteral("%1: %2 hidden%3").arg(QLatin1String(word)).arg(knobs->verticalScrollBar()->maximum()).arg(at)));
 			for (QToolButton *one : device(word)->findChildren<QToolButton *>())
 				QVERIFY2(device(word)->rect().contains(QRect(one->mapTo(device(word), QPoint()), one->size())), qPrintable(one->objectName() + at));
 		}
@@ -13740,6 +13745,176 @@ void embed_test::the_rack_is_a_row_or_a_stack_and_folds() {
 	/* With no engine to play it, a follower does not say it is on. */
 	rack.panel(QStringLiteral("bass"))->set_on(true);
 	QVERIFY(!rack.panel(QStringLiteral("bass"))->on());
+#else
+	QSKIP("built without the followers (CONFIG_SNURRA_FOLLOWERS)");
+#endif
+}
+
+/*
+ * The overview (follower_overview.h): over the rack where there is the
+ * height, a lane a device in the rack's order; a name pressed turns it on,
+ * a lane pressed brings it into sight. Over a deck of Am F C G, each lane
+ * that is on has what it will play, one off has none, and the chord over a
+ * bar is the one the pad plays there.
+ */
+void embed_test::the_racks_overview_shows_every_follower_on_the_bars_to_come() {
+#if defined(CONFIG_SNURRA_DJ) && defined(CONFIG_SNURRA_FOLLOWERS)
+	QCOMPARE(snurra_chord_name(1u << 9 | 1u << 0 | 1u << 4), QStringLiteral("Am"));
+	QCOMPARE(snurra_chord_name(1u << 5 | 1u << 9 | 1u << 0), QStringLiteral("F"));
+	QCOMPARE(snurra_chord_name(1u << 7 | 1u << 11 | 1u << 2 | 1u << 5), QStringLiteral("G7"));
+	QCOMPARE(snurra_chord_name(1u << 0 | 1u << 4 | 1u << 7 | 1u << 11), QStringLiteral("Cmaj7"));
+	QCOMPARE(snurra_chord_name(0), QString());
+	auto forget = [] {
+		for (const char *group : { "followers", "bass", "drum", "chord", "guitar", "organ", "voice" }) QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QLatin1String(group));
+	};
+	forget();
+	auto clean = qScopeGuard(forget);
+	{
+		/* Laid out: over the devices where a device's least fits under it. */
+		snurra_follower_rack rack(nullptr, nullptr);
+		rack.resize(1000, 540);
+		rack.show();
+		QVERIFY(QTest::qWaitForWindowExposed(&rack));
+		snurra_follower_overview *overview = rack.findChild<snurra_follower_overview *>(QStringLiteral("snurra-followers-overview"));
+		QVERIFY(overview);
+		QTRY_VERIFY(overview->isVisible());
+		QScrollArea *pane = rack.findChild<QScrollArea *>(QStringLiteral("snurra-follower-devices"));
+		QVERIFY(overview->geometry().bottom() < pane->geometry().top());
+		QCOMPARE(overview->height(), overview->sizeHint().height());
+		const QStringList words = rack.devices();
+		QCOMPARE(words.size(), 6);
+		for (int i = 0; i < words.size(); ++i) QVERIFY(overview->rect().contains(overview->lane_rect(i)) && overview->rect().contains(overview->name_rect(i)));
+		/* A lane pressed: its device in sight, the pane scrolled to it. */
+		QCOMPARE(pane->horizontalScrollBar()->value(), 0);
+		QTest::mouseClick(overview, Qt::LeftButton, Qt::NoModifier, overview->lane_rect(int(words.size()) - 1).center());
+		QTRY_VERIFY(pane->horizontalScrollBar()->value() > 0);
+		/* One more: a lane more, the same height for each. */
+		const int high = overview->height();
+		QVERIFY(!rack.add(QStringLiteral("bass")).isEmpty());
+		QTRY_COMPARE(overview->height() - high, overview->lane_rect(1).top() - overview->lane_rect(0).top());
+		/* With the devices' own views there too, as they were without it. */
+		for (const QString &word : rack.devices()) QVERIFY2(rack.findChild<QWidget *>(QStringLiteral("snurra-%1-view").arg(word))->isVisible(), qPrintable(word));
+		/* Where it would take their views away, it gives way; and too low
+		 * for it and a device, the knobs come first. */
+		rack.resize(1000, 380);
+		QTRY_VERIFY(!overview->isVisible());
+		QVERIFY(rack.findChild<QWidget *>(QStringLiteral("snurra-bass-view"))->isVisible());
+		rack.resize(1000, 200);
+		QTRY_VERIFY(!overview->isVisible());
+	}
+	QTemporaryDir dir;
+	const QString path = dir.filePath(QStringLiteral("chords.wav"));
+	const int played[4][3] = { { 69, 72, 76 }, { 72, 77, 81 }, { 72, 76, 79 }, { 74, 79, 83 } };
+	{
+		QFile file(path);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav_of(48000 * 48, [&](int i) {
+			double v = 0;
+			for (int n : played[(i / 96000) % 4]) v += std::sin(2 * M_PI * 440.0 * std::pow(2.0, (n - 69) / 12.0) * i / 48000);
+			return int(4000 * v);
+		}));
+	}
+	snurra_cache_beats(path, -1, snurra_beat_grid{ 24000, 0, 10, 48000 });
+	snurra_dj dj;
+	dj.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&dj));
+	snurra_media media;
+	media.path = path;
+	QVERIFY(dj.load(0, media));
+	snurra_tile *deck = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChild<snurra_tile *>();
+	QTRY_VERIFY_WITH_TIMEOUT(deck->deck()->length() > 0 && deck->beats().valid(), 10000);
+	snurra_follower_rack *rack = dj.followers();
+	snurra_follower_overview *overview = rack->overview();
+	const QStringList words = rack->devices();
+	/* Turned on by their names in the overview. */
+	for (const char *word : { "bass", "drum", "chord" }) {
+		const int lane = int(words.indexOf(QLatin1String(word)));
+		QVERIFY(lane >= 0);
+		QVERIFY(!rack->panel(QLatin1String(word))->on());
+		QTest::mouseClick(overview, Qt::LeftButton, Qt::NoModifier, overview->name_rect(lane).center());
+		QVERIFY2(rack->panel(QLatin1String(word))->on(), word);
+	}
+	deck->set_playing(true);
+	snurra_chord_follower *chords = rack->follower_as<snurra_chord_follower>("chord");
+	QTRY_VERIFY_WITH_TIMEOUT(chords->bar_now() >= 1, 16000);
+	QTRY_VERIFY_WITH_TIMEOUT(overview->marks(QStringLiteral("bass")) > 0 && overview->marks(QStringLiteral("drum")) > 0 && overview->marks(QStringLiteral("chord")) > 0, 4000);
+	QCOMPARE(overview->marks(QStringLiteral("guitar")), 0);
+	QVERIFY(!rack->made(QStringLiteral("guitar")));   /* not made for a view */
+	/* The chord over the next bar is the pad's, its root the one played. */
+	const char *roots[4] = { "A", "F", "C", "G" };
+	const int64_t next = chords->bar_now() + 1;
+	snurra_chord_bar bar;
+	QTRY_VERIFY_WITH_TIMEOUT(chords->chords_of(next, bar) && bar[0].on, 4000);
+	const QString said = overview->chord_of(next, 0);
+	QCOMPARE(said, snurra_chord_name(bar[0].mask));
+	QVERIFY2(said.startsWith(QLatin1String(roots[next % 4])) && (said.size() == 1 || said[1] == QLatin1Char('m') || said[1].isDigit()), qPrintable(said));
+	/* Off by its name again: its lane empty. */
+	QTest::mouseClick(overview, Qt::LeftButton, Qt::NoModifier, overview->name_rect(int(words.indexOf(QStringLiteral("bass")))).center());
+	QVERIFY(!rack->panel(QStringLiteral("bass"))->on());
+	QCOMPARE(overview->marks(QStringLiteral("bass")), 0);
+#else
+	QSKIP("built without the decks view or the followers");
+#endif
+}
+
+/*
+ * A follower's knobs: each one's value read where its word is while it is
+ * turned, as a person reads it -- a note, bars, a side of the middle --
+ * the word lit while it is turned from its default; reset puts every knob
+ * and the instrument back, keeping nothing, and leaves the level.
+ */
+void embed_test::a_followers_knobs_say_their_values_and_reset() {
+#ifdef CONFIG_SNURRA_FOLLOWERS
+	auto forget = [] {
+		for (const char *group : { "followers", "bass" }) QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QLatin1String(group));
+	};
+	forget();
+	auto clean = qScopeGuard(forget);
+	snurra_follower_rack rack(nullptr, nullptr);
+	rack.resize(1000, 460);
+	rack.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&rack));
+	snurra_follower_panel *bass = rack.panel(QStringLiteral("bass"));
+	QAbstractSlider *busy = rack.findChild<QAbstractSlider *>(QStringLiteral("snurra-bass-density"));
+	QLabel *said = rack.findChild<QLabel *>(QStringLiteral("snurra-bass-density-said"));
+	QToolButton *reset = bass->reset_button();
+	QVERIFY(busy && said && reset && reset->objectName() == QStringLiteral("snurra-bass-reset"));
+	/* As made: nothing to reset, nothing kept, the word as it is. */
+	QVERIFY(!reset->isEnabled());
+	QCOMPARE(said->text(), QStringLiteral("BUSY"));
+	const QColor plain = said->palette().color(QPalette::WindowText);
+	QVERIFY(QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).childGroups().indexOf(QStringLiteral("bass")) < 0);
+	const int home = busy->value();
+	busy->setValue(home == 70 ? 71 : 70);
+	const QString value = QString::number(busy->value());
+	QCOMPARE(said->text(), value);
+	QVERIFY(busy->toolTip().contains(value));
+	QVERIFY(reset->isEnabled());
+	QTRY_COMPARE_WITH_TIMEOUT(said->text(), QStringLiteral("BUSY"), 3000);
+	QVERIFY(said->palette().color(QPalette::WindowText) != plain);
+	/* Read as a person reads them. */
+	rack.findChild<QAbstractSlider *>(QStringLiteral("snurra-bass-lowest"))->setValue(40);
+	QCOMPARE(bass->value_text("lowest"), QStringLiteral("E2"));
+	rack.findChild<QAbstractSlider *>(QStringLiteral("snurra-bass-push"))->setValue(-30);
+	QCOMPARE(bass->value_text("push"), QStringLiteral("-30"));
+	rack.findChild<QAbstractSlider *>(QStringLiteral("snurra-bass-phrase"))->setValue(2);
+	QCOMPARE(bass->value_text("phrase"), QStringLiteral("4"));
+	QComboBox *voice = rack.findChild<QComboBox *>(QStringLiteral("snurra-bass-voice"));
+	voice->setCurrentIndex(2);
+	QAbstractSlider *level = bass->slider("level");
+	level->setValue(33);
+	/* Reset: all back but the level, and nothing of them kept. */
+	reset->click();
+	QCOMPARE(busy->value(), home);
+	QCOMPARE(voice->currentIndex(), 0);
+	QCOMPARE(level->value(), 33);
+	QSettings kept(QStringLiteral("snurra"), QStringLiteral("snurra"));
+	for (const char *key : { "bass/density", "bass/lowest", "bass/push", "bass/phrase", "bass/voice" }) QVERIFY2(!kept.contains(QLatin1String(key)), key);
+	QCOMPARE(kept.value(QStringLiteral("bass/level")).toInt(), 33);
+	QVERIFY(!reset->isEnabled());
+	QCOMPARE(said->palette().color(QPalette::WindowText), plain);
+	/* The level is the mix's: it alone leaves reset with nothing to do. */
+	QVERIFY(!bass->reset());
 #else
 	QSKIP("built without the followers (CONFIG_SNURRA_FOLLOWERS)");
 #endif
