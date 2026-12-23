@@ -350,6 +350,7 @@ private:
 	int64_t lane_begin(int row) const;
 	void shift_lane(snurra_tile *tile, double pixels, bool done, bool snap);
 	void cross_fade(snurra_tile *tile, bool in, qint64 length_us, bool done);
+	void cross_again(int row);
 	snurra_tile *beat_under(int row, int64_t at) const;
 	static double tempo_matching(const snurra_beat_grid &grid, const snurra_tile *leader);
 	int64_t snapped_to_beats(const snurra_beat_grid &grid, double tempo, double offset, int row, int64_t begin) const;

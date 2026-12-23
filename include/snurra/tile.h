@@ -508,6 +508,8 @@ public:
 	/* A fade in from silence, or out to it at the end, `length_us` of the
 	 * track long (0 none): equal power, as envelope points. */
 	void set_fade(bool in, qint64 length_us);
+	/* Its fade in's length, 0 for none. */
+	qint64 fade_in_us() const;
 	QList<QPair<qint64, float>> envelope() const { return m_state.envelope; }
 	/* A train's crossfade, drawn on the waveform: how much of the track
 	 * fades in from its start and out to its end, as fractions of it --

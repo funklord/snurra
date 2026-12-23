@@ -3721,6 +3721,10 @@ void snurra_tile::set_grouped(bool grouped) {
  * sine from silence (or to it at the end), equal power, five points;
  * what the envelope has between the two fades stays.
  */
+qint64 snurra_tile::fade_in_us() const {
+	return qint64(m_waveform->fade_of(true) * double(m_state.duration_us));
+}
+
 void snurra_tile::set_fade(bool in, qint64 length_us) {
 	const qint64 duration = m_state.duration_us;
 	if (duration <= 0) return;

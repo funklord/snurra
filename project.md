@@ -1533,8 +1533,17 @@ a phone could never identify). **Identify**, a button in the
   it down after; pushed back to nothing, it has its level again from
   there. Tested in
   `a_fade_handle_fades_a_lane_and_crosses_the_one_under_it` (the window's
-  crossing taken away, it fails at the lane under it). Not yet: the
-  crossfade's other half has no handle of its own; it follows the fade in.
+  crossing taken away, it fails at the lane under it). The lane it
+  crosses is the nearest above that sounds there, else the nearest below
+  -- not the top lane, which a fade on the fifth of six took twenty seconds
+  of -- and a lane moved, or its fade, crosses again where it now is, the
+  lane crossed before given its level back from there (the evaluation of
+  2026-12-23: a Ctrl-drag left a gap in the mix;
+  `a_crossfade_takes_the_nearest_lane_and_moves_with_its_own`, failing
+  without). Not yet: the crossfade's other half has no handle of its own;
+  it follows the fade in. **The ruler's bars** come from the first track
+  with beats, not the top one: a beatless track put on top took them from
+  every lane.
 
 **"Tiny" kept honest by building in steps**, each usable before the
 next: (1) the tile -- one file, play/pause/seek, opened at the pointer,

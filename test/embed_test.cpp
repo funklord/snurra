@@ -364,6 +364,7 @@ private slots:
 	void a_tile_says_the_key_of_the_part_it_plays();
 	void a_lane_moves_with_the_pointer_as_it_is_dragged();
 	void a_fade_handle_fades_a_lane_and_crosses_the_one_under_it();
+	void a_crossfade_takes_the_nearest_lane_and_moves_with_its_own();
 	void a_lane_put_in_plays_in_time_with_the_one_it_comes_in_on();
 	void a_window_dragged_over_a_player_is_shown_where_it_will_land();
 	void a_file_dragged_over_a_player_is_shown_where_it_will_land();
@@ -1773,6 +1774,68 @@ void embed_test::a_lane_put_in_plays_in_time_with_the_one_it_comes_in_on() {
 	}
 	qInfo("B's clicks from A's, ms: %s", qPrintable(said.join(QLatin1Char(' '))));
 	QVERIFY2(worst < 0.004, qPrintable(QStringLiteral("at worst %1 ms: %2").arg(worst * 1000).arg(said.join(QLatin1Char(' ')))));
+}
+
+/*
+ * A crossfade's other lane (the evaluation of 2026-12-23): A on top and C
+ * under it both sound where B, below them, comes in at 20 s; B's fade in
+ * crosses C, the nearest above, and leaves A as it was. B's lane moved 5 s
+ * on, C's fade moves with it -- full again where it fell before.
+ */
+void embed_test::a_crossfade_takes_the_nearest_lane_and_moves_with_its_own() {
+	snurra_node node;
+	snurra_tile_state a_state = placed(QStringLiteral("a"), 0, 0), c_state = placed(QStringLiteral("c"), 1, 0), b_state = placed(QStringLiteral("b"), 2, 0);
+	a_state.duration_us = c_state.duration_us = 60000000;
+	b_state.duration_us = 20000000;
+	b_state.lane_start_us = 20000000;
+	snurra_tile *a = node.add_tile(a_state);
+	snurra_tile *c = node.add_tile(c_state);
+	snurra_tile *b = node.add_tile(b_state);
+	node.resize(900, 300);
+	node.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&node));
+	QTRY_VERIFY_WITH_TIMEOUT(a->length_frames() > 0 && b->length_frames() > 0 && c->length_frames() > 0, 3000);
+	QWidget *wave = waveform_of(b);
+	QVERIFY(wave);
+	QTRY_VERIFY_WITH_TIMEOUT(wave->hasMouseTracking(), 2000);
+	auto gain_at = [](const QList<QPair<qint64, float>> &points, qint64 us) {
+		if (points.isEmpty()) return 1.0;
+		if (us <= points.first().first) return double(points.first().second);
+		for (int i = 1; i < points.size(); ++i)
+			if (us <= points.at(i).first) {
+				const double t = double(us - points.at(i - 1).first) / double(std::max<qint64>(1, points.at(i).first - points.at(i - 1).first));
+				return points.at(i - 1).second + t * (points.at(i).second - points.at(i - 1).second);
+			}
+		return double(points.last().second);
+	};
+	const QPointF from(3, 4), to(0.25 * wave->width(), 4);
+	QMouseEvent press(QEvent::MouseButtonPress, from, wave->mapToGlobal(from), Qt::LeftButton, Qt::LeftButton, {});
+	QCoreApplication::sendEvent(wave, &press);
+	QMouseEvent move(QEvent::MouseMove, to, wave->mapToGlobal(to), Qt::NoButton, Qt::LeftButton, {});
+	QCoreApplication::sendEvent(wave, &move);
+	QMouseEvent release(QEvent::MouseButtonRelease, to, wave->mapToGlobal(to), Qt::LeftButton, Qt::NoButton, {});
+	QCoreApplication::sendEvent(wave, &release);
+	QVERIFY(a->envelope().isEmpty());   /* the top lane left as it was */
+	QVERIFY2(std::abs(gain_at(c->envelope(), 22500000) - std::cos(M_PI / 4)) < 0.05, qPrintable(QString::number(gain_at(c->envelope(), 22500000))));
+	/* B's lane on by 5 s: C falls from 25 s now, and is full at 22.5. */
+	{
+		/* Ctrl and Shift: where it is put, 5 s at the timeline's scale. */
+		const double px = 5.0 * b->width() / 20.0;
+		const QPoint global = wave->mapToGlobal(QPoint(wave->width() / 2, wave->height() / 2));
+		auto ctrl = [&](QEvent::Type type, double dx) {
+			const QPointF g(global.x() + dx, global.y());
+			QMouseEvent event(type, wave->mapFromGlobal(g), g, Qt::LeftButton, type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton,
+			                  Qt::ControlModifier | Qt::ShiftModifier);
+			QCoreApplication::sendEvent(wave, &event);
+		};
+		ctrl(QEvent::MouseButtonPress, 0);
+		ctrl(QEvent::MouseMove, px);
+		ctrl(QEvent::MouseButtonRelease, px);
+	}
+	QVERIFY2(std::abs(b->lane_start_us() - 25000000) < 300000, qPrintable(QString::number(b->lane_start_us())));
+	QVERIFY2(std::abs(gain_at(c->envelope(), 22500000) - 1) < 0.01, qPrintable(QString::number(gain_at(c->envelope(), 22500000))));
+	QVERIFY2(std::abs(gain_at(c->envelope(), 27500000) - std::cos(M_PI / 4)) < 0.05, qPrintable(QString::number(gain_at(c->envelope(), 27500000))));
+	QVERIFY(a->envelope().isEmpty());
 }
 
 /*

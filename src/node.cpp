@@ -1866,6 +1866,7 @@ void snurra_node::shift_lane(snurra_tile *tile, double pixels, bool done, bool s
 		}
 		chosen = snurra_train_overlap(length, next_length, m_engine->rate(), 1, 1, nullptr, nullptr, std::max<int64_t>(0, chosen));
 		tile->set_overlap_us(qint64(snurra_frames_to_us(chosen, m_engine->rate())));
+		cross_again(tile->row());
 		if (!done) return;
 		m_shift_tile = nullptr;
 		m_shift_row = -1;
@@ -1883,6 +1884,7 @@ void snurra_node::shift_lane(snurra_tile *tile, double pixels, bool done, bool s
 	int64_t begin = std::max<int64_t>(0, snurra_us_to_frames(m_shift_from_us + delta_us, m_engine->rate()));
 	if (snap) begin = snapped_begin(tile->row(), begin);
 	tiles.first()->set_lane_start_us(qint64(snurra_frames_to_us(begin, m_engine->rate())));
+	cross_again(tile->row());
 	if (!done) return;
 	m_shift_row = -1;
 	m_shift_per_frame = 0;
@@ -1906,40 +1908,60 @@ void snurra_node::cross_fade(snurra_tile *tile, bool in, qint64 length_us, bool 
 	Q_UNUSED(done);
 	if (!in) return;
 	const int64_t begin = lane_start(tile);
+	/* The lane it crossed before, given its level back from there: a fade
+	 * moved or a lane moved crosses again where it now is (the evaluation
+	 * of 2026-12-23: a lane Ctrl-dragged left the other faded where it
+	 * had been, a gap in the mix). */
+	if (const auto crossed = m_crossed.constFind(tile); crossed != m_crossed.cend()) {
+		if (snurra_tile *was = crossed->first) {
+			QList<QPair<qint64, float>> back;
+			for (const auto &point : was->envelope())
+				if (point.first < crossed->second) back << point;
+			was->set_envelope(back);
+		}
+		m_crossed.remove(tile);
+	}
+	if (length_us <= 0) return;
+	/* The one it crosses: the nearest lane above that sounds where it comes
+	 * in, else the nearest below -- not the top lane, which a fade on the
+	 * fifth took twenty seconds of. */
 	snurra_tile *theirs = nullptr;
 	qint64 from_us = 0;
-	if (const auto crossed = m_crossed.constFind(tile); crossed != m_crossed.cend() && crossed->first) {
-		theirs = crossed->first;
-		from_us = crossed->second;
-	} else {
-		for (int other : rows()) {
-			if (other == tile->row()) continue;
-			int64_t frame = 0, wait = 0;
-			snurra_tile *found = lane_at(other, begin, frame, &wait);
-			if (!found || wait > 0 || found == tile) continue;
-			theirs = found;
-			from_us = qint64(snurra_frames_to_us(frame, m_engine->rate()));
-			break;
-		}
+	QList<int> order = rows();
+	std::stable_sort(order.begin(), order.end(), [row = tile->row()](int a, int b) {
+		const int da = a < row ? row - a : 1000 + a - row, db = b < row ? row - b : 1000 + b - row;
+		return da < db;
+	});
+	for (int other : order) {
+		if (other == tile->row()) continue;
+		int64_t frame = 0, wait = 0;
+		snurra_tile *found = lane_at(other, begin, frame, &wait);
+		if (!found || wait > 0 || found == tile) continue;
+		theirs = found;
+		from_us = qint64(snurra_frames_to_us(frame, m_engine->rate()));
+		break;
 	}
 	if (!theirs) return;
 	const double stretch = double(length_us) / std::max(0.01, double(tile->deck()->tempo())) * std::max(0.01, double(theirs->deck()->tempo()));
 	QList<QPair<qint64, float>> envelope;
 	for (const auto &point : theirs->envelope())
 		if (point.first < from_us) envelope << point;
-	if (length_us > 0) {
-		constexpr int STEPS = 4;
-		for (int k = 0; k <= STEPS; ++k) {
-			const double t = double(k) / STEPS;
-			envelope << qMakePair(from_us + qint64(t * stretch), float(std::cos(M_PI / 2 * t)));
-		}
-		m_crossed.insert(tile, qMakePair(QPointer<snurra_tile>(theirs), from_us));
-	} else {
-		m_crossed.remove(tile);
+	constexpr int STEPS = 4;
+	for (int k = 0; k <= STEPS; ++k) {
+		const double t = double(k) / STEPS;
+		envelope << qMakePair(from_us + qint64(t * stretch), float(std::cos(M_PI / 2 * t)));
 	}
+	m_crossed.insert(tile, qMakePair(QPointer<snurra_tile>(theirs), from_us));
 	theirs->set_envelope(envelope);
 	qCDebug(node_log, "%s fades in over %.2f s; %s out with it from %.2f s", qPrintable(QFileInfo(tile->state().source).fileName()),
 	        double(length_us) / 1e6, qPrintable(QFileInfo(theirs->state().source).fileName()), double(from_us) / 1e6);
+}
+
+/* A lane moved: each crossfade its tracks made laid again where it now
+ * comes in. */
+void snurra_node::cross_again(int row) {
+	for (snurra_tile *tile : lane(row))
+		if (m_crossed.contains(tile)) cross_fade(tile, true, tile->fade_in_us(), true);
 }
 
 /*
@@ -3862,7 +3884,14 @@ void snurra_node::fill_ruler(snurra_ruler &made) const {
 	}
 	const QList<snurra_tile *> all = ordered();
 	if (all.isEmpty()) return;
+	/* Bars from the first track with beats: a beatless one put on top took
+	 * the bars away from every lane (2026-12-23). */
 	snurra_tile *leader = all.first();
+	for (snurra_tile *tile : all)
+		if (tile->beats().valid()) {
+			leader = tile;
+			break;
+		}
 	const snurra_beat_grid grid = leader->beats();
 	if (grid.valid() && grid.rate > 0) {
 		const double scale = double(m_engine->rate()) / grid.rate;
