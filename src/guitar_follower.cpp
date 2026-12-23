@@ -354,6 +354,7 @@ void snurra_guitar_follower::hear(int64_t index, const float *mix, int64_t frame
 		one.level = snurra_chord_level(stem, stem_frames);
 	}
 	m_heard[index] = one;
+	heard_notes(index, one.beat.chroma);
 }
 
 std::array<uint32_t, 16> snurra_guitar_follower::compose(int64_t bar, const lead_t &lead) {
@@ -370,7 +371,7 @@ std::array<uint32_t, 16> snurra_guitar_follower::compose(int64_t bar, const lead
 	const float up = std::clamp(lead.stem_level(QStringLiteral("other")), 0.0f, 1.0f);
 	std::array<float, 4> harmony{};
 	for (int b = 0; b < 4; ++b) harmony[size_t(b)] = m_loudest > 1e-4f ? levels[size_t(b)] / m_loudest * up : 0.0f;
-	const snurra_guitar_bar strokes = m_composer.compose(beats, harmony, lead.grid.key, m_asked, bar);
+	const snurra_guitar_bar strokes = m_composer.compose(beats, harmony, key_at(bar, lead), m_asked, bar);
 	std::array<uint32_t, 16> words{};
 	for (int s = 0; s < 16; ++s) words[size_t(s)] = pack(strokes[size_t(s)]);
 	return words;

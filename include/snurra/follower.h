@@ -5,6 +5,7 @@
 #include <QStringList>
 
 #include <array>
+#include <map>
 #include <atomic>
 #include <condition_variable>
 #include <cstdint>
@@ -176,6 +177,24 @@ protected:
 	/* A bar, its four beats heard, in sixteen words for the callback. */
 	virtual std::array<uint32_t, 16> compose(int64_t bar, const lead_t &lead) = 0;
 
+	/* A beat's twelve notes, C first, as hear() found them: told so that
+	 * key_at can say the key the music is in where it plays. */
+	void heard_notes(int64_t index, const std::array<float, 12> &notes);
+	/*
+	 * The key `bar` is in, for a follower's home: the notes of the eight
+	 * bars up to its end, where at least four of them were heard, else the
+	 * track's. One key for a whole file was wrong wherever the music
+	 * moves -- a mix of many tunes, a song's last chorus a step up, a key
+	 * read for the whole as its relative -- and a bass at `follow` under
+	 * a half is held to that root. The track's stays where the bars'
+	 * own is less than KEY_OVER better on these notes: a major key and
+	 * its relative minor have the same notes, and the one cannot turn
+	 * into the other bar by bar.
+	 */
+	static constexpr double KEY_OVER = 0.05;
+	static constexpr int KEY_BARS = 8;
+	int key_at(int64_t bar, const lead_t &lead) const;
+
 	/* `words`, a bar composed, with `fill` in it; `next`, the one after
 	 * as composed, null where it is not yet. And a bar after one. */
 	virtual void fill_in(int64_t bar, const lead_t &lead, const snurra_fill &fill, const std::array<uint32_t, 16> *next, std::array<uint32_t, 16> &words) = 0;
@@ -230,6 +249,7 @@ private:
 
 	const QString m_stem_name;
 	const bool m_harmonic;
+	std::map<int64_t, std::array<float, 12>> m_notes;   /* the worker's: heard_notes', the last KEY_BARS bars */
 
 	mutable std::mutex m_lock;
 	std::condition_variable m_wake;

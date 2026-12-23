@@ -373,6 +373,7 @@ void snurra_voice_follower::hear(int64_t index, const float *mix, int64_t frames
 	snurra_bass_beat beat;
 	if (frames > 0) beat = snurra_bass_hear(stem && stem_frames > 0 ? stem : mix, stem && stem_frames > 0 ? stem_frames : frames, rate);
 	m_heard[index] = beat;
+	heard_notes(index, beat.chroma);
 }
 
 std::array<uint32_t, 16> snurra_voice_follower::compose(int64_t bar, const lead_t &lead) {
@@ -403,9 +404,10 @@ std::array<uint32_t, 16> snurra_voice_follower::compose(int64_t bar, const lead_
 	/* A bar begun before it was asked again goes on as it was. */
 	const int64_t from = bar >= m_from_asked ? m_from_asked : m_before_asked;
 	snurra_voice_bar steps;
-	if (!asked_only) steps = m_composer.compose(bar - from, beats, lead.grid.key, m_asked, beat_s / 4);
+	const int key = key_at(bar, lead);
+	if (!asked_only) steps = m_composer.compose(bar - from, beats, key, m_asked, beat_s / 4);
 	else if (const int line = bar >= m_from_asked ? m_once_asked : m_once_asked - 1; line >= 0)
-		steps = m_composer.compose(bar - from, beats, lead.grid.key, m_asked, beat_s / 4, line);
+		steps = m_composer.compose(bar - from, beats, key, m_asked, beat_s / 4, line);
 	std::array<uint32_t, 16> words{};
 	for (size_t s = 0; s < 16; ++s) {
 		steps[s].table = m_table;

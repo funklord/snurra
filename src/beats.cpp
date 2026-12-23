@@ -587,29 +587,33 @@ static snurra_beat_grid grid_of(const onsets_t &found, int rate, const std::func
  * None where the best fit is weak -- noise, a drum loop -- since a key
  * shown is a key mixed by.
  */
-static int key_of(const double notes[12], double &fit) {
+double snurra_key_fit(const double notes[12], int key) {
 	static const double MAJOR[12] = { 6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88 };
 	static const double MINOR[12] = { 6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17 };
-	auto correlation = [](const double *profile, const double *heard, int tonic) {
-		double profile_mean = 0, heard_mean = 0;
-		for (int i = 0; i < 12; ++i) {
-			profile_mean += profile[i] / 12;
-			heard_mean += heard[i] / 12;
-		}
-		double both = 0, profile_spread = 0, heard_spread = 0;
-		for (int i = 0; i < 12; ++i) {
-			const double p = profile[i] - profile_mean;
-			const double h = heard[(i + tonic) % 12] - heard_mean;
-			both += p * h;
-			profile_spread += p * p;
-			heard_spread += h * h;
-		}
-		return heard_spread > 0 ? both / std::sqrt(profile_spread * heard_spread) : 0.0;
-	};
+	if (key < 0 || key >= 24) return 0;
+	const double *profile = key < 12 ? MAJOR : MINOR;
+	const int tonic = key % 12;
+	double profile_mean = 0, heard_mean = 0;
+	for (int i = 0; i < 12; ++i) {
+		profile_mean += profile[i] / 12;
+		heard_mean += notes[i] / 12;
+	}
+	double both = 0, profile_spread = 0, heard_spread = 0;
+	for (int i = 0; i < 12; ++i) {
+		const double p = profile[i] - profile_mean;
+		const double h = notes[(i + tonic) % 12] - heard_mean;
+		both += p * h;
+		profile_spread += p * p;
+		heard_spread += h * h;
+	}
+	return heard_spread > 0 ? both / std::sqrt(profile_spread * heard_spread) : 0.0;
+}
+
+int snurra_key_of(const double notes[12], double &fit) {
 	int best = -1;
 	fit = 0;
 	for (int key = 0; key < 24; ++key) {
-		const double r = correlation(key < 12 ? MAJOR : MINOR, notes, key % 12);
+		const double r = snurra_key_fit(notes, key);
 		if (r > fit) {
 			fit = r;
 			best = key;
@@ -617,6 +621,8 @@ static int key_of(const double notes[12], double &fit) {
 	}
 	return fit >= KEY_FIT ? best : -1;
 }
+
+static int key_of(const double notes[12], double &fit) { return snurra_key_of(notes, fit); }
 
 static snurra_beat_grid find_grid(const onsets_t &found, int rate, const std::function<bool()> &stop);
 static snurra_beat_grid grid_of(const onsets_t &found, int rate, const std::function<bool()> &stop);

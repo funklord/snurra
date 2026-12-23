@@ -182,6 +182,11 @@ constexpr double SNURRA_LOUDNESS_REFERENCE = -14;
  * faster without key lock raises it.
  */
 QString snurra_key_name(int key, int semitones = 0);
+/* The key whose profile `notes` (C first) match best, Krumhansl and
+ * Kessler's, and how well, as a correlation; -1 where none fits well
+ * enough to be said. And how well one key fits them. */
+int snurra_key_of(const double notes[12], double &fit);
+double snurra_key_fit(const double notes[12], int key);
 /* The key raised by `semitones` (or lowered), its mode kept; -1 stays. */
 int snurra_key_shifted(int key, int semitones);
 /* Where a key sorts: by its Camelot number, A before B; none last. */

@@ -533,6 +533,7 @@ void snurra_bass_follower::hear(int64_t index, const float *mix, int64_t frames,
 		if (std::any_of(chords.chroma.begin(), chords.chroma.end(), [](float v) { return v > 0; })) beat.chroma = chords.chroma;
 	}
 	m_heard[index] = beat;
+	heard_notes(index, beat.chroma);
 }
 
 std::array<uint32_t, 16> snurra_bass_follower::compose(int64_t bar, const lead_t &lead) {
@@ -543,7 +544,7 @@ std::array<uint32_t, 16> snurra_bass_follower::compose(int64_t bar, const lead_t
 		/* The track's bass as far as its stem is up. */
 		beats[b].bass *= std::clamp(lead.stem_level(QStringLiteral("bass")), 0.0f, 1.0f);
 	}
-	const snurra_bass_bar notes = m_composer.compose(beats, lead.grid.key, m_asked, bar);
+	const snurra_bass_bar notes = m_composer.compose(beats, key_at(bar, lead), m_asked, bar);
 	std::array<uint32_t, 16> words{};
 	for (int s = 0; s < 16; ++s) words[size_t(s)] = pack(notes[size_t(s)]);
 	return words;
@@ -556,7 +557,7 @@ int snurra_bass_follower::root_at(int64_t beat, const lead_t &lead) const {
 		if (const auto known = m_heard.find(b); known != m_heard.end())
 			for (size_t pc = 0; pc < 12; ++pc) whole[pc] += known->second.chroma[pc];
 	const auto known = m_heard.find(beat);
-	const int pc = snurra_bass_chord_of(known != m_heard.end() ? known->second.chroma : std::array<float, 12>{}, lead.grid.key, m_asked.follow, whole).root;
+	const int pc = snurra_bass_chord_of(known != m_heard.end() ? known->second.chroma : std::array<float, 12>{}, key_at(beat >= 0 ? beat / 4 : -1, lead), m_asked.follow, whole).root;
 	const int lowest = std::clamp(m_asked.lowest, 28, 45);
 	return lowest + ((pc - lowest % 12) % 12 + 12) % 12;
 }

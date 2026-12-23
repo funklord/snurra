@@ -81,6 +81,7 @@ class bass_test : public QObject {
 private slots:
 	void it_hears_a_chord_and_the_kick();
 	void it_follows_the_chords_or_holds_the_key();
+	void its_home_is_the_key_the_bars_are_in();
 	void density_is_the_notes_in_a_bar();
 	void funk_and_disco_touch_the_line();
 	void swing_sounds_the_off_sixteenths_late();
@@ -150,6 +151,60 @@ void bass_test::it_follows_the_chords_or_holds_the_key() {
 	asked.follow = 0.5f;
 	bar = composer.compose(beats, 9 + 12, asked);
 	QCOMPARE(bar[0].pitch % 12, 9);
+}
+
+/* Its insides, for a test: beats heard and the key a bar is in. */
+class bass_probe : public snurra_bass_follower {
+public:
+	using snurra_bass_follower::hear;
+	using snurra_follower::key_at;
+};
+
+/*
+ * A follower's home is the key its bars are in, not the whole file's: a
+ * song gone up to E major after eight bars of C major is in E there,
+ * though the file is said to be C. Until four bars are heard, and where
+ * the bars' key is no clearer than the file's, the file's.
+ */
+void bass_test::its_home_is_the_key_the_bars_are_in() {
+	bass_probe probe;
+	snurra_follower::lead_t lead;
+	lead.grid = snurra_beat_grid{ double(BEAT), 0, 10, RATE };
+	lead.grid.key = 0;   /* C major, for the whole */
+	/* I, IV, V, I in C, then in E, a bar each, sixteen bars. */
+	const int c_major[4][3] = { { 60, 64, 67 }, { 65, 69, 72 }, { 67, 71, 74 }, { 60, 64, 67 } };
+	auto play = [&](int64_t bar, int up) {
+		for (int b = 0; b < 4; ++b) {
+			const int *chord = c_major[(bar + b) % 4];
+			const std::vector<float> audio = beat_of({ chord[0] + up, chord[1] + up, chord[2] + up });
+			probe.hear(4 * bar + b, audio.data(), BEAT, nullptr, 0, RATE);
+		}
+	};
+	play(0, 0);
+	play(1, 0);
+	QCOMPARE(probe.key_at(1, lead), 0);   /* two bars: the file's */
+	for (int64_t bar = 2; bar < 8; ++bar) play(bar, 0);
+	QCOMPARE(probe.key_at(7, lead), 0);
+	for (int64_t bar = 8; bar < 16; ++bar) play(bar, 4);
+	QCOMPARE(probe.key_at(15, lead), 4);   /* E major */
+	/* The file said nothing: the bars' own from the fourth bar heard. */
+	lead.grid.key = -1;
+	QCOMPARE(probe.key_at(15, lead), 4);
+	QCOMPARE(probe.key_at(7, lead), 0);
+	/* The file wrong, A minor, and the bars plainly C major: C major. */
+	lead.grid.key = 9 + 12;
+	QCOMPARE(probe.key_at(7, lead), 0);
+	/* A C E G held, Am7 or C6, as much the one as the other: whichever
+	 * the file says, bar by bar. */
+	bass_probe both;
+	for (int64_t index = 0; index < 32; ++index) {
+		const std::vector<float> audio = beat_of({ 57, 60, 64, 67 });
+		both.hear(index, audio.data(), BEAT, nullptr, 0, RATE);
+	}
+	lead.grid.key = 0;
+	QCOMPARE(both.key_at(7, lead), 0);
+	lead.grid.key = 9 + 12;
+	QCOMPARE(both.key_at(7, lead), 9 + 12);
 }
 
 void bass_test::density_is_the_notes_in_a_bar() {

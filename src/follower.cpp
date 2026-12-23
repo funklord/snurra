@@ -11,6 +11,7 @@
 #include "snurra/deck.h"
 #include "snurra/arrange.h"
 #include "snurra/fill.h"
+#include "snurra/beats.h"
 #include "snurra/source.h"
 #include "snurra/tile.h"
 
@@ -186,6 +187,7 @@ void snurra_follower::row(int, int64_t bar, row_t &shown) const {
  * start elsewhere -- and none of them is played. */
 void snurra_follower::forget_bars() {
 	forget();
+	m_notes.clear();
 	++m_made;
 	for (std::atomic<int64_t> &bar : m_slot_bar) bar.store(WRITING, std::memory_order_release);
 	m_slot_composed_bar.fill(WRITING);
@@ -512,7 +514,33 @@ bool snurra_follower::pass(const lead_t &lead, uint64_t version, int64_t now_us)
 		publish(bar, words);
 	}
 	forget_before(4 * (bar_now - 1));
+	m_notes.erase(m_notes.begin(), m_notes.lower_bound(4 * (bar_now - KEY_BARS - 1)));
 	return false;
+}
+
+void snurra_follower::heard_notes(int64_t index, const std::array<float, 12> &notes) {
+	if (std::any_of(notes.begin(), notes.end(), [](float v) { return v > 0; })) m_notes[index] = notes;
+	else m_notes.erase(index);
+}
+
+int snurra_follower::key_at(int64_t bar, const lead_t &lead) const {
+	const int whole = lead.grid.key;
+	double notes[12] = {};
+	int beats = 0;
+	for (auto it = m_notes.lower_bound(4 * (bar - KEY_BARS + 1)); it != m_notes.end() && it->first < 4 * (bar + 1); ++it, ++beats) {
+		/* Each beat counts alike, however loud: a quiet verse is in its
+		 * key as much as a loud chorus. */
+		double size = 0;
+		for (float v : it->second) size += double(v) * v;
+		if (size <= 0) continue;
+		for (int k = 0; k < 12; ++k) notes[k] += it->second[size_t(k)] / std::sqrt(size);
+	}
+	if (beats < 16) return whole;
+	double fit = 0;
+	const int here = snurra_key_of(notes, fit);
+	if (here < 0 || here == whole) return whole;
+	if (whole >= 0 && fit - snurra_key_fit(notes, whole) < KEY_OVER) return whole;
+	return here;
 }
 
 /* What began before `step` and would sound still, begun again: the

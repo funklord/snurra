@@ -4160,6 +4160,28 @@ light the meters only; the first beat found is shared between the
 followers of a file, the first found kept and only one set by hand put
 over it; and live input takes snurra's own sound out, followers
 included, where it is this computer's own output.
+**Home is the key the bars are in** (2026-12-23; the holder: "how is tone
+measured for each segment of a track? Is it prescanned with the beat
+detection? does it need to be more granular?"). The track's key is one,
+read in the beat detection's own pass: a chromagram of 8192-frame blocks
+(G2 to C7, each block weighed by its loudest note) summed over the whole
+and fitted to Krumhansl and Kessler's profiles. The followers' harmony was
+already per beat -- a chroma of each beat read a bar ahead, a chord fitted
+to it -- but their home, the key a `follow` under 1 pulls them to, was
+that one key: a bass at `follow` 0.3 (the holder's) is held to its root
+throughout, so wherever the file's key is not the music's -- a mix of
+many tunes, a last chorus a step up, a key read as its relative -- it
+played a wrong drone. Now each follower tells its beats' notes to the
+base (`heard_notes`), and `key_at` fits the last eight bars' notes, each
+beat counted alike; the file's key stands with fewer than four bars heard,
+and where the bars' own fits less than 0.05 better on those notes, so a
+key and its relative minor do not turn bar by bar. Measured live, not
+prescanned: nothing in the library is scanned again, and it is there for
+a mix, a player's tracks and live input alike. Tested in
+`its_home_is_the_key_the_bars_are_in`: eight bars of C major then eight of
+E major, the file saying C, are E at the sixteenth; Am7 held is whichever
+the file says. Held to the file's key it fails there, and with no margin
+at the Am7.
 **Step 3, the same day: its panel.** A BASS button on the decks'
 row opens it in a window of its own, as the touch pad's: a switch, the
 line's eight knobs above and the sound's six below, each with its word
