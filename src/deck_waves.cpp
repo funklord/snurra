@@ -107,6 +107,9 @@ void snurra_deck_waves::set_stems_open(int deck, bool open) {
 
 void snurra_deck_waves::set_stem_peaks(int deck, int stem, int first, const std::vector<snurra_peak> &values) {
 	if (deck < 0 || deck >= int(m_stem_peaks.size()) || stem < 0 || stem >= 4 || first < 0) return;
+	/* A reader's values are queued to here: those still on their way when
+	 * the lane was shut came after it was cleared, and filled it again. */
+	if (!stems_open(deck)) return;
 	std::vector<snurra_peak> &peaks = m_stem_peaks[size_t(deck)][size_t(stem)];
 	if (peaks.size() < size_t(first) + values.size()) peaks.resize(size_t(first) + values.size());
 	std::copy(values.begin(), values.end(), peaks.begin() + first);
