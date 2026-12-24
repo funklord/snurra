@@ -406,6 +406,8 @@ private:
 	 * tile's lane start (tile_state.h). */
 	int64_t lane_begin(int row) const;
 	void shift_lane(snurra_tile *tile, double pixels, bool done, bool snap);
+	void hold_scale();
+	void release_scale();
 	void cross_fade(snurra_tile *tile, bool in, qint64 length_us, bool done);
 	void cross_again(int row);
 	snurra_tile *beat_under(int row, int64_t at) const;
@@ -522,6 +524,9 @@ private:
 	int64_t m_shift_from_overlap = 0;      /* and its overlap before it */
 	qint64 m_shift_from_us = 0;    /* and where it began before it */
 	double m_shift_per_frame = 0;  /* the timeline's pixels a frame, as the drag began */
+	int m_shift_laid = 0;          /* the lanes' laid width then, */
+	int64_t m_shift_frames = 0;    /* and the timeline's length: its scale held (hold_scale) */
+	int m_shift_let_go = 0;        /* the lanes' width held as the drag let go, for widen_for_timeline */
 	/* A track faded in over another lane: that lane's track, and where in
 	 * it the crossfade begins (cross_fade). */
 	QHash<snurra_tile *, QPair<QPointer<snurra_tile>, qint64>> m_crossed;

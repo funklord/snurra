@@ -178,6 +178,7 @@ private slots:
 	void tiles_are_as_wide_as_their_time_on_the_timeline();
 	void a_width_the_person_set_is_kept();
 	void a_trains_next_tile_dragged_comes_in_on_the_beat();
+	void a_trains_head_dragged_takes_the_train_with_it();
 	void loop_plays_again_from_the_start();
 	void the_library_lists_finds_and_hands_out_tunes();
 	void a_search_cleared_leaves_the_list_in_its_order();
@@ -2750,6 +2751,75 @@ void embed_test::a_trains_next_tile_dragged_comes_in_on_the_beat() {
 	QMouseEvent release(QEvent::MouseButtonRelease, to, wave_a->mapToGlobal(to), Qt::LeftButton, Qt::NoButton, Qt::ControlModifier);
 	QCoreApplication::sendEvent(wave_a, &release);
 	QVERIFY2(a->lane_start_us() > 5000000, qPrintable(QString::number(a->lane_start_us())));
+}
+
+/*
+ * A train's head Ctrl-dragged along the timeline (the evaluation of
+ * 2026-12-24: "the next tile jumps"): the lane is the train, so its later
+ * tiles move with it, by as much, crossing as they did -- on the screen
+ * while the pointer moves and in time once let go. A lane below keeps
+ * the timeline from starting where the train does.
+ */
+void embed_test::a_trains_head_dragged_takes_the_train_with_it() {
+	snurra_node node;
+	snurra_tile_state a_state = placed(QStringLiteral("a"), 0, 0);
+	snurra_tile_state b_state = placed(QStringLiteral("b"), 0, 1);
+	snurra_tile_state c_state = placed(QStringLiteral("c"), 1, 0);
+	a_state.duration_us = 40000000;
+	b_state.duration_us = 30000000;
+	c_state.duration_us = 20000000;
+	c_state.lane_start_us = 5000000;
+	snurra_tile *a = node.add_tile(a_state);
+	snurra_tile *b = node.add_tile(b_state);
+	snurra_tile *c = node.add_tile(c_state);
+	node.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&node));
+	QTRY_VERIFY_WITH_TIMEOUT(a->length_frames() > 0 && b->length_frames() > 0 && c->length_frames() > 0, 3000);
+	const int rate = a->deck()->rate();
+	a->set_beats(snurra_beat_grid{ rate * 0.5, rate * 0.05, 2, rate });
+	b->set_beats(snurra_beat_grid{ rate * 0.5, rate * 0.1, 2, rate });
+	c->set_beats(snurra_beat_grid{ rate * 0.5, 0, 2, rate });
+	QTest::qWait(300);   /* laid out with its beats */
+	QWidget *wave_a = waveform_of(a);
+	QVERIFY(wave_a);
+	auto left_of = [&node](QWidget *tile) { return tile->mapTo(&node, QPoint(0, 0)).x(); };
+	const int a_x = left_of(a), b_x = left_of(b), b_w = b->width();
+	const qint64 overlap_us = b->state().overlap_us;
+	/* The timeline's scale: C's twenty seconds over its width. */
+	const double us_a_pixel = 20000000.0 / c->width();
+	const QPointF from(wave_a->width() / 2.0, wave_a->height() / 2.0);
+	const QPoint global_from = wave_a->mapToGlobal(from).toPoint();
+	auto send = [&](QEvent::Type type, int dx) {
+		const QPoint global = global_from + QPoint(dx, 0);
+		const QPointF local = wave_a->mapFromGlobal(QPointF(global));
+		QMouseEvent event(type, local, QPointF(global), Qt::LeftButton, type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton,
+		                  Qt::ControlModifier);
+		QCoreApplication::sendEvent(wave_a, &event);
+	};
+	send(QEvent::MouseButtonPress, 0);
+	for (int dx = 20; dx <= 100; dx += 20) {
+		send(QEvent::MouseMove, dx);
+		QTest::qWait(30);
+		/* As the pointer goes, A with it and B with A: no jump on the
+		 * screen. */
+		const int moved = left_of(a) - a_x;
+		QVERIFY2(std::abs(moved - dx) <= 3, qPrintable(QStringLiteral("at %1 px: A moved %2").arg(dx).arg(moved)));
+		QVERIFY2(std::abs(left_of(b) - b_x - moved) <= 3 && std::abs(b->width() - b_w) <= 3,
+		         qPrintable(QStringLiteral("at %1 px: A moved %2, B moved %3, B %4 px wide, was %5")
+		                            .arg(dx).arg(moved).arg(left_of(b) - b_x).arg(b->width()).arg(b_w)));
+	}
+	send(QEvent::MouseButtonRelease, 100);
+	QTest::qWait(300);
+	const int moved = left_of(a) - a_x;
+	QVERIFY2(moved > 50, qPrintable(QString::number(moved)));
+	QVERIFY2(std::abs(left_of(b) - b_x - moved) <= 3 && std::abs(b->width() - b_w) <= 3,
+	         qPrintable(QStringLiteral("let go: A moved %1, B moved %2, B %3 px wide, was %4").arg(moved).arg(left_of(b) - b_x).arg(b->width()).arg(b_w)));
+	/* In time: the crossing as it was, and the head as late as the
+	 * pointer went at the scale the drag began at -- on a beat of C's,
+	 * within half a beat of it. */
+	QCOMPARE(b->state().overlap_us, overlap_us);
+	QVERIFY2(std::abs(a->lane_start_us() - 100 * us_a_pixel) < 250000 + 3 * us_a_pixel,
+	         qPrintable(QStringLiteral("%1 us for 100 px of %2 us").arg(a->lane_start_us()).arg(us_a_pixel)));
 }
 
 /*

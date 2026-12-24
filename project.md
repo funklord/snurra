@@ -1497,7 +1497,26 @@ a phone could never identify). **Identify**, a button in the
   width over the time it spans), so the lane, snapping to beats, is where
   the pointer has it at each step, the window's size left till the
   release (`a_lane_moves_with_the_pointer_as_it_is_dragged`; laid out
-  only at the release, it fails). Played from before it, the lane waits, its first
+  only at the release, it fails). **At the scale it began at**
+  (2026-12-24, from an evaluation: a train's head Ctrl-dragged "makes the
+  next tile jump"): fitted to the window at every step, a head dragged
+  later made the timeline longer and every tile narrower as it went, so
+  the head kept with the pointer at a fraction of its pace and its
+  train's next tile -- its time following the head's exactly -- crept
+  along behind it, narrowing (Xvfb: the next tile stood still while the
+  head closed up on it). The timeline is now laid out as much wider or
+  narrower as it grew or shrank, its scale held from the drag's start
+  (`hold_scale`), the end past the window's edge until the release
+  widens the window to what it was laid out at, so the release moves
+  nothing either; a window whose width a person set keeps it, and the
+  timeline is fitted to it again at the release. And **the timeline
+  starts at the set's start**, 0, where no lane begins there: it began
+  with the earliest lane, so a head dragged past the lane under it stood
+  still while every other lane moved the other way. That lead is a span
+  of the ruler's and of `time_at_x` too
+  (`a_trains_head_dragged_takes_the_train_with_it`: without the held
+  scale B moves 11 px for A's 22 at a 40 px drag; without the start at
+  0, A moves 3 px for 20). Played from before it, the lane waits, its first
   tile started for the moment on the shared clock that its begin
   names (a start to come, as a train's next tile's); paused, it holds at
   its start. Released while the group plays, the group is started

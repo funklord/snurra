@@ -321,9 +321,12 @@ public:
 	std::function<void()> placed;
 	double zoom = 1;   /* 1: fitted to the room */
 	int scroll = 0;    /* pixels of the timeline left of the room */
+	int held = 0;      /* laid this wide while a lane is dragged; 0: by the room */
+	int room = 0;      /* the room it was last given, which invalidate() leaves */
 	/* How wide the timeline is laid out in `room` pixels, and how far it
 	 * can be scrolled there. */
 	int laid_width(int room) const {
+		if (held > 0 && m_grid) return std::max(m_grid->minimumSize().width(), held);
 		if (zoom <= 1 || !m_grid) return room;
 		return std::max(m_grid->minimumSize().width(), int(std::lround(double(room) * zoom)));
 	}
@@ -347,6 +350,7 @@ public:
 	bool hasHeightForWidth() const override { return false; }
 	void setGeometry(const QRect &place) override {
 		QLayout::setGeometry(place);
+		room = place.width();
 		if (!m_grid) return;
 		const int across = laid_width(place.width());
 		scroll = std::clamp(scroll, 0, std::max(0, across - place.width()));
@@ -1131,6 +1135,11 @@ void snurra_node::lay_out_timeline() {
 			edges.push_back(std::max(to, from + 1));
 		}
 	}
+	/* From the set's start, where no lane begins there: else the timeline
+	 * began with its earliest lane, and a train's head dragged later than
+	 * the lane under it stood still on the screen while every other lane
+	 * moved the other way (2026-12-24). */
+	if (!spans.empty()) edges.push_back(0);
 	/* A window dragged over this one, shown as the lane it would be
 	 * (preview_join): a span of the timeline as a track's is. */
 	const bool phantom = m_phantom_to > m_phantom_from && m_preview && !m_tiles.isEmpty();
@@ -1206,6 +1215,7 @@ void snurra_node::lay_out_timeline() {
 		if (m_master_open && !m_master_apart && m_master_drawer->parentWidget() == this) m_under->addWidget(m_master_drawer);
 	}
 	if (edges.size() > 1) m_timeline_frames = edges.back() - edges.front();
+	hold_scale();
 	/* The zoom kept to what the tracks now allow: a long track taken out
 	 * left a short timeline far closer than zoom_at would go; emptied, it
 	 * is fitted. */
@@ -1552,6 +1562,8 @@ void snurra_node::timing_changed() {
  * that already has room stays. Where the screen is too narrow for it the
  * shortest tiles keep their least width and the scale gives. */
 void snurra_node::widen_for_timeline(bool may_narrow) {
+	/* A lane let go after a drag: as wide as it was laid out at then. */
+	const int let_go = std::exchange(m_shift_let_go, 0);
 	if (!isWindow()) return;
 	if (m_width_chosen) {
 		keep_on_screen();
@@ -1560,7 +1572,8 @@ void snurra_node::widen_for_timeline(bool may_narrow) {
 	const QMargins margins = layout() ? layout()->contentsMargins() : QMargins();
 	const int spacing = m_grid->horizontalSpacing() > 0 ? m_grid->horizontalSpacing() : 0;
 	const int strips = m_strip_room && !m_strip_room->isHidden() ? m_strip_room->minimumWidth() : 0;
-	const int wanted = m_timeline_wanted + margins.left() + margins.right() + spacing * std::max(0, m_grid->columnCount() - 1) + strips;
+	int wanted = m_timeline_wanted + margins.left() + margins.right() + spacing * std::max(0, m_grid->columnCount() - 1) + strips;
+	if (let_go > 0) wanted = std::max(wanted, width() + let_go - m_lanes->room);
 	const QScreen *on = screen();
 	const int most = on ? on->availableGeometry().width() : wanted;
 	const int width_now = std::min(std::max(may_narrow ? std::max(minimumSizeHint().width(), wanted) : width(), wanted), most);
@@ -2388,6 +2401,41 @@ void snurra_node::start_group_at(int64_t time, bool moving) {
 }
 
 /*
+ * While a lane or a train's later tile is dragged along the timeline, the
+ * timeline keeps the scale it had as the drag began: laid out as much
+ * wider or narrower as it grew or shrank, its right end past the window's
+ * edge till the release widens the window. Fitted to the window
+ * throughout, as until 2026-12-24, a train's head dragged later made the
+ * timeline longer and every tile narrower as it went: the head kept with
+ * the pointer at half its pace and the train's next tile, its time the
+ * same, crept along at a quarter, narrowing (the evaluation of that day:
+ * "the next tile jumps").
+ */
+void snurra_node::hold_scale() {
+	if (m_shift_row < 0 || m_shift_laid <= 0 || m_shift_frames <= 0 || m_timeline_frames <= 0) return;
+	const int held = int(std::lround(double(m_shift_laid) * double(m_timeline_frames) / double(m_shift_frames)));
+	if (held == m_lanes->held) return;
+	qCDebug(node_log, "a lane dragged: the timeline laid %d px wide, its scale as the drag began (%d px for %lld frames)", held, m_shift_laid,
+	        (long long)m_shift_frames);
+	m_lanes->held = held;
+	m_lanes->invalidate();
+}
+
+/* Let go: the timeline by the window's room again, the window widened
+ * to what it was laid out at (widen_for_timeline), so the release moves
+ * nothing -- fitted to its least tile's scale instead, every tile moved by
+ * a few pixels as it was let go. */
+void snurra_node::release_scale() {
+	m_shift_laid = 0;
+	m_shift_frames = 0;
+	if (m_lanes->held == 0) return;
+	qCDebug(node_log, "the drag let go: the timeline laid out by the window again, %d px held", m_lanes->held);
+	m_shift_let_go = m_lanes->held;
+	m_lanes->held = 0;
+	m_lanes->invalidate();
+}
+
+/*
  * A lane moved along the timeline (project.md sec 3b): the waveform of any
  * of its tiles dragged with Ctrl, the lane's begin following the pointer
  * -- never before the timeline's start -- and said on its first tile. The
@@ -2403,6 +2451,10 @@ void snurra_node::shift_lane(snurra_tile *tile, double pixels, bool done, bool s
 	 * -- the tile's width over the time it spans there -- so the lane and
 	 * the pointer keep together as it is laid out again under it. */
 	const bool begun = m_shift_row != tile->row() && m_shift_tile != tile;
+	if (begun) {
+		m_shift_laid = m_lanes->laid_width(m_lanes->room);
+		m_shift_frames = m_timeline_frames;
+	}
 	if (begun || m_shift_per_frame <= 0) {
 		const int i = int(tiles.indexOf(tile));
 		const int64_t from = lane_start(tile);
@@ -2436,6 +2488,7 @@ void snurra_node::shift_lane(snurra_tile *tile, double pixels, bool done, bool s
 		m_shift_tile = nullptr;
 		m_shift_row = -1;
 		m_shift_per_frame = 0;
+		release_scale();
 		edited("a track's crossing");
 		snurra_tile *clock = nullptr;
 		for (snurra_tile *other : m_tiles)
@@ -2454,6 +2507,7 @@ void snurra_node::shift_lane(snurra_tile *tile, double pixels, bool done, bool s
 	if (!done) return;
 	m_shift_row = -1;
 	m_shift_per_frame = 0;
+	release_scale();
 	edited("a lane's begin");
 	/* The time now, from a tile sounding in another lane if one is: the
 	 * moved lane's own tiles no longer say it. */
@@ -4294,6 +4348,8 @@ int64_t snurra_node::time_at_x(int x) const {
 	if (m_lanes && !m_strip_room->isHidden() && x < m_lanes->geometry().left()) x = m_lanes->geometry().left();
 	if (m_lanes && m_lanes->zoom > 1 && m_lanes->geometry().isValid() && x > m_lanes->geometry().right()) x = m_lanes->geometry().right();
 	int64_t end = 0;
+	int64_t first_from = -1;
+	int first_left = 0;
 	for (snurra_tile *tile : m_tiles) {
 		const QList<snurra_tile *> tiles = lane(tile->row());
 		const int at = int(tiles.indexOf(tile));
@@ -4302,8 +4358,18 @@ int64_t snurra_node::time_at_x(int x) const {
 		end = std::max(end, to);
 		if (!tile->isVisible()) continue;
 		const QRect place = tile->geometry();
+		if (first_from < 0 || from < first_from) {
+			first_from = from;
+			first_left = place.left();
+		}
 		if (x >= place.left() && x <= place.right() && place.width() > 1)
 			return from + std::llround(double(to - from) * double(x - place.left()) / double(place.width() - 1));
+	}
+	/* Before every lane begins, the timeline's lead from the set's start
+	 * (lay_out_timeline): its time along it. */
+	if (first_from > 0 && x < first_left && m_lanes) {
+		const int origin = m_lanes->geometry().left() - m_lanes->scroll;
+		if (first_left > origin) return std::llround(double(first_from) * double(std::max(0, x - origin)) / double(first_left - origin));
 	}
 	return x <= 0 ? 0 : end;
 }
@@ -4477,6 +4543,15 @@ void snurra_node::fill_ruler(snurra_ruler &made) const {
 			const double left = tile->x() - made.x();
 			made.segments.push_back({ from, std::max(to, from + 1), left, left + tile->width() });
 		}
+	}
+	/* The lead from the set's start where no lane begins there, as
+	 * lay_out_timeline lays it. */
+	if (!made.segments.empty() && m_lanes) {
+		snurra_ruler::segment first = made.segments.front();
+		for (const snurra_ruler::segment &one : made.segments)
+			if (one.from < first.from) first = one;
+		const double origin = double(m_lanes->geometry().left() - m_lanes->scroll - made.x());
+		if (first.from > 0 && first.left > origin) made.segments.push_back({ 0, first.from, origin, first.left });
 	}
 	const QList<snurra_tile *> all = ordered();
 	if (all.isEmpty()) return;
