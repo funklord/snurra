@@ -14,10 +14,15 @@
 #include <QLineEdit>
 #include <QLoggingCategory>
 #include <QPushButton>
+#include <QScreen>
+#include <QScrollArea>
+#include <QTimer>
 #include <QSettings>
 #include <QVBoxLayout>
 
 #include "snurra/headroom.h"
+#include "qtkit/qtkit_wheel.h"
+#include "qtkit/qtkit_wrapping_label.h"
 
 Q_LOGGING_CATEGORY(headroom_dialog_log, "snurra.headroom.dialog")
 
@@ -41,16 +46,31 @@ snurra_headroom_dialog::snurra_headroom_dialog(snurra_engine *engine, QWidget *p
 	setObjectName(QStringLiteral("snurra-headroom"));
 	setWindowTitle(tr("Headroom"));
 	auto *column = new QVBoxLayout(this);
-	auto *said = new QLabel(tr("When what goes out comes near full scale, the first of these with room is turned up and snurra's own output down "
+	/* All of the sentence, at any width: a QLabel wrapped is laid out by a
+	 * guess of its height, and lost its last line in a narrow window. */
+	auto *said = new qtkit_wrapping_label(tr("When what goes out comes near full scale, the first of these with room is turned up and snurra's own output down "
 	                           "as much: as loud in the room, with the headroom back. Given back when the music is quieter, and on leaving."),
 	                        this);
-	said->setWordWrap(true);
 	column->addWidget(said);
 	m_on = new QCheckBox(tr("Keep headroom by turning up what comes after"), this);
 	m_on->setObjectName(QStringLiteral("snurra-headroom-on"));
 	column->addWidget(m_on);
-	m_rows = new QVBoxLayout;
-	column->addLayout(m_rows);
+	/* The stages scroll, the rest stays: each is some 150 px high, and with
+	 * three the dialog was taller than a phone, OK and Cancel under its
+	 * edge (2026-12-24). The wheel goes to the page, not to a number or a
+	 * list it passes over. */
+	auto *scrolled = new QScrollArea(this);
+	scrolled->setObjectName(QStringLiteral("snurra-headroom-stages"));
+	scrolled->setWidgetResizable(true);
+	scrolled->setFrameShape(QFrame::NoFrame);
+	scrolled->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+	auto *page = new QWidget(scrolled);
+	m_rows = new QVBoxLayout(page);
+	m_rows->setContentsMargins(0, 0, 0, 0);
+	m_rows->addStretch(1);
+	scrolled->setWidget(page);
+	column->addWidget(scrolled, 1);
+	qtkit_wheel_to_page(this);
 	auto *adding = new QHBoxLayout;
 	auto *add_alsa = new QPushButton(tr("Add a mixer control"), this);
 	add_alsa->setObjectName(QStringLiteral("snurra-headroom-add-alsa"));
@@ -126,7 +146,7 @@ QWidget *snurra_headroom_dialog::add_stage(const QString &kind) {
 		qCWarning(headroom_dialog_log, "a stage of kind \"%s\", which is none, is left out", qPrintable(kind));
 		return nullptr;
 	}
-	auto *stage = new QGroupBox(alsa ? tr("Mixer control") : tr("Command"), this);
+	auto *stage = new QGroupBox(alsa ? tr("Mixer control") : tr("Command"), m_rows->parentWidget());
 	stage->setObjectName(QStringLiteral("snurra-headroom-stage"));
 	stage->setProperty("kind", kind);
 	auto *form = new QFormLayout(stage);
@@ -168,8 +188,19 @@ QWidget *snurra_headroom_dialog::add_stage(const QString &kind) {
 		m_stages.removeAll(stage);
 		stage->deleteLater();
 	});
-	m_rows->addWidget(stage);
+	m_rows->insertWidget(m_rows->count() - 1, stage);   /* before the stretch */
 	m_stages << stage;
+	qCDebug(headroom_dialog_log, "a stage of kind %s added, %d now", qPrintable(kind), int(m_stages.size()));
+	/* Grown to show it where the screen has room, as the dialog grew
+	 * before the stages scrolled; and it brought into sight. */
+	if (isVisible()) {
+		layout()->activate();
+		const int room = screen() ? screen()->availableGeometry().height() * 9 / 10 : height();
+		if (height() < room) resize(width(), std::min(room, std::max(height(), sizeHint().height())));
+		QTimer::singleShot(0, stage, [stage] {
+			if (auto *scrolled = stage->window()->findChild<QScrollArea *>(QStringLiteral("snurra-headroom-stages"))) scrolled->ensureWidgetVisible(stage);
+		});
+	}
 	return stage;
 }
 

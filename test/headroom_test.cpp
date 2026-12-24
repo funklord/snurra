@@ -15,6 +15,8 @@
 #include "snurra/engine.h"
 
 #include <QCheckBox>
+#include <QDialogButtonBox>
+#include <QPushButton>
 #include <QDoubleSpinBox>
 #include <QLineEdit>
 
@@ -64,6 +66,7 @@ private slots:
 	void a_stage_short_of_what_was_asked_is_followed();
 	void it_is_off_unless_the_person_says();
 	void the_dialog_sets_it_up_and_remakes_the_keeper();
+	void the_dialogs_buttons_stay_on_a_phone_with_many_stages();
 };
 
 void headroom_test::it_turns_the_first_stage_up_and_snurra_down_as_much() {
@@ -252,6 +255,26 @@ void headroom_test::the_dialog_sets_it_up_and_remakes_the_keeper() {
 	QCOMPARE(kept.value(QStringLiteral("id")).toString(), QStringLiteral("amplifier"));
 	kept.endArray();
 	kept.remove(QStringLiteral("headroom"));
+}
+
+/* Four stages on a phone's 360 x 640: the stages scroll, and OK and
+ * Cancel stay inside the dialog -- without, its least height was all four,
+ * taller than the screen. */
+void headroom_test::the_dialogs_buttons_stay_on_a_phone_with_many_stages() {
+	snurra_engine engine;
+	snurra_headroom_dialog dialog(&engine);
+	for (const char *kind : { "command", "command", "alsa", "command" }) QVERIFY(dialog.add_stage(QLatin1String(kind)));
+	QVERIFY2(dialog.minimumSizeHint().height() <= 600, qPrintable(QString::number(dialog.minimumSizeHint().height())));
+	dialog.resize(360, 600);
+	dialog.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&dialog));
+	QVERIFY2(dialog.height() <= 600, qPrintable(QString::number(dialog.height())));
+	QDialogButtonBox *buttons = dialog.findChild<QDialogButtonBox *>();
+	QVERIFY(buttons);
+	const QRect at(buttons->mapTo(&dialog, QPoint(0, 0)), buttons->size());
+	QVERIFY2(dialog.rect().contains(at), qPrintable(QStringLiteral("OK and Cancel at %1,%2 %3x%4").arg(at.x()).arg(at.y()).arg(at.width()).arg(at.height())));
+	/* OK is what Enter presses. */
+	QVERIFY(buttons->button(QDialogButtonBox::Ok)->isDefault() || buttons->button(QDialogButtonBox::Ok)->autoDefault());
 }
 
 int run_headroom_tests(int argc, char **argv) {

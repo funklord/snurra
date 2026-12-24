@@ -6183,7 +6183,11 @@ dB back down and snurra's output up as much.
   the stages in order, an ALSA control picked from those the machine's
   cards have (read, never set) or a command, each with its ceiling. OK
   writes them and makes the keeper again, the old one giving back first.
-  As written:
+  The stages scroll and the rest stays (2026-12-24): with three the dialog
+  was taller than a phone, OK under its edge; the wheel goes to the page,
+  not the numbers it passes (qtkit's wheel guard), and the sentence on top
+  is qtkit's wrapping label, whole at any width
+  (`the_dialogs_buttons_stay_on_a_phone_with_many_stages`). As written:
 
       [headroom]
       on=true
