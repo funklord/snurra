@@ -1,13 +1,16 @@
 #include "snurra/year.h"
 
 #include <QLoggingCategory>
+#include <QStringList>
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <complex>
+#include <map>
 #include <vector>
 
+#include "snurra/genre.h"
 #include "snurra/source.h"
 
 Q_LOGGING_CATEGORY(year_log, "snurra.year", QtInfoMsg)
@@ -60,8 +63,10 @@ double variance_of(const std::vector<float> &values, double mean) {
 }
 }
 
-snurra_bands_heard snurra_hear_bands(snurra_source &source, int rate, const std::function<bool()> &stop) {
-	if (rate <= 0) return {};
+namespace {
+/* Each band's energy, frame by frame: two frames a transform, one in each
+ * half of the complex numbers. Empty where stopped. */
+std::vector<std::vector<float>> band_frames(snurra_source &source, int rate, const std::function<bool()> &stop) {
 	std::array<int, ALL_BANDS + 1> edge{};
 	for (int b = 0; b <= ALL_BANDS; ++b) edge[size_t(b)] = std::min(WINDOW / 2 + 1, int(std::lround(EDGE[b] * WINDOW / rate)));
 	std::vector<float> window(WINDOW);
@@ -71,7 +76,6 @@ snurra_bands_heard snurra_hear_bands(snurra_source &source, int rate, const std:
 	}
 	std::vector<std::vector<float>> bands(BANDS);
 	std::vector<float> block(2 * 4096), mono;
-	/* Two frames a transform, one in each half of the complex numbers. */
 	std::vector<std::complex<float>> both(WINDOW);
 	source.seek(0);
 	for (;;) {
@@ -96,29 +100,245 @@ snurra_bands_heard snurra_hear_bands(snurra_source &source, int rate, const std:
 		}
 		mono.erase(mono.begin(), mono.begin() + std::ptrdiff_t(at));
 	}
-	const size_t frames = bands[0].size();
+	return bands;
+}
+
+/* The frames [from, to) as the network was taught to hear a track: each
+ * band against its own mean, the means against their sum, so how loud it
+ * is says nothing. */
+snurra_bands_heard heard_of(const std::vector<std::vector<float>> &frames, size_t from, size_t to) {
+	if (frames.size() != size_t(BANDS)) return {};
+	to = std::min(to, frames[0].size());
+	const size_t n = to > from ? to - from : 0;
 	double sum = 0;
 	std::array<double, BANDS> mean{};
-	for (size_t b = 0; b < size_t(BANDS); ++b) sum += mean[b] = mean_of(bands[b]);
-	if (frames < 400 || sum < 1e-6) {
-		qCDebug(year_log, "%zu frames of %.3g in all: too little to say a year or a genre by", frames, sum);
+	std::vector<float> band(n);
+	for (size_t b = 0; b < size_t(BANDS); ++b) {
+		band.assign(frames[b].begin() + std::ptrdiff_t(from), frames[b].begin() + std::ptrdiff_t(to));
+		sum += mean[b] = mean_of(band);
+	}
+	if (n < 400 || sum < 1e-6) {
+		qCDebug(year_log, "%zu frames of %.3g in all: too little to say a year or a genre by", n, sum);
 		return {};
 	}
-	/* As taught: each band against its own mean, the means against their
-	 * sum, so how loud it is says nothing. */
 	snurra_bands_heard out;
 	out.known = true;
+	std::vector<float> change(n - 1);
 	for (size_t b = 0; b < size_t(BANDS); ++b) {
-		std::vector<float> &band = bands[b];
+		band.assign(frames[b].begin() + std::ptrdiff_t(from), frames[b].begin() + std::ptrdiff_t(to));
 		const double m = mean[b] / sum + 1e-12, scale = 1 / sum;
-		std::vector<float> change(frames - 1);
-		for (size_t i = 1; i < frames; ++i) change[i - 1] = std::abs(band[i] - band[i - 1]);
+		for (size_t i = 1; i < n; ++i) change[i - 1] = std::abs(band[i] - band[i - 1]);
 		const double change_mean = mean_of(change);
 		const double deviation = std::sqrt(variance_of(band, mean[b])) * scale, change_deviation = std::sqrt(variance_of(change, change_mean)) * scale;
-		std::nth_element(band.begin(), band.begin() + std::ptrdiff_t(frames / 2), band.end());
-		const double of[5] = { std::log(m), std::log(deviation + 1e-12) - std::log(m), std::log(double(band[frames / 2]) * scale + 1e-12) - std::log(m),
+		std::nth_element(band.begin(), band.begin() + std::ptrdiff_t(n / 2), band.end());
+		const double of[5] = { std::log(m), std::log(deviation + 1e-12) - std::log(m), std::log(double(band[n / 2]) * scale + 1e-12) - std::log(m),
 			               std::log(change_mean * scale + 1e-12) - std::log(m), std::log(change_deviation + 1e-12) - std::log(m) };
 		for (size_t k = 0; k < 5; ++k) out.raw[k * size_t(BANDS) + b] = float(of[k]);
+	}
+	return out;
+}
+
+/*
+ * Where what it sounds like moves (year.h, project.md #sound-parts). A
+ * step of PART_STEP seconds at a time, the bands of the PART_AROUND steps
+ * either side of it too, seventy seconds: the network was taught on whole
+ * tracks, and a window of a few bars hears one sound of a song -- its
+ * break, its chorus -- and not the song. A step's value is the part's it is
+ * in until another is clearly else (`apart`) PART_HELD steps running, as
+ * alike as `same` says. A window reaching across a change hears both sides
+ * blended -- a chord pad then a kick heard between as IDM, or the new
+ * sound heard from its first ten seconds in where it is the louder -- so
+ * where a part begins is then looked for again, with thirty seconds either
+ * side of each place near it, as the place where those sound most like the
+ * part before and the part after (`close`); a stretch under PART_SHORTEST
+ * steps, longer than a window, is the one before's, the first one the
+ * next's. Each part's first step; one, 0, where it is one throughout.
+ */
+constexpr int PART_STEP = 10, PART_AROUND = 3, PART_HELD = 3, PART_SHORTEST = 2 * PART_AROUND + 2;
+/* A decade: the network tells an old sound from a new one and not a year
+ * from the next; a steady track's windows stay within two or three. */
+constexpr int YEAR_APART = 10;
+
+template <typename value_t>
+struct part_rules {
+	std::function<bool(const value_t &part, const value_t &step)> apart;
+	std::function<bool(const value_t &a, const value_t &b)> same;
+	std::function<value_t(const std::vector<value_t> &)> of_part;   /* a part's, from its steps' */
+	std::function<value_t(int from, int to)> heard;                  /* of the steps [from, to) */
+	std::function<double(const value_t &part, const value_t &heard)> close;
+};
+
+template <typename value_t>
+std::vector<int> parts_of(const std::vector<value_t> &steps, const value_t &whole, const part_rules<value_t> &rules) {
+	const int n = int(steps.size());
+	if (n < 2 * PART_SHORTEST) return { 0 };
+	/* Each step's part, numbered; a part's value is of its steps so far. */
+	std::vector<int> in(size_t(n), 0);
+	int part = 0, wanted_for = 0;
+	value_t now = whole;
+	std::vector<value_t> its, wanted;
+	for (int u = 0; u < n; ++u) {
+		const value_t &here = steps[size_t(u)];
+		if (!rules.apart(now, here)) {
+			wanted_for = 0;
+			wanted.clear();
+			its.push_back(here);
+			now = rules.of_part(its);
+		} else if (wanted_for > 0 && rules.same(wanted.front(), here)) {
+			++wanted_for;
+			wanted.push_back(here);
+		} else {
+			wanted_for = 1;
+			wanted = { here };
+		}
+		if (wanted_for >= PART_HELD) {
+			++part;
+			its = wanted;
+			now = rules.of_part(its);
+			for (int back = u - PART_HELD + 1; back < u; ++back) in[size_t(back)] = part;
+			wanted_for = 0;
+			wanted.clear();
+		}
+		in[size_t(u)] = part;
+	}
+	/* Runs of one part; one too short is the one before's, the first the
+	 * next's. */
+	auto longest_only = [n](const std::vector<int> &starts) {
+		std::vector<int> kept;
+		for (size_t r = 0; r < starts.size(); ++r) {
+			const int end = r + 1 < starts.size() ? starts[r + 1] : n;
+			if (end - starts[r] < PART_SHORTEST && !kept.empty()) continue;
+			kept.push_back(starts[r]);
+		}
+		if (kept.size() >= 2 && kept[1] < PART_SHORTEST) kept.erase(kept.begin() + 1);
+		return kept;
+	};
+	std::vector<int> raw;
+	for (int u = 0; u < n; ++u)
+		if (u == 0 || in[size_t(u)] != in[size_t(u - 1)]) raw.push_back(u);
+	raw = longest_only(raw);
+	std::vector<value_t> value;
+	for (size_t r = 0; r < raw.size(); ++r) {
+		const int end = r + 1 < raw.size() ? raw[r + 1] : n;
+		value.push_back(rules.of_part(std::vector<value_t>(steps.begin() + raw[r], steps.begin() + end)));
+	}
+	/* Where each begins, looked for again from a window's length before
+	 * to half of one after. */
+	std::vector<int> starts{ 0 };
+	for (size_t r = 1; r < raw.size(); ++r) {
+		const int low = std::max(starts.back() + 1, raw[r] - 2 * PART_AROUND - 1);
+		const int high = std::min(r + 1 < raw.size() ? raw[r + 1] - 1 : n - 1, raw[r] + PART_AROUND + 1);
+		double best = -1e9;
+		std::vector<int> tied;
+		for (int c = low; c <= high; ++c) {
+			const double score = rules.close(value[r - 1], rules.heard(c - PART_AROUND, c)) + rules.close(value[r], rules.heard(c, c + PART_AROUND));
+			if (score > best + 1e-9) {
+				best = score;
+				tied = { c };
+			} else if (score > best - 1e-9) {
+				tied.push_back(c);
+			}
+		}
+		starts.push_back(tied.empty() ? low : tied[(tied.size() - 1) / 2]);
+	}
+	const std::vector<int> firsts = longest_only(starts);
+	if (raw.size() > 1) {
+		QStringList said;
+		for (size_t r = 0; r < raw.size(); ++r) said << QStringLiteral("%1 then %2").arg(raw[r]).arg(starts[r]);
+		qCDebug(year_log, "parts from steps %s", qPrintable(said.join(QStringLiteral(", "))));
+	}
+	return firsts;
+}
+}
+
+snurra_bands_heard snurra_hear_bands(snurra_source &source, int rate, const std::function<bool()> &stop) {
+	if (rate <= 0) return {};
+	const std::vector<std::vector<float>> frames = band_frames(source, rate, stop);
+	if (frames.empty()) return {};
+	return heard_of(frames, 0, frames[0].size());
+}
+
+snurra_bands_parts snurra_hear_band_parts(snurra_source &source, int rate, const std::function<bool()> &stop) {
+	snurra_bands_parts out;
+	if (rate <= 0) return out;
+	const std::vector<std::vector<float>> frames = band_frames(source, rate, stop);
+	if (frames.empty()) return out;
+	const size_t all = frames[0].size();
+	out.whole = heard_of(frames, 0, all);
+	if (!out.whole.known) return out;
+	/* Frames a step: two each two hops. */
+	const double per_step = double(PART_STEP) * rate / HOP;
+	const int n = int(double(all) / per_step);
+	if (n < 2 * PART_SHORTEST) {
+		qCDebug(year_log, "%d s: too short to have parts", n * PART_STEP);
+		return out;
+	}
+	auto frame_of = [&](int step) { return std::min(all, size_t(std::max(0.0, std::round(step * per_step)))); };
+	auto heard_about = [&](int u) { return heard_of(frames, frame_of(u - PART_AROUND), frame_of(u + 1 + PART_AROUND)); };
+	std::vector<snurra_year> years(size_t(std::max(0, n)));
+	std::vector<int> families(size_t(std::max(0, n)), -1);
+	for (int u = 0; u < n; ++u) {
+		if (stop && stop()) return out;
+		const snurra_bands_heard here = heard_about(u);
+		years[size_t(u)] = snurra_year_of(here);
+		const snurra_genre_found genre = snurra_genre_of_bands(here);
+		families[size_t(u)] = genre.family;
+		qCDebug(year_log, "from %d s: %d +-%d; %s", u * PART_STEP, years[size_t(u)].year, years[size_t(u)].spread, qUtf8Printable(genre.why));
+	}
+	auto from_s = [&](int step) { return step == 0 ? 0.0 : double(frame_of(step)) * HOP / rate; };
+	auto ends = [&](const std::vector<int> &firsts, size_t i) { return i + 1 < firsts.size() ? frame_of(firsts[i + 1]) : all; };
+
+	/* The years: a step clearly else where it is YEAR_APART from its
+	 * part's mean. */
+	part_rules<snurra_year> year_rules;
+	year_rules.apart = [](const snurra_year &part, const snurra_year &step) { return step.year > 0 && part.year > 0 && std::abs(step.year - part.year) >= YEAR_APART; };
+	year_rules.same = [](const snurra_year &a, const snurra_year &b) { return b.year > 0 && std::abs(a.year - b.year) < YEAR_APART; };
+	year_rules.of_part = [](const std::vector<snurra_year> &its) {
+		double sum = 0;
+		int known = 0;
+		for (const snurra_year &one : its)
+			if (one.year > 0) sum += one.year, ++known;
+		return known ? snurra_year{ int(std::lround(sum / known)), 0 } : snurra_year{};
+	};
+	year_rules.heard = [&](int from, int to) { return snurra_year_of(heard_of(frames, frame_of(from), frame_of(to))); };
+	year_rules.close = [](const snurra_year &part, const snurra_year &heard) { return part.year > 0 && heard.year > 0 ? -std::abs(part.year - heard.year) / double(YEAR_APART) : -1.0; };
+	const std::vector<int> year_firsts = parts_of(years, snurra_year_of(out.whole), year_rules);
+	for (size_t i = 0; i < year_firsts.size(); ++i) {
+		const snurra_year heard = snurra_year_of(heard_of(frames, frame_of(year_firsts[i]), ends(year_firsts, i)));
+		if (heard.year <= 0) continue;
+		/* Heard over all of it, as alike as the one before: the same part. */
+		if (!out.years.empty() && std::abs(out.years.back().year.year - heard.year) < YEAR_APART) continue;
+		out.years.push_back({ from_s(year_firsts[i]), heard });
+	}
+	if (out.years.size() < 2) out.years.clear();
+
+	/* The genres: a step clearly else where it names a family, another
+	 * than its part's; one naming none is no sign either way. */
+	part_rules<int> genre_rules;
+	genre_rules.apart = [](const int &part, const int &step) { return step >= 0 && step != part; };
+	genre_rules.same = [](const int &a, const int &b) { return a == b; };
+	genre_rules.of_part = [](const std::vector<int> &its) {
+		std::map<int, int> count;
+		for (int one : its) ++count[one];
+		int best = -1, most = 0;
+		for (const auto &[family, times] : count)
+			if (times > most) best = family, most = times;
+		return best;
+	};
+	genre_rules.heard = [&](int from, int to) { return snurra_genre_of_bands(heard_of(frames, frame_of(from), frame_of(to))).family; };
+	genre_rules.close = [](const int &part, const int &heard) { return part == heard ? 1.0 : 0.0; };
+	const std::vector<int> genre_firsts = parts_of(families, snurra_genre_of_bands(out.whole).family, genre_rules);
+	for (size_t i = 0; i < genre_firsts.size(); ++i) {
+		const snurra_bands_heard heard = heard_of(frames, frame_of(genre_firsts[i]), ends(genre_firsts, i));
+		if (heard.known) out.genres.push_back({ from_s(genre_firsts[i]), heard });
+	}
+	if (out.genres.size() < 2) out.genres.clear();
+
+	if (!out.years.empty() || !out.genres.empty()) {
+		QStringList said;
+		for (const snurra_year_part &part : out.years) said << QStringLiteral("%1 from %2 s").arg(part.year.year).arg(part.from, 0, 'f', 0);
+		qCInfo(year_log, "what it sounds like moves within it: %s; %d parts of its genre to be named", said.isEmpty() ? "one year throughout" : qPrintable(said.join(QStringLiteral(", "))),
+		       int(out.genres.size()));
 	}
 	return out;
 }

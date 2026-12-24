@@ -176,6 +176,8 @@ private slots:
 	void the_library_identifies_a_tune_and_keeps_its_id();
 	void a_key_is_found_data();
 	void a_key_is_found();
+	void where_the_year_and_genre_move_within_a_track_are_found();
+	void the_sound_parts_of_files_named();
 	void where_the_key_moves_within_a_track_is_found_and_kept();
 	void keys_are_named_on_the_camelot_wheel();
 	void loudness_is_measured_as_ebu_r128_says_data();
@@ -1793,6 +1795,109 @@ std::vector<float> chords(const std::vector<std::vector<int>> &progression, bool
 }
 
 }   // namespace
+
+/*
+ * A track whose sound moves (year.h, the holder, 2026-12-23): two minutes
+ * of chords through a radio's band then two of a bare kick are two parts
+ * of the year, a decade apart, the second from within twenty seconds of
+ * where it changes; the kick then two minutes of a drum pattern under the
+ * chords, through the radio's band, are two parts of the genre, Techno
+ * then Electronica, each named over all of its part. Four minutes of the
+ * pattern is none of either.
+ */
+void beats_test::where_the_year_and_genre_move_within_a_track_are_found() {
+	const auto &all = snurra_genres();
+	auto family = [&all](const snurra_bands_heard &bands) {
+		const int f = snurra_genre_of_bands(bands).family;
+		return f < 0 ? QStringLiteral("none") : QString::fromLatin1(all[size_t(f)].name);
+	};
+	auto said = [&](const snurra_bands_parts &parts) {
+		QStringList years, genres;
+		for (const snurra_year_part &part : parts.years) years << QStringLiteral("%1 from %2 s").arg(part.year.year).arg(part.from, 0, 'f', 0);
+		for (const snurra_bands_part &part : parts.genres) genres << QStringLiteral("%1 from %2 s").arg(family(part.bands)).arg(part.from, 0, 'f', 0);
+		return QStringLiteral("whole %1, %2; years: %3; genres: %4").arg(snurra_year_of(parts.whole).year).arg(family(parts.whole), years.join(QStringLiteral(", ")), genres.join(QStringLiteral(", ")));
+	};
+	const std::vector<float> c = chords({ { 60, 64, 67 }, { 65, 69, 72 }, { 67, 71, 74 }, { 60, 64, 67 } }, false);
+	const std::vector<float> d = chords({ { 60, 64, 67 }, { 65, 69, 72 }, { 67, 71, 74 }, { 60, 64, 67 } }, true);
+	/* Through a radio's band: a little over 200 Hz to some 2.5 kHz. */
+	auto radio = [](std::vector<float> v) {
+		double a = 0, b = 0;
+		for (float &x : v) {
+			a += (x - a) * 0.3;
+			b += (a - b) * 0.04;
+			x = float(4 * (a - b));
+		}
+		return v;
+	};
+	auto minutes = [](const std::vector<float> &minute, int times) {
+		std::vector<float> made;
+		for (int i = 0; i < times; ++i) made.insert(made.end(), minute.begin(), minute.end());
+		return made;
+	};
+	auto joined = [](std::vector<float> a, const std::vector<float> &b) {
+		a.insert(a.end(), b.begin(), b.end());
+		return a;
+	};
+	const std::vector<float> old = minutes(radio(c), 2), kick = minutes(beat(124, 0.1, false).mono, 2), drums = minutes(radio(d), 2);
+
+	memory_source aging(joined(old, kick));
+	const snurra_bands_parts years = snurra_hear_band_parts(aging, RATE);
+	qInfo("%s", qPrintable(said(years)));
+	QCOMPARE(int(years.years.size()), 2);
+	QCOMPARE(years.years[0].from, 0.0);
+	QVERIFY2(std::abs(years.years[1].from - 120) <= 20, qPrintable(said(years)));
+	QVERIFY(years.years[0].year.year + 10 <= years.years[1].year.year);
+
+	memory_source changing(joined(kick, drums));
+	const snurra_bands_parts genres = snurra_hear_band_parts(changing, RATE);
+	qInfo("%s", qPrintable(said(genres)));
+	QCOMPARE(int(genres.genres.size()), 2);
+	QVERIFY2(std::abs(genres.genres[1].from - 120) <= 20, qPrintable(said(genres)));
+	QCOMPARE(family(genres.genres[0].bands), QStringLiteral("Techno"));
+	QCOMPARE(family(genres.genres[1].bands), QStringLiteral("Electronica"));
+
+	memory_source same(joined(drums, drums));
+	const snurra_bands_parts one = snurra_hear_band_parts(same, RATE);
+	qInfo("%s", qPrintable(said(one)));
+	QVERIFY(one.whole.known && one.years.empty() && one.genres.empty());
+}
+
+/*
+ * Where the year and the genre move within files, with
+ * $SNURRA_SOUND_PARTS_FILES a list of paths: each one's parts, and how many
+ * of the files have any -- a tune of one character should have none, a
+ * mix some. A measurement, not a pass or fail.
+ */
+void beats_test::the_sound_parts_of_files_named() {
+	const QString list = qEnvironmentVariable("SNURRA_SOUND_PARTS_FILES");
+	if (list.isEmpty()) QSKIP("no $SNURRA_SOUND_PARTS_FILES");
+	QFile names(list);
+	QVERIFY(names.open(QIODevice::ReadOnly));
+	const auto &all = snurra_genres();
+	auto family = [&all](const snurra_bands_heard &bands) {
+		const int f = snurra_genre_of_bands(bands).family;
+		return f < 0 ? QStringLiteral("none") : QString::fromLatin1(all[size_t(f)].name);
+	};
+	int heard = 0, with_years = 0, with_genres = 0;
+	while (!names.atEnd()) {
+		const QString path = QString::fromUtf8(names.readLine()).trimmed();
+		if (path.isEmpty()) continue;
+		std::unique_ptr<snurra_source> source = snurra_open_source(path, SNURRA_YEAR_RATE, 0);
+		if (!source || source->stand_in()) continue;
+		const snurra_bands_parts parts = snurra_hear_band_parts(*source, SNURRA_YEAR_RATE);
+		if (!parts.whole.known) continue;
+		++heard;
+		with_years += parts.years.empty() ? 0 : 1;
+		with_genres += parts.genres.empty() ? 0 : 1;
+		QStringList years, genres;
+		for (const snurra_year_part &part : parts.years) years << QStringLiteral("%1 from %2").arg(part.year.year).arg(part.from, 0, 'f', 0);
+		for (const snurra_bands_part &part : parts.genres) genres << QStringLiteral("%1 from %2").arg(family(part.bands)).arg(part.from, 0, 'f', 0);
+		qInfo("%4.0f s, %d %s%s%s%s: %s", double(source->length()) / SNURRA_YEAR_RATE, snurra_year_of(parts.whole).year, qPrintable(family(parts.whole)),
+		      years.isEmpty() ? "" : "; years ", qPrintable(years.join(QStringLiteral(", "))), qPrintable((genres.isEmpty() ? QString() : QStringLiteral("; genres ")) + genres.join(QStringLiteral(", "))),
+		      qPrintable(QFileInfo(path).fileName()));
+	}
+	qInfo("%d heard: %d with parts of the year, %d of the genre", heard, with_years, with_genres);
+}
 
 void beats_test::a_key_is_found_data() {
 	QTest::addColumn<int>("kind");

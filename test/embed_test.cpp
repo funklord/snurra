@@ -10,6 +10,8 @@
 #include <QDialogButtonBox>
 #include <QDialog>
 #include <QMenu>
+#include <QJsonArray>
+#include <QJsonObject>
 #include <QAccessible>
 #include <QPlainTextEdit>
 #include <QListWidget>
@@ -134,6 +136,8 @@
 #include "snurra/node.h"
 #include "snurra/output.h"
 #include "snurra/scanner.h"
+#include "snurra/genre.h"
+#include "snurra/year.h"
 #include "snurra/beats.h"
 #include "snurra/library.h"
 #include "snurra/source.h"
@@ -362,6 +366,7 @@ private slots:
 	void the_library_shows_how_catchy_and_a_deck_jumps_to_its_hook();
 	void a_tile_says_its_beat_and_key_as_heard();
 	void a_tile_says_the_key_of_the_part_it_plays();
+	void a_tile_says_the_year_and_genre_of_the_part_it_plays();
 	void a_lane_moves_with_the_pointer_as_it_is_dragged();
 	void a_fade_handle_fades_a_lane_and_crosses_the_one_under_it();
 	void a_crossfade_takes_the_nearest_lane_and_moves_with_its_own();
@@ -11870,6 +11875,62 @@ void embed_test::the_library_shows_how_catchy_and_a_deck_jumps_to_its_hook() {
  * A track whose key moves (beats.h, key_parts): a deck says the key where
  * it is -- C before ten seconds, E after -- and matches another's by it.
  */
+/*
+ * A track whose sound moves (scan_steps.h, snurra_sound_parts): a deck
+ * tells the year and the genre the scan heard where it is -- 1975 and
+ * Disco before ten seconds, 2005 and House after -- and the whole's where
+ * the scan found it one throughout.
+ */
+void embed_test::a_tile_says_the_year_and_genre_of_the_part_it_plays() {
+	QTemporaryDir dir;
+	const QString path = dir.filePath(QStringLiteral("moving.wav")), still = dir.filePath(QStringLiteral("still.wav"));
+	for (const QString &one : { path, still }) {
+		QFile file(one);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav(20 * 48000));
+		file.close();
+		snurra_beat_grid grid;
+		grid.rate = 48000;
+		grid.period = 24000;
+		grid.complete = true;
+		snurra_cache_beats(one, -1, grid);
+		snurra_scans scans;
+		QJsonObject year{ { QStringLiteral("year"), 1990 }, { QStringLiteral("spread"), 9 } }, genre{ { QStringLiteral("genre"), QStringLiteral("Funk") }, { QStringLiteral("sure"), 0.5 } };
+		if (one == path) {
+			year.insert(QStringLiteral("parts"), QJsonArray{ QJsonArray{ 0, 1975, 8 }, QJsonArray{ 10, 2005, 6 } });
+			genre.insert(QStringLiteral("parts"), QJsonArray{ QJsonObject{ { QStringLiteral("from"), 0 }, { QStringLiteral("genre"), QStringLiteral("Disco") } },
+			                                                  QJsonObject{ { QStringLiteral("from"), 10 }, { QStringLiteral("genre"), QStringLiteral("House") } } });
+		}
+		scans.insert(QStringLiteral("year"), { SNURRA_SCAN_FULL, SNURRA_YEAR_VERSION, QString(), year });
+		scans.insert(QStringLiteral("genre"), { SNURRA_SCAN_FULL, SNURRA_GENRE_VERSION, QString(), genre });
+		snurra_keep_scans(one, scans);
+	}
+	snurra_node nodes[3];
+	snurra_tile *tiles[3] = {};
+	for (int i = 0; i < 3; ++i) {
+		snurra_tile_state state;
+		state.source = i == 2 ? still : path;
+		state.duration_us = 20000000;
+		state.position_us = i == 0 ? 2000000 : 12000000;
+		state.controls = true;
+		state.sampled_at_us = snurra_clock_us();
+		tiles[i] = nodes[i].add_tile(state);
+		QTRY_VERIFY_WITH_TIMEOUT(tiles[i]->deck()->length() > 0 && tiles[i]->sound_parts().year > 0, 5000);
+	}
+	QCOMPARE(tiles[0]->year_here().year, 1975);
+	QCOMPARE(tiles[0]->genre_here().genre, QStringLiteral("Disco"));
+	QCOMPARE(tiles[1]->year_here().year, 2005);
+	QCOMPARE(tiles[1]->genre_here().genre, QStringLiteral("House"));
+	QCOMPARE(tiles[2]->year_here().year, 1990);
+	QCOMPARE(tiles[2]->genre_here().genre, QStringLiteral("Funk"));
+	QLabel *early = nodes[0].findChild<QLabel *>(QStringLiteral("snurra-beat")), *late = nodes[1].findChild<QLabel *>(QStringLiteral("snurra-beat")),
+	       *whole = nodes[2].findChild<QLabel *>(QStringLiteral("snurra-beat"));
+	QVERIFY(early && late && whole);
+	QTRY_VERIFY2(early->toolTip().contains(QStringLiteral("Sounds like music of 1975 here")) && early->toolTip().contains(QStringLiteral("Sounds like Disco here")), qPrintable(early->toolTip()));
+	QTRY_VERIFY2(late->toolTip().contains(QStringLiteral("Sounds like music of 2005 here")) && late->toolTip().contains(QStringLiteral("Sounds like House here")), qPrintable(late->toolTip()));
+	QTRY_VERIFY2(whole->toolTip().contains(QStringLiteral("Sounds like music of 1990,")) && whole->toolTip().contains(QStringLiteral("Sounds like Funk (")), qPrintable(whole->toolTip()));
+}
+
 void embed_test::a_tile_says_the_key_of_the_part_it_plays() {
 	QTemporaryDir dir;
 	const QString path = dir.filePath(QStringLiteral("moving.wav"));

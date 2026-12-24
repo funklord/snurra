@@ -12,10 +12,12 @@
 #include <functional>
 #include <memory>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "snurra/beats.h"
 #include "snurra/deck.h"
+#include "snurra/scan_steps.h"
 #include "snurra/source.h"
 #include "snurra/tile_state.h"
 #include "snurra/video.h"
@@ -339,6 +341,13 @@ public:
 	int key_heard() const;
 	/* The file's key where it plays now, unshifted. */
 	int key_here() const;
+	/* What the scan heard it sound like where it plays now: the year and
+	 * the genre of its part, where they move within the track
+	 * (snurra_sound_parts), else the whole's. Told in the beat label's
+	 * tooltip. */
+	snurra_sound_parts::year_t year_here() const;
+	snurra_sound_parts::genre_t genre_here() const;
+	const snurra_sound_parts &sound_parts() const { return m_sound_parts; }
 	/* How far that is from the file's, in semitones. */
 	int key_shift() const;
 	/* Its key shift set so its key is the leader's on the Camelot wheel --
@@ -716,6 +725,8 @@ private:
 	QLabel *m_tempo_label = nullptr;
 	QLabel *m_beat_label = nullptr;
 	int m_shown_key = -2;   /* the part's key the label says, -2 none said yet */
+	snurra_sound_parts m_sound_parts;
+	std::pair<double, double> m_shown_sound{ -1, -1 };   /* where the year's and the genre's parts said begin; -1 none said yet */
 	class QDial *m_key_shift = nullptr;
 	class QToolButton *m_key_sync = nullptr;
 	class QToolButton *m_loop = nullptr;

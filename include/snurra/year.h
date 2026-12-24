@@ -3,6 +3,7 @@
 
 #include <array>
 #include <functional>
+#include <vector>
 
 class snurra_source;
 
@@ -21,8 +22,10 @@ struct snurra_year {
 	int year = 0;
 	int spread = 0;
 };
-/* Raised when the network or what it hears changes. */
-constexpr int SNURRA_YEAR_VERSION = 2;   /* 2: the bands kept beside it, for the genre */
+/* Raised when the network or what it hears changes: the full scan's, and a
+ * glance's, which finds no parts. */
+constexpr int SNURRA_YEAR_VERSION = 3;   /* 2: the bands kept beside it, for the genre; 3: its parts */
+constexpr int SNURRA_YEAR_QUICK_VERSION = 2;
 /* Read at this rate, the one it was taught at. */
 constexpr int SNURRA_YEAR_RATE = 44100;
 snurra_year snurra_sounds_like(snurra_source &source, int rate, const std::function<bool()> &stop = {});
@@ -38,5 +41,33 @@ struct snurra_bands_heard {
 };
 snurra_bands_heard snurra_hear_bands(snurra_source &source, int rate, const std::function<bool()> &stop = {});
 snurra_year snurra_year_of(const snurra_bands_heard &heard);
+
+/*
+ * Where what it sounds like moves within a track (project.md
+ * #sound-parts; the holder, 2026-12-23: "we need the genre and sounds as
+ * year also"): a mix of many tunes, a track that changes character. Ten
+ * seconds at a time, the bands of the seventy about it -- the shortest that
+ * still holds a verse and its chorus, as the network was taught on whole
+ * tracks -- a part changed only where another sounds clearly else three
+ * steps running, a part under eighty seconds the one before's; each part then
+ * heard again over all of it. `from` in seconds. Empty, each, where it is
+ * one throughout.
+ */
+struct snurra_year_part {
+	double from = 0;
+	snurra_year year;
+};
+/* Where the genre heard moves: each part's bands, for the genre step to
+ * name with the beats' tempo (genre.h). */
+struct snurra_bands_part {
+	double from = 0;
+	snurra_bands_heard bands;
+};
+struct snurra_bands_parts {
+	snurra_bands_heard whole;
+	std::vector<snurra_year_part> years;
+	std::vector<snurra_bands_part> genres;
+};
+snurra_bands_parts snurra_hear_band_parts(snurra_source &source, int rate, const std::function<bool()> &stop = {});
 
 #endif

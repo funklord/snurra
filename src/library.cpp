@@ -169,6 +169,19 @@ void scans_into(snurra_tags &tags, const QString &path) {
 	const snurra_scanned genre = known.value(QStringLiteral("genre"));
 	tags.genre_heard = genre.value.value(QLatin1String("genre")).toString();
 	tags.genre_heard_sure = genre.value.value(QLatin1String("sure")).toDouble();
+	/* And where they move within it, each part from where it begins. */
+	const snurra_sound_parts parts = snurra_sound_parts_of(known);
+	auto when = [](double seconds) {
+		const int s = int(seconds);
+		return s >= 3600 ? QStringLiteral("%1:%2:%3").arg(s / 3600).arg(s / 60 % 60, 2, 10, QLatin1Char('0')).arg(s % 60, 2, 10, QLatin1Char('0'))
+		                 : QStringLiteral("%1:%2").arg(s / 60).arg(s % 60, 2, 10, QLatin1Char('0'));
+	};
+	QStringList years, genres;
+	for (const snurra_sound_parts::year_t &part : parts.years) years << snurra_library::tr("%1 from %2").arg(part.year).arg(when(part.from));
+	for (const snurra_sound_parts::genre_t &part : parts.genres)
+		genres << snurra_library::tr("%1 from %2").arg(part.genre.isEmpty() ? snurra_library::tr("no one genre") : part.genre).arg(when(part.from));
+	tags.sounds_like_parts = years.join(QStringLiteral(", "));
+	tags.genre_heard_parts = genres.join(QStringLiteral(", "));
 }
 
 /* A folder's name as shown: Android's storage, /storage/emulated/0,
@@ -2171,7 +2184,7 @@ void snurra_library::tagged(const std::vector<std::pair<QString, snurra_tags>> &
 		 * named 47 of 255 and agreed with the tag for 33, and its mistakes
 		 * were plain ones (project.md #genre) -- not shown as an answer until
 		 * it is good. */
-		if (QStandardItem *genre = m_model->item(name->row(), GENRE); genre && (!tags.genre.isEmpty() || !tags.genre_by_hand.isEmpty() || !tags.genre_heard.isEmpty() || !genre->text().isEmpty())) {
+		if (QStandardItem *genre = m_model->item(name->row(), GENRE); genre && (!tags.genre.isEmpty() || !tags.genre_by_hand.isEmpty() || !tags.genre_heard.isEmpty() || !tags.genre_heard_parts.isEmpty() || !genre->text().isEmpty())) {
 			genre->setText(tags.genre_by_hand.isEmpty() ? tags.genre : tags.genre_by_hand);
 			genre->setData(tags.genre, GENRE_FILE_ROLE);
 			genre->setData(tags.genre_by_hand, GENRE_HAND_ROLE);
@@ -2179,6 +2192,7 @@ void snurra_library::tagged(const std::vector<std::pair<QString, snurra_tags>> &
 			if (!tags.genre_by_hand.isEmpty()) said << (tags.genre.isEmpty() ? tr("Given by hand") : tr("Given by hand; the file says %1").arg(tags.genre));
 			if (!tags.genre_heard.isEmpty())
 				said << tr("Sounds like %1 (%2 over the next family; a guess, still being taught)").arg(tags.genre_heard).arg(tags.genre_heard_sure, 0, 'f', 2);
+			if (!tags.genre_heard_parts.isEmpty()) said << tr("Within it: %1").arg(tags.genre_heard_parts);
 			genre->setToolTip(said.join(QLatin1Char('\n')));
 		}
 		if (QStandardItem *length = m_model->item(name->row(), LENGTH); length && tags.length_us > 0) {
@@ -2200,7 +2214,8 @@ void snurra_library::tagged(const std::vector<std::pair<QString, snurra_tags>> &
 			like->setText(QString::number(tags.sounds_like));
 			guess(like, tags.guessed & snurra_tags::LIKE);
 			like->setToolTip(tr("Sounds like music of %1, give or take %2 years%3").arg(tags.sounds_like).arg(tags.sounds_like_spread)
-			                         .arg(tags.guessed & snurra_tags::LIKE ? tr("; heard at a glance") : QString()));
+			                         .arg(tags.guessed & snurra_tags::LIKE ? tr("; heard at a glance") : QString())
+			                 + (tags.sounds_like_parts.isEmpty() ? QString() : QLatin1Char('\n') + tr("Within it: %1").arg(tags.sounds_like_parts)));
 		}
 		if (QStandardItem *catchy = m_model->item(name->row(), CATCHY); catchy && tags.catchy >= 0) {
 			/* Without its voice a guess, and told so: "Get Up, Stand Up"

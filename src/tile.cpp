@@ -2107,10 +2107,16 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
  * names, or from bytes a host allows a second read of (embed.h). */
 void snurra_tile::read_beats(std::shared_ptr<snurra_bytes> bytes) {
 	QPointer<snurra_tile> self = this;
-	auto done = [self](const snurra_beat_grid &grid) {
+	/* And what the scan heard it sound like, part by part, read on the
+	 * same thread: a file's only, as the scan's are. */
+	const QString file = bytes ? QString() : m_state.sound_source();
+	auto done = [self, file](const snurra_beat_grid &grid) {
+		snurra_sound_parts sound = file.isEmpty() ? snurra_sound_parts{} : snurra_sound_parts_of(snurra_known_scans(file));
 		QMetaObject::invokeMethod(
-		        self, [self, grid] {
+		        self, [self, grid, sound = std::move(sound)] {
 			        if (!self) return;
+			        self->m_sound_parts = sound;
+			        self->m_shown_sound = { -1, -1 };
 			        self->set_beats(grid);
 			        /* A glance's, until all of it has been heard: good to
 			         * play by, and not to look for the cues on. */
@@ -4231,6 +4237,16 @@ int snurra_tile::key_here() const {
 	return m_grid.key_at(double(m_deck->position_at(snurra_clock_us())) * m_grid.rate / m_deck->rate());
 }
 
+snurra_sound_parts::year_t snurra_tile::year_here() const {
+	if (!m_deck || m_deck->rate() <= 0) return m_sound_parts.year_at(0);
+	return m_sound_parts.year_at(double(m_deck->position_at(snurra_clock_us())) / m_deck->rate());
+}
+
+snurra_sound_parts::genre_t snurra_tile::genre_here() const {
+	if (!m_deck || m_deck->rate() <= 0) return m_sound_parts.genre_at(0);
+	return m_sound_parts.genre_at(double(m_deck->position_at(snurra_clock_us())) / m_deck->rate());
+}
+
 int snurra_tile::key_heard() const {
 	return snurra_key_shifted(key_here(), key_shift());
 }
@@ -4337,7 +4353,16 @@ void snurra_tile::show_beat() {
 	const QString key = snurra_key_name(m_shown_key, key_shift());
 	if (!key.isEmpty()) said << key.section(QLatin1Char(' '), 0, 0);
 	m_beat_label->setText(said.join(QLatin1Char(' ')));
-	m_beat_label->setToolTip(key.isEmpty() ? QString() : tr("Key %1 as heard").arg(key));
+	/* What it sounds like here, as the scan heard it: a guess, said so. */
+	QStringList told;
+	if (!key.isEmpty()) told << tr("Key %1 as heard").arg(key);
+	const snurra_sound_parts::year_t year = year_here();
+	const snurra_sound_parts::genre_t genre = genre_here();
+	m_shown_sound = { year.from, genre.from };
+	const QString where = m_sound_parts.moves() ? tr(" here") : QString();
+	if (year.year > 0) told << tr("Sounds like music of %1%2, give or take %3 years").arg(year.year).arg(where).arg(year.spread);
+	if (!genre.genre.isEmpty()) told << tr("Sounds like %1%2 (a guess, still being taught)").arg(genre.genre, where);
+	m_beat_label->setToolTip(told.join(QLatin1Char('\n')));
 }
 
 void snurra_tile::set_key_lock(bool on) {
@@ -4641,6 +4666,8 @@ void snurra_tile::tick() {
 	learn_beats();
 	/* Into another part of the track, another key. */
 	if (!m_grid.key_parts.empty() && key_here() != m_shown_key) show_beat();
+	/* And another year or genre. */
+	if (m_sound_parts.moves() && std::pair(year_here().from, genre_here().from) != m_shown_sound) show_beat();
 	if (m_stems) show_stems();
 	notice_played();
 	/* Chosen on another deck's button, it is this one's too. */

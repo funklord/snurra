@@ -249,6 +249,9 @@ struct snurra_tags {
 	QString lyrics;        /* as its tags carry them, timed (LRC) or not */
 	int sounds_like = 0;   /* the year it sounds like (year.h), 0 none, and how many years either way */
 	int sounds_like_spread = 0;
+	/* Where those move within it (scan_steps.h, snurra_sound_parts), said
+	 * for a tooltip: "1968 from 0:00, 1994 from 3:20". Empty where one. */
+	QString sounds_like_parts, genre_heard_parts;
 	enum guess_t { BPM = 1, KEY = 2, CATCHY = 4, LIKE = 8 };
 	int guessed = 0;       /* which of those a glance said, the full scan to come */
 	int video = -1;        /* a picture that moves in it: 1, none: 0, not known: -1 */

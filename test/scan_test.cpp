@@ -29,6 +29,7 @@
 #include "snurra/name_order.h"
 #include "snurra/store.h"
 #include "snurra/source.h"
+#include "snurra/genre.h"
 #include "snurra/year.h"
 #include "test_bytes.h"
 
@@ -75,6 +76,7 @@ private slots:
 	void a_grid_set_by_hand_moves_what_was_found_on_the_old_one();
 	void the_year_is_told_by_the_sound_alone();
 	void the_genre_is_made_from_the_bands_the_year_kept();
+	void where_the_year_and_genre_move_the_scan_keeps_their_parts();
 	void the_scanner_glances_first_and_scans_in_full_behind();
 	void a_library_is_scanned_ahead_and_its_lyrics_heard_last();
 	void a_program_left_while_it_scans_ends();
@@ -700,6 +702,163 @@ void scan_test::the_genre_is_made_from_the_bands_the_year_kept() {
 	made.clear();
 	QVERIFY(!genre->full({ QStringLiteral("/nowhere.flac"), old, {} }, made));
 	QVERIFY(made.isEmpty());
+}
+
+/*
+ * A track whose sound moves (year.h, the holder, 2026-12-23), much as
+ * beats_test's where_the_year_and_genre_move_within_a_track_are_found
+ * makes it: two minutes of chords through a radio's band, then two of a
+ * bare kick. The year step in full keeps what is heard of it: the parts of
+ * the year, and two of the genre, the second from within twenty seconds of
+ * where it changes, with its numbers; parts are read back as a deck and
+ * the list take them. A glance keeps none, nor does the full step of four
+ * minutes of the chords alone. The genre step
+ * names each part whose bands the year step kept, and a part named as the
+ * one before it is that one's: the Classical recording's numbers of
+ * the_genre_is_made_from_the_bands_the_year_kept twice are one part, so
+ * none.
+ */
+void scan_test::where_the_year_and_genre_move_the_scan_keeps_their_parts() {
+	const std::vector<snurra_scan_step> &steps = snurra_scan_all().steps();
+	const auto year = std::find_if(steps.begin(), steps.end(), [](const snurra_scan_step &step) { return step.name == QLatin1String("year"); });
+	const auto genre = std::find_if(steps.begin(), steps.end(), [](const snurra_scan_step &step) { return step.name == QLatin1String("genre"); });
+	QVERIFY(year != steps.end() && genre != steps.end());
+	constexpr int RATE = 48000;
+	/* I IV V I in C, two seconds a chord, through a radio's band. */
+	auto radio_chords = [](int frames) {
+		const int progression[4][3] = { { 60, 64, 67 }, { 65, 69, 72 }, { 67, 71, 74 }, { 60, 64, 67 } };
+		std::vector<float> v(size_t(frames), 0.0f);
+		double a = 0, b = 0;
+		for (int i = 0; i < frames; ++i) {
+			const int *chord = progression[(i / (2 * RATE)) % 4];
+			const double t = double(i % (60 * RATE)) / RATE;
+			double x = 0;
+			for (int n = 0; n < 3; ++n) {
+				const double hz = 440 * std::pow(2.0, (chord[n] - 69) / 12.0);
+				for (int h = 1; h <= 4; ++h) x += 0.05 / h * std::sin(2 * M_PI * hz * h * t);
+			}
+			x += 0.08 * std::sin(2 * M_PI * 440 * std::pow(2.0, (chord[0] - 12 - 69) / 12.0) * t);
+			a += (x - a) * 0.3;
+			b += (a - b) * 0.04;
+			v[size_t(i)] = float(4 * (a - b));
+		}
+		return v;
+	};
+	/* A kick on every beat at 124 BPM: a decaying 55 Hz thump and a click. */
+	auto kick = [](int frames) {
+		std::vector<float> v(size_t(frames), 0.0f);
+		const double period = 60.0 * RATE / 124;
+		uint32_t seed = 7;
+		for (int i = 0; i < frames; ++i) {
+			const double into = std::fmod(double(i) - 0.1 * RATE + 100 * period, period);
+			const double t = into / RATE;
+			seed = seed * 1664525u + 1013904223u;
+			v[size_t(i)] = t < 0.25 ? float(0.7 * std::sin(2 * M_PI * 55 * t) * std::exp(-t / 0.09) + (into < 96 ? 0.3 * double(int32_t(seed)) / 2147483648.0 : 0)) : 0.0f;
+		}
+		return v;
+	};
+	QTemporaryDir dir;
+	const QString moving = dir.filePath(QStringLiteral("moving.wav")), still = dir.filePath(QStringLiteral("still.wav"));
+	{
+		std::vector<float> both = radio_chords(120 * RATE);
+		const std::vector<float> then = kick(120 * RATE);
+		both.insert(both.end(), then.begin(), then.end());
+		const std::vector<float> one = radio_chords(240 * RATE);
+		for (const auto &[path, sound] : { std::pair<QString, const std::vector<float> *>{ moving, &both }, std::pair<QString, const std::vector<float> *>{ still, &one } }) {
+			QFile file(path);
+			QVERIFY(file.open(QIODevice::WriteOnly));
+			const std::vector<float> *samples = sound;
+			file.write(make_wav_of(int(samples->size()), [samples](int i) { return int(12000 * (*samples)[size_t(i)]); }));
+		}
+	}
+	snurra_scans none;
+	QHash<QString, QJsonObject> made;
+	QVERIFY(year->full({ moving, none, {} }, made));
+	const QJsonObject heard = made.value(QStringLiteral("year"));
+	const QJsonArray parts = heard.value(QLatin1String("parts")).toArray(), genre_parts = heard.value(QLatin1String("genre_parts")).toArray();
+	QStringList genre_from;
+	for (const QJsonValue &one : genre_parts) genre_from << QString::number(one.toObject().value(QLatin1String("from")).toDouble());
+	qInfo("the whole %d; parts %s; parts of its genre from %s", heard.value(QLatin1String("year")).toInt(), QJsonDocument(parts).toJson(QJsonDocument::Compact).constData(),
+	      qPrintable(genre_from.join(QStringLiteral(", "))));
+	/* What the year step keeps is what is heard. */
+	{
+		std::unique_ptr<snurra_source> source = snurra_open_source(moving, SNURRA_YEAR_RATE, 0);
+		QVERIFY(source);
+		const snurra_bands_parts found = snurra_hear_band_parts(*source, SNURRA_YEAR_RATE);
+		QCOMPARE(parts.size(), int(found.years.size()));
+		for (int i = 0; i < parts.size(); ++i) QCOMPARE(parts[i].toArray()[1].toInt(), found.years[size_t(i)].year.year);
+		QCOMPARE(genre_parts.size(), int(found.genres.size()));
+	}
+	QCOMPARE(genre_parts.size(), 2);
+	QCOMPARE(genre_parts[0].toObject().value(QLatin1String("from")).toDouble(), 0.0);
+	QVERIFY2(std::abs(genre_parts[1].toObject().value(QLatin1String("from")).toDouble() - 120) <= 20, qPrintable(QString::number(genre_parts[1].toObject().value(QLatin1String("from")).toDouble())));
+	QCOMPARE(genre_parts[1].toObject().value(QLatin1String("bands")).toArray().size(), 135);
+	/* Read back as a deck and the list take them. */
+	snurra_scans known;
+	QJsonObject kept = heard;
+	kept.insert(QStringLiteral("parts"), QJsonArray{ QJsonArray{ 0, 1975, 8 }, QJsonArray{ 130, 2005, 6 } });
+	known.insert(QStringLiteral("year"), { SNURRA_SCAN_FULL, SNURRA_YEAR_VERSION, QString(), kept });
+	const snurra_sound_parts sound = snurra_sound_parts_of(known);
+	QCOMPARE(int(sound.years.size()), 2);
+	QCOMPARE(sound.year_at(30).year, 1975);
+	QCOMPARE(sound.year_at(200).year, 2005);
+	QCOMPARE(sound.year_at(200).from, 130.0);
+	QCOMPARE(sound.year, heard.value(QLatin1String("year")).toInt());
+
+	made.clear();
+	QVERIFY(year->quick({ moving, none, {} }, made));
+	QVERIFY(!made.value(QStringLiteral("year")).contains(QLatin1String("parts")));
+	made.clear();
+	QVERIFY(year->full({ still, none, {} }, made));
+	QVERIFY(!made.value(QStringLiteral("year")).contains(QLatin1String("parts")));
+	QVERIFY(!made.value(QStringLiteral("year")).contains(QLatin1String("genre_parts")));
+
+	/* The genre step: the parts' numbers named, one like the one before it
+	 * that one's. */
+	const QJsonArray whole_bands = made.value(QStringLiteral("year")).value(QLatin1String("bands")).toArray();
+	QCOMPARE(whole_bands.size(), 135);
+	QJsonArray classical;
+	const double classical_numbers[] = {
+		-10.7726, -4.10249, -3.22877, -2.95595, -1.6786, -1.73562, -2.36158, -1.70586,
+		-2.29299, -3.00975, -3.37468, -3.87614, -3.94525, -4.55978, -4.83897, -5.39549,
+		-5.78934, -6.57831, -7.20581, -8.39648, -9.75686, -10.6036, -12.182, -13.7959,
+		-15.268, -16.4532, -16.4881, 0.565599, 1.40185, 1.28463, 1.07449, 0.88106,
+		0.774927, 0.81919, 1.09793, 0.886619, 1.1098, 0.941287, 1.19075, 1.0399,
+		0.943824, 1.47278, 1.18905, 1.88659, 1.91553, 1.73411, 1.65154, 1.47241,
+		2.43658, 2.07475, 2.07062, 2.21103, 0.871538, 0.356436, -0.860974, -3.29639,
+		-3.14834, -2.58881, -2.00997, -1.5922, -1.79544, -2.21492, -2.17779, -2.40332,
+		-2.16016, -2.46113, -2.75673, -2.63216, -2.91087, -3.17149, -3.82528, -4.37277,
+		-4.72923, -4.57433, -5.33175, -5.45741, -4.95343, -3.56676, -2.11817, -0.797267,
+		-0.536414, -0.250323, -0.571281, -0.749599, -0.491798, -0.828983, -0.859942, -1.02102,
+		-0.830264, -0.894521, -0.706489, -0.724614, -0.653376, -0.773485, -0.728811, -0.699395,
+		-0.733027, -0.518093, -0.435477, -0.558521, -0.536321, -0.692982, -0.256573, -0.262048,
+		-0.139021, -0.110365, -0.374871, -0.502339, 0.395053, 0.989985, 0.587174, 0.74773,
+		0.326546, 0.195659, -0.0903524, 0.47719, 0.25908, 0.680429, 0.466935, 0.802981,
+		0.544884, 0.434439, 0.97101, 0.75514, 1.71487, 1.97098, 1.56011, 1.51178,
+		1.09076, 2.58554, 2.04278, 2.19071, 2.30881, 0.935306, 0.439238,
+	};
+	for (double v : classical_numbers) classical.append(v);
+	auto genre_of = [&](const QJsonArray &first, const QJsonArray &second) {
+		const QJsonArray its{ QJsonObject{ { QStringLiteral("from"), 0 }, { QStringLiteral("bands"), first } },
+		                      QJsonObject{ { QStringLiteral("from"), 130 }, { QStringLiteral("bands"), second } } };
+		const QJsonObject kept_year{ { QStringLiteral("year"), 1990 }, { QStringLiteral("bands"), first }, { QStringLiteral("genre_parts"), its } };
+		snurra_scans with;
+		with.insert(QStringLiteral("year"), { SNURRA_SCAN_FULL, SNURRA_YEAR_VERSION, QString(), kept_year });
+		QHash<QString, QJsonObject> named;
+		return genre->full({ QStringLiteral("/nowhere.flac"), with, {} }, named) ? named.value(QStringLiteral("genre")) : QJsonObject{};
+	};
+	const QJsonObject apart = genre_of(classical, whole_bands), alike = genre_of(classical, classical);
+	qInfo("%s", QJsonDocument(apart).toJson(QJsonDocument::Compact).constData());
+	QCOMPARE(apart.value(QLatin1String("family")).toString(), QStringLiteral("Classical"));
+	const QJsonArray named = apart.value(QLatin1String("parts")).toArray();
+	QCOMPARE(named.size(), 2);
+	QCOMPARE(named[0].toObject().value(QLatin1String("family")).toString(), QStringLiteral("Classical"));
+	QCOMPARE(named[1].toObject().value(QLatin1String("from")).toDouble(), 130.0);
+	QVERIFY(named[1].toObject().value(QLatin1String("genre")).toString() != QStringLiteral("Classical"));
+	QVERIFY(alike.value(QLatin1String("family")).toString() == QStringLiteral("Classical") && !alike.contains(QLatin1String("parts")));
+	known.insert(QStringLiteral("genre"), { SNURRA_SCAN_FULL, SNURRA_GENRE_VERSION, QString(), apart });
+	QCOMPARE(snurra_sound_parts_of(known).genre_at(140).genre, named[1].toObject().value(QLatin1String("genre")).toString());
+	QCOMPARE(snurra_sound_parts_of(known).genre_at(10).genre, named[0].toObject().value(QLatin1String("genre")).toString());
 }
 
 #include "scan_test.moc"

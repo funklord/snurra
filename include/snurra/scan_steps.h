@@ -4,6 +4,10 @@
 #include "snurra/beats.h"
 #include "snurra/scan.h"
 
+#include <QString>
+
+#include <vector>
+
 /*
  * snurra's own steps (scan.h), and the one pipeline of them. What each
  * value holds:
@@ -18,7 +22,12 @@
  *   sections   cues, each kind, number, at_us, name
  *   lyrics     file (empty: in the file's tags), lines, repeat
  *   catchy     score, 0 to 100, and its parts
- *   year       year, spread (years it is likely within), by what was measured
+ *   year       year, spread (years it is likely within), by what was measured;
+ *              bands, the 135 numbers it was heard by; in full, where it
+ *              moves within the track, parts, each [from s, year, spread],
+ *              and genre_parts, each from (s) and its bands
+ *   genre      genre, family, likeliest, sure (genre.h); parts, each those
+ *              and from (s), where the genre moves within the track
  */
 const snurra_scan_pipeline &snurra_scan_all();
 
@@ -30,5 +39,31 @@ snurra_scans snurra_known_scans(const QString &path);
  * `tier` the lower of the beats' and the key's. False with no beats looked
  * for yet. */
 bool snurra_grid_of(const snurra_scans &scans, int rate, snurra_beat_grid &grid, snurra_scan_tier *tier = nullptr);
+
+/* What it sounds like where (year.h, genre.h): the year and the genre heard
+ * over the whole, and over each part where they move within the track, as
+ * the beats' key_parts are. Each part from `from` seconds; a genre "" where
+ * none stands out. */
+struct snurra_sound_parts {
+	struct year_t {
+		double from = 0;
+		int year = 0, spread = 0;
+	};
+	struct genre_t {
+		double from = 0;
+		QString genre;
+		double sure = 0;
+	};
+	int year = 0, spread = 0;
+	QString genre;
+	double genre_sure = 0;
+	std::vector<year_t> years;
+	std::vector<genre_t> genres;
+	/* At `seconds`: its part's, else the whole's. */
+	year_t year_at(double seconds) const;
+	genre_t genre_at(double seconds) const;
+	bool moves() const { return !years.empty() || !genres.empty(); }
+};
+snurra_sound_parts snurra_sound_parts_of(const snurra_scans &scans);
 
 #endif

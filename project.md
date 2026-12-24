@@ -5772,6 +5772,86 @@ the scan's other properties (beats, syncopation, the voice, the parts) beside
 the Bark bands, which the dataset cannot give and the collection's own tagged
 tunes can.
 
+### Where the year and the genre move within a track {#sound-parts}
+
+Status:  settled 2026-12-24
+Decides: sound-parts
+
+The holder, 2026-12-23, after the key's parts (#bass-follower's *And the
+scan finds where the key moves*): "we need the genre and sounds as year
+also". A mix of many tunes, a track that changes character, has no one
+year or genre. `snurra_hear_band_parts` (`year.cpp`) finds them in the
+year step's one pass, as `key_parts_of` does the key:
+
+- **A step of ten seconds, a window of seventy** (the three steps either
+  side). Both networks were taught on whole tracks' numbers, so a window
+  must hear a song and not one sound of it -- its break, its chorus; the
+  live input, which can wait for nothing, hears its last thirty
+  (#direct-input). Seventy is some 36 bars at 124 BPM, and the numbers over it are
+  still those of a track: means, spreads, medians and changes, now of that
+  stretch.
+- **A part changes only where another is clearly else three steps
+  running**: a year a decade from its part's mean so far (the network tells
+  an old sound from a new one and not a year from the next; a steady made
+  sound's windows stay within two or three), a family named -- 0.4 over the
+  next -- other than its part's. A window naming no family is no sign
+  either way.
+- **Where a part begins is looked for again.** A window reaching across a
+  change hears both sides blended, and a blend is not the average: a chord
+  pad then a kick is heard as IDM between, and a pattern louder than what
+  went before is heard from its first ten seconds in. So each change is
+  placed, from a window's length before where it was seen to half one
+  after, where the thirty seconds before sound most like the part before
+  and the thirty after most like the part after.
+- **A part is at least eighty seconds**, longer than a window, so a blend
+  cannot stand as a part of its own; a shorter one is the one before's,
+  the first the next's. A track needs 160 seconds to have parts at all.
+- **Each part is heard again over all of it**, and neighbours a decade
+  apart no more are one: the value kept is the part's own, not its
+  windows'.
+
+The genre's parts are named by the genre step, from the numbers the year
+step keeps for each (`year.genre_parts`) and the beats' tempo, which is the
+whole track's -- a mix's parts have their own, which the grid does not
+know; a part named as the one before it is that one's. Kept in the scan:
+`year.parts`, each `[from s, year, spread]`, and `genre.parts`, each its
+genre, family, likeliest, sure and `from`; none where it is one
+throughout, and a glance finds none. **`year` full version 3 (quick stays
+2) and `genre` version 3, so every tune is scanned again**, as the holder
+chose for the key ("of course we rescan for any additional benefit").
+Shown: the list keeps the whole's in its column, and its tooltip says the
+parts ("Within it: 1975 from 0:00, 2005 from 3:12"); a deck's beat label's
+tooltip says the year and the genre where it plays ("Sounds like music of
+2005 here"), changed as it crosses into another part
+(`snurra_sound_parts`, read with the grid).
+
+Tested on made sound, as the networks hear it: two minutes of chords
+through a radio's band then two of a bare kick are 1998 from 0 s and 2008
+from 120 s, the genre none then Techno from 120 s; the kick then two
+minutes of a drum pattern under those chords are Techno then Electronica
+from 110 s; four minutes of the pattern have none
+(`where_the_year_and_genre_move_within_a_track_are_found`). Made sound
+reads between 1991 and 2009 whatever is done to it, so the year's test
+stands a decade apart and no more. `where_the_year_and_genre_move_the_scan_keeps_their_parts`
+holds the scan to what is heard and the genre step's naming;
+`a_tile_says_the_year_and_genre_of_the_part_it_plays` the deck. On real
+tunes and mixes, `the_sound_parts_of_files_named` with
+`$SNURRA_SOUND_PARTS_FILES`, a list of paths. **Measured 2026-12-24** on
+13 of the holder's tunes, three to eight minutes, and two mixes of one and
+one and a half hours: one tune has parts of the year (1986, then 1998 from
+210 s); one the genre's (Trance, a stretch of no one family from 130 s,
+Trance again from 320 s); three more had windows naming a family where
+their parts, heard whole by the bands alone, name none either side -- the
+genre step, naming them with the tempo too, makes one of such. Of the mixes, neither year moves -- 1995
+and 2004 throughout, every window within a decade -- and the longer one's
+genre is no one family throughout; the other's is Reggae twice for 150 s
+and no one family between, a confusion the whole-track genre already makes
+(Techno as Reggae, above). So the parts are as good as what they are heard
+by: the year's decades and the genre's 0.4 margin, which names a family
+for a fifth of the holder's tunes, find little in a mix of one kind of
+music. What would find more is a better genre network (#genre's next
+steps), not other windows.
+
 ### What a phone's app was doing, written down {#hang-watch}
 
 Status:  settled 2026-12-19

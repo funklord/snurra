@@ -260,43 +260,86 @@ bool put_year(const snurra_year &found, QHash<QString, QJsonObject> &made) {
 
 /* The genre heard from the same Bark bands as the year (genre.h): kept
  * where a family stands out, with what was likeliest otherwise too. */
-void put_genre(const snurra_genre_found &found, QHash<QString, QJsonObject> &made) {
+QJsonObject genre_said(const snurra_genre_found &found) {
 	const auto &all = snurra_genres();
 	auto name = [&all](int i) { return i >= 0 ? QString::fromLatin1(all[size_t(i)].name) : QString(); };
-	made.insert(QStringLiteral("genre"), { { QStringLiteral("genre"), name(found.genre) }, { QStringLiteral("family"), name(found.family) },
-	                                       { QStringLiteral("likeliest"), name(found.likeliest) }, { QStringLiteral("sure"), found.sure } });
+	return { { QStringLiteral("genre"), name(found.genre) }, { QStringLiteral("family"), name(found.family) }, { QStringLiteral("likeliest"), name(found.likeliest) }, { QStringLiteral("sure"), found.sure } };
+}
+
+snurra_bands_heard bands_of(const QJsonArray &kept) {
+	snurra_bands_heard bands;
+	if (kept.size() != int(bands.raw.size())) return bands;
+	for (int i = 0; i < kept.size(); ++i) bands.raw[size_t(i)] = float(kept[i].toDouble());
+	bands.known = true;
+	return bands;
 }
 
 /* The genre from the bands the year step kept and the beats' tempo: no
- * sound read, so a network taught again is only this again. */
+ * sound read, so a network taught again is only this again. And where the
+ * year step found the genre moving, each part named so too (year.h): from
+ * its first second on, its genre, family and how sure; one named as the
+ * one before it is that one's, and none where all of it is one. */
 bool hear_genre(const snurra_scan_input &input, QHash<QString, QJsonObject> &made) {
-	const QJsonArray kept = input.value(QStringLiteral("year")).value(QLatin1String("bands")).toArray();
-	snurra_bands_heard bands;
-	if (kept.size() != int(bands.raw.size())) return false;
-	for (int i = 0; i < kept.size(); ++i) bands.raw[size_t(i)] = float(kept[i].toDouble());
-	bands.known = true;
+	const QJsonObject year = input.value(QStringLiteral("year"));
+	const snurra_bands_heard bands = bands_of(year.value(QLatin1String("bands")).toArray());
+	if (!bands.known) return false;
 	snurra_beat_grid grid;
 	const double bpm = snurra_grid_of(input.known, RATE, grid) && grid.valid() ? grid.bpm() : 0;
-	put_genre(snurra_genre_of_bands(bands, bpm), made);
+	QJsonObject genre = genre_said(snurra_genre_of_bands(bands, bpm));
+	QJsonArray parts;
+	for (const QJsonValue &one : year.value(QLatin1String("genre_parts")).toArray()) {
+		const QJsonObject part = one.toObject();
+		const snurra_bands_heard its = bands_of(part.value(QLatin1String("bands")).toArray());
+		if (!its.known) continue;
+		QJsonObject said = genre_said(snurra_genre_of_bands(its, bpm));
+		if (!parts.isEmpty() && parts.last().toObject().value(QLatin1String("genre")) == said.value(QLatin1String("genre"))) continue;
+		said.insert(QStringLiteral("from"), part.value(QLatin1String("from")).toDouble());
+		parts.append(said);
+	}
+	if (parts.size() >= 2) {
+		genre.insert(QStringLiteral("parts"), parts);
+		QStringList told;
+		for (const QJsonValue &one : parts) told << QStringLiteral("%1 from %2 s").arg(one.toObject().value(QLatin1String("genre")).toString().isEmpty() ? QStringLiteral("no one genre") : one.toObject().value(QLatin1String("genre")).toString()).arg(one.toObject().value(QLatin1String("from")).toDouble(), 0, 'f', 0);
+		qCInfo(steps_log, "the genre of %s moves: %s", qUtf8Printable(input.path), qUtf8Printable(told.join(QStringLiteral(", "))));
+	}
+	made.insert(QStringLiteral("genre"), genre);
 	return true;
 }
 
+/* The year it sounds like, and the 135 numbers it was heard by for the
+ * genre step. In full, where either moves within the track (year.h), its
+ * parts: the year's, each from its first second, year and spread; and the
+ * genre's, each from its first second with its own numbers, named by the
+ * genre step. A glance finds none. */
 bool hear_year(const snurra_scan_input &input, bool quick, QHash<QString, QJsonObject> &made) {
 	const std::unique_ptr<snurra_source> source = snurra_open_source(input.path, SNURRA_YEAR_RATE, 0, input.stop);
 	if (!source || source->stand_in() || source->length() <= 0) return false;
-	snurra_bands_heard bands;
+	snurra_bands_parts heard;
 	if (!quick) {
-		bands = snurra_hear_bands(*source, SNURRA_YEAR_RATE, input.stop);
+		heard = snurra_hear_band_parts(*source, SNURRA_YEAR_RATE, input.stop);
 	} else {
 		pieces_source pieces(*source, glanced(source->length(), SNURRA_YEAR_RATE));
-		bands = snurra_hear_bands(pieces, SNURRA_YEAR_RATE, input.stop);
+		heard.whole = snurra_hear_bands(pieces, SNURRA_YEAR_RATE, input.stop);
 	}
-	if (!bands.known) return false;
-	if (!put_year(snurra_year_of(bands), made)) return false;
-	QJsonArray kept;
-	for (float v : bands.raw) kept.append(double(v));
+	if (!heard.whole.known) return false;
+	if (!put_year(snurra_year_of(heard.whole), made)) return false;
+	auto numbers = [](const snurra_bands_heard &bands) {
+		QJsonArray kept;
+		for (float v : bands.raw) kept.append(double(v));
+		return kept;
+	};
 	QJsonObject year = made.value(QStringLiteral("year"));
-	year.insert(QStringLiteral("bands"), kept);
+	year.insert(QStringLiteral("bands"), numbers(heard.whole));
+	if (!heard.years.empty()) {
+		QJsonArray parts;
+		for (const snurra_year_part &part : heard.years) parts.append(QJsonArray{ part.from, part.year.year, part.year.spread });
+		year.insert(QStringLiteral("parts"), parts);
+	}
+	if (!heard.genres.empty()) {
+		QJsonArray parts;
+		for (const snurra_bands_part &part : heard.genres) parts.append(QJsonObject{ { QStringLiteral("from"), part.from }, { QStringLiteral("bands"), numbers(part.bands) } });
+		year.insert(QStringLiteral("genre_parts"), parts);
+	}
 	made.insert(QStringLiteral("year"), year);
 	return true;
 }
@@ -364,7 +407,7 @@ const snurra_scan_pipeline &snurra_scan_all() {
 		{
 			snurra_scan_step year;
 			year.name = QStringLiteral("year");
-			year.gives = { { QStringLiteral("year"), SNURRA_YEAR_VERSION, SNURRA_YEAR_VERSION } };
+			year.gives = { { QStringLiteral("year"), SNURRA_YEAR_QUICK_VERSION, SNURRA_YEAR_VERSION } };
 			year.quick = [](const snurra_scan_input &input, QHash<QString, QJsonObject> &made) { return hear_year(input, true, made); };
 			year.full = [](const snurra_scan_input &input, QHash<QString, QJsonObject> &made) { return hear_year(input, false, made); };
 			steps.push_back(year);
@@ -410,6 +453,42 @@ bool snurra_grid_of(const snurra_scans &scans, int rate, snurra_beat_grid &grid,
 	grid.complete = beats.tier == SNURRA_SCAN_FULL;
 	if (tier) *tier = key.known() ? std::min(beats.tier, key.tier) : beats.tier;
 	return true;
+}
+
+snurra_sound_parts::year_t snurra_sound_parts::year_at(double seconds) const {
+	year_t here{ 0, year, spread };
+	for (const year_t &part : years) {
+		if (part.from > seconds) break;
+		here = part;
+	}
+	return here;
+}
+
+snurra_sound_parts::genre_t snurra_sound_parts::genre_at(double seconds) const {
+	genre_t here{ 0, genre, genre_sure };
+	for (const genre_t &part : genres) {
+		if (part.from > seconds) break;
+		here = part;
+	}
+	return here;
+}
+
+snurra_sound_parts snurra_sound_parts_of(const snurra_scans &scans) {
+	snurra_sound_parts out;
+	const QJsonObject year = scans.value(QStringLiteral("year")).value, genre = scans.value(QStringLiteral("genre")).value;
+	out.year = year.value(QLatin1String("year")).toInt();
+	out.spread = year.value(QLatin1String("spread")).toInt();
+	for (const QJsonValue &one : year.value(QLatin1String("parts")).toArray()) {
+		const QJsonArray part = one.toArray();
+		if (part.size() == 3 && part.at(1).toInt() > 0) out.years.push_back({ part.at(0).toDouble(), part.at(1).toInt(), part.at(2).toInt() });
+	}
+	out.genre = genre.value(QLatin1String("genre")).toString();
+	out.genre_sure = genre.value(QLatin1String("sure")).toDouble();
+	for (const QJsonValue &one : genre.value(QLatin1String("parts")).toArray()) {
+		const QJsonObject part = one.toObject();
+		out.genres.push_back({ part.value(QLatin1String("from")).toDouble(), part.value(QLatin1String("genre")).toString(), part.value(QLatin1String("sure")).toDouble() });
+	}
+	return out;
 }
 
 snurra_scans snurra_known_scans(const QString &path) {
