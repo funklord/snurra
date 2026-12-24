@@ -19,6 +19,7 @@
 #include "snurra/fx_panel.h"
 #endif
 #include "snurra/mixer.h"
+#include "qtkit/qtkit_style.h"
 
 #include <QBuffer>
 #include <QCoreApplication>
@@ -461,7 +462,12 @@ public:
 	QSlider *level;
 	std::function<void()> changed;   /* by the hand */
 
-	explicit snurra_lane_strip(QWidget *parent) : QFrame(parent) {
+	/* For a finger (`touch`, qtkit_finger: Android, or a screen that
+	 * takes touch): M and S as large as a finger's press, framed, the
+	 * level as high as one pulls -- about 16 px each, they were less than
+	 * half a fingertip (the evaluation of 2026-12-24). Under a mouse, as
+	 * compact as before. */
+	explicit snurra_lane_strip(QWidget *parent, bool touch) : QFrame(parent), m_touch(touch) {
 		setObjectName(QStringLiteral("snurra-lane-strip"));
 		setAttribute(Qt::WA_StyledBackground);
 		setStyleSheet(QStringLiteral("#snurra-lane-strip { background: palette(window); border: 1px solid palette(mid); border-radius: 3px; }"));
@@ -486,6 +492,11 @@ public:
 			made->setAccessibleName(said);
 			made->setToolTip(said);
 			made->setFocusPolicy(Qt::NoFocus);
+			if (m_touch) {
+				made->setMinimumSize(snurra_tile::TOUCH, snurra_tile::TOUCH);
+				made->setAutoRaise(false);   /* flat, a finger cannot tell it from a label */
+				snurra_take_fingers(made, true);
+			}
 			connect(made, &QToolButton::toggled, this, [this] {
 				show_lit();
 				if (changed) changed();
@@ -503,6 +514,10 @@ public:
 		level->setAccessibleName(strip_said("The lane's level"));
 		level->setToolTip(strip_said("The lane's level, over each of its tracks' own"));
 		level->setMinimumWidth(fontMetrics().averageCharWidth() * 7);
+		if (m_touch) {
+			level->setMinimumHeight(snurra_tile::TOUCH * 5 / 6);
+			snurra_take_fingers(level, true);
+		}
 		connect(level, &QSlider::valueChanged, this, [this] {
 			if (changed) changed();
 		});
@@ -526,13 +541,17 @@ public:
 protected:
 	void resizeEvent(QResizeEvent *event) override {
 		QFrame::resizeEvent(event);
-		/* A lane too low for two lines keeps its buttons, not its name. */
-		name->setVisible(height() >= name->sizeHint().height() + mute->sizeHint().height());
+		/* A lane too low for two lines keeps its buttons, not its name --
+		 * the margins and the frame counted, which a finger's 42 px
+		 * buttons under the name left clipped by two (Xvfb, a 57 px lane). */
+		const QMargins around = layout()->contentsMargins() + contentsMargins();
+		name->setVisible(height() >= name->sizeHint().height() + mute->sizeHint().expandedTo(mute->minimumSize()).height() + around.top() + around.bottom());
 		name->setText(name->fontMetrics().elidedText(m_title, Qt::ElideRight, std::max(1, width() - 8)));
 	}
 
 private:
 	QString m_title;
+	bool m_touch = false;
 	void show_lit() {
 		mute->setStyleSheet(mute->isChecked() ? QStringLiteral("QToolButton { background: #c0392b; color: white; border-radius: 2px; }") : QString());
 		solo->setStyleSheet(solo->isChecked() ? QStringLiteral("QToolButton { background: #d4ac0d; color: black; border-radius: 2px; }") : QString());
@@ -1350,7 +1369,7 @@ void snurra_node::update_strips() {
 	const int wanted = shown ? int(rows().size()) : 0;
 	while (m_strips.size() > wanted) delete m_strips.takeLast();
 	while (m_strips.size() < wanted) {
-		snurra_lane_strip *strip = new snurra_lane_strip(this);
+		snurra_lane_strip *strip = new snurra_lane_strip(this, qtkit_finger());
 		const int index = int(m_strips.size());
 		strip->changed = [this, index] { strip_changed(index); };
 		m_strips << strip;

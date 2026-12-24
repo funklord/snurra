@@ -1850,6 +1850,18 @@ a phone could never identify). **Identify**, a button in the
   ellipsis, the whole and its source in the tooltip -- qtkit's elided
   label, as the deck's head has it; a plain label cut it at a letter's
   edge (`a_long_title_ends_in_an_ellipsis_the_whole_in_its_tooltip`).
+  **Taken from the register below** (2026-12-24, in its order):
+  - *The strips for a finger.* Where there is one -- qtkit's
+    `qtkit_finger`, Android or a screen that takes touch, not a narrow
+    window under a mouse (harmonization's *A finger's 48 px under a
+    mouse*) -- M and S are framed and `snurra_tile::TOUCH` square, the
+    deck view's size for what is pressed, and the level as high as a
+    finger pulls; the desktop's stay as compact as they were. A lane too
+    low for the name over them keeps the buttons (the tile says its own
+    name): the test for that counted the buttons' size hint, not their
+    least size, and a finger's were cut by two pixels at the lane's foot
+    (`a_lanes_strip_is_a_fingers_size_where_there_is_one`, the phone
+    test's measures; without the finger's size, 25x24 and "small").
   **Open, ranked (the comparison's gaps in this window, each with its
   cost in the dirigent sizes):** (1) a time range chosen on the ruler or
   the lanes, looped and played, and a track split or trimmed at the
@@ -1862,8 +1874,7 @@ a phone could never identify). **Identify**, a button in the
   window (3); (5) a meter at each strip, and a pan (2); (6) the snap
   said and chosen -- its grid, on or off -- where Shift held is the only
   way now (2); (7) the clock in bars and beats as well as m:ss (1);
-  (8) the strips' M and S a finger's size on a touch screen, some 16 px
-  now (1); (9) automation of the EQ and filter along the lane, as the
+  (9) automation of the EQ and filter along the lane, as the
   level's envelope is (8). Whose decision: (1), (2), (4) and (9) change
   what the window is and are the holder's; the rest are this section's
   to take in order.

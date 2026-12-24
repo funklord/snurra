@@ -77,6 +77,7 @@
 #include "step_back.h"
 #include "qtkit/qtkit_back_key.h"
 #include "qtkit/qtkit_fit.h"
+#include "qtkit/qtkit_style.h"
 #include "snurra/in_window.h"
 #ifdef CONFIG_SNURRA_FOLLOWERS
 #include "snurra/follower_view.h"
@@ -420,6 +421,7 @@ private slots:
 	void a_track_let_go_outside_a_window_comes_in_at_the_time_it_is_over();
 	void a_file_dragged_over_a_player_is_shown_where_it_will_land();
 	void a_lanes_strip_mutes_solos_and_levels_it();
+	void a_lanes_strip_is_a_fingers_size_where_there_is_one();
 	void the_timeline_zooms_about_the_pointer_and_scrolls();
 	void a_lanes_move_a_fade_and_a_lane_change_undo_and_redo();
 	void a_zoomed_timeline_ends_where_its_tracks_do();
@@ -2074,6 +2076,54 @@ void embed_test::a_lanes_strip_mutes_solos_and_levels_it() {
 		float loudest = 0;
 		for (float one : first) loudest = std::max(loudest, std::abs(one));
 		QVERIFY(loudest > 0.05f);
+	}
+}
+
+/*
+ * A lane's M, S and level for a finger where there is one (the evaluation
+ * of 2026-12-24: some 16 px, less than half a fingertip): whole, in the
+ * window, not covered, and as large as the phone's own controls ask
+ * (every_control_on_a_phone_is_whole_and_within_reach) -- and as compact
+ * as they were under a mouse.
+ */
+void embed_test::a_lanes_strip_is_a_fingers_size_where_there_is_one() {
+	struct reset {
+		~reset() { qtkit_set_finger(-1); }
+	} finger_back;
+	for (const bool finger : { true, false }) {
+		qtkit_set_finger(finger ? 1 : 0);
+		snurra_node node;
+		node.add_tile(placed(QStringLiteral("a"), 0, 0));
+		node.add_tile(placed(QStringLiteral("b"), 1, 0));
+		node.add_tile(placed(QStringLiteral("c"), 2, 0));
+		node.resize(finger ? 380 : 700, 500);
+		node.show();
+		QVERIFY(QTest::qWaitForWindowExposed(&node));
+		QTRY_COMPARE_WITH_TIMEOUT(lane_strips(&node).size(), 3, 3000);
+		QTest::qWait(100);
+		if (qEnvironmentVariableIsSet("SNURRA_SHOTS"))
+			node.grab().save(QStringLiteral("%1/strips-%2.png").arg(qEnvironmentVariable("SNURRA_SHOTS"), finger ? QStringLiteral("finger") : QStringLiteral("mouse")));
+		constexpr int FINGER = 32;   /* as the phone's test asks */
+		QStringList wrong;
+		for (QWidget *strip : lane_strips(&node)) {
+			for (const char *name : { "snurra-lane-mute", "snurra-lane-solo", "snurra-lane-level" }) {
+				QWidget *one = strip->findChild<QWidget *>(QLatin1String(name));
+				QVERIFY(one && one->isVisible());
+				const QRect at(one->mapTo(&node, QPoint()), one->size());
+				const QString said = QStringLiteral("%1 %2x%3 at %4,%5").arg(QLatin1String(name)).arg(at.width()).arg(at.height()).arg(at.x()).arg(at.y());
+				if (finger) {
+					if (std::max(at.width(), at.height()) < FINGER || std::min(at.width(), at.height()) < FINGER * 2 / 3) wrong << said + QStringLiteral(": small");
+					if (!node.rect().contains(at)) wrong << said + QStringLiteral(": outside");
+					if (one->visibleRegion().boundingRect() != one->rect()) wrong << said + QStringLiteral(": clipped");
+					QWidget *hit = node.childAt(at.center());
+					while (hit && hit != one) hit = hit->parentWidget();
+					if (hit != one) wrong << said + QStringLiteral(": covered");
+				} else if (qobject_cast<QToolButton *>(one) && at.height() >= 30) {
+					wrong << said + QStringLiteral(": a finger's under a mouse");
+				}
+			}
+		}
+		QVERIFY2(wrong.isEmpty(), qPrintable((finger ? QStringLiteral("finger:\n") : QStringLiteral("mouse:\n")) + wrong.join(QLatin1Char('\n'))));
 	}
 }
 
