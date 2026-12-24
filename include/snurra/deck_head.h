@@ -52,6 +52,11 @@ public:
 	 * counted, what comes, the tempo's range -- ask no width of the
 	 * deck's row, and are drawn where they fit what is left. */
 	void set_touch(bool touch);
+	/* Which deck the sync goes to, -1 none, and whether it is locked
+	 * there: said on every head. */
+	void set_sync_lead(int deck, bool locked);
+	QString lead_text() const;
+	bool lead_framed() const { return m_lead_locked && m_lead_deck == m_deck; }
 	/* How far its beat is from the leader's, as the meter under its
 	 * tempo shows it: a beat's fraction, -0.5 to 0.5, ahead positive;
 	 * NaN where there is nothing to show (Traktor's phase meter). */
@@ -89,6 +94,11 @@ public:
 	static bool &elapsed_shown();
 	static void choose_elapsed(bool shown);
 
+signals:
+	/* Its "LEAD" clicked: the deck view locks the lead here, or lets
+	 * it go. */
+	void lead_clicked(int deck);
+
 protected:
 	bool eventFilter(QObject *watched, QEvent *event) override;
 
@@ -111,8 +121,10 @@ private:
 	int m_key_match = -1;
 	int64_t m_beat = 0;
 	int m_ahead_beats = -1;
-	static constexpr int WIDE = 7;
-	int m_wide[WIDE] = { -1, -1, -1, -1, -1, -1, -1 };   /* the numbers' widths last laid out */
+	int m_lead_deck = -2;   /* none said yet */
+	bool m_lead_locked = false;
+	static constexpr int WIDE = 8;
+	int m_wide[WIDE] = { -1, -1, -1, -1, -1, -1, -1, -1 };   /* the numbers' widths last laid out */
 	QWidget *m_phase;
 	QLabel *m_letter;
 	QLabel *m_title;
@@ -124,6 +136,7 @@ private:
 	QLabel *m_count;
 	QLabel *m_ahead;
 	QLabel *m_range;
+	QLabel *m_lead;
 	QWidget *m_lock;
 	QWidget *m_under;
 	QToolButton *m_play;

@@ -196,6 +196,22 @@ snurra_deck_head::snurra_deck_head(int deck, QWidget *parent) : QObject(parent),
 	m_artist->setTextFormat(Qt::PlainText);
 	m_artist->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
 	m_artist->setForegroundRole(QPalette::PlaceholderText);
+	/* Which deck the sync goes to, on every head (Traktor's and
+	 * rekordbox's MASTER): "LEAD" on that deck, framed while it is
+	 * locked there, and on the others the letter they follow. A click
+	 * locks the lead on this deck, and on the locked one lets it go. */
+	m_lead = new whole_label(title_part);
+	m_lead->setObjectName(QStringLiteral("snurra-deck-lead"));
+	m_lead->setAccessibleName(tr("Sync lead"));
+	m_lead->setAlignment(Qt::AlignCenter);
+	m_lead->setCursor(Qt::PointingHandCursor);
+	m_lead->installEventFilter(this);
+	{
+		QFont small = title_part->font();
+		small.setBold(true);
+		snurra_scale_font(small, 0.85);
+		m_lead->setFont(small);
+	}
 	QGridLayout *named = new QGridLayout(title_part);
 	named->setContentsMargins(0, 0, 0, 0);
 	named->setHorizontalSpacing(8);
@@ -203,6 +219,7 @@ snurra_deck_head::snurra_deck_head(int deck, QWidget *parent) : QObject(parent),
 	named->addWidget(m_letter, 0, 0, 2, 1, Qt::AlignVCenter);
 	named->addWidget(m_title, 0, 1);
 	named->addWidget(m_artist, 1, 1);
+	named->addWidget(m_lead, 0, 2, 2, 1, Qt::AlignVCenter);
 	named->setColumnStretch(1, 1);
 
 	m_bpm = new whole_label(bpm_part);
@@ -338,7 +355,7 @@ snurra_deck_head::snurra_deck_head(int deck, QWidget *parent) : QObject(parent),
 	/* Its text is what a label prefers, never what it needs: on a phone's
 	 * width (412 upright) two heads share the row, and a loaded deck's
 	 * longer text made it wider than an empty one beside it. */
-	for (QLabel *label : { m_letter, m_bpm, m_key, m_tempo, m_left }) label->setMinimumWidth(1);
+	for (QLabel *label : { m_letter, m_bpm, m_key, m_tempo, m_left, m_lead }) label->setMinimumWidth(1);
 	reserve_words(true);
 
 	QTimer *tick = new QTimer(this);
@@ -356,6 +373,7 @@ snurra_deck_head::snurra_deck_head(int deck, QWidget *parent) : QObject(parent),
 	connect(&snurra_names::changes(), &snurra_names::changed, this, [this] {
 		QTimer::singleShot(0, this, [this] { set_tile(m_tile); });
 	});
+	set_sync_lead(-1, false);
 	refresh();
 }
 
@@ -386,6 +404,28 @@ void snurra_deck_head::set_touch(bool touch) {
 
 void snurra_deck_head::set_leader(snurra_tile *leader) {
 	m_leader = leader;
+}
+
+void snurra_deck_head::set_sync_lead(int deck, bool locked) {
+	if (deck == m_lead_deck && locked == m_lead_locked) return;
+	m_lead_deck = deck;
+	m_lead_locked = locked;
+	const QString letter = deck >= 0 ? QString(QChar(QLatin1Char(char('A' + deck)))) : QString();
+	const bool mine = deck == m_deck;
+	m_lead->setText(deck < 0 ? QString() : mine ? tr("LEAD") : tr("to %1").arg(letter));
+	QString tip;
+	if (deck < 0) tip = tr("No deck leads the sync: a click makes this one lead it");
+	else if (mine) tip = locked ? tr("This deck leads the sync, locked: a click lets it go") : tr("This deck leads the sync, as the one heard most: a click locks it here");
+	else tip = locked ? tr("Sync goes to deck %1, locked there: a click makes this one lead it").arg(letter) : tr("Sync goes to deck %1, the one heard most: a click locks the lead on this deck").arg(letter);
+	m_lead->setToolTip(tip);
+	m_lead->setAccessibleDescription(tip);
+	QPalette colours = m_lead->parentWidget()->palette();
+	if (mine) colours.setColor(QPalette::WindowText, snurra_deck_waves::colour_of(m_deck));
+	else colours.setColor(QPalette::WindowText, colours.color(QPalette::PlaceholderText));
+	m_lead->setPalette(colours);
+	/* Locked, framed: the one setting that holds whatever is heard. */
+	m_lead->setFrameShape(mine && locked ? QFrame::Box : QFrame::NoFrame);
+	relay_out_if_wider();
 }
 
 void snurra_deck_head::set_tile(snurra_tile *tile) {
@@ -512,7 +552,7 @@ bool invalidate_down_to(QLayout *in, QWidget *part) {
  */
 void snurra_deck_head::relay_out_if_wider() {
 	/* The small words under the key laid out again within their row. */
-	QLabel *const numbers[WIDE] = { m_bpm, m_key, m_tempo, m_left, m_count, m_ahead, m_range };
+	QLabel *const numbers[WIDE] = { m_bpm, m_key, m_tempo, m_left, m_lead, m_count, m_ahead, m_range };
 	for (int i = 0; i < WIDE; ++i) {
 		const int wide = numbers[i]->sizeHint().width();
 		if (wide == m_wide[i]) continue;
@@ -637,6 +677,10 @@ bool snurra_deck_head::eventFilter(QObject *watched, QEvent *event) {
 		refresh();
 		return true;
 	}
+	if (watched == m_lead && event->type() == QEvent::MouseButtonRelease && static_cast<QMouseEvent *>(event)->button() == Qt::LeftButton) {
+		emit lead_clicked(m_deck);
+		return true;
+	}
 	if (watched == m_count && event->type() == QEvent::MouseButtonRelease && static_cast<QMouseEvent *>(event)->button() == Qt::LeftButton) {
 		choose_phrase_bars(phrase_bars() == 8 ? 4 : 8);
 		refresh();
@@ -680,5 +724,6 @@ QString snurra_deck_head::left_text() const { return m_left->text(); }
 QString snurra_deck_head::artist_text() const { return m_artist->text(); }
 QString snurra_deck_head::count_text() const { return m_count->text(); }
 QString snurra_deck_head::range_text() const { return m_range->text(); }
+QString snurra_deck_head::lead_text() const { return m_lead->text(); }
 bool snurra_deck_head::lock_shown() const { return static_cast<lock_mark *>(m_lock)->locked(); }
 QString snurra_deck_head::ahead_text() const { return m_ahead->text(); }

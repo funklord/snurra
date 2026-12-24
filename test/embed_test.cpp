@@ -386,6 +386,7 @@ private slots:
 	void every_layouts_deck_shows_its_numbers_whole();
 	void a_decks_time_shows_played_or_left_as_chosen();
 	void a_decks_head_counts_the_beat_in_its_phrase_and_to_what_comes();
+	void every_head_says_which_deck_leads_the_sync_and_it_locks();
 	void a_decks_head_shows_its_tempo_range_and_key_lock();
 	void the_mixer_strips_are_each_decks_own();
 	void a_strips_spectrum_behind_its_eq_shows_the_eq_and_can_be_off();
@@ -7732,6 +7733,75 @@ void embed_test::a_decks_head_counts_the_beat_in_its_phrase_and_to_what_comes() 
 	QCOMPARE(snurra_deck_head::phrase_bars(), 8);
 	QVERIFY(!QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).contains(QStringLiteral("decks/phrase")));
 	if (qEnvironmentVariableIsSet("SNURRA_SHOTS")) dj.grab().save(QStringLiteral("%1/head-count.png").arg(qEnvironmentVariable("SNURRA_SHOTS")));
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
+}
+
+/*
+ * The sync's lead, Traktor's and rekordbox's MASTER: the deck heard most,
+ * said on every head -- "LEAD" on it, "to A" on the rest -- and locked on
+ * a deck by a click on its head, every sync then going there.
+ */
+void embed_test::every_head_says_which_deck_leads_the_sync_and_it_locks() {
+#ifdef CONFIG_SNURRA_DJ
+	QTemporaryDir dir;
+	const QString slow = made_with_grid(dir, QStringLiteral("120.wav"), 30, 120);
+	const QString middle = made_with_grid(dir, QStringLiteral("125.wav"), 30, 125);
+	const QString fast = made_with_grid(dir, QStringLiteral("130.wav"), 30, 130);
+	QVERIFY(!slow.isEmpty() && !middle.isEmpty() && !fast.isEmpty());
+	const snurra_tile::sync_t was = snurra_tile::chosen_sync();
+	auto back = qScopeGuard([was] { snurra_tile::choose_sync(was); });
+	snurra_tile::choose_sync(snurra_tile::sync_tempo);
+	snurra_dj dj;
+	dj.resize(1600, 1000);
+	dj.set_deck_count(4);
+	dj.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&dj));
+	snurra_media media;
+	const QString paths[3] = { slow, middle, fast };
+	for (int i = 0; i < 3; ++i) {
+		media.path = paths[i];
+		QVERIFY(dj.load(i, media));
+	}
+	auto head_of = [&dj](int i) { return dj.findChild<QWidget *>(QStringLiteral("snurra-deck-%1").arg(QChar(QLatin1Char(char('a' + i)))))->findChild<snurra_deck_head *>(); };
+	auto tile_of = [&dj](int i) { return dj.findChild<QWidget *>(QStringLiteral("snurra-deck-%1").arg(QChar(QLatin1Char(char('a' + i)))))->findChild<snurra_tile *>(); };
+	for (int i = 0; i < 3; ++i) QTRY_VERIFY_WITH_TIMEOUT(!head_of(i)->bpm_text().isEmpty() && head_of(i)->bpm_text() != QStringLiteral("--"), 5000);
+	/* Nothing heard, nothing leads. */
+	QCOMPARE(dj.sync_lead(), -1);
+	QCOMPARE(head_of(0)->lead_text(), QString());
+	/* A and B playing: A heard first leads, every head says so. */
+	tile_of(0)->set_playing(true);
+	tile_of(1)->set_playing(true);
+	QTRY_COMPARE_WITH_TIMEOUT(dj.sync_lead(), 0, 3000);
+	QVERIFY(!dj.sync_lead_locked());
+	QTRY_COMPARE_WITH_TIMEOUT(head_of(0)->lead_text(), QStringLiteral("LEAD"), 2000);
+	for (int i = 1; i < 4; ++i) QCOMPARE(head_of(i)->lead_text(), QStringLiteral("to A"));
+	QVERIFY(!head_of(0)->lead_framed());
+	/* Locked on C, which stands: every head says C, and B's sync goes to
+	 * C's tempo, not to A, which is heard. */
+	QLabel *lead_c = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-c"))->findChild<QLabel *>(QStringLiteral("snurra-deck-lead"));
+	QVERIFY(lead_c && lead_c->isVisible());
+	QTest::mouseClick(lead_c, Qt::LeftButton);
+	QCOMPARE(dj.sync_lead(), 2);
+	QVERIFY(dj.sync_lead_locked());
+	QCOMPARE(head_of(2)->lead_text(), QStringLiteral("LEAD"));
+	QVERIFY(head_of(2)->lead_framed());
+	for (int i : { 0, 1, 3 }) QCOMPARE(head_of(i)->lead_text(), QStringLiteral("to C"));
+	QTest::qWait(300);   /* a tick of the matches: the lock holds over the deck heard */
+	QCOMPARE(dj.sync_lead(), 2);
+	tile_of(1)->request_sync();
+	QTRY_VERIFY_WITH_TIMEOUT(std::abs(tile_of(1)->tempo() - 130.0 / 125) < 0.002, 2000);
+	/* Let go by a click on the locked one: the deck heard leads again,
+	 * and B's sync goes to A. */
+	QTest::mouseClick(lead_c, Qt::LeftButton);
+	QVERIFY(!dj.sync_lead_locked());
+	QTRY_COMPARE_WITH_TIMEOUT(dj.sync_lead(), 0, 2000);
+	QTRY_COMPARE_WITH_TIMEOUT(head_of(2)->lead_text(), QStringLiteral("to A"), 2000);
+	tile_of(1)->request_sync();
+	QTRY_VERIFY_WITH_TIMEOUT(std::abs(tile_of(1)->tempo() - 120.0 / 125) < 0.002, 2000);
+	if (qEnvironmentVariableIsSet("SNURRA_SHOTS")) dj.grab().save(QStringLiteral("%1/head-lead.png").arg(qEnvironmentVariable("SNURRA_SHOTS")));
+	for (int i = 0; i < 2; ++i) tile_of(i)->set_playing(false);
 #else
 	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
 #endif

@@ -1719,6 +1719,39 @@ public:
 				if (i != deck && decks[i]->tile && (pass == 1 || decks[i]->tile->playing())) return decks[i]->tile;
 		return nullptr;
 	}
+	/* The sync's lead (Traktor's and rekordbox's MASTER): the deck it is
+	 * locked on, while that holds a tune; else the one heard most with a
+	 * beat (mark_matches); -1 none. Shown on every head. */
+	int locked_lead = -1;
+	QPointer<snurra_tile> heard_lead;
+	int sync_lead() const {
+		if (locked_lead >= 0 && locked_lead < decks.size() && decks[locked_lead]->tile) return locked_lead;
+		for (int i = 0; i < decks.size(); ++i)
+			if (heard_lead && decks[i]->tile == heard_lead) return i;
+		return -1;
+	}
+	/* What deck `deck`'s sync goes to: the lead, where that is another;
+	 * the lead itself, or no lead, to the first other playing, else the
+	 * first other loaded, as before there was a lead. */
+	snurra_tile *sync_target(int deck) const {
+		const int lead = sync_lead();
+		if (lead >= 0 && lead != deck) return decks[lead]->tile;
+		return other_than(deck);
+	}
+	void lock_lead(int deck) {
+		locked_lead = deck >= 0 && deck < decks.size() ? deck : -1;
+		qCInfo(decks_log, "the sync's lead %s", locked_lead < 0 ? "follows the deck heard most" : qPrintable(QStringLiteral("locked on deck %1").arg(QChar(QLatin1Char(char('A' + locked_lead))))));
+		show_lead();
+	}
+	void show_lead() {
+		const int lead = sync_lead();
+		const bool locked = lead >= 0 && lead == locked_lead;
+		for (dj_deck *deck : decks)
+			if (deck->head) {
+				deck->head->set_sync_lead(lead, locked);
+				deck->head->set_leader(lead >= 0 ? decks[lead]->tile.data() : heard_lead.data());
+			}
+	}
 	void unload(int i) {
 		dj_deck *deck = decks[i];
 		if (score && i < int(score->on_deck.size())) score->on_deck[size_t(i)] = -1;
@@ -4769,7 +4802,8 @@ void snurra_dj_private::install(int deck, snurra_tile *tile, const QString &name
 	});
 	/* Sync: this deck's beat onto the other's, the phase bent out. */
 	QObject::connect(tile, &snurra_tile::sync_requested, dj, [this, deck](snurra_tile *asking) {
-		snurra_tile *other = other_than(deck);
+		snurra_tile *other = sync_target(deck);
+		qCDebug(decks_log, "deck %d syncs to %s, the lead %d%s", deck + 1, other ? qUtf8Printable(other->title()) : "nothing", sync_lead() + 1, locked_lead >= 0 ? ", locked" : "");
 		/* No other playing: to what comes in, where that has a beat. */
 		int64_t at_us = 0;
 		double seconds = 0;
@@ -4794,7 +4828,7 @@ void snurra_dj_private::install(int deck, snurra_tile *tile, const QString &name
 	});
 	QObject::connect(tile, &snurra_tile::key_sync_requested, dj,
 	                 [this, deck](snurra_tile *asking) {
-		                 snurra_tile *other = other_than(deck);
+		                 snurra_tile *other = sync_target(deck);
 		                 if (!(other && other->playing()) && input && input->key() >= 0) asking->match_key(input->key());
 		                 else asking->match_key_of(other);
 	                 });
@@ -5079,9 +5113,10 @@ void snurra_dj_private::mark_matches() {
 			rating->note_in_time(1 - std::clamp((apart - slack) / (0.5 - slack), 0.0, 1.0), weight);
 		}
 	}
-	/* Each deck's phase meter against the same deck. */
-	for (dj_deck *deck : decks)
-		if (deck->head) deck->head->set_leader(leader);
+	/* Each deck's phase meter against the same deck: the sync's lead,
+	 * where one is locked, else the one heard most. */
+	heard_lead = leader;
+	show_lead();
 	if (even_count++ % 8 == 0) even_tones();
 #ifdef CONFIG_SNURRA_STEMS
 	/* Looked at rather than told: however the making of them ended -- done,
@@ -6468,6 +6503,10 @@ void snurra_dj::set_deck_count(int count) {
 		d->unload(int(d->decks.size()) - 1);
 		delete d->decks.takeLast();
 	}
+	if (d->locked_lead >= count) {
+		qCInfo(decks_log, "deck %d, the sync's locked lead, taken away: the lead follows the deck heard most", d->locked_lead + 1);
+		d->locked_lead = -1;
+	}
 	while (d->decks.size() < count) {
 		const int i = int(d->decks.size());
 		const QChar letter(QLatin1Char(char('A' + i)));
@@ -6564,6 +6603,8 @@ void snurra_dj::set_deck_count(int count) {
 			socket->connectToServer(giver);
 		};
 		d->decks << deck;
+		/* Its head's "LEAD": locked here, or on the locked one let go. */
+		connect(deck->head, &snurra_deck_head::lead_clicked, this, [this, i] { lock_sync_lead(d->locked_lead == i ? -1 : i); });
 		d->arrange_deck(deck);
 		/* The arrangements, from any deck's menu. */
 		deck->setContextMenuPolicy(Qt::CustomContextMenu);
@@ -6609,6 +6650,18 @@ void snurra_dj::set_deck_count(int count) {
 
 int snurra_dj::deck_count() const {
 	return int(d->decks.size());
+}
+
+void snurra_dj::lock_sync_lead(int deck) {
+	d->lock_lead(deck);
+}
+
+int snurra_dj::sync_lead() const {
+	return d->sync_lead();
+}
+
+bool snurra_dj::sync_lead_locked() const {
+	return d->locked_lead >= 0 && d->sync_lead() == d->locked_lead;
 }
 
 void snurra_dj::set_crossfader_curve(const QString &curve) {
