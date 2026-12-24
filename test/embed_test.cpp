@@ -190,6 +190,7 @@ private slots:
 	void a_genre_given_by_hand_is_kept_beside_and_shown_over_the_files();
 	void a_fingers_library_scrolls_rather_than_drags();
 	void the_librarys_columns_keep_the_widths_dragged();
+	void a_right_click_on_the_librarys_header_drags_no_width();
 	void a_file_dropped_on_a_tile_takes_its_place();
 	void a_tile_dropped_on_another_trades_places();
 	void the_tempo_reaches_16_and_snaps_to_the_middle();
@@ -3627,6 +3628,37 @@ void embed_test::the_librarys_columns_keep_the_widths_dragged() {
 	next.show();
 	QVERIFY(QTest::qWaitForWindowExposed(&next));
 	QCOMPARE(next.findChild<QTreeView *>()->header()->sectionSize(0), dragged);
+}
+
+/*
+ * The header's menu, opened by a right press, takes the release: the header
+ * stayed held, and the next resize of the window was kept as widths the
+ * person had dragged -- fitted no more, the name cut beside an empty
+ * Released (Xvfb, 2026-12-24).
+ */
+void embed_test::a_right_click_on_the_librarys_header_drags_no_width() {
+	QSettings kept(QStringLiteral("snurra"), QStringLiteral("snurra"));
+	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("library/columns")); });
+	kept.remove(QStringLiteral("library/columns"));
+	QTemporaryDir dir;
+	snurra_library library(dir.path());
+	library.resize(700, 400);
+	library.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&library));
+	QHeaderView *header = library.findChild<QTreeView *>()->header();
+	const int y = header->height() / 2;
+	/* A right press, its release gone to a menu as Qt's is. */
+	QTest::mousePress(header->viewport(), Qt::RightButton, {}, QPoint(header->sectionSize(0) + 10, y));
+	/* A width Qt changes itself meanwhile -- the last column stretched
+	 * to a window made wider -- is not the person's. */
+	header->resizeSection(1, header->sectionSize(1) + 30);
+	QVERIFY2(!QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).contains(QStringLiteral("library/columns")), "a width Qt set kept as one dragged");
+	const int name = header->sectionSize(0);
+	library.resize(1300, 400);
+	QTRY_VERIFY_WITH_TIMEOUT(library.findChild<QTreeView *>()->viewport()->width() > 1200, 2000);
+	QCoreApplication::processEvents();
+	QVERIFY2(!QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).contains(QStringLiteral("library/columns")), "a resize kept as widths dragged");
+	QVERIFY2(header->sectionSize(0) > name + 400, qPrintable(QStringLiteral("the name %1 wide, was %2").arg(header->sectionSize(0)).arg(name)));
 }
 
 /*

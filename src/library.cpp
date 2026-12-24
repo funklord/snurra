@@ -39,6 +39,7 @@
 #include <QLocale>
 #include <QLoggingCategory>
 #include <QMenu>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QPixmap>
 #include <QScopeGuard>
@@ -2650,7 +2651,14 @@ bool snurra_library::eventFilter(QObject *watched, QEvent *event) {
 	}
 	/* A width changed while the header is held is the person's. */
 	if (m_view && watched == m_view->header()->viewport()) {
-		if (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonDblClick) m_header_held = true;
+		/* The left button only: a right press opens the header's menu,
+		 * which takes the release, so the header stayed "held" and the next
+		 * resize of the window was kept as widths the person had dragged
+		 * -- the columns fitted no more, the name cut beside an empty
+		 * Released (Xvfb, 2026-12-24). */
+		if ((event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonDblClick)
+		    && static_cast<QMouseEvent *>(event)->button() == Qt::LeftButton)
+			m_header_held = true;
 		else if (event->type() == QEvent::MouseButtonRelease) m_header_held = false;
 	}
 	return QWidget::eventFilter(watched, event);

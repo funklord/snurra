@@ -3542,6 +3542,13 @@ dragged -- told by the header being held -- then kept (`library/columns`,
 the header's own state) for the next start too, until "Fit columns" on
 the header's right-click. Folder still hides when narrow. Tested in
 `the_librarys_columns_keep_the_widths_dragged`.
+**Held by the left button only (2026-12-24, the UI audit in Xvfb):** a
+right press opens the header's menu, which takes the release, so the
+header stayed "held" and the next resize of the window was kept as widths
+dragged -- the columns fitted no more, the name cut to "02 Night Drive
+(Extended Club M..." beside 790 px of empty Released. Tested in
+`a_right_click_on_the_librarys_header_drags_no_width`.
+
 
 **The browser's folders, a slot of the view (the same day):** `folders`
 is the file system's folders as a tree (`snurra_library_folders`),
