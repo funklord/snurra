@@ -321,6 +321,7 @@ private slots:
 	void the_racks_overview_shows_every_follower_on_the_bars_to_come();
 	void a_followers_knobs_say_their_values_and_reset();
 	void a_followers_words_read_on_a_light_and_a_dark_desktop();
+	void the_racks_overview_is_drawn_again_when_a_follower_is_turned_on();
 	void a_knobs_caption_reads_on_its_face_and_fits_it();
 	void the_browsers_fields_are_the_persons();
 	void a_mix_opens_into_its_tracks_in_the_browser();
@@ -16048,6 +16049,46 @@ void embed_test::a_followers_words_read_on_a_light_and_a_dark_desktop() {
 		QVERIFY2(contrast_of(off, base) >= 3, qPrintable(QStringLiteral("%1: \"Off\" %2 on %3, %4 to 1").arg(dark ? "dark" : "light", off.name(), base.name()).arg(contrast_of(off, base), 0, 'f', 2)));
 	}
 	forget();
+#else
+	QSKIP("built without the followers (CONFIG_SNURRA_FOLLOWERS)");
+#endif
+}
+
+/*
+ * The overview's names are lit while their followers are on: turned on by
+ * its own switch with no deck playing, the bass was drawn off until a
+ * deck played -- the overview drew itself again only while one did (seen
+ * 2026-12-24). And a level moved shows on the line under its name.
+ */
+void embed_test::the_racks_overview_is_drawn_again_when_a_follower_is_turned_on() {
+#ifdef CONFIG_SNURRA_FOLLOWERS
+	auto forget = [] {
+		for (const char *group : { "followers", "bass" }) QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QLatin1String(group));
+	};
+	forget();
+	auto clean = qScopeGuard(forget);
+	snurra_follower_rack rack(nullptr, nullptr);
+	rack.resize(1000, 700);
+	rack.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&rack));
+	snurra_follower_overview *overview = rack.findChild<snurra_follower_overview *>();
+	QVERIFY(overview && overview->isVisible());
+	struct counter : QObject {
+		int paints = 0;
+		bool eventFilter(QObject *, QEvent *event) override {
+			if (event->type() == QEvent::Paint) ++paints;
+			return false;
+		}
+	} painted;
+	overview->installEventFilter(&painted);
+	QTest::qWait(150);
+	painted.paints = 0;
+	/* No engine: the switch goes back off, and is drawn so twice. */
+	rack.panel(QStringLiteral("bass"))->on_button()->click();
+	QTRY_VERIFY_WITH_TIMEOUT(painted.paints > 0, 1000);
+	painted.paints = 0;
+	rack.panel(QStringLiteral("bass"))->slider("level")->setValue(20);
+	QTRY_VERIFY_WITH_TIMEOUT(painted.paints > 0, 1000);
 #else
 	QSKIP("built without the followers (CONFIG_SNURRA_FOLLOWERS)");
 #endif

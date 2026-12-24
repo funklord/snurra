@@ -2,6 +2,7 @@
 #include "snurra/follower_overview.h"
 #include "snurra/in_window.h"
 
+#include <QAbstractSlider>
 #include <QActionGroup>
 #include <QComboBox>
 #include <QFrame>
@@ -295,6 +296,12 @@ snurra_follower_rack::device_t *snurra_follower_rack::make(int kind, int number)
 	/* From the event loop: the button is the device's own. */
 	connect(out, &QToolButton::clicked, this, [this, word] { remove(word); }, Qt::QueuedConnection);
 
+	/* The overview's names lit while on, a line under each its level:
+	 * drawn again when either moves, not only while a deck plays -- a
+	 * device turned on by its own switch with nothing playing was shown
+	 * off (seen 2026-12-24). */
+	connect(panel->on_button(), &QToolButton::toggled, this, [this] { m_overview->update(); });
+	if (QAbstractSlider *level = panel->slider("level")) connect(level, &QAbstractSlider::valueChanged, this, [this] { m_overview->update(); });
 	m_line->insertWidget(int(m_devices.size()), made->frame);
 	made->frame->show();
 	m_devices.push_back(std::move(made));
