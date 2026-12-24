@@ -141,6 +141,7 @@ int main(int argc, char **argv) {
 		return QFileInfo::exists(tune + QStringLiteral(".begun")) ? 0 : 7;
 	}
 	if (qEnvironmentVariable("SNURRA_TEST_CLASS") == QLatin1String("handover")) return run_handover_tests(argc, argv);
+	if (qEnvironmentVariable("SNURRA_TEST_CLASS") == QLatin1String("deck")) return run_deck_tests(argc, argv);
 	if (qEnvironmentVariable("SNURRA_TEST_CLASS") == QLatin1String("codec")) return run_codec_tests(argc, argv);
 	if (qEnvironmentVariable("SNURRA_TEST_CLASS") == QLatin1String("bass")) return run_bass_tests(argc, argv);
 	if (qEnvironmentVariable("SNURRA_TEST_CLASS") == QLatin1String("drum")) return run_drum_tests(argc, argv);
