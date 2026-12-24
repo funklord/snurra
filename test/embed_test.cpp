@@ -428,6 +428,7 @@ private slots:
 	void a_zoomed_view_follows_the_playhead();
 	void a_press_on_the_ruler_seeks_there();
 	void a_lane_its_strip_silences_is_drawn_dimmed();
+	void a_lane_let_go_while_zoomed_leaves_the_window_as_wide();
 	void a_beat_loop_plays_its_bars_again_seamlessly();
 	void a_loops_length_knob_turns_it_down_to_a_32nd_as_it_plays();
 	void a_controller_plays_the_touch_pad_across_up_and_by_its_touch();
@@ -1884,6 +1885,55 @@ void embed_test::a_lane_its_strip_silences_is_drawn_dimmed() {
 	button(1, "snurra-lane-mute")->click();
 	for (snurra_tile *tile : tiles) QVERIFY(!tile->lane_silenced());
 	QCOMPARE(wave->grab().toImage(), clear);
+}
+
+/*
+ * A lane let go after a Ctrl-drag while zoomed: the window as wide as it
+ * was, and the lane where the hand left it. Its width not chosen -- the
+ * window fitted itself -- the release took the zoom's width for overflow
+ * and widened the window by it, every lane moving under the hand (seen
+ * in the_timeline_zooms_about_the_pointer_and_scrolls, 2026-12-24: "B 355
+ * px from A, was 182", 302 expected).
+ */
+void embed_test::a_lane_let_go_while_zoomed_leaves_the_window_as_wide() {
+	snurra_node node;
+	snurra_tile_state a_state = placed(QStringLiteral("a"), 0, 0);
+	snurra_tile_state b_state = placed(QStringLiteral("b"), 1, 0);
+	a_state.duration_us = 60000000;
+	b_state.duration_us = 20000000;
+	b_state.lane_start_us = 10000000;
+	snurra_tile *a = node.add_tile(a_state);
+	snurra_tile *b = node.add_tile(b_state);
+	node.move(0, 0);
+	node.show();   /* its width its own: never resized by a hand */
+	QVERIFY(QTest::qWaitForWindowExposed(&node));
+	QTRY_VERIFY_WITH_TIMEOUT(a->length_frames() > 0 && b->length_frames() > 0, 3000);
+	QTest::qWait(100);
+	for (int i = 0; i < 2; ++i) QTest::keyClick(&node, Qt::Key_1, Qt::ControlModifier);
+	QTest::qWait(100);
+	const int width = node.width();
+	QWidget *wave = waveform_of(b);
+	QVERIFY(wave);
+	QTRY_VERIFY_WITH_TIMEOUT(wave->hasMouseTracking(), 2000);
+	const int from_a = b->x() - a->x();
+	const QPointF from(std::min(wave->width() / 2.0, 60.0), wave->height() / 2.0);
+	/* On the screen, as the hand: the waveform moves under it. */
+	const QPointF global_from = wave->mapToGlobal(from);
+	auto send = [&](QEvent::Type type, double dx) {
+		const QPointF global = global_from + QPointF(dx, 0);
+		QMouseEvent event(type, wave->mapFromGlobal(global), global, Qt::LeftButton, type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton,
+		                  Qt::ControlModifier | Qt::ShiftModifier);
+		QCoreApplication::sendEvent(wave, &event);
+	};
+	send(QEvent::MouseButtonPress, 0);
+	for (int dx = 20; dx <= 60; dx += 20) {
+		send(QEvent::MouseMove, dx);
+		QTest::qWait(30);   /* laid out under the hand, the scale held */
+	}
+	send(QEvent::MouseButtonRelease, 60);
+	QTest::qWait(300);
+	QCOMPARE(node.width(), width);
+	QVERIFY2(std::abs(b->x() - a->x() - from_a - 60) <= 3, qPrintable(QStringLiteral("B %1 px from A, was %2").arg(b->x() - a->x()).arg(from_a)));
 }
 
 /*

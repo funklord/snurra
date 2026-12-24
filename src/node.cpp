@@ -1726,6 +1726,8 @@ void snurra_node::widen_for_timeline(bool may_narrow) {
 	if (may_narrow && width_now == least && least > wanted)
 		qCDebug(node_log, "the window fitted to its least width, %d px, its timeline asking %d of a %d px screen", least, wanted, most);
 	if (width_now != width()) {
+		qCDebug(node_log, "the window from %d px wide to %d for its timeline, asking %d%s", width(), width_now, wanted,
+		        let_go > 0 ? ", as wide as a drag let go was laid out" : "");
 		m_resizing_self = true;
 		resize(width_now, height());
 		m_resizing_self = false;
