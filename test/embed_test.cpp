@@ -952,13 +952,23 @@ void embed_test::a_loop_of_two_plays_a_tune_twice() {
 	state.playing = true;
 	state.sampled_at_us = snurra_clock_us();
 	snurra_tile *tile = node.add_tile(state);
+	/* Its ends counted, not a moment of the second play caught: under
+	 * load the event loop was away for longer than the 0.7 s it was
+	 * looked for in, 2 to 9 runs in 60 (dirigent snurra/41). */
+	QElapsedTimer clock;
+	clock.start();
+	QList<qint64> ends;
+	connect(tile, &snurra_tile::ended, this, [&ends, &clock] { ends.append(clock.elapsed()); });
 	node.set_loop(2);
 	node.show();
 	QVERIFY(QTest::qWaitForWindowExposed(&node));
-	QTRY_VERIFY_WITH_TIMEOUT(tile->deck()->ended() || !tile->playing(), 4000);
-	/* Played again from its start. */
-	QTRY_VERIFY2_WITH_TIMEOUT(tile->playing() && tile->state().position_now() < 700000,
-	                          qPrintable(QStringLiteral("%1 at %2 us").arg(tile->playing() ? "playing" : "stopped").arg(tile->state().position_now())), 2000);
+	/* Played again from its start, to its end: a second second of sound,
+	 * not an end at once. */
+	QTRY_COMPARE_WITH_TIMEOUT(ends.size(), 2, 12000);
+	QVERIFY2(ends.at(1) - ends.at(0) >= 900, qPrintable(QStringLiteral("the second play ended %1 ms after the first").arg(ends.at(1) - ends.at(0))));
+	QTest::qWait(300);
+	QCOMPARE(ends.size(), 2);   /* and no third */
+	QVERIFY(!tile->playing());
 }
 
 /*
