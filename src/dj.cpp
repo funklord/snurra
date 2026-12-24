@@ -222,7 +222,8 @@ public:
 		/* As high as its buttons' flow asks at its width: held to its
 		 * one line's height (Maximum), the second line was laid under
 		 * the row's foot, "tone" and the crossfader side cut off in
-		 * compact at 1024 x 600 (2026-12-24). */
+		 * compact at 1024 x 600 (2026-12-24). For a finger held to its
+		 * line again (touch_deck). */
 		tools_part->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
 		QHBoxLayout *tools = new QHBoxLayout(tools_part);
 		tools->setContentsMargins(0, 0, 0, 0);
@@ -411,23 +412,8 @@ public:
 	QSize minimumSizeHint() const override {
 		/* On a phone, what the section shown leaves it: the music's list
 		 * has better use for the rest. */
-		QSize least = QFrame::minimumSizeHint();
-		if (!touched) least = least.expandedTo(QSize(0, fontMetrics().height() * 8));
-		/* And what rows that flow -- the tools -- ask at its width, which
-		 * a layout's least size leaves out: it counts them one line. */
-		/* At the width it was last laid out at: before that a widget is
-		 * a hundred pixels wide, and the flow under one another there
-		 * held the window taller than four decks need. */
-		const int laid = layout() ? layout()->geometry().width() : 0;
-		if (laid > 1 && layout()->hasHeightForWidth()) least.setHeight(std::max(least.height(), layout()->totalMinimumHeightForWidth(width())));
-		return least;
-	}
-	/* Another width, another least height: asked again. */
-	void resizeEvent(QResizeEvent *event) override {
-		QFrame::resizeEvent(event);
-		if (event->oldSize().width() == width() || !layout() || !layout()->hasHeightForWidth()) return;
-		qCDebug(decks_log, "%s %d wide: its least height asked again, its rows flowed", qUtf8Printable(objectName()), width());
-		updateGeometry();
+		if (touched) return QFrame::minimumSizeHint();
+		return QFrame::minimumSizeHint().expandedTo(QSize(0, fontMetrics().height() * 8));
 	}
 	bool touched = false;   /* laid out for a finger */
 	std::function<void(const QString &path, qint64 from_us, qint64 to_us)> on_drop;   /* a mix's track, or 0 and -1 */
@@ -1450,6 +1436,13 @@ public:
 	}
 	void touch_deck(dj_deck *deck, bool touch) {
 		deck->touched = touch;
+		/* A phone's deck shows a section at a time, and what the tools'
+		 * flow asked under the EQ came out of the rest: on a phone on its
+		 * side the pads were cut, "master" past the window's foot and the
+		 * music's list two rows high
+		 * (every_control_on_a_phone_is_whole_and_within_reach). */
+		if (QWidget *tools = deck->parts.value(QStringLiteral("tools")))
+			tools->setSizePolicy(QSizePolicy::Preferred, touch ? QSizePolicy::Maximum : QSizePolicy::Preferred);
 		deck->head->set_touch(touch);
 		for (const char *name : { "transport", "load", "tools" }) {
 			QWidget *part = deck->parts.value(QLatin1String(name));
