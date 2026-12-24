@@ -1870,6 +1870,20 @@ a phone could never identify). **Identify**, a button in the
     as the ruler numbers them. Nothing of it where no lane has beats
     (`the_set_clock_says_bars_and_beats_too`; without it, "" for
     "-1.4.3").
+  - *Snapping said and chosen.* "snap" at the ruler's right, left of
+    nothing but the clock, and "Snap to beats" in the window's menu --
+    an arranger's grid button: on, a lane moved, a train's crossing and a
+    track dropped come in on a beat of the lanes under them, as before;
+    off, where they are put, the tempo still matched. Shift held through
+    a drag does the other for that drag, as Ableton's Cmd and Audacity's
+    snap toggle do. Kept only as chosen (working-practice, *A config
+    file records choices*): off is `player/snap=false`; turned on again
+    the key goes and the default is followed -- on being the default
+    nobody has asked to change, a pinned "on" would only freeze it. Its
+    grid is the beat; a bar's grid, or none but the lanes' ends, is a
+    further choice not made
+    (`snapping_is_a_choice_kept_and_shift_does_the_other`; with the
+    setting not applied to a drag, a lane snapped with snapping off).
   **Open, ranked (the comparison's gaps in this window, each with its
   cost in the dirigent sizes):** (1) a time range chosen on the ruler or
   the lanes, looped and played, and a track split or trimmed at the
@@ -1879,9 +1893,9 @@ a phone could never identify). **Identify**, a button in the
   shown, as rekordbox's overview above its zoomed waveform -- the scroll
   bar is all there is (3); (4) lanes' heights, a lane folded small, and
   a vertical scroll past a screen's worth of lanes, which now grow the
-  window (3); (5) a meter at each strip, and a pan (2); (6) the snap
-  said and chosen -- its grid, on or off -- where Shift held is the only
-  way now (2); (9) automation of the EQ and filter along the lane, as the
+  window (3); (5) a meter at each strip, and a pan (2); (6) the snap's
+  grid chosen -- a bar, a beat, a sixteenth -- where it is a beat now
+  (1); (9) automation of the EQ and filter along the lane, as the
   level's envelope is (8). Whose decision: (1), (2), (4) and (9) change
   what the window is and are the holder's; the rest are this section's
   to take in order.

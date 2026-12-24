@@ -188,6 +188,13 @@ public:
 	bool plays_on() const { return m_play_on; }
 	static bool play_on_kept();
 	void set_loop(int times) { m_loops_left = times <= 0 ? -1 : times - 1; }
+	/* Snapping to beats (sec 3b): a lane moved, a train's crossing and a
+	 * track dropped come in on a beat of the lanes under them; Shift held
+	 * through a drag does the other. On by default; `keep` stores the
+	 * person's choice -- off, the key; on, none, following the default. */
+	void set_snap(bool on, bool keep = false);
+	bool snaps() const { return m_snap; }
+	static bool snap_kept();
 
 protected:
 	void changeEvent(QEvent *event) override;
@@ -525,6 +532,8 @@ private:
 	qint64 m_last_stopped = 0;   /* and its end */
 	bool m_stays_open = false;
 	bool m_play_on = false;
+	bool m_snap = true;   /* set_snap */
+	QToolButton *m_snap_button = nullptr;   /* by the ruler */
 	QString m_play_on_root;
 	QString m_play_on_after;        /* what the one after is being looked for, or was not found */
 	bool m_play_on_now = false;     /* and is wanted at once: > was pressed */

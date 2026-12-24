@@ -423,6 +423,7 @@ private slots:
 	void a_lanes_strip_mutes_solos_and_levels_it();
 	void a_lanes_strip_is_a_fingers_size_where_there_is_one();
 	void the_set_clock_says_bars_and_beats_too();
+	void snapping_is_a_choice_kept_and_shift_does_the_other();
 	void the_timeline_zooms_about_the_pointer_and_scrolls();
 	void a_lanes_move_a_fade_and_a_lane_change_undo_and_redo();
 	void a_zoomed_timeline_ends_where_its_tracks_do();
@@ -1909,6 +1910,93 @@ void embed_test::the_set_clock_says_bars_and_beats_too() {
 	const int whole = int(std::floor(beats));
 	const QString wanted = QStringLiteral("%1.%2.%3").arg(whole / 4 + 1).arg(whole % 4 + 1).arg(int(std::floor((beats - whole) * 4)) + 1);
 	QCOMPARE(said("place"), wanted);
+}
+
+/*
+ * Snapping said and chosen (the evaluation of 2026-12-24: Shift held was
+ * the only way to place a lane off the beat, and nothing said it snapped):
+ * a button by the ruler and the window's menu, the choice kept only when
+ * made -- off, the key; on again, none -- and Shift held through a drag
+ * doing the other for that drag.
+ */
+void embed_test::snapping_is_a_choice_kept_and_shift_does_the_other() {
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("player/snap"));
+	auto kept = [] { return QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("player/snap")); };
+	snurra_beat_grid grid;
+	grid.rate = 48000;
+	grid.period = 24000;   /* half a second */
+	grid.first = 0;
+	auto off_beat = [](qint64 us) { return std::min(us % 500000, 500000 - us % 500000); };
+	{
+		snurra_node node;
+		snurra_tile *a = node.add_tile(placed(QStringLiteral("a"), 0, 0));
+		snurra_tile *b = node.add_tile(placed(QStringLiteral("b"), 1, 0));
+		a->set_beats(grid);
+		b->set_beats(grid);
+		node.resize(900, 300);
+		node.show();
+		QVERIFY(QTest::qWaitForWindowExposed(&node));
+		QWidget *wave = waveform_of(b);
+		QVERIFY(wave);
+		QTRY_VERIFY_WITH_TIMEOUT(wave->hasMouseTracking() && a->length_frames() > 0, 2000);
+		QToolButton *button = node.findChild<QToolButton *>(QStringLiteral("snurra-snap-button"));
+		QVERIFY(button && button->isVisible() && button->isChecked());
+		QVERIFY(node.snaps());
+		/* Dragged with Ctrl, and with Shift too, from where it is. */
+		auto drag = [&](int by, Qt::KeyboardModifiers held) {
+			auto send = [&](QEvent::Type type, const QPointF &local) {
+				QMouseEvent event(type, local, wave->mapToGlobal(local), Qt::LeftButton, type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton,
+				                  Qt::ControlModifier | held);
+				QCoreApplication::sendEvent(wave, &event);
+			};
+			const QPointF middle(wave->width() / 2.0, wave->height() / 2.0);
+			send(QEvent::MouseButtonPress, middle);
+			send(QEvent::MouseMove, middle + QPointF(by, 0));
+			send(QEvent::MouseButtonRelease, middle + QPointF(by, 0));
+			QTest::qWait(150);
+			return b->lane_start_us();
+		};
+		qint64 at = drag(137, {});
+		QVERIFY2(at > 0 && off_beat(at) == 0, qPrintable(QString::number(at)));
+		at = drag(-31, Qt::ShiftModifier);
+		QVERIFY2(off_beat(at) > 20000, qPrintable(QString::number(at)));
+		QVERIFY(!kept().isValid());   /* nothing chosen, nothing kept */
+		QTest::mouseClick(button, Qt::LeftButton);
+		QVERIFY(!node.snaps() && !button->isChecked());
+		QCOMPARE(kept(), QVariant(false));
+		at = drag(53, {});
+		QVERIFY2(off_beat(at) > 20000, qPrintable(QString::number(at)));
+		at = drag(41, Qt::ShiftModifier);
+		QVERIFY2(off_beat(at) == 0, qPrintable(QString::number(at)));
+	}
+	{
+		/* The next window as chosen; the menu says so and turns it on. */
+		snurra_node node;
+		node.add_tile(placed(QStringLiteral("a"), 0, 0));
+		snurra_tile *b = node.add_tile(placed(QStringLiteral("b"), 1, 0));
+		node.resize(900, 300);
+		node.show();
+		QVERIFY(QTest::qWaitForWindowExposed(&node));
+		QToolButton *button = node.findChild<QToolButton *>(QStringLiteral("snurra-snap-button"));
+		QVERIFY(button && !button->isChecked() && !node.snaps());
+		auto seen = std::make_shared<int>(0);   /* 1 there unchecked, 2 checked */
+		QTimer::singleShot(200, [seen] {
+			QMenu *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+			if (!menu) return;
+			for (QAction *action : menu->actions())
+				if (action->objectName() == QLatin1String("snurra-snap")) {
+					*seen = action->isChecked() ? 2 : 1;
+					action->trigger();
+				}
+			menu->close();
+		});
+		const QPoint where = b->geometry().center();
+		QContextMenuEvent asked(QContextMenuEvent::Mouse, where, node.mapToGlobal(where));
+		QCoreApplication::sendEvent(&node, &asked);
+		QCOMPARE(*seen, 1);
+		QVERIFY(node.snaps() && button->isChecked());
+		QVERIFY(!kept().isValid());   /* on again: the default followed */
+	}
 }
 
 /*

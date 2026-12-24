@@ -208,6 +208,7 @@ public:
 	std::function<void(snurra_ruler &)> fill;
 	std::function<void()> on_double_click;   /* the timeline fitted again */
 	std::function<void(int x)> on_press;     /* the group sought to there, x across the window */
+	QWidget *right = nullptr;   /* a button at its right end (the snap's), the clock left of it */
 
 	explicit snurra_ruler(QWidget *parent) : QWidget(parent) {
 		setObjectName(QStringLiteral("snurra-ruler"));
@@ -219,6 +220,8 @@ public:
 		setAttribute(Qt::WA_StyledBackground);
 		setStyleSheet(QStringLiteral("#snurra-ruler { background: palette(window); }"));
 	}
+	/* Where the clock's box ends: at the button at the right, if shown. */
+	int clock_right() const { return right && !right->isHidden() ? right->x() : width(); }
 	/* Across, where timeline frame `at` is; -1 off every tile. */
 	double x_of(double at) const {
 		for (const segment &one : segments)
@@ -234,13 +237,17 @@ protected:
 	 * on the clock, which says the time and is no place on it. */
 	void mousePressEvent(QMouseEvent *event) override {
 		const int x = int(event->position().x());
-		const int clock_left = clock_said.isEmpty() ? width() : width() - (fontMetrics().horizontalAdvance(clock_said) + 8);
+		const int clock_left = clock_said.isEmpty() ? clock_right() : clock_right() - (fontMetrics().horizontalAdvance(clock_said) + 8);
 		if (on_press && event->button() == Qt::LeftButton && x < clock_left) {
 			on_press(mapToParent(QPoint(x, 0)).x());
 			event->accept();
 			return;
 		}
 		QWidget::mousePressEvent(event);
+	}
+	void resizeEvent(QResizeEvent *event) override {
+		QWidget::resizeEvent(event);
+		if (right) right->setGeometry(width() - right->sizeHint().width(), 0, right->sizeHint().width(), height());
 	}
 	void mouseDoubleClickEvent(QMouseEvent *event) override {
 		if (on_double_click && event->button() == Qt::LeftButton) {
@@ -275,7 +282,7 @@ protected:
 		const QFontMetrics metrics = fontMetrics();
 		QVariantList bars, labels, long_ticks;
 		/* Nothing said under the set's clock, which covers the right. */
-		const int clock_left = clock.isEmpty() ? width() : width() - (metrics.horizontalAdvance(clock) + 8);
+		const int clock_left = clock.isEmpty() ? clock_right() : clock_right() - (metrics.horizontalAdvance(clock) + 8);
 		double free_from = -1e9;
 		/* The marks not said start under the numbers' line, so a number
 		 * runs over none of them. */
@@ -351,7 +358,7 @@ protected:
 		 * and under the marker, which stands there at the set's end. */
 		if (!clock.isEmpty()) {
 			const int w = metrics.horizontalAdvance(clock) + 8;
-			const QRect box(width() - w, 0, w, h);
+			const QRect box(clock_right() - w, 0, w, h);
 			painter.fillRect(box, palette().color(QPalette::Window));
 			painter.setPen(ink);
 			painter.drawText(box, Qt::AlignCenter, clock);
@@ -724,6 +731,23 @@ snurra_node::snurra_node(QWidget *parent) : QWidget(parent) {
 		seek_timeline(at);
 	};
 	m_ruler = bars;
+	/* Snapping said and chosen by the ruler, as an arranger's grid
+	 * button is by its timeline (the evaluation of 2026-12-24: Shift held
+	 * was the only way to place a lane off the beat, and nothing said a
+	 * lane would snap). */
+	m_snap = snap_kept();
+	m_snap_button = new QToolButton(bars);
+	m_snap_button->setObjectName(QStringLiteral("snurra-snap-button"));
+	m_snap_button->setCheckable(true);
+	m_snap_button->setAutoRaise(true);
+	m_snap_button->setFocusPolicy(Qt::NoFocus);
+	m_snap_button->setFont(bars->font());
+	m_snap_button->setText(tr("snap", "the ruler's button: snapping to beats"));
+	m_snap_button->setAccessibleName(tr("Snap to beats"));
+	m_snap_button->setToolTip(tr("Snap to beats: a lane moved or a track dropped comes in on a beat of the lanes under it. Shift held while dragging does the other."));
+	m_snap_button->setChecked(m_snap);
+	connect(m_snap_button, &QToolButton::toggled, this, [this](bool on) { set_snap(on, true); });
+	bars->right = m_snap_button;
 	/* The lanes' strips at the left, the timeline beside them: the ruler
 	 * and the lanes start where the strips end, so its scale is the
 	 * lanes' alone. Room kept for the strips by a spacer in each row, the
@@ -2280,6 +2304,28 @@ void snurra_node::run_trains() {
 	m_sounding = sounding;
 }
 
+/* Kept as the person chose it, and only then (working-practice, a config
+ * file records choices): off is the key; turned on again, the key goes
+ * and the default -- on -- is followed. */
+bool snurra_node::snap_kept() {
+	return QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("player/snap"), true).toBool();
+}
+
+void snurra_node::set_snap(bool on, bool keep) {
+	if (keep) {
+		QSettings settings(QStringLiteral("snurra"), QStringLiteral("snurra"));
+		if (on) settings.remove(QStringLiteral("player/snap"));
+		else settings.setValue(QStringLiteral("player/snap"), false);
+	}
+	if (m_snap_button && m_snap_button->isChecked() != on) {
+		const QSignalBlocker hold(m_snap_button);
+		m_snap_button->setChecked(on);
+	}
+	if (on == m_snap) return;
+	m_snap = on;
+	qCInfo(node_log, "snapping to beats %s%s", on ? "on" : "off", keep ? ", kept" : "");
+}
+
 bool snurra_node::play_on_kept() {
 	return QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("player/play_on"), false).toBool();
 }
@@ -2669,6 +2715,9 @@ void snurra_node::release_scale() {
 void snurra_node::shift_lane(snurra_tile *tile, double pixels, bool done, bool snap) {
 	const QList<snurra_tile *> tiles = lane(tile->row());
 	if (tiles.isEmpty()) return;
+	/* `snap` is Shift not held: with snapping chosen off, Shift held is
+	 * what snaps, for that drag. */
+	snap = m_snap == snap;
 	/* The pixels as the timeline's time, at its scale when the drag began
 	 * -- the tile's width over the time it spans there -- so the lane and
 	 * the pointer keep together as it is laid out again under it. */
@@ -2968,7 +3017,7 @@ void snurra_node::preview_join(const snurra_wire::message &m) {
 		snurra_beat_grid grid;
 		if (!head->playing && snurra_cached_beats(head->source, head->audio_track, m_engine->rate(), grid) && grid.valid()) {
 			if (head->tempo == 1.0f) tempo = tempo_matching(grid, beat_under(-1, begin));
-			begin = snapped_to_beats(grid, tempo, double(snurra_us_to_frames(head->offset_us, m_engine->rate())), -1, begin);
+			if (m_snap) begin = snapped_to_beats(grid, tempo, double(snurra_us_to_frames(head->offset_us, m_engine->rate())), -1, begin);
 		}
 		const int64_t to = begin + std::max<int64_t>(1, int64_t(double(snurra_us_to_frames(head->duration_us, m_engine->rate())) / tempo));
 		if (begin == m_phantom_from && to == m_phantom_to && m_preview->isVisible()) break;
@@ -3861,6 +3910,12 @@ void snurra_node::contextMenuEvent(QContextMenuEvent *event) {
 		}
 		menu.addSeparator();
 	}
+	QAction *snap = menu.addAction(tr("Snap to beats"));
+	snap->setObjectName(QStringLiteral("snurra-snap"));
+	snap->setToolTip(m_snap_button ? m_snap_button->toolTip() : QString());
+	snap->setCheckable(true);
+	snap->setChecked(m_snap);
+	connect(snap, &QAction::triggered, this, [this](bool on) { set_snap(on, true); });
 	QAction *onward = menu.addAction(tr("Play on through the folder"));
 	onward->setObjectName(QStringLiteral("snurra-play-on"));
 	onward->setToolTip(tr("After the last file here, the next in its folder, and then the next folder"));
@@ -4703,8 +4758,13 @@ void snurra_node::snap_when_beats_known(snurra_tile *tile) {
 				       made->beats().bpm() * tempo);
 				made->set_tempo(float(tempo));
 			}
-		const int64_t snapped = snapped_begin(made->row(), snurra_us_to_frames(begin_us, m_engine->rate()));
-		made->set_lane_start_us(qint64(snurra_frames_to_us(snapped, m_engine->rate())));
+		if (!m_snap) {
+			qCDebug(node_log, "%s: left where it came in, at %.3f s: snapping is off", qPrintable(QFileInfo(made->state().source).fileName()),
+			        double(begin_us) / 1e6);
+		} else {
+			const int64_t snapped = snapped_begin(made->row(), snurra_us_to_frames(begin_us, m_engine->rate()));
+			made->set_lane_start_us(qint64(snurra_frames_to_us(snapped, m_engine->rate())));
+		}
 		place_tiles();
 		snurra_tile *clock = nullptr;
 		for (snurra_tile *other : m_tiles)
