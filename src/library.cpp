@@ -489,7 +489,6 @@ public:
 	void sort(int column, Qt::SortOrder order) override {
 		if (sourceModel()) sourceModel()->sort(column, order);
 	}
-	QMimeData *mimeData(const QModelIndexList &) const override { return nullptr; }   /* the view's own drag */
 
 private:
 	struct node {
