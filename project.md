@@ -6176,6 +6176,15 @@ The holder's list of 2026-12-19, as built (`test/onward_test.cpp`):
   drag of a link alone is refused as it comes over -- taken, a link was
   written as a path under the folder snurra ran in, `.../https:/www...`,
   and never listed (Xvfb; `a_link_dropped_on_a_playlist_is_refused`).
+- **A drop of files is a copy** (2026-12-24), on a deck and a playlist:
+  answered "copied" whatever the giver offers, since under XDND a giver
+  answered "moved" deletes what it gave, and a file manager offers a move
+  with Shift. Both took the proposed action, and a drag offering copy or
+  move came back a move in Xvfb
+  (`a_file_dropped_on_a_deck_or_playlist_is_copied_not_moved`). A tile's
+  drag stays a move, as a window's drag of it asks. Not yet so in the
+  player window and its tiles (`node.cpp`, `tile.cpp`), which still take
+  the proposed action: theirs to change.
 - **A loading bar** along the foot of what is still being made ready:
   the list's over its first pixels, a deck's under its waveforms
   (`snurra_tile::loading`: opening, stems made, waveform, beats; a stem's

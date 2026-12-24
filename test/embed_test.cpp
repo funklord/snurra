@@ -363,6 +363,7 @@ private slots:
 	void a_file_that_is_no_tune_dropped_on_a_deck_is_refused();
 	void a_set_dropped_on_a_playing_deck_opens_as_loaded();
 	void a_link_dropped_on_a_playlist_is_refused();
+	void a_file_dropped_on_a_deck_or_playlist_is_copied_not_moved();
 	void the_cue_is_set_paused_and_returned_to_playing();
 	void the_eq_line_draws_its_slopes_and_splits();
 	void decks_share_a_phones_width();
@@ -11529,6 +11530,56 @@ void embed_test::a_link_dropped_on_a_playlist_is_refused() {
 	both.setUrls({ QUrl(link), QUrl::fromLocalFile(tune) });
 	QVERIFY(dropped_as(list->viewport(), QPoint(5, 5), &both) != Qt::IgnoreAction);
 	QCOMPARE(snurra_playlist(file), QStringList{ tune });
+}
+
+/*
+ * A file manager that proposes a move -- Shift held, or its default --
+ * and is answered "moved" may delete the file it gave (XDND's move): a
+ * deck and a playlist answer "copied", whatever is proposed. Both took the
+ * proposed action, and in Xvfb a drag offering copy or move came back a
+ * move.
+ */
+void embed_test::a_file_dropped_on_a_deck_or_playlist_is_copied_not_moved() {
+	QTemporaryDir dir;
+	const QString tune = dir.filePath(QStringLiteral("one.wav"));
+	{
+		QFile file(tune);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav(48000));
+	}
+	QMimeData mime;
+	mime.setUrls({ QUrl::fromLocalFile(tune) });
+	/* With Shift held a move is what is proposed, as a file manager does. */
+	const Qt::DropActions either = Qt::MoveAction | Qt::CopyAction;
+	QCOMPARE(QDropEvent(QPointF(5, 5), either, &mime, Qt::LeftButton, Qt::ShiftModifier).proposedAction(), Qt::MoveAction);
+	const QString name = QStringLiteral("copied not moved"), file = snurra_library::crate_file(name);
+	const auto gone = qScopeGuard([file] {
+		QFile::remove(file);
+		QSettings kept(QStringLiteral("snurra"), QStringLiteral("snurra"));
+		kept.remove(QStringLiteral("library/folder"));
+		kept.remove(QStringLiteral("library/before_crate"));
+	});
+	{
+		snurra_library library(dir.path());
+		library.resize(600, 400);
+		library.show();
+		QVERIFY(QTest::qWaitForWindowExposed(&library));
+		QVERIFY(library.add_to_crate(name, {}));
+		library.set_folder(file);
+		QTRY_VERIFY(!library.loading());
+		QWidget *list = library.list();
+		QCOMPARE(dropped_as(qobject_cast<QTreeView *>(list)->viewport(), QPoint(5, 5), &mime, either, Qt::ShiftModifier), Qt::CopyAction);
+		QCOMPARE(snurra_playlist(file), QStringList{ tune });
+	}
+#ifdef CONFIG_SNURRA_DJ
+	snurra_dj dj;
+	dj.resize(900, 600);
+	dj.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&dj));
+	QWidget *deck_a = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"));
+	QCOMPARE(dropped_as(deck_a, deck_a->rect().center(), &mime, either, Qt::ShiftModifier), Qt::CopyAction);
+	QCOMPARE(dj.loaded(0), QStringLiteral("one"));
+#endif
 }
 
 /*

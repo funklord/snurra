@@ -712,7 +712,10 @@ protected:
 		if (m_library->crate().isEmpty() || paths.isEmpty()) return event->ignore();
 		const QModelIndex on = indexAt(event->position().toPoint());
 		const QModelIndex name = on.siblingAtColumn(0);
-		event->acceptProposedAction();
+		/* Copied, whatever the giver offers: a file manager told "moved"
+		 * may delete what it gave (XDND's move). */
+		event->setDropAction(Qt::CopyAction);
+		event->accept();
 		m_library->put_in_crate(m_library->crate(), paths, on.isValid() ? name.data(ORDER_ROLE).toInt() : -1);
 	}
 	void paintEvent(QPaintEvent *event) override {
@@ -817,7 +820,8 @@ private:
 			mark_place(-1);
 			return;
 		}
-		event->acceptProposedAction();
+		event->setDropAction(Qt::CopyAction);
+		event->accept();
 		const QModelIndex on = indexAt(event->position().toPoint());
 		const QModelIndex last = model()->index(model()->rowCount(rootIndex()) - 1, 0, rootIndex());
 		mark_place(on.isValid() ? visualRect(on).top() : last.isValid() ? visualRect(last).bottom() : 1);

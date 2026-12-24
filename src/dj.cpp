@@ -458,10 +458,16 @@ public:
 	QElapsedTimer bent;
 
 protected:
+	/* A tile is moved here, as a window's drag of it says; a file is
+	 * copied, whatever its giver offers -- taken as a move, a file manager
+	 * may delete what it gave (XDND's move). */
 	void dragEnterEvent(QDragEnterEvent *event) override {
-		if (snurra_drop_offers(event->mimeData())
-		    || (on_tile_drop && event->mimeData()->hasFormat(QLatin1String(snurra_wire::TILE_MIME))))
+		if (on_tile_drop && event->mimeData()->hasFormat(QLatin1String(snurra_wire::TILE_MIME))) {
 			event->acceptProposedAction();
+		} else if (on_drop && snurra_drop_offers(event->mimeData())) {
+			event->setDropAction(Qt::CopyAction);
+			event->accept();
+		}
 	}
 	void dropEvent(QDropEvent *event) override {
 		if (on_tile_drop && event->mimeData()->hasFormat(QLatin1String(snurra_wire::TILE_MIME))) {
@@ -472,7 +478,8 @@ protected:
 		}
 		const QStringList files = snurra_dropped(event->mimeData());
 		if (files.isEmpty() || !on_drop) return;
-		event->acceptProposedAction();
+		event->setDropAction(Qt::CopyAction);
+		event->accept();
 		qint64 from = 0, to = -1;
 		snurra_dropped_part(event->mimeData(), from, to);
 		on_drop(files.first(), from, to);
