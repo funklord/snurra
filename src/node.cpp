@@ -4121,6 +4121,18 @@ snurra_tile *snurra_node::tile_at(const QPoint &local, bool strips) const {
 	return nullptr;
 }
 
+/*
+ * Files are taken as a copy, whatever is proposed: a file manager that
+ * proposes a move (Shift held, or its own default) and is answered
+ * "moved" may delete the file it gave -- XDND's move -- as the decks and
+ * playlists found (2026-12-24). A tile of a snurra, which is handed over,
+ * goes on being taken as proposed.
+ */
+static void take_as_copy(QDropEvent *event) {
+	event->setDropAction(Qt::CopyAction);
+	event->accept();
+}
+
 void snurra_node::dragEnterEvent(QDragEnterEvent *event) {
 	if (follows_decks()) {
 		event->ignore();
@@ -4132,7 +4144,8 @@ void snurra_node::dragEnterEvent(QDragEnterEvent *event) {
 		return;
 	}
 	if (!from_a_peer(event->mimeData(), m_path) && !snurra_drop_offers(event->mimeData())) return;
-	event->acceptProposedAction();
+	if (from_a_peer(event->mimeData(), m_path)) event->acceptProposedAction();
+	else take_as_copy(event);
 	preview_drop(event->mimeData(), event->position().toPoint());
 }
 
@@ -4152,7 +4165,8 @@ void snurra_node::dragMoveEvent(QDragMoveEvent *event) {
 		return;
 	}
 	if (!from_a_peer(event->mimeData(), m_path) && !snurra_drop_offers(event->mimeData())) return;
-	event->acceptProposedAction();
+	if (from_a_peer(event->mimeData(), m_path)) event->acceptProposedAction();
+	else take_as_copy(event);
 	preview_drop(event->mimeData(), event->position().toPoint());
 }
 
@@ -4193,7 +4207,7 @@ void snurra_node::dropEvent(QDropEvent *event) {
 				files.removeAll(file);
 			}
 		if (files.isEmpty()) {
-			event->acceptProposedAction();
+			take_as_copy(event);
 			return;
 		}
 		/* Directly over a track, it takes its place; anywhere else --
@@ -4213,7 +4227,8 @@ void snurra_node::dropEvent(QDropEvent *event) {
 		} else {
 			add_lanes(files, shown_at >= 0 ? shown_at : time_at_x(at.x()));
 		}
-		event->acceptProposedAction();
+		qCDebug(node_log, "files dropped, taken as a copy (%s proposed)", event->proposedAction() == Qt::MoveAction ? "a move" : "a copy");
+		take_as_copy(event);
 		return;
 	}
 	const QString data = QString::fromUtf8(event->mimeData()->data(QLatin1String(TILE_MIME)));

@@ -364,6 +364,7 @@ private slots:
 	void a_set_dropped_on_a_playing_deck_opens_as_loaded();
 	void a_link_dropped_on_a_playlist_is_refused();
 	void a_file_dropped_on_a_deck_or_playlist_is_copied_not_moved();
+	void a_file_dropped_on_a_player_window_is_copied_not_moved();
 	void a_tile_dragged_to_decks_off_the_wire_is_refused();
 	void the_cue_is_set_paused_and_returned_to_playing();
 	void the_eq_line_draws_its_slopes_and_splits();
@@ -12142,6 +12143,44 @@ void embed_test::a_file_dropped_on_a_deck_or_playlist_is_copied_not_moved() {
 	QCOMPARE(dropped_as(deck_a, deck_a->rect().center(), &mime, either, Qt::ShiftModifier), Qt::CopyAction);
 	QCOMPARE(dj.loaded(0), QStringLiteral("one"));
 #endif
+}
+
+/*
+ * The same for a player's window (2026-12-24): files proposed as a move
+ * are taken as a copy, as a lane by the lower end and a track replaced
+ * on a tile alike; and one of the window's own tiles dragged within it is
+ * still taken as proposed, a move -- it is handed over, not copied.
+ */
+void embed_test::a_file_dropped_on_a_player_window_is_copied_not_moved() {
+	QTemporaryDir dir;
+	const QString tune = dir.filePath(QStringLiteral("one.wav")), other = dir.filePath(QStringLiteral("two.wav"));
+	for (const QString &path : { tune, other }) {
+		QFile file(path);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav(48000));
+	}
+	const Qt::DropActions either = Qt::MoveAction | Qt::CopyAction;
+	snurra_node node;
+	QVERIFY(node.listen());
+	snurra_tile *a = node.add_tile(placed(QStringLiteral("a"), 0, 0));
+	node.resize(500, 200);
+	node.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&node));
+	QMimeData mime;
+	mime.setUrls({ QUrl::fromLocalFile(tune) });
+	QCOMPARE(dropped_as(&node, QPoint(a->geometry().center().x(), node.height() - 3), &mime, either, Qt::ShiftModifier), Qt::CopyAction);
+	QTRY_COMPARE_WITH_TIMEOUT(node.tile_count(), 2, 3000);
+	QMimeData on_a;
+	on_a.setUrls({ QUrl::fromLocalFile(other) });
+	QTest::qWait(200);
+	QCOMPARE(dropped_as(&node, a->geometry().center(), &on_a, either, Qt::ShiftModifier), Qt::CopyAction);
+	QVERIFY(QFileInfo::exists(tune) && QFileInfo::exists(other));
+	/* Its own tile, within it: a move, as proposed. */
+	QMimeData own;
+	own.setData(QLatin1String(snurra_wire::TILE_MIME), (node.socket_path() + QStringLiteral("\n0")).toUtf8());
+	QTest::qWait(200);
+	snurra_tile *first = node.findChildren<snurra_tile *>().first();
+	QCOMPARE(dropped_as(&node, first->geometry().center(), &own, either, Qt::ShiftModifier), Qt::MoveAction);
 }
 
 /*

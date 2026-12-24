@@ -1314,13 +1314,18 @@ protected:
 	void mouseDoubleClickEvent(QMouseEvent *) override {
 		if (on_leave) on_leave();
 	}
+	/* A copy, whatever is proposed: answered "moved", a file manager may
+	 * delete the file it gave (XDND's move; snurra_node's drops too). */
 	void dragEnterEvent(QDragEnterEvent *event) override {
-		if (on_drop && snurra_drop_offers(event->mimeData())) event->acceptProposedAction();
+		if (!on_drop || !snurra_drop_offers(event->mimeData())) return;
+		event->setDropAction(Qt::CopyAction);
+		event->accept();
 	}
 	void dropEvent(QDropEvent *event) override {
 		const QStringList files = on_drop ? snurra_dropped(event->mimeData()) : QStringList();
 		if (files.isEmpty()) return;
-		event->acceptProposedAction();
+		event->setDropAction(Qt::CopyAction);
+		event->accept();
 		on_drop(files);
 	}
 	void wheelEvent(QWheelEvent *event) override {
