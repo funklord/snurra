@@ -53,6 +53,7 @@
 #include "snurra/sound_ends.h"
 #include "snurra/source.h"
 #include "qtkit/qtkit_plain.h"
+#include "qtkit/qtkit_start.h"
 #include "qtkit/qtkit_stop_signals.h"
 #include "qtkit/qtkit_theme.h"
 #include "snurra/tile.h"
@@ -253,10 +254,13 @@ int main(int argc, char *argv[]) {
 	 * (project.md sec 3b): qtkit's, as every GUI here; $SNURRA_THEME says
 	 * dark or light over it. A host embedding the library keeps its own. */
 	qtkit_follow_desktop(app, "SNURRA_THEME");
-	/* A tune, a folder or a cue named like markup shown as it is named, not
-	 * as markup (qtkit 7c89e1a): labels and tooltips are plain unless they
-	 * say otherwise. */
-	qtkit_show_words_as_written(app);
+	/* Every mend qtkit has for a whole program, and those it comes to have,
+	 * by one call (qtkit 8668e03): names shown as written, not as markup;
+	 * a button tapped beside a field with the keyboard up does what it
+	 * says; menus kept in a phone's window; text and display size followed.
+	 * The library's list scrolls by a finger its own way, with a mouse
+	 * gesture the phone's tests drive, so lists are left out. */
+	qtkit_start(app, qtkit_mend_scroll_lists_by_finger);
 	/* The right-click menu's About: the line --version prints, the
 	 * address escaped, since the box reads rich text and would drop it
 	 * as an unknown tag. */
