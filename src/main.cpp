@@ -61,6 +61,7 @@
 #include "snurra/wire.h"
 #ifdef CONFIG_SNURRA_LYRICS
 #include <QEventLoop>
+#include <QWindow>
 #include "snurra/lyrics.h"
 #include "snurra/lyrics_maker.h"
 #endif
@@ -201,6 +202,43 @@ static geometry_t parse_geometry(const QString &text) {
 	return made;
 }
 
+/*
+ * The moment the first window is on the screen, for the start-up bench
+ * (test/bench_test.cpp): with $SNURRA_SAY_SHOWN set, the first exposure of
+ * a window, once it has been painted, is said on stderr as the shared
+ * clock's microseconds (clock.h), which the starting process compares with
+ * its own; "exit" ends the program there too. Nothing without it.
+ */
+namespace {
+class first_shown : public QObject {
+public:
+	explicit first_shown(bool leave) : m_leave(leave) {}
+	bool eventFilter(QObject *watched, QEvent *event) override {
+		if (m_said || event->type() != QEvent::Expose) return false;
+		QWindow *window = qobject_cast<QWindow *>(watched);
+		if (!window || !window->isExposed()) return false;
+		m_said = true;
+		/* After this exposure is delivered, which paints the window. */
+		QTimer::singleShot(0, this, [this, title = window->title()] {
+			std::fprintf(stderr, "snurra: first window shown at %lld us (%s)\n", (long long)snurra_clock_us(), qPrintable(title));
+			std::fflush(stderr);
+			if (m_leave) QCoreApplication::exit(0);
+		});
+		return false;
+	}
+
+private:
+	bool m_leave;
+	bool m_said = false;
+};
+}
+
+static void say_first_shown(QApplication &app) {
+	const QByteArray asked = qgetenv("SNURRA_SAY_SHOWN");
+	if (asked.isEmpty()) return;
+	app.installEventFilter(new first_shown(asked == "exit"));
+}
+
 /* Where `window`, at its size now, stands for `asked`. */
 static QPoint geometry_place(const geometry_t &asked, const QWidget *window) {
 	const QRect screen = QGuiApplication::primaryScreen() ? QGuiApplication::primaryScreen()->geometry() : QRect(0, 0, 1920, 1080);
@@ -254,6 +292,7 @@ static void need_no_display(int argc, char *argv[]) {
 int main(int argc, char *argv[]) {
 	need_no_display(argc, argv);
 	QApplication app(argc, argv);
+	say_first_shown(app);
 	/* Dark where the desktop is, and following it when it changes
 	 * (project.md sec 3b): qtkit's, as every GUI here; $SNURRA_THEME says
 	 * dark or light over it. A host embedding the library keeps its own. */

@@ -6975,6 +6975,84 @@ same 17, silence nothing.
 
 ## 4. State
 
+### Measured against the others {#bench}
+
+**The figures snurra is held to, 2026-12-24** (the holder: snurra is to
+exceed rekordbox, Serato, Traktor, Engine DJ, VirtualDJ and Mixxx in every
+metric; until then there were no figures to hold it to). `make bench` runs
+`test/bench_test.cpp` (`SNURRA_TEST_CLASS=bench`, not part of `make test`),
+which says each figure as `bench: NAME VALUE UNIT` and writes them to
+`$(BENCH_OUT)`, `build/bench.tsv`. Run where the processors are the run's
+own -- figures from the ml350 at load 100 are not figures:
+
+    ~/.claude/tool/test-run --on nas --guaranteed 2 --time 50 \
+        --needs qt6-base-dev,qt6-multimedia-dev,libavformat-dev,libswresample-dev,libswscale-dev,libasound2-dev,libxcb1-dev,ffmpeg \
+        sh -c 'make -j20 all tests-build >build.log 2>&1 || { tail -40 build.log; exit 1; }; make bench'
+
+About ten minutes of bench after the build. Measured on the NAS (two
+reserved cores of a Xeon X5675, 3.07 GHz, 2011; the rest of the machine
+at load 300), at -Os as shipped, twice, on the commit that brought
+`make bench` (master 9f230c1): the two runs agree to within a few per
+cent; the second's figures:
+
+| What | snurra | How |
+|---|---|---|
+| Output latency, null output | 10 ms (one 480-frame period) | `engine.latency_us()` |
+| Output latency, ALSA as it opens by default | 40 ms, 10 ms periods | ALSA's null device, which grants what is asked; a dmix of 1024-frame periods gets three, 64 ms (sec 4, the three-period floor) |
+| Play press to its first frame rendered | median 4.7 ms, worst 9.8 ms | 60 presses at random moments; the callback that first advanced the deck |
+| Play press to heard | median 14.7 ms, worst 19.8 ms | the same, plus the output's latency (10 ms here, 40 ms + on ALSA) |
+| Load a WAV and play, to its first frame | 59 ms | five loads |
+| Start-up to the first window, `snurra FILE` | 240 ms warm, 330 cold (offscreen); 409 warm, 824 cold (X, Xvfb) | process start to the first exposure painted (`SNURRA_SAY_SHOWN`), five runs; cold has nothing kept from before |
+| Start-up, `snurra --dj DIR` (40 tunes) | 337 ms warm, 437 cold (offscreen); 505 warm, 672 cold (X) | the same |
+| Analysis, the tempo alone | 619x real time at a glance, 134x in full | CPU time, four minutes from memory |
+| Analysis, the scan quick (beats, key, loudness, repeats, year, genre) | 359x real time (0.67 s for 4 min) | the pipeline from a WAV, CPU time; wall the same |
+| Analysis, the scan in full (and sections, catchiness) | 59x real time (4.0 s for 4 min: hearing 2.0, sections 1.2, year 0.8) | the same |
+| A deck playing an MP3 at its tempo | 1.2-1.5 % of a core | process CPU over 10 s less the idle engine's 1.0 %, 1, 2 and 4 decks |
+| ... at 1.08, no key lock | 1.6-2.0 % | |
+| ... at 1.08, key lock | 3.8-4.0 % | |
+| A stem file's deck (five FLAC streams) | 1.7-2.4 %; 4.5-4.8 % with key lock | |
+| Tempo, 33 steady beats 70-180 BPM, in full | 76 % right (within 0.05 BPM), 21 % a half or a double, mean error of those right 0.0006 BPM, beat lines within 3.9 ms | two minutes each, a phase of its own |
+| ... at a glance | 79 % right, 21 % a half or a double | |
+| Tempo, played loosely (±15 ms a hit) | 80 % right, error 0.01 BPM | five tempos |
+| Tempo drifting 2 % over the track | 80 % within 0.5 % of its mean | five tempos |
+| Key, 24 keys x 2 progressions x drums or none | 75 % exactly, MIREX score 82.5 %; I IV V I and i iv v i 100 %, I V vi IV and i VI III VII 50 % | 96 one-minute pieces; the same at a glance |
+
+**What the figures found.** The tempo is read wrong at 70 (as 140), 150,
+165, 170, 171.5, 174.2 and 175 (as their halves), and 180 (as 120): the
+detector's weighting toward 120 BPM takes the half of a drum-and-bass
+tempo, which `a_beat_is_found_to_the_frame` passes at 164 and 172 only at
+the phases it tries. Every key missed was i VI III VII, read as its
+relative major -- the same chords as that major's vi IV I V, begun on
+the minor; the cadences are all right. Both are the detector's to fix;
+the bench is how a fix is shown.
+
+**Where the others publish a figure**, beside ours; none publishes all of
+these, and none was measured here:
+- **Latency: Mixxx's manual** says an audio buffer of 23-64 ms is
+  acceptable with a controller, under 10 ms for vinyl control, and that
+  with 23 ms "it will take approximately 23 milliseconds for Mixxx to stop
+  the audio after you toggle the play button"
+  (<https://manual.mixxx.org/2.5/en/chapters/preferences/sound_hardware>).
+  rekordbox, Serato and Traktor publish a buffer setting but no figure.
+- **Key: DJ TechTools' 2015 comparison**: a 24-song control test of
+  major and minor triads -- the nearest to our made pieces -- rekordbox
+  3.3.0 96 %, Mixed In Key 7 75 %, Serato DJ 1.8 67 %, rekordbox 4.0.2
+  46 %, Traktor Pro 2.10 42 %, KeyFinder 1.26 33 %, VirtualDJ 8.0.0 4 %;
+  on 66 real tracks keyed by six listeners, Mixed In Key 86 %, Serato and
+  rekordbox 4 70 %, KeyFinder 65 %, Traktor 47 %, VirtualDJ 41 %
+  (<https://djtechtools.com/2015/11/16/key-detection-software-comparison-2015-edition>).
+  Old versions, other material: a direction, not a match.
+- No published figure was found for any of them's start-up, analysis
+  speed, CPU a deck, or tempo accuracy.
+
+**Not measured**: the stems' separation (Demucs, an outside program; 13
+min 50 s on the ml350's processors for 3 min 42 s, sec 3, and the NAS has
+no torch); the DJ window's own drawing as decks play (the figures are the
+engine's; a deck's render is held to a budget by
+`a_seconds_audio_is_made_within_its_budget`, the pictures by the video
+tests); latency through a real card (nothing here may
+sound); the holder's music (no test reads it with known answers).
+
 **A player to the system too, 2026-12-11** (a walk of the aims: a phone's
 decks stopped with another app in front, and a keyboard's play key did
 nothing). `app/now_playing.h` says what this process plays and takes play,

@@ -35,6 +35,7 @@ int run_video_tests(int argc, char **argv);
 int run_beats_tests(int argc, char **argv);
 int run_subtitles_tests(int argc, char **argv);
 int run_estate_tests(int argc, char **argv);
+int run_bench_tests(int argc, char **argv);
 
 int main(int argc, char **argv) {
 	/*
@@ -136,6 +137,8 @@ int main(int argc, char **argv) {
 	/* One class alone, for a script that runs one test of it
 	 * (test/estate_two_hosts.py): the others would fail its name. */
 	if (qEnvironmentVariable("SNURRA_TEST_CLASS") == QLatin1String("estate")) return run_estate_tests(argc, argv);
+	/* The figures (bench_test.cpp), only where asked for: `make bench`. */
+	if (qEnvironmentVariable("SNURRA_TEST_CLASS") == QLatin1String("bench")) return run_bench_tests(argc, argv);
 #ifdef CONFIG_SNURRA_FOLLOWERS
 	/* Left while a tune is separated: what
 	 * scan_test::a_program_left_while_it_scans_ends starts. */

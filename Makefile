@@ -5,6 +5,9 @@
 #   make test       build and run the tests (never built by plain make), with
 #                   a real fuzznetd built from the vendored fuzznet
 #   make test-estate-loss  the estate's two hosts over a lossy link
+#   make bench      the figures snurra is held to (test/bench_test.cpp):
+#                   latency, start-up, analysis speed, a deck's processor
+#                   time, tempo and key accuracy; into $(BENCH_OUT)
 #   make check-mk   build the player from snurra.mk alone, and run the tests on it
 #   make check-parts  build and test with each part of Kconfig turned off
 #                   in turn (PARTS=X for one); SNURRA_CONFIG=file builds a
@@ -213,6 +216,19 @@ test: $(BIN) tests-build fuzznetd man-check
 	@# its name as it arrives from the other: 2 s, bounded inside by
 	@# fuzznet's own scenario deadline, and outside here.
 	timeout -k 10 $(TEST_TIMEOUT) python3 test/estate_two_hosts.py $(FUZZNETD) ./$(TEST_BIN)
+
+# The figures (project.md, "Measured against the others"), not part of
+# `test`: timings, which say something only on processors nothing else
+# runs on -- `~/.claude/tool/test-run --on nas --guaranteed 2 make bench`.
+# Started on X too through a private Xvfb on BENCH_DISPLAY, where it is
+# free. About seven minutes; bounded inside each wait, and here.
+BENCH_OUT ?= $(BUILD_DIR)/bench.tsv
+BENCH_TIMEOUT ?= 1200
+BENCH_DISPLAY ?= :91
+bench: $(BIN) tests-build
+	@[ -x $(TEST_BIN) ] || { echo "bench: no test binary at $(TEST_BIN)" >&2; exit 1; }
+	SNURRA_TEST_CLASS=bench SNURRA_BENCH_OUT=$(abspath $(BENCH_OUT)) SNURRA_BENCH_DISPLAY=$(BENCH_DISPLAY) \
+		timeout -k 10 $(BENCH_TIMEOUT) ./$(TEST_BIN)
 
 # --- install -----------------------------------------------------------------
 # The player and its desktop entry, so a file manager offers snurra for
@@ -683,5 +699,5 @@ hooks:
 help:
 	@sed -n '/^# TARGETS/,/^#$$/p' $(firstword $(MAKEFILE_LIST)) | sed 's/^# \{0,1\}//'
 
-.PHONY: all screenshots deb deb-clean version-check man-check tests-build test test-estate-loss fuzznetd fuzznetd-faults check-mk check-parts install uninstall android android-staged-fresh android-ffmpeg-fresh android-update android-update-source android-update-sign android-release-key android-publish-key style style-tool hooks help FORCE
+.PHONY: all screenshots deb deb-clean version-check man-check tests-build test test-estate-loss bench fuzznetd fuzznetd-faults check-mk check-parts install uninstall android android-staged-fresh android-ffmpeg-fresh android-update android-update-source android-update-sign android-release-key android-publish-key style style-tool hooks help FORCE
 FORCE:
