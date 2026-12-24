@@ -360,6 +360,7 @@ private:
 			QList<QPair<qint64, float>> envelope;
 			int lane_level = 100;
 			bool lane_muted = false, lane_solo = false;
+			int lane_pan = 0;
 		};
 		QList<track_t> tracks;
 		QList<QPair<QPointer<snurra_tile>, QPair<QPointer<snurra_tile>, qint64>>> crossed;

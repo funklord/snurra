@@ -81,6 +81,9 @@ struct snurra_tile_state {
 	int lane_level = 100;
 	bool lane_muted = false;
 	bool lane_solo = false;
+	/* And where the lane stands between the sides, -100 left to 100
+	 * right, 0 as it is (snurra_deck::set_pan). */
+	int lane_pan = 0;
 
 	/* The cue point, a DJ's (project.md sec 4): microseconds into the
 	 * track, -1 for none. */
@@ -182,7 +185,7 @@ inline QDataStream &operator<<(QDataStream &out, const snurra_tile_state &state)
 	for (float db : state.eq.part) out << db;
 	out << qint32(state.key_shift) << state.overlap_us << state.sound << state.chapters << state.hand_faded << state.end_us
 	    << state.from_us << state.to_us << state.stem_levels << qint32(state.lane_level)
-	    << state.lane_muted << state.lane_solo << quint32(state.player.size());
+	    << state.lane_muted << state.lane_solo << qint32(state.lane_pan) << quint32(state.player.size());
 	for (const snurra_tile_state &inner : state.player) out << inner;
 	return out;
 }
@@ -235,8 +238,10 @@ inline QDataStream &operator>>(QDataStream &in, snurra_tile_state &state) {
 	in >> state.hand_faded >> state.end_us >> state.from_us >> state.to_us;
 	snurra_read_list(in, state.stem_levels);
 	qint32 lane_level = 100;
-	in >> lane_level >> state.lane_muted >> state.lane_solo;
+	qint32 lane_pan = 0;
+	in >> lane_level >> state.lane_muted >> state.lane_solo >> lane_pan;
 	state.lane_level = std::clamp(int(lane_level), 0, 100);
+	state.lane_pan = std::clamp(int(lane_pan), -100, 100);
 	quint32 inner = 0;
 	in >> inner;
 	/* No more than a stream can hold: a count read from bytes that are not

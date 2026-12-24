@@ -137,6 +137,7 @@ struct part {
 	int audio_track = -1;
 	int64_t fallback = 0;         /* frames: its length as the state says it */
 	float level = 1;
+	float pan_left = 1, pan_right = 1;   /* its lane's pan, as its deck's (snurra_deck::pan_gains) */
 	bool key_lock = false;
 	double pitch = 1;             /* the key shift, as a ratio */
 	std::vector<std::pair<int64_t, float>> envelope;   /* track frames, gain */
@@ -209,6 +210,7 @@ public:
 			made.level = float(std::clamp(state.level, 0, 100)) / 100.0f;
 			if (!lane_first || lane_first->row != state.row) lane_first = &state;
 			made.level *= snurra_lane_gain(*lane_first, any_solo);
+			snurra_deck::pan_gains(float(std::clamp(lane_first->lane_pan, -100, 100)) / 100.0f, made.pan_left, made.pan_right);
 			made.key_lock = state.key_lock;
 			made.pitch = std::pow(2.0, double(state.key_shift) / 12.0);
 			/* The level match, as a deck takes it (snurra_tile::set_beats):
@@ -523,8 +525,8 @@ private:
 			if (fade_in > 0 && into < fade_in) gain *= std::sin(into / fade_in * M_PI_2);
 			const double left_of = double(m_ends[i] - time);
 			if (fade_out > 0 && left_of <= fade_out) gain *= std::cos((fade_out - left_of) / fade_out * M_PI_2);
-			out[0] += float(gain * left);
-			out[1] += float(gain * right);
+			out[0] += float(gain * one.pan_left * left);
+			out[1] += float(gain * one.pan_right * right);
 			heard.loudness = gain;
 		}
 		heard.next_time = to;

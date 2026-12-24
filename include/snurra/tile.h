@@ -275,10 +275,12 @@ public:
 	int lane_level() const { return m_state.lane_level; }
 	bool lane_muted() const { return m_state.lane_muted; }
 	bool lane_solo() const { return m_state.lane_solo; }
-	void set_lane_strip(int level, bool muted, bool solo) {
+	int lane_pan() const { return m_state.lane_pan; }
+	void set_lane_strip(int level, bool muted, bool solo, int pan) {
 		m_state.lane_level = level < 0 ? 0 : level > 100 ? 100 : level;
 		m_state.lane_muted = muted;
 		m_state.lane_solo = solo;
+		m_state.lane_pan = pan < -100 ? -100 : pan > 100 ? 100 : pan;
 	}
 
 	/* Track frames a frame out (1: as recorded), and key lock (sec 4). */

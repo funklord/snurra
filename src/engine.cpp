@@ -206,7 +206,12 @@ void snurra_engine::render(float *out, int frames, int64_t present_us) {
 		if (told) std::copy(to, to + 2 * count, m_before.begin());
 		deck->render_add(to, count, at_us);
 		if (!told) return;
-		for (int i = 0; i < 2 * count; ++i) m_before[size_t(i)] = to[i] - m_before[size_t(i)];
+		float peak = 0;
+		for (int i = 0; i < 2 * count; ++i) {
+			m_before[size_t(i)] = to[i] - m_before[size_t(i)];
+			peak = std::max(peak, std::abs(m_before[size_t(i)]));
+		}
+		deck->hold_peak(peak);
 		deck->loudness_meter().measure(m_before.data(), count, made_at);
 		if (deck->hits_heard()) deck->hits().hear(m_before.data(), count, made_at, at_us);
 	};

@@ -424,6 +424,7 @@ private slots:
 	void a_lanes_strip_is_a_fingers_size_where_there_is_one();
 	void the_set_clock_says_bars_and_beats_too();
 	void snapping_is_a_choice_kept_and_shift_does_the_other();
+	void a_lanes_strip_has_a_meter_and_a_pan();
 	void the_timeline_zooms_about_the_pointer_and_scrolls();
 	void a_lanes_move_a_fade_and_a_lane_change_undo_and_redo();
 	void a_zoomed_timeline_ends_where_its_tracks_do();
@@ -1996,6 +1997,107 @@ void embed_test::snapping_is_a_choice_kept_and_shift_does_the_other() {
 		QCOMPARE(*seen, 1);
 		QVERIFY(node.snaps() && button->isChecked());
 		QVERIFY(!kept().isValid());   /* on again: the default followed */
+	}
+}
+
+/*
+ * A meter at each lane's strip, and a pan (the evaluation of 2026-12-24:
+ * an arranger's track head has both): the meter reads what the lane adds
+ * to the mix, as heard -- a lane muted reads nothing; the pan, kept on the
+ * lane's first track as its level is, is heard by its decks, carried by a
+ * handover and a set file, and heard by a render.
+ */
+void embed_test::a_lanes_strip_has_a_meter_and_a_pan() {
+	QTemporaryDir dir;
+	QVERIFY(dir.isValid());
+	QStringList paths;
+	for (int i = 0; i < 2; ++i) {
+		paths << dir.filePath(QStringLiteral("%1.wav").arg(i));
+		QFile file(paths.last());
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav_of(48000 * 6, [i](int at) { return int(8000 * std::sin(at * 0.02 * (i + 1))); }));
+	}
+	snurra_node node;
+	QList<snurra_tile *> tiles;
+	for (int i = 0; i < 2; ++i) tiles << node.add_tile(placed(paths.at(i), i, 0));
+	node.resize(700, 300);
+	node.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&node));
+	QTRY_COMPARE_WITH_TIMEOUT(lane_strips(&node).size(), 2, 3000);
+	QTRY_VERIFY_WITH_TIMEOUT(tiles.at(0)->length_frames() > 0 && tiles.at(1)->length_frames() > 0, 3000);
+	const QList<QWidget *> strips = lane_strips(&node);
+	QWidget *meter_a = strips.at(0)->findChild<QWidget *>(QStringLiteral("snurra-lane-meter"));
+	QWidget *meter_b = strips.at(1)->findChild<QWidget *>(QStringLiteral("snurra-lane-meter"));
+	QDial *pan_a = strips.at(0)->findChild<QDial *>(QStringLiteral("snurra-lane-pan"));
+	QToolButton *mute_b = strips.at(1)->findChild<QToolButton *>(QStringLiteral("snurra-lane-mute"));
+	QVERIFY(meter_a && meter_b && pan_a && mute_b);
+	QVERIFY(meter_a->isVisible() && pan_a->isVisible());
+	/* Beside the strip's buttons, within it, and as high as it. */
+	QVERIFY(meter_a->geometry().left() >= mute_b->geometry().right());
+	QVERIFY(meter_a->height() >= strips.at(0)->height() - 6);
+	if (qEnvironmentVariableIsSet("SNURRA_SHOTS")) node.grab().save(QStringLiteral("%1/meter-still.png").arg(qEnvironmentVariable("SNURRA_SHOTS")));
+	QTest::mouseClick(mute_b, Qt::LeftButton);
+	tiles.at(0)->request_playing(true);
+	QTRY_VERIFY_WITH_TIMEOUT(tiles.at(0)->playing() && tiles.at(1)->playing(), 3000);
+	/* 8000 of 32768 is some -12 dBFS. */
+	QTRY_VERIFY_WITH_TIMEOUT(meter_a->property("level_db").toDouble() > -20, 3000);
+	QVERIFY2(meter_a->property("hold_db").toDouble() > -20 && meter_a->property("hold_db").toDouble() < -6, qPrintable(meter_a->property("hold_db").toString()));
+	QVERIFY2(meter_b->property("level_db").toDouble() <= -47.9, qPrintable(meter_b->property("level_db").toString()));
+	if (qEnvironmentVariableIsSet("SNURRA_SHOTS")) node.grab().save(QStringLiteral("%1/meter-playing.png").arg(qEnvironmentVariable("SNURRA_SHOTS")));
+	tiles.at(0)->request_playing(false);
+	QTest::mouseClick(mute_b, Qt::LeftButton);
+	/* All the way left: its decks' right side silent; a double-click puts
+	 * it back in the middle. */
+	pan_a->setValue(-100);
+	QCOMPARE(tiles.at(0)->state().lane_pan, -100);
+	QCOMPARE(tiles.at(0)->deck()->pan(), -1.0f);
+	QCOMPARE(tiles.at(1)->deck()->pan(), 0.0f);
+	QTest::mouseDClick(pan_a, Qt::LeftButton);
+	QCOMPARE(pan_a->value(), 0);
+	QCOMPARE(tiles.at(0)->deck()->pan(), 0.0f);
+	pan_a->setValue(-100);
+	/* Through a handover. */
+	{
+		QByteArray bytes;
+		{
+			QDataStream out(&bytes, QIODevice::WriteOnly);
+			out << tiles.at(0)->state() << tiles.at(1)->state();
+		}
+		snurra_tile_state a, b;
+		QDataStream in(bytes);
+		in >> a >> b;
+		QVERIFY(in.status() == QDataStream::Ok);
+		QCOMPARE(a.lane_pan, -100);
+		QCOMPARE(b.lane_pan, 0);
+	}
+	/* Kept in the set where it was moved, and only there. */
+	const QString kept = dir.filePath(QStringLiteral("pan.snurraset"));
+	QVERIFY(node.save_set(kept));
+	{
+		QFile file(kept);
+		QVERIFY(file.open(QIODevice::ReadOnly));
+		QCOMPARE(file.readAll().count("lane_pan"), 1);
+		snurra_node again;
+		QVERIFY(again.open_set(kept, false));
+		const std::vector<snurra_tile_state> states = again.set_states();
+		QCOMPARE(int(states.size()), 2);
+		QCOMPARE(states[0].lane_pan, -100);
+		QCOMPARE(states[1].lane_pan, 0);
+	}
+	/* A render hears it: lane A all left, lane B muted -- nothing right. */
+	std::vector<snurra_tile_state> all = node.set_states();
+	all[1].lane_muted = true;
+	{
+		const auto heard = snurra_open_timeline(all, 48000);
+		std::vector<float> got(2 * 4800);
+		heard->seek(48000);
+		QCOMPARE(heard->read(got.data(), 4800), 4800);
+		float left = 0, right = 0;
+		for (int i = 0; i < 4800; ++i) {
+			left = std::max(left, std::abs(got[size_t(2 * i)]));
+			right = std::max(right, std::abs(got[size_t(2 * i + 1)]));
+		}
+		QVERIFY2(left > 0.05f && right == 0.0f, qPrintable(QStringLiteral("left %1, right %2").arg(left).arg(right)));
 	}
 }
 

@@ -1884,6 +1884,33 @@ a phone could never identify). **Identify**, a button in the
     further choice not made
     (`snapping_is_a_choice_kept_and_shift_does_the_other`; with the
     setting not applied to a drag, a lane snapped with snapping off).
+  - *A meter and a pan at each strip.* The meter stands at the strip's
+    right edge, its height: the loudest sample the lane's tracks added
+    to the mix since the last tick -- as heard, the strip's level, mute
+    and pan in it, held by the engine's callback for each deck
+    (`snurra_deck::hold_peak`, beside the loudness it already measured
+    there) -- from -48 dBFS, green, yellow from -9, red from -3, as the
+    master's drawer reads; the bar falls 24 dB a second and the peak is
+    held a second and a half as a line. The pan is a knob beside the
+    name, a balance as Audacity's is for a stereo track: towards one
+    side, the other side is taken down, the middle changes nothing, so
+    no set or render made before it sounds any different; a
+    double-click puts it back in the middle. Kept as the level is, on
+    the lane's first track (`lane_pan` in `tile_state.h`, -100 to 100),
+    so a handover carries it, a set file keeps it where it was moved and
+    nowhere else, the next track takes it when the first goes, undo
+    restores it with the strip, and a render hears it
+    (`snurra_deck::pan_gains`, in the timeline's source too). The wire's
+    state is the longer for it, so a handover between this build and an
+    older one fails, as with the strip itself. On a finger the knob is a
+    finger's size and goes with the name, shown where the lane is two
+    fingers tall. **Not yet on the decks**: a window following the decks
+    sends a pan moved (`follow_changed`), and the decks keep and apply
+    the level, mute and solo but not the pan -- `src/dj.cpp`'s CHANGE
+    handler and its decks' mix are where it goes
+    (`a_lanes_strip_has_a_meter_and_a_pan`; with the peak not held,
+    the meter stays at its floor, and with the pan not in the render,
+    the right side sounds).
   **Open, ranked (the comparison's gaps in this window, each with its
   cost in the dirigent sizes):** (1) a time range chosen on the ruler or
   the lanes, looped and played, and a track split or trimmed at the
@@ -1893,7 +1920,7 @@ a phone could never identify). **Identify**, a button in the
   shown, as rekordbox's overview above its zoomed waveform -- the scroll
   bar is all there is (3); (4) lanes' heights, a lane folded small, and
   a vertical scroll past a screen's worth of lanes, which now grow the
-  window (3); (5) a meter at each strip, and a pan (2); (6) the snap's
+  window (3); (6) the snap's
   grid chosen -- a bar, a beat, a sixteenth -- where it is a beat now
   (1); (9) automation of the EQ and filter along the lane, as the
   level's envelope is (8). Whose decision: (1), (2), (4) and (9) change

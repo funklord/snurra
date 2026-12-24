@@ -831,6 +831,8 @@ void snurra_deck::render_held(float *out, int frames, int64_t present_us) {
 	}
 	const double hand = m_hand_frame.load(std::memory_order_relaxed);
 	const float level = m_level.load(std::memory_order_relaxed) * m_trim_now * m_mix.load(std::memory_order_relaxed);
+	float pan_left = 1, pan_right = 1;
+	pan_gains(m_pan.load(std::memory_order_relaxed), pan_left, pan_right);
 	const int64_t first = int64_t(std::floor(m_scratch_at));
 	const double from = m_scratch_at;
 	for (int i = 0; i < frames; ++i) {
@@ -847,8 +849,8 @@ void snurra_deck::render_held(float *out, int frames, int64_t present_us) {
 		if (!history_frame(frame, a_left, a_right) || !history_frame(frame + 1, b_left, b_right)) continue;
 		const float t = float(m_scratch_at - double(frame));
 		const float gain = level * float(std::min(1.0, std::abs(m_scratch_speed) * 4));
-		out[2 * i] += gain * (a_left + (b_left - a_left) * t);
-		out[2 * i + 1] += gain * (a_right + (b_right - a_right) * t);
+		out[2 * i] += pan_left * gain * (a_left + (b_left - a_left) * t);
+		out[2 * i + 1] += pan_right * gain * (a_right + (b_right - a_right) * t);
 	}
 	m_published_sequence.fetch_add(1, std::memory_order_acq_rel);
 	m_published_frame.store(first, std::memory_order_relaxed);
@@ -1111,6 +1113,8 @@ void snurra_deck::render_dry(float *out, int frames, int64_t present_us, float *
 		m_trim_now += std::clamp(trim - m_trim_now, -mean, mean);
 	}
 	const float level = m_level.load(std::memory_order_relaxed) * m_trim_now * m_mix.load(std::memory_order_relaxed);
+	float pan_left = 1, pan_right = 1;
+	pan_gains(m_pan.load(std::memory_order_relaxed), pan_left, pan_right);
 	const float target = playing ? level : 0.0f;
 	if (m_at_once) {
 		m_slew = target;   /* the one before it stopped at full: so it begins */
@@ -1275,13 +1279,13 @@ void snurra_deck::render_dry(float *out, int frames, int64_t present_us, float *
 		if (metered) m_scope[scope_at++ % SCOPE].store(0.5f * m_trim_now * (left + right), std::memory_order_relaxed);
 		if (sent) {
 			/* The rest dry, the sent part to the effects (render_add). */
-			out[2 * i] += gain * (left - sent_left);
-			out[2 * i + 1] += gain * (right - sent_right);
-			sent[2 * i] += gain * sent_left;
-			sent[2 * i + 1] += gain * sent_right;
+			out[2 * i] += pan_left * gain * (left - sent_left);
+			out[2 * i + 1] += pan_right * gain * (right - sent_right);
+			sent[2 * i] += pan_left * gain * sent_left;
+			sent[2 * i + 1] += pan_right * gain * sent_right;
 		} else {
-			out[2 * i] += gain * left;
-			out[2 * i + 1] += gain * right;
+			out[2 * i] += pan_left * gain * left;
+			out[2 * i + 1] += pan_right * gain * right;
 		}
 		if (!m_speed) ++m_position;   /* the stretch moved it as it read */
 		/* Just in step, off tempo 1: the stretch takes over from the next
@@ -1299,8 +1303,8 @@ void snurra_deck::render_dry(float *out, int frames, int64_t present_us, float *
 	if (m_tail_at < m_tail_len) {
 		for (int i = m_tail_from; i < frames && m_tail_at < m_tail_len; ++i, ++m_tail_at) {
 			const float w = level * (1.0f - float(m_tail_at) / float(m_tail_len));
-			out[2 * i] += w * m_tail[2 * m_tail_at];
-			out[2 * i + 1] += w * m_tail[2 * m_tail_at + 1];
+			out[2 * i] += pan_left * w * m_tail[2 * m_tail_at];
+			out[2 * i + 1] += pan_right * w * m_tail[2 * m_tail_at + 1];
 		}
 		m_tail_from = 0;
 	}

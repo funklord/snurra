@@ -61,6 +61,8 @@
 #include <QScrollBar>
 #include <QWheelEvent>
 #include <QFrame>
+#include <QElapsedTimer>
+#include <QDial>
 #include <QDialog>
 #include <QTimer>
 #include <QUuid>
@@ -465,11 +467,76 @@ static QString strip_said(const char *text, const char *about = nullptr) {
 	return QCoreApplication::translate("snurra_lane_strip", text, about);
 }
 
+/*
+ * A lane's meter, at its strip's right edge, top to bottom (the evaluation
+ * of 2026-12-24: every arranger's track head has one, and a lane's could
+ * only be heard): the loudest of what its tracks add to the mix, as heard
+ * -- the strip's level, mute and pan in it -- from -48 dBFS to 0, green,
+ * then yellow from -9 and red from -3, as the master's drawer and a DJ
+ * mixer's channel read; the peak held a second and a half as a line, the
+ * bar falling 24 dB a second. Shown from the node's tick.
+ */
+class snurra_lane_meter : public QWidget {
+public:
+	static constexpr float FLOOR = -48;
+	explicit snurra_lane_meter(QWidget *parent, int across) : QWidget(parent) {
+		setObjectName(QStringLiteral("snurra-lane-meter"));
+		setFixedWidth(across);
+		setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Expanding);
+		setAccessibleName(strip_said("The lane's meter"));
+		m_clock.start();
+	}
+	/* The loudest sample since the last, 0 for none. */
+	void show_peak(float peak) {
+		const qint64 now = m_clock.elapsed();
+		const float since = float(now - m_last) / 1000.0f;
+		m_last = now;
+		const float db = peak > 0 ? std::max(FLOOR, std::min(0.0f, 20.0f * std::log10(peak))) : FLOOR;
+		m_level = std::max(db, m_level - 24.0f * since);
+		if (db >= m_hold || now - m_held_at > 1500) {
+			m_hold = db;
+			m_held_at = now;
+		}
+		setProperty("level_db", double(m_level));
+		setProperty("hold_db", double(m_hold));
+		update();
+	}
+
+protected:
+	void paintEvent(QPaintEvent *) override {
+		QPainter painter(this);
+		const QRect inside = rect();
+		QColor ground = palette().color(QPalette::Base);
+		painter.fillRect(inside, ground);
+		const int h = inside.height();
+		auto y_of = [h](float db) { return int(std::lround(double(h) * double(-db) / double(-FLOOR))); };
+		auto colour = [](float db) { return db >= -3 ? QColor(0xc0, 0x39, 0x2b) : db >= -9 ? QColor(0xd4, 0xac, 0x0d) : QColor(0x27, 0xae, 0x60); };
+		/* Each zone's part of the bar, in its colour. */
+		const float zones[][2] = { { FLOOR, -9 }, { -9, -3 }, { -3, 0 } };
+		for (const auto &zone : zones) {
+			if (m_level <= zone[0]) break;
+			const int top = y_of(std::min(m_level, zone[1])), bottom = y_of(zone[0]);
+			painter.fillRect(QRect(0, top, width(), bottom - top), colour(zone[0]));
+		}
+		if (m_hold > FLOOR) {
+			const int y = std::min(h - 1, y_of(m_hold));
+			painter.fillRect(QRect(0, y, width(), 2), colour(m_hold));
+		}
+	}
+
+private:
+	QElapsedTimer m_clock;
+	qint64 m_last = 0, m_held_at = 0;
+	float m_level = FLOOR, m_hold = FLOOR;
+};
+
 class snurra_lane_strip : public QFrame {
 public:
 	QLabel *name;
 	QToolButton *mute, *solo;
 	QSlider *level;
+	QDial *pan;
+	snurra_lane_meter *meter;
 	std::function<void()> changed;   /* by the hand */
 
 	/* For a finger (`touch`, qtkit_finger: Android, or a screen that
@@ -484,13 +551,40 @@ public:
 		QFont small = font();
 		snurra_scale_font(small, 0.85);
 		setFont(small);
-		QVBoxLayout *column = new QVBoxLayout(this);
-		column->setContentsMargins(3, 1, 3, 1);
+		/* The meter at the right edge, the rest beside it. */
+		QHBoxLayout *across = new QHBoxLayout(this);
+		across->setContentsMargins(3, 1, 1, 1);
+		across->setSpacing(2);
+		QVBoxLayout *column = new QVBoxLayout;
 		column->setSpacing(0);
+		across->addLayout(column, 1);
+		meter = new snurra_lane_meter(this, m_touch ? 8 : 5);
+		across->addWidget(meter);
+		/* The name, and the pan beside it: a knob, Audacity's and
+		 * Ardour's track head's, its middle as it is. */
+		QHBoxLayout *top = new QHBoxLayout;
+		top->setSpacing(1);
 		name = new QLabel(this);
 		name->setObjectName(QStringLiteral("snurra-lane-name"));
 		name->setMinimumWidth(1);
-		column->addWidget(name);
+		top->addWidget(name, 1);
+		pan = new QDial(this);
+		pan->setObjectName(QStringLiteral("snurra-lane-pan"));
+		pan->setRange(-100, 100);
+		pan->setValue(0);
+		pan->setNotchesVisible(false);
+		pan->setWrapping(false);
+		pan->setFocusPolicy(Qt::NoFocus);
+		pan->setAccessibleName(strip_said("The lane's pan"));
+		pan->setFixedSize(m_touch ? QSize(snurra_tile::TOUCH, snurra_tile::TOUCH) : QSize(fontMetrics().height() + 4, fontMetrics().height() + 4));
+		if (m_touch) snurra_take_fingers(pan, true);
+		pan->installEventFilter(this);
+		connect(pan, &QDial::valueChanged, this, [this] {
+			say_pan();
+			if (changed) changed();
+		});
+		top->addWidget(pan);
+		column->addLayout(top);
 		QHBoxLayout *row = new QHBoxLayout;
 		row->setSpacing(1);
 		auto button = [this, row](const char *object, const QString &text, const QString &said) {
@@ -534,11 +628,14 @@ public:
 		row->addWidget(level, 1);
 		column->addLayout(row);
 		column->addStretch(1);
+		say_pan();
 		setFixedWidth(std::max(fontMetrics().averageCharWidth() * 16, sizeHint().width()));
 	}
 	/* As the lane's first track says, the hand's signals held. */
-	void show_lane(const QString &title, int at, bool muted, bool soloed) {
-		const QSignalBlocker hold_mute(mute), hold_solo(solo), hold_level(level);
+	void show_lane(const QString &title, int at, bool muted, bool soloed, int panned) {
+		const QSignalBlocker hold_mute(mute), hold_solo(solo), hold_level(level), hold_pan(pan);
+		pan->setValue(panned);
+		say_pan();
 		m_title = title;
 		name->setText(name->fontMetrics().elidedText(title, Qt::ElideRight, std::max(1, width() - 8)));
 		name->setToolTip(title);
@@ -554,14 +651,33 @@ protected:
 		/* A lane too low for two lines keeps its buttons, not its name --
 		 * the margins and the frame counted, which a finger's 42 px
 		 * buttons under the name left clipped by two (Xvfb, a 57 px lane). */
+		/* The pan goes with the name: a finger's knob is as high as the
+		 * buttons, and both fit only where the lane is two fingers tall. */
 		const QMargins around = layout()->contentsMargins() + contentsMargins();
-		name->setVisible(height() >= name->sizeHint().height() + mute->sizeHint().expandedTo(mute->minimumSize()).height() + around.top() + around.bottom());
+		const int top = std::max(name->sizeHint().height(), pan->height());
+		const bool room = height() >= top + mute->sizeHint().expandedTo(mute->minimumSize()).height() + around.top() + around.bottom();
+		name->setVisible(room);
+		pan->setVisible(room);
 		name->setText(name->fontMetrics().elidedText(m_title, Qt::ElideRight, std::max(1, width() - 8)));
+	}
+
+	/* A double-click on the pan puts it back in the middle. */
+	bool eventFilter(QObject *watched, QEvent *event) override {
+		if (watched == pan && event->type() == QEvent::MouseButtonDblClick) {
+			pan->setValue(0);
+			return true;
+		}
+		return QFrame::eventFilter(watched, event);
 	}
 
 private:
 	QString m_title;
 	bool m_touch = false;
+	void say_pan() {
+		const int at = pan->value();
+		const QString where = at == 0 ? strip_said("the middle") : at < 0 ? strip_said("%1 left").arg(-at) : strip_said("%1 right").arg(at);
+		pan->setToolTip(strip_said("Pan: %1. A double-click puts it in the middle.").arg(where));
+	}
 	void show_lit() {
 		mute->setStyleSheet(mute->isChecked() ? QStringLiteral("QToolButton { background: #c0392b; color: white; border-radius: 2px; }") : QString());
 		solo->setStyleSheet(solo->isChecked() ? QStringLiteral("QToolButton { background: #d4ac0d; color: black; border-radius: 2px; }") : QString());
@@ -1386,7 +1502,7 @@ bool snurra_node::strips_wanted() const {
 	for (int row : rows()) {
 		const QList<snurra_tile *> tiles = lane(row);
 		const snurra_tile *first = tiles.first();
-		if (first->lane_muted() || first->lane_solo() || first->lane_level() != 100) return true;
+		if (first->lane_muted() || first->lane_solo() || first->lane_level() != 100 || first->lane_pan() != 0) return true;
 	}
 	return false;
 }
@@ -1404,7 +1520,7 @@ void snurra_node::update_strips() {
 	const QList<int> order = rows();
 	for (int i = 0; i < m_strips.size(); ++i) {
 		const snurra_tile *first = lane(order.at(i)).first();
-		m_strips.at(i)->show_lane(first->title(), first->lane_level(), first->lane_muted(), first->lane_solo());
+		m_strips.at(i)->show_lane(first->title(), first->lane_level(), first->lane_muted(), first->lane_solo(), first->lane_pan());
 	}
 	const int room = shown && !m_strips.isEmpty() ? m_strips.first()->width() + 2 : 0;
 	if (shown != !m_strip_room->isHidden()) {
@@ -1672,9 +1788,9 @@ void snurra_node::strip_changed(int index) {
 	if (index < 0 || index >= m_strips.size() || index >= order.size()) return;
 	snurra_lane_strip *strip = m_strips.at(index);
 	snurra_tile *first = lane(order.at(index)).first();
-	first->set_lane_strip(strip->level->value(), strip->mute->isChecked(), strip->solo->isChecked());
-	qCDebug(node_log, "lane %d (%s): level %d, %s, %s", index, qPrintable(first->title()), first->lane_level(),
-	        first->lane_muted() ? "muted" : "not muted", first->lane_solo() ? "soloed" : "not soloed");
+	first->set_lane_strip(strip->level->value(), strip->mute->isChecked(), strip->solo->isChecked(), strip->pan->value());
+	qCDebug(node_log, "lane %d (%s): level %d, %s, %s, pan %d", index, qPrintable(first->title()), first->lane_level(),
+	        first->lane_muted() ? "muted" : "not muted", first->lane_solo() ? "soloed" : "not soloed", first->lane_pan());
 	apply_lanes();
 	/* Back to as it came with one lane left: the strip goes. */
 	if (strips_wanted() != m_strip_room->isVisible()) QTimer::singleShot(0, this, [this] { place_tiles(); });
@@ -1699,8 +1815,10 @@ void snurra_node::apply_lanes() {
 		/* Silenced by its strip, it looks it -- a window following the
 		 * decks too, whose mixes are all 0 for the decks' own sake. */
 		const bool silenced = strip.lane_muted || (any_solo && !strip.lane_solo);
+		const float pan = float(tiles.first()->lane_pan()) / 100.0f;
 		for (snurra_tile *tile : tiles) {
 			if (tile->deck()->mix() != gain) tile->deck()->set_mix(gain);
+			if (tile->deck()->pan() != pan) tile->deck()->set_pan(pan);
 			tile->set_lane_silenced(silenced);
 		}
 	}
@@ -2041,7 +2159,7 @@ void snurra_node::drop_tile(snurra_tile *tile) {
 	const QList<snurra_tile *> tiles = lane(tile->row());
 	if (tiles.size() > 1 && tiles.first() == tile) {
 		tiles.at(1)->set_lane_start_us(tile->lane_start_us());
-		tiles.at(1)->set_lane_strip(tile->lane_level(), tile->lane_muted(), tile->lane_solo());
+		tiles.at(1)->set_lane_strip(tile->lane_level(), tile->lane_muted(), tile->lane_solo(), tile->lane_pan());
 	}
 	const bool had_panel = tile->controls();
 	if (!m_tiles.removeOne(tile)) return;
@@ -2191,6 +2309,15 @@ void snurra_node::run_trains() {
 		}
 	}
 	follow_playhead();
+	/* Each lane's meter, from what its tracks added since the last tick. */
+	if (!m_strips.isEmpty()) {
+		const QList<int> order = rows();
+		for (int i = 0; i < m_strips.size() && i < order.size(); ++i) {
+			float peak = 0;
+			for (snurra_tile *tile : lane(order.at(i))) peak = std::max(peak, tile->deck()->take_peak());
+			m_strips.at(i)->meter->show_peak(peak);
+		}
+	}
 	const qint64 now = snurra_clock_us();
 	constexpr qint64 LEAD_US = 1500000;   /* for the next one's reader to be ahead */
 
@@ -4025,6 +4152,7 @@ void snurra_node::take(QLocalSocket *socket, const snurra_wire::message &m) {
 		 * window's own here, its strip not shown. */
 		states.first().lane_level = 100;
 		states.first().lane_muted = states.first().lane_solo = false;
+		states.first().lane_pan = 0;
 	}
 	const bool joining = !m_tiles.isEmpty();
 	int64_t begin = 0;
@@ -4064,6 +4192,7 @@ void snurra_node::take(QLocalSocket *socket, const snurra_wire::message &m) {
 			 * window -- it came in silent and was rendered so. */
 			state.lane_level = 100;
 			state.lane_muted = state.lane_solo = false;
+			state.lane_pan = 0;
 		}
 		snurra_tile *made = add_tile(state, state.playing);
 		pending.tiles << made;
@@ -5001,11 +5130,11 @@ void snurra_node::move_to_new_lane(snurra_tile *tile, int row) {
 	const QList<snurra_tile *> left = lane(tile->row());
 	if (left.size() > 1 && left.first() == tile) {
 		left.at(1)->set_lane_start_us(tile->lane_start_us());
-		left.at(1)->set_lane_strip(tile->lane_level(), tile->lane_muted(), tile->lane_solo());
+		left.at(1)->set_lane_strip(tile->lane_level(), tile->lane_muted(), tile->lane_solo(), tile->lane_pan());
 	}
 	/* Out of a train, a lane of its own as it comes; alone, its lane
 	 * moved, the strip with it. */
-	if (left.size() > 1) tile->set_lane_strip(100, false, false);
+	if (left.size() > 1) tile->set_lane_strip(100, false, false, 0);
 	for (snurra_tile *other : m_tiles)
 		if (other != tile && other->row() >= row) other->set_place(other->row() + 1, other->column());
 	tile->set_place(row, 0);
@@ -5029,6 +5158,7 @@ snurra_node::arrangement_t snurra_node::arrangement() const {
 		one.lane_level = tile->lane_level();
 		one.lane_muted = tile->lane_muted();
 		one.lane_solo = tile->lane_solo();
+		one.lane_pan = tile->lane_pan();
 		made.tracks << one;
 	}
 	for (auto it = m_crossed.cbegin(); it != m_crossed.cend(); ++it) made.crossed << qMakePair(QPointer<snurra_tile>(it.key()), it.value());
@@ -5065,8 +5195,8 @@ bool snurra_node::restore(const arrangement_t &to) {
 	for (const arrangement_t::track_t &one : to.tracks) {
 		snurra_tile *tile = one.tile;
 		const bool first_now = lane(tile->row()).first() == tile;
-		if (first_now && !first_before.contains(tile)) tile->set_lane_strip(one.lane_level, one.lane_muted, one.lane_solo);
-		else if (!first_now && first_before.contains(tile)) tile->set_lane_strip(100, false, false);
+		if (first_now && !first_before.contains(tile)) tile->set_lane_strip(one.lane_level, one.lane_muted, one.lane_solo, one.lane_pan);
+		else if (!first_now && first_before.contains(tile)) tile->set_lane_strip(100, false, false, 0);
 	}
 	m_crossed.clear();
 	for (const auto &one : to.crossed)
@@ -5101,7 +5231,7 @@ void snurra_node::edited(const char *what) {
 		for (int i = 0; i < a.tracks.size(); ++i) {
 			const arrangement_t::track_t &x = a.tracks.at(i), &y = b.tracks.at(i);
 			if (x.tile != y.tile || x.row != y.row || x.column != y.column || x.lane_start_us != y.lane_start_us || x.overlap_us != y.overlap_us
-			    || x.envelope != y.envelope || x.lane_level != y.lane_level || x.lane_muted != y.lane_muted || x.lane_solo != y.lane_solo)
+			    || x.envelope != y.envelope || x.lane_level != y.lane_level || x.lane_muted != y.lane_muted || x.lane_solo != y.lane_solo || x.lane_pan != y.lane_pan)
 				return false;
 		}
 		return true;

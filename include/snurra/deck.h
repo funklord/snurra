@@ -169,6 +169,24 @@ public:
 	 * uses: a deck crossed over by a handover keeps its side's gain. */
 	void set_mix(float mix) { m_mix.store(mix, std::memory_order_relaxed); }
 	float mix() const { return m_mix.load(std::memory_order_relaxed); }
+	/* Where it stands between the sides, -1 left to 1 right, 0 as it is:
+	 * a balance -- each side kept at full towards its own end, the other
+	 * taken down -- as a stereo track's pan is in Audacity, so the middle
+	 * changes nothing (a lane's strip, project.md sec 3b). */
+	void set_pan(float pan) { m_pan.store(pan < -1 ? -1 : pan > 1 ? 1 : pan, std::memory_order_relaxed); }
+	float pan() const { return m_pan.load(std::memory_order_relaxed); }
+	static void pan_gains(float pan, float &left, float &right) {
+		left = pan > 0 ? 1.0f - pan : 1.0f;
+		right = pan < 0 ? 1.0f + pan : 1.0f;
+	}
+	/* The loudest sample it added to the mix since this was last asked,
+	 * as heard -- every gain and the pan applied: a lane's meter. The
+	 * engine's callback holds it (hold_peak). */
+	float take_peak() { return m_peak.exchange(0.0f, std::memory_order_relaxed); }
+	void hold_peak(float peak) {
+		float was = m_peak.load(std::memory_order_relaxed);
+		while (peak > was && !m_peak.compare_exchange_weak(was, peak, std::memory_order_relaxed)) {}
+	}
 	/* The gain the callback last gave a frame -- level, trim, mix, fade
 	 * and envelope together: what is heard of it, for a meter that shows
 	 * the automation moving (project.md sec 3f). 0 while silent. */
@@ -545,6 +563,8 @@ private:
 	std::atomic<bool> m_playing;
 	std::atomic<float> m_level;
 	std::atomic<float> m_mix{ 1 };
+	std::atomic<float> m_pan{ 0 };
+	std::atomic<float> m_peak{ 0 };
 	std::atomic<float> m_heard_gain{ 0 };
 	std::atomic<bool> m_metered{ false };
 	snurra_loudness_meter m_loudness;
