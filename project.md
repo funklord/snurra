@@ -1911,19 +1911,33 @@ a phone could never identify). **Identify**, a button in the
     (`a_lanes_strip_has_a_meter_and_a_pan`; with the peak not held,
     the meter stays at its floor, and with the pan not in the render,
     the right side sounds).
+  - *An overview of the whole set while zoomed*, rekordbox's above its
+    zoomed waveform, Ableton's above its arrangement: a thin strip
+    across the window over the ruler, every lane's tracks a bar in its
+    own band from the set's start to its end -- dimmed where its strip
+    silences it -- the part in view shaded and outlined, and the
+    playhead. A press or a drag there brings the view to that time,
+    centred as far as the set's ends let it, read from the timeline's
+    width and then from where the time is on the tracks, as the zoom's
+    own keeping of the time under the pointer is. Shown with the scroll
+    bar, while zoomed; fitted, the lanes are the overview
+    (`snurra_overview`, `look_at`;
+    `a_zoomed_set_has_an_overview_that_brings_the_view`; with the press
+    not moving the view, it stays where the zoom put it).
   **Open, ranked (the comparison's gaps in this window, each with its
-  cost in the dirigent sizes):** (1) a time range chosen on the ruler or
-  the lanes, looped and played, and a track split or trimmed at the
-  playhead -- Audacity's and Ableton's selection, rekordbox's edit mode
-  (5); (2) named markers on the ruler across the set, Ableton's
-  locators (3); (3) an overview of the whole set while zoomed, the place
-  shown, as rekordbox's overview above its zoomed waveform -- the scroll
-  bar is all there is (3); (4) lanes' heights, a lane folded small, and
-  a vertical scroll past a screen's worth of lanes, which now grow the
-  window (3); (6) the snap's
+  cost in the dirigent sizes; renumbered 2026-12-24 as the five above
+  were taken):** (1) a time range chosen on the ruler or the lanes,
+  looped and played, and a track split or trimmed at the playhead --
+  Audacity's and Ableton's selection, rekordbox's edit mode (5); (2)
+  named markers on the ruler across the set, Ableton's locators (3);
+  (3) lanes' heights, a lane folded small, and a vertical scroll past a
+  screen's worth of lanes, which now grow the window (3); (4) the snap's
   grid chosen -- a bar, a beat, a sixteenth -- where it is a beat now
-  (1); (9) automation of the EQ and filter along the lane, as the
-  level's envelope is (8). Whose decision: (1), (2), (4) and (9) change
+  (1); (5) a lane's pan kept and heard by the decks a player is opened
+  onto, as its level is -- sent, not applied, in `src/dj.cpp` (1); (6)
+  the ruler's "snap" a finger's size, where the menu is a finger's way
+  now (1); (7) automation of the EQ and filter along the lane, as the
+  level's envelope is (8). Whose decision: (1), (2), (3) and (7) change
   what the window is and are the holder's; the rest are this section's
   to take in order.
 

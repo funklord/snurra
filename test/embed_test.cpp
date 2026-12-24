@@ -425,6 +425,7 @@ private slots:
 	void the_set_clock_says_bars_and_beats_too();
 	void snapping_is_a_choice_kept_and_shift_does_the_other();
 	void a_lanes_strip_has_a_meter_and_a_pan();
+	void a_zoomed_set_has_an_overview_that_brings_the_view();
 	void the_timeline_zooms_about_the_pointer_and_scrolls();
 	void a_lanes_move_a_fade_and_a_lane_change_undo_and_redo();
 	void a_zoomed_timeline_ends_where_its_tracks_do();
@@ -2099,6 +2100,67 @@ void embed_test::a_lanes_strip_has_a_meter_and_a_pan() {
 		}
 		QVERIFY2(left > 0.05f && right == 0.0f, qPrintable(QStringLiteral("left %1, right %2").arg(left).arg(right)));
 	}
+}
+
+/*
+ * The whole set over the lanes while zoomed (the evaluation of
+ * 2026-12-24: the scroll bar was all that said where the view was;
+ * rekordbox's overview above its zoomed waveform): every lane's track in
+ * it, the part in view, and a press there brings the view, centred.
+ * Fitted, it is not there.
+ */
+void embed_test::a_zoomed_set_has_an_overview_that_brings_the_view() {
+	snurra_node node;
+	snurra_tile_state a_state = placed(QStringLiteral("a"), 0, 0);
+	a_state.duration_us = 60000000;
+	snurra_tile_state b_state = placed(QStringLiteral("b"), 1, 0);
+	b_state.duration_us = 30000000;
+	b_state.lane_start_us = 20000000;
+	snurra_tile *a = node.add_tile(a_state);
+	snurra_tile *b = node.add_tile(b_state);
+	node.move(0, 0);
+	node.resize(700, 300);
+	node.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&node));
+	QTRY_VERIFY_WITH_TIMEOUT(a->length_frames() > 0 && b->length_frames() > 0, 3000);
+	QWidget *overview = node.findChild<QWidget *>(QStringLiteral("snurra-overview"));
+	QVERIFY(overview);
+	QVERIFY(!overview->isVisible());
+	for (int i = 0; i < 3; ++i) QTest::keyClick(&node, Qt::Key_1, Qt::ControlModifier);
+	QScrollBar *scroll = node.findChild<QScrollBar *>(QStringLiteral("snurra-timeline-scroll"));
+	QVERIFY(scroll);
+	QTRY_VERIFY_WITH_TIMEOUT(overview->isVisible() && scroll->maximum() > 0, 2000);
+	QTest::qWait(100);
+	auto view = [overview] {
+		overview->repaint();
+		return overview->property("view").toPointF();
+	};
+	/* Over the lanes, across the window, and the lanes not covered. */
+	QVERIFY(overview->geometry().bottom() < a->geometry().top());
+	QVERIFY(overview->width() >= node.width() - 8);
+	if (qEnvironmentVariableIsSet("SNURRA_SHOTS")) node.grab().save(QStringLiteral("%1/overview.png").arg(qEnvironmentVariable("SNURRA_SHOTS")));
+	QPointF seen = view();
+	QCOMPARE(overview->property("spans").toList().size(), 2);
+	QVERIFY2(seen.x() >= 0 && seen.y() > seen.x() && seen.y() - seen.x() < 0.7 && seen.y() <= 1.0,
+	         qPrintable(QStringLiteral("%1 to %2").arg(seen.x()).arg(seen.y())));
+	const double wide = seen.y() - seen.x();
+	/* Pressed three quarters along: the view there, centred, as wide. */
+	QTest::mouseClick(overview, Qt::LeftButton, {}, QPoint(int(overview->width() * 0.75), overview->height() / 2));
+	seen = view();
+	QVERIFY2(std::abs((seen.x() + seen.y()) / 2 - 0.75) < 0.03 && std::abs(seen.y() - seen.x() - wide) < 0.03,
+	         qPrintable(QStringLiteral("%1 to %2, %3 wide before").arg(seen.x()).arg(seen.y()).arg(wide)));
+	QVERIFY(scroll->value() > 0);
+	/* Dragged to the start: as far left as it goes. */
+	QTest::mousePress(overview, Qt::LeftButton, {}, QPoint(int(overview->width() * 0.5), overview->height() / 2));
+	QMouseEvent move(QEvent::MouseMove, QPointF(2, overview->height() / 2.0), overview->mapToGlobal(QPointF(2, overview->height() / 2.0)), Qt::NoButton,
+	                 Qt::LeftButton, {});
+	QCoreApplication::sendEvent(overview, &move);
+	QTest::mouseRelease(overview, Qt::LeftButton, {}, QPoint(2, overview->height() / 2));
+	QTRY_COMPARE_WITH_TIMEOUT(scroll->value(), 0, 1000);
+	QVERIFY(view().x() < 0.02);
+	/* Fitted again, it goes. */
+	QTest::keyClick(&node, Qt::Key_F, Qt::ControlModifier);
+	QTRY_VERIFY_WITH_TIMEOUT(!overview->isVisible(), 2000);
 }
 
 /*

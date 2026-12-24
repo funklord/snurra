@@ -23,6 +23,7 @@ class QLabel;
 class QToolButton;
 class snurra_ruler;
 class snurra_lane_strip;
+class snurra_overview;
 class snurra_lanes_layout;
 class QLocalServer;
 class QLocalSocket;
@@ -375,6 +376,9 @@ private:
 	QWidget *m_margin_cover[2] = { nullptr, nullptr };   /* left and right of the lanes, zoomed */
 	/* The beats and bars along the top (sec 3b). */
 	QWidget *m_ruler = nullptr;
+	snurra_overview *m_overview = nullptr;   /* the whole set, while zoomed */
+	void fill_overview(snurra_overview &made) const;
+	void look_at(int64_t time);
 	void fill_ruler(snurra_ruler &made) const;
 	int64_t ruler_now() const;
 	/* Where the set ends on its timeline: the last of its lanes' ends. */

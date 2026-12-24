@@ -379,6 +379,96 @@ protected:
 };
 
 /*
+ * The whole set while the timeline is zoomed (the evaluation of
+ * 2026-12-24: zoomed in, a scroll bar was all that said where the view
+ * was; rekordbox has an overview above its zoomed waveform, Ableton one
+ * above its arrangement): a thin strip across the window, every lane's
+ * tracks a bar in its own band from the set's start to its end, the part
+ * in view outlined, and the playhead. A press or a drag there brings the
+ * view to that time, centred on it. What it draws it is asked for at
+ * each paint (`fill`), as the ruler is.
+ */
+class snurra_overview : public QWidget {
+public:
+	struct span {
+		int lane;
+		int64_t from, to;   /* timeline frames */
+		bool silenced;      /* its lane muted, or left out by a solo */
+	};
+	std::vector<span> spans;
+	int lanes = 0;
+	int64_t end = 0;              /* the set's end, or the view's if later */
+	int64_t view_from = 0, view_to = 0;
+	int64_t now = -1;
+	std::function<void(snurra_overview &)> fill;
+	std::function<void(int64_t time)> on_press;   /* the view to there */
+
+	explicit snurra_overview(QWidget *parent, bool touch) : QWidget(parent) {
+		setObjectName(QStringLiteral("snurra-overview"));
+		setAttribute(Qt::WA_StyledBackground);
+		setStyleSheet(QStringLiteral("#snurra-overview { background: palette(window); }"));
+		setFixedHeight(touch ? snurra_tile::TOUCH * 2 / 3 : fontMetrics().height());
+		setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+		setCursor(Qt::PointingHandCursor);
+		setAccessibleName(QCoreApplication::translate("snurra_node", "The whole set"));
+		setToolTip(QCoreApplication::translate("snurra_node", "The whole set, the part in view outlined: press or drag to look there"));
+	}
+	int64_t time_at(double x) const { return end <= 0 || width() <= 0 ? 0 : int64_t(std::llround(std::clamp(x / width(), 0.0, 1.0) * double(end))); }
+
+protected:
+	void mousePressEvent(QMouseEvent *event) override {
+		if (event->button() != Qt::LeftButton || !on_press) return QWidget::mousePressEvent(event);
+		on_press(time_at(event->position().x()));
+		event->accept();
+	}
+	void mouseMoveEvent(QMouseEvent *event) override {
+		if (!(event->buttons() & Qt::LeftButton) || !on_press) return QWidget::mouseMoveEvent(event);
+		on_press(time_at(event->position().x()));
+		event->accept();
+	}
+	void paintEvent(QPaintEvent *event) override {
+		QWidget::paintEvent(event);
+		spans.clear();
+		lanes = 0;
+		end = 0;
+		view_from = view_to = 0;
+		now = -1;
+		if (fill) fill(*this);
+		QVariantList seen;
+		for (const span &one : spans) seen << QPointF(double(one.from), double(one.to));
+		setProperty("spans", seen);
+		setProperty("view", end > 0 ? QPointF(double(view_from) / double(end), double(view_to) / double(end)) : QPointF());
+		if (end <= 0 || lanes <= 0) return;
+		QPainter painter(this);
+		const double w = width(), h = height();
+		auto x_of = [&](int64_t at) { return double(at) / double(end) * w; };
+		painter.fillRect(rect(), palette().color(QPalette::Base));
+		const double band = (h - 2) / lanes;
+		/* The text's colour, faint: Mid on Base was all but unseen on a
+		 * dark desktop (Xvfb, 2026-12-24). */
+		QColor track = palette().color(QPalette::Text), dim = track;
+		track.setAlphaF(0.45f);
+		dim.setAlphaF(0.15f);
+		for (const span &one : spans) {
+			const QRectF place(x_of(one.from), 1 + band * one.lane + (band >= 4 ? 0.5 : 0), std::max(1.0, x_of(one.to) - x_of(one.from)),
+			                   std::max(1.0, band - (band >= 4 ? 1 : 0)));
+			painter.fillRect(place, one.silenced ? dim : track);
+		}
+		/* The view: shaded and outlined. */
+		QColor shade = palette().color(QPalette::Highlight);
+		shade.setAlphaF(0.25f);
+		const QRectF view(x_of(view_from), 0, std::max(2.0, x_of(view_to) - x_of(view_from)), h);
+		painter.fillRect(view, shade);
+		painter.setPen(palette().color(QPalette::Highlight));
+		painter.drawRect(view.adjusted(0.5, 0.5, -0.5, -0.5));
+		if (now >= 0) {
+			painter.setPen(palette().color(QPalette::Text));
+			painter.drawLine(QPointF(x_of(now), 0), QPointF(x_of(now), h));
+		}
+	}
+};
+
+/*
  * The lanes' grid, held by a layout of its own so the window can say where
  * its lanes have landed: every time the grid is laid out its tiles have
  * their places, and `placed` puts each lane's strip beside its lane
@@ -868,6 +958,11 @@ snurra_node::snurra_node(QWidget *parent) : QWidget(parent) {
 	 * and the lanes start where the strips end, so its scale is the
 	 * lanes' alone. Room kept for the strips by a spacer in each row, the
 	 * strips themselves placed beside their lanes (place_strips). */
+	m_overview = new snurra_overview(this, qtkit_finger());
+	m_overview->fill = [this](snurra_overview &made) { fill_overview(made); };
+	m_overview->on_press = [this](int64_t at) { look_at(at); };
+	m_overview->hide();   /* while zoomed */
+	outer->addWidget(m_overview);
 	QHBoxLayout *ruler_row = new QHBoxLayout;
 	ruler_row->setSpacing(0);
 	m_strip_room_ruler = new QWidget(this);
@@ -1725,6 +1820,8 @@ void snurra_node::relay_timeline() {
 	m_scroll_bar->setValue(m_lanes->scroll);
 	if (zoomed != !m_scroll_bar->isHidden()) {
 		m_scroll_bar->setVisible(zoomed);
+		m_overview->setVisible(zoomed);
+		qCDebug(node_log, "the set's overview %s", zoomed ? "shown: the timeline is zoomed" : "hidden: the timeline fits the window");
 		/* As tall as it now is, where it is: fit_to_drawers keeps its
 		 * first track in place on the screen, and that track has just
 		 * been scrolled (the window walked right by it, seen on Xvfb). */
@@ -1738,7 +1835,48 @@ void snurra_node::relay_timeline() {
 		});
 	}
 	if (m_ruler) m_ruler->update();
+	m_overview->update();
 	reshape();
+}
+
+/* What the overview shows: every lane's tracks, the view, the playhead. */
+void snurra_node::fill_overview(snurra_overview &made) const {
+	const QList<int> order = rows();
+	made.lanes = int(order.size());
+	for (int i = 0; i < order.size(); ++i) {
+		const QList<snurra_tile *> tiles = lane(order.at(i));
+		for (int k = 0; k < tiles.size(); ++k) {
+			const int64_t from = lane_start(tiles.at(k));
+			const int64_t to = k + 1 < tiles.size() ? lane_start(tiles.at(k + 1)) : from + timeline_length(tiles.at(k));
+			made.spans.push_back({ i, from, std::max(to, from + 1), tiles.at(k)->lane_silenced() });
+		}
+	}
+	const QRect room = m_lanes->geometry();
+	if (room.isValid()) {
+		made.view_from = std::max<int64_t>(0, time_at_x(room.left()));
+		made.view_to = std::max(made.view_from, time_at_x(room.right()));
+	}
+	made.end = std::max(set_end(), made.view_to);
+	made.now = ruler_now();
+}
+
+/* The zoomed view brought to `time`, centred on it as far as the set's
+ * ends let it: from the timeline's width first, then by where the time
+ * is on the tracks laid out there, which a short track's least width
+ * bends. */
+void snurra_node::look_at(int64_t time) {
+	const QRect room = m_lanes->geometry();
+	if (m_lanes->zoom <= 1 || !room.isValid() || m_tiles.isEmpty()) return;
+	const int centre = room.left() + room.width() / 2;
+	const double total = double(std::max<int64_t>(1, std::max(m_timeline_frames, set_end())));
+	m_lanes->scroll = int(std::lround(double(time) / total * m_lanes->laid_width(room.width()))) - room.width() / 2;
+	relay_timeline();
+	const int x = x_at_time(time);
+	if (x >= 0 && x != centre) {
+		m_lanes->scroll += x - centre;
+		relay_timeline();
+	}
+	qCDebug(node_log, "the view brought to %.2f s from the overview: scrolled %d px", double(time) / m_engine->rate(), m_lanes->scroll);
 }
 
 /* Across the window, where timeline frame `at` is on the tracks; -1 on
@@ -2113,6 +2251,7 @@ void snurra_node::reshape() {
 			if (part && part->isVisible()) shape += part->geometry().adjusted(-2, -2, 2, 2);
 		};
 		add(m_bar);
+		add(m_overview);
 		add(m_ruler);
 		for (snurra_lane_strip *strip : m_strips) add(strip);
 		add(m_scroll_bar);
@@ -2306,6 +2445,7 @@ void snurra_node::run_trains() {
 		if (now != m_ruler_now) {
 			m_ruler_now = now;
 			m_ruler->update();
+			if (m_overview->isVisible()) m_overview->update();
 		}
 	}
 	follow_playhead();
