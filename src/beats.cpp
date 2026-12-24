@@ -838,9 +838,13 @@ static snurra_beat_grid grid_of(const onsets_t &found, int rate, const std::func
 	/* Or its double: the autocorrelation, weighted toward LIKELIEST, can
 	 * take kick to kick for the beat where a snare stands between them --
 	 * drum and bass at 175 read as 87.5. Where the line half a period on
-	 * carries a beat of its own, it is one. */
+	 * carries a beat of its own, it is one -- where the double is as
+	 * clear and as loud a beat as the tempo was: a grid lost to a double
+	 * that folds to nothing is worse than the half (a deck's own reading
+	 * of a noise at 88 BPM found none, 2026-12-24). */
 	if (!halved && 60 * hops_a_second / (period / 2) <= FASTEST * EDGE && between_is_a_beat(found, period, fold(found.body, period).phase)) {
-		qCDebug(beats_log, "%.2f BPM doubled: the line between its beats has a band of its own", 60 * hops_a_second / period);
+		const double single = period;
+		const fold_t single_chosen = chosen;
 		period = period / 2;
 		double span_fast = 0.005 * period;
 		chosen = fold(strength, period);
@@ -857,6 +861,15 @@ static snurra_beat_grid grid_of(const onsets_t &found, int rate, const std::func
 			}
 			span_fast = 4 * span_fast / STEPS;
 			chosen = fold(strength, period);
+		}
+		const double clear = chosen.mean > 0 ? chosen.peak / chosen.mean : 0;
+		const double loud = fold_at(strength, period, chosen.phase).peak / (double(strength.size()) / period);
+		if (clear < CLEAR || loud < AUDIBLE) {
+			qCDebug(beats_log, "%.2f BPM kept, not doubled: the double's beat is not clear, %.2f, or loud, %.2f", 60 * hops_a_second / single, clear, loud);
+			period = single;
+			chosen = single_chosen;
+		} else {
+			qCDebug(beats_log, "%.2f BPM doubled: the line between its beats has a band of its own", 60 * hops_a_second / single);
 		}
 	}
 	grid.confidence = chosen.mean > 0 ? chosen.peak / chosen.mean : 0;
