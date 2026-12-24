@@ -385,6 +385,8 @@ private slots:
 	void a_decks_long_title_is_cut_with_an_ellipsis();
 	void every_layouts_deck_shows_its_numbers_whole();
 	void a_decks_time_shows_played_or_left_as_chosen();
+	void a_decks_head_counts_the_beat_in_its_phrase_and_to_what_comes();
+	void a_decks_head_shows_its_tempo_range_and_key_lock();
 	void the_mixer_strips_are_each_decks_own();
 	void a_strips_spectrum_behind_its_eq_shows_the_eq_and_can_be_off();
 	void no_control_shows_twice_on_the_decks();
@@ -7644,6 +7646,132 @@ void embed_test::a_decks_head_warns_of_the_end_and_says_if_its_key_mixes() {
 	b = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-b"))->findChild<snurra_deck_head *>();
 	QTRY_COMPARE_WITH_TIMEOUT(b->key_match(), 0, 5000);
 	tile_a->set_playing(false);
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
+}
+
+/* A track of `seconds` with a grid of `bpm` cached for it, beats from 0. */
+static QString made_with_grid(const QTemporaryDir &dir, const QString &name, int seconds, double bpm, int key = -1) {
+	const QString path = dir.filePath(name);
+	QFile file(path);
+	if (!file.open(QIODevice::WriteOnly)) return QString();
+	file.write(make_wav_of(seconds * 48000, [](int i) { return (i / 2400) % 2 ? 12000 : 0; }));
+	file.close();
+	snurra_beat_grid grid;
+	grid.period = 48000 * 60 / bpm;
+	grid.first = 0;
+	grid.confidence = 10;
+	grid.rate = 48000;
+	grid.key = key;
+	snurra_cache_beats(path, -1, grid);
+	return path;
+}
+
+/*
+ * The beat counter on a deck's head, as rekordbox's, Traktor's and
+ * Engine's: bar.beat in a phrase of eight bars, or four where a click on
+ * it chooses so, from the track's grid; and the beats to the next hot
+ * cue, or to the loop's end while it loops.
+ */
+void embed_test::a_decks_head_counts_the_beat_in_its_phrase_and_to_what_comes() {
+#ifdef CONFIG_SNURRA_DJ
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("decks/phrase"));
+	auto clean = qScopeGuard([] { snurra_deck_head::choose_phrase_bars(8); });
+	snurra_deck_head::choose_phrase_bars(8);
+	QTemporaryDir dir;
+	const QString path = made_with_grid(dir, QStringLiteral("count.wav"), 40, 120);
+	QVERIFY(!path.isEmpty());
+	snurra_dj dj;
+	dj.resize(1200, 900);
+	dj.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&dj));
+	snurra_media media;
+	media.path = path;
+	QVERIFY(dj.load(0, media));
+	QWidget *place = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"));
+	snurra_deck_head *head = place->findChild<snurra_deck_head *>();
+	snurra_tile *tile = place->findChild<snurra_tile *>();
+	QVERIFY(head && tile);
+	QTRY_COMPARE_WITH_TIMEOUT(head->bpm_text(), QStringLiteral("120.0"), 5000);
+	QTRY_COMPARE_WITH_TIMEOUT(head->count_text(), QStringLiteral("1.1"), 2000);
+	QCOMPARE(head->ahead_text(), QString());   /* no cue, no loop: nothing comes */
+	/* Half a second a beat: 10.6 s is beat 21 from 0, the sixth bar's
+	 * second beat. */
+	tile->deck()->seek(int64_t(10.6 * 48000));
+	QTRY_COMPARE_WITH_TIMEOUT(head->count_text(), QStringLiteral("6.2"), 2000);
+	QCOMPARE(head->beat_counted(), int64_t(21));
+	/* 17.6 s, beat 35: the ninth bar, the next phrase's first. */
+	tile->deck()->seek(int64_t(17.6 * 48000));
+	QTRY_COMPARE_WITH_TIMEOUT(head->count_text(), QStringLiteral("1.4"), 2000);
+	/* A hot cue at 15 s, then back to 10.6: 8.8 beats to it, the 9th. */
+	tile->deck()->seek(15 * 48000);
+	QTRY_VERIFY_WITH_TIMEOUT(std::abs(tile->frame_now() - 15 * 48000) < 480, 2000);
+	tile->hot_cue(0);
+	QVERIFY(tile->hot_cue_us(0) >= 0);
+	tile->deck()->seek(int64_t(10.6 * 48000));
+	QTRY_COMPARE_WITH_TIMEOUT(head->ahead_text(), QStringLiteral("cue 9"), 2000);
+	QCOMPARE(head->beats_ahead(), 9);
+	/* A click on the count: phrases of four bars, every deck's, kept. */
+	QLabel *count = place->findChild<QLabel *>(QStringLiteral("snurra-deck-count"));
+	QVERIFY(count && count->isVisible());
+	QVERIFY2(count->width() >= count->sizeHint().width(), qPrintable(QStringLiteral("%1 of %2").arg(count->width()).arg(count->sizeHint().width())));
+	QTest::mouseClick(count, Qt::LeftButton);
+	QCOMPARE(snurra_deck_head::phrase_bars(), 4);
+	QCOMPARE(QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("decks/phrase")).toInt(), 4);
+	QTRY_COMPARE_WITH_TIMEOUT(head->count_text(), QStringLiteral("2.2"), 2000);
+	/* Looping, what comes is the loop's end. */
+	tile->set_loop(true);
+	QVERIFY(tile->looping());
+	QTRY_VERIFY_WITH_TIMEOUT(head->ahead_text().startsWith(QStringLiteral("loop ")), 2000);
+	const int to_end = int(std::ceil(double(tile->loop_to() - tile->frame_now()) / 24000 - 1e-6));
+	QCOMPARE(head->beats_ahead(), to_end);
+	tile->set_loop(false);
+	/* And eight again, the default, kept as no key. */
+	QTest::mouseClick(count, Qt::LeftButton);
+	QCOMPARE(snurra_deck_head::phrase_bars(), 8);
+	QVERIFY(!QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).contains(QStringLiteral("decks/phrase")));
+	if (qEnvironmentVariableIsSet("SNURRA_SHOTS")) dj.grab().save(QStringLiteral("%1/head-count.png").arg(qEnvironmentVariable("SNURRA_SHOTS")));
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
+}
+
+/* The tempo fader's reach and key lock on the head, as Traktor's and
+ * rekordbox's say them: "+-16%" (the sign the plus-minus) by default,
+ * a range chosen in its place; a padlock while key lock holds. */
+void embed_test::a_decks_head_shows_its_tempo_range_and_key_lock() {
+#ifdef CONFIG_SNURRA_DJ
+	QTemporaryDir dir;
+	const QString path = made_with_grid(dir, QStringLiteral("range.wav"), 10, 120, 9);
+	QVERIFY(!path.isEmpty());
+	snurra_dj dj;
+	dj.resize(1200, 900);
+	dj.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&dj));
+	snurra_media media;
+	media.path = path;
+	QVERIFY(dj.load(0, media));
+	QWidget *place = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"));
+	snurra_deck_head *head = place->findChild<snurra_deck_head *>();
+	snurra_tile *tile = place->findChild<snurra_tile *>();
+	QVERIFY(head && tile);
+	const int range_was = snurra_tile::chosen_tempo_range();
+	auto back = qScopeGuard([range_was] { snurra_tile::choose_tempo_range(range_was); });
+	tile->set_tempo_range(160);
+	QTRY_COMPARE_WITH_TIMEOUT(head->range_text(), QStringLiteral("\u00b116%"), 2000);
+	tile->set_tempo_range(60);
+	QTRY_COMPARE_WITH_TIMEOUT(head->range_text(), QStringLiteral("\u00b16%"), 2000);
+	QLabel *range = place->findChild<QLabel *>(QStringLiteral("snurra-deck-range"));
+	QVERIFY(range && range->isVisible() && range->width() >= range->sizeHint().width());
+	tile->set_key_lock(false);
+	QTRY_VERIFY_WITH_TIMEOUT(!head->lock_shown(), 2000);
+	tile->set_key_lock(true);
+	QTRY_VERIFY_WITH_TIMEOUT(head->lock_shown(), 2000);
+	QWidget *lock = place->findChild<QWidget *>(QStringLiteral("snurra-deck-key-lock"));
+	QVERIFY(lock && lock->isVisible());
+	tile->set_key_lock(false);
+	QTRY_VERIFY_WITH_TIMEOUT(!head->lock_shown(), 2000);
 #else
 	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
 #endif

@@ -6,6 +6,8 @@
 #include <QPointer>
 #include <QString>
 
+#include <cstdint>
+
 class QWidget;
 
 class QLabel;
@@ -46,6 +48,10 @@ public:
 	/* The deck its phase meter is read against: the one heard most, set
 	 * by the deck view; none, or itself, shows no meter. */
 	void set_leader(snurra_tile *leader);
+	/* Laid out for a finger: the small words under the key -- the beat
+	 * counted, what comes, the tempo's range -- ask no width of the
+	 * deck's row, and are drawn where they fit what is left. */
+	void set_touch(bool touch);
 	/* How far its beat is from the leader's, as the meter under its
 	 * tempo shows it: a beat's fraction, -0.5 to 0.5, ahead positive;
 	 * NaN where there is nothing to show (Traktor's phase meter). */
@@ -55,6 +61,22 @@ public:
 	QString key_text() const;
 	QString left_text() const;
 	QString artist_text() const;
+	/* The beat counter: "bar.beat" in the phrase, and what comes --
+	 * "cue 12", "loop 3" -- empty where it cannot be said. */
+	QString count_text() const;
+	QString ahead_text() const;
+	/* The tempo fader's reach shown, "+-8%" with its sign, and whether the padlock
+	 * of key lock is. */
+	QString range_text() const;
+	bool lock_shown() const;
+	/* The beat it counts, from the grid's first, and the beats to what
+	 * comes, -1 nothing. */
+	int64_t beat_counted() const { return m_beat; }
+	int beats_ahead() const { return m_ahead_beats; }
+	/* Bars a phrase: 8, or 4 where chosen; a click on the count
+	 * switches every deck's, kept as `decks/phrase`. */
+	static int &phrase_bars();
+	static void choose_phrase_bars(int bars);
 	/* The time left warning that the end is near: its last ENDING_S
 	 * seconds, while it plays. */
 	bool ending() const { return m_ending; }
@@ -75,6 +97,8 @@ private:
 	void show_ending(bool ending);
 	void relay_out_if_wider();
 	void show_key_match(int mixes);
+	void count_beats(snurra_tile *tile);
+	void reserve_words(bool held);
 
 	int m_deck;
 	QString m_empty_text;
@@ -85,7 +109,10 @@ private:
 	bool m_ending = false;
 	bool m_ending_lit = false;
 	int m_key_match = -1;
-	int m_wide[4] = { -1, -1, -1, -1 };   /* the numbers' widths last laid out */
+	int64_t m_beat = 0;
+	int m_ahead_beats = -1;
+	static constexpr int WIDE = 7;
+	int m_wide[WIDE] = { -1, -1, -1, -1, -1, -1, -1 };   /* the numbers' widths last laid out */
 	QWidget *m_phase;
 	QLabel *m_letter;
 	QLabel *m_title;
@@ -94,6 +121,11 @@ private:
 	QLabel *m_key;
 	QLabel *m_tempo;
 	QLabel *m_left;
+	QLabel *m_count;
+	QLabel *m_ahead;
+	QLabel *m_range;
+	QWidget *m_lock;
+	QWidget *m_under;
 	QToolButton *m_play;
 	QToolButton *m_cue;
 	QToolButton *m_sync;

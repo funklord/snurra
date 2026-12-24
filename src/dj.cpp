@@ -1450,6 +1450,7 @@ public:
 	}
 	void touch_deck(dj_deck *deck, bool touch) {
 		deck->touched = touch;
+		deck->head->set_touch(touch);
 		for (const char *name : { "transport", "load", "tools" }) {
 			QWidget *part = deck->parts.value(QLatin1String(name));
 			QList<QToolButton *> buttons = part->findChildren<QToolButton *>();

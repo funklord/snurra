@@ -26,6 +26,7 @@
 #include <QTimer>
 #include <QToolButton>
 
+#include <algorithm>
 #include <cmath>
 
 Q_LOGGING_CATEGORY(deck_head_log, "snurra.deck_head", QtInfoMsg)
@@ -46,6 +47,71 @@ protected:
 		if (fontMetrics().horizontalAdvance(text()) > contentsRect().width()) return;
 		QLabel::paintEvent(event);
 	}
+};
+
+/*
+ * A row that never holds its part wider, and for a finger asks no width
+ * at all: it has what the part's other rows make room for, and what does
+ * not fit there is not drawn (whole_label). Elsewhere it asks what its
+ * words need, which a deck on a desktop has.
+ */
+class asks_no_width : public QWidget {
+public:
+	using QWidget::QWidget;
+	bool modest = false;
+	QSize sizeHint() const override {
+		const QSize wish = QWidget::sizeHint();
+		return { modest ? 0 : wish.width(), wish.height() };
+	}
+	QSize minimumSizeHint() const override { return { 0, QWidget::minimumSizeHint().height() }; }
+	/* Its words their own widths, where they are given them. */
+	void ask_words(bool shares) {
+		for (QLabel *one : findChildren<QLabel *>()) one->setSizePolicy(shares ? QSizePolicy::Ignored : QSizePolicy::Preferred, QSizePolicy::Preferred);
+	}
+};
+
+/*
+ * A padlock, drawn, where key lock holds the key: no font here need have
+ * one, and the head's row keeps its room whether it is shown or not.
+ */
+class lock_mark : public QWidget {
+public:
+	explicit lock_mark(QWidget *parent) : QWidget(parent) {
+		setObjectName(QStringLiteral("snurra-deck-key-lock"));
+		setAccessibleName(QObject::tr("Key lock shown"));
+		const int side = std::max(7, fontMetrics().height() * 2 / 3);
+		setFixedSize(side, side);
+	}
+	void show_locked(bool on) {
+		if (on == m_on) return;
+		m_on = on;
+		setToolTip(on ? QObject::tr("Key lock: the tempo moves, the key stays") : QString());
+		setAccessibleDescription(on ? QObject::tr("on") : QObject::tr("off"));
+		update();
+	}
+	bool locked() const { return m_on; }
+
+protected:
+	void paintEvent(QPaintEvent *) override {
+		if (!m_on) return;
+		QPainter painter(this);
+		painter.setRenderHint(QPainter::Antialiasing);
+		const QColor ink = palette().color(QPalette::WindowText);
+		const qreal w = width(), h = height();
+		/* The shackle over the body's upper half, the body below. */
+		QPen pen(ink, std::max(1.0, w / 7));
+		painter.setPen(pen);
+		painter.setBrush(Qt::NoBrush);
+		painter.drawArc(QRectF(w * 0.25, h * 0.08, w * 0.5, h * 0.6), 0, 180 * 16);
+		painter.drawLine(QPointF(w * 0.25, h * 0.38), QPointF(w * 0.25, h * 0.5));
+		painter.drawLine(QPointF(w * 0.75, h * 0.38), QPointF(w * 0.75, h * 0.5));
+		painter.setPen(Qt::NoPen);
+		painter.setBrush(ink);
+		painter.drawRoundedRect(QRectF(w * 0.12, h * 0.48, w * 0.76, h * 0.5), w * 0.08, w * 0.08);
+	}
+
+private:
+	bool m_on = false;
 };
 
 /*
@@ -175,7 +241,63 @@ snurra_deck_head::snurra_deck_head(int deck, QWidget *parent) : QObject(parent),
 		m_phase = new phase_meter(bpm_part);
 		column->addWidget(m_phase);
 	}
-	alone(key_part, m_key)->addWidget(m_tempo);
+	/* Under the key, where the beat is in its phrase -- bar.beat, as
+	 * rekordbox's, Traktor's and Engine's beat counters say it -- and how
+	 * many beats to the next hot cue, or to the loop's end while it
+	 * loops. A click counts phrases of four bars or of eight. */
+	m_count = new whole_label(key_part);
+	m_count->setObjectName(QStringLiteral("snurra-deck-count"));
+	m_count->setAccessibleName(tr("Bar and beat in the phrase"));
+	m_count->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+	m_count->setCursor(Qt::PointingHandCursor);
+	m_count->installEventFilter(this);
+	m_ahead = new whole_label(key_part);
+	m_ahead->setObjectName(QStringLiteral("snurra-deck-ahead"));
+	m_ahead->setAccessibleName(tr("Beats to the next cue"));
+	m_ahead->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+	m_ahead->setForegroundRole(QPalette::PlaceholderText);
+	{
+		QFont small = key_part->font();
+		snurra_scale_font(small, 0.85);
+		m_count->setFont(small);
+		m_ahead->setFont(small);
+		/* And how far the tempo fader can go, "+-8%", and a padlock
+		 * while key lock holds the key, as Traktor's and rekordbox's heads
+		 * say both: whether the fader can reach the other deck's tempo,
+		 * and whether moving it moves the key. */
+		m_range = new whole_label(key_part);
+		m_range->setObjectName(QStringLiteral("snurra-deck-range"));
+		m_range->setAccessibleName(tr("Tempo range"));
+		m_range->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+		m_range->setForegroundRole(QPalette::PlaceholderText);
+		m_range->setFont(small);
+		m_lock = new lock_mark(key_part);
+		/* The key and the tempo moved on the row, as they were; the rest
+		 * small under them, in what width they leave: on a phone's deck,
+		 * 155 wide, the row with all of them cut the tempo moved to 9 px
+		 * (every_control_on_a_phone_is_whole_and_within_reach). */
+		QVBoxLayout *rows = new QVBoxLayout(key_part);
+		rows->setContentsMargins(0, 0, 0, 0);
+		rows->setSpacing(0);
+		QHBoxLayout *top = new QHBoxLayout;
+		/* Its own gap: in a column of none it had none, "6B Bb0.0%". */
+		top->setSpacing(6);
+		top->addWidget(m_key);
+		top->addWidget(m_tempo);
+		rows->addLayout(top);
+		asks_no_width *under = new asks_no_width(key_part);
+		m_under = under;
+		under->setObjectName(QStringLiteral("snurra-deck-under-key"));
+		QHBoxLayout *small_row = new QHBoxLayout(under);
+		small_row->setContentsMargins(0, 0, 0, 0);
+		small_row->setSpacing(4);
+		for (QWidget *one : std::initializer_list<QWidget *>{ m_lock, m_count, m_ahead, m_range }) one->setParent(under);
+		small_row->addWidget(m_lock);
+		small_row->addWidget(m_count);
+		small_row->addWidget(m_ahead);
+		small_row->addWidget(m_range);
+		rows->addWidget(under);
+	}
 	alone(time_part, m_left);
 
 	auto button = [transport_part](const QString &text, const QString &name) {
@@ -217,6 +339,7 @@ snurra_deck_head::snurra_deck_head(int deck, QWidget *parent) : QObject(parent),
 	 * width (412 upright) two heads share the row, and a loaded deck's
 	 * longer text made it wider than an empty one beside it. */
 	for (QLabel *label : { m_letter, m_bpm, m_key, m_tempo, m_left }) label->setMinimumWidth(1);
+	reserve_words(true);
 
 	QTimer *tick = new QTimer(this);
 	tick->setInterval(100);
@@ -234,6 +357,31 @@ snurra_deck_head::snurra_deck_head(int deck, QWidget *parent) : QObject(parent),
 		QTimer::singleShot(0, this, [this] { set_tile(m_tile); });
 	});
 	refresh();
+}
+
+/* For a finger, the words under the key a share each of what room the
+ * key and the tempo leave, not their own widths: what does not fit its
+ * share is not drawn. On a phone's deck, 155 wide, they had cut the
+ * tempo moved to 9 px. */
+/* The small words under the key their widest's room each, held: a
+ * row's width that followed its words was laid out before they came and
+ * not again, and the count had 12 px of its 15 (2026-12-24). For a
+ * finger, none held. */
+void snurra_deck_head::reserve_words(bool held) {
+	const QFontMetrics small(m_count->font());
+	m_count->setMinimumWidth(held ? small.horizontalAdvance(QStringLiteral("8.8")) : 1);
+	m_ahead->setMinimumWidth(held ? small.horizontalAdvance(tr("loop %1").arg(88)) : 1);
+	m_range->setMinimumWidth(held ? small.horizontalAdvance(QStringLiteral("\u00b116%")) : 1);
+}
+
+void snurra_deck_head::set_touch(bool touch) {
+	asks_no_width *under = static_cast<asks_no_width *>(m_under);
+	if (under->modest == touch) return;
+	under->modest = touch;
+	under->ask_words(touch);
+	reserve_words(!touch);
+	under->updateGeometry();
+	qCDebug(deck_head_log, "deck %c laid out %s", char('A' + m_deck), touch ? "for a finger: the words under its key in what room is left" : "for a mouse: the words under its key as wide as they ask");
 }
 
 void snurra_deck_head::set_leader(snurra_tile *leader) {
@@ -287,10 +435,15 @@ void snurra_deck_head::refresh() {
 		m_key->clear();
 		m_tempo->clear();
 		m_left->clear();
+		m_count->clear();
+		m_ahead->clear();
+		m_range->clear();
+		static_cast<lock_mark *>(m_lock)->show_locked(false);
 		m_play->setIcon(m_play->style()->standardIcon(QStyle::SP_MediaPlay));
 		relay_out_if_wider();
 		return;
 	}
+	count_beats(tile);
 	const snurra_beat_grid grid = tile->beats_here();
 	m_bpm->setText(grid.valid() ? QString::number(grid.bpm() * tile->tempo(), 'f', 1) : QStringLiteral("--"));
 	m_key->setText(snurra_key_name(tile->key_heard()));
@@ -305,6 +458,15 @@ void snurra_deck_head::refresh() {
 	}
 	const double moved = (double(tile->tempo()) - 1) * 100;
 	m_tempo->setText(std::abs(moved) < 0.05 ? QStringLiteral("0.0%") : QStringLiteral("%1%2%").arg(moved > 0 ? QStringLiteral("+") : QString()).arg(moved, 0, 'f', 1));
+	{
+		const double range = tile->tempo_range() * 100;
+		const QString said = QStringLiteral("\u00b1%1%").arg(range, 0, 'f', range < 10 && std::abs(range - std::round(range)) > 0.05 ? 1 : 0);
+		if (said != m_range->text()) {
+			m_range->setText(said);
+			m_range->setToolTip(tr("The tempo fader reaches %1 % either way; its menu chooses another range").arg(range, 0, 'f', 0));
+		}
+		static_cast<lock_mark *>(m_lock)->show_locked(tile->key_lock());
+	}
 	const int rate = std::max(1, tile->deck()->rate());
 	const int64_t length = tile->length_frames();
 	if (length > 0) {
@@ -349,12 +511,19 @@ bool invalidate_down_to(QLayout *in, QWidget *part) {
  * drawn (Xvfb, 2026-12-24).
  */
 void snurra_deck_head::relay_out_if_wider() {
-	QLabel *const numbers[4] = { m_bpm, m_key, m_tempo, m_left };
-	for (int i = 0; i < 4; ++i) {
+	/* The small words under the key laid out again within their row. */
+	QLabel *const numbers[WIDE] = { m_bpm, m_key, m_tempo, m_left, m_count, m_ahead, m_range };
+	for (int i = 0; i < WIDE; ++i) {
 		const int wide = numbers[i]->sizeHint().width();
 		if (wide == m_wide[i]) continue;
 		m_wide[i] = wide;
+		/* The deck's part it is in, a row or two down maybe. */
 		QWidget *part = numbers[i]->parentWidget();
+		while (part && std::find(m_parts.cbegin(), m_parts.cend(), part) == m_parts.cend()) {
+			if (part->layout()) part->layout()->invalidate();
+			part->updateGeometry();
+			part = part->parentWidget();
+		}
 		QWidget *deck = part ? part->parentWidget() : nullptr;
 		if (!deck || !deck->layout()) continue;
 		/* The part's own wish first, then every row down to it. */
@@ -369,6 +538,82 @@ void snurra_deck_head::relay_out_if_wider() {
 
 namespace {
 const QString TIME_KEY = QStringLiteral("decks/time");
+const QString PHRASE_KEY = QStringLiteral("decks/phrase");
+}
+
+/*
+ * The beat counter: by the track's own grid, its first beat a bar's
+ * first, four beats a bar -- the beat in its bar and the bar in its
+ * phrase, both from 1; before the first beat it counts back the same
+ * way, so the count runs on through it. And what comes: the beats to
+ * the loop's end while it loops, else to the next hot cue after here,
+ * nothing with none. A grid is the track's whole one, not the one laid
+ * along its beats here (beats_here), which would number its bars from
+ * wherever it was laid.
+ */
+void snurra_deck_head::count_beats(snurra_tile *tile) {
+	snurra_beat_grid grid = tile->beats();
+	if (!grid.valid()) grid = tile->beats_here();
+	if (!grid.valid() || grid.period <= 0) {
+		m_count->clear();
+		m_ahead->clear();
+		m_beat = 0;
+		return;
+	}
+	const int64_t frame = tile->frame_now();
+	const double beats = (double(frame) - grid.first) / grid.period;
+	/* A hair under a beat counts as it: a frame's rounding is no beat. */
+	const int64_t beat = int64_t(std::floor(beats + 1e-6));
+	m_beat = beat;
+	const int phrase = phrase_bars();
+	auto floor_mod = [](int64_t a, int64_t b) { return ((a % b) + b) % b; };
+	const int64_t bar = beat >= 0 ? beat / 4 : -((-beat + 3) / 4);
+	const QString count = QStringLiteral("%1.%2").arg(floor_mod(bar, phrase) + 1).arg(floor_mod(beat, 4) + 1);
+	if (count != m_count->text()) {
+		m_count->setText(count);
+		m_count->setToolTip(tr("Bar %1 of a phrase of %2, beat %3; a click counts phrases of %4 bars")
+		                            .arg(floor_mod(bar, phrase) + 1)
+		                            .arg(phrase)
+		                            .arg(floor_mod(beat, 4) + 1)
+		                            .arg(phrase == 8 ? 4 : 8));
+	}
+	/* What comes next, in the track's frames. */
+	const int rate = std::max(1, tile->deck()->rate());
+	int64_t to = -1;
+	bool loop = false;
+	if (tile->looping() && tile->loop_to() > frame) {
+		to = tile->loop_to();
+		loop = true;
+	} else {
+		for (int i = 0; i < snurra_tile::HOT_CUES; ++i) {
+			const qint64 us = tile->hot_cue_us(i);
+			if (us < 0) continue;
+			const int64_t at = int64_t(std::llround(double(us) * rate / 1e6));
+			/* The cue just struck, played from, is behind: a beat's tenth. */
+			if (at > frame + int64_t(grid.period / 10) && (to < 0 || at < to)) to = at;
+		}
+	}
+	m_ahead_beats = to < 0 ? -1 : int(std::ceil((double(to - frame)) / grid.period - 1e-6));
+	const QString ahead = to < 0 ? QString() : loop ? tr("loop %1").arg(m_ahead_beats) : tr("cue %1").arg(m_ahead_beats);
+	if (ahead != m_ahead->text()) {
+		m_ahead->setText(ahead);
+		m_ahead->setToolTip(to < 0 ? QString() : loop ? tr("%n beat(s) to the loop's end", nullptr, m_ahead_beats) : tr("%n beat(s) to the next hot cue", nullptr, m_ahead_beats));
+	}
+}
+
+/* Four bars or eight, every deck's, kept as `decks/phrase` where four
+ * was chosen: eight, the default, as no key. */
+int &snurra_deck_head::phrase_bars() {
+	static int bars = QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(PHRASE_KEY).toInt() == 4 ? 4 : 8;
+	return bars;
+}
+
+void snurra_deck_head::choose_phrase_bars(int bars) {
+	phrase_bars() = bars == 4 ? 4 : 8;
+	QSettings kept(QStringLiteral("snurra"), QStringLiteral("snurra"));
+	if (phrase_bars() == 4) kept.setValue(PHRASE_KEY, 4);
+	else kept.remove(PHRASE_KEY);
+	qCInfo(deck_head_log, "the decks count phrases of %d bars", phrase_bars());
 }
 
 /* Read once, then as chosen: "elapsed", else the time left, the default,
@@ -389,6 +634,11 @@ void snurra_deck_head::choose_elapsed(bool shown) {
 bool snurra_deck_head::eventFilter(QObject *watched, QEvent *event) {
 	if (watched == m_left && event->type() == QEvent::MouseButtonRelease && static_cast<QMouseEvent *>(event)->button() == Qt::LeftButton) {
 		choose_elapsed(!elapsed_shown());
+		refresh();
+		return true;
+	}
+	if (watched == m_count && event->type() == QEvent::MouseButtonRelease && static_cast<QMouseEvent *>(event)->button() == Qt::LeftButton) {
+		choose_phrase_bars(phrase_bars() == 8 ? 4 : 8);
 		refresh();
 		return true;
 	}
@@ -428,3 +678,7 @@ QString snurra_deck_head::bpm_text() const { return m_bpm->text(); }
 QString snurra_deck_head::key_text() const { return m_key->text(); }
 QString snurra_deck_head::left_text() const { return m_left->text(); }
 QString snurra_deck_head::artist_text() const { return m_artist->text(); }
+QString snurra_deck_head::count_text() const { return m_count->text(); }
+QString snurra_deck_head::range_text() const { return m_range->text(); }
+bool snurra_deck_head::lock_shown() const { return static_cast<lock_mark *>(m_lock)->locked(); }
+QString snurra_deck_head::ahead_text() const { return m_ahead->text(); }
