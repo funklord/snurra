@@ -20,6 +20,8 @@ class QImage;
 class QLabel;
 class QToolButton;
 class snurra_ruler;
+class snurra_lane_strip;
+class snurra_lanes_layout;
 class QLocalServer;
 class QLocalSocket;
 class QMimeData;
@@ -297,6 +299,18 @@ private:
 	snurra_tile *picture_tile() const;
 	void show_picture();
 	double mix_for(snurra_tile *lead, QImage &other);
+	/* The lanes' strips at their left (sec 3b): name, mute, solo, level;
+	 * the room kept for them beside the lanes and the ruler. */
+	snurra_lanes_layout *m_lanes = nullptr;
+	QWidget *m_strip_room = nullptr;
+	QWidget *m_strip_room_ruler = nullptr;
+	QList<snurra_lane_strip *> m_strips;   /* one a lane, in row order */
+	bool strips_wanted() const;
+	void update_strips();
+	void place_strips();
+	void strip_changed(int index);
+	/* Each deck's mix as its lane's strip lets it through. */
+	void apply_lanes();
 	/* The beats and bars along the top (sec 3b). */
 	QWidget *m_ruler = nullptr;
 	void fill_ruler(snurra_ruler &made) const;

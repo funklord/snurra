@@ -53,6 +53,9 @@
 #include <QSettings>
 #include <QThreadPool>
 #include <QSizeGrip>
+#include <QSignalBlocker>
+#include <QSlider>
+#include <QFrame>
 #include <QDialog>
 #include <QTimer>
 #include <QUuid>
@@ -285,6 +288,140 @@ protected:
 	}
 };
 
+/*
+ * The lanes' grid, held by a layout of its own so the window can say where
+ * its lanes have landed: every time the grid is laid out its tiles have
+ * their places, and `placed` puts each lane's strip beside its lane
+ * (place_strips). One item, the grid.
+ */
+class snurra_lanes_layout : public QLayout {
+public:
+	std::function<void()> placed;
+
+	explicit snurra_lanes_layout(QGridLayout *grid) : m_grid(grid) { addChildLayout(grid); }
+	~snurra_lanes_layout() override { delete m_grid; }
+	void addItem(QLayoutItem *) override {}
+	int count() const override { return m_grid ? 1 : 0; }
+	QLayoutItem *itemAt(int index) const override { return index == 0 ? m_grid : nullptr; }
+	QLayoutItem *takeAt(int index) override {
+		if (index != 0 || !m_grid) return nullptr;
+		QLayoutItem *taken = m_grid;
+		m_grid = nullptr;
+		return taken;
+	}
+	QSize sizeHint() const override { return m_grid ? m_grid->sizeHint() : QSize(); }
+	QSize minimumSize() const override { return m_grid ? m_grid->minimumSize() : QSize(); }
+	QSize maximumSize() const override { return QSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX); }
+	Qt::Orientations expandingDirections() const override { return Qt::Horizontal | Qt::Vertical; }
+	bool hasHeightForWidth() const override { return false; }
+	void setGeometry(const QRect &place) override {
+		QLayout::setGeometry(place);
+		if (!m_grid) return;
+		m_grid->setGeometry(place);
+		if (placed) placed();
+	}
+
+private:
+	QGridLayout *m_grid;
+};
+
+/*
+ * A lane's strip, at its left (the evaluation of 2026-12-24: a mix of
+ * lanes had no way to hear one alone, or to take one out, short of each
+ * track's own level): its first track's name, mute, solo and the lane's
+ * level over every track's own -- an arranger's channel head, as
+ * Audacity's track panel and Ardour's have them. Outside the timeline's
+ * columns, so it never takes from the scale a drag measures by.
+ */
+static QString strip_said(const char *text, const char *about = nullptr) {
+	return QCoreApplication::translate("snurra_lane_strip", text, about);
+}
+
+class snurra_lane_strip : public QFrame {
+public:
+	QLabel *name;
+	QToolButton *mute, *solo;
+	QSlider *level;
+	std::function<void()> changed;   /* by the hand */
+
+	explicit snurra_lane_strip(QWidget *parent) : QFrame(parent) {
+		setObjectName(QStringLiteral("snurra-lane-strip"));
+		setAttribute(Qt::WA_StyledBackground);
+		setStyleSheet(QStringLiteral("#snurra-lane-strip { background: palette(window); border: 1px solid palette(mid); border-radius: 3px; }"));
+		QFont small = font();
+		snurra_scale_font(small, 0.85);
+		setFont(small);
+		QVBoxLayout *column = new QVBoxLayout(this);
+		column->setContentsMargins(3, 1, 3, 1);
+		column->setSpacing(0);
+		name = new QLabel(this);
+		name->setObjectName(QStringLiteral("snurra-lane-name"));
+		name->setMinimumWidth(1);
+		column->addWidget(name);
+		QHBoxLayout *row = new QHBoxLayout;
+		row->setSpacing(1);
+		auto button = [this, row](const char *object, const QString &text, const QString &said) {
+			QToolButton *made = new QToolButton(this);
+			made->setObjectName(QLatin1String(object));
+			made->setCheckable(true);
+			made->setAutoRaise(true);
+			made->setText(text);
+			made->setAccessibleName(said);
+			made->setToolTip(said);
+			made->setFocusPolicy(Qt::NoFocus);
+			connect(made, &QToolButton::toggled, this, [this] {
+				show_lit();
+				if (changed) changed();
+			});
+			row->addWidget(made);
+			return made;
+		};
+		mute = button("snurra-lane-mute", strip_said("M", "a lane's mute"), strip_said("Mute this lane"));
+		solo = button("snurra-lane-solo", strip_said("S", "a lane's solo"), strip_said("Solo: only the lanes soloed are heard"));
+		level = new QSlider(Qt::Horizontal, this);
+		level->setObjectName(QStringLiteral("snurra-lane-level"));
+		level->setRange(0, 100);
+		level->setValue(100);
+		level->setFocusPolicy(Qt::NoFocus);
+		level->setAccessibleName(strip_said("The lane's level"));
+		level->setToolTip(strip_said("The lane's level, over each of its tracks' own"));
+		level->setMinimumWidth(fontMetrics().averageCharWidth() * 7);
+		connect(level, &QSlider::valueChanged, this, [this] {
+			if (changed) changed();
+		});
+		row->addWidget(level, 1);
+		column->addLayout(row);
+		column->addStretch(1);
+		setFixedWidth(std::max(fontMetrics().averageCharWidth() * 16, sizeHint().width()));
+	}
+	/* As the lane's first track says, the hand's signals held. */
+	void show_lane(const QString &title, int at, bool muted, bool soloed) {
+		const QSignalBlocker hold_mute(mute), hold_solo(solo), hold_level(level);
+		m_title = title;
+		name->setText(name->fontMetrics().elidedText(title, Qt::ElideRight, std::max(1, width() - 8)));
+		name->setToolTip(title);
+		mute->setChecked(muted);
+		solo->setChecked(soloed);
+		level->setValue(at);
+		show_lit();
+	}
+
+protected:
+	void resizeEvent(QResizeEvent *event) override {
+		QFrame::resizeEvent(event);
+		/* A lane too low for two lines keeps its buttons, not its name. */
+		name->setVisible(height() >= name->sizeHint().height() + mute->sizeHint().height());
+		name->setText(name->fontMetrics().elidedText(m_title, Qt::ElideRight, std::max(1, width() - 8)));
+	}
+
+private:
+	QString m_title;
+	void show_lit() {
+		mute->setStyleSheet(mute->isChecked() ? QStringLiteral("QToolButton { background: #c0392b; color: white; border-radius: 2px; }") : QString());
+		solo->setStyleSheet(solo->isChecked() ? QStringLiteral("QToolButton { background: #d4ac0d; color: black; border-radius: 2px; }") : QString());
+	}
+};
+
 snurra_node::snurra_node(QWidget *parent) : QWidget(parent) {
 #if SNURRA_GL
 	/* Its films' pictures on the card (video_gl.h): made ready before it
@@ -439,11 +576,29 @@ snurra_node::snurra_node(QWidget *parent) : QWidget(parent) {
 	snurra_ruler *bars = new snurra_ruler(this);
 	bars->fill = [this](snurra_ruler &made) { fill_ruler(made); };
 	m_ruler = bars;
-	outer->addWidget(m_ruler);
+	/* The lanes' strips at the left, the timeline beside them: the ruler
+	 * and the lanes start where the strips end, so its scale is the
+	 * lanes' alone. Room kept for the strips by a spacer in each row, the
+	 * strips themselves placed beside their lanes (place_strips). */
+	QHBoxLayout *ruler_row = new QHBoxLayout;
+	ruler_row->setSpacing(0);
+	m_strip_room_ruler = new QWidget(this);
+	m_strip_room_ruler->hide();
+	ruler_row->addWidget(m_strip_room_ruler);
+	ruler_row->addWidget(m_ruler, 1);
+	outer->addLayout(ruler_row);
 	m_grid = new QGridLayout;
 	m_grid->setHorizontalSpacing(2);
 	m_grid->setVerticalSpacing(0);   /* drawers meet their tiles */
-	outer->addLayout(m_grid, 1);
+	QHBoxLayout *body = new QHBoxLayout;
+	body->setSpacing(0);
+	m_strip_room = new QWidget(this);
+	m_strip_room->hide();
+	body->addWidget(m_strip_room, 0, Qt::AlignTop);
+	m_lanes = new snurra_lanes_layout(m_grid);
+	m_lanes->placed = [this] { place_strips(); };
+	body->addLayout(m_lanes, 1);
+	outer->addLayout(body, 1);
 	/* Resizeable, though frameless: the grip in the corner. */
 	/* Over the bottom right corner rather than in a row of its own: a row
 	 * the tiles do not fill was a strip of nothing under them, cut away
@@ -983,6 +1138,117 @@ void snurra_node::lay_out_timeline() {
 	}
 	m_grid->setRowStretch(3 * lanes + 1, 1);
 	if (m_ruler) m_ruler->update();
+	update_strips();
+	apply_lanes();
+}
+
+/*
+ * The lanes' strips (snurra_lane_strip): one a lane, shown while the
+ * window has two lanes or more -- a lone track has its own level, and
+ * nothing to be heard alone against -- or while a lane is not as it came,
+ * so a lane muted never goes silent out of sight.
+ */
+bool snurra_node::strips_wanted() const {
+	/* A lane shown coming (preview_join) counts: what is shown is what
+	 * the drop will do, the strips' column with it. */
+	const bool phantom = m_phantom_to > m_phantom_from && m_preview && !m_tiles.isEmpty();
+	if (rows().size() + (phantom ? 1 : 0) >= 2) return true;
+	for (int row : rows()) {
+		const QList<snurra_tile *> tiles = lane(row);
+		const snurra_tile *first = tiles.first();
+		if (first->lane_muted() || first->lane_solo() || first->lane_level() != 100) return true;
+	}
+	return false;
+}
+
+void snurra_node::update_strips() {
+	const bool shown = strips_wanted();
+	const int wanted = shown ? int(rows().size()) : 0;
+	while (m_strips.size() > wanted) delete m_strips.takeLast();
+	while (m_strips.size() < wanted) {
+		snurra_lane_strip *strip = new snurra_lane_strip(this);
+		const int index = int(m_strips.size());
+		strip->changed = [this, index] { strip_changed(index); };
+		m_strips << strip;
+	}
+	const QList<int> order = rows();
+	for (int i = 0; i < m_strips.size(); ++i) {
+		const snurra_tile *first = lane(order.at(i)).first();
+		m_strips.at(i)->show_lane(first->title(), first->lane_level(), first->lane_muted(), first->lane_solo());
+	}
+	const int room = shown && !m_strips.isEmpty() ? m_strips.first()->width() + 2 : 0;
+	if (shown != !m_strip_room->isHidden()) {
+		qCDebug(node_log, "the lanes' strips %s, %lld lanes", shown ? "shown" : "hidden", (long long)order.size());
+		/* The column grows the window to the left, the lanes kept where
+		 * they are on the screen: under a hand dragging a track in they
+		 * jumped right by it, and the place pointed at with them. A width
+		 * the person chose stays, the lanes giving the room. */
+		const int across = shown ? room : m_strip_room->minimumWidth();
+		if (isWindow() && isVisible() && !m_width_chosen) move(pos() + QPoint(shown ? -across : across, 0));
+		m_strip_room->setFixedWidth(room);
+		m_strip_room_ruler->setFixedWidth(room);
+		m_strip_room->setVisible(shown);
+		m_strip_room_ruler->setVisible(shown);
+	}
+	place_strips();
+}
+
+/* Each strip beside its lane: as high as the lane's tiles, where they
+ * are -- once the grid has placed them. */
+void snurra_node::place_strips() {
+	const QList<int> order = rows();
+	for (int i = 0; i < m_strips.size() && i < order.size(); ++i) {
+		snurra_lane_strip *strip = m_strips.at(i);
+		int top = -1, bottom = -1;
+		for (snurra_tile *tile : lane(order.at(i))) {
+			if (!tile->isVisible()) continue;
+			const QRect place = tile->geometry();
+			top = top < 0 ? place.top() : std::min(top, place.top());
+			bottom = std::max(bottom, place.bottom());
+		}
+		if (top < 0 || bottom < top) {
+			strip->hide();
+			continue;
+		}
+		strip->setGeometry(m_strip_room->x(), top, strip->width(), bottom - top + 1);
+		strip->show();
+		strip->raise();
+	}
+}
+
+/* A strip moved by the hand: its lane's first track keeps it. */
+void snurra_node::strip_changed(int index) {
+	const QList<int> order = rows();
+	if (index < 0 || index >= m_strips.size() || index >= order.size()) return;
+	snurra_lane_strip *strip = m_strips.at(index);
+	snurra_tile *first = lane(order.at(index)).first();
+	first->set_lane_strip(strip->level->value(), strip->mute->isChecked(), strip->solo->isChecked());
+	qCDebug(node_log, "lane %d (%s): level %d, %s, %s", index, qPrintable(first->title()), first->lane_level(),
+	        first->lane_muted() ? "muted" : "not muted", first->lane_solo() ? "soloed" : "not soloed");
+	apply_lanes();
+	/* Back to as it came with one lane left: the strip goes. */
+	if (strips_wanted() != m_strip_room->isVisible()) QTimer::singleShot(0, this, [this] { place_tiles(); });
+}
+
+/*
+ * What each deck lets through of its lane (snurra_lane_gain): its mix, the
+ * gain past its own level that a crossfader side is elsewhere -- in a
+ * player's window nothing else sets it. A window following the decks is
+ * silent throughout: the decks are heard.
+ */
+void snurra_node::apply_lanes() {
+	bool any_solo = false;
+	for (int row : rows()) any_solo = any_solo || lane(row).first()->lane_solo();
+	for (int row : rows()) {
+		const QList<snurra_tile *> tiles = lane(row);
+		snurra_tile_state strip;
+		strip.lane_level = tiles.first()->lane_level();
+		strip.lane_muted = tiles.first()->lane_muted();
+		strip.lane_solo = tiles.first()->lane_solo();
+		const float gain = follows_decks() ? 0.0f : snurra_lane_gain(strip, any_solo);
+		for (snurra_tile *tile : tiles)
+			if (tile->deck()->mix() != gain) tile->deck()->set_mix(gain);
+	}
 }
 
 /* A length known, a tempo moved, beats found, a lane's begin set: laid
@@ -1023,7 +1289,8 @@ void snurra_node::widen_for_timeline(bool may_narrow) {
 	}
 	const QMargins margins = layout() ? layout()->contentsMargins() : QMargins();
 	const int spacing = m_grid->horizontalSpacing() > 0 ? m_grid->horizontalSpacing() : 0;
-	const int wanted = m_timeline_wanted + margins.left() + margins.right() + spacing * std::max(0, m_grid->columnCount() - 1);
+	const int strips = m_strip_room && !m_strip_room->isHidden() ? m_strip_room->minimumWidth() : 0;
+	const int wanted = m_timeline_wanted + margins.left() + margins.right() + spacing * std::max(0, m_grid->columnCount() - 1) + strips;
 	const QScreen *on = screen();
 	const int most = on ? on->availableGeometry().width() : wanted;
 	const int width_now = std::min(std::max(may_narrow ? std::max(minimumSizeHint().width(), wanted) : width(), wanted), most);
@@ -1214,6 +1481,7 @@ void snurra_node::reshape() {
 		};
 		add(m_bar);
 		add(m_ruler);
+		for (snurra_lane_strip *strip : m_strips) add(strip);
 		for (snurra_tile *tile : m_tiles) {
 			add(tile);
 			add(tile->drawer_above());
@@ -1251,7 +1519,10 @@ void snurra_node::drop_tile(snurra_tile *tile) {
 	/* A lane's first going: the lane keeps its begin, and its train closes
 	 * up behind it as from the timeline's start -- the next tile takes it. */
 	const QList<snurra_tile *> tiles = lane(tile->row());
-	if (tiles.size() > 1 && tiles.first() == tile) tiles.at(1)->set_lane_start_us(tile->lane_start_us());
+	if (tiles.size() > 1 && tiles.first() == tile) {
+		tiles.at(1)->set_lane_start_us(tile->lane_start_us());
+		tiles.at(1)->set_lane_strip(tile->lane_level(), tile->lane_muted(), tile->lane_solo());
+	}
 	const bool had_panel = tile->controls();
 	if (!m_tiles.removeOne(tile)) return;
 	m_crossed.remove(tile);
@@ -2781,10 +3052,9 @@ void snurra_node::stop_following() {
 	m_follow_held = -1;
 	if (m_follow_socket) m_follow_socket->deleteLater();
 	m_follow_socket = nullptr;
-	for (snurra_tile *tile : m_tiles) {
+	for (snurra_tile *tile : m_tiles)
 		if (tile->playing()) tile->set_playing(false);
-		tile->deck()->set_mix(1);
-	}
+	apply_lanes();   /* heard again, each lane as its strip says */
 	m_offer_decks = true;
 	m_offer_record = true;
 	fit_bar();
@@ -3123,8 +3393,13 @@ void snurra_node::take(QLocalSocket *socket, const snurra_wire::message &m) {
 	/* One track alone into an empty window -- pulled out of another -- is
 	 * at its timeline's start: it kept the lane's "+0:43.0" it came in at
 	 * there, playing from 0 here (the evaluation of 2026-12-23). */
-	else if (m_tiles.isEmpty() && states.size() == 1)
+	else if (m_tiles.isEmpty() && states.size() == 1) {
 		states.first().lane_start_us = 0;
+		/* And heard: a lane muted or left out by a solo there is a
+		 * window's own here, its strip not shown. */
+		states.first().lane_level = 100;
+		states.first().lane_muted = states.first().lane_solo = false;
+	}
 	const bool joining = !m_tiles.isEmpty();
 	int64_t begin = 0;
 	if (joining) {
@@ -3721,6 +3996,9 @@ void snurra_node::add_files(const QStringList &files, snurra_wire::side_t side) 
  * the last, its end.
  */
 int64_t snurra_node::time_at_x(int x) const {
+	/* Over the lanes' strips: where the timeline shows from, not past
+	 * its end -- a drop there read as the timeline's end. */
+	if (m_lanes && !m_strip_room->isHidden() && x < m_lanes->geometry().left()) x = m_lanes->geometry().left();
 	int64_t end = 0;
 	for (snurra_tile *tile : m_tiles) {
 		const QList<snurra_tile *> tiles = lane(tile->row());
@@ -3986,7 +4264,13 @@ void snurra_node::show_ghost(snurra_tile *moving, int row) {
 void snurra_node::move_to_new_lane(snurra_tile *tile, int row) {
 	const qint64 begin = snurra_frames_to_us(lane_start(tile), m_engine->rate());
 	const QList<snurra_tile *> left = lane(tile->row());
-	if (left.size() > 1 && left.first() == tile) left.at(1)->set_lane_start_us(tile->lane_start_us());
+	if (left.size() > 1 && left.first() == tile) {
+		left.at(1)->set_lane_start_us(tile->lane_start_us());
+		left.at(1)->set_lane_strip(tile->lane_level(), tile->lane_muted(), tile->lane_solo());
+	}
+	/* Out of a train, a lane of its own as it comes; alone, its lane
+	 * moved, the strip with it. */
+	if (left.size() > 1) tile->set_lane_strip(100, false, false);
 	for (snurra_tile *other : m_tiles)
 		if (other != tile && other->row() >= row) other->set_place(other->row() + 1, other->column());
 	tile->set_place(row, 0);

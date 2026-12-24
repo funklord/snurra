@@ -192,6 +192,12 @@ public:
 		const std::vector<const snurra_tile_state *> order = in_order(states);
 		m_timeline = timeline_of(order, rate);
 		const bool matched = QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("loudness/match"), true).toBool();
+		/* The lanes' strips, as the window's decks take them: each lane's
+		 * first track says its lane's (snurra_lane_gain). */
+		bool any_solo = false;
+		for (size_t i = 0; i < order.size(); ++i)
+			if (i == 0 || order[i]->row != order[i - 1]->row) any_solo = any_solo || order[i]->lane_solo;
+		const snurra_tile_state *lane_first = nullptr;
 		for (size_t i = 0; i < order.size(); ++i) {
 			const snurra_tile_state &state = *order[i];
 			const snurra_timeline_track &track = m_timeline.tracks[i];
@@ -201,6 +207,8 @@ public:
 			made.audio_track = state.audio_track;
 			made.fallback = track.length + snurra_us_to_frames(state.from_us, rate);
 			made.level = float(std::clamp(state.level, 0, 100)) / 100.0f;
+			if (!lane_first || lane_first->row != state.row) lane_first = &state;
+			made.level *= snurra_lane_gain(*lane_first, any_solo);
 			made.key_lock = state.key_lock;
 			made.pitch = std::pow(2.0, double(state.key_shift) / 12.0);
 			/* The level match, as a deck takes it (snurra_tile::set_beats):

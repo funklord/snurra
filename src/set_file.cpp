@@ -62,6 +62,10 @@ QJsonObject written(const snurra_tile_state &state, const QDir &beside) {
 	time("end_us", state.end_us, plain.end_us);
 	time("cue_us", state.cue_us, plain.cue_us);
 	if (state.level != plain.level) out["level"] = state.level;
+	/* The lane's strip, on its first track: only what was set. */
+	if (state.lane_level != plain.lane_level) out["lane_level"] = state.lane_level;
+	if (state.lane_muted) out["lane_muted"] = true;
+	if (state.lane_solo) out["lane_solo"] = true;
 	if (state.tempo != plain.tempo) out["tempo"] = double(state.tempo);
 	if (state.key_lock != plain.key_lock) out["key_lock"] = state.key_lock;
 	if (state.key_shift != plain.key_shift) out["key_shift"] = state.key_shift;
@@ -126,6 +130,9 @@ bool read_tracks(const QJsonArray &tracks, const QDir &beside, std::vector<snurr
 		state.end_us = time_in(in, "end_us", -1, -1);
 		state.cue_us = time_in(in, "cue_us", -1, -1);
 		state.level = int(number(in, "level", 100, 0, 100));
+		state.lane_level = int(number(in, "lane_level", 100, 0, 100));
+		state.lane_muted = in.value(QLatin1String("lane_muted")).toBool();
+		state.lane_solo = in.value(QLatin1String("lane_solo")).toBool();
 		state.tempo = float(number(in, "tempo", 1, 0.25, 4));
 		state.key_lock = in.value(QLatin1String("key_lock")).toBool(true);
 		state.key_shift = int(number(in, "key_shift", 0, -24, 24));

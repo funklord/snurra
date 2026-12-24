@@ -1558,6 +1558,41 @@ a phone could never identify). **Identify**, a button in the
   track playing as it joins keeps its tempo**, as it keeps its lane: matched
   then, it would be heard to change speed; one paused takes the tempo of
   the lane it comes in on, and sync matches a playing one by hand.
+  **A strip at each lane's left** (2026-12-24, from an evaluation of the
+  arrangement: a mix of lanes had no way to hear one alone, or take one
+  out, short of each track's own level): the lane's first track's name,
+  mute (M), solo (S) and a small level over each track's own -- the
+  channel head of an arranger's track, Audacity's track panel and
+  Ardour's. Solo silences every lane not soloed; mute silences its lane
+  whatever; the level scales it. Applied through each deck's mix, the
+  gain past its own level that is a crossfader's side on the decks and
+  nothing else in a player's window (a window following the decks keeps
+  every mix at 0, as before). Kept, as the lane's begin is, by its first
+  track (`lane_level`, `lane_muted`, `lane_solo` in `tile_state.h`), so
+  a handover carries it, a set file keeps what was set and nothing else,
+  the next track takes it when the first goes, and a render hears it as
+  the window does (`snurra_lane_gain`, in the timeline's source too). A
+  track taken out of a train into a lane of its own starts as it comes; a
+  lone track pulled out into its own window too -- its strip there would
+  not be shown. **Outside the timeline**: a column of its own at the
+  window's left, beside the ruler as beside the lanes, each strip placed
+  where its lane's tracks landed once the grid has laid them
+  (`snurra_lanes_layout`), so the columns, the ruler and every drag still
+  measure time by the tracks alone. Shown from two lanes, or while one
+  lane is not as it came, so a lane muted never goes silent out of
+  sight; a lone track has its own level and nothing to be heard alone
+  against. A lane shown coming (a preview, above) counts, so the column
+  is in the preview as it will be after the drop; and the column grows
+  the window to the left, the lanes kept where they are on the screen --
+  else, as a track was dragged over a lone one, the lanes jumped right
+  under the hand by the column's width and the time pointed at with them
+  (the evaluation's own run: a drop read 60 s, the end, over the column;
+  over the column a drop now reads where the timeline shows from). A
+  width the person chose stays, the lanes giving the room; a window at
+  the screen's left edge cannot grow there, and its lanes still move
+  right by the column (open). Tested in `a_lanes_strip_mutes_solos_and_levels_it` (with the
+  mixes not applied, it fails). Not yet: the decks (sec 3f) do not take
+  a lane's strip when a player is opened onto them.
 
 **"Tiny" kept honest by building in steps**, each usable before the
 next: (1) the tile -- one file, play/pause/seek, opened at the pointer,

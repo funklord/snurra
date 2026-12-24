@@ -3,6 +3,7 @@
 
 #include <QDataStream>
 
+#include <algorithm>
 #include <cmath>
 #include <QIODevice>
 #include <QList>
@@ -73,6 +74,14 @@ struct snurra_tile_state {
 	 * timeline does (project.md sec 3b). */
 	qint64 lane_start_us = 0;
 
+	/* On a lane's first tile, as its begin: the lane's strip (project.md
+	 * sec 3b, "A strip at each lane's left") -- its level in per cent over
+	 * every track's own, muted, soloed. Solo silences every lane not
+	 * soloed; a lane muted is silent whatever. */
+	int lane_level = 100;
+	bool lane_muted = false;
+	bool lane_solo = false;
+
 	/* The cue point, a DJ's (project.md sec 4): microseconds into the
 	 * track, -1 for none. */
 	qint64 cue_us = -1;
@@ -142,13 +151,22 @@ struct snurra_tile_state {
 	}
 };
 
+/* What a lane's strip lets through of its tracks, from its first tile's
+ * state: nothing muted, nothing while another lane is soloed and it is
+ * not, else its level. The window's decks and a render alike. */
+inline float snurra_lane_gain(const snurra_tile_state &first, bool any_solo) {
+	if (first.lane_muted || (any_solo && !first.lane_solo)) return 0.0f;
+	return float(std::clamp(first.lane_level, 0, 100)) / 100.0f;
+}
+
 inline QDataStream &operator<<(QDataStream &out, const snurra_tile_state &state) {
 	out << state.source << state.duration_us << state.position_us << state.sampled_at_us << state.playing
 	           << qint32(state.level) << qint32(state.row) << qint32(state.column) << state.controls << state.envelope << state.offset_us << state.tempo << state.key_lock << qint32(state.audio_track) << state.lane_start_us << state.cue_us << state.eq.splits;
 	for (float db : state.eq.db) out << db;
 	for (float db : state.eq.part) out << db;
 	out << qint32(state.key_shift) << state.overlap_us << state.sound << state.chapters << state.hand_faded << state.end_us
-	    << state.from_us << state.to_us << state.stem_levels << quint32(state.player.size());
+	    << state.from_us << state.to_us << state.stem_levels << qint32(state.lane_level)
+	    << state.lane_muted << state.lane_solo << quint32(state.player.size());
 	for (const snurra_tile_state &inner : state.player) out << inner;
 	return out;
 }
@@ -200,6 +218,9 @@ inline QDataStream &operator>>(QDataStream &in, snurra_tile_state &state) {
 	snurra_read_list(in, state.chapters);
 	in >> state.hand_faded >> state.end_us >> state.from_us >> state.to_us;
 	snurra_read_list(in, state.stem_levels);
+	qint32 lane_level = 100;
+	in >> lane_level >> state.lane_muted >> state.lane_solo;
+	state.lane_level = std::clamp(int(lane_level), 0, 100);
 	quint32 inner = 0;
 	in >> inner;
 	/* No more than a stream can hold: a count read from bytes that are not

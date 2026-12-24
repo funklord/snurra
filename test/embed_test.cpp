@@ -383,6 +383,7 @@ private slots:
 	void a_lane_put_in_plays_in_time_with_the_one_it_comes_in_on();
 	void a_window_dragged_over_a_player_is_shown_where_it_will_land();
 	void a_file_dragged_over_a_player_is_shown_where_it_will_land();
+	void a_lanes_strip_mutes_solos_and_levels_it();
 	void a_beat_loop_plays_its_bars_again_seamlessly();
 	void a_loops_length_knob_turns_it_down_to_a_32nd_as_it_plays();
 	void a_controller_plays_the_touch_pad_across_up_and_by_its_touch();
@@ -1363,7 +1364,10 @@ void embed_test::files_dropped_on_a_window_join_it() {
 	}
 	snurra_node node;
 	node.add_tile(placed(QStringLiteral("first"), 0, 0));
-	node.resize(400, 200);
+	/* Room for the lanes' strips beside a timeline the preview of a
+	 * second-long file does not have to widen: widened under the pointer,
+	 * the place it reads moves (by 4 px at 400, the strips in). */
+	node.resize(560, 200);
 	node.show();
 	QVERIFY(QTest::qWaitForWindowExposed(&node));
 	auto drop = [&node](const QStringList &files, const QPoint &at) {
@@ -1552,6 +1556,131 @@ void embed_test::tiles_are_as_wide_as_their_time_on_the_timeline() {
  * track is where it was shown. Over a track it would take the place of,
  * that track is outlined and no lane is shown.
  */
+/* The strips of a window's lanes, top to bottom. */
+static QList<QWidget *> lane_strips(QWidget *node) {
+	QList<QWidget *> strips;
+	for (QWidget *one : node->findChildren<QWidget *>(QStringLiteral("snurra-lane-strip"), Qt::FindDirectChildrenOnly))
+		if (one->isVisible()) strips << one;
+	std::sort(strips.begin(), strips.end(), [](QWidget *a, QWidget *b) { return a->y() < b->y(); });
+	return strips;
+}
+
+/*
+ * A strip at each lane's left (the evaluation of 2026-12-24): three lanes,
+ * a strip beside each and left of every track -- outside the timeline,
+ * whose scale it leaves alone. Muted, a lane's decks let nothing through;
+ * soloed, only the lanes soloed are heard; its level scales it. Kept by
+ * the lane's first track: in a set and through a handover, and a render
+ * hears it as the window does. One lane alone, as it came: no strip.
+ */
+void embed_test::a_lanes_strip_mutes_solos_and_levels_it() {
+	{
+		snurra_node lone;
+		lone.add_tile(placed(QStringLiteral("a"), 0, 0));
+		lone.show();
+		QVERIFY(QTest::qWaitForWindowExposed(&lone));
+		QTest::qWait(50);
+		QVERIFY(lane_strips(&lone).isEmpty());
+	}
+	QTemporaryDir dir;
+	QVERIFY(dir.isValid());
+	QStringList paths;
+	for (int i = 0; i < 3; ++i) {
+		paths << dir.filePath(QStringLiteral("%1.wav").arg(i));
+		QFile file(paths.last());
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav_of(48000 * 4, [i](int at) { return int(6000 * std::sin(at * 0.01 * (i + 1))); }));
+	}
+	snurra_node node;
+	QList<snurra_tile *> tiles;
+	for (int i = 0; i < 3; ++i) {
+		snurra_tile_state state = placed(paths.at(i), i, 0);
+		tiles << node.add_tile(state);
+	}
+	node.resize(700, 300);
+	node.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&node));
+	QTRY_COMPARE_WITH_TIMEOUT(lane_strips(&node).size(), 3, 3000);
+	const QList<QWidget *> strips = lane_strips(&node);
+	QWidget *ruler = node.findChild<QWidget *>(QStringLiteral("snurra-ruler"));
+	QVERIFY(ruler);
+	for (int i = 0; i < 3; ++i) {
+		/* Beside its lane, left of every track and of the ruler. */
+		QTRY_VERIFY_WITH_TIMEOUT(std::abs(strips.at(i)->geometry().center().y() - tiles.at(i)->geometry().center().y()) <= 2, 2000);
+		for (snurra_tile *tile : tiles) QVERIFY(strips.at(i)->geometry().right() < tile->geometry().left());
+		QVERIFY(strips.at(i)->geometry().right() < ruler->geometry().left());
+	}
+	/* The timeline's scale is the tracks': three of one length, one width. */
+	QCOMPARE(tiles.at(0)->width(), tiles.at(2)->width());
+	auto mixes = [&] {
+		QString said;
+		for (snurra_tile *tile : tiles) said += QString::number(double(tile->deck()->mix()), 'f', 2) + QLatin1Char(' ');
+		return said.trimmed();
+	};
+	QCOMPARE(mixes(), QStringLiteral("1.00 1.00 1.00"));
+	QToolButton *mute_b = strips.at(1)->findChild<QToolButton *>(QStringLiteral("snurra-lane-mute"));
+	QToolButton *solo_c = strips.at(2)->findChild<QToolButton *>(QStringLiteral("snurra-lane-solo"));
+	QSlider *level_a = strips.at(0)->findChild<QSlider *>(QStringLiteral("snurra-lane-level"));
+	QVERIFY(mute_b && solo_c && level_a);
+	QTest::mouseClick(mute_b, Qt::LeftButton);
+	QCOMPARE(mixes(), QStringLiteral("1.00 0.00 1.00"));
+	QVERIFY(tiles.at(1)->state().lane_muted);
+	QTest::mouseClick(solo_c, Qt::LeftButton);
+	QCOMPARE(mixes(), QStringLiteral("0.00 0.00 1.00"));
+	QTest::mouseClick(mute_b, Qt::LeftButton);   /* unmuted, still not soloed */
+	QCOMPARE(mixes(), QStringLiteral("0.00 0.00 1.00"));
+	QTest::mouseClick(solo_c, Qt::LeftButton);
+	level_a->setValue(50);
+	QCOMPARE(mixes(), QStringLiteral("0.50 1.00 1.00"));
+	QCOMPARE(tiles.at(0)->state().lane_level, 50);
+	QTest::mouseClick(mute_b, Qt::LeftButton);
+	/* Through a handover, as the tile's state goes. */
+	{
+		QByteArray bytes;
+		{
+			QDataStream out(&bytes, QIODevice::WriteOnly);
+			out << tiles.at(1)->state() << tiles.at(0)->state();
+		}
+		snurra_tile_state b, a;
+		QDataStream in(bytes);
+		in >> b >> a;
+		QVERIFY(in.status() == QDataStream::Ok);
+		QVERIFY(b.lane_muted && !b.lane_solo && b.lane_level == 100);
+		QVERIFY(!a.lane_muted && a.lane_level == 50);
+	}
+	/* Kept in the set, and heard so again. */
+	const QString kept = dir.filePath(QStringLiteral("strips.snurraset"));
+	QVERIFY(node.save_set(kept));
+	{
+		snurra_node again;
+		QVERIFY(again.open_set(kept, false));
+		again.show();
+		QVERIFY(QTest::qWaitForWindowExposed(&again));
+		const std::vector<snurra_tile_state> states = again.set_states();
+		QCOMPARE(int(states.size()), 3);
+		QVERIFY(states[1].lane_muted && states[0].lane_level == 50 && !states[2].lane_muted);
+		QTRY_COMPARE_WITH_TIMEOUT(lane_strips(&again).size(), 3, 3000);
+		QToolButton *muted = lane_strips(&again).at(1)->findChild<QToolButton *>(QStringLiteral("snurra-lane-mute"));
+		QVERIFY(muted && muted->isChecked());
+	}
+	/* A render hears what the window does: B muted is A and C alone. */
+	std::vector<snurra_tile_state> all = node.set_states(), without_b = { all[0], all[2] };
+	without_b[1].row = 1;
+	without_b[1].lane_level = 100;
+	without_b[0].lane_level = 50;
+	{
+		const auto with = snurra_open_timeline(all, 48000), plain = snurra_open_timeline(without_b, 48000);
+		std::vector<float> first(2 * 4800), second(2 * 4800);
+		with->seek(48000);
+		plain->seek(48000);
+		QCOMPARE(with->read(first.data(), 4800), plain->read(second.data(), 4800));
+		QVERIFY(first == second);
+		float loudest = 0;
+		for (float one : first) loudest = std::max(loudest, std::abs(one));
+		QVERIFY(loudest > 0.05f);
+	}
+}
+
 void embed_test::a_file_dragged_over_a_player_is_shown_where_it_will_land() {
 	QTemporaryDir dir;
 	auto file_of = [&](const QString &name, int seconds) {
@@ -1646,7 +1775,10 @@ void embed_test::a_window_dragged_over_a_player_is_shown_where_it_will_land() {
 	a_state.sampled_at_us = snurra_clock_us();
 	snurra_tile *a = node.add_tile(a_state);
 	/* As a window stands by itself: fitted to its timeline, not to a
-	 * width a hand gave it. */
+	 * width a hand gave it -- and off the screen's left edge, so the
+	 * lanes' strips, coming with the preview, grow it to the left and
+	 * leave A under the pointer (at the edge A moves right by them). */
+	node.move(500, 100);
 	node.show();
 	QVERIFY(QTest::qWaitForWindowExposed(&node));
 	QTRY_VERIFY_WITH_TIMEOUT(a->beats().valid() && a->length_frames() > 0, 5000);
@@ -2186,7 +2318,10 @@ void embed_test::a_lane_dragged_later_starts_later_on_the_beat() {
 	snurra_node node;
 	snurra_tile *a = node.add_tile(placed(QStringLiteral("a"), 0, 0));
 	snurra_tile *b = node.add_tile(placed(QStringLiteral("b"), 1, 0));
-	node.resize(400, 300);
+	/* Some 400 px of timeline beside the lanes' strips: the times below
+	 * are read off tiles that wide, a waveform's margins a small share
+	 * of them (at 250 px they moved a lane's begin by 70 ms). */
+	node.resize(560, 300);
 	node.show();
 	QVERIFY(QTest::qWaitForWindowExposed(&node));
 	QWidget *wave_a = waveform_of(a);
