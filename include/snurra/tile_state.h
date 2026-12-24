@@ -159,6 +159,22 @@ inline float snurra_lane_gain(const snurra_tile_state &first, bool any_solo) {
 	return float(std::clamp(first.lane_level, 0, 100)) / 100.0f;
 }
 
+/* Each track's share by its lane's strip, for states in timeline order --
+ * rows, each in column order, as a player unfolded across the decks keeps
+ * them: a lane's first track says it for the lane (snurra_lane_gain). */
+inline std::vector<float> snurra_lane_gains(const std::vector<snurra_tile_state> &in_order) {
+	bool any_solo = false;
+	for (size_t i = 0; i < in_order.size(); ++i)
+		if (i == 0 || in_order[i].row != in_order[i - 1].row) any_solo = any_solo || in_order[i].lane_solo;
+	std::vector<float> gains(in_order.size(), 1.0f);
+	const snurra_tile_state *first = nullptr;
+	for (size_t i = 0; i < in_order.size(); ++i) {
+		if (!first || first->row != in_order[i].row) first = &in_order[i];
+		gains[i] = snurra_lane_gain(*first, any_solo);
+	}
+	return gains;
+}
+
 inline QDataStream &operator<<(QDataStream &out, const snurra_tile_state &state) {
 	out << state.source << state.duration_us << state.position_us << state.sampled_at_us << state.playing
 	           << qint32(state.level) << qint32(state.row) << qint32(state.column) << state.controls << state.envelope << state.offset_us << state.tempo << state.key_lock << qint32(state.audio_track) << state.lane_start_us << state.cue_us << state.eq.splits;

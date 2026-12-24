@@ -1492,9 +1492,22 @@ public:
 		}
 		return float(std::cos(away / 2 * M_PI_2));
 	}
+	/* What a deck's mix lets through: its side of the crossfader, and on
+	 * a deck conducted by an unfolded player the strip of the lane its
+	 * track is in (sec 3b, "A strip at each lane's left") -- a gain apart
+	 * from the deck's level, which the rides read against the track's. */
 	void apply_crossfader() {
-		for (int i = 0; i < decks.size(); ++i)
-			if (decks[i]->tile) decks[i]->tile->deck()->set_mix(crossfader_gain(i));
+		std::vector<float> lanes;
+		if (score) lanes = snurra_lane_gains(score->states);
+		for (int i = 0; i < decks.size(); ++i) {
+			if (!decks[i]->tile) continue;
+			const int track = score && i < int(score->on_deck.size()) ? score->on_deck[size_t(i)] : -1;
+			const float lane = track >= 0 && size_t(track) < lanes.size() ? lanes[size_t(track)] : 1.0f;
+			const float mix = crossfader_gain(i) * lane;
+			if (lane != 1.0f && mix != decks[i]->tile->deck()->mix())
+				qCDebug(decks_log, "deck %d: its lane's strip lets %.2f through, its mix %.3f", i, double(lane), double(mix));
+			decks[i]->tile->deck()->set_mix(mix);
+		}
 	}
 	/*
 	 * Which side of the crossfader a deck is on (sec 3f: "which deck slot
@@ -2490,6 +2503,8 @@ void snurra_dj_private::end_score() {
 	for (int i = 0; i < decks.size(); ++i)
 		if (decks[i]->tile && i < int(score->on_deck.size()) && score->on_deck[size_t(i)] >= 0) decks[i]->tile->set_grouped(false);
 	score.reset();
+	/* No lane's strip on any deck now: each its crossfader side alone. */
+	apply_crossfader();
 }
 
 int64_t snurra_dj_private::score_time(qint64 us) const {
@@ -2586,6 +2601,8 @@ void snurra_dj_private::load_track(int track, int64_t frame) {
 		tile = snurra_tile::embedded(*engine, state, nullptr, decks[deck]);
 		install(deck, tile, snurra_title_of(state.source));
 		score->on_deck[size_t(deck)] = track;
+		/* Its lane's strip in its mix, now that the deck holds it. */
+		apply_crossfader();
 		/* One player or its decks (sec 3f, 2026-11-24): no Fold on
 		 * screen; "Into a window" is the way back. */
 		decks[deck]->unfolded = true;
@@ -2641,7 +2658,7 @@ void snurra_dj_private::take_change(const QList<snurra_tile_state> &states) {
 	const qsizetype tracks = states.size() / 2;
 	for (qsizetype i = 0; i < tracks; ++i)
 		if (states.at(i).source != score->states[size_t(i)].source) return;   /* other tracks: not this player */
-	bool timing = false;
+	bool timing = false, lanes = false;
 	for (qsizetype i = 0; i < tracks; ++i) {
 		const snurra_tile_state &now = states.at(i), &was = states.at(tracks + i);
 		snurra_tile_state &kept = score->states[size_t(i)];
@@ -2694,6 +2711,16 @@ void snurra_dj_private::take_change(const QList<snurra_tile_state> &states) {
 			kept.offset_us = now.offset_us;
 			timing = true;
 		}
+		if (now.lane_level != was.lane_level || now.lane_muted != was.lane_muted || now.lane_solo != was.lane_solo) {
+			kept.lane_level = now.lane_level;
+			kept.lane_muted = now.lane_muted;
+			kept.lane_solo = now.lane_solo;
+			lanes = true;
+		}
+	}
+	if (lanes) {
+		qCDebug(decks_log, "the following window moved a lane's strip: the decks' mixes again");
+		apply_crossfader();
 	}
 	if (!timing) return;
 	const int64_t time = score_time(snurra_clock_us());

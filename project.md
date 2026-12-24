@@ -1662,8 +1662,17 @@ a phone could never identify). **Identify**, a button in the
   screen's edge, where it cannot grow left). A window at
   the screen's left edge cannot grow there, and its lanes still move
   right by the column (open). Tested in `a_lanes_strip_mutes_solos_and_levels_it` (with the
-  mixes not applied, it fails). Not yet: the decks (sec 3f) do not take
-  a lane's strip when a player is opened onto them.
+  mixes not applied, it fails). **On the decks** (sec 3f), a player
+  opened onto them takes its lanes' strips too: each conducted deck's mix
+  is its crossfader side times its track's lane gain
+  (`snurra_lane_gains` over the score's tracks), set as the deck takes
+  the track and again when the window following the decks moves a strip
+  -- a CHANGE now carries a strip moved (`follow_changed`), and the decks
+  keep it in the player's tracks, so a render and a fold have it. The mix
+  and not the fader: the rides read the deck's fader against the track's
+  level to tell a hand on it, and a lane muted is no hand. Tested in
+  `the_decks_take_the_lanes_strips_of_the_player_they_play` (without the
+  lane gain in the mix, the muted lane's deck sounds).
   **Zoomed and scrolled inside the window** (2026-12-24, the same
   evaluation: a long set's beats a pixel apart, and no way to look
   closer): Ctrl and the wheel over the lanes or the ruler zoom the
@@ -2292,7 +2301,8 @@ start overlapping").
   is, whether it plays) and shows what changed there field by field; the
   tracks themselves changed, it makes its tiles again. **And back**:
   what the hand changes in the window -- a track's EQ, ride, level,
-  tempo or key, a crossing or a lane moved along -- goes to the decks
+  tempo or key, a crossing or a lane moved along, a lane's strip (sec
+  3b: in the conducted decks' mixes) -- goes to the decks
   with the next answer (CHANGE: each track as the window has it, then as
   it was told it, so the decks take only the fields that differ, and a
   deck turned there meanwhile keeps its own; the deck holding the track

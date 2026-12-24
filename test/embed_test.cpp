@@ -359,6 +359,7 @@ private slots:
 	void a_listener_plugs_into_a_windows_tile();
 	void the_decks_show_the_player_they_play();
 	void a_window_follows_the_player_on_the_decks();
+	void the_decks_take_the_lanes_strips_of_the_player_they_play();
 	void a_player_unfolds_across_the_decks();
 	void a_fader_ridden_is_written_into_the_track();
 	void a_deck_started_by_hand_is_where_its_track_comes_in();
@@ -11873,6 +11874,92 @@ void embed_test::a_window_follows_the_player_on_the_decks() {
 		QCOMPARE(tile->deck()->mix(), 1.0f);
 	}
 	QVERIFY(bar_offers(node, QStringLiteral("snurra-bar-decks")));
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
+}
+
+/*
+ * A player of two lanes opened onto the decks (sec 3b, "A strip at each
+ * lane's left"; sec 3f): its lane muted there is silent on its deck, the
+ * deck's mix holding it apart from the deck's fader, which the rides
+ * read; unmuted in the window following the decks, it sounds there.
+ */
+void embed_test::the_decks_take_the_lanes_strips_of_the_player_they_play() {
+#ifdef CONFIG_SNURRA_DJ
+	QTemporaryDir runtime;
+	qputenv("SNURRA_RUNTIME_DIR", runtime.path().toLocal8Bit());
+	auto no_runtime = qScopeGuard([] { qunsetenv("SNURRA_RUNTIME_DIR"); });
+	snurra_dj dj;
+	dj.resize(900, 600);
+	dj.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&dj));
+	QVERIFY(dj.listen());
+	dj.set_unfold_on_arrival(false);
+	snurra_wire::message offer;
+	offer.type = snurra_wire::OFFER;
+	offer.token = QStringLiteral("lanes");
+	offer.deck = 0;
+	const qint64 now = snurra_clock_us();
+	for (int i = 0; i < 2; ++i) {
+		snurra_tile_state tone;
+		tone.source = QStringLiteral("tone:%1").arg(220 + 110 * i);
+		tone.duration_us = 10000000;
+		tone.row = i;
+		tone.playing = true;
+		tone.sampled_at_us = now;
+		tone.lane_muted = i == 1;
+		offer.states << tone;
+	}
+	{
+		QLocalSocket giver;
+		giver.connectToServer(dj.socket_path());
+		QVERIFY(giver.waitForConnected(2000));
+		giver.write(snurra_wire::encode(offer));
+		giver.flush();
+		QTest::qWait(100);
+	}
+	QTRY_COMPARE_WITH_TIMEOUT(dj.loaded(0), QStringLiteral("2 tracks"), 3000);
+	QVERIFY(dj.unfold(0));
+	auto deck_tile = [&](const QString &source) -> snurra_tile * {
+		for (snurra_tile *tile : dj.findChildren<snurra_tile *>())
+			if (tile->isVisible() && tile->state().source == source) return tile;
+		return nullptr;
+	};
+	const QString heard = QStringLiteral("tone:220"), muted = QStringLiteral("tone:330");
+	QTRY_VERIFY_WITH_TIMEOUT(deck_tile(heard) && deck_tile(muted), 3000);
+	QTRY_VERIFY_WITH_TIMEOUT(deck_tile(heard)->playing() && deck_tile(muted)->playing(), 3000);
+	QCOMPARE(deck_tile(muted)->deck()->mix(), 0.0f);
+	QVERIFY(deck_tile(heard)->deck()->mix() > 0.5f);
+	/* Its fader where the track's level has it: no hand on it to read. */
+	QCOMPARE(deck_tile(muted)->level(), 100);
+	QTRY_VERIFY_WITH_TIMEOUT(deck_tile(heard)->deck()->heard_gain() > 0.5f, 3000);
+	QCOMPARE(deck_tile(muted)->deck()->heard_gain(), 0.0f);
+
+	snurra_node node;
+	node.set_stays_open(true);
+	node.resize(700, 300);
+	node.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&node));
+	node.follow(dj.socket_path());
+	QTRY_COMPARE_WITH_TIMEOUT(node.tile_count(), 2, 3000);
+	QTRY_COMPARE_WITH_TIMEOUT(lane_strips(&node).size(), 2, 3000);
+	QToolButton *mute = lane_strips(&node).at(1)->findChild<QToolButton *>(QStringLiteral("snurra-lane-mute"));
+	QVERIFY(mute && mute->isChecked());
+	QTest::qWait(300);   /* asked to follow at least once */
+	QTest::mouseClick(mute, Qt::LeftButton);
+	QVERIFY(!mute->isChecked());
+	QTRY_VERIFY_WITH_TIMEOUT(deck_tile(muted) && deck_tile(muted)->deck()->mix() > 0.5f, 3000);
+	QTRY_VERIFY_WITH_TIMEOUT(deck_tile(muted)->deck()->heard_gain() > 0.5f, 3000);
+	QCOMPARE(deck_tile(muted)->level(), 100);
+	/* And soloed there, the other lane is left out on its deck. */
+	QToolButton *solo = lane_strips(&node).at(1)->findChild<QToolButton *>(QStringLiteral("snurra-lane-solo"));
+	QVERIFY(solo);
+	QTest::mouseClick(solo, Qt::LeftButton);
+	QTRY_COMPARE_WITH_TIMEOUT(deck_tile(heard)->deck()->mix(), 0.0f, 3000);
+	QVERIFY(deck_tile(muted)->deck()->mix() > 0.5f);
+	/* The window itself stays silent: the decks are heard. */
+	for (snurra_tile *tile : node.findChildren<snurra_tile *>()) QCOMPARE(tile->deck()->mix(), 0.0f);
 #else
 	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
 #endif
