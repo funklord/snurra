@@ -4035,14 +4035,15 @@ void snurra_node::contextMenuEvent(QContextMenuEvent *event) {
 			fit->setObjectName(QStringLiteral("snurra-fit-timeline"));
 			connect(fit, &QAction::triggered, this, &snurra_node::fit_timeline);
 		}
+		/* With the edits, as an arranger's Options or Edit menu has it. */
+		QAction *snap = menu.addAction(tr("Snap to beats"));
+		snap->setObjectName(QStringLiteral("snurra-snap"));
+		snap->setToolTip(m_snap_button ? m_snap_button->toolTip() : QString());
+		snap->setCheckable(true);
+		snap->setChecked(m_snap);
+		connect(snap, &QAction::triggered, this, [this](bool on) { set_snap(on, true); });
 		menu.addSeparator();
 	}
-	QAction *snap = menu.addAction(tr("Snap to beats"));
-	snap->setObjectName(QStringLiteral("snurra-snap"));
-	snap->setToolTip(m_snap_button ? m_snap_button->toolTip() : QString());
-	snap->setCheckable(true);
-	snap->setChecked(m_snap);
-	connect(snap, &QAction::triggered, this, [this](bool on) { set_snap(on, true); });
 	QAction *onward = menu.addAction(tr("Play on through the folder"));
 	onward->setObjectName(QStringLiteral("snurra-play-on"));
 	onward->setToolTip(tr("After the last file here, the next in its folder, and then the next folder"));
