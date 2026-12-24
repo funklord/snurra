@@ -15775,11 +15775,22 @@ void embed_test::the_rack_is_a_row_or_a_stack_and_folds() {
 		QCOMPARE(rack.size(), size);
 		const bool row = size.width() > size.height();
 		const QString at = QStringLiteral(" at %1 x %2").arg(size.width()).arg(size.height());
-		QRect before;
+		/* Laid out again: the devices' new sizes are set at once, their
+		 * places a posted layout later, which under load came past the
+		 * 60 ms and found drum over bass (2026-12-24, one run in six on a
+		 * shared core after other tests). */
+		auto in_order = [&] {
+			QRect before;
+			for (const char *word : { "bass", "drum", "bass2" }) {
+				const QRect here = device(word)->geometry();
+				if (before.isValid() && !(row ? here.left() > before.right() : here.top() > before.bottom())) return false;
+				before = here;
+			}
+			return true;
+		};
+		QTRY_VERIFY2_WITH_TIMEOUT(in_order(), qPrintable(QStringLiteral("not one after another") + at), 3000);
 		for (const char *word : { "bass", "drum", "bass2" }) {
 			const QRect here = device(word)->geometry();
-			if (before.isValid()) QVERIFY2(row ? here.left() > before.right() : here.top() > before.bottom(), qPrintable(QLatin1String(word) + at));
-			before = here;
 			/* Whole the way the rack does not scroll. */
 			if (row) QVERIFY2(here.height() <= pane->viewport()->height(), qPrintable(QLatin1String(word) + at));
 			else QVERIFY2(here.width() <= pane->viewport()->width(), qPrintable(QLatin1String(word) + at));
