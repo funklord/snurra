@@ -850,6 +850,25 @@ public:
 	QSize minimumSizeHint() const override { return { 1, QToolButton::minimumSizeHint().height() }; }
 };
 
+/* The name a section's button shows: the layout file's word, which the
+ * code goes by, in the reader's language where it is one of the known
+ * ones; a name only a layout of somebody's own has, as it is written. */
+static QString section_title(const QString &name) {
+	static const char *const known[] = { QT_TRANSLATE_NOOP("snurra_dj", "music"),     QT_TRANSLATE_NOOP("snurra_dj", "cues"),
+		                             QT_TRANSLATE_NOOP("snurra_dj", "EQ"),        QT_TRANSLATE_NOOP("snurra_dj", "FX"),
+		                             QT_TRANSLATE_NOOP("snurra_dj", "drums"),     QT_TRANSLATE_NOOP("snurra_dj", "pad"),
+		                             QT_TRANSLATE_NOOP("snurra_dj", "followers"), QT_TRANSLATE_NOOP("snurra_dj", "sfx"),
+		                             QT_TRANSLATE_NOOP("snurra_dj", "master"),    QT_TRANSLATE_NOOP("snurra_dj", "input") };
+	for (const char *one : known)
+		if (name == QLatin1String(one)) return QCoreApplication::translate("snurra_dj", one);
+	return name;
+}
+
+/* The section a button of the row opens, by the layout's own word. */
+static QString section_of(const QToolButton *button) {
+	return button->property("snurra_section").toString();
+}
+
 class snurra_dj_private {
 public:
 	snurra_dj *q = nullptr;
@@ -1277,7 +1296,7 @@ public:
 				}
 			}
 		}
-		for (QToolButton *one : slot_widgets.value(QStringLiteral("sections"))->findChildren<QToolButton *>()) one->setChecked(one->text() == name);
+		for (QToolButton *one : slot_widgets.value(QStringLiteral("sections"))->findChildren<QToolButton *>()) one->setChecked(section_of(one) == name);
 	}
 	/* What is going in a section (snurra_show_active), by its name in the
 	 * layout: something heard, or that moves by itself, and left so when
@@ -1318,7 +1337,7 @@ public:
 	 * lit while it is so. */
 	void show_going() {
 		for (QToolButton *one : slot_widgets.value(QStringLiteral("sections"))->findChildren<QToolButton *>(Qt::FindDirectChildrenOnly))
-			snurra_show_active(one, going(one->text()));
+			snurra_show_active(one, going(section_of(one)));
 		snurra_show_active(pad_button, going(QStringLiteral("pad")));
 		snurra_show_active(master_button, going(QStringLiteral("master")));
 		snurra_show_active(input_button, going(QStringLiteral("input")));
@@ -1333,8 +1352,9 @@ public:
 		qDeleteAll(bar->findChildren<QToolButton *>());
 		for (const QString &name : names) {
 			QToolButton *one = new section_button(bar);
-			one->setText(name);
-			one->setAccessibleName(snurra_dj::tr("Show %1").arg(name));
+			one->setText(section_title(name));
+			one->setProperty("snurra_section", name);
+			one->setAccessibleName(snurra_dj::tr("Show %1").arg(one->text()));
 			one->setCheckable(true);
 			one->setMinimumWidth(1);
 			one->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);

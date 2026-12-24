@@ -46,6 +46,7 @@
 #include <QSignalSpy>
 #include <QMouseEvent>
 #include <QTemporaryDir>
+#include <QTranslator>
 #include <QThread>
 #include <QToolButton>
 
@@ -267,6 +268,7 @@ private slots:
 	void a_mappings_mixer_and_transport_reach_the_decks();
 	void a_phones_decks_fit_and_show_a_section_at_a_time();
 	void a_phones_four_decks_show_a_section_at_a_time_each_for_a_finger();
+	void a_sections_name_is_in_the_readers_language();
 	void a_compact_decks_tools_stand_whole_in_their_row();
 	void a_phones_browser_scrolls_under_a_finger_and_stays();
 	void nothing_on_a_phone_opens_a_window_of_its_own();
@@ -11294,6 +11296,51 @@ void embed_test::a_phones_four_decks_show_a_section_at_a_time_each_for_a_finger(
 		}
 	}
 	if (qEnvironmentVariableIsSet("SNURRA_SHOTS")) dj.grab().save(QStringLiteral("%1/phone-four-decks.png").arg(qEnvironmentVariable("SNURRA_SHOTS")));
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
+}
+
+/* A section's button in the reader's language, and still the section it
+ * names: the layout's word had been shown as it is in the file. */
+void embed_test::a_sections_name_is_in_the_readers_language() {
+#ifdef CONFIG_SNURRA_DJ
+	class shouting : public QTranslator {
+	public:
+		QString translate(const char *context, const char *source, const char *, int) const override {
+			if (QByteArray(context) == "snurra_dj" && (QByteArray(source) == "cues" || QByteArray(source) == "EQ"))
+				return QString::fromLatin1(source).toUpper() + QStringLiteral("!");
+			return {};
+		}
+		bool isEmpty() const override { return false; }
+	};
+	shouting translator;
+	QVERIFY(QCoreApplication::installTranslator(&translator));
+	auto out = qScopeGuard([&translator] { QCoreApplication::removeTranslator(&translator); });
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("decks/layout"));
+	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("decks/layout")); });
+	snurra_dj dj;
+	dj.set_layout_by_screen(true);
+	dj.resize(412, 683);
+	dj.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&dj));
+	QTRY_COMPARE_WITH_TIMEOUT(dj.layout_name(), QStringLiteral("phone"), 1000);
+	QWidget *bar = dj.findChild<QWidget *>(QStringLiteral("snurra-slot-sections"));
+	QStringList names;
+	QToolButton *cues = nullptr, *eq = nullptr;
+	for (QToolButton *one : bar->findChildren<QToolButton *>()) {
+		names << one->text();
+		if (one->text() == QLatin1String("CUES!")) cues = one;
+		if (one->text() == QLatin1String("EQ!")) eq = one;
+	}
+	QVERIFY2(cues && eq, qPrintable(names.join(QStringLiteral(", "))));
+	/* What has no translation, as the file says it. */
+	QVERIFY2(names.contains(QStringLiteral("FX")), qPrintable(names.join(QStringLiteral(", "))));
+	QCOMPARE(cues->accessibleName(), QStringLiteral("Show CUES!"));
+	cues->click();
+	QVERIFY(cues->isChecked() && !eq->isChecked());
+	eq->click();
+	QVERIFY(eq->isChecked() && !cues->isChecked());
 #else
 	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
 #endif
