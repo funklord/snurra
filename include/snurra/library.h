@@ -273,6 +273,7 @@ private:
 	QLabel *m_where = nullptr;
 	QToolButton *m_view_button[3] = {};
 	void show_open(bool reveal = true);   /* reveal: scrolled to the row chosen */
+	void show_where();
 	std::thread m_thread;
 	QSet<QString> m_wanted;         /* asked to be scanned in full, and not yet */
 	int m_asked = 0, m_found = 0;

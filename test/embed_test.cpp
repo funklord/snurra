@@ -202,6 +202,7 @@ private slots:
 	void a_search_kept_as_a_smart_playlist_finds_its_tunes_again();
 	void the_library_counts_plays_and_says_when_played_and_added();
 	void a_tunes_stars_and_colour_are_kept_beside_it_and_searched_by();
+	void a_smart_playlist_started_in_waits_for_its_tunes_tags();
 	void a_file_dropped_on_a_tile_takes_its_place();
 	void a_tile_dropped_on_another_trades_places();
 	void the_tempo_reaches_16_and_snaps_to_the_middle();
@@ -4463,6 +4464,70 @@ void embed_test::a_tunes_stars_and_colour_are_kept_beside_it_and_searched_by() {
 	QFile file(a);
 	QVERIFY(file.open(QIODevice::ReadOnly));
 	QCOMPARE(file.readAll(), before);
+}
+
+/*
+ * A smart playlist of what is known of the tunes rather than their names
+ * (library.h): started in, its rows come before their stars, and must be
+ * found again as those come -- it said 0 of 6 -- and a play counted
+ * while it is shown brings a tune into "played:<1d". Its words above the
+ * list.
+ */
+void embed_test::a_smart_playlist_started_in_waits_for_its_tunes_tags() {
+	QSettings settings(QStringLiteral("snurra"), QStringLiteral("snurra"));
+	const QVariant beside = settings.value(QStringLiteral("scan/beside"));
+	settings.setValue(QStringLiteral("scan/beside"), true);
+	const QString starred = QStringLiteral("snurra-test-starred-%1").arg(QCoreApplication::applicationPid());
+	const QString lately = QStringLiteral("snurra-test-lately-%1").arg(QCoreApplication::applicationPid());
+	QTemporaryDir dir;
+	const QString a = dir.filePath(QStringLiteral("a.wav")), b = dir.filePath(QStringLiteral("b.wav"));
+	auto clean = qScopeGuard([&] {
+		QSettings back(QStringLiteral("snurra"), QStringLiteral("snurra"));
+		if (beside.isValid()) back.setValue(QStringLiteral("scan/beside"), beside);
+		else back.remove(QStringLiteral("scan/beside"));
+		back.remove(QStringLiteral("library/folder"));
+		back.remove(QStringLiteral("library/before_crate"));
+		for (const QString &one : { starred, lately }) QFile::remove(snurra_library::smart_file(one));
+		for (const QString &path : { a, b }) {
+			snurra_clear_mark(path, QStringLiteral("played"));
+			snurra_clear_mark(path, QStringLiteral("plays"));
+		}
+	});
+	for (const QString &path : { a, b }) {
+		QFile out(path);
+		QVERIFY(out.open(QIODevice::WriteOnly));
+		out.write(make_wav(4800));
+	}
+	{
+		snurra_library library(dir.path());
+		library.set_view(snurra_library::list_view);
+		library.show();
+		QTRY_VERIFY_WITH_TIMEOUT(!library.loading() && library.shown().size() == 2, 5000);
+		library.set_rating({ a }, 4);
+		QVERIFY(library.keep_search(starred, QStringLiteral("rating:>=3")));
+		QVERIFY(library.keep_search(lately, QStringLiteral("played:<1d")));
+		library.set_folder(snurra_library::smart_file(starred), true);
+		QTRY_COMPARE(library.shown(), QStringList{ a });
+		QLabel *where = library.findChild<QLabel *>(QStringLiteral("snurra-folder-where"));
+		QVERIFY2(where->text().contains(QStringLiteral("rating:>=3")), qPrintable(where->text()));
+	}
+	{
+		snurra_library again;
+		again.set_view(snurra_library::list_view);
+		again.show();
+		QCOMPARE(again.smart(), starred);
+		QTRY_VERIFY_WITH_TIMEOUT(!again.loading(), 5000);
+		QTRY_COMPARE(again.shown(), QStringList{ a });
+		/* Its way up, and its words, from the start. */
+		QWidget *bar = again.findChild<QWidget *>(QStringLiteral("snurra-folder-bar"));
+		QVERIFY(bar && bar->isVisible());
+		QVERIFY(again.findChild<QLabel *>(QStringLiteral("snurra-folder-where"))->text().contains(QStringLiteral("rating:>=3")));
+		again.set_folder(snurra_library::smart_file(lately));
+		QTRY_VERIFY(again.shown().isEmpty());
+		snurra_mark_played(b);
+		again.show_marks();
+		QCOMPARE(again.shown(), QStringList{ b });
+	}
 }
 
 /*

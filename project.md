@@ -3741,6 +3741,17 @@ values, and the folder written in would pin the folder of the day it
 was made; `folder:WORD` in the words is how one keeps to a part of it.
 Tested in `a_search_kept_as_a_smart_playlist_finds_its_tunes_again`
 (with its words not held when shown, it fails: 3 shown, not 2).
+**Found again as tags and marks come (the same day, in Xvfb):** the list
+sorts and filters only when asked, so a row listed before its tags --
+every row of a list started in, read from the store first -- was judged
+on empty columns and left out: started in "rating:>=3", it said 0 of 6.
+Its words are applied again whenever tags come, as a typed search's
+were, and whenever the marks change, so a tune played now comes into
+`played:<1d`. Its words stand above the list beside its name, and that
+line with its Up is there from the start (it came only with a remaking
+of the rows, which a list started in a smart playlist never had). Tested in
+`a_smart_playlist_started_in_waits_for_its_tunes_tags` (without the
+tags' turn, it fails: nothing shown).
 
 **Plays, last played and added (2026-12-24)** {#library-plays}
 Status:  settled 2026-12-24

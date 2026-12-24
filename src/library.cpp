@@ -1791,14 +1791,7 @@ void snurra_library::show_open(bool reveal) {
 	}
 	for (const QString &path : QStringList(m_opened_mixes))
 		if (QStandardItem *mix = m_items.value(path)) m_view->expand(m_folders->mapFromSource(m_filter->mapFromSource(mix->index())));
-	const bool listed = !crate().isEmpty() || !m_smart.isEmpty();
-	m_up->setEnabled(!m_open.isEmpty() || (listed && !m_last_folder.isEmpty()));
-	/* At the top there is nowhere up to go, and a phone's list has better
-	 * use for the line. */
-	m_folder_bar->setVisible((m_view_mode == folder_view || listed) && (!m_touch || m_up->isEnabled()));
-	const QString top = !m_smart.isEmpty() ? m_smart : crate().isEmpty() ? shown_folder_name(m_folder) : crate();
-	m_where->setText(m_open.isEmpty() ? top : top + QStringLiteral(" / ") + QString(m_open).replace(QLatin1Char('/'), QStringLiteral(" / ")));
-	m_where->setToolTip(m_where->text());
+	show_where();
 	QModelIndex keep;
 	/* A tune first: its path starts with "/" as a folder's mark does, and
 	 * was taken for a folder -- the tune chosen lost at every remaking. */
@@ -1816,6 +1809,20 @@ void snurra_library::show_open(bool reveal) {
 		if (reveal) m_view->scrollTo(keep);
 	}
 	m_keep_chosen.clear();
+}
+
+/* The line over the list: the way up, and where it is. */
+void snurra_library::show_where() {
+	if (!m_folder_bar) return;   /* still being made */
+	const bool listed = !crate().isEmpty() || !m_smart.isEmpty();
+	m_up->setEnabled(!m_open.isEmpty() || (listed && !m_last_folder.isEmpty()));
+	/* At the top there is nowhere up to go, and a phone's list has better
+	 * use for the line. */
+	m_folder_bar->setVisible((m_view_mode == folder_view || listed) && (!m_touch || m_up->isEnabled()));
+	/* A smart playlist with its words: what it holds is what they say. */
+	const QString top = !m_smart.isEmpty() ? tr("%1: %2").arg(m_smart, smart_search(m_smart)) : crate().isEmpty() ? shown_folder_name(m_folder) : crate();
+	m_where->setText(m_open.isEmpty() ? top : top + QStringLiteral(" / ") + QString(m_open).replace(QLatin1Char('/'), QStringLiteral(" / ")));
+	m_where->setToolTip(m_where->text());
 }
 
 void snurra_library::enter_folder(const QString &names) {
@@ -1984,6 +1991,10 @@ void snurra_library::set_folder(const QString &asked, bool remember) {
 	m_filter->set_kept(smart_search(smart));
 	for (const std::vector<snurra_library_entry> &entries : std::as_const(m_entries)) add_entries(entries);
 	scan();
+	/* Its name over the list from the start: no remaking of the rows
+	 * shows it where they only come in (a smart playlist started in had
+	 * no way up). */
+	show_where();
 	emit folder_changed(m_folder);
 }
 
@@ -2805,7 +2816,10 @@ void snurra_library::tagged(const std::vector<std::pair<QString, snurra_tags>> &
 	/* Held while it filters again, as a search typed is: under folders each
 	 * run of rows in or out was a remaking of its own, the 30 s a search once
 	 * took, through a second door. */
-	if (!m_search->text().trimmed().isEmpty()) {
+	/* And a smart playlist's words: a row is listed before its tags come,
+	 * and one it would show was left out until something was typed -- a
+	 * list started in "rating:>=3" said 0 of 6. */
+	if (!m_search->text().trimmed().isEmpty() || !m_smart.isEmpty()) {
 		/* Not let go here where a caller holds it: a hold is not counted. */
 		const bool holding = !m_folders->held();
 		if (holding) m_folders->hold();
@@ -3493,6 +3507,15 @@ void snurra_library::show_marks() {
 	m_marks_seen = QFileInfo(snurra_marks_file()).lastModified();
 	const auto all = snurra_marks_by_key();
 	for (QStandardItem *name : std::as_const(m_items)) show_marks_of(name, all);
+	/* What is searched by them -- plays:, played: -- found again: a tune
+	 * played now comes into "played:<1d". */
+	if (!m_search->text().trimmed().isEmpty() || !m_smart.isEmpty()) {
+		const bool holding = !m_folders->held();
+		if (holding) m_folders->hold();
+		m_filter->set_words(m_search->text());
+		if (holding) m_folders->release();
+		say();
+	}
 }
 
 void snurra_library::found(const QStringList &paths, bool last) {
