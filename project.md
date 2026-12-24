@@ -3549,6 +3549,20 @@ dragged -- the columns fitted no more, the name cut to "02 Night Drive
 (Extended Club M..." beside 790 px of empty Released. Tested in
 `a_right_click_on_the_librarys_header_drags_no_width`.
 
+**Words and sizes, the same audit:** "Playlists" on the button since
+2026-12-20, so the status says "the playlist NAME", not "the crate";
+"More" capitalised as every other button is and as the bar's own is
+named; its menu's finger padding (10 px by 24) only for a finger, as the
+tunes' right-click already had it -- under a mouse, folded by a narrow
+window, its rows were twice every other menu's; "None yet" where the
+playlists would be, above "New playlist..." rather than under it. A
+window of its own may be narrowed to the buttons folded: Qt holds a
+window to its layout's least size, which counted the buttons shown, so a
+640 px library came back at 682 with Scan, Identify and the views hidden
+and no "More" to reach them (`setMinimumWidth` of the folded width, for a
+window of its own only). Tested in `the_librarys_buttons_fold_into_more_as_its_window_narrows`
+and `the_librarys_words_are_one_for_each_thing`.
+
 
 **The browser's folders, a slot of the view (the same day):** `folders`
 is the file system's folders as a tree (`snurra_library_folders`),

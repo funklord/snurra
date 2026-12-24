@@ -191,6 +191,8 @@ private slots:
 	void a_fingers_library_scrolls_rather_than_drags();
 	void the_librarys_columns_keep_the_widths_dragged();
 	void a_right_click_on_the_librarys_header_drags_no_width();
+	void the_librarys_buttons_fold_into_more_as_its_window_narrows();
+	void the_librarys_words_are_one_for_each_thing();
 	void a_file_dropped_on_a_tile_takes_its_place();
 	void a_tile_dropped_on_another_trades_places();
 	void the_tempo_reaches_16_and_snaps_to_the_middle();
@@ -3659,6 +3661,70 @@ void embed_test::a_right_click_on_the_librarys_header_drags_no_width() {
 	QCoreApplication::processEvents();
 	QVERIFY2(!QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).contains(QStringLiteral("library/columns")), "a resize kept as widths dragged");
 	QVERIFY2(header->sectionSize(0) > name + 400, qPrintable(QStringLiteral("the name %1 wide, was %2").arg(header->sectionSize(0)).arg(name)));
+}
+
+/*
+ * A window of its own made narrow: what has no room goes into "More", and
+ * whatever the width it lands at, each button is either in the row or
+ * behind "More" -- narrowed from wide, the row's least width put the window
+ * back at 682 px with the buttons hidden and "More" not shown (Xvfb,
+ * 2026-12-24).
+ */
+void embed_test::the_librarys_buttons_fold_into_more_as_its_window_narrows() {
+	QTemporaryDir dir;
+	snurra_library library(dir.path());
+	library.resize(1300, 400);
+	library.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&library));
+	QPushButton *more = library.findChild<QPushButton *>(QStringLiteral("snurra-library-more"));
+	QPushButton *scan = library.findChild<QPushButton *>(QStringLiteral("snurra-find-tempos"));
+	QVERIFY(more && scan);
+	QTRY_VERIFY(scan->isVisible() && !more->isVisible());
+	for (const int wide : { 1000, 700, 600, 500, 420, 900 }) {
+		library.resize(wide, 400);
+		QTest::qWait(50);
+		QCoreApplication::processEvents();
+		const QString at = QStringLiteral("asked %1, %2 wide").arg(wide).arg(library.width());
+		QVERIFY2(scan->isVisible() != more->isVisible(), qPrintable(at + QStringLiteral(": Scan and More both ") + (scan->isVisible() ? "shown" : "hidden")));
+		/* What is shown is inside the window. */
+		for (QPushButton *one : library.findChildren<QPushButton *>())
+			if (one->isVisible())
+				QVERIFY2(library.rect().contains(QRect(one->mapTo(&library, QPoint(0, 0)), one->size())), qPrintable(at + QStringLiteral(": ") + one->text() + QStringLiteral(" cut off")));
+		/* Narrower than the row unfolded is folded, not held wide. */
+		if (wide <= 600) QVERIFY2(library.width() <= 600, qPrintable(at));
+	}
+}
+
+/*
+ * One word for one thing (code-style.md): "Playlists" on the button, so
+ * the status says playlist too, not crate; and "More" as the other buttons
+ * are written, and as the player's bar calls its own.
+ */
+void embed_test::the_librarys_words_are_one_for_each_thing() {
+	QTemporaryDir dir;
+	snurra_library library(dir.path());
+	library.resize(500, 400);
+	library.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&library));
+	QPushButton *more = library.findChild<QPushButton *>(QStringLiteral("snurra-library-more"));
+	QVERIFY(more);
+	QCOMPARE(more->text(), QStringLiteral("More"));
+	const QString name = QStringLiteral("snurra-test-%1").arg(QCoreApplication::applicationPid());
+	auto clean = qScopeGuard([&] { QFile::remove(snurra_library::crate_file(name)); });
+	QVERIFY(library.add_to_crate(name, {}));
+	library.set_folder(snurra_library::crate_file(name));
+	QLabel *status = library.findChild<QLabel *>(QStringLiteral("snurra-library-status"));
+	QTRY_VERIFY(status->text().contains(name));
+	QVERIFY2(!status->text().contains(QStringLiteral("crate"), Qt::CaseInsensitive), qPrintable(status->text()));
+	QVERIFY2(status->text().contains(QStringLiteral("playlist")), qPrintable(status->text()));
+	/* Under a mouse, "More"'s rows are a menu's: no finger's padding. */
+	QMenu *menu = more->findChild<QMenu *>();
+	QVERIFY(menu);
+	QMetaObject::invokeMethod(menu, "aboutToShow");
+	QVERIFY2(menu->styleSheet().isEmpty(), qPrintable(menu->styleSheet()));
+	library.set_touch(true);
+	QMetaObject::invokeMethod(menu, "aboutToShow");
+	QVERIFY(!menu->styleSheet().isEmpty());
 }
 
 /*

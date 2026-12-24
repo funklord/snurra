@@ -1202,12 +1202,16 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 	/* These three behind one where there is no room for them
 	 * (fold_buttons). */
 	m_folder_button = choose;
-	m_more = new QPushButton(tr("more"), this);
+	m_more = new QPushButton(tr("More"), this);
 	m_more->setObjectName(QStringLiteral("snurra-library-more"));
 	QMenu *more = new QMenu(m_more);
-	more->setStyleSheet(QStringLiteral("QMenu::item { padding: 10px 24px; }"));
 	connect(more, &QMenu::aboutToShow, this, [this, more] {
 		more->clear();
+		/* Rows a finger can hit, only where there is one: under a mouse,
+		 * folded by a narrow window, they were twice the height of every
+		 * other menu (a 640 px library on the desktop, 2026-12-24). */
+		more->setStyleSheet(m_touch ? QStringLiteral("QMenu::item { padding: 10px 24px; }") : QString());
+		qCDebug(library_log, "\"More\" opened, its rows %s", m_touch ? "a finger's height" : "a mouse's");
 		/* The views, where their buttons are folded away: the one shown
 		 * ticked. */
 		if (m_view_button[0] && !m_view_button[0]->isVisible()) {
@@ -1351,6 +1355,13 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 			one->setChecked(crate() == name);
 			connect(one, &QAction::triggered, this, [this, name] { set_folder(crate_file(name), true); });
 		}
+		/* Where the playlists would be, above the line: under "New
+		 * playlist..." it read as a word on that. */
+		if (crates().isEmpty()) {
+			QAction *none = crates_menu->addAction(m_touch ? tr("None yet: hold a tune, Add to playlist") : tr("None yet: right-click tunes, Add to playlist"));
+			none->setObjectName(QStringLiteral("snurra-crates-none"));
+			none->setEnabled(false);
+		}
 		crates_menu->addSeparator();
 		connect(crates_menu->addAction(tr("New playlist...")), &QAction::triggered, this, [this] {
 			snurra_ask_line(this, tr("New playlist"), tr("Its name:"), QString(), [this](const QString &name) {
@@ -1360,7 +1371,6 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 				else set_status(tr("No playlist called %1 could be made in %2").arg(name, QDir::toNativeSeparators(crates_folder())));
 			});
 		});
-		if (crates().isEmpty()) crates_menu->addAction(m_touch ? tr("None yet: hold a tune, Add to playlist") : tr("None yet: right-click tunes, Add to playlist"))->setEnabled(false);
 	});
 	top->insertWidget(top->indexOf(choose) + 1, crates_button);
 	crates_menu->setTitle(crates_button->text());
@@ -2926,7 +2936,7 @@ void snurra_library::found(const QStringList &paths, bool last) {
 }
 
 void snurra_library::say() {
-	const QString where = crate().isEmpty() ? QDir::toNativeSeparators(m_folder) : tr("the crate %1").arg(crate());
+	const QString where = crate().isEmpty() ? QDir::toNativeSeparators(m_folder) : tr("the playlist %1").arg(crate());
 	if (m_scanning) {
 		set_status(tr("Looking in %1 ... %2 so far").arg(where).arg(m_model->rowCount()));
 	} else if (m_model->rowCount() == 0) {
@@ -3225,6 +3235,22 @@ void snurra_library::fold_buttons() {
 		if (one != m_crates && !one->isHidden()) beside += one->sizeHint().width() + 6;
 	const int search = width() - beside - m_crates->sizeHint().width() - 6;
 	m_crates->setVisible(!folded || search >= fontMetrics().averageCharWidth() * 10);
+	/* A window of its own may be made as narrow as with them folded: Qt
+	 * holds a window to its layout's least size, which counts the buttons
+	 * shown, so the library let alone could not be narrowed to fold them,
+	 * and one narrowed further came back at that width with them hidden
+	 * (Xvfb, 2026-12-24). Shown inside another window, that window's
+	 * layout asks minimumSizeHint itself, and a width set here before it
+	 * was put there is taken back. */
+	const char *own = "snurra_own_minimum";
+	if (isWindow() && isVisible() && minimumWidth() != minimumSizeHint().width()) {
+		qCDebug(library_log, "a window of its own, %d wide: as narrow as %d, its buttons %s", width(), minimumSizeHint().width(), folded ? "folded" : "in the row");
+		setMinimumWidth(minimumSizeHint().width());
+		setProperty(own, true);
+	} else if (!isWindow() && property(own).toBool()) {
+		setMinimumWidth(0);
+		setProperty(own, false);
+	}
 }
 
 QPushButton *snurra_library::add_button(const QString &text, const QString &tip) {
