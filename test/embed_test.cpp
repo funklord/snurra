@@ -2882,11 +2882,12 @@ void embed_test::a_trains_head_dragged_takes_the_train_with_it() {
 	send(QEvent::MouseButtonPress, 0);
 	for (int dx = 20; dx <= 100; dx += 20) {
 		send(QEvent::MouseMove, dx);
-		QTest::qWait(30);
 		/* As the pointer goes, A with it and B with A: no jump on the
-		 * screen. */
+		 * screen. Laid out by the event loop, which under load took
+		 * longer than a fixed 30 ms: waited for, not slept. */
+		QTRY_VERIFY2_WITH_TIMEOUT(std::abs(left_of(a) - a_x - dx) <= 3,
+		                          qPrintable(QStringLiteral("at %1 px: A moved %2").arg(dx).arg(left_of(a) - a_x)), 2000);
 		const int moved = left_of(a) - a_x;
-		QVERIFY2(std::abs(moved - dx) <= 3, qPrintable(QStringLiteral("at %1 px: A moved %2").arg(dx).arg(moved)));
 		QVERIFY2(std::abs(left_of(b) - b_x - moved) <= 3 && std::abs(b->width() - b_w) <= 3,
 		         qPrintable(QStringLiteral("at %1 px: A moved %2, B moved %3, B %4 px wide, was %5")
 		                            .arg(dx).arg(moved).arg(left_of(b) - b_x).arg(b->width()).arg(b_w)));
