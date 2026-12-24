@@ -159,6 +159,7 @@ private:
 
 private slots:
 	void initTestCase();
+	void cleanup();
 	void an_embedded_tile_plays_its_bytes_and_holds_where_they_stop();
 	void a_closed_embedded_tile_retires_its_deck();
 	void an_engine_gone_first_leaves_the_tile_safe_to_close();
@@ -465,6 +466,26 @@ static snurra_tile_state playing(const QString &name) {
 
 void embed_test::initTestCase() {
 	qputenv("SNURRA_OUTPUT", "null");   /* paced by the clock, no device */
+}
+
+/*
+ * No button left held for the next test. QTest's mouseDClick on a widget
+ * sends a press's double-click and never its release, so Qt takes the
+ * left button as held from then on -- QGuiApplication::mouseButtons()
+ * says so -- until the next press and release. A screen reader's choice
+ * is told from a press by no button being held, so after any test ending
+ * in a double-click, a_screen_reader_opens_a_folder_on_a_phone read its
+ * taps as a finger's and opened nothing (2026-12-24).
+ */
+void embed_test::cleanup() {
+	const Qt::MouseButtons held = QGuiApplication::mouseButtons();
+	if (held == Qt::NoButton) return;
+	struct catcher : QWidget {
+		void mouseReleaseEvent(QMouseEvent *event) override { event->accept(); }
+	} away;
+	for (const Qt::MouseButton button : { Qt::LeftButton, Qt::RightButton, Qt::MiddleButton, Qt::BackButton, Qt::ForwardButton })
+		if (held & button) QTest::mouseRelease(&away, button);
+	qInfo("buttons %#x left held by the test, let go", unsigned(held));
 }
 
 void embed_test::an_embedded_tile_plays_its_bytes_and_holds_where_they_stop() {
@@ -3956,25 +3977,39 @@ void embed_test::a_fingers_library_scrolls_rather_than_drags() {
 	 * phone it was out of reach (2026-12-13). The menu is shut once seen. */
 	QStringList offered;
 	QString styled;
+	bool shut = false;
 	auto held = [&] {
 		offered.clear();
 		styled.clear();
 		/* Once the list has stopped gliding: a press while it glides
 		 * only stops it. */
 		QTRY_VERIFY_WITH_TIMEOUT(!QScroller::hasScroller(port) || QScroller::scroller(port)->state() == QScroller::Inactive, 5000);
-		QTimer::singleShot(900, &library, [&offered, &styled] {
-			if (QMenu *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget())) {
-				styled = menu->styleSheet();
-				for (QAction *action : menu->actions()) offered << action->objectName();
-				menu->close();
-			}
+		/* Shut once it is open, however late: a busy machine's hold
+		 * comes late on purpose (controls.cpp), and a menu opened after
+		 * a closer that had already looked was never shut, the test
+		 * waiting in it until killed (2026-12-24). Looked for until the
+		 * library goes, for a mouse's too, where none should come. */
+		shut = false;
+		QTimer *closer = new QTimer(&library);
+		closer->setInterval(20);
+		connect(closer, &QTimer::timeout, closer, [closer, &offered, &styled, &shut] {
+			QMenu *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+			if (!menu || !menu->isVisible()) return;
+			styled = menu->styleSheet();
+			for (QAction *action : menu->actions()) offered << action->objectName();
+			closer->stop();
+			shut = true;
+			menu->close();
 		});
+		closer->start();
 		const QPoint row(port->width() / 2, 10);
 		QTest::mousePress(port, Qt::LeftButton, {}, row);
 		QTest::qWait(1100);
 		QTest::mouseRelease(port, Qt::LeftButton, {}, row);
 	};
 	held();
+	/* The menu shut, as late as it may have come. */
+	QTRY_VERIFY_WITH_TIMEOUT(shut, 10000);
 	QVERIFY2(offered.contains(QStringLiteral("snurra-mark-played")), qPrintable(offered.join(QLatin1Char(' '))));
 	QVERIFY2(styled.contains(QLatin1String("padding")), "the menu's rows too small for a finger");
 	library.set_touch(false);
@@ -4924,13 +4959,16 @@ void embed_test::the_library_lists_finds_and_hands_out_tunes() {
 		QVERIFY(QDir(dir.path()).mkpath(QFileInfo(name).path()));
 		QFile file(dir.filePath(name));
 		QVERIFY(file.open(QIODevice::WriteOnly));
-		file.write(make_wav(4800));
+		/* Long enough to be playing still when looked at: a tenth of a
+		 * second, under load it had ended by then (2026-12-24). */
+		file.write(make_wav(48000 * 30));
 	}
 	const QStringList tunes{ dir.filePath(names[0]), dir.filePath(names[1]), dir.filePath(names[2]) };
 	snurra_library library(dir.path());
 	library.show();
 	QVERIFY(QTest::qWaitForWindowExposed(&library));
-	QTRY_VERIFY_WITH_TIMEOUT(!library.scanning(), 5000);
+	/* Their rows come with their tags, after the folder is looked through. */
+	QTRY_VERIFY_WITH_TIMEOUT(!library.loading() && library.shown().size() == 3, 10000);
 	QCOMPARE(library.shown(), tunes);
 	library.set_search(QStringLiteral("A 10"));
 	QCOMPARE(library.shown(), QStringList{ tunes[1] });

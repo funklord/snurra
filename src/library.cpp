@@ -3682,7 +3682,11 @@ void snurra_library::set_double_click_loads(bool loads) {
  * one chosen, and a folder entered, or opened and closed in the tree.
  */
 void snurra_library::reader_chose(const QItemSelection &on, const QItemSelection &off) {
-	if (!m_touch || !snurra_read_aloud() || QGuiApplication::mouseButtons() != Qt::NoButton) return;
+	if (!m_touch || !snurra_read_aloud()) return;
+	if (QGuiApplication::mouseButtons() != Qt::NoButton) {
+		qCDebug(library_log, "a choice with buttons %#x held taken as the mouse's or a finger's, not a screen reader's", unsigned(QGuiApplication::mouseButtons()));
+		return;
+	}
 	const QItemSelection &moved = on.isEmpty() ? off : on;
 	if (moved.size() != 1 || moved.first().height() != 1) return;
 	const QPersistentModelIndex row = QModelIndex(moved.first().topLeft()).siblingAtColumn(NAME);
@@ -3690,7 +3694,10 @@ void snurra_library::reader_chose(const QItemSelection &on, const QItemSelection
 	/* Taken out of the selection, a tune is no longer chosen; a folder was
 	 * tapped once more. */
 	if (on.isEmpty() && !folder) return;
-	if (m_view->currentIndex().siblingAtColumn(NAME) == row && m_current_settled != row) return;
+	if (m_view->currentIndex().siblingAtColumn(NAME) == row && m_current_settled != row) {
+		qCDebug(library_log, "%s chosen as it was made current, by a press rather than a screen reader", qUtf8Printable(row.data().toString()));
+		return;
+	}
 	QTimer::singleShot(0, this, [this, row, folder] {
 		if (!row.isValid()) return;
 		qCDebug(library_log, "chosen by a screen reader: %s", qPrintable(row.data().toString()));
