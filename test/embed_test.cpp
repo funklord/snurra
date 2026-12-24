@@ -267,6 +267,7 @@ private slots:
 	void a_mappings_mixer_and_transport_reach_the_decks();
 	void a_phones_decks_fit_and_show_a_section_at_a_time();
 	void a_phones_four_decks_show_a_section_at_a_time_each_for_a_finger();
+	void a_compact_decks_tools_stand_whole_in_their_row();
 	void a_phones_browser_scrolls_under_a_finger_and_stays();
 	void nothing_on_a_phone_opens_a_window_of_its_own();
 	void a_dialog_over_a_phones_view_is_closed_by_its_button_and_by_back();
@@ -11293,6 +11294,56 @@ void embed_test::a_phones_four_decks_show_a_section_at_a_time_each_for_a_finger(
 		}
 	}
 	if (qEnvironmentVariableIsSet("SNURRA_SHOTS")) dj.grab().save(QStringLiteral("%1/phone-four-decks.png").arg(qEnvironmentVariable("SNURRA_SHOTS")));
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
+}
+
+/* The deck's tools -- continuous, tone, the crossfader side -- whole
+ * in their row in compact, however they flow: at 1024 x 600 they went
+ * under one another onto a line the row had no height for, "tone" and
+ * the side cut off (2026-12-24). */
+void embed_test::a_compact_decks_tools_stand_whole_in_their_row() {
+#ifdef CONFIG_SNURRA_DJ
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("decks/layout"));
+	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("decks/layout")); });
+	QTemporaryDir dir;
+	const QString path = dir.filePath(QStringLiteral("tools.wav"));
+	{
+		QFile file(path);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav(48000 * 4));
+	}
+	for (const int count : { 2, 4 }) {
+		snurra_dj dj;
+		dj.set_deck_count(count);
+		dj.choose_layout(QStringLiteral("compact"));
+		dj.resize(1024, 600);
+		dj.show();
+		QVERIFY(QTest::qWaitForWindowExposed(&dj));
+		snurra_media media;
+		media.path = path;
+		for (int i = 0; i < count; ++i) QVERIFY(dj.load(i, media));
+		QTest::qWait(200);
+		if (qEnvironmentVariableIsSet("SNURRA_SHOTS")) dj.grab().save(QStringLiteral("%1/compact-%2-decks.png").arg(qEnvironmentVariable("SNURRA_SHOTS")).arg(count));
+		for (int i = 0; i < count; ++i) {
+			QWidget *place = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-%1").arg(QChar(QLatin1Char(char('a' + i)))));
+			QWidget *right = place->findChild<QWidget *>(QStringLiteral("snurra-deck-tools-right"));
+			QVERIFY(right && right->isVisible());
+			const QString where = QStringLiteral("%1 decks, deck %2 at %3 x %4").arg(count).arg(QChar(QLatin1Char(char('A' + i)))).arg(dj.width()).arg(dj.height());
+			QVERIFY2(right->height() >= right->heightForWidth(right->width()),
+			         qPrintable(QStringLiteral("%1: its tools %2 high of the %3 their flow asks at %4 wide").arg(where).arg(right->height()).arg(right->heightForWidth(right->width())).arg(right->width())));
+			for (QToolButton *one : right->findChildren<QToolButton *>()) {
+				if (!one->isVisibleTo(right)) continue;
+				const QRect at(one->mapTo(place, QPoint()), one->size());
+				QVERIFY2(place->rect().contains(at) && right->rect().contains(one->geometry()),
+				         qPrintable(QStringLiteral("%1: \"%2\" at %3,%4 %5x%6, its row %7 high, the deck %8 x %9").arg(where, one->text()).arg(at.x()).arg(at.y()).arg(at.width()).arg(at.height()).arg(right->height()).arg(place->width()).arg(place->height())));
+			}
+		}
+		/* And the crossfader whole in the window. */
+		QWidget *fader = dj.findChild<QWidget *>(QStringLiteral("snurra-crossfader"));
+		if (fader) QVERIFY2(dj.rect().contains(QRect(fader->mapTo(&dj, QPoint()), fader->size())), qPrintable(QStringLiteral("%1 decks: the crossfader past the window").arg(count)));
+	}
 #else
 	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
 #endif

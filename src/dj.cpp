@@ -219,7 +219,11 @@ public:
 		 * on the right. */
 		QWidget *tools_part = new QWidget(this);
 		tools_part->setObjectName(QStringLiteral("snurra-deck-tools"));
-		tools_part->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
+		/* As high as its buttons' flow asks at its width: held to its
+		 * one line's height (Maximum), the second line was laid under
+		 * the row's foot, "tone" and the crossfader side cut off in
+		 * compact at 1024 x 600 (2026-12-24). */
+		tools_part->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
 		QHBoxLayout *tools = new QHBoxLayout(tools_part);
 		tools->setContentsMargins(0, 0, 0, 0);
 		/* Its side of the crossfader: left, right or thru. This row's
@@ -407,8 +411,23 @@ public:
 	QSize minimumSizeHint() const override {
 		/* On a phone, what the section shown leaves it: the music's list
 		 * has better use for the rest. */
-		if (touched) return QFrame::minimumSizeHint();
-		return QFrame::minimumSizeHint().expandedTo(QSize(0, fontMetrics().height() * 8));
+		QSize least = QFrame::minimumSizeHint();
+		if (!touched) least = least.expandedTo(QSize(0, fontMetrics().height() * 8));
+		/* And what rows that flow -- the tools -- ask at its width, which
+		 * a layout's least size leaves out: it counts them one line. */
+		/* At the width it was last laid out at: before that a widget is
+		 * a hundred pixels wide, and the flow under one another there
+		 * held the window taller than four decks need. */
+		const int laid = layout() ? layout()->geometry().width() : 0;
+		if (laid > 1 && layout()->hasHeightForWidth()) least.setHeight(std::max(least.height(), layout()->totalMinimumHeightForWidth(width())));
+		return least;
+	}
+	/* Another width, another least height: asked again. */
+	void resizeEvent(QResizeEvent *event) override {
+		QFrame::resizeEvent(event);
+		if (event->oldSize().width() == width() || !layout() || !layout()->hasHeightForWidth()) return;
+		qCDebug(decks_log, "%s %d wide: its least height asked again, its rows flowed", qUtf8Printable(objectName()), width());
+		updateGeometry();
 	}
 	bool touched = false;   /* laid out for a finger */
 	std::function<void(const QString &path, qint64 from_us, qint64 to_us)> on_drop;   /* a mix's track, or 0 and -1 */
