@@ -65,7 +65,7 @@ bool snurra_render_set(const std::vector<snurra_tile_state> &states, const QStri
 void snurra_render_asked(QWidget *parent, const std::vector<snurra_tile_state> &states, const snurra_master_settings &master,
                          int rate, const QString &named, const snurra_desk &desk, const QString &to) {
 	if (states.empty()) return;
-	const QString folder = QStandardPaths::writableLocation(QStandardPaths::MusicLocation);
+	const QString folder = snurra_music_folder();
 	const QString path = !to.isEmpty() ? to
 	                                   : QFileDialog::getSaveFileName(parent, QObject::tr("Render the set to FLAC"),
 	                                                                  QDir(folder).filePath(named + QStringLiteral(" (set).flac")),

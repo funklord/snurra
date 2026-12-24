@@ -178,6 +178,10 @@ QString snurra_source_of(const QString &name);
  * it is, rather than a path. */
 bool snurra_is_url(const QString &name);
 
+/* The music folder: $SNURRA_MUSIC where set -- the test suite's own, so
+ * it reads and records nothing in a person's -- else the desktop's. */
+QString snurra_music_folder();
+
 /*
  * What a drag brings that a tile could play (project.md sec 3b), in order:
  * a file of sound or video, or a set, by its name -- any other left out;

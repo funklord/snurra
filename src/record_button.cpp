@@ -1,4 +1,5 @@
 #include "snurra/record_button.h"
+#include "snurra/source.h"
 #include "snurra/in_window.h"
 
 #include <QContextMenuEvent>
@@ -80,7 +81,7 @@ QString snurra_record_button::folder() {
 	 * app may make its own files there without asking, from Android 11. */
 	return QStringLiteral("/storage/emulated/0/Music/snurra");
 #else
-	return QDir(QStandardPaths::writableLocation(QStandardPaths::MusicLocation)).filePath(QStringLiteral("snurra"));
+	return QDir(snurra_music_folder()).filePath(QStringLiteral("snurra"));
 #endif
 }
 

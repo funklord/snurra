@@ -1,4 +1,5 @@
 #include "snurra/set_file.h"
+#include "snurra/source.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -235,7 +236,7 @@ QString snurra_ask_set_file(QWidget *parent, const QString &named) {
 	QSettings kept(QStringLiteral("snurra"), QStringLiteral("snurra"));
 	const QString key = QStringLiteral("sets/folder");
 	QString folder = kept.value(key).toString();
-	if (folder.isEmpty() || !QFileInfo(folder).isDir()) folder = QStandardPaths::writableLocation(QStandardPaths::MusicLocation);
+	if (folder.isEmpty() || !QFileInfo(folder).isDir()) folder = snurra_music_folder();
 	QString path = QFileDialog::getSaveFileName(parent, said("Save the set"), QDir(folder).filePath(named + QStringLiteral(".snurraset")), said("snurra's sets (*.snurraset)"));
 	if (path.isEmpty() || path.startsWith(QLatin1String("content:"))) return path;
 	if (!snurra_is_set(path)) path += QStringLiteral(".snurraset");

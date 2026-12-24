@@ -11,6 +11,7 @@
 #include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
+#include <QStandardPaths>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -873,6 +874,11 @@ std::unique_ptr<snurra_source> snurra_open_source(std::shared_ptr<snurra_bytes> 
 		if (std::unique_ptr<snurra_source> module = open_module_bytes(bytes, name, rate, interrupted)) return module;
 #endif
 	return nullptr;
+}
+
+QString snurra_music_folder() {
+	const QString given = qEnvironmentVariable("SNURRA_MUSIC");
+	return given.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::MusicLocation) : given;
 }
 
 bool snurra_is_url(const QString &name) {

@@ -200,7 +200,7 @@ QString default_folder() {
 	const QString chosen = QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(FOLDER_KEY).toString();
 	/* A folder, or a crate (a playlist) chosen last. */
 	if (!chosen.isEmpty() && (QFileInfo(chosen).isDir() || (QFileInfo(chosen).isFile() && snurra_is_playlist(chosen)))) return chosen;
-	const QString music = QStandardPaths::writableLocation(QStandardPaths::MusicLocation);
+	const QString music = snurra_music_folder();
 	return QFileInfo(music).isDir() ? music : QDir::homePath();
 }
 
@@ -1676,7 +1676,7 @@ void snurra_library::set_folder(const QString &folder, bool remember) {
 		 * music folder -- without one the crate had no way back, its
 		 * menu no "Back to" and Up greyed (seen 2026-12-13). */
 		const QString before = QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(BEFORE_CRATE_KEY).toString();
-		const QString music = QStandardPaths::writableLocation(QStandardPaths::MusicLocation);
+		const QString music = snurra_music_folder();
 		m_last_folder = QFileInfo(before).isDir() ? before : QFileInfo(music).isDir() ? music : QDir::homePath();
 	}
 	/* A playlist is a list, in its own order, whichever way the folders

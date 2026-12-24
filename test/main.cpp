@@ -63,6 +63,11 @@ int main(int argc, char **argv) {
 	 * the processes the tests start inherit it. */
 	QTemporaryDir cache;
 	qputenv("SNURRA_CACHE", cache.path().toLocal8Bit());
+	/* And a music folder of its own: a library with no folder chosen read
+	 * the person's ~/Music, and a recording made with no folder went into
+	 * ~/Music/snurra (2026-12-24, the library's UI pass). */
+	QDir(cache.path()).mkpath(QStringLiteral("music"));
+	qputenv("SNURRA_MUSIC", (cache.path() + QStringLiteral("/music")).toLocal8Bit());
 	/*
 	 * And no sound of its own, whatever a test forgets: two of them made an
 	 * engine without naming an output and played half a second into the
