@@ -3959,6 +3959,53 @@ and no "More" to reach them (`setMinimumWidth` of the folded width, for a
 window of its own only). Tested in `the_librarys_buttons_fold_into_more_as_its_window_narrows`
 and `the_librarys_words_are_one_for_each_thing`.
 
+**Related tunes, under the list (2026-12-24)** {#related-pane}
+Status:  settled 2026-12-24
+Decides: related-pane
+
+rekordbox's Related Tracks, Engine DJ's Similar, VirtualDJ's sideview:
+under the list, the tunes listed that mix with the one chosen -- or,
+with none chosen, with the deck heard (`set_match`, the tint's own
+source). **Mixing is the tint's test made a filter**: a key that mixes
+round the Camelot wheel (`snurra_keys_mix`: the same, its relative, a
+step either way) and a tempo within 6 % of it, of its half or of its
+double; where the tune has no key, or no tempo, that part is not asked,
+and with neither the pane says to scan it. **Ranked nearest first** by
+a sum: the tempo's distance (0 to 1 across the 6 %), half for a key
+other than its own, half for a genre other than its own, up to half for
+the years apart (released, else the year it sounds like; 20 years is
+the whole half) and up to half for the catchiness apart (50 points the
+whole) -- the last three only where both are known, an unknown counting
+a quarter, so a near tune with tags ranks above one without. Ties by
+name; thirty at most. There is no energy level yet (#browser-beside-others,
+8), so catchiness stands nearest it. Each row's tooltip says why: the
+key, the tempo off and whether at its half or double, the genre, the
+years. Double-clicked or Enter, asked to play as the list's rows are,
+so the deck view loads a deck; dragged, the snurra files type as the
+list's, not for a finger. Its right-click has "Search for these": the
+words `key:~8A bpm:116.5-131.5` (#browser-search) put in the search,
+which narrows the whole list and is kept as a smart playlist from there
+(#smart-playlists); the half and double are left out of them, one range
+being unable to say three. Recomputed 150 ms after the choice, the deck
+heard or the rows' tags change, and only while shown. **A QTableWidget,
+not a tree**: every caller that asks the library for its first
+QTreeView is asking for the list. In a QSplitter under the list, its
+height dragged; its least height none, so the library asks no more room
+of a deck view than before, and at first some nine lines (Ignored as a
+size policy, the splitter gave it nothing: in Xvfb its title was cut in
+half and no tune shown).
+**Shown or hidden, a choice kept only once made** (working-practice, *a
+config file records choices*): "Related tunes" with Default (shown) or
+(hidden), Shown and Hidden, in "More" and -- since a wide window has no
+"More" -- on the header's right-click and the pane's own. Following,
+it is shown for a mouse and hidden for a finger, a phone's screen being
+the list's; `library/related` holds `shown` or `hidden` only where
+chosen, and Default takes it away. Rejected: following the deck heard
+first, as rekordbox can -- a DJ browsing for the next tune has it
+chosen, and with none chosen the deck heard is what is left. Tested in
+`the_library_lists_the_tunes_that_mix_with_the_one_chosen` (with the
+key not asked, it fails: the 3A tune listed beside 8A's).
+
 **Open, the holder's (2026-12-24): the browser beside the foremost DJ
 programs** {#browser-beside-others}
 Status:  open
@@ -3991,8 +4038,9 @@ first, with a cost:**
    searched by age or date as none of the six can be typed.
 4. A "related" or "matching" pane: tunes that mix with the deck heard,
    one press (rekordbox's Related Tracks, Engine's Similar, VirtualDJ's
-   sideview) -- the tint's test as a filter, `key:~` and `bpm:` together;
-   half a day.
+   sideview) -- **done 2026-12-24** (#related-pane), with the tune chosen
+   or the deck heard, ranked by tempo, key, genre, year and catchiness,
+   its words a search to keep as a smart playlist.
 5. A preparation list (Traktor, Serato, Engine) -- a playlist kept by
    name, "Prepare"; an hour, once the holder wants the word.
 6. Comment, label, remixer, bitrate and file type columns (all) -- read
@@ -4009,8 +4057,8 @@ first, with a cost:**
 Which of these, and in what order, is the holder's. Of the first three,
 done 2026-12-24 (the holder, the same day: "snurra should exceed them
 in every metric"):
-4, the related pane, is next by the same ranking, and nearly free now
-(`key:~` and `bpm:` kept as a smart playlist is half of it).
+4, the related pane, came next by the same ranking, and is done
+(#related-pane); 5, the preparation list, is next.
 
 **The browser's folders, a slot of the view (the same day):** `folders`
 is the file system's folders as a tree (`snurra_library_folders`),

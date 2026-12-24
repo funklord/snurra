@@ -31,6 +31,8 @@ class QTreeView;
 class library_filter;
 class library_folders_model;
 class QToolButton;
+class QSplitter;
+class QTableWidget;
 
 /*
  * The music library (project.md sec 3b): what snurra opens started with
@@ -200,6 +202,28 @@ public:
 	 * tempo. */
 	bool key_matches(int row) const;
 	bool bpm_matches(int row) const;
+	/*
+	 * Related tunes (#related-pane; rekordbox's Related Tracks, Engine
+	 * DJ's Similar): under the list, those listed that mix with the tune
+	 * chosen -- or, with none chosen, with the deck heard (set_match):
+	 * a key that mixes, a tempo within 6 % or its half or double, ranked
+	 * nearest first by tempo, key, genre, year and catchiness where
+	 * known. Double-clicked or Enter, asked to play as the list's are;
+	 * dragged, as the list's are. Shown or hidden from "More" and the
+	 * header's right-click; followed, shown for a mouse and hidden for a
+	 * finger, until chosen.
+	 */
+	enum related_t { related_follow, related_on, related_off };
+	related_t related_choice() const { return m_related_choice; }
+	void set_related_choice(related_t choice);
+	bool related_visible() const;
+	/* What it lists, as paths, nearest first; and what they mix with, a
+	 * tune's path or the deck's name, empty for nothing. */
+	QStringList related() const;
+	QString related_to() const { return m_related_to; }
+	/* The search's words for what it lists, key:~ and bpm: (#browser-search),
+	 * without the half and double, which one range cannot say. */
+	QString related_words() const { return m_related_words; }
 	void choose_row(int at);
 	/* `path` chosen and in sight, its folder entered where folders are
 	 * shown, a search that hides it taken away; false, and said, where
@@ -323,6 +347,21 @@ private:
 	QPushButton *m_folder_button = nullptr;
 	QPushButton *m_more = nullptr;   /* those three in a menu, where narrow or for a finger */
 	QPushButton *m_crates = nullptr;   /* into "more" too, where the search would be left too short */
+	QSplitter *m_split = nullptr;   /* the list over the related tunes */
+	QWidget *m_related = nullptr;
+	class QLabel *m_related_title = nullptr;
+	QTableWidget *m_related_list = nullptr;
+	QTimer *m_related_timer = nullptr;   /* coalesces what asks for it again */
+	related_t m_related_choice = related_follow;
+	QString m_related_to;
+	QString m_related_words;
+	int m_match_key = -1;   /* the deck heard's, set_match */
+	double m_match_bpm = 0;
+	QString m_match_deck;
+	void relate_soon();
+	void relate();
+	void place_related();
+	void add_related_menu(class QMenu *into);
 	bool m_touch = false;
 	bool m_double_click_loads = false;
 	void fold_buttons();

@@ -58,6 +58,10 @@
 #include <QSettings>
 #include <QShortcut>
 #include <QSortFilterProxyModel>
+#include <QSplitter>
+#include <QCollator>
+#include <QActionGroup>
+#include <QTableWidget>
 #include <QStandardItemModel>
 #include <QInputDialog>
 #include <QIcon>
@@ -135,6 +139,14 @@ const QString VIEW_KEY = QStringLiteral("library/view");
 const QString BEFORE_CRATE_KEY = QStringLiteral("library/before_crate");
 /* The columns' widths, once one is dragged (QHeaderView's own state). */
 const QString COLUMNS_KEY = QStringLiteral("library/columns");
+/* The related tunes' pane, where chosen: "shown" or "hidden"; absent, it
+ * follows -- shown for a mouse, hidden for a finger (#related-pane). */
+const QString RELATED_KEY = QStringLiteral("library/related");
+/* Listed in it at most: a short list to choose from, not a second library. */
+constexpr int RELATED_MOST = 30;
+/* A tempo within this of the one it mixes with, or of its half or double:
+ * a pitch fader's reach, as the tint's (library_filter::bpm_mixes). */
+constexpr double RELATED_TEMPO = 0.06;
 
 /* The catchiness meter's number for a tune (beats.h), its words' part
  * where it has lyrics, and its parts said for the tooltip. */
@@ -1080,6 +1092,43 @@ private:
 	snurra_library *m_library;
 };
 
+/* The related tunes, dragged as the list's are: the snurra files type,
+ * and let go over nothing, a tile of its own. */
+class library_related_list : public QTableWidget {
+public:
+	library_related_list(snurra_library *library, QWidget *parent) : QTableWidget(0, 3, parent), m_library(library) {
+	}
+	QStringList chosen() const {
+		QStringList paths;
+		for (const QModelIndex &at : selectionModel()->selectedRows(0)) paths << at.data(Qt::UserRole).toString();
+		return paths;
+	}
+
+protected:
+	void startDrag(Qt::DropActions) override {
+		const QStringList paths = chosen();
+		if (paths.isEmpty()) return;
+		QDrag *drag = new QDrag(this);
+		drag->setMimeData(snurra_library::mime_for(paths));
+		const Qt::DropAction done = drag->exec(Qt::CopyAction);
+		m_library->dragged_out(paths, done != Qt::IgnoreAction, QCursor::pos());
+	}
+
+private:
+	snurra_library *m_library;
+};
+
+/* Its least height none, so the library asks no more room of a deck
+ * view than it did; at first some nine lines, the title and a few
+ * tunes, the list keeping the rest. Ignored as a size policy, a
+ * splitter gave it nothing at all, its title cut in half (Xvfb). */
+class library_related_pane : public QWidget {
+public:
+	using QWidget::QWidget;
+	QSize minimumSizeHint() const override { return QSize(0, 0); }
+	QSize sizeHint() const override { return QSize(QWidget::sizeHint().width(), fontMetrics().height() * 9); }
+};
+
 }   // namespace
 
 QString snurra_library::usual_folder() { return default_folder(); }
@@ -1419,6 +1468,9 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 		usual->setObjectName(QStringLiteral("snurra-fields-usual"));
 		usual->setEnabled(!m_fields.isEmpty());
 		connect(usual, &QAction::triggered, this, [this] { choose_fields({}); });
+		/* And here, where "More" is folded away: a wide window has none. */
+		menu.addSeparator();
+		add_related_menu(&menu);
 		snurra_exec_menu(&menu, this, m_view->header()->viewport()->mapToGlobal(at));
 	});
 	fit_columns();
@@ -1539,6 +1591,8 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 			line->setEnabled(one->isEnabled());
 			connect(line, &QAction::triggered, one, &QPushButton::click);
 		}
+		more->addSeparator();
+		add_related_menu(more);
 	});
 	snurra_attach_menu(m_more, more);
 	top->addWidget(m_more);
@@ -1596,11 +1650,82 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 	bar->addWidget(m_up);
 	bar->addWidget(m_where, 1);
 	m_folder_bar->hide();
+	/* Under the list, the tunes that mix with the one chosen
+	 * (#related-pane), the height between them dragged. */
+	m_split = new QSplitter(Qt::Vertical, this);
+	m_split->setObjectName(QStringLiteral("snurra-library-split"));
+	m_split->setChildrenCollapsible(false);
+	m_split->addWidget(m_view);
+	m_related = new library_related_pane(m_split);
+	m_related->setObjectName(QStringLiteral("snurra-library-related"));
+	{
+		QVBoxLayout *pane = new QVBoxLayout(m_related);
+		pane->setSizeConstraint(QLayout::SetNoConstraint);
+		pane->setContentsMargins(0, 0, 0, 0);
+		pane->setSpacing(2);
+		m_related_title = new QLabel(m_related);
+		m_related_title->setObjectName(QStringLiteral("snurra-related-title"));
+		m_related_title->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+		m_related_list = new library_related_list(this, m_related);
+		m_related_list->setObjectName(QStringLiteral("snurra-related-list"));
+		m_related_list->setAccessibleName(tr("Related tunes"));
+		m_related_list->setHorizontalHeaderLabels({ tr("Name"), tr("BPM"), tr("Key") });
+		m_related_list->verticalHeader()->hide();
+		m_related_list->horizontalHeader()->setDefaultAlignment(Qt::AlignLeft | Qt::AlignVCenter);   /* as the list's */
+		m_related_list->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
+		for (int at : { 1, 2 }) m_related_list->horizontalHeader()->setSectionResizeMode(at, QHeaderView::ResizeToContents);
+		m_related_list->setShowGrid(false);
+		m_related_list->setWordWrap(false);
+		m_related_list->setSelectionBehavior(QAbstractItemView::SelectRows);
+		m_related_list->setSelectionMode(QAbstractItemView::ExtendedSelection);
+		m_related_list->setEditTriggers(QAbstractItemView::NoEditTriggers);
+		m_related_list->setDragEnabled(true);
+		m_related_list->setDragDropMode(QAbstractItemView::DragOnly);
+		m_related_list->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Ignored);
+		m_related_list->setContextMenuPolicy(Qt::CustomContextMenu);
+		pane->addWidget(m_related_title);
+		pane->addWidget(m_related_list, 1);
+	}
+	m_split->addWidget(m_related);
+	m_split->setStretchFactor(0, 1);
+	m_split->setStretchFactor(1, 0);
+	/* Asked to play as the list's are: the deck view loads a deck. */
+	connect(m_related_list, &QAbstractItemView::activated, this, [this](const QModelIndex &at) {
+		const QString path = at.siblingAtColumn(0).data(Qt::UserRole).toString();
+		qCDebug(library_log, "%s asked to play from the related tunes", qUtf8Printable(path));
+		if (!path.isEmpty()) emit play_requested(path);
+	});
+	connect(m_related_list, &QWidget::customContextMenuRequested, this, [this](const QPoint &at) {
+		QMenu menu(this);
+		QAction *search = menu.addAction(tr("Search for these"));
+		search->setObjectName(QStringLiteral("snurra-related-search"));
+		search->setToolTip(tr("Their key and tempo as the search's words, to narrow further or keep as a smart playlist"));
+		search->setEnabled(!m_related_words.isEmpty());
+		connect(search, &QAction::triggered, this, [this] { m_search->setText(m_related_words); });
+		menu.addSeparator();
+		add_related_menu(&menu);
+		snurra_exec_menu(&menu, this, m_related_list->viewport()->mapToGlobal(at));
+	});
+	m_related_timer = new QTimer(this);
+	m_related_timer->setSingleShot(true);
+	m_related_timer->setInterval(150);
+	connect(m_related_timer, &QTimer::timeout, this, &snurra_library::relate);
+	connect(m_view->selectionModel(), &QItemSelectionModel::currentChanged, this, &snurra_library::relate_soon);
+	connect(m_view->selectionModel(), &QItemSelectionModel::selectionChanged, this, &snurra_library::relate_soon);
+	connect(m_model, &QAbstractItemModel::dataChanged, this, &snurra_library::relate_soon);
+	connect(m_model, &QAbstractItemModel::rowsInserted, this, &snurra_library::relate_soon);
+	connect(m_model, &QAbstractItemModel::rowsRemoved, this, &snurra_library::relate_soon);
+	connect(m_model, &QAbstractItemModel::modelReset, this, &snurra_library::relate_soon);
+	{
+		const QString kept = QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(RELATED_KEY).toString();
+		m_related_choice = kept == QLatin1String("shown") ? related_on : kept == QLatin1String("hidden") ? related_off : related_follow;
+	}
 	QVBoxLayout *column = new QVBoxLayout(this);
 	column->addLayout(top);
 	column->addWidget(m_folder_bar);
-	column->addWidget(m_view, 1);
+	column->addWidget(m_split, 1);
 	column->addWidget(m_status);
+	place_related();
 	resize(640, 420);
 	set_margins();
 
@@ -1912,8 +2037,12 @@ snurra_library::~snurra_library() {
 		m_search->removeEventFilter(this);
 		m_search->disconnect(this);
 	}
+	if (m_related_timer) m_related_timer->stop();
 	for (QWidget *child : findChildren<QWidget *>(Qt::FindDirectChildrenOnly)) delete child;
 	m_view = nullptr;
+	m_related = nullptr;
+	m_related_list = nullptr;
+	m_related_title = nullptr;
 	m_search = nullptr;
 }
 
@@ -2992,6 +3121,12 @@ void snurra_library::set_match(int key, double bpm, const QString &deck) {
 	if (key >= 0) said << snurra_key_name(key);
 	if (bpm > 0) said << tr("%1 BPM").arg(bpm, 0, 'f', 1);
 	m_filter->set_match(key, bpm, tint, tr("Mixes with %1 (%2)").arg(deck, said.join(QStringLiteral(", "))));
+	if (key != m_match_key || bpm != m_match_bpm || deck != m_match_deck) {
+		m_match_key = key;
+		m_match_bpm = bpm;
+		m_match_deck = deck;
+		relate_soon();
+	}
 }
 
 bool snurra_library::key_matches(int row) const {
@@ -3818,6 +3953,8 @@ void snurra_library::set_touch(bool touch) {
 	 * button, so none of it was on a phone (the emulator, 2026-12-13). */
 	snurra_menu_on_hold(m_view->viewport(), m_view, touch);
 	m_touch = touch;
+	m_related_list->setDragEnabled(!touch);
+	place_related();
 	set_margins();
 	m_folder_bar->setVisible((m_view_mode == folder_view || !crate().isEmpty()) && (!m_touch || m_up->isEnabled()));
 	fold_buttons();
@@ -3905,4 +4042,225 @@ bool snurra_library::current_part(qint64 &from_us, qint64 &to_us) const {
 	from_us = track.data(FROM_ROLE).toLongLong();
 	to_us = track.data(TO_ROLE).toLongLong();
 	return true;
+}
+
+/*
+ * The related tunes (#related-pane): of those listed, the ones that mix
+ * with the tune chosen, or with none chosen the deck heard. Mixing is the
+ * tint's test made a filter -- a key that mixes round the Camelot wheel
+ * (snurra_keys_mix) and a tempo within 6 % of it, its half or its double
+ * -- and where the one it is related to has no key, or no tempo, that
+ * part is not asked. Ranked by how near: the tempo's distance counts
+ * most, then a key other than its own, a genre other than its own, the
+ * years apart (released, else the year it sounds like) and the
+ * catchiness apart, those last three only where both are known, an
+ * unknown counting as half way. Ties by name.
+ */
+void snurra_library::relate_soon() {
+	if (!m_related_timer || !related_visible() || m_related_timer->isActive()) return;
+	m_related_timer->start();
+}
+
+namespace {
+struct related_of {
+	QString path, name;
+	int key = -1;
+	double bpm = 0;
+	QString genre;
+	int year = 0;
+	int catchy = -1;
+};
+}   // namespace
+
+void snurra_library::relate() {
+	if (!m_related_list || !related_visible()) return;
+	auto row_of = [this](int row) {
+		related_of one;
+		one.path = m_model->item(row, NAME)->data(PATH_ROLE).toString();
+		one.name = m_model->item(row, NAME)->text();
+		const QVariant key = m_model->item(row, KEY)->data(KEY_ROLE);
+		if (key.isValid() && !m_model->item(row, KEY)->text().isEmpty()) one.key = key.toInt();
+		one.bpm = m_model->item(row, BPM)->text().toDouble();
+		one.genre = m_model->item(row, GENRE)->text().trimmed();
+		one.year = m_model->item(row, RELEASED)->text().left(4).toInt();
+		if (one.year <= 0) one.year = m_model->item(row, LIKE)->text().left(4).toInt();
+		bool sure = false;
+		const int catchy = QString(m_model->item(row, CATCHY)->text()).remove(QLatin1Char('?')).toInt(&sure);
+		if (sure) one.catchy = catchy;
+		return one;
+	};
+	/* What they are to mix with. */
+	related_of basis;
+	QString said_of;
+	const QString chosen_path = current();
+	if (QStandardItem *item = chosen_path.isEmpty() ? nullptr : m_items.value(chosen_path); item && !item->parent()) {
+		basis = row_of(item->row());
+		said_of = basis.name;
+		m_related_to = basis.path;
+	} else if (m_match_key >= 0 || m_match_bpm > 0) {
+		basis.key = m_match_key;
+		basis.bpm = m_match_bpm;
+		said_of = tr("%1, heard").arg(m_match_deck);
+		m_related_to = m_match_deck;
+	} else {
+		m_related_to.clear();
+	}
+	QStringList said;
+	if (basis.key >= 0) said << snurra_key_name(basis.key);
+	if (basis.bpm > 0) said << tr("%1 BPM").arg(basis.bpm, 0, 'f', 1);
+	m_related_words.clear();
+	if (basis.key >= 0) m_related_words = QStringLiteral("key:~") + snurra_key_name(basis.key).section(QLatin1Char(' '), 0, 0);
+	if (basis.bpm > 0)
+		m_related_words += QStringLiteral("%1bpm:%2-%3").arg(m_related_words.isEmpty() ? QString() : QStringLiteral(" "))
+		                           .arg(std::floor(basis.bpm * (1 - RELATED_TEMPO) * 10) / 10)
+		                           .arg(std::ceil(basis.bpm * (1 + RELATED_TEMPO) * 10) / 10);
+	struct ranked {
+		double score;
+		related_of tune;
+		QString why;
+	};
+	std::vector<ranked> found;
+	int looked = 0;
+	if (!said.isEmpty()) {
+		for (int row = 0; row < m_model->rowCount(); ++row) {
+			const related_of one = row_of(row);
+			if (one.path == basis.path && !basis.path.isEmpty()) continue;
+			++looked;
+			QStringList why;
+			double score = 0;
+			if (basis.key >= 0) {
+				if (one.key < 0 || !snurra_keys_mix(basis.key, one.key)) continue;
+				if (one.key != basis.key) score += 0.5;
+				why << (one.key == basis.key ? tr("the same key") : tr("%1 mixes with %2").arg(snurra_key_name(one.key), snurra_key_name(basis.key)));
+			}
+			if (basis.bpm > 0) {
+				double off = 2;
+				double times_best = 1;
+				for (double times : { 1.0, 0.5, 2.0 }) {
+					const double now = one.bpm > 0 ? std::abs(one.bpm * times / basis.bpm - 1) : 2;
+					if (now < off) {
+						off = now;
+						times_best = times;
+					}
+				}
+				if (off > RELATED_TEMPO) continue;
+				score += off / RELATED_TEMPO;
+				QString tempo = tr("%1 % off in tempo").arg(off * 100, 0, 'f', 1);
+				if (times_best != 1) tempo += times_best < 1 ? tr(", at its half") : tr(", at its double");
+				why << tempo;
+			}
+			/* Nearer in kind, where both are known; half way where not. */
+			if (!basis.genre.isEmpty() && !one.genre.isEmpty()) {
+				const bool same = basis.genre.compare(one.genre, Qt::CaseInsensitive) == 0;
+				if (!same) score += 0.5;
+				else why << tr("the same genre");
+			} else if (!basis.genre.isEmpty()) {
+				score += 0.25;
+			}
+			if (basis.year > 0 && one.year > 0) {
+				const int apart = std::abs(basis.year - one.year);
+				score += 0.5 * std::min(apart, 20) / 20.0;
+				why << tr("%n year(s) apart", nullptr, apart);
+			} else if (basis.year > 0) {
+				score += 0.25;
+			}
+			if (basis.catchy >= 0 && one.catchy >= 0) score += 0.5 * std::min(std::abs(basis.catchy - one.catchy), 50) / 50.0;
+			else if (basis.catchy >= 0) score += 0.25;
+			found.push_back({ score, one, why.join(QStringLiteral(", ")) });
+		}
+	}
+	const QCollator counting = [] {
+		QCollator made;
+		made.setNumericMode(true);
+		made.setCaseSensitivity(Qt::CaseInsensitive);
+		return made;
+	}();
+	std::stable_sort(found.begin(), found.end(), [&counting](const ranked &a, const ranked &b) {
+		if (a.score != b.score) return a.score < b.score;
+		return counting.compare(a.tune.name, b.tune.name) < 0;
+	});
+	const int mixing = int(found.size());
+	if (found.size() > size_t(RELATED_MOST)) found.resize(RELATED_MOST);
+	/* The one chosen in it kept chosen as it is made again. */
+	const QStringList kept = static_cast<library_related_list *>(m_related_list)->chosen();
+	m_related_list->setUpdatesEnabled(false);
+	m_related_list->clearContents();
+	m_related_list->setRowCount(int(found.size()));
+	for (int row = 0; row < int(found.size()); ++row) {
+		const ranked &one = found[size_t(row)];
+		QTableWidgetItem *name = new QTableWidgetItem(one.tune.name);
+		name->setData(Qt::UserRole, one.tune.path);
+		name->setToolTip(one.why.isEmpty() ? one.tune.name : tr("%1: %2").arg(one.tune.name, one.why));
+		m_related_list->setItem(row, 0, name);
+		m_related_list->setItem(row, 1, new QTableWidgetItem(one.tune.bpm > 0 ? QString::number(one.tune.bpm, 'f', 1) : QString()));
+		m_related_list->setItem(row, 2, new QTableWidgetItem(one.tune.key >= 0 ? snurra_key_name(one.tune.key) : QString()));
+		if (kept.contains(one.tune.path)) m_related_list->selectRow(row);
+	}
+	m_related_list->setUpdatesEnabled(true);
+	QString title;
+	if (m_related_to.isEmpty()) title = m_touch ? tr("Choose a tune, or play a deck, for what mixes with it") : tr("Choose a tune, or play a deck, to see what mixes with it");
+	else if (said.isEmpty()) title = tr("%1 has no tempo or key yet: Scan finds them").arg(said_of);
+	else if (mixing == 0) title = tr("Nothing listed mixes with %1 (%2)").arg(said_of, said.join(QStringLiteral(", ")));
+	else title = tr("Mixes with %1 (%2)").arg(said_of, said.join(QStringLiteral(", ")));
+	m_related_title->setText(title);
+	m_related_title->setToolTip(title);
+	qCDebug(library_log, "related to %s (%s): %d of %d listed mix, %d shown", qUtf8Printable(m_related_to.isEmpty() ? QStringLiteral("nothing") : m_related_to),
+	        qUtf8Printable(said.join(QStringLiteral(", "))), mixing, looked, int(found.size()));
+}
+
+QStringList snurra_library::related() const {
+	QStringList paths;
+	if (!m_related_list) return paths;
+	for (int row = 0; row < m_related_list->rowCount(); ++row) paths << m_related_list->item(row, 0)->data(Qt::UserRole).toString();
+	return paths;
+}
+
+bool snurra_library::related_visible() const {
+	return m_related_choice == related_on || (m_related_choice == related_follow && !m_touch);
+}
+
+/* Kept only where chosen: following, nothing is written, and a change
+ * of the default reaches it (working-practice, "a config file records
+ * choices"). */
+void snurra_library::set_related_choice(related_t choice) {
+	m_related_choice = choice;
+	QSettings kept(QStringLiteral("snurra"), QStringLiteral("snurra"));
+	if (choice == related_follow) kept.remove(RELATED_KEY);
+	else kept.setValue(RELATED_KEY, choice == related_on ? QStringLiteral("shown") : QStringLiteral("hidden"));
+	qCInfo(library_log, "related tunes %s", choice == related_follow ? (m_touch ? "following the default, hidden for a finger" : "following the default, shown for a mouse")
+	                                        : choice == related_on   ? "shown, as chosen"
+	                                                                 : "hidden, as chosen");
+	place_related();
+}
+
+void snurra_library::place_related() {
+	if (!m_related) return;
+	const bool shown = related_visible();
+	m_related->setVisible(shown);
+	if (shown) relate_soon();
+	else if (m_related_timer) m_related_timer->stop();
+}
+
+void snurra_library::add_related_menu(QMenu *into) {
+	QMenu *menu = into->addMenu(tr("Related tunes"));
+	menu->setObjectName(QStringLiteral("snurra-related-menu"));
+	menu->setToolTip(tr("Under the list, the tunes that mix with the one chosen, or with the deck heard"));
+	QActionGroup *group = new QActionGroup(menu);
+	const struct {
+		related_t choice;
+		QString text;
+		const char *name;
+	} lines[] = {
+		{ related_follow, m_touch ? tr("Default (hidden)") : tr("Default (shown)"), "snurra-related-default" },
+		{ related_on, tr("Shown"), "snurra-related-shown" },
+		{ related_off, tr("Hidden"), "snurra-related-hidden" },
+	};
+	for (const auto &line : lines) {
+		QAction *one = menu->addAction(line.text);
+		one->setObjectName(QLatin1String(line.name));
+		one->setCheckable(true);
+		one->setChecked(m_related_choice == line.choice);
+		group->addAction(one);
+		connect(one, &QAction::triggered, this, [this, choice = line.choice] { set_related_choice(choice); });
+	}
 }

@@ -27,6 +27,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
+#include <QTableWidget>
 #include <QScreen>
 #include <QSettings>
 #include <QStandardItemModel>
@@ -205,6 +206,7 @@ private slots:
 	void the_library_counts_plays_and_says_when_played_and_added();
 	void a_tunes_stars_and_colour_are_kept_beside_it_and_searched_by();
 	void a_smart_playlist_started_in_waits_for_its_tunes_tags();
+	void the_library_lists_the_tunes_that_mix_with_the_one_chosen();
 	void a_file_dropped_on_a_tile_takes_its_place();
 	void a_tile_dropped_on_another_trades_places();
 	void the_tempo_reaches_16_and_snaps_to_the_middle();
@@ -4913,6 +4915,124 @@ void embed_test::a_smart_playlist_started_in_waits_for_its_tunes_tags() {
 		again.show_marks();
 		QCOMPARE(again.shown(), QStringList{ b });
 	}
+}
+
+/*
+ * The related tunes (#related-pane), rekordbox's Related Tracks: under
+ * the list, those listed that mix with the one chosen -- a key round the
+ * wheel, a tempo within 6 % or its half or double -- nearest first by
+ * tempo, key, genre and year; with none chosen, the deck heard. Shown
+ * for a mouse and hidden for a finger until chosen, and the choice kept
+ * only once made.
+ */
+void embed_test::the_library_lists_the_tunes_that_mix_with_the_one_chosen() {
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("library/related"));
+	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("library/related")); });
+	snurra_library library;
+	library.set_view(snurra_library::list_view);
+	library.resize(900, 600);
+	library.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&library));
+	struct row_t {
+		const char *name, *bpm, *key, *genre, *released;
+	} rows[] = {
+		{ "anchor", "124.0", "8A Am", "House", "2010" },
+		{ "same key near", "125.0", "8A Am", "House", "2011" },
+		{ "next key", "122.0", "9A Em", "House", "2009" },
+		{ "half time", "62.5", "8A Am", "Dub", "2015" },
+		{ "relative", "126.0", "8B C", "Pop", "1990" },
+		{ "wrong key", "124.0", "3A Bbm", "House", "2010" },
+		{ "too fast", "140.0", "8A Am", "House", "2010" },
+		{ "no tempo", "", "8A Am", "House", "2010" },
+	};
+	std::vector<snurra_library_entry> entries;
+	for (const row_t &row : rows) {
+		snurra_library_entry one;
+		one.name = QStringLiteral("host:") + QLatin1String(row.name);
+		one.title = QLatin1String(row.name);
+		entries.push_back(one);
+	}
+	library.set_entries(QStringLiteral("host"), entries);
+	QStandardItemModel *model = library.findChild<QStandardItemModel *>();
+	QVERIFY(model);
+	/* As the scans and tags fill them: BPM 2, Key 3, Released 6, Genre 8. */
+	for (int at = 0; at < model->rowCount(); ++at)
+		for (const row_t &row : rows)
+			if (model->item(at, 0)->text() == QLatin1String(row.name)) {
+				model->item(at, 2)->setText(QLatin1String(row.bpm));
+				model->item(at, 3)->setText(QLatin1String(row.key));
+				model->item(at, 3)->setData(snurra_key_parse(QLatin1String(row.key)), Qt::UserRole + 2);
+				model->item(at, 6)->setText(QLatin1String(row.released));
+				model->item(at, 8)->setText(QLatin1String(row.genre));
+			}
+	QWidget *pane = library.findChild<QWidget *>(QStringLiteral("snurra-library-related"));
+	QLabel *title = library.findChild<QLabel *>(QStringLiteral("snurra-related-title"));
+	QTableWidget *list = library.findChild<QTableWidget *>(QStringLiteral("snurra-related-list"));
+	QVERIFY(pane && title && list);
+	/* For a mouse, shown, and nothing written for it. */
+	QVERIFY(library.related_visible() && pane->isVisible());
+	QVERIFY(!QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).contains(QStringLiteral("library/related")));
+	QTRY_VERIFY2(title->text().contains(QLatin1String("Choose a tune")), qPrintable(title->text()));
+	QVERIFY(library.related().isEmpty());
+	/* The list's own first QTreeView still the list, not the pane. */
+	QCOMPARE(static_cast<QWidget *>(library.findChild<QTreeView *>()), library.list());
+
+	/* A tune chosen: what mixes with it, nearest first. */
+	QVERIFY(library.show_tune(QStringLiteral("host:anchor")));
+	const QStringList expected{ QStringLiteral("host:same key near"), QStringLiteral("host:half time"), QStringLiteral("host:next key"), QStringLiteral("host:relative") };
+	QTRY_COMPARE(library.related(), expected);
+	QCOMPARE(library.related_to(), QStringLiteral("host:anchor"));
+	QVERIFY2(title->text().contains(QLatin1String("anchor")) && title->text().contains(QLatin1String("124.0 BPM")), qPrintable(title->text()));
+	QVERIFY2(list->item(1, 0)->toolTip().contains(QLatin1String("double")), qPrintable(list->item(1, 0)->toolTip()));
+	QCOMPARE(library.related_words(), QStringLiteral("key:~8A bpm:116.5-131.5"));
+	/* Double-clicked, asked to play as the list's are. */
+	QSignalSpy asked(&library, &snurra_library::play_requested);
+	const QRect first = list->visualRect(list->model()->index(0, 0));
+	QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, first.center());
+	QTest::mouseDClick(list->viewport(), Qt::LeftButton, {}, first.center());
+	QCOMPARE(asked.size(), 1);
+	QCOMPARE(asked.first().first().toString(), QStringLiteral("host:same key near"));
+	/* And dragged as the list's are: the snurra files type. */
+	{
+		std::unique_ptr<QMimeData> mime(snurra_library::mime_for({ library.related().first() }));
+		QCOMPARE(snurra_dropped(mime.get()), QStringList{ QStringLiteral("host:same key near") });
+	}
+
+	/* None chosen: the deck heard's, 3A at 124. */
+	library.list()->setFocus();
+	static_cast<QTreeView *>(library.list())->selectionModel()->clear();
+	QVERIFY(library.current().isEmpty());
+	library.set_match(snurra_key_parse(QStringLiteral("3A")), 124, QStringLiteral("Deck A"));
+	QTRY_COMPARE(library.related(), QStringList{ QStringLiteral("host:wrong key") });
+	QCOMPARE(library.related_to(), QStringLiteral("Deck A"));
+	QVERIFY2(title->text().contains(QLatin1String("Deck A")), qPrintable(title->text()));
+	/* Its words are the search's: the same one found. */
+	library.set_search(library.related_words());
+	QCOMPARE(library.shown(), QStringList{ QStringLiteral("host:wrong key") });
+	library.set_search(QString());
+
+	/* Hidden for a finger while followed; shown once chosen, from "More". */
+	library.set_touch(true);
+	QVERIFY(!library.related_visible() && !pane->isVisible());
+	QPushButton *more = library.findChild<QPushButton *>(QStringLiteral("snurra-library-more"));
+	QVERIFY(more && more->isVisible());
+	emit more->menu()->aboutToShow();
+	QAction *followed = more->menu()->findChild<QAction *>(QStringLiteral("snurra-related-default"));
+	QVERIFY(followed && followed->isChecked() && followed->text().contains(QLatin1String("hidden")));
+	more->menu()->findChild<QAction *>(QStringLiteral("snurra-related-shown"))->trigger();
+	QVERIFY(pane->isVisible());
+	QCOMPARE(QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("library/related")).toString(), QStringLiteral("shown"));
+	library.set_touch(false);
+	library.set_related_choice(snurra_library::related_off);
+	QVERIFY(!pane->isVisible());
+	{
+		snurra_library next;
+		QCOMPARE(next.related_choice(), snurra_library::related_off);
+	}
+	/* Back to following: nothing kept, and shown for the mouse. */
+	library.set_related_choice(snurra_library::related_follow);
+	QVERIFY(pane->isVisible());
+	QVERIFY(!QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).contains(QStringLiteral("library/related")));
 }
 
 /*
