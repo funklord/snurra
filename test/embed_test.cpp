@@ -29,6 +29,7 @@
 #include <QPushButton>
 #include <QScreen>
 #include <QSettings>
+#include <QStandardItemModel>
 #include <QStandardPaths>
 #include <QElapsedTimer>
 #include <QScroller>
@@ -193,6 +194,7 @@ private slots:
 	void a_right_click_on_the_librarys_header_drags_no_width();
 	void the_librarys_buttons_fold_into_more_as_its_window_narrows();
 	void the_librarys_words_are_one_for_each_thing();
+	void the_librarys_search_reads_columns_ranges_and_quotes();
 	void a_file_dropped_on_a_tile_takes_its_place();
 	void a_tile_dropped_on_another_trades_places();
 	void the_tempo_reaches_16_and_snaps_to_the_middle();
@@ -3725,6 +3727,76 @@ void embed_test::the_librarys_words_are_one_for_each_thing() {
 	library.set_touch(true);
 	QMetaObject::invokeMethod(menu, "aboutToShow");
 	QVERIFY(!menu->styleSheet().isEmpty());
+}
+
+/*
+ * The search as Mixxx's and Engine DJ's are read: a column by its name,
+ * a tempo or a year by number or range, a key whole, "quoted words" as
+ * they stand, -word without, and a colon in a title still a word.
+ */
+void embed_test::the_librarys_search_reads_columns_ranges_and_quotes() {
+	snurra_library library;
+	library.set_view(snurra_library::list_view);
+	library.show();
+	struct row_t {
+		const char *name, *artist, *bpm, *key, *released;
+	} rows[] = {
+		{ "night drive", "Kavinsky", "122.0", "8A Am", "2010-03-01" },
+		{ "drive slow", "Kanye", "128.0", "11A F#m", "2004" },
+		{ "Remix: Part 2", "Moby", "64.5", "1A Abm", "1999" },
+		{ "untagged", "", "", "", "" },
+	};
+	std::vector<snurra_library_entry> entries;
+	for (const row_t &row : rows) {
+		snurra_library_entry one;
+		one.name = QStringLiteral("host:") + QLatin1String(row.name);
+		one.title = QLatin1String(row.name);
+		one.artist = QLatin1String(row.artist);
+		entries.push_back(one);
+	}
+	library.set_entries(QStringLiteral("host"), entries);
+	QStandardItemModel *model = library.findChild<QStandardItemModel *>();
+	QVERIFY(model);
+	/* The columns as the scans fill them: BPM 2, Key 3, Released 6. */
+	for (int at = 0; at < model->rowCount(); ++at) {
+		const QString title = model->item(at, 0)->text();
+		for (const row_t &row : rows)
+			if (title == QLatin1String(row.name)) {
+				model->item(at, 2)->setText(QLatin1String(row.bpm));
+				model->item(at, 3)->setText(QLatin1String(row.key));
+				if (*row.key) model->item(at, 3)->setData(snurra_key_parse(QLatin1String(row.key)), Qt::UserRole + 2);
+				model->item(at, 6)->setText(QLatin1String(row.released));
+			}
+	}
+	auto found = [&](const char *typed) {
+		library.set_search(QString::fromUtf8(typed));
+		QStringList names = library.shown();
+		for (QString &name : names) name.remove(QStringLiteral("host:"));
+		names.sort();
+		return names.join(QLatin1Char('|'));
+	};
+	QCOMPARE(found("drive"), QStringLiteral("drive slow|night drive"));
+	QCOMPARE(found("\"night drive\""), QStringLiteral("night drive"));
+	QCOMPARE(found("drive -kanye"), QStringLiteral("night drive"));
+	QCOMPARE(found("artist:ka"), QStringLiteral("drive slow|night drive"));
+	QCOMPARE(found("artist:moby"), QStringLiteral("Remix: Part 2"));
+	QCOMPARE(found("bpm:122"), QStringLiteral("night drive"));
+	QCOMPARE(found("bpm:120-130"), QStringLiteral("drive slow|night drive"));
+	QCOMPARE(found("bpm:130-120"), QStringLiteral("drive slow|night drive"));
+	QCOMPARE(found("bpm:>122"), QStringLiteral("drive slow"));
+	QCOMPARE(found("bpm:<=122"), QStringLiteral("Remix: Part 2|night drive"));
+	QCOMPARE(found("key:8a"), QStringLiteral("night drive"));
+	QCOMPARE(found("key:1A"), QStringLiteral("Remix: Part 2"));   /* not 11A */
+	/* What mixes, round the wheel: 12A's are 11A and 1A. */
+	QCOMPARE(found("key:~12A"), QStringLiteral("Remix: Part 2|drive slow"));
+	QCOMPARE(found("key:~Am"), QStringLiteral("night drive"));
+	QCOMPARE(found("released:2000-2010"), QStringLiteral("drive slow|night drive"));
+	QCOMPARE(found("-released:<2005"), QStringLiteral("night drive|untagged"));
+	/* No column's name, or no number: words as typed. */
+	QCOMPARE(found("remix:"), QStringLiteral("Remix: Part 2"));
+	QCOMPARE(found("bpm:fast"), QString());
+	library.set_search(QString());
+	QCOMPARE(library.shown().size(), 4);
 }
 
 /*

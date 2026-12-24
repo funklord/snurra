@@ -3549,6 +3549,18 @@ dragged -- the columns fitted no more, the name cut to "02 Night Drive
 (Extended Club M..." beside 790 px of empty Released. Tested in
 `a_right_click_on_the_librarys_header_drags_no_width`.
 
+**The browser's search reads columns, ranges and quotes (2026-12-24)**
+{#browser-search}, as Mixxx's and Engine DJ's do: every word somewhere in
+the row as before; `"two words"` as they stand; `-word` not there; and a
+column's own name (the `library/fields` names) before a colon looks in it
+alone -- `artist:daft`, `key:8A` (a whole key: 1A is not 11A), `key:~8A`
+what mixes with 8A round the wheel (`snurra_keys_mix`), and by number
+`bpm:124` (half a beat either way), `bpm:120-128`, `bpm:>120`,
+`released:1990-1999`, `catchy:>=60`, `like:<1980`. A name before a colon
+that is no column's, or no number where one is wanted, is a word as
+typed ("Remix: Part 2" is still found by `remix:`). Said in the search's
+tooltip. Tested in `the_librarys_search_reads_columns_ranges_and_quotes`.
+
 **Words and sizes, the same audit:** "Playlists" on the button since
 2026-12-20, so the status says "the playlist NAME", not "the crate";
 "More" capitalised as every other button is and as the bar's own is
@@ -3563,6 +3575,53 @@ and no "More" to reach them (`setMinimumWidth` of the folded width, for a
 window of its own only). Tested in `the_librarys_buttons_fold_into_more_as_its_window_narrows`
 and `the_librarys_words_are_one_for_each_thing`.
 
+**Open, the holder's (2026-12-24): the browser beside the foremost DJ
+programs** {#browser-beside-others}
+Status:  open
+Decides: browser-features
+
+Compared from what is known of rekordbox 7, Serato DJ Pro 3, Traktor Pro
+4, Engine DJ 4, VirtualDJ 2025 and Mixxx 2.5 (not re-read from their
+manuals this time). **Where snurra is ahead already:** three views of one
+list (a DJ's rows, a file manager's folders, Traktor's tree) switched in
+one press; no import step -- a folder is the library, looked through
+again as files come and go; full scans that fill BPM, key, cues, how
+catchy, the year it sounds like and genre heard, none written into the
+files; AcoustID names and LRCLIB lyrics asked only when asked; a mix
+opened into its tracks, and "Find my tunes in it" making a tracklist by
+ear; playlists as plain `.m3u8` other programs read; history crates by
+the night; the deck heard's matching keys and tempos tinted; a phone's
+browser by a finger (of the six, only rekordbox has a phone's app, and
+it is another program); and now a search by column and range as
+Mixxx's. **What they have that snurra lacks, ranked by what a DJ meets
+first, with a cost:**
+
+1. Ratings and colour tags on a tune (all six), sorted and searched by --
+   a column each kept in beside.h as the genre by hand is; about a day.
+2. Smart playlists by rules (rekordbox's Intelligent Playlists, Serato's
+   Smart Crates, Engine's, VirtualDJ's filters) -- a playlist file whose
+   lines are a search (#browser-search) rather than paths; a day or two.
+3. A play count and "last played" column (all), and "date added"
+   (rekordbox, Engine, Mixxx) -- marks.h has the played marks; half a
+   day.
+4. A "related" or "matching" pane: tunes that mix with the deck heard,
+   one press (rekordbox's Related Tracks, Engine's Similar, VirtualDJ's
+   sideview) -- the tint's test as a filter, `key:~` and `bpm:` together;
+   half a day.
+5. A preparation list (Traktor, Serato, Engine) -- a playlist kept by
+   name, "Prepare"; an hour, once the holder wants the word.
+6. Comment, label, remixer, bitrate and file type columns (all) -- read
+   by the tag reader where it reads album; half a day.
+7. Playlist folders (subcrates: Serato, rekordbox, Traktor) -- folders
+   under the playlists' folder; a day.
+8. Energy level (Mixed In Key, Engine DJ's) -- a scan step; days, and
+   a measure to choose first.
+9. History exported as a tracklist with times (Serato, rekordbox) -- the
+   history crate written as text; an hour.
+10. The browser's font size and row height as a setting (rekordbox,
+    Serato, VirtualDJ have zoom) -- a library-only scale; half a day.
+
+Which of these, and in what order, is the holder's.
 
 **The browser's folders, a slot of the view (the same day):** `folders`
 is the file system's folders as a tree (`snurra_library_folders`),

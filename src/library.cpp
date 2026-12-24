@@ -212,8 +212,49 @@ class library_filter : public QSortFilterProxyModel {
 public:
 	explicit library_filter(QObject *parent) : QSortFilterProxyModel(parent) {
 	}
+	/*
+	 * What is typed, as Mixxx's and Engine DJ's searches read it: every
+	 * word found somewhere in the row, case aside; "two words" in quotes
+	 * found as they stand; a word after "-" not there; and a column's
+	 * own name before a colon looks in that column alone -- artist:daft,
+	 * key:8A (a whole key, so 1A is not 11A), key:~8A (what mixes with
+	 * it, the Camelot wheel's way), and by number bpm:124,
+	 * bpm:120-128, bpm:>120, released:1990-1999, catchy:>=60, like:<1980.
+	 * A name before a colon that is no column's is a word like any other.
+	 */
 	void set_words(const QString &words) {
-		m_words = words.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+		m_terms.clear();
+		for (QString word : split(words)) {
+			term one;
+			if (word.size() > 1 && word.startsWith(QLatin1Char('-'))) {
+				one.without = true;
+				word.remove(0, 1);
+			}
+			const QString whole = word;
+			const qsizetype colon = word.indexOf(QLatin1Char(':'));
+			if (colon > 0 && colon + 1 < word.size()) {
+				const QString field = word.left(colon).toLower();
+				for (int column = 0; column < COLUMNS; ++column)
+					if (field == QLatin1String(FIELD[column])) one.column = column;
+				if (one.column >= 0) {
+					word = word.mid(colon + 1);
+					/* key:~8A, what mixes with 8A: its key, by name, one of
+					 * the 24 the wheel has. */
+					if (one.column == KEY && word.size() > 1 && word.startsWith(QLatin1Char('~'))) {
+						for (int key = 0; key < 24 && one.key < 0; ++key)
+							if (snurra_key_name(key).split(QLatin1Char(' ')).contains(word.mid(1), Qt::CaseInsensitive)) one.key = key;
+						if (one.key < 0) qCDebug(library_log, "search: %s names no key, looked for as a word", qUtf8Printable(word));
+					}
+					if (numeric(one.column) && !read_range(word, one.from, one.to)) {
+						qCDebug(library_log, "search: %s is no number or range for %s, looked for as words", qUtf8Printable(word), FIELD[one.column]);
+						one.column = -1;
+						word = whole;
+					}
+				}
+			}
+			one.text = word;
+			m_terms << one;
+		}
 		invalidateRowsFilter();
 	}
 	/* What mixes with `key` and `bpm` marked in `tint` (set_match). */
@@ -252,7 +293,7 @@ protected:
 	bool filterAcceptsRow(int row, const QModelIndex &parent) const override {
 		/* A mix's tracks are there where it is, and found by: a tune in
 		 * one is found as a tune by itself. */
-		if (m_words.isEmpty() || parent.isValid()) return true;
+		if (m_terms.isEmpty() || parent.isValid()) return true;
 		QString text = sourceModel()->index(row, FOLDER, parent).data().toString() + QLatin1Char('/')
 		                     + sourceModel()->index(row, NAME, parent).data().toString() + QLatin1Char(' ')
 		                     + sourceModel()->index(row, ARTIST, parent).data().toString() + QLatin1Char(' ')
@@ -261,8 +302,26 @@ protected:
 		                     + sourceModel()->index(row, GENRE, parent).data().toString();
 		const QModelIndex mix = sourceModel()->index(row, NAME, parent);
 		for (int track = 0; track < sourceModel()->rowCount(mix); ++track) text += QLatin1Char(' ') + sourceModel()->index(track, NAME, mix).data().toString();
-		for (const QString &word : m_words)
-			if (!text.contains(word, Qt::CaseInsensitive)) return false;
+		for (const term &one : m_terms) {
+			bool found;
+			if (one.column < 0) {
+				found = text.contains(one.text, Qt::CaseInsensitive);
+			} else {
+				const QString value = sourceModel()->index(row, one.column, parent).data().toString();
+				if (one.key >= 0) {
+					const QVariant key = sourceModel()->index(row, KEY, parent).data(KEY_ROLE);
+					found = key.isValid() && snurra_keys_mix(one.key, key.toInt());
+				} else if (one.column == KEY) found = value.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(one.text, Qt::CaseInsensitive);
+				else if (!numeric(one.column)) found = value.contains(one.text, Qt::CaseInsensitive);
+				else {
+					/* "64?", a guess, is 64; a date released, its year. */
+					bool is_number = false;
+					const double number = QString(value).remove(QLatin1Char('?')).left(one.column == RELEASED ? 4 : -1).toDouble(&is_number);
+					found = is_number && number >= one.from && number <= one.to;
+				}
+			}
+			if (found == one.without) return false;
+		}
 		return true;
 	}
 	/* By the column clicked, as a DJ's browser sorts: Name and Artist by
@@ -302,7 +361,51 @@ protected:
 	}
 
 private:
-	QStringList m_words;
+	struct term {
+		QString text;
+		int column = -1;   /* -1 anywhere in the row */
+		int key = -1;      /* key:~8A's, what mixes with it */
+		bool without = false;
+		double from = 0, to = 0;   /* a numeric column's range, both ends in it */
+	};
+	QList<term> m_terms;
+	static bool numeric(int column) { return column == BPM || column == CATCHY || column == RELEASED || column == LIKE; }
+	/* Words at spaces, a quoted run one word without its quotes. */
+	static QStringList split(const QString &words) {
+		QStringList out;
+		QString word;
+		bool quoted = false;
+		for (const QChar c : words) {
+			if (c == QLatin1Char('"')) quoted = !quoted;
+			else if (c.isSpace() && !quoted) {
+				if (!word.isEmpty()) out << std::exchange(word, QString());
+			} else word += c;
+		}
+		if (!word.isEmpty()) out << word;
+		return out;
+	}
+	/* "124" -- a tempo shown as 124.0 and the like, so half a beat either
+	 * way -- "120-128", ">120", ">=120", "<128", "<=128". */
+	static bool read_range(const QString &said, double &from, double &to) {
+		bool ok = false;
+		auto number = [&ok](const QString &text) { return text.trimmed().toDouble(&ok); };
+		const double most = 1e9;
+		if (said.startsWith(QLatin1String(">="))) { from = number(said.mid(2)); to = most; }
+		else if (said.startsWith(QLatin1String("<="))) { from = -most; to = number(said.mid(2)); }
+		else if (said.startsWith(QLatin1Char('>'))) { from = number(said.mid(1)) + 1e-9; to = most; }
+		else if (said.startsWith(QLatin1Char('<'))) { from = -most; to = number(said.mid(1)) - 1e-9; }
+		else if (const qsizetype dash = said.indexOf(QLatin1Char('-'), 1); dash > 0) {
+			from = number(said.left(dash));
+			if (!ok) return false;
+			to = number(said.mid(dash + 1));
+			if (ok && from > to) std::swap(from, to);
+		} else {
+			const double at = number(said);
+			from = at - 0.5;
+			to = at + 0.5 - 1e-9;
+		}
+		return ok;
+	}
 	int m_key = -1;
 	double m_bpm = 0;
 	QColor m_tint;
@@ -845,6 +948,8 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 	setWindowTitle(tr("snurra -- music"));
 	m_search = new QLineEdit(this);
 	m_search->setPlaceholderText(tr("Search"));
+	m_search->setToolTip(tr("Every word found in a tune's name, artist, folder, album, genre or year. \"Two words\" in quotes as they stand, "
+	                        "-word without it, and in one column: artist:name, key:8A, key:~8A for what mixes with it, bpm:124, bpm:120-128, bpm:>120, released:1990-1999, catchy:>=60"));
 	m_search->setClearButtonEnabled(true);
 	QPushButton *choose = new QPushButton(tr("Folder..."), this);
 	m_model = new QStandardItemModel(0, COLUMNS, this);
