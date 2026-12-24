@@ -1288,8 +1288,12 @@ void snurra_node::update_strips() {
 		if (isWindow() && isVisible() && !m_width_chosen) {
 			m_resizing_self = true;
 			if (shown) {
+				/* Grown to the left by the column, the lanes where they
+				 * were on the screen and the window's right edge too: a
+				 * window let go over the player's end found the player
+				 * moved from under it (the review's handover run). */
 				m_before_strips = geometry();
-				move(pos() - QPoint(across, 0));
+				setGeometry(QRect(geometry().topLeft() - QPoint(across, 0), QSize(width() + across, height())));
 			} else if (m_before_strips.isValid()) {
 				setGeometry(QRect(QPoint(m_before_strips.x(), y()), QSize(std::max(minimumSizeHint().width(), m_before_strips.width()), height())));
 			} else {

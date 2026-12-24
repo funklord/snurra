@@ -1371,8 +1371,11 @@ void embed_test::files_dropped_on_a_window_join_it() {
 	node.add_tile(placed(QStringLiteral("first"), 0, 0));
 	/* Room for the lanes' strips beside a timeline the preview of a
 	 * second-long file does not have to widen: widened under the pointer,
-	 * the place it reads moves (by 4 px at 400, the strips in). */
+	 * the place it reads moves (by 4 px at 400, the strips in). And off the
+	 * screen's left edge, so the strips' column grows the window there,
+	 * the right edge -- where the drop is -- staying put. */
 	node.resize(560, 200);
+	node.move(500, 100);
 	node.show();
 	QVERIFY(QTest::qWaitForWindowExposed(&node));
 	auto drop = [&node](const QStringList &files, const QPoint &at) {
@@ -1705,7 +1708,11 @@ void embed_test::the_timeline_zooms_about_the_pointer_and_scrolls() {
 	b_state.lane_start_us = 10000000;
 	snurra_tile *a = node.add_tile(a_state);
 	snurra_tile *b = node.add_tile(b_state);
-	node.resize(900, 300);
+	/* On the screen whole, at its left: a window left where the test
+	 * before put one, part off the screen, was moved and narrowed by it
+	 * at the drag's release, and the scale with it. */
+	node.move(0, 0);
+	node.resize(700, 300);
 	node.show();
 	QVERIFY(QTest::qWaitForWindowExposed(&node));
 	QTRY_VERIFY_WITH_TIMEOUT(a->length_frames() > 0 && b->length_frames() > 0, 3000);
@@ -1755,6 +1762,7 @@ void embed_test::the_timeline_zooms_about_the_pointer_and_scrolls() {
 	QVERIFY(wave && b->isVisible());
 	const double us_a_pixel = 20000000.0 / b->width();
 	const int x_before = b->mapTo(&node, QPoint(0, 0)).x();
+	const int from_a = x_before - a->x();   /* against A, which stays: a scroll moves both */
 	const qint64 start_before = b->lane_start_us();
 	const QPointF from(std::min(wave->width() / 2.0, double(node.width() - x_before) / 2), wave->height() / 2.0);
 	/* On the screen, as the hand: the waveform moves under it. */
@@ -1774,7 +1782,9 @@ void embed_test::the_timeline_zooms_about_the_pointer_and_scrolls() {
 	send(QEvent::MouseButtonRelease, 120);
 	QVERIFY2(std::abs(b->lane_start_us() - start_before - 120 * us_a_pixel) < 3 * us_a_pixel,
 	         qPrintable(QStringLiteral("moved %1 us for 120 px of %2 us").arg(b->lane_start_us() - start_before).arg(us_a_pixel)));
-	QTRY_VERIFY_WITH_TIMEOUT(std::abs(b->mapTo(&node, QPoint(0, 0)).x() - x_before - 120) <= 3, 2000);
+	QTRY_VERIFY2_WITH_TIMEOUT(std::abs(b->x() - a->x() - from_a - 120) <= 3,
+	                          qPrintable(QStringLiteral("B %1 px from A, was %2; at %3, was %4; A %5 wide").arg(b->x() - a->x()).arg(from_a).arg(b->x()).arg(x_before).arg(a->width())),
+	                          2000);
 	/* A drop's time where the tracks are: under a place on B in sight,
 	 * B's own time there, within a few pixels' time. */
 	const int on_b = std::clamp(b->geometry().center().x(), lane_strips(&node).first()->geometry().right() + 10, node.width() - 10);
