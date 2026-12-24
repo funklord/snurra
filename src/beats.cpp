@@ -45,6 +45,23 @@ constexpr double AUDIBLE = 50;
  * the stronger: the lines alternate strong and weak, and the strong ones
  * are the beat -- kick and snare on the quarters, hats alone between. */
 constexpr double ALTERNATING = 0.5;
+/* The range's edges, for the checks of a tempo against its double, half
+ * or two thirds: a hair wide, since a tempo of exactly 70 or 180 is
+ * measured a hundredth either side of it -- 70 BPM was read as 140 and
+ * 180 as 120 (the bench, 2026-12-24) for want of it. No wider: at 2 % a
+ * track Mixxx reads at 138 was halved to 68.99, out of the range. */
+constexpr double EDGE = 1.001;
+/* The line between two beats carries a beat of its own -- a snare
+ * between kicks -- where in some band below 3.5 kHz it rises this many
+ * times as far as the line it follows does there (OWN_BAND), that band
+ * holding at least BAND_SHARE of what the five bands rise on both lines.
+ * A hat between kicks rises in none: what it has below 3.5 kHz is less
+ * than a kick's click. Measured on the bench's made drums, 70 to 180 BPM
+ * (2026-12-24): a snare between kicks 1.31 to 1.46 of the kick's line in
+ * the bands from 600 Hz to 3.5 kHz, a hat between beats 0.54 to 0.59 --
+ * so more than the beat's line, the plain meaning, between the two. */
+constexpr double OWN_BAND = 1.0;
+constexpr double BAND_SHARE = 0.1;
 /* The correlation with a key's profile under which no key is given: a
  * margin over what has none -- noise 0.27, a kick with a click 0.33, a
  * bare 55 Hz kick 0.40. Not higher: on the holder's tracks against
@@ -450,6 +467,40 @@ fold_t fold_at(const std::vector<float> &strength, double period, double phase) 
 
 }
 
+/* Folded at `period` hops, the line half a period after `phase`: does it
+ * carry a beat of its own (OWN_BAND), or only what fills between beats?
+ * False where the bands were not heard. */
+static bool between_is_a_beat(const onsets_t &found, double period, double phase) {
+	constexpr size_t LOW_BANDS = 5;   /* up to 3.5 kHz */
+	/* A line's height in a band, all it rises within two hops of its
+	 * place: a band's energy rises a hop or so from where the whole
+	 * spectrum's does, and a hit between two hops splits its rise over
+	 * both -- the most of one hop put a snare half a hop off the hops at
+	 * 0.81 of the kick on them, at 150 BPM (2026-12-24). Each of the
+	 * fold's triangles a hop wide, a hop apart, so every rise there
+	 * counts once. */
+	auto line = [period](const std::vector<float> &band, double at) {
+		double sum = 0;
+		for (int d = -2; d <= 2; ++d) sum += fold_at(band, period, std::fmod(at + d + period, period)).peak;
+		return sum;
+	};
+	double on[LOW_BANDS] = {}, off[LOW_BANDS] = {}, total = 0;
+	for (size_t b = 0; b < LOW_BANDS; ++b) {
+		if (found.bands[b].empty()) return false;
+		on[b] = line(found.bands[b], phase);
+		off[b] = line(found.bands[b], std::fmod(phase + period / 2, period));
+		total += on[b] + off[b];
+	}
+	if (total <= 0) return false;
+	for (size_t b = 0; b < LOW_BANDS; ++b) {
+		const bool counts = on[b] + off[b] >= BAND_SHARE * total;
+		qCDebug(beats_log, "between beats at %.2f hops, band %zu: %.3f of the beat's rise, %.2f of all", period, b, on[b] > 0 ? off[b] / on[b] : 99.0,
+		        (on[b] + off[b]) / total);
+		if (counts && off[b] >= OWN_BAND * on[b]) return true;
+	}
+	return false;
+}
+
 /* The grid one run of onsets holds, at one tempo and phase; none with its
  * confidence where it is not clear. In hops: period and phase. */
 static snurra_beat_grid grid_of(const onsets_t &found, int rate, const std::function<bool()> &stop) {
@@ -516,7 +567,7 @@ static snurra_beat_grid grid_of(const onsets_t &found, int rate, const std::func
 	 * cycle, where at the period the kicks fall on three lines in turn,
 	 * one each other cycle; so the stronger a cycle, in the body, is the
 	 * beat. */
-	if (60 * hops_a_second / (2 * period / 3) <= FASTEST) {
+	if (60 * hops_a_second / (2 * period / 3) <= FASTEST * EDGE) {
 		auto per_cycle = [&found](double at) {
 			const fold_t folded = fold_at(found.body, at, fold(found.body, at).phase);
 			return folded.peak / (double(found.body.size()) / at);
@@ -543,17 +594,48 @@ static snurra_beat_grid grid_of(const onsets_t &found, int rate, const std::func
 		}
 	}
 	/* A tempo or its half: folded at twice the period, are the beat's two
-	 * lines equal, or one strong and one weak? */
-	if (60 * hops_a_second / (2 * period) >= SLOWEST) {
+	 * lines equal, or one strong and one weak? Weak, unless the weak one
+	 * has a band of its own: kick and snare in turn are two beats, a kick
+	 * and the hat after it one (between_is_a_beat). Without that, drum
+	 * and bass at 150 to 175 was read at its half wherever the snare's
+	 * body came under half the kick's (the bench, 2026-12-24). */
+	bool halved = false;
+	if (60 * hops_a_second / (2 * period) >= SLOWEST / EDGE) {
 		const fold_t slow = fold(strength, 2 * period);
 		const double other = std::fmod(slow.phase + period, 2 * period);
 		const double one = fold_at(found.body, 2 * period, slow.phase).peak;
 		const double two = fold_at(found.body, 2 * period, other).peak;
 		const double weaker = std::min(one, two);
 		const double stronger = std::max(one, two);
-		if (stronger > 0 && weaker / stronger < ALTERNATING) {
+		if (stronger > 0 && weaker / stronger < ALTERNATING && !between_is_a_beat(found, 2 * period, one >= two ? slow.phase : other)) {
+			qCDebug(beats_log, "%.2f BPM halved: its every other line is weak, %.2f of the other's body", 60 * hops_a_second / period, weaker / stronger);
 			period = 2 * period;
 			chosen = slow;
+			halved = true;
+		}
+	}
+	/* Or its double: the autocorrelation, weighted toward LIKELIEST, can
+	 * take kick to kick for the beat where a snare stands between them --
+	 * drum and bass at 175 read as 87.5. Where the line half a period on
+	 * carries a beat of its own, it is one. */
+	if (!halved && 60 * hops_a_second / (period / 2) <= FASTEST * EDGE && between_is_a_beat(found, period, fold(found.body, period).phase)) {
+		qCDebug(beats_log, "%.2f BPM doubled: the line between its beats has a band of its own", 60 * hops_a_second / period);
+		period = period / 2;
+		double span_fast = 0.005 * period;
+		chosen = fold(strength, period);
+		for (int pass = 0; pass < 3; ++pass) {
+			constexpr int STEPS = 80;
+			const double from = period - span_fast;
+			for (int i = 0; i <= STEPS; ++i) {
+				const double candidate = from + 2 * span_fast * i / STEPS;
+				const fold_t tried = fold(strength, candidate);
+				if (tried.peak > chosen.peak) {
+					chosen = tried;
+					period = candidate;
+				}
+			}
+			span_fast = 4 * span_fast / STEPS;
+			chosen = fold(strength, period);
 		}
 	}
 	grid.confidence = chosen.mean > 0 ? chosen.peak / chosen.mean : 0;
@@ -623,6 +705,99 @@ int snurra_key_of(const double notes[12], double &fit) {
 }
 
 static int key_of(const double notes[12], double &fit) { return snurra_key_of(notes, fit); }
+
+namespace {
+/*
+ * A key or its relative: the same seven notes, told apart by where they
+ * lean, which a whole track's notes summed do not keep. A minor key's
+ * i VI III VII (Am F C G) is its relative major's vi IV I V begun on vi:
+ * the same chords, as long each, round and round -- summed, the same
+ * notes exactly, and Krumhansl's profiles give the major (all 24 of the
+ * bench's minor pop progressions read as their relative major,
+ * 2026-12-24). What tells them is where it starts and ends: a tune
+ * begins and ends on its tonic far more often than on its relative's.
+ * So the chord the harmony opens with and the one it closes on, each
+ * the triad that best fits its first and last ENDS_SECONDS of blocks
+ * with a triad in them, vote; where the relative has more votes than
+ * the key, and fits the whole nearly as well (ENDS_MARGIN), it is the
+ * key. A drum intro, a silence, a fade are passed over: a block counts
+ * only where a triad fits it (TRIAD_FIT). The margin as measured: the
+ * bench's i VI III VII fit their relative major 0.15 to 0.18 better
+ * than their own key (0.12 left four of the 24 wrong), where the
+ * cadences' I IV V I put the relative 0.43 to 0.45 under.
+ */
+constexpr double ENDS_SECONDS = 1.5;
+constexpr double ENDS_MARGIN = 0.25;
+constexpr double TRIAD_FIT = 0.6;
+
+/* The triad that best fits `notes`, as a key's number: its root and
+ * mode, 0 to 23; and how well. */
+int triad_of(const double notes[12], double &fit) {
+	int best = -1;
+	fit = -1;
+	double mean = 0;
+	for (int i = 0; i < 12; ++i) mean += notes[i] / 12;
+	double spread = 0;
+	for (int i = 0; i < 12; ++i) spread += (notes[i] - mean) * (notes[i] - mean);
+	if (spread <= 0) return -1;
+	/* A triad's three notes 1, the rest 0: mean 0.25, spread 2.25. */
+	for (int triad = 0; triad < 24; ++triad) {
+		const int root = triad % 12, third = (root + (triad < 12 ? 4 : 3)) % 12, fifth = (root + 7) % 12;
+		double both = 0;
+		for (int i = 0; i < 12; ++i) both += (notes[i] - mean) * ((i == root || i == third || i == fifth ? 1.0 : 0.0) - 0.25);
+		const double r = both / std::sqrt(spread * 2.25);
+		if (r > fit) {
+			fit = r;
+			best = triad;
+		}
+	}
+	return best;
+}
+
+/* The triad of the first (or last) stretch of blocks that has one. */
+int end_triad(const std::vector<std::array<float, 12>> &blocks, int rate, bool last) {
+	const size_t want = std::max<size_t>(1, size_t(ENDS_SECONDS * rate / KEY_WINDOW + 0.5));
+	double sum[12] = {};
+	size_t taken = 0;
+	for (size_t n = 0; n < blocks.size() && taken < want; ++n) {
+		const std::array<float, 12> &block = blocks[last ? blocks.size() - 1 - n : n];
+		double notes[12];
+		for (int i = 0; i < 12; ++i) notes[i] = block[size_t(i)];
+		double fit = 0;
+		if (triad_of(notes, fit) < 0 || fit < TRIAD_FIT) continue;   /* drums alone, a silence */
+		for (int i = 0; i < 12; ++i) sum[i] += notes[i];
+		++taken;
+	}
+	if (taken == 0) return -1;
+	double fit = 0;
+	return triad_of(sum, fit);
+}
+
+/* A key's relative: C major's A minor, A minor's C major. */
+int relative_of(int key) { return key < 0 ? -1 : key < 12 ? 12 + (key + 9) % 12 : (key % 12 + 3) % 12; }
+}   // namespace
+
+/* `key`, or its relative where the harmony's ends say so. */
+static int mode_by_its_ends(const std::vector<std::array<float, 12>> &blocks, int rate, const double notes[12], int key, double &fit) {
+	if (key < 0) return key;
+	const int relative = relative_of(key);
+	const int opens = end_triad(blocks, rate, false), closes = end_triad(blocks, rate, true);
+	int for_key = 0, for_relative = 0;
+	for (int triad : { opens, closes }) {
+		for_key += triad == key;
+		for_relative += triad == relative;
+	}
+	const double relative_fit = snurra_key_fit(notes, relative);
+	qCDebug(beats_log, "the harmony opens on %s and closes on %s; %s fits %.3f, %s %.3f", qPrintable(snurra_key_name(opens)), qPrintable(snurra_key_name(closes)),
+	        qPrintable(snurra_key_name(key)), fit, qPrintable(snurra_key_name(relative)), relative_fit);
+	if (for_relative > for_key && relative_fit >= fit - ENDS_MARGIN) {
+		qCInfo(beats_log, "the key is %s, not %s: its harmony opens and closes there (%d to %d)", qPrintable(snurra_key_name(relative)), qPrintable(snurra_key_name(key)),
+		       for_relative, for_key);
+		fit = relative_fit;
+		return relative;
+	}
+	return key;
+}
 
 static snurra_beat_grid find_grid(const onsets_t &found, int rate, const std::function<bool()> &stop);
 static snurra_beat_grid grid_of(const onsets_t &found, int rate, const std::function<bool()> &stop);
@@ -846,7 +1021,10 @@ std::vector<snurra_key_part> key_parts_of(const std::vector<std::array<float, 12
 		double fit = 0;
 		const int here = snurra_key_of(notes, fit);
 		if (now < 0 && here >= 0) now = here;
-		const bool better = here >= 0 && here != now && fit - snurra_key_fit(notes, now) >= KEY_OVER;
+		/* Not to its relative: the same notes, which a few bars cannot
+		 * tell apart, and the whole's mode was chosen by more than its
+		 * notes (mode_by_its_ends). */
+		const bool better = here >= 0 && here != now && here != relative_of(now) && fit - snurra_key_fit(notes, now) >= KEY_OVER;
 		if (!better) {
 			wanted_for = 0;
 		} else if (here == wanted) {
@@ -890,7 +1068,7 @@ void snurra_fft(std::vector<std::complex<float>> &data) { fft(data); }
 snurra_beat_grid snurra_find_beats(snurra_source &source, int rate, const std::function<bool()> &stop) {
 	const onsets_t found = onsets(source, rate, stop);
 	double fit = 0;
-	const int key = key_of(found.notes, fit);
+	const int key = mode_by_its_ends(found.blocks, rate, found.notes, key_of(found.notes, fit), fit);
 	snurra_beat_grid grid = find_grid(found, rate, stop);
 	on_the_beat(found, grid);
 	grid.key = key;
@@ -1151,6 +1329,8 @@ static snurra_beat_grid find_grid(const onsets_t &found, int rate, const std::fu
 		onsets_t part;
 		part.all.assign(found.all.begin() + long(from), found.all.begin() + long(from + piece));
 		part.body.assign(found.body.begin() + long(from), found.body.begin() + long(from + piece));
+		for (size_t b = 0; b < BANDS; ++b)
+			if (found.bands[b].size() >= from + piece) part.bands[b].assign(found.bands[b].begin() + long(from), found.bands[b].begin() + long(from + piece));
 		++looked;
 		const snurra_beat_grid grid = grid_of(part, rate, stop);
 		if (grid.valid()) clear.push_back({ from, grid });
@@ -1249,14 +1429,20 @@ namespace {
  * a letter and the number before each group of a line: t tempo, k key,
  * l loudness, c catchiness. A line of the one-number form "a6" is of
  * version 1 of each, what that analysis made. */
-constexpr uint16_t TEMPO_VERSION = 2;   /* 2: on the beat, not between (on_the_beat) */
-/* 3 for Matroska and WebM alone: until 2026-12-20 their Opus was read 6.5 ms
- * later than it plays (source.cpp, learn_packets). */
+/* 2: on the beat, not between (on_the_beat); 3: the tempo against its
+ * half and double by whether the line between has a beat of its own,
+ * and 70 and 180 BPM themselves inside the range (between_is_a_beat). */
+constexpr uint16_t TEMPO_VERSION = 3;
+/* One more for Matroska and WebM alone: until 2026-12-20 their Opus was
+ * read 6.5 ms later than it plays (source.cpp, learn_packets). */
 int tempo_version(const QString &path) {
 	const QString ending = QFileInfo(path).suffix().toLower();
-	return ending == QLatin1String("webm") || ending == QLatin1String("mkv") || ending == QLatin1String("mka") ? 3 : TEMPO_VERSION;
+	return ending == QLatin1String("webm") || ending == QLatin1String("mkv") || ending == QLatin1String("mka") ? TEMPO_VERSION + 1 : TEMPO_VERSION;
 }
-constexpr uint16_t KEY_VERSION = 2;   /* 2: where it moves within the track, its parts after the fit */
+/* 2: where it moves within the track, its parts after the fit; 3: a key
+ * or its relative by where its harmony opens and closes
+ * (mode_by_its_ends), and no part moving to its relative. */
+constexpr uint16_t KEY_VERSION = 3;
 constexpr uint16_t LOUDNESS_VERSION = 1;
 constexpr uint16_t CATCHY_VERSION = 1;
 constexpr uint16_t SYNCOPATION_VERSION = 1;

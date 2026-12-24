@@ -114,6 +114,7 @@ private slots:
 	void the_voices_of_files_named();
 	void a_voice_sung_out_of_tune_and_off_the_key_takes_catchiness_down();
 	void the_genres_of_files_named();
+	void the_tempos_and_keys_of_files_named();
 	void a_tracks_parts_are_found_where_they_begin();
 	void a_songs_pattern_is_found_then_named();
 	void the_parts_of_files_named();
@@ -1146,6 +1147,68 @@ void beats_test::the_genres_of_files_named() {
 }
 
 /*
+ * The tempo and the key of real music against another detector's, with
+ * $SNURRA_TEMPO_FILES a list of "path<TAB>bpm<TAB>key" (Mixxx's, read
+ * from a copy of its library; the key as Mixxx writes it, "Dm", "D\u266d"
+ * or empty): each file heard whole, as the full scan does, and nothing
+ * kept. The other is a second detector, not the truth, so this says how
+ * often the two agree -- the tempo within 0.5 BPM, or as its half,
+ * double, two thirds or three halves; the key the same, its relative, a
+ * fifth off or the other mode. A measurement, not a pass or fail.
+ */
+void beats_test::the_tempos_and_keys_of_files_named() {
+	const QString list = qEnvironmentVariable("SNURRA_TEMPO_FILES");
+	if (list.isEmpty()) QSKIP("no $SNURRA_TEMPO_FILES");
+	QFile names(list);
+	QVERIFY(names.open(QIODevice::ReadOnly));
+	auto key_of_name = [](QString name) {
+		name = name.section(QLatin1Char('/'), 0, 0);   /* "D#m/Ebm" */
+		name.replace(QChar(0x266d), QLatin1Char('b')).replace(QChar(0x266f), QLatin1Char('#'));
+		static const char *const sharps[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+		static const char *const flats[12] = { "C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B" };
+		const bool minor = name.endsWith(QLatin1Char('m'));
+		const QString tonic = minor ? name.chopped(1) : name;
+		for (int i = 0; i < 12; ++i)
+			if (tonic == QLatin1String(sharps[i]) || tonic == QLatin1String(flats[i])) return i + (minor ? 12 : 0);
+		return -1;
+	};
+	int tempos = 0, tempo_same = 0, tempo_octave = 0, tempo_third = 0, keys = 0, key_same = 0, key_relative = 0, key_fifth = 0, key_parallel = 0;
+	while (!names.atEnd()) {
+		const QStringList line = QString::fromUtf8(names.readLine()).trimmed().split(QLatin1Char('\t'));
+		if (line.size() < 2) continue;
+		std::unique_ptr<snurra_source> source = snurra_open_source(line[0], RATE, 0);
+		if (!source || source->stand_in()) continue;
+		const snurra_beat_grid grid = snurra_find_beats(*source, RATE);
+		const double other = line[1].toDouble(), bpm = grid.bpm();
+		QString tempo_said = QStringLiteral("-");
+		if (other > 0) {
+			++tempos;
+			if (std::abs(bpm - other) <= 0.5) ++tempo_same, tempo_said = QStringLiteral("same");
+			else if (std::abs(bpm - 2 * other) <= 1 || std::abs(bpm - other / 2) <= 0.25) ++tempo_octave, tempo_said = QStringLiteral("octave");
+			else if (std::abs(bpm - 1.5 * other) <= 0.75 || std::abs(bpm - other / 1.5) <= 0.5) ++tempo_third, tempo_said = QStringLiteral("3:2");
+			else tempo_said = QStringLiteral("other");
+		}
+		const int truth = line.size() > 2 ? key_of_name(line[2]) : -1;
+		QString key_said = QStringLiteral("-");
+		if (truth >= 0) {
+			++keys;
+			const int k = grid.key, tp = truth % 12, kp = k % 12;
+			const bool tm = truth >= 12, km = k >= 12;
+			if (k == truth) ++key_same, key_said = QStringLiteral("same");
+			else if (k >= 0 && tm != km && kp == (tm ? (tp + 3) % 12 : (tp + 9) % 12)) ++key_relative, key_said = QStringLiteral("relative");
+			else if (k >= 0 && tm == km && ((kp - tp + 12) % 12 == 7 || (tp - kp + 12) % 12 == 7)) ++key_fifth, key_said = QStringLiteral("fifth");
+			else if (k >= 0 && tm != km && kp == tp) ++key_parallel, key_said = QStringLiteral("parallel");
+			else key_said = QStringLiteral("other");
+		}
+		std::printf("%7.2f %7.2f %-7s  %-8s %-8s %-9s  %s\n", other, bpm, qPrintable(tempo_said), qPrintable(line.value(2)), qPrintable(snurra_key_name(grid.key).section(QLatin1Char(' '), 1)),
+		            qPrintable(key_said), qPrintable(QFileInfo(line[0]).fileName().left(60)));
+		std::fflush(stdout);
+	}
+	std::printf("tempo: %d given, %d the same, %d an octave off, %d at 3:2; key: %d given, %d the same, %d its relative, %d a fifth off, %d the other mode\n", tempos, tempo_same,
+	            tempo_octave, tempo_third, keys, key_same, key_relative, key_fifth, key_parallel);
+}
+
+/*
  * The network's genre (snurra_genre_of_bands) against the files' own tags,
  * with $SNURRA_GENRE_FILES as above: each file heard whole, as the full
  * scan does, every $SNURRA_GENRE_EVERY-th of the list (default 5) so a
@@ -1598,7 +1661,10 @@ void beats_test::each_value_kept_has_its_own_version() {
 	QVERIFY(!snurra_cached_beats(file, -1, 48000, grid));
 	keep(QStringLiteral("a5 24000 100 12 48000 9 0.8 -9.5 0.9"));
 	QVERIFY(!snurra_cached_beats(file, -1, 48000, grid));
+	/* A tempo of the version before: found again. */
 	keep(QStringLiteral("t2 24000 100 12 48000 k1 9 0.8 l1 -9.5 0.9 c999 0.7 1 96000 10"));
+	QVERIFY(!snurra_cached_beats(file, -1, 48000, grid));
+	keep(QStringLiteral("t3 24000 100 12 48000 k1 9 0.8 l1 -9.5 0.9 c999 0.7 1 96000 10"));
 	grid = snurra_beat_grid{};
 	QVERIFY(snurra_cached_beats(file, -1, 48000, grid));
 	QVERIFY(!grid.complete && grid.bpm() == 120 && grid.key == 9 && grid.loudness_known && grid.repeat < 0);

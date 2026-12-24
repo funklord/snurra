@@ -1416,6 +1416,29 @@ a phone could never identify). **Identify**, a button in the
   was tried first and gave the bare kick one. Better profiles
   for electronic music (Faraldo's) are the next thing to try, measured
   the same way.
+  **A key or its relative, 2026-12-24** {#key-relative}: the bench
+  (#bench) read every minor key's i VI III VII (Am F C G) as its
+  relative major. Those are the major's vi IV I V begun on vi: the same
+  chords, as long each, round and round, so the notes summed over the
+  track are the same exactly, and Krumhansl's profiles give the major
+  (fit 0.15 to 0.18 over the minor). No profile can tell them apart;
+  only where the harmony starts and ends can. So the triad the harmony
+  opens with and the one it closes on -- the best of the 24 triads over
+  the first and last 1.5 s of blocks a triad fits at 0.6 or more, so a
+  drum intro, a silence or a fade is passed over -- each vote, and where
+  the relative has more votes than the key found and fits within 0.25
+  of it, it is the key (`mode_by_its_ends`); 0.12 left four of the 24
+  wrong. Within a track a part never moves to its relative
+  (`key_parts_of`): a few bars cannot tell the two apart either, and
+  without that every bar of Am F C G would have moved back to C. The
+  bench's pieces all open on their tonic, which is the cue, so 100 % on
+  them shows the rule works, not how often real tunes open on theirs;
+  on the holder's tracks against Mixxx, below (#bench), is the
+  measurement that does. Not tried yet: the bass note's distribution and
+  the leading tone, which tell the two apart in a harmonic minor; and
+  the glance, which hears neither end and keeps the profiles' choice.
+  `KEY_VERSION` 3 and the scans' full key version 3: every key is found
+  again.
 - **Dark where the desktop is** (the holder, 2026-11-13: the players
   are light on a dark TDE desktop that has no light/dark status;
   now qtkit's `qtkit_follow_desktop`, `qtkit/`). Asked in this order, the
@@ -1907,6 +1930,37 @@ whose half-beat line is a snare, for breaks read at half their tempo
 have neither a kick's body (3 to 74 % of the beat's) nor a snare's
 crack (9 to 35 %) to speak of, so the beat the sound has is the slow
 one; twice it is a DJ's convention, set by "Twice the BPM" and kept.
+**A tempo against its half and double, 2026-12-24** {#tempo-octave}: the
+bench (#bench) read kick and snare in turn at 150 to 175 BPM as
+their halves, 70 as 140 and 180 as 120. Two causes. **The range's edges
+were exact**: the half and two-thirds checks ran only where the other
+tempo lay within 70 to 180, and a tempo of exactly 70 or 180 measures a
+hair outside -- so 140 was never halved to 69.99, 120 never raised to
+180.01; they are a thousandth wide now (`EDGE`). 2 % was tried first and
+halved a track Mixxx reads at 138 to 68.99. **And the half was taken by the
+body alone**: folded at twice the period, a snare's plain magnitude below
+4 kHz came under half a kick's, so the two lines "alternated" and the
+tempo was halved -- the same test a hat between kicks fails, which is
+what it was for. Now the weak line is asked, band by band below 3.5 kHz
+(the on-the-beat bands, #beat-map), whether it rises more than the
+strong one in a band holding a tenth of their rise at least: a snare
+between kicks does, from 600 Hz to 3.5 kHz (1.31 to 1.46 of the kick's
+line on the bench's drums), a hat between beats does not (0.54 to 0.59),
+so a kick and snare in turn are two beats and are not halved
+(`between_is_a_beat`). The same question doubles a tempo the
+autocorrelation took kick to kick, where the snare stood between: drum
+and bass at 175 read as 87.5 straight away. A line is all its rise
+within two hops: the most of one hop put a snare half a hop off the hop
+grid at 0.81 of the kick at 150 BPM, and its tempo halved. Breaks the
+holder's ear hears slow ("Vocoder Wave", "Beats Of Burden", above) keep
+their slow tempo: their half-beat lines have 9 to 35 % of a snare's
+crack, nowhere more than the beat's. Not tried: a prior by kind of music
+(drum and bass 170-178, house 118-130), which needs the genre before the
+tempo, where the genre is found from it; and the kick's period alone,
+which a four-to-the-floor track and a half-time one share. All 33
+steady tempos, all five played loosely and all five drifting are right
+now (#bench); `TEMPO_VERSION` 3 (4 for Matroska and WebM) and the scans'
+beats version 3, so every tune's beats are found again.
 Not yet: a grid that follows the set's phase from track to track. **Tried and not
 kept, 2026-11-23**, on a real set (a three hour festival livestream,
 25 minutes of it from 30:00, which folds clear as a whole at 132.97 BPM,
@@ -7439,11 +7493,11 @@ cent; the second's figures:
 | ... at 1.08, no key lock | 1.6-2.0 % | |
 | ... at 1.08, key lock | 3.8-4.0 % | |
 | A stem file's deck (five FLAC streams) | 1.7-2.4 %; 4.5-4.8 % with key lock | |
-| Tempo, 33 steady beats 70-180 BPM, in full | 76 % right (within 0.05 BPM), 21 % a half or a double, mean error of those right 0.0006 BPM, beat lines within 3.9 ms | two minutes each, a phase of its own |
-| ... at a glance | 79 % right, 21 % a half or a double | |
-| Tempo, played loosely (±15 ms a hit) | 80 % right, error 0.01 BPM | five tempos |
-| Tempo drifting 2 % over the track | 80 % within 0.5 % of its mean | five tempos |
-| Key, 24 keys x 2 progressions x drums or none | 75 % exactly, MIREX score 82.5 %; I IV V I and i iv v i 100 %, I V vi IV and i VI III VII 50 % | 96 one-minute pieces; the same at a glance |
+| Tempo, 33 steady beats 70-180 BPM, in full | 100 % right (within 0.05 BPM; 76 % before #tempo-octave, 21 % a half or a double), mean error 0.0006 BPM, beat lines within 3.9 ms | two minutes each, a phase of its own |
+| ... at a glance | 100 % right (79 % before) | |
+| Tempo, played loosely (±15 ms a hit) | 100 % right (80 % before: 170 read as 85), error 0.01 BPM | five tempos |
+| Tempo drifting 2 % over the track | 100 % within 0.5 % of its mean (80 % before: 170 read as 85.2) | five tempos |
+| Key, 24 keys x 2 progressions x drums or none | 100 % exactly, MIREX 100 % (75 % and 82.5 % before #key-relative: i VI III VII read as its relative major) | 96 one-minute pieces; the same at a glance, which on a minute hears it whole |
 
 **What the figures found.** The tempo is read wrong at 70 (as 140), 150,
 165, 170, 171.5, 174.2 and 175 (as their halves), and 180 (as 120): the
@@ -7452,7 +7506,11 @@ tempo, which `a_beat_is_found_to_the_frame` passes at 164 and 172 only at
 the phases it tries. Every key missed was i VI III VII, read as its
 relative major -- the same chords as that major's vi IV I V, begun on
 the minor; the cadences are all right. Both are the detector's to fix;
-the bench is how a fix is shown.
+the bench is how a fix is shown. **Fixed, 2026-12-24**: the tempo by
+#tempo-octave, the key by #key-relative; the accuracy rows above are
+from after, on the ml350 (accuracy does not depend on load), case by
+case: every steady tempo, loose and drifting one right in full and at a
+glance; every key right.
 
 **Where the others publish a figure**, beside ours; none publishes all of
 these, and none was measured here:
@@ -7480,6 +7538,35 @@ engine's; a deck's render is held to a budget by
 `a_seconds_audio_is_made_within_its_budget`, the pictures by the video
 tests); latency through a real card (nothing here may
 sound); the holder's music (no test reads it with known answers).
+
+**Against Mixxx on the holder's music, 2026-12-24**: no answers are known
+for it, so the tempo and key are held to another detector's --
+`the_tempos_and_keys_of_files_named` (beats_test.cpp), with
+`$SNURRA_TEMPO_FILES` a list of path, BPM and key read from a copy of
+Mixxx's library (`~/.mixxx/mixxxdb.sqlite`, read-only; the files on the
+NAS, read only), each file heard whole and nothing kept. 74 tracks: the
+48 Mixxx keyed, twelve of a drum and bass album (Liquicity's "Memoirs")
+and those under 112 or from 140 to 170 BPM; mostly house otherwise. Mixxx
+is not the truth, so these are agreements. Before #tempo-octave and
+#key-relative, and after:
+
+| | before | after |
+|---|---|---|
+| Tempo within 0.5 BPM of Mixxx's, of 66 | 47 | 56 |
+| ... its half or double | 14 | 4 |
+| ... two thirds or three halves | 2 | 2 |
+| Key the same as Mixxx's, of 48 | 8 | 8 |
+| ... its relative / a fifth off / the other mode | 6 / 7 / 8 | the same |
+
+Nine drum and bass tracks Mixxx reads at 172 to 175, and Mitch Murder's
+"Interceptor" at 165, read at their halves before and right after; none
+read right before is wrong after. One reads 175 where Mixxx has 87 (a
+Camo & Krooked drum and bass remix, whose 175 is the DJ's tempo); three
+of the Liquicity album stay at their halves, as does a 150 read as 75.
+The key's rule moved one track's key on real music (Fred V's
+"Paradise", Bbm to Db, which Mixxx has not keyed), so the 8 of 48 that
+agree are the profiles' as before: the key on real music is the weakness
+left, and the bench's made chords do not show it (#key-relative).
 
 **A player to the system too, 2026-12-11** (a walk of the aims: a phone's
 decks stopped with another app in front, and a keyboard's play key did
