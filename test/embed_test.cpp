@@ -266,6 +266,7 @@ private slots:
 	void a_player_unfolded_while_it_plays_stays_as_loud();
 	void a_mappings_mixer_and_transport_reach_the_decks();
 	void a_phones_decks_fit_and_show_a_section_at_a_time();
+	void a_phones_four_decks_show_a_section_at_a_time_each_for_a_finger();
 	void a_phones_browser_scrolls_under_a_finger_and_stays();
 	void nothing_on_a_phone_opens_a_window_of_its_own();
 	void a_dialog_over_a_phones_view_is_closed_by_its_button_and_by_back();
@@ -11209,6 +11210,89 @@ void embed_test::a_phones_browser_scrolls_under_a_finger_and_stays() {
 	QTest::qWait(2000);
 	QVERIFY2(view->verticalScrollBar()->value() == left && deck->playing(),
 	         qPrintable(QStringLiteral("left at %1, now at %2").arg(left).arg(view->verticalScrollBar()->value())));
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
+}
+
+/* Four decks on a phone: C and D, made after the layout was applied,
+ * show the section the others do and are laid out for a finger --
+ * they had every section at once and buttons of a mouse's size
+ * (2026-12-24). */
+void embed_test::a_phones_four_decks_show_a_section_at_a_time_each_for_a_finger() {
+#ifdef CONFIG_SNURRA_DJ
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("decks/layout"));
+	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("decks/layout")); });
+	QTemporaryDir dir;
+	for (const char *name : { "a.wav", "b.wav" }) {
+		QFile file(dir.filePath(QLatin1String(name)));
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav(48000 * 4));
+	}
+	snurra_dj dj;
+	dj.set_layout_by_screen(true);
+	dj.resize(412, 683);
+	dj.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&dj));
+	QTRY_COMPARE_WITH_TIMEOUT(dj.layout_name(), QStringLiteral("phone"), 1000);
+	QWidget *bar = dj.findChild<QWidget *>(QStringLiteral("snurra-slot-sections"));
+	auto choose = [bar](const QString &section) {
+		for (QToolButton *one : bar->findChildren<QToolButton *>())
+			if (one->text() == section) {
+				one->click();
+				return one->isChecked();
+			}
+		return false;
+	};
+	auto named = [](QWidget *in, const QString &name) -> QWidget * {
+		for (QWidget *one : in->findChildren<QWidget *>())
+			if (one->accessibleName() == name) return one;
+		return nullptr;
+	};
+	/* The EQ chosen with two, then two more: C and D, empty, show the EQ
+	 * alone, and their load is a finger's. */
+	QVERIFY(choose(QStringLiteral("EQ")));
+	dj.set_deck_count(4);
+	QTest::qWait(60);
+	for (const char *letter : { "c", "d" }) {
+		QWidget *place = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-") + QLatin1String(letter));
+		QVERIFY(place);
+		QToolButton *load = place->findChild<QToolButton *>(QStringLiteral("snurra-deck-load"));
+		QVERIFY2(load && load->minimumHeight() >= snurra_tile::TOUCH, qPrintable(QStringLiteral("deck %1's load asks %2 high").arg(QLatin1String(letter)).arg(load ? load->minimumHeight() : -1)));
+		for (const char *part : { "cues_part", "eq_part", "fx_part", "drums_part" }) {
+			QWidget *one = place->findChild<QWidget *>(QLatin1String(part));
+			QVERIFY2(one && one->isVisible() == (QByteArray(part) == "eq_part"), qPrintable(QStringLiteral("deck %1, the EQ chosen: its %2 %3").arg(QLatin1String(letter), QLatin1String(part), one && one->isVisible() ? QStringLiteral("shown") : QStringLiteral("hidden"))));
+		}
+	}
+	dj.set_browser_folder(dir.path());
+	snurra_library *browser = dj.findChild<snurra_library *>();
+	QTRY_COMPARE_WITH_TIMEOUT(browser->shown().size(), 2, 5000);
+	for (int deck = 0; deck < 4; ++deck) {
+		QWidget *place = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-%1").arg(QChar(QLatin1Char(char('a' + deck)))));
+		QVERIFY(place);
+		snurra_media media;
+		media.path = dir.filePath(deck % 2 ? QStringLiteral("b.wav") : QStringLiteral("a.wav"));
+		QVERIFY(dj.load(deck, media));
+	}
+	QTRY_VERIFY_WITH_TIMEOUT(!dj.loaded(3).isEmpty(), 5000);
+	/* Loaded, still the EQ alone; then the cues, chosen. */
+	for (const char *section : { "", "cues" }) {
+		if (*section) QVERIFY(choose(QLatin1String(section)));
+		else section = "EQ";
+		QTest::qWait(60);
+		for (int deck = 0; deck < 4; ++deck) {
+			const QString letter(QChar(QLatin1Char(char('a' + deck))));
+			QWidget *place = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-") + letter);
+			QWidget *cue = named(place, QStringLiteral("Hot cue 1"));
+			QWidget *lock = named(place, QStringLiteral("Key lock"));
+			QVERIFY2(cue && lock, qPrintable(letter));
+			QVERIFY2(cue->isVisible() == (QByteArray(section) == "cues"), qPrintable(QStringLiteral("deck %1, %2: its hot cues %3").arg(letter, QLatin1String(section), cue->isVisible() ? QStringLiteral("shown") : QStringLiteral("hidden"))));
+			QVERIFY2(lock->isVisible() == (QByteArray(section) == "EQ"), qPrintable(QStringLiteral("deck %1, %2: its key lock %3").arg(letter, QLatin1String(section), lock->isVisible() ? QStringLiteral("shown") : QStringLiteral("hidden"))));
+			QToolButton *load = place->findChild<QToolButton *>(QStringLiteral("snurra-deck-load"));
+			QVERIFY2(load->minimumHeight() >= snurra_tile::TOUCH, qPrintable(QStringLiteral("deck %1's load asks %2 high").arg(letter).arg(load->minimumHeight())));
+		}
+	}
+	if (qEnvironmentVariableIsSet("SNURRA_SHOTS")) dj.grab().save(QStringLiteral("%1/phone-four-decks.png").arg(qEnvironmentVariable("SNURRA_SHOTS")));
 #else
 	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
 #endif

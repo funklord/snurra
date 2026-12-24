@@ -6553,6 +6553,16 @@ void snurra_dj::set_deck_count(int count) {
 		d->mixer->set_deck_count(count);
 		d->place_decks();
 	}
+	/* A deck added under a layout already applied, told what the others
+	 * were: the section shown, and whether it is laid out for a finger.
+	 * Decks C and D on a phone had every section at once, and buttons a
+	 * finger could miss (2026-12-24). */
+	if (!d->layout_now.isEmpty()) {
+		qCDebug(decks_log, "%d decks under the layout %s: the section %s shown on each, for a finger %s", count, qUtf8Printable(d->layout_now),
+		        qUtf8Printable(d->section), d->layout.touch() ? "yes" : "no");
+		d->set_touch(d->layout.touch());
+		if (!d->section.isEmpty()) d->show_section(d->section);
+	}
 	d->name_targets();
 
 }
