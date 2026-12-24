@@ -55,6 +55,8 @@
 #include <QSizeGrip>
 #include <QSignalBlocker>
 #include <QSlider>
+#include <QScrollBar>
+#include <QWheelEvent>
 #include <QFrame>
 #include <QDialog>
 #include <QTimer>
@@ -198,6 +200,7 @@ public:
 	int rate = 48000;
 	int64_t now = -1;
 	std::function<void(snurra_ruler &)> fill;
+	std::function<void()> on_double_click;   /* the timeline fitted again */
 
 	explicit snurra_ruler(QWidget *parent) : QWidget(parent) {
 		setObjectName(QStringLiteral("snurra-ruler"));
@@ -218,6 +221,14 @@ public:
 	}
 
 protected:
+	void mouseDoubleClickEvent(QMouseEvent *event) override {
+		if (on_double_click && event->button() == Qt::LeftButton) {
+			on_double_click();
+			event->accept();
+			return;
+		}
+		QWidget::mouseDoubleClickEvent(event);
+	}
 	void paintEvent(QPaintEvent *event) override {
 		QWidget::paintEvent(event);
 		segments.clear();
@@ -293,10 +304,29 @@ protected:
  * its lanes have landed: every time the grid is laid out its tiles have
  * their places, and `placed` puts each lane's strip beside its lane
  * (place_strips). One item, the grid.
+ *
+ * And the timeline's zoom (the evaluation of 2026-12-24: a long set's
+ * beats were a pixel apart, with no way to look closer): the grid laid
+ * out `zoom` times as wide as the room it has, `scroll` pixels of it to
+ * the left of the room -- so the window keeps its width and the lanes
+ * move inside it. The tiles stay the window's own children where they
+ * were, every place on them still in the window's coordinates, so a drag,
+ * a fade and a drop measure as they did; what is outside the room is cut
+ * away by the window's edge, the strips' column and, in the drawers look,
+ * the shape (reshape).
  */
 class snurra_lanes_layout : public QLayout {
 public:
 	std::function<void()> placed;
+	double zoom = 1;   /* 1: fitted to the room */
+	int scroll = 0;    /* pixels of the timeline left of the room */
+	/* How wide the timeline is laid out in `room` pixels, and how far it
+	 * can be scrolled there. */
+	int laid_width(int room) const {
+		if (zoom <= 1 || !m_grid) return room;
+		return std::max(m_grid->minimumSize().width(), int(std::lround(double(room) * zoom)));
+	}
+	int most_scroll() const { return std::max(0, laid_width(geometry().width()) - geometry().width()); }
 
 	explicit snurra_lanes_layout(QGridLayout *grid) : m_grid(grid) { addChildLayout(grid); }
 	~snurra_lanes_layout() override { delete m_grid; }
@@ -312,17 +342,34 @@ public:
 	QSize sizeHint() const override { return m_grid ? m_grid->sizeHint() : QSize(); }
 	QSize minimumSize() const override { return m_grid ? m_grid->minimumSize() : QSize(); }
 	QSize maximumSize() const override { return QSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX); }
-	Qt::Orientations expandingDirections() const override { return Qt::Horizontal | Qt::Vertical; }
+	Qt::Orientations expandingDirections() const override { return Qt::Horizontal; }
 	bool hasHeightForWidth() const override { return false; }
 	void setGeometry(const QRect &place) override {
 		QLayout::setGeometry(place);
 		if (!m_grid) return;
-		m_grid->setGeometry(place);
+		const int across = laid_width(place.width());
+		scroll = std::clamp(scroll, 0, std::max(0, across - place.width()));
+		/* Laid out from the room's left and then moved along by the
+		 * scroll: a grid given a place left of its widget's edge puts its
+		 * widgets no further left than that edge, narrowed (seen at
+		 * -96: the first track at 0, 96 px short). Moved back first, so
+		 * whether the grid places them again or not, they move from
+		 * where it put them. */
+		auto along = [this](int by) {
+			if (by == 0) return;
+			for (int i = 0; i < m_grid->count(); ++i)
+				if (QWidget *one = m_grid->itemAt(i)->widget()) one->move(one->x() + by, one->y());
+		};
+		along(m_scrolled);
+		m_grid->setGeometry(QRect(place.x(), place.y(), across, place.height()));
+		along(-scroll);
+		m_scrolled = scroll;
 		if (placed) placed();
 	}
 
 private:
 	QGridLayout *m_grid;
+	int m_scrolled = 0;   /* how far its widgets were moved along last */
 };
 
 /*
@@ -575,6 +622,7 @@ snurra_node::snurra_node(QWidget *parent) : QWidget(parent) {
 #endif
 	snurra_ruler *bars = new snurra_ruler(this);
 	bars->fill = [this](snurra_ruler &made) { fill_ruler(made); };
+	bars->on_double_click = [this] { fit_timeline(); };
 	m_ruler = bars;
 	/* The lanes' strips at the left, the timeline beside them: the ruler
 	 * and the lanes start where the strips end, so its scale is the
@@ -592,12 +640,37 @@ snurra_node::snurra_node(QWidget *parent) : QWidget(parent) {
 	m_grid->setVerticalSpacing(0);   /* drawers meet their tiles */
 	QHBoxLayout *body = new QHBoxLayout;
 	body->setSpacing(0);
+	/* The strips' column as high as the lanes, over the tiles: a lane
+	 * scrolled to the left goes under it. */
 	m_strip_room = new QWidget(this);
+	m_strip_room->setObjectName(QStringLiteral("snurra-strip-room"));
+	m_strip_room->setAttribute(Qt::WA_StyledBackground);
+	m_strip_room->setStyleSheet(QStringLiteral("#snurra-strip-room { background: palette(window); }"));
 	m_strip_room->hide();
-	body->addWidget(m_strip_room, 0, Qt::AlignTop);
+	body->addWidget(m_strip_room);
+	/* The lanes, and under them what is the window's width rather than
+	 * the timeline's: the scroll bar while zoomed, the control panel,
+	 * the master's drawer. */
+	QVBoxLayout *timeline = new QVBoxLayout;
+	timeline->setSpacing(0);
 	m_lanes = new snurra_lanes_layout(m_grid);
 	m_lanes->placed = [this] { place_strips(); };
-	body->addLayout(m_lanes, 1);
+	timeline->addLayout(m_lanes);
+	m_scroll_bar = new QScrollBar(Qt::Horizontal, this);
+	m_scroll_bar->setObjectName(QStringLiteral("snurra-timeline-scroll"));
+	m_scroll_bar->setFocusPolicy(Qt::NoFocus);
+	m_scroll_bar->hide();
+	connect(m_scroll_bar, &QScrollBar::valueChanged, this, [this](int to) {
+		if (to == m_lanes->scroll) return;
+		m_lanes->scroll = to;
+		relay_timeline();
+	});
+	timeline->addWidget(m_scroll_bar);
+	m_under = new QVBoxLayout;
+	m_under->setSpacing(0);
+	timeline->addLayout(m_under);
+	timeline->addStretch(1);
+	body->addLayout(timeline, 1);
 	outer->addLayout(body, 1);
 	/* Resizeable, though frameless: the grip in the corner. */
 	/* Over the bottom right corner rather than in a row of its own: a row
@@ -1115,13 +1188,18 @@ void snurra_node::lay_out_timeline() {
 		m_preview->show();
 		lanes = std::max(lanes, last + 2);
 	}
-	if (panel) m_grid->addWidget(panel->drawer_below(), 3 * lanes, 0, 1, std::max(1, int(edges.size()) - 1));
+	/* The panel and the master's under the lanes, the window's width
+	 * whatever the timeline's zoom: out of the grid, which a zoom
+	 * widens. */
+	for (const span_t &span : spans) m_under->removeWidget(span.tile->drawer_below());
+	if (panel) m_under->insertWidget(0, panel->drawer_below());
 	/* The master's drawer, opened, under the panel and as wide. */
 	if (m_master_drawer) {
 		m_grid->removeWidget(m_master_drawer);
-		if (m_master_open && !m_master_apart && m_master_drawer->parentWidget() == this)
-			m_grid->addWidget(m_master_drawer, 3 * lanes + 1, 0, 1, std::max(1, int(edges.size()) - 1));
+		m_under->removeWidget(m_master_drawer);
+		if (m_master_open && !m_master_apart && m_master_drawer->parentWidget() == this) m_under->addWidget(m_master_drawer);
 	}
+	if (edges.size() > 1) m_timeline_frames = edges.back() - edges.front();
 	/*
 	 * One picture to a window (the holder, 2026-11-21: "maybe video still
 	 * goes on top of top bar or below it, only one video window"): the
@@ -1196,6 +1274,31 @@ void snurra_node::update_strips() {
 /* Each strip beside its lane: as high as the lane's tiles, where they
  * are -- once the grid has placed them. */
 void snurra_node::place_strips() {
+	if (!m_strip_room->isHidden()) m_strip_room->raise();
+	/* Zoomed, the window's margins beside the lanes cover what is
+	 * scrolled past them, as the strips' column does: a sliver of every
+	 * track showed at the window's edges (seen on Xvfb). */
+	const QRect room = m_lanes->geometry();
+	const bool zoomed = m_lanes->zoom > 1 && room.isValid();
+	for (int side = 0; side < 2; ++side) {
+		QWidget *&cover = m_margin_cover[side];
+		if (!zoomed) {
+			if (cover) cover->hide();
+			continue;
+		}
+		if (!cover) {
+			cover = new QWidget(this);
+			cover->setObjectName(QStringLiteral("snurra-margin-cover"));
+			cover->setAttribute(Qt::WA_StyledBackground);
+			cover->setAttribute(Qt::WA_TransparentForMouseEvents);
+			cover->setStyleSheet(QStringLiteral("#snurra-margin-cover { background: palette(window); }"));
+		}
+		const int left = side == 0 ? 0 : room.right() + 1;
+		const int right = side == 0 ? (m_strip_room->isHidden() ? room.left() : m_strip_room->x()) : width();
+		cover->setGeometry(left, room.top(), std::max(0, right - left), room.height());
+		cover->show();
+		cover->raise();
+	}
 	const QList<int> order = rows();
 	for (int i = 0; i < m_strips.size() && i < order.size(); ++i) {
 		snurra_lane_strip *strip = m_strips.at(i);
@@ -1214,6 +1317,118 @@ void snurra_node::place_strips() {
 		strip->show();
 		strip->raise();
 	}
+}
+
+/*
+ * The timeline zoomed by `factor` about `x` across the window (the
+ * evaluation of 2026-12-24): the time under `x` stays under it -- read
+ * from the tracks where they are, before and after, since a short track's
+ * least width bends the scale. No narrower than fitted, and no closer than
+ * some 400 pixels a second.
+ */
+void snurra_node::zoom_at(double factor, int x) {
+	const QRect room = m_lanes->geometry();
+	if (!room.isValid() || m_tiles.isEmpty()) return;
+	x = std::clamp(x, room.left(), room.right());
+	const int64_t at = time_at_x(x);
+	const double seconds = double(std::max<int64_t>(1, m_timeline_frames)) / std::max(1, m_engine->rate());
+	const double most = std::clamp(seconds * 400.0 / std::max(1, room.width()), 1.0, 1000.0);
+	const double zoom = std::clamp(m_lanes->zoom * factor, 1.0, most);
+	if (zoom == m_lanes->zoom) {
+		qCDebug(node_log, "the timeline stays at %.2f times: %s", zoom, factor > 1 ? "as close as it goes" : "fitted");
+		return;
+	}
+	m_lanes->zoom = zoom;
+	relay_timeline();
+	const int now = x_at_time(at);
+	if (now >= 0) {
+		m_lanes->scroll += now - x;
+		relay_timeline();
+	}
+	qCDebug(node_log, "the timeline at %.2f times its fit, %.2f s under x %d, scrolled %d px", zoom, double(at) / m_engine->rate(), x,
+	        m_lanes->scroll);
+}
+
+/* Back to fitting the window: double-click the ruler, or Ctrl+F. */
+void snurra_node::fit_timeline() {
+	if (m_lanes->zoom == 1 && m_lanes->scroll == 0) return;
+	qCDebug(node_log, "the timeline fitted to the window again, from %.2f times", m_lanes->zoom);
+	m_lanes->zoom = 1;
+	m_lanes->scroll = 0;
+	relay_timeline();
+}
+
+/* The lanes laid out again at the zoom and scroll asked, at once, and
+ * what follows them told: the ruler, the scroll bar, the shape. */
+void snurra_node::relay_timeline() {
+	m_lanes->invalidate();
+	if (layout()) layout()->activate();
+	/* At the same room the box above it lays nothing out again: the
+	 * grid is placed here, at the zoom and scroll asked. */
+	m_lanes->setGeometry(m_lanes->geometry());
+	const bool zoomed = m_lanes->zoom > 1;
+	const QSignalBlocker hold(m_scroll_bar);
+	m_scroll_bar->setRange(0, m_lanes->most_scroll());
+	m_scroll_bar->setPageStep(std::max(1, m_lanes->geometry().width()));
+	m_scroll_bar->setSingleStep(std::max(1, m_lanes->geometry().width() / 10));
+	m_scroll_bar->setValue(m_lanes->scroll);
+	if (zoomed != !m_scroll_bar->isHidden()) {
+		m_scroll_bar->setVisible(zoomed);
+		/* As tall as it now is, where it is: fit_to_drawers keeps its
+		 * first track in place on the screen, and that track has just
+		 * been scrolled (the window walked right by it, seen on Xvfb). */
+		QTimer::singleShot(0, this, [this] {
+			if (!layout()) return;
+			layout()->activate();
+			m_resizing_self = true;
+			resize(width(), sizeHint().height());
+			m_resizing_self = false;
+			reshape();
+		});
+	}
+	if (m_ruler) m_ruler->update();
+	reshape();
+}
+
+/* Across the window, where timeline frame `at` is on the tracks; -1 on
+ * none. As time_at_x, the other way. */
+int snurra_node::x_at_time(int64_t at) const {
+	for (snurra_tile *tile : m_tiles) {
+		if (!tile->isVisible()) continue;
+		const QList<snurra_tile *> tiles = lane(tile->row());
+		const int i = int(tiles.indexOf(tile));
+		const int64_t from = lane_start(tile);
+		const int64_t to = i + 1 < tiles.size() ? lane_start(tiles.at(i + 1)) : from + timeline_length(tile);
+		const QRect place = tile->geometry();
+		if (at >= from && at <= to && to > from && place.width() > 1)
+			return place.left() + int(std::lround(double(at - from) / double(to - from) * double(place.width() - 1)));
+	}
+	return -1;
+}
+
+/*
+ * The wheel over the lanes or the ruler: with Ctrl the timeline zoomed
+ * about the pointer, a notch a quarter closer or further; else, while
+ * zoomed, scrolled -- the wheel or Shift and the wheel, a tenth of the
+ * room a notch, down or right later. Fitted, a plain wheel is left to
+ * whatever is under it.
+ */
+void snurra_node::wheelEvent(QWheelEvent *event) {
+	const QPoint at = event->position().toPoint();
+	const QRect room = m_lanes->geometry(), ruler = m_ruler ? m_ruler->geometry() : room;
+	const bool over = at.x() >= room.left() && at.x() <= room.right() && at.y() >= std::min(ruler.top(), room.top()) && at.y() <= room.bottom();
+	const QPoint delta = event->angleDelta();
+	const int along = delta.y() != 0 ? delta.y() : delta.x();
+	if (!over || m_tiles.isEmpty() || along == 0) return QWidget::wheelEvent(event);
+	if (event->modifiers() & Qt::ControlModifier) {
+		zoom_at(std::pow(1.25, double(along) / 120.0), at.x());
+		event->accept();
+		return;
+	}
+	if (m_lanes->zoom <= 1) return QWidget::wheelEvent(event);
+	m_lanes->scroll -= int(std::lround(double(along) / 120.0 * room.width() / 10.0));
+	relay_timeline();
+	event->accept();
 }
 
 /* A strip moved by the hand: its lane's first track keeps it. */
@@ -1482,8 +1697,12 @@ void snurra_node::reshape() {
 		add(m_bar);
 		add(m_ruler);
 		for (snurra_lane_strip *strip : m_strips) add(strip);
+		add(m_scroll_bar);
+		/* A lane zoomed: only what is in the room shows. */
+		const QRect room = m_lanes->geometry();
 		for (snurra_tile *tile : m_tiles) {
-			add(tile);
+			if (!room.isValid()) add(tile);
+			else if (tile->isVisible()) shape += (tile->geometry() & room).adjusted(-2, -2, 2, 2);
 			add(tile->drawer_above());
 			add(tile->drawer_below());
 		}
@@ -2818,6 +3037,7 @@ void snurra_node::place_master() {
 		}
 		if (m_master_drawer->parentWidget() != m_master_window) {
 			m_grid->removeWidget(m_master_drawer);
+			m_under->removeWidget(m_master_drawer);
 			m_master_drawer->setParent(m_master_window);
 			m_master_window->layout()->addWidget(m_master_drawer);
 		}
@@ -3841,6 +4061,8 @@ snurra_tile *snurra_node::tile_at(const QPoint &local, bool strips) const {
 	const int strip_x = qMax(fontMetrics().height() * 2, width() / 5);
 	const int strip_y = qMax(fontMetrics().height() * 2, height() / 5);
 	if (strips && (local.x() >= width() - strip_x || local.y() >= height() - strip_y)) return nullptr;
+	/* A track scrolled under the strips, or past the edge, is not there. */
+	if (m_lanes->zoom > 1 && !m_lanes->geometry().contains(local)) return nullptr;
 	for (snurra_tile *tile : m_tiles)
 		if (tile->isVisible() && tile->geometry().contains(local)) return tile;
 	return nullptr;
@@ -4332,6 +4554,17 @@ void snurra_node::keyPressEvent(QKeyEvent *event) {
 	if (m_controller && event->key() == Qt::Key_L && (event->modifiers() & Qt::ControlModifier)) {
 		m_controller->set_learning(!m_controller->learning_mode());
 		return;
+	}
+	/* The timeline's zoom, as Audacity's keys have it: Ctrl+1 closer,
+	 * Ctrl+3 further, Ctrl+F fitted to the window. */
+	if (event->modifiers() & Qt::ControlModifier) {
+		const int middle = m_lanes->geometry().center().x();
+		switch (event->key()) {
+		case Qt::Key_1: zoom_at(2, middle); return;
+		case Qt::Key_3: zoom_at(0.5, middle); return;
+		case Qt::Key_F: fit_timeline(); return;
+		default: break;
+		}
 	}
 	snurra_tile *tile = m_current && m_tiles.contains(m_current) ? m_current.data() : nullptr;
 	for (snurra_tile *candidate : m_tiles)

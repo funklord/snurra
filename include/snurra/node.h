@@ -16,6 +16,8 @@
 #include <QPixmap>
 
 class QGridLayout;
+class QScrollBar;
+class QVBoxLayout;
 class QImage;
 class QLabel;
 class QToolButton;
@@ -190,6 +192,8 @@ protected:
 	void dropEvent(QDropEvent *event) override;
 	void mousePressEvent(QMouseEvent *event) override;
 	void resizeEvent(QResizeEvent *event) override;
+	/* Ctrl and the wheel zoom the timeline, the wheel scrolls it zoomed. */
+	void wheelEvent(QWheelEvent *event) override;
 	bool event(QEvent *event) override;
 	/* mplayer's keys, on the tile last touched (src/node.cpp). */
 	void keyPressEvent(QKeyEvent *event) override;
@@ -311,6 +315,15 @@ private:
 	void strip_changed(int index);
 	/* Each deck's mix as its lane's strip lets it through. */
 	void apply_lanes();
+	/* The timeline zoomed and scrolled inside the window (sec 3b). */
+	QScrollBar *m_scroll_bar = nullptr;
+	QVBoxLayout *m_under = nullptr;   /* under the lanes: the panel, the master */
+	int64_t m_timeline_frames = 0;    /* the timeline's length, as last laid out */
+	void zoom_at(double factor, int x);
+	void fit_timeline();
+	void relay_timeline();
+	int x_at_time(int64_t at) const;
+	QWidget *m_margin_cover[2] = { nullptr, nullptr };   /* left and right of the lanes, zoomed */
 	/* The beats and bars along the top (sec 3b). */
 	QWidget *m_ruler = nullptr;
 	void fill_ruler(snurra_ruler &made) const;

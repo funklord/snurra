@@ -384,6 +384,7 @@ private slots:
 	void a_window_dragged_over_a_player_is_shown_where_it_will_land();
 	void a_file_dragged_over_a_player_is_shown_where_it_will_land();
 	void a_lanes_strip_mutes_solos_and_levels_it();
+	void the_timeline_zooms_about_the_pointer_and_scrolls();
 	void a_beat_loop_plays_its_bars_again_seamlessly();
 	void a_loops_length_knob_turns_it_down_to_a_32nd_as_it_plays();
 	void a_controller_plays_the_touch_pad_across_up_and_by_its_touch();
@@ -1679,6 +1680,115 @@ void embed_test::a_lanes_strip_mutes_solos_and_levels_it() {
 		for (float one : first) loudest = std::max(loudest, std::abs(one));
 		QVERIFY(loudest > 0.05f);
 	}
+}
+
+/*
+ * The timeline zoomed and scrolled inside the window (the evaluation of
+ * 2026-12-24): Ctrl and the wheel over a lane zoom about the pointer --
+ * the time under it stays there, the window keeps its width, the tracks
+ * and the ruler's bars widen alike; the wheel then scrolls it, later to
+ * the right. A Ctrl-drag at the zoom moves the lane by the pixels it is
+ * dragged at the zoom's scale, and lands where it is shown; a drop's time
+ * is read where the tracks are. Double-click on the ruler, or Ctrl+F,
+ * fits it again.
+ */
+void embed_test::the_timeline_zooms_about_the_pointer_and_scrolls() {
+	snurra_node node;
+	snurra_tile_state a_state = placed(QStringLiteral("a"), 0, 0);
+	snurra_tile_state b_state = placed(QStringLiteral("b"), 1, 0);
+	a_state.duration_us = 60000000;
+	b_state.duration_us = 20000000;
+	b_state.lane_start_us = 10000000;
+	snurra_tile *a = node.add_tile(a_state);
+	snurra_tile *b = node.add_tile(b_state);
+	node.resize(900, 300);
+	node.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&node));
+	QTRY_VERIFY_WITH_TIMEOUT(a->length_frames() > 0 && b->length_frames() > 0, 3000);
+	const int rate = a->deck()->rate();
+	a->set_beats(snurra_beat_grid{ rate * 0.5, 0, 2, rate });
+	QWidget *ruler = node.findChild<QWidget *>(QStringLiteral("snurra-ruler"));
+	QVERIFY(ruler);
+	auto bar_gap = [&] {
+		ruler->repaint();
+		const QVariantList bars = ruler->property("bars").toList();
+		return bars.size() >= 2 ? bars.at(1).toDouble() - bars.at(0).toDouble() : -1.0;
+	};
+	QTRY_VERIFY_WITH_TIMEOUT(bar_gap() > 0, 2000);
+	const double gap = bar_gap();
+	const int width = node.width(), a_width = a->width();
+	auto wheel = [&](const QPoint &at, int notches, Qt::KeyboardModifiers held) {
+		/* The window's to take: a waveform leaves the wheel to it (tried
+		 * through the tile on Xvfb, where the window system's events go
+		 * up from the waveform; a sent one is not passed on). */
+		QWheelEvent event(QPointF(at), QPointF(node.mapToGlobal(at)), QPoint(), QPoint(0, 120 * notches), Qt::NoButton, held, Qt::NoScrollPhase, false);
+		QCoreApplication::sendEvent(&node, &event);
+	};
+	/* A third of the way along A, at its middle's height. */
+	const QPoint at(a->geometry().left() + a->width() / 3, a->geometry().center().y());
+	const int64_t under = node.time_at_x(at.x());
+	const int64_t pixel = node.time_at_x(at.x() + 1) - under;
+	wheel(at, 3, Qt::ControlModifier);
+	QCOMPARE(node.width(), width);
+	QVERIFY2(a->width() > a_width * 1.8, qPrintable(QStringLiteral("%1 then %2").arg(a_width).arg(a->width())));
+	QVERIFY2(std::abs(node.time_at_x(at.x()) - under) <= 2 * pixel, qPrintable(QStringLiteral("%1 under it, not %2").arg(node.time_at_x(at.x())).arg(under)));
+	/* The ruler follows: its bars as much further apart as the tracks. */
+	const double zoomed_gap = bar_gap();
+	QVERIFY2(std::abs(zoomed_gap / gap - double(a->width()) / a_width) < 0.05, qPrintable(QStringLiteral("bars %1 then %2").arg(gap).arg(zoomed_gap)));
+	/* A track scrolled left goes under the strips, not over them. */
+	const int left_before = a->geometry().left();
+	QWidget *strip = lane_strips(&node).first();
+	QVERIFY(left_before < strip->geometry().right());
+	QWidget *on_top = node.childAt(strip->geometry().center());
+	QVERIFY(on_top == strip || strip->isAncestorOf(on_top));
+	/* The wheel scrolls it: down, later. */
+	const int64_t before_scroll = node.time_at_x(at.x());
+	wheel(at, -2, {});
+	QVERIFY(node.time_at_x(at.x()) > before_scroll);
+	QCOMPARE(node.width(), width);
+	/* A Ctrl-drag at the zoom: so many pixels, at the zoom's scale. */
+	QWidget *wave = waveform_of(b);
+	QVERIFY(wave && b->isVisible());
+	const double us_a_pixel = 20000000.0 / b->width();
+	const int x_before = b->mapTo(&node, QPoint(0, 0)).x();
+	const qint64 start_before = b->lane_start_us();
+	const QPointF from(std::min(wave->width() / 2.0, double(node.width() - x_before) / 2), wave->height() / 2.0);
+	/* On the screen, as the hand: the waveform moves under it. */
+	const QPoint global_from = wave->mapToGlobal(from).toPoint();
+	auto send = [&](QEvent::Type type, int dx) {
+		const QPoint global = global_from + QPoint(dx, 0);
+		const QPointF local = wave->mapFromGlobal(QPointF(global));
+		QMouseEvent event(type, local, QPointF(global), Qt::LeftButton, type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton,
+		                  Qt::ControlModifier | Qt::ShiftModifier);
+		QCoreApplication::sendEvent(wave, &event);
+	};
+	send(QEvent::MouseButtonPress, 0);
+	for (int dx = 30; dx <= 120; dx += 30) {
+		send(QEvent::MouseMove, dx);
+		QTest::qWait(30);
+	}
+	send(QEvent::MouseButtonRelease, 120);
+	QVERIFY2(std::abs(b->lane_start_us() - start_before - 120 * us_a_pixel) < 3 * us_a_pixel,
+	         qPrintable(QStringLiteral("moved %1 us for 120 px of %2 us").arg(b->lane_start_us() - start_before).arg(us_a_pixel)));
+	QTRY_VERIFY_WITH_TIMEOUT(std::abs(b->mapTo(&node, QPoint(0, 0)).x() - x_before - 120) <= 3, 2000);
+	/* A drop's time where the tracks are: under a place on B in sight,
+	 * B's own time there, within a few pixels' time. */
+	const int on_b = std::clamp(b->geometry().center().x(), lane_strips(&node).first()->geometry().right() + 10, node.width() - 10);
+	const double b_us = double(b->lane_start_us()) + (on_b - b->geometry().left()) * us_a_pixel;
+	QVERIFY2(std::abs(snurra_frames_to_us(node.time_at_x(on_b), rate) - b_us) <= 3 * us_a_pixel,
+	         qPrintable(QStringLiteral("%1 us read, %2 on B").arg(snurra_frames_to_us(node.time_at_x(on_b), rate)).arg(b_us)));
+	/* Fitted again: by a double-click on the ruler, then by Ctrl+F. */
+	QTest::mouseDClick(ruler, Qt::LeftButton, {}, ruler->rect().center());
+	QTRY_VERIFY_WITH_TIMEOUT(std::abs(a->width() - a_width) <= 2, 2000);
+	QCOMPARE(node.width(), width);
+	wheel(at, 2, Qt::ControlModifier);
+	QVERIFY(a->width() > a_width * 1.3);
+	QTest::keyClick(&node, Qt::Key_F, Qt::ControlModifier);
+	QTRY_VERIFY_WITH_TIMEOUT(std::abs(a->width() - a_width) <= 2, 2000);
+	/* Fitted, the plain wheel moves nothing. */
+	const int64_t fitted = node.time_at_x(at.x());
+	wheel(at, -2, {});
+	QCOMPARE(node.time_at_x(at.x()), fitted);
 }
 
 void embed_test::a_file_dragged_over_a_player_is_shown_where_it_will_land() {

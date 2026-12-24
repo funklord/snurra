@@ -1593,6 +1593,38 @@ a phone could never identify). **Identify**, a button in the
   right by the column (open). Tested in `a_lanes_strip_mutes_solos_and_levels_it` (with the
   mixes not applied, it fails). Not yet: the decks (sec 3f) do not take
   a lane's strip when a player is opened onto them.
+  **Zoomed and scrolled inside the window** (2026-12-24, the same
+  evaluation: a long set's beats a pixel apart, and no way to look
+  closer): Ctrl and the wheel over the lanes or the ruler zoom the
+  timeline about the pointer, a notch a quarter, the time under it kept
+  under it -- read from the tracks where they are before and after, since
+  a short track's least width bends the scale; the wheel, or Shift and
+  the wheel, then scrolls it, a tenth of the room a notch, down or right
+  later, and a scroll bar under the lanes shows where. The window keeps
+  its width; Ctrl+1, Ctrl+3 and Ctrl+F zoom in, out and fit, Audacity's
+  keys, and a double-click on the ruler fits it too. Fitted, the plain
+  wheel is left to what is under it. No narrower than fitted, no closer
+  than some 400 pixels a second. Done by the lanes' own layout
+  (`snurra_lanes_layout`) laying the grid out `zoom` times as wide as its
+  room, `scroll` pixels of it left of the room: the tracks stay the
+  window's own children where they are, so every place on them -- a
+  Ctrl-drag's scale (the tile's width over its time), a fade handle, a
+  drop's `time_at_x`, the phantom lane of a preview -- is measured as it
+  was, at the zoom, and lands where it is shown; the ruler draws on the
+  tracks' places and follows. What is outside the room is cut away by
+  the window's edge, by the strips' column (raised over the tracks, an
+  opaque column of its own) and the window's margins beside the lanes
+  (covered while zoomed: a sliver of every track showed there), and in
+  the drawers look by the shape. A grid given a place left of its
+  widget's edge puts nothing further left than that edge, narrowing it,
+  so the grid is laid out from the room's left and its widgets then
+  moved along by the scroll. The
+  panel and the master's drawer went out of the grid, under the lanes in
+  a column of their own, so they stay the window's width at any zoom (a
+  QScrollArea was weighed and left: the tracks in a widget of its own
+  would have moved every place the window and its tests read off them).
+  Tested in `the_timeline_zooms_about_the_pointer_and_scrolls` (with the
+  grid laid out at the room's width whatever the zoom, it fails).
 
 **"Tiny" kept honest by building in steps**, each usable before the
 next: (1) the tile -- one file, play/pause/seek, opened at the pointer,
