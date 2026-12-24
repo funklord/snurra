@@ -60,6 +60,8 @@
 #include <QSortFilterProxyModel>
 #include <QStandardItemModel>
 #include <QInputDialog>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QSaveFile>
 #include <QColor>
 #include <QStandardPaths>
@@ -196,10 +198,26 @@ QString shown_folder_name(const QString &folder) {
 	return QDir(folder).dirName();
 }
 
+/* A smart playlist's file (snurra_library::smart_file): its name, or empty
+ * for anything else. */
+const QString SMART_SUFFIX = QStringLiteral("snurra-search");
+QString smart_name_of(const QString &file) {
+	const QFileInfo info(file);
+	if (info.suffix() != SMART_SUFFIX || QDir(info.absolutePath()) != QDir(snurra_library::crates_folder())) return QString();
+	return info.completeBaseName();
+}
+
+/* A name a playlist's file may have: nothing that would make it another
+ * folder's, or hidden. */
+bool fit_for_a_file(const QString &name) {
+	return !name.isEmpty() && !name.contains(QLatin1Char('/')) && !name.contains(QLatin1Char('\\')) && !name.startsWith(QLatin1Char('.'));
+}
+
 QString default_folder() {
 	const QString chosen = QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(FOLDER_KEY).toString();
-	/* A folder, or a crate (a playlist) chosen last. */
-	if (!chosen.isEmpty() && (QFileInfo(chosen).isDir() || (QFileInfo(chosen).isFile() && snurra_is_playlist(chosen)))) return chosen;
+	/* A folder, or a crate (a playlist) or a smart one chosen last. */
+	if (!chosen.isEmpty() && (QFileInfo(chosen).isDir() || (QFileInfo(chosen).isFile() && (snurra_is_playlist(chosen) || !smart_name_of(chosen).isEmpty()))))
+		return chosen;
 	const QString music = snurra_music_folder();
 	return QFileInfo(music).isDir() ? music : QDir::homePath();
 }
@@ -210,6 +228,13 @@ QString default_folder() {
  * path order as people count, 2 before 10. */
 class library_filter : public QSortFilterProxyModel {
 public:
+	struct term {
+		QString text;
+		int column = -1;   /* -1 anywhere in the row */
+		int key = -1;      /* key:~8A's, what mixes with it */
+		bool without = false;
+		double from = 0, to = 0;   /* a numeric column's range, both ends in it */
+	};
 	explicit library_filter(QObject *parent) : QSortFilterProxyModel(parent) {
 	}
 	/*
@@ -223,7 +248,17 @@ public:
 	 * A name before a colon that is no column's is a word like any other.
 	 */
 	void set_words(const QString &words) {
-		m_terms.clear();
+		m_terms = parse(words);
+		invalidateRowsFilter();
+	}
+	/* A smart playlist's words (snurra_library::smart), held under what is
+	 * typed: a row is shown where both find it. */
+	void set_kept(const QString &words) {
+		m_kept = parse(words);
+		invalidateRowsFilter();
+	}
+	QList<term> parse(const QString &words) const {
+		QList<term> terms;
 		for (QString word : split(words)) {
 			term one;
 			if (word.size() > 1 && word.startsWith(QLatin1Char('-'))) {
@@ -253,9 +288,9 @@ public:
 				}
 			}
 			one.text = word;
-			m_terms << one;
+			terms << one;
 		}
-		invalidateRowsFilter();
+		return terms;
 	}
 	/* What mixes with `key` and `bpm` marked in `tint` (set_match). */
 	void set_match(int key, double bpm, const QColor &tint, const QString &said) {
@@ -293,7 +328,7 @@ protected:
 	bool filterAcceptsRow(int row, const QModelIndex &parent) const override {
 		/* A mix's tracks are there where it is, and found by: a tune in
 		 * one is found as a tune by itself. */
-		if (m_terms.isEmpty() || parent.isValid()) return true;
+		if ((m_terms.isEmpty() && m_kept.isEmpty()) || parent.isValid()) return true;
 		QString text = sourceModel()->index(row, FOLDER, parent).data().toString() + QLatin1Char('/')
 		                     + sourceModel()->index(row, NAME, parent).data().toString() + QLatin1Char(' ')
 		                     + sourceModel()->index(row, ARTIST, parent).data().toString() + QLatin1Char(' ')
@@ -302,7 +337,7 @@ protected:
 		                     + sourceModel()->index(row, GENRE, parent).data().toString();
 		const QModelIndex mix = sourceModel()->index(row, NAME, parent);
 		for (int track = 0; track < sourceModel()->rowCount(mix); ++track) text += QLatin1Char(' ') + sourceModel()->index(track, NAME, mix).data().toString();
-		for (const term &one : m_terms) {
+		auto finds = [&](const term &one) {
 			bool found;
 			if (one.column < 0) {
 				found = text.contains(one.text, Qt::CaseInsensitive);
@@ -320,8 +355,12 @@ protected:
 					found = is_number && number >= one.from && number <= one.to;
 				}
 			}
-			if (found == one.without) return false;
-		}
+			return found != one.without;
+		};
+		for (const term &one : m_kept)
+			if (!finds(one)) return false;
+		for (const term &one : m_terms)
+			if (!finds(one)) return false;
 		return true;
 	}
 	/* By the column clicked, as a DJ's browser sorts: Name and Artist by
@@ -361,14 +400,8 @@ protected:
 	}
 
 private:
-	struct term {
-		QString text;
-		int column = -1;   /* -1 anywhere in the row */
-		int key = -1;      /* key:~8A's, what mixes with it */
-		bool without = false;
-		double from = 0, to = 0;   /* a numeric column's range, both ends in it */
-	};
 	QList<term> m_terms;
+	QList<term> m_kept;   /* a smart playlist's */
 	static bool numeric(int column) { return column == BPM || column == CATCHY || column == RELEASED || column == LIKE; }
 	/* Words at spaces, a quoted run one word without its quotes. */
 	static QStringList split(const QString &words) {
@@ -1408,6 +1441,18 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 	set_margins();
 
 	connect(m_search, &QLineEdit::textChanged, this, &snurra_library::set_search);
+	/* The search's own menu, and the words kept as a smart playlist. */
+	m_search->setContextMenuPolicy(Qt::CustomContextMenu);
+	connect(m_search, &QWidget::customContextMenuRequested, this, [this](const QPoint &at) {
+		QMenu *menu = m_search->createStandardContextMenu();
+		menu->setAttribute(Qt::WA_DeleteOnClose);
+		menu->addSeparator();
+		QAction *keep = menu->addAction(tr("Keep this search as a playlist..."));
+		keep->setObjectName(QStringLiteral("snurra-keep-search-line"));
+		keep->setEnabled(!m_search->text().trimmed().isEmpty());
+		connect(keep, &QAction::triggered, this, &snurra_library::ask_keep_search);
+		snurra_popup_menu(menu, m_search, m_search->mapToGlobal(at));
+	});
 	/* Down from the search into the list, as a file manager's and a
 	 * browser's address bar have it: the search has the focus from the
 	 * start, and the arrows did nothing there. qtkit's, where it was this
@@ -1445,13 +1490,14 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 	/* The crates, one chosen in place of the folder, and back. */
 	QPushButton *crates_button = new QPushButton(tr("Playlists"), this);
 	crates_button->setObjectName(QStringLiteral("snurra-crates"));
-	crates_button->setToolTip(tr("Lists of tunes made by hand, in the order you give them, kept in %1; right-click tunes to add them, drag them in the list to move them")
+	crates_button->setToolTip(tr("Lists of tunes made by hand, in the order you give them, kept in %1; right-click tunes to add them, drag them in the list to move them. "
+	                                     "And searches kept by name, their tunes found again each time")
 	                                  .arg(QDir::toNativeSeparators(crates_folder())));
 	QMenu *crates_menu = new QMenu(crates_button);
 	snurra_attach_menu(crates_button, crates_menu);
 	connect(crates_menu, &QMenu::aboutToShow, this, [this, crates_menu] {
 		crates_menu->clear();
-		if (!crate().isEmpty() && !m_last_folder.isEmpty())
+		if ((!crate().isEmpty() || !m_smart.isEmpty()) && !m_last_folder.isEmpty())
 			connect(crates_menu->addAction(tr("Back to %1").arg(shown_folder_name(m_last_folder))), &QAction::triggered, this,
 			        [this] { set_folder(m_last_folder, true); });
 		for (const QString &name : crates()) {
@@ -1460,9 +1506,23 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 			one->setChecked(crate() == name);
 			connect(one, &QAction::triggered, this, [this, name] { set_folder(crate_file(name), true); });
 		}
+		/* The smart ones after them, each its search in its tooltip and a
+		 * word saying what it is: a list of names alone did not tell the
+		 * two apart. */
+		const QStringList smarts = smart_playlists();
+		if (!smarts.isEmpty() && !crates().isEmpty()) crates_menu->addSeparator();
+		for (const QString &name : smarts) {
+			QAction *one = crates_menu->addAction(tr("%1 (search)").arg(name));
+			one->setObjectName(QStringLiteral("snurra-smart-") + name);
+			one->setToolTip(smart_search(name));
+			one->setCheckable(true);
+			one->setChecked(m_smart == name);
+			connect(one, &QAction::triggered, this, [this, name] { set_folder(smart_file(name), true); });
+		}
+		crates_menu->setToolTipsVisible(true);
 		/* Where the playlists would be, above the line: under "New
 		 * playlist..." it read as a word on that. */
-		if (crates().isEmpty()) {
+		if (crates().isEmpty() && smarts.isEmpty()) {
 			QAction *none = crates_menu->addAction(m_touch ? tr("None yet: hold a tune, Add to playlist") : tr("None yet: right-click tunes, Add to playlist"));
 			none->setObjectName(QStringLiteral("snurra-crates-none"));
 			none->setEnabled(false);
@@ -1476,6 +1536,31 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 				else set_status(tr("No playlist called %1 could be made in %2").arg(name, QDir::toNativeSeparators(crates_folder())));
 			});
 		});
+		QAction *keep = crates_menu->addAction(tr("Keep this search as a playlist..."));
+		keep->setObjectName(QStringLiteral("snurra-keep-search"));
+		keep->setToolTip(tr("A smart playlist: the words in the search kept by a name, its tunes found again in the library each time it is shown"));
+		keep->setEnabled(!m_search->text().trimmed().isEmpty());
+		connect(keep, &QAction::triggered, this, &snurra_library::ask_keep_search);
+		/* The one shown, renamed or removed. */
+		const QString shown = !m_smart.isEmpty() ? m_smart : crate();
+		if (!shown.isEmpty()) {
+			crates_menu->addSeparator();
+			if (!m_smart.isEmpty()) {
+				QAction *edit = crates_menu->addAction(tr("Change the search of %1...").arg(shown));
+				edit->setObjectName(QStringLiteral("snurra-edit-search"));
+				connect(edit, &QAction::triggered, this, [this, shown] {
+					snurra_ask_line(this, tr("The search of %1").arg(shown), tr("Its words:"), smart_search(shown), [this, shown](const QString &words) {
+						if (!words.trimmed().isEmpty()) keep_search(shown, words);
+					});
+				});
+			}
+			QAction *rename = crates_menu->addAction(tr("Rename %1...").arg(shown));
+			rename->setObjectName(QStringLiteral("snurra-rename-playlist"));
+			connect(rename, &QAction::triggered, this, [this, shown] { ask_rename_playlist(shown); });
+			QAction *remove = crates_menu->addAction(tr("Remove %1...").arg(shown));
+			remove->setObjectName(QStringLiteral("snurra-remove-playlist"));
+			connect(remove, &QAction::triggered, this, [this, shown] { ask_remove_playlist(shown); });
+		}
 	});
 	top->insertWidget(top->indexOf(choose) + 1, crates_button);
 	crates_menu->setTitle(crates_button->text());
@@ -1542,11 +1627,12 @@ void snurra_library::show_open(bool reveal) {
 	}
 	for (const QString &path : QStringList(m_opened_mixes))
 		if (QStandardItem *mix = m_items.value(path)) m_view->expand(m_folders->mapFromSource(m_filter->mapFromSource(mix->index())));
-	m_up->setEnabled(!m_open.isEmpty() || (!crate().isEmpty() && !m_last_folder.isEmpty()));
+	const bool listed = !crate().isEmpty() || !m_smart.isEmpty();
+	m_up->setEnabled(!m_open.isEmpty() || (listed && !m_last_folder.isEmpty()));
 	/* At the top there is nowhere up to go, and a phone's list has better
 	 * use for the line. */
-	m_folder_bar->setVisible((m_view_mode == folder_view || !crate().isEmpty()) && (!m_touch || m_up->isEnabled()));
-	const QString top = crate().isEmpty() ? shown_folder_name(m_folder) : crate();
+	m_folder_bar->setVisible((m_view_mode == folder_view || listed) && (!m_touch || m_up->isEnabled()));
+	const QString top = !m_smart.isEmpty() ? m_smart : crate().isEmpty() ? shown_folder_name(m_folder) : crate();
 	m_where->setText(m_open.isEmpty() ? top : top + QStringLiteral(" / ") + QString(m_open).replace(QLatin1Char('/'), QStringLiteral(" / ")));
 	m_where->setToolTip(m_where->text());
 	QModelIndex keep;
@@ -1610,7 +1696,7 @@ bool snurra_library::go_back() {
 	/* A crate's top: back to the folder it was opened from, as its menu's
 	 * "Back to" -- a greyed Up there left the crate looking like a dead
 	 * end (2026-12-13). */
-	if (!crate().isEmpty() && !m_last_folder.isEmpty()) {
+	if ((!crate().isEmpty() || !m_smart.isEmpty()) && !m_last_folder.isEmpty()) {
 		set_folder(m_last_folder, true);
 		return true;
 	}
@@ -1660,7 +1746,44 @@ snurra_library::~snurra_library() {
 	m_search = nullptr;
 }
 
-void snurra_library::set_folder(const QString &folder, bool remember) {
+void snurra_library::set_folder(const QString &asked, bool remember) {
+	/* A smart playlist: its words over the library's folder, the one come
+	 * from -- not kept in its file, so a folder chosen later is the one
+	 * it finds its tunes in. */
+	const QString smart = smart_name_of(asked);
+	QString folder = asked;
+	if (!smart.isEmpty()) {
+		if (!QFileInfo(m_last_folder).isDir()) {
+			const QString before = QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(BEFORE_CRATE_KEY).toString();
+			const QString music = snurra_music_folder();
+			m_last_folder = QFileInfo(before).isDir() ? before : QFileInfo(music).isDir() ? music : QDir::homePath();
+		}
+		folder = m_last_folder;
+	}
+	const bool same = QDir(folder).absolutePath() == m_folder && QFileInfo(m_folder).isDir() && !m_scanning && m_model->rowCount() > 0;
+	const bool smart_changed = smart != m_smart;
+	m_smart = smart;
+	if (!smart.isEmpty())
+		qCInfo(library_log, "smart playlist %s shown over %s, its search \"%s\"%s", qUtf8Printable(smart), qUtf8Printable(folder), qUtf8Printable(smart_search(smart)),
+		       same ? ", the folder's list kept" : "");
+	else if (smart_changed)
+		qCInfo(library_log, "smart playlist taken away: %s shown whole%s", qUtf8Printable(folder), same ? ", its list kept" : "");
+	if (remember) {
+		QSettings kept(QStringLiteral("snurra"), QStringLiteral("snurra"));
+		kept.setValue(FOLDER_KEY, smart.isEmpty() ? QDir(folder).absolutePath() : smart_file(smart));
+		if (!smart.isEmpty() || !QFileInfo(folder).isDir()) kept.setValue(BEFORE_CRATE_KEY, m_last_folder);
+	}
+	/* The folder listed already, a smart playlist shown over it or taken
+	 * away: only filtered again, not read again. */
+	if (same && (smart_changed || !smart.isEmpty())) {
+		m_folders->hold();
+		m_filter->set_kept(smart_search(smart));
+		sort_now();
+		m_folders->release();
+		show_open();
+		say();
+		return;
+	}
 	stop_tempos();
 	stop_scan();
 	/* Another top folder: from its top, nothing open. */
@@ -1692,13 +1815,9 @@ void snurra_library::set_folder(const QString &folder, bool remember) {
 		m_view_before = -1;
 		set_view(before);
 	}
-	if (remember) {
-		QSettings kept(QStringLiteral("snurra"), QStringLiteral("snurra"));
-		kept.setValue(FOLDER_KEY, m_folder);
-		if (!QFileInfo(m_folder).isDir()) kept.setValue(BEFORE_CRATE_KEY, m_last_folder);
-	}
 	m_model->removeRows(0, m_model->rowCount());
 	m_items.clear();
+	m_filter->set_kept(smart_search(smart));
 	for (const std::vector<snurra_library_entry> &entries : std::as_const(m_entries)) add_entries(entries);
 	scan();
 	emit folder_changed(m_folder);
@@ -1726,6 +1845,119 @@ QString snurra_library::crate() const {
 	return shown.isFile() && QDir(shown.absolutePath()) == QDir(crates_folder()) ? shown.completeBaseName() : QString();
 }
 
+QStringList snurra_library::smart_playlists() {
+	QStringList names;
+	for (const QFileInfo &file : QDir(crates_folder()).entryInfoList({ QStringLiteral("*.") + SMART_SUFFIX }, QDir::Files)) names << file.completeBaseName();
+	snurra_name_order counting;
+	std::sort(names.begin(), names.end(), [&](const QString &a, const QString &b) { return counting.compare(a, b) < 0; });
+	return names;
+}
+
+QString snurra_library::smart_file(const QString &name) {
+	return crates_folder() + QLatin1Char('/') + name + QLatin1Char('.') + SMART_SUFFIX;
+}
+
+/*
+ * A smart playlist's file: {"snurra_search": 1, "search": "..."}, JSON so
+ * that more -- a sort, a most to list -- can come under its own words, and
+ * a reader passes over what it does not know. No folder: the library's is
+ * followed (set_folder).
+ */
+QString snurra_library::smart_search(const QString &name) {
+	if (name.isEmpty()) return QString();
+	QFile in(smart_file(name));
+	if (!in.open(QIODevice::ReadOnly) || in.size() > 65536) return QString();
+	return QJsonDocument::fromJson(in.readAll()).object().value(QLatin1String("search")).toString();
+}
+
+bool snurra_library::keep_search(const QString &asked, const QString &search) {
+	const QString name = asked.trimmed();
+	if (!fit_for_a_file(name) || search.trimmed().isEmpty() || QFileInfo(crate_file(name)).exists()) {
+		qCInfo(library_log, "search \"%s\" not kept as \"%s\": %s", qUtf8Printable(search), qUtf8Printable(name),
+		       !fit_for_a_file(name) ? "no name a file can have" : search.trimmed().isEmpty() ? "nothing searched" : "a playlist has the name");
+		return false;
+	}
+	QDir().mkpath(crates_folder());
+	QSaveFile out(smart_file(name));
+	const QByteArray bytes = QJsonDocument(QJsonObject{ { "snurra_search", 1 }, { "search", search.trimmed() } }).toJson();
+	if (!out.open(QIODevice::WriteOnly) || out.write(bytes) != bytes.size() || !out.commit()) {
+		qCWarning(library_log, "smart playlist %s could not be written in %s: %s", qUtf8Printable(name), qUtf8Printable(crates_folder()), qUtf8Printable(out.errorString()));
+		return false;
+	}
+	qCInfo(library_log, "search \"%s\" kept as the smart playlist %s", qUtf8Printable(search.trimmed()), qUtf8Printable(name));
+	if (m_smart == name) set_folder(smart_file(name));
+	return true;
+}
+
+bool snurra_library::rename_playlist(const QString &name, const QString &asked) {
+	const QString to = asked.trimmed();
+	const bool smart = QFileInfo(smart_file(name)).isFile();
+	const QString from = smart ? smart_file(name) : crate_file(name);
+	const QString into = smart ? smart_file(to) : crate_file(to);
+	if (!QFileInfo(from).isFile() || !fit_for_a_file(to) || to == name || QFileInfo(crate_file(to)).exists() || QFileInfo(smart_file(to)).exists()) {
+		qCInfo(library_log, "playlist %s not renamed %s: %s", qUtf8Printable(name), qUtf8Printable(to),
+		       !QFileInfo(from).isFile() ? "there is none so called" : !fit_for_a_file(to) ? "no name a file can have" : "the name is taken");
+		return false;
+	}
+	if (!QFile::rename(from, into)) {
+		qCWarning(library_log, "playlist %s could not be renamed %s in %s", qUtf8Printable(name), qUtf8Printable(to), qUtf8Printable(crates_folder()));
+		return false;
+	}
+	qCInfo(library_log, "%s %s renamed %s", smart ? "smart playlist" : "playlist", qUtf8Printable(name), qUtf8Printable(to));
+	/* Shown, or the one to start with: the new name's. */
+	QSettings kept(QStringLiteral("snurra"), QStringLiteral("snurra"));
+	if (QDir::cleanPath(kept.value(FOLDER_KEY).toString()) == QDir::cleanPath(from)) kept.setValue(FOLDER_KEY, into);
+	if ((smart && m_smart == name) || (!smart && crate() == name)) set_folder(into);
+	return true;
+}
+
+bool snurra_library::remove_playlist(const QString &name) {
+	const bool smart = QFileInfo(smart_file(name)).isFile();
+	const QString file = smart ? smart_file(name) : crate_file(name);
+	if (name.isEmpty() || !QFileInfo(file).isFile() || !QFile::remove(file)) {
+		qCInfo(library_log, "playlist %s not removed: %s", qUtf8Printable(name), QFileInfo(file).isFile() ? "its file could not be removed" : "there is none so called");
+		return false;
+	}
+	qCInfo(library_log, "%s %s removed", smart ? "smart playlist" : "playlist", qUtf8Printable(name));
+	if ((smart && m_smart == name) || (!smart && crate() == name)) set_folder(m_last_folder, true);
+	return true;
+}
+
+void snurra_library::ask_keep_search() {
+	const QString search = m_search->text().trimmed();
+	if (search.isEmpty()) return set_status(tr("Search first: the words typed are what a smart playlist keeps"));
+	snurra_ask_line(this, tr("Keep this search as a playlist"), tr("Its name:"), QString(), [this, search](const QString &name) {
+		if (name.trimmed().isEmpty()) return;
+		if (!keep_search(name, search)) {
+			set_status(tr("No smart playlist called %1 could be made in %2").arg(name.trimmed(), QDir::toNativeSeparators(crates_folder())));
+			return;
+		}
+		/* Shown, its words its own now: the search left empty to narrow it. */
+		m_search->clear();
+		set_folder(smart_file(name.trimmed()), true);
+	});
+}
+
+void snurra_library::ask_rename_playlist(const QString &name) {
+	snurra_ask_line(this, tr("Rename %1").arg(name), tr("Its new name:"), name, [this, name](const QString &to) {
+		if (to.trimmed().isEmpty() || to.trimmed() == name) return;
+		if (!rename_playlist(name, to)) set_status(tr("%1 could not be renamed %2: the name is taken, or no file can have it").arg(name, to.trimmed()));
+	});
+}
+
+void snurra_library::ask_remove_playlist(const QString &name) {
+	QMessageBox *box = new QMessageBox(QMessageBox::Question, tr("Remove %1").arg(name),
+	                                   QFileInfo(smart_file(name)).isFile() ? tr("Remove the smart playlist %1? Its tunes stay where they are.").arg(name)
+	                                                                        : tr("Remove the playlist %1? Its tunes stay where they are; the list of them goes.").arg(name),
+	                                   QMessageBox::Yes | QMessageBox::Cancel, this);
+	box->setObjectName(QStringLiteral("snurra-remove-playlist"));
+	box->setAttribute(Qt::WA_DeleteOnClose);
+	connect(box, &QMessageBox::finished, this, [this, name](int answer) {
+		if (answer == QMessageBox::Yes) remove_playlist(name);
+	});
+	snurra_open(box);
+}
+
 namespace {
 /* A crate's lines written whole, through a file beside it renamed over
  * it, so a crash leaves the old one. */
@@ -1743,9 +1975,8 @@ bool write_crate(const QString &file, const QStringList &paths) {
 /* `paths` at the end of the crate `name`, those there already left where
  * they are; false for a name that is not a file's of the crates' folder. */
 bool append_to_crate(const QString &name, const QStringList &paths) {
-	/* A name is a file's: nothing that would make it another folder's. */
-	if (name.isEmpty() || name.contains(QLatin1Char('/')) || name.contains(QLatin1Char('\\')) || name.startsWith(QLatin1Char('.')))
-		return false;
+	/* A name is a file's, and not a smart playlist's already. */
+	if (!fit_for_a_file(name) || QFileInfo(snurra_library::smart_file(name)).exists()) return false;
 	const QString file = snurra_library::crate_file(name);
 	QStringList kept = QFileInfo(file).isFile() ? snurra_playlist(file, 100000) : QStringList();
 	for (const QString &path : paths) {
@@ -3041,7 +3272,8 @@ void snurra_library::found(const QStringList &paths, bool last) {
 }
 
 void snurra_library::say() {
-	const QString where = crate().isEmpty() ? QDir::toNativeSeparators(m_folder) : tr("the playlist %1").arg(crate());
+	const QString where = !m_smart.isEmpty() ? tr("the smart playlist %1").arg(m_smart)
+	                      : crate().isEmpty() ? QDir::toNativeSeparators(m_folder) : tr("the playlist %1").arg(crate());
 	if (m_scanning) {
 		set_status(tr("Looking in %1 ... %2 so far").arg(where).arg(m_model->rowCount()));
 	} else if (m_model->rowCount() == 0) {

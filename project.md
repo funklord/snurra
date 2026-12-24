@@ -3708,6 +3708,40 @@ that is no column's, or no number where one is wanted, is a word as
 typed ("Remix: Part 2" is still found by `remix:`). Said in the search's
 tooltip. Tested in `the_librarys_search_reads_columns_ranges_and_quotes`.
 
+**Smart playlists: a search kept by name (2026-12-24)** {#smart-playlists}
+Status:  settled 2026-12-24
+Decides: smart-playlist-file
+
+rekordbox's Intelligent Playlists, Serato's Smart Crates: the search's
+words (#browser-search) kept by a name -- "Keep this search as a
+playlist..." under Playlists and on the search's own right-click --
+listed under Playlists after the hand-made ones as "NAME (search)", its
+words in the tooltip. Shown, its words are held under what is typed, so
+the search still narrows it, and its tunes are found again in the
+library's folder each time: what comes into the folder later is in it
+(`look_again`), as a search of BPM, key and `key:~`, genre, released,
+sounds-like year, catchy, folder and words finds them. Going between a
+folder and a smart playlist over it filters again without reading the
+folder again. Its menu then has "Change the search of NAME...", and
+Rename and Remove, which playlists gained with it (Remove asks first;
+the tunes stay). Back, Up and "Back to" leave it as they leave a
+playlist; the last shown is started in.
+**Kept as a file of its own, `NAME.snurra-search`, beside the playlists'
+`.m3u8`** -- JSON, `{"snurra_search": 1, "search": "..."}`, room for a
+sort or a count later under their own words: with the playlists it is
+copied, backed up and named as they are, one name for one list (a
+playlist and a smart one cannot share a name, so a rename cannot make
+two), and other programs reading the folder for `.m3u8` pass over it.
+Rejected: the settings, which hold how snurra behaves rather than a
+person's lists, and would part a smart playlist from the playlists it is
+listed with; an `.m3u8` of comments, which other programs would show as
+an empty playlist. **No folder is kept in it**: it is the library's
+folder's, the one shown before it -- a config file records choices, not
+values, and the folder written in would pin the folder of the day it
+was made; `folder:WORD` in the words is how one keeps to a part of it.
+Tested in `a_search_kept_as_a_smart_playlist_finds_its_tunes_again`
+(with its words not held when shown, it fails: 3 shown, not 2).
+
 **Words and sizes, the same audit:** "Playlists" on the button since
 2026-12-20, so the status says "the playlist NAME", not "the crate";
 "More" capitalised as every other button is and as the bar's own is
@@ -3746,8 +3780,9 @@ first, with a cost:**
 1. Ratings and colour tags on a tune (all six), sorted and searched by --
    a column each kept in beside.h as the genre by hand is; about a day.
 2. Smart playlists by rules (rekordbox's Intelligent Playlists, Serato's
-   Smart Crates, Engine's, VirtualDJ's filters) -- a playlist file whose
-   lines are a search (#browser-search) rather than paths; a day or two.
+   Smart Crates, Engine's, VirtualDJ's filters) -- **done 2026-12-24**
+   (#smart-playlists), by the search's words; rules picked from menus,
+   as rekordbox's dialog has them, are not there: the words are typed.
 3. A play count and "last played" column (all), and "date added"
    (rekordbox, Engine, Mixxx) -- marks.h has the played marks; half a
    day.

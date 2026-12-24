@@ -108,6 +108,28 @@ public:
 	void move_in_crate(const QStringList &paths, int by);
 	/* The crate shown, or empty for a folder. */
 	QString crate() const;
+	/*
+	 * Smart playlists (rekordbox's Intelligent Playlists, Serato's Smart
+	 * Crates): a search kept by name (#browser-search's words), listed
+	 * with the playlists, its tunes found again in the library's folder
+	 * whenever it is shown, so what comes into the folder later is in it.
+	 * Each a small file of its own beside the playlists, NAME.snurra-search
+	 * -- which other programs need not read -- shown by set_folder(its
+	 * file), as a playlist is. What is typed in the search then narrows it
+	 * further.
+	 */
+	static QStringList smart_playlists();   /* their names, as people count */
+	static QString smart_file(const QString &name);
+	static QString smart_search(const QString &name);   /* its words; empty where none is kept */
+	/* `search` kept as `name`, made or written over; false where the name
+	 * cannot be a file's, or is a playlist's already. */
+	bool keep_search(const QString &name, const QString &search);
+	/* The smart playlist shown, or empty. */
+	QString smart() const { return m_smart; }
+	/* A playlist or a smart one renamed, or removed; false where there is
+	 * none so called, or the new name is taken or cannot be a file's. */
+	bool rename_playlist(const QString &name, const QString &to);
+	bool remove_playlist(const QString &name);
 	/* The night's history, Serato's and rekordbox's: a crate a deck
 	 * adds each tune to as it is marked played, "History 2026-12-12",
 	 * dated by the evening it began (a set past midnight is still that
@@ -321,6 +343,10 @@ private:
 	QHash<QString, QStandardItem *> m_items;   /* by path: the name's item */
 	int m_view_before = -1;   /* the folders' view, while a playlist is shown as a list */
 	QString m_last_folder;   /* the folder before a crate was shown */
+	QString m_smart;         /* the smart playlist shown over m_folder, or empty */
+	void ask_keep_search();
+	void ask_rename_playlist(const QString &name);
+	void ask_remove_playlist(const QString &name);
 	QDateTime m_marks_seen;                     /* the marks file's time when last read */
 	void show_marks_of(QStandardItem *name, const QHash<QString, QMap<QString, QString>> &all);
 	QPixmap sign_of(int kind, bool played) const;

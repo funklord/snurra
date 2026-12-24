@@ -199,6 +199,7 @@ private slots:
 	void the_librarys_buttons_fold_into_more_as_its_window_narrows();
 	void the_librarys_words_are_one_for_each_thing();
 	void the_librarys_search_reads_columns_ranges_and_quotes();
+	void a_search_kept_as_a_smart_playlist_finds_its_tunes_again();
 	void a_file_dropped_on_a_tile_takes_its_place();
 	void a_tile_dropped_on_another_trades_places();
 	void the_tempo_reaches_16_and_snaps_to_the_middle();
@@ -4167,6 +4168,104 @@ void embed_test::the_librarys_search_reads_columns_ranges_and_quotes() {
 	QCOMPARE(found("bpm:fast"), QString());
 	library.set_search(QString());
 	QCOMPARE(library.shown().size(), 4);
+}
+
+/*
+ * A search kept by name (library.h, smart playlists): listed with the
+ * playlists and not among the lists tunes are added to, shown over the
+ * library's folder with its words, a tune come into the folder since
+ * found in it, what is typed narrowing it, kept for the next start,
+ * renamed and removed as a playlist is -- and one name for one list.
+ */
+void embed_test::a_search_kept_as_a_smart_playlist_finds_its_tunes_again() {
+	QSettings settings(QStringLiteral("snurra"), QStringLiteral("snurra"));
+	const QString name = QStringLiteral("snurra-test-smart-%1").arg(QCoreApplication::applicationPid());
+	const QString renamed = name + QStringLiteral(" deep");
+	auto clean = qScopeGuard([&] {
+		for (const QString &one : { name, renamed }) {
+			QFile::remove(snurra_library::smart_file(one));
+			QFile::remove(snurra_library::crate_file(one));
+		}
+		QSettings back(QStringLiteral("snurra"), QStringLiteral("snurra"));
+		back.remove(QStringLiteral("library/folder"));
+		back.remove(QStringLiteral("library/before_crate"));
+		back.remove(QStringLiteral("library/view"));
+	});
+	QTemporaryDir dir;
+	auto put = [&](const QString &file) {
+		QFile out(dir.filePath(file));
+		QVERIFY(out.open(QIODevice::WriteOnly));
+		out.write(make_wav(4800));
+	};
+	for (const char *file : { "deep one.wav", "deep two.wav", "pop.wav" }) put(QLatin1String(file));
+	snurra_library library(dir.path());
+	library.set_view(snurra_library::list_view);
+	library.resize(900, 500);
+	library.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&library));
+	QTRY_VERIFY_WITH_TIMEOUT(!library.loading() && library.shown().size() == 3, 5000);
+	QVERIFY(!library.keep_search(name, QString()));   /* nothing searched */
+	QVERIFY(!library.keep_search(QStringLiteral("../out"), QStringLiteral("deep")));
+	QVERIFY(library.keep_search(name, QStringLiteral("deep -bpm:>300")));
+	QVERIFY(QFileInfo(snurra_library::smart_file(name)).isFile());
+	QCOMPARE(snurra_library::smart_search(name), QStringLiteral("deep -bpm:>300"));
+	QVERIFY(snurra_library::smart_playlists().contains(name));
+	QVERIFY(!snurra_library::crates().contains(name));   /* tunes are not added to it */
+	QVERIFY(!library.add_to_crate(name, { dir.filePath(QStringLiteral("pop.wav")) }));
+
+	library.set_folder(snurra_library::smart_file(name), true);
+	QCOMPARE(library.smart(), name);
+	QCOMPARE(library.folder(), QDir(dir.path()).absolutePath());
+	QTRY_COMPARE(library.shown().size(), 2);
+	QLabel *status = library.findChild<QLabel *>(QStringLiteral("snurra-library-status"));
+	QTRY_VERIFY2(status->text().contains(QStringLiteral("smart playlist ") + name), qPrintable(status->text()));
+	/* Listed with the playlists, ticked; renamed and removed from there. */
+	QPushButton *button = library.findChild<QPushButton *>(QStringLiteral("snurra-crates"));
+	QMenu *menu = button->findChild<QMenu *>();
+	QMetaObject::invokeMethod(menu, "aboutToShow");
+	QAction *line = menu->findChild<QAction *>(QStringLiteral("snurra-smart-") + name);
+	QVERIFY(line && line->isChecked());
+	QVERIFY(menu->findChild<QAction *>(QStringLiteral("snurra-rename-playlist")));
+	QVERIFY(menu->findChild<QAction *>(QStringLiteral("snurra-remove-playlist")));
+
+	/* A tune come into the folder is in it, found as the folder is. */
+	put(QStringLiteral("deep three.wav"));
+	QTRY_VERIFY_WITH_TIMEOUT((library.look_again(), library.shown().size() == 3), 10000);
+	/* What is typed narrows it further. */
+	library.set_search(QStringLiteral("two"));
+	QCOMPARE(library.shown(), QStringList{ dir.filePath(QStringLiteral("deep two.wav")) });
+	library.set_search(QString());
+
+	/* Started again, in it. */
+	{
+		snurra_library again;
+		again.set_view(snurra_library::list_view);
+		QCOMPARE(again.smart(), name);
+		QTRY_VERIFY_WITH_TIMEOUT(!again.loading() && again.shown().size() == 3, 5000);
+	}
+	/* Renamed: the new name's, shown still and started in; a name taken
+	 * by a playlist refused. */
+	QVERIFY(library.add_to_crate(renamed, {}));
+	QVERIFY(!library.rename_playlist(name, renamed));
+	QVERIFY(!library.keep_search(renamed, QStringLiteral("deep")));
+	QVERIFY(library.remove_playlist(renamed));
+	QVERIFY(!QFileInfo(snurra_library::crate_file(renamed)).exists());
+	QVERIFY(library.rename_playlist(name, renamed));
+	QVERIFY(!QFileInfo(snurra_library::smart_file(name)).exists());
+	QCOMPARE(library.smart(), renamed);
+	QCOMPARE(settings.value(QStringLiteral("library/folder")).toString(), snurra_library::smart_file(renamed));
+	QTRY_COMPARE(library.shown().size(), 3);
+	/* Back out of it, to the whole folder. */
+	QVERIFY(library.go_back());
+	QVERIFY(library.smart().isEmpty());
+	QTRY_COMPARE(library.shown().size(), 4);
+	library.set_folder(snurra_library::smart_file(renamed));
+	QTRY_COMPARE(library.shown().size(), 3);
+	/* Removed while shown: the folder again. */
+	QVERIFY(library.remove_playlist(renamed));
+	QVERIFY(!snurra_library::smart_playlists().contains(renamed));
+	QVERIFY(library.smart().isEmpty());
+	QTRY_COMPARE(library.shown().size(), 4);
 }
 
 /*
