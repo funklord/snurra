@@ -46,6 +46,8 @@ public:
 
 	static int programs();
 	static QString program_name(int program);
+	/* The colour the surface's eighths are drawn in, read on its ground. */
+	static QColor grid_colour(const QPalette &colours);
 	int program() const { return m_program; }
 	void set_program(int program);
 	/* A finger at `at`, 0 to 1 across and up; or lifted. */

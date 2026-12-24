@@ -17,7 +17,8 @@ namespace {
 enum axis_t { PARAM, EXTRA, AMOUNT, BEATS };
 
 /* A program: its effect, what the pad's two ways are of it, and what they
- * do not move. */
+ * do not move. The ways' words are drawn on the surface, so marked for
+ * translation as the names are. */
 struct program_t {
 	const char *name;
 	snurra_fx::kind_t kind;
@@ -30,29 +31,35 @@ struct program_t {
 };
 
 const program_t PROGRAMS[] = {
-	{ QT_TRANSLATE_NOOP("QObject", "Low pass"), snurra_fx::low_pass, PARAM, EXTRA, "cutoff", "peak", 1, 0.5f, 1 },
-	{ QT_TRANSLATE_NOOP("QObject", "High pass"), snurra_fx::high_pass, PARAM, EXTRA, "cutoff", "peak", 1, 0.5f, 1 },
-	{ QT_TRANSLATE_NOOP("QObject", "Band pass"), snurra_fx::band_pass, PARAM, EXTRA, "centre", "peak", 1, 0.5f, 1 },
-	{ QT_TRANSLATE_NOOP("QObject", "Delay"), snurra_fx::echo, BEATS, PARAM, "time", "feedback", 0.6f, 0.5f, 1 },
-	{ QT_TRANSLATE_NOOP("QObject", "Ping-pong delay"), snurra_fx::ping_pong, BEATS, PARAM, "time", "feedback", 0.6f, 0.5f, 1 },
+	{ QT_TRANSLATE_NOOP("QObject", "Low pass"), snurra_fx::low_pass, PARAM, EXTRA, QT_TRANSLATE_NOOP("QObject", "cutoff"), QT_TRANSLATE_NOOP("QObject", "peak"), 1, 0.5f, 1 },
+	{ QT_TRANSLATE_NOOP("QObject", "High pass"), snurra_fx::high_pass, PARAM, EXTRA, QT_TRANSLATE_NOOP("QObject", "cutoff"), QT_TRANSLATE_NOOP("QObject", "peak"), 1, 0.5f, 1 },
+	{ QT_TRANSLATE_NOOP("QObject", "Band pass"), snurra_fx::band_pass, PARAM, EXTRA, QT_TRANSLATE_NOOP("QObject", "centre"), QT_TRANSLATE_NOOP("QObject", "peak"), 1, 0.5f, 1 },
+	{ QT_TRANSLATE_NOOP("QObject", "Delay"), snurra_fx::echo, BEATS, PARAM, QT_TRANSLATE_NOOP("QObject", "time"), QT_TRANSLATE_NOOP("QObject", "feedback"), 0.6f, 0.5f, 1 },
+	{ QT_TRANSLATE_NOOP("QObject", "Ping-pong delay"), snurra_fx::ping_pong, BEATS, PARAM, QT_TRANSLATE_NOOP("QObject", "time"), QT_TRANSLATE_NOOP("QObject", "feedback"), 0.6f, 0.5f, 1 },
 	/* Up says nothing: a roll takes the sound's place whole (fx.h,
 	 * replaces), as on the decks, so there is no mix to move. */
-	{ QT_TRANSLATE_NOOP("QObject", "Looper"), snurra_fx::roll, BEATS, AMOUNT, "length", "", 1, 0.5f, 0.25f },
-	{ QT_TRANSLATE_NOOP("QObject", "Loop roll"), snurra_fx::none, PARAM, PARAM, "1/32 to 4 beats", "", 1, 0.5f, 1, true },
-	{ QT_TRANSLATE_NOOP("QObject", "Gate"), snurra_fx::gate, BEATS, PARAM, "step", "open", 1, 0.5f, 0.25f },
-	{ QT_TRANSLATE_NOOP("QObject", "Slicer"), snurra_fx::slicer, PARAM, AMOUNT, "order", "mix", 1, 0.5f, 0.25f },
-	{ QT_TRANSLATE_NOOP("QObject", "Reverb"), snurra_fx::reverb, PARAM, AMOUNT, "size", "mix", 0.5f, 0.5f, 1 },
-	{ QT_TRANSLATE_NOOP("QObject", "Shimmer"), snurra_fx::shimmer, PARAM, AMOUNT, "size", "mix", 0.5f, 0.5f, 1 },
-	{ QT_TRANSLATE_NOOP("QObject", "Flanger"), snurra_fx::flanger, PARAM, AMOUNT, "feedback", "mix", 0.5f, 0.5f, 4 },
-	{ QT_TRANSLATE_NOOP("QObject", "Phaser"), snurra_fx::phaser, PARAM, AMOUNT, "feedback", "mix", 0.5f, 0.5f, 4 },
-	{ QT_TRANSLATE_NOOP("QObject", "Crush"), snurra_fx::crush, PARAM, AMOUNT, "how few", "mix", 1, 0.5f, 1 },
-	{ QT_TRANSLATE_NOOP("QObject", "Distortion"), snurra_fx::drive, PARAM, AMOUNT, "drive", "mix", 1, 0.5f, 1 },
-	{ QT_TRANSLATE_NOOP("QObject", "Ring modulator"), snurra_fx::ring, PARAM, AMOUNT, "pitch", "mix", 1, 0.5f, 1 },
-	{ QT_TRANSLATE_NOOP("QObject", "Pitch"), snurra_fx::pitch, PARAM, AMOUNT, "pitch", "mix", 1, 0.5f, 1 },
-	{ QT_TRANSLATE_NOOP("QObject", "Siren"), snurra_fx::siren, PARAM, AMOUNT, "pitch", "level", 0.5f, 0.5f, 1 },
-	{ QT_TRANSLATE_NOOP("QObject", "Noise"), snurra_fx::noise, PARAM, AMOUNT, "pitch", "level", 0.5f, 0.5f, 1 },
+	{ QT_TRANSLATE_NOOP("QObject", "Looper"), snurra_fx::roll, BEATS, AMOUNT, QT_TRANSLATE_NOOP("QObject", "length"), "", 1, 0.5f, 0.25f },
+	{ QT_TRANSLATE_NOOP("QObject", "Loop roll"), snurra_fx::none, PARAM, PARAM, QT_TRANSLATE_NOOP("QObject", "1/32 to 4 beats"), "", 1, 0.5f, 1, true },
+	{ QT_TRANSLATE_NOOP("QObject", "Gate"), snurra_fx::gate, BEATS, PARAM, QT_TRANSLATE_NOOP("QObject", "step"), QT_TRANSLATE_NOOP("QObject", "open"), 1, 0.5f, 0.25f },
+	{ QT_TRANSLATE_NOOP("QObject", "Slicer"), snurra_fx::slicer, PARAM, AMOUNT, QT_TRANSLATE_NOOP("QObject", "order"), QT_TRANSLATE_NOOP("QObject", "mix"), 1, 0.5f, 0.25f },
+	{ QT_TRANSLATE_NOOP("QObject", "Reverb"), snurra_fx::reverb, PARAM, AMOUNT, QT_TRANSLATE_NOOP("QObject", "size"), QT_TRANSLATE_NOOP("QObject", "mix"), 0.5f, 0.5f, 1 },
+	{ QT_TRANSLATE_NOOP("QObject", "Shimmer"), snurra_fx::shimmer, PARAM, AMOUNT, QT_TRANSLATE_NOOP("QObject", "size"), QT_TRANSLATE_NOOP("QObject", "mix"), 0.5f, 0.5f, 1 },
+	{ QT_TRANSLATE_NOOP("QObject", "Flanger"), snurra_fx::flanger, PARAM, AMOUNT, QT_TRANSLATE_NOOP("QObject", "feedback"), QT_TRANSLATE_NOOP("QObject", "mix"), 0.5f, 0.5f, 4 },
+	{ QT_TRANSLATE_NOOP("QObject", "Phaser"), snurra_fx::phaser, PARAM, AMOUNT, QT_TRANSLATE_NOOP("QObject", "feedback"), QT_TRANSLATE_NOOP("QObject", "mix"), 0.5f, 0.5f, 4 },
+	{ QT_TRANSLATE_NOOP("QObject", "Crush"), snurra_fx::crush, PARAM, AMOUNT, QT_TRANSLATE_NOOP("QObject", "how few"), QT_TRANSLATE_NOOP("QObject", "mix"), 1, 0.5f, 1 },
+	{ QT_TRANSLATE_NOOP("QObject", "Distortion"), snurra_fx::drive, PARAM, AMOUNT, QT_TRANSLATE_NOOP("QObject", "drive"), QT_TRANSLATE_NOOP("QObject", "mix"), 1, 0.5f, 1 },
+	{ QT_TRANSLATE_NOOP("QObject", "Ring modulator"), snurra_fx::ring, PARAM, AMOUNT, QT_TRANSLATE_NOOP("QObject", "pitch"), QT_TRANSLATE_NOOP("QObject", "mix"), 1, 0.5f, 1 },
+	{ QT_TRANSLATE_NOOP("QObject", "Pitch"), snurra_fx::pitch, PARAM, AMOUNT, QT_TRANSLATE_NOOP("QObject", "pitch"), QT_TRANSLATE_NOOP("QObject", "mix"), 1, 0.5f, 1 },
+	{ QT_TRANSLATE_NOOP("QObject", "Siren"), snurra_fx::siren, PARAM, AMOUNT, QT_TRANSLATE_NOOP("QObject", "pitch"), QT_TRANSLATE_NOOP("QObject", "level"), 0.5f, 0.5f, 1 },
+	{ QT_TRANSLATE_NOOP("QObject", "Noise"), snurra_fx::noise, PARAM, AMOUNT, QT_TRANSLATE_NOOP("QObject", "pitch"), QT_TRANSLATE_NOOP("QObject", "level"), 0.5f, 0.5f, 1 },
 };
 constexpr float STEPS[] = { 2, 1, 0.75f, 0.5f, 0.25f, 0.125f, 0.0625f };
+}
+
+QColor snurra_touch_pad::grid_colour(const QPalette &colours) {
+	QColor line = colours.color(QPalette::Text);
+	line.setAlphaF(0.18f);
+	return line;
 }
 
 class snurra_touch_pad::surface : public QWidget {
@@ -74,9 +81,15 @@ protected:
 		painter.setPen(QPen(colours.color(QPalette::Mid), 1));
 		painter.setBrush(colours.color(QPalette::Base));
 		painter.drawRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), 4, 4);
+		/* The eighths in the text's colour, faint: in the mid colour they
+		 * were not there at all on a dark desktop, Mid as dark as Base
+		 * (seen 2026-12-24). */
+		painter.setPen(QPen(grid_colour(colours), 1));
 		for (int i = 1; i < 8; ++i) {
-			painter.drawLine(QPointF(width() * i / 8.0, 1), QPointF(width() * i / 8.0, height() - 1));
-			painter.drawLine(QPointF(1, height() * i / 8.0), QPointF(width() - 1, height() * i / 8.0));
+			/* On a pixel's middle, so antialiasing does not halve it over two. */
+			const double x = std::floor(width() * i / 8.0) + 0.5, y = std::floor(height() * i / 8.0) + 0.5;
+			painter.drawLine(QPointF(x, 1), QPointF(x, height() - 1));
+			painter.drawLine(QPointF(1, y), QPointF(width() - 1, y));
 		}
 		const program_t &one = PROGRAMS[m_pad->m_program];
 		painter.setPen(colours.color(QPalette::Text));

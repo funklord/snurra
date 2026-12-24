@@ -323,6 +323,7 @@ private slots:
 	void a_followers_words_read_on_a_light_and_a_dark_desktop();
 	void the_racks_overview_is_drawn_again_when_a_follower_is_turned_on();
 	void a_knobs_caption_reads_on_its_face_and_fits_it();
+	void the_touch_pads_eighths_show_on_a_dark_desktop();
 	void the_browsers_fields_are_the_persons();
 	void a_mix_opens_into_its_tracks_in_the_browser();
 	void auto_dj_takes_one_track_out_of_a_mix();
@@ -16118,6 +16119,30 @@ void embed_test::a_knobs_caption_reads_on_its_face_and_fits_it() {
 		QVERIFY2(contrast_of(caption, face) >= 3, qPrintable(QStringLiteral("%1: the caption %2 on a face %3, %4 to 1").arg(dark ? "dark" : "light", caption.name(), face.name()).arg(contrast_of(caption, face), 0, 'f', 2)));
 		const int wide = QFontMetrics(knob->caption_font()).horizontalAdvance(QStringLiteral("Hardness"));
 		QVERIFY2(wide <= 44, qPrintable(QStringLiteral("\"Hardness\" %1 wide on a knob of 44").arg(wide)));
+	}
+}
+
+/*
+ * The X-Y surface's eighths show on a dark desktop: drawn in the palette's
+ * Mid, which a dark palette makes as dark as the ground, they were not
+ * there at all (seen 2026-12-24).
+ */
+void embed_test::the_touch_pads_eighths_show_on_a_dark_desktop() {
+	const QPalette was = QApplication::palette();
+	auto restore = qScopeGuard([was] { QApplication::setPalette(was); });
+	for (const bool dark : { false, true }) {
+		QApplication::setPalette(dark ? qtkit_dark_palette() : QApplication::style()->standardPalette());
+		snurra_touch_pad pad;
+		pad.resize(400, 340);
+		pad.show();
+		QVERIFY(QTest::qWaitForWindowExposed(&pad));
+		QWidget *surface = pad.surface_widget();
+		const QImage drawn = surface->grab().toImage();
+		const QColor base = surface->palette().color(QPalette::Base);
+		/* An eighth's line, away from the cross where the finger last was. */
+		const int x = surface->width() / 8, y = surface->height() / 8 + 5;
+		const QColor line = most_off(drawn, QRect(x - 1, y, 3, 1), base);
+		QVERIFY2(contrast_of(line, base) >= 1.4, qPrintable(QStringLiteral("%1: the eighths %2 on %3, %4 to 1").arg(dark ? "dark" : "light", line.name(), base.name()).arg(contrast_of(line, base), 0, 'f', 2)));
 	}
 }
 
