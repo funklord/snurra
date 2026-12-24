@@ -363,6 +363,7 @@ private slots:
 	void a_deck_outlives_the_tile_that_reads_it();
 	void the_players_waveform_is_fine_and_cheap_maximized();
 	void a_decks_head_shows_its_tempo_key_and_time_left();
+	void every_layouts_deck_shows_its_numbers_whole();
 	void the_mixer_strips_are_each_decks_own();
 	void a_strips_spectrum_behind_its_eq_shows_the_eq_and_can_be_off();
 	void no_control_shows_twice_on_the_decks();
@@ -6339,6 +6340,78 @@ void embed_test::a_decks_head_shows_its_tempo_key_and_time_left() {
 	QVERIFY(!tile->playing());
 	tile->set_tempo(1.1f);
 	QTRY_COMPARE_WITH_TIMEOUT(head->bpm_text(), QStringLiteral("132.0"), 2000);
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
+}
+
+/*
+ * Each built-in layout's deck shows its tempo, key and time left whole,
+ * at a size it is made for: in Traktor's, at 1600 x 900, the BPM and the
+ * key were not drawn at all (Xvfb, 2026-12-24), the time and the tempo
+ * moved beside them -- the tunes loaded before the window was shown, as
+ * main() does, their numbers' parts never laid out again.
+ */
+void embed_test::every_layouts_deck_shows_its_numbers_whole() {
+#ifdef CONFIG_SNURRA_DJ
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("decks/layout"));
+	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("decks/layout")); });
+	QTemporaryDir dir;
+	const QString path = dir.filePath(QStringLiteral("numbers.wav"));
+	{
+		QFile file(path);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav_of(4 * 48000, [](int i) { return (i / 2400) % 2 ? 12000 : 0; }));
+	}
+	snurra_beat_grid grid;
+	grid.period = 24000;
+	grid.first = 0;
+	grid.confidence = 10;
+	grid.rate = 48000;
+	grid.key = 9;
+	snurra_cache_beats(path, -1, grid);
+	/* Each as a view opens with it chosen, and as it is switched to. */
+	for (const bool at_start : { true, false })
+		for (const QString &builtin : snurra_dj::builtin_layouts()) {
+			const QSize size = builtin == QLatin1String("phone") ? QSize(412, 683) : builtin == QLatin1String("phone-wide") ? QSize(860, 364) : QSize(1600, 900);
+			if (at_start) QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).setValue(QStringLiteral("decks/layout"), builtin);
+			else QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("decks/layout"));
+			/* At the start as snurra's main() opens it: the tunes given
+			 * loaded before the window is shown, and what the load asks
+			 * of the layouts answered while it is not. */
+			snurra_dj dj;
+			dj.resize(size);
+			snurra_media media;
+			media.path = path;
+			if (at_start) {
+				QVERIFY(dj.load(0, media));
+				QTest::qWait(300);
+			}
+			dj.show();
+			QVERIFY(QTest::qWaitForWindowExposed(&dj));
+			if (!at_start) {
+				QVERIFY(dj.load(0, media));
+				QString why;
+				QVERIFY2(dj.set_layout(builtin, &why), qPrintable(builtin + QStringLiteral(": ") + why));
+				dj.resize(size);
+			}
+			QWidget *deck = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"));
+			snurra_deck_head *head = deck->findChild<snurra_deck_head *>();
+			QVERIFY(head);
+			QTRY_COMPARE_WITH_TIMEOUT(head->bpm_text(), QStringLiteral("120.0"), 5000);
+			QTest::qWait(300);
+			for (const char *name : { "Tempo, beats a minute", "Key as heard", "Time left", "Tempo moved" }) {
+				QLabel *label = nullptr;
+				for (QLabel *one : deck->findChildren<QLabel *>())
+					if (one->accessibleName() == QLatin1String(name)) label = one;
+				QVERIFY2(label, name);
+				const int needs = label->fontMetrics().horizontalAdvance(label->text());
+				QVERIFY2(label->isVisible() && !label->text().isEmpty() && label->contentsRect().width() >= needs,
+				         qPrintable(QStringLiteral("%1 in %2%7: \"%3\" %4 wide of %5, %6").arg(QLatin1String(name), builtin, label->text())
+				                            .arg(label->contentsRect().width()).arg(needs).arg(label->isVisible() ? "shown" : "hidden")
+				                            .arg(at_start ? " at start" : "")));
+			}
+		}
 #else
 	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
 #endif

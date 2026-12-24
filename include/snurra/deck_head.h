@@ -58,6 +58,7 @@ public:
 
 private:
 	void refresh();
+	void relay_out_if_wider();
 
 	int m_deck;
 	QString m_empty_text;
@@ -65,6 +66,7 @@ private:
 	QPointer<snurra_tile> m_tile;
 	QPointer<snurra_tile> m_leader;
 	double m_apart;
+	int m_wide[4] = { -1, -1, -1, -1 };   /* the numbers' widths last laid out */
 	QWidget *m_phase;
 	QLabel *m_letter;
 	QLabel *m_title;

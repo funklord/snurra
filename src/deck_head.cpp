@@ -14,6 +14,8 @@
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QLayout>
+#include <QLoggingCategory>
 #include <QPainter>
 #include <QVBoxLayout>
 #include <QStyle>
@@ -21,6 +23,8 @@
 #include <QToolButton>
 
 #include <cmath>
+
+Q_LOGGING_CATEGORY(deck_head_log, "snurra.deck_head", QtInfoMsg)
 
 namespace {
 /*
@@ -270,6 +274,7 @@ void snurra_deck_head::refresh() {
 		m_tempo->clear();
 		m_left->clear();
 		m_play->setIcon(m_play->style()->standardIcon(QStyle::SP_MediaPlay));
+		relay_out_if_wider();
 		return;
 	}
 	const snurra_beat_grid grid = tile->beats_here();
@@ -288,6 +293,47 @@ void snurra_deck_head::refresh() {
 		m_left->clear();
 	}
 	m_play->setIcon(m_play->style()->standardIcon(tile->playing() ? QStyle::SP_MediaPause : QStyle::SP_MediaPlay));
+	relay_out_if_wider();
+}
+
+namespace {
+/* The layouts from `in` down to the one holding `part`, each made to
+ * reckon its items again; true where `part` is in `in`. */
+bool invalidate_down_to(QLayout *in, QWidget *part) {
+	if (!in) return false;
+	bool found = in->indexOf(part) >= 0;
+	for (int i = 0; !found && i < in->count(); ++i) found = invalidate_down_to(in->itemAt(i)->layout(), part);
+	if (found) in->invalidate();
+	return found;
+}
+}
+
+/*
+ * A number's text grown or shrunk: its part, and every row down to it,
+ * laid out again now. The tunes main() is given are loaded before the
+ * window is shown, and a part asked to lay itself out while hidden is
+ * dropped by Qt and not told again: in Traktor's deck -- title, BPM, key
+ * and time in a row of a column -- the row kept the widths of the empty
+ * labels, the BPM 10 px of its 45 and the key 34 of 61, so neither was
+ * drawn (Xvfb, 2026-12-24).
+ */
+void snurra_deck_head::relay_out_if_wider() {
+	QLabel *const numbers[4] = { m_bpm, m_key, m_tempo, m_left };
+	for (int i = 0; i < 4; ++i) {
+		const int wide = numbers[i]->sizeHint().width();
+		if (wide == m_wide[i]) continue;
+		m_wide[i] = wide;
+		QWidget *part = numbers[i]->parentWidget();
+		QWidget *deck = part ? part->parentWidget() : nullptr;
+		if (!deck || !deck->layout()) continue;
+		/* The part's own wish first, then every row down to it. */
+		if (part->layout()) part->layout()->invalidate();
+		part->updateGeometry();
+		if (!invalidate_down_to(deck->layout(), part)) continue;
+		/* And laid out again now: told only, the row kept its widths. */
+		deck->layout()->setGeometry(deck->rect());
+		qCDebug(deck_head_log, "deck %c: a number %d px wide, its row laid out again", char('A' + m_deck), wide);
+	}
 }
 
 QString snurra_deck_head::bpm_text() const { return m_bpm->text(); }
