@@ -389,6 +389,7 @@ private slots:
 	void a_track_pulled_out_leaves_the_panel_and_starts_at_its_start();
 	void a_lane_put_in_plays_in_time_with_the_one_it_comes_in_on();
 	void a_window_dragged_over_a_player_is_shown_where_it_will_land();
+	void at_the_screens_left_edge_the_strips_leave_the_lanes_where_they_are();
 	void a_track_let_go_outside_a_window_comes_in_at_the_time_it_is_over();
 	void a_file_dragged_over_a_player_is_shown_where_it_will_land();
 	void a_lanes_strip_mutes_solos_and_levels_it();
@@ -2239,6 +2240,84 @@ void embed_test::a_track_let_go_outside_a_window_comes_in_at_the_time_it_is_over
 	QVERIFY2(right >= 19000000, qPrintable(QStringLiteral("let go past the right at %1 us").arg(right)));
 	const qint64 left = let_go("left.wav", QPoint(-40, a->geometry().center().y()));
 	QCOMPARE(left, qint64(0));
+}
+
+/*
+ * A window at the screen's left edge, a window dragged over it (sec 3b,
+ * "A strip at each lane's left"): the strips' column coming with the
+ * preview stands past the edge rather than move the lanes right under the
+ * pointer; given up, the window stands where it stood; let go, the second
+ * lane in, the column is on the screen again, nothing pointed at then.
+ */
+void embed_test::at_the_screens_left_edge_the_strips_leave_the_lanes_where_they_are() {
+	QTemporaryDir dir;
+	QStringList paths;
+	for (int i = 0; i < 2; ++i) {
+		paths << dir.filePath(QStringLiteral("%1.wav").arg(i));
+		QFile file(paths.last());
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav_of(48000 * (i == 0 ? 40 : 15), [i](int at) { return int(6000 * std::sin(at * 0.01 * (i + 1))); }));
+	}
+	snurra_node node;
+	QVERIFY(node.listen());
+	snurra_tile_state a_state;
+	a_state.source = paths.at(0);
+	a_state.duration_us = 40000000;
+	a_state.sampled_at_us = snurra_clock_us();
+	snurra_tile *a = node.add_tile(a_state);
+	node.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&node));
+	node.move(node.screen()->availableGeometry().left() + (node.x() - node.frameGeometry().x()), 100);
+	QTRY_COMPARE_WITH_TIMEOUT(node.frameGeometry().left(), node.screen()->availableGeometry().left(), 2000);
+	QTRY_VERIFY_WITH_TIMEOUT(a->length_frames() > 0, 5000);
+	QTest::qWait(300);
+	QWidget *column = node.findChild<QWidget *>(QStringLiteral("snurra-strip-room"));
+	QVERIFY(column && column->isHidden());
+	const int a_left = a->mapToGlobal(QPoint()).x();
+	const QRect before = node.geometry();
+	snurra_tile_state b;
+	b.source = paths.at(1);
+	b.duration_us = 15000000;
+	b.sampled_at_us = snurra_clock_us();
+	snurra_wire::message preview;
+	preview.type = snurra_wire::PREVIEW;
+	preview.path = QStringLiteral("/nowhere");
+	preview.states << b;
+	preview.frame = QRect(node.mapToGlobal(QPoint(a->geometry().left() + a->width() / 4, a->geometry().center().y())), QSize(1, 1));
+	QLocalSocket giver;
+	giver.connectToServer(node.socket_path());
+	QVERIFY(giver.waitForConnected(2000));
+	giver.write(snurra_wire::encode(preview));
+	giver.flush();
+	QTRY_VERIFY_WITH_TIMEOUT(!column->isHidden(), 3000);
+	QTest::qWait(300);
+	QVERIFY2(std::abs(a->mapToGlobal(QPoint()).x() - a_left) <= 1,
+	         qPrintable(QStringLiteral("A at %1 on the screen, was at %2; the column %3 wide").arg(a->mapToGlobal(QPoint()).x()).arg(a_left).arg(column->width())));
+	/* Given up: where it stood. */
+	snurra_wire::message gone;
+	gone.type = snurra_wire::PREVIEW;
+	gone.path = preview.path;
+	giver.write(snurra_wire::encode(gone));
+	giver.flush();
+	QTRY_VERIFY_WITH_TIMEOUT(column->isHidden(), 3000);
+	QTRY_COMPARE_WITH_TIMEOUT(node.geometry().topLeft(), before.topLeft(), 3000);
+	QCOMPARE(a->mapToGlobal(QPoint()).x(), a_left);
+	/* Shown again and let go: the column on the screen, beside two lanes. */
+	giver.write(snurra_wire::encode(preview));
+	giver.flush();
+	QTRY_VERIFY_WITH_TIMEOUT(!column->isHidden(), 3000);
+	snurra_wire::message offer;
+	offer.type = snurra_wire::OFFER;
+	offer.token = QStringLiteral("left-edge");
+	offer.states << b;
+	offer.frame = preview.frame;
+	giver.write(snurra_wire::encode(offer));
+	giver.flush();
+	QTRY_COMPARE_WITH_TIMEOUT(node.tile_count(), 2, 3000);
+	QTRY_COMPARE_WITH_TIMEOUT(lane_strips(&node).size(), 2, 3000);
+	QTRY_VERIFY2_WITH_TIMEOUT(node.frameGeometry().left() >= node.screen()->availableGeometry().left(),
+	                          qPrintable(QStringLiteral("the window at %1").arg(node.frameGeometry().left())), 3000);
+	QVERIFY(column->mapToGlobal(QPoint()).x() >= node.screen()->availableGeometry().left());
 }
 
 /*

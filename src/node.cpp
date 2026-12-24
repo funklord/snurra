@@ -1644,7 +1644,20 @@ void snurra_node::keep_on_screen() {
 	if (!on || !isWindow() || !isVisible()) return;
 	const QRect room = on->availableGeometry();
 	const QRect frame = frameGeometry();
-	const int x = std::max(room.left(), std::min(frame.x(), room.right() + 1 - frame.width()));
+	/* While a window dragged over it is shown coming (preview_join), the
+	 * strips' column that came with it may stand past the screen's left
+	 * edge: brought back on, a window at the edge had its lanes move right
+	 * by the column under the pointer, and the time pointed at with them.
+	 * Once the preview is taken or given up, the column is on the screen
+	 * again -- nothing is pointed at then. */
+	int left = room.left();
+	const bool previewed = m_phantom_to > m_phantom_from && m_preview && !m_preview_by_drag;
+	if (previewed && m_strip_room && !m_strip_room->isHidden()) {
+		left -= m_strip_room->minimumWidth();
+		if (frame.x() < room.left())
+			qCDebug(node_log, "the strips' column past the screen's left edge by %d px while a window is shown coming", room.left() - frame.x());
+	}
+	const int x = std::max(left, std::min(frame.x(), room.right() + 1 - frame.width()));
 	const int y = std::max(room.top(), std::min(frame.y(), room.bottom() + 1 - frame.height()));
 	if (x != frame.x() || y != frame.y()) move(pos() + QPoint(x - frame.x(), y - frame.y()));
 }

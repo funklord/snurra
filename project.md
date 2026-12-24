@@ -1659,9 +1659,21 @@ a phone could never identify). **Identify**, a button in the
   with only the move given back, a preview given up left the window
   further right at each one (not the column's width taken off either --
   its coming may have been met from room the window had, or at the
-  screen's edge, where it cannot grow left). A window at
-  the screen's left edge cannot grow there, and its lanes still move
-  right by the column (open). Tested in `a_lanes_strip_mutes_solos_and_levels_it` (with the
+  screen's edge, where it cannot grow left). **At the screen's left
+  edge**, a window dragged over it shown coming, the column stands past
+  the edge for as long as the preview does, the lanes kept under the
+  pointer (`keep_on_screen` let it, by the column's width, and nothing
+  else); taken or given up, the window is on the screen again, the column
+  in sight -- the lanes then move right by it, nothing pointed at any
+  more (2026-12-24: brought back onto the screen at once, its lanes moved
+  right under the pointer and the time pointed at with them;
+  `at_the_screens_left_edge_the_strips_leave_the_lanes_where_they_are`,
+  failing without). Rejected: growing right there, as under a drag and
+  drop -- it keeps the column in sight but moves the lanes under the
+  hand all the same, which was the fault; and not showing the column in
+  the preview there, which the drop would then change. A window
+  manager that will not place a window past the edge leaves it as it
+  was. Tested in `a_lanes_strip_mutes_solos_and_levels_it` (with the
   mixes not applied, it fails). **On the decks** (sec 3f), a player
   opened onto them takes its lanes' strips too: each conducted deck's mix
   is its crossfader side times its track's lane gain
