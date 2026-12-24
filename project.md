@@ -1904,10 +1904,12 @@ a phone could never identify). **Identify**, a button in the
     state is the longer for it, so a handover between this build and an
     older one fails, as with the strip itself. On a finger the knob is a
     finger's size and goes with the name, shown where the lane is two
-    fingers tall. **Not yet on the decks**: a window following the decks
-    sends a pan moved (`follow_changed`), and the decks keep and apply
-    the level, mute and solo but not the pan -- `src/dj.cpp`'s CHANGE
-    handler and its decks' mix are where it goes
+    fingers tall. **On the decks too** (2026-12-24): a window following
+    the decks sends a pan moved (`follow_changed`), and the decks keep
+    it with the level, mute and solo and pan each deck the player
+    conducts as its lane stands (`apply_crossfader`;
+    `the_decks_take_the_lanes_strips_of_the_player_they_play`, a lane
+    handed over panned and one panned in the following window)
     (`a_lanes_strip_has_a_meter_and_a_pan`; with the peak not held,
     the meter stays at its floor, and with the pan not in the render,
     the right side sounds).

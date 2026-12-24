@@ -1600,7 +1600,23 @@ public:
 			if (lane != 1.0f && mix != decks[i]->tile->deck()->mix())
 				qCDebug(decks_log, "deck %d: its lane's strip lets %.2f through, its mix %.3f", i, double(lane), double(mix));
 			decks[i]->tile->deck()->set_mix(mix);
+			/* And the lane's pan, as the player's window pans it: a deck
+			 * the player conducts sounds where its lane stands. */
+			if (track >= 0 && size_t(track) < score->states.size()) {
+				const float pan = float(lane_pan_of(size_t(track))) / 100.0f;
+				if (pan != decks[i]->tile->deck()->pan()) {
+					qCDebug(decks_log, "deck %d: its lane's strip pans it %.2f", i, double(pan));
+					decks[i]->tile->deck()->set_pan(pan);
+				}
+			}
 		}
+	}
+	/* The pan of track `track`'s lane, which its lane's first track says,
+	 * the states in timeline order (as snurra_lane_gains reads them). */
+	int lane_pan_of(size_t track) const {
+		size_t first = track;
+		while (first > 0 && score->states[first - 1].row == score->states[track].row) --first;
+		return score->states[first].lane_pan;
 	}
 	/*
 	 * Which side of the crossfader a deck is on (sec 3f: "which deck slot
@@ -2837,10 +2853,11 @@ void snurra_dj_private::take_change(const QList<snurra_tile_state> &states) {
 			kept.offset_us = now.offset_us;
 			timing = true;
 		}
-		if (now.lane_level != was.lane_level || now.lane_muted != was.lane_muted || now.lane_solo != was.lane_solo) {
+		if (now.lane_level != was.lane_level || now.lane_muted != was.lane_muted || now.lane_solo != was.lane_solo || now.lane_pan != was.lane_pan) {
 			kept.lane_level = now.lane_level;
 			kept.lane_muted = now.lane_muted;
 			kept.lane_solo = now.lane_solo;
+			kept.lane_pan = now.lane_pan;
 			lanes = true;
 		}
 	}

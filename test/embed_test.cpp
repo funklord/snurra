@@ -14389,6 +14389,7 @@ void embed_test::the_decks_take_the_lanes_strips_of_the_player_they_play() {
 		tone.playing = true;
 		tone.sampled_at_us = now;
 		tone.lane_muted = i == 1;
+		tone.lane_pan = i == 0 ? -60 : 0;   /* the first lane to the left */
 		offer.states << tone;
 	}
 	{
@@ -14411,6 +14412,9 @@ void embed_test::the_decks_take_the_lanes_strips_of_the_player_they_play() {
 	QTRY_VERIFY_WITH_TIMEOUT(deck_tile(heard)->playing() && deck_tile(muted)->playing(), 3000);
 	QCOMPARE(deck_tile(muted)->deck()->mix(), 0.0f);
 	QVERIFY(deck_tile(heard)->deck()->mix() > 0.5f);
+	/* The first lane panned left in the player: so on its deck. */
+	QTRY_COMPARE_WITH_TIMEOUT(deck_tile(heard)->deck()->pan(), -0.6f, 3000);
+	QCOMPARE(deck_tile(muted)->deck()->pan(), 0.0f);
 	/* Its fader where the track's level has it: no hand on it to read. */
 	QCOMPARE(deck_tile(muted)->level(), 100);
 	QTRY_VERIFY_WITH_TIMEOUT(deck_tile(heard)->deck()->heard_gain() > 0.5f, 3000);
@@ -14438,6 +14442,12 @@ void embed_test::the_decks_take_the_lanes_strips_of_the_player_they_play() {
 	QTest::mouseClick(solo, Qt::LeftButton);
 	QTRY_COMPARE_WITH_TIMEOUT(deck_tile(heard)->deck()->mix(), 0.0f, 3000);
 	QVERIFY(deck_tile(muted)->deck()->mix() > 0.5f);
+	/* Panned right there, the second lane's deck is too. */
+	QDial *pan = lane_strips(&node).at(1)->findChild<QDial *>(QStringLiteral("snurra-lane-pan"));
+	QVERIFY(pan);
+	pan->setValue(50);
+	QTRY_COMPARE_WITH_TIMEOUT(deck_tile(muted)->deck()->pan(), 0.5f, 3000);
+	QCOMPARE(deck_tile(heard)->deck()->pan(), -0.6f);
 	/* The window itself stays silent: the decks are heard. */
 	for (snurra_tile *tile : node.findChildren<snurra_tile *>()) QCOMPARE(tile->deck()->mix(), 0.0f);
 #else
