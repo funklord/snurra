@@ -124,6 +124,7 @@ void snurra_mixer::set_deck_count(int count) {
 			return knob;
 		};
 		one.gain = dial(tr("GAIN"), tr("gain"), -12, 12);
+		snurra_say_db(one.gain);
 		/* Made first, so everything after it is drawn over it: behind
 		 * the EQ's knobs, low to high across them, as behind a tile's. */
 #ifdef CONFIG_SNURRA_EQ_LINE
@@ -195,6 +196,7 @@ void snurra_mixer::set_deck_count(int count) {
 		one.fader = fader;
 		one.fader->setRange(0, 100);
 		one.fader->setAccessibleName(tr("Deck %1 fader").arg(letter));
+		snurra_say_percent(fader);
 		one.fader->setMinimumHeight(size * 2);
 		column->addWidget(one.fader, 1, Qt::AlignHCenter);
 		one.cue = new QToolButton(one.box);
@@ -305,6 +307,7 @@ snurra_mixer::master_strip snurra_master_strip(QWidget *parent, snurra_engine *e
 	level_knob->setFixedSize(size, size);
 	level_knob->setNotchesVisible(true);
 	level_knob->setAccessibleName(QObject::tr("Master level"));
+	snurra_say_percent(level_knob);
 	level->addWidget(level_knob, 0, Qt::AlignHCenter);
 	level->addStretch(1);
 	m_master.level = level_knob;

@@ -109,6 +109,10 @@ snurra_follower_rack::snurra_follower_rack(std::function<snurra_engine *()> engi
 	m_outer->setContentsMargins(0, 0, 0, 0);
 	m_scroll = new QScrollArea(this);
 	m_scroll->setObjectName(QStringLiteral("snurra-follower-devices"));
+	/* Tab goes to the followers' controls, each brought into sight, and
+	 * not to the pane first; named for a screen reader. */
+	m_scroll->setFocusPolicy(Qt::NoFocus);
+	m_scroll->setAccessibleName(tr("Followers"));
 	m_scroll->setFrameShape(QFrame::NoFrame);
 	m_scroll->setWidgetResizable(true);
 	QWidget *body = new QWidget;

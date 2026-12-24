@@ -992,6 +992,7 @@ protected:
 	}
 	void paintEvent(QPaintEvent *event) override {
 		QTreeView::paintEvent(event);
+		snurra_paint_list_focus(this);
 		if (m_place < 0) return;
 		QPainter painter(viewport());
 		painter.fillRect(QRect(0, m_place - 1, viewport()->width(), 3), palette().highlight());
@@ -1122,6 +1123,10 @@ public:
 	}
 
 protected:
+	void paintEvent(QPaintEvent *event) override {
+		QTableWidget::paintEvent(event);
+		snurra_paint_list_focus(this);
+	}
 	void startDrag(Qt::DropActions) override {
 		const QStringList paths = chosen();
 		if (paths.isEmpty()) return;
@@ -1154,6 +1159,8 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 	setWindowTitle(tr("snurra -- music"));
 	m_search = new QLineEdit(this);
 	m_search->setPlaceholderText(tr("Search"));
+	/* What a screen reader calls it: Qt reads no placeholder. */
+	m_search->setAccessibleName(tr("Search the music"));
 	m_search->setToolTip(tr("Every word found in a tune's name, artist, folder, album, genre or year. \"Two words\" in quotes as they stand, "
 	                        "-word without it, and in one column: artist:name, key:8A, key:~8A for what mixes with it, bpm:124, bpm:120-128, bpm:>120, released:1990-1999, catchy:>=60, "
 	                        "plays:>3, played:<30d (within 30 days), -played:<1y, added:<2w, added:2026-12, rating:>=4, colour:red"));
@@ -1216,6 +1223,8 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 		sort_now();
 	});
 	m_view = new library_view(this, this);
+	m_view->setAccessibleName(tr("Music"));
+	m_view->header()->setAccessibleName(tr("Columns: a click sorts by one"));
 	m_indentation = m_view->indentation();
 	/* Before the view has the model: its own slot, first, forgets what it
 	 * shows, and there was no row at the top to ask for. */
@@ -1300,7 +1309,13 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 	m_view->setContextMenuPolicy(Qt::CustomContextMenu);
 	connect(m_view, &QWidget::customContextMenuRequested, this, [this](const QPoint &at) {
 		const QStringList paths = chosen();
-		if (paths.isEmpty()) return;
+		if (paths.isEmpty()) {
+			/* Nothing chosen: the order alone. */
+			QMenu menu(this);
+			add_sort_menu(&menu);
+			snurra_exec_menu(&menu, this, m_view->viewport()->mapToGlobal(at));
+			return;
+		}
 		bool all_played = true;
 		for (const QString &path : paths) all_played = all_played && snurra_played_lately(snurra_played_at(path));
 		QMenu menu(this);
@@ -1418,6 +1433,7 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 #endif
 		if (on_menu) on_menu(menu, paths);
 		menu.addSeparator();
+		add_sort_menu(&menu);
 		add_ahead_menu(&menu);
 		snurra_add_names_menu(&menu);
 		snurra_exec_menu(&menu, this, m_view->viewport()->mapToGlobal(at));
@@ -1485,6 +1501,8 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 		usual->setObjectName(QStringLiteral("snurra-fields-usual"));
 		usual->setEnabled(!m_fields.isEmpty());
 		connect(usual, &QAction::triggered, this, [this] { choose_fields({}); });
+		menu.addSeparator();
+		add_sort_menu(&menu);
 		/* And here, where "More" is folded away: a wide window has none. */
 		menu.addSeparator();
 		add_related_menu(&menu);
@@ -1686,12 +1704,15 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 		m_related_list = new library_related_list(this, m_related);
 		m_related_list->setObjectName(QStringLiteral("snurra-related-list"));
 		m_related_list->setAccessibleName(tr("Related tunes"));
+		m_related_list->horizontalHeader()->setAccessibleName(tr("Columns of the related tunes"));
 		m_related_list->setHorizontalHeaderLabels({ tr("Name"), tr("BPM"), tr("Key") });
 		m_related_list->verticalHeader()->hide();
 		m_related_list->horizontalHeader()->setDefaultAlignment(Qt::AlignLeft | Qt::AlignVCenter);   /* as the list's */
 		m_related_list->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
 		for (int at : { 1, 2 }) m_related_list->horizontalHeader()->setSectionResizeMode(at, QHeaderView::ResizeToContents);
 		m_related_list->setShowGrid(false);
+		/* Tab goes on past it, as past the list; the arrows go along it. */
+		m_related_list->setTabKeyNavigation(false);
 		m_related_list->setWordWrap(false);
 		m_related_list->setSelectionBehavior(QAbstractItemView::SelectRows);
 		m_related_list->setSelectionMode(QAbstractItemView::ExtendedSelection);
@@ -1707,6 +1728,7 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 	m_split->setStretchFactor(0, 1);
 	m_split->setStretchFactor(1, 0);
 	m_split->installEventFilter(new related_room_watch(m_split, [this] { place_related(); }));
+	m_split->handle(1)->setAccessibleName(tr("Between the list and the related tunes, dragged"));
 	/* Asked to play as the list's are: the deck view loads a deck. */
 	connect(m_related_list, &QAbstractItemView::activated, this, [this](const QModelIndex &at) {
 		const QString path = at.siblingAtColumn(0).data(Qt::UserRole).toString();
@@ -1873,6 +1895,7 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 	crates_menu->setTitle(crates_button->text());
 	m_crates = crates_button;
 	fold_buttons();
+	tab_in_order();
 
 	on_dropped_nowhere = [](const QStringList &paths, const QPoint &) {
 		/* A new snurra opens where the pointer is (main.cpp), so there. */
@@ -3544,7 +3567,7 @@ QPixmap snurra_library::sign_of(int kind, bool played, const QColor &colour) con
 		painter.setPen(Qt::NoPen);
 		painter.setBrush(accent);
 		painter.drawRoundedRect(QRectF(0, 0, film, size), size / 6.0, size / 6.0);
-		painter.setBrush(palette().color(QPalette::HighlightedText));
+		painter.setBrush(snurra_mark_on(palette().color(QPalette::HighlightedText), accent));
 		painter.drawPolygon(QPolygonF{ QPointF(film * 0.36, size * 0.22), QPointF(film * 0.36, size * 0.78), QPointF(film * 0.72, size * 0.5) });
 	} else if (kind == 1) {
 		/* An eighth note: its head, its stem, its flag. */
@@ -4042,7 +4065,35 @@ QPushButton *snurra_library::add_button(const QString &text, const QString &tip)
 	 * the views' buttons, "List", then it, then "Folders" and "Tree". */
 	QHBoxLayout *top = static_cast<QHBoxLayout *>(layout()->itemAt(0)->layout());
 	top->insertWidget(top->indexOf(m_folder_button), made);
+	tab_in_order();
 	return made;
+}
+
+void snurra_library::add_sort_menu(QMenu *into) {
+	QMenu *sort = into->addMenu(tr("Sort by"));
+	sort->setObjectName(QStringLiteral("snurra-sort-by"));
+	const QHeaderView *header = m_view->header();
+	for (int column = 0; column < COLUMNS; ++column) {
+		if (header->isSectionHidden(column)) continue;
+		const bool now = header->sortIndicatorSection() == column;
+		QAction *one = sort->addAction(m_model->headerData(column, Qt::Horizontal).toString());
+		one->setObjectName(QStringLiteral("snurra-sort-%1").arg(QLatin1String(FIELD[column])));
+		one->setCheckable(true);
+		one->setChecked(now);
+		/* Again on the one sorted by, the other way, as the header's click. */
+		connect(one, &QAction::triggered, this, [this, column, now] {
+			const Qt::SortOrder order = now && m_view->header()->sortIndicatorOrder() == Qt::AscendingOrder ? Qt::DescendingOrder : Qt::AscendingOrder;
+			qCDebug(library_log, "sorted from the menu by column %d, %s", column, order == Qt::AscendingOrder ? "up" : "down");
+			m_view->sortByColumn(column, order);
+		});
+	}
+}
+
+void snurra_library::tab_in_order() {
+	const QHBoxLayout *top = static_cast<QHBoxLayout *>(layout()->itemAt(0)->layout());
+	QList<QWidget *> order = snurra_widgets_of(top);
+	order << snurra_widgets_of(m_folder_bar->layout()) << m_view << m_related_list;
+	snurra_tab_along(order);
 }
 
 QString snurra_library::current() const {

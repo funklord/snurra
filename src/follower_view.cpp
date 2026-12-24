@@ -113,7 +113,7 @@ void snurra_follower_view::paintEvent(QPaintEvent *) {
 		painter.drawLine(QPointF(x, begins ? 0 : top), QPointF(x, height()));
 		if (begins && beat >= 0) painter.drawText(QPointF(x + 4, fontMetrics().ascent() + 1), QString::number(beat / 4 + 1));
 	}
-	painter.setPen(QPen(QColor(0xe0, 0x30, 0x30), 2));
+	painter.setPen(QPen(snurra_mark_on(QColor(0xe0, 0x30, 0x30), palette().color(QPalette::Base)), 2));
 	painter.drawLine(QPointF(x_of(m_now), 0), QPointF(x_of(m_now), height()));
 	/* What it keeps time by, said at the right. */
 	const snurra_follower::lead_t lead = one->lead();

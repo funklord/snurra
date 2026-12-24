@@ -27,6 +27,7 @@ Q_LOGGING_CATEGORY(follower_panel_log, "snurra.follower.panel", QtInfoMsg)
 
 namespace {
 QSettings settings() { return QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")); }
+const char *const NOTES[12] = { "C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B" };
 }
 
 snurra_follower_panel::snurra_follower_panel(const char *word, int number, const words_t &words, const std::vector<knob_spec> &knobs,
@@ -160,6 +161,7 @@ snurra_follower_panel::snurra_follower_panel(const char *word, int number, const
 		fader->setToolTip(tr("Level: how loud it is; a double-click puts it back"));
 		fader->setRange(about.least, about.most);
 		fader->set_home(about.home);
+		snurra_say_percent(fader);
 		fader->setValue(kept.value(QStringLiteral("%1/level").arg(m_word), about.home).toInt());
 		/* Two lines at least: a phone turned has no more to give. */
 		fader->setMinimumHeight(fontMetrics().height() * 2);
@@ -173,6 +175,7 @@ snurra_follower_panel::snurra_follower_panel(const char *word, int number, const
 	dynamics->setAccessibleName(tr("%1 dynamics").arg(m_on->text()));
 	dynamics->setToolTip(tr("Dynamics: left, always as loud as its level; right, as loud as the music is, quiet in its breaks and under the decks' faders"));
 	dynamics->setRange(0, 100);
+	snurra_say_percent(dynamics);
 	dynamics->setNotchesVisible(true);
 	dynamics->setFixedSize(fontMetrics().height() * 5 / 2, fontMetrics().height() * 5 / 2);
 	dynamics->setValue(kept.value(QStringLiteral("%1/dynamics").arg(m_word), 0).toInt());
@@ -191,6 +194,13 @@ snurra_follower_panel::snurra_follower_panel(const char *word, int number, const
 		knob->setToolTip(about.says);
 		knob->setRange(about.least, about.most);
 		knob->setNotchesVisible(true);
+		/* Said to a screen reader as its word shows it, a share in
+		 * hundredths as a per cent. */
+		snurra_say_value(knob, [name = about.name, least = about.least](int value) {
+			if (qstrcmp(name, "lowest") == 0) return QLatin1String(NOTES[((value % 12) + 12) % 12]) + QString::number(value / 12 - 1);
+			if (qstrcmp(name, "phrase") == 0) return tr("%n bar(s)", nullptr, 1 << std::clamp(value, 0, 4));
+			return tr("%1 %").arg(least < 0 && value > 0 ? QStringLiteral("+%1").arg(value) : QString::number(value));
+		});
 		const int home = about.home;
 		knob->set_home(home);
 		knob->setValue(kept.value(QStringLiteral("%1/%2").arg(m_word, QLatin1String(about.name)), home).toInt());
@@ -231,6 +241,10 @@ snurra_follower_panel::snurra_follower_panel(const char *word, int number, const
 	m_groups->addStretch(1);
 	m_scroll = new QScrollArea(this);
 	m_scroll->setObjectName(QStringLiteral("snurra-%1-knobs").arg(m_word));
+	/* No stop of its own for Tab, which goes to the knobs in it and
+	 * brings each into sight; named for a screen reader. */
+	m_scroll->setFocusPolicy(Qt::NoFocus);
+	m_scroll->setAccessibleName(tr("%1's knobs").arg(m_on->text()));
 	m_scroll->setFrameShape(QFrame::NoFrame);
 	m_scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
 	m_scroll->setWidgetResizable(true);
@@ -484,10 +498,6 @@ void snurra_follower_panel::use_style(const style_spec &style) {
 int snurra_follower_panel::choice() const { return m_list.box ? std::max(0, m_list.box->currentIndex()) : 0; }
 
 int snurra_follower_panel::pattern() const { return m_patterns.box ? std::max(0, m_patterns.box->currentIndex()) : 0; }
-
-namespace {
-const char *const NOTES[12] = { "C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B" };
-}
 
 QString snurra_follower_panel::shown(const knob_t &one, int value) const {
 	/* Those not in hundredths, by name: the same in every follower. */

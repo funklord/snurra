@@ -46,11 +46,15 @@ snurra_eq_knobs::snurra_eq_knobs(QWidget *parent, const QString &who, bool with_
 	high = knob(0, 0, tr("HI"), tr("high"), KILL_STEP, 100, high_name);
 	mid = knob(0, 1, tr("MID"), tr("mid"), KILL_STEP, 100, mid_name);
 	low = knob(1, 0, tr("LOW"), tr("low"), KILL_STEP, 100, low_name);
+	/* Said to a screen reader in dB, the kill as one. */
+	for (snurra_knob *band : { high, mid, low })
+		snurra_say_value(band, &snurra_eq_knobs::band_said);
 	if (with_filter) {
 		/* A DJ mixer's one-knob filter, beside the low as Traktor's sits
 		 * under its EQ: left a low pass, right a high pass, the middle
 		 * none. */
 		filter = knob(1, 1, tr("FILTER"), tr("filter"), -100, 100, filter_name);
+		snurra_say_value(filter, &snurra_eq_knobs::filter_said);
 	} else {
 		/* Its place kept, so the master's three sit where a deck's do. */
 		grid->setColumnMinimumWidth(1, size);
@@ -98,6 +102,16 @@ void snurra_eq_knobs::set_knob_size(int size) {
 float snurra_eq_knobs::db_of(int step) {
 	if (step <= KILL_STEP) return SNURRA_EQ_KILL;
 	return step >= 0 ? float(step) / 100 * 6 : float(step) / 99 * 24;
+}
+
+QString snurra_eq_knobs::band_said(int step) {
+	if (step <= KILL_STEP) return tr("killed");
+	return tr("%1 dB").arg(double(db_of(step)), 0, 'f', 1);
+}
+
+QString snurra_eq_knobs::filter_said(int step) {
+	if (step == 0) return tr("off");
+	return step < 0 ? tr("low pass, %1 %").arg(-step) : tr("high pass, %1 %").arg(step);
 }
 
 int snurra_eq_knobs::step_of(float db) {

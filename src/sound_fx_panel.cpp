@@ -161,6 +161,7 @@ snurra_sound_fx_panel::snurra_sound_fx_panel(std::function<snurra_engine *()> en
 		knob->setRange(0, 100);
 		knob->setMinimumSize(44, 44);
 		knob->setMaximumSize(64, 64);
+		snurra_say_percent(knob);
 		m_params[size_t(i)] = knob;
 		knobs->addWidget(knob);
 		connect(knob, &QDial::valueChanged, this, [this, i](int value) {
@@ -187,6 +188,7 @@ snurra_sound_fx_panel::snurra_sound_fx_panel(std::function<snurra_engine *()> en
 		made->set_home(home);
 		made->setMinimumSize(44, 44);
 		made->setMaximumSize(64, 64);
+		snurra_say_percent(made);
 		bottom->addWidget(made);
 		return made;
 	};

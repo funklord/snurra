@@ -7707,6 +7707,115 @@ as a line, and closed, the rating goes on.
 Tested in `the_set_is_rated_as_it_plays`: a loop 100, notes never the
 same 17, silence nothing.
 
+## 3m. Accessibility: a screen reader, the keyboard, contrast, text size {#accessibility}
+
+Status:  settled 2026-12-24 (the pass; what dj.cpp needs is open below)
+Decides: accessibility
+
+snurra is to exceed rekordbox, Serato, Traktor, Engine DJ, VirtualDJ and
+Mixxx in every metric (the holder, 2026-12-24), and accessibility, where
+none of them is strong, is a place to lead. The rules, each held by a
+test in `embed_test.cpp`:
+
+- **Every control says what it is.** A button, knob, fader, list, field
+  or drawn part a person can reach has an accessible name, in `tr()`
+  (`a_screen_reader_names_every_control` walks the library, the player's
+  window with its controls out, and the decks on a desktop and in each of
+  a phone's sections). Qt reads no placeholder, so a field is named; a
+  list's header and a splitter's handle are named too. A list to choose
+  from (`snurra_choice`) is read by its own name, what is chosen as its
+  value: Qt names one on Linux and Android by its choice alone -- the
+  effect's beats were read as "1" -- leaving the name to a label's
+  relation, which TalkBack never reads.
+- **A knob and a fader say their value in words**, not a step of their
+  range: `snurra_say_value()` (controls.h) gives one its words -- "-3.0
+  dB", "killed", "low pass, 40 %", "75 %", "1:23 of 4:00" -- through an
+  accessible interface of snurra's own for its knob, its fader and
+  `snurra_slider`, which also turns one a step for a reader's gesture
+  (`a_screen_reader_hears_values_in_words`). Its own classes, because Qt
+  asks its accessibility factories by the class's name and QApplication
+  puts its own in: Qt 6.8 asks them in the order they were put in, 6.12
+  the last first, so a factory of snurra's answering for QSlider or
+  QWidget wins on neither for sure, and one answering for a class of
+  snurra's own wins on both (a stock QSlider given words was still read
+  as its number). Qt's own
+  said an EQ knob 3 dB down as -12. TalkBack reads the words as the value
+  (Qt's android a11y reads a value's text); Qt's AT-SPI, to 6.12, has no
+  words for a value, only its number, so on Linux the words lead the
+  description, where Orca reads them after the number. A knob with no
+  name is read by its caption.
+- **What snurra draws says what it shows**: `snurra_say_state()` on a
+  `snurra_drawn` -- the waveform the track and the time in it, the set's
+  timeline its clock and bar, a lane's meter its level, the touch pad
+  where the finger is.
+- **The keyboard reaches every control, and shows where it is**
+  (`the_keyboard_reaches_every_control_and_shows_where_it_is`): Tab from
+  the first stop comes round again, nothing keeps it, every control that
+  takes the focus is a stop, each drawn otherwise while it has it, in the
+  order things are read. The player's window takes mplayer's keys, so
+  nothing in a tile took the focus at all, and a keyboard could reach
+  none of its controls: now each takes it from Tab alone, never from a
+  click (`snurra_tab_only()`), so a knob clicked still keeps no arrows;
+  a control Tab went to has its own keys, the rest going on to the
+  window; Escape there gives the keys back to the window rather than
+  closing it; and the window has the focus from the first, so the first
+  control is not pressed by space. A pane that scrolls is no stop of its
+  own. A list with the focus and no row in sight to show it on gets a
+  line in the highlight round it (`snurra_paint_list_focus()`); the
+  library's buttons go left to right as they are seen, then the list,
+  then the related tunes (they were made in another order). A list's
+  header takes no focus, as Qt has it: what a click on it does -- the
+  order -- is on the list's own menu too, "Sort by", which the keyboard's
+  menu key opens. Of buttons that exclude each other, the library's
+  views, Tab goes to the one chosen and the arrows to the rest, as Qt
+  has them.
+- **Words and marks read**, as WCAG AA has it: 4.5 to 1 for words, 3 for
+  a mark that has to be seen
+  (`the_words_and_marks_read_on_a_light_and_a_dark_desktop`). The player
+  keeps the desktop's palette readable (`snurra_readable()`,
+  `snurra_keep_readable()`): a pair that reads stays as the desktop has
+  it; one that does not is moved the least that reaches 4.5, its hue
+  kept -- Fusion's light highlight #308cc6 under white was 3.7 (to
+  #2a7bad), qtkit's dark #3d7eb8 4.3, Fusion's placeholder (the text at
+  half strength) 4.0. A host linking the library keeps its own palette.
+  snurra's own colours go through `snurra_mark_on()`, which darkens or
+  lightens one on its ground until it stands 3 to 1, and
+  `snurra_ink_on()`, black or white for words on a colour: a hot cue's
+  number was white on its blue at 2.8, the cue's orange 2.2 and a loop's
+  green 2.4 on a light waveform, the part of a waveform to come 2.8, a
+  lane meter's yellow and green 2.2 and 2.9. `snurra_text_on()` holds a
+  knob's caption to 4.5 now, by contrast rather than by lightness.
+- **Letters as large as the desktop's or half again** fit:
+  `nothing_is_cut_with_letters_half_again_as_large` looks at every label,
+  button and list to choose from in the library (1000 x 700), the
+  player's window (1400 x 900) and the decks (1600 x 1000) at 100, 115
+  and 150 %, and found none cut (2026-12-24). On a phone qtkit follows
+  Android's own text size (qtkit_follow_text_size, by qtkit_start).
+
+The walks ask Qt for the interface of every widget there is, and in two
+of three runs of some 120 tests were handed, at the last test, one
+whose widget was gone: its object null, `text()` ended in
+`QWidget::accessibleName` with SIGSEGV (2026-12-25, gdb; the likeliest
+way is Qt's accessible cache keeping it past the widget, a new one
+taking its address). Not traced to the widget: the walks pass over an
+interface that is not valid, with a warning that names its class, and
+snurra's own interfaces say nothing once their widget is gone.
+
+**Open, the decks' (dj.cpp, deck_head.cpp, deck_waves.cpp; another
+worker had them during the pass).** Held as expected failures in the
+tests above, which say so once they pass: the decks' tempo faders and
+the crossfader say only their number (`snurra_say_value`, as the
+mixer's faders do); Tab goes through the music under the decks first,
+then deck A's tile, deck B's tile, then deck A's head and effects, then
+deck B's -- not as they are read. Space on a button Tab came to
+presses it there already: dj.cpp's own Space shortcut does so for a
+button that takes the focus from Tab alone, as the tiles' do now. Not
+held by a test yet: deck_waves.cpp draws its hot cues' numbers in white
+on any cue colour (2.8 to 1 on the default blue) and its cue, loop and
+lamp colours without `snurra_mark_on()`; deck_head.cpp draws the artist
+in the placeholder colour, readable in the player now that its palette
+is, not in a host's.
+
 ## 4. State
 
 ### Measured against the others {#bench}

@@ -62,10 +62,19 @@ QColor snurra_touch_pad::grid_colour(const QPalette &colours) {
 	return line;
 }
 
-class snurra_touch_pad::surface : public QWidget {
+class snurra_touch_pad::surface : public snurra_drawn {
 public:
-	explicit surface(snurra_touch_pad *pad) : QWidget(pad), m_pad(pad) {
+	explicit surface(snurra_touch_pad *pad) : snurra_drawn(pad), m_pad(pad) {
 		setAccessibleName(tr("X-Y effects"));
+		/* Where the finger is, for a screen reader, in the program's own
+		 * words for its two ways. */
+		snurra_say_state(this, QAccessible::Graphic, [this] {
+			const program_t &one = PROGRAMS[m_pad->m_program];
+			const int x = int(std::lround(m_pad->m_at.x() * 100)), y = int(std::lround(m_pad->m_at.y() * 100));
+			const QString across = QObject::tr(one.across_word), up = QObject::tr(one.up_word);
+			if (!*one.up_word) return (m_pad->m_on ? tr("Touched: %1 %2 %") : tr("Let go: %1 %2 %")).arg(across).arg(x);
+			return (m_pad->m_on ? tr("Touched: %1 %2 %, %3 %4 %") : tr("Let go: %1 %2 %, %3 %4 %")).arg(across).arg(x).arg(up).arg(y);
+		});
 		setMinimumSize(96, 96);
 		setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
 		setCursor(Qt::CrossCursor);

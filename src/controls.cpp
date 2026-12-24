@@ -20,15 +20,258 @@
 #include <QMenu>
 #include <QLoggingCategory>
 #include <QWhatsThis>
+#include <QLayout>
+#include <QAbstractItemView>
+#include <QAbstractScrollArea>
+#include <QAccessible>
+#include <QAccessibleWidget>
 
 #include <algorithm>
 #include <cmath>
+
+/* ---- what a screen reader hears of a knob or a fader -------------------- */
+
+Q_LOGGING_CATEGORY(heard_log, "snurra.controls.heard", QtInfoMsg)
+
+namespace {
+
+/* The words for a slider's values, kept on it as a child, so that any
+ * QSlider or QDial can have them. */
+class value_words : public QObject {
+public:
+	value_words(QObject *parent, std::function<QString(int)> said) : QObject(parent), said(std::move(said)) {
+		setObjectName(QStringLiteral("snurra-value-words"));
+	}
+	std::function<QString(int)> said;
+};
+
+const value_words *words_of(const QObject *slider) {
+	if (!slider) return nullptr;
+	for (const QObject *child : slider->children())
+		if (const value_words *words = dynamic_cast<const value_words *>(child)) return words;
+	return nullptr;
+}
+
+/* The words for what a widget drawn by snurra shows now, and what kind of
+ * thing it is, kept on it as a child. */
+class state_words : public QObject {
+public:
+	state_words(QObject *parent, QAccessible::Role role, std::function<QString()> said) : QObject(parent), role(role), said(std::move(said)) {}
+	QAccessible::Role role;
+	std::function<QString()> said;
+};
+
+const state_words *state_of(const QObject *widget) {
+	if (!widget) return nullptr;
+	for (const QObject *child : widget->children())
+		if (const state_words *words = dynamic_cast<const state_words *>(child)) return words;
+	return nullptr;
+}
+
+/* Its words, then its tooltip: Orca reads the description after the
+ * name, TalkBack after it too (Qt's android a11y: the name, ", ", the
+ * description). */
+QString with_tooltip(const QString &words, const QString &tooltip) {
+	if (tooltip.isEmpty()) return words;
+	return words.isEmpty() ? tooltip : words + QStringLiteral(", ") + tooltip;
+}
+
+/* A widget snurra draws -- a waveform, a ruler, a pad -- as a screen
+ * reader has it: its name, and what it shows now as its value and at the
+ * head of its description. */
+class drawn_heard : public QAccessibleWidget {
+public:
+	explicit drawn_heard(QWidget *widget) : QAccessibleWidget(widget) {}
+	/* As its words say, asked each time: Qt may make the interface as the
+	 * widget is named, before it has words. */
+	QAccessible::Role role() const override {
+		const state_words *words = state_of(object());
+		return words ? words->role : QAccessible::Graphic;
+	}
+	QString text(QAccessible::Text which) const override {
+		if (!isValid()) return QString();   /* its widget gone */
+		const state_words *words = state_of(object());
+		if (which == QAccessible::Value) return words ? words->said() : QString();
+		if (which == QAccessible::Description) return with_tooltip(words ? words->said() : QString(), QAccessibleWidget::text(which));
+		return QAccessibleWidget::text(which);
+	}
+};
+
+/* A knob or a fader as a screen reader has it: Qt's own interfaces for
+ * a QSlider and a QDial say a value only as its number -- an EQ knob's
+ * -30 for -3 dB -- and a knob with no name read as nothing. A dial or a
+ * slider, its value with its words, turned up or down by a step. */
+class slider_heard : public QAccessibleWidget, public QAccessibleValueInterface {
+public:
+	slider_heard(QAbstractSlider *slider, QAccessible::Role role) : QAccessibleWidget(slider, role) {}
+	QAbstractSlider *slider() const { return static_cast<QAbstractSlider *>(object()); }
+	void *interface_cast(QAccessible::InterfaceType type) override {
+		if (type == QAccessible::ValueInterface) return static_cast<QAccessibleValueInterface *>(this);
+		return QAccessibleWidget::interface_cast(type);
+	}
+	QString text(QAccessible::Text which) const override {
+		if (!isValid()) return QString();   /* its widget gone */
+		if (which == QAccessible::Value) return snurra_value_said(slider());
+		QString said = QAccessibleWidget::text(which);
+#ifndef Q_OS_ANDROID
+		/* AT-SPI has no words for a value, only its number: Orca is
+		 * given them with the description. */
+		if (which == QAccessible::Description && words_of(slider())) return with_tooltip(snurra_value_said(slider()), said);
+#endif
+		if (which == QAccessible::Name && said.isEmpty()) {
+			if (const snurra_knob *knob = qobject_cast<const snurra_knob *>(slider())) said = knob->caption();
+		}
+		return said;
+	}
+#ifdef Q_OS_ANDROID
+	/* TalkBack reads the value as the value's text: the words. */
+	QVariant currentValue() const override { return words_of(slider()) ? QVariant(snurra_value_said(slider())) : QVariant(slider()->value()); }
+#else
+	QVariant currentValue() const override { return slider()->value(); }
+#endif
+	void setCurrentValue(const QVariant &value) override { slider()->setValue(value.toInt()); }
+	QVariant maximumValue() const override { return slider()->maximum(); }
+	QVariant minimumValue() const override { return slider()->minimum(); }
+	QVariant minimumStepSize() const override { return slider()->singleStep(); }
+	QStringList actionNames() const override {
+		return QAccessibleWidget::actionNames() << increaseAction() << decreaseAction();
+	}
+	void doAction(const QString &name) override {
+		if (name == increaseAction()) slider()->triggerAction(QAbstractSlider::SliderSingleStepAdd);
+		else if (name == decreaseAction()) slider()->triggerAction(QAbstractSlider::SliderSingleStepSub);
+		else QAccessibleWidget::doAction(name);
+	}
+};
+
+/* A list to choose from as a screen reader has it: Qt's own names one by
+ * what is chosen in it on Linux and Android -- "1", "Echo" -- leaving its
+ * name to a label's relation, which TalkBack never reads. Its name, what
+ * is chosen as its value, and opened by a reader's press. */
+class choice_heard : public QAccessibleWidget {
+public:
+	explicit choice_heard(QComboBox *box) : QAccessibleWidget(box, QAccessible::ComboBox) {}
+	QComboBox *box() const { return static_cast<QComboBox *>(object()); }
+	QString text(QAccessible::Text which) const override {
+		if (!isValid()) return QString();   /* its widget gone */
+		if (which == QAccessible::Value) return box()->currentText().trimmed();
+		const QString said = QAccessibleWidget::text(which);
+		if (which == QAccessible::Name && said.isEmpty()) return box()->currentText().trimmed();
+		return said;
+	}
+	QStringList actionNames() const override { return QAccessibleWidget::actionNames() << showMenuAction() << pressAction(); }
+	void doAction(const QString &name) override {
+		if (name == showMenuAction() || name == pressAction()) box()->showPopup();
+		else QAccessibleWidget::doAction(name);
+	}
+};
+
+/* snurra's knob and fader always; a stock QSlider or QDial where it has
+ * words for its values, else Qt's own. */
+QAccessibleInterface *slider_factory(const QString &kind, QObject *object) {
+	if (!object || !object->isWidgetType()) return nullptr;
+	if (kind == QLatin1String("snurra_drawn")) return new drawn_heard(static_cast<QWidget *>(object));
+	if (kind == QLatin1String("snurra_choice")) return new choice_heard(static_cast<QComboBox *>(object));
+	QAbstractSlider *slider = qobject_cast<QAbstractSlider *>(object);
+	if (!slider || !(kind == QLatin1String("snurra_knob") || kind == QLatin1String("snurra_fader") || kind == QLatin1String("snurra_slider"))) return nullptr;
+	return new slider_heard(slider, qobject_cast<QDial *>(slider) ? QAccessible::Dial : QAccessible::Slider);
+}
+
+void heard_as_ours() {
+	static bool installed = false;
+	if (installed) return;
+	installed = true;
+	QAccessible::installFactory(slider_factory);
+}
+
+}
+
+void snurra_say_value(QAbstractSlider *slider, std::function<QString(int)> said) {
+	if (!slider) return;
+	heard_as_ours();
+	delete const_cast<value_words *>(words_of(slider));
+	if (said) new value_words(slider, std::move(said));
+	qCDebug(heard_log, "%s: its value said in words %s", qPrintable(slider->accessibleName()), qPrintable(snurra_value_said(slider)));
+}
+
+snurra_drawn::snurra_drawn(QWidget *parent) : QWidget(parent) {
+	heard_as_ours();
+}
+
+snurra_slider::snurra_slider(Qt::Orientation orientation, QWidget *parent) : QSlider(orientation, parent) {
+	heard_as_ours();
+}
+
+void snurra_say_state(snurra_drawn *widget, QAccessible::Role role, std::function<QString()> said) {
+	if (!widget) return;
+	heard_as_ours();
+	delete const_cast<state_words *>(state_of(widget));
+	if (said) new state_words(widget, role, std::move(said));
+}
+
+void snurra_say_db(QAbstractSlider *slider) {
+	snurra_say_value(slider, [](int db) { return QCoreApplication::translate("snurra_controls", "%1 dB").arg(db > 0 ? QStringLiteral("+%1").arg(db) : QString::number(db)); });
+}
+
+void snurra_say_percent(QAbstractSlider *slider) {
+	snurra_say_value(slider, [slider](int value) {
+		const int span = std::max(1, slider->maximum() - slider->minimum());
+		return QCoreApplication::translate("snurra_controls", "%1 %").arg(int(std::lround(100.0 * (value - slider->minimum()) / span)));
+	});
+}
+
+QString snurra_value_said(const QAbstractSlider *slider) {
+	if (!slider) return QString();
+	if (const value_words *words = words_of(slider)) return words->said(slider->value());
+	return QString::number(slider->value());
+}
+
+void snurra_tab_only(QWidget *root) {
+	if (!root) return;
+	QList<QWidget *> all = root->findChildren<QWidget *>();
+	all.prepend(root);
+	for (QWidget *one : all) {
+		if (one->focusPolicy() == Qt::NoFocus) continue;
+		const QAbstractScrollArea *pane = qobject_cast<QAbstractScrollArea *>(one);
+		one->setFocusPolicy(pane && !qobject_cast<QAbstractItemView *>(one) ? Qt::NoFocus : Qt::TabFocus);
+	}
+}
+
+void snurra_tab_along(const QList<QWidget *> &order) {
+	QWidget *before = nullptr;
+	for (QWidget *one : order) {
+		if (!one) continue;
+		if (before) QWidget::setTabOrder(before, one);
+		before = one;
+	}
+}
+
+QList<QWidget *> snurra_widgets_of(const QLayout *layout) {
+	QList<QWidget *> found;
+	for (int i = 0; layout && i < layout->count(); ++i) {
+		QLayoutItem *item = layout->itemAt(i);
+		if (item->widget()) found << item->widget();
+		else if (item->layout()) found << snurra_widgets_of(item->layout());
+	}
+	return found;
+}
+
+void snurra_paint_list_focus(QAbstractItemView *list) {
+	if (!list || !list->hasFocus()) return;
+	const QModelIndex current = list->currentIndex();
+	if (current.isValid() && list->visualRect(current).intersects(list->viewport()->rect())) return;
+	QPainter painter(list->viewport());
+	painter.setPen(QPen(list->palette().color(QPalette::Highlight), 2));
+	painter.setBrush(Qt::NoBrush);
+	painter.drawRect(QRectF(list->viewport()->rect()).adjusted(1, 1, -1, -1));
+}
 
 /* ---- the knob ---------------------------------------------------------- */
 
 Q_LOGGING_CATEGORY(knob_log, "snurra.controls.knob", QtInfoMsg)
 
-snurra_knob::snurra_knob(QWidget *parent) : QDial(parent) {}
+snurra_knob::snurra_knob(QWidget *parent) : QDial(parent) {
+	heard_as_ours();
+}
 
 /* The whole range in twelve lines of text moved, however many steps it
  * has: the key shift's 24 a step every half line, as it was, and an EQ
@@ -83,10 +326,46 @@ void snurra_knob::set_caption(const QString &said) {
 	update();
 }
 
+namespace {
+double luminance_of(const QColor &colour) {
+	auto linear = [](double channel) { return channel <= 0.04045 ? channel / 12.92 : std::pow((channel + 0.055) / 1.055, 2.4); };
+	const QColor rgb = colour.toRgb();
+	return 0.2126 * linear(rgb.redF()) + 0.7152 * linear(rgb.greenF()) + 0.0722 * linear(rgb.blueF());
+}
+}
+
+double snurra_contrast(const QColor &one, const QColor &other) {
+	const double a = luminance_of(one), b = luminance_of(other);
+	return (std::max(a, b) + 0.05) / (std::min(a, b) + 0.05);
+}
+
+QColor snurra_ink_on(const QColor &ground) {
+	return snurra_contrast(Qt::black, ground) >= snurra_contrast(Qt::white, ground) ? QColor(Qt::black) : QColor(Qt::white);
+}
+
+QColor snurra_mark_on(const QColor &wanted, const QColor &ground, double least) {
+	/* What is seen of one see-through -- Fusion's placeholder is the text
+	 * at half strength -- is it laid on the ground. */
+	const double alpha = wanted.alphaF();
+	const QColor mark = alpha >= 1 ? wanted.toRgb()
+	                               : QColor::fromRgbF(float(alpha * wanted.redF() + (1 - alpha) * ground.redF()), float(alpha * wanted.greenF() + (1 - alpha) * ground.greenF()),
+	                                                  float(alpha * wanted.blueF() + (1 - alpha) * ground.blueF()));
+	if (snurra_contrast(mark, ground) >= least) return wanted;
+	/* Away from the ground: darker on what is lighter than the middle of
+	 * black and white by contrast, lighter on what is darker. */
+	const bool darker = snurra_contrast(Qt::black, ground) >= snurra_contrast(Qt::white, ground);
+	QColor moved = mark.toHsl();
+	const float hue = moved.hslHueF(), saturation = moved.hslSaturationF();
+	for (float lightness = moved.lightnessF(); lightness >= 0 && lightness <= 1; lightness += darker ? -0.02f : 0.02f) {
+		moved.setHslF(hue, saturation, std::clamp(lightness, 0.0f, 1.0f));
+		if (snurra_contrast(moved, ground) >= least) return moved.toRgb();
+	}
+	return snurra_ink_on(ground);
+}
+
 QColor snurra_text_on(const QColor &face, const QColor &wanted) {
-	/* Apart by half the scale of lightness at least, or it is not read. */
-	if (std::abs(wanted.lightnessF() - face.lightnessF()) >= 0.45f) return wanted;
-	return face.lightnessF() > 0.5f ? QColor(Qt::black) : QColor(Qt::white);
+	if (snurra_contrast(wanted, face) >= 4.5) return wanted;
+	return snurra_ink_on(face);
 }
 
 QColor snurra_knob::caption_colour() const {
@@ -136,6 +415,7 @@ void snurra_knob::paintEvent(QPaintEvent *event) {
 /* ---- the fader --------------------------------------------------------- */
 
 snurra_fader::snurra_fader(Qt::Orientation orientation, QWidget *parent) : QSlider(orientation, parent) {
+	heard_as_ours();
 	setFocusPolicy(Qt::StrongFocus);
 }
 
@@ -280,6 +560,10 @@ QString snurra_choice::finger_rows(int rows) const {
 	const int room = screen() ? screen()->availableSize().height() - 16 : 600;
 	const int pad = std::clamp((room / std::max(1, rows) - fontMetrics().height()) / 2, 2, 10);
 	return QStringLiteral("QMenu::item { padding: %1px 24px; }").arg(pad);
+}
+
+snurra_choice::snurra_choice(QWidget *parent) : QComboBox(parent) {
+	heard_as_ours();
 }
 
 void snurra_choice::showPopup() {

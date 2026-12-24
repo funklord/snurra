@@ -13,6 +13,8 @@
 #include <algorithm>
 
 #include "snurra/controls.h"
+
+#include <QPointer>
 #include "snurra/follower_panel.h"
 #include "snurra/follower_rack.h"
 #include "snurra/mixer.h"
@@ -114,6 +116,7 @@ void snurra_follower_drawer::fill() {
 		fader->setRange(level->minimum(), level->maximum());
 		if (const snurra_fader *its = qobject_cast<const snurra_fader *>(level)) fader->set_home(its->home());
 		fader->setAccessibleName(level->accessibleName());
+		snurra_say_value(fader, [level = QPointer<QAbstractSlider>(level)](int value) { return level ? snurra_value_said(level) : QString::number(value); });
 		fader->setToolTip(level->toolTip());
 		fader->setMinimumHeight(size * 2);
 		column->addWidget(fader, 1, Qt::AlignHCenter);
@@ -129,6 +132,7 @@ void snurra_follower_drawer::fill() {
 		knob->setNotchesVisible(true);
 		knob->setFixedSize(size, size);
 		knob->setAccessibleName(dynamics->accessibleName());
+		snurra_say_value(knob, [dynamics = QPointer<QAbstractSlider>(dynamics)](int value) { return dynamics ? snurra_value_said(dynamics) : QString::number(value); });
 		knob->setToolTip(dynamics->toolTip());
 		column->addWidget(knob, 0, Qt::AlignHCenter);
 		together(level, fader);

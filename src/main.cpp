@@ -53,6 +53,7 @@
 #include "snurra/set_file.h"
 #include "snurra/sound_ends.h"
 #include "snurra/source.h"
+#include "snurra/palette.h"
 #include "qtkit/qtkit_plain.h"
 #include "qtkit/qtkit_start.h"
 #include "qtkit/qtkit_stop_signals.h"
@@ -297,6 +298,10 @@ int main(int argc, char *argv[]) {
 	 * (project.md sec 3b): qtkit's, as every GUI here; $SNURRA_THEME says
 	 * dark or light over it. A host embedding the library keeps its own. */
 	qtkit_follow_desktop(app, "SNURRA_THEME");
+	/* And readable as WCAG AA has it, the least moved that is: a
+	 * highlight under its words, a placeholder (project.md
+	 * #accessibility). */
+	snurra_keep_readable(app);
 	/* Every mend qtkit has for a whole program, and those it comes to have,
 	 * by one call (qtkit 8668e03): names shown as written, not as markup;
 	 * a button tapped beside a field with the keyboard up does what it

@@ -193,7 +193,7 @@ static bool look_with_drawers() {
  * is known, seconds. A mark where the window is in its timeline. What it
  * draws it is asked for at each paint (`fill`), so it is never stale.
  */
-class snurra_ruler : public QWidget {
+class snurra_ruler : public snurra_drawn {
 public:
 	struct segment {
 		int64_t from, to;    /* timeline frames */
@@ -205,6 +205,7 @@ public:
 	int rate = 48000;
 	int64_t now = -1;
 	QString clock;   /* the set's time and length, at the right; empty: none */
+	QString clock_heard;   /* the same as a screen reader says it */
 	QString place;   /* where in it, as bar.beat.sixteenth, in the clock; empty: no beats */
 	QString clock_said;   /* as last painted: where a press is on the clock */
 	std::function<void(snurra_ruler &)> fill;
@@ -212,7 +213,7 @@ public:
 	std::function<void(int x)> on_press;     /* the group sought to there, x across the window */
 	QWidget *right = nullptr;   /* a button at its right end (the snap's), the clock left of it */
 
-	explicit snurra_ruler(QWidget *parent) : QWidget(parent) {
+	explicit snurra_ruler(QWidget *parent) : snurra_drawn(parent) {
 		setObjectName(QStringLiteral("snurra-ruler"));
 		QFont small = font();
 		snurra_scale_font(small, 0.8);
@@ -265,6 +266,7 @@ protected:
 		period = 0;
 		now = -1;
 		clock.clear();
+		clock_heard.clear();
 		place.clear();
 		if (fill) fill(*this);
 		setProperty("clock", clock);
@@ -566,14 +568,18 @@ static QString strip_said(const char *text, const char *about = nullptr) {
  * mixer's channel read; the peak held a second and a half as a line, the
  * bar falling 24 dB a second. Shown from the node's tick.
  */
-class snurra_lane_meter : public QWidget {
+class snurra_lane_meter : public snurra_drawn {
 public:
 	static constexpr float FLOOR = -48;
-	explicit snurra_lane_meter(QWidget *parent, int across) : QWidget(parent) {
+	explicit snurra_lane_meter(QWidget *parent, int across) : snurra_drawn(parent) {
 		setObjectName(QStringLiteral("snurra-lane-meter"));
 		setFixedWidth(across);
 		setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Expanding);
 		setAccessibleName(strip_said("The lane's meter"));
+		/* Its level for a screen reader, as a desk's meter reads. */
+		snurra_say_state(this, QAccessible::ProgressBar, [this] {
+			return m_level <= FLOOR ? strip_said("silent") : strip_said("%1 dB").arg(double(m_level), 0, 'f', 0);
+		});
 		m_clock.start();
 	}
 	/* The loudest sample since the last, 0 for none. */
@@ -600,7 +606,11 @@ protected:
 		painter.fillRect(inside, ground);
 		const int h = inside.height();
 		auto y_of = [h](float db) { return int(std::lround(double(h) * double(-db) / double(-FLOOR))); };
-		auto colour = [](float db) { return db >= -3 ? QColor(0xc0, 0x39, 0x2b) : db >= -9 ? QColor(0xd4, 0xac, 0x0d) : QColor(0x27, 0xae, 0x60); };
+		/* Each at 3 to 1 on its ground at least: the yellow and the green
+		 * were 2.2 and 2.9 on a light one. */
+		auto colour = [ground](float db) {
+			return snurra_mark_on(db >= -3 ? QColor(0xc0, 0x39, 0x2b) : db >= -9 ? QColor(0xd4, 0xac, 0x0d) : QColor(0x27, 0xae, 0x60), ground);
+		};
 		/* Each zone's part of the bar, in its colour. */
 		const float zones[][2] = { { FLOOR, -9 }, { -9, -3 }, { -3, 0 } };
 		for (const auto &zone : zones) {
@@ -664,7 +674,7 @@ public:
 		pan->setValue(0);
 		pan->setNotchesVisible(false);
 		pan->setWrapping(false);
-		pan->setFocusPolicy(Qt::NoFocus);
+		pan->setFocusPolicy(Qt::TabFocus);
 		pan->setAccessibleName(strip_said("The lane's pan"));
 		pan->setFixedSize(m_touch ? QSize(snurra_tile::TOUCH, snurra_tile::TOUCH) : QSize(fontMetrics().height() + 4, fontMetrics().height() + 4));
 		if (m_touch) snurra_take_fingers(pan, true);
@@ -685,7 +695,7 @@ public:
 			made->setText(text);
 			made->setAccessibleName(said);
 			made->setToolTip(said);
-			made->setFocusPolicy(Qt::NoFocus);
+			made->setFocusPolicy(Qt::TabFocus);
 			if (m_touch) {
 				made->setMinimumSize(snurra_tile::TOUCH, snurra_tile::TOUCH);
 				made->setAutoRaise(false);   /* flat, a finger cannot tell it from a label */
@@ -704,7 +714,7 @@ public:
 		level->setObjectName(QStringLiteral("snurra-lane-level"));
 		level->setRange(0, 100);
 		level->setValue(100);
-		level->setFocusPolicy(Qt::NoFocus);
+		level->setFocusPolicy(Qt::TabFocus);
 		level->setAccessibleName(strip_said("The lane's level"));
 		level->setToolTip(strip_said("The lane's level, over each of its tracks' own"));
 		level->setMinimumWidth(fontMetrics().averageCharWidth() * 7);
@@ -920,7 +930,7 @@ snurra_node::snurra_node(QWidget *parent) : QWidget(parent) {
 	connect(close, &QToolButton::clicked, this, &snurra_node::close_all);
 	bar->addWidget(close);
 	m_bar_fixed = { m_bar_controls, minimise, close };
-	for (QWidget *child : m_bar->findChildren<QWidget *>()) child->setFocusPolicy(Qt::NoFocus);
+	snurra_tab_only(m_bar);
 	outer->addWidget(m_bar);
 #ifdef CONFIG_SNURRA_LYRICS
 	/* The words sung, under the bar: of the track heard most; no room
@@ -929,6 +939,19 @@ snurra_node::snurra_node(QWidget *parent) : QWidget(parent) {
 #endif
 	snurra_ruler *bars = new snurra_ruler(this);
 	bars->fill = [this](snurra_ruler &made) { fill_ruler(made); };
+	/* For a screen reader the set's clock: where it is, of how long, and
+	 * in which bar -- asked afresh, as a paint does. */
+	bars->setAccessibleName(tr("The set's timeline"));
+	snurra_say_state(bars, QAccessible::Clock, [bars] {
+		bars->segments.clear();
+		bars->period = 0;
+		bars->now = -1;
+		bars->clock.clear();
+		bars->clock_heard.clear();
+		bars->place.clear();
+		if (bars->fill) bars->fill(*bars);
+		return bars->place.isEmpty() ? bars->clock_heard : tr("%1, bar %2").arg(bars->clock_heard, bars->place);
+	});
 	bars->on_double_click = [this] { fit_timeline(); };
 	bars->on_press = [this](int x) {
 		if (m_tiles.isEmpty()) return;
@@ -946,7 +969,7 @@ snurra_node::snurra_node(QWidget *parent) : QWidget(parent) {
 	m_snap_button->setObjectName(QStringLiteral("snurra-snap-button"));
 	m_snap_button->setCheckable(true);
 	m_snap_button->setAutoRaise(true);
-	m_snap_button->setFocusPolicy(Qt::NoFocus);
+	m_snap_button->setFocusPolicy(Qt::TabFocus);
 	m_snap_button->setFont(bars->font());
 	m_snap_button->setText(tr("snap", "the ruler's button: snapping to beats"));
 	m_snap_button->setAccessibleName(tr("Snap to beats"));
@@ -1019,6 +1042,9 @@ snurra_node::snurra_node(QWidget *parent) : QWidget(parent) {
 	grip->resize(grip->sizeHint());
 
 	setFocusPolicy(Qt::StrongFocus);
+	/* The window's keys from the first: with the focus left to Qt, the
+	 * first control Tab reaches would have it, and space press it. */
+	setFocus();
 	m_trains = new QTimer(this);
 	m_trains->setInterval(100);
 	connect(m_trains, &QTimer::timeout, this, &snurra_node::run_trains);
@@ -3583,12 +3609,13 @@ void snurra_node::changeEvent(QEvent *event) {
 
 /*
  * The window takes the keys (keyPressEvent), so nothing in `drawer` takes
- * focus, as nothing in a tile does: a master knob clicked kept the arrows
- * and the page keys, and turned where they should have sought.
+ * focus from a click, as nothing in a tile does: a master knob clicked
+ * kept the arrows and the page keys, and turned where they should have
+ * sought. Tab reaches each (snurra_tab_only).
  */
 void snurra_node::refuse_focus(QWidget *drawer) {
 	if (!drawer) return;
-	for (QWidget *child : drawer->findChildren<QWidget *>()) child->setFocusPolicy(Qt::NoFocus);
+	snurra_tab_only(drawer);
 }
 
 void snurra_node::show_master(bool open) {
@@ -5181,6 +5208,7 @@ void snurra_node::fill_ruler(snurra_ruler &made) const {
 		const int64_t end = set_end();
 		const int64_t now = std::clamp<int64_t>(made.now, 0, end);
 		made.clock = tr("%1 / %2", "the set's time and its length").arg(snurra_tile::clock_text(qint64(snurra_frames_to_us(now, rate))), snurra_tile::clock_text(qint64(snurra_frames_to_us(end, rate))));
+		made.clock_heard = tr("%1 of %2", "the set's time and its length, read aloud").arg(snurra_tile::clock_text(qint64(snurra_frames_to_us(now, rate))), snurra_tile::clock_text(qint64(snurra_frames_to_us(end, rate))));
 		/* And where it is in bars, beats and sixteenths, before it, as an
 		 * arranger's transport says it ("17.3.2"; the evaluation of
 		 * 2026-12-24: m:ss alone, a DJ counts bars): from the grid the
@@ -5455,6 +5483,14 @@ void snurra_node::mousePressEvent(QMouseEvent *event) {
  * pulled out first: what plays is what can be stopped (sec 3c).
  */
 void snurra_node::keyPressEvent(QKeyEvent *event) {
+	/* Escape from a control Tab went to gives the keys back to the window,
+	 * and ends nothing: a keyboard's way out, never caught in a control. */
+	if (event->key() == Qt::Key_Escape && focusWidget() && focusWidget() != this) {
+		qCDebug(node_log, "escape: the keys back to the window from %s", qPrintable(focusWidget()->accessibleName()));
+		setFocus(Qt::OtherFocusReason);
+		event->accept();
+		return;
+	}
 	/* Ctrl+L: learning without Alt, as the deck view's "learn" button --
 	 * where the window manager takes Alt with the pointer (sec 3f). */
 	if (m_controller && event->key() == Qt::Key_L && (event->modifiers() & Qt::ControlModifier)) {

@@ -323,6 +323,9 @@ public:
 	void set_colour(const QStringList &paths, const QString &colour);
 private:
 	class QPushButton *m_find = nullptr;
+	/* Tab as it is read: the row of buttons left to right, the way out of
+	 * a folder, the list, the related tunes -- made in another order. */
+	void tab_in_order();
 	void stop_tempos();
 	void set_margins();
 	void reader_chose(const class QItemSelection &on, const QItemSelection &off);
@@ -362,6 +365,10 @@ private:
 	void relate();
 	void place_related();
 	void add_related_menu(class QMenu *into);
+	/* "Sort by" and the columns shown, the one sorted by ticked: as a
+	 * click on the header sorts, and on the list's own menu, which the
+	 * keyboard opens -- the header takes no focus (#accessibility). */
+	void add_sort_menu(class QMenu *into);
 	bool m_touch = false;
 	bool m_double_click_loads = false;
 	void fold_buttons();

@@ -165,7 +165,10 @@ snurra_fx_panel::snurra_fx_panel(QWidget *parent, const QString &title) : QWidge
 	m_extra->setRange(0, 100);
 	m_extra->setValue(50);
 	m_extra->set_home(50);
-	for (snurra_knob *knob : { m_amount, m_param, m_extra }) knob->setFixedSize(line * 2, line * 2);
+	for (snurra_knob *knob : { m_amount, m_param, m_extra }) {
+		knob->setFixedSize(line * 2, line * 2);
+		snurra_say_percent(knob);
+	}
 	m_beats = new snurra_choice(this);
 	m_beats->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
 	m_beats->setMinimumContentsLength(3);
@@ -241,6 +244,7 @@ snurra_fx_panel::snurra_fx_panel(QWidget *parent, const QString &title) : QWidge
 		one->setValue(100);
 		one->set_home(100);
 		one->set_caption(parts[part][0]);
+		snurra_say_percent(one);
 		connect(one, &QDial::valueChanged, this, &snurra_fx_panel::apply);
 		m_bands[part] = one;
 		m_band_row << one;
@@ -327,6 +331,8 @@ snurra_fx_panel::snurra_fx_panel(QWidget *parent, const QString &title) : QWidge
 	};
 	m_drum_level = dial(tr("Drum level"), tr("How loud the drums are"), 0, 100, 70);
 	m_drum_pitch = dial(tr("Drum pitch"), tr("The drums' pitch, an octave either way"), -12, 12, 0);
+	snurra_say_percent(m_drum_level);
+	snurra_say_value(m_drum_pitch, [](int semitones) { return tr("%n semitone(s)", nullptr, semitones); });
 	/* One's own sounds, as the X-pad plays those on its card: a line a
 	 * pad, and one to take each back. */
 	m_drum_sounds = new QToolButton(m_drums);

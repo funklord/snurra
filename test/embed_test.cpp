@@ -13,6 +13,8 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QAccessible>
+#include <QButtonGroup>
+#include <QRegularExpression>
 #include <QPlainTextEdit>
 #include <QListWidget>
 #include <QInputDialog>
@@ -112,6 +114,7 @@
 #include "snurra/deck_head.h"
 #include "snurra/mixer.h"
 #include "snurra/controls.h"
+#include "snurra/palette.h"
 #ifdef CONFIG_SNURRA_FOLLOWERS
 #include "snurra/bass_follower.h"
 #include "snurra/bass_panel.h"
@@ -276,6 +279,12 @@ private slots:
 	void nothing_on_a_phone_opens_a_window_of_its_own();
 	void a_dialog_over_a_phones_view_is_closed_by_its_button_and_by_back();
 	void a_screen_reader_opens_a_folder_on_a_phone();
+	void a_screen_reader_names_every_control();
+	void a_screen_reader_hears_values_in_words();
+	void the_keyboard_reaches_every_control_and_shows_where_it_is();
+	void the_words_and_marks_read_on_a_light_and_a_dark_desktop();
+	void nothing_is_cut_with_letters_half_again_as_large_data();
+	void nothing_is_cut_with_letters_half_again_as_large();
 	void every_control_on_a_phone_is_whole_and_within_reach_data();
 	void every_control_on_a_phone_is_whole_and_within_reach();
 	void a_phones_list_goes_by_name_and_has_no_playlists();
@@ -8851,9 +8860,9 @@ void embed_test::the_players_master_opens_from_its_bar() {
 	QVERIFY(level);
 	level->setValue(50);
 	/* A knob clicked keeps no keys: the arrows still go to the window,
-	 * to seek, not to turn the master. */
+	 * to seek, not to turn the master. Tab alone reaches it. */
 	for (QWidget *one : drawer->findChildren<QWidget *>())
-		QVERIFY2(one->focusPolicy() == Qt::NoFocus, qPrintable(one->metaObject()->className() + QStringLiteral(" ") + one->accessibleName()));
+		QVERIFY2(!(one->focusPolicy() & Qt::ClickFocus), qPrintable(one->metaObject()->className() + QStringLiteral(" ") + one->accessibleName()));
 	/* Apart: a window of its own; closed, back as the drawer. */
 	QToolButton *apart = drawer->findChild<QToolButton *>(QStringLiteral("snurra-master-apart"));
 	QVERIFY(apart);
@@ -21372,6 +21381,643 @@ void embed_test::the_chord_follower_plays_a_decks_chords_and_its_panel_sets_it()
 #else
 	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
 #endif
+}
+
+/*
+ * What a screen reader hears of `top`: every control a person can use in
+ * it -- shown and enabled, and a button, a slider, a list, a field, one
+ * taking the keyboard's focus, or a widget of snurra's own drawing that
+ * answers the pointer -- with the name Qt's accessibility hands Orca and
+ * TalkBack. Those it would read as nothing are listed, with where they
+ * are.
+ */
+static QStringList unnamed_controls(QWidget *top) {
+	QStringList found;
+	QList<QWidget *> all = top->findChildren<QWidget *>();
+	all.prepend(top);
+	for (QWidget *one : all) {
+		if (!one->isVisible() || !one->isEnabled() || one->window() != top->window() || one->size().isEmpty()) continue;
+		if (qobject_cast<QScrollBar *>(one) || qobject_cast<QSizeGrip *>(one) || qobject_cast<QMenu *>(one)) continue;
+		/* The parts of a list, a field or a list to choose from are read
+		 * as it is; a list's viewport is the list. */
+		QWidget *up = one->parentWidget();
+		if (up && (qobject_cast<QComboBox *>(up) || qobject_cast<QAbstractSpinBox *>(up))) continue;
+		if (QAbstractScrollArea *area = up ? qobject_cast<QAbstractScrollArea *>(up) : nullptr; area && area->viewport() == one) continue;
+		if (qobject_cast<QHeaderView *>(up)) continue;
+		const bool stock = qobject_cast<QAbstractButton *>(one) || qobject_cast<QAbstractSlider *>(one) || qobject_cast<QComboBox *>(one) || qobject_cast<QLineEdit *>(one)
+		                   || qobject_cast<QAbstractSpinBox *>(one) || qobject_cast<QAbstractItemView *>(one);
+		const bool focus = one->focusPolicy() & Qt::TabFocus;
+		/* Drawn by snurra and answering a hand: its class is its own, or
+		 * it shows a pointer of its own, or follows the pointer. */
+		bool leaf = true;
+		for (QWidget *child : one->findChildren<QWidget *>(Qt::FindDirectChildrenOnly))
+			if (child->isVisible()) leaf = false;
+		const QString kind = QString::fromLatin1(one->metaObject()->className());
+		const bool drawn = leaf && !qobject_cast<QLabel *>(one) && !qobject_cast<QFrame *>(one)
+		                   && (!kind.startsWith(QLatin1Char('Q')) || one->testAttribute(Qt::WA_SetCursor) || one->hasMouseTracking());
+		if (!stock && !focus && !drawn) continue;
+		QAccessibleInterface *heard = QAccessible::queryAccessibleInterface(one);
+		/* Qt kept one whose widget is gone (seen in a long run of the tests): a
+		 * reader has none for it. */
+		if (heard && !heard->isValid()) {
+			qWarning("an accessible interface with no widget for a %s", one->metaObject()->className());
+			heard = nullptr;
+		}
+		const QString name = heard ? heard->text(QAccessible::Name).trimmed() : QString();
+		/* A knob's or a fader's value in words -- "-3.0 dB", "75 %" --
+		 * not a bare step of its range. */
+		const QString value = heard ? heard->text(QAccessible::Value) : QString();
+		static const QRegularExpression bare(QStringLiteral("^[-+]?[0-9.]*$"));
+		const bool said = !qobject_cast<QAbstractSlider *>(one) || !bare.match(value).hasMatch();
+		if (qEnvironmentVariableIsSet("SNURRA_HEARD"))
+			qInfo("heard: %s \"%s\" %s", one->metaObject()->className(), qPrintable(name), qPrintable(value));
+		/* A list to choose from is named for what it chooses: Qt names
+		 * one on Linux and Android by what is chosen in it, "1" or
+		 * "Echo", whatever its own name. */
+		const bool named = !qobject_cast<QComboBox *>(one) || (!one->accessibleName().isEmpty() && name == one->accessibleName());
+		if (!name.isEmpty() && said && named) continue;
+		QStringList path;
+		for (QWidget *at = one; at && at != top; at = at->parentWidget())
+			path.prepend(at->objectName().isEmpty() ? QString::fromLatin1(at->metaObject()->className()) : at->objectName());
+		found << path.join(QLatin1Char('/')) + (name.isEmpty() ? QString() : !named ? QStringLiteral(" (named only by its choice \"%1\")").arg(name) : QStringLiteral(" (\"%1\" says only %2)").arg(name, value));
+	}
+	found.removeDuplicates();
+	return found;
+}
+
+/*
+ * Every control says what it is to a screen reader (the accessibility
+ * pass, 2026-12-24; project.md #accessibility): in the library, the
+ * player's window with its tracks' controls out, and the decks -- on a
+ * desktop and in each of a phone's sections -- no button, knob, fader,
+ * list or drawn part a person can reach is read as nothing.
+ */
+void embed_test::a_screen_reader_names_every_control() {
+	QTemporaryDir dir;
+	for (const char *name : { "one", "two" }) {
+		QFile file(dir.filePath(QLatin1String(name) + ".wav"));
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav(48000 * 4));
+	}
+	QStringList wrong;
+	{
+		snurra_library library(dir.path());
+		library.resize(1000, 700);
+		library.show();
+		QVERIFY(QTest::qWaitForWindowExposed(&library));
+		QTRY_VERIFY_WITH_TIMEOUT(!library.loading() && library.shown().size() == 2, 10000);
+		for (const QString &one : unnamed_controls(&library)) wrong << QStringLiteral("library: ") + one;
+	}
+	{
+		snurra_node node;
+		for (int i = 0; i < 2; ++i) {
+			snurra_tile_state state;
+			state.source = dir.filePath(i ? QStringLiteral("two.wav") : QStringLiteral("one.wav"));
+			state.duration_us = 4000000;
+			state.controls = true;
+			state.row = 0;
+			state.column = i;
+			node.add_tile(state);
+		}
+		node.resize(1200, 800);
+		node.show();
+		QVERIFY(QTest::qWaitForWindowExposed(&node));
+		QTest::qWait(500);
+		for (const QString &one : unnamed_controls(&node)) wrong << QStringLiteral("window: ") + one;
+	}
+#ifdef CONFIG_SNURRA_DJ
+	{
+		snurra_dj dj;
+		dj.resize(1400, 900);
+		dj.show();
+		QVERIFY(QTest::qWaitForWindowExposed(&dj));
+		for (int deck = 0; deck < 2; ++deck) {
+			snurra_media media;
+			media.path = dir.filePath(deck ? QStringLiteral("two.wav") : QStringLiteral("one.wav"));
+			QVERIFY(dj.load(deck, media));
+		}
+		QTest::qWait(500);
+		for (const QString &one : unnamed_controls(&dj)) wrong << QStringLiteral("decks: ") + one;
+		dj.set_layout_by_screen(true);
+		dj.resize(412, 683);
+		QTRY_VERIFY_WITH_TIMEOUT(dj.layout_name().startsWith(QLatin1String("phone")), 2000);
+		for (QToolButton *section : dj.findChild<QWidget *>(QStringLiteral("snurra-slot-sections"))->findChildren<QToolButton *>()) {
+			section->click();
+			QTest::qWait(100);
+			for (const QString &one : unnamed_controls(&dj)) wrong << QStringLiteral("phone, %1: %2").arg(section->text(), one);
+		}
+	}
+#endif
+	wrong.removeDuplicates();
+	/* The decks' own faders, made in dj.cpp, say only their number until
+	 * the decks' worker gives them words (project.md #accessibility):
+	 * expected to fail until then, and to say so when it passes. */
+	QStringList waiting;
+	for (const QString &one : std::as_const(wrong))
+		if (one.contains(QLatin1String("snurra-deck-tempo")) || one.contains(QLatin1String("snurra-crossfader"))) waiting << one;
+	for (const QString &one : std::as_const(waiting)) wrong.removeAll(one);
+	QVERIFY2(wrong.isEmpty(), qPrintable(QStringLiteral("%1 read as nothing:\n").arg(wrong.size()) + wrong.join(QLatin1Char('\n'))));
+#ifdef CONFIG_SNURRA_DJ
+	for (const QString &one : std::as_const(waiting)) qInfo("waiting on dj.cpp: %s", qPrintable(one));
+	QEXPECT_FAIL("", "the decks' tempo faders and crossfader say only a number (dj.cpp)", Continue);
+	QVERIFY2(waiting.isEmpty(), qPrintable(waiting.join(QLatin1Char('\n'))));
+#endif
+}
+
+/*
+ * Where Tab goes in `top`, from its first stop: the widgets, in order,
+ * until it comes back round to the first or `most` presses have gone by.
+ * Each stop is drawn with the focus and again with it elsewhere, and one
+ * that looks the same both ways is listed in `unseen`.
+ */
+static QList<QWidget *> tab_round(QWidget *top, QStringList &unseen, bool &round, int most = 400) {
+	QList<QWidget *> stops;
+	round = false;
+	top->activateWindow();
+	if (!QTest::qWaitForWindowActive(top)) return stops;
+	if (!top->focusWidget()) QTest::keyClick(top, Qt::Key_Tab);
+	for (int press = 0; press < most; ++press) {
+		QWidget *at = QApplication::focusWidget();
+		if (!at) break;
+		/* Back at a stop it had: round. */
+		if (stops.contains(at)) {
+			round = true;
+			break;
+		}
+		stops << at;
+		const QImage focused = at->grab().toImage();
+		QTest::keyClick(at, Qt::Key_Tab);
+		QWidget *now = QApplication::focusWidget();
+		if (now == at) break;   /* Tab kept there */
+		if (at->isVisible() && at->grab().toImage() == focused) {
+			QAccessibleInterface *heard = QAccessible::queryAccessibleInterface(at);
+			/* Qt kept one whose widget is gone (seen in a long run of the tests): a
+			 * reader has none for it. */
+			if (heard && !heard->isValid()) {
+				qWarning("an accessible interface with no widget for a %s", at->metaObject()->className());
+				heard = nullptr;
+			}
+			unseen << QStringLiteral("%1 \"%2\"").arg(QString::fromLatin1(at->metaObject()->className()), heard ? heard->text(QAccessible::Name) : QString());
+		}
+	}
+	unseen.removeDuplicates();
+	return stops;
+}
+
+/* Every control in `top` a keyboard should reach, shown and enabled:
+ * what takes the focus, and every button, knob, fader, list and field
+ * whether it takes it or not. */
+static QList<QWidget *> tab_reachable(QWidget *top) {
+	QList<QWidget *> all;
+	for (QWidget *one : top->findChildren<QWidget *>()) {
+		if (!one->isVisible() || !one->isEnabled() || one->window() != top->window() || one->focusProxy() || qobject_cast<QScrollBar *>(one)) continue;
+		if (one->parentWidget() && (qobject_cast<QComboBox *>(one->parentWidget()) || qobject_cast<QAbstractSpinBox *>(one->parentWidget()))) continue;
+		/* A list's header sorts from the list's own menu, which the
+		 * keyboard opens; of buttons that exclude each other Tab goes to
+		 * the one chosen, the arrows to the rest, as Qt has them. */
+		if (qobject_cast<QHeaderView *>(one)) continue;
+		if (QAbstractButton *button = qobject_cast<QAbstractButton *>(one);
+		    button && !button->isChecked() && ((button->group() && button->group()->exclusive()) || button->autoExclusive()))
+			continue;
+		const bool control = qobject_cast<QAbstractButton *>(one) || qobject_cast<QAbstractSlider *>(one) || qobject_cast<QComboBox *>(one) || qobject_cast<QLineEdit *>(one)
+		                     || qobject_cast<QAbstractSpinBox *>(one) || qobject_cast<QAbstractItemView *>(one);
+		if (control || (one->focusPolicy() & Qt::TabFocus)) all << one;
+	}
+	return all;
+}
+
+static QString heard_as(QWidget *one) {
+	QAccessibleInterface *heard = QAccessible::queryAccessibleInterface(one);
+	/* Qt kept one whose widget is gone (seen in a long run of the tests): a
+	 * reader has none for it. */
+	if (heard && !heard->isValid()) {
+		qWarning("an accessible interface with no widget for a %s", one->metaObject()->className());
+		heard = nullptr;
+	}
+	const QString name = heard ? heard->text(QAccessible::Name) : QString();
+	return QStringLiteral("%1 \"%2\"").arg(QString::fromLatin1(one->metaObject()->className()), name);
+}
+
+/*
+ * The keyboard goes everywhere a hand can (the accessibility pass,
+ * 2026-12-24; project.md #accessibility): Tab from the first control of
+ * the library, the player's window and the decks comes round to it again
+ * -- nothing keeps it -- having stopped at every control there is, each
+ * drawn otherwise while it has the focus; and in the order things are
+ * read: the library's search before its list, a deck's before the next.
+ */
+void embed_test::the_keyboard_reaches_every_control_and_shows_where_it_is() {
+	QTemporaryDir dir;
+	for (const char *name : { "one", "two" }) {
+		QFile file(dir.filePath(QLatin1String(name) + ".wav"));
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav(48000 * 4));
+	}
+	QStringList wrong;
+	/* On the decks, what dj.cpp and the decks' heads make is the decks'
+	 * worker's (project.md #accessibility): held apart, expected to fail. */
+	QStringList waiting;
+	auto decks_own = [](QWidget *one) {
+		static const char *const mine[] = { "snurra_tile", "snurra_library", "snurra_mixer", "snurra_fx_panel", "snurra_touch_pad",
+		                                    "snurra_follower_rack", "snurra_sound_fx_panel", "snurra_input_panel", "snurra_eq_knobs" };
+		for (QWidget *up = one; up; up = up->parentWidget()) {
+			for (const char *kind : mine)
+				if (up->inherits(kind)) return false;
+		}
+		return true;
+	};
+	auto walk = [&wrong, &waiting, &decks_own](QWidget *top, const QString &which) {
+		QStringList unseen;
+		bool round = false;
+		const QList<QWidget *> stops = tab_round(top, unseen, round);
+		if (!round)
+			wrong << QStringLiteral("%1: Tab does not come round, kept after %2 stops at %3").arg(which).arg(stops.size()).arg(QApplication::focusWidget() ? heard_as(QApplication::focusWidget()) : QStringLiteral("nothing"));
+		for (QWidget *one : tab_reachable(top))
+			if (!stops.contains(one)) (top->inherits("snurra_dj") && decks_own(one) ? waiting : wrong) << QStringLiteral("%1: Tab never reaches %2").arg(which, heard_as(one));
+		for (const QString &one : unseen) wrong << QStringLiteral("%1: the focus not shown on %2").arg(which, one);
+		if (qEnvironmentVariableIsSet("SNURRA_HEARD"))
+			for (QWidget *one : stops) {
+				const QPoint at = one->mapTo(top, QPoint());
+				qInfo("tab %s: %s at %d,%d", qPrintable(which), qPrintable(heard_as(one)), at.x(), at.y());
+			}
+		return stops;
+	};
+	{
+		snurra_library library(dir.path());
+		library.resize(1000, 700);
+		library.show();
+		QVERIFY(QTest::qWaitForWindowExposed(&library));
+		QTRY_VERIFY_WITH_TIMEOUT(!library.loading() && library.shown().size() == 2, 10000);
+		const QList<QWidget *> stops = walk(&library, QStringLiteral("library"));
+		QLineEdit *search = library.findChild<QLineEdit *>();
+		QTreeView *list = library.findChild<QTreeView *>();
+		QVERIFY(search && list);
+		QVERIFY2(stops.indexOf(search) >= 0 && stops.indexOf(search) < stops.indexOf(list), "the list before the search");
+		/* The row above the list from left to right, then the list, then
+		 * the related tunes under it. */
+		QTableView *related = library.findChild<QTableView *>(QStringLiteral("snurra-related-list"));
+		QVERIFY(related);
+		int x = -1;
+		for (QWidget *one : stops) {
+			const QPoint at = one->mapTo(&library, QPoint());
+			if (one == list) break;
+			if (one == &library) continue;
+			QVERIFY2(at.y() < list->mapTo(&library, QPoint()).y() && at.x() > x, qPrintable(QStringLiteral("%1 at %2,%3 after one at x %4").arg(heard_as(one)).arg(at.x()).arg(at.y()).arg(x)));
+			x = at.x();
+		}
+		QVERIFY(stops.indexOf(list) < stops.indexOf(related));
+	}
+	{
+		snurra_node node;
+		for (int i = 0; i < 2; ++i) {
+			snurra_tile_state state;
+			state.source = dir.filePath(i ? QStringLiteral("two.wav") : QStringLiteral("one.wav"));
+			state.duration_us = 4000000;
+			state.controls = true;
+			state.row = 0;
+			state.column = i;
+			node.add_tile(state);
+		}
+		node.resize(1200, 800);
+		node.show();
+		QVERIFY(QTest::qWaitForWindowExposed(&node));
+		QTest::qWait(500);
+		walk(&node, QStringLiteral("window"));
+	}
+#ifdef CONFIG_SNURRA_DJ
+	{
+		snurra_dj dj;
+		dj.resize(1400, 900);
+		dj.show();
+		QVERIFY(QTest::qWaitForWindowExposed(&dj));
+		for (int deck = 0; deck < 2; ++deck) {
+			snurra_media media;
+			media.path = dir.filePath(deck ? QStringLiteral("two.wav") : QStringLiteral("one.wav"));
+			QVERIFY(dj.load(deck, media));
+		}
+		QTest::qWait(500);
+		const QList<QWidget *> stops = walk(&dj, QStringLiteral("decks"));
+		/* Deck A's controls, then deck B's: none of one between the
+		 * other's. */
+		QWidget *a = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a")), *b = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-b"));
+		QVERIFY(a && b);
+		int last_a = -1, first_b = int(stops.size());
+		for (int i = 0; i < stops.size(); ++i) {
+			if (a->isAncestorOf(stops[i])) last_a = i;
+			if (b->isAncestorOf(stops[i])) first_b = std::min(first_b, i);
+		}
+		/* And the decks before the music under them. */
+		QWidget *browser = dj.findChild<snurra_library *>();
+		QVERIFY(browser);
+		int first_music = int(stops.size());
+		for (int i = 0; i < stops.size(); ++i)
+			if (browser->isAncestorOf(stops[i])) first_music = std::min(first_music, i);
+		/* The order across the decks, their heads and the mixer is
+		 * dj.cpp's, which the decks' worker has (project.md
+		 * #accessibility): expected to fail until it is set, and to say
+		 * so when it passes. */
+		if (last_a > first_b) waiting << QStringLiteral("decks: deck B's %1 before deck A's %2").arg(heard_as(stops[first_b]), heard_as(stops[last_a]));
+		if (first_music < first_b) waiting << QStringLiteral("decks: the music's %1 before the decks").arg(heard_as(stops[first_music]));
+		wrong.removeDuplicates();
+		QVERIFY2(wrong.isEmpty(), qPrintable(QStringLiteral("%1 wrong:\n").arg(wrong.size()) + wrong.join(QLatin1Char('\n'))));
+		for (const QString &one : std::as_const(waiting)) qInfo("waiting on dj.cpp: %s", qPrintable(one));
+		QEXPECT_FAIL("", "the decks' Tab order is not as they are read (dj.cpp)", Continue);
+		QVERIFY2(waiting.isEmpty(), qPrintable(waiting.join(QLatin1Char('\n'))));
+		return;
+	}
+#endif
+	wrong.removeDuplicates();
+	QVERIFY2(wrong.isEmpty(), qPrintable(QStringLiteral("%1 wrong:\n").arg(wrong.size()) + wrong.join(QLatin1Char('\n'))));
+}
+
+/*
+ * The words and the marks read on a light and a dark desktop (the
+ * accessibility pass, 2026-12-24; project.md #accessibility), as WCAG AA
+ * has it: 4.5 to 1 for words, 3 for a mark that has to be seen. The
+ * palette's pairs snurra draws with; its own colours on the grounds they
+ * are drawn on -- a lit button's word, a cue's number on its flag, a
+ * waveform's part to come, a meter's -- whatever the palette.
+ */
+void embed_test::the_words_and_marks_read_on_a_light_and_a_dark_desktop() {
+	const QPalette was = QApplication::palette();
+	auto restore = qScopeGuard([was] { QApplication::setPalette(was); });
+	QStringList wrong;
+	auto need = [&wrong](const QString &what, const QColor &drawn, const QColor &ground, double least) {
+		/* As seen, laid on its ground. */
+		const double alpha = drawn.alphaF();
+		const QColor one = QColor::fromRgbF(float(alpha * drawn.redF() + (1 - alpha) * ground.redF()), float(alpha * drawn.greenF() + (1 - alpha) * ground.greenF()),
+		                                    float(alpha * drawn.blueF() + (1 - alpha) * ground.blueF()));
+		const double has = contrast_of(one, ground);
+		if (has < least) wrong << QStringLiteral("%1: %2 on %3, %4 to 1 of %5").arg(what, one.name(), ground.name()).arg(has, 0, 'f', 2).arg(least);
+	};
+	for (const bool dark : { false, true }) {
+		const QString theme = dark ? QStringLiteral("dark") : QStringLiteral("light");
+		/* As the player has it: the desktop's, made readable. */
+		const QPalette palette = snurra_readable(dark ? qtkit_dark_palette() : QApplication::style()->standardPalette());
+		QApplication::setPalette(palette);
+		/* The pairs drawn as words. */
+		const std::pair<QPalette::ColorRole, QPalette::ColorRole> words[] = {
+			{ QPalette::WindowText, QPalette::Window }, { QPalette::Text, QPalette::Base },           { QPalette::Text, QPalette::AlternateBase },
+			{ QPalette::ButtonText, QPalette::Button }, { QPalette::HighlightedText, QPalette::Highlight }, { QPalette::ToolTipText, QPalette::ToolTipBase },
+			{ QPalette::Link, QPalette::Base },
+		};
+		for (const auto &[ink, ground] : words)
+			need(QStringLiteral("%1 %2 on %3").arg(theme, QVariant::fromValue(ink).toString(), QVariant::fromValue(ground).toString()), palette.color(ink), palette.color(ground), 4.5);
+		/* And as marks: the played waveform, a fader's line, the loading
+		 * bar, on the window and on a list. */
+		need(theme + QStringLiteral(" Highlight on Window"), palette.color(QPalette::Highlight), palette.color(QPalette::Window), 3);
+		need(theme + QStringLiteral(" Highlight on Base"), palette.color(QPalette::Highlight), palette.color(QPalette::Base), 3);
+		/* A quieter word, snurra_mute's. */
+		{
+			QLabel quiet(QStringLiteral("quiet"));
+			snurra_mute(&quiet);
+			need(theme + QStringLiteral(" a muted word"), quiet.palette().color(QPalette::WindowText), quiet.palette().color(QPalette::Window), 4.5);
+		}
+		/* A word said in the placeholder's colour where it has to be read:
+		 * a waveform's message. */
+		need(theme + QStringLiteral(" a waveform's message"), snurra_mark_on(palette.color(QPalette::PlaceholderText), palette.color(QPalette::Window), 4.5),
+		     palette.color(QPalette::Window), 4.5);
+		need(theme + QStringLiteral(" PlaceholderText on Base"), palette.color(QPalette::PlaceholderText), palette.color(QPalette::Base), 4.5);
+		/* Buttons lit in colours of snurra's own: their words on them. */
+		auto lit_word = [&](QAbstractButton *button, const QString &what) {
+			button->setText(QStringLiteral("WWW"));
+			button->resize(button->sizeHint().expandedTo(QSize(60, 30)));
+			const QImage drawn = button->grab().toImage();
+			const QColor ground = drawn.pixelColor(drawn.width() / 2, 3);
+			need(theme + QLatin1Char(' ') + what, most_off(drawn, drawn.rect().adjusted(4, 4, -4, -4), ground), ground, 4.5);
+		};
+		{
+			QToolButton active;
+			snurra_show_active(&active, true);
+			lit_word(&active, QStringLiteral("a button lit as active"));
+		}
+		/* snurra's own colours of marks, on the window and on a list,
+		 * once they are put on a ground. */
+		const std::pair<const char *, QColor> marks[] = {
+			{ "a hot cue's flag", QColor::fromRgb(snurra_tile::HOT_CUE_COLOUR) }, { "the cue", QColor(0xf0, 0xa0, 0x30) },
+			{ "a loop's edge", QColor(0x40, 0xc0, 0x60) },                       { "a meter's green", QColor(0x27, 0xae, 0x60) },
+			{ "a meter's yellow", QColor(0xd4, 0xac, 0x0d) },                    { "a meter's red", QColor(0xc0, 0x39, 0x2b) },
+			{ "a red line", QColor(0xe0, 0x30, 0x30) },
+		};
+		for (const QPalette::ColorRole on : { QPalette::Window, QPalette::Base })
+			for (const auto &[what, colour] : marks) {
+				const QColor ground = palette.color(on);
+				const QColor put = snurra_mark_on(colour, ground);
+				need(QStringLiteral("%1 %2 on %3").arg(theme, QLatin1String(what), QVariant::fromValue(on).toString()), put, ground, 3);
+				need(QStringLiteral("%1 %2's number").arg(theme, QLatin1String(what)), snurra_ink_on(put), put, 4.5);
+			}
+		/* A tile's waveform: what is to come stands off its ground. */
+		{
+			snurra_tile_state state;
+			state.source = QStringLiteral("tone:440");
+			state.duration_us = 4000000;
+			snurra_node node;
+			snurra_tile *tile = node.add_tile(state);
+			node.resize(600, 300);
+			node.show();
+			QVERIFY(QTest::qWaitForWindowExposed(&node));
+			QWidget *wave = waveform_of(tile);
+			QVERIFY(wave);
+			QTRY_VERIFY_WITH_TIMEOUT(tile->length_frames() > 0, 3000);
+			QTest::qWait(400);
+			const QImage drawn = wave->grab().toImage();
+			const QColor ground = wave->palette().color(QPalette::Window);
+			need(theme + QStringLiteral(" a waveform to come"), most_off(drawn, QRect(drawn.width() / 2, 0, drawn.width() / 2 - 2, drawn.height()), ground), ground, 3);
+		}
+	}
+	QVERIFY2(wrong.isEmpty(), qPrintable(QStringLiteral("%1 short of WCAG AA:\n").arg(wrong.size()) + wrong.join(QLatin1Char('\n'))));
+}
+
+/* The words in `top` that do not fit where they are shown: a label's, a
+ * button's, a list to choose from's -- each listed with its width and
+ * the width its words ask. */
+static QStringList cut_words(QWidget *top, int *looked = nullptr) {
+	QStringList found;
+	if (looked) *looked = 0;
+	for (QWidget *one : top->findChildren<QWidget *>()) {
+		if (!one->isVisible() || one->window() != top->window() || one->size().isEmpty()) continue;
+		if (one->parentWidget() && (qobject_cast<QComboBox *>(one->parentWidget()) || qobject_cast<QAbstractSpinBox *>(one->parentWidget()))) continue;
+		/* Only what is in sight: a part scrolled away is not cut. */
+		if (one->visibleRegion().isEmpty()) continue;
+		QAccessibleInterface *heard = QAccessible::queryAccessibleInterface(one);
+		/* Qt kept one whose widget is gone (seen in a long run of the tests): a
+		 * reader has none for it. */
+		if (heard && !heard->isValid()) {
+			qWarning("an accessible interface with no widget for a %s", one->metaObject()->className());
+			heard = nullptr;
+		}
+		const QString name = QStringLiteral("%1 \"%2\"").arg(QString::fromLatin1(one->metaObject()->className()), heard ? heard->text(QAccessible::Name) : QString());
+		if (const QLabel *label = qobject_cast<QLabel *>(one)) {
+			if (label->text().isEmpty() || label->wordWrap() || label->textFormat() == Qt::RichText || label->sizePolicy().horizontalPolicy() == QSizePolicy::Ignored) continue;
+			if (looked) ++*looked;
+			/* What it asks of its own width: an elided label asks less. */
+			const int needs = label->fontMetrics().horizontalAdvance(label->text()) + 2 * label->margin() + label->contentsMargins().left() + label->contentsMargins().right();
+			if (needs > label->width() + 1) found << QStringLiteral("%1 %2 wide of %3").arg(name).arg(label->width()).arg(needs);
+			if (label->fontMetrics().height() > label->height() + 1) found << QStringLiteral("%1 %2 high of %3").arg(name).arg(label->height()).arg(label->fontMetrics().height());
+			continue;
+		}
+		if (QAbstractButton *button = qobject_cast<QAbstractButton *>(one)) {
+			const QToolButton *tool = qobject_cast<QToolButton *>(one);
+			if (button->text().isEmpty() || (tool && tool->toolButtonStyle() == Qt::ToolButtonIconOnly && !button->icon().isNull())) continue;
+			if (looked) ++*looked;
+			const int needs = button->fontMetrics().horizontalAdvance(button->text().remove(QLatin1Char('&')));
+			if (needs > button->width()) found << QStringLiteral("%1 %2 wide of %3").arg(name).arg(button->width()).arg(needs);
+			if (button->fontMetrics().height() > button->height()) found << QStringLiteral("%1 %2 high of %3").arg(name).arg(button->height()).arg(button->fontMetrics().height());
+			continue;
+		}
+		if (QComboBox *box = qobject_cast<QComboBox *>(one); box && box->fontMetrics().horizontalAdvance(box->currentText()) > box->width() - 8)
+			found << QStringLiteral("%1 \"%2\" in %3").arg(name, box->currentText()).arg(box->width());
+	}
+	found.removeDuplicates();
+	return found;
+}
+
+/*
+ * Letters half again as large as the desktop's, as somebody who reads the
+ * usual size poorly sets them (the accessibility pass, 2026-12-24;
+ * project.md #accessibility): the library, the player's window and the
+ * decks, at desktop sizes, show every word whole -- a label, a button, a
+ * list to choose from -- and fit in their window.
+ */
+void embed_test::nothing_is_cut_with_letters_half_again_as_large_data() {
+	QTest::addColumn<double>("larger");
+	QTest::newRow("as the desktop's") << 1.0;
+	QTest::newRow("15 % larger") << 1.15;
+	QTest::newRow("half again") << 1.5;
+}
+
+void embed_test::nothing_is_cut_with_letters_half_again_as_large() {
+	QFETCH(double, larger);
+	QTemporaryDir dir;
+	for (const char *name : { "A long name of a tune by somebody", "two" }) {
+		QFile file(dir.filePath(QLatin1String(name) + ".wav"));
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav(48000 * 4));
+	}
+	const QFont usual = QApplication::font();
+	auto put_back = qScopeGuard([usual] { QApplication::setFont(usual); });
+	QFont font = usual;
+	snurra_scale_font(font, larger);
+	QApplication::setFont(font);
+	QStringList wrong;
+	/* The check sees a word cut where there is one. */
+	{
+		QWidget holder;
+		QLabel *cut = new QLabel(QStringLiteral("a word too long for its place"), &holder);
+		cut->setGeometry(0, 0, 20, 30);
+		holder.resize(100, 40);
+		holder.show();
+		QVERIFY(QTest::qWaitForWindowExposed(&holder));
+		QCOMPARE(cut_words(&holder).size(), 1);
+	}
+	auto fits = [&wrong](QWidget *top, const QString &which) {
+		const QSize least = top->minimumSizeHint();
+		if (least.width() > top->width() || least.height() > top->height())
+			wrong << QStringLiteral("%1: asks %2 x %3 of %4 x %5").arg(which).arg(least.width()).arg(least.height()).arg(top->width()).arg(top->height());
+		int looked = 0;
+		for (const QString &one : cut_words(top, &looked)) wrong << which + QStringLiteral(": ") + one;
+		qInfo("%s: %d words looked at, letters %.1f px high", qPrintable(which), looked, double(QFontMetricsF(top->font()).height()));
+		/* Something was looked at: a window of no words passes as well. */
+		if (looked < 8) wrong << QStringLiteral("%1: only %2 words to look at").arg(which).arg(looked);
+	};
+	{
+		snurra_library library(dir.path());
+		library.resize(1000, 700);
+		library.show();
+		QVERIFY(QTest::qWaitForWindowExposed(&library));
+		QTRY_VERIFY_WITH_TIMEOUT(!library.loading() && library.shown().size() == 2, 10000);
+		fits(&library, QStringLiteral("library"));
+	}
+	{
+		snurra_node node;
+		for (int i = 0; i < 2; ++i) {
+			snurra_tile_state state;
+			state.source = dir.filePath(i ? QStringLiteral("two.wav") : QStringLiteral("A long name of a tune by somebody.wav"));
+			state.duration_us = 4000000;
+			state.controls = true;
+			state.row = 0;
+			state.column = i;
+			node.add_tile(state);
+		}
+		node.resize(1400, 900);
+		node.show();
+		QVERIFY(QTest::qWaitForWindowExposed(&node));
+		QTest::qWait(500);
+		fits(&node, QStringLiteral("window"));
+	}
+#ifdef CONFIG_SNURRA_DJ
+	{
+		snurra_dj dj;
+		dj.resize(1600, 1000);
+		dj.show();
+		QVERIFY(QTest::qWaitForWindowExposed(&dj));
+		for (int deck = 0; deck < 2; ++deck) {
+			snurra_media media;
+			media.path = dir.filePath(deck ? QStringLiteral("two.wav") : QStringLiteral("A long name of a tune by somebody.wav"));
+			QVERIFY(dj.load(deck, media));
+		}
+		QTest::qWait(500);
+		fits(&dj, QStringLiteral("decks"));
+	}
+#endif
+	wrong.removeDuplicates();
+	QVERIFY2(wrong.isEmpty(), qPrintable(QStringLiteral("letters x%1, %2 cut:\n").arg(larger).arg(wrong.size()) + wrong.join(QLatin1Char('\n'))));
+}
+
+/*
+ * What a screen reader hears of a knob, a fader and what snurra draws:
+ * the value in words, a knob "Deck A high" at "-8.0 dB", where Qt's own
+ * says -33 (the accessibility pass, 2026-12-24; project.md
+ * #accessibility); turned by a step from the reader's own gesture; and a
+ * waveform the track and the time in it.
+ */
+void embed_test::a_screen_reader_hears_values_in_words() {
+	snurra_eq_knobs knobs(nullptr, QStringLiteral("Deck A"), true, 40);
+	knobs.high->setValue(snurra_eq_knobs::step_of(-8));
+	QAccessibleInterface *high = QAccessible::queryAccessibleInterface(knobs.high);
+	QVERIFY(high);
+	QCOMPARE(high->role(), QAccessible::Dial);
+	QCOMPARE(high->text(QAccessible::Name), QStringLiteral("Deck A high"));
+	QCOMPARE(high->text(QAccessible::Value), QStringLiteral("-8.0 dB"));
+	knobs.high->setValue(knobs.high->minimum());
+	QCOMPARE(high->text(QAccessible::Value), QStringLiteral("killed"));
+	knobs.filter->setValue(-40);
+	QCOMPARE(QAccessible::queryAccessibleInterface(knobs.filter)->text(QAccessible::Value), QStringLiteral("low pass, 40 %"));
+	/* A reader's swipe: up a step. */
+	knobs.mid->setValue(0);
+	QAccessibleInterface *mid = QAccessible::queryAccessibleInterface(knobs.mid);
+	QVERIFY(mid->actionInterface());
+	mid->actionInterface()->doAction(QAccessibleActionInterface::increaseAction());
+	QCOMPARE(knobs.mid->value(), knobs.mid->singleStep());
+	QVERIFY(mid->valueInterface());
+	mid->valueInterface()->setCurrentValue(20);
+	QCOMPARE(knobs.mid->value(), 20);
+	QCOMPARE(mid->text(QAccessible::Value), QStringLiteral("1.2 dB"));
+	/* A knob with no name of its own is read by its caption. */
+	snurra_knob bare;
+	bare.set_caption(QStringLiteral("mix"));
+	QCOMPARE(QAccessible::queryAccessibleInterface(&bare)->text(QAccessible::Name), QStringLiteral("mix"));
+	/* A tile: its level a share, its waveform the track and the time. */
+	snurra_node node;
+	snurra_tile_state state;
+	state.source = QStringLiteral("tone:440");
+	state.duration_us = 4000000;
+	state.controls = true;
+	snurra_tile *tile = node.add_tile(state);
+	node.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&node));
+	QAbstractSlider *level = nullptr;
+	for (QAbstractSlider *one : node.findChildren<QAbstractSlider *>())
+		if (one->accessibleName() == QLatin1String("Level") && one->isVisible()) level = one;
+	QVERIFY(level);
+	level->setValue(75);
+	QCOMPARE(QAccessible::queryAccessibleInterface(level)->text(QAccessible::Value), QStringLiteral("75 %"));
+	QAccessibleInterface *wave = QAccessible::queryAccessibleInterface(waveform_of(tile));
+	QVERIFY(wave);
+	QCOMPARE(wave->text(QAccessible::Name), QStringLiteral("Waveform"));
+	const QString where = wave->text(QAccessible::Value);
+	QVERIFY2(where.startsWith(tile->title()) && where.endsWith(QStringLiteral("of 0:04")), qPrintable(where));
+	QVERIFY2(wave->text(QAccessible::Description).startsWith(where), qPrintable(wave->text(QAccessible::Description)));
 }
 
 #include "embed_test.moc"

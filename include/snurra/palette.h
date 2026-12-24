@@ -15,4 +15,19 @@ class QWidget;
  * the library's line and an empty deck's word were all missing). */
 void snurra_mute(QWidget *label);
 
+/*
+ * `palette` with each of the pairs Qt draws words in that falls short of
+ * WCAG AA -- 4.5 to 1 -- moved the least that reaches it (project.md
+ * #accessibility): a highlight made darker or lighter under its words,
+ * its hue kept (Fusion's light #308cc6 under white was 3.7), a
+ * placeholder made stronger on its field. Pairs that read are as they
+ * were, so a desktop's own scheme stands wherever it can be read.
+ */
+class QPalette;
+QPalette snurra_readable(const QPalette &palette);
+/* The player's: its palette kept readable, at once and whenever the
+ * desktop gives another. A host linking the library keeps its own. */
+class QApplication;
+void snurra_keep_readable(QApplication &application);
+
 #endif

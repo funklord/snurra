@@ -6,6 +6,10 @@
 #include <QDial>
 #include <QSlider>
 
+#include <QAccessible>
+
+#include <functional>
+
 /*
  * The controls snurra uses everywhere (the holder, 2026-11-25: "Do not
  * use standard knobs, they are broken, we decide on a set of widgets and
@@ -42,6 +46,7 @@ public:
 	/* Its name, small on its face: for a finger, which no tooltip
 	 * answers. Empty, none. */
 	void set_caption(const QString &said);
+	QString caption() const { return m_caption; }
 	/* The colour its caption is drawn in: the palette's button text where
 	 * that reads on the face the style draws, else black or white, which
 	 * does. */
@@ -69,8 +74,83 @@ private:
 	mutable qint64 m_face_palette = -1;
 };
 
-/* `wanted` where it reads on `face`, else black or white, whichever does. */
+/*
+ * What a screen reader says of a knob's or a fader's value: `said` gives
+ * the words for a value -- "-3 dB", "75 %" -- as its accessible value
+ * text, which TalkBack reads after the name (project.md #accessibility;
+ * Qt's AT-SPI hands Orca the number alone, so on Linux the words lead
+ * the description too). A snurra_knob, snurra_fader or snurra_slider; one
+ * with none says its number. A snurra_knob with no accessible name is
+ * read by its caption.
+ */
+void snurra_say_value(class QAbstractSlider *slider, std::function<QString(int)> said);
+/*
+ * A widget snurra draws itself -- a waveform, a ruler, the touch pad --
+ * and a plain slider of its own: their own classes, so that the accessible
+ * interface is snurra's, which Qt asks for by the class's name before its
+ * own for QWidget and QSlider (Qt 6.8 asks the factories in the order
+ * they were put in, 6.12 the last first, and QApplication puts its own in).
+ */
+class snurra_drawn : public QWidget {
+	Q_OBJECT
+public:
+	explicit snurra_drawn(QWidget *parent = nullptr);
+};
+class snurra_slider : public QSlider {
+	Q_OBJECT
+public:
+	explicit snurra_slider(Qt::Orientation orientation, QWidget *parent = nullptr);
+};
+/*
+ * For a snurra_drawn: `said` gives what it shows now ("Night drive, 1:23
+ * of 4:00"), read as its value and ahead of its tooltip, and `role` what
+ * kind of thing it is. Set before a screen reader first asks.
+ */
+void snurra_say_state(snurra_drawn *widget, QAccessible::Role role, std::function<QString()> said);
+/* The words said for `slider`'s value now. */
+QString snurra_value_said(const class QAbstractSlider *slider);
+/* The two said most: its value in whole dB, signed ("+3 dB"), and its
+ * place in its range as a share of a hundred ("75 %"). */
+void snurra_say_db(class QAbstractSlider *slider);
+void snurra_say_percent(class QAbstractSlider *slider);
+
+/*
+ * The keyboard's way into a part whose window takes the keys itself
+ * (project.md #accessibility): every control under `root` that takes the
+ * focus takes it from Tab alone, never from a click -- a knob clicked
+ * keeps no arrows, a button clicked no space -- and a pane that scrolls
+ * takes none, Tab going on to what is in it, each brought into sight.
+ * What has no focus stays so.
+ */
+void snurra_tab_only(QWidget *root);
+/* Tab through `order` as it is listed, those missing passed over; and the
+ * widgets of `layout` in the order it lays them, its inner layouts' in
+ * their place: for a row whose widgets were made in another order than
+ * they are seen in. */
+void snurra_tab_along(const QList<QWidget *> &order);
+QList<QWidget *> snurra_widgets_of(const class QLayout *layout);
+/*
+ * The focus shown on a list that has it with no row in sight to show it
+ * on -- an empty one, or one Tab reached before a row was chosen -- as a
+ * line in the highlight round its viewport: Fusion draws the focus on the
+ * current row alone. Called from the list's paintEvent after its own.
+ */
+void snurra_paint_list_focus(class QAbstractItemView *list);
+
+/* `wanted` where it reads on `face` -- WCAG's 4.5 to 1 for words --
+ * else black or white, whichever reads better. */
 QColor snurra_text_on(const QColor &face, const QColor &wanted);
+/* WCAG 2's contrast between two colours, from 1 (the same) to 21 (black
+ * and white), as their relative luminances have it. */
+double snurra_contrast(const QColor &one, const QColor &other);
+/* Black or white, whichever reads better on `ground`. */
+QColor snurra_ink_on(const QColor &ground);
+/* A colour drawn onto `ground` -- a cue's flag, a meter's segment -- made
+ * darker on a light ground or lighter on a dark one, its hue kept, until
+ * it stands `least` to 1 against it: WCAG's 3 for a mark that has to be
+ * seen, 4.5 for words (project.md #accessibility). As it is where it
+ * already does. */
+QColor snurra_mark_on(const QColor &mark, const QColor &ground, double least = 3);
 
 /*
  * `widget` given a finger of its own, whatever the others do: Qt makes a
@@ -141,7 +221,7 @@ void snurra_menu_on_hold(QWidget *widget, QWidget *asking, bool on);
 class snurra_choice : public QComboBox {
 	Q_OBJECT
 public:
-	using QComboBox::QComboBox;
+	explicit snurra_choice(QWidget *parent = nullptr);
 	void set_touch(bool touch) { m_touch = touch; }
 	void showPopup() override;
 

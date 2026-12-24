@@ -327,9 +327,9 @@ private:
  * same file always looks the same. The playhead where the position is;
  * a click seeks there.
  */
-class snurra_waveform : public QWidget {
+class snurra_waveform : public snurra_drawn {
 public:
-	snurra_waveform(const QString &source, QWidget *parent) : QWidget(parent) {
+	snurra_waveform(const QString &source, QWidget *parent) : snurra_drawn(parent) {
 		QRandomGenerator bars(qHash(source));
 		for (int i = 0; i < 96; ++i) m_bars << 0.15 + 0.85 * bars.generateDouble();
 		/* One height for every waveform (project.md sec 3b): a drawer
@@ -650,14 +650,17 @@ protected:
 		} else if (m_loop_from > 0 && m_loop_from == m_loop_to) {
 			/* A loop's in, marked by hand: its edge alone. */
 			QPainter painter(this);
-			painter.setPen(QPen(QColor(0x40, 0xc0, 0x60), 2));
+			painter.setPen(QPen(snurra_mark_on(QColor(0x40, 0xc0, 0x60), palette().color(QPalette::Window)), 2));
 			painter.drawLine(QPointF(m_loop_from * width(), 0), QPointF(m_loop_from * width(), height()));
 		}
 		for (int i = 0; i < m_hot_at.size(); ++i) {
 			if (m_hot_at[i] < 0) continue;
 			QPainter painter(this);
 			const double x = m_hot_at[i] * width();
-			const QColor flag = QColor::fromRgb(m_hot_colours.value(i, snurra_tile::HOT_CUE_COLOUR));
+			/* Its own colour where it stands off the ground, its number in
+			 * black or white, whichever reads on it: white on the default
+			 * blue was 2.8 to 1. */
+			const QColor flag = snurra_mark_on(QColor::fromRgb(m_hot_colours.value(i, snurra_tile::HOT_CUE_COLOUR)), palette().color(QPalette::Window));
 			painter.setPen(QPen(flag, 1));
 			painter.drawLine(QPointF(x, 0), QPointF(x, height()));
 			QFont small = painter.font();
@@ -667,7 +670,7 @@ protected:
 			const QRectF box(x, height() - QFontMetricsF(small).height(), QFontMetricsF(small).horizontalAdvance(number) + 4,
 			                 QFontMetricsF(small).height());
 			painter.fillRect(box, flag);
-			painter.setPen(Qt::white);
+			painter.setPen(snurra_ink_on(flag));
 			painter.drawText(box, Qt::AlignCenter, number);
 		}
 		if (m_cue_at >= 0) {
@@ -676,7 +679,7 @@ protected:
 			const double x = m_cue_at * width();
 			const double size = qMax(4.0, height() / 6.0);
 			painter.setPen(Qt::NoPen);
-			painter.setBrush(QColor(0xf0, 0xa0, 0x30));
+			painter.setBrush(snurra_mark_on(QColor(0xf0, 0xa0, 0x30), palette().color(QPalette::Window)));
 			painter.drawPolygon(QPolygonF{ QPointF(x - size, 0), QPointF(x + size, 0), QPointF(x, size * 1.4) });
 		}
 		(void)event;
@@ -790,7 +793,9 @@ protected:
 		QPainter painter(this);
 		const int h = height();
 		if (!m_message.isEmpty()) {
-			painter.setPen(palette().color(QPalette::PlaceholderText));
+			/* Quieter than the words about it, and still read: Fusion's
+			 * placeholder is half the text's strength. */
+			painter.setPen(snurra_mark_on(palette().color(QPalette::PlaceholderText), palette().color(QPalette::Window), 4.5));
 			painter.drawText(rect().adjusted(4, 0, -4, 0), Qt::AlignCenter | Qt::TextWordWrap, m_message);
 			return;
 		}
@@ -801,8 +806,11 @@ protected:
 		 * Mid darker than its window, and the waveform all but vanished. */
 		const QColor ground = palette().color(QPalette::Window);
 		const QColor text = palette().color(QPalette::WindowText);
-		const QColor ahead((3 * ground.red() + 2 * text.red()) / 5, (3 * ground.green() + 2 * text.green()) / 5,
-		                   (3 * ground.blue() + 2 * text.blue()) / 5);
+		/* At 3 to 1 at least, WCAG's for a mark: two fifths was 2.8 on
+		 * Fusion's light grey. */
+		const QColor ahead = snurra_mark_on(QColor((3 * ground.red() + 2 * text.red()) / 5, (3 * ground.green() + 2 * text.green()) / 5,
+		                                           (3 * ground.blue() + 2 * text.blue()) / 5),
+		                                    ground);
 		if (!m_peaks.empty()) {
 			/* The waveform as drawn whole (draw_whole), played up to the
 			 * playhead and to come after it. */
@@ -1074,8 +1082,9 @@ void snurra_waveform::draw_whole() {
 	 * darker than its window, and the waveform all but vanished. */
 	const QColor ground = palette().color(QPalette::Window);
 	const QColor text = palette().color(QPalette::WindowText);
-	const QColor muted((3 * ground.red() + 2 * text.red()) / 5, (3 * ground.green() + 2 * text.green()) / 5,
-	                   (3 * ground.blue() + 2 * text.blue()) / 5);
+	const QColor muted = snurra_mark_on(QColor((3 * ground.red() + 2 * text.red()) / 5, (3 * ground.green() + 2 * text.green()) / 5,
+	                                           (3 * ground.blue() + 2 * text.blue()) / 5),
+	                                    ground);
 	const bool plain = style.colours() == snurra_wave_style::deck;
 	const float scale = 1.0f / qMax(m_loudest, 1e-3f);
 	const int w = qMax(1, at.width());
@@ -1664,6 +1673,11 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 	m_waveform = new snurra_waveform(state.source, this);
 	m_waveform->setObjectName(QStringLiteral("snurra-waveform"));
 	m_waveform->setAccessibleName(tr("Waveform"));
+	/* What a screen reader hears of it: the track, and where in it. */
+	snurra_say_state(m_waveform, QAccessible::Graphic, [this] {
+		const qint64 at = m_position ? qint64(m_position->value()) * 100000 : 0;
+		return tr("%1, %2 of %3").arg(title(), clock_text(at), clock_text(m_state.duration_us));
+	});
 	m_waveform->on_seek = [this](double fraction) { seek(qint64(fraction * m_state.duration_us)); };
 	/* So many pixels along the window's timeline, which says how much time
 	 * that is. Only in a group: alone there is no timeline to move along. */
@@ -1747,7 +1761,7 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 	m_shape->setText(QStringLiteral("~"));
 	m_shape->setAccessibleName(tr("Edit the envelope"));
 	m_shape->setToolTip(m_shape->accessibleName());
-	m_position = new QSlider(Qt::Horizontal, m_controls);
+	m_position = new snurra_slider(Qt::Horizontal, m_controls);
 	{
 		/* A click on the bar goes there, as a player's seek bar does: as
 		 * QSlider has it, a click is a page step, a second, put back by
@@ -1764,6 +1778,10 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 	}
 	m_position->setAccessibleName(tr("Position"));
 	m_position->setRange(0, int(qMax<qint64>(1, state.duration_us / 100000)));
+	/* In tenths of a second: said as the time beside it shows it. */
+	snurra_say_value(m_position, [position = m_position](int tenths) {
+		return tr("%1 of %2").arg(clock_text(qint64(tenths) * 100000), clock_text(qint64(position->maximum()) * 100000));
+	});
 	transport->addStretch(1);
 	add_row("jump", transport);
 	/* The position, a row of its own: beside the buttons it was squeezed
@@ -1875,6 +1893,7 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 	m_level = level;
 	m_level->setAccessibleName(tr("Level"));
 	m_level->setRange(0, 100);
+	snurra_say_percent(m_level);
 	m_level->setValue(state.level);
 	/* The level, its icon beside it: three bare sliders read alike. */
 	QHBoxLayout *loud = new QHBoxLayout;
@@ -1913,6 +1932,7 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 	m_colour = colour_filter;
 #endif
 	m_tempo->setRange(-m_tempo_range, m_tempo_range);
+	snurra_say_value(m_tempo, [](int tenths) { return tr("%1%2 %").arg(tenths > 0 ? QStringLiteral("+") : QString()).arg(tenths / 10.0, 0, 'f', 1); });
 	m_tempo->installEventFilter(this);
 	/* Its range, a CDJ's switch, on a right-click. */
 	m_tempo->setContextMenuPolicy(Qt::CustomContextMenu);
@@ -1954,6 +1974,7 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 	m_key_shift->setAccessibleName(tr("Key shift"));
 	m_key_shift->setToolTip(tr("Key shift, in semitones: hold and move up or down; a double-click puts it back"));
 	m_key_shift->setRange(-12, 12);
+	snurra_say_value(m_key_shift, [](int semitones) { return tr("%n semitone(s)", nullptr, semitones); });
 	m_key_shift->setNotchesVisible(true);
 	m_key_shift->setFixedSize(fontMetrics().height() * 2, fontMetrics().height() * 2);
 	m_key_shift->installEventFilter(this);
@@ -2041,6 +2062,7 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 	filter->setToolTip(m_colour == colour_filter ? tr("Filter: left cuts the highs, right the lows; held and moved up or down; a double-click puts it back")
 	                                             : tr("%1: more of it either way from the middle; a double-click puts it back").arg(colour_name(m_colour)));
 	connect(filter, &QDial::valueChanged, this, [this](int at) { set_filter(float(at) / 100.0f); });
+	snurra_say_value(filter, [this](int at) { return m_colour == colour_filter ? snurra_eq_knobs::filter_said(at) : tr("%1 %").arg(std::abs(at)); });
 	eq_place->set_parts(eq_name, eq_drawn, m_eq_knobs);
 	m_eq_row = eq_place;
 	show_eq();
@@ -2049,14 +2071,14 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 
 	/*
 	 * The window takes the keys (snurra_node::keyPressEvent), so nothing in
-	 * a tile takes focus: space would press whichever button had it, and a
-	 * slider would keep the arrows. And a press anywhere in a tile makes it
-	 * the one the keys act on.
+	 * a tile takes focus from a click: space would press whichever button
+	 * had it, and a slider would keep the arrows. Tab reaches each, for a
+	 * keyboard alone (project.md #accessibility): what it has then is the
+	 * control's, the rest going on to the window. And a press anywhere in
+	 * a tile makes it the one the keys act on.
 	 */
-	for (QWidget *child : findChildren<QWidget *>()) {
-		child->setFocusPolicy(Qt::NoFocus);
-		child->installEventFilter(this);
-	}
+	snurra_tab_only(this);
+	for (QWidget *child : findChildren<QWidget *>()) child->installEventFilter(this);
 
 	connect(close, &QToolButton::clicked, this, [this] { emit close_requested(this); });
 	connect(m_pull, &QToolButton::toggled, this, &snurra_tile::set_controls);
@@ -2453,7 +2475,7 @@ void snurra_tile::build_video_drawer(bool open) {
 	m_video_toggle->setObjectName(QStringLiteral("snurra-video"));
 	m_video_toggle->setAutoRaise(true);
 	m_video_toggle->setCheckable(true);
-	m_video_toggle->setFocusPolicy(Qt::NoFocus);
+	m_video_toggle->setFocusPolicy(Qt::TabFocus);
 	/* The word the window's bar says: a small up-triangle, beside the
 	 * pull's up-arrow on a deck, read as a second of the same (seen
 	 * 2026-12-13). */

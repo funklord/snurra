@@ -41,6 +41,10 @@ public:
 	/* The steps a knob runs in, as dB, and back. */
 	static float db_of(int step);
 	static int step_of(float db);
+	/* A band's step and the filter's as a screen reader says them:
+	 * "-3.0 dB", "killed"; "off", "low pass, 40 %". */
+	static QString band_said(int step);
+	static QString filter_said(int step);
 
 signals:
 	void kill_toggled(int part, bool on);

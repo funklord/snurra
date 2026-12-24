@@ -235,7 +235,7 @@ void snurra_follower_overview::paintEvent(QPaintEvent *) {
 		snurra_follower_panel *panel = m_rack->panel(words[i]);
 		const bool on = panel && panel->on();
 		if (on) painter.fillRect(name.adjusted(1, 1, -1, -1), play.darker(140));
-		painter.setPen(on ? palette().color(QPalette::HighlightedText) : quiet);
+		painter.setPen(on ? snurra_text_on(play.darker(140), palette().color(QPalette::HighlightedText)) : quiet);
 		painter.drawText(name.adjusted(4, 0, -2, -2), Qt::AlignLeft | Qt::AlignVCenter, m_rack->short_name(words[i]));
 		if (QAbstractSlider *level = panel ? panel->slider("level") : nullptr) {
 			const double share = double(level->value() - level->minimum()) / double(std::max(1, level->maximum() - level->minimum()));
@@ -304,7 +304,7 @@ void snurra_follower_overview::paintEvent(QPaintEvent *) {
 			painter.drawText(QPointF(x + 3, fontMetrics().ascent() + 1), said);
 		}
 	}
-	painter.setPen(QPen(QColor(0xe0, 0x30, 0x30), 2));
+	painter.setPen(QPen(snurra_mark_on(QColor(0xe0, 0x30, 0x30), palette().color(QPalette::Base)), 2));
 	painter.drawLine(QPointF(x_of(now, now), 0), QPointF(x_of(now, now), height()));
 }
 

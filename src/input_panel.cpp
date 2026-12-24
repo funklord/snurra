@@ -152,6 +152,12 @@ snurra_input_panel::snurra_input_panel(std::function<std::shared_ptr<snurra_engi
 		one.knob->setToolTip(tr(kind.says));
 		one.knob->setRange(kind.least, kind.most);
 		one.knob->set_home(kind.home);
+		/* Said in its unit: dB, milliseconds, else a share. */
+		const QByteArray key(kind.key);
+		if (key.endsWith("_db")) snurra_say_db(one.knob);
+		else if (key.endsWith("_ms")) snurra_say_value(one.knob, [](int ms) { return tr("%1 ms").arg(ms); });
+		else if (kind.least < 0) snurra_say_value(one.knob, [](int value) { return tr("%1 %").arg(value > 0 ? QStringLiteral("+%1").arg(value) : QString::number(value)); });
+		else snurra_say_percent(one.knob);
 		one.knob->setValue(std::clamp(settings().value(key_of(kind.key), kind.home).toInt(), kind.least, kind.most));
 		one.knob->setFixedSize(36, 36);
 		/* Back where it rests follows the build again: nothing kept. */
