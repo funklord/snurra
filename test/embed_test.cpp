@@ -422,6 +422,7 @@ private slots:
 	void a_file_dragged_over_a_player_is_shown_where_it_will_land();
 	void a_lanes_strip_mutes_solos_and_levels_it();
 	void a_lanes_strip_is_a_fingers_size_where_there_is_one();
+	void the_set_clock_says_bars_and_beats_too();
 	void the_timeline_zooms_about_the_pointer_and_scrolls();
 	void a_lanes_move_a_fade_and_a_lane_change_undo_and_redo();
 	void a_zoomed_timeline_ends_where_its_tracks_do();
@@ -1861,6 +1862,53 @@ void embed_test::a_press_on_the_ruler_seeks_there() {
 	                          2000);
 	QVERIFY2(std::abs(b->state().position_us - 5000000) < 300000, qPrintable(QStringLiteral("B at %1 us").arg(b->state().position_us)));
 	QVERIFY(!a->playing() && !b->playing());
+}
+
+/*
+ * The set's clock in bars, beats and sixteenths as well as m:ss (the
+ * evaluation of 2026-12-24: a DJ counts bars, the clock said only time):
+ * from the grid the ruler's bars are drawn from, and nothing of it where
+ * no lane has beats.
+ */
+void embed_test::the_set_clock_says_bars_and_beats_too() {
+	snurra_node node;
+	snurra_tile_state a_state = placed(QStringLiteral("a"), 0, 0);
+	a_state.duration_us = 20000000;
+	snurra_tile_state b_state = placed(QStringLiteral("b"), 1, 0);
+	b_state.duration_us = 10000000;
+	snurra_tile *a = node.add_tile(a_state);
+	snurra_tile *b = node.add_tile(b_state);
+	node.resize(700, 300);
+	node.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&node));
+	QTRY_VERIFY_WITH_TIMEOUT(a->length_frames() > 0 && b->length_frames() > 0, 3000);
+	QWidget *ruler = node.findChild<QWidget *>(QStringLiteral("snurra-ruler"));
+	QVERIFY(ruler);
+	auto said = [ruler](const char *what) {
+		ruler->repaint();
+		return ruler->property(what).toString();
+	};
+	QCOMPARE(said("clock"), QStringLiteral("0:00 / 0:20"));
+	QVERIFY(said("place").isEmpty());
+	/* The second lane's track has the beats: 120 BPM, its first beat at
+	 * 0.25 s, so the set's start is before bar 1. */
+	snurra_beat_grid grid;
+	grid.rate = 48000;
+	grid.period = 24000;
+	grid.first = 12000;
+	b->set_beats(grid);
+	QCOMPARE(said("place"), QStringLiteral("-1.4.3"));
+	QVERIFY2(said("clock").startsWith(QStringLiteral("-1.4.3")) && said("clock").endsWith(QStringLiteral("0:00 / 0:20")), qPrintable(said("clock")));
+	/* Pressed on the ruler three quarters along: the place is the beat
+	 * the group stands at. */
+	const int x = a->geometry().left() + int(a->width() * 0.75);
+	QTest::mouseClick(ruler, Qt::LeftButton, {}, QPoint(x - ruler->x(), ruler->height() / 2));
+	QTRY_VERIFY_WITH_TIMEOUT(std::abs(a->state().position_us - 15000000) < 300000, 2000);
+	QTest::qWait(150);
+	const double beats = (double(a->state().position_us) * 48000.0 / 1e6 - 12000.0) / 24000.0;
+	const int whole = int(std::floor(beats));
+	const QString wanted = QStringLiteral("%1.%2.%3").arg(whole / 4 + 1).arg(whole % 4 + 1).arg(int(std::floor((beats - whole) * 4)) + 1);
+	QCOMPARE(said("place"), wanted);
 }
 
 /*

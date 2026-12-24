@@ -1862,6 +1862,14 @@ a phone could never identify). **Identify**, a button in the
     least size, and a finger's were cut by two pixels at the lane's foot
     (`a_lanes_strip_is_a_fingers_size_where_there_is_one`, the phone
     test's measures; without the finger's size, 25x24 and "small").
+  - *The clock in bars and beats.* Before the set's m:ss, where it is
+    as bar.beat.sixteenth -- "17.3.2   0:34 / 4:56", Ableton's and
+    every arranger's transport -- from the grid the ruler's bars are
+    drawn from (the first track with beats), so the two never disagree:
+    bar 1 is that grid's first downbeat and the bars before it -1, -2,
+    as the ruler numbers them. Nothing of it where no lane has beats
+    (`the_set_clock_says_bars_and_beats_too`; without it, "" for
+    "-1.4.3").
   **Open, ranked (the comparison's gaps in this window, each with its
   cost in the dirigent sizes):** (1) a time range chosen on the ruler or
   the lanes, looped and played, and a track split or trimmed at the
@@ -1873,8 +1881,7 @@ a phone could never identify). **Identify**, a button in the
   a vertical scroll past a screen's worth of lanes, which now grow the
   window (3); (5) a meter at each strip, and a pan (2); (6) the snap
   said and chosen -- its grid, on or off -- where Shift held is the only
-  way now (2); (7) the clock in bars and beats as well as m:ss (1);
-  (9) automation of the EQ and filter along the lane, as the
+  way now (2); (9) automation of the EQ and filter along the lane, as the
   level's envelope is (8). Whose decision: (1), (2), (4) and (9) change
   what the window is and are the holder's; the rest are this section's
   to take in order.

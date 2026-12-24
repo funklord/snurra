@@ -203,6 +203,7 @@ public:
 	int rate = 48000;
 	int64_t now = -1;
 	QString clock;   /* the set's time and length, at the right; empty: none */
+	QString place;   /* where in it, as bar.beat.sixteenth, in the clock; empty: no beats */
 	QString clock_said;   /* as last painted: where a press is on the clock */
 	std::function<void(snurra_ruler &)> fill;
 	std::function<void()> on_double_click;   /* the timeline fitted again */
@@ -255,8 +256,10 @@ protected:
 		period = 0;
 		now = -1;
 		clock.clear();
+		place.clear();
 		if (fill) fill(*this);
 		setProperty("clock", clock);
+		setProperty("place", place);
 		clock_said = clock;
 		if (segments.empty()) return;
 		int64_t from = segments.front().from, to = segments.front().to;
@@ -4848,6 +4851,22 @@ void snurra_node::fill_ruler(snurra_ruler &made) const {
 		const int64_t end = set_end();
 		const int64_t now = std::clamp<int64_t>(made.now, 0, end);
 		made.clock = tr("%1 / %2", "the set's time and its length").arg(snurra_tile::clock_text(qint64(snurra_frames_to_us(now, rate))), snurra_tile::clock_text(qint64(snurra_frames_to_us(end, rate))));
+		/* And where it is in bars, beats and sixteenths, before it, as an
+		 * arranger's transport says it ("17.3.2"; the evaluation of
+		 * 2026-12-24: m:ss alone, a DJ counts bars): from the grid the
+		 * ruler's bars are, so the two agree -- bar 1 its first downbeat,
+		 * the bars before it -1, -2, as the ruler numbers them. None
+		 * where no lane has beats. */
+		if (made.period > 0) {
+			const double beats = (double(now) - made.first) / made.period;
+			const int64_t whole = int64_t(std::floor(beats + 1e-9));
+			const int64_t bar_index = whole >= 0 ? whole / 4 : -((-whole + 3) / 4);
+			const int64_t bar = bar_index >= 0 ? bar_index + 1 : bar_index;
+			const int64_t beat = whole - bar_index * 4 + 1;
+			const int sixteenth = std::clamp(int(std::floor((beats - double(whole)) * 4)), 0, 3) + 1;
+			made.place = QStringLiteral("%1.%2.%3").arg(bar).arg(beat).arg(sixteenth);
+			made.clock = tr("%1   %2", "the set's place in bars.beats.sixteenths, then its time and length").arg(made.place, made.clock);
+		}
 	}
 }
 
