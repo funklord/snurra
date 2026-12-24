@@ -66,6 +66,8 @@ void snurra_deck_waves::set_deck_count(int count) {
 	m_peaks.resize(size_t(std::max(0, count)));
 	m_open.resize(m_peaks.size(), false);
 	m_stem_peaks.resize(m_peaks.size());
+	m_peaks_of.resize(m_peaks.size(), 0);
+	m_stem_peaks_of.resize(m_peaks.size(), 0);
 	/* Never squeezed out by the decks below: enough to see a beat --
 	 * stacked, a row a deck; side by side, one row; vertical, a lane
 	 * tall enough to read ahead in. 40 a row stacked: 48 left the deck
@@ -87,8 +89,9 @@ void snurra_deck_waves::set_deck_count(int count) {
 	update();
 }
 
-void snurra_deck_waves::set_peaks(int deck, int first, const std::vector<snurra_peak> &values) {
+void snurra_deck_waves::set_peaks(int deck, int first, const std::vector<snurra_peak> &values, int of) {
 	if (deck < 0 || deck >= int(m_peaks.size()) || first < 0) return;
+	if (of >= 0 && of != peaks_of(deck)) return;   /* of a track before */
 	std::vector<snurra_peak> &peaks = m_peaks[size_t(deck)];
 	if (peaks.size() < size_t(first) + values.size()) peaks.resize(size_t(first) + values.size());
 	std::copy(values.begin(), values.end(), peaks.begin() + first);
@@ -105,8 +108,9 @@ void snurra_deck_waves::set_stems_open(int deck, bool open) {
 	if (on_stems_open) on_stems_open(deck, open);
 }
 
-void snurra_deck_waves::set_stem_peaks(int deck, int stem, int first, const std::vector<snurra_peak> &values) {
+void snurra_deck_waves::set_stem_peaks(int deck, int stem, int first, const std::vector<snurra_peak> &values, int of) {
 	if (deck < 0 || deck >= int(m_stem_peaks.size()) || stem < 0 || stem >= 4 || first < 0) return;
+	if (of >= 0 && of != stem_peaks_of(deck)) return;   /* of stems before */
 	/* A reader's values are queued to here: those still on their way when
 	 * the lane was shut came after it was cleared, and filled it again. */
 	if (!stems_open(deck)) return;
@@ -119,6 +123,7 @@ void snurra_deck_waves::set_stem_peaks(int deck, int stem, int first, const std:
 void snurra_deck_waves::clear_stem_peaks(int deck) {
 	if (deck < 0 || deck >= int(m_stem_peaks.size())) return;
 	for (std::vector<snurra_peak> &one : m_stem_peaks[size_t(deck)]) one.clear();
+	++m_stem_peaks_of[size_t(deck)];
 	update();
 }
 
@@ -194,7 +199,10 @@ void snurra_deck_waves::paint_stems(QPainter &painter, int i, const deck &where,
 }
 
 void snurra_deck_waves::clear_peaks(int deck) {
-	if (deck >= 0 && deck < int(m_peaks.size())) m_peaks[size_t(deck)].clear();
+	if (deck >= 0 && deck < int(m_peaks.size())) {
+		m_peaks[size_t(deck)].clear();
+		++m_peaks_of[size_t(deck)];
+	}
 	if (deck >= 0 && deck < int(m_pyramid.size())) m_pyramid[size_t(deck)].clear();
 	bump_generation(deck);
 	m_stale = true;

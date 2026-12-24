@@ -83,9 +83,16 @@ public:
 
 	void set_deck_count(int count);
 	int deck_count() const { return int(m_peaks.size()); }
-	/* A deck's peaks, `first` on: the columns read so far. */
-	void set_peaks(int deck, int first, const std::vector<snurra_peak> &values);
+	/* A deck's peaks, `first` on: the columns read so far. `of`, where
+	 * given, is peaks_of() as the reader began: values queued to here
+	 * from a reader of the track before, the lane cleared since, are
+	 * dropped rather than written over the new track's. */
+	void set_peaks(int deck, int first, const std::vector<snurra_peak> &values, int of = -1);
 	void clear_peaks(int deck);
+	/* What a deck's peaks are of, counted up each time they are cleared;
+	 * its stems' the same. */
+	int peaks_of(int deck) const { return deck >= 0 && deck < int(m_peaks_of.size()) ? m_peaks_of[size_t(deck)] : 0; }
+	int stem_peaks_of(int deck) const { return deck >= 0 && deck < int(m_stem_peaks_of.size()) ? m_stem_peaks_of[size_t(deck)] : 0; }
 	/* How many columns a deck has, as read so far. */
 	int columns(int deck) const { return deck >= 0 && deck < int(m_peaks.size()) ? int(m_peaks[size_t(deck)].size()) : 0; }
 	/*
@@ -100,7 +107,7 @@ public:
 	 */
 	void set_stems_open(int deck, bool open);
 	bool stems_open(int deck) const { return deck >= 0 && deck < int(m_open.size()) && m_open[size_t(deck)]; }
-	void set_stem_peaks(int deck, int stem, int first, const std::vector<snurra_peak> &values);
+	void set_stem_peaks(int deck, int stem, int first, const std::vector<snurra_peak> &values, int of = -1);
 	void clear_stem_peaks(int deck);
 	/* How much of a stem's peaks has been read, in columns. */
 	int stem_peaks_read(int deck, int stem) const {
@@ -172,6 +179,7 @@ private:
 	std::vector<std::vector<snurra_peak>> m_peaks;
 	std::vector<bool> m_open;   /* each deck's lane opened into its stems */
 	std::vector<std::array<std::vector<snurra_peak>, 4>> m_stem_peaks;
+	std::vector<int> m_peaks_of, m_stem_peaks_of;   /* each deck's, peaks_of() */
 	QRect lane_rect(int deck) const;
 	void paint_stems(class QPainter &painter, int index, const deck &where, const QRect &lane);
 	double m_span = 8;

@@ -282,6 +282,7 @@ private slots:
 	void a_hot_cue_set_in_a_loop_saves_the_loop();
 	void a_deck_shows_its_tracks_stems_and_a_controller_turns_one_off();
 	void a_decks_waveform_opens_into_its_stems();
+	void a_lane_drops_the_peaks_of_the_track_before();
 	void a_deck_playing_a_track_has_its_stems_once_it_is_separated();
 	void a_track_is_separated_on_its_load_when_asked();
 	void the_browser_marks_what_mixes_with_the_deck_heard();
@@ -13482,6 +13483,41 @@ void embed_test::a_decks_waveform_opens_into_its_stems() {
 #else
 	QSKIP("built without stems or the decks view");
 #endif
+}
+
+/*
+ * A lane's readers queue their values to it (deck_waves.h): those of the
+ * track before, still on their way as a new one is loaded, are dropped,
+ * not written over the new track's -- nor do they stretch its lane to the
+ * old track's length. Its stems' the same, with the lane open.
+ */
+void embed_test::a_lane_drops_the_peaks_of_the_track_before() {
+	snurra_deck_waves waves;
+	waves.set_deck_count(2);
+	snurra_peak loud;
+	loud.all = 0.9f;
+	const int before = waves.peaks_of(0);
+	waves.set_peaks(0, 0, std::vector<snurra_peak>(100, loud), before);
+	QCOMPARE(waves.columns(0), 100);
+	waves.clear_peaks(0);   /* a new track loaded */
+	const int now = waves.peaks_of(0);
+	QVERIFY(now != before);
+	waves.set_peaks(0, 0, std::vector<snurra_peak>(50, loud), now);
+	waves.set_peaks(0, 0, std::vector<snurra_peak>(300, loud), before);   /* the old reader's, late */
+	QCOMPARE(waves.columns(0), 50);
+	/* Unsaid, taken as it comes. */
+	waves.set_peaks(1, 0, std::vector<snurra_peak>(20, loud));
+	QCOMPARE(waves.columns(1), 20);
+	waves.set_stems_open(0, true);
+	const int stems_before = waves.stem_peaks_of(0);
+	waves.set_stem_peaks(0, 1, 0, std::vector<snurra_peak>(80, loud), stems_before);
+	QCOMPARE(waves.stem_peaks_read(0, 1), 80);
+	waves.clear_stem_peaks(0);   /* the new track's stems */
+	QVERIFY(waves.stems_open(0));
+	waves.set_stem_peaks(0, 1, 0, std::vector<snurra_peak>(400, loud), stems_before);
+	QCOMPARE(waves.stem_peaks_read(0, 1), 0);
+	waves.set_stem_peaks(0, 1, 0, std::vector<snurra_peak>(40, loud), waves.stem_peaks_of(0));
+	QCOMPARE(waves.stem_peaks_read(0, 1), 40);
 }
 
 void embed_test::a_deck_shows_its_tracks_stems_and_a_controller_turns_one_off() {

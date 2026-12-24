@@ -6078,14 +6078,22 @@ void snurra_dj_private::fill_wave(int i, snurra_deck_waves::deck &where) {
 		deck->fine.reset();
 		deck->fine_of = source;
 		waves->clear_peaks(i);
+		/* The last track's stems with it: its readers, and what they read. */
+		for (auto &one : deck->stem_fine) one.reset();
+		deck->stems_of.clear();
+		deck->stem_names.clear();
+		waves->clear_stem_peaks(i);
 		if (!source.isEmpty() && !snurra_is_url(source)) {
 			QPointer<snurra_deck_waves> to = waves;
+			/* Its values queued to the lanes are of this track only: one
+			 * loaded after it has the lane cleared, and them dropped. */
+			const int of = waves->peaks_of(i);
 			deck->fine = std::make_unique<snurra_peaks>(
 			        source, tile->deck()->rate(), snurra_peaks::per_second(snurra_deck_waves::COLUMNS_A_SECOND),
-			        [to, i](int first, const std::vector<snurra_peak> &values) {
+			        [to, i, of](int first, const std::vector<snurra_peak> &values) {
 				        QMetaObject::invokeMethod(
-				                to, [to, i, first, values] {
-					                if (to) to->set_peaks(i, first, values);
+				                to, [to, i, of, first, values] {
+					                if (to) to->set_peaks(i, first, values, of);
 				                },
 				                Qt::QueuedConnection);
 			        },
@@ -6112,11 +6120,12 @@ void snurra_dj_private::fill_wave(int i, snurra_deck_waves::deck &where) {
 		}
 		if (waves->stems_open(i) && !stems.isEmpty() && !deck->stem_fine[0]) {
 			QPointer<snurra_deck_waves> to = waves;
+			const int of = waves->stem_peaks_of(i);
 			for (int s = 0; s < 4; ++s) {
-				auto told = [to, i, s](int first, const std::vector<snurra_peak> &values) {
+				auto told = [to, i, s, of](int first, const std::vector<snurra_peak> &values) {
 					QMetaObject::invokeMethod(
-					        to, [to, i, s, first, values] {
-						        if (to) to->set_stem_peaks(i, s, first, values);
+					        to, [to, i, s, of, first, values] {
+						        if (to) to->set_stem_peaks(i, s, first, values, of);
 					        },
 					        Qt::QueuedConnection);
 				};
