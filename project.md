@@ -6149,6 +6149,9 @@ The holder's list of 2026-12-19, as built (`test/onward_test.cpp`):
   continuous play joins. Another drop, or a tune loaded, takes its place;
   stopped meanwhile, the deck is simply loaded. Put on with "load" it is
   still loaded at once: that is how a deck is taken over on purpose.
+  **A set dropped** is opened as "load" opens it, at once (2026-12-24): no
+  tune to cut to, it went to the cut's search for a next part, which said
+  it could not be played (`a_set_dropped_on_a_playing_deck_opens_as_loaded`).
 - **Sync plays** a deck that stands, from where it is, when its place in the
   beat is the other's. A right-click chooses the tempo alone or the place
   alone, one choice for every deck, on the buttons, kept (`decks/sync`).

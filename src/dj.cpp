@@ -6196,8 +6196,13 @@ void snurra_dj::set_deck_count(int count) {
 			media.from_us = from_us;
 			media.to_us = to_us;
 			const snurra_tile *now = d->decks[i]->tile;
-			if (now && now->playing() && !d->score && now->state().player.empty() && !now->live() && QFileInfo(path).isFile()) d->cut_to(i, media);
-			else load(i, media);
+			/* A set is no tune to cut to: it is opened as "load" opens it. */
+			if (now && now->playing() && !d->score && now->state().player.empty() && !now->live() && QFileInfo(path).isFile() && !snurra_is_set(path)) {
+				d->cut_to(i, media);
+			} else {
+				if (now && now->playing() && snurra_is_set(path)) qCInfo(decks_log, "the set %s dropped on deck %d, which plays: opened at once, as loaded", qUtf8Printable(path), i + 1);
+				load(i, media);
+			}
 		};
 		/* The giver is asked, as a window asks it (snurra_node::dropEvent):
 		 * the handover is its to make -- the tile, or with Shift the whole

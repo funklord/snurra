@@ -361,6 +361,7 @@ private slots:
 	void a_folder_chosen_while_another_lists_shows_only_its_own();
 	void the_dj_player_loads_two_decks_and_crosses_them();
 	void a_file_that_is_no_tune_dropped_on_a_deck_is_refused();
+	void a_set_dropped_on_a_playing_deck_opens_as_loaded();
 	void the_cue_is_set_paused_and_returned_to_playing();
 	void the_eq_line_draws_its_slopes_and_splits();
 	void decks_share_a_phones_width();
@@ -11484,6 +11485,57 @@ void embed_test::a_file_that_is_no_tune_dropped_on_a_deck_is_refused() {
 	QCOMPARE(snurra_dropped(&both), QStringList{ paths[1] });
 	QVERIFY(dropped_as(deck_a, deck_a->rect().center(), &both) != Qt::IgnoreAction);
 	QCOMPARE(dj.loaded(0), QStringLiteral("two"));
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
+}
+
+/*
+ * A set dropped on a deck that plays is opened as "load" opens it, a
+ * player on that deck, the other playing on: no tune to cut to, it was
+ * handed to the cut's search for a next part, which said it could not be
+ * played and left the deck as it was.
+ */
+void embed_test::a_set_dropped_on_a_playing_deck_opens_as_loaded() {
+#ifdef CONFIG_SNURRA_DJ
+	QTemporaryDir dir;
+	std::vector<snurra_tile_state> states;
+	QStringList paths;
+	for (int i = 0; i < 2; ++i) {
+		paths << dir.filePath(QStringLiteral("%1.wav").arg(i));
+		QFile file(paths.last());
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav(48000 * 8));
+		snurra_tile_state state;
+		state.source = paths.last();
+		state.duration_us = 8000000;
+		state.row = i;
+		states.push_back(state);
+	}
+	const QString set = dir.filePath(QStringLiteral("evening.snurraset"));
+	QVERIFY(snurra_write_set(set, states, snurra_master_settings{}, nullptr));
+	snurra_dj dj;
+	dj.resize(1200, 900);
+	dj.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&dj));
+	snurra_media media;
+	media.path = paths[0];
+	QVERIFY(dj.load(0, media));
+	QWidget *deck_a = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"));
+	snurra_tile *one = deck_a->findChild<snurra_tile *>();
+	QVERIFY(one);
+	one->set_playing(true);
+	QSignalSpy failed(&dj, &snurra_dj::failed);
+	QMimeData mime;
+	mime.setUrls({ QUrl::fromLocalFile(set) });
+	QVERIFY(dropped_as(deck_a, deck_a->rect().center(), &mime) != Qt::IgnoreAction);
+	for (QMessageBox *box : dj.findChildren<QMessageBox *>()) box->close();
+	QTRY_VERIFY_WITH_TIMEOUT([&] {
+		for (snurra_tile *tile : deck_a->findChildren<snurra_tile *>())
+			if (tile != one && tile->state().player.size() == 2) return true;
+		return false;
+	}(), 5000);
+	QCOMPARE(failed.count(), 0);
 #else
 	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
 #endif
