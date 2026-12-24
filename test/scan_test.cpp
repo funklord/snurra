@@ -258,7 +258,7 @@ void scan_test::a_glance_at_a_tune_is_the_full_hearings_beat() {
 			const int beat = int(std::floor((i - first) / period + 100));
 			const double kick = std::exp(-since / 0.08) * std::sin(2 * M_PI * (50 + 90 * std::exp(-since / 0.02)) * since);
 			const double chord = std::sin(i * 2 * M_PI * 440 / 48000) + std::sin(i * 2 * M_PI * 523.25 / 48000) + std::sin(i * 2 * M_PI * 659.25 / 48000);
-			return int(14000 * kick + (beat % 2 ? 5000 * std::exp(-since / 0.03) * ((i * 7919) % 200 - 100) / 100.0 : 0) + 900 * chord);
+			return int(14000 * kick + (beat % 2 ? 5000 * std::exp(-since / 0.03) * ((int64_t(i) * 7919) % 200 - 100) / 100.0 : 0) + 900 * chord);
 		}));
 	}
 	QElapsedTimer took;
