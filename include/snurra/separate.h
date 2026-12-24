@@ -5,8 +5,12 @@
 #include <QObject>
 #include <QString>
 
+#include <functional>
+#include <memory>
+
 class QProcess;
 class QTemporaryDir;
+struct snurra_stems_keeping;
 
 /*
  * A plain track separated into stems (project.md sec 3e, step 2): Demucs
@@ -28,9 +32,15 @@ class QTemporaryDir;
  * Matroska rather than MP4 so that the track's own sound is copied as it
  * is, whatever its codec: MP4 holds no Vorbis, and copying keeps it bit
  * for bit.
+ *
+ * What Demucs made is written off the thread the separation lives on --
+ * 100 to 150 MB to a USB 2 stick or a network's share takes 10 to 30 s,
+ * which on the GUI's thread froze the decks mid-set -- and finished() or
+ * failed() come back to it when that is done.
  */
 class snurra_separation : public QObject {
 	Q_OBJECT
+	friend struct snurra_stems_keeping;
 public:
 	explicit snurra_separation(QObject *parent = nullptr);
 	~snurra_separation() override;
@@ -44,14 +54,22 @@ public:
 	/* Where they are kept beside it, made or not. */
 	static QString beside_file(const QString &path);
 	/* Its stems, if they were made already and are of it as it is now --
-	 * beside it first, then the cache; else empty. */
+	 * beside it first, then the cache; else empty. From any thread. The
+	 * answer is kept for KEPT_CHECKED_MS before the files are looked at
+	 * again, so a menu over many tracks, or a caller asking often, does
+	 * not stat a music folder each time (a mount stalled stalls whoever
+	 * asks); a separation's end answers anew at once. */
 	static QString kept(const QString &path);
+	static constexpr int KEPT_CHECKED_MS = 2000;
+	/* How many times kept() has gone to the files, for tests. */
+	static int looked();
 
 	/* Starts on `path`; false with the reason in error() when it cannot
 	 * (no Demucs, one running, not a file). */
 	bool start(const QString &path);
 	void cancel();
-	bool running() const { return m_process != nullptr; }
+	/* Demucs running, or what it made being written. */
+	bool running() const { return m_process != nullptr || m_keeping != nullptr; }
 	QString error() const { return m_error; }
 	QString source() const { return m_path; }
 
@@ -65,7 +83,10 @@ private:
 	void launch(bool on_cpu);
 	void ended();
 	void fail(const QString &why);
+	void kept_done(const std::shared_ptr<snurra_stems_keeping> &job);
 	QProcess *m_process = nullptr;
+	/* What Demucs made being written, off this thread; null when not. */
+	std::shared_ptr<snurra_stems_keeping> m_keeping;
 	QTemporaryDir *m_work = nullptr;
 	QString m_path;
 	QString m_error;
@@ -78,8 +99,13 @@ constexpr const char *SNURRA_STEMS_BESIDE_NAME = ".snurra-stems";
 
 /* `stems` -- named in order -- under `path`'s own sound into `to`, every
  * packet copied, the file's own tags `tags` laid over the track's. False
- * with the reason in `why`. */
+ * with the reason in `why`, and FFmpeg's code for it in `error` (an
+ * AVERROR, AVERROR(errno) where the system refused). */
 bool snurra_mux_stems(const QString &path, const QStringList &stems, const QStringList &names, const QString &to,
-                      QString *why, const QMap<QString, QString> &tags = {});
+                      QString *why, const QMap<QString, QString> &tags = {}, int *error = nullptr);
+
+/* For tests: called on the writer's thread before what Demucs made is
+ * written, so a test can make the write slow and see where it runs. */
+extern std::function<void()> snurra_stems_keeping_hook;
 
 #endif

@@ -1880,13 +1880,50 @@ beside the music, cache as fallback"). dj-box often plays off a
 customer's USB drive, and what is made of a track should travel with it.
 A separation is now written to
 `<track's folder>/.snurra-stems/<track's file name>/<its name>.stem.mka`,
-through `<...>.stem.mka.part` in the same folder renamed over it, and
-only where that fails -- a read-only mount, a full drive, no permission
--- to the cache path above, as before. A folder that refuses is said once
-(`snurra.stems`, a warning) and not tried again while snurra runs, as
-`beside.h` does; nothing is left in it, the folders made for the try
-included. Found beside first, then in the cache, so every separation made
-before keeps working.
+through `<...>.stem.mka.<12 hex>.part` in the same folder renamed over it,
+and only where that fails -- a read-only mount, a full drive, no
+permission -- to the cache path above, as before. A folder that refuses is
+said once (`snurra.stems`, a warning) and not tried again while snurra
+runs, as `beside.h` does; nothing is left in it, the folders made for the
+try included. Found beside first, then in the cache, so every separation
+made before keeps working.
+- **Written off the GUI's thread** (review, 2026-12-24): 100 to 150 MB to
+  a USB 2 stick or a share is 10 to 30 s, which in `QProcess`'s finished
+  slot froze the decks mid-set. Demucs's folder is handed to a writer, a
+  pool of two of its own (scan steps wait on a separation from the global
+  pool), and `finished()` comes back by a queued call to a relay on the
+  separation's thread, which is then deleted; a separation stopped or
+  deleted meanwhile says nothing, and what is written stays. Tested in
+  `stems_are_written_off_the_thread_that_separates`, a write made slow by
+  `snurra_stems_keeping_hook` while the thread's own timer is counted.
+- **A temporary name of each write's own**: `.part` alone was shared by two
+  snurras, or two machines on NFS, separating one track -- one's mux wrote
+  into the other's inode, and a failed rename then removed the good stems.
+  A rename refused (a share that will not rename over) keeps a file there
+  that is already of this track, another's write having come first, and
+  removes only one that is not. `.part` files of snurra's names over an
+  hour old are of nobody -- snurra killed, a stick pulled -- and are
+  removed from the track's stems folder on each write and once a session
+  when it is looked in.
+- **The folder refused only for the folder's reasons**: `EACCES`, `EROFS`,
+  `ENOSPC`, `EDQUOT`, `EPERM` from the system or FFmpeg. A stem FFmpeg
+  cannot read, or a name too long, fails that track only; the next is
+  tried beside. A name too long cannot happen of the stem file's own: past
+  255 bytes with its temporary suffix, its track's name is cut by bytes on
+  a character's edge and 8 hex of its SHA-1 added (`stem_file_name`, for
+  the cache too, which also finds one under the whole name made before).
+- **Cut short is stale**: a stem file whose packets end more than a second
+  before the length its header says -- a copy to a stick not let finish,
+  which keeps the header whole -- is not used. The header's length, not
+  the track's: FFmpeg only estimates that of some MP3s, which would have
+  made good stems stale for ever; the track's where the header has none.
+- **`kept()` keeps its answer 2 s** (`KEPT_CHECKED_MS`), forgotten at once
+  by a write, so a menu over many tracks does not stat each again; the
+  decks' waveforms look once a track and stem count, not on each 16 ms
+  frame, where a mount stalled stalled the lanes.
+- **Known limit, accepted**: the mark is the size and the first and last
+  64 KiB, so a track repaired in its middle -- a click taken out, the size
+  kept -- with a new time keeps the stems of the track as it was.
 - **A folder a track, by its whole file name**: `song.mp3` and
   `song.flac` side by side keep one each, and each is still
   `song.stem.mka`, so a lane's title stays "song" (`snurra_shown_name`
@@ -1918,13 +1955,17 @@ before keeps working.
   switches for one question). Off, stems go to the cache; found beside
   either way, as the scans are read beside whatever the switch says.
 - **Network mounts are folders**: NFS and SMB need nothing of their own;
-  where rename-over is refused the old file is removed first.
+  where rename-over is refused the old file is removed first, where it is
+  not of this track already.
 Tested in `stems_are_kept_beside_the_track_and_go_with_its_folder`:
 beside and nothing in the cache; a copy of the folder, its track's time an
 hour on, finds them with no second Demucs; the track rewritten, not used
 and made again; `scan/beside` off and a read-only folder, the cache, twice
 for the folder that refused. Stems made into the cache before are not
-moved beside their tracks; they are used where they are.
+moved beside their tracks; they are used where they are. And in
+`stems_beside_are_written_under_a_name_of_their_own`: another's `.part`
+kept and one two hours old removed, a stem FFmpeg cannot read not
+refusing the folder, a copy cut in half not used, a 250-byte name beside.
 
 **Stems on a deck, 2026-12-12** -- Serato's Stems, rekordbox's and
 djay's Neural Mix, now standard. A deck in the deck view whose track has

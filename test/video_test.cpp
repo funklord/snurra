@@ -114,6 +114,8 @@ private slots:
 	void a_stem_file_names_its_own_stems();
 	void a_plain_track_is_separated_into_its_stems_once();
 	void stems_are_kept_beside_the_track_and_go_with_its_folder();
+	void stems_are_written_off_the_thread_that_separates();
+	void stems_beside_are_written_under_a_name_of_their_own();
 	void a_files_waveform_is_kept_until_it_changes();
 	void a_cover_pictures_title_is_not_the_tracks();
 	void colours_are_ffmpegs_own_data();
@@ -1950,6 +1952,235 @@ void video_test::a_plain_track_is_separated_into_its_stems_once() {
 #endif
 }
 
+namespace {
+#ifdef CONFIG_SNURRA_STEMS
+/* A stand-in Demucs, in its layout: OUT/MODEL/{stem}.{ext}, copied from
+ * $SNURRA_TEST_STEMS. */
+bool write_fake_demucs(const QString &to) {
+	QFile script(to);
+	if (!script.open(QIODevice::WriteOnly)) return false;
+	script.write("#!/bin/sh\n"
+	             "out=\n"
+	             "while [ $# -gt 0 ]; do case \"$1\" in -o) out=$2; shift ;; esac; shift; done\n"
+	             "[ -n \"$out\" ] || exit 3\n"
+	             "mkdir -p \"$out/htdemucs\" || exit 4\n"
+	             "for s in drums bass other vocals; do cp \"$SNURRA_TEST_STEMS/$s.flac\" \"$out/htdemucs/\" || exit 5; done\n"
+	             "echo ran >> \"$SNURRA_TEST_STEMS/runs\"\n");
+	script.close();
+	return script.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+}
+
+/* A separation run to its end: what it kept, or why not. */
+QString separate_now(const QString &track) {
+	snurra_separation separation;
+	QSignalSpy finished(&separation, &snurra_separation::finished);
+	QSignalSpy failed(&separation, &snurra_separation::failed);
+	if (!separation.start(track)) return QStringLiteral("not started: ") + separation.error();
+	if (!QTest::qWaitFor([&] { return !finished.isEmpty() || !failed.isEmpty(); }, 30000)) return QStringLiteral("not done");
+	return failed.isEmpty() ? finished.first().first().toString() : QStringLiteral("failed: ") + failed.first().first().toString();
+}
+#endif
+}
+
+/*
+ * What Demucs made is written off the thread that separates (separate.h):
+ * 100 to 150 MB to a USB 2 stick took 10 to 30 s on the GUI's thread, and
+ * froze the decks mid-set. A write made slow here: the thread's own timer
+ * keeps firing meanwhile, and finished() comes back to it.
+ */
+void video_test::stems_are_written_off_the_thread_that_separates() {
+#ifdef CONFIG_SNURRA_STEMS
+	if (m_ffmpeg.isEmpty()) QSKIP("no ffmpeg");
+	QDir work(m_dir.filePath(QStringLiteral("off-thread")));
+	QVERIFY(work.mkpath(QStringLiteral("made")) && work.mkpath(QStringLiteral("music")));
+	auto tone = [&](const QString &to, int hz, const QString &codec) {
+		QProcess ffmpeg;
+		ffmpeg.start(m_ffmpeg, { QStringLiteral("-v"), QStringLiteral("error"), QStringLiteral("-y"), QStringLiteral("-f"), QStringLiteral("lavfi"),
+		                         QStringLiteral("-i"), QStringLiteral("sine=f=%1:d=2:sample_rate=44100").arg(hz), QStringLiteral("-c:a"), codec, to });
+		return ffmpeg.waitForFinished(60000) && ffmpeg.exitCode() == 0;
+	};
+	const QStringList names{ QStringLiteral("drums"), QStringLiteral("bass"), QStringLiteral("other"), QStringLiteral("vocals") };
+	for (int k = 0; k < 4; ++k) QVERIFY(tone(work.filePath(QStringLiteral("made/%1.flac").arg(names[k])), 220 * (k + 1), QStringLiteral("flac")));
+	const QString song = work.filePath(QStringLiteral("music/song.ogg"));
+	QVERIFY(tone(song, 440, QStringLiteral("libvorbis")));
+	QVERIFY(write_fake_demucs(work.filePath(QStringLiteral("demucs"))));
+	qputenv("SNURRA_DEMUCS", work.filePath(QStringLiteral("demucs")).toLocal8Bit());
+	qputenv("SNURRA_TEST_STEMS", work.filePath(QStringLiteral("made")).toLocal8Bit());
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).setValue(QStringLiteral("scan/beside"), true);
+	std::atomic<bool> writing{ false };
+	std::atomic<QThread *> writer{ nullptr };
+	snurra_stems_keeping_hook = [&] {
+		writer = QThread::currentThread();
+		writing = true;
+		std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+		writing = false;
+	};
+	const auto restore = qScopeGuard([] {
+		snurra_stems_keeping_hook = nullptr;
+		qunsetenv("SNURRA_DEMUCS");
+		qunsetenv("SNURRA_TEST_STEMS");
+		QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).setValue(QStringLiteral("scan/beside"), false);
+	});
+	int ticks_while_writing = 0;
+	QTimer timer;
+	timer.setInterval(20);
+	QObject::connect(&timer, &QTimer::timeout, [&] {
+		if (writing) ++ticks_while_writing;
+	});
+	timer.start();
+	snurra_separation separation;
+	QSignalSpy finished(&separation, &snurra_separation::finished);
+	QVERIFY(separation.start(song));
+	QTRY_VERIFY_WITH_TIMEOUT(writer.load() != nullptr, 20000);
+	QVERIFY(separation.running());
+	QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, 20000);
+	QVERIFY(!separation.running());
+	QVERIFY(writer.load() != QThread::currentThread());
+	/* 75 at 20 ms in 1.5 s; a loaded machine lets far fewer through, but
+	 * none at all is the GUI's thread held. */
+	QVERIFY2(ticks_while_writing >= 10, qPrintable(QStringLiteral("the timer fired %1 times in the write").arg(ticks_while_writing)));
+	QCOMPARE(finished.first().first().toString(), snurra_separation::beside_file(song));
+	QCOMPARE(snurra_stem_names(snurra_separation::beside_file(song)), names);
+
+	/* Stopped while it writes: written all the same, nothing said, and
+	 * the separation gone before the write ends harms nothing. */
+	const QString again = work.filePath(QStringLiteral("music/again.ogg"));
+	QVERIFY(tone(again, 330, QStringLiteral("libvorbis")));
+	writer = nullptr;
+	{
+		auto *gone = new snurra_separation;
+		QVERIFY(gone->start(again));
+		QTRY_VERIFY_WITH_TIMEOUT(writer.load() != nullptr, 20000);
+		delete gone;
+	}
+	QTRY_VERIFY_WITH_TIMEOUT(!snurra_separation::kept(again).isEmpty(), 10000);
+#else
+	QSKIP("built without stems (CONFIG_SNURRA_STEMS)");
+#endif
+}
+
+/*
+ * Written beside under a name of this write's own (separate.h): another
+ * snurra writing the same track's, on a share, keeps its temporary file,
+ * and one left by a write that never ended, an hour old, goes. A copy of
+ * the stems cut short is not used. A track's name too long for the stem
+ * file's is shortened, not a reason to leave the folder; nor is a stem
+ * FFmpeg cannot read, which only that track's separation fails of. And
+ * kept() asks the files once in a while, not each time.
+ */
+void video_test::stems_beside_are_written_under_a_name_of_their_own() {
+#ifdef CONFIG_SNURRA_STEMS
+	if (m_ffmpeg.isEmpty()) QSKIP("no ffmpeg");
+	QDir work(m_dir.filePath(QStringLiteral("own-name")));
+	QVERIFY(work.mkpath(QStringLiteral("made")) && work.mkpath(QStringLiteral("broken")) && work.mkpath(QStringLiteral("music"))
+	        && work.mkpath(QStringLiteral("stick")));
+	auto tone = [&](const QString &to, int hz, const QString &codec) {
+		QProcess ffmpeg;
+		ffmpeg.start(m_ffmpeg, { QStringLiteral("-v"), QStringLiteral("error"), QStringLiteral("-y"), QStringLiteral("-f"), QStringLiteral("lavfi"),
+		                         QStringLiteral("-i"), QStringLiteral("sine=f=%1:d=12:sample_rate=44100").arg(hz), QStringLiteral("-c:a"), codec, to });
+		return ffmpeg.waitForFinished(60000) && ffmpeg.exitCode() == 0;
+	};
+	const QStringList names{ QStringLiteral("drums"), QStringLiteral("bass"), QStringLiteral("other"), QStringLiteral("vocals") };
+	for (int k = 0; k < 4; ++k) {
+		QVERIFY(tone(work.filePath(QStringLiteral("made/%1.flac").arg(names[k])), 220 * (k + 1), QStringLiteral("flac")));
+		QVERIFY(QFile::copy(work.filePath(QStringLiteral("made/%1.flac").arg(names[k])), work.filePath(QStringLiteral("broken/%1.flac").arg(names[k]))));
+	}
+	{
+		/* Not FLAC at all: FFmpeg's own error, not the folder's. */
+		QFile drums(work.filePath(QStringLiteral("broken/drums.flac")));
+		QVERIFY(drums.open(QIODevice::WriteOnly | QIODevice::Truncate));
+		drums.write(QByteArray(4096, 'x'));
+	}
+	QVERIFY(write_fake_demucs(work.filePath(QStringLiteral("demucs"))));
+	qputenv("SNURRA_DEMUCS", work.filePath(QStringLiteral("demucs")).toLocal8Bit());
+	qputenv("SNURRA_TEST_STEMS", work.filePath(QStringLiteral("made")).toLocal8Bit());
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).setValue(QStringLiteral("scan/beside"), true);
+	const auto restore = qScopeGuard([] {
+		qunsetenv("SNURRA_DEMUCS");
+		qunsetenv("SNURRA_TEST_STEMS");
+		QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).setValue(QStringLiteral("scan/beside"), false);
+	});
+
+	/* A stem FFmpeg cannot read: that track failed, its folder still
+	 * written to for the next. */
+	const QString first = work.filePath(QStringLiteral("music/first.ogg"));
+	QVERIFY(tone(first, 440, QStringLiteral("libvorbis")));
+	qputenv("SNURRA_TEST_STEMS", work.filePath(QStringLiteral("broken")).toLocal8Bit());
+	QVERIFY(separate_now(first).startsWith(QStringLiteral("failed: ")));
+	QVERIFY(!QFileInfo::exists(work.filePath(QStringLiteral("music/.snurra-stems"))));
+	qputenv("SNURRA_TEST_STEMS", work.filePath(QStringLiteral("made")).toLocal8Bit());
+
+	/* Another's temporary file, of a snurra before this one's names and
+	 * being written now, and one left two hours ago. */
+	const QString song = work.filePath(QStringLiteral("music/song.ogg"));
+	QVERIFY(tone(song, 550, QStringLiteral("libvorbis")));
+	const QString beside = snurra_separation::beside_file(song);
+	QVERIFY(QDir().mkpath(QFileInfo(beside).path()));
+	const QString theirs = beside + QStringLiteral(".part"), left = beside + QStringLiteral(".0123456789ab.part");
+	for (const QString &name : { theirs, left }) {
+		QFile file(name);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write("half a file");
+	}
+	{
+		QFile file(left);
+		QVERIFY(file.open(QIODevice::ReadWrite));
+		QVERIFY(file.setFileTime(QDateTime::currentDateTime().addSecs(-7200), QFileDevice::FileModificationTime));
+	}
+	QCOMPARE(separate_now(song), beside);
+	QCOMPARE(snurra_stem_names(beside), names);
+	QVERIFY2(QFileInfo::exists(theirs), "another write's temporary file taken");
+	QVERIFY2(!QFileInfo::exists(left), "a temporary file left two hours ago kept");
+	QFile file(theirs);
+	QVERIFY(file.open(QIODevice::ReadOnly));
+	QCOMPARE(file.readAll(), QByteArray("half a file"));
+	file.close();
+	QCOMPARE(QDir(QFileInfo(beside).path()).entryList(QDir::Files | QDir::Hidden), (QStringList{ QFileInfo(beside).fileName(), QFileInfo(theirs).fileName() }));
+
+	/* Asked again at once: the files not looked at again. */
+	QCOMPARE(snurra_separation::kept(song), beside);
+	const int looked = snurra_separation::looked();
+	QCOMPARE(snurra_separation::kept(song), beside);
+	QCOMPARE(snurra_separation::looked(), looked);
+
+	/* Copied to a stick and cut short, as a copy not let finish: not
+	 * used, though its header says it all. */
+	const QString copied = work.filePath(QStringLiteral("stick/song.ogg"));
+	const QString copied_beside = snurra_separation::beside_file(copied);
+	QVERIFY(QDir().mkpath(QFileInfo(copied_beside).path()));
+	QVERIFY(QFile::copy(song, copied));
+	{
+		QFile whole(beside), cut(copied_beside);
+		QVERIFY(whole.open(QIODevice::ReadOnly) && cut.open(QIODevice::WriteOnly));
+		cut.write(whole.read(whole.size() / 2));
+	}
+	QVERIFY(snurra_separation::kept(copied).isEmpty());
+	/* Whole, it is. */
+	QVERIFY(QFile::remove(copied_beside) && QFile::copy(beside, copied_beside));
+	QTRY_COMPARE_WITH_TIMEOUT(snurra_separation::kept(copied), copied_beside, snurra_separation::KEPT_CHECKED_MS + 3000);
+
+	/* A name as long as a file's can be: the stem file's shortened to fit
+	 * with its temporary name, beside all the same, and found by the same
+	 * rule; two such alike to the cut keep one each. */
+	const QString longest = QString(250, QLatin1Char('a')), other = QString(249, QLatin1Char('a')) + QLatin1Char('b');
+	const QString long_one = work.filePath(QStringLiteral("music/") + longest + QStringLiteral(".ogg"));
+	const QString long_two = work.filePath(QStringLiteral("music/") + other + QStringLiteral(".ogg"));
+	QVERIFY(tone(long_one, 660, QStringLiteral("libvorbis")) && tone(long_two, 770, QStringLiteral("libvorbis")));
+	const QString long_beside = snurra_separation::beside_file(long_one);
+	QVERIFY(QFile::encodeName(QFileInfo(long_beside).fileName()).size() + 18 <= 255);
+	QVERIFY(QFileInfo(long_beside).fileName().endsWith(QLatin1String(".stem.mka")));
+	QVERIFY(QFileInfo(long_beside).fileName() != QFileInfo(snurra_separation::beside_file(long_two)).fileName());
+	QCOMPARE(separate_now(long_one), long_beside);
+	QCOMPARE(snurra_separation::kept(long_one), long_beside);
+	/* The folder still taken for the next. */
+	const QString after = work.filePath(QStringLiteral("music/after.ogg"));
+	QVERIFY(tone(after, 880, QStringLiteral("libvorbis")));
+	QCOMPARE(separate_now(after), snurra_separation::beside_file(after));
+#else
+	QSKIP("built without stems (CONFIG_SNURRA_STEMS)");
+#endif
+}
+
 /*
  * Stems kept beside the track (separate.h; the holder, 2026-12-24: "keep
  * stems beside the music, cache as fallback"): in a hidden folder of its
@@ -2040,7 +2271,8 @@ void video_test::stems_are_kept_beside_the_track_and_go_with_its_folder() {
 	/* The track changed: its stems are no longer it, and are made again
 	 * in their place. */
 	QVERIFY(tone(song, 660, QStringLiteral("libvorbis")));
-	QVERIFY(snurra_separation::kept(song).isEmpty());
+	/* Once its answer of a moment ago is old (kept() keeps it a while). */
+	QTRY_VERIFY_WITH_TIMEOUT(snurra_separation::kept(song).isEmpty(), snurra_separation::KEPT_CHECKED_MS + 3000);
 	QCOMPARE(separate(song), beside);
 	QCOMPARE(snurra_separation::kept(song), beside);
 	QCOMPARE(runs(), 2);
