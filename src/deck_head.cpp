@@ -10,12 +10,16 @@
 #include "snurra/source.h"
 #include "snurra/tile.h"
 
+#include "qtkit/qtkit_fit.h"
+
 #include <QFileInfo>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLayout>
 #include <QLoggingCategory>
+#include <QMouseEvent>
+#include <QSettings>
 #include <QPainter>
 #include <QVBoxLayout>
 #include <QStyle>
@@ -113,13 +117,16 @@ snurra_deck_head::snurra_deck_head(int deck, QWidget *parent) : QObject(parent),
 	m_letter->setStyleSheet(QStringLiteral("color: %1;").arg(colour.name()));
 	m_letter->setAccessibleName(tr("Deck %1").arg(m_letter->text()));
 
-	m_title = new QLabel(title_part);
+	/* Cut with an ellipsis, the whole in its tooltip: a plain label cut
+	 * a long title at a letter's edge, "An Extremely Long Ti" at 1600 px
+	 * (Xvfb, 2026-12-24), with nothing to say there was more. */
+	m_title = new qtkit_elided_label(title_part);
 	QFont bold = title_part->font();
 	bold.setBold(true);
 	m_title->setFont(bold);
 	m_title->setTextFormat(Qt::PlainText);
 	m_title->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-	m_artist = new QLabel(title_part);
+	m_artist = new qtkit_elided_label(title_part);
 	m_artist->setTextFormat(Qt::PlainText);
 	m_artist->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
 	m_artist->setForegroundRole(QPalette::PlaceholderText);
@@ -147,6 +154,11 @@ snurra_deck_head::snurra_deck_head(int deck, QWidget *parent) : QObject(parent),
 	time.setBold(false);
 	m_left->setFont(time);
 	m_left->setAccessibleName(tr("Time left"));
+	/* A click shows the time played instead, and again the time left,
+	 * as rekordbox's, Serato's and Traktor's do: one choice for every
+	 * deck, kept. */
+	m_left->setCursor(Qt::PointingHandCursor);
+	m_left->installEventFilter(this);
 	m_left->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
 	auto alone = [](QWidget *in, QWidget *one) {
 		QHBoxLayout *row = new QHBoxLayout(in);
@@ -269,6 +281,8 @@ void snurra_deck_head::refresh() {
 		static_cast<phase_meter *>(m_phase)->show_apart(apart);
 	}
 	if (!tile) {
+		show_ending(false);
+		show_key_match(-1);
 		m_bpm->clear();
 		m_key->clear();
 		m_tempo->clear();
@@ -280,6 +294,15 @@ void snurra_deck_head::refresh() {
 	const snurra_beat_grid grid = tile->beats_here();
 	m_bpm->setText(grid.valid() ? QString::number(grid.bpm() * tile->tempo(), 'f', 1) : QStringLiteral("--"));
 	m_key->setText(snurra_key_name(tile->key_heard()));
+	/* Against the deck heard: the key a deck being readied would mix
+	 * into it with, as Traktor's and rekordbox's say it -- green where
+	 * the Camelot wheel has them mix, red where not; nothing on the
+	 * leader itself or where either key is unknown. */
+	{
+		snurra_tile *leader = m_leader;
+		const int mine = tile->key_heard(), theirs = leader && leader != tile ? leader->key_heard() : -1;
+		show_key_match(mine < 0 || theirs < 0 ? -1 : snurra_keys_mix(mine, theirs) ? 1 : 0);
+	}
 	const double moved = (double(tile->tempo()) - 1) * 100;
 	m_tempo->setText(std::abs(moved) < 0.05 ? QStringLiteral("0.0%") : QStringLiteral("%1%2%").arg(moved > 0 ? QStringLiteral("+") : QString()).arg(moved, 0, 'f', 1));
 	const int rate = std::max(1, tile->deck()->rate());
@@ -287,10 +310,18 @@ void snurra_deck_head::refresh() {
 	if (length > 0) {
 		/* Time left as it will be heard, at the deck's tempo. */
 		const double seconds = std::max(0.0, double(length - tile->frame_now()) / rate / std::max(0.01f, tile->tempo()));
-		const int whole = int(std::ceil(seconds));
-		m_left->setText(QStringLiteral("-%1:%2").arg(whole / 60).arg(whole % 60, 2, 10, QLatin1Char('0')));
+		const bool played = elapsed_shown();
+		if (const QString named = played ? tr("Time played") : tr("Time left"); named != m_left->accessibleName()) m_left->setAccessibleName(named);
+		/* Played as the track's own time, as its position says it. */
+		const int whole = played ? int(std::floor(double(tile->frame_now()) / rate)) : int(std::ceil(seconds));
+		m_left->setText(QStringLiteral("%1%2:%3").arg(played ? QString() : QStringLiteral("-")).arg(whole / 60).arg(whole % 60, 2, 10, QLatin1Char('0')));
+		/* The end coming, as every DJ program warns of it: the time
+		 * left red for its last ENDING_S seconds while it plays,
+		 * blinking, so a glance from across the booth sees it. */
+		show_ending(tile->playing() && seconds <= ENDING_S);
 	} else {
 		m_left->clear();
+		show_ending(false);
 	}
 	m_play->setIcon(m_play->style()->standardIcon(tile->playing() ? QStyle::SP_MediaPause : QStyle::SP_MediaPlay));
 	relay_out_if_wider();
@@ -334,6 +365,63 @@ void snurra_deck_head::relay_out_if_wider() {
 		deck->layout()->setGeometry(deck->rect());
 		qCDebug(deck_head_log, "deck %c: a number %d px wide, its row laid out again", char('A' + m_deck), wide);
 	}
+}
+
+namespace {
+const QString TIME_KEY = QStringLiteral("decks/time");
+}
+
+/* Read once, then as chosen: "elapsed", else the time left, the default,
+ * which is kept as no key at all (a config file records choices). */
+bool &snurra_deck_head::elapsed_shown() {
+	static bool shown = QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(TIME_KEY).toString() == QLatin1String("elapsed");
+	return shown;
+}
+
+void snurra_deck_head::choose_elapsed(bool shown) {
+	elapsed_shown() = shown;
+	QSettings kept(QStringLiteral("snurra"), QStringLiteral("snurra"));
+	if (shown) kept.setValue(TIME_KEY, QStringLiteral("elapsed"));
+	else kept.remove(TIME_KEY);
+	qCInfo(deck_head_log, "the decks show the time %s", shown ? "played" : "left");
+}
+
+bool snurra_deck_head::eventFilter(QObject *watched, QEvent *event) {
+	if (watched == m_left && event->type() == QEvent::MouseButtonRelease && static_cast<QMouseEvent *>(event)->button() == Qt::LeftButton) {
+		choose_elapsed(!elapsed_shown());
+		refresh();
+		return true;
+	}
+	return QObject::eventFilter(watched, event);
+}
+
+/* A colour for the head's words that reads on this palette's ground:
+ * a darker one on a light window, a lighter one on a dark. */
+static QColor said_in(const QPalette &palette, const QColor &on_dark, const QColor &on_light) {
+	return palette.color(QPalette::Window).lightness() > 128 ? on_light : on_dark;
+}
+
+void snurra_deck_head::show_ending(bool ending) {
+	const bool lit = ending && (snurra_clock_us() / 500000) % 2 == 0;
+	if (ending == m_ending && lit == m_ending_lit) return;
+	if (ending != m_ending) qCDebug(deck_head_log, "deck %c %s", char('A' + m_deck), ending ? "near its end: the time left warns" : "no longer near its end");
+	m_ending = ending;
+	m_ending_lit = lit;
+	QPalette colours = m_left->parentWidget()->palette();
+	if (ending) colours.setColor(QPalette::WindowText, lit ? said_in(colours, QColor(0xf0, 0x50, 0x48), QColor(0xc8, 0x1e, 0x1e)) : colours.color(QPalette::PlaceholderText));
+	m_left->setPalette(colours);
+	m_left->setToolTip(ending ? tr("The track ends in under %n second(s)", nullptr, int(ENDING_S)) : QString());
+}
+
+void snurra_deck_head::show_key_match(int mixes) {
+	if (mixes == m_key_match) return;
+	m_key_match = mixes;
+	QPalette colours = m_key->parentWidget()->palette();
+	if (mixes >= 0)
+		colours.setColor(QPalette::WindowText, mixes ? said_in(colours, QColor(60, 190, 90), QColor(20, 120, 50))
+		                                             : said_in(colours, QColor(0xf0, 0x50, 0x48), QColor(0xc8, 0x1e, 0x1e)));
+	m_key->setPalette(colours);
+	m_key->setToolTip(mixes < 0 ? tr("Key as heard") : mixes ? tr("Key as heard: it mixes with the deck heard") : tr("Key as heard: it clashes with the deck heard"));
 }
 
 QString snurra_deck_head::bpm_text() const { return m_bpm->text(); }

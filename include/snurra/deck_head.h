@@ -55,10 +55,26 @@ public:
 	QString key_text() const;
 	QString left_text() const;
 	QString artist_text() const;
+	/* The time left warning that the end is near: its last ENDING_S
+	 * seconds, while it plays. */
+	bool ending() const { return m_ending; }
+	/* Its key against the deck heard: 1 they mix, 0 they clash, -1
+	 * nothing to say (no leader, it is the leader, a key unknown). */
+	int key_match() const { return m_key_match; }
+	static constexpr double ENDING_S = 30;
+	/* The time shown: played, or left (the default); a click on it
+	 * switches every deck's, kept as `decks/time`. */
+	static bool &elapsed_shown();
+	static void choose_elapsed(bool shown);
+
+protected:
+	bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
 	void refresh();
+	void show_ending(bool ending);
 	void relay_out_if_wider();
+	void show_key_match(int mixes);
 
 	int m_deck;
 	QString m_empty_text;
@@ -66,6 +82,9 @@ private:
 	QPointer<snurra_tile> m_tile;
 	QPointer<snurra_tile> m_leader;
 	double m_apart;
+	bool m_ending = false;
+	bool m_ending_lit = false;
+	int m_key_match = -1;
 	int m_wide[4] = { -1, -1, -1, -1 };   /* the numbers' widths last laid out */
 	QWidget *m_phase;
 	QLabel *m_letter;

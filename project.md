@@ -2777,6 +2777,70 @@ cost the decks no height. Not told: a track with no bass to hear, or one
 whose kicks are meant to miss the beat. Tested in
 `the_beat_lights_show_a_grid_that_is_wrong`.
 
+**The decks against the market's, 2026-12-24** {#decks-against-market}
+(the holder: "compare with the foremost DJ software on the market ...
+snurra should exceed them in every metric"). The decks' heads, lanes and
+layouts set beside rekordbox's, Serato DJ Pro's, Traktor Pro's, Engine
+DJ's, VirtualDJ's and Mixxx's, from what is known of them, and seen in
+Xvfb at 1600 x 900 to 360 x 640, dark and light. **Built the same day:**
+the time left red and blinking in a playing deck's last 30 seconds, as
+every one of them warns (`snurra_deck_head::ENDING_S`); a deck's key green
+where it mixes with the deck heard and red where it clashes, on the
+Camelot wheel (`snurra_keys_mix`), as Traktor's and Engine's say it,
+nothing on the leader itself; a long title cut with an ellipsis, the
+whole in its tooltip (qtkit's elided label), where it was cut at a
+letter's edge; the time played or left, a click on it switching every
+deck's, kept as `decks/time` (the time left, the default, writing
+nothing), as all six do; and the lanes' grid over the track only, where
+it ran on into the silence before its start. **And a fault the
+screenshots found:** in Traktor's layout no deck showed its BPM or key.
+The tunes main() is given are loaded before the window is shown, so a
+number's part was asked to lay itself out while hidden, which Qt drops,
+and from then on was never told again: its row kept the widths of the
+empty labels, the BPM 10 px of the 45 it needed, and a number cut is not
+drawn. The head now lays out the row of a number whose width changes
+(`relay_out_if_wider`). Tested in
+`every_layouts_deck_shows_its_numbers_whole`, every built-in at its
+size, opened with it chosen and switched to; the rest in
+`a_decks_head_warns_of_the_end_and_says_if_its_key_mixes`,
+`a_decks_long_title_is_cut_with_an_ellipsis`,
+`a_decks_time_shows_played_or_left_as_chosen`,
+`the_lanes_grid_stands_over_the_track_only`.
+**Where snurra is ahead:** the lanes zoom from 2 seconds to 10 minutes
+(the others stop near half a minute), stacked, side by side or
+vertical either way (Serato alone has vertical); six colourings and four
+shapes (Traktor has four, rekordbox three); a lane opened into its stems
+with each one's switch and FX; a mix's tracks named on the lanes; beat
+lights that hear the kicks, not only the grid; the key as heard after
+tempo and shift; layouts drawn in Qt Designer (VirtualDJ's skins come
+nearest); and the phone's view, which none of the desktop programs has.
+**Open, ranked by what a DJ misses most, each with its cost:**
+
+1. A beat counter in the phrase -- bar.beat, or beats to the next cue
+   (rekordbox, Traktor, Engine) -- small, a part of the head.
+2. Which deck leads the sync shown on every head, and a lock on it
+   (Traktor's and rekordbox's MASTER) -- small in the head, the choice
+   itself the deck view's.
+3. The grid edited on the lane by hand: dragged, a downbeat set where
+   the pointer is, tapped (Serato's grid edit, Traktor's grid tick) --
+   medium; today it is the tile's menu, 10 ms at a time.
+4. The tempo fader's range and key lock said on the head (Traktor,
+   rekordbox) -- tiny.
+5. Four decks on a 900 px screen in snurra's layout: the window is
+   taller than the screen and the crossfader is cut; compact is the
+   answer today -- medium, the heads and tile rows have to fold.
+6. A platter, the record's turn drawn on the head (Serato, Traktor) --
+   small; whether it earns its room is the holder's.
+7. Phrase colours on the lanes, intro, verse, chorus (rekordbox) --
+   medium, from the parts snurra already finds (`#parts`).
+
+Seen in the same screenshots and left to the deck view's code: with four
+decks on a phone's layout, decks C and D show every section at once and
+are not laid out for a finger, as a deck added after the layout is
+arranged but not given the section shown; and in compact at 1024 x 600 a
+deck's tools wrap to a second line its row has no height for, so "tone"
+and the crossfader side are cut off.
+
 ### The way a track is made, then its parts {#parts}
 
 Status:  settled 2026-12-17

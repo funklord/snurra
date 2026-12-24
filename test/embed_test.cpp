@@ -363,7 +363,10 @@ private slots:
 	void a_deck_outlives_the_tile_that_reads_it();
 	void the_players_waveform_is_fine_and_cheap_maximized();
 	void a_decks_head_shows_its_tempo_key_and_time_left();
+	void a_decks_head_warns_of_the_end_and_says_if_its_key_mixes();
+	void a_decks_long_title_is_cut_with_an_ellipsis();
 	void every_layouts_deck_shows_its_numbers_whole();
+	void a_decks_time_shows_played_or_left_as_chosen();
 	void the_mixer_strips_are_each_decks_own();
 	void a_strips_spectrum_behind_its_eq_shows_the_eq_and_can_be_off();
 	void no_control_shows_twice_on_the_decks();
@@ -6346,6 +6349,121 @@ void embed_test::a_decks_head_shows_its_tempo_key_and_time_left() {
 }
 
 /*
+ * The end coming and the key against the deck heard, as Traktor's,
+ * rekordbox's and Serato's heads say them: the time left red in its last
+ * 30 seconds while it plays, and a deck being readied its key green where
+ * it mixes with the deck heard, red where it clashes.
+ */
+void embed_test::a_decks_head_warns_of_the_end_and_says_if_its_key_mixes() {
+#ifdef CONFIG_SNURRA_DJ
+	QTemporaryDir dir;
+	auto made = [&](const QString &name, int seconds, int key) {
+		const QString path = dir.filePath(name);
+		QFile file(path);
+		if (!file.open(QIODevice::WriteOnly)) return QString();
+		file.write(make_wav_of(seconds * 48000, [](int i) { return (i / 2400) % 2 ? 12000 : 0; }));
+		file.close();
+		snurra_beat_grid grid;
+		grid.period = 24000;
+		grid.first = 0;
+		grid.confidence = 10;
+		grid.rate = 48000;
+		grid.key = key;
+		snurra_cache_beats(path, -1, grid);
+		return path;
+	};
+	const int key = 9, clash = 3;
+	QVERIFY(snurra_keys_mix(key, key) && !snurra_keys_mix(key, clash));
+	const QString shortly = made(QStringLiteral("short.wav"), 4, key);
+	const QString longer = made(QStringLiteral("long.wav"), 40, key);
+	const QString clashing = made(QStringLiteral("clash.wav"), 4, clash);
+	QVERIFY(!shortly.isEmpty() && !longer.isEmpty() && !clashing.isEmpty());
+	snurra_dj dj;
+	dj.resize(1200, 900);
+	dj.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&dj));
+	snurra_media media;
+	media.path = longer;
+	QVERIFY(dj.load(0, media));
+	media.path = shortly;
+	QVERIFY(dj.load(1, media));
+	snurra_deck_head *a = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChild<snurra_deck_head *>();
+	snurra_deck_head *b = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-b"))->findChild<snurra_deck_head *>();
+	snurra_tile *tile_a = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChild<snurra_tile *>();
+	snurra_tile *tile_b = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-b"))->findChild<snurra_tile *>();
+	QVERIFY(a && b && tile_a && tile_b);
+	QTRY_COMPARE_WITH_TIMEOUT(a->bpm_text(), QStringLiteral("120.0"), 5000);
+	QTRY_COMPARE_WITH_TIMEOUT(b->bpm_text(), QStringLiteral("120.0"), 5000);
+	/* Standing still, neither warns, and with nothing heard no key is judged. */
+	QVERIFY(!a->ending() && !b->ending());
+	QCOMPARE(b->key_match(), -1);
+	/* A plays: 40 s left is not its end; B, readied, mixes with it. */
+	tile_a->set_playing(true);
+	QTRY_COMPARE_WITH_TIMEOUT(b->key_match(), 1, 3000);
+	QCOMPARE(a->key_match(), -1);   /* the leader is not judged against itself */
+	QVERIFY(!a->ending());
+	/* B with 4 s, playing: its end is near; paused, it says nothing. */
+	tile_b->set_playing(true);
+	QTRY_VERIFY_WITH_TIMEOUT(b->ending(), 2000);
+	tile_b->set_playing(false);
+	QTRY_VERIFY_WITH_TIMEOUT(!b->ending(), 2000);
+	/* A clashing key readied on B. */
+	media.path = clashing;
+	QVERIFY(dj.load(1, media));
+	b = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-b"))->findChild<snurra_deck_head *>();
+	QTRY_COMPARE_WITH_TIMEOUT(b->key_match(), 0, 5000);
+	tile_a->set_playing(false);
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
+}
+
+/*
+ * The time on a deck's head, played or left, as rekordbox's, Serato's and
+ * Traktor's: a click on it switches every deck's, kept as the person's
+ * choice, the time left (the default) kept as no key at all.
+ */
+void embed_test::a_decks_time_shows_played_or_left_as_chosen() {
+#ifdef CONFIG_SNURRA_DJ
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("decks/time"));
+	auto clean = qScopeGuard([] { snurra_deck_head::choose_elapsed(false); });
+	QTemporaryDir dir;
+	const QString path = dir.filePath(QStringLiteral("time.wav"));
+	{
+		QFile file(path);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav_of(4 * 48000, [](int i) { return (i / 2400) % 2 ? 12000 : 0; }));
+	}
+	snurra_dj dj;
+	dj.resize(1200, 900);
+	dj.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&dj));
+	snurra_media media;
+	media.path = path;
+	QVERIFY(dj.load(0, media));
+	QVERIFY(dj.load(1, media));
+	snurra_deck_head *a = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChild<snurra_deck_head *>();
+	snurra_deck_head *b = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-b"))->findChild<snurra_deck_head *>();
+	QVERIFY(a && b);
+	QTRY_COMPARE_WITH_TIMEOUT(a->left_text(), QStringLiteral("-0:04"), 5000);
+	QLabel *time = nullptr;
+	for (QLabel *one : dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChildren<QLabel *>())
+		if (one->accessibleName() == QLatin1String("Time left")) time = one;
+	QVERIFY(time && time->isVisible());
+	QTest::mouseClick(time, Qt::LeftButton);
+	QTRY_COMPARE_WITH_TIMEOUT(a->left_text(), QStringLiteral("0:00"), 2000);
+	QTRY_COMPARE_WITH_TIMEOUT(b->left_text(), QStringLiteral("0:00"), 2000);   /* every deck's */
+	QCOMPARE(time->accessibleName(), QStringLiteral("Time played"));
+	QCOMPARE(QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("decks/time")).toString(), QStringLiteral("elapsed"));
+	QTest::mouseClick(time, Qt::LeftButton);
+	QTRY_COMPARE_WITH_TIMEOUT(a->left_text(), QStringLiteral("-0:04"), 2000);
+	QVERIFY(!QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).contains(QStringLiteral("decks/time")));
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
+}
+
+/*
  * Each built-in layout's deck shows its tempo, key and time left whole,
  * at a size it is made for: in Traktor's, at 1600 x 900, the BPM and the
  * key were not drawn at all (Xvfb, 2026-12-24), the time and the tempo
@@ -6412,6 +6530,58 @@ void embed_test::every_layouts_deck_shows_its_numbers_whole() {
 				                            .arg(at_start ? " at start" : "")));
 			}
 		}
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
+}
+
+/*
+ * A title longer than its deck's room ends in an ellipsis, the whole kept
+ * as its text: a plain label cut "An Extremely Long Ti" at the edge of a
+ * letter (Xvfb at 1600 x 900, 2026-12-24), saying nothing of the rest.
+ */
+void embed_test::a_decks_long_title_is_cut_with_an_ellipsis() {
+#ifdef CONFIG_SNURRA_DJ
+	QTemporaryDir dir;
+	const QString path = dir.filePath(QStringLiteral("The Very Long Named Orchestra of Unreasonable Length - An Extremely Long Title That Will Not Fit.wav"));
+	{
+		QFile file(path);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav_of(2 * 48000, [](int i) { return (i / 2400) % 2 ? 12000 : 0; }));
+	}
+	snurra_dj dj;
+	dj.resize(1000, 800);
+	dj.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&dj));
+	snurra_media media;
+	media.path = path;
+	QVERIFY(dj.load(0, media));
+	QWidget *title = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChild<QWidget *>(QStringLiteral("snurra-deck-title"));
+	QVERIFY(title);
+	QLabel *named = nullptr;
+	for (QLabel *one : title->findChildren<QLabel *>())
+		if (one->text().contains(QLatin1String("Orchestra"))) named = one;
+	QVERIFY(named);
+	QTRY_VERIFY_WITH_TIMEOUT(named->isVisible() && named->width() > 20, 3000);
+	QVERIFY2(named->fontMetrics().horizontalAdvance(named->text()) > named->contentsRect().width(), "the title is to be wider than its room");
+	QImage drawn(named->size(), QImage::Format_ARGB32);
+	/* What is drawn is the text cut with an ellipsis: a plain label
+	 * given that cut text draws the same, pixel for pixel. */
+	const QString cut = named->fontMetrics().elidedText(named->text().simplified(), Qt::ElideRight, named->contentsRect().width());
+	QVERIFY(cut.endsWith(QChar(0x2026)));
+	QLabel same(cut);
+	same.setFont(named->font());
+	same.setPalette(named->palette());
+	same.setForegroundRole(named->foregroundRole());
+	same.setAlignment(named->alignment());
+	same.setTextFormat(Qt::PlainText);
+	same.resize(named->size());
+	QImage expected(named->size(), QImage::Format_ARGB32);
+	expected.fill(Qt::transparent);
+	same.render(&expected, QPoint(), QRegion(), QWidget::DrawChildren);
+	drawn.fill(Qt::transparent);
+	named->render(&drawn, QPoint(), QRegion(), QWidget::DrawChildren);
+	QVERIFY2(drawn == expected, qPrintable(QStringLiteral("not drawn as \"%1\"").arg(cut)));
 #else
 	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
 #endif
