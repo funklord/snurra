@@ -450,6 +450,12 @@ public:
 	std::unique_ptr<snurra_peaks> stem_fine[4];
 	QString stems_of;
 	QStringList stem_names;
+	/* Where its stems are, looked for once a track and a count of stems
+	 * the deck has (fill_wave), not on each frame: that goes to the
+	 * music's filesystem, where a mount stalled stalls the waveforms. */
+	QString stems_looked_for;
+	int stems_looked_count = -1;
+	QString stems_found;
 	/* A controller's jog wheel (sec 3f, c3 step 4): touched, where the
 	 * hand has the record, a track frame; and the let-go of a turn made
 	 * without a touch. */
@@ -6107,11 +6113,18 @@ void snurra_dj_private::fill_wave(int i, snurra_deck_waves::deck &where) {
 	 * opened into them. */
 	where.stems = sound->stem_count();
 	if (where.stems > 0) {
+		if (source != deck->stems_looked_for || where.stems != deck->stems_looked_count) {
+			deck->stems_looked_for = source;
+			deck->stems_looked_count = where.stems;
 #ifdef CONFIG_SNURRA_STEMS
-		const QString stems = !snurra_stem_names(source).isEmpty() ? source : snurra_separation::kept(source);
+			deck->stems_found = !snurra_stem_names(source).isEmpty() ? source : snurra_separation::kept(source);
 #else
-		const QString stems = snurra_stem_names(source).isEmpty() ? QString() : source;
+			deck->stems_found = snurra_stem_names(source).isEmpty() ? QString() : source;
 #endif
+			qCDebug(decks_log, "deck %d: its %d stems looked for, %s", i, where.stems,
+			        deck->stems_found.isEmpty() ? "none found" : qUtf8Printable(deck->stems_found));
+		}
+		const QString stems = deck->stems_found;
 		if (stems != deck->stems_of) {
 			for (auto &one : deck->stem_fine) one.reset();
 			deck->stems_of = stems;

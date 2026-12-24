@@ -13464,6 +13464,12 @@ void embed_test::a_decks_waveform_opens_into_its_stems() {
 	waves->set_stems_open(0, true);
 	QVERIFY(waves->maximumHeight() > was);
 	QTRY_VERIFY_WITH_TIMEOUT(waves->stem_peaks_read(0, 3) > 300, 10000);   /* 6 s, 100 a second */
+	/* Its stems looked for once, not on each of the lanes' frames: that
+	 * goes to the music's filesystem, where a mount stalled would stall
+	 * the waveforms. Past kept()'s own while, which alone would not do. */
+	const int looked = snurra_separation::looked();
+	QTest::qWait(snurra_separation::KEPT_CHECKED_MS + 1000);
+	QCOMPARE(snurra_separation::looked(), looked);
 	for (int s = 0; s < 4; ++s) QVERIFY(!waves->stem_row(0, s).isEmpty());
 	QVERIFY(waves->stem_row(0, 3).bottom() <= waves->stem_row(1, 0).top() || waves->stem_row(1, 0).isEmpty());
 	/* Its controls: the bass off, the vocals sent. */
