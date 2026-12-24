@@ -6152,6 +6152,12 @@ The holder's list of 2026-12-19, as built (`test/onward_test.cpp`):
   **A set dropped** is opened as "load" opens it, at once (2026-12-24): no
   tune to cut to, it went to the cut's search for a next part, which said
   it could not be played (`a_set_dropped_on_a_playing_deck_opens_as_loaded`).
+  **A window's tile dropped** is asked of its window over the wire, and a
+  deck view not on it refuses the drag rather than take it and ask nothing
+  (`a_tile_dragged_to_decks_off_the_wire_is_refused`). Taken, it replaces
+  what the deck plays at once (`take`), not by the cut: left open, as a
+  tile comes playing from where it was and a cut would hold it unheard
+  until the bar.
 - **Sync plays** a deck that stands, from where it is, when its place in the
   beat is the other's. A right-click chooses the tempo alone or the place
   alone, one choice for every deck, on the buttons, kept (`decks/sync`).

@@ -390,6 +390,10 @@ public:
 	/* A tile of a window dropped here, as the drag carries it: its
 	 * process's socket and its index there (snurra_wire::TILE_MIME). */
 	std::function<void(const QString &giver, int index)> on_tile_drop;
+	/* Whether the deck view is on the wire, where a giver can be asked:
+	 * off it a tile's drag is refused -- taken, it said to the window it
+	 * came from that it was, and nothing came. */
+	std::function<bool()> on_wire;
 	QVBoxLayout *column;   /* the tile part's: the text while empty, the tile */
 	snurra_deck_head *head;
 	QHash<QString, QWidget *> parts;
@@ -457,12 +461,17 @@ public:
 	int bend_way = 0;
 	QElapsedTimer bent;
 
+private:
+	bool tile_drag(const QMimeData *mime) const {
+		return on_tile_drop && on_wire && mime->hasFormat(QLatin1String(snurra_wire::TILE_MIME)) && on_wire();
+	}
+
 protected:
 	/* A tile is moved here, as a window's drag of it says; a file is
 	 * copied, whatever its giver offers -- taken as a move, a file manager
 	 * may delete what it gave (XDND's move). */
 	void dragEnterEvent(QDragEnterEvent *event) override {
-		if (on_tile_drop && event->mimeData()->hasFormat(QLatin1String(snurra_wire::TILE_MIME))) {
+		if (tile_drag(event->mimeData())) {
 			event->acceptProposedAction();
 		} else if (on_drop && snurra_drop_offers(event->mimeData())) {
 			event->setDropAction(Qt::CopyAction);
@@ -470,7 +479,7 @@ protected:
 		}
 	}
 	void dropEvent(QDropEvent *event) override {
-		if (on_tile_drop && event->mimeData()->hasFormat(QLatin1String(snurra_wire::TILE_MIME))) {
+		if (tile_drag(event->mimeData())) {
 			const QString data = QString::fromUtf8(event->mimeData()->data(QLatin1String(snurra_wire::TILE_MIME)));
 			event->acceptProposedAction();
 			on_tile_drop(data.section(QLatin1Char('\n'), 0, 0), data.section(QLatin1Char('\n'), 1, 1).toInt());
@@ -6211,9 +6220,6 @@ void snurra_dj::set_deck_count(int count) {
 				load(i, media);
 			}
 		};
-		/* The giver is asked, as a window asks it (snurra_node::dropEvent):
-		 * the handover is its to make -- the tile, or with Shift the whole
-		 * player -- onto this deck. */
 		connect(deck->load, &QToolButton::clicked, this, [this, i] {
 			snurra_media media;
 			media.path = d->browser->current();
@@ -6267,8 +6273,15 @@ void snurra_dj::set_deck_count(int count) {
 				one->setChecked(track == t);
 			}
 		});
+		/* The giver is asked, as a window asks it (snurra_node::dropEvent):
+		 * the handover is its to make -- the tile, or with Shift the whole
+		 * player -- onto this deck. */
+		deck->on_wire = [this] { return d->server != nullptr; };
 		deck->on_tile_drop = [this, i](const QString &giver, int index) {
-			if (!d->server || giver.isEmpty()) return;
+			if (giver.isEmpty()) {
+				qCWarning(decks_log, "a tile dropped on deck %d says no window it is from: nothing asked", i + 1);
+				return;
+			}
 			snurra_wire::message merge;
 			merge.type = snurra_wire::MERGE_INTO;
 			merge.path = d->path;

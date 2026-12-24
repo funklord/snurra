@@ -364,6 +364,7 @@ private slots:
 	void a_set_dropped_on_a_playing_deck_opens_as_loaded();
 	void a_link_dropped_on_a_playlist_is_refused();
 	void a_file_dropped_on_a_deck_or_playlist_is_copied_not_moved();
+	void a_tile_dragged_to_decks_off_the_wire_is_refused();
 	void the_cue_is_set_paused_and_returned_to_playing();
 	void the_eq_line_draws_its_slopes_and_splits();
 	void decks_share_a_phones_width();
@@ -11579,6 +11580,29 @@ void embed_test::a_file_dropped_on_a_deck_or_playlist_is_copied_not_moved() {
 	QWidget *deck_a = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"));
 	QCOMPARE(dropped_as(deck_a, deck_a->rect().center(), &mime, either, Qt::ShiftModifier), Qt::CopyAction);
 	QCOMPARE(dj.loaded(0), QStringLiteral("one"));
+#endif
+}
+
+/*
+ * A window's tile dragged onto a deck is asked of its window over the
+ * wire; a deck view not on it (listen() not called, or failed) refuses the
+ * drag, as it can ask nothing. It took it, and the window was told its
+ * tile was taken while nothing came.
+ */
+void embed_test::a_tile_dragged_to_decks_off_the_wire_is_refused() {
+#ifdef CONFIG_SNURRA_DJ
+	snurra_dj dj;
+	dj.resize(900, 600);
+	dj.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&dj));
+	QWidget *deck_a = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"));
+	QMimeData mime;
+	mime.setData(QLatin1String(snurra_wire::TILE_MIME), QByteArrayLiteral("/nowhere/a-window\n0"));
+	QCOMPARE(dropped_as(deck_a, deck_a->rect().center(), &mime, Qt::MoveAction), Qt::IgnoreAction);
+	QVERIFY(dj.listen());
+	QCOMPARE(dropped_as(deck_a, deck_a->rect().center(), &mime, Qt::MoveAction), Qt::MoveAction);
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
 #endif
 }
 
