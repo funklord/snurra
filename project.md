@@ -3742,6 +3742,41 @@ was made; `folder:WORD` in the words is how one keeps to a part of it.
 Tested in `a_search_kept_as_a_smart_playlist_finds_its_tunes_again`
 (with its words not held when shown, it fails: 3 shown, not 2).
 
+**Plays, last played and added (2026-12-24)** {#library-plays}
+Status:  settled 2026-12-24
+Decides: play-count
+
+Three columns, hidden until the header's menu shows them, as Album and
+Length are -- the list is full at a laptop's width already: **Plays**,
+**Last played** and **Added**, sorted by their numbers (never played
+after the played, whichever way) and searched by (#browser-search):
+`plays:>3`, `plays:0`, `played:<30d` within thirty days, `-played:<1y`
+not for a year, `added:<2w`, and a date, a month or a year, before or
+after it: `added:2026-12`, `played:>=2026-12-01` (d, w, m of 30 days,
+y of 365). **A play is counted where snurra already counts a tune as
+played** (`snurra_tile::notice_played`): heard in the mix -- playing,
+some of it reaching the output, so a deck cued in headphones with its
+fader down does not count -- for 20 s, or half of a tune shorter than
+40 s; the same moment the night's history takes it, so the count, the
+check before the name and the history crate cannot disagree. Rejected:
+30 s or half its length, rekordbox's and Serato's "loaded and played"
+-- a long mix would wait minutes, and a tune tried for a few bars on a
+deck is not a play. Counted in `marks.ini` with the played mark
+(`plays`, marks.h), the person's data; **a mark by hand ("Played" on the
+right-click) sets when but counts nothing**, saying it was played
+somewhere, not that it was heard here. No hook in `tile.cpp` or `dj.cpp`
+was needed: both reach it through `snurra_mark_played`. **Added is the
+file's birth** where the file system keeps one (ext4, btrfs, XFS, APFS,
+NTFS), else its last change (a network share): with no import step the
+folder is the library, and the moment a file came into it is when it
+was added -- kept nowhere, so a cache cleared or a second machine says
+the same. A file copied with its times kept (`cp -a`, rsync `-t`) keeps
+its old change time where there is no birth; that is what such a copy
+asks for. Kept in the store's row with the rest, so a list opened again
+shows it at once. Tested in
+`the_library_counts_plays_and_says_when_played_and_added` (with the
+count not kept, it fails: 0 plays, not 3).
+
 **Words and sizes, the same audit:** "Playlists" on the button since
 2026-12-20, so the status says "the playlist NAME", not "the crate";
 "More" capitalised as every other button is and as the bar's own is
@@ -3784,8 +3819,8 @@ first, with a cost:**
    (#smart-playlists), by the search's words; rules picked from menus,
    as rekordbox's dialog has them, are not there: the words are typed.
 3. A play count and "last played" column (all), and "date added"
-   (rekordbox, Engine, Mixxx) -- marks.h has the played marks; half a
-   day.
+   (rekordbox, Engine, Mixxx) -- **done 2026-12-24** (#library-plays),
+   searched by age or date as none of the six can be typed.
 4. A "related" or "matching" pane: tunes that mix with the deck heard,
    one press (rekordbox's Related Tracks, Engine's Similar, VirtualDJ's
    sideview) -- the tint's test as a filter, `key:~` and `bpm:` together;

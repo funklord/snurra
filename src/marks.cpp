@@ -1,5 +1,7 @@
 #include "snurra/marks.h"
 
+#include <algorithm>
+
 #include <QFileInfo>
 #include <QSettings>
 #include <QStandardPaths>
@@ -50,8 +52,16 @@ void snurra_clear_mark(const QString &name, const QString &kind) {
 	kept.remove(snurra_kept_key(name, -1) + QLatin1Char('/') + kind);
 }
 
-void snurra_mark_played(const QString &name) {
-	snurra_set_mark(name, QStringLiteral("played"), QDateTime::currentDateTimeUtc().toString(Qt::ISODate));
+void snurra_mark_played(const QString &name, bool counted) {
+	if (!markable(name)) return;
+	QSettings kept(snurra_marks_file(), QSettings::IniFormat);
+	kept.beginGroup(snurra_kept_key(name, -1));
+	kept.setValue(QStringLiteral("played"), QDateTime::currentDateTimeUtc().toString(Qt::ISODate));
+	if (counted) kept.setValue(QStringLiteral("plays"), kept.value(QStringLiteral("plays")).toInt() + 1);
+}
+
+int snurra_plays_of(const QMap<QString, QString> &marks) {
+	return std::max(0, marks.value(QStringLiteral("plays")).toInt());
 }
 
 QDateTime snurra_played_at(const QString &name) {

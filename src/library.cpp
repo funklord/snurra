@@ -61,6 +61,7 @@
 #include <QStandardItemModel>
 #include <QInputDialog>
 #include <QJsonDocument>
+#include <QRegularExpression>
 #include <QJsonObject>
 #include <QSaveFile>
 #include <QColor>
@@ -110,13 +111,13 @@ constexpr int TITLE_ROLE = Qt::UserRole + 5;  /* a file's own: its tag's title, 
 #ifdef CONFIG_SNURRA_KNOWN
 constexpr double SHORTEST_SET_S = 12 * 60;
 #endif
-enum { NAME, ARTIST, BPM, KEY, FOLDER, CATCHY, RELEASED, ALBUM, GENRE, LENGTH, LIKE, COLUMNS };
+enum { NAME, ARTIST, BPM, KEY, FOLDER, CATCHY, RELEASED, ALBUM, GENRE, LENGTH, LIKE, PLAYS, PLAYED, ADDED, COLUMNS };
 /* Their names in the settings: library/fields, those chosen, in their
  * order, once the person has chosen. */
-constexpr const char *FIELD[COLUMNS] = { "name", "artist", "bpm", "key", "folder", "catchy", "released", "album", "genre", "length", "like" };
+constexpr const char *FIELD[COLUMNS] = { "name", "artist", "bpm", "key", "folder", "catchy", "released", "album", "genre", "length", "like", "plays", "played", "added" };
 const QString FIELDS_KEY = QStringLiteral("library/fields");
 /* How wide each is made, in the letter M: a key is "12A Dbm". */
-constexpr int LETTERS[COLUMNS] = { 20, 12, 4, 7, 12, 6, 7, 12, 8, 4, 7 };
+constexpr int LETTERS[COLUMNS] = { 20, 12, 4, 7, 12, 6, 7, 12, 8, 4, 7, 4, 8, 8 };
 constexpr int LISTED_MOST = 50000;            /* tunes listed */
 constexpr int LOOK_AGAIN_MS = 15000;
 constexpr int LOOKED_AT_MOST = 200000;        /* files looked at, a disk's worth */
@@ -213,6 +214,21 @@ bool fit_for_a_file(const QString &name) {
 	return !name.isEmpty() && !name.contains(QLatin1Char('/')) && !name.contains(QLatin1Char('\\')) && !name.startsWith(QLatin1Char('.'));
 }
 
+/* A row of the list, its name's item first, every column there. */
+QList<QStandardItem *> row_of(QStandardItem *name, const QString &artist, const QString &where) {
+	QList<QStandardItem *> row{ name };
+	for (int column = NAME + 1; column < COLUMNS; ++column)
+		row << new QStandardItem(column == ARTIST ? artist : column == FOLDER ? where : QString());
+	return row;
+}
+
+/* A moment as the list shows it: the time alone today, else the date. */
+QString shown_when(const QDateTime &at) {
+	const QDateTime local = at.toLocalTime();
+	if (local.date() == QDate::currentDate()) return QLocale().toString(local.time(), QLocale::ShortFormat);
+	return QLocale().toString(local.date(), QLocale::ShortFormat);
+}
+
 QString default_folder() {
 	const QString chosen = QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(FOLDER_KEY).toString();
 	/* A folder, or a crate (a playlist) or a smart one chosen last. */
@@ -280,7 +296,7 @@ public:
 							if (snurra_key_name(key).split(QLatin1Char(' ')).contains(word.mid(1), Qt::CaseInsensitive)) one.key = key;
 						if (one.key < 0) qCDebug(library_log, "search: %s names no key, looked for as a word", qUtf8Printable(word));
 					}
-					if (numeric(one.column) && !read_range(word, one.from, one.to)) {
+					if (numeric(one.column) && !(dated(one.column) ? read_when(word, one.from, one.to) : read_range(word, one.from, one.to))) {
 						qCDebug(library_log, "search: %s is no number or range for %s, looked for as words", qUtf8Printable(word), FIELD[one.column]);
 						one.column = -1;
 						word = whole;
@@ -348,7 +364,13 @@ protected:
 					found = key.isValid() && snurra_keys_mix(one.key, key.toInt());
 				} else if (one.column == KEY) found = value.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(one.text, Qt::CaseInsensitive);
 				else if (!numeric(one.column)) found = value.contains(one.text, Qt::CaseInsensitive);
-				else {
+				else if (one.column == PLAYS || dated(one.column)) {
+					/* By the number behind the text: never played is 0
+					 * plays, and no moment at all. */
+					const QVariant number = sourceModel()->index(row, one.column, parent).data(KEY_ROLE);
+					const double at = number.toDouble();
+					found = (one.column == PLAYS || at > 0) && at >= one.from && at <= one.to;
+				} else {
 					/* "64?", a guess, is 64; a date released, its year. */
 					bool is_number = false;
 					const double number = QString(value).remove(QLatin1Char('?')).left(one.column == RELEASED ? 4 : -1).toDouble(&is_number);
@@ -378,7 +400,14 @@ protected:
 			const QVariant x = sourceModel()->index(left.row(), NAME).data(ORDER_ROLE), y = sourceModel()->index(right.row(), NAME).data(ORDER_ROLE);
 			if (x.isValid() && y.isValid()) return x.toInt() < y.toInt();
 		}
-		if (column == BPM || column == KEY || column == CATCHY || column == RELEASED || column == LENGTH || column == LIKE) {
+		/* Played, last played and added by their numbers: never played,
+		 * none, as a tune with no tempo is. */
+		if (column == PLAYS || column == PLAYED || column == ADDED) {
+			const QVariant x = left.data(KEY_ROLE), y = right.data(KEY_ROLE);
+			const qint64 m = x.toLongLong(), n = y.toLongLong();
+			if ((m > 0) != (n > 0)) return (sortOrder() == Qt::AscendingOrder) == (n <= 0);
+			if (m != n) return m < n;
+		} else if (column == BPM || column == KEY || column == CATCHY || column == RELEASED || column == LENGTH || column == LIKE) {
 			const QString x = left.data().toString();
 			const QString y = right.data().toString();
 			if (x.isEmpty() != y.isEmpty()) return (sortOrder() == Qt::AscendingOrder) == y.isEmpty();
@@ -402,7 +431,8 @@ protected:
 private:
 	QList<term> m_terms;
 	QList<term> m_kept;   /* a smart playlist's */
-	static bool numeric(int column) { return column == BPM || column == CATCHY || column == RELEASED || column == LIKE; }
+	static bool numeric(int column) { return column == BPM || column == CATCHY || column == RELEASED || column == LIKE || column == PLAYS || dated(column); }
+	static bool dated(int column) { return column == PLAYED || column == ADDED; }
 	/* Words at spaces, a quoted run one word without its quotes. */
 	static QStringList split(const QString &words) {
 		QStringList out;
@@ -438,6 +468,50 @@ private:
 			to = at + 0.5 - 1e-9;
 		}
 		return ok;
+	}
+	/*
+	 * A moment's range, in ms since 1970, for played: and added:. An age
+	 * -- "30d", "<30d", within the last thirty days; ">30d", longer ago;
+	 * d, w, m (30 days) or y (365) -- or a date: "2026-12-24", "2026-12"
+	 * or "2026" that day, month or year, and before or after it with <, >,
+	 * <=, >=.
+	 */
+	static bool read_when(const QString &said, double &from, double &to) {
+		QString rest = said;
+		QString op;
+		for (const char *one : { ">=", "<=", ">", "<" })
+			if (rest.startsWith(QLatin1String(one))) {
+				op = QLatin1String(one);
+				rest.remove(0, op.size());
+				break;
+			}
+		const double most = 1e15;
+		static const QRegularExpression age(QStringLiteral("^([0-9]+)([dwmy])$"), QRegularExpression::CaseInsensitiveOption);
+		static const QRegularExpression date(QStringLiteral("^([0-9]{4})(?:-([0-9]{1,2})(?:-([0-9]{1,2}))?)?$"));
+		if (const QRegularExpressionMatch match = age.match(rest); match.hasMatch()) {
+			const QChar unit = match.captured(2).at(0).toLower();
+			const qint64 days = match.captured(1).toLongLong() * (unit == QLatin1Char('w') ? 7 : unit == QLatin1Char('m') ? 30 : unit == QLatin1Char('y') ? 365 : 1);
+			const double then = double(QDateTime::currentMSecsSinceEpoch() - days * 86400000);
+			/* Older than the age, or within it. */
+			if (op.startsWith(QLatin1Char('>'))) { from = -most; to = then; }
+			else { from = then; to = most; }
+			return true;
+		}
+		const QRegularExpressionMatch match = date.match(rest);
+		if (!match.hasMatch()) return false;
+		const int year = match.captured(1).toInt();
+		const int month = match.captured(2).isEmpty() ? 0 : match.captured(2).toInt();
+		const int day = match.captured(3).isEmpty() ? 0 : match.captured(3).toInt();
+		const QDate first(year, month ? month : 1, day ? day : 1);
+		if (!first.isValid()) return false;
+		const QDate after = day ? first.addDays(1) : month ? first.addMonths(1) : first.addYears(1);
+		const double start = double(first.startOfDay().toMSecsSinceEpoch()), end = double(after.startOfDay().toMSecsSinceEpoch()) - 1;
+		if (op == QLatin1String("<")) { from = -most; to = start - 1; }
+		else if (op == QLatin1String("<=")) { from = -most; to = end; }
+		else if (op == QLatin1String(">")) { from = end + 1; to = most; }
+		else if (op == QLatin1String(">=")) { from = start; to = most; }
+		else { from = start; to = end; }
+		return true;
 	}
 	int m_key = -1;
 	double m_bpm = 0;
@@ -982,11 +1056,12 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 	m_search = new QLineEdit(this);
 	m_search->setPlaceholderText(tr("Search"));
 	m_search->setToolTip(tr("Every word found in a tune's name, artist, folder, album, genre or year. \"Two words\" in quotes as they stand, "
-	                        "-word without it, and in one column: artist:name, key:8A, key:~8A for what mixes with it, bpm:124, bpm:120-128, bpm:>120, released:1990-1999, catchy:>=60"));
+	                        "-word without it, and in one column: artist:name, key:8A, key:~8A for what mixes with it, bpm:124, bpm:120-128, bpm:>120, released:1990-1999, catchy:>=60, "
+	                        "plays:>3, played:<30d (within 30 days), -played:<1y, added:<2w, added:2026-12"));
 	m_search->setClearButtonEnabled(true);
 	QPushButton *choose = new QPushButton(tr("Folder..."), this);
 	m_model = new QStandardItemModel(0, COLUMNS, this);
-	m_model->setHorizontalHeaderLabels({ tr("Name"), tr("Artist"), tr("BPM"), tr("Key"), tr("Folder"), tr("Catchy"), tr("Released"), tr("Album"), tr("Genre"), tr("Length"), tr("Sounds like") });
+	m_model->setHorizontalHeaderLabels({ tr("Name"), tr("Artist"), tr("BPM"), tr("Key"), tr("Folder"), tr("Catchy"), tr("Released"), tr("Album"), tr("Genre"), tr("Length"), tr("Sounds like"), tr("Plays"), tr("Last played"), tr("Added") });
 	/* What has come into the folder meanwhile: looked for while the list is
 	 * in sight, and at once when its window is come back to (event). */
 	QTimer *again = new QTimer(this);
@@ -2079,9 +2154,9 @@ void snurra_library::add_entries(const std::vector<snurra_library_entry> &entrie
 		name->setData(entry.name, PATH_ROLE);
 		name->setData(entry.title, TIP_ROLE);
 		name->setToolTip(entry.title);
-		show_marks_of(name, marks);
 		m_items.insert(entry.name, name);
-		m_model->appendRow({ name, new QStandardItem(entry.artist), new QStandardItem(), new QStandardItem(), new QStandardItem(entry.where), new QStandardItem(), new QStandardItem(), new QStandardItem(), new QStandardItem(), new QStandardItem(), new QStandardItem() });
+		m_model->appendRow(row_of(name, entry.artist, entry.where));
+		show_marks_of(name, marks);
 	}
 	/* Their tempo and key where kept (beats.h) -- a host's lasting names
 	 * are kept by the name -- as the folder's are: nothing is analysed. */
@@ -2163,6 +2238,12 @@ bool tags_of(const QString &path, snurra_tags &tags) {
 		tags.artist = known.artist;
 	}
 	tags.genre_by_hand = snurra_read_genre_beside(path);
+	/* When it came into the folder: its birth where the file system keeps
+	 * one, else its last change -- for a folder that is the library, there
+	 * being no import, what "added" can mean. */
+	const QFileInfo file(path);
+	const QDateTime born = file.birthTime().isValid() ? file.birthTime() : file.lastModified();
+	tags.added_ms = born.isValid() ? born.toMSecsSinceEpoch() : 0;
 	const bool told_kind = tags.video >= 0 && (tags.video == 1) != snurra_video_by_name(path);
 	return told_kind || !tags.title.isEmpty() || !tags.artist.isEmpty() || !tags.released.isEmpty() || !tags.album.isEmpty() || !tags.genre.isEmpty() || tags.length_us > 0 || tags.chapters.size() > 1 || tags.bpm > 0 || tags.key >= 0 || tags.sounds_like > 0;
 }
@@ -2569,6 +2650,12 @@ void snurra_library::tagged(const std::vector<std::pair<QString, snurra_tags>> &
 				said << tr("Sounds like %1 (%2 over the next family; a guess, still being taught)").arg(tags.genre_heard).arg(tags.genre_heard_sure, 0, 'f', 2);
 			if (!tags.genre_heard_parts.isEmpty()) said << tr("Within it: %1").arg(tags.genre_heard_parts);
 			genre->setToolTip(said.join(QLatin1Char('\n')));
+		}
+		if (QStandardItem *added = m_model->item(name->row(), ADDED); added && tags.added_ms > 0 && added->data(KEY_ROLE).toLongLong() != tags.added_ms) {
+			const QDateTime at = QDateTime::fromMSecsSinceEpoch(tags.added_ms);
+			added->setText(shown_when(at));
+			added->setData(tags.added_ms, KEY_ROLE);
+			added->setToolTip(tr("Came into the folder %1").arg(QLocale().toString(at.toLocalTime(), QLocale::LongFormat)));
 		}
 		if (QStandardItem *length = m_model->item(name->row(), LENGTH); length && tags.length_us > 0) {
 			const qint64 s = (tags.length_us + 500000) / 1000000;
@@ -3033,7 +3120,7 @@ void snurra_library::fit_columns() {
 		/* In a playlist that sort is its own order, kept however narrow. */
 		if (narrow && header->sortIndicatorSection() == FOLDER && crate().isEmpty()) m_view->sortByColumn(NAME, Qt::AscendingOrder);
 		header->setSectionHidden(CATCHY, narrow);
-		for (int column : { ALBUM, GENRE, LENGTH, LIKE }) header->setSectionHidden(column, true);   /* once asked for */
+		for (int column : { ALBUM, GENRE, LENGTH, LIKE, PLAYS, PLAYED, ADDED }) header->setSectionHidden(column, true);   /* once asked for */
 		header->setSectionHidden(RELEASED, width - fixed - letter * LETTERS[RELEASED] < letter * 20);
 	}
 	if (!m_columns_set) {
@@ -3111,6 +3198,20 @@ void snurra_library::show_marks_of(QStandardItem *name, const QHash<QString, QMa
 	const QMap<QString, QString> marks = all.value(snurra_kept_key(path, -1));
 	const QDateTime played = QDateTime::fromString(marks.value(QStringLiteral("played")), Qt::ISODate);
 	const bool lately = snurra_played_lately(played);
+	/* How often and when last, in their columns, by the numbers sorted and
+	 * searched by. */
+	const int plays = snurra_plays_of(marks);
+	if (QStandardItem *count = m_model->item(name->row(), PLAYS); count && count->data(KEY_ROLE).toInt() != plays) {
+		count->setText(plays > 0 ? QString::number(plays) : QString());
+		count->setData(plays, KEY_ROLE);
+		count->setToolTip(plays > 0 ? tr("Heard played %n time(s), for 20 s or half of it at the least", nullptr, plays) : QString());
+	}
+	const qint64 played_ms = played.isValid() ? played.toMSecsSinceEpoch() : 0;
+	if (QStandardItem *last = m_model->item(name->row(), PLAYED); last && last->data(KEY_ROLE).toLongLong() != played_ms) {
+		last->setText(played.isValid() ? shown_when(played) : QString());
+		last->setData(played_ms, KEY_ROLE);
+		last->setToolTip(played.isValid() ? tr("Last played %1").arg(QLocale().toString(played.toLocalTime(), QLocale::LongFormat)) : QString());
+	}
 	QString tip = name->data(TIP_ROLE).toString();
 	const int kind = name->data(KIND_ROLE).toInt();
 	if (kind > 0) tip += QLatin1Char('\n') + (kind == 2 ? tr("Video") : tr("Music"));
@@ -3223,7 +3324,7 @@ void snurra_library::set_status(const QString &text) {
 
 void snurra_library::mark_played(const QStringList &paths, bool played) {
 	for (const QString &path : paths) {
-		if (played) snurra_mark_played(path);
+		if (played) snurra_mark_played(path, false);   /* not heard here: not one of its plays */
 		else snurra_clear_mark(path, QStringLiteral("played"));
 	}
 	show_marks();
@@ -3252,7 +3353,7 @@ void snurra_library::found(const QStringList &paths, bool last) {
 		if (where == QLatin1String(".")) where.clear();
 		if (crate) name->setData(int(order.indexOf(path)), ORDER_ROLE);
 		m_items.insert(path, name);
-		m_model->appendRow({ name, new QStandardItem(), new QStandardItem(), new QStandardItem(), new QStandardItem(where), new QStandardItem(), new QStandardItem(), new QStandardItem(), new QStandardItem(), new QStandardItem(), new QStandardItem() });
+		m_model->appendRow(row_of(name, QString(), where));
 	}
 	if (!paths.isEmpty()) {
 		const auto all = snurra_marks_by_key();

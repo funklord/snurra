@@ -260,6 +260,10 @@ struct snurra_tags {
 	enum guess_t { BPM = 1, KEY = 2, CATCHY = 4, LIKE = 8 };
 	int guessed = 0;       /* which of those a glance said, the full scan to come */
 	int video = -1;        /* a picture that moves in it: 1, none: 0, not known: -1 */
+	/* Not tags: when the file came into the folder -- its birth, else its
+	 * last change where the file system keeps no birth -- ms since 1970,
+	 * 0 not known. The library's "Added". */
+	qint64 added_ms = 0;
 };
 snurra_tags snurra_read_tags(const QString &path);
 /* Whether a file so named is a film rather than music, by its type alone:

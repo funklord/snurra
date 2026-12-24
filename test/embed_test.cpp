@@ -200,6 +200,7 @@ private slots:
 	void the_librarys_words_are_one_for_each_thing();
 	void the_librarys_search_reads_columns_ranges_and_quotes();
 	void a_search_kept_as_a_smart_playlist_finds_its_tunes_again();
+	void the_library_counts_plays_and_says_when_played_and_added();
 	void a_file_dropped_on_a_tile_takes_its_place();
 	void a_tile_dropped_on_another_trades_places();
 	void the_tempo_reaches_16_and_snaps_to_the_middle();
@@ -4266,6 +4267,94 @@ void embed_test::a_search_kept_as_a_smart_playlist_finds_its_tunes_again() {
 	QVERIFY(!snurra_library::smart_playlists().contains(renamed));
 	QVERIFY(library.smart().isEmpty());
 	QTRY_COMPARE(library.shown().size(), 4);
+}
+
+/*
+ * Plays, last played and added (library.h, marks.h): a tune counted as
+ * played is one more of its plays, a mark by hand is not; the three are
+ * columns hidden until asked for, sorted by their numbers -- never played
+ * after those played -- and searched by: plays:>1, played:<1d, -played,
+ * added:<1d, added by its year.
+ */
+void embed_test::the_library_counts_plays_and_says_when_played_and_added() {
+	QTemporaryDir dir;
+	for (const char *file : { "often.wav", "once.wav", "never.wav" }) {
+		QFile out(dir.filePath(QLatin1String(file)));
+		QVERIFY(out.open(QIODevice::WriteOnly));
+		out.write(make_wav(4800));
+	}
+	const QString often = dir.filePath(QStringLiteral("often.wav")), once = dir.filePath(QStringLiteral("once.wav"));
+	auto clean = qScopeGuard([&] {
+		for (const QString &path : { often, once }) {
+			snurra_clear_mark(path, QStringLiteral("played"));
+			snurra_clear_mark(path, QStringLiteral("plays"));
+		}
+		QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("library/fields"));
+	});
+	snurra_mark_played(often);
+	snurra_mark_played(often);
+	snurra_mark_played(often);
+	snurra_mark_played(once);
+	QCOMPARE(snurra_plays_of(snurra_marks_of(often)), 3);
+	snurra_library library(dir.path());
+	library.set_view(snurra_library::list_view);
+	library.resize(900, 500);
+	library.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&library));
+	QTRY_VERIFY_WITH_TIMEOUT(!library.loading() && library.shown().size() == 3, 5000);
+	/* By hand: played, not one more play. */
+	library.mark_played({ once }, true);
+	QCOMPARE(snurra_plays_of(snurra_marks_of(once)), 1);
+	QTreeView *view = library.findChild<QTreeView *>();
+	QAbstractItemModel *model = view->model();
+	enum { PLAYS = 11, PLAYED = 12, ADDED = 13 };
+	QCOMPARE(model->headerData(PLAYS, Qt::Horizontal).toString(), QStringLiteral("Plays"));
+	QCOMPARE(model->headerData(PLAYED, Qt::Horizontal).toString(), QStringLiteral("Last played"));
+	QCOMPARE(model->headerData(ADDED, Qt::Horizontal).toString(), QStringLiteral("Added"));
+	for (int column : { PLAYS, PLAYED, ADDED }) QVERIFY(view->header()->isSectionHidden(column));
+	auto cell = [&](const QString &path, int column) {
+		for (int row = 0; row < model->rowCount(); ++row)
+			if (model->index(row, 0).data(Qt::UserRole + 1).toString() == path) return model->index(row, column).data().toString();
+		return QStringLiteral("(not listed)");
+	};
+	QCOMPARE(cell(often, PLAYS), QStringLiteral("3"));
+	QCOMPARE(cell(once, PLAYS), QStringLiteral("1"));
+	QCOMPARE(cell(dir.filePath(QStringLiteral("never.wav")), PLAYS), QString());
+	QVERIFY(!cell(often, PLAYED).isEmpty());
+	QVERIFY(cell(dir.filePath(QStringLiteral("never.wav")), PLAYED).isEmpty());
+	QTRY_VERIFY(!cell(often, ADDED).isEmpty());
+	auto names = [&] {
+		QStringList all = library.shown();
+		for (QString &one : all) one = QFileInfo(one).completeBaseName();
+		return all.join(QLatin1Char('|'));
+	};
+	/* Sorted by plays, most first; never played last either way. */
+	view->sortByColumn(PLAYS, Qt::DescendingOrder);
+	QCOMPARE(names(), QStringLiteral("often|once|never"));
+	view->sortByColumn(PLAYS, Qt::AscendingOrder);
+	QCOMPARE(names(), QStringLiteral("once|often|never"));
+	view->sortByColumn(0, Qt::AscendingOrder);
+	auto found = [&](const char *typed) {
+		library.set_search(QString::fromUtf8(typed));
+		QStringList all = library.shown();
+		for (QString &one : all) one = QFileInfo(one).completeBaseName();
+		all.sort();
+		return all.join(QLatin1Char('|'));
+	};
+	QCOMPARE(found("plays:>1"), QStringLiteral("often"));
+	QCOMPARE(found("plays:0"), QStringLiteral("never"));
+	QCOMPARE(found("plays:1-5"), QStringLiteral("often|once"));
+	QCOMPARE(found("played:<1d"), QStringLiteral("often|once"));
+	QCOMPARE(found("played:>1d"), QString());
+	QCOMPARE(found("-played:<30d"), QStringLiteral("never"));
+	const QString today = QDate::currentDate().toString(Qt::ISODate);
+	QCOMPARE(found(qPrintable(QStringLiteral("played:") + today)), QStringLiteral("often|once"));
+	QCOMPARE(found("added:<1d"), QStringLiteral("never|often|once"));
+	QCOMPARE(found("added:>2w"), QString());
+	QCOMPARE(found(qPrintable(QStringLiteral("added:>=") + today.left(4))), QStringLiteral("never|often|once"));
+	QCOMPARE(found("added:<2000"), QString());
+	QCOMPARE(found("added:soon"), QString());   /* no moment: a word, found nowhere */
+	library.set_search(QString());
 }
 
 /*
