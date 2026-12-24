@@ -385,6 +385,7 @@ private slots:
 	void a_file_dragged_over_a_player_is_shown_where_it_will_land();
 	void a_lanes_strip_mutes_solos_and_levels_it();
 	void the_timeline_zooms_about_the_pointer_and_scrolls();
+	void a_lanes_move_a_fade_and_a_lane_change_undo_and_redo();
 	void a_beat_loop_plays_its_bars_again_seamlessly();
 	void a_loops_length_knob_turns_it_down_to_a_32nd_as_it_plays();
 	void a_controller_plays_the_touch_pad_across_up_and_by_its_touch();
@@ -1789,6 +1790,89 @@ void embed_test::the_timeline_zooms_about_the_pointer_and_scrolls() {
 	const int64_t fitted = node.time_at_x(at.x());
 	wheel(at, -2, {});
 	QCOMPARE(node.time_at_x(at.x()), fitted);
+}
+
+/*
+ * Undo and redo of the arrangement (the evaluation of 2026-12-24): a lane
+ * Ctrl-dragged later, then a fade in pulled on it that crosses the lane
+ * above, then a track taken out of a train into a lane of its own. Ctrl+Z
+ * takes each back in turn -- the fade with the crossing it made --
+ * Ctrl+Shift+Z puts them back, and an edit after an undo leaves nothing
+ * to redo.
+ */
+void embed_test::a_lanes_move_a_fade_and_a_lane_change_undo_and_redo() {
+	snurra_node node;
+	snurra_tile_state a_state = placed(QStringLiteral("a"), 0, 0);
+	snurra_tile_state c_state = placed(QStringLiteral("c"), 0, 1);
+	snurra_tile_state b_state = placed(QStringLiteral("b"), 1, 0);
+	a_state.duration_us = 60000000;
+	c_state.duration_us = 10000000;
+	b_state.duration_us = 20000000;
+	snurra_tile *a = node.add_tile(a_state);
+	snurra_tile *c = node.add_tile(c_state);
+	snurra_tile *b = node.add_tile(b_state);
+	node.resize(900, 300);
+	node.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&node));
+	QTRY_VERIFY_WITH_TIMEOUT(a->length_frames() > 0 && b->length_frames() > 0 && c->length_frames() > 0, 3000);
+	QWidget *wave = waveform_of(b);
+	QVERIFY(wave);
+	QTRY_VERIFY_WITH_TIMEOUT(wave->hasMouseTracking(), 2000);
+	auto send = [&](QEvent::Type type, const QPointF &local, Qt::KeyboardModifiers held) {
+		QMouseEvent event(type, local, wave->mapToGlobal(local), Qt::LeftButton, type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, held);
+		QCoreApplication::sendEvent(wave, &event);
+	};
+	/* B along by 150 px, with Ctrl (and Shift: where it is put). */
+	const QPointF middle(wave->width() / 2.0, wave->height() / 2.0);
+	send(QEvent::MouseButtonPress, middle, Qt::ControlModifier | Qt::ShiftModifier);
+	send(QEvent::MouseMove, middle + QPointF(150, 0), Qt::ControlModifier | Qt::ShiftModifier);
+	send(QEvent::MouseButtonRelease, middle + QPointF(150, 0), Qt::ControlModifier | Qt::ShiftModifier);
+	const qint64 moved = b->lane_start_us();
+	QVERIFY(moved > 1000000);
+	/* Its fade in, pulled a quarter in: A, sounding there, crossed. */
+	QTRY_VERIFY_WITH_TIMEOUT(std::abs(b->mapTo(&node, QPoint()).x() - a->mapTo(&node, QPoint()).x()) > 100, 2000);
+	const int w = wave->width();
+	send(QEvent::MouseButtonPress, QPointF(3, 4), {});
+	send(QEvent::MouseMove, QPointF(0.25 * w, 4), {});
+	send(QEvent::MouseButtonRelease, QPointF(0.25 * w, 4), {});
+	QVERIFY(!b->envelope().isEmpty());
+	QVERIFY(!a->envelope().isEmpty());
+	/* C out of A's train, into a lane of its own under B. */
+	emit c->touched(c);
+	const QPoint below = node.mapToGlobal(QPoint(b->geometry().center().x(), b->geometry().center().y() + b->height() / 3));
+	emit c->handle_moved(c, node.mapToGlobal(c->geometry().center()));
+	emit c->handle_moved(c, below);
+	emit c->handle_released(c, below);
+	QCOMPARE(c->row(), 2);
+	auto undo = [&](bool back) { QTest::keyClick(&node, Qt::Key_Z, back ? Qt::ControlModifier : Qt::ControlModifier | Qt::ShiftModifier); };
+	undo(true);
+	QCOMPARE(c->row(), 0);
+	QCOMPARE(c->column(), 1);
+	QVERIFY(!b->envelope().isEmpty());
+	undo(true);
+	QVERIFY(b->envelope().isEmpty());
+	QVERIFY2(a->envelope().isEmpty(), "the crossing went with the fade");
+	QCOMPARE(b->lane_start_us(), moved);
+	undo(true);
+	QCOMPARE(b->lane_start_us(), qint64(0));
+	undo(true);   /* nothing further back: nothing moves */
+	QCOMPARE(b->lane_start_us(), qint64(0));
+	undo(false);
+	QCOMPARE(b->lane_start_us(), moved);
+	undo(false);
+	QVERIFY(!b->envelope().isEmpty() && !a->envelope().isEmpty());
+	/* An edit now: what was undone is not redone after it. */
+	undo(true);
+	QVERIFY(b->envelope().isEmpty());
+	send(QEvent::MouseButtonPress, middle, Qt::ControlModifier | Qt::ShiftModifier);
+	send(QEvent::MouseMove, middle + QPointF(-50, 0), Qt::ControlModifier | Qt::ShiftModifier);
+	send(QEvent::MouseButtonRelease, middle + QPointF(-50, 0), Qt::ControlModifier | Qt::ShiftModifier);
+	const qint64 again = b->lane_start_us();
+	QVERIFY(again < moved);
+	undo(false);
+	QCOMPARE(b->lane_start_us(), again);
+	QVERIFY(b->envelope().isEmpty());
+	QCOMPARE(c->row(), 0);
 }
 
 void embed_test::a_file_dragged_over_a_player_is_shown_where_it_will_land() {

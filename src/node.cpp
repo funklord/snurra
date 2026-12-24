@@ -846,6 +846,8 @@ snurra_tile *snurra_node::add_tile(const snurra_tile_state &state, bool held) {
 	connect(tile, &snurra_tile::handle_released, this, &snurra_node::handle_released);
 	connect(tile, &snurra_tile::touched, this, [this](snurra_tile *touched) {
 		m_current = touched;
+		/* The arrangement before whatever the press goes on to do. */
+		m_pressed = arrangement();
 		/* The panel follows the hand: out, it moves to the tile touched. */
 		if (!touched->controls())
 			for (snurra_tile *other : m_tiles)
@@ -872,7 +874,10 @@ snurra_tile *snurra_node::add_tile(const snurra_tile_state &state, bool held) {
 #endif
 	connect(tile, &snurra_tile::seek_requested, this, &snurra_node::seek_group);
 	connect(tile, &snurra_tile::shift_requested, this, &snurra_node::shift_lane);
-	connect(tile, &snurra_tile::fade_set, this, &snurra_node::cross_fade);
+	connect(tile, &snurra_tile::fade_set, this, [this](snurra_tile *fading, bool in, qint64 length_us, bool done) {
+		cross_fade(fading, in, length_us, done);
+		if (done) edited(in ? "a fade in" : "a fade out");
+	});
 	/* Dropped on the full-screen picture, where nothing else of the window
 	 * shows -- no place along the timeline to drop at: lanes of their
 	 * own, coming in where it ends, as the library's play (2026-12-12). */
@@ -2380,6 +2385,7 @@ void snurra_node::shift_lane(snurra_tile *tile, double pixels, bool done, bool s
 		m_shift_tile = nullptr;
 		m_shift_row = -1;
 		m_shift_per_frame = 0;
+		edited("a track's crossing");
 		snurra_tile *clock = nullptr;
 		for (snurra_tile *other : m_tiles)
 			if (other->playing() && (!clock || clock == tile)) clock = other;
@@ -2397,6 +2403,7 @@ void snurra_node::shift_lane(snurra_tile *tile, double pixels, bool done, bool s
 	if (!done) return;
 	m_shift_row = -1;
 	m_shift_per_frame = 0;
+	edited("a lane's begin");
 	/* The time now, from a tile sounding in another lane if one is: the
 	 * moved lane's own tiles no longer say it. */
 	snurra_tile *clock = nullptr;
@@ -4500,6 +4507,92 @@ void snurra_node::move_to_new_lane(snurra_tile *tile, int row) {
 	m_ghost_row = -1;
 	place_tiles();
 	timing_changed();
+	edited("a track into a lane of its own");
+}
+
+snurra_node::arrangement_t snurra_node::arrangement() const {
+	arrangement_t made;
+	for (snurra_tile *tile : m_tiles) {
+		arrangement_t::track_t one;
+		one.tile = tile;
+		one.row = tile->row();
+		one.column = tile->column();
+		one.lane_start_us = tile->lane_start_us();
+		one.overlap_us = tile->state().overlap_us;
+		one.envelope = tile->envelope();
+		one.lane_level = tile->lane_level();
+		one.lane_muted = tile->lane_muted();
+		one.lane_solo = tile->lane_solo();
+		made.tracks << one;
+	}
+	for (auto it = m_crossed.cbegin(); it != m_crossed.cend(); ++it) made.crossed << qMakePair(QPointer<snurra_tile>(it.key()), it.value());
+	return made;
+}
+
+/* Every track still here as the arrangement had it; one gone since stays
+ * gone, one come since stays where it is. */
+void snurra_node::restore(const arrangement_t &to) {
+	for (const arrangement_t::track_t &one : to.tracks) {
+		snurra_tile *tile = one.tile;
+		if (!tile || !m_tiles.contains(tile)) continue;
+		tile->set_place(one.row, one.column);
+		tile->set_lane_start_us(one.lane_start_us);
+		tile->set_overlap_us(one.overlap_us);
+		tile->set_envelope(one.envelope);
+		tile->set_lane_strip(one.lane_level, one.lane_muted, one.lane_solo);
+	}
+	m_crossed.clear();
+	for (const auto &one : to.crossed)
+		if (one.first && m_tiles.contains(one.first.data())) m_crossed.insert(one.first.data(), one.second);
+	place_tiles();
+	timing_changed();
+	/* Heard where it now is, at once, as a lane let go is. */
+	snurra_tile *clock = nullptr;
+	for (snurra_tile *tile : m_tiles)
+		if (tile->playing()) clock = tile;
+	if (clock) start_group_at(group_time(clock), true);
+}
+
+/* An edit by the hand done: the arrangement it began from kept to go
+ * back to, and nothing left to redo. A press that changed nothing keeps
+ * nothing. */
+void snurra_node::edited(const char *what) {
+	const arrangement_t now = arrangement();
+	auto same = [](const arrangement_t &a, const arrangement_t &b) {
+		if (a.tracks.size() != b.tracks.size() || a.crossed.size() != b.crossed.size()) return false;
+		for (int i = 0; i < a.tracks.size(); ++i) {
+			const arrangement_t::track_t &x = a.tracks.at(i), &y = b.tracks.at(i);
+			if (x.tile != y.tile || x.row != y.row || x.column != y.column || x.lane_start_us != y.lane_start_us || x.overlap_us != y.overlap_us
+			    || x.envelope != y.envelope || x.lane_level != y.lane_level || x.lane_muted != y.lane_muted || x.lane_solo != y.lane_solo)
+				return false;
+		}
+		return true;
+	};
+	if (m_pressed.tracks.isEmpty() || same(m_pressed, now)) {
+		qCDebug(node_log, "%s left the arrangement as it was: nothing to undo", what);
+		return;
+	}
+	m_undo << m_pressed;
+	constexpr int MOST = 100;
+	while (m_undo.size() > MOST) m_undo.removeFirst();
+	m_redo.clear();
+	m_pressed = now;
+	qCDebug(node_log, "%s can be undone, %lld steps back", what, (long long)m_undo.size());
+}
+
+/* Ctrl+Z back a step, Ctrl+Shift+Z (or Ctrl+Y) forward again. */
+void snurra_node::undo_step(bool back) {
+	QList<arrangement_t> &from = back ? m_undo : m_redo;
+	QList<arrangement_t> &to = back ? m_redo : m_undo;
+	if (from.isEmpty()) {
+		qCDebug(node_log, "nothing to %s", back ? "undo" : "redo");
+		return;
+	}
+	to << arrangement();
+	const arrangement_t step = from.takeLast();
+	restore(step);
+	m_pressed = arrangement();
+	qCDebug(node_log, "%s: %lld steps back left, %lld forward", back ? "undone" : "redone", (long long)m_undo.size(), (long long)m_redo.size());
 }
 
 void snurra_node::play_file(const QString &path) { play_part(path, 0, -1); }
@@ -4563,6 +4656,8 @@ void snurra_node::keyPressEvent(QKeyEvent *event) {
 		case Qt::Key_1: zoom_at(2, middle); return;
 		case Qt::Key_3: zoom_at(0.5, middle); return;
 		case Qt::Key_F: fit_timeline(); return;
+		case Qt::Key_Z: undo_step(!(event->modifiers() & Qt::ShiftModifier)); return;
+		case Qt::Key_Y: undo_step(false); return;
 		default: break;
 		}
 	}

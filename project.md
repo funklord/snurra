@@ -1625,6 +1625,22 @@ a phone could never identify). **Identify**, a button in the
   would have moved every place the window and its tests read off them).
   Tested in `the_timeline_zooms_about_the_pointer_and_scrolls` (with the
   grid laid out at the room's width whatever the zoom, it fails).
+  **Undo and redo** (2026-12-24, the same evaluation: a lane dragged
+  wrong could only be dragged back by eye): Ctrl+Z takes back a lane
+  moved along the timeline, a train's crossing moved, a fade by its
+  handle -- with the crossing it made on the lane under it -- and a track
+  taken into a lane of its own; Ctrl+Shift+Z, or Ctrl+Y, puts it back,
+  and an edit after an undo leaves nothing to redo (Audacity's and every
+  editor's). Each step is the arrangement as it stood when the hand
+  pressed, before anything moved -- every track's lane and place, begin,
+  crossing, envelope and strip, and the crossfades between lanes -- a
+  hundred kept; restored, the tracks still here go back, one gone since
+  stays gone, and the group is started again where it is if it plays, as
+  a lane let go is. A press that changed nothing keeps nothing. Not
+  undone: the strips' mute, solo and level (a performance, not an edit),
+  the keys' nudges and tempo, a track come or gone. Tested in
+  `a_lanes_move_a_fade_and_a_lane_change_undo_and_redo` (with nothing
+  kept, it fails at the first undo).
 
 **"Tiny" kept honest by building in steps**, each usable before the
 next: (1) the tile -- one file, play/pause/seek, opened at the pointer,

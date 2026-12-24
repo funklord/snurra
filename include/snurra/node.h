@@ -323,6 +323,31 @@ private:
 	void fit_timeline();
 	void relay_timeline();
 	int x_at_time(int64_t at) const;
+	/*
+	 * Undo and redo of the arrangement (sec 3b): a lane moved along the
+	 * timeline, a fade, a track into a lane of its own. Each step the
+	 * whole arrangement as it stood -- every track's place, begin,
+	 * crossing, envelope and strip, and the crossfades between lanes --
+	 * taken as the hand pressed, before anything moved.
+	 */
+	struct arrangement_t {
+		struct track_t {
+			QPointer<snurra_tile> tile;
+			int row = 0, column = 0;
+			qint64 lane_start_us = 0, overlap_us = -1;
+			QList<QPair<qint64, float>> envelope;
+			int lane_level = 100;
+			bool lane_muted = false, lane_solo = false;
+		};
+		QList<track_t> tracks;
+		QList<QPair<QPointer<snurra_tile>, QPair<QPointer<snurra_tile>, qint64>>> crossed;
+	};
+	arrangement_t arrangement() const;
+	void restore(const arrangement_t &to);
+	void edited(const char *what);
+	void undo_step(bool back);
+	arrangement_t m_pressed;           /* as the hand last pressed */
+	QList<arrangement_t> m_undo, m_redo;
 	QWidget *m_margin_cover[2] = { nullptr, nullptr };   /* left and right of the lanes, zoomed */
 	/* The beats and bars along the top (sec 3b). */
 	QWidget *m_ruler = nullptr;
