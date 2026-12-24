@@ -1768,6 +1768,78 @@ a phone could never identify). **Identify**, a button in the
   from 0 (`play_group`, as before). An overrun of the group past the end
   was not seen, on Xvfb or offscreen, and nothing is added for it
   (`the_set_has_a_clock_and_stands_at_its_end`).
+  **The window looked at on Xvfb, against the arrangers** (2026-12-24,
+  the holder: "compare with the foremost DJ software ... snurra should
+  exceed them in every metric"; a look at 1600x900 and at a phone's
+  380 px, dark and light, beside rekordbox's and VirtualDJ's editors,
+  Ableton's arrangement, Audacity's tracks and Serato's). What was
+  wrong, and is not now:
+  - *The panel beside the strips.* The control panel and the master's
+    drawer sat in the timeline's column, so the strips' column ran down
+    beside them as empty room: at 380 px the panel had 240. They are
+    under the lanes and the strips now, the window's width, as an
+    arranger's editor is under its tracks' heads; the window asks the
+    wider of the lanes with their column and the panel, not their sum
+    (`the_panel_is_the_windows_width_under_the_strips`).
+  - *The ruler's numbers.* With bars a few pixels apart every bar had a
+    long mark and every second a number, so each mark ran through the
+    number before it ("1|4"), and the last number went under the clock.
+    Now a bar is numbered every 1, 2, 4 ... bars, the fewest that leave
+    the widest number room; only a numbered bar has a long mark, the
+    others a middle one under the numbers' line, a beat a short one; a
+    number that cannot be said where it falls -- the one before still
+    there, the clock -- leaves its bar a middle mark. Seconds the same
+    (`the_rulers_numbers_run_through_no_mark`; without the middle mark
+    for a number not said, it fails).
+  - *The fades' handles under the labels.* The track's name was painted
+    after the handles, its box over half the fade in's, and a lane's
+    start ("+0:12.0") ran white on the bright waveform under the fade
+    out's. Both are boxed now, between the handles, and painted under
+    the envelope and its handles
+    (`a_waveforms_name_and_note_leave_its_fade_handles_in_sight`).
+  - *The EQ's knobs a window away from "EQ".* With the line not chosen
+    (a player's default, knobs) its empty column kept the row's room, so
+    the knobs stood at the far right; they stand by their name now, as
+    every row above does by its own, and wrapped under the line on a
+    narrow deck they are centred as before
+    (`the_eq_knobs_stand_by_their_name`).
+  And what the arrangers had that this did not, now here:
+  - *Undo, redo and the fit in the window's menu*, with their keys
+    beside them: keys alone, a phone could not take a move back
+    (`the_windows_menu_undoes_and_redoes`).
+  - *The zoomed view follows the playhead*: playing, as it leaves the
+    room at the right the view turns the page, the playhead a tenth in
+    -- only while it was in sight the tick before and no hand scrolled
+    or zoomed since, so a look at another part is left alone, as
+    Ableton's follow is given up by a scroll; none while a lane is held
+    (`a_zoomed_view_follows_the_playhead`).
+  - *A press on the ruler seeks there*, the group as a waveform's click
+    seeks it, paused or playing -- and so the set's lead before its
+    first lane can be gone to; not on the clock. A press there used to
+    fall through to the window and move it; the bar is what moves it
+    (`a_press_on_the_ruler_seeks_there`).
+  - *A lane silenced looks it*: muted, or left out by another's solo,
+    its waveforms are under a veil of the window's colour, the name,
+    marks and handles clear over it -- before, only the strip's M said
+    so (`a_lane_its_strip_silences_is_drawn_dimmed`).
+  The bar's minimise and close have tooltips, as the rest of it had.
+  **Open, ranked (the comparison's gaps in this window, each with its
+  cost in the dirigent sizes):** (1) a time range chosen on the ruler or
+  the lanes, looped and played, and a track split or trimmed at the
+  playhead -- Audacity's and Ableton's selection, rekordbox's edit mode
+  (5); (2) named markers on the ruler across the set, Ableton's
+  locators (3); (3) an overview of the whole set while zoomed, the place
+  shown, as rekordbox's overview above its zoomed waveform -- the scroll
+  bar is all there is (3); (4) lanes' heights, a lane folded small, and
+  a vertical scroll past a screen's worth of lanes, which now grow the
+  window (3); (5) a meter at each strip, and a pan (2); (6) the snap
+  said and chosen -- its grid, on or off -- where Shift held is the only
+  way now (2); (7) the clock in bars and beats as well as m:ss (1);
+  (8) the strips' M and S a finger's size on a touch screen, some 16 px
+  now (1); (9) automation of the EQ and filter along the lane, as the
+  level's envelope is (8). Whose decision: (1), (2), (4) and (9) change
+  what the window is and are the holder's; the rest are this section's
+  to take in order.
 
 **"Tiny" kept honest by building in steps**, each usable before the
 next: (1) the tile -- one file, play/pause/seek, opened at the pointer,

@@ -202,8 +202,10 @@ public:
 	int rate = 48000;
 	int64_t now = -1;
 	QString clock;   /* the set's time and length, at the right; empty: none */
+	QString clock_said;   /* as last painted: where a press is on the clock */
 	std::function<void(snurra_ruler &)> fill;
 	std::function<void()> on_double_click;   /* the timeline fitted again */
+	std::function<void(int x)> on_press;     /* the group sought to there, x across the window */
 
 	explicit snurra_ruler(QWidget *parent) : QWidget(parent) {
 		setObjectName(QStringLiteral("snurra-ruler"));
@@ -224,6 +226,20 @@ public:
 	}
 
 protected:
+	/* A press on the ruler seeks there, as an arranger's timeline does
+	 * (the evaluation of 2026-12-24: only a track's own waveform did, so
+	 * a set's silence before its first lane could not be gone to). Not
+	 * on the clock, which says the time and is no place on it. */
+	void mousePressEvent(QMouseEvent *event) override {
+		const int x = int(event->position().x());
+		const int clock_left = clock_said.isEmpty() ? width() : width() - (fontMetrics().horizontalAdvance(clock_said) + 8);
+		if (on_press && event->button() == Qt::LeftButton && x < clock_left) {
+			on_press(mapToParent(QPoint(x, 0)).x());
+			event->accept();
+			return;
+		}
+		QWidget::mousePressEvent(event);
+	}
 	void mouseDoubleClickEvent(QMouseEvent *event) override {
 		if (on_double_click && event->button() == Qt::LeftButton) {
 			on_double_click();
@@ -240,6 +256,7 @@ protected:
 		clock.clear();
 		if (fill) fill(*this);
 		setProperty("clock", clock);
+		clock_said = clock;
 		if (segments.empty()) return;
 		int64_t from = segments.front().from, to = segments.front().to;
 		for (const segment &one : segments) {
@@ -252,27 +269,59 @@ protected:
 		faint.setAlphaF(0.45f);
 		const int h = height();
 		const QFontMetrics metrics = fontMetrics();
-		QVariantList bars;
+		QVariantList bars, labels, long_ticks;
+		/* Nothing said under the set's clock, which covers the right. */
+		const int clock_left = clock.isEmpty() ? width() : width() - (metrics.horizontalAdvance(clock) + 8);
 		double free_from = -1e9;
-		auto mark = [&](double x, bool long_one, const QString &said) {
-			painter.setPen(long_one ? ink : faint);
-			painter.drawLine(QPointF(x, long_one ? 0 : h * 0.6), QPointF(x, h));
-			if (said.isEmpty() || x < free_from) return;
+		/* The marks not said start under the numbers' line, so a number
+		 * runs over none of them. */
+		const double under_text = std::min(h - 3.0, metrics.ascent() + 2.0);
+		/* A long mark for what is said, a middle one for a bar not said,
+		 * a short one for a beat: a long mark is never through a number
+		 * (2026-12-24, Xvfb: at two bars a number, every bar's long mark
+		 * crossed the number before it, "1|4"). */
+		auto mark = [&](double x, int length, const QString &said) {
+			/* One that cannot be said where it is -- the one before it
+			 * still there, a lane's scale closer than the average, or the
+			 * clock -- is a bar's middle mark. */
+			const double right = said.isEmpty() ? x : x + 2 + metrics.horizontalAdvance(said);
+			if (length == 2 && (said.isEmpty() || x < free_from || right > clock_left)) length = 1;
+			painter.setPen(length == 2 ? ink : faint);
+			painter.drawLine(QPointF(x, length == 2 ? 0 : length == 1 ? under_text : (under_text + h) / 2.0), QPointF(x, h));
+			if (length != 2) return;
+			long_ticks << x;
 			painter.drawText(QPointF(x + 2, metrics.ascent() + 1), said);
-			free_from = x + metrics.horizontalAdvance(said) + 6;
+			labels << QPointF(x + 2, right);
+			free_from = right + 4;
+		};
+		/* Said every `each` marks, the fewest that leave room for the
+		 * widest number between one said and the next. */
+		auto said_each = [](double apart, int wide, std::initializer_list<int> strides) {
+			int last = 1;
+			for (int stride : strides) {
+				last = stride;
+				if (apart * stride >= wide) break;
+			}
+			return last;
 		};
 		if (period > 0) {
 			const double pixels = (x_of(double(to)) - x_of(double(from))) / std::max(1.0, double(to - from)) * period;
 			const int each = pixels >= 3 ? 1 : 4;   /* beats too close: bars only */
 			const int64_t k0 = int64_t(std::ceil((double(from) - first) / period));
 			const int64_t k1 = int64_t(std::floor((double(to) - first) / period));
+			const int widest = metrics.horizontalAdvance(QString::number(std::max(std::abs(k0), std::abs(k1)) / 4 + 1)) + 6;
+			const int stride = said_each(pixels * 4, widest, { 1, 2, 4, 8, 16, 32, 64, 128, 256 });
 			for (int64_t k = k0; k <= k1 && k - k0 < 20000; ++k) {
 				const bool bar = ((k % 4) + 4) % 4 == 0;
 				if (!bar && (k % each) != 0) continue;
 				const double x = x_of(first + double(k) * period);
 				if (x < 0) continue;
 				if (bar) bars << x;
-				mark(x, bar, bar ? QString::number(k / 4 + (k >= 0 ? 1 : 0)) : QString());
+				const int64_t number = k / 4 + (k >= 0 ? 1 : 0);
+				const bool said = bar && ((number - 1) % stride + stride) % stride == 0;
+				/* Bars a pixel or two apart and not said: none drawn. */
+				if (bar && !said && pixels * 4 < 3) continue;
+				mark(x, said ? 2 : bar ? 1 : 0, said ? QString::number(number) : QString());
 			}
 		} else {
 			const double pixels = (x_of(double(to)) - x_of(double(from))) / std::max(1.0, double(to - from)) * rate;
@@ -282,14 +331,17 @@ protected:
 					step = s;
 					break;
 				}
-			const int said_each = step * (pixels * step >= metrics.horizontalAdvance(QStringLiteral("00:00")) + 6 ? 1 : 6);
+			const int widest = metrics.horizontalAdvance(QStringLiteral("00:00")) + 6;
+			const int every = step * said_each(pixels * step, widest, { 1, 2, 6, 12, 60 });
 			for (int64_t s = 0; s * rate <= to && s < 100000; s += step) {
 				const double x = x_of(double(s * rate));
 				if (x < 0) continue;
-				const bool said = s % said_each == 0;
-				mark(x, said, said ? QStringLiteral("%1:%2").arg(s / 60).arg(s % 60, 2, 10, QLatin1Char('0')) : QString());
+				const bool said = s % every == 0;
+				mark(x, said ? 2 : 0, said ? QStringLiteral("%1:%2").arg(s / 60).arg(s % 60, 2, 10, QLatin1Char('0')) : QString());
 			}
 		}
+		setProperty("labels", labels);
+		setProperty("long_ticks", long_ticks);
 		setProperty("bars", bars);
 		/* The set's clock at the right, over the marks under it
 		 * and under the marker, which stands there at the set's end. */
@@ -621,6 +673,7 @@ snurra_node::snurra_node(QWidget *parent) : QWidget(parent) {
 	minimise->setAutoRaise(true);
 	minimise->setIcon(style()->standardIcon(QStyle::SP_TitleBarMinButton));
 	minimise->setAccessibleName(tr("Minimise"));
+	minimise->setToolTip(minimise->accessibleName());
 	connect(minimise, &QToolButton::clicked, this, &QWidget::showMinimized);
 	bar->addWidget(minimise);
 	QToolButton *close = new QToolButton(m_bar);
@@ -628,6 +681,7 @@ snurra_node::snurra_node(QWidget *parent) : QWidget(parent) {
 	close->setAutoRaise(true);
 	close->setIcon(style()->standardIcon(QStyle::SP_TitleBarCloseButton));
 	close->setAccessibleName(tr("Close"));
+	close->setToolTip(close->accessibleName());
 	connect(close, &QToolButton::clicked, this, &snurra_node::close_all);
 	bar->addWidget(close);
 	m_bar_fixed = { m_bar_controls, minimise, close };
@@ -641,6 +695,12 @@ snurra_node::snurra_node(QWidget *parent) : QWidget(parent) {
 	snurra_ruler *bars = new snurra_ruler(this);
 	bars->fill = [this](snurra_ruler &made) { fill_ruler(made); };
 	bars->on_double_click = [this] { fit_timeline(); };
+	bars->on_press = [this](int x) {
+		if (m_tiles.isEmpty()) return;
+		const int64_t at = time_at_x(x);
+		qCDebug(node_log, "the ruler pressed at x %d: the group to %.2f s", x, double(at) / m_engine->rate());
+		seek_timeline(at);
+	};
 	m_ruler = bars;
 	/* The lanes' strips at the left, the timeline beside them: the ruler
 	 * and the lanes start where the strips end, so its scale is the
@@ -666,9 +726,8 @@ snurra_node::snurra_node(QWidget *parent) : QWidget(parent) {
 	m_strip_room->setStyleSheet(QStringLiteral("#snurra-strip-room { background: palette(window); }"));
 	m_strip_room->hide();
 	body->addWidget(m_strip_room);
-	/* The lanes, and under them what is the window's width rather than
-	 * the timeline's: the scroll bar while zoomed, the control panel,
-	 * the master's drawer. */
+	/* The lanes, and under them the scroll bar while zoomed, the
+	 * timeline's width. */
 	QVBoxLayout *timeline = new QVBoxLayout;
 	timeline->setSpacing(0);
 	m_lanes = new snurra_lanes_layout(m_grid);
@@ -684,12 +743,17 @@ snurra_node::snurra_node(QWidget *parent) : QWidget(parent) {
 		relay_timeline();
 	});
 	timeline->addWidget(m_scroll_bar);
+	body->addLayout(timeline, 1);
+	outer->addLayout(body);
+	/* Under the lanes and their strips, the window's width: the control
+	 * panel and the master's drawer. Beside the strips' column, as they
+	 * were, a phone's panel lost a third of its width to the column's
+	 * empty room under the strips (Xvfb, 380 px: 240 for the panel), and
+	 * no arranger puts its editor beside its tracks' heads. */
 	m_under = new QVBoxLayout;
 	m_under->setSpacing(0);
-	timeline->addLayout(m_under);
-	timeline->addStretch(1);
-	body->addLayout(timeline, 1);
-	outer->addLayout(body, 1);
+	outer->addLayout(m_under);
+	outer->addStretch(1);
 	/* Resizeable, though frameless: the grip in the corner. */
 	/* Over the bottom right corner rather than in a row of its own: a row
 	 * the tiles do not fill was a strip of nothing under them, cut away
@@ -1187,8 +1251,9 @@ void snurra_node::lay_out_timeline() {
 	 * and the window was as wide as the one out -- so a touch on another
 	 * track, which takes the panel there, made the whole window jump
 	 * (2026-12-23, 192 px to 220 at a touch, under Xvfb). */
+	m_panel_wanted = 0;
 	if (panel)
-		for (const span_t &span : spans) m_timeline_wanted = std::max(m_timeline_wanted, span.tile->drawer_below()->minimumSizeHint().width());
+		for (const span_t &span : spans) m_panel_wanted = std::max(m_panel_wanted, span.tile->drawer_below()->minimumSizeHint().width());
 	auto column_of = [&edges](int64_t at) { return int(std::lower_bound(edges.begin(), edges.end(), at) - edges.begin()); };
 	for (const span_t &span : spans) {
 		m_grid->removeWidget(span.tile);
@@ -1429,6 +1494,43 @@ void snurra_node::zoom_at(double factor, int x) {
 	        m_lanes->scroll);
 }
 
+/*
+ * Zoomed and playing, the view turns the page as the playhead leaves it
+ * at the right, the playhead then a tenth of the room in (the evaluation
+ * of 2026-12-24: zoomed in, the set played on out of sight; Audacity,
+ * Ableton's arrangement and rekordbox's zoomed waveform each keep it in
+ * view). Only while it was in sight the tick before: a hand that scrolled
+ * away to look at another part is left there, as Ableton's follow is
+ * given up by a scroll -- and none while a lane is held.
+ */
+void snurra_node::follow_playhead() {
+	const QRect room = m_lanes->geometry();
+	bool playing = false;
+	for (snurra_tile *tile : m_tiles) playing = playing || tile->playing();
+	if (m_lanes->zoom <= 1 || !playing || !room.isValid() || m_lanes->held > 0 || m_shift_row >= 0) {
+		m_playhead_in_sight = false;
+		return;
+	}
+	const int x = x_at_time(ruler_now());
+	if (x < 0) return;
+	const bool in_sight = x >= room.left() && x <= room.right();
+	/* Scrolled or zoomed since the last tick by a hand: followed again
+	 * only where that left the playhead in sight. */
+	const bool moved_by_hand = m_lanes->scroll != m_followed_scroll;
+	m_followed_scroll = m_lanes->scroll;
+	if (!in_sight && m_playhead_in_sight && !moved_by_hand && x > room.right()) {
+		const int to = std::clamp(m_lanes->scroll + x - (room.left() + room.width() / 10), 0, m_lanes->most_scroll());
+		qCDebug(node_log, "the playhead left the zoomed view at the right: scrolled from %d px to %d", m_lanes->scroll, to);
+		m_lanes->scroll = to;
+		relay_timeline();
+		m_followed_scroll = m_lanes->scroll;
+		const int now = x_at_time(ruler_now());
+		m_playhead_in_sight = now >= room.left() && now <= room.right();
+		return;
+	}
+	m_playhead_in_sight = in_sight;
+}
+
 /* As close as the timeline goes: some 400 pixels a second. */
 double snurra_node::zoom_most() const {
 	const QRect room = m_lanes->geometry();
@@ -1548,8 +1650,13 @@ void snurra_node::apply_lanes() {
 		strip.lane_muted = tiles.first()->lane_muted();
 		strip.lane_solo = tiles.first()->lane_solo();
 		const float gain = follows_decks() ? 0.0f : snurra_lane_gain(strip, any_solo);
-		for (snurra_tile *tile : tiles)
+		/* Silenced by its strip, it looks it -- a window following the
+		 * decks too, whose mixes are all 0 for the decks' own sake. */
+		const bool silenced = strip.lane_muted || (any_solo && !strip.lane_solo);
+		for (snurra_tile *tile : tiles) {
 			if (tile->deck()->mix() != gain) tile->deck()->set_mix(gain);
+			tile->set_lane_silenced(silenced);
+		}
 	}
 }
 
@@ -1608,7 +1715,9 @@ void snurra_node::widen_for_timeline(bool may_narrow) {
 	const QMargins margins = layout() ? layout()->contentsMargins() : QMargins();
 	const int spacing = m_grid->horizontalSpacing() > 0 ? m_grid->horizontalSpacing() : 0;
 	const int strips = m_strip_room && !m_strip_room->isHidden() ? m_strip_room->minimumWidth() : 0;
-	int wanted = m_timeline_wanted + margins.left() + margins.right() + spacing * std::max(0, m_grid->columnCount() - 1) + strips;
+	/* The panel under the strips too: as wide as the lanes and their
+	 * column, or as it asks, whichever is more. */
+	int wanted = std::max(m_timeline_wanted + spacing * std::max(0, m_grid->columnCount() - 1) + strips, m_panel_wanted) + margins.left() + margins.right();
 	if (let_go > 0) wanted = std::max(wanted, width() + let_go - m_lanes->room);
 	const QScreen *on = screen();
 	const int most = on ? on->availableGeometry().width() : wanted;
@@ -2033,6 +2142,7 @@ void snurra_node::run_trains() {
 			m_ruler->update();
 		}
 	}
+	follow_playhead();
 	const qint64 now = snurra_clock_us();
 	constexpr qint64 LEAD_US = 1500000;   /* for the next one's reader to be ahead */
 
@@ -2406,6 +2516,12 @@ snurra_tile *snurra_node::lane_at(int row, int64_t time, int64_t &frame, int64_t
 void snurra_node::seek_group(snurra_tile *from, qint64 position_us) {
 	const int64_t time = lane_start(from) + std::llround(double(snurra_us_to_frames(position_us - from->offset_us(), m_engine->rate()))
 	                                                    / from->deck()->tempo());
+	seek_timeline(time);
+}
+
+/* The group to timeline frame `time`: playing, it plays on from there;
+ * paused, each lane is held where the time falls in it. */
+void snurra_node::seek_timeline(int64_t time) {
 	if (follows_decks()) {
 		snurra_wire::message asked;
 		asked.type = snurra_wire::SEEK;
@@ -3698,6 +3814,26 @@ void snurra_node::contextMenuEvent(QContextMenuEvent *event) {
 			connect(whole, &QAction::triggered, this, [this, over] {
 				if (over) own_end(over);
 			});
+		}
+		menu.addSeparator();
+	}
+	/* Undo, redo and the fit, which were keys alone: an editor's menu has
+	 * them with their keys beside them, so a hand without a keyboard --
+	 * a phone's -- can take a lane's move back too (2026-12-24). */
+	if (!m_tiles.isEmpty()) {
+		auto with_keys = [](const QString &said, const QKeySequence &keys) { return said + QLatin1Char('\t') + keys.toString(QKeySequence::NativeText); };
+		QAction *undo = menu.addAction(with_keys(tr("Undo"), QKeySequence(Qt::CTRL | Qt::Key_Z)));
+		undo->setObjectName(QStringLiteral("snurra-undo"));
+		undo->setEnabled(!m_undo.isEmpty());
+		connect(undo, &QAction::triggered, this, [this] { undo_step(true); });
+		QAction *redo = menu.addAction(with_keys(tr("Redo"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Z)));
+		redo->setObjectName(QStringLiteral("snurra-redo"));
+		redo->setEnabled(!m_redo.isEmpty());
+		connect(redo, &QAction::triggered, this, [this] { undo_step(false); });
+		if (m_lanes->zoom > 1) {
+			QAction *fit = menu.addAction(with_keys(tr("Fit the timeline to the window"), QKeySequence(Qt::CTRL | Qt::Key_F)));
+			fit->setObjectName(QStringLiteral("snurra-fit-timeline"));
+			connect(fit, &QAction::triggered, this, &snurra_node::fit_timeline);
 		}
 		menu.addSeparator();
 	}

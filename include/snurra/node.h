@@ -251,6 +251,7 @@ private:
 	bool m_width_chosen = false;
 	bool m_resizing_self = false;
 	int m_timeline_wanted = 0;   /* lay_out_timeline's: that width, for the tiles */
+	int m_panel_wanted = 0;      /* and the widest panel's, under the lanes and their strips */
 	bool m_may_narrow = false;   /* something went: the next fit may narrow it */
 	int64_t m_held_time = -1;    /* paused or sought paused: where the group stands, -1 by its tracks */
 	void keep_on_screen();
@@ -329,6 +330,9 @@ private:
 	int64_t m_timeline_frames = 0;    /* the timeline's length, as last laid out */
 	void zoom_at(double factor, int x);
 	void fit_timeline();
+	void follow_playhead();
+	bool m_playhead_in_sight = false;   /* zoomed, at the last tick: followed while it was */
+	int m_followed_scroll = 0;          /* the scroll as the last tick left it */
 	void relay_timeline();
 	int x_at_time(int64_t at) const;
 	double zoom_most() const;
@@ -405,6 +409,7 @@ private:
 	 * once, at a time on the group's timeline, in frames. */
 	void play_group(snurra_tile *from, bool playing);
 	void seek_group(snurra_tile *from, qint64 position_us);
+	void seek_timeline(int64_t time);
 	/* `moving`: the group is playing, and `time` is its time now. */
 	void start_group_at(int64_t time, bool moving = false);
 	QList<snurra_tile *> lane(int row) const;

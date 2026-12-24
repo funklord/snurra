@@ -420,6 +420,14 @@ private slots:
 	void a_zoomed_timeline_ends_where_its_tracks_do();
 	void undo_leaves_the_strips_and_forgets_across_tracks_come();
 	void the_strips_column_gives_back_what_it_took();
+	void the_panel_is_the_windows_width_under_the_strips();
+	void the_rulers_numbers_run_through_no_mark();
+	void a_waveforms_name_and_note_leave_its_fade_handles_in_sight();
+	void the_eq_knobs_stand_by_their_name();
+	void the_windows_menu_undoes_and_redoes();
+	void a_zoomed_view_follows_the_playhead();
+	void a_press_on_the_ruler_seeks_there();
+	void a_lane_its_strip_silences_is_drawn_dimmed();
 	void a_beat_loop_plays_its_bars_again_seamlessly();
 	void a_loops_length_knob_turns_it_down_to_a_32nd_as_it_plays();
 	void a_controller_plays_the_touch_pad_across_up_and_by_its_touch();
@@ -1602,6 +1610,280 @@ static QList<QWidget *> lane_strips(QWidget *node) {
 		if (one->isVisible()) strips << one;
 	std::sort(strips.begin(), strips.end(), [](QWidget *a, QWidget *b) { return a->y() < b->y(); });
 	return strips;
+}
+
+/*
+ * The panel under the lanes and their strips, the window's width (the
+ * evaluation of 2026-12-24): beside the strips' column, a phone's panel
+ * lost a third of its width to the empty room under the strips.
+ */
+void embed_test::the_panel_is_the_windows_width_under_the_strips() {
+	snurra_node node;
+	snurra_tile_state first = placed(QStringLiteral("a"), 0, 0);
+	first.controls = true;
+	snurra_tile *a = node.add_tile(first);
+	node.add_tile(placed(QStringLiteral("b"), 1, 0));
+	node.resize(700, 300);
+	node.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&node));
+	QTRY_COMPARE_WITH_TIMEOUT(lane_strips(&node).size(), 2, 3000);
+	QWidget *panel = a->drawer_below();
+	QTRY_VERIFY_WITH_TIMEOUT(panel->isVisible(), 2000);
+	QWidget *bar = node.findChild<QWidget *>(QStringLiteral("snurra-bar"));
+	QVERIFY(bar);
+	QTest::qWait(50);
+	const QWidget *strip = lane_strips(&node).first();
+	const QRect place(panel->mapTo(&node, QPoint()), panel->size());
+	QVERIFY2(place.left() <= strip->geometry().left() + 2,
+	         qPrintable(QStringLiteral("the panel from %1, the strips from %2").arg(place.left()).arg(strip->geometry().left())));
+	QVERIFY2(std::abs(place.right() - bar->geometry().right()) <= 2,
+	         qPrintable(QStringLiteral("the panel to %1, the bar to %2").arg(place.right()).arg(bar->geometry().right())));
+	QVERIFY(place.top() > strip->geometry().bottom());
+}
+
+/*
+ * The ruler's numbers (the evaluation of 2026-12-24, Xvfb): a long set's
+ * bars a few pixels apart, a number every second bar and a long mark at
+ * every bar ran each mark through the number before it ("1|4"), and the
+ * last number went under the set's clock. A long mark is now a number's,
+ * and none is under another's number or the clock.
+ */
+void embed_test::the_rulers_numbers_run_through_no_mark() {
+	snurra_node node;
+	snurra_tile_state long_one = placed(QStringLiteral("a"), 0, 0);
+	long_one.duration_us = 240000000;   /* 120 bars at 120 BPM */
+	snurra_tile *a = node.add_tile(long_one);
+	node.add_tile(placed(QStringLiteral("b"), 1, 0));
+	snurra_beat_grid grid;
+	grid.rate = 48000;
+	grid.period = 24000;
+	grid.first = 0;
+	a->set_beats(grid);
+	node.resize(600, 300);
+	node.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&node));
+	QWidget *ruler = node.findChild<QWidget *>(QStringLiteral("snurra-ruler"));
+	QVERIFY(ruler);
+	QTest::qWait(50);
+	ruler->repaint();
+	const QVariantList labels = ruler->property("labels").toList();
+	const QVariantList marks = ruler->property("long_ticks").toList();
+	const QString clock = ruler->property("clock").toString();
+	QVERIFY2(labels.size() >= 3, qPrintable(QString::number(labels.size())));
+	QVERIFY(!clock.isEmpty());
+	QVERIFY2(ruler->property("bars").toList().size() > labels.size(), "fewer numbers than bars, at this zoom");
+	const int clock_left = ruler->width() - (ruler->fontMetrics().horizontalAdvance(clock) + 8);
+	for (const QVariant &one : labels) {
+		const QPointF span = one.toPointF();
+		QVERIFY2(span.y() <= clock_left, qPrintable(QStringLiteral("a number to %1, under the clock from %2").arg(span.y()).arg(clock_left)));
+		for (const QVariant &mark : marks)
+			QVERIFY2(mark.toDouble() <= span.x() - 1 || mark.toDouble() >= span.y() + 1,
+			         qPrintable(QStringLiteral("a long mark at %1 through the number from %2 to %3").arg(mark.toDouble()).arg(span.x()).arg(span.y())));
+	}
+}
+
+/*
+ * A track's name and a lane's start ("+0:12.0") on the waveform, and the
+ * fades' handles over both (the evaluation of 2026-12-24, Xvfb): the name's
+ * box hid half the fade in's handle, and the start ran white on the bright
+ * waveform under the fade out's.
+ */
+void embed_test::a_waveforms_name_and_note_leave_its_fade_handles_in_sight() {
+	snurra_node node;
+	node.add_tile(placed(QStringLiteral("a name long enough to say"), 0, 0));
+	snurra_tile_state later = placed(QStringLiteral("b"), 1, 0);
+	later.lane_start_us = 2000000;
+	snurra_tile *b = node.add_tile(later);
+	node.resize(700, 300);
+	node.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&node));
+	QWidget *wave = waveform_of(b);
+	QVERIFY(wave);
+	QTRY_VERIFY_WITH_TIMEOUT(wave->width() > 100, 2000);
+	QTest::qWait(50);
+	const QImage seen = wave->grab().toImage();
+	const QRect name = wave->property("name_box").toRect(), note = wave->property("note_box").toRect();
+	QVERIFY(!name.isEmpty() && !note.isEmpty());
+	const QRect in_handle(0, 1, 7, 7), out_handle(wave->width() - 7, 1, 7, 7);
+	QVERIFY2(!name.intersects(in_handle), qPrintable(QStringLiteral("the name from %1").arg(name.left())));
+	QVERIFY2(!note.intersects(out_handle), qPrintable(QStringLiteral("the note to %1 of %2").arg(note.right()).arg(wave->width())));
+	QVERIFY(!name.intersects(note));
+	const QColor handle = wave->palette().color(QPalette::Link);
+	const qreal ratio = seen.devicePixelRatio();
+	for (const QPoint &centre : { in_handle.center(), out_handle.center() })
+		QVERIFY2(seen.pixelColor(centre * ratio) == handle, qPrintable(seen.pixelColor(centre * ratio).name()));
+}
+
+/*
+ * The EQ's knobs, the line not chosen (a player's own way): by their
+ * name, as the rows above stand by theirs. The line's empty column put
+ * them at the row's far end (the evaluation of 2026-12-24, Xvfb: "EQ" at
+ * the left, the knobs 450 px away).
+ */
+void embed_test::the_eq_knobs_stand_by_their_name() {
+	snurra_tile_state state = placed(QStringLiteral("a"), 0, 0);
+	state.controls = true;
+	snurra_node node;
+	snurra_tile *a = node.add_tile(state);
+	node.resize(900, 300);
+	node.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&node));
+	/* In the panel, the window's under the lanes. */
+	QWidget *row = a->drawer_below()->findChild<QWidget *>(QStringLiteral("snurra-row-eq"));
+	QWidget *filter = a->drawer_below()->findChild<QWidget *>(QStringLiteral("snurra-filter"));
+	QVERIFY(row && filter);
+	QTRY_VERIFY_WITH_TIMEOUT(row->isVisible() && row->width() > 600, 2000);
+	QTest::qWait(50);
+	QWidget *knobs = filter->parentWidget();
+	const int from = knobs->mapTo(row, QPoint()).x();
+	QVERIFY2(from < row->width() / 3, qPrintable(QStringLiteral("the knobs from %1 of a row %2 wide").arg(from).arg(row->width())));
+}
+
+/*
+ * Undo and redo in the window's menu, with their keys beside them (the
+ * evaluation of 2026-12-24): keys alone, a hand without a keyboard could
+ * not take a lane's move back.
+ */
+void embed_test::the_windows_menu_undoes_and_redoes() {
+	snurra_node node;
+	node.add_tile(placed(QStringLiteral("a"), 0, 0));
+	snurra_tile *b = node.add_tile(placed(QStringLiteral("b"), 1, 0));
+	node.resize(900, 300);
+	node.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&node));
+	QWidget *wave = waveform_of(b);
+	QVERIFY(wave);
+	QTRY_VERIFY_WITH_TIMEOUT(wave->hasMouseTracking(), 2000);
+	auto send = [&](QEvent::Type type, const QPointF &local) {
+		QMouseEvent event(type, local, wave->mapToGlobal(local), Qt::LeftButton, type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton,
+		                  Qt::ControlModifier | Qt::ShiftModifier);
+		QCoreApplication::sendEvent(wave, &event);
+	};
+	const QPointF middle(wave->width() / 2.0, wave->height() / 2.0);
+	send(QEvent::MouseButtonPress, middle);
+	send(QEvent::MouseMove, middle + QPointF(150, 0));
+	send(QEvent::MouseButtonRelease, middle + QPointF(150, 0));
+	const qint64 moved = b->lane_start_us();
+	QVERIFY(moved > 0);
+	/* The menu's entry by its name, and whether it could be chosen. */
+	auto choose = [&](const char *name) {
+		auto chosen = std::make_shared<int>(0);   /* 1 there, 2 there and taken */
+		QTimer::singleShot(200, [chosen, name] {
+			QMenu *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+			if (!menu) return;
+			for (QAction *action : menu->actions())
+				if (action->objectName() == QLatin1String(name)) {
+					*chosen = action->isEnabled() ? 2 : 1;
+					if (action->isEnabled()) action->trigger();
+				}
+			menu->close();
+		});
+		const QPoint at = b->geometry().center();
+		QContextMenuEvent asked(QContextMenuEvent::Mouse, at, node.mapToGlobal(at));
+		QCoreApplication::sendEvent(&node, &asked);
+		return *chosen;
+	};
+	QCOMPARE(choose("snurra-redo"), 1);   /* there, and nothing undone yet */
+	QCOMPARE(choose("snurra-undo"), 2);
+	QCOMPARE(b->lane_start_us(), qint64(0));
+	QCOMPARE(choose("snurra-undo"), 1);
+	QCOMPARE(choose("snurra-redo"), 2);
+	QCOMPARE(b->lane_start_us(), moved);
+}
+
+/*
+ * Zoomed and playing, the view turns the page as the playhead leaves it
+ * at the right (the evaluation of 2026-12-24: the set played on out of
+ * sight) -- and a hand that scrolled away is left where it looked.
+ */
+void embed_test::a_zoomed_view_follows_the_playhead() {
+	snurra_node node;
+	snurra_tile_state a_state = placed(QStringLiteral("a"), 0, 0);
+	a_state.duration_us = 60000000;
+	snurra_tile *a = node.add_tile(a_state);
+	node.move(0, 0);
+	node.resize(700, 300);
+	node.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&node));
+	QTRY_VERIFY_WITH_TIMEOUT(a->length_frames() > 0, 3000);
+	for (int i = 0; i < 3; ++i) QTest::keyClick(&node, Qt::Key_1, Qt::ControlModifier);
+	QScrollBar *scroll = node.findChild<QScrollBar *>(QStringLiteral("snurra-timeline-scroll"));
+	QVERIFY(scroll);
+	QTRY_VERIFY_WITH_TIMEOUT(scroll->isVisible() && scroll->maximum() > 0, 2000);
+	/* Sought to just short of the view's right edge, and played. */
+	QWidget *wave = waveform_of(a);
+	QVERIFY(wave);
+	const QPoint near_end = wave->mapFrom(&node, QPoint(scroll->geometry().right() - 15, a->geometry().center().y()));
+	QTest::mouseClick(wave, Qt::LeftButton, {}, near_end);
+	const int before = scroll->value();
+	QTest::keyClick(&node, Qt::Key_Space);
+	QTRY_VERIFY_WITH_TIMEOUT(a->playing(), 2000);
+	QTRY_VERIFY_WITH_TIMEOUT(scroll->value() > before + scroll->pageStep() / 2, 6000);
+	/* Scrolled away by the hand: the view stays there. */
+	scroll->setValue(0);
+	QTest::qWait(1500);
+	QCOMPARE(scroll->value(), 0);
+	QTest::keyClick(&node, Qt::Key_Space);
+}
+
+/*
+ * A press on the ruler goes there, as an arranger's timeline does (the
+ * evaluation of 2026-12-24): paused, each lane held where the time falls
+ * in it -- a lane coming in later at its start until then.
+ */
+void embed_test::a_press_on_the_ruler_seeks_there() {
+	snurra_node node;
+	snurra_tile_state a_state = placed(QStringLiteral("a"), 0, 0);
+	a_state.duration_us = 20000000;
+	snurra_tile_state b_state = placed(QStringLiteral("b"), 1, 0);
+	b_state.duration_us = 10000000;
+	b_state.lane_start_us = 10000000;
+	snurra_tile *a = node.add_tile(a_state);
+	snurra_tile *b = node.add_tile(b_state);
+	node.resize(700, 300);
+	node.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&node));
+	QTRY_VERIFY_WITH_TIMEOUT(a->length_frames() > 0 && b->length_frames() > 0, 3000);
+	QWidget *ruler = node.findChild<QWidget *>(QStringLiteral("snurra-ruler"));
+	QVERIFY(ruler);
+	const int x = a->geometry().left() + int(a->width() * 0.75);
+	QTest::mouseClick(ruler, Qt::LeftButton, {}, QPoint(x - ruler->x(), ruler->height() / 2));
+	QTRY_VERIFY2_WITH_TIMEOUT(std::abs(a->state().position_us - 15000000) < 300000, qPrintable(QStringLiteral("A at %1 us").arg(a->state().position_us)),
+	                          2000);
+	QVERIFY2(std::abs(b->state().position_us - 5000000) < 300000, qPrintable(QStringLiteral("B at %1 us").arg(b->state().position_us)));
+	QVERIFY(!a->playing() && !b->playing());
+}
+
+/*
+ * A lane muted, or left out by another's solo, looks it: its waveforms
+ * dimmed, as an arranger greys a muted track's clips (the evaluation of
+ * 2026-12-24: only the strip's M said so, the lane as bright as the rest).
+ */
+void embed_test::a_lane_its_strip_silences_is_drawn_dimmed() {
+	snurra_node node;
+	QList<snurra_tile *> tiles;
+	for (int i = 0; i < 3; ++i) tiles << node.add_tile(placed(QStringLiteral("%1").arg(i), i, 0));
+	node.resize(700, 300);
+	node.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&node));
+	QTRY_COMPARE_WITH_TIMEOUT(lane_strips(&node).size(), 3, 3000);
+	const QList<QWidget *> strips = lane_strips(&node);
+	auto button = [&](int lane, const char *name) { return strips.at(lane)->findChild<QToolButton *>(QLatin1String(name)); };
+	QWidget *wave = waveform_of(tiles.at(1));
+	QVERIFY(wave);
+	const QImage clear = wave->grab().toImage();
+	for (snurra_tile *tile : tiles) QVERIFY(!tile->lane_silenced());
+	button(1, "snurra-lane-mute")->click();
+	QVERIFY(tiles.at(1)->lane_silenced());
+	QVERIFY(!tiles.at(0)->lane_silenced() && !tiles.at(2)->lane_silenced());
+	QVERIFY(wave->grab().toImage() != clear);
+	button(2, "snurra-lane-solo")->click();
+	QVERIFY(tiles.at(0)->lane_silenced() && tiles.at(1)->lane_silenced());
+	QVERIFY(!tiles.at(2)->lane_silenced());
+	button(2, "snurra-lane-solo")->click();
+	button(1, "snurra-lane-mute")->click();
+	for (snurra_tile *tile : tiles) QVERIFY(!tile->lane_silenced());
+	QCOMPARE(wave->grab().toImage(), clear);
 }
 
 /*

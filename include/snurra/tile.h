@@ -537,6 +537,10 @@ public:
 	 * set by the window, which knows the tiles before and after. */
 	void set_crossfade(double in, double out);
 	QPair<double, double> crossfade() const { return m_crossfade; }
+	/* Its lane muted, or left out by another's solo: its waveform drawn
+	 * dimmed, as an arranger greys a muted track's clips. */
+	void set_lane_silenced(bool silenced);
+	bool lane_silenced() const { return m_lane_silenced; }
 
 	/*
 	 * The drawers (project.md sec 3b): upward the video, downward the
@@ -721,6 +725,7 @@ private:
 	void hold_screen_awake(bool want);
 	QStringList m_subtitle_files;   /* a host's, offered first */
 	QPair<double, double> m_crossfade{ 0, 0 };   /* a train's: in and out, of the track */
+	bool m_lane_silenced = false;                 /* its lane muted, or left out by a solo */
 	QToolButton *m_play;
 	QToolButton *m_listen = nullptr;
 	class QProgressBar *m_heard = nullptr;

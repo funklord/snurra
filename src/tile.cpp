@@ -247,6 +247,7 @@ public:
 		m_name = name;
 		m_line = line;
 		m_knobs = knobs;
+		if (m_line) m_line->installEventFilter(this);
 		place(false);
 	}
 	QGridLayout *grid() const { return m_grid; }
@@ -269,6 +270,10 @@ protected:
 		QWidget::resizeEvent(event);
 		const bool wrap = m_may_wrap && width() < one_line();
 		if (wrap != m_wrapped) place(wrap);
+	}
+	bool eventFilter(QObject *watched, QEvent *event) override {
+		if (watched == m_line && (event->type() == QEvent::ShowToParent || event->type() == QEvent::HideToParent)) stretch();
+		return QWidget::eventFilter(watched, event);
 	}
 
 private:
@@ -295,8 +300,17 @@ private:
 			if (wrap) m_grid->addWidget(m_knobs, 1, 0, 1, 2, Qt::AlignHCenter | Qt::AlignVCenter);
 			else m_grid->addWidget(m_knobs, 0, 2, Qt::AlignVCenter);
 		}
-		m_grid->setColumnStretch(1, 1);
+		stretch();
 		updateGeometry();
+	}
+	/* The room goes to the line; with none -- the knobs alone, as a
+	 * player shows them unless the line is chosen -- after the knobs,
+	 * which stand by their name: the line's empty column put them at the
+	 * row's far end, a window's width from "EQ" (2026-12-24, Xvfb). */
+	void stretch() {
+		const bool line = (m_line && !m_line->isHidden()) || m_wrapped;   /* wrapped, the knobs are centred under it */
+		m_grid->setColumnStretch(1, line ? 1 : 0);
+		m_grid->setColumnStretch(3, line ? 0 : 1);
 	}
 	QGridLayout *m_grid;
 	QPointer<QWidget> m_name, m_line, m_knobs;
@@ -514,6 +528,10 @@ public:
 		m_name = name;
 		update();
 	}
+	void set_silenced(bool silenced) {
+		m_silenced = silenced;
+		update();
+	}
 
 	/* A train's crossfade, as fractions of the track: the fade in from
 	 * its start, the fade out to its end; 0 for none. */
@@ -547,21 +565,52 @@ protected:
 		paint_waveform();
 		paint_beats();
 		paint_crossfade();
-		paint_envelope();
-		if (!m_name.isEmpty()) {
+		/* Its lane silenced: the waveform under a veil of the window's
+		 * colour, its name, its marks and its handles clear over it. */
+		if (m_silenced) {
+			QPainter painter(this);
+			QColor veil = palette().color(QPalette::Window);
+			veil.setAlpha(170);
+			painter.fillRect(rect(), veil);
+		}
+		/* The name and the note under the envelope and its handles: drawn
+		 * over them, the name's box hid half the fade in's handle, and the
+		 * note ran under the fade out's (2026-12-24, Xvfb). */
+		if (!m_name.isEmpty() || !m_note.isEmpty()) {
 			QPainter painter(this);
 			QFont small = font();
 			snurra_scale_font(small, 0.85);
 			painter.setFont(small);
 			const QFontMetrics metrics(small);
-			const QString said = metrics.elidedText(m_name, Qt::ElideMiddle, std::max(0, width() - 8));
-			const QRect box(2, 1, metrics.horizontalAdvance(said) + 6, metrics.height());
 			QColor under = palette().color(QPalette::Window);
 			under.setAlpha(170);
-			painter.fillRect(box, under);
 			painter.setPen(palette().color(QPalette::WindowText));
-			painter.drawText(box.adjusted(3, 0, 0, 0), Qt::AlignLeft | Qt::AlignVCenter, said);
+			/* Past the fade in's handle where it stands at the start, and
+			 * short of the fade out's at the end. */
+			const int from = m_handles ? HANDLE + 2 : 2;
+			const int to = width() - (m_handles ? HANDLE + 3 : 2);
+			/* The note (a lane's start, "+0:12.0") on a box as the name
+			 * is: white on the bright waveform it was hard to read. At the
+			 * right where the name has the left. */
+			const int note_wide = m_note.isEmpty() ? 0 : metrics.horizontalAdvance(m_note) + 6;
+			if (!m_note.isEmpty()) {
+				const QRect box(m_name.isEmpty() ? from : to - note_wide, 1, note_wide, metrics.height());
+				painter.fillRect(box, under);
+				painter.drawText(box, Qt::AlignCenter, m_note);
+				setProperty("note_box", box);
+			}
+			if (!m_name.isEmpty()) {
+				const int room = to - from - 6 - (note_wide > 0 ? note_wide + 4 : 0);
+				const QString said = metrics.elidedText(m_name, Qt::ElideMiddle, std::max(0, room));
+				if (!said.isEmpty()) {
+					const QRect box(from, 1, metrics.horizontalAdvance(said) + 6, metrics.height());
+					painter.fillRect(box, under);
+					painter.drawText(box.adjusted(3, 0, 0, 0), Qt::AlignLeft | Qt::AlignVCenter, said);
+					setProperty("name_box", box);
+				}
+			}
 		}
+		paint_envelope();
 		if (!m_loading.isEmpty()) {
 			QPainter painter(this);
 			snurra_paint_loading(painter, rect(), m_loading_share, palette());
@@ -628,12 +677,6 @@ protected:
 			painter.setPen(Qt::NoPen);
 			painter.setBrush(QColor(0xf0, 0xa0, 0x30));
 			painter.drawPolygon(QPolygonF{ QPointF(x - size, 0), QPointF(x + size, 0), QPointF(x, size * 1.4) });
-		}
-		if (!m_note.isEmpty()) {
-			QPainter painter(this);
-			painter.setPen(palette().color(QPalette::Text));
-			/* The name, where it is said, has the left corner. */
-			painter.drawText(rect().adjusted(3, 1, -3, -1), (m_name.isEmpty() ? Qt::AlignLeft : Qt::AlignRight) | Qt::AlignTop, m_note);
 		}
 		(void)event;
 	}
@@ -974,6 +1017,7 @@ private:
 	double m_seconds = 0;
 	bool m_shifting = false;   /* a Ctrl drag moving the lane */
 	bool m_handles = false;    /* the fades' handles shown */
+	bool m_silenced = false;   /* its lane muted, or left out by a solo: dimmed */
 	int m_fading = 0;          /* a fade's handle held: 1 in, 2 out */
 	bool m_fade_moved = false; /* and moved since: a fade, not a click */
 	QPointF m_fade_press;
@@ -4047,6 +4091,12 @@ void snurra_tile::set_lane_start_us(qint64 us) {
 void snurra_tile::set_crossfade(double in, double out) {
 	m_crossfade = qMakePair(in, out);
 	m_waveform->set_crossfade(in, out);
+}
+
+void snurra_tile::set_lane_silenced(bool silenced) {
+	if (silenced == m_lane_silenced) return;
+	m_lane_silenced = silenced;
+	m_waveform->set_silenced(silenced);
 }
 
 /* On the waveform, as fractions of the track: again whenever its length
