@@ -6377,7 +6377,14 @@ The holder's list of 2026-12-19, as built (`test/onward_test.cpp`):
   it could not be played (`a_set_dropped_on_a_playing_deck_opens_as_loaded`).
   **A window's tile dropped** is asked of its window over the wire, and a
   deck view not on it refuses the drag rather than take it and ask nothing
-  (`a_tile_dragged_to_decks_off_the_wire_is_refused`). Taken, it replaces
+  (`a_tile_dragged_to_decks_off_the_wire_is_refused`). **Refused, the
+  tile stays where it was** (2026-12-24): the drag ended with nothing
+  taking it, which the window took for one let go over nothing and tore
+  the tile out into a window of its own at the pointer, on the decks.
+  Over a widget of its process, or a peer's window or deck view it has
+  heard of, it stays; over nothing, or another program's window, it is
+  pulled out as before (`drag_tears_out`,
+  `a_tiles_drag_refused_over_the_decks_leaves_it_where_it_was`). Taken, it replaces
   what the deck plays at once (`take`), not by the cut: left open, as a
   tile comes playing from where it was and a cut would hold it unheard
   until the bar.

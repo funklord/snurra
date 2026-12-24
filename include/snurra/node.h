@@ -133,6 +133,11 @@ public:
 	void stop_following();
 
 	int tile_count() const { return int(m_tiles.size()); }
+	/* Whether a tile's drag that nothing took, let go at `global`, pulls
+	 * the tile out into a window of its own: over nothing it does; over a
+	 * window of snurra's that refused it -- `target`, this process's, or a
+	 * peer's it knows -- it stays where it was (drag_out). */
+	bool drag_tears_out(const QObject *target, const QPoint &global) const;
 	/* At least its least width, a window's (least_width): so adjustSize,
 	 * as a launch's, fits it no narrower. */
 	QSize sizeHint() const override;

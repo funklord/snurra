@@ -44,6 +44,7 @@
 #include <QLoggingCategory>
 #include <QMessageBox>
 #include <QScreen>
+#include <QApplication>
 #include <QGuiApplication>
 #include <QLocalServer>
 #include <QLocalSocket>
@@ -4171,8 +4172,29 @@ void snurra_node::drag_out(snurra_tile *tile) {
 	const Qt::DropAction done = drag->exec(Qt::MoveAction);
 	/* Let go where nothing took it, it is a window of its own; over its own
 	 * window the drop is taken (dropEvent), and it stays. */
-	if (done == Qt::IgnoreAction && m_tiles.size() > 1 && m_tiles.contains(tile))
-		release(int(m_tiles.indexOf(tile)), can_place_windows() ? QCursor::pos() : QPoint());
+	if (done != Qt::IgnoreAction || m_tiles.size() < 2 || !m_tiles.contains(tile)) return;
+	const QPoint at = QCursor::pos();
+	if (!drag_tears_out(drag->target(), at)) {
+		qCInfo(node_log, "a tile's drag refused over a window of snurra's at %d,%d: it stays where it was", at.x(), at.y());
+		return;
+	}
+	release(int(m_tiles.indexOf(tile)), can_place_windows() ? at : QPoint());
+}
+
+/*
+ * Refused is not let go over nothing (2026-12-24): a deck view not on the
+ * wire refuses a tile's drag (1be70ab), exec says nothing took it, and the
+ * tile was torn out of its window into one of its own at the pointer, on
+ * the decks. Over a widget of this process, or a peer's window or deck
+ * view it has heard of, it stays; over nothing, or another program's
+ * window, it is pulled out as before.
+ */
+bool snurra_node::drag_tears_out(const QObject *target, const QPoint &global) const {
+	if (target) return false;
+	if (QWidget *under = QApplication::widgetAt(global); under && under->window() != m_marker) return false;
+	for (auto it = m_peer_frames.constBegin(); it != m_peer_frames.constEnd(); ++it)
+		if (!it.value().isNull() && it.value().contains(global)) return false;
+	return true;
 }
 
 void snurra_node::hint_drop(bool show, snurra_tile *over) {

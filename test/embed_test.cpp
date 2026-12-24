@@ -370,6 +370,7 @@ private slots:
 	void a_file_dropped_on_a_deck_or_playlist_is_copied_not_moved();
 	void a_file_dropped_on_a_player_window_is_copied_not_moved();
 	void a_tile_dragged_to_decks_off_the_wire_is_refused();
+	void a_tiles_drag_refused_over_the_decks_leaves_it_where_it_was();
 	void the_cue_is_set_paused_and_returned_to_playing();
 	void the_eq_line_draws_its_slopes_and_splits();
 	void decks_share_a_phones_width();
@@ -12408,6 +12409,39 @@ void embed_test::a_tile_dragged_to_decks_off_the_wire_is_refused() {
 	QCOMPARE(dropped_as(deck_a, deck_a->rect().center(), &mime, Qt::MoveAction), Qt::IgnoreAction);
 	QVERIFY(dj.listen());
 	QCOMPARE(dropped_as(deck_a, deck_a->rect().center(), &mime, Qt::MoveAction), Qt::MoveAction);
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
+}
+
+/*
+ * Refused is not let go over nothing: a tile's drag that a deck view off
+ * the wire refused ended with nothing taking it, and the tile was torn out
+ * of its window into one of its own at the pointer, on the decks. Over a
+ * window of snurra's it stays; over nothing it is pulled out, as before.
+ */
+void embed_test::a_tiles_drag_refused_over_the_decks_leaves_it_where_it_was() {
+#ifdef CONFIG_SNURRA_DJ
+	snurra_node node;
+	node.add_tile(placed(QStringLiteral("a"), 0, 0));
+	node.add_tile(placed(QStringLiteral("b"), 1, 0));
+	node.move(0, 0);
+	node.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&node));
+	snurra_dj dj;
+	dj.resize(300, 250);
+	dj.move(450, 300);
+	dj.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&dj));
+	QWidget *deck_a = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"));
+	QVERIFY(deck_a && deck_a->isVisible());
+	const QPoint on_deck = deck_a->mapToGlobal(deck_a->rect().center());
+	QVERIFY2(!node.drag_tears_out(nullptr, on_deck), qPrintable(QStringLiteral("torn out over the deck at %1,%2").arg(on_deck.x()).arg(on_deck.y())));
+	QVERIFY(!node.drag_tears_out(nullptr, node.mapToGlobal(node.rect().center())));
+	/* Over nothing: out. */
+	const QPoint nowhere(dj.frameGeometry().right() + 20, 5);
+	QVERIFY2(!QApplication::widgetAt(nowhere), "a window where nothing should be");
+	QVERIFY(node.drag_tears_out(nullptr, nowhere));
 #else
 	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
 #endif
