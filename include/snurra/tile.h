@@ -567,6 +567,8 @@ public:
 	void set_full_screen(bool full);
 	void toggle_full_screen() { set_full_screen(!full_screen()); }
 	bool full_screen() const { return bool(m_full); }
+	/* Asked for, whether or not there is a picture to fill it with. */
+	bool full_screen_wanted() const { return m_full_wanted; }
 
 	/* Subtitles over the picture (mplayer's v and j): the files beside the
 	 * track, then its own streams. v shows or hides them, j takes the next

@@ -309,6 +309,7 @@ private:
 	QWidget *m_strip_room = nullptr;
 	QWidget *m_strip_room_ruler = nullptr;
 	QList<snurra_lane_strip *> m_strips;   /* one a lane, in row order */
+	QRect m_before_strips;   /* the window as it stood before the strips' column came */
 	bool strips_wanted() const;
 	void update_strips();
 	void place_strips();
@@ -323,6 +324,9 @@ private:
 	void fit_timeline();
 	void relay_timeline();
 	int x_at_time(int64_t at) const;
+	double zoom_most() const;
+	/* Where the timeline ends, from the tracks, not a pixel. */
+	int64_t timeline_end() const;
 	/*
 	 * Undo and redo of the arrangement (sec 3b): a lane moved along the
 	 * timeline, a fade, a track into a lane of its own. Each step the
@@ -343,7 +347,8 @@ private:
 		QList<QPair<QPointer<snurra_tile>, QPair<QPointer<snurra_tile>, qint64>>> crossed;
 	};
 	arrangement_t arrangement() const;
-	void restore(const arrangement_t &to);
+	bool restore(const arrangement_t &to);
+	void forget_edits(const char *why);
 	void edited(const char *what);
 	void undo_step(bool back);
 	arrangement_t m_pressed;           /* as the hand last pressed */

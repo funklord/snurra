@@ -55,6 +55,7 @@
 #include <QSizeGrip>
 #include <QSignalBlocker>
 #include <QSlider>
+#include <QSet>
 #include <QScrollBar>
 #include <QWheelEvent>
 #include <QFrame>
@@ -882,7 +883,7 @@ snurra_tile *snurra_node::add_tile(const snurra_tile_state &state, bool held) {
 	 * shows -- no place along the timeline to drop at: lanes of their
 	 * own, coming in where it ends, as the library's play (2026-12-12). */
 	connect(tile, &snurra_tile::files_dropped, this,
-	        [this](const QStringList &files) { add_lanes(files, time_at_x(width())); });
+	        [this](const QStringList &files) { add_lanes(files, timeline_end()); });
 	connect(tile, &snurra_tile::controls_changed, this, [this](snurra_tile *changed) {
 		if (m_moving_panel) return;
 		/* One panel (the holder, 2026-11-21: "Each player only has one
@@ -909,6 +910,7 @@ snurra_tile *snurra_node::add_tile(const snurra_tile_state &state, bool held) {
 		leave_if_empty();
 	});
 	m_tiles.append(tile);
+	forget_edits("a track came");
 	place_tiles();
 	return tile;
 }
@@ -1200,11 +1202,23 @@ void snurra_node::lay_out_timeline() {
 	if (panel) m_under->insertWidget(0, panel->drawer_below());
 	/* The master's drawer, opened, under the panel and as wide. */
 	if (m_master_drawer) {
-		m_grid->removeWidget(m_master_drawer);
 		m_under->removeWidget(m_master_drawer);
 		if (m_master_open && !m_master_apart && m_master_drawer->parentWidget() == this) m_under->addWidget(m_master_drawer);
 	}
 	if (edges.size() > 1) m_timeline_frames = edges.back() - edges.front();
+	/* The zoom kept to what the tracks now allow: a long track taken out
+	 * left a short timeline far closer than zoom_at would go; emptied, it
+	 * is fitted. */
+	if (m_tiles.isEmpty() && (m_lanes->zoom != 1 || m_lanes->scroll != 0)) {
+		qCDebug(node_log, "the window emptied: its timeline fitted again, from %.2f times", m_lanes->zoom);
+		m_lanes->zoom = 1;
+		m_lanes->scroll = 0;
+		QTimer::singleShot(0, this, [this] { relay_timeline(); });
+	} else if (m_lanes->zoom > zoom_most()) {
+		qCDebug(node_log, "the timeline from %.2f times to %.2f, as close as its tracks now go", m_lanes->zoom, zoom_most());
+		m_lanes->zoom = zoom_most();
+		QTimer::singleShot(0, this, [this] { relay_timeline(); });
+	}
 	/*
 	 * One picture to a window (the holder, 2026-11-21: "maybe video still
 	 * goes on top of top bar or below it, only one video window"): the
@@ -1219,7 +1233,6 @@ void snurra_node::lay_out_timeline() {
 		outer->removeWidget(picture->drawer_above());
 		outer->insertWidget(0, picture->drawer_above());
 	}
-	m_grid->setRowStretch(3 * lanes + 1, 1);
 	if (m_ruler) m_ruler->update();
 	update_strips();
 	apply_lanes();
@@ -1267,7 +1280,24 @@ void snurra_node::update_strips() {
 		 * jumped right by it, and the place pointed at with them. A width
 		 * the person chose stays, the lanes giving the room. */
 		const int across = shown ? room : m_strip_room->minimumWidth();
-		if (isWindow() && isVisible() && !m_width_chosen) move(pos() + QPoint(shown ? -across : across, 0));
+		/* Gone, the window stands where it stood before the column came,
+		 * as wide: only the move given back, a preview given up left it
+		 * further right at each one, past its old right edge. Not the
+		 * width plus the column's, since the column's coming may have
+		 * been met from room the window had, or the screen's edge. */
+		if (isWindow() && isVisible() && !m_width_chosen) {
+			m_resizing_self = true;
+			if (shown) {
+				m_before_strips = geometry();
+				move(pos() - QPoint(across, 0));
+			} else if (m_before_strips.isValid()) {
+				setGeometry(QRect(QPoint(m_before_strips.x(), y()), QSize(std::max(minimumSizeHint().width(), m_before_strips.width()), height())));
+			} else {
+				move(pos() + QPoint(across, 0));
+			}
+			m_resizing_self = false;
+		}
+		if (!shown) m_before_strips = QRect();
 		m_strip_room->setFixedWidth(room);
 		m_strip_room_ruler->setFixedWidth(room);
 		m_strip_room->setVisible(shown);
@@ -1295,7 +1325,6 @@ void snurra_node::place_strips() {
 			cover = new QWidget(this);
 			cover->setObjectName(QStringLiteral("snurra-margin-cover"));
 			cover->setAttribute(Qt::WA_StyledBackground);
-			cover->setAttribute(Qt::WA_TransparentForMouseEvents);
 			cover->setStyleSheet(QStringLiteral("#snurra-margin-cover { background: palette(window); }"));
 		}
 		const int left = side == 0 ? 0 : room.right() + 1;
@@ -1336,9 +1365,7 @@ void snurra_node::zoom_at(double factor, int x) {
 	if (!room.isValid() || m_tiles.isEmpty()) return;
 	x = std::clamp(x, room.left(), room.right());
 	const int64_t at = time_at_x(x);
-	const double seconds = double(std::max<int64_t>(1, m_timeline_frames)) / std::max(1, m_engine->rate());
-	const double most = std::clamp(seconds * 400.0 / std::max(1, room.width()), 1.0, 1000.0);
-	const double zoom = std::clamp(m_lanes->zoom * factor, 1.0, most);
+	const double zoom = std::clamp(m_lanes->zoom * factor, 1.0, zoom_most());
 	if (zoom == m_lanes->zoom) {
 		qCDebug(node_log, "the timeline stays at %.2f times: %s", zoom, factor > 1 ? "as close as it goes" : "fitted");
 		return;
@@ -1352,6 +1379,13 @@ void snurra_node::zoom_at(double factor, int x) {
 	}
 	qCDebug(node_log, "the timeline at %.2f times its fit, %.2f s under x %d, scrolled %d px", zoom, double(at) / m_engine->rate(), x,
 	        m_lanes->scroll);
+}
+
+/* As close as the timeline goes: some 400 pixels a second. */
+double snurra_node::zoom_most() const {
+	const QRect room = m_lanes->geometry();
+	const double seconds = double(std::max<int64_t>(1, m_timeline_frames)) / std::max(1, m_engine->rate());
+	return std::clamp(seconds * 400.0 / std::max(1, room.width()), 1.0, 1000.0);
 }
 
 /* Back to fitting the window: double-click the ruler, or Ctrl+F. */
@@ -1739,6 +1773,7 @@ void snurra_node::remove_tile(snurra_tile *tile) {
 /* Out of the window, its deck left to whoever retires it. */
 void snurra_node::drop_tile(snurra_tile *tile) {
 	m_following.remove(tile);
+	if (m_tiles.contains(tile)) forget_edits("a track went");
 	if (tile->playing()) m_stopped = true;   /* gone, not ended */
 	/* A lane's first going: the lane keeps its begin, and its train closes
 	 * up behind it as from the timeline's start -- the next tile takes it. */
@@ -2638,7 +2673,7 @@ void snurra_node::preview_join(const snurra_wire::message &m) {
 		int64_t begin = 0;
 		if (!head->playing) {
 			if (rect().contains(at)) begin = time_at_x(at.x());
-			else if (m.side == snurra_wire::RIGHT) begin = time_at_x(width());
+			else if (m.side == snurra_wire::RIGHT) begin = timeline_end();
 		}
 		begin += snurra_us_to_frames(head->lane_start_us, m_engine->rate());
 		double tempo = head->tempo > 0 ? head->tempo : 1;
@@ -3043,7 +3078,6 @@ void snurra_node::place_master() {
 			m_master_window->move(mapToGlobal(QPoint(0, height())));
 		}
 		if (m_master_drawer->parentWidget() != m_master_window) {
-			m_grid->removeWidget(m_master_drawer);
 			m_under->removeWidget(m_master_drawer);
 			m_master_drawer->setParent(m_master_window);
 			m_master_window->layout()->addWidget(m_master_drawer);
@@ -3110,6 +3144,8 @@ bool snurra_node::open_set(const QString &path, bool play, int64_t begin) {
 		add_tile(state);
 	}
 	setUpdatesEnabled(true);
+	/* Seen whole as it comes, whatever the zoom was. */
+	fit_timeline();
 	if (!joining) {
 		m_engine->set_master_level(master.level);
 		m_engine->set_master_eq(master.eq);
@@ -3239,6 +3275,7 @@ void snurra_node::open_decks() {
  */
 void snurra_node::follow(const QString &decks) {
 	m_follow = decks;
+	forget_edits("following the decks");
 	m_offer_decks = false;
 	m_offer_record = false;   /* silent: the decks are what is sent out */
 	fit_bar();
@@ -3632,7 +3669,7 @@ void snurra_node::take(QLocalSocket *socket, const snurra_wire::message &m) {
 	if (joining) {
 		const QPoint let_go = m.frame.isValid() ? mapFromGlobal(m.frame.topLeft()) : QPoint();
 		if (m.frame.isValid() && rect().contains(let_go)) begin = time_at_x(let_go.x());
-		else if (m.side == snurra_wire::RIGHT) begin = time_at_x(width());
+		else if (m.side == snurra_wire::RIGHT) begin = timeline_end();
 		/* Shown where it would come in, it comes in there (preview_join:
 		 * its begin, the first track's own lane start in it). */
 		if (m_taking_shown >= 0) {
@@ -3659,6 +3696,11 @@ void snurra_node::take(QLocalSocket *socket, const snurra_wire::message &m) {
 		if (joining) {
 			state.row += last_row + 1;
 			if (!state.playing) state.lane_start_us += begin_us;
+			/* A lane of its own here, heard as it comes: muted, or left
+			 * out by a solo, where it was -- on a deck view, another
+			 * window -- it came in silent and was rendered so. */
+			state.lane_level = 100;
+			state.lane_muted = state.lane_solo = false;
 		}
 		snurra_tile *made = add_tile(state, state.playing);
 		pending.tiles << made;
@@ -4224,10 +4266,27 @@ void snurra_node::add_files(const QStringList &files, snurra_wire::side_t side) 
  * the tile's width (lay_out_timeline). Before the first, the start; past
  * the last, its end.
  */
+/* Where the timeline ends, from the tracks: zoomed, the window's right
+ * edge is a place inside it -- a library play at 4 times, scrolled to the
+ * start, came in a quarter along. */
+int64_t snurra_node::timeline_end() const {
+	int64_t end = 0;
+	for (snurra_tile *tile : m_tiles) {
+		const QList<snurra_tile *> tiles = lane(tile->row());
+		const int at = int(tiles.indexOf(tile));
+		const int64_t from = lane_start(tile);
+		end = std::max(end, at + 1 < tiles.size() ? lane_start(tiles.at(at + 1)) : from + timeline_length(tile));
+	}
+	return end;
+}
+
 int64_t snurra_node::time_at_x(int x) const {
 	/* Over the lanes' strips: where the timeline shows from, not past
-	 * its end -- a drop there read as the timeline's end. */
+	 * its end -- a drop there read as the timeline's end. Zoomed, past
+	 * the room's right edge: where it shows to, not a track scrolled out
+	 * of sight beyond the window. */
 	if (m_lanes && !m_strip_room->isHidden() && x < m_lanes->geometry().left()) x = m_lanes->geometry().left();
+	if (m_lanes && m_lanes->zoom > 1 && m_lanes->geometry().isValid() && x > m_lanes->geometry().right()) x = m_lanes->geometry().right();
 	int64_t end = 0;
 	for (snurra_tile *tile : m_tiles) {
 		const QList<snurra_tile *> tiles = lane(tile->row());
@@ -4531,15 +4590,36 @@ snurra_node::arrangement_t snurra_node::arrangement() const {
 
 /* Every track still here as the arrangement had it; one gone since stays
  * gone, one come since stays where it is. */
-void snurra_node::restore(const arrangement_t &to) {
+bool snurra_node::restore(const arrangement_t &to) {
+	/* Only over the very tracks it was taken of: restoring old places
+	 * beside a track come since put two tracks in one cell of the grid,
+	 * and renumbering them would guess an arrangement nobody had. The
+	 * stacks are emptied as tracks come and go (forget_edits); this is the
+	 * guard behind that. */
+	QSet<snurra_tile *> then;
+	for (const arrangement_t::track_t &one : to.tracks) then.insert(one.tile.data());
+	if (then.contains(nullptr) || then != QSet<snurra_tile *>(m_tiles.cbegin(), m_tiles.cend())) {
+		qCWarning(node_log, "an undo step of %lld tracks not restored: the window has %lld others now", (long long)to.tracks.size(),
+		          (long long)m_tiles.size());
+		return false;
+	}
+	/* The strips are not undone (a performance, not an edit): each lane
+	 * keeps its own, except where the step makes another track its first,
+	 * which takes the strip that track had as its first then. */
+	QSet<snurra_tile *> first_before;
+	for (int row : rows()) first_before.insert(lane(row).first());
 	for (const arrangement_t::track_t &one : to.tracks) {
 		snurra_tile *tile = one.tile;
-		if (!tile || !m_tiles.contains(tile)) continue;
 		tile->set_place(one.row, one.column);
 		tile->set_lane_start_us(one.lane_start_us);
 		tile->set_overlap_us(one.overlap_us);
 		tile->set_envelope(one.envelope);
-		tile->set_lane_strip(one.lane_level, one.lane_muted, one.lane_solo);
+	}
+	for (const arrangement_t::track_t &one : to.tracks) {
+		snurra_tile *tile = one.tile;
+		const bool first_now = lane(tile->row()).first() == tile;
+		if (first_now && !first_before.contains(tile)) tile->set_lane_strip(one.lane_level, one.lane_muted, one.lane_solo);
+		else if (!first_now && first_before.contains(tile)) tile->set_lane_strip(100, false, false);
 	}
 	m_crossed.clear();
 	for (const auto &one : to.crossed)
@@ -4551,6 +4631,17 @@ void snurra_node::restore(const arrangement_t &to) {
 	for (snurra_tile *tile : m_tiles)
 		if (tile->playing()) clock = tile;
 	if (clock) start_group_at(group_time(clock), true);
+	return true;
+}
+
+/* Tracks come or gone, or the arrangement taken over: no step kept goes
+ * back across it. */
+void snurra_node::forget_edits(const char *why) {
+	m_pressed = arrangement_t();
+	if (m_undo.isEmpty() && m_redo.isEmpty()) return;
+	qCDebug(node_log, "%s: %lld steps to undo and %lld to redo forgotten", why, (long long)m_undo.size(), (long long)m_redo.size());
+	m_undo.clear();
+	m_redo.clear();
 }
 
 /* An edit by the hand done: the arrangement it began from kept to go
@@ -4588,9 +4679,13 @@ void snurra_node::undo_step(bool back) {
 		qCDebug(node_log, "nothing to %s", back ? "undo" : "redo");
 		return;
 	}
-	to << arrangement();
+	const arrangement_t now = arrangement();
 	const arrangement_t step = from.takeLast();
-	restore(step);
+	if (!restore(step)) {
+		forget_edits("an undo step that no longer fits");
+		return;
+	}
+	to << now;
 	m_pressed = arrangement();
 	qCDebug(node_log, "%s: %lld steps back left, %lld forward", back ? "undone" : "redone", (long long)m_undo.size(), (long long)m_redo.size());
 }
@@ -4603,7 +4698,7 @@ void snurra_node::play_part(const QString &path, qint64 from_us, qint64 to_us) {
 	 * 2026-12-12: "library play makes a lane"); a launch of several stays
 	 * a playlist, a train (main.cpp). */
 	if (m_tiles.size() > 1 && from_us <= 0 && to_us <= 0) {
-		add_lanes({ path }, time_at_x(width()));
+		add_lanes({ path }, timeline_end());
 		return;
 	}
 	for (snurra_tile *tile : QList<snurra_tile *>(m_tiles)) remove_tile(tile);

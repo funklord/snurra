@@ -1574,7 +1574,12 @@ a phone could never identify). **Identify**, a button in the
   the window does (`snurra_lane_gain`, in the timeline's source too). A
   track taken out of a train into a lane of its own starts as it comes; a
   lone track pulled out into its own window too -- its strip there would
-  not be shown. **Outside the timeline**: a column of its own at the
+  not be shown -- and so does every track that joins a window as a lane of
+  its own (the review of 2026-12-24: one muted on a deck view, or left
+  out by a solo there, came in silent and was rendered so). The state on
+  the wire is the longer for it, so a handover between this build and an
+  older one fails, as it did when the stems' levels were added: both
+  sides of a handover are one build. **Outside the timeline**: a column of its own at the
   window's left, beside the ruler as beside the lanes, each strip placed
   where its lane's tracks landed once the grid has laid them
   (`snurra_lanes_layout`), so the columns, the ruler and every drag still
@@ -1588,7 +1593,12 @@ a phone could never identify). **Identify**, a button in the
   under the hand by the column's width and the time pointed at with them
   (the evaluation's own run: a drop read 60 s, the end, over the column;
   over the column a drop now reads where the timeline shows from). A
-  width the person chose stays, the lanes giving the room; a window at
+  width the person chose stays, the lanes giving the room. The column
+  going puts the window back where it stood before it came, as wide:
+  with only the move given back, a preview given up left the window
+  further right at each one (not the column's width taken off either --
+  its coming may have been met from room the window had, or at the
+  screen's edge, where it cannot grow left). A window at
   the screen's left edge cannot grow there, and its lanes still move
   right by the column (open). Tested in `a_lanes_strip_mutes_solos_and_levels_it` (with the
   mixes not applied, it fails). Not yet: the decks (sec 3f) do not take
@@ -1604,7 +1614,13 @@ a phone could never identify). **Identify**, a button in the
   its width; Ctrl+1, Ctrl+3 and Ctrl+F zoom in, out and fit, Audacity's
   keys, and a double-click on the ruler fits it too. Fitted, the plain
   wheel is left to what is under it. No narrower than fitted, no closer
-  than some 400 pixels a second. Done by the lanes' own layout
+  than some 400 pixels a second -- held to as the tracks change, so a
+  long track taken out does not leave the short one far closer than
+  that; fitted again when the window empties and when a set is opened.
+  The timeline's end, where a library play or a drop at the right edge
+  comes in, is read from the tracks, not the window's right edge, which
+  zoomed is somewhere inside it. Plain f and z are still mplayer's (full
+  screen, the subtitles' delay); only with Ctrl are they the timeline's. Done by the lanes' own layout
   (`snurra_lanes_layout`) laying the grid out `zoom` times as wide as its
   room, `scroll` pixels of it left of the room: the tracks stay the
   window's own children where they are, so every place on them -- a
@@ -1634,11 +1650,18 @@ a phone could never identify). **Identify**, a button in the
   editor's). Each step is the arrangement as it stood when the hand
   pressed, before anything moved -- every track's lane and place, begin,
   crossing, envelope and strip, and the crossfades between lanes -- a
-  hundred kept; restored, the tracks still here go back, one gone since
-  stays gone, and the group is started again where it is if it plays, as
-  a lane let go is. A press that changed nothing keeps nothing. Not
-  undone: the strips' mute, solo and level (a performance, not an edit),
-  the keys' nudges and tempo, a track come or gone. Tested in
+  hundred kept; restored, the group is started again where it is if it
+  plays, as a lane let go is. A press that changed nothing keeps nothing.
+  Not undone: the strips' mute, solo and level (a performance, not an
+  edit) -- each lane keeps its own, except where a step makes another
+  track a lane's first, which takes the strip it had as first then -- the
+  keys' nudges and tempo, and a track come or gone. **No step goes back
+  across tracks come or gone**: the stacks are emptied when a track comes
+  or goes, a set is opened or the decks are followed, and a step is
+  restored only over the very tracks it was taken of (the review of
+  2026-12-24: old places restored beside a track added since put two in
+  one cell of the grid; renumbering them instead would guess an
+  arrangement nobody had made, so the steps are dropped). Tested in
   `a_lanes_move_a_fade_and_a_lane_change_undo_and_redo` (with nothing
   kept, it fails at the first undo).
 

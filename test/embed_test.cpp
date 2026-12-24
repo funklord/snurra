@@ -386,6 +386,9 @@ private slots:
 	void a_lanes_strip_mutes_solos_and_levels_it();
 	void the_timeline_zooms_about_the_pointer_and_scrolls();
 	void a_lanes_move_a_fade_and_a_lane_change_undo_and_redo();
+	void a_zoomed_timeline_ends_where_its_tracks_do();
+	void undo_leaves_the_strips_and_forgets_across_tracks_come();
+	void the_strips_column_gives_back_what_it_took();
 	void a_beat_loop_plays_its_bars_again_seamlessly();
 	void a_loops_length_knob_turns_it_down_to_a_32nd_as_it_plays();
 	void a_controller_plays_the_touch_pad_across_up_and_by_its_touch();
@@ -1873,6 +1876,225 @@ void embed_test::a_lanes_move_a_fade_and_a_lane_change_undo_and_redo() {
 	QCOMPARE(b->lane_start_us(), again);
 	QVERIFY(b->envelope().isEmpty());
 	QCOMPARE(c->row(), 0);
+}
+
+/*
+ * Zoomed, the timeline still ends where its tracks do (the review of
+ * 2026-12-24): at four times, scrolled to its start, a library play into
+ * the window comes in at the end, not a quarter along where the window's
+ * edge is. The zoom is kept to what the tracks allow: the long ones taken
+ * out, the short one left is no closer than some 400 px a second; emptied
+ * and filled again, the window is fitted.
+ */
+void embed_test::a_zoomed_timeline_ends_where_its_tracks_do() {
+	QTemporaryDir dir;
+	const QString path = dir.filePath(QStringLiteral("played.wav"));
+	{
+		QFile file(path);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav(48000 * 5));
+	}
+	snurra_node node;
+	snurra_tile_state a_state = placed(QStringLiteral("a"), 0, 0), b_state = placed(QStringLiteral("b"), 1, 0);
+	a_state.duration_us = 60000000;
+	b_state.duration_us = 20000000;
+	snurra_tile *a = node.add_tile(a_state);
+	snurra_tile *b = node.add_tile(b_state);
+	node.resize(900, 300);
+	node.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&node));
+	QTRY_VERIFY_WITH_TIMEOUT(a->length_frames() > 0 && b->length_frames() > 0, 3000);
+	QTest::qWait(100);
+	const int fitted = a->width();
+	QTest::keyClick(&node, Qt::Key_1, Qt::ControlModifier);
+	QTest::keyClick(&node, Qt::Key_1, Qt::ControlModifier);
+	QTRY_VERIFY_WITH_TIMEOUT(a->width() > fitted * 3.5, 2000);
+	/* Back to the start: the wheel up, far enough. */
+	for (int i = 0; i < 40; ++i) {
+		const QPoint at(node.width() / 2, a->geometry().center().y());
+		QWheelEvent wheel(QPointF(at), QPointF(node.mapToGlobal(at)), QPoint(), QPoint(0, 120), Qt::NoButton, {}, Qt::NoScrollPhase, false);
+		QCoreApplication::sendEvent(&node, &wheel);
+	}
+	QCOMPARE(node.time_at_x(a->geometry().left() + 1) < 48000, true);
+	node.play_file(path);
+	QTRY_COMPARE_WITH_TIMEOUT(node.tile_count(), 3, 3000);
+	snurra_tile *played = nullptr;
+	for (snurra_tile *one : node.findChildren<snurra_tile *>())
+		if (one->state().source == path) played = one;
+	QVERIFY(played);
+	QVERIFY2(std::abs(played->lane_start_us() - 60000000) < 100000, qPrintable(QStringLiteral("came in at %1 us").arg(played->lane_start_us())));
+	/* As close as it goes, then the long tracks out. */
+	for (int i = 0; i < 12; ++i) QTest::keyClick(&node, Qt::Key_1, Qt::ControlModifier);
+	emit a->close_requested(a);
+	emit played->close_requested(played);
+	QTRY_COMPARE_WITH_TIMEOUT(node.tile_count(), 1, 2000);
+	QTRY_VERIFY2_WITH_TIMEOUT(b->width() <= 20 * 400 * 1.1, qPrintable(QStringLiteral("20 s over %1 px").arg(b->width())), 2000);
+	/* Emptied and filled again: fitted. Kept open, as the library keeps
+	 * it, rather than ending the process. */
+	node.set_stays_open(true);
+	emit b->close_requested(b);
+	QTRY_COMPARE_WITH_TIMEOUT(node.tile_count(), 0, 2000);
+	snurra_tile *again = node.add_tile(placed(QStringLiteral("c"), 0, 0));
+	snurra_tile *beside = node.add_tile(placed(QStringLiteral("d"), 1, 0));
+	node.show();
+	QTRY_VERIFY_WITH_TIMEOUT(again->isVisible() && again->width() > 0, 2000);
+	QTRY_VERIFY2_WITH_TIMEOUT(again->geometry().right() < node.width() && again->width() == beside->width(),
+	                          qPrintable(QStringLiteral("%1 wide in %2").arg(again->width()).arg(node.width())), 2000);
+}
+
+/*
+ * Undo leaves the strips alone and does not go back across tracks come
+ * or gone (the review of 2026-12-24): B moved, then muted -- undone, B is
+ * back where it was and still muted. Moved again and a track added: there
+ * is nothing to undo (restored beside it, two tracks shared one cell of
+ * the grid). And the mplayer keys Ctrl now takes over still work plain:
+ * z is not an undo, f still asks for the picture full screen.
+ */
+void embed_test::undo_leaves_the_strips_and_forgets_across_tracks_come() {
+	snurra_node node;
+	snurra_tile_state a_state = placed(QStringLiteral("a"), 0, 0), b_state = placed(QStringLiteral("b"), 1, 0);
+	a_state.duration_us = 60000000;
+	b_state.duration_us = 20000000;
+	snurra_tile *a = node.add_tile(a_state);
+	snurra_tile *b = node.add_tile(b_state);
+	node.resize(900, 300);
+	node.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&node));
+	QTRY_VERIFY_WITH_TIMEOUT(a->length_frames() > 0 && b->length_frames() > 0, 3000);
+	QWidget *wave = waveform_of(b);
+	QVERIFY(wave);
+	auto move_b = [&](int by) {
+		const QPointF from(wave->width() / 2.0, wave->height() / 2.0);
+		const QPoint global = wave->mapToGlobal(from).toPoint();
+		auto send = [&](QEvent::Type type, int dx) {
+			const QPointF local = wave->mapFromGlobal(QPointF(global + QPoint(dx, 0)));
+			QMouseEvent event(type, local, QPointF(global + QPoint(dx, 0)), Qt::LeftButton,
+			                  type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, Qt::ControlModifier | Qt::ShiftModifier);
+			QCoreApplication::sendEvent(wave, &event);
+		};
+		send(QEvent::MouseButtonPress, 0);
+		send(QEvent::MouseMove, by);
+		send(QEvent::MouseButtonRelease, by);
+	};
+	move_b(120);
+	const qint64 moved = b->lane_start_us();
+	QVERIFY(moved > 1000000);
+	QTRY_COMPARE_WITH_TIMEOUT(lane_strips(&node).size(), 2, 2000);
+	QToolButton *mute = lane_strips(&node).at(1)->findChild<QToolButton *>(QStringLiteral("snurra-lane-mute"));
+	QVERIFY(mute);
+	QTest::mouseClick(mute, Qt::LeftButton);
+	QVERIFY(b->lane_muted());
+	/* Plain z: a subtitle's delay, as mplayer's, not an undo. */
+	QTest::keyClick(&node, Qt::Key_Z);
+	QCOMPARE(b->lane_start_us(), moved);
+	QTest::keyClick(&node, Qt::Key_Z, Qt::ControlModifier);
+	QCOMPARE(b->lane_start_us(), qint64(0));
+	QVERIFY2(b->lane_muted(), "the strip was undone with the move");
+	QCOMPARE(b->deck()->mix(), 0.0f);
+	/* Moved again, then a track comes: nothing to undo across it. */
+	move_b(80);
+	const qint64 again = b->lane_start_us();
+	QVERIFY(again > 1000000);
+	snurra_tile *c = node.add_tile(placed(QStringLiteral("c"), 2, 0));
+	QTest::keyClick(&node, Qt::Key_Z, Qt::ControlModifier);
+	QCOMPARE(b->lane_start_us(), again);
+	QCOMPARE(c->row(), 2);
+	QCOMPARE(b->row(), 1);
+	/* Plain f: full screen asked of the track the keys are on, as before;
+	 * Ctrl+F fits the timeline and asks nothing of it. */
+	snurra_tile *keyed = a;
+	emit keyed->touched(keyed);
+	QVERIFY(!keyed->full_screen_wanted());
+	QTest::keyClick(&node, Qt::Key_F, Qt::ControlModifier);
+	QVERIFY(!keyed->full_screen_wanted());
+	QTest::keyClick(&node, Qt::Key_F);
+	QVERIFY(keyed->full_screen_wanted());
+}
+
+/*
+ * The strips' column gives back what it took (the review of 2026-12-24):
+ * a file dragged over a lone track brings the column with its preview,
+ * the window growing to the left; the drag gone, the window is where it
+ * was and as wide, its right edge too -- each time, not walking right. A
+ * track arriving as a lane of its own comes with its strip as it comes:
+ * muted where it was, it is heard here. The margins' covers, zoomed, take
+ * a press themselves rather than passing it to a track under them.
+ */
+void embed_test::the_strips_column_gives_back_what_it_took() {
+	QTemporaryDir dir;
+	const QString path = dir.filePath(QStringLiteral("over.wav"));
+	{
+		QFile file(path);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav(48000 * 20));
+	}
+	snurra_node node;
+	QVERIFY(node.listen());
+	snurra_tile_state a_state = placed(QStringLiteral("a"), 0, 0);
+	a_state.duration_us = 60000000;
+	snurra_tile *a = node.add_tile(a_state);
+	node.move(500, 100);
+	node.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&node));
+	QTRY_VERIFY_WITH_TIMEOUT(a->length_frames() > 0, 3000);
+	QTest::qWait(300);
+	const QRect before = node.geometry();
+	QRect after_first;
+	QMimeData mime;
+	mime.setUrls({ QUrl::fromLocalFile(path) });
+	for (int round = 0; round < 2; ++round) {
+		const QPoint at(a->geometry().center().x(), node.height() - 4);
+		QDragEnterEvent enter(at, Qt::CopyAction, &mime, Qt::LeftButton, {});
+		QCoreApplication::sendEvent(&node, &enter);
+		QDragMoveEvent move(at, Qt::CopyAction, &mime, Qt::LeftButton, {});
+		QCoreApplication::sendEvent(&node, &move);
+		QTRY_COMPARE_WITH_TIMEOUT(lane_strips(&node).size(), 1, 3000);
+		QVERIFY(node.geometry().left() < before.left());
+		QDragLeaveEvent leave;
+		QCoreApplication::sendEvent(&node, &leave);
+		QTRY_VERIFY_WITH_TIMEOUT(lane_strips(&node).isEmpty(), 3000);
+		QTest::qWait(200);
+		/* Its left edge back, its right no further than it was -- the
+		 * preview given up may fit it narrower -- and the same each time. */
+		QVERIFY2(node.geometry().right() <= before.right() + 2 && std::abs(node.geometry().left() - before.left()) <= 2
+		                 && (round == 0 || node.geometry() == after_first),
+		         qPrintable(QStringLiteral("round %1: %2..%3, was %4..%5").arg(round).arg(node.geometry().left()).arg(node.geometry().right())
+		                            .arg(before.left()).arg(before.right())));
+		after_first = node.geometry();
+	}
+	/* A track muted where it was, joining as a lane: heard here. */
+	snurra_tile_state muted;
+	muted.source = path;
+	muted.duration_us = 20000000;
+	muted.sampled_at_us = snurra_clock_us();
+	muted.lane_muted = true;
+	muted.lane_level = 30;
+	QLocalSocket giver;
+	giver.connectToServer(node.socket_path());
+	QVERIFY(giver.waitForConnected(2000));
+	snurra_wire::message offer;
+	offer.type = snurra_wire::OFFER;
+	offer.token = QStringLiteral("strip-test");
+	offer.side = snurra_wire::BELOW;
+	offer.states << muted;
+	giver.write(snurra_wire::encode(offer));
+	giver.flush();
+	QTRY_COMPARE_WITH_TIMEOUT(node.tile_count(), 2, 3000);
+	snurra_tile *came = nullptr;
+	for (snurra_tile *one : node.findChildren<snurra_tile *>())
+		if (one != a) came = one;
+	QVERIFY(came);
+	QVERIFY(!came->lane_muted() && came->lane_level() == 100);
+	QCOMPARE(came->deck()->mix(), 1.0f);
+	/* Zoomed: the cover over the left margin is what a press there finds. */
+	QTest::keyClick(&node, Qt::Key_1, Qt::ControlModifier);
+	QTest::keyClick(&node, Qt::Key_1, Qt::ControlModifier);
+	QTest::keyClick(&node, Qt::Key_3, Qt::ControlModifier);
+	QWidget *cover = nullptr;
+	for (QWidget *one : node.findChildren<QWidget *>(QStringLiteral("snurra-margin-cover")))
+		if (one->isVisible() && one->width() > 0 && (!cover || one->x() < cover->x())) cover = one;
+	QVERIFY(cover);
+	QCOMPARE(node.childAt(cover->geometry().center()), cover);
 }
 
 void embed_test::a_file_dragged_over_a_player_is_shown_where_it_will_land() {
