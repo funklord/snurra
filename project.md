@@ -1434,11 +1434,77 @@ a phone could never identify). **Identify**, a button in the
   bench's pieces all open on their tonic, which is the cue, so 100 % on
   them shows the rule works, not how often real tunes open on theirs;
   on the holder's tracks against Mixxx, below (#bench), is the
-  measurement that does. Not tried yet: the bass note's distribution and
-  the leading tone, which tell the two apart in a harmonic minor; and
-  the glance, which hears neither end and keeps the profiles' choice.
+  measurement that does. The bass's notes are taken since (#key-bass);
+  not tried yet: the leading tone, which tells the two apart in a
+  harmonic minor; and the glance, which hears neither end and keeps the
+  profiles' choice.
   `KEY_VERSION` 3 and the scans' full key version 3: every key is found
   again.
+  **The key on real music, 2026-12-24** {#key-bass}: the bench's made
+  chords all read right, the holder's music did not -- 8 of 48 the same
+  as Mixxx's. Measured on 87 tracks: the 61 whose files state a key in
+  their tags (TKEY or initialkey, there when the files came: a
+  production library's 23, an album of Mitch Murder's 12, Sebastien
+  Leger's releases and a few more; Open Key and Camelot read as keys),
+  55 of them different tunes, and the 48 Mixxx
+  keyed -- 22 of which are those tags, Mixxx having read them in, so
+  only 26 are Mixxx's own detector, and on those it and every
+  configuration tried here mostly disagree (it says C# major for 9 of
+  the 26). No file names a key. The tags are the better witness; both
+  are given, with the files read through, nothing written to them
+  (`the_tempos_and_keys_of_files_named`, a list of path, BPM and key).
+  The cause, from a dump of each track's spectrum at a third of a
+  semitone, judged offline: the summed notes lean to the fifth and to
+  the other mode, which neither profile nor weighting above the bass can
+  undo; the bass line's root can. Offline, of the 55 (the snurra of
+  before at 19): Krumhansl's profile 23, Temperley's 20, Sha'ath's 20,
+  Faraldo's EDMA 26, EDMM 27, bgate 26, braw 29 (Faraldo 2016 and 2017,
+  Essentia's); the bass's notes (E1 to E3) added to braw's 28 to 32 and
+  to every other profile's +4 to +8; the harmonic part (median-filter
+  HPSS) +2 to +4 over that; a tuning estimate (the third of a semitone
+  the energy is at) nothing; log compression, spectral whitening, a
+  median over blocks, the notes from 55 Hz or to C6, overtones folded
+  into the profiles (0.3 to 0.7 a harmonic) or out of the spectrum, and
+  percussive frames weighed down, each nothing or worse; the key a
+  stretch at a time and voted, nothing. The figures move by 3 either way
+  with the bass's range alone, so only what moved more than that across
+  profiles was taken. **Kept**, in `chroma_t`: Faraldo's braw profile;
+  the bass held, a resonator a semitone E1 to D#3 on what is brought to
+  1.5 kHz, a note counted as its least over 0.7 s times its least over
+  its most -- an FFT of the bass read the made kick, a 55 Hz sine, as A
+  and turned C major's I IV V I to A minor, where a kick is at its least
+  a tenth of its most -- and only as far as it is not under the block's
+  RMS over those 0.7 s; the harmonic part of each block, nine frames of
+  2048 a quarter-block apart and nine bins, two frames to an FFT, the
+  block's own notes its last frame's. A bare 55 Hz kick with no click
+  (embed's `the_library_shows_each_tunes_key`) then read G minor at fit
+  0.50 from its skirt above G2: the upper notes count in full only from
+  1 % of the block's RMS, and where the loudest note's evidence is under
+  0.25 a sounding block -- that kick 0.10, the bench's chords 0.64 to
+  1.0, a drum loop's clicks 0.49, the holder's tracks 0.59 and over --
+  there is no key (`KEY_STRENGTH`). The ends and the parts take the same
+  evidence (`key_blocks`); catchiness keeps the plain notes. The cost:
+  the tempo and key of a track take some 30 % more processor (6.5 s
+  against 5.0 for a five-minute track on the loaded ml350), the median
+  filter most of it.
+  The relative's margin (#key-relative) had to widen to 0.36 for the
+  bench's i VI III VII; one tagged track sits on that line (Mitch
+  Murder's "Race Day", F), read Dm with the wider margin and F again
+  once the block's notes came from the paired FFT, a rounding apart.
+  The two gates left every real track's key as it was. Measured with
+  the code as kept, of the 55 tagged: 28 the same (19 before), 2 its
+  relative, 13 a fifth off, 3 the other mode, 7 other, 2 none (MIREX
+  65 %, 47 % before; the same, relative or a fifth -- what mixes -- 43,
+  32 before); of Mixxx's 48, 18 the same (8 before); of Mixxx's own 26,
+  5 (2). Bass weight 0.7 or 1.5,
+  Q 24, 1.0 s held all came within one of each other: 1.0, 16, 0.7 s
+  kept. Without the harmonic part 2 fewer; without the bass, braw alone
+  6 fewer. Still under the published 70 % of rekordbox and
+  Serato and Mixed In Key's 86 % on their own test set (#bench), and the
+  fifth is now the miss most often. Not tried: a profile learned from
+  these tags (too few, and the same ones would judge it), key-strength
+  templates by chord, a model. `KEY_VERSION` 4, the scans' key full 4
+  and quick 2: every key is found again.
 - **Dark where the desktop is** (the holder, 2026-11-13: the players
   are light on a dark TDE desktop that has no light/dark status;
   now qtkit's `qtkit_follow_desktop`, `qtkit/`). Asked in this order, the
@@ -7744,6 +7810,13 @@ The key's rule moved one track's key on real music (Fred V's
 "Paradise", Bbm to Db, which Mixxx has not keyed), so the 8 of 48 that
 agree are the profiles' as before: the key on real music is the weakness
 left, and the bench's made chords do not show it (#key-relative).
+**After #key-bass**, the same day, on those and 39 more whose files
+state a key (87 in all, 55 tunes with a key in their tags): of Mixxx's
+48, 18 the same (8), 3 its relative, 8 a fifth off, 3 the other mode;
+of the 55 tags, 28 the same (19), MIREX 65 % (47 %), and what mixes --
+the same, its relative or a fifth -- 43 (32). Half right where the
+published figures for rekordbox and Serato are 70 % and Mixed In Key's
+86 %, on another set: the key is still behind them.
 
 **A player to the system too, 2026-12-11** (a walk of the aims: a phone's
 decks stopped with another app in front, and a keyboard's play key did

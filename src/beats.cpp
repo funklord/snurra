@@ -138,6 +138,7 @@ struct onsets_t {
 	std::array<std::vector<float>, BANDS> bands;   /* each band's own rises (on_the_beat) */
 	double notes[12] = {};   /* chroma_t's, C first */
 	std::vector<std::array<float, 12>> blocks;   /* and its blocks' */
+	std::vector<std::array<float, 12>> key_blocks;   /* with the bass's */
 	double loudness = 0;     /* loudness_t's */
 	bool loudness_known = false;
 	double peak = 0;
@@ -225,6 +226,28 @@ struct loudness_t {
  * not outvote a quiet verse -- and silence left out.
  */
 constexpr int KEY_WINDOW = 8192;   /* 5.9 Hz a bin at 48 kHz: notes a bin apart from about 100 Hz */
+/*
+ * What tells a key better on real music (#key-bass): the notes of the
+ * harmonic part alone, as median filtering parts it from the percussive
+ * (Fitzgerald 2010) -- HARMONIC_SPAN frames of m_size a quarter of one
+ * apart, and as many bins -- and the bass line's notes besides, E1 to
+ * D#3, each block's added at BASS_WEIGHT of the upper notes' (each the
+ * loudest 1): the root a bass plays tells a key where the chords above
+ * it are the same notes in another order. The bass is a resonator a
+ * semitone, BASS_Q, on what is kept low-passed again and brought to some
+ * 1.5 kHz; a note counts as far as it is held through BASS_HELD_SECONDS
+ * -- its least there, times its least over its most -- which a kick, at
+ * its least a tenth of its most, is not; and in full only as far as it
+ * is not under the block's own level (BASS_GATE of its RMS), so a kick's
+ * remains or a hum alone do not make one.
+ */
+constexpr int HARMONIC_SPAN = 9;   /* median_of_9's */
+constexpr double UPPER_GATE = 0.01;
+/* Under this, a block, no key: a bare 55 Hz kick 0.10, the bench's
+ * chords 0.64 to 1.0, a drum loop's clicks 0.49. */
+constexpr double KEY_STRENGTH = 0.25;
+constexpr double BASS_WEIGHT = 1.0, BASS_Q = 16, BASS_HELD_SECONDS = 0.7, BASS_GATE = 1.0, BASS_LOW_PASS = 400;
+constexpr int BASS_LOWEST = 28, BASS_PAST = 52;   /* MIDI: E1, and E3 the first not taken -- two octaves, each note twice */
 
 class chroma_t {
 public:
@@ -234,7 +257,6 @@ public:
 	 * tune's analysis took -- five one-minute signals, 3.0 to 4.0 s without
 	 * the chromagram, 6.3 to 7.0 s with it; so, 5.0 s. */
 	explicit chroma_t(int rate) : m_every(rate >= 32000 ? 4 : rate >= 16000 ? 2 : 1), m_size(KEY_WINDOW / m_every) {
-		m_spectrum.resize(size_t(m_size));
 		m_window.resize(size_t(m_size));
 		for (int i = 0; i < m_size; ++i) m_window[size_t(i)] = float(0.5 - 0.5 * std::cos(2 * M_PI * i / m_size));
 		const double kept_rate = double(rate) / m_every;
@@ -248,17 +270,32 @@ public:
 		}
 		/* A fourth-order Butterworth, two sections, at 3 kHz: what would
 		 * fold onto the notes, from 9.9 kHz up at 48 kHz, is 40 dB down. */
-		if (m_every > 1) {
-			const double q[2] = { 1 / (2 * std::cos(M_PI / 8)), 1 / (2 * std::cos(3 * M_PI / 8)) };
-			for (int i = 0; i < 2; ++i) {
-				const double w = 2 * M_PI * 3000 / rate;
-				const double alpha = std::sin(w) / (2 * q[i]);
-				const double a0 = 1 + alpha;
-				m_low[i] = { float((1 - std::cos(w)) / 2 / a0), float((1 - std::cos(w)) / a0), float((1 - std::cos(w)) / 2 / a0),
-					     float(-2 * std::cos(w) / a0), float((1 - alpha) / a0) };
-			}
+		if (m_every > 1)
+			for (int i = 0; i < 2; ++i) m_low[i] = low_pass(3000, rate, i);
+		m_ring.assign(size_t(m_size), 0.0f);
+		m_first.assign(size_t(m_size), 0.0f);
+		m_harmonic_spectrum.resize(size_t(m_size));
+		m_bottom = std::max(1, m_bins.front().k - HARMONIC_SPAN / 2);
+		m_top = std::min(m_size / 2, m_bins.back().k + HARMONIC_SPAN / 2 + 1);
+		/* The bass: low-passed again, so that what is kept of it, every
+		 * m_bass_every-th, folds nothing onto its notes. */
+		for (int i = 0; i < 2; ++i) m_bass_low[i] = low_pass(BASS_LOW_PASS, kept_rate, i);
+		m_bass_every = std::max(1, int(std::lround(kept_rate / 1500)));
+		m_powers.assign(size_t(std::ceil(BASS_HELD_SECONDS * kept_rate / m_size)), 0.0);
+		const double bass_rate = kept_rate / m_bass_every;
+		m_held_every = std::max(1, int(std::lround(bass_rate / 100)));
+		const int held_length = std::max(1, int(std::lround(BASS_HELD_SECONDS * bass_rate / m_held_every)));
+		for (int midi = BASS_LOWEST; midi < BASS_PAST; ++midi) {
+			const double hz = 440 * std::pow(2.0, (midi - 69) / 12.0);
+			const double w = 2 * M_PI * hz / bass_rate, alpha = std::sin(w) / (2 * BASS_Q), a0 = 1 + alpha;
+			resonator_t one;
+			one.note = midi % 12;
+			for (section_t &section : one.sections) section = { float(alpha / a0), 0.0f, float(-alpha / a0), float(-2 * std::cos(w) / a0), float((1 - alpha) / a0) };
+			one.scale = float(std::sqrt(80 / hz));   /* a resonator's share of noise grows with its width: noise as loud at every note */
+			one.smooth = float(1 - std::exp(-1 / (0.02 * bass_rate)));
+			one.held.assign(size_t(held_length), 0.0f);
+			m_resonators.push_back(one);
 		}
-		m_block.reserve(size_t(m_size));
 	}
 	void add(float frame) {
 		if (m_every > 1) {
@@ -266,29 +303,69 @@ public:
 			if (++m_skipped < m_every) return;
 			m_skipped = 0;
 		}
-		m_block.push_back(frame);
-		if (int(m_block.size()) < m_size) return;
-		for (int i = 0; i < m_size; ++i) m_spectrum[size_t(i)] = std::complex<float>(m_block[size_t(i)] * m_window[size_t(i)], 0);
-		m_block.clear();
-		fft(m_spectrum);
+		float low_part = frame;
+		for (section_t &low : m_bass_low) low_part = low.run(low_part);
+		if (++m_bass_skipped >= m_bass_every) {
+			m_bass_skipped = 0;
+			bass_add(low_part);
+		}
+		m_block_power += double(frame) * frame;
+		harmonic_add(frame);
+		if (++m_in_block < m_size) return;
+		m_in_block = 0;
+		/* The block's own notes: its last frame is the block, windowed. */
+		const std::vector<float> &last = m_magnitudes[size_t((m_frames - 1) % KEPT_FRAMES)];
 		double block[12] = {};
-		for (const bin_t &bin : m_bins) block[bin.note] += magnitude(m_spectrum[size_t(bin.k)]);
+		for (const bin_t &bin : m_bins) block[bin.note] += last[size_t(bin.k - m_bottom)];
 		const double loudest = *std::max_element(block, block + 12);
 		std::array<float, 12> kept{};
-		if (loudest < 1e-3 * m_size / KEY_WINDOW) {   /* silence, or near it */
-			blocks.push_back(kept);
-			return;
-		}
-		for (int note = 0; note < 12; ++note) {
-			notes[note] += block[note] / loudest;
-			kept[size_t(note)] = float(block[note] / loudest);
-		}
+		pending_t one;
+		one.silent = loudest < 1e-3 * m_size / KEY_WINDOW;   /* silence, or near it */
+		if (!one.silent)
+			for (int note = 0; note < 12; ++note) kept[size_t(note)] = float(block[note] / loudest);
 		blocks.push_back(kept);
+		/* The bass held up to where this block ends. */
+		double bass[12] = {};
+		for (const resonator_t &resonator : m_resonators) {
+			const auto [least, most] = std::minmax_element(resonator.held.begin(), resonator.held.end());
+			if (*most > 0) bass[resonator.note] += double(*least) * (*least / *most);
+		}
+		const double bass_loudest = *std::max_element(bass, bass + 12);
+		one.level = std::sqrt(m_block_power / m_size);
+		/* The bass against the level over as long as it was held for. */
+		m_powers[m_power_at] = m_block_power / m_size;
+		m_power_at = (m_power_at + 1) % m_powers.size();
+		double power = 0;
+		for (double p : m_powers) power += p / double(m_powers.size());
+		const double bass_scale = std::max(bass_loudest, BASS_GATE * std::sqrt(power));
+		m_block_power = 0;
+		if (bass_loudest > 1e-6)
+			for (int note = 0; note < 12; ++note) one.bass[size_t(note)] = float(bass[note] / bass_scale);
+		m_pending.push_back(one);
 	}
+	/* The last blocks' harmonic part, which has had no frames after it:
+	 * heard with nothing after. */
+	void finish() {
+		while (m_next_frame < m_frames) harmonic_frame(m_next_frame++);
+		while (key_blocks.size() < m_pending.size()) {
+			key_block(key_blocks.size(), m_harmonic_sum);
+			m_harmonic_sum = {};
+		}
+		const size_t sounding = size_t(std::count_if(m_pending.begin(), m_pending.end(), [](const pending_t &one) { return !one.silent; }));
+		strength = sounding ? *std::max_element(notes, notes + 12) / double(sounding) : 0.0;
+	}
+	/* The loudest note's evidence a block that sounds: 1 and more where
+	 * chords are heard every block, under KEY_STRENGTH where nothing
+	 * but what passes the gates is. */
+	double strength = 0;
+	/* The key's evidence summed: each block's harmonic notes and its
+	 * bass's (finish() first). */
 	double notes[12] = {};
 	/* Each block's notes as weighed, silence all 0, in order: KEY_WINDOW
 	 * frames of the track each, for the catchiness meter. */
 	std::vector<std::array<float, 12>> blocks;
+	/* Each block's key evidence, for the key's ends and parts. */
+	std::vector<std::array<float, 12>> key_blocks;
 
 private:
 	struct bin_t {
@@ -305,14 +382,151 @@ private:
 			return y;
 		}
 	};
+	/* Section `i` of a fourth-order Butterworth low pass at `hz`. */
+	static section_t low_pass(double hz, double rate, int i) {
+		const double q = 1 / (2 * std::cos((2 * i + 1) * M_PI / 8));
+		const double w = 2 * M_PI * hz / rate, alpha = std::sin(w) / (2 * q), a0 = 1 + alpha;
+		return { float((1 - std::cos(w)) / 2 / a0), float((1 - std::cos(w)) / a0), float((1 - std::cos(w)) / 2 / a0), float(-2 * std::cos(w) / a0), float((1 - alpha) / a0) };
+	}
+	struct resonator_t {
+		section_t sections[2] = {};
+		int note = 0;
+		float scale = 1, smooth = 0, level = 0;
+		std::vector<float> held;   /* its level, a hundredth of a second each, round */
+	};
+	struct pending_t {
+		std::array<float, 12> bass{};
+		double level = 0;   /* the block's RMS */
+		bool silent = false;
+	};
+	void bass_add(float x) {
+		const bool sample = ++m_held_skipped >= m_held_every;
+		if (sample) m_held_skipped = 0;
+		for (resonator_t &one : m_resonators) {
+			float y = x;
+			for (section_t &section : one.sections) y = section.run(y);
+			one.level += one.smooth * (2 * y * y - one.level);   /* a sine's: its amplitude squared */
+			if (sample) one.held[size_t(m_held_at)] = std::sqrt(std::max(0.0f, one.level)) * one.scale;
+		}
+		if (sample) m_held_at = (m_held_at + 1) % int(m_resonators.front().held.size());
+	}
+	/* Block n's evidence: its harmonic notes, the loudest 1, and its bass. */
+	void key_block(size_t n, const std::array<float, 12> &upper) {
+		const pending_t &one = m_pending[n];
+		std::array<float, 12> key{};
+		const float loudest = *std::max_element(upper.begin(), upper.end());
+		/* Its four frames' magnitudes, a sine's A m_size / 4 each, as an
+		 * amplitude; counted in full only from UPPER_GATE of the block's
+		 * level, so a bare kick's skirt above G2, 70 dB under it, is no
+		 * chord. */
+		const double scale = std::max(double(loudest), UPPER_GATE * one.level * m_size);
+		if (!one.silent && loudest > 0)
+			for (int note = 0; note < 12; ++note) {
+				key[size_t(note)] = float(upper[size_t(note)] / scale + BASS_WEIGHT * one.bass[size_t(note)]);
+				notes[note] += key[size_t(note)];
+			}
+		key_blocks.push_back(key);
+	}
+	/* A frame of m_size every quarter of it, so a block's last ends where
+	 * the block does; its bins kept for the median across time. Two
+	 * frames to an FFT, the first as its real part and the second its
+	 * imaginary, which the spectrum's symmetry parts again: half the
+	 * transforms, and the block's own is the second of a pair. */
+	void harmonic_add(float frame) {
+		m_ring[size_t(m_ring_at)] = frame;
+		m_ring_at = (m_ring_at + 1) % m_size;
+		if (++m_since < m_size / 4) return;
+		m_since = 0;
+		if (!m_holding) {
+			for (int i = 0; i < m_size; ++i) m_first[size_t(i)] = m_ring[size_t((m_ring_at + i) % m_size)] * m_window[size_t(i)];
+			m_holding = true;
+			return;
+		}
+		m_holding = false;
+		for (int i = 0; i < m_size; ++i)
+			m_harmonic_spectrum[size_t(i)] = std::complex<float>(m_first[size_t(i)], m_ring[size_t((m_ring_at + i) % m_size)] * m_window[size_t(i)]);
+		fft(m_harmonic_spectrum);
+		std::vector<float> &first = m_magnitudes[size_t(m_frames % KEPT_FRAMES)];
+		std::vector<float> &second = m_magnitudes[size_t((m_frames + 1) % KEPT_FRAMES)];
+		first.resize(size_t(m_top - m_bottom));
+		second.resize(size_t(m_top - m_bottom));
+		for (int k = m_bottom; k < m_top; ++k) {
+			const std::complex<float> x = m_harmonic_spectrum[size_t(k)], y = std::conj(m_harmonic_spectrum[size_t(m_size - k)]);
+			const std::complex<float> a = x + y, b = x - y;   /* twice each frame's, the second's turned a quarter */
+			first[size_t(k - m_bottom)] = 0.5f * magnitude(a);
+			second[size_t(k - m_bottom)] = 0.5f * magnitude(b);
+		}
+		m_frames += 2;
+		while (m_next_frame + HARMONIC_SPAN / 2 < m_frames) harmonic_frame(m_next_frame++);
+	}
+	/* The median of p[0] to p[8], which it reorders: Paeth's network in
+	 * Devillard's order, 19 exchanges and no branch. */
+	static float median_of_9(float *p) {
+		auto sort = [p](int a, int b) {
+			const float low = std::min(p[a], p[b]);
+			p[b] = std::max(p[a], p[b]);
+			p[a] = low;
+		};
+		sort(1, 2); sort(4, 5); sort(7, 8); sort(0, 1); sort(3, 4); sort(6, 7); sort(1, 2); sort(4, 5); sort(7, 8);
+		sort(0, 3); sort(5, 8); sort(4, 7); sort(3, 6); sort(1, 4); sort(2, 5); sort(4, 7); sort(4, 2); sort(6, 4); sort(4, 2);
+		return p[4];
+	}
+	/* Frame u's notes, each bin as far as its median across time
+	 * outweighs its median across bins (a Wiener mask). */
+	void harmonic_frame(int64_t u) {
+		constexpr int half = HARMONIC_SPAN / 2;
+		const std::vector<float> &here = m_magnitudes[size_t(u % KEPT_FRAMES)];
+		/* The frames about it, none before the first or after the last. */
+		const float *frames[HARMONIC_SPAN];
+		for (int i = 0; i < HARMONIC_SPAN; ++i) {
+			const int64_t t = u - half + i;
+			frames[i] = t >= 0 && t < m_frames ? m_magnitudes[size_t(t % KEPT_FRAMES)].data() : nullptr;
+		}
+		float around[HARMONIC_SPAN];
+		for (const bin_t &bin : m_bins) {
+			const int b = bin.k - m_bottom;
+			for (int i = 0; i < HARMONIC_SPAN; ++i) around[i] = frames[i] ? frames[i][b] : 0.0f;
+			const float across_time = median_of_9(around);
+			for (int i = 0; i < HARMONIC_SPAN; ++i) {
+				const int q = b - half + i;
+				around[i] = q >= 0 && q < int(here.size()) ? here[size_t(q)] : 0.0f;
+			}
+			const float across_bins = median_of_9(around);
+			const float h2 = across_time * across_time, p2 = across_bins * across_bins;
+			if (h2 + p2 > 0) m_harmonic_sum[size_t(bin.note)] += here[size_t(b)] * h2 / (h2 + p2);
+		}
+		if (u % 4 == 3 && size_t(u / 4) < m_pending.size()) {
+			key_block(size_t(u / 4), m_harmonic_sum);
+			m_harmonic_sum = {};
+		}
+	}
 	const int m_every;
 	const int m_size;
 	int m_skipped = 0;
 	section_t m_low[2] = {};
 	std::vector<bin_t> m_bins;
-	std::vector<float> m_block;
-	std::vector<std::complex<float>> m_spectrum;
+	int m_in_block = 0;
+	double m_block_power = 0;
 	std::vector<float> m_window;
+	std::vector<pending_t> m_pending;
+	/* the harmonic part's */
+	std::vector<float> m_ring, m_first;
+	bool m_holding = false;
+	std::vector<std::complex<float>> m_harmonic_spectrum;
+	/* the frames the median across time takes, and the one a pair
+	 * brings past them */
+	static constexpr int KEPT_FRAMES = HARMONIC_SPAN + 1;
+	std::array<std::vector<float>, KEPT_FRAMES> m_magnitudes;
+	std::array<float, 12> m_harmonic_sum{};
+	int m_ring_at = 0, m_since = 0, m_bottom = 0, m_top = 0;
+	int64_t m_frames = 0, m_next_frame = 0;
+	/* the bass's */
+	section_t m_bass_low[2] = {};
+	int m_bass_every = 1, m_bass_skipped = 0;
+	std::vector<resonator_t> m_resonators;
+	int m_held_every = 1, m_held_skipped = 0, m_held_at = 0;
+	std::vector<double> m_powers;   /* the last blocks' mean squares, round */
+	size_t m_power_at = 0;
 };
 
 /* A band's rises from its energy a hop: in log magnitude, down to some
@@ -400,8 +614,15 @@ onsets_t onsets(snurra_source &source, int rate, const std::function<bool()> &st
 	found.all = standing_out(flux);
 	found.body = standing_out(body);
 	for (size_t b = 0; b < BANDS; ++b) found.bands[b] = rises_of(energy[b], rate);
+	chroma.finish();
+	if (chroma.strength < KEY_STRENGTH) {
+		qCDebug(beats_log, "the notes heard too faint for a key: %.3f a block, under %.2f", chroma.strength, KEY_STRENGTH);
+		std::fill(chroma.notes, chroma.notes + 12, 0.0);
+		for (std::array<float, 12> &block : chroma.key_blocks) block.fill(0.0f);
+	}
 	std::copy(chroma.notes, chroma.notes + 12, found.notes);
 	found.blocks = std::move(chroma.blocks);
+	found.key_blocks = std::move(chroma.key_blocks);
 	found.loudness_known = loud.integrated(found.loudness);
 	found.peak = loud.peak;
 	return found;
@@ -663,15 +884,18 @@ static snurra_beat_grid grid_of(const onsets_t &found, int rate, const std::func
  * it.
  */
 /*
- * The key whose profile the notes match best: Krumhansl and Kessler's
- * probe-tone ratings, how well each note of the scale is heard to fit a
- * major and a minor key, correlated with the notes at all 24 rotations.
+ * The key whose profile the notes match best: how often each note of
+ * the scale sounds in a major and a minor key, correlated with the
+ * notes at all 24 rotations.
  * None where the best fit is weak -- noise, a drum loop -- since a key
  * shown is a key mixed by.
  */
 double snurra_key_fit(const double notes[12], int key) {
-	static const double MAJOR[12] = { 6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88 };
-	static const double MINOR[12] = { 6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17 };
+	/* Faraldo's "braw" (2017, Essentia's), from electronic dance music
+	 * (#key-bass): Krumhansl's read a fifth off and the other mode
+	 * more often on the holder's music. */
+	static const double MAJOR[12] = { 1.0000, 0.1573, 0.4200, 0.1570, 0.5296, 0.3669, 0.1632, 0.7711, 0.1676, 0.3827, 0.2113, 0.2965 };
+	static const double MINOR[12] = { 1.0000, 0.2330, 0.3615, 0.3905, 0.2925, 0.3777, 0.1961, 0.7425, 0.2701, 0.2161, 0.4228, 0.2272 };
 	if (key < 0 || key >= 24) return 0;
 	const double *profile = key < 12 ? MAJOR : MINOR;
 	const int tonic = key % 12;
@@ -721,13 +945,16 @@ namespace {
  * with a triad in them, vote; where the relative has more votes than
  * the key, and fits the whole nearly as well (ENDS_MARGIN), it is the
  * key. A drum intro, a silence, a fade are passed over: a block counts
- * only where a triad fits it (TRIAD_FIT). The margin as measured: the
- * bench's i VI III VII fit their relative major 0.15 to 0.18 better
- * than their own key (0.12 left four of the 24 wrong), where the
- * cadences' I IV V I put the relative 0.43 to 0.45 under.
+ * only where a triad fits it (TRIAD_FIT). The margin as measured: with
+ * the bass and Faraldo's profile (#key-bass) the bench's i VI III VII
+ * fit their relative major 0.13 to 0.33 better than their own key (0.25,
+ * the margin before them, left ten of the 24 wrong), where the minor
+ * cadences' i iv v i put the relative 0.40 to 0.59 under and the major
+ * ones' I IV V I 0.65 to 0.74; I V vi IV, 0.30 to 0.40, opens on its
+ * own key and so is never asked.
  */
 constexpr double ENDS_SECONDS = 1.5;
-constexpr double ENDS_MARGIN = 0.25;
+constexpr double ENDS_MARGIN = 0.36;
 constexpr double TRIAD_FIT = 0.6;
 
 /* The triad that best fits `notes`, as a key's number: its root and
@@ -1068,7 +1295,7 @@ void snurra_fft(std::vector<std::complex<float>> &data) { fft(data); }
 snurra_beat_grid snurra_find_beats(snurra_source &source, int rate, const std::function<bool()> &stop) {
 	const onsets_t found = onsets(source, rate, stop);
 	double fit = 0;
-	const int key = mode_by_its_ends(found.blocks, rate, found.notes, key_of(found.notes, fit), fit);
+	const int key = mode_by_its_ends(found.key_blocks, rate, found.notes, key_of(found.notes, fit), fit);
 	snurra_beat_grid grid = find_grid(found, rate, stop);
 	on_the_beat(found, grid);
 	grid.key = key;
@@ -1077,7 +1304,7 @@ snurra_beat_grid snurra_find_beats(snurra_source &source, int rate, const std::f
 	grid.loudness_known = found.loudness_known;
 	grid.peak = found.peak;
 	if (!(stop && stop())) catchy_of(found.blocks, grid, rate);
-	if (!(stop && stop())) grid.key_parts = key_parts_of(found.blocks, grid, rate);
+	if (!(stop && stop())) grid.key_parts = key_parts_of(found.key_blocks, grid, rate);
 	grid.pulse = pulse_of(found, rate, stop);
 	grid.syncopation = syncopation_of(found, grid);
 	return grid;
@@ -1442,7 +1669,7 @@ int tempo_version(const QString &path) {
 /* 2: where it moves within the track, its parts after the fit; 3: a key
  * or its relative by where its harmony opens and closes
  * (mode_by_its_ends), and no part moving to its relative. */
-constexpr uint16_t KEY_VERSION = 3;
+constexpr uint16_t KEY_VERSION = 4;
 constexpr uint16_t LOUDNESS_VERSION = 1;
 constexpr uint16_t CATCHY_VERSION = 1;
 constexpr uint16_t SYNCOPATION_VERSION = 1;
