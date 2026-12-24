@@ -177,6 +177,7 @@ private slots:
 	void a_lane_dragged_later_starts_later_on_the_beat();
 	void tiles_are_as_wide_as_their_time_on_the_timeline();
 	void a_width_the_person_set_is_kept();
+	void a_fresh_window_is_wide_enough_to_use();
 	void a_trains_next_tile_dragged_comes_in_on_the_beat();
 	void a_trains_head_dragged_takes_the_train_with_it();
 	void loop_plays_again_from_the_start();
@@ -2871,6 +2872,41 @@ void embed_test::a_width_the_person_set_is_kept() {
 	emit c->close_requested(c);
 	QTest::qWait(300);
 	QCOMPARE(node.width(), chosen);
+}
+
+/*
+ * A window fitting itself is a third of the screen wide, at least 32 lines
+ * of its text, at most two thirds (the evaluation of 2026-12-24: one with
+ * one or two tracks opened at its tiles' least widths, too narrow to
+ * use): fresh with one track or a train of two, and after a track is
+ * taken out, which narrows it only that far.
+ */
+void embed_test::a_fresh_window_is_wide_enough_to_use() {
+	auto timed = [](const QString &name, int row, int column, qint64 seconds) {
+		snurra_tile_state state = placed(name, row, column);
+		state.duration_us = seconds * 1000000;
+		return state;
+	};
+	for (int tracks = 1; tracks <= 2; ++tracks) {
+		snurra_node node;
+		snurra_tile *a = node.add_tile(timed(QStringLiteral("a"), 0, 0, 40));
+		snurra_tile *b = tracks > 1 ? node.add_tile(timed(QStringLiteral("b"), 0, 1, 30)) : nullptr;
+		node.adjustSize();   /* as a launch does, before it is shown */
+		node.show();
+		QVERIFY(QTest::qWaitForWindowExposed(&node));
+		QTRY_VERIFY_WITH_TIMEOUT(a->length_frames() > 0 && (!b || b->length_frames() > 0), 3000);
+		QTest::qWait(300);
+		const int screen = node.screen()->availableGeometry().width();
+		const int least = std::min(screen * 2 / 3, std::max(screen / 3, 32 * node.fontMetrics().height()));
+		QVERIFY2(node.width() >= least && node.width() <= screen,
+		         qPrintable(QStringLiteral("%1 tracks: %2 px wide, least %3, the screen %4").arg(tracks).arg(node.width()).arg(least).arg(screen)));
+		if (!b) continue;
+		const int was = node.width();
+		emit b->close_requested(b);
+		QTest::qWait(300);
+		QVERIFY2(node.width() >= least && node.width() <= was,
+		         qPrintable(QStringLiteral("a track closed: %1 px wide, least %2, was %3").arg(node.width()).arg(least).arg(was)));
+	}
 }
 
 void embed_test::a_lane_dragged_later_starts_later_on_the_beat() {

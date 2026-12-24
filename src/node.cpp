@@ -1299,10 +1299,19 @@ void snurra_node::update_strips() {
 		 * target window by where it is, and one moved and reshaped under
 		 * the pointer lost the drag (a tile dragged onto another window
 		 * did not join); and on Wayland a window cannot place itself. The
-		 * column then grows the window to the right, as the timeline needs. */
-		if (isWindow() && isVisible() && !m_width_chosen && (!shown || !m_preview_by_drag)) {
+		 * column then grows the window to the right, by its width. */
+		if (isWindow() && isVisible() && !m_width_chosen) {
 			m_resizing_self = true;
-			if (shown) {
+			if (shown && m_preview_by_drag) {
+				/* Grown to the right by the column, the lanes where they
+				 * were on the screen: a window with room to spare -- its
+				 * least width (least_width) -- gave the column its lanes'
+				 * room, and they moved right under the pointer, the time
+				 * pointed at with them. */
+				m_before_strips = geometry();
+				resize(width() + across, height());
+				qCDebug(node_log, "the window grown right by the strips' %d px under a drag and drop: %dx%d", across, width(), height());
+			} else if (shown) {
 				/* Grown to the left by the column, the lanes where they
 				 * were on the screen and the window's right edge too: a
 				 * window let go over the player's end found the player
@@ -1576,13 +1585,39 @@ void snurra_node::widen_for_timeline(bool may_narrow) {
 	if (let_go > 0) wanted = std::max(wanted, width() + let_go - m_lanes->room);
 	const QScreen *on = screen();
 	const int most = on ? on->availableGeometry().width() : wanted;
-	const int width_now = std::min(std::max(may_narrow ? std::max(minimumSizeHint().width(), wanted) : width(), wanted), most);
+	const int least = may_narrow ? std::max(minimumSizeHint().width(), least_width(most)) : 0;
+	const int width_now = std::min(std::max(may_narrow ? std::max(least, wanted) : width(), wanted), most);
+	if (may_narrow && width_now == least && least > wanted)
+		qCDebug(node_log, "the window fitted to its least width, %d px, its timeline asking %d of a %d px screen", least, wanted, most);
 	if (width_now != width()) {
 		m_resizing_self = true;
 		resize(width_now, height());
 		m_resizing_self = false;
 	}
 	keep_on_screen();
+}
+
+QSize snurra_node::sizeHint() const {
+	QSize hint = QWidget::sizeHint();
+	if (isWindow() && !m_tiles.isEmpty() && screen()) hint.setWidth(std::max(hint.width(), least_width(screen()->availableGeometry().width())));
+	return hint;
+}
+
+/*
+ * The least a window fitting itself is wide (the evaluation of
+ * 2026-12-24: one with one or two tracks opened too narrow to use -- 272
+ * px for one, 375 for a train of two, on a 1600 px screen -- its tiles at
+ * their least widths, a 40 s track six pixels a second and the panel's
+ * position slider a hundred): a third of the screen, and at least 32
+ * lines of its text where a third is less, but never more than two
+ * thirds. So a fresh window, and one narrowed where something went, is
+ * still one to use; a width a person set is kept below it. In the size
+ * hint too: a launch's adjustSize fitted the window to its tiles again
+ * (272 px under Xvfb, with the rule in widen_for_timeline alone).
+ */
+int snurra_node::least_width(int screen_width) const {
+	const int lines = 32 * fontMetrics().height();
+	return std::min(screen_width * 2 / 3, std::max(screen_width / 3, lines));
 }
 
 /* On the screen: grown from where it was opened -- at the pointer -- its
@@ -4168,9 +4203,16 @@ static bool from_a_peer(const QMimeData *mime, const QString &own) {
  * replace it.
  */
 snurra_tile *snurra_node::tile_at(const QPoint &local, bool strips) const {
+	/* Measured on the window as it was before a lane shown coming
+	 * (preview_join) made it taller: under a pointer held still the window
+	 * grew down by the lane, the pointer was over the tile above it, which
+	 * the drop then replaced, the lane went, and the window shrank back --
+	 * in a window wider than its right edge's strip reaches (2026-12-24). */
+	const bool phantom = m_phantom_to > m_phantom_from && m_preview && m_preview->isVisible();
+	const int high = phantom ? std::max(1, height() - m_preview->height()) : height();
 	const int strip_x = qMax(fontMetrics().height() * 2, width() / 5);
-	const int strip_y = qMax(fontMetrics().height() * 2, height() / 5);
-	if (strips && (local.x() >= width() - strip_x || local.y() >= height() - strip_y)) return nullptr;
+	const int strip_y = qMax(fontMetrics().height() * 2, high / 5);
+	if (strips && (local.x() >= width() - strip_x || local.y() >= high - strip_y)) return nullptr;
 	/* A track scrolled under the strips, or past the edge, is not there. */
 	if (m_lanes->zoom > 1 && !m_lanes->geometry().contains(local)) return nullptr;
 	for (snurra_tile *tile : m_tiles)

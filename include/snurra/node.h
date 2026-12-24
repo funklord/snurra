@@ -133,6 +133,9 @@ public:
 	void stop_following();
 
 	int tile_count() const { return int(m_tiles.size()); }
+	/* At least its least width, a window's (least_width): so adjustSize,
+	 * as a launch's, fits it no narrower. */
+	QSize sizeHint() const override;
 #ifdef CONFIG_SNURRA_FOLLOWERS
 	/* The followers (follower_rack.h, project.md sec 3g) on this player's
 	 * lanes, as on the decks: the right-click's "Followers...". Made at
@@ -407,6 +410,7 @@ private:
 	int64_t lane_begin(int row) const;
 	void shift_lane(snurra_tile *tile, double pixels, bool done, bool snap);
 	void hold_scale();
+	int least_width(int screen_width) const;
 	void release_scale();
 	void cross_fade(snurra_tile *tile, bool in, qint64 length_us, bool done);
 	void cross_again(int row);

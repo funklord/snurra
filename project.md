@@ -1025,6 +1025,30 @@ does the same with a tile's playback:
   and the track come at the same place, the window 248 px before and
   after; a touch on the other track moves nothing. Tested in
   `a_file_dragged_over_a_player_is_shown_where_it_will_land`.
+  **And no narrower than a window to use** (2026-12-24, from an
+  evaluation: a window of one or two tracks opened at its tiles' least
+  widths -- 272 px for one, 375 for a train of two on a 1600 px screen, a
+  40 s track six pixels a second, the panel's position slider a hundred
+  pixels long): a window fitting itself, fresh or narrowed where
+  something went, is a third of its screen wide, at least 32 lines of its
+  text where a third is less (a phone's), never more than two thirds
+  (`least_width`; 533 px on 1600, 640 on 1920). Wider where the timeline
+  needs it, as before; a width a person set is kept, under it too. The
+  "tiny" of the killer feature is kept by the height, which the drawers
+  closed leave at a bar, a ruler and a lane; the third is an assumption,
+  the holder's to change (`a_fresh_window_is_wide_enough_to_use`; with
+  `least_width` 0, one track opens at 288 px of an 800 px screen). In the
+  size hint too, as a launch fits the window with adjustSize before it is
+  shown (under Xvfb it stood at 272 px with the rule in
+  `widen_for_timeline` alone). Two things a narrow window had hidden: a
+  file dragged to the bottom of one with room to spare showed its lane
+  below, the window grew down under the pointer, which was then over the
+  tile above -- to be replaced -- and the lane went: the bottom's strip is
+  measured on the window as it was before the lane shown coming
+  (`tile_at`). And the strips' column, coming under a drag and drop,
+  grows the window to the right by its width rather than taking the
+  lanes' room, which moved them under the pointer
+  (`the_strips_column_gives_back_what_it_took` failed on both).
   A whole window joined -- let go over a player, or dropped on
   Wayland -- arrives the same way, its lanes below, at the release point
   or the timeline's end where only an edge was near; a tile playing as
