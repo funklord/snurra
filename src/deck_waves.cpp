@@ -617,8 +617,11 @@ void snurra_deck_waves::paint_lane(QPainter &painter, int i, const deck &where, 
 		}
 		/* Beats, and bars of four taller, as the grid places them. */
 		if (where.beat > 0 && where.beat * pixels_a_second >= 4) {
-			const double left = where.seconds - middle / pixels_a_second;
-			const double right = where.seconds + (along - middle) / pixels_a_second;
+			/* Over the track only: before its start and past its end the
+			 * lane is empty, and a grid there read as beats to come in
+			 * silence (Xvfb, 2026-12-24, half of every paused lane). */
+			const double left = std::max(0.0, where.seconds - middle / pixels_a_second);
+			const double right = std::min(where.length > 0 ? where.length : HUGE_VAL, where.seconds + (along - middle) / pixels_a_second);
 			const int64_t k0 = int64_t(std::ceil((left - where.first) / where.beat));
 			const int64_t k1 = int64_t(std::floor((right - where.first) / where.beat));
 			QColor tick = text;

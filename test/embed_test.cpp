@@ -355,6 +355,7 @@ private slots:
 	void a_waveforms_look_is_chosen_and_kept();
 	void a_deck_standing_still_shows_the_peaks_that_come();
 	void the_lanes_mark_cues_and_loops_as_traktors_do();
+	void the_lanes_grid_stands_over_the_track_only();
 	void a_decks_effects_are_on_its_panel();
 	void a_decks_drums_and_parts_are_on_its_panel();
 	void a_touch_pad_plays_its_effect_where_it_is_touched();
@@ -6380,6 +6381,39 @@ void embed_test::the_players_waveform_is_fine_and_cheap_maximized() {
 	const double each = double(took.nsecsElapsed()) / 1e6 / FRAMES;
 	qInfo("the player's waveform at 1900 x 200: %.2f ms a frame", each);
 	QVERIFY2(each < 4, qPrintable(QStringLiteral("%1 ms a frame").arg(each)));
+}
+
+/*
+ * A lane's beats and bars over its track only: before its start and past
+ * its end the lane is empty, and a grid drawn there read as beats to come
+ * in silence -- half of every lane paused at its start (Xvfb, 2026-12-24).
+ */
+void embed_test::the_lanes_grid_stands_over_the_track_only() {
+	snurra_wave_style::shared().choose_colours(QStringLiteral("deck"));
+	auto plain = qScopeGuard([] { snurra_wave_style::shared().choose_colours(QString()); });
+	snurra_deck_waves waves;
+	waves.set_deck_count(1);
+	waves.resize(400, 80);
+	snurra_peak even;
+	even.all = 0.5f;
+	waves.set_peaks(0, 0, std::vector<snurra_peak>(size_t(4 * snurra_deck_waves::COLUMNS_A_SECOND), even));
+	snurra_deck_waves::deck where;
+	where.loaded = true;
+	where.seconds = 1;
+	where.length = 4;
+	where.beat = 0.5;
+	where.first = 0;
+	waves.fill = [&where](int, snurra_deck_waves::deck &into) { into = where; };
+	QImage shot(waves.size(), QImage::Format_RGB32);
+	waves.render(&shot);
+	/* Eight seconds across 400 pixels, the playhead at 200: the track from
+	 * 150 to 350, a bar at 50 (-2 s) and 250 (2 s), a beat at 375 (4.5 s). */
+	const QColor ground = waves.palette().color(QPalette::Base);
+	auto said = [&shot](int x, int y) { return QStringLiteral("%1 at %2, %3").arg(shot.pixelColor(x, y).name()).arg(x).arg(y).toUtf8(); };
+	QVERIFY2(shot.pixelColor(250, 40) != shot.pixelColor(255, 40), said(250, 40).constData());   /* a bar over the track */
+	QVERIFY2(shot.pixelColor(50, 40) == ground, said(50, 40).constData());                        /* none before it */
+	QVERIFY2(shot.pixelColor(100, 5) == ground, said(100, 5).constData());
+	QVERIFY2(shot.pixelColor(375, 5) == ground, said(375, 5).constData());                        /* nor after it */
 }
 
 /*
