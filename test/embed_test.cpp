@@ -76,6 +76,7 @@
 
 #include "step_back.h"
 #include "qtkit/qtkit_back_key.h"
+#include "qtkit/qtkit_fit.h"
 #include "snurra/in_window.h"
 #ifdef CONFIG_SNURRA_FOLLOWERS
 #include "snurra/follower_view.h"
@@ -429,6 +430,7 @@ private slots:
 	void a_press_on_the_ruler_seeks_there();
 	void a_lane_its_strip_silences_is_drawn_dimmed();
 	void a_lane_let_go_while_zoomed_leaves_the_window_as_wide();
+	void a_long_title_ends_in_an_ellipsis_the_whole_in_its_tooltip();
 	void a_beat_loop_plays_its_bars_again_seamlessly();
 	void a_loops_length_knob_turns_it_down_to_a_32nd_as_it_plays();
 	void a_controller_plays_the_touch_pad_across_up_and_by_its_touch();
@@ -1934,6 +1936,25 @@ void embed_test::a_lane_let_go_while_zoomed_leaves_the_window_as_wide() {
 	QTest::qWait(300);
 	QCOMPARE(node.width(), width);
 	QVERIFY2(std::abs(b->x() - a->x() - from_a - 60) <= 3, qPrintable(QStringLiteral("B %1 px from A, was %2").arg(b->x() - a->x()).arg(from_a)));
+}
+
+/*
+ * A tile's title row cuts a long title with an ellipsis, the whole in its
+ * tooltip (2026-12-24: "The Very Long Named Orchestra of Unreasonabl", cut
+ * at a letter's edge with nothing to say there was more).
+ */
+void embed_test::a_long_title_ends_in_an_ellipsis_the_whole_in_its_tooltip() {
+	const QString name = QStringLiteral("The Very Long Named Orchestra of Unreasonable Length Plays Again");
+	snurra_node node;
+	snurra_tile *a = node.add_tile(placed(name, 0, 0));
+	node.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&node));
+	/* No Q_OBJECT of its own: found as the label it is, then cast. */
+	qtkit_elided_label *title = dynamic_cast<qtkit_elided_label *>(a->findChild<QLabel *>(QStringLiteral("snurra-handle")));
+	QVERIFY(title);
+	title->resize(title->fontMetrics().horizontalAdvance(name) / 3, title->height());
+	QVERIFY2(title->shown().endsWith(QChar(0x2026)), qPrintable(title->shown()));
+	QVERIFY(a->title_tip().contains(name));
 }
 
 /*

@@ -1822,7 +1822,11 @@ a phone could never identify). **Identify**, a button in the
     its waveforms are under a veil of the window's colour, the name,
     marks and handles clear over it -- before, only the strip's M said
     so (`a_lane_its_strip_silences_is_drawn_dimmed`).
-  The bar's minimise and close have tooltips, as the rest of it had.
+  The bar's minimise and close have tooltips, as the rest of it had. A
+  tile's own title row (a lone tile's, a deck's) ends a long title in an
+  ellipsis, the whole and its source in the tooltip -- qtkit's elided
+  label, as the deck's head has it; a plain label cut it at a letter's
+  edge (`a_long_title_ends_in_an_ellipsis_the_whole_in_its_tooltip`).
   **Open, ranked (the comparison's gaps in this window, each with its
   cost in the dirigent sizes):** (1) a time range chosen on the ruler or
   the lanes, looped and played, and a track split or trimmed at the

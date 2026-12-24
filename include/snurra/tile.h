@@ -541,6 +541,7 @@ public:
 	 * dimmed, as an arranger greys a muted track's clips. */
 	void set_lane_silenced(bool silenced);
 	bool lane_silenced() const { return m_lane_silenced; }
+	QString title_tip() const;   /* the title row's tooltip */
 
 	/*
 	 * The drawers (project.md sec 3b): upward the video, downward the
@@ -725,6 +726,7 @@ private:
 	void hold_screen_awake(bool want);
 	QStringList m_subtitle_files;   /* a host's, offered first */
 	QPair<double, double> m_crossfade{ 0, 0 };   /* a train's: in and out, of the track */
+	void tip_title();
 	bool m_lane_silenced = false;                 /* its lane muted, or left out by a solo */
 	QToolButton *m_play;
 	QToolButton *m_listen = nullptr;

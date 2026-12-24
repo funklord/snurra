@@ -1,5 +1,6 @@
 #include "snurra/tile.h"
 #include "qtkit/qtkit_awake.h"
+#include "qtkit/qtkit_fit.h"
 #include "snurra/in_window.h"
 #include "snurra/eq_line.h"
 #include "snurra/eq_knobs.h"
@@ -1560,7 +1561,11 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 	 * its 64 hex digits otherwise (2026-11-14). */
 	const QString file_name = snurra_title_of(state.source);
 	const QString name = stem.isEmpty() ? file_name : file_name + QStringLiteral(" -- ") + stem;
-	m_title = new QLabel(name.isEmpty() ? state.source : name, this);
+	/* Cut with an ellipsis, the whole in its tooltip: a plain label cut a
+	 * long title at a letter's edge, "The Very Long Named Orchestra of
+	 * Unreasonabl", with nothing to say there was more (2026-12-24), as
+	 * the deck's head did. */
+	m_title = new qtkit_elided_label(name.isEmpty() ? state.source : name, this);
 	m_title_base = m_title->text();
 	/* Names shown another way (names.h): this one again, a chapter's
 	 * title after it as before. */
@@ -1570,6 +1575,7 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 		const QString was = m_title_base;
 		m_title_base = name.isEmpty() ? m_state.source : name;
 		m_title->setText(m_title->text().replace(0, was.size(), m_title_base));
+		tip_title();
 		/* In a window the bar is hidden and the waveform's corner is the
 		 * name shown: renamed there too, not at the next chapter. */
 		if (!m_bar_shown && m_waveform) m_waveform->set_name(m_title->text());
@@ -1611,7 +1617,7 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 	}
 	m_title->setObjectName(QStringLiteral("snurra-handle"));
 	m_title->setCursor(Qt::OpenHandCursor);
-	m_title->setToolTip(state.source);
+	tip_title();
 	m_title->setMinimumWidth(1);
 	m_title->installEventFilter(this);
 	top->addWidget(m_title, 1);
@@ -4093,6 +4099,13 @@ void snurra_tile::set_crossfade(double in, double out) {
 	m_waveform->set_crossfade(in, out);
 }
 
+/* The title's tooltip: the whole of it, which the row may cut, and the
+ * source it names where that says more. */
+void snurra_tile::tip_title() {
+	const QString whole = m_title->text();
+	m_title->setToolTip(whole == m_state.source ? whole : whole + QLatin1Char('\n') + m_state.source);
+}
+
 void snurra_tile::set_lane_silenced(bool silenced) {
 	if (silenced == m_lane_silenced) return;
 	m_lane_silenced = silenced;
@@ -4615,6 +4628,8 @@ QString snurra_tile::title() const {
 	return m_title->text();
 }
 
+QString snurra_tile::title_tip() const { return m_title->toolTip(); }
+
 void snurra_tile::set_place(int row, int column) {
 	m_state.row = row;
 	m_state.column = column;
@@ -4773,6 +4788,7 @@ void snurra_tile::tick() {
 			m_chapter_shown = now;
 			const QString title = now >= 0 ? m_chapters[size_t(now)].title : QString();
 			m_title->setText(title.isEmpty() ? m_title_base : m_title_base + QStringLiteral(" -- ") + title);
+			tip_title();
 			if (!m_bar_shown) m_waveform->set_name(m_title->text());
 		}
 	}
