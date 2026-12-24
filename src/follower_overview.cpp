@@ -47,6 +47,11 @@ bool chords_in(const snurra_follower_rack *rack, int64_t bar, snurra_chord_bar &
 }
 }
 
+QColor snurra_follower_overview::dimmed(const QColor &text, const QColor &ground) {
+	/* Two parts the text's to one the ground's. */
+	return QColor::fromRgbF((2 * text.redF() + ground.redF()) / 3, (2 * text.greenF() + ground.greenF()) / 3, (2 * text.blueF() + ground.blueF()) / 3);
+}
+
 QString snurra_chord_name(uint16_t mask) {
 	if (!mask) return QString();
 	/* The shapes tried on each root, the fullest first: a seventh's
@@ -216,6 +221,10 @@ void snurra_follower_overview::paintEvent(QPaintEvent *) {
 	painter.setRenderHint(QPainter::Antialiasing);
 	painter.fillRect(rect(), palette().color(QPalette::Base));
 	const QColor text = palette().color(QPalette::Text), faint = palette().color(QPalette::Disabled, QPalette::Text), play = palette().color(QPalette::Highlight);
+	/* Words that are not lit: between the text and the ground, not the
+	 * disabled text, which on a light desktop all but vanished -- "bass",
+	 * "drums" in near-white on white (seen 2026-12-24). */
+	const QColor quiet = dimmed(text, palette().color(QPalette::Base));
 	const QStringList words = m_rack->devices();
 	const int head = head_high(), left = name_wide();
 	snurra_follower *lead = m_going ? leading() : nullptr;
@@ -226,11 +235,11 @@ void snurra_follower_overview::paintEvent(QPaintEvent *) {
 		snurra_follower_panel *panel = m_rack->panel(words[i]);
 		const bool on = panel && panel->on();
 		if (on) painter.fillRect(name.adjusted(1, 1, -1, -1), play.darker(140));
-		painter.setPen(on ? palette().color(QPalette::HighlightedText) : faint);
+		painter.setPen(on ? palette().color(QPalette::HighlightedText) : quiet);
 		painter.drawText(name.adjusted(4, 0, -2, -2), Qt::AlignLeft | Qt::AlignVCenter, m_rack->short_name(words[i]));
 		if (QAbstractSlider *level = panel ? panel->slider("level") : nullptr) {
 			const double share = double(level->value() - level->minimum()) / double(std::max(1, level->maximum() - level->minimum()));
-			painter.fillRect(QRectF(name.left() + 4, name.bottom() - 1, (name.width() - 8) * share, 2), on ? text : faint);
+			painter.fillRect(QRectF(name.left() + 4, name.bottom() - 1, (name.width() - 8) * share, 2), on ? text : quiet);
 		}
 		painter.setPen(faint);
 		painter.drawLine(QPointF(0, name.bottom() + 0.5), QPointF(width(), name.bottom() + 0.5));
@@ -238,6 +247,7 @@ void snurra_follower_overview::paintEvent(QPaintEvent *) {
 	painter.setPen(faint);
 	painter.drawLine(QPointF(left - 0.5, 0), QPointF(left - 0.5, height()));
 	if (!lead) {
+		painter.setPen(quiet);
 		painter.drawText(QRect(left + 4, 0, width() - left - 8, head), Qt::AlignLeft | Qt::AlignVCenter,
 		                 tr("Turn a follower on by its name, and play a deck with beats: what each will play shows here"));
 		return;
@@ -290,7 +300,7 @@ void snurra_follower_overview::paintEvent(QPaintEvent *) {
 		if (!chord.isEmpty() && chord != chord_before) said += (said.isEmpty() ? QString() : QStringLiteral(" ")) + chord;
 		chord_before = chord;
 		if (!said.isEmpty()) {
-			painter.setPen(begins ? text : faint);
+			painter.setPen(begins ? text : quiet);
 			painter.drawText(QPointF(x + 3, fontMetrics().ascent() + 1), said);
 		}
 	}

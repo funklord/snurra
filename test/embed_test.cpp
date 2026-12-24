@@ -320,6 +320,7 @@ private slots:
 	void the_rack_is_a_row_or_a_stack_and_folds();
 	void the_racks_overview_shows_every_follower_on_the_bars_to_come();
 	void a_followers_knobs_say_their_values_and_reset();
+	void a_followers_words_read_on_a_light_and_a_dark_desktop();
 	void a_knobs_caption_reads_on_its_face_and_fits_it();
 	void the_browsers_fields_are_the_persons();
 	void a_mix_opens_into_its_tracks_in_the_browser();
@@ -16001,6 +16002,55 @@ QColor most_off(const QImage &image, const QRect &area, const QColor &ground) {
 			if (image.rect().contains(x, y) && contrast_of(image.pixelColor(x, y), ground) > contrast_of(most, ground)) most = image.pixelColor(x, y);
 	return most;
 }
+}
+
+/*
+ * A word lit over a turned knob, and the overview's names of followers
+ * that are off, read on a light desktop as on a dark one: lit in the
+ * highlight made lighter, a turned knob's word was a pale blue on pale
+ * grey, and the names and a device's view's "Off" in the disabled text
+ * all but white on white (seen on a virtual screen, 2026-12-24). Each at 3 to 1 at least, WCAG's for
+ * large or bold text, so short of the 4.5 for body text a small word is
+ * not held to.
+ */
+void embed_test::a_followers_words_read_on_a_light_and_a_dark_desktop() {
+#ifdef CONFIG_SNURRA_FOLLOWERS
+	auto forget = [] {
+		for (const char *group : { "followers", "bass" }) QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QLatin1String(group));
+	};
+	forget();
+	auto clean = qScopeGuard(forget);
+	const QPalette was = QApplication::palette();
+	auto restore = qScopeGuard([was] { QApplication::setPalette(was); });
+	for (const bool dark : { false, true }) {
+		QApplication::setPalette(dark ? qtkit_dark_palette() : QApplication::style()->standardPalette());
+		snurra_follower_rack rack(nullptr, nullptr);
+		rack.resize(1000, 700);
+		rack.show();
+		QVERIFY(QTest::qWaitForWindowExposed(&rack));
+		QAbstractSlider *busy = rack.findChild<QAbstractSlider *>(QStringLiteral("snurra-bass-density"));
+		QLabel *said = rack.findChild<QLabel *>(QStringLiteral("snurra-bass-density-said"));
+		QVERIFY(busy && said);
+		busy->setValue(busy->value() == 70 ? 71 : 70);
+		const QColor lit = said->palette().color(QPalette::WindowText), ground = said->palette().color(QPalette::Window);
+		QVERIFY2(contrast_of(lit, ground) >= 3, qPrintable(QStringLiteral("%1: a lit word %2 on %3, %4 to 1").arg(dark ? "dark" : "light", lit.name(), ground.name()).arg(contrast_of(lit, ground), 0, 'f', 2)));
+		snurra_follower_overview *overview = rack.findChild<snurra_follower_overview *>();
+		QVERIFY(overview && overview->isVisible());
+		const QImage drawn = overview->grab().toImage();
+		const QColor base = overview->palette().color(QPalette::Base);
+		/* The name's own part, above the level's line under it. */
+		const QColor name = most_off(drawn, overview->name_rect(0).adjusted(2, 1, -2, -4), base);
+		QVERIFY2(contrast_of(name, base) >= 3, qPrintable(QStringLiteral("%1: a name off %2 on %3, %4 to 1").arg(dark ? "dark" : "light", name.name(), base.name()).arg(contrast_of(name, base), 0, 'f', 2)));
+		/* And a device's own view saying it is off. */
+		QWidget *view = rack.findChild<QWidget *>(QStringLiteral("snurra-bass-view"));
+		QVERIFY(view && view->isVisible());
+		const QColor off = most_off(view->grab().toImage(), view->rect(), base);
+		QVERIFY2(contrast_of(off, base) >= 3, qPrintable(QStringLiteral("%1: \"Off\" %2 on %3, %4 to 1").arg(dark ? "dark" : "light", off.name(), base.name()).arg(contrast_of(off, base), 0, 'f', 2)));
+	}
+	forget();
+#else
+	QSKIP("built without the followers (CONFIG_SNURRA_FOLLOWERS)");
+#endif
 }
 
 /*

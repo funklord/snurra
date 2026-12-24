@@ -503,6 +503,14 @@ QString snurra_follower_panel::value_text(const char *name) const {
 	return QString();
 }
 
+/* The highlight, lighter on a dark window and darker on a light one: on
+ * the light one Qt's highlight made lighter was a pale blue on pale grey,
+ * the word all but gone (seen 2026-12-24). */
+QColor snurra_follower_panel::lit_colour() const {
+	const QColor highlight = palette().color(QPalette::Highlight);
+	return palette().color(QPalette::Window).lightnessF() > 0.5f ? highlight.darker(150) : highlight.lighter(130);
+}
+
 void snurra_follower_panel::mark(const knob_t &one, bool value_shown) {
 	if (!one.said) return;
 	const int value = one.knob->value();
@@ -511,7 +519,7 @@ void snurra_follower_panel::mark(const knob_t &one, bool value_shown) {
 	/* Lit where it is turned from its default: which knobs are a choice
 	 * of the person's, at a glance. */
 	QPalette lit = palette();
-	if (turned) lit.setColor(QPalette::WindowText, palette().color(QPalette::Highlight).lighter(130));
+	if (turned) lit.setColor(QPalette::WindowText, lit_colour());
 	one.said->setPalette(lit);
 	one.knob->setToolTip(turned ? tr("%1 -- now %2, made at %3").arg(one.says, shown(one, value), shown(one, one.home))
 	                            : tr("%1 -- now %2, as made").arg(one.says, shown(one, value)));

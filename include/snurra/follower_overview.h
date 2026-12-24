@@ -30,6 +30,8 @@ public:
 	explicit snurra_follower_overview(snurra_follower_rack *rack, QWidget *parent = nullptr);
 	QSize sizeHint() const override;
 	QSize minimumSizeHint() const override;
+	/* The colour of a word not lit: between `text` and its `ground`. */
+	static QColor dimmed(const QColor &text, const QColor &ground);
 
 	/* For a test and for a press: where a lane is, its name's part, and the
 	 * beat at `x` across, counted from the bars' first. */

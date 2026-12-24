@@ -12,6 +12,7 @@
 #include "snurra/clock.h"
 #include "snurra/controls.h"
 #include "snurra/follower.h"
+#include "snurra/follower_overview.h"
 #include "snurra/in_window.h"
 
 namespace {
@@ -63,10 +64,13 @@ void snurra_follower_view::paintEvent(QPaintEvent *) {
 	painter.setRenderHint(QPainter::Antialiasing);
 	painter.fillRect(rect(), palette().color(QPalette::Base));
 	const QColor text = palette().color(QPalette::Text), faint = palette().color(QPalette::Disabled, QPalette::Text), play = palette().color(QPalette::Highlight);
+	/* Its words as the overview's, not in the disabled text, which on a
+	 * light desktop all but vanished (2026-12-24). */
+	const QColor quiet = snurra_follower_overview::dimmed(text, palette().color(QPalette::Base));
 	snurra_follower *one = m_follower ? m_follower() : nullptr;
 	const int top = said_height();
 	if (!m_going || !one) {
-		painter.setPen(faint);
+		painter.setPen(quiet);
 		painter.drawText(rect().adjusted(4, 0, -4, 0), Qt::AlignCenter | Qt::TextWordWrap, one && one->on() ? tr("Nothing with a beat is heard") : tr("Off"));
 		return;
 	}
@@ -119,7 +123,7 @@ void snurra_follower_view::paintEvent(QPaintEvent *) {
 	const int wide = fontMetrics().horizontalAdvance(said);
 	if (wide + 8 < width() / 2) {
 		painter.fillRect(QRect(width() - wide - 8, 0, wide + 8, top - 1), palette().color(QPalette::Base));
-		painter.setPen(faint);
+		painter.setPen(quiet);
 		painter.drawText(QRect(0, 0, width() - 4, top), Qt::AlignRight | Qt::AlignVCenter, said);
 	}
 }

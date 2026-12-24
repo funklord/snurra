@@ -106,6 +106,8 @@ public:
 	/* A knob's value, as it stands, and as it reads on it. */
 	int value(const char *name) const;
 	QString value_text(const char *name) const;
+	/* The colour of a word lit: its knob turned from where it was made. */
+	QColor lit_colour() const;
 	/* Every knob and the instrument back at their defaults, keeping
 	 * nothing; the level and the dynamics, the mix's, are left. False
 	 * where all were there already. */
