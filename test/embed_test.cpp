@@ -270,6 +270,7 @@ private slots:
 	void a_phones_four_decks_show_a_section_at_a_time_each_for_a_finger();
 	void a_sections_name_is_in_the_readers_language();
 	void a_compact_decks_tools_stand_whole_in_their_row();
+	void four_decks_fit_a_900_high_screen_in_snurras_layout();
 	void a_phones_browser_scrolls_under_a_finger_and_stays();
 	void nothing_on_a_phone_opens_a_window_of_its_own();
 	void a_dialog_over_a_phones_view_is_closed_by_its_button_and_by_back();
@@ -11594,6 +11595,54 @@ void embed_test::a_compact_decks_tools_stand_whole_in_their_row() {
 #endif
 }
 
+/* Four decks in snurra's own layout on a 1600 x 900 screen, its window a
+ * title bar less: the window was 1072 high, and the crossfader and the
+ * music under the screen's edge (2026-12-24). Every deck's controls whole
+ * there, and the crossfader in sight. */
+void embed_test::four_decks_fit_a_900_high_screen_in_snurras_layout() {
+#ifdef CONFIG_SNURRA_DJ
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("decks/layout"));
+	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("decks/layout")); });
+	QTemporaryDir dir;
+	const QString path = made_with_grid(dir, QStringLiteral("four.wav"), 20, 124, 4);
+	QVERIFY(!path.isEmpty());
+	snurra_dj dj;
+	dj.set_deck_count(4);
+	dj.choose_layout(QStringLiteral("snurra"));
+	const QSize screen(1600, 900 - 30);
+	dj.resize(screen);
+	dj.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&dj));
+	snurra_media media;
+	media.path = path;
+	for (int i = 0; i < 4; ++i) QVERIFY(dj.load(i, media));
+	QTest::qWait(300);
+	/* Sized again once loaded, as a person's window manager would: what
+	 * is asked is the window's least, not what it was first given. */
+	dj.resize(screen);
+	QTest::qWait(100);
+	if (qEnvironmentVariableIsSet("SNURRA_SHOTS")) dj.grab().save(QStringLiteral("%1/four-decks-1600.png").arg(qEnvironmentVariable("SNURRA_SHOTS")));
+	QVERIFY2(dj.minimumSizeHint().height() <= screen.height() && dj.size() == screen,
+	         qPrintable(QStringLiteral("four decks ask %1 x %2 and are %3 x %4").arg(dj.minimumSizeHint().width()).arg(dj.minimumSizeHint().height()).arg(dj.width()).arg(dj.height())));
+	QWidget *fader = dj.findChild<QWidget *>(QStringLiteral("snurra-crossfader"));
+	QVERIFY(fader && fader->isVisible());
+	QVERIFY2(dj.rect().contains(QRect(fader->mapTo(&dj, QPoint()), fader->size())), "the crossfader past the window's foot");
+	for (int i = 0; i < 4; ++i) {
+		QWidget *place = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-%1").arg(QChar(QLatin1Char(char('a' + i)))));
+		for (QToolButton *one : place->findChildren<QToolButton *>()) {
+			if (!one->isVisibleTo(&dj) || !one->isVisible()) continue;
+			QVERIFY2(one->height() >= one->minimumSizeHint().height() && QRect(QPoint(), place->size()).contains(QRect(one->mapTo(place, QPoint()), one->size())),
+			         qPrintable(QStringLiteral("deck %1: \"%2\" (%3) %4 x %5, asking %6 high").arg(QChar(QLatin1Char(char('A' + i)))).arg(one->text(), one->accessibleName()).arg(one->width()).arg(one->height()).arg(one->minimumSizeHint().height())));
+		}
+	}
+	/* And the music under them, a row of it at least. */
+	snurra_library *browser = dj.findChild<snurra_library *>();
+	QVERIFY(browser && browser->isVisible() && browser->mapTo(&dj, QPoint(0, browser->height())).y() <= dj.height());
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
+}
+
 void embed_test::a_phones_decks_fit_and_show_a_section_at_a_time() {
 #ifdef CONFIG_SNURRA_DJ
 	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("decks/layout"));
@@ -13444,7 +13493,7 @@ void embed_test::the_waveforms_layout_is_kept_as_chosen() {
 	snurra_deck_waves waves;
 	waves.set_deck_count(4);
 	QCOMPARE(waves.layout(), snurra_deck_waves::stacked);
-	QCOMPARE(waves.minimumHeight(), 4 * 40);
+	QCOMPARE(waves.minimumHeight(), 4 * 26);   /* four lanes 26 each, that four decks fit 900 px */
 	waves.choose_layout(QStringLiteral("vertical"));
 	QCOMPARE(waves.layout(), snurra_deck_waves::vertical);
 	QCOMPARE(waves.minimumHeight(), 240);

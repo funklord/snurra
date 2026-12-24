@@ -1488,6 +1488,14 @@ public:
 	 * has it; a build without even that has them in a column. */
 	void arrange_deck(dj_deck *deck) {
 		QString why;
+		/* Four in snurra's own layout, each folded to fit a 900-high
+		 * screen: unfolded they asked 1072 px, the crossfader and the
+		 * music under the screen's edge (2026-12-24). */
+		if (decks.size() > 2 && (layout_now.isEmpty() || layout_now == QLatin1String("snurra"))) {
+			QFile four(QStringLiteral(":/snurra/layout/snurra-four.ui"));
+			if (four.open(QIODevice::ReadOnly) && deck->lay_out(four.readAll(), &why)) return;
+			qCWarning(decks_log, "%s: four decks' own arrangement not read (%s): laid out as two are", qUtf8Printable(deck->objectName()), qUtf8Printable(why));
+		}
 		if (!deck_ui.isEmpty() && deck->lay_out(deck_ui, &why)) return;
 		if (deck->lay_out(snurra_dj::layout_file(QStringLiteral("snurra")), &why) || deck->layout()) return;
 		QHBoxLayout *row = new QHBoxLayout(deck);
@@ -6499,6 +6507,7 @@ void snurra_dj_private::fill_output_lights(snurra_deck_waves::lights_t &lights) 
 
 void snurra_dj::set_deck_count(int count) {
 	count = count >= 4 ? 4 : 2;
+	const qsizetype before = d->decks.size();
 	while (d->decks.size() > count) {
 		d->unload(int(d->decks.size()) - 1);
 		delete d->decks.takeLast();
@@ -6622,6 +6631,12 @@ void snurra_dj::set_deck_count(int count) {
 			}
 			snurra_exec_menu(&menu, deck, deck->mapToGlobal(at));
 		});
+	}
+	/* Two to four or back, in snurra's layout: each deck arranged anew,
+	 * folded for four (arrange_deck). */
+	if (d->decks.size() != before) {
+		qCDebug(decks_log, "%d decks, from %d: each arranged again", count, int(before));
+		for (dj_deck *deck : d->decks) d->arrange_deck(deck);
 	}
 	d->place_decks();
 	d->read_sides();

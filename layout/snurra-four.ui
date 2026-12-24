@@ -1,0 +1,133 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+ snurra's own deck for four decks (project.md sec 3f): snurra.ui's view,
+ its decks folded to fit a 900-high screen: a deck's rarely pressed tools
+ under its title, its tile's bar beside its effects, its jumps beside its
+ position under the tile. Only its "decks" is read, and only while
+ snurra.ui is the layout and there are four decks; it is no layout of its
+ own in the menu. With two, a deck is snurra.ui's, its rows one under
+ another, where they have the width.
+-->
+<ui version="4.0">
+ <class>snurra_four</class>
+ <widget class="QWidget" name="snurra_four">
+  <property name="geometry">
+   <rect><x>0</x><y>0</y><width>1280</width><height>800</height></rect>
+  </property>
+  <property name="windowTitle">
+   <string>snurra</string>
+  </property>
+  <layout class="QVBoxLayout" name="column" stretch="0,0,2,6,0,3">
+   <property name="spacing"><number>4</number></property>
+   <property name="leftMargin"><number>4</number></property>
+   <property name="topMargin"><number>4</number></property>
+   <property name="rightMargin"><number>4</number></property>
+   <property name="bottomMargin"><number>4</number></property>
+   <item>
+    <widget class="QWidget" name="lyrics" native="true"/>
+   </item>
+   <item>
+    <widget class="QWidget" name="set" native="true"/>
+   </item>
+   <item>
+    <widget class="QWidget" name="waves" native="true"/>
+   </item>
+   <item>
+    <widget class="QWidget" name="decks" native="true">
+     <layout class="QHBoxLayout" name="deck" stretch="1,0">
+      <property name="leftMargin"><number>2</number></property>
+      <property name="topMargin"><number>2</number></property>
+      <property name="rightMargin"><number>2</number></property>
+      <property name="bottomMargin"><number>2</number></property>
+      <item>
+       <layout class="QVBoxLayout" name="deck_parts" stretch="0,0,1,0">
+        <item>
+         <layout class="QGridLayout" name="head" columnstretch="1,0,0">
+          <property name="horizontalSpacing"><number>8</number></property>
+          <property name="verticalSpacing"><number>0</number></property>
+          <item row="0" column="0">
+           <widget class="QWidget" name="title" native="true"/>
+          </item>
+          <item row="1" column="0">
+           <widget class="QWidget" name="tools" native="true"/>
+          </item>
+          <item row="0" column="1">
+           <widget class="QWidget" name="bpm" native="true"/>
+          </item>
+          <item row="1" column="1">
+           <widget class="QWidget" name="key" native="true"/>
+          </item>
+          <item row="0" column="2">
+           <widget class="QWidget" name="time" native="true"/>
+          </item>
+          <item row="1" column="2">
+           <widget class="QWidget" name="transport" native="true"/>
+          </item>
+         </layout>
+        </item>
+        <item>
+         <layout class="QHBoxLayout" name="deck_fx" stretch="1,0">
+          <item>
+           <widget class="QWidget" name="fx" native="true"/>
+          </item>
+          <item>
+           <widget class="QWidget" name="bar" native="true"/>
+          </item>
+         </layout>
+        </item>
+        <item>
+         <widget class="QWidget" name="tile" native="true"/>
+        </item>
+        <item>
+         <layout class="QHBoxLayout" name="deck_foot" stretch="0,1">
+          <item>
+           <widget class="QWidget" name="jump" native="true"/>
+          </item>
+          <item>
+           <widget class="QWidget" name="position" native="true"/>
+          </item>
+         </layout>
+        </item>
+       </layout>
+      </item>
+      <item>
+       <widget class="QWidget" name="tempo" native="true"/>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <layout class="QHBoxLayout" name="bar" stretch="0,1,2,1,0">
+     <item>
+      <widget class="QWidget" name="buttons" native="true"/>
+     </item>
+     <item>
+      <spacer name="before_crossfader">
+       <property name="orientation">
+        <enum>Qt::Horizontal</enum>
+       </property>
+      </spacer>
+     </item>
+     <item>
+      <widget class="QWidget" name="crossfader" native="true"/>
+     </item>
+     <item>
+      <spacer name="after_crossfader">
+       <property name="orientation">
+        <enum>Qt::Horizontal</enum>
+       </property>
+      </spacer>
+     </item>
+     <item>
+      <widget class="QWidget" name="master_fx" native="true"/>
+     </item>
+    </layout>
+   </item>
+   <item>
+    <widget class="QWidget" name="browser" native="true"/>
+   </item>
+  </layout>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>

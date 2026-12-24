@@ -1,6 +1,7 @@
 <!DOCTYPE RCC><RCC version="1.0">
 <qresource prefix="/snurra/layout">
  <file>snurra.ui</file>
+ <file>snurra-four.ui</file>
  <file>traktor.ui</file>
  <file>serato.ui</file>
  <file>compact.ui</file>
