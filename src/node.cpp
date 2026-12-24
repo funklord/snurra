@@ -2551,7 +2551,7 @@ double snurra_node::tempo_matching(const snurra_beat_grid &grid, const snurra_ti
 /* This window's tracks, as an offer would give them, to `peer`, with the
  * pointer where it is: a preview of the join (preview_join), at most every
  * 30 ms, its waveform the first time. */
-void snurra_node::send_preview(const QString &peer, const QPoint &global, snurra_wire::side_t side, int index) {
+void snurra_node::send_preview(const QString &peer, const QPoint &global, int index) {
 	const qint64 now = snurra_clock_us();
 	if (peer == m_preview_peer && m_preview_socket && now - m_preview_sent_us < 30000) return;
 	bool first = false;
@@ -2567,7 +2567,6 @@ void snurra_node::send_preview(const QString &peer, const QPoint &global, snurra
 	snurra_wire::message m;
 	m.type = snurra_wire::PREVIEW;
 	m.path = m_path;
-	m.side = side;
 	m.frame = QRect(global, QSize(1, 1));
 	const QList<snurra_tile *> given = index >= 0 && index < m_tiles.size() ? QList<snurra_tile *>{ m_tiles.at(index) } : m_tiles;
 	for (snurra_tile *tile : given) m.states << tile->state();
@@ -2687,10 +2686,7 @@ void snurra_node::preview_join(const snurra_wire::message &m) {
 		const QPoint at = mapFromGlobal(m.frame.topLeft());
 		/* A track playing keeps its lane where it was, as it comes (take). */
 		int64_t begin = 0;
-		if (!head->playing) {
-			if (rect().contains(at)) begin = time_at_x(at.x());
-			else if (m.side == snurra_wire::RIGHT) begin = timeline_end();
-		}
+		if (!head->playing) begin = time_at_pointer(at);
 		begin += snurra_us_to_frames(head->lane_start_us, m_engine->rate());
 		double tempo = head->tempo > 0 ? head->tempo : 1;
 		snurra_beat_grid grid;
@@ -2837,13 +2833,12 @@ void snurra_node::leave_if_empty() {
 
 /* ---- giving ------------------------------------------------------------ */
 
-void snurra_node::offer(QLocalSocket *socket, const QString &token, snurra_wire::side_t side,
+void snurra_node::offer(QLocalSocket *socket, const QString &token,
                         const QList<snurra_tile *> &tiles, int deck, const QPoint &at) {
 	snurra_wire::message m;
 	m.type = snurra_wire::OFFER;
 	m.token = token;
 	m.path = m_path;   /* whose: where its preview stood, it comes */
-	m.side = side;
 	m.deck = deck;
 	if (!at.isNull()) m.frame = QRect(at, QSize(1, 1));
 	pending_give give;
@@ -2860,7 +2855,7 @@ void snurra_node::offer(QLocalSocket *socket, const QString &token, snurra_wire:
 	send(socket, m);
 }
 
-void snurra_node::merge_into(const QString &peer, snurra_wire::side_t side, int index, int deck, const QPoint &at) {
+void snurra_node::merge_into(const QString &peer, int index, int deck, const QPoint &at) {
 	/* A window following the decks' player holds no tracks of its own to
 	 * give: the decks hold them (follow). */
 	if (follows_decks()) return;
@@ -2869,8 +2864,8 @@ void snurra_node::merge_into(const QString &peer, snurra_wire::side_t side, int 
 	watch(socket);
 	const QString token = new_token();
 	const QList<snurra_tile *> tiles = index < 0 ? m_tiles : QList<snurra_tile *>{ m_tiles.at(index) };
-	connect(socket, &QLocalSocket::connected, this, [this, socket, token, side, tiles, deck, at] {
-		offer(socket, token, side, tiles, deck, at);
+	connect(socket, &QLocalSocket::connected, this, [this, socket, token, tiles, deck, at] {
+		offer(socket, token, tiles, deck, at);
 	});
 	connect(socket, &QLocalSocket::errorOccurred, this, [socket] { socket->deleteLater(); });
 	socket->connectToServer(peer);
@@ -3683,9 +3678,10 @@ void snurra_node::take(QLocalSocket *socket, const snurra_wire::message &m) {
 	const bool joining = !m_tiles.isEmpty();
 	int64_t begin = 0;
 	if (joining) {
-		const QPoint let_go = m.frame.isValid() ? mapFromGlobal(m.frame.topLeft()) : QPoint();
-		if (m.frame.isValid() && rect().contains(let_go)) begin = time_at_x(let_go.x());
-		else if (m.side == snurra_wire::RIGHT) begin = timeline_end();
+		/* No pointer said -- a handover asked for by message, not dragged,
+		 * which nothing in snurra sends a window today -- from the start,
+		 * a stack playing from one time. */
+		begin = m.frame.isValid() ? time_at_pointer(mapFromGlobal(m.frame.topLeft())) : 0;
 		/* Shown where it would come in, it comes in there (preview_join:
 		 * its begin, the first track's own lane start in it). */
 		if (m_taking_shown >= 0) {
@@ -3907,11 +3903,11 @@ void snurra_node::handle(QLocalSocket *socket, const snurra_wire::message &m) {
 			if (tile) tiles << tile;
 		if (it->expiry) it->expiry->deleteLater();
 		m_giving.erase(it);
-		offer(socket, m.token, snurra_wire::RIGHT, tiles, m.deck);
+		offer(socket, m.token, tiles, m.deck);
 		break;
 	}
 	case snurra_wire::MERGE_INTO:
-		merge_into(m.path, m.side, m.index, m.deck, m.frame.isValid() ? m.frame.topLeft() : QPoint());
+		merge_into(m.path, m.index, m.deck, m.frame.isValid() ? m.frame.topLeft() : QPoint());
 		break;
 	case snurra_wire::RELEASE:
 		release(m.index, m.frame.topLeft());
@@ -4004,7 +4000,7 @@ void snurra_node::handle_moved(snurra_tile *tile, const QPoint &global) {
 			/* Over another player: that one shows where it would come in. */
 			show_ghost(nullptr, -1);
 			mark(QRect());
-			send_preview(player, global, snurra_wire::RIGHT, int(m_tiles.indexOf(tile)));
+			send_preview(player, global, int(m_tiles.indexOf(tile)));
 		} else {
 			show_ghost(nullptr, -1);
 			end_preview();
@@ -4023,7 +4019,7 @@ void snurra_node::handle_moved(snurra_tile *tile, const QPoint &global) {
 		move(m_window_from + (global - m_drag_from));
 		const QString player = player_under(global);
 		if (!player.isEmpty()) {
-			send_preview(player, global, snurra_wire::RIGHT);
+			send_preview(player, global);
 			stand_aside(true);
 		} else {
 			end_preview();
@@ -4071,14 +4067,7 @@ void snurra_node::drag_out(snurra_tile *tile) {
 		release(int(m_tiles.indexOf(tile)), can_place_windows() ? QCursor::pos() : QPoint());
 }
 
-snurra_wire::side_t snurra_node::side_at(const QPoint &local) const {
-	/* The nearer of the right edge and the bottom, as a share of each. */
-	const double right = double(width() - local.x()) / qMax(1, width());
-	const double below = double(height() - local.y()) / qMax(1, height());
-	return right <= below ? snurra_wire::RIGHT : snurra_wire::BELOW;
-}
-
-void snurra_node::hint_drop(bool show, snurra_wire::side_t side, snurra_tile *over) {
+void snurra_node::hint_drop(bool show, snurra_tile *over) {
 	if (!show) {
 		m_drop_hint->hide();
 		reshape();
@@ -4093,10 +4082,12 @@ void snurra_node::hint_drop(bool show, snurra_wire::side_t side, snurra_tile *ov
 		reshape();
 		return;
 	}
-	m_drop_hint->setStyleSheet(QStringLiteral("background: palette(highlight);"));
-	const int thick = qMax(4, fontMetrics().height() / 2);
-	m_drop_hint->setGeometry(side == snurra_wire::RIGHT ? QRect(width() - thick, 0, thick, height())
-	                                                    : QRect(0, height() - thick, width(), thick));
+	/* A peer's tile with nothing to show of it (no preview came with the
+	 * drag): the whole window outlined, as it is the window that takes
+	 * it, at the time under the pointer. The strip along an edge it had
+	 * was the old snap's right or below, which nothing means now. */
+	m_drop_hint->setStyleSheet(QStringLiteral("background: transparent; border: 3px solid palette(highlight);"));
+	m_drop_hint->setGeometry(rect());
 	m_drop_hint->raise();
 	m_drop_hint->show();
 	reshape();
@@ -4248,7 +4239,6 @@ void snurra_node::dropEvent(QDropEvent *event) {
 	snurra_wire::message merge;
 	merge.type = snurra_wire::MERGE_INTO;
 	merge.path = m_path;
-	merge.side = side_at(event->position().toPoint());
 	merge.index = data.section(QLatin1Char('\n'), 1, 1).toInt();
 	/* Where it was let go: when its lane comes in here (take). */
 	merge.frame = QRect(mapToGlobal(event->position().toPoint()), QSize(1, 1));
@@ -4265,39 +4255,17 @@ void snurra_node::dropEvent(QDropEvent *event) {
 }
 
 /*
- * Files dropped from a file manager (project.md sec 3b): a tile each, where
- * the drop's side says -- to the right, the first lane's train goes on;
- * below, a new lane, a stack. Paused and their controls in, as a later
- * file of a launch opens (sec 3c). A link stays a URL.
+ * Where something let go at `local` comes in: the time under the pointer,
+ * past the timeline's right the timeline's end, before its left the start
+ * -- above or below the window, the time it is over. One rule for every
+ * drop and handover; a right and a below of the old snap steered those
+ * outside the window, and nothing shows them now (2026-12-24).
  */
-void snurra_node::add_files(const QStringList &files, snurra_wire::side_t side) {
-	int last_row = -1;
-	int last_column = -1;
-	for (snurra_tile *tile : m_tiles) {
-		last_row = qMax(last_row, tile->row());
-		if (tile->row() == 0) last_column = qMax(last_column, tile->column());
-	}
-	int row = side == snurra_wire::BELOW ? last_row + 1 : 0;
-	int column = side == snurra_wire::BELOW ? 0 : last_column + 1;
-	for (const QString &file : files) {
-		snurra_tile_state state;
-		state.source = snurra_source_of(file);
-		state.duration_us = 180000000;
-		state.sampled_at_us = snurra_clock_us();
-		state.controls = false;
-		state.playing = false;
-		state.row = row;
-		state.column = column++;
-		add_tile(state);
-	}
+int64_t snurra_node::time_at_pointer(const QPoint &local) const {
+	if (local.x() >= width()) return timeline_end();
+	return time_at_x(std::max(0, local.x()));
 }
 
-/*
- * Where across the window the timeline is at `x`: a tile's span from where
- * its lane brings it in to where the next comes or it ends, stretched over
- * the tile's width (lay_out_timeline). Before the first, the start; past
- * the last, its end.
- */
 /* Where the timeline ends, from the tracks: zoomed, the window's right
  * edge is a place inside it -- a library play at 4 times, scrolled to the
  * start, came in a quarter along. */
@@ -4312,6 +4280,12 @@ int64_t snurra_node::timeline_end() const {
 	return end;
 }
 
+/*
+ * Where across the window the timeline is at `x`: a tile's span from where
+ * its lane brings it in to where the next comes or it ends, stretched over
+ * the tile's width (lay_out_timeline). Before the first, the start; past
+ * the last, its end.
+ */
 int64_t snurra_node::time_at_x(int x) const {
 	/* Over the lanes' strips: where the timeline shows from, not past
 	 * its end -- a drop there read as the timeline's end. Zoomed, past
@@ -4897,7 +4871,7 @@ void snurra_node::handle_released(snurra_tile *tile, const QPoint &global) {
 	for (auto it = m_peer_decks.constBegin(); it != m_peer_decks.constEnd(); ++it) {
 		if (!m_peer_frames.value(it.key()).contains(global)) continue;
 		const bool whole = m_tiles.size() == 1 || (QGuiApplication::keyboardModifiers() & Qt::ShiftModifier);
-		merge_into(it.key(), snurra_wire::RIGHT, whole ? -1 : int(m_tiles.indexOf(tile)), -1, global);
+		merge_into(it.key(), whole ? -1 : int(m_tiles.indexOf(tile)), -1, global);
 		return;
 	}
 
@@ -4906,7 +4880,7 @@ void snurra_node::handle_released(snurra_tile *tile, const QPoint &global) {
 	 * window of its own on top of the player (a drop on Wayland joined);
 	 * anywhere else a tile of a group is pulled out there. */
 	if (!player.isEmpty()) {
-		merge_into(player, snurra_wire::RIGHT, group ? int(m_tiles.indexOf(tile)) : -1, -1, global);
+		merge_into(player, group ? int(m_tiles.indexOf(tile)) : -1, -1, global);
 		return;
 	}
 	if (group) release(int(m_tiles.indexOf(tile)), global);
@@ -4936,13 +4910,12 @@ qint64 snurra_node::length_of(const QString &path) {
 void snurra_node::preview_drop(const QMimeData *mime, const QPoint &local) {
 	snurra_wire::message m;
 	m.type = snurra_wire::PREVIEW;
-	m.side = snurra_wire::RIGHT;
 	m.frame = QRect(mapToGlobal(local), QSize(1, 1));
 	if (from_a_peer(mime, m_path)) {
 		QByteArray framed = mime->data(QLatin1String(PREVIEW_MIME));
 		const QList<snurra_wire::message> carried = snurra_wire::decode(framed);
 		if (carried.isEmpty()) {
-			hint_drop(true, side_at(local), nullptr);
+			hint_drop(true, nullptr);
 			return;
 		}
 		m.states = carried.first().states;
@@ -4951,7 +4924,7 @@ void snurra_node::preview_drop(const QMimeData *mime, const QPoint &local) {
 	} else {
 		if (snurra_tile *over = tile_at(local)) {
 			hide_preview(true);
-			hint_drop(true, side_at(local), over);
+			hint_drop(true, over);
 			return;
 		}
 		const QStringList files = snurra_dropped(mime);

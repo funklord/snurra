@@ -1004,6 +1004,18 @@ does the same with a tile's playback:
   preview -- the giver says it again twice a second -- and let go over the
   player shown it, the offer takes the preview's place rather than being
   told it ended first, which gave the room back before the track came.
+  **One rule for where a lane comes in** (2026-12-24, the holder: "even
+  the old code is still there that should have been deleted"): the time
+  under the pointer -- past the timeline's right its end, before its left
+  the start, above or below the window the time it is over
+  (`time_at_pointer`); a handover with no pointer, which only a message
+  sends, from the start. The old snap's right-or-below (`side_t` on the
+  wire, `side_at`, the strip along an edge it hinted, `add_files(side)`)
+  went with it: it still steered a drop let go outside the window, to the
+  end or the start by which edge was nearer, and nothing showed it. A
+  peer's tile with no preview in its drag outlines the whole window. The
+  wire's messages are a byte shorter, so this build and an older one do
+  not hand over to each other (as the strips' state, above).
   **A window narrows only where something went** -- a track taken out, a
   preview given up -- and widens where the timeline needs it: fitted down
   at every layout, it went 192, 220, 192 px as the panel moved between two

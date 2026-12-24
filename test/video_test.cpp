@@ -1772,7 +1772,7 @@ void video_test::a_stem_file_is_a_stack_of_its_stems() {
 	}
 
 	snurra_node node;
-	node.add_files({ path }, snurra_wire::RIGHT);
+	node.add_lanes({ path }, 0);
 	QCOMPARE(node.tile_count(), 4);
 	const QStringList stems{ QStringLiteral("drums"), QStringLiteral("bass"), QStringLiteral("other"), QStringLiteral("vocals") };
 	QList<snurra_tile *> lanes(4, nullptr);
@@ -1789,7 +1789,7 @@ void video_test::a_stem_file_is_a_stack_of_its_stems() {
 		QVERIFY(title);
 		QCOMPARE(title->text(), QStringLiteral("song -- ") + stems[i]);
 	}
-	node.add_files({ path }, snurra_wire::RIGHT);
+	node.add_lanes({ path }, 0);
 	QCOMPARE(node.tile_count(), 8);
 	QList<int> rows;
 	for (snurra_tile *tile : node.findChildren<snurra_tile *>()) rows << tile->row();
@@ -1863,7 +1863,7 @@ void video_test::a_plain_track_is_separated_into_its_stems_once() {
 	node.set_stays_open(true);
 	node.show();
 	QVERIFY(QTest::qWaitForWindowExposed(&node));
-	node.add_files({ song }, snurra_wire::RIGHT);
+	node.add_lanes({ song }, 0);
 	QCOMPARE(node.tile_count(), 1);
 	/* By the bar's "stems", where the window shows the track's name (the
 	 * holder, 2026-12-14: "Still no idea how to control stems"). */
@@ -1917,7 +1917,7 @@ void video_test::a_plain_track_is_separated_into_its_stems_once() {
 
 	/* Again: from what was kept, Demucs not run a second time. */
 	snurra_node again;
-	again.add_files({ song }, snurra_wire::RIGHT);
+	again.add_lanes({ song }, 0);
 	again.separate(again.findChild<snurra_tile *>());
 	QTRY_COMPARE_WITH_TIMEOUT(again.tile_count(), 4, 5000);
 	QFile runs(work.filePath(QStringLiteral("made/runs")));

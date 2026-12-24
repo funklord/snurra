@@ -70,7 +70,7 @@ inline constexpr const char *DECKS_SUFFIX = ".decks.sock";
 enum type_t : quint8 {
 	WHERE = 1,     /* -> HERE: the window's frame on screen */
 	HERE,
-	OFFER,         /* token, side, states */
+	OFFER,         /* token, states */
 	READY,         /* token; time: the earliest the taker can fade in */
 	COMMIT,        /* token; time: the crossfade starts, fade: its length */
 	ABORT,         /* token */
@@ -89,18 +89,13 @@ enum type_t : quint8 {
 	CHANGE,        /* to a deck view, from a window following its player: states, twice as many as its tracks --
 	                * each as the window has it now, then each as the window was told it; what differs between
 	                * the two is what the window changed, and only that is taken */
-	PREVIEW,       /* path, states, side; frame: the pointer, as it is dragged over the taker; empty when it
+	PREVIEW,       /* path, states; frame: the pointer, as it is dragged over the taker; empty when it
 	                * goes; image: its waveform, a PNG, the first time -- shown where its lane would land */
 };
-
-/* Where the giver's tiles go relative to the taker's: a train continues to
- * the right, a stack below. */
-enum side_t : quint8 { RIGHT = 0, BELOW = 1 };
 
 struct message {
 	type_t type = WHERE;
 	QString token;
-	side_t side = RIGHT;
 	QList<snurra_tile_state> states;
 	QRect frame;
 	QString path;

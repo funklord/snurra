@@ -269,7 +269,6 @@ void handover_test::a_merge_is_taken_before_it_is_let_go() {
 	snurra_wire::message merge;
 	merge.type = snurra_wire::MERGE_INTO;
 	merge.path = socket_of(b);
-	merge.side = snurra_wire::RIGHT;
 	tell(socket_of(a), merge);
 	QVERIFY2(ended(a, 5000), "the giver did not go once its tile was taken");
 
@@ -1050,7 +1049,6 @@ void handover_test::a_stack_plays_its_lanes_at_once_from_one_time() {
 	snurra_wire::message merge;
 	merge.type = snurra_wire::MERGE_INTO;
 	merge.path = socket_of(a);
-	merge.side = snurra_wire::BELOW;
 	tell(socket_of(b), merge);
 	QVERIFY2(ended(b, 5000), "B did not join A");
 	QTRY_COMPARE_WITH_TIMEOUT(ask(socket_of(a), status_request()).states.size(), 2, 5000);
@@ -1129,13 +1127,12 @@ void handover_test::a_stack_finds_its_time_in_a_lane_that_is_a_train() {
 	 * one (2026-12-12). */
 	QProcess *a = start({ a_file, b_file }, output, train);
 	QVERIFY(a->waitForStarted() && wait_for_socket(socket_of(a)));
-	auto join = [&](const QString &file, snurra_wire::side_t side) {
+	auto join = [&](const QString &file) {
 		QProcess *p = start({ file }, output, train);
 		if (!p->waitForStarted() || !wait_for_socket(socket_of(p))) return false;
 		snurra_wire::message merge;
 		merge.type = snurra_wire::MERGE_INTO;
 		merge.path = socket_of(a);
-		merge.side = side;
 		tell(socket_of(p), merge);
 		return ended(p, 5000);
 	};
@@ -1149,7 +1146,7 @@ void handover_test::a_stack_finds_its_time_in_a_lane_that_is_a_train() {
 	/* Paused, so no train runs on its own meanwhile. */
 	control(snurra_wire::PLAY, 0, 0);
 	QTRY_COMPARE_WITH_TIMEOUT(ask(socket_of(a), status_request()).states.size(), 2, 5000);
-	QVERIFY2(join(c_file, snurra_wire::BELOW), "C did not join below");
+	QVERIFY2(join(c_file), "C did not join below");
 	QTRY_COMPARE_WITH_TIMEOUT(ask(socket_of(a), status_request()).states.size(), 3, 5000);
 	const QList<snurra_tile_state> states = ask(socket_of(a), status_request()).states;
 	int c_index = -1;

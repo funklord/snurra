@@ -82,7 +82,7 @@ public:
 	/* Hands every tile -- or the one at `index` -- to the process at
 	 * `peer`, to its right or below; or, where `peer` is a deck view
 	 * (project.md sec 3f), onto its deck `deck`, or the deck under `at`. */
-	void merge_into(const QString &peer, snurra_wire::side_t side, int index = -1, int deck = -1,
+	void merge_into(const QString &peer, int index = -1, int deck = -1,
 	                const QPoint &at = QPoint());
 
 	/* The train's next track, or the one before: < and >, and a media
@@ -140,14 +140,13 @@ public:
 	class snurra_follower_rack *followers();
 #endif
 
-	/* Files dropped from a file manager: a tile each, to the right a
-	 * train, below a stack (project.md sec 3b). */
-	void add_files(const QStringList &files, snurra_wire::side_t side);
 	/* Files as lanes of their own, coming in at timeline frame `begin`,
 	 * snapped to the beats once known. */
 	void add_lanes(const QStringList &files, int64_t begin);
 	/* The timeline frame at `x` across the window. */
 	int64_t time_at_x(int x) const;
+	/* Where a drop or handover let go at `local` comes in (node.cpp). */
+	int64_t time_at_pointer(const QPoint &local) const;
 	/* A lane's first tile moved onto a beat once its beats are known. */
 	void snap_when_beats_known(snurra_tile *tile);
 
@@ -220,7 +219,7 @@ private:
 	void watch(QLocalSocket *socket);
 	void handle(QLocalSocket *socket, const snurra_wire::message &m);
 	void send(QLocalSocket *socket, const snurra_wire::message &m);
-	void offer(QLocalSocket *socket, const QString &token, snurra_wire::side_t side,
+	void offer(QLocalSocket *socket, const QString &token,
 	           const QList<snurra_tile *> &tiles, int deck = -1, const QPoint &at = QPoint());
 	void take(QLocalSocket *socket, const snurra_wire::message &m);
 	void complete_give(QLocalSocket *socket, const snurra_wire::message &ready);
@@ -254,8 +253,7 @@ private:
 	void handle_moved(snurra_tile *tile, const QPoint &global);
 	void handle_released(snurra_tile *tile, const QPoint &global);
 	void drag_out(snurra_tile *tile);
-	snurra_wire::side_t side_at(const QPoint &local) const;
-	void hint_drop(bool show, snurra_wire::side_t side = snurra_wire::RIGHT, snurra_tile *over = nullptr);
+	void hint_drop(bool show, snurra_tile *over = nullptr);
 	/* The tile a drop at `local` lands on, to replace or swap with; none
 	 * in the strip along the right and bottom edges, which add. */
 	snurra_tile *tile_at(const QPoint &local, bool strips = true) const;
@@ -415,7 +413,7 @@ private:
 	int64_t snapped_to_beats(const snurra_beat_grid &grid, double tempo, double offset, int row, int64_t begin) const;
 	void preview_join(const snurra_wire::message &m);
 	void hide_preview(bool lay_out);
-	void send_preview(const QString &peer, const QPoint &global, snurra_wire::side_t side, int index = -1);
+	void send_preview(const QString &peer, const QPoint &global, int index = -1);
 	void end_preview(bool tell = true);
 	void stand_aside(bool aside);
 	QString player_under(const QPoint &global) const;

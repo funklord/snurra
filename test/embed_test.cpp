@@ -383,6 +383,7 @@ private slots:
 	void a_track_pulled_out_leaves_the_panel_and_starts_at_its_start();
 	void a_lane_put_in_plays_in_time_with_the_one_it_comes_in_on();
 	void a_window_dragged_over_a_player_is_shown_where_it_will_land();
+	void a_track_let_go_outside_a_window_comes_in_at_the_time_it_is_over();
 	void a_file_dragged_over_a_player_is_shown_where_it_will_land();
 	void a_lanes_strip_mutes_solos_and_levels_it();
 	void the_timeline_zooms_about_the_pointer_and_scrolls();
@@ -2088,7 +2089,6 @@ void embed_test::the_strips_column_gives_back_what_it_took() {
 	snurra_wire::message offer;
 	offer.type = snurra_wire::OFFER;
 	offer.token = QStringLiteral("strip-test");
-	offer.side = snurra_wire::BELOW;
 	offer.states << muted;
 	giver.write(snurra_wire::encode(offer));
 	giver.flush();
@@ -2175,6 +2175,67 @@ void embed_test::a_file_dragged_over_a_player_is_shown_where_it_will_land() {
 }
 
 /*
+ * One rule for where a lane comes in (2026-12-24): the time under the
+ * pointer, let go below the window the time it is over, past its right the
+ * timeline's end, before its left the start. The old snap's right-or-below
+ * sent one let go below to the start and one beside to the end, whatever
+ * it was over.
+ */
+void embed_test::a_track_let_go_outside_a_window_comes_in_at_the_time_it_is_over() {
+	QTemporaryDir dir;
+	auto wav = [&dir](const char *name, int seconds) {
+		QFile file(dir.filePath(QLatin1String(name)));
+		if (!file.open(QIODevice::WriteOnly)) return QString();
+		file.write(make_wav(48000 * seconds));
+		return file.fileName();
+	};
+	const QString a_path = wav("a.wav", 20);
+	snurra_node node;
+	QVERIFY(node.listen());
+	snurra_tile_state a_state;
+	a_state.source = a_path;
+	a_state.duration_us = 20000000;
+	a_state.sampled_at_us = snurra_clock_us();
+	snurra_tile *a = node.add_tile(a_state);
+	node.move(300, 100);
+	node.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&node));
+	QTRY_VERIFY_WITH_TIMEOUT(a->length_frames() > 0, 5000);
+	QTest::qWait(200);
+	int count = 1;
+	auto let_go = [&](const char *name, const QPoint &local) -> qint64 {
+		snurra_tile_state b;
+		b.source = wav(name, 4);
+		b.duration_us = 4000000;
+		b.sampled_at_us = snurra_clock_us();
+		QLocalSocket giver;
+		giver.connectToServer(node.socket_path());
+		if (!giver.waitForConnected(2000)) return -2;
+		snurra_wire::message offer;
+		offer.type = snurra_wire::OFFER;
+		offer.token = QString::fromLatin1(name);
+		offer.states << b;
+		offer.frame = QRect(node.mapToGlobal(local), QSize(1, 1));
+		giver.write(snurra_wire::encode(offer));
+		giver.flush();
+		++count;
+		if (!QTest::qWaitFor([&] { return node.tile_count() == count; }, 3000)) return -3;
+		for (snurra_tile *one : node.findChildren<snurra_tile *>())
+			if (one->state().source == b.source) return one->lane_start_us();
+		return -4;
+	};
+	const int x = a->geometry().left() + a->geometry().width() / 4;
+	const qint64 expected = qint64(snurra_frames_to_us(node.time_at_x(x), 48000));
+	const qint64 below = let_go("below.wav", QPoint(x, node.height() + 40));
+	QVERIFY2(qAbs(below - expected) < 300000, qPrintable(QStringLiteral("let go below at %1 us, over %2 us").arg(below).arg(expected)));
+	QVERIFY(expected > 2000000);   /* a quarter in, not the start */
+	const qint64 right = let_go("right.wav", QPoint(node.width() + 40, a->geometry().center().y()));
+	QVERIFY2(right >= 19000000, qPrintable(QStringLiteral("let go past the right at %1 us").arg(right)));
+	const qint64 left = let_go("left.wav", QPoint(-40, a->geometry().center().y()));
+	QCOMPARE(left, qint64(0));
+}
+
+/*
  * A window dragged over a player is shown there before it is let go (the
  * holder, 2026-12-23: "the initial view before dropping the other process
  * should show where the waveform is going to end up and exactly what it
@@ -2220,7 +2281,6 @@ void embed_test::a_window_dragged_over_a_player_is_shown_where_it_will_land() {
 	snurra_wire::message preview;
 	preview.type = snurra_wire::PREVIEW;
 	preview.path = QStringLiteral("/nowhere");
-	preview.side = snurra_wire::BELOW;
 	preview.states << b;
 	preview.frame = QRect(node.mapToGlobal(QPoint(x, a->geometry().center().y())), QSize(1, 1));
 	{
@@ -2279,7 +2339,6 @@ void embed_test::a_window_dragged_over_a_player_is_shown_where_it_will_land() {
 	snurra_wire::message offer;
 	offer.type = snurra_wire::OFFER;
 	offer.token = QStringLiteral("preview-test");
-	offer.side = snurra_wire::BELOW;
 	offer.states << b;
 	offer.frame = preview.frame;
 	giver.write(snurra_wire::encode(offer));
@@ -3443,7 +3502,7 @@ void embed_test::the_library_lists_finds_and_hands_out_tunes() {
 	only = node.findChildren<snurra_tile *>().first();
 	QCOMPARE(only->state().source, tunes[1]);
 	QVERIFY(only->playing());
-	node.add_files({ tunes[0] }, snurra_wire::BELOW);
+	node.add_lanes({ tunes[0] }, 0);
 	node.play_file(tunes[2]);
 	QCOMPARE(node.tile_count(), 3);
 	/* Into a window of several, a lane of its own below, coming in where
