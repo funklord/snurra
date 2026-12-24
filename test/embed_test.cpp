@@ -1241,9 +1241,17 @@ void embed_test::a_drawer_adds_room_and_leaves_every_waveform_as_it_was() {
 	for (snurra_tile *tile : { a, b, c }) QCOMPARE(waveform_of(tile)->height(), height);
 	QCOMPARE(top(b), top(a));
 	/* The window's one panel (2026-11-21): under every lane, as wide as
-	 * the lanes, the lanes left where they were. */
+	 * the lanes, the lanes left where they were -- and, two lanes having
+	 * their strips' column, under the strips too, from the window's left
+	 * (f03f8d7, the_panel_is_the_windows_width_under_the_strips). */
 	QCOMPARE(drawer->geometry().top(), c->geometry().bottom() + 1);
-	QCOMPARE(drawer->geometry().left(), a->geometry().left());
+	{
+		int left = a->mapTo(&node, QPoint()).x();
+		for (QWidget *strip : node.findChildren<QWidget *>(QStringLiteral("snurra-lane-strip"), Qt::FindDirectChildrenOnly))
+			if (strip->isVisible()) left = std::min(left, strip->geometry().left());
+		const int drawer_left = drawer->mapTo(&node, QPoint()).x();
+		QVERIFY2(std::abs(drawer_left - left) <= 2, qPrintable(QStringLiteral("the panel from %1, the lanes and their strips from %2").arg(drawer_left).arg(left)));
+	}
 	QCOMPARE(drawer->geometry().right(), b->geometry().right());
 	QCOMPARE(top(c), c_top);
 	QCOMPARE(node.height() - window, drawer->height());
