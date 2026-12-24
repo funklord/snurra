@@ -1,4 +1,5 @@
 #include "snurra/library.h"
+#include "qtkit/qtkit_list.h"
 #include "snurra/name_order.h"
 #include "snurra/embed.h"
 #include "snurra/in_window.h"
@@ -1275,7 +1276,12 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 	set_margins();
 
 	connect(m_search, &QLineEdit::textChanged, this, &snurra_library::set_search);
-	m_search->installEventFilter(this);
+	/* Down from the search into the list, as a file manager's and a
+	 * browser's address bar have it: the search has the focus from the
+	 * start, and the arrows did nothing there. qtkit's, where it was this
+	 * list's own (qtkit 8668e03); Enter there still plays the first
+	 * found, below. */
+	qtkit_find_by_keys(m_search, m_view);
 	/* Enter in the search plays what is first listed. */
 	connect(m_search, &QLineEdit::returnPressed, this, [this] {
 		const QString first = shown().value(0);
@@ -2616,21 +2622,6 @@ bool snurra_library::event(QEvent *event) {
 }
 
 bool snurra_library::eventFilter(QObject *watched, QEvent *event) {
-	/* Down from the search into the list, as a file manager's and a
-	 * browser's address bar have it: the search has the focus from the
-	 * start, and the arrows did nothing there. Enter there still plays the
-	 * first found. */
-	if (watched == m_search && event->type() == QEvent::KeyPress && m_view) {
-		const int key = static_cast<QKeyEvent *>(event)->key();
-		if (key == Qt::Key_Down || key == Qt::Key_PageDown) {
-			const QModelIndex first = m_view->model() ? m_view->model()->index(0, 0, m_view->rootIndex()) : QModelIndex();
-			if (first.isValid()) {
-				m_view->setFocus(Qt::TabFocusReason);
-				if (!m_view->currentIndex().isValid()) m_view->setCurrentIndex(first);
-				return true;
-			}
-		}
-	}
 	if (m_view && watched == m_view->viewport() && event->type() == QEvent::Resize) {
 		fit_columns();
 		if (m_loading) place_loading();
