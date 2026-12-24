@@ -1722,7 +1722,14 @@ a phone could never identify). **Identify**, a button in the
   QScrollArea was weighed and left: the tracks in a widget of its own
   would have moved every place the window and its tests read off them).
   Tested in `the_timeline_zooms_about_the_pointer_and_scrolls` (with the
-  grid laid out at the room's width whatever the zoom, it fails).
+  grid laid out at the room's width whatever the zoom, it fails). A lane
+  let go after a drag while zoomed keeps the drag's scale by the zoom --
+  the width held over the room -- and not by widening the window, as a
+  drag fitted does: the held width at a zoom is past the room by design,
+  and taken for overflow it grew the window by all of it (555 px of room
+  at 1.95 times, 1082 held: 527 px wider), every lane moving under the
+  hand at the release; it failed here every time, and passed on the NAS
+  (2026-12-24).
   **Undo and redo** (2026-12-24, the same evaluation: a lane dragged
   wrong could only be dragged back by eye): Ctrl+Z takes back a lane
   moved along the timeline, a train's crossing moved, a fade by its

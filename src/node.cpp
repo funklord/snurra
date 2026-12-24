@@ -1585,7 +1585,21 @@ void snurra_node::timing_changed() {
  * shortest tiles keep their least width and the scale gives. */
 void snurra_node::widen_for_timeline(bool may_narrow) {
 	/* A lane let go after a drag: as wide as it was laid out at then. */
-	const int let_go = std::exchange(m_shift_let_go, 0);
+	int let_go = std::exchange(m_shift_let_go, 0);
+	/* Zoomed, the scale the drag held is kept by the zoom, not the
+	 * window: the held width is the zoom's, past the room by design, and
+	 * taken as overflow it widened the window by all of it -- 555 px of
+	 * room at 1.95 times, 1082 laid, the window grown by 527 and every
+	 * lane moved under the hand at the release (2026-12-24,
+	 * the_timeline_zooms_about_the_pointer_and_scrolls). */
+	if (let_go > 0 && m_lanes->zoom > 1 && m_lanes->room > 0) {
+		const double zoom = std::clamp(double(let_go) / double(m_lanes->room), 1.0, zoom_most());
+		qCDebug(node_log, "the drag let go while zoomed: %d px held over %d of room, the zoom from %.3f to %.3f times", let_go, m_lanes->room,
+		        m_lanes->zoom, zoom);
+		m_lanes->zoom = zoom;
+		let_go = 0;
+		relay_timeline();
+	}
 	if (!isWindow()) return;
 	if (m_width_chosen) {
 		keep_on_screen();
