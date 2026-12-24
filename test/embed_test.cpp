@@ -360,6 +360,7 @@ private slots:
 	void a_deck_started_by_hand_is_where_its_track_comes_in();
 	void a_folder_chosen_while_another_lists_shows_only_its_own();
 	void the_dj_player_loads_two_decks_and_crosses_them();
+	void a_file_that_is_no_tune_dropped_on_a_deck_is_refused();
 	void the_cue_is_set_paused_and_returned_to_playing();
 	void the_eq_line_draws_its_slopes_and_splits();
 	void decks_share_a_phones_width();
@@ -11426,6 +11427,63 @@ void embed_test::the_dj_player_loads_two_decks_and_crosses_them() {
 
 	/* Let go over nothing: no new player. */
 	browser->dragged_out({ paths[0] }, false, QPoint(-10000, -10000));
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
+}
+
+/* As a hand lets a drag go on `on`: come over it first, as Qt delivers a
+ * drop only to the widget that took the enter. Whether the drop was taken,
+ * and as what. */
+static Qt::DropAction dropped_as(QWidget *on, const QPoint &at, const QMimeData *mime,
+                                 Qt::DropActions offered = Qt::CopyAction, Qt::KeyboardModifiers held = {}) {
+	QDragEnterEvent enter(at, offered, mime, Qt::LeftButton, held);
+	QCoreApplication::sendEvent(on, &enter);
+	if (!enter.isAccepted()) return Qt::IgnoreAction;
+	QDropEvent drop(QPointF(at), offered, mime, Qt::LeftButton, held);
+	QCoreApplication::sendEvent(on, &drop);
+	return drop.isAccepted() ? drop.dropAction() : Qt::IgnoreAction;
+}
+
+/*
+ * A text file, a picture or a cue sheet dragged from a file manager is no
+ * tune: a deck refuses it as it comes over and keeps what it has, and of
+ * several it takes the first that is one (the holder, 2026-12-24: drags
+ * "that should be refused"; in Xvfb a text file took deck B's place with
+ * "snurra cannot play this").
+ */
+void embed_test::a_file_that_is_no_tune_dropped_on_a_deck_is_refused() {
+#ifdef CONFIG_SNURRA_DJ
+	QTemporaryDir dir;
+	QStringList paths;
+	for (const char *name : { "one.wav", "two.wav", "notes.txt", "cover.jpg", "album.cue" }) {
+		QFile file(dir.filePath(QLatin1String(name)));
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(QByteArray(name).endsWith(".wav") ? make_wav(48000) : QByteArray("not sound\n"));
+		paths << file.fileName();
+	}
+	snurra_dj dj;
+	dj.resize(900, 600);
+	dj.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&dj));
+	snurra_media media;
+	media.path = paths[0];
+	QVERIFY(dj.load(0, media));
+	QWidget *deck_a = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"));
+	QVERIFY(deck_a);
+	for (int i = 2; i < 5; ++i) {
+		QMimeData mime;
+		mime.setUrls({ QUrl::fromLocalFile(paths[i]) });
+		QVERIFY2(!snurra_drop_offers(&mime), qPrintable(paths[i]));
+		QVERIFY2(snurra_dropped(&mime).isEmpty(), qPrintable(paths[i]));
+		QCOMPARE(dropped_as(deck_a, deck_a->rect().center(), &mime), Qt::IgnoreAction);
+		QCOMPARE(dj.loaded(0), QStringLiteral("one"));
+	}
+	QMimeData both;
+	both.setUrls({ QUrl::fromLocalFile(paths[2]), QUrl::fromLocalFile(paths[1]) });
+	QCOMPARE(snurra_dropped(&both), QStringList{ paths[1] });
+	QVERIFY(dropped_as(deck_a, deck_a->rect().center(), &both) != Qt::IgnoreAction);
+	QCOMPARE(dj.loaded(0), QStringLiteral("two"));
 #else
 	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
 #endif

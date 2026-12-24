@@ -1034,7 +1034,15 @@ does the same with a tile's playback:
   the full-screen picture -- a window of its own, all of the player
   there is to see -- each a lane of its own, coming in where the
   timeline ends (2026-12-12; the train until then). An embedded tile takes no
-  drops: where a host's files come from is the host's.
+  drops: where a host's files come from is the host's. **A file dropped by
+  itself is held to the folder's rule** (2026-12-24, the holder: drags
+  that should be refused): sound or video by its name, a playlist, or a
+  set; any other -- a text file, a picture, a cue sheet -- is left out,
+  and a drag bringing nothing else is refused as it comes over, by every
+  target (window, tile, deck, playlist). Until then a text file dropped on
+  a deck replaced its tune with "snurra cannot play this" (Xvfb,
+  2026-12-24). The price: a tune whose name says nothing of what it is
+  (no ending) is refused too, as the library never lists one.
 - **One bar for a window, tiles dragged by their waveforms** (the holder,
   2026-11-21: "Each player only has one control panel and once a tile is
   connected to it, it becomes a part of that player, with a single top

@@ -3,6 +3,7 @@
 #include "snurra/name_order.h"
 #include "snurra/live_input.h"
 #include "snurra/names.h"
+#include "snurra/set_file.h"
 
 #include "snurra/bytes_input.h"
 
@@ -969,6 +970,17 @@ bool snurra_dropped_part(const QMimeData *mime, qint64 &from_us, qint64 &to_us) 
 	return true;
 }
 
+/*
+ * A file dropped by itself is taken by the rule a folder's files are (the
+ * holder, 2026-12-24: drops that "should be refused"): sound or video by
+ * its name, or a set. A text file, a picture or a cue sheet dragged from a
+ * file manager is no tune; taken, it replaced what a deck or a tile held
+ * with "snurra cannot play this" (seen in Xvfb, 2026-12-24).
+ */
+static bool dropped_file_taken(const QString &path) {
+	return snurra_playable_by_name(path) || snurra_is_set(path);
+}
+
 QStringList snurra_dropped(const QMimeData *mime, int folder_most) {
 	QStringList found;
 	if (!mime) return found;
@@ -985,8 +997,10 @@ QStringList snurra_dropped(const QMimeData *mime, int folder_most) {
 		const QFileInfo info(url.toLocalFile());
 		if (info.isFile() && snurra_is_playlist(info.absoluteFilePath())) {
 			found << snurra_playlist(info.absoluteFilePath());
-		} else if (info.isFile()) {
+		} else if (info.isFile() && dropped_file_taken(info.absoluteFilePath())) {
 			found << info.absoluteFilePath();
+		} else if (info.isFile()) {
+			qCInfo(source_log, "%s dropped and left out: by its name it is not sound, video, a playlist or a set", qUtf8Printable(info.absoluteFilePath()));
 		} else if (info.isDir()) {
 			/* A folder of albums, not a home: what is looked at is capped
 			 * too, so a drop of / does not walk the disk on the UI thread. */
@@ -1355,7 +1369,8 @@ bool snurra_drop_offers(const QMimeData *mime) {
 			continue;
 		}
 		const QFileInfo info(url.toLocalFile());
-		if (info.isFile() || info.isDir()) return true;
+		if (info.isDir() || (info.isFile() && (snurra_is_playlist(info.absoluteFilePath()) || dropped_file_taken(info.absoluteFilePath()))))
+			return true;
 	}
 	return false;
 }

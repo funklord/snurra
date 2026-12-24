@@ -180,7 +180,8 @@ bool snurra_is_url(const QString &name);
 
 /*
  * What a drag brings that a tile could play (project.md sec 3b), in order:
- * a file as it is; a folder as the audio and video under it, sorted by
+ * a file of sound or video, or a set, by its name -- any other left out;
+ * a playlist as its entries; a folder as the audio and video under it, sorted by
  * path as people count (2 before 10), at most `folder_most` of them; a
  * link (a browser's) as its URL. Empty when it brings none of these.
  */
@@ -289,8 +290,8 @@ QString snurra_cue_beside(const QString &path);
 QString snurra_cue_kept(const QString &path);
 QString snurra_cue_of(const QString &path);
 
-/* Whether a drag might bring any, cheaply -- a folder not looked into --
- * for a drag still moving. */
+/* Whether a drag might bring any, cheaply -- a folder not looked into, a
+ * file judged by its name -- for a drag still moving. */
 bool snurra_drop_offers(const QMimeData *mime);
 
 /*
