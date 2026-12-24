@@ -14379,7 +14379,10 @@ void embed_test::lyrics_are_made_from_the_vocals_whisper_hears() {
 		QVERIFY(version.open(QIODevice::WriteOnly));
 		version.write("999\n");
 		version.close();
-		QVERIFY(snurra_separation::kept(track).isEmpty());
+		/* Once kept()'s answer, held two seconds, is asked again
+		 * (KEPT_CHECKED_MS): a version changes between builds, not
+		 * under a running one. */
+		QTRY_VERIFY_WITH_TIMEOUT(snurra_separation::kept(track).isEmpty(), 5000);
 		QVERIFY(version.open(QIODevice::WriteOnly));
 		version.write("1\n");
 	}
