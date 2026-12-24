@@ -1069,6 +1069,12 @@ void snurra_controller::finish(bool final) {
 	if (m_timer) m_timer->stop();
 }
 
+void snurra_controller::stop_learning() {
+	m_learning.clear();
+	m_learn.stop();
+	if (m_timer) m_timer->stop();
+}
+
 void snurra_controller::received(const snurra_midi_event &event) {
 	m_learn.see(event);
 	if (!m_learning.isEmpty()) return;   /* while learning, nothing moves */

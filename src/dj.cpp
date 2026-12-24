@@ -4,6 +4,7 @@
 #include "snurra/video_gl.h"
 #endif
 #include "snurra/in_window.h"
+#include "snurra/key_map.h"
 #include "snurra/eq_knobs.h"
 #include "snurra/scan.h"
 #include "snurra/scan_steps.h"
@@ -15,6 +16,12 @@
 #include <QAbstractButton>
 #include <QApplication>
 #include <QShortcut>
+#include <QAbstractSpinBox>
+#include <QKeyEvent>
+#include <QKeySequenceEdit>
+#include <QLineEdit>
+#include <QPlainTextEdit>
+#include <QTextEdit>
 #include <QAction>
 #include <QDial>
 #include <QLocalServer>
@@ -119,6 +126,24 @@ Q_LOGGING_CATEGORY(continuous_log, "snurra.decks.continuous", QtInfoMsg)
 Q_LOGGING_CATEGORY(rated_log, "snurra.decks.rated", QtInfoMsg)
 
 namespace {
+
+/* Every event, to a hook: the deck view's keys, wherever in it they are
+ * pressed (key_map.h). */
+class key_hook : public QObject {
+public:
+	explicit key_hook(std::function<bool(QObject *, QEvent *)> hook, QObject *parent) : QObject(parent), m_hook(std::move(hook)) {}
+	bool eventFilter(QObject *watched, QEvent *event) override { return m_hook(watched, event); }
+
+private:
+	std::function<bool(QObject *, QEvent *)> m_hook;
+};
+
+/* A widget that a key is typed into, whose keys are its own. */
+bool typed_into(QWidget *widget) {
+	if (QComboBox *box = qobject_cast<QComboBox *>(widget)) return box->isEditable();
+	return qobject_cast<QLineEdit *>(widget) || qobject_cast<QTextEdit *>(widget) || qobject_cast<QPlainTextEdit *>(widget)
+	       || qobject_cast<QAbstractSpinBox *>(widget) || qobject_cast<QKeySequenceEdit *>(widget);
+}
 
 /* A controller's name for an effect panel's control, by what it says it
  * is; empty for one that is not learned. */
@@ -1078,6 +1103,15 @@ public:
 		if (controller) controller->name_widget(widget, name);
 	}
 	void apply(const QString &control, snurra_control_kind kind, const snurra_midi_event &event);
+	/* The keys (key_map.h, sec 3f "Keys"): the person's and the build's,
+	 * taken from anywhere in the view but a text field. */
+	std::unique_ptr<snurra_key_map> keys;
+	QObject *key_filter = nullptr;
+	QMap<int, QString> keys_held;   /* by key: the action its press moved */
+	bool take_key(QObject *watched, QEvent *event);
+	void key_action(const QString &control, bool off);
+	void learn_key(const QString &control, const QKeySequence &key);
+	bool key_reaches(const QString &control) const;
 	void jog(int deck, bool touch, bool off, int step);
 	/* How many ticks a turn of the wheel is: the person's, or 128 where
 	 * they chose none (controllers/jog_ticks). */
@@ -3353,6 +3387,27 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 		return d->engine.get();
 	}, this);
 	d->buttons->addWidget(d->record);
+	/* The keys (sec 3f "Keys"): the build's and the person's, a window
+	 * of them on "keys". */
+	d->keys = std::make_unique<snurra_key_map>();
+	d->key_filter = new key_hook([this](QObject *watched, QEvent *event) { return d->take_key(watched, event); }, this);
+	qApp->installEventFilter(d->key_filter);
+	QToolButton *keys = new QToolButton(this);
+	keys->setObjectName(QStringLiteral("snurra-keys-button"));
+	keys->setText(tr("keys"));
+	keys->setAccessibleName(tr("The decks' keys"));
+	keys->setToolTip(tr("The keys that play the decks, and choosing others. While \"learn\" listens, a key pressed is bound too"));
+	snurra_dj_private::may_narrow(keys);
+	d->buttons->addWidget(keys);
+	connect(keys, &QToolButton::clicked, this, [this] {
+		snurra_key_dialog *dialog = new snurra_key_dialog(d->keys.get(), this);
+		dialog->setAttribute(Qt::WA_DeleteOnClose);
+		dialog->open();
+	});
+#ifdef Q_OS_ANDROID
+	/* A phone has a keyboard seldom, and its row no room. */
+	keys->hide();
+#endif
 	d->browser = new snurra_library(QString(), this);
 	d->browser->setWindowFlags(Qt::Widget);
 	d->browser->set_touch(false);   /* its margins, as a part of this */
@@ -4052,6 +4107,9 @@ snurra_screen *snurra_dj::dance_screen() const { return d->dance_screen; }
 #endif
 
 snurra_dj::~snurra_dj() {
+	/* No key reaches what is going. */
+	delete d->key_filter;
+	d->key_filter = nullptr;
 	d->rating.reset();   /* its thread, listening to the engine */
 	d->rated_input.reset();
 #ifdef CONFIG_SNURRA_FOLLOWERS
@@ -5341,6 +5399,126 @@ void snurra_dj_private::apply(const QString &control, snurra_control_kind kind, 
 		db[band] = eq_knob(db[band], relative, at, step);
 		tile->set_eq(db[0], db[1], db[2]);
 	}
+}
+
+/*
+ * The keys (project.md sec 3f, "Keys"): a key pressed anywhere in the
+ * view moves the action the person or the build gave it -- before the
+ * control with the focus, so a list that types into its search field
+ * plays the deck on D as Mixxx's does -- but a key typed into a text
+ * field is the field's. Held, a key does it again only where that is
+ * what holding means (a step, a jump); a nudge is held as a controller's
+ * bend button is, and a hot cue let go goes back in slip. While a
+ * control listens for its hardware (learn, Alt held), the key pressed is
+ * bound to it instead.
+ */
+bool snurra_dj_private::take_key(QObject *watched, QEvent *event) {
+	const QEvent::Type type = event->type();
+	if (type != QEvent::KeyPress && type != QEvent::KeyRelease && type != QEvent::ShortcutOverride) return false;
+	QWidget *widget = qobject_cast<QWidget *>(watched);
+	if (!keys || !widget || (widget != q && !q->isAncestorOf(widget))) return false;
+	QKeyEvent *key = static_cast<QKeyEvent *>(event);
+	if (type == QEvent::KeyRelease) {
+		if (key->isAutoRepeat()) return keys_held.contains(key->key());
+		const QString control = keys_held.take(key->key());
+		if (control.isEmpty()) return false;
+		key_action(control, true);
+		return true;
+	}
+	const int pressed = key->key();
+	const bool modifier_only = pressed == Qt::Key_Shift || pressed == Qt::Key_Control || pressed == Qt::Key_Alt || pressed == Qt::Key_Meta
+	                           || pressed == Qt::Key_AltGr || pressed == Qt::Key_unknown;
+	/* Learning: whichever key comes, a text field's too. Alt, held to
+	 * learn, is no part of it. */
+	if (controller && !controller->learning_control().isEmpty() && !modifier_only) {
+		if (type == QEvent::ShortcutOverride) {
+			event->accept();
+			return true;
+		}
+		const QString control = controller->learning_control();
+		controller->stop_learning();
+		learn_key(control, QKeySequence(QKeyCombination(key->modifiers() & ~(Qt::AltModifier | Qt::KeypadModifier), Qt::Key(pressed))));
+		return true;
+	}
+	if (modifier_only || typed_into(widget)) return false;
+	const QString control = keys->control_for(key->keyCombination());
+	if (control.isEmpty() || !key_reaches(control)) return false;
+	/* Before any shortcut of the view's or the browser's. */
+	if (type == QEvent::ShortcutOverride) {
+		event->accept();
+		return true;
+	}
+	if (key->isAutoRepeat()) {
+		if (keys->repeats(control)) key_action(control, false);
+		return true;
+	}
+	keys_held.insert(pressed, control);
+	qCDebug(decks_log, "the key %s pressed: %s", qPrintable(QKeySequence(key->keyCombination()).toString(QKeySequence::PortableText)), qPrintable(control));
+	key_action(control, false);
+	return true;
+}
+
+/* Whether the action has something to move here: a deck the view has. */
+bool snurra_dj_private::key_reaches(const QString &control) const {
+	if (!control.startsWith(QLatin1String("ch_"))) return true;
+	const int deck = control.section(QLatin1Char('_'), 1, 1).toInt() - 1;
+	return deck >= 0 && deck < decks.size();
+}
+
+void snurra_dj_private::key_action(const QString &control, bool off) {
+	/* The crossfader stepped, as Mixxx's G and H: a tenth of the way, or
+	 * a hundredth. */
+	if (control.startsWith(QLatin1String("crossfader_"))) {
+		if (off) return;
+		const QString way = control.mid(11);
+		if (way == QLatin1String("centre")) q->set_crossfader(0);
+		else q->set_crossfader(position + (way.startsWith(QLatin1String("left")) ? -1 : 1) * (way.endsWith(QLatin1String("_small")) ? 0.02 : 0.2));
+		return;
+	}
+	const QString what = control.section(QLatin1Char('_'), 2);
+	if (what.startsWith(QLatin1String("tempo_"))) {
+		const int deck = control.section(QLatin1Char('_'), 1, 1).toInt() - 1;
+		snurra_tile *tile = deck >= 0 && deck < decks.size() ? decks[deck]->tile.data() : nullptr;
+		if (off || !tile) return;
+		/* A per cent, or a tenth of one (the slider's own step), within
+		 * the deck's range -- or no further out than it stands, synced
+		 * past it. */
+		const double step = (what.endsWith(QLatin1String("_small")) ? 0.001 : 0.01) * (what.startsWith(QLatin1String("tempo_up")) ? 1 : -1);
+		const double range = tile->tempo_range();
+		const double was = tile->tempo();
+		tile->set_tempo(float(std::clamp(was + step, std::min(was, 1 - range), std::max(was, 1 + range))));
+		return;
+	}
+	/* The rest as a controller's button: pressed, and let go. */
+	snurra_midi_event press;
+	press.port = QStringLiteral("keyboard");
+	press.kind = off ? snurra_midi_event::note_off : snurra_midi_event::note_on;
+	press.value = off ? 0 : 127;
+	press.at_us = snurra_clock_us();
+	apply(control, snurra_control_kind::button, press);
+}
+
+/* A key bound by learning: on a control a press moves, that control's
+ * key; on one that stands somewhere along a way (a fader, a knob, the
+ * crossfader) none, since a key goes one way -- the keys' window has
+ * those, a step each way. */
+void snurra_dj_private::learn_key(const QString &control, const QKeySequence &key) {
+	const QString what = control.startsWith(QLatin1String("ch_")) ? control.section(QLatin1Char('_'), 2) : control;
+	static const QStringList ALONG{ QStringLiteral("tempo"),        QStringLiteral("level"),      QStringLiteral("gain"),        QStringLiteral("filter"),
+		                        QStringLiteral("eq_high"),      QStringLiteral("eq_mid"),     QStringLiteral("eq_low"),      QStringLiteral("jog"),
+		                        QStringLiteral("loop_size"),    QStringLiteral("crossfader"), QStringLiteral("browse"),      QStringLiteral("master_level"),
+		                        QStringLiteral("sound_level"),  QStringLiteral("sound_echo"), QStringLiteral("pad_across"),  QStringLiteral("pad_up"),
+		                        QStringLiteral("master_eq_high"), QStringLiteral("master_eq_mid"), QStringLiteral("master_eq_low") };
+	if (ALONG.contains(what)) {
+		qCInfo(decks_log, "the key %s pressed to learn on %s, which stands along a way: not bound", qPrintable(key.toString(QKeySequence::PortableText)), qPrintable(control));
+		snurra_hint(QCursor::pos(), snurra_dj::tr("A key moves %1 one way only: choose its keys under \"keys\"").arg(snurra_key_map::words_for(control)));
+		return;
+	}
+	const QString took = keys->choose(control, key);
+	qCInfo(decks_log, "the key %s learned on %s%s", qPrintable(key.toString(QKeySequence::PortableText)), qPrintable(control),
+	       took.isEmpty() ? "" : qPrintable(QStringLiteral(", taken from ") + took));
+	snurra_hint(QCursor::pos(), took.isEmpty() ? QStringLiteral("%1 -> %2").arg(key.toString(QKeySequence::NativeText), control)
+	                                           : snurra_dj::tr("%1 -> %2 (no longer %3)").arg(key.toString(QKeySequence::NativeText), control, took));
 }
 
 /*

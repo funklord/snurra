@@ -4538,6 +4538,91 @@ controller, nothing sent before it is heard, then its play light off,
 on as deck A plays, off as it pauses (with the play state not read, it
 stays off and fails).
 
+**The decks' keys, 2026-12-24** {#deck-keys}
+
+Status:  settled 2026-12-24
+Decides: deck-keys
+
+Each of the six programs snurra is measured against ships a keyboard
+map for its decks that the person can change (Mixxx's, Traktor's and
+VirtualDJ's mappers, rekordbox's and Serato's shortcuts); the deck view
+had Space alone. **Built** (`snurra_key_map`, key_map.h): every action
+of the decks named as a controller names it -- `ch_1_play`, `ch_2_hotcue_3`
+-- and the few only a key has (`ch_N_tempo_up` and `_down`, a per cent;
+`_small`, a tenth; `crossfader_left`, `_right`, a tenth of the way,
+`_small` a hundredth, `crossfader_centre`), moved through the same
+`apply` as a controller's button, so a key does what the hardware does.
+**The build's map is Mixxx's** (its manual's *Keyboard mapping table*),
+the best known and the only one written as a whole for two hands:
+
+| | deck 1 | deck 2 | decks 3, 4 |
+|---|---|---|---|
+| play or pause | D | L | Ctrl+D, Ctrl+L |
+| cue | F | ; | Ctrl+F, Ctrl+; |
+| sync | 1 | 6 | -- |
+| tempo down, up | F1, F2 | F5, F6 | -- |
+| a tenth | Shift+F1, F2 | Shift+F5, F6 | -- |
+| nudge slower, faster (held) | F3, F4 | F7, F8 | -- |
+| load the browser's tune | Shift+Left | Shift+Right | Ctrl+Shift+Left, Right |
+| hot cues 1-4 | Z X C V | M , . / | Ctrl+ the same |
+| clear them | Shift+ the same | Shift+ the same | Ctrl+Shift+ |
+| loop in, out, on or off | 2 3 4 | 7 8 9 | -- |
+| 4-beat loop, halve, double | Q W E | U I O | Ctrl+ the same |
+| jump back, forward | A S | J K | Ctrl+ the same |
+| headphones | T | Y | Ctrl+T, Ctrl+Y |
+| kill the lows | B | N | Ctrl+B, Ctrl+N |
+
+and the crossfader on G and H (Shift a little), Ctrl+G its middle, which
+Mixxx gives no key. **Decks 3 and 4 are the left and right hands with
+Ctrl, on the letters only**: Ctrl with a digit is the browser's view
+(library.cpp) and with an F key a desktop's (TDE's Ctrl+F1 to F4); their
+sync, tempo, nudge and loop in and out are the person's to give. A deck
+the view does not have takes no key, which goes on as it would. Hot cues
+5 to 8 are listed without one.
+
+**Where a key goes.** An application event filter takes a key pressed
+anywhere in the view before the widget with the focus -- so a list that
+types into its search field (library.cpp) plays deck 1 on D, as Mixxx's
+does -- except one typed into a text field (a line edit, a spin box, an
+editable combo, a key editor), which is the field's. A shortcut does not
+see a key the map has (ShortcutOverride taken). **Held:** play, cue, a
+hot cue, a loop and the rest do not repeat; a tempo step, a jump and the
+crossfader's steps do; a nudge is held as a controller's bend button is,
+from the press to the release, and a hot cue let go goes back in slip.
+
+**Changed two ways, both.** The holder's rule for learning (above) is
+that "the gesture is the same for MIDI, HID and a key": with "learn" on,
+or Alt held, the pointer held on a control and a key pressed binds that
+key to it, Alt no part of it -- any control a press moves, one the build
+gives no key included (`ch_1_key_lock`, a stem's pad, an effect's), so
+the map is not limited to the list. A control that stands along a way
+(a fader, a knob, the tempo, the crossfader) is not bound, and the hint
+says so, since a key goes one way. **And a window, "keys" on the row**,
+lists every action with its key, each changed by pressing another,
+cleared to none, put back to the build's one at a time ("default") or
+all (Restore Defaults) -- because the actions only a key has have no
+control to hold the pointer on, and because a learned gesture is
+invisible: a list is where a person reads what the keys are, as
+Mixxx's and Traktor's mappers are. The learn gesture alone was rejected
+for that; the window alone for breaking the rule above. Learning needs a
+controller (MIDI or an S4) for its listening state; without one, the
+window. **Rejected too:** QShortcuts (no release, so no held nudge or
+hot cue in slip, and fired inside the search field's own shortcuts);
+the node window's keys (mplayer's, a window's own, untouched); the other
+programs' maps, not looked up in full here -- Mixxx's is published as one
+table, which is why it was taken.
+
+**Stored as choices** (the config rule, working-practice.md): `keys/`
+holds a line only for an action the person chose -- "none" an empty one
+-- and a key taken from another action pins that one to none, so a key
+moves one thing. An untouched window writes nothing; a key the build
+moves reaches whoever left that action alone, and one chosen stays, even
+chosen as the build had it then. Tested: `the_decks_keys_play_the_deck_they_name`,
+`a_key_typed_into_the_search_is_the_searchs`,
+`a_deck_key_chosen_is_written_and_one_left_is_not`,
+`a_deck_key_the_build_moves_reaches_who_left_it`,
+`a_key_pressed_while_learning_is_bound_to_the_control`.
+
 ## 3g. Generators: the bass follower {#bass-follower}
 
 Status:  open 2026-12-13

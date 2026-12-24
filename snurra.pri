@@ -151,6 +151,7 @@ SOURCES += \
     $$SNURRA_ROOT/src/scanner.cpp \
     $$SNURRA_ROOT/src/year.cpp \
     $$SNURRA_ROOT/src/midi.cpp \
+    $$SNURRA_ROOT/src/key_map.cpp \
     $$SNURRA_ROOT/src/palette.cpp \
     $$SNURRA_ROOT/src/timeline.cpp \
     $$SNURRA_ROOT/src/flac_file.cpp \
@@ -343,6 +344,7 @@ HEADERS += \
     $$SNURRA_ROOT/include/snurra/subtitles.h \
     $$SNURRA_ROOT/include/snurra/lyrics.h \
     $$SNURRA_ROOT/include/snurra/midi.h \
+    $$SNURRA_ROOT/include/snurra/key_map.h \
     $$SNURRA_ROOT/include/snurra/palette.h \
     $$SNURRA_ROOT/include/snurra/flac_file.h \
     $$SNURRA_ROOT/include/snurra/recording.h \

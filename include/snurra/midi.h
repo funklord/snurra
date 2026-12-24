@@ -246,6 +246,11 @@ public:
 	bool learning_mode() const { return m_learn_mode; }
 	/* A control is listening for the hardware moved now. */
 	bool learning_now() const { return !m_learning.isEmpty(); }
+	/* The control listening, empty for none; and the listening ended
+	 * with nothing bound -- a key was pressed for it, and the key is
+	 * the deck view's to bind (key_map.h). */
+	QString learning_control() const { return m_learning; }
+	void stop_learning();
 	snurra_bindings &bindings() { return m_bindings; }
 	/* A Mixxx mapping taken while it runs (import_mixxx): kept, its lights
 	 * shown at once. The count bound, -1 for no mapping. */

@@ -123,6 +123,8 @@
 #endif
 #include "snurra/beats.h"
 #include "snurra/midi.h"
+#include "snurra/key_map.h"
+#include <QKeySequenceEdit>
 #include "snurra/tile_state.h"
 #include "snurra/timeline.h"
 #include "snurra/render.h"
@@ -201,6 +203,11 @@ private slots:
 	void a_jump_while_playing_lands_exactly_its_step_on();
 	void the_control_moved_is_told_from_the_noise();
 	void a_controller_learned_by_holding_moves_the_deck();
+	void the_decks_keys_play_the_deck_they_name();
+	void a_key_typed_into_the_search_is_the_searchs();
+	void a_deck_key_chosen_is_written_and_one_left_is_not();
+	void a_deck_key_the_build_moves_reaches_who_left_it();
+	void a_key_pressed_while_learning_is_bound_to_the_control();
 	void a_nested_track_is_brought_to_the_level_its_deck_would_give();
 	void a_set_rung_out_plays_again_when_sought_back();
 	void a_click_on_the_position_bar_goes_there();
@@ -4222,6 +4229,285 @@ void embed_test::the_control_moved_is_told_from_the_noise() {
  * chatters and a fader moves -- the fader is bound, and then moves the
  * level; the pot moves nothing. The binding is kept in the settings.
  */
+#ifdef CONFIG_SNURRA_DJ
+/* Two decks, each with a minute of a tune, its sound opened. */
+static void two_decks_loaded(snurra_dj &dj, const QTemporaryDir &dir) {
+	snurra_media media;
+	media.path = dir.filePath(QStringLiteral("tune.wav"));
+	{
+		QFile file(media.path);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav(60 * 48000));
+	}
+	dj.resize(1400, 900);
+	dj.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&dj));
+	QVERIFY(dj.load(0, media));
+	QVERIFY(dj.load(1, media));
+	for (const char *name : { "snurra-deck-a", "snurra-deck-b" }) {
+		snurra_tile *tile = dj.findChild<QWidget *>(QLatin1String(name))->findChild<snurra_tile *>();
+		QVERIFY(tile);
+		QTRY_VERIFY_WITH_TIMEOUT(tile->deck()->opened(), 5000);
+	}
+}
+
+static snurra_tile *deck_tile(snurra_dj &dj, int deck) {
+	QWidget *place = dj.findChild<QWidget *>(deck == 0 ? QStringLiteral("snurra-deck-a") : QStringLiteral("snurra-deck-b"));
+	return place ? place->findChild<snurra_tile *>() : nullptr;
+}
+
+/* A key pressed, held (as many presses again as `repeats`, the
+ * keyboard's own) and let go, where `widget` has the focus. */
+static void hold_key(QWidget *widget, Qt::Key key, Qt::KeyboardModifiers modifiers, int repeats) {
+	QKeyEvent press(QEvent::KeyPress, key, modifiers);
+	QApplication::sendEvent(widget, &press);
+	for (int i = 0; i < repeats; ++i) {
+		QKeyEvent up(QEvent::KeyRelease, key, modifiers, QString(), true);
+		QApplication::sendEvent(widget, &up);
+		QKeyEvent again(QEvent::KeyPress, key, modifiers, QString(), true);
+		QApplication::sendEvent(widget, &again);
+	}
+	QKeyEvent release(QEvent::KeyRelease, key, modifiers);
+	QApplication::sendEvent(widget, &release);
+}
+#endif
+
+/*
+ * The decks' keys (project.md sec 3f, "Keys"): Mixxx's map, deck 1 under
+ * the left hand and deck 2 under the right; held, play does not repeat
+ * and a tempo step does.
+ */
+void embed_test::the_decks_keys_play_the_deck_they_name() {
+#ifdef CONFIG_SNURRA_DJ
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("keys"));
+	QTemporaryDir dir;
+	snurra_dj dj;
+	two_decks_loaded(dj, dir);
+	snurra_tile *a = deck_tile(dj, 0);
+	snurra_tile *b = deck_tile(dj, 1);
+	/* Wherever in the view: on a button of its row, too. */
+	QWidget *row = dj.findChild<QToolButton *>(QStringLiteral("snurra-keys-button"));
+	QVERIFY(row);
+	hold_key(row, Qt::Key_D, Qt::NoModifier, 5);
+	QTRY_VERIFY(a->playing());
+	QTest::qWait(50);
+	QVERIFY(a->playing() && !b->playing());   /* once, held or not */
+	QTest::keyClick(&dj, Qt::Key_L);
+	QTRY_VERIFY(b->playing());
+	QTest::keyClick(&dj, Qt::Key_D);
+	QTRY_VERIFY(!a->playing());
+	QVERIFY(b->playing());
+	QTest::keyClick(&dj, Qt::Key_L);
+	QTRY_VERIFY(!b->playing());
+	/* The tempo, a per cent a press and held again; Shift a tenth. */
+	hold_key(&dj, Qt::Key_F2, Qt::NoModifier, 2);
+	QCOMPARE(std::lround(a->tempo() * 1000), 1030L);
+	QCOMPARE(b->tempo(), 1.0f);
+	hold_key(&dj, Qt::Key_F5, Qt::ShiftModifier, 0);
+	QCOMPARE(std::lround(b->tempo() * 1000), 999L);
+	/* Hot cues: Z deck 1's first, "," deck 2's second; Shift clears. */
+	QCOMPARE(a->hot_cue_us(0), -1);
+	QTest::keyClick(&dj, Qt::Key_Z);
+	QVERIFY(a->hot_cue_us(0) >= 0);
+	QTest::keyClick(&dj, Qt::Key_Comma);
+	QVERIFY(b->hot_cue_us(1) >= 0 && b->hot_cue_us(0) < 0);
+	QTest::keyClick(&dj, Qt::Key_Z, Qt::ShiftModifier);
+	QCOMPARE(a->hot_cue_us(0), -1);
+	/* A loop of 4 beats on Q, halved on W; off on 4. */
+	QTest::keyClick(&dj, Qt::Key_Q);
+	QVERIFY(a->looping() && !b->looping());
+	QCOMPARE(a->loop_size(), 2);
+	QTest::keyClick(&dj, Qt::Key_W);
+	QCOMPARE(a->loop_size(), 1);
+	QTest::keyClick(&dj, Qt::Key_4);
+	QVERIFY(!a->looping());
+	/* The crossfader: G a tenth of the way left, held further; Ctrl+G the
+	 * middle; H right. */
+	dj.set_crossfader(0);
+	hold_key(&dj, Qt::Key_G, Qt::NoModifier, 1);
+	QCOMPARE(std::lround(dj.crossfader() * 100), -40L);
+	QTest::keyClick(&dj, Qt::Key_G, Qt::ControlModifier);
+	QCOMPARE(dj.crossfader(), 0.0);
+	QTest::keyClick(&dj, Qt::Key_H);
+	QCOMPARE(std::lround(dj.crossfader() * 100), 20L);
+	/* Deck 3's keys, Ctrl and deck 1's, reach no deck the view lacks:
+	 * the key goes on as it would. */
+	QCOMPARE(dj.deck_count(), 2);
+	QTest::keyClick(&dj, Qt::Key_D, Qt::ControlModifier);
+	QVERIFY(!a->playing() && !b->playing());
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
+}
+
+/* A key typed into the browser's search is a letter of the search. */
+void embed_test::a_key_typed_into_the_search_is_the_searchs() {
+#ifdef CONFIG_SNURRA_DJ
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("keys"));
+	QTemporaryDir dir;
+	snurra_dj dj;
+	two_decks_loaded(dj, dir);
+	snurra_library *browser = dj.findChild<snurra_library *>();
+	QLineEdit *search = nullptr;
+	for (QLineEdit *one : browser->findChildren<QLineEdit *>())
+		if (one->isVisible() && !search) search = one;
+	QVERIFY(search);
+	search->setFocus();
+	QTest::keyClicks(search, QStringLiteral("dl"));
+	QCOMPARE(search->text(), QStringLiteral("dl"));
+	QTest::qWait(50);
+	QVERIFY(!deck_tile(dj, 0)->playing() && !deck_tile(dj, 1)->playing());
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
+}
+
+/*
+ * Only a choice is written (the config rule, working-practice): the
+ * keys' window opened and closed writes nothing; a key chosen there is
+ * one line, and the key it had plays nothing more.
+ */
+void embed_test::a_deck_key_chosen_is_written_and_one_left_is_not() {
+#ifdef CONFIG_SNURRA_DJ
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("keys"));
+	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("keys")); });
+	auto written = [] {
+		QSettings kept(QStringLiteral("snurra"), QStringLiteral("snurra"));
+		kept.beginGroup(QStringLiteral("keys"));
+		return kept.childKeys();
+	};
+	QTemporaryDir dir;
+	snurra_dj dj;
+	two_decks_loaded(dj, dir);
+	QToolButton *button = dj.findChild<QToolButton *>(QStringLiteral("snurra-keys-button"));
+	QVERIFY(button);
+	button->click();
+	snurra_key_dialog *dialog = dj.findChild<snurra_key_dialog *>();
+	QVERIFY(dialog);
+	QKeySequenceEdit *play = dialog->findChild<QKeySequenceEdit *>(QStringLiteral("snurra-key-ch_1_play"));
+	QVERIFY(play);
+	QCOMPARE(play->keySequence(), QKeySequence(QStringLiteral("D")));
+	QTest::qWait(20);
+	QVERIFY2(written().isEmpty(), qPrintable(written().join(QLatin1Char(' '))));
+	/* Chosen: P, which no action had. */
+	play->setKeySequence(QKeySequence(QStringLiteral("P")));
+	QCOMPARE(written(), QStringList{ QStringLiteral("ch_1_play") });
+	QCOMPARE(QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("keys/ch_1_play")).toString(), QStringLiteral("P"));
+	dialog->reject();
+	QTest::keyClick(&dj, Qt::Key_D);
+	QTest::qWait(30);
+	QVERIFY(!deck_tile(dj, 0)->playing());
+	QTest::keyClick(&dj, Qt::Key_P);
+	QTRY_VERIFY(deck_tile(dj, 0)->playing());
+	QTest::keyClick(&dj, Qt::Key_P);
+	QTRY_VERIFY(!deck_tile(dj, 0)->playing());
+	/* A key another action has: that one has none, as chosen too. */
+	snurra_key_map keys;
+	QCOMPARE(keys.key_of(QStringLiteral("ch_1_play")), QKeySequence(QStringLiteral("P")));
+	QCOMPARE(keys.choose(QStringLiteral("ch_1_play"), QKeySequence(QStringLiteral("F"))), QStringLiteral("ch_1_cue"));
+	QCOMPARE(keys.key_of(QStringLiteral("ch_1_cue")), QKeySequence());
+	QCOMPARE(written().size(), 2);
+	/* Restore Defaults: nothing written, D plays again. */
+	QTRY_VERIFY(!dj.findChild<snurra_key_dialog *>());   /* the first gone */
+	button->click();
+	dialog = dj.findChild<snurra_key_dialog *>();
+	QVERIFY(dialog);
+	dialog->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::RestoreDefaults)->click();
+	QVERIFY(written().isEmpty());
+	dialog->reject();
+	QTest::keyClick(&dj, Qt::Key_D);
+	QTRY_VERIFY(deck_tile(dj, 0)->playing());
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
+}
+
+/*
+ * A key the build moves reaches whoever left that action alone; one
+ * chosen stays, even chosen as the build's key was then.
+ */
+void embed_test::a_deck_key_the_build_moves_reaches_who_left_it() {
+#ifdef CONFIG_SNURRA_DJ
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("keys"));
+	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("keys")); });
+	auto build = [](const char *play, const char *cue, const char *sync) {
+		QList<snurra_key_action> all = snurra_key_map::built_in(2);
+		for (snurra_key_action &one : all) {
+			if (one.control == QLatin1String("ch_1_play")) one.key = QKeySequence(QLatin1String(play));
+			if (one.control == QLatin1String("ch_1_cue")) one.key = QKeySequence(QLatin1String(cue));
+			if (one.control == QLatin1String("ch_1_sync")) one.key = QKeySequence(QLatin1String(sync));
+		}
+		return all;
+	};
+	{
+		snurra_key_map old_build(build("D", "F", "1"));
+		/* Play chosen as the build had it; cue another; sync left. */
+		old_build.choose(QStringLiteral("ch_1_play"), QKeySequence(QStringLiteral("D")));
+		old_build.choose(QStringLiteral("ch_1_cue"), QKeySequence(QStringLiteral("Ctrl+P")));
+	}
+	snurra_key_map new_build(build("Shift+D", "Shift+F", "Shift+1"));
+	QCOMPARE(new_build.key_of(QStringLiteral("ch_1_play")), QKeySequence(QStringLiteral("D")));
+	QCOMPARE(new_build.key_of(QStringLiteral("ch_1_cue")), QKeySequence(QStringLiteral("Ctrl+P")));
+	QCOMPARE(new_build.key_of(QStringLiteral("ch_1_sync")), QKeySequence(QStringLiteral("Shift+1")));
+	QCOMPARE(new_build.control_for(QKeyCombination(Qt::ShiftModifier, Qt::Key_1)), QStringLiteral("ch_1_sync"));
+	QVERIFY(!new_build.chosen(QStringLiteral("ch_1_sync")));
+	/* Followed again: the new build's. */
+	new_build.follow_build(QStringLiteral("ch_1_play"));
+	QCOMPARE(new_build.key_of(QStringLiteral("ch_1_play")), QKeySequence(QStringLiteral("Shift+D")));
+	QVERIFY(!QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).contains(QStringLiteral("keys/ch_1_play")));
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
+}
+
+/*
+ * As a controller's knob is learned (sec 3f): "learn" on, the pointer
+ * held on a control, and a key pressed -- the key is that control's,
+ * one the build gives no key too.
+ */
+void embed_test::a_key_pressed_while_learning_is_bound_to_the_control() {
+#ifdef CONFIG_SNURRA_DJ
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("keys"));
+	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("keys")); });
+	QTemporaryDir dir;
+	snurra_dj dj;
+	two_decks_loaded(dj, dir);
+	if (!dj.take_controllers()) QSKIP("no ALSA sequencer");
+	snurra_controller *controller = dj.findChild<snurra_controller *>();
+	QVERIFY(controller);
+	snurra_tile *a = deck_tile(dj, 0);
+	QAbstractButton *lock = nullptr;
+	for (QAbstractButton *one : dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChildren<QAbstractButton *>())
+		if (one->accessibleName() == QLatin1String("Key lock") && one->property("snurra_control").toString() == QLatin1String("ch_1_key_lock")) lock = one;
+	QVERIFY(lock);
+	const bool was = a->key_lock();
+	controller->set_learning(true);
+	QTest::mousePress(lock, Qt::LeftButton, Qt::NoModifier, lock->rect().center());
+	QVERIFY(controller->learning_now());
+	QTest::keyClick(&dj, Qt::Key_P);
+	QVERIFY(!controller->learning_now());
+	QTest::mouseRelease(lock, Qt::LeftButton, Qt::NoModifier, lock->rect().center());
+	controller->set_learning(false);
+	QCOMPARE(a->key_lock(), was);   /* a learn, not a press */
+	QCOMPARE(QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("keys/ch_1_key_lock")).toString(), QStringLiteral("P"));
+	QTest::keyClick(&dj, Qt::Key_P);
+	QCOMPARE(a->key_lock(), !was);
+	/* A fader: no key, since a key goes one way. */
+	QSlider *level = nullptr;
+	for (QSlider *slider : dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChildren<QSlider *>())
+		if (slider->property("snurra_control").toString() == QLatin1String("ch_1_level")) level = slider;
+	QVERIFY(level);
+	controller->set_learning(true);
+	QTest::mousePress(level, Qt::LeftButton, Qt::NoModifier, level->rect().center());
+	QTest::keyClick(&dj, Qt::Key_K, Qt::ControlModifier | Qt::ShiftModifier);
+	QTest::mouseRelease(level, Qt::LeftButton, Qt::NoModifier, level->rect().center());
+	controller->set_learning(false);
+	QVERIFY(!QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).contains(QStringLiteral("keys/ch_1_level")));
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
+}
+
 void embed_test::a_controller_learned_by_holding_moves_the_deck() {
 #ifdef CONFIG_SNURRA_DJ
 	snd_seq_t *sender = nullptr;
