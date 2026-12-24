@@ -891,7 +891,11 @@ int snurra_playable_by_extension(const QString &suffix) {
 	static const QSet<QString> plain{ QStringLiteral("wv"), QStringLiteral("tta"), QStringLiteral("ape"),
 		                          QStringLiteral("eac3"), QStringLiteral("vob"), QStringLiteral("dts"),
 		                          QStringLiteral("mpc"), QStringLiteral("tak"), QStringLiteral("dsf"),
-		                          QStringLiteral("caf") };
+		                          QStringLiteral("caf"), QStringLiteral("ts") };
+	/* Named as sound and not played: FFmpeg reads no MIDI, and a .mid
+	 * taken said it could not be played. */
+	static const QSet<QString> never{ QStringLiteral("mid"), QStringLiteral("midi") };
+	if (never.contains(suffix.toLower())) return 0;
 	static const QSet<QString> modules{ QStringLiteral("xm"), QStringLiteral("s3m"), QStringLiteral("it"),
 		                            QStringLiteral("mod"), QStringLiteral("mptm") };
 #ifdef SNURRA_OPENMPT
@@ -931,14 +935,17 @@ bool playable_asked(const QString &path) {
 	 * of them stood among a phone's tunes (the holder, 2026-12-19). */
 	if (snurra_is_playlist(path)) return false;
 	static const QMimeDatabase types;
+	/* Asked by the ending before the type: .ts, an MPEG transport stream
+	 * -- a recording off the air, a stream's segments -- is Qt Linguist's
+	 * XML to the type database, and was left out of folders and refused
+	 * as a drop (measured, Qt 6.8, 2026-12-24). */
+	const int by_extension = snurra_playable_by_extension(QFileInfo(path).suffix().toLower());
+	if (by_extension >= 0) return by_extension == 1;
 	const QMimeType type = types.mimeTypeForFile(path, QMimeDatabase::MatchExtension);
 	const QString name = type.name();
 	if (type.inherits(QStringLiteral("text/plain")) || type.inherits(QStringLiteral("application/xml"))
 	    || name == QLatin1String("audio/x-scpls") || name == QLatin1String("audio/x-ms-asx"))
 		return false;
-	const QString suffix = QFileInfo(path).suffix().toLower();
-	const int by_extension = snurra_playable_by_extension(suffix);
-	if (by_extension >= 0) return by_extension == 1;
 	return name.startsWith(QLatin1String("audio/")) || name.startsWith(QLatin1String("video/"))
 	       || name == QLatin1String("application/ogg");
 }

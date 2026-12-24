@@ -2673,9 +2673,9 @@ void video_test::the_library_shows_a_files_own_title_and_artist() {
  * and the phone's browser left them out (2026-12-15). A module only
  * where this FFmpeg can play one. */
 void video_test::kinds_no_type_database_knows_are_listed_where_ffmpeg_plays_them() {
-	for (const char *name : { "a.flac", "a.mp3", "a.opus", "a.wv", "a.tta", "a.ape", "a.eac3", "a.VOB", "a.caf", "a.mka" })
+	for (const char *name : { "a.flac", "a.mp3", "a.opus", "a.wv", "a.tta", "a.ape", "a.eac3", "a.VOB", "a.caf", "a.mka", "a.ts", "a.m2ts", "a.mts" })
 		QVERIFY2(snurra_playable_by_name(QString::fromLatin1(name)), name);
-	for (const char *name : { "a.txt", "a.cue", "a.m3u", "a.pls", "a.jpg", "a.nfo", "a.log", "a" })
+	for (const char *name : { "a.txt", "a.cue", "a.m3u", "a.pls", "a.jpg", "a.nfo", "a.log", "a", "a.mid", "a.MIDI" })
 		QVERIFY2(!snurra_playable_by_name(QString::fromLatin1(name)), name);
 	const bool openmpt = av_find_input_format("libopenmpt") != nullptr;
 	for (const char *name : { "a.xm", "a.s3m", "a.it", "a.mod" })
