@@ -113,6 +113,7 @@ private slots:
 	void a_stem_file_is_a_stack_of_its_stems();
 	void a_stem_file_names_its_own_stems();
 	void a_plain_track_is_separated_into_its_stems_once();
+	void stems_are_kept_beside_the_track_and_go_with_its_folder();
 	void a_files_waveform_is_kept_until_it_changes();
 	void a_cover_pictures_title_is_not_the_tracks();
 	void colours_are_ffmpegs_own_data();
@@ -1944,6 +1945,135 @@ void video_test::a_plain_track_is_separated_into_its_stems_once() {
 	QVERIFY(snurra_separation::program().isEmpty());
 	QVERIFY(!separation.start(other));
 	QVERIFY(separation.error().contains(QStringLiteral("Demucs")));
+#else
+	QSKIP("built without stems (CONFIG_SNURRA_STEMS)");
+#endif
+}
+
+/*
+ * Stems kept beside the track (separate.h; the holder, 2026-12-24: "keep
+ * stems beside the music, cache as fallback"): in a hidden folder of its
+ * own folder, nothing of the cache's; found again from a copy of the
+ * folder, though the copy's time is new; not used once the track has
+ * changed, and made again there. A folder that cannot be written takes
+ * them in the cache, and so does every one with scan/beside off.
+ */
+void video_test::stems_are_kept_beside_the_track_and_go_with_its_folder() {
+#ifdef CONFIG_SNURRA_STEMS
+	if (m_ffmpeg.isEmpty()) QSKIP("no ffmpeg");
+	QDir work(m_dir.filePath(QStringLiteral("beside")));
+	QVERIFY(work.mkpath(QStringLiteral("made")) && work.mkpath(QStringLiteral("music")) && work.mkpath(QStringLiteral("locked")));
+	auto tone = [&](const QString &to, int hz, const QString &codec) {
+		QProcess ffmpeg;
+		ffmpeg.start(m_ffmpeg, { QStringLiteral("-v"), QStringLiteral("error"), QStringLiteral("-y"), QStringLiteral("-f"), QStringLiteral("lavfi"),
+		                         QStringLiteral("-i"), QStringLiteral("sine=f=%1:d=2:sample_rate=44100").arg(hz), QStringLiteral("-c:a"), codec, to });
+		return ffmpeg.waitForFinished(60000) && ffmpeg.exitCode() == 0;
+	};
+	const QStringList names{ QStringLiteral("drums"), QStringLiteral("bass"), QStringLiteral("other"), QStringLiteral("vocals") };
+	for (int k = 0; k < 4; ++k) QVERIFY(tone(work.filePath(QStringLiteral("made/%1.flac").arg(names[k])), 220 * (k + 1), QStringLiteral("flac")));
+	const QString demucs = work.filePath(QStringLiteral("demucs"));
+	{
+		QFile script(demucs);
+		QVERIFY(script.open(QIODevice::WriteOnly));
+		script.write("#!/bin/sh\n"
+		             "out=\n"
+		             "while [ $# -gt 0 ]; do case \"$1\" in -o) out=$2; shift ;; esac; shift; done\n"
+		             "[ -n \"$out\" ] || exit 3\n"
+		             "mkdir -p \"$out/htdemucs\" || exit 4\n"
+		             "for s in drums bass other vocals; do cp \"$SNURRA_TEST_STEMS/$s.flac\" \"$out/htdemucs/\" || exit 5; done\n"
+		             "echo ran >> \"$SNURRA_TEST_STEMS/runs\"\n");
+		script.close();
+		QVERIFY(script.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
+	}
+	qputenv("SNURRA_DEMUCS", demucs.toLocal8Bit());
+	qputenv("SNURRA_TEST_STEMS", work.filePath(QStringLiteral("made")).toLocal8Bit());
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).setValue(QStringLiteral("scan/beside"), true);
+	const QString locked = work.filePath(QStringLiteral("locked"));
+	const auto restore = qScopeGuard([locked] {
+		qunsetenv("SNURRA_DEMUCS");
+		qunsetenv("SNURRA_TEST_STEMS");
+		QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).setValue(QStringLiteral("scan/beside"), false);
+		QFile::setPermissions(locked, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+	});
+	auto runs = [&] {
+		QFile file(work.filePath(QStringLiteral("made/runs")));
+		return file.open(QIODevice::ReadOnly) ? int(file.readAll().count('\n')) : 0;
+	};
+	auto separate = [](const QString &track) {
+		snurra_separation separation;
+		QSignalSpy finished(&separation, &snurra_separation::finished);
+		QSignalSpy failed(&separation, &snurra_separation::failed);
+		if (!separation.start(track)) return QStringLiteral("not started: ") + separation.error();
+		if (!QTest::qWaitFor([&] { return !finished.isEmpty() || !failed.isEmpty(); }, 30000)) return QStringLiteral("not done");
+		return failed.isEmpty() ? finished.first().first().toString() : QStringLiteral("failed: ") + failed.first().first().toString();
+	};
+
+	/* Beside it, and nothing in the cache. */
+	const QString song = work.filePath(QStringLiteral("music/song.ogg"));
+	QVERIFY(tone(song, 440, QStringLiteral("libvorbis")));
+	QVERIFY(snurra_separation::kept(song).isEmpty());
+	const QString beside = snurra_separation::beside_file(song);
+	QCOMPARE(beside, work.filePath(QStringLiteral("music/.snurra-stems/song.ogg/song.stem.mka")));
+	QCOMPARE(separate(song), beside);
+	QCOMPARE(snurra_separation::kept(song), beside);
+	QCOMPARE(snurra_stem_names(beside), names);
+	QVERIFY(!QFileInfo::exists(snurra_separation::kept_file(song)));
+	/* Only it, nothing half written left. */
+	QCOMPARE(QDir(QFileInfo(beside).path()).entryList(QDir::Files | QDir::Hidden), QStringList{ QStringLiteral("song.stem.mka") });
+	QCOMPARE(runs(), 1);
+
+	/* The folder copied elsewhere, its files' times new: its stems go
+	 * with it, and nothing is made again. */
+	const QString copied = work.filePath(QStringLiteral("stick/song.ogg"));
+	const QString copied_beside = snurra_separation::beside_file(copied);
+	QVERIFY(QDir().mkpath(QFileInfo(copied_beside).path()));
+	QVERIFY(QFile::copy(song, copied) && QFile::copy(beside, copied_beside));
+	{
+		QFile file(copied);
+		QVERIFY(file.open(QIODevice::ReadWrite));
+		QVERIFY(file.setFileTime(QDateTime::currentDateTime().addSecs(3600), QFileDevice::FileModificationTime));
+	}
+	QVERIFY(QFileInfo(copied).lastModified() != QFileInfo(song).lastModified());
+	QCOMPARE(snurra_separation::kept(copied), copied_beside);
+	QCOMPARE(runs(), 1);
+
+	/* The track changed: its stems are no longer it, and are made again
+	 * in their place. */
+	QVERIFY(tone(song, 660, QStringLiteral("libvorbis")));
+	QVERIFY(snurra_separation::kept(song).isEmpty());
+	QCOMPARE(separate(song), beside);
+	QCOMPARE(snurra_separation::kept(song), beside);
+	QCOMPARE(runs(), 2);
+	/* The copy still has its own. */
+	QCOMPARE(snurra_separation::kept(copied), copied_beside);
+
+	/* Writing beside turned off: the cache. */
+	const QString cached = work.filePath(QStringLiteral("music/cached.ogg"));
+	QVERIFY(tone(cached, 330, QStringLiteral("libvorbis")));
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).setValue(QStringLiteral("scan/beside"), false);
+	QCOMPARE(separate(cached), snurra_separation::kept_file(cached));
+	QVERIFY(!QFileInfo::exists(snurra_separation::beside_file(cached)));
+	QCOMPARE(snurra_separation::kept(cached), snurra_separation::kept_file(cached));
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).setValue(QStringLiteral("scan/beside"), true);
+
+	/* A folder that cannot be written: the cache, and nothing left in it. */
+	const QString held = work.filePath(QStringLiteral("locked/held.ogg")), more = work.filePath(QStringLiteral("locked/more.ogg"));
+	QVERIFY(tone(held, 550, QStringLiteral("libvorbis")) && tone(more, 770, QStringLiteral("libvorbis")));
+	QVERIFY(QFile::setPermissions(locked, QFileDevice::ReadOwner | QFileDevice::ExeOwner));
+	{
+		QFile probe(work.filePath(QStringLiteral("locked/probe")));
+		if (probe.open(QIODevice::WriteOnly)) {
+			probe.remove();
+			QSKIP("a folder read only by its mode is written to here (root?)");
+		}
+	}
+	QCOMPARE(separate(held), snurra_separation::kept_file(held));
+	QCOMPARE(snurra_separation::kept(held), snurra_separation::kept_file(held));
+	QVERIFY(!QFileInfo::exists(work.filePath(QStringLiteral("locked/.snurra-stems"))));
+	/* And the next of it goes there at once. */
+	QCOMPARE(separate(more), snurra_separation::kept_file(more));
+	QCOMPARE(snurra_separation::kept(more), snurra_separation::kept_file(more));
+	QCOMPARE(runs(), 5);
 #else
 	QSKIP("built without stems (CONFIG_SNURRA_STEMS)");
 #endif

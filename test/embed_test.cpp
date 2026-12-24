@@ -204,6 +204,7 @@ private slots:
 	void a_long_playlist_is_read_whole();
 	void what_is_written_beside_at_once_from_many_threads_is_all_kept();
 	void down_from_the_search_goes_into_the_list();
+	void stems_kept_beside_the_tunes_are_no_folder_or_tune_of_the_library();
 	void a_tune_played_at_its_end_plays_from_the_start();
 	void a_train_started_in_its_crossing_goes_on_to_the_next();
 	void a_loop_of_two_plays_a_tune_twice();
@@ -857,6 +858,44 @@ void embed_test::down_from_the_search_goes_into_the_list() {
 	QTest::keyClick(list, Qt::Key_Return);
 	QCOMPARE(played.size(), 1);
 	QCOMPARE(played.first().first().toString(), library.shown().value(1));
+}
+
+/*
+ * Stems kept beside the tunes (separate.h), in a hidden folder of theirs:
+ * not a folder of music in the library's tree, and their .stem.mka files
+ * no tunes in its list -- they are the tune's, opened with it.
+ */
+void embed_test::stems_kept_beside_the_tunes_are_no_folder_or_tune_of_the_library() {
+	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("library/view")); });
+	QTemporaryDir dir;
+	QVERIFY(QDir(dir.path()).mkpath(QStringLiteral("b")));
+	const QString stems = snurra_separation::beside_file(dir.filePath(QStringLiteral("a.wav")));
+	QVERIFY(QDir().mkpath(QFileInfo(stems).path()));
+	for (const QString &name : { dir.filePath(QStringLiteral("a.wav")), dir.filePath(QStringLiteral("b/c.wav")), stems }) {
+		QFile file(name);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav(4800));
+	}
+	QVERIFY(stems.contains(QLatin1String("/.snurra-stems/")));
+	const QStringList tunes{ dir.filePath(QStringLiteral("a.wav")), dir.filePath(QStringLiteral("b/c.wav")) };
+	snurra_library library(dir.path());
+	library.set_view(snurra_library::list_view);
+	library.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&library));
+	QTRY_VERIFY_WITH_TIMEOUT(!library.loading() && !library.scanning() && library.shown().size() >= 2, 5000);
+	QStringList seen = library.shown();
+	seen.sort();
+	QCOMPARE(seen, tunes);
+	/* The tree: b and a.wav, no third. */
+	library.set_view(snurra_library::tree_view);
+	QTreeView *view = library.findChild<QTreeView *>();
+	QAbstractItemModel *model = view->model();
+	QTRY_VERIFY_WITH_TIMEOUT(!library.scanning() && model->rowCount(view->rootIndex()) >= 2, 5000);
+	QCOMPARE(model->rowCount(view->rootIndex()), 2);
+	for (int row = 0; row < 2; ++row) QVERIFY(!model->index(row, 0, view->rootIndex()).data().toString().contains(QLatin1String("snurra")));
+	seen = library.shown();
+	seen.sort();
+	QCOMPARE(seen, tunes);
 }
 
 /*

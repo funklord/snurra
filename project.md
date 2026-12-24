@@ -1743,6 +1743,57 @@ for a deck, the beats cache or a handover); NI's format with an AAC mix
 (a re-encode, and its manifest written by hand). Without Demucs the menu
 entry says "(needs Demucs)" and is greyed.
 
+**Stems kept beside the music, 2026-12-24** (the holder: "keep stems
+beside the music, cache as fallback"). dj-box often plays off a
+customer's USB drive, and what is made of a track should travel with it.
+A separation is now written to
+`<track's folder>/.snurra-stems/<track's file name>/<its name>.stem.mka`,
+through `<...>.stem.mka.part` in the same folder renamed over it, and
+only where that fails -- a read-only mount, a full drive, no permission
+-- to the cache path above, as before. A folder that refuses is said once
+(`snurra.stems`, a warning) and not tried again while snurra runs, as
+`beside.h` does; nothing is left in it, the folders made for the try
+included. Found beside first, then in the cache, so every separation made
+before keeps working.
+- **A folder a track, by its whole file name**: `song.mp3` and
+  `song.flac` side by side keep one each, and each is still
+  `song.stem.mka`, so a lane's title stays "song" (`snurra_shown_name`
+  drops `.stem`, and would have left "song.mp3" of `song.mp3.stem.mka`).
+- **Hidden, so no folder of music**: the library's walk, its look
+  again, the folder tree (`QFileSystemModel` without `QDir::Hidden`), a
+  dropped folder and the command line's all leave hidden folders out
+  already, and the scanner takes the library's list; tested in
+  `stems_kept_beside_the_tunes_are_no_folder_or_tune_of_the_library`.
+- **Stale without the path in the key**: the stem file says in its own
+  Matroska tags what it was made of -- `SNURRA_STEMS_VERSION`, and
+  `SNURRA_STEMS_OF` = the track's size, time in ms, and a mark (SHA-1 of
+  the size and the first and last 64 KiB, 16 hex). Used where the size
+  and the version agree and the time does, or failing the time the mark:
+  `cp` without `-p` gives a copy a new time, and a FAT stick keeps times
+  to two seconds, so size and time alone would have lost the stems on
+  exactly the copy this is for. A track since changed is not used and is
+  separated again over it. A verdict is kept by both files' sizes and
+  times, so a menu over a hundred tracks opens each stem file once.
+  Rejected: a sidecar file (the cache's `.version` way) -- a second file
+  a track to keep in step, which a partial copy separates from its stems;
+  an entry in the folder's `.snurra.json` -- written up to 20 s late by
+  another writer, so a stem file could be found before its entry; size
+  and time alone -- see the copy above.
+- **The switch is `scan/beside`, shared**, on unless turned off, the key
+  absent meaning the default: it answers one question, whether snurra may
+  write into a music folder, and a person who said no for the scans would
+  not expect stems there. Rejected: a `stems/beside` of its own (two
+  switches for one question). Off, stems go to the cache; found beside
+  either way, as the scans are read beside whatever the switch says.
+- **Network mounts are folders**: NFS and SMB need nothing of their own;
+  where rename-over is refused the old file is removed first.
+Tested in `stems_are_kept_beside_the_track_and_go_with_its_folder`:
+beside and nothing in the cache; a copy of the folder, its track's time an
+hour on, finds them with no second Demucs; the track rewritten, not used
+and made again; `scan/beside` off and a read-only folder, the cache, twice
+for the folder that refused. Stems made into the cache before are not
+moved beside their tracks; they are used where they are.
+
 **Stems on a deck, 2026-12-12** -- Serato's Stems, rekordbox's and
 djay's Neural Mix, now standard. A deck in the deck view whose track has
 stems -- a stem file played as its mix, or a plain track separated
@@ -5628,10 +5679,11 @@ would be gigabytes over a network's disk. **Lyrics are written as
 marked as snurra's in their first line: snurra takes its own only where it
 has nothing else, writes over them as they get better, and never writes
 over a person's. A folder that cannot be written to is said once and left.
-`scan/beside`, on unless turned off. **Into the files' own tags, nothing
-yet**: rewriting ten thousand files on a network's disk changes their size
-and time, and so every stamp kept of them; and the files beside are what
-the holder asked for as well.
+`scan/beside`, on unless turned off; it governs stems beside the tracks
+too (sec 3e, *Stems kept beside the music*). **Into the files' own
+tags, nothing yet**: rewriting ten thousand files on a network's disk
+changes their size and time, and so every stamp kept of them; and the
+files beside are what the holder asked for as well.
 
 **For other software** (`scan_export.h`): rekordbox's XML -- tempo, first
 beat, key, the person's pads or else the sections, the rest in the comment

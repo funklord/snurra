@@ -1,6 +1,7 @@
 #include "snurra/separate.h"
 #include "snurra/lyrics.h"
 
+#include "snurra/beside.h"
 #include "snurra/bytes_input.h"
 
 #include <QCryptographicHash>
@@ -10,11 +11,15 @@
 #include <QLoggingCategory>
 #include <QFile>
 #include <QFileInfo>
+#include <QHash>
 #include <QProcess>
+#include <QSet>
 #include <QRegularExpression>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 
+#include <cstdio>
+#include <mutex>
 #include <vector>
 
 extern "C" {
@@ -64,17 +69,145 @@ QString snurra_separation::kept_file(const QString &path) {
 	return cache_dir() + QLatin1Char('/') + snurra_track_key(path) + QLatin1Char('/') + QFileInfo(path).completeBaseName() + QStringLiteral(".stem.mka");
 }
 
+QString snurra_separation::beside_file(const QString &path) {
+	/* A folder each by the whole file name, as the cache's by its key: a
+	 * song.mp3 and a song.flac side by side keep a stem file each, and
+	 * each is still named song.stem.mka, so a lane's title is "song". */
+	const QFileInfo info(path);
+	return info.absolutePath() + QLatin1Char('/') + QLatin1String(SNURRA_STEMS_BESIDE_NAME) + QLatin1Char('/') + info.fileName() + QLatin1Char('/')
+	       + info.completeBaseName() + QStringLiteral(".stem.mka");
+}
+
 namespace {
 /* The stems' own version, as each value worked out has one (beats.cpp):
  * raised when Demucs's model or how its stems are kept changes, so
- * older ones are made again. Kept in a file of a few bytes beside them;
- * stems made before it had one are version 1. */
+ * older ones are made again. In the cache kept in a file of a few bytes
+ * beside them, stems made before it had one being version 1; beside the
+ * track in the file's own tags, as its track's stamp is. */
 constexpr int STEMS_VERSION = 1;
+const char *const TAG_VERSION = "SNURRA_STEMS_VERSION";
+/* "<size> <time in ms> <mark>" of the track the stems were made of. */
+const char *const TAG_OF = "SNURRA_STEMS_OF";
 
 QString version_file(const QString &stems) { return stems + QStringLiteral(".version"); }
+
+/* The track's first and last 64 KiB with its size, hashed: what is still
+ * the same of a track copied, where its time is not -- cp without -p, a
+ * FAT stick's two-second times. */
+QString content_mark(const QString &path) {
+	QFile file(path);
+	if (!file.open(QIODevice::ReadOnly)) return QString();
+	constexpr qint64 PART = 64 * 1024;
+	QCryptographicHash hash(QCryptographicHash::Sha1);
+	hash.addData(QByteArray::number(file.size()));
+	hash.addData(file.read(PART));
+	if (file.size() > PART && file.seek(qMax(PART, file.size() - PART))) hash.addData(file.read(PART));
+	return QString::fromLatin1(hash.result().toHex().left(16));
+}
+
+QString stamp_of(const QString &path) {
+	const QFileInfo info(path);
+	return QStringLiteral("%1 %2 %3").arg(info.size()).arg(info.lastModified().toMSecsSinceEpoch()).arg(content_mark(path));
+}
+
+/* Whether a stems file beside `path` is of it as it is now: its version,
+ * and the track's size and its time -- or, the time changed, its mark.
+ * Kept by both files' sizes and times, so a menu over a hundred tracks
+ * opens each stem file once. */
+struct verdict_t {
+	qint64 stems_size, stems_time, track_size, track_time;
+	bool fresh;
+};
+std::mutex verdicts_lock;
+QHash<QString, verdict_t> &verdicts() {
+	static QHash<QString, verdict_t> kept;
+	return kept;
+}
+
+bool beside_is_of(const QString &stems, const QString &path) {
+	const QFileInfo made(stems), track(path);
+	const qint64 stems_time = made.lastModified().toMSecsSinceEpoch(), track_time = track.lastModified().toMSecsSinceEpoch();
+	{
+		std::lock_guard<std::mutex> hold(verdicts_lock);
+		const auto found = verdicts().constFind(stems);
+		if (found != verdicts().constEnd() && found->stems_size == made.size() && found->stems_time == stems_time
+		    && found->track_size == track.size() && found->track_time == track_time)
+			return found->fresh;
+	}
+	bool fresh = false;
+	AVFormatContext *format = nullptr;
+	if (snurra_avformat_open(&format, stems) < 0) {
+		qCWarning(separate_log, "%s: the stems beside the track could not be opened, and are made again when asked", qUtf8Printable(stems));
+	} else {
+		const AVDictionaryEntry *version = av_dict_get(format->metadata, TAG_VERSION, nullptr, 0);
+		const AVDictionaryEntry *of = av_dict_get(format->metadata, TAG_OF, nullptr, 0);
+		const QStringList said = of ? QString::fromUtf8(of->value).split(QLatin1Char(' ')) : QStringList();
+		if (!version || QByteArray(version->value).toInt() != STEMS_VERSION) {
+			qCInfo(separate_log, "%s: stems of another version (%s), made again when asked", qUtf8Printable(stems), version ? version->value : "none");
+		} else if (said.size() != 3 || said[0].toLongLong() != track.size()) {
+			qCInfo(separate_log, "%s: stems of a track of another size (%s, it is %lld now), made again when asked", qUtf8Printable(stems),
+			       of ? of->value : "none said", track.size());
+		} else if (said[1].toLongLong() == track_time) {
+			fresh = true;
+		} else if (said[2] == content_mark(path)) {
+			qCInfo(separate_log, "%s: stems of the same track with another time, copied: used", qUtf8Printable(stems));
+			fresh = true;
+		} else {
+			qCInfo(separate_log, "%s: stems of a track since changed (%s), made again when asked", qUtf8Printable(stems), of->value);
+		}
+		avformat_close_input(&format);
+	}
+	std::lock_guard<std::mutex> hold(verdicts_lock);
+	if (verdicts().size() > 4000) verdicts().clear();
+	verdicts().insert(stems, verdict_t{ made.size(), stems_time, track.size(), track_time, fresh });
+	return fresh;
+}
+
+/* Folders whose stems could not be written beside their tracks: said once
+ * and left, as beside.h does for its own. */
+std::mutex refused_lock;
+QSet<QString> &refused() {
+	static QSet<QString> folders;
+	return folders;
+}
+
+/* `stems` muxed under `path` into `to`, through a name of its own in the
+ * same folder and renamed over it, so nothing reads half a file. */
+bool keep_stems(const QString &path, const QStringList &stems, const QStringList &names, const QString &to,
+                const QMap<QString, QString> &tags, QString *why) {
+	if (!QDir().mkpath(QFileInfo(to).path())) {
+		*why = QStringLiteral("no folder %1").arg(QFileInfo(to).path());
+		return false;
+	}
+	const QString part = to + QStringLiteral(".part");
+	/* Nothing left of a failed try: on somebody's stick, not even the
+	 * folders made for it, where they are empty. */
+	auto leave = [&] {
+		QFile::remove(part);
+		QDir up(QFileInfo(to).path());
+		if (up.rmdir(up.path()) && up.cdUp()) up.rmdir(up.path());
+	};
+	if (!snurra_mux_stems(path, stems, names, part, why, tags)) {
+		leave();
+		return false;
+	}
+	/* rename(2) puts it over an older one at once; a filesystem that will
+	 * not, the old one goes first. */
+	if (std::rename(QFile::encodeName(part).constData(), QFile::encodeName(to).constData()) != 0) {
+		QFile::remove(to);
+		if (!QFile::rename(part, to)) {
+			leave();
+			*why = QStringLiteral("not renamed into %1").arg(QFileInfo(to).path());
+			return false;
+		}
+	}
+	return true;
+}
 }
 
 QString snurra_separation::kept(const QString &path) {
+	const QString beside = beside_file(path);
+	if (QFileInfo::exists(beside) && beside_is_of(beside, path)) return beside;
 	const QString file = kept_file(path);
 	if (!QFileInfo::exists(file)) return QString();
 	QFile version(version_file(file));
@@ -191,23 +324,40 @@ void snurra_separation::ended() {
 		stems << found.next();
 		names << QString::fromLatin1(stem);
 	}
-	const QString to = kept_file(m_path);
-	QDir().mkpath(QFileInfo(to).path());
-	const QString part = to + QStringLiteral(".part");
-	QString why;
-	if (!snurra_mux_stems(m_path, stems, names, part, &why)) {
-		QFile::remove(part);
-		fail(tr("The stems were not kept: %1").arg(why));
-		return;
+	/* Beside the track first, where the folder takes them; the cache
+	 * where it does not, or where nothing is to be written beside. */
+	const QMap<QString, QString> tags{ { QString::fromLatin1(TAG_VERSION), QString::number(STEMS_VERSION) },
+		                               { QString::fromLatin1(TAG_OF), stamp_of(m_path) } };
+	const QString folder = QFileInfo(m_path).absolutePath();
+	QString to, why;
+	bool refused_before;
+	{
+		std::lock_guard<std::mutex> hold(refused_lock);
+		refused_before = refused().contains(folder);
 	}
-	QFile::remove(to);
-	if (!QFile::rename(part, to)) {
-		QFile::remove(part);
-		fail(tr("The stems were not kept in %1").arg(QFileInfo(to).path()));
-		return;
+	if (!snurra_beside_on()) {
+		qCInfo(separate_log, "%s: stems kept in the cache, writing beside the tunes being turned off (scan/beside)", qUtf8Printable(m_path));
+	} else if (refused_before) {
+		qCDebug(separate_log, "%s: stems kept in the cache, its folder having refused them before", qUtf8Printable(m_path));
+	} else if (keep_stems(m_path, stems, names, beside_file(m_path), tags, &why)) {
+		to = beside_file(m_path);
+		qCInfo(separate_log, "%s: stems kept beside it, in %s", qUtf8Printable(m_path), qUtf8Printable(to));
+	} else {
+		qCWarning(separate_log, "the stems of tracks in %s could not be kept beside them, and are kept in the cache; not tried there again: %s",
+		          qUtf8Printable(folder), qUtf8Printable(why));
+		std::lock_guard<std::mutex> hold(refused_lock);
+		refused().insert(folder);
 	}
-	QFile version(version_file(to));
-	if (version.open(QIODevice::WriteOnly)) version.write(QByteArray::number(STEMS_VERSION) + '\n');
+	if (to.isEmpty()) {
+		const QString cached = kept_file(m_path);
+		if (!keep_stems(m_path, stems, names, cached, tags, &why)) {
+			fail(tr("The stems were not kept: %1").arg(why));
+			return;
+		}
+		QFile version(version_file(cached));
+		if (version.open(QIODevice::WriteOnly)) version.write(QByteArray::number(STEMS_VERSION) + '\n');
+		to = cached;
+	}
 	m_process->deleteLater();
 	m_process = nullptr;
 	delete m_work;
@@ -216,7 +366,7 @@ void snurra_separation::ended() {
 }
 
 bool snurra_mux_stems(const QString &path, const QStringList &stems, const QStringList &names, const QString &to,
-                      QString *why) {
+                      QString *why, const QMap<QString, QString> &tags) {
 	struct input {
 		AVFormatContext *format = nullptr;
 		int stream = -1;
@@ -267,6 +417,8 @@ bool snurra_mux_stems(const QString &path, const QStringList &stems, const QStri
 	/* Its title and artist, so the library and the decks name it as the
 	 * track. */
 	av_dict_copy(&output->metadata, inputs[0].format->metadata, 0);
+	for (auto it = tags.constBegin(); it != tags.constEnd(); ++it)
+		av_dict_set(&output->metadata, it.key().toUtf8().constData(), it.value().toUtf8().constData(), 0);
 	if (!(output->oformat->flags & AVFMT_NOFILE)) {
 		if ((code = avio_open(&output->pb, name.constData(), AVIO_FLAG_WRITE)) < 0) return failed(QStringLiteral("open"), code);
 		opened = true;
