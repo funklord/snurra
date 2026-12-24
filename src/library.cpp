@@ -142,6 +142,23 @@ const QString COLUMNS_KEY = QStringLiteral("library/columns");
 /* The related tunes' pane, where chosen: "shown" or "hidden"; absent, it
  * follows -- shown for a mouse, hidden for a finger (#related-pane). */
 const QString RELATED_KEY = QStringLiteral("library/related");
+/* The list's room before the related tunes have any, in lines of its
+ * font: its rows first (#related-pane). Under it, the pane goes, and comes
+ * back only with RELATED_ROOM + 2, so a height between does not flicker. */
+constexpr int RELATED_ROOM = 16;
+
+/* Told of the split's every new height, where the pane is placed again. */
+class related_room_watch : public QObject {
+public:
+	related_room_watch(QObject *parent, std::function<void()> moved) : QObject(parent), m_moved(std::move(moved)) {}
+	bool eventFilter(QObject *, QEvent *event) override {
+		if (event->type() == QEvent::Resize) m_moved();
+		return false;
+	}
+
+private:
+	std::function<void()> m_moved;
+};
 /* Listed in it at most: a short list to choose from, not a second library. */
 constexpr int RELATED_MOST = 30;
 /* A tempo within this of the one it mixes with, or of its half or double:
@@ -1689,6 +1706,7 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 	m_split->addWidget(m_related);
 	m_split->setStretchFactor(0, 1);
 	m_split->setStretchFactor(1, 0);
+	m_split->installEventFilter(new related_room_watch(m_split, [this] { place_related(); }));
 	/* Asked to play as the list's are: the deck view loads a deck. */
 	connect(m_related_list, &QAbstractItemView::activated, this, [this](const QModelIndex &at) {
 		const QString path = at.siblingAtColumn(0).data(Qt::UserRole).toString();
@@ -4235,7 +4253,24 @@ void snurra_library::set_related_choice(related_t choice) {
 
 void snurra_library::place_related() {
 	if (!m_related) return;
-	const bool shown = related_visible();
+	/* Where it is wanted and the list keeps its rows: in a deck view at
+	 * 1366 x 700 the pane under it left the list 51 px, three rows, and
+	 * a tune double-clicked there was another than the one pointed at
+	 * (the_faders_have_their_throw_before_the_list_grows,
+	 * the_list_stays_where_it_is_as_a_tune_is_loaded). */
+	const int line = m_view->fontMetrics().height();
+	const int need = line * (m_related->isHidden() ? RELATED_ROOM + 2 : RELATED_ROOM);
+	const bool room = m_split->height() >= need;
+	const bool shown = related_visible() && room;
+	if (shown == m_related->isHidden()) {
+		if (shown) {
+			/* A third of the height, the list the rest. */
+			const int high = m_split->height();
+			m_split->setSizes({ high - high / 3, high / 3 });
+		}
+		qCDebug(library_log, "related tunes %s: %d px for the list and them, %d asked", shown ? "shown" : related_visible() ? "hidden, the list keeps its rows" : "hidden",
+		        m_split->height(), need);
+	}
 	m_related->setVisible(shown);
 	if (shown) relate_soon();
 	else if (m_related_timer) m_related_timer->stop();

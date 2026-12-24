@@ -4116,6 +4116,15 @@ height dragged; its least height none, so the library asks no more room
 of a deck view than before, and at first some nine lines (Ignored as a
 size policy, the splitter gave it nothing: in Xvfb its title was cut in
 half and no tune shown).
+**The list's rows first** (2026-12-25): where the split under the search
+has less than 16 lines of the list's font, the pane gives way, and it
+comes back at 18, so a height between does not flicker; it comes back
+with a third of the height. In a deck view at 1366 x 700 it had left
+the list 51 px, three rows, and a tune double-clicked there was another
+than the one pointed at (the_faders_have_their_throw_before_the_list_grows,
+the_list_stays_where_it_is_as_a_tune_is_loaded). Wanted and given way
+is not a choice changed: nothing is written, and the menu still says
+shown.
 **Shown or hidden, a choice kept only once made** (working-practice, *a
 config file records choices*): "Related tunes" with Default (shown) or
 (hidden), Shown and Hidden, in "More" and -- since a wide window has no
