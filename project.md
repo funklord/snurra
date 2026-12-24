@@ -1725,6 +1725,21 @@ a phone could never identify). **Identify**, a button in the
   arrangement nobody had made, so the steps are dropped). Tested in
   `a_lanes_move_a_fade_and_a_lane_change_undo_and_redo` (with nothing
   kept, it fails at the first undo).
+  **The set's own clock** (2026-12-24, the same evaluation: no clock
+  said where the set was, and play seemed to run past the last lane's
+  end): at the ruler's right, "1:23 / 4:56", the group's time and the
+  set's length -- from 0 to the last lane's end (`set_end`) -- where the
+  window has more than one track; one track's panel says as much. The
+  ruler's marker and this clock are one time (`ruler_now`). The group
+  already stopped at the last lane's end, every track stopping at its
+  own, and played again from the start with -loop plays left (`run_trains`,
+  `loop_plays_again_from_the_start`); what ran on was the clock: ended,
+  the marker went back to where the track last touched had stopped, a
+  train's last one at 8.6 s of a set ending at 11 (Xvfb). Ended, the
+  set's time now stands at its end, and play from there starts it again
+  from 0 (`play_group`, as before). An overrun of the group past the end
+  was not seen, on Xvfb or offscreen, and nothing is added for it
+  (`the_set_has_a_clock_and_stands_at_its_end`).
 
 **"Tiny" kept honest by building in steps**, each usable before the
 next: (1) the tile -- one file, play/pause/seek, opened at the pointer,

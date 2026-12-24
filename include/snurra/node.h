@@ -360,6 +360,8 @@ private:
 	QWidget *m_ruler = nullptr;
 	void fill_ruler(snurra_ruler &made) const;
 	int64_t ruler_now() const;
+	/* Where the set ends on its timeline: the last of its lanes' ends. */
+	int64_t set_end() const;
 	int64_t m_ruler_now = -2;   /* where it was last painted */
 	/* A tile dragged into a lane of its own (sec 3b): where, and its
 	 * preview. */

@@ -181,6 +181,7 @@ private slots:
 	void a_trains_next_tile_dragged_comes_in_on_the_beat();
 	void a_trains_head_dragged_takes_the_train_with_it();
 	void loop_plays_again_from_the_start();
+	void the_set_has_a_clock_and_stands_at_its_end();
 	void the_library_lists_finds_and_hands_out_tunes();
 	void a_search_cleared_leaves_the_list_in_its_order();
 	void the_library_shows_its_folders_entered_or_as_a_tree();
@@ -3031,6 +3032,44 @@ void embed_test::loop_plays_again_from_the_start() {
 	a->request_playing(false);
 	QTest::qWait(1500);
 	QVERIFY2(!a->playing(), "a pause was taken for an end");
+}
+
+/*
+ * The set's own clock (the evaluation of 2026-12-24: no clock said where
+ * the set was, only each track's its own): on the ruler, its time and its
+ * length -- from 0 to the last lane's end -- where there is more than one
+ * track. Played to its end, the group stops there and its clock stands at
+ * the end, not where the track touched last stopped; played again, it
+ * plays from the start.
+ */
+void embed_test::the_set_has_a_clock_and_stands_at_its_end() {
+	snurra_node node;
+	snurra_tile_state a_state = placed(QStringLiteral("a"), 0, 0);
+	snurra_tile_state b_state = placed(QStringLiteral("b"), 1, 0);
+	a_state.duration_us = 2000000;
+	b_state.duration_us = 2000000;
+	b_state.lane_start_us = 1000000;
+	snurra_tile *a = node.add_tile(a_state);
+	snurra_tile *b = node.add_tile(b_state);
+	node.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&node));
+	QTRY_VERIFY_WITH_TIMEOUT(a->length_frames() > 0 && b->length_frames() > 0, 3000);
+	QWidget *ruler = node.findChild<QWidget *>(QStringLiteral("snurra-ruler"));
+	QVERIFY(ruler);
+	auto clock = [ruler] {
+		ruler->repaint();
+		return ruler->property("clock").toString();
+	};
+	QCOMPARE(clock(), QStringLiteral("0:00 / 0:03"));
+	a->request_playing(true);
+	QTRY_VERIFY_WITH_TIMEOUT(b->playing(), 3000);
+	QTRY_VERIFY_WITH_TIMEOUT(!a->playing() && !b->playing(), 6000);
+	QTest::qWait(300);
+	QCOMPARE(clock(), QStringLiteral("0:03 / 0:03"));
+	a->request_playing(true);
+	QTest::qWait(400);
+	QVERIFY2(a->playing() && a->state().position_us < 900000, qPrintable(QString::number(a->state().position_us)));
+	a->request_playing(false);
 }
 
 /*

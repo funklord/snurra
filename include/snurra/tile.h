@@ -131,6 +131,8 @@ public:
 	/* Opened and with no length of its own: a live stream, a radio. Its
 	 * time counts up with nothing to count to, and it cannot be sought. */
 	bool live() const;
+	/* A time as a clock says it: m:ss, or h:mm:ss past an hour. */
+	static QString clock_text(qint64 us);
 	void set_controls(bool out);
 	/* On a deck beside the mixer: what the deck's head and the mixer's
 	 * strip hold -- play, cue, sync, level, EQ -- not shown here too. */
@@ -692,7 +694,6 @@ private:
 	QToolButton *m_close = nullptr;
 	bool m_bar_shown = true;
 	static QString drawer_style(const QString &name);
-	static QString clock_text(qint64 us);
 	QLabel *m_time = nullptr;
 	QVBoxLayout *m_column = nullptr;
 	QPointer<QWidget> m_above;      /* the upward drawer */

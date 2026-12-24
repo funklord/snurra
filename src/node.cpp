@@ -200,6 +200,7 @@ public:
 	double first = 0;    /* a beat's timeline frame: bar 1's first */
 	int rate = 48000;
 	int64_t now = -1;
+	QString clock;   /* the set's time and length, at the right; empty: none */
 	std::function<void(snurra_ruler &)> fill;
 	std::function<void()> on_double_click;   /* the timeline fitted again */
 
@@ -235,7 +236,9 @@ protected:
 		segments.clear();
 		period = 0;
 		now = -1;
+		clock.clear();
 		if (fill) fill(*this);
+		setProperty("clock", clock);
 		if (segments.empty()) return;
 		int64_t from = segments.front().from, to = segments.front().to;
 		for (const segment &one : segments) {
@@ -287,6 +290,15 @@ protected:
 			}
 		}
 		setProperty("bars", bars);
+		/* The set's clock at the right, over the marks under it
+		 * and under the marker, which stands there at the set's end. */
+		if (!clock.isEmpty()) {
+			const int w = metrics.horizontalAdvance(clock) + 8;
+			const QRect box(width() - w, 0, w, h);
+			painter.fillRect(box, palette().color(QPalette::Window));
+			painter.setPen(ink);
+			painter.drawText(box, Qt::AlignCenter, clock);
+		}
 		if (now >= 0) {
 			const double x = x_of(double(now));
 			if (x >= 0) {
@@ -2096,6 +2108,13 @@ void snurra_node::run_trains() {
 		sounding = true;
 	}
 	if (m_sounding && !sounding) qCDebug(node_log, "the group fell silent, %s, %d plays left", m_stopped ? "stopped" : "at its end", m_loops_left);
+	/* Ended, the set's clock stands at its end, not where the track
+	 * touched last stopped -- and play starts it again from the start
+	 * (play_group). */
+	if (m_sounding && !sounding && !m_stopped && !m_tiles.isEmpty()) {
+		m_held_time = set_end();
+		qCInfo(node_log, "the set played to its end, %lld ms: its clock stands there", (long long)snurra_frames_to_us(m_held_time, m_engine->rate()) / 1000);
+	}
 	m_sounding = sounding;
 }
 
@@ -4614,6 +4633,26 @@ void snurra_node::fill_ruler(snurra_ruler &made) const {
 		made.first = double(lane_start(leader)) + (grid.first * scale - offset) / tempo;
 	}
 	made.now = ruler_now();
+	/* The set's own clock (the evaluation of 2026-12-24: no clock said
+	 * where the set was, only each track's its own): its time and its
+	 * length, from 0 to the last lane's end, where there is more than one
+	 * track -- one track's panel says as much. */
+	if (m_tiles.size() > 1) {
+		const int rate = m_engine->rate();
+		const int64_t end = set_end();
+		const int64_t now = std::clamp<int64_t>(made.now, 0, end);
+		made.clock = tr("%1 / %2", "the set's time and its length").arg(snurra_tile::clock_text(qint64(snurra_frames_to_us(now, rate))), snurra_tile::clock_text(qint64(snurra_frames_to_us(end, rate))));
+	}
+}
+
+/* The set's end: the last of its lanes' last tiles' ends. */
+int64_t snurra_node::set_end() const {
+	int64_t end = 0;
+	for (int row : rows()) {
+		snurra_tile *last = lane(row).last();
+		end = std::max(end, lane_start(last) + timeline_length(last));
+	}
+	return end;
 }
 
 /* Where the ruler's marker stands: the group's time where a tile plays,
