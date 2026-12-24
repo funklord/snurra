@@ -6292,6 +6292,87 @@ into.
   with parameters, and small); the effect units' own *siren*
   (`fx.h`), which stays a beat effect with one setting.
 
+### The effects, the sounds and the followers beside the market's {#fx-against-market}
+
+Status:  open
+Decides: fx-against-market
+
+The holder, 2026-12-24: "compare with the foremost DJ software on the
+market ... snurra should exceed them in every metric." Compared from
+their manuals as known, not run here: rekordbox 7 (Beat FX, Sound Color
+FX, Release FX, Pad FX, the sampler and its sequencer, Stem FX, Groove
+Circuit), Serato DJ Pro (iZotope FX units, the sampler, Stems FX),
+Traktor Pro 4 (four FX units, group and single, Pattern Player, stem
+and remix decks), Engine DJ (Touch FX, pad FX, sampler), VirtualDJ
+(pads' pages, stems FX, sandbox) and Mixxx (effect chains, metaknob,
+quick effect, sampler decks).
+
+**Where snurra is ahead**: the followers -- bass, drums, synth pad,
+guitar, organ and a voice composed to the deck heard most, its chords
+and parts, filling together on a beat -- have no counterpart: Pattern
+Player and Groove Circuit play back patterns somebody wrote, none
+composes. The X-Y surface records the finger's motion and plays it
+round in whole beats, which Engine's Touch FX and a DJM's X-Pad do not.
+A live input is beat-tracked, named by ear and the decks synced to it
+(SYNC DECKS), where Traktor's and rekordbox's inputs are only routed.
+Effects by band (low, mid, high, as a DJM-900's beat FX) and per stem
+are there; about as many kinds of effect as Traktor and more than
+rekordbox's Beat FX.
+
+**What they have that this area lacks**, the most asked-for first, each
+with what it would cost:
+
+1. **A sampler of one's own files**: rekordbox's 16 slots and Serato's
+   up to 32, each one-shot, gated or looped, synced and keyed to the
+   deck. Here only the drum pads take a file or the last bar played. A
+   bank of slots on the sound pads' engine, a file each: some days.
+2. **More than one effect a unit, chained**: Traktor's group mode,
+   Serato's three, Mixxx's chains with one knob over all. Here one
+   effect a unit plus the pads and the X-Y unit. A chain in `snurra_fx`
+   and a panel row each: a week, the panel's room on a phone the hard
+   part.
+3. **A step editor for a drum pattern**: Pattern Player's sixteen
+   steps a sound, rekordbox's sequencer recording pad presses. The drum
+   follower composes; nothing lets a hand write a bar. Some days on the
+   follower's bars, which hold sixteenths already.
+4. **A one-knob colour effect a channel beside the filter**: rekordbox's
+   Space, Dub Echo, Noise, Crush, Sweep on the mixer's colour knob. Here
+   the knob is a filter only. A choice for it from kinds there are: a
+   day.
+5. **An effect's knobs saying their values**: Traktor and rekordbox show
+   an effect's beats and its parameter as it is turned; the followers'
+   knobs do (#follower-overview), the decks' effects and the sound pads'
+   do not. The follower panel's way applied there: a day.
+6. **Release FX by a press that ends the effect as it rings**: rekordbox's
+   Release FX. The pads' echo out, brake and spin end the deck, not the
+   effect; a unit's trails ring on already. Small.
+
+UI, measured on a virtual screen 2026-12-24: captions on knob faces
+were white on the light grey face on a dark desktop, a word lit over a
+turned knob and the overview's names were near invisible on a light
+one, and the X-Y surface's grid vanished on a dark one -- fixed, below.
+What stays for the holder: the area's buttons are capitalised three
+ways ("FILL", "PARTS" and "SYNC DECKS"; "one", "reset", "preset",
+"record"; "Usual", "Held"), and a follower is "bass follower" on its
+switch, "bass" in the overview and "Bass" in the add menu.
+
+**Words that read on either desktop, 2026-12-24**: a knob's caption is
+drawn in the button text where that is half the scale of lightness off
+the face the style draws, else in black or white, the face read from
+the style's own drawing once a size and palette; a word too wide for the
+face is set smaller until it fits. A turned knob's word is lit in the
+highlight made darker on a light window and lighter on a dark one; the
+overview's names of followers that are off, and a device's view's
+words, are two parts text to one ground, not the disabled text; the
+X-Y grid is the text at 18 per cent. The overview is drawn again when a follower is turned on or its level
+moved, not only while a deck plays: the bass turned on by its own
+switch was shown off. The drum pads' "vol" is "level", as everywhere
+else. Tested in `a_knobs_caption_reads_on_its_face_and_fits_it`,
+`a_followers_words_read_on_a_light_and_a_dark_desktop`,
+`the_racks_overview_is_drawn_again_when_a_follower_is_turned_on` and
+`the_touch_pads_eighths_show_on_a_dark_desktop`, each failing with its
+fix taken out.
+
 ## 3l. Headroom kept by turning up what comes after snurra {#headroom}
 
 Status:  settled 2026-12-18

@@ -557,7 +557,8 @@ void snurra_fx_panel::arrange() {
 	/* Their names on them, for a finger and a mouse alike. */
 	m_amount->set_caption(tr("mix"));
 	m_param->set_caption(tr("tone"));
-	m_drum_level->set_caption(tr("vol"));
+	/* "level", the one word for it in every panel; it was "vol". */
+	m_drum_level->set_caption(tr("level"));
 	m_drum_pitch->set_caption(tr("pitch"));
 	for (snurra_knob *one : { m_amount, m_param, m_extra, m_drum_level, m_drum_pitch, m_bands[0], m_bands[1], m_bands[2] }) one->setFixedSize(knob, knob);
 	/* The pads are always there for a finger: the section is the drawer. */
