@@ -65,8 +65,22 @@ snurra_follower_panel::snurra_follower_panel(const char *word, int number, const
 	inside->addLayout(main, 1);
 	column->addWidget(m_inside, 1);
 	m_tools = new QWidget(m_inside);
-	QHBoxLayout *top = new QHBoxLayout(m_tools);
-	top->setContentsMargins(0, 0, 0, 0);
+	/* Two rows: "one", the rack's buttons, the instrument and reset; then
+	 * the pattern and the presets -- the guitar's long pattern names with
+	 * both buttons beside them made 227 of a phone's 214 (measured
+	 * 2026-12-24). In the head beside the rack's
+	 * buttons the pattern list made it 370 wide, in one row the tools
+	 * were as wide, and a phone's rack is 317 (2026-12-24, when the
+	 * patterns and the reset button met). Close-set, as a landscape
+	 * phone's knobs had no pixel to spare. */
+	QVBoxLayout *rows = new QVBoxLayout(m_tools);
+	rows->setContentsMargins(0, 0, 0, 0);
+	rows->setSpacing(0);   /* a landscape phone has 364: at 1, the followers asked 365 */
+	QHBoxLayout *top = new QHBoxLayout;
+	QHBoxLayout *under = new QHBoxLayout;
+	m_tools_top = top;
+	rows->addLayout(top);
+	rows->addLayout(under);
 	top->addWidget(m_one);
 	main->addWidget(m_tools);
 	/* What it plays to, and what it will play. */
@@ -87,17 +101,12 @@ snurra_follower_panel::snurra_follower_panel(const char *word, int number, const
 	m_sounds_grid = new QGridLayout(m_sounds);
 	for (QGridLayout *grid : { m_plays_grid, m_sounds_grid }) grid->setContentsMargins(0, 0, 0, 0);
 	m_list = make_list(choice, kept);
-	if (m_list.box) top->addWidget(m_list.box);
+	if (m_list.box) {
+		top->addWidget(m_list.box, 1);
+	}
 	m_patterns = make_list(patterns, kept);
 	if (m_patterns.box) {
-		/* In the head beside its switch, so what it plays is in sight
-		 * folded too, sharing the head's room: wide enough for its
-		 * names where the panel is, down to a few letters on a phone,
-		 * its list saying each whole. Beside "one", with the instrument
-		 * and the presets, it left no room at a phone's 317 pixels. */
-		m_patterns.box->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-		m_patterns.box->setMinimumContentsLength(1);
-		m_head->insertWidget(1, m_patterns.box, 1);
+		under->addWidget(m_patterns.box);
 	}
 	if (!styles.empty()) {
 		QToolButton *style = new QToolButton(this);
@@ -112,7 +121,7 @@ snurra_follower_panel::snurra_follower_panel(const char *word, int number, const
 			connect(action, &QAction::triggered, this, [this, one] { use_style(one); });
 		}
 		snurra_attach_menu(style, menu);
-		top->addWidget(style);
+		under->addWidget(style);
 	}
 	/* Back as made: every knob and the instrument, the mix's level and
 	 * dynamics left as they are. */
@@ -123,6 +132,7 @@ snurra_follower_panel::snurra_follower_panel(const char *word, int number, const
 	m_reset->setToolTip(tr("Every knob and the instrument back as they were made, keeping no choice of yours; its level and dynamics are left. The words lit are those turned from where they were made"));
 	connect(m_reset, &QToolButton::clicked, this, [this] { reset(); });
 	top->addWidget(m_reset);
+	under->addStretch(1);
 	top->addStretch(1);
 	/* The level as a mixer's fader, long, and how far it goes with the
 	 * music under it (the holder, 2026-12-16: "long faders on the side of
@@ -246,7 +256,7 @@ snurra_follower_panel::snurra_follower_panel(const char *word, int number, const
 void snurra_follower_panel::add_row(QWidget *row, const QList<QPair<QByteArray, QToolButton *>> &buttons) {
 	m_row_buttons = buttons;
 	m_head->insertWidget(1, row, 100);   /* beside its switch, the gap after it given up */
-	for (const auto &one : buttons) static_cast<QHBoxLayout *>(m_tools->layout())->insertWidget(1, one.second);
+	for (const auto &one : buttons) m_tools_top->insertWidget(1, one.second);
 	updateGeometry();
 }
 

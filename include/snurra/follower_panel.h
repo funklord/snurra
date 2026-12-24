@@ -183,6 +183,7 @@ private:
 	QHBoxLayout *m_head = nullptr;
 	QList<QPair<QByteArray, QToolButton *>> m_row_buttons;
 	QWidget *m_tools = nullptr;   /* "one", the instrument, the style */
+	QHBoxLayout *m_tools_top = nullptr;   /* its first row, where the rack's buttons go */
 	class snurra_follower_view *m_view = nullptr;
 	QWidget *m_inside = nullptr;  /* all under the head */
 	QWidget *m_side = nullptr;    /* the level and the dynamics */
