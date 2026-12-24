@@ -60,6 +60,7 @@
 #include <QSortFilterProxyModel>
 #include <QStandardItemModel>
 #include <QInputDialog>
+#include <QIcon>
 #include <QJsonDocument>
 #include <QRegularExpression>
 #include <QJsonObject>
@@ -103,6 +104,7 @@ constexpr int KIND_ROLE = Qt::UserRole + 6;   /* 2 a film, 1 music, 0 not known 
 constexpr int ORDER_ROLE = Qt::UserRole + 9;  /* in a playlist, its place there; none in a folder */
 constexpr int GENRE_FILE_ROLE = Qt::UserRole + 10;   /* on the genre: the file's own tag's */
 constexpr int GENRE_HAND_ROLE = Qt::UserRole + 11;   /* and the one given by hand, beside it */
+constexpr int COLOUR_ROLE = Qt::UserRole + 12;   /* on the colour: its word, kept (beside.h) */
 constexpr int TITLE_ROLE = Qt::UserRole + 5;  /* a file's own: its tag's title, "" where untagged; none for a host's */
 /* The list's columns. */
 /* The newest last: a list's columns as kept (COLUMNS_KEY) stay where they
@@ -111,13 +113,13 @@ constexpr int TITLE_ROLE = Qt::UserRole + 5;  /* a file's own: its tag's title, 
 #ifdef CONFIG_SNURRA_KNOWN
 constexpr double SHORTEST_SET_S = 12 * 60;
 #endif
-enum { NAME, ARTIST, BPM, KEY, FOLDER, CATCHY, RELEASED, ALBUM, GENRE, LENGTH, LIKE, PLAYS, PLAYED, ADDED, COLUMNS };
+enum { NAME, ARTIST, BPM, KEY, FOLDER, CATCHY, RELEASED, ALBUM, GENRE, LENGTH, LIKE, PLAYS, PLAYED, ADDED, RATING, COLOUR, COLUMNS };
 /* Their names in the settings: library/fields, those chosen, in their
  * order, once the person has chosen. */
-constexpr const char *FIELD[COLUMNS] = { "name", "artist", "bpm", "key", "folder", "catchy", "released", "album", "genre", "length", "like", "plays", "played", "added" };
+constexpr const char *FIELD[COLUMNS] = { "name", "artist", "bpm", "key", "folder", "catchy", "released", "album", "genre", "length", "like", "plays", "played", "added", "rating", "colour" };
 const QString FIELDS_KEY = QStringLiteral("library/fields");
 /* How wide each is made, in the letter M: a key is "12A Dbm". */
-constexpr int LETTERS[COLUMNS] = { 20, 12, 4, 7, 12, 6, 7, 12, 8, 4, 7, 4, 8, 8 };
+constexpr int LETTERS[COLUMNS] = { 20, 12, 4, 7, 12, 6, 7, 12, 8, 4, 7, 4, 8, 8, 5, 6 };
 constexpr int LISTED_MOST = 50000;            /* tunes listed */
 constexpr int LOOK_AGAIN_MS = 15000;
 constexpr int LOOKED_AT_MOST = 200000;        /* files looked at, a disk's worth */
@@ -222,6 +224,32 @@ QList<QStandardItem *> row_of(QStandardItem *name, const QString &artist, const 
 	return row;
 }
 
+/* A colour tag (beside.h) by its place from 1: as drawn, and as said. */
+QColor colour_of(int place) {
+	int count = 0;
+	const snurra_colour *all = snurra_colours(count);
+	return place > 0 && place <= count ? QColor(QRgb(all[place - 1].rgb)) : QColor();
+}
+QString colour_name(int place) {
+	static const char *const names[] = { QT_TRANSLATE_NOOP("snurra_library", "Pink"), QT_TRANSLATE_NOOP("snurra_library", "Red"),
+		                             QT_TRANSLATE_NOOP("snurra_library", "Orange"), QT_TRANSLATE_NOOP("snurra_library", "Yellow"),
+		                             QT_TRANSLATE_NOOP("snurra_library", "Green"), QT_TRANSLATE_NOOP("snurra_library", "Aqua"),
+		                             QT_TRANSLATE_NOOP("snurra_library", "Blue"), QT_TRANSLATE_NOOP("snurra_library", "Purple") };
+	return place > 0 && place <= int(std::size(names)) ? QCoreApplication::translate("snurra_library", names[place - 1]) : QString();
+}
+QPixmap colour_swatch(int place, int size, double ratio) {
+	size = std::max(8, size);
+	QPixmap swatch(QSize(size, size) * ratio);
+	swatch.setDevicePixelRatio(ratio);
+	swatch.fill(Qt::transparent);
+	QPainter painter(&swatch);
+	painter.setRenderHint(QPainter::Antialiasing);
+	painter.setPen(Qt::NoPen);
+	painter.setBrush(colour_of(place));
+	painter.drawRoundedRect(QRectF(0, 0, size, size), size / 4.0, size / 4.0);
+	return swatch;
+}
+
 /* A moment as the list shows it: the time alone today, else the date. */
 QString shown_when(const QDateTime &at) {
 	const QDateTime local = at.toLocalTime();
@@ -287,6 +315,7 @@ public:
 				const QString field = word.left(colon).toLower();
 				for (int column = 0; column < COLUMNS; ++column)
 					if (field == QLatin1String(FIELD[column])) one.column = column;
+				if (field == QLatin1String("color")) one.column = COLOUR;   /* as it is spelt elsewhere */
 				if (one.column >= 0) {
 					word = word.mid(colon + 1);
 					/* key:~8A, what mixes with 8A: its key, by name, one of
@@ -364,12 +393,16 @@ protected:
 					found = key.isValid() && snurra_keys_mix(one.key, key.toInt());
 				} else if (one.column == KEY) found = value.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(one.text, Qt::CaseInsensitive);
 				else if (!numeric(one.column)) found = value.contains(one.text, Qt::CaseInsensitive);
-				else if (one.column == PLAYS || dated(one.column)) {
+				else if (one.column == COLOUR) {
+					/* By its word, or as it is shown. */
+					const QString word = sourceModel()->index(row, COLOUR, parent).data(COLOUR_ROLE).toString();
+					found = !word.isEmpty() && (word.compare(one.text, Qt::CaseInsensitive) == 0 || value.compare(one.text, Qt::CaseInsensitive) == 0);
+				} else if (one.column == PLAYS || one.column == RATING || dated(one.column)) {
 					/* By the number behind the text: never played is 0
 					 * plays, and no moment at all. */
 					const QVariant number = sourceModel()->index(row, one.column, parent).data(KEY_ROLE);
 					const double at = number.toDouble();
-					found = (one.column == PLAYS || at > 0) && at >= one.from && at <= one.to;
+					found = (one.column == PLAYS || one.column == RATING || at > 0) && at >= one.from && at <= one.to;
 				} else {
 					/* "64?", a guess, is 64; a date released, its year. */
 					bool is_number = false;
@@ -402,7 +435,7 @@ protected:
 		}
 		/* Played, last played and added by their numbers: never played,
 		 * none, as a tune with no tempo is. */
-		if (column == PLAYS || column == PLAYED || column == ADDED) {
+		if (column == PLAYS || column == PLAYED || column == ADDED || column == RATING || column == COLOUR) {
 			const QVariant x = left.data(KEY_ROLE), y = right.data(KEY_ROLE);
 			const qint64 m = x.toLongLong(), n = y.toLongLong();
 			if ((m > 0) != (n > 0)) return (sortOrder() == Qt::AscendingOrder) == (n <= 0);
@@ -431,7 +464,7 @@ protected:
 private:
 	QList<term> m_terms;
 	QList<term> m_kept;   /* a smart playlist's */
-	static bool numeric(int column) { return column == BPM || column == CATCHY || column == RELEASED || column == LIKE || column == PLAYS || dated(column); }
+	static bool numeric(int column) { return column == BPM || column == CATCHY || column == RELEASED || column == LIKE || column == PLAYS || column == RATING || dated(column); }
 	static bool dated(int column) { return column == PLAYED || column == ADDED; }
 	/* Words at spaces, a quoted run one word without its quotes. */
 	static QStringList split(const QString &words) {
@@ -1057,11 +1090,11 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 	m_search->setPlaceholderText(tr("Search"));
 	m_search->setToolTip(tr("Every word found in a tune's name, artist, folder, album, genre or year. \"Two words\" in quotes as they stand, "
 	                        "-word without it, and in one column: artist:name, key:8A, key:~8A for what mixes with it, bpm:124, bpm:120-128, bpm:>120, released:1990-1999, catchy:>=60, "
-	                        "plays:>3, played:<30d (within 30 days), -played:<1y, added:<2w, added:2026-12"));
+	                        "plays:>3, played:<30d (within 30 days), -played:<1y, added:<2w, added:2026-12, rating:>=4, colour:red"));
 	m_search->setClearButtonEnabled(true);
 	QPushButton *choose = new QPushButton(tr("Folder..."), this);
 	m_model = new QStandardItemModel(0, COLUMNS, this);
-	m_model->setHorizontalHeaderLabels({ tr("Name"), tr("Artist"), tr("BPM"), tr("Key"), tr("Folder"), tr("Catchy"), tr("Released"), tr("Album"), tr("Genre"), tr("Length"), tr("Sounds like"), tr("Plays"), tr("Last played"), tr("Added") });
+	m_model->setHorizontalHeaderLabels({ tr("Name"), tr("Artist"), tr("BPM"), tr("Key"), tr("Folder"), tr("Catchy"), tr("Released"), tr("Album"), tr("Genre"), tr("Length"), tr("Sounds like"), tr("Plays"), tr("Last played"), tr("Added"), tr("Rating"), tr("Colour") });
 	/* What has come into the folder meanwhile: looked for while the list is
 	 * in sight, and at once when its window is come back to (event). */
 	QTimer *again = new QTimer(this);
@@ -1090,6 +1123,11 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 				tags.genre = genre->data(GENRE_FILE_ROLE).toString();
 				tags.genre_by_hand = genre->data(GENRE_HAND_ROLE).toString();
 			}
+		/* Nor of the person's stars and colour. */
+		if (QStandardItem *name = m_items.value(path)) {
+			if (QStandardItem *stars = m_model->item(name->row(), RATING)) tags.rating = stars->data(KEY_ROLE).toInt();
+			if (QStandardItem *colour = m_model->item(name->row(), COLOUR)) tags.colour = colour->data(COLOUR_ROLE).toString();
+		}
 		tagged({ { path, tags } });
 	});
 	connect(&snurra_scanner::shared(), &snurra_scanner::scanned, this, &snurra_library::tune_scanned);
@@ -1176,6 +1214,22 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 		QShortcut *move = new QShortcut(QKeySequence(Qt::ALT | (by < 0 ? Qt::Key_Up : Qt::Key_Down)), m_view, nullptr, nullptr, Qt::WidgetShortcut);
 		connect(move, &QShortcut::activated, this, [this, by] { move_in_crate(chosen(), by); });
 	}
+	/* Stars and colours by the keys, on the tunes chosen: Alt+0 to Alt+5,
+	 * Ctrl+Alt+0 to Ctrl+Alt+8, as rekordbox's Ctrl+0 to 5 -- Ctrl and a
+	 * digit being the views' here. */
+	for (int stars = 0; stars <= 5; ++stars) {
+		QShortcut *key = new QShortcut(QKeySequence(Qt::ALT | Qt::Key(Qt::Key_0 + stars)), m_view, nullptr, nullptr, Qt::WidgetShortcut);
+		connect(key, &QShortcut::activated, this, [this, stars] { set_rating(chosen(), stars); });
+	}
+	{
+		int count = 0;
+		const snurra_colour *all = snurra_colours(count);
+		for (int at = 0; at <= count; ++at) {
+			QShortcut *key = new QShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key(Qt::Key_0 + at)), m_view, nullptr, nullptr, Qt::WidgetShortcut);
+			const QString word = at > 0 ? QLatin1String(all[at - 1].word) : QString();
+			connect(key, &QShortcut::activated, this, [this, word] { set_colour(chosen(), word); });
+		}
+	}
 	/* A right-click on the chosen tunes: their played mark, by hand. */
 	m_view->setContextMenuPolicy(Qt::CustomContextMenu);
 	connect(m_view, &QWidget::customContextMenuRequested, this, [this](const QPoint &at) {
@@ -1216,6 +1270,41 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 		QAction *own = genres->addAction(tr("As the file says"));
 		own->setObjectName(QStringLiteral("snurra-genre-as-file"));
 		connect(own, &QAction::triggered, this, [this, paths] { set_genre(paths, QString()); });
+		/* Their stars and colour, the one they all have ticked. */
+		int stars_now = -1, colour_now = -1;
+		for (const QString &path : paths)
+			if (const QStandardItem *item = m_items.value(path)) {
+				const int stars = m_model->item(item->row(), RATING)->data(KEY_ROLE).toInt();
+				const int colour = m_model->item(item->row(), COLOUR)->data(KEY_ROLE).toInt();
+				stars_now = stars_now == -1 || stars_now == stars ? stars : -2;
+				colour_now = colour_now == -1 || colour_now == colour ? colour : -2;
+			}
+		QMenu *rating = menu.addMenu(tr("Rating"));
+		rating->setObjectName(QStringLiteral("snurra-set-rating"));
+		for (int stars = 5; stars >= 0; --stars) {
+			QAction *one = rating->addAction(stars > 0 ? QString(stars, QChar(0x2605)) + QString(5 - stars, QChar(0x2606)) : tr("None"));
+			one->setObjectName(QStringLiteral("snurra-rating-%1").arg(stars));
+			one->setShortcut(QKeySequence(Qt::ALT | Qt::Key(Qt::Key_0 + stars)));
+			one->setCheckable(true);
+			one->setChecked(stars_now == stars);
+			connect(one, &QAction::triggered, this, [this, paths, stars] { set_rating(paths, stars); });
+		}
+		QMenu *colours = menu.addMenu(tr("Colour"));
+		colours->setObjectName(QStringLiteral("snurra-set-colour"));
+		int count = 0;
+		const snurra_colour *all = snurra_colours(count);
+		for (int place = 0; place <= count; ++place) {
+			const int at = place == count ? 0 : place + 1;   /* None last */
+			if (at == 0) colours->addSeparator();
+			QAction *one = colours->addAction(at > 0 ? colour_name(at) : tr("None"));
+			one->setObjectName(QStringLiteral("snurra-colour-%1").arg(at > 0 ? QLatin1String(all[at - 1].word) : QLatin1String("none")));
+			if (at > 0) one->setIcon(QIcon(colour_swatch(at, fontMetrics().height(), devicePixelRatioF())));
+			one->setShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key(Qt::Key_0 + at)));
+			one->setCheckable(true);
+			one->setChecked(colour_now == at);
+			const QString word = at > 0 ? QLatin1String(all[at - 1].word) : QString();
+			connect(one, &QAction::triggered, this, [this, paths, word] { set_colour(paths, word); });
+		}
 		/* Into a crate, or out of the one shown. */
 		QMenu *into = menu.addMenu(tr("Add to playlist"));
 		into->setObjectName(QStringLiteral("snurra-add-to-crate"));
@@ -2238,6 +2327,8 @@ bool tags_of(const QString &path, snurra_tags &tags) {
 		tags.artist = known.artist;
 	}
 	tags.genre_by_hand = snurra_read_genre_beside(path);
+	tags.rating = snurra_read_rating_beside(path);
+	tags.colour = snurra_read_colour_beside(path);
 	/* When it came into the folder: its birth where the file system keeps
 	 * one, else its last change -- for a folder that is the library, there
 	 * being no import, what "added" can mean. */
@@ -2650,6 +2741,24 @@ void snurra_library::tagged(const std::vector<std::pair<QString, snurra_tags>> &
 				said << tr("Sounds like %1 (%2 over the next family; a guess, still being taught)").arg(tags.genre_heard).arg(tags.genre_heard_sure, 0, 'f', 2);
 			if (!tags.genre_heard_parts.isEmpty()) said << tr("Within it: %1").arg(tags.genre_heard_parts);
 			genre->setToolTip(said.join(QLatin1Char('\n')));
+		}
+		/* The person's: stars filled and not, and the colour as a swatch,
+		 * its word beside it, before the name too (show_marks_of). */
+		if (QStandardItem *stars = m_model->item(name->row(), RATING); stars && stars->data(KEY_ROLE).toInt() != tags.rating) {
+			stars->setText(tags.rating > 0 ? QString(tags.rating, QChar(0x2605)) + QString(5 - tags.rating, QChar(0x2606)) : QString());
+			stars->setData(tags.rating, KEY_ROLE);
+			stars->setToolTip(tags.rating > 0 ? tr("%n star(s) of 5, given by hand: Alt+0 to Alt+5", nullptr, tags.rating) : QString());
+			stars->setData(int(Qt::AlignLeft | Qt::AlignVCenter), Qt::TextAlignmentRole);
+		}
+		if (QStandardItem *colour = m_model->item(name->row(), COLOUR); colour && colour->data(COLOUR_ROLE).toString() != tags.colour) {
+			const int place = snurra_colour_place(tags.colour);
+			colour->setText(place > 0 ? colour_name(place) : QString());
+			colour->setData(tags.colour, COLOUR_ROLE);
+			colour->setData(place, KEY_ROLE);
+			colour->setData(place > 0 ? QVariant(colour_swatch(place, fontMetrics().height() * 2 / 3, devicePixelRatioF())) : QVariant(), Qt::DecorationRole);
+			name->setData(QVariant(), MARKS_ROLE);   /* its sign drawn again */
+			if (marks.isEmpty()) marks = snurra_marks_by_key();
+			show_marks_of(name, marks);
 		}
 		if (QStandardItem *added = m_model->item(name->row(), ADDED); added && tags.added_ms > 0 && added->data(KEY_ROLE).toLongLong() != tags.added_ms) {
 			const QDateTime at = QDateTime::fromMSecsSinceEpoch(tags.added_ms);
@@ -3120,8 +3229,11 @@ void snurra_library::fit_columns() {
 		/* In a playlist that sort is its own order, kept however narrow. */
 		if (narrow && header->sortIndicatorSection() == FOLDER && crate().isEmpty()) m_view->sortByColumn(NAME, Qt::AscendingOrder);
 		header->setSectionHidden(CATCHY, narrow);
-		for (int column : { ALBUM, GENRE, LENGTH, LIKE, PLAYS, PLAYED, ADDED }) header->setSectionHidden(column, true);   /* once asked for */
+		for (int column : { ALBUM, GENRE, LENGTH, LIKE, PLAYS, PLAYED, ADDED, COLOUR }) header->setSectionHidden(column, true);   /* once asked for */
 		header->setSectionHidden(RELEASED, width - fixed - letter * LETTERS[RELEASED] < letter * 20);
+		/* The stars where there is room for them too: the colour is before
+		 * the name already. */
+		header->setSectionHidden(RATING, width - fixed - letter * (LETTERS[RELEASED] + LETTERS[RATING]) < letter * 20);
 	}
 	if (!m_columns_set) {
 		/* Narrow, Artist is sized at every width, not only on becoming
@@ -3133,6 +3245,9 @@ void snurra_library::fit_columns() {
 		for (int column = NAME + 1; column < COLUMNS; ++column) {
 			if (header->isSectionHidden(column)) continue;
 			int wide = letter * LETTERS[column];
+			/* Five stars whole: a star is wider than an M in some fonts,
+			 * and the list's showed three and an ellipsis. */
+			if (column == RATING) wide = std::max(wide, fontMetrics().horizontalAdvance(QString(5, QChar(0x2605))) + letter * 2);
 			if (column == ARTIST && narrow) wide = std::max(letter * 4, std::min((width - letter * (4 + 7)) / 4, width / 2 - letter * (4 + 7)));
 			header->resizeSection(column, wide);
 			others += wide;
@@ -3223,27 +3338,39 @@ void snurra_library::show_marks_of(QStandardItem *name, const QHash<QString, QMa
 	if (was.isValid() && was.toString() == said && name->toolTip() == tip) return;
 	name->setToolTip(tip);
 	name->setData(said, MARKS_ROLE);
-	name->setData(sign_of(name->data(KIND_ROLE).toInt(), lately), Qt::DecorationRole);
+	const QStandardItem *colour = m_model->item(name->row(), COLOUR);
+	const int place = colour ? colour->data(KEY_ROLE).toInt() : 0;
+	name->setData(sign_of(name->data(KIND_ROLE).toInt(), lately, place > 0 ? colour_of(place) : QColor()), Qt::DecorationRole);
 }
 
 /* Before a name, what it is and whether it was played: a film a filled
  * frame with a play mark in it, music a note, then a check or the room for
  * one, so every name starts at one place. (The holder, 2026-12-16: "it is
  * impossible to see which file is music and which is video".) */
-QPixmap snurra_library::sign_of(int kind, bool played) const {
+QPixmap snurra_library::sign_of(int kind, bool played, const QColor &colour) const {
 	const int size = std::max(8, fontMetrics().height() * 2 / 3);
 	const QColor text = palette().color(QPalette::Text), accent = palette().color(QPalette::Highlight);
 	static QHash<QString, QPixmap> made;
 	const double ratio = devicePixelRatioF();
-	const QString key = QStringLiteral("%1 %2 %3 %4 %5 %6").arg(kind).arg(played).arg(size).arg(text.rgba()).arg(accent.rgba()).arg(ratio);
+	const QString key = QStringLiteral("%1 %2 %3 %4 %5 %6 %7").arg(kind).arg(played).arg(size).arg(text.rgba()).arg(accent.rgba()).arg(ratio).arg(colour.isValid() ? colour.rgba() : 0);
 	if (const auto found = made.constFind(key); found != made.constEnd()) return *found;
 	if (made.size() > 64) made.clear();
 	const int film = size * 3 / 2;
-	QPixmap sign(QSize(film + size / 3 + size, size) * ratio);
+	/* A colour tag first, a bar as rekordbox's column is, or the room for
+	 * one: every name starts at one place. */
+	const int bar = std::max(3, size / 3);
+	const int lead = bar + size / 4;
+	QPixmap sign(QSize(lead + film + size / 3 + size, size) * ratio);
 	sign.setDevicePixelRatio(ratio);
 	sign.fill(Qt::transparent);
 	QPainter painter(&sign);
 	painter.setRenderHint(QPainter::Antialiasing);
+	if (colour.isValid()) {
+		painter.setPen(Qt::NoPen);
+		painter.setBrush(colour);
+		painter.drawRoundedRect(QRectF(0, 0, bar, size), bar / 2.0, bar / 2.0);
+	}
+	painter.translate(lead, 0);
 	QColor ink = text;
 	ink.setAlphaF(0.55f);
 	if (kind == 2) {
@@ -3283,6 +3410,38 @@ void snurra_library::set_genre(const QStringList &paths, const QString &genre) {
 		if (snurra_tags tags; m_items.contains(path) && tags_of(path, tags)) told.emplace_back(path, tags);
 	if (!told.empty()) tagged(told);
 	qCInfo(library_log, "%d tunes given the genre \"%s\" by hand", int(paths.size()), qUtf8Printable(genre));
+}
+
+void snurra_library::set_rating(const QStringList &paths, int stars) {
+	stars = std::clamp(stars, 0, 5);
+	for (const QString &path : paths) snurra_put_rating_beside(path, stars);
+	qCInfo(library_log, "%d tunes given %d stars by hand", int(paths.size()), stars);
+	kept_by_hand(paths, "stars");
+}
+
+void snurra_library::set_colour(const QStringList &paths, const QString &colour) {
+	const QString word = snurra_colour_place(colour) > 0 ? colour : QString();
+	for (const QString &path : paths) snurra_put_colour_beside(path, word);
+	qCInfo(library_log, "%d tunes given the colour \"%s\" by hand", int(paths.size()), qUtf8Printable(word));
+	kept_by_hand(paths, "colour");
+}
+
+/* What a person gave them, written beside them now and shown where they
+ * stand, as the genre is -- or said, where nothing can be kept. */
+void snurra_library::kept_by_hand(const QStringList &paths, const char *what) {
+	snurra_write_beside_now();
+	if (!snurra_beside_on()) {
+		qCInfo(library_log, "%s of %d tunes not kept: writing beside the tunes is turned off (scan/beside)", what, int(paths.size()));
+		set_status(tr("Not kept: writing what is known beside the tunes is turned off"));
+		return;
+	}
+	std::vector<std::pair<QString, snurra_tags>> told;
+	for (const QString &path : paths)
+		if (snurra_tags tags; m_items.contains(path) && tags_of(path, tags)) told.emplace_back(path, tags);
+	if (!told.empty()) tagged(told);
+	/* Kept in the store's rows too, so the list opened again shows them
+	 * before the files are looked at. */
+	snurra_store_rows(told);
 }
 
 /* The bar, from what is under way: the list read, then the scans asked

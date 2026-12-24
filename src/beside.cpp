@@ -10,7 +10,9 @@
 #include <QSet>
 #include <QSettings>
 
+#include <algorithm>
 #include <chrono>
+#include <iterator>
 #include <condition_variable>
 #include <mutex>
 #include <thread>
@@ -134,9 +136,15 @@ private:
 				}
 			}
 			if (one.contains(QLatin1String("cues"))) entry.insert(QStringLiteral("cues"), one.value(QLatin1String("cues")));
-			if (one.contains(QLatin1String("genre"))) {
-				if (one.value(QLatin1String("genre")).toString().isEmpty()) entry.remove(QStringLiteral("genre"));
-				else entry.insert(QStringLiteral("genre"), one.value(QLatin1String("genre")));
+			/* A person's own: none of it given, and it goes. */
+			for (const char *field : { "genre", "colour" })
+				if (one.contains(QLatin1String(field))) {
+					if (one.value(QLatin1String(field)).toString().isEmpty()) entry.remove(QLatin1String(field));
+					else entry.insert(QLatin1String(field), one.value(QLatin1String(field)));
+				}
+			if (one.contains(QLatin1String("rating"))) {
+				if (one.value(QLatin1String("rating")).toInt() <= 0) entry.remove(QStringLiteral("rating"));
+				else entry.insert(QStringLiteral("rating"), one.value(QLatin1String("rating")));
 			}
 			/* Nothing left of it -- a genre taken away, the last thing kept --
 			 * and it goes from the file. */
@@ -201,6 +209,40 @@ void snurra_put_genre_beside(const QString &path, const QString &genre) {
 
 QString snurra_read_genre_beside(const QString &path) {
 	return read_file(file_of(path)).value(QFileInfo(path).fileName()).toObject().value(QLatin1String("genre")).toString();
+}
+
+void snurra_put_rating_beside(const QString &path, int stars) {
+	if (!QFileInfo(path).isFile() || !snurra_beside_on()) return;
+	writer::shared().put(path, QJsonObject{ { "rating", std::clamp(stars, 0, 5) } });
+}
+
+int snurra_read_rating_beside(const QString &path) {
+	return std::clamp(read_file(file_of(path)).value(QFileInfo(path).fileName()).toObject().value(QLatin1String("rating")).toInt(), 0, 5);
+}
+
+void snurra_put_colour_beside(const QString &path, const QString &colour) {
+	if (!QFileInfo(path).isFile() || !snurra_beside_on()) return;
+	writer::shared().put(path, QJsonObject{ { "colour", snurra_colour_place(colour) > 0 ? colour : QString() } });
+}
+
+QString snurra_read_colour_beside(const QString &path) {
+	const QString word = read_file(file_of(path)).value(QFileInfo(path).fileName()).toObject().value(QLatin1String("colour")).toString();
+	return snurra_colour_place(word) > 0 ? word : QString();
+}
+
+const snurra_colour *snurra_colours(int &count) {
+	static const snurra_colour all[] = { { "pink", 0xe8559b }, { "red", 0xe53935 }, { "orange", 0xfb8c00 }, { "yellow", 0xfdd835 },
+		                             { "green", 0x43a047 }, { "aqua", 0x00acc1 }, { "blue", 0x1e88e5 }, { "purple", 0x8e24aa } };
+	count = int(std::size(all));
+	return all;
+}
+
+int snurra_colour_place(const QString &word) {
+	int count = 0;
+	const snurra_colour *all = snurra_colours(count);
+	for (int i = 0; i < count; ++i)
+		if (word == QLatin1String(all[i].word)) return i + 1;
+	return 0;
 }
 
 QJsonArray snurra_read_cues_beside(const QString &path) {

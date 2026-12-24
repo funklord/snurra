@@ -264,6 +264,9 @@ struct snurra_tags {
 	 * last change where the file system keeps no birth -- ms since 1970,
 	 * 0 not known. The library's "Added". */
 	qint64 added_ms = 0;
+	/* Not tags either: a person's stars, 0 none, and colour tag (beside.h). */
+	int rating = 0;
+	QString colour;
 };
 snurra_tags snurra_read_tags(const QString &path);
 /* Whether a file so named is a film rather than music, by its type alone:

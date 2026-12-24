@@ -201,6 +201,7 @@ private slots:
 	void the_librarys_search_reads_columns_ranges_and_quotes();
 	void a_search_kept_as_a_smart_playlist_finds_its_tunes_again();
 	void the_library_counts_plays_and_says_when_played_and_added();
+	void a_tunes_stars_and_colour_are_kept_beside_it_and_searched_by();
 	void a_file_dropped_on_a_tile_takes_its_place();
 	void a_tile_dropped_on_another_trades_places();
 	void the_tempo_reaches_16_and_snaps_to_the_middle();
@@ -4355,6 +4356,113 @@ void embed_test::the_library_counts_plays_and_says_when_played_and_added() {
 	QCOMPARE(found("added:<2000"), QString());
 	QCOMPARE(found("added:soon"), QString());   /* no moment: a word, found nowhere */
 	library.set_search(QString());
+}
+
+/*
+ * A person's stars and colour tag for a tune (library.h, beside.h): set by
+ * hand and by the keys, shown in their columns and the colour before the
+ * name, written beside the tunes and not into them, found again by a list
+ * opened anew, sorted and searched by -- rating:>=4, colour:red, -colour.
+ */
+void embed_test::a_tunes_stars_and_colour_are_kept_beside_it_and_searched_by() {
+	QSettings settings(QStringLiteral("snurra"), QStringLiteral("snurra"));
+	const QVariant beside = settings.value(QStringLiteral("scan/beside"));
+	settings.setValue(QStringLiteral("scan/beside"), true);
+	auto clean = qScopeGuard([beside] {
+		QSettings back(QStringLiteral("snurra"), QStringLiteral("snurra"));
+		if (beside.isValid()) back.setValue(QStringLiteral("scan/beside"), beside);
+		else back.remove(QStringLiteral("scan/beside"));
+	});
+	QTemporaryDir dir;
+	for (const char *file : { "a.wav", "b.wav", "c.wav" }) {
+		QFile out(dir.filePath(QLatin1String(file)));
+		QVERIFY(out.open(QIODevice::WriteOnly));
+		out.write(make_wav(4800));
+	}
+	const QString a = dir.filePath(QStringLiteral("a.wav")), b = dir.filePath(QStringLiteral("b.wav")), c = dir.filePath(QStringLiteral("c.wav"));
+	const QByteArray before = [&a] {
+		QFile file(a);
+		return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+	}();
+	enum { RATING = 14, COLOUR = 15 };
+	auto cell = [](snurra_library &library, const QString &path, int column, int role = Qt::DisplayRole) {
+		QAbstractItemModel *model = library.findChild<QTreeView *>()->model();
+		for (int row = 0; row < model->rowCount(); ++row)
+			if (model->index(row, 0).data(Qt::UserRole + 1).toString() == path) return model->index(row, column).data(role);
+		return QVariant();
+	};
+	auto sign = [&](snurra_library &library, const QString &path) { return cell(library, path, 0, Qt::DecorationRole).value<QPixmap>().toImage(); };
+	{
+		snurra_library library(dir.path());
+		library.set_view(snurra_library::list_view);
+		library.resize(1200, 500);
+		library.show();
+		QVERIFY(QTest::qWaitForWindowExposed(&library));
+		QTRY_VERIFY_WITH_TIMEOUT(!library.loading() && library.shown().size() == 3, 5000);
+		QTreeView *view = library.findChild<QTreeView *>();
+		QCOMPARE(view->model()->headerData(RATING, Qt::Horizontal).toString(), QStringLiteral("Rating"));
+		QCOMPARE(view->model()->headerData(COLOUR, Qt::Horizontal).toString(), QStringLiteral("Colour"));
+		QVERIFY(!view->header()->isSectionHidden(RATING));   /* where there is room */
+		QVERIFY(view->header()->isSectionHidden(COLOUR));    /* before the name already */
+		const QImage plain = sign(library, a);
+		library.set_rating({ a }, 4);
+		library.set_colour({ a, b }, QStringLiteral("red"));
+		QCOMPARE(cell(library, a, RATING).toString(), QString(4, QChar(0x2605)) + QChar(0x2606));
+		QVERIFY(cell(library, c, RATING).toString().isEmpty());
+		QCOMPARE(cell(library, a, COLOUR).toString(), QStringLiteral("Red"));
+		QVERIFY(sign(library, a) != plain);
+		QVERIFY(sign(library, c) == plain);
+		QCOMPARE(snurra_read_rating_beside(a), 4);
+		QCOMPARE(snurra_read_colour_beside(b), QStringLiteral("red"));
+		QVERIFY(QFileInfo(dir.filePath(QLatin1String(SNURRA_BESIDE_NAME))).isFile());
+		/* By the keys, on the tune chosen. */
+		library.activateWindow();
+		QVERIFY(QTest::qWaitForWindowActive(&library));
+		view->setFocus();
+		library.show_tune(c);
+		QCOMPARE(library.chosen(), QStringList{ c });
+		QTest::keyClick(view, Qt::Key_2, Qt::AltModifier);
+		QTRY_COMPARE(snurra_read_rating_beside(c), 2);
+		QTest::keyClick(view, Qt::Key_7, Qt::ControlModifier | Qt::AltModifier);
+		QTRY_COMPARE(snurra_read_colour_beside(c), QStringLiteral("blue"));
+		QTest::keyClick(view, Qt::Key_0, Qt::ControlModifier | Qt::AltModifier);
+		QTRY_VERIFY(snurra_read_colour_beside(c).isEmpty());
+		auto found = [&](const char *typed) {
+			library.set_search(QString::fromUtf8(typed));
+			QStringList all = library.shown();
+			for (QString &one : all) one = QFileInfo(one).completeBaseName();
+			all.sort();
+			return all.join(QLatin1Char('|'));
+		};
+		QCOMPARE(found("rating:>=4"), QStringLiteral("a"));
+		QCOMPARE(found("rating:1-3"), QStringLiteral("c"));
+		QCOMPARE(found("rating:0"), QStringLiteral("b"));
+		QCOMPARE(found("colour:red"), QStringLiteral("a|b"));
+		QCOMPARE(found("color:Red"), QStringLiteral("a|b"));
+		QCOMPARE(found("-colour:red"), QStringLiteral("c"));
+		library.set_search(QString());
+		view->sortByColumn(RATING, Qt::DescendingOrder);
+		QStringList order = library.shown();
+		for (QString &one : order) one = QFileInfo(one).completeBaseName();
+		QCOMPARE(order.join(QLatin1Char('|')), QStringLiteral("a|c|b"));
+	}
+	{
+		snurra_library again(dir.path());
+		again.set_view(snurra_library::list_view);
+		again.show();
+		QTRY_VERIFY_WITH_TIMEOUT(!again.loading() && again.shown().size() == 3, 5000);
+		QTRY_COMPARE(cell(again, a, RATING).toString(), QString(4, QChar(0x2605)) + QChar(0x2606));
+		QCOMPARE(cell(again, b, COLOUR).toString(), QStringLiteral("Red"));
+		/* Taken away: gone from beside them too. */
+		again.set_rating({ a }, 0);
+		again.set_colour({ a, b }, QString());
+		QVERIFY(cell(again, a, RATING).toString().isEmpty());
+		QCOMPARE(snurra_read_rating_beside(a), 0);
+		QVERIFY(snurra_read_colour_beside(b).isEmpty());
+	}
+	QFile file(a);
+	QVERIFY(file.open(QIODevice::ReadOnly));
+	QCOMPARE(file.readAll(), before);
 }
 
 /*

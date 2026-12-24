@@ -81,6 +81,8 @@ QJsonObject row_of(const snurra_tags &tags) {
 	row.insert(QLatin1String("genre_heard_parts"), tags.genre_heard_parts);
 	row.insert(QLatin1String("guessed"), tags.guessed);
 	row.insert(QLatin1String("added_ms"), double(tags.added_ms));
+	row.insert(QLatin1String("rating"), tags.rating);
+	row.insert(QLatin1String("colour"), tags.colour);
 	return row;
 }
 
@@ -104,6 +106,8 @@ snurra_tags tags_of_row(const QJsonObject &row) {
 	tags.genre_heard_parts = row.value(QLatin1String("genre_heard_parts")).toString();
 	tags.guessed = row.value(QLatin1String("guessed")).toInt();
 	tags.added_ms = qint64(row.value(QLatin1String("added_ms")).toDouble());
+	tags.rating = row.value(QLatin1String("rating")).toInt();
+	tags.colour = row.value(QLatin1String("colour")).toString();
 	return tags;
 }
 

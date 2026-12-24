@@ -3777,6 +3777,36 @@ shows it at once. Tested in
 `the_library_counts_plays_and_says_when_played_and_added` (with the
 count not kept, it fails: 0 plays, not 3).
 
+**Stars and colour tags (2026-12-24)** {#library-rating}
+Status:  settled 2026-12-24
+Decides: rating-colour
+
+A person's 0 to 5 stars and one of eight colours for a tune, as all six
+DJ programs have them (the colours rekordbox's eight, in its order:
+pink, red, orange, yellow, green, aqua, blue, purple). `rating.h` is
+another thing -- the catchiness meter live over the output, rating the
+DJ's set -- and is left as it is. Set on the tunes' right-click (Rating, Colour, the one they all
+have ticked) and by keys on the list: **Alt+0 to Alt+5** the stars,
+**Ctrl+Alt+1 to Ctrl+Alt+8** a colour and Ctrl+Alt+0 none -- rekordbox's
+Ctrl+0 to 5 would take Ctrl+1 to 3, the views' here. Shown as stars in
+**Rating**, a column shown where there is room for it after Released,
+and the colour as a bar before the note or film sign, in its own room
+so every name starts at one place; **Colour** is a column too, a swatch
+and its name, hidden until asked for. Sorted by them, unrated and
+uncoloured last; searched by `rating:>=4`, `rating:0`, `colour:red` (or
+`color:`, and by the name shown in the person's language), `-colour:red`.
+**Kept beside the tunes** in `.snurra.json` (beside.h) under `rating`
+and `colour`, with no stamp, as the genre by hand: the folder carries
+them to another machine, the file itself is not written, and nothing
+given -- 0 stars, no colour -- takes the key away. The colour is kept by
+its English word, not its number or its name shown, so a palette
+reordered or a language changed reads it the same. Rejected: the files'
+own tags (POPM, `RATING` comments), which would rewrite every tune
+rated and differ by container; `marks.ini`, which stays on one machine.
+With `scan/beside` off nothing is kept, and the status says so. Tested
+in `a_tunes_stars_and_colour_are_kept_beside_it_and_searched_by` (with
+the stars not written beside, it fails).
+
 **Words and sizes, the same audit:** "Playlists" on the button since
 2026-12-20, so the status says "the playlist NAME", not "the crate";
 "More" capitalised as every other button is and as the bar's own is
@@ -3813,7 +3843,7 @@ Mixxx's. **What they have that snurra lacks, ranked by what a DJ meets
 first, with a cost:**
 
 1. Ratings and colour tags on a tune (all six), sorted and searched by --
-   a column each kept in beside.h as the genre by hand is; about a day.
+   **done 2026-12-24** (#library-rating), kept beside the tunes.
 2. Smart playlists by rules (rekordbox's Intelligent Playlists, Serato's
    Smart Crates, Engine's, VirtualDJ's filters) -- **done 2026-12-24**
    (#smart-playlists), by the search's words; rules picked from menus,
@@ -3838,7 +3868,11 @@ first, with a cost:**
 10. The browser's font size and row height as a setting (rekordbox,
     Serato, VirtualDJ have zoom) -- a library-only scale; half a day.
 
-Which of these, and in what order, is the holder's.
+Which of these, and in what order, is the holder's. Of the first three,
+done 2026-12-24 (the holder, the same day: "snurra should exceed them
+in every metric"):
+4, the related pane, is next by the same ranking, and nearly free now
+(`key:~` and `bpm:` kept as a smart playlist is half of it).
 
 **The browser's folders, a slot of the view (the same day):** `folders`
 is the file system's folders as a tree (`snurra_library_folders`),

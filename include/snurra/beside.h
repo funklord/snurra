@@ -36,6 +36,23 @@ QJsonArray snurra_read_cues_beside(const QString &path);
  * The file itself is not written. */
 void snurra_put_genre_beside(const QString &path, const QString &genre);
 QString snurra_read_genre_beside(const QString &path);
+/* A person's stars for it, 1 to 5, 0 none; and a colour tag, by its word
+ * (snurra_colours: "red", "blue", ...), empty none -- rekordbox's,
+ * Serato's, Traktor's, Engine's: beside it with no stamp, as the genre
+ * by hand, so the folder carries them. The file itself is not written. */
+void snurra_put_rating_beside(const QString &path, int stars);
+int snurra_read_rating_beside(const QString &path);
+void snurra_put_colour_beside(const QString &path, const QString &colour);
+QString snurra_read_colour_beside(const QString &path);
+/* The colours a tune may be tagged with, rekordbox's eight in its order:
+ * the word kept, and how it is shown. */
+struct snurra_colour {
+	const char *word;
+	unsigned rgb;
+};
+const snurra_colour *snurra_colours(int &count);
+/* Its place among them from 1, 0 for none or a word not among them. */
+int snurra_colour_place(const QString &word);
 /* All that waits, written now. */
 void snurra_write_beside_now();
 bool snurra_beside_on();

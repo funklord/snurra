@@ -290,6 +290,12 @@ public:
 	/* `genre` given these by hand, beside them (beside.h); empty, the
 	 * file's own again. */
 	void set_genre(const QStringList &paths, const QString &genre);
+	/* Their stars, 0 to 5, 0 none; their colour tag by its word
+	 * (snurra_colours), empty none: beside them, shown at once. Also from
+	 * the right-click, and Alt+0 to Alt+5, Ctrl+Alt+0 to Ctrl+Alt+8 on the
+	 * list. */
+	void set_rating(const QStringList &paths, int stars);
+	void set_colour(const QStringList &paths, const QString &colour);
 private:
 	class QPushButton *m_find = nullptr;
 	void stop_tempos();
@@ -349,7 +355,8 @@ private:
 	void ask_remove_playlist(const QString &name);
 	QDateTime m_marks_seen;                     /* the marks file's time when last read */
 	void show_marks_of(QStandardItem *name, const QHash<QString, QMap<QString, QString>> &all);
-	QPixmap sign_of(int kind, bool played) const;
+	QPixmap sign_of(int kind, bool played, const QColor &colour) const;
+	void kept_by_hand(const QStringList &paths, const char *what);
 	void set_status(const QString &text);   /* the line under the list, whole in its tooltip */
 	/* The bar over the list: `done` of `total`, going with no end known
 	 * where that is 0, and away where it is under it. */
