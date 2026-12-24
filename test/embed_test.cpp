@@ -2025,8 +2025,9 @@ void embed_test::undo_leaves_the_strips_and_forgets_across_tracks_come() {
 /*
  * The strips' column gives back what it took (the review of 2026-12-24):
  * a file dragged over a lone track brings the column with its preview,
- * the window growing to the left; the drag gone, the window is where it
- * was and as wide, its right edge too -- each time, not walking right. A
+ * the window growing to the right -- a drag and drop's target is not
+ * moved under it; the drag gone, the window is where it was, its right
+ * edge no further -- each time, not walking right. A
  * track arriving as a lane of its own comes with its strip as it comes:
  * muted where it was, it is heard here. The margins' covers, zoomed, take
  * a press themselves rather than passing it to a track under them.
@@ -2044,7 +2045,7 @@ void embed_test::the_strips_column_gives_back_what_it_took() {
 	snurra_tile_state a_state = placed(QStringLiteral("a"), 0, 0);
 	a_state.duration_us = 60000000;
 	snurra_tile *a = node.add_tile(a_state);
-	node.move(500, 100);
+	node.move(100, 100);   /* room on the screen to either side */
 	node.show();
 	QVERIFY(QTest::qWaitForWindowExposed(&node));
 	QTRY_VERIFY_WITH_TIMEOUT(a->length_frames() > 0, 3000);
@@ -2060,7 +2061,8 @@ void embed_test::the_strips_column_gives_back_what_it_took() {
 		QDragMoveEvent move(at, Qt::CopyAction, &mime, Qt::LeftButton, {});
 		QCoreApplication::sendEvent(&node, &move);
 		QTRY_COMPARE_WITH_TIMEOUT(lane_strips(&node).size(), 1, 3000);
-		QVERIFY(node.geometry().left() < before.left());
+		/* A drag and drop's: not moved under it. */
+		QCOMPARE(node.geometry().left(), before.left());
 		QDragLeaveEvent leave;
 		QCoreApplication::sendEvent(&node, &leave);
 		QTRY_VERIFY_WITH_TIMEOUT(lane_strips(&node).isEmpty(), 3000);

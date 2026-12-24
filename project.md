@@ -1590,7 +1590,11 @@ a phone could never identify). **Identify**, a button in the
   is in the preview as it will be after the drop; and the column grows
   the window to the left by its width, the lanes and the window's right
   edge kept where they are on the screen (moved only, a window let go
-  over a player's end found the end gone from under it) --
+  over a player's end found the end gone from under it); under a drag
+  and drop the window is not moved, and grows to the right -- the window
+  system finds a drop's target by where it is, and one moved and reshaped
+  under the pointer lost the drag, and on Wayland a window cannot place
+  itself --
   else, as a track was dragged over a lone one, the lanes jumped right
   under the hand by the column's width and the time pointed at with them
   (the evaluation's own run: a drop read 60 s, the end, over the column;

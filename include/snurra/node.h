@@ -310,6 +310,7 @@ private:
 	QWidget *m_strip_room_ruler = nullptr;
 	QList<snurra_lane_strip *> m_strips;   /* one a lane, in row order */
 	QRect m_before_strips;   /* the window as it stood before the strips' column came */
+	bool m_preview_by_drag = false;   /* the preview is a drag and drop's, not a window's over this one */
 	bool strips_wanted() const;
 	void update_strips();
 	void place_strips();

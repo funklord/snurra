@@ -1285,7 +1285,12 @@ void snurra_node::update_strips() {
 		 * further right at each one, past its old right edge. Not the
 		 * width plus the column's, since the column's coming may have
 		 * been met from room the window had, or the screen's edge. */
-		if (isWindow() && isVisible() && !m_width_chosen) {
+		/* Not under a drag and drop: there the window system finds the
+		 * target window by where it is, and one moved and reshaped under
+		 * the pointer lost the drag (a tile dragged onto another window
+		 * did not join); and on Wayland a window cannot place itself. The
+		 * column then grows the window to the right, as the timeline needs. */
+		if (isWindow() && isVisible() && !m_width_chosen && (!shown || !m_preview_by_drag)) {
 			m_resizing_self = true;
 			if (shown) {
 				/* Grown to the left by the column, the lanes where they
@@ -1294,10 +1299,17 @@ void snurra_node::update_strips() {
 				 * moved from under it (the review's handover run). */
 				m_before_strips = geometry();
 				setGeometry(QRect(geometry().topLeft() - QPoint(across, 0), QSize(width() + across, height())));
+				qCDebug(node_log, "the window grown left by the strips' %d px: %d,%d %dx%d, from %d,%d %dx%d", across, x(), y(), width(), height(),
+				        m_before_strips.x(), m_before_strips.y(), m_before_strips.width(), m_before_strips.height());
+				/* Its shape moved with what it holds at once, not when the
+				 * next one is cut: under a drag and drop the window system
+				 * finds the target by the shape, and the old one, short of
+				 * where the pointer now was, ended the drag over it. */
+				if (!mask().isEmpty()) setMask(mask().translated(across, 0));
 			} else if (m_before_strips.isValid()) {
+				const int back = x() - m_before_strips.x();
 				setGeometry(QRect(QPoint(m_before_strips.x(), y()), QSize(std::max(minimumSizeHint().width(), m_before_strips.width()), height())));
-			} else {
-				move(pos() + QPoint(across, 0));
+				if (!mask().isEmpty()) setMask(mask().translated(back, 0));
 			}
 			m_resizing_self = false;
 		}
@@ -4171,6 +4183,7 @@ void snurra_node::dragMoveEvent(QDragMoveEvent *event) {
 }
 
 void snurra_node::dragLeaveEvent(QDragLeaveEvent *) {
+	qCDebug(node_log, "a drag left the window, at %d,%d %dx%d", x(), y(), width(), height());
 	hint_drop(false);
 	show_ghost(nullptr, -1);
 	hide_preview(true);
@@ -4950,7 +4963,9 @@ void snurra_node::preview_drop(const QMimeData *mime, const QPoint &local) {
 		m.states << state;
 	}
 	hint_drop(false);
+	m_preview_by_drag = true;
 	preview_join(m);
+	m_preview_by_drag = false;
 }
 
 /* The player -- not a deck view -- whose window is under `global`. */
