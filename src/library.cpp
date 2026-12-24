@@ -80,6 +80,7 @@
 #include "snurra/genre.h"
 #include "snurra/beside.h"
 #include "snurra/store.h"
+#include "snurra/set_file.h"
 #include "snurra/source.h"
 #include "snurra/palette.h"
 
@@ -704,7 +705,10 @@ protected:
 	void dragLeaveEvent(QDragLeaveEvent *) override { mark_place(-1); }
 	void dropEvent(QDropEvent *event) override {
 		mark_place(-1);
-		const QStringList paths = snurra_dropped(event->mimeData());
+		QStringList paths;
+		for (const QString &path : snurra_dropped(event->mimeData()))
+			if (in_a_playlist(path)) paths << path;
+			else qCInfo(library_log, "%s dropped on the playlist %s and left out: a playlist holds files of sound and video", qUtf8Printable(path), qUtf8Printable(m_library->crate()));
 		if (m_library->crate().isEmpty() || paths.isEmpty()) return event->ignore();
 		const QModelIndex on = indexAt(event->position().toPoint());
 		const QModelIndex name = on.siblingAtColumn(0);
@@ -793,9 +797,24 @@ protected:
 	}
 
 private:
+	/*
+	 * What a playlist holds: files, which it lists by their names -- not a
+	 * link, which made a path of the folder snurra ran in and was written
+	 * so (a browser's link dropped on one, Xvfb, 2026-12-24), nor a set.
+	 */
+	static bool in_a_playlist(const QString &path) { return !snurra_is_url(path) && !snurra_is_set(path) && QFileInfo(path).isFile(); }
+	/* A drag with a file or a folder in it; a link alone is refused. */
+	static bool offers_files(const QMimeData *mime) {
+		if (!snurra_drop_offers(mime)) return false;
+		if (mime->hasFormat(QLatin1String(SNURRA_FILES_MIME))) return true;
+		for (const QUrl &url : mime->urls())
+			if (url.isLocalFile()) return true;
+		return false;
+	}
 	void offered(QDragMoveEvent *event) {
-		if (m_library->crate().isEmpty() || !snurra_drop_offers(event->mimeData())) {
+		if (m_library->crate().isEmpty() || !offers_files(event->mimeData())) {
 			event->ignore();
+			mark_place(-1);
 			return;
 		}
 		event->acceptProposedAction();

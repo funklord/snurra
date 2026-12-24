@@ -362,6 +362,7 @@ private slots:
 	void the_dj_player_loads_two_decks_and_crosses_them();
 	void a_file_that_is_no_tune_dropped_on_a_deck_is_refused();
 	void a_set_dropped_on_a_playing_deck_opens_as_loaded();
+	void a_link_dropped_on_a_playlist_is_refused();
 	void the_cue_is_set_paused_and_returned_to_playing();
 	void the_eq_line_draws_its_slopes_and_splits();
 	void decks_share_a_phones_width();
@@ -11488,6 +11489,46 @@ void embed_test::a_file_that_is_no_tune_dropped_on_a_deck_is_refused() {
 #else
 	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
 #endif
+}
+
+/*
+ * A playlist holds files: a link from a browser dropped on one is refused
+ * as it comes over, and of a drop of both only the file goes in. Taken, it
+ * was written as a path under the folder snurra ran in -- "https:" a
+ * folder name -- and never listed (Xvfb, 2026-12-24).
+ */
+void embed_test::a_link_dropped_on_a_playlist_is_refused() {
+	QTemporaryDir dir;
+	const QString tune = dir.filePath(QStringLiteral("one.wav"));
+	{
+		QFile file(tune);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav(4800));
+	}
+	const QString name = QStringLiteral("links refused"), file = snurra_library::crate_file(name);
+	const auto gone = qScopeGuard([file] {
+		QFile::remove(file);
+		QSettings kept(QStringLiteral("snurra"), QStringLiteral("snurra"));
+		kept.remove(QStringLiteral("library/folder"));
+		kept.remove(QStringLiteral("library/before_crate"));
+	});
+	snurra_library library(dir.path());
+	library.resize(600, 400);
+	library.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&library));
+	QVERIFY(library.add_to_crate(name, {}));
+	library.set_folder(file);
+	QTRY_VERIFY(!library.loading());
+	QTreeView *list = qobject_cast<QTreeView *>(library.list());
+	const QString link = QStringLiteral("https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+	QMimeData text;
+	text.setText(link);
+	QCOMPARE(dropped_as(list->viewport(), QPoint(5, 5), &text), Qt::IgnoreAction);
+	QCOMPARE(snurra_playlist(file), QStringList());
+	QMimeData both;
+	both.setUrls({ QUrl(link), QUrl::fromLocalFile(tune) });
+	QVERIFY(dropped_as(list->viewport(), QPoint(5, 5), &both) != Qt::IgnoreAction);
+	QCOMPARE(snurra_playlist(file), QStringList{ tune });
 }
 
 /*

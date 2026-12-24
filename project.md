@@ -6171,6 +6171,11 @@ The holder's list of 2026-12-19, as built (`test/onward_test.cpp`):
 - **A playlist is made in the browser**: "crates" until now, and not found by
   the holder, who asked for one. Named "Playlists", in the order given, a new
   one made empty, tunes dragged to a place in it, Alt+Up and Alt+Down.
+  **What a drop puts in one** (2026-12-24): files of sound and video, as
+  it lists only those; a link from a browser and a set are left out, and a
+  drag of a link alone is refused as it comes over -- taken, a link was
+  written as a path under the folder snurra ran in, `.../https:/www...`,
+  and never listed (Xvfb; `a_link_dropped_on_a_playlist_is_refused`).
 - **A loading bar** along the foot of what is still being made ready:
   the list's over its first pixels, a deck's under its waveforms
   (`snurra_tile::loading`: opening, stems made, waveform, beats; a stem's
