@@ -42,6 +42,13 @@ public:
 	/* Its name, small on its face: for a finger, which no tooltip
 	 * answers. Empty, none. */
 	void set_caption(const QString &said);
+	/* The colour its caption is drawn in: the palette's button text where
+	 * that reads on the face the style draws, else black or white, which
+	 * does. */
+	QColor caption_colour() const;
+	/* The font it is drawn in: a quarter of its height, smaller where
+	 * the word is wider than the face. */
+	QFont caption_font() const;
 
 protected:
 	void paintEvent(QPaintEvent *event) override;
@@ -56,7 +63,14 @@ private:
 	double m_from_y = 0;
 	int m_home = 0;
 	QString m_caption;
+	/* The face's colour, sampled once for each size and palette. */
+	mutable QColor m_face;
+	mutable QSize m_face_size;
+	mutable qint64 m_face_palette = -1;
 };
+
+/* `wanted` where it reads on `face`, else black or white, whichever does. */
+QColor snurra_text_on(const QColor &face, const QColor &wanted);
 
 /*
  * `widget` given a finger of its own, whatever the others do: Qt makes a

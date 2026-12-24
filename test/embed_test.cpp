@@ -146,6 +146,7 @@
 #include "snurra/library.h"
 #include "snurra/source.h"
 #include "snurra/tile.h"
+#include "qtkit/qtkit_theme.h"
 #include "test_bytes.h"
 
 class embed_test : public QObject {
@@ -319,6 +320,7 @@ private slots:
 	void the_rack_is_a_row_or_a_stack_and_folds();
 	void the_racks_overview_shows_every_follower_on_the_bars_to_come();
 	void a_followers_knobs_say_their_values_and_reset();
+	void a_knobs_caption_reads_on_its_face_and_fits_it();
 	void the_browsers_fields_are_the_persons();
 	void a_mix_opens_into_its_tracks_in_the_browser();
 	void auto_dj_takes_one_track_out_of_a_mix();
@@ -15978,6 +15980,54 @@ void embed_test::a_followers_knobs_say_their_values_and_reset() {
 #else
 	QSKIP("built without the followers (CONFIG_SNURRA_FOLLOWERS)");
 #endif
+}
+
+namespace {
+/* WCAG's contrast of two colours, 1 to 21. */
+double contrast_of(const QColor &one, const QColor &other) {
+	auto luminance = [](const QColor &c) {
+		auto part = [](double v) { return v <= 0.03928 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4); };
+		return 0.2126 * part(c.redF()) + 0.7152 * part(c.greenF()) + 0.0722 * part(c.blueF());
+	};
+	const double a = luminance(one), b = luminance(other);
+	return (std::max(a, b) + 0.05) / (std::min(a, b) + 0.05);
+}
+
+/* The colour in `area` of `image` that stands most off `ground`. */
+QColor most_off(const QImage &image, const QRect &area, const QColor &ground) {
+	QColor most = ground;
+	for (int y = area.top(); y <= area.bottom(); ++y)
+		for (int x = area.left(); x <= area.right(); ++x)
+			if (image.rect().contains(x, y) && contrast_of(image.pixelColor(x, y), ground) > contrast_of(most, ground)) most = image.pixelColor(x, y);
+	return most;
+}
+}
+
+/*
+ * A knob's name on its face reads on the face the style draws, on a dark
+ * desktop as on a light one, and fits it: the decks' "mix" and "tone"
+ * were white on the light grey face Fusion draws on a dark desktop, and
+ * the sound pads' "Hardness" ran off its knob (seen 2026-12-24).
+ */
+void embed_test::a_knobs_caption_reads_on_its_face_and_fits_it() {
+	const QPalette was = QApplication::palette();
+	auto restore = qScopeGuard([was] { QApplication::setPalette(was); });
+	for (const bool dark : { false, true }) {
+		QApplication::setPalette(dark ? qtkit_dark_palette() : QApplication::style()->standardPalette());
+		QWidget window;
+		snurra_knob *knob = new snurra_knob(&window);
+		knob->setFixedSize(44, 44);
+		window.resize(60, 60);
+		window.show();
+		QVERIFY(QTest::qWaitForWindowExposed(&window));
+		/* The face as drawn with no word on it. */
+		const QColor face = knob->grab().toImage().pixelColor(22, 22);
+		knob->set_caption(QStringLiteral("Hardness"));
+		const QColor caption = knob->caption_colour();
+		QVERIFY2(contrast_of(caption, face) >= 3, qPrintable(QStringLiteral("%1: the caption %2 on a face %3, %4 to 1").arg(dark ? "dark" : "light", caption.name(), face.name()).arg(contrast_of(caption, face), 0, 'f', 2)));
+		const int wide = QFontMetrics(knob->caption_font()).horizontalAdvance(QStringLiteral("Hardness"));
+		QVERIFY2(wide <= 44, qPrintable(QStringLiteral("\"Hardness\" %1 wide on a knob of 44").arg(wide)));
+	}
 }
 
 /*

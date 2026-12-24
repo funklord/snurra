@@ -10,6 +10,9 @@
 #include <QApplication>
 #include <QElapsedTimer>
 #include <QPainter>
+#include <QImage>
+#include <QStyle>
+#include <QStyleOptionSlider>
 #include <QToolButton>
 #include <QPointer>
 #include <QScreen>
@@ -22,6 +25,8 @@
 #include <cmath>
 
 /* ---- the knob ---------------------------------------------------------- */
+
+Q_LOGGING_CATEGORY(knob_log, "snurra.controls.knob", QtInfoMsg)
 
 snurra_knob::snurra_knob(QWidget *parent) : QDial(parent) {}
 
@@ -78,15 +83,53 @@ void snurra_knob::set_caption(const QString &said) {
 	update();
 }
 
+QColor snurra_text_on(const QColor &face, const QColor &wanted) {
+	/* Apart by half the scale of lightness at least, or it is not read. */
+	if (std::abs(wanted.lightnessF() - face.lightnessF()) >= 0.45f) return wanted;
+	return face.lightnessF() > 0.5f ? QColor(Qt::black) : QColor(Qt::white);
+}
+
+QColor snurra_knob::caption_colour() const {
+	const QColor wanted = palette().color(isEnabled() ? QPalette::Active : QPalette::Disabled, QPalette::ButtonText);
+	/* The face is the style's: Fusion draws it light on a dark desktop
+	 * too, where the button text is white -- "mix" and "tone" on the
+	 * decks' effects were white on light grey (seen 2026-12-24). So it is
+	 * drawn once off screen, and its middle read. */
+	if (m_face_size != size() || m_face_palette != palette().cacheKey()) {
+		QImage face(size().expandedTo(QSize(1, 1)), QImage::Format_ARGB32_Premultiplied);
+		face.fill(palette().color(QPalette::Window));
+		{
+			QPainter on(&face);
+			QStyleOptionSlider option;
+			initStyleOption(&option);
+			option.sliderPosition = option.sliderValue = minimum();
+			style()->drawComplexControl(QStyle::CC_Dial, &option, &on, this);
+		}
+		m_face = face.pixelColor(face.width() / 2, face.height() / 2);
+		m_face_size = size();
+		m_face_palette = palette().cacheKey();
+		qCDebug(knob_log, "%s: its face %s, its caption %s", qPrintable(objectName()), qPrintable(m_face.name()), qPrintable(snurra_text_on(m_face, wanted).name()));
+	}
+	return snurra_text_on(m_face, wanted);
+}
+
+QFont snurra_knob::caption_font() const {
+	QFont small = font();
+	small.setPixelSize(std::max(8, height() / 4));
+	/* Smaller where the word is wider than the face: "Hardness" and
+	 * "Repeats" ran off the sound pads' knobs (seen 2026-12-24). */
+	const int room = std::min(width(), height()) * 7 / 8;
+	while (small.pixelSize() > 6 && QFontMetrics(small).horizontalAdvance(m_caption) > room) small.setPixelSize(small.pixelSize() - 1);
+	return small;
+}
+
 void snurra_knob::paintEvent(QPaintEvent *event) {
 	QDial::paintEvent(event);
 	if (m_caption.isEmpty()) return;
 	QPainter painter(this);
-	QFont small = font();
-	small.setPixelSize(std::max(8, height() / 4));
+	const QFont small = caption_font();
 	painter.setFont(small);
-	/* On the face, which the style draws as a button. */
-	painter.setPen(palette().color(isEnabled() ? QPalette::Active : QPalette::Disabled, QPalette::ButtonText));
+	painter.setPen(caption_colour());
 	painter.drawText(rect().adjusted(0, height() / 8, 0, 0), Qt::AlignCenter, m_caption);
 }
 
