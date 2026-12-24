@@ -1482,6 +1482,17 @@ public:
 		if (!deck->tile) return;
 		deck->tile->set_transport_elsewhere(touch);
 		deck->tile->set_touch(touch, wide);
+		/* What the tile laid out anew -- its pads in two rows upright,
+		 * one on its side -- asked again of every row up to the deck. The
+		 * pads moved while their section was hidden, Qt dropped the
+		 * request to lay them out, and the parts above kept their old
+		 * size: on a phone turned on its side the cues asked 87 px more
+		 * than the screen has (two rows of pads), turned back 358 wide
+		 * of 317 (one row), until another section was chosen. */
+		for (QWidget *one : deck->findChildren<QWidget *>())
+			if (one->layout()) one->updateGeometry();
+		deck->updateGeometry();
+		qCDebug(decks_log, "%s laid out %s: its rows asked their sizes again", qUtf8Printable(deck->objectName()), touch ? (wide ? "for a finger, on its side" : "for a finger") : "for a mouse");
 	}
 	QByteArray deck_ui;   /* the file whose "decks" lays out one deck, empty for snurra's */
 	/* A deck's parts as the layout's file has one deck, else as snurra's

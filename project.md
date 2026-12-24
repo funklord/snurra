@@ -3024,32 +3024,86 @@ with each one's switch and FX; a mix's tracks named on the lanes; beat
 lights that hear the kicks, not only the grid; the key as heard after
 tempo and shift; layouts drawn in Qt Designer (VirtualDJ's skins come
 nearest); and the phone's view, which none of the desktop programs has.
+**Built from that list, the same day:** a beat counter on every head,
+under the key -- bar.beat in a phrase of eight bars, or four where a click
+on it chooses so (kept as `decks/phrase`, eight the default as no key),
+from the track's own grid, its first beat a bar's first -- and the beats
+to the next hot cue, "cue 9", or to the loop's end while it loops, "loop
+3" (`count_beats`). Which deck leads the sync, on every head: "LEAD" on
+it in its colour, "to A" on the others, the lead the deck heard most with
+a beat; a click on any head's locks the lead there, framed, and a click
+on the locked one lets it go (`snurra_dj::lock_sync_lead`). Every sync
+and key sync goes to the lead, where it is another deck; the lead itself
+or no lead, to the first other playing, as before. Not kept: a lock is
+for the set being played, as Traktor's MASTER is. The tempo fader's
+reach, "+-16%" with its sign, and a padlock drawn while key lock holds,
+under the key too. For a finger those small words ask no width of the
+deck's row and are drawn only where they fit what the key and the tempo
+leave (`snurra_deck_head::set_touch`): on a phone's deck, 155 wide, they
+had cut the tempo moved to 9 px. **And four decks fit a 1600 x 900
+screen in snurra's own layout:** the window asked 1072 px, now 866.
+With four, each deck is laid out as `layout/snurra-four.ui` has one --
+its tools under its title, beside the tempo's numbers, where a row of
+their own was; its tile's bar (the name it is dragged by, stems, close)
+beside its effects; its jumps beside its position, under the tile --
+and four lanes of waveform ask 26 px each, not 40. The pads and the key
+row stay in the tile. With two, a deck is snurra.ui's as before: folded
+so at 1200 px, its tools and effects each flowed onto two lines, taller
+than the rows they replaced. Tested in
+`a_decks_head_counts_the_beat_in_its_phrase_and_to_what_comes`,
+`every_head_says_which_deck_leads_the_sync_and_it_locks`,
+`a_decks_head_shows_its_tempo_range_and_key_lock`,
+`four_decks_fit_a_900_high_screen_in_snurras_layout` (a 1600 x 870
+window, every deck's buttons whole, the crossfader and the music in
+sight).
+
 **Open, ranked by what a DJ misses most, each with its cost:**
 
-1. A beat counter in the phrase -- bar.beat, or beats to the next cue
-   (rekordbox, Traktor, Engine) -- small, a part of the head.
-2. Which deck leads the sync shown on every head, and a lock on it
-   (Traktor's and rekordbox's MASTER) -- small in the head, the choice
-   itself the deck view's.
-3. The grid edited on the lane by hand: dragged, a downbeat set where
+1. The grid edited on the lane by hand: dragged, a downbeat set where
    the pointer is, tapped (Serato's grid edit, Traktor's grid tick) --
    medium; today it is the tile's menu, 10 ms at a time.
-4. The tempo fader's range and key lock said on the head (Traktor,
-   rekordbox) -- tiny.
-5. Four decks on a 900 px screen in snurra's layout: the window is
-   taller than the screen and the crossfader is cut; compact is the
-   answer today -- medium, the heads and tile rows have to fold.
-6. A platter, the record's turn drawn on the head (Serato, Traktor) --
+2. A platter, the record's turn drawn on the head (Serato, Traktor) --
    small; whether it earns its room is the holder's.
-7. Phrase colours on the lanes, intro, verse, chorus (rekordbox) --
-   medium, from the parts snurra already finds (`#parts`).
+3. Phrase colours on the lanes, intro, verse, chorus (rekordbox) --
+   medium, from the parts snurra already finds (`#parts`). The beat
+   counter's phrase is the grid's eight bars from the first beat, not the
+   parts': a track whose phrases do not begin there counts them out of
+   step, as *fill every* once did.
+4. Four decks on a phone: C and D now show the section A and B do and
+   are sized for a finger, but four in 683 px leave the cues' pads a few
+   pixels high -- the phone's layouts were drawn for two.
 
-Seen in the same screenshots and left to the deck view's code: with four
-decks on a phone's layout, decks C and D show every section at once and
-are not laid out for a finger, as a deck added after the layout is
-arranged but not given the section shown; and in compact at 1024 x 600 a
-deck's tools wrap to a second line its row has no height for, so "tone"
-and the crossfader side are cut off.
+**Faults the screenshots found, put right the same day.** With four
+decks on a phone's layout, decks C and D showed every section at once
+and were not laid out for a finger: a deck added after the layout was
+applied was arranged but never told the section shown nor the touch
+(`snurra_dj::set_deck_count`). Tested in
+`a_phones_four_decks_show_a_section_at_a_time_each_for_a_finger`. In
+compact at 1024 x 600 a deck's tools flowed onto a second line that
+their part, held to one line's height (a vertical policy of Maximum,
+whose cap is the one-line hint), was not given, so "tone" and the
+crossfader side were cut off; the part now takes what its flow asks at
+its width, and the deck's least height counts the flowed rows at the
+width it was last laid out at -- at a widget's first hundred pixels they
+had held four decks' window 80 px taller. Tested in
+`a_compact_decks_tools_stand_whole_in_their_row`, two decks and four.
+The sections' names on a phone were the layout file's words as they
+are: now translated where known, a layout's own word as written, the
+section still found by the file's word (`section_title`); tested with a
+translator installed, `a_sections_name_is_in_the_readers_language`.
+**And the phone's test that failed two runs in three**
+(`a_phones_decks_fit_and_show_a_section_at_a_time`, "cues asks 416 x
+375 and is 860 x 364", or 358 x 587 of 317 x 790): the hot cue pads.
+Upright they are two rows of four, on its side one row of eight
+(`snurra_tile::set_touch`), and the layout is switched with the music's
+section shown, the cues' hidden: Qt drops a request to lay out what is
+hidden, so the rows above the pads kept the size they had -- two rows'
+height, 87 px, on its side, one row's width turned back -- until
+another section was chosen and asked them again. The tile now says so
+where it moves them (`snurra_tile::set_touch`), and the deck view asks
+every row of a deck its size again once its tile is laid out for a
+finger or a mouse (`touch_deck`), the rows the pads are lent to among
+them. The test says, when it fails, what in deck A asks the room.
 
 ### The way a track is made, then its parts {#parts}
 

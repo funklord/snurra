@@ -11731,8 +11731,19 @@ void embed_test::a_phones_decks_fit_and_show_a_section_at_a_time() {
 			QVERIFY2(choose(section.first), qPrintable(section.first));
 			QTest::qWait(60);
 			const QSize least = dj.minimumSizeHint();
+			/* Too large: what in deck A asks it, part by part. */
+			auto asking = [&dj, &places]() {
+				QStringList said;
+				for (QWidget *one : places[0]->findChildren<QWidget *>()) {
+					if (!one->isVisible()) continue;
+					const QSize wants = one->minimumSizeHint().expandedTo(one->minimumSize());
+					if (wants.width() * 2 > places[0]->width() || wants.height() > 60)
+						said << QStringLiteral("%1 %2 '%3' %4x%5 least %6x%7").arg(QLatin1String(one->metaObject()->className()), one->objectName(), one->accessibleName().left(20)).arg(one->width()).arg(one->height()).arg(wants.width()).arg(wants.height());
+				}
+				return QStringLiteral("; deck A %1x%2 least %3x%4: ").arg(places[0]->width()).arg(places[0]->height()).arg(places[0]->minimumSizeHint().width()).arg(places[0]->minimumSizeHint().height()) + said.join(QStringLiteral(", ")) + QStringLiteral(" (the view's least %1x%2)").arg(dj.minimumSizeHint().width()).arg(dj.minimumSizeHint().height());
+			};
 			QVERIFY2(least.width() <= size.width() && least.height() <= size.height() && dj.size() == size,
-			         qPrintable(QStringLiteral("%1 asks %2 x %3 and is %4 x %5").arg(section.first).arg(least.width()).arg(least.height()).arg(dj.width()).arg(dj.height()) + QStringLiteral(", letters x%1").arg(larger)));
+			         qPrintable(QStringLiteral("%1 asks %2 x %3 and is %4 x %5").arg(section.first).arg(least.width()).arg(least.height()).arg(dj.width()).arg(dj.height()) + QStringLiteral(", letters x%1").arg(larger) + asking()));
 			QCOMPARE(browser->isVisible(), section.first == QLatin1String("music"));
 			QCOMPARE(dj.findChild<QWidget *>(QStringLiteral("snurra-master-fx"))->isVisible(), section.first == QLatin1String("master"));
 			/* Continuous play, beside the EQ on both decks, its word whole. */

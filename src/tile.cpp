@@ -4548,6 +4548,10 @@ void snurra_tile::set_touch(bool touch, bool wide) {
 	 * switches work as ever. */
 	for (QToolButton *kill : m_eq_knobs->kill) kill->setVisible(!touch);
 	for (int i = 0; i < HOT_CUES; ++i) pads->addWidget(m_pad[i], touch && !wide ? i / 4 : 0, touch && !wide ? i % 4 : i);
+	/* Their size asked again: moved while hidden, as a phone's cues are
+	 * when its layout turns, the rows above kept two rows' height (87 px
+	 * past a phone on its side) or one row's width (358 of 317). */
+	m_pads->updateGeometry();
 	if (m_eq) m_eq->setFixedHeight(touch ? (wide ? TOUCH * 2 : TOUCH * 5 / 2) : fontMetrics().height() * 3);
 }
 
