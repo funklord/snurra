@@ -18,6 +18,7 @@
 #include <QCursor>
 #include <QFile>
 #include <QFileInfo>
+#include <QLoggingCategory>
 #include <QGuiApplication>
 #include <QIcon>
 #include <QPointer>
@@ -78,6 +79,9 @@
 extern "C" {
 #include <libavutil/log.h>
 }
+
+/* The program's own choices at its start, as a library's logs are its own. */
+Q_LOGGING_CATEGORY(main_log, "snurra.main", QtInfoMsg)
 
 namespace {
 
@@ -554,7 +558,19 @@ int main(int argc, char *argv[]) {
 		for (const QString &spec : parser.values(listen)) player->add_listener(spec);
 		/* Opened from a window's "Open in the decks": its player, asked for. */
 		if (parser.isSet(adopt)) player->adopt(parser.value(adopt), parser.value(token));
-		const QStringList given = parser.positionalArguments();
+		/* A folder given is the music under the decks, for this start only;
+		 * the tunes given are loaded on the decks in turn. A folder taken
+		 * for a tune was put on deck A, which said it could not play it
+		 * (seen on a private X server, 2026-12-24). */
+		QStringList given;
+		for (const QString &one : parser.positionalArguments()) {
+			if (QFileInfo(one).isDir()) {
+				qCInfo(main_log, "%s is a folder: the browser shows it", qPrintable(one));
+				player->set_browser_folder(QFileInfo(one).absoluteFilePath());
+			} else {
+				given.append(one);
+			}
+		}
 		for (int deck = 0; deck < player->deck_count() && deck < given.size(); ++deck) {
 			snurra_media media;
 			/* A name with a scheme as it is -- tone:440, fuzznet:ROOT, a URL --
