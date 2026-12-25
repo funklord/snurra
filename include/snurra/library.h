@@ -138,6 +138,19 @@ public:
 	 * night's: the date six hours before). */
 	static QString history_crate(const QDateTime &at);
 	static bool add_to_history(const QString &path);
+	/*
+	 * The preparation list (#prepare-list; Serato's Prepare, rekordbox's
+	 * Tag List, Traktor's Preparation): the tunes meant for the set, a
+	 * playlist of its own named "Prepare", kept until taken out. Filled by
+	 * Ctrl+P on the list or "Prepare" on the right-click, in the order
+	 * put in; those played stay, marked as every played tune is, until
+	 * "Take out those played" -- one press empties it as Serato's does.
+	 */
+	static QString prepare_crate();
+	bool prepare(const QStringList &paths);
+	/* Those of the playlist `name` played tonight (snurra_played_lately)
+	 * taken out of it, the rest in their order; how many went. */
+	int take_out_played(const QString &name);
 	/* `source`'s rows, in place of any it gave before, kept across a change
 	 * of folder; played, dragged and analysed by `name` as any other. */
 	void set_entries(const QString &source, const std::vector<snurra_library_entry> &entries);

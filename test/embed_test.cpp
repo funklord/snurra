@@ -212,6 +212,7 @@ private slots:
 	void a_tunes_stars_and_colour_are_kept_beside_it_and_searched_by();
 	void a_smart_playlist_started_in_waits_for_its_tunes_tags();
 	void the_library_lists_the_tunes_that_mix_with_the_one_chosen();
+	void the_preparation_list_is_filled_by_a_key_and_keeps_its_order();
 	void a_file_dropped_on_a_tile_takes_its_place();
 	void a_tile_dropped_on_another_trades_places();
 	void the_tempo_reaches_16_and_snaps_to_the_middle();
@@ -5128,6 +5129,110 @@ void embed_test::the_library_lists_the_tunes_that_mix_with_the_one_chosen() {
 	library.set_related_choice(snurra_library::related_follow);
 	QVERIFY(pane->isVisible());
 	QVERIFY(!QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).contains(QStringLiteral("library/related")));
+}
+
+/*
+ * The preparation list (library.h, #prepare-list): Ctrl+P on the tunes
+ * chosen, and "Prepare" on their right-click, put them at its end in the
+ * order put in; shown from the Playlists menu as a playlist, those
+ * played stay, marked, until "Take out those played" takes them, the
+ * rest in their order.
+ */
+void embed_test::the_preparation_list_is_filled_by_a_key_and_keeps_its_order() {
+	const QString file = snurra_library::crate_file(snurra_library::prepare_crate());
+	QByteArray had;
+	const bool there = QFileInfo(file).isFile();
+	if (there) {
+		QFile in(file);
+		QVERIFY(in.open(QIODevice::ReadOnly));
+		had = in.readAll();
+		in.close();
+		QFile::remove(file);
+	}
+	QTemporaryDir dir;
+	for (const char *one : { "a.wav", "b.wav", "c.wav", "d.wav" }) {
+		QFile out(dir.filePath(QLatin1String(one)));
+		QVERIFY(out.open(QIODevice::WriteOnly));
+		out.write(make_wav(4800));
+	}
+	auto at = [&](const char *one) { return dir.filePath(QLatin1String(one)); };
+	auto clean = qScopeGuard([&] {
+		for (const char *one : { "a.wav", "b.wav", "c.wav", "d.wav" }) snurra_clear_mark(at(one), QStringLiteral("played"));
+		QFile::remove(file);
+		if (there) {
+			QFile out(file);
+			if (out.open(QIODevice::WriteOnly)) out.write(had);
+		}
+		QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("library/folder"));
+	});
+	snurra_library library(dir.path());
+	library.set_view(snurra_library::list_view);
+	library.resize(900, 500);
+	library.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&library));
+	QTRY_VERIFY_WITH_TIMEOUT(!library.loading() && library.shown().size() == 4, 5000);
+	QTreeView *view = library.findChild<QTreeView *>();
+	library.activateWindow();
+	QVERIFY(QTest::qWaitForWindowActive(&library));
+	view->setFocus();
+	/* By the key: c, then a -- in the order put in, not the list's. */
+	library.show_tune(at("c.wav"));
+	QTest::keyClick(view, Qt::Key_P, Qt::ControlModifier);
+	library.show_tune(at("a.wav"));
+	QTest::keyClick(view, Qt::Key_P, Qt::ControlModifier);
+	QCOMPARE(snurra_playlist(file, 100), QStringList({ at("c.wav"), at("a.wav") }));
+	/* Put in again: left where it is. */
+	QTest::keyClick(view, Qt::Key_P, Qt::ControlModifier);
+	QCOMPARE(snurra_playlist(file, 100).size(), 2);
+	/* By the right-click: d, ticked there once in. */
+	auto right_click = [&](const QString &path, const std::function<void(QMenu *)> &does) {
+		library.show_tune(path);
+		bool seen = false;
+		QTimer::singleShot(100, [&] {
+			QMenu *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+			if (!menu) return;
+			seen = true;
+			does(menu);
+			menu->close();
+		});
+		emit view->customContextMenuRequested(view->visualRect(view->currentIndex()).center());
+		QTRY_VERIFY(seen);
+	};
+	right_click(at("d.wav"), [](QMenu *menu) {
+		QAction *line = menu->findChild<QAction *>(QStringLiteral("snurra-prepare"));
+		QVERIFY(line && !line->isChecked());
+		line->trigger();
+	});
+	QCOMPARE(snurra_playlist(file, 100), QStringList({ at("c.wav"), at("a.wav"), at("d.wav") }));
+	right_click(at("a.wav"), [](QMenu *menu) {
+		QAction *line = menu->findChild<QAction *>(QStringLiteral("snurra-prepare"));
+		QVERIFY(line && line->isChecked());
+	});
+	/* Shown from the Playlists menu, first there with its count, in its
+	 * order. */
+	QPushButton *button = library.findChild<QPushButton *>(QStringLiteral("snurra-crates"));
+	QMenu *menu = button->findChild<QMenu *>();
+	QMetaObject::invokeMethod(menu, "aboutToShow");
+	QAction *line = menu->findChild<QAction *>(QStringLiteral("snurra-prepare-line"));
+	QVERIFY(line);
+	QCOMPARE(menu->actions().value(0), line);
+	QCOMPARE(line->text(), QStringLiteral("Prepare (3)"));
+	QVERIFY(!menu->findChild<QAction *>(QStringLiteral("snurra-take-out-played")));
+	line->trigger();
+	QCOMPARE(library.crate(), snurra_library::prepare_crate());
+	QTRY_VERIFY_WITH_TIMEOUT(!library.loading() && library.shown().size() == 3, 5000);
+	QCOMPARE(library.shown(), QStringList({ at("c.wav"), at("a.wav"), at("d.wav") }));
+	/* One played: still there, marked; then taken out with the others'
+	 * order kept. */
+	snurra_mark_played(at("a.wav"));
+	library.show_marks();
+	QCOMPARE(library.shown().size(), 3);
+	QMetaObject::invokeMethod(menu, "aboutToShow");
+	QAction *out = menu->findChild<QAction *>(QStringLiteral("snurra-take-out-played"));
+	QVERIFY(out && out->isEnabled());
+	out->trigger();
+	QCOMPARE(snurra_playlist(file, 100), QStringList({ at("c.wav"), at("d.wav") }));
+	QTRY_COMPARE(library.shown(), QStringList({ at("c.wav"), at("d.wav") }));
 }
 
 /*

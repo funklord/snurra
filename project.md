@@ -4137,6 +4137,34 @@ chosen, and with none chosen the deck heard is what is left. Tested in
 `the_library_lists_the_tunes_that_mix_with_the_one_chosen` (with the
 key not asked, it fails: the 3A tune listed beside 8A's).
 
+**The preparation list (2026-12-25)** {#prepare-list}
+Status:  settled 2026-12-25
+Decides: prepare-list
+
+Serato's Prepare, rekordbox's Tag List, Traktor's Preparation list,
+Engine DJ's: the tunes meant for the set, picked while browsing. A
+playlist of its own, `Prepare.m3u8` among the playlists -- the word
+untranslated in the file, as the history's is, so a list prepared on one
+machine is the one found on another, and shown as "Prepare" in the
+person's language. **Ctrl+P** on the list (Serato's key) and
+**Prepare** on the right-click, ticked where all the tunes chosen are in
+it and unticked to take them out, put them at its end in the order put
+in, one already there left where it is. First in the Playlists menu,
+always, with its count -- made empty when first shown -- and above the
+person's own, which no longer list it.
+**Those played stay in it, marked, rather than going as they are
+played** -- Serato's empties as tunes are loaded. Chosen: a tune counts
+as played after 20 s heard (#library-plays), so one tried in the mix and
+pulled would leave the list and the plan with it; the check before the
+name already says which are done, in this list as in every other; and
+the night's history crate keeps what was played, so nothing is gained by
+losing it here. **"Take out those played (N)"** on the Playlists menu
+while it is shown empties it Serato's way in one press, the rest left in
+their order. **Kept across starts**, not one per session: a DJ prepares
+at home and plays later, and Traktor's and rekordbox's keep theirs too.
+Tested in `the_preparation_list_is_filled_by_a_key_and_keeps_its_order`
+(with Ctrl+P not bound, it fails: the list empty, not c and a).
+
 **Open, the holder's (2026-12-24): the browser beside the foremost DJ
 programs** {#browser-beside-others}
 Status:  open
@@ -4172,8 +4200,9 @@ first, with a cost:**
    sideview) -- **done 2026-12-24** (#related-pane), with the tune chosen
    or the deck heard, ranked by tempo, key, genre, year and catchiness,
    its words a search to keep as a smart playlist.
-5. A preparation list (Traktor, Serato, Engine) -- a playlist kept by
-   name, "Prepare"; an hour, once the holder wants the word.
+5. A preparation list (Traktor, Serato, Engine) -- **done 2026-12-25**
+   (#prepare-list), Ctrl+P, those played kept and marked until taken
+   out in one press.
 6. Comment, label, remixer, bitrate and file type columns (all) -- read
    by the tag reader where it reads album; half a day.
 7. Playlist folders (subcrates: Serato, rekordbox, Traktor) -- folders

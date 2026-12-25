@@ -1291,6 +1291,11 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 		QShortcut *move = new QShortcut(QKeySequence(Qt::ALT | (by < 0 ? Qt::Key_Up : Qt::Key_Down)), m_view, nullptr, nullptr, Qt::WidgetShortcut);
 		connect(move, &QShortcut::activated, this, [this, by] { move_in_crate(chosen(), by); });
 	}
+	/* Into the preparation list, Serato's Ctrl+P. */
+	{
+		QShortcut *key = new QShortcut(QKeySequence(Qt::CTRL | Qt::Key_P), m_view, nullptr, nullptr, Qt::WidgetShortcut);
+		connect(key, &QShortcut::activated, this, [this] { prepare(chosen()); });
+	}
 	/* Stars and colours by the keys, on the tunes chosen: Alt+0 to Alt+5,
 	 * Ctrl+Alt+0 to Ctrl+Alt+8, as rekordbox's Ctrl+0 to 5 -- Ctrl and a
 	 * digit being the views' here. */
@@ -1389,12 +1394,31 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 			const QString word = at > 0 ? QLatin1String(all[at - 1].word) : QString();
 			connect(one, &QAction::triggered, this, [this, paths, word] { set_colour(paths, word); });
 		}
+		/* Into the preparation list, ticked where they all are in it, and
+		 * out of it again. */
+		{
+			const QStringList prepared = QFileInfo(crate_file(prepare_crate())).isFile() ? snurra_playlist(crate_file(prepare_crate()), 100000) : QStringList();
+			bool all_prepared = true;
+			for (const QString &path : paths) all_prepared = all_prepared && prepared.contains(QFileInfo(path).absoluteFilePath());
+			QAction *prepare_line = menu.addAction(tr("Prepare"));
+			prepare_line->setObjectName(QStringLiteral("snurra-prepare"));
+			prepare_line->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_P));
+			prepare_line->setToolTip(tr("In the preparation list, the tunes meant for the set: Playlists, Prepare"));
+			prepare_line->setCheckable(true);
+			prepare_line->setChecked(all_prepared);
+			connect(prepare_line, &QAction::toggled, this, [this, paths](bool on) {
+				if (on) prepare(paths);
+				else remove_from_crate(prepare_crate(), paths);
+			});
+		}
 		/* Into a crate, or out of the one shown. */
 		QMenu *into = menu.addMenu(tr("Add to playlist"));
 		into->setObjectName(QStringLiteral("snurra-add-to-crate"));
-		/* Named by a person: "Rock & Roll" as written (qtkit_plain.h). */
+		/* Named by a person: "Rock & Roll" as written (qtkit_plain.h). The
+		 * preparation list has its own line, above. */
 		for (const QString &name : crates())
-			connect(into->addAction(qtkit_plain_caption(name)), &QAction::triggered, this, [this, name, paths] { add_to_crate(name, paths); });
+			if (name != prepare_crate())
+				connect(into->addAction(qtkit_plain_caption(name)), &QAction::triggered, this, [this, name, paths] { add_to_crate(name, paths); });
 		if (!into->isEmpty()) into->addSeparator();
 		connect(into->addAction(tr("New playlist...")), &QAction::triggered, this, [this, paths] {
 			snurra_ask_line(this, tr("New playlist"), tr("Its name:"), QString(), [this, paths](const QString &name) {
@@ -1833,9 +1857,38 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 		if ((!crate().isEmpty() || !m_smart.isEmpty()) && !m_last_folder.isEmpty())
 			connect(crates_menu->addAction(tr("Back to %1").arg(qtkit_plain_caption(shown_folder_name(m_last_folder)))), &QAction::triggered, this,
 			        [this] { set_folder(m_last_folder, true); });
+		/* The preparation list first, always there: made empty when first
+		 * shown, its count beside it. */
+		{
+			const QString file = crate_file(prepare_crate());
+			const int count = QFileInfo(file).isFile() ? int(snurra_playlist(file, 100000).size()) : 0;
+			QAction *prepare_line = crates_menu->addAction(count > 0 ? tr("Prepare (%1)").arg(count) : tr("Prepare"));
+			prepare_line->setObjectName(QStringLiteral("snurra-prepare-line"));
+			prepare_line->setToolTip(tr("The tunes meant for the set, put in by Ctrl+P or Prepare on a right-click; those played stay, marked, until taken out"));
+			prepare_line->setCheckable(true);
+			prepare_line->setChecked(crate() == prepare_crate());
+			connect(prepare_line, &QAction::triggered, this, [this, file] {
+				if (!QFileInfo(file).isFile() && !add_to_crate(prepare_crate(), {})) {
+					set_status(tr("The preparation list could not be written in %1").arg(QDir::toNativeSeparators(crates_folder())));
+					return;
+				}
+				set_folder(file, true);
+			});
+			if (crate() == prepare_crate()) {
+				int played = 0;
+				for (const QString &path : snurra_playlist(file, 100000)) played += snurra_played_lately(snurra_played_at(path)) ? 1 : 0;
+				QAction *out = crates_menu->addAction(tr("Take out those played (%1)").arg(played));
+				out->setObjectName(QStringLiteral("snurra-take-out-played"));
+				out->setToolTip(tr("Those played tonight taken out of the preparation list, the rest left in their order"));
+				out->setEnabled(played > 0);
+				connect(out, &QAction::triggered, this, [this] { take_out_played(prepare_crate()); });
+			}
+			crates_menu->addSeparator();
+		}
 		/* The names a person gave, as written: Qt read "Rock & Roll" as
 		 * "Rock  Roll" with a key under the space. */
 		for (const QString &name : crates()) {
+			if (name == prepare_crate()) continue;
 			QAction *one = crates_menu->addAction(qtkit_plain_caption(name));
 			one->setCheckable(true);
 			one->setChecked(crate() == name);
@@ -1845,7 +1898,9 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 		 * word saying what it is: a list of names alone did not tell the
 		 * two apart. */
 		const QStringList smarts = smart_playlists();
-		if (!smarts.isEmpty() && !crates().isEmpty()) crates_menu->addSeparator();
+		QStringList own = crates();
+		own.removeAll(prepare_crate());
+		if (!smarts.isEmpty() && !own.isEmpty()) crates_menu->addSeparator();
 		for (const QString &name : smarts) {
 			QAction *one = crates_menu->addAction(tr("%1 (search)").arg(qtkit_plain_caption(name)));
 			one->setObjectName(QStringLiteral("snurra-smart-") + name);
@@ -1857,7 +1912,7 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 		crates_menu->setToolTipsVisible(true);
 		/* Where the playlists would be, above the line: under "New
 		 * playlist..." it read as a word on that. */
-		if (crates().isEmpty() && smarts.isEmpty()) {
+		if (own.isEmpty() && smarts.isEmpty()) {
 			QAction *none = crates_menu->addAction(m_touch ? tr("None yet: hold a tune, Add to playlist") : tr("None yet: right-click tunes, Add to playlist"));
 			none->setObjectName(QStringLiteral("snurra-crates-none"));
 			none->setEnabled(false);
@@ -2351,6 +2406,40 @@ QString snurra_library::history_crate(const QDateTime &at) {
 
 bool snurra_library::add_to_history(const QString &path) {
 	return QFileInfo(path).isFile() && append_to_crate(history_crate(QDateTime::currentDateTime()), { path });
+}
+
+/* A word of its own, untranslated, as the history's: the file is the same
+ * whatever language snurra speaks, so a list prepared on one machine is
+ * the one found on another. Shown as tr("Prepare"). */
+QString snurra_library::prepare_crate() {
+	return QStringLiteral("Prepare");
+}
+
+bool snurra_library::prepare(const QStringList &paths) {
+	if (paths.isEmpty()) return false;
+	if (!add_to_crate(prepare_crate(), paths)) {
+		qCWarning(library_log, "%d tunes could not be put in the preparation list in %s", int(paths.size()), qUtf8Printable(crates_folder()));
+		set_status(tr("The preparation list could not be written in %1").arg(QDir::toNativeSeparators(crates_folder())));
+		return false;
+	}
+	qCInfo(library_log, "%d tunes put in the preparation list, at its end where not in it already", int(paths.size()));
+	set_status(tr("%n tune(s) put in Prepare", nullptr, int(paths.size())));
+	return true;
+}
+
+int snurra_library::take_out_played(const QString &name) {
+	const QString file = crate_file(name);
+	if (!QFileInfo(file).isFile()) return 0;
+	QStringList played;
+	for (const QString &path : snurra_playlist(file, 100000))
+		if (snurra_played_lately(snurra_played_at(path))) played << path;
+	if (played.isEmpty() || !remove_from_crate(name, played)) {
+		qCInfo(library_log, "nothing taken out of the playlist %s: %s", qUtf8Printable(name), played.isEmpty() ? "none of it played tonight" : "it could not be written");
+		return 0;
+	}
+	qCInfo(library_log, "%d played tonight taken out of the playlist %s", int(played.size()), qUtf8Printable(name));
+	set_status(tr("%n played taken out of %1", nullptr, int(played.size())).arg(name == prepare_crate() ? tr("Prepare") : name));
+	return int(played.size());
 }
 
 bool snurra_library::put_in_crate(const QString &name, const QStringList &paths, int at) {
@@ -3749,7 +3838,9 @@ void snurra_library::found(const QStringList &paths, bool last) {
 
 void snurra_library::say() {
 	const QString where = !m_smart.isEmpty() ? tr("the smart playlist %1").arg(m_smart)
-	                      : crate().isEmpty() ? QDir::toNativeSeparators(m_folder) : tr("the playlist %1").arg(crate());
+	                      : crate().isEmpty() ? QDir::toNativeSeparators(m_folder)
+	                      : crate() == prepare_crate() ? tr("the preparation list")
+	                                                   : tr("the playlist %1").arg(crate());
 	if (m_scanning) {
 		set_status(tr("Looking in %1 ... %2 so far").arg(where).arg(m_model->rowCount()));
 	} else if (m_model->rowCount() == 0) {
