@@ -250,6 +250,17 @@ public:
 	 * edit): its first beat and a beat's length, in seconds of the track
 	 * -- a bar's one where the first beat is. Kept as the menu's are. */
 	void set_grid_by_hand(double first_seconds, double beat_seconds);
+	/*
+	 * Its parts (sections.h: intro, drop, breakdown, outro, a song's
+	 * verses and choruses), for the decks' lanes to colour: looked for
+	 * once wanted, or taken from what was kept, as the cues are; none
+	 * until then.
+	 */
+	void want_parts();
+	const std::vector<struct snurra_section> &parts() const;
+	/* The colour a part of `kind` is known by, its found cue's and its
+	 * band's on a lane (snurra_section_kind). */
+	static QColor colour_of_part(int kind);
 	/* A player in this tile (a deck's, sec 3f): its tracks in timeline
 	 * order, 0 where it holds none. */
 	int player_tracks() const { return int(m_player_order.size()); }
@@ -857,7 +868,11 @@ private:
 	bool m_cues_found = false;
 	bool m_cues_asked = false;     /* by a hand, over those set */
 	bool m_beats_known = false;    /* looked for, whether found or not */
+	bool m_parts_wanted = false;   /* by the decks' lanes (want_parts) */
+	std::shared_ptr<const struct snurra_structure> m_structure;   /* its parts, once known */
+	bool cues_wanted() const;
 	void look_for_cues();
+	void took_structure(const struct snurra_structure &found);
 	void take_cues(const std::vector<struct snurra_section> &found);
 	snurra_beat_grid m_grid;
 	std::shared_ptr<const snurra_beat_map> m_map;   /* a deck's, once known */

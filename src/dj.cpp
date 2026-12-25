@@ -6579,6 +6579,9 @@ void snurra_dj_private::fill_wave(int i, snurra_deck_waves::deck &where) {
 	}
 	if (tile->chapter_count() > 0) where.chapters = &tile->chapters();
 	where.length = double(tile->state().duration_us) / 1e6;
+	/* Its parts for the lane's band, looked for once it is on one. */
+	tile->want_parts();
+	if (!tile->parts().empty()) where.parts = &tile->parts();
 	where.tempo = tile->tempo();   /* a tap on its lane is heard at it */
 	/* Its lights: where it is in its beats, and the kicks heard of it. */
 	sound->set_hits_heard(true);

@@ -91,7 +91,7 @@ const struct {
 
 /* A cue found by itself is coloured by what it is (HOT_COLOURS): a drop
  * red, a breakdown purple, the hook pink, the outro orange, and the first
- * beat the one blue, as one set by hand. */
+ * beat the one blue, as one set by hand -- 0 for that blue. */
 static QRgb colour_of_section(snurra_section_kind kind) {
 	switch (kind) {
 	case SNURRA_DROP: return HOT_COLOURS[0].colour;
@@ -109,6 +109,9 @@ static QRgb colour_of_section(snurra_section_kind kind) {
 	}
 	return 0;
 }
+
+/* The blue a cue set by hand has, and a part with no colour of its own. */
+constexpr QRgb CUE_BLUE = 0xff30a0f0;
 
 /*
  * A jump: the media keys' seek arrow and its step, "4 bars", or close-set
@@ -3213,29 +3216,63 @@ void snurra_tile::find_hot_cues() {
 	look_for_cues();
 }
 
+/* Cues from its parts: asked for by a hand, or a deck's pads shown with
+ * none of them kept or found yet. */
+bool snurra_tile::cues_wanted() const {
+	return m_cues_asked || (m_cue_pads && !m_cues_kept && !m_cues_found && finds_hot_cues());
+}
+
 /* Its parts looked for, or taken from what was kept, where they are
- * wanted and there is all they need. */
+ * wanted and there is all they need: for its cues, or for the decks'
+ * lanes to colour. */
 void snurra_tile::look_for_cues() {
 	if (!m_state.player.empty() || m_sections || !m_beats_known) return;
-	if (!m_cues_asked && (!m_cue_pads || m_cues_kept || m_cues_found || !finds_hot_cues())) return;
+	if (!cues_wanted() && !(m_parts_wanted && !m_structure)) return;
 	const QString source = m_state.sound_source();
 	if (!QFileInfo(source).isFile() && !snurra_name_lasts(source)) return;
 	const int track = m_state.audio_track;
 	snurra_structure found;
 	if (snurra_cached_structure(source, track, m_grid, found)) {
-		take_cues(snurra_cues_of(found));
+		took_structure(found);
 		return;
 	}
+	qCDebug(tile_beats_log, "%s: its parts looked for, for %s", qUtf8Printable(m_state.source), cues_wanted() ? "its cues" : "its lane");
 	QPointer<snurra_tile> self = this;
 	m_sections = std::make_unique<snurra_sections>(source, track, m_grid, [self](const snurra_structure &found) {
 		QMetaObject::invokeMethod(
 		        qApp, [self, found] {
 			        if (!self) return;
 			        self->m_sections.reset();
-			        self->take_cues(snurra_cues_of(found));
+			        self->took_structure(found);
 		        },
 		        Qt::QueuedConnection);
 	});
+}
+
+/* Its parts kept for the lanes, and its cues taken from them where they
+ * are wanted now -- asked for while the parts were looked for for the
+ * lane, as much as before. */
+void snurra_tile::took_structure(const snurra_structure &found) {
+	m_structure = std::make_shared<const snurra_structure>(found);
+	qCDebug(tile_beats_log, "%s: %zu parts known, %s", qUtf8Printable(m_state.source), found.parts.size(), qUtf8Printable(found.pattern()));
+	if (cues_wanted()) take_cues(snurra_cues_of(found));
+}
+
+void snurra_tile::want_parts() {
+	if (m_parts_wanted) return;
+	m_parts_wanted = true;
+	look_for_cues();
+}
+
+const std::vector<snurra_section> &snurra_tile::parts() const {
+	static const std::vector<snurra_section> none;
+	return m_structure ? m_structure->parts : none;
+}
+
+QColor snurra_tile::colour_of_part(int kind) {
+	if (kind < 0 || kind >= SNURRA_SECTION_KINDS) return QColor::fromRgba(CUE_BLUE);
+	const QRgb own = colour_of_section(snurra_section_kind(kind));
+	return QColor::fromRgba(own ? own : CUE_BLUE);
 }
 
 void snurra_tile::take_cues(const std::vector<snurra_section> &found) {

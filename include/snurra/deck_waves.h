@@ -14,6 +14,7 @@
 
 #include "snurra/controls.h"
 #include "snurra/peaks.h"
+#include "snurra/sections.h"
 #include "snurra/source.h"
 
 /*
@@ -78,6 +79,9 @@ public:
 		/* A mix's tracks, where it has a tracklist; and how long it is. */
 		const std::vector<snurra_chapter> *chapters = nullptr;
 		double length = 0;
+		/* Its parts, where known (sections.h): a band under the lane, a
+		 * colour a kind, as rekordbox's phrases. */
+		const std::vector<snurra_section> *parts = nullptr;
 		/* The deck's tempo, 1 as recorded: what a tap is heard at. */
 		double tempo = 1;
 	};
@@ -211,6 +215,8 @@ public:
 	 * -, +, UNDO, shown only in the mode. */
 	enum grid_button { grid_toggle, grid_here, grid_tap_button, grid_slower, grid_faster, grid_undo_button, grid_buttons };
 	QRectF grid_button_rect(int deck, int button) const;
+	/* The part of a deck's track under `at`, said: "the drop, 1:23 to 2:10". */
+	QString part_said(const QPointF &at) const;
 
 protected:
 	bool event(QEvent *event) override;
@@ -270,6 +276,7 @@ private:
 	QElapsedTimer m_tap_clock;
 	void set_grid(int deck, double first, double beat, bool undoable = true);
 	bool grid_now(deck &where) const;
+	int part_at(const deck &where, double seconds) const;
 	int m_held = -1;              /* the deck under the hand */
 	double m_held_from = 0;       /* where along its lane the hand went down */
 	double m_held_seconds = 0;    /* and where its record was then */

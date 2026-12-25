@@ -3164,15 +3164,30 @@ beat at the playhead, five undos in turn, the buttons) and
 `a_grid_edited_on_a_lane_is_kept_for_the_file` (on the decks: the
 deck's grid, `beats.ini` and the scans hold each change, and its undo).
 
+**The parts coloured on the lanes, 2026-12-25** (rekordbox's phrases): a
+band along each lane's foot, a sixth of a 26 px lane's height to 6 px,
+each part the colour its found cue has (`snurra_tile::colour_of_part`:
+a drop or a chorus red, a breakdown or a bridge purple, the hook pink,
+the outro orange, a verse green, a pattern's part yellow, the first
+beat and an intro the cue blue), made to stand 3 to 1 from the lane's
+ground by `snurra_mark_on`, a pixel of ground between two parts so a
+drop after a drop reads as two. From the parts snurra already finds
+(`#parts`), looked for as soon as a deck is on a lane, cue pads shown or
+not (`snurra_tile::want_parts`), or taken from what was kept. A screen
+reader hears the part a deck is in: "deck A playing, the drop, 1:23 of
+4:00"; the tooltip names the part under the pointer, "the drop, 1:23 to
+2:10". The beat counter's phrase is still the grid's eight bars from
+the first beat, not the parts'. Tested in
+`the_lanes_colour_a_tracks_parts_and_say_them`, on a light ground and a
+dark one.
+
 **Open, ranked by what a DJ misses most, each with its cost:**
 
 1. A platter, the record's turn drawn on the head (Serato, Traktor) --
    small; whether it earns its room is the holder's.
-2. Phrase colours on the lanes, intro, verse, chorus (rekordbox) --
-   medium, from the parts snurra already finds (`#parts`). The beat
-   counter's phrase is the grid's eight bars from the first beat, not the
-   parts': a track whose phrases do not begin there counts them out of
-   step, as *fill every* once did.
+2. The beat counter's phrase from the parts, where the lanes now show
+   them: a track whose phrases do not begin at its first beat counts
+   them out of step, as *fill every* once did -- small.
 3. The grid edit's buttons are drawn at the beat lights' height, some
    11 px: a mouse's size, and on a phone a finger's only by the three
    pixels round each a press is given; a phone's lane wants them

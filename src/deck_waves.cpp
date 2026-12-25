@@ -60,8 +60,13 @@ snurra_deck_waves::snurra_deck_waves(QWidget *parent) : snurra_drawn(parent) {
 			if (fill) fill(i, where);
 			const QString name = QString(QLatin1Char(char('A' + i)));
 			const QString at = snurra_tile::clock_text(qint64(where.seconds * 1e6)), of = snurra_tile::clock_text(qint64(where.length * 1e6));
+			/* And the part it is in, where its parts are known. */
+			const int part = where.loaded ? part_at(where, where.seconds) : -1;
+			const QString part_name = part >= 0 ? (*where.parts)[size_t(part)].name() : QString();
 			if (!where.loaded) said << tr("deck %1 empty").arg(name);
+			else if (where.playing && part >= 0) said << tr("deck %1 playing, the %2, %3 of %4").arg(name, part_name, at, of);
 			else if (where.playing) said << tr("deck %1 playing, %2 of %3").arg(name, at, of);
+			else if (part >= 0) said << tr("deck %1 stopped in the %2 at %3 of %4").arg(name, part_name, at, of);
 			else said << tr("deck %1 stopped at %2 of %3").arg(name, at, of);
 			if (i == m_grid_deck) said.last() += tr(", its grid being edited");
 		}
@@ -521,6 +526,7 @@ bool snurra_deck_waves::event(QEvent *event) {
 					}
 				}
 		if (said.isEmpty()) said = chapter_said(QPointF(asked->pos()));
+		if (said.isEmpty()) said = part_said(QPointF(asked->pos()));
 		if (!said.isEmpty()) {
 			snurra_hint(asked->globalPos(), said, this);
 			return true;
@@ -692,6 +698,21 @@ void snurra_deck_waves::paint_lane(QPainter &painter, int i, const deck &where, 
 		 * kept: a cue coloured yellow by its maker was lost on a light
 		 * desktop's white (project.md #accessibility). */
 		const QColor lane_ground = palette().color(QPalette::Base);
+		/* Its parts, a band along the lane's foot, coloured by kind as
+		 * its found cues are (tile.h, colour_of_part): rekordbox's
+		 * phrases. A pixel of the ground between two, so a drop after a
+		 * drop is seen as two. Under the marks, which are read over it. */
+		if (where.parts && !where.parts->empty()) {
+			const double band = std::clamp(std::round(across / 9), 3.0, 6.0);
+			const size_t n = where.parts->size();
+			for (size_t p = 0; p < n; ++p) {
+				const double from = double((*where.parts)[p].at_us) / 1e6;
+				const double to = p + 1 < n ? double((*where.parts)[p + 1].at_us) / 1e6 : (where.length > 0 ? where.length : from);
+				const double left = std::max(0.0, x_of(from)), right = std::min(along, x_of(to) - 1);
+				if (right <= left) continue;
+				painter.fillRect(QRectF(left, across - band, right - left, band), seen_on(snurra_tile::colour_of_part((*where.parts)[p].kind), lane_ground));
+			}
+		}
 		if (where.loop_to > where.loop_from) {
 			QColor band = seen_on(QColor(0x40, 0xc0, 0x60), lane_ground);
 			band.setAlpha(70);
@@ -1099,4 +1120,28 @@ void snurra_deck_waves::paint_grid_edit(QPainter &painter, int i, const QRect &l
 		painter.drawText(box, Qt::AlignCenter, b == grid_slower ? QStringLiteral("\u2212") : tr(NAMES[b]));
 	}
 	painter.restore();
+}
+
+int snurra_deck_waves::part_at(const deck &where, double seconds) const {
+	if (!where.parts) return -1;
+	int found = -1;
+	for (size_t p = 0; p < where.parts->size(); ++p)
+		if (double((*where.parts)[p].at_us) / 1e6 <= seconds) found = int(p);
+	return found;
+}
+
+QString snurra_deck_waves::part_said(const QPointF &at) const {
+	double along = 0;
+	const int lane = lane_at(at, along);
+	deck where;
+	if (lane < 0 || !fill) return QString();
+	fill(lane, where);
+	if (!where.loaded || !where.parts) return QString();
+	const double length = m_layout == stacked ? width() : upright() ? height() : double(width()) / std::max(1, int(m_peaks.size()));
+	const double seconds = where.seconds + (along - length / 2) / length * m_span;
+	const int part = part_at(where, seconds);
+	if (part < 0) return QString();
+	const double from = double((*where.parts)[size_t(part)].at_us) / 1e6;
+	const double to = size_t(part) + 1 < where.parts->size() ? double((*where.parts)[size_t(part) + 1].at_us) / 1e6 : where.length;
+	return tr("the %1, %2 to %3").arg((*where.parts)[size_t(part)].name(), snurra_tile::clock_text(qint64(from * 1e6)), snurra_tile::clock_text(qint64(to * 1e6)));
 }

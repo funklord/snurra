@@ -397,6 +397,7 @@ private slots:
 	void the_lanes_grid_stands_over_the_track_only();
 	void the_grid_is_edited_by_hand_on_its_lane();
 	void a_grid_edited_on_a_lane_is_kept_for_the_file();
+	void the_lanes_colour_a_tracks_parts_and_say_them();
 	void a_decks_effects_are_on_its_panel();
 	void a_decks_drums_and_parts_are_on_its_panel();
 	void a_touch_pad_plays_its_effect_where_it_is_touched();
@@ -8971,6 +8972,73 @@ void embed_test::a_grid_edited_on_a_lane_is_kept_for_the_file() {
 #else
 	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
 #endif
+}
+
+/*
+ * A track's parts on its lane (rekordbox's phrases): a band along the
+ * lane's foot, each part in its kind's colour as its found cue has it --
+ * the drop red, the breakdown purple -- standing 3 to 1 from the ground
+ * on a light desktop and a dark one, nothing before the first part; the
+ * part under the pointer in its tooltip, and the one playing in what a
+ * screen reader hears.
+ */
+void embed_test::the_lanes_colour_a_tracks_parts_and_say_them() {
+	const QPalette was = QApplication::palette();
+	auto restore = qScopeGuard([was] { QApplication::setPalette(was); });
+	snurra_wave_style::shared().choose_colours(QStringLiteral("deck"));
+	auto plain = qScopeGuard([] { snurra_wave_style::shared().choose_colours(QString()); });
+	std::vector<snurra_section> parts(3);
+	parts[0].kind = SNURRA_FIRST_BEAT;
+	parts[0].at_us = 4000000;
+	parts[1].kind = SNURRA_DROP;
+	parts[1].at_us = 8000000;
+	parts[2].kind = SNURRA_BREAKDOWN;
+	parts[2].at_us = 12000000;
+	for (const bool dark : { false, true }) {
+		QPalette palette = was;
+		palette.setColor(QPalette::Base, dark ? QColor(0x1e, 0x1e, 0x1e) : QColor(0xff, 0xff, 0xff));
+		palette.setColor(QPalette::Text, dark ? QColor(0xe0, 0xe0, 0xe0) : QColor(0x10, 0x10, 0x10));
+		QApplication::setPalette(palette);
+		snurra_deck_waves waves;
+		waves.set_deck_count(1);
+		waves.resize(400, 80);
+		snurra_peak even;
+		even.all = 0.2f;
+		waves.set_peaks(0, 0, std::vector<snurra_peak>(size_t(20 * snurra_deck_waves::COLUMNS_A_SECOND), even));
+		snurra_deck_waves::deck where;
+		where.loaded = true;
+		where.playing = true;
+		where.seconds = 9;
+		where.length = 16;
+		where.parts = &parts;
+		waves.fill = [&where](int, snurra_deck_waves::deck &into) { into = where; };
+		QImage shot(waves.size(), QImage::Format_RGB32);
+		waves.render(&shot);
+		/* Eight seconds across 400 pixels, the playhead at 200 (9 s):
+		 * 5 s at 0, the first beat to 150, the drop 150 to 350, the
+		 * breakdown from 350. */
+		const QColor ground = waves.palette().color(QPalette::Base);
+		const QColor drop = snurra_mark_on(snurra_tile::colour_of_part(SNURRA_DROP), ground);
+		const QColor breakdown = snurra_mark_on(snurra_tile::colour_of_part(SNURRA_BREAKDOWN), ground);
+		const int foot = 78;
+		auto said = [&shot](int x, int y) { return QStringLiteral("%1 at %2, %3").arg(shot.pixelColor(x, y).name()).arg(x).arg(y).toUtf8(); };
+		QVERIFY2(shot.pixelColor(250, foot).rgb() == drop.rgb(), said(250, foot).constData());
+		QVERIFY2(shot.pixelColor(380, foot).rgb() == breakdown.rgb(), said(380, foot).constData());
+		const QColor blue = snurra_mark_on(snurra_tile::colour_of_part(SNURRA_FIRST_BEAT), ground);
+		QVERIFY2(shot.pixelColor(100, foot).rgb() == blue.rgb(), said(100, foot).append(" not ").append(blue.name().toUtf8()).constData());
+		QVERIFY(drop != breakdown);
+		for (const QColor &mark : { drop, breakdown }) QVERIFY2(snurra_contrast(mark, ground) >= 3, qPrintable(mark.name()));
+		/* Its tooltip's words, and the screen reader's. */
+		QCOMPARE(waves.part_said(QPointF(250, 40)), QStringLiteral("the drop, 0:08 to 0:12"));
+		QAccessibleInterface *heard = QAccessible::queryAccessibleInterface(&waves);
+		QVERIFY(heard);
+		QVERIFY2(heard->text(QAccessible::Value).startsWith(QLatin1String("deck A playing, the drop, 0:09 of 0:16")), qPrintable(heard->text(QAccessible::Value)));
+		/* None known: no band, and nothing said of one. */
+		where.parts = nullptr;
+		waves.render(&shot);
+		QVERIFY2(shot.pixelColor(250, foot).rgb() != drop.rgb(), said(250, foot).constData());
+		QVERIFY2(heard->text(QAccessible::Value).startsWith(QLatin1String("deck A playing, 0:09 of 0:16")), qPrintable(heard->text(QAccessible::Value)));
+	}
 }
 
 /*
