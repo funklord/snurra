@@ -17551,6 +17551,19 @@ void embed_test::a_track_loaded_twice_is_an_instant_double() {
  * bass in it has that bass on the root of the chord heard with it. Turned
  * off, the low end goes quiet.
  */
+
+/*
+ * What a screen's test set of how it looks, and only that: the whole
+ * "screen" group removed took the suite's screen/make_on_load = false
+ * (main.cpp) with it, and every tune loaded in the classes after embed
+ * could start lyrics being made.
+ */
+static void forget_screens_looks() {
+	QSettings kept(QStringLiteral("snurra"), QStringLiteral("snurra"));
+	kept.remove(QStringLiteral("screen/behind"));
+	kept.remove(QStringLiteral("screen/words"));
+}
+
 /*
  * The screen (screen.h): a deck playing a track with an LRC beside it,
  * the screen shown by SCREEN follows it -- the first line, its three
@@ -17570,7 +17583,7 @@ void embed_test::the_screen_shows_the_line_sung_by_the_deck_heard_most() {
 		QVERIFY(lyrics.open(QIODevice::WriteOnly));
 		lyrics.write("[ti:A test]\n[00:00.00]<00:00.00>one <00:00.80>two <00:01.60>three <00:02.40>\n[00:03.50]second line\n");
 	}
-	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("screen")); });
+	auto clean = qScopeGuard(forget_screens_looks);
 	snurra_dj dj;
 	dj.show();
 	QVERIFY(QTest::qWaitForWindowExposed(&dj));
@@ -17634,7 +17647,7 @@ void embed_test::the_screen_mixes_the_films_as_they_are_heard() {
 		QVERIFY(encode.waitForFinished(60000) && encode.exitCode() == 0);
 		films << path;
 	}
-	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("screen")); });
+	auto clean = qScopeGuard(forget_screens_looks);
 	snurra_dj dj;
 	dj.show();
 	QVERIFY(QTest::qWaitForWindowExposed(&dj));
@@ -17783,7 +17796,7 @@ void embed_test::the_screen_shows_the_film_of_the_deck_heard_most() {
 	                       "-i", "color=c=blue:s=320x240:r=25:d=20", "-f", "lavfi", "-i", "sine=f=220:d=23", "-filter_complex",
 	                       "[0:v][1:v]concat=n=2:v=1[v]", "-map", "[v]", "-map", "2:a", "-c:v", "mpeg4", "-q:v", "3", "-c:a", "flac", path });
 	QVERIFY(encode.waitForFinished(60000) && encode.exitCode() == 0);
-	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("screen")); });
+	auto clean = qScopeGuard(forget_screens_looks);
 	snurra_dj dj;
 	dj.show();
 	QVERIFY(QTest::qWaitForWindowExposed(&dj));
