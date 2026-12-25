@@ -4067,8 +4067,7 @@ which Qt cannot do on Android ("startDragAndDrop() failed" in its
 log), so the list never moved, and of some 15,000 tunes only the first
 screen's could be reached -- every format the phone holds played on the
 emulator, and the app could read the phone's files. For a finger the
-list scrolls (`QScroller`, LeftMouseButtonGesture as the other trees
-have it) and no row is dragged; a tune goes on a deck by its "load" or
+list scrolls and no row is dragged; a tune goes on a deck by its "load" or
 a double tap, and the status says that, in the deck view "double-tap
 to load onto a deck" rather than "double-click to play, drag out to
 place". Tested in `a_fingers_library_scrolls_rather_than_drags` (with
@@ -4082,14 +4081,38 @@ way it mostly goes (AxisLockThreshold 1), and the list moves by pixels.
 `a_phones_browser_scrolls_under_a_finger_and_stays`, in the deck view at
 the cover screen's 317 x 790 with a deck playing: pulled down and across
 past the top, the frame stays; with overshoot left on it fails ("the
-list's frame moved under the finger"), and by rows the mode check does. The chosen tunes' menu --
+list's frame moved under the finger"), and by rows the mode check does.
+**qtkit's scrolling, 2026-12-25** (the holder on the Fold3: "often keep
+selecting instead of scrolling", and the scroll bar "has some finicky
+behaviour"): Qt's LeftMouseButtonGesture waited 5 mm before it scrolled,
+gave a finger up that began sideways, and chose the row under one that
+went less far. The library gave its list that gesture itself, and left
+qtkit's mend for lists out of `qtkit_start`; both are gone, and every
+list, tree and read-only text of snurra -- the library's, the related
+tunes, the playlists tree, the words read beside a tune -- is qtkit's
+(qtkit 52cc439, `qtkit_finger.h`): it scrolls from 8 px, also begun
+sideways, a finger on a list that runs on stops it and chooses nothing,
+and the bar's handle is dragged where there are four pages or more. No
+overshoot and pixels, as above, are qtkit's too. A row's press comes as
+the finger lifts, or after half a second still; a mouse is as it was.
+Kept as snurra's own: a folder opened by one tap (`on_tap`, told by the
+row's name at press and release), and no drag of rows for a finger. The
+hold's menu (`snurra_menu_on_hold`) waits 100 ms after a finger's press
+on a list rather than 600, the press having come half a second still, so
+the menu comes 600 ms after the touch as it did. Tested by touches now,
+not a mouse, which qtkit leaves alone:
+`a_finger_drawn_a_little_on_the_library_scrolls_and_chooses_nothing`
+draws 24 px slowly, and a bow begun 30 px sideways, and the list scrolls
+with nothing chosen; with the old gesture back the bow leaves the list
+where it was (24 px drawn slowly it scrolls as well: past its 5 mm). The test binary asks for the mend as `qtkit_start` does
+(`test/main.cpp`). The chosen tunes' menu --
 played, crates, Auto DJ, a deck to load on -- was a right-click's only,
 so on a phone none of it could be reached (seen on the emulator the
 same day: a held finger chose the row and nothing more): a finger held
 still on the list asks it now (`snurra_menu_on_hold` on the viewport,
 for the list), its rows padded as the "more" menu's, only for a finger, since for a mouse a held press is a
-drag beginning. Qt's scroller takes a press while the list glides, which
-only stops it, so the test waits for the glide to end.
+drag beginning. A finger on the list while it glides only stops it, so
+the test waits for the glide to end.
 **Onto the deck named, the same day:** the browser's right-click on one
 tune offers "Load on deck A", "Load on deck B" (as Mixxx's and
 Traktor's libraries do), where before a double click took the free deck

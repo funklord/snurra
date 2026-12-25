@@ -750,6 +750,8 @@ void snurra_take_fingers(QWidget *widget, bool on) {
 	widget->installEventFilter(made);
 }
 
+Q_LOGGING_CATEGORY(hold_log, "snurra.controls.hold", QtInfoMsg)
+
 namespace {
 class hold_filter : public QObject {
 public:
@@ -763,19 +765,28 @@ public:
 				m_timer.start(LONGER_MS);
 				return;
 			}
-			if (m_widget) emit m_widget->customContextMenuRequested(m_at);
+			if (!m_widget) return;
+			qCDebug(hold_log, "held at %d, %d on %s: its menu asked for", m_at.x(), m_at.y(), qUtf8Printable(m_widget->objectName()));
+			emit m_widget->customContextMenuRequested(m_at);
 		});
 	}
 
 protected:
-	bool eventFilter(QObject *, QEvent *event) override {
+	bool eventFilter(QObject *watched, QEvent *event) override {
 		switch (event->type()) {
 		case QEvent::MouseButtonPress: {
 			const QMouseEvent *press = static_cast<QMouseEvent *>(event);
 			if (press->button() != Qt::LeftButton) break;
 			m_at = press->position().toPoint();
 			m_since.start();
-			m_timer.start(600);
+			/* A finger's press on a list's rows comes from qtkit once
+			 * the finger has been still for half a second (or with its
+			 * lift, which stops this): the hold is that much along. */
+			constexpr int HOLD_MS = 600, HELD_BACK_MS = 500;
+			const QAbstractItemView *view = qobject_cast<const QAbstractItemView *>(watched->parent());
+			const bool held_back = press->source() != Qt::MouseEventNotSynthesized && view && view->viewport() == watched;
+			if (held_back) qCDebug(hold_log, "a finger's press on a list, held back by qtkit: its menu in %d ms", HOLD_MS - HELD_BACK_MS);
+			m_timer.start(held_back ? HOLD_MS - HELD_BACK_MS : HOLD_MS);
 			break;
 		}
 		case QEvent::MouseMove:

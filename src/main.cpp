@@ -305,10 +305,11 @@ int main(int argc, char *argv[]) {
 	/* Every mend qtkit has for a whole program, and those it comes to have,
 	 * by one call (qtkit 8668e03): names shown as written, not as markup;
 	 * a button tapped beside a field with the keyboard up does what it
-	 * says; menus kept in a phone's window; text and display size followed.
-	 * The library's list scrolls by a finger its own way, with a mouse
-	 * gesture the phone's tests drive, so lists are left out. */
-	qtkit_start(app, qtkit_mend_scroll_lists_by_finger);
+	 * says; menus kept in a phone's window; text and display size followed;
+	 * and every list, tree and read-only text scrolled by a finger as
+	 * Android's own are (qtkit 52cc439), the library's too -- its own
+	 * gesture chose rows under the finger meant to scroll it. */
+	qtkit_start(app);
 	/* The right-click menu's About: the line --version prints, the
 	 * address escaped, since the box reads rich text and would drop it
 	 * as an unknown tag. */

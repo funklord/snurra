@@ -5,6 +5,7 @@
 #include <QElapsedTimer>
 #include <QFileInfo>
 
+#include "qtkit/qtkit_finger.h"
 #include "qtkit/qtkit_plain.h"
 #include <QSettings>
 #include <QDir>
@@ -121,6 +122,9 @@ int main(int argc, char **argv) {
 	QApplication app(argc, argv);
 	/* As the player has it (main.cpp): labels and tooltips plain. */
 	qtkit_show_words_as_written(app);
+	/* And lists scrolled by a finger, as main.cpp's qtkit_start() has
+	 * them: a mouse is left as it was, so only a finger's tests see it. */
+	qtkit_scroll_lists_by_finger(app);
 	/* Tunes left at their own levels: the trains' and stacks' tests
 	 * measure exact levels on files that would otherwise be trimmed to
 	 * -14 LUFS once analysed. The level match's own test turns it on. */

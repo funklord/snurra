@@ -29,7 +29,6 @@
 #include <QDirIterator>
 #include <QDrag>
 #include <QScrollBar>
-#include <QScroller>
 #include "snurra/file_dialog.h"
 #include <QFileInfo>
 #include <QFileSystemModel>
@@ -4888,9 +4887,13 @@ void snurra_library::set_touch(bool touch) {
 	 * ("startDragAndDrop() failed", the Fold3's log, 2026-12-13), so the
 	 * list never moved and of some 15,000 tunes only the first screen's
 	 * could be reached. A tune goes on a deck by its "load", or by a
-	 * double tap. LeftMouseButtonGesture, as the other trees use: it
-	 * cancels the press under a scroll, at the price of holding each
-	 * press back a moment.
+	 * double tap. The scrolling itself is qtkit's, for every list of
+	 * the program (qtkit_scroll_lists_by_finger, 52cc439): from 8 px,
+	 * also begun sideways, a row pressed as the finger lifts or after
+	 * half a second still. Qt's LeftMouseButtonGesture, which this list
+	 * had, waited 5 mm and chose the row under a finger that went less
+	 * far (the holder, 2026-12-25: "often keep selecting instead of
+	 * scrolling").
 	 */
 	m_view->setDragEnabled(!touch);
 	/*
@@ -4911,28 +4914,6 @@ void snurra_library::set_touch(bool touch) {
 	}
 	/* And the arrow by a mix or a folder wide enough to hit. */
 	m_view->setIndentation(touch ? snurra_tile::TOUCH * 2 / 3 : m_indentation);
-	if (touch) {
-		QScroller::grabGesture(m_view->viewport(), QScroller::LeftMouseButtonGesture);
-		/*
-		 * Held to the list (the holder on the Fold3, 2026-12-15: "the
-		 * whole frame moves in all directions outside bounds and it gets
-		 * confused with the scrollbar"): Qt's overshoot moved the list's
-		 * whole frame past either end and sideways, and the view stepped
-		 * a row at a time under a finger moving by pixels, so the
-		 * scrollbar jumped between rows. No overshoot either way, a swipe
-		 * kept to the way it mostly goes, and the list moved by pixels.
-		 */
-		QScroller *scroller = QScroller::scroller(m_view->viewport());
-		QScrollerProperties held = scroller->scrollerProperties();
-		held.setScrollMetric(QScrollerProperties::HorizontalOvershootPolicy, QVariant::fromValue(QScrollerProperties::OvershootAlwaysOff));
-		held.setScrollMetric(QScrollerProperties::VerticalOvershootPolicy, QVariant::fromValue(QScrollerProperties::OvershootAlwaysOff));
-		held.setScrollMetric(QScrollerProperties::AxisLockThreshold, 1.0);
-		scroller->setScrollerProperties(held);
-		m_view->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
-		m_view->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
-	} else {
-		QScroller::ungrabGesture(m_view->viewport());
-	}
 	/* And the chosen tunes' menu -- played, crates, Auto DJ, a deck to
 	 * load on -- from a finger held on them: a phone has no right
 	 * button, so none of it was on a phone (the emulator, 2026-12-13). */

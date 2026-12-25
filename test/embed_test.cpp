@@ -205,6 +205,7 @@ private slots:
 	void a_folder_opened_again_is_shown_as_kept_and_holds_still();
 	void a_genre_given_by_hand_is_kept_beside_and_shown_over_the_files();
 	void a_fingers_library_scrolls_rather_than_drags();
+	void a_finger_drawn_a_little_on_the_library_scrolls_and_chooses_nothing();
 	void the_librarys_columns_keep_the_widths_dragged();
 	void a_right_click_on_the_librarys_header_drags_no_width();
 	void the_librarys_buttons_fold_into_more_as_its_window_narrows();
@@ -3993,6 +3994,34 @@ void embed_test::the_set_has_a_clock_and_stands_at_its_end() {
  * next library's.
  */
 /*
+ * A finger along `way` on `on`, as a screen sends it to the window: put
+ * down on the first point, moved through the others a step each 20 ms,
+ * still `still_ms` at the last and lifted there. Qt makes a mouse of it,
+ * which qtkit tells from a mouse's own.
+ */
+static void finger_along(QWidget *on, const QList<QPoint> &way, int still_ms = 20) {
+	static QPointingDevice *finger = QTest::createTouchDevice();
+	QWindow *window = on->window()->windowHandle();
+	auto there = [on](const QPoint &at) { return on->mapTo(on->window(), at); };
+	QTest::touchEvent(window, finger).press(0, there(way.first()));
+	QTest::qWait(20);
+	for (qsizetype i = 1; i < way.size(); ++i) {
+		QTest::touchEvent(window, finger).move(0, there(way.at(i)));
+		QTest::qWait(20);
+	}
+	QTest::qWait(still_ms);
+	QTest::touchEvent(window, finger).release(0, there(way.last()));
+	QCoreApplication::processEvents();
+}
+
+/* From `from`, `steps` of `by` each. */
+static QList<QPoint> drawn(QPoint from, const QPoint &by, int steps) {
+	QList<QPoint> way{ from };
+	for (int step = 0; step < steps; ++step) way << (from += by);
+	return way;
+}
+
+/*
  * The holder, 2026-12-13, on the Fold3: "snurra can't play most songs".
  * A finger's swipe on the list started a drag, which Qt cannot do on
  * Android, so the list never scrolled and only the first screen of some
@@ -4016,17 +4045,9 @@ void embed_test::a_fingers_library_scrolls_rather_than_drags() {
 	QVERIFY(view && !view->dragEnabled());
 	QWidget *port = view->viewport();
 	QCOMPARE(view->verticalScrollBar()->value(), 0);
-	/* A finger drawn up the list, as a mouse held down: Qt's scroller
-	 * takes the left button here as it takes a finger there. */
-	QPoint at(port->width() / 2, port->height() - 20);
-	QTest::mousePress(port, Qt::LeftButton, {}, at);
-	for (int step = 0; step < 20; ++step) {
-		at.ry() -= 15;
-		QMouseEvent move(QEvent::MouseMove, at, port->mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
-		QApplication::sendEvent(port, &move);
-		QTest::qWait(16);
-	}
-	QTest::mouseRelease(port, Qt::LeftButton, {}, at);
+	/* A finger drawn up the list: qtkit scrolls it (main.cpp's
+	 * qtkit_start, test/main.cpp here). */
+	finger_along(port, drawn(QPoint(port->width() / 2, port->height() - 20), QPoint(0, -15), 20));
 	QTRY_VERIFY_WITH_TIMEOUT(view->verticalScrollBar()->value() > 0, 2000);
 	QLabel *status = library.findChild<QLabel *>(QStringLiteral("snurra-library-status"));
 	QVERIFY(status);
@@ -4042,11 +4063,12 @@ void embed_test::a_fingers_library_scrolls_rather_than_drags() {
 		QVERIFY(view->indexAt(row).siblingAtColumn(0) != view->currentIndex().siblingAtColumn(0));
 		QElapsedTimer tapped;
 		tapped.start();
-		QTest::mouseClick(port, Qt::LeftButton, {}, row);
+		finger_along(port, { row });
 		QTRY_VERIFY_WITH_TIMEOUT(library.current() != before, 2000);
 		qInfo("a tap chose its row after %lld ms", tapped.elapsed());
-		QTest::qWait(600);
-		QTest::mouseDClick(port, Qt::LeftButton, {}, row);
+		QTest::qWait(QApplication::doubleClickInterval() + 100);
+		finger_along(port, { row });
+		finger_along(port, { row });
 		QTRY_COMPARE_WITH_TIMEOUT(played.size(), 1, 2000);
 	}
 	/* In the deck view a double tap loads a deck, and says so. */
@@ -4057,7 +4079,7 @@ void embed_test::a_fingers_library_scrolls_rather_than_drags() {
 	QStringList offered;
 	QString styled;
 	bool shut = false;
-	auto held = [&] {
+	auto held = [&](bool by_finger) {
 		offered.clear();
 		styled.clear();
 		/* Once the list has stopped gliding: a press while it glides
@@ -4082,11 +4104,18 @@ void embed_test::a_fingers_library_scrolls_rather_than_drags() {
 		});
 		closer->start();
 		const QPoint row(port->width() / 2, 10);
+		QTest::qWait(QApplication::doubleClickInterval() + 100);
+		if (by_finger) {
+			/* Its press comes from qtkit after half a second still, and
+			 * the menu 600 ms after the touch (controls.cpp). */
+			finger_along(port, { row }, 1100);
+			return;
+		}
 		QTest::mousePress(port, Qt::LeftButton, {}, row);
 		QTest::qWait(1100);
 		QTest::mouseRelease(port, Qt::LeftButton, {}, row);
 	};
-	held();
+	held(true);
 	/* The menu shut, as late as it may have come. */
 	QTRY_VERIFY_WITH_TIMEOUT(shut, 10000);
 	QVERIFY2(offered.contains(QStringLiteral("snurra-mark-played")), qPrintable(offered.join(QLatin1Char(' '))));
@@ -4095,8 +4124,64 @@ void embed_test::a_fingers_library_scrolls_rather_than_drags() {
 	QVERIFY(view->dragEnabled());
 	QVERIFY2(status->text().contains(QLatin1String("double-click to load onto a deck")), qPrintable(status->text()));
 	/* For a mouse a held press is the start of a drag: no menu. */
-	held();
+	held(false);
 	QVERIFY2(offered.isEmpty(), qPrintable(offered.join(QLatin1Char(' '))));
+}
+
+/*
+ * The holder, 2026-12-25, on the Fold3: "often keep selecting instead of
+ * scrolling". Qt's LeftMouseButtonGesture, which the library's list had,
+ * waits 5 mm before it scrolls, and a finger that went less far chose the
+ * row it was put down on. qtkit's scrolls from 8 px, as Android's own
+ * lists, also where the finger begins sideways, and chooses nothing.
+ */
+void embed_test::a_finger_drawn_a_little_on_the_library_scrolls_and_chooses_nothing() {
+	QTemporaryDir dir;
+	for (int i = 0; i < 60; ++i) {
+		QFile file(dir.filePath(QStringLiteral("tune%1.wav").arg(i, 2, 10, QLatin1Char('0'))));
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav(4800));
+	}
+	snurra_library library(dir.path());
+	library.resize(400, 500);
+	library.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&library));
+	QTRY_VERIFY_WITH_TIMEOUT(!library.scanning(), 5000);
+	library.set_touch(true);
+	QTreeView *view = library.findChild<QTreeView *>();
+	QVERIFY(view);
+	QWidget *port = view->viewport();
+	QScrollBar *bar = view->verticalScrollBar();
+	QVERIFY(bar->maximum() > 100);
+	library.choose_row(0);
+	const QString chosen = library.current();
+	QVERIFY(!chosen.isEmpty());
+	const QModelIndexList rows = view->selectionModel()->selectedRows();
+	auto unchosen = [&] { return library.current() == chosen && view->selectionModel()->selectedRows() == rows; };
+	/* 24 px up, 2 at a time, as a slow finger goes: past Android's 8, and
+	 * the list moves. */
+	bar->setValue(0);
+	finger_along(port, drawn(QPoint(port->width() / 2, port->height() / 2), QPoint(0, -2), 12));
+	QTest::qWait(QApplication::doubleClickInterval() + 100);
+	QVERIFY2(bar->value() > 0, "the list stood still under a finger drawn 24 px up it");
+	QVERIFY2(unchosen(), qPrintable(QStringLiteral("%1 chosen, %2 before").arg(library.current(), chosen)));
+	/* Begun sideways, 30 px where the list cannot go, then up: Qt's
+	 * gesture gave such a finger up and chose the row; once the list
+	 * stands still, as a finger on one that runs on only stops it. */
+	QTRY_VERIFY_WITH_TIMEOUT(QScroller::scroller(port)->state() == QScroller::Inactive, 5000);
+	const int was = bar->value();
+	QList<QPoint> bow = drawn(QPoint(port->width() / 3, port->height() / 2), QPoint(6, 0), 5);
+	bow << drawn(bow.last(), QPoint(0, -6), 6).mid(1);
+	finger_along(port, bow);
+	QTest::qWait(QApplication::doubleClickInterval() + 100);
+	QVERIFY2(bar->value() > was, qPrintable(QStringLiteral("at %1 after a bow, %2 before").arg(bar->value()).arg(was)));
+	QVERIFY2(unchosen(), qPrintable(QStringLiteral("%1 chosen, %2 before").arg(library.current(), chosen)));
+	/* And a tap still chooses. */
+	QTRY_VERIFY_WITH_TIMEOUT(QScroller::scroller(port)->state() == QScroller::Inactive, 5000);
+	const QPoint row(port->width() / 2, port->height() / 2);
+	QVERIFY(view->indexAt(row).isValid());
+	finger_along(port, { row });
+	QTRY_VERIFY_WITH_TIMEOUT(library.current() != chosen, 2000);
 }
 
 /*
@@ -13244,31 +13329,18 @@ void embed_test::a_phones_browser_scrolls_under_a_finger_and_stays() {
 	 * it is -- Qt's overshoot moved it, any way the finger went. */
 	const QRect frame = port->geometry();
 	{
-		QPoint from(port->width() / 2, 20);
-		QTest::mousePress(port, Qt::LeftButton, {}, from);
 		bool still = true;
-		for (int step = 0; step < 20; ++step) {
-			from += QPoint(4, 12);
-			QMouseEvent move(QEvent::MouseMove, from, port->mapToGlobal(from), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
-			QApplication::sendEvent(port, &move);
-			QTest::qWait(16);
-			still = still && port->geometry() == frame;
-		}
-		QTest::mouseRelease(port, Qt::LeftButton, {}, from);
+		QTimer watch;
+		connect(&watch, &QTimer::timeout, &watch, [&] { still = still && port->geometry() == frame; });
+		watch.start(5);
+		finger_along(port, drawn(QPoint(port->width() / 2, 20), QPoint(4, 12), 20));
+		watch.stop();
 		QVERIFY2(still && port->geometry() == frame, "the list's frame moved under the finger");
 		QTRY_VERIFY_WITH_TIMEOUT(QScroller::scroller(port)->state() == QScroller::Inactive, 5000);
 		QCOMPARE(view->verticalScrollBar()->value(), 0);
 		QCOMPARE(view->horizontalScrollBar()->value(), 0);
 	}
-	QPoint at(port->width() / 2, port->height() - 10);
-	QTest::mousePress(port, Qt::LeftButton, {}, at);
-	for (int step = 0; step < 20; ++step) {
-		at.ry() -= std::max(1, (port->height() - 20) / 20);
-		QMouseEvent move(QEvent::MouseMove, at, port->mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
-		QApplication::sendEvent(port, &move);
-		QTest::qWait(16);
-	}
-	QTest::mouseRelease(port, Qt::LeftButton, {}, at);
+	finger_along(port, drawn(QPoint(port->width() / 2, port->height() - 10), QPoint(0, -std::max(1, (port->height() - 20) / 20)), 20));
 	QTRY_VERIFY_WITH_TIMEOUT(view->verticalScrollBar()->value() > 0, 2000);
 	QTRY_VERIFY_WITH_TIMEOUT(QScroller::scroller(port)->state() == QScroller::Inactive, 5000);
 	const int left = view->verticalScrollBar()->value();

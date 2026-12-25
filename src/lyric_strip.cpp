@@ -5,7 +5,6 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPlainTextEdit>
-#include <QScroller>
 #include <QTimer>
 #include <QVBoxLayout>
 
@@ -145,7 +144,6 @@ void snurra_lyric_strip::mouseReleaseEvent(QMouseEvent *event) {
 	QPlainTextEdit *words = new QPlainTextEdit(m_to_read.join(QLatin1Char('\n')), m_sheet);
 	words->setReadOnly(true);
 	words->setAccessibleName(tr("The words"));
-	QScroller::grabGesture(words->viewport(), QScroller::TouchGesture);
 	QVBoxLayout *inside = new QVBoxLayout(m_sheet);
 	inside->setContentsMargins(4, 4, 4, 4);
 	inside->addWidget(words);
