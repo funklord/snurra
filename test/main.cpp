@@ -63,7 +63,20 @@ int main(int argc, char **argv) {
 	 * own, removed when it ends, and never touches the person's. Here, so
 	 * the processes the tests start inherit it. */
 	QTemporaryDir cache;
-	qputenv("SNURRA_CACHE", cache.path().toLocal8Bit());
+	/*
+	 * In a folder of its own, not beside the music folder below: a folder
+	 * tree opened to the music lists what is beside it, and Qt reads each
+	 * file there for its icon -- the store's snurra.db and its -wal and
+	 * -shm among them. Closing any descriptor of a file ends every POSIX
+	 * lock the process holds on it, SQLite's included, so a snurra the
+	 * tests started next found the store unused, checkpointed it and
+	 * deleted its WAL under this process's connections: from then on
+	 * "file is not a database", nothing kept, and four of scan_test's
+	 * tests failed in the full run alone (2026-12-25; the layout test's
+	 * Traktor folder tree, then video_test's MPRIS players).
+	 */
+	QDir(cache.path()).mkpath(QStringLiteral("cache"));
+	qputenv("SNURRA_CACHE", (cache.path() + QStringLiteral("/cache")).toLocal8Bit());
 	/* And a music folder of its own: a library with no folder chosen read
 	 * the person's ~/Music, and a recording made with no folder went into
 	 * ~/Music/snurra (2026-12-24, the library's UI pass). */
