@@ -132,8 +132,11 @@ void snurra_deck_waves::set_deck_count(int count) {
 	/* A lane open into its stems wants a line a stem more. */
 	const int opened_rows = upright() ? 0 : int(std::count(m_open.begin(), m_open.end(), true)) * 4 * (fontMetrics().height() + 4);
 	/* Four stacked, 26 each: 160 of a 900-high screen's height held
-	 * four decks taller than it, the crossfader under its edge. */
-	setMinimumHeight((m_layout == stacked ? std::max(1, count) * (count > 2 ? 26 : 40) : m_layout == side_by_side ? 64 : 240) + (m_layout == side_by_side ? std::min(opened_rows, 4 * (fontMetrics().height() + 4)) : opened_rows)
+	 * four decks taller than it, the crossfader under its edge. On a
+	 * phone, 20 each, the 80 two ask: a phone shows two decks of four at
+	 * a time, laid out for two, and four lanes of 26 had left a 640-high
+	 * phone's pads cut (every_control_on_a_phone_is_whole_and_within_reach). */
+	setMinimumHeight((m_layout == stacked ? std::max(1, count) * (count > 2 ? m_touch ? 20 : 26 : 40) : m_layout == side_by_side ? 64 : 240) + (m_layout == side_by_side ? std::min(opened_rows, 4 * (fontMetrics().height() + 4)) : opened_rows)
 	                 + strip_high());
 	/* And never so tall it stops reading as a waveform: maximized, rows
 	 * as high as the window made each a wall of colour (the holder,

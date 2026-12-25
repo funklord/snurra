@@ -33,7 +33,7 @@
       <property name="rightMargin"><number>3</number></property>
       <property name="bottomMargin"><number>3</number></property>
       <item>
-       <layout class="QHBoxLayout" name="deck_title" stretch="1,0,0,0,0">
+       <layout class="QHBoxLayout" name="deck_title" stretch="1,0,0,0,0,0">
         <item>
          <widget class="QWidget" name="title" native="true"/>
         </item>
@@ -48,6 +48,9 @@
         </item>
         <item>
          <widget class="QWidget" name="load" native="true"/>
+        </item>
+        <item>
+         <widget class="QWidget" name="layer" native="true"/>
         </item>
        </layout>
       </item>

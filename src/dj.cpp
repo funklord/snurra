@@ -400,6 +400,13 @@ public:
 		load->setAccessibleName(QObject::tr("Load on deck %1").arg(name));
 		load->setToolTip(QObject::tr("The tune chosen in the music onto deck %1").arg(name));
 		parts.insert(QStringLiteral("load"), load);
+		/* Four decks on a phone, two at a time: the deck behind this one
+		 * on its side brought forward, as a four-deck controller's deck
+		 * button (snurra_dj's place_decks). Hidden but there. */
+		layer = new QToolButton(this);
+		layer->setObjectName(QStringLiteral("snurra-deck-layer"));
+		layer->setHidden(true);
+		parts.insert(QStringLiteral("layer"), layer);
 		/* Its effects (fx_panel.h), a part of its own for the layouts. */
 		effects = new snurra_fx_panel(this);
 		parts.insert(QStringLiteral("fx"), effects);
@@ -500,6 +507,7 @@ public:
 	bool tempo_wanted = true;
 	snurra_fader *tempo;
 	QToolButton *side;
+	QToolButton *layer;   /* on a phone with four, the deck behind it brought forward */
 	QToolButton *listen;
 	QToolButton *onward;
 	/* Tone matching (tone.h): its switch, and what its tune was heard to be. */
@@ -1552,6 +1560,7 @@ public:
 		if (sounds) sounds->set_touch(touch);
 #endif
 		if (mixer) mixer->set_wanted(!touch);
+		place_decks();   /* four on a phone two at a time, or all again */
 	}
 	void touch_deck(dj_deck *deck, bool touch) {
 		deck->touched = touch;
@@ -1563,7 +1572,7 @@ public:
 		if (QWidget *tools = deck->parts.value(QStringLiteral("tools")))
 			tools->setSizePolicy(QSizePolicy::Preferred, touch ? QSizePolicy::Maximum : QSizePolicy::Preferred);
 		deck->head->set_touch(touch);
-		for (const char *name : { "transport", "load", "tools" }) {
+		for (const char *name : { "transport", "load", "layer", "tools" }) {
 			QWidget *part = deck->parts.value(QLatin1String(name));
 			QList<QToolButton *> buttons = part->findChildren<QToolButton *>();
 			if (QToolButton *self = qobject_cast<QToolButton *>(part)) buttons << self;
@@ -1582,6 +1591,7 @@ public:
 					one->setMinimumWidth(touch ? one->fontMetrics().horizontalAdvance(one->text()) + 8 : 0);
 			}
 		}
+		deck->layer->setMinimumWidth(touch ? snurra_tile::TOUCH : 0);
 		/* Elsewhere it gives way as the buttons above do, not holding the
 		 * view wider than it was. */
 		deck->onward->setMinimumWidth(touch ? 0 : 1);
@@ -1796,9 +1806,61 @@ public:
 	 * "/" between rows: "C A B D" as many four-deck controllers lay them
 	 * out. Only an arrangement chosen is written.
 	 */
+	/*
+	 * Four decks on a phone show two at a time (project.md
+	 * #decks-against-market): A or C on the left, B or D on the right, as
+	 * a four-deck controller's deck buttons switch each side -- 1 and 3,
+	 * 2 and 4 -- so any deck on one side mixes with any on the other.
+	 * Four at once halved each deck's height, the cues' pads a few
+	 * pixels high, where each was laid out for a finger. `behind[side]`
+	 * is whether the side shows its second deck.
+	 */
+	bool behind[2] = { false, false };
+	bool layered() const { return layout.touch() && decks.size() > 2; }
+	bool deck_shown(int i) const {
+		if (!layered() || (i ^ 2) >= decks.size()) return true;
+		return (i >= 2) == behind[i & 1];
+	}
+	void bring_forward(int deck) {
+		if (deck < 0 || deck >= decks.size() || !layered()) return;
+		behind[deck & 1] = deck >= 2;
+		qCInfo(decks_log, "deck %c brought forward on the %s, deck %c behind it", char('A' + deck), deck & 1 ? "right" : "left", char('A' + (deck ^ 2)));
+		place_decks();
+		/* Laid out while hidden, Qt dropped what it asked of its rows, as
+		 * it does a section's (touch_deck): asked again now it shows. */
+		for (QWidget *one : decks[deck]->findChildren<QWidget *>())
+			if (one->layout()) one->updateGeometry();
+		decks[deck]->updateGeometry();
+		if (!section.isEmpty()) show_section(section);
+	}
 	void place_decks() {
 		for (dj_deck *deck : decks) grid->removeWidget(deck);
 		if (mixer) grid->removeWidget(mixer);
+		/* On a phone with four, the two shown side by side, the others
+		 * hidden behind them, each with its button to the one behind. */
+		for (int i = 0; i < decks.size(); ++i) {
+			dj_deck *deck = decks[i];
+			const int partner = i ^ 2;
+			const bool pair = layered() && partner < decks.size();
+			/* Hidden behind, or shown where it was hidden: a deck of a view
+			 * not yet shown is left to show with it, as before. */
+			if (!deck_shown(i)) deck->hide();
+			else if (deck->isHidden()) deck->show();
+			deck->layer->setVisible(pair);
+			if (!pair) continue;
+			const QString letter(QChar(QLatin1Char(char('A' + partner))));
+			deck->layer->setText(letter);
+			deck->layer->setAccessibleName(snurra_dj::tr("Show deck %1 here").arg(letter));
+			deck->layer->setToolTip(snurra_dj::tr("Deck %1 in this place, deck %2 behind it, as a four-deck controller's deck button")
+			                                .arg(letter, QString(QChar(QLatin1Char(char('A' + i))))));
+		}
+		if (layered()) {
+			for (int i = 0; i < decks.size(); ++i) grid->addWidget(decks[i], deck_shown(i) ? 0 : 1, i & 1);
+			for (int row = 0; row < 4; ++row) grid->setRowStretch(row, row == 0 ? 1 : 0);
+			for (int column = 0; column < 5; ++column) grid->setColumnStretch(column, column < 2 ? 1 : 0);
+			if (mixer) grid->addWidget(mixer, 0, 2);
+			return;
+		}
 		/* Where each goes, then the mixer between the left decks and the
 		 * right, as Traktor's: the decks right of centre one over. */
 		struct at_t {
@@ -6887,6 +6949,8 @@ void snurra_dj::set_deck_count(int count) {
 		d->unload(int(d->decks.size()) - 1);
 		delete d->decks.takeLast();
 	}
+	/* Two again: four's next on a phone starts from A and B. */
+	if (count <= 2) d->behind[0] = d->behind[1] = false;
 	if (d->locked_lead >= count) {
 		qCInfo(decks_log, "deck %d, the sync's locked lead, taken away: the lead follows the deck heard most", d->locked_lead + 1);
 		d->locked_lead = -1;
@@ -6990,6 +7054,7 @@ void snurra_dj::set_deck_count(int count) {
 		d->decks << deck;
 		/* Its head's "LEAD": locked here, or on the locked one let go. */
 		connect(deck->head, &snurra_deck_head::lead_clicked, this, [this, i] { lock_sync_lead(d->locked_lead == i ? -1 : i); });
+		connect(deck->layer, &QToolButton::clicked, this, [this, i] { d->bring_forward(i ^ 2); });
 		d->arrange_deck(deck);
 		/* The arrangements, from any deck's menu. */
 		deck->setContextMenuPolicy(Qt::CustomContextMenu);

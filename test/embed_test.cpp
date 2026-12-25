@@ -12590,8 +12590,13 @@ void embed_test::a_screen_reader_opens_a_folder_on_a_phone() {
 
 void embed_test::every_control_on_a_phone_is_whole_and_within_reach_data() {
 	QTest::addColumn<QSize>("size");
+	QTest::addColumn<int>("decks");
 	for (const QSize &size : { QSize(412, 683), QSize(360, 640), QSize(317, 790), QSize(860, 364), QSize(780, 360) })
-		QTest::newRow(qPrintable(QStringLiteral("%1 x %2").arg(size.width()).arg(size.height()))) << size;
+		QTest::newRow(qPrintable(QStringLiteral("%1 x %2").arg(size.width()).arg(size.height()))) << size << 2;
+	/* Four, two at a time (project.md #decks-against-market): four at
+	 * once had left the cues' pads a few pixels high. */
+	for (const QSize &size : { QSize(412, 683), QSize(360, 640), QSize(860, 364) })
+		QTest::newRow(qPrintable(QStringLiteral("%1 x %2, four decks").arg(size.width()).arg(size.height()))) << size << 4;
 }
 
 /* The folders' column hidden, their order looked like none; and a playlist
@@ -12858,6 +12863,7 @@ void embed_test::the_list_stays_where_it_is_as_it_is_filled() {
 void embed_test::every_control_on_a_phone_is_whole_and_within_reach() {
 #ifdef CONFIG_SNURRA_DJ
 	QFETCH(QSize, size);
+	QFETCH(int, decks);
 	QTemporaryDir dir;
 	for (const char *name : { "A long name of a tune by somebody", "b", "c" }) {
 		QDir().mkpath(dir.filePath(QLatin1String("folder")));
@@ -12879,9 +12885,10 @@ void embed_test::every_control_on_a_phone_is_whole_and_within_reach() {
 	QVERIFY(browser);
 	browser->set_view(snurra_library::folder_view);
 	QTRY_VERIFY(!browser->scanning() && browser->shown().size() == 3);
-	for (int deck = 0; deck < 2; ++deck) {
+	dj.set_deck_count(decks);
+	for (int deck = 0; deck < decks; ++deck) {
 		snurra_media media;
-		media.path = browser->shown().at(deck);
+		media.path = browser->shown().at(deck % 3);
 		QVERIFY(dj.load(deck, media));
 	}
 	QTest::qWait(600);
@@ -12892,54 +12899,74 @@ void embed_test::every_control_on_a_phone_is_whole_and_within_reach() {
 		return (one->accessibleName().isEmpty() ? one->objectName().isEmpty() ? QString::fromLatin1(one->metaObject()->className()) : one->objectName() : one->accessibleName())
 		       + (text.isEmpty() ? QString() : QStringLiteral(" \"%1\"").arg(text));
 	};
-	for (QToolButton *section : dj.findChild<QWidget *>(QStringLiteral("snurra-slot-sections"))->findChildren<QToolButton *>()) {
-		const QString in = section->text();
-		section->click();
-		QTest::qWait(150);
-		if (qEnvironmentVariableIsSet("SNURRA_SHOTS")) dj.grab().save(QStringLiteral("%1/all-%2x%3-%4.png").arg(qEnvironmentVariable("SNURRA_SHOTS")).arg(size.width()).arg(size.height()).arg(in));
-		QSet<QString> said;
-		auto tell = [&](const QWidget *one, const QString &what) {
-			const QString line = QStringLiteral("%1: %2 %3").arg(in, name_of(one), what);
-			if (!said.contains(line)) wrong << line;
-			said.insert(line);
-		};
-		if (dj.size() != size) wrong << QStringLiteral("%1: the view is %2 x %3").arg(in).arg(dj.width()).arg(dj.height());
-		for (QWidget *one : dj.findChildren<QWidget *>()) {
-			const bool control = qobject_cast<QAbstractButton *>(one) || qobject_cast<QAbstractSlider *>(one) || qobject_cast<QComboBox *>(one) || qobject_cast<QLineEdit *>(one);
-			const QLabel *label = qobject_cast<QLabel *>(one);
-			if (!one->isVisible() || (!control && !label) || one->window() != &dj || qobject_cast<QScrollBar *>(one)) continue;
-			if (one->parentWidget() && (qobject_cast<QComboBox *>(one->parentWidget()) || qobject_cast<QLineEdit *>(one->parentWidget()))) continue;
-			/* In a scrolling part, brought into sight first. */
-			bool scrolled = false;
-			for (QWidget *up = one->parentWidget(); up && up != &dj; up = up->parentWidget())
-				if (QScrollArea *area = qobject_cast<QScrollArea *>(up)) {
-					/* Of a text field Qt brings the cursor alone. */
-					area->ensureWidgetVisible(one, 0, qobject_cast<QLineEdit *>(one) ? one->height() : 0);
-					scrolled = true;
+	for (int behind = 0; behind < (decks > 2 ? 2 : 1); ++behind) {
+		/* The other two brought forward, by the left deck's and the right's
+		 * buttons. */
+		for (const char *letter : { "a", "b" }) {
+			if (!behind) break;
+			QToolButton *layer = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-") + QLatin1String(letter))->findChild<QToolButton *>(QStringLiteral("snurra-deck-layer"));
+			if (layer && layer->isVisible()) {
+				layer->click();
+			} else {
+				wrong << QStringLiteral("deck %1: no button to the deck behind it").arg(QString(QLatin1String(letter)).toUpper());
+			}
+		}
+		for (QToolButton *section : dj.findChild<QWidget *>(QStringLiteral("snurra-slot-sections"))->findChildren<QToolButton *>()) {
+			const QString in = section->text() + (decks > 2 ? behind ? QStringLiteral(", C and D") : QStringLiteral(", A and B") : QString());
+			section->click();
+			QTest::qWait(150);
+			if (qEnvironmentVariableIsSet("SNURRA_SHOTS")) dj.grab().save(QStringLiteral("%1/all-%2x%3-%4.png").arg(qEnvironmentVariable("SNURRA_SHOTS")).arg(size.width()).arg(size.height()).arg(in));
+			/* Two decks shown side by side, whichever two. */
+			if (decks > 2) {
+				int shown = 0;
+				for (int deck = 0; deck < decks; ++deck)
+					shown += dj.findChild<QWidget *>(QStringLiteral("snurra-deck-%1").arg(QChar(QLatin1Char(char('a' + deck)))))->isVisible() ? 1 : 0;
+				if (shown != 2) wrong << QStringLiteral("%1: %2 decks shown").arg(in).arg(shown);
+			}
+			QSet<QString> said;
+			auto tell = [&](const QWidget *one, const QString &what) {
+				const QString line = QStringLiteral("%1: %2 %3").arg(in, name_of(one), what);
+				if (!said.contains(line)) wrong << line;
+				said.insert(line);
+			};
+			if (dj.size() != size) wrong << QStringLiteral("%1: the view is %2 x %3").arg(in).arg(dj.width()).arg(dj.height());
+			for (QWidget *one : dj.findChildren<QWidget *>()) {
+				const bool control = qobject_cast<QAbstractButton *>(one) || qobject_cast<QAbstractSlider *>(one) || qobject_cast<QComboBox *>(one) || qobject_cast<QLineEdit *>(one);
+				const QLabel *label = qobject_cast<QLabel *>(one);
+				if (!one->isVisible() || (!control && !label) || one->window() != &dj || qobject_cast<QScrollBar *>(one)) continue;
+				if (one->parentWidget() && (qobject_cast<QComboBox *>(one->parentWidget()) || qobject_cast<QLineEdit *>(one->parentWidget()))) continue;
+				/* In a scrolling part, brought into sight first. */
+				bool scrolled = false;
+				for (QWidget *up = one->parentWidget(); up && up != &dj; up = up->parentWidget())
+					if (QScrollArea *area = qobject_cast<QScrollArea *>(up)) {
+						/* Of a text field Qt brings the cursor alone. */
+						area->ensureWidgetVisible(one, 0, qobject_cast<QLineEdit *>(one) ? one->height() : 0);
+						scrolled = true;
+					}
+				if (scrolled) QCoreApplication::processEvents();
+				const QRect at(one->mapTo(&dj, QPoint(0, 0)), one->size());
+				if (label) {
+					if (label->text().isEmpty() || label->wordWrap() || label->sizePolicy().horizontalPolicy() == QSizePolicy::Ignored) continue;
+					if (label->textFormat() != Qt::RichText && label->fontMetrics().horizontalAdvance(label->text()) > label->width()) tell(one, QStringLiteral("cut: %1 wide").arg(label->width()));
+					continue;
 				}
-			if (scrolled) QCoreApplication::processEvents();
-			const QRect at(one->mapTo(&dj, QPoint(0, 0)), one->size());
-			if (label) {
-				if (label->text().isEmpty() || label->wordWrap() || label->sizePolicy().horizontalPolicy() == QSizePolicy::Ignored) continue;
-				if (label->textFormat() != Qt::RichText && label->fontMetrics().horizontalAdvance(label->text()) > label->width()) tell(one, QStringLiteral("cut: %1 wide").arg(label->width()));
-				continue;
+				if (!dj.rect().contains(at)) tell(one, QStringLiteral("outside: %1,%2 %3x%4").arg(at.x()).arg(at.y()).arg(at.width()).arg(at.height()));
+				/* A fader longer than the part it scrolls in is pulled where it shows. */
+				const bool longer = scrolled && one->height() > dj.height() / 3;
+				if (!longer && one->visibleRegion().boundingRect() != one->rect()) tell(one, QStringLiteral("clipped: %1x%2 shown of %3x%4").arg(one->visibleRegion().boundingRect().width()).arg(one->visibleRegion().boundingRect().height()).arg(one->width()).arg(one->height()));
+				QWidget *hit = dj.childAt(at.center());
+				while (hit && hit != one) hit = hit->parentWidget();
+				if (hit != one) {
+					QWidget *over = dj.childAt(at.center());
+					tell(one, QStringLiteral("covered by %1").arg(over ? name_of(over) : QStringLiteral("nothing")));
+				}
+				if (std::max(one->width(), one->height()) < FINGER || std::min(one->width(), one->height()) < FINGER * 2 / 3) tell(one, QStringLiteral("small: %1x%2").arg(one->width()).arg(one->height()));
+				if (QAbstractButton *button = qobject_cast<QAbstractButton *>(one); button && !button->text().isEmpty() && !(qobject_cast<QToolButton *>(one) && qobject_cast<QToolButton *>(one)->toolButtonStyle() == Qt::ToolButtonIconOnly && !button->icon().isNull())
+				    && button->fontMetrics().horizontalAdvance(button->text()) > button->width())
+					tell(one, QStringLiteral("cut: %1 wide of %2").arg(button->width()).arg(button->fontMetrics().horizontalAdvance(button->text())));
+				if (QComboBox *box = qobject_cast<QComboBox *>(one); box && box->fontMetrics().horizontalAdvance(box->currentText()) > box->width() - 8)
+					tell(one, QStringLiteral("cut: \"%1\" in %2").arg(box->currentText()).arg(box->width()));
 			}
-			if (!dj.rect().contains(at)) tell(one, QStringLiteral("outside: %1,%2 %3x%4").arg(at.x()).arg(at.y()).arg(at.width()).arg(at.height()));
-			/* A fader longer than the part it scrolls in is pulled where it shows. */
-			const bool longer = scrolled && one->height() > dj.height() / 3;
-			if (!longer && one->visibleRegion().boundingRect() != one->rect()) tell(one, QStringLiteral("clipped: %1x%2 shown of %3x%4").arg(one->visibleRegion().boundingRect().width()).arg(one->visibleRegion().boundingRect().height()).arg(one->width()).arg(one->height()));
-			QWidget *hit = dj.childAt(at.center());
-			while (hit && hit != one) hit = hit->parentWidget();
-			if (hit != one) {
-				QWidget *over = dj.childAt(at.center());
-				tell(one, QStringLiteral("covered by %1").arg(over ? name_of(over) : QStringLiteral("nothing")));
-			}
-			if (std::max(one->width(), one->height()) < FINGER || std::min(one->width(), one->height()) < FINGER * 2 / 3) tell(one, QStringLiteral("small: %1x%2").arg(one->width()).arg(one->height()));
-			if (QAbstractButton *button = qobject_cast<QAbstractButton *>(one); button && !button->text().isEmpty() && !(qobject_cast<QToolButton *>(one) && qobject_cast<QToolButton *>(one)->toolButtonStyle() == Qt::ToolButtonIconOnly && !button->icon().isNull())
-			    && button->fontMetrics().horizontalAdvance(button->text()) > button->width())
-				tell(one, QStringLiteral("cut: %1 wide of %2").arg(button->width()).arg(button->fontMetrics().horizontalAdvance(button->text())));
-			if (QComboBox *box = qobject_cast<QComboBox *>(one); box && box->fontMetrics().horizontalAdvance(box->currentText()) > box->width() - 8)
-				tell(one, QStringLiteral("cut: \"%1\" in %2").arg(box->currentText()).arg(box->width()));
 		}
 	}
 	/* And the music's list long enough to look through. */
@@ -13086,7 +13113,8 @@ void embed_test::a_phones_four_decks_show_a_section_at_a_time_each_for_a_finger(
 		QVERIFY2(load && load->minimumHeight() >= snurra_tile::TOUCH, qPrintable(QStringLiteral("deck %1's load asks %2 high").arg(QLatin1String(letter)).arg(load ? load->minimumHeight() : -1)));
 		for (const char *part : { "cues_part", "eq_part", "fx_part", "drums_part" }) {
 			QWidget *one = place->findChild<QWidget *>(QLatin1String(part));
-			QVERIFY2(one && one->isVisible() == (QByteArray(part) == "eq_part"), qPrintable(QStringLiteral("deck %1, the EQ chosen: its %2 %3").arg(QLatin1String(letter), QLatin1String(part), one && one->isVisible() ? QStringLiteral("shown") : QStringLiteral("hidden"))));
+			/* Behind A and B, as each would show brought forward. */
+			QVERIFY2(one && one->isVisibleTo(place) == (QByteArray(part) == "eq_part"), qPrintable(QStringLiteral("deck %1, the EQ chosen: its %2 %3").arg(QLatin1String(letter), QLatin1String(part), one && one->isVisibleTo(place) ? QStringLiteral("shown") : QStringLiteral("hidden"))));
 		}
 	}
 	dj.set_browser_folder(dir.path());
@@ -13111,8 +13139,8 @@ void embed_test::a_phones_four_decks_show_a_section_at_a_time_each_for_a_finger(
 			QWidget *cue = named(place, QStringLiteral("Hot cue 1"));
 			QWidget *lock = named(place, QStringLiteral("Key lock"));
 			QVERIFY2(cue && lock, qPrintable(letter));
-			QVERIFY2(cue->isVisible() == (QByteArray(section) == "cues"), qPrintable(QStringLiteral("deck %1, %2: its hot cues %3").arg(letter, QLatin1String(section), cue->isVisible() ? QStringLiteral("shown") : QStringLiteral("hidden"))));
-			QVERIFY2(lock->isVisible() == (QByteArray(section) == "EQ"), qPrintable(QStringLiteral("deck %1, %2: its key lock %3").arg(letter, QLatin1String(section), lock->isVisible() ? QStringLiteral("shown") : QStringLiteral("hidden"))));
+			QVERIFY2(cue->isVisibleTo(place) == (QByteArray(section) == "cues"), qPrintable(QStringLiteral("deck %1, %2: its hot cues %3").arg(letter, QLatin1String(section), cue->isVisibleTo(place) ? QStringLiteral("shown") : QStringLiteral("hidden"))));
+			QVERIFY2(lock->isVisibleTo(place) == (QByteArray(section) == "EQ"), qPrintable(QStringLiteral("deck %1, %2: its key lock %3").arg(letter, QLatin1String(section), lock->isVisibleTo(place) ? QStringLiteral("shown") : QStringLiteral("hidden"))));
 			QToolButton *load = place->findChild<QToolButton *>(QStringLiteral("snurra-deck-load"));
 			QVERIFY2(load->minimumHeight() >= snurra_tile::TOUCH, qPrintable(QStringLiteral("deck %1's load asks %2 high").arg(letter).arg(load->minimumHeight())));
 		}

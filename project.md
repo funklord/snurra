@@ -3282,13 +3282,34 @@ click chooses the grid's phrase, which a part has no need of). Tested in
 (parts kept for the file: before the first, in the drop's first and
 last bars, in the last part with a hot cue on a free pad).
 
+**Four decks on a phone, two at a time, 2026-12-25**: four in 683 px
+had left the cues' pads a few pixels high, the phone's layouts being
+drawn for two. Now a phone shows two, A or C on the left and B or D on
+the right, as a four-deck controller's deck buttons switch each side (1
+and 3, 2 and 4: Pioneer's DDJ-FLX10, Native Instruments' S4, Denon's
+Prime 4), so any deck on one side mixes with any on the other; a button
+beside each deck's load, the letter of the deck behind it ("C" on A),
+brings that one forward in its place (`layer` in `phone.ui` and
+`phone-wide.ui`, `snurra_dj`'s `bring_forward`). The lanes still show
+all four, so a deck playing behind is seen, each 20 px on a phone where
+a desktop's are 26, the 80 two decks ask: four of 26 cut a 640-high
+phone's pads. A deck brought forward is laid out again, as a section is,
+since Qt drops what a hidden widget asks: in its FX the roll buttons
+were 12 px short. Back to two, the next four start from A and B; not
+kept, as the lead's lock is not. Rejected: a layout drawn for four on a
+phone (each deck in a quarter of 360 x 640 holds no pad a finger can
+hit, and the section's room halves again); one switch for both sides,
+"A B | C D" (A could not be mixed with D). Tested in
+`every_control_on_a_phone_is_whole_and_within_reach`, four decks at
+412 x 683, 360 x 640 and 860 x 364, each section with A and B, then C
+and D brought forward by the decks' own buttons, two decks shown each
+time; and `a_phones_four_decks_show_a_section_at_a_time_each_for_a_finger`,
+reading the decks behind as they would show.
+
 **Open, ranked by what a DJ misses most, each with its cost:**
 
 1. A platter, the record's turn drawn on the head (Serato, Traktor) --
    small; whether it earns its room is the holder's.
-2. Four decks on a phone: C and D now show the section A and B do and
-   are sized for a finger, but four in 683 px leave the cues' pads a few
-   pixels high -- the phone's layouts were drawn for two.
 
 **Faults the screenshots found, put right the same day.** With four
 decks on a phone's layout, decks C and D showed every section at once
