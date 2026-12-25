@@ -5,6 +5,7 @@
 #include "snurra/midi.h"
 #include "snurra/in_window.h"
 
+#include <QLoggingCategory>
 #include <QCursor>
 #include <QMouseEvent>
 #include <QSettings>
@@ -30,6 +31,9 @@
 #include <QJniEnvironment>
 #include <QJniObject>
 #endif
+
+/* What controllers are found and asked, as it happens. */
+Q_LOGGING_CATEGORY(midi_log, "snurra.midi", QtInfoMsg)
 
 QString snurra_midi_event::control() const {
 	const QString head = port + QStringLiteral("/ch%1/").arg(channel);
@@ -755,6 +759,30 @@ public:
 			return;
 		if (capability & SND_SEQ_PORT_CAP_NO_EXPORT) return;
 		snd_seq_connect_from(seq, port, client, port_number);
+		ask_positions(client, port_number, capability);
+	}
+
+	/*
+	 * dj-box's surface, the board or its virtual one, cannot know that
+	 * snurra has started again while its USB stayed up, and says no fader
+	 * or knob until each is moved: asked by controller 127 on the mixer's
+	 * channel (3), it says every position again (agreed with dj-box,
+	 * 2026-12-25). Asked of nothing else: another controller may read
+	 * the same message as one of its own.
+	 */
+	void ask_positions(int client, int port_number, unsigned capability) {
+		if (lights_port < 0 || !(capability & SND_SEQ_PORT_CAP_WRITE)) return;
+		const QString name = name_of(client, port_number);
+		if (!name.startsWith(QLatin1String("dj-box surface"))) return;
+		snd_seq_event_t event;
+		snd_seq_ev_clear(&event);
+		snd_seq_ev_set_source(&event, lights_port);
+		snd_seq_ev_set_dest(&event, client, port_number);
+		snd_seq_ev_set_direct(&event);
+		snd_seq_ev_set_controller(&event, 2, 127, 0);
+		const int sent = snd_seq_event_output_direct(seq, &event);
+		qCInfo(midi_log, "%s asked to say its positions again (controller 127, channel 3): %s", qPrintable(name),
+		       sent >= 0 ? "sent" : snd_strerror(sent));
 	}
 #endif
 };

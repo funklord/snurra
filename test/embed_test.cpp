@@ -241,6 +241,7 @@ private slots:
 	void an_encoder_about_64_steps_both_ways();
 	void a_mixxx_mappings_plain_bindings_move_the_decks();
 	void a_mappings_lights_show_the_deck_playing();
+	void a_dj_box_surface_is_asked_for_its_positions();
 	void each_player_takes_the_bindings_named_for_it();
 	void a_controllers_pad_plays_a_sound_while_held();
 	void each_deck_has_its_side_of_the_crossfader();
@@ -6516,6 +6517,51 @@ void embed_test::a_mappings_mixer_and_transport_reach_the_decks() {
 	QTest::qWait(50);
 	send(snurra_midi_event::cc, 33, 0);
 	QTRY_COMPARE_WITH_TIMEOUT(a->gain_db(), -12.0f, 2000);
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
+}
+
+/*
+ * dj-box's surface cannot know that snurra started again while its USB
+ * stayed up: asked by controller 127 on channel 3 as snurra finds its
+ * port, it says every fader and knob again (agreed with dj-box,
+ * 2026-12-25). Another controller is not asked.
+ */
+void embed_test::a_dj_box_surface_is_asked_for_its_positions() {
+#ifdef CONFIG_SNURRA_DJ
+	auto open = [](const char *name, snd_seq_t **seq, int *port) {
+		if (snd_seq_open(seq, "default", SND_SEQ_OPEN_DUPLEX, SND_SEQ_NONBLOCK) < 0) return false;
+		snd_seq_set_client_name(*seq, name);
+		/* Exported, as the board's and the virtual surface's are: snurra
+		 * finds it by itself. */
+		*port = snd_seq_create_simple_port(*seq, "surface",
+		                                   SND_SEQ_PORT_CAP_READ | SND_SEQ_PORT_CAP_SUBS_READ | SND_SEQ_PORT_CAP_WRITE
+		                                           | SND_SEQ_PORT_CAP_SUBS_WRITE,
+		                                   SND_SEQ_PORT_TYPE_MIDI_GENERIC);
+		return *port >= 0;
+	};
+	snd_seq_t *surface = nullptr, *other = nullptr;
+	int surface_port = -1, other_port = -1;
+	if (!open("dj-box surface (test)", &surface, &surface_port)) QSKIP("no ALSA sequencer");
+	auto close_surface = qScopeGuard([surface] { snd_seq_close(surface); });
+	QVERIFY(open("snurra test other controller", &other, &other_port));
+	auto close_other = qScopeGuard([other] { snd_seq_close(other); });
+	auto asked = [](snd_seq_t *seq) {
+		int found = 0;
+		snd_seq_event_t *event = nullptr;
+		while (snd_seq_event_input(seq, &event) >= 0 && event)
+			if (event->type == SND_SEQ_EVENT_CONTROLLER && event->data.control.channel == 2 && event->data.control.param == 127) ++found;
+		return found;
+	};
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("controllers"));
+	snurra_dj dj;
+	QVERIFY(dj.take_controllers());
+	int surface_asked = 0;
+	QTRY_VERIFY_WITH_TIMEOUT((surface_asked += asked(surface)) == 1, 3000);
+	QTest::qWait(200);
+	QCOMPARE(surface_asked + asked(surface), 1);
+	QCOMPARE(asked(other), 0);
 #else
 	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
 #endif
