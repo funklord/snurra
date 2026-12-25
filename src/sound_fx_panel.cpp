@@ -350,6 +350,16 @@ snurra_sound_fx_panel::snurra_sound_fx_panel(std::function<snurra_engine *()> en
 		if (m_chosen_slot >= 0) set_slot_sync(m_chosen_slot, on);
 	});
 	slot_row->addWidget(m_slot_sync);
+	m_slot_key_lock = new QPushButton(tr("Key"), m_slot_editing);
+	m_slot_key_lock->setObjectName(QStringLiteral("snurra-sampler-key-lock"));
+	m_slot_key_lock->setAccessibleName(tr("Slot key lock"));
+	m_slot_key_lock->setToolTip(tr("Synced with its key kept, as a deck's key lock: its tempo moved, not its pitch"));
+	m_slot_key_lock->setCheckable(true);
+	snurra_show_on(m_slot_key_lock);
+	connect(m_slot_key_lock, &QPushButton::clicked, this, [this](bool on) {
+		if (m_chosen_slot >= 0) set_slot_key_lock(m_chosen_slot, on);
+	});
+	slot_row->addWidget(m_slot_key_lock);
 	m_slot_level = new snurra_knob(m_slot_editing);
 	m_slot_level->setObjectName(QStringLiteral("snurra-sampler-level"));
 	m_slot_level->setAccessibleName(tr("Slot level"));
@@ -416,6 +426,7 @@ snurra_sound_fx_panel::snurra_sound_fx_panel(std::function<snurra_engine *()> en
 		one.mode = snurra_sound::trigger_t(std::clamp(kept.value(key + QStringLiteral("/mode"), int(snurra_sound::ONCE)).toInt(), 0, 2));
 		one.cue = kept.value(key + QStringLiteral("/output")).toString() == QLatin1String("headphones");
 		one.sync = kept.value(key + QStringLiteral("/sync"), true).toBool();
+		one.key_lock = kept.value(key + QStringLiteral("/key_lock"), false).toBool();
 		one.level = std::clamp(kept.value(key + QStringLiteral("/level"), SLOT_LEVEL).toInt(), 0, 100);
 		const QString path = kept.value(key + QStringLiteral("/file")).toString();
 		if (!path.isEmpty()) {
@@ -768,6 +779,7 @@ snurra_sound snurra_sound_fx_panel::slot_sound(int slot) const {
 	sound.beat = one.beat;
 	sound.first = one.first;
 	sound.sync = one.sync;
+	sound.key_lock = one.key_lock;
 	return sound;
 }
 
@@ -784,6 +796,7 @@ void snurra_sound_fx_panel::keep_slot(int slot) {
 	keep("mode", one.mode == snurra_sound::ONCE, int(one.mode));
 	keep("output", !one.cue, QStringLiteral("headphones"));
 	keep("sync", one.sync, false);
+	keep("key_lock", !one.key_lock, true);
 	keep("level", one.level == SLOT_LEVEL, one.level);
 	show_slot(slot);
 	if (slot == m_chosen_slot) show_chosen_slot();
@@ -809,6 +822,12 @@ void snurra_sound_fx_panel::set_slot_cue(int slot, bool cue) {
 void snurra_sound_fx_panel::set_slot_sync(int slot, bool sync) {
 	if (slot < 0 || slot >= SNURRA_SAMPLER_SLOTS) return;
 	m_slots[size_t(slot)].sync = sync;
+	keep_slot(slot);
+}
+
+void snurra_sound_fx_panel::set_slot_key_lock(int slot, bool key_lock) {
+	if (slot < 0 || slot >= SNURRA_SAMPLER_SLOTS) return;
+	m_slots[size_t(slot)].key_lock = key_lock;
 	keep_slot(slot);
 }
 
@@ -876,6 +895,10 @@ QMenu *snurra_sound_fx_panel::slot_menu(int slot) {
 	QAction *sync = menu->addAction(tr("Synced to the beat"), this, [this, slot](bool on) { set_slot_sync(slot, on); });
 	sync->setCheckable(true);
 	sync->setChecked(one.sync);
+	QAction *key_lock = menu->addAction(tr("Its key kept"), this, [this, slot](bool on) { set_slot_key_lock(slot, on); });
+	key_lock->setCheckable(true);
+	key_lock->setChecked(one.key_lock);
+	key_lock->setEnabled(one.sync);
 	QMenu *level = menu->addMenu(tr("Level"));
 	for (int percent : { 100, 80, 60, 40, 20 }) {
 		QAction *at = level->addAction(tr("%1 %").arg(percent), this, [this, slot, percent] { set_slot_level(slot, percent); });
@@ -910,6 +933,8 @@ void snurra_sound_fx_panel::show_chosen_slot() {
 	m_slot_mode->setCurrentIndex(m_slot_mode->findData(int(one.mode)));
 	m_slot_output->setCurrentIndex(one.cue ? 1 : 0);
 	m_slot_sync->setChecked(one.sync);
+	m_slot_key_lock->setChecked(one.key_lock);
+	m_slot_key_lock->setEnabled(one.sync);
 	m_slot_level->setValue(one.level);
 	m_slot_level->rest_value();
 	m_slot_clear->setEnabled(!one.path.isEmpty());

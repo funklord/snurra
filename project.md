@@ -7256,11 +7256,24 @@ pads in the same window and the phone's *sfx* section.
   slower by the ratio of its beat to the deck heard most's, moved by
   whole octaves of tempo to the nearest (a 70 a minute loop over 140
   plays at its own speed), from its first beat, looped round its whole
-  beats. Not synced while no beat is told: never to a guess. Varispeed,
-  so the pitch moves with it, as a turntable's; a time stretch in the
-  callback is left for later. The beat is the library's kept grid where
+  beats. Not synced while no beat is told: never to a guess. Varispeed
+  by default, so the pitch moves with it, as a turntable's; or with its
+  key kept, below. The beat is the library's kept grid where
   it has one, else heard on the reading thread (`snurra_find_beats`);
   a file of less than two beats has none.
+- **Its key kept, chosen per slot** (`snurra_sound::key_lock`, 2026-12-25;
+  *Key* beside *Sync* in its row, *Its key kept* in its menu): synced
+  through the decks' own key lock, `snurra_stretch`'s WSOLA with its
+  search spread over the segment before ({#period}), its tempo moved
+  and its pitch read at the file's own rate, so a 120 a minute loop
+  over 126 is in its key rather than 84 cents high. A stretch for each
+  of the files' 16 voices, made on the pressing thread at the first
+  press that asks for one (256 KB each) and kept until the maker goes:
+  the callback takes them as it finds them and makes nothing; each
+  pulls its file from the voice, round its loop where latched, silence
+  past its end where not, and a voice played through ends where what
+  its stretch gives reaches the end. Off unless set, and kept only then
+  (`sampler/slotN/key_lock`): the settled varispeed stays the usual.
 - **Decoded off the callback**: on the thread pool, its first 32 s
   (`snurra_decode_sample`, the drum pads' decoder made shared), the
   callback reading only a pointer the maker keeps alive
@@ -7293,7 +7306,11 @@ Tested in `a_sampler_slot_plays_its_file_once_gated_or_looped`,
 `a_synced_slot_plays_to_the_beat_of_what_plays` (a two-beat file at
 120 over 150 a minute plays 1.25 times as high; over 240 at its own
 pitch; with no beat told, unsynced; quantized, silent to its beat)
-and `the_sampler_takes_a_dropped_file_plays_it_and_keeps_only_what_is_set`,
+`a_key_locked_slot_keeps_its_pitch_and_lands_on_the_beat` (a 441 Hz
+loop of four beats at 120 over 126, key-locked: its pitch within 5 cents,
+each of its 13 beats in six seconds within 20 ms of the deck's; played
+through, it ends) and
+`the_sampler_takes_a_dropped_file_plays_it_and_keeps_only_what_is_set`,
 each failing with its part taken out; seen on a virtual screen at 760
 by 560 and on phones of 360 by 640 and 412 by 683, light and dark.
 

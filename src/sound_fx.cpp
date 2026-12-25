@@ -4,6 +4,7 @@
  */
 #include "snurra/sound_fx.h"
 #include "snurra/fx.h"
+#include "snurra/stretch.h"
 
 #include <QCoreApplication>
 #include <QLoggingCategory>
@@ -203,6 +204,14 @@ struct snurra_sound_fx::voice_t {
 	double low = 0, band = 0;   /* a filter's state */
 	double lp = 0;
 	double at = 0;           /* a file's: the frame it plays, in its own rate */
+	bool locked = false;     /* a file's, its key kept: played through its stretch */
+	int64_t pull_at = 0;     /* and the file's frame its stretch is given next */
+};
+
+/* A stretch for each sample voice, as a deck's key lock has (stretch.h):
+ * its segments 40 ms at 48 kHz, near enough at a file's other rates. */
+struct snurra_sound_fx::locks_t {
+	std::vector<std::unique_ptr<snurra_stretch>> stretch;
 };
 
 namespace {
@@ -250,6 +259,28 @@ snurra_sound_fx::~snurra_sound_fx() {
 	delete[] m_voices;
 }
 
+/*
+ * A key-locked voice's file, a frame at a time, as its stretch asks: round
+ * its loop where it is latched, else silence past its end -- the stretch
+ * reads a segment and its search ahead of what it gives, and the voice
+ * ends where what it gives reaches the end (render_add).
+ */
+bool snurra_sound_fx::pull_locked(int voice, float *frame) {
+	voice_t &v = m_voices[voice];
+	if (!v.on || !v.sound.sample) return false;
+	const snurra_sample &sample = *v.sound.sample;
+	double from = 0, to = 0;
+	sample_bounds(v.sound, from, to);
+	if (double(v.pull_at) >= to && v.sound.trigger == snurra_sound::LATCH && to > from) v.pull_at = int64_t(from);
+	const size_t count = sample.frames.size() / 2;
+	if (v.pull_at >= 0 && double(v.pull_at) < to && size_t(v.pull_at) < count) {
+		frame[0] = sample.frames[2 * size_t(v.pull_at)];
+		frame[1] = sample.frames[2 * size_t(v.pull_at) + 1];
+	}
+	++v.pull_at;
+	return true;
+}
+
 void snurra_sound_fx::keep(const std::shared_ptr<const snurra_sample> &sample) {
 	if (sample && std::find(m_kept.begin(), m_kept.end(), sample) == m_kept.end()) m_kept.push_back(sample);
 }
@@ -260,6 +291,16 @@ void snurra_sound_fx::press(int pad, const snurra_sound &sound) {
 	if (w - m_read.load(std::memory_order_acquire) >= EVENTS) {
 		qCWarning(sound_fx_log, "pad %d pressed but %d presses wait already; this one is dropped", pad, EVENTS);
 		return;
+	}
+	if (sound.sample && sound.sync && sound.key_lock && !m_locks_owned) {
+		/* Made here, before the press is told: the callback takes the
+		 * stretches as it finds them and makes none. */
+		auto made = std::make_unique<locks_t>();
+		for (int n = 0; n < SAMPLE_VOICES; ++n)
+			made->stretch.push_back(std::make_unique<snurra_stretch>(48000, [this, n](float *frame) { return pull_locked(VOICES + n, frame); }));
+		m_locks.store(made.get(), std::memory_order_release);
+		m_locks_owned = std::move(made);
+		qCDebug(sound_fx_log, "the sampler's key lock made, a stretch for each of its %d voices", SAMPLE_VOICES);
 	}
 	m_events[w % EVENTS] = event_t{ pad, true, quantize(), sound };
 	m_written.store(w + 1, std::memory_order_release);
@@ -364,6 +405,15 @@ void snurra_sound_fx::render_add(float *out, int frames, int rate, int64_t prese
 		if (file) {
 			double to = 0;
 			sample_bounds(v.sound, v.at, to);
+			/* Its key kept: from its first frame through its stretch,
+			 * which pulls the file from here (pull_locked). */
+			if (v.sound.sync && v.sound.key_lock) {
+				if (locks_t *locks = m_locks.load(std::memory_order_acquire)) {
+					v.locked = true;
+					v.pull_at = int64_t(v.at);
+					locks->stretch[size_t(chosen - VOICES)]->reset(v.pull_at);
+				}
+			}
 			continue;
 		}
 		const auto &p = v.sound.param;
@@ -420,6 +470,31 @@ void snurra_sound_fx::render_add(float *out, int frames, int rate, int64_t prese
 				} else {
 					--v.release_in;
 				}
+			}
+			if (n >= VOICES && v.locked) {
+				/* A file, its key kept: its tempo moved by its stretch,
+				 * the pitch read at the file's own rate. Played through
+				 * where what it gives reaches its end, or looped. */
+				snurra_stretch &stretch = *m_locks.load(std::memory_order_relaxed)->stretch[size_t(n - VOICES)];
+				double from = 0, to = 0;
+				sample_bounds(v.sound, from, to);
+				float frame[snurra_stretch::CHANNELS];
+				const double own = double(v.sound.sample->rate) / rate;
+				if ((v.sound.trigger != snurra_sound::LATCH && stretch.position() >= to)
+				    || !stretch.next(frame, sample_step(v.sound, rate, beat, beat_known), true, own)) {
+					v.on = false;
+					continue;
+				}
+				double env = std::min(1.0, v.t / 0.002);
+				if (v.released) {
+					env *= std::max(0.0, 1 - v.released_t / SAMPLE_FADE);
+					v.released_t += dt;
+					if (v.released_t >= SAMPLE_FADE) v.on = false;
+				}
+				const double gain = env * v.sound.level;
+				for (int side = 0; side < 2; ++side) files[side] += gain * frame[side];
+				v.t += dt;
+				continue;
 			}
 			if (n >= VOICES) {
 				/* A file: read where it has got to, between its frames. */

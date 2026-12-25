@@ -68,6 +68,10 @@ struct snurra_sound {
 	double beat = 0;
 	double first = 0;
 	bool sync = false;
+	/* Synced, its key kept (project.md #sampler): its tempo moved by the
+	 * decks' key lock (stretch.h, WSOLA) rather than by its speed, so a
+	 * loop of 120 over 126 a minute is in its own key still. */
+	bool key_lock = false;
 };
 /* A kind's name and its settings' names, for a panel; and its usual. */
 QString snurra_sound_name(snurra_sound_kind kind);
@@ -142,6 +146,13 @@ private:
 		snurra_sound sound;
 	};
 	struct voice_t;
+	/* The sample voices' key lock (snurra_sound::key_lock): a stretch
+	 * each, made at the first press that asks for one, on the pressing
+	 * thread, never in the callback; kept until the maker goes. */
+	struct locks_t;
+	std::unique_ptr<locks_t> m_locks_owned;
+	std::atomic<locks_t *> m_locks{ nullptr };
+	bool pull_locked(int voice, float *frame);
 	static constexpr int EVENTS = 64;
 	std::array<event_t, EVENTS> m_events;
 	std::atomic<uint32_t> m_written{ 0 }, m_read{ 0 };

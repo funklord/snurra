@@ -90,6 +90,7 @@ private slots:
 	void the_panel_plays_its_pads_and_keeps_only_what_is_changed();
 	void a_sampler_slot_plays_its_file_once_gated_or_looped();
 	void a_synced_slot_plays_to_the_beat_of_what_plays();
+	void a_key_locked_slot_keeps_its_pitch_and_lands_on_the_beat();
 	void the_sampler_takes_a_dropped_file_plays_it_and_keeps_only_what_is_set();
 };
 
@@ -528,6 +529,85 @@ void sound_fx_test::a_synced_slot_plays_to_the_beat_of_what_plays() {
 	QVERIFY(rms(out, 0.41, 0.5) > 0.15);
 }
 
+/*
+ * A slot synced with its key kept (snurra_sound::key_lock, project.md
+ * #sampler): a loop of four beats at 120 a minute over 126 plays at the
+ * deck's tempo through the decks' WSOLA, its 441 Hz within a few cents of
+ * itself -- by its speed it is 5 % high, 84 cents -- and each beat of it,
+ * a louder start, falls on the deck's beat.
+ */
+void sound_fx_test::a_key_locked_slot_keeps_its_pitch_and_lands_on_the_beat() {
+	constexpr double HZ = 441, BEAT = 0.5, OVER = 60.0 / 126;
+	auto file = std::make_shared<snurra_sample>();
+	file->rate = RATE;
+	file->frames.resize(size_t(2 * 4 * BEAT * RATE));
+	for (size_t i = 0; i < file->frames.size() / 2; ++i) {
+		const double t = double(i) / RATE;
+		const double into = std::fmod(t, BEAT);
+		file->frames[2 * i] = file->frames[2 * i + 1] = float((into < 0.06 ? 0.6 : 0.15) * std::sin(2 * M_PI * HZ * t));
+	}
+	snurra_sound sound;
+	sound.sample = file.get();
+	sound.trigger = snurra_sound::LATCH;
+	sound.beat = BEAT;
+	sound.sync = true;
+	sound.key_lock = true;
+	std::unique_ptr<snurra_sound_fx> fx(dry());
+	fx->set_beat(1000000, OVER);
+	fx->press(SNURRA_SOUND_ALL, sound);
+	const std::vector<float> out = played(*fx, 6.0, 1000000);
+	/* Its pitch, from the first rising crossing to the last, between them. */
+	double first = -1, last = -1;
+	int crossings = 0;
+	for (size_t i = size_t(0.2 * RATE); i < out.size() / 2; ++i) {
+		const float a = out[2 * (i - 1)], b = out[2 * i];
+		if (!(a < 0 && b >= 0)) continue;
+		const double at = double(i - 1) + double(a / (a - b));
+		if (first < 0) first = at;
+		last = at;
+		++crossings;
+	}
+	QVERIFY(crossings > 1000);
+	const double hz = (crossings - 1) / ((last - first) / RATE);
+	const double cents = 1200 * std::log2(hz / HZ);
+	qInfo("a 120 BPM loop over 126, its key kept: %.3f Hz, %.2f cents from its own", hz, cents);
+	QVERIFY2(std::abs(cents) < 5, qPrintable(QStringLiteral("%1 Hz, %2 cents").arg(hz).arg(cents)));
+	/* Its beats: where its level, over 2 ms, first passes 0.3 after under
+	 * 0.2 -- each within 20 ms of a beat of the deck's, and as many as the
+	 * deck's beats in the six seconds. */
+	const int window = RATE / 500;
+	bool quiet = true;
+	int beats = 0;
+	double worst = 0;
+	for (size_t from = 0; from + size_t(window) <= out.size() / 2; from += size_t(window)) {
+		double sum = 0;
+		for (size_t i = from; i < from + size_t(window); ++i) sum += double(out[2 * i]) * out[2 * i];
+		const double level = std::sqrt(2 * sum / window);
+		if (quiet && level > 0.3) {
+			const double t = double(from) / RATE;
+			const double off = t - std::round(t / OVER) * OVER;
+			worst = std::max(worst, std::abs(off));
+			++beats;
+			quiet = false;
+		} else if (!quiet && level < 0.2) {
+			quiet = true;
+		}
+	}
+	qInfo("%d beats heard, at worst %.1f ms off the deck's", beats, worst * 1000);
+	QCOMPARE(beats, int(std::ceil(6.0 / OVER)));
+	QVERIFY2(worst < 0.02, qPrintable(QString::number(worst)));
+	/* The stretch made at the press, before the callback: none of it is
+	 * made there. Played through rather than looped, it ends. */
+	fx.reset(dry());
+	fx->set_beat(1000000, OVER);
+	sound.trigger = snurra_sound::ONCE;
+	fx->press(SNURRA_SOUND_ALL, sound);
+	const std::vector<float> once = played(*fx, 3.0, 1000000);
+	QVERIFY(rms(once, 0.2, 1.7) > 0.1);
+	QCOMPARE(rms(once, 2.0, 3.0), 0.0);
+	QVERIFY(!fx->sounding(SNURRA_SOUND_ALL));
+}
+
 void sound_fx_test::the_sampler_takes_a_dropped_file_plays_it_and_keeps_only_what_is_set() {
 	auto kept = [] {
 		QSettings all(QStringLiteral("snurra"), QStringLiteral("snurra"));
@@ -614,6 +694,16 @@ void sound_fx_test::the_sampler_takes_a_dropped_file_plays_it_and_keeps_only_wha
 		panel.set_slot_mode(0, snurra_sound::ONCE);
 		panel.set_slot_level(0, 100);
 		panel.set_slot_sync(0, true);
+		QCOMPARE(kept(), QStringList{ QStringLiteral("slot1/file") });
+		/* Its key kept: chosen, kept; let go, forgotten. */
+		QVERIFY(!panel.slot_sound(0).key_lock);
+		auto *key_lock = panel.findChild<QPushButton *>(QStringLiteral("snurra-sampler-key-lock"));
+		QVERIFY(key_lock && !key_lock->accessibleName().isEmpty());
+		panel.set_slot_key_lock(0, true);
+		QVERIFY(panel.slot_sound(0).key_lock);
+		QCOMPARE(kept().size(), 2);
+		QVERIFY(kept().contains(QStringLiteral("slot1/key_lock")));
+		panel.set_slot_key_lock(0, false);
 		QCOMPARE(kept(), QStringList{ QStringLiteral("slot1/file") });
 		/* The chosen slot's row shows its settings; its level knob turned
 		 * is the slot's level. */

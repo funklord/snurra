@@ -33,7 +33,8 @@ class QMenu;
  * Beneath them the sampler (project.md #sampler): slots of one's own
  * files, a page of 16 at a time, 32 on a large screen, each loaded by a
  * drag from the library or a file chosen, played once, gated or looped,
- * synced to the beat of what plays where the file has beats, at its own
+ * synced to the beat of what plays where the file has beats -- by its
+ * speed, or with its key kept -- at its own
  * level, to the master or to the headphones. A slot keeps its file, and
  * of the rest only what a hand set (sampler/slotN/...).
  */
@@ -80,6 +81,8 @@ public:
 	void set_slot_mode(int slot, snurra_sound::trigger_t mode);
 	void set_slot_cue(int slot, bool cue);
 	void set_slot_sync(int slot, bool sync);
+	/* Synced with its key kept rather than by its speed; off, the usual. */
+	void set_slot_key_lock(int slot, bool key_lock);
 	void set_slot_level(int slot, int percent);
 	QPushButton *slot_button(int slot) const { return m_slot_buttons[size_t(slot)]; }
 	/* 32 to a page where the screen is large, else 16. */
@@ -124,6 +127,7 @@ private:
 		snurra_sound::trigger_t mode = snurra_sound::ONCE;
 		bool cue = false;
 		bool sync = true;
+		bool key_lock = false;
 		int level = 100;
 	};
 	std::array<slot_t, SNURRA_SAMPLER_SLOTS> m_slots;
@@ -146,6 +150,7 @@ private:
 	snurra_choice *m_slot_mode = nullptr;
 	snurra_choice *m_slot_output = nullptr;
 	QPushButton *m_slot_sync = nullptr;
+	QPushButton *m_slot_key_lock = nullptr;
 	snurra_knob *m_slot_level = nullptr;
 	QPushButton *m_slot_load = nullptr;
 	QPushButton *m_slot_clear = nullptr;
