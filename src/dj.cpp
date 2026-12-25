@@ -3398,6 +3398,10 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 		snurra_deck *sound = d->decks[deck]->tile->deck();
 		sound->set_hand(seconds * sound->rate());
 	};
+	/* The grid edited on its lane: the deck keeps it as set by hand. */
+	d->waves->on_grid = [this](int deck, double first, double beat) {
+		if (deck >= 0 && deck < d->decks.size() && d->decks[deck]->tile) d->decks[deck]->tile->set_grid_by_hand(first, beat);
+	};
 	d->slot_widgets.insert(QStringLiteral("waves"), d->waves);
 	d->grid = new QGridLayout(slot("decks"));
 	d->grid->setContentsMargins(0, 0, 0, 0);
@@ -5636,7 +5640,8 @@ bool snurra_dj_private::take_key(QObject *watched, QEvent *event) {
 		learn_key(control, QKeySequence(QKeyCombination(key->modifiers() & ~(Qt::AltModifier | Qt::KeypadModifier), Qt::Key(pressed))));
 		return true;
 	}
-	if (modifier_only || typed_into(widget)) return false;
+	/* The grid edit's keys, its lanes in focus, are its own. */
+	if (modifier_only || typed_into(widget) || (widget == waves && waves->takes_key(*key))) return false;
 	const QString control = keys->control_for(key->keyCombination());
 	if (control.isEmpty() || !key_reaches(control)) return false;
 	/* Before any shortcut of the view's or the browser's. */
@@ -6574,6 +6579,7 @@ void snurra_dj_private::fill_wave(int i, snurra_deck_waves::deck &where) {
 	}
 	if (tile->chapter_count() > 0) where.chapters = &tile->chapters();
 	where.length = double(tile->state().duration_us) / 1e6;
+	where.tempo = tile->tempo();   /* a tap on its lane is heard at it */
 	/* Its lights: where it is in its beats, and the kicks heard of it. */
 	sound->set_hits_heard(true);
 	if (where.playing) {

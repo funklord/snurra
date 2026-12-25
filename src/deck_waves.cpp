@@ -6,6 +6,8 @@
 
 #include <QContextMenuEvent>
 #include <QHash>
+#include <QKeyEvent>
+#include <QLoggingCategory>
 #include <QMouseEvent>
 #include <QMenu>
 #include <QPainter>
@@ -19,7 +21,15 @@
 #include <cmath>
 #include <cstring>
 
+Q_LOGGING_CATEGORY(deck_waves_log, "snurra.deck_waves", QtInfoMsg)
+
 namespace {
+
+/* A tap more than this after the last begins the count again. */
+constexpr double TAP_GAP_S = 2.0;
+/* Taps to a tempo: three beats heard before it is believed. */
+constexpr int TAPS_LEAST = 4;
+constexpr int TAPS_MOST = 8;
 
 /* `mark` as snurra_mark_on() makes it stand out from `ground`, kept: the
  * lanes are painted at each frame, four of them with their cues, lamps
@@ -49,9 +59,11 @@ snurra_deck_waves::snurra_deck_waves(QWidget *parent) : snurra_drawn(parent) {
 			deck where;
 			if (fill) fill(i, where);
 			const QString name = QString(QLatin1Char(char('A' + i)));
+			const QString at = snurra_tile::clock_text(qint64(where.seconds * 1e6)), of = snurra_tile::clock_text(qint64(where.length * 1e6));
 			if (!where.loaded) said << tr("deck %1 empty").arg(name);
-			else if (where.playing) said << tr("deck %1 playing, %2 of %3").arg(name, snurra_tile::clock_text(qint64(where.seconds * 1e6)), snurra_tile::clock_text(qint64(where.length * 1e6)));
-			else said << tr("deck %1 stopped at %2 of %3").arg(name, snurra_tile::clock_text(qint64(where.seconds * 1e6)), snurra_tile::clock_text(qint64(where.length * 1e6)));
+			else if (where.playing) said << tr("deck %1 playing, %2 of %3").arg(name, at, of);
+			else said << tr("deck %1 stopped at %2 of %3").arg(name, at, of);
+			if (i == m_grid_deck) said.last() += tr(", its grid being edited");
 		}
 		return said.join(QStringLiteral("; "));
 	});
@@ -88,6 +100,11 @@ snurra_deck_waves::snurra_deck_waves(QWidget *parent) : snurra_drawn(parent) {
 	});
 	frame->start();
 	setCursor(Qt::OpenHandCursor);
+	/* For the grid edit's keys: Tab reaches it, and the mode gives it
+	 * the focus; a click does not, so a scratch leaves the view's keys
+	 * where they were. */
+	setFocusPolicy(Qt::TabFocus);
+	m_tap_clock.start();
 	m_layout = layout_named(QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("decks/waveforms")).toString());
 	/* A look chosen anywhere: every lane drawn again in it. */
 	connect(&snurra_wave_style::shared(), &snurra_wave_style::changed, this, [this] {
@@ -236,6 +253,10 @@ void snurra_deck_waves::paint_stems(QPainter &painter, int i, const deck &where,
 }
 
 void snurra_deck_waves::clear_peaks(int deck) {
+	/* Another track on the deck: the grid edit was of the last. Not on
+	 * the first clearing, which is of none -- the lane told of its first
+	 * track, the mode perhaps already chosen. */
+	if (deck == m_grid_deck && peaks_of(deck) > 0) set_grid_edit(-1);
 	if (deck >= 0 && deck < int(m_peaks.size())) {
 		m_peaks[size_t(deck)].clear();
 		++m_peaks_of[size_t(deck)];
@@ -294,12 +315,41 @@ void snurra_deck_waves::mousePressEvent(QMouseEvent *event) {
 						event->accept();
 						return;
 					}
+	/* The grid edit's buttons, a few pixels round each for a finger. */
+	if (event->button() == Qt::LeftButton)
+		for (int deck = 0; deck < deck_count(); ++deck)
+			for (int button = 0; button < grid_buttons; ++button) {
+				const QRectF box = grid_button_rect(deck, button);
+				if (box.isEmpty() || !box.adjusted(-3, -3, 3, 3).contains(event->position())) continue;
+				m_chosen = deck;
+				switch (button) {
+				case grid_toggle: set_grid_edit(m_grid_deck == deck ? -1 : deck); break;
+				case grid_here: grid_downbeat(); break;
+				case grid_tap_button: grid_tap(m_tap_clock.elapsed() / 1000.0); break;
+				case grid_slower: grid_tempo_by(-0.01); break;
+				case grid_faster: grid_tempo_by(0.01); break;
+				case grid_undo_button: grid_undo(); break;
+				}
+				update();
+				event->accept();
+				return;
+			}
 	double along = 0;
 	const int deck = event->button() == Qt::LeftButton ? lane_at(event->position(), along) : -1;
 	snurra_deck_waves::deck where;
 	if (deck >= 0 && fill) fill(deck, where);
 	if (deck < 0 || !where.loaded) {
 		QWidget::mousePressEvent(event);
+		return;
+	}
+	m_chosen = deck;
+	/* In the grid edit, its lane slides the grid, not the record. */
+	if (deck == m_grid_deck && where.beat > 0) {
+		m_sliding = deck;
+		m_slide_from = along;
+		m_slide = 0;
+		setCursor(Qt::SizeHorCursor);
+		event->accept();
 		return;
 	}
 	m_held = deck;
@@ -312,7 +362,8 @@ void snurra_deck_waves::mousePressEvent(QMouseEvent *event) {
 }
 
 void snurra_deck_waves::mouseMoveEvent(QMouseEvent *event) {
-	if (m_held < 0) {
+	const int under = m_held >= 0 ? m_held : m_sliding;
+	if (under < 0) {
 		QWidget::mouseMoveEvent(event);
 		return;
 	}
@@ -321,13 +372,35 @@ void snurra_deck_waves::mouseMoveEvent(QMouseEvent *event) {
 	const double along = m_layout == vertical      ? event->position().y()
 	                     : m_layout == vertical_up ? height() - event->position().y()
 	                     : m_layout == stacked     ? event->position().x()
-	                                               : event->position().x() - lane_length * m_held;
+	                                               : event->position().x() - lane_length * under;
+	/* The grid with the hand: its beats move as far as the hand, at the
+	 * zoom's seconds a pixel. */
+	if (m_sliding >= 0) {
+		m_slide = (along - m_slide_from) / (lane_length / m_span);
+		update();
+		event->accept();
+		return;
+	}
 	const double seconds = m_held_seconds + (m_held_from - along) / (lane_length / m_span);
 	if (on_hand) on_hand(m_held, std::max(0.0, seconds));
 	event->accept();
 }
 
 void snurra_deck_waves::mouseReleaseEvent(QMouseEvent *event) {
+	if (m_sliding >= 0) {
+		const int deck = m_sliding;
+		const double slide = m_slide;
+		m_sliding = -1;
+		m_slide = 0;
+		setCursor(Qt::OpenHandCursor);
+		snurra_deck_waves::deck where;
+		if (std::abs(slide) > 1e-9 && grid_now(where) && deck == m_grid_deck) {
+			qCDebug(deck_waves_log, "deck %c: its grid slid %.1f ms by hand", char('A' + deck), slide * 1000);
+			set_grid(deck, where.first + slide, where.beat);
+		}
+		event->accept();
+		return;
+	}
 	if (m_held < 0) {
 		QWidget::mouseReleaseEvent(event);
 		return;
@@ -387,6 +460,14 @@ void snurra_deck_waves::paintEvent(QPaintEvent *) {
 		if (stems) paint_stems(painter, i, where, whole);
 		if (where.loading) snurra_paint_loading(painter, whole, where.loading_share, colours);
 		if (where.loaded) paint_lights(painter, lights_rect(i), where.lights, QString());
+		if (where.loaded) paint_grid_edit(painter, i, whole);
+	}
+	/* Where the keys go: the lane they act on, framed in the highlight. */
+	if (hasFocus() && m_chosen < count) {
+		QPen pen(colours.color(QPalette::Highlight), 1, Qt::DashLine);
+		painter.setPen(pen);
+		painter.setBrush(Qt::NoBrush);
+		painter.drawRect(QRectF(lane_rect(m_chosen)).adjusted(0.5, 0.5, -1.5, -1.5));
 	}
 	if (fill_output) {
 		lights_t all;
@@ -425,7 +506,21 @@ QString snurra_deck_waves::chapter_said(const QPointF &at) const {
 bool snurra_deck_waves::event(QEvent *event) {
 	if (event->type() == QEvent::ToolTip) {
 		const QHelpEvent *asked = static_cast<QHelpEvent *>(event);
-		const QString said = chapter_said(QPointF(asked->pos()));
+		QString said;
+		/* A grid edit's button says what it does, and its key. */
+		for (int deck = 0; deck < deck_count() && said.isEmpty(); ++deck)
+			for (int button = 0; button < grid_buttons && said.isEmpty(); ++button)
+				if (grid_button_rect(deck, button).contains(QPointF(asked->pos()))) {
+					switch (button) {
+					case grid_toggle: said = tr("Edit the grid on this lane: a drag slides it under the hand (G)"); break;
+					case grid_here: said = tr("The bar's one where the playhead is (D)"); break;
+					case grid_tap_button: said = tr("Tap the beat: the tempo from the fourth tap on (T)"); break;
+					case grid_slower: said = tr("The tempo 0.01 BPM slower; with Ctrl, 0.1 (-)"); break;
+					case grid_faster: said = tr("The tempo 0.01 BPM faster; with Ctrl, 0.1 (+)"); break;
+					case grid_undo_button: said = tr("Undo the last change to the grid (Z)"); break;
+					}
+				}
+		if (said.isEmpty()) said = chapter_said(QPointF(asked->pos()));
 		if (!said.isEmpty()) {
 			snurra_hint(asked->globalPos(), said, this);
 			return true;
@@ -663,19 +758,28 @@ void snurra_deck_waves::paint_lane(QPainter &painter, int i, const deck &where, 
 				if (c > 0) name((*where.chapters)[c - 1].title, false);
 			}
 		}
-		/* Beats, and bars of four taller, as the grid places them. */
+		/* Beats, and bars of four taller, as the grid places them; slid
+		 * with the hand in the grid edit, and stronger there, its bars in
+		 * the deck's colour. */
+		const bool editing = i == m_grid_deck;
+		const double first = where.first + (i == m_sliding ? m_slide : 0);
 		if (where.beat > 0 && where.beat * pixels_a_second >= 4) {
 			/* Over the track only: before its start and past its end the
 			 * lane is empty, and a grid there read as beats to come in
 			 * silence (Xvfb, 2026-12-24, half of every paused lane). */
 			const double left = std::max(0.0, where.seconds - middle / pixels_a_second);
 			const double right = std::min(where.length > 0 ? where.length : HUGE_VAL, where.seconds + (along - middle) / pixels_a_second);
-			const int64_t k0 = int64_t(std::ceil((left - where.first) / where.beat));
-			const int64_t k1 = int64_t(std::floor((right - where.first) / where.beat));
+			const int64_t k0 = int64_t(std::ceil((left - first) / where.beat));
+			const int64_t k1 = int64_t(std::floor((right - first) / where.beat));
 			QColor tick = text;
+			const QColor own = seen_on(colour_of(i), lane_ground);
 			for (int64_t k = k0; k <= k1 && k - k0 < 2000; ++k) {
-				const double x = middle + (where.first + double(k) * where.beat - where.seconds) * pixels_a_second;
+				const double x = middle + (first + double(k) * where.beat - where.seconds) * pixels_a_second;
 				const bool bar = ((k % 4) + 4) % 4 == 0;
+				if (editing) {
+					painter.fillRect(QRectF(x - (bar ? 1 : 0), 1, bar ? 2 : 1, bar ? across - 2 : across / 3.0), bar ? own : text);
+					continue;
+				}
 				tick.setAlphaF(bar ? 0.7f : 0.3f);
 				painter.fillRect(QRectF(x, 1, 1, bar ? across - 2 : across / 5.0), tick);
 			}
@@ -744,6 +848,22 @@ void snurra_deck_waves::contextMenuEvent(QContextMenuEvent *event) {
 		stems->setEnabled(where.stems > 0 || stems_open(deck));
 		if (where.stems <= 0) stems->setToolTip(tr("It has no stems: separate it first"));
 		connect(stems, &QAction::triggered, this, [this, deck] { set_stems_open(deck, !stems_open(deck)); });
+		/* Its grid edit, and in it what the buttons and keys do: a
+		 * screen reader's way to them. */
+		QAction *edit = menu.addAction(tr("Edit its grid"));
+		edit->setObjectName(QStringLiteral("snurra-waves-grid"));
+		edit->setCheckable(true);
+		edit->setChecked(m_grid_deck == deck);
+		edit->setEnabled(where.loaded && where.beat > 0);
+		connect(edit, &QAction::triggered, this, [this, deck](bool on) { set_grid_edit(on ? deck : -1); });
+		if (m_grid_deck == deck) {
+			connect(menu.addAction(tr("The bar's one here")), &QAction::triggered, this, [this] { grid_downbeat(); });
+			connect(menu.addAction(tr("Tempo 0.01 BPM slower")), &QAction::triggered, this, [this] { grid_tempo_by(-0.01); });
+			connect(menu.addAction(tr("Tempo 0.01 BPM faster")), &QAction::triggered, this, [this] { grid_tempo_by(0.01); });
+			QAction *undo = menu.addAction(tr("Undo the last grid change"));
+			undo->setEnabled(!m_grid_undo.empty());
+			connect(undo, &QAction::triggered, this, [this] { grid_undo(); });
+		}
 	}
 	/* And how every waveform looks. */
 	menu.addSeparator();
@@ -769,4 +889,214 @@ snurra_deck_waves::layout_t snurra_deck_waves::layout_named(const QString &value
 	if (value == QLatin1String("vertical")) return vertical;
 	if (value == QLatin1String("vertical up")) return vertical_up;
 	return stacked;
+}
+
+/*
+ * The grid edit (deck_waves.h). Each act reads the deck's grid as it is
+ * now, in seconds of its track, and gives the deck the one it makes; the
+ * deck keeps it as a grid set by hand, and shows it from the next frame.
+ */
+bool snurra_deck_waves::grid_now(deck &where) const {
+	if (m_grid_deck < 0 || m_grid_deck >= deck_count() || !fill) return false;
+	fill(m_grid_deck, where);
+	return where.loaded && where.beat > 0;
+}
+
+void snurra_deck_waves::set_grid_edit(int deck) {
+	if (deck >= deck_count()) deck = -1;
+	if (deck == m_grid_deck) return;
+	m_grid_deck = deck;
+	m_grid_undo.clear();
+	m_taps.clear();
+	m_sliding = -1;
+	m_slide = 0;
+	if (deck >= 0) {
+		m_chosen = deck;
+		setFocus(Qt::OtherFocusReason);
+	}
+	if (deck >= 0) qCInfo(deck_waves_log, "deck %c's grid edited on its lane", char('A' + deck));
+	else qCInfo(deck_waves_log, "the grid edit left, its changes kept");
+	m_stale = true;
+	update();
+}
+
+void snurra_deck_waves::set_grid(int deck, double first, double beat, bool undoable) {
+	snurra_deck_waves::deck where;
+	if (fill) fill(deck, where);
+	if (beat <= 0 || !std::isfinite(first) || !std::isfinite(beat)) {
+		qCWarning(deck_waves_log, "deck %c: a grid with a beat of %g s refused", char('A' + deck), beat);
+		return;
+	}
+	if (undoable && where.beat > 0) m_grid_undo.emplace_back(where.first, where.beat);
+	qCDebug(deck_waves_log, "deck %c: its grid by hand, %.3f BPM from %.4f s (was %.3f from %.4f), %zu to undo", char('A' + deck), 60 / beat, first,
+	        where.beat > 0 ? 60 / where.beat : 0.0, where.first, m_grid_undo.size());
+	if (on_grid) on_grid(deck, first, beat);
+	m_stale = true;
+	update();
+}
+
+void snurra_deck_waves::grid_downbeat() {
+	snurra_deck_waves::deck where;
+	if (!grid_now(where)) return;
+	set_grid(m_grid_deck, where.seconds, where.beat);
+}
+
+void snurra_deck_waves::grid_slide(double seconds) {
+	snurra_deck_waves::deck where;
+	if (!grid_now(where)) return;
+	set_grid(m_grid_deck, where.first + seconds, where.beat);
+}
+
+/* A beat of another length, about the beat nearest the playhead: it
+ * stays where it is heard, and keeps its place in the bar. */
+static double first_held(const snurra_deck_waves::deck &where, double beat) {
+	const double k = std::round((where.seconds - where.first) / where.beat);
+	return where.first + k * where.beat - k * beat;
+}
+
+void snurra_deck_waves::grid_tempo_by(double bpm) {
+	snurra_deck_waves::deck where;
+	if (!grid_now(where)) return;
+	const double now = 60 / where.beat;
+	const double wanted = std::max(20.0, now + bpm);
+	const double beat = 60 / wanted;
+	set_grid(m_grid_deck, first_held(where, beat), beat);
+}
+
+void snurra_deck_waves::grid_tap(double at) {
+	snurra_deck_waves::deck where;
+	if (!grid_now(where)) return;
+	if (!m_taps.empty() && (at - m_taps.back() > TAP_GAP_S || at <= m_taps.back())) {
+		qCDebug(deck_waves_log, "deck %c: a tap %.2f s after the last, counted again", char('A' + m_grid_deck), at - m_taps.back());
+		m_taps.clear();
+	}
+	m_taps.push_back(at);
+	if (int(m_taps.size()) > TAPS_MOST) m_taps.erase(m_taps.begin());
+	const int taps = int(m_taps.size());
+	if (taps < TAPS_LEAST) return;
+	/* Heard at the deck's tempo: a beat of the track is the taps' apart
+	 * times it. The first tempo of a run is one change to undo. */
+	const double heard = (m_taps.back() - m_taps.front()) / (taps - 1);
+	const double beat = heard * std::max(0.01, where.tempo);
+	qCDebug(deck_waves_log, "deck %c: %d taps %.1f ms apart, %.2f BPM of the track", char('A' + m_grid_deck), taps, heard * 1000, 60 / beat);
+	set_grid(m_grid_deck, first_held(where, beat), beat, taps == TAPS_LEAST);
+}
+
+bool snurra_deck_waves::grid_undo() {
+	if (m_grid_deck < 0 || m_grid_undo.empty()) return false;
+	const auto [first, beat] = m_grid_undo.back();
+	m_grid_undo.pop_back();
+	m_taps.clear();
+	qCDebug(deck_waves_log, "deck %c: its last grid change undone, %zu more", char('A' + m_grid_deck), m_grid_undo.size());
+	set_grid(m_grid_deck, first, beat, false);
+	return true;
+}
+
+bool snurra_deck_waves::takes_key(const QKeyEvent &event) const {
+	if (!hasFocus()) return false;
+	const Qt::KeyboardModifiers held = event.modifiers() & ~Qt::KeypadModifier;
+	if (event.key() == Qt::Key_G) return held == Qt::NoModifier;
+	if (m_grid_deck < 0) return false;
+	switch (event.key()) {
+	case Qt::Key_D:
+	case Qt::Key_T:
+	case Qt::Key_Minus:
+	case Qt::Key_Plus:
+	case Qt::Key_Equal:
+	case Qt::Key_Left:
+	case Qt::Key_Right:
+	case Qt::Key_Z:
+	case Qt::Key_Backspace:
+	case Qt::Key_Escape: return !(held & (Qt::AltModifier | Qt::MetaModifier));
+	default: return false;
+	}
+}
+
+void snurra_deck_waves::keyPressEvent(QKeyEvent *event) {
+	const bool fine = event->modifiers() & Qt::ControlModifier;
+	const int key = event->key();
+	if (key == Qt::Key_G && (event->modifiers() & ~Qt::KeypadModifier) == Qt::NoModifier) {
+		set_grid_edit(m_grid_deck >= 0 ? -1 : m_chosen);
+		event->accept();
+		return;
+	}
+	if (m_grid_deck < 0) {
+		QWidget::keyPressEvent(event);
+		return;
+	}
+	switch (key) {
+	case Qt::Key_D: grid_downbeat(); break;
+	case Qt::Key_T: grid_tap(m_tap_clock.elapsed() / 1000.0); break;
+	case Qt::Key_Minus: grid_tempo_by(fine ? -0.1 : -0.01); break;
+	case Qt::Key_Plus:
+	case Qt::Key_Equal: grid_tempo_by(fine ? 0.1 : 0.01); break;
+	case Qt::Key_Left: grid_slide(fine ? -0.010 : -0.001); break;
+	case Qt::Key_Right: grid_slide(fine ? 0.010 : 0.001); break;
+	case Qt::Key_Z:
+	case Qt::Key_Backspace: grid_undo(); break;
+	case Qt::Key_Escape: set_grid_edit(-1); break;
+	default: QWidget::keyPressEvent(event); return;
+	}
+	event->accept();
+}
+
+QRectF snurra_deck_waves::grid_button_rect(int deck, int button) const {
+	if (deck < 0 || deck >= deck_count() || button < 0 || button >= grid_buttons) return {};
+	if (button != grid_toggle && deck != m_grid_deck) return {};
+	static const char *const NAMES[grid_buttons] = { QT_TR_NOOP("GRID"), QT_TR_NOOP("1 HERE"), QT_TR_NOOP("TAP"), "-", "+", QT_TR_NOOP("UNDO") };
+	QFont small = font();
+	snurra_scale_font(small, 0.65);
+	const QFontMetricsF metrics(small);
+	const QRect lane = lane_rect(deck);
+	const QRectF lights = lights_rect(deck);
+	const double high = lights.height(), gap = 3;
+	/* Left to right after the deck's lights, a line lower where the
+	 * lane has not the width. */
+	double x = lights.right() + gap, y = lights.top();
+	for (int b = 0; b <= button; ++b) {
+		const double wide = metrics.horizontalAdvance(tr(NAMES[b])) + 8;
+		if (x + wide > lane.right() - 2 && x > lane.left() + 2 + gap) {
+			x = lane.left() + 2;
+			y += high + 2;
+		}
+		if (b == button) return { x, y, wide, high };
+		x += wide + gap;
+	}
+	return {};
+}
+
+void snurra_deck_waves::paint_grid_edit(QPainter &painter, int i, const QRect &lane) {
+	static const char *const NAMES[grid_buttons] = { QT_TR_NOOP("GRID"), QT_TR_NOOP("1 HERE"), QT_TR_NOOP("TAP"), "-", "+", QT_TR_NOOP("UNDO") };
+	const QColor base = palette().color(QPalette::Base), ink = palette().color(QPalette::Text);
+	const QColor own = seen_on(colour_of(i), base);
+	const bool editing = i == m_grid_deck;
+	painter.save();
+	/* The lane in the mode framed in its deck's colour. */
+	if (editing) {
+		painter.setPen(QPen(own, 2));
+		painter.setBrush(Qt::NoBrush);
+		painter.drawRect(QRectF(lane).adjusted(1, 1, -1, -1));
+	}
+	QFont small = font();
+	snurra_scale_font(small, 0.65);
+	painter.setFont(small);
+	for (int b = 0; b < grid_buttons; ++b) {
+		const QRectF box = grid_button_rect(i, b);
+		if (box.isEmpty()) continue;
+		const bool lit = b == grid_toggle && editing;
+		QColor under = base;
+		under.setAlphaF(0.85f);
+		painter.setPen(lit ? own : ink);
+		painter.setBrush(lit ? QBrush(own) : QBrush(under));
+		painter.drawRoundedRect(box.adjusted(0.5, 0.5, -0.5, -0.5), 2, 2);
+		painter.setPen(lit ? snurra_ink_on(own) : ink);
+		const bool undo_none = b == grid_undo_button && m_grid_undo.empty();
+		if (undo_none) {
+			QColor faint = ink;
+			faint.setAlphaF(0.45f);
+			painter.setPen(faint);
+		}
+		painter.drawText(box, Qt::AlignCenter, b == grid_slower ? QStringLiteral("\u2212") : tr(NAMES[b]));
+	}
+	painter.restore();
 }

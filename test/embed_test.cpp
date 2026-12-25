@@ -395,6 +395,8 @@ private slots:
 	void a_deck_standing_still_shows_the_peaks_that_come();
 	void the_lanes_mark_cues_and_loops_as_traktors_do();
 	void the_lanes_grid_stands_over_the_track_only();
+	void the_grid_is_edited_by_hand_on_its_lane();
+	void a_grid_edited_on_a_lane_is_kept_for_the_file();
 	void a_decks_effects_are_on_its_panel();
 	void a_decks_drums_and_parts_are_on_its_panel();
 	void a_touch_pad_plays_its_effect_where_it_is_touched();
@@ -8785,6 +8787,193 @@ void embed_test::the_lanes_grid_stands_over_the_track_only() {
 }
 
 /*
+ * The grid edited by hand on a deck's lane (project.md
+ * #decks-against-market, rekordbox's grid edit, Traktor's grid tools):
+ * outside the mode a drag scratches; in it -- G, or its GRID button --
+ * a drag slides the grid as far as the hand at the zoom's seconds a
+ * pixel, D puts the bar's one at the playhead, four taps a beat apart
+ * set the tempo heard at the deck's, + and - move it 0.01 BPM about the
+ * beat at the playhead, and Z takes each change back in turn.
+ */
+void embed_test::the_grid_is_edited_by_hand_on_its_lane() {
+	snurra_deck_waves waves;
+	waves.set_deck_count(1);
+	waves.resize(400, 80);
+	snurra_peak even;
+	even.all = 0.5f;
+	waves.set_peaks(0, 0, std::vector<snurra_peak>(size_t(60 * snurra_deck_waves::COLUMNS_A_SECOND), even));
+	snurra_deck_waves::deck where;
+	where.loaded = true;
+	where.seconds = 10;
+	where.length = 60;
+	where.beat = 0.5;
+	where.first = 0.1;
+	waves.fill = [&where](int, snurra_deck_waves::deck &into) { into = where; };
+	int changes = 0;
+	waves.on_grid = [&](int deck, double first, double beat) {
+		QCOMPARE(deck, 0);
+		where.first = first;
+		where.beat = beat;
+		++changes;
+	};
+	bool scratched = false;
+	waves.on_hand = [&scratched](int, double) { scratched = true; };
+	waves.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&waves));
+	/* Eight seconds across 400 pixels: 50 a second. */
+	QCOMPARE(waves.span(), 8.0);
+	auto drag = [&waves](int from, int to) {
+		QTest::mousePress(&waves, Qt::LeftButton, {}, QPoint(from, 50));
+		QMouseEvent moved(QEvent::MouseMove, QPointF(to, 50), waves.mapToGlobal(QPointF(to, 50)), Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+		QApplication::sendEvent(&waves, &moved);
+		QTest::mouseRelease(&waves, Qt::LeftButton, {}, QPoint(to, 50));
+	};
+	drag(200, 225);
+	QVERIFY(scratched);
+	QCOMPARE(changes, 0);
+	/* Into the mode by its key, the lanes in focus. */
+	waves.setFocus();
+	QTest::keyClick(&waves, Qt::Key_G);
+	QCOMPARE(waves.grid_edit(), 0);
+	scratched = false;
+	drag(200, 225);
+	QVERIFY(!scratched);
+	QCOMPARE(changes, 1);
+	QVERIFY2(std::abs(where.first - 0.6) < 1e-9, qPrintable(QString::number(where.first)));
+	drag(300, 290);
+	QVERIFY2(std::abs(where.first - 0.4) < 1e-9, qPrintable(QString::number(where.first)));
+	/* The bar's one at the playhead. */
+	where.seconds = 10.3;
+	QTest::keyClick(&waves, Qt::Key_D);
+	QCOMPARE(where.first, 10.3);
+	/* Four taps 0.4 s apart, the deck at its own tempo: 150 BPM, the
+	 * beat at the playhead held; three set nothing. Heard at 1.25 times
+	 * the track, the same taps are a beat of 0.5 s of it. */
+	waves.grid_tap(100);
+	waves.grid_tap(100.4);
+	waves.grid_tap(100.8);
+	QCOMPARE(where.beat, 0.5);
+	waves.grid_tap(101.2);
+	QVERIFY2(std::abs(where.beat - 0.4) < 1e-9, qPrintable(QString::number(where.beat)));
+	QVERIFY(std::abs(where.first - 10.3) < 1e-9);
+	waves.grid_tap(101.6);   /* more of the same run: one change still */
+	QVERIFY(std::abs(where.beat - 0.4) < 1e-9);
+	const int after_taps = changes;
+	/* 0.01 BPM up, about the beat nearest the playhead: two beats on. */
+	where.seconds = 11.1;
+	QTest::keyClick(&waves, Qt::Key_Plus);
+	QVERIFY2(std::abs(60 / where.beat - 150.01) < 1e-6, qPrintable(QString::number(60 / where.beat, 'f', 4)));
+	QVERIFY2(std::abs(where.first + 2 * where.beat - 11.1) < 1e-9, qPrintable(QString::number(where.first + 2 * where.beat, 'f', 6)));
+	QCOMPARE(changes, after_taps + 1);
+	/* Undone in turn: the nudge, the taps, the downbeat, the drags. */
+	QTest::keyClick(&waves, Qt::Key_Z);
+	QVERIFY(std::abs(where.beat - 0.4) < 1e-9);
+	QTest::keyClick(&waves, Qt::Key_Z);
+	QCOMPARE(where.beat, 0.5);
+	QCOMPARE(where.first, 10.3);
+	QTest::keyClick(&waves, Qt::Key_Z);
+	QVERIFY(std::abs(where.first - 0.4) < 1e-9);
+	QTest::keyClick(&waves, Qt::Key_Z);
+	QVERIFY(std::abs(where.first - 0.6) < 1e-9);
+	QTest::keyClick(&waves, Qt::Key_Z);
+	QCOMPARE(where.first, 0.1);
+	QVERIFY(!waves.grid_undo());
+	/* Out by Escape; in again by its button, and its buttons shown. */
+	QTest::keyClick(&waves, Qt::Key_Escape);
+	QCOMPARE(waves.grid_edit(), -1);
+	QVERIFY(waves.grid_button_rect(0, snurra_deck_waves::grid_here).isEmpty());
+	const QRectF toggle = waves.grid_button_rect(0, snurra_deck_waves::grid_toggle);
+	QVERIFY(!toggle.isEmpty() && QRectF(waves.rect()).contains(toggle));
+	QTest::mouseClick(&waves, Qt::LeftButton, {}, toggle.center().toPoint());
+	QCOMPARE(waves.grid_edit(), 0);
+	const QRectF here = waves.grid_button_rect(0, snurra_deck_waves::grid_here);
+	QVERIFY(!here.isEmpty() && QRectF(waves.rect()).contains(here));
+	where.seconds = 12;
+	QTest::mouseClick(&waves, Qt::LeftButton, {}, here.center().toPoint());
+	QCOMPARE(where.first, 12.0);
+	/* What a screen reader hears says so. */
+	QAccessibleInterface *heard = QAccessible::queryAccessibleInterface(&waves);
+	QVERIFY(heard);
+	QVERIFY2(heard->text(QAccessible::Value).contains(QLatin1String("grid")), qPrintable(heard->text(QAccessible::Value)));
+}
+
+/*
+ * The grid edited on a deck's lane is the deck's, kept as a grid set by
+ * hand is (beats.h), its keys the lanes' before the view's own: read
+ * back for the file, and laid over the scans,
+ * so a scan keeps it and what is written beside the music carries it.
+ * The bar's one stays where it was put -- brought into the track's
+ * first bar, not its first beat.
+ */
+void embed_test::a_grid_edited_on_a_lane_is_kept_for_the_file() {
+#ifdef CONFIG_SNURRA_DJ
+	QTemporaryDir dir;
+	QFile file(dir.filePath(QStringLiteral("grid.wav")));
+	QVERIFY(file.open(QIODevice::WriteOnly));
+	file.write(make_wav_of(48000 * 40, [](int i) { return i % 12000 < 200 ? 12000 : 0; }));
+	file.close();
+	snurra_cache_beats(file.fileName(), -1, snurra_beat_grid{ 12000, 0, 10, 48000 });
+	snurra_dj dj;
+	dj.resize(1400, 900);
+	snurra_media media;
+	media.path = file.fileName();
+	QVERIFY(dj.load(0, media));
+	dj.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&dj));
+	snurra_tile *deck = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChild<snurra_tile *>();
+	snurra_deck_waves *waves = dj.findChild<snurra_deck_waves *>(QStringLiteral("snurra-deck-waves"));
+	QVERIFY(deck && waves);
+	QTRY_VERIFY_WITH_TIMEOUT(deck->deck()->length() > 0, 3000);
+	QTRY_COMPARE_WITH_TIMEOUT(deck->beats().period, 12000.0, 10000);
+	QTRY_VERIFY_WITH_TIMEOUT(waves->columns(0) > 0, 10000);   /* its lane told of it */
+	deck->seek_by(7300000);
+	QTest::qWait(300);
+	const int64_t here = deck->frame_now();
+	QVERIFY(here > 48000 * 7);
+	dj.activateWindow();
+	QVERIFY(QTest::qWaitForWindowActive(&dj));
+	waves->set_grid_edit(0);
+	QCOMPARE(waves->grid_edit(), 0);
+	QVERIFY(waves->hasFocus());
+	/* D, deck A's play among the view's keys, is the grid edit's here:
+	 * the bar's one at the playhead, brought into the first bar, and the
+	 * deck still stopped. */
+	QVERIFY(!deck->playing());
+	QTest::keyClick(waves, Qt::Key_D);
+	QVERIFY(!deck->playing());
+	QTRY_VERIFY2(std::abs(deck->beats().first - double(here % 48000)) < 1.5, qPrintable(QStringLiteral("%1, not %2 (%3 at %4)").arg(deck->beats().first).arg(here % 48000).arg(deck->beats().period).arg(deck->beats().rate)));
+	const double one = deck->beats().first;
+	snurra_beat_grid kept;
+	QVERIFY(snurra_cached_beats(file.fileName(), -1, 48000, kept));
+	QVERIFY2(std::abs(kept.first - one) < 1e-6, qPrintable(QStringLiteral("%1 kept, %2 set").arg(kept.first).arg(one)));
+	QCOMPARE(kept.period, 12000.0);
+	/* A drag of 30 pixels slides it the zoom's seconds a pixel. */
+	const QRect lane(0, 0, waves->width(), waves->height() / std::max(1, waves->deck_count()));
+	const double moved = 30 * waves->span() / lane.width() * 48000;
+	const QPoint from(lane.center().x() - 60, lane.center().y());
+	QTest::mousePress(waves, Qt::LeftButton, {}, from);
+	QMouseEvent dragged(QEvent::MouseMove, QPointF(from + QPoint(30, 0)), waves->mapToGlobal(QPointF(from + QPoint(30, 0))), Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+	QApplication::sendEvent(waves, &dragged);
+	QTest::mouseRelease(waves, Qt::LeftButton, {}, from + QPoint(30, 0));
+	const double slid = std::fmod(one + moved, 48000);
+	QVERIFY2(std::abs(deck->beats().first - slid) < 1.5, qPrintable(QStringLiteral("%1, not %2").arg(deck->beats().first).arg(slid)));
+	/* The scans hold it as the hand's. */
+	const snurra_scans known = snurra_known_scans(file.fileName());
+	QVERIFY(known.value(QStringLiteral("beats")).value.value(QLatin1String("hand")).toBool());
+	snurra_beat_grid scanned;
+	QVERIFY(snurra_grid_of(known, 48000, scanned));
+	QVERIFY2(std::abs(scanned.first - deck->beats().first) < 1e-6, qPrintable(QString::number(scanned.first)));
+	/* Taken back: the downbeat's grid again, for the file too. */
+	QVERIFY(waves->grid_undo());
+	QTRY_VERIFY(std::abs(deck->beats().first - one) < 1.5);
+	QVERIFY(snurra_cached_beats(file.fileName(), -1, 48000, kept));
+	QVERIFY(std::abs(kept.first - one) < 1.5);
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
+}
+
+/*
  * The deck view's lanes as Traktor's (the holder, 2026-12-08): what has
  * played drawn as what is to come, the playhead red, and the deck's
  * marks on its lane as on its stripe -- the cue an orange point at the
@@ -16616,19 +16805,21 @@ void embed_test::a_beat_loop_plays_its_bars_again_seamlessly() {
 	QCOMPARE(deck->jump_step(false), QStringLiteral("16 bars"));
 	/* The grid moved by hand (paused, so where it is holds still): a
 	 * beat here, 10 ms later, twice the BPM about the beat nearest; kept
-	 * for the file, as a deck made later reads it. */
+	 * for the file, as a deck made later reads it. The first beat is a
+	 * bar's one, so it is kept within the first bar, not the first beat:
+	 * the beat set here stays the one, and twice the beats keep it. */
 	const int64_t here = deck->frame_now();
 	deck->beat_here();
-	QCOMPARE(deck->beats().first, double(here % 24000));
+	QCOMPARE(deck->beats().first, double(here % 96000));
 	deck->move_beats(10);
-	QCOMPARE(deck->beats().first, double((here + 480) % 24000));
+	QCOMPARE(deck->beats().first, double((here + 480) % 96000));
 	deck->scale_beats(2);
 	QCOMPARE(deck->beats().period, 12000.0);
-	QCOMPARE(deck->beats().first, double((here + 480) % 12000));
+	QCOMPARE(deck->beats().first, double((here + 480) % 48000));
 	snurra_beat_grid kept;
 	QVERIFY(snurra_cached_beats(file.fileName(), -1, 48000, kept));
 	QCOMPARE(kept.period, 12000.0);
-	QCOMPARE(kept.first, double((here + 480) % 12000));
+	QCOMPARE(kept.first, double((here + 480) % 48000));
 	deck->scale_beats(0.5);
 	QCOMPARE(deck->beats().period, 24000.0);
 

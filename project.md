@@ -1255,7 +1255,10 @@ a phone could never identify). **Identify**, a button in the
   Of Burden", a continuous breaks mix read at 81.75 BPM where the holder
   hears 163.5 -- its kick and snare both on the slow beat, half-beats
   of kick between, so no rule from the sound tells one from the other;
-  "Twice the BPM" on the BPM's right-click is the answer, now kept). A
+  "Twice the BPM" on the BPM's right-click is the answer, now kept).
+  The decks' lanes edit it by hand too, dragged, tapped, its one put at
+  the playhead (#decks-against-market); its first beat is kept within
+  the first bar, the bar's one, not the first beat. A
   file's size or time changed -- its sound or only its tags -- every
   value of it is worked out again. A deck loaded a
   second time has its grid at once (a test kick: 196 ms found, 1 ms
@@ -3125,18 +3128,55 @@ than the rows they replaced. Tested in
 window, every deck's buttons whole, the crossfader and the music in
 sight).
 
+**The grid edited on the lane by hand, 2026-12-25** (rekordbox's grid
+edit, Traktor's grid tools, Serato's grid edit): "GRID" after a lane's
+beat lights, "Edit its grid" on its right-click, or G with the lanes in
+focus puts that deck's lane in the mode, framed in the deck's colour,
+its bars drawn in it and its beats stronger. The lanes are a Tab stop
+now, the lane the keys act on framed, and the mode gives them the
+focus; a click does not, so a scratch leaves the keys where they were.
+With the focus, the grid edit's keys come before the view's own
+(`snurra_deck_waves::takes_key`), as a text field's typing does: G is
+Mixxx's crossfader, D deck A's play, T its listen, Z a pad. There a drag slides the grid under
+the hand, the zoom's seconds a pixel, drawn with the hand and kept as
+one change when let go -- outside the mode a drag scratches, as before;
+"1 HERE" or D puts the bar's one at the playhead; "TAP" or T sets the
+tempo from the fourth tap on, the mean of the last eight, heard at the
+deck's tempo (taps 0.4 s apart on a deck at 1.25 are a beat of 0.5 s of
+the track), a gap of 2 s beginning the count again; "-" and "+" move it
+0.01 BPM, with Ctrl 0.1, the beat at the playhead held where it is
+heard and in its place in the bar; the arrows slide it 1 ms, with Ctrl
+10; "UNDO" or Z takes back the mode's changes one by one, a run of taps
+being one; Escape or G leaves it. Each change is the deck's grid set by
+hand (`snurra_tile::set_grid_by_hand`), kept as the menu's are (`hand/`
+in `beats.ini`, sec 3a's *A grid set by hand*), and so laid over the
+scans and written beside the music with them (#scans). **The first beat
+is now kept within the track's first bar, not its first beat**: brought
+into [0, a beat) as it was, the bar's one set anywhere fell back to the
+track's first beat, and the lanes' bars and the head's count with it.
+"Twice the BPM" keeps the one where it was, which is a beat still.
+Rejected: a grid change written at each pixel of a drag (a write and a
+log line a pixel, and an undo a pixel); a tempo from two taps (a tap is
+some 20 ms off, which two make 8 % at 128 BPM). Tested in
+`the_grid_is_edited_by_hand_on_its_lane` (the lane alone: a drag of 25
+px is 0.5 s at 50 px a second, the downbeat, the taps, a nudge about the
+beat at the playhead, five undos in turn, the buttons) and
+`a_grid_edited_on_a_lane_is_kept_for_the_file` (on the decks: the
+deck's grid, `beats.ini` and the scans hold each change, and its undo).
+
 **Open, ranked by what a DJ misses most, each with its cost:**
 
-1. The grid edited on the lane by hand: dragged, a downbeat set where
-   the pointer is, tapped (Serato's grid edit, Traktor's grid tick) --
-   medium; today it is the tile's menu, 10 ms at a time.
-2. A platter, the record's turn drawn on the head (Serato, Traktor) --
+1. A platter, the record's turn drawn on the head (Serato, Traktor) --
    small; whether it earns its room is the holder's.
-3. Phrase colours on the lanes, intro, verse, chorus (rekordbox) --
+2. Phrase colours on the lanes, intro, verse, chorus (rekordbox) --
    medium, from the parts snurra already finds (`#parts`). The beat
    counter's phrase is the grid's eight bars from the first beat, not the
    parts': a track whose phrases do not begin there counts them out of
    step, as *fill every* once did.
+3. The grid edit's buttons are drawn at the beat lights' height, some
+   11 px: a mouse's size, and on a phone a finger's only by the three
+   pixels round each a press is given; a phone's lane wants them
+   larger -- small.
 4. Four decks on a phone: C and D now show the section A and B do and
    are sized for a finger, but four in 683 px leave the cues' pads a few
    pixels high -- the phone's layouts were drawn for two.

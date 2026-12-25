@@ -4347,14 +4347,33 @@ bool snurra_tile::match_key(int theirs) {
 	return false;
 }
 
-/* The first beat brought into [0, a beat), shown, and kept for the file. */
+/* The first beat brought into the track's first bar, shown, and kept for
+ * the file. A bar, not a beat: the first beat is a bar's one, which the
+ * lanes' bars and the head's count go by, and brought into [0, a beat)
+ * it was the track's first beat again, whatever beat had been set as
+ * the one. */
 void snurra_tile::keep_beats(snurra_beat_grid grid) {
 	if (!grid.valid()) return;
-	grid.first = std::fmod(grid.first, grid.period);
-	if (grid.first < 0) grid.first += grid.period;
+	const double bar = 4 * grid.period;
+	grid.first = std::fmod(grid.first, bar);
+	if (grid.first < 0) grid.first += bar;
 	set_beats(grid);
 	const QString source = m_state.sound_source();
 	if (QFileInfo(source).isFile()) snurra_keep_hand_beats(source, m_state.audio_track, grid);
+}
+
+void snurra_tile::set_grid_by_hand(double first_seconds, double beat_seconds) {
+	if (beat_seconds <= 0 || !std::isfinite(first_seconds) || !std::isfinite(beat_seconds)) {
+		qCWarning(tile_beats_log, "%s: a grid by hand refused, its beat %g s, its first %g s", qUtf8Printable(m_state.source), beat_seconds, first_seconds);
+		return;
+	}
+	snurra_beat_grid grid = m_grid;
+	if (grid.rate <= 0) grid.rate = std::max(1, m_deck->rate());
+	grid.first = first_seconds * grid.rate;
+	grid.period = beat_seconds * grid.rate;
+	qCInfo(tile_beats_log, "%s: the grid set by hand on its lane, %.3f BPM, its first beat at %.4f s", qUtf8Printable(m_state.source), 60 / beat_seconds,
+	       first_seconds);
+	keep_beats(grid);
 }
 
 /* On the frame heard now, in the grid's own frames (its rate the deck's
@@ -4383,7 +4402,10 @@ void snurra_tile::scale_beats(double factor) {
 	const double here = double(frame_now()) * scale;
 	const double held = grid.first + std::round((here - grid.first) / grid.period) * grid.period;
 	grid.period /= factor;
-	grid.first = held;
+	/* The bar's one where it was, where it is a beat still -- twice the
+	 * beats it always is; else on the beat held. */
+	const double on = (held - grid.first) / grid.period;
+	if (std::abs(on - std::round(on)) > 1e-6) grid.first = held;
 	keep_beats(grid);
 }
 

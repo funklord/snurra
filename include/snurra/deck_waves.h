@@ -78,6 +78,8 @@ public:
 		/* A mix's tracks, where it has a tracklist; and how long it is. */
 		const std::vector<snurra_chapter> *chapters = nullptr;
 		double length = 0;
+		/* The deck's tempo, 1 as recorded: what a tap is heard at. */
+		double tempo = 1;
 	};
 
 	explicit snurra_deck_waves(QWidget *parent = nullptr);
@@ -165,6 +167,51 @@ public:
 	/* The colour a deck is known by, here and on its deck. */
 	static QColor colour_of(int deck);
 
+	/*
+	 * The grid edited by hand on a lane (project.md #decks-against-market,
+	 * rekordbox's grid edit and Traktor's grid tools): "GRID" at a lane's
+	 * start, its menu, or G with the lanes in focus puts that deck's lane
+	 * in the mode, framed, where
+	 *
+	 *   a drag      slides the grid under the hand, the zoom's seconds a
+	 *               pixel, as one change let go;
+	 *   1 HERE, D   puts the bar's one where the playhead is;
+	 *   TAP, T      sets the tempo from the taps, from the fourth on,
+	 *               heard at the deck's tempo;
+	 *   -, +        the tempo 0.01 BPM down or up (with Ctrl 0.1), the
+	 *               beat under the playhead held;
+	 *   arrows      the grid 1 ms earlier or later (with Ctrl 10 ms);
+	 *   UNDO, Z     the last change made in the mode taken back;
+	 *   Esc, G      out of it, its changes kept.
+ *
+ * The keys are taken before the view's (dj.cpp's take_key), whose D, T, Z
+ * and G are a deck's play, listen, pad and the crossfader.
+	 *
+	 * Each change is a grid the deck keeps by hand (on_grid; tile.h's
+	 * set_grid_by_hand), in seconds of the track.
+	 */
+	void set_grid_edit(int deck);   /* -1 for none; the lanes take the focus */
+	/* Whether a key is the grid edit's, before the view's own keys: G
+	 * with the lanes in focus, and in the mode its keys -- the lanes
+	 * have the focus only by Tab or by the mode, never by a scratch, so
+	 * a key they take is one the person meant for them, as a text
+	 * field's typing is. */
+	bool takes_key(const class QKeyEvent &key) const;
+	int grid_edit() const { return m_grid_deck; }
+	std::function<void(int deck, double first_seconds, double beat_seconds)> on_grid;
+	/* The grid edit's acts on the deck in the mode, none outside it. */
+	void grid_downbeat();
+	void grid_tempo_by(double bpm);
+	void grid_slide(double seconds);
+	/* A tap, `at` seconds on any clock that runs on (the keyboard's and a
+	 * click's, the widget's own). */
+	void grid_tap(double at);
+	bool grid_undo();
+	/* The drawn buttons of a lane's grid edit: 0 GRID, then 1 HERE, TAP,
+	 * -, +, UNDO, shown only in the mode. */
+	enum grid_button { grid_toggle, grid_here, grid_tap_button, grid_slower, grid_faster, grid_undo_button, grid_buttons };
+	QRectF grid_button_rect(int deck, int button) const;
+
 protected:
 	bool event(QEvent *event) override;
 	void paintEvent(QPaintEvent *event) override;
@@ -174,6 +221,7 @@ protected:
 	void mouseReleaseEvent(QMouseEvent *event) override;
 	void contextMenuEvent(QContextMenuEvent *event) override;
 	void hideEvent(QHideEvent *event) override;
+	void keyPressEvent(QKeyEvent *event) override;
 	QSize sizeHint() const override;
 
 private:
@@ -211,10 +259,22 @@ private:
 		if (deck >= int(m_generations.size())) m_generations.resize(size_t(deck) + 1, 0);
 		++m_generations[size_t(deck)];
 	}
+	/* The grid edit: the deck in it, -1 none; the grids it made, for
+	 * undo; a drag's slide while the hand is down; the taps so far. */
+	int m_grid_deck = -1;
+	int m_chosen = 0;             /* the lane last pressed: G's */
+	std::vector<std::pair<double, double>> m_grid_undo;   /* first, beat */
+	int m_sliding = -1;
+	double m_slide_from = 0, m_slide = 0;
+	std::vector<double> m_taps;
+	QElapsedTimer m_tap_clock;
+	void set_grid(int deck, double first, double beat, bool undoable = true);
+	bool grid_now(deck &where) const;
 	int m_held = -1;              /* the deck under the hand */
 	double m_held_from = 0;       /* where along its lane the hand went down */
 	double m_held_seconds = 0;    /* and where its record was then */
 	void paint_lights(class QPainter &painter, const QRectF &where, const lights_t &lights, const QString &name) const;
+	void paint_grid_edit(class QPainter &painter, int index, const QRect &lane);
 	void paint_lane(class QPainter &painter, int index, const deck &where, double along, double across);
 };
 

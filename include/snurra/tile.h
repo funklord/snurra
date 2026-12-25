@@ -246,6 +246,10 @@ public:
 	void beat_here();
 	void move_beats(double ms);
 	void scale_beats(double factor);
+	/* The grid set by hand from the decks' lanes (deck_waves.h, its grid
+	 * edit): its first beat and a beat's length, in seconds of the track
+	 * -- a bar's one where the first beat is. Kept as the menu's are. */
+	void set_grid_by_hand(double first_seconds, double beat_seconds);
 	/* A player in this tile (a deck's, sec 3f): its tracks in timeline
 	 * order, 0 where it holds none. */
 	int player_tracks() const { return int(m_player_order.size()); }
