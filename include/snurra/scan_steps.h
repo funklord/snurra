@@ -28,6 +28,8 @@
  *              and genre_parts, each from (s) and its bands
  *   genre      genre, family, likeliest, sure (genre.h); parts, each those
  *              and from (s), where the genre moves within the track
+ *   energy     level, 1 to 10, score and its parts, each 0 to 1 (energy.h);
+ *              parts, each [from s, level], where it moves within the track
  */
 const snurra_scan_pipeline &snurra_scan_all();
 

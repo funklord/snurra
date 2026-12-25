@@ -119,13 +119,13 @@ constexpr int TITLE_ROLE = Qt::UserRole + 5;  /* a file's own: its tag's title, 
 #ifdef CONFIG_SNURRA_KNOWN
 constexpr double SHORTEST_SET_S = 12 * 60;
 #endif
-enum { NAME, ARTIST, BPM, KEY, FOLDER, CATCHY, RELEASED, ALBUM, GENRE, LENGTH, LIKE, PLAYS, PLAYED, ADDED, RATING, COLOUR, COMMENT, LABEL, REMIXER, BITRATE, TYPE, COLUMNS };
+enum { NAME, ARTIST, BPM, KEY, FOLDER, CATCHY, RELEASED, ALBUM, GENRE, LENGTH, LIKE, PLAYS, PLAYED, ADDED, RATING, COLOUR, COMMENT, LABEL, REMIXER, BITRATE, TYPE, ENERGY, COLUMNS };
 /* Their names in the settings: library/fields, those chosen, in their
  * order, once the person has chosen. */
-constexpr const char *FIELD[COLUMNS] = { "name", "artist", "bpm", "key", "folder", "catchy", "released", "album", "genre", "length", "like", "plays", "played", "added", "rating", "colour", "comment", "label", "remixer", "bitrate", "type" };
+constexpr const char *FIELD[COLUMNS] = { "name", "artist", "bpm", "key", "folder", "catchy", "released", "album", "genre", "length", "like", "plays", "played", "added", "rating", "colour", "comment", "label", "remixer", "bitrate", "type", "energy" };
 const QString FIELDS_KEY = QStringLiteral("library/fields");
 /* How wide each is made, in the letter M: a key is "12A Dbm". */
-constexpr int LETTERS[COLUMNS] = { 20, 12, 4, 7, 12, 6, 7, 12, 8, 4, 7, 4, 8, 8, 5, 6, 16, 10, 10, 5, 4 };
+constexpr int LETTERS[COLUMNS] = { 20, 12, 4, 7, 12, 6, 7, 12, 8, 4, 7, 4, 8, 8, 5, 6, 16, 10, 10, 5, 4, 5 };
 constexpr int LISTED_MOST = 50000;            /* tunes listed */
 constexpr int LOOK_AGAIN_MS = 15000;
 constexpr int LOOKED_AT_MOST = 200000;        /* files looked at, a disk's worth */
@@ -225,6 +225,20 @@ void scans_into(snurra_tags &tags, const QString &path) {
 	for (const snurra_sound_parts::genre_t &part : parts.genres)
 		genres << snurra_library::tr("%1 from %2").arg(part.genre.isEmpty() ? snurra_library::tr("no one genre") : part.genre).arg(when(part.from));
 	tags.sounds_like_parts = years.join(QStringLiteral(", "));
+	/* How much energy it has (energy.h), 1 to 10, its parts said. */
+	const snurra_scanned energy = known.value(QStringLiteral("energy"));
+	if (const int level = energy.value.value(QLatin1String("level")).toInt(); level > 0) {
+		tags.energy = level;
+		tags.guessed |= energy.tier == SNURRA_SCAN_QUICK ? snurra_tags::ENERGY : 0;
+		auto part = [&energy](const char *name) { return QString::number(qRound(energy.value.value(QLatin1String(name)).toDouble() * 100)); };
+		tags.energy_said = snurra_library::tr("Energy %1 of 10: loud %2, busy %3, its low end's strike %4, bright %5, its pace %6")
+		                           .arg(level)
+		                           .arg(part("loud"), part("busy"), part("strike"), part("bright"), part("pace"));
+		QStringList levels;
+		for (const QJsonValue &one : energy.value.value(QLatin1String("parts")).toArray())
+			levels << snurra_library::tr("%1 from %2").arg(one.toArray().at(1).toInt()).arg(when(one.toArray().at(0).toDouble()));
+		if (!levels.isEmpty()) tags.energy_said += QLatin1Char('\n') + snurra_library::tr("Within it: %1").arg(levels.join(QStringLiteral(", ")));
+	}
 	tags.genre_heard_parts = genres.join(QStringLiteral(", "));
 }
 
@@ -375,7 +389,8 @@ public:
 	 * own name before a colon looks in that column alone -- artist:daft,
 	 * key:8A (a whole key, so 1A is not 11A), key:~8A (what mixes with
 	 * it, the Camelot wheel's way), and by number bpm:124,
-	 * bpm:120-128, bpm:>120, released:1990-1999, catchy:>=60, like:<1980.
+	 * bpm:120-128, bpm:>120, released:1990-1999, catchy:>=60, like:<1980,
+	 * energy:>=7.
 	 * A name before a colon that is no column's is a word like any other.
 	 */
 	void set_words(const QString &words) {
@@ -531,14 +546,14 @@ protected:
 			const qint64 m = x.toLongLong(), n = y.toLongLong();
 			if ((m > 0) != (n > 0)) return (sortOrder() == Qt::AscendingOrder) == (n <= 0);
 			if (m != n) return m < n;
-		} else if (column == BPM || column == KEY || column == CATCHY || column == RELEASED || column == LENGTH || column == LIKE) {
+		} else if (column == BPM || column == KEY || column == CATCHY || column == RELEASED || column == LENGTH || column == LIKE || column == ENERGY) {
 			const QString x = left.data().toString();
 			const QString y = right.data().toString();
 			if (x.isEmpty() != y.isEmpty()) return (sortOrder() == Qt::AscendingOrder) == y.isEmpty();
 			if (column == BPM && x != y) return x.toDouble() < y.toDouble();
 			if ((column == RELEASED || column == LIKE) && x != y) return x < y;
 			if (column == LENGTH && x != y) return left.data(KEY_ROLE).toLongLong() < right.data(KEY_ROLE).toLongLong();
-			if (column == CATCHY) {
+			if (column == CATCHY || column == ENERGY) {
 				const int m = QString(x).remove(QLatin1Char('?')).toInt(), n = QString(y).remove(QLatin1Char('?')).toInt();
 				if (m != n) return m < n;
 			}
@@ -555,7 +570,7 @@ protected:
 private:
 	QList<term> m_terms;
 	QList<term> m_kept;   /* a smart playlist's */
-	static bool numeric(int column) { return column == BPM || column == CATCHY || column == RELEASED || column == LIKE || column == PLAYS || column == RATING || column == BITRATE || dated(column); }
+	static bool numeric(int column) { return column == BPM || column == CATCHY || column == ENERGY || column == RELEASED || column == LIKE || column == PLAYS || column == RATING || column == BITRATE || dated(column); }
 	static bool dated(int column) { return column == PLAYED || column == ADDED; }
 	/* Words at spaces, a quoted run one word without its quotes. */
 	static QStringList split(const QString &words) {
@@ -1225,12 +1240,12 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 	m_search->setAccessibleName(tr("Search the music"));
 	m_search->setToolTip(tr("Every word found in a tune's name, artist, folder, album, genre or year. \"Two words\" in quotes as they stand, "
 	                        "-word without it, and in one column: artist:name, key:8A, key:~8A for what mixes with it, bpm:124, bpm:120-128, bpm:>120, released:1990-1999, catchy:>=60, "
-	                        "plays:>3, played:<30d (within 30 days), -played:<1y, added:<2w, added:2026-12, rating:>=4, colour:red, comment:word, label:name, remixer:name, bitrate:>256, type:flac"));
+	                        "plays:>3, played:<30d (within 30 days), -played:<1y, added:<2w, added:2026-12, rating:>=4, colour:red, comment:word, label:name, remixer:name, bitrate:>256, type:flac, energy:>=7, energy:5-8"));
 	m_search->setClearButtonEnabled(true);
 	QPushButton *choose = new QPushButton(tr("Folder..."), this);
 	m_model = new QStandardItemModel(0, COLUMNS, this);
 	m_model->setHorizontalHeaderLabels({ tr("Name"), tr("Artist"), tr("BPM"), tr("Key"), tr("Folder"), tr("Catchy"), tr("Released"), tr("Album"), tr("Genre"), tr("Length"), tr("Sounds like"), tr("Plays"), tr("Last played"), tr("Added"), tr("Rating"), tr("Colour"),
-	                                    tr("Comment"), tr("Label"), tr("Remixer"), tr("Bitrate"), tr("Type") });
+	                                    tr("Comment"), tr("Label"), tr("Remixer"), tr("Bitrate"), tr("Type"), tr("Energy") });
 	/* What has come into the folder meanwhile: looked for while the list is
 	 * in sight, and at once when its window is come back to (event). */
 	QTimer *again = new QTimer(this);
@@ -3487,7 +3502,7 @@ void snurra_library::tagged(const std::vector<std::pair<QString, snurra_tags>> &
 		/* What a glance said, dimmed until all of the tune has been heard. */
 		auto guess = [this](QStandardItem *item, bool guessed) {
 			item->setData(guessed ? QVariant(QBrush(palette().color(QPalette::Disabled, QPalette::Text))) : QVariant(), Qt::ForegroundRole);
-			if (item->column() != CATCHY) item->setToolTip(guessed ? tr("Heard at a glance; scanned in full, it takes the place of this") : QString());
+			if (item->column() != CATCHY && item->column() != ENERGY) item->setToolTip(guessed ? tr("Heard at a glance; scanned in full, it takes the place of this") : QString());
 		};
 		if (QStandardItem *bpm = m_model->item(name->row(), BPM); bpm && tags.bpm > 0) {
 			bpm->setText(QString::number(tags.bpm, 'f', 1));
@@ -3506,6 +3521,11 @@ void snurra_library::tagged(const std::vector<std::pair<QString, snurra_tags>> &
 			catchy->setText(QString::number(tags.catchy) + (tags.catchy_sure ? QString() : QStringLiteral("?")));
 			catchy->setToolTip(tags.catchy_said);
 			guess(catchy, tags.guessed & snurra_tags::CATCHY);
+		}
+		if (QStandardItem *energy = m_model->item(name->row(), ENERGY); energy && tags.energy > 0) {
+			energy->setText(QString::number(tags.energy));
+			guess(energy, tags.guessed & snurra_tags::ENERGY);
+			energy->setToolTip(tags.energy_said + (tags.guessed & snurra_tags::ENERGY ? tr("; heard at a glance") : QString()));
 		}
 		if (QStandardItem *key = m_model->item(name->row(), KEY); key && tags.key >= 0) {
 			key->setText(snurra_key_name(tags.key));
@@ -3547,7 +3567,7 @@ void snurra_library::find_tempos() {
 			const QStandardItem *item = m_model->item(row, column);
 			return item->text().isEmpty() || item->data(Qt::ForegroundRole).isValid();
 		};
-		if (lacks(BPM) || lacks(KEY) || lacks(CATCHY) || lacks(LIKE)) wanted << m_model->item(row, NAME)->data(PATH_ROLE).toString();
+		if (lacks(BPM) || lacks(KEY) || lacks(CATCHY) || lacks(LIKE) || lacks(ENERGY)) wanted << m_model->item(row, NAME)->data(PATH_ROLE).toString();
 	}
 	if (wanted.isEmpty()) {
 		set_status(tr("Every tune listed has its tempo and key"));
@@ -4039,7 +4059,7 @@ void snurra_library::fit_columns() {
 		/* In a playlist that sort is its own order, kept however narrow. */
 		if (narrow && header->sortIndicatorSection() == FOLDER && crate().isEmpty()) m_view->sortByColumn(NAME, Qt::AscendingOrder);
 		header->setSectionHidden(CATCHY, narrow);
-		for (int column : { ALBUM, GENRE, LENGTH, LIKE, PLAYS, PLAYED, ADDED, COLOUR, COMMENT, LABEL, REMIXER, BITRATE, TYPE })
+		for (int column : { ALBUM, GENRE, LENGTH, LIKE, PLAYS, PLAYED, ADDED, COLOUR, COMMENT, LABEL, REMIXER, BITRATE, TYPE, ENERGY })
 			header->setSectionHidden(column, true);   /* once asked for */
 		header->setSectionHidden(RELEASED, width - fixed - letter * LETTERS[RELEASED] < letter * 20);
 		/* The stars where there is room for them too: the colour is before
@@ -4798,9 +4818,11 @@ bool snurra_library::current_part(qint64 &from_us, qint64 &to_us) const {
  * -- and where the one it is related to has no key, or no tempo, that
  * part is not asked. Ranked by how near: the tempo's distance counts
  * most, then a key other than its own, a genre other than its own, the
- * years apart (released, else the year it sounds like) and the
- * catchiness apart, those last three only where both are known, an
- * unknown counting as half way. Ties by name.
+ * years apart (released, else the year it sounds like) and the energy
+ * apart (#energy) -- the catchiness apart where either's energy is not
+ * known, as it stood in for it before there was one -- those last three
+ * only where both are known, an unknown counting as half way. Ties by
+ * name.
  */
 void snurra_library::relate_soon() {
 	if (!m_related_timer || !related_visible() || m_related_timer->isActive()) return;
@@ -4815,6 +4837,7 @@ struct related_of {
 	QString genre;
 	int year = 0;
 	int catchy = -1;
+	int energy = 0;
 };
 }   // namespace
 
@@ -4833,6 +4856,7 @@ void snurra_library::relate() {
 		bool sure = false;
 		const int catchy = QString(m_model->item(row, CATCHY)->text()).remove(QLatin1Char('?')).toInt(&sure);
 		if (sure) one.catchy = catchy;
+		one.energy = m_model->item(row, ENERGY)->text().toInt();
 		return one;
 	};
 	/* What they are to mix with. */
@@ -4910,8 +4934,16 @@ void snurra_library::relate() {
 			} else if (basis.year > 0) {
 				score += 0.25;
 			}
-			if (basis.catchy >= 0 && one.catchy >= 0) score += 0.5 * std::min(std::abs(basis.catchy - one.catchy), 50) / 50.0;
-			else if (basis.catchy >= 0) score += 0.25;
+			/* As much energy, where both are known: four steps apart as far
+			 * as two tunes' kinds are; else how catchy, as before. */
+			if (basis.energy > 0 && one.energy > 0) {
+				score += 0.5 * std::min(std::abs(basis.energy - one.energy), 4) / 4.0;
+				why << tr("energy %1").arg(one.energy);
+			} else if (basis.catchy >= 0 && one.catchy >= 0) {
+				score += 0.5 * std::min(std::abs(basis.catchy - one.catchy), 50) / 50.0;
+			} else if (basis.energy > 0 || basis.catchy >= 0) {
+				score += 0.25;
+			}
 			found.push_back({ score, one, why.join(QStringLiteral(", ")) });
 		}
 	}

@@ -262,7 +262,9 @@ struct snurra_tags {
 	/* Where those move within it (scan_steps.h, snurra_sound_parts), said
 	 * for a tooltip: "1968 from 0:00, 1994 from 3:20". Empty where one. */
 	QString sounds_like_parts, genre_heard_parts;
-	enum guess_t { BPM = 1, KEY = 2, CATCHY = 4, LIKE = 8 };
+	int energy = 0;        /* how much energy it has (energy.h), 1 to 10, 0 not known */
+	QString energy_said;   /* with its parts, for a tooltip */
+	enum guess_t { BPM = 1, KEY = 2, CATCHY = 4, LIKE = 8, ENERGY = 16 };
 	int guessed = 0;       /* which of those a glance said, the full scan to come */
 	int video = -1;        /* a picture that moves in it: 1, none: 0, not known: -1 */
 	/* Not tags: when the file came into the folder -- its birth, else its

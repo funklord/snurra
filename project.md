@@ -4266,13 +4266,14 @@ and with neither the pane says to scan it. **Ranked nearest first** by
 a sum: the tempo's distance (0 to 1 across the 6 %), half for a key
 other than its own, half for a genre other than its own, up to half for
 the years apart (released, else the year it sounds like; 20 years is
-the whole half) and up to half for the catchiness apart (50 points the
-whole) -- the last three only where both are known, an unknown counting
-a quarter, so a near tune with tags ranks above one without. Ties by
-name; thirty at most. There is no energy level yet (#browser-beside-others,
-8), so catchiness stands nearest it. Each row's tooltip says why: the
-key, the tempo off and whether at its half or double, the genre, the
-years. Double-clicked or Enter, asked to play as the list's rows are,
+the whole half) and up to half for the energy apart (#energy; four
+steps the whole) -- the last three only where both are known, an
+unknown counting a quarter, so a near tune with tags ranks above one
+without. Ties by name; thirty at most. **Where either's energy is not
+known yet, the catchiness apart stands in for it** (50 points the
+whole), as it did for all of them before there was an energy level
+(2026-12-25). Each row's tooltip says why: the key, the tempo off and
+whether at its half or double, the genre, the years, the energy. Double-clicked or Enter, asked to play as the list's rows are,
 so the deck view loads a deck; dragged, the snurra files type as the
 list's, not for a finger. Its right-click has "Search for these": the
 words `key:~8A bpm:116.5-131.5` (#browser-search) put in the search,
@@ -4504,8 +4505,11 @@ first, with a cost:**
 7. Playlist folders (subcrates: Serato, rekordbox, Traktor) -- **done
    2026-12-25** (#playlist-folders), directories under the playlists'
    folder, nested in the menus; the Traktor tree's half is open.
-8. Energy level (Mixed In Key, Engine DJ's) -- a scan step; days, and
-   a measure to choose first.
+8. Energy level (Mixed In Key, Engine DJ's) -- **done 2026-12-25**
+   (#energy), a scan step of what the full scan heard already, 1 to 10
+   as Mixed In Key's, per part where the sound moves; an Energy column,
+   `energy:>=7`, the related pane's nearness and "Energy 7" in the
+   rekordbox file's comments, as Mixed In Key writes it.
 9. History exported as a tracklist with times (Serato, rekordbox) --
    **done 2026-12-25** (#history-export), as text, CSV or .m3u8, the
    times kept in the crate as HLS keeps a segment's.
@@ -4519,8 +4523,8 @@ in every metric"):
 4, the related pane, came next by the same ranking, and is done
 (#related-pane); then 5, 6, 7, 9 and 10, done 2026-12-25 (#prepare-list,
 #library-tag-columns, #playlist-folders, #history-export,
-#browser-zoom). 8, an energy level, is what is left of the ten, with a
-measure still to choose; and of 7 the Traktor tree's half.
+#browser-zoom). 8, an energy level, done the same day (#energy); of the
+ten, what is left is 7's Traktor tree.
 
 **The browser's folders, a slot of the view (the same day):** `folders`
 is the file system's folders as a tree (`snurra_library_folders`),
@@ -6978,6 +6982,7 @@ a version for each way, raised when it would come out differently.
 | lyrics | lyrics | the file; in full, stems | a file beside it, its tags | Whisper; asked for |
 | catchiness | catchy | repeats, key, voice, lyrics | from those | from those |
 | year | year | the file | the two pieces | all of it |
+| energy | energy | year (its bands), loudness, beats, repeats | from those | from those, and each part's (#energy) |
 
 **What makes a better input count**: a value is kept with a stamp of what it
 was made from -- each input's tier, version, own stamp and content -- and is
@@ -7775,6 +7780,111 @@ by: the year's decades and the genre's 0.4 margin, which names a family
 for a fifth of the holder's tunes, find little in a mix of one kind of
 music. What would find more is a better genre network (#genre's next
 steps), not other windows.
+
+### A tune's energy, 1 to 10 {#energy}
+
+Status:  settled 2026-12-25
+Decides: energy-measure
+
+The last of the browser's ten against the foremost DJ programs
+(#browser-beside-others, 8): Mixed In Key's Energy Level, which DJs
+carry into rekordbox, Serato and Engine through its comments and
+colours, and which the related tunes stood in for with catchiness until
+now. `energy.h`, a scan step `energy` (#scans) made of what the full
+scan has heard already -- **no sound read again** -- kept in the store
+and beside the tune as every value is, version 1.
+
+**What the others measure.** Mixed In Key: a 1 to 10 scale, lower
+relaxed and higher intense, "how danceable" in its own guides; its
+pages say brighter hats and percussion, sharper synths, a more intense
+arrangement and the frequency content raise it, and a 2014 review that
+it listens for hat patterns and the white noise of build-ups. It is
+patented (US 8,865,993, "Musical composition processing system for
+processing musical composition for energy level", Vorobyev and Douglas,
+2014); the claims were not read, and the weighing is not published
+anywhere found (looked up 2026-12-25). From memory, not re-read: the
+Echo Nest's and Spotify's "energy", 0 to 1, "a perceptual measure of
+intensity and activity ... fast, loud, and noisy", from dynamic range,
+perceived loudness, timbre, onset rate and general entropy; and the
+research on music heard as arousing -- Schubert (2004), Gabrielsson and
+Lindstroem's review, Eerola, Lartillot and Toiviainen (ISMIR 2009),
+whose three dimensions have "energy arousal" as one -- which ranks
+loudness first, then tempo and the rate of events, then a bright timbre.
+Engine DJ's and rekordbox's own energy were not looked up; what this
+replaces is Mixed In Key's number in their comments.
+
+**The measure**, five parts each 0 to 1 and weighed in that order:
+
+- **loud** 0.30: the hearing's integrated LUFS, -20 to -6.
+- **busy** 0.20: how much the 27 Bark bands change from one 23 ms frame
+  to the next against their own mean, weighed by each band's share --
+  the year step's bands (#sounds-like), their fourth number, kept since
+  year version 2. The onset rate's stand-in, and the hats Mixed In Key
+  listens for.
+- **pace** 0.20: the tempo, 70 to 140 BPM, times the beat's clarity
+  (the repeats' pulse, 4 to 14): an ambient piece whose detector still
+  says 120 has none.
+- **strike** 0.15: the same change below 200 Hz, by how much lies there
+  -- a kick on a full bass, where a pad's held bass has none.
+- **bright** 0.15: the share above 2.7 kHz, as a logarithm, -5 to -1.5:
+  hats, cymbals, noise.
+
+The level is 1 plus nine times their sum, rounded. **Each range is the
+holder's tunes', about the tenth to the ninetieth of a hundred, widened
+a little** -- so a tune at the top of every part is 10 and at the bottom
+of each 1. The weights are the research's ranking put in numbers, not
+fitted: there are no ratings of the holder's tunes to fit them to.
+**Where the sound moves** (the year step's genre parts, #sound-parts),
+each part is weighed by its own bands with the whole's loudness and
+tempo, kept as `parts`, each [from s, level], one the same as the one
+before it that one's, and none where all is one. At a glance (#scans)
+it is made from the glance's bands and loudness, dimmed as every guess.
+
+**Rejected:** catchiness, which stood in for it and measures something
+else (#catchiness); the loudness's spread over time (EBU's loudness
+range or the short-term distribution) and an onset count from the beat
+detector, which would need the hearing step to keep more -- a new
+version of loudness and beats, every tune heard again -- where this
+needs nothing heard again; a model taught on listeners' arousal ratings
+(DEAM, MediaEval's 1,802 excerpts) or AcousticBrainz's mood classifiers,
+which would be measured rather than ranked but need their audio and
+features remade here -- the next step if the scale is found wrong; the
+genre's usual energy, which would be the genre's guess twice; a
+spectral centroid in Hz, which says what the high share says.
+
+**Where it is used.** An Energy column, hidden until asked for (#library-tag-columns),
+its tooltip the parts and where it moves; searched and kept as smart
+playlists by `energy:>=7`, `energy:5-8` (#browser-search,
+#smart-playlists); in the related tunes, the energy apart in place of
+the catchiness apart, the catchiness still where either's energy is not
+known (#related-pane); and in the rekordbox file written for other
+programs, "Energy 7" first in the comments, as Mixed In Key writes it
+there (`scan_export.h`, #scans). "Find tempos" counts a tune without one as not
+done.
+
+**Judged on made music** (`a_quiet_pad_has_little_energy_and_a_full_beat_much`):
+a quiet held chord is 1; a soft kick and snare at 90 BPM over it at a
+middling level between; a full four-to-the-floor at 128 -- kick, bass
+between, clap, sixteenth hats, an open hat, a chord stabbed on the
+eighths -- 7 or more. And `where_the_energy_moves_the_scan_keeps_its_parts`:
+the pad's bands then the beat's are two parts, low then high.
+**On the holder's music, 2026-12-25** (`the_energy_of_files_named`, 99
+tunes, 90 drawn at random from the collection and nine named, read only,
+the cache in scratch): levels 1 to 10 were 0, 1, 2, 8, 14, 39, 31, 4, 0,
+0 -- a dance collection, its middle 6. The calm end: Caldera's
+"Reflections of Don Quixote" (1979) 2, the Lou Stein Trio (Easy Tempo)
+3, Eelke Kleijn's "Harpy" 3, a LocoRoco jingle 4, Bob Marley's "It's
+Alright" 4. The top: Nazca Nine's "Anglo Saxon 99" 8, three of the
+Balkan Club Nights 8, Infected Mushroom's "Yahel remix", Junkie XL's
+"Billy Club", Gesaffelstein's "Nameless", Terranova's "Labrador" and
+Mark Knight's "All 4 Love" 7. Two DJ sets, Richie Hawtin's Boiler Room
+and Tita Lau's, each found two parts a level apart. **What it gets
+wrong:** an old master is quieter, so Bob Marley's and the Prodigy's
+1992 "Hyperspeed" (6) stand lower than they feel; Camo and Krooked's
+"Climax", drum and bass at 175, is 6 -- its reese bass held under the
+break reads as little change. Loudness is a third of the number, as in
+the research; whether to take the mastering era out of it is the
+holder's to say.
 
 ### What a phone's app was doing, written down {#hang-watch}
 

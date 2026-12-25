@@ -37,6 +37,7 @@
 #include "snurra/source.h"
 #include "snurra/genre.h"
 #include "snurra/year.h"
+#include "snurra/energy.h"
 #include "test_bytes.h"
 
 namespace {
@@ -84,6 +85,9 @@ private slots:
 	void the_year_is_told_by_the_sound_alone();
 	void the_genre_is_made_from_the_bands_the_year_kept();
 	void where_the_year_and_genre_move_the_scan_keeps_their_parts();
+	void a_quiet_pad_has_little_energy_and_a_full_beat_much();
+	void where_the_energy_moves_the_scan_keeps_its_parts();
+	void the_energy_of_files_named();
 	void the_scanner_glances_first_and_scans_in_full_behind();
 	void a_library_is_scanned_ahead_and_its_lyrics_heard_last();
 	void a_program_left_while_it_scans_ends();
@@ -440,6 +444,163 @@ void scan_test::the_year_is_told_by_the_sound_alone() {
 	QCOMPARE(snurra_sounds_like(brief, 44100).year, 0);
 }
 
+namespace {
+/*
+ * Music made for the energy (energy.h), 48 kHz: a quiet pad, a held minor
+ * chord swelling slowly and nothing struck; a groove at 90 BPM, a soft
+ * kick and snare over the pad at a middling level; and a peak-time one at
+ * 128, a kick on every beat with a bass between them, a clap on two and
+ * four, sixteenth hats and an open one on the off-beat, the chord struck
+ * on every eighth, near full scale.
+ */
+enum energy_made_t { QUIET_PAD, MIDDLE_GROOVE, FULL_BEAT };
+int energy_made(energy_made_t kind, int i) {
+	const double t = double(i) / 48000;
+	double pad = 0;
+	for (double hz : { 220.0, 261.63, 329.63 }) pad += std::sin(2 * M_PI * hz * t) + 0.3 * std::sin(2 * M_PI * 2 * hz * t);
+	pad *= 0.5 + 0.5 * std::sin(2 * M_PI * t / 8);
+	if (kind == QUIET_PAD) return int(500 * pad);
+	const double bpm = kind == FULL_BEAT ? 128 : 90, beat = 60 / bpm, in = std::fmod(t, beat);
+	const int which = int(t / beat);
+	/* A noise of its own, the same each run. */
+	auto noise = [](int at) { return double(int32_t(uint32_t(at) * 2654435761u)) / 2147483648.0; };
+	const double kick = std::exp(-in / 0.12) * std::sin(2 * M_PI * (45 + 120 * std::exp(-in / 0.015)) * in);
+	const double snare = which % 2 ? std::exp(-in / 0.06) * noise(i) : 0;
+	if (kind == MIDDLE_GROOVE) return int(2500 * pad + 9000 * kick + 3000 * snare);
+	const double sixteenth = beat / 4, in_sixteenth = std::fmod(t, sixteenth);
+	const double hat = std::exp(-in_sixteenth / 0.012) * (noise(i) - noise(i - 1));
+	const double off = std::fmod(t + beat / 2, beat), open = std::exp(-off / 0.08) * (noise(i + 7) - noise(i + 6));
+	const double bass = off < beat / 2 ? std::tanh(3 * std::sin(2 * M_PI * 55 * t)) * std::exp(-off / 0.2) : 0;
+	/* The chord struck on every eighth, not held: a stab. */
+	const double stab = pad * std::exp(-std::fmod(t, beat / 2) / 0.05);
+	return std::clamp(int(9000 * stab + 26000 * kick + 12000 * bass + 12000 * snare + 8000 * hat + 8000 * open), -32767, 32767);
+}
+
+QString write_energy_made(const QTemporaryDir &dir, energy_made_t kind, int seconds) {
+	const QString path = dir.filePath(QStringLiteral("made %1.wav").arg(int(kind)));
+	QFile file(path);
+	if (!file.open(QIODevice::WriteOnly)) return QString();
+	file.write(make_wav_of(48000 * seconds, [kind](int i) { return energy_made(kind, i); }));
+	return path;
+}
+
+const snurra_scan_step *energy_step() {
+	return snurra_scan_all().step_for(QStringLiteral("energy"));
+}
+}
+
+/*
+ * The energy step reads no sound: the year's bands, the hearing's
+ * loudness and its beat. Scanned in full, a quiet pad is a warm-up's 1 to
+ * 3, a full four-to-the-floor at 128 a peak's 7 and over, and a soft
+ * groove at 90 between them; and a year kept without its bands, as
+ * before they were kept, gives none.
+ */
+void scan_test::a_quiet_pad_has_little_energy_and_a_full_beat_much() {
+	const snurra_scan_step *step = energy_step();
+	QVERIFY(step);
+	QVERIFY(step->needs.contains(QStringLiteral("year")) && step->needs.contains(QStringLiteral("loudness")) && step->uses.contains(QStringLiteral("beats")));
+	QTemporaryDir dir;
+	int levels[3] = {};
+	for (energy_made_t kind : { QUIET_PAD, MIDDLE_GROOVE, FULL_BEAT }) {
+		const QString path = write_energy_made(dir, kind, 60);
+		QVERIFY(!path.isEmpty());
+		snurra_scans known;
+		QVERIFY(snurra_scan_all().run(path, known, SNURRA_SCAN_FULL, { QStringLiteral("energy") }));
+		const snurra_scanned energy = known.value(QStringLiteral("energy"));
+		QCOMPARE(energy.tier, SNURRA_SCAN_FULL);
+		QCOMPARE(energy.version, SNURRA_ENERGY_VERSION);
+		levels[kind] = energy.value.value(QLatin1String("level")).toInt();
+		qInfo("%s: %s", kind == QUIET_PAD ? "the pad" : kind == MIDDLE_GROOVE ? "the groove" : "the beat", QJsonDocument(energy.value).toJson(QJsonDocument::Compact).constData());
+	}
+	QVERIFY2(levels[QUIET_PAD] >= 1 && levels[QUIET_PAD] <= 3, qPrintable(QString::number(levels[QUIET_PAD])));
+	QVERIFY2(levels[FULL_BEAT] >= 7, qPrintable(QString::number(levels[FULL_BEAT])));
+	QVERIFY2(levels[MIDDLE_GROOVE] > levels[QUIET_PAD] && levels[MIDDLE_GROOVE] < levels[FULL_BEAT], qPrintable(QString::number(levels[MIDDLE_GROOVE])));
+	snurra_scans old;
+	old.insert(QStringLiteral("year"), { SNURRA_SCAN_FULL, 1, QString(), { { QStringLiteral("year"), 1990 } } });
+	QHash<QString, QJsonObject> made;
+	QVERIFY(!step->full({ QStringLiteral("/nowhere.flac"), old, {} }, made));
+	QVERIFY(made.isEmpty());
+}
+
+/*
+ * Where what it sounds like moves (the year step's genre_parts), each
+ * part's energy by its own bands: a pad's two minutes then a full beat's,
+ * as a mix that builds, kept as [from, level] -- the second part high and
+ * the first low; and the same bands twice are one part, so none.
+ */
+void scan_test::where_the_energy_moves_the_scan_keeps_its_parts() {
+	const snurra_scan_step *step = energy_step();
+	QVERIFY(step);
+	QTemporaryDir dir;
+	auto bands_of = [&](energy_made_t kind) {
+		std::unique_ptr<snurra_source> source = snurra_open_source(write_energy_made(dir, kind, 40), SNURRA_YEAR_RATE, 0);
+		QJsonArray kept;
+		if (!source) return kept;
+		const snurra_bands_heard heard = snurra_hear_bands(*source, SNURRA_YEAR_RATE);
+		if (heard.known)
+			for (float v : heard.raw) kept.append(double(v));
+		return kept;
+	};
+	const QJsonArray pad = bands_of(QUIET_PAD), beat = bands_of(FULL_BEAT);
+	QCOMPARE(pad.size(), 135);
+	QCOMPARE(beat.size(), 135);
+	auto energy_of = [&](const QJsonArray &first, const QJsonArray &second) {
+		const QJsonArray parts{ QJsonObject{ { QStringLiteral("from"), 0 }, { QStringLiteral("bands"), first } }, QJsonObject{ { QStringLiteral("from"), 120 }, { QStringLiteral("bands"), second } } };
+		snurra_scans known;
+		known.insert(QStringLiteral("year"), { SNURRA_SCAN_FULL, SNURRA_YEAR_VERSION, QString(), { { QStringLiteral("year"), 2010 }, { QStringLiteral("bands"), second }, { QStringLiteral("genre_parts"), parts } } });
+		known.insert(QStringLiteral("loudness"), { SNURRA_SCAN_FULL, 1, QString(), { { QStringLiteral("lufs"), -9.0 }, { QStringLiteral("peak"), 0.9 } } });
+		known.insert(QStringLiteral("beats"), { SNURRA_SCAN_FULL, 3, QString(), { { QStringLiteral("period"), 48000 * 60 / 128.0 }, { QStringLiteral("first"), 0 }, { QStringLiteral("rate"), 48000 }, { QStringLiteral("bpm"), 128 }, { QStringLiteral("confidence"), 10 } } });
+		known.insert(QStringLiteral("repeats"), { SNURRA_SCAN_FULL, 1, QString(), { { QStringLiteral("pulse"), 10 }, { QStringLiteral("rate"), 48000 } } });
+		QHash<QString, QJsonObject> made;
+		return step->full({ QStringLiteral("/nowhere.flac"), known, {} }, made) ? made.value(QStringLiteral("energy")) : QJsonObject{};
+	};
+	const QJsonObject builds = energy_of(pad, beat), flat = energy_of(beat, beat);
+	qInfo("a pad then a beat: %s", QJsonDocument(builds).toJson(QJsonDocument::Compact).constData());
+	const QJsonArray parts = builds.value(QLatin1String("parts")).toArray();
+	QCOMPARE(parts.size(), 2);
+	QCOMPARE(parts[0].toArray().at(0).toDouble(), 0.0);
+	QCOMPARE(parts[1].toArray().at(0).toDouble(), 120.0);
+	QVERIFY(parts[0].toArray().at(1).toInt() < parts[1].toArray().at(1).toInt());
+	QCOMPARE(parts[1].toArray().at(1).toInt(), builds.value(QLatin1String("level")).toInt());
+	QVERIFY(!flat.isEmpty() && !flat.contains(QLatin1String("parts")));
+}
+
+/*
+ * The energy of each file listed in $SNURRA_ENERGY_FILES (one path a
+ * line), scanned in full with what it is made from -- how the scale was
+ * judged on a collection (project.md #energy). Nothing is written beside
+ * them: the scan is kept nowhere but this run's cache.
+ */
+void scan_test::the_energy_of_files_named() {
+	const QString list = qEnvironmentVariable("SNURRA_ENERGY_FILES");
+	if (list.isEmpty()) QSKIP("no $SNURRA_ENERGY_FILES");
+	QFile names(list);
+	QVERIFY(names.open(QIODevice::ReadOnly));
+	for (const QByteArray &line : names.readAll().split('\n')) {
+		const QString path = QString::fromUtf8(line).trimmed();
+		if (path.isEmpty()) continue;
+		snurra_scans known;
+		snurra_scan_all().run(path, known, SNURRA_SCAN_FULL, { QStringLiteral("energy") });
+		const QJsonObject energy = known.value(QStringLiteral("energy")).value;
+		const QJsonArray kept = known.value(QStringLiteral("year")).value.value(QLatin1String("bands")).toArray();
+		snurra_bands_heard bands;
+		if (kept.size() == 135) {
+			for (int i = 0; i < 135; ++i) bands.raw[size_t(i)] = float(kept[i].toDouble());
+			bands.known = true;
+		}
+		const snurra_energy_raw measured = snurra_energy_raw_of(bands);
+		std::printf("%2d  score %.3f loud %.2f busy %.2f strike %.2f bright %.2f pace %.2f | lufs %.1f busy %.3f strike %.3f bright %.2f bpm %.1f pulse %.2f | %s | %s\n",
+		            energy.value(QLatin1String("level")).toInt(), energy.value(QLatin1String("score")).toDouble(), energy.value(QLatin1String("loud")).toDouble(),
+		            energy.value(QLatin1String("busy")).toDouble(), energy.value(QLatin1String("strike")).toDouble(), energy.value(QLatin1String("bright")).toDouble(),
+		            energy.value(QLatin1String("pace")).toDouble(), known.value(QStringLiteral("loudness")).value.value(QLatin1String("lufs")).toDouble(-99), measured.busy,
+		            measured.strike, measured.bright, known.value(QStringLiteral("beats")).value.value(QLatin1String("bpm")).toDouble(),
+		            known.value(QStringLiteral("repeats")).value.value(QLatin1String("pulse")).toDouble(-1),
+		            qPrintable(QJsonDocument(energy.value(QLatin1String("parts")).toArray()).toJson(QJsonDocument::Compact)), qPrintable(path));
+		std::fflush(stdout);
+	}
+}
+
 /* A list in sight, then scanned in full: quick values come first and are
  * taken over, each said, and kept. */
 void scan_test::the_scanner_glances_first_and_scans_in_full_behind() {
@@ -522,6 +683,8 @@ void scan_test::what_is_found_is_written_for_other_programs() {
 	QCOMPARE(tracks[0].value("Name").toString(), QString("R&B \u00e5 <1>"));
 	QVERIFY(tracks[0].value("Location").toString().startsWith("file://localhost/") && tracks[0].value("Location").toString().endsWith("R%26B%20%C3%A5%20%3C1%3E.wav"));
 	QVERIFY(tracks[0].value("Comments").toString().contains("sounds like 1994 +-8"));
+	/* Its energy first, as Mixed In Key writes it there (#energy). */
+	QVERIFY2(QRegularExpression("^Energy [0-9]+, ").match(tracks[0].value("Comments").toString()).hasMatch(), qPrintable(tracks[0].value("Comments").toString()));
 	QVERIFY(!tracks[1].hasAttribute("AverageBpm"));   /* a guess is not given away */
 	QCOMPARE(tempos.size(), 1);
 	QCOMPARE(tempos[0].value("Bpm").toString(), QString("120.00"));

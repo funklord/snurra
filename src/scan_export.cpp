@@ -67,6 +67,9 @@ QByteArray snurra_rekordbox_xml(const QStringList &paths, const QString &name) {
 		if (const int score = known.value(QStringLiteral("catchy")).value.value(QLatin1String("score")).toInt(-1); score >= 0) notes << QStringLiteral("catchy %1").arg(score);
 		if (const QJsonObject year = known.value(QStringLiteral("year")).value; !year.isEmpty())
 			notes << QStringLiteral("sounds like %1 +-%2").arg(year.value(QLatin1String("year")).toInt()).arg(year.value(QLatin1String("spread")).toInt());
+		/* "Energy 7", as Mixed In Key writes it into a comment, which
+		 * rekordbox and the rest then search and sort by. */
+		if (const int energy = known.value(QStringLiteral("energy")).value.value(QLatin1String("level")).toInt(); energy > 0) notes.prepend(QStringLiteral("Energy %1").arg(energy));
 		say("Comments", notes.join(QStringLiteral(", ")));
 		say("Location", QStringLiteral("file://localhost") + QString::fromLatin1(QUrl::toPercentEncoding(file.absoluteFilePath(), "/")));
 		if (beats) {

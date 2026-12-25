@@ -147,6 +147,7 @@
 #include "snurra/node.h"
 #include "snurra/output.h"
 #include "snurra/scanner.h"
+#include "snurra/energy.h"
 #include "snurra/genre.h"
 #include "snurra/year.h"
 #include "snurra/beats.h"
@@ -448,6 +449,7 @@ private slots:
 	void what_is_in_sight_fills_in_at_a_glance_and_then_for_good();
 	void the_library_shows_each_tunes_key();
 	void the_library_shows_how_catchy_and_a_deck_jumps_to_its_hook();
+	void the_library_shows_each_tunes_energy_and_a_smart_playlist_keeps_by_it();
 	void a_tile_says_its_beat_and_key_as_heard();
 	void a_tile_says_the_key_of_the_part_it_plays();
 	void a_tile_says_the_year_and_genre_of_the_part_it_plays();
@@ -4623,6 +4625,16 @@ void embed_test::the_librarys_search_reads_columns_ranges_and_quotes() {
 	/* No column's name, or no number: words as typed. */
 	QCOMPARE(found("remix:"), QStringLiteral("Remix: Part 2"));
 	QCOMPARE(found("bpm:fast"), QString());
+	/* The energy (#energy, column 21), 1 to 10 as Mixed In Key's: by
+	 * number and range, a guess's "?" aside. */
+	const char *energies[] = { "night drive", "8", "drive slow", "5", "Remix: Part 2", "2" };
+	for (int at = 0; at < model->rowCount(); ++at)
+		for (size_t e = 0; e < std::size(energies); e += 2)
+			if (model->item(at, 0)->text() == QLatin1String(energies[e])) model->item(at, 21)->setText(QLatin1String(energies[e + 1]));
+	QCOMPARE(found("energy:>=7"), QStringLiteral("night drive"));
+	QCOMPARE(found("energy:5-8"), QStringLiteral("drive slow|night drive"));
+	QCOMPARE(found("energy:<5"), QStringLiteral("Remix: Part 2"));
+	QCOMPARE(found("-energy:>=5"), QStringLiteral("Remix: Part 2|untagged"));
 	library.set_search(QString());
 	QCOMPARE(library.shown().size(), 4);
 }
@@ -5096,6 +5108,16 @@ void embed_test::the_library_lists_the_tunes_that_mix_with_the_one_chosen() {
 	QVERIFY2(title->text().contains(QLatin1String("anchor")) && title->text().contains(QLatin1String("124.0 BPM")), qPrintable(title->text()));
 	QVERIFY2(list->item(1, 0)->toolTip().contains(QLatin1String("double")), qPrintable(list->item(1, 0)->toolTip()));
 	QCOMPARE(library.related_words(), QStringLiteral("key:~8A bpm:116.5-131.5"));
+	/* Their energy known (#energy, column 21), in place of how catchy:
+	 * the half-time tune's 2 against the anchor's 8 puts it after the
+	 * next key's, which has as much as the anchor. */
+	for (int at = 0; at < model->rowCount(); ++at)
+		model->item(at, 21)->setText(model->item(at, 0)->text() == QLatin1String("half time") ? QStringLiteral("2") : QStringLiteral("8"));
+	const QStringList by_energy{ QStringLiteral("host:same key near"), QStringLiteral("host:next key"), QStringLiteral("host:half time"), QStringLiteral("host:relative") };
+	QTRY_COMPARE(library.related(), by_energy);
+	QVERIFY2(list->item(0, 0)->toolTip().contains(QLatin1String("energy 8")), qPrintable(list->item(0, 0)->toolTip()));
+	for (int at = 0; at < model->rowCount(); ++at) model->item(at, 21)->setText(QString());
+	QTRY_COMPARE(library.related(), expected);
 	/* Double-clicked, asked to play as the list's are. */
 	QSignalSpy asked(&library, &snurra_library::play_requested);
 	const QRect first = list->visualRect(list->model()->index(0, 0));
@@ -17216,6 +17238,58 @@ void embed_test::the_library_shows_how_catchy_and_a_deck_jumps_to_its_hook() {
 	                          qPrintable(QStringLiteral("at %1 s").arg(double(tile->frame_now()) / tile->deck()->rate())), 5000);
 	tile.reset();
 	engine.retire(deck);
+}
+
+/*
+ * The energy (#energy) as the scan kept it: an Energy column, hidden
+ * until asked for, with each tune's level and, in its tooltip, its parts
+ * and where it moves; sorted by it; and a smart playlist "energy:>=7"
+ * keeping the one at the peak.
+ */
+void embed_test::the_library_shows_each_tunes_energy_and_a_smart_playlist_keeps_by_it() {
+	const QString peak_list = QStringLiteral("snurra-test-peak-%1").arg(QCoreApplication::applicationPid());
+	QTemporaryDir dir;
+	const QString peak = dir.filePath(QStringLiteral("a peak.wav")), calm = dir.filePath(QStringLiteral("b calm.wav"));
+	auto clean = qScopeGuard([&] {
+		QFile::remove(snurra_library::smart_file(peak_list));
+		QSettings back(QStringLiteral("snurra"), QStringLiteral("snurra"));
+		back.remove(QStringLiteral("library/folder"));
+		back.remove(QStringLiteral("library/before_crate"));
+	});
+	for (const QString &one : { peak, calm }) {
+		QFile file(one);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav(4 * 48000));
+		file.close();
+		QJsonObject energy{ { QStringLiteral("level"), one == peak ? 8 : 2 }, { QStringLiteral("loud"), 0.9 }, { QStringLiteral("busy"), 0.5 }, { QStringLiteral("strike"), 0.7 },
+			            { QStringLiteral("bright"), 0.6 }, { QStringLiteral("pace"), 0.8 } };
+		if (one == peak) energy.insert(QStringLiteral("parts"), QJsonArray{ QJsonArray{ 0, 5 }, QJsonArray{ 70, 8 } });
+		snurra_scans scans;
+		scans.insert(QStringLiteral("energy"), { SNURRA_SCAN_FULL, SNURRA_ENERGY_VERSION, QString(), energy });
+		snurra_keep_scans(one, scans);
+	}
+	snurra_library library(dir.path());
+	library.set_view(snurra_library::list_view);
+	library.resize(900, 500);
+	library.show();
+	QTRY_VERIFY_WITH_TIMEOUT(!library.loading() && library.shown().size() == 2, 5000);
+	QTreeView *view = qobject_cast<QTreeView *>(library.list());
+	QVERIFY(view);
+	QAbstractItemModel *model = view->model();
+	QCOMPARE(model->headerData(21, Qt::Horizontal).toString(), QStringLiteral("Energy"));
+	QVERIFY(view->header()->isSectionHidden(21));
+	auto cell = [&](const QString &path) { return model->index(int(library.shown().indexOf(path)), 21); };
+	QTRY_COMPARE_WITH_TIMEOUT(cell(peak).data().toString(), QStringLiteral("8"), 5000);
+	QCOMPARE(cell(calm).data().toString(), QStringLiteral("2"));
+	const QString said = cell(peak).data(Qt::ToolTipRole).toString();
+	QVERIFY2(said.contains(QLatin1String("Energy 8 of 10")) && said.contains(QLatin1String("loud 90")) && said.contains(QLatin1String("5 from 0:00, 8 from 1:10")), qPrintable(said));
+	view->sortByColumn(21, Qt::DescendingOrder);
+	QCOMPARE(library.shown(), (QStringList{ peak, calm }));
+	view->sortByColumn(21, Qt::AscendingOrder);
+	QCOMPARE(library.shown(), (QStringList{ calm, peak }));
+	QVERIFY(library.keep_search(peak_list, QStringLiteral("energy:>=7")));
+	library.set_folder(snurra_library::smart_file(peak_list), true);
+	QTRY_COMPARE(library.shown(), QStringList{ peak });
 }
 
 /*

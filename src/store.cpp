@@ -90,6 +90,8 @@ QJsonObject row_of(const snurra_tags &tags) {
 	row.insert(QLatin1String("sounds_like_spread"), tags.sounds_like_spread);
 	row.insert(QLatin1String("sounds_like_parts"), tags.sounds_like_parts);
 	row.insert(QLatin1String("genre_heard_parts"), tags.genre_heard_parts);
+	row.insert(QLatin1String("energy"), tags.energy);
+	row.insert(QLatin1String("energy_said"), tags.energy_said);
 	row.insert(QLatin1String("guessed"), tags.guessed);
 	row.insert(QLatin1String("added_ms"), double(tags.added_ms));
 	row.insert(QLatin1String("rating"), tags.rating);
@@ -99,7 +101,7 @@ QJsonObject row_of(const snurra_tags &tags) {
 
 #ifdef SNURRA_STORE
 /* Raised when a row would hold more, or otherwise. */
-constexpr int ROWS_VERSION = 2;   /* 2: as TAGS_VERSION */
+constexpr int ROWS_VERSION = 3;   /* 2: as TAGS_VERSION; 3: the energy */
 
 snurra_tags tags_of_row(const QJsonObject &row) {
 	snurra_tags tags = tags_of(row);
@@ -115,6 +117,8 @@ snurra_tags tags_of_row(const QJsonObject &row) {
 	tags.sounds_like_spread = row.value(QLatin1String("sounds_like_spread")).toInt();
 	tags.sounds_like_parts = row.value(QLatin1String("sounds_like_parts")).toString();
 	tags.genre_heard_parts = row.value(QLatin1String("genre_heard_parts")).toString();
+	tags.energy = row.value(QLatin1String("energy")).toInt();
+	tags.energy_said = row.value(QLatin1String("energy_said")).toString();
 	tags.guessed = row.value(QLatin1String("guessed")).toInt();
 	tags.added_ms = qint64(row.value(QLatin1String("added_ms")).toDouble());
 	tags.rating = row.value(QLatin1String("rating")).toInt();

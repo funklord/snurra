@@ -4,6 +4,7 @@
 #include <QTimer>
 #include <QFileInfo>
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <QLoggingCategory>
 
 #include <algorithm>
@@ -16,6 +17,7 @@
 #include "snurra/source.h"
 #include "snurra/year.h"
 #include "snurra/genre.h"
+#include "snurra/energy.h"
 #ifdef CONFIG_SNURRA_STEMS
 #include "snurra/separate.h"
 #endif
@@ -306,6 +308,39 @@ bool hear_genre(const snurra_scan_input &input, QHash<QString, QJsonObject> &mad
 	return true;
 }
 
+/* How much energy it has (energy.h), from what the hearing and the year
+ * step found: no sound read. And where the year step found what it
+ * sounds like moving, each part's too, by its own bands with the whole's
+ * loudness and tempo: from its first second, its level; one the same as
+ * the one before it is that one's, and none where all of it is one. */
+bool rate_energy(const snurra_scan_input &input, QHash<QString, QJsonObject> &made) {
+	const QJsonObject year = input.value(QStringLiteral("year")), loud = input.value(QStringLiteral("loudness"));
+	const snurra_bands_heard bands = bands_of(year.value(QLatin1String("bands")).toArray());
+	if (!bands.known) return false;
+	snurra_beat_grid grid;
+	const bool beat = snurra_grid_of(input.known, RATE, grid) && grid.valid();
+	const double lufs = loud.contains(QLatin1String("lufs")) ? loud.value(QLatin1String("lufs")).toDouble() : std::nan("");
+	const double bpm = beat ? grid.bpm() : 0, pulse = beat ? (grid.pulse >= 0 ? grid.pulse : grid.confidence) : -1;
+	const snurra_energy found = snurra_energy_of(bands, lufs, bpm, pulse);
+	if (found.level <= 0) return false;
+	auto part = [](float value) { return std::round(double(value) * 1000) / 1000; };
+	QJsonObject energy{ { QStringLiteral("level"), found.level }, { QStringLiteral("score"), part(found.score) }, { QStringLiteral("loud"), part(found.loud) },
+		            { QStringLiteral("busy"), part(found.busy) }, { QStringLiteral("strike"), part(found.strike) }, { QStringLiteral("bright"), part(found.bright) },
+		            { QStringLiteral("pace"), part(found.pace) } };
+	QJsonArray parts;
+	for (const QJsonValue &one : year.value(QLatin1String("genre_parts")).toArray()) {
+		const QJsonObject its = one.toObject();
+		const snurra_energy here = snurra_energy_of(bands_of(its.value(QLatin1String("bands")).toArray()), lufs, bpm, pulse);
+		if (here.level <= 0 || (!parts.isEmpty() && parts.last().toArray().at(1).toInt() == here.level)) continue;
+		parts.append(QJsonArray{ its.value(QLatin1String("from")).toDouble(), here.level });
+	}
+	if (parts.size() >= 2) energy.insert(QStringLiteral("parts"), parts);
+	qCDebug(steps_log, "the energy of %s: %d%s", qUtf8Printable(input.path), found.level,
+	        parts.size() >= 2 ? qPrintable(QStringLiteral(", in parts %1").arg(QString::fromUtf8(QJsonDocument(parts).toJson(QJsonDocument::Compact)))) : "");
+	made.insert(QStringLiteral("energy"), energy);
+	return true;
+}
+
 /* The year it sounds like, and the 135 numbers it was heard by for the
  * genre step. In full, where either moves within the track (year.h), its
  * parts: the year's, each from its first second, year and spread; and the
@@ -419,6 +454,15 @@ const snurra_scan_pipeline &snurra_scan_all() {
 			genre.uses = QStringList{ QStringLiteral("year"), QStringLiteral("beats") };
 			genre.quick = genre.full = hear_genre;
 			steps.push_back(genre);
+		}
+		{
+			snurra_scan_step energy;
+			energy.name = QStringLiteral("energy");
+			energy.gives = { { QStringLiteral("energy"), SNURRA_ENERGY_VERSION, SNURRA_ENERGY_VERSION } };
+			energy.needs = QStringList{ QStringLiteral("year"), QStringLiteral("loudness") };
+			energy.uses = QStringList{ QStringLiteral("beats"), QStringLiteral("repeats") };
+			energy.quick = energy.full = rate_energy;
+			steps.push_back(energy);
 		}
 		return snurra_scan_pipeline(steps);
 	}();
