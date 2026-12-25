@@ -207,6 +207,7 @@ private slots:
 	void the_librarys_words_are_one_for_each_thing();
 	void the_librarys_search_reads_columns_ranges_and_quotes();
 	void a_search_kept_as_a_smart_playlist_finds_its_tunes_again();
+	void a_playlist_named_with_an_ampersand_is_shown_as_written();
 	void the_library_counts_plays_and_says_when_played_and_added();
 	void a_tunes_stars_and_colour_are_kept_beside_it_and_searched_by();
 	void a_smart_playlist_started_in_waits_for_its_tunes_tags();
@@ -4606,6 +4607,50 @@ void embed_test::the_librarys_search_reads_columns_ranges_and_quotes() {
 	QCOMPARE(found("bpm:fast"), QString());
 	library.set_search(QString());
 	QCOMPARE(library.shown().size(), 4);
+}
+
+/*
+ * A playlist named "Rock & Roll" is listed as that, in the playlists'
+ * menu and in what is done with the one shown (qtkit_plain.h): Qt took
+ * the "&" of a menu's entry for the key that chooses it and showed
+ * "Rock  Roll", a line under the space.
+ */
+void embed_test::a_playlist_named_with_an_ampersand_is_shown_as_written() {
+	const QString name = QStringLiteral("Rock & Roll %1").arg(QCoreApplication::applicationPid());
+	auto clean = qScopeGuard([&] {
+		QFile::remove(snurra_library::crate_file(name));
+		QSettings back(QStringLiteral("snurra"), QStringLiteral("snurra"));
+		back.remove(QStringLiteral("library/folder"));
+		back.remove(QStringLiteral("library/before_crate"));
+	});
+	QTemporaryDir dir;
+	{
+		QFile out(dir.filePath(QStringLiteral("one.wav")));
+		QVERIFY(out.open(QIODevice::WriteOnly));
+		out.write(make_wav(4800));
+	}
+	snurra_library library(dir.path());
+	library.resize(900, 500);
+	library.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&library));
+	QTRY_VERIFY_WITH_TIMEOUT(!library.loading() && library.shown().size() == 1, 5000);
+	QVERIFY(library.add_to_crate(name, { dir.filePath(QStringLiteral("one.wav")) }));
+	library.set_folder(snurra_library::crate_file(name), true);
+	QTRY_COMPARE(library.crate(), name);
+	QPushButton *button = library.findChild<QPushButton *>(QStringLiteral("snurra-crates"));
+	QVERIFY(button);
+	QMenu *menu = button->findChild<QMenu *>();
+	QVERIFY(menu);
+	QMetaObject::invokeMethod(menu, "aboutToShow");
+	/* What a menu shows of an entry: its text less the key's "&". */
+	QAction *listed = nullptr;
+	for (QAction *one : menu->actions())
+		if (one->isCheckable() && one->isChecked()) listed = one;
+	QVERIFY(listed);
+	QCOMPARE(listed->iconText(), name);
+	QAction *rename = menu->findChild<QAction *>(QStringLiteral("snurra-rename-playlist"));
+	QVERIFY(rename);
+	QVERIFY2(rename->iconText().contains(name), qPrintable(rename->iconText()));
 }
 
 /*

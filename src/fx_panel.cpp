@@ -1,6 +1,9 @@
 #include "snurra/fx_panel.h"
 #include "snurra/in_window.h"
 
+#include "qtkit/qtkit_picked.h"
+#include "qtkit/qtkit_plain.h"
+
 #include <cmath>
 
 #include "snurra/tile.h"
@@ -351,7 +354,8 @@ snurra_fx_panel::snurra_fx_panel(QWidget *parent, const QString &title) : QWidge
 		for (int i = 0; i < snurra_fx::HITS; ++i) {
 			const snurra_fx::hit_t sound = snurra_fx::hit_t(i);
 			const QString pad = m_drum_pads[i]->accessibleName();
-			const QString now = all.path(sound).isEmpty() ? tr("snurra's own") : fontMetrics().elidedText(QFileInfo(all.path(sound)).fileName(), Qt::ElideMiddle, 200);
+			/* A file's name as written: its "&" no key of the menu's. */
+			const QString now = all.path(sound).isEmpty() ? tr("snurra's own") : qtkit_plain_caption(fontMetrics().elidedText(qtkit_picked_name(all.path(sound)), Qt::ElideMiddle, 200));
 			connect(sounds->addAction(all.failed(sound) ? tr("%1: %2 (no sound in it)...").arg(pad, now) : tr("%1: %2...").arg(pad, now)),
 			        &QAction::triggered, this, [this, sound, pad] {
 				        const QString file = QFileDialog::getOpenFileName(this, tr("A sound for %1").arg(pad.toLower()),

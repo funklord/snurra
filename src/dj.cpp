@@ -12,6 +12,8 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include "qtkit/qtkit_flow_layout.h"
+#include "qtkit/qtkit_picked.h"
+#include "qtkit/qtkit_plain.h"
 
 #include <QAbstractButton>
 #include <QApplication>
@@ -4025,7 +4027,9 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 		one(tr("The mixer at the side"), QStringLiteral("side"));
 		one(tr("For a phone"), QStringLiteral("phone"));
 		one(tr("For a phone on its side"), QStringLiteral("phone-wide"));
-		if (!chosen.isEmpty() && !builtin_layouts().contains(chosen)) one(QFileInfo(chosen).fileName(), chosen);
+		/* A file's: by what it is called, which on Android is not in its
+		 * address, and its "&" shown as written. */
+		if (!chosen.isEmpty() && !builtin_layouts().contains(chosen)) one(qtkit_plain_caption(qtkit_picked_name(chosen)), chosen);
 		layouts->addSeparator();
 		connect(layouts->addAction(tr("From a file...")), &QAction::triggered, this, [this] {
 			const QString path = QFileDialog::getOpenFileName(this, tr("A layout made in Qt Designer"), QString(), tr("Qt Designer forms (*.ui)"));
@@ -4035,7 +4039,12 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 			const QString path = QFileDialog::getSaveFileName(this, tr("Save the layout"), d->layout_now + QStringLiteral(".ui"),
 			                                                  tr("Qt Designer forms (*.ui)"));
 			QFile out(path);
-			if (path.isEmpty() || !out.open(QIODevice::WriteOnly)) return;
+			if (path.isEmpty()) return;
+			if (!qtkit_open_picked(out, QIODevice::WriteOnly | QIODevice::Truncate)) {
+				qCWarning(decks_log, "the layout %s could not be saved to %s: %s", qUtf8Printable(d->layout_now), qUtf8Printable(path), qUtf8Printable(out.errorString()));
+				snurra_say(this, QMessageBox::Warning, tr("Save the layout"), tr("%1 was not written: %2").arg(qtkit_picked_name(path), out.errorString()));
+				return;
+			}
 			out.write(layout_file(d->layout_now));
 		});
 		/* How the waveforms look: here too, for a layout without the
@@ -4065,9 +4074,25 @@ QStringList snurra_dj::builtin_layouts() {
 
 QByteArray snurra_dj::layout_file(const QString &which) {
 	QFile file(builtin_layouts().contains(which) ? QStringLiteral(":/snurra/layout/%1.ui").arg(which) : which);
-	/* A layout is a few kilobytes; a file far past that is not one. */
-	if (!file.open(QIODevice::ReadOnly) || file.size() > 1024 * 1024) return QByteArray();
-	return file.readAll();
+	/* A layout is a few kilobytes; a file far past that is not one. Read
+	 * to its end rather than by its size, which a picked file in a cloud
+	 * does not say. */
+	constexpr qint64 MOST = 1024 * 1024;
+	if (!qtkit_open_picked(file, QIODevice::ReadOnly)) {
+		qCWarning(decks_log, "the layout %s could not be opened: %s", qUtf8Printable(which), qUtf8Printable(file.errorString()));
+		return QByteArray();
+	}
+	QByteArray read;
+	while (read.size() <= MOST) {
+		const QByteArray piece = file.read(MOST + 1 - read.size());
+		if (piece.isEmpty()) break;
+		read += piece;
+	}
+	if (read.size() > MOST) {
+		qCWarning(decks_log, "the layout %s is over %lld bytes: not one", qUtf8Printable(which), (long long)MOST);
+		return QByteArray();
+	}
+	return read;
 }
 
 bool snurra_dj::set_layout(const QString &which, QString *error) {
@@ -4096,6 +4121,8 @@ bool snurra_dj::set_layout(const QString &which, QString *error) {
 	 * phone turned on its side was never told its own height, and the
 	 * layout for that had its lower half under the edge. */
 	d->layout.set_free(d->by_screen);
+			/* As picked: Android's "layout (1).ui" opened, and a longer
+			 * one written over left without its old end. */
 	if (d->layout.apply(this, ui, named, &why)) {
 		/* And each deck as the file lays out one, where it does. */
 		d->deck_ui = ui;
@@ -4197,7 +4224,7 @@ void snurra_dj::choose_layout(const QString &which) {
 	const QString applied = which.isEmpty() ? d->default_layout() : which;
 	QString why;
 	if (!set_layout(applied, &why)) {
-		snurra_say(this, QMessageBox::Warning, tr("Layout"), tr("%1 is not a layout snurra can use: %2").arg(applied, why));
+		snurra_say(this, QMessageBox::Warning, tr("Layout"), tr("%1 is not a layout snurra can use: %2").arg(builtin_layouts().contains(applied) ? applied : qtkit_picked_name(applied), why));
 		return;
 	}
 	if (which.isEmpty()) settings.remove(QStringLiteral("decks/layout"));
@@ -4287,7 +4314,7 @@ bool snurra_dj_private::load_set(int deck, const QString &path) {
 	QStringList missing;
 	QString why;
 	if (!snurra_read_set(path, states, master, &missing, &why)) {
-		snurra_say(q, QMessageBox::Warning, snurra_dj::tr("Open a set"), snurra_dj::tr("%1 was not opened: %2").arg(QFileInfo(path).fileName(), why), QStringLiteral("snurra-set-said"));
+		snurra_say(q, QMessageBox::Warning, snurra_dj::tr("Open a set"), snurra_dj::tr("%1 was not opened: %2").arg(qtkit_picked_name(path), why), QStringLiteral("snurra-set-said"));
 		return false;
 	}
 	if (!engine) engine = snurra_shared_engine();
@@ -4307,7 +4334,7 @@ bool snurra_dj_private::load_set(int deck, const QString &path) {
 	if (!across) {
 		if (!sounding) end_score();
 		unload(deck);
-		install(deck, snurra_tile::embedded(*engine, outer, nullptr, decks[deck]), QFileInfo(path).completeBaseName());
+		install(deck, snurra_tile::embedded(*engine, outer, nullptr, decks[deck]), QFileInfo(qtkit_picked_name(path)).completeBaseName());
 	}
 	if (!missing.isEmpty())
 		snurra_say(q, QMessageBox::Information, snurra_dj::tr("Open a set"),
@@ -6363,9 +6390,9 @@ bool snurra_dj::take_controllers() {
 int snurra_dj::import_mapping(const QString &path) {
 	QFile file(path);
 	QStringList skipped;
-	const int bound = d->controller && file.open(QIODevice::ReadOnly) ? d->controller->import_mapping(file.readAll(), &skipped) : -1;
+	const int bound = d->controller && qtkit_open_picked(file, QIODevice::ReadOnly) ? d->controller->import_mapping(file.readAll(), &skipped) : -1;
 	QMessageBox *said = new QMessageBox(bound < 0 ? QMessageBox::Warning : QMessageBox::Information, tr("Mixxx mapping"),
-	                                    bound < 0 ? tr("%1 is not a controller mapping of Mixxx's.").arg(QFileInfo(path).fileName().toHtmlEscaped())
+	                                    bound < 0 ? tr("%1 is not a controller mapping of Mixxx's.").arg(qtkit_picked_name(path).toHtmlEscaped())
 	                                              : tr("Controls bound: %n.", nullptr, bound),
 	                                    QMessageBox::Ok, this);
 	said->setObjectName(QStringLiteral("snurra-mapping-said"));
@@ -6425,6 +6452,8 @@ void snurra_dj_private::fill_wave(int i, snurra_deck_waves::deck &where) {
 		if (source != deck->stems_looked_for || where.stems != deck->stems_looked_count) {
 			deck->stems_looked_for = source;
 			deck->stems_looked_count = where.stems;
+	/* As picked: Android's dialog names a second download "x (1).midi.xml",
+	 * which Qt's own open did not find. */
 #ifdef CONFIG_SNURRA_STEMS
 			deck->stems_found = !snurra_stem_names(source).isEmpty() ? source : snurra_separation::kept(source);
 #else
@@ -6604,7 +6633,7 @@ void snurra_dj::set_deck_count(int count) {
 			for (int t = 0; tile && t < tile->player_tracks(); ++t) {
 				const snurra_tile_state &state = tile->player_track(t);
 				const QString name = QFileInfo(state.source).fileName();
-				QAction *one = menu->addAction(name.isEmpty() ? state.source : name, this, [this, i, t] { d->plug(d->chosen_listener, i, t); });
+				QAction *one = menu->addAction(qtkit_plain_caption(name.isEmpty() ? state.source : name), this, [this, i, t] { d->plug(d->chosen_listener, i, t); });
 				one->setCheckable(true);
 				one->setChecked(track == t);
 			}
@@ -6667,6 +6696,7 @@ void snurra_dj::set_deck_count(int count) {
 	d->apply_crossfader();
 	if (d->waves) d->waves->set_deck_count(count);
 	if (d->mixer) {
+				/* A track's name is its maker's: "Rock & Roll" as written. */
 		d->mixer->set_deck_count(count);
 		d->place_decks();
 	}

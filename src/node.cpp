@@ -790,6 +790,12 @@ snurra_node::snurra_node(QWidget *parent) : QWidget(parent) {
 	 * is shown, as a window of its own. */
 	if (!parent) snurra_video_gl_prepare(this);
 #endif
+	/* Its size is its own (widen_for_timeline, fit_to_drawers): as wide as
+	 * its timeline asks up to the screen's, and taller than the screen
+	 * with its top shown (keep_on_screen). qtkit's bound on every window
+	 * as it is shown (qtkit 8d2bed8) would cut a tall one at the screen's
+	 * height and squeeze its tiles. */
+	setProperty("qtkit_own_size", true);
 	m_drawers_look = look_with_drawers();
 	if (m_drawers_look && see_through()) setAttribute(Qt::WA_TranslucentBackground);
 	qCDebug(node_log, "the %s look", m_drawers_look ? "drawers" : "square");

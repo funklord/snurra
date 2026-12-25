@@ -1,6 +1,8 @@
 #include "snurra/set_file.h"
 #include "snurra/source.h"
 
+#include "qtkit/qtkit_picked.h"
+
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
@@ -186,8 +188,10 @@ bool snurra_write_set(const QString &path, const std::vector<snurra_tile_state> 
 		return false;
 	};
 	if (path.startsWith(QLatin1String("content:"))) {
+		/* By qtkit's, which opens a name with brackets in it and
+		 * empties a longer file written over: Qt's left its old end. */
 		QFile out(path);
-		if (!out.open(QIODevice::WriteOnly) || out.write(bytes) != bytes.size()) return wrong(out.errorString());
+		if (!qtkit_open_picked(out, QIODevice::WriteOnly) || out.write(bytes) != bytes.size()) return wrong(out.errorString());
 	} else {
 		QSaveFile out(path);
 		if (!out.open(QIODevice::WriteOnly) || out.write(bytes) != bytes.size() || !out.commit()) return wrong(out.errorString());
@@ -204,9 +208,17 @@ bool snurra_read_set(const QString &path, std::vector<snurra_tile_state> &states
 		states.clear();
 		return false;
 	};
+	/* As picked, which Android's dialog may have named "set (1).snurraset":
+	 * Qt opened no such name. Read until there is no more, as a file in a
+	 * cloud says no size. */
 	QFile file(path);
-	if (!file.open(QIODevice::ReadOnly)) return wrong(file.errorString());
-	const QByteArray bytes = file.read(MOST_BYTES + 1);
+	if (!qtkit_open_picked(file, QIODevice::ReadOnly)) return wrong(file.errorString());
+	QByteArray bytes;
+	while (bytes.size() <= MOST_BYTES) {
+		const QByteArray piece = file.read(MOST_BYTES + 1 - bytes.size());
+		if (piece.isEmpty()) break;
+		bytes += piece;
+	}
 	if (bytes.size() > MOST_BYTES) return wrong(said("it is too large to be one"));
 	const QJsonObject all = QJsonDocument::fromJson(bytes).object();
 	const int format = all.value(QLatin1String("snurra_set")).toInt();

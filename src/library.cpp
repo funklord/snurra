@@ -1,5 +1,7 @@
 #include "snurra/library.h"
 #include "qtkit/qtkit_list.h"
+#include "qtkit/qtkit_picked.h"
+#include "qtkit/qtkit_plain.h"
 #include "snurra/name_order.h"
 #include "snurra/embed.h"
 #include "snurra/in_window.h"
@@ -1337,10 +1339,11 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 			const QString family = QString::fromLatin1(one.family), name = QString::fromLatin1(one.name);
 			QMenu *under = families.value(family);
 			if (!under) {
-				under = genres->addMenu(family);
+				under = genres->addMenu(qtkit_plain_caption(family));
 				families.insert(family, under);
 			}
-			connect(under->addAction(name), &QAction::triggered, this, [this, paths, name] { set_genre(paths, name); });
+			/* "R&B" as written: Qt took its "&" for a key. */
+			connect(under->addAction(qtkit_plain_caption(name)), &QAction::triggered, this, [this, paths, name] { set_genre(paths, name); });
 		}
 		genres->addSeparator();
 		connect(genres->addAction(tr("Other...")), &QAction::triggered, this, [this, paths] {
@@ -1389,8 +1392,9 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 		/* Into a crate, or out of the one shown. */
 		QMenu *into = menu.addMenu(tr("Add to playlist"));
 		into->setObjectName(QStringLiteral("snurra-add-to-crate"));
+		/* Named by a person: "Rock & Roll" as written (qtkit_plain.h). */
 		for (const QString &name : crates())
-			connect(into->addAction(name), &QAction::triggered, this, [this, name, paths] { add_to_crate(name, paths); });
+			connect(into->addAction(qtkit_plain_caption(name)), &QAction::triggered, this, [this, name, paths] { add_to_crate(name, paths); });
 		if (!into->isEmpty()) into->addSeparator();
 		connect(into->addAction(tr("New playlist...")), &QAction::triggered, this, [this, paths] {
 			snurra_ask_line(this, tr("New playlist"), tr("Its name:"), QString(), [this, paths](const QString &name) {
@@ -1827,10 +1831,12 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 	connect(crates_menu, &QMenu::aboutToShow, this, [this, crates_menu] {
 		crates_menu->clear();
 		if ((!crate().isEmpty() || !m_smart.isEmpty()) && !m_last_folder.isEmpty())
-			connect(crates_menu->addAction(tr("Back to %1").arg(shown_folder_name(m_last_folder))), &QAction::triggered, this,
+			connect(crates_menu->addAction(tr("Back to %1").arg(qtkit_plain_caption(shown_folder_name(m_last_folder)))), &QAction::triggered, this,
 			        [this] { set_folder(m_last_folder, true); });
+		/* The names a person gave, as written: Qt read "Rock & Roll" as
+		 * "Rock  Roll" with a key under the space. */
 		for (const QString &name : crates()) {
-			QAction *one = crates_menu->addAction(name);
+			QAction *one = crates_menu->addAction(qtkit_plain_caption(name));
 			one->setCheckable(true);
 			one->setChecked(crate() == name);
 			connect(one, &QAction::triggered, this, [this, name] { set_folder(crate_file(name), true); });
@@ -1841,7 +1847,7 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 		const QStringList smarts = smart_playlists();
 		if (!smarts.isEmpty() && !crates().isEmpty()) crates_menu->addSeparator();
 		for (const QString &name : smarts) {
-			QAction *one = crates_menu->addAction(tr("%1 (search)").arg(name));
+			QAction *one = crates_menu->addAction(tr("%1 (search)").arg(qtkit_plain_caption(name)));
 			one->setObjectName(QStringLiteral("snurra-smart-") + name);
 			one->setToolTip(smart_search(name));
 			one->setCheckable(true);
@@ -1875,7 +1881,7 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 		if (!shown.isEmpty()) {
 			crates_menu->addSeparator();
 			if (!m_smart.isEmpty()) {
-				QAction *edit = crates_menu->addAction(tr("Change the search of %1...").arg(shown));
+				QAction *edit = crates_menu->addAction(tr("Change the search of %1...").arg(qtkit_plain_caption(shown)));
 				edit->setObjectName(QStringLiteral("snurra-edit-search"));
 				connect(edit, &QAction::triggered, this, [this, shown] {
 					snurra_ask_line(this, tr("The search of %1").arg(shown), tr("Its words:"), smart_search(shown), [this, shown](const QString &words) {
@@ -1883,10 +1889,10 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 					});
 				});
 			}
-			QAction *rename = crates_menu->addAction(tr("Rename %1...").arg(shown));
+			QAction *rename = crates_menu->addAction(tr("Rename %1...").arg(qtkit_plain_caption(shown)));
 			rename->setObjectName(QStringLiteral("snurra-rename-playlist"));
 			connect(rename, &QAction::triggered, this, [this, shown] { ask_rename_playlist(shown); });
-			QAction *remove = crates_menu->addAction(tr("Remove %1...").arg(shown));
+			QAction *remove = crates_menu->addAction(tr("Remove %1...").arg(qtkit_plain_caption(shown)));
 			remove->setObjectName(QStringLiteral("snurra-remove-playlist"));
 			connect(remove, &QAction::triggered, this, [this, shown] { ask_remove_playlist(shown); });
 		}
@@ -3104,11 +3110,22 @@ void snurra_library::write_scans(const QStringList &paths, bool xml) {
 	QPointer<snurra_library> self(this);
 	QThreadPool::globalInstance()->start([self, paths, xml, to, name] {
 		const QByteArray said = xml ? snurra_rekordbox_xml(paths, name) : snurra_scans_json(paths);
-		QSaveFile file(to);
-		const bool written = file.open(QIODevice::WriteOnly) && file.write(said) == said.size() && file.commit();
-		const QString why = file.errorString();
+		/* Whole or not at all where it is a path; what Android's dialog
+		 * hands out is none, and is written as picked (qtkit_picked.h). */
+		bool written = false;
+		QString why;
+		if (to.startsWith(QLatin1String("content:"))) {
+			QFile file(to);
+			written = qtkit_open_picked(file, QIODevice::WriteOnly | QIODevice::Truncate) && file.write(said) == said.size();
+			why = file.errorString();
+		} else {
+			QSaveFile file(to);
+			written = file.open(QIODevice::WriteOnly) && file.write(said) == said.size() && file.commit();
+			why = file.errorString();
+		}
+		if (!written) qCWarning(library_log, "the scans of %d tunes could not be written to %s: %s", int(paths.size()), qUtf8Printable(to), qUtf8Printable(why));
 		QMetaObject::invokeMethod(QCoreApplication::instance(), [self, written, to, why, many = int(paths.size())] {
-			if (self) self->set_status(written ? tr("%n tune(s) written to %1", nullptr, many).arg(to) : tr("%1 could not be written: %2").arg(to, why));
+			if (self) self->set_status(written ? tr("%n tune(s) written to %1", nullptr, many).arg(qtkit_picked_name(to)) : tr("%1 could not be written: %2").arg(qtkit_picked_name(to), why));
 		}, Qt::QueuedConnection);
 	});
 }

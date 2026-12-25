@@ -2,6 +2,8 @@
 #include "snurra/clock.h"
 #include "snurra/in_window.h"
 
+#include "qtkit/qtkit_plain.h"
+
 #include <QAbstractButton>
 
 #include <QMouseEvent>
@@ -580,7 +582,9 @@ void snurra_choice::showPopup() {
 		menu->setStyleSheet(finger_rows(int(groups.size())));
 		for (int g = 0; g < groups.size(); ++g) {
 			const int from = groups[g] + 1, to = g + 1 < groups.size() ? groups[g + 1] : count();
-			QAction *one = menu->addAction(itemText(groups[g]));
+			/* A list's words as written: a device or a file named with
+			 * "&" lost it to Qt's keys in a menu, not in the list. */
+			QAction *one = menu->addAction(qtkit_plain_caption(itemText(groups[g])));
 			one->setCheckable(true);
 			one->setChecked(currentIndex() >= from && currentIndex() < to);
 			connect(one, &QAction::triggered, this, [this, from, to] { QTimer::singleShot(0, this, [this, from, to] { show_items(from, to); }); });
@@ -594,7 +598,7 @@ void snurra_choice::show_items(int from, int to) {
 	menu->setAttribute(Qt::WA_DeleteOnClose);
 	menu->setStyleSheet(finger_rows(to - from));
 	for (int i = from; i < to; ++i) {
-		QAction *one = menu->addAction(itemText(i).trimmed());
+		QAction *one = menu->addAction(qtkit_plain_caption(itemText(i).trimmed()));
 		one->setCheckable(true);
 		one->setChecked(i == currentIndex());
 		connect(one, &QAction::triggered, this, [this, i] { setCurrentIndex(i); });

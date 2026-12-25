@@ -30,6 +30,31 @@ QPalette snurra_readable(const QPalette &palette) {
 			       snurra_contrast(words, under), qPrintable(moved.name()), snurra_contrast(words, moved));
 			readable.setColor(group, QPalette::Highlight, moved);
 		}
+		/* And as a mark on the window -- the played waveform, a fader's
+		 * line -- at WCAG's 3 to 1, its words kept at 4.5: qtkit's dark
+		 * blue, darkened for its words (qtkit 8d2bed8, #3876ad), stood
+		 * 2.93 to 1 on the window. Moved by the least that holds both,
+		 * where one does; else as the words have it. */
+		const QColor window = palette.color(group, QPalette::Window), mark = readable.color(group, QPalette::Highlight);
+		if (snurra_contrast(mark, window) < 3) {
+			const bool lighter = snurra_contrast(Qt::white, window) > snurra_contrast(Qt::black, window);
+			QColor moved = mark.toHsl();
+			const float hue = moved.hslHueF(), saturation = moved.hslSaturationF();
+			bool found = false;
+			for (float lightness = moved.lightnessF(); lightness >= 0 && lightness <= 1 && !found; lightness += lighter ? 0.004f : -0.004f) {
+				moved.setHslF(hue, saturation, lightness);
+				found = snurra_contrast(moved, window) >= 3 && snurra_contrast(words, moved) >= 4.5;
+			}
+			if (found) {
+				qCInfo(palette_log, "the highlight %s on the window %s read %.2f to 1 as a mark: %s, %.2f, its words %.2f", qPrintable(mark.name()),
+				       qPrintable(window.name()), snurra_contrast(mark, window), qPrintable(moved.toRgb().name()), snurra_contrast(moved, window),
+				       snurra_contrast(words, moved));
+				readable.setColor(group, QPalette::Highlight, moved.toRgb());
+			} else {
+				qCInfo(palette_log, "the highlight %s reads %.2f to 1 on the window %s, and no shade of it reads 3 there with its words %s at 4.5: kept for its words",
+				       qPrintable(mark.name()), snurra_contrast(mark, window), qPrintable(window.name()), qPrintable(words.name()));
+			}
+		}
 		const QColor field = palette.color(group, QPalette::Base), hint = palette.color(group, QPalette::PlaceholderText);
 		const QColor seen = snurra_mark_on(hint, field, 4.5);
 		if (seen != hint) {
