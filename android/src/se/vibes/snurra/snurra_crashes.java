@@ -16,7 +16,7 @@ import java.util.Locale;
 
 /*
  * What a crash in Java said, into Download/snurra-crashes.txt (project.md
- * #hang-watch): Android's own record of it, which snurra_exits writes, has
+ * #hang-watch): Android's own record of it, which hang_watch.cpp writes, has
  * that it crashed and not why. A provider only because Android makes those
  * before anything else of an app, a service started alone included; it
  * provides nothing. Nothing is sent anywhere.

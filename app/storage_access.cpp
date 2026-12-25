@@ -5,8 +5,10 @@
 
 #include "snurra/in_window.h"
 
+#include "qtkit/qtkit_android_page.h"
+
+#include <QCoreApplication>
 #include <QGuiApplication>
-#include <QJniObject>
 #include <QLoggingCategory>
 #include <QMessageBox>
 #include <QPointer>
@@ -17,17 +19,27 @@ namespace {
 
 Q_LOGGING_CATEGORY(storage_log, "snurra.android.storage", QtInfoMsg)
 
-const char *const JAVA = "se/vibes/snurra/snurra_storage";
 const char *const ASKED = "android/all_files_asked";
 
+/*
+ * READ_MEDIA_AUDIO and _VIDEO show an app only the files Android's media
+ * store calls audio or video, by name: a tracker module, WavPack, TTA,
+ * CAF, E-AC-3 or a DVD's VOB is not listed and cannot be opened (measured
+ * on API 34, 2026-12-15). All files access is the one grant that reaches
+ * them, and Android gives it only from its own settings page. Before
+ * Android 11 READ_EXTERNAL_STORAGE reaches every file, and there is no
+ * such grant: held. qtkit asks there for WRITE_EXTERNAL_STORAGE, which
+ * snurra's manifest does not name.
+ */
 bool all_files() {
-	return QJniObject::callStaticMethod<jboolean>(JAVA, "all_files", "()Z");
+	if (QNativeInterface::QAndroidApplication::sdkVersion() < 30) return true;
+	return qtkit_android_allows(qtkit_android_page::all_files);
 }
 
-/* Android's page for it opened, and `granted` told once it is. */
+/* Android's page for it opened, over snurra so that Back comes here
+ * again, and `granted` told once it is. */
 void open_settings(QWidget *parent, std::function<void()> granted) {
-	const QJniObject context = QNativeInterface::QAndroidApplication::context();
-	if (!QJniObject::callStaticMethod<jboolean>(JAVA, "ask_all_files", "(Landroid/content/Context;)Z", context.object())) {
+	if (!qtkit_open_android_page(qtkit_android_page::all_files)) {
 		qCWarning(storage_log) << "all files access: Android opened no settings page for it";
 		return;
 	}

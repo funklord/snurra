@@ -7157,9 +7157,10 @@ writes into Download/, which can be fetched:
 - `snurra-hangs.txt` (`app/hang_watch.cpp`): the event loop not come round
   for four seconds, the frames its thread stands in, as library and offset,
   and the last 60 lines logged; again at 20 and 60 s; and when it went on.
-- `snurra-exits.txt` and a `.trace` each (`snurra_exits.java`): how the app
-  ended before, as Android 11 and later keep it and tell the app alone, with
-  a hang's trace as text and a crash's as a tombstone. At the next start.
+- `snurra-exits.txt` and a `.trace` each (`app/hang_watch.cpp`, by qtkit's
+  `qtkit_ends_since()` since qtkit 8d2bed8): how the app ended before, as
+  Android 11 and later keep it and tell the app alone, with a hang's trace
+  as text and a crash's as a tombstone. At the next start, into the log too.
 
 - `snurra-crashes.txt` (`snurra_crashes.java`): what a crash in Java said,
   which Android's record leaves out.
@@ -9081,7 +9082,9 @@ controls; each tile very compact but resizeable).
   is the one grant that reaches them; Android gives it only on its own
   settings page, so snurra asks once, after the media permissions, and
   lists the browser again when it comes back with it
-  (`app/storage_access.cpp`, `snurra_storage.java`). Asked once and
+  (`app/storage_access.cpp`, Android's page and the grant by qtkit's
+  `qtkit_android_page.h` since qtkit 8d2bed8, the page over snurra so
+  that Back returns to it). Asked once and
   not at every start, as a file manager does: a no stays a no until
   the grant is given in Android's settings. Rejected: the storage access
   framework's folder picker, which hands back content URIs the browser,

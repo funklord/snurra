@@ -1,15 +1,17 @@
 #include "hang_watch.h"
 
+#include "qtkit/qtkit_ended.h"
+
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QFile>
-#include <QJniObject>
 #include <QLoggingCategory>
 #include <QMutex>
 #include <QSettings>
 #include <QStringList>
 #include <QTimer>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -133,16 +135,33 @@ void watch(pid_t thread) {
 }
 }
 
-/* How it ended before, as Android kept it (snurra_exits.java), on a thread
- * of its own: a hang's trace is megabytes. */
+/*
+ * How it ended before, as Android 11 and later keep it and tell the app
+ * alone -- a crash, a hang Android ended, memory run out -- by qtkit's
+ * (qtkit_ended.h): each once into Download/snurra-exits.txt and the log,
+ * with Android's own trace of it beside, text for a hang and a tombstone
+ * (protobuf) for a crash in native code. On a thread of its own: a hang's
+ * trace is megabytes. Nothing is sent anywhere.
+ */
 static void write_exits() {
 	const QString key = QStringLiteral("android/exits_written");
 	const qint64 since = QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(key, 0).toLongLong();
 	std::thread([key, since] {
-		const jlong newest = QJniObject::callStaticMethod<jlong>("se/vibes/snurra/snurra_exits", "write", "(Landroid/content/Context;Ljava/lang/String;J)J",
-		                                                         QNativeInterface::QAndroidApplication::context().object(),
-		                                                         QJniObject::fromString(QStringLiteral("/storage/emulated/0/Download")).object(), jlong(since));
-		if (newest > since) QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).setValue(key, qint64(newest));
+		const QString folder = QStringLiteral("/storage/emulated/0/Download");
+		qint64 newest = since;
+		for (const qtkit_ended &end : qtkit_ends_since(since > 0 ? QDateTime::fromMSecsSinceEpoch(since) : QDateTime())) {
+			newest = std::max(newest, end.at.toMSecsSinceEpoch());
+			qCWarning(hang_log, "snurra %s", qUtf8Printable(end.line));
+			QFile all(folder + QStringLiteral("/snurra-exits.txt"));
+			if (!all.open(QIODevice::Append) || all.write(end.line.toUtf8() + '\n') < 0)
+				qCWarning(hang_log, "how snurra ended before could not be written to %s: %s", qUtf8Printable(all.fileName()), qUtf8Printable(all.errorString()));
+			if (end.trace.isEmpty()) continue;
+			QFile trace(folder + QStringLiteral("/snurra-%1-%2.trace").arg(end.how, end.at.toString(QStringLiteral("yyyy-MM-dd_HH-mm-ss"))));
+			if (!trace.open(QIODevice::WriteOnly) || trace.write(end.trace) != end.trace.size())
+				qCWarning(hang_log, "Android's trace of a %s, %lld bytes, could not be written to %s: %s", qUtf8Printable(end.how),
+				          (long long)end.trace.size(), qUtf8Printable(trace.fileName()), qUtf8Printable(trace.errorString()));
+		}
+		if (newest > since) QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).setValue(key, newest);
 	}).detach();
 }
 
