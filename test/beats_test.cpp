@@ -85,6 +85,8 @@ private slots:
 	void a_set_whose_phase_moves_has_its_tempo();
 	void a_tune_whose_accents_move_has_its_tempo();
 	void a_dotted_rhythm_is_not_taken_for_the_beat();
+	void drum_and_bass_is_not_read_at_its_half_data();
+	void drum_and_bass_is_not_read_at_its_half();
 	void a_fingerprint_knows_a_tune_however_it_is_encoded();
 	void a_house_beat_is_on_its_kicks_and_not_its_open_hats();
 	void a_bands_moving_beat_is_followed_where_a_grid_is_not();
@@ -1662,9 +1664,9 @@ void beats_test::each_value_kept_has_its_own_version() {
 	keep(QStringLiteral("a5 24000 100 12 48000 9 0.8 -9.5 0.9"));
 	QVERIFY(!snurra_cached_beats(file, -1, 48000, grid));
 	/* A tempo of the version before: found again. */
-	keep(QStringLiteral("t2 24000 100 12 48000 k1 9 0.8 l1 -9.5 0.9 c999 0.7 1 96000 10"));
-	QVERIFY(!snurra_cached_beats(file, -1, 48000, grid));
 	keep(QStringLiteral("t3 24000 100 12 48000 k1 9 0.8 l1 -9.5 0.9 c999 0.7 1 96000 10"));
+	QVERIFY(!snurra_cached_beats(file, -1, 48000, grid));
+	keep(QStringLiteral("t4 24000 100 12 48000 k1 9 0.8 l1 -9.5 0.9 c999 0.7 1 96000 10"));
 	grid = snurra_beat_grid{};
 	QVERIFY(snurra_cached_beats(file, -1, 48000, grid));
 	QVERIFY(!grid.complete && grid.bpm() == 120 && grid.key == 9 && grid.loudness_known && grid.repeat < 0);
@@ -2073,6 +2075,50 @@ void beats_test::a_dotted_rhythm_is_not_taken_for_the_beat() {
 	const snurra_beat_grid grid = snurra_find_beats(source, RATE);
 	qInfo("a kick at 132 under hats at 88: %.2f BPM (confidence %.1f)", grid.bpm(), grid.confidence);
 	QVERIFY2(std::abs(grid.bpm() - 132) < 0.1, qPrintable(QStringLiteral("%1 BPM").arg(grid.bpm())));
+}
+
+/*
+ * Drum and bass's two-step (#tempo-octave): the snare on beats 2 and 4,
+ * loud and with a body as low as the kick's, the kick on 1 and on the and
+ * of 3, a hat every half beat. Folded at half the tempo the snare's is the
+ * strongest line and the kick stands between only every other time: at
+ * 174 it was read at 87, as six of the holder's drum and bass tracks were. The same
+ * beat at 163.5 is a break the holder hears slow ("Beats Of Burden"), and
+ * stays at its half.
+ */
+void beats_test::drum_and_bass_is_not_read_at_its_half_data() {
+	QTest::addColumn<double>("bpm");
+	QTest::addColumn<double>("heard");
+	QTest::newRow("174") << 174.0 << 174.0;
+	QTest::newRow("170") << 170.0 << 170.0;
+	QTest::newRow("163.5, a break") << 163.5 << 81.75;
+}
+
+void beats_test::drum_and_bass_is_not_read_at_its_half() {
+	QFETCH(double, bpm);
+	QFETCH(double, heard);
+	std::vector<float> mono(size_t(90) * RATE, 0.0f);
+	std::mt19937 noise(7);
+	const double period = 60.0 * RATE / bpm;
+	for (int bar = 0;; ++bar) {
+		const double at = 0.05 * RATE + 4 * bar * period;
+		if (at + 4 * period >= double(mono.size())) break;
+		for (const double beat : { 0.0, 2.5 }) add_hit(mono, at + beat * period, KICK, noise);
+		for (const double beat : { 1.0, 3.0 }) {
+			const size_t from = size_t(std::lround(at + beat * period));
+			for (int twice = 0; twice < 2; ++twice) add_hit(mono, double(from), SNARE, noise);
+			/* and a body as low as the kick's, as a real one's and the bass under it have */
+			for (size_t i = 0; i < size_t(RATE / 4) && from + i < mono.size(); ++i) {
+				const double t = double(i) / RATE;
+				mono[from + i] += float(0.7 * std::sin(2 * M_PI * 70 * t) * std::exp(-t / 0.09));
+			}
+		}
+		for (int half = 0; half < 8; ++half) add_hit(mono, at + half * period / 2, HAT, noise);
+	}
+	memory_source source(mono);
+	const snurra_beat_grid grid = snurra_find_beats(source, RATE);
+	qInfo("a two-step at %.2f: %.2f BPM (confidence %.1f)", bpm, grid.bpm(), grid.confidence);
+	QVERIFY2(std::abs(grid.bpm() - heard) < 0.1, qPrintable(QStringLiteral("%1 BPM").arg(grid.bpm())));
 }
 
 /*

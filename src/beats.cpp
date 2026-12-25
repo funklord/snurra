@@ -62,6 +62,24 @@ constexpr double EDGE = 1.001;
  * so more than the beat's line, the plain meaning, between the two. */
 constexpr double OWN_BAND = 1.0;
 constexpr double BAND_SHARE = 0.1;
+/* At drum and bass's tempo, a kick every other time is enough
+ * (#tempo-octave): its two-step has the snare on beats 2 and 4 and the
+ * kick on 1 and the and of 3, so folded at half the tempo, where the
+ * strongest line is the snare's, the line between has the kick only
+ * every other time -- 0.58 to 2.1 of the snare line's rise in a band
+ * under 250 Hz in the six of the holder's drum and bass tracks read at
+ * their half (2026-12-25), where the rule above wants more than all of
+ * it. Only where twice the tempo is from DNB_SLOWEST: breaks at 142 and
+ * 163 have the same kicks between and the holder hears them slow
+ * ("Vocoder Wave", "Beats Of Burden"); hip-hop at 90 has them too
+ * (Wu-Tang's "C.R.E.A.M.", 0.52 to 0.82) and keeps its tempo only as its
+ * double's fold is not clear (3.2 to 5.5, under CLEAR). And only in the
+ * kick's bands, where a hat between has nothing (the bench's, 0.003 at
+ * most). */
+constexpr double DNB_SLOWEST = 168;
+constexpr double DNB_KICK = 0.5;
+constexpr double DNB_SHARE = 0.05;
+constexpr size_t KICK_BANDS = 2;   /* up to 250 Hz */
 /* The correlation with a key's profile under which no key is given: a
  * margin over what has none -- noise 0.27, a kick with a click 0.33, a
  * bare 55 Hz kick 0.40. Not higher: on the holder's tracks against
@@ -691,7 +709,7 @@ fold_t fold_at(const std::vector<float> &strength, double period, double phase) 
 /* Folded at `period` hops, the line half a period after `phase`: does it
  * carry a beat of its own (OWN_BAND), or only what fills between beats?
  * False where the bands were not heard. */
-static bool between_is_a_beat(const onsets_t &found, double period, double phase) {
+static bool between_is_a_beat(const onsets_t &found, double period, double phase, int rate) {
 	constexpr size_t LOW_BANDS = 5;   /* up to 3.5 kHz */
 	/* A line's height in a band, all it rises within two hops of its
 	 * place: a band's energy rises a hop or so from where the whole
@@ -713,11 +731,17 @@ static bool between_is_a_beat(const onsets_t &found, double period, double phase
 		total += on[b] + off[b];
 	}
 	if (total <= 0) return false;
+	/* The tempo were the line a beat: twice the fold's. */
+	const double faster = 2 * 60.0 * rate / HOP / period;
+	const bool drum_and_bass = faster >= DNB_SLOWEST && faster <= FASTEST * EDGE;
 	for (size_t b = 0; b < LOW_BANDS; ++b) {
-		const bool counts = on[b] + off[b] >= BAND_SHARE * total;
-		qCDebug(beats_log, "between beats at %.2f hops, band %zu: %.3f of the beat's rise, %.2f of all", period, b, on[b] > 0 ? off[b] / on[b] : 99.0,
-		        (on[b] + off[b]) / total);
-		if (counts && off[b] >= OWN_BAND * on[b]) return true;
+		const double share = (on[b] + off[b]) / total;
+		qCDebug(beats_log, "between beats at %.2f hops, band %zu: %.3f of the beat's rise, %.2f of all", period, b, on[b] > 0 ? off[b] / on[b] : 99.0, share);
+		if (share >= BAND_SHARE && off[b] >= OWN_BAND * on[b]) return true;
+		if (drum_and_bass && b < KICK_BANDS && share >= DNB_SHARE && off[b] >= DNB_KICK * on[b]) {
+			qCDebug(beats_log, "between beats at %.2f BPM: a kick's low end every other beat, band %zu, %.3f of the beat's", faster, b, off[b] / on[b]);
+			return true;
+		}
 	}
 	return false;
 }
@@ -828,7 +852,7 @@ static snurra_beat_grid grid_of(const onsets_t &found, int rate, const std::func
 		const double two = fold_at(found.body, 2 * period, other).peak;
 		const double weaker = std::min(one, two);
 		const double stronger = std::max(one, two);
-		if (stronger > 0 && weaker / stronger < ALTERNATING && !between_is_a_beat(found, 2 * period, one >= two ? slow.phase : other)) {
+		if (stronger > 0 && weaker / stronger < ALTERNATING && !between_is_a_beat(found, 2 * period, one >= two ? slow.phase : other, rate)) {
 			qCDebug(beats_log, "%.2f BPM halved: its every other line is weak, %.2f of the other's body", 60 * hops_a_second / period, weaker / stronger);
 			period = 2 * period;
 			chosen = slow;
@@ -842,7 +866,7 @@ static snurra_beat_grid grid_of(const onsets_t &found, int rate, const std::func
 	 * clear and as loud a beat as the tempo was: a grid lost to a double
 	 * that folds to nothing is worse than the half (a deck's own reading
 	 * of a noise at 88 BPM found none, 2026-12-24). */
-	if (!halved && 60 * hops_a_second / (period / 2) <= FASTEST * EDGE && between_is_a_beat(found, period, fold(found.body, period).phase)) {
+	if (!halved && 60 * hops_a_second / (period / 2) <= FASTEST * EDGE && between_is_a_beat(found, period, fold(found.body, period).phase, rate)) {
 		const double single = period;
 		const fold_t single_chosen = chosen;
 		period = period / 2;
@@ -1671,8 +1695,9 @@ namespace {
  * version 1 of each, what that analysis made. */
 /* 2: on the beat, not between (on_the_beat); 3: the tempo against its
  * half and double by whether the line between has a beat of its own,
- * and 70 and 180 BPM themselves inside the range (between_is_a_beat). */
-constexpr uint16_t TEMPO_VERSION = 3;
+ * and 70 and 180 BPM themselves inside the range (between_is_a_beat);
+ * 4: drum and bass's two-step not halved (DNB_SLOWEST). */
+constexpr uint16_t TEMPO_VERSION = 4;
 /* One more for Matroska and WebM alone: until 2026-12-20 their Opus was
  * read 6.5 ms later than it plays (source.cpp, learn_packets). */
 int tempo_version(const QString &path) {

@@ -1508,6 +1508,36 @@ a phone could never identify). **Identify**, a button in the
   these tags (too few, and the same ones would judge it), key-strength
   templates by chord, a model. `KEY_VERSION` 4, the scans' key full 4
   and quick 2: every key is found again.
+  **Tried and not kept, 2026-12-25**, on the same 55 tagged tunes, each
+  track's evidence (harmonic notes and bass a block, its grid) dumped
+  from the code as kept and judged offline -- the kept code at 28 the
+  same, 13 a fifth off (9 of them a fifth above the tag), MIREX 64.9 %.
+  **Chords** a beat (24 triads and their sevenths against the harmonic
+  notes and 0.3 to 1.0 of the bass), the key by each chord's degree in
+  it and its V-I and IV-I moves: 18 to 20, worse -- on real music the
+  best-fitting triad is as often the other mode of the same root; the
+  share of beats on the tonic's triad alone, 23. **The tonic where a bar
+  begins** (the bar's first beat where the bass's notes change most;
+  or every beat; or every eighth bar's), its bass added to the fit at
+  0.05 to 0.3: 27 to 29. **Profiles learned** from the tags, leave one
+  out (14 major, 41 minor; the harmonic notes and the bass each their
+  own, with or without braw beside): 25 to 29, MIREX 63.5 to 67.5 %; and
+  29 learned on all 55 and judged on them, so the notes summed over a
+  track cannot say more whatever the profile. A **learned chord
+  histogram** (the beats' triads, soft, seen from each tonic, leave one
+  out): alone 25 to 27, with a fifth off 5 to 6 times but other keys 13
+  to 14; beside the profile 26 to 28. All of these together, weighed by
+  what the other 54 tunes chose each time (nested, so honest): 31,
+  MIREX 68.5 % -- three tunes, within what chance moves on 55, from a
+  table learned of the tunes that judge it and a bar guessed; not kept.
+  What the fifth misses show: the one note telling the two keys apart
+  (C against C# for E minor against B minor) mostly sounds for
+  snurra's key, the tagged minor keys being played with a raised sixth
+  (dorian), which a profile reads as the minor a fifth above. What
+  would tell them is how far the tonic is home, by the ear's measure,
+  which neither the notes summed nor the chords a beat have shown here;
+  a larger tagged set first, since these 55 cannot tell 3 tunes from
+  chance.
 - **Dark where the desktop is** (the holder, 2026-11-13: the players
   are light on a dark TDE desktop that has no light/dark status;
   now qtkit's `qtkit_follow_desktop`, `qtkit/`). Asked in this order, the
@@ -2105,6 +2135,37 @@ which a four-to-the-floor track and a half-time one share. All 33
 steady tempos, all five played loosely and all five drifting are right
 now (#bench); `TEMPO_VERSION` 3 (4 for Matroska and WebM) and the scans'
 beats version 3, so every tune's beats are found again.
+**Drum and bass's two-step, 2026-12-25**: six of Liquicity's "Memoirs"
+(Indivision, Memro, Maduk's "Ghost Assassin", Woody, Fred V's "In My
+Head", Camo & Krooked's "Nothing Is Older Than Yesterday") still read at
+their halves, 87 to 88. Their band rises, folded at the half: the line
+between the beats rises 0.36 to 0.94 of the beat line's in every band
+under 3.5 kHz -- and where it passes 1 (Fred V's, 2.1 under 110 Hz) the
+band holds under a tenth of the rise. The strongest line is the snare's,
+with a body and the bass under it as low as a kick: the two-step's snare
+on beats 2 and 4, its kick on 1 and the and of 3, so the line between
+holds the kick only every other time, and no band rises more there. So
+where twice the tempo is from 168 BPM, the line between is a beat where
+a band under 250 Hz rises half of the beat line's at least, that band
+holding a twentieth of the rise (`DNB_SLOWEST`, `DNB_KICK`): all six
+read 174 to 176 since. The same dump of the breaks the holder hears slow
+gave the same picture -- "Beats Of Burden" 0.53 to 0.93, "Vocoder Wave"
+0.66 to 0.82 -- which the bands cannot tell from drum and bass: only
+their tempos can, twice theirs 163.5 and 141.9, under 168, and they keep
+81.75 and 70.94. A made two-step at 174 and 170 with such a snare read
+at its half without the rule, and the same at 163.5 stays at 81.75
+(`drum_and_bass_is_not_read_at_its_half`). Hip-hop at 90 meets it too
+(Wu-Tang's "C.R.E.A.M.", 0.52 to 0.82 under 110 Hz) and keeps 90 only as
+the double's fold is not clear, 3.2 to 5.5 against `CLEAR`'s 6; nothing
+else of that album, the BREAKBEAT 09 album or the 61 tempo cases moved.
+Left as they were: Mitch Murder's "Traces To Nowhere" at 75 where Mixxx
+has 150, whose lines (0.68 to 0.93) are those of the breaks, at a tempo
+between theirs; Hybrid Minds' "I'm Through" at 117.33, two thirds of
+176, a dotted reading the dotted check does not raise. It costs nothing
+to measure: on the NAS (two reserved cores), twice each, the tempo and
+key in full 101.1 and 101.7x real time against 101.0 and 101.6 before,
+the full scan 52.8 against 51.5 and 52.4. `TEMPO_VERSION` 4 (5 for
+Matroska and WebM) and the scans' beats version 4.
 Not yet: a grid that follows the set's phase from track to track. **Tried and not
 kept, 2026-11-23**, on a real set (a three hour festival livestream,
 25 minutes of it from 30:00, which folds clear as a whole at 132.97 BPM,
@@ -8539,6 +8600,17 @@ of the 55 tags, 28 the same (19), MIREX 65 % (47 %), and what mixes --
 the same, its relative or a fifth -- 43 (32). Half right where the
 published figures for rekordbox and Serato are 70 % and Mixed In Key's
 86 %, on another set: the key is still behind them.
+**After drum and bass's two-step** (#tempo-octave), 2026-12-25, on 94 of
+Mixxx's (its 48 keyed, all 30 of Liquicity's "Memoirs" but the
+continuous mix, and those under 112 or from 140 to 170): of the 84 Mixxx
+gave a tempo, 76 within 0.5 BPM (70 before), 1 at its half (7: the six
+drum and bass tracks and "Traces To Nowhere", left at 75 for 150), 3 at
+two thirds or three halves ("I'm Through" at 117.33 for 176, two copies
+of "Remember" at 126 for 84), and 4 other: "Nocturne" 106.50 for 107, a
+tracker module at 120 for 90, Yotto's "Ghost Signal" 95 for 71.3, and
+Camo & Krooked's remix of "Candy" at 175, its DJ's tempo, for 87. The
+key on the tags is as above: none of what was tried after it did better
+than chance (#key-bass).
 
 **A player to the system too, 2026-12-11** (a walk of the aims: a phone's
 decks stopped with another app in front, and a keyboard's play key did
