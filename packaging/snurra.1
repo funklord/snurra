@@ -116,6 +116,14 @@ and stop on buttons of their own.
 Bind a controller as a Mixxx mapping (.midi.xml) does, its plain
 bindings only.
 .TP
+.BI \-\-import\-bindings " file"
+Bind a controller by a file of snurra's own binding lines, as the
+learned ones are kept (\fB*/ch1/note127 -> ch_1_jog_touch (button)\fR;
+a relative control may give its steps a turn,
+\fB(relative, 4096)\fR), on top of what is bound. A line naming a
+control, then a port's channel, note, and its on, off, least and most
+values, is a light. Then ends.
+.TP
 .B \-\-make\-lyrics
 Make the lyrics of the files given, for the decks' screen: each
 separated by Demucs where it has no stems, its vocals heard by Whisper,
