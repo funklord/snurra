@@ -132,6 +132,21 @@ public:
 	 * none so called, or the new name is taken or cannot be a file's. */
 	bool rename_playlist(const QString &name, const QString &to);
 	bool remove_playlist(const QString &name);
+	/*
+	 * Folders of playlists (#playlist-folders; Serato's subcrates,
+	 * rekordbox's and Traktor's playlist folders): folders under the
+	 * playlists' own, so a playlist in one is named with it, "Gigs/Friday"
+	 * -- `to` in rename_playlist stays a name alone, in its folder. Made,
+	 * renamed and removed from the Playlists menu, and a playlist moved
+	 * between them; removed, what was in a folder goes up into the one
+	 * above it, no list lost.
+	 */
+	static QStringList playlist_folders();   /* every one, "Gigs", "Gigs/2026" */
+	bool make_playlist_folder(const QString &name);
+	bool rename_playlist_folder(const QString &name, const QString &to);
+	bool remove_playlist_folder(const QString &name);
+	/* A playlist or a smart one into `folder`, "" the top. */
+	bool move_playlist(const QString &name, const QString &folder);
 	/* The night's history, Serato's and rekordbox's: a crate a deck
 	 * adds each tune to as it is marked played, "History 2026-12-12",
 	 * dated by the evening it began (a set past midnight is still that
@@ -411,6 +426,15 @@ private:
 	QString m_last_folder;   /* the folder before a crate was shown */
 	QString m_smart;         /* the smart playlist shown over m_folder, or empty */
 	void ask_keep_search();
+	/* The playlists in `folder` ("" the top) into `menu`: its folders as
+	 * menus of their own, each with its own made, renamed and removed
+	 * there; then its playlists, then its smart ones. */
+	void fill_playlists(class QMenu *menu, const QString &folder);
+	/* The same, each playlist a place `paths` are added to. */
+	void fill_add_to(class QMenu *menu, const QString &folder, const QStringList &paths);
+	/* A playlist's file or a folder of them moved from `from` to `to`: the
+	 * one kept to start in, and the one shown, follow it. */
+	void playlists_moved(const QString &from, const QString &to);
 	void ask_rename_playlist(const QString &name);
 	void ask_remove_playlist(const QString &name);
 	QDateTime m_marks_seen;                     /* the marks file's time when last read */

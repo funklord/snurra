@@ -214,6 +214,7 @@ private slots:
 	void the_library_lists_the_tunes_that_mix_with_the_one_chosen();
 	void the_preparation_list_is_filled_by_a_key_and_keeps_its_order();
 	void the_library_reads_comment_label_remixer_bitrate_and_type();
+	void playlists_are_kept_in_folders_made_from_the_menu();
 	void a_file_dropped_on_a_tile_takes_its_place();
 	void a_tile_dropped_on_another_trades_places();
 	void the_tempo_reaches_16_and_snaps_to_the_middle();
@@ -5347,6 +5348,117 @@ void embed_test::the_library_reads_comment_label_remixer_bitrate_and_type() {
 	QTRY_VERIFY(seen);
 	QVERIFY(!view->header()->isSectionHidden(LABEL));
 	QVERIFY(QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("library/fields")).toString().contains(QLatin1String("label")));
+}
+
+/*
+ * Folders of playlists (library.h, #playlist-folders): directories under
+ * the playlists' folder, shown as menus of their own in the Playlists
+ * menu and in "Add to playlist", made, renamed and removed -- what was in
+ * one going up a folder -- and a playlist moved between them, the one
+ * shown and the one to start in following it.
+ */
+void embed_test::playlists_are_kept_in_folders_made_from_the_menu() {
+	const QString gigs = QStringLiteral("snurra-test-gigs-%1").arg(QCoreApplication::applicationPid());
+	const QString shows = QStringLiteral("snurra-test-shows-%1").arg(QCoreApplication::applicationPid());
+	auto clean = qScopeGuard([&] {
+		for (const QString &top : { gigs, shows }) {
+			QDir made(snurra_library::crates_folder() + QLatin1Char('/') + top);
+			if (!top.isEmpty() && made.exists()) made.removeRecursively();
+		}
+		QFile::remove(snurra_library::crate_file(QStringLiteral("Friday")));
+		QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("library/folder"));
+	});
+	QTemporaryDir dir;
+	for (const char *one : { "deep.wav", "pop.wav" }) {
+		QFile out(dir.filePath(QLatin1String(one)));
+		QVERIFY(out.open(QIODevice::WriteOnly));
+		out.write(make_wav(4800));
+	}
+	const QString deep = dir.filePath(QStringLiteral("deep.wav"));
+	snurra_library library(dir.path());
+	library.set_view(snurra_library::list_view);
+	library.resize(900, 500);
+	library.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&library));
+	QTRY_VERIFY_WITH_TIMEOUT(!library.loading() && library.shown().size() == 2, 5000);
+	QVERIFY(library.make_playlist_folder(gigs));
+	QVERIFY(!library.make_playlist_folder(gigs));   /* there already */
+	QVERIFY(!library.make_playlist_folder(QStringLiteral("../out")));
+	QVERIFY(library.make_playlist_folder(gigs + QStringLiteral("/2026")));
+	QVERIFY(snurra_library::playlist_folders().contains(gigs + QStringLiteral("/2026")));
+	const QString friday = gigs + QStringLiteral("/Friday");
+	QVERIFY(library.add_to_crate(friday, { deep }));
+	QVERIFY(QFileInfo(snurra_library::crates_folder() + QLatin1Char('/') + gigs + QStringLiteral("/Friday.m3u8")).isFile());
+	QVERIFY(snurra_library::crates().contains(friday));
+
+	/* Nested in the Playlists menu: the folder a menu, its playlist by
+	 * its own name, the folder in it another menu. */
+	QPushButton *button = library.findChild<QPushButton *>(QStringLiteral("snurra-crates"));
+	QMenu *menu = button->findChild<QMenu *>();
+	QMetaObject::invokeMethod(menu, "aboutToShow");
+	QMenu *folder = menu->findChild<QMenu *>(QStringLiteral("snurra-playlist-folder-") + gigs);
+	QVERIFY(folder);
+	QVERIFY(folder->findChild<QMenu *>(QStringLiteral("snurra-playlist-folder-") + gigs + QStringLiteral("/2026")));
+	QAction *line = folder->findChild<QAction *>(QStringLiteral("snurra-playlist-") + friday);
+	QVERIFY(line);
+	QCOMPARE(line->text(), QStringLiteral("Friday"));
+	QVERIFY(!menu->findChild<QAction *>(QStringLiteral("snurra-playlist-") + friday, Qt::FindDirectChildrenOnly));
+	line->trigger();
+	QCOMPARE(library.crate(), friday);
+	QTRY_COMPARE(library.shown(), QStringList{ deep });
+	QLabel *where = library.findChild<QLabel *>(QStringLiteral("snurra-folder-where"));
+	QVERIFY2(where->text() == gigs + QStringLiteral(" / Friday"), qPrintable(where->text()));
+
+	/* Moved into the folder within, and out to the top from the menu: the
+	 * one shown and the one to start in follow it. */
+	QVERIFY(library.move_playlist(friday, gigs + QStringLiteral("/2026")));
+	QCOMPARE(library.crate(), gigs + QStringLiteral("/2026/Friday"));
+	QSettings settings(QStringLiteral("snurra"), QStringLiteral("snurra"));
+	QCOMPARE(settings.value(QStringLiteral("library/folder")).toString(), snurra_library::crate_file(gigs + QStringLiteral("/2026/Friday")));
+	QMetaObject::invokeMethod(menu, "aboutToShow");
+	QAction *to_top = menu->findChild<QAction *>(QStringLiteral("snurra-move-playlist-to-"));
+	QVERIFY(to_top);
+	to_top->trigger();
+	QCOMPARE(library.crate(), QStringLiteral("Friday"));
+	QTRY_COMPARE(library.shown(), QStringList{ deep });
+	QVERIFY(library.move_playlist(QStringLiteral("Friday"), gigs + QStringLiteral("/2026")));
+
+	/* The folder renamed: what is in it with it. */
+	QVERIFY(!library.rename_playlist_folder(gigs, QStringLiteral("a/b")));
+	QVERIFY(library.rename_playlist_folder(gigs, shows));
+	QCOMPARE(library.crate(), shows + QStringLiteral("/2026/Friday"));
+	QVERIFY(!QFileInfo::exists(snurra_library::crates_folder() + QLatin1Char('/') + gigs));
+	/* The folder within removed: its playlist goes up, still shown. */
+	QVERIFY(library.remove_playlist_folder(shows + QStringLiteral("/2026")));
+	QCOMPARE(library.crate(), shows + QStringLiteral("/Friday"));
+	QTRY_COMPARE(library.shown(), QStringList{ deep });
+	QVERIFY(!snurra_library::playlist_folders().contains(shows + QStringLiteral("/2026")));
+	/* A playlist renamed stays in its folder. */
+	QVERIFY(library.rename_playlist(shows + QStringLiteral("/Friday"), QStringLiteral("Saturday")));
+	QCOMPARE(library.crate(), shows + QStringLiteral("/Saturday"));
+	/* A smart one kept in a folder is listed in it. */
+	QVERIFY(library.keep_search(shows + QStringLiteral("/Deep"), QStringLiteral("deep")));
+	QMetaObject::invokeMethod(menu, "aboutToShow");
+	folder = menu->findChild<QMenu *>(QStringLiteral("snurra-playlist-folder-") + shows);
+	QVERIFY(folder && folder->findChild<QAction *>(QStringLiteral("snurra-smart-") + shows + QStringLiteral("/Deep")));
+	/* And "Add to playlist" on the tunes' right-click has the folder. */
+	QTreeView *view = library.findChild<QTreeView *>();
+	library.set_folder(dir.path());
+	QTRY_VERIFY_WITH_TIMEOUT(!library.loading() && library.shown().size() == 2, 5000);
+	library.show_tune(dir.filePath(QStringLiteral("pop.wav")));
+	bool seen = false;
+	QTimer::singleShot(100, [&] {
+		QMenu *open = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+		if (!open) return;
+		seen = true;
+		if (QMenu *into = open->findChild<QMenu *>(QStringLiteral("snurra-add-to-folder-") + shows))
+			for (QAction *one : into->actions())
+				if (one->text() == QLatin1String("Saturday")) one->trigger();
+		open->close();
+	});
+	emit view->customContextMenuRequested(view->visualRect(view->currentIndex()).center());
+	QTRY_VERIFY(seen);
+	QCOMPARE(snurra_playlist(snurra_library::crate_file(shows + QStringLiteral("/Saturday")), 100), QStringList({ deep, dir.filePath(QStringLiteral("pop.wav")) }));
 }
 
 /*

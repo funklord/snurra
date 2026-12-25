@@ -4190,6 +4190,42 @@ a number. Tested in
 `the_library_reads_comment_label_remixer_bitrate_and_type` (with TPUB's
 `publisher` not read, it fails: no label).
 
+**Folders of playlists (2026-12-25)** {#playlist-folders}
+Status:  settled 2026-12-25
+Decides: playlist-folders
+
+Serato's subcrates, rekordbox's and Traktor's playlist folders: a
+playlist kept in a folder of them. **A folder is a directory under the
+playlists' folder**, as a playlist is a file there, so a file manager,
+a backup and another program see the same tree; a playlist in one is
+named with it, `Gigs/Friday` (`crates()`, `crate()`, the status), its
+file `Gigs/Friday.m3u8`. A smart playlist (#smart-playlists) may be in
+one too. Rejected: a folder written in a playlist's file or in the
+settings, which another program reading the folder would not see.
+In the **Playlists menu** each folder is a menu of its own, with a
+folder's sign, nested as deep as they go: its folders, its playlists by
+their own names, its smart ones; and at its foot "New playlist here",
+"New folder here", "Rename the folder" and "Remove the folder" (asked
+first). "New folder..." at the top makes one there. The playlist shown
+has "Move NAME to", the top or any folder. **Removed, a folder's
+playlists go up into the folder above**, none lost; refused whole where
+a name there is taken, so nothing is half moved. A playlist renamed
+stays in its folder (the name asked is the name alone). Renamed or
+moved, the playlist shown and the one kept to start in follow it.
+"Add to playlist" on the tunes' right-click has the folders as menus
+too. Over the list, a playlist in a folder is said as a path,
+`Gigs / Friday`. **Left open**: the folders' tree beside the browser
+(Traktor's layout, `snurra_library_folders`) shows the file system's
+folders and not the playlists, as Traktor's tree shows both; it is a
+QFileSystemModel, and the playlists would be a second model under it.
+**A playlist renamed while shown stayed shown under its old name**
+(found here): whether it was shown was asked of `crate()`, which reads
+the file and so no longer answered once it was renamed; renamed, moved
+or its folder renamed, the shown one is now told by its old path.
+Tested in `playlists_are_kept_in_folders_made_from_the_menu` (with a
+playlist's name taken from its file's name alone, not its folders, it
+fails: `Gigs/Friday` not among the playlists).
+
 **Open, the holder's (2026-12-24): the browser beside the foremost DJ
 programs** {#browser-beside-others}
 Status:  open
@@ -4230,8 +4266,9 @@ first, with a cost:**
    out in one press.
 6. Comment, label, remixer, bitrate and file type columns (all) --
    **done 2026-12-25** (#library-tag-columns), searched by each.
-7. Playlist folders (subcrates: Serato, rekordbox, Traktor) -- folders
-   under the playlists' folder; a day.
+7. Playlist folders (subcrates: Serato, rekordbox, Traktor) -- **done
+   2026-12-25** (#playlist-folders), directories under the playlists'
+   folder, nested in the menus; the Traktor tree's half is open.
 8. Energy level (Mixed In Key, Engine DJ's) -- a scan step; days, and
    a measure to choose first.
 9. History exported as a tracklist with times (Serato, rekordbox) -- the
