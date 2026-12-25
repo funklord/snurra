@@ -349,6 +349,7 @@ private slots:
 	void the_racks_overview_is_drawn_again_when_a_follower_is_turned_on();
 	void a_knobs_caption_reads_on_its_face_and_fits_it();
 	void an_effects_knobs_say_their_values_and_reset();
+	void an_effect_turned_off_is_released_as_chosen();
 	void the_touch_pads_eighths_show_on_a_dark_desktop();
 	void the_browsers_fields_are_the_persons();
 	void a_mix_opens_into_its_tracks_in_the_browser();
@@ -17978,6 +17979,37 @@ void embed_test::an_effects_knobs_say_their_values_and_reset() {
 	QCOMPARE(amount->shown(), QStringLiteral("mix"));
 	QVERIFY(!reset->isEnabled());
 	QVERIFY(!panel.reset());
+}
+
+/*
+ * A deck's effect turned off ends as its release choice says
+ * (snurra_fx::release): "rings", the default, as ever; "brake", played
+ * out by the unit -- and not at all where it was not on.
+ */
+void embed_test::an_effect_turned_off_is_released_as_chosen() {
+	snurra_fx chosen(48000), pads(48000);
+	snurra_fx_panel panel;
+	panel.bind([&chosen, &pads](int unit) -> snurra_fx & { return unit == 0 ? chosen : pads; }, [] { return true; });
+	panel.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&panel));
+	snurra_choice *end = panel.findChild<snurra_choice *>(QStringLiteral("snurra-fx-end"));
+	QToolButton *on = nullptr;
+	for (QToolButton *one : panel.findChildren<QToolButton *>())
+		if (one->accessibleName() == QStringLiteral("Effect on")) on = one;
+	QVERIFY(end && on && end->isVisible());
+	QCOMPARE(end->currentText(), QStringLiteral("rings"));
+	std::vector<float> frames(2 * 4096, 0.25f);
+	auto play = [&chosen, &frames] { chosen.process(frames.data(), 4096, 24000, -1); };
+	for (const bool brake : { false, true }) {
+		end->setCurrentIndex(brake ? end->findText(QStringLiteral("brake")) : 0);
+		on->click();
+		QVERIFY(chosen.on());
+		play();
+		on->click();
+		QVERIFY(!chosen.on());
+		play();
+		QCOMPARE(chosen.releasing(), brake);
+	}
 }
 
 /*

@@ -154,6 +154,7 @@ snurra_fx::snurra_fx(int rate, double seconds) : m_rate(std::max(8000, rate)), m
 	m_split->others.make(m_rate, snurra_eq::THREE);
 	const size_t frames = size_t(std::max(1.0, seconds * m_rate));
 	m_input.assign(2 * frames, 0.0f);
+	m_effect.assign(2 * frames, 0.0f);
 	m_delay.assign(2 * frames, 0.0f);
 	const double scale = m_rate / 44100.0;
 	for (int side = 0; side < 2; ++side) {
@@ -387,6 +388,94 @@ void snurra_fx::engage(kind_t kind) {
 	m_window = double(m_written);
 }
 
+/* The effect gone at once: nothing of it heard, nothing left ringing,
+ * as a new kind is made in the quiet. */
+void snurra_fx::cut() {
+	m_wet = 0;
+	m_feed = 0;
+	rest();
+	m_quiet = INT64_MAX / 2;   /* a tail ended: it does not come back */
+	m_was_on = false;
+}
+
+/* What it added at `frame`, read between frames; silence where that is
+ * no longer, or not yet, kept. */
+float snurra_fx::effect_at(double frame, int side) const {
+	const int64_t size = int64_t(m_effect.size() / 2);
+	const int64_t a = int64_t(std::floor(frame));
+	if (a < 0 || a < m_effect_end - size + 1 || a + 1 >= m_effect_end) return 0;
+	const float t = float(frame - double(a));
+	const float x = m_effect[size_t(a % size) * 2 + size_t(side)];
+	const float y = m_effect[size_t((a + 1) % size) * 2 + size_t(side)];
+	return x + (y - x) * t;
+}
+
+/*
+ * A release asked: as long as from `at_beat` to the beat line its beats
+ * after the one it is on -- an eighth late still on it -- and from what
+ * the unit last added. Nothing where nothing of the unit is heard.
+ */
+void snurra_fx::start_release(release_t how, double beat, double at_beat) {
+	const bool kept_on = m_release_on.load(std::memory_order_relaxed);
+	if (m_wet <= 0 && !kept_on) return;
+	const double beats = double(m_release_beats.load(std::memory_order_relaxed));
+	const double end = std::floor(at_beat + 0.125) + beats;
+	m_release = how;
+	m_release_kept_on = kept_on;
+	m_release_length = std::max(1.0, std::round((end - at_beat) * beat));
+	m_release_beat = beat;
+	m_release_t = 0;
+	m_release_from = double(m_effect_end);
+	m_release_read = m_release_from - 1;
+	if (how != release_brake) cut();
+	m_releasing.store(true, std::memory_order_relaxed);
+}
+
+/* The release's sound added over the deck's, until its length is done. */
+void snurra_fx::play_release(float *io, int frames) {
+	if (m_release == release_none) return;
+	const double length = m_release_length;
+	const double fade = 0.005 * m_rate;   /* its last 5 ms, so it stops without a click */
+	for (int i = 0; i < frames; ++i) {
+		const double t = m_release_t;
+		if (t >= length) {
+			if (m_release == release_brake) cut();
+			m_release = release_none;
+			m_releasing.store(false, std::memory_order_relaxed);
+			return;
+		}
+		const double left = 1 - t / length;
+		const float gain = float(std::min(1.0, (length - t) / fade));
+		/* An echo's: which repeat of the last beat, and how faint. */
+		const double repeat = std::floor(t / m_release_beat);
+		const float faint = m_release == release_echo ? float(std::pow(0.6, repeat + 1)) : 1.0f;
+		for (int side = 0; side < 2; ++side) {
+			float v = 0;
+			switch (m_release) {
+			case release_brake:
+				/* Read behind what it makes, slower and slower: the
+				 * pitch and the time falling together to a stop. */
+				if (side == 0) m_release_read += left;
+				v = effect_at(m_release_read, side);
+				break;
+			case release_backspin:
+				if (side == 0) m_release_read -= 3 * left;
+				v = effect_at(m_release_read, side) * float(left);
+				break;
+			case release_echo:
+				/* The last beat again from the press, each time 0.6 of
+				 * the one before. */
+				v = effect_at(m_release_from - m_release_beat + (t - repeat * m_release_beat), side) * faint;
+				break;
+			default:
+				break;
+			}
+			io[2 * i + side] += v * gain;
+		}
+		m_release_t += 1;
+	}
+}
+
 /*
  * The effect on the parts of the sound it is asked for, then the drums
  * over it all.
@@ -396,6 +485,8 @@ void snurra_fx::process(float *io, int frames, double beat_frames, double phase)
 	/* The beats gone by, put on the grid's phase where there is one: the
 	 * nearest whole number of them to what was counted. */
 	const double from = phase >= 0 ? phase - std::floor(phase) + std::round(m_beats_gone - (phase - std::floor(phase))) : m_beats_gone;
+	const int asked_release = m_release_ask.exchange(release_none, std::memory_order_acquire);
+	if (asked_release != release_none) start_release(release_t(asked_release), beat, from);
 	const float shares[3] = { share(0), share(1), share(2) };
 	split_t &split = *m_split;
 	const bool wanted = (shares[0] < 1 || shares[1] < 1 || shares[2] < 1) && (m_on.load(std::memory_order_acquire) || m_wet > 0);
@@ -429,7 +520,8 @@ void snurra_fx::process(float *io, int frames, double beat_frames, double phase)
 			for (int i = 0; i < 2 * n; ++i) at[i] = split.work[i] + split.left[i];
 		}
 	}
-	const bool ringing = m_active.load(std::memory_order_relaxed);
+	play_release(io, frames);
+	const bool ringing = m_active.load(std::memory_order_relaxed) || m_release != release_none;
 	add_hits(io, frames, from, beat);
 	m_beats_gone = from + frames / beat;
 	bool sounding = ringing || m_loop.load(std::memory_order_relaxed);
@@ -480,7 +572,10 @@ void snurra_fx::work(float *io, int frames, double beat_frames, double phase) {
 		rest();
 		m_was_on = false;
 	}
-	const bool on_now = on && asked == m_now && m_now != none;
+	/* Under a release its switch is not heard: a brake keeps the effect
+	 * as it was asked for, the others have cut it. */
+	const bool switched = m_release == release_brake ? m_release_kept_on : m_release != release_none ? false : on;
+	const bool on_now = switched && asked == m_now && m_now != none;
 	const float amount = m_amount.load(std::memory_order_relaxed);
 	const float beats = m_beats.load(std::memory_order_relaxed);
 	const float param = m_param.load(std::memory_order_relaxed);
@@ -536,6 +631,14 @@ void snurra_fx::work(float *io, int frames, double beat_frames, double phase) {
 			m_input[at] = io[2 * i];
 			m_input[at + 1] = io[2 * i + 1];
 		}
+		/* Nothing added -- but what a release is playing out is kept. */
+		if (m_release == release_none) {
+			for (int64_t at = std::max(m_effect_end, m_written - size); at < m_written; ++at) {
+				m_effect[size_t(at % size) * 2] = 0;
+				m_effect[size_t(at % size) * 2 + 1] = 0;
+			}
+			m_effect_end = m_written;
+		}
 		m_own_phase = (phase >= 0 ? phase : m_own_phase) + frames / beat;
 		m_active.store(false, std::memory_order_relaxed);
 		return;
@@ -553,6 +656,15 @@ void snurra_fx::work(float *io, int frames, double beat_frames, double phase) {
 	const float noise_pole = float(std::exp(-2 * M_PI * noise_corner / m_rate));
 	const double siren_low = 300.0 * std::pow(4.0, double(param));
 	float loudest = 0;
+	/* What it added kept, for a release; under one, what it makes is
+	 * not heard as it is but as the release plays it (play_release). */
+	auto added = [this, size](float *out, const float in[2]) {
+		const size_t at = size_t((m_written - 1) % size) * 2;
+		for (int side = 0; side < 2; ++side) {
+			m_effect[at + size_t(side)] = out[side] - in[side];
+			if (m_release != release_none) out[side] = in[side];
+		}
+	};
 
 	for (int i = 0; i < frames; ++i) {
 		const float in[2] = { io[2 * i], io[2 * i + 1] };
@@ -1086,6 +1198,7 @@ void snurra_fx::work(float *io, int frames, double beat_frames, double phase) {
 				io[2 * i + side] = in[side] + (made[side] - in[side]) * m_feed + tail[side] * m_wet;
 				loudest = std::max(loudest, std::abs(tail[side]));
 			}
+			added(io + 2 * i, in);
 			continue;
 		}
 		const bool adds = trailing || m_now == noise || m_now == siren || m_now == mobius;
@@ -1098,7 +1211,9 @@ void snurra_fx::work(float *io, int frames, double beat_frames, double phase) {
 			else out = in[side] * (1 - w) + made[side] * w;
 			if (trailing) loudest = std::max(loudest, std::abs(made[side]));
 		}
+		added(io + 2 * i, in);
 	}
+	m_effect_end = m_written;
 	/* A tail under hearing for half a second past its gap has ended. */
 	if (trailing) m_quiet = loudest < 1e-4f ? m_quiet + frames : 0;
 	m_own_phase = (phase >= 0 ? phase : m_own_phase) + frames / beat;

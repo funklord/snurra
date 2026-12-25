@@ -110,6 +110,10 @@ private:
 	QToolButton *m_on;
 	QToolButton *m_open;
 	QToolButton *m_reset;
+	/* How the effect ends when turned off: as it rings, or a release
+	 * (snurra_fx::release). */
+	snurra_choice *m_end;
+	void release_effect();
 	void marks_again();   /* the reset offered where a knob is turned */
 	QWidget *m_pads;
 	QWidget *m_drums;

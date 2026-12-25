@@ -6845,9 +6845,8 @@ with what it would cost:
    added 2026-12-25, rekordbox's and a DJM-V10's last two, so the knob
    has every colour of both. Below.
 5. ~~An effect's knobs saying their values~~ -- done 2026-12-25, below.
-6. **Release FX by a press that ends the effect as it rings**: rekordbox's
-   Release FX. The pads' echo out, brake and spin end the deck, not the
-   effect; a unit's trails ring on already. Small.
+6. ~~Release FX~~ -- done 2026-12-25, below: at every turning off, not
+   only from a pad, and the deck going on beneath.
 
 **Built 2026-12-25**:
 
@@ -6880,6 +6879,29 @@ with what it would cost:
   crush makes a smooth tone twenty times rougher, the gate cuts a steady
   tone, the band pass takes 60 Hz away and passes 4 kHz, and 440 Hz at 0.8
   is ten semitones either way within 4 %.
+- **Release FX at every turning off** (`snurra_fx::release`): a choice
+  beside the effect, *rings* (as before, the default, kept nowhere) or
+  *brake*, *spin*, *echo out*. Turned off, the effect's own sound -- what
+  the unit added, kept frame by frame in a ring as long as its input's --
+  is played out over the effect's beats (a beat at least, four at most)
+  and stops on the grid's beat line that many after the one the press is
+  on, an eighth of a beat late still counting as on it; the track goes on
+  beneath untouched, and nothing of the effect is left ringing after. A
+  brake lets the effect go on making its sound while it slows, read
+  behind it slower and slower to a stop; a spin plays it backwards from
+  the press, three times as fast and slowing, fading; an echo out plays
+  its last beat again on each beat, 0.6 of the one before. Asked of a
+  unit not heard, nothing. rekordbox's Release FX ends the deck's sound
+  or an effect from a pad; here every switch-off can be one, and the
+  pads' brake, spin and echo out still end the deck. Not on a phone
+  yet: the choice beside the effect put the master's section a line over
+  a 360 by 640 screen, so a phone's effect rings out as before. Tested in
+  `a_release_plays_the_effect_out_to_the_beat_line` at 90 to 128 BPM and
+  one to four beats: its last sound within 6 ms before the beat line and
+  none after, the sound untouched from there, a brake's pitch falling, an
+  echo out's beats each fainter.
+  The panel's choice is tested in
+  `an_effect_turned_off_is_released_as_chosen`.
 
 UI, measured on a virtual screen 2026-12-24: captions on knob faces
 were white on the light grey face on a dark desktop, a word lit over a

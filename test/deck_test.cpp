@@ -161,6 +161,7 @@ private slots:
 	void a_waveforms_bands_hear_low_mid_and_high();
 	void the_effects_do_what_they_say();
 	void the_channels_colour_knob_plays_each_colour_and_nothing_at_its_middle();
+	void a_release_plays_the_effect_out_to_the_beat_line();
 	void a_decks_echo_rings_on_after_it_stops();
 	void the_units_and_the_scenes_do_what_they_say();
 	void an_effect_works_on_the_part_of_the_sound_it_is_asked_for();
@@ -1551,6 +1552,101 @@ void deck_test::the_channels_colour_knob_plays_each_colour_and_nothing_at_its_mi
 			const std::vector<float> in = music(R / 2, 330);
 			QVERIFY2(run(fx, in) == in, qPrintable(what + QStringLiteral(": not untouched after")));
 		}
+	}
+#else
+	QSKIP("built without effects (CONFIG_SNURRA_FX)");
+#endif
+}
+
+/*
+ * A release (snurra_fx::release), offline at 48 kHz: an echo of a tone is
+ * playing, and the release is pressed part way into a beat, the unit then
+ * turned off. Whatever the tempo, the deck's own sound goes by untouched
+ * from the press, the release is heard over it until the beat line its
+ * beats after the one it was pressed on and not a frame later, and from
+ * there the sound is untouched, every bit -- nothing of the echo left to
+ * ring. A brake falls in pitch, an echo out each beat fainter, and a
+ * unit not heard releases nothing.
+ */
+void deck_test::a_release_plays_the_effect_out_to_the_beat_line() {
+#ifdef CONFIG_SNURRA_FX
+	constexpr int R = 48000;
+	auto tone = [](int frames, double hz) {
+		std::vector<float> made(size_t(2 * frames));
+		for (int i = 0; i < frames; ++i) made[size_t(2 * i)] = made[size_t(2 * i + 1)] = 0.4f * float(std::sin(2 * M_PI * hz * i / R));
+		return made;
+	};
+	struct case_t {
+		snurra_fx::release_t how;
+		double bpm;
+		float beats;
+	};
+	for (const case_t &one : { case_t{ snurra_fx::release_brake, 120, 1 }, case_t{ snurra_fx::release_brake, 90, 2 },
+	                           case_t{ snurra_fx::release_backspin, 128, 1 }, case_t{ snurra_fx::release_echo, 120, 2 },
+	                           case_t{ snurra_fx::release_echo, 100, 4 } }) {
+		const QString what = QStringLiteral("release %1 at %2 BPM over %3").arg(int(one.how)).arg(one.bpm).arg(double(one.beats));
+		const double beat = 60.0 * R / one.bpm;
+		snurra_fx fx(R);
+		fx.set_kind(snurra_fx::echo);
+		fx.set_beats(0.5f);
+		fx.set_amount(0.6f);
+		fx.set_param(0.6f);
+		fx.set_on(true);
+		const std::vector<float> in = tone(16 * R, 440);
+		std::vector<float> out = in;
+		/* Pressed in the period where the fourth beat is 0.3 gone. */
+		const int press = int(std::lround(3.3 * beat)) / 256 * 256;
+		for (int from = 0; from < int(in.size() / 2); from += 256) {
+			if (from == press) {
+				fx.release(one.how, one.beats);
+				fx.set_on(false);
+			}
+			fx.process(out.data() + 2 * from, std::min(256, int(in.size() / 2) - from), beat, from / beat);
+		}
+		/* The beat line the release ends on, in frames. */
+		const double at = press / beat;
+		const int end = int(std::lround((std::floor(at + 0.125) + one.beats) * beat));
+		int last = -1;
+		double heard = 0;
+		for (int i = press; i < int(in.size() / 2); ++i) {
+			const float added = out[size_t(2 * i)] - in[size_t(2 * i)];
+			if (added != 0 || out[size_t(2 * i + 1)] != in[size_t(2 * i + 1)]) last = i;
+			heard += double(added) * added;
+		}
+		QVERIFY2(last <= end + 1 && last > end - int(0.006 * R), qPrintable(what + QStringLiteral(": last heard at %1, the beat line at %2").arg(last).arg(end)));
+		QVERIFY2(std::sqrt(heard / (end - press)) > 0.01, qPrintable(what + QStringLiteral(": %1 heard").arg(std::sqrt(heard / (end - press)))));
+		QVERIFY2(!fx.releasing() && !fx.active(), qPrintable(what));
+		if (one.how == snurra_fx::release_brake) {
+			/* Falling: fewer crossings in its last quarter than its first. */
+			auto crossings = [&](int from, int to) {
+				int n = 0;
+				for (int i = from + 1; i < to; ++i) n += ((out[size_t(2 * i - 2)] - in[size_t(2 * i - 2)]) < 0) != ((out[size_t(2 * i)] - in[size_t(2 * i)]) < 0);
+				return n;
+			};
+			const int quarter = (end - press) / 4;
+			QVERIFY2(crossings(end - quarter, end) * 2 < crossings(press, press + quarter), qPrintable(what + QStringLiteral(": %1 crossings first, %2 last").arg(crossings(press, press + quarter)).arg(crossings(end - quarter, end))));
+		}
+		if (one.how == snurra_fx::release_echo) {
+			/* Each whole beat of it fainter than the one before. */
+			auto level = [&](double from, double to) {
+				double sum = 0;
+				for (int i = int(from); i < int(to); ++i) sum += std::pow(double(out[size_t(2 * i)] - in[size_t(2 * i)]), 2);
+				return std::sqrt(sum / std::max(1.0, to - from));
+			};
+			const double first = level(press, press + beat), second = level(press + beat, press + 2 * beat);
+			QVERIFY2(second < first * 0.8 && second > first * 0.4, qPrintable(what + QStringLiteral(": %1 then %2").arg(first).arg(second)));
+		}
+	}
+	/* Nothing heard of the unit: nothing released, the sound untouched. */
+	{
+		snurra_fx fx(R);
+		fx.set_kind(snurra_fx::echo);
+		fx.release(snurra_fx::release_brake, 1);
+		const std::vector<float> in = tone(R, 440);
+		std::vector<float> out = in;
+		for (int from = 0; from < R; from += 256) fx.process(out.data() + 2 * from, std::min(256, R - from), 24000, from / 24000.0);
+		QVERIFY(!fx.releasing());
+		QVERIFY(out == in);
 	}
 #else
 	QSKIP("built without effects (CONFIG_SNURRA_FX)");

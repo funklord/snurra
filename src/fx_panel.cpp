@@ -4,6 +4,7 @@
 #include "qtkit/qtkit_picked.h"
 #include "qtkit/qtkit_plain.h"
 
+#include <algorithm>
 #include <cmath>
 
 #include "snurra/tile.h"
@@ -153,6 +154,18 @@ snurra_fx_panel::snurra_fx_panel(QWidget *parent, const QString &title) : QWidge
 	m_on->setToolTip(tr("The effect on or off; an echo or a reverb rings on when it is turned off"));
 	m_on->setCheckable(true);
 	snurra_show_on(m_on);
+	/* rekordbox's Release FX, at every turning off: the effect played
+	 * out on the beat, the deck going on beneath. */
+	m_end = new snurra_choice(this);
+	m_end->setObjectName(QStringLiteral("snurra-fx-end"));
+	m_end->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+	m_end->setMinimumContentsLength(3);
+	m_end->setAccessibleName(tr("Effect release"));
+	m_end->setToolTip(tr("How the effect ends when it is turned off: ringing on as it does, or played out over its beats (a beat at least) and ending on the beat -- slowed to a stop, spun back, or its last beat echoed -- while the track plays on"));
+	m_end->addItem(tr("rings"), int(snurra_fx::release_none));
+	m_end->addItem(tr("brake"), int(snurra_fx::release_brake));
+	m_end->addItem(tr("spin"), int(snurra_fx::release_backspin));
+	m_end->addItem(tr("echo out"), int(snurra_fx::release_echo));
 	m_amount = new snurra_knob(this);
 	m_amount->setAccessibleName(tr("Effect amount"));
 	m_amount->setToolTip(tr("How much of the effect: dry to wet, or its level; how far into a scene, turned over some bars as it builds"));
@@ -195,7 +208,7 @@ snurra_fx_panel::snurra_fx_panel(QWidget *parent, const QString &title) : QWidge
 	m_reset->setAccessibleName(tr("Reset the effect's knobs"));
 	m_reset->setToolTip(tr("The effect's knobs, its beats and the parts it works on back as they were made; the words lit are those turned"));
 	connect(m_reset, &QToolButton::clicked, this, [this] { reset(); });
-	m_unit_row = { m_on, m_kind, m_amount, m_param, m_extra, m_beats, m_open, m_reset };
+	m_unit_row = { m_on, m_kind, m_end, m_amount, m_param, m_extra, m_beats, m_open, m_reset };
 	m_pads = new QWidget(this);
 	m_pads->setMinimumWidth(1);
 	show_pads(QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(PADS_KEY, false).toBool());
@@ -405,7 +418,10 @@ snurra_fx_panel::snurra_fx_panel(QWidget *parent, const QString &title) : QWidge
 	m_release_end->setSingleShot(true);
 
 	connect(m_kind, &QComboBox::currentIndexChanged, this, &snurra_fx_panel::apply);
-	connect(m_on, &QToolButton::toggled, this, &snurra_fx_panel::apply);
+	connect(m_on, &QToolButton::toggled, this, [this](bool on) {
+		if (!on) release_effect();
+		apply();
+	});
 	connect(m_amount, &QDial::valueChanged, this, &snurra_fx_panel::apply);
 	connect(m_param, &QDial::valueChanged, this, &snurra_fx_panel::apply);
 	connect(m_extra, &QDial::valueChanged, this, &snurra_fx_panel::apply);
@@ -523,7 +539,7 @@ void snurra_fx_panel::flow(bool again) {
  * for a finger: their arrangement is the same for both. */
 void snurra_fx_panel::arrange() {
 	if (!m_effect_box) {
-		m_effect_box = box_of(this, { { m_on, m_kind } }, m_kind);
+		m_effect_box = box_of(this, { { m_on, m_kind, m_end } }, m_kind);
 		m_effect_box->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
 		m_knob_box = box_of(this, { { m_amount, m_param, m_extra, m_beats, m_open, m_reset } });
 		/* The rolls with their word, the pads -- reverse and gate held,
@@ -592,7 +608,7 @@ void snurra_fx_panel::arrange() {
 			one->setMinimumWidth(m_touch ? std::max(22, one->fontMetrics().horizontalAdvance(static_cast<QToolButton *>(one)->text()) + 5) : 1);
 			one->setSizePolicy(m_touch ? QSizePolicy::Expanding : QSizePolicy::Preferred, QSizePolicy::Fixed);
 		}
-	for (snurra_choice *one : { m_kind, m_beats, m_drum_rate }) one->set_touch(m_touch);
+	for (snurra_choice *one : { m_kind, m_end, m_beats, m_drum_rate }) one->set_touch(m_touch);
 	show_mutes();
 	const int knob = m_touch ? high : fontMetrics().height() * 2;
 	/* Their names on them, for a finger and a mouse alike. */
@@ -612,6 +628,10 @@ void snurra_fx_panel::arrange() {
 	 * for one more button. */
 	m_open->setVisible(!m_touch);
 	m_reset->setVisible(!m_touch);
+	/* Nor for the release's choice: beside the effect it put the master's
+	 * section a line over a 360 by 640 phone's height. A phone's effect
+	 * rings out as it does. */
+	m_end->setVisible(!m_touch);
 	flow(true);
 }
 
@@ -740,6 +760,20 @@ void snurra_fx_panel::apply() {
 		m_unit(1).set_share(part, share);
 	}
 	fx.set_on(m_on->isChecked());
+}
+
+/*
+ * The effect turned off, ended as chosen: a release asked of the unit
+ * before its switch goes off, over the effect's beats, a beat at least.
+ */
+void snurra_fx_panel::release_effect() {
+	const auto how = m_end->isHidden() ? snurra_fx::release_none : snurra_fx::release_t(m_end->currentData().toInt());
+	if (how == snurra_fx::release_none || !m_unit || !(m_made && m_made())) return;
+	snurra_fx &fx = m_unit(0);
+	if (!fx.on()) return;
+	const float beats = std::clamp(m_beats->currentData().toFloat(), 1.0f, 4.0f);
+	qCDebug(fx_panel_log, "the effect %s turned off, released by %s over %g beats", snurra_fx::word(fx.kind()), qPrintable(m_end->currentText()), double(beats));
+	fx.release(how, beats);
 }
 
 /*

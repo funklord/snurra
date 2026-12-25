@@ -219,6 +219,29 @@ public:
 	static constexpr int COLOURS = colour_pitch + 1;
 	void play_colour(colour_t colour, float knob);
 
+	/*
+	 * A release effect (rekordbox's Release FX): what the unit is making
+	 * played out on its own, the deck going on beneath untouched --
+	 *   brake     slowed to a stop, a turntable's motor switched off
+	 *   backspin  spun back, three times as fast and slowing, fading
+	 *   echo      the last beat of it again on each beat, fainter each time
+	 * -- ending on the grid's beat line `beats` beats after the one the
+	 * press is on (an eighth of a beat late still counts as on it), and
+	 * the effect off from then, nothing of its own tail left to ring. A
+	 * brake lets the effect go on making its sound while it slows; the
+	 * others take its last. Any thread; asked of a unit that is not heard,
+	 * nothing. Turn it off as well, after asking: the unit ignores its
+	 * switch until the release has ended.
+	 */
+	enum release_t { release_none, release_brake, release_backspin, release_echo };
+	void release(release_t how, float beats) {
+		m_release_beats.store(beats < 0.25f ? 0.25f : beats > 4 ? 4 : beats, std::memory_order_relaxed);
+		m_release_on.store(on(), std::memory_order_relaxed);
+		m_release_ask.store(how, std::memory_order_release);
+	}
+	/* Whether a release is being heard. */
+	bool releasing() const { return m_releasing.load(std::memory_order_relaxed); }
+
 	/* Whether anything is heard of it -- on, or ringing on: a deck asks,
 	 * to know whether to run it at all. */
 	bool active() const { return m_active.load(std::memory_order_relaxed); }
@@ -248,6 +271,22 @@ private:
 	bool m_was_on = false;
 	double m_own_phase = 0;   /* beats, where no grid says */
 	int64_t m_quiet = 0;      /* frames its tail has been under hearing */
+
+	/* A release: asked, and the callback's own while it plays out. */
+	std::atomic<int> m_release_ask{ release_none };
+	std::atomic<float> m_release_beats{ 1 };
+	std::atomic<bool> m_release_on{ false }, m_releasing{ false };
+	release_t m_release = release_none;
+	bool m_release_kept_on = false;   /* the effect on when it was asked: a brake keeps it going */
+	double m_release_t = 0, m_release_length = 0, m_release_read = 0, m_release_from = 0, m_release_beat = 0;
+	/* What the unit added to the sound, frame by frame in m_input's count:
+	 * a release's source. Written up to m_effect_end. */
+	std::vector<float> m_effect;
+	int64_t m_effect_end = 0;
+	float effect_at(double frame, int side) const;
+	void start_release(release_t how, double beat, double at_beat);
+	void play_release(float *io, int frames);
+	void cut();   /* the effect gone at once, nothing ringing */
 
 	/* What came in, kept: a roll's, a brake's, a backspin's source. */
 	std::vector<float> m_input;
