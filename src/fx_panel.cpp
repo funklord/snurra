@@ -10,7 +10,7 @@
 #include "snurra/tile.h"
 
 #include <QComboBox>
-#include <QFileDialog>
+#include "snurra/file_dialog.h"
 #include <QFileInfo>
 #include <QFrame>
 #include <QResizeEvent>
@@ -426,8 +426,8 @@ snurra_fx_panel::snurra_fx_panel(QWidget *parent, const QString &title) : QWidge
 			const QString now = all.path(sound).isEmpty() ? tr("snurra's own") : qtkit_plain_caption(fontMetrics().elidedText(qtkit_picked_name(all.path(sound)), Qt::ElideMiddle, 200));
 			connect(sounds->addAction(all.failed(sound) ? tr("%1: %2 (no sound in it)...").arg(pad, now) : tr("%1: %2...").arg(pad, now)),
 			        &QAction::triggered, this, [this, sound, pad] {
-				        const QString file = QFileDialog::getOpenFileName(this, tr("A sound for %1").arg(pad.toLower()),
-				                                                          QFileInfo(snurra_drum_sounds::all().path(sound)).path());
+				        const QString file = snurra_open_file_name(this, tr("A sound for %1").arg(pad.toLower()),
+				                                                   QFileInfo(snurra_drum_sounds::all().path(sound)).path());
 				        if (!file.isEmpty()) snurra_drum_sounds::all().choose(sound, file);
 			        });
 		}

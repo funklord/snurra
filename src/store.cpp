@@ -39,6 +39,12 @@ QString stamp_of(const QString &path) {
 	return said;
 }
 
+QString store_folder() {
+	QString dir = qEnvironmentVariable("SNURRA_CACHE");
+	if (dir.isEmpty()) dir = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + QStringLiteral("/snurra");
+	return dir;
+}
+
 QJsonObject json_of(const snurra_tags &tags) {
 	QJsonArray chapters;
 	for (const snurra_chapter &one : tags.chapters) chapters << QJsonArray{ double(one.start_us), one.title };
@@ -117,8 +123,7 @@ snurra_tags tags_of_row(const QJsonObject &row) {
 }
 
 QString store_file() {
-	QString dir = qEnvironmentVariable("SNURRA_CACHE");
-	if (dir.isEmpty()) dir = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + QStringLiteral("/snurra");
+	const QString dir = store_folder();
 	/* Made once: asked for at each query, it was a good part of each. */
 	static thread_local QString made;
 	if (made != dir && QDir().mkpath(dir)) made = dir;
@@ -169,6 +174,20 @@ QSqlDatabase connection() {
 }
 #endif
 
+}
+
+bool snurra_store_keeps_out(const QString &path) {
+	/* By its name first, which costs nothing; only then where it is. */
+	const QString name = QFileInfo(path).fileName();
+	if (name != QLatin1String("snurra.db") && name != QLatin1String("snurra.db-wal") && name != QLatin1String("snurra.db-shm")
+	    && name != QLatin1String("snurra.db-journal"))
+		return false;
+	/* Both as the file system has them, a link or a second name for the
+	 * folder included: only stat, nothing opened. */
+	const QString folder = QFileInfo(QFileInfo(path).absolutePath()).canonicalFilePath();
+	if (folder.isEmpty() || folder != QFileInfo(store_folder()).canonicalFilePath()) return false;
+	qCWarning(store_log, "%s is the store's own file, and is not opened as anything else: closing it would end the store's locks", qUtf8Printable(path));
+	return true;
 }
 
 bool snurra_store_ready() {

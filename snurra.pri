@@ -157,6 +157,7 @@ SOURCES += \
     $$SNURRA_ROOT/src/flac_file.cpp \
     $$SNURRA_ROOT/src/recording.cpp \
     $$SNURRA_ROOT/src/record_button.cpp \
+    $$SNURRA_ROOT/src/file_dialog.cpp \
     $$SNURRA_ROOT/src/timeline_source.cpp \
     $$SNURRA_ROOT/src/tile.cpp \
     $$SNURRA_ROOT/src/video.cpp \
@@ -351,6 +352,7 @@ HEADERS += \
     $$SNURRA_ROOT/include/snurra/flac_file.h \
     $$SNURRA_ROOT/include/snurra/recording.h \
     $$SNURRA_ROOT/include/snurra/record_button.h \
+    $$SNURRA_ROOT/include/snurra/file_dialog.h \
     $$SNURRA_ROOT/include/snurra/timeline.h \
     $$SNURRA_ROOT/include/snurra/tile.h \
     $$SNURRA_ROOT/include/snurra/tile_state.h \

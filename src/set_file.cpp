@@ -6,7 +6,7 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
-#include <QFileDialog>
+#include "snurra/file_dialog.h"
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -251,7 +251,7 @@ QString snurra_ask_set_file(QWidget *parent, const QString &named) {
 	const QString key = QStringLiteral("sets/folder");
 	QString folder = kept.value(key).toString();
 	if (folder.isEmpty() || !QFileInfo(folder).isDir()) folder = snurra_music_folder();
-	QString path = QFileDialog::getSaveFileName(parent, said("Save the set"), QDir(folder).filePath(named + QStringLiteral(".snurraset")), said("snurra's sets (*.snurraset)"));
+	QString path = snurra_save_file_name(parent, said("Save the set"), QDir(folder).filePath(named + QStringLiteral(".snurraset")), said("snurra's sets (*.snurraset)"));
 	if (path.isEmpty() || path.startsWith(QLatin1String("content:"))) return path;
 	if (!snurra_is_set(path)) path += QStringLiteral(".snurraset");
 	kept.setValue(key, QFileInfo(path).absolutePath());

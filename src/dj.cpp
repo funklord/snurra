@@ -35,7 +35,7 @@
 #include <QDialogButtonBox>
 #include <QPushButton>
 #include <QSpinBox>
-#include <QFileDialog>
+#include "snurra/file_dialog.h"
 #include <QElapsedTimer>
 #include <QTimer>
 #include <QThreadPool>
@@ -3607,7 +3607,7 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 	QAction *open_set = new QAction(tr("Open a set..."), render);
 	open_set->setObjectName(QStringLiteral("snurra-open-set"));
 	connect(open_set, &QAction::triggered, this, [this] {
-		const QString path = QFileDialog::getOpenFileName(this, tr("Open a set"), QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("sets/folder")).toString(), tr("snurra's sets (*.snurraset)"));
+		const QString path = snurra_open_file_name(this, tr("Open a set"), QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("sets/folder")).toString(), tr("snurra's sets (*.snurraset)"));
 		if (!path.isEmpty()) d->load_set(0, path);
 	});
 	render->addActions({ save_set_as, open_set });
@@ -4165,12 +4165,12 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 		if (!chosen.isEmpty() && !builtin_layouts().contains(chosen)) one(qtkit_plain_caption(qtkit_picked_name(chosen)), chosen);
 		layouts->addSeparator();
 		connect(layouts->addAction(tr("From a file...")), &QAction::triggered, this, [this] {
-			const QString path = QFileDialog::getOpenFileName(this, tr("A layout made in Qt Designer"), QString(), tr("Qt Designer forms (*.ui)"));
+			const QString path = snurra_open_file_name(this, tr("A layout made in Qt Designer"), QString(), tr("Qt Designer forms (*.ui)"));
 			if (!path.isEmpty()) choose_layout(path);
 		});
 		connect(layouts->addAction(tr("Save this layout to edit in Qt Designer...")), &QAction::triggered, this, [this] {
-			const QString path = QFileDialog::getSaveFileName(this, tr("Save the layout"), d->layout_now + QStringLiteral(".ui"),
-			                                                  tr("Qt Designer forms (*.ui)"));
+			const QString path = snurra_save_file_name(this, tr("Save the layout"), d->layout_now + QStringLiteral(".ui"),
+			                                           tr("Qt Designer forms (*.ui)"));
 			/* As picked: Android's "layout (1).ui" opened, and a longer
 			 * one written over left without its old end. */
 			QFile out(path);
@@ -6658,7 +6658,7 @@ bool snurra_dj::take_controllers() {
 	/* As --import-mapping, for whoever has no command line -- a phone --
 	 * and the only way a controller's lights are told of. */
 	connect(learn->addAction(tr("Mixxx mapping...")), &QAction::triggered, this, [this] {
-		const QString path = QFileDialog::getOpenFileName(this, tr("A controller's mapping for Mixxx"), QString(), tr("Mixxx mappings (*.midi.xml);;All files (*)"));
+		const QString path = snurra_open_file_name(this, tr("A controller's mapping for Mixxx"), QString(), tr("Mixxx mappings (*.midi.xml);;All files (*)"));
 		if (!path.isEmpty()) import_mapping(path);
 	});
 	/* As --import-bindings: snurra's own lines, which say what a Mixxx

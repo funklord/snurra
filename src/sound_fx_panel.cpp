@@ -8,7 +8,7 @@
 #include <QDir>
 #include <QDragEnterEvent>
 #include <QDropEvent>
-#include <QFileDialog>
+#include "snurra/file_dialog.h"
 #include <QFileInfo>
 #include <QMimeData>
 #include <QScreen>
@@ -849,7 +849,7 @@ void snurra_sound_fx_panel::release_slot(int slot) {
 }
 
 void snurra_sound_fx_panel::pick_slot(int slot) {
-	const QString file = QFileDialog::getOpenFileName(this, tr("A sound for sampler slot %1").arg(slot + 1), QFileInfo(m_slots[size_t(slot)].path).path());
+	const QString file = snurra_open_file_name(this, tr("A sound for sampler slot %1").arg(slot + 1), QFileInfo(m_slots[size_t(slot)].path).path());
 	if (!file.isEmpty()) load_slot(slot, file);
 }
 

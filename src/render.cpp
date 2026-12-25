@@ -3,7 +3,7 @@
 
 #include <QDir>
 #include <QFile>
-#include <QFileDialog>
+#include "snurra/file_dialog.h"
 #include <QFileInfo>
 #include <QMessageBox>
 #include <QProgressDialog>
@@ -67,9 +67,9 @@ void snurra_render_asked(QWidget *parent, const std::vector<snurra_tile_state> &
 	if (states.empty()) return;
 	const QString folder = snurra_music_folder();
 	const QString path = !to.isEmpty() ? to
-	                                   : QFileDialog::getSaveFileName(parent, QObject::tr("Render the set to FLAC"),
-	                                                                  QDir(folder).filePath(named + QStringLiteral(" (set).flac")),
-	                                                                  QObject::tr("FLAC (*.flac)"));
+	                                   : snurra_save_file_name(parent, QObject::tr("Render the set to FLAC"),
+	                                                           QDir(folder).filePath(named + QStringLiteral(" (set).flac")),
+	                                                           QObject::tr("FLAC (*.flac)"));
 	if (path.isEmpty()) return;
 	/* On a thread of its own, told the share done and whether to stop,
 	 * the dialog polling both: no call into the window from it. */

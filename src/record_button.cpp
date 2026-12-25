@@ -6,7 +6,7 @@
 #include <QDateTime>
 #include <QDesktopServices>
 #include <QDir>
-#include <QFileDialog>
+#include "snurra/file_dialog.h"
 #include <QFileInfo>
 #include <QMenu>
 #include <QMessageBox>
@@ -153,7 +153,7 @@ void snurra_record_button::contextMenuEvent(QContextMenuEvent *event) {
 	open->setEnabled(QFileInfo(folder()).isDir());
 	connect(open, &QAction::triggered, this, [] { QDesktopServices::openUrl(QUrl::fromLocalFile(folder())); });
 	connect(menu.addAction(tr("Record into another folder...")), &QAction::triggered, this, [this] {
-		const QString chosen = QFileDialog::getExistingDirectory(window(), tr("Record into"), folder());
+		const QString chosen = snurra_existing_folder(window(), tr("Record into"), folder());
 		if (chosen.isEmpty()) return;
 		QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).setValue(FOLDER_KEY, chosen);
 		setToolTip(tr("Recording into %1").arg(QDir::toNativeSeparators(chosen)));

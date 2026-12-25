@@ -4,6 +4,8 @@
 
 #include <QFile>
 
+#include "snurra/store.h"
+
 extern "C" {
 #include <libavformat/avformat.h>
 }
@@ -106,6 +108,9 @@ int64_t snurra_bytes_input::seek(void *opaque, int64_t offset, int whence) {
 
 int snurra_avformat_open(AVFormatContext **format, const QString &name) {
 	static std::mutex manifests;
+	/* Every file FFmpeg reads comes through here: a tune, a film, a
+	 * deck's peaks and tags, the stems -- and none is the store's. */
+	if (!snurra_is_url(name) && snurra_store_keeps_out(name)) return AVERROR(EACCES);
 	const QByteArray encoded = QFile::encodeName(name);
 	if (!snurra_is_url(name) && !name.endsWith(QLatin1String(".mpd"), Qt::CaseInsensitive))
 		return avformat_open_input(format, encoded.constData(), nullptr, nullptr);

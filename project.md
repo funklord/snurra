@@ -6990,6 +6990,27 @@ of processor, where reading them took 33 s and 29.8 s. Where Qt has no
 SQLite (a host built without it), nothing is kept and all is read as
 before; the package depends on Qt's SQLite plugin.
 
+**Nothing but SQLite opens the store's files** (2026-12-25). On Linux,
+closing any descriptor of a file ends every POSIX lock the process holds
+on it, SQLite's included -- and several snurras share the store (decks,
+windows, MPRIS players). Qt's file system model asked its icon provider
+for each file's type, and Qt's reads the start of every file: the
+Traktor layout's folder tree, or Qt's own file dialog, looking into the
+cache folder opened and closed `snurra.db`, `-wal` and `-shm`, the
+process held no lock on the store from then on, and the next snurra to
+close it took it for unused, checkpointed it and deleted the WAL under
+this one's connections -- "file is not a database" at every save after
+(found as four scan tests failing only in the full run, `cfce251`). Now
+the folder tree and every file dialog list with `snurra_icons_by_name`
+(`file_dialog.h`: icon and type by the name alone, nothing opened), and
+every file FFmpeg is asked to read passes `snurra_store_keeps_out`
+(`store.h`), so the store given by name, dropped or chosen is refused,
+not opened. SQLite's own defences do not reach this: `locking_mode =
+EXCLUSIVE` would lock the other snurras out. Tested by
+`the_store_keeps_its_locks_while_its_folder_is_looked_into` (the tree,
+the dialog and a tune's opening each, alone undone, ended the locks; with
+the locks' check left out, a second snurra deleted the WAL).
+
 **A folder opened again is shown as kept, and holds still** (the holder,
 2026-12-18: "The updating of files each time snurra browser is opened
 needs to be fixed, some sort of cache and heuristic and background

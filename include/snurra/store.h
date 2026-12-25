@@ -48,5 +48,15 @@ void snurra_store_rows(const std::vector<std::pair<QString, snurra_tags>> &rows)
 bool snurra_same_row(const snurra_tags &a, const snurra_tags &b);
 /* Whether the store can be used at all here. */
 bool snurra_store_ready();
+/*
+ * Whether a file is one of the store's own -- snurra.db, its -wal, -shm or
+ * -journal in the store's folder -- which nothing but SQLite may open:
+ * closing any descriptor of a file ends every POSIX lock the process
+ * holds on it, SQLite's included, and another snurra then takes the store
+ * for unused, checkpoints it and deletes its WAL under this one's
+ * connections ("file is not a database" from then on, 2026-12-25). Said
+ * in the log where it is true, as what asked is then refused.
+ */
+bool snurra_store_keeps_out(const QString &path);
 
 #endif

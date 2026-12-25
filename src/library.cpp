@@ -30,7 +30,7 @@
 #include <QDrag>
 #include <QScrollBar>
 #include <QScroller>
-#include <QFileDialog>
+#include "snurra/file_dialog.h"
 #include <QFileInfo>
 #include <QFileSystemModel>
 #include <QHBoxLayout>
@@ -1912,7 +1912,7 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 		if (!path.isEmpty()) emit play_requested(path);
 	});
 	connect(choose, &QPushButton::clicked, this, [this] {
-		const QString chosen = QFileDialog::getExistingDirectory(this, tr("Music folder"), crate().isEmpty() ? m_folder : m_last_folder);
+		const QString chosen = snurra_existing_folder(this, tr("Music folder"), crate().isEmpty() ? m_folder : m_last_folder);
 		if (!chosen.isEmpty()) set_folder(chosen, true);
 	});
 	/* The crates, one chosen in place of the folder, and back. */
@@ -3038,7 +3038,7 @@ void snurra_library::ask_write_tracklist(const QString &name, tracklist_t kind) 
 	const char *suffix = kind == tracklist_text ? "txt" : kind == tracklist_csv ? "csv" : "m3u8";
 	const QString kinds = kind == tracklist_text ? tr("Text (*.txt)") : kind == tracklist_csv ? tr("CSV (*.csv)") : tr("Playlist (*.m3u8)");
 	const QString start = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation) + QLatin1Char('/') + leaf_part(name) + QLatin1Char('.') + QLatin1String(suffix);
-	const QString file = QFileDialog::getSaveFileName(this, tr("The tracklist of %1").arg(leaf_part(name)), start, kinds);
+	const QString file = snurra_save_file_name(this, tr("The tracklist of %1").arg(leaf_part(name)), start, kinds);
 	if (file.isEmpty()) return;
 	if (write_tracklist(name, file, kind)) set_status(tr("The tracklist of %1 written to %2").arg(leaf_part(name), QDir::toNativeSeparators(file)));
 	else set_status(tr("The tracklist of %1 could not be written to %2").arg(leaf_part(name), QDir::toNativeSeparators(file)));
@@ -3628,8 +3628,8 @@ void snurra_library::add_ahead_menu(QMenu *into) {
 
 /* Into a file asked for; the tunes' tags are read again, so not here. */
 void snurra_library::write_scans(const QStringList &paths, bool xml) {
-	const QString to = QFileDialog::getSaveFileName(this, tr("What the scans found, for other programs"), QDir::homePath() + (xml ? QStringLiteral("/snurra.xml") : QStringLiteral("/snurra.json")),
-	                                                xml ? tr("rekordbox XML (*.xml)") : tr("JSON (*.json)"));
+	const QString to = snurra_save_file_name(this, tr("What the scans found, for other programs"), QDir::homePath() + (xml ? QStringLiteral("/snurra.xml") : QStringLiteral("/snurra.json")),
+	                                         xml ? tr("rekordbox XML (*.xml)") : tr("JSON (*.json)"));
 	if (to.isEmpty()) return;
 	const QString name = crate().isEmpty() ? QStringLiteral("snurra") : crate();
 	QPointer<snurra_library> self(this);
@@ -4448,6 +4448,10 @@ void snurra_library_folders::showEvent(QShowEvent *event) {
 	QTreeView::showEvent(event);
 	if (m_model) return;
 	m_model = new QFileSystemModel(this);
+	/* Icons by name: Qt's own provider opens every file in a folder read,
+	 * the store's too (file_dialog.h). Before the root is set, which
+	 * starts the reading. */
+	m_model->setIconProvider(snurra_icons_by_name());
 	/* Folders only, the hidden ones left out, as a file manager's tree. */
 	m_model->setFilter(QDir::AllDirs | QDir::NoDotAndDotDot);
 	m_moving = new QTimer(this);

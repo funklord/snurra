@@ -4,6 +4,7 @@
  * -- the order, what a better input makes stale, quick filling in and full
  * taking its place -- then snurra's own on tunes made here.
  */
+#include <QFileDialog>
 #include <QProcess>
 #include <QSettings>
 #include <QStandardPaths>
@@ -18,7 +19,12 @@
 #include <atomic>
 #include <cmath>
 
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include "snurra/file_dialog.h"
 #include "snurra/hot_cues.h"
+#include "snurra/library.h"
 #include "snurra/scan.h"
 #include "snurra/scan_export.h"
 #include "snurra/scan_steps.h"
@@ -64,6 +70,7 @@ class scan_test : public QObject {
 private slots:
 	void names_go_as_people_look_for_them();
 	void a_thread_that_ends_takes_its_connection_along();
+	void the_store_keeps_its_locks_while_its_folder_is_looked_into();
 	void steps_run_after_what_they_take_from();
 	void a_ring_of_steps_is_left_out_and_said();
 	void quick_fills_in_and_full_takes_its_place();
@@ -121,6 +128,95 @@ void scan_test::a_thread_that_ends_takes_its_connection_along() {
 	QCOMPARE(refused.load(), 0);
 	const int left = int(QDir(QStringLiteral("/proc/self/fd")).entryList(QDir::Files | QDir::System).size());
 	QVERIFY2(left <= files + 3, qPrintable(QStringLiteral("%1 files open, %2 before").arg(left).arg(files)));
+}
+
+/* This process's POSIX locks on a file, as the kernel lists them. */
+int locks_on(const QString &path) {
+	struct stat file;
+	if (::stat(QFile::encodeName(path).constData(), &file) != 0) return -1;
+	QFile listed(QStringLiteral("/proc/locks"));
+	if (!listed.open(QIODevice::ReadOnly)) return -1;
+	const QString own = QString::number(::getpid()), inode = QStringLiteral(":%1").arg(qulonglong(file.st_ino));
+	int held = 0;
+	for (const QByteArray &line : listed.readAll().split('\n')) {
+		/* "1: POSIX  ADVISORY  READ 1234 fe:01:5678 128 128"; a waiter's
+		 * line has "->" before its kind. */
+		const QStringList fields = QString::fromLatin1(line).split(QLatin1Char(' '), Qt::SkipEmptyParts);
+		if (fields.size() >= 8 && fields.at(1) == QLatin1String("POSIX") && fields.at(4) == own && fields.at(5).endsWith(inode)) ++held;
+	}
+	return held;
+}
+
+/* What another snurra sees of the store, opened and closed by it -- the
+ * closing that deletes the WAL where it takes the store for unused. */
+int another_sees(const QString &path) {
+	QProcess child;
+	QProcessEnvironment with = QProcessEnvironment::systemEnvironment();
+	with.insert(QStringLiteral("SNURRA_TEST_STORE_SEES"), path);
+	with.insert(QStringLiteral("SNURRA_TEST_STORE_IN"), qEnvironmentVariable("SNURRA_CACHE"));
+	child.setProcessEnvironment(with);
+	child.setProcessChannelMode(QProcess::ForwardedErrorChannel);
+	child.start(QCoreApplication::applicationFilePath(), QStringList());
+	if (!child.waitForStarted()) return -1;
+	if (!child.waitForFinished(30000)) {
+		child.kill();
+		child.waitForFinished(5000);
+		return -2;
+	}
+	return child.exitStatus() == QProcess::NormalExit ? child.exitCode() : -3;
+}
+
+/*
+ * The store's files looked at as other files are -- in the folder tree,
+ * in Qt's own file dialog, opened as a tune -- and its locks still held:
+ * each opened and closed snurra.db, -wal and -shm, which ended every POSIX
+ * lock this process held on them, and the next snurra to close the store
+ * took it for unused, checkpointed it and deleted the WAL under this one,
+ * whose writing went into a file no longer there: "file is not a database"
+ * from then on (2026-12-25, found by the suite's full run).
+ */
+void scan_test::the_store_keeps_its_locks_while_its_folder_is_looked_into() {
+	if (!snurra_store_ready()) QSKIP("no SQLite in this Qt");
+	const QString cache = qEnvironmentVariable("SNURRA_CACHE"), db = cache + QStringLiteral("/snurra.db");
+	QVERIFY(!cache.isEmpty());
+	snurra_store_scans(QStringLiteral("/held/before"), QStringLiteral("now"), "{}");
+	QVERIFY(QFileInfo::exists(db + QStringLiteral("-wal")));
+	const int on_db = locks_on(db), on_shm = locks_on(db + QStringLiteral("-shm"));
+	QVERIFY2(on_db > 0 || on_shm > 0, qPrintable(QStringLiteral("no locks held to begin with: %1 on the store, %2 on its -shm").arg(on_db).arg(on_shm)));
+	/* The folder tree opened to a folder beside the store, which reads the
+	 * store's folder on the way there. */
+	const QString beside = cache + QStringLiteral("/beside");
+	QVERIFY(QDir().mkpath(beside));
+	{
+		snurra_library library(beside);
+		snurra_library_folders tree(&library);
+		tree.resize(300, 400);
+		tree.show();
+		QElapsedTimer waited;
+		for (waited.start(); waited.elapsed() < 2000 || (tree.loading() && waited.elapsed() < 20000);) QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+		QVERIFY2(!tree.loading(), "the folder tree was still reading 20 s later");
+	}
+	/* Qt's own file dialog, with the icons snurra's dialogs give it. */
+	{
+		QFileDialog dialog(nullptr, QStringLiteral("store"), cache);
+		dialog.setOption(QFileDialog::DontUseNativeDialog, true);
+		dialog.setIconProvider(snurra_icons_by_name());
+		dialog.show();
+		QElapsedTimer waited;
+		for (waited.start(); waited.elapsed() < 2000;) QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+	}
+	/* And as a tune, given by name or dropped: refused, so never opened. */
+	for (const QString &one : { db, db + QStringLiteral("-wal"), db + QStringLiteral("-shm") })
+		snurra_open_source(one, 48000, 48000, nullptr);
+	QDir(beside).removeRecursively();
+	QCOMPARE(locks_on(db), on_db);
+	QCOMPARE(locks_on(db + QStringLiteral("-shm")), on_shm);
+	/* Another closing the store leaves it to this one, and what this one
+	 * keeps next is there for a third. */
+	QCOMPARE(another_sees(QStringLiteral("/held/before")), 0);
+	QVERIFY2(QFileInfo::exists(db + QStringLiteral("-wal")), "the WAL was deleted under this process's connection");
+	snurra_store_scans(QStringLiteral("/held/after"), QStringLiteral("now"), "{}");
+	QCOMPARE(another_sees(QStringLiteral("/held/after")), 0);
 }
 
 void scan_test::steps_run_after_what_they_take_from() {

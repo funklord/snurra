@@ -12,11 +12,13 @@
 
 #include <algorithm>
 #include <cstring>
+#include <thread>
 #include <vector>
 
 #include <sys/resource.h>
 
 #include "snurra/scanner.h"
+#include "snurra/store.h"
 
 int run_handover_tests(int argc, char **argv);
 int run_codec_tests(int argc, char **argv);
@@ -152,6 +154,20 @@ int main(int argc, char **argv) {
 	if (qEnvironmentVariable("SNURRA_TEST_CLASS") == QLatin1String("estate")) return run_estate_tests(argc, argv);
 	/* The figures (bench_test.cpp), only where asked for: `make bench`. */
 	if (qEnvironmentVariable("SNURRA_TEST_CLASS") == QLatin1String("bench")) return run_bench_tests(argc, argv);
+	/* Another snurra on the store: what it sees of one path, kept by
+	 * scan_test::the_store_keeps_its_locks_while_its_folder_is_looked_into,
+	 * on a thread whose ending closes its connection as a snurra's do --
+	 * in the cache of the run that asked, not the one made above. */
+	if (const QString kept = qEnvironmentVariable("SNURRA_TEST_STORE_SEES"); !kept.isEmpty()) {
+		qputenv("SNURRA_CACHE", qgetenv("SNURRA_TEST_STORE_IN"));
+		bool seen = false;
+		std::thread([&seen, &kept] {
+			QString stamp;
+			QByteArray json;
+			seen = snurra_stored_scans(kept, stamp, json);
+		}).join();
+		return seen ? 0 : 3;
+	}
 #ifdef CONFIG_SNURRA_FOLLOWERS
 	/* Left while a tune is separated: what
 	 * scan_test::a_program_left_while_it_scans_ends starts. */
