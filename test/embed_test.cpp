@@ -25,6 +25,8 @@
 #include <QApplication>
 #include <QDial>
 #include <QMimeData>
+#include <QTreeWidget>
+#include <QTreeWidgetItemIterator>
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
@@ -217,6 +219,7 @@ private slots:
 	void the_preparation_list_is_filled_by_a_key_and_keeps_its_order();
 	void the_library_reads_comment_label_remixer_bitrate_and_type();
 	void playlists_are_kept_in_folders_made_from_the_menu();
+	void the_playlists_tree_shows_a_playlist_and_takes_a_drop();
 	void the_nights_history_is_written_as_a_tracklist_with_its_times();
 	void the_librarys_text_is_zoomed_by_the_keys_and_kept_once_chosen();
 	void the_name_keeps_its_room_beside_many_columns();
@@ -5397,6 +5400,103 @@ void embed_test::the_library_reads_comment_label_remixer_bitrate_and_type() {
  * one going up a folder -- and a playlist moved between them, the one
  * shown and the one to start in following it.
  */
+/* Traktor's tree has its Playlists above its folders (#playlist-folders):
+ * a playlist in a folder of them listed there under its folder, chosen
+ * shown in the browser, and tunes dropped on it added to it. */
+void embed_test::the_playlists_tree_shows_a_playlist_and_takes_a_drop() {
+	const QString gigs = QStringLiteral("snurra-test-tree-gigs-%1").arg(QCoreApplication::applicationPid());
+	auto clean = qScopeGuard([&] {
+		QDir made(snurra_library::crates_folder() + QLatin1Char('/') + gigs);
+		if (!gigs.isEmpty() && made.exists()) made.removeRecursively();
+		QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("library/folder"));
+	});
+	QTemporaryDir dir;
+	for (const char *one : { "deep.wav", "pop.wav" }) {
+		QFile out(dir.filePath(QLatin1String(one)));
+		QVERIFY(out.open(QIODevice::WriteOnly));
+		out.write(make_wav(4800));
+	}
+	const QString deep = dir.filePath(QStringLiteral("deep.wav"));
+	const QString pop = dir.filePath(QStringLiteral("pop.wav"));
+	snurra_library library(dir.path());
+	library.set_view(snurra_library::list_view);
+	library.resize(900, 500);
+	library.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&library));
+	QTRY_VERIFY_WITH_TIMEOUT(!library.loading() && library.shown().size() == 2, 5000);
+	QVERIFY(library.make_playlist_folder(gigs));
+	const QString friday = gigs + QStringLiteral("/Friday");
+	QVERIFY(library.add_to_crate(friday, { deep }));
+	const QString words = gigs + QStringLiteral("/Deep ones");
+	QVERIFY(library.keep_search(words, QStringLiteral("deep")));
+
+	snurra_library_places places(&library);
+	places.resize(300, 600);
+	places.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&places));
+	QTreeWidget *tree = places.findChild<QTreeWidget *>(QStringLiteral("snurra-playlists-tree"));
+	QVERIFY(tree);
+	QVERIFY(!tree->accessibleName().isEmpty());
+	/* The folder under Playlists, its playlist and its smart one in it. */
+	auto find = [tree](int kind, const QString &name) -> QTreeWidgetItem * {
+		for (QTreeWidgetItemIterator it(tree); *it; ++it)
+			if ((*it)->data(0, Qt::UserRole).toInt() == kind && (*it)->data(0, Qt::UserRole + 1).toString() == name) return *it;
+		return nullptr;
+	};
+	QTRY_VERIFY(find(snurra_library_playlists::folder_kind, gigs));
+	QTreeWidgetItem *folder = find(snurra_library_playlists::folder_kind, gigs);
+	QCOMPARE(folder->parent(), tree->topLevelItem(0));
+	QVERIFY(find(snurra_library_playlists::prepare_kind, snurra_library::prepare_crate()));
+	QTreeWidgetItem *line = find(snurra_library_playlists::playlist_kind, friday);
+	QVERIFY(line);
+	QCOMPARE(line->parent(), folder);
+	QCOMPARE(line->text(0), QStringLiteral("Friday"));
+	QVERIFY(!line->data(0, Qt::AccessibleTextRole).toString().isEmpty());
+	QTreeWidgetItem *smart = find(snurra_library_playlists::smart_kind, words);
+	QVERIFY(smart);
+	QCOMPARE(smart->parent(), folder);
+	QVERIFY(smart->text(0).contains(QStringLiteral("(search)")));
+	QVERIFY(smart->data(0, Qt::AccessibleTextRole).toString().contains(QStringLiteral("deep")));
+
+	/* Chosen, shown in the browser as the Playlists menu shows it. */
+	folder->setExpanded(true);
+	tree->scrollToItem(line);
+	QTRY_VERIFY(tree->visualItemRect(line).isValid());
+	QTest::mouseClick(tree->viewport(), Qt::LeftButton, {}, tree->visualItemRect(line).center());
+	QTRY_COMPARE(library.crate(), friday);
+	QTRY_COMPARE(library.shown(), QStringList{ deep });
+	QTRY_COMPARE(tree->currentItem() ? tree->currentItem()->data(0, Qt::UserRole + 1).toString() : QString(), friday);
+
+	/* A tune dropped on it: at its end, the list shown again. */
+	line = find(snurra_library_playlists::playlist_kind, friday);
+	QVERIFY(line);
+	const QPoint at = tree->visualItemRect(line).center();
+	QMimeData *mime = snurra_library::mime_for({ pop });
+	QDragEnterEvent enter(at, Qt::CopyAction | Qt::MoveAction, mime, Qt::LeftButton, Qt::NoModifier);
+	QApplication::sendEvent(tree->viewport(), &enter);
+	QVERIFY(enter.isAccepted());
+	QDragMoveEvent move(at, Qt::CopyAction | Qt::MoveAction, mime, Qt::LeftButton, Qt::NoModifier);
+	QApplication::sendEvent(tree->viewport(), &move);
+	QVERIFY(move.isAccepted());
+	QDropEvent drop(at, Qt::CopyAction | Qt::MoveAction, mime, Qt::LeftButton, Qt::NoModifier);
+	QApplication::sendEvent(tree->viewport(), &drop);
+	QVERIFY(drop.isAccepted());
+	QCOMPARE(drop.dropAction(), Qt::CopyAction);
+	QCOMPARE(snurra_playlist(snurra_library::crate_file(friday), 100), (QStringList{ deep, pop }));
+	QTRY_COMPARE(library.shown().size(), 2);
+	/* On a smart one nothing is taken: what is in it is its search's. */
+	smart = find(snurra_library_playlists::smart_kind, words);
+	QVERIFY(smart);
+	QDropEvent refused(QPointF(tree->visualItemRect(smart).center()), Qt::CopyAction, mime, Qt::LeftButton, Qt::NoModifier);
+	QApplication::sendEvent(tree->viewport(), &refused);
+	QVERIFY(!refused.isAccepted());
+	delete mime;
+
+	/* A folder of playlists made from the menu is there after it. */
+	QVERIFY(library.make_playlist_folder(gigs + QStringLiteral("/2026")));
+	QTRY_VERIFY(find(snurra_library_playlists::folder_kind, gigs + QStringLiteral("/2026")));
+}
+
 void embed_test::playlists_are_kept_in_folders_made_from_the_menu() {
 	const QString gigs = QStringLiteral("snurra-test-gigs-%1").arg(QCoreApplication::applicationPid());
 	const QString shows = QStringLiteral("snurra-test-shows-%1").arg(QCoreApplication::applicationPid());
@@ -15031,7 +15131,13 @@ void embed_test::the_decks_take_a_layout_from_a_designer_file() {
 		QVERIFY(folders);
 		QTRY_VERIFY(folders->isVisible());
 		QTRY_VERIFY(folders->mapTo(&dj, QPoint(0, 0)).x() < browser->mapTo(&dj, QPoint(0, 0)).x());
-		QCOMPARE(folders->mapTo(&dj, QPoint(0, 0)).y(), browser->mapTo(&dj, QPoint(0, 0)).y());
+		/* Under the playlists, which stand level with the browser. */
+		QWidget *places = dj.findChild<QWidget *>(QStringLiteral("snurra-places"));
+		QVERIFY(places && places->isAncestorOf(folders));
+		QCOMPARE(places->mapTo(&dj, QPoint(0, 0)).y(), browser->mapTo(&dj, QPoint(0, 0)).y());
+		QTreeWidget *playlists = places->findChild<QTreeWidget *>(QStringLiteral("snurra-playlists-tree"));
+		QVERIFY(playlists && playlists->isVisible());
+		QVERIFY(playlists->mapTo(&dj, QPoint(0, 0)).y() < folders->mapTo(&dj, QPoint(0, 0)).y());
 		const QString was = browser->folder();
 		QFileSystemModel *files = qobject_cast<QFileSystemModel *>(folders->model());
 		QVERIFY(files);

@@ -2410,6 +2410,7 @@ bool snurra_library::keep_search(const QString &asked, const QString &search) {
 	}
 	qCInfo(library_log, "search \"%s\" kept as the smart playlist %s", qUtf8Printable(search.trimmed()), qUtf8Printable(name));
 	if (m_smart == name) set_folder(smart_file(name));
+	emit playlists_changed();
 	return true;
 }
 
@@ -2433,6 +2434,7 @@ bool snurra_library::rename_playlist(const QString &name, const QString &asked) 
 	 * was asked for by crate(), which the file renamed no longer answers,
 	 * so it stayed shown under its old name (2026-12-25). */
 	playlists_moved(QDir::cleanPath(from), QDir::cleanPath(into));
+	emit playlists_changed();
 	return true;
 }
 
@@ -2445,6 +2447,7 @@ bool snurra_library::remove_playlist(const QString &name) {
 	}
 	qCInfo(library_log, "%s %s removed", smart ? "smart playlist" : "playlist", qUtf8Printable(name));
 	if ((smart && m_smart == name) || (!smart && crate() == name)) set_folder(m_last_folder, true);
+	emit playlists_changed();
 	return true;
 }
 
@@ -2470,6 +2473,7 @@ bool snurra_library::make_playlist_folder(const QString &asked) {
 		return false;
 	}
 	qCInfo(library_log, "folder of playlists %s made", qUtf8Printable(name));
+	emit playlists_changed();
 	return true;
 }
 
@@ -2505,6 +2509,7 @@ bool snurra_library::rename_playlist_folder(const QString &name, const QString &
 	}
 	qCInfo(library_log, "folder of playlists %s renamed %s", qUtf8Printable(name), qUtf8Printable(to));
 	playlists_moved(from_path, to_path);
+	emit playlists_changed();
 	return true;
 }
 
@@ -2536,6 +2541,7 @@ bool snurra_library::remove_playlist_folder(const QString &name) {
 		return false;
 	}
 	qCInfo(library_log, "folder of playlists %s removed, its %d lists and folders moved up a folder", qUtf8Printable(name), int(inside.size()));
+	emit playlists_changed();
 	return true;
 }
 
@@ -2554,6 +2560,7 @@ bool snurra_library::move_playlist(const QString &name, const QString &folder) {
 	}
 	qCInfo(library_log, "playlist %s moved into %s", qUtf8Printable(name), folder.isEmpty() ? "the top" : qUtf8Printable(folder));
 	playlists_moved(QDir::cleanPath(from), QDir::cleanPath(to));
+	emit playlists_changed();
 	return true;
 }
 
@@ -2755,8 +2762,10 @@ bool append_to_crate(const QString &name, const QStringList &paths, const QDateT
 
 bool snurra_library::add_to_crate(const QString &name, const QStringList &paths) {
 	const QString trimmed = name.trimmed();
+	const bool made = !QFileInfo(crate_file(trimmed)).isFile();
 	if (!append_to_crate(trimmed, paths)) return false;
 	if (crate() == trimmed) set_folder(crate_file(trimmed));
+	if (made) emit playlists_changed();
 	return true;
 }
 
@@ -4540,6 +4549,244 @@ void snurra_library_folders::show_folder(const QString &folder) {
 	for (QModelIndex up = at.parent(); up.isValid(); up = up.parent()) expand(up);
 	setCurrentIndex(at);
 	scrollTo(at, QAbstractItemView::PositionAtCenter);
+}
+
+namespace {
+/* A file a playlist may hold, as the list's own drop takes them. */
+bool fit_for_a_playlist_drop(const QString &path) {
+	return !snurra_is_url(path) && !snurra_is_set(path) && QFileInfo(path).isFile();
+}
+const int PLACE_KIND_ROLE = Qt::UserRole;
+const int PLACE_NAME_ROLE = Qt::UserRole + 1;
+}
+
+snurra_library_playlists::snurra_library_playlists(snurra_library *library, QWidget *parent) : QTreeWidget(parent), m_library(library) {
+	setObjectName(QStringLiteral("snurra-playlists-tree"));
+	setAccessibleName(tr("Playlists"));
+	setAccessibleDescription(tr("The preparation list, the folders of playlists and the playlists; one chosen is shown in the browser, and tunes dropped on a playlist are added to it"));
+	setHeaderHidden(true);
+	setColumnCount(1);
+	setUniformRowHeights(true);
+	setFocusPolicy(Qt::NoFocus);
+	setAcceptDrops(true);
+	viewport()->setAcceptDrops(true);
+	setDropIndicatorShown(true);
+	setDragDropMode(QAbstractItemView::DropOnly);
+	connect(this, &QTreeWidget::itemClicked, this, [this](QTreeWidgetItem *item) {
+		const int kind = item->data(0, PLACE_KIND_ROLE).toInt();
+		const QString name = item->data(0, PLACE_NAME_ROLE).toString();
+		if (kind == prepare_kind) {
+			const QString file = snurra_library::crate_file(snurra_library::prepare_crate());
+			/* Made empty when first chosen, as the menu's line makes it. */
+			if (!QFileInfo(file).isFile() && !m_library->add_to_crate(snurra_library::prepare_crate(), {})) {
+				qCWarning(library_log, "the preparation list could not be made in %s for the playlists' tree", qUtf8Printable(snurra_library::crates_folder()));
+				return;
+			}
+			m_library->set_folder(file, true);
+		} else if (kind == playlist_kind) {
+			m_library->set_folder(snurra_library::crate_file(name), true);
+		} else if (kind == smart_kind) {
+			m_library->set_folder(snurra_library::smart_file(name), true);
+		} else {
+			/* A folder, or the top: opened or closed, as a file manager's. */
+			item->setExpanded(!item->isExpanded());
+		}
+	});
+	/* Read again after the turn that changed them: a playlist chosen here
+	 * changes the folder from within the click on its row, which the
+	 * reading would take away under Qt's feet. */
+	connect(library, &snurra_library::folder_changed, this, &snurra_library_playlists::refill_soon);
+	connect(library, &snurra_library::playlists_changed, this, &snurra_library_playlists::refill_soon);
+}
+
+void snurra_library_playlists::refill_soon() {
+	if (!m_filled || m_refilling) return;
+	m_refilling = true;
+	QTimer::singleShot(0, this, [this] {
+		m_refilling = false;
+		refill();
+	});
+}
+
+/* Read once seen, as the folders' tree is: hidden in every layout but
+ * Traktor's, it reads nothing. */
+void snurra_library_playlists::showEvent(QShowEvent *event) {
+	QTreeWidget::showEvent(event);
+	refill();
+}
+
+QSize snurra_library_playlists::sizeHint() const {
+	return QSize(fontMetrics().horizontalAdvance(QLatin1Char('M')) * 14, fontMetrics().height() * 8);
+}
+
+void snurra_library_playlists::refill() {
+	/* What was open stays open; the top is open the first time. */
+	QSet<QString> open;
+	for (QTreeWidgetItemIterator it(this); *it; ++it)
+		if ((*it)->isExpanded()) open.insert((*it)->data(0, PLACE_KIND_ROLE).toInt() == top_kind ? QString() : (*it)->data(0, PLACE_NAME_ROLE).toString());
+	if (!m_filled) open.insert(QString());
+	m_filled = true;
+	clear();
+	/* Icons of the style's own: no file is opened to draw one. */
+	const QIcon folder_icon = style()->standardIcon(QStyle::SP_DirIcon);
+	const QIcon list_icon = style()->standardIcon(QStyle::SP_FileIcon);
+	QTreeWidgetItem *top = new QTreeWidgetItem(this, { tr("Playlists") });
+	top->setData(0, PLACE_KIND_ROLE, int(top_kind));
+	top->setData(0, Qt::AccessibleTextRole, tr("Playlists"));
+	top->setIcon(0, folder_icon);
+	top->setFlags(Qt::ItemIsEnabled);
+	{
+		const QString file = snurra_library::crate_file(snurra_library::prepare_crate());
+		const int count = QFileInfo(file).isFile() ? int(snurra_playlist(file, 100000).size()) : 0;
+		QTreeWidgetItem *prepare = new QTreeWidgetItem(top, { count > 0 ? tr("Prepare (%1)").arg(count) : tr("Prepare") });
+		prepare->setData(0, PLACE_KIND_ROLE, int(prepare_kind));
+		prepare->setData(0, PLACE_NAME_ROLE, snurra_library::prepare_crate());
+		prepare->setData(0, Qt::AccessibleTextRole, tr("The preparation list, %n tune(s)", nullptr, count));
+		prepare->setToolTip(0, tr("The tunes meant for the set, put in by Ctrl+P or Prepare on a right-click; those played stay, marked, until taken out"));
+		prepare->setIcon(0, list_icon);
+		QFont bold = prepare->font(0);
+		bold.setBold(true);
+		prepare->setFont(0, bold);
+		prepare->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsDropEnabled);
+	}
+	QHash<QString, QTreeWidgetItem *> folders;
+	folders.insert(QString(), top);
+	/* Every folder after the one it is in: they come as people count, so
+	 * a folder's own name is before its folders' names. */
+	for (const QString &name : snurra_library::playlist_folders()) {
+		QTreeWidgetItem *above = folders.value(folder_part(name), top);
+		QTreeWidgetItem *one = new QTreeWidgetItem(above, { qtkit_plain_caption(leaf_part(name)) });
+		one->setData(0, PLACE_KIND_ROLE, int(folder_kind));
+		one->setData(0, PLACE_NAME_ROLE, name);
+		one->setData(0, Qt::AccessibleTextRole, tr("Folder of playlists %1").arg(leaf_part(name)));
+		one->setIcon(0, folder_icon);
+		one->setFlags(Qt::ItemIsEnabled);
+		folders.insert(name, one);
+	}
+	for (const QString &name : snurra_library::crates()) {
+		if (name == snurra_library::prepare_crate()) continue;
+		QTreeWidgetItem *one = new QTreeWidgetItem(folders.value(folder_part(name), top), { qtkit_plain_caption(leaf_part(name)) });
+		one->setData(0, PLACE_KIND_ROLE, int(playlist_kind));
+		one->setData(0, PLACE_NAME_ROLE, name);
+		one->setData(0, Qt::AccessibleTextRole, tr("Playlist %1").arg(leaf_part(name)));
+		one->setToolTip(0, name.contains(QLatin1Char('/')) ? name.split(QLatin1Char('/')).join(QStringLiteral(" / ")) : name);
+		one->setIcon(0, list_icon);
+		one->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsDropEnabled);
+	}
+	/* The smart ones marked as the menu marks them, and taking no drop:
+	 * what is in one is found by its search. */
+	for (const QString &name : snurra_library::smart_playlists()) {
+		QTreeWidgetItem *one = new QTreeWidgetItem(folders.value(folder_part(name), top), { tr("%1 (search)").arg(qtkit_plain_caption(leaf_part(name))) });
+		one->setData(0, PLACE_KIND_ROLE, int(smart_kind));
+		one->setData(0, PLACE_NAME_ROLE, name);
+		one->setData(0, Qt::AccessibleTextRole, tr("Smart playlist %1, the search %2").arg(leaf_part(name), snurra_library::smart_search(name)));
+		one->setToolTip(0, snurra_library::smart_search(name));
+		one->setIcon(0, style()->standardIcon(QStyle::SP_FileDialogContentsView));
+		QFont slanted = one->font(0);
+		slanted.setItalic(true);
+		one->setFont(0, slanted);
+		one->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
+	}
+	for (QTreeWidgetItemIterator it(this); *it; ++it) {
+		const int kind = (*it)->data(0, PLACE_KIND_ROLE).toInt();
+		if ((kind == top_kind && open.contains(QString())) || (kind == folder_kind && open.contains((*it)->data(0, PLACE_NAME_ROLE).toString())))
+			(*it)->setExpanded(true);
+	}
+	show_current();
+}
+
+/* The one shown in the browser chosen here, its folders opened to it. */
+void snurra_library_playlists::show_current() {
+	const QString crate = m_library->crate();
+	const QString smart = m_library->smart();
+	QTreeWidgetItem *shown = nullptr;
+	for (QTreeWidgetItemIterator it(this); *it && !shown; ++it) {
+		const int kind = (*it)->data(0, PLACE_KIND_ROLE).toInt();
+		const QString name = (*it)->data(0, PLACE_NAME_ROLE).toString();
+		if ((!smart.isEmpty() && kind == smart_kind && name == smart) || (smart.isEmpty() && !crate.isEmpty() && (kind == playlist_kind || kind == prepare_kind) && name == crate))
+			shown = *it;
+	}
+	if (!shown) {
+		clearSelection();
+		setCurrentItem(nullptr);
+		return;
+	}
+	for (QTreeWidgetItem *up = shown->parent(); up; up = up->parent()) up->setExpanded(true);
+	setCurrentItem(shown);
+	scrollToItem(shown);
+}
+
+/* The playlist a drop at `at` would go into: a playlist's row or the
+ * preparation list's, not a smart one's or a folder's. */
+QTreeWidgetItem *snurra_library_playlists::taking_drop(const QPointF &at) const {
+	QTreeWidgetItem *item = itemAt(at.toPoint());
+	if (!item) return nullptr;
+	const int kind = item->data(0, PLACE_KIND_ROLE).toInt();
+	return kind == playlist_kind || kind == prepare_kind ? item : nullptr;
+}
+
+void snurra_library_playlists::dragEnterEvent(QDragEnterEvent *event) {
+	const QMimeData *mime = event->mimeData();
+	if (mime && (mime->hasFormat(QLatin1String(SNURRA_FILES_MIME)) || mime->hasUrls())) event->acceptProposedAction();
+	else event->ignore();
+}
+
+void snurra_library_playlists::dragMoveEvent(QDragMoveEvent *event) {
+	QTreeWidgetItem *item = taking_drop(event->position());
+	if (!item) {
+		event->ignore();
+		return;
+	}
+	setCurrentItem(item);
+	event->setDropAction(Qt::CopyAction);
+	event->accept();
+}
+
+/* The row marked as the drop's place, back to the one shown. */
+void snurra_library_playlists::dragLeaveEvent(QDragLeaveEvent *event) {
+	QTreeWidget::dragLeaveEvent(event);
+	show_current();
+}
+
+void snurra_library_playlists::dropEvent(QDropEvent *event) {
+	QTreeWidgetItem *item = taking_drop(event->position());
+	const QString name = item ? item->data(0, PLACE_NAME_ROLE).toString() : QString();
+	QStringList paths;
+	for (const QString &path : snurra_dropped(event->mimeData())) {
+		if (fit_for_a_playlist_drop(path)) paths << path;
+		else qCInfo(library_log, "%s dropped on the playlist %s in the tree and left out: a playlist holds files of sound and video", qUtf8Printable(path), qUtf8Printable(name));
+	}
+	if (name.isEmpty() || paths.isEmpty()) {
+		show_current();
+		return event->ignore();
+	}
+	/* Copied, whatever the giver offers: a file manager told "moved" may
+	 * delete what it gave (XDND's move). */
+	event->setDropAction(Qt::CopyAction);
+	event->accept();
+	if (m_library->add_to_crate(name, paths)) {
+		qCInfo(library_log, "%d tunes dropped on the playlist %s in the tree, put at its end where not in it already", int(paths.size()), qUtf8Printable(name));
+	} else {
+		qCWarning(library_log, "%d tunes dropped on the playlist %s in the tree could not be written to it in %s", int(paths.size()), qUtf8Printable(name), qUtf8Printable(snurra_library::crates_folder()));
+	}
+	refill_soon();
+}
+
+snurra_library_places::snurra_library_places(snurra_library *library, QWidget *parent) : QSplitter(Qt::Vertical, parent) {
+	setObjectName(QStringLiteral("snurra-places"));
+	setAccessibleName(tr("Playlists and folders"));
+	setChildrenCollapsible(false);
+	m_playlists = new snurra_library_playlists(library, this);
+	m_folders = new snurra_library_folders(library, this);
+	addWidget(m_playlists);
+	addWidget(m_folders);
+	setStretchFactor(0, 1);
+	setStretchFactor(1, 2);
+	handle(1)->setAccessibleName(tr("Between the playlists and the folders"));
+}
+
+QSize snurra_library_places::sizeHint() const {
+	return QSize(m_folders->sizeHint().width(), QSplitter::sizeHint().height());
 }
 
 void snurra_library::set_double_click_loads(bool loads) {

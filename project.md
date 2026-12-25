@@ -4395,10 +4395,24 @@ stays in its folder (the name asked is the name alone). Renamed or
 moved, the playlist shown and the one kept to start in follow it.
 "Add to playlist" on the tunes' right-click has the folders as menus
 too. Over the list, a playlist in a folder is said as a path,
-`Gigs / Friday`. **Left open**: the folders' tree beside the browser
-(Traktor's layout, `snurra_library_folders`) shows the file system's
-folders and not the playlists, as Traktor's tree shows both; it is a
-QFileSystemModel, and the playlists would be a second model under it.
+`Gigs / Friday`. **In the tree beside the browser** (Traktor's layout,
+the "folders" slot, `snurra_library_places`), as Traktor's tree has its
+Playlists above its Explorer: a tree of the playlists
+(`snurra_library_playlists`) above the file system's folders, in a
+splitter of their own -- Prepare first and bold, the folders of
+playlists nested, the playlists, the smart ones in italics as
+"NAME (search)" with their words in the tooltip, each with an
+accessible name saying what it is. One pressed is shown in the browser
+as the menu shows it; tunes dropped on a playlist or on Prepare are put
+at its end, copied as the list's own drop copies, and a smart one takes
+no drop. Read again whenever a playlist or folder of them is made,
+renamed, moved or removed (`playlists_changed`) and whenever the
+browser's folder changes. A second tree, not a second model under the
+folders': the QFileSystemModel keeps snurra's icons by name, and the
+playlists' tree draws only the style's icons, so neither opens a file
+to draw. Rejected: one model merging the two, a proxy over
+QFileSystemModel's lazily read tree, much code for one tree's look.
+Tested in `the_playlists_tree_shows_a_playlist_and_takes_a_drop`.
 **A playlist renamed while shown stayed shown under its old name**
 (found here): whether it was shown was asked of `crate()`, which reads
 the file and so no longer answered once it was renamed; renamed, moved

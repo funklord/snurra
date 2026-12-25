@@ -9,7 +9,9 @@
 #include <QPixmap>
 #include <QDateTime>
 #include <QElapsedTimer>
+#include <QSplitter>
 #include <QTreeView>
+#include <QTreeWidget>
 #include <QWidget>
 
 #include <atomic>
@@ -310,6 +312,9 @@ signals:
 	void track_requested(const QString &path, qint64 from_us, qint64 to_us);
 	/* Its folder, chosen anywhere (set_folder). */
 	void folder_changed(const QString &folder);
+	/* A playlist, a smart one or a folder of them made, renamed, moved or
+	 * removed here: what lists them is to read them again. */
+	void playlists_changed();
 
 protected:
 	void resizeEvent(class QResizeEvent *event) override;
@@ -485,8 +490,9 @@ private:
  * holder, 2026-12-08: "at least one of the layouts to look like
  * traktor"): the file system's folders, the library's own shown and
  * opened to; one pressed becomes the library's folder, kept for the next
- * start as "Folder..." keeps it. A slot of the deck view ("folders"),
- * placed by the layouts that want it.
+ * start as "Folder..." keeps it. Under the playlists in the deck view's
+ * "folders" slot (snurra_library_places), placed by the layouts that
+ * want it.
  */
 class snurra_library_folders : public QTreeView {
 public:
@@ -510,6 +516,57 @@ private:
 	 * model never tells of is given up after 20 s. */
 	QHash<QString, qint64> m_reading;
 	class QTimer *m_moving = nullptr;
+};
+
+/*
+ * The playlists beside a library, as Traktor's tree has its Playlists
+ * above its Explorer (#playlist-folders): the preparation list, the
+ * folders of playlists, the playlists and the smart ones, each chosen
+ * shown in the browser as the Playlists menu shows it, and tunes dropped
+ * on a playlist added to it as the list's own drop adds them. Read from
+ * the playlists' folder by name alone: no file is opened to draw it.
+ */
+class snurra_library_playlists : public QTreeWidget {
+public:
+	explicit snurra_library_playlists(snurra_library *library, QWidget *parent = nullptr);
+	QSize sizeHint() const override;
+	/* Read again from the playlists' folder, what was open kept open. */
+	void refill();
+	/* The same once this turn is over, however often asked in it. */
+	void refill_soon();
+	/* What an item is, under Qt::UserRole; its playlist's or folder's name
+	 * under Qt::UserRole + 1. */
+	enum kind_t { top_kind, folder_kind, playlist_kind, smart_kind, prepare_kind };
+
+protected:
+	void showEvent(QShowEvent *event) override;
+	void dragEnterEvent(QDragEnterEvent *event) override;
+	void dragMoveEvent(QDragMoveEvent *event) override;
+	void dragLeaveEvent(QDragLeaveEvent *event) override;
+	void dropEvent(QDropEvent *event) override;
+
+private:
+	QTreeWidgetItem *taking_drop(const QPointF &at) const;
+	void show_current();
+	snurra_library *m_library;
+	bool m_filled = false;
+	bool m_refilling = false;
+};
+
+/*
+ * The "folders" slot of the deck view: the playlists above the file
+ * system's folders, in a splitter of their own.
+ */
+class snurra_library_places : public QSplitter {
+public:
+	explicit snurra_library_places(snurra_library *library, QWidget *parent = nullptr);
+	snurra_library_playlists *playlists() const { return m_playlists; }
+	snurra_library_folders *folders() const { return m_folders; }
+	QSize sizeHint() const override;
+
+private:
+	snurra_library_playlists *m_playlists;
+	snurra_library_folders *m_folders;
 };
 
 #endif

@@ -3712,7 +3712,7 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 	d->slot_widgets.insert(QStringLiteral("browser"), d->browser);
 	d->preview_seen = new preview_strip(d->browser);
 	d->browser->add_under_list(d->preview_seen);
-	d->slot_widgets.insert(QStringLiteral("folders"), new snurra_library_folders(d->browser, this));
+	d->slot_widgets.insert(QStringLiteral("folders"), new snurra_library_places(d->browser, this));
 	/* Effects over the whole mix, as an RMX-1000 between the mixer and
 	 * the amplifier (engine.h): a slot of the view. Its release effects
 	 * end the set -- every deck stopped -- and its beat is the leading
