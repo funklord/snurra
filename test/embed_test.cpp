@@ -22428,7 +22428,7 @@ void embed_test::a_lane_at_a_tempo_keeps_the_groups_time() {
  */
 void embed_test::a_player_plays_a_hosts_bytes_and_says_when_empty() {
 #ifdef CONFIG_SNURRA_DJ
-	QCOMPARE(SNURRA_EMBED_VERSION, 8);   /* 2: subtitles; 3: snurra_dj; 4: position, state, ended; 5: four decks, the wire; 6: a nested track's socket; 7: unfold on arrival; 8: show_player */
+	QCOMPARE(SNURRA_EMBED_VERSION, 9);   /* 2: subtitles; 3: snurra_dj; 4: position, state, ended; 5: four decks, the wire; 6: a nested track's socket; 7: unfold on arrival; 8: show_player; 9: import_bindings */
 	QVERIFY(snurra_player::can_play(QStringLiteral("set.FLAC")));
 	QVERIFY(snurra_player::can_play(QStringLiteral("film.mkv")));
 	QVERIFY(!snurra_player::can_play(QStringLiteral("notes.txt")));
