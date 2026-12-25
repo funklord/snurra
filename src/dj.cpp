@@ -190,6 +190,11 @@ public:
 		tempo->setToolTip(QObject::tr("Tempo: up slower, down faster; a double-click puts it back"));
 		tempo->setRange(-160, 160);
 		tempo->set_home(0);
+		/* Said as the tile's tempo is, the change in per cent with its
+		 * sign: a step down the fader is a tenth of a per cent faster. */
+		snurra_say_value(tempo, [](int step) {
+			return step == 0 ? QObject::tr("0 %, as recorded") : QObject::tr("%1%2 %").arg(step < 0 ? QStringLiteral("+") : QStringLiteral("-")).arg(std::abs(step) / 10.0, 0, 'f', 1);
+		});
 		tempo->setEnabled(false);
 		/* No width owed where there is no room: it hides with the mixer
 		 * (a phone upright), so it asks nothing of the narrowest view. */
@@ -1333,6 +1338,55 @@ public:
 		snurra_show_active(rack_button, going(QStringLiteral("followers")));
 		if (drawer) snurra_show_active(drawer->handle(), going(QStringLiteral("followers")));
 #endif
+	}
+	/*
+	 * Tab as the decks are read (project.md #accessibility): the
+	 * waveforms over them, deck A -- its head, then its tile and the rest
+	 * of it -- then deck B and any after, the mixer and the crossfader,
+	 * what else the layout places, the row of buttons, and the music
+	 * last. Qt's order is the one widgets were made in, so a tile loaded
+	 * on deck A after B's went after B's, and the buttons, made before
+	 * the music, came between the decks' parts. Asked again once a
+	 * layout, a deck count or a tile has changed what there is, after
+	 * the event loop, so one pass serves all that changed together.
+	 */
+	bool tabs_asked = false;
+	void order_tabs_soon() {
+		if (tabs_asked) return;
+		tabs_asked = true;
+		QTimer::singleShot(0, q, [this] {
+			tabs_asked = false;
+			order_tabs();
+		});
+	}
+	void order_tabs() {
+		QList<QWidget *> chain;
+		for (QWidget *at = q->nextInFocusChain(); at && at != q && chain.size() < 100000; at = at->nextInFocusChain())
+			if ((at->focusPolicy() & Qt::TabFocus) && !at->focusProxy() && at->window() == q->window()) chain << at;
+		QList<QWidget *> groups;
+		groups << waves;
+		/* A deck's head is made with it and its tile on loading, so in
+		 * Qt's order within the deck its head comes first. */
+		for (dj_deck *deck : std::as_const(decks)) groups << deck;
+		groups << mixer << slot_widgets.value(QStringLiteral("crossfader"));
+		QWidget *buttons_place = slot_widgets.value(QStringLiteral("buttons"));
+		QList<QWidget *> order, rest, buttons_part, music;
+		QList<QList<QWidget *>> grouped(groups.size());
+		for (QWidget *one : std::as_const(chain)) {
+			qsizetype in = -1;
+			for (qsizetype g = 0; g < groups.size() && in < 0; ++g)
+				if (groups[g] && (groups[g] == one || groups[g]->isAncestorOf(one))) in = g;
+			if (in >= 0) grouped[in] << one;
+			else if (buttons_place && buttons_place->isAncestorOf(one)) buttons_part << one;
+			else if (browser && (browser == one || browser->isAncestorOf(one))) music << one;
+			else rest << one;
+		}
+		for (const QList<QWidget *> &group : std::as_const(grouped)) order << group;
+		order << rest << buttons_part << music;
+		snurra_tab_along(order);
+		qCDebug(decks_log, "Tab goes round %d controls of the decks: %d decks', %d of the buttons, %d of the music, %d else",
+		        int(order.size()), int(order.size() - rest.size() - buttons_part.size() - music.size()), int(buttons_part.size()),
+		        int(music.size()), int(rest.size()));
 	}
 	void make_sections() {
 		QWidget *bar = slot_widgets.value(QStringLiteral("sections"));
@@ -3396,6 +3450,14 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 	d->crossfader->setObjectName(QStringLiteral("snurra-crossfader"));
 	d->crossfader->setAccessibleName(tr("Crossfader"));
 	d->crossfader->setRange(-100, 100);
+	/* Said by where it stands, as a hand finds it: the middle, or how far
+	 * to a side, all the way being that side alone. */
+	snurra_say_value(d->crossfader, [](int at) {
+		if (at == 0) return tr("middle");
+		if (at <= -100) return tr("all the way left");
+		if (at >= 100) return tr("all the way right");
+		return at < 0 ? tr("%1 % left").arg(-at) : tr("%1 % right").arg(at);
+	});
 	d->crossfader->setMaximumWidth(fontMetrics().horizontalAdvance(QLatin1Char('M')) * 24);
 	d->left_side = new QLabel(this);
 	d->right_side = new QLabel(this);
@@ -4038,6 +4100,8 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 		connect(layouts->addAction(tr("Save this layout to edit in Qt Designer...")), &QAction::triggered, this, [this] {
 			const QString path = QFileDialog::getSaveFileName(this, tr("Save the layout"), d->layout_now + QStringLiteral(".ui"),
 			                                                  tr("Qt Designer forms (*.ui)"));
+			/* As picked: Android's "layout (1).ui" opened, and a longer
+			 * one written over left without its old end. */
 			QFile out(path);
 			if (path.isEmpty()) return;
 			if (!qtkit_open_picked(out, QIODevice::WriteOnly | QIODevice::Truncate)) {
@@ -4121,8 +4185,6 @@ bool snurra_dj::set_layout(const QString &which, QString *error) {
 	 * phone turned on its side was never told its own height, and the
 	 * layout for that had its lower half under the edge. */
 	d->layout.set_free(d->by_screen);
-			/* As picked: Android's "layout (1).ui" opened, and a longer
-			 * one written over left without its old end. */
 	if (d->layout.apply(this, ui, named, &why)) {
 		/* And each deck as the file lays out one, where it does. */
 		d->deck_ui = ui;
@@ -4184,6 +4246,7 @@ bool snurra_dj::set_layout(const QString &which, QString *error) {
 		if (d->layout.touch()) d->dance_screen->hide();
 		static_cast<snurra_lyric_strip *>(d->slot_widgets.value(QStringLiteral("lyrics")))->set_placed(placed.contains(QStringLiteral("lyrics")));
 #endif
+		d->order_tabs_soon();
 		return true;
 	}
 	if (error) *error = why;
@@ -4905,6 +4968,7 @@ void snurra_dj_private::install(int deck, snurra_tile *tile, const QString &name
 	});
 	apply_crossfader();
 	name_controls(deck);
+	order_tabs_soon();
 }
 
 /*
@@ -6388,6 +6452,8 @@ bool snurra_dj::take_controllers() {
 }
 
 int snurra_dj::import_mapping(const QString &path) {
+	/* As picked: Android's dialog names a second download "x (1).midi.xml",
+	 * which Qt's own open did not find. */
 	QFile file(path);
 	QStringList skipped;
 	const int bound = d->controller && qtkit_open_picked(file, QIODevice::ReadOnly) ? d->controller->import_mapping(file.readAll(), &skipped) : -1;
@@ -6452,8 +6518,6 @@ void snurra_dj_private::fill_wave(int i, snurra_deck_waves::deck &where) {
 		if (source != deck->stems_looked_for || where.stems != deck->stems_looked_count) {
 			deck->stems_looked_for = source;
 			deck->stems_looked_count = where.stems;
-	/* As picked: Android's dialog names a second download "x (1).midi.xml",
-	 * which Qt's own open did not find. */
 #ifdef CONFIG_SNURRA_STEMS
 			deck->stems_found = !snurra_stem_names(source).isEmpty() ? source : snurra_separation::kept(source);
 #else
@@ -6632,6 +6696,7 @@ void snurra_dj::set_deck_count(int count) {
 			whole->setChecked(track == -1);
 			for (int t = 0; tile && t < tile->player_tracks(); ++t) {
 				const snurra_tile_state &state = tile->player_track(t);
+				/* A track's name is its maker's: "Rock & Roll" as written. */
 				const QString name = QFileInfo(state.source).fileName();
 				QAction *one = menu->addAction(qtkit_plain_caption(name.isEmpty() ? state.source : name), this, [this, i, t] { d->plug(d->chosen_listener, i, t); });
 				one->setCheckable(true);
@@ -6696,7 +6761,6 @@ void snurra_dj::set_deck_count(int count) {
 	d->apply_crossfader();
 	if (d->waves) d->waves->set_deck_count(count);
 	if (d->mixer) {
-				/* A track's name is its maker's: "Rock & Roll" as written. */
 		d->mixer->set_deck_count(count);
 		d->place_decks();
 	}
@@ -6711,7 +6775,7 @@ void snurra_dj::set_deck_count(int count) {
 		if (!d->section.isEmpty()) d->show_section(d->section);
 	}
 	d->name_targets();
-
+	d->order_tabs_soon();
 }
 
 int snurra_dj::deck_count() const {

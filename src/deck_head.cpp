@@ -193,9 +193,11 @@ snurra_deck_head::snurra_deck_head(int deck, QWidget *parent) : QObject(parent),
 	m_title->setTextFormat(Qt::PlainText);
 	m_title->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
 	m_artist = new qtkit_elided_label(title_part);
+	m_artist->setObjectName(QStringLiteral("snurra-deck-artist"));
 	m_artist->setTextFormat(Qt::PlainText);
 	m_artist->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-	m_artist->setForegroundRole(QPalette::PlaceholderText);
+	mute(m_artist);
+	m_artist->installEventFilter(this);
 	/* Which deck the sync goes to, on every head (Traktor's and
 	 * rekordbox's MASTER): "LEAD" on that deck, framed while it is
 	 * locked there, and on the others the letter they follow. A click
@@ -272,7 +274,8 @@ snurra_deck_head::snurra_deck_head(int deck, QWidget *parent) : QObject(parent),
 	m_ahead->setObjectName(QStringLiteral("snurra-deck-ahead"));
 	m_ahead->setAccessibleName(tr("Beats to the next cue"));
 	m_ahead->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-	m_ahead->setForegroundRole(QPalette::PlaceholderText);
+	mute(m_ahead);
+	m_ahead->installEventFilter(this);
 	{
 		QFont small = key_part->font();
 		snurra_scale_font(small, 0.85);
@@ -286,7 +289,8 @@ snurra_deck_head::snurra_deck_head(int deck, QWidget *parent) : QObject(parent),
 		m_range->setObjectName(QStringLiteral("snurra-deck-range"));
 		m_range->setAccessibleName(tr("Tempo range"));
 		m_range->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-		m_range->setForegroundRole(QPalette::PlaceholderText);
+		mute(m_range);
+		m_range->installEventFilter(this);
 		m_range->setFont(small);
 		m_lock = new lock_mark(key_part);
 		/* The key and the tempo moved on the row, as they were; the rest
@@ -671,7 +675,26 @@ void snurra_deck_head::choose_elapsed(bool shown) {
 	qCInfo(deck_head_log, "the decks show the time %s", shown ? "played" : "left");
 }
 
+/*
+ * A word said quieter -- the artist, the beats to the next cue, the
+ * tempo's range -- in the placeholder's colour as far as it reads on the
+ * ground it is on, else as much stronger as it takes to reach WCAG's 4.5
+ * to 1 (project.md #accessibility): Fusion's placeholder is the text at
+ * half strength, short of that on a light desktop. Again whenever its
+ * palette is another (eventFilter), as the desktop's may be.
+ */
+void snurra_deck_head::mute(QLabel *label) {
+	if (!label || !label->parentWidget()) return;
+	const QPalette ground = label->parentWidget()->palette();
+	const QColor quiet = snurra_mark_on(ground.color(QPalette::PlaceholderText), ground.color(QPalette::Window), 4.5);
+	QPalette own = label->palette();
+	if (own.color(QPalette::WindowText) == quiet) return;
+	own.setColor(QPalette::WindowText, quiet);
+	label->setPalette(own);
+}
+
 bool snurra_deck_head::eventFilter(QObject *watched, QEvent *event) {
+	if (event->type() == QEvent::PaletteChange && (watched == m_artist || watched == m_ahead || watched == m_range)) mute(static_cast<QLabel *>(watched));
 	if (watched == m_left && event->type() == QEvent::MouseButtonRelease && static_cast<QMouseEvent *>(event)->button() == Qt::LeftButton) {
 		choose_elapsed(!elapsed_shown());
 		refresh();

@@ -104,6 +104,7 @@ protected:
 
 private:
 	void refresh();
+	void mute(QLabel *label);
 	void show_ending(bool ending);
 	void relay_out_if_wider();
 	void show_key_match(int mixes);
@@ -128,14 +129,14 @@ private:
 	QWidget *m_phase;
 	QLabel *m_letter;
 	QLabel *m_title;
-	QLabel *m_artist;
+	QLabel *m_artist = nullptr;
 	QLabel *m_bpm;
 	QLabel *m_key;
 	QLabel *m_tempo;
 	QLabel *m_left;
 	QLabel *m_count;
-	QLabel *m_ahead;
-	QLabel *m_range;
+	QLabel *m_ahead = nullptr;
+	QLabel *m_range = nullptr;
 	QLabel *m_lead;
 	QWidget *m_lock;
 	QWidget *m_under;

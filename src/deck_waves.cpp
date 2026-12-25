@@ -1,9 +1,11 @@
 #include "snurra/deck_waves.h"
 #include "snurra/in_window.h"
 #include "snurra/controls.h"
+#include "snurra/tile.h"
 #include "snurra/wave_style.h"
 
 #include <QContextMenuEvent>
+#include <QHash>
 #include <QMouseEvent>
 #include <QMenu>
 #include <QPainter>
@@ -17,9 +19,42 @@
 #include <cmath>
 #include <cstring>
 
-snurra_deck_waves::snurra_deck_waves(QWidget *parent) : QWidget(parent) {
+namespace {
+
+/* `mark` as snurra_mark_on() makes it stand out from `ground`, kept: the
+ * lanes are painted at each frame, four of them with their cues, lamps
+ * and playheads, and the search for a shade that reads was some sixty
+ * of them a frame. A few colours on a ground or two; let go of past a
+ * hundred, as palettes and cue colours come and go. The GUI thread's. */
+QColor seen_on(const QColor &mark, const QColor &ground) {
+	static QHash<quint64, QRgb> seen;
+	const quint64 key = (quint64(mark.rgba()) << 32) | ground.rgba();
+	if (const auto found = seen.constFind(key); found != seen.constEnd()) return QColor::fromRgba(*found);
+	if (seen.size() > 100) seen.clear();
+	const QColor put = snurra_mark_on(mark, ground);
+	seen.insert(key, put.rgba());
+	return put;
+}
+
+} /* namespace */
+
+snurra_deck_waves::snurra_deck_waves(QWidget *parent) : snurra_drawn(parent) {
 	setObjectName(QStringLiteral("snurra-deck-waves"));
 	setAccessibleName(tr("The decks' waveforms"));
+	/* What a screen reader hears of it: each deck's place in its track,
+	 * and whether it plays, as a tile's waveform says its own. */
+	snurra_say_state(this, QAccessible::Graphic, [this] {
+		QStringList said;
+		for (int i = 0; i < deck_count(); ++i) {
+			deck where;
+			if (fill) fill(i, where);
+			const QString name = QString(QLatin1Char(char('A' + i)));
+			if (!where.loaded) said << tr("deck %1 empty").arg(name);
+			else if (where.playing) said << tr("deck %1 playing, %2 of %3").arg(name, snurra_tile::clock_text(qint64(where.seconds * 1e6)), snurra_tile::clock_text(qint64(where.length * 1e6)));
+			else said << tr("deck %1 stopped at %2 of %3").arg(name, snurra_tile::clock_text(qint64(where.seconds * 1e6)), snurra_tile::clock_text(qint64(where.length * 1e6)));
+		}
+		return said.join(QStringLiteral("; "));
+	});
 	setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
 	setAttribute(Qt::WA_OpaquePaintEvent);
 	/* Scrolling: a repaint each frame while shown, as the playheads move. */
@@ -440,16 +475,21 @@ void snurra_deck_waves::paint_lights(QPainter &painter, const QRectF &where, con
 		painter.setBrush(lit);
 		painter.drawEllipse(at, radius, radius);
 	};
-	/* A beat's lamp is bright as it falls, then dims to the next. */
+	/* A beat's lamp is bright as it falls, then dims to the next. Each
+	 * colour made to stand out from the ground it is lit on, a light
+	 * desktop's or a dark one's (project.md #accessibility). */
+	const QColor base = palette().color(QPalette::Base);
+	const QColor downbeat = seen_on(QColor(0xe8, 0x30, 0x30), base), beat = seen_on(QColor(0x30, 0xa0, 0xf0), base);
 	for (int k = 0; k < 4; ++k)
-		lamp(QPointF(x + line * (0.35 + 0.75 * k), where.top() + line * 0.36), line * (k == 0 ? 0.30 : 0.22), k == 0 ? QColor(0xe8, 0x30, 0x30) : QColor(0x30, 0xa0, 0xf0),
+		lamp(QPointF(x + line * (0.35 + 0.75 * k), where.top() + line * 0.36), line * (k == 0 ? 0.30 : 0.22), k == 0 ? downbeat : beat,
 		     k == now ? 1.0 - 0.7 * into : 0);
 	for (int k = 0; k < 4; ++k)
 		lamp(QPointF(x + line * (0.35 + 0.75 * k), where.top() + line * 0.84), line * 0.09, ink, now >= 0 && int(into * 4) == k ? 1.0 : 0);
 	/* The kick heard: 150 ms of light. */
 	const bool in_step = std::abs(lights.hit_off) < 0.08;
 	lamp(QPointF(x + line * 3.65, where.top() + line * 0.5), line * 0.36,
-	     !lights.known ? ink : in_step ? QColor(60, 190, 90) : QColor(0xf0, 0x90, 0x20), lights.hit_ms >= 0 && lights.hit_ms < 150 ? 1 - lights.hit_ms / 200 : 0);
+	     !lights.known ? ink : seen_on(in_step ? QColor(60, 190, 90) : QColor(0xf0, 0x90, 0x20), base),
+	     lights.hit_ms >= 0 && lights.hit_ms < 150 ? 1 - lights.hit_ms / 200 : 0);
 	painter.restore();
 }
 
@@ -553,8 +593,12 @@ void snurra_deck_waves::paint_lane(QPainter &painter, int i, const deck &where, 
 		 * a green band, the hot cues a blue line each numbered at its
 		 * foot, the cue an orange point at the top. */
 		auto x_of = [&](double seconds) { return middle + (seconds - where.seconds) * pixels_a_second; };
+		/* Its marks made to stand out from the lane's ground, their hue
+		 * kept: a cue coloured yellow by its maker was lost on a light
+		 * desktop's white (project.md #accessibility). */
+		const QColor lane_ground = palette().color(QPalette::Base);
 		if (where.loop_to > where.loop_from) {
-			QColor band(0x40, 0xc0, 0x60);
+			QColor band = seen_on(QColor(0x40, 0xc0, 0x60), lane_ground);
 			band.setAlpha(70);
 			const double left = std::max(0.0, x_of(where.loop_from)), right = std::min(along, x_of(where.loop_to));
 			if (right > left) painter.fillRect(QRectF(left, 0, right - left, across), band);
@@ -568,12 +612,14 @@ void snurra_deck_waves::paint_lane(QPainter &painter, int i, const deck &where, 
 			const QString number = where.hot_name[h].isEmpty() ? QString::number(h + 1) : QStringLiteral("%1 %2").arg(h + 1).arg(where.hot_name[h]);
 			const double wide = metrics.horizontalAdvance(number) + 4;
 			if (x < -wide || x > along + 1) continue;
-			const QColor flag = where.hot_colour[h] ? QColor::fromRgb(where.hot_colour[h]) : QColor(0x30, 0xa0, 0xf0);
+			const QColor flag = seen_on(where.hot_colour[h] ? QColor::fromRgb(where.hot_colour[h]) : QColor(0x30, 0xa0, 0xf0), lane_ground);
 			painter.fillRect(QRectF(x, 0, 1, across), flag);
 			const QRectF box(x, across - metrics.height(), wide, metrics.height());
 			painter.fillRect(box, flag);
 			painter.setFont(small);
-			painter.setPen(Qt::white);
+			/* Black or white, whichever reads on the flag: white on a
+			 * yellow or a pale cue colour could not be read. */
+			painter.setPen(snurra_ink_on(flag));
 			painter.drawText(box, Qt::AlignCenter, number);
 		}
 		if (where.cue >= 0) {
@@ -583,7 +629,7 @@ void snurra_deck_waves::paint_lane(QPainter &painter, int i, const deck &where, 
 				painter.save();
 				painter.setRenderHint(QPainter::Antialiasing);
 				painter.setPen(Qt::NoPen);
-				painter.setBrush(QColor(0xf0, 0xa0, 0x30));
+				painter.setBrush(seen_on(QColor(0xf0, 0xa0, 0x30), lane_ground));
 				painter.drawPolygon(QPolygonF{ QPointF(x - size, 0), QPointF(x + size, 0), QPointF(x, size * 1.4) });
 				painter.restore();
 			}
@@ -635,8 +681,9 @@ void snurra_deck_waves::paint_lane(QPainter &painter, int i, const deck &where, 
 			}
 		}
 	}
-	/* The playhead, across the lane: red, as Traktor's. */
-	painter.fillRect(QRectF(middle - 1, 0, 2, across), QColor(0xe8, 0x30, 0x30));
+	/* The playhead, across the lane: red, as Traktor's, as dark or light
+	 * as it takes to be seen on the lane's ground. */
+	painter.fillRect(QRectF(middle - 1, 0, 2, across), seen_on(QColor(0xe8, 0x30, 0x30), palette().color(QPalette::Base)));
 }
 
 const std::vector<snurra_peak> &snurra_deck_waves::level_of(int deck, int level) {

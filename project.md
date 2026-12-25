@@ -7802,20 +7802,30 @@ taking its address). Not traced to the widget: the walks pass over an
 interface that is not valid, with a warning that names its class, and
 snurra's own interfaces say nothing once their widget is gone.
 
-**Open, the decks' (dj.cpp, deck_head.cpp, deck_waves.cpp; another
-worker had them during the pass).** Held as expected failures in the
-tests above, which say so once they pass: the decks' tempo faders and
-the crossfader say only their number (`snurra_say_value`, as the
-mixer's faders do); Tab goes through the music under the decks first,
-then deck A's tile, deck B's tile, then deck A's head and effects, then
-deck B's -- not as they are read. Space on a button Tab came to
-presses it there already: dj.cpp's own Space shortcut does so for a
-button that takes the focus from Tab alone, as the tiles' do now. Not
-held by a test yet: deck_waves.cpp draws its hot cues' numbers in white
-on any cue colour (2.8 to 1 on the default blue) and its cue, loop and
-lamp colours without `snurra_mark_on()`; deck_head.cpp draws the artist
-in the placeholder colour, readable in the player now that its palette
-is, not in a host's.
+**The decks', done 2026-12-25** (dj.cpp, deck_head.cpp, deck_waves.cpp),
+held by the tests above with no expected failure left: the decks' tempo
+faders say their change as the tile's tempo does ("+1.6 %"), the
+crossfader where it stands ("middle", "40 % left", "all the way right");
+the waveforms over the decks say each deck's place ("deck A playing, 0:12
+of 4:00"), a `snurra_drawn` of their own. Tab goes as the decks are read
+-- the waveforms, deck A (its head, then its tile and the rest of it),
+deck B and any after, the mixer and the crossfader, what else the layout
+places, the row of buttons, the music -- set again after the event loop
+once a layout, a deck count or a tile changes what there is
+(`order_tabs`); Qt's order had been the one widgets were made in. The
+ring is read from the window's first control: the focus starts in the
+music's search, for typing. Space on a button Tab came to presses it
+there: dj.cpp's own Space shortcut does so for a button that takes the
+focus from Tab alone, as the tiles' do. A hot cue's number is black or white,
+whichever reads on its flag (`snurra_ink_on`); the flags, the cue, the
+loop, the beat lamps and the red playhead go through `snurra_mark_on()`
+on the lane's ground. The head's quieter words -- the artist, the beats
+to the next cue, the tempo's range -- are the placeholder's colour moved
+to 4.5 to 1 on their own ground, again at each palette change, so a
+host's palette is read too. qtkit 8d2bed8 darkened its dark palette's
+blue for its words (#3876ad), and it stood 2.93 to 1 on the window as a
+mark; `snurra_readable()` moves it by the least that holds both, 3 to 1
+there and 4.5 under its words (#3978b0, 3.02 and 4.67).
 
 ## 4. State
 

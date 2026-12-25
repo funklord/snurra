@@ -12,6 +12,7 @@
 #include <functional>
 #include <vector>
 
+#include "snurra/controls.h"
 #include "snurra/peaks.h"
 #include "snurra/source.h"
 
@@ -28,7 +29,7 @@
  * where each deck is. Peaks arrive as they are read, COLUMNS_A_SECOND of
  * them a second of the track.
  */
-class snurra_deck_waves : public QWidget {
+class snurra_deck_waves : public snurra_drawn {
 	Q_OBJECT
 public:
 	static constexpr int COLUMNS_A_SECOND = 100;

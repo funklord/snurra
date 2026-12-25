@@ -21554,18 +21554,30 @@ void embed_test::a_screen_reader_names_every_control() {
 	}
 #endif
 	wrong.removeDuplicates();
-	/* The decks' own faders, made in dj.cpp, say only their number until
-	 * the decks' worker gives them words (project.md #accessibility):
-	 * expected to fail until then, and to say so when it passes. */
-	QStringList waiting;
-	for (const QString &one : std::as_const(wrong))
-		if (one.contains(QLatin1String("snurra-deck-tempo")) || one.contains(QLatin1String("snurra-crossfader"))) waiting << one;
-	for (const QString &one : std::as_const(waiting)) wrong.removeAll(one);
 	QVERIFY2(wrong.isEmpty(), qPrintable(QStringLiteral("%1 read as nothing:\n").arg(wrong.size()) + wrong.join(QLatin1Char('\n'))));
 #ifdef CONFIG_SNURRA_DJ
-	for (const QString &one : std::as_const(waiting)) qInfo("waiting on dj.cpp: %s", qPrintable(one));
-	QEXPECT_FAIL("", "the decks' tempo faders and crossfader say only a number (dj.cpp)", Continue);
-	QVERIFY2(waiting.isEmpty(), qPrintable(waiting.join(QLatin1Char('\n'))));
+	/* The decks' tempo faders and crossfader in words, a tempo as the
+	 * tile's says it and the crossfader by its side. */
+	snurra_dj dj;
+	QAbstractSlider *tempo = dj.findChild<QAbstractSlider *>(QStringLiteral("snurra-deck-tempo"));
+	QAbstractSlider *crossfader = dj.findChild<QAbstractSlider *>(QStringLiteral("snurra-crossfader"));
+	QVERIFY(tempo && crossfader);
+	tempo->setValue(-16);
+	QCOMPARE(snurra_value_said(tempo), QStringLiteral("+1.6 %"));
+	tempo->setValue(80);
+	QCOMPARE(snurra_value_said(tempo), QStringLiteral("-8.0 %"));
+	crossfader->setValue(0);
+	QCOMPARE(snurra_value_said(crossfader), QStringLiteral("middle"));
+	crossfader->setValue(-40);
+	QCOMPARE(snurra_value_said(crossfader), QStringLiteral("40 % left"));
+	crossfader->setValue(100);
+	QCOMPARE(snurra_value_said(crossfader), QStringLiteral("all the way right"));
+	/* And the waveforms over the decks say where each deck is. */
+	QWidget *waves = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-waves"));
+	QVERIFY(waves);
+	QAccessibleInterface *heard = QAccessible::queryAccessibleInterface(waves);
+	QVERIFY(heard && heard->isValid());
+	QVERIFY2(heard->text(QAccessible::Value).contains(QLatin1String("deck A")), qPrintable(heard->text(QAccessible::Value)));
 #endif
 }
 
@@ -21659,26 +21671,14 @@ void embed_test::the_keyboard_reaches_every_control_and_shows_where_it_is() {
 		file.write(make_wav(48000 * 4));
 	}
 	QStringList wrong;
-	/* On the decks, what dj.cpp and the decks' heads make is the decks'
-	 * worker's (project.md #accessibility): held apart, expected to fail. */
-	QStringList waiting;
-	auto decks_own = [](QWidget *one) {
-		static const char *const mine[] = { "snurra_tile", "snurra_library", "snurra_mixer", "snurra_fx_panel", "snurra_touch_pad",
-		                                    "snurra_follower_rack", "snurra_sound_fx_panel", "snurra_input_panel", "snurra_eq_knobs" };
-		for (QWidget *up = one; up; up = up->parentWidget()) {
-			for (const char *kind : mine)
-				if (up->inherits(kind)) return false;
-		}
-		return true;
-	};
-	auto walk = [&wrong, &waiting, &decks_own](QWidget *top, const QString &which) {
+	auto walk = [&wrong](QWidget *top, const QString &which) {
 		QStringList unseen;
 		bool round = false;
 		const QList<QWidget *> stops = tab_round(top, unseen, round);
 		if (!round)
 			wrong << QStringLiteral("%1: Tab does not come round, kept after %2 stops at %3").arg(which).arg(stops.size()).arg(QApplication::focusWidget() ? heard_as(QApplication::focusWidget()) : QStringLiteral("nothing"));
 		for (QWidget *one : tab_reachable(top))
-			if (!stops.contains(one)) (top->inherits("snurra_dj") && decks_own(one) ? waiting : wrong) << QStringLiteral("%1: Tab never reaches %2").arg(which, heard_as(one));
+			if (!stops.contains(one)) wrong << QStringLiteral("%1: Tab never reaches %2").arg(which, heard_as(one));
 		for (const QString &one : unseen) wrong << QStringLiteral("%1: the focus not shown on %2").arg(which, one);
 		if (qEnvironmentVariableIsSet("SNURRA_HEARD"))
 			for (QWidget *one : stops) {
@@ -21741,15 +21741,26 @@ void embed_test::the_keyboard_reaches_every_control_and_shows_where_it_is() {
 			QVERIFY(dj.load(deck, media));
 		}
 		QTest::qWait(500);
-		const QList<QWidget *> stops = walk(&dj, QStringLiteral("decks"));
+		QList<QWidget *> stops = walk(&dj, QStringLiteral("decks"));
+		/* Tab goes round, from wherever the focus is -- in the music's
+		 * search, for typing -- so read from where the window's own
+		 * order begins, its first control after the window. */
+		for (QWidget *at = dj.nextInFocusChain(); at && at != &dj; at = at->nextInFocusChain())
+			if (const qsizetype first = stops.indexOf(at); first >= 0) {
+				stops = stops.mid(first) + stops.mid(0, first);
+				break;
+			}
 		/* Deck A's controls, then deck B's: none of one between the
 		 * other's. */
 		QWidget *a = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a")), *b = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-b"));
 		QVERIFY(a && b);
-		int last_a = -1, first_b = int(stops.size());
+		int last_a = -1, first_b = int(stops.size()), last_b = -1;
 		for (int i = 0; i < stops.size(); ++i) {
 			if (a->isAncestorOf(stops[i])) last_a = i;
-			if (b->isAncestorOf(stops[i])) first_b = std::min(first_b, i);
+			if (b->isAncestorOf(stops[i])) {
+				first_b = std::min(first_b, i);
+				last_b = i;
+			}
 		}
 		/* And the decks before the music under them. */
 		QWidget *browser = dj.findChild<snurra_library *>();
@@ -21757,17 +21768,16 @@ void embed_test::the_keyboard_reaches_every_control_and_shows_where_it_is() {
 		int first_music = int(stops.size());
 		for (int i = 0; i < stops.size(); ++i)
 			if (browser->isAncestorOf(stops[i])) first_music = std::min(first_music, i);
-		/* The order across the decks, their heads and the mixer is
-		 * dj.cpp's, which the decks' worker has (project.md
-		 * #accessibility): expected to fail until it is set, and to say
-		 * so when it passes. */
-		if (last_a > first_b) waiting << QStringLiteral("decks: deck B's %1 before deck A's %2").arg(heard_as(stops[first_b]), heard_as(stops[last_a]));
-		if (first_music < first_b) waiting << QStringLiteral("decks: the music's %1 before the decks").arg(heard_as(stops[first_music]));
+		/* The order across the decks, their heads and the mixer, as
+		 * they are read: deck A's, then deck B's, then the row of
+		 * buttons, then the music. */
+		if (last_a > first_b) wrong << QStringLiteral("decks: deck B's %1 before deck A's %2").arg(heard_as(stops[first_b]), heard_as(stops[last_a]));
+		if (first_music < first_b) wrong << QStringLiteral("decks: the music's %1 before the decks").arg(heard_as(stops[first_music]));
+		QWidget *buttons = dj.findChild<QWidget *>(QStringLiteral("snurra-help"));
+		if (buttons && stops.contains(buttons) && (stops.indexOf(buttons) < last_b || stops.indexOf(buttons) > first_music))
+			wrong << QStringLiteral("decks: the buttons' %1 not between the decks and the music").arg(heard_as(buttons));
 		wrong.removeDuplicates();
 		QVERIFY2(wrong.isEmpty(), qPrintable(QStringLiteral("%1 wrong:\n").arg(wrong.size()) + wrong.join(QLatin1Char('\n'))));
-		for (const QString &one : std::as_const(waiting)) qInfo("waiting on dj.cpp: %s", qPrintable(one));
-		QEXPECT_FAIL("", "the decks' Tab order is not as they are read (dj.cpp)", Continue);
-		QVERIFY2(waiting.isEmpty(), qPrintable(waiting.join(QLatin1Char('\n'))));
 		return;
 	}
 #endif
@@ -21817,6 +21827,17 @@ void embed_test::the_words_and_marks_read_on_a_light_and_a_dark_desktop() {
 			QLabel quiet(QStringLiteral("quiet"));
 			snurra_mute(&quiet);
 			need(theme + QStringLiteral(" a muted word"), quiet.palette().color(QPalette::WindowText), quiet.palette().color(QPalette::Window), 4.5);
+		}
+		/* A deck's head: its quieter words, the artist under the title,
+		 * the beats to the next cue and the tempo's range. */
+		{
+			QWidget holder;
+			snurra_deck_head head(0, &holder);
+			for (const char *name : { "snurra-deck-artist", "snurra-deck-ahead", "snurra-deck-range" }) {
+				QLabel *quiet = holder.findChild<QLabel *>(QLatin1String(name));
+				QVERIFY2(quiet, name);
+				need(theme + QLatin1Char(' ') + QLatin1String(name), quiet->palette().color(quiet->foregroundRole()), quiet->parentWidget()->palette().color(QPalette::Window), 4.5);
+			}
 		}
 		/* A word said in the placeholder's colour where it has to be read:
 		 * a waveform's message. */
