@@ -215,6 +215,13 @@ public:
 	 * -, +, UNDO, shown only in the mode. */
 	enum grid_button { grid_toggle, grid_here, grid_tap_button, grid_slower, grid_faster, grid_undo_button, grid_buttons };
 	QRectF grid_button_rect(int deck, int button) const;
+	/* Laid out for a finger (a phone's layout): the grid edit's buttons
+	 * in a strip a finger high under the lanes while a lane is in the
+	 * mode, GRID as high as its lane. */
+	void set_touch(bool touch);
+	bool touch() const { return m_touch; }
+	/* That strip, where it is shown; an empty rect where not. */
+	QRectF strip_rect() const;
 	/* The part of a deck's track under `at`, said: "the drop, 1:23 to 2:10". */
 	QString part_said(const QPointF &at) const;
 
@@ -236,6 +243,10 @@ private:
 	std::vector<std::array<std::vector<snurra_peak>, 4>> m_stem_peaks;
 	std::vector<int> m_peaks_of, m_stem_peaks_of;   /* each deck's, peaks_of() */
 	QRect lane_rect(int deck) const;
+	int lane_top(int deck) const;   /* stacked */
+	int strip_high() const;
+	int lanes_high() const;
+	bool m_touch = false;
 	void paint_stems(class QPainter &painter, int index, const deck &where, const QRect &lane);
 	double m_span = 8;
 	layout_t m_layout = stacked;

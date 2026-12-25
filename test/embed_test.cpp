@@ -400,6 +400,7 @@ private slots:
 	void the_lanes_mark_cues_and_loops_as_traktors_do();
 	void the_lanes_grid_stands_over_the_track_only();
 	void the_grid_is_edited_by_hand_on_its_lane();
+	void the_grid_edits_buttons_are_a_fingers_on_a_phone();
 	void a_grid_edited_on_a_lane_is_kept_for_the_file();
 	void the_lanes_colour_a_tracks_parts_and_say_them();
 	void a_decks_effects_are_on_its_panel();
@@ -9255,6 +9256,124 @@ void embed_test::the_lanes_grid_stands_over_the_track_only() {
 	QVERIFY2(shot.pixelColor(50, 40) == ground, said(50, 40).constData());                        /* none before it */
 	QVERIFY2(shot.pixelColor(100, 5) == ground, said(100, 5).constData());
 	QVERIFY2(shot.pixelColor(375, 5) == ground, said(375, 5).constData());                        /* nor after it */
+}
+
+/*
+ * The grid edit's buttons on a phone (project.md #decks-against-market):
+ * drawn at the beat lights' height, some 11 px, they were a mouse's.
+ * Laid out for a finger, GRID is as high as its lane and a finger wide,
+ * and in the mode the buttons are a strip a finger high under the
+ * lanes, each pressed at its middle doing what it says; the lane in the
+ * mode stays as high as a lane of four on a desktop, and with four
+ * decks has half the lanes' room. On the phone's own layout, the lanes
+ * are told.
+ */
+void embed_test::the_grid_edits_buttons_are_a_fingers_on_a_phone() {
+	constexpr int FINGER = 32;   /* as every_control_on_a_phone_is_whole_and_within_reach asks */
+	for (const int decks : { 2, 4 }) {
+		snurra_deck_waves waves;
+		waves.set_deck_count(decks);
+		waves.set_touch(true);
+		snurra_peak even;
+		even.all = 0.5f;
+		snurra_deck_waves::deck where;
+		where.loaded = true;
+		where.seconds = 10;
+		where.length = 60;
+		where.beat = 0.5;
+		where.first = 0.1;
+		for (int i = 0; i < decks; ++i) waves.set_peaks(i, 0, std::vector<snurra_peak>(size_t(60 * snurra_deck_waves::COLUMNS_A_SECOND), even));
+		waves.fill = [&where](int, snurra_deck_waves::deck &into) { into = where; };
+		int changes = 0;
+		waves.on_grid = [&](int, double first, double beat) {
+			where.first = first;
+			where.beat = beat;
+			++changes;
+		};
+		waves.resize(412, 112);
+		waves.show();
+		QVERIFY(QTest::qWaitForWindowExposed(&waves));
+		const QString in = QStringLiteral("%1 decks: ").arg(decks);
+		/* Out of the mode, GRID on each lane. */
+		for (int i = 0; i < decks; ++i) {
+			const QRectF toggle = waves.grid_button_rect(i, snurra_deck_waves::grid_toggle);
+			QVERIFY2(toggle.width() >= snurra_tile::TOUCH && toggle.height() >= std::min(FINGER * 2 / 3, waves.height() / decks - 2),
+			         qPrintable(in + QStringLiteral("deck %1's GRID %2 x %3").arg(i).arg(toggle.width()).arg(toggle.height())));
+		}
+		QVERIFY(waves.strip_rect().isEmpty());
+		const int was = waves.minimumHeight();
+		/* Pressed: the strip, and the widget asks a finger more. */
+		const int deck = decks - 1;
+		QTest::mouseClick(&waves, Qt::LeftButton, {}, waves.grid_button_rect(deck, snurra_deck_waves::grid_toggle).center().toPoint());
+		QCOMPARE(waves.grid_edit(), deck);
+		QCOMPARE(waves.minimumHeight(), was + snurra_tile::TOUCH);
+		waves.resize(412, std::max(112, waves.minimumHeight()));
+		const QRectF strip = waves.strip_rect();
+		QVERIFY2(strip.height() >= snurra_tile::TOUCH && QRectF(waves.rect()).contains(strip), qPrintable(in + QStringLiteral("the strip %1 high at %2").arg(strip.height()).arg(strip.top())));
+		for (int b = 0; b < snurra_deck_waves::grid_buttons; ++b) {
+			const QRectF box = waves.grid_button_rect(deck, b);
+			QVERIFY2(box.height() >= snurra_tile::TOUCH - 1 && box.width() >= FINGER && strip.adjusted(-0.01, -0.01, 0.01, 0.01).contains(box),
+			         qPrintable(in + QStringLiteral("button %1: %2 x %3 at %4, %5").arg(b).arg(box.width()).arg(box.height()).arg(box.left()).arg(box.top())));
+			for (int other = 0; other < b; ++other) QVERIFY(!box.intersects(waves.grid_button_rect(deck, other)));
+		}
+		/* The other lanes' GRID gone while one is in the mode: theirs are
+		 * a few pixels high then. */
+		for (int i = 0; i < deck; ++i) QVERIFY(waves.grid_button_rect(i, snurra_deck_waves::grid_toggle).isEmpty());
+		/* The lane in the mode readable over it, the others still there. */
+		double along = 0;
+		QCOMPARE(waves.lane_at(waves.grid_button_rect(deck, snurra_deck_waves::grid_here).center(), along), -1);
+		int least = waves.height();
+		for (int i = 0; i < decks; ++i) {
+			int top = -1, foot = -1;
+			for (int y = 0; y < int(strip.top()); ++y)
+				if (waves.lane_at(QPointF(200, y), along) == i) {
+					if (top < 0) top = y;
+					foot = y;
+				}
+			QVERIFY2(top >= 0, qPrintable(in + QStringLiteral("deck %1 has no lane").arg(i)));
+			if (i == deck) least = foot - top + 1;
+		}
+		QVERIFY2(least >= 26, qPrintable(in + QStringLiteral("the lane in the mode %1 high").arg(least)));
+		/* Each pressed at its middle does its act. */
+		QTest::mouseClick(&waves, Qt::LeftButton, {}, waves.grid_button_rect(deck, snurra_deck_waves::grid_faster).center().toPoint());
+		QCOMPARE(changes, 1);
+		QTest::mouseClick(&waves, Qt::LeftButton, {}, waves.grid_button_rect(deck, snurra_deck_waves::grid_here).center().toPoint());
+		QCOMPARE(changes, 2);
+		QTest::mouseClick(&waves, Qt::LeftButton, {}, waves.grid_button_rect(deck, snurra_deck_waves::grid_undo_button).center().toPoint());
+		QTest::mouseClick(&waves, Qt::LeftButton, {}, waves.grid_button_rect(deck, snurra_deck_waves::grid_undo_button).center().toPoint());
+		QCOMPARE(changes, 4);
+		if (qEnvironmentVariableIsSet("SNURRA_SHOTS")) waves.grab().save(QStringLiteral("%1/grid-strip-%2.png").arg(qEnvironmentVariable("SNURRA_SHOTS")).arg(decks));
+		/* And out by its GRID: the strip gone, the height given back. */
+		QTest::mouseClick(&waves, Qt::LeftButton, {}, waves.grid_button_rect(deck, snurra_deck_waves::grid_toggle).center().toPoint());
+		QCOMPARE(waves.grid_edit(), -1);
+		QVERIFY(waves.strip_rect().isEmpty());
+		QCOMPARE(waves.minimumHeight(), was);
+	}
+	/* A mouse's lanes keep their small buttons on the lane. */
+	{
+		snurra_deck_waves waves;
+		waves.set_deck_count(2);
+		waves.resize(412, 112);
+		waves.set_grid_edit(0);
+		QVERIFY(waves.strip_rect().isEmpty());
+		QVERIFY(waves.grid_button_rect(0, snurra_deck_waves::grid_here).height() < snurra_tile::TOUCH);
+	}
+#ifdef CONFIG_SNURRA_DJ
+	/* The phone's layout tells its lanes. */
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("decks/layout"));
+	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("decks/layout")); });
+	snurra_dj dj;
+	dj.set_layout_by_screen(true);
+	dj.resize(412, 683);
+	dj.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&dj));
+	QTRY_COMPARE_WITH_TIMEOUT(dj.layout_name(), QStringLiteral("phone"), 1000);
+	snurra_deck_waves *lanes = dj.findChild<snurra_deck_waves *>();
+	QVERIFY(lanes && lanes->touch());
+	dj.set_layout_by_screen(false);
+	QVERIFY(dj.set_layout(QStringLiteral("snurra")));
+	QTRY_VERIFY_WITH_TIMEOUT(!lanes->touch(), 1000);
+#endif
 }
 
 /*

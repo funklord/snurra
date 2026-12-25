@@ -1543,6 +1543,7 @@ public:
 		for (const char *name : { "snurra-player-view", "snurra-master-toggle", "snurra-render" })
 			if (QToolButton *one = q->findChild<QToolButton *>(QLatin1String(name))) button_row::offer(one, !touch);
 		if (browser) browser->set_touch(touch);
+		if (waves) waves->set_touch(touch);
 		if (master_fx) master_fx->set_touch(touch, touch);
 		if (pad) pad->set_touch(touch);
 		if (input) input->set_touch(touch);

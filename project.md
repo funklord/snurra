@@ -3227,14 +3227,27 @@ is now kept within the track's first bar, not its first beat**: brought
 into [0, a beat) as it was, the bar's one set anywhere fell back to the
 track's first beat, and the lanes' bars and the head's count with it.
 "Twice the BPM" keeps the one where it was, which is a beat still.
+**For a finger** (a phone's layouts; `snurra_deck_waves::set_touch`),
+drawn at the beat lights' height the buttons were some 11 px, a
+mouse's: there GRID is as high as its lane and a finger wide, and in the
+mode the six are a strip 42 px high under the lanes, a sixth of the
+width each, the lanes sharing what is left -- the one in the mode half
+of it where there are four, so it is not a line among them -- and the
+other lanes' GRID gone meanwhile, their lanes a few pixels high. The
+lanes ask the strip's height while it shows and give it back after.
 Rejected: a grid change written at each pixel of a drag (a write and a
 log line a pixel, and an undo a pixel); a tempo from two taps (a tap is
 some 20 ms off, which two make 8 % at 128 BPM). Tested in
 `the_grid_is_edited_by_hand_on_its_lane` (the lane alone: a drag of 25
 px is 0.5 s at 50 px a second, the downbeat, the taps, a nudge about the
-beat at the playhead, five undos in turn, the buttons) and
+beat at the playhead, five undos in turn, the buttons),
 `a_grid_edited_on_a_lane_is_kept_for_the_file` (on the decks: the
-deck's grid, `beats.ini` and the scans hold each change, and its undo).
+deck's grid, `beats.ini` and the scans hold each change, and its undo)
+and `the_grid_edits_buttons_are_a_fingers_on_a_phone` (two decks and
+four at 412 px: each button 42 high and wider than 32, inside the strip
+and apart, pressed at its middle doing its act, the lane in the mode 26
+px or more; a mouse's lanes keep theirs; the phone's layout tells the
+lanes and snurra's untells them).
 
 **The parts coloured on the lanes, 2026-12-25** (rekordbox's phrases): a
 band along each lane's foot, a sixth of a 26 px lane's height to 6 px,
@@ -3260,11 +3273,7 @@ dark one.
 2. The beat counter's phrase from the parts, where the lanes now show
    them: a track whose phrases do not begin at its first beat counts
    them out of step, as *fill every* once did -- small.
-3. The grid edit's buttons are drawn at the beat lights' height, some
-   11 px: a mouse's size, and on a phone a finger's only by the three
-   pixels round each a press is given; a phone's lane wants them
-   larger -- small.
-4. Four decks on a phone: C and D now show the section A and B do and
+3. Four decks on a phone: C and D now show the section A and B do and
    are sized for a finger, but four in 683 px leave the cues' pads a few
    pixels high -- the phone's layouts were drawn for two.
 

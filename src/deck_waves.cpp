@@ -133,7 +133,8 @@ void snurra_deck_waves::set_deck_count(int count) {
 	const int opened_rows = upright() ? 0 : int(std::count(m_open.begin(), m_open.end(), true)) * 4 * (fontMetrics().height() + 4);
 	/* Four stacked, 26 each: 160 of a 900-high screen's height held
 	 * four decks taller than it, the crossfader under its edge. */
-	setMinimumHeight((m_layout == stacked ? std::max(1, count) * (count > 2 ? 26 : 40) : m_layout == side_by_side ? 64 : 240) + (m_layout == side_by_side ? std::min(opened_rows, 4 * (fontMetrics().height() + 4)) : opened_rows));
+	setMinimumHeight((m_layout == stacked ? std::max(1, count) * (count > 2 ? 26 : 40) : m_layout == side_by_side ? 64 : 240) + (m_layout == side_by_side ? std::min(opened_rows, 4 * (fontMetrics().height() + 4)) : opened_rows)
+	                 + strip_high());
 	/* And never so tall it stops reading as a waveform: maximized, rows
 	 * as high as the window made each a wall of colour (the holder,
 	 * 2026-11-25, "don't look very good or readable maximized"). Vertical
@@ -141,8 +142,8 @@ void snurra_deck_waves::set_deck_count(int count) {
 	const int line = fontMetrics().height();
 	/* A lane open into its stems has four rows more, each a line high. */
 	const int opened = int(std::count(m_open.begin(), m_open.end(), true));
-	setMaximumHeight(m_layout == stacked        ? std::max(1, count) * std::max(64, line * 7) + opened * 4 * (line + 4)
-	                 : m_layout == side_by_side ? std::max(80, line * 8) + (opened ? 4 * (line + 4) : 0)
+	setMaximumHeight(m_layout == stacked        ? std::max(1, count) * std::max(64, line * 7) + opened * 4 * (line + 4) + strip_high()
+	                 : m_layout == side_by_side ? std::max(80, line * 8) + (opened ? 4 * (line + 4) : 0) + strip_high()
 	                                            : QWIDGETSIZE_MAX);
 	updateGeometry();
 	update();
@@ -187,10 +188,45 @@ void snurra_deck_waves::clear_stem_peaks(int deck) {
 }
 
 /* A deck's lane: a row of the whole width stacked, else a column. */
+/*
+ * The grid edit's buttons for a finger (set_touch): a strip under the
+ * lanes as high as a finger, while a lane is in the mode, the lanes
+ * sharing what is left -- the lane in the mode half of it where there
+ * are more than two, so it is not squeezed to a line among four.
+ */
+int snurra_deck_waves::strip_high() const {
+	return m_touch && m_grid_deck >= 0 && m_grid_deck < deck_count() ? snurra_tile::TOUCH : 0;
+}
+
+int snurra_deck_waves::lanes_high() const {
+	return std::max(1, height() - strip_high());
+}
+
+/* Where stacked lane `i` begins, in lane `count`'s case its foot. */
+int snurra_deck_waves::lane_top(int i) const {
+	const int count = std::max(1, int(m_peaks.size())), high = lanes_high();
+	if (!strip_high() || count <= 2) return high * i / count;
+	/* The lane in the mode a half, the others the rest between them. */
+	const int half = high / 2;
+	const bool past = m_grid_deck < i;
+	return (high - half) * (i - (past ? 1 : 0)) / (count - 1) + (past ? half : 0);
+}
+
 QRect snurra_deck_waves::lane_rect(int i) const {
 	const int count = std::max(1, int(m_peaks.size()));
-	return m_layout == stacked ? QRect(0, height() * i / count, width(), height() * (i + 1) / count - height() * i / count)
-	                           : QRect(width() * i / count, 0, width() * (i + 1) / count - width() * i / count, height());
+	return m_layout == stacked ? QRect(0, lane_top(i), width(), lane_top(i + 1) - lane_top(i))
+	                           : QRect(width() * i / count, 0, width() * (i + 1) / count - width() * i / count, lanes_high());
+}
+
+QRectF snurra_deck_waves::strip_rect() const {
+	return strip_high() ? QRectF(0, lanes_high(), width(), strip_high()) : QRectF();
+}
+
+void snurra_deck_waves::set_touch(bool touch) {
+	if (touch == m_touch) return;
+	m_touch = touch;
+	qCDebug(deck_waves_log, "the lanes laid out %s", touch ? "for a finger: the grid edit's buttons in a strip under them" : "for a mouse: the grid edit's buttons on the lane");
+	set_deck_count(deck_count());   /* its height again */
 }
 
 QRectF snurra_deck_waves::stem_row(int deck, int stem) const {
@@ -291,13 +327,15 @@ QSize snurra_deck_waves::sizeHint() const {
 
 int snurra_deck_waves::lane_at(QPointF at, double &along) const {
 	const int count = int(m_peaks.size());
-	if (count == 0 || !rect().contains(at.toPoint())) return -1;
+	if (count == 0 || !rect().contains(at.toPoint()) || at.y() >= lanes_high()) return -1;
 	if (m_layout == stacked) {
 		along = at.x();
-		return std::clamp(int(at.y() * count / std::max(1, height())), 0, count - 1);
+		for (int i = count - 1; i > 0; --i)
+			if (at.y() >= lane_top(i)) return i;
+		return 0;
 	}
 	const int deck = std::clamp(int(at.x() * count / std::max(1, width())), 0, count - 1);
-	along = m_layout == vertical ? at.y() : m_layout == vertical_up ? height() - at.y() : at.x() - double(width()) * deck / count;
+	along = m_layout == vertical ? at.y() : m_layout == vertical_up ? lanes_high() - at.y() : at.x() - double(width()) * deck / count;
 	return deck;
 }
 
@@ -373,9 +411,9 @@ void snurra_deck_waves::mouseMoveEvent(QMouseEvent *event) {
 		return;
 	}
 	const int count = std::max(1, int(m_peaks.size()));
-	const double lane_length = upright() ? height() : m_layout == stacked ? width() : double(width()) / count;
+	const double lane_length = upright() ? lanes_high() : m_layout == stacked ? width() : double(width()) / count;
 	const double along = m_layout == vertical      ? event->position().y()
-	                     : m_layout == vertical_up ? height() - event->position().y()
+	                     : m_layout == vertical_up ? lanes_high() - event->position().y()
 	                     : m_layout == stacked     ? event->position().x()
 	                                               : event->position().x() - lane_length * under;
 	/* The grid with the hand: its beats move as far as the hand, at the
@@ -433,7 +471,7 @@ void snurra_deck_waves::paintEvent(QPaintEvent *) {
 	line.setAlphaF(0.15f);
 	for (int i = 0; i < count; ++i) {
 		QRect lane = lane_rect(i);
-		if (i > 0) painter.fillRect(m_layout == stacked ? QRect(0, lane.top(), width(), 1) : QRect(lane.left(), 0, 1, height()), line);
+		if (i > 0) painter.fillRect(m_layout == stacked ? QRect(0, lane.top(), width(), 1) : QRect(lane.left(), 0, 1, lanes_high()), line);
 		deck where;
 		if (fill) fill(i, where);
 		/* Opened into its stems: its own waveform above them. */
@@ -497,7 +535,7 @@ QString snurra_deck_waves::chapter_said(const QPointF &at) const {
 	if (lane < 0 || !fill) return QString();
 	fill(lane, where);
 	if (!where.loaded || !where.chapters) return QString();
-	const double length = m_layout == stacked ? width() : upright() ? height() : double(width()) / std::max(1, int(m_peaks.size()));
+	const double length = m_layout == stacked ? width() : upright() ? lanes_high() : double(width()) / std::max(1, int(m_peaks.size()));
 	const double seconds = where.seconds + (along - length / 2) / length * m_span;
 	for (int i = int(where.chapters->size()) - 1; i >= 0; --i) {
 		const double from = double((*where.chapters)[size_t(i)].start_us) / 1e6;
@@ -540,7 +578,7 @@ QRectF snurra_deck_waves::lights_rect(int deck) const {
 	const double wide = line * 4.6;
 	if (deck < 0) return { width() - wide - line * 2.4, 2, wide + line * 2.2, line };
 	const int count = std::max(1, int(m_peaks.size()));
-	if (m_layout == stacked) return { 2, double(height() * deck / count) + 2, wide, line };
+	if (m_layout == stacked) return { 2, double(lane_top(deck)) + 2, wide, line };
 	return { double(width() * deck / count) + 2, 2, wide, line };
 }
 
@@ -938,6 +976,7 @@ void snurra_deck_waves::set_grid_edit(int deck) {
 	if (deck >= 0) qCInfo(deck_waves_log, "deck %c's grid edited on its lane", char('A' + deck));
 	else qCInfo(deck_waves_log, "the grid edit left, its changes kept");
 	m_stale = true;
+	if (m_touch) set_deck_count(deck_count());   /* the strip's height asked, or given back */
 	update();
 }
 
@@ -1065,11 +1104,23 @@ QRectF snurra_deck_waves::grid_button_rect(int deck, int button) const {
 	if (deck < 0 || deck >= deck_count() || button < 0 || button >= grid_buttons) return {};
 	if (button != grid_toggle && deck != m_grid_deck) return {};
 	static const char *const NAMES[grid_buttons] = { QT_TR_NOOP("GRID"), QT_TR_NOOP("1 HERE"), QT_TR_NOOP("TAP"), "-", "+", QT_TR_NOOP("UNDO") };
+	/* For a finger, the lane in the mode has its buttons in the strip
+	 * under the lanes, each a sixth of it, and the others none -- their
+	 * lanes are a few pixels high then, too few for a finger; out of the
+	 * mode each lane has GRID as high as the lane lets it be and a
+	 * finger wide. */
+	const QRectF strip = strip_rect();
+	if (!strip.isEmpty() && deck != m_grid_deck) return {};
+	if (deck == m_grid_deck && !strip.isEmpty()) {
+		const double gap = 3, wide = (strip.width() - gap * (grid_buttons - 1)) / grid_buttons;
+		return { strip.left() + button * (wide + gap), strip.top() + 1, wide, strip.height() - 1 };
+	}
+	const QRect lane = lane_rect(deck);
+	const QRectF lights = lights_rect(deck);
+	if (m_touch) return { lights.right() + 3, double(lane.top()) + 1, double(snurra_tile::TOUCH), std::min(double(snurra_tile::TOUCH), lane.height() - 2.0) };
 	QFont small = font();
 	snurra_scale_font(small, 0.65);
 	const QFontMetricsF metrics(small);
-	const QRect lane = lane_rect(deck);
-	const QRectF lights = lights_rect(deck);
 	const double high = lights.height(), gap = 3;
 	/* Left to right after the deck's lights, a line lower where the
 	 * lane has not the width. */
@@ -1101,6 +1152,11 @@ void snurra_deck_waves::paint_grid_edit(QPainter &painter, int i, const QRect &l
 	QFont small = font();
 	snurra_scale_font(small, 0.65);
 	painter.setFont(small);
+	/* The strip under the lanes, a finger's, on the window's ground. */
+	if (editing && !strip_rect().isEmpty()) {
+		painter.fillRect(strip_rect(), palette().color(QPalette::Window));
+		painter.setFont(font());
+	}
 	for (int b = 0; b < grid_buttons; ++b) {
 		const QRectF box = grid_button_rect(i, b);
 		if (box.isEmpty()) continue;
@@ -1137,7 +1193,7 @@ QString snurra_deck_waves::part_said(const QPointF &at) const {
 	if (lane < 0 || !fill) return QString();
 	fill(lane, where);
 	if (!where.loaded || !where.parts) return QString();
-	const double length = m_layout == stacked ? width() : upright() ? height() : double(width()) / std::max(1, int(m_peaks.size()));
+	const double length = m_layout == stacked ? width() : upright() ? lanes_high() : double(width()) / std::max(1, int(m_peaks.size()));
 	const double seconds = where.seconds + (along - length / 2) / length * m_span;
 	const int part = part_at(where, seconds);
 	if (part < 0) return QString();
