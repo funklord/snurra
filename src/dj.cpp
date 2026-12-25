@@ -6664,7 +6664,7 @@ bool snurra_dj::take_controllers() {
 	/* As --import-bindings: snurra's own lines, which say what a Mixxx
 	 * mapping cannot. */
 	connect(learn->addAction(tr("Bindings file...")), &QAction::triggered, this, [this] {
-		const QString path = QFileDialog::getOpenFileName(this, tr("A file of controller bindings"), QString(), tr("Bindings (*.txt *.bindings);;All files (*)"));
+		const QString path = snurra_open_file_name(this, tr("A file of controller bindings"), QString(), tr("Bindings (*.txt *.bindings);;All files (*)"));
 		if (!path.isEmpty()) import_bindings(path);
 	});
 	d->jog_ticks = std::clamp(QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("controllers/jog_ticks"), d->JOG_TICKS).toInt(), 8, 20000);
