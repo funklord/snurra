@@ -4053,6 +4053,7 @@ void snurra_library::fit_columns() {
 		 * (seen at a phone's 412, 2026-12-08). The name keeps half the
 		 * list at least. */
 		int others = 0;
+		QHash<int, int> wanted;
 		for (int column = NAME + 1; column < COLUMNS; ++column) {
 			if (header->isSectionHidden(column)) continue;
 			int wide = letter * LETTERS[column];
@@ -4060,10 +4061,59 @@ void snurra_library::fit_columns() {
 			 * and the list's showed three and an ellipsis. */
 			if (column == RATING) wide = std::max(wide, m_view->fontMetrics().horizontalAdvance(QString(5, QChar(0x2605))) + letter * 2);
 			if (column == ARTIST && narrow) wide = std::max(letter * 4, std::min((width - letter * (4 + 7)) / 4, width / 2 - letter * (4 + 7)));
-			header->resizeSection(column, wide);
+			wanted.insert(column, wide);
 			others += wide;
 		}
-		header->resizeSection(NAME, std::max(letter * 6, width - others - m_view->indentation() * (m_view_mode == tree_view ? 2 : 0)));
+		/* Many columns asked for -- comment, label, remixer beside the
+		 * usual -- and the name kept room for 20 letters, or two fifths of
+		 * a narrower list: the others share what is left by what each
+		 * wants. Given what was over, the name read "Ap..." beside a list
+		 * scrolled sideways (Xvfb, 640 px, eight columns, 2026-12-25). */
+		const int indent = m_view->indentation() * (m_view_mode == tree_view ? 2 : 0);
+		const int room = width - indent - std::min(letter * 20, width * 2 / 5);
+		if (others > room && room > 0) {
+			qCDebug(library_log, "%d columns want %d px beside the name, %d there: each given its share", int(wanted.size()), others, room);
+			/* Not under its own title where there is room for the titles --
+			 * "Bitrat" at three letters -- and where there is not, the name
+			 * first: a phone's 412 px with eight columns, down to three
+			 * letters. Those a share would put under their least are given
+			 * it, and the rest share what that leaves, until none is. */
+			for (const bool titled : { true, false }) {
+				QHash<int, int> least;
+				int floors = 0;
+				for (auto one = wanted.cbegin(); one != wanted.cend(); ++one) {
+					const int title = header->fontMetrics().horizontalAdvance(m_model->headerData(one.key(), Qt::Horizontal).toString()) + letter;
+					least.insert(one.key(), std::min(one.value(), titled ? title : letter * 3));
+					floors += least.value(one.key());
+				}
+				if (titled && floors > room) continue;
+				QHash<int, int> given;
+				QList<int> sharing = wanted.keys();
+				int left = room;
+				for (bool pinned = true; pinned && !sharing.isEmpty();) {
+					pinned = false;
+					int asked = 0;
+					for (int column : std::as_const(sharing)) asked += wanted.value(column);
+					const double share = asked > 0 ? double(std::max(0, left)) / asked : 0;
+					for (int column : std::as_const(sharing))
+						if (int(wanted.value(column) * share) < least.value(column)) {
+							given.insert(column, least.value(column));
+							left -= least.value(column);
+							sharing.removeOne(column);
+							pinned = true;
+							break;
+						}
+					if (!pinned)
+						for (int column : std::as_const(sharing)) given.insert(column, int(wanted.value(column) * share));
+				}
+				others = 0;
+				for (int wide : std::as_const(given)) others += wide;
+				wanted = given;
+				break;
+			}
+		}
+		for (auto one = wanted.cbegin(); one != wanted.cend(); ++one) header->resizeSection(one.key(), one.value());
+		header->resizeSection(NAME, std::max(letter * 6, width - others - indent));
 	}
 	m_fitting = false;
 }

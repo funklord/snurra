@@ -4189,6 +4189,16 @@ by any word typed, as album and genre are. Sorted as words, the rate as
 a number. Tested in
 `the_library_reads_comment_label_remixer_bitrate_and_type` (with TPUB's
 `publisher` not read, it fails: no label).
+**The name keeps its room beside many columns (the same day, in
+Xvfb):** with eight asked for at 640 px the others took their widths
+and the name what was over, "Ap..." beside a list scrolled sideways.
+Now the name keeps room for 20 letters, or two fifths of a narrower
+list, and the others share what is left by what each wants, none under
+its own title where the titles fit ("Bitrat"), and where they do not --
+a phone's 412 px -- down to three letters, the name first. Widths
+dragged are the person's and kept as before. Tested in
+`the_name_keeps_its_room_beside_many_columns` (without the share, it
+fails: 809 px of columns in 630).
 
 **Folders of playlists (2026-12-25)** {#playlist-folders}
 Status:  settled 2026-12-25

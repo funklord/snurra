@@ -217,6 +217,7 @@ private slots:
 	void playlists_are_kept_in_folders_made_from_the_menu();
 	void the_nights_history_is_written_as_a_tracklist_with_its_times();
 	void the_librarys_text_is_zoomed_by_the_keys_and_kept_once_chosen();
+	void the_name_keeps_its_room_beside_many_columns();
 	void a_file_dropped_on_a_tile_takes_its_place();
 	void a_tile_dropped_on_another_trades_places();
 	void the_tempo_reaches_16_and_snaps_to_the_middle();
@@ -5642,6 +5643,53 @@ void embed_test::the_librarys_text_is_zoomed_by_the_keys_and_kept_once_chosen() 
 	settings.sync();
 	QVERIFY(!settings.contains(QStringLiteral("library/zoom")));
 	QTRY_COMPARE(view->header()->sectionSize(2), bpm_wide);
+}
+
+/*
+ * Many columns asked for (library.h): the name keeps room for 20 letters,
+ * or two fifths of a narrower list, the others sharing what is left, each
+ * not under its title where the titles fit -- it read "Ap..." beside a
+ * list scrolled sideways (640 px, eight columns, 2026-12-25).
+ */
+void embed_test::the_name_keeps_its_room_beside_many_columns() {
+	QSettings settings(QStringLiteral("snurra"), QStringLiteral("snurra"));
+	const QVariant had = settings.value(QStringLiteral("library/fields"));
+	settings.setValue(QStringLiteral("library/fields"), QStringLiteral("artist bpm key comment label remixer bitrate type"));
+	auto clean = qScopeGuard([had] {
+		QSettings back(QStringLiteral("snurra"), QStringLiteral("snurra"));
+		if (had.isValid()) back.setValue(QStringLiteral("library/fields"), had);
+		else back.remove(QStringLiteral("library/fields"));
+	});
+	QTemporaryDir dir;
+	QFile out(dir.filePath(QStringLiteral("Aphex Twin - Xtal.wav")));
+	QVERIFY(out.open(QIODevice::WriteOnly));
+	out.write(make_wav(4800));
+	out.close();
+	for (const int wide : { 640, 412 }) {
+		snurra_library library(dir.path());
+		library.set_view(snurra_library::list_view);
+		library.resize(wide, 500);
+		library.show();
+		QVERIFY(QTest::qWaitForWindowExposed(&library));
+		QTRY_VERIFY_WITH_TIMEOUT(!library.loading() && library.shown().size() == 1, 5000);
+		QTreeView *view = library.findChild<QTreeView *>();
+		QHeaderView *header = view->header();
+		const int letter = view->fontMetrics().horizontalAdvance(QLatin1Char('M'));
+		const int port = view->viewport()->width();
+		int shown = 0;
+		for (int column = 0; column < header->count(); ++column) shown += header->isSectionHidden(column) ? 0 : header->sectionSize(column);
+		QVERIFY2(shown <= port, qPrintable(QStringLiteral("%1 px of columns in %2").arg(shown).arg(port)));
+		if (wide == 640) {
+			QStringList sizes;
+			for (int column = 0; column < header->count(); ++column)
+				if (!header->isSectionHidden(column)) sizes << QStringLiteral("%1:%2").arg(column).arg(header->sectionSize(column));
+			QVERIFY2(header->sectionSize(0) >= std::min(letter * 20, port * 2 / 5) - letter,
+			         qPrintable(QStringLiteral("letter %1, port %2: %3").arg(letter).arg(port).arg(sizes.join(QLatin1Char(' ')))));
+			/* Each under its title at least. */
+			const int bitrate = header->fontMetrics().horizontalAdvance(QStringLiteral("Bitrate"));
+			QVERIFY2(header->sectionSize(19) >= bitrate, qPrintable(QString::number(header->sectionSize(19))));
+		}
+	}
 }
 
 /*
