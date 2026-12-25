@@ -1307,11 +1307,7 @@ public:
 			});
 		if (name == QLatin1String("pad")) return pad && (pad->touched() || pad->held());
 		if (name == QLatin1String("input")) return input && input->listening();
-		if (name == QLatin1String("sfx") && sounds && sounds->maker()) {
-			for (int p = 0; p < SNURRA_SOUND_ALL; ++p)
-				if (sounds->maker()->sounding(p)) return true;
-			return false;
-		}
+		if (name == QLatin1String("sfx")) return sounds && sounds->going();
 		if (name == QLatin1String("music")) return automatic && automatic->isChecked();
 		if (name == QLatin1String("master")) {
 			if (master_fx && (master_fx->effect_going() || master_fx->drums_going())) return true;
@@ -3802,6 +3798,11 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 			        return d->engine.get();
 		        },
 		        [this](int64_t &at_us, double &seconds) { d->leading_beat(at_us, seconds); }, this);
+		/* The sampler's slots heard first: the headphones a cue moves. */
+		d->sounds->set_cue_engine([this]() -> snurra_engine * {
+			const size_t at = size_t(std::max(0, d->chosen_listener));
+			return at < d->listeners.size() ? d->listeners[at]->engine.get() : nullptr;
+		});
 		d->sounds->hide();
 		d->slot_widgets.insert(QStringLiteral("sounds"), d->sounds);
 		d->sounds_button = new QToolButton(this);

@@ -6957,6 +6957,74 @@ into.
   with parameters, and small); the effect units' own *siren*
   (`fx.h`), which stays a beat effect with one setting.
 
+### The sampler: slots of one's own files {#sampler}
+
+Status:  settled 2026-12-25
+Decides: sampler
+
+The first of the gaps below (*fx-against-market*, 1): rekordbox's 16
+slots a bank and Serato's 32, here **64 slots**, a page of 16 at a time
+on a small screen or for a finger, 32 on a large one (1200 by 700 and
+up, read from the screen the Sounds window opens on), under the sound
+pads in the same window and the phone's *sfx* section.
+
+- **The pads' engine, not a second one** (`sound_fx.h`): a slot is
+  pressed as a pad is, `SNURRA_SOUND_ALL + slot`, a `snurra_sound`
+  whose `sample` is the file's sound; the pads' quantize, the event
+  ring and the lighting are the slots' too. Its trigger read for a
+  file: *once* plays it through, *held* gates it (sounding while
+  pressed), *latched* loops it until pressed again. Pressed again, a
+  file starts again rather than sounding twice; a press ends in 10 ms
+  rather than the pads' 80. Files have voices of their own, 16 beside
+  the pads' 16, so a siren never ends a loop; they are added dry --
+  out of the echo, out of the pads' room-making gain and soft clip,
+  at their own level alone -- since a loop is a part of the mix, not a
+  sound over it.
+- **Synced** where the file has a beat, the default: played faster or
+  slower by the ratio of its beat to the deck heard most's, moved by
+  whole octaves of tempo to the nearest (a 70 a minute loop over 140
+  plays at its own speed), from its first beat, looped round its whole
+  beats. Not synced while no beat is told: never to a guess. Varispeed,
+  so the pitch moves with it, as a turntable's; a time stretch in the
+  callback is left for later. The beat is the library's kept grid where
+  it has one, else heard on the reading thread (`snurra_find_beats`);
+  a file of less than two beats has none.
+- **Decoded off the callback**: on the thread pool, its first 32 s
+  (`snurra_decode_sample`, the drum pads' decoder made shared), the
+  callback reading only a pointer the maker keeps alive
+  (`snurra_sound_fx::keep`) and allocating nothing.
+- **To the master or the headphones**: a slot set to the headphones is
+  played by a maker in the chosen listener's engine (the cue's), made
+  at its first press there and made again when the headphones change;
+  with none, it is not heard -- never the master in its place, which
+  would put a cue in front of the room.
+- **Loaded** by a drag from the library or a file manager onto a slot,
+  a click on an empty one (a file dialog), *Load...* in its row, or its
+  menu's first line; a file Android's picker gives is copied among the
+  program's own through `qtkit_open_picked` (`snurra_keep_picked`),
+  since it may not be read after a restart. A right click, or on a
+  phone *set* and a tap, opens a slot's menu: load, the three ways of
+  playing, master or headphones, synced, a level, clear. An empty slot
+  tapped by a finger opens that menu too, rather than a file dialog: a
+  window of its own on a desktop used by hand, which
+  `nothing_on_a_phone_opens_a_window_of_its_own` refuses.
+- **Kept per the config rule**: a slot's file (`sampler/slotN/file`);
+  its mode, output, sync and level only where a hand set them away from
+  the usual (once, master, synced, 100 %), and forgotten when set back;
+  cleared, nothing of it.
+- Rejected: a sampler deck of its own (Mixxx's), a second machinery
+  beside the pads'; loading at a press (silent the first time);
+  mixing the files under the pads' echo (a loop's tail smeared under
+  a dub delay set for sirens).
+
+Tested in `a_sampler_slot_plays_its_file_once_gated_or_looped`,
+`a_synced_slot_plays_to_the_beat_of_what_plays` (a two-beat file at
+120 over 150 a minute plays 1.25 times as high; over 240 at its own
+pitch; with no beat told, unsynced; quantized, silent to its beat)
+and `the_sampler_takes_a_dropped_file_plays_it_and_keeps_only_what_is_set`,
+each failing with its part taken out; seen on a virtual screen at 760
+by 560 and on phones of 360 by 640 and 412 by 683, light and dark.
+
 ### The effects, the sounds and the followers beside the market's {#fx-against-market}
 
 Status:  open
@@ -6987,10 +7055,10 @@ rekordbox's Beat FX.
 **What they have that this area lacks**, the most asked-for first, each
 with what it would cost:
 
-1. **A sampler of one's own files**: rekordbox's 16 slots and Serato's
-   up to 32, each one-shot, gated or looped, synced and keyed to the
-   deck. Here only the drum pads take a file or the last bar played. A
-   bank of slots on the sound pads' engine, a file each: some days.
+1. ~~A sampler of one's own files~~ -- built 2026-12-25 (*sampler*,
+   above): 64 slots, once, gated or looped, synced, to the master or
+   the headphones. Keyed to the deck is not there yet: synced by speed,
+   its key moves with its tempo.
 2. **More than one effect a unit, chained**: Traktor's group mode,
    Serato's three, Mixxx's chains with one knob over all. Here one
    effect a unit plus the pads and the X-Y unit. A chain in `snurra_fx`

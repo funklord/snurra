@@ -10,11 +10,19 @@
 #include <vector>
 
 #include "snurra/sound_fx.h"
+#include "snurra/fx.h"
 #include "snurra/sound_fx_panel.h"
 #include "snurra/controls.h"
 #include "snurra/engine.h"
 
+#include "test_bytes.h"
+
 #include <QComboBox>
+#include <QDropEvent>
+#include <QMimeData>
+#include <QTemporaryDir>
+#include <QToolButton>
+#include <QUrl>
 #include <QPushButton>
 #include <QSettings>
 
@@ -49,6 +57,17 @@ double pitch(const std::vector<float> &stereo, double from, double to) {
 	return crossings / (to - from);
 }
 
+/* A file's sound as the sampler holds it: a sine of `hz` at 0.5, stereo
+ * at 48 kHz, `seconds` long. */
+std::shared_ptr<snurra_sample> sine_sample(double hz, double seconds) {
+	auto made = std::make_shared<snurra_sample>();
+	made->rate = RATE;
+	made->frames.resize(size_t(2 * seconds * RATE));
+	for (size_t i = 0; i < made->frames.size() / 2; ++i)
+		made->frames[2 * i] = made->frames[2 * i + 1] = float(0.5 * std::sin(2 * M_PI * hz * double(i) / RATE));
+	return made;
+}
+
 snurra_sound_fx *dry() {
 	auto *fx = new snurra_sound_fx;
 	fx->set_echo(0.75f, 0, 0);
@@ -69,6 +88,9 @@ private slots:
 	void presses_wait_for_their_beat_when_quantized();
 	void sixteen_sound_at_once_and_a_press_beyond_ends_the_oldest();
 	void the_panel_plays_its_pads_and_keeps_only_what_is_changed();
+	void a_sampler_slot_plays_its_file_once_gated_or_looped();
+	void a_synced_slot_plays_to_the_beat_of_what_plays();
+	void the_sampler_takes_a_dropped_file_plays_it_and_keeps_only_what_is_set();
 };
 
 void sound_fx_test::every_kind_sounds_and_stays_in_range() {
@@ -397,6 +419,235 @@ void sound_fx_test::the_panel_plays_its_pads_and_keeps_only_what_is_changed() {
 		QCOMPARE(QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("sounds/level")).toInt(), 20);
 		level->setValue(level->home());
 		QVERIFY(!QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).contains(QStringLiteral("sounds/level")));
+	}
+}
+
+void sound_fx_test::a_sampler_slot_plays_its_file_once_gated_or_looped() {
+	const std::shared_ptr<snurra_sample> file = sine_sample(441, 1.0);
+	const int slot = SNURRA_SOUND_ALL + 3;
+	snurra_sound sound;
+	sound.sample = file.get();
+	sound.level = 0.5f;
+
+	/* Once: the file through at its level, its pitch, and no further. */
+	sound.trigger = snurra_sound::ONCE;
+	std::unique_ptr<snurra_sound_fx> fx(dry());
+	fx->keep(file);
+	fx->press(slot, sound);
+	std::vector<float> out = played(*fx, 1.5);
+	QVERIFY(std::abs(rms(out, 0.1, 0.9) - 0.25 / std::sqrt(2.0)) < 0.01);
+	QVERIFY(std::abs(pitch(out, 0.1, 0.9) - 441) < 3);
+	QCOMPARE(rms(out, 1.01), 0.0);
+	QVERIFY(!fx->sounding(slot));
+	QVERIFY(!fx->sounding(slot - 1));
+
+	/* Pressed again before its end: it starts again, not twice at once. */
+	fx.reset(dry());
+	fx->press(slot, sound);
+	played(*fx, 0.5);
+	fx->press(slot, sound);
+	out = played(*fx, 0.9);
+	QVERIFY(rms(out, 0.05, 0.85) < 0.25 / std::sqrt(2.0) + 0.01);
+	QVERIFY(rms(out, 0.6, 0.85) > 0.1);
+
+	/* Gated: sounding while held, ended at once when let go. */
+	sound.trigger = snurra_sound::HOLD;
+	fx.reset(dry());
+	fx->press(slot, sound);
+	played(*fx, 0.3);
+	QVERIFY(fx->sounding(slot));
+	fx->release(slot);
+	out = played(*fx, 0.3);
+	QCOMPARE(rms(out, 0.02), 0.0);
+	QVERIFY(!fx->sounding(slot));
+
+	/* Looped: round and round, its pitch steady, until pressed again. */
+	sound.trigger = snurra_sound::LATCH;
+	fx.reset(dry());
+	fx->press(slot, sound);
+	fx->release(slot);
+	out = played(*fx, 2.6);
+	QVERIFY(rms(out, 2.1, 2.5) > 0.15);
+	QVERIFY(std::abs(pitch(out, 1.1, 2.5) - 441) < 3);
+	QVERIFY(fx->sounding(slot));
+	fx->press(slot, sound);
+	out = played(*fx, 0.3);
+	QCOMPARE(rms(out, 0.02), 0.0);
+	QVERIFY(!fx->sounding(slot));
+
+	/* Its voices its own: sixteen of the made sounds end no file. */
+	fx.reset(dry());
+	fx->press(slot, sound);
+	snurra_sound laser = snurra_sound_usual(SNURRA_SOUND_LASER);
+	laser.param[3] = 1;
+	for (int n = 0; n < snurra_sound_fx::VOICES + 2; ++n) fx->press(1, laser);
+	played(*fx, 0.1);
+	QVERIFY(fx->sounding(slot));
+}
+
+void sound_fx_test::a_synced_slot_plays_to_the_beat_of_what_plays() {
+	/* A file of two beats at 120 a minute, over 150 a minute: synced, a
+	 * quarter faster; not, at its own speed. */
+	const std::shared_ptr<snurra_sample> file = sine_sample(441, 1.0);
+	const int slot = SNURRA_SOUND_ALL;
+	snurra_sound sound;
+	sound.sample = file.get();
+	sound.trigger = snurra_sound::LATCH;
+	sound.beat = 0.5;
+	std::unique_ptr<snurra_sound_fx> fx(dry());
+	fx->set_beat(1000000, 0.4);
+	fx->press(slot, sound);
+	QVERIFY(std::abs(pitch(played(*fx, 1.0, 1000000), 0.1, 0.9) - 441) < 3);
+	sound.sync = true;
+	fx.reset(dry());
+	fx->set_beat(1000000, 0.4);
+	fx->press(slot, sound);
+	std::vector<float> out = played(*fx, 2.0, 1000000);
+	QVERIFY2(std::abs(pitch(out, 0.1, 0.7) - 441 * 1.25) < 4, qPrintable(QString::number(pitch(out, 0.1, 0.7))));
+	/* Looped round its two beats, now 0.8 s: on at 1.9 s still. */
+	QVERIFY(rms(out, 1.7, 1.95) > 0.15);
+
+	/* Twice its tempo: played at its own speed, a half-time loop. */
+	fx.reset(dry());
+	fx->set_beat(1000000, 0.25);
+	fx->press(slot, sound);
+	QVERIFY(std::abs(pitch(played(*fx, 1.0, 1000000), 0.1, 0.9) - 441) < 3);
+	/* No beat told: never synced to a guess. */
+	fx.reset(dry());
+	fx->set_beat(0, 0.4);
+	fx->press(slot, sound);
+	QVERIFY(std::abs(pitch(played(*fx, 1.0), 0.1, 0.9) - 441) < 3);
+
+	/* Quantized as the pads are: silent until its beat. */
+	fx.reset(dry());
+	fx->set_beat(1000000, 0.5);
+	fx->set_quantize(1);
+	fx->press(slot, sound);
+	out = played(*fx, 0.6, 1100000);
+	QCOMPARE(rms(out, 0, 0.399), 0.0);
+	QVERIFY(rms(out, 0.41, 0.5) > 0.15);
+}
+
+void sound_fx_test::the_sampler_takes_a_dropped_file_plays_it_and_keeps_only_what_is_set() {
+	auto kept = [] {
+		QSettings all(QStringLiteral("snurra"), QStringLiteral("snurra"));
+		all.beginGroup(QStringLiteral("sampler"));
+		return all.allKeys();
+	};
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("sampler"));
+	QTemporaryDir folder;
+	QVERIFY(folder.isValid());
+	/* A second of 441 Hz. */
+	const QString file = folder.filePath(QStringLiteral("loop one.wav"));
+	{
+		QByteArray pcm(RATE * 4, Qt::Uninitialized);
+		for (int i = 0; i < RATE; ++i) {
+			const qint16 v = qint16(12000 * std::sin(2 * M_PI * 441 * i / RATE));
+			std::memcpy(pcm.data() + 4 * i, &v, 2);
+			std::memcpy(pcm.data() + 4 * i + 2, &v, 2);
+		}
+		QFile out(file);
+		QVERIFY(out.open(QIODevice::WriteOnly));
+		out.write(wav_from(pcm));
+	}
+	snurra_engine engine, headphones;
+	bool has_headphones = false;
+	{
+		snurra_sound_fx_panel panel([&] { return &engine; }, nullptr);
+		panel.set_cue_engine([&]() -> snurra_engine * { return has_headphones ? &headphones : nullptr; });
+		/* A page of 16 on a small screen, eight a row; its button moves on. */
+		panel.set_large(false);
+		panel.show();
+		QCOMPARE(panel.slots_a_page(), 16);
+		QVERIFY(panel.slot_button(15)->isVisibleTo(&panel));
+		QVERIFY(!panel.slot_button(16)->isVisibleTo(&panel));
+		auto *page = panel.findChild<QToolButton *>(QStringLiteral("snurra-sampler-page"));
+		QVERIFY(page && page->isVisibleTo(&panel));
+		page->click();
+		QCOMPARE(panel.page(), 1);
+		QVERIFY(panel.slot_button(16)->isVisibleTo(&panel));
+		QVERIFY(!panel.slot_button(0)->isVisibleTo(&panel));
+		QVERIFY(!page->accessibleName().isEmpty());
+		/* 32 on a large one; every slot named for a screen reader. */
+		panel.set_large(true);
+		QCOMPARE(panel.slots_a_page(), 32);
+		panel.show_page(0);
+		QVERIFY(panel.slot_button(31)->isVisibleTo(&panel));
+		QVERIFY(!panel.slot_button(32)->isVisibleTo(&panel));
+		for (int slot = 0; slot < SNURRA_SAMPLER_SLOTS; ++slot) QVERIFY(!panel.slot_button(slot)->accessibleName().isEmpty());
+		QCOMPARE(panel.slot_button(0)->text(), QStringLiteral("1"));
+
+		/* A file dropped on a slot, as the library drags one: loaded,
+		 * named, and its file the one thing kept. */
+		QMimeData mime;
+		mime.setUrls({ QUrl::fromLocalFile(file) });
+		QVERIFY(QTest::qWaitForWindowExposed(&panel));
+		QDragEnterEvent enter(QPoint(5, 5), Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+		QCoreApplication::sendEvent(panel.slot_button(0), &enter);
+		QVERIFY(enter.isAccepted());
+		QDropEvent drop(QPointF(5, 5), Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+		QCoreApplication::sendEvent(panel.slot_button(0), &drop);
+		QVERIFY(drop.isAccepted());
+		QCOMPARE(panel.slot_path(0), file);
+		QTRY_VERIFY(panel.slot_ready(0));
+		QCOMPARE(panel.chosen_slot(), 0);
+		QVERIFY(panel.slot_button(0)->accessibleName().contains(QStringLiteral("loop one")));
+		QCOMPARE(kept(), QStringList{ QStringLiteral("slot1/file") });
+
+		/* Pressed: played on the master, lit while it sounds, through to
+		 * its end. */
+		QTest::mousePress(panel.slot_button(0), Qt::LeftButton);
+		QTest::mouseRelease(panel.slot_button(0), Qt::LeftButton);
+		QVERIFY(panel.maker());
+		QTRY_VERIFY(panel.slot_button(0)->isChecked());
+		QVERIFY(panel.going());
+		QTRY_VERIFY_WITH_TIMEOUT(!panel.maker()->sounding(SNURRA_SOUND_ALL), 3000);
+		QTRY_VERIFY(!panel.slot_button(0)->isChecked());
+
+		/* Set by a hand: kept; set back to the usual: forgotten. */
+		panel.set_slot_mode(0, snurra_sound::LATCH);
+		panel.set_slot_level(0, 50);
+		panel.set_slot_sync(0, false);
+		QCOMPARE(kept().size(), 4);
+		QCOMPARE(panel.slot_sound(0).trigger, snurra_sound::LATCH);
+		QCOMPARE(panel.slot_sound(0).level, 0.25f);
+		panel.set_slot_mode(0, snurra_sound::ONCE);
+		panel.set_slot_level(0, 100);
+		panel.set_slot_sync(0, true);
+		QCOMPARE(kept(), QStringList{ QStringLiteral("slot1/file") });
+		/* The chosen slot's row shows its settings; its level knob turned
+		 * is the slot's level. */
+		auto *level = panel.findChild<snurra_knob *>(QStringLiteral("snurra-sampler-level"));
+		QVERIFY(level && level->isVisibleTo(&panel));
+		level->setValue(70);
+		QCOMPARE(kept().size(), 2);
+
+		/* To the headphones: not heard without them; with them, there and
+		 * not on the master. */
+		panel.set_slot_cue(0, true);
+		QTest::mousePress(panel.slot_button(0), Qt::LeftButton);
+		QTest::mouseRelease(panel.slot_button(0), Qt::LeftButton);
+		QVERIFY(!panel.cue_maker());
+		has_headphones = true;
+		QTest::mousePress(panel.slot_button(0), Qt::LeftButton);
+		QTest::mouseRelease(panel.slot_button(0), Qt::LeftButton);
+		QVERIFY(panel.cue_maker());
+		QTRY_VERIFY(panel.cue_maker()->sounding(SNURRA_SOUND_ALL));
+		QVERIFY(!panel.maker()->sounding(SNURRA_SOUND_ALL));
+		QTRY_VERIFY_WITH_TIMEOUT(!panel.cue_maker()->sounding(SNURRA_SOUND_ALL), 3000);
+	}
+	{
+		/* Kept across a start; cleared, nothing of it kept. */
+		snurra_sound_fx_panel panel([&] { return &engine; }, nullptr);
+		QCOMPARE(panel.slot_path(0), file);
+		QTRY_VERIFY(panel.slot_ready(0));
+		QCOMPARE(panel.slot_sound(0).level, 0.49f);
+		panel.choose_slot(0);
+		panel.findChild<QPushButton *>(QStringLiteral("snurra-sampler-clear"))->click();
+		QVERIFY(panel.slot_path(0).isEmpty());
+		QVERIFY(!panel.slot_ready(0));
+		QVERIFY2(kept().isEmpty(), qPrintable(kept().join(QLatin1Char(' '))));
+		QCOMPARE(panel.slot_button(0)->text(), QStringLiteral("1"));
 	}
 }
 

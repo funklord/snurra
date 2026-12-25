@@ -3,6 +3,7 @@
  * its few settings as it plays, nothing sampled.
  */
 #include "snurra/sound_fx.h"
+#include "snurra/fx.h"
 
 #include <QCoreApplication>
 #include <QLoggingCategory>
@@ -201,10 +202,46 @@ struct snurra_sound_fx::voice_t {
 	double hz = 0;           /* a glide's pitch now */
 	double low = 0, band = 0;   /* a filter's state */
 	double lp = 0;
+	double at = 0;           /* a file's: the frame it plays, in its own rate */
 };
 
+namespace {
+/* A file's frames a second of output, as far as `sound` is synced to a
+ * beat of `beat` seconds: by the ratio of the two beats, moved by whole
+ * octaves of tempo to the nearest, so that a loop of 70 a minute over
+ * 140 plays at its own speed rather than twice it. */
+double sample_step(const snurra_sound &sound, int rate, double beat, bool known) {
+	double step = double(sound.sample->rate) / rate;
+	if (sound.sync && sound.beat > 0 && known && beat > 0) {
+		double ratio = sound.beat / beat;
+		while (ratio > M_SQRT2) ratio /= 2;
+		while (ratio < M_SQRT1_2) ratio *= 2;
+		step *= ratio;
+	}
+	return step;
+}
+
+/* Where a file is played from, and to (a loop's end): from its first beat
+ * where it is synced, round whole beats where it has them, else the whole
+ * file. In frames of the file. */
+void sample_bounds(const snurra_sound &sound, double &from, double &to) {
+	const double frames = double(sound.sample->frames.size() / 2);
+	const double rate = sound.sample->rate;
+	from = 0;
+	to = frames;
+	if (!sound.sync || sound.beat <= 0) return;
+	from = std::clamp(sound.first * rate, 0.0, std::max(0.0, frames - 1));
+	const double beats = std::floor((frames - from) / (sound.beat * rate) + 0.1);
+	if (beats >= 1) to = std::min(frames, from + beats * sound.beat * rate);
+}
+
+/* A held file let go, or one played again, fades this long: a click
+ * otherwise, and no tail to keep. */
+constexpr double SAMPLE_FADE = 0.01;
+} // namespace
+
 snurra_sound_fx::snurra_sound_fx() {
-	m_voices = new voice_t[VOICES];
+	m_voices = new voice_t[VOICES + SAMPLE_VOICES];
 	/* Two seconds at 96 kHz, made here: the callback allocates nothing. */
 	m_echo.assign(size_t(2 * 2 * 96000), 0.0f);
 }
@@ -213,8 +250,12 @@ snurra_sound_fx::~snurra_sound_fx() {
 	delete[] m_voices;
 }
 
+void snurra_sound_fx::keep(const std::shared_ptr<const snurra_sample> &sample) {
+	if (sample && std::find(m_kept.begin(), m_kept.end(), sample) == m_kept.end()) m_kept.push_back(sample);
+}
+
 void snurra_sound_fx::press(int pad, const snurra_sound &sound) {
-	if (pad < 0 || pad >= SNURRA_SOUND_ALL) return;
+	if (pad < 0 || pad >= SNURRA_SOUND_PRESSABLE) return;
 	const uint32_t w = m_written.load(std::memory_order_relaxed);
 	if (w - m_read.load(std::memory_order_acquire) >= EVENTS) {
 		qCWarning(sound_fx_log, "pad %d pressed but %d presses wait already; this one is dropped", pad, EVENTS);
@@ -224,11 +265,12 @@ void snurra_sound_fx::press(int pad, const snurra_sound &sound) {
 	m_written.store(w + 1, std::memory_order_release);
 	/* Shown at once; the callback says otherwise when it ends. */
 	m_sounding[size_t(pad)].store(true, std::memory_order_relaxed);
-	qCDebug(sound_fx_log, "pad %d pressed: %s", pad, qPrintable(snurra_sound_name(sound.kind)));
+	if (sound.sample) qCDebug(sound_fx_log, "sampler slot %d pressed: a file of %zu frames, trigger %d", pad - SNURRA_SOUND_ALL + 1, sound.sample->frames.size() / 2, int(sound.trigger));
+	else qCDebug(sound_fx_log, "pad %d pressed: %s", pad, qPrintable(snurra_sound_name(sound.kind)));
 }
 
 void snurra_sound_fx::release(int pad) {
-	if (pad < 0 || pad >= SNURRA_SOUND_ALL) return;
+	if (pad < 0 || pad >= SNURRA_SOUND_PRESSABLE) return;
 	const uint32_t w = m_written.load(std::memory_order_relaxed);
 	if (w - m_read.load(std::memory_order_acquire) >= EVENTS) {
 		qCWarning(sound_fx_log, "pad %d released but %d presses wait already; the release is dropped", pad, EVENTS);
@@ -239,7 +281,7 @@ void snurra_sound_fx::release(int pad) {
 }
 
 bool snurra_sound_fx::sounding(int pad) const {
-	if (pad < 0 || pad >= SNURRA_SOUND_ALL) return false;
+	if (pad < 0 || pad >= SNURRA_SOUND_PRESSABLE) return false;
 	return m_sounding[size_t(pad)].load(std::memory_order_relaxed);
 }
 
@@ -254,6 +296,7 @@ void snurra_sound_fx::render_add(float *out, int frames, int rate, int64_t prese
 	if (rate <= 0) return;
 	const double dt = 1.0 / rate;
 	const double beat = m_beat.load(std::memory_order_relaxed);
+	const bool beat_known = m_beat_at.load(std::memory_order_relaxed) != 0;
 
 	/* The presses and releases told since the last block, each waiting
 	 * for its beat where they are quantized. */
@@ -274,27 +317,37 @@ void snurra_sound_fx::render_add(float *out, int frames, int rate, int64_t prese
 			/* Let go: what the pad holds ends -- one still waiting for its
 			 * beat, a grid's length after it starts. */
 			const int64_t grid = e.quantize > 0 ? int64_t(e.quantize * beat * rate) : 0;
-			for (int n = 0; n < VOICES; ++n) {
+			for (int n = 0; n < VOICES + SAMPLE_VOICES; ++n) {
 				voice_t &v = m_voices[n];
 				if (!v.on || v.pad != e.pad || v.released || v.release_in >= 0 || v.sound.trigger != snurra_sound::HOLD) continue;
 				v.release_in = v.wait > 0 ? v.wait + grid : 0;
 			}
 			continue;
 		}
+		const bool file = e.sound.sample && !e.sound.sample->frames.empty();
+		const int first = file ? VOICES : 0, last = file ? VOICES + SAMPLE_VOICES : VOICES;
 		if (e.sound.trigger == snurra_sound::LATCH) {
 			/* A latched pad pressed again: off, on its beat. */
 			bool ended = false;
-			for (int n = 0; n < VOICES; ++n) {
+			for (int n = first; n < last; ++n) {
 				voice_t &v = m_voices[n];
 				if (!v.on || v.pad != e.pad || v.released || v.release_in >= 0 || v.sound.trigger != snurra_sound::LATCH) continue;
 				v.release_in = std::max(delay, v.wait);
 				ended = true;
 			}
 			if (ended) continue;
+		} else if (file) {
+			/* A file played again starts again: what it played before
+			 * ends as this one begins, rather than sounding twice. */
+			for (int n = first; n < last; ++n) {
+				voice_t &v = m_voices[n];
+				if (!v.on || v.pad != e.pad || v.released || v.release_in >= 0) continue;
+				v.release_in = std::max(delay, v.wait);
+			}
 		}
 		/* A voice free, or the one sounding longest. */
-		int chosen = 0;
-		for (int n = 0; n < VOICES; ++n) {
+		int chosen = first;
+		for (int n = first; n < last; ++n) {
 			if (!m_voices[n].on) {
 				chosen = n;
 				break;
@@ -308,6 +361,11 @@ void snurra_sound_fx::render_add(float *out, int frames, int rate, int64_t prese
 		v.wait = delay;
 		v.sound = e.sound;
 		v.beat = beat;
+		if (file) {
+			double to = 0;
+			sample_bounds(v.sound, v.at, to);
+			continue;
+		}
 		const auto &p = v.sound.param;
 		switch (v.sound.kind) {
 		case SNURRA_SOUND_AIRHORN: v.length = blasts_of(p).total(); break;
@@ -345,8 +403,9 @@ void snurra_sound_fx::render_add(float *out, int frames, int rate, int64_t prese
 
 	for (int i = 0; i < frames; ++i) {
 		double sum = 0;
+		double files[2] = {};
 		int sounding = 0;
-		for (int n = 0; n < VOICES; ++n) {
+		for (int n = 0; n < VOICES + SAMPLE_VOICES; ++n) {
 			voice_t &v = m_voices[n];
 			if (!v.on) continue;
 			if (v.wait > 0) {
@@ -361,6 +420,36 @@ void snurra_sound_fx::render_add(float *out, int frames, int rate, int64_t prese
 				} else {
 					--v.release_in;
 				}
+			}
+			if (n >= VOICES) {
+				/* A file: read where it has got to, between its frames. */
+				const snurra_sample &sample = *v.sound.sample;
+				double from = 0, to = 0;
+				sample_bounds(v.sound, from, to);
+				if (v.at >= to) {
+					if (v.sound.trigger == snurra_sound::LATCH && to > from) {
+						v.at = from + std::fmod(v.at - from, to - from);
+					} else {
+						v.on = false;
+						continue;
+					}
+				}
+				const size_t a = size_t(v.at);
+				const size_t count = sample.frames.size() / 2;
+				const size_t b = std::min(count - 1, a + 1);
+				const float w = float(v.at - double(a));
+				double env = std::min(1.0, v.t / 0.002);
+				if (v.released) {
+					env *= std::max(0.0, 1 - v.released_t / SAMPLE_FADE);
+					v.released_t += dt;
+					if (v.released_t >= SAMPLE_FADE) v.on = false;
+				}
+				const double gain = env * v.sound.level;
+				for (int side = 0; side < 2; ++side)
+					files[side] += gain * (sample.frames[2 * a + size_t(side)] * (1 - w) + sample.frames[2 * b + size_t(side)] * w);
+				v.at += sample_step(v.sound, rate, beat, beat_known);
+				v.t += dt;
+				continue;
 			}
 			const auto &p = v.sound.param;
 			double s = 0;
@@ -552,10 +641,12 @@ void snurra_sound_fx::render_add(float *out, int frames, int rate, int64_t prese
 		m_echo[2 * m_echo_at + 1] = float(sum) * 0.5f + m_echo_low[0] * feedback;
 		m_echo_at = (m_echo_at + 1) % echo_frames;
 		/* Rounded off rather than clipped where it still goes past full. */
-		for (int side = 0; side < 2; ++side) out[2 * i + side] += level * std::tanh(float(sum) + wet[side] * mix);
+		/* The files dry, out of the echo, at their own levels alone: a
+		 * sampler's loop is a part of the mix, not a sound over it. */
+		for (int side = 0; side < 2; ++side) out[2 * i + side] += level * std::tanh(float(sum) + wet[side] * mix) + float(files[side]);
 	}
-	bool any[SNURRA_SOUND_ALL] = {};
-	for (int n = 0; n < VOICES; ++n)
+	bool any[SNURRA_SOUND_PRESSABLE] = {};
+	for (int n = 0; n < VOICES + SAMPLE_VOICES; ++n)
 		if (m_voices[n].on) any[m_voices[n].pad] = true;
-	for (int pad = 0; pad < SNURRA_SOUND_ALL; ++pad) m_sounding[size_t(pad)].store(any[pad], std::memory_order_relaxed);
+	for (int pad = 0; pad < SNURRA_SOUND_PRESSABLE; ++pad) m_sounding[size_t(pad)].store(any[pad], std::memory_order_relaxed);
 }

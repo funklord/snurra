@@ -17,6 +17,8 @@
 
 #include "snurra/source.h"
 
+#include "qtkit/qtkit_picked.h"
+
 namespace {
 const char *const WORDS[snurra_fx::HITS] = { "kick", "snare", "clap", "hat" };
 
@@ -30,15 +32,15 @@ QString copy_folder(int hit) {
 }
 
 constexpr int RATE = 48000;
+}
 
-/* The first seconds of a file, or none where it has no sound. */
-std::shared_ptr<const snurra_sample> decode(const QString &path, const std::shared_ptr<std::atomic<bool>> &stop) {
+std::shared_ptr<const snurra_sample> snurra_decode_sample(const QString &path, int seconds, const std::shared_ptr<std::atomic<bool>> &stop) {
 	std::unique_ptr<snurra_source> source = snurra_open_source(path, RATE, 0, [stop] { return stop->load(); });
 	if (!source || source->stand_in()) return nullptr;
 	auto made = std::make_shared<snurra_sample>();
 	made->rate = RATE;
 	constexpr int PIECE = 4096;
-	const size_t most = size_t(RATE) * snurra_drum_sounds::SECONDS * 2;
+	const size_t most = size_t(RATE) * size_t(std::max(1, seconds)) * 2;
 	while (made->frames.size() < most && !stop->load()) {
 		const size_t had = made->frames.size();
 		made->frames.resize(had + PIECE * 2);
@@ -55,6 +57,23 @@ std::shared_ptr<const snurra_sample> decode(const QString &path, const std::shar
 	}
 	return made;
 }
+
+QString snurra_keep_picked(const QString &path, const QString &folder, const QString &replacing) {
+	if (!path.startsWith(QLatin1String("content:"))) return path;
+	QDir().mkpath(folder);
+	const QString chosen = folder + QFileInfo(qtkit_picked_name(path)).fileName();
+	if (chosen != replacing) QFile::remove(chosen);
+	QFile from(path), to(chosen);
+	bool copied = qtkit_open_picked(from, QIODevice::ReadOnly) && to.open(QIODevice::WriteOnly | QIODevice::Truncate);
+	/* A sample, not an album: no more than 64 MB of it. Read until
+	 * nothing comes: a file in a cloud has no size. */
+	for (qint64 left = 64 << 20; copied && left > 0;) {
+		const QByteArray piece = from.read(std::min<qint64>(left, 1 << 20));
+		if (piece.isEmpty()) break;
+		copied = to.write(piece) == piece.size();
+		left -= piece.size();
+	}
+	return copied ? chosen : path;   /* said as the file that failed */
 }
 
 snurra_drum_sounds &snurra_drum_sounds::all() {
@@ -76,22 +95,7 @@ snurra_drum_sounds::~snurra_drum_sounds() {
 }
 
 void snurra_drum_sounds::choose(snurra_fx::hit_t hit, const QString &path) {
-	QString chosen = path;
-	if (path.startsWith(QLatin1String("content:"))) {
-		QDir().mkpath(copy_folder(hit));
-		chosen = copy_folder(hit) + QFileInfo(QFileInfo(path).fileName()).fileName();
-		if (chosen != m_paths[hit]) QFile::remove(chosen);
-		QFile from(path), to(chosen);
-		bool copied = from.open(QIODevice::ReadOnly) && to.open(QIODevice::WriteOnly | QIODevice::Truncate);
-		/* A sample, not an album: no more than 64 MB of it. */
-		for (qint64 left = 64 << 20; copied && left > 0;) {
-			const QByteArray piece = from.read(std::min<qint64>(left, 1 << 20));
-			if (piece.isEmpty()) break;
-			copied = to.write(piece) == piece.size();
-			left -= piece.size();
-		}
-		if (!copied) chosen = path;   /* said as the file that failed */
-	}
+	const QString chosen = snurra_keep_picked(path, copy_folder(hit), m_paths[hit]);
 	/* The copy it replaces is nobody else's. */
 	if (m_paths[hit] != chosen && m_paths[hit].startsWith(copy_folder(hit))) QFile::remove(m_paths[hit]);
 	m_paths[hit] = chosen;
@@ -148,7 +152,7 @@ void snurra_drum_sounds::load(snurra_fx::hit_t hit) {
 	if (!m_paths[hit].isEmpty()) {
 		QPointer<snurra_drum_sounds> self = this;
 		QThreadPool::globalInstance()->start([self, hit, asked, path = m_paths[hit], stop = m_stop] {
-			std::shared_ptr<const snurra_sample> made = decode(path, stop);
+			std::shared_ptr<const snurra_sample> made = snurra_decode_sample(path, SECONDS, stop);
 			if (stop->load()) return;
 			QMetaObject::invokeMethod(
 			        QCoreApplication::instance(),

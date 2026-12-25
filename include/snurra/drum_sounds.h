@@ -17,6 +17,17 @@
  * (drums/kick, ...; snurra's own keeps nothing). The GUI thread's; a file
  * is decoded on another, its first SECONDS alone.
  */
+/* A file's first `seconds`, stereo at 48 kHz, its end faded where it is
+ * cut short; none where it has no sound or `stop` came. Any thread but
+ * the audio callback's; the drum pads' and the sampler's (sound_fx.h). */
+std::shared_ptr<const snurra_sample> snurra_decode_sample(const QString &path, int seconds, const std::shared_ptr<std::atomic<bool>> &stop);
+/* A file an Android picker gives ("content:"), copied into `folder` by
+ * the name its provider gives it -- it may not be read again after a
+ * restart -- through qtkit_open_picked; any other, as it is. The copy
+ * that `replacing` names is written over. The copy's path, or `path`
+ * where it could not be copied. */
+QString snurra_keep_picked(const QString &path, const QString &folder, const QString &replacing);
+
 class snurra_drum_sounds : public QObject {
 	Q_OBJECT
 public:

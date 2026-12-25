@@ -1,10 +1,13 @@
 #ifndef SNURRA_SOUND_FX_PANEL_H
 #define SNURRA_SOUND_FX_PANEL_H
 
+#include <QPointer>
 #include <QWidget>
 
 #include <array>
+#include <atomic>
 #include <functional>
+#include <memory>
 
 #include "snurra/sound_fx.h"
 
@@ -17,6 +20,7 @@ class QTimer;
 class QVBoxLayout;
 class snurra_engine;
 class snurra_knob;
+class QMenu;
 
 /*
  * The sound effects' panel (sound_fx.h, project.md #sound-fx): every
@@ -25,6 +29,13 @@ class snurra_knob;
  * the quantize, the echo, the level. A pad sounds while it is held, as its
  * trigger says. What is changed from a group's usual is kept, and only
  * that (sounds/...); "Usual" forgets a pad's.
+ *
+ * Beneath them the sampler (project.md #sampler): slots of one's own
+ * files, a page of 16 at a time, 32 on a large screen, each loaded by a
+ * drag from the library or a file chosen, played once, gated or looped,
+ * synced to the beat of what plays where the file has beats, at its own
+ * level, to the master or to the headphones. A slot keeps its file, and
+ * of the rest only what a hand set (sampler/slotN/...).
  */
 class snurra_sound_fx_panel : public QWidget {
 	Q_OBJECT
@@ -48,6 +59,43 @@ public:
 	void set_touch(bool touch);
 	/* The sounds' maker, once a press has made it; none before. */
 	snurra_sound_fx *maker() const { return m_fx; }
+	/* Whether anything of the pads or the slots sounds now. */
+	bool going() const;
+
+	/* ---- the sampler ---- */
+	/* The headphones' engine, for a slot played to the cue: asked at each
+	 * press; none, and such a slot is not heard. */
+	void set_cue_engine(std::function<snurra_engine *()> cue) { m_cue_engine = std::move(cue); }
+	/* The cue's maker, once a slot has played there. */
+	snurra_sound_fx *cue_maker() const { return m_cue_used ? m_cue_fx : nullptr; }
+	static constexpr int SLOT_COLUMNS = 8;
+	/* A file into `slot` (empty: none); decoded on another thread, its
+	 * beats found there too. */
+	void load_slot(int slot, const QString &path);
+	QString slot_path(int slot) const { return m_slots[size_t(slot)].path; }
+	/* Decoded and ready to play. */
+	bool slot_ready(int slot) const { return m_slots[size_t(slot)].sample != nullptr; }
+	/* A slot's sound as a press plays it. */
+	snurra_sound slot_sound(int slot) const;
+	void set_slot_mode(int slot, snurra_sound::trigger_t mode);
+	void set_slot_cue(int slot, bool cue);
+	void set_slot_sync(int slot, bool sync);
+	void set_slot_level(int slot, int percent);
+	QPushButton *slot_button(int slot) const { return m_slot_buttons[size_t(slot)]; }
+	/* 32 to a page where the screen is large, else 16. */
+	void set_large(bool large);
+	int slots_a_page() const { return m_touch || !m_large ? 16 : 32; }
+	int page() const { return m_page; }
+	void show_page(int page);
+	/* The slot whose settings are shown below; -1 a pad's are. */
+	int chosen_slot() const { return m_chosen_slot; }
+	void choose_slot(int slot);
+	/* A slot's menu: load, its mode, its output, sync, level, clear. */
+	QMenu *slot_menu(int slot);
+
+protected:
+	bool eventFilter(QObject *watched, QEvent *event) override;
+	void showEvent(QShowEvent *event) override;
 
 private:
 	void load_all();
@@ -57,6 +105,50 @@ private:
 	void set_param(int index, float value);
 	void tell_settings();
 	void light();
+	snurra_sound_fx *made(bool cue);
+	void press_slot(int slot);
+	void release_slot(int slot);
+	void pick_slot(int slot);
+	void keep_slot(int slot);
+	void show_slot(int slot);
+	void show_chosen_slot();
+	void arrange_slots();
+	void read_slot_file(int slot);
+
+	struct slot_t {
+		QString path;
+		std::shared_ptr<const snurra_sample> sample;
+		double beat = 0, first = 0;   /* seconds; 0 no beat */
+		bool failed = false;
+		int asked = 0;   /* counted: an older file's decoding comes to nothing */
+		snurra_sound::trigger_t mode = snurra_sound::ONCE;
+		bool cue = false;
+		bool sync = true;
+		int level = 100;
+	};
+	std::array<slot_t, SNURRA_SAMPLER_SLOTS> m_slots;
+	std::array<QPushButton *, SNURRA_SAMPLER_SLOTS> m_slot_buttons{};
+	std::function<snurra_engine *()> m_cue_engine;
+	QPointer<snurra_engine> m_cue_used;
+	snurra_sound_fx *m_cue_fx = nullptr;
+	std::shared_ptr<std::atomic<bool>> m_stop;
+	QGridLayout *m_slot_grid = nullptr;
+	QLabel *m_sampler_name = nullptr;
+	QToolButton *m_page_button = nullptr;   /* the next page */
+	QToolButton *m_set = nullptr;           /* a finger's: a tap sets a slot rather than plays it */
+	int m_page = 0;
+	bool m_large = false;
+	bool m_large_told = false;   /* set from outside: the screen is not asked */
+	int m_chosen_slot = -1;
+	QWidget *m_pad_editing = nullptr;    /* the chosen pad's kind and knobs */
+	QWidget *m_slot_editing = nullptr;   /* the chosen slot's */
+	QLabel *m_slot_name = nullptr;
+	snurra_choice *m_slot_mode = nullptr;
+	snurra_choice *m_slot_output = nullptr;
+	QPushButton *m_slot_sync = nullptr;
+	snurra_knob *m_slot_level = nullptr;
+	QPushButton *m_slot_load = nullptr;
+	QPushButton *m_slot_clear = nullptr;
 
 	std::function<snurra_engine *()> m_engine;
 	std::function<void(int64_t &, double &)> m_beat;

@@ -7,9 +7,12 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 #include "snurra/engine.h"
+
+struct snurra_sample;
 
 /*
  * Sound effects played by hand over the mix, a kit for each kind of music
@@ -49,6 +52,22 @@ struct snurra_sound {
 	/* Held: sounding while pressed; latched: a press on, the next off; once:
 	 * a press plays it through. */
 	enum trigger_t { HOLD, LATCH, ONCE } trigger = HOLD;
+	/* A file's sound in place of a made one (the sampler, project.md
+	 * #sampler): its kind and settings unused. Its trigger read for a
+	 * file: held, gated -- sounding while pressed, to its end at most;
+	 * latched, looped -- round until pressed again; once, played through.
+	 * `sample` must outlive every press of it (snurra_sound_fx::keep). */
+	const snurra_sample *sample = nullptr;
+	/* Its own level, 0 to 1; the sounds' level (set_level) is the made
+	 * sounds' alone. */
+	float level = 1;
+	/* Its beat, in seconds, where it has one; 0 none. With `sync`, played
+	 * faster or slower to the beat of what plays -- by whole octaves of
+	 * tempo nearest, so a half-time loop is not played double fast -- and
+	 * from its first beat, `first` seconds in. */
+	double beat = 0;
+	double first = 0;
+	bool sync = false;
 };
 /* A kind's name and its settings' names, for a panel; and its usual. */
 QString snurra_sound_name(snurra_sound_kind kind);
@@ -69,14 +88,21 @@ constexpr int SNURRA_SOUND_KITS = 3;
  * K * SNURRA_SOUND_PADS + P. */
 constexpr int SNURRA_SOUND_ALL = SNURRA_SOUND_KITS * SNURRA_SOUND_PADS;
 snurra_sound_kit snurra_sound_kit_usual(int kit);
+/* The sampler's slots, a file each (project.md #sampler), pressed as the
+ * pads are: slot S is SNURRA_SOUND_ALL + S. */
+constexpr int SNURRA_SAMPLER_SLOTS = 64;
+constexpr int SNURRA_SOUND_PRESSABLE = SNURRA_SOUND_ALL + SNURRA_SAMPLER_SLOTS;
 
 class snurra_sound_fx : public snurra_generator {
 public:
 	snurra_sound_fx();
 	~snurra_sound_fx() override;
 
-	/* As many as sound at once: a press beyond them ends the oldest. */
+	/* As many as sound at once: a press beyond them ends the oldest. The
+	 * sampler's files have as many of their own, so a siren never ends a
+	 * loop. */
 	static constexpr int VOICES = 16;
+	static constexpr int SAMPLE_VOICES = 16;
 
 	/* From the GUI thread, never waited on. A press of `pad` playing
 	 * `sound`, each press a sound of its own, so a pad pressed again
@@ -84,6 +110,10 @@ public:
 	 * it holds. */
 	void press(int pad, const snurra_sound &sound);
 	void release(int pad);
+	/* A file's sound held until this maker goes, so that a press of it
+	 * may still be sounding when its slot takes another. The GUI
+	 * thread's. */
+	void keep(const std::shared_ptr<const snurra_sample> &sample);
 	/* Whether anything of `pad` sounds now, or waits for its beat. */
 	bool sounding(int pad) const;
 	void set_level(float level) { m_level.store(level, std::memory_order_relaxed); }
@@ -115,7 +145,8 @@ private:
 	static constexpr int EVENTS = 64;
 	std::array<event_t, EVENTS> m_events;
 	std::atomic<uint32_t> m_written{ 0 }, m_read{ 0 };
-	std::array<std::atomic<bool>, SNURRA_SOUND_ALL> m_sounding{};
+	std::array<std::atomic<bool>, SNURRA_SOUND_PRESSABLE> m_sounding{};
+	std::vector<std::shared_ptr<const snurra_sample>> m_kept;   /* the GUI thread's */
 	std::atomic<float> m_level{ 0.7f };
 	std::atomic<float> m_echo_beats{ 0.75f }, m_echo_feedback{ 0.45f }, m_echo_mix{ 0.35f };
 	std::atomic<double> m_beat{ 0.5 };
