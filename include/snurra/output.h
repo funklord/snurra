@@ -3,6 +3,7 @@
 
 #include <QString>
 
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -34,6 +35,15 @@ public:
 	/* Frames per call, and from rendering to hearing, as the device says. */
 	virtual int period() const = 0;
 	virtual int64_t latency_us() const = 0;
+
+	/* Periods not written in time since the start: a dropout heard. The
+	 * null and capture outputs count one rendered more than a period
+	 * after it was due -- when a device buffering two would have run
+	 * dry -- so a run with no card says what one would have done. */
+	virtual int underruns() const { return 0; }
+	/* The longest a render has taken, where the output measures it;
+	 * -1 where it does not. */
+	virtual int64_t worst_render_us() const { return -1; }
 
 	virtual QString name() const = 0;
 };
@@ -102,6 +112,35 @@ private:
 	size_t m_next = 0;
 	size_t m_count = 0;
 };
+
+/*
+ * The period asked of an output (project.md, "The period" {#period}):
+ * frames a period and how many are buffered. $SNURRA_PERIOD_FRAMES and
+ * $SNURRA_PERIODS, else the settings audio/period_frames and
+ * audio/periods; 0 where nothing is asked, which leaves each output to
+ * its own default -- ALSA its latency ($SNURRA_LATENCY_MS), null and
+ * capture 480 frames. A key is in the settings only where somebody
+ * pinned it. Frames are held to 16..4096, the count to 2..16; a value
+ * outside is taken to the nearest, and one that is not a number is not
+ * asked.
+ */
+struct snurra_period_asked {
+	int frames = 0;
+	int count = 0;
+};
+snurra_period_asked snurra_asked_period();
+
+/*
+ * The calling thread, an output's, at real-time priority (SCHED_FIFO)
+ * where the system allows it; an ordinary thread where it does not
+ * (RLIMIT_RTPRIO, said once at info). `who` names the output in what is
+ * said. True when taken.
+ */
+bool snurra_audio_thread_realtime(const QString &who);
+
+/* Locks `bytes` at `at` into memory, where RLIMIT_MEMLOCK allows; said
+ * when refused, and harmless then. */
+void snurra_audio_lock(const void *at, size_t bytes, const QString &who);
 
 std::unique_ptr<snurra_output> snurra_open_output(const QString &spec);
 std::unique_ptr<snurra_output> snurra_open_output_alsa(const QString &device);

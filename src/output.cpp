@@ -2,17 +2,28 @@
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QLoggingCategory>
+#include <QSettings>
+
+#include <pthread.h>
+#include <sched.h>
+#include <sys/mman.h>
+#include <sys/resource.h>
 
 #include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <iterator>
 #include <chrono>
+#include <cerrno>
 #include <cstdio>
+#include <cstring>
 #include <thread>
 #include <vector>
 
 #include "snurra/clock.h"
+
+Q_LOGGING_CATEGORY(snurra_output_log, "snurra.output", QtInfoMsg)
 
 namespace {
 
@@ -24,7 +35,13 @@ namespace {
  */
 class clocked_output : public snurra_output {
 public:
-	explicit clocked_output(const QString &capture) : m_capture(capture) {}
+	explicit clocked_output(const QString &capture) : m_capture(capture) {
+		const int asked = snurra_asked_period().frames;
+		if (asked > 0) {
+			m_period = asked;
+			qCDebug(snurra_output_log, "%s: %d frames a period, as asked", qUtf8Printable(name()), m_period);
+		}
+	}
 	~clocked_output() override { stop(); }
 
 	bool start(render_t render) override {
@@ -48,32 +65,50 @@ public:
 	}
 
 	int rate() const override { return RATE; }
-	int period() const override { return PERIOD; }
-	int64_t latency_us() const override { return int64_t(PERIOD) * 1000000 / RATE; }
+	int period() const override { return m_period; }
+	int64_t latency_us() const override { return int64_t(m_period) * 1000000 / RATE; }
 	QString name() const override { return m_capture.isEmpty() ? QStringLiteral("null") : QStringLiteral("capture"); }
+	int underruns() const override { return m_underruns.load(std::memory_order_relaxed); }
+	int64_t worst_render_us() const override { return m_worst_render.load(std::memory_order_relaxed); }
 
 private:
 	static constexpr int RATE = 48000;
-	static constexpr int PERIOD = 480;   /* 10 ms */
+	static constexpr int PERIOD = 480;   /* 10 ms, unless asked */
 	static constexpr long CAPTURE_LIMIT = 32L * 1024 * 1024;
 
 	void run(const render_t &render) {
-		std::vector<float> buffer(2 * PERIOD);
+		/* As a device's thread is, where allowed, so that a run here
+		 * says what one would do. */
+		snurra_audio_thread_realtime(name());
+		std::vector<float> buffer(2 * size_t(m_period));
+		snurra_audio_lock(buffer.data(), buffer.size() * sizeof(float), name());
 		/*
 		 * Each period's time is counted from the start, not measured, so
 		 * the frames' times are exactly what a device at this rate would
 		 * play them at; a late wake-up is caught up, not drifted.
 		 */
 		const int64_t origin = snurra_clock_us();
+		const int64_t period_us = int64_t(m_period) * 1000000 / RATE;
+		bool was_late = false;
 		for (int64_t n = 0; m_running.load(std::memory_order_relaxed); ++n) {
-			const int64_t due = origin + n * PERIOD * 1000000 / RATE;
+			const int64_t due = origin + n * m_period * 1000000 / RATE;
 			const int64_t wait = due - snurra_clock_us();
 			if (wait > 0) std::this_thread::sleep_for(std::chrono::microseconds(wait));
 			std::fill(buffer.begin(), buffer.end(), 0.0f);
 			const int64_t present = due + latency_us();
-			render(buffer.data(), PERIOD, present);
+			const int64_t began = snurra_clock_us();
+			render(buffer.data(), m_period, present);
+			const int64_t ended = snurra_clock_us();
+			if (ended - began > m_worst_render.load(std::memory_order_relaxed)) m_worst_render.store(ended - began, std::memory_order_relaxed);
+			/* Done after the next period was due: a device buffering two
+			 * would have played its last and found nothing. Once for a
+			 * run of such: this one catches up where a device would have
+			 * restarted. */
+			const bool late = ended > due + period_us;
+			if (late && !was_late) m_underruns.fetch_add(1, std::memory_order_relaxed);
+			was_late = late;
 			if (m_file && m_written < CAPTURE_LIMIT) {
-				const int32_t frames = PERIOD;
+				const int32_t frames = m_period;
 				std::fwrite(&present, sizeof present, 1, m_file);
 				std::fwrite(&frames, sizeof frames, 1, m_file);
 				std::fwrite(buffer.data(), sizeof(float), buffer.size(), m_file);
@@ -81,15 +116,79 @@ private:
 				m_written += long(sizeof present + sizeof frames + sizeof(float) * buffer.size());
 			}
 		}
+		munlock(buffer.data(), buffer.size() * sizeof(float));
 	}
 
 	QString m_capture;
+	int m_period = PERIOD;
 	std::FILE *m_file = nullptr;
 	long m_written = 0;
 	std::atomic<bool> m_running{ false };
+	std::atomic<int> m_underruns{ 0 };
+	std::atomic<int64_t> m_worst_render{ 0 };
 	std::thread m_thread;
 };
 
+}
+
+namespace {
+
+/* One setting: the environment's, else the settings', else 0; within
+ * [low, high]. */
+int asked_number(const char *variable, const QString &key, int low, int high) {
+	QString said = qEnvironmentVariable(variable);
+	QString from = QString::fromLatin1(variable);
+	if (said.isEmpty()) {
+		said = QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(key).toString();
+		from = key;
+	}
+	if (said.isEmpty()) return 0;
+	bool number = false;
+	const int value = said.trimmed().toInt(&number);
+	if (!number) {
+		qCWarning(snurra_output_log, "%s is \"%s\", not a number: not asked", qUtf8Printable(from), qUtf8Printable(said));
+		return 0;
+	}
+	if (value < low || value > high)
+		qCWarning(snurra_output_log, "%s is %d, outside %d..%d: %d asked", qUtf8Printable(from), value, low, high, std::clamp(value, low, high));
+	return std::clamp(value, low, high);
+}
+
+}
+
+snurra_period_asked snurra_asked_period() {
+	snurra_period_asked asked;
+	asked.frames = asked_number("SNURRA_PERIOD_FRAMES", QStringLiteral("audio/period_frames"), 16, 4096);
+	asked.count = asked_number("SNURRA_PERIODS", QStringLiteral("audio/periods"), 2, 16);
+	return asked;
+}
+
+bool snurra_audio_thread_realtime(const QString &who) {
+	sched_param param{};
+	param.sched_priority = sched_get_priority_min(SCHED_FIFO) + 10;
+	const int refused = pthread_setschedparam(pthread_self(), SCHED_FIFO, &param);
+	if (!refused) {
+		qCDebug(snurra_output_log, "%s: the audio thread at real-time priority (SCHED_FIFO %d)", qUtf8Printable(who), param.sched_priority);
+		return true;
+	}
+	/* Said once a process: every output started after says the same. */
+	static std::atomic<bool> said{ false };
+	if (!said.exchange(true)) {
+		rlimit limit{};
+		getrlimit(RLIMIT_RTPRIO, &limit);
+		qCInfo(snurra_output_log, "%s: real-time priority %d not allowed (%s; RLIMIT_RTPRIO %lld): an ordinary thread, with more risk of an underrun under load",
+		       qUtf8Printable(who), param.sched_priority, std::strerror(refused), (long long)limit.rlim_cur);
+	}
+	return false;
+}
+
+void snurra_audio_lock(const void *at, size_t bytes, const QString &who) {
+	if (bytes == 0 || mlock(at, bytes) == 0) return;
+	const int error = errno;
+	static std::atomic<bool> said{ false };
+	if (!said.exchange(true))
+		qCInfo(snurra_output_log, "%s: %zu bytes of the audio buffers not locked in memory (%s): they may be paged out", qUtf8Printable(who), bytes,
+		       std::strerror(error));
 }
 
 int64_t snurra_heard_clock::next(int64_t measured, int frames, int rate) {

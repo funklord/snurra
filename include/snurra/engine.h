@@ -202,6 +202,10 @@ public:
 	int rate() const;
 	int period() const;
 	int64_t latency_us() const;
+	/* The output's dropouts since it started, and its longest render
+	 * (snurra_output::underruns, worst_render_us). */
+	int underruns() const;
+	int64_t worst_render_us() const;
 	QString output_name() const;
 
 signals:

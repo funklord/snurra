@@ -117,6 +117,14 @@ int64_t snurra_engine::latency_us() const {
 	return m_output->latency_us();
 }
 
+int snurra_engine::underruns() const {
+	return m_output->underruns();
+}
+
+int64_t snurra_engine::worst_render_us() const {
+	return m_output->worst_render_us();
+}
+
 QString snurra_engine::output_name() const {
 	return m_output->name();
 }
