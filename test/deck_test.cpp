@@ -160,6 +160,7 @@ private slots:
 	void the_waveform_shows_where_it_is_loud();
 	void a_waveforms_bands_hear_low_mid_and_high();
 	void the_effects_do_what_they_say();
+	void the_channels_colour_knob_plays_each_colour_and_nothing_at_its_middle();
 	void a_decks_echo_rings_on_after_it_stops();
 	void the_units_and_the_scenes_do_what_they_say();
 	void an_effect_works_on_the_part_of_the_sound_it_is_asked_for();
@@ -1415,6 +1416,145 @@ void deck_test::a_waveforms_bands_hear_low_mid_and_high() {
 	const std::vector<snurra_peak> again = through();
 	QVERIFY(first == read);
 	QVERIFY(again == read);
+}
+
+/*
+ * The channel's colour knob (snurra_fx::play_colour), offline at 48 kHz
+ * and 120 BPM: at its middle, and a step either side, each colour passes
+ * the sound by bit for bit, before it is turned and again once what it
+ * left ringing has ended; turned, each does what it is said to.
+ */
+void deck_test::the_channels_colour_knob_plays_each_colour_and_nothing_at_its_middle() {
+#ifdef CONFIG_SNURRA_FX
+	constexpr int R = 48000;
+	constexpr double BEAT = 24000;
+	/* No grid: the unit counts its own beats. */
+	auto run = [](snurra_fx &fx, std::vector<float> in) {
+		for (int from = 0; from < int(in.size() / 2); from += 256) fx.process(in.data() + 2 * from, std::min(256, int(in.size() / 2) - from), BEAT, -1);
+		return in;
+	};
+	/* A tone and a pseudo-random hiss under it, differing between sides:
+	 * every sample its own. */
+	auto music = [](int frames, double hz) {
+		std::vector<float> made(size_t(2 * frames));
+		uint32_t x = 12345;
+		for (int i = 0; i < frames; ++i)
+			for (int side = 0; side < 2; ++side) {
+				x ^= x << 13, x ^= x >> 17, x ^= x << 5;
+				made[size_t(2 * i + side)] = 0.5f * float(std::sin(2 * M_PI * hz * i / R + side)) + 0.05f * (float(x % 2001) / 1000.0f - 1);
+			}
+		return made;
+	};
+	auto tone = [](int frames, double hz) {
+		std::vector<float> made(size_t(2 * frames));
+		for (int i = 0; i < frames; ++i) made[size_t(2 * i)] = made[size_t(2 * i + 1)] = 0.5f * float(std::sin(2 * M_PI * hz * i / R));
+		return made;
+	};
+	auto rms = [](const std::vector<float> &v, int from, int to) {
+		double sum = 0;
+		for (int i = from; i < to; ++i) sum += double(v[size_t(2 * i)]) * v[size_t(2 * i)];
+		return std::sqrt(sum / std::max(1, to - from));
+	};
+	auto apart = [&rms](const std::vector<float> &a, const std::vector<float> &b, int from, int to) {
+		std::vector<float> d(a.size());
+		for (size_t i = 0; i < a.size(); ++i) d[i] = a[i] - b[i];
+		return rms(d, from, to);
+	};
+	auto crossings = [](const std::vector<float> &v, int from, int to) {
+		int n = 0;
+		for (int i = from + 1; i < to; ++i) n += (v[size_t(2 * i - 2)] < 0) != (v[size_t(2 * i)] < 0);
+		return n;
+	};
+	const snurra_fx::colour_t colours[] = { snurra_fx::colour_space, snurra_fx::colour_dub_echo, snurra_fx::colour_noise, snurra_fx::colour_crush,
+		                                snurra_fx::colour_sweep, snurra_fx::colour_pitch };
+	QCOMPARE(int(std::size(colours)), snurra_fx::COLOURS - 1);
+	for (const snurra_fx::colour_t colour : colours) {
+		for (const float side : { -1.0f, 1.0f }) {
+			const QString what = QStringLiteral("colour %1, %2").arg(int(colour)).arg(side < 0 ? "left" : "right");
+			snurra_fx fx(R);
+			/* The middle, and a step either side of it: untouched, every bit. */
+			for (const float knob : { 0.0f, 0.015f * side }) {
+				fx.play_colour(colour, knob);
+				QVERIFY2(!fx.on(), qPrintable(what));
+				const std::vector<float> in = music(R / 2, 330);
+				QVERIFY2(run(fx, in) == in, qPrintable(what + QStringLiteral(" at %1").arg(double(knob))));
+			}
+			/* Turned: what it says. */
+			fx.play_colour(colour, 0.8f * side);
+			QVERIFY2(fx.on(), qPrintable(what));
+			switch (colour) {
+			case snurra_fx::colour_space:
+			case snurra_fx::colour_dub_echo: {
+				/* What was played rings on after it, a room or an echo. */
+				const std::vector<float> in = music(R, 330);
+				const std::vector<float> out = run(fx, in);
+				QVERIFY2(apart(out, in, R / 4, R) > 0.02, qPrintable(what));
+				const std::vector<float> after = run(fx, std::vector<float>(size_t(2 * R), 0.0f));
+				QVERIFY2(rms(after, 0, R / 2) > 0.003, qPrintable(what + QStringLiteral(": %1 after").arg(rms(after, 0, R / 2))));
+				break;
+			}
+			case snurra_fx::colour_noise: {
+				/* Heard over silence. */
+				const std::vector<float> out = run(fx, std::vector<float>(size_t(2 * R), 0.0f));
+				QVERIFY2(rms(out, R / 4, R) > 0.005, qPrintable(what + QStringLiteral(": %1").arg(rms(out, R / 4, R))));
+				break;
+			}
+			case snurra_fx::colour_crush: {
+				/* Steps where a tone was smooth: samples held and levels
+				 * few, so its second difference far rougher. */
+				const std::vector<float> in = tone(R, 220);
+				const std::vector<float> out = run(fx, in);
+				auto rough = [](const std::vector<float> &v) {
+					double sum = 0;
+					for (int i = R / 2; i < R; ++i) sum += std::abs(double(v[size_t(2 * i)]) - 2 * v[size_t(2 * i - 2)] + v[size_t(2 * i - 4)]);
+					return sum;
+				};
+				QVERIFY2(rough(out) > 20 * rough(in), qPrintable(what + QStringLiteral(": %1 against %2").arg(rough(out)).arg(rough(in))));
+				break;
+			}
+			case snurra_fx::colour_sweep: {
+				if (side < 0) {
+					/* A steady tone cut on each sixteenth: silent stretches
+					 * within each, then it again. */
+					const std::vector<float> out = run(fx, tone(R, 1000));
+					int quiet = 0, loud = 0;
+					for (int i = R / 2; i < R; i += 240) {
+						const double level = rms(out, i, i + 240);
+						quiet += level < 0.05;
+						loud += level > 0.25;
+					}
+					QVERIFY2(quiet >= 30 && loud >= 10, qPrintable(what + QStringLiteral(": %1 quiet, %2 loud of 100").arg(quiet).arg(loud)));
+				} else {
+					/* A band high up: the lows gone, the band's own through. */
+					const double low = rms(run(fx, tone(R, 60)), R / 2, R);
+					const double band = rms(run(fx, tone(R, 4000)), R / 2, R);
+					QVERIFY2(low < 0.1 && band > 0.15, qPrintable(what + QStringLiteral(": 60 Hz %1, 4 kHz %2").arg(low).arg(band)));
+				}
+				break;
+			}
+			case snurra_fx::colour_pitch: {
+				/* 0.8 is ten semitones: 440 Hz to 247 or 784. */
+				const std::vector<float> out = run(fx, tone(R, 440));
+				const double hz = crossings(out, R / 2, R) / 2.0 / 0.5;
+				const double wanted = 440 * std::pow(2.0, side * 10 / 12.0);
+				QVERIFY2(std::abs(hz - wanted) < wanted * 0.04, qPrintable(what + QStringLiteral(": %1 Hz, %2 wanted").arg(hz).arg(wanted)));
+				break;
+			}
+			default:
+				break;
+			}
+			/* Back to the middle: once what it left has rung out, untouched
+			 * again, every bit. */
+			fx.play_colour(colour, 0);
+			for (int second = 0; second < 30 && fx.active(); ++second) run(fx, music(R, 330));
+			QVERIFY2(!fx.active(), qPrintable(what + QStringLiteral(": still ringing")));
+			const std::vector<float> in = music(R / 2, 330);
+			QVERIFY2(run(fx, in) == in, qPrintable(what + QStringLiteral(": not untouched after")));
+		}
+	}
+#else
+	QSKIP("built without effects (CONFIG_SNURRA_FX)");
+#endif
 }
 
 /*

@@ -193,9 +193,10 @@ public:
 	 * chosen): the filter, the default; space, a room, the highs cut to
 	 * the left and the lows to the right; dub echo, an echo through a low
 	 * pass left and a high pass right; noise, noise swept in; crush, fewer
-	 * bits and a lower rate. */
-	enum colour_t { colour_filter, colour_space, colour_dub_echo, colour_noise, colour_crush };
-	static constexpr int COLOURS = colour_crush + 1;
+	 * bits and a lower rate; sweep, a gate left and a band pass right;
+	 * pitch, the key down left and up right (snurra_fx::play_colour). */
+	enum colour_t { colour_filter, colour_space, colour_dub_echo, colour_noise, colour_crush, colour_sweep, colour_pitch };
+	static constexpr int COLOURS = colour_pitch + 1;
 	static const char *colour_word(int colour);
 	static QString colour_name(int colour);
 	/* -1 where none is chosen, which follows the default (the filter). */

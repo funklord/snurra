@@ -65,6 +65,74 @@ void snurra_fx::set(const snurra_fx_settings &asked) {
 	set_on(asked.on);
 }
 
+void snurra_fx::play_colour(colour_t colour, float knob) {
+	const float amount = std::min(1.0f, std::abs(knob));
+	/* A step either side of the middle is none, as a controller's knob is
+	 * caught there: the unit off, and the sound by it exactly. */
+	if (amount < 0.02f || colour == colour_filter || colour < 0 || colour >= COLOURS) {
+		set_on(false);
+		return;
+	}
+	const bool right = knob > 0;
+	switch (colour) {
+	case colour_space:
+		set_kind(right ? reverb_up : reverb_down);
+		set_beats(1);
+		set_param(0.5f);
+		set_extra(0.5f);
+		set_amount(amount);
+		break;
+	case colour_dub_echo:
+		set_kind(right ? hpf_echo : lpf_echo);
+		set_beats(0.75f);
+		set_param(0.5f);
+		set_amount(amount);
+		break;
+	case colour_noise:
+		set_kind(noise_up);
+		set_beats(1);
+		set_param(right ? 0.75f : 0.25f);
+		set_extra(0.5f);
+		set_amount(amount);
+		break;
+	case colour_crush:
+		set_kind(crush_echo);
+		set_beats(0.5f);
+		set_param(right ? 0.75f : 0.25f);
+		set_amount(amount);
+		break;
+	case colour_sweep:
+		if (right) {
+			/* The band climbing from some 200 Hz to 10 kHz, faded in
+			 * over the first third so no step is heard leaving the
+			 * middle. */
+			set_kind(band_pass);
+			set_param(0.3f + 0.6f * amount);
+			set_extra(0.5f);
+			set_amount(std::min(1.0f, 3 * amount));
+		} else {
+			/* Each sixteenth cut shorter and deeper the farther it is
+			 * turned: open nine tenths of it near the middle, a tenth
+			 * at the end, and cut to silence from halfway. */
+			set_kind(gate);
+			set_beats(0.25f);
+			set_param(1 - amount);
+			set_amount(std::min(1.0f, 2 * amount));
+		}
+		break;
+	case colour_pitch:
+		/* A semitone a twelfth of the way, an octave at the end; the
+		 * key moved whole, not mixed under the sound as it was. */
+		set_kind(pitch);
+		set_param(0.5f + 0.5f * std::clamp(knob, -1.0f, 1.0f));
+		set_amount(1);
+		break;
+	default:
+		break;
+	}
+	set_on(true);
+}
+
 /*
  * The sound in two: the parts worked on and the rest. Split by the decks'
  * isolator, whose parts add up to the whole turned in phase, not bent in

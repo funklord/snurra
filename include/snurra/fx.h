@@ -199,6 +199,26 @@ public:
 	void set_hit_level(float level) { m_hit_level.store(level < 0 ? 0 : level, std::memory_order_relaxed); }
 	void set_hit_pitch(float pitch) { m_hit_pitch.store(pitch < 0.25f ? 0.25f : pitch > 4 ? 4 : pitch, std::memory_order_relaxed); }
 
+	/*
+	 * A DJM's Sound Color FX, a mixer channel's one knob (tile.h): `knob`
+	 * -1 to 1, nothing within 2 % of the middle, more of it either way --
+	 * the unit set and turned on or off to play it. The filter is the
+	 * deck's own (deck.h), not a unit's, and is not played here.
+	 *   space     a room, its highs cut left, its lows right
+	 *   dub_echo  an echo through a low pass left, a high pass right
+	 *   noise     noise swept in, its level shaken four times a beat,
+	 *             deeper right
+	 *   crush     fewer bits and a lower rate, shaken so, deeper right
+	 *   sweep     a gate closing on each sixteenth left, a band pass
+	 *             climbing right (a DJM-900NXS2's SWEEP)
+	 *   pitch     the key moved, up to an octave down left and up right,
+	 *             the time kept (a DJM-V10's PITCH)
+	 * Any thread.
+	 */
+	enum colour_t { colour_filter, colour_space, colour_dub_echo, colour_noise, colour_crush, colour_sweep, colour_pitch };
+	static constexpr int COLOURS = colour_pitch + 1;
+	void play_colour(colour_t colour, float knob);
+
 	/* Whether anything is heard of it -- on, or ringing on: a deck asks,
 	 * to know whether to run it at all. */
 	bool active() const { return m_active.load(std::memory_order_relaxed); }

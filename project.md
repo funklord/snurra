@@ -6839,10 +6839,11 @@ with what it would cost:
    steps a sound, rekordbox's sequencer recording pad presses. The drum
    follower composes; nothing lets a hand write a bar. Some days on the
    follower's bars, which hold sixteenths already.
-4. **A one-knob colour effect a channel beside the filter**: rekordbox's
-   Space, Dub Echo, Noise, Crush, Sweep on the mixer's colour knob. Here
-   the knob is a filter only. A choice for it from kinds there are: a
-   day.
+4. ~~A one-knob colour effect a channel beside the filter~~ -- there
+   since 2026-12-11 (sec 3f, *The channel's knob*: space, dub echo,
+   noise, crush), which this list had missed; **sweep** and **pitch**
+   added 2026-12-25, rekordbox's and a DJM-V10's last two, so the knob
+   has every colour of both. Below.
 5. ~~An effect's knobs saying their values~~ -- done 2026-12-25, below.
 6. **Release FX by a press that ends the effect as it rings**: rekordbox's
    Release FX. The pads' echo out, brake and spin end the deck, not the
@@ -6864,6 +6865,21 @@ with what it would cost:
   tapped twice, the phone's row having no room for one more button.
   Tested in `an_effects_knobs_say_their_values_and_reset` and in
   `the_panel_plays_its_pads_and_keeps_only_what_is_changed`.
+- **Sweep and pitch on the channel's knob** (`snurra_fx::play_colour`,
+  where the knob's colours are now played, out of the tile): sweep, a gate
+  on each sixteenth cut shorter and deeper the farther left (open nine
+  tenths of it near the middle, a tenth at the end, to silence from
+  halfway), and a band pass climbing right from some 200 Hz to 10 kHz,
+  faded in over the first third; pitch, the key moved a semitone a twelfth
+  of the way, an octave at either end, the time kept, the whole sound
+  shifted rather than mixed under it. Every colour passes the sound by bit
+  for bit at the middle and within 2 % of it, and again once what it left
+  ringing has ended. Tested offline in
+  `the_channels_colour_knob_plays_each_colour_and_nothing_at_its_middle`:
+  a room and an echo ring on after the sound, noise is heard over silence,
+  crush makes a smooth tone twenty times rougher, the gate cuts a steady
+  tone, the band pass takes 60 Hz away and passes 4 kHz, and 440 Hz at 0.8
+  is ten semitones either way within 4 %.
 
 UI, measured on a virtual screen 2026-12-24: captions on knob faces
 were white on the light grey face on a dark desktop, a word lit over a
@@ -9586,8 +9602,10 @@ controls; each tile very compact but resizeable).
   **The channel's knob, a DJM's Sound Color FX** (2026-12-11): filter,
   the default and as before, or space (a room, the highs cut to the left
   and the lows to the right: the RMX scenes `reverb_down`, `reverb_up`),
-  dub echo (`lpf_echo` left, `hpf_echo` right), noise (`noise_up`) or
-  crush (`crush_echo`), each its scene's amount as far as the knob is
+  dub echo (`lpf_echo` left, `hpf_echo` right), noise (`noise_up`),
+  crush (`crush_echo`), sweep (a gate left, a band pass right) or pitch
+  (the key down left, up right; both 2026-12-25, sec 3k
+  #fx-against-market), each as far as the knob is
   turned either way from the middle, nothing within 2 % of it. One
   choice for every deck, as a DJM's selector, on a right-click on any
   strip's knob, kept as `mixer/color_fx`, its name over the knob. It

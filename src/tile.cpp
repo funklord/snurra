@@ -2062,7 +2062,12 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 	filter->setToolTip(m_colour == colour_filter ? tr("Filter: left cuts the highs, right the lows; held and moved up or down; a double-click puts it back")
 	                                             : tr("%1: more of it either way from the middle; a double-click puts it back").arg(colour_name(m_colour)));
 	connect(filter, &QDial::valueChanged, this, [this](int at) { set_filter(float(at) / 100.0f); });
-	snurra_say_value(filter, [this](int at) { return m_colour == colour_filter ? snurra_eq_knobs::filter_said(at) : tr("%1 %").arg(std::abs(at)); });
+	snurra_say_value(filter, [this](int at) {
+		if (m_colour == colour_filter) return snurra_eq_knobs::filter_said(at);
+		/* The key's shift as the unit makes it, a semitone a twelfth. */
+		if (m_colour == colour_pitch) return tr("%n semitone(s)", nullptr, int(std::lround(at * 12 / 100.0)));
+		return tr("%1 %").arg(std::abs(at));
+	});
 	eq_place->set_parts(eq_name, eq_drawn, m_eq_knobs);
 	m_eq_row = eq_place;
 	show_eq();
@@ -4167,12 +4172,12 @@ void snurra_tile::take_drawers_out() {
 }
 
 const char *snurra_tile::colour_word(int colour) {
-	static const char *const words[COLOURS] = { "filter", "space", "dub_echo", "noise", "crush" };
+	static const char *const words[COLOURS] = { "filter", "space", "dub_echo", "noise", "crush", "sweep", "pitch" };
 	return colour >= 0 && colour < COLOURS ? words[colour] : "filter";
 }
 
 QString snurra_tile::colour_name(int colour) {
-	const QString names[COLOURS] = { tr("filter"), tr("space"), tr("dub echo"), tr("noise"), tr("crush") };
+	const QString names[COLOURS] = { tr("filter"), tr("space"), tr("dub echo"), tr("noise"), tr("crush"), tr("sweep"), tr("pitch") };
 	return colour >= 0 && colour < COLOURS ? names[colour] : names[0];
 }
 
@@ -4227,41 +4232,8 @@ void snurra_tile::set_filter(float position) {
 	}
 	if (m_eq) m_eq->show_filter(0);
 #ifdef CONFIG_SNURRA_FX
-	snurra_fx &unit = m_deck->fx(snurra_deck::COLOUR_UNIT);
-	const float amount = std::abs(m_knob);
-	if (amount < 0.02f) {
-		unit.set_on(false);
-		return;
-	}
-	const bool right = m_knob > 0;
-	switch (m_colour) {
-	case colour_space:
-		unit.set_kind(right ? snurra_fx::reverb_up : snurra_fx::reverb_down);
-		unit.set_beats(1);
-		unit.set_param(0.5f);
-		unit.set_extra(0.5f);
-		break;
-	case colour_dub_echo:
-		unit.set_kind(right ? snurra_fx::hpf_echo : snurra_fx::lpf_echo);
-		unit.set_beats(0.75f);
-		unit.set_param(0.5f);
-		break;
-	case colour_noise:
-		unit.set_kind(snurra_fx::noise_up);
-		unit.set_beats(1);
-		unit.set_param(right ? 0.75f : 0.25f);
-		unit.set_extra(0.5f);
-		break;
-	case colour_crush:
-		unit.set_kind(snurra_fx::crush_echo);
-		unit.set_beats(0.5f);
-		unit.set_param(right ? 0.75f : 0.25f);
-		break;
-	default:
-		break;
-	}
-	unit.set_amount(amount);
-	unit.set_on(true);
+	static_assert(int(snurra_fx::colour_pitch) == int(colour_pitch) && snurra_fx::COLOURS == COLOURS, "the knob's colours are the unit's");
+	m_deck->fx(snurra_deck::COLOUR_UNIT).play_colour(snurra_fx::colour_t(m_colour), m_knob);
 #endif
 }
 
