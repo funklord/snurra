@@ -362,6 +362,17 @@ void sound_fx_test::the_panel_plays_its_pads_and_keeps_only_what_is_changed() {
 		QCOMPARE(panel.sound(2).param[0], 0.9f);
 		QVERIFY(sounds().contains(QStringLiteral("kit0/pad2/kind")));
 		QCOMPARE(sounds().filter(QStringLiteral("pad")).filter(QStringLiteral("pad2")).size(), sounds().size());
+		/* Said on its face while turned, lit while away from the kind's
+		 * usual; another pad's shown, not turned, its knobs their words. */
+		QVERIFY(knob->shows_value());
+		QCOMPARE(knob->shown(), QStringLiteral("90"));
+		QCOMPARE(knob->lit(), knob->home() != 90);
+		panel.choose(3);
+		QCOMPARE(knob->shown(), knob->caption());
+		QVERIFY(!knob->lit());
+		snurra_knob *echo = panel.findChild<snurra_knob *>(QStringLiteral("snurra-sounds-echo-mix"));
+		QVERIFY(echo && echo->shows_value());
+		QCOMPARE(echo->shown(), echo->caption());
 	}
 	{
 		/* Kept across a start; "Usual" forgets it. */

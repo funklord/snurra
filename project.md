@@ -6843,13 +6843,27 @@ with what it would cost:
    Space, Dub Echo, Noise, Crush, Sweep on the mixer's colour knob. Here
    the knob is a filter only. A choice for it from kinds there are: a
    day.
-5. **An effect's knobs saying their values**: Traktor and rekordbox show
-   an effect's beats and its parameter as it is turned; the followers'
-   knobs do (#follower-overview), the decks' effects and the sound pads'
-   do not. The follower panel's way applied there: a day.
+5. ~~An effect's knobs saying their values~~ -- done 2026-12-25, below.
 6. **Release FX by a press that ends the effect as it rings**: rekordbox's
    Release FX. The pads' echo out, brake and spin end the deck, not the
    effect; a unit's trails ring on already. Small.
+
+**Built 2026-12-25**:
+
+- **A knob says its value on its face** (`snurra_knob::set_shows_value`,
+  `controls.h`): while pointed at, held, or for a second and a half
+  after it moves, its value in place of its caption, and its caption lit
+  while it stands away from its home -- the followers' rule (their words
+  above their knobs, `follower_panel.h`), the lit colour one function for
+  both (`snurra_lit_colour`), drawn on the face to 4.5 to 1. On the
+  decks' effects (mix, tone, the last knob, the parts' and the drums'
+  knobs) and the sound pads' (each setting, echo, repeats, level); a pad
+  chosen shows its settings without flashing them as turned. The effect
+  unit has a **reset**, as a follower's: its knobs, beats and parts back
+  as made, offered only while one is turned; a finger's reset is a knob
+  tapped twice, the phone's row having no room for one more button.
+  Tested in `an_effects_knobs_say_their_values_and_reset` and in
+  `the_panel_plays_its_pads_and_keeps_only_what_is_changed`.
 
 UI, measured on a virtual screen 2026-12-24: captions on knob faces
 were white on the light grey face on a dark desktop, a word lit over a

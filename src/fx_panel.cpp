@@ -16,6 +16,7 @@
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QLoggingCategory>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QSettings>
@@ -27,6 +28,8 @@
 #include "snurra/controls.h"
 #include "snurra/deck.h"
 #include "snurra/drum_sounds.h"
+
+Q_LOGGING_CATEGORY(fx_panel_log, "snurra.fx.panel", QtInfoMsg)
 
 namespace {
 /* What each kind is called on screen, by kind. */
@@ -184,7 +187,15 @@ snurra_fx_panel::snurra_fx_panel(QWidget *parent, const QString &title) : QWidge
 	m_open->setAccessibleName(tr("Effect pads"));
 	m_open->setToolTip(tr("The pads shown or folded away: rolls, reverse, gate, brake, backspin, echo out and drums"));
 	m_open->setCheckable(true);
-	m_unit_row = { m_on, m_kind, m_amount, m_param, m_extra, m_beats, m_open };
+	/* Back as made, as a follower's reset: offered where something is
+	 * turned, its knobs' words lit (snurra_knob::set_shows_value). */
+	m_reset = new QToolButton(this);
+	m_reset->setObjectName(QStringLiteral("snurra-fx-reset"));
+	m_reset->setText(tr("reset"));
+	m_reset->setAccessibleName(tr("Reset the effect's knobs"));
+	m_reset->setToolTip(tr("The effect's knobs, its beats and the parts it works on back as they were made; the words lit are those turned"));
+	connect(m_reset, &QToolButton::clicked, this, [this] { reset(); });
+	m_unit_row = { m_on, m_kind, m_amount, m_param, m_extra, m_beats, m_open, m_reset };
 	m_pads = new QWidget(this);
 	m_pads->setMinimumWidth(1);
 	show_pads(QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(PADS_KEY, false).toBool());
@@ -406,6 +417,26 @@ snurra_fx_panel::snurra_fx_panel(QWidget *parent, const QString &title) : QWidge
 	connect(m_kind, &QComboBox::currentIndexChanged, this, show_extra);
 	show_extra();
 	connect(m_beats, &QComboBox::currentIndexChanged, this, &snurra_fx_panel::apply);
+	for (snurra_knob *one : { m_amount, m_param, m_extra, m_bands[0], m_bands[1], m_bands[2] }) connect(one, &QDial::valueChanged, this, &snurra_fx_panel::marks_again);
+	connect(m_beats, &QComboBox::currentIndexChanged, this, &snurra_fx_panel::marks_again);
+	marks_again();
+}
+
+void snurra_fx_panel::marks_again() {
+	bool any = m_beats->currentData().toFloat() != 1.0f;
+	for (snurra_knob *one : { m_amount, m_param, m_extra, m_bands[0], m_bands[1], m_bands[2] }) any = any || one->value() != one->home();
+	m_reset->setEnabled(any);
+}
+
+bool snurra_fx_panel::reset() {
+	if (!m_reset->isEnabled()) return false;
+	qCDebug(fx_panel_log, "the effect's knobs, beats and parts reset");
+	for (snurra_knob *one : { m_amount, m_param, m_extra, m_bands[0], m_bands[1], m_bands[2] }) {
+		one->setValue(one->home());
+		one->rest_value();
+	}
+	m_beats->setCurrentIndex(m_beats->findText(QStringLiteral("1")));
+	return true;
 }
 
 void snurra_fx_panel::resizeEvent(QResizeEvent *event) {
@@ -494,7 +525,7 @@ void snurra_fx_panel::arrange() {
 	if (!m_effect_box) {
 		m_effect_box = box_of(this, { { m_on, m_kind } }, m_kind);
 		m_effect_box->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
-		m_knob_box = box_of(this, { { m_amount, m_param, m_extra, m_beats, m_open } });
+		m_knob_box = box_of(this, { { m_amount, m_param, m_extra, m_beats, m_open, m_reset } });
 		/* The rolls with their word, the pads -- reverse and gate held,
 		 * brake, backspin and echo out to end -- and the parts the
 		 * effects work on: each its own. */
@@ -570,9 +601,17 @@ void snurra_fx_panel::arrange() {
 	/* "level", the one word for it in every panel; it was "vol". */
 	m_drum_level->set_caption(tr("level"));
 	m_drum_pitch->set_caption(tr("pitch"));
-	for (snurra_knob *one : { m_amount, m_param, m_extra, m_drum_level, m_drum_pitch, m_bands[0], m_bands[1], m_bands[2] }) one->setFixedSize(knob, knob);
-	/* The pads are always there for a finger: the section is the drawer. */
+	for (snurra_knob *one : { m_amount, m_param, m_extra, m_drum_level, m_drum_pitch, m_bands[0], m_bands[1], m_bands[2] }) {
+		one->setFixedSize(knob, knob);
+		/* Its value on its face while turned, lit while away from home,
+		 * as a follower's knobs. */
+		one->set_shows_value(true);
+	}
+	/* The pads are always there for a finger: the section is the drawer.
+	 * A finger's reset is a knob tapped twice: a phone's row has no room
+	 * for one more button. */
 	m_open->setVisible(!m_touch);
+	m_reset->setVisible(!m_touch);
 	flow(true);
 }
 

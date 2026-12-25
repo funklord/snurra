@@ -71,6 +71,9 @@ public:
 	/* A beat's seconds as heard now, for a release effect's end; 0.5
 	 * where none says. */
 	std::function<double()> beat_seconds;
+	/* Every knob of the unit, its beats and the parts it works on back as
+	 * they were made, as a follower's reset; false where all already were. */
+	bool reset();
 
 protected:
 	void resizeEvent(QResizeEvent *event) override;
@@ -106,6 +109,8 @@ private:
 	snurra_choice *m_kind;
 	QToolButton *m_on;
 	QToolButton *m_open;
+	QToolButton *m_reset;
+	void marks_again();   /* the reset offered where a knob is turned */
 	QWidget *m_pads;
 	QWidget *m_drums;
 	bool m_lent = false;

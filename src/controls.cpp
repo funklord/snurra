@@ -328,6 +328,55 @@ void snurra_knob::set_caption(const QString &said) {
 	update();
 }
 
+void snurra_knob::set_shows_value(bool shows, std::function<QString(int)> words) {
+	m_words = std::move(words);
+	if (shows == m_shows_value) {
+		update();
+		return;
+	}
+	m_shows_value = shows;
+	if (shows && !m_shown_for) {
+		/* The followers' moment: a second and a half after the last move. */
+		m_shown_for = new QTimer(this);
+		m_shown_for->setSingleShot(true);
+		m_shown_for->setInterval(1500);
+		connect(m_shown_for, &QTimer::timeout, this, qOverload<>(&QWidget::update));
+		connect(this, &QAbstractSlider::valueChanged, this, [this] {
+			if (!m_shows_value) return;
+			m_shown_for->start();
+			update();
+		});
+	}
+	update();
+}
+
+void snurra_knob::rest_value() {
+	if (m_shown_for) m_shown_for->stop();
+	update();
+}
+
+QString snurra_knob::shown() const {
+	const bool now = m_shows_value && (m_held || isSliderDown() || underMouse() || (m_shown_for && m_shown_for->isActive()));
+	if (!now) return m_caption;
+	if (m_words) return m_words(value());
+	return minimum() < 0 && value() > 0 ? QStringLiteral("+%1").arg(value()) : QString::number(value());
+}
+
+void snurra_knob::enterEvent(QEnterEvent *event) {
+	QDial::enterEvent(event);
+	if (m_shows_value) update();
+}
+
+void snurra_knob::leaveEvent(QEvent *event) {
+	QDial::leaveEvent(event);
+	if (m_shows_value) update();
+}
+
+QColor snurra_lit_colour(const QPalette &palette, const QColor &ground) {
+	const QColor highlight = palette.color(QPalette::Highlight);
+	return ground.lightnessF() > 0.5f ? highlight.darker(150) : highlight.lighter(130);
+}
+
 namespace {
 double luminance_of(const QColor &colour) {
 	auto linear = [](double channel) { return channel <= 0.04045 ? channel / 12.92 : std::pow((channel + 0.055) / 1.055, 2.4); };
@@ -400,18 +449,24 @@ QFont snurra_knob::caption_font() const {
 	/* Smaller where the word is wider than the face: "Hardness" and
 	 * "Repeats" ran off the sound pads' knobs (seen 2026-12-24). */
 	const int room = std::min(width(), height()) * 7 / 8;
-	while (small.pixelSize() > 6 && QFontMetrics(small).horizontalAdvance(m_caption) > room) small.setPixelSize(small.pixelSize() - 1);
+	const QString words = shown();
+	while (small.pixelSize() > 6 && QFontMetrics(small).horizontalAdvance(words) > room) small.setPixelSize(small.pixelSize() - 1);
 	return small;
 }
 
 void snurra_knob::paintEvent(QPaintEvent *event) {
 	QDial::paintEvent(event);
-	if (m_caption.isEmpty()) return;
+	const QString words = shown();
+	if (words.isEmpty()) return;
 	QPainter painter(this);
 	const QFont small = caption_font();
 	painter.setFont(small);
-	painter.setPen(caption_colour());
-	painter.drawText(rect().adjusted(0, height() / 8, 0, 0), Qt::AlignCenter, m_caption);
+	/* Lit where it is turned from home, as read on the face (sampled
+	 * by caption_colour()). */
+	QColor ink = caption_colour();
+	if (lit()) ink = snurra_mark_on(snurra_lit_colour(palette(), m_face), m_face, 4.5);
+	painter.setPen(ink);
+	painter.drawText(rect().adjusted(0, height() / 8, 0, 0), Qt::AlignCenter, words);
 }
 
 /* ---- the fader --------------------------------------------------------- */

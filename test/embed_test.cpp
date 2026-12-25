@@ -348,6 +348,7 @@ private slots:
 	void a_followers_words_read_on_a_light_and_a_dark_desktop();
 	void the_racks_overview_is_drawn_again_when_a_follower_is_turned_on();
 	void a_knobs_caption_reads_on_its_face_and_fits_it();
+	void an_effects_knobs_say_their_values_and_reset();
 	void the_touch_pads_eighths_show_on_a_dark_desktop();
 	void the_browsers_fields_are_the_persons();
 	void a_mix_opens_into_its_tracks_in_the_browser();
@@ -17933,6 +17934,50 @@ void embed_test::a_knobs_caption_reads_on_its_face_and_fits_it() {
 		const int wide = QFontMetrics(knob->caption_font()).horizontalAdvance(QStringLiteral("Hardness"));
 		QVERIFY2(wide <= 44, qPrintable(QStringLiteral("\"Hardness\" %1 wide on a knob of 44").arg(wide)));
 	}
+}
+
+/*
+ * A deck's effect knobs say their values as the followers' do
+ * (snurra_knob::set_shows_value): turned, the value on the face in place
+ * of its word for a moment, the word lit while it stands away from where
+ * it was made, drawn so on the face; the reset offered then, and only
+ * then, puts every one back.
+ */
+void embed_test::an_effects_knobs_say_their_values_and_reset() {
+	snurra_fx_panel panel;
+	panel.resize(600, 200);
+	panel.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&panel));
+	snurra_knob *amount = nullptr, *low = nullptr;
+	for (snurra_knob *one : panel.findChildren<snurra_knob *>()) {
+		if (one->accessibleName() == QStringLiteral("Effect amount")) amount = one;
+		if (one->accessibleName() == QStringLiteral("Effects on the lows")) low = one;
+	}
+	QToolButton *reset = panel.findChild<QToolButton *>(QStringLiteral("snurra-fx-reset"));
+	QVERIFY(amount && low && reset);
+	QVERIFY(amount->shows_value());
+	QCOMPARE(amount->shown(), QStringLiteral("mix"));
+	QVERIFY(!amount->lit());
+	QVERIFY(!reset->isEnabled());
+	const QImage plain = amount->grab().toImage();
+	amount->setValue(75);
+	QCOMPARE(amount->shown(), QStringLiteral("75"));
+	QVERIFY(amount->lit());
+	QVERIFY(reset->isEnabled());
+	/* The moment over, its word again, lit -- and drawn otherwise than
+	 * the plain word was. */
+	QTRY_COMPARE_WITH_TIMEOUT(amount->shown(), QStringLiteral("mix"), 3000);
+	QVERIFY(amount->lit());
+	QVERIFY(amount->grab().toImage() != plain);
+	low->setValue(40);
+	QCOMPARE(low->shown(), QStringLiteral("40"));
+	QVERIFY(panel.reset());
+	QCOMPARE(amount->value(), 50);
+	QCOMPARE(low->value(), 100);
+	QVERIFY(!amount->lit() && !low->lit());
+	QCOMPARE(amount->shown(), QStringLiteral("mix"));
+	QVERIFY(!reset->isEnabled());
+	QVERIFY(!panel.reset());
 }
 
 /*

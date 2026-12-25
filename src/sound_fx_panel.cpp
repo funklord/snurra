@@ -162,6 +162,9 @@ snurra_sound_fx_panel::snurra_sound_fx_panel(std::function<snurra_engine *()> en
 		knob->setMinimumSize(44, 44);
 		knob->setMaximumSize(64, 64);
 		snurra_say_percent(knob);
+		/* Its value on its face while turned, lit while away from the
+		 * kind's usual, as a follower's knobs. */
+		knob->set_shows_value(true);
 		m_params[size_t(i)] = knob;
 		knobs->addWidget(knob);
 		connect(knob, &QDial::valueChanged, this, [this, i](int value) {
@@ -189,6 +192,7 @@ snurra_sound_fx_panel::snurra_sound_fx_panel(std::function<snurra_engine *()> en
 		made->setMinimumSize(44, 44);
 		made->setMaximumSize(64, 64);
 		snurra_say_percent(made);
+		made->set_shows_value(true);
 		bottom->addWidget(made);
 		return made;
 	};
@@ -204,6 +208,7 @@ snurra_sound_fx_panel::snurra_sound_fx_panel(std::function<snurra_engine *()> en
 	m_echo_feedback->setValue(kept.value(QStringLiteral("sounds/echo_feedback"), m_echo_feedback->home()).toInt());
 	m_echo_mix->setValue(kept.value(QStringLiteral("sounds/echo_mix"), m_echo_mix->home()).toInt());
 	m_level->setValue(kept.value(QStringLiteral("sounds/level"), m_level->home()).toInt());
+	for (snurra_knob *one : { m_echo_feedback, m_echo_mix, m_level }) one->rest_value();   /* read, not turned */
 	load_all();
 
 	/* Each kept as it is changed by a hand, and only then. */
@@ -349,6 +354,7 @@ void snurra_sound_fx_panel::show_chosen() {
 		knob->setToolTip(tr("%1 of the %2").arg(name, snurra_sound_name(sound.kind)));
 		knob->setValue(int(std::lround(sound.param[size_t(i)] * 100)));
 		knob->set_home(int(std::lround(snurra_sound_usual(sound.kind).param[size_t(i)] * 100)));
+		knob->rest_value();   /* shown, not turned */
 	}
 	m_buttons[size_t(m_chosen)]->setText(snurra_sound_name(sound.kind));
 	m_showing = false;

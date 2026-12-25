@@ -517,8 +517,7 @@ QString snurra_follower_panel::value_text(const char *name) const {
  * the light one Qt's highlight made lighter was a pale blue on pale grey,
  * the word all but gone (seen 2026-12-24). */
 QColor snurra_follower_panel::lit_colour() const {
-	const QColor highlight = palette().color(QPalette::Highlight);
-	return palette().color(QPalette::Window).lightnessF() > 0.5f ? highlight.darker(150) : highlight.lighter(130);
+	return snurra_lit_colour(palette(), palette().color(QPalette::Window));
 }
 
 void snurra_follower_panel::mark(const knob_t &one, bool value_shown) {

@@ -54,9 +54,28 @@ public:
 	/* The font it is drawn in: a quarter of its height, smaller where
 	 * the word is wider than the face. */
 	QFont caption_font() const;
+	/*
+	 * Its value said on its face, as the followers' knobs say theirs
+	 * (follower_panel.h): while it is pointed at, held, or for a moment
+	 * after it moves, its value in place of its caption -- a number,
+	 * signed where its range goes below nothing, or `words`'s -- and its
+	 * caption lit while it stands away from its home, so which knobs are
+	 * a choice of the person's shows at a glance.
+	 */
+	void set_shows_value(bool shows, std::function<QString(int)> words = nullptr);
+	bool shows_value() const { return m_shows_value; }
+	/* What is on its face now: its caption, or its value. */
+	QString shown() const;
+	/* Whether it stands away from its home, its caption lit. */
+	bool lit() const { return m_shows_value && value() != m_home; }
+	/* Its value no longer shown for the moment after a move: for one set
+	 * by the program rather than turned, a pad's settings shown. */
+	void rest_value();
 
 protected:
 	void paintEvent(QPaintEvent *event) override;
+	void enterEvent(QEnterEvent *event) override;
+	void leaveEvent(QEvent *event) override;
 	void mousePressEvent(QMouseEvent *event) override;
 	void mouseMoveEvent(QMouseEvent *event) override;
 	void mouseReleaseEvent(QMouseEvent *event) override;
@@ -68,6 +87,9 @@ private:
 	double m_from_y = 0;
 	int m_home = 0;
 	QString m_caption;
+	bool m_shows_value = false;
+	std::function<QString(int)> m_words;
+	class QTimer *m_shown_for = nullptr;   /* the moment after a move */
 	/* The face's colour, sampled once for each size and palette. */
 	mutable QColor m_face;
 	mutable QSize m_face_size;
@@ -151,6 +173,10 @@ QColor snurra_ink_on(const QColor &ground);
  * seen, 4.5 for words (project.md #accessibility). As it is where it
  * already does. */
 QColor snurra_mark_on(const QColor &mark, const QColor &ground, double least = 3);
+/* The colour a word is lit in where what it names is turned from where it
+ * was made: the highlight, darker on a light `ground`, lighter on a dark
+ * one -- the followers' knobs' words and a knob's face alike. */
+QColor snurra_lit_colour(const QPalette &palette, const QColor &ground);
 
 /*
  * `widget` given a finger of its own, whatever the others do: Qt makes a
