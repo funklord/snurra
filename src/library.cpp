@@ -2006,6 +2006,28 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 					});
 				}
 			}
+			/* Written for others: the night's history as a tracklist to
+			 * post, with its times, and any playlist so. */
+			if (m_smart.isEmpty()) {
+				QMenu *write = crates_menu->addMenu(tr("Write %1 as a tracklist").arg(qtkit_plain_caption(leaf_part(shown))));
+				write->setObjectName(QStringLiteral("snurra-write-tracklist"));
+				write->setToolTipsVisible(true);
+				const struct {
+					tracklist_t kind;
+					const char *text, *object, *tip;
+				} kinds[] = {
+					{ tracklist_text, QT_TR_NOOP("Text, with the times..."), "snurra-tracklist-text", QT_TR_NOOP("A line a tune: when it started, from the first, its artist and title -- to post") },
+					{ tracklist_csv, QT_TR_NOOP("CSV, for a spreadsheet..."), "snurra-tracklist-csv", QT_TR_NOOP("Number, time started, from the start, artist, title and file") },
+					{ tracklist_m3u8, QT_TR_NOOP("Playlist (.m3u8)..."), "snurra-tracklist-m3u8", QT_TR_NOOP("For other programs, its names and times kept") },
+				};
+				for (const auto &one : kinds) {
+					QAction *line = write->addAction(tr(one.text));
+					line->setObjectName(QLatin1String(one.object));
+					line->setToolTip(tr(one.tip));
+					const tracklist_t kind = one.kind;
+					connect(line, &QAction::triggered, this, [this, shown, kind] { ask_write_tracklist(shown, kind); });
+				}
+			}
 			QAction *rename = crates_menu->addAction(tr("Rename %1...").arg(qtkit_plain_caption(leaf_part(shown))));
 			rename->setObjectName(QStringLiteral("snurra-rename-playlist"));
 			connect(rename, &QAction::triggered, this, [this, shown] { ask_rename_playlist(shown); });
@@ -2625,31 +2647,68 @@ void snurra_library::ask_remove_playlist(const QString &name) {
 }
 
 namespace {
+/*
+ * When a tune of a playlist started, written before it as HLS writes a
+ * segment's wall-clock time -- the one standard line for "this began at"
+ * in an .m3u8, which other players pass over as they pass over any line
+ * that begins with #. The history's, so a tracklist can say the times
+ * (#history-export).
+ */
+const QByteArray STARTED_TAG = "#EXT-X-PROGRAM-DATE-TIME:";
+
+QHash<QString, QDateTime> crate_times(const QString &file) {
+	QHash<QString, QDateTime> times;
+	QFile in(file);
+	if (!in.open(QIODevice::ReadOnly) || in.size() > (qint64(64) << 20)) return times;
+	const QDir beside = QFileInfo(file).absoluteDir();
+	QDateTime at;
+	for (const QByteArray &raw : in.readAll().split('\n')) {
+		const QByteArray line = raw.trimmed();
+		if (line.startsWith(STARTED_TAG)) at = QDateTime::fromString(QString::fromUtf8(line.mid(STARTED_TAG.size())), Qt::ISODateWithMs);
+		else if (!line.isEmpty() && !line.startsWith('#')) {
+			if (at.isValid()) times.insert(QDir::cleanPath(beside.absoluteFilePath(QString::fromUtf8(line))), at);
+			at = QDateTime();
+		}
+	}
+	return times;
+}
+
 /* A crate's lines written whole, through a file beside it renamed over
- * it, so a crash leaves the old one. */
-bool write_crate(const QString &file, const QStringList &paths) {
+ * it, so a crash leaves the old one; the times it kept kept, and `more`
+ * put with theirs. */
+bool write_crate(const QString &file, const QStringList &paths, const QHash<QString, QDateTime> &more = {}) {
+	QHash<QString, QDateTime> times = crate_times(file);
+	times.insert(more);
 	QDir().mkpath(QFileInfo(file).absolutePath());
 	QSaveFile out(file);
 	if (!out.open(QIODevice::WriteOnly)) return false;
 	QByteArray text = "#EXTM3U\n";
-	for (const QString &path : paths) text += path.toUtf8() + '\n';
+	for (const QString &path : paths) {
+		if (const QDateTime at = times.value(QDir::cleanPath(path)); at.isValid())
+			text += STARTED_TAG + at.toOffsetFromUtc(at.offsetFromUtc()).toString(Qt::ISODate).toUtf8() + '\n';
+		text += path.toUtf8() + '\n';
+	}
 	out.write(text);
 	return out.commit();
 }
 
 
 /* `paths` at the end of the crate `name`, those there already left where
- * they are; false for a name that is not a file's of the crates' folder. */
-bool append_to_crate(const QString &name, const QStringList &paths) {
+ * they are; false for a name that is not a file's of the crates' folder.
+ * `at` valid, when they started, kept with those new to it. */
+bool append_to_crate(const QString &name, const QStringList &paths, const QDateTime &at = QDateTime()) {
 	/* A name is a file's, and not a smart playlist's already. */
 	if (!fit_for_a_playlist(name) || QFileInfo(snurra_library::smart_file(name)).exists()) return false;
 	const QString file = snurra_library::crate_file(name);
 	QStringList kept = QFileInfo(file).isFile() ? snurra_playlist(file, 100000) : QStringList();
+	QHash<QString, QDateTime> times;
 	for (const QString &path : paths) {
 		const QString whole = QFileInfo(path).absoluteFilePath();
-		if (!kept.contains(whole)) kept << whole;
+		if (kept.contains(whole)) continue;
+		kept << whole;
+		if (at.isValid()) times.insert(QDir::cleanPath(whole), at);
 	}
-	return write_crate(file, kept);
+	return write_crate(file, kept, times);
 }
 }
 
@@ -2664,8 +2723,13 @@ QString snurra_library::history_crate(const QDateTime &at) {
 	return QStringLiteral("History ") + at.addSecs(-6 * 3600).date().toString(Qt::ISODate);
 }
 
-bool snurra_library::add_to_history(const QString &path) {
-	return QFileInfo(path).isFile() && append_to_crate(history_crate(QDateTime::currentDateTime()), { path });
+bool snurra_library::add_to_history(const QString &path, const QDateTime &started) {
+	const QDateTime at = started.isValid() ? started : QDateTime::currentDateTime();
+	return QFileInfo(path).isFile() && append_to_crate(history_crate(QDateTime::currentDateTime()), { path }, at);
+}
+
+QHash<QString, QDateTime> snurra_library::started_times(const QString &name) {
+	return crate_times(crate_file(name));
 }
 
 /* A word of its own, untranslated, as the history's: the file is the same
@@ -2879,6 +2943,79 @@ qint64 changed_at(const QString &path) {
 	const QDateTime at = QFileInfo(path).lastModified();
 	return at.isValid() ? at.toMSecsSinceEpoch() : -1;
 }
+}
+
+/*
+ * A playlist as a tracklist (#history-export): each tune's time started,
+ * where kept, by the clock and from the first, its artist and title as
+ * the list shows them -- its tags, AcoustID's name -- else its file's
+ * name. Text to post, a line a tune; CSV (RFC 4180) for a spreadsheet;
+ * an .m3u8 that keeps the times, its names in #EXTINF for players.
+ */
+bool snurra_library::write_tracklist(const QString &name, const QString &file, tracklist_t kind) {
+	const QString list = crate_file(name);
+	if (!QFileInfo(list).isFile()) {
+		qCInfo(library_log, "no tracklist of %s written: there is no playlist so called", qUtf8Printable(name));
+		return false;
+	}
+	const QStringList paths = snurra_playlist(list, 100000);
+	const QHash<QString, QDateTime> times = crate_times(list);
+	QDateTime first;
+	for (const QString &path : paths)
+		if (const QDateTime at = times.value(QDir::cleanPath(path)); at.isValid() && (!first.isValid() || at < first)) first = at;
+	auto clock = [](qint64 s) {
+		return s >= 3600 ? QStringLiteral("%1:%2:%3").arg(s / 3600).arg(s / 60 % 60, 2, 10, QLatin1Char('0')).arg(s % 60, 2, 10, QLatin1Char('0'))
+		                 : QStringLiteral("%1:%2").arg(s / 60).arg(s % 60, 2, 10, QLatin1Char('0'));
+	};
+	auto quoted = [](const QString &field) {
+		if (!field.contains(QLatin1Char(',')) && !field.contains(QLatin1Char('"')) && !field.contains(QLatin1Char('\n'))) return field;
+		return QLatin1Char('"') + QString(field).replace(QLatin1Char('"'), QStringLiteral("\"\"")) + QLatin1Char('"');
+	};
+	QString text;
+	if (kind == tracklist_text) text = leaf_part(name) + QLatin1Char('\n');
+	else if (kind == tracklist_csv) text = QStringLiteral("Number,Started,From the start,Artist,Title,File\r\n");
+	else text = QStringLiteral("#EXTM3U\n");
+	int number = 0, timed = 0;
+	for (const QString &path : paths) {
+		snurra_tags tags;
+		tags_of(path, tags);
+		const QString title = tags.title.isEmpty() ? snurra_shown_name(path) : tags.title;
+		const QString said = tags.artist.isEmpty() ? title : tags.artist + QStringLiteral(" - ") + title;
+		const QDateTime at = times.value(QDir::cleanPath(path));
+		timed += at.isValid() ? 1 : 0;
+		const QString started = at.isValid() ? at.toString(QStringLiteral("HH:mm:ss")) : QString();
+		const QString from = at.isValid() && first.isValid() ? clock(first.secsTo(at)) : QString();
+		++number;
+		if (kind == tracklist_text) {
+			text += at.isValid() ? QStringLiteral("%1  %2  %3\n").arg(started, from, said) : QStringLiteral("%1. %2\n").arg(number).arg(said);
+		} else if (kind == tracklist_csv) {
+			const QString stamp = at.isValid() ? at.toOffsetFromUtc(at.offsetFromUtc()).toString(Qt::ISODate) : QString();
+			text += QStringList{ QString::number(number), stamp, from, quoted(tags.artist), quoted(title), quoted(path) }.join(QLatin1Char(',')) + QStringLiteral("\r\n");
+		} else {
+			text += QStringLiteral("#EXTINF:%1,%2\n").arg(tags.length_us > 0 ? (tags.length_us + 500000) / 1000000 : -1).arg(said);
+			if (at.isValid()) text += QString::fromUtf8(STARTED_TAG) + at.toOffsetFromUtc(at.offsetFromUtc()).toString(Qt::ISODate) + QLatin1Char('\n');
+			text += path + QLatin1Char('\n');
+		}
+	}
+	QSaveFile out(file);
+	const QByteArray bytes = text.toUtf8();
+	if (!out.open(QIODevice::WriteOnly) || out.write(bytes) != bytes.size() || !out.commit()) {
+		qCWarning(library_log, "the tracklist of %s could not be written to %s: %s", qUtf8Printable(name), qUtf8Printable(file), qUtf8Printable(out.errorString()));
+		return false;
+	}
+	qCInfo(library_log, "the tracklist of %s written to %s as %s: %d tunes, %d with the time they started", qUtf8Printable(name), qUtf8Printable(file),
+	       kind == tracklist_text ? "text" : kind == tracklist_csv ? "CSV" : "an m3u8", number, timed);
+	return true;
+}
+
+void snurra_library::ask_write_tracklist(const QString &name, tracklist_t kind) {
+	const char *suffix = kind == tracklist_text ? "txt" : kind == tracklist_csv ? "csv" : "m3u8";
+	const QString kinds = kind == tracklist_text ? tr("Text (*.txt)") : kind == tracklist_csv ? tr("CSV (*.csv)") : tr("Playlist (*.m3u8)");
+	const QString start = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation) + QLatin1Char('/') + leaf_part(name) + QLatin1Char('.') + QLatin1String(suffix);
+	const QString file = QFileDialog::getSaveFileName(this, tr("The tracklist of %1").arg(leaf_part(name)), start, kinds);
+	if (file.isEmpty()) return;
+	if (write_tracklist(name, file, kind)) set_status(tr("The tracklist of %1 written to %2").arg(leaf_part(name), QDir::toNativeSeparators(file)));
+	else set_status(tr("The tracklist of %1 could not be written to %2").arg(leaf_part(name), QDir::toNativeSeparators(file)));
 }
 
 /* On a thread of its own, handed over in pieces: a large library lists as

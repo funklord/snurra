@@ -4226,6 +4226,38 @@ Tested in `playlists_are_kept_in_folders_made_from_the_menu` (with a
 playlist's name taken from its file's name alone, not its folders, it
 fails: `Gigs/Friday` not among the playlists).
 
+**The night's history as a tracklist (2026-12-25)** {#history-export}
+Status:  settled 2026-12-25
+Decides: history-times
+
+Serato's and rekordbox's history export: the night's tunes with the
+time each started, to post. **The time is kept in the history crate
+itself**, on a line before the tune, `#EXT-X-PROGRAM-DATE-TIME:` and
+the moment with its offset from UTC -- the one standard line in an
+.m3u8 for "this began at" (HLS's, a segment's wall-clock time), which
+other players pass over as any `#` line. Rejected: the played mark in
+`marks.ini`, which holds only the last play and stays on one machine;
+a file beside the crate, which a copy of the crates would part from it.
+**When it started is when it came into the mix**: the deck counts it
+played after 20 s heard (#library-plays), so it is put in the history
+with the moment it was first heard, now less the time heard
+(`snurra_tile::notice_played`). A tune played twice in a night is in
+the history once, at its first time, as before. The times are kept
+through every writing of a playlist (moved in it, tunes taken out); a
+tune put in any other playlist by hand has none.
+**Written** from the Playlists menu while a playlist is shown, "Write
+NAME as a tracklist": **text** -- its name, then a line a tune, the
+clock time, the time from the first and "Artist - Title" (a tune with
+no time numbered instead); **CSV** (RFC 4180, its header in English
+for the machines that read it) -- number, the moment with its offset,
+from the start, artist, title, file; and an **.m3u8** with `#EXTINF`
+names and the times, which other programs play. The artist and title
+as the list has them -- the tags, AcoustID's name -- else the file's
+shown name. Tested in
+`the_nights_history_is_written_as_a_tracklist_with_its_times` (with the
+times not carried through a rewriting of the crate, it fails: the next
+tune put in, the first has lost its time).
+
 **Open, the holder's (2026-12-24): the browser beside the foremost DJ
 programs** {#browser-beside-others}
 Status:  open
@@ -4271,8 +4303,9 @@ first, with a cost:**
    folder, nested in the menus; the Traktor tree's half is open.
 8. Energy level (Mixed In Key, Engine DJ's) -- a scan step; days, and
    a measure to choose first.
-9. History exported as a tracklist with times (Serato, rekordbox) -- the
-   history crate written as text; an hour.
+9. History exported as a tracklist with times (Serato, rekordbox) --
+   **done 2026-12-25** (#history-export), as text, CSV or .m3u8, the
+   times kept in the crate as HLS keeps a segment's.
 10. The browser's font size and row height as a setting (rekordbox,
     Serato, VirtualDJ have zoom) -- a library-only scale; half a day.
 

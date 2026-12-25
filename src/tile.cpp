@@ -4713,7 +4713,9 @@ void snurra_tile::notice_played() {
 	if (m_heard_ms < enough) return;
 	m_marked_played = true;
 	snurra_mark_played(m_state.source);
-	if (history_on_decks) snurra_library::add_to_history(m_state.source);
+	/* Into the night's history with when it came into the mix: heard
+	 * for m_heard_ms by now, so as long ago as that. */
+	if (history_on_decks) snurra_library::add_to_history(m_state.source, QDateTime::currentDateTime().addMSecs(-m_heard_ms));
 }
 
 snurra_tile::loading_t snurra_tile::loading() const {

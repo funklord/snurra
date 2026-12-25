@@ -215,6 +215,7 @@ private slots:
 	void the_preparation_list_is_filled_by_a_key_and_keeps_its_order();
 	void the_library_reads_comment_label_remixer_bitrate_and_type();
 	void playlists_are_kept_in_folders_made_from_the_menu();
+	void the_nights_history_is_written_as_a_tracklist_with_its_times();
 	void a_file_dropped_on_a_tile_takes_its_place();
 	void a_tile_dropped_on_another_trades_places();
 	void the_tempo_reaches_16_and_snaps_to_the_middle();
@@ -5459,6 +5460,108 @@ void embed_test::playlists_are_kept_in_folders_made_from_the_menu() {
 	emit view->customContextMenuRequested(view->visualRect(view->currentIndex()).center());
 	QTRY_VERIFY(seen);
 	QCOMPARE(snurra_playlist(snurra_library::crate_file(shows + QStringLiteral("/Saturday")), 100), QStringList({ deep, dir.filePath(QStringLiteral("pop.wav")) }));
+}
+
+/*
+ * The night's history as a tracklist (library.h, #history-export): each
+ * tune kept with the time it came into the mix, which a playlist moved
+ * about keeps, and written as text, CSV and an .m3u8 with those times and
+ * its artist and title -- an ID3 chunk's TPE1 and TIT2 here.
+ */
+void embed_test::the_nights_history_is_written_as_a_tracklist_with_its_times() {
+	auto tagged = [](const QByteArray &artist, const QByteArray &title) {
+		auto synchsafe = [](quint32 n) {
+			QByteArray out(4, '\0');
+			for (int i = 0; i < 4; ++i) out[3 - i] = char((n >> (7 * i)) & 0x7f);
+			return out;
+		};
+		auto frame = [&](const char *id, const QByteArray &text) {
+			const QByteArray body = QByteArray(1, '\x03') + text;
+			return QByteArray(id) + synchsafe(quint32(body.size())) + QByteArray(2, '\0') + body;
+		};
+		const QByteArray frames = frame("TPE1", artist) + frame("TIT2", title);
+		const QByteArray id3 = QByteArray("ID3\x04\x00\x00", 6) + synchsafe(quint32(frames.size())) + frames;
+		QByteArray wav = make_wav(4800);
+		const quint32 size = quint32(id3.size());
+		wav += "id3 ";
+		wav.append(reinterpret_cast<const char *>(&size), 4);
+		wav += id3;
+		if (id3.size() % 2) wav += '\0';
+		const quint32 riff = quint32(wav.size() - 8);
+		std::memcpy(wav.data() + 4, &riff, 4);
+		return wav;
+	};
+	const QString night = snurra_library::history_crate(QDateTime::currentDateTime());
+	const QString file = snurra_library::crate_file(night);
+	QByteArray had;
+	const bool there = QFileInfo(file).isFile();
+	if (there) {
+		QFile in(file);
+		QVERIFY(in.open(QIODevice::ReadOnly));
+		had = in.readAll();
+		in.close();
+		QFile::remove(file);
+	}
+	QTemporaryDir dir;
+	auto clean = qScopeGuard([&] {
+		QFile::remove(file);
+		if (there) {
+			QFile out(file);
+			if (out.open(QIODevice::WriteOnly)) out.write(had);
+		}
+	});
+	const QString a = dir.filePath(QStringLiteral("a.wav")), b = dir.filePath(QStringLiteral("b.wav")), c = dir.filePath(QStringLiteral("c.wav"));
+	for (const auto &[path, bytes] : { std::pair{ a, tagged("Daft Punk", "Da Funk") }, std::pair{ b, tagged("Moby", "Porcelain, live") }, std::pair{ c, make_wav(4800) } }) {
+		QFile out(path);
+		QVERIFY(out.open(QIODevice::WriteOnly));
+		out.write(bytes);
+	}
+	const QDateTime first = QDateTime(QDate::currentDate(), QTime(QTime::currentTime().hour(), QTime::currentTime().minute(), QTime::currentTime().second())).addSecs(-600);
+	QVERIFY(snurra_library::add_to_history(a, first));
+	QVERIFY(snurra_library::add_to_history(b, first.addSecs(210)));
+	QVERIFY(snurra_library::add_to_history(c, first.addSecs(3725)));
+	QVERIFY(snurra_library::add_to_history(a, first.addSecs(5000)));   /* in it already: left, its time kept */
+	QHash<QString, QDateTime> times = snurra_library::started_times(night);
+	QCOMPARE(times.value(a), first);
+	QCOMPARE(times.value(b), first.addSecs(210));
+	QCOMPARE(snurra_playlist(file, 100), QStringList({ a, b, c }));
+	/* Moved about in it, the times go with their tunes. */
+	snurra_library library(dir.path());
+	QVERIFY(library.put_in_crate(night, { b }, 0));
+	QCOMPARE(snurra_playlist(file, 100), QStringList({ b, a, c }));
+	times = snurra_library::started_times(night);
+	QCOMPARE(times.value(a), first);
+	QCOMPARE(times.value(b), first.addSecs(210));
+	auto read = [](const QString &path) {
+		QFile in(path);
+		return in.open(QIODevice::ReadOnly) ? QString::fromUtf8(in.readAll()) : QString();
+	};
+	const QString text = dir.filePath(QStringLiteral("night.txt")), csv = dir.filePath(QStringLiteral("night.csv")), m3u8 = dir.filePath(QStringLiteral("night.m3u8"));
+	QVERIFY(snurra_library::write_tracklist(night, text, snurra_library::tracklist_text));
+	const QStringList said = read(text).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+	QCOMPARE(said.value(0), night);
+	QCOMPARE(said.value(1), first.addSecs(210).toString(QStringLiteral("HH:mm:ss")) + QStringLiteral("  3:30  Moby - Porcelain, live"));
+	QCOMPARE(said.value(2), first.toString(QStringLiteral("HH:mm:ss")) + QStringLiteral("  0:00  Daft Punk - Da Funk"));
+	QCOMPARE(said.value(3), first.addSecs(3725).toString(QStringLiteral("HH:mm:ss")) + QStringLiteral("  1:02:05  c"));
+	QVERIFY(snurra_library::write_tracklist(night, csv, snurra_library::tracklist_csv));
+	const QStringList rows = read(csv).split(QStringLiteral("\r\n"), Qt::SkipEmptyParts);
+	QCOMPARE(rows.value(0), QStringLiteral("Number,Started,From the start,Artist,Title,File"));
+	QVERIFY2(rows.value(1).startsWith(QStringLiteral("1,") + first.addSecs(210).toOffsetFromUtc(first.offsetFromUtc()).toString(Qt::ISODate) + QStringLiteral(",3:30,Moby,\"Porcelain, live\",")),
+	         qPrintable(rows.value(1)));
+	QVERIFY(snurra_library::write_tracklist(night, m3u8, snurra_library::tracklist_m3u8));
+	QVERIFY2(read(m3u8).contains(QStringLiteral("#EXTINF:0,Daft Punk - Da Funk\n#EXT-X-PROGRAM-DATE-TIME:")), qPrintable(read(m3u8)));
+	QCOMPARE(snurra_playlist(m3u8, 100), QStringList({ b, a, c }));
+	QVERIFY(!snurra_library::write_tracklist(QStringLiteral("snurra-test-no-such-list"), text, snurra_library::tracklist_text));
+
+	/* Offered on the Playlists menu while it is shown. */
+	library.set_view(snurra_library::list_view);
+	library.set_folder(file);
+	QPushButton *button = library.findChild<QPushButton *>(QStringLiteral("snurra-crates"));
+	QMenu *menu = button->findChild<QMenu *>();
+	QMetaObject::invokeMethod(menu, "aboutToShow");
+	QMenu *write = menu->findChild<QMenu *>(QStringLiteral("snurra-write-tracklist"));
+	QVERIFY(write);
+	for (const char *one : { "snurra-tracklist-text", "snurra-tracklist-csv", "snurra-tracklist-m3u8" }) QVERIFY(write->findChild<QAction *>(QLatin1String(one)));
 }
 
 /*

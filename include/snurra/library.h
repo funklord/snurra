@@ -152,7 +152,19 @@ public:
 	 * dated by the evening it began (a set past midnight is still that
 	 * night's: the date six hours before). */
 	static QString history_crate(const QDateTime &at);
-	static bool add_to_history(const QString &path);
+	/* `started`, when it came into the mix, kept with it (#history-export);
+	 * invalid, now. */
+	static bool add_to_history(const QString &path, const QDateTime &started = QDateTime());
+	/*
+	 * A playlist written for others (#history-export; Serato's and
+	 * rekordbox's history export): a tracklist to post, each tune's time
+	 * started -- where its playlist keeps one, as the history does -- and
+	 * its artist and title, as text, as CSV, or as an .m3u8 with those.
+	 */
+	enum tracklist_t { tracklist_text, tracklist_csv, tracklist_m3u8 };
+	static bool write_tracklist(const QString &name, const QString &file, tracklist_t kind);
+	/* When each of its tunes started, where kept: by path. */
+	static QHash<QString, QDateTime> started_times(const QString &name);
 	/*
 	 * The preparation list (#prepare-list; Serato's Prepare, rekordbox's
 	 * Tag List, Traktor's Preparation): the tunes meant for the set, a
@@ -436,6 +448,7 @@ private:
 	 * one kept to start in, and the one shown, follow it. */
 	void playlists_moved(const QString &from, const QString &to);
 	void ask_rename_playlist(const QString &name);
+	void ask_write_tracklist(const QString &name, tracklist_t kind);
 	void ask_remove_playlist(const QString &name);
 	QDateTime m_marks_seen;                     /* the marks file's time when last read */
 	void show_marks_of(QStandardItem *name, const QHash<QString, QMap<QString, QString>> &all);
