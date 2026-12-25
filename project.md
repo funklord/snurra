@@ -7320,17 +7320,43 @@ fed what the one before it made, its release included.
   turning on from the GUI thread and kept until the unit goes: the
   callback runs what is there and makes nothing. A chain never turned
   on costs nothing; folded away, its links are off.
-- **Not yet**: on a phone (*chain* is hidden for a finger: two boxes
-  more are two lines more of a 360 by 640 screen, as the release's
-  choice was), in a render of the set (`snurra_fx_settings` carries
-  the unit's own), on the master's units, and kept across a start (the
-  panel keeps nothing of its unit, as before).
+- **In a render of the set** (2026-12-25): `snurra_fx_settings`
+  carries each link as it stands -- kind, on, its mix already under the
+  unit's, beats, parts -- and `set()` makes a link only where one is
+  heard, so a render's own unit plays the chain the room heard, a
+  deck's and the master's alike. Until then the settings held the
+  unit's own effect alone, and a chain heard live was missing from the
+  file.
+- **On the master's units**: the master's panel, in the decks' view and
+  the player's, is the same panel over `snurra_engine::master_fx`,
+  whose units run their links as a deck's do; its *chain* is there, and
+  its render carries it as above.
+- **Kept across a start** (`snurra_fx_panel::keep_as`): each panel of a
+  place -- `effects/deck_a` to `_d`, `effects/master` (the decks'
+  view), `effects/player` (the player's master) -- keeps the effect
+  chosen, its knobs, beats, parts, release and chain, each only where a
+  hand set it away from the usual and forgotten when set back, as the
+  sampler's slots are; untouched, nothing is written. Not its switch: a
+  set begins with nothing sounding that nobody turned on. A phone shows no
+  chain, so it neither reads nor writes the chain's being shown, and
+  what the desk chose stands.
+- **Not yet on a phone**: *chain* is hidden for a finger (two boxes more
+  are two lines more of a 360 by 640 screen, as the release's choice
+  was).
 
 Tested in `a_units_chain_plays_its_links_after_it_in_a_row` (a high
 pass chained to a crush and a low pass sounds bit for bit as the three
-units one after another; a link made but off, as the unit alone) and
-`an_effects_chain_is_two_more_under_its_switch_and_mix`, each failing
-with its part taken out.
+units one after another; a link made but off, as the unit alone),
+`an_effects_chain_is_two_more_under_its_switch_and_mix`,
+`a_sets_render_plays_a_units_chain` (a set rendered through a high pass
+chained to a crush, on the master and on a deck, is the high pass's
+render crushed after it, within 1e-5; the settings carry a link made and
+off as off, and make none for it) and
+`an_effects_chain_is_kept_across_a_start_only_where_set` (a panel's
+switch alone keeps nothing; what was set comes back in the next panel
+of its place and is heard once on; set back, nothing is kept; the decks'
+and the master's each their own), each failing with its part taken
+out.
 
 ### A bar of drums written by hand {#drum-steps}
 

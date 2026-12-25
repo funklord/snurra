@@ -233,6 +233,7 @@ private slots:
 	void a_key_pressed_while_learning_is_bound_to_the_control();
 	void a_nested_track_is_brought_to_the_level_its_deck_would_give();
 	void a_set_rung_out_plays_again_when_sought_back();
+	void a_sets_render_plays_a_units_chain();
 	void a_click_on_the_position_bar_goes_there();
 	void a_player_closed_by_the_window_system_stops();
 	void a_level_moved_by_hand_ends_the_mute();
@@ -362,6 +363,7 @@ private slots:
 	void an_effects_knobs_say_their_values_and_reset();
 	void an_effect_turned_off_is_released_as_chosen();
 	void an_effects_chain_is_two_more_under_its_switch_and_mix();
+	void an_effects_chain_is_kept_across_a_start_only_where_set();
 	void the_touch_pads_eighths_show_on_a_dark_desktop();
 	void the_browsers_fields_are_the_persons();
 	void a_mix_opens_into_its_tracks_in_the_browser();
@@ -519,6 +521,9 @@ void embed_test::initTestCase() {
  * taps as a finger's and opened nothing (2026-12-24).
  */
 void embed_test::cleanup() {
+	/* The effect panels' kept settings (fx_panel.h keep_as): one test's
+	 * echo turned is not the next one's. */
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("effects"));
 	const Qt::MouseButtons held = QGuiApplication::mouseButtons();
 	if (held == Qt::NoButton) return;
 	struct catcher : QWidget {
@@ -6622,6 +6627,92 @@ void embed_test::a_set_rung_out_plays_again_when_sought_back() {
 		again += n;
 	}
 	QVERIFY2(loudest > 0.05f, qPrintable(QString::number(loudest)));
+}
+#endif
+
+#ifdef CONFIG_SNURRA_FX
+/*
+ * A unit's chain in a render (project.md #fx-chain): what a unit is set to
+ * carries its links, made or not, on or off, and a set rendered through a
+ * high pass chained to a crush sounds as the high pass's render crushed
+ * after it, bit for bit -- the master's unit and a deck's alike. Until
+ * 2026-12-25 the settings carried the unit's own effect alone, and the
+ * chain heard live was not in the file.
+ */
+void embed_test::a_sets_render_plays_a_units_chain() {
+	/* What a live unit is set to, its chain in it. */
+	snurra_fx live(48000);
+	live.set_kind(snurra_fx::high_pass);
+	live.set_on(true);
+	QVERIFY(!live.settings().links[0].on && !live.settings().chained());
+	live.link(1).set_kind(snurra_fx::reverb);   /* made, and off */
+	snurra_fx &crush = live.link(0);
+	crush.set_kind(snurra_fx::crush);
+	crush.set_amount(0.8f);
+	crush.set_param(0.7f);
+	crush.set_on(true);
+	const snurra_fx_settings asked = live.settings();
+	QVERIFY(asked.chained() && asked.heard());
+	QCOMPARE(asked.links[0].kind, snurra_fx::crush);
+	QCOMPARE(asked.links[0].amount, 0.8f);
+	QCOMPARE(asked.links[0].param, 0.7f);
+	QVERIFY(!asked.links[1].on && asked.links[1].kind == snurra_fx::reverb);
+	snurra_fx again(48000);
+	again.set(asked);
+	QVERIFY(again.linked(0) && again.linked(0)->on() && again.linked(0)->kind() == snurra_fx::crush);
+	QVERIFY2(!again.linked(1), "a link off is not made where none was");
+
+	QTemporaryDir dir;
+	const QString path = dir.filePath(QStringLiteral("tone.wav"));
+	{
+		QFile file(path);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav_of(2 * 48000, [](int at) { return int(8000 * std::sin(2 * M_PI * 220 * at / 48000.0) + 4000 * std::sin(2 * M_PI * 3100 * at / 48000.0)); }));
+	}
+	std::vector<snurra_tile_state> player(1);
+	player[0].source = path;
+	player[0].duration_us = 2000000;
+	auto rendered = [&](const snurra_desk &desk) {
+		std::unique_ptr<snurra_source> source = snurra_open_timeline(player, 48000, desk);
+		std::vector<float> all, some(2 * 1024);
+		while (int64_t(all.size() / 2) < 48000) {
+			const int n = source ? source->read(some.data(), 1024) : 0;
+			if (n <= 0) break;
+			all.insert(all.end(), some.begin(), some.begin() + 2 * n);
+		}
+		all.resize(2 * 48000);
+		return all;
+	};
+	snurra_fx_settings alone = asked;
+	for (snurra_fx_settings::link_t &one : alone.links) one = snurra_fx_settings::link_t();
+	for (const bool master : { true, false }) {
+		snurra_desk plain, chained;
+		if (master) {
+			plain.master = alone;
+			chained.master = asked;
+		} else {
+			plain.effects = { alone };
+			chained.effects = { asked };
+		}
+		const std::vector<float> high = rendered(plain);
+		const std::vector<float> made = rendered(chained);
+		/* The high pass's render through a crush of its own, given its
+		 * 20 ms of coming in first as the render's units are. */
+		snurra_fx after(48000);
+		after.set_kind(snurra_fx::crush);
+		after.set_amount(0.8f);
+		after.set_param(0.7f);
+		after.set_on(true);
+		std::vector<float> silence(2 * 960, 0.0f);
+		after.process(silence.data(), 960, 0, -1);
+		std::vector<float> wanted = high;
+		for (int from = 0; from < 48000; from += 512) after.process(wanted.data() + 2 * from, std::min(512, 48000 - from), 0, -1);
+		QVERIFY2(made != high, master ? "the master's chain is not in its render" : "a deck's chain is not in its render");
+		double worst = 0;
+		for (size_t i = 0; i < made.size(); ++i) worst = std::max(worst, double(std::abs(made[i] - wanted[i])));
+		qInfo("%s: the chained render at worst %.3g from the high pass's crushed", master ? "master" : "deck", worst);
+		QVERIFY2(worst < 1e-5, qPrintable(QString::number(worst)));
+	}
 }
 #endif
 
@@ -19682,6 +19773,122 @@ void embed_test::an_effects_chain_is_two_more_under_its_switch_and_mix() {
 	/* Not for a finger: its boxes are a phone's two lines more. */
 	panel.set_touch(true);
 	QVERIFY(!chain->isVisible());
+}
+
+/*
+ * A unit and its chain kept across a start (project.md #fx-chain): a
+ * panel untouched keeps nothing; what a hand sets away from the usual is
+ * kept and comes back in the next panel of that place, heard as it was
+ * once its switch is on; set back, it is forgotten. The switch is never
+ * kept. And the decks' and the master's panels each keep their own.
+ */
+void embed_test::an_effects_chain_is_kept_across_a_start_only_where_set() {
+	const QString group = QStringLiteral("effects/test_deck");
+	auto kept_keys = [&group] {
+		QSettings kept(QStringLiteral("snurra"), QStringLiteral("snurra"));
+		kept.beginGroup(group);
+		return kept.allKeys();
+	};
+	auto find = [](snurra_fx_panel &panel) {
+		struct found_t {
+			QToolButton *on = nullptr, *chain, *second, *third;
+			snurra_choice *kind = nullptr, *third_kind, *beats = nullptr;
+			snurra_knob *amount = nullptr, *second_amount;
+		} f;
+		for (QToolButton *one : panel.findChildren<QToolButton *>())
+			if (one->accessibleName() == QStringLiteral("Effect on")) f.on = one;
+		for (snurra_choice *one : panel.findChildren<snurra_choice *>()) {
+			if (one->accessibleName() == QStringLiteral("Effect")) f.kind = one;
+			if (one->accessibleName() == QStringLiteral("Effect beats")) f.beats = one;
+		}
+		for (snurra_knob *one : panel.findChildren<snurra_knob *>())
+			if (one->accessibleName() == QStringLiteral("Effect amount")) f.amount = one;
+		f.chain = panel.findChild<QToolButton *>(QStringLiteral("snurra-fx-chain"));
+		f.second = panel.findChild<QToolButton *>(QStringLiteral("snurra-fx-link-on-2"));
+		f.third = panel.findChild<QToolButton *>(QStringLiteral("snurra-fx-link-on-3"));
+		f.third_kind = panel.findChild<snurra_choice *>(QStringLiteral("snurra-fx-link-kind-3"));
+		f.second_amount = panel.findChild<snurra_knob *>(QStringLiteral("snurra-fx-link-amount-2"));
+		return f;
+	};
+	{
+		snurra_fx_panel panel;
+		panel.keep_as(group);
+		const auto f = find(panel);
+		QVERIFY(f.on && f.chain && f.second && f.third && f.third_kind && f.second_amount && f.kind && f.beats && f.amount);
+		/* Its switch alone, and what is at the usual: nothing kept. */
+		f.on->click();
+		f.on->click();
+		QVERIFY2(kept_keys().isEmpty(), qPrintable(kept_keys().join(QLatin1Char(' '))));
+		f.kind->setCurrentIndex(f.kind->findData(int(snurra_fx::high_pass)));
+		f.amount->setValue(80);
+		f.beats->setCurrentIndex(f.beats->findText(QStringLiteral("1/2")));
+		f.chain->click();
+		f.second->click();
+		f.second_amount->setValue(70);
+		f.third->click();
+		f.third_kind->setCurrentIndex(f.third_kind->findData(int(snurra_fx::crush)));
+		f.on->click();   /* on as it goes: on is not kept */
+	}
+	QStringList keys = kept_keys();
+	keys.sort();
+	QCOMPARE(keys.join(QLatin1Char(' ')), QStringLiteral("amount beats chain kind link2/amount link2/on link3/kind link3/on"));
+	{
+		snurra_fx chosen(48000), pads(48000);
+		snurra_fx_panel panel;
+		panel.keep_as(group);
+		panel.bind([&chosen, &pads](int unit) -> snurra_fx & { return unit == 0 ? chosen : pads; }, [] { return false; });
+		const auto f = find(panel);
+		QVERIFY(!f.on->isChecked() && !chosen.on());
+		QVERIFY(panel.chain_shown() && f.second->isChecked() && f.third->isChecked());
+		f.on->click();
+		QCOMPARE(chosen.kind(), snurra_fx::high_pass);
+		QCOMPARE(chosen.amount(), 0.8f);
+		QCOMPARE(chosen.beats(), 0.5f);
+		QVERIFY(chosen.linked(0) && chosen.linked(0)->on() && chosen.linked(1) && chosen.linked(1)->on());
+		QCOMPARE(chosen.linked(0)->kind(), snurra_fx::reverb);
+		QCOMPARE(chosen.linked(0)->amount(), 0.7f * 0.8f);
+		QCOMPARE(chosen.linked(1)->kind(), snurra_fx::crush);
+		/* Set back, forgotten: the reset's knobs and beats, the chain's
+		 * effect, the chain folded away. */
+		QVERIFY(panel.reset());
+		f.third_kind->setCurrentIndex(f.third_kind->findData(int(snurra_fx::low_pass)));
+		f.chain->click();
+		f.second->click();
+		f.third->click();
+		f.kind->setCurrentIndex(1);
+		QVERIFY2(kept_keys().isEmpty(), qPrintable(kept_keys().join(QLatin1Char(' '))));
+	}
+#ifdef CONFIG_SNURRA_DJ
+	/* The decks' and the master's, each in a place of its own. */
+	QTemporaryDir runtime;
+	qputenv("SNURRA_RUNTIME_DIR", runtime.path().toLocal8Bit());
+	auto as_it_was = qScopeGuard([] { qunsetenv("SNURRA_RUNTIME_DIR"); });
+	auto panels = [](snurra_dj &dj) {
+		return std::pair{ static_cast<snurra_fx_panel *>(dj.findChild<QWidget *>(QStringLiteral("snurra-deck-b"))->findChild<snurra_fx_panel *>()),
+			          dj.findChild<snurra_fx_panel *>(QStringLiteral("snurra-master-fx")) };
+	};
+	{
+		snurra_dj dj;
+		dj.resize(1400, 900);
+		auto [deck, master] = panels(dj);
+		QVERIFY(deck && master);
+		find(*deck).kind->setCurrentIndex(find(*deck).kind->findData(int(snurra_fx::reverb)));
+		find(*master).chain->click();
+		find(*master).second->click();
+	}
+	{
+		snurra_dj dj;
+		dj.resize(1400, 900);
+		auto [deck, master] = panels(dj);
+		QVERIFY(deck && master);
+		QCOMPARE(snurra_fx::kind_t(find(*deck).kind->currentData().toInt()), snurra_fx::reverb);
+		QVERIFY(!deck->chain_shown());
+		QVERIFY(master->chain_shown() && find(*master).second->isChecked());
+		QCOMPARE(snurra_fx::kind_t(find(*master).kind->currentData().toInt()), snurra_fx::echo);
+		snurra_fx_panel *a = static_cast<snurra_fx_panel *>(dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChild<snurra_fx_panel *>());
+		QCOMPARE(snurra_fx::kind_t(find(*a).kind->currentData().toInt()), snurra_fx::echo);
+	}
+#endif
 }
 
 /*

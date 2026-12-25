@@ -86,6 +86,9 @@ QString label_of(snurra_fx::kind_t kind) {
 }
 
 const QString PADS_KEY = QStringLiteral("decks/effect_pads");
+/* A chain's links where none was chosen: an echo into a room into a low
+ * pass, the chain DJs build first. */
+const snurra_fx::kind_t USUAL_LINKS[snurra_fx::LINKS] = { snurra_fx::reverb, snurra_fx::low_pass };
 
 /* A DJM's, and its three quarters and thirds. */
 const QList<QPair<QString, float>> BEATS{ { QStringLiteral("1/16"), 0.0625f }, { QStringLiteral("1/8"), 0.125f },
@@ -221,7 +224,6 @@ snurra_fx_panel::snurra_fx_panel(QWidget *parent, const QString &title) : QWidge
 	m_chain->setToolTip(tr("Two more effects after this one, in a row, each on and turned of its own; the effect's switch and mix are over all three"));
 	m_chain->setCheckable(true);
 	snurra_show_on(m_chain);
-	const snurra_fx::kind_t usual_links[snurra_fx::LINKS] = { snurra_fx::reverb, snurra_fx::low_pass };
 	for (int i = 0; i < snurra_fx::LINKS; ++i) {
 		QToolButton *on = new QToolButton(this);
 		on->setObjectName(QStringLiteral("snurra-fx-link-on-%1").arg(i + 2));
@@ -238,7 +240,7 @@ snurra_fx_panel::snurra_fx_panel(QWidget *parent, const QString &title) : QWidge
 		kind->setAccessibleName(tr("Chained effect %1").arg(i + 2));
 		kind->setToolTip(tr("The chain's effect %1, fed what the one before it made").arg(i + 2));
 		fill(kind);
-		kind->setCurrentIndex(kind->findData(int(usual_links[i])));
+		kind->setCurrentIndex(kind->findData(int(USUAL_LINKS[i])));
 		m_link_kind[i] = kind;
 		snurra_knob *amount = new snurra_knob(this);
 		amount->setObjectName(QStringLiteral("snurra-fx-link-amount-%1").arg(i + 2));
@@ -487,6 +489,96 @@ snurra_fx_panel::snurra_fx_panel(QWidget *parent, const QString &title) : QWidge
 	for (snurra_knob *one : { m_amount, m_param, m_extra, m_bands[0], m_bands[1], m_bands[2] }) connect(one, &QDial::valueChanged, this, &snurra_fx_panel::marks_again);
 	connect(m_beats, &QComboBox::currentIndexChanged, this, &snurra_fx_panel::marks_again);
 	marks_again();
+	/* What a hand sets, kept where the panel is given a place (keep_as). */
+	for (QComboBox *one : { static_cast<QComboBox *>(m_kind), static_cast<QComboBox *>(m_end), static_cast<QComboBox *>(m_beats),
+	                        static_cast<QComboBox *>(m_link_kind[0]), static_cast<QComboBox *>(m_link_kind[1]) })
+		connect(one, &QComboBox::currentIndexChanged, this, &snurra_fx_panel::keep);
+	for (snurra_knob *one : { m_amount, m_param, m_extra, m_bands[0], m_bands[1], m_bands[2], m_link_amount[0], m_link_amount[1] })
+		connect(one, &QDial::valueChanged, this, &snurra_fx_panel::keep);
+	for (QToolButton *one : { m_chain, m_link_on[0], m_link_on[1] }) connect(one, &QToolButton::toggled, this, &snurra_fx_panel::keep);
+}
+
+namespace {
+/* The release's words in the settings, by snurra_fx::release_t. */
+const char *const RELEASE_WORDS[] = { "rings", "brake", "backspin", "echo" };
+const QString BAND_KEYS[3] = { QStringLiteral("low"), QStringLiteral("mid"), QStringLiteral("high") };
+/* The usual of each: the kind first in the list, a beat, the middle. */
+constexpr int USUAL_KNOB = 50, USUAL_BAND = 100;
+}
+
+void snurra_fx_panel::keep_as(const QString &group) {
+	m_kept_group = group;
+	if (group.isEmpty()) return;
+	QSettings kept(QStringLiteral("snurra"), QStringLiteral("snurra"));
+	kept.beginGroup(group);
+	const QStringList keys = kept.allKeys();
+	if (keys.isEmpty()) return;
+	m_reading_kept = true;
+	auto kind_into = [&kept](const QString &key, snurra_choice *list) {
+		if (!kept.contains(key)) return;
+		const QString word = kept.value(key).toString();
+		const snurra_fx::kind_t kind = snurra_fx::kind_named(word.toUtf8().constData());
+		const int at = kind == snurra_fx::none ? -1 : list->findData(int(kind));
+		if (at >= 0) list->setCurrentIndex(at);
+		else qCInfo(fx_panel_log, "the kept effect \"%s\" under %s is none snurra has: the usual kept", qPrintable(word), qPrintable(key));
+	};
+	auto knob_into = [&kept](const QString &key, snurra_knob *knob) {
+		if (kept.contains(key)) knob->setValue(kept.value(key).toInt());
+	};
+	kind_into(QStringLiteral("kind"), m_kind);
+	knob_into(QStringLiteral("amount"), m_amount);
+	knob_into(QStringLiteral("param"), m_param);
+	knob_into(QStringLiteral("extra"), m_extra);
+	for (int part = 0; part < 3; ++part) knob_into(BAND_KEYS[part], m_bands[part]);
+	if (kept.contains(QStringLiteral("beats"))) {
+		const int at = m_beats->findData(kept.value(QStringLiteral("beats")).toFloat());
+		if (at >= 0) m_beats->setCurrentIndex(at);
+	}
+	if (kept.contains(QStringLiteral("release"))) {
+		const QString word = kept.value(QStringLiteral("release")).toString();
+		for (int how = 0; how < int(std::size(RELEASE_WORDS)); ++how)
+			if (word == QLatin1String(RELEASE_WORDS[how])) m_end->setCurrentIndex(m_end->findData(how));
+	}
+	for (int i = 0; i < snurra_fx::LINKS; ++i) {
+		const QString link = QStringLiteral("link%1/").arg(i + 2);
+		kind_into(link + QStringLiteral("kind"), m_link_kind[i]);
+		knob_into(link + QStringLiteral("amount"), m_link_amount[i]);
+		if (kept.value(link + QStringLiteral("on"), false).toBool()) m_link_on[i]->setChecked(true);
+	}
+	/* A phone shows no chain (set_touch): kept for the desk it was set on. */
+	if (kept.value(QStringLiteral("chain"), false).toBool() && !m_touch) show_chain(true);
+	m_reading_kept = false;
+	qCDebug(fx_panel_log, "the effect's settings read from %s: %lld set by a hand", qPrintable(group), (long long)keys.size());
+}
+
+/* What stands away from the usual written, what stands at it forgotten. */
+void snurra_fx_panel::keep() {
+	if (m_kept_group.isEmpty() || m_reading_kept) return;
+	QSettings kept(QStringLiteral("snurra"), QStringLiteral("snurra"));
+	kept.beginGroup(m_kept_group);
+	auto pin = [&kept](const QString &key, bool set, const QVariant &value) {
+		if (set) kept.setValue(key, value);
+		else kept.remove(key);
+	};
+	auto kind_of = [](snurra_choice *list) { return snurra_fx::kind_t(list->currentData().toInt()); };
+	pin(QStringLiteral("kind"), m_kind->currentIndex() != 1, QString::fromUtf8(snurra_fx::word(kind_of(m_kind))));
+	pin(QStringLiteral("amount"), m_amount->value() != USUAL_KNOB, m_amount->value());
+	pin(QStringLiteral("param"), m_param->value() != USUAL_KNOB, m_param->value());
+	pin(QStringLiteral("extra"), m_extra->value() != USUAL_KNOB, m_extra->value());
+	for (int part = 0; part < 3; ++part) pin(BAND_KEYS[part], m_bands[part]->value() != USUAL_BAND, m_bands[part]->value());
+	const float beats = m_beats->currentData().toFloat();
+	pin(QStringLiteral("beats"), beats != 1.0f, beats);
+	const int how = m_end->currentData().toInt();
+	pin(QStringLiteral("release"), how != snurra_fx::release_none && how >= 0 && how < int(std::size(RELEASE_WORDS)),
+	    QLatin1String(how >= 0 && how < int(std::size(RELEASE_WORDS)) ? RELEASE_WORDS[how] : RELEASE_WORDS[0]));
+	/* A phone folds the chain away by itself: what the desk chose stands. */
+	if (!m_touch) pin(QStringLiteral("chain"), chain_shown(), true);
+	for (int i = 0; i < snurra_fx::LINKS; ++i) {
+		const QString link = QStringLiteral("link%1/").arg(i + 2);
+		pin(link + QStringLiteral("kind"), kind_of(m_link_kind[i]) != USUAL_LINKS[i], QString::fromUtf8(snurra_fx::word(kind_of(m_link_kind[i]))));
+		pin(link + QStringLiteral("amount"), m_link_amount[i]->value() != USUAL_KNOB, m_link_amount[i]->value());
+		pin(link + QStringLiteral("on"), m_link_on[i]->isChecked(), true);
+	}
 }
 
 void snurra_fx_panel::marks_again() {

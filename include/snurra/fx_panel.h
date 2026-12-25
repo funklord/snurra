@@ -81,6 +81,14 @@ public:
 	 * boxes (project.md #fx-chain). */
 	void show_chain(bool shown);
 	bool chain_shown() const;
+	/*
+	 * Kept across a start under `group` (`effects/deck_a`, ...): the
+	 * effect chosen, its knobs, beats, parts, release and chain, each
+	 * only where a hand set it away from the usual and forgotten when set
+	 * back (project.md #fx-chain). Read now; from then on written as it
+	 * is turned. Not its switch: a set begins with no effect sounding.
+	 */
+	void keep_as(const QString &group);
 
 protected:
 	void resizeEvent(QResizeEvent *event) override;
@@ -161,6 +169,9 @@ private:
 	snurra_choice *m_link_kind[snurra_fx::LINKS] = {};
 	snurra_knob *m_link_amount[snurra_fx::LINKS] = {};
 	void apply_links(snurra_fx &fx);
+	QString m_kept_group;
+	bool m_reading_kept = false;
+	void keep();
 	snurra_choice *m_beats;
 	QTimer *m_release_end;
 };

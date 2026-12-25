@@ -409,6 +409,7 @@ public:
 		parts.insert(QStringLiteral("layer"), layer);
 		/* Its effects (fx_panel.h), a part of its own for the layouts. */
 		effects = new snurra_fx_panel(this);
+		effects->keep_as(QStringLiteral("effects/deck_") + name.toLower());
 		parts.insert(QStringLiteral("fx"), effects);
 		/* Their drums apart, where a layout has a place for them. */
 		QWidget *drums_part = new QWidget(this);
@@ -3726,6 +3727,7 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 			        return d->engine->master_fx(unit);
 		        },
 		        [this] { return d->engine && d->engine->has_master_fx(); });
+		master_fx->keep_as(QStringLiteral("effects/master"));
 		/* The master's samples what the room hears most. */
 		master_fx->sample = [this](snurra_fx::hit_t hit, int beats) {
 			snurra_tile *loudest = nullptr;

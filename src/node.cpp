@@ -3656,6 +3656,7 @@ void snurra_node::show_master(bool open) {
 		snurra_fx_panel *effects = new snurra_fx_panel(m_master_drawer, tr("master FX"));
 		effects->setObjectName(QStringLiteral("snurra-master-fx"));
 		effects->bind([this](int unit) -> snurra_fx & { return m_engine->master_fx(unit); }, [this] { return m_engine->has_master_fx(); });
+		effects->keep_as(QStringLiteral("effects/player"));
 		effects->on_stop = [this] {
 			/* As its own pause: one asked, the group with it. */
 			for (snurra_tile *tile : QList<snurra_tile *>(m_tiles))

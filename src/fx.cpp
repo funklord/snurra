@@ -56,6 +56,18 @@ snurra_fx_settings snurra_fx::settings() const {
 	now.param = param();
 	for (int part = 0; part < 3; ++part) now.shares[part] = share(part);
 	now.extra = extra();
+	for (int i = 0; i < LINKS; ++i) {
+		const snurra_fx *one = linked(i);
+		if (!one) continue;
+		snurra_fx_settings::link_t &link = now.links[i];
+		link.kind = one->kind();
+		link.on = one->on();
+		link.amount = one->amount();
+		link.beats = one->beats();
+		link.param = one->param();
+		for (int part = 0; part < 3; ++part) link.shares[part] = one->share(part);
+		link.extra = one->extra();
+	}
 	return now;
 }
 
@@ -66,6 +78,20 @@ void snurra_fx::set(const snurra_fx_settings &asked) {
 	set_param(asked.param);
 	for (int part = 0; part < 3; ++part) set_share(part, asked.shares[part]);
 	set_extra(asked.extra);
+	/* The chain: a link made only where one is heard, and one already
+	 * made told what is asked, off included, so it rings out as it does. */
+	for (int i = 0; i < LINKS; ++i) {
+		const snurra_fx_settings::link_t &asked_link = asked.links[i];
+		if (!asked_link.heard() && !linked(i)) continue;
+		snurra_fx &one = link(i);
+		one.set_kind(asked_link.kind);
+		one.set_amount(asked_link.amount);
+		one.set_beats(asked_link.beats);
+		one.set_param(asked_link.param);
+		for (int part = 0; part < 3; ++part) one.set_share(part, asked_link.shares[part]);
+		one.set_extra(asked_link.extra);
+		one.set_on(asked_link.on);
+	}
 	set_on(asked.on);
 }
 

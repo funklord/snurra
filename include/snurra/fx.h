@@ -402,7 +402,25 @@ struct snurra_fx_settings {
 	float param = 0.5f;
 	float shares[3] = { 1, 1, 1 };
 	float extra = 0.5f;
-	bool heard() const { return on && kind != snurra_fx::none; }
+	/* Its chain (snurra_fx::link), each as it stands: none made, none
+	 * on. A render plays it as the room heard it (project.md #fx-chain). */
+	struct link_t {
+		snurra_fx::kind_t kind = snurra_fx::none;
+		bool on = false;
+		float amount = 0.5f;
+		float beats = 1;
+		float param = 0.5f;
+		float shares[3] = { 1, 1, 1 };
+		float extra = 0.5f;
+		bool heard() const { return on && kind != snurra_fx::none; }
+	};
+	link_t links[snurra_fx::LINKS];
+	bool chained() const {
+		for (const link_t &one : links)
+			if (one.heard()) return true;
+		return false;
+	}
+	bool heard() const { return on && (kind != snurra_fx::none || chained()); }
 };
 
 #endif
