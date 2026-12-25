@@ -119,13 +119,13 @@ constexpr int TITLE_ROLE = Qt::UserRole + 5;  /* a file's own: its tag's title, 
 #ifdef CONFIG_SNURRA_KNOWN
 constexpr double SHORTEST_SET_S = 12 * 60;
 #endif
-enum { NAME, ARTIST, BPM, KEY, FOLDER, CATCHY, RELEASED, ALBUM, GENRE, LENGTH, LIKE, PLAYS, PLAYED, ADDED, RATING, COLOUR, COLUMNS };
+enum { NAME, ARTIST, BPM, KEY, FOLDER, CATCHY, RELEASED, ALBUM, GENRE, LENGTH, LIKE, PLAYS, PLAYED, ADDED, RATING, COLOUR, COMMENT, LABEL, REMIXER, BITRATE, TYPE, COLUMNS };
 /* Their names in the settings: library/fields, those chosen, in their
  * order, once the person has chosen. */
-constexpr const char *FIELD[COLUMNS] = { "name", "artist", "bpm", "key", "folder", "catchy", "released", "album", "genre", "length", "like", "plays", "played", "added", "rating", "colour" };
+constexpr const char *FIELD[COLUMNS] = { "name", "artist", "bpm", "key", "folder", "catchy", "released", "album", "genre", "length", "like", "plays", "played", "added", "rating", "colour", "comment", "label", "remixer", "bitrate", "type" };
 const QString FIELDS_KEY = QStringLiteral("library/fields");
 /* How wide each is made, in the letter M: a key is "12A Dbm". */
-constexpr int LETTERS[COLUMNS] = { 20, 12, 4, 7, 12, 6, 7, 12, 8, 4, 7, 4, 8, 8, 5, 6 };
+constexpr int LETTERS[COLUMNS] = { 20, 12, 4, 7, 12, 6, 7, 12, 8, 4, 7, 4, 8, 8, 5, 6, 16, 10, 10, 5, 4 };
 constexpr int LISTED_MOST = 50000;            /* tunes listed */
 constexpr int LOOK_AGAIN_MS = 15000;
 constexpr int LOOKED_AT_MOST = 200000;        /* files looked at, a disk's worth */
@@ -250,8 +250,12 @@ bool fit_for_a_file(const QString &name) {
 /* A row of the list, its name's item first, every column there. */
 QList<QStandardItem *> row_of(QStandardItem *name, const QString &artist, const QString &where) {
 	QList<QStandardItem *> row{ name };
+	/* Its type, as rekordbox's Kind and Serato's: the file's own suffix,
+	 * FLAC, MP3, WAV -- what a DJ asks of it, lossless or not, without
+	 * opening it. */
+	const QString type = QFileInfo(name->data(PATH_ROLE).toString()).suffix().toUpper();
 	for (int column = NAME + 1; column < COLUMNS; ++column)
-		row << new QStandardItem(column == ARTIST ? artist : column == FOLDER ? where : QString());
+		row << new QStandardItem(column == ARTIST ? artist : column == FOLDER ? where : column == TYPE ? type : QString());
 	return row;
 }
 
@@ -410,7 +414,10 @@ protected:
 		                     + sourceModel()->index(row, ARTIST, parent).data().toString() + QLatin1Char(' ')
 		                     + sourceModel()->index(row, RELEASED, parent).data().toString() + QLatin1Char(' ')
 		                     + sourceModel()->index(row, ALBUM, parent).data().toString() + QLatin1Char(' ')
-		                     + sourceModel()->index(row, GENRE, parent).data().toString();
+		                     + sourceModel()->index(row, GENRE, parent).data().toString() + QLatin1Char(' ')
+		                     + sourceModel()->index(row, LABEL, parent).data().toString() + QLatin1Char(' ')
+		                     + sourceModel()->index(row, REMIXER, parent).data().toString() + QLatin1Char(' ')
+		                     + sourceModel()->index(row, COMMENT, parent).data().toString();
 		const QModelIndex mix = sourceModel()->index(row, NAME, parent);
 		for (int track = 0; track < sourceModel()->rowCount(mix); ++track) text += QLatin1Char(' ') + sourceModel()->index(track, NAME, mix).data().toString();
 		auto finds = [&](const term &one) {
@@ -428,9 +435,10 @@ protected:
 					/* By its word, or as it is shown. */
 					const QString word = sourceModel()->index(row, COLOUR, parent).data(COLOUR_ROLE).toString();
 					found = !word.isEmpty() && (word.compare(one.text, Qt::CaseInsensitive) == 0 || value.compare(one.text, Qt::CaseInsensitive) == 0);
-				} else if (one.column == PLAYS || one.column == RATING || dated(one.column)) {
+				} else if (one.column == PLAYS || one.column == RATING || one.column == BITRATE || dated(one.column)) {
 					/* By the number behind the text: never played is 0
-					 * plays, and no moment at all. */
+					 * plays, and no moment at all; a rate not known is
+					 * none, not 0. */
 					const QVariant number = sourceModel()->index(row, one.column, parent).data(KEY_ROLE);
 					const double at = number.toDouble();
 					found = (one.column == PLAYS || one.column == RATING || at > 0) && at >= one.from && at <= one.to;
@@ -466,7 +474,7 @@ protected:
 		}
 		/* Played, last played and added by their numbers: never played,
 		 * none, as a tune with no tempo is. */
-		if (column == PLAYS || column == PLAYED || column == ADDED || column == RATING || column == COLOUR) {
+		if (column == PLAYS || column == PLAYED || column == ADDED || column == RATING || column == COLOUR || column == BITRATE) {
 			const QVariant x = left.data(KEY_ROLE), y = right.data(KEY_ROLE);
 			const qint64 m = x.toLongLong(), n = y.toLongLong();
 			if ((m > 0) != (n > 0)) return (sortOrder() == Qt::AscendingOrder) == (n <= 0);
@@ -485,7 +493,7 @@ protected:
 			const int p = snurra_key_order(left.data(KEY_ROLE).isValid() ? left.data(KEY_ROLE).toInt() : -1);
 			const int q = snurra_key_order(right.data(KEY_ROLE).isValid() ? right.data(KEY_ROLE).toInt() : -1);
 			if (column == KEY && p != q) return p < q;
-		} else if (column == NAME || column == ARTIST || column == ALBUM || column == GENRE) {
+		} else if (column == NAME || column == ARTIST || column == ALBUM || column == GENRE || column == COMMENT || column == LABEL || column == REMIXER || column == TYPE) {
 			const int words = m_counting.compare(left.data().toString(), right.data().toString());
 			if (words != 0) return words < 0;
 		}
@@ -495,7 +503,7 @@ protected:
 private:
 	QList<term> m_terms;
 	QList<term> m_kept;   /* a smart playlist's */
-	static bool numeric(int column) { return column == BPM || column == CATCHY || column == RELEASED || column == LIKE || column == PLAYS || column == RATING || dated(column); }
+	static bool numeric(int column) { return column == BPM || column == CATCHY || column == RELEASED || column == LIKE || column == PLAYS || column == RATING || column == BITRATE || dated(column); }
 	static bool dated(int column) { return column == PLAYED || column == ADDED; }
 	/* Words at spaces, a quoted run one word without its quotes. */
 	static QStringList split(const QString &words) {
@@ -1165,11 +1173,12 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 	m_search->setAccessibleName(tr("Search the music"));
 	m_search->setToolTip(tr("Every word found in a tune's name, artist, folder, album, genre or year. \"Two words\" in quotes as they stand, "
 	                        "-word without it, and in one column: artist:name, key:8A, key:~8A for what mixes with it, bpm:124, bpm:120-128, bpm:>120, released:1990-1999, catchy:>=60, "
-	                        "plays:>3, played:<30d (within 30 days), -played:<1y, added:<2w, added:2026-12, rating:>=4, colour:red"));
+	                        "plays:>3, played:<30d (within 30 days), -played:<1y, added:<2w, added:2026-12, rating:>=4, colour:red, comment:word, label:name, remixer:name, bitrate:>256, type:flac"));
 	m_search->setClearButtonEnabled(true);
 	QPushButton *choose = new QPushButton(tr("Folder..."), this);
 	m_model = new QStandardItemModel(0, COLUMNS, this);
-	m_model->setHorizontalHeaderLabels({ tr("Name"), tr("Artist"), tr("BPM"), tr("Key"), tr("Folder"), tr("Catchy"), tr("Released"), tr("Album"), tr("Genre"), tr("Length"), tr("Sounds like"), tr("Plays"), tr("Last played"), tr("Added"), tr("Rating"), tr("Colour") });
+	m_model->setHorizontalHeaderLabels({ tr("Name"), tr("Artist"), tr("BPM"), tr("Key"), tr("Folder"), tr("Catchy"), tr("Released"), tr("Album"), tr("Genre"), tr("Length"), tr("Sounds like"), tr("Plays"), tr("Last played"), tr("Added"), tr("Rating"), tr("Colour"),
+	                                    tr("Comment"), tr("Label"), tr("Remixer"), tr("Bitrate"), tr("Type") });
 	/* What has come into the folder meanwhile: looked for while the list is
 	 * in sight, and at once when its window is come back to (event). */
 	QTimer *again = new QTimer(this);
@@ -2612,7 +2621,7 @@ bool tags_of(const QString &path, snurra_tags &tags) {
 	const QDateTime born = file.birthTime().isValid() ? file.birthTime() : file.lastModified();
 	tags.added_ms = born.isValid() ? born.toMSecsSinceEpoch() : 0;
 	const bool told_kind = tags.video >= 0 && (tags.video == 1) != snurra_video_by_name(path);
-	return told_kind || !tags.title.isEmpty() || !tags.artist.isEmpty() || !tags.released.isEmpty() || !tags.album.isEmpty() || !tags.genre.isEmpty() || tags.length_us > 0 || tags.chapters.size() > 1 || tags.bpm > 0 || tags.key >= 0 || tags.sounds_like > 0;
+	return told_kind || !tags.title.isEmpty() || !tags.artist.isEmpty() || !tags.released.isEmpty() || !tags.album.isEmpty() || !tags.genre.isEmpty() || !tags.comment.isEmpty() || !tags.label.isEmpty() || !tags.remixer.isEmpty() || tags.bitrate_kbps > 0 || tags.length_us > 0 || tags.chapters.size() > 1 || tags.bpm > 0 || tags.key >= 0 || tags.sounds_like > 0;
 }
 
 qint64 changed_at(const QString &path) {
@@ -3002,6 +3011,19 @@ void snurra_library::tagged(const std::vector<std::pair<QString, snurra_tags>> &
 		}
 		if (QStandardItem *released = m_model->item(name->row(), RELEASED); released && !tags.released.isEmpty()) released->setText(tags.released);
 		if (QStandardItem *album = m_model->item(name->row(), ALBUM); album && !tags.album.isEmpty()) album->setText(tags.album);
+		/* A comment on one line, whole in its tooltip: some carry a
+		 * paragraph, or a shop's address. */
+		if (QStandardItem *comment = m_model->item(name->row(), COMMENT); comment && !tags.comment.isEmpty()) {
+			comment->setText(QString(tags.comment).replace(QLatin1Char('\n'), QLatin1Char(' ')).simplified());
+			comment->setToolTip(tags.comment);
+		}
+		if (QStandardItem *label = m_model->item(name->row(), LABEL); label && !tags.label.isEmpty()) label->setText(tags.label);
+		if (QStandardItem *remixer = m_model->item(name->row(), REMIXER); remixer && !tags.remixer.isEmpty()) remixer->setText(tags.remixer);
+		if (QStandardItem *rate = m_model->item(name->row(), BITRATE); rate && tags.bitrate_kbps > 0 && rate->data(KEY_ROLE).toInt() != tags.bitrate_kbps) {
+			rate->setText(QString::number(tags.bitrate_kbps));
+			rate->setData(tags.bitrate_kbps, KEY_ROLE);
+			rate->setToolTip(tr("%1 kbit/s").arg(tags.bitrate_kbps));
+		}
 		/* Given by hand over the file's own tag, which may well be wrong. The
 		 * genre heard is only told, in the tooltip: on the holder's tunes it
 		 * named 47 of 255 and agreed with the tag for 33, and its mistakes
@@ -3525,7 +3547,8 @@ void snurra_library::fit_columns() {
 		/* In a playlist that sort is its own order, kept however narrow. */
 		if (narrow && header->sortIndicatorSection() == FOLDER && crate().isEmpty()) m_view->sortByColumn(NAME, Qt::AscendingOrder);
 		header->setSectionHidden(CATCHY, narrow);
-		for (int column : { ALBUM, GENRE, LENGTH, LIKE, PLAYS, PLAYED, ADDED, COLOUR }) header->setSectionHidden(column, true);   /* once asked for */
+		for (int column : { ALBUM, GENRE, LENGTH, LIKE, PLAYS, PLAYED, ADDED, COLOUR, COMMENT, LABEL, REMIXER, BITRATE, TYPE })
+			header->setSectionHidden(column, true);   /* once asked for */
 		header->setSectionHidden(RELEASED, width - fixed - letter * LETTERS[RELEASED] < letter * 20);
 		/* The stars where there is room for them too: the colour is before
 		 * the name already. */

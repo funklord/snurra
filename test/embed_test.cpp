@@ -213,6 +213,7 @@ private slots:
 	void a_smart_playlist_started_in_waits_for_its_tunes_tags();
 	void the_library_lists_the_tunes_that_mix_with_the_one_chosen();
 	void the_preparation_list_is_filled_by_a_key_and_keeps_its_order();
+	void the_library_reads_comment_label_remixer_bitrate_and_type();
 	void a_file_dropped_on_a_tile_takes_its_place();
 	void a_tile_dropped_on_another_trades_places();
 	void the_tempo_reaches_16_and_snaps_to_the_middle();
@@ -5233,6 +5234,119 @@ void embed_test::the_preparation_list_is_filled_by_a_key_and_keeps_its_order() {
 	out->trigger();
 	QCOMPARE(snurra_playlist(file, 100), QStringList({ at("c.wav"), at("d.wav") }));
 	QTRY_COMPARE(library.shown(), QStringList({ at("c.wav"), at("d.wav") }));
+}
+
+/*
+ * Comment, label, remixer, bitrate and type (library.h, source.h): read
+ * from the tags as album is -- an ID3 chunk in a WAV here, COMM, TPUB and
+ * TPE4 -- the type from the file's name; hidden until asked for, searched
+ * by comment:, label:, remixer:, bitrate:>256, type:wav, and the first
+ * three by a word anywhere.
+ */
+void embed_test::the_library_reads_comment_label_remixer_bitrate_and_type() {
+	/* An ID3v2.4 tag, frames of UTF-8 text, as a WAV's "id3 " chunk. */
+	auto tagged = [](const QByteArray &comment, const QByteArray &label, const QByteArray &remixer, quint32 rate) {
+		auto synchsafe = [](quint32 n) {
+			QByteArray out(4, '\0');
+			for (int i = 0; i < 4; ++i) out[3 - i] = char((n >> (7 * i)) & 0x7f);
+			return out;
+		};
+		auto frame = [&](const char *id, const QByteArray &body) { return QByteArray(id) + synchsafe(quint32(body.size())) + QByteArray(2, '\0') + body; };
+		QByteArray frames = frame("COMM", QByteArray("\x03" "eng", 4) + QByteArray(1, '\0') + comment) + frame("TPUB", QByteArray(1, '\x03') + label)
+		                    + frame("TPE4", QByteArray(1, '\x03') + remixer);
+		const QByteArray id3 = QByteArray("ID3\x04\x00\x00", 6) + synchsafe(quint32(frames.size())) + frames;
+		QByteArray wav = make_wav(4800);
+		/* The sound's rate and its bytes a second, 16 bits and two
+		 * channels: 48000 is 1536 kbit/s, 8000 256. */
+		const quint32 bytes = rate * 4;
+		std::memcpy(wav.data() + 24, &rate, 4);
+		std::memcpy(wav.data() + 28, &bytes, 4);
+		const quint32 size = quint32(id3.size());
+		wav += "id3 ";
+		wav.append(reinterpret_cast<const char *>(&size), 4);
+		wav += id3;
+		if (id3.size() % 2) wav += '\0';
+		const quint32 riff = quint32(wav.size() - 8);
+		std::memcpy(wav.data() + 4, &riff, 4);
+		return wav;
+	};
+	QTemporaryDir dir;
+	const struct {
+		const char *file, *comment, *label, *remixer;
+		quint32 rate;
+	} tunes[] = {
+		{ "one.wav", "Peak time, big room", "Warp", "Aphex Twin", 48000 },
+		{ "two.wav", "Warm up", "Ninja Tune", "Bonobo", 8000 },
+		{ "three.wav", "", "", "", 48000 },
+	};
+	for (const auto &tune : tunes) {
+		QFile out(dir.filePath(QLatin1String(tune.file)));
+		QVERIFY(out.open(QIODevice::WriteOnly));
+		out.write(*tune.comment ? tagged(tune.comment, tune.label, tune.remixer, tune.rate) : make_wav(4800));
+	}
+	const snurra_tags read = snurra_read_tags(dir.filePath(QStringLiteral("one.wav")));
+	QCOMPARE(read.comment, QStringLiteral("Peak time, big room"));
+	QCOMPARE(read.label, QStringLiteral("Warp"));
+	QCOMPARE(read.remixer, QStringLiteral("Aphex Twin"));
+	QCOMPARE(read.bitrate_kbps, 1536);
+	snurra_library library(dir.path());
+	library.set_view(snurra_library::list_view);
+	library.resize(1000, 500);
+	library.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&library));
+	QTRY_VERIFY_WITH_TIMEOUT(!library.loading() && library.shown().size() == 3, 5000);
+	QTreeView *view = library.findChild<QTreeView *>();
+	QAbstractItemModel *model = view->model();
+	enum { COMMENT = 16, LABEL = 17, REMIXER = 18, BITRATE = 19, TYPE = 20 };
+	const QStringList heads{ QStringLiteral("Comment"), QStringLiteral("Label"), QStringLiteral("Remixer"), QStringLiteral("Bitrate"), QStringLiteral("Type") };
+	for (int column = COMMENT; column <= TYPE; ++column) {
+		QCOMPARE(model->headerData(column, Qt::Horizontal).toString(), heads.at(column - COMMENT));
+		QVERIFY(view->header()->isSectionHidden(column));
+	}
+	auto cell = [&](const char *file, int column) {
+		const QString path = dir.filePath(QLatin1String(file));
+		for (int row = 0; row < model->rowCount(); ++row)
+			if (model->index(row, 0).data(Qt::UserRole + 1).toString() == path) return model->index(row, column).data().toString();
+		return QStringLiteral("(not listed)");
+	};
+	QTRY_COMPARE(cell("two.wav", LABEL), QStringLiteral("Ninja Tune"));
+	QCOMPARE(cell("one.wav", COMMENT), QStringLiteral("Peak time, big room"));
+	QCOMPARE(cell("one.wav", REMIXER), QStringLiteral("Aphex Twin"));
+	QCOMPARE(cell("two.wav", BITRATE), QStringLiteral("256"));
+	QCOMPARE(cell("three.wav", TYPE), QStringLiteral("WAV"));
+	auto found = [&](const char *typed) {
+		library.set_search(QString::fromUtf8(typed));
+		QStringList all = library.shown();
+		for (QString &one : all) one = QFileInfo(one).completeBaseName();
+		all.sort();
+		return all.join(QLatin1Char('|'));
+	};
+	QCOMPARE(found("label:warp"), QStringLiteral("one"));
+	QCOMPARE(found("remixer:bonobo"), QStringLiteral("two"));
+	QCOMPARE(found("comment:\"warm up\""), QStringLiteral("two"));
+	QCOMPARE(found("ninja"), QStringLiteral("two"));   /* a word anywhere */
+	QCOMPARE(found("bitrate:>256"), QStringLiteral("one|three"));
+	QCOMPARE(found("bitrate:<=256"), QStringLiteral("two"));
+	QCOMPARE(found("type:wav"), QStringLiteral("one|three|two"));
+	QCOMPARE(found("type:flac"), QString());
+	library.set_search(QString());
+	/* Sorted by the rate as a number. */
+	view->sortByColumn(BITRATE, Qt::AscendingOrder);
+	QCOMPARE(QFileInfo(library.shown().value(0)).completeBaseName(), QStringLiteral("two"));
+	/* Asked for from the header's menu, kept by name. */
+	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("library/fields")); });
+	bool seen = false;
+	QTimer::singleShot(100, [&] {
+		QMenu *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+		if (!menu) return;
+		seen = true;
+		if (QAction *label = menu->findChild<QAction *>(QStringLiteral("snurra-field-label"))) label->trigger();
+		menu->close();
+	});
+	emit view->header()->customContextMenuRequested(QPoint(5, 5));
+	QTRY_VERIFY(seen);
+	QVERIFY(!view->header()->isSectionHidden(LABEL));
+	QVERIFY(QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("library/fields")).toString().contains(QLatin1String("label")));
 }
 
 /*

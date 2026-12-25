@@ -241,6 +241,11 @@ struct snurra_tags {
 	 * "1996-05-20"; the first release's where they tell both. */
 	QString released;
 	QString album, genre;
+	/* As the tags have them: a comment (ID3's COMM, Vorbis' COMMENT), the
+	 * record label (TPUB, LABEL, ORGANIZATION) and who remixed it (TPE4,
+	 * REMIXER, MIXARTIST). */
+	QString comment, label, remixer;
+	int bitrate_kbps = 0;   /* the sound's, as its header says; 0 unknown */
 	QString genre_by_hand;   /* a genre a person gave it, beside it (beside.h); shown over `genre` */
 	QString genre_heard;     /* the genre heard (genre.h), where one stands out; and by how much */
 	double genre_heard_sure = 0;

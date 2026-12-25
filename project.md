@@ -4165,6 +4165,31 @@ at home and plays later, and Traktor's and rekordbox's keep theirs too.
 Tested in `the_preparation_list_is_filled_by_a_key_and_keeps_its_order`
 (with Ctrl+P not bound, it fails: the list empty, not c and a).
 
+**Comment, label, remixer, bitrate and type (2026-12-25)** {#library-tag-columns}
+Status:  settled 2026-12-25
+Decides: tag-columns
+
+Five columns all six programs have, hidden until the header's menu shows
+them (the list is full at a laptop's width already), read where album
+and genre are (`snurra_read_tags`) and kept with them in the store --
+`TAGS_VERSION` and `ROWS_VERSION` 2, so every tune's tags are read once
+again. **Comment**: FFmpeg's `comment` (ID3's COMM, Vorbis' COMMENT,
+RIFF's ICMT), else `description`; on one line in the list, whole in its
+tooltip. **Label**: `label`, else `publisher` (ID3's TPUB), else
+`organization` (Vorbis' ORGANIZATION). **Remixer**: `remixer`,
+`mixartist`, else ID3's `TPE4`, which FFmpeg passes on under its own
+name. **Bitrate**: the sound stream's, in kbit/s, else the file's --
+a film's would count its picture -- and none where neither says (a
+FLAC's header often does not: rekordbox shows it blank too).
+**Type**: the file's suffix, FLAC, MP3, WAV -- what a DJ asks, lossless
+or not, without opening it -- as rekordbox's Kind and Serato's Type.
+Searched by `comment:`, `label:`, `remixer:`, `bitrate:>256` (a rate not
+known is no number, so not under 128), `type:flac`, and the first three
+by any word typed, as album and genre are. Sorted as words, the rate as
+a number. Tested in
+`the_library_reads_comment_label_remixer_bitrate_and_type` (with TPUB's
+`publisher` not read, it fails: no label).
+
 **Open, the holder's (2026-12-24): the browser beside the foremost DJ
 programs** {#browser-beside-others}
 Status:  open
@@ -4203,8 +4228,8 @@ first, with a cost:**
 5. A preparation list (Traktor, Serato, Engine) -- **done 2026-12-25**
    (#prepare-list), Ctrl+P, those played kept and marked until taken
    out in one press.
-6. Comment, label, remixer, bitrate and file type columns (all) -- read
-   by the tag reader where it reads album; half a day.
+6. Comment, label, remixer, bitrate and file type columns (all) --
+   **done 2026-12-25** (#library-tag-columns), searched by each.
 7. Playlist folders (subcrates: Serato, rekordbox, Traktor) -- folders
    under the playlists' folder; a day.
 8. Energy level (Mixed In Key, Engine DJ's) -- a scan step; days, and

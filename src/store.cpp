@@ -26,7 +26,7 @@ namespace {
 
 /* What is kept of a tune's tags: raised when the reading of them would
  * read more or otherwise, so all are read again. */
-constexpr int TAGS_VERSION = 1;
+constexpr int TAGS_VERSION = 2;   /* 2: comment, label, remixer, bitrate */
 
 /* The file as it is now: its size and time, and a cue sheet's beside it,
  * which gives a mix its chapters. */
@@ -43,7 +43,8 @@ QJsonObject json_of(const snurra_tags &tags) {
 	QJsonArray chapters;
 	for (const snurra_chapter &one : tags.chapters) chapters << QJsonArray{ double(one.start_us), one.title };
 	return QJsonObject{ { "title", tags.title }, { "artist", tags.artist }, { "released", tags.released }, { "album", tags.album }, { "genre", tags.genre },
-		                { "length_us", double(tags.length_us) }, { "chapters", chapters }, { "lyrics", tags.lyrics }, { "video", tags.video } };
+		                { "length_us", double(tags.length_us) }, { "chapters", chapters }, { "lyrics", tags.lyrics }, { "video", tags.video },
+		                { "comment", tags.comment }, { "label", tags.label }, { "remixer", tags.remixer }, { "bitrate_kbps", tags.bitrate_kbps } };
 }
 
 snurra_tags tags_of(const QJsonObject &json) {
@@ -60,6 +61,10 @@ snurra_tags tags_of(const QJsonObject &json) {
 	}
 	tags.lyrics = json.value(QLatin1String("lyrics")).toString();
 	tags.video = json.value(QLatin1String("video")).toInt(-1);
+	tags.comment = json.value(QLatin1String("comment")).toString();
+	tags.label = json.value(QLatin1String("label")).toString();
+	tags.remixer = json.value(QLatin1String("remixer")).toString();
+	tags.bitrate_kbps = json.value(QLatin1String("bitrate_kbps")).toInt();
 	return tags;
 }
 
@@ -88,7 +93,7 @@ QJsonObject row_of(const snurra_tags &tags) {
 
 #ifdef SNURRA_STORE
 /* Raised when a row would hold more, or otherwise. */
-constexpr int ROWS_VERSION = 1;
+constexpr int ROWS_VERSION = 2;   /* 2: as TAGS_VERSION */
 
 snurra_tags tags_of_row(const QJsonObject &row) {
 	snurra_tags tags = tags_of(row);

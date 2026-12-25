@@ -1256,7 +1256,21 @@ snurra_tags snurra_read_tags(const QString &path) {
 		const AVDictionary *from = i == 0 ? format->metadata : format->streams[i - 1]->metadata;
 		if (tags.album.isEmpty()) tags.album = take(from, "album");
 		if (tags.genre.isEmpty()) tags.genre = take(from, "genre");
+		/* FFmpeg's names where it maps a tag, the container's own where it
+		 * does not (ID3's TPE4 stays TPE4); case aside, as av_dict_get. */
+		for (const char *key : { "comment", "description" })
+			if (tags.comment.isEmpty()) tags.comment = take(from, key);
+		for (const char *key : { "label", "publisher", "organization" })
+			if (tags.label.isEmpty()) tags.label = take(from, key);
+		for (const char *key : { "remixer", "mixartist", "TPE4", "remixed_by" })
+			if (tags.remixer.isEmpty()) tags.remixer = take(from, key);
 	}
+	/* The sound's own rate where its stream says it, else the file's
+	 * (a film's would count its picture). */
+	for (unsigned i = 0; i < format->nb_streams && tags.bitrate_kbps <= 0; ++i)
+		if (format->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_AUDIO && format->streams[i]->codecpar->bit_rate > 0)
+			tags.bitrate_kbps = int((format->streams[i]->codecpar->bit_rate + 500) / 1000);
+	if (tags.bitrate_kbps <= 0 && format->bit_rate > 0) tags.bitrate_kbps = int((format->bit_rate + 500) / 1000);
 	/* On the stream, as its header gives it: the container's own is worked
 	 * out only by probing every stream, which a list does not wait for. */
 	if (format->duration > 0) tags.length_us = format->duration;   /* AV_TIME_BASE: microseconds */
