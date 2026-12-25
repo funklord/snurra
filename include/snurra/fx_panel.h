@@ -99,6 +99,11 @@ private:
 	 * what is in them is a finger's or a mouse's.
 	 */
 	QWidget *m_effect_box = nullptr, *m_knob_box = nullptr;
+	/* The pads', the chain's and the reset's buttons, a desk's alone: a
+	 * box apart from the knobs, so a deck too narrow for both has them on
+	 * a line of their own, not every button of the knobs' box cut (seen
+	 * at 412 wide, "reset" 37 of the 44 it asks, 2026-12-25). */
+	QWidget *m_tool_box = nullptr;
 	QWidget *m_roll_box = nullptr, *m_hold_box = nullptr, *m_band_box = nullptr;
 	QVBoxLayout *m_unit_lines = nullptr, *m_pad_lines = nullptr;
 	/* Where each list of boxes broke into lines, last placed. */

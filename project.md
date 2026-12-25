@@ -3183,11 +3183,16 @@ screen in snurra's own layout:** the window asked 1072 px, now 866.
 With four, each deck is laid out as `layout/snurra-four.ui` has one --
 its tools under its title, beside the tempo's numbers, where a row of
 their own was; its tile's bar (the name it is dragged by, stems, close)
-beside its effects; its jumps beside its position, under the tile --
-and four lanes of waveform ask 26 px each, not 40. The pads and the key
-row stay in the tile. With two, a deck is snurra.ui's as before: folded
-so at 1200 px, its tools and effects each flowed onto two lines, taller
-than the rows they replaced. Tested in
+beside its title, where the head's first row had room; its jumps beside
+its position, under the tile -- and four lanes of waveform ask 26 px
+each, not 40. The bar was beside the effects until the effects grew: the
+release choice (73 px) put the effect's box and its knobs' (432 px) past
+the 425 the bar left them, and the chain made it 477, so each deck's
+effects took a second line and four decks asked 932 px (2026-12-25).
+Beside the title the effects have the deck's width to its tempo. The
+pads and the key row stay in the tile. With two, a deck is snurra.ui's
+as before: folded so at 1200 px, its tools and effects each flowed onto
+two lines, taller than the rows they replaced. Tested in
 `a_decks_head_counts_the_beat_in_its_phrase_and_to_what_comes`,
 `every_head_says_which_deck_leads_the_sync_and_it_locks`,
 `a_decks_head_shows_its_tempo_range_and_key_lock`,
@@ -7385,6 +7390,14 @@ with what it would cost:
   unit has a **reset**, as a follower's: its knobs, beats and parts back
   as made, offered only while one is turned; a finger's reset is a knob
   tapped twice, the phone's row having no room for one more button.
+  The pads', chain's and reset's buttons are a box of their own beside
+  the knobs', so a deck too narrow for both puts them on the next line:
+  in one box, at 412 wide with two decks, the reset had 37 of its 44 px
+  and the chain 29 of 45. Only where that line holds them whole: on one
+  narrower still they stay beside the knobs, as in one box -- a phone's
+  sections are measured by the panel as a desk's before it is a
+  finger's, and with the buttons on a third line there they narrowed,
+  wrapped and cut the phone's controls.
   Tested in `an_effects_knobs_say_their_values_and_reset` and in
   `the_panel_plays_its_pads_and_keeps_only_what_is_changed`.
 - **Sweep and pitch on the channel's knob** (`snurra_fx::play_colour`,

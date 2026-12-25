@@ -533,10 +533,12 @@ static QWidget *box_of(QWidget *parent, const QList<QList<QWidget *>> &rows, QWi
 
 /*
  * `boxes` on lines of `lines`, in order, as many to a line as fit whole in
- * `width`; one wider than a line has a line of its own. Where they break
- * is returned, and nothing is moved where it breaks as `was` did unless
- * `again`: a line laid out anew loses nothing, but a resize must not
- * relay itself for ever.
+ * `width`; one wider than a line has a line of its own -- but one marked
+ * "snurra_follows" stays beside the box before it where it would not fit
+ * whole even on its own line, cut there with it, as when they were one
+ * box. Where they break is returned, and nothing is moved where it breaks
+ * as `was` did unless `again`: a line laid out anew loses nothing, but a
+ * resize must not relay itself for ever.
  */
 QList<int> snurra_fx_panel::place_boxes(QVBoxLayout *lines, const QList<QWidget *> &boxes, int width, const QList<int> &was, bool again) {
 	QList<int> breaks;
@@ -545,7 +547,8 @@ QList<int> snurra_fx_panel::place_boxes(QVBoxLayout *lines, const QList<QWidget 
 	for (int i = 0; i < boxes.size(); ++i) {
 		if (boxes[i]->isHidden()) continue;
 		const int wide = boxes[i]->sizeHint().width();
-		if (used > 0 && used + gap + wide > width) {
+		const bool follows = boxes[i]->property("snurra_follows").toBool() && wide > width;
+		if (used > 0 && used + gap + wide > width && !follows) {
 			breaks << i;
 			used = 0;
 		}
@@ -574,7 +577,7 @@ QList<int> snurra_fx_panel::place_boxes(QVBoxLayout *lines, const QList<QWidget 
 /* The boxes on lines for the width it has; `again` lays them out anew. */
 void snurra_fx_panel::flow(bool again) {
 	const int width = std::max(1, this->width() > 1 ? this->width() : sizeHint().width());
-	QList<QWidget *> units{ m_effect_box, m_knob_box };
+	QList<QWidget *> units{ m_effect_box, m_knob_box, m_tool_box };
 	const bool chained = chain_shown();
 	for (QWidget *box : m_link_box) {
 		box->setVisible(chained);
@@ -598,7 +601,13 @@ void snurra_fx_panel::arrange() {
 	if (!m_effect_box) {
 		m_effect_box = box_of(this, { { m_on, m_kind, m_end } }, m_kind);
 		m_effect_box->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
-		m_knob_box = box_of(this, { { m_amount, m_param, m_extra, m_beats, m_open, m_chain, m_reset } });
+		m_knob_box = box_of(this, { { m_amount, m_param, m_extra, m_beats } });
+		m_tool_box = box_of(this, { { m_open, m_chain, m_reset } });
+		/* Apart only where that gives them their room: on a line too
+		 * narrow even for them a phone's sections, measured by the
+		 * panel as a desk's before it is a finger's, narrowed and
+		 * wrapped, the buttons on a line of their own (2026-12-25). */
+		m_tool_box->setProperty("snurra_follows", true);
 		for (int i = 0; i < snurra_fx::LINKS; ++i) m_link_box[i] = box_of(this, { { m_link_on[i], m_link_kind[i], m_link_amount[i] } }, m_link_kind[i]);
 		/* The rolls with their word, the pads -- reverse and gate held,
 		 * brake, backspin and echo out to end -- and the parts the
@@ -699,6 +708,8 @@ void snurra_fx_panel::arrange() {
 	/* Nor for the chain: its two boxes are two lines more of a phone's. */
 	m_chain->setVisible(!m_touch);
 	if (m_touch && m_chain->isChecked()) m_chain->setChecked(false);
+	/* And so no frame of theirs, empty. */
+	m_tool_box->setVisible(!m_touch);
 	flow(true);
 }
 

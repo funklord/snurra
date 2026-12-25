@@ -2,8 +2,10 @@
 <!--
  snurra's own deck for four decks (project.md sec 3f): snurra.ui's view,
  its decks folded to fit a 900-high screen: a deck's rarely pressed tools
- under its title, its tile's bar beside its effects, its jumps beside its
- position under the tile. Only its "decks" is read, and only while
+ under its title, its tile's bar beside its title, its jumps beside its
+ position under the tile. The bar was beside its effects, and from the
+ release choice and the chain on, the effects took two lines there
+ (2026-12-25). Only its "decks" is read, and only while
  snurra.ui is the layout and there are four decks; it is no layout of its
  own in the menu. With two, a deck is snurra.ui's, its rows one under
  another, where they have the width.
@@ -46,7 +48,14 @@
           <property name="horizontalSpacing"><number>8</number></property>
           <property name="verticalSpacing"><number>0</number></property>
           <item row="0" column="0">
-           <widget class="QWidget" name="title" native="true"/>
+           <layout class="QHBoxLayout" name="title_bar" stretch="1,0">
+            <item>
+             <widget class="QWidget" name="title" native="true"/>
+            </item>
+            <item>
+             <widget class="QWidget" name="bar" native="true"/>
+            </item>
+           </layout>
           </item>
           <item row="1" column="0">
            <widget class="QWidget" name="tools" native="true"/>
@@ -66,14 +75,7 @@
          </layout>
         </item>
         <item>
-         <layout class="QHBoxLayout" name="deck_fx" stretch="1,0">
-          <item>
-           <widget class="QWidget" name="fx" native="true"/>
-          </item>
-          <item>
-           <widget class="QWidget" name="bar" native="true"/>
-          </item>
-         </layout>
+         <widget class="QWidget" name="fx" native="true"/>
         </item>
         <item>
          <widget class="QWidget" name="tile" native="true"/>
