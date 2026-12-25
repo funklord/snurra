@@ -216,6 +216,7 @@ private slots:
 	void the_library_reads_comment_label_remixer_bitrate_and_type();
 	void playlists_are_kept_in_folders_made_from_the_menu();
 	void the_nights_history_is_written_as_a_tracklist_with_its_times();
+	void the_librarys_text_is_zoomed_by_the_keys_and_kept_once_chosen();
 	void a_file_dropped_on_a_tile_takes_its_place();
 	void a_tile_dropped_on_another_trades_places();
 	void the_tempo_reaches_16_and_snaps_to_the_middle();
@@ -5562,6 +5563,85 @@ void embed_test::the_nights_history_is_written_as_a_tracklist_with_its_times() {
 	QMenu *write = menu->findChild<QMenu *>(QStringLiteral("snurra-write-tracklist"));
 	QVERIFY(write);
 	for (const char *one : { "snurra-tracklist-text", "snurra-tracklist-csv", "snurra-tracklist-m3u8" }) QVERIFY(write->findChild<QAction *>(QLatin1String(one)));
+}
+
+/*
+ * The library's text size (library.h, #browser-zoom): Ctrl++ and Ctrl+-
+ * scale the list's letters, its header's and its columns with them, and
+ * keep the size; Ctrl+0 follows the desktop's again and keeps nothing.
+ * A library never zoomed writes nothing.
+ */
+void embed_test::the_librarys_text_is_zoomed_by_the_keys_and_kept_once_chosen() {
+	QSettings settings(QStringLiteral("snurra"), QStringLiteral("snurra"));
+	const QVariant had = settings.value(QStringLiteral("library/zoom"));
+	settings.remove(QStringLiteral("library/zoom"));
+	auto clean = qScopeGuard([had] {
+		QSettings back(QStringLiteral("snurra"), QStringLiteral("snurra"));
+		if (had.isValid()) back.setValue(QStringLiteral("library/zoom"), had);
+		else back.remove(QStringLiteral("library/zoom"));
+	});
+	QTemporaryDir dir;
+	for (const char *one : { "a.wav", "b.wav" }) {
+		QFile out(dir.filePath(QLatin1String(one)));
+		QVERIFY(out.open(QIODevice::WriteOnly));
+		out.write(make_wav(4800));
+	}
+	snurra_library library(dir.path());
+	library.set_view(snurra_library::list_view);
+	library.resize(1000, 500);
+	library.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&library));
+	QTRY_VERIFY_WITH_TIMEOUT(!library.loading() && library.shown().size() == 2, 5000);
+	QTreeView *view = library.findChild<QTreeView *>();
+	const double usual = library.font().pointSizeF();
+	const int bpm_wide = view->header()->sectionSize(2);
+	QCOMPARE(library.zoom(), 100);
+	QVERIFY(!library.zoom_chosen());
+	QCOMPARE(view->font().pointSizeF(), usual);
+	settings.sync();
+	QVERIFY(!settings.contains(QStringLiteral("library/zoom")));   /* untouched, nothing written */
+	library.activateWindow();
+	QVERIFY(QTest::qWaitForWindowActive(&library));
+	view->setFocus();
+	QTest::keyClick(view, Qt::Key_Plus, Qt::ControlModifier);
+	QCOMPARE(library.zoom(), 110);
+	QVERIFY(library.zoom_chosen());
+	QVERIFY(std::abs(view->font().pointSizeF() - usual * 1.1) < 0.01);
+	QVERIFY(std::abs(view->header()->font().pointSizeF() - usual * 1.1) < 0.01);
+	settings.sync();
+	QCOMPARE(settings.value(QStringLiteral("library/zoom")).toInt(), 110);
+	QTest::keyClick(view, Qt::Key_Plus, Qt::ControlModifier);
+	QTest::keyClick(view, Qt::Key_Plus, Qt::ControlModifier);
+	QCOMPARE(library.zoom(), 150);
+	QVERIFY2(view->header()->sectionSize(2) > bpm_wide, "the columns fitted to the larger letters");
+	QTest::keyClick(view, Qt::Key_Minus, Qt::ControlModifier);
+	QCOMPARE(library.zoom(), 125);
+	/* From the header's menu too. */
+	bool seen = false;
+	QTimer::singleShot(100, [&] {
+		QMenu *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+		if (!menu) return;
+		seen = true;
+		if (QAction *smaller = menu->findChild<QAction *>(QStringLiteral("snurra-text-smaller"))) smaller->trigger();
+		menu->close();
+	});
+	emit view->header()->customContextMenuRequested(QPoint(5, 5));
+	QTRY_VERIFY(seen);
+	QCOMPARE(library.zoom(), 110);
+	/* Kept for the next library. */
+	{
+		snurra_library again(dir.path());
+		QCOMPARE(again.zoom(), 110);
+		QVERIFY(std::abs(again.findChild<QTreeView *>()->font().pointSizeF() - again.font().pointSizeF() * 1.1) < 0.01);
+	}
+	/* Ctrl+0: the desktop's again, and nothing kept. */
+	QTest::keyClick(view, Qt::Key_0, Qt::ControlModifier);
+	QCOMPARE(library.zoom(), 100);
+	QVERIFY(!library.zoom_chosen());
+	QCOMPARE(view->font().pointSizeF(), usual);
+	settings.sync();
+	QVERIFY(!settings.contains(QStringLiteral("library/zoom")));
+	QTRY_COMPARE(view->header()->sectionSize(2), bpm_wide);
 }
 
 /*

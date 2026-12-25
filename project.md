@@ -4258,6 +4258,29 @@ shown name. Tested in
 times not carried through a rewriting of the crate, it fails: the next
 tune put in, the first has lost its time).
 
+**The list's text size (2026-12-25)** {#browser-zoom}
+Status:  settled 2026-12-25
+Decides: browser-zoom
+
+rekordbox's, Serato's and VirtualDJ's browser zoom: **Ctrl++** (and
+Ctrl+=, where + takes Shift) and **Ctrl+-** step the list's letters --
+its rows, its header and the related tunes with them -- through a
+browser's steps, 50 to 200 %, and **Ctrl+0** goes back to the usual
+size; "Text size" in "More" and on the header's right-click has the
+three, for a phone with no keys. The columns are fitted by the list's
+own letters, so they widen with it. **Kept per the config rule**:
+`library/zoom` holds the per cent only once a step is taken -- a step
+back to 100 is the person's 100, kept -- and Ctrl+0 ("The usual size",
+ticked while followed) takes the key away. Following, the list has no
+font of its own, so a desktop's larger letters (#accessibility) are
+followed as before; zoomed, it is the library's own font scaled, made
+again when that changes. A phone's rows grow with the letters past a
+finger's height. Rejected: a size in points, which would pin the
+desktop's of the day it was chosen; a setting for the row height apart
+from the letters, which none of the three asks for. Tested in
+`the_librarys_text_is_zoomed_by_the_keys_and_kept_once_chosen` (with
+Ctrl+0 keeping the size it left, it fails: `library/zoom` still there).
+
 **Open, the holder's (2026-12-24): the browser beside the foremost DJ
 programs** {#browser-beside-others}
 Status:  open
@@ -4307,13 +4330,17 @@ first, with a cost:**
    **done 2026-12-25** (#history-export), as text, CSV or .m3u8, the
    times kept in the crate as HLS keeps a segment's.
 10. The browser's font size and row height as a setting (rekordbox,
-    Serato, VirtualDJ have zoom) -- a library-only scale; half a day.
+    Serato, VirtualDJ have zoom) -- **done 2026-12-25** (#browser-zoom),
+    Ctrl++, Ctrl+-, Ctrl+0, kept only once chosen.
 
 Which of these, and in what order, is the holder's. Of the first three,
 done 2026-12-24 (the holder, the same day: "snurra should exceed them
 in every metric"):
 4, the related pane, came next by the same ranking, and is done
-(#related-pane); 5, the preparation list, is next.
+(#related-pane); then 5, 6, 7, 9 and 10, done 2026-12-25 (#prepare-list,
+#library-tag-columns, #playlist-folders, #history-export,
+#browser-zoom). 8, an energy level, is what is left of the ten, with a
+measure still to choose; and of 7 the Traktor tree's half.
 
 **The browser's folders, a slot of the view (the same day):** `folders`
 is the file system's folders as a tree (`snurra_library_folders`),

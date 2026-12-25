@@ -161,6 +161,11 @@ public:
 private:
 	std::function<void()> m_moved;
 };
+/* The list's text size in per cent, where chosen (#browser-zoom): absent,
+ * the desktop's is followed (snurra_library::follow_zoom). */
+const QString ZOOM_KEY = QStringLiteral("library/zoom");
+/* Its steps, a browser's: Ctrl++ and Ctrl+- go to the next. */
+constexpr int ZOOM_STEPS[] = { 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200 };
 /* Listed in it at most: a short list to choose from, not a second library. */
 constexpr int RELATED_MOST = 30;
 /* A tempo within this of the one it mixes with, or of its half or double:
@@ -1347,6 +1352,16 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 		QShortcut *move = new QShortcut(QKeySequence(Qt::ALT | (by < 0 ? Qt::Key_Up : Qt::Key_Down)), m_view, nullptr, nullptr, Qt::WidgetShortcut);
 		connect(move, &QShortcut::activated, this, [this, by] { move_in_crate(chosen(), by); });
 	}
+	/* The list's text size, as a browser's: anywhere in the library. */
+	for (const auto &[keys, steps] : { std::pair{ QKeySequence(Qt::CTRL | Qt::Key_Plus), 1 }, std::pair{ QKeySequence(Qt::CTRL | Qt::Key_Equal), 1 },
+	                                   std::pair{ QKeySequence(Qt::CTRL | Qt::Key_Minus), -1 }, std::pair{ QKeySequence(Qt::CTRL | Qt::Key_0), 0 } }) {
+		QShortcut *key = new QShortcut(keys, this);
+		key->setContext(Qt::WidgetWithChildrenShortcut);
+		connect(key, &QShortcut::activated, this, [this, steps] {
+			if (steps == 0) follow_zoom();
+			else zoom_by(steps);
+		});
+	}
 	/* Into the preparation list, Serato's Ctrl+P. */
 	{
 		QShortcut *key = new QShortcut(QKeySequence(Qt::CTRL | Qt::Key_P), m_view, nullptr, nullptr, Qt::WidgetShortcut);
@@ -1588,6 +1603,7 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 		/* And here, where "More" is folded away: a wide window has none. */
 		menu.addSeparator();
 		add_related_menu(&menu);
+		add_zoom_menu(&menu);
 		snurra_exec_menu(&menu, this, m_view->header()->viewport()->mapToGlobal(at));
 	});
 	fit_columns();
@@ -1710,6 +1726,7 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 		}
 		more->addSeparator();
 		add_related_menu(more);
+		add_zoom_menu(more);
 	});
 	snurra_attach_menu(m_more, more);
 	top->addWidget(m_more);
@@ -2051,6 +2068,15 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 	 * half the screen before anything is asked. */
 	m_search->setFocus();
 #endif
+	{
+		bool number = false;
+		const int kept_zoom = QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(ZOOM_KEY).toInt(&number);
+		if (number && kept_zoom >= ZOOM_STEPS[0] && kept_zoom <= ZOOM_STEPS[std::size(ZOOM_STEPS) - 1]) {
+			m_zoom = kept_zoom;
+			m_zoom_chosen = true;
+			apply_zoom();
+		}
+	}
 	const QString kept_view = QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(VIEW_KEY).toString();
 	set_view(kept_view == QLatin1String("folders") ? folder_view : kept_view == QLatin1String("tree") ? tree_view : list_view);
 	set_folder(folder.isEmpty() ? default_folder() : folder);
@@ -3889,7 +3915,84 @@ void snurra_library::resizeEvent(QResizeEvent *event) {
 bool snurra_library::event(QEvent *event) {
 	/* Come back to, from wherever a tune was just saved. */
 	if (event->type() == QEvent::WindowActivate && (!m_looked.isValid() || m_looked.elapsed() > 2000)) look_again();
-	return QWidget::event(event);
+	const bool done = QWidget::event(event);
+	/* The desktop's letters changed: the list's scaled from them anew. */
+	if (event->type() == QEvent::FontChange && m_zoom != 100) apply_zoom();
+	return done;
+}
+
+void snurra_library::zoom_by(int steps) {
+	/* From the step nearest to where it is. */
+	int at = 0;
+	for (int i = 0; i < int(std::size(ZOOM_STEPS)); ++i)
+		if (std::abs(ZOOM_STEPS[i] - m_zoom) < std::abs(ZOOM_STEPS[at] - m_zoom)) at = i;
+	const int to = std::clamp(at + steps, 0, int(std::size(ZOOM_STEPS)) - 1);
+	if (to == at && m_zoom_chosen) {
+		qCDebug(library_log, "text size at its %s already, %d %%", steps > 0 ? "largest" : "smallest", m_zoom);
+		return;
+	}
+	/* A choice, kept, even where it is the size followed: a step back to
+	 * 100 is the person's 100. */
+	m_zoom_chosen = true;
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).setValue(ZOOM_KEY, ZOOM_STEPS[to]);
+	set_zoom(ZOOM_STEPS[to]);
+}
+
+void snurra_library::follow_zoom() {
+	m_zoom_chosen = false;
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(ZOOM_KEY);
+	set_zoom(100);
+}
+
+void snurra_library::set_zoom(int percent) {
+	qCInfo(library_log, "the list's text at %d %% of the desktop's, %s", percent, m_zoom_chosen ? "chosen" : "followed");
+	m_zoom = percent;
+	apply_zoom();
+	set_status(m_zoom_chosen ? tr("Text at %1 %: Ctrl+0 for the usual size").arg(percent) : tr("Text at the usual size"));
+}
+
+/* The list's and the related tunes' font, the header with them: the
+ * library's own scaled, or, at 100, none of their own, so they follow the
+ * desktop's as before. Their widths fitted again, by the new letters. */
+void snurra_library::apply_zoom() {
+	QFont scaled = font();
+	snurra_scale_font(scaled, m_zoom / 100.0);
+	for (QWidget *one : { static_cast<QWidget *>(m_view), static_cast<QWidget *>(m_related_list) }) {
+		if (!one) continue;
+		one->setFont(m_zoom == 100 ? QFont() : scaled);
+		if (m_zoom == 100) one->setAttribute(Qt::WA_SetFont, false);
+	}
+	if (m_touch) set_touch(true);   /* a finger's rows, as high as the letters ask */
+	fit_columns();
+}
+
+void snurra_library::add_zoom_menu(QMenu *into) {
+	QMenu *size = into->addMenu(m_zoom_chosen ? tr("Text size: %1 %").arg(m_zoom) : tr("Text size"));
+	size->setObjectName(QStringLiteral("snurra-text-size"));
+	const struct {
+		int steps;
+		const char *text, *name;
+		QKeySequence keys;
+	} lines[] = {
+		{ 1, QT_TR_NOOP("Larger"), "snurra-text-larger", QKeySequence(Qt::CTRL | Qt::Key_Plus) },
+		{ -1, QT_TR_NOOP("Smaller"), "snurra-text-smaller", QKeySequence(Qt::CTRL | Qt::Key_Minus) },
+		{ 0, QT_TR_NOOP("The usual size"), "snurra-text-usual", QKeySequence(Qt::CTRL | Qt::Key_0) },
+	};
+	for (const auto &one : lines) {
+		QAction *line = size->addAction(tr(one.text));
+		line->setObjectName(QLatin1String(one.name));
+		line->setShortcut(one.keys);
+		/* The usual size ticked while it is followed. */
+		if (one.steps == 0) {
+			line->setCheckable(true);
+			line->setChecked(!m_zoom_chosen);
+		}
+		const int steps = one.steps;
+		connect(line, &QAction::triggered, this, [this, steps] {
+			if (steps == 0) follow_zoom();
+			else zoom_by(steps);
+		});
+	}
 }
 
 bool snurra_library::eventFilter(QObject *watched, QEvent *event) {
@@ -3922,7 +4025,8 @@ bool snurra_library::eventFilter(QObject *watched, QEvent *event) {
 void snurra_library::fit_columns() {
 	if (!m_view) return;
 	QHeaderView *header = m_view->header();
-	const int letter = fontMetrics().horizontalAdvance(QLatin1Char('M'));
+	/* The list's letters, which its text size scales (#browser-zoom). */
+	const int letter = m_view->fontMetrics().horizontalAdvance(QLatin1Char('M'));
 	const int width = m_view->viewport()->width() > 0 ? m_view->viewport()->width() : this->width();
 	/* Without the date, which comes only where there is room for it too. */
 	const int fixed = letter * (12 + 4 + 7 + 12 + 6);
@@ -3954,7 +4058,7 @@ void snurra_library::fit_columns() {
 			int wide = letter * LETTERS[column];
 			/* Five stars whole: a star is wider than an M in some fonts,
 			 * and the list's showed three and an ellipsis. */
-			if (column == RATING) wide = std::max(wide, fontMetrics().horizontalAdvance(QString(5, QChar(0x2605))) + letter * 2);
+			if (column == RATING) wide = std::max(wide, m_view->fontMetrics().horizontalAdvance(QString(5, QChar(0x2605))) + letter * 2);
 			if (column == ARTIST && narrow) wide = std::max(letter * 4, std::min((width - letter * (4 + 7)) / 4, width / 2 - letter * (4 + 7)));
 			header->resizeSection(column, wide);
 			others += wide;
@@ -4451,7 +4555,7 @@ void snurra_library::set_touch(bool touch) {
 	const QColor chosen_by = m_view->palette().color(QPalette::Highlight);
 	m_view->setStyleSheet(touch ? QStringLiteral("QTreeView::item { height: %1px; }"
 	                                             "QTreeView::item:selected { color: %2; background: %3; }")
-	                                      .arg(snurra_tile::TOUCH * 5 / 6)
+	                                      .arg(std::max(snurra_tile::TOUCH * 5 / 6, m_view->fontMetrics().height() * 3 / 2))
 	                                      .arg(QLatin1String(qGray(chosen_by.rgb()) < 140 ? "white" : "black"), chosen_by.name())
 	                            : QString());
 	for (QPushButton *one : findChildren<QPushButton *>()) one->setMinimumHeight(touch ? snurra_tile::TOUCH * 5 / 6 : 0);

@@ -224,6 +224,18 @@ public:
 	QList<struct snurra_part> chosen_parts() const;
 	/* Rows as high as a finger asks (a phone's layout). */
 	void set_touch(bool touch);
+	/*
+	 * The list's text size (#browser-zoom; rekordbox's, Serato's and
+	 * VirtualDJ's browser zoom): in per cent of the desktop's, by
+	 * Ctrl++ and Ctrl+- in steps, Ctrl+0 back to following the
+	 * desktop's, and from "Text size" in "More" and the header's menu.
+	 * Kept only once changed: following, nothing is written, so a
+	 * desktop's larger letters are followed still.
+	 */
+	int zoom() const { return m_zoom; }
+	bool zoom_chosen() const { return m_zoom_chosen; }
+	void zoom_by(int steps);
+	void follow_zoom();
 	/* What a double click does here, as the status says it: the deck view's
 	 * loads a deck, a player's plays. */
 	void set_double_click_loads(bool loads);
@@ -410,6 +422,11 @@ private:
 	 * keyboard opens -- the header takes no focus (#accessibility). */
 	void add_sort_menu(class QMenu *into);
 	bool m_touch = false;
+	int m_zoom = 100;
+	bool m_zoom_chosen = false;
+	void set_zoom(int percent);
+	void apply_zoom();
+	void add_zoom_menu(class QMenu *into);
 	bool m_double_click_loads = false;
 	void fold_buttons();
 	class QNetworkAccessManager *m_network = nullptr;
