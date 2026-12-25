@@ -361,6 +361,12 @@ void scan_test::the_scanner_glances_first_and_scans_in_full_behind() {
 	const auto seen = connect(&scanner, &snurra_scanner::made, this, [&](const QString &path, const QStringList &names) {
 		if (names.contains("beats")) tiers[path] << (snurra_known_scans(path).value("beats").tier == SNURRA_SCAN_FULL ? "full" : "quick");
 	});
+	/* Let go however the test ends: a wait that failed returned past the
+	 * disconnect at the foot, the shared scanner went on telling this
+	 * lambda of its scans, and the next test's into a QHash gone from the
+	 * stack -- std::bad_alloc in a_library_is_scanned_ahead_and_its_lyrics_
+	 * heard_last, and the run aborted with every class after it unrun. */
+	const auto let_go = qScopeGuard([seen] { QObject::disconnect(seen); });
 	QSignalSpy scanned(&scanner, &snurra_scanner::scanned);
 	scanner.glance(paths);
 	QTRY_VERIFY_WITH_TIMEOUT(std::all_of(paths.begin(), paths.end(), [&](const QString &path) { return tiers.contains(path); }), 60000);
@@ -380,7 +386,6 @@ void scan_test::the_scanner_glances_first_and_scans_in_full_behind() {
 	scanner.glance(paths);   /* nothing more to find quickly */
 	QTest::qWait(500);
 	QVERIFY(tiers.isEmpty());
-	disconnect(seen);
 }
 
 void scan_test::what_is_found_is_written_for_other_programs() {
