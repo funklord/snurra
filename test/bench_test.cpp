@@ -155,6 +155,7 @@ private slots:
 	void start_up();
 	void analysis_speed();
 	void cpu_per_deck();
+	void underruns_of_four_decks();
 	void tempo_accuracy();
 	void key_accuracy();
 	void cleanupTestCase();
@@ -163,6 +164,8 @@ private:
 	void said(const QString &name, double value, const QString &unit);
 	QString file_of(const QString &name, const std::vector<float> &mono);
 	QString encoded(const QString &wav, const QString &name, const QStringList &codec);
+	/* The MP3 the decks play (cpu_per_deck), made once. */
+	QString deck_mp3();
 	/* Waits `ms` with the event loop running, as a player's would. */
 	static void wait(int ms) { QTest::qWait(ms); }
 
@@ -170,6 +173,7 @@ private:
 	QString m_ffmpeg;
 	QFile m_out;
 	int64_t m_period_us = 10000;
+	QString m_mp3;
 };
 
 void bench_test::said(const QString &name, double value, const QString &unit) {
@@ -195,6 +199,18 @@ QString bench_test::encoded(const QString &wav, const QString &name, const QStri
 	encode.start(m_ffmpeg, QStringList{ "-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-i", wav } + codec + QStringList{ path });
 	if (!encode.waitForFinished(120000) || encode.exitCode() != 0) return QString();
 	return path;
+}
+
+QString bench_test::deck_mp3() {
+	if (!m_mp3.isEmpty() || m_ffmpeg.isEmpty()) return m_mp3;
+	std::vector<float> mono = beat(124, 0.0, true, 40).mono;
+	{
+		const std::vector<float> harmony = chords(progression(0, 0), false);
+		for (size_t i = 0; i < mono.size(); ++i) mono[i] += harmony[i % harmony.size()];
+	}
+	const QString wav = file_of(QStringLiteral("deck.wav"), mono);
+	m_mp3 = encoded(wav, QStringLiteral("deck.mp3"), { "-c:a", "libmp3lame", "-b:a", "320k" });
+	return m_mp3;
 }
 
 void bench_test::initTestCase() {
@@ -457,7 +473,7 @@ void bench_test::cpu_per_deck() {
 		for (size_t i = 0; i < mono.size(); ++i) mono[i] += harmony[i % harmony.size()];
 	}
 	const QString wav = file_of(QStringLiteral("deck.wav"), mono);
-	const QString mp3 = encoded(wav, QStringLiteral("deck.mp3"), { "-c:a", "libmp3lame", "-b:a", "320k" });
+	const QString mp3 = deck_mp3();
 	QVERIFY(!mp3.isEmpty());
 	QString stems;
 	{
@@ -529,6 +545,60 @@ void bench_test::cpu_per_deck() {
 			QTRY_VERIFY_WITH_TIMEOUT(!engine.busy(), 5000);
 		}
 	}
+}
+
+/*
+ * Dropouts at the period asked ($SNURRA_PERIOD_FRAMES; 480 frames
+ * unless): four decks of the MP3 at 1.08 with key lock, the heaviest
+ * ordinary load, for 60 s, as `snurra_output::underruns` counts them on
+ * the null output -- a period rendered more than a period after it was
+ * due, when a card buffering two would have run dry -- and the longest
+ * render against the period's length. The figure dj-box's 128 frames
+ * and two periods are held to (project.md {#period}).
+ */
+void bench_test::underruns_of_four_decks() {
+	const QString mp3 = deck_mp3();
+	if (mp3.isEmpty()) QSKIP("no ffmpeg to make the MP3 with");
+	snurra_engine engine(QStringLiteral("null"), nullptr);
+	std::vector<snurra_deck *> decks;
+	for (int i = 0; i < 4; ++i) {
+		snurra_deck::start_t start;
+		start.source = mp3;
+		start.playing = true;
+		snurra_deck *deck = engine.add(start);
+		deck->set_tempo(1.08f);
+		deck->set_key_lock(true);
+		decks.push_back(deck);
+	}
+	for (snurra_deck *deck : decks) QTRY_VERIFY_WITH_TIMEOUT(deck->opened(), 10000);
+	wait(1000);   /* in, and read ahead */
+	const int before = engine.underruns();
+	const double began = process_cpu_s(), began_wall = wall_s();
+	QElapsedTimer clock;
+	bool played = true;
+	/* The MP3 is 40 s; at 1.08 it ends in 37: played again from its start
+	 * at 30, so the decks play throughout. */
+	for (clock.start(); clock.elapsed() < 60000;) {
+		wait(100);
+		for (snurra_deck *deck : decks) {
+			played = played && !deck->failed();
+			int64_t frame = 0, us = 0, advanced = 0;
+			deck->last_rendered(frame, us, advanced);
+			if (frame > int64_t(30) * engine.rate()) deck->seek(0);
+		}
+	}
+	const double busy = (process_cpu_s() - began) / (wall_s() - began_wall);
+	const int underruns = engine.underruns() - before;
+	QVERIFY(played);
+	for (snurra_deck *deck : decks) QVERIFY(!deck->ended());
+	const double period_ms = double(engine.period()) * 1000 / engine.rate();
+	said("underruns.period", engine.period(), "frames");
+	said("underruns.four_decks_key_lock.60s", underruns, "underruns");
+	said("underruns.four_decks_key_lock.cpu", busy * 100, "%core");
+	said("underruns.worst_render", double(engine.worst_render_us()) / 1000, "ms");
+	said("underruns.worst_render_of_period", 100.0 * double(engine.worst_render_us()) / 1000 / period_ms, "%");
+	for (snurra_deck *deck : decks) engine.retire(deck);
+	QTRY_VERIFY_WITH_TIMEOUT(!engine.busy(), 5000);
 }
 
 /*
