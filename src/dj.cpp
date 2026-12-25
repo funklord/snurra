@@ -91,6 +91,7 @@
 #include "snurra/layout.h"
 #include "snurra/deck.h"
 #include "snurra/engine.h"
+#include "snurra/own_sound.h"
 #include "snurra/library.h"
 #include "snurra/midi.h"
 #include "snurra/palette.h"
@@ -147,6 +148,62 @@ bool typed_into(QWidget *widget) {
 	       || qobject_cast<QAbstractSpinBox *>(widget) || qobject_cast<QKeySequenceEdit *>(widget);
 }
 
+/*
+ * The room in a listener's headphones (a DJ mixer's cue mix and master
+ * cue): what the room's engine sent out, read where the room hears it at
+ * the moment the headphones do, added at its share -- and what the
+ * listener's plug gave before it, turned down to the plug's share. Run
+ * after the listener's decks, as every generator is; what comes after
+ * it (the input's own cue) stays at its level. On the callback: it reads
+ * the room's ring and nothing else.
+ */
+class room_in_phones : public snurra_generator {
+public:
+	explicit room_in_phones(std::shared_ptr<snurra_engine> room) : m_room(std::move(room)), m_own(&m_room->own_sound()) { m_own->set_on(true); }
+	~room_in_phones() override { m_own->set_on(false); }
+	std::atomic<float> plug_share{ 1 }, room_share{ 0 };
+	void render_add(float *out, int frames, int rate, int64_t present_us) override {
+		const float plug = plug_share.load(std::memory_order_relaxed), room = room_share.load(std::memory_order_relaxed);
+		if (plug != 1)
+			for (int i = 0; i < 2 * frames; ++i) out[i] *= plug;
+		double frame = 0;
+		const int from_rate = m_own->rate();
+		if (room <= 0 || rate <= 0 || from_rate <= 0 || !m_own->frame_at(present_us, frame)) {
+			m_next = -1;
+			return;
+		}
+		/* At the room's rate, nearest frame, read on from where the last
+		 * block left off -- the clocks' word on where the room is jitters,
+		 * and followed a block at a time it is heard as clicks; drawn
+		 * toward it a little at a time it is heard as a pitch -- and
+		 * caught up at once only where that is 100 ms away. Kept 50 ms
+		 * short of what the room has made, which comes in blocks of its
+		 * own size and late on a loaded machine -- a room that renders
+		 * ahead of what it plays, as an output does, is read where it is
+		 * heard; what it has not made yet is silence, never a stretch
+		 * read twice. */
+		const double step = double(from_rate) / rate;
+		const int64_t newest = m_own->newest();
+		const double target = std::min(frame, double(newest) - frames * step - from_rate * 0.05);
+		double first = m_next >= 0 && std::abs(m_next - target) < from_rate * 0.1 ? m_next : target;
+		const double oldest = double(newest - snurra_own_sound::FRAMES) + 1;
+		if (first < oldest) first = oldest;
+		if (first < 0) first = 0;
+		for (int i = 0; i < frames; ++i) {
+			const int64_t at = int64_t(first + i * step);
+			if (at >= newest) break;
+			out[2 * i] += room * m_own->sample(at, 0);
+			out[2 * i + 1] += room * m_own->sample(at, 1);
+		}
+		m_next = first + frames * step;
+	}
+
+private:
+	std::shared_ptr<snurra_engine> m_room;
+	snurra_own_sound *m_own;
+	double m_next = -1;   /* the room's frame the next block begins on; -1 none yet */
+};
+
 /* A controller's name for an effect panel's control, by what it says it
  * is; empty for one that is not learned. */
 QString effect_control(const QString &said) {
@@ -161,6 +218,7 @@ QString effect_control(const QString &said) {
 		{ QStringLiteral("Effects on the highs"), QStringLiteral("fx_high") }, { QStringLiteral("Drum loop"), QStringLiteral("drum_loop") },
 		{ QStringLiteral("Drum mute"), QStringLiteral("drum_mute") },          { QStringLiteral("Drum level"), QStringLiteral("drum_level") },
 		{ QStringLiteral("Drum pitch"), QStringLiteral("drum_pitch") },        { QStringLiteral("Effect last knob"), QStringLiteral("fx_extra") },
+		{ QStringLiteral("Effect"), QStringLiteral("fx_select") },
 	};
 	if (said.startsWith(QLatin1String("Roll "))) return QStringLiteral("roll_") + said.mid(5).replace(QLatin1Char('/'), QLatin1Char('_'));
 	return NAMES.value(said);
@@ -999,8 +1057,16 @@ public:
 		std::shared_ptr<QByteArray> buffer;
 		snurra_tile_state state;
 		float trim = 1;
+		/* The room beside the plug (a mixer's cue mix, 0 the plug alone,
+		 * 1 the room alone, both whole at the middle) and the master cue
+		 * (the room whole whatever the mix): live, as the knob stands,
+		 * not kept. Made the first time the room is asked for. */
+		float room_mix = 0;
+		bool room_cued = false;
+		room_in_phones *room = nullptr;
 	};
 	std::vector<std::unique_ptr<listener_t>> listeners;
+	void hear_room(listener_t &one);
 	/* The browser's preview: its deck on a listener's engine. */
 	snurra_deck *preview = nullptr;
 	snurra_engine *preview_engine = nullptr;
@@ -1143,7 +1209,7 @@ public:
 	void key_action(const QString &control, bool off);
 	void learn_key(const QString &control, const QKeySequence &key);
 	bool key_reaches(const QString &control) const;
-	void jog(int deck, bool touch, bool off, int step);
+	void jog(int deck, bool touch, bool off, int step, int turn = 0);
 	/* How many ticks a turn of the wheel is: the person's, or 128 where
 	 * they chose none (controllers/jog_ticks). */
 	static constexpr int JOG_TICKS = 128;
@@ -5284,6 +5350,9 @@ double snurra_dj_private::light_value(const QString &control) const {
 		const int pad = control.mid(10).toInt() - 1;
 		return sounds && sounds->maker() && sounds->maker()->sounding(pad) ? 1 : 0;
 	}
+	if (control == QLatin1String("input_on")) return input && input->heard() ? 1 : 0;
+	if (control == QLatin1String("phones_master"))
+		return chosen_listener >= 0 && size_t(chosen_listener) < listeners.size() && listeners[size_t(chosen_listener)]->room_cued ? 1 : 0;
 	if (!control.startsWith(QLatin1String("ch_"))) return 0;
 	const int deck = control.section(QLatin1Char('_'), 1, 1).toInt() - 1;
 	const QString what = control.section(QLatin1Char('_'), 2);
@@ -5294,7 +5363,31 @@ double snurra_dj_private::light_value(const QString &control) const {
 		return 0;
 	}
 	if (what == QLatin1String("continuous")) return deck >= 0 && deck < decks.size() && decks[deck]->onward->isChecked() ? 1 : 0;
+	if (what == QLatin1String("crossfader_assign")) return deck >= 0 && deck < decks.size() && side_of(deck) != THRU ? 1 : 0;
+	/* The effect on, as its button shows. */
+	if (what == QLatin1String("fx_on")) {
+		const snurra_fx_panel *panel = deck >= 0 && deck < decks.size() ? decks[deck]->effects : nullptr;
+		if (panel)
+			for (const QAbstractButton *one : panel->findChildren<QAbstractButton *>())
+				if (effect_control(one->accessibleName()) == what) return one->isChecked() ? 1 : 0;
+		return 0;
+	}
 	if (!tile) return 0;
+	/* The cue lit where the deck stands paused on it (a CDJ's). */
+	if (what == QLatin1String("cue"))
+		return !tile->playing() && tile->cue_us() >= 0 && std::abs(tile->state().position_us - tile->cue_us()) < 20000 ? 1 : 0;
+	/* Sync lit while the deck's beat goes as the one it would sync to,
+	 * or twice or half as fast, within a twentieth of a per cent: in
+	 * step, as a synced deck's is until the tempo is touched. */
+	if (what == QLatin1String("sync")) {
+		const snurra_tile *other = sync_target(deck);
+		const snurra_beat_grid mine = tile->beats_here(), theirs = other ? other->beats_here() : snurra_beat_grid{};
+		if (!other || mine.period <= 0 || theirs.period <= 0 || mine.rate <= 0 || theirs.rate <= 0) return 0;
+		const double ratio = (mine.rate / mine.period * tile->tempo()) / (theirs.rate / theirs.period * other->tempo());
+		for (double times : { 1.0, 2.0, 0.5 })
+			if (std::abs(ratio / times - 1) < 0.0005) return 1;
+		return 0;
+	}
 	if (what == QLatin1String("play")) return tile->playing() ? 1 : 0;
 	if (what == QLatin1String("key_lock")) return tile->key_lock() ? 1 : 0;
 	if (what == QLatin1String("slip")) return tile->slip() ? 1 : 0;
@@ -5323,6 +5416,16 @@ bool snurra_dj_private::apply_effect(snurra_fx_panel *panel, const QString &what
 	for (QWidget *one : panel->findChildren<QWidget *>() + panel->drums()->findChildren<QWidget *>())
 		if (!what.isEmpty() && effect_control(one->accessibleName()) == what) found = one;
 	if (!found) return false;
+	/* The effect chosen: a step each way, a press the next, a knob's
+	 * place its place down the list. */
+	if (QComboBox *choice = qobject_cast<QComboBox *>(found)) {
+		const int count = choice->count();
+		if (count == 0 || (off && (key || !relative))) return true;
+		int to = relative ? choice->currentIndex() + step : key ? choice->currentIndex() + 1 : int(std::lround(at * (count - 1)));
+		to = ((to % count) + count) % count;
+		if (to != choice->currentIndex()) choice->setCurrentIndex(to);
+		return true;
+	}
 	if (snurra_knob *knob = qobject_cast<snurra_knob *>(found)) {
 		/* A key learned on a knob: none of it, and back to where it rests. */
 		if (key) {
@@ -5391,6 +5494,78 @@ void snurra_dj_private::apply(const QString &control, snurra_control_kind kind, 
 		if (!off) browser->step_choice(control == QLatin1String("browse_next") ? 1 : -1);
 		return;
 	}
+	/* Its knob's push, as Enter on the list: a folder entered, a tune
+	 * asked to play (on the deck that takes it); and back out, as a
+	 * phone's Back. */
+	if (control == QLatin1String("browse_open") || control == QLatin1String("browse_back")) {
+		if (off) return;
+		if (control == QLatin1String("browse_back")) {
+			if (!browser->go_back()) qCDebug(decks_log, "the browser's back pressed with nothing to go back out of");
+			return;
+		}
+		QWidget *list = browser->list();
+		QKeyEvent down(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier), up(QEvent::KeyRelease, Qt::Key_Return, Qt::NoModifier);
+		qCDebug(decks_log, "the browser's push: Enter on %s", qPrintable(browser->current()));
+		QCoreApplication::sendEvent(list, &down);
+		QCoreApplication::sendEvent(list, &up);
+		return;
+	}
+	/* The headphones: the chosen listener's level, the room beside its
+	 * plug, and the room whole (a DJ mixer's cue level, cue mix and
+	 * master cue). */
+	if (control == QLatin1String("phones_level") || control == QLatin1String("phones_mix") || control == QLatin1String("phones_master")) {
+		listener_t *one = chosen_listener >= 0 && size_t(chosen_listener) < listeners.size() ? listeners[size_t(chosen_listener)].get() : nullptr;
+		if (!one) {
+			qCDebug(decks_log, "%s moved with no listener", qPrintable(control));
+			return;
+		}
+		if (control == QLatin1String("phones_level")) {
+			one->engine->set_master_level(float(std::clamp(relative ? double(one->engine->master_level()) + step * 0.01 : at, 0.0, 1.0)));
+			return;
+		}
+		if (control == QLatin1String("phones_master")) {
+			if (off) return;
+			one->room_cued = !one->room_cued;
+		} else {
+			/* Its middle caught, as a filter's: both whole there. */
+			const double mix = relative ? double(one->room_mix) + step * 0.01 : std::abs(at - 0.5) < 1.0 / 127 ? 0.5 : at;
+			one->room_mix = float(std::clamp(mix, 0.0, 1.0));
+		}
+		hear_room(*one);
+		return;
+	}
+	/* Sound coming in (input_panel.h): heard in the mix or not -- opened
+	 * first where it is not yet -- its level there, and its gain. */
+	if (control == QLatin1String("input_on") || control == QLatin1String("input_level") || control == QLatin1String("input_gain")) {
+		if (!input) return;
+		if (control == QLatin1String("input_on")) {
+			auto *hear = input->findChild<QToolButton *>(QStringLiteral("snurra-input-hear"));
+			if (off || !hear) return;
+			if (!hear->isChecked() && !input->listening()) input->set_listening(true);
+			if (!hear->isChecked() && !input->listening()) {
+				qCInfo(decks_log, "the input not heard by a controller: it does not open");
+				return;
+			}
+			hear->setChecked(!hear->isChecked());
+			qCInfo(decks_log, "the input %s by a controller", hear->isChecked() ? "heard" : "no longer heard");
+			return;
+		}
+		auto *knob = input->findChild<QDial *>(control == QLatin1String("input_level") ? QStringLiteral("snurra-input-level") : QStringLiteral("snurra-input-gain-db"));
+		if (knob) knob->setValue(relative ? knob->value() + step : knob->minimum() + int(std::lround(at * (knob->maximum() - knob->minimum()))));
+		return;
+	}
+	/* The view's next section, where its layout has them (a phone's, a
+	 * small screen's): the music, a deck, the mixer, round again. */
+	if (control == QLatin1String("view")) {
+		if (off) return;
+		const QStringList names = all_sections();
+		if (names.isEmpty()) {
+			qCDebug(decks_log, "the view's button pressed in a layout of no sections");
+			return;
+		}
+		show_section(names.at((int(names.indexOf(section)) + 1) % int(names.size())));
+		return;
+	}
 	if (control.startsWith(QLatin1String("ch_")) && control.endsWith(QLatin1String("_load"))) {
 		if (off) return;
 		const int deck = control.section(QLatin1Char('_'), 1, 1).toInt() - 1;
@@ -5446,7 +5621,35 @@ void snurra_dj_private::apply(const QString &control, snurra_control_kind kind, 
 	snurra_tile *tile = deck >= 0 && deck < decks.size() ? decks[deck]->tile : nullptr;
 	if (!tile) return;
 	if (what == QLatin1String("jog") || what == QLatin1String("jog_touch")) {
-		jog(deck, what == QLatin1String("jog_touch"), off, relative ? step : 0);
+		jog(deck, what == QLatin1String("jog_touch"), off, relative ? step : 0, event.turn);
+		return;
+	}
+	/* On the crossfader, or out of its reach (a mixer's assign switch as
+	 * a button): a deck on it goes thru, one thru back to its default. */
+	if (what == QLatin1String("crossfader_assign")) {
+		if (off) return;
+		QSettings settings(QStringLiteral("snurra"), QStringLiteral("snurra"));
+		if (side_of(deck) == THRU) settings.remove(side_key(deck));
+		else settings.setValue(side_key(deck), QStringLiteral("thru"));
+		qCInfo(decks_log, "deck %d %s by a controller", deck + 1, side_of(deck) == THRU ? "back on the crossfader" : "out of the crossfader's reach");
+		read_sides();
+		name_sides();
+		apply_crossfader();
+		return;
+	}
+	/* The tempo's reach, a CDJ's range button: the next of its four on
+	 * this deck, round again -- a move, not a setting kept. */
+	if (what == QLatin1String("tempo_range")) {
+		if (off) return;
+		const int now = int(std::lround(tile->tempo_range() * 1000));
+		int next = snurra_tile::TEMPO_RANGES[0];
+		for (int tenths : snurra_tile::TEMPO_RANGES)
+			if (tenths > now) {
+				next = tenths;
+				break;
+			}
+		qCInfo(decks_log, "deck %d's tempo range +-%.1f %% by a controller", deck + 1, next / 10.0);
+		tile->set_tempo_range(next);
 		return;
 	}
 	if (what == QLatin1String("continuous")) {
@@ -5760,7 +5963,7 @@ void snurra_dj_private::bend(int i, int way) {
  * as many ticks as the wheel makes: 128, Mixxx's default, unless the
  * person said (jog_dialog).
  */
-void snurra_dj_private::jog(int i, bool touch, bool off, int step) {
+void snurra_dj_private::jog(int i, bool touch, bool off, int step, int turn) {
 	if (on_jog_tick && !(touch && off)) {
 		/* Being counted: nothing moves, but a deck held is let go. */
 		if (!touch) on_jog_tick(step);
@@ -5785,7 +5988,9 @@ void snurra_dj_private::jog(int i, bool touch, bool off, int step) {
 		return;
 	}
 	if (step == 0) return;
-	const double frames = step * 1.8 / jog_ticks * rate;
+	/* Its own binding's steps a turn where it says (a platter's 4096),
+	 * else the count for every wheel. */
+	const double frames = step * 1.8 / (turn > 0 ? turn : jog_ticks) * rate;
 	if (!deck->jog_touched && tile->playing()) {
 		/* A tenth of the record's move, played over the next moments:
 		 * a wheel given a push draws the beat ahead, not jumps it. */
@@ -5813,6 +6018,7 @@ void snurra_dj_private::jog(int i, bool touch, bool off, int step) {
 				const double rate = std::max(1, sound->rate());
 				const double now = double(sound->position_at(snurra_clock_us()));
 				const qint64 off_us = qint64(std::llround((deck->jog_hand - now) / rate * 1e6));
+				qCDebug(decks_log, "a paused deck let go by its wheel at %.3f s", deck->jog_hand / rate);
 				if (std::abs(off_us) > 1000) tile->seek_by(off_us);
 			}
 		});
@@ -6027,6 +6233,25 @@ void snurra_dj_private::unmirror(listener_t &one) {
  * anchored where its state says it is heard, at its tempo, key and EQ,
  * at the level match its analysis gives.
  */
+/* The room's share and the plug's, from the cue mix and the master cue:
+ * the room made heard there the first time it is asked for. */
+void snurra_dj_private::hear_room(listener_t &one) {
+	const float room = one.room_cued ? 1.0f : std::min(1.0f, 2 * one.room_mix);
+	const float plug = std::min(1.0f, 2 * (1 - one.room_mix));
+	if (!one.room && (room > 0 || plug < 1)) {
+		if (!engine) engine = snurra_shared_engine();
+		one.room = static_cast<room_in_phones *>(one.engine->add_generator(std::make_unique<room_in_phones>(engine)));
+		if (!one.room) {
+			qCWarning(decks_log, "the room not heard in the headphones: their engine has no room for another sound");
+			return;
+		}
+	}
+	if (!one.room) return;
+	qCDebug(decks_log, "the headphones hear the room at %.2f, their plug at %.2f", double(room), double(plug));
+	one.room->room_share.store(room, std::memory_order_relaxed);
+	one.room->plug_share.store(plug, std::memory_order_relaxed);
+}
+
 void snurra_dj_private::plug_remote(int listener, const QString &path, int index) {
 	if (listener < 0 || listener >= int(listeners.size())) return;
 	listener_t &one = *listeners[size_t(listener)];
@@ -6424,7 +6649,7 @@ bool snurra_dj::take_controllers() {
 	QToolButton *learn = new QToolButton(this);
 	learn->setText(tr("learn"));
 	learn->setAccessibleName(tr("Learn controller bindings"));
-	learn->setToolTip(tr("On: press a control, then move the hardware control meant for it. A right-click: a jog wheel's ticks, or a Mixxx mapping"));
+	learn->setToolTip(tr("On: press a control, then move the hardware control meant for it. A right-click: a jog wheel's ticks, a Mixxx mapping, or a file of bindings"));
 	learn->setCheckable(true);
 	snurra_show_on(learn);
 	d->buttons->addWidget(learn);
@@ -6435,6 +6660,12 @@ bool snurra_dj::take_controllers() {
 	connect(learn->addAction(tr("Mixxx mapping...")), &QAction::triggered, this, [this] {
 		const QString path = QFileDialog::getOpenFileName(this, tr("A controller's mapping for Mixxx"), QString(), tr("Mixxx mappings (*.midi.xml);;All files (*)"));
 		if (!path.isEmpty()) import_mapping(path);
+	});
+	/* As --import-bindings: snurra's own lines, which say what a Mixxx
+	 * mapping cannot. */
+	connect(learn->addAction(tr("Bindings file...")), &QAction::triggered, this, [this] {
+		const QString path = QFileDialog::getOpenFileName(this, tr("A file of controller bindings"), QString(), tr("Bindings (*.txt *.bindings);;All files (*)"));
+		if (!path.isEmpty()) import_bindings(path);
 	});
 	d->jog_ticks = std::clamp(QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("controllers/jog_ticks"), d->JOG_TICKS).toInt(), 8, 20000);
 	snurra_dj_private::may_narrow(learn);
@@ -6475,6 +6706,25 @@ int snurra_dj::import_mapping(const QString &path) {
 	}
 	snurra_open(said);
 	return bound;
+}
+
+int snurra_dj::import_bindings(const QString &path) {
+	QFile file(path);
+	QStringList skipped;
+	const int taken = d->controller && qtkit_open_picked(file, QIODevice::ReadOnly) ? d->controller->import_bindings(file.readAll(), &skipped) : -1;
+	qCInfo(decks_log, "bindings from %s: %d taken, %d not", qPrintable(path), taken, int(skipped.size()));
+	QMessageBox *said = new QMessageBox(taken < 0 ? QMessageBox::Warning : QMessageBox::Information, tr("Bindings"),
+	                                    taken < 0 ? tr("%1 holds no binding.").arg(qtkit_picked_name(path).toHtmlEscaped())
+	                                              : tr("Bindings and lights taken: %n.", nullptr, taken),
+	                                    QMessageBox::Ok, this);
+	said->setObjectName(QStringLiteral("snurra-bindings-said"));
+	said->setAttribute(Qt::WA_DeleteOnClose);
+	if (!skipped.isEmpty()) {
+		said->setInformativeText(tr("Not taken: %n.", nullptr, int(skipped.size())));
+		said->setDetailedText(skipped.join(QLatin1Char('\n')));
+	}
+	snurra_open(said);
+	return taken;
 }
 
 QString snurra_dj::loaded(int deck) const {

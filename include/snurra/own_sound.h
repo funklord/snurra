@@ -8,18 +8,23 @@
 /*
  * What the engine sent out, kept for two seconds and a half, with when: so
  * that an input which hears all this computer plays can take snurra's own
- * part out again (live_input.h). The callback writes, any thread reads.
+ * part out again (live_input.h), and a listener's headphones can hear the
+ * room (dj.cpp). The callback writes, any thread reads.
  */
 class snurra_own_sound {
 public:
 	static constexpr int64_t FRAMES = int64_t(1) << 17;
 	snurra_own_sound() : m_ring(size_t(2 * FRAMES)) {}
 
-	void set_on(bool on) { m_on.store(on, std::memory_order_relaxed); }
+	/* One more that reads it, or one fewer: kept while any does. */
+	void set_on(bool on) {
+		if (on) m_users.fetch_add(1, std::memory_order_relaxed);
+		else if (m_users.fetch_sub(1, std::memory_order_relaxed) <= 0) m_users.fetch_add(1, std::memory_order_relaxed);
+	}
 
 	/* The callback's. */
 	void put(const float *stereo, int frames, int rate, int64_t present_us) {
-		if (!m_on.load(std::memory_order_relaxed)) return;
+		if (m_users.load(std::memory_order_relaxed) <= 0) return;
 		const int64_t at = m_put.load(std::memory_order_relaxed);
 		for (int64_t i = 0; i < 2 * int64_t(frames); ++i) m_ring[size_t((2 * at + i) & (2 * FRAMES - 1))].store(stereo[i], std::memory_order_relaxed);
 		m_version.fetch_add(1, std::memory_order_relaxed);
@@ -54,7 +59,7 @@ private:
 	std::atomic<int64_t> m_put{ 0 }, m_frame{ 0 }, m_us{ 0 };
 	std::atomic<uint32_t> m_version{ 0 };
 	std::atomic<int> m_rate{ 0 };
-	std::atomic<bool> m_on{ false };
+	std::atomic<int> m_users{ 0 };
 };
 
 #endif

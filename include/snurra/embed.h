@@ -44,8 +44,8 @@
  * 5: four decks and the wire (the (5) parts of snurra_dj).
  * 6: snurra_dj::plug_track and plugged_track.
  * 7: snurra_dj::set_unfold_on_arrival.
- * 8: snurra_dj::show_player. */
-#define SNURRA_EMBED_VERSION 8
+ * 8: snurra_dj::show_player. 9: snurra_dj::import_bindings. */
+#define SNURRA_EMBED_VERSION 9
 
 /* One thing to play. */
 /* A file, or one tune of a mix: from and to in it, `to_us` -1 its end. */
@@ -276,6 +276,9 @@ public:
 	/* A Mixxx mapping's file (midi.h, import_mixxx) for them, and what came
 	 * of it said over the decks: how many controls it bound, -1 for none. */
 	int import_mapping(const QString &path);
+	/* A file of snurra's own binding lines (midi.h, import_lines), the
+	 * same way: how many bindings and lights it took, -1 for none. */
+	int import_bindings(const QString &path);
 
 	/* (5) Pre-listen as a plug (project.md sec 3f): a listener is headphones
 	 * on an output of their own (as --output names one), plugged into one

@@ -193,13 +193,14 @@ void snurra_bindings::unbind(const QString &index) {
 	m_bound.remove(index);
 }
 
-QString snurra_bindings::control_for(const QString &index, snurra_control_kind *kind, bool *inverted) const {
+QString snurra_bindings::control_for(const QString &index, snurra_control_kind *kind, bool *inverted, int *turn) const {
 	auto it = m_bound.constFind(index);
 	/* Bound by its port first, then from any (an imported mapping). */
 	if (it == m_bound.constEnd()) it = m_bound.constFind(QStringLiteral("*/") + index.section(QLatin1Char('/'), -2));
 	if (it == m_bound.constEnd()) return {};
 	if (kind) *kind = it->kind;
 	if (inverted) *inverted = it->inverted;
+	if (turn) *turn = it->turn;
 	return it->control;
 }
 
@@ -224,42 +225,127 @@ QString snurra_bindings::control_name(const QString &control) const {
 QStringList snurra_bindings::lines() const {
 	QStringList made;
 	for (auto it = m_bound.constBegin(); it != m_bound.constEnd(); ++it)
-		made << QStringLiteral("%1 -> %2 (%3%4)")
+		made << QStringLiteral("%1 -> %2 (%3%4%5)")
 		            .arg(name_of(it.key()), control_name(it->control), snurra_control_kind_name(it->kind),
-		                 it->inverted ? QStringLiteral(", inverted") : QString());
+		                 it->inverted ? QStringLiteral(", inverted") : QString(),
+		                 it->turn > 0 ? QStringLiteral(", %1").arg(it->turn) : QString());
 	return made;
+}
+
+bool snurra_bindings::parse(const QString &line, QString *index, bound *made) const {
+	const int arrow = int(line.indexOf(QLatin1String(" -> ")));
+	if (arrow <= 0) return false;
+	QString from = line.left(arrow).trimmed();
+	QString to = line.mid(arrow + 4).trimmed();
+	bound got;
+	if (to.endsWith(QLatin1Char(')')) && to.contains(QLatin1String(" ("))) {
+		/* "(kind)", then ", inverted" or ", <steps a turn>" in any order. */
+		const QStringList how = to.section(QLatin1String(" ("), 1).chopped(1).split(QLatin1Char(','), Qt::SkipEmptyParts);
+		for (int i = 0; i < how.size(); ++i) {
+			const QString word = how.at(i).trimmed();
+			bool number = false;
+			const int steps = word.toInt(&number);
+			if (i == 0) {
+				if (word != snurra_control_kind_name(snurra_control_kind_from(word))) return false;
+				got.kind = snurra_control_kind_from(word);
+			} else if (word == QLatin1String("inverted")) {
+				got.inverted = true;
+			} else if (number && steps > 0) {
+				got.turn = steps;
+			} else {
+				return false;
+			}
+		}
+		to = to.section(QLatin1String(" ("), 0, 0);
+	}
+	if (from.isEmpty() || to.isEmpty()) return false;
+	/* A name the person gave: back to the index it stands for, and to
+	 * the control. */
+	for (auto it = m_alias.constBegin(); it != m_alias.constEnd(); ++it)
+		if (it.value() == from) from = it.key();
+	for (auto it = m_names.constBegin(); it != m_names.constEnd(); ++it)
+		if (it.value() == to) to = it.key();
+	got.control = to;
+	*index = from;
+	*made = got;
+	return true;
 }
 
 bool snurra_bindings::read(const QStringList &lines) {
 	QMap<QString, bound> got;
 	for (const QString &line : lines) {
 		if (line.trimmed().isEmpty()) continue;
-		const int arrow = int(line.indexOf(QLatin1String(" -> ")));
-		if (arrow <= 0) return false;
-		QString from = line.left(arrow).trimmed();
-		QString to = line.mid(arrow + 4).trimmed();
-		snurra_control_kind kind = snurra_control_kind::absolute;
-		bool inverted = false;
-		if (to.endsWith(QLatin1Char(')')) && to.contains(QLatin1String(" ("))) {
-			QString how = to.section(QLatin1String(" ("), 1).chopped(1);
-			if (how.endsWith(QLatin1String(", inverted"))) {
-				inverted = true;
-				how.chop(10);
-			}
-			kind = snurra_control_kind_from(how);
-			to = to.section(QLatin1String(" ("), 0, 0);
-		}
-		if (from.isEmpty() || to.isEmpty()) return false;
-		/* A name the person gave: back to the index it stands for, and to
-		 * the control. */
-		for (auto it = m_alias.constBegin(); it != m_alias.constEnd(); ++it)
-			if (it.value() == from) from = it.key();
-		for (auto it = m_names.constBegin(); it != m_names.constEnd(); ++it)
-			if (it.value() == to) to = it.key();
-		got.insert(from, bound{ to, kind, inverted });
+		QString index;
+		bound one;
+		if (!parse(line, &index, &one)) return false;
+		got.insert(index, one);
 	}
 	m_bound = got;
 	return true;
+}
+
+/* "ch_1_play -> ch1/note59 127 0 0.5 1": the control, the message, on,
+ * off, and the range of the value lit. */
+bool snurra_bindings::parse_light(const QString &line, light *made) {
+	static const QRegularExpression where(QStringLiteral("^ch(\\d+)/(note|cc)(\\d+)$"));
+	const int arrow = int(line.indexOf(QLatin1String(" -> ")));
+	const QStringList words = line.mid(arrow + 4).split(QLatin1Char(' '), Qt::SkipEmptyParts);
+	if (arrow <= 0 || words.size() != 5) return false;
+	const QRegularExpressionMatch match = where.match(words.at(0));
+	if (!match.hasMatch()) return false;
+	light one;
+	bool ok[5] = {};
+	one.control = line.left(arrow).trimmed();
+	one.channel = match.captured(1).toInt(&ok[0]);
+	one.note = match.captured(2) == QLatin1String("note");
+	one.number = match.captured(3).toInt();
+	one.on = words.at(1).toInt(&ok[1]);
+	one.off = words.at(2).toInt(&ok[2]);
+	one.minimum = words.at(3).toDouble(&ok[3]);
+	one.maximum = words.at(4).toDouble(&ok[4]);
+	for (bool each : ok)
+		if (!each) return false;
+	if (one.control.isEmpty() || one.channel < 1 || one.channel > 16 || one.number > 127 || one.on > 127 || one.off > 127) return false;
+	*made = one;
+	return true;
+}
+
+int snurra_bindings::import_lines(const QStringList &lines, QStringList *skipped) {
+	QStringList passed;
+	int taken = 0;
+	bool any = false;
+	for (const QString &written : lines) {
+		const QString line = written.section(QLatin1Char('#'), 0, 0).trimmed();
+		if (line.isEmpty()) continue;
+		light shown;
+		QString index;
+		bound one;
+		if (parse_light(line, &shown)) {
+			any = true;
+			/* One light a message: the new one in the old one's place. */
+			for (int i = 0; i < m_lights.size(); ++i)
+				if (m_lights.at(i).channel == shown.channel && m_lights.at(i).note == shown.note && m_lights.at(i).number == shown.number) m_lights.removeAt(i--);
+			m_lights << shown;
+			++taken;
+		} else if (parse(line, &index, &one)) {
+			any = true;
+			/* An index as an event names it: a port, or a star for any. */
+			if (index.count(QLatin1Char('/')) < 2) {
+				passed << QStringLiteral("%1: %2").arg(line, QStringLiteral("not a control's index (\"*/ch1/note127\", or a port's in place of the star)"));
+				continue;
+			}
+			if (one.turn > 0 && one.kind != snurra_control_kind::relative) {
+				passed << QStringLiteral("%1: %2").arg(line, QStringLiteral("steps a turn, which only a relative control has"));
+				continue;
+			}
+			m_bound.insert(index, one);
+			++taken;
+		} else {
+			passed << QStringLiteral("%1: %2").arg(line, QStringLiteral("neither a binding nor a light"));
+		}
+	}
+	if (skipped) *skipped = passed;
+	return any ? taken : -1;
 }
 
 /*
@@ -285,6 +371,11 @@ static QString mixxx_control(const QString &group, const QString &key) {
 			{ QStringLiteral("sync_enabled"), QStringLiteral("sync") },
 			{ QStringLiteral("keylock"), QStringLiteral("key_lock") },
 			{ QStringLiteral("slip_enabled"), QStringLiteral("slip") },
+			/* Held, the sound backwards while the track runs on beneath:
+			 * the deck effect's reverse (snurra plays a track forward
+			 * only, so Mixxx's reverse that stays where it led is this). */
+			{ QStringLiteral("reverse"), QStringLiteral("fx_reverse") },
+			{ QStringLiteral("reverseroll"), QStringLiteral("fx_reverse") },
 			/* The grid moved by hand (tile.h): Mixxx's 10 ms a press. */
 			{ QStringLiteral("beats_translate_curpos"), QStringLiteral("beat_here") },
 			{ QStringLiteral("beats_translate_earlier"), QStringLiteral("grid_earlier") },
@@ -366,6 +457,27 @@ static QString mixxx_control(const QString &group, const QString &key) {
 	}
 	if ((group == QLatin1String("[Master]") || group == QLatin1String("[Mixer]")) && key == QLatin1String("crossfader"))
 		return QStringLiteral("crossfader");
+	/* The headphones: the chosen listener's blend of its plug and the
+	 * room, and its level (snurra_dj's phones_mix, phones_level). */
+	if ((group == QLatin1String("[Master]") || group == QLatin1String("[Mixer]")) && key == QLatin1String("headMix")) return QStringLiteral("phones_mix");
+	if ((group == QLatin1String("[Master]") || group == QLatin1String("[Mixer]")) && (key == QLatin1String("headVolume") || key == QLatin1String("headGain")))
+		return QStringLiteral("phones_level");
+	/* The microphone: sound coming in (input_panel.h), heard or not. */
+	if (group == QLatin1String("[Microphone]") || group == QLatin1String("[Microphone1]")) {
+		if (key == QLatin1String("talkover")) return QStringLiteral("input_on");
+		if (key == QLatin1String("volume")) return QStringLiteral("input_level");
+		if (key == QLatin1String("pregain")) return QStringLiteral("input_gain");
+		return {};
+	}
+	/* A deck's effect unit, Mixxx's unit N as deck N's. */
+	static const QRegularExpression unit(QStringLiteral("^\\[EffectRack1_EffectUnit(\\d)(_Effect1)?\\]$"));
+	match = unit.match(group);
+	if (match.hasMatch()) {
+		const QString what = key == QLatin1String("mix") && match.captured(2).isEmpty() ? QStringLiteral("fx_amount")
+		                   : key == QLatin1String("enabled") ? QStringLiteral("fx_on")
+		                   : key == QLatin1String("effect_selector") ? QStringLiteral("fx_select") : QString();
+		return what.isEmpty() ? QString() : QStringLiteral("ch_%1_").arg(match.captured(1)) + what;
+	}
 	if (group == QLatin1String("[Master]") && key == QLatin1String("volume")) return QStringLiteral("master_level");
 	if (group == QLatin1String("[Recording]") && key == QLatin1String("toggle_recording")) return QStringLiteral("record");
 	/* The browser's preview (snurra_dj::preview): Mixxx's preview deck. */
@@ -375,6 +487,10 @@ static QString mixxx_control(const QString &group, const QString &key) {
 		if (key == QLatin1String("SelectTrackKnob") || key == QLatin1String("MoveVertical")) return QStringLiteral("browse");
 		if (key == QLatin1String("SelectNextTrack") || key == QLatin1String("MoveDown")) return QStringLiteral("browse_next");
 		if (key == QLatin1String("SelectPrevTrack") || key == QLatin1String("MoveUp")) return QStringLiteral("browse_prev");
+		/* Its push: a folder entered or a tune loaded, as Enter; and out
+		 * again. */
+		if (key == QLatin1String("GoToItem")) return QStringLiteral("browse_open");
+		if (key == QLatin1String("MoveFocusBackward")) return QStringLiteral("browse_back");
 	}
 	return {};
 }
@@ -382,11 +498,17 @@ static QString mixxx_control(const QString &group, const QString &key) {
 /* A control pressed rather than moved. */
 static bool pressed_control(const QString &control) {
 	for (const char *end : { "_play", "_cue", "_listen", "_sync", "_load", "_key_lock", "_loop", "_kill", "_bend_up", "_bend_down", "_jump_back", "_jump_forward", "_slip", "_beat_here", "_grid_earlier", "_grid_later", "_bpm_double", "_bpm_halve",
-	                         "_loop_halve", "_loop_double", "_loop_in", "_loop_out", "_continuous" })
+	                         "_loop_halve", "_loop_double", "_loop_in", "_loop_out", "_continuous", "_fx_reverse", "_fx_on", "_tempo_range", "_crossfader_assign" })
 		if (control.endsWith(QLatin1String(end))) return true;
 	if (control.contains(QLatin1String("_loop_size_")) || control.contains(QLatin1String("_jump_"))) return true;
 	if (control.startsWith(QLatin1String("sound_pad_"))) return true;
-	return control == QLatin1String("record") || control == QLatin1String("fill") || control == QLatin1String("bass_on") || control == QLatin1String("bass_one") || control == QLatin1String("drum_on") || control == QLatin1String("drum_one") || control == QLatin1String("preview") || control == QLatin1String("browse_next") || control == QLatin1String("browse_prev") || control.contains(QLatin1String("_hotcue_"));
+	return control == QLatin1String("record") || control == QLatin1String("fill") || control == QLatin1String("browse_open") || control == QLatin1String("browse_back") || control == QLatin1String("input_on") || control == QLatin1String("phones_master") || control == QLatin1String("view") || control == QLatin1String("bass_on") || control == QLatin1String("bass_one") || control == QLatin1String("drum_on") || control == QLatin1String("drum_one") || control == QLatin1String("preview") || control == QLatin1String("browse_next") || control == QLatin1String("browse_prev") || control.contains(QLatin1String("_hotcue_"));
+}
+
+bool snurra_bindings::has_light(const QString &control) {
+	for (const char *end : { "_play", "_cue", "_sync", "_slip", "_listen", "_key_lock", "_loop", "_kill", "_fx_on", "_crossfader_assign" })
+		if (control.endsWith(QLatin1String(end))) return true;
+	return control == QLatin1String("record") || control == QLatin1String("input_on") || control == QLatin1String("phones_master");
 }
 
 int snurra_bindings::import_mixxx(const QByteArray &xml, QStringList *skipped) {
@@ -528,13 +650,12 @@ int snurra_bindings::import_mixxx(const QByteArray &xml, QStringList *skipped) {
 	for (const control_t &c : shown) {
 		const QRegularExpressionMatch cue = enabled.match(c.key);
 		const QString control = mixxx_control(c.group, c.key == QLatin1String("play_indicator") ? QStringLiteral("play")
+		                                               : c.key == QLatin1String("cue_indicator") ? QStringLiteral("cue_default")
 		                                               : c.group == QLatin1String("[Recording]") && c.key == QLatin1String("status") ? QStringLiteral("toggle_recording")
 		                                               : cue.hasMatch() ? QStringLiteral("hotcue_%1_activate").arg(cue.captured(1))
 		                                                                : c.key);
 		const int message = c.status & 0xf0;
-		if (!control.endsWith(QLatin1String("_play")) && !control.endsWith(QLatin1String("_listen"))
-		    && !control.endsWith(QLatin1String("_key_lock")) && control != QLatin1String("record") && !control.endsWith(QLatin1String("_loop"))
-		    && !control.endsWith(QLatin1String("_kill")) && !hot_light.match(control).hasMatch()) {
+		if (!snurra_bindings::has_light(control) && !hot_light.match(control).hasMatch()) {
 			skip(c, QStringLiteral("a light snurra has no state for"));
 			continue;
 		}
@@ -573,21 +694,8 @@ void snurra_bindings::load() {
 	read(settings.value(QStringLiteral("controllers/bindings")).toStringList());
 	m_lights.clear();
 	for (const QString &line : settings.value(QStringLiteral("controllers/lights")).toStringList()) {
-		const int arrow = int(line.indexOf(QLatin1String(" -> ")));
-		const QStringList words = line.mid(arrow + 4).split(QLatin1Char(' '), Qt::SkipEmptyParts);
-		if (arrow <= 0 || words.size() != 5) continue;
-		const QString where = words.at(0);   /* "ch1/note59" */
 		light one;
-		one.control = line.left(arrow).trimmed();
-		one.channel = where.section(QLatin1Char('/'), 0, 0).mid(2).toInt();
-		const QString what = where.section(QLatin1Char('/'), 1, 1);
-		one.note = what.startsWith(QLatin1String("note"));
-		one.number = what.mid(one.note ? 4 : 2).toInt();
-		one.on = words.at(1).toInt();
-		one.off = words.at(2).toInt();
-		one.minimum = words.at(3).toDouble();
-		one.maximum = words.at(4).toDouble();
-		if (one.channel >= 1 && one.channel <= 16) m_lights << one;
+		if (parse_light(line, &one)) m_lights << one;
 	}
 }
 
@@ -990,6 +1098,16 @@ int snurra_controller::import_mapping(const QByteArray &xml, QStringList *skippe
 	return bound;
 }
 
+int snurra_controller::import_bindings(const QByteArray &text, QStringList *skipped) {
+	/* Onto what another process may have learned since. */
+	m_bindings.load();
+	const int taken = m_bindings.import_lines(QString::fromUtf8(text).split(QLatin1Char('\n')), skipped);
+	if (taken < 0) return taken;
+	m_bindings.save();
+	m_lit.clear();
+	return taken;
+}
+
 void snurra_controller::show_lights(std::function<double(const QString &control)> value_of) {
 	m_value_of = std::move(value_of);
 	if (!m_lights_timer) {
@@ -1116,8 +1234,10 @@ void snurra_controller::received(const snurra_midi_event &event) {
 	}
 	snurra_control_kind kind = snurra_control_kind::absolute;
 	bool inverted = false;
-	QString control = m_bindings.control_for(event.control(), &kind, &inverted);
+	int turn = 0;
+	QString control = m_bindings.control_for(event.control(), &kind, &inverted, &turn);
 	snurra_midi_event heard = event;
+	heard.turn = turn;
 	/* A fine control (a controller and its partner 32 above, MIDI's 14
 	 * bits): either half moves it, the two read as one value of 0 to
 	 * 16383, given on as a bend's -- so a 14-bit fader is not stepped in

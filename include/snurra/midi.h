@@ -36,6 +36,10 @@ struct snurra_midi_event {
 	int number = 0;      /* the note or controller; 0 for bend */
 	int value = 0;       /* 0 to 127; bend 0 to 16383 */
 	qint64 at_us = 0;    /* snurra_clock_us() when read */
+	/* A relative control's steps a turn, as its binding says ("(relative,
+	 * 4096)"): set by the controller before it is applied; 0 where the
+	 * binding says none, and the player's own count holds. */
+	int turn = 0;
 
 	/* Its control's index, as a binding names it. */
 	QString control() const;
@@ -156,7 +160,7 @@ public:
 	/* The control an event moves, and how; empty where none. A binding
 	 * from any port -- its index's port written as a star, as an imported
 	 * mapping makes -- moves it where none names the port it came from. */
-	QString control_for(const QString &index, snurra_control_kind *kind = nullptr, bool *inverted = nullptr) const;
+	QString control_for(const QString &index, snurra_control_kind *kind = nullptr, bool *inverted = nullptr, int *turn = nullptr) const;
 	/* A name the person gave a hardware index. */
 	void set_alias(const QString &index, const QString &name);
 	QString name_of(const QString &index) const;
@@ -167,11 +171,26 @@ public:
 	QString control_name(const QString &control) const;
 
 	/* As text, a line a binding: "name_or_index -> control (kind)", the
-	 * kind "absolute, inverted" where it reads upside down. */
+	 * kind "absolute, inverted" where it reads upside down, and "relative,
+	 * 4096" where a turn of it is so many steps (a platter's: its jog
+	 * goes as far as the hand did). */
 	QStringList lines() const;
 	/* Read back; a line naming an alias resolves through it. False where
 	 * a line is not a binding. */
 	bool read(const QStringList &lines);
+
+	/*
+	 * A file of such lines, written by hand or by a controller's makers
+	 * (dj-box's surface): what a Mixxx mapping cannot say -- a platter's
+	 * touch, a stem's key, a turn's steps -- said in snurra's own words.
+	 * Each line binds its index, replacing what that index had; the rest
+	 * stays, so it goes on top of an imported mapping or what was
+	 * learned. A line "ch_1_play -> ch1/note29 127 0 0.5 1" is a light,
+	 * replacing one on the same message; blank lines and those from a #
+	 * on are nothing. The count taken, bindings and lights, or -1 where
+	 * no line is either; `skipped` a line for each not taken, saying why.
+	 */
+	int import_lines(const QStringList &lines, QStringList *skipped = nullptr);
 
 	/*
 	 * A Mixxx controller mapping (its .midi.xml): the plain bindings onto
@@ -200,6 +219,10 @@ public:
 		double minimum = 0.5, maximum = 1;
 	};
 	const QList<light> &lights() const { return m_lights; }
+	/* Whether a control has a state a light can show: a deck playing, at
+	 * its cue, in step with the deck it syncs to, in slip, its key lock,
+	 * loop, kills and effect; a listener's plug in it; the input heard. */
+	static bool has_light(const QString &control);
 
 	void load();   /* from the settings */
 	void save() const;
@@ -211,7 +234,11 @@ private:
 		/* Read upside down: a fader at its top is the control's bottom
 		 * (a mapping's tempo fader or crossfader made the other way). */
 		bool inverted = false;
+		int turn = 0;   /* a relative control's steps a turn; 0 not said */
 	};
+	/* A line as lines() writes it; false where it is not one. */
+	bool parse(const QString &line, QString *index, bound *made) const;
+	static bool parse_light(const QString &line, light *made);
 	QMap<QString, bound> m_bound;      /* by index */
 	QMap<QString, QString> m_alias;    /* index -> name */
 	QMap<QString, QString> m_names;    /* control -> name */
@@ -255,6 +282,8 @@ public:
 	/* A Mixxx mapping taken while it runs (import_mixxx): kept, its lights
 	 * shown at once. The count bound, -1 for no mapping. */
 	int import_mapping(const QByteArray &xml, QStringList *skipped = nullptr);
+	/* A file of binding lines (import_lines), the same way. */
+	int import_bindings(const QByteArray &text, QStringList *skipped = nullptr);
 	/* An event as MIDI in gives it -- a test's way in. */
 	void take(const snurra_midi_event &event) { received(event); }
 	/* What a light's control is now, 0 or 1; the lights are sent as it

@@ -2968,7 +2968,13 @@ record's, Mixxx's default for 128-tick wheels; a wheel of another count
 scratches faster or slower than its platter unless it is said: "Jog
 wheel..." on a right-click of "learn" counts the ticks as the wheel is
 turned once round, or takes the number typed (`controllers/jog_ticks`,
-2026-12-10; one for all wheels). Found with it: a burst of 256 messages
+2026-12-10; one for all wheels). **A wheel's own count, 2026-12-25**
+(dj-box's platters send 4096 steps a turn, which at 128 moved the
+record 32 turns for one): a binding may carry it, `*/ch1/cc96 -> ch_1_jog
+(relative, 4096)`, and that wheel goes by it; the count for all wheels
+stays for the rest (`a_bindings_file_says_what_a_mapping_cannot`: one
+turn of 4096 steps moves a paused deck 1.8 s; with the binding's count
+ignored, it runs to the track's end). Found with it: a burst of 256 messages
 overran the sequencer's queue of 200, which throws away all that wait, a
 button's letting go too, so the queue is the kernel's most, 2000.
 Tested over a real ALSA port (`a_jog_wheel_scratches_and_nudges`: both
@@ -5294,9 +5300,9 @@ button as the others are; and two a mapping alone names, having nothing
 on the screen: an EQ part killed and put back (`ch_N_eq_low_kill`), and a
 bend held (`ch_N_bend_up`, from `rate_temp_up`, in 34 mappings: the deck
 four per cent faster until let go, its tempo as it was). The loop and
-the kills have lights. Still untaken: `headMix` and `headVolume` -- a
-listener hears a deck, not a blend with the room -- loops under half a
-beat, and the flanger's old names. Tested in
+the kills have lights. Still untaken: loops under half a beat, and the
+flanger's old names (`headMix` and `headVolume` are taken since
+2026-12-25, below). Tested in
 `a_mappings_mixer_and_transport_reach_the_decks`.
 
 **The controller's lights, 2026-11-21:** a mapping's `<outputs>` light
@@ -5321,6 +5327,82 @@ mappings, 54 give lights, 306 in all. Tested in
 controller, nothing sent before it is heard, then its play light off,
 on as deck A plays, off as it pauses (with the play state not read, it
 stays off and fails).
+
+**dj-box's surface, 2026-12-25** {#surface-bindings}
+
+Status:  settled 2026-12-25
+Decides: surface-bindings, cue-mix, controller-layers
+
+dj-box (the standalone deck snurra runs in) asked for what its surface
+has and snurra could not take. **snurra's own lines from a file**:
+`snurra --import-bindings FILE`, and "Bindings file..." on a right-click
+of "learn" -- the lines `snurra_bindings::lines()` writes, a binding
+each (`*/ch1/note127 -> ch_1_jog_touch (button)`), a light each in the
+settings' form (`ch_1_sync -> ch1/note23 127 0 0.5 1`), `#` a comment.
+A Mixxx mapping cannot name a platter's touch, a stem's key or a turn's
+steps; these can. Each line binds its index on top of what is bound --
+an imported mapping's and what was learned stay, so the two files go
+together -- and is the person's choice as a learn is, written as such;
+what is no line is said, a line each (`import_lines`).
+
+**The headphones hear the room as well, by choice** (cue-mix). Every DJ
+mixer and program has a cue mix and a cue level -- Mixxx's `headMix`
+and `headVolume`, rekordbox's, Serato's, Traktor's, a DJM's knobs -- and
+a master cue; snurra's listener heard only its plug, which was right for
+a second pair preparing apart, and wrong for a DJ with no booth monitor,
+who needs the room beside the cue to beat-match by ear. So:
+`phones_mix` (0 the plug alone, as before and by default; 1 the room
+alone; both whole at the middle), `phones_level` (the listener's own
+level) and `phones_master` (the room whole beside the plug, lit while
+on), for the chosen listener. The room is read from what the room's
+engine sent out (`snurra_own_sound`, now counted by its readers), at the
+frame the room hears at the moment the headphones do. Live as the knob
+stands, not kept: a knob's place is not a setting. Tested in
+`the_headphones_hear_the_room_by_the_cue_mix` against a capture: A at
+440 Hz plugged in with its fader down, the room hearing B's 1320; the
+mix at each end hears one, at its middle both, the master cue both, the
+level down nothing (with the room's share left out, the right end hears
+nothing of 1320 and it fails).
+
+**Taken as controls**, each bindable by name: `ch_N_crossfader_assign`
+(a deck out of the crossfader's reach and back to its default; lit on
+it), `ch_N_tempo_range` (a CDJ's range button: the next of 6, 10, 16
+and 50 % on that deck, a move rather than a setting), `ch_N_fx_select`
+(the deck effect's choice, a step an encoder's click, a press the next;
+`master_fx_select` likewise), `browse_open` (the browser's push, as
+Enter: a folder entered, a tune loaded on the free deck) and
+`browse_back`, `view` (the layout's next section, where it has them),
+`input_on` (the microphone heard in the mix, opened first where it is
+not; lit while heard), `input_level` and `input_gain`. Already there,
+named for dj-box: the effect amounts (`ch_N_fx_amount`), effect on
+(`ch_N_fx_on`, lit now), the loop encoder's turn (`ch_N_loop_size`,
+relative). Reverse is the deck effect's held reverse (`ch_N_fx_reverse`,
+from Mixxx's `reverse` and `reverseroll`): snurra reads a track forward
+only, so a reverse that stays where it led is not had. A mapping's
+`GoToItem`, `MoveFocusBackward`, `headMix`, `headVolume`, `[Microphone]`
+`talkover`, `volume` and `pregain`, and `[EffectRack1_EffectUnitN]`
+`mix` and `enabled` import as these. **Lights with a state now**: sync
+(lit while the deck's beat goes as the deck it would sync to, or twice
+or half, within 0.05 %), cue (lit paused on the cue point), slip,
+effect on, assign, input and master cue. **Not taken: booth** -- snurra
+has one room output; a booth is the amplifier's, or the board's own.
+
+**Layers stay on the board** (controller-layers). Shift and the pad
+modes are layers; whether snurra keeps them (a shift note held, pads
+read again by it) or the board sends other notes while one is held is
+decided by the bindings' design: one hardware message, one control,
+learned by moving it. A layer kept here would make a binding depend on
+what else is held, a learn guess which layer was meant, and a light on
+a pad belong to whichever layer showed last. With the board sending
+shifted pads and each mode's pads on notes of their own -- as Pioneer's
+DDJ boards do in their firmware, so Mixxx's plain mappings take them --
+every layer is learned, imported and lit exactly as a button is, and
+the board, which owns the mode keys, lights them itself. So snurra keeps
+no layer; a controller whose firmware will not do it is served by its
+mapping's script in Mixxx and not here, as before. Tested by a learn
+with shift held: the shifted pad's own note binds, the shift's press
+before it is no part of it (`a_surfaces_mixer_and_deck_buttons_reach_snurra`,
+which tests the controls above too).
 
 **The decks' keys, 2026-12-24** {#deck-keys}
 

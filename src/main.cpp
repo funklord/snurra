@@ -271,7 +271,7 @@ qint64 parse_time_us(const QString &text) {
 static void need_no_display(int argc, char *argv[]) {
 #if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
 	if (qEnvironmentVariableIsSet("DISPLAY") || qEnvironmentVariableIsSet("WAYLAND_DISPLAY") || qEnvironmentVariableIsSet("QT_QPA_PLATFORM")) return;
-	static const QStringList QUIET{ QStringLiteral("version"), QStringLiteral("help"), QStringLiteral("scan"), QStringLiteral("export-scans"), QStringLiteral("import-mapping") };
+	static const QStringList QUIET{ QStringLiteral("version"), QStringLiteral("help"), QStringLiteral("scan"), QStringLiteral("export-scans"), QStringLiteral("import-mapping"), QStringLiteral("import-bindings") };
 	for (int i = 1; i < argc && qstrcmp(argv[i], "--") != 0; ++i) {
 		const QString said = QString::fromLocal8Bit(argv[i]);
 		if (said != QLatin1String("-h") && !(said.startsWith(QLatin1String("--")) && QUIET.contains(said.mid(2).section(QLatin1Char('='), 0, 0)))) continue;
@@ -409,6 +409,10 @@ int main(int argc, char *argv[]) {
 	const QCommandLineOption import_mapping(QStringLiteral("import-mapping"),
 	                                        QStringLiteral("Bind a controller as a Mixxx mapping (.midi.xml) does, its plain bindings only."),
 	                                        QStringLiteral("file"));
+	const QCommandLineOption import_bindings(QStringLiteral("import-bindings"),
+	                                         QStringLiteral("Bind a controller by a file of snurra's own binding lines (\"*/ch1/note127 -> ch_1_jog_touch (button)\"), "
+	                                                        "on top of what is bound; a line \"ch_1_play -> ch1/note29 127 0 0.5 1\" is a light."),
+	                                         QStringLiteral("file"));
 	const QCommandLineOption make_lyrics(QStringLiteral("make-lyrics"),
 	                                     QStringLiteral("Make the lyrics of the files given, with Demucs and Whisper, for the decks' screen; then end."));
 	const QCommandLineOption scan(QStringLiteral("scan"),
@@ -446,7 +450,7 @@ int main(int argc, char *argv[]) {
 #endif
 	parser.addOptions({ scan, export_scans });
 	parser.addOptions({ follow, adopt, token, index, at, paused, output, layout, version, start_at, full_screen, subtitles, volume, speed,
-	                    playlist, loop, shuffle, audio_file, chapters_file, dj, decks, listen, player_name, import_mapping });
+	                    playlist, loop, shuffle, audio_file, chapters_file, dj, decks, listen, player_name, import_mapping, import_bindings });
 	parser.process(app);
 	/* The first line keeps its shape for whatever reads it; the copyright
 	 * holder on a line of their own. */
@@ -474,6 +478,28 @@ int main(int argc, char *argv[]) {
 		}
 		bindings.save();
 		std::printf("snurra: %d controls bound from %s, from whichever port sends them\n", bound, qPrintable(path));
+		for (const QString &line : skipped) std::printf("  not taken: %s\n", qPrintable(line));
+		return 0;
+	}
+	/* The same of snurra's own lines: what a mapping cannot say. Taken
+	 * on top of what is bound, the person's choice as a learn is. */
+	if (parser.isSet(import_bindings)) {
+		const QString path = parser.value(import_bindings);
+		QFile file(path);
+		if (!file.open(QIODevice::ReadOnly)) {
+			std::fprintf(stderr, "snurra: cannot read %s\n", qPrintable(path));
+			return 1;
+		}
+		snurra_bindings bindings;
+		bindings.load();
+		QStringList skipped;
+		const int taken = bindings.import_lines(QString::fromUtf8(file.readAll()).split(QLatin1Char('\n')), &skipped);
+		if (taken < 0) {
+			std::fprintf(stderr, "snurra: %s holds no binding\n", qPrintable(path));
+			return 1;
+		}
+		bindings.save();
+		std::printf("snurra: %d bindings and lights taken from %s\n", taken, qPrintable(path));
 		for (const QString &line : skipped) std::printf("  not taken: %s\n", qPrintable(line));
 		return 0;
 	}

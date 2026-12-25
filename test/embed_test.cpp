@@ -150,6 +150,7 @@
 #include "snurra/genre.h"
 #include "snurra/year.h"
 #include "snurra/beats.h"
+#include "snurra/input_panel.h"
 #include "snurra/library.h"
 #include "snurra/source.h"
 #include "snurra/tile.h"
@@ -251,6 +252,9 @@ private slots:
 	void an_encoder_about_64_steps_both_ways();
 	void a_mixxx_mappings_plain_bindings_move_the_decks();
 	void a_mappings_lights_show_the_deck_playing();
+	void a_bindings_file_says_what_a_mapping_cannot();
+	void a_surfaces_mixer_and_deck_buttons_reach_snurra();
+	void the_headphones_hear_the_room_by_the_cue_mix();
 	void a_dj_box_surface_is_asked_for_its_positions();
 	void each_player_takes_the_bindings_named_for_it();
 	void a_controllers_pad_plays_a_sound_while_held();
@@ -7214,6 +7218,472 @@ void embed_test::a_dj_box_surface_is_asked_for_its_positions() {
 	QTest::qWait(200);
 	QCOMPARE(surface_asked + asked(surface), 1);
 	QCOMPARE(asked(other), 0);
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
+}
+
+/*
+ * snurra's own binding lines from a file (dj-box's surface, 2026-12-25):
+ * what a Mixxx mapping cannot name -- a platter's touch, a stem's key,
+ * the steps a turn of a platter is -- taken on top of what was learned,
+ * lights among them, and what is not a line said. A platter of 4096
+ * steps a turn moves the record one turn's 1.8 s for one turn, where the
+ * count for every wheel (128) would move it 32 turns; and the slip, cue
+ * and sync lights show their states.
+ */
+void embed_test::a_bindings_file_says_what_a_mapping_cannot() {
+#ifdef CONFIG_SNURRA_DJ
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("controllers"));
+	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("controllers")); });
+	const QStringList written{
+		QStringLiteral("# dj-box's surface, the left deck"),
+		QStringLiteral("*/ch1/note127 -> ch_1_jog_touch (button)"),
+		QStringLiteral("*/ch1/cc96 -> ch_1_jog (relative, 4096)   # its platter"),
+		QStringLiteral("*/ch1/note11 -> ch_1_stem_4 (button)"),
+		QStringLiteral(""),
+		QStringLiteral("ch_1_slip -> ch1/note10 127 0 0.5 1"),
+		QStringLiteral("ch_1_cue -> ch1/note30 127 0 0.5 1"),
+		QStringLiteral("ch_1_sync -> ch1/note23 127 0 0.5 1"),
+		QStringLiteral("*/ch1/note29 -> ch_1_play (button, 64)"),
+		QStringLiteral("ch_1_play on note 29"),
+	};
+	{
+		snurra_bindings bindings;
+		bindings.bind(QStringLiteral("pads:0/ch1/cc7"), QStringLiteral("ch_1_level"), snurra_control_kind::absolute);
+		QStringList skipped;
+		QCOMPARE(bindings.import_lines(written, &skipped), 6);
+		QCOMPARE(skipped.size(), 2);
+		QVERIFY2(skipped.at(0).contains(QLatin1String("only a relative control")), qPrintable(skipped.join(QLatin1Char('|'))));
+		QVERIFY2(skipped.at(1).contains(QLatin1String("neither")), qPrintable(skipped.join(QLatin1Char('|'))));
+		/* What was learned stays; the count goes into its line and back. */
+		QCOMPARE(bindings.control_for(QStringLiteral("pads:0/ch1/cc7")), QStringLiteral("ch_1_level"));
+		QVERIFY2(bindings.lines().contains(QStringLiteral("*/ch1/cc96 -> ch_1_jog (relative, 4096)")), qPrintable(bindings.lines().join(QLatin1Char('|'))));
+		QCOMPARE(bindings.lights().size(), 3);
+		bindings.save();
+		snurra_bindings kept;
+		kept.load();
+		int turn = 0;
+		snurra_control_kind kind = snurra_control_kind::absolute;
+		QCOMPARE(kept.control_for(QStringLiteral("surface:0/ch1/cc96"), &kind, nullptr, &turn), QStringLiteral("ch_1_jog"));
+		QCOMPARE(kind, snurra_control_kind::relative);
+		QCOMPARE(turn, 4096);
+		QCOMPARE(kept.control_for(QStringLiteral("surface:0/ch1/note127")), QStringLiteral("ch_1_jog_touch"));
+		QCOMPARE(kept.control_for(QStringLiteral("surface:0/ch1/note11")), QStringLiteral("ch_1_stem_4"));
+		QCOMPARE(kept.lights().size(), 3);
+		/* Nothing a binding: nothing taken. */
+		QCOMPARE(kept.import_lines({ QStringLiteral("hello"), QStringLiteral("# only words") }), -1);
+	}
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("controllers"));
+
+	snd_seq_t *surface = nullptr;
+	if (snd_seq_open(&surface, "default", SND_SEQ_OPEN_DUPLEX, SND_SEQ_NONBLOCK) < 0) QSKIP("no ALSA sequencer");
+	auto close_surface = qScopeGuard([surface] { snd_seq_close(surface); });
+	snd_seq_set_client_name(surface, "snurra test bindings file");
+	const int port = snd_seq_create_simple_port(surface, "deck", SND_SEQ_PORT_CAP_READ | SND_SEQ_PORT_CAP_WRITE | SND_SEQ_PORT_CAP_NO_EXPORT,
+	                                            SND_SEQ_PORT_TYPE_MIDI_GENERIC);
+	QVERIFY(port >= 0);
+	auto send = [surface, port](bool note, int number, int value) {
+		snd_seq_event_t event;
+		snd_seq_ev_clear(&event);
+		snd_seq_ev_set_source(&event, port);
+		snd_seq_ev_set_subs(&event);
+		snd_seq_ev_set_direct(&event);
+		if (note) snd_seq_ev_set_noteon(&event, 0, number, value);
+		else snd_seq_ev_set_controller(&event, 0, number, value);
+		snd_seq_event_output_direct(surface, &event);
+	};
+	QMap<int, int> lit;   /* by note on channel 1, the last velocity sent */
+	auto read_lights = [surface, &lit] {
+		snd_seq_event_t *event = nullptr;
+		while (snd_seq_event_input(surface, &event) >= 0 && event)
+			if (event->type == SND_SEQ_EVENT_NOTEON && event->data.note.channel == 0) lit[event->data.note.note] = event->data.note.velocity;
+	};
+	auto light = [&](int note) {
+		read_lights();
+		return lit.value(note, -1);
+	};
+
+	QTemporaryDir dir;
+	const QString tune = dir.filePath(QStringLiteral("platter.wav"));
+	{
+		QFile file(tune);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav_of(8 * 48000, [](int i) { return (i / 2400) % 2 ? 12000 : 0; }));
+	}
+	const QString lines = dir.filePath(QStringLiteral("surface.bindings"));
+	{
+		QFile file(lines);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(written.join(QLatin1Char('\n')).toUtf8());
+	}
+	snurra_dj dj;
+	dj.resize(1200, 900);
+	dj.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&dj));
+	for (int deck = 0; deck < 2; ++deck) {
+		snurra_media media;
+		media.path = tune;
+		QVERIFY(dj.load(deck, media));
+	}
+	QVERIFY(dj.take_controllers());
+	QCOMPARE(dj.import_bindings(lines), 6);
+	QMessageBox *said = dj.findChild<QMessageBox *>(QStringLiteral("snurra-bindings-said"));
+	QVERIFY2(said && said->text().contains(QLatin1String("6")) && said->detailedText().contains(QLatin1String("note 29")), said ? qPrintable(said->detailedText()) : "nothing said");
+	delete said;
+	snurra_midi_in *in = dj.findChild<snurra_midi_in *>();
+	QVERIFY(in);
+	QVERIFY(snd_seq_connect_to(surface, port, in->client(), in->port()) >= 0);
+	snurra_tile *a = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChild<snurra_tile *>();
+	snurra_tile *b = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-b"))->findChild<snurra_tile *>();
+	QVERIFY(a && b);
+	snurra_deck *sound = a->deck();
+	QTRY_VERIFY_WITH_TIMEOUT(sound->opened() && b->deck()->opened(), 5000);
+	const int rate = sound->rate();
+	auto at = [sound, rate] { return double(sound->position_at(snurra_clock_us())) / rate; };
+
+	/* One turn of the platter, paused, untouched: 4096 steps, 16 a
+	 * message, the record 1.8 s on -- not 32 turns' worth to its end. */
+	a->set_playing(false);
+	QTest::qWait(200);
+	const double before = at();
+	for (int i = 0; i < 4096 / 16; ++i) send(false, 96, 16);
+	QTest::qWait(600);
+	QVERIFY2(std::abs(at() - before - 1.8) < 0.1, qPrintable(QStringLiteral("from %1 to %2").arg(before).arg(at())));
+
+	/* The lights: heard from now, so sent. Slip off, then on. */
+	QTRY_COMPARE_WITH_TIMEOUT(light(10), 0, 2000);
+	a->set_slip(true);
+	QTRY_COMPARE_WITH_TIMEOUT(light(10), 127, 2000);
+	a->set_slip(false);
+	QTRY_COMPARE_WITH_TIMEOUT(light(10), 0, 2000);
+	/* The cue: lit paused on it, dark played away from it. */
+	a->cue();
+	QTRY_COMPARE_WITH_TIMEOUT(light(30), 127, 2000);
+	a->set_playing(true);
+	QTRY_COMPARE_WITH_TIMEOUT(light(30), 0, 2000);
+	a->set_playing(false);
+	/* Sync: lit while A's beat goes as B's, dark when its tempo moves. */
+	a->set_grid_by_hand(0, 0.5);
+	b->set_grid_by_hand(0.1, 0.5);
+	a->set_tempo(1);
+	b->set_tempo(1);
+	QTRY_COMPARE_WITH_TIMEOUT(light(23), 127, 2000);
+	a->set_tempo(1.04f);
+	QTRY_COMPARE_WITH_TIMEOUT(light(23), 0, 2000);
+	b->set_tempo(1.04f);
+	QTRY_COMPARE_WITH_TIMEOUT(light(23), 127, 2000);
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
+}
+
+/*
+ * The surface's mixer and deck buttons that had no control (dj-box,
+ * 2026-12-25): a deck out of the crossfader's reach and back, its tempo
+ * range stepped, its effect chosen by the encoder, the browser's push
+ * loading a tune and its back leaving a folder, the view's next section,
+ * the microphone's level and on -- and the Mixxx names for them taken
+ * from a mapping.
+ */
+void embed_test::a_surfaces_mixer_and_deck_buttons_reach_snurra() {
+#ifdef CONFIG_SNURRA_DJ
+	QSettings settings(QStringLiteral("snurra"), QStringLiteral("snurra"));
+	settings.remove(QStringLiteral("controllers"));
+	settings.remove(QStringLiteral("decks/A/crossfader"));
+	QTemporaryDir dir;
+	settings.setValue(QStringLiteral("input/from"), QStringLiteral("file:") + dir.filePath(QStringLiteral("music/top.wav")));
+	auto clean = qScopeGuard([] {
+		QSettings settings(QStringLiteral("snurra"), QStringLiteral("snurra"));
+		for (const char *key : { "controllers", "decks/A/crossfader", "input" }) settings.remove(QLatin1String(key));
+	});
+	QVERIFY(QDir(dir.path()).mkpath(QStringLiteral("music/sub")));
+	for (const char *name : { "music/top.wav", "music/sub/deep.wav" }) {
+		QFile file(dir.filePath(QLatin1String(name)));
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav(10 * 48000));
+	}
+	/* The Mixxx names first: what dj-box's mapping says of them. */
+	const QByteArray mapping = R"(<MixxxControllerPreset schemaVersion="1"><controller id="T"><controls>
+<control><group>[Channel1]</group><key>reverse</key><status>0x90</status><midino>4</midino></control>
+<control><group>[Library]</group><key>GoToItem</key><status>0x92</status><midino>0</midino></control>
+<control><group>[Library]</group><key>MoveFocusBackward</key><status>0x92</status><midino>1</midino></control>
+<control><group>[Master]</group><key>headMix</key><status>0xB2</status><midino>8</midino></control>
+<control><group>[Master]</group><key>headVolume</key><status>0xB2</status><midino>11</midino></control>
+<control><group>[Microphone]</group><key>pregain</key><status>0xB2</status><midino>14</midino></control>
+<control><group>[Microphone]</group><key>talkover</key><status>0x92</status><midino>10</midino></control>
+<control><group>[EffectRack1_EffectUnit1]</group><key>mix</key><status>0xB2</status><midino>17</midino></control>
+</controls><outputs>
+<output><group>[Channel1]</group><key>cue_indicator</key><status>0x90</status><midino>30</midino><minimum>0.5</minimum></output>
+<output><group>[Channel1]</group><key>sync_enabled</key><status>0x90</status><midino>23</midino><minimum>0.5</minimum></output>
+<output><group>[Channel1]</group><key>slip_enabled</key><status>0x90</status><midino>10</midino><minimum>0.5</minimum></output>
+<output><group>[Microphone]</group><key>talkover</key><status>0x92</status><midino>10</midino><minimum>0.5</minimum></output>
+</outputs></controller></MixxxControllerPreset>)";
+	{
+		snurra_bindings bindings;
+		QStringList skipped;
+		QCOMPARE(bindings.import_mixxx(mapping, &skipped), 8);
+		QVERIFY2(skipped.isEmpty(), qPrintable(skipped.join(QLatin1Char('|'))));
+		QCOMPARE(bindings.lights().size(), 4);
+		QCOMPARE(bindings.control_for(QStringLiteral("x/ch1/note4")), QStringLiteral("ch_1_fx_reverse"));
+		QCOMPARE(bindings.control_for(QStringLiteral("x/ch3/note0")), QStringLiteral("browse_open"));
+		QCOMPARE(bindings.control_for(QStringLiteral("x/ch3/note1")), QStringLiteral("browse_back"));
+		QCOMPARE(bindings.control_for(QStringLiteral("x/ch3/cc8")), QStringLiteral("phones_mix"));
+		QCOMPARE(bindings.control_for(QStringLiteral("x/ch3/cc11")), QStringLiteral("phones_level"));
+		QCOMPARE(bindings.control_for(QStringLiteral("x/ch3/cc14")), QStringLiteral("input_gain"));
+		QCOMPARE(bindings.control_for(QStringLiteral("x/ch3/note10")), QStringLiteral("input_on"));
+		QCOMPARE(bindings.control_for(QStringLiteral("x/ch3/cc17")), QStringLiteral("ch_1_fx_amount"));
+		QStringList more;
+		QCOMPARE(bindings.import_lines({ QStringLiteral("*/ch1/note8 -> ch_1_crossfader_assign (button)"), QStringLiteral("*/ch1/note1 -> ch_1_tempo_range (button)"),
+		                                 QStringLiteral("*/ch3/cc65 -> ch_1_fx_select (relative)"), QStringLiteral("*/ch3/note2 -> view (button)"),
+		                                 QStringLiteral("*/ch3/cc15 -> input_level (absolute)") },
+		                               &more),
+		         5);
+		QVERIFY(more.isEmpty());
+		bindings.save();
+	}
+	snurra_dj dj;
+	dj.resize(1400, 900);
+	dj.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&dj));
+	snurra_media media;
+	media.path = QStringLiteral("tone:440");
+	QVERIFY(dj.load(0, media));
+	QVERIFY(dj.take_controllers());
+	snurra_controller *controller = dj.findChild<snurra_controller *>();
+	snurra_tile *a = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChild<snurra_tile *>();
+	QVERIFY(controller && a);
+	qint64 now = snurra_clock_us();
+	auto send = [&](int channel, snurra_midi_event::kind_t kind, int number, int value) {
+		snurra_midi_event made;
+		made.port = QStringLiteral("surface");
+		made.channel = channel;
+		made.kind = kind;
+		made.number = number;
+		made.value = value;
+		made.at_us = (now += 2000000);
+		controller->take(made);
+	};
+	auto press = [&](int channel, int number) {
+		send(channel, snurra_midi_event::note_on, number, 127);
+		send(channel, snurra_midi_event::note_off, number, 0);
+	};
+
+	/* Out of the crossfader's reach, and back to following the default. */
+	press(1, 8);
+	QCOMPARE(QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("decks/A/crossfader")).toString(), QStringLiteral("thru"));
+	press(1, 8);
+	QVERIFY(!QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).contains(QStringLiteral("decks/A/crossfader")));
+	/* The tempo's reach: +-16 %, then 50, then round to 6. */
+	QCOMPARE(a->tempo_range(), 0.16);
+	press(1, 1);
+	QCOMPARE(a->tempo_range(), 0.5);
+	press(1, 1);
+	QCOMPARE(a->tempo_range(), 0.06);
+	/* The effect chosen by the encoder, a step each way. */
+	QComboBox *choice = nullptr;
+	for (QComboBox *box : dj.findChildren<QComboBox *>())
+		if (box->property("snurra_control").toString() == QLatin1String("ch_1_fx_select")) choice = box;
+	QVERIFY2(choice && choice->count() > 2, "no effect to choose on deck A");
+	const int was = choice->currentIndex();
+	send(3, snurra_midi_event::cc, 65, 1);
+	QCOMPARE(choice->currentIndex(), (was + 1) % choice->count());
+	send(3, snurra_midi_event::cc, 65, 127);
+	QCOMPARE(choice->currentIndex(), was);
+	/* The browser's push loads the tune chosen on the free deck; its back
+	 * leaves the folder entered. */
+	snurra_library *browser = dj.findChild<snurra_library *>();
+	QVERIFY(browser);
+	browser->set_view(snurra_library::list_view);
+	browser->set_folder(dir.filePath(QStringLiteral("music")));
+	QTRY_VERIFY_WITH_TIMEOUT(!browser->loading() && browser->shown().size() == 2, 5000);
+	browser->choose_row(int(browser->shown().indexOf(dir.filePath(QStringLiteral("music/top.wav")))));
+	press(3, 0);
+	QTRY_VERIFY_WITH_TIMEOUT(dj.loaded(1).contains(QLatin1String("top")), 3000);
+	browser->set_view(snurra_library::folder_view);
+	browser->enter_folder(QStringLiteral("sub"));
+	QCOMPARE(browser->open_folder(), QStringLiteral("sub"));
+	press(3, 1);
+	QCOMPARE(browser->open_folder(), QString());
+	/* The microphone: its level by the knob, and heard by its button --
+	 * opened first, as it was not. */
+	snurra_input_panel *input = dj.findChild<snurra_input_panel *>();
+	QDial *level = input ? input->findChild<QDial *>(QStringLiteral("snurra-input-level")) : nullptr;
+	QVERIFY(level);
+	send(3, snurra_midi_event::cc, 15, 0);
+	QCOMPARE(level->value(), 0);
+	send(3, snurra_midi_event::cc, 15, 127);
+	QCOMPARE(level->value(), 100);
+	QVERIFY(!input->heard());
+	press(3, 10);
+	QVERIFY(input->listening());
+	QVERIFY(input->heard());
+	press(3, 10);
+	QVERIFY(!input->heard());
+	input->set_listening(false);
+	/* A layer is the board's (project.md #surface-bindings): shift held,
+	 * a pad sends a note of its own, learned as any button -- the shift's
+	 * press before it no part of the learn. */
+	QWidget *play = nullptr;
+	for (QWidget *one : dj.findChildren<QWidget *>())
+		if (one->property("snurra_control").toString() == QLatin1String("ch_1_play") && one->isVisible()) play = one;
+	QVERIFY(play);
+	auto live = [&](snurra_midi_event::kind_t kind, int number, int value) {
+		now = snurra_clock_us();
+		snurra_midi_event made;
+		made.port = QStringLiteral("surface");
+		made.kind = kind;
+		made.number = number;
+		made.value = value;
+		made.at_us = now;
+		controller->take(made);
+	};
+	live(snurra_midi_event::note_on, 24, 127);   /* shift, held */
+	QTest::qWait(100);
+	QTest::mousePress(play, Qt::LeftButton, Qt::AltModifier, play->rect().center());
+	live(snurra_midi_event::note_on, 89, 127);   /* pad 8 shifted */
+	live(snurra_midi_event::note_off, 89, 0);
+	QTest::qWait(50);
+	QTest::mouseRelease(play, Qt::LeftButton, Qt::AltModifier, play->rect().center());
+	live(snurra_midi_event::note_off, 24, 0);
+	{
+		snurra_bindings kept;
+		kept.load();
+		QVERIFY2(kept.control_for(QStringLiteral("surface/ch1/note89")) == QLatin1String("ch_1_play") && kept.control_for(QStringLiteral("surface/ch1/note24")).isEmpty(),
+		         qPrintable(kept.lines().join(QLatin1Char('|'))));
+	}
+	now += 4000000;
+	/* The view's next section, in a layout of them. */
+	dj.set_layout(QStringLiteral("phone"));
+	QTRY_COMPARE_WITH_TIMEOUT(dj.layout_name(), QStringLiteral("phone"), 1000);
+	auto shown_section = [&dj] {
+		for (QToolButton *one : dj.findChildren<QToolButton *>())
+			if (one->property("snurra_section").isValid() && one->isChecked()) return one->property("snurra_section").toString();
+		return QString();
+	};
+	const QString first = shown_section();
+	QVERIFY(!first.isEmpty());
+	press(3, 2);
+	QTRY_VERIFY_WITH_TIMEOUT(!shown_section().isEmpty() && shown_section() != first, 1000);
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
+}
+
+/*
+ * The room in the headphones (a DJ mixer's cue mix, cue level and master
+ * cue; dj-box's knobs, 2026-12-25): deck A at 440 Hz plugged in with its
+ * fader down, the room hearing deck B's 1320 Hz. The mix at its left the
+ * plug alone, at its right the room alone; the master cue the room whole
+ * beside the plug; the level all the way down, nothing.
+ */
+void embed_test::the_headphones_hear_the_room_by_the_cue_mix() {
+#ifdef CONFIG_SNURRA_DJ
+	QTemporaryDir captures;
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("controllers"));
+	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("controllers")); });
+	{
+		snurra_bindings bindings;
+		QCOMPARE(bindings.import_lines({ QStringLiteral("*/ch3/cc8 -> phones_mix (absolute)"), QStringLiteral("*/ch3/cc11 -> phones_level (absolute)"),
+		                                 QStringLiteral("*/ch3/note11 -> phones_master (button)") }),
+		         3);
+		bindings.save();
+	}
+	snurra_dj dj;
+	dj.resize(900, 600);
+	dj.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&dj));
+	for (int deck = 0; deck < 2; ++deck) {
+		snurra_media media;
+		media.path = deck == 0 ? QStringLiteral("tone:440") : QStringLiteral("tone:1320");
+		QVERIFY(dj.load(deck, media));
+	}
+	auto tile_of = [&dj](int deck) {
+		QWidget *place = dj.findChild<QWidget *>(deck == 0 ? QStringLiteral("snurra-deck-a") : QStringLiteral("snurra-deck-b"));
+		return place ? place->findChild<snurra_tile *>() : nullptr;
+	};
+	tile_of(0)->set_level(0);
+	dj.set_crossfader(1);
+	tile_of(0)->set_playing(true);
+	tile_of(1)->set_playing(true);
+	QVERIFY(dj.take_controllers());
+	snurra_controller *controller = dj.findChild<snurra_controller *>();
+	QVERIFY(controller);
+	QCOMPARE(dj.add_listener(QStringLiteral("capture:") + captures.path()), 0);
+	dj.plug(0, 0);
+	qint64 now = snurra_clock_us();
+	auto send = [&](snurra_midi_event::kind_t kind, int number, int value) {
+		snurra_midi_event made;
+		made.port = QStringLiteral("surface");
+		made.channel = 3;
+		made.kind = kind;
+		made.number = number;
+		made.value = value;
+		made.at_us = (now += 2000000);
+		controller->take(made);
+	};
+	const QString capture = QDir(captures.path()).filePath(QStringLiteral("%1.capture").arg(QCoreApplication::applicationPid()));
+	/* The last quarter second heard: its loudness, and how much of it is
+	 * at 440 Hz and at 1320 (a correlation with each). */
+	auto heard = [&capture](double &at_440, double &at_1320, double &rms) {
+		QFile file(capture);
+		if (!file.open(QIODevice::ReadOnly)) return false;
+		const QByteArray all = file.readAll();
+		std::vector<float> left;
+		for (qsizetype at = 0; at + 12 <= all.size();) {
+			int32_t frames = 0;
+			std::memcpy(&frames, all.constData() + at + 8, 4);
+			const qsizetype size = 12 + qsizetype(frames) * 8;
+			if (at + size > all.size()) break;
+			const float *samples = reinterpret_cast<const float *>(all.constData() + at + 12);
+			for (int i = 0; i < frames; ++i) left.push_back(samples[2 * i]);
+			at += size;
+		}
+		const size_t span = 12000;
+		if (left.size() < span) return false;
+		double sum = 0;
+		auto power_at = [&left, span](double hz) {
+			double re = 0, im = 0;
+			for (size_t i = left.size() - span; i < left.size(); ++i) {
+				re += left[i] * std::cos(2 * M_PI * hz * double(i) / 48000);
+				im += left[i] * std::sin(2 * M_PI * hz * double(i) / 48000);
+			}
+			return 2 * std::hypot(re, im) / double(span);
+		};
+		for (size_t i = left.size() - span; i < left.size(); ++i) sum += double(left[i]) * left[i];
+		rms = std::sqrt(sum / double(span));
+		at_440 = power_at(440);
+		at_1320 = power_at(1320);
+		return true;
+	};
+	/* What is heard, again until it is so: a machine loaded enough to
+	 * starve a sound's thread drops out a moment of either, and a moment
+	 * of silence is no answer to whether the room is heard. */
+	auto hears = [&](const char *what, bool plug, bool room) {
+		QTest::qWait(700);
+		double low = 0, high = 0, rms = 0;
+		const bool so = QTest::qWaitFor(
+		        [&] {
+			        if (!heard(low, high, rms)) return false;
+			        return (plug ? low > 0.1 : low < 0.02) && (room ? high > 0.1 : high < 0.02);
+		        },
+		        4000);
+		qInfo("%s: 440 Hz at %.3f, 1320 Hz at %.3f, rms %.3f", what, low, high, rms);
+		return so;
+	};
+	QVERIFY(hears("the plug alone, as it was", true, false));
+	send(snurra_midi_event::cc, 8, 127);
+	QVERIFY(hears("the mix at the room", false, true));
+	send(snurra_midi_event::cc, 8, 64);
+	QVERIFY(hears("the mix in the middle", true, true));
+	send(snurra_midi_event::cc, 8, 0);
+	QVERIFY(hears("the mix at the plug", true, false));
+	send(snurra_midi_event::note_on, 11, 127);
+	QVERIFY(hears("the master cue", true, true));
+	send(snurra_midi_event::note_on, 11, 127);
+	QVERIFY(hears("the master cue off", true, false));
+	send(snurra_midi_event::cc, 11, 0);
+	QVERIFY(hears("the level down", false, false));
 #else
 	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
 #endif
