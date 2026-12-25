@@ -673,7 +673,8 @@ void snurra_fx_panel::arrange() {
 	m_amount->set_caption(tr("mix"));
 	m_param->set_caption(tr("tone"));
 	for (snurra_knob *one : m_link_amount) {
-		one->set_caption(tr("amount"));
+		/* "amount" did not fit a knob this small: "mix", as the unit's. */
+		one->set_caption(tr("mix"));
 		one->setFixedSize(knob, knob);
 		one->set_shows_value(true);
 	}

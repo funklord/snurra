@@ -7034,12 +7034,12 @@ The second gap below: Traktor's group mode, Serato's three a unit,
 Mixxx's chains with a knob over all. **A deck's effect unit takes two
 more after its own** (`snurra_fx::link`, `fx_panel.h`): *chain* beside
 its knobs shows two boxes, *FX 2* and *FX 3*, each its effect, on, and
-an *amount*; a reverb and a low pass where none was chosen, so the
+a *mix* of its own ("amount" did not fit its knob); a reverb and a low pass where none was chosen, so the
 first chain made is an echo into a room into a filter. In series, each
 fed what the one before it made, its release included.
 
 - **The unit's switch and mix over them all**: a link sounds while its
-  own switch and the unit's are on, at its amount times the unit's mix
+  own switch and the unit's are on, at its mix times the unit's
   -- so one knob brings the whole chain in or out, as Mixxx's
   super knob and Traktor's D/W. Turned off, each rings out as its kind
   does, as the unit's own. The beats and the parts it works on are the
