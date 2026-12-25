@@ -17,6 +17,7 @@
 
 #include <cmath>
 #include <cstring>
+#include <map>
 #include <mutex>
 #include <thread>
 #include <vector>
@@ -35,24 +36,48 @@ namespace {
 constexpr int RATE = 48000;
 /* A cut's crossover, the deck's TAIL: 5 ms. */
 constexpr size_t deck_test_tail() { return 240; }
-constexpr int PERIOD = 480;
+/* An output's period: 480 frames, or $SNURRA_PERIOD_FRAMES, so the
+ * decks are tried at dj-box's 128 too (project.md {#period}). From the
+ * environment alone: this is read before the suite's settings are its
+ * own. */
+const int PERIOD = [] {
+	const int asked = qEnvironmentVariableIntValue("SNURRA_PERIOD_FRAMES");
+	return asked >= 16 && asked <= 4096 ? asked : 480;
+}();
 
 
-/* What one rendered block sent out: which frames, and the samples. */
+/* A count of blocks the tests were written in, 480-frame periods, as
+ * many of PERIOD: the same stretch of time at any period. */
+int blocks_of(int periods_of_480) {
+	return int((int64_t(periods_of_480) * 480 + PERIOD - 1) / PERIOD);
+}
+
+/* What one rendered block sent out: which frames, when its first is
+ * heard, and the samples. */
 struct rendered_t {
 	int64_t first = 0;
 	int64_t advanced = 0;
+	int64_t present = 0;
 	std::vector<float> samples;
 };
 
-/* Plays `deck` a period, as an output would. */
+/* Plays `deck` a period, as an output would. Its time moves on by the
+ * period exactly, as a device's does: a period of 128 frames is 2666.67
+ * us, and whole microseconds added a period at a time drifted the
+ * tests' clock a frame in 80 ms. The fraction is kept by the variable's
+ * address -- within a microsecond whatever else it is used for. */
 rendered_t render(snurra_deck &deck, int64_t &present) {
+	static std::map<const int64_t *, double> fraction;
 	rendered_t block;
+	block.present = present;
 	block.samples.assign(2 * PERIOD, 0.0f);
 	deck.render_add(block.samples.data(), PERIOD, present);
 	int64_t at = 0;
 	deck.last_rendered(block.first, at, block.advanced);
-	present += snurra_frames_to_us(PERIOD, RATE);
+	double &left = fraction[&present];
+	const double step = double(PERIOD) * 1e6 / RATE + left;
+	present += int64_t(step);
+	left = step - double(int64_t(step));
 	return block;
 }
 
@@ -75,7 +100,7 @@ std::vector<float> decode_all(const QString &path) {
 template <typename stop_t>
 std::vector<rendered_t> play(snurra_deck &deck, int64_t &present, int limit, stop_t done) {
 	std::vector<rendered_t> blocks;
-	for (int i = 0; i < limit; ++i) {
+	for (int i = 0; i < blocks_of(limit); ++i) {
 		blocks.push_back(render(deck, present));
 		if (done(blocks)) break;
 		std::this_thread::sleep_for(std::chrono::milliseconds(1));
@@ -250,8 +275,8 @@ void deck_test::where_the_bytes_stop_the_deck_holds_and_goes_on_from_the_next_fr
 	int64_t present = snurra_clock_us();
 	/* Until it has been still for 30 blocks: the bytes ran out. */
 	std::vector<rendered_t> blocks = play(deck, present, 4000, [](const std::vector<rendered_t> &b) {
-		if (b.size() < 30) return false;
-		for (size_t i = b.size() - 30; i < b.size(); ++i)
+		if (b.size() < size_t(blocks_of(30))) return false;
+		for (size_t i = b.size() - size_t(blocks_of(30)); i < b.size(); ++i)
 			if (b[i].advanced != 0) return false;
 		return advanced_by(b) > 0;
 	});
@@ -263,7 +288,7 @@ void deck_test::where_the_bytes_stop_the_deck_holds_and_goes_on_from_the_next_fr
 	bytes->arrive(0, bytes->size());
 	const int64_t before = advanced_by(blocks);
 	std::vector<rendered_t> more = play(deck, present, 4000, [before](const std::vector<rendered_t> &b) {
-		return advanced_by(b) > RATE * 2 || (before + advanced_by(b) > 0 && b.back().advanced == 0 && b.size() > 1000);
+		return advanced_by(b) > RATE * 2 || (before + advanced_by(b) > 0 && b.back().advanced == 0 && b.size() > size_t(blocks_of(1000)));
 	});
 	blocks.insert(blocks.end(), more.begin(), more.end());
 	QVERIFY2(advanced_by(more) > RATE, "it did not go on once the bytes came");
@@ -430,19 +455,19 @@ void deck_test::a_hand_on_the_platter_scratches_and_lets_go() {
 	};
 	deck.hold(true);
 	deck.set_hand(at - RATE / 4);
-	const std::vector<double> back = heard(play(deck, present, 400, [](const std::vector<rendered_t> &b) { return b.size() >= 40; }));
+	const std::vector<double> back = heard(play(deck, present, 400, [](const std::vector<rendered_t> &b) { return b.size() >= size_t(blocks_of(40)); }));
 	QVERIFY2(back.size() > 1000, qPrintable(QString::number(back.size())));
 	QVERIFY2(back.back() < back.front() - RATE / 8, qPrintable(QStringLiteral("from %1 to %2").arg(back.front()).arg(back.back())));
 	QVERIFY2(qAbs(back.back() - (at - RATE / 4)) < RATE / 50, qPrintable(QStringLiteral("at %1, the hand at %2").arg(back.back()).arg(at - RATE / 4)));
 	/* Still: nothing heard. */
-	const std::vector<double> still = heard(play(deck, present, 400, [](const std::vector<rendered_t> &b) { return b.size() >= 20; }));
+	const std::vector<double> still = heard(play(deck, present, 400, [](const std::vector<rendered_t> &b) { return b.size() >= size_t(blocks_of(20)); }));
 	QVERIFY2(still.size() < size_t(PERIOD), qPrintable(QString::number(still.size())));
 	deck.set_hand(at + RATE / 4);
-	const std::vector<double> ahead = heard(play(deck, present, 400, [](const std::vector<rendered_t> &b) { return b.size() >= 60; }));
+	const std::vector<double> ahead = heard(play(deck, present, 400, [](const std::vector<rendered_t> &b) { return b.size() >= size_t(blocks_of(60)); }));
 	QVERIFY2(ahead.back() > at + RATE / 8, qPrintable(QStringLiteral("forward to %1, from %2").arg(ahead.back()).arg(at)));
 	const double left_at = ahead.back();
 	deck.hold(false);
-	const std::vector<rendered_t> on = play(deck, present, 400, [](const std::vector<rendered_t> &b) { return b.size() >= 10; });
+	const std::vector<rendered_t> on = play(deck, present, 400, [](const std::vector<rendered_t> &b) { return b.size() >= size_t(blocks_of(10)); });
 	/* Every frame from the first sounds: the frames between the hand and
 	 * the newest played come again from the history, not as a gap. */
 	for (int i = 0; i < PERIOD; ++i)
@@ -461,7 +486,7 @@ void deck_test::a_hand_on_the_platter_scratches_and_lets_go() {
 	int64_t later = snurra_clock_us();
 	none.hold(true);
 	none.set_hand(0);
-	QVERIFY(advanced_by(play(none, later, 200, [](const std::vector<rendered_t> &b) { return b.size() >= 10; })) > 0);
+	QVERIFY(advanced_by(play(none, later, 200, [](const std::vector<rendered_t> &b) { return b.size() >= size_t(blocks_of(10)); })) > 0);
 }
 
 /*
@@ -534,18 +559,18 @@ void deck_test::a_deck_keeps_a_loop_to_the_frame() {
 	};
 	const int64_t from = RATE / 2, to = RATE / 2 + 750;
 	deck.set_loop(from, to);
-	const auto looping = heard_level(play(deck, present, 400, [](const std::vector<rendered_t> &b) { return b.size() >= 20; }));
+	const auto looping = heard_level(play(deck, present, 400, [](const std::vector<rendered_t> &b) { return b.size() >= size_t(blocks_of(20)); }));
 	QVERIFY2(looping.size() > 3000, qPrintable(QString::number(looping.size())));
 	QString fault = kept(looping, from, to);
 	QVERIFY2(fault.isEmpty(), qPrintable(fault));
 	/* Halved as it plays: the first frame past the new end is its start. */
 	deck.set_loop(from, from + 375);
-	const auto half = heard_level(play(deck, present, 400, [](const std::vector<rendered_t> &b) { return b.size() >= 20; }));
+	const auto half = heard_level(play(deck, present, 400, [](const std::vector<rendered_t> &b) { return b.size() >= size_t(blocks_of(20)); }));
 	fault = kept(half, from, from + 375);
 	QVERIFY2(fault.isEmpty(), qPrintable(fault));
 	/* Let go: on from where it is, every frame the one after. */
 	deck.set_loop(0, 0);
-	const std::vector<int64_t> on = heard(play(deck, present, 400, [](const std::vector<rendered_t> &b) { return b.size() >= 20; }));
+	const std::vector<int64_t> on = heard(play(deck, present, 400, [](const std::vector<rendered_t> &b) { return b.size() >= size_t(blocks_of(20)); }));
 	QVERIFY(on.size() > 3000);
 	for (size_t i = 2; i < on.size(); ++i)
 		QVERIFY2(on[i] == on[i - 1] + 1, qPrintable(QStringLiteral("%1 then %2").arg(on[i - 1]).arg(on[i])));
@@ -554,7 +579,7 @@ void deck_test::a_deck_keeps_a_loop_to_the_frame() {
 	deck.set_tempo(1.08f);
 	const int64_t back = on.back() - RATE / 4;
 	deck.set_loop(back, back + 1500);
-	const std::vector<int64_t> stretched = heard(play(deck, present, 400, [](const std::vector<rendered_t> &b) { return b.size() >= 30; }));
+	const std::vector<int64_t> stretched = heard(play(deck, present, 400, [](const std::vector<rendered_t> &b) { return b.size() >= size_t(blocks_of(30)); }));
 	size_t inside = 0;
 	for (size_t i = stretched.size() / 3; i < stretched.size(); ++i)
 		if (stretched[i] >= back - snurra_deck::LOOP_FADE && stretched[i] < back + 1500 + 2) ++inside;
@@ -575,12 +600,11 @@ void deck_test::a_deck_started_at_a_time_sounds_its_frame_then() {
 	deck.start_at(0, at);
 	const std::vector<rendered_t> blocks
 	        = play(deck, present, 2000, [](const std::vector<rendered_t> &b) { return advanced_by(b) > RATE / 2; });
-	int64_t block_present = blocks.empty() ? 0 : present - int64_t(blocks.size()) * snurra_frames_to_us(PERIOD, RATE);
 	bool sounding = false;
 	double expected = 0;
 	for (const rendered_t &block : blocks) {
 		for (int i = 0; i < PERIOD; ++i) {
-			const double when = double(block_present) + i * 1e6 / RATE;
+			const double when = double(block.present) + i * 1e6 / RATE;
 			const float gain = block.samples[2 * size_t(i) + 1];
 			const double frame = double(block.samples[2 * size_t(i)]) * SNURRA_RAMP_SCALE;
 			if (!sounding) {
@@ -598,7 +622,6 @@ void deck_test::a_deck_started_at_a_time_sounds_its_frame_then() {
 			QCOMPARE(frame, expected);
 			expected += 1;
 		}
-		block_present += snurra_frames_to_us(PERIOD, RATE);
 	}
 	QVERIFY2(sounding, "it never began");
 }
@@ -645,9 +668,15 @@ void deck_test::an_envelope_is_heard_on_the_tracks_own_frames() {
 	int64_t present = snurra_clock_us();
 	double worst = 0;
 	int64_t checked = 0;
-	auto check = [&](const std::vector<rendered_t> &blocks) {
+	/* After the seek, the first `skip` frames out are the old place's
+	 * tail crossing into the new: two places, one gain. A tail longer
+	 * than a period runs into the block after, where the new place may
+	 * already be sounding (at 128 frames; at 480 it ends in the first). */
+	auto check = [&](const std::vector<rendered_t> &blocks, int64_t skip) {
+		int64_t out = 0;
 		for (const rendered_t &block : blocks)
-			for (int64_t i = 0; i < block.advanced; ++i) {
+			for (int64_t i = 0; i < PERIOD; ++i, ++out) {
+				if (i >= block.advanced || out < skip) continue;
 				const double gain = block.samples[size_t(2 * i + 1)];
 				if (gain < 1e-3) continue;   /* the frame cannot be read back where it is silent */
 				const double frame = double(block.samples[size_t(2 * i)]) / gain * SNURRA_RAMP_SCALE;
@@ -655,11 +684,11 @@ void deck_test::an_envelope_is_heard_on_the_tracks_own_frames() {
 				++checked;
 			}
 	};
-	check(play(deck, present, 4000, [](const std::vector<rendered_t> &b) { return advanced_by(b) > RATE * 3 / 2; }));
+	check(play(deck, present, 4000, [](const std::vector<rendered_t> &b) { return advanced_by(b) > RATE * 3 / 2; }), 0);
 	deck.seek(RATE / 2);
 	const std::vector<rendered_t> after
 	        = play(deck, present, 4000, [](const std::vector<rendered_t> &b) { return advanced_by(b) > RATE / 4; });
-	check(after);
+	check(after, int64_t(deck_test_tail()));
 	int64_t first = -1;
 	for (const rendered_t &block : after)
 		if (block.advanced > 0 && first < 0) first = block.first;
@@ -1189,7 +1218,6 @@ void deck_test::a_jump_while_playing_has_no_gap() {
 	const int64_t target = RATE * 5;
 	const int64_t at = present + 100000 + 7;
 	deck.start_at(target, at);
-	int64_t block_present = present;
 	std::vector<double> left;
 	std::vector<double> gain;
 	std::vector<double> times;
@@ -1198,9 +1226,8 @@ void deck_test::a_jump_while_playing_has_no_gap() {
 		for (int i = 0; i < PERIOD; ++i) {
 			left.push_back(double(block.samples[size_t(2 * i)]) * SNURRA_RAMP_SCALE);
 			gain.push_back(block.samples[size_t(2 * i + 1)]);
-			times.push_back(double(block_present) + i * 1e6 / RATE);
+			times.push_back(double(block.present) + i * 1e6 / RATE);
 		}
-		block_present += snurra_frames_to_us(PERIOD, RATE);
 	}
 	/* The cut: read back from the new place's own frames, past any
 	 * crossover -- frame target + k sounds k frames after it. */
@@ -1252,7 +1279,6 @@ void deck_test::an_anchored_deck_keeps_step_at_its_tempo() {
 	snurra_deck deck(start);
 	deck.set_tempo(1.05f);
 	const std::vector<rendered_t> blocks = play(deck, present, 4000, [](const std::vector<rendered_t> &b) { return advanced_by(b) > RATE / 2; });
-	int64_t block_present = present - int64_t(blocks.size()) * snurra_frames_to_us(PERIOD, RATE);
 	double worst = 0;
 	int heard = 0;
 	for (const rendered_t &block : blocks) {
@@ -1260,12 +1286,11 @@ void deck_test::an_anchored_deck_keeps_step_at_its_tempo() {
 			const float gain = block.samples[size_t(2 * i + 1)];
 			if (gain < 0.999f) continue;
 			const double frame = double(block.samples[size_t(2 * i)]) / gain * SNURRA_RAMP_SCALE;
-			const double when = double(block_present) + i * 1e6 / RATE;
+			const double when = double(block.present) + i * 1e6 / RATE;
 			const double line = RATE * 3 + (when - double(start.anchor_us)) * RATE / 1e6 * 1.05;
 			worst = std::max(worst, std::abs(frame - line));
 			++heard;
 		}
-		block_present += snurra_frames_to_us(PERIOD, RATE);
 	}
 	qInfo("anchored at 1.05: %d frames heard, off the giver's line by %.2f frames at worst", heard, worst);
 	QVERIFY2(heard > RATE / 4, "too little was heard");
@@ -1284,17 +1309,15 @@ void deck_test::an_equal_power_fade_keeps_its_quarter_circle() {
 	deck.fade(from, length, 1, 0, true);
 	const std::vector<rendered_t> blocks
 	        = play(deck, present, 2000, [](const std::vector<rendered_t> &b) { return advanced_by(b) > RATE / 2; });
-	int64_t block_present = present - int64_t(blocks.size()) * snurra_frames_to_us(PERIOD, RATE);
 	double worst = 0;
 	int inside = 0;
 	for (const rendered_t &block : blocks) {
 		for (int64_t i = 0; i < block.advanced; ++i) {
-			const double when = double(block_present) + double(i) * 1e6 / RATE;
+			const double when = double(block.present) + double(i) * 1e6 / RATE;
 			const double t = qBound(0.0, (when - double(from)) / double(length), 1.0);
 			worst = qMax(worst, qAbs(double(block.samples[2 * size_t(i) + 1]) - std::cos(t * M_PI_2)));
 			if (t > 0 && t < 1) ++inside;
 		}
-		block_present += snurra_frames_to_us(PERIOD, RATE);
 	}
 	QVERIFY2(inside > RATE / 10, "too little of the fade was played");
 	QVERIFY2(worst < 1e-4, qPrintable(QStringLiteral("off the quarter circle by %1").arg(worst)));
