@@ -2072,7 +2072,9 @@ void embed_test::a_lanes_strip_has_a_meter_and_a_pan() {
 	QDial *pan_a = strips.at(0)->findChild<QDial *>(QStringLiteral("snurra-lane-pan"));
 	QToolButton *mute_b = strips.at(1)->findChild<QToolButton *>(QStringLiteral("snurra-lane-mute"));
 	QVERIFY(meter_a && meter_b && pan_a && mute_b);
-	QVERIFY(meter_a->isVisible() && pan_a->isVisible());
+	/* Shown once the strips are laid out, which a busy machine does a
+	 * tick after they are made. */
+	QTRY_VERIFY_WITH_TIMEOUT(meter_a->isVisible() && pan_a->isVisible(), 3000);
 	/* Beside the strip's buttons, within it, and as high as it. */
 	QVERIFY(meter_a->geometry().left() >= mute_b->geometry().right());
 	QVERIFY(meter_a->height() >= strips.at(0)->height() - 6);
@@ -2080,8 +2082,10 @@ void embed_test::a_lanes_strip_has_a_meter_and_a_pan() {
 	QTest::mouseClick(mute_b, Qt::LeftButton);
 	tiles.at(0)->request_playing(true);
 	QTRY_VERIFY_WITH_TIMEOUT(tiles.at(0)->playing() && tiles.at(1)->playing(), 3000);
-	/* 8000 of 32768 is some -12 dBFS. */
-	QTRY_VERIFY_WITH_TIMEOUT(meter_a->property("level_db").toDouble() > -20, 3000);
+	/* 8000 of 32768 is some -12 dBFS. A meter not yet fed has no
+	 * reading at all, which toDouble() takes for 0 dB: the wait passed at
+	 * once and the hold was asked of nothing (the NAS, 2026-12-25). */
+	QTRY_VERIFY_WITH_TIMEOUT(meter_a->property("level_db").isValid() && meter_a->property("level_db").toDouble() > -20, 3000);
 	QVERIFY2(meter_a->property("hold_db").toDouble() > -20 && meter_a->property("hold_db").toDouble() < -6, qPrintable(meter_a->property("hold_db").toString()));
 	QVERIFY2(meter_b->property("level_db").toDouble() <= -47.9, qPrintable(meter_b->property("level_db").toString()));
 	if (qEnvironmentVariableIsSet("SNURRA_SHOTS")) node.grab().save(QStringLiteral("%1/meter-playing.png").arg(qEnvironmentVariable("SNURRA_SHOTS")));
