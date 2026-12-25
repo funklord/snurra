@@ -242,6 +242,21 @@ public:
 	/* Whether a release is being heard. */
 	bool releasing() const { return m_releasing.load(std::memory_order_relaxed); }
 
+	/*
+	 * A chain (project.md #fx-chain; Traktor's group mode, Serato's three,
+	 * Mixxx's chains): up to LINKS more effects after this one, in
+	 * series, each a unit of its own -- its kind, on, amount -- fed what
+	 * this one made, its release included. Made at the first asking,
+	 * never in the callback, and kept until this unit goes. The GUI
+	 * thread's.
+	 */
+	static constexpr int LINKS = 2;
+	snurra_fx &link(int index);
+	/* None till it is asked for: nothing of it is run. */
+	snurra_fx *linked(int index) const {
+		return index >= 0 && index < LINKS ? m_links[index].load(std::memory_order_acquire) : nullptr;
+	}
+
 	/* Whether anything is heard of it -- on, or ringing on: a deck asks,
 	 * to know whether to run it at all. */
 	bool active() const { return m_active.load(std::memory_order_relaxed); }
@@ -257,6 +272,9 @@ public:
 
 private:
 	int m_rate;
+	double m_seconds;
+	std::unique_ptr<snurra_fx> m_links_owned[LINKS];
+	std::atomic<snurra_fx *> m_links[LINKS] = {};
 	std::atomic<int> m_kind{ none };
 	std::atomic<bool> m_on{ false };
 	std::atomic<float> m_amount{ 0.5f };

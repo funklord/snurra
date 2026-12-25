@@ -139,14 +139,17 @@ snurra_fx_panel::snurra_fx_panel(QWidget *parent, const QString &title) : QWidge
 	m_kind->setMinimumContentsLength(4);
 	m_kind->setAccessibleName(tr("Effect"));
 	m_kind->setToolTip(tr("The effect, after the deck's fader as a DJ mixer's beat effects"));
-	for (const group_t &group : groups()) {
-		/* The group's word, over its effects: read, not chosen. */
-		m_kind->addItem(QObject::tr(group.name));
-		QStandardItem *word = static_cast<QStandardItemModel *>(m_kind->model())->item(m_kind->count() - 1);
-		word->setFlags(Qt::NoItemFlags);
-		/* Roll, reverse, brake and backspin are the pads' below. */
-		for (const snurra_fx::kind_t kind : group.kinds) m_kind->addItem(QStringLiteral("  ") + label_of(kind), int(kind));
-	}
+	auto fill = [](snurra_choice *list) {
+		for (const group_t &group : groups()) {
+			/* The group's word, over its effects: read, not chosen. */
+			list->addItem(QObject::tr(group.name));
+			QStandardItem *word = static_cast<QStandardItemModel *>(list->model())->item(list->count() - 1);
+			word->setFlags(Qt::NoItemFlags);
+			/* Roll, reverse, brake and backspin are the pads' below. */
+			for (const snurra_fx::kind_t kind : group.kinds) list->addItem(QStringLiteral("  ") + label_of(kind), int(kind));
+		}
+	};
+	fill(m_kind);
 	m_kind->setCurrentIndex(1);
 	m_on = new QToolButton(this);
 	m_on->setText(title.isEmpty() ? tr("FX") : title);
@@ -208,7 +211,48 @@ snurra_fx_panel::snurra_fx_panel(QWidget *parent, const QString &title) : QWidge
 	m_reset->setAccessibleName(tr("Reset the effect's knobs"));
 	m_reset->setToolTip(tr("The effect's knobs, its beats and the parts it works on back as they were made; the words lit are those turned"));
 	connect(m_reset, &QToolButton::clicked, this, [this] { reset(); });
-	m_unit_row = { m_on, m_kind, m_end, m_amount, m_param, m_extra, m_beats, m_open, m_reset };
+	/* The chain: two more effects after this one, as Traktor's group, a
+	 * room and a filter where none were chosen -- an echo into a reverb
+	 * into a low pass, the chain DJs build first. */
+	m_chain = new QToolButton(this);
+	m_chain->setObjectName(QStringLiteral("snurra-fx-chain"));
+	m_chain->setText(tr("chain"));
+	m_chain->setAccessibleName(tr("Effect chain"));
+	m_chain->setToolTip(tr("Two more effects after this one, in a row, each on and turned of its own; the effect's switch and mix are over all three"));
+	m_chain->setCheckable(true);
+	snurra_show_on(m_chain);
+	const snurra_fx::kind_t usual_links[snurra_fx::LINKS] = { snurra_fx::reverb, snurra_fx::low_pass };
+	for (int i = 0; i < snurra_fx::LINKS; ++i) {
+		QToolButton *on = new QToolButton(this);
+		on->setObjectName(QStringLiteral("snurra-fx-link-on-%1").arg(i + 2));
+		on->setText(tr("FX %1").arg(i + 2));
+		on->setAccessibleName(tr("Chained effect %1 on").arg(i + 2));
+		on->setToolTip(tr("The chain's effect %1 on or off: heard while the effect's switch is on, after the one before it").arg(i + 2));
+		on->setCheckable(true);
+		snurra_show_on(on);
+		m_link_on[i] = on;
+		snurra_choice *kind = new snurra_choice(this);
+		kind->setObjectName(QStringLiteral("snurra-fx-link-kind-%1").arg(i + 2));
+		kind->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+		kind->setMinimumContentsLength(4);
+		kind->setAccessibleName(tr("Chained effect %1").arg(i + 2));
+		kind->setToolTip(tr("The chain's effect %1, fed what the one before it made").arg(i + 2));
+		fill(kind);
+		kind->setCurrentIndex(kind->findData(int(usual_links[i])));
+		m_link_kind[i] = kind;
+		snurra_knob *amount = new snurra_knob(this);
+		amount->setObjectName(QStringLiteral("snurra-fx-link-amount-%1").arg(i + 2));
+		amount->setAccessibleName(tr("Chained effect %1 amount").arg(i + 2));
+		amount->setToolTip(tr("How much of the chain's effect %1, under the effect's mix").arg(i + 2));
+		amount->setRange(0, 100);
+		amount->setValue(50);
+		amount->set_home(50);
+		amount->setFixedSize(line * 2, line * 2);
+		snurra_say_percent(amount);
+		m_link_amount[i] = amount;
+	}
+	m_unit_row = { m_on, m_kind, m_end, m_amount, m_param, m_extra, m_beats, m_open, m_chain, m_reset };
+	for (int i = 0; i < snurra_fx::LINKS; ++i) m_unit_row << m_link_on[i] << m_link_kind[i] << m_link_amount[i];
 	m_pads = new QWidget(this);
 	m_pads->setMinimumWidth(1);
 	show_pads(QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(PADS_KEY, false).toBool());
@@ -424,6 +468,13 @@ snurra_fx_panel::snurra_fx_panel(QWidget *parent, const QString &title) : QWidge
 	});
 	connect(m_amount, &QDial::valueChanged, this, &snurra_fx_panel::apply);
 	connect(m_param, &QDial::valueChanged, this, &snurra_fx_panel::apply);
+	connect(m_chain, &QToolButton::toggled, this, &snurra_fx_panel::show_chain);
+	for (int i = 0; i < snurra_fx::LINKS; ++i) {
+		connect(m_link_on[i], &QToolButton::toggled, this, &snurra_fx_panel::apply);
+		connect(m_link_kind[i], &QComboBox::currentIndexChanged, this, &snurra_fx_panel::apply);
+		connect(m_link_amount[i], &QDial::valueChanged, this, &snurra_fx_panel::apply);
+		connect(m_link_amount[i], &QDial::valueChanged, this, &snurra_fx_panel::marks_again);
+	}
 	connect(m_extra, &QDial::valueChanged, this, &snurra_fx_panel::apply);
 	auto show_extra = [this] {
 		const snurra_fx::kind_t kind = snurra_fx::kind_t(m_kind->currentData().toInt());
@@ -440,14 +491,14 @@ snurra_fx_panel::snurra_fx_panel(QWidget *parent, const QString &title) : QWidge
 
 void snurra_fx_panel::marks_again() {
 	bool any = m_beats->currentData().toFloat() != 1.0f;
-	for (snurra_knob *one : { m_amount, m_param, m_extra, m_bands[0], m_bands[1], m_bands[2] }) any = any || one->value() != one->home();
+	for (snurra_knob *one : { m_amount, m_param, m_extra, m_bands[0], m_bands[1], m_bands[2], m_link_amount[0], m_link_amount[1] }) any = any || one->value() != one->home();
 	m_reset->setEnabled(any);
 }
 
 bool snurra_fx_panel::reset() {
 	if (!m_reset->isEnabled()) return false;
 	qCDebug(fx_panel_log, "the effect's knobs, beats and parts reset");
-	for (snurra_knob *one : { m_amount, m_param, m_extra, m_bands[0], m_bands[1], m_bands[2] }) {
+	for (snurra_knob *one : { m_amount, m_param, m_extra, m_bands[0], m_bands[1], m_bands[2], m_link_amount[0], m_link_amount[1] }) {
 		one->setValue(one->home());
 		one->rest_value();
 	}
@@ -523,7 +574,13 @@ QList<int> snurra_fx_panel::place_boxes(QVBoxLayout *lines, const QList<QWidget 
 /* The boxes on lines for the width it has; `again` lays them out anew. */
 void snurra_fx_panel::flow(bool again) {
 	const int width = std::max(1, this->width() > 1 ? this->width() : sizeHint().width());
-	const QList<int> unit = place_boxes(m_unit_lines, { m_effect_box, m_knob_box }, width, m_unit_breaks, again);
+	QList<QWidget *> units{ m_effect_box, m_knob_box };
+	const bool chained = chain_shown();
+	for (QWidget *box : m_link_box) {
+		box->setVisible(chained);
+		if (chained) units << box;
+	}
+	const QList<int> unit = place_boxes(m_unit_lines, units, width, m_unit_breaks, again);
 	QList<QWidget *> pads{ m_roll_box, m_hold_box, m_band_box };
 	if (!m_lent) pads << m_drums;
 	const QList<int> pad = place_boxes(m_pad_lines, pads, width, m_pad_breaks, again);
@@ -541,7 +598,8 @@ void snurra_fx_panel::arrange() {
 	if (!m_effect_box) {
 		m_effect_box = box_of(this, { { m_on, m_kind, m_end } }, m_kind);
 		m_effect_box->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
-		m_knob_box = box_of(this, { { m_amount, m_param, m_extra, m_beats, m_open, m_reset } });
+		m_knob_box = box_of(this, { { m_amount, m_param, m_extra, m_beats, m_open, m_chain, m_reset } });
+		for (int i = 0; i < snurra_fx::LINKS; ++i) m_link_box[i] = box_of(this, { { m_link_on[i], m_link_kind[i], m_link_amount[i] } }, m_link_kind[i]);
 		/* The rolls with their word, the pads -- reverse and gate held,
 		 * brake, backspin and echo out to end -- and the parts the
 		 * effects work on: each its own. */
@@ -608,12 +666,17 @@ void snurra_fx_panel::arrange() {
 			one->setMinimumWidth(m_touch ? std::max(22, one->fontMetrics().horizontalAdvance(static_cast<QToolButton *>(one)->text()) + 5) : 1);
 			one->setSizePolicy(m_touch ? QSizePolicy::Expanding : QSizePolicy::Preferred, QSizePolicy::Fixed);
 		}
-	for (snurra_choice *one : { m_kind, m_end, m_beats, m_drum_rate }) one->set_touch(m_touch);
+	for (snurra_choice *one : { m_kind, m_end, m_beats, m_drum_rate, m_link_kind[0], m_link_kind[1] }) one->set_touch(m_touch);
 	show_mutes();
 	const int knob = m_touch ? high : fontMetrics().height() * 2;
 	/* Their names on them, for a finger and a mouse alike. */
 	m_amount->set_caption(tr("mix"));
 	m_param->set_caption(tr("tone"));
+	for (snurra_knob *one : m_link_amount) {
+		one->set_caption(tr("amount"));
+		one->setFixedSize(knob, knob);
+		one->set_shows_value(true);
+	}
 	/* "level", the one word for it in every panel; it was "vol". */
 	m_drum_level->set_caption(tr("level"));
 	m_drum_pitch->set_caption(tr("pitch"));
@@ -632,7 +695,41 @@ void snurra_fx_panel::arrange() {
 	 * section a line over a 360 by 640 phone's height. A phone's effect
 	 * rings out as it does. */
 	m_end->setVisible(!m_touch);
+	/* Nor for the chain: its two boxes are two lines more of a phone's. */
+	m_chain->setVisible(!m_touch);
+	if (m_touch && m_chain->isChecked()) m_chain->setChecked(false);
 	flow(true);
+}
+
+void snurra_fx_panel::show_chain(bool shown) {
+	if (m_chain->isChecked() != shown) {
+		m_chain->setChecked(shown);   /* back here by its signal */
+		return;
+	}
+	qCDebug(fx_panel_log, "the effect's chain %s", shown ? "shown, its links heard where on" : "folded away, its links off");
+	flow(true);
+	apply();
+}
+
+bool snurra_fx_panel::chain_shown() const {
+	return m_chain && m_chain->isChecked();
+}
+
+/* The chain's links onto the unit's: made at the first one turned on, and
+ * from then told everything, so one turned off rings out as the unit's
+ * own does. Each heard as much as its knob says under the unit's mix. */
+void snurra_fx_panel::apply_links(snurra_fx &fx) {
+	const float mix = float(m_amount->value()) / 100.0f;
+	for (int i = 0; i < snurra_fx::LINKS; ++i) {
+		const bool wanted = chain_shown() && m_link_on[i]->isChecked();
+		if (!wanted && !fx.linked(i)) continue;
+		snurra_fx &link = fx.link(i);
+		link.set_kind(snurra_fx::kind_t(m_link_kind[i]->currentData().toInt()));
+		link.set_amount(float(m_link_amount[i]->value()) / 100.0f * mix);
+		link.set_beats(m_beats->currentData().toFloat());
+		for (int part = 0; part < 3; ++part) link.set_share(part, fx.share(part));
+		link.set_on(wanted && m_on->isChecked());
+	}
 }
 
 void snurra_fx_panel::lend_drums(QBoxLayout *to) {
@@ -760,6 +857,7 @@ void snurra_fx_panel::apply() {
 		m_unit(1).set_share(part, share);
 	}
 	fx.set_on(m_on->isChecked());
+	apply_links(fx);
 }
 
 /*

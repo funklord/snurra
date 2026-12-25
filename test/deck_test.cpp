@@ -162,6 +162,7 @@ private slots:
 	void the_effects_do_what_they_say();
 	void the_channels_colour_knob_plays_each_colour_and_nothing_at_its_middle();
 	void a_release_plays_the_effect_out_to_the_beat_line();
+	void a_units_chain_plays_its_links_after_it_in_a_row();
 	void a_decks_echo_rings_on_after_it_stops();
 	void the_units_and_the_scenes_do_what_they_say();
 	void an_effect_works_on_the_part_of_the_sound_it_is_asked_for();
@@ -1568,6 +1569,65 @@ void deck_test::the_channels_colour_knob_plays_each_colour_and_nothing_at_its_mi
  * ring. A brake falls in pitch, an echo out each beat fainter, and a
  * unit not heard releases nothing.
  */
+/*
+ * A unit's chain (snurra_fx::link): each link fed what the one before it
+ * made -- the chain sounds as the units would one after another, bit for
+ * bit. A link made but off, or none asked for, and the unit alone.
+ */
+void deck_test::a_units_chain_plays_its_links_after_it_in_a_row() {
+#ifdef CONFIG_SNURRA_FX
+	constexpr int R = 48000;
+	/* 60 Hz and 3 kHz together. */
+	std::vector<float> in(size_t(2 * R));
+	for (int i = 0; i < R; ++i)
+		in[size_t(2 * i)] = in[size_t(2 * i + 1)] = 0.3f * float(std::sin(2 * M_PI * 60 * i / R) + std::sin(2 * M_PI * 3000 * i / R));
+	/* Through each of `units` in turn, a block at a time. */
+	auto run = [&](std::initializer_list<snurra_fx *> units) {
+		std::vector<float> out = in;
+		for (int from = 0; from < R; from += 256)
+			for (snurra_fx *unit : units) unit->process(out.data() + 2 * from, std::min(256, R - from), R / 2.0, from / (R / 2.0));
+		return out;
+	};
+	auto set = [](snurra_fx &fx, snurra_fx::kind_t kind) {
+		fx.set_kind(kind);
+		fx.set_amount(1);
+		fx.set_param(0.5f);
+		fx.set_on(true);
+	};
+	snurra_fx alone(R);
+	set(alone, snurra_fx::high_pass);
+	const std::vector<float> high = run({ &alone });
+	QVERIFY(!alone.linked(0) && !alone.linked(1));
+	/* A link made but off: the unit alone. */
+	snurra_fx off(R);
+	set(off, snurra_fx::high_pass);
+	off.link(0).set_kind(snurra_fx::crush);
+	QVERIFY(off.linked(0));
+	QCOMPARE(run({ &off }), high);
+	/* On: as a high pass and then a crush, each a unit of its own. */
+	snurra_fx first(R), second(R), third(R);
+	set(first, snurra_fx::high_pass);
+	set(second, snurra_fx::crush);
+	set(third, snurra_fx::low_pass);
+	const std::vector<float> both = run({ &first, &second });
+	QVERIFY(both != high);
+	snurra_fx chained(R);
+	set(chained, snurra_fx::high_pass);
+	set(chained.link(0), snurra_fx::crush);
+	QVERIFY(run({ &chained }) == both);
+	QVERIFY(chained.active());
+	/* The third after the second. */
+	snurra_fx three(R), a(R), b(R), c(R);
+	for (auto [unit, kind] : { std::pair{ &a, snurra_fx::high_pass }, std::pair{ &b, snurra_fx::crush }, std::pair{ &c, snurra_fx::low_pass } }) set(*unit, kind);
+	set(three, snurra_fx::high_pass);
+	set(three.link(0), snurra_fx::crush);
+	set(three.link(1), snurra_fx::low_pass);
+	const std::vector<float> all = run({ &a, &b, &c });
+	QVERIFY(all != both);
+	QVERIFY(run({ &three }) == all);
+#endif
+}
+
 void deck_test::a_release_plays_the_effect_out_to_the_beat_line() {
 #ifdef CONFIG_SNURRA_FX
 	constexpr int R = 48000;

@@ -356,6 +356,7 @@ private slots:
 	void a_knobs_caption_reads_on_its_face_and_fits_it();
 	void an_effects_knobs_say_their_values_and_reset();
 	void an_effect_turned_off_is_released_as_chosen();
+	void an_effects_chain_is_two_more_under_its_switch_and_mix();
 	void the_touch_pads_eighths_show_on_a_dark_desktop();
 	void the_browsers_fields_are_the_persons();
 	void a_mix_opens_into_its_tracks_in_the_browser();
@@ -18572,6 +18573,70 @@ void embed_test::an_effect_turned_off_is_released_as_chosen() {
 		play();
 		QCOMPARE(chosen.releasing(), brake);
 	}
+}
+
+/*
+ * A deck's effect chained (project.md #fx-chain): two more effects after
+ * it, shown by "chain", each on and turned of its own, the unit's switch
+ * and mix over them; folded away, off. Nothing made of a link never
+ * turned on.
+ */
+void embed_test::an_effects_chain_is_two_more_under_its_switch_and_mix() {
+	snurra_fx chosen(48000), pads(48000);
+	snurra_fx_panel panel;
+	panel.bind([&chosen, &pads](int unit) -> snurra_fx & { return unit == 0 ? chosen : pads; }, [] { return true; });
+	panel.resize(900, 200);
+	panel.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&panel));
+	QToolButton *on = nullptr;
+	for (QToolButton *one : panel.findChildren<QToolButton *>())
+		if (one->accessibleName() == QStringLiteral("Effect on")) on = one;
+	QToolButton *chain = panel.findChild<QToolButton *>(QStringLiteral("snurra-fx-chain"));
+	QToolButton *second = panel.findChild<QToolButton *>(QStringLiteral("snurra-fx-link-on-2"));
+	QToolButton *third = panel.findChild<QToolButton *>(QStringLiteral("snurra-fx-link-on-3"));
+	snurra_knob *amount = panel.findChild<snurra_knob *>(QStringLiteral("snurra-fx-link-amount-2"));
+	snurra_choice *kind = panel.findChild<snurra_choice *>(QStringLiteral("snurra-fx-link-kind-3"));
+	QVERIFY(on && chain && second && third && amount && kind);
+	QVERIFY(chain->isVisible() && !second->isVisible() && !panel.chain_shown());
+	on->click();
+	QVERIFY(chosen.on());
+	QVERIFY(!chosen.linked(0) && !chosen.linked(1));
+	/* Shown: the two, an echo into a room into a low pass where nothing
+	 * was chosen; the second on, as loud as its knob under the mix. */
+	chain->click();
+	QVERIFY(panel.chain_shown() && second->isVisible() && third->isVisible() && amount->isVisible());
+	QVERIFY(!chosen.linked(0));
+	second->click();
+	QVERIFY(chosen.linked(0));
+	QVERIFY(chosen.linked(0)->on());
+	QCOMPARE(chosen.linked(0)->kind(), snurra_fx::reverb);
+	QCOMPARE(chosen.linked(0)->amount(), 0.25f);
+	QVERIFY(!chosen.linked(1));
+	third->click();
+	QCOMPARE(chosen.linked(1)->kind(), snurra_fx::low_pass);
+	kind->setCurrentIndex(kind->findData(int(snurra_fx::crush)));
+	QCOMPARE(chosen.linked(1)->kind(), snurra_fx::crush);
+	amount->setValue(100);
+	QCOMPARE(chosen.linked(0)->amount(), 0.5f);
+	QVERIFY(amount->lit());
+	QVERIFY(panel.reset());
+	QCOMPARE(amount->value(), 50);
+	/* The unit's switch over them all. */
+	on->click();
+	QVERIFY(!chosen.on() && !chosen.linked(0)->on() && !chosen.linked(1)->on());
+	on->click();
+	QVERIFY(chosen.linked(0)->on() && chosen.linked(1)->on());
+	/* Folded away: off, out of sight. */
+	chain->click();
+	QVERIFY(!panel.chain_shown() && !second->isVisible());
+	QVERIFY(!chosen.linked(0)->on() && !chosen.linked(1)->on());
+	QVERIFY(chosen.on());
+	/* Every control of it named, for a screen reader. */
+	for (QWidget *one : { static_cast<QWidget *>(chain), static_cast<QWidget *>(second), static_cast<QWidget *>(amount), static_cast<QWidget *>(kind) })
+		QVERIFY(!one->accessibleName().isEmpty());
+	/* Not for a finger: its boxes are a phone's two lines more. */
+	panel.set_touch(true);
+	QVERIFY(!chain->isVisible());
 }
 
 /*

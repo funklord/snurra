@@ -74,6 +74,13 @@ public:
 	/* Every knob of the unit, its beats and the parts it works on back as
 	 * they were made, as a follower's reset; false where all already were. */
 	bool reset();
+	/* The chain (snurra_fx::link): two more effects after the unit's, in
+	 * series, each with its own on and knob, the unit's switch and mix
+	 * over them all; shown by "chain", off and out of sight until then.
+	 * A mouse's for now: a phone's section has no room for two more
+	 * boxes (project.md #fx-chain). */
+	void show_chain(bool shown);
+	bool chain_shown() const;
 
 protected:
 	void resizeEvent(QResizeEvent *event) override;
@@ -143,6 +150,12 @@ private:
 	void show_mutes();
 	snurra_knob *m_amount;
 	snurra_knob *m_param;
+	QToolButton *m_chain = nullptr;
+	QWidget *m_link_box[snurra_fx::LINKS] = {};
+	QToolButton *m_link_on[snurra_fx::LINKS] = {};
+	snurra_choice *m_link_kind[snurra_fx::LINKS] = {};
+	snurra_knob *m_link_amount[snurra_fx::LINKS] = {};
+	void apply_links(snurra_fx &fx);
 	snurra_choice *m_beats;
 	QTimer *m_release_end;
 };

@@ -1,9 +1,13 @@
 #include "snurra/fx.h"
 #include "snurra/deck.h"
 
+#include <QLoggingCategory>
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+
+Q_LOGGING_CATEGORY(fx_unit_log, "snurra.fx.unit", QtInfoMsg)
 
 namespace {
 const char *const WORDS[snurra_fx::KINDS] = { "none",  "echo", "ping pong", "reverb", "flanger", "phaser",   "filter", "gate", "roll",
@@ -149,7 +153,7 @@ struct snurra_fx::split_t {
 
 snurra_fx::~snurra_fx() = default;
 
-snurra_fx::snurra_fx(int rate, double seconds) : m_rate(std::max(8000, rate)), m_split(std::make_unique<split_t>()) {
+snurra_fx::snurra_fx(int rate, double seconds) : m_rate(std::max(8000, rate)), m_seconds(seconds), m_split(std::make_unique<split_t>()) {
 	m_split->ours.make(m_rate, snurra_eq::THREE);
 	m_split->others.make(m_rate, snurra_eq::THREE);
 	const size_t frames = size_t(std::max(1.0, seconds * m_rate));
@@ -294,6 +298,16 @@ void snurra_fx::set_sample(hit_t sound, const std::shared_ptr<const snurra_sampl
 	if (sample.get() == m_samples[sound].load(std::memory_order_relaxed)) return;
 	if (sample && std::find(m_samples_kept.begin(), m_samples_kept.end(), sample) == m_samples_kept.end()) m_samples_kept.push_back(sample);
 	m_samples[sound].store(sample.get(), std::memory_order_release);
+}
+
+snurra_fx &snurra_fx::link(int index) {
+	index = std::clamp(index, 0, LINKS - 1);
+	if (!m_links_owned[index]) {
+		m_links_owned[index] = std::make_unique<snurra_fx>(m_rate, m_seconds);
+		m_links[index].store(m_links_owned[index].get(), std::memory_order_release);
+		qCDebug(fx_unit_log, "the unit's chain has a link %d from now", index + 2);
+	}
+	return *m_links_owned[index];
 }
 
 void snurra_fx::set_loop(bool on) {
@@ -521,7 +535,14 @@ void snurra_fx::process(float *io, int frames, double beat_frames, double phase)
 		}
 	}
 	play_release(io, frames);
-	const bool ringing = m_active.load(std::memory_order_relaxed) || m_release != release_none;
+	/* The chain: what this one made, through the next and the one after. */
+	bool linked = false;
+	for (const std::atomic<snurra_fx *> &one : m_links)
+		if (snurra_fx *link = one.load(std::memory_order_acquire)) {
+			link->process(io, frames, beat_frames, phase);
+			linked = linked || link->active();
+		}
+	const bool ringing = m_active.load(std::memory_order_relaxed) || m_release != release_none || linked;
 	add_hits(io, frames, from, beat);
 	m_beats_gone = from + frames / beat;
 	bool sounding = ringing || m_loop.load(std::memory_order_relaxed);

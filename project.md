@@ -7025,6 +7025,41 @@ and `the_sampler_takes_a_dropped_file_plays_it_and_keeps_only_what_is_set`,
 each failing with its part taken out; seen on a virtual screen at 760
 by 560 and on phones of 360 by 640 and 412 by 683, light and dark.
 
+### A unit's chain: three effects in a row {#fx-chain}
+
+Status:  settled 2026-12-25
+Decides: fx-chain
+
+The second gap below: Traktor's group mode, Serato's three a unit,
+Mixxx's chains with a knob over all. **A deck's effect unit takes two
+more after its own** (`snurra_fx::link`, `fx_panel.h`): *chain* beside
+its knobs shows two boxes, *FX 2* and *FX 3*, each its effect, on, and
+an *amount*; a reverb and a low pass where none was chosen, so the
+first chain made is an echo into a room into a filter. In series, each
+fed what the one before it made, its release included.
+
+- **The unit's switch and mix over them all**: a link sounds while its
+  own switch and the unit's are on, at its amount times the unit's mix
+  -- so one knob brings the whole chain in or out, as Mixxx's
+  super knob and Traktor's D/W. Turned off, each rings out as its kind
+  does, as the unit's own. The beats and the parts it works on are the
+  unit's.
+- **A link is a unit of its own** (`snurra_fx`), made at the first
+  turning on from the GUI thread and kept until the unit goes: the
+  callback runs what is there and makes nothing. A chain never turned
+  on costs nothing; folded away, its links are off.
+- **Not yet**: on a phone (*chain* is hidden for a finger: two boxes
+  more are two lines more of a 360 by 640 screen, as the release's
+  choice was), in a render of the set (`snurra_fx_settings` carries
+  the unit's own), on the master's units, and kept across a start (the
+  panel keeps nothing of its unit, as before).
+
+Tested in `a_units_chain_plays_its_links_after_it_in_a_row` (a high
+pass chained to a crush and a low pass sounds bit for bit as the three
+units one after another; a link made but off, as the unit alone) and
+`an_effects_chain_is_two_more_under_its_switch_and_mix`, each failing
+with its part taken out.
+
 ### The effects, the sounds and the followers beside the market's {#fx-against-market}
 
 Status:  open
@@ -7059,11 +7094,9 @@ with what it would cost:
    above): 64 slots, once, gated or looped, synced, to the master or
    the headphones. Keyed to the deck is not there yet: synced by speed,
    its key moves with its tempo.
-2. **More than one effect a unit, chained**: Traktor's group mode,
-   Serato's three, Mixxx's chains with one knob over all. Here one
-   effect a unit plus the pads and the X-Y unit. A chain in `snurra_fx`
-   and a panel row each: a week, the panel's room on a phone the hard
-   part.
+2. ~~More than one effect a unit, chained~~ -- built 2026-12-25
+   (*fx-chain*, above): three in a row, the unit's switch and mix over
+   them. A mouse's for now: the phone's room is still the hard part.
 3. **A step editor for a drum pattern**: Pattern Player's sixteen
    steps a sound, rekordbox's sequencer recording pad presses. The drum
    follower composes; nothing lets a hand write a bar. Some days on the
