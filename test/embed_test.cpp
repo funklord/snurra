@@ -1908,12 +1908,28 @@ void embed_test::a_press_on_the_ruler_seeks_there() {
 }
 
 /*
+ * Laid out for a mouse while it stands, whatever the machine has: a touch
+ * screen -- or tap()'s, which QTest registers for the rest of the run --
+ * makes qtkit_finger() true, and a lane's strips a finger's, wider and
+ * without their meter. After the phone's tests the set clock's, the
+ * meter's and the strips column's failed in the whole class and passed
+ * alone (the NAS, 2026-12-25).
+ */
+struct as_for_a_mouse {
+	as_for_a_mouse() { qtkit_set_finger(0); }
+	~as_for_a_mouse() { qtkit_set_finger(-1); }
+	as_for_a_mouse(const as_for_a_mouse &) = delete;
+	as_for_a_mouse &operator=(const as_for_a_mouse &) = delete;
+};
+
+/*
  * The set's clock in bars, beats and sixteenths as well as m:ss (the
  * evaluation of 2026-12-24: a DJ counts bars, the clock said only time):
  * from the grid the ruler's bars are drawn from, and nothing of it where
  * no lane has beats.
  */
 void embed_test::the_set_clock_says_bars_and_beats_too() {
+	const as_for_a_mouse mouse;
 	snurra_node node;
 	snurra_tile_state a_state = placed(QStringLiteral("a"), 0, 0);
 	a_state.duration_us = 20000000;
@@ -2049,6 +2065,7 @@ void embed_test::snapping_is_a_choice_kept_and_shift_does_the_other() {
  * handover and a set file, and heard by a render.
  */
 void embed_test::a_lanes_strip_has_a_meter_and_a_pan() {
+	const as_for_a_mouse mouse;
 	QTemporaryDir dir;
 	QVERIFY(dir.isValid());
 	QStringList paths;
@@ -2814,6 +2831,7 @@ void embed_test::undo_leaves_the_strips_and_forgets_across_tracks_come() {
  * a press themselves rather than passing it to a track under them.
  */
 void embed_test::the_strips_column_gives_back_what_it_took() {
+	const as_for_a_mouse mouse;
 	QTemporaryDir dir;
 	const QString path = dir.filePath(QStringLiteral("over.wav"));
 	{
