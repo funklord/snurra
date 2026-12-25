@@ -8322,6 +8322,105 @@ there and 4.5 under its words (#3978b0, 3.02 and 4.67).
 
 ## 4. State
 
+### The period, for dj-box {#period}
+
+**Asked 2026-12-25** (dirigent snurra/52, from dj-box): dj-box, the
+standalone deck snurra will run in, holds 10 ms from a hand on a platter
+to sound -- periods of 128 frames at 48 kHz, two buffered, on its own
+USB audio interface opened as `hw:` (no dmix), a control acted on within
+one period. Until then snurra asked ALSA only a latency
+(`$SNURRA_LATENCY_MS`, 40 ms) and let the device choose the period, and
+the null and capture outputs were fixed at 480 frames, so nothing could
+run, or be tested, at 128.
+
+- **The period is asked** (`snurra_asked_period`, output.h):
+  `$SNURRA_PERIOD_FRAMES` and `$SNURRA_PERIODS`, else the settings
+  `audio/period_frames` and `audio/periods`, which are written only
+  where somebody pins them -- absent, each output keeps its own default,
+  so a later change of default reaches everybody who never chose. Frames
+  16 to 4096, two to sixteen periods; a value outside is taken to the
+  nearest and said. Nothing asked, ALSA opens by latency as before, with
+  its floor of three periods (sec 4, *Audio*).
+- **ALSA by period** (`output_alsa.cpp`): `snd_pcm_hw_params` asks the
+  size and the count -- three unless asked, so dj-box sets
+  `SNURRA_PERIODS=2` -- starts at a full buffer, wakes at a free period,
+  and says at info (`snurra.output`) what was asked and what was granted.
+  A card opened as `hw:` has no plug to convert for it, so the nearest of
+  float, 32-bit, 24-bit in three bytes and 16-bit is taken and the mix
+  converted in the audio thread into a buffer made before it runs;
+  channels past two are silent (a DJ interface's second pair); the rate is
+  the card's nearest to 48 kHz and the engine runs at it.
+- **The null and capture outputs render at the period asked**, so the
+  engine, its tests and the bench run at 128; each counts an underrun as
+  a period finished more than a period after it was due -- when a card
+  buffering two would have run dry -- once a run of such, and its longest
+  render (`snurra_output::underruns`, `worst_render_us`).
+- **The audio thread asks SCHED_FIFO** (priority min + 10), as ALSA's
+  did silently before, now for every output and said once at info when
+  `RLIMIT_RTPRIO` refuses it; its buffers are `mlock`ed where
+  `RLIMIT_MEMLOCK` allows. Not `mlockall`: the process holds Qt, FFmpeg
+  and the library's pictures, and `MCL_FUTURE` makes an allocation fail
+  past the limit. The rtkit decision above stands -- this is the plain
+  rlimit, which dj-box grants in its own `limits.conf`; on a machine
+  without swap, as dj-box is meant to be, anonymous memory is not paged
+  out anyway, and what could be is the program's code.
+- **What assumed 480** (found by running `deck`, `sound_fx`, `headroom`,
+  `input` and `embed` with `SNURRA_PERIOD_FRAMES=128`, and the bench):
+  the deck tests' own clock and block counts and one check that read a
+  seek's crossover as the track (f5edd9b), and
+  **key lock's search**, the one fault in the program: WSOLA chose each
+  40 ms segment by a search of 720 offsets over 384 frames, all of it in
+  the period the segment fell due, and four decks at one tempo reach
+  theirs in the same period. At 480 that
+  fitted (worst render 3.8 ms of 10); at 128 it did not: 3.6 ms in a
+  2.67 ms period, 631 underruns a minute. The search is now spread over
+  the frames out of the segment before (`snurra_stretch::search`), the
+  same sums in the same order, so the same segment is chosen. Nothing
+  else in the engine, the decks, the effects, the followers or the
+  sampler allocates or sizes by the period; the engine's per-deck copy
+  holds 8192 frames, above the 4096 a period may be. At 128: `deck` 51
+  of 51, `sound_fx` 14 of 14, `headroom` 10 of 10; `input` and `embed`
+  failed only where they fail at 480 too, or alone passed at both --
+  the machines at load 150 to 200 (the train started in its crossing,
+  the waveforms' scroll, four decks in 900 pixels, the FX chain's
+  width, the input's year and its noise; the phone browser's 412
+  folders past QtTest's five minutes, which ended the class: its last
+  183 were run on their own).
+
+**Measured** on the NAS (two reserved cores of a Xeon X5675, the rest at
+load), `make bench`'s slots at each period, 2026-12-25; the null output,
+since nothing may sound here:
+
+| What | 480 frames (10 ms) | 128 frames (2.67 ms) |
+|---|---|---|
+| Output latency, null (one period) | 10 ms | 2.67 ms |
+| ALSA, period asked, three buffered (ALSA's null device) | 30 ms | 8 ms |
+| Play press to its first frame rendered, median / worst | 4.7 / 9.8 ms | 1.3 / 2.6 ms |
+| ... to heard on the null output, median / worst | 14.7 / 19.8 ms | 3.9 / 5.3 ms |
+| Load a WAV and play, to its first frame | 59 ms | 56 ms |
+| A deck of MP3, at its tempo / 1.08 / key lock (% of a core) | 1.1-1.6 / 1.6-2.0 / 3.4-3.6 | 1.1-1.4 / 1.7-2.0 / 3.6-3.8 |
+| A stem file's deck, plain / key lock | 1.7-2.4 / 4.0-4.5 | 1.7-2.2 / 4.4-4.8 |
+| The engine with nothing playing | 1.0 % | 1.7 % |
+| Four decks, key lock at 1.08, 60 s: underruns | 0 (0 before) | **1** (631 before the stretch fix) |
+| ... their longest period rendered | 2.5 ms, 25 % (3.8 before) | 1.2 ms, 46 % (3.6 ms, 135 %, before) |
+| ... processor taken | 14 % of a core | 16 % |
+
+The one underrun left at 128 came with no render longer than half a
+period: the thread woke late, on cores hull keeps for the run but as an
+ordinary thread, the NAS at load 200 around it. That is what real-time
+priority is for, and dj-box's thread has it; 128 frames cost the
+engine 0.7 % of a core more idle, and a deck nothing measurable.
+
+**Not measured here, and left for dj-box's hardware**: nothing a session
+runs may sound on this machine, so no real card was opened -- the `hw:`
+path (the format and channel conversion, what the card grants, its
+timestamps, real underruns) is checked by reading the code and waits for
+dj-box's interface. In test-run the thread cannot gain real-time
+priority, so the figures are an ordinary thread's; dj-box's has
+`RLIMIT_RTPRIO`. The control-to-sound part of its 10 ms is the MIDI
+input's path to the deck's atomics, read at the next period's start, and
+was not timed here.
+
 ### Measured against the others {#bench}
 
 **The figures snurra is held to, 2026-12-24** (the holder: snurra is to
@@ -8348,6 +8447,7 @@ cent; the second's figures:
 | Output latency, ALSA as it opens by default | 40 ms, 10 ms periods | ALSA's null device, which grants what is asked; a dmix of 1024-frame periods gets three, 64 ms (sec 4, the three-period floor) |
 | Play press to its first frame rendered | median 4.7 ms, worst 9.8 ms | 60 presses at random moments; the callback that first advanced the deck |
 | Play press to heard | median 14.7 ms, worst 19.8 ms | the same, plus the output's latency (10 ms here, 40 ms + on ALSA) |
+| ... at dj-box's period, 128 frames | rendered median 1.3 ms, worst 2.6; heard 3.9 and 5.3 ms | `SNURRA_PERIOD_FRAMES=128`, 2026-12-25; and four decks with key lock for a minute, one underrun (#period) |
 | Load a WAV and play, to its first frame | 59 ms | five loads |
 | Start-up to the first window, `snurra FILE` | 240 ms warm, 330 cold (offscreen); 409 warm, 824 cold (X, Xvfb) | process start to the first exposure painted (`SNURRA_SAY_SHOWN`), five runs; cold has nothing kept from before |
 | Start-up, `snurra --dj DIR` (40 tunes) | 337 ms warm, 437 cold (offscreen); 505 warm, 672 cold (X) | the same |
@@ -8703,7 +8803,8 @@ sec 3a's:
 - **Outputs** (`src/output*`): an interface called with the buffer and
   the shared-clock time its first frame is heard. **ALSA** (`alsa:default`,
   shared, the default; `alsa:hw:...` exclusive), latency asked for by
-  `$SNURRA_LATENCY_MS` (40 ms by default) and taken as granted -- but
+  `$SNURRA_LATENCY_MS` (40 ms by default) and taken as granted, unless a
+  period is asked (#period, 2026-12-25) -- but
   by default **never fewer than three of the device's periods**
   (2026-12-14): a dmix fixes its period, the ml350's at 1024 frames, and
   40 ms of it is two, so the thread had to be back within 21 ms every

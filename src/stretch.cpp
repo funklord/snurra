@@ -23,6 +23,7 @@ void snurra_stretch::reset(int64_t frame) {
 	m_nominal = double(frame);
 	m_nominal_out = double(frame);
 	m_have_middle = false;
+	m_searching = false;
 	m_out_at = m_out_len = 0;
 	m_mode = VARISPEED;
 	m_shift_primed = false;
@@ -41,6 +42,7 @@ void snurra_stretch::go_on(int64_t frame, const snurra_stretch &before, double o
 		std::copy_n(from, C, m_middle.data() + size_t(C * j));
 	}
 	m_have_middle = true;
+	m_searching = false;
 }
 
 bool snurra_stretch::have(int64_t until) {
@@ -81,6 +83,66 @@ bool snurra_stretch::wsola(float *frame, double tempo, double &from) {
 	++m_out_at;
 	from = m_nominal_out;
 	m_nominal_out += m_out_tempo;
+	/* The next segment's search, a little each frame out, done by half
+	 * this one's frames: see search(). */
+	if (m_have_middle && !(m_searching && m_search_next >= m_seek)) {
+		const int todo = m_searching ? m_seek - m_search_next : m_seek;
+		const int left = std::max(1, (m_out_len - m_out_at) / 2);
+		search((todo + left - 1) / left);
+	}
+	return true;
+}
+
+/*
+ * Scores up to `count` more offsets of the next segment's search -- from
+ * m_nominal, where its first overlap best matches the last segment's end
+ * (normalised cross-correlation, on the sum of the channels) -- begun
+ * where it is not. False when the window is not all in yet.
+ *
+ * Spread over the frames out of the segment before (wsola) rather than
+ * made whole when the segment is due (step): the whole is 720 offsets of
+ * 384 frames, and four decks at one tempo reach theirs in the same
+ * period. At a period of 480 frames that fitted;
+ * at dj-box's 128, 2.67 ms, four decks with key lock rendered a period in
+ * up to 3.6 ms and underran 631 times a minute (project.md {#period}).
+ * The same sums in the same order, so the same segment is chosen.
+ */
+bool snurra_stretch::search(int count) {
+	const int64_t base = int64_t(std::floor(m_nominal));
+	if (!m_searching || m_search_base != base) {
+		if (!m_have_middle || !have(base + m_seek + m_overlap)) return false;
+		const int64_t window = base - m_in_start;
+		if (window < 0 || window + m_seek + m_overlap > m_in_len) return false;
+		/*
+		 * The window all here: its frames summed once, and the last
+		 * segment's end, rather than each read through at() -- which -Os
+		 * leaves a call, clamping its index -- for every sample of every
+		 * offset: key lock took 7.9 % of a core at -Os, 2.8 % at -O2
+		 * (perf, 2026-11-14).
+		 */
+		const float *in = m_in.data() + C * window;
+		for (int j = 0; j < m_seek + m_overlap; ++j) m_theirs[size_t(j)] = in[C * j] + in[C * j + 1];
+		for (int j = 0; j < m_overlap; ++j) m_mine[size_t(j)] = m_middle[size_t(C * j)] + m_middle[size_t(C * j + 1)];
+		m_searching = true;
+		m_search_base = base;
+		m_search_next = 0;
+		m_search_best = 0;
+		m_search_score = -1e300;
+	}
+	for (; count > 0 && m_search_next < m_seek; --count, ++m_search_next) {
+		double cross = 0;
+		double energy = 1e-9;
+		const float *theirs = m_theirs.data() + m_search_next;
+		for (int j = 0; j < m_overlap; ++j) {
+			cross += double(m_mine[size_t(j)]) * theirs[j];
+			energy += double(theirs[j]) * theirs[j];
+		}
+		const double score = cross / std::sqrt(energy);
+		if (score > m_search_score) {
+			m_search_score = score;
+			m_search_best = m_search_next;
+		}
+	}
 	return true;
 }
 
@@ -97,6 +159,7 @@ bool snurra_stretch::next(float *frame, double tempo, bool key_lock, double pitc
 		m_mode = mode;
 		m_place = m_nominal = m_nominal_out = from;
 		m_have_middle = false;
+		m_searching = false;
 		m_out_at = m_out_len = 0;
 		m_shift_primed = false;
 	}
@@ -170,33 +233,9 @@ bool snurra_stretch::step(double tempo) {
 	if (!have(base + m_seek + m_seq)) return false;
 	int best = 0;
 	const int64_t window = base - m_in_start;
-	if (m_have_middle && window >= 0 && window + m_seek + m_overlap <= m_in_len) {
-		/*
-		 * The window all here, as have() above makes it: its frames summed
-		 * once, and the last segment's end, rather than each read through
-		 * at() -- which -Os leaves a call, clamping its index -- for every
-		 * sample of every offset. The same sums in the same order, so the
-		 * same segment is chosen: key lock took 7.9 % of a core at -Os,
-		 * 2.8 % at -O2 (perf, 2026-11-14).
-		 */
-		const float *in = m_in.data() + C * window;
-		for (int j = 0; j < m_seek + m_overlap; ++j) m_theirs[size_t(j)] = in[C * j] + in[C * j + 1];
-		for (int j = 0; j < m_overlap; ++j) m_mine[size_t(j)] = m_middle[size_t(C * j)] + m_middle[size_t(C * j + 1)];
-		double best_score = -1e300;
-		for (int offset = 0; offset < m_seek; ++offset) {
-			double cross = 0;
-			double energy = 1e-9;
-			const float *theirs = m_theirs.data() + offset;
-			for (int j = 0; j < m_overlap; ++j) {
-				cross += double(m_mine[size_t(j)]) * theirs[j];
-				energy += double(theirs[j]) * theirs[j];
-			}
-			const double score = cross / std::sqrt(energy);
-			if (score > best_score) {
-				best_score = score;
-				best = offset;
-			}
-		}
+	if (m_have_middle && window >= 0 && window + m_seek + m_overlap <= m_in_len && search(m_seek)) {
+		/* What is left of the search spread over the segment before. */
+		best = m_search_best;
 	} else if (m_have_middle) {
 		double best_score = -1e300;
 		for (int offset = 0; offset < m_seek; ++offset) {
@@ -232,6 +271,7 @@ bool snurra_stretch::step(double tempo) {
 		for (int channel = 0; channel < C; ++channel)
 			m_middle[size_t(C * j + channel)] = at(start + body + j, channel);
 	m_have_middle = true;
+	m_searching = false;   /* the next segment's, from here */
 	m_out_at = 0;
 	m_out_len = body;
 	m_out_tempo = tempo;

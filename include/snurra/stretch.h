@@ -94,6 +94,16 @@ private:
 	double m_shift_at = 0;
 	bool m_shift_primed = false;
 	bool wsola(float *frame, double tempo, double &from);
+
+	/* The next segment's search, begun and spread over the frames out
+	 * before it (search, stretch.cpp): from m_search_base, the offset to
+	 * score next, and the best so far. */
+	bool search(int count);
+	bool m_searching = false;
+	int64_t m_search_base = 0;
+	int m_search_next = 0;
+	int m_search_best = 0;
+	double m_search_score = 0;
 };
 
 #endif
