@@ -7060,6 +7060,48 @@ units one after another; a link made but off, as the unit alone) and
 `an_effects_chain_is_two_more_under_its_switch_and_mix`, each failing
 with its part taken out.
 
+### A bar of drums written by hand {#drum-steps}
+
+Status:  settled 2026-12-25
+Decides: drum-steps
+
+The third gap below: Traktor's Pattern Player and rekordbox's
+sequencer let a hand write a bar; the drum follower only composed.
+**"steps" on the drum follower's panel** (`drum_panel.h`) opens a
+window -- a sheet over a phone's -- with the bar as a grid
+(`drum_steps.h`), sixteen steps a part, the hat on top, the snare, the
+kick at the foot, as the follower's view has them, the step playing now
+lit.
+
+- **Written by a click or a tap**: an empty step turns on at what it had
+  there before, or 0.8; one on, pressed and let go, turns off; pressed
+  and drawn up or down, louder or softer, 80 pixels from nothing to all,
+  its height filled from the foot as how hard. The keys do as much --
+  the arrows from step to step and part to part, Space on or off, Page
+  Up and Down (or + and -) a tenth louder or softer -- and a screen
+  reader is told the step with the focus: "kick, step 5 of 16: 80 %".
+- **Played as written** while *as written* is on (`snurra_drum_params::
+  written` and `steps`): the follower's `compose` gives the person's bar
+  for every bar from the next not yet begun, in time with the deck it
+  follows and swung as asked, a phrase's fill over it as *fill* says;
+  the composer and the pattern it keeps are left as they were, for when
+  it is let go. *from what plays* takes the bar playing now into the
+  grid, to be written on from there; *clear* empties it.
+- **Kept as the person's**: the bar once a hand has written it
+  (`drum/steps`, each part's sixteen velocities in hundredths), and
+  `drum/written` only while it is played so -- off keeps nothing, and
+  the bar is there for the next time. A second drum follower is
+  `drum2/...`, as its knobs are.
+- Rejected: writing into the composer's kept pattern (memory would
+  renew it a phrase later); a grid in the panel itself (the rack sizes
+  each panel to its knobs, and a phone's has no room for 48 cells more).
+
+Tested in `a_bar_written_by_hand_plays_as_written_in_time` (over a track
+whose kicks are elsewhere, the written kicks and snares are the bar,
+at their velocities, and heard on their steps) and
+`the_steps_are_written_by_a_click_a_drag_and_the_keys_and_kept`, each
+failing with its part taken out.
+
 ### The effects, the sounds and the followers beside the market's {#fx-against-market}
 
 Status:  open
@@ -7097,10 +7139,10 @@ with what it would cost:
 2. ~~More than one effect a unit, chained~~ -- built 2026-12-25
    (*fx-chain*, above): three in a row, the unit's switch and mix over
    them. A mouse's for now: the phone's room is still the hard part.
-3. **A step editor for a drum pattern**: Pattern Player's sixteen
-   steps a sound, rekordbox's sequencer recording pad presses. The drum
-   follower composes; nothing lets a hand write a bar. Some days on the
-   follower's bars, which hold sixteenths already.
+3. ~~A step editor for a drum pattern~~ -- built 2026-12-25
+   (*drum-steps*, above): sixteen steps a part on the drum follower,
+   played as written. rekordbox's recording of pad presses into it is
+   not there yet.
 4. ~~A one-knob colour effect a channel beside the filter~~ -- there
    since 2026-12-11 (sec 3f, *The channel's knob*: space, dub echo,
    noise, crush), which this list had missed; **sweep** and **pitch**

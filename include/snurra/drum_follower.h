@@ -45,6 +45,16 @@ struct snurra_drum_beat {
 
 snurra_drum_beat snurra_drum_hear(const float *stereo, int64_t frames, int rate);
 
+/* One sixteenth: each part's velocity, 0 for none; `roll` the hat
+ * struck that many times evenly through the sixteenth (2 a pair of 32nds,
+ * 3 a triplet), 0 or 1 once. */
+struct snurra_drum_step {
+	std::array<float, SNURRA_DRUM_PARTS> velocity{};
+	int roll = 0;
+	bool any() const { return velocity[0] > 0 || velocity[1] > 0 || velocity[2] > 0; }
+};
+using snurra_drum_bar = std::array<snurra_drum_step, 16>;
+
 struct snurra_drum_params {
 	/* 0: the follower's own groove; 1: the track's own drums' pattern,
 	 * where it hits, doubled. */
@@ -83,6 +93,12 @@ struct snurra_drum_params {
 	/* The pattern, one of snurra_drum_pattern: which family of grooves
 	 * the knobs above shape (project.md #follower-patterns). */
 	int pattern = 0;
+	/* A bar of the person's own (drum_steps.h, project.md #drum-steps),
+	 * played as written in place of a composed one while `written`:
+	 * every bar from the next not yet begun, in time with what it
+	 * follows, swung as asked; a phrase's fill over it as `fill` says. */
+	bool written = false;
+	snurra_drum_bar steps{};
 };
 
 /* The drums' patterns (the holder 2026-12-23: "more types of
@@ -120,15 +136,6 @@ enum snurra_drum_kit {
 	SNURRA_DRUM_KITS
 };
 
-/* One sixteenth: each part's velocity, 0 for none; `roll` the hat
- * struck that many times evenly through the sixteenth (2 a pair of 32nds,
- * 3 a triplet), 0 or 1 once. */
-struct snurra_drum_step {
-	std::array<float, SNURRA_DRUM_PARTS> velocity{};
-	int roll = 0;
-	bool any() const { return velocity[0] > 0 || velocity[1] > 0 || velocity[2] > 0; }
-};
-using snurra_drum_bar = std::array<snurra_drum_step, 16>;
 
 class snurra_drum_composer {
 public:

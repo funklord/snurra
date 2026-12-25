@@ -4,8 +4,23 @@
 #include "snurra/drum_sounds.h"
 #endif
 
+#include <QDialog>
+#include <QHBoxLayout>
+#include <QLoggingCategory>
+#include <QSettings>
+#include <QTimer>
+#include <QToolButton>
+#include <QVBoxLayout>
+
 #include <algorithm>
 #include <cmath>
+
+#include "snurra/clock.h"
+#include "snurra/controls.h"
+#include "snurra/drum_steps.h"
+#include "snurra/in_window.h"
+
+Q_LOGGING_CATEGORY(drum_panel_log, "snurra.drum.panel", QtInfoMsg)
 
 namespace {
 /* Each knob: its name for settings and controllers, its words, its range
@@ -141,13 +156,118 @@ std::vector<snurra_follower_panel::style_spec> styles() {
 
 snurra_drum_panel::snurra_drum_panel(std::function<snurra_drum_follower *()> follower, QWidget *parent, int number)
         : snurra_follower_panel("drum", number, words(), specs(), [follower] { return follower ? static_cast<snurra_follower *>(follower()) : nullptr; }, parent,
-                                kits(), styles(), patterns()) {}
+                                kits(), styles(), patterns()),
+          m_drums(follower) {
+	const QSettings kept(QStringLiteral("snurra"), QStringLiteral("snurra"));
+	const QString steps = kept.value(word() + QStringLiteral("/steps")).toString();
+	if (!steps.isEmpty() && !snurra_drum_steps_read(steps, m_steps))
+		qCWarning(drum_panel_log, "%s/steps keeps \"%s\", which is no bar of steps; begun empty", qPrintable(word()), qPrintable(steps));
+
+	/* The window the steps are written in: a sheet over a phone's. */
+	m_steps_window = new QDialog(this, Qt::Tool);
+	m_steps_window->setObjectName(QStringLiteral("snurra-drum-steps-window"));
+	m_steps_window->setWindowTitle(tr("Drum steps"));
+	auto *column = new QVBoxLayout(m_steps_window);
+	column->setContentsMargins(4, 4, 4, 4);
+	auto *top = new QHBoxLayout;
+	m_written = new QToolButton(m_steps_window);
+	m_written->setObjectName(QStringLiteral("snurra-drum-written"));
+	m_written->setText(tr("as written"));
+	m_written->setAccessibleName(tr("Drums as written"));
+	m_written->setToolTip(tr("On: the drums play this bar as written, every bar from the next, in time with the deck they follow; off: they compose their own again"));
+	m_written->setCheckable(true);
+	m_written->setChecked(kept.value(word() + QStringLiteral("/written"), false).toBool());
+	snurra_show_on(m_written);
+	top->addWidget(m_written);
+	auto *from = new QToolButton(m_steps_window);
+	from->setObjectName(QStringLiteral("snurra-drum-steps-take"));
+	from->setText(tr("from what plays"));
+	from->setToolTip(tr("The bar the drums play now, into the steps, to be written on from there"));
+	top->addWidget(from);
+	auto *clear = new QToolButton(m_steps_window);
+	clear->setObjectName(QStringLiteral("snurra-drum-steps-clear"));
+	clear->setText(tr("clear"));
+	clear->setToolTip(tr("Every step off"));
+	top->addWidget(clear);
+	top->addStretch(1);
+	column->addLayout(top);
+	m_editor = new snurra_drum_steps(m_steps_window);
+	m_editor->set_bar(m_steps);
+	m_editor->playing = [this]() -> int {
+		/* Only a follower already made: a view asks nothing into being. */
+		if (!on() || !m_drums) return -1;
+		snurra_drum_follower *drums = m_drums();
+		double beat = 0;
+		if (!drums || !drums->heard_now(beat, snurra_clock_us()) || beat < 0) return -1;
+		return int(std::fmod(beat, 4.0) * 4) % 16;
+	};
+	column->addWidget(m_editor, 1);
+	m_playing = new QTimer(this);
+	m_playing->setInterval(40);
+	connect(m_playing, &QTimer::timeout, m_editor, qOverload<>(&QWidget::update));
+
+	m_steps_button = new QToolButton(this);
+	m_steps_button->setObjectName(QStringLiteral("snurra-drum-steps-toggle"));
+	m_steps_button->setText(tr("steps"));
+	m_steps_button->setAccessibleName(tr("Drum steps window"));
+	m_steps_button->setToolTip(tr("A bar of drums written by hand, sixteen steps a part, played as written"));
+	m_steps_button->setCheckable(true);
+	snurra_show_on(m_steps_button);
+	add_row(new QWidget(this), { { "steps", m_steps_button } });
+	connect(m_steps_button, &QToolButton::toggled, this, [this](bool shown) {
+		if (shown) m_playing->start();
+		else m_playing->stop();
+		snurra_show_over(m_steps_window, shown);
+	});
+	connect(m_steps_window, &QDialog::finished, this, [this] { m_steps_button->setChecked(false); });
+
+	connect(m_editor, &snurra_drum_steps::edited, this, [this] {
+		m_steps = m_editor->bar();
+		keep_steps();
+	});
+	connect(from, &QToolButton::clicked, this, &snurra_drum_panel::take_playing);
+	connect(clear, &QToolButton::clicked, this, [this] {
+		m_steps = snurra_drum_bar{};
+		m_editor->set_bar(m_steps);
+		keep_steps();
+	});
+	connect(m_written, &QToolButton::toggled, this, [this](bool on) {
+		QSettings kept(QStringLiteral("snurra"), QStringLiteral("snurra"));
+		if (on) kept.setValue(word() + QStringLiteral("/written"), true);
+		else kept.remove(word() + QStringLiteral("/written"));
+		qCInfo(drum_panel_log, "%s plays %s from the next bar", qPrintable(word()), on ? "the steps as written" : "its own again");
+		told_again();
+	});
+}
+
+void snurra_drum_panel::take_playing() {
+	snurra_drum_follower *drums = on() && m_drums ? m_drums() : nullptr;
+	snurra_drum_bar hits{};
+	if (!drums || drums->bar_now() < 0 || !drums->hits_of(drums->bar_now(), hits)) {
+		qCInfo(drum_panel_log, "%s asked for the bar it plays, but plays none", qPrintable(word()));
+		return;
+	}
+	for (snurra_drum_step &step : hits) step.roll = 0;
+	m_steps = hits;
+	m_editor->set_bar(m_steps);
+	qCInfo(drum_panel_log, "%s's steps taken from bar %lld as it plays", qPrintable(word()), static_cast<long long>(drums->bar_now()));
+	keep_steps();
+}
+
+/* The person's bar kept as written; played anew where it plays. */
+void snurra_drum_panel::keep_steps() {
+	QSettings kept(QStringLiteral("snurra"), QStringLiteral("snurra"));
+	kept.setValue(word() + QStringLiteral("/steps"), snurra_drum_steps_text(m_steps));
+	if (m_written->isChecked()) told_again();
+}
 
 snurra_drum_params snurra_drum_panel::params() const {
 	snurra_drum_params p;
 	for (const about_t &about : ABOUT) set_from_knob(p, about.name, value(about.name));
 	p.kit = choice();
 	p.pattern = pattern();
+	p.written = m_written && m_written->isChecked();
+	p.steps = m_steps;
 	return p;
 }
 

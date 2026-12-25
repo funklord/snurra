@@ -571,6 +571,13 @@ void snurra_drum_follower::row(int at, int64_t bar, row_t &shown) const {
 }
 
 std::array<uint32_t, 16> snurra_drum_follower::compose(int64_t bar, const lead_t &lead) {
+	std::array<uint32_t, 16> words{};
+	if (m_asked.written) {
+		/* The person's bar, as written; the composer and what it keeps
+		 * left as they were, for when it is let go. */
+		for (int s = 0; s < 16; ++s) words[size_t(s)] = pack(m_asked.steps[size_t(s)]);
+		return words;
+	}
 	snurra_drum_beat beats[4];
 	/* The track's drums as far as their stem is up. */
 	const float up = std::clamp(lead.stem_level(QStringLiteral("drums")), 0.0f, 1.0f);
@@ -581,7 +588,6 @@ std::array<uint32_t, 16> snurra_drum_follower::compose(int64_t bar, const lead_t
 			for (float &one : band) one *= up;
 	}
 	const snurra_drum_bar hits = m_composer.compose(beats, m_asked, bar);
-	std::array<uint32_t, 16> words{};
 	for (int s = 0; s < 16; ++s) words[size_t(s)] = pack(hits[size_t(s)]);
 	return words;
 }

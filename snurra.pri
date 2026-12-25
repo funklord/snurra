@@ -270,6 +270,7 @@ contains(SNURRA_IN, FOLLOWERS) {
         $$SNURRA_ROOT/src/fill.cpp \
         $$SNURRA_ROOT/src/bass_panel.cpp \
         $$SNURRA_ROOT/src/drum_panel.cpp \
+        $$SNURRA_ROOT/src/drum_steps.cpp \
         $$SNURRA_ROOT/src/chord_panel.cpp \
         $$SNURRA_ROOT/src/guitar_panel.cpp \
         $$SNURRA_ROOT/src/organ_panel.cpp \
@@ -281,6 +282,7 @@ contains(SNURRA_IN, FOLLOWERS) {
     HEADERS += \
         $$SNURRA_ROOT/include/snurra/bass_follower.h \
         $$SNURRA_ROOT/include/snurra/drum_follower.h \
+        $$SNURRA_ROOT/include/snurra/drum_steps.h \
         $$SNURRA_ROOT/include/snurra/chord_follower.h \
         $$SNURRA_ROOT/include/snurra/guitar_follower.h \
         $$SNURRA_ROOT/include/snurra/organ_follower.h \

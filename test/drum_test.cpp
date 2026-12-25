@@ -5,6 +5,7 @@
  * kick is the kick the follower would play.
  */
 #include <QComboBox>
+#include <QDialog>
 #include <QMenu>
 #include <QSettings>
 #include <QToolButton>
@@ -16,6 +17,7 @@
 
 #include "snurra/drum_follower.h"
 #include "snurra/drum_panel.h"
+#include "snurra/drum_steps.h"
 #include "snurra/fill.h"
 #include "snurra/arrange.h"
 #include "snurra/fx.h"
@@ -119,6 +121,8 @@ private slots:
 	void trap_rolls_its_hats_and_only_trap();
 	void a_roll_strikes_the_hat_through_its_sixteenth();
 	void a_preset_chooses_the_pattern_and_keeps_only_choices();
+	void a_bar_written_by_hand_plays_as_written_in_time();
+	void the_steps_are_written_by_a_click_a_drag_and_the_keys_and_kept();
 };
 
 /* A kick on the first beat's first sixteenth, a hat on its third, and a
@@ -814,6 +818,137 @@ void drum_test::a_preset_chooses_the_pattern_and_keeps_only_choices() {
 	/* Kept: a panel made again takes it up. */
 	snurra_drum_panel again(nullptr, nullptr, 1);
 	QCOMPARE(again.params().pattern, int(SNURRA_DRUM_CLAVE));
+}
+
+/*
+ * A bar written by hand (project.md #drum-steps): played as written, at
+ * its velocities, on its steps in time with the deck, rather than what
+ * the follower would compose from the track.
+ */
+void drum_test::a_bar_written_by_hand_plays_as_written_in_time() {
+	QTemporaryDir dir;
+	const QString path = dir.filePath(QStringLiteral("broken.wav"));
+	track_t track;
+	track.kick = { 0, 3, 6, 10 };
+	const std::vector<float> bar_audio = audio_of(track);
+	{
+		QFile file(path);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav_of(RATE * 40, [&bar_audio](int i) { return int(20000 * bar_audio[size_t(2 * (i % (4 * BEAT)))]); }));
+	}
+	snurra_drum_follower follower;
+	snurra_drum_params asked = plain();
+	asked.follow = 1;
+	asked.snare = 0;
+	asked.hat = 0;
+	asked.level = 1;
+	asked.kick = 1;
+	asked.fill = 0;
+	asked.written = true;
+	for (int s : { 0, 4, 8, 12 }) asked.steps[size_t(s)].velocity[SNURRA_DRUM_KICK] = s == 8 ? 0.5f : 0.9f;
+	for (int s : { 4, 12 }) asked.steps[size_t(s)].velocity[SNURRA_DRUM_SNARE] = 0.6f;
+	follower.set_params(asked);
+	snurra_follower::lead_t lead;
+	lead.source = path;
+	lead.grid = snurra_beat_grid{ double(BEAT), 0, 10, RATE };
+	lead.at_us = snurra_clock_us();
+	lead.frame = 0;
+	lead.rate = RATE;
+	lead.tempo = 1;
+	lead.playing = true;
+	follower.follow(lead);
+	follower.set_on(true);
+	snurra_drum_bar hits;
+	QTRY_VERIFY_WITH_TIMEOUT(follower.hits_of(1, hits), 5000);
+	QVERIFY2(steps_of(hits, SNURRA_DRUM_KICK) == (std::set<int>{ 0, 4, 8, 12 }), qPrintable(said(steps_of(hits, SNURRA_DRUM_KICK))));
+	QVERIFY2(steps_of(hits, SNURRA_DRUM_SNARE) == (std::set<int>{ 4, 12 }), qPrintable(said(steps_of(hits, SNURRA_DRUM_SNARE))));
+	QVERIFY(steps_of(hits, SNURRA_DRUM_HAT).empty());
+	QVERIFY(std::abs(hits[8].velocity[SNURRA_DRUM_KICK] - 0.5f) < 0.01f);
+	QVERIFY(std::abs(hits[0].velocity[SNURRA_DRUM_KICK] - 0.9f) < 0.01f);
+	/* Heard so: bar 2's kicks begin on their steps. */
+	QTRY_VERIFY_WITH_TIMEOUT(follower.hits_of(2, hits), 5000);
+	std::vector<float> out(size_t(2 * 16 * SIXTEENTH));
+	for (int s = 0; s < 16; ++s) follower.render_add(out.data() + 2 * s * SIXTEENTH, SIXTEENTH, RATE, lead.at_us + int64_t((8 + s / 4.0) * 500000));
+	std::set<int> sounded;
+	for (int s = 0; s < 16; ++s) {
+		float ringing = 0;
+		for (int i = std::max(0, s * SIXTEENTH - 400); i < s * SIXTEENTH; ++i) ringing = std::max(ringing, std::abs(out[size_t(2 * i)]));
+		for (int i = 0; i < 200; ++i)
+			if (std::abs(out[size_t(2 * (s * SIXTEENTH + i))]) > 2 * ringing + 0.05f) {
+				sounded.insert(s);
+				break;
+			}
+	}
+	QVERIFY2(sounded == (std::set<int>{ 0, 4, 8, 12 }), qPrintable(said(sounded)));
+}
+
+/*
+ * The steps' editor and the panel's window: a click turns a step on and
+ * off, a drag makes it louder or softer, the keys do as much; the bar is
+ * kept once written, "as written" only while it is on.
+ */
+void drum_test::the_steps_are_written_by_a_click_a_drag_and_the_keys_and_kept() {
+	QSettings kept(QStringLiteral("snurra"), QStringLiteral("snurra"));
+	kept.remove(QStringLiteral("drum"));
+	auto forget = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("drum")); });
+	{
+		snurra_drum_panel panel(nullptr);
+		QVERIFY(panel.steps_button() && panel.steps_editor() && panel.written_button());
+		QVERIFY(!panel.params().written);
+		panel.show();
+		panel.steps_button()->click();
+		QVERIFY(panel.steps_window()->isVisible());
+		snurra_drum_steps *steps = panel.steps_editor();
+		steps->resize(16 * 30 + 60, 120);
+		QVERIFY(QTest::qWaitForWindowExposed(panel.steps_window()));
+		steps->resize(16 * 30 + 60, 120);
+		QCoreApplication::processEvents();
+		/* A click: on, at 0.8; again: off. */
+		QTest::mouseClick(steps, Qt::LeftButton, {}, steps->cell(SNURRA_DRUM_KICK, 0).center());
+		QCOMPARE(steps->bar()[0].velocity[SNURRA_DRUM_KICK], 0.8f);
+		QCOMPARE(panel.params().steps[0].velocity[SNURRA_DRUM_KICK], 0.8f);
+		QVERIFY(kept.contains(QStringLiteral("drum/steps")));
+		QVERIFY(!kept.contains(QStringLiteral("drum/written")));
+		QTest::mouseClick(steps, Qt::LeftButton, {}, steps->cell(SNURRA_DRUM_KICK, 0).center());
+		QCOMPARE(steps->bar()[0].velocity[SNURRA_DRUM_KICK], 0.0f);
+		/* Pressed and drawn down: on, and softer than 0.8. */
+		const QPoint at = steps->cell(SNURRA_DRUM_SNARE, 4).center();
+		QTest::mousePress(steps, Qt::LeftButton, {}, at);
+		QMouseEvent move(QEvent::MouseMove, QPointF(at + QPoint(0, 40)), steps->mapToGlobal(QPointF(at + QPoint(0, 40))), Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+		QCoreApplication::sendEvent(steps, &move);
+		QTest::mouseRelease(steps, Qt::LeftButton, {}, at + QPoint(0, 40));
+		const float drawn = steps->bar()[4].velocity[SNURRA_DRUM_SNARE];
+		QVERIFY2(drawn > 0.1f && drawn < 0.5f, qPrintable(QString::number(drawn)));
+		/* The keys: the hat over the snare; Space on, Page Down softer. */
+		QCOMPARE(steps->focus_part(), int(SNURRA_DRUM_SNARE));
+		QTest::keyClick(steps, Qt::Key_Up);
+		QTest::keyClick(steps, Qt::Key_Right);
+		QCOMPARE(steps->focus_part(), int(SNURRA_DRUM_HAT));
+		QCOMPARE(steps->focus_step(), 5);
+		QTest::keyClick(steps, Qt::Key_Space);
+		QCOMPARE(steps->bar()[5].velocity[SNURRA_DRUM_HAT], 0.8f);
+		QTest::keyClick(steps, Qt::Key_PageDown);
+		QVERIFY(std::abs(steps->bar()[5].velocity[SNURRA_DRUM_HAT] - 0.7f) < 0.001f);
+		QVERIFY2(steps->accessibleDescription().contains(QStringLiteral("hat")) && steps->accessibleDescription().contains(QStringLiteral("70")),
+		         qPrintable(steps->accessibleDescription()));
+		QVERIFY(!steps->accessibleName().isEmpty());
+		/* As written: played so, and kept while on, nothing when off. */
+		panel.written_button()->click();
+		QVERIFY(panel.params().written);
+		QVERIFY(kept.value(QStringLiteral("drum/written")).toBool());
+		panel.written_button()->click();
+		QVERIFY(!kept.contains(QStringLiteral("drum/written")));
+		panel.written_button()->click();
+	}
+	{
+		/* Kept: a panel made again has the bar, played as written. */
+		snurra_drum_panel again(nullptr);
+		QVERIFY(again.params().written);
+		QVERIFY(std::abs(again.params().steps[5].velocity[SNURRA_DRUM_HAT] - 0.7f) < 0.001f);
+		QVERIFY(again.params().steps[4].velocity[SNURRA_DRUM_SNARE] > 0.1f);
+		snurra_drum_bar read;
+		QVERIFY(!snurra_drum_steps_read(QStringLiteral("1,2|3"), read));
+	}
 }
 
 int run_drum_tests(int argc, char **argv) {
