@@ -415,6 +415,7 @@ private slots:
 	void every_layouts_deck_shows_its_numbers_whole();
 	void a_decks_time_shows_played_or_left_as_chosen();
 	void a_decks_head_counts_the_beat_in_its_phrase_and_to_what_comes();
+	void a_decks_head_counts_the_bars_of_the_part_playing_and_to_the_next();
 	void every_head_says_which_deck_leads_the_sync_and_it_locks();
 	void a_decks_head_shows_its_tempo_range_and_key_lock();
 	void the_mixer_strips_are_each_decks_own();
@@ -8903,6 +8904,87 @@ void embed_test::a_decks_head_counts_the_beat_in_its_phrase_and_to_what_comes() 
 	QCOMPARE(snurra_deck_head::phrase_bars(), 8);
 	QVERIFY(!QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).contains(QStringLiteral("decks/phrase")));
 	if (qEnvironmentVariableIsSet("SNURRA_SHOTS")) dj.grab().save(QStringLiteral("%1/head-count.png").arg(qEnvironmentVariable("SNURRA_SHOTS")));
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
+}
+
+/*
+ * The beat counter by the track's parts where they are known, as
+ * rekordbox's phrases count (project.md #decks-against-market): bar.beat
+ * in the part playing, from its start, and the bars to the next part,
+ * "breakdown in 7"; the grid's phrases of eight before the first part,
+ * and where none is known. A drop four bars after the first beat had
+ * been counted as the fifth bar of the grid's phrase.
+ */
+void embed_test::a_decks_head_counts_the_bars_of_the_part_playing_and_to_the_next() {
+#ifdef CONFIG_SNURRA_DJ
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("decks/phrase"));
+	auto clean = qScopeGuard([] { snurra_deck_head::choose_phrase_bars(8); });
+	snurra_deck_head::choose_phrase_bars(8);
+	QTemporaryDir dir;
+	/* Half a second a beat: the first beat's part from 1 s, the drop at
+	 * 9 s (beat 18), the breakdown at 25 s (beat 50). */
+	const QString path = made_with_grid(dir, QStringLiteral("parts.wav"), 40, 120);
+	QVERIFY(!path.isEmpty());
+	snurra_structure made;
+	made.made = SNURRA_TRACK_CLUB;
+	made.parts.resize(3);
+	made.parts[0].kind = SNURRA_FIRST_BEAT;
+	made.parts[0].at_us = 1000000;
+	made.parts[1].kind = SNURRA_DROP;
+	made.parts[1].at_us = 9000000;
+	made.parts[2].kind = SNURRA_BREAKDOWN;
+	made.parts[2].at_us = 25000000;
+	snurra_cache_structure(path, -1, snurra_beat_grid{ 24000, 0, 10, 48000 }, made);
+	snurra_dj dj;
+	dj.resize(1200, 900);
+	dj.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&dj));
+	snurra_media media;
+	media.path = path;
+	QVERIFY(dj.load(0, media));
+	QWidget *place = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"));
+	snurra_deck_head *head = place->findChild<snurra_deck_head *>();
+	snurra_tile *tile = place->findChild<snurra_tile *>();
+	QVERIFY(head && tile);
+	QTRY_COMPARE_WITH_TIMEOUT(head->bpm_text(), QStringLiteral("120.0"), 5000);
+	tile->want_parts();
+	QTRY_COMPARE_WITH_TIMEOUT(tile->parts().size(), size_t(3), 5000);
+	/* Before the first part, the grid's phrase: 0.6 s is beat 1. */
+	tile->deck()->seek(int64_t(0.6 * 48000));
+	QTRY_COMPARE_WITH_TIMEOUT(head->count_text(), QStringLiteral("1.2"), 2000);
+	QVERIFY(!head->counts_parts());
+	/* 10.6 s, beat 21: the drop's first bar, its fourth beat -- in the
+	 * grid's phrase the sixth bar's second -- and 29 beats to the
+	 * breakdown, eight bars counting the one begun. */
+	tile->deck()->seek(int64_t(10.6 * 48000));
+	QTRY_COMPARE_WITH_TIMEOUT(head->count_text(), QStringLiteral("1.4"), 2000);
+	QVERIFY(head->counts_parts());
+	QCOMPARE(head->ahead_text(), QStringLiteral("breakdown in 8"));
+	QCOMPARE(head->beats_ahead(), 29);
+	QLabel *count = place->findChild<QLabel *>(QStringLiteral("snurra-deck-count"));
+	QLabel *ahead = place->findChild<QLabel *>(QStringLiteral("snurra-deck-ahead"));
+	QVERIFY(count && ahead);
+	QCOMPARE(count->accessibleDescription(), QStringLiteral("Bar 1 of the drop, beat 4"));
+	QCOMPARE(ahead->accessibleDescription(), QStringLiteral("8 bar(s) to the breakdown"));
+	/* 23.1 s, beat 46: the drop's eighth bar's first beat, a bar to the
+	 * breakdown. */
+	tile->deck()->seek(int64_t(23.1 * 48000));
+	QTRY_COMPARE_WITH_TIMEOUT(head->count_text(), QStringLiteral("8.1"), 2000);
+	QCOMPARE(head->ahead_text(), QStringLiteral("breakdown in 1"));
+	/* In the last part nothing comes but a hot cue: at 30 s, set on the
+	 * last pad, the parts' own cues on the first three, then back to
+	 * 26.1 s, beat 52, the breakdown's first bar's third beat. */
+	tile->deck()->seek(30 * 48000);
+	QTRY_VERIFY_WITH_TIMEOUT(std::abs(tile->frame_now() - 30 * 48000) < 480, 2000);
+	QCOMPARE(tile->hot_cue_us(snurra_tile::HOT_CUES - 1), qint64(-1));
+	tile->hot_cue(snurra_tile::HOT_CUES - 1);
+	QVERIFY(tile->hot_cue_us(snurra_tile::HOT_CUES - 1) >= 0);
+	tile->deck()->seek(int64_t(26.1 * 48000));
+	QTRY_COMPARE_WITH_TIMEOUT(head->count_text(), QStringLiteral("1.3"), 2000);
+	QCOMPARE(head->ahead_text(), QStringLiteral("cue 8"));
+	if (qEnvironmentVariableIsSet("SNURRA_SHOTS")) dj.grab().save(QStringLiteral("%1/head-parts.png").arg(qEnvironmentVariable("SNURRA_SHOTS")));
 #else
 	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
 #endif

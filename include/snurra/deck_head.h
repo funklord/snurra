@@ -66,8 +66,9 @@ public:
 	QString key_text() const;
 	QString left_text() const;
 	QString artist_text() const;
-	/* The beat counter: "bar.beat" in the phrase, and what comes --
-	 * "cue 12", "loop 3" -- empty where it cannot be said. */
+	/* The beat counter: "bar.beat" in the part playing where the parts
+	 * are known, else in the grid's phrase; and what comes -- "loop 3",
+	 * "drop in 4" (bars), "cue 12" -- empty where it cannot be said. */
 	QString count_text() const;
 	QString ahead_text() const;
 	/* The tempo fader's reach shown, "+-8%" with its sign, and whether the padlock
@@ -75,9 +76,10 @@ public:
 	QString range_text() const;
 	bool lock_shown() const;
 	/* The beat it counts, from the grid's first, and the beats to what
-	 * comes, -1 nothing. */
+	 * comes, -1 nothing; whether it counts in the track's parts. */
 	int64_t beat_counted() const { return m_beat; }
 	int beats_ahead() const { return m_ahead_beats; }
+	bool counts_parts() const { return m_by_parts; }
 	/* Bars a phrase: 8, or 4 where chosen; a click on the count
 	 * switches every deck's, kept as `decks/phrase`. */
 	static int &phrase_bars();
@@ -121,6 +123,7 @@ private:
 	bool m_ending_lit = false;
 	int m_key_match = -1;
 	int64_t m_beat = 0;
+	bool m_by_parts = false;   /* the count is in the track's parts, not the grid's phrases */
 	int m_ahead_beats = -1;
 	int m_lead_deck = -2;   /* none said yet */
 	bool m_lead_locked = false;

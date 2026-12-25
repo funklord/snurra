@@ -3261,19 +3261,32 @@ drop after a drop reads as two. From the parts snurra already finds
 not (`snurra_tile::want_parts`), or taken from what was kept. A screen
 reader hears the part a deck is in: "deck A playing, the drop, 1:23 of
 4:00"; the tooltip names the part under the pointer, "the drop, 1:23 to
-2:10". The beat counter's phrase is still the grid's eight bars from
-the first beat, not the parts'. Tested in
-`the_lanes_colour_a_tracks_parts_and_say_them`, on a light ground and a
-dark one.
+2:10". Tested in `the_lanes_colour_a_tracks_parts_and_say_them`, on a
+light ground and a dark one.
+
+**The beat counter in the parts, 2026-12-25** (rekordbox's phrase
+counter): where the track's parts are known, the head's count is
+bar.beat in the part playing, from the beat it begins on -- a drop four
+bars after the first beat had been counted as the fifth bar of the
+grid's phrase -- and what comes, after a loop's end, is the bars to the
+next part, "breakdown in 8", the bar begun counted whole (so "in 1" on
+the last bar's beats); the beats to the next hot cue only in the last
+part. Before the first part, and where none is known, the grid's
+phrases of eight or four as before. The tooltip and what a screen
+reader hears say it in words: "Bar 1 of the drop, beat 4", "8 bars to
+the breakdown". Rejected: counting the part's bars in eights within it
+(a part is the phrase rekordbox counts, and its length is what a DJ
+counts down); a part's own count for the click's four or eight (the
+click chooses the grid's phrase, which a part has no need of). Tested in
+`a_decks_head_counts_the_bars_of_the_part_playing_and_to_the_next`
+(parts kept for the file: before the first, in the drop's first and
+last bars, in the last part with a hot cue on a free pad).
 
 **Open, ranked by what a DJ misses most, each with its cost:**
 
 1. A platter, the record's turn drawn on the head (Serato, Traktor) --
    small; whether it earns its room is the holder's.
-2. The beat counter's phrase from the parts, where the lanes now show
-   them: a track whose phrases do not begin at its first beat counts
-   them out of step, as *fill every* once did -- small.
-3. Four decks on a phone: C and D now show the section A and B do and
+2. Four decks on a phone: C and D now show the section A and B do and
    are sized for a finger, but four in 683 px leave the cues' pads a few
    pixels high -- the phone's layouts were drawn for two.
 

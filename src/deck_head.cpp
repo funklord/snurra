@@ -7,6 +7,7 @@
 #include "snurra/clock.h"
 #include "snurra/deck.h"
 #include "snurra/deck_waves.h"
+#include "snurra/sections.h"
 #include "snurra/source.h"
 #include "snurra/tile.h"
 
@@ -586,14 +587,18 @@ const QString PHRASE_KEY = QStringLiteral("decks/phrase");
 }
 
 /*
- * The beat counter: by the track's own grid, its first beat a bar's
- * first, four beats a bar -- the beat in its bar and the bar in its
- * phrase, both from 1; before the first beat it counts back the same
- * way, so the count runs on through it. And what comes: the beats to
- * the loop's end while it loops, else to the next hot cue after here,
- * nothing with none. A grid is the track's whole one, not the one laid
- * along its beats here (beats_here), which would number its bars from
- * wherever it was laid.
+ * The beat counter: where the track's parts are known (the lanes' band,
+ * tile.h's parts), the bar in the part playing and the beat in its bar,
+ * counted from the part's start, as rekordbox's phrases count; else by
+ * the track's own grid, its first beat a bar's first, four beats a bar
+ * -- the bar in a phrase of eight or four, both from 1; before the
+ * first beat it counts back the same way, so the count runs on through
+ * it. And what comes: the beats to the loop's end while it loops, else
+ * the bars to the next part, "drop in 4", where the parts are known and
+ * one comes, else the beats to the next hot cue after here, nothing with
+ * none. A grid is the track's whole one, not the one laid along its
+ * beats here (beats_here), which would number its bars from wherever it
+ * was laid.
  */
 void snurra_deck_head::count_beats(snurra_tile *tile) {
 	snurra_beat_grid grid = tile->beats();
@@ -611,23 +616,56 @@ void snurra_deck_head::count_beats(snurra_tile *tile) {
 	m_beat = beat;
 	const int phrase = phrase_bars();
 	auto floor_mod = [](int64_t a, int64_t b) { return ((a % b) + b) % b; };
-	const int64_t bar = beat >= 0 ? beat / 4 : -((-beat + 3) / 4);
-	const QString count = QStringLiteral("%1.%2").arg(floor_mod(bar, phrase) + 1).arg(floor_mod(beat, 4) + 1);
-	if (count != m_count->text()) {
+	const int rate = std::max(1, tile->deck()->rate());
+	/* The part playing and the next, by the beat each begins on. */
+	const std::vector<snurra_section> &parts = tile->parts();
+	auto beat_of = [&](qint64 us) { return int64_t(std::llround((double(us) * rate / 1e6 - grid.first) / grid.period)); };
+	int part = -1;
+	for (size_t p = 0; p < parts.size() && beat_of(parts[p].at_us) <= beat; ++p) part = int(p);
+	const int next = part >= 0 && size_t(part) + 1 < parts.size() ? part + 1 : -1;
+	QString count, tip;
+	if (part >= 0) {
+		const int64_t in = beat - beat_of(parts[size_t(part)].at_us);
+		count = QStringLiteral("%1.%2").arg(in / 4 + 1).arg(in % 4 + 1);
+		tip = tr("Bar %1 of the %2, beat %3").arg(in / 4 + 1).arg(parts[size_t(part)].name()).arg(in % 4 + 1);
+	} else {
+		const int64_t bar = beat >= 0 ? beat / 4 : -((-beat + 3) / 4);
+		count = QStringLiteral("%1.%2").arg(floor_mod(bar, phrase) + 1).arg(floor_mod(beat, 4) + 1);
+		tip = tr("Bar %1 of a phrase of %2, beat %3; a click counts phrases of %4 bars")
+		              .arg(floor_mod(bar, phrase) + 1)
+		              .arg(phrase)
+		              .arg(floor_mod(beat, 4) + 1)
+		              .arg(phrase == 8 ? 4 : 8);
+	}
+	if (count != m_count->text() || tip != m_count->toolTip()) {
+		if ((part >= 0) != m_by_parts)
+			qCDebug(deck_head_log, "deck %c: its beat counted %s", char('A' + m_deck),
+			        part >= 0 ? qPrintable(QStringLiteral("in its parts, %1 known").arg(parts.size())) : "in phrases of the grid, its parts unknown or not begun");
+		m_by_parts = part >= 0;
 		m_count->setText(count);
-		m_count->setToolTip(tr("Bar %1 of a phrase of %2, beat %3; a click counts phrases of %4 bars")
-		                            .arg(floor_mod(bar, phrase) + 1)
-		                            .arg(phrase)
-		                            .arg(floor_mod(beat, 4) + 1)
-		                            .arg(phrase == 8 ? 4 : 8));
+		m_count->setToolTip(tip);
+		m_count->setAccessibleDescription(tip);
 	}
 	/* What comes next, in the track's frames. */
-	const int rate = std::max(1, tile->deck()->rate());
 	int64_t to = -1;
 	bool loop = false;
 	if (tile->looping() && tile->loop_to() > frame) {
 		to = tile->loop_to();
 		loop = true;
+	} else if (next >= 0) {
+		/* The bars to the next part, a bar begun counted whole: at its
+		 * last bar's first beat, 1. */
+		const int64_t beats = beat_of(parts[size_t(next)].at_us) - beat;
+		m_ahead_beats = int(beats);
+		const int bars = int((beats + 3) / 4);
+		const QString name = parts[size_t(next)].name();
+		const QString ahead = tr("%1 in %2").arg(name).arg(bars);
+		if (ahead != m_ahead->text()) {
+			m_ahead->setText(ahead);
+			m_ahead->setToolTip(tr("%n bar(s) to the %1", nullptr, bars).arg(name));
+			m_ahead->setAccessibleDescription(m_ahead->toolTip());
+		}
+		return;
 	} else {
 		for (int i = 0; i < snurra_tile::HOT_CUES; ++i) {
 			const qint64 us = tile->hot_cue_us(i);
@@ -642,6 +680,7 @@ void snurra_deck_head::count_beats(snurra_tile *tile) {
 	if (ahead != m_ahead->text()) {
 		m_ahead->setText(ahead);
 		m_ahead->setToolTip(to < 0 ? QString() : loop ? tr("%n beat(s) to the loop's end", nullptr, m_ahead_beats) : tr("%n beat(s) to the next hot cue", nullptr, m_ahead_beats));
+		m_ahead->setAccessibleDescription(m_ahead->toolTip());
 	}
 }
 
