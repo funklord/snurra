@@ -1,3 +1,13 @@
+snurra (0.51-001) unstable; urgency=medium
+
+  * A build of what master holds after 0.51, for the Fold3: stems beside
+    the music, the arrangement's strips, zoom and undo, the library's
+    smart playlists and related tunes, the effects' sampler and chains,
+    the decks' keys and grid edit, and the phone's lists scrolled by a
+    finger.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Sat, 26 Dec 2026 01:06:13 +0100
+
 snurra (0.51) unstable; urgency=medium
 
   * A lane dragged along a player's timeline moves with the pointer as it
