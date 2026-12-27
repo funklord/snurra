@@ -1,3 +1,33 @@
+snurra (0.52) unstable; urgency=medium
+
+  * A track's stems are kept beside it, in .snurra-stems, so they go
+    where the music goes; snurra's cache holds them only where that
+    folder cannot be written.
+  * The library searches by column and range (bpm:120-128, key:~8A),
+    keeps smart playlists, play counts, stars and colours, shows tunes
+    related to the one chosen, keeps a list to prepare, playlists in
+    folders and in its tree, exports the history with times, and grows
+    its text on request. Each tune has an energy from 1 to 10.
+  * The decks take a keyboard map of one's own, a beat grid moved by
+    hand on the lane, coloured parts, a beat and phrase counter and a
+    chosen sync lead; four decks fit a 900-high screen, and a phone
+    shows them two at a time.
+  * Effects show their values as they turn, end on the beat, chain, and
+    are kept and rendered on the master; a sampler of 64 of one's own
+    files plays in key; drums are set by steps.
+  * A player's lanes have strips (mute, solo, level, meter, pan), zoom,
+    undo, a set clock, an overview and a snap setting.
+  * Sound can be played in periods of 128 frames with a real-time
+    thread, and a deck's key lock keeps up at that size.
+  * Drum and bass is no longer taken at half its tempo, and more keys
+    are found as tagged.
+  * A dj-box surface is driven, and controller bindings are imported.
+  * Every control is named for a screen reader and reachable by keys.
+  * A file dropped from a file manager is copied, never moved.
+  * Lists scroll under a finger and a tap in a menu acts once.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Sun, 27 Dec 2026 20:13:29 +0100
+
 snurra (0.51-001) unstable; urgency=medium
 
   * A build of what master holds after 0.51, for the Fold3: stems beside
