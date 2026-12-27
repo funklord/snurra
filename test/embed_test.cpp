@@ -4637,15 +4637,19 @@ void embed_test::the_set_has_a_clock_and_stands_at_its_end() {
 static void finger_along(QWidget *on, const QList<QPoint> &way, int still_ms = 20) {
 	static QPointingDevice *finger = QTest::createTouchDevice();
 	QWindow *window = on->window()->windowHandle();
-	auto there = [on](const QPoint &at) { return on->mapTo(on->window(), at); };
-	QTest::touchEvent(window, finger).press(0, there(way.first()));
+	/* Mapped once, before the press: a layout done between two points
+	 * moved `on` in its window, and the finger jumped 6 px the wrong way
+	 * (qtkit's reading, 2026-12-27). A real finger follows no layout. */
+	QList<QPoint> there;
+	for (const QPoint &at : way) there << on->mapTo(on->window(), at);
+	QTest::touchEvent(window, finger).press(0, there.first());
 	QTest::qWait(20);
-	for (qsizetype i = 1; i < way.size(); ++i) {
-		QTest::touchEvent(window, finger).move(0, there(way.at(i)));
+	for (qsizetype i = 1; i < there.size(); ++i) {
+		QTest::touchEvent(window, finger).move(0, there.at(i));
 		QTest::qWait(20);
 	}
 	QTest::qWait(still_ms);
-	QTest::touchEvent(window, finger).release(0, there(way.last()));
+	QTest::touchEvent(window, finger).release(0, there.last());
 	QCoreApplication::processEvents();
 }
 
@@ -4783,6 +4787,8 @@ void embed_test::a_finger_drawn_a_little_on_the_library_scrolls_and_chooses_noth
 	QVERIFY(QTest::qWaitForWindowExposed(&library));
 	QTRY_VERIFY_WITH_TIMEOUT(!library.scanning(), 5000);
 	library.set_touch(true);
+	/* The touch layout done before a point is worked out. */
+	QTest::qWait(50);
 	QTreeView *view = library.findChild<QTreeView *>();
 	QVERIFY(view);
 	QWidget *port = view->viewport();
@@ -4798,7 +4804,8 @@ void embed_test::a_finger_drawn_a_little_on_the_library_scrolls_and_chooses_noth
 	bar->setValue(0);
 	finger_along(port, drawn(QPoint(port->width() / 2, port->height() / 2), QPoint(0, -2), 12));
 	QTest::qWait(QApplication::doubleClickInterval() + 100);
-	QVERIFY2(bar->value() > 0, "the list stood still under a finger drawn 24 px up it");
+	/* All but the 8 px a drag begins with, as Android's own lists. */
+	QVERIFY2(bar->value() >= 14, qPrintable(QStringLiteral("the list went %1 px under a finger drawn 24 px up it").arg(bar->value())));
 	QVERIFY2(unchosen(), qPrintable(QStringLiteral("%1 chosen, %2 before").arg(library.current(), chosen)));
 	/* Begun sideways, 30 px where the list cannot go, then up: Qt's
 	 * gesture gave such a finger up and chose the row; once the list
