@@ -2,6 +2,9 @@
 
 #include <QFileInfo>
 #include <QHBoxLayout>
+#include <QLoggingCategory>
+
+#include <algorithm>
 
 #include "snurra/deck.h"
 #include "snurra/engine.h"
@@ -9,6 +12,8 @@
 #include "snurra/subtitles.h"
 #include "snurra/tile.h"
 #include "snurra/source.h"
+
+Q_LOGGING_CATEGORY(embed_log, "snurra.embed", QtInfoMsg)
 
 /* The process's one engine, made on first use and kept while any player
  * holds it (embed.h: the engine is inside). */
@@ -77,7 +82,9 @@ bool snurra_player::open(const snurra_media &media) {
 	snurra_tile_state state;
 	state.source = media.bytes ? media.name : media.path;
 	state.playing = true;
-	state.controls = true;
+	/* Compact: the controls in from the first, so pushing them in never
+	 * stops it, and a play button in the title row (tile.h). */
+	state.controls = !media.compact;
 	state.sampled_at_us = snurra_clock_us();
 	/* The host's bytes serve the waveform too: embed.h has hosts allow
 	 * reads from more than one thread. */
@@ -91,6 +98,10 @@ bool snurra_player::open(const snurra_media &media) {
 		for (const QString &beside : snurra_srt_beside(media.path))
 			if (!subtitles.contains(beside)) subtitles << beside;
 	tile->set_subtitle_files(subtitles);
+	if (media.compact) {
+		qCDebug(embed_log, "%s opened compact: its controls in, a play button in its title row", qPrintable(media.name.isEmpty() ? media.path : media.name));
+		tile->set_play_in_bar(true);
+	}
 	d->tiles.append(tile);
 	d->row->addWidget(tile);
 	tile->show();
@@ -98,6 +109,10 @@ bool snurra_player::open(const snurra_media &media) {
 	connect(tile, &snurra_tile::failed, this,
 	        [this, name] { emit failed(name, tr("snurra cannot play %1: it is not sound or video it can read.").arg(name)); });
 	connect(tile, &snurra_tile::ended, this, [this, name] { emit ended(name); });
+	connect(tile, &snurra_tile::playing_changed, this, [this](snurra_tile *changed, bool playing) {
+		const int index = int(d->tiles.indexOf(changed));
+		if (index >= 0) emit playing_changed(index, playing);
+	});
 	connect(tile, &snurra_tile::close_requested, this, [this](snurra_tile *closing) {
 		if (!d->tiles.removeOne(closing)) return;
 		closing->deck()->stop_reading();
@@ -135,6 +150,21 @@ snurra_player::play_state snurra_player::state_of(int tile) const {
 	int64_t frame = 0, at = 0, advanced = 0;
 	deck->last_rendered(frame, at, advanced);
 	return advanced > 0 ? play_state::playing : play_state::waiting;
+}
+
+void snurra_player::set_playing(int tile, bool playing) {
+	if (tile < 0 || tile >= d->tiles.size()) return;
+	d->tiles.at(tile)->request_playing(playing);
+}
+
+void snurra_player::seek_ms(int tile, qint64 position_ms) {
+	/* Before its length is known there is nowhere to go but its start,
+	 * which is not what was asked: nothing. */
+	if (length_ms(tile) < 0) {
+		qCDebug(embed_log, "tile %d sent to %lld ms: no such tile, or its length not yet known; not moved", tile, (long long)position_ms);
+		return;
+	}
+	d->tiles.at(tile)->seek_to(std::max<qint64>(0, position_ms) * 1000);
 }
 
 void snurra_player::close_all() {

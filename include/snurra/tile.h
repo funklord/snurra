@@ -134,6 +134,12 @@ public:
 	/* A time as a clock says it: m:ss, or h:mm:ss past an hour. */
 	static QString clock_text(qint64 us);
 	void set_controls(bool out);
+	/* A play button in its title row, shown while the controls are in,
+	 * and pushing them in no longer stops it: a host's compact player
+	 * (embed.h's snurra_media::compact). Off by default. */
+	void set_play_in_bar(bool shown);
+	/* To `position_us` in its track, as a click on the waveform goes. */
+	void seek_to(qint64 position_us) { seek(position_us); }
 	/* On a deck beside the mixer: what the deck's head and the mixer's
 	 * strip hold -- play, cue, sync, level, EQ -- not shown here too. */
 	void set_on_mixer(bool on);
@@ -641,6 +647,9 @@ signals:
 	void failed(snurra_tile *tile);
 	/* It played to its end, and stopped there. */
 	void ended(snurra_tile *tile);
+	/* It began to play or stopped, by whatever asked: its button, a key,
+	 * its controls pushed in, its end, a caller. Only on a change. */
+	void playing_changed(snurra_tile *tile, bool playing);
 	/* Grouped: what was asked of the tile, for the group to do. */
 	void play_requested(snurra_tile *tile, bool playing);
 	void seek_requested(snurra_tile *tile, qint64 position_us);
@@ -714,6 +723,8 @@ private:
 	qint64 m_screen_planes_at = INT64_MIN / 2;   /* when the screen last asked for planes */
 	snurra_video_frame m_last_frame;   /* frame_now's last, given while none comes */
 	QToolButton *m_pull;
+	QToolButton *m_bar_play = nullptr;
+	bool m_play_in_bar = false;
 	QToolButton *m_close = nullptr;
 	bool m_bar_shown = true;
 	static QString drawer_style(const QString &name);

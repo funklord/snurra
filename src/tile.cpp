@@ -3048,11 +3048,16 @@ void snurra_tile::seek(qint64 position_us) {
 	/* A live stream has nowhere to go: its three-minute stand-in is not a
 	 * length, and a seek would only restart the reader where it is. */
 	if (live()) return;
+	/* Bounded by the deck's length as it is now: the tile learns it at its
+	 * next tick, and a host's seek the moment the length is said was put
+	 * at 0 by the stand-in before it. */
+	const int64_t length = m_deck->length();
+	const qint64 duration = length > 0 ? frames_to_us(length, m_deck->rate()) : m_state.duration_us;
 	if (m_grouped) {
-		emit seek_requested(this, qBound<qint64>(0, position_us, m_state.duration_us));
+		emit seek_requested(this, qBound<qint64>(0, position_us, duration));
 		return;
 	}
-	const int64_t frame = us_to_frames(qBound<qint64>(0, position_us, m_state.duration_us), m_deck->rate());
+	const int64_t frame = us_to_frames(qBound<qint64>(0, position_us, duration), m_deck->rate());
 	/* Out of a loop by hand: let be until played back into (keep_loop). */
 	if (m_looping) {
 		m_loop_left = frame < m_loop_from || frame >= m_loop_to;
@@ -3061,7 +3066,15 @@ void snurra_tile::seek(qint64 position_us) {
 	/* Playing, as a window's group does (start_group_at): the old place on
 	 * until a moment a lead ahead, and the new one taken as far on, so a
 	 * jump of bars lands on the beat with no gap (a DJ player's decks). */
-	if (m_state.playing && m_owner) {
+	/* To its end, or within the lead of it, the plain way: an anchored
+	 * start there has no frame to lock onto, so its clock ran on past the
+	 * end and it never ended (a host's lock-screen bar dragged to the
+	 * end, 2026-12-27). */
+	const bool to_end = length > 0 && frame + m_deck->rate() / 5 >= length;
+	if (to_end && m_state.playing && m_owner)
+		qCDebug(tile_log, "%s: sought to %lld of %lld frames, its end: not anchored", qPrintable(QFileInfo(m_state.source).fileName()), (long long)frame,
+		        (long long)length);
+	if (m_state.playing && m_owner && !to_end) {
 		const qint64 now = snurra_clock_us();
 		const qint64 at = now + m_owner->latency_us() + 50000;
 		const int64_t on = int64_t(std::llround(double(us_to_frames(at - now, m_deck->rate())) * m_deck->tempo()));
@@ -4085,13 +4098,38 @@ qint64 snurra_tile::match_beat_of(const snurra_tile *leader, bool tempo_too) {
 
 void snurra_tile::set_playing(bool playing) {
 	slip_advance();
+	const bool was = m_state.playing;
 	m_state.playing = playing;
 	m_deck->set_playing(playing);
-	m_play->blockSignals(true);
-	m_play->setChecked(playing);
-	m_play->blockSignals(false);
-	m_play->setIcon(style()->standardIcon(playing ? QStyle::SP_MediaPause : QStyle::SP_MediaPlay));
-	m_play->setAccessibleName(playing ? tr("Pause") : tr("Play"));
+	for (QToolButton *button : { m_play, m_bar_play }) {
+		if (!button) continue;
+		button->blockSignals(true);
+		button->setChecked(playing);
+		button->blockSignals(false);
+		button->setIcon(style()->standardIcon(playing ? QStyle::SP_MediaPause : QStyle::SP_MediaPlay));
+		button->setAccessibleName(playing ? tr("Pause") : tr("Play"));
+	}
+	if (was != playing) emit playing_changed(this, playing);
+}
+
+/* Made on first asking, into the title row before the controls' handle;
+ * a tile that never asks has none. */
+void snurra_tile::set_play_in_bar(bool shown) {
+	m_play_in_bar = shown;
+	if (shown && !m_bar_play) {
+		m_bar_play = new QToolButton(this);
+		m_bar_play->setObjectName(QStringLiteral("snurra-bar-play"));
+		m_bar_play->setAutoRaise(true);
+		m_bar_play->setCheckable(true);
+		m_bar_play->setChecked(m_state.playing);
+		m_bar_play->setIcon(style()->standardIcon(m_state.playing ? QStyle::SP_MediaPause : QStyle::SP_MediaPlay));
+		m_bar_play->setAccessibleName(m_state.playing ? tr("Pause") : tr("Play"));
+		connect(m_bar_play, &QToolButton::toggled, this, &snurra_tile::request_playing);
+		QBoxLayout *top = qobject_cast<QBoxLayout *>(m_bar->layout());
+		const int at = top ? top->indexOf(m_pull) : -1;
+		if (at >= 0) top->insertWidget(at, m_bar_play);
+	}
+	if (m_bar_play) m_bar_play->setVisible(shown && !m_state.controls);
 }
 
 void snurra_tile::request_playing(bool playing) {
@@ -4651,8 +4689,10 @@ void snurra_tile::set_controls(bool out) {
 	m_pull->setAccessibleName(out ? tr("Push the controls in") : tr("Pull the controls out"));
 	m_pull->setToolTip(m_pull->accessibleName());
 	/* Pushed back in, a tile alone stops: what plays is what can be
-	 * stopped. In a window the group decides (snurra_node). */
-	if (!out && m_state.playing && !m_grouped) set_playing(false);
+	 * stopped. In a window the group decides (snurra_node). One with a
+	 * play button in its title row can still be stopped, and plays on. */
+	if (m_bar_play) m_bar_play->setVisible(m_play_in_bar && !out);
+	if (!out && m_state.playing && !m_grouped && !m_play_in_bar) set_playing(false);
 	emit controls_changed(this);
 }
 

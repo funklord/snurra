@@ -501,6 +501,10 @@ private slots:
 	void a_player_says_what_it_cannot_play();
 	void a_player_says_where_each_tile_is_and_that_it_ended();
 	void a_player_deleted_at_once_never_calls_the_bytes_again();
+	void a_player_holds_and_lets_go_a_tile();
+	void a_player_sends_a_tile_to_a_place();
+	void a_player_says_when_a_tile_plays_or_stops();
+	void a_compact_player_plays_with_a_button_of_its_own();
 };
 
 static snurra_tile_state playing(const QString &name) {
@@ -22500,7 +22504,7 @@ void embed_test::a_lane_at_a_tempo_keeps_the_groups_time() {
  */
 void embed_test::a_player_plays_a_hosts_bytes_and_says_when_empty() {
 #ifdef CONFIG_SNURRA_DJ
-	QCOMPARE(SNURRA_EMBED_VERSION, 9);   /* 2: subtitles; 3: snurra_dj; 4: position, state, ended; 5: four decks, the wire; 6: a nested track's socket; 7: unfold on arrival; 8: show_player; 9: import_bindings */
+	QCOMPARE(SNURRA_EMBED_VERSION, 10);   /* 2: subtitles; 3: snurra_dj; 4: position, state, ended; 5: four decks, the wire; 6: a nested track's socket; 7: unfold on arrival; 8: show_player; 9: import_bindings; 10: a part, held, sent, said, compact */
 	QVERIFY(snurra_player::can_play(QStringLiteral("set.FLAC")));
 	QVERIFY(snurra_player::can_play(QStringLiteral("film.mkv")));
 	QVERIFY(!snurra_player::can_play(QStringLiteral("notes.txt")));
@@ -24218,6 +24222,161 @@ void embed_test::a_screen_reader_hears_values_in_words() {
 	const QString where = wave->text(QAccessible::Value);
 	QVERIFY2(where.startsWith(tile->title()) && where.endsWith(QStringLiteral("of 0:04")), qPrintable(where));
 	QVERIFY2(wave->text(QAccessible::Description).startsWith(where), qPrintable(wave->text(QAccessible::Description)));
+}
+
+
+/* (10) Held and let go by index, as a MediaSession's pause and play do
+ * (fuzzypickles, inbox 20261226); and what it reached into the tile for
+ * before, still working. */
+void embed_test::a_player_holds_and_lets_go_a_tile() {
+	using state = snurra_player::play_state;
+	auto bytes = std::make_shared<memory_bytes>(make_wav(48000 * 8));
+	bytes->arrive(0, bytes->size());
+	snurra_player player;
+	QVERIFY(player.open(snurra_media{ QStringLiteral("song.wav"), QString(), bytes }));
+	player.set_playing(1, false);   /* no such tile: nothing */
+	player.set_playing(-1, false);
+	QTRY_COMPARE_WITH_TIMEOUT(player.state_of(0), state::playing, 3000);
+	player.set_playing(0, false);
+	QCOMPARE(player.state_of(0), state::paused);
+	const qint64 held = player.position_ms(0);
+	QTest::qWait(300);
+	QVERIFY2(std::abs(player.position_ms(0) - held) < 30, qPrintable(QStringLiteral("held at %1, now %2 ms").arg(held).arg(player.position_ms(0))));
+	player.set_playing(0, true);
+	QTRY_COMPARE_WITH_TIMEOUT(player.state_of(0), state::playing, 3000);
+	QTRY_VERIFY_WITH_TIMEOUT(player.position_ms(0) > held + 100, 3000);
+
+	/* The tile's own calls a host used until 10. */
+	snurra_tile *tile = player.findChild<snurra_tile *>();
+	QVERIFY(tile);
+	QVERIFY(tile->playing());
+	tile->set_controls(false);
+	QVERIFY(!tile->playing());   /* pushed in, a tile alone stops */
+	tile->request_playing(true);
+	QVERIFY(tile->playing());
+	const qint64 before = player.position_ms(0);
+	tile->seek_by(2000000);
+	QTRY_VERIFY_WITH_TIMEOUT(player.position_ms(0) >= before + 1900, 2000);
+}
+
+/* (10) Sent to a place in ms, held or playing; past its end, the end; and
+ * sent back from there it plays again -- a lock screen's bar. */
+void embed_test::a_player_sends_a_tile_to_a_place() {
+	using state = snurra_player::play_state;
+	auto bytes = std::make_shared<memory_bytes>(make_wav(48000 * 8));
+	bytes->arrive(0, bytes->size());
+	snurra_player player;
+	QSignalSpy ended(&player, &snurra_player::ended);
+	QVERIFY(player.open(snurra_media{ QStringLiteral("song.wav"), QString(), bytes }));
+	QTRY_COMPARE_WITH_TIMEOUT(player.length_ms(0), qint64(8000), 3000);
+	player.set_playing(0, false);
+	player.seek_ms(0, 5000);
+	QTRY_VERIFY2_WITH_TIMEOUT(std::abs(player.position_ms(0) - 5000) < 50, qPrintable(QStringLiteral("at %1 ms").arg(player.position_ms(0))), 2000);
+	QCOMPARE(player.state_of(0), state::paused);
+	player.seek_ms(3, 1000);   /* no such tile: nothing */
+	QVERIFY(std::abs(player.position_ms(0) - 5000) < 50);
+
+	player.set_playing(0, true);
+	player.seek_ms(0, 1000);
+	QTRY_VERIFY2_WITH_TIMEOUT(player.position_ms(0) >= 1000 && player.position_ms(0) < 1800,
+	                          qPrintable(QStringLiteral("at %1 ms").arg(player.position_ms(0))), 2000);
+	QTRY_COMPARE_WITH_TIMEOUT(player.state_of(0), state::playing, 3000);
+
+	player.seek_ms(0, 60000);
+	QVERIFY2(ended.wait(3000), "sent past its end, it did not end");
+	QCOMPARE(player.state_of(0), state::ended);
+	QVERIFY(player.position_ms(0) > 7900);
+	player.seek_ms(0, 0);
+	player.set_playing(0, true);
+	QTRY_COMPARE_WITH_TIMEOUT(player.state_of(0), state::playing, 3000);
+	QVERIFY2(player.position_ms(0) < 2000, qPrintable(QStringLiteral("at %1 ms").arg(player.position_ms(0))));
+}
+
+/* (10) A tile's play state said by index whenever it changes, by its own
+ * button, its controls pushed in, the host, or its end -- and only then. */
+void embed_test::a_player_says_when_a_tile_plays_or_stops() {
+	auto a = std::make_shared<memory_bytes>(make_wav(48000 * 8));
+	a->arrive(0, a->size());
+	auto b = std::make_shared<memory_bytes>(make_wav(48000 * 8));
+	b->arrive(0, b->size());
+	snurra_player player;
+	QSignalSpy changed(&player, &snurra_player::playing_changed);
+	QSignalSpy ended(&player, &snurra_player::ended);
+	QVERIFY(player.open(snurra_media{ QStringLiteral("a.wav"), QString(), a }));
+	QVERIFY(player.open(snurra_media{ QStringLiteral("b.wav"), QString(), b }));
+	const QList<snurra_tile *> tiles = player.findChildren<snurra_tile *>();
+	QCOMPARE(tiles.size(), 2);
+	QCOMPARE(changed.count(), 0);   /* opened playing: no change */
+	auto said = [&changed](int at, int tile, bool playing) {
+		return changed.size() > at && changed.at(at).at(0).toInt() == tile && changed.at(at).at(1).toBool() == playing;
+	};
+
+	QToolButton *second_play = tiles.at(1)->findChild<QToolButton *>(QStringLiteral("snurra-play"));
+	QVERIFY(second_play);
+	second_play->click();
+	QCOMPARE(changed.count(), 1);
+	QVERIFY(said(0, 1, false));
+	second_play->click();
+	QVERIFY(said(1, 1, true));
+	tiles.at(0)->set_controls(false);
+	QVERIFY(said(2, 0, false));
+	player.set_playing(0, true);
+	QVERIFY(said(3, 0, true));
+	player.set_playing(0, true);   /* no change, nothing said */
+	QCOMPARE(changed.count(), 4);
+
+	QTRY_COMPARE_WITH_TIMEOUT(player.length_ms(1), qint64(8000), 3000);
+	player.seek_ms(1, 60000);
+	QVERIFY(ended.wait(3000));
+	QCOMPARE(changed.count(), 5);
+	QVERIFY(said(4, 1, false));
+
+	player.close_all();
+	QCOMPARE(changed.count(), 5);   /* none for a tile closing */
+}
+
+/* (10) Opened compact: the waveform and its title row with a play button
+ * of its own, no deck's controls, playing; the controls pushed back in do
+ * not stop it. */
+void embed_test::a_compact_player_plays_with_a_button_of_its_own() {
+	using state = snurra_player::play_state;
+	auto bytes = std::make_shared<memory_bytes>(make_wav(48000 * 8));
+	bytes->arrive(0, bytes->size());
+	snurra_player player;
+	player.resize(600, 200);
+	player.show();
+	snurra_media media{ QStringLiteral("song.wav"), QString(), bytes };
+	media.compact = true;
+	QVERIFY(player.open(media));
+	snurra_tile *tile = player.findChild<snurra_tile *>();
+	QVERIFY(tile);
+	QVERIFY(!tile->controls());
+	QVERIFY(!tile->findChild<QWidget *>(QStringLiteral("snurra-controls"))->isVisible());
+	QTRY_COMPARE_WITH_TIMEOUT(player.state_of(0), state::playing, 3000);
+	QToolButton *own = tile->findChild<QToolButton *>(QStringLiteral("snurra-bar-play"));
+	QVERIFY2(own, "no play button of its own");
+	QVERIFY(own->isVisible());
+	QVERIFY(own->isChecked());
+	own->click();
+	QCOMPARE(player.state_of(0), state::paused);
+	QVERIFY(!own->isChecked());
+	own->click();
+	QVERIFY(tile->playing());
+	QTRY_COMPARE_WITH_TIMEOUT(player.state_of(0), state::playing, 3000);
+
+	/* Pulled out, the controls' own button does it; pushed back in, it
+	 * plays on, and its own is back. */
+	tile->set_controls(true);
+	QVERIFY(!own->isVisible());
+	tile->set_controls(false);
+	QVERIFY(own->isVisible());
+	QVERIFY(tile->playing());
+
+	/* Opened as before: no such button, the controls out. */
+	QVERIFY(player.open(snurra_media{ QStringLiteral("other.wav"), QString(), bytes }));
+	snurra_tile *plain = player.findChildren<snurra_tile *>().at(1);
+	QVERIFY(plain->controls());
+	QVERIFY(!plain->findChild<QToolButton *>(QStringLiteral("snurra-bar-play")));
 }
 
 #include "embed_test.moc"

@@ -44,8 +44,10 @@
  * 5: four decks and the wire (the (5) parts of snurra_dj).
  * 6: snurra_dj::plug_track and plugged_track.
  * 7: snurra_dj::set_unfold_on_arrival.
- * 8: snurra_dj::show_player. 9: snurra_dj::import_bindings. */
-#define SNURRA_EMBED_VERSION 9
+ * 8: snurra_dj::show_player. 9: snurra_dj::import_bindings.
+ * 10: snurra_media's from_us, to_us and compact; snurra_player's
+ * set_playing, seek_ms and playing_changed(). */
+#define SNURRA_EMBED_VERSION 10
 
 /* One thing to play. */
 /* A file, or one tune of a mix: from and to in it, `to_us` -1 its end. */
@@ -68,6 +70,11 @@ struct snurra_media {
 	 * where it ends, -1 the file's own end. */
 	qint64 from_us = 0;
 	qint64 to_us = -1;
+	/* (10) snurra_player: the tile opened compact -- its waveform and
+	 * title row, a play button in that row, no deck's controls until the
+	 * person pulls them out -- and playing (fuzzypickles, inbox
+	 * 20261226). Pushing the controls back in does not stop it. */
+	bool compact = false;
 	/* Later fields are added here, at the end, with defaults that keep today's meaning. */
 };
 
@@ -109,12 +116,28 @@ public:
 	qint64 length_ms(int tile) const;
 	play_state state_of(int tile) const;
 
+	/*
+	 * (10) A tile, by the same index, held or let go, and sent to a place
+	 * in ms -- a MediaSession's pause, a headset's button, a call, the
+	 * lock screen's bar (fuzzypickles, inbox 20261226). A place past the
+	 * end goes to the end; a live stream goes nowhere. At its end a tile
+	 * plays again only once sent back. Nothing for no such tile, nor a
+	 * place asked before the tile's length is known.
+	 */
+	void set_playing(int tile, bool playing);
+	void seek_ms(int tile, qint64 position_ms);
+
 signals:
 	/* The last tile closed, by the person or by close_all(). */
 	void emptied();
 	/* (4) `name`'s tile played to its end: its bytes may be let go, as a
 	 * close would. The tile stays, paused at the end. */
 	void ended(const QString &name);
+	/* (10) A tile, by its index then, began to play or stopped, by
+	 * whatever asked -- its own button, a key, its controls pushed in, its
+	 * end (just before ended()), or set_playing() -- so a host need not
+	 * poll. Only on a change; none for a tile closing. */
+	void playing_changed(int tile, bool playing);
 	/* `name` cannot be played, and why, in words for the person. */
 	void failed(const QString &name, const QString &why);
 

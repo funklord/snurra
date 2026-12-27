@@ -9899,7 +9899,40 @@ controls; each tile very compact but resizeable).
   close would; the tile stays, paused at the end. Getters for a host's
   poll rather than a signal per change, as the host asked for a poll;
   `a_player_says_where_each_tile_is_and_that_it_ended`, failing with the
-  waiting branch or the emit taken out. **Hydra plays through
+  waiting branch or the emit taken out. Version 10 (2026-12-27,
+  fuzzypickles' ask, inbox 20261226: what it plays goes on with the app
+  behind, under a MediaSession -- a notification's Pause, a headset's
+  button, a ringing call, the sound taken by another app, the lock
+  screen's bar): `set_playing(tile, bool)` and `seek_ms(tile, ms)` by
+  the same index as `position_ms`, nothing for no such tile; a signal
+  `playing_changed(tile, bool)` on every change of a tile's play state,
+  whatever caused it -- its own button, a key, its controls pushed in,
+  its end (just before `ended`), the host -- so the host keeps the
+  session's state without a poll; and `snurra_media::compact`, a tile
+  opened with its controls in and a play button in its title row,
+  playing, which pushing the controls in does not stop (the tile's
+  `set_play_in_bar`). Every change rather than only the person's,
+  because a MediaSession's state has to follow the host's own calls too,
+  and a signal a host must filter is cheaper than one it must
+  supplement. Before 10 fuzzypickles called the tile itself --
+  `findChild<snurra_tile *>`, `playing()`, `set_controls(false)` then
+  `request_playing(true)`, `seek_by()` -- and those stay as they were,
+  asserted in `a_player_holds_and_lets_go_a_tile`. The same raise
+  claims `snurra_media`'s `from_us` and `to_us`, marked (10) since the
+  library's mixes and read by `snurra_dj`; `snurra_player::open` does
+  not read them yet. Two faults of the tile's seek came out under it,
+  both fixed in `snurra_tile::seek`: it bounded the place by the length
+  the tile learns at its next tick, so a seek the moment the deck had
+  said its length went to 0; and a seek while playing to the end, or
+  within the lead of it, was an anchored start with no frame to lock
+  onto, whose clock ran on and never ended -- a jump of bars past a
+  deck's end did the same. The facade's seek does nothing before the
+  length is known. Tested offscreen with the null output:
+  `a_player_holds_and_lets_go_a_tile`,
+  `a_player_sends_a_tile_to_a_place`,
+  `a_player_says_when_a_tile_plays_or_stops` and
+  `a_compact_player_plays_with_a_button_of_its_own`, each failing with
+  its own code taken out. **Hydra plays through
   snurra** (inbox 20261113T1442Z, a signal): listed beside mpv and
   mplayer when `snurra` is on PATH, called `snurra <url>` and nothing
   else -- the URL hydra's local proxy, which adds the CDN's Referer,
