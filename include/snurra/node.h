@@ -196,6 +196,17 @@ public:
 	void set_snap(bool on, bool keep = false);
 	bool snaps() const { return m_snap; }
 	static bool snap_kept();
+	/* The snap's grid (sec 3b): a bar, a beat, half a beat or a sixteenth
+	 * of the lanes under what is moved; `follow`, the default -- a beat
+	 * today. Kept as chosen: following, no key; pinned, `player/snap_grid`
+	 * holds its word, a pinned beat as well, so a default changed later
+	 * reaches only those who never chose. */
+	enum class snap_grid { follow, bar, beat, half, sixteenth };
+	void set_snap_grid(snap_grid grid, bool keep = false);
+	snap_grid snap_grid_chosen() const { return m_snap_grid; }
+	/* The grid in beats: 4 a bar, 0.25 a sixteenth. */
+	double snap_beats() const;
+	static snap_grid snap_grid_kept();
 
 protected:
 	void changeEvent(QEvent *event) override;
@@ -538,7 +549,12 @@ private:
 	bool m_stays_open = false;
 	bool m_play_on = false;
 	bool m_snap = true;   /* set_snap */
+	snap_grid m_snap_grid = snap_grid::follow;   /* set_snap_grid */
 	QToolButton *m_snap_button = nullptr;   /* by the ruler */
+	/* The grid's choices, as radio actions on `menu`: the snap button's
+	 * held menu and the window's. */
+	void add_snap_grids(class QMenu *menu);
+	void show_snap();
 	QString m_play_on_root;
 	QString m_play_on_after;        /* what the one after is being looked for, or was not found */
 	bool m_play_on_now = false;     /* and is wanted at once: > was pressed */

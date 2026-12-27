@@ -190,8 +190,10 @@ int64_t snurra_train_overlap(int64_t length, int64_t next_length, int rate, doub
  * nearest beat of the first -- by less than half a beat, within half the
  * shorter, at least one beat -- or as it was where either has no beat.
  * Placed so by snurra_node when a later tile of a train is dragged; then
- * passed to snurra_train_overlap as `chosen`, which keeps it. */
+ * passed to snurra_train_overlap as `chosen`, which keeps it. `beats`: the
+ * snap's grid in beats of the first -- 4 a bar, 0.25 a sixteenth -- its
+ * lines counted from the first's first beat, as the ruler's bars are. */
 int64_t snurra_overlap_on_beat(int64_t chosen, int64_t length, int64_t next_length, double tempo, double next_tempo,
-                               const snurra_beat_grid *grid, const snurra_beat_grid *next_grid);
+                               const snurra_beat_grid *grid, const snurra_beat_grid *next_grid, double beats = 1);
 
 #endif

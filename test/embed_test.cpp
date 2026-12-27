@@ -472,6 +472,7 @@ private slots:
 	void a_lanes_strip_is_a_fingers_size_where_there_is_one();
 	void the_set_clock_says_bars_and_beats_too();
 	void snapping_is_a_choice_kept_and_shift_does_the_other();
+	void the_snaps_grid_is_chosen_and_kept_as_a_choice();
 	void a_lanes_strip_has_a_meter_and_a_pan();
 	void a_zoomed_set_has_an_overview_that_brings_the_view();
 	void the_timeline_zooms_about_the_pointer_and_scrolls();
@@ -2097,6 +2098,118 @@ void embed_test::snapping_is_a_choice_kept_and_shift_does_the_other() {
 		QCOMPARE(*seen, 1);
 		QVERIFY(node.snaps() && button->isChecked());
 		QVERIFY(!kept().isValid());   /* on again: the default followed */
+	}
+}
+
+/*
+ * The snap's grid chosen (the evaluation of 2026-12-24: a beat was all
+ * there was): a bar, a beat, half a beat or a sixteenth, from the window's
+ * menu or the snap button's held one, a lane moved landing on that grid of
+ * the lane under it. Kept as a choice: following the default writes no
+ * key, a beat pinned writes "beat", and the next window reads it.
+ */
+void embed_test::the_snaps_grid_is_chosen_and_kept_as_a_choice() {
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("player/snap"));
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("player/snap_grid"));
+	auto kept = [] { return QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("player/snap_grid")); };
+	snurra_beat_grid grid;
+	grid.rate = 48000;
+	grid.period = 24000;   /* half a second: a bar is 2 s, a sixteenth 125 ms */
+	grid.first = 0;
+	{
+		snurra_node node;
+		snurra_tile_state a_state = placed(QStringLiteral("a"), 0, 0);
+		a_state.duration_us = 40000000;
+		snurra_tile_state b_state = placed(QStringLiteral("b"), 1, 0);
+		b_state.duration_us = 8000000;
+		snurra_tile *a = node.add_tile(a_state);
+		snurra_tile *b = node.add_tile(b_state);
+		a->set_beats(grid);
+		b->set_beats(grid);
+		node.resize(900, 300);
+		node.show();
+		QVERIFY(QTest::qWaitForWindowExposed(&node));
+		QWidget *wave = waveform_of(b);
+		QVERIFY(wave);
+		QTRY_VERIFY_WITH_TIMEOUT(wave->hasMouseTracking() && a->length_frames() > 0 && b->length_frames() > 0, 2000);
+		QCOMPARE(node.snap_grid_chosen(), snurra_node::snap_grid::follow);
+		QCOMPARE(node.snap_beats(), 1.0);
+		/* The lane moved by Ctrl and the pointer, `by` pixels from where
+		 * it stands. */
+		auto drag = [&](int by) {
+			auto send = [&](QEvent::Type type, const QPointF &local) {
+				QMouseEvent event(type, local, wave->mapToGlobal(local), Qt::LeftButton, type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton,
+				                  Qt::ControlModifier);
+				QCoreApplication::sendEvent(wave, &event);
+			};
+			const QPointF middle(wave->width() / 2.0, wave->height() / 2.0);
+			send(QEvent::MouseButtonPress, middle);
+			send(QEvent::MouseMove, middle + QPointF(by, 0));
+			send(QEvent::MouseButtonRelease, middle + QPointF(by, 0));
+			QTest::qWait(150);
+			return b->lane_start_us();
+		};
+		/* A bar, from the window's menu. */
+		auto choose = [&](const char *object) {
+			auto seen = std::make_shared<bool>(false);
+			QTimer::singleShot(200, [seen, object] {
+				QMenu *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+				if (!menu) return;
+				for (QAction *action : menu->findChildren<QAction *>())
+					if (action->objectName() == QLatin1String(object)) {
+						*seen = true;
+						action->trigger();
+					}
+				menu->close();
+			});
+			const QPoint where = a->geometry().center();
+			QContextMenuEvent asked(QContextMenuEvent::Mouse, where, node.mapToGlobal(where));
+			QCoreApplication::sendEvent(&node, &asked);
+			return *seen;
+		};
+		QVERIFY(choose("snurra-snap-grid-bar"));
+		QCOMPARE(node.snap_grid_chosen(), snurra_node::snap_grid::bar);
+		QCOMPARE(kept(), QVariant(QStringLiteral("bar")));
+		/* Every drag lands on a bar of A: 2 s apart. Some of them would be
+		 * off a bar on a beat's grid. */
+		for (int by : { 61, 37, 83, -29, 47 }) {
+			const qint64 at = drag(by);
+			QVERIFY2(at % 2000000 == 0, qPrintable(QStringLiteral("dragged %1 px on a bar's grid: %2 us").arg(by).arg(at)));
+		}
+		/* A sixteenth: on 125 ms, and not only on beats. */
+		node.set_snap_grid(snurra_node::snap_grid::sixteenth, true);
+		QCOMPARE(kept(), QVariant(QStringLiteral("sixteenth")));
+		QToolButton *button = node.findChild<QToolButton *>(QStringLiteral("snurra-snap-button"));
+		QVERIFY(button && button->text().contains(QStringLiteral("1/16")));
+		int off_beat = 0;
+		for (int by : { 7, 5, 9, 6, -11, 13 }) {
+			const qint64 at = drag(by);
+			QVERIFY2(at % 125000 == 0, qPrintable(QStringLiteral("dragged %1 px on a sixteenth's grid: %2 us").arg(by).arg(at)));
+			off_beat += at % 500000 != 0;
+		}
+		QVERIFY2(off_beat > 0, "every drag on a sixteenth's grid landed on a beat: the grid was a beat's");
+		/* A beat pinned is kept as one, apart from the default. */
+		node.set_snap_grid(snurra_node::snap_grid::beat, true);
+		QCOMPARE(kept(), QVariant(QStringLiteral("beat")));
+		QCOMPARE(button->text(), QStringLiteral("snap"));
+		/* The snap button's menu, held, holds the same choices. */
+		QVERIFY(button->menu());
+		emit button->menu()->aboutToShow();
+		QAction *following = button->menu()->findChild<QAction *>(QStringLiteral("snurra-snap-grid-default"));
+		QVERIFY(following && !following->isChecked());
+		following->trigger();
+		QVERIFY(!kept().isValid());   /* following again: no key */
+		QCOMPARE(node.snap_grid_chosen(), snurra_node::snap_grid::follow);
+	}
+	{
+		/* Nothing chosen, nothing written; a choice read by the next. */
+		snurra_node untouched;
+		QVERIFY(!kept().isValid());
+		QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).setValue(QStringLiteral("player/snap_grid"), QStringLiteral("half"));
+		snurra_node next;
+		QCOMPARE(next.snap_grid_chosen(), snurra_node::snap_grid::half);
+		QCOMPARE(next.snap_beats(), 0.5);
+		QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("player/snap_grid"));
 	}
 }
 

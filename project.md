@@ -1979,10 +1979,32 @@ a phone could never identify). **Identify**, a button in the
     file records choices*): off is `player/snap=false`; turned on again
     the key goes and the default is followed -- on being the default
     nobody has asked to change, a pinned "on" would only freeze it. Its
-    grid is the beat; a bar's grid, or none but the lanes' ends, is a
-    further choice not made
+    grid is chosen (below); none but the lanes' ends is a further choice
+    not made
     (`snapping_is_a_choice_kept_and_shift_does_the_other`; with the
     setting not applied to a drag, a lane snapped with snapping off).
+  - *The snap's grid chosen* (2026-12-27, the register's (4)): a bar, a
+    beat, half a beat or a sixteenth -- rekordbox's edit grid, Ableton's
+    and Audacity's snap -- from "Snap to" in the window's menu, or the
+    snap button held down (a tool button's delayed menu: a click still
+    turns snapping on and off, a hold, a mouse's or a finger's, chooses
+    the grid). Its lines are counted from the beat a lane snaps to,
+    as the ruler counts bar 1 from its grid's first downbeat: a bar's
+    grid puts a lane's first beat on a bar of the lane under it, and a
+    train's crossing on a bar of the track before (`snap_beats`, in
+    `snapped_to_beats` and `snurra_overlap_on_beat`'s `beats`). The
+    button says a grid that is not the beat ("snap: bar", "snap: 1/16").
+    **Kept as a choice**: "Default (a beat)" writes no key, and each grid
+    chosen -- a beat too -- is `player/snap_grid`, its word; so a default
+    moved later reaches only those who never chose, and a beat chosen on
+    purpose stays a beat. A word the file has that is no grid is taken as
+    following, and logged. Choosing a grid turns snapping on, a grid
+    being a wish to snap. Rejected: a separate "triplet" grid (no lane
+    here has a swing grid yet), and the grid as a number field (a menu of
+    four says what each is)
+    (`the_snaps_grid_is_chosen_and_kept_as_a_choice`, and a bar's grid in
+    `beats_test`'s overlap; with the grid not applied, a drag on a bar's
+    grid lands on a beat).
   - *A meter and a pan at each strip.* The meter stands at the strip's
     right edge, its height: the loudest sample the lane's tracks added
     to the mix since the last tick -- as heard, the strip's level, mute

@@ -186,17 +186,19 @@ int64_t snurra_train_overlap(int64_t length, int64_t next_length, int rate, doub
 }
 
 int64_t snurra_overlap_on_beat(int64_t chosen, int64_t length, int64_t next_length, double tempo, double next_tempo,
-                               const snurra_beat_grid *grid, const snurra_beat_grid *next_grid) {
+                               const snurra_beat_grid *grid, const snurra_beat_grid *next_grid, double beats) {
 	const int64_t room = std::min(length / 2, next_length / 2);
 	chosen = std::clamp<int64_t>(chosen, std::min<int64_t>(1, room), std::max<int64_t>(1, room));
-	if (!grid || !next_grid || !grid->valid() || !next_grid->valid() || tempo <= 0 || next_tempo <= 0) return chosen;
-	/* As snurra_train_overlap: overlap = length + next_first - (beat k of
-	 * the first, out), the k nearest what was chosen -- a beat, not bars:
-	 * the hand chose the bar. */
-	const double beat = grid->period / tempo;
+	if (!grid || !next_grid || !grid->valid() || !next_grid->valid() || tempo <= 0 || next_tempo <= 0 || beats <= 0) return chosen;
+	/* As snurra_train_overlap: overlap = length + next_first - (line k of
+	 * the first's grid, out), the k nearest what was chosen -- a beat by
+	 * default, not bars: the hand chose the bar; the snap's grid where one
+	 * was chosen. */
+	const double unit = grid->period * beats;
+	const double beat = unit / tempo;
 	const double next_first = next_grid->first / next_tempo;
-	const double k = std::round(((double(length) + next_first - double(chosen)) * tempo - grid->first) / grid->period);
-	double snapped = double(length) + next_first - (grid->first + k * grid->period) / tempo;
+	const double k = std::round(((double(length) + next_first - double(chosen)) * tempo - grid->first) / unit);
+	double snapped = double(length) + next_first - (grid->first + k * unit) / tempo;
 	while (snapped > double(room)) snapped -= beat;
 	while (snapped < beat && snapped + beat <= double(room)) snapped += beat;
 	if (snapped <= 0 || snapped > double(room)) return chosen;   /* no beat of it fits */

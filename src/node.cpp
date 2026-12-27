@@ -42,6 +42,7 @@
 #include <QStyle>
 #include <QToolButton>
 #include <QMenu>
+#include <QActionGroup>
 #include <QLoggingCategory>
 #include <QMessageBox>
 #include <QScreen>
@@ -979,9 +980,22 @@ snurra_node::snurra_node(QWidget *parent) : QWidget(parent) {
 	m_snap_button->setFont(bars->font());
 	m_snap_button->setText(tr("snap", "the ruler's button: snapping to beats"));
 	m_snap_button->setAccessibleName(tr("Snap to beats"));
-	m_snap_button->setToolTip(tr("Snap to beats: a lane moved or a track dropped comes in on a beat of the lanes under it. Shift held while dragging does the other."));
+	m_snap_button->setToolTip(tr("Snap to beats: a lane moved or a track dropped comes in on a beat of the lanes under it. Shift held while dragging does the other. Held down: what it snaps to, a bar, a beat, half a beat or a sixteenth."));
 	m_snap_button->setChecked(m_snap);
 	connect(m_snap_button, &QToolButton::toggled, this, [this](bool on) { set_snap(on, true); });
+	/* Its grid held down, as a tool button's menu is: a click turns
+	 * snapping on and off, a hold -- a mouse's or a finger's -- chooses
+	 * what it snaps to. */
+	QMenu *grids = new QMenu(m_snap_button);
+	grids->setObjectName(QStringLiteral("snurra-snap-grids"));
+	connect(grids, &QMenu::aboutToShow, this, [this, grids] {
+		grids->clear();
+		add_snap_grids(grids);
+	});
+	m_snap_button->setMenu(grids);
+	m_snap_button->setPopupMode(QToolButton::DelayedPopup);
+	m_snap_grid = snap_grid_kept();
+	show_snap();
 	bars->right = m_snap_button;
 	/* The lanes' strips at the left, the timeline beside them: the ruler
 	 * and the lanes start where the strips end, so its scale is the
@@ -2625,6 +2639,107 @@ void snurra_node::set_snap(bool on, bool keep) {
 	qCInfo(node_log, "snapping to beats %s%s", on ? "on" : "off", keep ? ", kept" : "");
 }
 
+/*
+ * The snap's grid (the evaluation of 2026-12-24: a beat was all there
+ * was; rekordbox's edit mode, Ableton's and Audacity's snap offer a bar
+ * and finer): kept as a choice, not a value (working-practice, *A config
+ * file records choices*) -- following the default writes nothing, and a
+ * beat chosen is kept as "beat", so a default moved later reaches only
+ * those who never chose. A word unknown is taken as following.
+ */
+static const char *snap_grid_word(snurra_node::snap_grid grid) {
+	switch (grid) {
+	case snurra_node::snap_grid::bar: return "bar";
+	case snurra_node::snap_grid::beat: return "beat";
+	case snurra_node::snap_grid::half: return "half";
+	case snurra_node::snap_grid::sixteenth: return "sixteenth";
+	case snurra_node::snap_grid::follow: break;
+	}
+	return "";
+}
+
+snurra_node::snap_grid snurra_node::snap_grid_kept() {
+	const QString word = QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("player/snap_grid")).toString();
+	for (snap_grid grid : { snap_grid::bar, snap_grid::beat, snap_grid::half, snap_grid::sixteenth })
+		if (word == QLatin1String(snap_grid_word(grid))) return grid;
+	if (!word.isEmpty()) qCWarning(node_log, "the snap's grid kept as \"%s\", which is none: the default followed", qPrintable(word));
+	return snap_grid::follow;
+}
+
+double snurra_node::snap_beats() const {
+	switch (m_snap_grid) {
+	case snap_grid::bar: return 4;
+	case snap_grid::half: return 0.5;
+	case snap_grid::sixteenth: return 0.25;
+	case snap_grid::beat:
+	case snap_grid::follow: break;
+	}
+	return 1;   /* the default: a beat */
+}
+
+void snurra_node::set_snap_grid(snap_grid grid, bool keep) {
+	if (keep) {
+		QSettings settings(QStringLiteral("snurra"), QStringLiteral("snurra"));
+		if (grid == snap_grid::follow) settings.remove(QStringLiteral("player/snap_grid"));
+		else settings.setValue(QStringLiteral("player/snap_grid"), QLatin1String(snap_grid_word(grid)));
+	}
+	const bool changed = grid != m_snap_grid;
+	m_snap_grid = grid;
+	show_snap();
+	if (changed || keep)
+		qCInfo(node_log, "the snap's grid %s, %.2f beats%s", grid == snap_grid::follow ? "the default" : snap_grid_word(grid), snap_beats(),
+		       keep ? ", kept" : "");
+}
+
+/* The snap button says its grid where it is not a beat. */
+void snurra_node::show_snap() {
+	if (!m_snap_button) return;
+	QString said;
+	switch (m_snap_grid) {
+	case snap_grid::bar: said = tr("snap: bar", "the ruler's button: snapping to bars"); break;
+	case snap_grid::half: said = tr("snap: 1/2", "the ruler's button: snapping to half beats"); break;
+	case snap_grid::sixteenth: said = tr("snap: 1/16", "the ruler's button: snapping to sixteenths"); break;
+	case snap_grid::beat:
+	case snap_grid::follow: said = tr("snap", "the ruler's button: snapping to beats"); break;
+	}
+	m_snap_button->setText(said);
+	if (QWidget *ruler = m_snap_button->parentWidget()) {
+		/* Its new width at the ruler's right edge, the clock left of it. */
+		QResizeEvent again(ruler->size(), ruler->size());
+		QCoreApplication::sendEvent(ruler, &again);
+		ruler->update();
+	}
+}
+
+/* The grids as radio actions, the one chosen checked: "Default (a beat)"
+ * apart from a beat pinned, as the choice it is. */
+void snurra_node::add_snap_grids(QMenu *menu) {
+	QActionGroup *group = new QActionGroup(menu);
+	struct choice {
+		snap_grid grid;
+		QString said;
+		const char *object;
+	};
+	const choice choices[] = { { snap_grid::follow, tr("Default (a beat)", "the snap's grid"), "snurra-snap-grid-default" },
+		                   { snap_grid::bar, tr("A bar", "the snap's grid"), "snurra-snap-grid-bar" },
+		                   { snap_grid::beat, tr("A beat", "the snap's grid"), "snurra-snap-grid-beat" },
+		                   { snap_grid::half, tr("Half a beat", "the snap's grid"), "snurra-snap-grid-half" },
+		                   { snap_grid::sixteenth, tr("A sixteenth", "the snap's grid"), "snurra-snap-grid-sixteenth" } };
+	for (const choice &one : choices) {
+		QAction *action = menu->addAction(one.said);
+		action->setObjectName(QLatin1String(one.object));
+		action->setCheckable(true);
+		action->setChecked(m_snap_grid == one.grid);
+		group->addAction(action);
+		const snap_grid grid = one.grid;
+		connect(action, &QAction::triggered, this, [this, grid] {
+			set_snap_grid(grid, true);
+			/* A grid chosen is a wish to snap. */
+			if (!m_snap) set_snap(true, true);
+		});
+	}
+}
+
 bool snurra_node::play_on_kept() {
 	return QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("player/play_on"), false).toBool();
 }
@@ -3049,7 +3164,7 @@ void snurra_node::shift_lane(snurra_tile *tile, double pixels, bool done, bool s
 		if (snap) {
 			const snurra_beat_grid grid = before->beats(), next_grid = tile->beats();
 			chosen = snurra_overlap_on_beat(chosen, length, next_length, before->deck()->tempo(), tile->deck()->tempo(), &grid,
-			                                &next_grid);
+			                                &next_grid, snap_beats());
 		}
 		chosen = snurra_train_overlap(length, next_length, m_engine->rate(), 1, 1, nullptr, nullptr, std::max<int64_t>(0, chosen));
 		tile->set_overlap_us(qint64(snurra_frames_to_us(chosen, m_engine->rate())));
@@ -3386,7 +3501,9 @@ int64_t snurra_node::snapped_to_beats(const snurra_beat_grid &grid, double tempo
 		const double their_offset = double(snurra_us_to_frames(theirs->offset_us(), m_engine->rate()));
 		/* Their beats on the timeline: lane_start + (track frame - offset) / tempo. */
 		const double origin = double(lane_start(theirs)) + (their.first - their_offset) / their_tempo;
-		const double period = their.period / their_tempo;
+		/* The grid chosen, its lines from their first beat on -- a bar's
+		 * from their first downbeat, as the ruler counts bar 1. */
+		const double period = their.period / their_tempo * snap_beats();
 		const double nearest = origin + std::round((beat - origin) / period) * period;
 		double snapped = double(begin) + (nearest - beat);
 		while (snapped < 0) snapped += period;
@@ -4216,6 +4333,9 @@ void snurra_node::contextMenuEvent(QContextMenuEvent *event) {
 		snap->setCheckable(true);
 		snap->setChecked(m_snap);
 		connect(snap, &QAction::triggered, this, [this](bool on) { set_snap(on, true); });
+		QMenu *grids = menu.addMenu(tr("Snap to", "the snap's grid"));
+		grids->setObjectName(QStringLiteral("snurra-snap-grid"));
+		add_snap_grids(grids);
 		menu.addSeparator();
 	}
 	QAction *onward = menu.addAction(tr("Play on through the folder"));

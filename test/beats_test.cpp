@@ -196,6 +196,12 @@ void beats_test::a_trains_overlap_brings_the_next_in_on_the_beat() {
 	QCOMPARE(snurra_train_overlap(length, next_length, RATE, tempo, next_tempo, &grid, &next_grid, on_beat), on_beat);
 	/* No grid, as it was put. */
 	QCOMPARE(snurra_overlap_on_beat(chosen, length, next_length, tempo, next_tempo, &none, &next_grid), chosen);
+	/* The snap's grid a bar: the next one's first beat on a bar line of
+	 * the first's, counted from its first beat (sec 3b, the snap's grid). */
+	const int64_t on_bar = snurra_overlap_on_beat(chosen, length, next_length, tempo, next_tempo, &grid, &next_grid, 4);
+	const double bar_beats = ((double(length - on_bar) + next_first / next_tempo) * tempo - first) / grid.period;
+	QVERIFY2(std::abs(bar_beats / 4 - std::round(bar_beats / 4)) * 4 * grid.period < 1.0,
+	         qPrintable(QStringLiteral("on a bar's grid, it comes in %1 beats past a bar").arg(bar_beats - 4 * std::round(bar_beats / 4))));
 }
 
 /*
