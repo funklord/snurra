@@ -6,6 +6,7 @@
 #include <QHash>
 #include <QList>
 #include <QPointer>
+#include <QSet>
 #include <QWidget>
 
 #include "snurra/mixer.h"
@@ -202,7 +203,29 @@ public:
 	 * holds its word, a pinned beat as well, so a default changed later
 	 * reaches only those who never chose. */
 	enum class snap_grid { follow, bar, beat, half, sixteenth };
+	/*
+	 * A time range of the set (sec 3b, "A range, a loop, a split, a
+	 * trim"): drawn on the ruler, or with Shift on the lanes, in timeline
+	 * frames; none where `to` is not past `from`. Looped by the group while
+	 * looping is on and the playhead is in it.
+	 */
+	void set_range(int64_t from, int64_t to);
+	int64_t range_from() const { return m_range_from; }
+	int64_t range_to() const { return m_range_to; }
+	bool has_range() const { return m_range_to > m_range_from && m_range_from >= 0; }
+	void set_looping(bool on);
+	bool looping() const { return m_loop; }
+	/* The tracks the playhead stands in split there, two tiles each with
+	 * its part of the envelope and fades: `only` that one, else the one the
+	 * keys are on where the playhead is in it, else every lane's. As one
+	 * step to undo. How many were split. */
+	int split_at_playhead(snurra_tile *only = nullptr);
+	/* The group's time, where the ruler's marker stands; -1 none. */
+	int64_t playhead() const { return ruler_now(); }
 	void set_snap_grid(snap_grid grid, bool keep = false);
+	/* `time` moved onto the snap's grid of the ruler's bars, where
+	 * snapping is on and the set has beats. */
+	int64_t snapped_time(int64_t time) const;
 	snap_grid snap_grid_chosen() const { return m_snap_grid; }
 	/* The grid in beats: 4 a bar, 0.25 a sixteenth. */
 	double snap_beats() const;
@@ -367,6 +390,9 @@ private:
 	struct arrangement_t {
 		struct track_t {
 			QPointer<snurra_tile> tile;
+			int id = 0;   /* track_id */
+			snurra_tile_state state;   /* as it was, to make it again */
+			qint64 from_us = 0, end_us = -1;
 			int row = 0, column = 0;
 			qint64 lane_start_us = 0, overlap_us = -1;
 			QList<QPair<qint64, float>> envelope;
@@ -555,6 +581,46 @@ private:
 	 * held menu and the window's. */
 	void add_snap_grids(class QMenu *menu);
 	void show_snap();
+	/* The range (set_range), and how it is shown over the lanes. */
+	int64_t m_range_from = -1, m_range_to = -1;
+	int64_t m_range_anchor = -1;          /* where a drag drawing one began */
+	QWidget *m_range_shade = nullptr;
+	bool m_loop = false;
+	QToolButton *m_loop_button = nullptr;   /* by the ruler */
+	qint64 m_loop_jump_at = 0;   /* the moment the last jump back was set for */
+	bool m_loop_inside = false;  /* the playhead in the range at the last tick */
+	void show_range();
+	void draw_range(double from_x, double to_x, bool done, bool snap = true);
+	void run_loop();
+	/* Every lane from timeline frame `time`, heard from the shared clock's
+	 * `at_us` on: a loop's jump back, on the moment its end is heard. */
+	void jump_group_at(int64_t time, qint64 at_us);
+	/* The grid the ruler draws its bars by: false where no lane has beats. */
+	bool ruler_grid(double &first, double &period) const;
+	/* Across the window, where timeline frame `time` is: on the tracks, the
+	 * lead before them, or past the set's end at its last scale. */
+	double timeline_x(int64_t time) const;
+	snurra_tile *split(snurra_tile *tile, int64_t time);
+	/* A track's start or end pulled in or out by its handle (trim). */
+	void trim(snurra_tile *tile, bool start, double pixels, bool done, bool snap);
+	struct trim_t {
+		QPointer<snurra_tile> tile;
+		bool start = false;
+		qint64 from_us = 0, end_us = 0, lane_start_us = 0, overlap_us = 0, next_overlap_us = -1;
+		int64_t edge = 0;          /* the edge's timeline frame as pressed */
+		double per_frame = 0;      /* pixels a timeline frame as pressed */
+		qint64 fade_in_us = 0, fade_out_us = 0;
+		QList<QPair<qint64, float>> middle;   /* the envelope without its fades */
+	};
+	trim_t m_trim;
+	/* Each track's own number, kept by an undo step: a track an edit made
+	 * (a split's second) is taken away by its undo and made again by its
+	 * redo, with the same number. */
+	QHash<const snurra_tile *, int> m_track_ids;
+	int m_next_track_id = 1;
+	QSet<int> m_edit_made;
+	bool m_restoring = false;   /* tracks come and gone by an undo, not a hand */
+	int track_id(const snurra_tile *tile) const { return m_track_ids.value(tile, 0); }
 	QString m_play_on_root;
 	QString m_play_on_after;        /* what the one after is being looked for, or was not found */
 	bool m_play_on_now = false;     /* and is wanted at once: > was pressed */

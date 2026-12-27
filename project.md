@@ -2007,9 +2007,10 @@ a phone could never identify). **Identify**, a button in the
     grid lands on a beat).
   - *The ruler for a finger* (2026-12-27, the register's (6)): where
     there is one (`qtkit_finger`), the ruler is a finger's press high,
-    `snurra_tile::TOUCH`, and "snap" framed and as large, pressed by a
-    finger of its own; under a mouse as compact as before. A taller ruler
-    costs a phone some 24 px of lanes. Rejected: the button alone larger, standing out of an
+    `snurra_tile::TOUCH`, and "snap" -- and "loop" beside it -- framed and
+    as large, pressed by a finger of its own; under a mouse as compact
+    as before. A taller ruler costs a phone some 24 px of lanes, and
+    gives a range a finger can draw along it. Rejected: the button alone larger, standing out of an
     18 px ruler over the lanes' first row
     (`the_rulers_snap_button_is_a_fingers_size_where_there_is_one`, the
     strips' measures: 32 px at least, in sight, uncovered, uncut; a tap
@@ -2057,6 +2058,70 @@ a phone could never identify). **Identify**, a button in the
     (`snurra_overview`, `look_at`;
     `a_zoomed_set_has_an_overview_that_brings_the_view`; with the press
     not moving the view, it stays where the zoom put it).
+  - *A range, a loop, a split, a trim* (2026-12-27, the register's (1);
+    the holder's word for the register, "/go yes"). **A range**: dragged
+    along the ruler -- a mouse's or a finger's -- or with Shift on a lane,
+    as Audacity's shift-click extends a selection; onto the snap's grid
+    where snapping is on; shaded on the ruler and over the lanes. A press
+    on the ruler still seeks first, so a range begins where the playhead
+    goes, as Audacity's does; a click without a drag takes the range
+    away. **Looped** while "loop" by the ruler (or "Loop the range" in
+    the menu) is on and the playhead is in it: its end heard, every lane
+    goes on from its start on that very moment, set ahead on the shared
+    clock as a jump of bars is (`run_loop`, `jump_group_at`) -- not a
+    seek at the tick that sees the end, which came up to a tick and the
+    output's latency late, the end played past and a gap at every round.
+    A playhead past the range plays on; one before it plays into it and
+    round, as Ableton's arrangement loop does. A tick late enough to
+    miss the moment jumps at once and says so in the log
+    (`a_range_is_drawn_on_the_ruler_and_looped`; without the loop's tick,
+    it goes round no time in 3.5 s of a range a second long). "loop" beside
+    "snap" takes some 35 px more of the ruler's right for the clock and
+    its buttons, which are no place on it: the two tests that pressed
+    three quarters along a 700 px window now press three fifths along
+    (`a_press_on_the_ruler_seeks_there`,
+    `the_set_clock_says_bars_and_beats_too`). Weighed and left: "loop"
+    on the window's bar, away from the range it loops.
+    **A split** at the playhead -- Ctrl+E, Ableton's, or "Split at the
+    playhead" in the menu -- of the track under the menu, else the one
+    the keys are on where the playhead is in it, else every lane's:
+    two tiles of one train, the first ending at the cut (`end_us`) and
+    the second beginning there in its file (`from_us`, a part's, as a
+    mix's tunes are), crossing over nothing so heard as one -- a crossing
+    chosen as 0 is now kept as none (`snurra_train_overlap`), where it was
+    a frame. Each takes its part of the envelope, the value at the cut
+    put on both sides of it, so the fade in stays with the first and the
+    fade out goes with the second. Playing, the group is started again
+    from the playhead, as a lane let go is. Not split: a player in a
+    tile, whose inner tracks have no one place to cut. **A train's next
+    starts at its part's start** (`run_trains`, from the tile's
+    `offset_us`, which holds the part's start and the nudge): before, a
+    part that followed another in a train came in from its file's start,
+    where the timeline and a render read it from its part's.
+    **Trimmed** by a handle at each lower corner -- the fades' are at the
+    top, as an audio editor's clip has them -- pulled in or out; what is
+    heard stays where it is on the timeline and the edge alone moves, as
+    Ableton's and Audacity's clips trim: a lane's first track's start
+    moves the lane's begin with it, and inside a train an edge is the
+    crossing with the track beside it, pulled in only as far as that
+    crossing goes (to none) and out as far as the train lets them cross.
+    Rejected: a ripple trim, the rest of the lane moving after the edge
+    (it moves what the hand did not touch); and a gap in a train (a
+    train has no gap, and its crossings would have to learn one). Onto
+    the snap's grid, Shift the other way; the fades keep their lengths
+    from the edges as they now are. The waveform is shown from the part's
+    start (`snurra_waveform::set_start`), every mark on it with it. For a
+    finger the handles are twice the side and take a press half a
+    finger round them. Open: with the panel in, the window's size grip
+    stands over the bottom lane's last track's lower right corner, and
+    its end handle cannot be taken there (found by the test, which trims
+    the top lane's instead). **Undo** covers each: a split's second has a
+    number of its own (`track_id`), so its undo takes it away and its
+    redo makes it again from the state kept in the step -- the one place
+    a step goes back across a track come, since the step itself made it
+    (`a_track_is_split_at_the_playhead_and_trimmed_by_its_handles`, by a
+    mouse and a finger; with the second not begun at the cut, it is the
+    whole track from 0 again).
   **Open, ranked (the comparison's gaps in this window, each with its
   cost in the dirigent sizes; renumbered 2026-12-24 as the five above
   were taken):** (1) a time range chosen on the ruler or the lanes,

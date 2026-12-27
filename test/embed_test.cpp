@@ -474,6 +474,8 @@ private slots:
 	void the_set_clock_says_bars_and_beats_too();
 	void snapping_is_a_choice_kept_and_shift_does_the_other();
 	void the_snaps_grid_is_chosen_and_kept_as_a_choice();
+	void a_range_is_drawn_on_the_ruler_and_looped();
+	void a_track_is_split_at_the_playhead_and_trimmed_by_its_handles();
 	void a_lanes_strip_has_a_meter_and_a_pan();
 	void a_zoomed_set_has_an_overview_that_brings_the_view();
 	void the_timeline_zooms_about_the_pointer_and_scrolls();
@@ -1944,11 +1946,13 @@ void embed_test::a_press_on_the_ruler_seeks_there() {
 	QTRY_VERIFY_WITH_TIMEOUT(a->length_frames() > 0 && b->length_frames() > 0, 3000);
 	QWidget *ruler = node.findChild<QWidget *>(QStringLiteral("snurra-ruler"));
 	QVERIFY(ruler);
-	const int x = a->geometry().left() + int(a->width() * 0.75);
+	/* Three fifths along: the clock and the buttons by it -- "loop" beside
+	 * "snap" since 2026-12-27 -- take the ruler's right, no place on it. */
+	const int x = a->geometry().left() + int(a->width() * 0.6);
 	QTest::mouseClick(ruler, Qt::LeftButton, {}, QPoint(x - ruler->x(), ruler->height() / 2));
-	QTRY_VERIFY2_WITH_TIMEOUT(std::abs(a->state().position_us - 15000000) < 300000, qPrintable(QStringLiteral("A at %1 us").arg(a->state().position_us)),
+	QTRY_VERIFY2_WITH_TIMEOUT(std::abs(a->state().position_us - 12000000) < 300000, qPrintable(QStringLiteral("A at %1 us").arg(a->state().position_us)),
 	                          2000);
-	QVERIFY2(std::abs(b->state().position_us - 5000000) < 300000, qPrintable(QStringLiteral("B at %1 us").arg(b->state().position_us)));
+	QVERIFY2(std::abs(b->state().position_us - 2000000) < 300000, qPrintable(QStringLiteral("B at %1 us").arg(b->state().position_us)));
 	QVERIFY(!a->playing() && !b->playing());
 }
 
@@ -2003,11 +2007,11 @@ void embed_test::the_set_clock_says_bars_and_beats_too() {
 	b->set_beats(grid);
 	QCOMPARE(said("place"), QStringLiteral("-1.4.3"));
 	QVERIFY2(said("clock").startsWith(QStringLiteral("-1.4.3")) && said("clock").endsWith(QStringLiteral("0:00 / 0:20")), qPrintable(said("clock")));
-	/* Pressed on the ruler three quarters along: the place is the beat
-	 * the group stands at. */
-	const int x = a->geometry().left() + int(a->width() * 0.75);
+	/* Pressed on the ruler three fifths along -- short of the clock and
+	 * the buttons by it: the place is the beat the group stands at. */
+	const int x = a->geometry().left() + int(a->width() * 0.6);
 	QTest::mouseClick(ruler, Qt::LeftButton, {}, QPoint(x - ruler->x(), ruler->height() / 2));
-	QTRY_VERIFY_WITH_TIMEOUT(std::abs(a->state().position_us - 15000000) < 300000, 2000);
+	QTRY_VERIFY_WITH_TIMEOUT(std::abs(a->state().position_us - 12000000) < 300000, 2000);
 	QTest::qWait(150);
 	const double beats = (double(a->state().position_us) * 48000.0 / 1e6 - 12000.0) / 24000.0;
 	const int whole = int(std::floor(beats));
@@ -2212,6 +2216,228 @@ void embed_test::the_snaps_grid_is_chosen_and_kept_as_a_choice() {
 		QCOMPARE(next.snap_beats(), 0.5);
 		QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("player/snap_grid"));
 	}
+}
+
+/*
+ * A time range (the evaluation of 2026-12-24: Audacity's and Ableton's
+ * selection, rekordbox's edit mode): drawn along the ruler by a mouse or a
+ * finger, or with Shift on a lane; a click on the ruler takes it away. With
+ * looping on, the playhead in it goes round it -- never past its end.
+ */
+void embed_test::a_range_is_drawn_on_the_ruler_and_looped() {
+	const as_for_a_mouse mouse;
+	snurra_node node;
+	snurra_tile_state a_state = placed(QStringLiteral("a"), 0, 0);
+	a_state.duration_us = 20000000;
+	snurra_tile_state b_state = placed(QStringLiteral("b"), 1, 0);
+	b_state.duration_us = 10000000;
+	snurra_tile *a = node.add_tile(a_state);
+	node.add_tile(b_state);
+	node.move(0, 0);
+	node.resize(800, 300);
+	node.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&node));
+	QTRY_VERIFY_WITH_TIMEOUT(a->length_frames() > 0, 3000);
+	QWidget *ruler = node.findChild<QWidget *>(QStringLiteral("snurra-ruler"));
+	QToolButton *loop = node.findChild<QToolButton *>(QStringLiteral("snurra-loop-button"));
+	QVERIFY(ruler && loop && loop->isVisible());
+	const int rate = a->deck()->rate();
+	/* Across the ruler, where a's time `s` is. */
+	auto x_of = [&](double s) { return a->geometry().left() + int(a->width() * s / 20.0) - ruler->x(); };
+	QTest::mousePress(ruler, Qt::LeftButton, {}, QPoint(x_of(5), ruler->height() / 2));
+	QTest::mouseMove(ruler, QPoint(x_of(7), ruler->height() / 2));
+	QTest::mouseMove(ruler, QPoint(x_of(9), ruler->height() / 2));
+	QTest::mouseRelease(ruler, Qt::LeftButton, {}, QPoint(x_of(9), ruler->height() / 2));
+	QVERIFY(node.has_range());
+	QVERIFY2(std::abs(double(node.range_from()) / rate - 5) < 0.2 && std::abs(double(node.range_to()) / rate - 9) < 0.2,
+	         qPrintable(QStringLiteral("%1 s to %2 s").arg(double(node.range_from()) / rate).arg(double(node.range_to()) / rate)));
+	ruler->repaint();
+	QVERIFY(ruler->property("range_x").isValid());
+	QWidget *shade = node.findChild<QWidget *>(QStringLiteral("snurra-range-shade"));
+	QVERIFY(shade && shade->isVisible());
+	QVERIFY2(std::abs(shade->geometry().left() - (x_of(5) + ruler->x())) <= 3, qPrintable(QStringLiteral("shaded from %1").arg(shade->geometry().left())));
+	/* A click: none. */
+	QTest::mouseClick(ruler, Qt::LeftButton, {}, QPoint(x_of(12), ruler->height() / 2));
+	QVERIFY(!node.has_range());
+	QVERIFY(!shade->isVisible());
+	/* Shift and a drag on a lane: the same, the other way round. */
+	QWidget *wave = waveform_of(a);
+	auto send = [&](QEvent::Type type, const QPointF &local) {
+		QMouseEvent event(type, local, wave->mapToGlobal(local), Qt::LeftButton, type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton,
+		                  Qt::ShiftModifier);
+		QCoreApplication::sendEvent(wave, &event);
+	};
+	const double y = wave->height() / 2.0;
+	send(QEvent::MouseButtonPress, QPointF(wave->width() * 0.6, y));
+	send(QEvent::MouseMove, QPointF(wave->width() * 0.5, y));
+	send(QEvent::MouseButtonRelease, QPointF(wave->width() * 0.4, y));
+	QVERIFY2(node.has_range() && std::abs(double(node.range_from()) / rate - 8) < 0.2 && std::abs(double(node.range_to()) / rate - 12) < 0.2,
+	         qPrintable(QStringLiteral("%1 s to %2 s").arg(double(node.range_from()) / rate).arg(double(node.range_to()) / rate)));
+	QCOMPARE(a->lane_start_us(), qint64(0));   /* the track not moved */
+	/* By a finger along the ruler, as the screen sends it. */
+	node.set_range(-1, -1);
+	static QPointingDevice *finger = QTest::createTouchDevice();
+	QWindow *window = node.windowHandle();
+	auto there = [&](double s) { return ruler->mapTo(&node, QPoint(x_of(s), ruler->height() / 2)); };
+	QTest::touchEvent(window, finger).press(0, there(2));
+	QTest::touchEvent(window, finger).move(0, there(3));
+	QTest::touchEvent(window, finger).move(0, there(4));
+	QTest::touchEvent(window, finger).release(0, there(4));
+	QCoreApplication::processEvents();
+	QTRY_VERIFY_WITH_TIMEOUT(node.has_range(), 1000);
+	QVERIFY2(std::abs(double(node.range_from()) / rate - 2) < 0.2 && std::abs(double(node.range_to()) / rate - 4) < 0.2,
+	         qPrintable(QStringLiteral("by a finger, %1 s to %2 s").arg(double(node.range_from()) / rate).arg(double(node.range_to()) / rate)));
+	/* Looped: 1 s to 2 s, played from 0.5 s; round it, never past it. */
+	node.set_range(rate, 2 * rate);
+	QTest::mouseClick(loop, Qt::LeftButton);
+	QVERIFY(node.looping());
+	QTest::mouseClick(ruler, Qt::LeftButton, {}, QPoint(x_of(0.5), ruler->height() / 2));
+	node.set_range(rate, 2 * rate);   /* the click took it away */
+	QTest::keyClick(&node, Qt::Key_Space);
+	QTRY_VERIFY_WITH_TIMEOUT(a->playing(), 2000);
+	int64_t most = 0;
+	int rounds = 0;
+	int64_t last = 0;
+	QElapsedTimer clock;
+	clock.start();
+	while (clock.elapsed() < 3500) {
+		QTest::qWait(20);
+		const int64_t now = node.playhead();
+		if (now < last - rate / 4) ++rounds;
+		last = now;
+		if (clock.elapsed() > 600) most = std::max(most, now);
+	}
+	QTest::keyClick(&node, Qt::Key_Space);
+	QVERIFY2(rounds >= 2, qPrintable(QStringLiteral("went round %1 times in 3.5 s").arg(rounds)));
+	QVERIFY2(most <= 2 * rate + rate / 10, qPrintable(QStringLiteral("played to %1 s, past the range's end").arg(double(most) / rate)));
+	node.set_looping(false);
+	QVERIFY(!loop->isChecked());
+}
+
+/*
+ * A track split at the playhead and trimmed by its handles (the evaluation
+ * of 2026-12-24: Ableton's split, Audacity's and rekordbox's edit mode, and
+ * every arranger's clip edges): two tiles, each with its part of the
+ * envelope and its own fade, heard where the one was; the start's handle
+ * at a lower corner pulls the start in with what is heard left where it
+ * was, the end's the end -- by a mouse and by a finger -- and each is
+ * undone and redone, the split's second taken away and made again.
+ */
+void embed_test::a_track_is_split_at_the_playhead_and_trimmed_by_its_handles() {
+	struct reset {
+		~reset() { qtkit_set_finger(-1); }
+	} finger_back;
+	qtkit_set_finger(0);
+	snurra_node node;
+	snurra_tile_state a_state = placed(QStringLiteral("a"), 0, 0);
+	a_state.duration_us = 8000000;
+	snurra_tile_state b_state = placed(QStringLiteral("b"), 1, 0);
+	b_state.duration_us = 8000000;
+	snurra_tile *a = node.add_tile(a_state);
+	snurra_tile *b = node.add_tile(b_state);
+	node.move(0, 0);
+	node.resize(800, 300);
+	node.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&node));
+	QTRY_VERIFY_WITH_TIMEOUT(a->length_frames() > 0 && b->length_frames() > 0, 3000);
+	QWidget *ruler = node.findChild<QWidget *>(QStringLiteral("snurra-ruler"));
+	QVERIFY(ruler);
+	a->set_fade(true, 1000000);
+	a->set_fade(false, 1000000);
+	const auto faded = a->envelope();
+	/* Across the ruler, where the set's time `s` is: along the first lane,
+	 * A and what is split off it. */
+	auto x_of = [&](double s) {
+		int right = a->geometry().right();
+		for (snurra_tile *one : node.findChildren<snurra_tile *>())
+			if (one->isVisible() && one->parentWidget() == &node && one->state().row == a->state().row) right = std::max(right, one->geometry().right());
+		return a->geometry().left() + int((right - a->geometry().left()) * s / 8.0) - ruler->x();
+	};
+	/* A clicked at 3 s: the playhead there, and the keys on A. */
+	QWidget *a_wave = waveform_of(a);
+	QVERIFY(a_wave);
+	QTest::mouseClick(a_wave, Qt::LeftButton, {}, QPoint(a_wave->width() * 3 / 8, a_wave->height() / 2));
+	QTRY_VERIFY_WITH_TIMEOUT(std::abs(a->state().position_us - 3000000) < 200000, 2000);
+	const qint64 cut = a->state().position_us;
+	/* Ctrl+E on the track last touched: a split at the playhead. */
+	node.setFocus();
+	QTest::keyClick(&node, Qt::Key_E, Qt::ControlModifier);
+	QCOMPARE(node.tile_count(), 3);
+	snurra_tile *second = nullptr;
+	for (snurra_tile *one : node.findChildren<snurra_tile *>())
+		if (one != a && one != b && one->isVisible()) second = one;
+	QVERIFY(second);
+	QCOMPARE(second->state().row, a->state().row);
+	QVERIFY2(std::abs(a->state().end_us - cut) < 30000 && second->from_us() == a->state().end_us,
+	         qPrintable(QStringLiteral("cut at %1, the first ends at %2, the second from %3").arg(cut).arg(a->state().end_us).arg(second->from_us())));
+	/* Each its own fade and its part of the envelope. */
+	QVERIFY(a->fade_in_us() > 900000 && a->fade_out_us() == 0);
+	QVERIFY(second->fade_out_us() > 900000 && second->fade_in_us() == 0);
+	QVERIFY(a->envelope().last().first == a->state().end_us && second->envelope().first().first == second->from_us());
+	/* Side by side, the second where the first ends: heard where it was. */
+	QTRY_VERIFY_WITH_TIMEOUT(std::abs(second->geometry().left() - a->geometry().right()) <= 4, 2000);
+	QTest::mouseClick(ruler, Qt::LeftButton, {}, QPoint(x_of(5), ruler->height() / 2));
+	QTRY_VERIFY2_WITH_TIMEOUT(std::abs(second->state().position_us - 5000000) < 250000,
+	                          qPrintable(QStringLiteral("the second at %1 us for the set's 5 s").arg(second->state().position_us)), 2000);
+	/* Undone: one track, as it was; redone: two again. */
+	QTest::keyClick(&node, Qt::Key_Z, Qt::ControlModifier);
+	QTRY_COMPARE_WITH_TIMEOUT(node.tile_count(), 2, 2000);
+	QCOMPARE(a->state().end_us, qint64(-1));
+	QCOMPARE(a->envelope(), faded);
+	QTest::keyClick(&node, Qt::Key_Z, Qt::ControlModifier | Qt::ShiftModifier);
+	QTRY_COMPARE_WITH_TIMEOUT(node.tile_count(), 3, 2000);
+	second = nullptr;
+	for (snurra_tile *one : node.findChildren<snurra_tile *>())
+		if (one != a && one != b && !one->isHidden() && one->parentWidget() == &node && one->state().row == a->state().row) second = one;
+	QVERIFY(second);
+	QVERIFY(std::abs(second->from_us() - cut) < 30000);
+	QTRY_VERIFY_WITH_TIMEOUT(second->isVisible() && second->width() > 20, 2000);
+	/* B's start pulled in by its handle, a second, by a mouse: what is
+	 * heard stays where it was -- its lane begins a second later. */
+	QWidget *wave = waveform_of(b);
+	auto drag = [&](QWidget *on, const QPointF &from, double by) {
+		auto send = [&](QEvent::Type type, const QPointF &local) {
+			QMouseEvent event(type, local, on->mapToGlobal(local), Qt::LeftButton, type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton,
+			                  Qt::NoModifier);
+			QCoreApplication::sendEvent(on, &event);
+		};
+		send(QEvent::MouseButtonPress, from);
+		send(QEvent::MouseMove, from + QPointF(by / 2, 0));
+		send(QEvent::MouseMove, from + QPointF(by, 0));
+		send(QEvent::MouseButtonRelease, from + QPointF(by, 0));
+		QTest::qWait(150);
+	};
+	const double second_px = b->width() / 8.0;
+	drag(wave, QPointF(3, wave->height() - 4), second_px);
+	QVERIFY2(std::abs(b->from_us() - 1000000) < 120000 && std::abs(b->lane_start_us() - b->from_us()) < 2000,
+	         qPrintable(QStringLiteral("B from %1 us, its lane from %2").arg(b->from_us()).arg(b->lane_start_us())));
+	QTest::mouseClick(ruler, Qt::LeftButton, {}, QPoint(x_of(4), ruler->height() / 2));
+	QTRY_VERIFY2_WITH_TIMEOUT(std::abs(b->state().position_us - 4000000) < 250000, qPrintable(QStringLiteral("B at %1 us for 4 s").arg(b->state().position_us)),
+	                          2000);
+	/* The second's end by a finger: in by two seconds -- the top lane's,
+	 * whose corner is not under the window's grip. */
+	qtkit_set_finger(1);
+	QWidget *second_wave = waveform_of(second);
+	QVERIFY(second_wave);
+	second_wave->update();
+	static QPointingDevice *finger = QTest::createTouchDevice();
+	QWindow *window = node.windowHandle();
+	const QPoint corner = second_wave->mapTo(&node, QPoint(second_wave->width() - 10, second_wave->height() - 8));
+	const int across = int(second->width() * 2.0 / 5.0);
+	QTest::touchEvent(window, finger).press(0, corner);
+	QTest::touchEvent(window, finger).move(0, corner - QPoint(across / 2, 0));
+	QTest::touchEvent(window, finger).move(0, corner - QPoint(across, 0));
+	QTest::touchEvent(window, finger).release(0, corner - QPoint(across, 0));
+	QCoreApplication::processEvents();
+	QTRY_VERIFY2_WITH_TIMEOUT(second->state().end_us > 0 && std::abs(second->state().end_us - 6000000) < 300000,
+	                          qPrintable(QStringLiteral("the second ends at %1 us").arg(second->state().end_us)), 2000);
+	QVERIFY(std::abs(second->from_us() - cut) < 30000);
+	/* Both undone, in turn. */
+	QTest::keyClick(&node, Qt::Key_Z, Qt::ControlModifier);
+	QTRY_COMPARE_WITH_TIMEOUT(second->state().end_us, qint64(-1), 2000);
+	QTest::keyClick(&node, Qt::Key_Z, Qt::ControlModifier);
+	QTRY_COMPARE_WITH_TIMEOUT(b->from_us(), qint64(0), 2000);
+	QCOMPARE(b->lane_start_us(), qint64(0));
 }
 
 /*

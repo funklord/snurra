@@ -212,7 +212,14 @@ public:
 	std::function<void(snurra_ruler &)> fill;
 	std::function<void()> on_double_click;   /* the timeline fitted again */
 	std::function<void(int x)> on_press;     /* the group sought to there, x across the window */
-	QWidget *right = nullptr;   /* a button at its right end (the snap's), the clock left of it */
+	/* Pressed and dragged along it: a range between the two, x across the
+	 * window (sec 3b); and pressed and let go without a drag. */
+	std::function<void(int from_x, int to_x, bool done)> on_drag;
+	std::function<void()> on_click;
+	int64_t range_from = -1, range_to = -1;   /* the range, shaded; none where not to > from */
+	/* Buttons at its right end, the rightmost first (the snap's, the
+	 * loop's), the clock left of them. */
+	QList<QWidget *> rights;
 
 	/* For a finger (`touch`, qtkit_finger): as high as a finger presses,
 	 * so the button at its right is a finger's size and a range is drawn
@@ -229,14 +236,30 @@ public:
 		setStyleSheet(QStringLiteral("#snurra-ruler { background: palette(window); }"));
 	}
 	bool touch() const { return m_touch; }
-	/* Where the clock's box ends: at the button at the right, if shown. */
-	int clock_right() const { return right && !right->isHidden() ? right->x() : width(); }
+	/* Where the clock's box ends: at the buttons at the right, if shown. */
+	int clock_right() const {
+		int left = width();
+		for (QWidget *one : rights)
+			if (!one->isHidden()) left = std::min(left, one->x());
+		return left;
+	}
 	/* Across, where timeline frame `at` is; -1 off every tile. */
 	double x_of(double at) const {
 		for (const segment &one : segments)
 			if (at >= double(one.from) && at <= double(one.to) && one.to > one.from)
 				return one.left + (at - double(one.from)) / double(one.to - one.from) * (one.right - one.left);
 		return -1;
+	}
+	/* As x_of, and past the last segment at its scale: a range or a marker
+	 * may stand where no track is laid. */
+	double x_at(double at) const {
+		const double x = x_of(at);
+		if (x >= 0 || segments.empty()) return x;
+		const segment *last = &segments.front();
+		for (const segment &one : segments)
+			if (one.to > last->to) last = &one;
+		if (last->to <= last->from) return -1;
+		return last->right + (at - double(last->to)) / double(last->to - last->from) * (last->right - last->left);
 	}
 
 protected:
@@ -248,18 +271,41 @@ protected:
 		const int x = int(event->position().x());
 		const int clock_left = clock_said.isEmpty() ? clock_right() : clock_right() - (fontMetrics().horizontalAdvance(clock_said) + 8);
 		if (on_press && event->button() == Qt::LeftButton && x < clock_left) {
+			m_pressed_x = x;
+			m_dragging = false;
 			on_press(mapToParent(QPoint(x, 0)).x());
 			event->accept();
 			return;
 		}
+		m_pressed_x = -1;
 		QWidget::mousePressEvent(event);
+	}
+	/* Dragged past a drag's distance: a range from where it was pressed. */
+	void mouseMoveEvent(QMouseEvent *event) override {
+		if (m_pressed_x < 0 || !(event->buttons() & Qt::LeftButton) || !on_drag) return QWidget::mouseMoveEvent(event);
+		const int x = int(event->position().x());
+		if (!m_dragging && std::abs(x - m_pressed_x) < QApplication::startDragDistance()) return;
+		m_dragging = true;
+		on_drag(mapToParent(QPoint(m_pressed_x, 0)).x(), mapToParent(QPoint(x, 0)).x(), false);
+		event->accept();
+	}
+	void mouseReleaseEvent(QMouseEvent *event) override {
+		if (m_pressed_x < 0 || event->button() != Qt::LeftButton) return QWidget::mouseReleaseEvent(event);
+		const int from = m_pressed_x, x = int(event->position().x());
+		m_pressed_x = -1;
+		if (m_dragging && on_drag) on_drag(mapToParent(QPoint(from, 0)).x(), mapToParent(QPoint(x, 0)).x(), true);
+		else if (!m_dragging && on_click) on_click();
+		m_dragging = false;
+		event->accept();
 	}
 	void resizeEvent(QResizeEvent *event) override {
 		QWidget::resizeEvent(event);
-		if (right) {
-			/* As wide as a finger's least where it is one. */
-			const int wide = right->sizeHint().expandedTo(right->minimumSize()).width();
-			right->setGeometry(width() - wide, 0, wide, height());
+		int edge = width();
+		for (QWidget *one : rights) {
+			if (one->isHidden()) continue;
+			const int wide = one->sizeHint().expandedTo(one->minimumSize()).width();
+			edge -= wide;
+			one->setGeometry(edge, 0, wide, height());
 		}
 	}
 	void mouseDoubleClickEvent(QMouseEvent *event) override {
@@ -275,6 +321,7 @@ protected:
 		segments.clear();
 		period = 0;
 		now = -1;
+		range_from = range_to = -1;
 		clock.clear();
 		clock_heard.clear();
 		place.clear();
@@ -293,6 +340,20 @@ protected:
 		QColor faint = ink;
 		faint.setAlphaF(0.45f);
 		const int h = height();
+		/* The range under the marks, the highlight's colour, faint, its
+		 * edges whole. */
+		if (range_to > range_from && range_from >= 0) {
+			const double left = x_at(range_from), right_edge = x_at(range_to);
+			QColor shade = palette().color(QPalette::Highlight);
+			shade.setAlphaF(0.3f);
+			painter.fillRect(QRectF(left, 0, std::max(1.0, right_edge - left), h), shade);
+			painter.setPen(palette().color(QPalette::Highlight));
+			painter.drawLine(QPointF(left, 0), QPointF(left, h));
+			painter.drawLine(QPointF(right_edge, 0), QPointF(right_edge, h));
+			setProperty("range_x", QPointF(left, right_edge));
+		} else {
+			setProperty("range_x", QVariant());
+		}
 		const QFontMetrics metrics = fontMetrics();
 		QVariantList bars, labels, long_ticks;
 		/* Nothing said under the set's clock, which covers the right. */
@@ -391,6 +452,8 @@ protected:
 
 private:
 	bool m_touch = false;
+	int m_pressed_x = -1;      /* a press that may become a range, across it */
+	bool m_dragging = false;
 };
 
 /*
@@ -1016,7 +1079,37 @@ snurra_node::snurra_node(QWidget *parent) : QWidget(parent) {
 	m_snap_button->setPopupMode(QToolButton::DelayedPopup);
 	m_snap_grid = snap_grid_kept();
 	show_snap();
-	bars->right = m_snap_button;
+	/* Looping the range, by the snap: Ableton's loop switch by its
+	 * arrangement's ruler, Audacity's by its transport. */
+	m_loop_button = new QToolButton(bars);
+	m_loop_button->setObjectName(QStringLiteral("snurra-loop-button"));
+	m_loop_button->setCheckable(true);
+	m_loop_button->setAutoRaise(true);
+	m_loop_button->setFocusPolicy(Qt::TabFocus);
+	m_loop_button->setFont(bars->font());
+	m_loop_button->setText(tr("loop", "the ruler's button: looping the range"));
+	m_loop_button->setAccessibleName(tr("Loop the range"));
+	m_loop_button->setToolTip(tr("Loop the range: drawn along the ruler, or with Shift on the lanes, it plays again from its start as its end is reached."));
+	if (bars->touch()) {
+		m_loop_button->setMinimumSize(snurra_tile::TOUCH, snurra_tile::TOUCH);
+		m_loop_button->setAutoRaise(false);
+		snurra_take_fingers(m_loop_button, true);
+	}
+	connect(m_loop_button, &QToolButton::toggled, this, [this](bool on) { set_looping(on); });
+	bars->rights = { m_snap_button, m_loop_button };
+	/* Dragged along, a range; pressed and let go, none -- the press has
+	 * put the playhead there, as Audacity's click on its timeline does. */
+	bars->on_drag = [this](int from_x, int to_x, bool done) { draw_range(from_x, to_x, done); };
+	bars->on_click = [this] {
+		if (has_range()) set_range(-1, -1);
+	};
+	/* Over the lanes, the range shaded as on the ruler; no press of its
+	 * own. */
+	m_range_shade = new QWidget(this);
+	m_range_shade->setObjectName(QStringLiteral("snurra-range-shade"));
+	m_range_shade->setAttribute(Qt::WA_TransparentForMouseEvents);
+	m_range_shade->setAttribute(Qt::WA_StyledBackground);
+	m_range_shade->hide();
 	/* The lanes' strips at the left, the timeline beside them: the ruler
 	 * and the lanes start where the strips end, so its scale is the
 	 * lanes' alone. Room kept for the strips by a spacer in each row, the
@@ -1279,6 +1372,10 @@ snurra_tile *snurra_node::add_tile(const snurra_tile_state &state, bool held) {
 #endif
 	connect(tile, &snurra_tile::seek_requested, this, &snurra_node::seek_group);
 	connect(tile, &snurra_tile::shift_requested, this, &snurra_node::shift_lane);
+	connect(tile, &snurra_tile::trim_requested, this, &snurra_node::trim);
+	connect(tile, &snurra_tile::range_requested, this, [this](snurra_tile *, double from_x, double to_x, bool done) {
+		draw_range(mapFromGlobal(QPointF(from_x, 0)).x(), mapFromGlobal(QPointF(to_x, 0)).x(), done);
+	});
 	connect(tile, &snurra_tile::fade_set, this, [this](snurra_tile *fading, bool in, qint64 length_us, bool done) {
 		cross_fade(fading, in, length_us, done);
 		if (done) edited(in ? "a fade in" : "a fade out");
@@ -1314,7 +1411,8 @@ snurra_tile *snurra_node::add_tile(const snurra_tile_state &state, bool held) {
 		leave_if_empty();
 	});
 	m_tiles.append(tile);
-	forget_edits("a track came");
+	m_track_ids.insert(tile, m_next_track_id++);
+	if (!m_restoring) forget_edits("a track came");
 	place_tiles();
 	return tile;
 }
@@ -1745,6 +1843,7 @@ void snurra_node::update_strips() {
 /* Each strip beside its lane: as high as the lane's tiles, where they
  * are -- once the grid has placed them. */
 void snurra_node::place_strips() {
+	show_range();
 	if (!m_strip_room->isHidden()) m_strip_room->raise();
 	/* Zoomed, the window's margins beside the lanes cover what is
 	 * scrolled past them, as the strips' column does: a sliver of every
@@ -2357,7 +2456,8 @@ void snurra_node::remove_tile(snurra_tile *tile) {
 /* Out of the window, its deck left to whoever retires it. */
 void snurra_node::drop_tile(snurra_tile *tile) {
 	m_following.remove(tile);
-	if (m_tiles.contains(tile)) forget_edits("a track went");
+	if (m_tiles.contains(tile) && !m_restoring) forget_edits("a track went");
+	m_track_ids.remove(tile);
 	if (tile->playing()) m_stopped = true;   /* gone, not ended */
 	/* A lane's first going: the lane keeps its begin, and its train closes
 	 * up behind it as from the timeline's start -- the next tile takes it. */
@@ -2515,6 +2615,7 @@ void snurra_node::run_trains() {
 		}
 	}
 	follow_playhead();
+	run_loop();
 	/* Each lane's meter, from what its tracks added since the last tick. */
 	if (!m_strips.isEmpty()) {
 		const QList<int> order = rows();
@@ -2600,7 +2701,12 @@ void snurra_node::run_trains() {
 		}
 		const double gone = fade_us > 0 ? std::clamp(double(into_us) / double(fade_us), 0.0, 1.0) : 1.0;
 		const qint64 left_us = std::max<qint64>(0, fade_us - into_us);
-		next->deck()->start_at(int64_t(std::llround(double(snurra_us_to_frames(into_us, rate)) * next->deck()->tempo())), begin);
+		/* From its part's start -- a split's second, a start trimmed, a
+		 * mix's tune -- and its nudge (offset_us has both), as the timeline
+		 * counts it: from its file's start, a part's next came in with the
+		 * sound before its part. */
+		const int64_t first_frame = snurra_us_to_frames(next->offset_us(), rate);
+		next->deck()->start_at(std::max<int64_t>(0, first_frame) + int64_t(std::llround(double(snurra_us_to_frames(into_us, rate)) * next->deck()->tempo())), begin);
 		/* Not where a hand crossed them, which both envelopes hold. */
 		const bool faded = !next->state().hand_faded;
 		if (faded) next->deck()->fade(begin, left_us, float(gone), 1, true);
@@ -2758,6 +2864,430 @@ void snurra_node::add_snap_grids(QMenu *menu) {
 			if (!m_snap) set_snap(true, true);
 		});
 	}
+}
+
+/* ---- a range, a loop, a split, a trim (sec 3b) ------------------------- */
+
+bool snurra_node::ruler_grid(double &first, double &period) const {
+	const QList<snurra_tile *> all = ordered();
+	if (all.isEmpty()) return false;
+	/* Bars from the first track with beats: a beatless one put on top took
+	 * the bars away from every lane (2026-12-23). */
+	snurra_tile *leader = all.first();
+	for (snurra_tile *tile : all)
+		if (tile->beats().valid()) {
+			leader = tile;
+			break;
+		}
+	const snurra_beat_grid grid = leader->beats();
+	if (!grid.valid() || grid.rate <= 0) return false;
+	const double scale = double(m_engine->rate()) / grid.rate;
+	const double tempo = std::max(0.01, double(leader->deck()->tempo()));
+	const double offset = double(snurra_us_to_frames(leader->offset_us(), m_engine->rate()));
+	period = grid.period * scale / tempo;
+	first = double(lane_start(leader)) + (grid.first * scale - offset) / tempo;
+	return period > 0;
+}
+
+int64_t snurra_node::snapped_time(int64_t time) const {
+	double first = 0, period = 0;
+	if (!m_snap || !ruler_grid(first, period)) return time;
+	const double unit = period * snap_beats();
+	return std::max<int64_t>(0, std::llround(first + std::round((double(time) - first) / unit) * unit));
+}
+
+double snurra_node::timeline_x(int64_t time) const {
+	struct segment {
+		int64_t from, to;
+		double left, right;
+	};
+	std::vector<segment> segments;
+	for (int row : rows()) {
+		const QList<snurra_tile *> tiles = lane(row);
+		for (int i = 0; i < tiles.size(); ++i) {
+			snurra_tile *tile = tiles.at(i);
+			const int64_t from = lane_start(tile);
+			const int64_t to = i + 1 < tiles.size() ? lane_start(tiles.at(i + 1)) : from + timeline_length(tile);
+			if (to > from) segments.push_back({ from, to, double(tile->x()), double(tile->x() + tile->width()) });
+		}
+	}
+	if (segments.empty()) return -1;
+	for (const segment &one : segments)
+		if (time >= one.from && time <= one.to) return one.left + double(time - one.from) / double(one.to - one.from) * (one.right - one.left);
+	const segment *first = &segments.front(), *last = &segments.front();
+	for (const segment &one : segments) {
+		if (one.from < first->from) first = &one;
+		if (one.to > last->to) last = &one;
+	}
+	/* Before the first track: the lead from the set's start, as laid. */
+	if (time < first->from && m_lanes) {
+		const double origin = double(m_lanes->geometry().left() - m_lanes->scroll);
+		if (first->from <= 0) return origin;
+		return origin + double(time) / double(first->from) * (first->left - origin);
+	}
+	return last->right + double(time - last->to) / double(last->to - last->from) * (last->right - last->left);
+}
+
+/* A range drawn by the hand, from `from_x` to `to_x` across the window:
+ * either way, onto the snap's grid where snapping is on. */
+void snurra_node::draw_range(double from_x, double to_x, bool done, bool snap) {
+	if (m_tiles.isEmpty()) return;
+	int64_t a = std::max<int64_t>(0, time_at_x(int(std::lround(from_x)))), b = std::max<int64_t>(0, time_at_x(int(std::lround(to_x))));
+	if (snap) {
+		a = snapped_time(a);
+		b = snapped_time(b);
+	}
+	if (a > b) std::swap(a, b);
+	set_range(a, b);
+	if (done) qCInfo(node_log, "a range drawn by the hand: %.3f s to %.3f s", double(m_range_from) / m_engine->rate(), double(m_range_to) / m_engine->rate());
+}
+
+void snurra_node::set_range(int64_t from, int64_t to) {
+	if (to <= from || from < 0) from = to = -1;
+	if (from == m_range_from && to == m_range_to) return;
+	m_range_from = from;
+	m_range_to = to;
+	m_loop_jump_at = 0;
+	qCDebug(node_log, "the range %s", has_range() ? qPrintable(QStringLiteral("%1 s to %2 s").arg(double(from) / m_engine->rate(), 0, 'f', 3).arg(double(to) / m_engine->rate(), 0, 'f', 3))
+	                                              : "taken away");
+	show_range();
+	if (m_ruler) m_ruler->update();
+}
+
+/* Over the lanes, from its start to its end, cut to their room. */
+void snurra_node::show_range() {
+	if (!m_range_shade) return;
+	const QRect room = m_lanes ? m_lanes->geometry() : QRect();
+	if (!has_range() || !room.isValid() || m_tiles.isEmpty()) {
+		m_range_shade->hide();
+		return;
+	}
+	const double left = std::max(double(room.left()), timeline_x(m_range_from));
+	const double right = std::min(double(room.right() + 1), timeline_x(m_range_to));
+	if (right <= left) {
+		m_range_shade->hide();
+		return;
+	}
+	QColor shade = palette().color(QPalette::Highlight);
+	m_range_shade->setStyleSheet(QStringLiteral("#snurra-range-shade { background: rgba(%1, %2, %3, 50); border-left: 1px solid %4; border-right: 1px solid %4; }")
+	                                     .arg(shade.red())
+	                                     .arg(shade.green())
+	                                     .arg(shade.blue())
+	                                     .arg(shade.name()));
+	m_range_shade->setGeometry(QRect(QPoint(int(std::lround(left)), room.top()), QPoint(int(std::lround(right)) - 1, room.bottom())));
+	m_range_shade->show();
+	m_range_shade->raise();
+	/* Under the strips' column, which covers what is scrolled past it. */
+	if (!m_strip_room->isHidden()) m_strip_room->raise();
+	for (snurra_lane_strip *strip : m_strips) strip->raise();
+}
+
+void snurra_node::set_looping(bool on) {
+	if (m_loop_button && m_loop_button->isChecked() != on) {
+		const QSignalBlocker hold(m_loop_button);
+		m_loop_button->setChecked(on);
+	}
+	if (on == m_loop) return;
+	m_loop = on;
+	m_loop_jump_at = 0;
+	m_loop_inside = false;
+	qCInfo(node_log, "looping the range %s%s", on ? "on" : "off", on && !has_range() ? ", with no range yet" : "");
+}
+
+/*
+ * Looping (the evaluation of 2026-12-24: rekordbox's, Ableton's and
+ * Audacity's play a range round): with the playhead in the range, its end
+ * is heard and the group goes on from its start on that very moment, every
+ * lane where the time falls in it -- set ahead on the shared clock, as a
+ * jump of bars is, so nothing is skipped or heard twice. A playhead past
+ * the range plays on; one before it plays into it, and round.
+ */
+void snurra_node::run_loop() {
+	if (!m_loop || !has_range() || follows_decks()) {
+		m_loop_inside = false;
+		return;
+	}
+	bool playing = false;
+	for (snurra_tile *tile : m_tiles) playing = playing || tile->playing();
+	const qint64 now = snurra_clock_us();
+	if (!playing || now < m_loop_jump_at) {
+		if (!playing) m_loop_inside = false;
+		return;
+	}
+	const int rate = m_engine->rate();
+	const int64_t time = ruler_now();
+	const bool inside = time >= m_range_from && time < m_range_to;
+	/* Missed by a late tick: its end gone by, the playhead just past it. */
+	const bool missed = !inside && m_loop_inside && time >= m_range_to && time < m_range_to + rate / 2;
+	m_loop_inside = inside;
+	if (!inside && !missed) return;
+	const qint64 left_us = qint64(snurra_frames_to_us(m_range_to - time, rate));
+	const qint64 least_us = m_engine->latency_us() + 50000;   /* what a start on the clock needs */
+	constexpr qint64 TICKS_US = 250000;                       /* two ticks' room, and a little */
+	if (!missed && left_us > least_us + TICKS_US) return;
+	const qint64 at = now + std::max(left_us, least_us);
+	if (missed || left_us < least_us)
+		qCInfo(node_log, "the range's end came %lld ms before a jump could be set: back to its start %lld ms late", (long long)(least_us - left_us) / 1000,
+		       (long long)(least_us - left_us) / 1000);
+	qCDebug(node_log, "the range's end heard in %lld ms: the group back to %.3f s then", (long long)(at - now) / 1000, double(m_range_from) / rate);
+	m_loop_jump_at = at;
+	jump_group_at(m_range_from, at);
+}
+
+void snurra_node::jump_group_at(int64_t time, qint64 at_us) {
+	m_stopped = false;
+	m_held_time = -1;
+	m_following.clear();
+	for (int row : rows()) {
+		int64_t frame = 0, wait = 0;
+		snurra_tile *chosen = lane_at(row, time, frame, &wait);
+		for (snurra_tile *tile : lane(row)) {
+			if (tile == chosen) {
+				tile->play_from(frame, at_us + snurra_frames_to_us(wait, m_engine->rate()));
+				continue;
+			}
+			if (!tile->playing()) continue;
+			/* Heard to the moment, then silent, and stopped once it is. */
+			tile->deck()->fade(at_us, 1000, 1, 0);
+			QPointer<snurra_tile> going = tile;
+			const qint64 set_for = m_loop_jump_at;
+			QTimer::singleShot(int(std::max<qint64>(0, at_us - snurra_clock_us()) / 1000) + 30, this, [this, going, set_for] {
+				if (going && m_loop_jump_at == set_for && going->playing()) {
+					going->set_playing(false);
+					going->deck()->fade(0, 0, 1, 1);
+				}
+			});
+		}
+	}
+}
+
+/* ---- the split -------------------------------------------------------- */
+
+/*
+ * A track split at timeline frame `time` (the evaluation of 2026-12-24:
+ * Ableton's split, Audacity's and rekordbox's edit mode cut a clip where
+ * the playhead stands): two tiles of one train, the first ending there and
+ * the second beginning there in its file, crossing over nothing -- so
+ * heard as one -- each with its part of the envelope, the value at the
+ * cut on both sides of it, so its fades go each with its own. Not where
+ * the time is not inside it, nor a player in a tile, whose inner tracks
+ * have no one place to cut.
+ */
+snurra_tile *snurra_node::split(snurra_tile *tile, int64_t time) {
+	const int rate = m_engine->rate();
+	const int64_t start = lane_start(tile), length = timeline_length(tile);
+	const int64_t margin = rate / 20;   /* no slivers: a twentieth of a second */
+	if (time <= start + margin || time >= start + length - margin) {
+		qCDebug(node_log, "%s not split: %.3f s is not inside it (%.3f s to %.3f s)", qPrintable(tile->title()), double(time) / rate,
+		        double(start) / rate, double(start + length) / rate);
+		return nullptr;
+	}
+	if (!tile->state().player.empty()) {
+		qCInfo(node_log, "%s not split: a player in a tile is cut nowhere", qPrintable(tile->title()));
+		return nullptr;
+	}
+	const double tempo = std::max(0.01, double(tile->deck()->tempo()));
+	const int64_t frame = std::llround(double(time - start) * tempo) + snurra_us_to_frames(tile->offset_us(), rate);
+	const qint64 cut_us = qint64(snurra_frames_to_us(frame, rate));
+	const snurra_tile_state was = tile->state();
+	if (cut_us <= was.from_us || cut_us >= was.duration_us) {
+		qCInfo(node_log, "%s not split: the cut at %.3f s of its file is outside its part", qPrintable(tile->title()), double(cut_us) / 1e6);
+		return nullptr;
+	}
+	/* The envelope's value at the cut, straight lines in amplitude
+	 * between its points, holding before the first and after the last. */
+	const QList<QPair<qint64, float>> envelope = was.envelope;
+	QList<QPair<qint64, float>> before, after;
+	if (!envelope.isEmpty()) {
+		float at = envelope.first().second;
+		for (int i = 0; i < envelope.size(); ++i) {
+			if (envelope.at(i).first <= cut_us) at = envelope.at(i).second;
+			if (envelope.at(i).first <= cut_us && i + 1 < envelope.size() && envelope.at(i + 1).first > cut_us) {
+				const double t = double(cut_us - envelope.at(i).first) / double(std::max<qint64>(1, envelope.at(i + 1).first - envelope.at(i).first));
+				at = float(envelope.at(i).second + (envelope.at(i + 1).second - envelope.at(i).second) * t);
+			}
+		}
+		for (const auto &point : envelope) {
+			if (point.first < cut_us) before << point;
+			if (point.first > cut_us) after << point;
+		}
+		before << qMakePair(cut_us, at);
+		after.prepend(qMakePair(cut_us, at));
+	}
+	snurra_tile_state second = was;
+	second.from_us = cut_us;
+	second.end_us = was.end_us;
+	second.envelope = after;
+	second.overlap_us = 0;   /* crossing nothing: heard as one */
+	second.hand_faded = false;
+	second.lane_start_us = 0;
+	second.lane_level = 100;
+	second.lane_muted = second.lane_solo = false;
+	second.lane_pan = 0;
+	second.controls = false;
+	second.playing = false;
+	second.position_us = cut_us;
+	second.sampled_at_us = snurra_clock_us();
+	second.cue_us = -1;
+	second.row = tile->row();
+	second.column = tile->column() + 1;
+	/* The train after it moved along a place. */
+	for (snurra_tile *later : lane(tile->row()))
+		if (later->column() > tile->column()) later->set_place(later->row(), later->column() + 1);
+	tile->set_envelope(before);
+	tile->set_end_us(cut_us);
+	m_restoring = true;
+	snurra_tile *made = add_tile(second);
+	m_restoring = false;
+	m_edit_made.insert(track_id(made));
+	qCInfo(node_log, "%s split at %.3f s of its file, %.3f s of the set: a second tile from there", qPrintable(tile->title()), double(cut_us) / 1e6,
+	       double(time) / rate);
+	return made;
+}
+
+int snurra_node::split_at_playhead(snurra_tile *only) {
+	const int64_t time = ruler_now();
+	if (time < 0 || m_tiles.isEmpty() || follows_decks()) {
+		qCDebug(node_log, "nothing split: %s", follows_decks() ? "the decks' tracks are theirs" : "no playhead");
+		return 0;
+	}
+	auto under = [this, time](snurra_tile *tile) {
+		const int64_t start = lane_start(tile);
+		return time > start && time < start + timeline_length(tile);
+	};
+	QList<snurra_tile *> cut;
+	if (only) cut << only;
+	else if (m_current && m_tiles.contains(m_current) && under(m_current)) cut << m_current.data();
+	else
+		for (int row : rows())
+			for (snurra_tile *tile : lane(row))
+				if (under(tile)) {
+					cut << tile;
+					break;
+				}
+	m_pressed = arrangement();
+	int made = 0;
+	for (snurra_tile *tile : cut)
+		if (split(tile, time)) ++made;
+	if (made == 0) return 0;
+	place_tiles();
+	timing_changed();
+	edited(made == 1 ? "a track split" : "tracks split");
+	for (snurra_tile *tile : cut)
+		for (snurra_tile *one : lane(tile->row()))
+			qCDebug(node_log, "lane %d after the split: %s, place %d, from %.3f s of its file, in at %.3f s for %.3f s", one->row(), qPrintable(one->title()),
+			        one->column(), double(one->from_us()) / 1e6, double(lane_start(one)) / m_engine->rate(), double(timeline_length(one)) / m_engine->rate());
+	/* Heard from the second at once, as a lane let go is: the first ends at
+	 * the cut, which is where the playhead already is. */
+	snurra_tile *clock = nullptr;
+	for (snurra_tile *tile : m_tiles)
+		if (tile->playing()) clock = tile;
+	if (clock) start_group_at(time, true);
+	return made;
+}
+
+/* ---- the trim --------------------------------------------------------- */
+
+/*
+ * A track's start or end pulled in or out by its handle at a lower corner
+ * (the evaluation of 2026-12-24: an arranger trims a clip by its edges):
+ * what is heard stays where it is on the timeline, the edge alone moving,
+ * as Ableton's and Audacity's clips trim. A lane's first track's start
+ * moves the lane's begin with it; inside a train an edge is the crossing
+ * with the track beside it, so it is pulled in only as far as that
+ * crossing goes -- to none, the two then heard one after the other -- and
+ * out as far as the train lets them cross. Onto the snap's grid where
+ * snapping is on, Shift doing the other; the fades go with the edges.
+ */
+void snurra_node::trim(snurra_tile *tile, bool start, double pixels, bool done, bool snap) {
+	snap = m_snap == snap;
+	const QList<snurra_tile *> tiles = lane(tile->row());
+	const int i = int(tiles.indexOf(tile));
+	if (i < 0) return;
+	snurra_tile *before = i > 0 ? tiles.at(i - 1) : nullptr;
+	snurra_tile *next = i + 1 < tiles.size() ? tiles.at(i + 1) : nullptr;
+	const int rate = m_engine->rate();
+	const double tempo = std::max(0.01, double(tile->deck()->tempo()));
+	const qint64 whole_us = tile->deck()->whole_length() > 0 ? qint64(snurra_frames_to_us(tile->deck()->whole_length(), rate)) : tile->state().duration_us;
+	if (m_trim.tile != tile || m_trim.start != start) {
+		m_trim = trim_t();
+		m_trim.tile = tile;
+		m_trim.start = start;
+		m_trim.from_us = tile->from_us();
+		m_trim.end_us = tile->state().end_us > 0 ? tile->state().end_us : whole_us;
+		m_trim.lane_start_us = tiles.first()->lane_start_us();
+		m_trim.overlap_us = before ? qint64(snurra_frames_to_us(overlap(before, tile), rate)) : 0;
+		m_trim.next_overlap_us = next ? qint64(snurra_frames_to_us(overlap(tile, next), rate)) : -1;
+		m_trim.edge = start ? lane_start(tile) : lane_start(tile) + timeline_length(tile);
+		m_trim.per_frame = double(std::max(1, tile->width())) / double(std::max<int64_t>(1, timeline_length(tile)));
+		m_trim.fade_in_us = tile->fade_in_us();
+		m_trim.fade_out_us = tile->fade_out_us();
+		const qint64 duration = tile->state().duration_us;
+		for (const auto &point : tile->envelope()) {
+			const bool in_fade = m_trim.fade_in_us > 0 && point.first <= m_trim.from_us + m_trim.fade_in_us + 1;
+			const bool out_fade = m_trim.fade_out_us > 0 && point.first >= duration - m_trim.fade_out_us - 1;
+			if (!in_fade && !out_fade) m_trim.middle << point;
+		}
+		/* The scale held through the drag, as a lane's move holds it. */
+		m_shift_row = tile->row();
+		m_shift_laid = m_lanes->laid_width(m_lanes->room);
+		m_shift_frames = m_timeline_frames;
+		qCDebug(node_log, "%s: its %s's handle taken, at %.3f s of its file", qPrintable(tile->title()), start ? "start" : "end",
+		        double(start ? m_trim.from_us : m_trim.end_us) / 1e6);
+	}
+	/* The pointer's pixels as time out, at the scale as it was pressed,
+	 * and as the track's own time at its tempo. */
+	const int64_t moved = std::llround(pixels / std::max(1e-9, m_trim.per_frame));
+	int64_t edge = m_trim.edge + moved;
+	if (snap) edge = snapped_time(edge);
+	const qint64 least_us = 100000;   /* a tenth of a second left at least */
+	auto track_us = [&](int64_t frames_out) { return qint64(snurra_frames_to_us(std::llround(double(frames_out) * tempo), rate)); };
+	if (start) {
+		qint64 from = m_trim.from_us + track_us(edge - m_trim.edge);
+		qint64 low = 0, high = m_trim.end_us - least_us;
+		/* A lane's first: its begin no earlier than the set's start. */
+		if (!before) low = std::max(low, m_trim.from_us - qint64(double(m_trim.lane_start_us) * tempo));
+		/* Inside a train: no further in than the crossing goes. */
+		else high = std::min(high, m_trim.from_us + qint64(double(m_trim.overlap_us) * tempo));
+		const qint64 wanted = from;
+		from = std::clamp(from, std::min(low, high), high);
+		if (from != wanted)
+			qCDebug(node_log, "%s: its start held at %.3f s of its file, %.3f s asked: %s", qPrintable(tile->title()), double(from) / 1e6, double(wanted) / 1e6,
+			        from == high ? (before ? "the crossing with the track before goes no further" : "a tenth of a second is left") : "the set's start");
+		const qint64 by_out = qint64(double(from - m_trim.from_us) / tempo);
+		tile->set_from_us(from);
+		if (!before) tiles.first()->set_lane_start_us(m_trim.lane_start_us + by_out);
+		else tile->set_overlap_us(std::max<qint64>(0, m_trim.overlap_us - by_out));
+	} else {
+		qint64 end = m_trim.end_us + track_us(edge - m_trim.edge);
+		qint64 low = tile->from_us() + least_us, high = whole_us;
+		/* Before a train's next: no further in than their crossing goes. */
+		if (next) low = std::max(low, m_trim.end_us - qint64(double(m_trim.next_overlap_us) * tempo));
+		const qint64 wanted = end;
+		end = std::clamp(end, low, std::max(low, high));
+		if (end != wanted)
+			qCDebug(node_log, "%s: its end held at %.3f s of its file, %.3f s asked: %s", qPrintable(tile->title()), double(end) / 1e6, double(wanted) / 1e6,
+			        end == high ? "its file's end" : next ? "the crossing with the track after goes no further" : "a tenth of a second is left");
+		const qint64 by_out = qint64(double(end - m_trim.end_us) / tempo);
+		tile->set_end_us(end >= whole_us ? -1 : end);
+		if (next) next->set_overlap_us(std::max<qint64>(0, m_trim.next_overlap_us + by_out));
+	}
+	/* The fades as long as they were, from the edges as they now are. */
+	tile->set_envelope(m_trim.middle);
+	if (m_trim.fade_in_us > 0) tile->set_fade(true, std::min(m_trim.fade_in_us, tile->shown_us() / 2));
+	if (m_trim.fade_out_us > 0) tile->set_fade(false, std::min(m_trim.fade_out_us, tile->shown_us() / 2));
+	cross_again(tile->row());
+	if (!done) return;
+	qCInfo(node_log, "%s trimmed: from %.3f s to %s of its file", qPrintable(tile->title()), double(tile->from_us()) / 1e6,
+	       tile->state().end_us > 0 ? qPrintable(QStringLiteral("%1 s").arg(double(tile->state().end_us) / 1e6, 0, 'f', 3)) : "its end");
+	m_trim = trim_t();
+	m_shift_row = -1;
+	release_scale();
+	edited(start ? "a track's start trimmed" : "a track's end trimmed");
+	snurra_tile *clock = nullptr;
+	for (snurra_tile *other : m_tiles)
+		if (other->playing()) clock = other;
+	if (clock) start_group_at(group_time(clock), true);
 }
 
 bool snurra_node::play_on_kept() {
@@ -3044,7 +3574,10 @@ void snurra_node::seek_timeline(int64_t time) {
 	/* Paused: each lane held where the time falls in it. */
 	for (int row : rows()) {
 		int64_t frame = 0;
-		if (snurra_tile *tile = lane_at(row, time, frame)) tile->hold_at(frame);
+		if (snurra_tile *tile = lane_at(row, time, frame)) {
+			qCDebug(node_log, "paused, lane %d held at %.3f s of %s", row, double(frame) / m_engine->rate(), qPrintable(tile->title()));
+			tile->hold_at(frame);
+		}
 	}
 }
 
@@ -4356,6 +4889,21 @@ void snurra_node::contextMenuEvent(QContextMenuEvent *event) {
 		QMenu *grids = menu.addMenu(tr("Snap to", "the snap's grid"));
 		grids->setObjectName(QStringLiteral("snurra-snap-grid"));
 		add_snap_grids(grids);
+		/* The split, the range and its loop, an arranger's Edit menu's. */
+		QAction *cut = menu.addAction(with_keys(over ? tr("Split this track at the playhead") : tr("Split at the playhead"), QKeySequence(Qt::CTRL | Qt::Key_E)));
+		cut->setObjectName(QStringLiteral("snurra-split"));
+		connect(cut, &QAction::triggered, this, [this, over] { split_at_playhead(over); });
+		QAction *loop = menu.addAction(tr("Loop the range"));
+		loop->setObjectName(QStringLiteral("snurra-loop"));
+		loop->setToolTip(m_loop_button ? m_loop_button->toolTip() : QString());
+		loop->setCheckable(true);
+		loop->setChecked(m_loop);
+		connect(loop, &QAction::triggered, this, [this](bool on) { set_looping(on); });
+		if (has_range()) {
+			QAction *clear = menu.addAction(tr("Take the range away"));
+			clear->setObjectName(QStringLiteral("snurra-clear-range"));
+			connect(clear, &QAction::triggered, this, [this] { set_range(-1, -1); });
+		}
 		menu.addSeparator();
 	}
 	QAction *onward = menu.addAction(tr("Play on through the folder"));
@@ -5327,23 +5875,11 @@ void snurra_node::fill_ruler(snurra_ruler &made) const {
 		const double origin = double(m_lanes->geometry().left() - m_lanes->scroll - made.x());
 		if (first.from > 0 && first.left > origin) made.segments.push_back({ 0, first.from, origin, first.left });
 	}
-	const QList<snurra_tile *> all = ordered();
-	if (all.isEmpty()) return;
-	/* Bars from the first track with beats: a beatless one put on top took
-	 * the bars away from every lane (2026-12-23). */
-	snurra_tile *leader = all.first();
-	for (snurra_tile *tile : all)
-		if (tile->beats().valid()) {
-			leader = tile;
-			break;
-		}
-	const snurra_beat_grid grid = leader->beats();
-	if (grid.valid() && grid.rate > 0) {
-		const double scale = double(m_engine->rate()) / grid.rate;
-		const double tempo = std::max(0.01, double(leader->deck()->tempo()));
-		const double offset = double(snurra_us_to_frames(leader->offset_us(), m_engine->rate()));
-		made.period = grid.period * scale / tempo;
-		made.first = double(lane_start(leader)) + (grid.first * scale - offset) / tempo;
+	if (m_tiles.isEmpty()) return;
+	double first = 0, period = 0;
+	if (ruler_grid(first, period)) {
+		made.period = period;
+		made.first = first;
 	}
 	made.now = ruler_now();
 	/* The set's own clock (the evaluation of 2026-12-24: no clock said
@@ -5466,6 +6002,10 @@ snurra_node::arrangement_t snurra_node::arrangement() const {
 	for (snurra_tile *tile : m_tiles) {
 		arrangement_t::track_t one;
 		one.tile = tile;
+		one.id = track_id(tile);
+		one.state = tile->state();
+		one.from_us = tile->from_us();
+		one.end_us = tile->state().end_us;
 		one.row = tile->row();
 		one.column = tile->column();
 		one.lane_start_us = tile->lane_start_us();
@@ -5489,34 +6029,62 @@ bool snurra_node::restore(const arrangement_t &to) {
 	 * and renumbering them would guess an arrangement nobody had. The
 	 * stacks are emptied as tracks come and go (forget_edits); this is the
 	 * guard behind that. */
-	QSet<snurra_tile *> then;
-	for (const arrangement_t::track_t &one : to.tracks) then.insert(one.tile.data());
-	if (then.contains(nullptr) || then != QSet<snurra_tile *>(m_tiles.cbegin(), m_tiles.cend())) {
-		qCWarning(node_log, "an undo step of %lld tracks not restored: the window has %lld others now", (long long)to.tracks.size(),
-		          (long long)m_tiles.size());
-		return false;
+	/* By each track's number: a track an edit made (a split's second) is
+	 * taken away where the step has none of it, and made again, the same
+	 * number, where the step has it and the window does not. */
+	QSet<int> then, now;
+	for (const arrangement_t::track_t &one : to.tracks) then.insert(one.id);
+	for (snurra_tile *tile : m_tiles) now.insert(track_id(tile));
+	for (int id : (then - now) + (now - then))
+		if (!m_edit_made.contains(id)) {
+			qCWarning(node_log, "an undo step of %lld tracks not restored: the window has %lld others now", (long long)to.tracks.size(),
+			          (long long)m_tiles.size());
+			return false;
+		}
+	m_restoring = true;
+	for (snurra_tile *tile : QList<snurra_tile *>(m_tiles))
+		if (!then.contains(track_id(tile))) {
+			qCDebug(node_log, "%s, made by an edit, taken away by the step", qPrintable(tile->title()));
+			remove_tile(tile);
+		}
+	QHash<int, snurra_tile *> by_id;
+	for (snurra_tile *tile : m_tiles) by_id.insert(track_id(tile), tile);
+	for (const arrangement_t::track_t &one : to.tracks) {
+		if (by_id.contains(one.id)) continue;
+		snurra_tile_state again = one.state;
+		again.playing = false;
+		again.controls = false;
+		again.sampled_at_us = snurra_clock_us();
+		snurra_tile *made = add_tile(again);
+		m_track_ids.insert(made, one.id);   /* its number, as it was */
+		by_id.insert(one.id, made);
+		qCDebug(node_log, "%s, made by an edit, made again by the step", qPrintable(made->title()));
 	}
+	m_restoring = false;
 	/* The strips are not undone (a performance, not an edit): each lane
 	 * keeps its own, except where the step makes another track its first,
 	 * which takes the strip that track had as its first then. */
 	QSet<snurra_tile *> first_before;
 	for (int row : rows()) first_before.insert(lane(row).first());
 	for (const arrangement_t::track_t &one : to.tracks) {
-		snurra_tile *tile = one.tile;
+		snurra_tile *tile = by_id.value(one.id);
 		tile->set_place(one.row, one.column);
 		tile->set_lane_start_us(one.lane_start_us);
 		tile->set_overlap_us(one.overlap_us);
+		tile->set_from_us(one.from_us);
+		if (tile->state().end_us != one.end_us) tile->set_end_us(one.end_us);
 		tile->set_envelope(one.envelope);
 	}
 	for (const arrangement_t::track_t &one : to.tracks) {
-		snurra_tile *tile = one.tile;
+		snurra_tile *tile = by_id.value(one.id);
 		const bool first_now = lane(tile->row()).first() == tile;
 		if (first_now && !first_before.contains(tile)) tile->set_lane_strip(one.lane_level, one.lane_muted, one.lane_solo, one.lane_pan);
 		else if (!first_now && first_before.contains(tile)) tile->set_lane_strip(100, false, false, 0);
 	}
 	m_crossed.clear();
 	for (const auto &one : to.crossed)
-		if (one.first && m_tiles.contains(one.first.data())) m_crossed.insert(one.first.data(), one.second);
+		if (one.first && m_tiles.contains(one.first.data()) && one.second.first && m_tiles.contains(one.second.first.data()))
+			m_crossed.insert(one.first.data(), one.second);
 	place_tiles();
 	timing_changed();
 	/* Heard where it now is, at once, as a lane let go is. */
@@ -5546,7 +6114,8 @@ void snurra_node::edited(const char *what) {
 		if (a.tracks.size() != b.tracks.size() || a.crossed.size() != b.crossed.size()) return false;
 		for (int i = 0; i < a.tracks.size(); ++i) {
 			const arrangement_t::track_t &x = a.tracks.at(i), &y = b.tracks.at(i);
-			if (x.tile != y.tile || x.row != y.row || x.column != y.column || x.lane_start_us != y.lane_start_us || x.overlap_us != y.overlap_us
+			if (x.id != y.id || x.row != y.row || x.column != y.column || x.lane_start_us != y.lane_start_us || x.overlap_us != y.overlap_us
+			    || x.from_us != y.from_us || x.end_us != y.end_us
 			    || x.envelope != y.envelope || x.lane_level != y.lane_level || x.lane_muted != y.lane_muted || x.lane_solo != y.lane_solo || x.lane_pan != y.lane_pan)
 				return false;
 		}
@@ -5654,6 +6223,9 @@ void snurra_node::keyPressEvent(QKeyEvent *event) {
 		case Qt::Key_F: fit_timeline(); return;
 		case Qt::Key_Z: undo_step(!(event->modifiers() & Qt::ShiftModifier)); return;
 		case Qt::Key_Y: undo_step(false); return;
+		/* Ableton's split: the track the keys are on, where the playhead
+		 * is in it, else every lane's under the playhead. */
+		case Qt::Key_E: split_at_playhead(); return;
 		default: break;
 		}
 	}

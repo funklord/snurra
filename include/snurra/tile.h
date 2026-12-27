@@ -553,8 +553,16 @@ public:
 	/* A fade in from silence, or out to it at the end, `length_us` of the
 	 * track long (0 none): equal power, as envelope points. */
 	void set_fade(bool in, qint64 length_us);
-	/* Its fade in's length, 0 for none. */
+	/* Its fade in's length, 0 for none; and its fade out's. Of what is
+	 * shown: from a start trimmed. */
 	qint64 fade_in_us() const;
+	qint64 fade_out_us() const;
+	/* A start trimmed (sec 3b): where in its file it begins, as a part's
+	 * (tile_state.h's from_us); the waveform shown from there. */
+	void set_from_us(qint64 us);
+	qint64 from_us() const { return m_state.from_us; }
+	/* Its length from its start shown to its end, in microseconds. */
+	qint64 shown_us() const;
 	QList<QPair<qint64, float>> envelope() const { return m_state.envelope; }
 	/* A train's crossfade, drawn on the waveform: how much of the track
 	 * fades in from its start and out to its end, as fractions of it --
@@ -659,6 +667,12 @@ signals:
 	 * unless Shift is held. */
 	/* Its waveform dragged with Ctrl, by so many pixels: its lane moved. */
 	void shift_requested(snurra_tile *tile, double pixels, bool done, bool snap);
+	/* A trim's handle pulled (sec 3b): its start, or its end, so many
+	 * pixels on the screen from where it was pressed. */
+	void trim_requested(snurra_tile *tile, bool start, double pixels, bool done, bool snap);
+	/* A time range drawn on its waveform with Shift, between two places
+	 * across the screen. */
+	void range_requested(snurra_tile *tile, double from_x, double to_x, bool done);
 	/* A fade's handle pulled: the fade set on the tile, for the window to
 	 * cross another lane's out with it. */
 	void fade_set(snurra_tile *tile, bool in, qint64 length_us, bool done);
@@ -690,6 +704,7 @@ private:
 	void seek(qint64 position_us);
 	void tick();
 	void show_envelope();
+	void show_start();
 	void show_jumps();
 	int m_jump_size = 4;
 	float m_knob = 0;

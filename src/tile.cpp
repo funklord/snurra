@@ -1,6 +1,7 @@
 #include "snurra/tile.h"
 #include "qtkit/qtkit_awake.h"
 #include "qtkit/qtkit_fit.h"
+#include "qtkit/qtkit_style.h"
 #include "snurra/in_window.h"
 #include "snurra/eq_line.h"
 #include "snurra/eq_knobs.h"
@@ -391,7 +392,7 @@ public:
 	}
 
 	void set_fraction(double fraction) {
-		if (qAbs(fraction - m_fraction) * width() < 0.5) return;   /* no repaint for no pixel */
+		if (qAbs(px(fraction) - px(m_fraction)) < 0.5) return;   /* no repaint for no pixel */
 		m_fraction = fraction;
 		update();
 	}
@@ -425,7 +426,7 @@ public:
 	}
 	/* The chapter at `x`, said: "3. Name, 12:34 to 17:20"; empty for none. */
 	QString chapter_said(int x) const {
-		const double at = width() > 0 ? double(x) / width() : 0;
+		const double at = width() > 0 ? at_x(x) : 0;
 		for (int i = int(m_chapter_starts.size()) - 1; i >= 0; --i) {
 			if (at < m_chapter_starts[i]) continue;
 			const double to = i + 1 < m_chapter_starts.size() ? m_chapter_starts[i + 1] : 1.0;
@@ -496,17 +497,18 @@ public:
 	}
 	std::function<void(bool in, double fraction, bool done)> on_fade;
 	/* The fade in's length, or the fade out's, as a fraction of the track. */
+	/* Of what is shown: from a start trimmed, the fade in is from there. */
 	double fade_of(bool in) const {
 		if (m_envelope.isEmpty()) return 0;
 		if (in) {
-			if (m_envelope.first().x() > 1e-6 || m_envelope.first().y() > 0.01) return 0;
+			if (m_envelope.first().x() > m_start + 1e-6 || m_envelope.first().y() > 0.01) return 0;
 			for (const QPointF &point : m_envelope)
-				if (point.y() >= 0.99) return point.x();
+				if (point.y() >= 0.99) return std::max(0.0, (point.x() - m_start) / std::max(1e-9, 1.0 - m_start));
 			return 0;
 		}
 		if (m_envelope.last().x() < 1 - 1e-6 || m_envelope.last().y() > 0.01) return 0;
 		for (int i = int(m_envelope.size()) - 1; i >= 0; --i)
-			if (m_envelope.at(i).y() >= 0.99) return 1 - m_envelope.at(i).x();
+			if (m_envelope.at(i).y() >= 0.99) return std::max(0.0, (1 - m_envelope.at(i).x()) / std::max(1e-9, 1.0 - m_start));
 		return 0;
 	}
 
@@ -520,6 +522,39 @@ public:
 
 	/* A drag with Ctrl: the lane moved, by so many pixels on the screen. */
 	std::function<void(double pixels, bool done, bool snap)> on_shift;
+	/*
+	 * Where it is shown from, a fraction of the track: a start trimmed
+	 * (sec 3b, "Trimmed"), the waveform and every mark on it from there to
+	 * its end -- as an end trimmed is the share of what was read. What it is
+	 * told is in fractions of the whole track still; what it says of its
+	 * fades and handles is of what is shown.
+	 */
+	void set_start(double start) {
+		start = qBound(0.0, start, 0.999);
+		if (start == m_start) return;
+		m_start = start;
+		m_drawn_size = QSize();
+		update();
+	}
+	double start() const { return m_start; }
+	/* Across it, where fraction `f` of the track is; and back. */
+	double px(double f) const { return (f - m_start) / std::max(1e-9, 1.0 - m_start) * width(); }
+	double at_x(double x) const { return m_start + qBound(0.0, x / qMax(1, width()), 1.0) * (1.0 - m_start); }
+	/*
+	 * Trims by hand (sec 3b): a handle at each lower corner, as an audio
+	 * editor's clip has its fades' at the top and its edges' at the foot,
+	 * pulled in to start the track later or end it sooner, and out again.
+	 * So many pixels on the screen from where it was pressed -- the track
+	 * is laid out again under the pointer as it goes -- with Shift held
+	 * snapping the other way, as a lane's move does.
+	 */
+	std::function<void(bool start, double pixels, bool done, bool snap)> on_trim;
+	/*
+	 * A time range chosen on the lanes (sec 3b): Shift and a drag, as
+	 * Audacity's shift-click extends a selection -- where on the screen it
+	 * was pressed and where the pointer is now, and whether let go.
+	 */
+	std::function<void(double from_x, double to_x, bool done)> on_range;
 	/* Pressed and moved, the tile itself dragged (the holder, 2026-11-21:
 	 * "we move/drag/drop tiles by dragging the waveform tile itself"):
 	 * where the pointer is, and whether it was let go. Set, a click seeks
@@ -631,8 +666,9 @@ protected:
 			painter.setFont(small);
 			const QFontMetrics metrics(small);
 			for (int i = 0; i < m_chapter_starts.size(); ++i) {
-				const int x = int(m_chapter_starts[i] * width());
-				const int to = i + 1 < m_chapter_starts.size() ? int(m_chapter_starts[i + 1] * width()) : width();
+				const int x = int(px(m_chapter_starts[i]));
+				const int to = i + 1 < m_chapter_starts.size() ? int(px(m_chapter_starts[i + 1])) : width();
+				if (to <= 0) continue;   /* before the start shown */
 				if (i % 2) painter.fillRect(x, 0, to - x, height(), tint);
 				if (x > 0) painter.fillRect(x, 0, 1, height(), edge);
 				/* Four letters and the dots at the least, or it says nothing. */
@@ -649,17 +685,17 @@ protected:
 			QPainter painter(this);
 			QColor band(0x40, 0xc0, 0x60);
 			band.setAlpha(70);
-			painter.fillRect(QRectF(m_loop_from * width(), 0, (m_loop_to - m_loop_from) * width(), height()), band);
+			painter.fillRect(QRectF(px(m_loop_from), 0, px(m_loop_to) - px(m_loop_from), height()), band);
 		} else if (m_loop_from > 0 && m_loop_from == m_loop_to) {
 			/* A loop's in, marked by hand: its edge alone. */
 			QPainter painter(this);
 			painter.setPen(QPen(snurra_mark_on(QColor(0x40, 0xc0, 0x60), palette().color(QPalette::Window)), 2));
-			painter.drawLine(QPointF(m_loop_from * width(), 0), QPointF(m_loop_from * width(), height()));
+			painter.drawLine(QPointF(px(m_loop_from), 0), QPointF(px(m_loop_from), height()));
 		}
 		for (int i = 0; i < m_hot_at.size(); ++i) {
 			if (m_hot_at[i] < 0) continue;
 			QPainter painter(this);
-			const double x = m_hot_at[i] * width();
+			const double x = px(m_hot_at[i]);
 			/* Its own colour where it stands off the ground, its number in
 			 * black or white, whichever reads on it: white on the default
 			 * blue was 2.8 to 1. */
@@ -679,7 +715,7 @@ protected:
 		if (m_cue_at >= 0) {
 			QPainter painter(this);
 			painter.setRenderHint(QPainter::Antialiasing);
-			const double x = m_cue_at * width();
+			const double x = px(m_cue_at);
 			const double size = qMax(4.0, height() / 6.0);
 			painter.setPen(Qt::NoPen);
 			painter.setBrush(snurra_mark_on(QColor(0xf0, 0xa0, 0x30), palette().color(QPalette::Window)));
@@ -689,44 +725,76 @@ protected:
 	}
 
 	void paint_beats() {
-		if (m_beat_period <= 0 || m_beat_period * width() < 3) return;   /* too dense to see */
+		if (m_beat_period <= 0 || px(m_beat_period) - px(0) < 3) return;   /* too dense to see */
 		QPainter painter(this);
 		painter.setPen(palette().color(QPalette::Text));
 		int k = 0;
 		for (double at = m_beat_first; at < 1; at += m_beat_period, ++k) {
-			const int x = int(at * width());
+			if (at < m_start) continue;   /* before the start shown, its bars counted still */
+			const int x = int(px(at));
 			painter.drawLine(x, 0, x, k % 4 ? 2 : 5);
 		}
 	}
 
 	QPointF to_widget(const QPointF &point) const {
-		return QPointF(point.x() * width(), (1 - point.y()) * (height() - 1));
+		return QPointF(px(point.x()), (1 - point.y()) * (height() - 1));
 	}
 
 	QPointF from_widget(const QPointF &at) const {
-		return QPointF(qBound(0.0, at.x() / qMax(1, width()), 1.0),
-		               qBound(0.0, 1 - at.y() / qMax(1, height() - 1), 1.0));
+		return QPointF(at_x(at.x()), qBound(0.0, 1 - at.y() / qMax(1, height() - 1), 1.0));
 	}
 
 	static constexpr int HANDLE = 7;   /* a fade handle's side, and its reach */
+	/* A handle's side, and how far from it a press takes it: for a finger
+	 * (qtkit_finger) twice the side and half a finger's press around it --
+	 * a 7 px square at a 7 px reach is under a fingertip's miss. */
+	static int handle_side() { return qtkit_finger() ? HANDLE * 2 : HANDLE; }
+	static int handle_reach() { return qtkit_finger() ? snurra_tile::TOUCH / 2 : HANDLE; }
 	QPointF handle_at(bool in) const {
+		const double side = handle_side();
 		const double x = in ? fade_of(true) * width() : (1 - fade_of(false)) * width();
-		return QPointF(qBound(HANDLE / 2.0, x, width() - HANDLE / 2.0), HANDLE / 2.0 + 1);
+		return QPointF(qBound(side / 2.0, x, width() - side / 2.0), side / 2.0 + 1);
+	}
+	/* A trim's handle, at its lower corner: the start's at the left. */
+	QPointF trim_at(bool start) const {
+		const double side = handle_side();
+		return QPointF(start ? side / 2.0 : width() - side / 2.0, height() - side / 2.0 - 1);
 	}
 	void paint_handles(QPainter &painter) {
 		if (!m_handles || m_editing) return;
 		painter.save();
+		const double side = handle_side();
 		painter.setPen(palette().color(QPalette::Base));
 		painter.setBrush(palette().color(QPalette::Link));
-		for (bool in : { true, false }) painter.drawRect(QRectF(handle_at(in) - QPointF(HANDLE / 2.0, HANDLE / 2.0), QSizeF(HANDLE, HANDLE)));
+		for (bool in : { true, false }) painter.drawRect(QRectF(handle_at(in) - QPointF(side / 2.0, side / 2.0), QSizeF(side, side)));
+		/* The trims' as brackets at the foot, the track's edges: in the
+		 * text's colour, apart from the fades' squares. */
+		if (on_trim) {
+			painter.setBrush(palette().color(QPalette::WindowText));
+			for (bool start : { true, false }) {
+				const QPointF at = trim_at(start);
+				const double x = start ? at.x() - side / 2.0 : at.x() + side / 2.0, inward = start ? side : -side;
+				painter.drawPolygon(QPolygonF({ QPointF(x, at.y() - side / 2.0), QPointF(x, at.y() + side / 2.0), QPointF(x + inward, at.y() + side / 2.0) }));
+			}
+		}
 		painter.restore();
 	}
-	/* The handle under `at`: 1 the fade in's, 2 the fade out's, 0 none. */
+	/* The handle under `at`: 1 the fade in's, 2 the fade out's, 3 the
+	 * start's trim, 4 the end's; 0 none. The nearest, where reaches meet. */
 	int handle_under(const QPointF &at) const {
 		if (!m_handles || m_editing) return 0;
-		for (bool in : { true, false })
-			if (QLineF(handle_at(in), at).length() <= HANDLE) return in ? 1 : 2;
-		return 0;
+		int found = 0;
+		double nearest = handle_reach() + 0.5;
+		for (int which = 1; which <= 4; ++which) {
+			if (which > 2 && !on_trim) break;
+			const QPointF place = which <= 2 ? handle_at(which == 1) : trim_at(which == 3);
+			const double far = QLineF(place, at).length();
+			if (far < nearest) {
+				nearest = far;
+				found = which;
+			}
+		}
+		return found;
 	}
 
 	void paint_envelope() {
@@ -777,7 +845,8 @@ protected:
 			for (int i = 0; i <= STEPS; ++i) {
 				const double t = double(i) / STEPS;
 				const double gain = rising ? std::sin(t * M_PI_2) : std::cos(t * M_PI_2);
-				line << to_widget(QPointF(from + (to - from) * t, gain));
+				/* Of what is shown, as the train counts it. */
+				line << QPointF((from + (to - from) * t) * width(), (1 - gain) * (height() - 1));
 			}
 			QPolygonF above = line;
 			above << QPointF(to * width(), 0) << QPointF(from * width(), 0);
@@ -818,13 +887,13 @@ protected:
 			/* The waveform as drawn whole (draw_whole), played up to the
 			 * playhead and to come after it. */
 			if (m_drawn_size != size() || m_drawn_style != m_style || m_drawn_palette != palette()) draw_whole();
-			const int at = int(m_fraction * width());
+			const int at = std::clamp(int(px(m_fraction)), 0, width());
 			painter.drawImage(QRect(0, 0, at, h), m_played_drawn, QRect(0, 0, at, h));
 			painter.drawImage(QRect(at, 0, width() - at, h), m_ahead_drawn, QRect(at, 0, width() - at, h));
 			if (m_window_to > m_window_from) {
 				/* What the lane above shows, as Traktor's stripe boxes it. */
-				const double left = std::max(0.0, m_window_from * width());
-				const double right = std::min(double(width()), m_window_to * width());
+				const double left = std::max(0.0, px(m_window_from));
+				const double right = std::min(double(width()), px(m_window_to));
 				QColor edge = palette().color(QPalette::Text);
 				QColor inside = edge;
 				edge.setAlphaF(0.7f);
@@ -846,18 +915,33 @@ protected:
 			                 (i + 0.5) / m_bars.size() <= m_fraction ? played : ahead);
 		}
 		painter.setPen(palette().color(QPalette::Text));
-		const int at = int(m_fraction * width());
+		const int at = int(px(m_fraction));
 		painter.drawLine(at, 0, at, h);
 	}
 
 	void mousePressEvent(QMouseEvent *event) override {
 		if (event->button() == Qt::LeftButton && on_fade && !(event->modifiers() & Qt::ControlModifier))
 			if (const int handle = handle_under(event->position())) {
+				if (handle > 2) {
+					m_trimming = handle - 2;
+					m_fade_moved = false;
+					m_fade_press = event->position();
+					m_trim_x = event->globalPosition().x();
+					return;
+				}
 				m_fading = handle;
 				m_fade_moved = false;
 				m_fade_press = event->position();
 				return;
 			}
+		/* Shift and a drag: a time range, not the track moved. */
+		if (!m_editing && on_range && event->button() == Qt::LeftButton && (event->modifiers() & Qt::ShiftModifier)
+		    && !(event->modifiers() & Qt::ControlModifier)) {
+			m_ranging = true;
+			m_range_x = event->globalPosition().x();
+			on_range(m_range_x, m_range_x, false);
+			return;
+		}
 		if (!m_editing && on_shift && event->button() == Qt::LeftButton && (event->modifiers() & Qt::ControlModifier)) {
 			m_shifting = true;
 			/* On the screen, not on the waveform: the lane is laid out
@@ -874,7 +958,7 @@ protected:
 				m_press_at = event->position();
 				return;
 			}
-			if (on_seek && width() > 0) on_seek(qBound(0.0, event->position().x() / width(), 1.0));
+			if (on_seek && width() > 0) on_seek(at_x(event->position().x()));
 			return;
 		}
 		if (event->button() != Qt::LeftButton) return;
@@ -893,6 +977,16 @@ protected:
 	}
 
 	void mouseMoveEvent(QMouseEvent *event) override {
+		if (m_trimming) {
+			if (!m_fade_moved && (event->position() - m_fade_press).manhattanLength() < QApplication::startDragDistance()) return;
+			m_fade_moved = true;
+			on_trim(m_trimming == 1, event->globalPosition().x() - m_trim_x, false, !(event->modifiers() & Qt::ShiftModifier));
+			return;
+		}
+		if (m_ranging) {
+			on_range(m_range_x, event->globalPosition().x(), false);
+			return;
+		}
 		if (m_fading) {
 			/* A fade once it moves; till then maybe a click, to seek. */
 			if (!m_fade_moved && (event->position() - m_fade_press).manhattanLength() < QApplication::startDragDistance()) return;
@@ -938,6 +1032,23 @@ protected:
 	}
 
 	void mouseReleaseEvent(QMouseEvent *event) override {
+		if (m_trimming) {
+			const bool start = m_trimming == 1;
+			m_trimming = 0;
+			/* Pressed and let go there: the start's a click on the start,
+			 * as the fade in's is. */
+			if (!m_fade_moved) {
+				if (start && on_seek && width() > 0) on_seek(m_start);
+				return;
+			}
+			on_trim(start, event->globalPosition().x() - m_trim_x, true, !(event->modifiers() & Qt::ShiftModifier));
+			return;
+		}
+		if (m_ranging) {
+			m_ranging = false;
+			on_range(m_range_x, event->globalPosition().x(), true);
+			return;
+		}
 		if (m_fading) {
 			const bool in = m_fading == 1;
 			const double fraction = fade_fraction(event->position());
@@ -949,7 +1060,7 @@ protected:
 				/* The fade in's, at its rest: the track's start, which a
 				 * click there means. The fade out's would be its end -- a
 				 * jump there, heard while playing (2026-12-23). */
-				if (in && fade_of(true) <= 0 && on_seek && width() > 0) on_seek(0);
+				if (in && fade_of(true) <= 0 && on_seek && width() > 0) on_seek(m_start);
 				return;
 			}
 			on_fade(in, fraction, true);
@@ -960,7 +1071,7 @@ protected:
 			m_pressed = m_moving = false;
 			setCursor(Qt::IBeamCursor);
 			if (moved && on_drag) on_drag(event->globalPosition().toPoint(), true);
-			else if (!moved && on_seek && width() > 0) on_seek(qBound(0.0, m_press_at.x() / width(), 1.0));
+			else if (!moved && on_seek && width() > 0) on_seek(at_x(m_press_at.x()));
 			return;
 		}
 		if (m_shifting) {
@@ -1013,6 +1124,7 @@ private:
 	int m_style = 0;   /* the look, counted as it is chosen */
 	void draw_whole();
 	double m_fraction = 0;
+	double m_start = 0;   /* set_start: a fraction of the track */
 	QString m_message;
 	double m_beat_first = 0;
 	double m_beat_period = 0;   /* fractions of the track; 0: no grid */
@@ -1031,6 +1143,10 @@ private:
 	bool m_handles = false;    /* the fades' handles shown */
 	bool m_silenced = false;   /* its lane muted, or left out by a solo: dimmed */
 	int m_fading = 0;          /* a fade's handle held: 1 in, 2 out */
+	int m_trimming = 0;        /* a trim's handle held: 1 the start, 2 the end */
+	double m_trim_x = 0;       /* where it was pressed, on the screen */
+	bool m_ranging = false;    /* a range drawn with Shift */
+	double m_range_x = 0;      /* where it began, on the screen */
 	bool m_fade_moved = false; /* and moved since: a fade, not a click */
 	QPointF m_fade_press;
 	/* How long the fade held is to be, where the pointer is: never past
@@ -1092,7 +1208,12 @@ void snurra_waveform::draw_whole() {
 	const float scale = 1.0f / qMax(m_loudest, 1e-3f);
 	const int w = qMax(1, at.width());
 	const int h = at.height();
-	const int columns = std::clamp(int(std::lround(double(m_peaks.size()) * m_share)), 1, int(m_peaks.size()));
+	/* From the start shown, to the end: a start trimmed is the first
+	 * columns left out, as an end trimmed is the last. */
+	const int total = std::clamp(int(std::lround(double(m_peaks.size()) * m_share)), 1, int(m_peaks.size()));
+	const int skipped = std::clamp(int(std::lround(double(total) * m_start)), 0, total - 1);
+	const int columns = total - skipped;
+	const snurra_peak *shown = m_peaks.data() + skipped;
 	QPainter ahead(&m_ahead_drawn), played(&m_played_drawn);
 	for (int x = 0; x < w; ++x) {
 		snurra_peak peak;
@@ -1102,12 +1223,12 @@ void snurra_waveform::draw_whole() {
 			const int from = int(int64_t(x) * columns / w);
 			const int to = qMax(from + 1, int(int64_t(x + 1) * columns / w));
 			for (int c = from; c < to && c < columns; ++c)
-				peak = peak.all < 0 ? m_peaks[size_t(c)] : m_peaks[size_t(c)].all < 0 ? peak : snurra_peak::loudest(peak, m_peaks[size_t(c)]);
+				peak = peak.all < 0 ? shown[c] : shown[c].all < 0 ? peak : snurra_peak::loudest(peak, shown[c]);
 		} else {
 			const int c = qBound(0, int(std::floor(place)), columns - 1);
 			const int d = qMin(columns - 1, c + 1);
 			const float t = float(qBound(0.0, place - c, 1.0));
-			const snurra_peak &a = m_peaks[size_t(c)], &b = m_peaks[size_t(d)];
+			const snurra_peak &a = shown[c], &b = shown[d];
 			peak = t < 0.5f ? a : b;
 			peak.all = a.all < 0 || b.all < 0 ? qMax(a.all, b.all) : a.all + (b.all - a.all) * t;
 		}
@@ -1692,6 +1813,7 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 	 * the marks waited for that -- the title named the track, the
 	 * waveform showed none (the holder, 2026-12-22). */
 	show_chapters();
+	show_start();
 	column->addWidget(m_waveform, 1);
 	m_rows.push_back({ QStringLiteral("waveform"), m_waveform, column, 1 });
 	m_order.push_back(m_waveform);
@@ -2093,7 +2215,8 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 	connect(m_play, &QToolButton::toggled, this, &snurra_tile::request_playing);
 	connect(m_shape, &QToolButton::toggled, this, [this](bool on) { m_waveform->set_editing(on); });
 	m_waveform->on_fade = [this](bool in, double fraction, bool done) {
-		const qint64 length = qint64(fraction * double(m_state.duration_us));
+		/* Of what is shown: a start trimmed is not faded over. */
+		const qint64 length = qint64(fraction * double(shown_us()));
 		set_fade(in, length);
 		emit fade_set(this, in, length, done);
 	};
@@ -3854,6 +3977,37 @@ void snurra_tile::set_grouped(bool grouped) {
 	if (grouped && m_slip) set_slip(false);
 	/* A window's tracks have their fades' handles: an arrangement's. */
 	m_waveform->set_handles(grouped);
+	/* And its trims' at the foot, and a range drawn with Shift: an
+	 * arrangement's too, the window's to act on. */
+	if (grouped) {
+		m_waveform->on_trim = [this](bool start, double pixels, bool done, bool snap) { emit trim_requested(this, start, pixels, done, snap); };
+		m_waveform->on_range = [this](double from_x, double to_x, bool done) { emit range_requested(this, from_x, to_x, done); };
+	} else {
+		m_waveform->on_trim = nullptr;
+		m_waveform->on_range = nullptr;
+	}
+	m_waveform->update();
+}
+
+/* A start trimmed (sec 3b): where in its file the track begins, and the
+ * waveform shown from there. */
+void snurra_tile::set_from_us(qint64 us) {
+	us = std::max<qint64>(0, us);
+	if (us == m_state.from_us) return;
+	qCDebug(tile_log, "%s: its start trimmed to %.3f s of its file", qPrintable(QFileInfo(m_state.source).fileName()), double(us) / 1e6);
+	m_state.from_us = us;
+	show_start();
+	emit timing_changed(this);
+}
+
+void snurra_tile::show_start() {
+	m_waveform->set_start(m_state.duration_us > 0 ? double(m_state.from_us) / double(m_state.duration_us) : 0);
+}
+
+/* What is shown of it, in microseconds: from its start, trimmed or not, to
+ * its end. */
+qint64 snurra_tile::shown_us() const {
+	return std::max<qint64>(1, m_state.duration_us - m_state.from_us);
 }
 
 /*
@@ -3863,18 +4017,24 @@ void snurra_tile::set_grouped(bool grouped) {
  * what the envelope has between the two fades stays.
  */
 qint64 snurra_tile::fade_in_us() const {
-	return qint64(m_waveform->fade_of(true) * double(m_state.duration_us));
+	return qint64(m_waveform->fade_of(true) * double(shown_us()));
 }
 
+qint64 snurra_tile::fade_out_us() const {
+	return qint64(m_waveform->fade_of(false) * double(shown_us()));
+}
+
+/* From its start shown -- a start trimmed -- to its end. */
 void snurra_tile::set_fade(bool in, qint64 length_us) {
 	const qint64 duration = m_state.duration_us;
 	if (duration <= 0) return;
-	length_us = qBound<qint64>(0, length_us, duration);
-	const double old = m_waveform->fade_of(in) * double(duration);
+	const qint64 from = std::clamp<qint64>(m_state.from_us, 0, duration - 1);
+	length_us = qBound<qint64>(0, length_us, duration - from);
+	const double old = m_waveform->fade_of(in) * double(shown_us());
 	QList<QPair<qint64, float>> kept;
 	for (const auto &point : m_state.envelope) {
-		const bool in_old = in ? double(point.first) <= old + 1 : double(point.first) >= double(duration) - old - 1;
-		const bool in_new = in ? point.first <= length_us : point.first >= duration - length_us;
+		const bool in_old = in ? double(point.first) <= double(from) + old + 1 : double(point.first) >= double(duration) - old - 1;
+		const bool in_new = in ? point.first <= from + length_us : point.first >= duration - length_us;
 		if (!(in_old && old > 0) && !in_new) kept << point;
 	}
 	QList<QPair<qint64, float>> made;
@@ -3882,7 +4042,7 @@ void snurra_tile::set_fade(bool in, qint64 length_us) {
 	if (length_us > 0)
 		for (int k = 0; k <= STEPS; ++k) {
 			const double t = double(k) / STEPS;
-			const qint64 at = in ? qint64(t * double(length_us)) : duration - length_us + qint64(t * double(length_us));
+			const qint64 at = in ? from + qint64(t * double(length_us)) : duration - length_us + qint64(t * double(length_us));
 			made << qMakePair(at, float(in ? std::sin(M_PI / 2 * t) : std::cos(M_PI / 2 * t)));
 		}
 	QList<QPair<qint64, float>> all = in ? made + kept : kept + made;
@@ -4872,6 +5032,7 @@ void snurra_tile::tick() {
 	if (length > 0 && frames_to_us(length, m_deck->rate()) != m_state.duration_us) {
 		m_state.duration_us = frames_to_us(length, m_deck->rate());
 		m_position->setRange(0, int(qMax<qint64>(1, m_state.duration_us / 100000)));
+		show_start();
 		show_envelope();
 		show_cue();
 		show_chapters();

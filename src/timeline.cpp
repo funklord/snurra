@@ -164,7 +164,10 @@ int64_t snurra_train_overlap(int64_t length, int64_t next_length, int rate, doub
 	const QByteArray wanted = qgetenv("SNURRA_TRAIN_OVERLAP_MS");
 	const qint64 overlap_us = wanted.isEmpty() ? 5000000 : qint64(wanted.toLongLong()) * 1000;
 	const int64_t room = std::min(length / 2, next_length / 2);
-	/* Dragged to: where it was put, snapped then or not. */
+	/* Dragged to: where it was put, snapped then or not. None at all where
+	 * that is what was put: a split's two halves, heard one after the
+	 * other as the one track they were (sec 3b). */
+	if (chosen == 0) return 0;
 	if (chosen >= 0) return std::clamp<int64_t>(chosen, std::min<int64_t>(1, room), std::max<int64_t>(1, room));
 	const int64_t plain = std::min(snurra_us_to_frames(overlap_us, rate), room);
 	if (plain <= 0 || !grid || !next_grid || !grid->valid() || !next_grid->valid() || tempo <= 0 || next_tempo <= 0)
