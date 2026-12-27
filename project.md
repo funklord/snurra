@@ -912,6 +912,12 @@ before building on it.
 - **Size:** Mixxx is a DJ suite -- library, controllers, effects, sync,
   recording, broadcasting. snurra takes the engine's shape and none of
   the suite; each of those is a decision of its own, not a default.
+  **Open, the holder's (2026-12-27, dirigent snurra/58):** of what the
+  leading DJ programs have and snurra has not -- broadcasting the mix to
+  an Icecast server, Ableton Link, timecode vinyl, export to CDJ USB
+  sticks, streaming services, Mixxx's controller scripts -- which are
+  built, and in what order. A guess: broadcast and Link first, the
+  cheapest and the most used.
 
 So the backend question in sec 3 leans further: Mixxx decodes with
 FFmpeg among others (`SoundSourceFFmpeg`) into its own engine, which is
@@ -2139,22 +2145,37 @@ a phone could never identify). **Identify**, a button in the
     by a handover between windows, which moves tracks, not the set's
     places (`markers_are_put_named_moved_and_kept_with_the_set`; with the
     markers not written, the set's file has none).
+  - *Lanes' heights* (2026-12-27, the register's (3)): a lane's lower
+    edge dragged -- at its strip's foot, or its waveforms', a finger's
+    band wider -- makes it higher or lower, from a strip to four times
+    the usual; the strip's ▾ folds it to a strip a line high (a finger's
+    press on a touch screen), its name and the way back left, and ▸
+    unfolds it as it was. Kept on the lane's first track for every track
+    of it, by the window (`snurra_tile::set_lane_look`), not the track's
+    state on the wire; each a step to undo. A lane as the hand made it
+    shows its strip, as a lane muted does, so the way back is in sight.
+    **Past a screen**, the lanes' room is what the screen leaves the bar,
+    the ruler and the panel, and the rest is scrolled
+    (`snurra_lanes_layout::most_height`, `vscroll`): a scroll bar at
+    their right, a finger's width on a touch screen, and the wheel over
+    them -- Shift and the wheel along the timeline, as an arranger's
+    -- where before the window grew past the screen and the lanes below it
+    could not be reached. What is scrolled past the room is covered
+    above by the ruler and below by a cover, as the strips' column cuts
+    them at the left. Not yet: the heights in the set's file
+    (`lanes_are_sized_folded_and_scrolled_past_a_screen`; without the
+    lanes' room bounded, a window of 24 lanes is 1416 px high on an
+    800 px screen, no scroll bar).
   **Open, ranked (the comparison's gaps in this window, each with its
-  cost in the dirigent sizes; renumbered 2026-12-24 as the five above
-  were taken):** (1) a time range chosen on the ruler or the lanes,
-  looped and played, and a track split or trimmed at the playhead --
-  Audacity's and Ableton's selection, rekordbox's edit mode (5); (2)
-  named markers on the ruler across the set, Ableton's locators (3);
-  (3) lanes' heights, a lane folded small, and a vertical scroll past a
-  screen's worth of lanes, which now grow the window (3); (4) the snap's
-  grid chosen -- a bar, a beat, a sixteenth -- where it is a beat now
-  (1); (5) a lane's pan kept and heard by the decks a player is opened
-  onto, as its level is -- sent, not applied, in `src/dj.cpp` (1); (6)
-  the ruler's "snap" a finger's size, where the menu is a finger's way
-  now (1); (7) automation of the EQ and filter along the lane, as the
-  level's envelope is (8). Whose decision: (1), (2), (3) and (7) change
-  what the window is and are the holder's; the rest are this section's
-  to take in order.
+  cost in the dirigent sizes; 2026-12-27, the six above it taken):**
+  (1) automation of the EQ and filter along the lane, as the level's
+  envelope is (8) -- the holder's, as it changes what the window is;
+  (2) the lanes' heights and folds in the set's file (1); (3) the
+  crossfade's other half a handle of its own (above, "Not yet"). The
+  register's (5) of 2026-12-24, a lane's pan on the decks, was already
+  done that day ("On the decks too", above) and its test covers it --
+  `the_decks_take_the_lanes_strips_of_the_player_they_play`, which
+  fails with the pan not kept from a CHANGE (2026-12-27).
 
 **"Tiny" kept honest by building in steps**, each usable before the
 next: (1) the tile -- one file, play/pause/seek, opened at the pointer,

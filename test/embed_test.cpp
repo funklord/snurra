@@ -478,6 +478,7 @@ private slots:
 	void a_range_is_drawn_on_the_ruler_and_looped();
 	void a_track_is_split_at_the_playhead_and_trimmed_by_its_handles();
 	void markers_are_put_named_moved_and_kept_with_the_set();
+	void lanes_are_sized_folded_and_scrolled_past_a_screen();
 	void a_lanes_strip_has_a_meter_and_a_pan();
 	void a_zoomed_set_has_an_overview_that_brings_the_view();
 	void the_timeline_zooms_about_the_pointer_and_scrolls();
@@ -2555,6 +2556,114 @@ void embed_test::markers_are_put_named_moved_and_kept_with_the_set() {
 	QFile file(none);
 	QVERIFY(file.open(QIODevice::ReadOnly));
 	QVERIFY(!QJsonDocument::fromJson(file.readAll()).object().contains(QStringLiteral("markers")));
+}
+
+/*
+ * Lanes' heights (the evaluation of 2026-12-24: every lane one height, a
+ * lane put aside a lane's room, and a screen's worth of lanes past the
+ * screen): a lane's lower edge dragged makes it higher or lower, by its
+ * strip or its waveform's foot; its strip folds it to a strip and back, a
+ * finger's too; each undone; and lanes past a screen are scrolled, the
+ * window no taller than the screen.
+ */
+void embed_test::lanes_are_sized_folded_and_scrolled_past_a_screen() {
+	struct reset {
+		~reset() { qtkit_set_finger(-1); }
+	} finger_back;
+	for (const bool finger : { false, true }) {
+		qtkit_set_finger(finger ? 1 : 0);
+		snurra_node node;
+		snurra_tile *a = node.add_tile(placed(QStringLiteral("a"), 0, 0));
+		snurra_tile *b = node.add_tile(placed(QStringLiteral("b"), 1, 0));
+		node.add_tile(placed(QStringLiteral("c"), 2, 0));
+		node.move(0, 0);
+		node.resize(finger ? 380 : 700, 400);
+		node.show();
+		QVERIFY(QTest::qWaitForWindowExposed(&node));
+		QTRY_COMPARE_WITH_TIMEOUT(lane_strips(&node).size(), 3, 3000);
+		QTest::qWait(100);
+		const int usual = a->wave_height();
+		QCOMPARE(b->wave_height(), usual);
+		/* A's strip's lower edge dragged 40 px down. */
+		QWidget *strip = lane_strips(&node).first();
+		const QPoint edge(strip->width() / 2, strip->height() - 2);
+		if (finger) {
+			static QPointingDevice *touch = QTest::createTouchDevice();
+			const QPoint at = strip->mapTo(&node, edge);
+			QTest::touchEvent(node.windowHandle(), touch).press(0, at);
+			QTest::touchEvent(node.windowHandle(), touch).move(0, at + QPoint(0, 20));
+			QTest::touchEvent(node.windowHandle(), touch).move(0, at + QPoint(0, 40));
+			QTest::touchEvent(node.windowHandle(), touch).release(0, at + QPoint(0, 40));
+			QCoreApplication::processEvents();
+		} else {
+			QTest::mousePress(strip, Qt::LeftButton, {}, edge);
+			QTest::mouseMove(strip, edge + QPoint(0, 20));
+			QTest::mouseMove(strip, edge + QPoint(0, 40));
+			QTest::mouseRelease(strip, Qt::LeftButton, {}, edge + QPoint(0, 40));
+		}
+		QTRY_VERIFY2_WITH_TIMEOUT(std::abs(a->wave_height() - (usual + 40)) <= 2, qPrintable(QStringLiteral("A %1 px high, from %2").arg(a->wave_height()).arg(usual)), 2000);
+		QCOMPARE(b->wave_height(), usual);
+		QTRY_VERIFY_WITH_TIMEOUT(std::abs(lane_strips(&node).first()->height() - a->height()) <= 2, 2000);
+		/* B folded by its strip's button, and its strip with it. */
+		QToolButton *fold = lane_strips(&node).at(1)->findChild<QToolButton *>(QStringLiteral("snurra-lane-fold"));
+		QVERIFY(fold && fold->isVisible());
+		if (finger) {
+			QVERIFY(fold->width() >= 32 && fold->height() >= 32);
+			static QPointingDevice *touch = QTest::createTouchDevice();
+			const QPoint at = fold->mapTo(&node, fold->rect().center());
+			QTest::touchEvent(node.windowHandle(), touch).press(0, at);
+			QTest::qWait(30);
+			QTest::touchEvent(node.windowHandle(), touch).release(0, at);
+			QCoreApplication::processEvents();
+		} else {
+			QTest::mouseClick(fold, Qt::LeftButton);
+		}
+		QTRY_VERIFY_WITH_TIMEOUT(b->lane_folded() && b->wave_height() == b->folded_height(), 2000);
+		QTRY_VERIFY_WITH_TIMEOUT(b->wave_height() < usual, 2000);
+		QWidget *folded = lane_strips(&node).at(1);
+		QWidget *mute = folded->findChild<QWidget *>(QStringLiteral("snurra-lane-mute"));
+		QVERIFY(mute && !mute->isVisible());
+		QToolButton *back = folded->findChild<QToolButton *>(QStringLiteral("snurra-lane-fold"));
+		QVERIFY(back && back->isVisible() && folded->visibleRegion().boundingRect().contains(back->geometry()));
+		/* Undone: unfolded; again: A as it was. */
+		QTest::keyClick(&node, Qt::Key_Z, Qt::ControlModifier);
+		QTRY_VERIFY_WITH_TIMEOUT(!b->lane_folded() && b->wave_height() == usual, 2000);
+		QTest::keyClick(&node, Qt::Key_Z, Qt::ControlModifier);
+		QTRY_COMPARE_WITH_TIMEOUT(a->wave_height(), usual, 2000);
+		/* A waveform's foot, a mouse's: C 15 px lower. */
+		if (!finger) {
+			snurra_tile *c = nullptr;
+			for (snurra_tile *one : node.findChildren<snurra_tile *>())
+				if (one->state().row == 2) c = one;
+			QWidget *wave = waveform_of(c);
+			const QPoint foot(wave->width() / 2, wave->height() - 1);
+			QTest::mousePress(wave, Qt::LeftButton, {}, foot);
+			QTest::mouseMove(wave, foot + QPoint(0, -15));
+			QTest::mouseRelease(wave, Qt::LeftButton, {}, foot + QPoint(0, -15));
+			QTRY_VERIFY2_WITH_TIMEOUT(std::abs(c->wave_height() - (usual - 15)) <= 2, qPrintable(QString::number(c->wave_height())), 2000);
+		}
+	}
+	/* Past a screen: scrolled, the window no taller than the screen. */
+	qtkit_set_finger(0);
+	snurra_node node;
+	QList<snurra_tile *> tiles;
+	for (int i = 0; i < 24; ++i) tiles << node.add_tile(placed(QStringLiteral("lane %1").arg(i), i, 0));
+	node.move(0, 0);
+	node.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&node));
+	const int screen = node.screen()->availableGeometry().height();
+	QScrollBar *down = node.findChild<QScrollBar *>(QStringLiteral("snurra-lanes-scroll"));
+	QVERIFY(down);
+	QTRY_VERIFY2_WITH_TIMEOUT(down->isVisible() && node.height() <= screen,
+	                          qPrintable(QStringLiteral("the window %1 px high on a screen of %2, scroll bar %3").arg(node.height()).arg(screen).arg(down->isVisible())), 3000);
+	QVERIFY(down->maximum() > 0);
+	const int top_before = tiles.first()->y();
+	QWheelEvent wheel(QPointF(tiles.first()->geometry().center()), node.mapToGlobal(tiles.first()->geometry().center()), QPoint(), QPoint(0, -120),
+	                  Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+	QCoreApplication::sendEvent(&node, &wheel);
+	QTRY_VERIFY2_WITH_TIMEOUT(down->value() > 0 && tiles.first()->y() < top_before, qPrintable(QStringLiteral("scrolled to %1").arg(down->value())), 2000);
+	down->setValue(down->maximum());
+	QTRY_VERIFY_WITH_TIMEOUT(tiles.last()->geometry().bottom() <= down->geometry().bottom() + 2 && tiles.last()->geometry().top() >= down->geometry().top(), 2000);
 }
 
 /*

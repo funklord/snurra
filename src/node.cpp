@@ -626,6 +626,13 @@ public:
 	int scroll = 0;    /* pixels of the timeline left of the room */
 	int held = 0;      /* laid this wide while a lane is dragged; 0: by the room */
 	int room = 0;      /* the room it was last given, which invalidate() leaves */
+	/* And down (sec 3b, "Lanes' heights"): no taller than `most_height`
+	 * where that is set -- the lanes past a screen -- `vscroll` pixels of
+	 * them above the room. */
+	int most_height = 0;
+	int vscroll = 0;
+	int full_height() const { return m_grid ? std::max(m_grid->sizeHint().height(), m_grid->minimumSize().height()) : 0; }
+	int most_vscroll() const { return std::max(0, full_height() - geometry().height()); }
 	/* How wide the timeline is laid out in `room` pixels, and how far it
 	 * can be scrolled there. */
 	int laid_width(int room) const {
@@ -646,8 +653,18 @@ public:
 		m_grid = nullptr;
 		return taken;
 	}
-	QSize sizeHint() const override { return m_grid ? m_grid->sizeHint() : QSize(); }
-	QSize minimumSize() const override { return m_grid ? m_grid->minimumSize() : QSize(); }
+	QSize sizeHint() const override {
+		if (!m_grid) return QSize();
+		QSize wanted = m_grid->sizeHint();
+		if (most_height > 0) wanted.setHeight(std::min(wanted.height(), most_height));
+		return wanted;
+	}
+	QSize minimumSize() const override {
+		if (!m_grid) return QSize();
+		QSize least = m_grid->minimumSize();
+		if (most_height > 0) least.setHeight(std::min(least.height(), most_height));
+		return least;
+	}
 	QSize maximumSize() const override { return QSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX); }
 	Qt::Orientations expandingDirections() const override { return Qt::Horizontal; }
 	bool hasHeightForWidth() const override { return false; }
@@ -663,21 +680,23 @@ public:
 		 * -96: the first track at 0, 96 px short). Moved back first, so
 		 * whether the grid places them again or not, they move from
 		 * where it put them. */
-		auto along = [this](int by) {
-			if (by == 0) return;
+		const int down = most_height > 0 ? std::max(place.height(), full_height()) : place.height();
+		vscroll = most_height > 0 ? std::clamp(vscroll, 0, std::max(0, down - place.height())) : 0;
+		auto along = [this](const QPoint &by) {
+			if (by.isNull()) return;
 			for (int i = 0; i < m_grid->count(); ++i)
-				if (QWidget *one = m_grid->itemAt(i)->widget()) one->move(one->x() + by, one->y());
+				if (QWidget *one = m_grid->itemAt(i)->widget()) one->move(one->pos() + by);
 		};
 		along(m_scrolled);
-		m_grid->setGeometry(QRect(place.x(), place.y(), across, place.height()));
-		along(-scroll);
-		m_scrolled = scroll;
+		m_grid->setGeometry(QRect(place.x(), place.y(), across, down));
+		along(QPoint(-scroll, -vscroll));
+		m_scrolled = QPoint(scroll, vscroll);
 		if (placed) placed();
 	}
 
 private:
 	QGridLayout *m_grid;
-	int m_scrolled = 0;   /* how far its widgets were moved along last */
+	QPoint m_scrolled;   /* how far its widgets were moved along, and up, last */
 };
 
 /*
@@ -770,7 +789,13 @@ public:
 	QSlider *level;
 	QDial *pan;
 	snurra_lane_meter *meter;
+	QToolButton *fold;
+	QLabel *folded_name;
 	std::function<void()> changed;   /* by the hand */
+	/* Folded or unfolded by the hand; its lower edge dragged so many
+	 * pixels down the screen (sec 3b, "Lanes' heights"). */
+	std::function<void(bool folded)> on_fold;
+	std::function<void(double pixels, bool done)> on_height;
 
 	/* For a finger (`touch`, qtkit_finger: Android, or a screen that
 	 * takes touch): M and S as large as a finger's press, framed, the
@@ -797,6 +822,24 @@ public:
 		 * Ardour's track head's, its middle as it is. */
 		QHBoxLayout *top = new QHBoxLayout;
 		top->setSpacing(1);
+		/* Folded to a strip and back, as Ableton's and Ardour's track
+		 * heads fold their tracks: first in the row of buttons, which a
+		 * lane too low for its name keeps. */
+		fold = new QToolButton(this);
+		fold->setObjectName(QStringLiteral("snurra-lane-fold"));
+		fold->setCheckable(true);
+		fold->setAutoRaise(!m_touch);
+		fold->setFocusPolicy(Qt::TabFocus);
+		if (m_touch) {
+			fold->setFixedSize(snurra_tile::TOUCH, snurra_tile::TOUCH);
+			snurra_take_fingers(fold, true);
+		} else {
+			fold->setFixedSize(fontMetrics().height() + 2, fontMetrics().height() + 2);
+		}
+		connect(fold, &QToolButton::toggled, this, [this](bool folded) {
+			show_fold();
+			if (on_fold) on_fold(folded);
+		});
 		name = new QLabel(this);
 		name->setObjectName(QStringLiteral("snurra-lane-name"));
 		name->setMinimumWidth(1);
@@ -820,6 +863,13 @@ public:
 		column->addLayout(top);
 		QHBoxLayout *row = new QHBoxLayout;
 		row->setSpacing(1);
+		row->addWidget(fold);
+		/* Folded, its name beside the way back, in the one row there is. */
+		folded_name = new QLabel(this);
+		folded_name->setObjectName(QStringLiteral("snurra-lane-folded-name"));
+		folded_name->setMinimumWidth(1);
+		folded_name->hide();
+		row->addWidget(folded_name, 1);
 		auto button = [this, row](const char *object, const QString &text, const QString &said) {
 			QToolButton *made = new QToolButton(this);
 			made->setObjectName(QLatin1String(object));
@@ -862,14 +912,18 @@ public:
 		column->addLayout(row);
 		column->addStretch(1);
 		say_pan();
+		show_fold();
 		setFixedWidth(std::max(fontMetrics().averageCharWidth() * 16, sizeHint().width()));
+		setMouseTracking(true);
 	}
 	/* As the lane's first track says, the hand's signals held. */
-	void show_lane(const QString &title, int at, bool muted, bool soloed, int panned) {
-		const QSignalBlocker hold_mute(mute), hold_solo(solo), hold_level(level), hold_pan(pan);
+	void show_lane(const QString &title, int at, bool muted, bool soloed, int panned, bool folded) {
+		const QSignalBlocker hold_mute(mute), hold_solo(solo), hold_level(level), hold_pan(pan), hold_fold(fold);
+		fold->setChecked(folded);
+		m_title = title;
+		show_fold();
 		pan->setValue(panned);
 		say_pan();
-		m_title = title;
 		name->setText(name->fontMetrics().elidedText(title, Qt::ElideRight, std::max(1, width() - 8)));
 		name->setToolTip(title);
 		mute->setChecked(muted);
@@ -889,11 +943,42 @@ protected:
 		const QMargins around = layout()->contentsMargins() + contentsMargins();
 		const int top = std::max(name->sizeHint().height(), pan->height());
 		const bool room = height() >= top + mute->sizeHint().expandedTo(mute->minimumSize()).height() + around.top() + around.bottom();
-		name->setVisible(room);
-		pan->setVisible(room);
+		/* Folded: its name and the way back, in one row. */
+		const bool folded = fold->isChecked();
+		name->setVisible(room && !folded);
+		pan->setVisible(room && !folded);
+		folded_name->setText(folded_name->fontMetrics().elidedText(m_title, Qt::ElideRight, std::max(1, folded_name->width())));
 		name->setText(name->fontMetrics().elidedText(m_title, Qt::ElideRight, std::max(1, width() - 8)));
 	}
 
+	/* Its lower edge pressed and dragged: the lane's height. A few pixels
+	 * at its foot, a finger's more. */
+	bool at_lower_edge(const QPointF &at) const { return at.y() >= height() - (m_touch ? 12 : 5); }
+	void mousePressEvent(QMouseEvent *event) override {
+		if (event->button() == Qt::LeftButton && on_height && at_lower_edge(event->position())) {
+			m_sizing = true;
+			m_size_y = event->globalPosition().y();
+			event->accept();
+			return;
+		}
+		QFrame::mousePressEvent(event);
+	}
+	void mouseMoveEvent(QMouseEvent *event) override {
+		if (m_sizing) {
+			on_height(event->globalPosition().y() - m_size_y, false);
+			return;
+		}
+		setCursor(at_lower_edge(event->position()) ? Qt::SizeVerCursor : Qt::ArrowCursor);
+		QFrame::mouseMoveEvent(event);
+	}
+	void mouseReleaseEvent(QMouseEvent *event) override {
+		if (m_sizing) {
+			m_sizing = false;
+			on_height(event->globalPosition().y() - m_size_y, true);
+			return;
+		}
+		QFrame::mouseReleaseEvent(event);
+	}
 	/* A double-click on the pan puts it back in the middle. */
 	bool eventFilter(QObject *watched, QEvent *event) override {
 		if (watched == pan && event->type() == QEvent::MouseButtonDblClick) {
@@ -906,6 +991,23 @@ protected:
 private:
 	QString m_title;
 	bool m_touch = false;
+	bool m_sizing = false;
+	double m_size_y = 0;
+	void show_fold() {
+		const bool folded = fold->isChecked();
+		fold->setText(folded ? QStringLiteral("\u25b8") : QStringLiteral("\u25be"));
+		fold->setAccessibleName(folded ? strip_said("Unfold the lane") : strip_said("Fold the lane to a strip"));
+		fold->setToolTip(fold->accessibleName());
+		for (QWidget *one : { static_cast<QWidget *>(mute), static_cast<QWidget *>(solo), static_cast<QWidget *>(level), static_cast<QWidget *>(meter) })
+			one->setVisible(!folded);
+		folded_name->setVisible(folded);
+		folded_name->setText(m_title);
+		folded_name->setToolTip(m_title);
+		if (folded) {
+			pan->hide();
+			name->hide();
+		}
+	}
 	void say_pan() {
 		const int at = pan->value();
 		const QString where = at == 0 ? strip_said("the middle") : at < 0 ? strip_said("%1 left").arg(-at) : strip_said("%1 right").arg(at);
@@ -1225,6 +1327,20 @@ snurra_node::snurra_node(QWidget *parent) : QWidget(parent) {
 	});
 	timeline->addWidget(m_scroll_bar);
 	body->addLayout(timeline, 1);
+	/* At the lanes' right, while they pass the screen: down the lanes; a
+	 * finger's width on a touch screen, where it is what a finger moves. */
+	m_vscroll_bar = new QScrollBar(Qt::Vertical, this);
+	m_vscroll_bar->setObjectName(QStringLiteral("snurra-lanes-scroll"));
+	m_vscroll_bar->setFocusPolicy(Qt::NoFocus);
+	m_vscroll_bar->setAccessibleName(tr("The lanes, scrolled down"));
+	if (qtkit_finger()) m_vscroll_bar->setFixedWidth(snurra_tile::TOUCH * 2 / 3);
+	m_vscroll_bar->hide();
+	connect(m_vscroll_bar, &QScrollBar::valueChanged, this, [this](int to) {
+		if (to == m_lanes->vscroll) return;
+		m_lanes->vscroll = to;
+		relay_timeline();
+	});
+	body->addWidget(m_vscroll_bar);
 	outer->addLayout(body);
 	/* Under the lanes and their strips, the window's width: the control
 	 * panel and the master's drawer. Beside the strips' column, as they
@@ -1441,6 +1557,7 @@ snurra_tile *snurra_node::add_tile(const snurra_tile_state &state, bool held) {
 	connect(tile, &snurra_tile::seek_requested, this, &snurra_node::seek_group);
 	connect(tile, &snurra_tile::shift_requested, this, &snurra_node::shift_lane);
 	connect(tile, &snurra_tile::trim_requested, this, &snurra_node::trim);
+	connect(tile, &snurra_tile::height_requested, this, [this](snurra_tile *sizing, double pixels, bool done) { size_lane(sizing->row(), pixels, done); });
 	connect(tile, &snurra_tile::range_requested, this, [this](snurra_tile *, double from_x, double to_x, bool done) {
 		draw_range(mapFromGlobal(QPointF(from_x, 0)).x(), mapFromGlobal(QPointF(to_x, 0)).x(), done);
 	});
@@ -1532,6 +1649,7 @@ void snurra_node::place_tiles() {
 	const bool narrow = m_may_narrow || !isVisible();
 	m_may_narrow = false;
 	const int kept = width();
+	fit_lanes_height();
 	m_resizing_self = true;
 	adjustSize();
 	if (m_width_chosen) resize(kept, height());
@@ -1755,6 +1873,11 @@ void snurra_node::lay_out_timeline() {
 	/* Stretches in tenths of a second: an int, and finer than a pixel. */
 	for (size_t i = 0; i + 1 < edges.size(); ++i)
 		m_grid->setColumnStretch(int(i), std::max(1, int(snurra_frames_to_us(edges[i + 1] - edges[i], m_engine->rate()) / 100000)));
+	/* Each lane as high as its first track says, every track of it. */
+	for (int row : rows()) {
+		const QList<snurra_tile *> tiles = lane(row);
+		for (snurra_tile *tile : tiles) tile->set_lane_look(tiles.first()->lane_height(), tiles.first()->lane_folded());
+	}
 	for (const span_t &span : spans) {
 		const int lane = 3 * span.tile->row();
 		const int column = column_of(span.from);
@@ -1830,6 +1953,8 @@ bool snurra_node::strips_wanted() const {
 		const QList<snurra_tile *> tiles = lane(row);
 		const snurra_tile *first = tiles.first();
 		if (first->lane_muted() || first->lane_solo() || first->lane_level() != 100 || first->lane_pan() != 0) return true;
+		/* Folded, or as high as a hand made it: its strip is the way back. */
+		if (first->lane_folded() || first->lane_height() != 0) return true;
 	}
 	return false;
 }
@@ -1842,12 +1967,20 @@ void snurra_node::update_strips() {
 		snurra_lane_strip *strip = new snurra_lane_strip(this, qtkit_finger());
 		const int index = int(m_strips.size());
 		strip->changed = [this, index] { strip_changed(index); };
+		strip->on_fold = [this, index](bool folded) {
+			const QList<int> order = rows();
+			if (index < order.size()) fold_lane(order.at(index), folded);
+		};
+		strip->on_height = [this, index](double pixels, bool done) {
+			const QList<int> order = rows();
+			if (index < order.size()) size_lane(order.at(index), pixels, done);
+		};
 		m_strips << strip;
 	}
 	const QList<int> order = rows();
 	for (int i = 0; i < m_strips.size(); ++i) {
 		const snurra_tile *first = lane(order.at(i)).first();
-		m_strips.at(i)->show_lane(first->title(), first->lane_level(), first->lane_muted(), first->lane_solo(), first->lane_pan());
+		m_strips.at(i)->show_lane(first->title(), first->lane_level(), first->lane_muted(), first->lane_solo(), first->lane_pan(), first->lane_folded());
 	}
 	const int room = shown && !m_strips.isEmpty() ? m_strips.first()->width() + 2 : 0;
 	if (shown != !m_strip_room->isHidden()) {
@@ -1951,9 +2084,15 @@ void snurra_node::place_strips() {
 			continue;
 		}
 		strip->setGeometry(m_strip_room->x(), top, strip->width(), bottom - top + 1);
+		/* Scrolled out of the lanes' room: not there. */
+		if (m_lanes->most_height > 0 && !strip->geometry().intersects(room)) {
+			strip->hide();
+			continue;
+		}
 		strip->show();
 		strip->raise();
 	}
+	cover_lanes();
 }
 
 /*
@@ -2147,6 +2286,14 @@ void snurra_node::wheelEvent(QWheelEvent *event) {
 		event->accept();
 		return;
 	}
+	/* Lanes past the screen: the plain wheel goes down them, Shift and
+	 * the wheel along, as an arranger's does. */
+	if (m_lanes->most_height > 0 && delta.y() != 0 && !(event->modifiers() & Qt::ShiftModifier)) {
+		m_lanes->vscroll = std::clamp(m_lanes->vscroll - int(std::lround(double(delta.y()) / 120.0 * room.height() / 5.0)), 0, m_lanes->most_vscroll());
+		relay_timeline();
+		event->accept();
+		return;
+	}
 	if (m_lanes->zoom <= 1) return QWidget::wheelEvent(event);
 	m_lanes->scroll -= int(std::lround(double(along) / 120.0 * room.width() / 10.0));
 	relay_timeline();
@@ -2336,6 +2483,7 @@ void snurra_node::fit_to_drawers() {
 	const QPoint before = first ? first->mapTo(this, QPoint()) : QPoint();
 	QTimer::singleShot(0, this, [this, before, anchor = QPointer<snurra_tile>(first)] {
 		m_fitting = false;
+		fit_lanes_height();
 		layout()->activate();
 		m_resizing_self = true;
 		resize(qMax(width(), minimumSizeHint().width()), sizeHint().height());
@@ -2486,8 +2634,11 @@ void snurra_node::reshape() {
 		add(m_bar);
 		add(m_overview);
 		add(m_ruler);
-		for (snurra_lane_strip *strip : m_strips) add(strip);
+		const QRect lanes = m_lanes->geometry();
+		for (snurra_lane_strip *strip : m_strips)
+			if (strip->isVisible()) shape += (lanes.isValid() && m_lanes->most_height > 0 ? strip->geometry() & lanes : strip->geometry()).adjusted(-2, -2, 2, 2);
 		add(m_scroll_bar);
+		add(m_vscroll_bar);
 		/* A lane zoomed: only what is in the room shows. */
 		const QRect room = m_lanes->geometry();
 		for (snurra_tile *tile : m_tiles) {
@@ -3504,6 +3655,138 @@ void snurra_node::add_marker_menu(QMenu *menu, int ruler_x) {
 			connect(one, &QAction::triggered, this, [this, i] { go_to_marker(i); });
 		}
 	}
+}
+
+/* ---- lanes' heights (sec 3b) ------------------------------------------ */
+
+/*
+ * A lane as high as the hand drags its lower edge -- on its strip, or on
+ * its waveforms' foot -- from a strip a line high to twelve lines (the
+ * evaluation of 2026-12-24: every lane was one height, as Ableton's,
+ * Audacity's and Ardour's are not). Kept on the lane's first track, for
+ * every track of it; a step to undo once let go.
+ */
+void snurra_node::size_lane(int row, double pixels, bool done) {
+	const QList<snurra_tile *> tiles = lane(row);
+	if (tiles.isEmpty()) return;
+	snurra_tile *first = tiles.first();
+	if (m_sizing_from < 0) {
+		m_sizing_from = first->wave_height();
+		m_pressed = arrangement();
+	}
+	const int least = first->folded_height() + 4, most = first->usual_wave_height() * 4;
+	const int height = std::clamp(m_sizing_from + int(std::lround(pixels)), least, most);
+	if (height != first->wave_height() || first->lane_folded()) {
+		for (snurra_tile *tile : tiles) tile->set_lane_look(height == first->usual_wave_height() ? 0 : height, false);
+		lay_out_timeline();
+		fit_to_drawers();
+	}
+	if (!done) return;
+	qCInfo(node_log, "lane %d %d px high, from %d", row, first->wave_height(), m_sizing_from);
+	m_sizing_from = -1;
+	update_strips();
+	edited("a lane's height");
+}
+
+void snurra_node::set_lane_height(int row, int height) {
+	const QList<snurra_tile *> tiles = lane(row);
+	if (tiles.isEmpty()) return;
+	m_pressed = arrangement();
+	for (snurra_tile *tile : tiles) tile->set_lane_look(std::max(0, height), false);
+	qCInfo(node_log, "lane %d made %d px high", row, height);
+	place_tiles();
+	fit_to_drawers();
+	edited("a lane's height");
+}
+
+/* Folded to a strip a line high, and back as it was (the evaluation of
+ * 2026-12-24: a lane put aside took a lane's room). */
+void snurra_node::fold_lane(int row, bool folded) {
+	const QList<snurra_tile *> tiles = lane(row);
+	if (tiles.isEmpty() || tiles.first()->lane_folded() == folded) return;
+	m_pressed = arrangement();
+	const int height = tiles.first()->lane_height();
+	for (snurra_tile *tile : tiles) tile->set_lane_look(height, folded);
+	qCInfo(node_log, "lane %d %s", row, folded ? "folded to a strip" : "unfolded");
+	place_tiles();
+	fit_to_drawers();
+	edited(folded ? "a lane folded" : "a lane unfolded");
+}
+
+/*
+ * No taller than the screen (the evaluation of 2026-12-24: a screen's
+ * worth of lanes grew the window past the screen, and the lanes below it
+ * could not be reached): the lanes' room as much of the screen as the bar,
+ * the ruler and the panel leave, the rest scrolled -- a scroll bar at
+ * their right, the wheel over them, a finger on the bar.
+ */
+void snurra_node::fit_lanes_height() {
+	if (!m_lanes || !layout()) return;
+	const QScreen *on = screen();
+	const int screen_height = on ? on->availableGeometry().height() : 0;
+	const int was = m_lanes->most_height;
+	m_lanes->most_height = 0;
+	/* Every box's hint again, the inner ones too: each keeps its own, and
+	 * the window's read from stale ones said the lanes were all of it. */
+	for (QLayout *inner : layout()->findChildren<QLayout *>()) inner->invalidate();
+	layout()->invalidate();
+	const int full = m_lanes->sizeHint().height();
+	const int others = std::max(0, layout()->sizeHint().height() - full);
+	const int room = screen_height - others;
+	const int least = m_tiles.isEmpty() ? 0 : m_tiles.first()->usual_wave_height();
+	m_lanes->most_height = screen_height > 0 && full > room ? std::max(least, room) : 0;
+	for (QLayout *inner : layout()->findChildren<QLayout *>()) inner->invalidate();
+	layout()->invalidate();
+	if (m_lanes->most_height != was)
+		qCDebug(node_log, "the lanes %d px of %d: %s", m_lanes->most_height > 0 ? m_lanes->most_height : full, full,
+		        m_lanes->most_height > 0 ? "past the screen, scrolled" : "all in sight");
+	const bool scrolled = m_lanes->most_height > 0;
+	if (!scrolled) m_lanes->vscroll = 0;
+	if (m_vscroll_bar && scrolled != !m_vscroll_bar->isHidden()) m_vscroll_bar->setVisible(scrolled);
+}
+
+/* The scroll bar told, and what is scrolled past the lanes' room covered:
+ * the tracks are the window's own children, cut away above by the ruler
+ * and below by a cover, as the strips' column cuts them at the left. */
+void snurra_node::cover_lanes() {
+	const QRect room = m_lanes->geometry();
+	const bool scrolled = m_lanes->most_height > 0 && room.isValid();
+	if (m_vscroll_bar) {
+		const QSignalBlocker hold(m_vscroll_bar);
+		m_vscroll_bar->setRange(0, m_lanes->most_vscroll());
+		m_vscroll_bar->setPageStep(std::max(1, room.height()));
+		m_vscroll_bar->setSingleStep(std::max(1, room.height() / 10));
+		m_vscroll_bar->setValue(m_lanes->vscroll);
+	}
+	for (int side = 0; side < 2; ++side) {
+		QWidget *&cover = m_lanes_cover[side];
+		if (!scrolled) {
+			if (cover) cover->hide();
+			continue;
+		}
+		if (!cover) {
+			cover = new QWidget(this);
+			cover->setObjectName(QStringLiteral("snurra-lanes-cover"));
+			cover->setAttribute(Qt::WA_StyledBackground);
+			cover->setStyleSheet(QStringLiteral("#snurra-lanes-cover { background: palette(window); }"));
+		}
+		const int top = side == 0 ? 0 : room.bottom() + 1;
+		const int bottom = side == 0 ? room.top() : height();
+		cover->setGeometry(0, top, width(), std::max(0, bottom - top));
+		cover->show();
+		cover->raise();
+	}
+	if (!scrolled) return;
+	/* Over the cover, what stands above and below the lanes. */
+	for (QWidget *above : { m_bar, static_cast<QWidget *>(m_overview), m_ruler, m_strip_room_ruler })
+		if (above) above->raise();
+	if (m_scroll_bar) m_scroll_bar->raise();
+	if (m_vscroll_bar) m_vscroll_bar->raise();
+	for (int i = 0; i < m_under->count(); ++i)
+		if (QWidget *one = m_under->itemAt(i)->widget()) one->raise();
+	for (QWidget *one : findChildren<QWidget *>(QString(), Qt::FindDirectChildrenOnly))
+		if (one->objectName() == QLatin1String("snurra-lyric-strip")) one->raise();
+	if (QSizeGrip *grip = findChild<QSizeGrip *>(QString(), Qt::FindDirectChildrenOnly)) grip->raise();
 }
 
 bool snurra_node::play_on_kept() {
@@ -6251,6 +6534,8 @@ snurra_node::arrangement_t snurra_node::arrangement() const {
 		one.lane_muted = tile->lane_muted();
 		one.lane_solo = tile->lane_solo();
 		one.lane_pan = tile->lane_pan();
+		one.lane_height = tile->lane_height();
+		one.lane_folded = tile->lane_folded();
 		made.tracks << one;
 	}
 	for (auto it = m_crossed.cbegin(); it != m_crossed.cend(); ++it) made.crossed << qMakePair(QPointer<snurra_tile>(it.key()), it.value());
@@ -6310,6 +6595,7 @@ bool snurra_node::restore(const arrangement_t &to) {
 		tile->set_overlap_us(one.overlap_us);
 		tile->set_from_us(one.from_us);
 		if (tile->state().end_us != one.end_us) tile->set_end_us(one.end_us);
+		tile->set_lane_look(one.lane_height, one.lane_folded);
 		tile->set_envelope(one.envelope);
 	}
 	for (const arrangement_t::track_t &one : to.tracks) {
@@ -6354,7 +6640,7 @@ void snurra_node::edited(const char *what) {
 		for (int i = 0; i < a.tracks.size(); ++i) {
 			const arrangement_t::track_t &x = a.tracks.at(i), &y = b.tracks.at(i);
 			if (x.id != y.id || x.row != y.row || x.column != y.column || x.lane_start_us != y.lane_start_us || x.overlap_us != y.overlap_us
-			    || x.from_us != y.from_us || x.end_us != y.end_us
+			    || x.from_us != y.from_us || x.end_us != y.end_us || x.lane_height != y.lane_height || x.lane_folded != y.lane_folded
 			    || x.envelope != y.envelope || x.lane_level != y.lane_level || x.lane_muted != y.lane_muted || x.lane_solo != y.lane_solo || x.lane_pan != y.lane_pan)
 				return false;
 		}

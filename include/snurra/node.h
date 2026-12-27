@@ -417,6 +417,8 @@ private:
 			int lane_level = 100;
 			bool lane_muted = false, lane_solo = false;
 			int lane_pan = 0;
+			int lane_height = 0;
+			bool lane_folded = false;
 		};
 		QList<track_t> tracks;
 		QList<QPair<QPointer<snurra_tile>, QPair<QPointer<snurra_tile>, qint64>>> crossed;
@@ -607,6 +609,20 @@ private:
 	int marker_at(int x) const;
 	void marker_pressed(int index, int x, int phase);
 	void add_marker_menu(class QMenu *menu, int ruler_x);
+	/* Lanes' heights, folded lanes, and the lanes scrolled down (sec 3b,
+	 * "Lanes' heights"). */
+	QScrollBar *m_vscroll_bar = nullptr;
+	QWidget *m_lanes_cover[2] = { nullptr, nullptr };   /* above and below the lanes, scrolled */
+	int m_sizing_from = -1;   /* a lane's height as its edge was pressed */
+	void size_lane(int row, double pixels, bool done);
+	void fit_lanes_height();
+	void cover_lanes();
+public:
+	/* Lane `row`'s height, its waveforms', 0 as usual; and folded. Each a
+	 * step to undo, as the hand's. */
+	void set_lane_height(int row, int height);
+	void fold_lane(int row, bool folded);
+private:
 	/* The range (set_range), and how it is shown over the lanes. */
 	int64_t m_range_from = -1, m_range_to = -1;
 	int64_t m_range_anchor = -1;          /* where a drag drawing one began */

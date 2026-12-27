@@ -555,6 +555,17 @@ public:
 	 * was pressed and where the pointer is now, and whether let go.
 	 */
 	std::function<void(double from_x, double to_x, bool done)> on_range;
+	/* Its lane's height dragged at its lower edge (sec 3b): so many pixels
+	 * down the screen from where it was pressed. */
+	std::function<void(double pixels, bool done)> on_height;
+	/* Where its lower edge is pressed to size the lane: a few pixels, a
+	 * finger's more, between the trims' corners. */
+	bool on_lower_edge(const QPointF &at) const {
+		if (!on_height || m_editing) return false;
+		const int band = qtkit_finger() ? 10 : 3;
+		const double corner = handle_side() + 4;
+		return at.y() >= height() - band && at.x() > corner && at.x() < width() - corner;
+	}
 	/* Pressed and moved, the tile itself dragged (the holder, 2026-11-21:
 	 * "we move/drag/drop tiles by dragging the waveform tile itself"):
 	 * where the pointer is, and whether it was let go. Set, a click seeks
@@ -934,6 +945,12 @@ protected:
 				m_fade_press = event->position();
 				return;
 			}
+		/* Its lower edge: the lane's height. */
+		if (event->button() == Qt::LeftButton && on_lower_edge(event->position()) && !(event->modifiers() & Qt::ControlModifier)) {
+			m_sizing = true;
+			m_size_y = event->globalPosition().y();
+			return;
+		}
 		/* Shift and a drag: a time range, not the track moved. */
 		if (!m_editing && on_range && event->button() == Qt::LeftButton && (event->modifiers() & Qt::ShiftModifier)
 		    && !(event->modifiers() & Qt::ControlModifier)) {
@@ -977,6 +994,10 @@ protected:
 	}
 
 	void mouseMoveEvent(QMouseEvent *event) override {
+		if (m_sizing) {
+			on_height(event->globalPosition().y() - m_size_y, false);
+			return;
+		}
 		if (m_trimming) {
 			if (!m_fade_moved && (event->position() - m_fade_press).manhattanLength() < QApplication::startDragDistance()) return;
 			m_fade_moved = true;
@@ -996,7 +1017,10 @@ protected:
 		}
 		if (!(event->buttons() & Qt::LeftButton) && m_handles) {
 			/* Said by the pointer, where nothing else says it. */
-			setCursor(handle_under(event->position()) ? Qt::SizeHorCursor : m_editing ? Qt::CrossCursor : Qt::IBeamCursor);
+			setCursor(handle_under(event->position()) ? Qt::SizeHorCursor
+			          : on_lower_edge(event->position()) ? Qt::SizeVerCursor
+			          : m_editing                        ? Qt::CrossCursor
+			                                             : Qt::IBeamCursor);
 			if (!m_pressed && !m_shifting) return;
 		}
 		if (m_pressed) {
@@ -1032,6 +1056,11 @@ protected:
 	}
 
 	void mouseReleaseEvent(QMouseEvent *event) override {
+		if (m_sizing) {
+			m_sizing = false;
+			on_height(event->globalPosition().y() - m_size_y, true);
+			return;
+		}
 		if (m_trimming) {
 			const bool start = m_trimming == 1;
 			m_trimming = 0;
@@ -1146,6 +1175,8 @@ private:
 	int m_trimming = 0;        /* a trim's handle held: 1 the start, 2 the end */
 	double m_trim_x = 0;       /* where it was pressed, on the screen */
 	bool m_ranging = false;    /* a range drawn with Shift */
+	bool m_sizing = false;     /* its lane's height dragged at its lower edge */
+	double m_size_y = 0;       /* where, on the screen */
 	double m_range_x = 0;      /* where it began, on the screen */
 	bool m_fade_moved = false; /* and moved since: a fade, not a click */
 	QPointF m_fade_press;
@@ -3982,11 +4013,37 @@ void snurra_tile::set_grouped(bool grouped) {
 	if (grouped) {
 		m_waveform->on_trim = [this](bool start, double pixels, bool done, bool snap) { emit trim_requested(this, start, pixels, done, snap); };
 		m_waveform->on_range = [this](double from_x, double to_x, bool done) { emit range_requested(this, from_x, to_x, done); };
+		m_waveform->on_height = [this](double pixels, bool done) { emit height_requested(this, pixels, done); };
 	} else {
 		m_waveform->on_trim = nullptr;
 		m_waveform->on_range = nullptr;
+		m_waveform->on_height = nullptr;
 	}
 	m_waveform->update();
+}
+
+/* Its lane's look (sec 3b, "Lanes' heights"): the waveform as high as
+ * asked, or as usual; folded, a strip a line high -- a finger's press on a
+ * touch screen -- so a lane put aside takes little room. */
+int snurra_tile::usual_wave_height() const {
+	return m_waveform->fontMetrics().height() * 3;
+}
+
+int snurra_tile::folded_height() const {
+	return qtkit_finger() ? snurra_tile::TOUCH : m_waveform->fontMetrics().height() + 8;
+}
+
+void snurra_tile::set_lane_look(int height, bool folded) {
+	m_lane_height = std::max(0, height);
+	m_lane_folded = folded;
+	const int wanted = folded ? folded_height() : m_lane_height > 0 ? m_lane_height : usual_wave_height();
+	if (m_waveform->height() == wanted && m_waveform->minimumHeight() == wanted) return;
+	m_waveform->setFixedHeight(wanted);
+	qCDebug(tile_log, "%s: its waveform %d px high%s", qPrintable(QFileInfo(m_state.source).fileName()), wanted, folded ? ", folded" : "");
+}
+
+int snurra_tile::wave_height() const {
+	return m_waveform->height();
 }
 
 /* A start trimmed (sec 3b): where in its file the track begins, and the

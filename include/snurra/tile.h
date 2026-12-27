@@ -563,6 +563,15 @@ public:
 	qint64 from_us() const { return m_state.from_us; }
 	/* Its length from its start shown to its end, in microseconds. */
 	qint64 shown_us() const;
+	/* Its lane's look (sec 3b, "Lanes' heights"): the waveform `height`
+	 * px high, 0 as usual, or folded to a strip. The window's to set, on
+	 * every track of a lane; not the track's state, which plays. */
+	void set_lane_look(int height, bool folded);
+	int lane_height() const { return m_lane_height; }
+	bool lane_folded() const { return m_lane_folded; }
+	int wave_height() const;
+	int usual_wave_height() const;
+	int folded_height() const;
 	QList<QPair<qint64, float>> envelope() const { return m_state.envelope; }
 	/* A train's crossfade, drawn on the waveform: how much of the track
 	 * fades in from its start and out to its end, as fractions of it --
@@ -673,6 +682,8 @@ signals:
 	/* A time range drawn on its waveform with Shift, between two places
 	 * across the screen. */
 	void range_requested(snurra_tile *tile, double from_x, double to_x, bool done);
+	/* Its lane's lower edge dragged, so many pixels down the screen. */
+	void height_requested(snurra_tile *tile, double pixels, bool done);
 	/* A fade's handle pulled: the fade set on the tile, for the window to
 	 * cross another lane's out with it. */
 	void fade_set(snurra_tile *tile, bool in, qint64 length_us, bool done);
@@ -772,6 +783,8 @@ private:
 	QPair<double, double> m_crossfade{ 0, 0 };   /* a train's: in and out, of the track */
 	void tip_title();
 	bool m_lane_silenced = false;                 /* its lane muted, or left out by a solo */
+	int m_lane_height = 0;                        /* set_lane_look: 0 as usual */
+	bool m_lane_folded = false;
 	QToolButton *m_play;
 	QToolButton *m_listen = nullptr;
 	class QProgressBar *m_heard = nullptr;
