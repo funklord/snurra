@@ -1,5 +1,6 @@
 #include "snurra/library.h"
 #include "qtkit/qtkit_list.h"
+#include "qtkit/qtkit_finger.h"
 #include "qtkit/qtkit_picked.h"
 #include "qtkit/qtkit_plain.h"
 #include "snurra/name_order.h"
@@ -4802,8 +4803,11 @@ void snurra_library::set_double_click_loads(bool loads) {
  */
 void snurra_library::reader_chose(const QItemSelection &on, const QItemSelection &off) {
 	if (!m_touch || !snurra_read_aloud()) return;
-	if (QGuiApplication::mouseButtons() != Qt::NoButton) {
-		qCDebug(library_log, "a choice with buttons %#x held taken as the mouse's or a finger's, not a screen reader's", unsigned(QGuiApplication::mouseButtons()));
+	/* qtkit gives a list a finger's press as it lifts (52cc439), when no
+	 * button is down any more: asked of qtkit too, or every tap read as a
+	 * screen reader's and acted twice (qtkit's note, 2026-12-26). */
+	if (QGuiApplication::mouseButtons() != Qt::NoButton || qtkit_finger_acts()) {
+		qCDebug(library_log, "a choice with buttons %#x held or a finger acting taken as the mouse's or a finger's, not a screen reader's", unsigned(QGuiApplication::mouseButtons()));
 		return;
 	}
 	const QItemSelection &moved = on.isEmpty() ? off : on;
