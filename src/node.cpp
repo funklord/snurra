@@ -217,6 +217,16 @@ public:
 	std::function<void(int from_x, int to_x, bool done)> on_drag;
 	std::function<void()> on_click;
 	int64_t range_from = -1, range_to = -1;   /* the range, shaded; none where not to > from */
+	/* The set's markers, a flag each with its name (sec 3b, "Markers"). */
+	struct mark {
+		int64_t at;   /* timeline frames */
+		QString name;
+	};
+	std::vector<mark> marks;
+	/* A marker's flag found at x across the window, -1 none; and told of
+	 * a press on it (0), a drag (1), a release after one (2), a click (3). */
+	std::function<int(int x)> marker_under;
+	std::function<void(int index, int x, int phase)> on_marker;
 	/* Buttons at its right end, the rightmost first (the snap's, the
 	 * loop's), the clock left of them. */
 	QList<QWidget *> rights;
@@ -270,6 +280,19 @@ protected:
 	void mousePressEvent(QMouseEvent *event) override {
 		const int x = int(event->position().x());
 		const int clock_left = clock_said.isEmpty() ? clock_right() : clock_right() - (fontMetrics().horizontalAdvance(clock_said) + 8);
+		/* On a marker's flag: it is moved, or gone to. */
+		if (marker_under && on_marker && event->button() == Qt::LeftButton && x < clock_left) {
+			const int index = marker_under(mapToParent(QPoint(x, 0)).x());
+			if (index >= 0) {
+				m_marker = index;
+				m_pressed_x = x;
+				m_dragging = false;
+				on_marker(index, mapToParent(QPoint(x, 0)).x(), 0);
+				event->accept();
+				return;
+			}
+		}
+		m_marker = -1;
 		if (on_press && event->button() == Qt::LeftButton && x < clock_left) {
 			m_pressed_x = x;
 			m_dragging = false;
@@ -286,13 +309,21 @@ protected:
 		const int x = int(event->position().x());
 		if (!m_dragging && std::abs(x - m_pressed_x) < QApplication::startDragDistance()) return;
 		m_dragging = true;
-		on_drag(mapToParent(QPoint(m_pressed_x, 0)).x(), mapToParent(QPoint(x, 0)).x(), false);
+		if (m_marker >= 0) on_marker(m_marker, mapToParent(QPoint(x, 0)).x(), 1);
+		else on_drag(mapToParent(QPoint(m_pressed_x, 0)).x(), mapToParent(QPoint(x, 0)).x(), false);
 		event->accept();
 	}
 	void mouseReleaseEvent(QMouseEvent *event) override {
 		if (m_pressed_x < 0 || event->button() != Qt::LeftButton) return QWidget::mouseReleaseEvent(event);
 		const int from = m_pressed_x, x = int(event->position().x());
 		m_pressed_x = -1;
+		if (m_marker >= 0) {
+			const int index = std::exchange(m_marker, -1);
+			on_marker(index, mapToParent(QPoint(x, 0)).x(), m_dragging ? 2 : 3);
+			m_dragging = false;
+			event->accept();
+			return;
+		}
 		if (m_dragging && on_drag) on_drag(mapToParent(QPoint(from, 0)).x(), mapToParent(QPoint(x, 0)).x(), true);
 		else if (!m_dragging && on_click) on_click();
 		m_dragging = false;
@@ -322,6 +353,7 @@ protected:
 		period = 0;
 		now = -1;
 		range_from = range_to = -1;
+		marks.clear();
 		clock.clear();
 		clock_heard.clear();
 		place.clear();
@@ -429,6 +461,30 @@ protected:
 		setProperty("labels", labels);
 		setProperty("long_ticks", long_ticks);
 		setProperty("bars", bars);
+		/* The markers: a line its height and its name on a flag at the
+		 * top, in an orange that stands off the ground, as Ableton's
+		 * locators and rekordbox's memory cues stand on their rulers. */
+		QVariantList flags;
+		if (!marks.empty()) {
+			const QColor flag = snurra_mark_on(QColor(0xe6, 0x7e, 0x22), palette().color(QPalette::Window));
+			for (size_t i = 0; i < marks.size(); ++i) {
+				const double x = x_at(double(marks[i].at));
+				if (x < 0 || x > clock_left) continue;
+				const double next = i + 1 < marks.size() ? x_at(double(marks[i + 1].at)) : clock_left;
+				painter.setPen(QPen(flag, 2));
+				painter.drawLine(QPointF(x, 0), QPointF(x, h));
+				const int room = int(std::max(0.0, std::min(next, double(clock_left)) - x - 4));
+				const QString said = metrics.elidedText(marks[i].name, Qt::ElideRight, room);
+				if (!said.isEmpty()) {
+					const QRectF box(x + 1, 0, metrics.horizontalAdvance(said) + 4, metrics.height());
+					painter.fillRect(box, flag);
+					painter.setPen(snurra_ink_on(flag));
+					painter.drawText(box, Qt::AlignCenter, said);
+				}
+				flags << QPointF(x, double(i));
+			}
+		}
+		setProperty("marker_flags", flags);
 		/* The set's clock at the right, over the marks under it
 		 * and under the marker, which stands there at the set's end. */
 		if (!clock.isEmpty()) {
@@ -453,6 +509,7 @@ protected:
 private:
 	bool m_touch = false;
 	int m_pressed_x = -1;      /* a press that may become a range, across it */
+	int m_marker = -1;         /* a marker's flag pressed */
 	bool m_dragging = false;
 };
 
@@ -1103,6 +1160,17 @@ snurra_node::snurra_node(QWidget *parent) : QWidget(parent) {
 	bars->on_click = [this] {
 		if (has_range()) set_range(-1, -1);
 	};
+	bars->marker_under = [this](int x) { return marker_at(x); };
+	bars->on_marker = [this](int index, int x, int phase) { marker_pressed(index, x, phase); };
+	/* Its own menu -- the markers', and the window's -- for a right
+	 * click, and for a finger held on it. */
+	bars->setContextMenuPolicy(Qt::CustomContextMenu);
+	connect(bars, &QWidget::customContextMenuRequested, this, [this, bars](const QPoint &at) {
+		const QPoint local = bars->mapToParent(at);
+		QContextMenuEvent asked(QContextMenuEvent::Mouse, local, bars->mapToGlobal(at));
+		contextMenuEvent(&asked);
+	});
+	if (bars->touch()) snurra_menu_on_hold(bars);
 	/* Over the lanes, the range shaded as on the ruler; no press of its
 	 * own. */
 	m_range_shade = new QWidget(this);
@@ -3290,6 +3358,154 @@ void snurra_node::trim(snurra_tile *tile, bool start, double pixels, bool done, 
 	if (clock) start_group_at(group_time(clock), true);
 }
 
+/* ---- markers (sec 3b) -------------------------------------------------- */
+
+void snurra_node::sort_markers() {
+	std::stable_sort(m_markers.begin(), m_markers.end(), [](const marker_t &a, const marker_t &b) { return a.at_us < b.at_us; });
+}
+
+int snurra_node::add_marker(qint64 at_us, const QString &name) {
+	m_pressed = arrangement();
+	marker_t made;
+	made.at_us = std::max<qint64>(0, at_us);
+	made.name = name.trimmed().isEmpty() ? tr("Marker %1").arg(m_markers.size() + 1) : name.trimmed();
+	m_markers << made;
+	sort_markers();
+	const int index = int(m_markers.indexOf(made));
+	qCInfo(node_log, "a marker \"%s\" put at %.3f s", qPrintable(made.name), double(made.at_us) / 1e6);
+	if (m_ruler) m_ruler->update();
+	edited("a marker put");
+	return index;
+}
+
+void snurra_node::rename_marker(int index, const QString &name) {
+	if (index < 0 || index >= m_markers.size() || name.trimmed().isEmpty() || name.trimmed() == m_markers.at(index).name) {
+		qCDebug(node_log, "marker %d not renamed: nothing new to call it", index);
+		return;
+	}
+	m_pressed = arrangement();
+	qCInfo(node_log, "the marker \"%s\" renamed \"%s\"", qPrintable(m_markers.at(index).name), qPrintable(name.trimmed()));
+	m_markers[index].name = name.trimmed().left(200);
+	if (m_ruler) m_ruler->update();
+	edited("a marker renamed");
+}
+
+void snurra_node::move_marker(int index, qint64 at_us) {
+	if (index < 0 || index >= m_markers.size()) return;
+	m_pressed = arrangement();
+	m_markers[index].at_us = std::max<qint64>(0, at_us);
+	sort_markers();
+	qCInfo(node_log, "the marker \"%s\" moved to %.3f s", qPrintable(m_markers.at(index).name), double(at_us) / 1e6);
+	if (m_ruler) m_ruler->update();
+	edited("a marker moved");
+}
+
+void snurra_node::remove_marker(int index) {
+	if (index < 0 || index >= m_markers.size()) return;
+	m_pressed = arrangement();
+	qCInfo(node_log, "the marker \"%s\" at %.3f s taken away", qPrintable(m_markers.at(index).name), double(m_markers.at(index).at_us) / 1e6);
+	m_markers.removeAt(index);
+	if (m_ruler) m_ruler->update();
+	edited("a marker taken away");
+}
+
+void snurra_node::go_to_marker(int index) {
+	if (index < 0 || index >= m_markers.size() || m_tiles.isEmpty()) return;
+	qCDebug(node_log, "to the marker \"%s\", %.3f s", qPrintable(m_markers.at(index).name), double(m_markers.at(index).at_us) / 1e6);
+	seek_timeline(snurra_us_to_frames(m_markers.at(index).at_us, m_engine->rate()));
+}
+
+/* A flag's reach: a finger's half on a ruler a finger high. */
+int snurra_node::marker_at(int x) const {
+	const int reach = m_ruler && static_cast<snurra_ruler *>(m_ruler)->touch() ? snurra_tile::TOUCH / 3 : 5;
+	int found = -1, nearest = reach + 1;
+	for (int i = 0; i < m_markers.size(); ++i) {
+		const double at = timeline_x(snurra_us_to_frames(m_markers.at(i).at_us, m_engine->rate()));
+		const int far = int(std::lround(std::abs(at - x)));
+		if (at >= 0 && far < nearest) {
+			nearest = far;
+			found = i;
+		}
+	}
+	return found;
+}
+
+/* A marker's flag on the ruler: pressed (0), dragged (1), let go after a
+ * drag (2), or clicked (3) -- which goes to it. */
+void snurra_node::marker_pressed(int index, int x, int phase) {
+	if (index < 0 || index >= m_markers.size()) return;
+	switch (phase) {
+	case 0:
+		m_pressed = arrangement();
+		m_marker_held = index;
+		return;
+	case 1:
+	case 2: {
+		if (m_marker_held != index) return;
+		const int64_t time = snapped_time(std::max<int64_t>(0, time_at_x(x)));
+		m_markers[index].at_us = qint64(snurra_frames_to_us(time, m_engine->rate()));
+		if (m_ruler) m_ruler->update();
+		if (phase == 1) return;
+		m_marker_held = -1;
+		sort_markers();
+		qCInfo(node_log, "a marker dragged to %.3f s", double(snurra_frames_to_us(time, m_engine->rate())) / 1e6);
+		edited("a marker dragged");
+		return;
+	}
+	default:
+		m_marker_held = -1;
+		go_to_marker(index);
+	}
+}
+
+/* What the menu has of the markers: one put at the playhead, or where it
+ * was pressed on the ruler; the one under it gone to, renamed or taken
+ * away; and every one to go to. */
+void snurra_node::add_marker_menu(QMenu *menu, int ruler_x) {
+	const int rate = m_engine->rate();
+	QAction *add = menu->addAction(tr("Put a marker at the playhead") + QLatin1Char('\t') + QKeySequence(Qt::CTRL | Qt::Key_M).toString(QKeySequence::NativeText));
+	add->setObjectName(QStringLiteral("snurra-marker-add"));
+	connect(add, &QAction::triggered, this, [this, rate] { add_marker(qint64(snurra_frames_to_us(std::max<int64_t>(0, ruler_now()), rate))); });
+	if (ruler_x >= 0) {
+		const int64_t at = snapped_time(std::max<int64_t>(0, time_at_x(ruler_x)));
+		QAction *here = menu->addAction(tr("Put a marker here"));
+		here->setObjectName(QStringLiteral("snurra-marker-add-here"));
+		connect(here, &QAction::triggered, this, [this, at, rate] { add_marker(qint64(snurra_frames_to_us(at, rate))); });
+		const int under = marker_at(ruler_x);
+		if (under >= 0) {
+			const QString name = m_markers.at(under).name;
+			QAction *go = menu->addAction(tr("Go to %1").arg(name));
+			go->setObjectName(QStringLiteral("snurra-marker-go"));
+			connect(go, &QAction::triggered, this, [this, under] { go_to_marker(under); });
+			QAction *rename = menu->addAction(tr("Rename %1...").arg(name));
+			rename->setObjectName(QStringLiteral("snurra-marker-rename"));
+			connect(rename, &QAction::triggered, this, [this, under, name] {
+				snurra_ask_line(this, tr("Rename the marker"), tr("What the marker at this place is called:"), name, [this, under, name](const QString &line) {
+					/* Still the one asked about: a step undone meanwhile may have moved it. */
+					if (under < m_markers.size() && m_markers.at(under).name == name) rename_marker(under, line);
+				});
+			});
+			QAction *gone = menu->addAction(tr("Take %1 away").arg(name));
+			gone->setObjectName(QStringLiteral("snurra-marker-remove"));
+			connect(gone, &QAction::triggered, this, [this, under] { remove_marker(under); });
+		}
+	}
+	if (!m_markers.isEmpty()) {
+		QMenu *all = menu->addMenu(tr("Go to a marker"));
+		all->setObjectName(QStringLiteral("snurra-markers"));
+		for (int i = 0; i < m_markers.size(); ++i) {
+			const qint64 tenths = m_markers.at(i).at_us / 100000;
+			QAction *one = all->addAction(tr("%1  %2:%3.%4", "a marker's name and where it is")
+			                                      .arg(m_markers.at(i).name)
+			                                      .arg(tenths / 600)
+			                                      .arg(tenths / 10 % 60, 2, 10, QLatin1Char('0'))
+			                                      .arg(tenths % 10));
+			one->setObjectName(QStringLiteral("snurra-marker-%1").arg(i));
+			connect(one, &QAction::triggered, this, [this, i] { go_to_marker(i); });
+		}
+	}
+}
+
 bool snurra_node::play_on_kept() {
 	return QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("player/play_on"), false).toBool();
 }
@@ -4419,7 +4635,9 @@ bool snurra_node::save_set(const QString &to) {
 	const QString path = !to.isEmpty() ? to : snurra_ask_set_file(this, QFileInfo(m_tiles.first()->title()).completeBaseName());
 	if (path.isEmpty()) return false;
 	QString why;
-	if (!snurra_write_set(path, states, m_engine->master_settings(), &why)) {
+	snurra_set_markers named;
+	for (const marker_t &one : m_markers) named << qMakePair(one.at_us, one.name);
+	if (!snurra_write_set(path, states, m_engine->master_settings(), &why, &named)) {
 		snurra_say(this, QMessageBox::Warning, tr("Save the set"), tr("%1 was not written: %2").arg(path, why), QStringLiteral("snurra-set-said"));
 		return false;
 	}
@@ -4432,7 +4650,8 @@ bool snurra_node::open_set(const QString &path, bool play, int64_t begin) {
 	snurra_master_settings master;
 	QStringList missing;
 	QString why;
-	if (!snurra_read_set(path, states, master, &missing, &why)) {
+	snurra_set_markers named;
+	if (!snurra_read_set(path, states, master, &missing, &why, &named)) {
 		snurra_say(this, QMessageBox::Warning, tr("Open a set"), tr("%1 was not opened: %2").arg(QFileInfo(path).fileName(), why), QStringLiteral("snurra-set-said"));
 		return false;
 	}
@@ -4451,6 +4670,13 @@ bool snurra_node::open_set(const QString &path, bool play, int64_t begin) {
 		add_tile(state);
 	}
 	setUpdatesEnabled(true);
+	/* Its markers with it: where they were, or as far on as it comes in --
+	 * after the tracks, whose coming forgets the steps to undo. */
+	if (!joining) m_markers.clear();
+	for (const auto &[at, name] : named) m_markers << marker_t{ at + begin_us, name };
+	sort_markers();
+	if (!named.isEmpty()) qCDebug(node_log, "the set's %lld markers with it", (long long)named.size());
+	if (m_ruler) m_ruler->update();
 	/* Seen whole as it comes, whatever the zoom was. */
 	fit_timeline();
 	if (!joining) {
@@ -4889,6 +5115,11 @@ void snurra_node::contextMenuEvent(QContextMenuEvent *event) {
 		QMenu *grids = menu.addMenu(tr("Snap to", "the snap's grid"));
 		grids->setObjectName(QStringLiteral("snurra-snap-grid"));
 		add_snap_grids(grids);
+		/* The markers: at the playhead, or where the ruler was pressed. */
+		const bool on_ruler = m_ruler && m_ruler->geometry().contains(event->pos());
+		QMenu *marked = menu.addMenu(tr("Markers"));
+		marked->setObjectName(QStringLiteral("snurra-marker-menu"));
+		add_marker_menu(marked, on_ruler ? event->pos().x() : -1);
 		/* The split, the range and its loop, an arranger's Edit menu's. */
 		QAction *cut = menu.addAction(with_keys(over ? tr("Split this track at the playhead") : tr("Split at the playhead"), QKeySequence(Qt::CTRL | Qt::Key_E)));
 		cut->setObjectName(QStringLiteral("snurra-split"));
@@ -5881,6 +6112,11 @@ void snurra_node::fill_ruler(snurra_ruler &made) const {
 		made.period = period;
 		made.first = first;
 	}
+	if (has_range()) {
+		made.range_from = m_range_from;
+		made.range_to = m_range_to;
+	}
+	for (const marker_t &one : m_markers) made.marks.push_back({ snurra_us_to_frames(one.at_us, m_engine->rate()), one.name });
 	made.now = ruler_now();
 	/* The set's own clock (the evaluation of 2026-12-24: no clock said
 	 * where the set was, only each track's its own): its time and its
@@ -6018,6 +6254,7 @@ snurra_node::arrangement_t snurra_node::arrangement() const {
 		made.tracks << one;
 	}
 	for (auto it = m_crossed.cbegin(); it != m_crossed.cend(); ++it) made.crossed << qMakePair(QPointer<snurra_tile>(it.key()), it.value());
+	made.markers = m_markers;
 	return made;
 }
 
@@ -6081,6 +6318,8 @@ bool snurra_node::restore(const arrangement_t &to) {
 		if (first_now && !first_before.contains(tile)) tile->set_lane_strip(one.lane_level, one.lane_muted, one.lane_solo, one.lane_pan);
 		else if (!first_now && first_before.contains(tile)) tile->set_lane_strip(100, false, false, 0);
 	}
+	m_markers = to.markers;
+	if (m_ruler) m_ruler->update();
 	m_crossed.clear();
 	for (const auto &one : to.crossed)
 		if (one.first && m_tiles.contains(one.first.data()) && one.second.first && m_tiles.contains(one.second.first.data()))
@@ -6111,7 +6350,7 @@ void snurra_node::forget_edits(const char *why) {
 void snurra_node::edited(const char *what) {
 	const arrangement_t now = arrangement();
 	auto same = [](const arrangement_t &a, const arrangement_t &b) {
-		if (a.tracks.size() != b.tracks.size() || a.crossed.size() != b.crossed.size()) return false;
+		if (a.tracks.size() != b.tracks.size() || a.crossed.size() != b.crossed.size() || a.markers != b.markers) return false;
 		for (int i = 0; i < a.tracks.size(); ++i) {
 			const arrangement_t::track_t &x = a.tracks.at(i), &y = b.tracks.at(i);
 			if (x.id != y.id || x.row != y.row || x.column != y.column || x.lane_start_us != y.lane_start_us || x.overlap_us != y.overlap_us
@@ -6121,7 +6360,7 @@ void snurra_node::edited(const char *what) {
 		}
 		return true;
 	};
-	if (m_pressed.tracks.isEmpty() || same(m_pressed, now)) {
+	if ((m_pressed.tracks.isEmpty() && m_pressed.markers.isEmpty() && now.markers.isEmpty()) || same(m_pressed, now)) {
 		qCDebug(node_log, "%s left the arrangement as it was: nothing to undo", what);
 		return;
 	}
@@ -6226,6 +6465,10 @@ void snurra_node::keyPressEvent(QKeyEvent *event) {
 		/* Ableton's split: the track the keys are on, where the playhead
 		 * is in it, else every lane's under the playhead. */
 		case Qt::Key_E: split_at_playhead(); return;
+		/* A marker at the playhead, Ableton's "add locator". */
+		case Qt::Key_M:
+			if (!m_tiles.isEmpty()) add_marker(qint64(snurra_frames_to_us(std::max<int64_t>(0, ruler_now()), m_engine->rate())));
+			return;
 		default: break;
 		}
 	}

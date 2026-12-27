@@ -2010,7 +2010,8 @@ a phone could never identify). **Identify**, a button in the
     `snurra_tile::TOUCH`, and "snap" -- and "loop" beside it -- framed and
     as large, pressed by a finger of its own; under a mouse as compact
     as before. A taller ruler costs a phone some 24 px of lanes, and
-    gives a range a finger can draw along it. Rejected: the button alone larger, standing out of an
+    gives a range a finger can draw along it and markers it can take
+    (below). Rejected: the button alone larger, standing out of an
     18 px ruler over the lanes' first row
     (`the_rulers_snap_button_is_a_fingers_size_where_there_is_one`, the
     strips' measures: 32 px at least, in sight, uncovered, uncut; a tap
@@ -2122,6 +2123,22 @@ a phone could never identify). **Identify**, a button in the
     (`a_track_is_split_at_the_playhead_and_trimmed_by_its_handles`, by a
     mouse and a finger; with the second not begun at the cut, it is the
     whole track from 0 again).
+  - *Markers* (2026-12-27, the register's (2)): named places across the
+    set, Ableton's locators and rekordbox's memory cues -- a flag on the
+    ruler, a line its height and its name in orange. Put at the playhead
+    by Ctrl+M or the menu's "Markers", or where the ruler was pressed
+    ("Put a marker here"); named "Marker n" and renamed from the menu;
+    dragged along the ruler by its flag, a mouse's or a finger's, onto
+    the snap's grid; clicked, the group goes there, as a press on the
+    ruler does; gone to from the menu's list; taken away. The ruler's own
+    menu -- a right click, or a finger held on it -- is the window's with
+    the marker under it. In timeline microseconds, kept by the window,
+    each change a step to undo (the arrangement's `markers`), and in the
+    set's file as `markers`, none no key; a set opened into a window
+    with tracks brings its markers as far on as it comes in. Not carried
+    by a handover between windows, which moves tracks, not the set's
+    places (`markers_are_put_named_moved_and_kept_with_the_set`; with the
+    markers not written, the set's file has none).
   **Open, ranked (the comparison's gaps in this window, each with its
   cost in the dirigent sizes; renumbered 2026-12-24 as the five above
   were taken):** (1) a time range chosen on the ruler or the lanes,

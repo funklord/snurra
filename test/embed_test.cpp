@@ -11,6 +11,7 @@
 #include <QDialog>
 #include <QMenu>
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <QJsonObject>
 #include <QAccessible>
 #include <QButtonGroup>
@@ -476,6 +477,7 @@ private slots:
 	void the_snaps_grid_is_chosen_and_kept_as_a_choice();
 	void a_range_is_drawn_on_the_ruler_and_looped();
 	void a_track_is_split_at_the_playhead_and_trimmed_by_its_handles();
+	void markers_are_put_named_moved_and_kept_with_the_set();
 	void a_lanes_strip_has_a_meter_and_a_pan();
 	void a_zoomed_set_has_an_overview_that_brings_the_view();
 	void the_timeline_zooms_about_the_pointer_and_scrolls();
@@ -2438,6 +2440,121 @@ void embed_test::a_track_is_split_at_the_playhead_and_trimmed_by_its_handles() {
 	QTest::keyClick(&node, Qt::Key_Z, Qt::ControlModifier);
 	QTRY_COMPARE_WITH_TIMEOUT(b->from_us(), qint64(0), 2000);
 	QCOMPARE(b->lane_start_us(), qint64(0));
+}
+
+/*
+ * Named markers across the set (the evaluation of 2026-12-24: Ableton's
+ * locators, rekordbox's memory cues): put at the playhead by Ctrl+M or the
+ * menu, or where the ruler is pressed; named; dragged along the ruler by a
+ * mouse or a finger, onto the snap's grid; clicked, the group goes there;
+ * taken away -- each a step to undo -- and kept with the set's file.
+ */
+void embed_test::markers_are_put_named_moved_and_kept_with_the_set() {
+	const as_for_a_mouse mouse;
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("player/snap"));
+	QTemporaryDir dir;
+	QVERIFY(dir.isValid());
+	snurra_node node;
+	snurra_tile_state a_state = placed(QStringLiteral("a"), 0, 0);
+	a_state.duration_us = 20000000;
+	snurra_tile_state b_state = placed(QStringLiteral("b"), 1, 0);
+	b_state.duration_us = 10000000;
+	snurra_tile *a = node.add_tile(a_state);
+	node.add_tile(b_state);
+	node.move(0, 0);
+	node.resize(800, 300);
+	node.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&node));
+	QTRY_VERIFY_WITH_TIMEOUT(a->length_frames() > 0, 3000);
+	QWidget *ruler = node.findChild<QWidget *>(QStringLiteral("snurra-ruler"));
+	QVERIFY(ruler);
+	auto x_of = [&](double s) { return a->geometry().left() + int(a->width() * s / 20.0) - ruler->x(); };
+	auto seconds = [](const snurra_node::marker_t &one) { return double(one.at_us) / 1e6; };
+	/* At the playhead, 5 s, by its key. */
+	QTest::mouseClick(ruler, Qt::LeftButton, {}, QPoint(x_of(5), ruler->height() / 2));
+	QTRY_VERIFY_WITH_TIMEOUT(std::abs(a->state().position_us - 5000000) < 250000, 2000);
+	node.setFocus();
+	QTest::keyClick(&node, Qt::Key_M, Qt::ControlModifier);
+	QCOMPARE(node.markers().size(), 1);
+	QVERIFY2(std::abs(seconds(node.markers().first()) - 5) < 0.25, qPrintable(QString::number(seconds(node.markers().first()))));
+	QCOMPARE(node.markers().first().name, QStringLiteral("Marker 1"));
+	ruler->repaint();
+	QCOMPARE(ruler->property("marker_flags").toList().size(), 1);
+	/* Where the ruler is pressed, from its menu. */
+	auto choose = [&](const char *object, const QPoint &at) {
+		auto seen = std::make_shared<bool>(false);
+		QTimer::singleShot(200, [seen, object] {
+			QMenu *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+			if (!menu) return;
+			for (QAction *action : menu->findChildren<QAction *>())
+				if (action->objectName() == QLatin1String(object) && !*seen) {
+					*seen = true;
+					action->trigger();
+				}
+			menu->close();
+		});
+		emit ruler->customContextMenuRequested(at);
+		return *seen;
+	};
+	QVERIFY(choose("snurra-marker-add-here", QPoint(x_of(15), ruler->height() / 2)));
+	QCOMPARE(node.markers().size(), 2);
+	QVERIFY(std::abs(seconds(node.markers().last()) - 15) < 0.25);
+	node.rename_marker(1, QStringLiteral("Drop"));
+	QCOMPARE(node.markers().last().name, QStringLiteral("Drop"));
+	/* Dragged along the ruler by its flag, a mouse's: to 12 s. */
+	QTest::mousePress(ruler, Qt::LeftButton, {}, QPoint(x_of(15), ruler->height() / 2));
+	QTest::mouseMove(ruler, QPoint(x_of(13.5), ruler->height() / 2));
+	QTest::mouseMove(ruler, QPoint(x_of(12), ruler->height() / 2));
+	QTest::mouseRelease(ruler, Qt::LeftButton, {}, QPoint(x_of(12), ruler->height() / 2));
+	QVERIFY2(std::abs(seconds(node.markers().last()) - 12) < 0.25 && node.markers().last().name == QStringLiteral("Drop"),
+	         qPrintable(QString::number(seconds(node.markers().last()))));
+	QVERIFY(!node.has_range());   /* a marker moved, no range drawn */
+	/* By a finger: to 3 s, past Marker 1, which it then comes before. */
+	static QPointingDevice *finger = QTest::createTouchDevice();
+	QWindow *window = node.windowHandle();
+	auto there = [&](double s) { return ruler->mapTo(&node, QPoint(x_of(s), ruler->height() / 2)); };
+	QTest::touchEvent(window, finger).press(0, there(12));
+	QTest::touchEvent(window, finger).move(0, there(10));
+	QTest::touchEvent(window, finger).move(0, there(3));
+	QTest::touchEvent(window, finger).release(0, there(3));
+	QCoreApplication::processEvents();
+	QTRY_VERIFY_WITH_TIMEOUT(node.markers().first().name == QStringLiteral("Drop"), 1000);
+	QVERIFY2(std::abs(seconds(node.markers().first()) - 3) < 0.25, qPrintable(QString::number(seconds(node.markers().first()))));
+	/* Clicked: the group there. */
+	QTest::mouseClick(ruler, Qt::LeftButton, {}, QPoint(x_of(5), ruler->height() / 2));   /* Marker 1's flag */
+	QTRY_VERIFY_WITH_TIMEOUT(std::abs(a->state().position_us - node.markers().last().at_us) < 60000, 2000);
+	/* Undone in turn: the finger's move, the mouse's, the name. */
+	QTest::keyClick(&node, Qt::Key_Z, Qt::ControlModifier);
+	QTRY_VERIFY_WITH_TIMEOUT(std::abs(seconds(node.markers().last()) - 12) < 0.25, 1000);
+	QTest::keyClick(&node, Qt::Key_Z, Qt::ControlModifier);
+	QVERIFY(std::abs(seconds(node.markers().last()) - 15) < 0.25);
+	QTest::keyClick(&node, Qt::Key_Z, Qt::ControlModifier);
+	QCOMPARE(node.markers().last().name, QStringLiteral("Marker 2"));
+	QTest::keyClick(&node, Qt::Key_Z, Qt::ControlModifier | Qt::ShiftModifier);
+	QCOMPARE(node.markers().last().name, QStringLiteral("Drop"));
+	/* Taken away, and back. */
+	node.remove_marker(0);
+	QCOMPARE(node.markers().size(), 1);
+	QTest::keyClick(&node, Qt::Key_Z, Qt::ControlModifier);
+	QCOMPARE(node.markers().size(), 2);
+	/* Kept with the set; none, no key. */
+	const QString path = dir.filePath(QStringLiteral("marked.snurraset"));
+	QVERIFY(node.save_set(path));
+	{
+		QFile file(path);
+		QVERIFY(file.open(QIODevice::ReadOnly));
+		QVERIFY(QJsonDocument::fromJson(file.readAll()).object().contains(QStringLiteral("markers")));
+	}
+	snurra_node opened;
+	QVERIFY(opened.open_set(path, false));
+	QCOMPARE(opened.markers(), node.markers());
+	snurra_node plain;
+	plain.add_tile(placed(QStringLiteral("c"), 0, 0));
+	const QString none = dir.filePath(QStringLiteral("plain.snurraset"));
+	QVERIFY(plain.save_set(none));
+	QFile file(none);
+	QVERIFY(file.open(QIODevice::ReadOnly));
+	QVERIFY(!QJsonDocument::fromJson(file.readAll()).object().contains(QStringLiteral("markers")));
 }
 
 /*

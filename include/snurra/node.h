@@ -222,6 +222,24 @@ public:
 	int split_at_playhead(snurra_tile *only = nullptr);
 	/* The group's time, where the ruler's marker stands; -1 none. */
 	int64_t playhead() const { return ruler_now(); }
+	/*
+	 * Named markers across the set (sec 3b, "Markers"), Ableton's locators:
+	 * on the ruler, kept with the set and in undo. In microseconds from the
+	 * set's start, in order. Each change by the hand is a step to undo.
+	 */
+	struct marker_t {
+		qint64 at_us = 0;
+		QString name;
+		bool operator==(const marker_t &other) const { return at_us == other.at_us && name == other.name; }
+	};
+	QList<marker_t> markers() const { return m_markers; }
+	/* Added at `at_us`, named `name` or "Marker n": its place in order. */
+	int add_marker(qint64 at_us, const QString &name = QString());
+	void rename_marker(int index, const QString &name);
+	void move_marker(int index, qint64 at_us);
+	void remove_marker(int index);
+	/* The group to it, playing or not. */
+	void go_to_marker(int index);
 	void set_snap_grid(snap_grid grid, bool keep = false);
 	/* `time` moved onto the snap's grid of the ruler's bars, where
 	 * snapping is on and the set has beats. */
@@ -402,6 +420,7 @@ private:
 		};
 		QList<track_t> tracks;
 		QList<QPair<QPointer<snurra_tile>, QPair<QPointer<snurra_tile>, qint64>>> crossed;
+		QList<marker_t> markers;
 	};
 	arrangement_t arrangement() const;
 	bool restore(const arrangement_t &to);
@@ -581,6 +600,13 @@ private:
 	 * held menu and the window's. */
 	void add_snap_grids(class QMenu *menu);
 	void show_snap();
+	QList<marker_t> m_markers;
+	int m_marker_held = -1;   /* dragged along the ruler */
+	void sort_markers();
+	/* The marker whose flag is at `x` across the window, -1 none. */
+	int marker_at(int x) const;
+	void marker_pressed(int index, int x, int phase);
+	void add_marker_menu(class QMenu *menu, int ruler_x);
 	/* The range (set_range), and how it is shown over the lanes. */
 	int64_t m_range_from = -1, m_range_to = -1;
 	int64_t m_range_anchor = -1;          /* where a drag drawing one began */
