@@ -470,6 +470,7 @@ private slots:
 	void a_file_dragged_over_a_player_is_shown_where_it_will_land();
 	void a_lanes_strip_mutes_solos_and_levels_it();
 	void a_lanes_strip_is_a_fingers_size_where_there_is_one();
+	void the_rulers_snap_button_is_a_fingers_size_where_there_is_one();
 	void the_set_clock_says_bars_and_beats_too();
 	void snapping_is_a_choice_kept_and_shift_does_the_other();
 	void the_snaps_grid_is_chosen_and_kept_as_a_choice();
@@ -2641,6 +2642,71 @@ void embed_test::a_lanes_strip_is_a_fingers_size_where_there_is_one() {
 			}
 		}
 		QVERIFY2(wrong.isEmpty(), qPrintable((finger ? QStringLiteral("finger:\n") : QStringLiteral("mouse:\n")) + wrong.join(QLatin1Char('\n'))));
+	}
+}
+
+/*
+ * The ruler's "snap" a finger's size where there is one (the evaluation of
+ * 2026-12-24: 18 px high on a phone, where the menu was the only way to
+ * it): the ruler as high as a finger presses and the button as large, in
+ * sight, uncovered and uncut; under a mouse as small as it was. A tap
+ * turns snapping off and on, and its menu of grids is held open by one.
+ */
+void embed_test::the_rulers_snap_button_is_a_fingers_size_where_there_is_one() {
+	struct reset {
+		~reset() { qtkit_set_finger(-1); }
+	} finger_back;
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("player/snap"));
+	for (const bool finger : { true, false }) {
+		qtkit_set_finger(finger ? 1 : 0);
+		snurra_node node;
+		node.add_tile(placed(QStringLiteral("a"), 0, 0));
+		node.add_tile(placed(QStringLiteral("b"), 1, 0));
+		node.resize(finger ? 380 : 700, 400);
+		node.show();
+		QVERIFY(QTest::qWaitForWindowExposed(&node));
+		QToolButton *snap = node.findChild<QToolButton *>(QStringLiteral("snurra-snap-button"));
+		QVERIFY(snap);
+		QTRY_VERIFY_WITH_TIMEOUT(snap->isVisible(), 2000);
+		QTest::qWait(100);
+		const QRect at(snap->mapTo(&node, QPoint()), snap->size());
+		const QString said = QStringLiteral("snap %1x%2 at %3,%4").arg(at.width()).arg(at.height()).arg(at.x()).arg(at.y());
+		if (!finger) {
+			QVERIFY2(at.height() < 30, qPrintable(said + QStringLiteral(": a finger's under a mouse")));
+			continue;
+		}
+		constexpr int FINGER = 32;   /* as the phone's test asks */
+		QVERIFY2(at.width() >= FINGER && at.height() >= FINGER, qPrintable(said + QStringLiteral(": small")));
+		QVERIFY2(node.rect().contains(at), qPrintable(said + QStringLiteral(": outside")));
+		QVERIFY2(snap->visibleRegion().boundingRect() == snap->rect(), qPrintable(said + QStringLiteral(": clipped")));
+		QWidget *hit = node.childAt(at.center());
+		while (hit && hit != snap) hit = hit->parentWidget();
+		QVERIFY2(hit == snap, qPrintable(said + QStringLiteral(": covered")));
+		/* A finger's tap: off, and on again. */
+		static QPointingDevice *touch = QTest::createTouchDevice();
+		auto tap_it = [&](int held_ms) {
+			const QPoint there = snap->mapTo(&node, snap->rect().center());
+			QTest::touchEvent(node.windowHandle(), touch).press(0, there);
+			QTest::qWait(held_ms);
+			QTest::touchEvent(node.windowHandle(), touch).release(0, there);
+			QCoreApplication::processEvents();
+		};
+		QVERIFY(node.snaps());
+		tap_it(30);
+		QTRY_VERIFY_WITH_TIMEOUT(!node.snaps(), 1000);
+		tap_it(30);
+		QTRY_VERIFY_WITH_TIMEOUT(node.snaps(), 1000);
+		/* Held, its grids. */
+		auto shown = std::make_shared<bool>(false);
+		QTimer::singleShot(900, [shown] {
+			if (QMenu *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget())) {
+				*shown = menu->findChild<QAction *>(QStringLiteral("snurra-snap-grid-bar")) != nullptr;
+				menu->close();
+			}
+		});
+		tap_it(1100);
+		QVERIFY2(*shown, "held by a finger, the snap button showed no grids");
+		QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("player/snap"));
 	}
 }
 

@@ -2005,6 +2005,16 @@ a phone could never identify). **Identify**, a button in the
     (`the_snaps_grid_is_chosen_and_kept_as_a_choice`, and a bar's grid in
     `beats_test`'s overlap; with the grid not applied, a drag on a bar's
     grid lands on a beat).
+  - *The ruler for a finger* (2026-12-27, the register's (6)): where
+    there is one (`qtkit_finger`), the ruler is a finger's press high,
+    `snurra_tile::TOUCH`, and "snap" framed and as large, pressed by a
+    finger of its own; under a mouse as compact as before. A taller ruler
+    costs a phone some 24 px of lanes. Rejected: the button alone larger, standing out of an
+    18 px ruler over the lanes' first row
+    (`the_rulers_snap_button_is_a_fingers_size_where_there_is_one`, the
+    strips' measures: 32 px at least, in sight, uncovered, uncut; a tap
+    turns snapping off and on, and held it shows the grids; without the
+    finger's size, "snap 58x18: small").
   - *A meter and a pan at each strip.* The meter stands at the strip's
     right edge, its height: the loudest sample the lane's tracks added
     to the mix since the last tick -- as heard, the strip's level, mute

@@ -214,16 +214,21 @@ public:
 	std::function<void(int x)> on_press;     /* the group sought to there, x across the window */
 	QWidget *right = nullptr;   /* a button at its right end (the snap's), the clock left of it */
 
-	explicit snurra_ruler(QWidget *parent) : snurra_drawn(parent) {
+	/* For a finger (`touch`, qtkit_finger): as high as a finger presses,
+	 * so the button at its right is a finger's size and a range is drawn
+	 * along it by one (the evaluation of 2026-12-24: "snap" was 18 px high
+	 * on a phone, where the menu was the only way to it). */
+	explicit snurra_ruler(QWidget *parent, bool touch) : snurra_drawn(parent), m_touch(touch) {
 		setObjectName(QStringLiteral("snurra-ruler"));
 		QFont small = font();
 		snurra_scale_font(small, 0.8);
 		setFont(small);
-		setFixedHeight(fontMetrics().height() + 4);
+		setFixedHeight(touch ? std::max(fontMetrics().height() + 4, snurra_tile::TOUCH) : fontMetrics().height() + 4);
 		setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
 		setAttribute(Qt::WA_StyledBackground);
 		setStyleSheet(QStringLiteral("#snurra-ruler { background: palette(window); }"));
 	}
+	bool touch() const { return m_touch; }
 	/* Where the clock's box ends: at the button at the right, if shown. */
 	int clock_right() const { return right && !right->isHidden() ? right->x() : width(); }
 	/* Across, where timeline frame `at` is; -1 off every tile. */
@@ -251,7 +256,11 @@ protected:
 	}
 	void resizeEvent(QResizeEvent *event) override {
 		QWidget::resizeEvent(event);
-		if (right) right->setGeometry(width() - right->sizeHint().width(), 0, right->sizeHint().width(), height());
+		if (right) {
+			/* As wide as a finger's least where it is one. */
+			const int wide = right->sizeHint().expandedTo(right->minimumSize()).width();
+			right->setGeometry(width() - wide, 0, wide, height());
+		}
 	}
 	void mouseDoubleClickEvent(QMouseEvent *event) override {
 		if (on_double_click && event->button() == Qt::LeftButton) {
@@ -379,6 +388,9 @@ protected:
 			}
 		}
 	}
+
+private:
+	bool m_touch = false;
 };
 
 /*
@@ -944,7 +956,7 @@ snurra_node::snurra_node(QWidget *parent) : QWidget(parent) {
 	 * taken without any (lyric_strip.h). */
 	outer->addWidget(new snurra_lyric_strip([this] { return m_tiles; }, this));
 #endif
-	snurra_ruler *bars = new snurra_ruler(this);
+	snurra_ruler *bars = new snurra_ruler(this, qtkit_finger());
 	bars->fill = [this](snurra_ruler &made) { fill_ruler(made); };
 	/* For a screen reader the set's clock: where it is, of how long, and
 	 * in which bar -- asked afresh, as a paint does. */
@@ -982,6 +994,14 @@ snurra_node::snurra_node(QWidget *parent) : QWidget(parent) {
 	m_snap_button->setAccessibleName(tr("Snap to beats"));
 	m_snap_button->setToolTip(tr("Snap to beats: a lane moved or a track dropped comes in on a beat of the lanes under it. Shift held while dragging does the other. Held down: what it snaps to, a bar, a beat, half a beat or a sixteenth."));
 	m_snap_button->setChecked(m_snap);
+	/* For a finger, a finger's size, framed -- flat, a finger cannot tell
+	 * it from the ruler's numbers -- and pressed by a finger of its own. */
+	if (bars->touch()) {
+		m_snap_button->setMinimumSize(snurra_tile::TOUCH, snurra_tile::TOUCH);
+		m_snap_button->setAutoRaise(false);
+		snurra_take_fingers(m_snap_button, true);
+		qCDebug(node_log, "the ruler and its snap button a finger's size, %d px", snurra_tile::TOUCH);
+	}
 	connect(m_snap_button, &QToolButton::toggled, this, [this](bool on) { set_snap(on, true); });
 	/* Its grid held down, as a tool button's menu is: a click turns
 	 * snapping on and off, a hold -- a mouse's or a finger's -- chooses
