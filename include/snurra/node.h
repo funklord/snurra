@@ -406,6 +406,15 @@ private:
 	 * crossing, envelope and strip, and the crossfades between lanes --
 	 * taken as the hand pressed, before anything moved.
 	 */
+	/* A track faded in over another lane (cross_fade): that lane's track,
+	 * where in it the crossfade begins, and how long its own fall is, in
+	 * its microseconds -- -1 as long as the fade in, its handle never
+	 * pulled. */
+	struct crossing_t {
+		QPointer<snurra_tile> theirs;
+		qint64 from_us = 0;
+		qint64 out_us = -1;
+	};
 	struct arrangement_t {
 		struct track_t {
 			QPointer<snurra_tile> tile;
@@ -422,7 +431,7 @@ private:
 			bool lane_folded = false;
 		};
 		QList<track_t> tracks;
-		QList<QPair<QPointer<snurra_tile>, QPair<QPointer<snurra_tile>, qint64>>> crossed;
+		QList<QPair<QPointer<snurra_tile>, crossing_t>> crossed;
 		QList<marker_t> markers;
 	};
 	arrangement_t arrangement() const;
@@ -691,9 +700,13 @@ private:
 	int m_shift_laid = 0;          /* the lanes' laid width then, */
 	int64_t m_shift_frames = 0;    /* and the timeline's length: its scale held (hold_scale) */
 	int m_shift_let_go = 0;        /* the lanes' width held as the drag let go, for widen_for_timeline */
-	/* A track faded in over another lane: that lane's track, and where in
-	 * it the crossfade begins (cross_fade). */
-	QHash<snurra_tile *, QPair<QPointer<snurra_tile>, qint64>> m_crossed;
+	/* A track faded in over another lane, and its crossing (cross_fade). */
+	QHash<snurra_tile *, crossing_t> m_crossed;
+	/* The other half's handle pulled on `theirs`: its fall to end at
+	 * `end_us` of its track (sec 3b). */
+	void cross_out(snurra_tile *theirs, qint64 end_us, bool done);
+	/* Each crossed track's handle where its fall ends. */
+	void show_cross_ends();
 };
 
 #endif

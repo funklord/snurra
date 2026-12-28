@@ -1561,6 +1561,7 @@ snurra_tile *snurra_node::add_tile(const snurra_tile_state &state, bool held) {
 	connect(tile, &snurra_tile::range_requested, this, [this](snurra_tile *, double from_x, double to_x, bool done) {
 		draw_range(mapFromGlobal(QPointF(from_x, 0)).x(), mapFromGlobal(QPointF(to_x, 0)).x(), done);
 	});
+	connect(tile, &snurra_tile::cross_requested, this, &snurra_node::cross_out);
 	connect(tile, &snurra_tile::fade_set, this, [this](snurra_tile *fading, bool in, qint64 length_us, bool done) {
 		cross_fade(fading, in, length_us, done);
 		if (done) edited(in ? "a fade in" : "a fade out");
@@ -2722,6 +2723,7 @@ void snurra_node::drop_tile(snurra_tile *tile) {
 	const bool had_panel = tile->controls();
 	if (!m_tiles.removeOne(tile)) return;
 	m_crossed.remove(tile);
+	show_cross_ends();
 	m_may_narrow = true;   /* fitted to what is left (place_tiles) */
 	/* The panel out on it stays out, on another: pulled out with it, the
 	 * window it left had no controls at all, only its grip (the
@@ -4304,16 +4306,25 @@ void snurra_node::cross_fade(snurra_tile *tile, bool in, qint64 length_us, bool 
 	 * moved or a lane moved crosses again where it now is (the evaluation
 	 * of 2026-12-23: a lane Ctrl-dragged left the other faded where it
 	 * had been, a gap in the mix). */
+	/* Its other half's own length, where its handle was pulled: kept while
+	 * it crosses the same track. */
+	QPointer<snurra_tile> crossed_before;
+	qint64 out_before = -1;
 	if (const auto crossed = m_crossed.constFind(tile); crossed != m_crossed.cend()) {
-		if (snurra_tile *was = crossed->first) {
+		crossed_before = crossed->theirs;
+		out_before = crossed->out_us;
+		if (snurra_tile *was = crossed->theirs) {
 			QList<QPair<qint64, float>> back;
 			for (const auto &point : was->envelope())
-				if (point.first < crossed->second) back << point;
+				if (point.first < crossed->from_us) back << point;
 			was->set_envelope(back);
 		}
 		m_crossed.remove(tile);
 	}
-	if (length_us <= 0) return;
+	if (length_us <= 0) {
+		show_cross_ends();
+		return;
+	}
 	/* The one it crosses: the nearest lane above that sounds where it comes
 	 * in, else the nearest below -- not the top lane, which a fade on the
 	 * fifth took twenty seconds of. */
@@ -4333,8 +4344,15 @@ void snurra_node::cross_fade(snurra_tile *tile, bool in, qint64 length_us, bool 
 		from_us = qint64(snurra_frames_to_us(frame, m_engine->rate()));
 		break;
 	}
-	if (!theirs) return;
-	const double stretch = double(length_us) / std::max(0.01, double(tile->deck()->tempo())) * std::max(0.01, double(theirs->deck()->tempo()));
+	if (!theirs) {
+		show_cross_ends();
+		return;
+	}
+	const double follows = double(length_us) / std::max(0.01, double(tile->deck()->tempo())) * std::max(0.01, double(theirs->deck()->tempo()));
+	const qint64 out_us = crossed_before == theirs ? out_before : -1;
+	if (crossed_before && crossed_before != theirs && out_before >= 0)
+		qCDebug(node_log, "the crossing moved to another track: its other half follows the fade in again");
+	const double stretch = out_us >= 0 ? double(out_us) : follows;
 	QList<QPair<qint64, float>> envelope;
 	for (const auto &point : theirs->envelope())
 		if (point.first < from_us) envelope << point;
@@ -4343,10 +4361,53 @@ void snurra_node::cross_fade(snurra_tile *tile, bool in, qint64 length_us, bool 
 		const double t = double(k) / STEPS;
 		envelope << qMakePair(from_us + qint64(t * stretch), float(std::cos(M_PI / 2 * t)));
 	}
-	m_crossed.insert(tile, qMakePair(QPointer<snurra_tile>(theirs), from_us));
+	m_crossed.insert(tile, crossing_t{ theirs, from_us, out_us });
 	theirs->set_envelope(envelope);
-	qCDebug(node_log, "%s fades in over %.2f s; %s out with it from %.2f s", qPrintable(QFileInfo(tile->state().source).fileName()),
-	        double(length_us) / 1e6, qPrintable(QFileInfo(theirs->state().source).fileName()), double(from_us) / 1e6);
+	show_cross_ends();
+	qCDebug(node_log, "%s fades in over %.2f s; %s out with it from %.2f s over %.2f s%s", qPrintable(QFileInfo(tile->state().source).fileName()),
+	        double(length_us) / 1e6, qPrintable(QFileInfo(theirs->state().source).fileName()), double(from_us) / 1e6, stretch / 1e6,
+	        out_us >= 0 ? ", its own length" : "");
+}
+
+/*
+ * The crossfade's other half by a handle of its own (the register of
+ * 2026-12-27; "Not yet" until then: it followed the fade in): the track
+ * crossed falls from where the fade in begins to where its handle is let
+ * go -- longer, a long blend out under a short cut in, or shorter -- as
+ * rekordbox's and every mixer's two faders are each a hand's. No shorter
+ * than 10 ms, nor past the track's end. The fade in moved keeps it, while
+ * it crosses the same track; crossing another, it follows the fade in
+ * again.
+ */
+void snurra_node::cross_out(snurra_tile *theirs, qint64 end_us, bool done) {
+	snurra_tile *fading = nullptr;
+	for (auto it = m_crossed.begin(); it != m_crossed.end(); ++it)
+		if (it->theirs == theirs) {
+			fading = it.key();
+			const qint64 most = theirs->state().duration_us > 0 ? theirs->state().duration_us - it->from_us : end_us - it->from_us;
+			it->out_us = std::clamp<qint64>(end_us - it->from_us, 10000, std::max<qint64>(10000, most));
+			break;
+		}
+	if (!fading) {
+		qCDebug(node_log, "a crossfade's other half pulled on a track nothing crosses now: left");
+		return;
+	}
+	cross_fade(fading, true, fading->fade_in_us(), done);
+	if (!done) return;
+	qCInfo(node_log, "%s falls over %.2f s under %s's fade in", qPrintable(QFileInfo(theirs->state().source).fileName()),
+	       double(m_crossed.value(fading).out_us) / 1e6, qPrintable(QFileInfo(fading->state().source).fileName()));
+	edited("a crossfade's other half");
+}
+
+void snurra_node::show_cross_ends() {
+	QHash<snurra_tile *, qint64> ends;
+	for (auto it = m_crossed.cbegin(); it != m_crossed.cend(); ++it) {
+		if (!it->theirs) continue;
+		const QList<QPair<qint64, float>> envelope = it->theirs->envelope();
+		/* Where its fall reaches silence: the envelope's last point. */
+		if (!envelope.isEmpty()) ends.insert(it->theirs.data(), envelope.last().first);
+	}
+	for (snurra_tile *tile : m_tiles) tile->set_cross_end(ends.value(tile, -1));
 }
 
 /* A lane moved: each crossfade its tracks made laid again where it now
@@ -6731,8 +6792,9 @@ bool snurra_node::restore(const arrangement_t &to) {
 	if (m_ruler) m_ruler->update();
 	m_crossed.clear();
 	for (const auto &one : to.crossed)
-		if (one.first && m_tiles.contains(one.first.data()) && one.second.first && m_tiles.contains(one.second.first.data()))
+		if (one.first && m_tiles.contains(one.first.data()) && one.second.theirs && m_tiles.contains(one.second.theirs.data()))
 			m_crossed.insert(one.first.data(), one.second);
+	show_cross_ends();
 	place_tiles();
 	timing_changed();
 	/* Heard where it now is, at once, as a lane let go is. */

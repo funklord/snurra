@@ -1731,8 +1731,21 @@ a phone could never identify). **Identify**, a button in the
   lane crossed before given its level back from there (the evaluation of
   2026-12-23: a Ctrl-drag left a gap in the mix;
   `a_crossfade_takes_the_nearest_lane_and_moves_with_its_own`, failing
-  without). Not yet: the crossfade's other half has no handle of its own;
-  it follows the fade in. **The ruler's bars** come from the first track
+  without). **The other half a handle of its own** (2026-12-28, the
+  register's (3)): a diamond at the top of the lane crossed, where its fall
+  reaches silence, pulled along to fall over longer or shorter than the
+  fade in -- a long blend out under a short cut in, as a mixer's two
+  faders are each a hand's -- by a mouse or a finger. It still begins
+  where the fade in does; no shorter than 10 ms, nor past the track's
+  end. Kept with the crossing (`crossing_t::out_us`, -1 following the fade
+  in), so the fade in moved keeps it while it crosses the same track, and
+  crossing another it follows the fade in again; undone as every edit is.
+  Rejected: a second square like the fades' (read as the track's own fade
+  out, which it is not), and moving the fall's start (where the other
+  comes in is the crossing's one place)
+  (`a_crossfades_other_half_has_a_handle_of_its_own`, by a mouse and a
+  finger; with the length not kept, the handle's pull is lost and the
+  track falls over the fade in's five seconds again). **The ruler's bars** come from the first track
   with beats, not the top one: a beatless track put on top took them from
   every lane. **Pulled out**, a track's panel stays out on another track of
   the window it left, which had none at all; and alone in its own window it
@@ -2201,7 +2214,7 @@ a phone could never identify). **Identify**, a button in the
   envelope is (8) -- the holder's, as it changes what the window is;
   (2) the lanes' heights and folds in the set's file (1), done
   2026-12-28 (above); (3) the
-  crossfade's other half a handle of its own (above, "Not yet"). The
+  crossfade's other half a handle of its own, done 2026-12-28 (above). The
   register's (5) of 2026-12-24, a lane's pan on the decks, was already
   done that day ("On the decks too", above) and its test covers it --
   `the_decks_take_the_lanes_strips_of_the_player_they_play`, which

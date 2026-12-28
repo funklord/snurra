@@ -482,6 +482,7 @@ private slots:
 	void lanes_heights_and_folds_are_kept_with_the_set();
 	void the_size_grip_leaves_the_bottom_lanes_end_trim_handle();
 	void markers_go_with_their_tracks_between_windows();
+	void a_crossfades_other_half_has_a_handle_of_its_own();
 	void a_lanes_strip_has_a_meter_and_a_pan();
 	void a_zoomed_set_has_an_overview_that_brings_the_view();
 	void the_timeline_zooms_about_the_pointer_and_scrolls();
@@ -2670,6 +2671,90 @@ void embed_test::lanes_are_sized_folded_and_scrolled_past_a_screen() {
 	QTRY_VERIFY2_WITH_TIMEOUT(down->value() > 0 && tiles.first()->y() < top_before, qPrintable(QStringLiteral("scrolled to %1").arg(down->value())), 2000);
 	down->setValue(down->maximum());
 	QTRY_VERIFY_WITH_TIMEOUT(tiles.last()->geometry().bottom() <= down->geometry().bottom() + 2 && tiles.last()->geometry().top() >= down->geometry().top(), 2000);
+}
+
+/*
+ * The crossfade's other half a handle of its own (the register of
+ * 2026-12-27; it followed the fade in until then): B's fade in over A's
+ * lane makes A fall over the same five seconds, a diamond at its end on
+ * A; pulled -- by a mouse, then a finger -- A falls over longer, B's fade
+ * in as it was; undone, as before; and B's fade in moved keeps A's own.
+ */
+void embed_test::a_crossfades_other_half_has_a_handle_of_its_own() {
+	struct reset {
+		~reset() { qtkit_set_finger(-1); }
+	} finger_back;
+	qtkit_set_finger(0);
+	QTest::qWait(50);
+	snurra_node node;
+	snurra_tile_state a_state = placed(QStringLiteral("a"), 0, 0);
+	snurra_tile_state b_state = placed(QStringLiteral("b"), 1, 0);
+	a_state.duration_us = 60000000;
+	b_state.duration_us = 20000000;
+	b_state.lane_start_us = 20000000;
+	snurra_tile *a = node.add_tile(a_state);
+	snurra_tile *b = node.add_tile(b_state);
+	node.move(0, 0);
+	node.resize(900, 300);
+	node.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&node));
+	QTRY_VERIFY_WITH_TIMEOUT(a->length_frames() > 0 && b->length_frames() > 0, 3000);
+	QWidget *a_wave = waveform_of(a);
+	QWidget *b_wave = waveform_of(b);
+	QTRY_VERIFY_WITH_TIMEOUT(b_wave->hasMouseTracking(), 2000);
+	auto gain_at = [](const QList<QPair<qint64, float>> &points, qint64 us) {
+		if (points.isEmpty()) return 1.0;
+		if (us <= points.first().first) return double(points.first().second);
+		for (int i = 1; i < points.size(); ++i)
+			if (us <= points.at(i).first) {
+				const double t = double(us - points.at(i - 1).first) / double(std::max<qint64>(1, points.at(i).first - points.at(i - 1).first));
+				return points.at(i - 1).second + t * (points.at(i).second - points.at(i - 1).second);
+			}
+		return double(points.last().second);
+	};
+	auto press = [&](QWidget *wave, QPointF from, double to_x) {
+		node.windowHandle()->requestActivate();
+		const QPoint at = wave->mapTo(&node, from.toPoint()), to = wave->mapTo(&node, QPoint(int(to_x), int(from.y())));
+		QTest::mousePress(node.windowHandle(), Qt::LeftButton, {}, at);
+		QTest::mouseMove(node.windowHandle(), (at + to) / 2);
+		QTest::mouseMove(node.windowHandle(), to);
+		QTest::mouseRelease(node.windowHandle(), Qt::LeftButton, {}, to);
+		QCoreApplication::processEvents();
+	};
+	/* B's fade in, five seconds: A falls 20 to 25 s, its handle there. */
+	press(b_wave, QPointF(3, 4), 0.25 * b_wave->width());
+	QTRY_VERIFY_WITH_TIMEOUT(gain_at(a->envelope(), 25100000) < 0.01, 2000);
+	QVERIFY(std::abs(a->cross_end_us() - 25000000) < 300000);
+	QCOMPARE(b->cross_end_us(), qint64(-1));
+	const auto b_faded = b->envelope();
+	/* A's handle pulled by a mouse to 30 s: A falls over ten. */
+	const double per_s = a_wave->width() / 60.0;
+	press(a_wave, QPointF(25 * per_s, 4), 30 * per_s);
+	QTRY_VERIFY2_WITH_TIMEOUT(std::abs(a->cross_end_us() - 30000000) < 400000, qPrintable(QString::number(a->cross_end_us())), 2000);
+	QVERIFY2(std::abs(gain_at(a->envelope(), 25000000) - std::cos(M_PI / 4)) < 0.08, qPrintable(QString::number(gain_at(a->envelope(), 25000000))));
+	QVERIFY(gain_at(a->envelope(), 30500000) < 0.01);
+	QCOMPARE(b->envelope(), b_faded);
+	/* Undone: as the fade in, again. */
+	node.setFocus();
+	QTest::keyClick(&node, Qt::Key_Z, Qt::ControlModifier);
+	QTRY_VERIFY_WITH_TIMEOUT(std::abs(a->cross_end_us() - 25000000) < 300000, 2000);
+	/* By a finger: to 35 s. */
+	qtkit_set_finger(1);
+	QTest::qWait(50);
+	a_wave->update();
+	b_wave->update();
+	QTest::qWait(50);
+	/* Measured again: the undo may fit the window anew. */
+	const double now_per_s = a_wave->width() / 60.0;
+	finger_along(a_wave, { QPoint(int(25 * now_per_s), 6), QPoint(int(28 * now_per_s), 6), QPoint(int(35 * now_per_s), 6) });
+	QTRY_VERIFY2_WITH_TIMEOUT(std::abs(a->cross_end_us() - 35000000) < 500000, qPrintable(QString::number(a->cross_end_us())), 2000);
+	QCOMPARE(b->envelope(), b_faded);
+	/* B's fade in made longer: A keeps its own fifteen seconds. */
+	qtkit_set_finger(0);
+	QTest::qWait(50);
+	b->set_fade(true, 8000000);
+	emit b->fade_set(b, true, b->fade_in_us(), true);
+	QTRY_VERIFY2_WITH_TIMEOUT(std::abs(a->cross_end_us() - 35000000) < 500000, qPrintable(QString::number(a->cross_end_us())), 2000);
 }
 
 /*

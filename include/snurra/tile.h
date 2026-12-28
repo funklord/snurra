@@ -581,6 +581,11 @@ public:
 	 * fades in from its start and out to its end, as fractions of it --
 	 * set by the window, which knows the tiles before and after. */
 	void set_crossfade(double in, double out);
+	/* The other half of a crossfade between lanes: where this track's
+	 * fall under another lane's fade in ends, in its own microseconds, a
+	 * handle of its own there; -1 none. The window's to set. */
+	void set_cross_end(qint64 end_us);
+	qint64 cross_end_us() const;
 	QPair<double, double> crossfade() const { return m_crossfade; }
 	/* Its lane muted, or left out by another's solo: its waveform drawn
 	 * dimmed, as an arranger greys a muted track's clips. */
@@ -691,6 +696,9 @@ signals:
 	/* A fade's handle pulled: the fade set on the tile, for the window to
 	 * cross another lane's out with it. */
 	void fade_set(snurra_tile *tile, bool in, qint64 length_us, bool done);
+	/* The crossfade's other half's handle pulled: its fall to end at
+	 * `end_us` of the track. */
+	void cross_requested(snurra_tile *tile, qint64 end_us, bool done);
 	void sync_requested(snurra_tile *tile);
 	/* Its level's slider taken by the hand, and let go: what takes a deck
 	 * out of a player's automation while held (project.md sec 3f). */

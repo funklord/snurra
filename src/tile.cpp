@@ -496,6 +496,20 @@ public:
 		update();
 	}
 	std::function<void(bool in, double fraction, bool done)> on_fade;
+	/*
+	 * The other half of a crossfade between lanes (sec 3b, "Fades and
+	 * crossfades by hand"): where this track's fall under another lane's
+	 * fade in ends, a fraction of the track, -1 none -- a handle of its
+	 * own there, pulled along to fall over longer or shorter than the fade
+	 * in does: the track at the fraction under the pointer.
+	 */
+	void set_cross_end(double end) {
+		if (end == m_cross_end) return;
+		m_cross_end = end;
+		update();
+	}
+	double cross_end() const { return m_cross_end; }
+	std::function<void(double fraction, bool done)> on_cross;
 	/* The fade in's length, or the fade out's, as a fraction of the track. */
 	/* Of what is shown: from a start trimmed, the fade in is from there. */
 	double fade_of(bool in) const {
@@ -774,6 +788,11 @@ public:
 		return QRectF(trim_at(false) - QPointF(reach, reach), QSizeF(2 * reach, 2 * reach));
 	}
 protected:
+	/* The crossfade's other half's, at the top where its fall ends. */
+	QPointF cross_at() const {
+		const double side = handle_side();
+		return QPointF(qBound(side / 2.0, px(m_cross_end), width() - side / 2.0), side / 2.0 + 1);
+	}
 	/* A trim's handle, at its lower corner: the start's at the left. */
 	QPointF trim_at(bool start) const {
 		const double side = handle_side();
@@ -786,6 +805,13 @@ protected:
 		painter.setPen(palette().color(QPalette::Base));
 		painter.setBrush(palette().color(QPalette::Link));
 		for (bool in : { true, false }) painter.drawRect(QRectF(handle_at(in) - QPointF(side / 2.0, side / 2.0), QSizeF(side, side)));
+		/* The crossfade's other half's: a diamond, apart from the squares
+		 * of the track's own fades. */
+		if (m_cross_end >= m_start && on_cross) {
+			const QPointF at = cross_at();
+			const double r = side * 0.75;
+			painter.drawPolygon(QPolygonF({ at + QPointF(0, -r), at + QPointF(r, 0), at + QPointF(0, r), at + QPointF(-r, 0) }));
+		}
 		/* The trims' as brackets at the foot, the track's edges: in the
 		 * text's colour, apart from the fades' squares. */
 		if (on_trim) {
@@ -799,14 +825,15 @@ protected:
 		painter.restore();
 	}
 	/* The handle under `at`: 1 the fade in's, 2 the fade out's, 3 the
-	 * start's trim, 4 the end's; 0 none. The nearest, where reaches meet. */
+	 * start's trim, 4 the end's, 5 the crossfade's other half's; 0 none.
+	 * The nearest, where reaches meet. */
 	int handle_under(const QPointF &at) const {
 		if (!m_handles || m_editing) return 0;
 		int found = 0;
 		double nearest = handle_reach() + 0.5;
-		for (int which = 1; which <= 4; ++which) {
-			if (which > 2 && !on_trim) break;
-			const QPointF place = which <= 2 ? handle_at(which == 1) : trim_at(which == 3);
+		for (int which = 1; which <= 5; ++which) {
+			if (which == 5 ? (m_cross_end < m_start || !on_cross) : which > 2 && !on_trim) continue;
+			const QPointF place = which == 5 ? cross_at() : which <= 2 ? handle_at(which == 1) : trim_at(which == 3);
 			const double far = QLineF(place, at).length();
 			if (far < nearest) {
 				nearest = far;
@@ -941,6 +968,12 @@ protected:
 	void mousePressEvent(QMouseEvent *event) override {
 		if (event->button() == Qt::LeftButton && on_fade && !(event->modifiers() & Qt::ControlModifier))
 			if (const int handle = handle_under(event->position())) {
+				if (handle == 5) {
+					m_crossing = true;
+					m_fade_moved = false;
+					m_fade_press = event->position();
+					return;
+				}
 				if (handle > 2) {
 					m_trimming = handle - 2;
 					m_fade_moved = false;
@@ -1006,6 +1039,12 @@ protected:
 			on_height(event->globalPosition().y() - m_size_y, false);
 			return;
 		}
+		if (m_crossing) {
+			if (!m_fade_moved && (event->position() - m_fade_press).manhattanLength() < QApplication::startDragDistance()) return;
+			m_fade_moved = true;
+			on_cross(at_x(event->position().x()), false);
+			return;
+		}
 		if (m_trimming) {
 			if (!m_fade_moved && (event->position() - m_fade_press).manhattanLength() < QApplication::startDragDistance()) return;
 			m_fade_moved = true;
@@ -1067,6 +1106,12 @@ protected:
 		if (m_sizing) {
 			m_sizing = false;
 			on_height(event->globalPosition().y() - m_size_y, true);
+			return;
+		}
+		if (m_crossing) {
+			m_crossing = false;
+			/* Pressed and let go there: nothing moved, nothing asked. */
+			if (m_fade_moved) on_cross(at_x(event->position().x()), true);
 			return;
 		}
 		if (m_trimming) {
@@ -1181,6 +1226,8 @@ private:
 	bool m_silenced = false;   /* its lane muted, or left out by a solo: dimmed */
 	int m_fading = 0;          /* a fade's handle held: 1 in, 2 out */
 	int m_trimming = 0;        /* a trim's handle held: 1 the start, 2 the end */
+	bool m_crossing = false;   /* the crossfade's other half's handle held */
+	double m_cross_end = -1;   /* set_cross_end */
 	double m_trim_x = 0;       /* where it was pressed, on the screen */
 	bool m_ranging = false;    /* a range drawn with Shift */
 	bool m_sizing = false;     /* its lane's height dragged at its lower edge */
@@ -4022,7 +4069,9 @@ void snurra_tile::set_grouped(bool grouped) {
 		m_waveform->on_trim = [this](bool start, double pixels, bool done, bool snap) { emit trim_requested(this, start, pixels, done, snap); };
 		m_waveform->on_range = [this](double from_x, double to_x, bool done) { emit range_requested(this, from_x, to_x, done); };
 		m_waveform->on_height = [this](double pixels, bool done) { emit height_requested(this, pixels, done); };
+		m_waveform->on_cross = [this](double fraction, bool done) { emit cross_requested(this, qint64(std::llround(fraction * double(m_state.duration_us))), done); };
 	} else {
+		m_waveform->on_cross = nullptr;
 		m_waveform->on_trim = nullptr;
 		m_waveform->on_range = nullptr;
 		m_waveform->on_height = nullptr;
@@ -4446,6 +4495,15 @@ void snurra_tile::set_lane_start_us(qint64 us) {
 	                                                         .arg(tenths / 10 % 60, 2, 10, QLatin1Char('0'))
 	                                                         .arg(tenths % 10)
 	                                               : QString());
+}
+
+void snurra_tile::set_cross_end(qint64 end_us) {
+	m_waveform->set_cross_end(end_us < 0 || m_state.duration_us <= 0 ? -1.0 : std::clamp(double(end_us) / double(m_state.duration_us), 0.0, 1.0));
+}
+
+qint64 snurra_tile::cross_end_us() const {
+	const double end = m_waveform->cross_end();
+	return end < 0 ? -1 : qint64(std::llround(end * double(m_state.duration_us)));
 }
 
 void snurra_tile::set_crossfade(double in, double out) {
