@@ -54,6 +54,9 @@
 #include "snurra/set_file.h"
 #include "snurra/sound_ends.h"
 #include "snurra/source.h"
+#ifdef CONFIG_SNURRA_STEMS
+#include "snurra/stems_upkeep.h"
+#endif
 #include "snurra/palette.h"
 #include "qtkit/qtkit_plain.h"
 #include "qtkit/qtkit_start.h"
@@ -618,6 +621,12 @@ int main(int argc, char *argv[]) {
 		player->setAttribute(Qt::WA_DeleteOnClose);
 		/* The estate's music in its browser, where a node answers. */
 		if (snurra_library *browser = player->findChild<snurra_library *>()) snurra_estate_offer(browser);
+#ifdef CONFIG_SNURRA_STEMS
+		/* The stems kept up to date, once a day, unasked (stems_upkeep.h). */
+		snurra_stems_upkeep::shared().start([browser = QPointer<snurra_library>(player->findChild<snurra_library *>())] {
+			return browser ? browser->tunes() : QStringList();
+		});
+#endif
 		player->setWindowTitle(QStringLiteral("snurra -- DJ"));
 		if (parser.isSet(decks)) player->set_deck_count(parser.value(decks).toInt());
 		/* On the wire (project.md sec 3f): windows of tiles hand theirs onto

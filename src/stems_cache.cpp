@@ -3,6 +3,7 @@
 #include "snurra/in_window.h"
 #include "snurra/separate.h"
 #include "snurra/source.h"
+#include "snurra/stems_upkeep.h"
 
 #include <QAction>
 #include <QDir>
@@ -63,7 +64,8 @@ void ask_to_remove(QWidget *parent, const QList<snurra_separation::cached_t> &fo
 		                        one.source.isEmpty() ? snurra_stems_cache::tr("a track not written down") : one.source);
 	}
 	QString text = snurra_stems_cache::tr("Remove the stems of %n tune(s) no tune here answers to, %1 in all? Making them again takes Demucs minutes "
-	                                      "to hours a tune. Stems beside the music stay.",
+	                                      "to hours a tune. A tune on a drive or a share not connected now cannot answer, and its stems are among these. Stems "
+	                                      "beside the music stay.",
 	                                      nullptr, int(found.size()))
 	                       .arg(size_said(bytes));
 	text += QStringLiteral("\n\n") + named.join(QLatin1Char('\n'));
@@ -106,6 +108,15 @@ void snurra_stems_cache::add_menu(QMenu *into, QWidget *parent, const std::funct
 	all->setToolTip(tr("Every tune's stems in the cache, made again only by Demucs; those beside the music stay. You are asked first"));
 	all->setEnabled(count > 0);
 	QObject::connect(all, &QAction::triggered, parent, [parent] { remove_all(parent); });
+	/* What snurra removed by itself, so a cache that shrank is not a riddle. */
+	menu->addSeparator();
+	const snurra_stems_upkeep::last_t last = snurra_stems_upkeep::last();
+	QAction *swept = menu->addAction(last.at.isValid() ? tr("Last kept up to date %1: %n old stem file(s) removed, %2", nullptr, last.removed)
+	                                                             .arg(QLocale().toString(last.at, QLocale::ShortFormat), size_said(last.bytes))
+	                                                   : tr("Not yet kept up to date by itself"));
+	swept->setObjectName(QStringLiteral("snurra-stems-swept"));
+	swept->setToolTip(tr("Once a day, while nothing plays, snurra makes again the stems out of date, and removes the old once the new are kept. Stems whose tune is not found stay"));
+	swept->setEnabled(false);
 }
 
 void snurra_stems_cache::remove_unanswered(QWidget *parent, const QStringList &tunes) {
@@ -178,7 +189,7 @@ void snurra_stems_cache::remove_all(QWidget *parent) {
 	snurra_open(box);
 }
 
-QStringList snurra_stems_cache::tunes_under(const QString &folder) {
+QStringList snurra_stems_cache::tunes_under(const QString &folder, QStringList *folders) {
 	QStringList found;
 	if (folder.isEmpty() || !QFileInfo(folder).isDir()) return found;
 	QSet<QString> seen;
@@ -188,6 +199,7 @@ QStringList snurra_stems_cache::tunes_under(const QString &folder) {
 		const QString real = QFileInfo(dir).canonicalFilePath();
 		if (real.isEmpty() || seen.contains(real)) continue;
 		seen.insert(real);
+		if (folders) *folders << dir;
 		/* Hidden ones left out, .snurra-stems among them, as the library's walk. */
 		for (const QFileInfo &one : QDir(dir).entryInfoList(QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot | QDir::Readable)) {
 			if (one.isDir()) left << one.filePath();

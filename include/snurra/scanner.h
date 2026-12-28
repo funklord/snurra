@@ -51,6 +51,16 @@ public:
 	 * unasked (scan/quick): not on a phone, unless told to. */
 	static bool quick_on();
 	static bool lyrics_ahead_on();
+	/*
+	 * Last of all, behind the lyrics: `path` separated again, its stems
+	 * out of date -- of an older version, or of its sound as it was --
+	 * and `stale` removed only once the new are kept (separate.h, sweep).
+	 * One at a time, only while quiet() and not paused, and only where
+	 * remake_on(): on the desktop, not on a phone.
+	 */
+	void remake_stems(const QString &path, const QStringList &stale);
+	static bool remake_on();
+	int remakes_left() const;
 	/* Whether nothing plays now, asked of the program; true if none says. */
 	void set_quiet(std::function<bool()> quiet);
 	/* How many lyrics are still to be heard ahead. */
@@ -83,6 +93,7 @@ private:
 	void glancing();
 	void scanning();
 	void hearing_lyrics();
+	void remaking();
 	void start_full();
 	bool quiet() const;
 	void keep(const QString &path, const snurra_scans &known, const QStringList &names);
@@ -95,8 +106,13 @@ private:
 	std::vector<QString> m_ahead;     /* the first is next, after every job */
 	QSet<QString> m_ahead_asked;      /* this run, so a library shown again is not asked again */
 	std::vector<QString> m_lyrics;    /* scanned ahead, their words to hear, the first next */
+	struct remake_t {
+		QString path;
+		QStringList stale;
+	};
+	std::vector<remake_t> m_remakes;   /* the first is next, after everything else */
 	std::function<bool()> m_quiet;
-	bool m_lyrics_started = false;
+	bool m_lyrics_started = false, m_remaking_started = false;
 	int m_ahead_busy = 0;   /* tunes ahead being scanned now */
 	int m_busy = 0;
 	std::atomic<bool> m_stop{ false };

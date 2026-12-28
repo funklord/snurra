@@ -101,6 +101,50 @@ public:
 	/* Every stem file in the cache; a separation's own work is left. */
 	static qint64 remove_all_cached(int *removed = nullptr);
 
+	/*
+	 * The stems kept up to date, unasked (project.md sec 3e, *Kept up to
+	 * date by itself*; the holder, 2026-12-28: "yes the stems should be
+	 * kept up to date, and delete unnecessary ones"; 2026-12-30: "you
+	 * shouldn't be deleting them, only if they are invalidated should you
+	 * overwrite them with the better version"). Removed: only stems out of
+	 * date -- of an older version, or of their track's sound since changed
+	 * -- of a tune that has current ones elsewhere. Where it has none, the
+	 * tune is in `remake`, its stale stems with it, removed only once the
+	 * new are kept (remove_superseded). Stems whose track is not found are
+	 * kept, always: it may be on a share not mounted or a stick pulled out.
+	 * Those beside a track moved go beside it where it is now, or into the
+	 * cache where nothing may be written there.
+	 * `folders` are where .snurra-stems are looked for; `going` is asked
+	 * before each file, and false stops all, `finished` false.
+	 */
+	struct swept_t {
+		struct removed_t {
+			QString file;
+			qint64 bytes = 0;
+			QString why;
+		};
+		struct remake_t {
+			QString tune;
+			QStringList stale;
+		};
+		QList<removed_t> removed;
+		qint64 bytes = 0;
+		QList<remake_t> remake;
+		int moved = 0;     /* beside stems of a tune moved, moved with it */
+		int unfound = 0;   /* kept, no tune found of them */
+		bool finished = false;
+	};
+	static swept_t sweep(const QStringList &tunes, const QStringList &folders, const std::function<bool()> &going = {});
+	/* `tune`'s `stale` stems, once its new ones are kept as `kept`: each
+	 * removed, but `kept` itself and none that is not snurra's own stem
+	 * file (the cache's, or one in a .snurra-stems folder). The bytes. */
+	static qint64 remove_superseded(const QString &tune, const QStringList &stale, const QString &kept);
+	/* The stems' version written now (raised when Demucs's model or how
+	 * stems are kept changes), and a stem file's, from its .version in
+	 * the cache or its tags beside; 0 where it says none it can read. */
+	static int version();
+	static int version_of(const QString &stems);
+
 	/* Starts on `path`; false with the reason in error() when it cannot
 	 * (no Demucs, one running, not a file). */
 	bool start(const QString &path);

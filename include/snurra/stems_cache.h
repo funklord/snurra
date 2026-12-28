@@ -14,10 +14,8 @@ class QWidget;
  * (project.md sec 3e, *The cache's stems at a press*): their count and
  * size on a menu, and two removals, each asked first -- the stems no
  * tune answers to, and all of them. Stems beside the music are not the
- * cache's and neither touches them. Only ever at a press: nothing here
- * runs at a start or in the background, as making stems again costs
- * Demucs minutes to hours a tune, and whether they may go by themselves
- * is the holder's to say (dirigent snurra/44).
+ * cache's and neither touches them. What snurra removes by itself, once a
+ * day, is stems_upkeep.h's; the menu says when it last did and what.
  */
 class snurra_stems_cache {
 	Q_DECLARE_TR_FUNCTIONS(snurra_stems_cache)
@@ -33,8 +31,9 @@ public:
 	/* All the cache's stems, asked first. */
 	static void remove_all(QWidget *parent);
 	/* Every file to play under `folder`, hidden folders left out as the
-	 * library leaves them, a folder linked to twice walked once. */
-	static QStringList tunes_under(const QString &folder);
+	 * library leaves them, a folder linked to twice walked once; and in
+	 * `folders` every folder walked. */
+	static QStringList tunes_under(const QString &folder, QStringList *folders = nullptr);
 };
 
 #endif

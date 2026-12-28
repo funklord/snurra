@@ -24,6 +24,9 @@
 #include "snurra/lyric_fit.h"
 #include "snurra/lyrics.h"
 #include "snurra/scan_steps.h"
+#ifdef CONFIG_SNURRA_STEMS
+#include "snurra/separate.h"
+#endif
 #ifdef CONFIG_SNURRA_LYRICS
 #include "snurra/lyrics_maker.h"
 #endif
@@ -68,6 +71,7 @@ void snurra_scanner::stop() {
 			std::lock_guard<std::mutex> hold(m_lock);
 			m_glances.clear();
 			m_jobs.clear();
+			m_remakes.clear();
 			ending.swap(m_threads);
 		}
 		m_wake.notify_all();
@@ -165,6 +169,44 @@ void snurra_scanner::ahead(const QStringList &paths) {
 		qCInfo(scanner_log, "%d tunes to scan ahead, %zu in all", asked, m_ahead.size());
 	}
 	m_wake.notify_all();
+}
+
+bool snurra_scanner::remake_on() {
+#if defined(Q_OS_ANDROID) || !defined(CONFIG_SNURRA_STEMS)
+	/* Demucs is minutes of every core a tune, and a phone has none to run. */
+	const bool usual = false;
+#else
+	const bool usual = true;
+#endif
+	return QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("stems/remake"), usual).toBool();
+}
+
+void snurra_scanner::remake_stems(const QString &path, const QStringList &stale) {
+	if (!remake_on()) {
+		qCInfo(scanner_log, "%s: its stems out of date, not made again here (stems/remake off): the %d stale kept", qUtf8Printable(path), int(stale.size()));
+		return;
+	}
+	{
+		std::lock_guard<std::mutex> hold(m_lock);
+		for (remake_t &one : m_remakes)
+			if (one.path == path) {
+				for (const QString &file : stale)
+					if (!one.stale.contains(file)) one.stale << file;
+				return;
+			}
+		m_remakes.push_back({ path, stale });
+		if (!m_remaking_started) {
+			m_remaking_started = true;
+			m_threads.emplace_back([this] { remaking(); });
+		}
+		qCInfo(scanner_log, "%s: its stems to be made again, last of all; %zu tunes so", qUtf8Printable(path), m_remakes.size());
+	}
+	m_wake.notify_all();
+}
+
+int snurra_scanner::remakes_left() const {
+	std::lock_guard<std::mutex> hold(m_lock);
+	return int(m_remakes.size());
 }
 
 void snurra_scanner::set_quiet(std::function<bool()> quiet) {
@@ -412,6 +454,98 @@ void snurra_scanner::hearing_lyrics() {
 		snurra_scans known = snurra_known_scans(path);
 		snurra_scan_all().run(path, known, SNURRA_SCAN_QUICK, { QStringLiteral("lyrics") }, [&](const QStringList &names) { keep(path, known, names); }, [this] { return m_stop.load(); });
 		qCInfo(scanner_log, "the lyrics of %s heard ahead, %d still to hear", qUtf8Printable(path), lyrics_left());
+#endif
+	}
+}
+
+/*
+ * Stems out of date made again (separate.h, sweep): last of all, once
+ * nothing in full, ahead or of the lyrics is left, one tune at a time and
+ * only while nothing plays. The stale ones go only once the new are kept;
+ * failed or given up, they stay as they were.
+ */
+void snurra_scanner::remaking() {
+	yield_to_others();
+	snurra_name_thread("snurra remakes");
+	/* Asked again this often, as the lanes before it end without a word. */
+	constexpr auto LOOK_AGAIN = std::chrono::seconds(5);
+	for (;;) {
+		remake_t job;
+		{
+			std::unique_lock<std::mutex> hold(m_lock);
+			const auto ready = [this] {
+				return !m_paused.load() && !m_remakes.empty() && m_jobs.empty() && m_ahead.empty() && m_lyrics.empty() && m_busy == 0 && m_ahead_busy == 0;
+			};
+			m_wake.wait_for(hold, LOOK_AGAIN, [&] { return m_stop.load() || ready(); });
+			if (m_stop.load()) return;
+			if (!ready()) continue;
+		}
+		if (!quiet()) {
+			std::unique_lock<std::mutex> hold(m_lock);
+			m_wake.wait_for(hold, LOOK_AGAIN, [this] { return m_stop.load(); });
+			continue;
+		}
+		{
+			std::lock_guard<std::mutex> hold(m_lock);
+			if (m_remakes.empty()) continue;
+			job = m_remakes.front();
+			m_remakes.erase(m_remakes.begin());
+		}
+#ifdef CONFIG_SNURRA_STEMS
+		if (!QFileInfo(job.path).isFile()) {
+			qCInfo(scanner_log, "%s: gone before its stems were made again; the %d stale left to the next upkeep", qUtf8Printable(job.path), int(job.stale.size()));
+			continue;
+		}
+		/* Made meanwhile, at a press or on a load: only the stale go. */
+		const QString now = snurra_separation::kept(job.path);
+		if (!now.isEmpty() && !job.stale.contains(now)) {
+			qCInfo(scanner_log, "%s: its stems current already, in %s: not separated again", qUtf8Printable(job.path), qUtf8Printable(now));
+			snurra_separation::remove_superseded(job.path, job.stale, now);
+			continue;
+		}
+		if (snurra_separation::program().isEmpty()) {
+			std::lock_guard<std::mutex> hold(m_lock);
+			qCInfo(scanner_log, "no Demucs: the stems of %zu tunes are not made again, and their stale ones kept", m_remakes.size() + 1);
+			m_remakes.clear();
+			continue;
+		}
+		snurra_separation separation;
+		QEventLoop loop;
+		QString kept;
+		QObject::connect(&separation, &snurra_separation::finished, &loop, [&](const QString &file) {
+			kept = file;
+			loop.quit();
+		});
+		QObject::connect(&separation, &snurra_separation::failed, &loop, [&](const QString &why) {
+			qCWarning(scanner_log, "%s: its stems were not made again, the stale kept: %s", qUtf8Printable(job.path), qUtf8Printable(why));
+			loop.quit();
+		});
+		QTimer stopping;
+		QObject::connect(&stopping, &QTimer::timeout, &loop, [&] {
+			if (m_stop.load() || m_paused.load() || !quiet()) loop.quit();
+		});
+		stopping.start(500);
+		if (!separation.start(job.path)) {
+			qCWarning(scanner_log, "%s: its stems cannot be made again: %s", qUtf8Printable(job.path), qUtf8Printable(separation.error()));
+			continue;
+		}
+		loop.exec();
+		if (kept.isEmpty()) {
+			if (separation.running()) {
+				separation.cancel();
+				qCInfo(scanner_log, "%s: making its stems again given up (paused, ended or something plays); again from the start later",
+				       qUtf8Printable(job.path));
+				if (!m_stop.load()) {
+					std::lock_guard<std::mutex> hold(m_lock);
+					m_remakes.insert(m_remakes.begin(), job);
+				}
+			}
+			continue;
+		}
+		const qint64 freed = snurra_separation::remove_superseded(job.path, job.stale, kept);
+		qCInfo(scanner_log, "%s: its stems made again, kept in %s; %lld bytes of stale ones removed, %d tunes still to make again", qUtf8Printable(job.path),
+		       qUtf8Printable(kept), freed, remakes_left());
+		emit made(job.path, { QStringLiteral("stems") });
 #endif
 	}
 }

@@ -194,12 +194,10 @@ and everything above it knows nothing of SFTP or fuzznet.
   naming the moment. The suite now has no output and an ALSA whose default
   is none from its first line (`test/main.cpp`); a test for the loopback
   brings its own configuration.
-- **An automatic bound on the stems' cache, the holder's** (dirigent
-  snurra/44, asked 2026-12-28): whether stems in the cache may be removed
-  by themselves -- past a size, an age, or once their tune is gone -- and
-  which. Each is minutes to hours of Demucs, so until then nothing is
-  removed but at a press (sec 3e, *Found again by its sound, and cleared
-  at a press*).
+- ~~*An automatic bound on the stems' cache.*~~ **Answered 2026-12-28 and
+  30** (dirigent snurra/44): kept up to date, and never deleted by
+  themselves; an invalidated one is replaced once the better is kept
+  (sec 3e, *Kept up to date by itself*).
 
 **Asked 2026-12-17, the holder's to say** {#asked-2026-12-17}: none of
 them holds anything else up.
@@ -2751,10 +2749,9 @@ and a tune moved was separated again beside them.
   beside the music: only a `*.stem.mka` in a 16-hex folder right under the
   cache is removed, with its `.version` and `.of`, and the folder where it
   is left empty; a separation's `work-*` is left. Each removal is logged
-  at info with its count and bytes. Nothing runs at a start or in the
-  background: each stem file is minutes to hours of Demucs, and whether
-  any may go by themselves is the holder's (sec 3, *An automatic bound on
-  the stems' cache*).
+  at info with its count and bytes. What snurra removes by itself, once
+  a day, is the next section's; the menu says under these when that last
+  ran and what it removed.
 Tested in `stems_in_the_cache_are_found_again_by_their_sound` (moved and
 renamed, retagged, another tune, a cut of the same start, beside retagged
 and then changed) and `stems_in_the_cache_are_removed_only_at_a_press`
@@ -2763,6 +2760,69 @@ a question answered no remove nothing; yes removes the deleted tune's and
 the unrecorded deleted one's, keeping the one moved and listed, the one
 moved into the music folder unlisted and the unrecorded one still there;
 all removes the cache's four and not the one beside).
+
+**Kept up to date by itself, 2026-12-28** (dirigent snurra/44, the
+holder: "yes the stems should be kept up to date, and delete unnecessary
+ones"; 2026-12-30: "The stems are stored next to the files they belong
+to, so if a file is inaccessible then so are its stems, and you shouldn't
+be deleting them, only if they are invalidated should you overwrite them
+with the better version"). `snurra_separation::sweep`, run by
+`snurra_stems_upkeep` (`stems_upkeep.h`):
+- **Only invalidated stems go, and only once better ones are kept**: of
+  an older version (`.version` in the cache, `SNURRA_STEMS_VERSION` in the
+  file's tags beside) or of their track's sound since changed. Where the
+  tune has current stems elsewhere they go at once; else the tune is
+  separated again first. Each is logged at info with its path, bytes and
+  why.
+- **Stems whose track is not found are never removed.** The first version
+  removed them, and was stopped in review before it was merged: a share
+  not mounted or a stick pulled out takes every track under it away. The
+  cache is where it would have hurt: stems made before 2026-12-24 are all
+  there and not beside their tunes, on the ml350 68 of them, 30 GB, 64
+  with no track written down, the music itself on the NAS over NFS. One
+  sweep with it unmounted would have emptied it. The press *Remove stems
+  no tune answers to* still offers them, asks first, and says that a drive
+  not connected is among the reasons.
+- **Stems beside a track moved to another folder move beside it there**,
+  or into the cache where nothing may be written there. A separation's
+  `work-*` is never looked in, nor a folder beside with a `.part` not an
+  hour old.
+- **Kept up to date**: stems out of date of a tune still there -- an
+  older version, or its sound changed so they no longer match -- are made
+  again by the scanner, `remake_stems`, a lane behind every other (asked,
+  in use, ahead, lyrics), one tune at a time and only while nothing
+  plays, given up and put back first when snurra is paused or something
+  starts. The stale ones are removed (`remove_superseded`) only once the
+  new are kept; where Demucs fails they stay as they were. Until then
+  kept() does not use them, as before.
+- **Only on the desktop by default** (`stems/remake`, off on Android):
+  Demucs is a Python program and minutes of every core a tune, and a
+  phone has neither; its separation is the desktop's (sec 3e, step 2),
+  so a charging-and-in-front rule for a phone would govern nothing that
+  runs there. The sweep runs on the phone too: stats and small reads.
+- **When**: looked at two minutes after the DJ window opens and every ten
+  minutes after (a single-shot timer of its own, a stat when not due);
+  due where none ended in the last day (`stems/swept_at`); started only
+  where nothing has been heard going out for ten seconds and snurra is
+  neither behind nor at rest (`app_state.h`); on a thread of its own at
+  nice 19, 5 ms between files, asking before each whether it may go on.
+  Stopped halfway -- something plays, it rests, it ends -- it is not the
+  day's and is tried again at a later look. The last that ended, its
+  removals and bytes, are kept (`stems/swept_*`) and said under the
+  cache's menu, *Last kept up to date*.
+- **Rejected**: a size bound (not asked for; it would remove stems a
+  tune uses); removing those no tune is found for (above); removing old
+  stems first and separating after (a tune without stems for the hours
+  between, and none at all where Demucs fails); sweeping at every start
+  (the music folder walked and every tune's sound read, while a set is
+  being started).
+Tested in `stems_are_removed_by_the_upkeep_only_once_replaced` (what
+goes, each that is kept, the moved beside stems, and nothing removed with
+no tune to be found at all), `stems_upkeep_runs_once_a_day_and_only_while_quiet`
+(playing, behind, at rest, stopped halfway and not counted, the day's
+limit, the menu's line) and `stems_out_of_date_are_made_again_and_then_replaced`
+(a failing Demucs replaces nothing, a slow one leaves the stale while it
+runs, and they go once the new are kept).
 
 **Stems on a deck, 2026-12-12** -- Serato's Stems, rekordbox's and
 djay's Neural Mix, now standard. A deck in the deck view whose track has

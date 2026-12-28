@@ -58,6 +58,9 @@
 #include "snurra/library.h"
 #include "snurra/separate.h"
 #include "snurra/stems_cache.h"
+#include "snurra/stems_upkeep.h"
+#include "snurra/app_state.h"
+#include "snurra/scanner.h"
 #include "snurra/node.h"
 #include "snurra/peaks.h"
 #include "snurra/beats.h"
@@ -122,6 +125,9 @@ private slots:
 	void stems_beside_are_written_under_a_name_of_their_own();
 	void stems_in_the_cache_are_found_again_by_their_sound();
 	void stems_in_the_cache_are_removed_only_at_a_press();
+	void stems_are_removed_by_the_upkeep_only_once_replaced();
+	void stems_upkeep_runs_once_a_day_and_only_while_quiet();
+	void stems_out_of_date_are_made_again_and_then_replaced();
 	void a_files_waveform_is_kept_until_it_changes();
 	void a_cover_pictures_title_is_not_the_tracks();
 	void colours_are_ffmpegs_own_data();
@@ -2476,6 +2482,339 @@ void video_test::stems_in_the_cache_are_removed_only_at_a_press() {
 	QCOMPARE(snurra_separation::kept(near), beside);
 	/* Nothing left, nothing offered. */
 	QVERIFY(!press("snurra-stems-remove-all", "snurra-stems-remove-all-ask"));
+#else
+	QSKIP("built without stems (CONFIG_SNURRA_STEMS)");
+#endif
+}
+
+namespace {
+#ifdef CONFIG_SNURRA_STEMS
+/* A stem file of the cache said to be of an older version, as one made
+ * before a new model would be. */
+bool make_old_in_cache(const QString &stems) {
+	QFile version(stems + QStringLiteral(".version"));
+	return version.open(QIODevice::WriteOnly) && version.write("0\n") == 2;
+}
+
+/* A stem file beside the music said, in its own tags, to be of an older
+ * version: copied with the tag changed and put back over it. */
+bool make_old_beside(stems_bench &bench, const QString &stems) {
+	const QString copy = stems + QStringLiteral(".old.mka");
+	if (!bench.run({ QStringLiteral("-i"), stems, QStringLiteral("-map"), QStringLiteral("0"), QStringLiteral("-c"), QStringLiteral("copy"),
+	                 QStringLiteral("-metadata"), QStringLiteral("SNURRA_STEMS_VERSION=0"), copy }))
+		return false;
+	return QFile::remove(stems) && QFile::rename(copy, stems);
+}
+
+/* Each sound the bench makes its own: 300 Hz up, 37 apart. */
+int next_hz = 300;
+#endif
+}
+
+/*
+ * The stems' upkeep (separate.h, sweep): each rule that removes, and each
+ * that keeps. Removed: the cache's stems of a tune gone with no tune of
+ * their sound, of an old version and gone; beside, the folder of a file
+ * gone. Kept: a present tune's current stems in the cache and beside, a
+ * moved tune's, a separation's work-*, a write beside not an hour old.
+ * Out of date but of a tune still there, in the cache and beside: kept,
+ * and named to be made again. Beside a track moved elsewhere: into the
+ * cache, found there for the tune where it is now.
+ */
+void video_test::stems_are_removed_by_the_upkeep_only_once_replaced() {
+#ifdef CONFIG_SNURRA_STEMS
+	if (m_ffmpeg.isEmpty()) QSKIP("no ffmpeg");
+	stems_bench bench(m_ffmpeg, m_dir.filePath(QStringLiteral("upkeep-rules")));
+	QVERIFY(bench.ready(false));
+	QDir &work = bench.work;
+	QVERIFY(work.mkpath(QStringLiteral("near")));
+	auto tune = [&](const QString &name) {
+		const QString path = work.filePath(name);
+		return bench.tone(path, next_hz += 37, 2, QStringLiteral("libvorbis")) ? path : QString();
+	};
+	/* In the cache. */
+	const QString kept_tune = tune(QStringLiteral("music/kept.ogg"));
+	const QString gone_tune = tune(QStringLiteral("music/gone.ogg"));
+	const QString moved_tune = tune(QStringLiteral("music/moved.ogg"));
+	const QString old_tune = tune(QStringLiteral("music/old.ogg"));
+	const QString old_gone_tune = tune(QStringLiteral("music/old-gone.ogg"));
+	QStringList cached;
+	for (const QString &one : { kept_tune, gone_tune, moved_tune, old_tune, old_gone_tune }) {
+		QVERIFY(!one.isEmpty());
+		cached << snurra_separation::kept_file(one);
+		QCOMPARE(separate_now(one), cached.last());
+	}
+	const QString &kept_stems = cached[0], &gone_stems = cached[1], &moved_stems = cached[2], &old_stems = cached[3], &old_gone_stems = cached[4];
+	QVERIFY(make_old_in_cache(old_stems) && make_old_in_cache(old_gone_stems));
+	QCOMPARE(snurra_separation::version_of(old_stems), 0);
+	QCOMPARE(snurra_separation::version_of(kept_stems), snurra_separation::version());
+	/* A separation going on: its work folder, with a stem file in it of a
+	 * tune that will be gone, which nothing else would keep. */
+	const QString working = work.filePath(QStringLiteral("cache/stems/work-abc123/x.stem.mka"));
+	QVERIFY(QDir().mkpath(QFileInfo(working).path()));
+	QVERIFY(QFile::copy(gone_stems, working));
+
+	/* Beside the music. */
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).setValue(QStringLiteral("scan/beside"), true);
+	const QString near_kept = tune(QStringLiteral("near/kept.ogg"));
+	const QString near_gone = tune(QStringLiteral("near/gone.ogg"));
+	const QString near_old = tune(QStringLiteral("near/old.ogg"));
+	const QString near_moved = tune(QStringLiteral("near/moved.ogg"));
+	QStringList beside;
+	for (const QString &one : { near_kept, near_gone, near_old, near_moved }) {
+		QVERIFY(!one.isEmpty());
+		beside << snurra_separation::beside_file(one);
+		QCOMPARE(separate_now(one), beside.last());
+	}
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).setValue(QStringLiteral("scan/beside"), false);
+	const QString &near_kept_stems = beside[0], &near_gone_stems = beside[1], &near_old_stems = beside[2], &near_moved_stems = beside[3];
+	QVERIFY(make_old_beside(bench, near_old_stems));
+	QCOMPARE(snurra_separation::version_of(near_old_stems), 0);
+	/* A write beside going on, its track not there yet, and an older one
+	 * of a sound no tune has beside it: neither touched while it goes. */
+	const QString near_writing = work.filePath(QStringLiteral("near/.snurra-stems/writing.ogg/writing.stem.mka.0123456789ab.part"));
+	const QString near_written = work.filePath(QStringLiteral("near/.snurra-stems/writing.ogg/writing.stem.mka"));
+	QVERIFY(QDir().mkpath(QFileInfo(near_writing).path()));
+	QVERIFY(QFile::copy(near_kept_stems, near_writing));
+	QVERIFY(QFile::copy(near_gone_stems, near_written));
+	QCOMPARE(bench.runs(), 9);
+
+	QVERIFY(QFile::remove(gone_tune) && QFile::remove(old_gone_tune) && QFile::remove(near_gone));
+	const QString moved_to = work.filePath(QStringLiteral("elsewhere/moved.ogg"));
+	QVERIFY(QFile::rename(moved_tune, moved_to));
+	const QString near_moved_to = work.filePath(QStringLiteral("elsewhere/near-moved.ogg"));
+	QVERIFY(QFile::rename(near_moved, near_moved_to));
+	const QStringList tunes{ kept_tune, moved_to, old_tune, near_kept, near_old, near_moved_to };
+	/* Out of date in the cache, where its tune has current ones beside it:
+	 * the one kind that is removed. */
+	const QString spare_stems = snurra_separation::kept_file(near_kept);
+	QVERIFY(QDir().mkpath(QFileInfo(spare_stems).path()) && QFile::copy(near_kept_stems, spare_stems) && make_old_in_cache(spare_stems));
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).setValue(QStringLiteral("scan/beside"), true);
+	const QStringList folders{ work.filePath(QStringLiteral("music")), work.filePath(QStringLiteral("near")), work.filePath(QStringLiteral("elsewhere")) };
+
+	const snurra_separation::swept_t swept = snurra_separation::sweep(tunes, folders);
+	QVERIFY(swept.finished);
+	QStringList removed;
+	qint64 bytes = 0;
+	for (const auto &one : swept.removed) {
+		removed << one.file;
+		bytes += one.bytes;
+	}
+	removed.sort();
+	const QStringList want{ spare_stems };
+	QCOMPARE(removed, want);
+	QVERIFY(bytes > 0);
+	QCOMPARE(swept.bytes, bytes);
+	for (const QString &one : want) QVERIFY2(!QFileInfo::exists(one), qPrintable(one));
+	/* Kept: those whose tune is not found, whatever their version -- it may
+	 * be on a share not mounted --, what a present tune uses, the moved
+	 * tune's, work, a write. */
+	QCOMPARE(swept.unfound, 3);
+	for (const QString &one : { gone_stems, old_gone_stems, near_gone_stems, kept_stems, moved_stems, old_stems, working, near_kept_stems, near_old_stems, near_writing, near_written })
+		QVERIFY2(QFileInfo::exists(one), qPrintable(one));
+	QCOMPARE(snurra_separation::kept(kept_tune), kept_stems);
+	QCOMPARE(snurra_separation::kept(near_kept), near_kept_stems);
+	/* Out of date, their tunes there: to be made again, the stale named. */
+	QCOMPARE(swept.remake.size(), qsizetype(2));
+	QMap<QString, QStringList> remake;
+	for (const auto &one : swept.remake) remake.insert(one.tune, one.stale);
+	QCOMPARE(remake.value(old_tune), QStringList{ old_stems });
+	QCOMPARE(remake.value(near_old), QStringList{ near_old_stems });
+	/* Beside a track moved: beside it where it is now, and found there. */
+	QCOMPARE(swept.moved, 1);
+	QVERIFY(!QFileInfo::exists(near_moved_stems));
+	QCOMPARE(snurra_separation::kept(near_moved_to), snurra_separation::beside_file(near_moved_to));
+	QCOMPARE(bench.runs(), 9);
+
+	/* Swept again: nothing more goes, the same to make again. */
+	const snurra_separation::swept_t again = snurra_separation::sweep(tunes, folders);
+	QVERIFY(again.finished);
+	QCOMPARE(again.removed.size(), qsizetype(0));
+	QCOMPARE(again.remake.size(), qsizetype(2));
+
+	/* No tune to be found at all, as with the music's share not mounted:
+	 * every stem file stays. */
+	const int before = int(snurra_separation::cached().size());
+	QVERIFY(QFile::rename(work.filePath(QStringLiteral("music")), work.filePath(QStringLiteral("unmounted"))));
+	const snurra_separation::swept_t none = snurra_separation::sweep({}, folders);
+	QVERIFY(none.finished);
+	QCOMPARE(none.removed.size(), qsizetype(0));
+	QCOMPARE(int(snurra_separation::cached().size()), before);
+#else
+	QSKIP("built without stems (CONFIG_SNURRA_STEMS)");
+#endif
+}
+
+/*
+ * The upkeep's own bounds (stems_upkeep.h): at most once a day, and only
+ * while nothing plays and snurra is in front and awake; stopped halfway
+ * when something starts to play, and then not counted as the day's. The
+ * menu says when it last ran and what it removed.
+ */
+void video_test::stems_upkeep_runs_once_a_day_and_only_while_quiet() {
+#ifdef CONFIG_SNURRA_STEMS
+	if (m_ffmpeg.isEmpty()) QSKIP("no ffmpeg");
+	stems_bench bench(m_ffmpeg, m_dir.filePath(QStringLiteral("upkeep-bounds")));
+	QVERIFY(bench.ready(false));
+	QDir &work = bench.work;
+	QStringList gone;
+	for (int i = 0; i < 3; ++i) {
+		const QString tune = work.filePath(QStringLiteral("music/%1.ogg").arg(i));
+		QVERIFY(bench.tone(tune, next_hz += 37, 2, QStringLiteral("libvorbis")));
+		gone << snurra_separation::kept_file(tune);
+		QCOMPARE(separate_now(tune), gone.last());
+		QVERIFY(make_old_in_cache(gone.last()));
+		QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).setValue(QStringLiteral("scan/beside"), true);
+		QCOMPARE(separate_now(tune), snurra_separation::beside_file(tune));
+		QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).setValue(QStringLiteral("scan/beside"), false);
+	}
+	auto left = [&] { return int(std::count_if(gone.begin(), gone.end(), [](const QString &one) { return QFileInfo::exists(one); })); };
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("stems"));
+	snurra_stems_upkeep &upkeep = snurra_stems_upkeep::shared();
+	std::atomic<bool> playing{ true };
+	std::atomic<int> asked{ 0 };
+	std::atomic<int> plays_after{ -1 };   /* asked this many times, it plays */
+	upkeep.set_quiet([&] {
+		const int now = ++asked;
+		if (plays_after.load() >= 0 && now > plays_after.load()) return false;
+		return !playing.load();
+	});
+	auto back = qScopeGuard([&] {
+		upkeep.set_quiet({});
+		snurra_app_state_changed(Qt::ApplicationActive);
+		snurra_app_state::shared().set_rest_after(5000);
+	});
+	QSignalSpy swept(&upkeep, &snurra_stems_upkeep::swept);
+	const QDateTime day = QDateTime::currentDateTime();
+	QVERIFY(snurra_stems_upkeep::due(day));
+	QVERIFY(!snurra_stems_upkeep::last().at.isValid());
+
+	/* Something plays: not started. */
+	QVERIFY(!upkeep.look(day));
+	playing = false;
+	/* Behind, and at rest: not started. */
+	snurra_app_state::shared().set_rest_after(50);
+	snurra_app_state_changed(Qt::ApplicationHidden);
+	QVERIFY(!upkeep.look(day));
+	QTRY_VERIFY_WITH_TIMEOUT(snurra_app_at_rest(), 5000);
+	QVERIFY(!upkeep.look(day));
+	snurra_app_state_changed(Qt::ApplicationActive);
+	QTRY_VERIFY_WITH_TIMEOUT(!snurra_app_at_rest(), 5000);
+	QCOMPARE(left(), 3);
+	QCOMPARE(swept.size(), 0);
+
+	/* Starts to play halfway: stopped, one file looked at, and not the
+	 * day's -- due still. */
+	asked = 0;
+	plays_after = 3;
+	QVERIFY(upkeep.look(day));
+	QTRY_COMPARE_WITH_TIMEOUT(swept.size(), 1, 30000);
+	QCOMPARE(swept.first().first().toBool(), false);
+	QVERIFY(left() >= 2);
+	QVERIFY(!snurra_stems_upkeep::last().at.isValid());
+	QVERIFY(snurra_stems_upkeep::due(day));
+
+	/* Quiet, in front: all three out of date gone, and it says so. */
+	plays_after = -1;
+	QVERIFY(upkeep.look(day));
+	QVERIFY(!upkeep.look(day));   /* one at a time */
+	QTRY_COMPARE_WITH_TIMEOUT(swept.size(), 2, 30000);
+	QCOMPARE(swept.last().first().toBool(), true);
+	QCOMPARE(left(), 0);
+	const snurra_stems_upkeep::last_t last = snurra_stems_upkeep::last();
+	QCOMPARE(last.at.toString(Qt::ISODate), day.toString(Qt::ISODate));
+	QCOMPARE(last.removed, 3);
+	QVERIFY(last.bytes > 0);
+	{
+		QWidget host;
+		QMenu menu;
+		snurra_stems_cache::add_menu(&menu, &host, [] { return QStringList(); });
+		QAction *said = menu.findChild<QAction *>(QStringLiteral("snurra-stems-swept"));
+		QVERIFY(said);
+		QVERIFY2(said->text().startsWith(QStringLiteral("Last kept up to date ")) && said->text().contains(QStringLiteral(": 3 old stem file(s) removed, ")),
+		         qPrintable(said->text()));
+	}
+
+	/* Once a day: not an hour after, but a day after. */
+	QVERIFY(!snurra_stems_upkeep::due(day.addSecs(3600)));
+	QVERIFY(!upkeep.look(day.addSecs(3600)));
+	QVERIFY(!upkeep.look(day.addSecs(snurra_stems_upkeep::EVERY_SECS - 60)));
+	QCOMPARE(swept.size(), 2);
+	QVERIFY(upkeep.look(day.addSecs(snurra_stems_upkeep::EVERY_SECS)));
+	QTRY_COMPARE_WITH_TIMEOUT(swept.size(), 3, 30000);
+#else
+	QSKIP("built without stems (CONFIG_SNURRA_STEMS)");
+#endif
+}
+
+/*
+ * Stems out of date made again by the scanner, last of all
+ * (snurra_scanner::remake_stems), and the stale ones removed only once the
+ * new are kept: not while Demucs runs, not where it fails.
+ */
+void video_test::stems_out_of_date_are_made_again_and_then_replaced() {
+#ifdef CONFIG_SNURRA_STEMS
+	if (m_ffmpeg.isEmpty()) QSKIP("no ffmpeg");
+	stems_bench bench(m_ffmpeg, m_dir.filePath(QStringLiteral("upkeep-remake")));
+	QVERIFY(bench.ready(false));
+	QDir &work = bench.work;
+	const QString song = work.filePath(QStringLiteral("music/song.ogg"));
+	QVERIFY(bench.tone(song, next_hz += 37, 2, QStringLiteral("libvorbis")));
+	const QString old = snurra_separation::kept_file(song);
+	QCOMPARE(separate_now(song), old);
+	QVERIFY(make_old_in_cache(old));
+	QVERIFY(snurra_separation::kept(song).isEmpty());
+	const snurra_separation::swept_t swept = snurra_separation::sweep({ song }, { work.filePath(QStringLiteral("music")) });
+	QCOMPARE(swept.remake.size(), qsizetype(1));
+	QCOMPARE(swept.remake.first().stale, QStringList{ old });
+	QVERIFY(QFileInfo::exists(old));
+
+	/* The new ones go beside, so the old in the cache is another file. */
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).setValue(QStringLiteral("scan/beside"), true);
+	snurra_scanner &scanner = snurra_scanner::shared();
+	scanner.set_quiet([] { return true; });
+	auto back = qScopeGuard([&scanner] { scanner.set_quiet({}); });
+	QSignalSpy made(&scanner, &snurra_scanner::made);
+
+	/* Demucs failing: nothing replaced, the stale kept. */
+	const QString demucs = work.filePath(QStringLiteral("demucs"));
+	const QString failing = work.filePath(QStringLiteral("failing"));
+	{
+		QFile script(failing);
+		QVERIFY(script.open(QIODevice::WriteOnly));
+		script.write("#!/bin/sh\necho ran >> \"$SNURRA_TEST_STEMS/runs\"\necho 'RuntimeError: no model' >&2\nexit 1\n");
+		script.close();
+		QVERIFY(script.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
+	}
+	qputenv("SNURRA_DEMUCS", failing.toLocal8Bit());
+	scanner.remake_stems(song, swept.remake.first().stale);
+	QTRY_COMPARE_WITH_TIMEOUT(bench.runs(), 2, 30000);
+	QTRY_COMPARE_WITH_TIMEOUT(scanner.remakes_left(), 0, 10000);
+	QTest::qWait(500);
+	QVERIFY(QFileInfo::exists(old));
+	QVERIFY(!QFileInfo::exists(snurra_separation::beside_file(song)));
+	QCOMPARE(made.size(), 0);
+
+	/* A slow Demucs: while it runs the stale are still there; once the
+	 * new are kept, they are gone. */
+	{
+		QFile script(demucs);
+		QVERIFY(script.open(QIODevice::Append));
+		script.write("sleep 2\n");
+	}
+	qputenv("SNURRA_DEMUCS", demucs.toLocal8Bit());
+	scanner.remake_stems(song, swept.remake.first().stale);
+	QTRY_COMPARE_WITH_TIMEOUT(bench.runs(), 3, 30000);
+	QVERIFY(QFileInfo::exists(old));
+	QTRY_COMPARE_WITH_TIMEOUT(made.size(), 1, 30000);
+	QCOMPARE(made.first().at(0).toString(), song);
+	QVERIFY(!QFileInfo::exists(old));
+	QVERIFY(!QFileInfo::exists(old + QStringLiteral(".version")) && !QFileInfo::exists(old + QStringLiteral(".of")));
+	QTRY_COMPARE_WITH_TIMEOUT(snurra_separation::kept(song), snurra_separation::beside_file(song), snurra_separation::KEPT_CHECKED_MS + 3000);
+	/* And the upkeep finds nothing more to do. */
+	const snurra_separation::swept_t after = snurra_separation::sweep({ song }, { work.filePath(QStringLiteral("music")) });
+	QCOMPARE(after.remake.size(), qsizetype(0));
+	QCOMPARE(after.removed.size(), qsizetype(0));
 #else
 	QSKIP("built without stems (CONFIG_SNURRA_STEMS)");
 #endif

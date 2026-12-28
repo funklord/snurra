@@ -22,6 +22,7 @@
 #include <QScopeGuard>
 #include <QStandardPaths>
 #include <QTemporaryDir>
+#include <QThread>
 #include <QThreadPool>
 
 #include <algorithm>
@@ -579,6 +580,32 @@ QString by_sound(const QString &path) {
 	return QString();
 }
 
+/* What `stems` of the cache is of written down as `tune`, in the index too:
+ * where its track went, so the next look is a stat. */
+void note_source(const QString &stems, const QString &tune) {
+	std::lock_guard<std::mutex> hold(index_lock);
+	for (entry_t &entry : index().entries)
+		if (entry.file == stems) {
+			entry.source = tune;
+			write_of(entry.file, tune, entry.sound, entry.length);
+		}
+}
+
+/* A stem file of the cache: in a key's folder right under it. */
+bool in_cache(const QString &file) {
+	const QFileInfo info(file);
+	const QString folder = info.absolutePath();
+	return QFileInfo(folder).path() == QDir(cache_dir()).absolutePath() && a_key(QFileInfo(folder).fileName())
+	       && info.fileName().endsWith(QLatin1String(".stem.mka"));
+}
+
+/* A stem file beside the music: .snurra-stems/<its track's name>/<name>.stem.mka. */
+bool in_beside(const QString &file) {
+	const QFileInfo info(file);
+	return info.fileName().endsWith(QLatin1String(".stem.mka"))
+	       && QFileInfo(QFileInfo(info.absolutePath()).path()).fileName() == QLatin1String(SNURRA_STEMS_BESIDE_NAME);
+}
+
 /* Folders whose stems could not be written beside their tracks: said once
  * and left, as beside.h does for its own. */
 std::mutex refused_lock;
@@ -816,12 +843,7 @@ QList<snurra_separation::cached_t> snurra_separation::unanswered(const QStringLi
 		/* Moved: where it is now written down, so the next look is a stat. */
 		qCInfo(separate_log, "%s: its track is not where it was (%s) but %s is of its sound: kept", qUtf8Printable(one.file),
 		       one.source.isEmpty() ? "not written down" : qUtf8Printable(one.source), qUtf8Printable(*tune));
-		std::lock_guard<std::mutex> hold(index_lock);
-		for (entry_t &entry : index().entries)
-			if (entry.file == one.file) {
-				entry.source = *tune;
-				write_of(entry.file, *tune, entry.sound, entry.length);
-			}
+		note_source(one.file, *tune);
 	}
 	qint64 bytes = 0;
 	for (const cached_t &one : std::as_const(none)) bytes += one.bytes;
@@ -837,9 +859,8 @@ qint64 snurra_separation::remove_cached(const QList<cached_t> &which, int *remov
 	for (const cached_t &one : which) {
 		/* The cache's own and nothing else: a stem file in a key's folder
 		 * right under it. Never one beside the music. */
-		const QFileInfo file(one.file);
-		const QString folder = file.absolutePath();
-		if (QFileInfo(folder).path() != root || !a_key(QFileInfo(folder).fileName()) || !file.fileName().endsWith(QLatin1String(".stem.mka"))) {
+		const QString folder = QFileInfo(one.file).absolutePath();
+		if (!in_cache(one.file)) {
 			qCWarning(separate_log, "%s: not a stem file of the cache (%s), and not removed", qUtf8Printable(one.file), qUtf8Printable(root));
 			continue;
 		}
@@ -888,6 +909,318 @@ qint64 snurra_separation::remove_all_cached(int *removed) {
 	for (const QString &file : cached_files()) all << cached_t{ file, QString(), QString(), bytes_of(file) };
 	qCInfo(separate_log, "all %d stem files of the cache to be removed, as asked", int(all.size()));
 	return remove_cached(all, removed);
+}
+
+int snurra_separation::version() {
+	return STEMS_VERSION;
+}
+
+int snurra_separation::version_of(const QString &stems) {
+	if (in_cache(stems)) {
+		QFile version(version_file(stems));
+		/* None: made before it had one, version 1. */
+		return version.open(QIODevice::ReadOnly) ? version.read(16).trimmed().toInt() : 1;
+	}
+	AVFormatContext *format = nullptr;
+	if (snurra_avformat_open(&format, stems) < 0) return 0;
+	const AVDictionaryEntry *said = av_dict_get(format->metadata, TAG_VERSION, nullptr, 0);
+	const int version = said ? QByteArray(said->value).toInt() : 0;
+	avformat_close_input(&format);
+	return version;
+}
+
+namespace {
+/* Between one file and the next, the sweep's own throttle: a cache of a
+ * thousand stem files is gone through in some seconds, never at a run. */
+constexpr unsigned long SWEEP_PAUSE_MS = 5;
+
+/* A write beside going on, or ended less than an hour ago: a part of it
+ * there (keep_stems), which sweep_parts would leave too. */
+bool writing_in(const QString &folder) {
+	const QDateTime before = QDateTime::currentDateTime().addMSecs(-PART_LEFT_MS);
+	for (const QFileInfo &one : QDir(folder).entryInfoList({ QStringLiteral("*.part") }, QDir::Files | QDir::Hidden))
+		if (one.lastModified() > before) return true;
+	return false;
+}
+
+/* A stem file beside the music removed, its folder and .snurra-stems with
+ * it where they are left empty; the bytes freed, -1 where not removed. */
+qint64 remove_beside(const QString &stems) {
+	if (!in_beside(stems)) {
+		qCWarning(separate_log, "%s: not a stem file beside the music, and not removed", qUtf8Printable(stems));
+		return -1;
+	}
+	const qint64 bytes = QFileInfo(stems).size();
+	if (!QFile::remove(stems)) {
+		qCWarning(separate_log, "%s: not removed", qUtf8Printable(stems));
+		return -1;
+	}
+	const QString folder = QFileInfo(stems).absolutePath();
+	sweep_parts(folder);
+	QDir().rmdir(folder);
+	QDir().rmdir(QFileInfo(folder).path());
+	return bytes;
+}
+
+/* Stems beside a track moved elsewhere, beside it where it is now: under a
+ * name of its own until whole, and the old removed only then. False where
+ * nothing may be written there, and they are where they were. */
+bool move_beside(const QString &stems, const QString &tune) {
+	const QString to = snurra_separation::beside_file(tune);
+	if (!snurra_beside_on() || QFileInfo::exists(to) || make_folder(QFileInfo(to).path())) return false;
+	const QString part = to + QStringLiteral(".%1.part").arg(QRandomGenerator::global()->generate64() & 0xffffffffffffULL, 12, 16, QLatin1Char('0'));
+	if (!QFile::copy(stems, part) || QFileInfo(part).size() != QFileInfo(stems).size()
+	    || std::rename(QFile::encodeName(part).constData(), QFile::encodeName(to).constData()) != 0) {
+		QFile::remove(part);
+		QDir up(QFileInfo(to).path());
+		if (up.rmdir(up.path()) && up.cdUp()) up.rmdir(up.path());
+		return false;
+	}
+	remove_beside(stems);
+	forget_answer(tune);
+	qCInfo(separate_log, "%s: its track gone from beside it, and %s of its sound: moved beside that, %s", qUtf8Printable(stems), qUtf8Printable(tune),
+	       qUtf8Printable(to));
+	return true;
+}
+
+/* The same into the cache, as if separated there, where its folder takes
+ * nothing: renamed where the cache is on the same filesystem, else copied. */
+bool move_into_cache(const QString &stems, const QString &tune) {
+	const QString to = snurra_separation::kept_file(tune);
+	if (const int error = make_folder(QFileInfo(to).path())) {
+		qCWarning(separate_log, "%s: not moved into the cache for %s, no folder there: %s", qUtf8Printable(stems), qUtf8Printable(tune), std::strerror(error));
+		return false;
+	}
+	QFile::remove(to);
+	if (!QFile::rename(stems, to)) {
+		if (!QFile::copy(stems, to)) {
+			qCWarning(separate_log, "%s: not moved into the cache for %s, neither renamed nor copied", qUtf8Printable(stems), qUtf8Printable(tune));
+			QFile::remove(to);
+			return false;
+		}
+		remove_beside(stems);
+	}
+	/* Its folders, left empty, go with the sweep's look at them. */
+	QFile version(version_file(to));
+	if (version.open(QIODevice::WriteOnly)) version.write(QByteArray::number(STEMS_VERSION) + '\n');
+	version.close();
+	const sound_t sound = sound_of(tune);
+	write_of(to, QFileInfo(tune).absoluteFilePath(), sound.key, sound.length);
+	{
+		std::lock_guard<std::mutex> hold(index_lock);
+		if (index().made) {
+			auto &entries = index().entries;
+			entries.erase(std::remove_if(entries.begin(), entries.end(), [&](const entry_t &one) { return one.file == to; }), entries.end());
+			entries.push_back(entry_of(to));
+		}
+	}
+	forget_answer(tune);
+	qCInfo(separate_log, "%s: its track gone from beside it, and %s of its sound: moved into the cache, %s", qUtf8Printable(stems), qUtf8Printable(tune),
+	       qUtf8Printable(to));
+	return true;
+}
+}
+
+snurra_separation::swept_t snurra_separation::sweep(const QStringList &tunes, const QStringList &folders, const std::function<bool()> &going) {
+	swept_t swept;
+	QElapsedTimer took;
+	took.start();
+	auto go = [&] {
+		if (going && !going()) return false;
+		QThread::msleep(SWEEP_PAUSE_MS);
+		return true;
+	};
+	auto stopped = [&] {
+		qCInfo(separate_log, "the stems' upkeep stopped halfway, as asked (something plays, or snurra rests or ends): %d removed, %lld bytes, so far",
+		       int(swept.removed.size()), swept.bytes);
+		return swept;
+	};
+	QStringList every;
+	QSet<QString> had;
+	for (const QString &tune : tunes) {
+		const QString whole = QFileInfo(tune).absoluteFilePath();
+		if (had.contains(whole)) continue;
+		had.insert(whole);
+		every << whole;
+	}
+	/* Each tune's sound, read only once a stem file wants one: 1 a tune of
+	 * `sound` in `tune`, 0 none, -1 stopped. */
+	QHash<QString, QString> heard;
+	bool heard_all = false;
+	auto answering = [&](const QString &sound, QString *tune) -> int {
+		if (!heard_all) {
+			for (const QString &one : std::as_const(every)) {
+				if (!go()) return -1;
+				const QString key = sound_of(one).key;
+				if (!key.isEmpty() && !heard.contains(key)) heard.insert(key, one);
+			}
+			heard_all = true;
+		}
+		const auto found = sound.isEmpty() ? heard.constEnd() : heard.constFind(sound);
+		if (found == heard.constEnd()) return 0;
+		*tune = *found;
+		return 1;
+	};
+	auto removed = [&](const QString &file, qint64 bytes, const QString &why) {
+		if (bytes < 0) return;
+		swept.removed << swept_t::removed_t{ file, bytes, why };
+		swept.bytes += bytes;
+		qCInfo(separate_log, "%s: removed by the stems' upkeep, %lld bytes: %s", qUtf8Printable(file), bytes, qUtf8Printable(why));
+	};
+	auto remove_any = [&](const QString &file) -> qint64 {
+		if (in_cache(file)) {
+			int count = 0;
+			const qint64 bytes = remove_cached({ cached_t{ file, QString(), QString(), bytes_of(file) } }, &count);
+			return count ? bytes : -1;
+		}
+		return remove_beside(file);
+	};
+	/* Stems of `tune` no longer of it: gone now where it has current ones
+	 * elsewhere, else made again, and they go once the new are kept. */
+	auto stale = [&](const QString &tune, const QString &file, const QString &why) {
+		const QString now = kept(tune);
+		if (!now.isEmpty() && now != file) {
+			removed(file, remove_any(file), why + QStringLiteral(", and %1 has current stems in %2").arg(tune, now));
+			return;
+		}
+		for (swept_t::remake_t &one : swept.remake)
+			if (one.tune == tune) {
+				one.stale << file;
+				return;
+			}
+		swept.remake << swept_t::remake_t{ tune, { file } };
+		qCInfo(separate_log, "%s: %s; %s to be separated again, and these removed once the new are kept", qUtf8Printable(file), qUtf8Printable(why),
+		       qUtf8Printable(tune));
+	};
+
+	/* The cache's. */
+	for (const cached_t &one : cached()) {
+		if (!go()) return stopped();
+		const bool current = cache_is_current(one.file);
+		const bool there = !one.source.isEmpty() && QFileInfo(one.source).isFile();
+		const QString old = QStringLiteral("of version %1, where %2 is made now").arg(version_of(one.file)).arg(STEMS_VERSION);
+		if (there) {
+			const QString now = sound_of(one.source).key;
+			/* A sound that cannot be read now is not judged changed. */
+			if (current && (now.isEmpty() || now == one.sound)) continue;
+			if (current && !one.sound.isEmpty()) {
+				/* Its path another sound now; another tune of its own. */
+				QString tune;
+				const int answer = answering(one.sound, &tune);
+				if (answer < 0) return stopped();
+				if (answer > 0 && tune != one.source) {
+					qCInfo(separate_log, "%s: %s is another sound now, %s of its own: kept for it", qUtf8Printable(one.file), qUtf8Printable(one.source),
+					       qUtf8Printable(tune));
+					note_source(one.file, tune);
+					continue;
+				}
+			}
+			stale(one.source, one.file, current ? QStringLiteral("its track's sound changed since") : old);
+			continue;
+		}
+		QString tune;
+		const int answer = one.sound.isEmpty() ? 0 : answering(one.sound, &tune);
+		if (answer < 0) return stopped();
+		if (answer == 0) {
+			/* Never removed for that: a track may be on a share not mounted
+			 * or a stick pulled out, and nothing here can tell. */
+			qCDebug(separate_log, "%s: no tune found of its sound, its track %s: kept", qUtf8Printable(one.file),
+			        one.source.isEmpty() ? "not written down" : qUtf8Printable(one.source));
+			++swept.unfound;
+			continue;
+		}
+		note_source(one.file, tune);
+		if (!current) stale(tune, one.file, old);
+		else qCInfo(separate_log, "%s: its track moved, to %s: kept", qUtf8Printable(one.file), qUtf8Printable(tune));
+	}
+
+	/* Beside the music. */
+	QSet<QString> looked;
+	for (const QString &given : folders) {
+		const QString folder = QFileInfo(given).absoluteFilePath();
+		if (looked.contains(folder)) continue;
+		looked.insert(folder);
+		const QDir beside(folder + QLatin1Char('/') + QLatin1String(SNURRA_STEMS_BESIDE_NAME));
+		if (!beside.exists()) continue;
+		for (const QString &name : beside.entryList(QDir::Dirs | QDir::NoDotAndDotDot | QDir::Hidden)) {
+			if (!go()) return stopped();
+			const QString inner = beside.filePath(name);
+			const QString track = folder + QLatin1Char('/') + name;
+			if (writing_in(inner)) {
+				qCInfo(separate_log, "%s: stems being written in it, or less than an hour ago: left as it is", qUtf8Printable(inner));
+				continue;
+			}
+			const QStringList files = QDir(inner).entryList({ QStringLiteral("*.stem.mka") }, QDir::Files | QDir::Hidden);
+			if (QFileInfo(track).isFile()) {
+				for (const QString &file : files) {
+					const QString stems = inner + QLatin1Char('/') + file;
+					if (beside_is_of(stems, track)) continue;
+					const int version = version_of(stems);
+					stale(track, stems,
+					      version != STEMS_VERSION ? QStringLiteral("of version %1, where %2 is made now").arg(version).arg(STEMS_VERSION)
+					                               : QStringLiteral("of its track as it was before"));
+				}
+				continue;
+			}
+			for (const QString &file : files) {
+				if (!go()) return stopped();
+				const QString stems = inner + QLatin1Char('/') + file;
+				QString tune;
+				const QString sound = sound_of(stems).key;
+				const int answer = sound.isEmpty() ? 0 : answering(sound, &tune);
+				if (answer < 0) return stopped();
+				if (answer == 0 || !kept(tune).isEmpty()) {
+					qCDebug(separate_log, "%s: its track %s not beside it, and %s: kept", qUtf8Printable(stems), qUtf8Printable(track),
+					        answer == 0 ? "no tune found of its sound" : "the tune of its sound has stems");
+					++swept.unfound;
+				} else if (beside_is_of(stems, tune)) {
+					if (move_beside(stems, tune) || move_into_cache(stems, tune)) ++swept.moved;
+				} else {
+					stale(tune, stems, QStringLiteral("its track %1 moved to %2, and these not of it as it is").arg(track, tune));
+				}
+			}
+			/* Left empty: its folder goes. */
+			if (!QFileInfo(track).isFile()) {
+				sweep_parts(inner);
+				QDir().rmdir(inner);
+			}
+		}
+		QDir().rmdir(beside.path());
+	}
+	{
+		std::lock_guard<std::mutex> hold(answers_lock);
+		++forgotten;
+		answers().clear();
+	}
+	swept.finished = true;
+	qCInfo(separate_log,
+	       "the stems' upkeep done in %lld ms, over %d tunes and %d folders: %d stem files removed, %lld bytes freed; %d moved with their tracks; %d "
+	       "kept whose track was not found; %d tunes to be separated again",
+	       took.elapsed(), int(every.size()), int(looked.size()), int(swept.removed.size()), swept.bytes, swept.moved, swept.unfound, int(swept.remake.size()));
+	return swept;
+}
+
+qint64 snurra_separation::remove_superseded(const QString &tune, const QStringList &stale, const QString &kept) {
+	qint64 bytes = 0;
+	for (const QString &file : stale) {
+		if (file == kept || !QFileInfo::exists(file)) continue;
+		qint64 freed = -1;
+		if (in_cache(file)) {
+			int count = 0;
+			freed = remove_cached({ cached_t{ file, tune, QString(), bytes_of(file) } }, &count);
+			if (!count) freed = -1;
+		} else if (in_beside(file)) {
+			freed = remove_beside(file);
+		} else {
+			qCWarning(separate_log, "%s: not a stem file of snurra's own, and not removed", qUtf8Printable(file));
+		}
+		if (freed < 0) continue;
+		bytes += freed;
+		qCInfo(separate_log, "%s: the out of date stems of %s removed, %lld bytes, its new ones kept in %s", qUtf8Printable(file), qUtf8Printable(tune),
+		       freed, qUtf8Printable(kept));
+	}
+	forget_answer(tune);
+	return bytes;
 }
 
 namespace {
