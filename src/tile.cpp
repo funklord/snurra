@@ -2045,6 +2045,7 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 				        m_chapters = found;
 				        m_chapter_shown = -2;   /* said again at the next tick */
 				        show_chapters();
+				        snurra_motion::shared().wake("a tile's chapters found");
 			        },
 			        Qt::QueuedConnection);
 		});
@@ -5464,7 +5465,10 @@ void snurra_tile::analyse_player_track() {
 			                [self, i, grid] {
 				                if (!self || i >= self->m_player_grids.size()) return;
 				                self->m_player_grids[i] = grid;
-				                self->m_player_track = -2;   /* taken again on the next tick */
+				                /* Taken at once, not at the next tick: a
+				                 * paused player is not ticked (motion.h). */
+				                self->m_player_track = -2;
+				                self->follow_player_beat();
 				                self->analyse_player_track();
 			                },
 			                Qt::QueuedConnection);

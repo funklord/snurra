@@ -8439,7 +8439,10 @@ a timer that does a job -- a hand-over's, a learning's, the listeners' taps
 changes, not at a tick: a phone turned put a deck's time in its other form
 only at the next tick, and held the deck wider than its section until then
 (`place_position`, found by
-`a_phones_decks_fit_and_show_a_section_at_a_time`).
+`a_phones_decks_fit_and_show_a_section_at_a_time`); and a paused player's
+tracks, analysed one by one, had each grid noted for the next tick, which
+a still window never gave (`a_players_tracks_are_analysed_in_its_tile`,
+on the NAS): it is taken as it comes now.
 
 Rejected: stopping every window's repeating timer, as behind does
 (`#behind`) -- in front a hand-over or a controller's learning is under

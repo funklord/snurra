@@ -1260,12 +1260,15 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 	/* And only while something moves (motion.h): a file come in while
 	 * nobody touches the screen is listed at the next touch, looked for
 	 * then if the last look is as old as a tick, or as the window is come
-	 * back to. */
+	 * back to. Not before a first look: woken just after a folder of
+	 * 10000 was listed, the list was read whole again under the first
+	 * letter typed into the search (a_letter_typed_over_ten_thousand_
+	 * tunes_is_quick, 2.8 to 6.3 s). */
 	snurra_motion::shared().follow(again);
 	connect(&snurra_motion::shared(), &snurra_motion::still_changed, this, [this](bool still) {
 		if (still || !isVisible() || snurra_app_state::shared().behind()) return;
-		if (m_looked.isValid() && m_looked.elapsed() < LOOK_AGAIN_MS) return;
-		qCDebug(library_log, "woken after %lld ms: the folder looked at again", m_looked.isValid() ? qint64(m_looked.elapsed()) : qint64(-1));
+		if (!m_looked.isValid() || m_looked.elapsed() < LOOK_AGAIN_MS) return;
+		qCDebug(library_log, "woken %lld ms after the last look: the folder looked at again", qint64(m_looked.elapsed()));
 		look_again();
 	});
 	/* Marks another process made -- a tile counting its track as played
