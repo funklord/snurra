@@ -620,26 +620,36 @@ void handover_test::a_merge_between_two_alsa_outputs_is_heard_in_step() {
 	extra.insert(QStringLiteral("ALSA_CONFIG_PATH"), config);
 	const QString output = QStringLiteral("alsa:snurra_test");
 
+	QProcess *a = start({ QStringLiteral("snurra-test:wrapped-ramp") }, output, extra);
+	QVERIFY(a->waitForStarted() && wait_for_socket(socket_of(a)));
+	QProcess *b = start({ QStringLiteral("b.flac") }, output, extra);
+	QVERIFY(b->waitForStarted() && wait_for_socket(socket_of(b)));
 	const QString recorded = m_dir->filePath(QStringLiteral("loop.raw"));
 	QProcess recorder;
 	recorder.start(arecord, { QStringLiteral("-q"), QStringLiteral("-D"), QStringLiteral("plughw:Loopback,1,%1").arg(sub),
 	                          QStringLiteral("-t"), QStringLiteral("raw"), QStringLiteral("-f"), QStringLiteral("S32_LE"),
 	                          QStringLiteral("-c"), QStringLiteral("2"), QStringLiteral("-r"), QStringLiteral("48000"),
-	                          QStringLiteral("-d"), QStringLiteral("4"), recorded });
+	                          QStringLiteral("-d"), QStringLiteral("6"), recorded });
 	QVERIFY(recorder.waitForStarted());
+	/* Begun once both players are up, and six seconds: begun before
+	 * them, for four, the two started on a loaded machine (the ml350 at a
+	 * load of 80 to 160, 2026-12-28, some 2.5 s each) merged after the
+	 * recording had ended, and the wait for it, on a recorder already
+	 * gone, failed for the merge. */
+	QElapsedTimer recording;
+	recording.start();
 	QTest::qWait(200);
 
-	QProcess *a = start({ QStringLiteral("snurra-test:wrapped-ramp") }, output, extra);
-	QVERIFY(a->waitForStarted() && wait_for_socket(socket_of(a)));
-	QProcess *b = start({ QStringLiteral("b.flac") }, output, extra);
-	QVERIFY(b->waitForStarted() && wait_for_socket(socket_of(b)));
 	QTest::qWait(1000);
 	snurra_wire::message merge;
 	merge.type = snurra_wire::MERGE_INTO;
 	merge.path = socket_of(b);
 	tell(socket_of(a), merge);
 	QVERIFY2(ended(a, 5000), "the giver did not go once its fade was heard");
-	QVERIFY2(recorder.waitForFinished(8000), "arecord did not finish");
+	const qint64 merged_ms = recording.elapsed();
+	QVERIFY2(merged_ms < 5500, qPrintable(QStringLiteral("the giver went %1 ms into a 6 s recording: the merge not recorded whole").arg(merged_ms)));
+	QVERIFY2(ended(&recorder, 10000), "arecord did not finish");
+	QCOMPARE(recorder.exitCode(), 0);
 	const snurra_wire::message status = ask(socket_of(b), status_request());
 	QCOMPARE(status.states.size(), 2);
 	b->terminate();
