@@ -3,6 +3,7 @@
 
 #include "listening.h"
 
+#include "snurra/app_state.h"
 #include "snurra/input_panel.h"
 
 #include <QCoreApplication>
@@ -50,5 +51,7 @@ void snurra_listen_on(QWidget *view) {
 		return;
 	}
 	QObject::connect(panel(), &snurra_input_panel::changed, view, [] { set(panel() && panel()->listening()); });
+	/* What it hears is followed out of sight too: awake while it listens. */
+	snurra_app_state::shared().keep_awake_while([] { return panel() && panel()->listening(); });
 	QObject::connect(panel(), &QObject::destroyed, QCoreApplication::instance(), [] { set(false); });
 }

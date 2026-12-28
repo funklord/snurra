@@ -46,6 +46,11 @@ public:
 	virtual int64_t worst_render_us() const { return -1; }
 
 	virtual QString name() const = 0;
+
+	/* Held, `render` not called, while `resting`; then on again. Where
+	 * the device would ask for silence all the while -- AAudio, behind,
+	 * nothing playing (app_state.h); elsewhere nothing changes. */
+	virtual void rest(bool resting) { (void)resting; }
 };
 
 /*

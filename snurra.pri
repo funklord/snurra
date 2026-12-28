@@ -150,6 +150,7 @@ SOURCES += \
     $$SNURRA_ROOT/src/scan_export.cpp \
     $$SNURRA_ROOT/src/scan_steps.cpp \
     $$SNURRA_ROOT/src/scanner.cpp \
+    $$SNURRA_ROOT/src/app_state.cpp \
     $$SNURRA_ROOT/src/year.cpp \
     $$SNURRA_ROOT/src/midi.cpp \
     $$SNURRA_ROOT/src/key_map.cpp \
@@ -308,6 +309,7 @@ contains(SNURRA_IN, FOLLOWERS) {
 
 HEADERS += \
     $$SNURRA_ROOT/include/snurra/scanner.h \
+    $$SNURRA_ROOT/include/snurra/app_state.h \
     $$SNURRA_ROOT/include/snurra/beats.h \
     $$SNURRA_ROOT/include/snurra/sections.h \
     $$SNURRA_ROOT/include/snurra/bytes_input.h \

@@ -1,4 +1,5 @@
 #include "snurra/library.h"
+#include "snurra/app_state.h"
 #include "qtkit/qtkit_list.h"
 #include "qtkit/qtkit_finger.h"
 #include "qtkit/qtkit_picked.h"
@@ -1251,7 +1252,7 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 	QTimer *again = new QTimer(this);
 	again->setInterval(LOOK_AGAIN_MS);
 	connect(again, &QTimer::timeout, this, [this] {
-		if (isVisible()) look_again();
+		if (isVisible() && !snurra_app_state::shared().behind()) look_again();
 	});
 	again->start();
 	/* Marks another process made -- a tile counting its track as played
@@ -3080,6 +3081,7 @@ void snurra_library::scan() {
 	QPointer<snurra_library> self(this);
 	m_filling = true;
 	m_thread = std::thread([this, folder, self, generation] {
+		snurra_name_thread("snurra listing");
 		/* Read before: shown at once as it was, its tags with it, so the
 		 * list is sorted once and nothing moves; then each file is looked
 		 * at by its size and time, and only what changed read again, in
@@ -3270,6 +3272,7 @@ void snurra_library::look_again() {
 		if (one.value()->data(TITLE_ROLE).isValid()) all << one.key();   /* not a host's */
 	QPointer<snurra_library> self(this);
 	m_looker = std::thread([this, self, folder, generation, seen, all, crate] {
+		snurra_name_thread("snurra looks");
 		QHash<QString, QStringList> listed;   /* by folder, what is listed of it */
 		for (const QString &path : all) listed[crate ? folder : path.section(QLatin1Char('/'), 0, -2)] << path;
 		QHash<QString, qint64> now = seen;

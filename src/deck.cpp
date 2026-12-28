@@ -1,4 +1,5 @@
 #include "snurra/deck.h"
+#include "snurra/app_state.h"
 #include "snurra/fx.h"
 
 #include <algorithm>
@@ -108,6 +109,7 @@ bool snurra_deck::attach_stems(const QString &stems) {
 		m_stems_asked = stems;
 	}
 	m_stems_waiting.store(true, std::memory_order_release);
+	wake_reader();
 	return true;
 }
 
@@ -171,7 +173,16 @@ snurra_deck::~snurra_deck() {
 
 void snurra_deck::stop_reading() {
 	m_stop.store(true);
+	wake_reader();
 	if (m_reader.joinable()) m_reader.join();
+}
+
+/* Under the lock, so a reader between its look and its wait cannot miss it. */
+void snurra_deck::wake_reader() {
+	{
+		std::lock_guard<std::mutex> hold(m_reader_lock);
+	}
+	m_reader_wake.notify_all();
 }
 
 void snurra_deck::seek(int64_t frame) {
@@ -179,6 +190,7 @@ void snurra_deck::seek(int64_t frame) {
 	m_seek_target.store(std::max<int64_t>(0, frame), std::memory_order_relaxed);
 	m_seek_anchor_us.store(INT64_MIN, std::memory_order_relaxed);
 	m_generation.fetch_add(1, std::memory_order_release);
+	wake_reader();
 }
 
 void snurra_deck::start_at(int64_t frame, int64_t us, int64_t read_from) {
@@ -191,6 +203,7 @@ void snurra_deck::start_at(int64_t frame, int64_t us, int64_t read_from) {
 	m_seek_target.store(frame, std::memory_order_relaxed);
 	m_seek_anchor_us.store(us, std::memory_order_relaxed);
 	m_generation.fetch_add(1, std::memory_order_release);
+	wake_reader();
 }
 
 void snurra_deck::fade(int64_t start_us, int64_t length_us, float from, float to, bool power) {
@@ -374,10 +387,16 @@ int64_t snurra_deck::planned_at(int64_t us) const {
 /* ---- the reader thread ----------------------------------------------- */
 
 void snurra_deck::read_loop() {
+	snurra_name_thread("snurra deck");
 	uint64_t generation = 0;
 	block *spare = nullptr;
 	bool ended = false;
 	bool gave_any = false;   /* a frame, ever: a source ending without one could not be read */
+	/* What it must see at once, waiting (wake_reader). */
+	const auto woken = [this, &generation] {
+		return m_stop.load(std::memory_order_relaxed) || m_generation.load(std::memory_order_acquire) != generation
+		       || m_stems_waiting.load(std::memory_order_acquire) || m_stand_in_length.load(std::memory_order_acquire) >= 0;
+	};
 	while (!m_stop.load(std::memory_order_relaxed)) {
 		/* A stand-in told its length: on this thread, the source's own. */
 		const int64_t told = m_stand_in_length.exchange(-1, std::memory_order_acq_rel);
@@ -408,12 +427,25 @@ void snurra_deck::read_loop() {
 			open_stems(stems, m_length.load(std::memory_order_relaxed), [this] { return m_stop.load(std::memory_order_relaxed); });
 		}
 		if (ended) {
-			std::this_thread::sleep_for(std::chrono::milliseconds(10));
+			/* At its end until it is moved: as when full, below. */
+			std::unique_lock<std::mutex> hold(m_reader_lock);
+			m_reader_wake.wait_for(hold, std::chrono::milliseconds(1000), woken);
 			continue;
 		}
 		if (!spare && !m_free.pop(spare)) {
-			/* Full: the lead is read. A block lasts 21 ms at 48 kHz. */
-			std::this_thread::sleep_for(std::chrono::milliseconds(4));
+			/* Full: the lead is read, 24 blocks of 21 ms at 48 kHz. Waited
+			 * for rather than looked at every 4 ms: a deck loaded and paused
+			 * woke 250 times a second for nothing, a thirtieth of a core on
+			 * the emulator and the most of what snurra took behind once it
+			 * rested (2026-12-28). Woken at once by a seek, playing, stems
+			 * or its end; a block the callback frees, which may wake no one,
+			 * is seen within 20 ms -- 80 of the 512 ms read ahead at four
+			 * times the speed, a scratch's too. At rest nothing is heard
+			 * (app_state.h), and it waits until something plays. */
+			std::unique_lock<std::mutex> hold(m_reader_lock);
+			const bool playing = m_playing.load(std::memory_order_acquire);
+			m_reader_wake.wait_for(hold, std::chrono::milliseconds(playing || !snurra_app_at_rest() ? 20 : 1000),
+			                       [&] { return woken() || m_playing.load(std::memory_order_acquire) != playing; });
 			continue;
 		}
 		spare->generation = generation;

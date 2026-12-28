@@ -19,9 +19,11 @@
 #include <atomic>
 #include <cmath>
 
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "snurra/app_state.h"
 #include "snurra/file_dialog.h"
 #include "snurra/hot_cues.h"
 #include "snurra/library.h"
@@ -90,6 +92,7 @@ private slots:
 	void the_energy_of_files_named();
 	void the_scanner_glances_first_and_scans_in_full_behind();
 	void a_library_is_scanned_ahead_and_its_lyrics_heard_last();
+	void behind_with_nothing_playing_it_rests();
 	void a_program_left_while_it_scans_ends();
 	void what_is_found_is_written_beside_and_read_from_there();
 	void what_is_found_is_written_for_other_programs();
@@ -809,6 +812,98 @@ void scan_test::a_library_is_scanned_ahead_and_its_lyrics_heard_last() {
 #else
 	QSKIP("built without the lyrics");
 #endif
+}
+
+/*
+ * Behind, with nothing playing, nothing is done for nobody (app_state.h):
+ * Android ended snurra for the processor it took there, twenty times on
+ * the Fold3 from 2026-12-19. The windows' repeating timers stop and the
+ * analysis pauses -- a tune halfway given up and scanned again after --
+ * and in front again all of it goes on; something playing keeps it awake
+ * behind. Driven through the seam the real signal calls, as Qt has no
+ * public way to change the application's state.
+ */
+void scan_test::behind_with_nothing_playing_it_rests() {
+	QTemporaryDir dir;
+	const QString tune = dir.filePath(QStringLiteral("tune.wav"));
+	{
+		QFile file(tune);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav_of(48000 * 60, [](int i) { return i % 24000 < 2000 ? int(16000 * std::exp(-(i % 24000) / 500.0) * std::sin((i % 24000) * 0.02)) : 0; }));
+	}
+	snurra_app_state &app = snurra_app_state::shared();
+	snurra_scanner &scanner = snurra_scanner::shared();
+	app.set_rest_after(300);
+	auto back = qScopeGuard([&app] {
+		snurra_app_state_changed(Qt::ApplicationActive);
+		app.set_rest_after(5000);
+	});
+	snurra_library library(dir.path());
+	library.show();
+	auto running = [&library] {
+		int n = 0;
+		for (QTimer *timer : library.findChildren<QTimer *>()) n += timer->isActive() && !timer->isSingleShot();
+		return n;
+	};
+	const int ticking = running();
+	QVERIFY2(ticking >= 3, "the library's timers did not run to begin with");
+
+	/* Something playing keeps it awake behind. */
+	static std::atomic<bool> playing{ true };
+	static const bool asked = [] {
+		snurra_app_state::shared().keep_awake_while([] { return playing.load(); });
+		return true;
+	}();
+	Q_UNUSED(asked);
+	playing = true;
+	snurra_app_state_changed(Qt::ApplicationSuspended);
+	QVERIFY(app.behind());
+	QTest::qWait(1500);
+	QVERIFY(!app.resting());
+	QCOMPARE(running(), ticking);
+
+	/* Begun in full, then nothing plays: at rest, the tune given up. */
+	QSignalSpy scanned(&scanner, &snurra_scanner::scanned);
+	scanner.scan({ tune });
+	QTest::qWait(200);
+	playing = false;
+	QTRY_VERIFY_WITH_TIMEOUT(app.resting(), 3000);
+	QVERIFY(scanner.paused());
+	QCOMPARE(running(), 0);
+	QVERIFY(app.timers_stopped() >= ticking);
+	/* And next to no processor: what Android measures. */
+	const auto cpu_s = [] {
+		rusage used{};
+		getrusage(RUSAGE_SELF, &used);
+		return double(used.ru_utime.tv_sec + used.ru_stime.tv_sec) + double(used.ru_utime.tv_usec + used.ru_stime.tv_usec) / 1e6;
+	};
+	const double cpu_before = cpu_s();
+	QTest::qWait(3000);
+	const double cpu_rested = cpu_s() - cpu_before;
+	qInfo("%.3f s of processor in 3 s at rest", cpu_rested);
+	QVERIFY2(cpu_rested < 0.3, qPrintable(QStringLiteral("%1 s of processor in 3 s at rest").arg(cpu_rested)));
+	QCOMPARE(scanned.size(), 0);
+	QVERIFY(snurra_known_scans(tune).value("beats").tier != SNURRA_SCAN_FULL);
+	QCOMPARE(scanner.left(), 1);   /* put back, not lost */
+
+	/* Played from the notification, behind: awake at once. */
+	playing = true;
+	QTRY_VERIFY_WITH_TIMEOUT(!app.resting(), 2000);
+	QVERIFY(!scanner.paused());
+	QCOMPARE(running(), ticking);
+	playing = false;
+	QTRY_VERIFY_WITH_TIMEOUT(app.resting(), 3000);
+
+	/* In front: all of it goes on, the tune scanned in full. */
+	snurra_app_state_changed(Qt::ApplicationActive);
+	QVERIFY(!app.resting());
+	QCOMPARE(running(), ticking);
+	QTRY_COMPARE_WITH_TIMEOUT(scanned.size(), 1, 300000);   /* a loaded machine took 139 s */
+	QCOMPARE(snurra_known_scans(tune).value("beats").tier, SNURRA_SCAN_FULL);
+	/* Inactive is a desktop's window without the focus: no rest. */
+	snurra_app_state_changed(Qt::ApplicationInactive);
+	QTest::qWait(1500);
+	QVERIFY(!app.resting());
 }
 
 /* Closed while Demucs was at work, snurra never ended (2026-12-20). */

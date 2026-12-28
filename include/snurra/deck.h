@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <condition_variable>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -162,7 +163,10 @@ public:
 	/* Released, and read by the callback before the seek generation: a
 	 * start_at() made before set_playing(true) is then always seen with
 	 * it, and the deck never sounds a block from where it was. */
-	void set_playing(bool playing) { m_playing.store(playing, std::memory_order_release); }
+	void set_playing(bool playing) {
+		m_playing.store(playing, std::memory_order_release);
+		wake_reader();
+	}
 	void set_level(float level) { m_level.store(level, std::memory_order_relaxed); }
 	/* A mixer's gain past the channel's level -- its side of a crossfader
 	 * -- smoothed with the level, and apart from fade(), which a handover
@@ -483,7 +487,10 @@ public:
 
 	/* A failed deck's stand-in silence made `frames` long -- a picture's
 	 * length, for a file with no sound, so it ends with its picture. */
-	void set_stand_in_length(int64_t frames) { m_stand_in_length.store(frames, std::memory_order_release); }
+	void set_stand_in_length(int64_t frames) {
+		m_stand_in_length.store(frames, std::memory_order_release);
+		wake_reader();
+	}
 
 	/* Its reader stopped and joined: nothing reads its source or its bytes
 	 * after this returns, and the callback finds no more blocks -- silence.
@@ -557,6 +564,11 @@ private:
 	snurra_spsc<block *, BLOCKS + 1> m_filled;   /* reader -> callback */
 	snurra_spsc<block *, BLOCKS + 1> m_free;     /* callback -> reader */
 	std::thread m_reader;
+	/* The reader waits on these with its blocks full, and is woken by what
+	 * it must see at once: a seek, playing, stems, its stopping. */
+	std::mutex m_reader_lock;
+	std::condition_variable m_reader_wake;
+	void wake_reader();
 	std::atomic<bool> m_stop{ false };
 
 	/* Controls. */

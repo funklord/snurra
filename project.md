@@ -8145,6 +8145,83 @@ hears its own tune's beat. **A narrow list goes by name**: by folder, its
 column hidden there, it looked to be in no order. **No playlist is a tune**:
 Android's Qt files .m3u under audio, and 96 stood in the holder's list.
 
+### Behind, at rest {#behind}
+
+Status:  settled 2026-12-28
+Decides: behind
+
+**Android ended snurra for the processor it took out of sight** -- twenty
+times on the Fold3 from 2026-12-19, `snurra-exits.txt` saying `excessive
+cpu 70150 during 300108 ... limit=10`: importance 400, cached, nothing
+playing, 4 to 25 % of a core over five minutes against Android's 10 %, and
+later 2. The manifest's `android.app.background_running` keeps Qt's event
+loop going behind (for a train's next tune), so every timer went on.
+
+Measured on the emulator (API 34, x86_64, 4 cores; 30 tunes; per thread
+from `/proc`, the GUI thread by simpleperf), 0.52 as it was:
+
+| state | processor | where |
+|---|---|---|
+| behind, nothing loaded | 7.4 % of a core | GUI thread 4.6: each deck head's 100 ms tick read the play icon from its resource and made a QSettings for the sync word (42 % of the thread), now_playing's tile search four times a second (17 %); the AAudio callback rendering silence 1.7; a follower's 30 ms wake 0.8; the output's watcher 0.2 |
+| behind, scanning ahead | 64 % | the scan threads |
+| behind, a tune loaded, paused | +2.8 % | its reader looking for room every 4 ms |
+| in front, nothing loaded | 18.8 % | the GUI thread, the same ticks |
+
+**Now behind with nothing playing it rests** (`app_state.h`): five seconds
+after Android says Hidden or Suspended with no tile playing, no set being
+mixed, no microphone listened to and nothing heard going out for two
+seconds, the windows' repeating timers are stopped (single shots and what is
+not a window's -- the hang watch's beat -- left), the scanner is paused (a
+tune halfway given up and put back first in its lane, its finished steps
+kept), and the AAudio stream paused. In front again, or something playing
+-- the notification's play, a controller -- all of it goes on within half a
+second, the timers it stopped started again. Each is said, in
+`snurra.app_state` and `snurra.scanner`. Rejected: stopping each timer by
+name, twenty-odd in a dozen files, which the next one added would miss.
+
+**Behind but playing it does not rest**, the scans included: Android keeps
+snurra then as a foreground media service (`fg-service`, importance 125),
+which it does not end for its processor. Measured: scanning on behind a
+playing deck; paused from the notification it rested five seconds later,
+played again it woke.
+
+**A desktop never rests**: only Android's state is followed
+(`snurra_follow_app_state`); a window minimised, or without the focus
+(Inactive, all X11 says), goes on scanning as before.
+
+Beside it, what was waste in front too: the deck head keeps its icon and the
+sync word read once a second, and empties a label only where it is not
+empty -- `QLabel::clear()` draws again, so an empty deck's head had the
+whole window drawn and sent to the screen ten times a second, which on
+Android is the whole window uploaded; a follower with nothing to follow
+waits to be told instead of waking every 30 ms; a deck's reader with its
+half second read waits to be woken by a seek, playing or stems, looking
+every 20 ms for room while it plays and once a second at rest.
+
+| after | processor |
+|---|---|
+| behind, nothing loaded | 0.31 % |
+| behind, scanning ahead | 0.37 % (paused, 13 tunes waiting) |
+| behind, a tune loaded, paused | 0.33 % (its reader 0.05) |
+| in front, nothing loaded | 4.8 % (the GUI thread 3.0, the output 1.6) |
+
+Tested by `behind_with_nothing_playing_it_rests` (scan_test), through the
+seam `snurra_app_state_changed` the real signal calls: a library's timers
+stop and start again, a tune halfway in full is given up and scanned after,
+something playing keeps it awake, Inactive never rests, and the process
+takes 0.03 s of processor in three seconds at rest. With the scanner's
+threads not pausing it took 0.47 s and failed; with the timers left, the
+library's three ran on and it failed.
+
+**The hang of 0.49 (2026-12-24, 4 to 60 s) is Qt's**: the GUI thread in
+`QEGLPlatformContext::swapBuffers` waiting for a surface Android had taken
+away, under `QGuiApplication::applicationStateChanged` -> the Android
+plugin's own flush of window events -> an expose -> a repaint. No frame of
+snurra's is in it. Resting stops snurra's own drawing behind (the
+`makeCurrent(): no EGLSurface` lines before it were timers repainting out of
+sight), but the expose is Qt's, sent as the state changes; what runs on
+that signal here only stops timers and draws nothing. Not chased further.
+
 ### Played on, cut to, synced and paused {#onward}
 
 Status:  settled 2026-12-20

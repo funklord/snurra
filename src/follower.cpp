@@ -1,4 +1,5 @@
 #include "snurra/follower.h"
+#include "snurra/app_state.h"
 
 #include <QHash>
 
@@ -98,12 +99,21 @@ void snurra_follower::stop() {
 }
 
 void snurra_follower::follow(const lead_t &lead) {
-	std::lock_guard<std::mutex> hold(m_lock);
-	m_lead = lead;
+	bool woken = false;
+	{
+		std::lock_guard<std::mutex> hold(m_lock);
+		woken = lead.playing && !m_lead.playing;
+		m_lead = lead;
+	}
+	if (woken) m_wake.notify_all();
 }
 
 void snurra_follower::set_on(bool on) {
-	m_on.store(on, std::memory_order_relaxed);
+	{
+		/* Under the lock, so the worker waiting for it cannot miss it. */
+		std::lock_guard<std::mutex> hold(m_lock);
+		m_on.store(on, std::memory_order_relaxed);
+	}
 	m_wake.notify_all();
 }
 
@@ -285,12 +295,19 @@ bool snurra_follower::words_of(int64_t bar, std::array<uint32_t, 16> &words) con
 }
 
 void snurra_follower::work() {
+	snurra_name_thread("snurra follower");
 	for (;;) {
 		lead_t lead;
 		uint64_t version = 0;
 		{
 			std::unique_lock<std::mutex> hold(m_lock);
-			m_wake.wait_for(hold, std::chrono::milliseconds(30), [this] { return m_stop || m_told; });
+			/* With nothing to follow -- its deck not playing, or it off --
+			 * until it is told, not 30 ms at a time: behind on a phone,
+			 * that was a hundredth of a core for nothing (the emulator,
+			 * 2026-12-28). A pass with nothing to follow has said so. */
+			const auto following = [this] { return m_lead.playing && on(); };
+			if (following()) m_wake.wait_for(hold, std::chrono::milliseconds(30), [this] { return m_stop || m_told; });
+			else m_wake.wait(hold, [this, following] { return m_stop || m_told || following(); });
 			if (m_stop) return;
 			m_told = false;
 			lead = m_lead;

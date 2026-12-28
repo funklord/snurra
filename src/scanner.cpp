@@ -15,6 +15,7 @@
 #include <unistd.h>
 #endif
 
+#include "snurra/app_state.h"
 #include "snurra/clock.h"
 #include "snurra/engine.h"
 #ifdef CONFIG_SNURRA_KNOWN
@@ -189,6 +190,17 @@ int snurra_scanner::lyrics_left() const {
 	return int(m_lyrics.size());
 }
 
+void snurra_scanner::set_paused(bool paused) {
+	{
+		std::lock_guard<std::mutex> hold(m_lock);
+		if (m_paused.load() == paused) return;
+		m_paused.store(paused);
+		qCInfo(scanner_log, "%s, with %d tunes asked, %d ahead, %zu glances and %zu lyrics left, those being scanned among them", paused ? "paused" : "going on",
+		       int(m_jobs.size()) + m_busy, int(m_ahead.size()) + m_ahead_busy, m_glances.size(), m_lyrics.size());
+	}
+	m_wake.notify_all();
+}
+
 void snurra_scanner::stop_scans() {
 	std::lock_guard<std::mutex> hold(m_lock);
 	if (!m_jobs.empty()) qCInfo(scanner_log, "stopped with %zu tunes left", m_jobs.size());
@@ -220,11 +232,12 @@ void snurra_scanner::keep(const QString &path, const snurra_scans &known, const 
 }
 
 void snurra_scanner::glancing() {
+	snurra_name_thread("snurra glances");
 	for (;;) {
 		QString path;
 		{
 			std::unique_lock<std::mutex> hold(m_lock);
-			m_wake.wait(hold, [this] { return m_stop.load() || !m_glances.empty(); });
+			m_wake.wait(hold, [this] { return m_stop.load() || (!m_paused.load() && !m_glances.empty()); });
 			if (m_stop.load()) return;
 			path = m_glances.back();
 			m_glances.pop_back();
@@ -235,19 +248,28 @@ void snurra_scanner::glancing() {
 		for (const snurra_scan_step &step : snurra_scan_all().steps())
 			if (step.quick)
 				for (const auto &one : step.gives) wanted << one.name;
-		snurra_scan_all().run(path, known, SNURRA_SCAN_QUICK, wanted, [&](const QStringList &names) { keep(path, known, names); }, [this] { return m_stop.load(); });
+		snurra_scan_all().run(path, known, SNURRA_SCAN_QUICK, wanted, [&](const QStringList &names) { keep(path, known, names); },
+		                      [this] { return m_stop.load() || m_paused.load(); });
+		/* Paused halfway: the next again, once it goes on. */
+		if (m_paused.load() && !m_stop.load()) {
+			std::lock_guard<std::mutex> hold(m_lock);
+			m_glances.push_back(path);
+		}
 	}
 }
 
 void snurra_scanner::scanning() {
 	yield_to_others();
 	for (;;) {
+		/* Again each time: Qt's JNI names a thread QtThread as it first
+		 * reaches Java, as reading a phone's file does. */
+		snurra_name_thread("snurra scans");
 		job_t job;
 		uint64_t batch = 0;
 		bool is_ahead = false;
 		{
 			std::unique_lock<std::mutex> hold(m_lock);
-			m_wake.wait(hold, [this] { return m_stop.load() || !m_jobs.empty() || !m_ahead.empty(); });
+			m_wake.wait(hold, [this] { return m_stop.load() || (!m_paused.load() && (!m_jobs.empty() || !m_ahead.empty())); });
 			if (m_stop.load()) return;
 			/* What was asked, and what is in use, before what is ahead. */
 			if (!m_jobs.empty()) {
@@ -263,10 +285,24 @@ void snurra_scanner::scanning() {
 				batch = m_batch.load();
 			}
 		}
-		const auto given_up = [this, batch, is_ahead] { return m_stop.load() || (!is_ahead && m_batch.load() != batch); };
+		const auto given_up = [this, batch, is_ahead] { return m_stop.load() || m_paused.load() || (!is_ahead && m_batch.load() != batch); };
 		snurra_scans known = snurra_known_scans(job.path);
 		snurra_scan_all().run(job.path, known, SNURRA_SCAN_FULL, job.wanted, [&](const QStringList &names) { keep(job.path, known, names); },
 		                      given_up);
+		/* Paused halfway: first in its lane again, once it goes on, the
+		 * steps it finished kept and passed over then. */
+		if (m_paused.load() && !m_stop.load() && (is_ahead || m_batch.load() == batch)) {
+			std::lock_guard<std::mutex> hold(m_lock);
+			if (is_ahead) {
+				--m_ahead_busy;
+				m_ahead.insert(m_ahead.begin(), job.path);
+			} else {
+				--m_busy;
+				m_jobs.insert(m_jobs.begin(), job);
+			}
+			qCDebug(scanner_log, "%s given up as it was paused; scanned again first", qUtf8Printable(job.path));
+			continue;
+		}
 #ifdef CONFIG_SNURRA_KNOWN
 		/* No step of the pipeline: what it makes is one index of them all,
 		 * and not a value that goes beside the tune to another machine. */
@@ -307,12 +343,15 @@ void snurra_scanner::scanning() {
  */
 void snurra_scanner::hearing_lyrics() {
 	yield_to_others();
+	snurra_name_thread("snurra lyrics");
 	constexpr auto LOOK_AGAIN = std::chrono::seconds(5);
 	for (;;) {
 		QString path;
 		{
 			std::unique_lock<std::mutex> hold(m_lock);
-			m_wake.wait(hold, [this] { return m_stop.load() || (!m_lyrics.empty() && m_jobs.empty() && m_ahead.empty() && m_busy == 0 && m_ahead_busy == 0); });
+			m_wake.wait(hold, [this] {
+				return m_stop.load() || (!m_paused.load() && !m_lyrics.empty() && m_jobs.empty() && m_ahead.empty() && m_busy == 0 && m_ahead_busy == 0);
+			});
 			if (m_stop.load()) return;
 		}
 		if (!quiet()) {
@@ -349,7 +388,7 @@ void snurra_scanner::hearing_lyrics() {
 		/* Given up at once when snurra ends. */
 		QTimer stopping;
 		QObject::connect(&stopping, &QTimer::timeout, &loop, [&] {
-			if (m_stop.load()) loop.quit();
+			if (m_stop.load() || m_paused.load()) loop.quit();
 		});
 		stopping.start(500);
 		if (!maker.start(path)) {
@@ -359,6 +398,11 @@ void snurra_scanner::hearing_lyrics() {
 		loop.exec();
 		if (!made) {
 			maker.cancel();
+			/* Paused: heard again from the start, once it goes on. */
+			if (m_paused.load() && !m_stop.load()) {
+				std::lock_guard<std::mutex> hold(m_lock);
+				m_lyrics.insert(m_lyrics.begin(), path);
+			}
 			continue;
 		}
 		/* Judged where there is something else to judge by its vocals; and

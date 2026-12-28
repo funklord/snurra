@@ -10,6 +10,7 @@
 
 #include <cstdio>
 
+#include "snurra/app_state.h"
 #include "snurra/clock.h"
 #include "snurra/output.h"
 #include "snurra/recording.h"
@@ -49,6 +50,11 @@ snurra_engine::snurra_engine(const QString &output, QObject *parent) : QObject(p
 	m_sweeper = new QTimer(this);
 	m_sweeper->setInterval(10);
 	connect(m_sweeper, &QTimer::timeout, this, &snurra_engine::sweep);
+	/* Held behind with nothing playing (app_state.h), where the output
+	 * would render silence for nobody. */
+	connect(&snurra_app_state::shared(), &snurra_app_state::resting_changed, this, [this](bool resting) {
+		if (m_output) m_output->rest(resting);
+	});
 }
 
 snurra_engine::~snurra_engine() {

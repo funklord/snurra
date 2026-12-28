@@ -57,6 +57,11 @@ public:
 	int lyrics_left() const;
 	/* No more of those in full; what is being made is given up. */
 	void stop_scans();
+	/* Paused, all of it, the tunes being scanned given up and put back
+	 * first in their lanes; or going on (app_state.h: behind, with
+	 * nothing playing, nobody waits for it). */
+	void set_paused(bool paused);
+	bool paused() const { return m_paused.load(); }
 	/* Everything given up and its threads ended, for good. */
 	void stop();
 	/* How many are still to be done in full. */
@@ -95,6 +100,7 @@ private:
 	int m_ahead_busy = 0;   /* tunes ahead being scanned now */
 	int m_busy = 0;
 	std::atomic<bool> m_stop{ false };
+	std::atomic<bool> m_paused{ false };
 	std::atomic<uint64_t> m_batch{ 0 };   /* raised by stop_scans */
 	std::mutex m_keeping;
 	std::vector<std::thread> m_threads;

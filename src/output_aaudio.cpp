@@ -14,6 +14,7 @@
 #include <ctime>
 #include <thread>
 
+#include "snurra/app_state.h"
 #include "snurra/clock.h"
 
 namespace {
@@ -109,6 +110,27 @@ public:
 		AAudioStream_waitForStateChange(m_stream, AAUDIO_STREAM_STATE_STOPPING, &now, 1000000000LL);
 	}
 
+	/* Paused, not stopped: the stream kept, and its callbacks -- silence,
+	 * 250 a second at a burst of 192 -- not asked for. The watcher looks
+	 * less often meanwhile, and a stream it opens again stays paused. */
+	void rest(bool resting) override {
+		m_resting.store(resting);
+		if (!m_stream || m_dead.load(std::memory_order_acquire)) return;
+		if (resting) {
+			const aaudio_result_t paused = AAudioStream_requestPause(m_stream);
+			if (paused != AAUDIO_OK) qWarning("snurra: aaudio would not pause: %s", AAudio_convertResultToText(paused));
+			return;
+		}
+		/* Its frames counted on from where it stopped, its clock anew. */
+		m_clock.restart();
+		const aaudio_result_t started = AAudioStream_requestStart(m_stream);
+		if (started != AAUDIO_OK) {
+			qWarning("snurra: aaudio would not start again: %s; opening it anew", AAudio_convertResultToText(started));
+			m_error.store(started, std::memory_order_relaxed);
+			m_dead.store(true, std::memory_order_release);
+		}
+	}
+
 	int rate() const override { return m_rate; }
 	int period() const override { return m_period; }
 	int64_t latency_us() const override { return snurra_frames_to_us(m_buffer, m_rate); }
@@ -134,10 +156,11 @@ private:
 
 	/* The watcher: a dead stream replaced, on no AAudio thread. */
 	void watch() {
+		snurra_name_thread("snurra aaudio");
 		bool said = false;
 		const auto started = std::chrono::steady_clock::now();
 		while (m_watching.load()) {
-			std::this_thread::sleep_for(std::chrono::milliseconds(m_stream ? 100 : 500));
+			std::this_thread::sleep_for(std::chrono::milliseconds(m_resting.load() ? 1000 : m_stream ? 100 : 500));
 			if (m_drop_ms > 0 && m_stream
 			    && std::chrono::steady_clock::now() - started >= std::chrono::milliseconds(m_drop_ms)) {
 				m_drop_ms = 0;
@@ -164,7 +187,8 @@ private:
 			said = false;
 			m_clock.restart();
 			m_dead.store(false, std::memory_order_release);
-			if (AAudioStream_requestStart(m_stream) != AAUDIO_OK) m_dead.store(true, std::memory_order_release);
+			if (m_resting.load()) qInfo("snurra: aaudio reopened, held until something plays");
+			else if (AAudioStream_requestStart(m_stream) != AAUDIO_OK) m_dead.store(true, std::memory_order_release);
 			else qInfo("snurra: aaudio reopened");
 		}
 	}
@@ -190,6 +214,7 @@ private:
 	std::atomic<bool> m_dead{ false };
 	std::atomic<aaudio_result_t> m_error{ AAUDIO_OK };
 	std::atomic<bool> m_watching{ false };
+	std::atomic<bool> m_resting{ false };
 	std::thread m_watcher;
 	int m_rate = 0;
 	int m_period = 1;
