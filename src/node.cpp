@@ -793,8 +793,10 @@ public:
 	QToolButton *fold;
 	QLabel *folded_name;
 	QToolButton *curve;   /* which curve the lane shows and edits */
+	QAction *pencil;      /* on its menu: the window's pencil */
 	std::function<void()> changed;   /* by the hand */
 	std::function<void(int which)> on_curve;
+	std::function<void(bool on)> on_pencil;
 	/* Folded or unfolded by the hand; its lower edge dragged so many
 	 * pixels down the screen (sec 3b, "Lanes' heights"). */
 	std::function<void(bool folded)> on_fold;
@@ -891,6 +893,15 @@ public:
 				if (on_curve) on_curve(which);
 			});
 		}
+		curves->addSeparator();
+		pencil = curves->addAction(strip_said("Pencil: a drag draws through many points"));
+		pencil->setObjectName(QStringLiteral("snurra-lane-pencil"));
+		pencil->setCheckable(true);
+		pencil->setShortcut(QKeySequence(Qt::Key_B));
+		pencil->setShortcutContext(Qt::WidgetShortcut);   /* the window's key; shown here */
+		connect(pencil, &QAction::triggered, this, [this](bool on) {
+			if (on_pencil) on_pencil(on);
+		});
 		curve->setMenu(curves);
 		top->addWidget(curve);
 		column->addLayout(top);
@@ -1618,6 +1629,10 @@ snurra_tile *snurra_node::add_tile(const snurra_tile_state &state, bool held) {
 		draw_range(mapFromGlobal(QPointF(from_x, 0)).x(), mapFromGlobal(QPointF(to_x, 0)).x(), done);
 	});
 	connect(tile, &snurra_tile::cross_requested, this, &snurra_node::cross_out);
+	/* A curve's points onto the snap's grid, and the pencil as the
+	 * window has it. */
+	tile->set_point_snap([this, held = QPointer<snurra_tile>(tile)](qint64 track_us) { return held ? snapped_track_us(held, track_us) : track_us; });
+	tile->set_pencil(m_pencil);
 	connect(tile, &snurra_tile::automation_edited, this, [this](snurra_tile *edited_on, int curve) {
 		qCInfo(node_log, "%s: its automation's curve %d drawn, %lld points", qPrintable(QFileInfo(edited_on->state().source).fileName()), curve,
 		       (long long)edited_on->automation(curve).size());
@@ -2046,6 +2061,7 @@ void snurra_node::update_strips() {
 			const QList<int> order = rows();
 			if (index < order.size()) show_lane_curve(order.at(index), which);
 		};
+		strip->on_pencil = [this](bool on) { set_pencil(on); };
 		m_strips << strip;
 	}
 	const QList<int> order = rows();
@@ -2053,6 +2069,7 @@ void snurra_node::update_strips() {
 		const snurra_tile *first = lane(order.at(i)).first();
 		m_strips.at(i)->show_lane(first->title(), first->lane_level(), first->lane_muted(), first->lane_solo(), first->lane_pan(), first->lane_folded());
 		m_strips.at(i)->show_curve(first->curve_shown());
+		m_strips.at(i)->pencil->setChecked(m_pencil);
 	}
 	const int room = shown && !m_strips.isEmpty() ? m_strips.first()->width() + 2 : 0;
 	if (shown != !m_strip_room->isHidden()) {
@@ -3825,6 +3842,31 @@ void snurra_node::fold_lane(int row, bool folded) {
  * none, the level's envelope, or a curve of its automation -- every track
  * of the lane, as its look is. A view, not an edit: no step to undo.
  */
+void snurra_node::set_pencil(bool on) {
+	if (on == m_pencil) return;
+	m_pencil = on;
+	for (snurra_tile *tile : m_tiles) tile->set_pencil(on);
+	qCInfo(node_log, "the pencil %s", on ? "taken: a drag over a lane's curve draws through many points" : "put down: a press puts or takes a point");
+	update_strips();
+}
+
+qint64 snurra_node::snapped_track_us(snurra_tile *tile, qint64 track_us) const {
+	if (!m_snap || !tile || !m_tiles.contains(tile)) return track_us;
+	const int rate = m_engine->rate();
+	const double tempo = std::max(0.01, double(tile->deck()->tempo()));
+	/* Its lane's time where the track is at `track_us`, as the timeline
+	 * lays it: from its begin, past its nudge, at its tempo. */
+	const int64_t begin = lane_start(tile);
+	const int64_t in = snurra_us_to_frames(track_us - tile->state().from_us - tile->offset_us(), rate);
+	const int64_t out = begin + std::llround(double(in) / tempo);
+	const int64_t snapped = snapped_time(out);
+	if (snapped == out) return track_us;
+	const qint64 back = tile->state().from_us + tile->offset_us() + qint64(snurra_frames_to_us(std::llround(double(snapped - begin) * tempo), rate));
+	const qint64 kept = std::clamp<qint64>(back, 0, std::max<qint64>(0, tile->state().duration_us));
+	qCDebug(node_log, "%s: a point at %.3f s of its track onto the snap's grid, %.3f s", qPrintable(tile->title()), double(track_us) / 1e6, double(kept) / 1e6);
+	return kept;
+}
+
 void snurra_node::show_lane_curve(int row, int which) {
 	const QList<snurra_tile *> tiles = lane(row);
 	if (tiles.isEmpty()) return;
@@ -5562,6 +5604,14 @@ void snurra_node::contextMenuEvent(QContextMenuEvent *event) {
 				if (over) show_lane_curve(over->row(), which);
 			});
 		}
+		curves->addSeparator();
+		QAction *pencil = curves->addAction(tr("Pencil: a drag draws through many points"));
+		pencil->setObjectName(QStringLiteral("snurra-curve-pencil"));
+		pencil->setCheckable(true);
+		pencil->setChecked(m_pencil);
+		pencil->setShortcut(QKeySequence(Qt::Key_B));
+		pencil->setShortcutContext(Qt::WidgetShortcut);   /* the window's key (keyPressEvent); shown here */
+		connect(pencil, &QAction::triggered, this, [this](bool on) { set_pencil(on); });
 		if (QFileInfo(over->state().source).isFile() && snurra_stem_names(over->state().source).isEmpty()) {
 			const bool kept = !snurra_separation::kept(over->state().source).isEmpty();
 			const bool can = kept || !snurra_separation::program().isEmpty();
@@ -7088,6 +7138,8 @@ void snurra_node::keyPressEvent(QKeyEvent *event) {
 	case Qt::Key_0:
 	case Qt::Key_Asterisk: tile->set_level(tile->level() + 3); break;
 	case Qt::Key_M: tile->toggle_mute(); break;
+	/* Ableton's draw mode: the pencil over the curves. */
+	case Qt::Key_B: set_pencil(!m_pencil); break;
 	/* mplayer's speed keys, on the tempo (sec 4): ] and [ by its 10 %,
 	 * one the other's inverse; } and { double and halve; backspace back
 	 * to as recorded. */

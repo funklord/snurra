@@ -2257,9 +2257,32 @@ a phone could never identify). **Identify**, a button in the
     **By a finger**: the chooser a finger's size, a point taken half a
     finger's press round it (a mouse's 6 px is under a fingertip's miss),
     its box drawn larger (`a_lanes_automation_is_drawn_by_a_finger`; with
-    the mouse's reach, a point 12 px off is a second point). Not yet: the
-    points onto the snap's grid, and a line drawn through many at once (a
-    pencil).
+    the mouse's reach, a point 12 px off is a second point).
+    **Onto the snap's grid** (2026-12-28, the register's (1)): with
+    snapping on, a point put or moved -- a curve's or the level's
+    envelope's -- lands on the grid chosen of the ruler's bars, through
+    its lane's time (from the lane's begin, past the track's start and
+    nudge, at its tempo: `snurra_node::snapped_track_us`), as a lane's
+    move does; Shift held places it freely, as it does a lane. Not on a
+    deck view, which has no grid of its own.
+    **The pencil** (2026-12-28, the register's (1); Ableton's draw mode,
+    and its key, B; also on the chooser and the "Show and edit" menu,
+    the key shown beside it): a press and a drag over a lane's curve
+    draw a point at each place the pointer passes, the points under the
+    way replaced and going back over it replacing what was drawn; let go,
+    the way is thinned to what the line needs -- Ramer, Douglas and
+    Peucker's within a pixel and a half on the screen, as Ardour thins a
+    drawn line -- coarser until the whole curve fits the deck's 64
+    points; a switch's (the mute's) to where it changes. With snapping
+    on, every point drawn is on the grid, so a drag draws a step a grid's
+    length. A tool, not an edit: taking it is no step to undo; each drag
+    is one. Rejected: a line from press to release (Audacity's draw
+    tool draws samples, Ardour's line tool a line) -- a ride drawn by
+    hand is the common case, a straight line is two points already.
+    (`a_lanes_points_snap_and_a_pencil_draws_through_many`, by a mouse
+    and a finger; with the points not snapped, a point put at 2.6 s stays
+    there; with the way not thinned, a straight line of 41 points keeps
+    all 41.)
     **The strip and the knob's colour too** (2026-12-28, the register's
     (1), Ableton's any-parameter automation): four curves more beside the
     EQ's, the chooser's "Lane level", "Pan", "Mute" and "Colour FX",
@@ -2295,13 +2318,13 @@ a phone could never identify). **Identify**, a button in the
     (`a_lanes_strip_and_colour_are_drawn_kept_and_undone`; with the new
     curves' names not written, the set's file has no `mute`).
   **Open, ranked (the comparison's gaps in this window, each with its
-  cost in the dirigent sizes; 2026-12-28, the three of 12-27 taken, and
-  the strip's automation):**
-  (1) automation points onto the snap's grid, and a pencil drawing a
-  line or a shape through many (3); (2) the automation shown and edited
-  on the deck view (sec 3f), which plays it but shows none of it (3);
-  (3) the colour's curve heard in a render, which plays no knob colour
-  at all yet (2).
+  cost in the dirigent sizes; 2026-12-28, the three of 12-27 taken, the
+  strip's automation, the snap and the pencil):**
+  (1) the automation shown and edited on the deck view (sec 3f), which
+  plays it but shows none of it (3); (2) the colour's curve heard in a
+  render, which plays no knob colour at all yet (2); (3) shapes for the
+  pencil -- a ramp, a sine, a square across a range, Ableton's and
+  Bitwig's -- where it draws only what the hand does (2).
 
 **"Tiny" kept honest by building in steps**, each usable before the
 next: (1) the tile -- one file, play/pause/seek, opened at the pointer,

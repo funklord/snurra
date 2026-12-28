@@ -498,6 +498,22 @@ public:
 	std::function<void(int kind, const QList<QPointF> &)> on_curve;
 	/* What a press edits: the curve shown, else the envelope. */
 	QList<QPointF> &edited() { return m_curve_kind >= 0 ? m_curve : m_envelope; }
+	/* A point's place moved onto the snap's grid (sec 3b, "Automation"):
+	 * a fraction of the track in, one out. None, where its window has no
+	 * grid -- Shift held, as a lane's move, places it freely. */
+	std::function<double(double fraction)> snap_x;
+	QPointF snapped(QPointF point, Qt::KeyboardModifiers held) const {
+		if (snap_x && !(held & Qt::ShiftModifier)) point.setX(qBound(0.0, snap_x(point.x()), 1.0));
+		return point;
+	}
+	/* The pencil (sec 3b, "Automation"): a press and a drag draw through
+	 * as many points as the way goes, replacing those under it, thinned
+	 * to what the line needs when let go. */
+	void set_pencil(bool on) {
+		m_pencil = on;
+		if (!on && m_drawing) m_drawing = false;
+	}
+	bool pencil() const { return m_pencil; }
 	/* How near a press takes a point: a finger's half press for a finger. */
 	static double grab() { return qtkit_finger() ? snurra_tile::TOUCH / 2.0 : GRAB; }
 
@@ -1097,6 +1113,14 @@ protected:
 		const QPointF at = event->position();
 		m_grabbed = -1;
 		QList<QPointF> &points = edited();
+		if (m_pencil) {
+			m_drawing = true;
+			m_draw_base = points;
+			m_drawn.clear();
+			add_drawn(snapped(from_widget(at), event->modifiers()));
+			draw_through();
+			return;
+		}
 		double nearest = grab() + 0.5;
 		for (int i = 0; i < points.size(); ++i)
 			if (const double far = QLineF(to_widget(points.at(i)), at).length(); far < nearest) {
@@ -1104,7 +1128,7 @@ protected:
 				m_grabbed = i;
 			}
 		if (m_grabbed < 0) {
-			const QPointF point = from_widget(at);
+			const QPointF point = snapped(from_widget(at), event->modifiers());
 			m_grabbed = 0;
 			while (m_grabbed < points.size() && points.at(m_grabbed).x() <= point.x()) ++m_grabbed;
 			points.insert(m_grabbed, point);
@@ -1167,13 +1191,18 @@ protected:
 			         !(event->modifiers() & Qt::ShiftModifier));
 			return;
 		}
+		if (m_drawing) {
+			add_drawn(snapped(from_widget(event->position()), event->modifiers()));
+			draw_through();
+			return;
+		}
 		QList<QPointF> &points = edited();
 		if (!m_editing || m_grabbed < 0 || m_grabbed >= points.size()) return;
 		const QPointF at = event->position();
 		/* Out of the waveform by more than a grab's reach: it goes, shown
 		 * gone, and comes back if dragged in again before the release. */
 		m_outside = !rect().adjusted(-GRAB * 3, -GRAB * 3, GRAB * 3, GRAB * 3).contains(at.toPoint());
-		QPointF point = from_widget(at);
+		QPointF point = snapped(from_widget(at), event->modifiers());
 		const double low = m_grabbed > 0 ? points.at(m_grabbed - 1).x() : 0.0;
 		const double high = m_grabbed + 1 < points.size() ? points.at(m_grabbed + 1).x() : 1.0;
 		point.setX(qBound(low, point.x(), high));
@@ -1241,6 +1270,20 @@ protected:
 			         !(event->modifiers() & Qt::ShiftModifier));
 			return;
 		}
+		if (m_drawing) {
+			m_drawing = false;
+			const int drawn = int(m_drawn.size());
+			edited() = through(m_draw_base, m_drawn);
+			qCDebug(tile_log, "the pencil drew %d points, %lld kept of the %s", drawn, (long long)edited().size(),
+			        m_curve_kind >= 0 ? "curve" : "envelope");
+			update();
+			if (m_curve_kind >= 0) {
+				if (on_curve) on_curve(m_curve_kind, m_curve);
+			} else if (on_envelope) {
+				on_envelope(m_envelope);
+			}
+			return;
+		}
 		if (!m_editing || m_grabbed < 0) return;
 		QList<QPointF> &points = edited();
 		if (m_outside && m_grabbed < points.size()) points.removeAt(m_grabbed);
@@ -1255,6 +1298,99 @@ protected:
 	}
 
 private:
+	/* The pencil's way: a point at each place it passes, sorted along the
+	 * track; going back over the way drawn replaces what it passes, as a
+	 * pencil over paper; a point on the same place (the snap's grid's)
+	 * replaces the one there. */
+	void add_drawn(const QPointF &point) {
+		if (!m_drawn.isEmpty()) {
+			const double low = std::min(m_last_drawn, point.x()), high = std::max(m_last_drawn, point.x());
+			m_drawn.erase(std::remove_if(m_drawn.begin(), m_drawn.end(), [&](const QPointF &one) {
+				              return (one.x() > low && one.x() < high) || std::abs(one.x() - point.x()) < 1e-9;
+			              }),
+			              m_drawn.end());
+		}
+		int at = 0;
+		while (at < m_drawn.size() && m_drawn.at(at).x() < point.x()) ++at;
+		m_drawn.insert(at, point);
+		m_last_drawn = point.x();
+	}
+	/* What is shown while drawing: the points under the way replaced. */
+	void draw_through() {
+		edited() = merged(m_draw_base, m_drawn);
+		update();
+	}
+	static QList<QPointF> merged(const QList<QPointF> &base, const QList<QPointF> &drawn) {
+		if (drawn.isEmpty()) return base;
+		const double from = drawn.first().x(), to = drawn.last().x();
+		QList<QPointF> made;
+		for (const QPointF &one : base)
+			if (one.x() < from || one.x() > to) made << one;
+		made << drawn;
+		std::stable_sort(made.begin(), made.end(), [](const QPointF &a, const QPointF &b) { return a.x() < b.x(); });
+		return made;
+	}
+	/* The way drawn, thinned to what the line needs -- Ramer, Douglas and
+	 * Peucker's, within a pixel and a half on the screen, as Ardour and
+	 * Ableton thin a drawn line -- or a switch's, to where it changes;
+	 * and coarser until the whole fits a deck's 64 points. */
+	QList<QPointF> through(const QList<QPointF> &base, const QList<QPointF> &drawn) const {
+		QList<QPointF> kept;
+		for (double tolerance = 1.5; tolerance < 1e4; tolerance *= 2) {
+			kept.clear();
+			if (m_curve_steps && m_curve_kind >= 0) {
+				for (const QPointF &one : drawn) {
+					const QPointF level(one.x(), one.y() >= 0.5 ? 1.0 : 0.0);
+					if (kept.isEmpty() || kept.last().y() != level.y()) kept << level;
+				}
+			} else {
+				std::vector<bool> keep(size_t(drawn.size()), drawn.size() <= 2);
+				if (drawn.size() > 2) {
+					keep.front() = keep.back() = true;
+					thin(drawn, 0, int(drawn.size()) - 1, tolerance, keep);
+				}
+				for (int i = 0; i < drawn.size(); ++i)
+					if (keep[size_t(i)]) kept << drawn.at(i);
+			}
+			const QList<QPointF> whole = merged(base, kept);
+			if (whole.size() <= MOST_POINTS) return whole;
+			if (m_curve_steps && m_curve_kind >= 0) {
+				/* A switch thrown more often than there is room for: the
+				 * last of them dropped. */
+				qCInfo(tile_log, "the pencil's switch thrown %lld times, more than %d points: the last left out", (long long)kept.size(), MOST_POINTS);
+				QList<QPointF> fitted = whole;
+				while (fitted.size() > MOST_POINTS) fitted.removeLast();
+				return fitted;
+			}
+		}
+		return merged(base, kept).mid(0, MOST_POINTS);
+	}
+	void thin(const QList<QPointF> &drawn, int first, int last, double tolerance, std::vector<bool> &keep) const {
+		if (last <= first + 1) return;
+		const QPointF a = to_widget(drawn.at(first)), b = to_widget(drawn.at(last));
+		const QLineF line(a, b);
+		double far = -1;
+		int at = -1;
+		for (int i = first + 1; i < last; ++i) {
+			const QPointF p = to_widget(drawn.at(i));
+			const double length = line.length();
+			const double distance = length > 0 ? std::abs((b.x() - a.x()) * (a.y() - p.y()) - (a.x() - p.x()) * (b.y() - a.y())) / length
+			                                   : QLineF(a, p).length();
+			if (distance > far) {
+				far = distance;
+				at = i;
+			}
+		}
+		if (far <= tolerance || at < 0) return;
+		keep[size_t(at)] = true;
+		thin(drawn, first, at, tolerance, keep);
+		thin(drawn, at, last, tolerance, keep);
+	}
+	static constexpr int MOST_POINTS = 64;   /* a deck's ENVELOPE_POINTS */
+	bool m_pencil = false;
+	bool m_drawing = false;
+	QList<QPointF> m_drawn, m_draw_base;
+	double m_last_drawn = 0;
 	QList<double> m_bars;
 public:
 	/* The box, as fractions of the track; drawn again only where it moved
@@ -2391,6 +2527,11 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 		/* A lane's curve shown is edited whatever the button says. */
 		if (m_curve_shown == CURVE_NONE || m_curve_shown == CURVE_LEVEL) m_waveform->set_editing(on || m_curve_shown == CURVE_LEVEL);
 	});
+	m_waveform->snap_x = [this](double fraction) {
+		if (!m_point_snap || m_state.duration_us <= 0) return fraction;
+		const qint64 at = qint64(fraction * double(m_state.duration_us));
+		return double(m_point_snap(at)) / double(m_state.duration_us);
+	};
 	m_waveform->on_curve = [this](int kind, const QList<QPointF> &points) {
 		QList<QPair<qint64, float>> curve;
 		for (const QPointF &point : points)
@@ -4597,6 +4738,14 @@ void snurra_tile::set_automation(int curve, const QList<QPair<qint64, float>> &p
 		set_filter(m_knob);
 	}
 	if (curve == m_curve_shown) show_automation();
+}
+
+void snurra_tile::set_pencil(bool on) {
+	m_waveform->set_pencil(on);
+}
+
+bool snurra_tile::pencil() const {
+	return m_waveform->pencil();
 }
 
 double snurra_tile::curve_height(int curve, float value) {

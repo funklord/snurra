@@ -642,7 +642,17 @@ public:
 	/* Lane `row`'s waveforms showing and editing a curve: one of
 	 * snurra_tile's CURVE_ or tile_state.h's automation. */
 	void show_lane_curve(int row, int which);
+	/* The pencil over every lane's curves (sec 3b, "Automation"): a drag
+	 * draws through many points. A tool, not an edit: no step to undo.
+	 * Its key is B, Ableton's draw mode's. */
+	void set_pencil(bool on);
+	bool pencil() const { return m_pencil; }
+	/* `track_us` of `tile`'s track onto the snap's grid of the ruler's
+	 * bars, through the lane's time, where snapping is on and the set has
+	 * beats; as it is otherwise. */
+	qint64 snapped_track_us(snurra_tile *tile, qint64 track_us) const;
 private:
+	bool m_pencil = false;
 	/* The range (set_range), and how it is shown over the lanes. */
 	int64_t m_range_from = -1, m_range_to = -1;
 	int64_t m_range_anchor = -1;          /* where a drag drawing one began */

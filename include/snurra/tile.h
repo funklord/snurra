@@ -562,6 +562,13 @@ public:
 	static constexpr int CURVE_NONE = -2, CURVE_LEVEL = -1;
 	void show_curve(int which);
 	int curve_shown() const { return m_curve_shown; }
+	/* Where a point of a curve or the envelope is put or moved to, in
+	 * microseconds of the track: its window's snap (snurra_node), none
+	 * where it is unset. And the pencil, a drag drawing through many
+	 * points (sec 3b, "Automation"). */
+	void set_point_snap(std::function<qint64(qint64 track_us)> snap) { m_point_snap = std::move(snap); }
+	void set_pencil(bool on);
+	bool pencil() const;
 	/* A curve's value as a height on the waveform, 0 to 1, and back: an
 	 * EQ part's -24 to +6 dB over all but its foot, which is a kill; the
 	 * filter's -1 to 1 over the whole. */
@@ -748,6 +755,7 @@ private:
 	void show_envelope();
 	void show_automation();
 	int m_curve_shown = CURVE_NONE;
+	std::function<qint64(qint64)> m_point_snap;
 	void show_start();
 	void show_jumps();
 	int m_jump_size = 4;

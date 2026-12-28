@@ -487,6 +487,7 @@ private slots:
 	void a_lanes_automation_is_kept_with_the_set();
 	void a_lanes_automation_is_drawn_by_a_finger();
 	void a_lanes_strip_and_colour_are_drawn_kept_and_undone();
+	void a_lanes_points_snap_and_a_pencil_draws_through_many();
 	void a_lanes_strip_has_a_meter_and_a_pan();
 	void a_zoomed_set_has_an_overview_that_brings_the_view();
 	void the_timeline_zooms_about_the_pointer_and_scrolls();
@@ -2971,6 +2972,153 @@ void embed_test::a_lanes_strip_and_colour_are_drawn_kept_and_undone() {
 	QTRY_COMPARE_WITH_TIMEOUT(a->automation(SNURRA_AUTO_MUTE).size(), 1, 2000);
 	QCOMPARE(a->automation(SNURRA_AUTO_MUTE).first().second, 1.0f);
 	QVERIFY(std::abs(double(a->automation(SNURRA_AUTO_MUTE).first().first) / 1e6 - 2) < 0.3);
+}
+
+/*
+ * Automation onto the snap's grid, and a pencil (the register's (1) of
+ * 2026-12-28): with snapping on and the grid a bar of 2 s, a point put at
+ * 2.6 s lands on 2 s, and one moved to 5.3 s on 6 s; with Shift held, as a
+ * lane's move, it stays where it is put. B takes the pencil -- the strip's
+ * chooser says so -- and a drag along a straight line keeps its ends and
+ * hardly more, along a V its three corners and hardly more, the curve's
+ * points outside the way left as they were; with snapping on, every point
+ * drawn is on the grid; a drag is one step to undo; and a finger draws as
+ * the mouse does.
+ */
+void embed_test::a_lanes_points_snap_and_a_pencil_draws_through_many() {
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("player/snap"));
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("player/snap_grid"));
+	snurra_beat_grid grid;
+	grid.rate = 48000;
+	grid.period = 24000;   /* half a second: a bar is 2 s */
+	grid.first = 0;
+	auto seconds = [](const QList<QPair<qint64, float>> &points, int i) { return double(points.at(i).first) / 1e6; };
+	auto made = [&](snurra_node &node, int width) {
+		snurra_tile_state a_state = placed(QStringLiteral("a"), 0, 0), b_state = placed(QStringLiteral("b"), 1, 0);
+		a_state.duration_us = b_state.duration_us = 8000000;
+		snurra_tile *a = node.add_tile(a_state);
+		snurra_tile *b = node.add_tile(b_state);
+		a->set_beats(grid);
+		b->set_beats(grid);
+		node.move(0, 0);
+		node.resize(width, 400);
+		node.show();
+		return a;
+	};
+	{
+		const as_for_a_mouse mouse;
+		QTest::qWait(50);
+		snurra_node node;
+		snurra_tile *a = made(node, 900);
+		QVERIFY(QTest::qWaitForWindowExposed(&node));
+		QTRY_VERIFY_WITH_TIMEOUT(a->length_frames() > 0 && lane_strips(&node).size() == 2, 3000);
+		node.set_snap_grid(snurra_node::snap_grid::bar);
+		QVERIFY(node.snaps());
+		node.show_lane_curve(0, SNURRA_AUTO_LOW);
+		QWidget *wave = waveform_of(a);
+		QVERIFY(wave);
+		const int w = wave->width(), h = wave->height();
+		auto x_at = [w](double s) { return int(std::lround(s / 8 * w)); };
+		QTest::mouseClick(wave, Qt::LeftButton, {}, QPoint(x_at(2.6), h / 2));
+		QTRY_COMPARE_WITH_TIMEOUT(a->automation(SNURRA_AUTO_LOW).size(), 1, 2000);
+		QVERIFY2(std::abs(seconds(a->automation(SNURRA_AUTO_LOW), 0) - 2) < 0.01, qPrintable(QString::number(seconds(a->automation(SNURRA_AUTO_LOW), 0))));
+		/* Dragged: onto the grid as it goes. */
+		const QPoint from(x_at(2), h / 2), to(x_at(5.3), h / 3);
+		QTest::mousePress(wave, Qt::LeftButton, {}, from);
+		QTest::mouseMove(wave, (from + to) / 2);
+		QTest::mouseMove(wave, to);
+		QTest::mouseRelease(wave, Qt::LeftButton, {}, to);
+		QTRY_VERIFY2_WITH_TIMEOUT(std::abs(seconds(a->automation(SNURRA_AUTO_LOW), 0) - 6) < 0.01, qPrintable(QString::number(seconds(a->automation(SNURRA_AUTO_LOW), 0))), 2000);
+		/* Shift: where it is put. */
+		QTest::mouseClick(wave, Qt::LeftButton, Qt::ShiftModifier, QPoint(x_at(3.3), h / 2));
+		QTRY_COMPARE_WITH_TIMEOUT(a->automation(SNURRA_AUTO_LOW).size(), 2, 2000);
+		QVERIFY2(std::abs(seconds(a->automation(SNURRA_AUTO_LOW), 0) - 3.3) < 0.1, qPrintable(QString::number(seconds(a->automation(SNURRA_AUTO_LOW), 0))));
+		/* The pencil, by its key; the chooser says it is taken. */
+		node.setFocus();
+		QTest::keyClick(&node, Qt::Key_B);
+		QVERIFY(node.pencil());
+		QAction *pencil = lane_strips(&node).first()->findChild<QAction *>(QStringLiteral("snurra-lane-pencil"));
+		QVERIFY(pencil);
+		QTRY_VERIFY_WITH_TIMEOUT(pencil->isChecked(), 2000);
+		node.set_snap(false);
+		node.show_lane_curve(0, SNURRA_AUTO_LANE_LEVEL);
+		a->set_automation(SNURRA_AUTO_LANE_LEVEL, { { 7800000, 0.25f } });
+		auto draw = [&](const QList<QPoint> &way) {
+			QTest::mousePress(wave, Qt::LeftButton, {}, way.first());
+			for (int i = 1; i < way.size(); ++i) QTest::mouseMove(wave, way.at(i));
+			QTest::mouseRelease(wave, Qt::LeftButton, {}, way.last());
+		};
+		/* A straight line from 1 s at the top to 5 s at the foot. */
+		QList<QPoint> straight;
+		for (int i = 0; i <= 40; ++i) straight << QPoint(x_at(1 + 4.0 * i / 40), int(std::lround((h - 1) * i / 40.0)));
+		draw(straight);
+		QTRY_VERIFY_WITH_TIMEOUT(a->automation(SNURRA_AUTO_LANE_LEVEL).size() >= 3, 2000);
+		QList<QPair<qint64, float>> level = a->automation(SNURRA_AUTO_LANE_LEVEL);
+		qInfo("a straight line of 41 points kept as %lld", (long long)level.size());
+		QVERIFY2(level.size() <= 4, qPrintable(QString::number(level.size())));
+		QVERIFY(std::abs(seconds(level, 0) - 1) < 0.1 && level.first().second > 0.97f);
+		QVERIFY(std::abs(seconds(level, int(level.size()) - 2) - 5) < 0.1 && level.at(level.size() - 2).second < 0.03f);
+		/* The point past the way, as it was. */
+		QCOMPARE(level.last(), qMakePair(qint64(7800000), 0.25f));
+		/* A V over the line's middle: its corners, and the line's ends
+		 * outside the way kept. */
+		QList<QPoint> vee;
+		for (int i = 0; i <= 40; ++i) {
+			const double along = 2 + 2.0 * i / 40;
+			vee << QPoint(x_at(along), int(std::lround((h - 1) * (i <= 20 ? i / 20.0 : (40 - i) / 20.0))));
+		}
+		draw(vee);
+		QTRY_VERIFY_WITH_TIMEOUT(a->automation(SNURRA_AUTO_LANE_LEVEL) != level, 2000);
+		level = a->automation(SNURRA_AUTO_LANE_LEVEL);
+		qInfo("a V of 41 points, over a line: %lld points", (long long)level.size());
+		QVERIFY2(level.size() >= 5 && level.size() <= 8, qPrintable(QString::number(level.size())));
+		QVERIFY(std::abs(seconds(level, 0) - 1) < 0.1);
+		bool foot = false;
+		for (const auto &point : level) foot = foot || (std::abs(double(point.first) / 1e6 - 3) < 0.15 && point.second < 0.05f);
+		QVERIFY(foot);
+		/* One step to undo: the line again. */
+		QTest::keyClick(&node, Qt::Key_Z, Qt::ControlModifier);
+		QTRY_VERIFY_WITH_TIMEOUT(a->automation(SNURRA_AUTO_LANE_LEVEL).size() <= 4, 2000);
+		/* Snapping on: everything the pencil draws on the grid. */
+		node.set_snap(true);
+		node.show_lane_curve(0, SNURRA_AUTO_MID);
+		QList<QPoint> wave_way;
+		for (int i = 0; i <= 60; ++i) wave_way << QPoint(x_at(0.5 + 7.0 * i / 60), int(std::lround((h - 1) * (0.5 + 0.45 * std::sin(i / 6.0)))));
+		draw(wave_way);
+		QTRY_VERIFY_WITH_TIMEOUT(!a->automation(SNURRA_AUTO_MID).isEmpty(), 2000);
+		for (const auto &point : a->automation(SNURRA_AUTO_MID)) {
+			const double s = double(point.first) / 1e6;
+			QVERIFY2(std::abs(s / 2 - std::round(s / 2)) < 0.01, qPrintable(QString::number(s)));
+		}
+		node.set_pencil(false);
+		QVERIFY(!pencil->isChecked() || !node.pencil());
+	}
+	/* By a finger: the pencil's line drawn as the mouse's. */
+	struct reset {
+		~reset() { qtkit_set_finger(-1); }
+	} finger_back;
+	qtkit_set_finger(1);
+	QTest::qWait(50);
+	snurra_node node;
+	snurra_tile *a = made(node, 700);
+	QVERIFY(QTest::qWaitForWindowExposed(&node));
+	QTRY_VERIFY_WITH_TIMEOUT(a->length_frames() > 0 && lane_strips(&node).size() == 2, 3000);
+	QTest::qWait(50);
+	node.set_snap(false);
+	node.set_pencil(true);
+	node.show_lane_curve(0, SNURRA_AUTO_LANE_LEVEL);
+	QTest::qWait(50);
+	QWidget *wave = waveform_of(a);
+	QVERIFY(wave);
+	const int w = wave->width(), h = wave->height();
+	QList<QPoint> way;
+	for (int i = 0; i <= 20; ++i) way << QPoint(int(std::lround(w * (0.125 + 0.5 * i / 20))), int(std::lround((h - 1) * i / 20.0)));
+	finger_along(wave, way);
+	QTRY_VERIFY_WITH_TIMEOUT(a->automation(SNURRA_AUTO_LANE_LEVEL).size() >= 2, 2000);
+	const QList<QPair<qint64, float>> level = a->automation(SNURRA_AUTO_LANE_LEVEL);
+	qInfo("a finger's line of 21 points kept as %lld", (long long)level.size());
+	QVERIFY2(level.size() <= 3, qPrintable(QString::number(level.size())));
+	QVERIFY(level.first().second > 0.9f && level.last().second < 0.1f);
 }
 
 /*
