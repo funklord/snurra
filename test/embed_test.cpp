@@ -484,6 +484,7 @@ private slots:
 	void markers_go_with_their_tracks_between_windows();
 	void a_crossfades_other_half_has_a_handle_of_its_own();
 	void a_lanes_eq_and_filter_are_drawn_along_it_and_undone();
+	void a_lanes_automation_is_kept_with_the_set();
 	void a_lanes_strip_has_a_meter_and_a_pan();
 	void a_zoomed_set_has_an_overview_that_brings_the_view();
 	void the_timeline_zooms_about_the_pointer_and_scrolls();
@@ -2760,6 +2761,54 @@ void embed_test::a_lanes_eq_and_filter_are_drawn_along_it_and_undone() {
 	/* None: the waveform seeks again. */
 	node.show_lane_curve(0, snurra_tile::CURVE_NONE);
 	QCOMPARE(a->curve_shown(), int(snurra_tile::CURVE_NONE));
+}
+
+/*
+ * A lane's automation kept with the set (the register of 2026-12-27): each
+ * curve drawn is its track's "automation" in the file, a kill the word,
+ * and comes back as it was; a set with none drawn has no key.
+ */
+void embed_test::a_lanes_automation_is_kept_with_the_set() {
+	QTemporaryDir dir;
+	QVERIFY(dir.isValid());
+	snurra_node node;
+	snurra_tile *a = node.add_tile(placed(QStringLiteral("a"), 0, 0));
+	node.add_tile(placed(QStringLiteral("b"), 1, 0));
+	const QList<QPair<qint64, float>> low{ { 500000, 0.0f }, { 1500000, -12.0f }, { 3000000, SNURRA_EQ_KILL } };
+	const QList<QPair<qint64, float>> filter{ { 1000000, 0.0f }, { 2000000, -0.6f } };
+	a->set_automation(SNURRA_AUTO_LOW, low);
+	a->set_automation(SNURRA_AUTO_FILTER, filter);
+	const QString path = dir.filePath(QStringLiteral("drawn.snurraset"));
+	QVERIFY(node.save_set(path));
+	{
+		QFile file(path);
+		QVERIFY(file.open(QIODevice::ReadOnly));
+		const QJsonArray tracks = QJsonDocument::fromJson(file.readAll()).object().value(QStringLiteral("tracks")).toArray();
+		const QJsonObject curves = tracks.at(0).toObject().value(QStringLiteral("automation")).toObject();
+		QCOMPARE(curves.keys(), QStringList({ QStringLiteral("filter"), QStringLiteral("low") }));
+		QCOMPARE(curves.value(QStringLiteral("low")).toArray().at(2).toArray().at(1).toString(), QStringLiteral("kill"));
+		QVERIFY(!tracks.at(1).toObject().contains(QStringLiteral("automation")));
+	}
+	snurra_node opened;
+	QVERIFY(opened.open_set(path, false));
+	snurra_tile *back = nullptr;
+	for (snurra_tile *one : opened.findChildren<snurra_tile *>())
+		if (one->state().row == 0) back = one;
+	QVERIFY(back);
+	QCOMPARE(back->automation(SNURRA_AUTO_LOW), low);
+	QCOMPARE(back->automation(SNURRA_AUTO_FILTER), filter);
+	QVERIFY(back->automation(SNURRA_AUTO_MID).isEmpty());
+	/* And through the wire, as a handover carries it. */
+	QByteArray bytes;
+	{
+		QDataStream out(&bytes, QIODevice::WriteOnly);
+		out << back->state();
+	}
+	snurra_tile_state read;
+	QDataStream in(bytes);
+	in >> read;
+	QCOMPARE(in.status(), QDataStream::Ok);
+	QCOMPARE(read.automation[SNURRA_AUTO_LOW], low);
 }
 
 /*

@@ -41,6 +41,9 @@ QJsonArray floats(const float *values, int count) {
 	return array;
 }
 
+/* A curve's name in the file, by tile_state.h's number. */
+const char *const CURVE_NAMES[SNURRA_AUTOMATIONS] = { "low", "mid", "high", "filter" };
+
 QJsonObject written(const snurra_tile_state &state, const QDir &beside) {
 	const snurra_tile_state plain;
 	QJsonObject out;
@@ -82,6 +85,17 @@ QJsonObject written(const snurra_tile_state &state, const QDir &beside) {
 		for (const auto &[at, gain] : state.envelope) points << QJsonArray{ at, double(gain) };
 		out["envelope"] = points;
 	}
+	/* Its automation, each curve drawn; none drawn, no key. A kill is the
+	 * word, JSON having no number below every other. */
+	QJsonObject curves;
+	for (int curve = 0; curve < SNURRA_AUTOMATIONS; ++curve) {
+		if (state.automation[curve].isEmpty()) continue;
+		QJsonArray points;
+		for (const auto &[at, value] : state.automation[curve])
+			points << QJsonArray{ at, value <= SNURRA_EQ_KILL ? QJsonValue(QStringLiteral("kill")) : QJsonValue(double(value)) };
+		curves[QLatin1String(CURVE_NAMES[curve])] = points;
+	}
+	if (!curves.isEmpty()) out["automation"] = curves;
 	if (!state.chapters.isEmpty()) {
 		QJsonArray chapters;
 		for (const auto &[at, title] : state.chapters) chapters << QJsonArray{ at, title };
@@ -158,6 +172,22 @@ bool read_tracks(const QJsonArray &tracks, const QDir &beside, std::vector<snurr
 			/* In order, as whatever plays it takes for given. */
 			if (!state.envelope.isEmpty() && at < state.envelope.last().first) continue;
 			state.envelope << qMakePair(at, float(std::clamp(point.at(1).toDouble(1), 0.0, 1.0)));
+		}
+		const QJsonObject curves = in.value(QLatin1String("automation")).toObject();
+		for (int curve = 0; curve < SNURRA_AUTOMATIONS; ++curve) {
+			const QJsonArray drawn = curves.value(QLatin1String(CURVE_NAMES[curve])).toArray();
+			const bool filter = curve == SNURRA_AUTO_FILTER;
+			for (int i = 0; i < std::min<int>(64, int(drawn.size())); ++i) {
+				const QJsonArray point = drawn.at(i).toArray();
+				const qint64 at = qint64(std::clamp(point.at(0).toDouble(), 0.0, MOST_US));
+				if (!state.automation[curve].isEmpty() && at < state.automation[curve].last().first) continue;
+				const QJsonValue said = point.at(1);
+				float value = 0;
+				if (said.toString() == QLatin1String("kill") && !filter) value = SNURRA_EQ_KILL;
+				else if (filter) value = float(std::clamp(said.toDouble(0), -1.0, 1.0));
+				else value = float(std::clamp(said.toDouble(0), -24.0, 6.0));
+				state.automation[curve] << qMakePair(at, value);
+			}
 		}
 		for (const QJsonValue &one : in.value(QLatin1String("chapters")).toArray())
 			state.chapters << qMakePair(qint64(std::clamp(one.toArray().at(0).toDouble(), 0.0, MOST_US)), one.toArray().at(1).toString());

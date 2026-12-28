@@ -2250,12 +2250,16 @@ a phone could never identify). **Identify**, a button in the
     each curve drawn is (`automation_edited`, in the arrangement's steps)
     (`a_lanes_eq_and_filter_are_drawn_along_it_and_undone`; with the edit
     not kept as a step, the first undo leaves the drag).
+    **Kept with the set** as the track's `automation`, a curve by its
+    name ("low", "mid", "high", "filter"), a kill the word "kill"; none
+    drawn, no key (`a_lanes_automation_is_kept_with_the_set`; with it not
+    written, the file has no `automation`).
   **Open, ranked (the comparison's gaps in this window, each with its
   cost in the dirigent sizes; 2026-12-27, the six above it taken):**
   (1) automation of the EQ and filter along the lane, as the level's
   envelope is (8) -- the holder's, as it changes what the window is:
-  heard and drawn since 2026-12-28 (above), not yet kept in the
-  set's file;
+  heard, drawn and kept since 2026-12-28 (above), not yet
+  by a finger;
   (2) the lanes' heights and folds in the set's file (1), done
   2026-12-28 (above); (3) the
   crossfade's other half a handle of its own (above, "Not yet"). The
