@@ -889,7 +889,7 @@ public:
 			qCDebug(help_log, "what's this: %s", qPrintable(widget->objectName()));
 			const QPoint at = static_cast<QHelpEvent *>(event)->globalPos();
 			if (snurra_in_window()) snurra_hint(at, text, widget);
-			else QWhatsThis::showText(at, text.toHtmlEscaped(), widget);
+			else QWhatsThis::showText(at, text, widget);   /* untagged text is shown as written: escaped, & read &amp; */
 		}
 		return true;
 	}

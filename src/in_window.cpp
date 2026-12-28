@@ -27,6 +27,7 @@
 #include <utility>
 
 #if __has_include("qtkit/qtkit_sheet.h")
+#include "qtkit/qtkit_full_screen.h"
 #include "qtkit/qtkit_sheet.h"
 #define SNURRA_SHEETS 1
 #endif
@@ -210,15 +211,10 @@ void snurra_fill_over(QWidget *picture, QWidget *over) {
 	/* On the screen `over` is on: a top-level window comes up on the first
 	 * screen otherwise, so f with the player on a second monitor filled
 	 * the first. */
-	if (over && over->window() && over->window()->screen()) {
-		QScreen *screen = over->window()->screen();
-		picture->setScreen(screen);
-		/* The whole of it, too: full screen is asked of the window
-		 * manager, and with none -- a bare X server -- it stayed the size
-		 * it opened at, in a corner. */
-		picture->setGeometry(screen->geometry());
-	}
-	picture->showFullScreen();
+	/* qtkit's: the whole of the screen too, where there is no window
+	 * manager (a bare X server left it the size it opened at, in a
+	 * corner), and what it was put back as it leaves. */
+	qtkit_fill_screen(picture, over && over->window() ? over->window()->screen() : nullptr);
 }
 
 void snurra_open(QDialog *dialog) {

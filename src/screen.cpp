@@ -4,6 +4,7 @@
 #include "snurra/lrclib.h"
 #endif
 
+#include "qtkit/qtkit_full_screen.h"
 #include <QCoreApplication>
 #include <QPointer>
 #include <QThreadPool>
@@ -464,7 +465,7 @@ void snurra_screen::paintEvent(QPaintEvent *) {
 void snurra_screen::mouseDoubleClickEvent(QMouseEvent *) {
 	if (!isWindow()) return;   /* it has all the window already */
 	if (isFullScreen()) showNormal();
-	else showFullScreen();
+	else qtkit_fill_screen(this);
 	qCDebug(screen_log, "%s", isFullScreen() ? "full screen" : "in a window");
 }
 
@@ -478,10 +479,10 @@ void snurra_screen::full_screen_on(int screen) {
 	const QList<QScreen *> all = QGuiApplication::screens();
 	if (screen < 0 || screen >= all.size()) return;
 	qCInfo(screen_log, "full screen on %s", qPrintable(all[screen]->name()));
-	if (isFullScreen()) showNormal();
-	if (windowHandle()) windowHandle()->setScreen(all[screen]);
-	setGeometry(all[screen]->geometry());
-	showFullScreen();
+	/* qtkit's: the window's own place, size and screen are put back as it
+	 * leaves; set by hand, Esc left it as large as the projector's screen,
+	 * on it (qtkit's note, 2026-12-28). */
+	qtkit_fill_screen(this, all[screen]);
 }
 
 void snurra_screen::contextMenuEvent(QContextMenuEvent *event) {
