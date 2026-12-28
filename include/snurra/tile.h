@@ -550,6 +550,12 @@ public:
 	 * through the deck, and edited on the waveform while the envelope
 	 * control (in the controls, sec 3c) is on. */
 	void set_envelope(const QList<QPair<qint64, float>> &points);
+	/* Its automation's curve `curve` (tile_state.h): points of
+	 * (microseconds into the track, value), heard by its deck. */
+	void set_automation(int curve, const QList<QPair<qint64, float>> &points);
+	QList<QPair<qint64, float>> automation(int curve) const {
+		return curve >= 0 && curve < SNURRA_AUTOMATIONS ? m_state.automation[curve] : QList<QPair<qint64, float>>();
+	}
 	/* A fade in from silence, or out to it at the end, `length_us` of the
 	 * track long (0 none): equal power, as envelope points. */
 	void set_fade(bool in, qint64 length_us);

@@ -146,6 +146,9 @@ struct part {
 	snurra_eq eq_asked;           /* its bands, as its deck would have them */
 	double corner = 0;            /* its deck's filter: Hz, 0 none; and which way */
 	bool high_pass = false;
+	float filter = 0;             /* its deck's filter knob, under its automation */
+	snurra_deck::envelope_t automation[SNURRA_AUTOMATIONS];   /* track frames, value (tile_state.h) */
+	bool automated = false;
 	snurra_ride crossfader;       /* as it was moved under the track */
 	size_t channel = 0;           /* whose effect it goes through */
 	QString stems;                /* its stems' file, if it has one, their names and levels */
@@ -169,6 +172,13 @@ struct voice {
 	snurra_isolator isolator;     /* its EQ, as a deck's (snurra_deck) */
 	float eq_gain[SNURRA_EQ_BANDS] = {};
 	snurra_isolator::biquad_t filter;
+	/* Automated, as a deck: the EQ's gains glided toward what the curves
+	 * say, the filter's corner stepped, and how much of the filter heard. */
+	float eq_target[SNURRA_EQ_BANDS] = {};
+	float filter_wet = 0;
+	double filter_made = 0;
+	bool filter_high = false;
+	int automation_segment[SNURRA_AUTOMATIONS] = {};
 	double loudness = 0;          /* the gain its last frame had: whose beat the master's effect keeps */
 };
 
@@ -226,12 +236,18 @@ public:
 			made.eq = !state.eq.flat();
 			for (const auto &point : state.envelope)
 				made.envelope.emplace_back(snurra_us_to_frames(point.first, rate), std::clamp(point.second, 0.0f, 1.0f));
+			for (int curve = 0; curve < SNURRA_AUTOMATIONS; ++curve)
+				for (const auto &point : state.automation[curve]) made.automation[curve].emplace_back(snurra_us_to_frames(point.first, rate), point.second);
+			made.automated = state.automated();
+			/* Its EQ's curves move it: the isolator heard. */
+			for (int curve = SNURRA_AUTO_LOW; curve <= SNURRA_AUTO_HIGH; ++curve) made.eq = made.eq || !made.automation[curve].empty();
 			if (i < desk.tracks.size()) {
 				const snurra_desk::track_t &on = desk.tracks[i];
 				made.level *= on.gain;
 				made.crossfader = on.crossfader;
 				made.corner = snurra_deck::filter_corner(on.filter);
 				made.high_pass = on.filter > 0;
+				made.filter = on.filter;
 				made.channel = size_t(std::max(0, on.channel));
 			}
 			/* A stem file's mix is its sound track 0, which a tile's state
@@ -509,11 +525,17 @@ private:
 				heard.next_time = time + 1;
 				continue;
 			}
+			if (one.automated) automate(one, heard, frame, time - from);
 			if (one.eq) {
 				left = heard.isolator.run(left, 0, heard.eq_gain);
 				right = heard.isolator.run(right, 1, heard.eq_gain);
 			}
-			if (one.corner > 0) {
+			if (one.automated && !one.automation[SNURRA_AUTO_FILTER].empty()) {
+				if (heard.filter_wet > 0) {
+					left += heard.filter_wet * (float(heard.filter.run(left, 0)) - left);
+					right += heard.filter_wet * (float(heard.filter.run(right, 1)) - right);
+				}
+			} else if (one.corner > 0) {
 				left = float(heard.filter.run(left, 0));
 				right = float(heard.filter.run(right, 1));
 			}
@@ -530,6 +552,46 @@ private:
 			heard.loudness = gain;
 		}
 		heard.next_time = to;
+	}
+
+	/*
+	 * Its automation at track frame `frame`, `along` frames into this
+	 * stretch, as its deck hears it (snurra_deck::set_automation): the
+	 * EQ's gains a frame at a time toward the curves' every FILTER_STEP
+	 * frames, the whole way in 10 ms, and the filter's corner stepped
+	 * there, faded in and out of the dry track over 10 ms.
+	 */
+	void automate(const part &one, voice &heard, double frame, int64_t along) {
+		const float step = 100.0f / float(m_rate);
+		if (along % snurra_deck::FILTER_STEP == 0) {
+			float add[3] = { 0, 0, 0 };
+			for (int part = 0; part < 3; ++part)
+				if (!one.automation[SNURRA_AUTO_LOW + part].empty())
+					add[part] = snurra_deck::line_at(one.automation[SNURRA_AUTO_LOW + part], heard.automation_segment[SNURRA_AUTO_LOW + part], frame);
+			snurra_eq asked;
+			asked.splits = one.eq_asked.splits;
+			for (int fine = 0; fine < SNURRA_EQ_BANDS; ++fine)
+				asked.db[fine] = snurra_deck::automated_band(one.eq_asked.level(fine), add[snurra_deck::part_of_band(fine)]);
+			heard.isolator.gains(asked, heard.eq_target);
+			if (!one.automation[SNURRA_AUTO_FILTER].empty()) {
+				const float position = snurra_deck::automated_filter(
+				        one.filter, snurra_deck::line_at(one.automation[SNURRA_AUTO_FILTER], heard.automation_segment[SNURRA_AUTO_FILTER], frame));
+				const double corner = snurra_deck::filter_corner(position);
+				/* The other side waits for this one to fade out. */
+				if (corner > 0 && (position > 0) != heard.filter_high && heard.filter_wet == 0) {
+					heard.filter_high = position > 0;
+					heard.filter.rest();
+					heard.filter_made = 0;
+				}
+				heard.filter_made = corner > 0 && (position > 0) == heard.filter_high ? corner : -std::abs(heard.filter_made);
+				if (heard.filter_made > 0) snurra_deck::make_filter(heard.filter, heard.filter_made, heard.filter_high, m_rate);
+			}
+		}
+		if (one.eq)
+			for (int band = 0; band < SNURRA_EQ_BANDS; ++band)
+				heard.eq_gain[band] += std::clamp(heard.eq_target[band] - heard.eq_gain[band], -step, step);
+		if (!one.automation[SNURRA_AUTO_FILTER].empty())
+			heard.filter_wet += std::clamp((heard.filter_made > 0 ? 1.0f : 0.0f) - heard.filter_wet, -step, step);
 	}
 
 	/* Part `i` opened where timeline frame `time` falls in it. */
@@ -575,6 +637,14 @@ private:
 		heard.segment = 0;
 		heard.isolator.rest();
 		heard.filter.rest();
+		/* Automated: from where its curves stand, at once. */
+		if (one.automated) {
+			std::fill(heard.automation_segment, heard.automation_segment + SNURRA_AUTOMATIONS, 0);
+			heard.filter_made = 0;
+			automate(one, heard, double(frame), 0);
+			std::copy(heard.eq_target, heard.eq_target + SNURRA_EQ_BANDS, heard.eq_gain);
+			heard.filter_wet = heard.filter_made > 0 ? 1.0f : 0.0f;
+		}
 		heard.next_time = time;
 	}
 

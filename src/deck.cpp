@@ -227,6 +227,60 @@ void snurra_deck::set_envelope(const envelope_t &points) {
 	m_envelope_sequence.fetch_add(1, std::memory_order_release);
 }
 
+void snurra_deck::set_automation(int curve, const envelope_t &points) {
+	if (curve < 0 || curve >= AUTOMATIONS) return;
+	const int count = int(std::min<size_t>(points.size(), ENVELOPE_POINTS));
+	m_automation_sequence.fetch_add(1, std::memory_order_acq_rel);
+	for (int i = 0; i < count; ++i) {
+		m_automation_frame[curve][i].store(points[size_t(i)].first, std::memory_order_relaxed);
+		m_automation_value[curve][i].store(points[size_t(i)].second, std::memory_order_relaxed);
+	}
+	m_automation_count[curve].store(count, std::memory_order_relaxed);
+	m_automation_sequence.fetch_add(1, std::memory_order_release);
+}
+
+const snurra_deck::automation_snapshot &snurra_deck::automation_now() {
+	/* As the envelope: a few tries, and the last whole one otherwise. */
+	for (int attempt = 0; attempt < 4; ++attempt) {
+		const uint32_t before = m_automation_sequence.load(std::memory_order_acquire);
+		if (before & 1) continue;
+		automation_snapshot automation;
+		for (int curve = 0; curve < AUTOMATIONS; ++curve) {
+			envelope_snapshot &one = automation.curve[curve];
+			one.count = std::clamp(m_automation_count[curve].load(std::memory_order_relaxed), 0, int(ENVELOPE_POINTS));
+			for (int i = 0; i < one.count; ++i) {
+				one.frame[i] = m_automation_frame[curve][i].load(std::memory_order_relaxed);
+				one.gain[i] = m_automation_value[curve][i].load(std::memory_order_relaxed);
+			}
+		}
+		std::atomic_thread_fence(std::memory_order_acquire);
+		if (m_automation_sequence.load(std::memory_order_relaxed) == before) {
+			m_automation_last = automation;
+			break;
+		}
+	}
+	return m_automation_last;
+}
+
+float snurra_deck::automation_at(const envelope_snapshot &curve, double frame, float none) {
+	if (curve.count == 0) return none;
+	int segment = 0;
+	return envelope_gain(curve, segment, int64_t(std::floor(frame)));
+}
+
+float snurra_deck::line_at(const envelope_t &points, int &segment, double frame) {
+	if (points.empty()) return 1;
+	if (frame <= double(points.front().first)) return points.front().second;
+	if (frame >= double(points.back().first)) return points.back().second;
+	const int last = int(points.size()) - 1;
+	if (segment < 0 || segment >= last || frame < double(points[size_t(segment)].first)) segment = 0;
+	while (frame >= double(points[size_t(segment) + 1].first)) ++segment;
+	const double from = double(points[size_t(segment)].first);
+	const double span = double(points[size_t(segment) + 1].first) - from;
+	const double t = span > 0 ? (frame - from) / span : 1;
+	return float(points[size_t(segment)].second + (points[size_t(segment) + 1].second - points[size_t(segment)].second) * t);
+}
+
 const snurra_deck::envelope_snapshot &snurra_deck::envelope_now() {
 	/* As the fade: a few tries, and the last whole one otherwise. */
 	for (int attempt = 0; attempt < 4; ++attempt) {
@@ -1093,11 +1147,25 @@ void snurra_deck::render_dry(float *out, int frames, int64_t present_us, float *
 	/* The EQ asked: a gain a band, and whether it is heard at all. From
 	 * the dry track it starts at rest and fades in, and back. Another
 	 * layout fades this one out first, to be made anew in the quiet. */
+	/* The automation, read for where this period ends in the track: the EQ
+	 * glides there across it, as a knob turned does, and the filter's
+	 * corner is stepped there every FILTER_STEP frames. */
+	const automation_snapshot &automation = automation_now();
+	const bool automated = automation.any();
+	double auto_from = 0, auto_to = 0;
+	if (automated) {
+		auto_from = m_speed ? m_stretch.position() : double(m_position);
+		auto_to = auto_from + double(frames) * double(m_tempo.load(std::memory_order_relaxed));
+	}
+	float auto_eq[3] = { 0, 0, 0 };
+	if (automated)
+		for (int part = 0; part < 3; ++part) auto_eq[part] = automation_at(automation.curve[AUTO_LOW + part], auto_to, 0.0f);
 	snurra_eq asked;
 	bool eq_asked = false;
 	for (int fine = 0; fine < SNURRA_EQ_BANDS; ++fine) {
 		asked.db[fine] = m_eq_db[fine].load(std::memory_order_relaxed);
 		if (asked.db[fine] > SNURRA_EQ_KILL) asked.db[fine] += m_tone_db[fine <= 3 ? 0 : fine <= 7 ? 1 : 2].load(std::memory_order_relaxed);
+		if (automated) asked.db[fine] = automated_band(asked.db[fine], auto_eq[part_of_band(fine)]);
 		eq_asked = eq_asked || asked.db[fine] != 0;
 	}
 	asked.splits = quint16(m_eq_splits.load(std::memory_order_relaxed));
@@ -1121,7 +1189,10 @@ void snurra_deck::render_dry(float *out, int frames, int64_t present_us, float *
 	/* The filter asked: its kind and corner. Another kind waits for this
 	 * one to fade out; a corner moved is made anew each period, the
 	 * section's state kept, as a knob turned sweeps it. */
-	const float filter_asked = m_filter.load(std::memory_order_relaxed);
+	const float filter_knob = m_filter.load(std::memory_order_relaxed);
+	const bool filter_automated = automated && automation.curve[AUTO_FILTER].count > 0;
+	const float filter_asked = filter_automated ? automated_filter(filter_knob, automation_at(automation.curve[AUTO_FILTER], auto_to, 0.0f)) : filter_knob;
+	const float filter_start = filter_automated ? automated_filter(filter_knob, automation_at(automation.curve[AUTO_FILTER], auto_from, 0.0f)) : filter_asked;
 	const double corner = filter_corner(filter_asked);
 	const bool filter_high = filter_asked > 0;
 	if (corner > 0 && filter_high != m_filter_high && m_filter_wet == 0) {
@@ -1309,6 +1380,18 @@ void snurra_deck::render_dry(float *out, int frames, int64_t present_us, float *
 			}
 		}
 		if (filter_heard || m_filter_wet > 0) {
+			/* Automated: its corner along the period from where it was to
+			 * where the curve has it at the end, a step every FILTER_STEP
+			 * frames -- a knob's sweep, finer -- on its side of the middle. */
+			if (filter_automated && filter_heard && i % FILTER_STEP == 0 && filter_start != filter_asked) {
+				const float along = filter_start + (filter_asked - filter_start) * float(i) / float(std::max(1, frames));
+				const double step_corner = filter_corner(along);
+				if (step_corner > 0 && (along > 0) == m_filter_high && step_corner != m_filter_made) {
+					make_filter(m_filter_section, step_corner, m_filter_high, m_rate);
+					make_filter(m_filter_sent, step_corner, m_filter_high, m_rate);
+					m_filter_made = step_corner;
+				}
+			}
 			m_filter_wet += std::clamp((filter_heard ? 1.0f : 0.0f) - m_filter_wet, -eq_step, eq_step);
 			left += m_filter_wet * (float(m_filter_section.run(left, 0)) - left);
 			right += m_filter_wet * (float(m_filter_section.run(right, 1)) - right);

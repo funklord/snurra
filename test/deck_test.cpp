@@ -29,6 +29,8 @@
 #include "snurra/peaks.h"
 #include "snurra/source.h"
 #include "snurra/stretch.h"
+#include "snurra/tile_state.h"
+#include "snurra/timeline.h"
 #include "test_bytes.h"
 
 namespace {
@@ -176,6 +178,7 @@ private slots:
 	void the_eq_cuts_its_band_and_leaves_the_rest();
 	void the_filter_sweeps_low_or_high_and_leaves_the_middle_exact();
 	void the_eq_splits_into_more_bands_and_is_heard_as_drawn();
+	void automation_moves_the_eq_and_filter_along_the_track_as_a_ramp();
 	void a_trim_is_there_from_the_start_and_eased_into_later();
 	void a_nudge_bends_without_a_gap();
 	void a_jump_while_playing_has_no_gap();
@@ -942,6 +945,92 @@ void deck_test::the_filter_sweeps_low_or_high_and_leaves_the_middle_exact() {
 	const float tone_step = float(2 * M_PI * 1030 / RATE * 0.2);
 	qInfo("across the middle: biggest step a frame %.4f, the tone's own %.4f", double(biggest), double(tone_step));
 	QVERIFY(biggest < tone_step * 1.5f);
+}
+
+/*
+ * Automation along the lane (project.md sec 3b, "Automation"): a low
+ * part's curve from 0 dB at 1 s to -24 dB at 2 s takes a 60 Hz tone down
+ * over that second and holds it there, every tenth no louder than the one
+ * before, and every frame's step no larger than the tone's own -- a ramp,
+ * not steps; a filter's curve from the middle to a high pass at 2 kHz
+ * takes a 1 kHz tone down some 12 dB the same way; and a render of a set
+ * (snurra_open_timeline) hears the low curve as the deck does.
+ */
+void deck_test::automation_moves_the_eq_and_filter_along_the_track_as_a_ramp() {
+	auto tenths = [this](snurra_deck &deck, std::vector<float> &heard) {
+		int64_t present = snurra_clock_us();
+		for (const rendered_t &block : play(deck, present, 8000, [](const std::vector<rendered_t> &b) { return advanced_by(b) > RATE * 3; }))
+			for (int64_t i = 0; i < block.advanced; ++i) heard.push_back(block.samples[size_t(2 * i)]);
+		std::vector<double> db;
+		for (size_t from = 0; from + RATE / 10 <= heard.size(); from += RATE / 10) {
+			double sum = 0;
+			for (size_t i = from; i < from + RATE / 10; ++i) sum += double(heard[i]) * heard[i];
+			db.push_back(10 * std::log10(std::max(1e-12, sum / (RATE / 10) / (0.2 * 0.2 / 2))));
+		}
+		return db;
+	};
+	auto biggest_step = [](const std::vector<float> &heard) {
+		float most = 0;
+		for (size_t i = 1; i < heard.size(); ++i) most = std::max(most, std::abs(heard[i] - heard[i - 1]));
+		return most;
+	};
+	{
+		snurra_deck::start_t start = start_for(nullptr, QStringLiteral("tone:60"));
+		start.fallback_length = RATE * 20;
+		snurra_deck deck(start);
+		deck.set_automation(snurra_deck::AUTO_LOW, { { RATE, 0.0f }, { 2 * RATE, -24.0f } });
+		std::vector<float> heard;
+		const std::vector<double> db = tenths(deck, heard);
+		QVERIFY(db.size() >= 28);
+		qInfo("a low curve: %.1f dB at 0.5 s, %.1f at 1.5 s, %.1f at 2.5 s", db[5], db[15], db[25]);
+		QVERIFY2(std::abs(db[5]) < 0.5, qPrintable(QString::number(db[5])));
+		QVERIFY2(db[15] < -6 && db[15] > -18, qPrintable(QString::number(db[15])));
+		QVERIFY2(db[25] < -20, qPrintable(QString::number(db[25])));
+		for (size_t i = 11; i < 20; ++i) QVERIFY2(db[i] <= db[i - 1] + 0.3, qPrintable(QStringLiteral("tenth %1 at %2 dB after %3").arg(i).arg(db[i]).arg(db[i - 1])));
+		const float tone_step = float(2 * M_PI * 60 / RATE * 0.2);
+		qInfo("biggest step a frame %.5f, the tone's own %.5f", double(biggest_step(heard)), double(tone_step));
+		QVERIFY(biggest_step(heard) < tone_step * 1.5f);
+	}
+	{
+		auto position_for = [](double hz) {
+			float lo = 0.02f, hi = 1.0f;
+			for (int i = 0; i < 60; ++i) {
+				const float mid = (lo + hi) / 2;
+				(snurra_deck::filter_corner(mid) > hz ? hi : lo) = mid;
+			}
+			return (lo + hi) / 2;
+		};
+		snurra_deck::start_t start = start_for(nullptr, QStringLiteral("tone:1030"));
+		start.fallback_length = RATE * 20;
+		snurra_deck deck(start);
+		deck.set_automation(snurra_deck::AUTO_FILTER, { { RATE, 0.0f }, { 2 * RATE, position_for(2000) } });
+		std::vector<float> heard;
+		const std::vector<double> db = tenths(deck, heard);
+		qInfo("a filter curve: %.1f dB at 0.5 s, %.1f at 2.5 s", db[5], db[25]);
+		QVERIFY(std::abs(db[5]) < 0.2);
+		QVERIFY2(db[25] < -9 && db[25] > -15, qPrintable(QString::number(db[25])));
+		const float tone_step = float(2 * M_PI * 1030 / RATE * 0.2);
+		qInfo("biggest step a frame %.4f, the tone's own %.4f", double(biggest_step(heard)), double(tone_step));
+		QVERIFY(biggest_step(heard) < tone_step * 1.5f);
+	}
+	{
+		snurra_tile_state state;
+		state.source = QStringLiteral("tone:60");
+		state.duration_us = 3000000;
+		state.automation[SNURRA_AUTO_LOW] = { { 1000000, 0.0f }, { 2000000, -24.0f } };
+		std::unique_ptr<snurra_source> timeline = snurra_open_timeline({ state }, RATE);
+		std::vector<float> heard(size_t(2 * RATE * 3));
+		QVERIFY(timeline->read(heard.data(), RATE * 3) > RATE * 2);
+		auto db_at = [&](double s) {
+			double sum = 0;
+			const int from = int(s * RATE);
+			for (int i = from; i < from + RATE / 10; ++i) sum += double(heard[size_t(2 * i)]) * heard[size_t(2 * i)];
+			return 10 * std::log10(std::max(1e-12, sum / (RATE / 10) / (0.2 * 0.2 / 2)));
+		};
+		qInfo("rendered: %.1f dB at 0.5 s, %.1f at 2.5 s", db_at(0.5), db_at(2.5));
+		QVERIFY(std::abs(db_at(0.5)) < 0.5);
+		QVERIFY2(db_at(2.5) < -20, qPrintable(QString::number(db_at(2.5))));
+	}
 }
 
 /*

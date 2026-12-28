@@ -1745,7 +1745,8 @@ a phone could never identify). **Identify**, a button in the
   comes in is the crossing's one place)
   (`a_crossfades_other_half_has_a_handle_of_its_own`, by a mouse and a
   finger; with the length not kept, the handle's pull is lost and the
-  track falls over the fade in's five seconds again). **The ruler's bars** come from the first track
+  track falls over the fade in's five seconds again).
+  **The ruler's bars** come from the first track
   with beats, not the top one: a beatless track put on top took them from
   every lane. **Pulled out**, a track's panel stays out on another track of
   the window it left, which had none at all; and alone in its own window it
@@ -2208,13 +2209,42 @@ a phone could never identify). **Identify**, a button in the
     window with tracks brings them below what is there
     (`lanes_heights_and_folds_are_kept_with_the_set`; with them not
     written, the set's file has no `lanes`).
+  - *Automation of the EQ and the filter along a lane* (2026-12-28, the
+    register's (1), the holder's: it changes what the window is; Ableton's
+    automation lanes, rekordbox's and Traktor's none). **The model**: on
+    each track, beside its envelope, a curve for the EQ's low, mid and
+    high and one for the filter (`automation` in `tile_state.h`), points
+    of (microseconds into the track, value) in the track's own time, a
+    straight line between two and held at either end -- the envelope's
+    shape, Audacity's, so it goes with its track through seeks, splits,
+    handovers and trains as the envelope does. **Added to the knob**, as
+    the envelope multiplies with the level: a part's curve is dB on its
+    knob (-24 to +6, its foot a kill), the filter's a position on its
+    knob's (-1 to 1, the middle none) -- so the knobs stay live under a
+    drawn set, a hand on them still heard, and a curve at its neutral
+    changes nothing. Rejected: the curve in place of the knob (Ableton's
+    way, the knob then dead until the automation is let go, which a DJ's
+    hand on a knob mid-set would not expect). **Heard by the deck**
+    (`snurra_deck::set_automation`, a seqlock as the envelope's): read for
+    the track frame each period ends at and glided to across it -- the
+    EQ's gains a frame at a time at the 10 ms rate its knob glides at, the
+    filter's corner stepped every 32 frames (`FILTER_STEP`) from where the
+    period began -- so a curve is a ramp, not a step a period (a 60 Hz
+    tone taken down 24 dB over a second never steps more than the tone
+    itself; `automation_moves_the_eq_and_filter_along_the_track_as_a_ramp`,
+    which fails with the curves not read). A render hears it as the deck
+    does (`timeline_source`'s `automate`), and the decks of a player
+    (sec 3f) take it with the track's state and from a following window's
+    CHANGE. On the wire with the state, so a handover between this build
+    and an older one fails, as with the strips.
   **Open, ranked (the comparison's gaps in this window, each with its
   cost in the dirigent sizes; 2026-12-27, the six above it taken):**
   (1) automation of the EQ and filter along the lane, as the level's
-  envelope is (8) -- the holder's, as it changes what the window is;
+  envelope is (8) -- the holder's, as it changes what the window is:
+  heard since 2026-12-28 (above), not yet drawn;
   (2) the lanes' heights and folds in the set's file (1), done
   2026-12-28 (above); (3) the
-  crossfade's other half a handle of its own, done 2026-12-28 (above). The
+  crossfade's other half a handle of its own (above, "Not yet"). The
   register's (5) of 2026-12-24, a lane's pan on the decks, was already
   done that day ("On the decks too", above) and its test covers it --
   `the_decks_take_the_lanes_strips_of_the_player_they_play`, which

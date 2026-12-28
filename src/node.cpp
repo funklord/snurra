@@ -5358,6 +5358,8 @@ void snurra_node::followed(const snurra_wire::message &m) {
 			const snurra_tile_state &now = m.states.at(i), &was = m_followed.at(i);
 			if (!(now.eq == was.eq)) tile->set_eq(now.eq);
 			if (now.envelope != was.envelope) tile->set_envelope(now.envelope);
+			for (int curve = 0; curve < SNURRA_AUTOMATIONS; ++curve)
+				if (now.automation[curve] != was.automation[curve]) tile->set_automation(curve, now.automation[curve]);
 			if (now.level != was.level) tile->set_level(now.level);
 			if (now.key_lock != was.key_lock) tile->set_key_lock(now.key_lock);
 			if (now.key_shift != was.key_shift) tile->set_key_shift(now.key_shift);

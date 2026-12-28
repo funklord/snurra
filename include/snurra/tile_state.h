@@ -28,6 +28,11 @@
 /* How deep players may nest in a state read off the wire. */
 constexpr int SNURRA_PLAYER_DEPTH = 16;
 
+/* What a lane's automation draws (project.md sec 3b, "Automation"): the
+ * EQ's three parts and the filter, as snurra_deck::automation_t numbers
+ * them. */
+enum snurra_automation_curve { SNURRA_AUTO_LOW, SNURRA_AUTO_MID, SNURRA_AUTO_HIGH, SNURRA_AUTO_FILTER, SNURRA_AUTOMATIONS };
+
 struct snurra_tile_state {
 	QString source;            /* a path, or a name source.h knows */
 	qint64 duration_us = 0;
@@ -51,6 +56,20 @@ struct snurra_tile_state {
 	 * track's own time, so it goes with the track wherever it plays.
 	 */
 	QList<QPair<qint64, float>> envelope;
+
+	/*
+	 * Its automation (project.md sec 3b, "Automation"): for each of
+	 * SNURRA_AUTOMATIONS, points of (microseconds into the track, value),
+	 * in order -- an EQ part's dB added to its knob, -24 to +6 or
+	 * SNURRA_EQ_KILL; the filter's position added to its knob's, -1 to 1.
+	 * None: the knob alone. In the track's own time, as the envelope.
+	 */
+	QList<QPair<qint64, float>> automation[SNURRA_AUTOMATIONS];
+	bool automated() const {
+		for (const auto &curve : automation)
+			if (!curve.isEmpty()) return true;
+		return false;
+	}
 
 	/* How far the track is ahead of its lane's time, in microseconds: a
 	 * nudge's, so a lane lined up by ear stays lined up (sec 4). */
@@ -185,7 +204,9 @@ inline QDataStream &operator<<(QDataStream &out, const snurra_tile_state &state)
 	for (float db : state.eq.part) out << db;
 	out << qint32(state.key_shift) << state.overlap_us << state.sound << state.chapters << state.hand_faded << state.end_us
 	    << state.from_us << state.to_us << state.stem_levels << qint32(state.lane_level)
-	    << state.lane_muted << state.lane_solo << qint32(state.lane_pan) << quint32(state.player.size());
+	    << state.lane_muted << state.lane_solo << qint32(state.lane_pan);
+	for (const auto &curve : state.automation) out << curve;
+	out << quint32(state.player.size());
 	for (const snurra_tile_state &inner : state.player) out << inner;
 	return out;
 }
@@ -242,6 +263,7 @@ inline QDataStream &operator>>(QDataStream &in, snurra_tile_state &state) {
 	in >> lane_level >> state.lane_muted >> state.lane_solo >> lane_pan;
 	state.lane_level = std::clamp(int(lane_level), 0, 100);
 	state.lane_pan = std::clamp(int(lane_pan), -100, 100);
+	for (auto &curve : state.automation) snurra_read_list(in, curve);
 	quint32 inner = 0;
 	in >> inner;
 	/* No more than a stream can hold: a count read from bytes that are not

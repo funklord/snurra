@@ -1,6 +1,9 @@
 #include "snurra/wire.h"
 
 #include <QDataStream>
+
+#include <algorithm>
+#include <iterator>
 #include <QDir>
 #include <QLocalSocket>
 #include <QIODevice>
@@ -55,7 +58,8 @@ bool follow_changed(const snurra_tile_state &now, const snurra_tile_state &was) 
 	       || now.key_lock != was.key_lock || now.key_shift != was.key_shift || now.lane_start_us != was.lane_start_us
 	       || now.overlap_us != was.overlap_us || now.hand_faded != was.hand_faded || now.end_us != was.end_us || now.offset_us != was.offset_us
 	       || now.stem_levels != was.stem_levels || now.lane_level != was.lane_level || now.lane_muted != was.lane_muted
-	       || now.lane_solo != was.lane_solo || now.lane_pan != was.lane_pan;
+	       || now.lane_solo != was.lane_solo || now.lane_pan != was.lane_pan
+	       || !std::equal(std::begin(now.automation), std::end(now.automation), std::begin(was.automation));
 }
 
 QString runtime_directory() {

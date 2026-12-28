@@ -380,6 +380,32 @@ public:
 	static constexpr int ENVELOPE_POINTS = 64;
 	using envelope_t = std::vector<std::pair<int64_t, float>>;
 	void set_envelope(const envelope_t &points);
+	/*
+	 * Automation along the lane (project.md sec 3b, "Automation"): the
+	 * EQ's three parts and the filter drawn over the deck's own frames, as
+	 * the envelope is -- points (frame, value) in order, a straight line
+	 * between two, held before the first and after the last; none, the knob
+	 * alone. A part's value is dB added to its knob, SNURRA_EQ_KILL a kill;
+	 * the filter's a position added to its knob's (set_filter). Read for
+	 * each period's last frame and glided to across it, as a knob turned
+	 * is -- the EQ's gains a frame at a time, the filter's corner every
+	 * FILTER_STEP frames -- so a curve is heard as a ramp, not in steps.
+	 */
+	enum automation_t { AUTO_LOW, AUTO_MID, AUTO_HIGH, AUTO_FILTER, AUTOMATIONS };
+	static constexpr int FILTER_STEP = 32;
+	void set_automation(int curve, const envelope_t &points);
+	/* A narrowest band's dB as heard (SNURRA_EQ_KILL a kill) with `add` dB
+	 * of automation on its part: killed where either is, no higher than
+	 * +6. And the part a narrowest band is in: 0 low, 1 mid, 2 high. */
+	static float automated_band(float db, float add) {
+		if (db <= SNURRA_EQ_KILL || add <= SNURRA_EQ_KILL) return SNURRA_EQ_KILL;
+		return std::min(db + add, 6.0f);
+	}
+	static int part_of_band(int fine) { return fine <= 3 ? 0 : fine <= 7 ? 1 : 2; }
+	static float automated_filter(float knob, float add) { return std::clamp(knob + add, -1.0f, 1.0f); }
+	/* A straight line between points of (frame, value), held at the ends:
+	 * what an envelope or an automation is at `frame`. 1 where none. */
+	static float line_at(const envelope_t &points, int &segment, double frame);
 
 	/* The frame heard at `us`, from what the callback last rendered -- the
 	 * old place, carried along, until a timed seek's moment (start_at). */
@@ -532,6 +558,18 @@ private:
 		int64_t frame[ENVELOPE_POINTS];
 		float gain[ENVELOPE_POINTS];
 	};
+	/* The automation as last read whole, a curve an envelope's shape. */
+	struct automation_snapshot {
+		envelope_snapshot curve[AUTOMATIONS];
+		bool any() const {
+			for (const envelope_snapshot &one : curve)
+				if (one.count > 0) return true;
+			return false;
+		}
+	};
+	const automation_snapshot &automation_now();
+	/* A curve at `frame`, `none` where it has no points. */
+	static float automation_at(const envelope_snapshot &curve, double frame, float none);
 
 	void read_loop();
 	const envelope_snapshot &envelope_now();
@@ -669,6 +707,11 @@ private:
 	std::atomic<int> m_envelope_count{ 0 };
 	std::atomic<int64_t> m_envelope_frame[ENVELOPE_POINTS];
 	std::atomic<float> m_envelope_gain[ENVELOPE_POINTS];
+	std::atomic<uint32_t> m_automation_sequence{ 0 };   /* a seqlock over the automation */
+	std::atomic<int> m_automation_count[AUTOMATIONS] = {};
+	std::atomic<int64_t> m_automation_frame[AUTOMATIONS][ENVELOPE_POINTS];
+	std::atomic<float> m_automation_value[AUTOMATIONS][ENVELOPE_POINTS];
+	automation_snapshot m_automation_last;
 
 	/* From the reader. */
 	std::atomic<int64_t> m_length{ 0 };

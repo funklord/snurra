@@ -2357,6 +2357,8 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 	set_controls(state.controls);
 	set_playing(state.playing);
 	set_envelope(state.envelope);
+	for (int curve = 0; curve < SNURRA_AUTOMATIONS; ++curve)
+		if (!state.automation[curve].isEmpty()) set_automation(curve, state.automation[curve]);
 	set_lane_start_us(state.lane_start_us);
 	show_cue();
 	set_tempo(state.tempo);
@@ -4466,6 +4468,29 @@ void snurra_tile::set_envelope(const QList<QPair<qint64, float>> &points) {
 		frames.emplace_back(us_to_frames(point.first, m_deck->rate()), qBound(0.0f, point.second, 1.0f));
 	m_deck->set_envelope(frames);
 	show_envelope();
+}
+
+static_assert(int(SNURRA_AUTOMATIONS) == int(snurra_deck::AUTOMATIONS), "the state's curves are the deck's");
+
+/* Its automation: kept as given, in order and in bounds, and heard by its
+ * deck in its own frames. */
+void snurra_tile::set_automation(int curve, const QList<QPair<qint64, float>> &points) {
+	if (curve < 0 || curve >= SNURRA_AUTOMATIONS) return;
+	const bool filter = curve == SNURRA_AUTO_FILTER;
+	QList<QPair<qint64, float>> kept;
+	for (const auto &point : points) {
+		if (kept.size() >= snurra_deck::ENVELOPE_POINTS) break;
+		if (!kept.isEmpty() && point.first < kept.last().first) continue;
+		const float value = filter ? std::clamp(point.second, -1.0f, 1.0f)
+		                    : point.second <= -24.5f ? SNURRA_EQ_KILL : std::clamp(point.second, -24.0f, 6.0f);
+		kept << qMakePair(std::max<qint64>(0, point.first), value);
+	}
+	if (kept == m_state.automation[curve]) return;
+	m_state.automation[curve] = kept;
+	snurra_deck::envelope_t frames;
+	for (const auto &point : kept) frames.emplace_back(us_to_frames(point.first, m_deck->rate()), point.second);
+	m_deck->set_automation(curve, frames);
+	qCDebug(tile_log, "%s: its automation %d has %lld points", qPrintable(QFileInfo(m_state.source).fileName()), curve, (long long)kept.size());
 }
 
 void snurra_tile::set_overlap_us(qint64 us) {

@@ -2996,6 +2996,12 @@ void snurra_dj_private::take_change(const QList<snurra_tile_state> &states) {
 				live->set_level(now.level);
 			}
 		}
+		/* Its automation drawn in the window: heard by its deck. */
+		for (int curve = 0; curve < SNURRA_AUTOMATIONS; ++curve)
+			if (now.automation[curve] != was.automation[curve]) {
+				kept.automation[curve] = now.automation[curve];
+				if (live) live->set_automation(curve, now.automation[curve]);
+			}
 		if (now.key_lock != was.key_lock) {
 			kept.key_lock = now.key_lock;
 			if (live) live->set_key_lock(now.key_lock);
