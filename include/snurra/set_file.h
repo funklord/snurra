@@ -27,14 +27,25 @@ bool snurra_is_set(const QString &path);
  * from the set's start, name), kept where given -- a window's, not the
  * decks'. */
 using snurra_set_markers = QList<QPair<qint64, QString>>;
+/* Its lanes' look (`lanes`, sec 3b's lanes' heights): a lane by its row,
+ * its waveforms' height (0 as usual) and whether it is folded -- only the
+ * lanes a hand changed, as a window's, not the decks'. */
+struct snurra_set_lane {
+	int row = 0;
+	int height = 0;
+	bool folded = false;
+	bool operator==(const snurra_set_lane &other) const { return row == other.row && height == other.height && folded == other.folded; }
+};
+using snurra_set_lanes = QList<snurra_set_lane>;
 bool snurra_write_set(const QString &path, const std::vector<snurra_tile_state> &states, const snurra_master_settings &master,
-                      QString *error = nullptr, const snurra_set_markers *markers = nullptr);
+                      QString *error = nullptr, const snurra_set_markers *markers = nullptr, const snurra_set_lanes *lanes = nullptr);
 
 /* The states stand at their beginnings, paused. `missing` is told the
  * tracks whose file is not where it was, nor where it was beside the set
  * file; they are in the set all the same, silent, so nothing moves. */
 bool snurra_read_set(const QString &path, std::vector<snurra_tile_state> &states, snurra_master_settings &master,
-                     QStringList *missing = nullptr, QString *error = nullptr, snurra_set_markers *markers = nullptr);
+                     QStringList *missing = nullptr, QString *error = nullptr, snurra_set_markers *markers = nullptr,
+                     snurra_set_lanes *lanes = nullptr);
 
 /* Asked for, beside where the last one was; empty when not given. */
 class QWidget;

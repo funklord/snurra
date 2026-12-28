@@ -479,6 +479,7 @@ private slots:
 	void a_track_is_split_at_the_playhead_and_trimmed_by_its_handles();
 	void markers_are_put_named_moved_and_kept_with_the_set();
 	void lanes_are_sized_folded_and_scrolled_past_a_screen();
+	void lanes_heights_and_folds_are_kept_with_the_set();
 	void a_lanes_strip_has_a_meter_and_a_pan();
 	void a_zoomed_set_has_an_overview_that_brings_the_view();
 	void the_timeline_zooms_about_the_pointer_and_scrolls();
@@ -2664,6 +2665,67 @@ void embed_test::lanes_are_sized_folded_and_scrolled_past_a_screen() {
 	QTRY_VERIFY2_WITH_TIMEOUT(down->value() > 0 && tiles.first()->y() < top_before, qPrintable(QStringLiteral("scrolled to %1").arg(down->value())), 2000);
 	down->setValue(down->maximum());
 	QTRY_VERIFY_WITH_TIMEOUT(tiles.last()->geometry().bottom() <= down->geometry().bottom() + 2 && tiles.last()->geometry().top() >= down->geometry().top(), 2000);
+}
+
+/*
+ * Lanes' heights and folds kept with the set (the register of 2026-12-27,
+ * its (2)): a lane made higher and one folded come back so from the
+ * set's file, below what is there where it joins; a lane as usual is no
+ * entry, and a set of none has no key.
+ */
+void embed_test::lanes_heights_and_folds_are_kept_with_the_set() {
+	QTemporaryDir dir;
+	QVERIFY(dir.isValid());
+	snurra_node node;
+	snurra_tile *a = node.add_tile(placed(QStringLiteral("a"), 0, 0));
+	snurra_tile *b = node.add_tile(placed(QStringLiteral("b"), 1, 0));
+	node.add_tile(placed(QStringLiteral("b2"), 1, 1));
+	node.add_tile(placed(QStringLiteral("c"), 2, 0));
+	node.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&node));
+	const int usual = a->usual_wave_height();
+	node.set_lane_height(0, usual + 30);
+	node.fold_lane(1, true);
+	QVERIFY(b->lane_folded());
+	const QString path = dir.filePath(QStringLiteral("looks.snurraset"));
+	QVERIFY(node.save_set(path));
+	{
+		QFile file(path);
+		QVERIFY(file.open(QIODevice::ReadOnly));
+		const QJsonArray looks = QJsonDocument::fromJson(file.readAll()).object().value(QStringLiteral("lanes")).toArray();
+		QCOMPARE(looks.size(), 2);   /* C, as usual, is none */
+	}
+	auto row_of = [](snurra_node &in, int row) {
+		QList<snurra_tile *> found;
+		for (snurra_tile *one : in.findChildren<snurra_tile *>())
+			if (one->state().row == row) found << one;
+		return found;
+	};
+	snurra_node opened;
+	QVERIFY(opened.open_set(path, false));
+	opened.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&opened));
+	QTRY_COMPARE_WITH_TIMEOUT(row_of(opened, 0).first()->wave_height(), usual + 30, 2000);
+	for (snurra_tile *one : row_of(opened, 1)) QVERIFY(one->lane_folded() && one->wave_height() == one->folded_height());
+	QCOMPARE(row_of(opened, 2).first()->wave_height(), usual);
+	QVERIFY(!row_of(opened, 2).first()->lane_folded());
+	/* Joining a window of one lane: one lane further down. */
+	snurra_node joined;
+	joined.add_tile(placed(QStringLiteral("here"), 0, 0));
+	joined.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&joined));
+	QVERIFY(joined.open_set(path, false));
+	QTRY_COMPARE_WITH_TIMEOUT(row_of(joined, 1).first()->wave_height(), usual + 30, 2000);
+	QVERIFY(row_of(joined, 2).first()->lane_folded());
+	QCOMPARE(row_of(joined, 0).first()->wave_height(), usual);
+	/* None changed: no key. */
+	snurra_node plain;
+	plain.add_tile(placed(QStringLiteral("d"), 0, 0));
+	const QString none = dir.filePath(QStringLiteral("plain.snurraset"));
+	QVERIFY(plain.save_set(none));
+	QFile file(none);
+	QVERIFY(file.open(QIODevice::ReadOnly));
+	QVERIFY(!QJsonDocument::fromJson(file.readAll()).object().contains(QStringLiteral("lanes")));
 }
 
 /*

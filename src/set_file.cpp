@@ -174,7 +174,7 @@ bool read_tracks(const QJsonArray &tracks, const QDir &beside, std::vector<snurr
 bool snurra_is_set(const QString &path) { return path.endsWith(QLatin1String(".snurraset"), Qt::CaseInsensitive); }
 
 bool snurra_write_set(const QString &path, const std::vector<snurra_tile_state> &states, const snurra_master_settings &master, QString *error,
-                      const snurra_set_markers *markers) {
+                      const snurra_set_markers *markers, const snurra_set_lanes *lanes) {
 	const QDir beside = QFileInfo(path).absoluteDir();
 	QJsonArray tracks;
 	for (const snurra_tile_state &state : states) tracks << written(state, beside);
@@ -186,6 +186,19 @@ bool snurra_write_set(const QString &path, const std::vector<snurra_tile_state> 
 		QJsonArray named;
 		for (const auto &[at, name] : *markers) named << QJsonArray{ at, name };
 		all["markers"] = named;
+	}
+	/* Its lanes' heights and folds, only where a hand changed them: a lane
+	 * as usual is no entry, and none no key. */
+	if (lanes) {
+		QJsonArray looks;
+		for (const snurra_set_lane &one : *lanes) {
+			if (one.height <= 0 && !one.folded) continue;
+			QJsonObject look{ { "lane", one.row } };
+			if (one.height > 0) look["height"] = one.height;
+			if (one.folded) look["folded"] = true;
+			looks << look;
+		}
+		if (!looks.isEmpty()) all["lanes"] = looks;
 	}
 	const QByteArray bytes = QJsonDocument(all).toJson();
 	/* Whole or not at all, so a full disk leaves the one before. What
@@ -209,9 +222,10 @@ bool snurra_write_set(const QString &path, const std::vector<snurra_tile_state> 
 }
 
 bool snurra_read_set(const QString &path, std::vector<snurra_tile_state> &states, snurra_master_settings &master, QStringList *missing, QString *error,
-                     snurra_set_markers *markers) {
+                     snurra_set_markers *markers, snurra_set_lanes *lanes) {
 	states.clear();
 	if (markers) markers->clear();
+	if (lanes) lanes->clear();
 	auto wrong = [&](const QString &why) {
 		qCWarning(set_file_log, "%s is not opened as a set: %s", qUtf8Printable(path), qUtf8Printable(why));
 		if (error) *error = why;
@@ -262,6 +276,17 @@ bool snurra_read_set(const QString &path, std::vector<snurra_tile_state> &states
 		}
 		std::stable_sort(markers->begin(), markers->end(), [](const auto &a, const auto &b) { return a.first < b.first; });
 	}
+	if (lanes)
+		for (const QJsonValue &value : all.value(QLatin1String("lanes")).toArray()) {
+			const QJsonObject look = value.toObject();
+			if (!look.value(QLatin1String("lane")).isDouble() || lanes->size() >= MOST_TRACKS) continue;
+			snurra_set_lane one;
+			one.row = int(number(look, "lane", 0, 0, MOST_TRACKS));
+			/* Past any screen is no height a hand made: as usual. */
+			one.height = int(number(look, "height", 0, 0, 4000));
+			one.folded = look.value(QLatin1String("folded")).toBool();
+			if (one.height > 0 || one.folded) *lanes << one;
+		}
 	return true;
 }
 

@@ -4920,7 +4920,14 @@ bool snurra_node::save_set(const QString &to) {
 	QString why;
 	snurra_set_markers named;
 	for (const marker_t &one : m_markers) named << qMakePair(one.at_us, one.name);
-	if (!snurra_write_set(path, states, m_engine->master_settings(), &why, &named)) {
+	/* Each lane's look, from its first track, where a hand changed it. */
+	snurra_set_lanes looks;
+	for (int row : rows()) {
+		const QList<snurra_tile *> tiles = lane(row);
+		if (!tiles.isEmpty() && (tiles.first()->lane_height() > 0 || tiles.first()->lane_folded()))
+			looks << snurra_set_lane{ row, tiles.first()->lane_height(), tiles.first()->lane_folded() };
+	}
+	if (!snurra_write_set(path, states, m_engine->master_settings(), &why, &named, &looks)) {
 		snurra_say(this, QMessageBox::Warning, tr("Save the set"), tr("%1 was not written: %2").arg(path, why), QStringLiteral("snurra-set-said"));
 		return false;
 	}
@@ -4934,7 +4941,8 @@ bool snurra_node::open_set(const QString &path, bool play, int64_t begin) {
 	QStringList missing;
 	QString why;
 	snurra_set_markers named;
-	if (!snurra_read_set(path, states, master, &missing, &why, &named)) {
+	snurra_set_lanes looks;
+	if (!snurra_read_set(path, states, master, &missing, &why, &named, &looks)) {
 		snurra_say(this, QMessageBox::Warning, tr("Open a set"), tr("%1 was not opened: %2").arg(QFileInfo(path).fileName(), why), QStringLiteral("snurra-set-said"));
 		return false;
 	}
@@ -4952,7 +4960,23 @@ bool snurra_node::open_set(const QString &path, bool play, int64_t begin) {
 		}
 		add_tile(state);
 	}
+	/* Its lanes as high, or as folded, as they were kept: below what was
+	 * here, where it joins. */
+	for (const snurra_set_lane &one : looks) {
+		const int row = joining ? one.row + last_row + 1 : one.row;
+		const QList<snurra_tile *> tiles = lane(row);
+		if (tiles.isEmpty()) {
+			qCInfo(node_log, "the set's lane %d is kept %d px high%s, and has no track: left", one.row, one.height, one.folded ? ", folded" : "");
+			continue;
+		}
+		for (snurra_tile *tile : tiles) tile->set_lane_look(one.height, one.folded);
+		qCDebug(node_log, "lane %d as the set keeps it: %d px high%s", row, one.height, one.folded ? ", folded" : "");
+	}
 	setUpdatesEnabled(true);
+	if (!looks.isEmpty()) {
+		place_tiles();
+		fit_to_drawers();
+	}
 	/* Its markers with it: where they were, or as far on as it comes in --
 	 * after the tracks, whose coming forgets the steps to undo. */
 	if (!joining) m_markers.clear();

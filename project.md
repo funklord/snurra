@@ -2162,15 +2162,22 @@ a phone could never identify). **Identify**, a button in the
     -- where before the window grew past the screen and the lanes below it
     could not be reached. What is scrolled past the room is covered
     above by the ruler and below by a cover, as the strips' column cuts
-    them at the left. Not yet: the heights in the set's file
+    them at the left
     (`lanes_are_sized_folded_and_scrolled_past_a_screen`; without the
     lanes' room bounded, a window of 24 lanes is 1416 px high on an
-    800 px screen, no scroll bar).
+    800 px screen, no scroll bar). **Kept in the set's file** (2026-12-28,
+    the register's (2)): `lanes`, each lane a hand changed by its row,
+    `height` where it is not as usual and `folded` where it is; a lane as
+    usual no entry and none no key, as the markers. A set opened into a
+    window with tracks brings them below what is there
+    (`lanes_heights_and_folds_are_kept_with_the_set`; with them not
+    written, the set's file has no `lanes`).
   **Open, ranked (the comparison's gaps in this window, each with its
   cost in the dirigent sizes; 2026-12-27, the six above it taken):**
   (1) automation of the EQ and filter along the lane, as the level's
   envelope is (8) -- the holder's, as it changes what the window is;
-  (2) the lanes' heights and folds in the set's file (1); (3) the
+  (2) the lanes' heights and folds in the set's file (1), done
+  2026-12-28 (above); (3) the
   crossfade's other half a handle of its own (above, "Not yet"). The
   register's (5) of 2026-12-24, a lane's pan on the decks, was already
   done that day ("On the decks too", above) and its test covers it --
