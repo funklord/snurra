@@ -1752,12 +1752,10 @@ void handover_test::a_window_opens_its_player_in_the_decks() {
 	QTest::qWait(200);
 	xdotool(name, { QStringLiteral("click"), QStringLiteral("3") });
 	QTest::qWait(400);
-	/* The third of the window's own: "Snap to beats" stands first, with
-	 * the edits (Undo and Redo, not to be chosen here), since 2026-12-24,
-	 * then "Play on through the folder", which has stood before the decks
-	 * since df5bd96 (2026-12-20) -- each time one Down too few took it,
-	 * unseen, the test needing an Xvfb the NAS has not. */
-	xdotool(name, { QStringLiteral("key"), QStringLiteral("Down"), QStringLiteral("Down"), QStringLiteral("Down"), QStringLiteral("Return") });
+	/* By its key, D: counted Downs broke three times as the menu grew
+	 * (df5bd96, 2026-12-24's edits, 2026-12-27's snap grid and markers),
+	 * each unseen, the test needing an Xvfb the NAS has not. */
+	xdotool(name, { QStringLiteral("key"), QStringLiteral("d") });
 
 	QString decks;
 	QElapsedTimer waited;

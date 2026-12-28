@@ -5660,7 +5660,10 @@ void snurra_node::contextMenuEvent(QContextMenuEvent *event) {
 	onward->setCheckable(true);
 	onward->setChecked(m_play_on);
 	connect(onward, &QAction::triggered, this, [this](bool on) { set_play_on(on, m_play_on_root, true); });
-	QAction *decks = menu.addAction(tr("Open in the decks"));
+	/* A key of its own (D): the menu grows, and a hand at the keyboard
+	 * should not count its way down to the decks. */
+	QAction *decks = menu.addAction(tr("Open in the &decks"));
+	decks->setObjectName(QStringLiteral("snurra-open-decks"));
 	decks->setToolTip(tr("This player onto a DJ's decks, each track on its deck"));
 	connect(decks, &QAction::triggered, this, &snurra_node::open_decks);
 	/* After the decks, the window's first move, which its menu opens on. */
