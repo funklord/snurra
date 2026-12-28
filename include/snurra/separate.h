@@ -1,6 +1,7 @@
 #ifndef SNURRA_SEPARATE_H
 #define SNURRA_SEPARATE_H
 
+#include <QList>
 #include <QMap>
 #include <QObject>
 #include <QString>
@@ -49,7 +50,9 @@ public:
 	 * ~/.local/bin, where pip puts it. Empty when there is none. */
 	static QString program();
 	/* Where `path`'s stems are kept in the cache, made or not: by its
-	 * absolute path, size and time, so a file changed is separated again. */
+	 * absolute path, size and time. Where that finds none, kept() looks
+	 * through the cache for stems of the same sound (sound_key), so a
+	 * track moved, renamed or retagged keeps its stems. */
 	static QString kept_file(const QString &path);
 	/* Where they are kept beside it, made or not. */
 	static QString beside_file(const QString &path);
@@ -63,6 +66,40 @@ public:
 	static constexpr int KEPT_CHECKED_MS = 2000;
 	/* How many times kept() has gone to the files, for tests. */
 	static int looked();
+
+	/*
+	 * A track's sound, as a key that stays when the file is moved,
+	 * renamed or retagged (project.md sec 3e, *Found again by its
+	 * sound*): the codec, its rate and channels, and a SHA-1 of the first
+	 * 256 KiB of the sound's own packets -- what a stem file's mix holds
+	 * bit for bit -- 16 hex. Of a stem file, its mix's. Empty where the
+	 * file has no sound FFmpeg can read. Kept by path, size and time, so
+	 * a file is read for it once while snurra runs.
+	 */
+	static QString sound_key(const QString &path);
+
+	/* A stem file of the cache, never one beside the music: what it is,
+	 * the track it was made of where that was written down (stems made
+	 * before 2026-12-28 say none), and the bytes of its files. */
+	struct cached_t {
+		QString file, source, sound;
+		qint64 bytes = 0;
+	};
+	/* How many stem files the cache holds, and their bytes: sizes only,
+	 * nothing opened. */
+	static qint64 cache_bytes(int *count);
+	/* Every one, each one's sound read where it was not written down
+	 * (and then written beside it, so once). */
+	static QList<cached_t> cached();
+	/* Those no tune answers to: their track not where it was, and no
+	 * tune of `tunes` of their sound. `going` is told how far, and false
+	 * from it stops all, nothing found. Only ever at a person's press. */
+	static QList<cached_t> unanswered(const QStringList &tunes, const std::function<bool(int done, int of)> &going = {});
+	/* Those removed from the cache, their folder with them where it is
+	 * left empty; how many bytes were freed, and in `removed` how many. */
+	static qint64 remove_cached(const QList<cached_t> &which, int *removed = nullptr);
+	/* Every stem file in the cache; a separation's own work is left. */
+	static qint64 remove_all_cached(int *removed = nullptr);
 
 	/* Starts on `path`; false with the reason in error() when it cannot
 	 * (no Demucs, one running, not a file). */

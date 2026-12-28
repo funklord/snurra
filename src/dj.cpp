@@ -88,6 +88,7 @@
 #include "snurra/ride.h"
 #ifdef CONFIG_SNURRA_STEMS
 #include "snurra/separate.h"
+#include "snurra/stems_cache.h"
 #endif
 #include "snurra/layout.h"
 #include "snurra/deck.h"
@@ -4192,6 +4193,9 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 	const auto plain_menu = d->browser->on_menu;
 	d->browser->on_menu = [this, plain_menu](QMenu &menu, const QStringList &paths) {
 		plain_menu(menu, paths);
+		/* The cache's stems, counted and cleared at a press: whether
+		 * Demucs is here or not, as they take room either way. */
+		snurra_stems_cache::add_menu(&menu, this, [this] { return d->browser->tunes(); });
 		if (snurra_separation::program().isEmpty()) return;
 		QAction *on_load = menu.addAction(tr("Separate each track loaded on a deck"));
 		on_load->setObjectName(QStringLiteral("snurra-separate-on-load"));

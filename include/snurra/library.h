@@ -288,6 +288,9 @@ public:
 	 * entered, its own tunes; in the tree, every one in its order -- and
 	 * whether the folder is still being looked through. */
 	QStringList shown() const;
+	/* Every tune it has read, whatever a search hides: the folder's or
+	 * the playlist's it is in. */
+	QStringList tunes() const { return m_items.keys(); }
 	bool scanning() const { return m_scanning; }
 	/* Until the tags of all it lists are read as well. */
 	bool loading() const { return m_scanning || m_filling; }

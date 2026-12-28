@@ -232,8 +232,8 @@ contains(SNURRA_IN, FX) {
 # Stems (sec 3e): a track's drums, bass, other and vocals, made by Demucs
 # or read from a stem file, each heard or not on a deck.
 contains(SNURRA_IN, STEMS) {
-    SOURCES += $$SNURRA_ROOT/src/separate.cpp
-    HEADERS += $$SNURRA_ROOT/include/snurra/separate.h
+    SOURCES += $$SNURRA_ROOT/src/separate.cpp $$SNURRA_ROOT/src/stems_cache.cpp
+    HEADERS += $$SNURRA_ROOT/include/snurra/separate.h $$SNURRA_ROOT/include/snurra/stems_cache.h
 }
 
 # Lyrics (sec 3h): made by Whisper from the vocal stem; the dancefloor's screen.

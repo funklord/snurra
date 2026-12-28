@@ -194,6 +194,12 @@ and everything above it knows nothing of SFTP or fuzznet.
   naming the moment. The suite now has no output and an ALSA whose default
   is none from its first line (`test/main.cpp`); a test for the loopback
   brings its own configuration.
+- **An automatic bound on the stems' cache, the holder's** (dirigent
+  snurra/44, asked 2026-12-28): whether stems in the cache may be removed
+  by themselves -- past a size, an age, or once their tune is gone -- and
+  which. Each is minutes to hours of Demucs, so until then nothing is
+  removed but at a press (sec 3e, *Found again by its sound, and cleared
+  at a press*).
 
 **Asked 2026-12-17, the holder's to say** {#asked-2026-12-17}: none of
 them holds anything else up.
@@ -2687,6 +2693,76 @@ moved beside their tracks; they are used where they are. And in
 `stems_beside_are_written_under_a_name_of_their_own`: another's `.part`
 kept and one two hours old removed, a stem FFmpeg cannot read not
 refusing the folder, a copy cut in half not used, a 250-byte name beside.
+
+**Found again by its sound, and cleared at a press, 2026-12-28**
+(claude-guidelines' finding: `~/.cache/snurra/stems` on the ml350 held
+30 GB in 131 files since 12-15, the largest cache there, with `/home` at
+93 %). The cache's key is the path, size and time, and only the leavings of
+unfinished writes were ever removed, so the stems of a tune moved,
+renamed, retagged or deleted stayed for ever with nothing naming them,
+and a tune moved was separated again beside them.
+- **The sound's key** (`snurra_separation::sound_key`): the codec, its
+  rate and channels, and a SHA-1 of the first 256 KiB of the audio
+  stream's own packets, as bytes (a muxer may cut them otherwise), 16 hex.
+  The stem file's mix is those packets copied bit for bit, so the key of a
+  track and of its stem file's mix is one, and stems made before anything
+  was written down have one too, read from their mix. Tags are not in the
+  packets -- ID3, Vorbis comments and FLAC's metadata are the container's
+  or the codec's headers -- so a retag keeps it (tested on Ogg Vorbis), and
+  a move or a rename does not touch the file at all. A copy is the same
+  sound and takes the same stems. Chosen over the mark of the file's first
+  and last 64 KiB (the beside stems' copy check), which a retag changes at
+  either end, and over Chromaprint (`fingerprint.cpp`), which decodes the
+  whole track and is not computed for every tune.
+  256 KiB is some 8 s of a 256 kbit/s MP3 and a few milliseconds to read;
+  two encodes made apart do not share it. Kept by path, size and time, so a
+  file is read for it once while snurra runs. **Not alone**: the lengths
+  must agree within 2 s or 2 % where both are known, so a track cut from
+  another with `-c copy`, the same at its start, does not take its stems.
+  The length is the sound's packets' own times at the file's end (read
+  from 256 KiB before it by bytes, or 3 s before the end said where the
+  format cannot seek by bytes), not the header's: FFmpeg's FLAC muxer,
+  cutting with `-c copy`, leaves STREAMINFO saying the whole, and the
+  first try took the cut's stems so.
+- **The cache says what each stem file is of**: `<name>.stem.mka.of`
+  beside it (its own version line, the track's path, the sound's key, its
+  length), written as it is kept. A sidecar is right here where it was
+  rejected beside the music: the cache is snurra's own and nothing copies
+  it in part. A stem file without one, made before, gets one the first time
+  the cache is looked through.
+- **Looked up only on a miss**: `kept()` asks the path's key first, then
+  beside, and only where both find nothing the cache's index -- every
+  `.of`, read once and again when the cache's folder changes -- for a stem
+  file of the track's sound. Found, the new path is written down, so the
+  next look is the path again. Beside the music a stem file of a track
+  whose size or mark changed is used where its mix is of the track's sound.
+  The cost, accepted: a tune with no stems, asked after while the cache
+  holds any, has its first 256 KiB read once a session; the first look
+  through a cache of stems made before reads each one's mix once, for its
+  `.of`, on whatever thread asked (about 131 opens on the ml350's).
+- **Cleared only at a press**, on the decks' library's right-click,
+  *Stems in the cache: N tunes, X* (`stems_cache.h`), whether Demucs is
+  here or not: *Remove stems no tune here answers to...* -- those whose
+  track is not where it was and no tune of the library's list or the
+  music folder (walked, hidden folders left out) is of their sound,
+  looked for off the GUI's thread behind a progress that stops it, then
+  named in a question with their count and size, *Cancel* the default --
+  and *Remove all cached stems...*, asked too. Neither touches stems
+  beside the music: only a `*.stem.mka` in a 16-hex folder right under the
+  cache is removed, with its `.version` and `.of`, and the folder where it
+  is left empty; a separation's `work-*` is left. Each removal is logged
+  at info with its count and bytes. Nothing runs at a start or in the
+  background: each stem file is minutes to hours of Demucs, and whether
+  any may go by themselves is the holder's (sec 3, *An automatic bound on
+  the stems' cache*).
+Tested in `stems_in_the_cache_are_found_again_by_their_sound` (moved and
+renamed, retagged, another tune, a cut of the same start, beside retagged
+and then changed) and `stems_in_the_cache_are_removed_only_at_a_press`
+(six cached and one beside: looking, the count, the decks' menu opened and
+a question answered no remove nothing; yes removes the deleted tune's and
+the unrecorded deleted one's, keeping the one moved and listed, the one
+moved into the music folder unlisted and the unrecorded one still there;
+all removes the cache's four and not the one beside).
 
 **Stems on a deck, 2026-12-12** -- Serato's Stems, rekordbox's and
 djay's Neural Mix, now standard. A deck in the deck view whose track has

@@ -30,6 +30,9 @@
 #include <QTreeView>
 #include <QScrollBar>
 #include <QToolButton>
+#include <QMenu>
+#include <QMessageBox>
+#include <QPushButton>
 #include <QProcess>
 #include <QScopeGuard>
 #include <QRegularExpression>
@@ -54,6 +57,7 @@
 #include "snurra/embed.h"
 #include "snurra/library.h"
 #include "snurra/separate.h"
+#include "snurra/stems_cache.h"
 #include "snurra/node.h"
 #include "snurra/peaks.h"
 #include "snurra/beats.h"
@@ -116,6 +120,8 @@ private slots:
 	void stems_are_kept_beside_the_track_and_go_with_its_folder();
 	void stems_are_written_off_the_thread_that_separates();
 	void stems_beside_are_written_under_a_name_of_their_own();
+	void stems_in_the_cache_are_found_again_by_their_sound();
+	void stems_in_the_cache_are_removed_only_at_a_press();
 	void a_files_waveform_is_kept_until_it_changes();
 	void a_cover_pictures_title_is_not_the_tracks();
 	void colours_are_ffmpegs_own_data();
@@ -1884,8 +1890,9 @@ void video_test::a_plain_track_is_separated_into_its_stems_once() {
 	QCOMPARE(snurra_stem_names(kept), stems);
 	/* Nothing of Demucs' working left beside it. */
 	QCOMPARE(QDir(QFileInfo(kept).path() + QStringLiteral("/..")).entryList({ QStringLiteral("work-*") }, QDir::Dirs).size(), 0);
-	/* The stems and their version, and nothing else. */
-	QCOMPARE(QDir(QFileInfo(kept).path()).entryList(QDir::Files), (QStringList{ QStringLiteral("song.stem.mka"), QStringLiteral("song.stem.mka.version") }));
+	/* The stems, their version and what they are of, and nothing else. */
+	QCOMPARE(QDir(QFileInfo(kept).path()).entryList(QDir::Files),
+	         (QStringList{ QStringLiteral("song.stem.mka"), QStringLiteral("song.stem.mka.of"), QStringLiteral("song.stem.mka.version") }));
 	QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);   /* the tile replaced */
 	QCOMPARE(node.findChildren<snurra_tile *>().size(), 4);
 	QList<snurra_tile *> lanes(4, nullptr);
@@ -1933,7 +1940,9 @@ void video_test::a_plain_track_is_separated_into_its_stems_once() {
 		script.write("#!/bin/sh\necho 'RuntimeError: out of memory' >&2\nexit 1\n");
 	}
 	const QString other = work.filePath(QStringLiteral("other.ogg"));
-	QVERIFY(QFile::copy(song, other));
+	/* A sound of its own: a copy of the song would take the song's stems
+	 * by its sound (stems_in_the_cache_are_found_again_by_their_sound). */
+	QVERIFY(tone(other, 0.2, QStringLiteral("libvorbis")));
 	snurra_separation separation;
 	QSignalSpy failed(&separation, &snurra_separation::failed);
 	QVERIFY(separation.start(other));
@@ -2176,6 +2185,297 @@ void video_test::stems_beside_are_written_under_a_name_of_their_own() {
 	const QString after = work.filePath(QStringLiteral("music/after.ogg"));
 	QVERIFY(tone(after, 880, QStringLiteral("libvorbis")));
 	QCOMPARE(separate_now(after), snurra_separation::beside_file(after));
+#else
+	QSKIP("built without stems (CONFIG_SNURRA_STEMS)");
+#endif
+}
+
+namespace {
+#ifdef CONFIG_SNURRA_STEMS
+/* A test's own stems: tones for Demucs to "make", a stand-in Demucs, the
+ * cache a folder of the test's own (the index of the cache follows it),
+ * and writing beside the music as asked. Put back as it goes. */
+struct stems_bench {
+	QString ffmpeg;
+	QDir work;
+	QStringList names{ QStringLiteral("drums"), QStringLiteral("bass"), QStringLiteral("other"), QStringLiteral("vocals") };
+	QByteArray cache_before = qgetenv("SNURRA_CACHE");
+	stems_bench(const QString &ffmpeg_, const QString &dir) : ffmpeg(ffmpeg_), work(dir) {}
+	~stems_bench() {
+		qunsetenv("SNURRA_DEMUCS");
+		qunsetenv("SNURRA_TEST_STEMS");
+		qputenv("SNURRA_CACHE", cache_before);
+		QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).setValue(QStringLiteral("scan/beside"), false);
+	}
+	bool run(const QStringList &arguments) {
+		QProcess one;
+		one.start(ffmpeg, QStringList{ QStringLiteral("-v"), QStringLiteral("error"), QStringLiteral("-y") } + arguments);
+		return one.waitForFinished(60000) && one.exitCode() == 0;
+	}
+	bool tone(const QString &to, int hz, int seconds, const QString &codec) {
+		return run({ QStringLiteral("-f"), QStringLiteral("lavfi"), QStringLiteral("-i"), QStringLiteral("sine=f=%1:d=%2:sample_rate=44100").arg(hz).arg(seconds),
+		             QStringLiteral("-c:a"), codec, to });
+	}
+	/* Noise, which FLAC cannot make small: a sine's 20 s fit in less than
+	 * the sound's key reads. */
+	bool noise(const QString &to, int seconds) {
+		return run({ QStringLiteral("-f"), QStringLiteral("lavfi"), QStringLiteral("-i"), QStringLiteral("anoisesrc=d=%1:r=44100:a=0.3").arg(seconds),
+		             QStringLiteral("-ac"), QStringLiteral("2"), QStringLiteral("-c:a"), QStringLiteral("flac"), to });
+	}
+	/* Its tags changed, its sound copied as it is. */
+	bool retag(const QString &from, const QString &to) {
+		return run({ QStringLiteral("-i"), from, QStringLiteral("-map"), QStringLiteral("0"), QStringLiteral("-c"), QStringLiteral("copy"),
+		             QStringLiteral("-metadata"), QStringLiteral("title=Another title"), QStringLiteral("-metadata"), QStringLiteral("artist=Somebody else"), to });
+	}
+	bool ready(bool beside) {
+		if (!work.mkpath(QStringLiteral("made")) || !work.mkpath(QStringLiteral("music")) || !work.mkpath(QStringLiteral("elsewhere"))
+		    || !work.mkpath(QStringLiteral("cache")))
+			return false;
+		for (int k = 0; k < 4; ++k)
+			if (!tone(work.filePath(QStringLiteral("made/%1.flac").arg(names[k])), 220 * (k + 1), 2, QStringLiteral("flac"))) return false;
+		if (!write_fake_demucs(work.filePath(QStringLiteral("demucs")))) return false;
+		qputenv("SNURRA_DEMUCS", work.filePath(QStringLiteral("demucs")).toLocal8Bit());
+		qputenv("SNURRA_TEST_STEMS", work.filePath(QStringLiteral("made")).toLocal8Bit());
+		qputenv("SNURRA_CACHE", work.filePath(QStringLiteral("cache")).toLocal8Bit());
+		QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).setValue(QStringLiteral("scan/beside"), beside);
+		return true;
+	}
+	int runs() const {
+		QFile file(work.filePath(QStringLiteral("made/runs")));
+		return file.open(QIODevice::ReadOnly) ? int(file.readAll().count('\n')) : 0;
+	}
+};
+#endif
+}
+
+/*
+ * A tune moved, renamed or retagged finds its stems in the cache again by
+ * its sound (separate.h, sound_key), where its path's key finds none, and
+ * Demucs is not run again; another tune does not, nor one of the same
+ * start cut shorter. Beside the music a retag keeps them too.
+ */
+void video_test::stems_in_the_cache_are_found_again_by_their_sound() {
+#ifdef CONFIG_SNURRA_STEMS
+	if (m_ffmpeg.isEmpty()) QSKIP("no ffmpeg");
+	stems_bench bench(m_ffmpeg, m_dir.filePath(QStringLiteral("by-sound")));
+	QVERIFY(bench.ready(false));
+	QDir &work = bench.work;
+
+	const QString song = work.filePath(QStringLiteral("music/song.ogg"));
+	QVERIFY(bench.tone(song, 440, 2, QStringLiteral("libvorbis")));
+	const qint64 song_size = QFileInfo(song).size();
+	const QString cached = snurra_separation::kept_file(song);
+	QCOMPARE(separate_now(song), cached);
+	QCOMPARE(bench.runs(), 1);
+	/* Its mix is the track's sound, copied bit for bit: one key. */
+	QVERIFY(!snurra_separation::sound_key(song).isEmpty());
+	QCOMPARE(snurra_separation::sound_key(cached), snurra_separation::sound_key(song));
+
+	/* Moved and renamed: its path's key finds nothing, its sound does. */
+	const QString moved = work.filePath(QStringLiteral("elsewhere/renamed.ogg"));
+	QVERIFY(QFile::rename(song, moved));
+	QVERIFY(!QFileInfo::exists(snurra_separation::kept_file(moved)));
+	QCOMPARE(snurra_separation::kept(moved), cached);
+	QCOMPARE(bench.runs(), 1);
+	/* And where it is now is written down. */
+	const QList<snurra_separation::cached_t> all = snurra_separation::cached();
+	QCOMPARE(all.size(), qsizetype(1));
+	QCOMPARE(all.first().source, moved);
+
+	/* Retagged: the file is no longer what it was, its sound is. */
+	const QString retagged = work.filePath(QStringLiteral("elsewhere/retagged.ogg"));
+	QVERIFY(bench.retag(moved, retagged));
+	QVERIFY(QFile::remove(moved));
+	QVERIFY2(QFileInfo(retagged).size() != song_size, "the retag left the file as it was");
+	QCOMPARE(snurra_separation::kept(retagged), cached);
+	QCOMPARE(bench.runs(), 1);
+
+	/* Another tune: none. */
+	const QString other = work.filePath(QStringLiteral("music/other.ogg"));
+	QVERIFY(bench.tone(other, 550, 2, QStringLiteral("libvorbis")));
+	QVERIFY(snurra_separation::kept(other).isEmpty());
+
+	/* Of the same start, cut shorter without a new encode: the same key,
+	 * and still not its stems, being 12 s short of them. */
+	const QString whole = work.filePath(QStringLiteral("music/whole.flac"));
+	QVERIFY(bench.noise(whole, 20));
+	QVERIFY(QFileInfo(whole).size() > 4 * 256 * 1024);
+	QCOMPARE(separate_now(whole), snurra_separation::kept_file(whole));
+	QCOMPARE(bench.runs(), 2);
+	const QString cut = work.filePath(QStringLiteral("elsewhere/cut.flac"));
+	QVERIFY(bench.run({ QStringLiteral("-i"), whole, QStringLiteral("-t"), QStringLiteral("8"), QStringLiteral("-c"), QStringLiteral("copy"), cut }));
+	QCOMPARE(snurra_separation::sound_key(cut), snurra_separation::sound_key(whole));
+	QVERIFY(snurra_separation::kept(cut).isEmpty());
+
+	/* Beside the music: retagged where it is, its stems its own still. */
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).setValue(QStringLiteral("scan/beside"), true);
+	const QString near = work.filePath(QStringLiteral("music/near.ogg"));
+	QVERIFY(bench.tone(near, 660, 2, QStringLiteral("libvorbis")));
+	const QString beside = snurra_separation::beside_file(near);
+	QCOMPARE(separate_now(near), beside);
+	QCOMPARE(bench.runs(), 3);
+	const qint64 near_size = QFileInfo(near).size();
+	const QString tagged = work.filePath(QStringLiteral("music/near-tagged.ogg"));
+	QVERIFY(bench.retag(near, tagged));
+	QVERIFY(QFile::remove(near) && QFile::rename(tagged, near));
+	QVERIFY(QFileInfo(near).size() != near_size);
+	QTRY_COMPARE_WITH_TIMEOUT(snurra_separation::kept(near), beside, snurra_separation::KEPT_CHECKED_MS + 3000);
+	QCOMPARE(bench.runs(), 3);
+	/* Its sound changed, though: made again, as before. */
+	QVERIFY(bench.tone(near, 770, 2, QStringLiteral("libvorbis")));
+	QTRY_VERIFY_WITH_TIMEOUT(snurra_separation::kept(near).isEmpty(), snurra_separation::KEPT_CHECKED_MS + 3000);
+#else
+	QSKIP("built without stems (CONFIG_SNURRA_STEMS)");
+#endif
+}
+
+/*
+ * The cache's stems removed only at a press (stems_cache.h): those no tune
+ * answers to -- their track not where it was, and no tune of the library
+ * or the music folder of their sound -- and, asked again, all of them;
+ * never one beside the music, and nothing at all by looking, by a menu
+ * opened, or by a question answered no.
+ */
+void video_test::stems_in_the_cache_are_removed_only_at_a_press() {
+#ifdef CONFIG_SNURRA_STEMS
+	if (m_ffmpeg.isEmpty()) QSKIP("no ffmpeg");
+	stems_bench bench(m_ffmpeg, m_dir.filePath(QStringLiteral("at-a-press")));
+	QVERIFY(bench.ready(false));
+	QDir &work = bench.work;
+	const QString music = snurra_music_folder();
+	QVERIFY(!music.isEmpty() && QDir().mkpath(music));
+
+	/* Each its own sound: a stays, b is deleted, c moved (and listed), d
+	 * moved into the music folder (not listed), e and f made before what
+	 * stems are of was written down -- e's tune stays, f's is deleted. */
+	QStringList tunes;
+	QStringList files;
+	for (int i = 0; i < 6; ++i) {
+		const QString tune = work.filePath(QStringLiteral("music/%1.ogg").arg(QChar(QLatin1Char(char('a' + i)))));
+		QVERIFY(bench.tone(tune, 440 + 110 * i, 2, QStringLiteral("libvorbis")));
+		QCOMPARE(separate_now(tune), snurra_separation::kept_file(tune));
+		tunes << tune;
+		files << snurra_separation::kept_file(tune);
+	}
+	QCOMPARE(bench.runs(), 6);
+	/* And one beside the music, which neither removal is of. */
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).setValue(QStringLiteral("scan/beside"), true);
+	const QString near = work.filePath(QStringLiteral("music/g.ogg"));
+	QVERIFY(bench.tone(near, 1200, 2, QStringLiteral("libvorbis")));
+	const QString beside = snurra_separation::beside_file(near);
+	QCOMPARE(separate_now(near), beside);
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).setValue(QStringLiteral("scan/beside"), false);
+
+	QVERIFY(QFile::remove(tunes[1]));
+	const QString c_moved = work.filePath(QStringLiteral("elsewhere/c moved.ogg"));
+	QVERIFY(QFile::rename(tunes[2], c_moved));
+	/* d goes into the music folder only once the decks' library, which
+	 * reads that folder and asks after its tunes' stems, is gone. */
+	const QString d_moved = QDir(music).filePath(QStringLiteral("stems-at-a-press-d.ogg"));
+	const auto restore = qScopeGuard([d_moved] { QFile::remove(d_moved); });
+	for (int i : { 4, 5 }) QVERIFY(QFile::remove(files[i] + QStringLiteral(".of")));
+	QVERIFY(QFile::remove(tunes[5]));
+	const QStringList library{ tunes[0], c_moved, tunes[4] };
+	auto there = [&](const QList<int> &which) {
+		for (int i = 0; i < files.size(); ++i)
+			if (QFileInfo::exists(files[i]) != which.contains(i)) return QStringLiteral("%1 %2").arg(files[i], QFileInfo::exists(files[i]) ? QStringLiteral("there") : QStringLiteral("gone"));
+		return QFileInfo::exists(beside) ? QString() : QStringLiteral("the stems beside the music gone");
+	};
+
+	/* Looked at in every way short of a press: nothing removed. The
+	 * moved ones are not asked for, so that only the press can learn
+	 * where they went. */
+	QCOMPARE(snurra_separation::kept(tunes[0]), files[0]);
+	QCOMPARE(snurra_separation::kept(tunes[4]), files[4]);
+	int count = 0;
+	QVERIFY(snurra_separation::cache_bytes(&count) > 0);
+	QCOMPARE(count, 6);
+	QCOMPARE(snurra_separation::cached().size(), qsizetype(6));
+	QCOMPARE(there({ 0, 1, 2, 3, 4, 5 }), QString());
+#ifdef CONFIG_SNURRA_DJ
+	{
+		/* The decks' library offers it on a right-click, and opening that
+		 * removes nothing. */
+		snurra_dj dj;
+		snurra_library *browser = dj.findChild<snurra_library *>();
+		QVERIFY(browser && browser->on_menu);
+		QMenu menu;
+		browser->on_menu(menu, { tunes[0] });
+		QMenu *cache = menu.findChild<QMenu *>(QStringLiteral("snurra-stems-cache"));
+		QVERIFY(cache);
+		QVERIFY2(cache->title().startsWith(QStringLiteral("Stems in the cache: 6 tune(s), ")), qPrintable(cache->title()));
+		QVERIFY(cache->findChild<QAction *>(QStringLiteral("snurra-stems-remove-unanswered")));
+		QVERIFY(cache->findChild<QAction *>(QStringLiteral("snurra-stems-remove-all")));
+	}
+	QCOMPARE(there({ 0, 1, 2, 3, 4, 5 }), QString());
+#endif
+	QVERIFY(QFile::rename(tunes[3], d_moved));
+
+	QWidget host;
+	auto press = [&](const char *action, const char *question) -> QMessageBox * {
+		QMenu menu;
+		snurra_stems_cache::add_menu(&menu, &host, [&] { return library; });
+		QAction *one = menu.findChild<QAction *>(QLatin1String(action));
+		if (!one || !one->isEnabled()) return nullptr;
+		one->trigger();
+		QMessageBox *box = nullptr;
+		(void)QTest::qWaitFor([&] { return (box = host.findChild<QMessageBox *>(QLatin1String(question))) != nullptr; }, 30000);
+		return box;
+	};
+	auto answer = [&](QMessageBox *box, QMessageBox::StandardButton with) {
+		const QString name = box->objectName();
+		box->button(with)->click();
+		return QTest::qWaitFor([&] { return host.findChild<QMessageBox *>(name) == nullptr; }, 5000);
+	};
+
+	/* Pressed, and answered no: nothing. */
+	QMessageBox *ask = press("snurra-stems-remove-unanswered", "snurra-stems-remove-unanswered-ask");
+	QVERIFY(ask);
+	QVERIFY2(ask->text().startsWith(QStringLiteral("Remove the stems of 2 tune(s) no tune here answers to")), qPrintable(ask->text()));
+	/* Named, a line each after the question, in no order of their own. */
+	QStringList named = ask->text().split(QLatin1Char('\n')).mid(2);
+	named.sort();
+	QCOMPARE(named, (QStringList{ QStringLiteral("b"), QStringLiteral("f") }));
+	QVERIFY(answer(ask, QMessageBox::Cancel));
+	QCOMPARE(there({ 0, 1, 2, 3, 4, 5 }), QString());
+
+	/* Answered yes: the two whose tunes are gone, and only they, their
+	 * folders with them. */
+	ask = press("snurra-stems-remove-unanswered", "snurra-stems-remove-unanswered-ask");
+	QVERIFY(ask);
+	QVERIFY(answer(ask, QMessageBox::Yes));
+	QTRY_VERIFY_WITH_TIMEOUT(host.findChild<QMessageBox *>(QStringLiteral("snurra-stems-removed")), 5000);
+	QVERIFY2(host.findChild<QMessageBox *>(QStringLiteral("snurra-stems-removed"))->text().startsWith(QStringLiteral("2 stem file(s) removed from the cache")),
+	         qPrintable(host.findChild<QMessageBox *>(QStringLiteral("snurra-stems-removed"))->text()));
+	QVERIFY(answer(host.findChild<QMessageBox *>(QStringLiteral("snurra-stems-removed")), QMessageBox::Ok));
+	QCOMPARE(there({ 0, 2, 3, 4 }), QString());
+	QVERIFY(!QFileInfo::exists(QFileInfo(files[1]).path()) && !QFileInfo::exists(QFileInfo(files[5]).path()));
+	/* The moved still found, as before. */
+	QCOMPARE(snurra_separation::kept(c_moved), files[2]);
+	QCOMPARE(snurra_separation::kept(d_moved), files[3]);
+	/* And none left to ask of. */
+	ask = press("snurra-stems-remove-unanswered", "snurra-stems-none-unanswered");
+	QVERIFY(ask);
+	QVERIFY(answer(ask, QMessageBox::Ok));
+	QCOMPARE(there({ 0, 2, 3, 4 }), QString());
+
+	/* All, answered no and then yes: the cache's, and not the one beside. */
+	ask = press("snurra-stems-remove-all", "snurra-stems-remove-all-ask");
+	QVERIFY(ask);
+	QVERIFY2(ask->text().startsWith(QStringLiteral("Remove all 4 stem file(s) in the cache")), qPrintable(ask->text()));
+	QVERIFY(answer(ask, QMessageBox::Cancel));
+	QCOMPARE(there({ 0, 2, 3, 4 }), QString());
+	ask = press("snurra-stems-remove-all", "snurra-stems-remove-all-ask");
+	QVERIFY(ask);
+	QVERIFY(answer(ask, QMessageBox::Yes));
+	QTRY_VERIFY_WITH_TIMEOUT(host.findChild<QMessageBox *>(QStringLiteral("snurra-stems-removed")), 5000);
+	QCOMPARE(there({}), QString());
+	QVERIFY(snurra_separation::cache_bytes(&count) == 0 && count == 0);
+	QCOMPARE(QDir(work.filePath(QStringLiteral("cache/stems"))).entryList(QDir::Dirs | QDir::NoDotAndDotDot | QDir::Hidden), QStringList());
+	QVERIFY(snurra_separation::kept(tunes[0]).isEmpty());
+	QCOMPARE(snurra_separation::kept(near), beside);
+	/* Nothing left, nothing offered. */
+	QVERIFY(!press("snurra-stems-remove-all", "snurra-stems-remove-all-ask"));
 #else
 	QSKIP("built without stems (CONFIG_SNURRA_STEMS)");
 #endif
