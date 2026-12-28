@@ -1,3 +1,24 @@
+snurra (0.53) unstable; urgency=medium
+
+  * On a phone, snurra rests behind other apps when nothing plays: its
+    timers stop, the library's scan waits and the sound output is held,
+    so Android no longer ends it for the processor it used there.
+  * A player's lanes draw curves for the EQ's three bands and the
+    filter along each track, played as they are drawn, kept with the
+    set and undone like any edit.
+  * A player's ruler takes a range, looped, and markers by name; a
+    track is split at the playhead and trimmed by its lower corners;
+    the snap's grid is chosen, from a bar to a sixteenth; lanes are
+    made higher, folded and scrolled past a screen, and their heights
+    kept with the set; a crossfade's fall has a handle of its own.
+  * The window's menu opens the decks by the key D.
+  * On a phone, the keyboard makes the window lower rather than moving
+    it off the top, and a held finger's menu comes on time.
+  * An embedding program can hold, start and seek what it plays, and
+    is told when it plays or stops.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Mon, 28 Dec 2026 04:14:44 +0100
+
 snurra (0.52) unstable; urgency=medium
 
   * A track's stems are kept beside it, in .snurra-stems, so they go
