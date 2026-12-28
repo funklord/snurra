@@ -2,6 +2,7 @@
 #include "snurra/clock.h"
 #include "snurra/in_window.h"
 
+#include "qtkit/qtkit_finger.h"
 #include "qtkit/qtkit_plain.h"
 
 #include <QAbstractButton>
@@ -780,13 +781,13 @@ protected:
 			m_at = press->position().toPoint();
 			m_since.start();
 			/* A finger's press on a list's rows comes from qtkit once
-			 * the finger has been still for half a second (or with its
-			 * lift, which stops this): the hold is that much along. */
-			constexpr int HOLD_MS = 600, HELD_BACK_MS = 500;
-			const QAbstractItemView *view = qobject_cast<const QAbstractItemView *>(watched->parent());
-			const bool held_back = press->source() != Qt::MouseEventNotSynthesized && view && view->viewport() == watched;
-			if (held_back) qCDebug(hold_log, "a finger's press on a list, held back by qtkit: its menu in %d ms", HOLD_MS - HELD_BACK_MS);
-			m_timer.start(held_back ? HOLD_MS - HELD_BACK_MS : HOLD_MS);
+			 * the finger has been still a while (or with its lift, which
+			 * stops this): qtkit says how long, and the hold is that much
+			 * along. 0 for a mouse and a press given at once. */
+			constexpr int HOLD_MS = 600;
+			const int down_ms = qBound(0, qtkit_finger_down_for(), HOLD_MS);
+			if (down_ms > 0) qCDebug(hold_log, "a finger's press %d ms down when given: its menu in %d ms", down_ms, HOLD_MS - down_ms);
+			m_timer.start(HOLD_MS - down_ms);
 			break;
 		}
 		case QEvent::MouseMove:
