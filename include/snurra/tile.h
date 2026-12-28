@@ -556,6 +556,17 @@ public:
 	QList<QPair<qint64, float>> automation(int curve) const {
 		return curve >= 0 && curve < SNURRA_AUTOMATIONS ? m_state.automation[curve] : QList<QPair<qint64, float>>();
 	}
+	/* What its waveform shows and edits (sec 3b, "Automation"): CURVE_NONE
+	 * seeks as ever, CURVE_LEVEL edits the envelope, a curve of
+	 * tile_state.h's shows and edits that. The window's, for a lane. */
+	static constexpr int CURVE_NONE = -2, CURVE_LEVEL = -1;
+	void show_curve(int which);
+	int curve_shown() const { return m_curve_shown; }
+	/* A curve's value as a height on the waveform, 0 to 1, and back: an
+	 * EQ part's -24 to +6 dB over all but its foot, which is a kill; the
+	 * filter's -1 to 1 over the whole. */
+	static double curve_height(int curve, float value);
+	static float curve_value(int curve, double height);
 	/* A fade in from silence, or out to it at the end, `length_us` of the
 	 * track long (0 none): equal power, as envelope points. */
 	void set_fade(bool in, qint64 length_us);
@@ -705,6 +716,8 @@ signals:
 	/* The crossfade's other half's handle pulled: its fall to end at
 	 * `end_us` of the track. */
 	void cross_requested(snurra_tile *tile, qint64 end_us, bool done);
+	/* A curve of its automation edited by hand on its waveform. */
+	void automation_edited(snurra_tile *tile, int curve);
 	void sync_requested(snurra_tile *tile);
 	/* Its level's slider taken by the hand, and let go: what takes a deck
 	 * out of a player's automation while held (project.md sec 3f). */
@@ -733,6 +746,8 @@ private:
 	void seek(qint64 position_us);
 	void tick();
 	void show_envelope();
+	void show_automation();
+	int m_curve_shown = CURVE_NONE;
 	void show_start();
 	void show_jumps();
 	int m_jump_size = 4;

@@ -483,6 +483,7 @@ private slots:
 	void the_size_grip_leaves_the_bottom_lanes_end_trim_handle();
 	void markers_go_with_their_tracks_between_windows();
 	void a_crossfades_other_half_has_a_handle_of_its_own();
+	void a_lanes_eq_and_filter_are_drawn_along_it_and_undone();
 	void a_lanes_strip_has_a_meter_and_a_pan();
 	void a_zoomed_set_has_an_overview_that_brings_the_view();
 	void the_timeline_zooms_about_the_pointer_and_scrolls();
@@ -2671,6 +2672,94 @@ void embed_test::lanes_are_sized_folded_and_scrolled_past_a_screen() {
 	QTRY_VERIFY2_WITH_TIMEOUT(down->value() > 0 && tiles.first()->y() < top_before, qPrintable(QStringLiteral("scrolled to %1").arg(down->value())), 2000);
 	down->setValue(down->maximum());
 	QTRY_VERIFY_WITH_TIMEOUT(tiles.last()->geometry().bottom() <= down->geometry().bottom() + 2 && tiles.last()->geometry().top() >= down->geometry().top(), 2000);
+}
+
+/*
+ * Automation of a lane's EQ and filter (the register of 2026-12-27, the
+ * holder's (1)): its strip's chooser shows the low part's curve on the
+ * lane's waveforms; a click puts a point where it is -- its height a dB,
+ * the foot a kill -- a drag moves one between its neighbours, as the
+ * level's envelope is drawn; each a step to undo; the filter's chosen from
+ * the window's menu, the top a high pass; the level's envelope left as it
+ * was.
+ */
+void embed_test::a_lanes_eq_and_filter_are_drawn_along_it_and_undone() {
+	const as_for_a_mouse mouse;
+	QTest::qWait(50);
+	snurra_node node;
+	snurra_tile_state a_state = placed(QStringLiteral("a"), 0, 0), b_state = placed(QStringLiteral("b"), 1, 0);
+	a_state.duration_us = b_state.duration_us = 8000000;
+	snurra_tile *a = node.add_tile(a_state);
+	node.add_tile(b_state);
+	node.move(0, 0);
+	node.resize(800, 300);
+	node.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&node));
+	QTRY_COMPARE_WITH_TIMEOUT(lane_strips(&node).size(), 2, 3000);
+	/* The low part's curve, from the strip's chooser. */
+	QToolButton *chooser = lane_strips(&node).first()->findChild<QToolButton *>(QStringLiteral("snurra-lane-curve"));
+	QVERIFY(chooser && chooser->isVisible() && chooser->menu());
+	QAction *low = nullptr;
+	for (QAction *one : chooser->menu()->actions())
+		if (one->objectName() == QStringLiteral("snurra-lane-curve-%1").arg(SNURRA_AUTO_LOW + 2)) low = one;
+	QVERIFY(low);
+	low->trigger();
+	QTRY_COMPARE_WITH_TIMEOUT(a->curve_shown(), int(SNURRA_AUTO_LOW), 2000);
+	QCOMPARE(chooser->text(), QStringLiteral("Low"));
+	QWidget *wave = waveform_of(a);
+	QVERIFY(wave);
+	const int h = wave->height();
+	auto y_of = [&](int curve, float value) { return int(std::lround((1 - snurra_tile::curve_height(curve, value)) * (h - 1))); };
+	auto seconds = [](const QList<QPair<qint64, float>> &points, int i) { return double(points.at(i).first) / 1e6; };
+	/* A point at 2 s, -12 dB; another at 6 s, a kill. */
+	QTest::mouseClick(wave, Qt::LeftButton, {}, QPoint(wave->width() / 4, y_of(SNURRA_AUTO_LOW, -12)));
+	QTRY_COMPARE_WITH_TIMEOUT(a->automation(SNURRA_AUTO_LOW).size(), 1, 2000);
+	QVERIFY2(std::abs(a->automation(SNURRA_AUTO_LOW).first().second + 12) < 1.5, qPrintable(QString::number(a->automation(SNURRA_AUTO_LOW).first().second)));
+	QTest::mouseClick(wave, Qt::LeftButton, {}, QPoint(wave->width() * 3 / 4, h - 1));
+	QTRY_COMPARE_WITH_TIMEOUT(a->automation(SNURRA_AUTO_LOW).size(), 2, 2000);
+	QCOMPARE(a->automation(SNURRA_AUTO_LOW).last().second, SNURRA_EQ_KILL);
+	QVERIFY(std::abs(seconds(a->automation(SNURRA_AUTO_LOW), 1) - 6) < 0.2);
+	/* The first dragged to 4 s, 0 dB. */
+	const QPoint from(wave->width() / 4, y_of(SNURRA_AUTO_LOW, -12)), to(wave->width() / 2, y_of(SNURRA_AUTO_LOW, 0));
+	QTest::mousePress(wave, Qt::LeftButton, {}, from);
+	QTest::mouseMove(wave, (from + to) / 2);
+	QTest::mouseMove(wave, to);
+	QTest::mouseRelease(wave, Qt::LeftButton, {}, to);
+	QTRY_VERIFY2_WITH_TIMEOUT(std::abs(seconds(a->automation(SNURRA_AUTO_LOW), 0) - 4) < 0.2, qPrintable(QString::number(seconds(a->automation(SNURRA_AUTO_LOW), 0))), 2000);
+	QVERIFY2(std::abs(a->automation(SNURRA_AUTO_LOW).first().second) < 1, qPrintable(QString::number(a->automation(SNURRA_AUTO_LOW).first().second)));
+	QVERIFY(a->envelope().isEmpty());
+	/* Undone in turn: the drag, the kill, the first point. */
+	node.setFocus();
+	QTest::keyClick(&node, Qt::Key_Z, Qt::ControlModifier);
+	QTRY_VERIFY_WITH_TIMEOUT(std::abs(seconds(a->automation(SNURRA_AUTO_LOW), 0) - 2) < 0.2, 2000);
+	QTest::keyClick(&node, Qt::Key_Z, Qt::ControlModifier);
+	QTRY_COMPARE_WITH_TIMEOUT(a->automation(SNURRA_AUTO_LOW).size(), 1, 2000);
+	QTest::keyClick(&node, Qt::Key_Z, Qt::ControlModifier | Qt::ShiftModifier);
+	QTRY_COMPARE_WITH_TIMEOUT(a->automation(SNURRA_AUTO_LOW).size(), 2, 2000);
+	/* The filter, from the window's menu over the track: the top a high pass. */
+	auto seen = std::make_shared<bool>(false);
+	QTimer::singleShot(200, [seen] {
+		QMenu *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+		if (!menu) return;
+		for (QAction *action : menu->findChildren<QAction *>())
+			if (action->objectName() == QStringLiteral("snurra-curve-%1").arg(SNURRA_AUTO_FILTER + 2) && !*seen) {
+				*seen = true;
+				action->trigger();
+			}
+		menu->close();
+	});
+	const QPoint over = wave->mapTo(&node, QPoint(wave->width() / 2, h / 2));
+	QContextMenuEvent asked(QContextMenuEvent::Mouse, over, node.mapToGlobal(over));
+	QCoreApplication::sendEvent(&node, &asked);
+	QVERIFY(*seen);
+	QTRY_COMPARE_WITH_TIMEOUT(a->curve_shown(), int(SNURRA_AUTO_FILTER), 2000);
+	QTest::mouseClick(wave, Qt::LeftButton, {}, QPoint(wave->width() / 2, 0));
+	QTRY_COMPARE_WITH_TIMEOUT(a->automation(SNURRA_AUTO_FILTER).size(), 1, 2000);
+	QVERIFY(a->automation(SNURRA_AUTO_FILTER).first().second > 0.95f);
+	QCOMPARE(a->automation(SNURRA_AUTO_LOW).size(), 2);
+	/* None: the waveform seeks again. */
+	node.show_lane_curve(0, snurra_tile::CURVE_NONE);
+	QCOMPARE(a->curve_shown(), int(snurra_tile::CURVE_NONE));
 }
 
 /*

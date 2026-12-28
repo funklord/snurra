@@ -71,6 +71,7 @@
 #include <QWindow>
 
 #include <algorithm>
+#include <iterator>
 
 #if SNURRA_XCB
 #include <xcb/xcb.h>
@@ -791,7 +792,9 @@ public:
 	snurra_lane_meter *meter;
 	QToolButton *fold;
 	QLabel *folded_name;
+	QToolButton *curve;   /* which curve the lane shows and edits */
 	std::function<void()> changed;   /* by the hand */
+	std::function<void(int which)> on_curve;
 	/* Folded or unfolded by the hand; its lower edge dragged so many
 	 * pixels down the screen (sec 3b, "Lanes' heights"). */
 	std::function<void(bool folded)> on_fold;
@@ -860,6 +863,30 @@ public:
 			if (changed) changed();
 		});
 		top->addWidget(pan);
+		/* Which curve its waveforms show and edit (sec 3b, "Automation"):
+		 * none, the level, the EQ's low, mid or high, or the filter --
+		 * Ableton's automation chooser in its track head. */
+		curve = new QToolButton(this);
+		curve->setObjectName(QStringLiteral("snurra-lane-curve"));
+		curve->setPopupMode(QToolButton::InstantPopup);
+		curve->setAutoRaise(!m_touch);
+		curve->setFocusPolicy(Qt::TabFocus);
+		curve->setAccessibleName(strip_said("The curve the lane shows and edits"));
+		curve->setToolTip(curve->accessibleName());
+		/* As high as the pan beside it, so the row is no higher. */
+		curve->setFixedHeight(m_touch ? snurra_tile::TOUCH : fontMetrics().height() + 4);
+		QMenu *curves = new QMenu(curve);
+		for (int which = snurra_tile::CURVE_NONE; which < SNURRA_AUTOMATIONS; ++which) {
+			QAction *one = curves->addAction(curve_name(which));
+			one->setObjectName(QStringLiteral("snurra-lane-curve-%1").arg(which + 2));
+			one->setCheckable(true);
+			connect(one, &QAction::triggered, this, [this, which] {
+				show_curve(which);
+				if (on_curve) on_curve(which);
+			});
+		}
+		curve->setMenu(curves);
+		top->addWidget(curve);
 		column->addLayout(top);
 		QHBoxLayout *row = new QHBoxLayout;
 		row->setSpacing(1);
@@ -916,6 +943,21 @@ public:
 		setFixedWidth(std::max(fontMetrics().averageCharWidth() * 16, sizeHint().width()));
 		setMouseTracking(true);
 	}
+	/* A curve's name: what the chooser says it shows. */
+	static QString curve_name(int which) {
+		switch (which) {
+		case snurra_tile::CURVE_LEVEL: return strip_said("Level", "a lane's curve");
+		case SNURRA_AUTO_LOW: return strip_said("Low", "a lane's curve: the EQ's");
+		case SNURRA_AUTO_MID: return strip_said("Mid", "a lane's curve: the EQ's");
+		case SNURRA_AUTO_HIGH: return strip_said("High", "a lane's curve: the EQ's");
+		case SNURRA_AUTO_FILTER: return strip_said("Filter", "a lane's curve");
+		default: return strip_said("None", "a lane's curve");
+		}
+	}
+	void show_curve(int which) {
+		curve->setText(which == snurra_tile::CURVE_NONE ? QStringLiteral("~") : curve_name(which));
+		for (QAction *one : curve->menu()->actions()) one->setChecked(one->objectName() == QStringLiteral("snurra-lane-curve-%1").arg(which + 2));
+	}
 	/* As the lane's first track says, the hand's signals held. */
 	void show_lane(const QString &title, int at, bool muted, bool soloed, int panned, bool folded) {
 		const QSignalBlocker hold_mute(mute), hold_solo(solo), hold_level(level), hold_pan(pan), hold_fold(fold);
@@ -947,6 +989,9 @@ protected:
 		const bool folded = fold->isChecked();
 		name->setVisible(room && !folded);
 		pan->setVisible(room && !folded);
+		/* The curve's chooser goes with them; the window's menu over a
+		 * track chooses it where the lane is too low. */
+		curve->setVisible(room && !folded);
 		folded_name->setText(folded_name->fontMetrics().elidedText(m_title, Qt::ElideRight, std::max(1, folded_name->width())));
 		name->setText(name->fontMetrics().elidedText(m_title, Qt::ElideRight, std::max(1, width() - 8)));
 	}
@@ -1006,6 +1051,7 @@ private:
 		if (folded) {
 			pan->hide();
 			name->hide();
+			curve->hide();
 		}
 	}
 	void say_pan() {
@@ -1562,6 +1608,11 @@ snurra_tile *snurra_node::add_tile(const snurra_tile_state &state, bool held) {
 		draw_range(mapFromGlobal(QPointF(from_x, 0)).x(), mapFromGlobal(QPointF(to_x, 0)).x(), done);
 	});
 	connect(tile, &snurra_tile::cross_requested, this, &snurra_node::cross_out);
+	connect(tile, &snurra_tile::automation_edited, this, [this](snurra_tile *edited_on, int curve) {
+		qCInfo(node_log, "%s: its automation's curve %d drawn, %lld points", qPrintable(QFileInfo(edited_on->state().source).fileName()), curve,
+		       (long long)edited_on->automation(curve).size());
+		edited("a lane's automation");
+	});
 	connect(tile, &snurra_tile::fade_set, this, [this](snurra_tile *fading, bool in, qint64 length_us, bool done) {
 		cross_fade(fading, in, length_us, done);
 		if (done) edited(in ? "a fade in" : "a fade out");
@@ -1877,7 +1928,10 @@ void snurra_node::lay_out_timeline() {
 	/* Each lane as high as its first track says, every track of it. */
 	for (int row : rows()) {
 		const QList<snurra_tile *> tiles = lane(row);
-		for (snurra_tile *tile : tiles) tile->set_lane_look(tiles.first()->lane_height(), tiles.first()->lane_folded());
+		for (snurra_tile *tile : tiles) {
+			tile->set_lane_look(tiles.first()->lane_height(), tiles.first()->lane_folded());
+			tile->show_curve(tiles.first()->curve_shown());
+		}
 	}
 	for (const span_t &span : spans) {
 		const int lane = 3 * span.tile->row();
@@ -1956,6 +2010,8 @@ bool snurra_node::strips_wanted() const {
 		if (first->lane_muted() || first->lane_solo() || first->lane_level() != 100 || first->lane_pan() != 0) return true;
 		/* Folded, or as high as a hand made it: its strip is the way back. */
 		if (first->lane_folded() || first->lane_height() != 0) return true;
+		/* A curve shown: its chooser is the way back. */
+		if (first->curve_shown() != snurra_tile::CURVE_NONE) return true;
 	}
 	return false;
 }
@@ -1976,12 +2032,17 @@ void snurra_node::update_strips() {
 			const QList<int> order = rows();
 			if (index < order.size()) size_lane(order.at(index), pixels, done);
 		};
+		strip->on_curve = [this, index](int which) {
+			const QList<int> order = rows();
+			if (index < order.size()) show_lane_curve(order.at(index), which);
+		};
 		m_strips << strip;
 	}
 	const QList<int> order = rows();
 	for (int i = 0; i < m_strips.size(); ++i) {
 		const snurra_tile *first = lane(order.at(i)).first();
 		m_strips.at(i)->show_lane(first->title(), first->lane_level(), first->lane_muted(), first->lane_solo(), first->lane_pan(), first->lane_folded());
+		m_strips.at(i)->show_curve(first->curve_shown());
 	}
 	const int room = shown && !m_strips.isEmpty() ? m_strips.first()->width() + 2 : 0;
 	if (shown != !m_strip_room->isHidden()) {
@@ -3750,6 +3811,20 @@ void snurra_node::fold_lane(int row, bool folded) {
 }
 
 /*
+ * A lane's curve shown and edited on its waveforms (sec 3b, "Automation"):
+ * none, the level's envelope, or a curve of its automation -- every track
+ * of the lane, as its look is. A view, not an edit: no step to undo.
+ */
+void snurra_node::show_lane_curve(int row, int which) {
+	const QList<snurra_tile *> tiles = lane(row);
+	if (tiles.isEmpty()) return;
+	for (snurra_tile *tile : tiles) tile->show_curve(which);
+	qCInfo(node_log, "lane %d shows %s", row, which == snurra_tile::CURVE_NONE ? "no curve" : qPrintable(snurra_lane_strip::curve_name(which)));
+	update_strips();
+	reshape();
+}
+
+/*
  * No taller than the screen (the evaluation of 2026-12-24: a screen's
  * worth of lanes grew the window past the screen, and the lanes below it
  * could not be reached): the lanes' room as much of the screen as the bar,
@@ -5464,6 +5539,19 @@ void snurra_node::contextMenuEvent(QContextMenuEvent *event) {
 		}
 #ifdef CONFIG_SNURRA_STEMS
 		/* A plain track's own file into its stems (sec 3e, step 2). */
+		/* Its lane's curve shown and edited: where a lone track has no
+		 * strip to choose it on. */
+		QMenu *curves = menu.addMenu(tr("Show and edit", "a lane's curve"));
+		curves->setObjectName(QStringLiteral("snurra-curve-menu"));
+		for (int which = snurra_tile::CURVE_NONE; which < SNURRA_AUTOMATIONS; ++which) {
+			QAction *one = curves->addAction(snurra_lane_strip::curve_name(which));
+			one->setObjectName(QStringLiteral("snurra-curve-%1").arg(which + 2));
+			one->setCheckable(true);
+			one->setChecked(over->curve_shown() == which);
+			connect(one, &QAction::triggered, this, [this, over, which] {
+				if (over) show_lane_curve(over->row(), which);
+			});
+		}
 		if (QFileInfo(over->state().source).isFile() && snurra_stem_names(over->state().source).isEmpty()) {
 			const bool kept = !snurra_separation::kept(over->state().source).isEmpty();
 			const bool can = kept || !snurra_separation::program().isEmpty();
@@ -6722,6 +6810,7 @@ snurra_node::arrangement_t snurra_node::arrangement() const {
 		one.lane_pan = tile->lane_pan();
 		one.lane_height = tile->lane_height();
 		one.lane_folded = tile->lane_folded();
+		for (int curve = 0; curve < SNURRA_AUTOMATIONS; ++curve) one.automation[curve] = tile->automation(curve);
 		made.tracks << one;
 	}
 	for (auto it = m_crossed.cbegin(); it != m_crossed.cend(); ++it) made.crossed << qMakePair(QPointer<snurra_tile>(it.key()), it.value());
@@ -6783,6 +6872,7 @@ bool snurra_node::restore(const arrangement_t &to) {
 		if (tile->state().end_us != one.end_us) tile->set_end_us(one.end_us);
 		tile->set_lane_look(one.lane_height, one.lane_folded);
 		tile->set_envelope(one.envelope);
+		for (int curve = 0; curve < SNURRA_AUTOMATIONS; ++curve) tile->set_automation(curve, one.automation[curve]);
 	}
 	for (const arrangement_t::track_t &one : to.tracks) {
 		snurra_tile *tile = by_id.value(one.id);
@@ -6828,7 +6918,8 @@ void snurra_node::edited(const char *what) {
 			const arrangement_t::track_t &x = a.tracks.at(i), &y = b.tracks.at(i);
 			if (x.id != y.id || x.row != y.row || x.column != y.column || x.lane_start_us != y.lane_start_us || x.overlap_us != y.overlap_us
 			    || x.from_us != y.from_us || x.end_us != y.end_us || x.lane_height != y.lane_height || x.lane_folded != y.lane_folded
-			    || x.envelope != y.envelope || x.lane_level != y.lane_level || x.lane_muted != y.lane_muted || x.lane_solo != y.lane_solo || x.lane_pan != y.lane_pan)
+			    || x.envelope != y.envelope || !std::equal(std::begin(x.automation), std::end(x.automation), std::begin(y.automation))
+			    || x.lane_level != y.lane_level || x.lane_muted != y.lane_muted || x.lane_solo != y.lane_solo || x.lane_pan != y.lane_pan)
 				return false;
 		}
 		return true;

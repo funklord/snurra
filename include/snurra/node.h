@@ -429,6 +429,7 @@ private:
 			int lane_pan = 0;
 			int lane_height = 0;
 			bool lane_folded = false;
+			QList<QPair<qint64, float>> automation[SNURRA_AUTOMATIONS];
 		};
 		QList<track_t> tracks;
 		QList<QPair<QPointer<snurra_tile>, crossing_t>> crossed;

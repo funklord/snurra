@@ -479,6 +479,26 @@ public:
 		update();
 	}
 	std::function<void(const QList<QPointF> &)> on_envelope;
+	/*
+	 * A curve of the lane's automation shown over it, and edited in place
+	 * of the envelope while editing (sec 3b, "Automation"): `kind` a
+	 * curve of tile_state.h's, -1 none; its points as the envelope's, a
+	 * fraction of the track across and 0 to 1 up, `neutral` the height
+	 * where it changes nothing -- drawn there where it has no points.
+	 * Each change ends with on_curve.
+	 */
+	void set_curve(int kind, const QList<QPointF> &points, double neutral) {
+		m_curve_kind = kind;
+		m_curve = kind >= 0 ? points : QList<QPointF>();
+		m_curve_neutral = neutral;
+		update();
+	}
+	int curve_kind() const { return m_curve_kind; }
+	std::function<void(int kind, const QList<QPointF> &)> on_curve;
+	/* What a press edits: the curve shown, else the envelope. */
+	QList<QPointF> &edited() { return m_curve_kind >= 0 ? m_curve : m_envelope; }
+	/* How near a press takes a point. */
+	static double grab() { return GRAB; }
 
 	/*
 	 * Fades by hand (the holder, 2026-12-23: "No way to do envelopes and
@@ -843,7 +863,50 @@ protected:
 		return found;
 	}
 
+	/* The automation's curve shown, amber over the waveform, its points
+	 * boxed while it is edited; flat at its neutral where it has none. */
+	void paint_curve(QPainter &painter) {
+		if (m_curve_kind < 0) return;
+		const QColor amber = snurra_mark_on(QColor(255, 150, 0), palette().color(QPalette::Window), 3.0);
+		QPen pen(amber);
+		pen.setWidthF(1.5);
+		painter.setPen(pen);
+		QPolygonF line;
+		if (m_curve.isEmpty()) {
+			line << to_widget(QPointF(0, m_curve_neutral)) << to_widget(QPointF(1, m_curve_neutral));
+		} else {
+			line << to_widget(QPointF(0, m_curve.first().y()));
+			for (const QPointF &point : m_curve) line << to_widget(point);
+			line << to_widget(QPointF(1, m_curve.last().y()));
+		}
+		painter.setBrush(Qt::NoBrush);
+		painter.drawPolyline(line);
+		if (!m_editing) return;
+		painter.setBrush(amber);
+		const double side = 6;
+		for (const QPointF &point : m_curve) painter.drawRect(QRectF(to_widget(point) - QPointF(side / 2, side / 2), QSizeF(side, side)));
+	}
+
 	void paint_envelope() {
+		if (m_curve_kind >= 0) {
+			/* The curve is what is edited: the envelope shown under it, as
+			 * a line alone. */
+			QPainter painter(this);
+			painter.setRenderHint(QPainter::Antialiasing);
+			if (!m_envelope.isEmpty()) {
+				QPen pen(palette().color(QPalette::Link));
+				pen.setWidthF(1);
+				painter.setPen(pen);
+				QPolygonF line;
+				line << to_widget(QPointF(0, m_envelope.first().y()));
+				for (const QPointF &point : m_envelope) line << to_widget(point);
+				line << to_widget(QPointF(1, m_envelope.last().y()));
+				painter.drawPolyline(line);
+			}
+			paint_handles(painter);
+			paint_curve(painter);
+			return;
+		}
 		if (m_envelope.isEmpty() && !m_editing) {
 			if (m_handles) {
 				QPainter painter(this);
@@ -1022,14 +1085,18 @@ protected:
 		if (event->button() != Qt::LeftButton) return;
 		const QPointF at = event->position();
 		m_grabbed = -1;
-		for (int i = 0; i < m_envelope.size(); ++i)
-			if (QLineF(to_widget(m_envelope.at(i)), at).length() <= GRAB)
+		QList<QPointF> &points = edited();
+		double nearest = grab() + 0.5;
+		for (int i = 0; i < points.size(); ++i)
+			if (const double far = QLineF(to_widget(points.at(i)), at).length(); far < nearest) {
+				nearest = far;
 				m_grabbed = i;
+			}
 		if (m_grabbed < 0) {
 			const QPointF point = from_widget(at);
 			m_grabbed = 0;
-			while (m_grabbed < m_envelope.size() && m_envelope.at(m_grabbed).x() <= point.x()) ++m_grabbed;
-			m_envelope.insert(m_grabbed, point);
+			while (m_grabbed < points.size() && points.at(m_grabbed).x() <= point.x()) ++m_grabbed;
+			points.insert(m_grabbed, point);
 		}
 		update();
 	}
@@ -1089,16 +1156,17 @@ protected:
 			         !(event->modifiers() & Qt::ShiftModifier));
 			return;
 		}
-		if (!m_editing || m_grabbed < 0 || m_grabbed >= m_envelope.size()) return;
+		QList<QPointF> &points = edited();
+		if (!m_editing || m_grabbed < 0 || m_grabbed >= points.size()) return;
 		const QPointF at = event->position();
 		/* Out of the waveform by more than a grab's reach: it goes, shown
 		 * gone, and comes back if dragged in again before the release. */
 		m_outside = !rect().adjusted(-GRAB * 3, -GRAB * 3, GRAB * 3, GRAB * 3).contains(at.toPoint());
 		QPointF point = from_widget(at);
-		const double low = m_grabbed > 0 ? m_envelope.at(m_grabbed - 1).x() : 0.0;
-		const double high = m_grabbed + 1 < m_envelope.size() ? m_envelope.at(m_grabbed + 1).x() : 1.0;
+		const double low = m_grabbed > 0 ? points.at(m_grabbed - 1).x() : 0.0;
+		const double high = m_grabbed + 1 < points.size() ? points.at(m_grabbed + 1).x() : 1.0;
 		point.setX(qBound(low, point.x(), high));
-		m_envelope[m_grabbed] = point;
+		points[m_grabbed] = point;
 		update();
 	}
 
@@ -1163,11 +1231,16 @@ protected:
 			return;
 		}
 		if (!m_editing || m_grabbed < 0) return;
-		if (m_outside && m_grabbed < m_envelope.size()) m_envelope.removeAt(m_grabbed);
+		QList<QPointF> &points = edited();
+		if (m_outside && m_grabbed < points.size()) points.removeAt(m_grabbed);
 		m_grabbed = -1;
 		m_outside = false;
 		update();
-		if (on_envelope) on_envelope(m_envelope);
+		if (m_curve_kind >= 0) {
+			if (on_curve) on_curve(m_curve_kind, m_curve);
+		} else if (on_envelope) {
+			on_envelope(m_envelope);
+		}
 	}
 
 private:
@@ -1212,6 +1285,9 @@ private:
 	double m_beat_period = 0;   /* fractions of the track; 0: no grid */
 	static constexpr double GRAB = 6;   /* pixels: how near a press takes a point */
 	QList<QPointF> m_envelope;
+	QList<QPointF> m_curve;      /* set_curve */
+	int m_curve_kind = -1;
+	double m_curve_neutral = 0.5;
 	QString m_note;
 	double m_cue_at = -1;
 	QList<double> m_hot_at;
@@ -2299,7 +2375,17 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 	connect(close, &QToolButton::clicked, this, [this] { emit close_requested(this); });
 	connect(m_pull, &QToolButton::toggled, this, &snurra_tile::set_controls);
 	connect(m_play, &QToolButton::toggled, this, &snurra_tile::request_playing);
-	connect(m_shape, &QToolButton::toggled, this, [this](bool on) { m_waveform->set_editing(on); });
+	connect(m_shape, &QToolButton::toggled, this, [this](bool on) {
+		/* A lane's curve shown is edited whatever the button says. */
+		if (m_curve_shown == CURVE_NONE || m_curve_shown == CURVE_LEVEL) m_waveform->set_editing(on || m_curve_shown == CURVE_LEVEL);
+	});
+	m_waveform->on_curve = [this](int kind, const QList<QPointF> &points) {
+		QList<QPair<qint64, float>> curve;
+		for (const QPointF &point : points)
+			curve << qMakePair(qint64(point.x() * double(m_state.duration_us)), curve_value(kind, point.y()));
+		set_automation(kind, curve);
+		emit automation_edited(this, kind);
+	};
 	m_waveform->on_fade = [this](bool in, double fraction, bool done) {
 		/* Of what is shown: a start trimmed is not faded over. */
 		const qint64 length = qint64(fraction * double(shown_us()));
@@ -4491,6 +4577,49 @@ void snurra_tile::set_automation(int curve, const QList<QPair<qint64, float>> &p
 	for (const auto &point : kept) frames.emplace_back(us_to_frames(point.first, m_deck->rate()), point.second);
 	m_deck->set_automation(curve, frames);
 	qCDebug(tile_log, "%s: its automation %d has %lld points", qPrintable(QFileInfo(m_state.source).fileName()), curve, (long long)kept.size());
+	if (curve == m_curve_shown) show_automation();
+}
+
+double snurra_tile::curve_height(int curve, float value) {
+	if (curve == SNURRA_AUTO_FILTER) return (std::clamp(double(value), -1.0, 1.0) + 1) / 2;
+	if (value <= SNURRA_EQ_KILL) return 0;
+	return 0.02 + 0.98 * (std::clamp(double(value), -24.0, 6.0) + 24) / 30;
+}
+
+float snurra_tile::curve_value(int curve, double height) {
+	height = std::clamp(height, 0.0, 1.0);
+	if (curve == SNURRA_AUTO_FILTER) {
+		/* Near the middle is the middle: none, exactly. */
+		const double position = 2 * height - 1;
+		return std::abs(position) < 0.02 ? 0.0f : float(position);
+	}
+	if (height < 0.02) return SNURRA_EQ_KILL;
+	const double db = -24 + (height - 0.02) / 0.98 * 30;
+	/* Within a quarter dB of none is none, so a point put back lands. */
+	return std::abs(db) < 0.25 ? 0.0f : float(db);
+}
+
+void snurra_tile::show_curve(int which) {
+	if (which < CURVE_NONE || which >= SNURRA_AUTOMATIONS) which = CURVE_NONE;
+	if (which == m_curve_shown) return;
+	m_curve_shown = which;
+	qCDebug(tile_log, "%s: shows %s", qPrintable(QFileInfo(m_state.source).fileName()),
+	        which == CURVE_NONE ? "no curve" : which == CURVE_LEVEL ? "its level" : "a curve of its automation");
+	show_automation();
+	m_waveform->set_editing(which != CURVE_NONE || (m_shape && m_shape->isChecked()));
+}
+
+/* The curve shown, as heights on its waveform. */
+void snurra_tile::show_automation() {
+	if (m_curve_shown < 0) {
+		m_waveform->set_curve(-1, {}, 0);
+		return;
+	}
+	QList<QPointF> points;
+	if (m_state.duration_us > 0)
+		for (const auto &point : m_state.automation[m_curve_shown])
+			points << QPointF(double(point.first) / double(m_state.duration_us), curve_height(m_curve_shown, point.second));
+	m_waveform->set_curve(m_curve_shown, points, curve_height(m_curve_shown, 0));
 }
 
 void snurra_tile::set_overlap_us(qint64 us) {
@@ -5209,6 +5338,7 @@ void snurra_tile::tick() {
 		m_position->setRange(0, int(qMax<qint64>(1, m_state.duration_us / 100000)));
 		show_start();
 		show_envelope();
+		show_automation();
 		show_cue();
 		show_chapters();
 		show_hot_cues();

@@ -2237,11 +2237,25 @@ a phone could never identify). **Identify**, a button in the
     (sec 3f) take it with the track's state and from a following window's
     CHANGE. On the wire with the state, so a handover between this build
     and an older one fails, as with the strips.
+    **Shown and edited per lane**: the strip's chooser ("~", or
+    the curve's name), and "Show and edit" in the window's menu over a
+    track for a lone one, chooses none, the level, Low, Mid, High or
+    Filter; a curve chosen is drawn amber over the lane's waveforms, its
+    neutral a flat line, and the waveforms edit it -- a press puts a
+    point or takes the nearest, a drag moves it between its neighbours,
+    a drag out of the waveform takes it away, Audacity's envelope tool as
+    the level's -- seeking left to the ruler meanwhile. "Level" is the
+    envelope by the same hand, the panel's envelope button no longer
+    needed for it. A view, not an edit: the chooser is no step to undo;
+    each curve drawn is (`automation_edited`, in the arrangement's steps)
+    (`a_lanes_eq_and_filter_are_drawn_along_it_and_undone`; with the edit
+    not kept as a step, the first undo leaves the drag).
   **Open, ranked (the comparison's gaps in this window, each with its
   cost in the dirigent sizes; 2026-12-27, the six above it taken):**
   (1) automation of the EQ and filter along the lane, as the level's
   envelope is (8) -- the holder's, as it changes what the window is:
-  heard since 2026-12-28 (above), not yet drawn;
+  heard and drawn since 2026-12-28 (above), not yet kept in the
+  set's file;
   (2) the lanes' heights and folds in the set's file (1), done
   2026-12-28 (above); (3) the
   crossfade's other half a handle of its own (above, "Not yet"). The
