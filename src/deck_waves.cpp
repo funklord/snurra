@@ -3,6 +3,7 @@
 #include "snurra/controls.h"
 #include "snurra/tile.h"
 #include "snurra/wave_style.h"
+#include "snurra/motion.h"
 
 #include <QContextMenuEvent>
 #include <QHash>
@@ -104,6 +105,9 @@ snurra_deck_waves::snurra_deck_waves(QWidget *parent) : snurra_drawn(parent) {
 		m_stale = false;
 	});
 	frame->start();
+	/* And only while something moves (motion.h): sixty looks a second at
+	 * decks standing still were most of what an idle window did. */
+	snurra_motion::shared().follow(frame);
 	setCursor(Qt::OpenHandCursor);
 	/* For the grid edit's keys: Tab reaches it, and the mode gives it
 	 * the focus; a click does not, so a scratch leaves the view's keys

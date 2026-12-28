@@ -1,5 +1,6 @@
 #include "snurra/embed.h"
 #include "snurra/traktor_s4.h"
+#include "snurra/motion.h"
 #if SNURRA_GL
 #include "snurra/video_gl.h"
 #endif
@@ -274,6 +275,9 @@ public:
 			tempo->blockSignals(false);
 		});
 		follow->start();
+		/* A tempo moves by a hand, a controller or a sync: only while
+		 * something does (motion.h). */
+		snurra_motion::shared().follow(follow);
 		/* Its head, as Traktor's (sec 3f step 2): what plays, its tempo,
 		 * key and time left, play, cue and sync. */
 		head = new snurra_deck_head(name.isEmpty() ? 0 : name.at(0).toLatin1() - 'A', this);
@@ -634,6 +638,7 @@ public:
 		setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
 		m_tick.setInterval(100);
 		QObject::connect(&m_tick, &QTimer::timeout, this, [this] { update(); });
+		snurra_motion::shared().follow(&m_tick);
 	}
 	void set_channels(int channels) {
 		const int line = fontMetrics().height() + 2;
@@ -695,6 +700,7 @@ public:
 		setCursor(Qt::PointingHandCursor);
 		hide();
 		connect(&m_tick, &QTimer::timeout, this, [this] { update(); });
+		snurra_motion::shared().follow(&m_tick);
 	}
 	/* The preview's deck, or none: hidden. */
 	void show_for(snurra_deck *deck, const QString &path) {
@@ -4008,6 +4014,8 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 		keeping->setInterval(250);
 		connect(keeping, &QTimer::timeout, this, [this] { d->keep_to_input(); });
 		keeping->start();
+		/* Only a deck playing is kept to the input: it moves (motion.h). */
+		snurra_motion::shared().follow(keeping);
 		d->name_master();
 		/* The master's beat kept on the leading deck's, while it has any
 		 * effect: a few times a second is near enough for its phase,
@@ -4022,6 +4030,7 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 			d->engine->set_master_beat(at, seconds);
 		});
 		beat->start();
+		snurra_motion::shared().follow(beat);
 	}
 	/* The browser marks what mixes with the deck heard most (as
 	 * rekordbox's and Mixxx's do): its key as it plays now, shifted or
@@ -4034,6 +4043,20 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 	going->setInterval(150);
 	connect(going, &QTimer::timeout, this, [this] { d->show_going(); });
 	going->start();
+	/* What these show changes as something plays, or at a press: with
+	 * nothing moving they look no more (motion.h). And what moves here
+	 * beyond the tiles, which say so themselves: a set mixed, a tune
+	 * previewed, the input listened to, stems being made. */
+	snurra_motion::shared().follow(match);
+	snurra_motion::shared().follow(going);
+	snurra_motion::shared().moves_while(this, [this] {
+		if (mixing() || !d->previewing.isEmpty()) return true;
+		if (d->input && d->input->listening()) return true;
+#ifdef CONFIG_SNURRA_STEMS
+		if (!d->separating.isEmpty()) return true;
+#endif
+		return false;
+	});
 	connect(d->crossfader, &QSlider::valueChanged, this, [this](int value) {
 		d->position = value / 100.0;
 		d->apply_crossfader();

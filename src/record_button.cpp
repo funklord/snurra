@@ -23,6 +23,7 @@
 
 #include "snurra/engine.h"
 #include "snurra/recording.h"
+#include "snurra/motion.h"
 
 namespace {
 
@@ -64,6 +65,14 @@ snurra_record_button::snurra_record_button(std::function<snurra_engine *(bool ma
 	look->setInterval(200);
 	connect(look, &QTimer::timeout, this, &snurra_record_button::show_state);
 	look->start();
+	/* Its time counts while a recording goes, which moves (motion.h);
+	 * one begun by a controller wakes it as a press does. */
+	snurra_motion::shared().follow(look);
+	snurra_motion::shared().moves_while(this, [this] {
+		snurra_engine *engine = m_engine ? m_engine(false) : nullptr;
+		const snurra_recording *recording = engine ? engine->recording_made() : nullptr;
+		return recording && recording->going();
+	});
 }
 
 /* One width for its word and its time: nothing beside it moves. */

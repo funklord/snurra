@@ -8,6 +8,7 @@
 #include <QToolButton>
 
 #include "snurra/controls.h"
+#include "snurra/motion.h"
 
 #include <cmath>
 
@@ -145,13 +146,25 @@ snurra_voice_panel::snurra_voice_panel(std::function<snurra_voice_follower *()> 
 	looks->setInterval(100);
 	connect(looks, &QTimer::timeout, this, &snurra_voice_panel::show_making);
 	looks->start();
+	/* A voice is read only for a follower on, with a deck playing
+	 * (motion.h); and while a person's voice reads the words it moves,
+	 * so the bar goes when the reading ends. */
+	snurra_motion::shared().follow(looks);
+	snurra_motion::shared().moves_while(this, [this] {
+		if (choice() < SNURRA_VOICE_KINDS || !on() || !m_follower) return false;
+		const snurra_voice_follower *one = m_follower();
+		return one && one->on() && one->person_making();
+	});
 }
 
 /* The bar while a person's voice reads the words; where it could not, the
  * words say why when pointed at. */
 void snurra_voice_panel::show_making() {
-	snurra_voice_follower *one = m_follower ? m_follower() : nullptr;
 	const bool person = choice() >= SNURRA_VOICE_KINDS;
+	/* Asked only of a person's voice switched on: asking makes the
+	 * follower, and with it a sound in the engine, which then never held
+	 * its output with nothing loaded (project.md #front-still). */
+	snurra_voice_follower *one = person && on() && m_follower ? m_follower() : nullptr;
 	const bool making = person && one && one->on() && one->person_making();
 	if (making) {
 		m_making->setGeometry(m_words->rect());

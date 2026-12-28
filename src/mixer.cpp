@@ -12,6 +12,7 @@
 #include "snurra/engine.h"
 #include "snurra/headroom_dialog.h"
 #include "snurra/deck.h"
+#include "snurra/motion.h"
 
 #include <QProgressBar>
 
@@ -65,6 +66,8 @@ snurra_mixer::snurra_mixer(QWidget *parent) : QWidget(parent) {
 		if (isVisible()) refresh();
 	});
 	tick->start();
+	/* Meters and faders seen move only while something does (motion.h). */
+	snurra_motion::shared().follow(tick);
 	m_spectrum_chosen = snurra_spectrum_chosen();
 	m_spectrum_timer = new QTimer(this);
 	m_spectrum_timer->setInterval(33);
@@ -72,6 +75,7 @@ snurra_mixer::snurra_mixer(QWidget *parent) : QWidget(parent) {
 		if (isVisible()) spectrum_tick();
 	});
 	if (spectrum_shown() == QLatin1String("full")) m_spectrum_timer->start();
+	snurra_motion::shared().follow(m_spectrum_timer);
 	/* The view it was made in: its width says whether there is room,
 	 * wherever a layout puts the mixer inside it (layout.h). */
 	m_room = parent;

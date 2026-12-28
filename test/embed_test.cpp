@@ -130,6 +130,7 @@
 #include "snurra/arrange.h"
 #include "snurra/fill.h"
 #include "snurra/follower_rack.h"
+#include "snurra/motion.h"
 #endif
 #include "snurra/beats.h"
 #include "snurra/midi.h"
@@ -232,6 +233,8 @@ private slots:
 	void the_control_moved_is_told_from_the_noise();
 	void a_controller_learned_by_holding_moves_the_deck();
 	void the_decks_keys_play_the_deck_they_name();
+	void an_idle_window_runs_no_timer_and_draws_nothing();
+	void an_engine_with_nothing_to_sound_holds_its_output();
 	void a_key_typed_into_the_search_is_the_searchs();
 	void a_deck_key_chosen_is_written_and_one_left_is_not();
 	void a_deck_key_the_build_moves_reaches_who_left_it();
@@ -7762,6 +7765,141 @@ static void hold_key(QWidget *widget, Qt::Key key, Qt::KeyboardModifiers modifie
 	QApplication::sendEvent(widget, &release);
 }
 #endif
+
+/* What runs and what is drawn while it watches: repeating timers by
+ * their interval and parent, paints by the widget's class and name. */
+class idle_watch : public QObject {
+public:
+	QStringList timers, paints;
+	idle_watch() { qApp->installEventFilter(this); }
+	~idle_watch() override { qApp->removeEventFilter(this); }
+	static QString name_of(const QObject *one) {
+		if (!one) return QStringLiteral("nothing");
+		return QString::fromLatin1(one->metaObject()->className()) + (one->objectName().isEmpty() ? QString() : QLatin1Char('#') + one->objectName());
+	}
+	bool eventFilter(QObject *watched, QEvent *event) override {
+		if (event->type() == QEvent::Timer) {
+			const QTimer *timer = qobject_cast<QTimer *>(watched);
+			if (timer && !timer->isSingleShot()) timers << QStringLiteral("%1 ms under %2").arg(timer->interval()).arg(name_of(timer->parent()));
+		} else if (event->type() == QEvent::Paint && watched->isWidgetType()) {
+			paints << name_of(watched);
+		}
+		return false;
+	}
+	static QString said(const QStringList &all) {
+		QStringList some = all;
+		some.removeDuplicates();
+		return QStringLiteral("%1 in all: %2").arg(all.size()).arg(some.mid(0, 12).join(QStringLiteral("; ")));
+	}
+};
+
+/*
+ * A display's timer runs only while its source moves (project.md
+ * #front-still): a window of decks with nothing loaded and nothing
+ * playing runs no repeating timer of snurra's own and draws nothing,
+ * where some twenty looked at what had not moved, 2400 times in ten
+ * seconds, and a blinking cursor had the window drawn twice a second.
+ * Loaded, it is drawn; played, its waveforms move; stopped and read, it
+ * is still again.
+ */
+void embed_test::an_idle_window_runs_no_timer_and_draws_nothing() {
+#ifdef CONFIG_SNURRA_DJ
+	QTemporaryDir dir;
+	snurra_motion &motion = snurra_motion::shared();
+	/* The search's cursor stands after a moment, as after GTK's ten
+	 * seconds without a key or a press. */
+	motion.set_blink_for(300);
+	auto blink_as_before = qScopeGuard([&motion] { motion.set_blink_for(10000); });
+	snurra_dj dj;
+	dj.resize(1400, 900);
+	dj.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&dj));
+	QTRY_VERIFY_WITH_TIMEOUT(motion.still(), 10000);
+	QTest::qWait(400);
+	{
+		idle_watch watch;
+		QTest::qWait(2000);
+		QVERIFY2(watch.timers.isEmpty(), qPrintable(QStringLiteral("timers ran: ") + idle_watch::said(watch.timers)));
+		QVERIFY2(watch.paints.isEmpty(), qPrintable(QStringLiteral("drawn: ") + idle_watch::said(watch.paints)));
+	}
+	/* Loaded: drawn, its displays going while it is read. */
+	snurra_media media;
+	media.path = dir.filePath(QStringLiteral("tune.wav"));
+	{
+		QFile file(media.path);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav(60 * 48000));
+	}
+	snurra_tile *tile = nullptr;
+	{
+		idle_watch watch;
+		QVERIFY(dj.load(0, media));
+		tile = deck_tile(dj, 0);
+		QVERIFY(tile);
+		QVERIFY(!motion.still());
+		QTRY_VERIFY_WITH_TIMEOUT(tile->deck()->opened(), 5000);
+		QTRY_VERIFY(!watch.paints.isEmpty());
+		QVERIFY(!watch.timers.isEmpty());
+	}
+	/* Read and standing: still again, and nothing drawn. */
+	QTRY_VERIFY_WITH_TIMEOUT(motion.still(), 15000);
+	{
+		idle_watch watch;
+		QTest::qWait(1000);
+		QVERIFY2(watch.timers.isEmpty(), qPrintable(QStringLiteral("timers ran, loaded: ") + idle_watch::said(watch.timers)));
+		QVERIFY2(watch.paints.isEmpty(), qPrintable(QStringLiteral("drawn, loaded: ") + idle_watch::said(watch.paints)));
+	}
+	/* Played as a controller or the session's button would, with no
+	 * hand on the window: the waveforms and its clock move. */
+	{
+		idle_watch watch;
+		tile->set_playing(true);
+		QTest::qWait(1500);
+		QVERIFY(!motion.still());
+		const qsizetype waves = watch.paints.count(QStringLiteral("snurra_deck_waves#snurra-deck-waves"));
+		QVERIFY2(waves >= 5, qPrintable(QStringLiteral("the waveforms drawn %1 times in 1.5 s of play").arg(waves)));
+		QVERIFY(watch.timers.contains(QStringLiteral("100 ms under snurra_tile#snurra-tile")));
+	}
+	tile->set_playing(false);
+	/* Stopped: still once its sound has died away. */
+	QTRY_VERIFY_WITH_TIMEOUT(motion.still(), 15000);
+	{
+		idle_watch watch;
+		QTest::qWait(1000);
+		QVERIFY2(watch.timers.isEmpty(), qPrintable(QStringLiteral("timers ran, stopped: ") + idle_watch::said(watch.timers)));
+	}
+	/* A press anywhere wakes it. */
+	QTest::mouseClick(&dj, Qt::LeftButton, Qt::NoModifier, QPoint(2, 2));
+	QVERIFY(!motion.still());
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
+}
+
+/*
+ * An engine with nothing in it to sound holds its output, where it
+ * rendered silence for nobody -- on a phone 250 AAudio callbacks a second
+ * (project.md #front-still) -- and lets it go as a deck is added, long
+ * before that deck plays; held again once its last deck is gone and its
+ * sound has died away.
+ */
+void embed_test::an_engine_with_nothing_to_sound_holds_its_output() {
+	snurra_engine engine(QStringLiteral("null"), nullptr);
+	QTRY_VERIFY_WITH_TIMEOUT(engine.output_held(), 2000);
+	snurra_deck::start_t start;
+	start.source = QStringLiteral("tone:440");
+	start.rate = engine.rate();
+	start.fallback_length = int64_t(engine.rate()) * 60;
+	snurra_deck *deck = engine.add(start);
+	QVERIFY(deck);
+	QVERIFY(!engine.output_held());
+	deck->set_playing(true);
+	QTRY_VERIFY_WITH_TIMEOUT(deck->position_at(snurra_clock_us()) > engine.rate() / 4, 3000);
+	engine.retire(deck);
+	QTest::qWait(500);
+	QVERIFY(!engine.output_held());   /* its last sound still dying away */
+	QTRY_VERIFY_WITH_TIMEOUT(engine.output_held(), 5000);
+}
 
 /*
  * The decks' keys (project.md sec 3f, "Keys"): Mixxx's map, deck 1 under

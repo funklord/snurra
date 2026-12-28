@@ -33,6 +33,7 @@
 #include "snurra/beside.h"
 #include "snurra/lyrics.h"
 #include "snurra/scanner.h"
+#include "snurra/motion.h"
 #include "snurra/separate.h"
 #include "snurra/name_order.h"
 #include "snurra/store.h"
@@ -838,17 +839,8 @@ void scan_test::behind_with_nothing_playing_it_rests() {
 		snurra_app_state_changed(Qt::ApplicationActive);
 		app.set_rest_after(5000);
 	});
-	snurra_library library(dir.path());
-	library.show();
-	auto running = [&library] {
-		int n = 0;
-		for (QTimer *timer : library.findChildren<QTimer *>()) n += timer->isActive() && !timer->isSingleShot();
-		return n;
-	};
-	const int ticking = running();
-	QVERIFY2(ticking >= 3, "the library's timers did not run to begin with");
-
-	/* Something playing keeps it awake behind. */
+	/* Something playing keeps it awake behind, and its displays going in
+	 * front (motion.h), which a library still in front stops itself. */
 	static std::atomic<bool> playing{ true };
 	static const bool asked = [] {
 		snurra_app_state::shared().keep_awake_while([] { return playing.load(); });
@@ -856,6 +848,19 @@ void scan_test::behind_with_nothing_playing_it_rests() {
 	}();
 	Q_UNUSED(asked);
 	playing = true;
+	snurra_library library(dir.path());
+	snurra_motion::shared().moves_while(&library, [] { return playing.load(); });
+	snurra_motion::shared().wake("the test");
+	library.show();
+	auto running = [&library] {
+		int n = 0;
+		for (QTimer *timer : library.findChildren<QTimer *>()) n += timer->isActive() && !timer->isSingleShot();
+		return n;
+	};
+	const int ticking = running();
+	/* Its look for new files and its glances; the marks are watched. */
+	QVERIFY2(ticking >= 2, "the library's timers did not run to begin with");
+
 	snurra_app_state_changed(Qt::ApplicationSuspended);
 	QVERIFY(app.behind());
 	QTest::qWait(1500);

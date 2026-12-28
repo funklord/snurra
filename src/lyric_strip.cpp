@@ -19,6 +19,7 @@
 #endif
 #include "snurra/source.h"
 #include "snurra/tile.h"
+#include "snurra/motion.h"
 
 Q_LOGGING_CATEGORY(lyric_strip_log, "snurra.lyrics.strip", QtInfoMsg)
 
@@ -39,6 +40,8 @@ snurra_lyric_strip::snurra_lyric_strip(std::function<QList<snurra_tile *>()> til
 	m_timer->setInterval(50);
 	connect(m_timer, &QTimer::timeout, this, &snurra_lyric_strip::look);
 	m_timer->start();
+	/* The words move with the deck heard (motion.h). */
+	snurra_motion::shared().follow(m_timer);
 #ifdef CONFIG_SNURRA_LRCLIB
 	/* Whoever asked for them, of the track shown here. */
 	snurra_lrclib *online = &snurra_lrclib::shared();

@@ -76,6 +76,7 @@
 #include "snurra/palette.h"
 #include "snurra/video.h"
 #include "snurra/marks.h"
+#include "snurra/motion.h"
 
 Q_LOGGING_CATEGORY(tile_beats_log, "snurra.tile.beats", QtInfoMsg)
 Q_LOGGING_CATEGORY(tile_log, "snurra.tile", QtInfoMsg)
@@ -2592,6 +2593,20 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 	ticker->setInterval(100);
 	connect(ticker, &QTimer::timeout, this, &snurra_tile::tick);
 	ticker->start();
+	/* Only while something moves (motion.h); this tile moves while it
+	 * plays, is held by a hand, is still being read -- opened, its
+	 * waveform, its beats, its parts, its stems -- or has yet to say it
+	 * failed. A tile stopped and read has nothing to look at until a
+	 * press, a key or a controller wakes it. */
+	snurra_motion::shared().follow(ticker);
+	snurra_motion::shared().moves_while(this, [this] {
+		if (!m_settled || m_state.playing || m_sections) return true;
+		if (!m_deck) return false;
+		if (m_deck->held_by_hand()) return true;
+		if (m_deck->failed()) return !m_failed_said;
+		return !loading().doing.isEmpty();
+	});
+	snurra_motion::shared().wake("a tile made");
 
 	set_controls(state.controls);
 	set_playing(state.playing);
@@ -3495,6 +3510,7 @@ void snurra_tile::step_frame() {
 }
 
 void snurra_tile::seek(qint64 position_us) {
+	snurra_motion::shared().wake("a tile moved");   /* whoever asked it: shown (motion.h) */
 	/* A live stream has nowhere to go: its three-minute stand-in is not a
 	 * length, and a seek would only restart the reader where it is. */
 	if (live()) return;
@@ -3580,6 +3596,7 @@ void snurra_tile::set_kill(int part, bool on) {
 }
 
 void snurra_tile::cue() {
+	snurra_motion::shared().wake("a tile moved");   /* whoever asked it: shown (motion.h) */
 	if (m_state.playing) {
 		if (m_state.cue_us < 0) return;
 		request_playing(false);
@@ -3591,6 +3608,7 @@ void snurra_tile::cue() {
 }
 
 void snurra_tile::hot_cue(int index) {
+	snurra_motion::shared().wake("a tile moved");   /* whoever asked it: shown (motion.h) */
 	if (index < 0 || index >= HOT_CUES) return;
 	if (m_hot_cues[index] < 0) {
 		move_hot_cue(index);
@@ -4059,6 +4077,7 @@ void snurra_tile::show_hot_cues() {
  * is the group's, and a loop there would move every lane.
  */
 void snurra_tile::set_loop(bool on) {
+	snurra_motion::shared().wake("a tile moved");   /* whoever asked it: shown (motion.h) */
 	if (on && !m_looping) slip_begin();
 	m_looping = on && !m_grouped && m_owner;
 	if (!m_looping) slip_end();
@@ -4639,6 +4658,9 @@ qint64 snurra_tile::match_beat_of(const snurra_tile *leader, bool tempo_too) {
 }
 
 void snurra_tile::set_playing(bool playing) {
+	/* However it was asked -- a key, a controller, the session's button,
+	 * a train's next tune -- what shows it looks again. */
+	snurra_motion::shared().wake(playing ? "a tile plays" : "a tile stops");
 	slip_advance();
 	const bool was = m_state.playing;
 	m_state.playing = playing;
@@ -4687,6 +4709,7 @@ void snurra_tile::request_playing(bool playing) {
 }
 
 void snurra_tile::play_from(int64_t frame, qint64 at_us) {
+	snurra_motion::shared().wake("a tile moved");   /* whoever asked it: shown (motion.h) */
 	m_deck->fade(0, 0, 1, 1);
 	m_deck->start_at(frame, at_us);   /* before playing: deck.h */
 	set_playing(true);
@@ -5017,6 +5040,7 @@ void snurra_tile::tempo_menu(const QPoint &at) {
 }
 
 void snurra_tile::set_tempo(float tempo) {
+	snurra_motion::shared().wake("a tile moved");   /* whoever asked it: shown (motion.h) */
 	slip_advance();
 	m_state.tempo = std::clamp(tempo, 0.25f, 4.0f);
 	m_deck->set_tempo(m_state.tempo);
@@ -5246,6 +5270,12 @@ void snurra_tile::set_transport_elsewhere(bool elsewhere) {
 	set_on_mixer(m_on_mixer);
 }
 
+/* Where it is and how long it is, close-set under the position on a
+ * phone, where a deck may be 155 wide: "0:07 / 1:3" was cut. */
+static QString time_said(qint64 now, qint64 duration, bool apart) {
+	return snurra_tile::clock_text(now) + (apart ? QStringLiteral("/") : QStringLiteral(" / ")) + snurra_tile::clock_text(duration);
+}
+
 /*
  * The position's row: the slider, the time, the envelope's toggle and the
  * loop on one line; on a phone held upright, the slider on a line of its
@@ -5257,6 +5287,11 @@ void snurra_tile::place_position(bool apart) {
 	                      static_cast<QWidget *>(m_loop) })
 		m_where->removeWidget(one);
 	m_position_apart = apart;
+	/* Said in the new form at once: a tile standing still is not ticked
+	 * (motion.h), and the old form's width held a phone's deck wider
+	 * than its section once turned. */
+	if (!m_time->text().isEmpty() && !live())
+		m_time->setText(time_said(m_state.duration_us > 0 ? std::min(m_state.position_us, m_state.duration_us) : m_state.position_us, m_state.duration_us, apart));
 	const int row = apart ? 1 : 0, from = apart ? 0 : 1;
 	/* Apart, on a phone, in two columns: the slider over the time, the loop
 	 * over the shape. All three in the row under the slider asked 145 px,
@@ -5483,6 +5518,15 @@ void snurra_tile::notice_played() {
 	if (history_on_decks) snurra_library::add_to_history(m_state.source, QDateTime::currentDateTime().addMSecs(-m_heard_ms));
 }
 
+/* Its stems being made, as far as they are (-1, not): from the view that
+ * makes them, however that was begun; it moves while they are made
+ * (motion.h). */
+void snurra_tile::set_separating(int percent) {
+	if (percent == m_separating) return;
+	m_separating = percent;
+	snurra_motion::shared().wake(percent >= 0 ? "a tile's stems made" : "a tile's stems done");
+}
+
 snurra_tile::loading_t snurra_tile::loading() const {
 	if (!m_deck || m_deck->failed() || !m_settled) return {};
 	if (!m_deck->opened()) return { tr("Opening"), -1 };
@@ -5608,9 +5652,7 @@ void snurra_tile::tick() {
 	 * "1:16 / 0:40" (the evaluation of 2026-12-23). */
 	if (m_state.duration_us > 0) now = std::min(now, m_state.duration_us);
 	if (!m_position->isSliderDown()) m_position->setValue(int(now / 100000));
-	/* Close-set under the position on a phone, where a deck may be 155
-	 * wide: "0:07 / 1:3" was cut. */
-	m_time->setText(clock_text(now) + (m_position_apart ? QStringLiteral("/") : QStringLiteral(" / ")) + clock_text(m_state.duration_us));
+	m_time->setText(time_said(now, m_state.duration_us, m_position_apart));
 	m_waveform->set_fraction(m_state.duration_us > 0 ? double(now) / m_state.duration_us : 0);
 }
 

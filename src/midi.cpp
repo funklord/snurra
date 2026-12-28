@@ -22,6 +22,7 @@
 
 #include "snurra/clock.h"
 #include "snurra/eq.h"
+#include "snurra/motion.h"
 
 #if SNURRA_ALSA
 #include <alsa/asoundlib.h>
@@ -1115,6 +1116,8 @@ void snurra_controller::show_lights(std::function<double(const QString &control)
 		m_lights_timer->setInterval(100);
 		connect(m_lights_timer, &QTimer::timeout, this, [this] { send_lights(); });
 		m_lights_timer->start();
+		/* A light changes with what plays or a press (motion.h). */
+		snurra_motion::shared().follow(m_lights_timer);
 	}
 }
 
@@ -1222,6 +1225,9 @@ void snurra_controller::stop_learning() {
 }
 
 void snurra_controller::received(const snurra_midi_event &event) {
+	/* A hand on a controller, as on the screen: what shows looks again
+	 * (motion.h). */
+	snurra_motion::shared().wake("a controller");
 	m_learn.see(event);
 	if (!m_learning.isEmpty()) return;   /* while learning, nothing moves */
 	/* Another process may have learned one since: read again, at most

@@ -8391,6 +8391,103 @@ snurra's is in it. Resting stops snurra's own drawing behind (the
 sight), but the expose is Qt's, sent as the state changes; what runs on
 that signal here only stops timers and draws nothing. Not chased further.
 
+### In front, still {#front-still}
+
+Status:  settled 2026-12-28
+Decides: front-still
+
+**A display's timer runs only while its source moves.** In front with
+nothing loaded, nothing playing and no scan, the decks' view still woke
+some 240 times a second: about twenty repeating timers -- the waveforms'
+16 ms, the mixer's 33 and 100 ms, the pads', lyrics' and followers' 50 ms,
+each deck's head and tempo slider (100 ms), the controller's lights, the
+voice panel, the record button, the media session's tile search (250 ms,
+a `findChildren` over the window, the most of the GUI thread's time), the
+view's matches, lit buttons and beat (150 to 500 ms), the library's
+glances -- each looking at what had not moved: 2400 timer events in ten
+seconds, counted by an event filter on the application. On the desktop
+the search field's cursor also had the window drawn twice a second. And
+the output rendered silence for nobody: AAudio's callback, the
+`AudioTrack` thread, 250 times a second.
+
+Measured on the emulator (API 34, x86_64, 4 cores, per thread from `/proc`
+over 60 s; the host at a load of 100 to 170, so a figure is good to a
+factor, not a decimal) and on the desktop (offscreen, `SNURRA_OUTPUT=null`,
+60 s):
+
+| state | before | after |
+|---|---|---|
+| emulator, in front, nothing loaded | 3.1 to 3.3 % (GUI thread 1.8 to 2.2, AudioTrack 1.0, the output's watcher 0.1 to 0.2); 4.8 % measured earlier the same day | 0.03 % (the GUI thread); 0.27 % before the library's look for new files followed too, when simpleperf took 183 samples of the GUI thread in 30 s, against 3463 in 20 s before |
+| emulator, two decks loaded, paused | 7.5 % (GUI 2.8, the readers 1.5 and 1.4, AudioTrack 1.5) | 3.8 to 5.7 % (GUI 0.06 to 0.08; the readers 1.0 to 2.0 each and AudioTrack 1.6 to 1.9, which this leaves as they were: below) |
+| emulator, one deck playing | 16.5 % (GUI 9.5) | 14.7 to 15.2 % (GUI 8.8 to 9.9): everything moves, as it should |
+| desktop, nothing loaded | 1.93 to 1.98 % (GUI 1.35 to 1.43, the null output's thread 0.53 to 0.57) | 0.00 to 0.02 % |
+
+**`snurra_motion` (motion.h)** says whether anything moves: a tile playing,
+held by a hand, being read (opened, its waveform, beats, parts, stems) or
+yet to say it failed; a set mixed, a tune previewed, the input listened to,
+stems being made, a recording going, the library being read, a person's
+voice reading a follower's words; sound heard going out in the last two
+seconds. Still 1.5 s after the last of those and the last wake, the display
+timers that follow it are stopped; a key, a press, a touch, a wheel, a
+window resized, a controller's message, a tile made, played, sought, its
+tempo set or its stems begun wakes them, and each says so in
+`snurra.motion`. A followed timer its owner starts while still -- a strip
+shown, a preview begun -- wakes it too, so a display begun some way not
+foreseen never runs alone. Each timer is named where it is made (`follow`);
+a timer that does a job -- a hand-over's, a learning's, the listeners' taps
+-- runs as its owner says. What a display says must be drawn when it
+changes, not at a tick: a phone turned put a deck's time in its other form
+only at the next tick, and held the deck wider than its section until then
+(`place_position`, found by
+`a_phones_decks_fit_and_show_a_section_at_a_time`).
+
+Rejected: stopping every window's repeating timer, as behind does
+(`#behind`) -- in front a hand-over or a controller's learning is under
+way while nothing plays, and a timer stopped mid-job breaks it; and
+asking what moves on a timer of its own while still, which is the cost
+being removed. `an_idle_window_runs_no_timer_and_draws_nothing` is the
+guard against the next timer added: it fails on any repeating timer that
+runs in a still window.
+
+**The text cursor stands after ten seconds with no key or press**, as
+GTK's `gtk-cursor-blink-timeout`, and blinks again at the next.
+
+**An engine with nothing in it to sound holds its output** (engine.h,
+`empty`): no deck, generator, recording or tap, nothing leaving, and
+nothing heard for two seconds -- a fade's or an echo's tail dies first.
+A deck is added as a tune is loaded, long before it plays, so playing
+waits for nothing; a preview's deck is added as it plays, and waits for
+AAudio's start, a few tens of milliseconds. AAudio's stream is paused as
+behind, the null output's thread sleeps, a capture never rests; ALSA and
+Qt's sink are as they were -- a desktop's card is not opened here to try
+it. A generator once made -- the pads', a follower's -- keeps the output
+going, as before; so the voice panel no longer makes its follower to draw
+its bar, which its first tick did, nothing switched on, and with it a
+sound in the engine that kept the output going with nothing loaded.
+
+**Left as they were, on purpose**: the estate's look at the network every
+60 s, which nothing else tells of; on Android the hang watch's beat every
+500 ms, which is how a hang is seen. The library's look for new files
+every 15 s follows motion: a file come in while nothing moves is listed
+at the next touch, looked for then if the last look is a tick old. The
+marks another process makes are watched by the system (QFileSystemWatcher,
+the file and its folder, QSettings writing a new one) where they were
+looked at every two seconds.
+
+**Open, not this change's**: with decks loaded and paused, each deck's
+reader still looks for room every 4 ms (#behind, d655c1c) and the output
+renders their silence; resting the reader in front needs the callback,
+which frees a seek's stale blocks while paused and may wake no one, to
+wake it, or a seek then play would wait up to a second for its blocks.
+
+Tested by `an_idle_window_runs_no_timer_and_draws_nothing` (a still
+window of decks, offscreen: no repeating timer and nothing drawn for 2 s;
+a tune loaded draws and runs them, played without a hand on the window
+its waveforms are drawn, stopped it is still again, a press wakes it) and
+`an_engine_with_nothing_to_sound_holds_its_output`. With the waveforms'
+timer not following, the first failed (118 timer events in 2 s, all
+`16 ms under snurra_deck_waves`); with the hold taken out, the second.
+
 ### Played on, cut to, synced and paused {#onward}
 
 Status:  settled 2026-12-20

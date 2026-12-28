@@ -38,6 +38,7 @@
 #include "snurra/drum_sounds.h"
 #include "snurra/fx.h"
 #include "snurra/source.h"
+#include "snurra/motion.h"
 
 #include "qtkit/qtkit_plain.h"
 #include "qtkit/qtkit_picked.h"
@@ -486,6 +487,9 @@ snurra_sound_fx_panel::snurra_sound_fx_panel(std::function<snurra_engine *()> en
 			if (fx) fx->set_beat(seconds > 0 ? at_us : 0, seconds);
 	});
 	m_tick->start();
+	/* A pad lit while it sounds, and heard; the beat a deck's, playing
+	 * (motion.h). */
+	snurra_motion::shared().follow(m_tick);
 	choose(0);
 }
 

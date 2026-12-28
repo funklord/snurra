@@ -436,7 +436,7 @@ public:
 	};
 	loading_t loading() const;
 	/* Its stems being made, by whoever has the tile: 0 to 100; -1 no more. */
-	void set_separating(int percent) { m_separating = percent; }
+	void set_separating(int percent);
 	void set_listened(bool listened);
 	/* A meter under its level of what is heard of it -- the automation's
 	 * fades and envelope on top of the hand's level -- where a player

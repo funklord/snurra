@@ -10,6 +10,7 @@
 #include "snurra/sections.h"
 #include "snurra/source.h"
 #include "snurra/tile.h"
+#include "snurra/motion.h"
 
 #include "qtkit/qtkit_fit.h"
 
@@ -381,6 +382,9 @@ snurra_deck_head::snurra_deck_head(int deck, QWidget *parent) : QObject(parent),
 			}
 	});
 	tick->start();
+	/* Its deck's time and tempo move only while something does
+	 * (motion.h). */
+	snurra_motion::shared().follow(tick);
 	/* Names shown another way (names.h): the deck's again, once its tile
 	 * has its own. */
 	connect(&snurra_names::changes(), &snurra_names::changed, this, [this] {

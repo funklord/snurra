@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include <QLoggingCategory>
 #include <QTimer>
 
 #include <cstdio>
@@ -15,6 +16,8 @@
 #include "snurra/output.h"
 #include "snurra/recording.h"
 #include "snurra/tap.h"
+
+Q_LOGGING_CATEGORY(engine_log, "snurra.engine", QtInfoMsg)
 
 snurra_engine::snurra_engine(QObject *parent) : snurra_engine(QString::fromLocal8Bit(qgetenv("SNURRA_OUTPUT")), parent) {}
 
@@ -53,8 +56,60 @@ snurra_engine::snurra_engine(const QString &output, QObject *parent) : QObject(p
 	/* Held behind with nothing playing (app_state.h), where the output
 	 * would render silence for nobody. */
 	connect(&snurra_app_state::shared(), &snurra_app_state::resting_changed, this, [this](bool resting) {
-		if (m_output) m_output->rest(resting);
+		m_app_resting = resting;
+		rest_output();
 	});
+	/* And held in front with nothing in it to sound (empty): a phone's
+	 * AAudio asked for 250 blocks of silence a second while the library
+	 * was read, 1 % of a core of the 3.2 an idle window took (the
+	 * emulator, 2026-12-28; project.md #front-still). Looked at once
+	 * whoever made it has had the chance to add a deck. */
+	m_hold_check = new QTimer(this);
+	m_hold_check->setSingleShot(true);
+	connect(m_hold_check, &QTimer::timeout, this, &snurra_engine::hold_if_empty);
+	m_hold_check->start(0);
+}
+
+namespace {
+/* Nothing heard for this long before the output is held: a fade's or an
+ * echo's tail is let die away. */
+constexpr int64_t HOLD_AFTER_US = 2000000;
+}
+
+bool snurra_engine::empty() const {
+	for (const std::atomic<snurra_deck *> &slot : m_slots)
+		if (slot.load(std::memory_order_acquire)) return false;
+	return m_unplaced.isEmpty() && m_retiring.isEmpty() && m_graveyard.isEmpty() && m_leaving.isEmpty() && m_generators_owned.empty()
+	       && !(m_recording && m_recording->going()) && !m_tap && !m_own_sound;
+}
+
+void snurra_engine::hold_if_empty() {
+	if (!empty()) return;
+	const int64_t heard = m_heard_last_us.load(std::memory_order_relaxed);
+	const int64_t quiet = heard ? snurra_clock_us() - heard : HOLD_AFTER_US;
+	if (quiet < HOLD_AFTER_US) {
+		m_hold_check->start(int((HOLD_AFTER_US - quiet) / 1000) + 10);
+		return;
+	}
+	hold(true);
+}
+
+void snurra_engine::hold(bool held) {
+	if (!held) m_hold_check->stop();
+	if (held == m_held_empty) return;
+	m_held_empty = held;
+	if (held) qCDebug(engine_log, "%s: nothing in the mix to sound and nothing heard for %lld ms: the output held", qPrintable(output_name()), qint64(HOLD_AFTER_US / 1000));
+	else qCDebug(engine_log, "%s: something to sound added: the output on again", qPrintable(output_name()));
+	rest_output();
+}
+
+/* Told only as it changes: an AAudio stream started twice reads as
+ * dead, and is opened anew. */
+void snurra_engine::rest_output() {
+	const bool resting = m_held_empty || m_app_resting;
+	if (!m_output || resting == m_output_resting) return;
+	m_output_resting = resting;
+	m_output->rest(resting);
 }
 
 snurra_engine::~snurra_engine() {
@@ -71,6 +126,7 @@ snurra_engine::~snurra_engine() {
 
 snurra_generator *snurra_engine::add_generator(std::unique_ptr<snurra_generator> made) {
 	if (!made) return nullptr;
+	hold(false);
 	for (std::atomic<snurra_generator *> &slot : m_generators) {
 		if (slot.load(std::memory_order_relaxed)) continue;
 		snurra_generator *one = made.get();
@@ -136,6 +192,7 @@ QString snurra_engine::output_name() const {
 }
 
 snurra_deck *snurra_engine::add(snurra_deck::start_t start) {
+	hold(false);
 	start.rate = rate();
 	/* The first block is wanted by the time a period rendered now is
 	 * heard, and a little after, for the reader to get there. */
@@ -173,6 +230,7 @@ bool snurra_engine::has_master_fx() const {
 }
 
 snurra_recording &snurra_engine::recording() {
+	hold(false);   /* asked for to record: the output goes, silence and all */
 	if (!m_recording) {
 		m_recording = std::make_unique<snurra_recording>(rate());
 		m_recorder.store(m_recording.get(), std::memory_order_release);
@@ -181,6 +239,7 @@ snurra_recording &snurra_engine::recording() {
 }
 
 snurra_tap &snurra_engine::tap() {
+	hold(false);
 	if (!m_tap) {
 		m_tap = std::make_unique<snurra_tap>();
 		m_tapped.store(m_tap.get(), std::memory_order_release);
@@ -189,6 +248,7 @@ snurra_tap &snurra_engine::tap() {
 }
 
 snurra_own_sound &snurra_engine::own_sound() {
+	hold(false);
 	if (!m_own_sound) {
 		m_own_sound = std::make_unique<snurra_own_sound>();
 		m_own_kept.store(m_own_sound.get(), std::memory_order_release);
@@ -402,4 +462,6 @@ void snurra_engine::sweep() {
 	const bool swept = m_sweeper->isActive();
 	if (swept && m_leaving.isEmpty()) m_sweeper->stop();
 	if (swept && was_busy) emit idle();
+	/* The last deck or generator gone: held once its sound has died. */
+	if (!m_held_empty && !m_hold_check->isActive() && empty()) hold_if_empty();
 }

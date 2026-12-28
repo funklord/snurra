@@ -14,6 +14,7 @@
 #include "snurra/deck.h"
 #include "snurra/source.h"
 #include "snurra/tile.h"
+#include "snurra/motion.h"
 
 #if SNURRA_DBUS
 #include <QDBusConnection>
@@ -232,6 +233,10 @@ now_playing::now_playing(QWidget *view, std::function<void(int)> step, std::func
 	m_timer->setInterval(250);
 	connect(m_timer, &QTimer::timeout, this, [this] { look(); });
 	m_timer->start();
+	/* What the media session says changes only while something moves
+	 * (motion.h): its tile search four times a second was the most of
+	 * an idle window's on Android. */
+	snurra_motion::shared().follow(m_timer);
 }
 
 now_playing::~now_playing() = default;

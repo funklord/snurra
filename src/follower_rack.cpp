@@ -31,6 +31,7 @@
 #include "snurra/organ_panel.h"
 #include "snurra/voice_panel.h"
 #include "snurra/tile.h"
+#include "snurra/motion.h"
 
 Q_LOGGING_CATEGORY(follower_rack_log, "snurra.follower.rack", QtInfoMsg)
 
@@ -414,6 +415,9 @@ snurra_follower *snurra_follower_rack::follower(const QString &word) {
 		m_timer->setInterval(50);
 		connect(m_timer, &QTimer::timeout, this, &snurra_follower_rack::tell);
 		m_timer->start();
+		/* What it tells them is the decks' beat and parts: nothing moves
+		 * while nothing plays (motion.h). */
+		snurra_motion::shared().follow(m_timer);
 	}
 	tell();
 	return one->follower;

@@ -13,7 +13,9 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <condition_variable>
 #include <iterator>
+#include <mutex>
 #include <chrono>
 #include <cerrno>
 #include <cstdio>
@@ -58,7 +60,11 @@ public:
 	}
 
 	void stop() override {
-		m_running.store(false);
+		{
+			std::lock_guard<std::mutex> lock(m_rest_lock);
+			m_running.store(false);
+		}
+		m_rest_ended.notify_all();
 		if (m_thread.joinable()) m_thread.join();
 		if (m_file) std::fclose(m_file);
 		m_file = nullptr;
@@ -70,6 +76,17 @@ public:
 	QString name() const override { return m_capture.isEmpty() ? QStringLiteral("null") : QStringLiteral("capture"); }
 	int underruns() const override { return m_underruns.load(std::memory_order_relaxed); }
 	int64_t worst_render_us() const override { return m_worst_render.load(std::memory_order_relaxed); }
+
+	/* Its thread asleep until woken, as a device's stream paused; never
+	 * a capture's, which a test reads as one unbroken run. */
+	void rest(bool resting) override {
+		if (!m_capture.isEmpty()) return;
+		{
+			std::lock_guard<std::mutex> lock(m_rest_lock);
+			m_resting.store(resting);
+		}
+		if (!resting) m_rest_ended.notify_all();
+	}
 
 private:
 	static constexpr int RATE = 48000;
@@ -87,10 +104,18 @@ private:
 		 * the frames' times are exactly what a device at this rate would
 		 * play them at; a late wake-up is caught up, not drifted.
 		 */
-		const int64_t origin = snurra_clock_us();
+		int64_t origin = snurra_clock_us();
 		const int64_t period_us = int64_t(m_period) * 1000000 / RATE;
 		bool was_late = false;
 		for (int64_t n = 0; m_running.load(std::memory_order_relaxed); ++n) {
+			if (m_resting.load(std::memory_order_relaxed)) {
+				std::unique_lock<std::mutex> lock(m_rest_lock);
+				m_rest_ended.wait(lock, [this] { return !m_resting.load() || !m_running.load(); });
+				if (!m_running.load()) break;
+				/* Counted on from now, as a stream started again. */
+				origin = snurra_clock_us() - n * m_period * 1000000 / RATE;
+				was_late = false;
+			}
 			const int64_t due = origin + n * m_period * 1000000 / RATE;
 			const int64_t wait = due - snurra_clock_us();
 			if (wait > 0) std::this_thread::sleep_for(std::chrono::microseconds(wait));
@@ -124,6 +149,9 @@ private:
 	std::FILE *m_file = nullptr;
 	long m_written = 0;
 	std::atomic<bool> m_running{ false };
+	std::atomic<bool> m_resting{ false };
+	std::mutex m_rest_lock;
+	std::condition_variable m_rest_ended;
 	std::atomic<int> m_underruns{ 0 };
 	std::atomic<int64_t> m_worst_render{ 0 };
 	std::thread m_thread;

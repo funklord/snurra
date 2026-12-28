@@ -28,6 +28,7 @@
 #include <QApplication>
 #include <QCoreApplication>
 #include <QDir>
+#include <QFileSystemWatcher>
 #include <QDirIterator>
 #include <QDrag>
 #include <QScrollBar>
@@ -95,6 +96,7 @@
 #include "snurra/set_file.h"
 #include "snurra/source.h"
 #include "snurra/palette.h"
+#include "snurra/motion.h"
 
 namespace {
 
@@ -1255,14 +1257,38 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 		if (isVisible() && !snurra_app_state::shared().behind()) look_again();
 	});
 	again->start();
-	/* Marks another process made -- a tile counting its track as played
-	 * -- shown when the file changes, looked at every two seconds. */
-	QTimer *marks = new QTimer(this);
-	marks->setInterval(2000);
-	connect(marks, &QTimer::timeout, this, [this] {
-		if (QFileInfo(snurra_marks_file()).lastModified() != m_marks_seen) show_marks();
+	/* And only while something moves (motion.h): a file come in while
+	 * nobody touches the screen is listed at the next touch, looked for
+	 * then if the last look is as old as a tick, or as the window is come
+	 * back to. */
+	snurra_motion::shared().follow(again);
+	connect(&snurra_motion::shared(), &snurra_motion::still_changed, this, [this](bool still) {
+		if (still || !isVisible() || snurra_app_state::shared().behind()) return;
+		if (m_looked.isValid() && m_looked.elapsed() < LOOK_AGAIN_MS) return;
+		qCDebug(library_log, "woken after %lld ms: the folder looked at again", m_looked.isValid() ? qint64(m_looked.elapsed()) : qint64(-1));
+		look_again();
 	});
-	marks->start();
+	/* Marks another process made -- a tile counting its track as played
+	 * -- shown when the file changes: told by the system, where it was
+	 * looked at every two seconds (motion.h). Its folder is watched too,
+	 * as QSettings writes a new file in its place. */
+	QFileSystemWatcher *marks = new QFileSystemWatcher(this);
+	const QString marks_file = snurra_marks_file(), marks_folder = QFileInfo(marks_file).absolutePath();
+	QDir().mkpath(marks_folder);
+	auto marks_changed = [this, marks, marks_file] {
+		if (QFileInfo::exists(marks_file) && !marks->files().contains(marks_file)) marks->addPath(marks_file);
+		if (QFileInfo(marks_file).lastModified() != m_marks_seen) show_marks();
+	};
+	connect(marks, &QFileSystemWatcher::fileChanged, this, marks_changed);
+	connect(marks, &QFileSystemWatcher::directoryChanged, this, marks_changed);
+	if (QFileInfo::exists(marks_file)) marks->addPath(marks_file);
+	if (!marks->addPath(marks_folder)) {
+		qCWarning(library_log, "the marks' folder %s cannot be watched: they are looked at every two seconds", qPrintable(marks_folder));
+		QTimer *look = new QTimer(this);
+		look->setInterval(2000);
+		connect(look, &QTimer::timeout, this, marks_changed);
+		look->start();
+	}
 	/* What the scanner makes, shown as it is made. */
 	connect(&snurra_scanner::shared(), &snurra_scanner::made, this, [this](const QString &path) {
 		if (!m_items.contains(path)) return;
@@ -1287,6 +1313,13 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 	glances->setInterval(700);
 	connect(glances, &QTimer::timeout, this, &snurra_library::glance_at_rows);
 	glances->start();
+	/* The rows in sight change as the list is scrolled or filled, or a
+	 * scan says what it found: only while something moves (motion.h). The
+	 * list moves while it is being read, and what the scanner makes wakes
+	 * it as it is shown. */
+	snurra_motion::shared().follow(glances);
+	snurra_motion::shared().moves_while(this, [this] { return m_filling || m_scanning; });
+	connect(&snurra_scanner::shared(), &snurra_scanner::scanned, this, [] { snurra_motion::shared().wake("a tune scanned"); });
 	m_filter = new library_filter(this);
 	/* Sorted when asked, never by a row changing (sort_now). */
 	m_filter->setDynamicSortFilter(false);

@@ -109,6 +109,12 @@ public:
 
 	/* Decks still to retire or delete: the process must not end yet. */
 	bool busy() const { return !m_retiring.isEmpty() || !m_graveyard.isEmpty(); }
+	/* Nothing in it that could sound: no deck, no generator, nothing
+	 * leaving, recorded or tapped. With nothing heard for two seconds as
+	 * well, its output is held (snurra_output::rest) until something is
+	 * added -- a deck is long before it plays. */
+	bool empty() const;
+	bool output_held() const { return m_output_resting; }
 
 	/* ---- the master's effects (fx.h; any thread) ----
 	 * Two units over the whole mix before the master section, where an
@@ -230,6 +236,9 @@ private:
 
 	void render(float *out, int frames, int64_t present_us);
 	void sweep();
+	void hold_if_empty();
+	void hold(bool held);
+	void rest_output();
 	void sweep_generators(int64_t now, uint64_t cycle);
 
 	static constexpr int SLOTS = 64;
@@ -274,6 +283,10 @@ private:
 	QList<buried_t> m_graveyard;
 	QList<leaving_t> m_leaving;
 	QTimer *m_sweeper = nullptr;
+	QTimer *m_hold_check = nullptr;   /* once, when it may have emptied */
+	bool m_held_empty = false;        /* held for having nothing to sound */
+	bool m_app_resting = false;       /* held for the program resting behind (app_state.h) */
+	bool m_output_resting = false;    /* as the output was last told */
 };
 
 /* The process's one engine, made on first use and kept while any player
