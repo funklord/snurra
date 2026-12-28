@@ -480,6 +480,7 @@ private slots:
 	void markers_are_put_named_moved_and_kept_with_the_set();
 	void lanes_are_sized_folded_and_scrolled_past_a_screen();
 	void lanes_heights_and_folds_are_kept_with_the_set();
+	void the_size_grip_leaves_the_bottom_lanes_end_trim_handle();
 	void markers_go_with_their_tracks_between_windows();
 	void a_lanes_strip_has_a_meter_and_a_pan();
 	void a_zoomed_set_has_an_overview_that_brings_the_view();
@@ -673,6 +674,9 @@ static QWidget *waveform_of(snurra_tile *tile) {
 		if (child->accessibleName() == QLatin1String("Waveform")) return child;
 	return nullptr;
 }
+
+/* A finger along a way across `on` (defined below). */
+static void finger_along(QWidget *on, const QList<QPoint> &way, int still_ms = 20);
 
 static snurra_tile_state placed(const QString &name, int row, int column) {
 	snurra_tile_state state;
@@ -2742,6 +2746,70 @@ void embed_test::markers_go_with_their_tracks_between_windows() {
 }
 
 /*
+ * The window's size grip and the bottom lane's last track (the register
+ * of 2026-12-27: with the control panel closed the grip stood over that
+ * track's end trim handle, which could not be taken there): the handle
+ * is what is under the pointer at it, and is pulled in there by a mouse
+ * and by a finger; the grip is still in the window's lower right. In the
+ * drawers' look, a desktop's, the window cut to its tracks -- where it
+ * was -- and the square one.
+ */
+void embed_test::the_size_grip_leaves_the_bottom_lanes_end_trim_handle() {
+	struct reset {
+		~reset() {
+			qtkit_set_finger(-1);
+			qunsetenv("SNURRA_LAYOUT");
+		}
+	} finger_back;
+	for (const char *look : { "drawers", "square" })
+	for (const bool by_finger : { false, true }) {
+		qputenv("SNURRA_LAYOUT", look);
+		qtkit_set_finger(by_finger ? 1 : 0);
+		QTest::qWait(50);
+		snurra_node node;
+		snurra_tile_state a_state = placed(QStringLiteral("a"), 0, 0), b_state = placed(QStringLiteral("b"), 1, 0);
+		a_state.duration_us = b_state.duration_us = 8000000;
+		snurra_tile *a = node.add_tile(a_state);
+		snurra_tile *b = node.add_tile(b_state);
+		node.move(0, 0);
+		node.resize(800, 300);
+		node.show();
+		QVERIFY(QTest::qWaitForWindowExposed(&node));
+		QTRY_VERIFY_WITH_TIMEOUT(a->length_frames() > 0 && b->length_frames() > 0, 3000);
+		QTest::qWait(100);
+		QVERIFY(!a->controls() && !b->controls());
+		QSizeGrip *grip = node.findChild<QSizeGrip *>(QString(), Qt::FindDirectChildrenOnly);
+		QVERIFY(grip && grip->isVisible());
+		QWidget *wave = waveform_of(b);
+		QVERIFY(wave);
+		/* Its end handle's corner, where a hand takes it. */
+		const QPoint corner(wave->width() - (by_finger ? 7 : 3), wave->height() - (by_finger ? 7 : 3));
+		const QPoint in_window = wave->mapTo(&node, corner);
+		QTRY_VERIFY2_WITH_TIMEOUT(!grip->geometry().contains(in_window),
+		                          qPrintable(QStringLiteral("%7: the grip %1,%2 %3x%4 over the handle at %5,%6")
+		                                             .arg(grip->x()).arg(grip->y()).arg(grip->width()).arg(grip->height())
+		                                             .arg(in_window.x()).arg(in_window.y()).arg(QLatin1String(look))),
+		                          2000);
+		QVERIFY(node.childAt(in_window) == wave || wave->isAncestorOf(node.childAt(in_window)));
+		/* Still the lower right's grip. */
+		QVERIFY(grip->geometry().center().x() > node.width() / 2 && grip->geometry().center().y() > node.height() / 2);
+		/* Pulled in by two seconds, through the window as a hand would. */
+		const int across = int(wave->width() * 2.0 / 8.0);
+		if (by_finger) {
+			finger_along(wave, { corner, corner - QPoint(across / 2, 0), corner - QPoint(across, 0) });
+		} else {
+			QWindow *window = node.windowHandle();
+			QTest::mousePress(window, Qt::LeftButton, {}, in_window);
+			QTest::mouseMove(window, in_window - QPoint(across / 2, 0));
+			QTest::mouseMove(window, in_window - QPoint(across, 0));
+			QTest::mouseRelease(window, Qt::LeftButton, {}, in_window - QPoint(across, 0));
+		}
+		QTRY_VERIFY2_WITH_TIMEOUT(b->state().end_us > 0 && std::abs(b->state().end_us - 6000000) < 400000,
+		                          qPrintable(QStringLiteral("B ends at %1 us").arg(b->state().end_us)), 2000);
+	}
+}
+
+/*
  * Lanes' heights and folds kept with the set (the register of 2026-12-27,
  * its (2)): a lane made higher and one folded come back so from the
  * set's file, below what is there where it joins; a lane as usual is no
@@ -4770,7 +4838,7 @@ void embed_test::the_set_has_a_clock_and_stands_at_its_end() {
  * still `still_ms` at the last and lifted there. Qt makes a mouse of it,
  * which qtkit tells from a mouse's own.
  */
-static void finger_along(QWidget *on, const QList<QPoint> &way, int still_ms = 20) {
+static void finger_along(QWidget *on, const QList<QPoint> &way, int still_ms) {
 	static QPointingDevice *finger = QTest::createTouchDevice();
 	QWindow *window = on->window()->windowHandle();
 	/* Mapped once, before the press: a layout done between two points

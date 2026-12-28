@@ -766,6 +766,14 @@ protected:
 		const double x = in ? fade_of(true) * width() : (1 - fade_of(false)) * width();
 		return QPointF(qBound(side / 2.0, x, width() - side / 2.0), side / 2.0 + 1);
 	}
+public:
+	/* Where a press takes the end's trim handle: empty where none shows. */
+	QRectF end_trim_reach() const {
+		if (!m_handles || m_editing || !on_trim) return {};
+		const double reach = handle_reach() + handle_side() / 2.0;
+		return QRectF(trim_at(false) - QPointF(reach, reach), QSizeF(2 * reach, 2 * reach));
+	}
+protected:
 	/* A trim's handle, at its lower corner: the start's at the left. */
 	QPointF trim_at(bool start) const {
 		const double side = handle_side();
@@ -4044,6 +4052,13 @@ void snurra_tile::set_lane_look(int height, bool folded) {
 
 int snurra_tile::wave_height() const {
 	return m_waveform->height();
+}
+
+QRect snurra_tile::end_trim_reach() const {
+	if (!m_waveform || !m_waveform->isVisible()) return {};
+	const QRectF reach = m_waveform->end_trim_reach();
+	if (reach.isEmpty()) return {};
+	return reach.toAlignedRect().translated(m_waveform->mapTo(this, QPoint(0, 0)));
 }
 
 /* A start trimmed (sec 3b): where in its file the track begins, and the

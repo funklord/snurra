@@ -2495,13 +2495,47 @@ void snurra_node::fit_to_drawers() {
 	});
 }
 
+/*
+ * The grip in the corner, but never over a track's end trim handle (the
+ * register of 2026-12-27: with the panel closed the bottom lane's last
+ * track's corner is the window's, and the grip took every press meant for
+ * that handle): moved left along the bottom edge past the handle's reach,
+ * a finger's or a mouse's, so both are in reach -- the grip still in the
+ * window's lower right quarter, so it still sizes that corner. Weighed and
+ * left: the grip under the track there (no way left to size the window),
+ * and a row of its own under the lanes (a strip of nothing, where a drop
+ * by the bottom edge landed: the grip's own comment above).
+ */
+void snurra_node::place_grip(QSizeGrip *grip, const QPoint &bottom_right) {
+	QRect at(bottom_right - QPoint(grip->width() - 1, grip->height() - 1), grip->size());
+	int shift = 0;
+	for (int pass = 0; pass < 4; ++pass) {
+		bool moved = false;
+		for (snurra_tile *tile : m_tiles) {
+			if (!tile->isVisible() || tile->parentWidget() != this) continue;
+			const QRect reach = tile->end_trim_reach().translated(tile->pos());
+			if (reach.isEmpty() || !reach.intersects(at)) continue;
+			const int by = at.right() - reach.left() + 1;
+			at.translate(-by, 0);
+			shift += by;
+			moved = true;
+		}
+		if (!moved) break;
+	}
+	if (shift != m_grip_shift) {
+		qCDebug(node_log, "the size grip %d px left of the corner, off a track's end trim handle", shift);
+		m_grip_shift = shift;
+	}
+	grip->move(at.topLeft());
+}
+
 void snurra_node::resizeEvent(QResizeEvent *event) {
 	QWidget::resizeEvent(event);
 	/* Not one of its own, while shown, to another width: the person's. */
 	if (!m_resizing_self && isVisible() && event->oldSize().width() > 0 && event->size().width() != event->oldSize().width())
 		m_width_chosen = true;
 	if (QSizeGrip *grip = findChild<QSizeGrip *>(QString(), Qt::FindDirectChildrenOnly)) {
-		grip->move(width() - grip->width(), height() - grip->height());
+		place_grip(grip, QPoint(width() - 1, height() - 1));
 		grip->raise();
 	}
 	fit_bar();
@@ -2653,7 +2687,7 @@ void snurra_node::reshape() {
 		 * floating apart below them. */
 		if (QSizeGrip *grip = findChild<QSizeGrip *>(QString(), Qt::FindDirectChildrenOnly)) {
 			const QRect shown = shape.boundingRect().adjusted(2, 2, -2, -2);
-			if (!shown.isEmpty()) grip->move(shown.right() + 1 - grip->width(), shown.bottom() + 1 - grip->height());
+			if (!shown.isEmpty()) place_grip(grip, shown.bottomRight());
 			grip->raise();
 			add(grip);
 		}

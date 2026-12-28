@@ -2119,10 +2119,17 @@ a phone could never identify). **Identify**, a button in the
     from the edges as they now are. The waveform is shown from the part's
     start (`snurra_waveform::set_start`), every mark on it with it. For a
     finger the handles are twice the side and take a press half a
-    finger round them. Open: with the panel in, the window's size grip
-    stands over the bottom lane's last track's lower right corner, and
-    its end handle cannot be taken there (found by the test, which trims
-    the top lane's instead). **Undo** covers each: a split's second has a
+    finger round them. **The size grip** stood over the bottom lane's last
+    track's lower right corner with the panel closed, and took every press
+    meant for its end handle there (found by the test, which trimmed the
+    top lane's instead); it now stands left of that handle's reach, a
+    mouse's or a finger's, along the bottom edge, still in the window's
+    lower right so it sizes that corner (`place_grip`, 2026-12-28).
+    Rejected: the grip under the track (no way left to size the window)
+    and a row of its own under the lanes (a strip of nothing, where a drop
+    by the bottom edge landed)
+    (`the_size_grip_leaves_the_bottom_lanes_end_trim_handle`, by a mouse
+    and a finger; with the grip at the corner, the handle is under it). **Undo** covers each: a split's second has a
     number of its own (`track_id`), so its undo takes it away and its
     redo makes it again from the state kept in the step -- the one place
     a step goes back across a track come, since the step itself made it

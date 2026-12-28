@@ -563,6 +563,10 @@ public:
 	qint64 from_us() const { return m_state.from_us; }
 	/* Its length from its start shown to its end, in microseconds. */
 	qint64 shown_us() const;
+	/* Where a press takes its end's trim handle, in the tile's own
+	 * coordinates: the handle and its reach; empty where it shows none.
+	 * So the window keeps its size grip off it (sec 3b). */
+	QRect end_trim_reach() const;
 	/* Its lane's look (sec 3b, "Lanes' heights"): the waveform `height`
 	 * px high, 0 as usual, or folded to a strip. The window's to set, on
 	 * every track of a lane; not the track's state, which plays. */

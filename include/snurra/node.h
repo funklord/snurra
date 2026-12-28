@@ -620,11 +620,18 @@ private:
 	void size_lane(int row, double pixels, bool done);
 	void fit_lanes_height();
 	void cover_lanes();
+	/* The size grip at the corner `bottom_right` of what is shown, moved
+	 * left past a track's end trim handle there (sec 3b). */
+	void place_grip(class QSizeGrip *grip, const QPoint &bottom_right);
+	int m_grip_shift = 0;   /* how far left it was last moved for a handle */
 public:
 	/* Lane `row`'s height, its waveforms', 0 as usual; and folded. Each a
 	 * step to undo, as the hand's. */
 	void set_lane_height(int row, int height);
 	void fold_lane(int row, bool folded);
+	/* Lane `row`'s waveforms showing and editing a curve: one of
+	 * snurra_tile's CURVE_ or tile_state.h's automation. */
+	void show_lane_curve(int row, int which);
 private:
 	/* The range (set_range), and how it is shown over the lanes. */
 	int64_t m_range_from = -1, m_range_to = -1;
