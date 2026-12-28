@@ -280,6 +280,7 @@ private slots:
 	void a_ports_bytes_are_read_as_messages();
 	void what_a_phones_deck_shows_can_be_learned();
 	void the_decks_render_the_player_unfolded_on_them();
+	void the_decks_show_and_edit_the_players_automation();
 	void a_render_is_what_the_main_output_plays();
 	void a_render_has_the_stems_off_and_the_followers_on();
 	void the_decks_render_is_what_they_play();
@@ -13777,6 +13778,123 @@ void embed_test::the_decks_render_the_player_unfolded_on_them() {
 	std::unique_ptr<snurra_source> made = snurra_open_source(path, 48000, 0);
 	QVERIFY(made);
 	QCOMPARE(made->length(), snurra_open_timeline(player, 48000)->length());
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
+}
+
+/*
+ * The automation on the deck view (the register's (2) of 2026-12-28: the
+ * decks played it and showed none of it): a player of two tones unfolded,
+ * the first with a low curve, the decks shown that curve -- the level's
+ * envelope, the fader's automation there, not offered -- each deck holding
+ * a track shows it; a click on its waveform puts a point, a finger's tap
+ * another; each is the player's, as the set kept from the decks says;
+ * and none shown, the waveform seeks again.
+ */
+void embed_test::the_decks_show_and_edit_the_players_automation() {
+#ifdef CONFIG_SNURRA_DJ
+	struct reset {
+		~reset() { qtkit_set_finger(-1); }
+	} finger_back;
+	qtkit_set_finger(0);
+	QTemporaryDir runtime;
+	qputenv("SNURRA_RUNTIME_DIR", runtime.path().toLocal8Bit());
+	auto no_runtime = qScopeGuard([] { qunsetenv("SNURRA_RUNTIME_DIR"); });
+	snurra_dj dj;
+	dj.resize(1100, 800);
+	dj.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&dj));
+	QVERIFY(dj.listen());
+	dj.set_unfold_on_arrival(false);
+	snurra_wire::message offer;
+	offer.type = snurra_wire::OFFER;
+	offer.token = QStringLiteral("by hand");
+	offer.deck = 0;
+	const qint64 now = snurra_clock_us();
+	const QList<QPair<qint64, float>> low{ { 1000000, -12.0f } };
+	for (int i = 0; i < 2; ++i) {
+		snurra_tile_state tone;
+		tone.source = QStringLiteral("tone:%1").arg(330 + 110 * i);
+		tone.duration_us = 8000000;
+		tone.column = i;
+		tone.overlap_us = i == 1 ? 1000000 : -1;
+		tone.sampled_at_us = now;
+		if (i == 0) tone.automation[SNURRA_AUTO_LOW] = low;
+		offer.states << tone;
+	}
+	{
+		QLocalSocket giver;
+		giver.connectToServer(dj.socket_path());
+		QVERIFY(giver.waitForConnected(2000));
+		giver.write(snurra_wire::encode(offer));
+		giver.flush();
+		QTest::qWait(100);
+	}
+	QTRY_COMPARE_WITH_TIMEOUT(dj.loaded(0), QStringLiteral("2 tracks"), 3000);
+	QVERIFY(dj.unfold(0));
+	snurra_tile *first = nullptr;
+	QTRY_VERIFY_WITH_TIMEOUT([&] {
+		for (snurra_tile *one : dj.findChildren<snurra_tile *>())
+			if (one->state().source == QLatin1String("tone:330") && one->isVisible()) first = one;
+		return first != nullptr;
+	}(), 3000);
+	QCOMPARE(first->automation(SNURRA_AUTO_LOW), low);
+	dj.show_curve(snurra_tile::CURVE_LEVEL);
+	QCOMPARE(dj.curve_shown(), int(snurra_tile::CURVE_NONE));
+	dj.show_curve(SNURRA_AUTO_LOW);
+	QCOMPARE(dj.curve_shown(), int(SNURRA_AUTO_LOW));
+	QTRY_COMPARE_WITH_TIMEOUT(first->curve_shown(), int(SNURRA_AUTO_LOW), 2000);
+	/* The deck's right-click menu chooses it too: the mid part, and no
+	 * level offered. */
+	QWidget *deck = first->parentWidget();
+	while (deck && deck->contextMenuPolicy() != Qt::CustomContextMenu) deck = deck->parentWidget();
+	QVERIFY(deck);
+	auto offered = std::make_shared<QStringList>();
+	QTimer::singleShot(200, [offered] {
+		QMenu *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+		if (!menu) return;
+		QAction *mid = nullptr;
+		for (QAction *action : menu->findChildren<QAction *>())
+			if (action->objectName().startsWith(QLatin1String("snurra-decks-curve-"))) {
+				*offered << action->objectName();
+				if (action->objectName() == QStringLiteral("snurra-decks-curve-%1").arg(SNURRA_AUTO_MID + 2)) mid = action;
+			}
+		if (mid) mid->trigger();
+		menu->close();
+	});
+	QContextMenuEvent asked(QContextMenuEvent::Mouse, QPoint(5, 5), deck->mapToGlobal(QPoint(5, 5)));
+	QCoreApplication::sendEvent(deck, &asked);
+	QTRY_COMPARE_WITH_TIMEOUT(dj.curve_shown(), int(SNURRA_AUTO_MID), 2000);
+	QVERIFY(offered->contains(QStringLiteral("snurra-decks-curve-%1").arg(SNURRA_AUTO_MUTE + 2)));
+	QVERIFY(!offered->contains(QStringLiteral("snurra-decks-curve-%1").arg(snurra_tile::CURVE_LEVEL + 2)));
+	QCOMPARE(first->curve_shown(), int(SNURRA_AUTO_MID));
+	dj.show_curve(SNURRA_AUTO_LOW);
+	QWidget *wave = waveform_of(first);
+	QVERIFY(wave && wave->width() > 40);
+	QTest::qWait(50);
+	/* A click at 6 s: a point, the player's. */
+	QTest::mouseClick(wave, Qt::LeftButton, {}, QPoint(wave->width() * 3 / 4, wave->height() / 2));
+	QTRY_COMPARE_WITH_TIMEOUT(first->automation(SNURRA_AUTO_LOW).size(), 2, 2000);
+	QTemporaryDir dir;
+	auto kept_low = [&](int count) {
+		const QString path = dir.filePath(QStringLiteral("decks%1.snurraset").arg(count));
+		if (!dj.save_set(path)) return -1;
+		QFile file(path);
+		if (!file.open(QIODevice::ReadOnly)) return -2;
+		const QJsonArray tracks = QJsonDocument::fromJson(file.readAll()).object().value(QStringLiteral("tracks")).toArray();
+		return int(tracks.at(0).toObject().value(QStringLiteral("automation")).toObject().value(QStringLiteral("low")).toArray().size());
+	};
+	QCOMPARE(kept_low(2), 2);
+	/* A finger's tap at 4 s. */
+	qtkit_set_finger(1);
+	QTest::qWait(50);
+	finger_along(wave, { QPoint(wave->width() / 2, wave->height() / 3) });
+	QTRY_COMPARE_WITH_TIMEOUT(first->automation(SNURRA_AUTO_LOW).size(), 3, 2000);
+	QCOMPARE(kept_low(3), 3);
+	/* None: no curve on it. */
+	dj.show_curve(snurra_tile::CURVE_NONE);
+	QCOMPARE(first->curve_shown(), int(snurra_tile::CURVE_NONE));
 #else
 	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
 #endif

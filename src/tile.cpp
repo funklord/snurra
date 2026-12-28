@@ -4748,6 +4748,23 @@ bool snurra_tile::pencil() const {
 	return m_waveform->pencil();
 }
 
+QString snurra_tile::curve_name(int which) {
+	/* The lane strip's words, where they were first said. */
+	auto said = [](const char *text, const char *about) { return QCoreApplication::translate("snurra_lane_strip", text, about); };
+	switch (which) {
+	case CURVE_LEVEL: return said("Level", "a lane's curve");
+	case SNURRA_AUTO_LOW: return said("Low", "a lane's curve: the EQ's");
+	case SNURRA_AUTO_MID: return said("Mid", "a lane's curve: the EQ's");
+	case SNURRA_AUTO_HIGH: return said("High", "a lane's curve: the EQ's");
+	case SNURRA_AUTO_FILTER: return said("Filter", "a lane's curve");
+	case SNURRA_AUTO_LANE_LEVEL: return said("Lane level", "a lane's curve: its strip's level");
+	case SNURRA_AUTO_PAN: return said("Pan", "a lane's curve: its strip's pan");
+	case SNURRA_AUTO_MUTE: return said("Mute", "a lane's curve: its strip's mute");
+	case SNURRA_AUTO_COLOUR: return said("Colour FX", "a lane's curve: the knob's colour effect");
+	default: return said("None", "a lane's curve");
+	}
+}
+
 double snurra_tile::curve_height(int curve, float value) {
 	switch (curve) {
 	case SNURRA_AUTO_LANE_LEVEL: return std::clamp(double(value), 0.0, 1.0);

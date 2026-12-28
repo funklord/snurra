@@ -960,6 +960,8 @@ public:
 	qint64 last_stopped = 0;   /* and its end */
 
 	void install(int deck, snurra_tile *tile, const QString &name);
+	/* The curve the decks of an unfolded player show and edit (show_curve). */
+	int curve_shown = snurra_tile::CURVE_NONE;
 	void watch(QLocalSocket *socket);
 	void send(QLocalSocket *socket, const snurra_wire::message &m);
 	void handle(QLocalSocket *socket, const snurra_wire::message &m);
@@ -2939,6 +2941,16 @@ void snurra_dj_private::load_track(int track, int64_t frame) {
 			           + std::llround(double(snurra_us_to_frames(position_us, engine->rate()) - one.offset) / one.tempo));
 		});
 		QObject::connect(tile, &snurra_tile::level_held, q, [this, deck](snurra_tile *, bool held) { hold(deck, held); });
+		/* The player's automation shown on its waveform, and an edit
+		 * there the player's (sec 3b, "Automation"). */
+		tile->show_curve(curve_shown);
+		QObject::connect(tile, &snurra_tile::automation_edited, q, [this, track](snurra_tile *edited_on, int curve) {
+			if (!score || track < 0 || size_t(track) >= score->states.size() || curve < 0 || curve >= SNURRA_AUTOMATIONS) return;
+			score->states[size_t(track)].automation[curve] = edited_on->automation(curve);
+			qCInfo(decks_log, "track %d of the player (%s): its curve %s drawn on its deck, %lld points, the player's now", track,
+			       qPrintable(snurra_title_of(score->states[size_t(track)].source)), qPrintable(snurra_tile::curve_name(curve)),
+			       (long long)edited_on->automation(curve).size());
+		});
 	} else {
 		tile->hold_at(frame);
 	}
@@ -7078,6 +7090,20 @@ void snurra_dj::set_deck_count(int count) {
 				action->setChecked(now == choice.second);
 				connect(action, &QAction::triggered, this, [this, arrangement = choice.second] { arrange(arrangement); });
 			}
+			/* An unfolded player's automation, shown and edited on the
+			 * decks' waveforms as on its window's lanes. */
+			if (d->score) {
+				QMenu *curves = menu.addMenu(tr("Show and edit", "the player's curve on the decks"));
+				curves->setObjectName(QStringLiteral("snurra-decks-curve-menu"));
+				for (int which = snurra_tile::CURVE_NONE; which < SNURRA_AUTOMATIONS; ++which) {
+					if (which == snurra_tile::CURVE_LEVEL) continue;
+					QAction *one = curves->addAction(snurra_tile::curve_name(which));
+					one->setObjectName(QStringLiteral("snurra-decks-curve-%1").arg(which + 2));
+					one->setCheckable(true);
+					one->setChecked(d->curve_shown == which);
+					connect(one, &QAction::triggered, this, [this, which] { show_curve(which); });
+				}
+			}
 			snurra_exec_menu(&menu, deck, deck->mapToGlobal(at));
 		});
 	}
@@ -7114,6 +7140,25 @@ void snurra_dj::set_deck_count(int count) {
 
 int snurra_dj::deck_count() const {
 	return int(d->decks.size());
+}
+
+/* Every deck holding a track of the player shows it; the level's envelope
+ * is the fader's automation here, written by a hand's rides (sec 3f, step
+ * 5), and is not offered. */
+void snurra_dj::show_curve(int which) {
+	if (which < snurra_tile::CURVE_NONE || which >= SNURRA_AUTOMATIONS || which == snurra_tile::CURVE_LEVEL) which = snurra_tile::CURVE_NONE;
+	d->curve_shown = which;
+	int shown = 0;
+	for (int deck = 0; deck < d->decks.size(); ++deck)
+		if (d->score && deck < int(d->score->on_deck.size()) && d->score->on_deck[size_t(deck)] >= 0 && d->decks[deck]->tile) {
+			d->decks[deck]->tile->show_curve(which);
+			++shown;
+		}
+	qCInfo(decks_log, "the decks show %s, on %d of them", which == snurra_tile::CURVE_NONE ? "no curve" : qPrintable(snurra_tile::curve_name(which)), shown);
+}
+
+int snurra_dj::curve_shown() const {
+	return d->curve_shown;
 }
 
 void snurra_dj::lock_sync_lead(int deck) {

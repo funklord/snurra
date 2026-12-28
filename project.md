@@ -2283,6 +2283,22 @@ a phone could never identify). **Identify**, a button in the
     and a finger; with the points not snapped, a point put at 2.6 s stays
     there; with the way not thinned, a straight line of 41 points keeps
     all 41.)
+    **On the deck view too** (2026-12-28, the register's (1); the decks
+    played the automation and showed none of it): the decks a player is
+    unfolded onto show the curve chosen on each deck's waveform -- the
+    deck's right-click menu's "Show and edit", or `snurra_dj::show_curve`
+    -- for every deck holding one of its tracks (the level not offered,
+    below), and a press there puts,
+    moves or takes a point as on the window's lanes, by a mouse or a
+    finger. The edit is the player's track's at once, so a window
+    following the decks shows it at its next look and a set kept from
+    the decks has it (`the_decks_show_and_edit_the_players_automation`;
+    with the edit not taken into the player, the set kept has the
+    curve's one point). The level's envelope is not offered there: on
+    the decks it is the fader's automation, which a hand's rides write
+    (sec 3f, step 5), and a drawn point would fight them. Not there yet:
+    the snap and the pencil, which are the window's, and undo, which the
+    decks have none of.
     **The strip and the knob's colour too** (2026-12-28, the register's
     (1), Ableton's any-parameter automation): four curves more beside the
     EQ's, the chooser's "Lane level", "Pan", "Mute" and "Colour FX",
@@ -2319,12 +2335,12 @@ a phone could never identify). **Identify**, a button in the
     curves' names not written, the set's file has no `mute`).
   **Open, ranked (the comparison's gaps in this window, each with its
   cost in the dirigent sizes; 2026-12-28, the three of 12-27 taken, the
-  strip's automation, the snap and the pencil):**
-  (1) the automation shown and edited on the deck view (sec 3f), which
-  plays it but shows none of it (3); (2) the colour's curve heard in a
-  render, which plays no knob colour at all yet (2); (3) shapes for the
-  pencil -- a ramp, a sine, a square across a range, Ableton's and
-  Bitwig's -- where it draws only what the hand does (2).
+  strip's automation, the snap and the pencil, the deck view's):**
+  (1) the colour's curve heard in a render, which plays no knob colour
+  at all yet (2); (2) shapes for the pencil -- a ramp, a sine, a square
+  across a range, Ableton's and Bitwig's -- where it draws only what the
+  hand does (2); (3) the snap, the pencil and undo on the deck view,
+  where a curve is drawn point by point and cannot be taken back (3).
 
 **"Tiny" kept honest by building in steps**, each usable before the
 next: (1) the tile -- one file, play/pause/seek, opened at the pointer,

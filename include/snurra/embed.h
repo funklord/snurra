@@ -217,6 +217,13 @@ public:
 	 * them. False where the deck holds no player, or one needing more than
 	 * four decks at once. A tune loaded by hand ends it. */
 	bool unfold(int deck);
+	/* (5) The curve of the unfolded player's automation each deck's
+	 * waveform shows and edits (project.md sec 3b, "Automation"): one of
+	 * tile_state.h's, or snurra_tile::CURVE_NONE. An edit there is the
+	 * player's, as a window following the decks then shows. A view: the
+	 * deck's right-click menu chooses it too. */
+	void show_curve(int which);
+	int curve_shown() const;
 	/* Auto DJ: `paths` played one after another and mixed, as a window's
 	 * train is -- unfolded over the decks, so a hand can take any of it --
 	 * after the tune a deck is playing, where one is. Crossing on the bars

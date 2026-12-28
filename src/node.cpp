@@ -961,20 +961,7 @@ public:
 		setMouseTracking(true);
 	}
 	/* A curve's name: what the chooser says it shows. */
-	static QString curve_name(int which) {
-		switch (which) {
-		case snurra_tile::CURVE_LEVEL: return strip_said("Level", "a lane's curve");
-		case SNURRA_AUTO_LOW: return strip_said("Low", "a lane's curve: the EQ's");
-		case SNURRA_AUTO_MID: return strip_said("Mid", "a lane's curve: the EQ's");
-		case SNURRA_AUTO_HIGH: return strip_said("High", "a lane's curve: the EQ's");
-		case SNURRA_AUTO_FILTER: return strip_said("Filter", "a lane's curve");
-		case SNURRA_AUTO_LANE_LEVEL: return strip_said("Lane level", "a lane's curve: its strip's level");
-		case SNURRA_AUTO_PAN: return strip_said("Pan", "a lane's curve: its strip's pan");
-		case SNURRA_AUTO_MUTE: return strip_said("Mute", "a lane's curve: its strip's mute");
-		case SNURRA_AUTO_COLOUR: return strip_said("Colour FX", "a lane's curve: the knob's colour effect");
-		default: return strip_said("None", "a lane's curve");
-		}
-	}
+	static QString curve_name(int which) { return snurra_tile::curve_name(which); }
 	void show_curve(int which) {
 		curve->setText(which == snurra_tile::CURVE_NONE ? QStringLiteral("~") : curve_name(which));
 		for (QAction *one : curve->menu()->actions()) one->setChecked(one->objectName() == QStringLiteral("snurra-lane-curve-%1").arg(which + 2));

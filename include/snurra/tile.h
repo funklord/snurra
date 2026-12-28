@@ -562,6 +562,8 @@ public:
 	static constexpr int CURVE_NONE = -2, CURVE_LEVEL = -1;
 	void show_curve(int which);
 	int curve_shown() const { return m_curve_shown; }
+	/* A curve's name, as a chooser says it: "None", "Level", "Low", ... */
+	static QString curve_name(int which);
 	/* Where a point of a curve or the envelope is put or moved to, in
 	 * microseconds of the track: its window's snap (snurra_node), none
 	 * where it is unset. And the pencil, a drag drawing through many
