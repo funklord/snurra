@@ -8194,9 +8194,13 @@ sync word read once a second, and empties a label only where it is not
 empty -- `QLabel::clear()` draws again, so an empty deck's head had the
 whole window drawn and sent to the screen ten times a second, which on
 Android is the whole window uploaded; a follower with nothing to follow
-waits to be told instead of waking every 30 ms; a deck's reader with its
-half second read waits to be woken by a seek, playing or stems, looking
-every 20 ms for room while it plays and once a second at rest.
+waits to be told instead of waking every 30 ms. **A deck's reader still
+looks for room every 4 ms, except at rest**, where nothing can take its
+blocks and it waits to be woken by a seek, playing or stems: looking every
+20 ms instead made a render faster than heard -- a test's second of audio,
+a train's next deck at its crossing -- wait 20 ms per refill, and a
+train's next deck failed to play 5 times in 12 on the NAS, where master
+passed (2026-12-28). The callback frees the blocks and may wake no one.
 
 | after | processor |
 |---|---|

@@ -392,10 +392,21 @@ void snurra_deck::read_loop() {
 	block *spare = nullptr;
 	bool ended = false;
 	bool gave_any = false;   /* a frame, ever: a source ending without one could not be read */
-	/* What it must see at once, waiting (wake_reader). */
-	const auto woken = [this, &generation] {
+	/* Nothing can take its blocks: the output is held, it does not play. */
+	const auto resting = [this] { return snurra_app_at_rest() && !m_playing.load(std::memory_order_acquire); };
+	/* What it must see at once, waiting at rest (wake_reader). */
+	const auto woken = [this, &generation, &resting] {
 		return m_stop.load(std::memory_order_relaxed) || m_generation.load(std::memory_order_acquire) != generation
-		       || m_stems_waiting.load(std::memory_order_acquire) || m_stand_in_length.load(std::memory_order_acquire) >= 0;
+		       || m_stems_waiting.load(std::memory_order_acquire) || m_stand_in_length.load(std::memory_order_acquire) >= 0 || !resting();
+	};
+	/* At rest a second at a time, until woken; else the old short look. */
+	const auto wait = [this, &resting, &woken](int ms) {
+		if (!resting()) {
+			std::this_thread::sleep_for(std::chrono::milliseconds(ms));
+			return;
+		}
+		std::unique_lock<std::mutex> hold(m_reader_lock);
+		m_reader_wake.wait_for(hold, std::chrono::milliseconds(1000), woken);
 	};
 	while (!m_stop.load(std::memory_order_relaxed)) {
 		/* A stand-in told its length: on this thread, the source's own. */
@@ -428,24 +439,22 @@ void snurra_deck::read_loop() {
 		}
 		if (ended) {
 			/* At its end until it is moved: as when full, below. */
-			std::unique_lock<std::mutex> hold(m_reader_lock);
-			m_reader_wake.wait_for(hold, std::chrono::milliseconds(1000), woken);
+			wait(10);
 			continue;
 		}
 		if (!spare && !m_free.pop(spare)) {
-			/* Full: the lead is read, 24 blocks of 21 ms at 48 kHz. Waited
-			 * for rather than looked at every 4 ms: a deck loaded and paused
-			 * woke 250 times a second for nothing, a thirtieth of a core on
-			 * the emulator and the most of what snurra took behind once it
-			 * rested (2026-12-28). Woken at once by a seek, playing, stems
-			 * or its end; a block the callback frees, which may wake no one,
-			 * is seen within 20 ms -- 80 of the 512 ms read ahead at four
-			 * times the speed, a scratch's too. At rest nothing is heard
-			 * (app_state.h), and it waits until something plays. */
-			std::unique_lock<std::mutex> hold(m_reader_lock);
-			const bool playing = m_playing.load(std::memory_order_acquire);
-			m_reader_wake.wait_for(hold, std::chrono::milliseconds(playing || !snurra_app_at_rest() ? 20 : 1000),
-			                       [&] { return woken() || m_playing.load(std::memory_order_acquire) != playing; });
+			/* Full: the lead is read, 24 blocks of 21 ms at 48 kHz, and
+			 * looked at again in 4 ms: a render, a bounce or a train's next
+			 * deck takes blocks faster than they are heard, and a 20 ms wait
+			 * per refill left a test's render short of its second's budget
+			 * and a train's next deck silent at its crossing (2026-12-28).
+			 * The callback frees blocks and may wake no one, so the look is
+			 * the only way to see room. Only at rest (app_state.h), with the
+			 * output held and the deck not playing, nothing can be taken: it
+			 * waits then, a second at a time, for a seek, playing, stems or
+			 * its end -- a paused deck behind woke 250 times a second for
+			 * nothing, 2.8 % of a core on the emulator. */
+			wait(4);
 			continue;
 		}
 		spare->generation = generation;
