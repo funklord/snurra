@@ -109,6 +109,10 @@ struct message {
 	 * go at, which the deck view finds its deck under. */
 	qint32 deck = -1;
 	QByteArray image;     /* PREVIEW: the waveform, as a PNG */
+	/* OFFER: the set's markers that go with what is offered (sec 3b's
+	 * markers), each (microseconds from the start of what is offered --
+	 * its earliest track's place on the giver's timeline -- and its name). */
+	QList<QPair<qint64, QString>> markers;
 };
 
 QByteArray encode(const message &m);

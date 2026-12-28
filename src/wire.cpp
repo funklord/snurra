@@ -13,7 +13,7 @@ QByteArray encode(const message &m) {
 	QDataStream out(&payload, QIODevice::WriteOnly);
 	out.setVersion(QDataStream::Qt_6_0);
 	out << quint8(m.type) << m.token << m.states << m.frame << m.path << m.index << m.time << m.fade
-	    << m.started << m.stopped << m.deck << m.image;
+	    << m.started << m.stopped << m.deck << m.image << m.markers;
 	QByteArray framed;
 	QDataStream head(&framed, QIODevice::WriteOnly);
 	head << quint32(payload.size());
@@ -42,6 +42,7 @@ QList<message> decode(QByteArray &buffer) {
 		in >> m.frame >> m.path >> m.index >> m.time >> m.fade >> m.started >> m.stopped >> m.deck;
 		/* Last, and absent from an older snurra's. */
 		if (!in.atEnd()) in >> m.image;
+		if (!in.atEnd()) in >> m.markers;
 		m.type = type_t(type);
 		buffer.remove(0, 4 + size);
 		if (in.status() == QDataStream::Ok) found.append(m);

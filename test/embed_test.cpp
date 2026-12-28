@@ -480,6 +480,7 @@ private slots:
 	void markers_are_put_named_moved_and_kept_with_the_set();
 	void lanes_are_sized_folded_and_scrolled_past_a_screen();
 	void lanes_heights_and_folds_are_kept_with_the_set();
+	void markers_go_with_their_tracks_between_windows();
 	void a_lanes_strip_has_a_meter_and_a_pan();
 	void a_zoomed_set_has_an_overview_that_brings_the_view();
 	void the_timeline_zooms_about_the_pointer_and_scrolls();
@@ -2665,6 +2666,79 @@ void embed_test::lanes_are_sized_folded_and_scrolled_past_a_screen() {
 	QTRY_VERIFY2_WITH_TIMEOUT(down->value() > 0 && tiles.first()->y() < top_before, qPrintable(QStringLiteral("scrolled to %1").arg(down->value())), 2000);
 	down->setValue(down->maximum());
 	QTRY_VERIFY_WITH_TIMEOUT(tiles.last()->geometry().bottom() <= down->geometry().bottom() + 2 && tiles.last()->geometry().top() >= down->geometry().top(), 2000);
+}
+
+/*
+ * Markers through a handover (the register of 2026-12-27): a track pulled
+ * out into a window of its own takes copies of the markers over its
+ * stretch, where it now begins, the set it left keeping them; a whole
+ * window merged into another brings every marker, beside the taker's own,
+ * one already there kept once; a handover given up takes back what it
+ * brought.
+ */
+void embed_test::markers_go_with_their_tracks_between_windows() {
+	QTemporaryDir dir;
+	QVERIFY(dir.isValid());
+	QStringList paths;
+	for (int i = 0; i < 3; ++i) {
+		paths << dir.filePath(QStringLiteral("%1.wav").arg(i));
+		QFile file(paths.last());
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav(48000 * 8));
+	}
+	auto names = [](const snurra_node &node) {
+		QStringList found;
+		for (const snurra_node::marker_t &one : node.markers()) found << QStringLiteral("%1@%2").arg(one.name).arg(double(one.at_us) / 1e6, 0, 'f', 1);
+		return found.join(QLatin1Char(' '));
+	};
+	snurra_node giver;
+	QVERIFY(giver.listen());
+	snurra_tile *a = giver.add_tile(placed(paths.at(0), 0, 0));
+	snurra_tile_state b_state = placed(paths.at(1), 1, 0);
+	b_state.lane_start_us = 4000000;
+	snurra_tile *b = giver.add_tile(b_state);
+	QTRY_VERIFY_WITH_TIMEOUT(a->length_frames() > 0 && b->length_frames() > 0, 3000);
+	giver.add_marker(2000000, QStringLiteral("Intro"));
+	giver.add_marker(6000000, QStringLiteral("Drop"));
+	giver.add_marker(13000000, QStringLiteral("Out"));
+	/* B, 4 to 12 s, pulled out: Drop with it, 2 s into it. */
+	snurra_node alone;
+	QVERIFY(alone.listen());
+	giver.merge_into(alone.socket_path(), 1);   /* B, the second added */
+	QTRY_VERIFY_WITH_TIMEOUT(alone.tile_count() == 1 && giver.tile_count() == 1, 5000);
+	QCOMPARE(names(alone), QStringLiteral("Drop@2.0"));
+	QCOMPARE(names(giver), QStringLiteral("Intro@2.0 Drop@6.0 Out@13.0"));
+	/* The rest of the set merged into a window with markers of its own. */
+	snurra_node taker;
+	QVERIFY(taker.listen());
+	taker.add_tile(placed(paths.at(2), 0, 0));
+	taker.add_marker(1000000, QStringLiteral("Mine"));
+	taker.add_marker(6000000, QStringLiteral("Drop"));
+	giver.merge_into(taker.socket_path());
+	QTRY_COMPARE_WITH_TIMEOUT(taker.tile_count(), 2, 5000);
+	QCOMPARE(names(taker), QStringLiteral("Mine@1.0 Intro@2.0 Drop@6.0 Out@13.0"));
+	/* An offer given up: what it brought goes with it. */
+	snurra_tile_state late = placed(paths.at(0), 0, 0);
+	late.sampled_at_us = snurra_clock_us();
+	snurra_wire::message offer;
+	offer.type = snurra_wire::OFFER;
+	offer.token = QStringLiteral("given-up");
+	offer.states << late;
+	offer.markers << qMakePair(qint64(3000000), QStringLiteral("Gone"));
+	QLocalSocket other;
+	other.connectToServer(taker.socket_path());
+	QVERIFY(other.waitForConnected(2000));
+	other.write(snurra_wire::encode(offer));
+	other.flush();
+	QTRY_COMPARE_WITH_TIMEOUT(taker.tile_count(), 3, 3000);
+	QVERIFY2(names(taker).contains(QStringLiteral("Gone@3.0")), qPrintable(names(taker)));
+	snurra_wire::message abort;
+	abort.type = snurra_wire::ABORT;
+	abort.token = offer.token;
+	other.write(snurra_wire::encode(abort));
+	other.flush();
+	QTRY_COMPARE_WITH_TIMEOUT(taker.tile_count(), 2, 3000);
+	QCOMPARE(names(taker), QStringLiteral("Mine@1.0 Intro@2.0 Drop@6.0 Out@13.0"));
 }
 
 /*

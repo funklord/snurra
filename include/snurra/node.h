@@ -281,6 +281,7 @@ private:
 		QTimer *timer = nullptr;   /* until in step, then until COMMIT */
 		qint64 since = 0;
 		bool ready = false;
+		QList<marker_t> markers;   /* those it brought: gone again with an ABORT */
 	};
 
 	void accept();
@@ -605,6 +606,8 @@ private:
 	QList<marker_t> m_markers;
 	int m_marker_held = -1;   /* dragged along the ruler */
 	void sort_markers();
+	/* What a handover brought, from the start of the tracks it brought. */
+	QList<marker_t> take_markers(const QList<QPair<qint64, QString>> &markers, const QList<QPointer<snurra_tile>> &tiles);
 	/* The marker whose flag is at `x` across the window, -1 none. */
 	int marker_at(int x) const;
 	void marker_pressed(int index, int x, int phase);

@@ -2141,10 +2141,26 @@ a phone could never identify). **Identify**, a button in the
     the marker under it. In timeline microseconds, kept by the window,
     each change a step to undo (the arrangement's `markers`), and in the
     set's file as `markers`, none no key; a set opened into a window
-    with tracks brings its markers as far on as it comes in. Not carried
-    by a handover between windows, which moves tracks, not the set's
-    places (`markers_are_put_named_moved_and_kept_with_the_set`; with the
-    markers not written, the set's file has none).
+    with tracks brings its markers as far on as it comes in
+    (`markers_are_put_named_moved_and_kept_with_the_set`; with the
+    markers not written, the set's file has none). **Through a handover**
+    (2026-12-28; until then a handover moved tracks and no markers): the
+    whole window merged into another brings every marker, from where its
+    tracks land; a track pulled out -- into a window of its own or another
+    -- takes copies of the markers over its stretch of the timeline, from
+    where it begins there, the set it left keeping them, since they name
+    places in the music both still hold. **Two sets merged keep both
+    sets' markers**: each a place somebody named in music that goes on
+    playing; one of the same name at the same place (within a
+    millisecond) is the same marker come back -- a track pulled out and
+    merged in again -- and is kept once; a handover given up (ABORT) takes
+    back what it brought. Rejected: the taker's markers alone (the
+    giver's named places lost with its window), and renaming newcomers
+    whose name is taken (a name is the person's, and a clash shows on the
+    ruler). On the wire as the OFFER's `markers`, from the start of what
+    is offered, last in the message, so an older snurra reads the rest
+    (`markers_go_with_their_tracks_between_windows`; with none sent, the
+    window pulled out to has none).
   - *Lanes' heights* (2026-12-27, the register's (3)): a lane's lower
     edge dragged -- at its strip's foot, or its waveforms', a finger's
     band wider -- makes it higher or lower, from a strip to four times

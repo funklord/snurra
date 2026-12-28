@@ -4640,6 +4640,25 @@ void snurra_node::offer(QLocalSocket *socket, const QString &token,
 		m.states << tile->state();
 		give.tiles << tile;
 	}
+	/* The set's markers that go with it (sec 3b, "Markers"): every one with
+	 * the whole window, the set itself moving; with one track, those over
+	 * its stretch of the timeline, as copies -- the places in its music --
+	 * the rest staying with the set it leaves. From its start, which the
+	 * taker puts where the track lands. Not to the decks, which keep none. */
+	if (deck < 0 && !m_markers.isEmpty() && !tiles.isEmpty()) {
+		const bool whole = tiles.size() == m_tiles.size();
+		const int rate = m_engine->rate();
+		int64_t from = INT64_MAX, to = INT64_MIN;
+		for (snurra_tile *tile : tiles) {
+			from = std::min(from, lane_start(tile));
+			to = std::max(to, lane_start(tile) + timeline_length(tile));
+		}
+		const qint64 from_us = qint64(snurra_frames_to_us(from, rate)), to_us = qint64(snurra_frames_to_us(to, rate));
+		for (const marker_t &one : m_markers)
+			if (whole || (one.at_us >= from_us && one.at_us <= to_us)) m.markers << qMakePair(one.at_us - from_us, one.name);
+		qCDebug(node_log, "%lld of the set's %lld markers go with %s, from %.3f s", (long long)m.markers.size(), (long long)m_markers.size(),
+		        whole ? "the whole set" : "the track", double(from_us) / 1e6);
+	}
 	give.expiry = new QTimer(this);
 	give.expiry->setSingleShot(true);
 	connect(give.expiry, &QTimer::timeout, this, [this, token] { abort_give(token); });
@@ -5601,6 +5620,7 @@ void snurra_node::take(QLocalSocket *socket, const snurra_wire::message &m) {
 	}
 	for (snurra_tile *head : heads) snap_when_beats_known(head);
 	setUpdatesEnabled(true);
+	pending.markers = take_markers(m.markers, pending.tiles);
 
 	if (!m_adopt_token.isEmpty() && m.token == m_adopt_token) {
 		m_adopt_token.clear();
@@ -5621,6 +5641,45 @@ void snurra_node::take(QLocalSocket *socket, const snurra_wire::message &m) {
 		connect(socket, &QLocalSocket::disconnected, this,
 		        [this, token] { fade_in(token, snurra_clock_us(), CROSSFADE_US); });
 	check_ready(token);
+}
+
+/*
+ * The markers a handover brings (sec 3b, "Markers"), from the start of
+ * what it brought: put where that landed, beside this set's own. Two sets
+ * merged keep both sets' markers -- each a place somebody named in that
+ * music, which goes on being played here -- and one of the same name at
+ * the same place (within a millisecond) is the same marker come back, a
+ * track pulled out and merged in again, and is kept once. Rejected: the
+ * taker's markers alone (the giver's named places lost with its window),
+ * and renaming the newcomers (a name is the person's, and a clash is
+ * seen on the ruler).
+ */
+QList<snurra_node::marker_t> snurra_node::take_markers(const QList<QPair<qint64, QString>> &markers, const QList<QPointer<snurra_tile>> &tiles) {
+	QList<marker_t> taken;
+	if (markers.isEmpty()) return taken;
+	int64_t landed = INT64_MAX;
+	for (const QPointer<snurra_tile> &tile : tiles)
+		if (tile) landed = std::min(landed, lane_start(tile));
+	if (landed == INT64_MAX) return taken;
+	const qint64 landed_us = qint64(snurra_frames_to_us(landed, m_engine->rate()));
+	int kept = 0, again = 0;
+	for (const auto &[at, name] : markers) {
+		const qint64 here = std::max<qint64>(0, at + landed_us);
+		bool same = false;
+		for (const marker_t &one : m_markers)
+			if (one.name == name && std::abs(one.at_us - here) <= 1000) same = true;
+		if (same) {
+			++again;
+			continue;
+		}
+		m_markers << marker_t{ here, name.left(200) };
+		taken << m_markers.last();
+		++kept;
+	}
+	sort_markers();
+	qCInfo(node_log, "%d markers came with the tracks, from %.3f s; %d already here", kept, double(landed_us) / 1e6, again);
+	if (m_ruler) m_ruler->update();
+	return taken;
 }
 
 void snurra_node::check_ready(const QString &token) {
@@ -5768,6 +5827,12 @@ void snurra_node::handle(QLocalSocket *socket, const snurra_wire::message &m) {
 	case snurra_wire::ABORT: {
 		/* The giver plays on: what was taken goes, never having sounded. */
 		const QList<QPointer<snurra_tile>> taken = m_taking.value(m.token).tiles;
+		const QList<marker_t> came = m_taking.value(m.token).markers;
+		for (const marker_t &one : came) m_markers.removeOne(one);
+		if (!came.isEmpty()) {
+			qCInfo(node_log, "the handover given up: its %lld markers go with its tracks", (long long)came.size());
+			if (m_ruler) m_ruler->update();
+		}
 		end_take(m.token);
 		for (const QPointer<snurra_tile> &tile : taken)
 			if (tile) remove_tile(tile);
