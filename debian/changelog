@@ -1,3 +1,24 @@
+snurra (0.54) unstable; urgency=medium
+
+  * snurra no longer ticks or draws while nothing moves: a still window
+    uses next to no processor, on a phone and on a desktop, and the
+    sound output is held while there is nothing to sound.
+  * A player's lanes take curves for their level, pan, mute and the
+    colour effect too; a curve's points go onto the snap's grid, a
+    pencil (B) draws through many, and the decks a player is opened
+    onto show and edit its curves.
+  * A tune moved or renamed finds its cached stems again, and the
+    decks' library menu shows the stems cache's size and removes, when
+    asked, the stems no tune answers to or all of them.
+  * A picture made full screen on another screen comes back where it
+    was; a control's help shows & as &.
+  * On a phone, what another app shares with snurra arrives.
+  * The library finds a word typed over ten thousand tunes in a tenth
+    of the time, and tags arriving while it searches no longer redo the
+    whole list.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Mon, 28 Dec 2026 20:10:24 +0100
+
 snurra (0.53) unstable; urgency=medium
 
   * On a phone, snurra rests behind other apps when nothing plays: its
