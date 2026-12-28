@@ -29,9 +29,50 @@
 constexpr int SNURRA_PLAYER_DEPTH = 16;
 
 /* What a lane's automation draws (project.md sec 3b, "Automation"): the
- * EQ's three parts and the filter, as snurra_deck::automation_t numbers
- * them. */
-enum snurra_automation_curve { SNURRA_AUTO_LOW, SNURRA_AUTO_MID, SNURRA_AUTO_HIGH, SNURRA_AUTO_FILTER, SNURRA_AUTOMATIONS };
+ * EQ's three parts and the filter; the lane's strip -- its level, its pan,
+ * its mute -- and the knob's colour effect, as snurra_deck::automation_t
+ * numbers them. New curves go at the end: the set's file names them, the
+ * chooser's entries are numbered by them. */
+enum snurra_automation_curve {
+	SNURRA_AUTO_LOW,
+	SNURRA_AUTO_MID,
+	SNURRA_AUTO_HIGH,
+	SNURRA_AUTO_FILTER,
+	SNURRA_AUTO_LANE_LEVEL,
+	SNURRA_AUTO_PAN,
+	SNURRA_AUTO_MUTE,
+	SNURRA_AUTO_COLOUR,
+	SNURRA_AUTOMATIONS
+};
+
+/* A curve's value where it changes nothing: a lane level's whole, else 0
+ * (no dB, the middle, heard). */
+inline float snurra_automation_neutral(int curve) {
+	return curve == SNURRA_AUTO_LANE_LEVEL ? 1.0f : 0.0f;
+}
+/* Whether a curve steps from point to point rather than running a line
+ * between them: the mute, a switch. */
+inline bool snurra_automation_steps(int curve) {
+	return curve == SNURRA_AUTO_MUTE;
+}
+/* A value kept in its curve's bounds: an EQ part's -24 to +6 dB or a
+ * kill; the filter's, the pan's and the colour's -1 to 1; the lane
+ * level's share of the strip's, 0 to 1; the mute's 1 muted or 0. */
+inline float snurra_automation_bounded(int curve, float value) {
+	if (!std::isfinite(value)) return snurra_automation_neutral(curve);
+	switch (curve) {
+	case SNURRA_AUTO_LOW:
+	case SNURRA_AUTO_MID:
+	case SNURRA_AUTO_HIGH: return value <= -24.5f ? SNURRA_EQ_KILL : std::clamp(value, -24.0f, 6.0f);
+	case SNURRA_AUTO_LANE_LEVEL: return std::clamp(value, 0.0f, 1.0f);
+	case SNURRA_AUTO_MUTE: return value >= 0.5f ? 1.0f : 0.0f;
+	default: return std::clamp(value, -1.0f, 1.0f);
+	}
+}
+/* Whether a curve's points are in the EQ's dB, where a kill is a value. */
+inline bool snurra_automation_in_db(int curve) {
+	return curve >= SNURRA_AUTO_LOW && curve <= SNURRA_AUTO_HIGH;
+}
 
 struct snurra_tile_state {
 	QString source;            /* a path, or a name source.h knows */
@@ -61,8 +102,12 @@ struct snurra_tile_state {
 	 * Its automation (project.md sec 3b, "Automation"): for each of
 	 * SNURRA_AUTOMATIONS, points of (microseconds into the track, value),
 	 * in order -- an EQ part's dB added to its knob, -24 to +6 or
-	 * SNURRA_EQ_KILL; the filter's position added to its knob's, -1 to 1.
-	 * None: the knob alone. In the track's own time, as the envelope.
+	 * SNURRA_EQ_KILL; the filter's position added to its knob's, -1 to 1;
+	 * the lane level's share of the strip's level, 0 to 1; the pan's added
+	 * to the strip's; the mute's 1 muted from that point on, 0 heard; the
+	 * colour's added to the knob's colour effect (snurra_automation_bounded).
+	 * None: the knob or the strip alone. In the track's own time, as the
+	 * envelope.
 	 */
 	QList<QPair<qint64, float>> automation[SNURRA_AUTOMATIONS];
 	bool automated() const {

@@ -486,6 +486,7 @@ private slots:
 	void a_lanes_eq_and_filter_are_drawn_along_it_and_undone();
 	void a_lanes_automation_is_kept_with_the_set();
 	void a_lanes_automation_is_drawn_by_a_finger();
+	void a_lanes_strip_and_colour_are_drawn_kept_and_undone();
 	void a_lanes_strip_has_a_meter_and_a_pan();
 	void a_zoomed_set_has_an_overview_that_brings_the_view();
 	void the_timeline_zooms_about_the_pointer_and_scrolls();
@@ -2854,6 +2855,122 @@ void embed_test::a_lanes_automation_is_drawn_by_a_finger() {
 	                          qPrintable(QStringLiteral("%1 points, the first at %2 s").arg(a->automation(SNURRA_AUTO_MID).size())
 	                                             .arg(double(a->automation(SNURRA_AUTO_MID).first().first) / 1e6)),
 	                          2000);
+}
+
+/*
+ * Automation of the lane's strip and the knob's colour (the register's (1)
+ * of 2026-12-28): the strip's chooser has the lane level, the pan, the mute
+ * and the colour beside the EQ's; by a mouse, the lane level's point is
+ * its height's share of the strip's, the mute's a switch -- the lower half
+ * muted, the upper heard -- and the pan's its height's place between the
+ * sides; each a step to undo; kept with the set by their names; and by a
+ * finger, a tap on the mute's lower half mutes from there.
+ */
+void embed_test::a_lanes_strip_and_colour_are_drawn_kept_and_undone() {
+	QTemporaryDir dir;
+	QVERIFY(dir.isValid());
+	const QString path = dir.filePath(QStringLiteral("strip.snurraset"));
+	{
+		const as_for_a_mouse mouse;
+		QTest::qWait(50);
+		snurra_node node;
+		snurra_tile_state a_state = placed(QStringLiteral("a"), 0, 0), b_state = placed(QStringLiteral("b"), 1, 0);
+		a_state.duration_us = b_state.duration_us = 8000000;
+		snurra_tile *a = node.add_tile(a_state);
+		node.add_tile(b_state);
+		node.move(0, 0);
+		node.resize(800, 300);
+		node.show();
+		QVERIFY(QTest::qWaitForWindowExposed(&node));
+		QTRY_COMPARE_WITH_TIMEOUT(lane_strips(&node).size(), 2, 3000);
+		QToolButton *chooser = lane_strips(&node).first()->findChild<QToolButton *>(QStringLiteral("snurra-lane-curve"));
+		QVERIFY(chooser && chooser->menu());
+		QMap<int, QAction *> entries;
+		for (QAction *one : chooser->menu()->actions())
+			for (int which = SNURRA_AUTO_LANE_LEVEL; which < SNURRA_AUTOMATIONS; ++which)
+				if (one->objectName() == QStringLiteral("snurra-lane-curve-%1").arg(which + 2)) entries[which] = one;
+		QCOMPARE(entries.size(), int(SNURRA_AUTOMATIONS - SNURRA_AUTO_LANE_LEVEL));
+		QCOMPARE(entries.value(SNURRA_AUTO_MUTE)->text(), QStringLiteral("Mute"));
+		entries.value(SNURRA_AUTO_LANE_LEVEL)->trigger();
+		QTRY_COMPARE_WITH_TIMEOUT(a->curve_shown(), int(SNURRA_AUTO_LANE_LEVEL), 2000);
+		QCOMPARE(chooser->text(), QStringLiteral("Lane level"));
+		QWidget *wave = waveform_of(a);
+		QVERIFY(wave);
+		const int h = wave->height();
+		/* The lane level at half the strip's, 2 s in. */
+		QTest::mouseClick(wave, Qt::LeftButton, {}, QPoint(wave->width() / 4, (h - 1) / 2));
+		QTRY_COMPARE_WITH_TIMEOUT(a->automation(SNURRA_AUTO_LANE_LEVEL).size(), 1, 2000);
+		QVERIFY2(std::abs(a->automation(SNURRA_AUTO_LANE_LEVEL).first().second - 0.5f) < 0.05f,
+		         qPrintable(QString::number(a->automation(SNURRA_AUTO_LANE_LEVEL).first().second)));
+		/* Muted at 4 s, the lower half; heard again at 6 s, the upper. */
+		entries.value(SNURRA_AUTO_MUTE)->trigger();
+		QTRY_COMPARE_WITH_TIMEOUT(a->curve_shown(), int(SNURRA_AUTO_MUTE), 2000);
+		QTest::mouseClick(wave, Qt::LeftButton, {}, QPoint(wave->width() / 2, h * 3 / 4));
+		QTRY_COMPARE_WITH_TIMEOUT(a->automation(SNURRA_AUTO_MUTE).size(), 1, 2000);
+		QTest::mouseClick(wave, Qt::LeftButton, {}, QPoint(wave->width() * 3 / 4, h / 5));
+		QTRY_COMPARE_WITH_TIMEOUT(a->automation(SNURRA_AUTO_MUTE).size(), 2, 2000);
+		QCOMPARE(a->automation(SNURRA_AUTO_MUTE).first().second, 1.0f);
+		QCOMPARE(a->automation(SNURRA_AUTO_MUTE).last().second, 0.0f);
+		QVERIFY(std::abs(double(a->automation(SNURRA_AUTO_MUTE).first().first) / 1e6 - 4) < 0.2);
+		/* The pan to the right at 6 s, from the window's own way in. */
+		node.show_lane_curve(0, SNURRA_AUTO_PAN);
+		QCOMPARE(chooser->text(), QStringLiteral("Pan"));
+		QTest::mouseClick(wave, Qt::LeftButton, {}, QPoint(wave->width() * 3 / 4, 0));
+		QTRY_COMPARE_WITH_TIMEOUT(a->automation(SNURRA_AUTO_PAN).size(), 1, 2000);
+		QVERIFY(a->automation(SNURRA_AUTO_PAN).first().second > 0.95f);
+		/* Undone: the pan, then the mute's second point. */
+		node.setFocus();
+		QTest::keyClick(&node, Qt::Key_Z, Qt::ControlModifier);
+		QTRY_VERIFY_WITH_TIMEOUT(a->automation(SNURRA_AUTO_PAN).isEmpty(), 2000);
+		QTest::keyClick(&node, Qt::Key_Z, Qt::ControlModifier);
+		QTRY_COMPARE_WITH_TIMEOUT(a->automation(SNURRA_AUTO_MUTE).size(), 1, 2000);
+		QTest::keyClick(&node, Qt::Key_Z, Qt::ControlModifier | Qt::ShiftModifier);
+		QTRY_COMPARE_WITH_TIMEOUT(a->automation(SNURRA_AUTO_MUTE).size(), 2, 2000);
+		a->set_automation(SNURRA_AUTO_COLOUR, { { 1000000, 0.0f }, { 2000000, -0.5f } });
+		QVERIFY(node.save_set(path));
+	}
+	{
+		QFile file(path);
+		QVERIFY(file.open(QIODevice::ReadOnly));
+		const QJsonArray tracks = QJsonDocument::fromJson(file.readAll()).object().value(QStringLiteral("tracks")).toArray();
+		const QJsonObject curves = tracks.at(0).toObject().value(QStringLiteral("automation")).toObject();
+		QCOMPARE(curves.keys(), QStringList({ QStringLiteral("colour"), QStringLiteral("lane_level"), QStringLiteral("mute") }));
+	}
+	snurra_node opened;
+	QVERIFY(opened.open_set(path, false));
+	snurra_tile *back = nullptr;
+	for (snurra_tile *one : opened.findChildren<snurra_tile *>())
+		if (one->state().row == 0) back = one;
+	QVERIFY(back);
+	QCOMPARE(back->automation(SNURRA_AUTO_MUTE).size(), 2);
+	QCOMPARE(back->automation(SNURRA_AUTO_MUTE).first().second, 1.0f);
+	QCOMPARE(back->automation(SNURRA_AUTO_COLOUR).last().second, -0.5f);
+	QVERIFY(std::abs(back->automation(SNURRA_AUTO_LANE_LEVEL).first().second - 0.5f) < 0.05f);
+	/* By a finger: a tap on the mute's lower half. */
+	struct reset {
+		~reset() { qtkit_set_finger(-1); }
+	} finger_back;
+	qtkit_set_finger(1);
+	QTest::qWait(50);
+	snurra_node node;
+	snurra_tile_state a_state = placed(QStringLiteral("a"), 0, 0), b_state = placed(QStringLiteral("b"), 1, 0);
+	a_state.duration_us = b_state.duration_us = 8000000;
+	snurra_tile *a = node.add_tile(a_state);
+	node.add_tile(b_state);
+	node.move(0, 0);
+	node.resize(700, 400);
+	node.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&node));
+	QTRY_COMPARE_WITH_TIMEOUT(lane_strips(&node).size(), 2, 3000);
+	QTest::qWait(50);
+	node.show_lane_curve(0, SNURRA_AUTO_MUTE);
+	QTest::qWait(50);
+	QWidget *wave = waveform_of(a);
+	QVERIFY(wave);
+	finger_along(wave, { QPoint(wave->width() / 4, wave->height() * 3 / 4) });
+	QTRY_COMPARE_WITH_TIMEOUT(a->automation(SNURRA_AUTO_MUTE).size(), 1, 2000);
+	QCOMPARE(a->automation(SNURRA_AUTO_MUTE).first().second, 1.0f);
+	QVERIFY(std::abs(double(a->automation(SNURRA_AUTO_MUTE).first().first) / 1e6 - 2) < 0.3);
 }
 
 /*

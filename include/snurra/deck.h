@@ -390,8 +390,13 @@ public:
 	 * each period's last frame and glided to across it, as a knob turned
 	 * is -- the EQ's gains a frame at a time, the filter's corner every
 	 * FILTER_STEP frames -- so a curve is heard as a ramp, not in steps.
+	 * The lane's strip too: its level's curve a share of the gain, its
+	 * pan's added to set_pan's, both read a frame at a time on their line;
+	 * its mute's a step, 1 muted, the gain taken down and up over 5 ms as
+	 * a fader's slew is. And the knob's colour effect (tile.h), added to
+	 * set_colour_knob's knob, played through COLOUR_UNIT each period.
 	 */
-	enum automation_t { AUTO_LOW, AUTO_MID, AUTO_HIGH, AUTO_FILTER, AUTOMATIONS };
+	enum automation_t { AUTO_LOW, AUTO_MID, AUTO_HIGH, AUTO_FILTER, AUTO_LANE_LEVEL, AUTO_PAN, AUTO_MUTE, AUTO_COLOUR, AUTOMATIONS };
 	static constexpr int FILTER_STEP = 32;
 	void set_automation(int curve, const envelope_t &points);
 	/* A narrowest band's dB as heard (SNURRA_EQ_KILL a kill) with `add` dB
@@ -406,6 +411,17 @@ public:
 	/* A straight line between points of (frame, value), held at the ends:
 	 * what an envelope or an automation is at `frame`. 1 where none. */
 	static float line_at(const envelope_t &points, int &segment, double frame);
+	/* What a stepping curve (the mute's) is at `frame`: its last point's
+	 * value at or before it; 0, heard, before its first or with none --
+	 * a switch is thrown at a point, not before it. */
+	static float step_at(const envelope_t &points, double frame);
+	/* The knob's colour effect and where the knob stands (tile.h's
+	 * colour_t, 0 the filter): what an AUTO_COLOUR curve is added to. With
+	 * such a curve the deck plays the colour; without, the tile does. */
+	void set_colour_knob(int colour, float knob) {
+		m_colour_kind.store(colour, std::memory_order_relaxed);
+		m_colour_knob.store(std::clamp(knob, -1.0f, 1.0f), std::memory_order_relaxed);
+	}
 
 	/* The frame heard at `us`, from what the callback last rendered -- the
 	 * old place, carried along, until a timed seek's moment (start_at). */
@@ -570,6 +586,8 @@ private:
 	const automation_snapshot &automation_now();
 	/* A curve at `frame`, `none` where it has no points. */
 	static float automation_at(const envelope_snapshot &curve, double frame, float none);
+	/* A stepping curve at `frame`: as step_at, `none` where it has none. */
+	static float automation_step(const envelope_snapshot &curve, int &segment, int64_t frame, float none);
 
 	void read_loop();
 	const envelope_snapshot &envelope_now();
@@ -712,6 +730,11 @@ private:
 	std::atomic<int64_t> m_automation_frame[AUTOMATIONS][ENVELOPE_POINTS];
 	std::atomic<float> m_automation_value[AUTOMATIONS][ENVELOPE_POINTS];
 	automation_snapshot m_automation_last;
+	std::atomic<int> m_colour_kind{ 0 };
+	std::atomic<float> m_colour_knob{ 0 };
+	float m_auto_mute_gain = 1;     /* the callback's: the mute curve's gain, gliding */
+	float m_colour_played = 2;      /* the callback's: the knob last played under a colour curve; 2 none */
+	int m_colour_played_kind = -1;  /* and the colour it was played as */
 
 	/* From the reader. */
 	std::atomic<int64_t> m_length{ 0 };

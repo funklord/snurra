@@ -957,6 +957,10 @@ public:
 		case SNURRA_AUTO_MID: return strip_said("Mid", "a lane's curve: the EQ's");
 		case SNURRA_AUTO_HIGH: return strip_said("High", "a lane's curve: the EQ's");
 		case SNURRA_AUTO_FILTER: return strip_said("Filter", "a lane's curve");
+		case SNURRA_AUTO_LANE_LEVEL: return strip_said("Lane level", "a lane's curve: its strip's level");
+		case SNURRA_AUTO_PAN: return strip_said("Pan", "a lane's curve: its strip's pan");
+		case SNURRA_AUTO_MUTE: return strip_said("Mute", "a lane's curve: its strip's mute");
+		case SNURRA_AUTO_COLOUR: return strip_said("Colour FX", "a lane's curve: the knob's colour effect");
 		default: return strip_said("None", "a lane's curve");
 		}
 	}

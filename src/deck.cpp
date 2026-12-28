@@ -268,6 +268,25 @@ float snurra_deck::automation_at(const envelope_snapshot &curve, double frame, f
 	return envelope_gain(curve, segment, int64_t(std::floor(frame)));
 }
 
+float snurra_deck::automation_step(const envelope_snapshot &curve, int &segment, int64_t frame, float none) {
+	/* Before its first point, as without one: a switch is thrown there. */
+	if (curve.count == 0 || frame < curve.frame[0]) return none;
+	const int last = curve.count - 1;
+	if (frame >= curve.frame[last]) return curve.gain[last];
+	if (segment < 0 || segment >= last || frame < curve.frame[segment]) segment = 0;
+	while (frame >= curve.frame[segment + 1]) ++segment;
+	return curve.gain[segment];
+}
+
+float snurra_deck::step_at(const envelope_t &points, double frame) {
+	float value = 0;
+	for (const auto &point : points) {
+		if (double(point.first) > frame) break;
+		value = point.second;
+	}
+	return value;
+}
+
 float snurra_deck::line_at(const envelope_t &points, int &segment, double frame) {
 	if (points.empty()) return 1;
 	if (frame <= double(points.front().first)) return points.front().second;
@@ -1193,6 +1212,30 @@ void snurra_deck::render_dry(float *out, int frames, int64_t present_us, float *
 	const bool filter_automated = automated && automation.curve[AUTO_FILTER].count > 0;
 	const float filter_asked = filter_automated ? automated_filter(filter_knob, automation_at(automation.curve[AUTO_FILTER], auto_to, 0.0f)) : filter_knob;
 	const float filter_start = filter_automated ? automated_filter(filter_knob, automation_at(automation.curve[AUTO_FILTER], auto_from, 0.0f)) : filter_asked;
+	/* The lane's strip under its curves, a frame at a time on their lines
+	 * (the mute's a step, slewed); and the knob's colour, played for where
+	 * the period ends as a hand's turn of the knob would be. */
+	const bool level_automated = automated && automation.curve[AUTO_LANE_LEVEL].count > 0;
+	const bool pan_automated = automated && automation.curve[AUTO_PAN].count > 0;
+	const bool mute_automated = automated && automation.curve[AUTO_MUTE].count > 0;
+	int level_segment = -1, pan_segment = -1, mute_segment = -1;
+	const float pan_knob = m_pan.load(std::memory_order_relaxed);
+#ifdef CONFIG_SNURRA_FX
+	if (automated && automation.curve[AUTO_COLOUR].count > 0) {
+		const int colour = m_colour_kind.load(std::memory_order_relaxed);
+		snurra_fx *unit = m_fx[COLOUR_UNIT].load(std::memory_order_acquire);
+		if (colour > 0 && unit) {
+			const float knob = std::clamp(m_colour_knob.load(std::memory_order_relaxed) + automation_at(automation.curve[AUTO_COLOUR], auto_to, 0.0f), -1.0f, 1.0f);
+			if (knob != m_colour_played || colour != m_colour_played_kind) {
+				unit->play_colour(snurra_fx::colour_t(colour), knob);
+				m_colour_played = knob;
+				m_colour_played_kind = colour;
+			}
+		}
+	} else {
+		m_colour_played = 2;
+	}
+#endif
 	const double corner = filter_corner(filter_asked);
 	const bool filter_high = filter_asked > 0;
 	if (corner > 0 && filter_high != m_filter_high && m_filter_wet == 0) {
@@ -1367,6 +1410,15 @@ void snurra_deck::render_dry(float *out, int frames, int64_t present_us, float *
 		/* Rising over a cut's tail, as it falls (keep_tail). */
 		if (m_tail_at < m_tail_len && i >= m_tail_from)
 			gain *= std::min(1.0f, float(m_tail_at + (i - m_tail_from)) / float(m_tail_len));
+		if (level_automated) gain *= envelope_gain(automation.curve[AUTO_LANE_LEVEL], level_segment, heard);
+		if (mute_automated || m_auto_mute_gain < 1) {
+			const bool muted = mute_automated && automation_step(automation.curve[AUTO_MUTE], mute_segment, heard, 0.0f) >= 0.5f;
+			m_auto_mute_gain += std::clamp((muted ? 0.0f : 1.0f) - m_auto_mute_gain, -step, step);
+			gain *= m_auto_mute_gain;
+		}
+		float left_share = pan_left, right_share = pan_right;
+		if (pan_automated)
+			pan_gains(std::clamp(pan_knob + envelope_gain(automation.curve[AUTO_PAN], pan_segment, heard), -1.0f, 1.0f), left_share, right_share);
 		last_gain = gain;
 		if (eq_heard || m_eq_wet > 0) {
 			m_eq_wet += std::clamp((eq_heard ? 1.0f : 0.0f) - m_eq_wet, -eq_step, eq_step);
@@ -1403,13 +1455,13 @@ void snurra_deck::render_dry(float *out, int frames, int64_t present_us, float *
 		if (metered) m_scope[scope_at++ % SCOPE].store(0.5f * m_trim_now * (left + right), std::memory_order_relaxed);
 		if (sent) {
 			/* The rest dry, the sent part to the effects (render_add). */
-			out[2 * i] += pan_left * gain * (left - sent_left);
-			out[2 * i + 1] += pan_right * gain * (right - sent_right);
-			sent[2 * i] += pan_left * gain * sent_left;
-			sent[2 * i + 1] += pan_right * gain * sent_right;
+			out[2 * i] += left_share * gain * (left - sent_left);
+			out[2 * i + 1] += right_share * gain * (right - sent_right);
+			sent[2 * i] += left_share * gain * sent_left;
+			sent[2 * i + 1] += right_share * gain * sent_right;
 		} else {
-			out[2 * i] += pan_left * gain * left;
-			out[2 * i + 1] += pan_right * gain * right;
+			out[2 * i] += left_share * gain * left;
+			out[2 * i + 1] += right_share * gain * right;
 		}
 		if (!m_speed) ++m_position;   /* the stretch moved it as it read */
 		/* Just in step, off tempo 1: the stretch takes over from the next

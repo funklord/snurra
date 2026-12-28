@@ -138,6 +138,7 @@ struct part {
 	int64_t fallback = 0;         /* frames: its length as the state says it */
 	float level = 1;
 	float pan_left = 1, pan_right = 1;   /* its lane's pan, as its deck's (snurra_deck::pan_gains) */
+	float pan = 0;                /* and the pan itself, which its pan's curve is added to */
 	bool key_lock = false;
 	double pitch = 1;             /* the key shift, as a ratio */
 	std::vector<std::pair<int64_t, float>> envelope;   /* track frames, gain */
@@ -179,6 +180,7 @@ struct voice {
 	double filter_made = 0;
 	bool filter_high = false;
 	int automation_segment[SNURRA_AUTOMATIONS] = {};
+	float mute_gain = 1;          /* its mute's curve, slewed as a deck's */
 	double loudness = 0;          /* the gain its last frame had: whose beat the master's effect keeps */
 };
 
@@ -220,7 +222,8 @@ public:
 			made.level = float(std::clamp(state.level, 0, 100)) / 100.0f;
 			if (!lane_first || lane_first->row != state.row) lane_first = &state;
 			made.level *= snurra_lane_gain(*lane_first, any_solo);
-			snurra_deck::pan_gains(float(std::clamp(lane_first->lane_pan, -100, 100)) / 100.0f, made.pan_left, made.pan_right);
+			made.pan = float(std::clamp(lane_first->lane_pan, -100, 100)) / 100.0f;
+			snurra_deck::pan_gains(made.pan, made.pan_left, made.pan_right);
 			made.key_lock = state.key_lock;
 			made.pitch = std::pow(2.0, double(state.key_shift) / 12.0);
 			/* The level match, as a deck takes it (snurra_tile::set_beats):
@@ -547,8 +550,24 @@ private:
 			if (fade_in > 0 && into < fade_in) gain *= std::sin(into / fade_in * M_PI_2);
 			const double left_of = double(m_ends[i] - time);
 			if (fade_out > 0 && left_of <= fade_out) gain *= std::cos((fade_out - left_of) / fade_out * M_PI_2);
-			out[0] += float(gain * one.pan_left * left);
-			out[1] += float(gain * one.pan_right * right);
+			/* Its lane's strip under its curves, as its deck hears them. */
+			float pan_left = one.pan_left, pan_right = one.pan_right;
+			if (one.automated) {
+				if (!one.automation[SNURRA_AUTO_LANE_LEVEL].empty())
+					gain *= snurra_deck::line_at(one.automation[SNURRA_AUTO_LANE_LEVEL], heard.automation_segment[SNURRA_AUTO_LANE_LEVEL], frame);
+				if (!one.automation[SNURRA_AUTO_MUTE].empty() || heard.mute_gain < 1) {
+					const bool muted = snurra_deck::step_at(one.automation[SNURRA_AUTO_MUTE], frame) >= 0.5f;
+					const float step = 1.0f / (0.005f * float(m_rate));
+					heard.mute_gain += std::clamp((muted ? 0.0f : 1.0f) - heard.mute_gain, -step, step);
+					gain *= heard.mute_gain;
+				}
+				if (!one.automation[SNURRA_AUTO_PAN].empty()) {
+					const float add = snurra_deck::line_at(one.automation[SNURRA_AUTO_PAN], heard.automation_segment[SNURRA_AUTO_PAN], frame);
+					snurra_deck::pan_gains(std::clamp(one.pan + add, -1.0f, 1.0f), pan_left, pan_right);
+				}
+			}
+			out[0] += float(gain * pan_left * left);
+			out[1] += float(gain * pan_right * right);
 			heard.loudness = gain;
 		}
 		heard.next_time = to;
@@ -644,6 +663,7 @@ private:
 			automate(one, heard, double(frame), 0);
 			std::copy(heard.eq_target, heard.eq_target + SNURRA_EQ_BANDS, heard.eq_gain);
 			heard.filter_wet = heard.filter_made > 0 ? 1.0f : 0.0f;
+			heard.mute_gain = snurra_deck::step_at(one.automation[SNURRA_AUTO_MUTE], double(frame)) >= 0.5f ? 0.0f : 1.0f;
 		}
 		heard.next_time = time;
 	}

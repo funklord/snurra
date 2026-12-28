@@ -179,6 +179,7 @@ private slots:
 	void the_filter_sweeps_low_or_high_and_leaves_the_middle_exact();
 	void the_eq_splits_into_more_bands_and_is_heard_as_drawn();
 	void automation_moves_the_eq_and_filter_along_the_track_as_a_ramp();
+	void automation_moves_the_lanes_strip_and_colour_along_the_track();
 	void a_trim_is_there_from_the_start_and_eased_into_later();
 	void a_nudge_bends_without_a_gap();
 	void a_jump_while_playing_has_no_gap();
@@ -1031,6 +1032,119 @@ void deck_test::automation_moves_the_eq_and_filter_along_the_track_as_a_ramp() {
 		QVERIFY(std::abs(db_at(0.5)) < 0.5);
 		QVERIFY2(db_at(2.5) < -20, qPrintable(QString::number(db_at(2.5))));
 	}
+}
+
+/*
+ * The lane's strip and the knob's colour automated (project.md sec 3b,
+ * "Automation", the register's (1) of 2026-12-28): a lane level's curve
+ * from the whole at 1 s to a quarter at 2 s takes a tone down 12 dB over
+ * that second, every tenth no louder than the one before and no frame's
+ * step larger than the tone's own; a pan's curve to the left takes the
+ * right side away and leaves the left; a mute's points at 1 s and 2 s
+ * silence that second and no other, slewed in and out without a click; a
+ * render of a set hears the level and the mute as the deck does; and a
+ * colour's curve plays the knob's colour effect once it leaves the middle.
+ */
+void deck_test::automation_moves_the_lanes_strip_and_colour_along_the_track() {
+	auto take = [this](snurra_deck &deck, std::vector<float> &left, std::vector<float> &right) {
+		int64_t present = snurra_clock_us();
+		for (const rendered_t &block : play(deck, present, 8000, [](const std::vector<rendered_t> &b) { return advanced_by(b) > RATE * 3; }))
+			for (int64_t i = 0; i < block.advanced; ++i) {
+				left.push_back(block.samples[size_t(2 * i)]);
+				right.push_back(block.samples[size_t(2 * i + 1)]);
+			}
+	};
+	/* A tenth of a second's level from `s` on, in dB of the tone's own. */
+	auto db_at = [](const std::vector<float> &heard, double s) {
+		double sum = 0;
+		const size_t from = size_t(s * RATE);
+		for (size_t i = from; i < from + RATE / 10 && i < heard.size(); ++i) sum += double(heard[i]) * heard[i];
+		return 10 * std::log10(std::max(1e-12, sum / (RATE / 10) / (0.2 * 0.2 / 2)));
+	};
+	auto biggest_step = [](const std::vector<float> &heard) {
+		float most = 0;
+		for (size_t i = 1; i < heard.size(); ++i) most = std::max(most, std::abs(heard[i] - heard[i - 1]));
+		return most;
+	};
+	const float tone_step = float(2 * M_PI * 60 / RATE * 0.2);
+	auto tone = [this] {
+		snurra_deck::start_t start = start_for(nullptr, QStringLiteral("tone:60"));
+		start.fallback_length = RATE * 20;
+		return start;
+	};
+	{
+		snurra_deck deck(tone());
+		deck.set_automation(snurra_deck::AUTO_LANE_LEVEL, { { RATE, 1.0f }, { 2 * RATE, 0.25f } });
+		std::vector<float> left, right;
+		take(deck, left, right);
+		QVERIFY(left.size() >= size_t(RATE * 3));
+		qInfo("a lane level's curve: %.1f dB at 0.5 s, %.1f at 1.45 s, %.1f at 2.5 s", db_at(left, 0.5), db_at(left, 1.45), db_at(left, 2.5));
+		QVERIFY2(std::abs(db_at(left, 0.5)) < 0.3, qPrintable(QString::number(db_at(left, 0.5))));
+		QVERIFY2(db_at(left, 1.45) < -2 && db_at(left, 1.45) > -10, qPrintable(QString::number(db_at(left, 1.45))));
+		QVERIFY2(std::abs(db_at(left, 2.5) + 12.04) < 0.5, qPrintable(QString::number(db_at(left, 2.5))));
+		for (double s = 1.1; s < 1.95; s += 0.1) QVERIFY2(db_at(left, s) <= db_at(left, s - 0.1) + 0.1, qPrintable(QStringLiteral("%1 s").arg(s)));
+		qInfo("biggest step a frame %.5f, the tone's own %.5f", double(biggest_step(left)), double(tone_step));
+		QVERIFY(biggest_step(left) < tone_step * 1.5f);
+	}
+	{
+		snurra_deck deck(tone());
+		deck.set_automation(snurra_deck::AUTO_PAN, { { RATE, 0.0f }, { 2 * RATE, -1.0f } });
+		std::vector<float> left, right;
+		take(deck, left, right);
+		qInfo("a pan's curve: right %.1f dB at 0.5 s, %.1f at 2.5 s; left %.1f at 2.5 s", db_at(right, 0.5), db_at(right, 2.5), db_at(left, 2.5));
+		QVERIFY(std::abs(db_at(right, 0.5)) < 0.3);
+		QVERIFY2(db_at(right, 2.5) < -60, qPrintable(QString::number(db_at(right, 2.5))));
+		QVERIFY(std::abs(db_at(left, 2.5)) < 0.3);
+		QVERIFY(biggest_step(right) < tone_step * 1.5f);
+	}
+	{
+		snurra_deck deck(tone());
+		deck.set_automation(snurra_deck::AUTO_MUTE, { { RATE, 1.0f }, { 2 * RATE, 0.0f } });
+		std::vector<float> left, right;
+		take(deck, left, right);
+		qInfo("a mute's curve: %.1f dB at 0.5 s, %.1f at 1.45 s, %.1f at 2.5 s", db_at(left, 0.5), db_at(left, 1.45), db_at(left, 2.5));
+		QVERIFY(std::abs(db_at(left, 0.5)) < 0.3);
+		QVERIFY2(db_at(left, 1.45) < -90, qPrintable(QString::number(db_at(left, 1.45))));
+		QVERIFY(std::abs(db_at(left, 2.5)) < 0.3);
+		/* Slewed: 5 ms down and up, no frame's step past the tone's own and
+		 * the slew's together. */
+		const float slew = 0.2f / (0.005f * float(RATE));
+		qInfo("biggest step a frame %.5f, the tone's and the slew's %.5f", double(biggest_step(left)), double(tone_step + slew));
+		QVERIFY(biggest_step(left) < (tone_step + slew) * 1.2f);
+	}
+	{
+		snurra_tile_state state;
+		state.source = QStringLiteral("tone:60");
+		state.duration_us = 3000000;
+		state.automation[SNURRA_AUTO_LANE_LEVEL] = { { 0, 0.5f } };
+		state.automation[SNURRA_AUTO_MUTE] = { { 1000000, 1.0f }, { 2000000, 0.0f } };
+		std::unique_ptr<snurra_source> timeline = snurra_open_timeline({ state }, RATE);
+		std::vector<float> heard(size_t(2 * RATE * 3));
+		QVERIFY(timeline->read(heard.data(), RATE * 3) > RATE * 2);
+		std::vector<float> left;
+		for (size_t i = 0; i < heard.size(); i += 2) left.push_back(heard[i]);
+		qInfo("rendered: %.1f dB at 0.5 s, %.1f at 1.45 s, %.1f at 2.5 s", db_at(left, 0.5), db_at(left, 1.45), db_at(left, 2.5));
+		QVERIFY2(std::abs(db_at(left, 0.5) + 6.02) < 0.5, qPrintable(QString::number(db_at(left, 0.5))));
+		QVERIFY2(db_at(left, 1.45) < -90, qPrintable(QString::number(db_at(left, 1.45))));
+		QVERIFY(std::abs(db_at(left, 2.5) + 6.02) < 0.5);
+	}
+#ifdef CONFIG_SNURRA_FX
+	{
+		/* The knob at the middle under a colour, its curve rising past
+		 * the middle at 1 s: the colour's unit off before, played after. */
+		snurra_deck deck(tone());
+		snurra_fx &unit = deck.fx(snurra_deck::COLOUR_UNIT);
+		deck.set_colour_knob(1 /* space */, 0.0f);
+		deck.set_automation(snurra_deck::AUTO_COLOUR, { { RATE, 0.0f }, { RATE + RATE / 10, 0.8f } });
+		int64_t present = snurra_clock_us();
+		play(deck, present, 4000, [](const std::vector<rendered_t> &b) { return advanced_by(b) > RATE / 2; });
+		QVERIFY(!unit.on());
+		play(deck, present, 4000, [](const std::vector<rendered_t> &b) { return advanced_by(b) > RATE; });
+		qInfo("a colour's curve: the unit %s, kind %d", unit.on() ? "on" : "off", int(unit.kind()));
+		QVERIFY(unit.on());
+		QCOMPARE(unit.kind(), snurra_fx::reverb_up);
+	}
+#endif
 }
 
 /*

@@ -2260,13 +2260,48 @@ a phone could never identify). **Identify**, a button in the
     the mouse's reach, a point 12 px off is a second point). Not yet: the
     points onto the snap's grid, and a line drawn through many at once (a
     pencil).
+    **The strip and the knob's colour too** (2026-12-28, the register's
+    (1), Ableton's any-parameter automation): four curves more beside the
+    EQ's, the chooser's "Lane level", "Pan", "Mute" and "Colour FX",
+    kept as "lane_level", "pan", "mute" and "colour". Each on its track,
+    in the track's time, as the EQ's -- not one curve a lane in the
+    timeline's time (Ableton's track automation): so it goes with its
+    track through moves, splits and handovers, and the deck needs no
+    timeline. **Added to the strip, as the EQ's to the knob**: the lane
+    level's curve is a share of the strip's level, 0 to 1, the top the
+    whole (so a curve and the strip's slider ride together); the pan's is
+    added to the strip's pan; the mute's is a switch -- muted from a point
+    in its lower half to the next, heard from one in its upper, and heard
+    before its first, since a switch is thrown at a point and not before
+    it (the lines' rule, held at the first point, would have one point at
+    4 s mute the whole track) -- drawn as steps, and silences a lane its
+    strip leaves heard, never the other way. Rejected: the lane level as a second envelope on the level --
+    the envelope is where fades and a hand's crossfades are written, and
+    a ride drawn there would be overwritten by the next fade pulled.
+    **Heard without a zipper**: the deck reads the lane level's and the
+    pan's lines a frame at a time, and the mute's step is slewed over
+    5 ms as a fader's is (a 60 Hz tone taken down 12 dB over a second
+    steps no more than the tone itself; the mute's second is silent and
+    its edges no click; `automation_moves_the_lanes_strip_and_colour_along_the_track`,
+    which fails with the curves not read). A render hears the level, the
+    pan and the mute as the deck does. **The colour's curve** is added to
+    the channel knob where a colour effect other than the filter is
+    chosen (tile.h's `colour_t`; with the filter chosen, the "Filter"
+    curve is the knob's), and while it has points the deck plays the
+    colour each period for where the period ends, as a hand's turn of the
+    knob would, the tile's own playing of the knob held off so the two do
+    not fight. Not in a render, which plays no colour effect for a knob
+    either. Drawn, undone and kept as the EQ's, by a mouse and a finger
+    (`a_lanes_strip_and_colour_are_drawn_kept_and_undone`; with the new
+    curves' names not written, the set's file has no `mute`).
   **Open, ranked (the comparison's gaps in this window, each with its
-  cost in the dirigent sizes; 2026-12-28, the three of 12-27 taken):**
-  (1) automation of the lane's strip -- level, pan, mute -- and of its
-  effects' knobs, Ableton's any-parameter automation (5); (2) automation
-  points onto the snap's grid, and a pencil drawing a line or a shape
-  through many (3); (3) the automation shown and edited on the deck view
-  (sec 3f), which plays it but shows none of it (3).
+  cost in the dirigent sizes; 2026-12-28, the three of 12-27 taken, and
+  the strip's automation):**
+  (1) automation points onto the snap's grid, and a pencil drawing a
+  line or a shape through many (3); (2) the automation shown and edited
+  on the deck view (sec 3f), which plays it but shows none of it (3);
+  (3) the colour's curve heard in a render, which plays no knob colour
+  at all yet (2).
 
 **"Tiny" kept honest by building in steps**, each usable before the
 next: (1) the tile -- one file, play/pause/seek, opened at the pointer,

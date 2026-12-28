@@ -487,10 +487,11 @@ public:
 	 * where it changes nothing -- drawn there where it has no points.
 	 * Each change ends with on_curve.
 	 */
-	void set_curve(int kind, const QList<QPointF> &points, double neutral) {
+	void set_curve(int kind, const QList<QPointF> &points, double neutral, bool steps) {
 		m_curve_kind = kind;
 		m_curve = kind >= 0 ? points : QList<QPointF>();
 		m_curve_neutral = neutral;
+		m_curve_steps = steps;
 		update();
 	}
 	int curve_kind() const { return m_curve_kind; }
@@ -874,6 +875,16 @@ protected:
 		QPolygonF line;
 		if (m_curve.isEmpty()) {
 			line << to_widget(QPointF(0, m_curve_neutral)) << to_widget(QPointF(1, m_curve_neutral));
+		} else if (m_curve_steps) {
+			/* A switch: as without it until its first point -- thrown
+			 * there, not before -- level until the next, then straight up
+			 * or down to it. */
+			line << to_widget(QPointF(0, m_curve_neutral));
+			for (const QPointF &point : m_curve) {
+				line << to_widget(QPointF(point.x(), line.isEmpty() ? point.y() : from_widget(line.last()).y()));
+				line << to_widget(point);
+			}
+			line << to_widget(QPointF(1, m_curve.last().y()));
 		} else {
 			line << to_widget(QPointF(0, m_curve.first().y()));
 			for (const QPointF &point : m_curve) line << to_widget(point);
@@ -1288,6 +1299,7 @@ private:
 	QList<QPointF> m_curve;      /* set_curve */
 	int m_curve_kind = -1;
 	double m_curve_neutral = 0.5;
+	bool m_curve_steps = false;   /* drawn as a switch's steps, the mute's */
 	QString m_note;
 	double m_cue_at = -1;
 	QList<double> m_hot_at;
@@ -4562,14 +4574,11 @@ static_assert(int(SNURRA_AUTOMATIONS) == int(snurra_deck::AUTOMATIONS), "the sta
  * deck in its own frames. */
 void snurra_tile::set_automation(int curve, const QList<QPair<qint64, float>> &points) {
 	if (curve < 0 || curve >= SNURRA_AUTOMATIONS) return;
-	const bool filter = curve == SNURRA_AUTO_FILTER;
 	QList<QPair<qint64, float>> kept;
 	for (const auto &point : points) {
 		if (kept.size() >= snurra_deck::ENVELOPE_POINTS) break;
 		if (!kept.isEmpty() && point.first < kept.last().first) continue;
-		const float value = filter ? std::clamp(point.second, -1.0f, 1.0f)
-		                    : point.second <= -24.5f ? SNURRA_EQ_KILL : std::clamp(point.second, -24.0f, 6.0f);
-		kept << qMakePair(std::max<qint64>(0, point.first), value);
+		kept << qMakePair(std::max<qint64>(0, point.first), snurra_automation_bounded(curve, point.second));
 	}
 	if (kept == m_state.automation[curve]) return;
 	m_state.automation[curve] = kept;
@@ -4577,22 +4586,44 @@ void snurra_tile::set_automation(int curve, const QList<QPair<qint64, float>> &p
 	for (const auto &point : kept) frames.emplace_back(us_to_frames(point.first, m_deck->rate()), point.second);
 	m_deck->set_automation(curve, frames);
 	qCDebug(tile_log, "%s: its automation %d has %lld points", qPrintable(QFileInfo(m_state.source).fileName()), curve, (long long)kept.size());
+	/* The colour's curve is played by the deck while it has points, by the
+	 * knob's own hand otherwise: given back to the knob as it stands. */
+	if (curve == SNURRA_AUTO_COLOUR) {
+#ifdef CONFIG_SNURRA_FX
+		if (!kept.isEmpty() && m_colour != colour_filter) m_deck->fx(snurra_deck::COLOUR_UNIT);
+#endif
+		qCDebug(tile_log, "%s: its colour effect played by %s", qPrintable(QFileInfo(m_state.source).fileName()),
+		        kept.isEmpty() ? "the knob" : "its curve and the knob");
+		set_filter(m_knob);
+	}
 	if (curve == m_curve_shown) show_automation();
 }
 
 double snurra_tile::curve_height(int curve, float value) {
-	if (curve == SNURRA_AUTO_FILTER) return (std::clamp(double(value), -1.0, 1.0) + 1) / 2;
+	switch (curve) {
+	case SNURRA_AUTO_LANE_LEVEL: return std::clamp(double(value), 0.0, 1.0);
+	/* Heard at the top, as the strip's M is lit when it is not. */
+	case SNURRA_AUTO_MUTE: return value >= 0.5f ? 0.0 : 1.0;
+	case SNURRA_AUTO_FILTER:
+	case SNURRA_AUTO_PAN:
+	case SNURRA_AUTO_COLOUR: return (std::clamp(double(value), -1.0, 1.0) + 1) / 2;
+	default: break;
+	}
 	if (value <= SNURRA_EQ_KILL) return 0;
 	return 0.02 + 0.98 * (std::clamp(double(value), -24.0, 6.0) + 24) / 30;
 }
 
 float snurra_tile::curve_value(int curve, double height) {
 	height = std::clamp(height, 0.0, 1.0);
-	if (curve == SNURRA_AUTO_FILTER) {
+	if (curve == SNURRA_AUTO_FILTER || curve == SNURRA_AUTO_PAN || curve == SNURRA_AUTO_COLOUR) {
 		/* Near the middle is the middle: none, exactly. */
 		const double position = 2 * height - 1;
 		return std::abs(position) < 0.02 ? 0.0f : float(position);
 	}
+	/* The top is the whole of the strip's level, so a point put back
+	 * there lands. */
+	if (curve == SNURRA_AUTO_LANE_LEVEL) return height > 0.98 ? 1.0f : float(height);
+	if (curve == SNURRA_AUTO_MUTE) return height < 0.5 ? 1.0f : 0.0f;
 	if (height < 0.02) return SNURRA_EQ_KILL;
 	const double db = -24 + (height - 0.02) / 0.98 * 30;
 	/* Within a quarter dB of none is none, so a point put back lands. */
@@ -4612,14 +4643,15 @@ void snurra_tile::show_curve(int which) {
 /* The curve shown, as heights on its waveform. */
 void snurra_tile::show_automation() {
 	if (m_curve_shown < 0) {
-		m_waveform->set_curve(-1, {}, 0);
+		m_waveform->set_curve(-1, {}, 0, false);
 		return;
 	}
 	QList<QPointF> points;
 	if (m_state.duration_us > 0)
 		for (const auto &point : m_state.automation[m_curve_shown])
 			points << QPointF(double(point.first) / double(m_state.duration_us), curve_height(m_curve_shown, point.second));
-	m_waveform->set_curve(m_curve_shown, points, curve_height(m_curve_shown, 0));
+	m_waveform->set_curve(m_curve_shown, points, curve_height(m_curve_shown, snurra_automation_neutral(m_curve_shown)),
+	                      snurra_automation_steps(m_curve_shown));
 }
 
 void snurra_tile::set_overlap_us(qint64 us) {
@@ -4759,6 +4791,7 @@ void snurra_tile::set_colour(int colour) {
  */
 void snurra_tile::set_filter(float position) {
 	m_knob = std::clamp(position, -1.0f, 1.0f);
+	m_deck->set_colour_knob(m_colour, m_knob);
 	if (m_filter_knob && m_filter_knob->value() != int(std::lround(m_knob * 100))) {
 		m_filter_knob->blockSignals(true);
 		m_filter_knob->setValue(int(std::lround(m_knob * 100)));
@@ -4772,7 +4805,10 @@ void snurra_tile::set_filter(float position) {
 	if (m_eq) m_eq->show_filter(0);
 #ifdef CONFIG_SNURRA_FX
 	static_assert(int(snurra_fx::colour_pitch) == int(colour_pitch) && snurra_fx::COLOURS == COLOURS, "the knob's colours are the unit's");
-	m_deck->fx(snurra_deck::COLOUR_UNIT).play_colour(snurra_fx::colour_t(m_colour), m_knob);
+	/* Under its curve the deck plays it, the knob and the curve together,
+	 * each period: played here too, the two would fight. */
+	if (m_state.automation[SNURRA_AUTO_COLOUR].isEmpty()) m_deck->fx(snurra_deck::COLOUR_UNIT).play_colour(snurra_fx::colour_t(m_colour), m_knob);
+	else m_deck->fx(snurra_deck::COLOUR_UNIT);
 #endif
 }
 
