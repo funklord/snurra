@@ -4234,12 +4234,32 @@ void snurra_tile::set_sync_available(bool available) {
  * tempo -- and how far its phase is from the leader's now, the shorter way
  * round, for the caller to bend out. 0 where either has no beat.
  */
+namespace {
+/* The choice as last read, and when: each deck's head asks ten times a
+ * second, and a QSettings made for each was a sixth of what the GUI thread
+ * did with the decks idle (simpleperf, the emulator, 2026-12-28). Read
+ * again after a second, for another snurra's choice. */
+struct sync_kept_t {
+	QString value;
+	QElapsedTimer read;
+};
+sync_kept_t &sync_kept() {
+	static sync_kept_t kept;   /* the GUI thread's */
+	return kept;
+}
+}
+
 snurra_tile::sync_t snurra_tile::chosen_sync() {
-	const QString kept = QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("decks/sync")).toString();
-	return kept == QLatin1String("tempo") ? sync_tempo : kept == QLatin1String("place") ? sync_place : sync_all;
+	sync_kept_t &kept = sync_kept();
+	if (!kept.read.isValid() || kept.read.elapsed() > 1000) {
+		kept.value = QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("decks/sync")).toString();
+		kept.read.start();
+	}
+	return kept.value == QLatin1String("tempo") ? sync_tempo : kept.value == QLatin1String("place") ? sync_place : sync_all;
 }
 
 void snurra_tile::choose_sync(sync_t sync) {
+	sync_kept().read.invalidate();
 	QSettings settings(QStringLiteral("snurra"), QStringLiteral("snurra"));
 	if (sync == sync_all) settings.remove(QStringLiteral("decks/sync"));
 	else settings.setValue(QStringLiteral("decks/sync"), sync == sync_tempo ? QStringLiteral("tempo") : QStringLiteral("place"));

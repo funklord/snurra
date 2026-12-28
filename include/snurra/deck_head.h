@@ -129,6 +129,11 @@ private:
 	bool m_lead_locked = false;
 	static constexpr int WIDE = 8;
 	int m_wide[WIDE] = { -1, -1, -1, -1, -1, -1, -1, -1 };   /* the numbers' widths last laid out */
+	/* The play button's icon as last set, and the style it came from: set
+	 * again only when either changes. */
+	int m_play_shown = -1;
+	const void *m_play_style = nullptr;
+	void show_play(bool playing);
 	QWidget *m_phase;
 	QLabel *m_letter;
 	QLabel *m_title;

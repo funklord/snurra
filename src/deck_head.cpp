@@ -33,6 +33,14 @@
 Q_LOGGING_CATEGORY(deck_head_log, "snurra.deck_head", QtInfoMsg)
 
 namespace {
+/* Emptied where it is not: QLabel::clear() draws again whatever it held,
+ * and the head of an empty deck, cleared ten times a second, had the whole
+ * window drawn and sent to the screen as often -- most of what the GUI
+ * thread did on Android with the decks idle (the emulator, 2026-12-28). */
+void empty(QLabel *label) {
+	if (!label->text().isEmpty()) label->clear();
+}
+
 /*
  * A number shown whole or not at all: narrowed below its text a label
  * shows the part that fits, and on a phone's deck, 155 wide, the tempo
@@ -476,15 +484,15 @@ void snurra_deck_head::refresh() {
 	if (!tile) {
 		show_ending(false);
 		show_key_match(-1);
-		m_bpm->clear();
-		m_key->clear();
-		m_tempo->clear();
-		m_left->clear();
-		m_count->clear();
-		m_ahead->clear();
-		m_range->clear();
+		empty(m_bpm);
+		empty(m_key);
+		empty(m_tempo);
+		empty(m_left);
+		empty(m_count);
+		empty(m_ahead);
+		empty(m_range);
 		static_cast<lock_mark *>(m_lock)->show_locked(false);
-		m_play->setIcon(m_play->style()->standardIcon(QStyle::SP_MediaPlay));
+		show_play(false);
 		relay_out_if_wider();
 		return;
 	}
@@ -527,11 +535,21 @@ void snurra_deck_head::refresh() {
 		 * blinking, so a glance from across the booth sees it. */
 		show_ending(tile->playing() && seconds <= ENDING_S);
 	} else {
-		m_left->clear();
+		empty(m_left);
 		show_ending(false);
 	}
-	m_play->setIcon(m_play->style()->standardIcon(tile->playing() ? QStyle::SP_MediaPause : QStyle::SP_MediaPlay));
+	show_play(tile->playing());
 	relay_out_if_wider();
+}
+
+/* Asked of the style ten times a second, the icon was read from its
+ * resource each time: a fifth of what the GUI thread did with the decks
+ * idle (simpleperf, the emulator, 2026-12-28). */
+void snurra_deck_head::show_play(bool playing) {
+	if (m_play_shown == int(playing) && m_play_style == m_play->style()) return;
+	m_play_shown = int(playing);
+	m_play_style = m_play->style();
+	m_play->setIcon(m_play->style()->standardIcon(playing ? QStyle::SP_MediaPause : QStyle::SP_MediaPlay));
 }
 
 namespace {
@@ -604,8 +622,8 @@ void snurra_deck_head::count_beats(snurra_tile *tile) {
 	snurra_beat_grid grid = tile->beats();
 	if (!grid.valid()) grid = tile->beats_here();
 	if (!grid.valid() || grid.period <= 0) {
-		m_count->clear();
-		m_ahead->clear();
+		empty(m_count);
+		empty(m_ahead);
 		m_beat = 0;
 		return;
 	}
