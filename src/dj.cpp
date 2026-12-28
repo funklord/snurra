@@ -6766,7 +6766,7 @@ int snurra_dj::import_mapping(const QString &path) {
 	QStringList skipped;
 	const int bound = d->controller && qtkit_open_picked(file, QIODevice::ReadOnly) ? d->controller->import_mapping(file.readAll(), &skipped) : -1;
 	QMessageBox *said = new QMessageBox(bound < 0 ? QMessageBox::Warning : QMessageBox::Information, tr("Mixxx mapping"),
-	                                    bound < 0 ? tr("%1 is not a controller mapping of Mixxx's.").arg(qtkit_picked_name(path).toHtmlEscaped())
+	                                    bound < 0 ? tr("%1 is not a controller mapping of Mixxx's.").arg(qtkit_picked_name(path))
 	                                              : tr("Controls bound: %n.", nullptr, bound),
 	                                    QMessageBox::Ok, this);
 	said->setObjectName(QStringLiteral("snurra-mapping-said"));
@@ -6785,7 +6785,7 @@ int snurra_dj::import_bindings(const QString &path) {
 	const int taken = d->controller && qtkit_open_picked(file, QIODevice::ReadOnly) ? d->controller->import_bindings(file.readAll(), &skipped) : -1;
 	qCInfo(decks_log, "bindings from %s: %d taken, %d not", qPrintable(path), taken, int(skipped.size()));
 	QMessageBox *said = new QMessageBox(taken < 0 ? QMessageBox::Warning : QMessageBox::Information, tr("Bindings"),
-	                                    taken < 0 ? tr("%1 holds no binding.").arg(qtkit_picked_name(path).toHtmlEscaped())
+	                                    taken < 0 ? tr("%1 holds no binding.").arg(qtkit_picked_name(path))
 	                                              : tr("Bindings and lights taken: %n.", nullptr, taken),
 	                                    QMessageBox::Ok, this);
 	said->setObjectName(QStringLiteral("snurra-bindings-said"));

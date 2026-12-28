@@ -5706,7 +5706,9 @@ void snurra_node::contextMenuEvent(QContextMenuEvent *event) {
 		menu.addSeparator();
 		QAction *about = menu.addAction(tr("About snurra"));
 		about->setObjectName(QStringLiteral("snurra-about"));
-		connect(about, &QAction::triggered, this, [this] { snurra_say(this, QMessageBox::NoIcon, tr("About snurra"), about_text()); });
+		/* Rich text by name: qtkit e6a7931 shows a box's text as written
+		 * unless it says otherwise, and this one is built as HTML. */
+		connect(about, &QAction::triggered, this, [this] { snurra_say(this, QMessageBox::NoIcon, tr("About snurra"), about_text())->setTextFormat(Qt::RichText); });
 	}
 	snurra_exec_menu(&menu, this, event->globalPos());
 }
