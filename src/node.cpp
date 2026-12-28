@@ -874,7 +874,13 @@ public:
 		curve->setAccessibleName(strip_said("The curve the lane shows and edits"));
 		curve->setToolTip(curve->accessibleName());
 		/* As high as the pan beside it, so the row is no higher. */
-		curve->setFixedHeight(m_touch ? snurra_tile::TOUCH : fontMetrics().height() + 4);
+		if (m_touch) {
+			curve->setMinimumSize(snurra_tile::TOUCH, snurra_tile::TOUCH);
+			curve->setFixedHeight(snurra_tile::TOUCH);
+			snurra_take_fingers(curve, true);
+		} else {
+			curve->setFixedHeight(fontMetrics().height() + 4);
+		}
 		QMenu *curves = new QMenu(curve);
 		for (int which = snurra_tile::CURVE_NONE; which < SNURRA_AUTOMATIONS; ++which) {
 			QAction *one = curves->addAction(curve_name(which));

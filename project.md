@@ -2254,19 +2254,19 @@ a phone could never identify). **Identify**, a button in the
     name ("low", "mid", "high", "filter"), a kill the word "kill"; none
     drawn, no key (`a_lanes_automation_is_kept_with_the_set`; with it not
     written, the file has no `automation`).
+    **By a finger**: the chooser a finger's size, a point taken half a
+    finger's press round it (a mouse's 6 px is under a fingertip's miss),
+    its box drawn larger (`a_lanes_automation_is_drawn_by_a_finger`; with
+    the mouse's reach, a point 12 px off is a second point). Not yet: the
+    points onto the snap's grid, and a line drawn through many at once (a
+    pencil).
   **Open, ranked (the comparison's gaps in this window, each with its
-  cost in the dirigent sizes; 2026-12-27, the six above it taken):**
-  (1) automation of the EQ and filter along the lane, as the level's
-  envelope is (8) -- the holder's, as it changes what the window is:
-  heard, drawn and kept since 2026-12-28 (above), not yet
-  by a finger;
-  (2) the lanes' heights and folds in the set's file (1), done
-  2026-12-28 (above); (3) the
-  crossfade's other half a handle of its own (above, "Not yet"). The
-  register's (5) of 2026-12-24, a lane's pan on the decks, was already
-  done that day ("On the decks too", above) and its test covers it --
-  `the_decks_take_the_lanes_strips_of_the_player_they_play`, which
-  fails with the pan not kept from a CHANGE (2026-12-27).
+  cost in the dirigent sizes; 2026-12-28, the three of 12-27 taken):**
+  (1) automation of the lane's strip -- level, pan, mute -- and of its
+  effects' knobs, Ableton's any-parameter automation (5); (2) automation
+  points onto the snap's grid, and a pencil drawing a line or a shape
+  through many (3); (3) the automation shown and edited on the deck view
+  (sec 3f), which plays it but shows none of it (3).
 
 **"Tiny" kept honest by building in steps**, each usable before the
 next: (1) the tile -- one file, play/pause/seek, opened at the pointer,

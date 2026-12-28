@@ -485,6 +485,7 @@ private slots:
 	void a_crossfades_other_half_has_a_handle_of_its_own();
 	void a_lanes_eq_and_filter_are_drawn_along_it_and_undone();
 	void a_lanes_automation_is_kept_with_the_set();
+	void a_lanes_automation_is_drawn_by_a_finger();
 	void a_lanes_strip_has_a_meter_and_a_pan();
 	void a_zoomed_set_has_an_overview_that_brings_the_view();
 	void the_timeline_zooms_about_the_pointer_and_scrolls();
@@ -2809,6 +2810,50 @@ void embed_test::a_lanes_automation_is_kept_with_the_set() {
 	in >> read;
 	QCOMPARE(in.status(), QDataStream::Ok);
 	QCOMPARE(read.automation[SNURRA_AUTO_LOW], low);
+}
+
+/*
+ * A lane's automation by a finger (the register of 2026-12-27): its
+ * strip's chooser is a finger's size, a tap puts a point, and a finger's
+ * drag a point's reach away takes it and moves it, as a mouse does.
+ */
+void embed_test::a_lanes_automation_is_drawn_by_a_finger() {
+	struct reset {
+		~reset() { qtkit_set_finger(-1); }
+	} finger_back;
+	qtkit_set_finger(1);
+	QTest::qWait(50);
+	snurra_node node;
+	snurra_tile_state a_state = placed(QStringLiteral("a"), 0, 0), b_state = placed(QStringLiteral("b"), 1, 0);
+	a_state.duration_us = b_state.duration_us = 8000000;
+	snurra_tile *a = node.add_tile(a_state);
+	node.add_tile(b_state);
+	node.move(0, 0);
+	node.resize(700, 400);
+	node.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&node));
+	QTRY_COMPARE_WITH_TIMEOUT(lane_strips(&node).size(), 2, 3000);
+	QTest::qWait(50);
+	QToolButton *chooser = lane_strips(&node).first()->findChild<QToolButton *>(QStringLiteral("snurra-lane-curve"));
+	QVERIFY(chooser && chooser->width() >= 32 && chooser->height() >= 32);
+	node.show_lane_curve(0, SNURRA_AUTO_MID);
+	QTest::qWait(50);
+	QWidget *wave = waveform_of(a);
+	QVERIFY(wave);
+	const int h = wave->height();
+	const int y = int(std::lround((1 - snurra_tile::curve_height(SNURRA_AUTO_MID, -6)) * (h - 1)));
+	/* A tap at 2 s. */
+	finger_along(wave, { QPoint(wave->width() / 4, y) });
+	QTRY_COMPARE_WITH_TIMEOUT(a->automation(SNURRA_AUTO_MID).size(), 1, 2000);
+	QVERIFY2(std::abs(a->automation(SNURRA_AUTO_MID).first().second + 6) < 2, qPrintable(QString::number(a->automation(SNURRA_AUTO_MID).first().second)));
+	/* Taken 12 px off the point -- under a fingertip, past a mouse's reach
+	 * -- and drawn to 4 s. */
+	const QPoint near(wave->width() / 4 + 12, y);
+	finger_along(wave, { near, near + QPoint(wave->width() / 8, 0), QPoint(wave->width() / 2, y) });
+	QTRY_VERIFY2_WITH_TIMEOUT(a->automation(SNURRA_AUTO_MID).size() == 1 && std::abs(double(a->automation(SNURRA_AUTO_MID).first().first) / 1e6 - 4) < 0.3,
+	                          qPrintable(QStringLiteral("%1 points, the first at %2 s").arg(a->automation(SNURRA_AUTO_MID).size())
+	                                             .arg(double(a->automation(SNURRA_AUTO_MID).first().first) / 1e6)),
+	                          2000);
 }
 
 /*

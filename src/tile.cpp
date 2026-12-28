@@ -497,8 +497,8 @@ public:
 	std::function<void(int kind, const QList<QPointF> &)> on_curve;
 	/* What a press edits: the curve shown, else the envelope. */
 	QList<QPointF> &edited() { return m_curve_kind >= 0 ? m_curve : m_envelope; }
-	/* How near a press takes a point. */
-	static double grab() { return GRAB; }
+	/* How near a press takes a point: a finger's half press for a finger. */
+	static double grab() { return qtkit_finger() ? snurra_tile::TOUCH / 2.0 : GRAB; }
 
 	/*
 	 * Fades by hand (the holder, 2026-12-23: "No way to do envelopes and
@@ -883,7 +883,7 @@ protected:
 		painter.drawPolyline(line);
 		if (!m_editing) return;
 		painter.setBrush(amber);
-		const double side = 6;
+		const double side = qtkit_finger() ? 10 : 6;
 		for (const QPointF &point : m_curve) painter.drawRect(QRectF(to_widget(point) - QPointF(side / 2, side / 2), QSizeF(side, side)));
 	}
 
