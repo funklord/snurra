@@ -291,6 +291,9 @@ public:
 	/* Every tune it has read, whatever a search hides: the folder's or
 	 * the playlist's it is in. */
 	QStringList tunes() const { return m_items.keys(); }
+	/* Rows the search has matched its words against, so far: each looked
+	 * at again only where it changed (#browser-search). */
+	qint64 rows_searched() const;
 	bool scanning() const { return m_scanning; }
 	/* Until the tags of all it lists are read as well. */
 	bool loading() const { return m_scanning || m_filling; }
@@ -367,6 +370,7 @@ private:
 	/* Sorted again at most each 1.5 s while tags come (tagged). */
 	QTimer *m_resort = nullptr;
 	bool m_resort_wanted = false;
+	int m_searches = 0;   /* set_search's, counted: the box's words come back to it */
 	bool m_filling = false;   /* a folder's first rows and names coming in: sorted as they come */
 	void filled();
 	void sort_now();

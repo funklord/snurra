@@ -4526,6 +4526,51 @@ that is no column's, or no number where one is wanted, is a word as
 typed ("Remix: Part 2" is still found by `remix:`). Said in the search's
 tooltip. Tested in `the_librarys_search_reads_columns_ranges_and_quotes`.
 
+**A letter over 10,000 tunes in a tenth of the time (2026-12-28).**
+`a_letter_typed_over_ten_thousand_tunes_is_quick` failed its own second on
+the NAS with two processors kept for it (`test-run --guaranteed 2`): "l"
+took 640 to 1250 ms, the other words 200 to 860, at master and before it;
+a phone is slower still. Measured (timers on the ml350, callgrind for
+instructions), the time went to:
+
+- **every letter searched twice**: the words put in the box came back to
+  `set_search` through `textChanged`, and the first call went on as well;
+- **every row's text made afresh at each letter** -- nine columns read
+  through index and variant, joined, compared without case -- and the
+  sort compared every pair of names with the collator, some 30,000
+  comparisons of 5 us each for 10,000 rows;
+- **the proxy taking rows out run by run** (`invalidateRowsFilter`), each
+  run going through all the rows behind it: 100 million of the 190
+  million instructions "l" took were in `QSortFilterProxyModel` alone;
+- **tags coming in while a search was shown** (the list is still being
+  read when the test types): each batch of 200 refiltered all 10,000
+  rows, 100 to 200 ms on the ml350, as stack samples had shown; each
+  item changed was looked for by the list among all its rows; the
+  "Came into the folder" tooltip, 74,000 instructions of the locale's
+  each, was made for every tune; and the loading bar was painted there
+  and then, with the list beneath it, at each move.
+
+Now `library_filter` keeps, for each row, its words case folded, its
+path's and the sorted column's collator keys (`snurra_name_key`, which in
+the C locale, where Qt's key tells the case apart and `compare` does not,
+compares the names instead), its place in a playlist, and whether the
+words found it; a row changing in the model forgets only its own. New
+words make the list afresh at once (`invalidate`: found and sorted in one
+go, not taken out run by run); tags coming in look again at the rows
+changed only, and touch the list only where one comes in or goes out --
+then the rest are found as they were, not looked at again (a time-relative
+word such as `played:<1d` is looked at again with the next words or
+marks, not with each batch of tags). A row tagged is told changed once,
+whole; the tooltip is said when asked for; the bar is drawn with the
+window. After, on the NAS with two processors: "l" 107 to 114 ms in the
+list, 37 to 41 under folders and in the tree; "love" 18 to 25, "" 47 to
+64, "bob sun" 14 to 23. Tested in
+`a_tune_tagged_under_a_search_is_looked_at_alone` (three tunes tagged
+under a search look at three rows of 2000, not 6000 -- 6000 with the old
+refilter put back) and `a_names_key_orders_it_as_compare_does` (every
+pair, in the locale, C and Swedish; fails in C with the collator's own
+key there).
+
 **Smart playlists: a search kept by name (2026-12-24)** {#smart-playlists}
 Status:  settled 2026-12-24
 Decides: smart-playlist-file

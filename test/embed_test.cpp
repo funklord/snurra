@@ -388,6 +388,7 @@ private slots:
 	void the_set_is_rated_as_it_plays();
 	void a_decks_cues_are_found_and_named_until_a_hand_takes_them();
 	void a_letter_typed_over_ten_thousand_tunes_is_quick();
+	void a_tune_tagged_under_a_search_is_looked_at_alone();
 	void the_browser_sees_what_comes_and_goes();
 	void the_browser_says_which_is_a_film();
 	void the_followers_levels_pull_out_beside_the_mixer();
@@ -21876,6 +21877,55 @@ void embed_test::a_letter_typed_over_ten_thousand_tunes_is_quick() {
 			if (view != snurra_library::folder_view && qstrcmp(typed, "love") == 0) QCOMPARE(int(library.shown().size()), with_love);
 		}
 	}
+}
+
+/*
+ * A tune's tags coming in while a search is shown: that row looked at
+ * again, and no other -- each batch was every row matched again, 100 to
+ * 200 ms of ten thousand, several times a second while a folder was read.
+ * One that comes to match is shown, and one that stops, hidden.
+ */
+void embed_test::a_tune_tagged_under_a_search_is_looked_at_alone() {
+	const QString ffmpeg = QStandardPaths::findExecutable(QStringLiteral("ffmpeg"));
+	if (ffmpeg.isEmpty()) QSKIP("no ffmpeg");
+	QSettings settings(QStringLiteral("snurra"), QStringLiteral("snurra"));
+	const QVariant beside = settings.value(QStringLiteral("scan/beside"));
+	settings.setValue(QStringLiteral("scan/beside"), true);
+	auto clean = qScopeGuard([beside] {
+		QSettings back(QStringLiteral("snurra"), QStringLiteral("snurra"));
+		if (beside.isValid()) back.setValue(QStringLiteral("scan/beside"), beside);
+		else back.remove(QStringLiteral("scan/beside"));
+	});
+	QTemporaryDir dir;
+	const int tunes = 2000;
+	for (int i = 2; i < tunes; ++i) {
+		QFile file(dir.filePath(QStringLiteral("%1 - tune.mp3").arg(i)));
+		QVERIFY(file.open(QIODevice::WriteOnly));
+	}
+	/* Two with tags of their own: a genre by hand is shown where a tune
+	 * has something to show. */
+	const QString one = dir.filePath(QStringLiteral("0 - tune.mp3")), other = dir.filePath(QStringLiteral("1 - tune.mp3"));
+	for (const QString &path : { one, other })
+		QCOMPARE(QProcess::execute(ffmpeg, { "-v", "error", "-y", "-f", "lavfi", "-i", "sine=440:d=0.2", "-metadata", "title=tune", path }), 0);
+	snurra_library library(dir.path());
+	library.set_view(snurra_library::list_view);
+	library.show();
+	QTRY_VERIFY_WITH_TIMEOUT(!library.loading(), 30000);
+	library.set_search(QStringLiteral("deep"));
+	QCOMPARE(library.shown().size(), 0);
+	const qint64 before = library.rows_searched();
+	library.set_genre({ one }, QStringLiteral("Deep House"));
+	QCOMPARE(library.shown(), QStringList{ one });
+	library.set_genre({ other }, QStringLiteral("Pop"));
+	QCOMPARE(library.shown(), QStringList{ one });
+	library.set_genre({ one }, QString());
+	QCOMPARE(library.shown().size(), 0);
+	const qint64 looked = library.rows_searched() - before;
+	QVERIFY2(looked <= 3 * 2, qPrintable(QStringLiteral("%1 rows looked at again for three tunes tagged, of %2").arg(looked).arg(tunes)));
+	/* New words, every row. */
+	library.set_search(QStringLiteral("tune"));
+	QCOMPARE(library.shown().size(), tunes);
+	QVERIFY(library.rows_searched() - before - looked >= tunes);
 }
 
 /*

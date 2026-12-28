@@ -47,3 +47,22 @@ int snurra_name_order::compare(const QString &a, const QString &b) const {
 	return m_collator.compare(a, b);
 #endif
 }
+
+snurra_name_key snurra_name_order::key(const QString &name) const {
+	snurra_name_key made;
+	made.m_order = this;
+#ifndef Q_OS_ANDROID
+	if (m_collator.locale().language() != QLocale::C) {
+		made.m_key.emplace(m_collator.sortKey(name));
+		return made;
+	}
+#endif
+	made.m_name = name;
+	return made;
+}
+
+int snurra_name_key::compare(const snurra_name_key &other) const {
+	if (m_key && other.m_key) return m_key->compare(*other.m_key);
+	if (!m_order) return other.m_order ? -1 : 0;
+	return m_order->compare(m_name, other.m_name);
+}

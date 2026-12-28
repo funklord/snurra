@@ -61,6 +61,7 @@
 #include <QResizeEvent>
 #include <QSettings>
 #include <QShortcut>
+#include <QSignalBlocker>
 #include <QSortFilterProxyModel>
 #include <QSplitter>
 #include <QCollator>
@@ -78,6 +79,7 @@
 #include <QTreeView>
 
 #include <algorithm>
+#include <optional>
 #include <utility>
 #include <cmath>
 #include <QVBoxLayout>
@@ -378,12 +380,59 @@ class library_filter : public QSortFilterProxyModel {
 public:
 	struct term {
 		QString text;
+		QString folded;    /* text, its case folded, as each row's is (row_seen) */
 		int column = -1;   /* -1 anywhere in the row */
 		int key = -1;      /* key:~8A's, what mixes with it */
 		bool without = false;
 		double from = 0, to = 0;   /* a numeric column's range, both ends in it */
 	};
 	explicit library_filter(QObject *parent) : QSortFilterProxyModel(parent) {
+	}
+	/*
+	 * Each row's words and sort keys kept, made again only where the row
+	 * changes. Made afresh for every row each time, one letter typed over
+	 * 10,000 tunes took 150 ms to find and 170 ms to sort, on the ml350
+	 * under load, and every batch of tags coming in while a search was
+	 * shown found every row again, 100 to 200 ms each (project.md
+	 * #browser-search).
+	 */
+	void setSourceModel(QAbstractItemModel *source) override {
+		QSortFilterProxyModel::setSourceModel(source);
+		m_source = source;
+		m_items_model = qobject_cast<const QStandardItemModel *>(source);
+		forget_all();
+		connect(source, &QAbstractItemModel::rowsAboutToBeInserted, this, [this](const QModelIndex &parent, int first, int last) {
+			if (parent.isValid()) return forget(top_row(parent));
+			const int count = last - first + 1;
+			if (first < 0 || size_t(first) > m_rows.size()) return forget_all();
+			m_rows.insert(m_rows.begin() + first, size_t(count), row_seen());
+			for (int &row : m_changed)
+				if (row >= first) row += count;
+		});
+		connect(source, &QAbstractItemModel::rowsInserted, this, [this](const QModelIndex &parent) {
+			if (parent.isValid()) forget(top_row(parent));   /* a mix's tracks, its words */
+		});
+		connect(source, &QAbstractItemModel::rowsAboutToBeRemoved, this, [this](const QModelIndex &parent, int first, int last) {
+			if (parent.isValid()) return forget(top_row(parent));
+			if (first < 0 || last < first || size_t(last) >= m_rows.size()) return forget_all();
+			m_rows.erase(m_rows.begin() + first, m_rows.begin() + last + 1);
+			std::vector<int> kept;
+			for (int row : m_changed) {
+				if (row < first) kept.push_back(row);
+				else if (row > last) kept.push_back(row - (last - first + 1));
+			}
+			m_changed.swap(kept);
+		});
+		connect(source, &QAbstractItemModel::rowsRemoved, this, [this](const QModelIndex &parent) {
+			if (parent.isValid()) forget(top_row(parent));
+		});
+		connect(source, &QAbstractItemModel::dataChanged, this, [this](const QModelIndex &from, const QModelIndex &to) {
+			if (from.parent().isValid()) return forget(top_row(from.parent()));
+			for (int row = from.row(); row <= to.row(); ++row) forget(row);
+		});
+		connect(source, &QAbstractItemModel::rowsMoved, this, [this] { forget_all(); });
+		connect(source, &QAbstractItemModel::layoutChanged, this, [this] { forget_all(); });
+		connect(source, &QAbstractItemModel::modelReset, this, [this] { forget_all(); });
 	}
 	/*
 	 * What is typed, as Mixxx's and Engine DJ's searches read it: every
@@ -398,14 +447,55 @@ public:
 	 */
 	void set_words(const QString &words) {
 		m_terms = parse(words);
-		invalidateRowsFilter();
+		refilter_all();
 	}
 	/* A smart playlist's words (snurra_library::smart), held under what is
 	 * typed: a row is shown where both find it. */
 	void set_kept(const QString &words) {
 		m_kept = parse(words);
-		invalidateRowsFilter();
+		refilter_all();
 	}
+	/*
+	 * The rows changed since the search last looked at them, looked at
+	 * again: how many of them now come in or go out. Where none does, the
+	 * list is as it was; where some do, refilter() puts them in or out,
+	 * the rest found as they were without being looked at again. A tune's
+	 * tags coming in was every row looked at again, ten thousand for one.
+	 */
+	int changed_rows_flipped() {
+		if (m_terms.isEmpty() && m_kept.isEmpty()) {
+			m_changed.clear();
+			return 0;
+		}
+		if (m_all_changed) {
+			qCDebug(library_log, "search: every row changed, all %d looked at again", sourceModel()->rowCount());
+			return 1;
+		}
+		QElapsedTimer took;
+		took.start();
+		int flipped = 0;
+		for (const int row : m_changed) {
+			const bool now = accepts(row);
+			const bool was = mapFromSource(sourceModel()->index(row, 0)).isValid();
+			flipped += now != was;
+		}
+		qCDebug(library_log, "search: %d changed rows looked at again in %lld ms, %d come in or go out", int(m_changed.size()), qint64(took.elapsed()), flipped);
+		m_changed.clear();
+		return flipped;
+	}
+	/* The rows put in or out as they are now found (changed_rows_flipped). */
+	void refilter() {
+		QElapsedTimer took;
+		took.start();
+		const qint64 before = m_looked;
+		invalidateRowsFilter();
+		m_changed.clear();
+		m_all_changed = false;
+		qCDebug(library_log, "search: refiltered in %lld ms, %lld of %d rows looked at again", qint64(took.elapsed()), m_looked - before, sourceModel()->rowCount());
+	}
+	/* Rows whose words were matched against the search, since it was made:
+	 * what the tests count. */
+	qint64 looked() const { return m_looked; }
 	QList<term> parse(const QString &words) const {
 		QList<term> terms;
 		for (QString word : split(words)) {
@@ -438,6 +528,7 @@ public:
 				}
 			}
 			one.text = word;
+			one.folded = word.toCaseFolded();
 			terms << one;
 		}
 		return terms;
@@ -466,6 +557,17 @@ public:
 		return false;
 	}
 	QVariant data(const QModelIndex &at, int role) const override {
+		/* When a tune came, said in full only when it is asked for: the
+		 * long form of a moment, its zone's name and all, is 74,000
+		 * instructions of the locale's, and was made for each tune as its
+		 * tags came -- the most of what tagging cost while a letter's
+		 * search was being drawn. */
+		if (role == Qt::ToolTipRole && at.column() == ADDED) {
+			const qint64 ms = QSortFilterProxyModel::data(at, KEY_ROLE).toLongLong();
+			if (ms <= 0) return QSortFilterProxyModel::data(at, role);
+			return QCoreApplication::translate("snurra_library", "Came into the folder %1")
+			        .arg(QLocale().toString(QDateTime::fromMSecsSinceEpoch(ms).toLocalTime(), QLocale::LongFormat));
+		}
 		if ((role == Qt::BackgroundRole || role == Qt::ToolTipRole) && (at.column() == KEY || at.column() == BPM)) {
 			const bool mixes = at.column() == KEY ? key_mixes(at) : bpm_mixes(at);
 			if (mixes && role == Qt::BackgroundRole) return m_tint;
@@ -479,21 +581,24 @@ protected:
 		/* A mix's tracks are there where it is, and found by: a tune in
 		 * one is found as a tune by itself. */
 		if ((m_terms.isEmpty() && m_kept.isEmpty()) || parent.isValid()) return true;
-		QString text = sourceModel()->index(row, FOLDER, parent).data().toString() + QLatin1Char('/')
-		                     + sourceModel()->index(row, NAME, parent).data().toString() + QLatin1Char(' ')
-		                     + sourceModel()->index(row, ARTIST, parent).data().toString() + QLatin1Char(' ')
-		                     + sourceModel()->index(row, RELEASED, parent).data().toString() + QLatin1Char(' ')
-		                     + sourceModel()->index(row, ALBUM, parent).data().toString() + QLatin1Char(' ')
-		                     + sourceModel()->index(row, GENRE, parent).data().toString() + QLatin1Char(' ')
-		                     + sourceModel()->index(row, LABEL, parent).data().toString() + QLatin1Char(' ')
-		                     + sourceModel()->index(row, REMIXER, parent).data().toString() + QLatin1Char(' ')
-		                     + sourceModel()->index(row, COMMENT, parent).data().toString();
-		const QModelIndex mix = sourceModel()->index(row, NAME, parent);
-		for (int track = 0; track < sourceModel()->rowCount(mix); ++track) text += QLatin1Char(' ') + sourceModel()->index(track, NAME, mix).data().toString();
+		return accepts(row);
+	}
+	/* Found by the words, as last looked at where the row has not changed
+	 * since; else looked at now, and kept. */
+	bool accepts(int row) const {
+		row_seen &seen = seen_at(row);
+		if (seen.found < 0) {
+			seen.found = words_find(row, text_of(row)) ? 1 : 0;
+			++m_looked;
+		}
+		return seen.found > 0;
+	}
+	bool words_find(int row, const QString &text) const {
+		const QModelIndex parent;
 		auto finds = [&](const term &one) {
 			bool found;
 			if (one.column < 0) {
-				found = text.contains(one.text, Qt::CaseInsensitive);
+				found = text.contains(one.folded);
 			} else {
 				const QString value = sourceModel()->index(row, one.column, parent).data().toString();
 				if (one.key >= 0) {
@@ -534,14 +639,10 @@ protected:
 	bool lessThan(const QModelIndex &left, const QModelIndex &right) const override {
 		/* A mix's tracks as they come in it, whichever way the list is. */
 		if (left.parent().isValid()) return (left.row() < right.row()) == (sortOrder() == Qt::AscendingOrder);
-		const QString a = sourceModel()->index(left.row(), NAME).data(PATH_ROLE).toString();
-		const QString b = sourceModel()->index(right.row(), NAME).data(PATH_ROLE).toString();
+		row_seen &a = seen_at(left.row()), &b = seen_at(right.row());
 		const int column = left.column();
 		/* A playlist as it was made, where the folders' order would be. */
-		if (column == FOLDER) {
-			const QVariant x = sourceModel()->index(left.row(), NAME).data(ORDER_ROLE), y = sourceModel()->index(right.row(), NAME).data(ORDER_ROLE);
-			if (x.isValid() && y.isValid()) return x.toInt() < y.toInt();
-		}
+		if (column == FOLDER && a.ordered && b.ordered) return a.order < b.order;
 		/* Played, last played and added by their numbers: never played,
 		 * none, as a tune with no tempo is. */
 		if (column == PLAYS || column == PLAYED || column == ADDED || column == RATING || column == COLOUR || column == BITRATE) {
@@ -564,13 +665,141 @@ protected:
 			const int q = snurra_key_order(right.data(KEY_ROLE).isValid() ? right.data(KEY_ROLE).toInt() : -1);
 			if (column == KEY && p != q) return p < q;
 		} else if (column == NAME || column == ARTIST || column == ALBUM || column == GENRE || column == COMMENT || column == LABEL || column == REMIXER || column == TYPE) {
-			const int words = m_counting.compare(left.data().toString(), right.data().toString());
+			const int words = column_key(a, left.row(), column).compare(column_key(b, right.row(), column));
 			if (words != 0) return words < 0;
 		}
-		return m_counting.compare(a, b) < 0;
+		return a.key.compare(b.key) < 0;
 	}
 
 private:
+	/* What a row is searched and sorted by, made once until it changes. */
+	struct row_seen {
+		bool worded = false;
+		QString text;          /* every column a word is looked for in, case folded */
+		bool keyed = false;    /* its path and place read since it changed */
+		QString path;
+		snurra_name_key key;   /* the path, ready to be sorted by */
+		bool ordered = false;  /* in a playlist, */
+		int order = 0;         /* at this place in it */
+		signed char found = -1;   /* -1 not looked at under these words since it changed */
+		int keyed_column = -1;    /* the column whose words are sorted by, */
+		QString column_text;      /* as they read */
+		snurra_name_key words;    /* and made ready to be sorted */
+		bool column_stale = false;   /* to be read again: the row changed */
+	};
+	/* A column's words as they are sorted, made once for the column the
+	 * list is sorted by: compared afresh at each of the 30,000
+	 * comparisons a sort of 10,000 makes, 5 us each, a sort of the names
+	 * took 160 ms. */
+	const snurra_name_key &column_key(row_seen &seen, int row, int column) const {
+		if (seen.keyed_column != column || seen.column_stale) {
+			/* A row changed has its words read again, and made ready
+			 * again only where they are others: a tag seldom changes
+			 * the column sorted by. */
+			const QString text = m_source->index(row, column).data().toString();
+			if (seen.keyed_column != column || text != seen.column_text) seen.words = m_counting.key(text);
+			seen.column_text = text;
+			seen.keyed_column = column;
+			seen.column_stale = false;
+		}
+		return seen.words;
+	}
+	/* The row as it is sorted: its path's key made again only where the
+	 * path is another, which a tag never makes it. */
+	row_seen &seen_at(int row) const {
+		const int rows = m_source->rowCount();
+		if (int(m_rows.size()) != rows) {
+			qCWarning(library_log, "search: %d rows kept for %d in the list, all made again", int(m_rows.size()), rows);
+			m_rows.assign(size_t(rows), row_seen());
+			m_changed.clear();
+			m_all_changed = true;
+		}
+		row_seen &seen = m_rows[size_t(row)];
+		if (!seen.keyed) {
+			const QModelIndex name = m_source->index(row, NAME);
+			const QString path = name.data(PATH_ROLE).toString();
+			if (path != seen.path || seen.path.isNull()) {
+				seen.key = m_counting.key(path);
+				seen.path = path;
+			}
+			const QVariant order = name.data(ORDER_ROLE);
+			seen.ordered = order.isValid();
+			seen.order = order.toInt();
+			seen.keyed = true;
+		}
+		return seen;
+	}
+	/* The row as it is searched: its words, made where they changed. */
+	const QString &text_of(int row) const {
+		row_seen &seen = seen_at(row);
+		if (seen.worded) return seen.text;
+		/* Straight from the items where the list is of them, not by
+		 * index and variant: a column's text is its display. */
+		auto column = [&](int at) {
+			if (m_items_model)
+				if (const QStandardItem *item = m_items_model->item(row, at)) return item->text();
+			return sourceModel()->index(row, at).data().toString();
+		};
+		QString text;
+		text.reserve(160);
+		text += column(FOLDER);
+		text += QLatin1Char('/');
+		for (const int at : { NAME, ARTIST, RELEASED, ALBUM, GENRE, LABEL, REMIXER }) {
+			text += column(at);
+			text += QLatin1Char(' ');
+		}
+		text += column(COMMENT);
+		const QModelIndex mix = sourceModel()->index(row, NAME);
+		for (int track = 0; track < sourceModel()->rowCount(mix); ++track) text += QLatin1Char(' ') + sourceModel()->index(track, NAME, mix).data().toString();
+		seen.text = text.toCaseFolded();
+		seen.worded = true;
+		return seen.text;
+	}
+	/* A row changed: its words made again when next asked for, and looked
+	 * at again by the search (changed_rows_flipped). */
+	void forget(int row) {
+		if (row < 0 || size_t(row) >= m_rows.size()) return;
+		row_seen &seen = m_rows[size_t(row)];
+		if (seen.found >= 0) m_changed.push_back(row);
+		seen.found = -1;
+		seen.worded = false;
+		seen.text.clear();
+		seen.keyed = false;
+		seen.column_stale = true;
+	}
+	void forget_all() {
+		m_rows.assign(size_t(sourceModel() ? sourceModel()->rowCount() : 0), row_seen());
+		m_changed.clear();
+		m_all_changed = true;
+	}
+	static int top_row(QModelIndex at) {
+		while (at.parent().isValid()) at = at.parent();
+		return at.row();
+	}
+	/*
+	 * New words: every row looked at again, each by what it has kept, and
+	 * the list made afresh, found and sorted at once. Taken out and put
+	 * back run by run (invalidateRowsFilter), each run went through all
+	 * the rows behind it: the letter "l" over 10,000 tunes, 100 million
+	 * instructions of the 190 million its search took, in the proxy alone.
+	 */
+	void refilter_all() {
+		QElapsedTimer took;
+		took.start();
+		for (row_seen &seen : m_rows) seen.found = -1;
+		const qint64 before = m_looked;
+		invalidate();
+		m_changed.clear();
+		m_all_changed = false;
+		qCDebug(library_log, "search: made afresh in %lld ms, %lld of %d rows looked at, %d shown", qint64(took.elapsed()), m_looked - before,
+		        sourceModel() ? sourceModel()->rowCount() : 0, rowCount());
+	}
+	mutable std::vector<row_seen> m_rows;   /* by the source's row */
+	mutable std::vector<int> m_changed;     /* rows changed since they were looked at */
+	mutable bool m_all_changed = true;
+	mutable qint64 m_looked = 0;
+	const QAbstractItemModel *m_source = nullptr;        /* sourceModel(), at hand */
+	const QStandardItemModel *m_items_model = nullptr;   /* the source, where it is one */
 	QList<term> m_terms;
 	QList<term> m_kept;   /* a smart playlist's */
 	static bool numeric(int column) { return column == BPM || column == CATCHY || column == ENERGY || column == RELEASED || column == LIKE || column == PLAYS || column == RATING || column == BITRATE || dated(column); }
@@ -2949,19 +3178,31 @@ void snurra_library::add_entries(const std::vector<snurra_library_entry> &entrie
 }
 
 void snurra_library::set_search(const QString &words) {
-	if (m_search->text() != words) m_search->setText(words);   /* comes back here */
+	/* The words put in the box come back here, and are searched for there:
+	 * searched for here as well, every letter was found and sorted twice. */
+	if (m_search->text() != words) {
+		const int before = m_searches;
+		m_search->setText(words);
+		if (m_searches != before) return;
+	}
+	++m_searches;
 	/* The rows remade once for the search, not once for each run of rows
 	 * it takes out: a letter typed over 10700 tunes held the window for
 	 * 30 s under folders (the holder, 2026-12-16: "text searching can
 	 * freeze the whole UI"). */
 	m_folders->hold();
 	m_filter->set_words(words);
-	/* What the search lets back comes back in the order it was added, not
-	 * the list's (sorted only when asked): sorted again, the search being
-	 * the person's doing. */
-	sort_now();
+	/* What the search lets back comes back in the list's order: made
+	 * afresh, found and sorted at once (library_filter::refilter_all),
+	 * where the list has an order; else put in the folders'. */
+	if (m_filter->sortColumn() < 0) sort_now();
+	else if (!m_folders->held()) hold_anchor();
 	m_folders->release();
 	say();
+}
+
+qint64 snurra_library::rows_searched() const {
+	return m_filter->looked();
 }
 
 QStringList snurra_library::shown() const {
@@ -3454,6 +3695,11 @@ void snurra_library::tagged(const std::vector<std::pair<QString, snurra_tags>> &
 	for (const auto &[path, tags] : told) {
 		QStandardItem *name = m_items.value(path);
 		if (!name) continue;
+		/* The row told changed once, whole, not an item at a time: the
+		 * list looked for each item changed among all the rows it shows,
+		 * some twenty items a row, and a batch of 200 tunes tagged took
+		 * twice as long (project.md #browser-search). */
+		std::optional<QSignalBlocker> quiet(std::in_place, m_model);
 		if (!tags.title.isEmpty()) {
 			name->setText(snurra_shown_title(path, tags.title));
 			if (name->data(TITLE_ROLE).isValid()) name->setData(tags.title, TITLE_ROLE);
@@ -3479,7 +3725,9 @@ void snurra_library::tagged(const std::vector<std::pair<QString, snurra_tags>> &
 				track->setToolTip(snurra_chapter_said(int(i), title, double(from) / 1e6, double(std::max(from, to)) / 1e6));
 				tracks << track;
 			}
+			quiet.reset();   /* rows come: told as they come */
 			name->appendRows(tracks);
+			quiet.emplace(m_model);
 			if (!m_mixes) {
 				m_mixes = true;
 				m_view->setRootIsDecorated(true);
@@ -3539,7 +3787,7 @@ void snurra_library::tagged(const std::vector<std::pair<QString, snurra_tags>> &
 			const QDateTime at = QDateTime::fromMSecsSinceEpoch(tags.added_ms);
 			added->setText(shown_when(at));
 			added->setData(tags.added_ms, KEY_ROLE);
-			added->setToolTip(tr("Came into the folder %1").arg(QLocale().toString(at.toLocalTime(), QLocale::LongFormat)));
+			/* Its tooltip said when asked for (library_filter::data). */
 		}
 		if (QStandardItem *length = m_model->item(name->row(), LENGTH); length && tags.length_us > 0) {
 			const qint64 s = (tags.length_us + 500000) / 1000000;
@@ -3580,6 +3828,8 @@ void snurra_library::tagged(const std::vector<std::pair<QString, snurra_tags>> &
 			key->setData(tags.key, KEY_ROLE);
 			guess(key, tags.guessed & snurra_tags::KEY);
 		}
+		quiet.reset();
+		emit m_model->dataChanged(m_model->index(name->row(), 0), m_model->index(name->row(), COLUMNS - 1));
 	}
 	/* An artist's name now there is searched by (filterAcceptsRow). */
 	/* Held while it filters again, as a search typed is: under folders each
@@ -3590,10 +3840,16 @@ void snurra_library::tagged(const std::vector<std::pair<QString, snurra_tags>> &
 	 * list started in "rating:>=3" said 0 of 6. */
 	if (!m_search->text().trimmed().isEmpty() || !m_smart.isEmpty()) {
 		/* Not let go here where a caller holds it: a hold is not counted. */
-		const bool holding = !m_folders->held();
-		if (holding) m_folders->hold();
-		m_filter->set_words(m_search->text());
-		if (holding) m_folders->release();
+		/* Only the rows changed looked at again, and the list touched only
+		 * where one of them comes in or goes out: each batch of tags was
+		 * every row looked at again, 100 to 200 ms of ten thousand,
+		 * several times a second as a folder is read. */
+		if (m_filter->changed_rows_flipped() > 0) {
+			const bool holding = !m_folders->held();
+			if (holding) m_folders->hold();
+			m_filter->refilter();
+			if (holding) m_folders->release();
+		}
 	}
 	/* Sorted again a second and a half after tags begin to come, and so
 	 * at most that often, not after each batch: ten thousand names compared as people count, a batch every
@@ -4393,8 +4649,14 @@ void snurra_library::set_loading(int done, int total) {
 		m_loading->hide();
 		return;
 	}
+	/* Drawn with the rest, not there and then: QProgressBar::setValue
+	 * paints the bar at once, and the list beneath it with it, some four
+	 * million instructions each time it moved as a folder's tags came
+	 * in. Turned back on, it is drawn when the window is. */
+	m_loading->setUpdatesEnabled(false);
 	m_loading->setRange(0, total);
 	m_loading->setValue(std::min(done, total));
+	m_loading->setUpdatesEnabled(true);
 	place_loading();
 	m_loading->show();
 	m_loading->raise();

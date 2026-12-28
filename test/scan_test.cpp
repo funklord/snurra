@@ -73,6 +73,7 @@ class scan_test : public QObject {
 	Q_OBJECT
 private slots:
 	void names_go_as_people_look_for_them();
+	void a_names_key_orders_it_as_compare_does();
 	void a_thread_that_ends_takes_its_connection_along();
 	void the_store_keeps_its_locks_while_its_folder_is_looked_into();
 	void steps_run_after_what_they_take_from();
@@ -106,6 +107,28 @@ void scan_test::names_go_as_people_look_for_them() {
 	QCOMPARE(names, QStringList({ "01", "1 a", "ant", "apple", "asb", "\u00c5se", "Bee", "Tune 2", "tune 2 b", "tune 10", "Zebra" }));
 	QCOMPARE(snurra_plain_name_order("track 00000000000000000000002", "Track 2"), 0);
 	QVERIFY(snurra_plain_name_order("99999999999999999999999998", "99999999999999999999999999") < 0);
+}
+
+/*
+ * A name made ready for a sort (snurra_name_key) goes where comparing it
+ * puts it, every pair -- in the locale here, and in C, where the
+ * collator's own key tells the case apart and compare does not.
+ */
+void scan_test::a_names_key_orders_it_as_compare_does() {
+	const QStringList names{ "Zebra", "tune 10", "apple", "Tune 2", "Bee", "ant", "01", "\u00c5se", "asb", "1 a", "tune 2 b", "", "a", "A", "Ab", "aB",
+		                     "/m/2 - b.mp3", "/m/10 - a.mp3", "\u00e9t\u00e9", "ete" };
+	for (const QLocale &locale : { QLocale(), QLocale::c(), QLocale(QLocale::Swedish) }) {
+		const QLocale was;
+		QLocale::setDefault(locale);
+		const snurra_name_order order;
+		QLocale::setDefault(was);
+		for (const QString &a : names)
+			for (const QString &b : names) {
+				const int compared = order.compare(a, b), keyed = order.key(a).compare(order.key(b));
+				QVERIFY2((compared < 0) == (keyed < 0) && (compared > 0) == (keyed > 0),
+				         qPrintable(QStringLiteral("%1: \"%2\" against \"%3\", compared %4, by keys %5").arg(locale.name(), a, b).arg(compared).arg(keyed)));
+			}
+	}
 }
 
 /* A thread's id is used again once it has ended: the next one to have it
