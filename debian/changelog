@@ -1,3 +1,23 @@
+snurra (0.55) unstable; urgency=medium
+
+  * The drawn EQ line, split into bands as you like, is on every strip of
+    the decks' mixer and on the master, with what plays shown as bars
+    behind it; the three knobs are a choice in the EQ's menu.
+  * The arrow keys wind the whole mix, over the crossings from one tune
+    into another, back as well as on.
+  * No more stutter on a busy machine: the sound's queue grows while the
+    machine is late and shrinks again after, tunes are read two seconds
+    ahead, and Demucs and Whisper run behind what plays.
+  * snurra no longer asks for real-time priority unless told to
+    (snurra(1), FILES).
+  * "From a list of songs", under Playlists: which songs of a Shazam
+    export, a playlist or a text you have, by name, and a playlist of them.
+  * Stems of an older version are made again by themselves while nothing
+    plays. None is ever removed because its tune cannot be found.
+  * A render that is stopped or fails leaves the file already there.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Wed, 30 Dec 2026 23:45:00 +0100
+
 snurra (0.54) unstable; urgency=medium
 
   * snurra no longer ticks or draws while nothing moves: a still window

@@ -165,5 +165,25 @@ Each file's beat grid and key, once analysed.
 .I ~/Music/snurra/
 What the record button has recorded, each a FLAC file named by when it
 began; another folder is chosen from the button's right\-click menu.
+.TP
+.I ~/.config/snurra/snurra.conf
+The settings. Three of the sound's have no control of their own, all
+under
+.BR [audio] :
+.B period_frames
+and
+.B periods
+ask the card for a queue of that size, held as asked, where otherwise it
+deepens by itself on a loaded machine; and
+.B realtime=true
+has the threads that play and record ask for real\-time priority. It is
+off unless set, since a fault in such a thread can stop the whole machine,
+and it takes a limit
+.RB ( ulimit\~\-r )
+that allows it.
+.SH ENVIRONMENT
+.TP
+.BR SNURRA_PERIOD_FRAMES ", " SNURRA_PERIODS ", " SNURRA_REALTIME
+The same three, for one run and before the settings; the last 1 or 0.
 .SH SEE ALSO
 .BR mplayer (1)
