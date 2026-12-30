@@ -454,6 +454,25 @@ void beats_test::a_set_renders_to_flac_as_it_plays() {
 	QVERIFY(!snurra_render_set(player, stopped, snurra_master_settings{}, RATE, [](double) { return false; }, &why));
 	QCOMPARE(why, QStringLiteral("stopped"));
 	QVERIFY(!QFileInfo::exists(stopped));
+	/* A file already there -- a tune picked to render over -- is as it
+	 * was after a render stopped, or with nothing in it, and nothing is
+	 * left beside it; a whole render replaces it. */
+	const QByteArray tune(1000, 't');
+	{
+		QFile there(stopped);
+		QVERIFY(there.open(QIODevice::WriteOnly) && there.write(tune) == tune.size());
+	}
+	auto holds = [&stopped] {
+		QFile there(stopped);
+		return there.open(QIODevice::ReadOnly) ? there.readAll() : QByteArray();
+	};
+	QVERIFY(!snurra_render_set(player, stopped, snurra_master_settings{}, RATE, [](double) { return false; }, &why));
+	QCOMPARE(holds(), tune);
+	QVERIFY(!snurra_render_set({}, stopped, snurra_master_settings{}, RATE, nullptr, &why));
+	QCOMPARE(holds(), tune);
+	QCOMPARE(QDir(dir.path()).entryList({ QStringLiteral("stopped.flac*") }, QDir::Files | QDir::Hidden), QStringList{ QStringLiteral("stopped.flac") });
+	QVERIFY2(snurra_render_set(player, stopped, snurra_master_settings{}, RATE, nullptr, &why), qPrintable(why));
+	QVERIFY(holds().startsWith("fLaC"));
 
 	/* A window's set is its tiles' states: the same two tracks added to a
 	 * window render as the player they make. */

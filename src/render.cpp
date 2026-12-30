@@ -7,6 +7,7 @@
 #include <QFileInfo>
 #include <QMessageBox>
 #include <QProgressDialog>
+#include <QRandomGenerator>
 #include <QStandardPaths>
 #include <QTimer>
 
@@ -15,7 +16,10 @@
 #include <thread>
 
 #include <algorithm>
+#include <cerrno>
 #include <cmath>
+#include <cstdio>
+#include <cstring>
 #include <memory>
 
 #include "snurra/flac_file.h"
@@ -24,9 +28,13 @@
 
 bool snurra_render_set(const std::vector<snurra_tile_state> &states, const QString &path, const snurra_master_settings &master,
                        int rate, const std::function<bool(double done)> &progress, QString *error, const snurra_desk &desk) {
+	/* Under a name of its own until it is whole, then renamed over `path`:
+	 * a file already there -- perhaps a tune, perhaps one of this very
+	 * set -- is not touched by a render that fails or is stopped. */
+	const QString part = path + QStringLiteral(".%1.part").arg(QRandomGenerator::global()->generate(), 8, 16, QLatin1Char('0'));
 	auto fail = [&](const QString &why) {
 		if (error) *error = why;
-		QFile::remove(path);
+		QFile::remove(part);
 		return false;
 	};
 	if (states.empty() || rate <= 0) return fail(QStringLiteral("nothing to render"));
@@ -35,7 +43,7 @@ bool snurra_render_set(const std::vector<snurra_tile_state> &states, const QStri
 	const int64_t length = source->length();
 
 	snurra_flac_file file;
-	if (!file.open(path, rate)) return fail(file.error());
+	if (!file.open(part, rate)) return fail(file.error());
 	constexpr int block = 4608;   /* FLAC's own, so a block is one of its frames */
 	/* As it stood when the set was started: its level there, not easing. */
 	snurra_master_stage stage;
@@ -59,6 +67,9 @@ bool snurra_render_set(const std::vector<snurra_tile_state> &states, const QStri
 		if (progress && !progress(std::min(1.0, double(read) / double(length)))) return fail(QStringLiteral("stopped"));
 	}
 	if (!file.finish()) return fail(file.error());
+	source.reset();
+	if (std::rename(QFile::encodeName(part).constData(), QFile::encodeName(path).constData()) != 0)
+		return fail(QStringLiteral("not renamed to %1: %2").arg(path, QString::fromLocal8Bit(std::strerror(errno))));
 	return true;
 }
 

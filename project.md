@@ -315,8 +315,9 @@ them holds anything else up.
   overlaps -- then through the window's master section as it is set
   (EQ, level, limiter), into 24-bit stereo FLAC at the engine's rate,
   through FFmpeg's encoder (`snurra_render_set`, render.h), as fast as
-  it decodes, on a thread of its own with a progress that stops it; a
-  file stopped or failed is removed, and the window closing stops the
+  it decodes, on a thread of its own with a progress that stops it; it
+  is written beside the name chosen and takes it only when whole, so one
+  stopped or failed leaves a file of that name as it was, and the window closing stops the
   render and waits for it to. The master's processing moved into a
   stage of its own (`snurra_master_stage`, engine.h) that the engine's
   callback and a render each run, so a file is the set as the room
