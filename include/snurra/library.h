@@ -165,6 +165,14 @@ public:
 	 */
 	enum tracklist_t { tracklist_text, tracklist_csv, tracklist_m3u8 };
 	static bool write_tracklist(const QString &name, const QString &file, tracklist_t kind);
+	/*
+	 * "Do I have these?" (#song-list): the songs a file lists -- Shazam's
+	 * CSV, a playlist, "Artist - Title" on a line -- looked for by name in
+	 * the library's folder on a thread, then shown with what answers each
+	 * (snurra_song_list), to make a playlist of. False where the file has
+	 * none, or the folder is still being read.
+	 */
+	bool look_for_songs(const QString &file);
 	/* When each of its tunes started, where kept: by path. */
 	static QHash<QString, QDateTime> started_times(const QString &name);
 	/*
@@ -402,6 +410,9 @@ private:
 	void write_scans(const QStringList &paths, bool xml);
 	std::thread m_prints;
 	std::atomic<bool> m_prints_stop{ false };
+	std::thread m_lookup;   /* look_for_songs */
+	std::atomic<bool> m_lookup_stop{ false };
+	void stop_lookup();
 	std::thread m_hunt;
 	std::atomic<bool> m_hunt_stop{ false };
 	int m_hunting = 0, m_hunted = 0;   /* sets being looked through; a hundredth of one each */

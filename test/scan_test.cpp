@@ -36,6 +36,7 @@
 #include "snurra/motion.h"
 #include "snurra/separate.h"
 #include "snurra/name_order.h"
+#include "snurra/song_match.h"
 #include "snurra/store.h"
 #include "snurra/source.h"
 #include "snurra/genre.h"
@@ -72,6 +73,98 @@ QString said(const snurra_scans &known, const char *name) { return known.value(Q
 class scan_test : public QObject {
 	Q_OBJECT
 private slots:
+	/*
+	 * Songs told by name (song_match.h, #song-list), each case one met in
+	 * a real library and its names made up: any length of the original
+	 * is the song, a remix is its own, and a word in common proves nothing.
+	 */
+	void a_song_is_told_by_its_name_and_its_version() {
+		const QList<snurra_song_file> files{
+			{ QStringLiteral("/m/a/03 - Velvet Harbour - Low Tide (Extended Mix).flac"), {}, {} },
+			{ QStringLiteral("/m/a/Orrin_Vale_-_Don_t_Look_Now_Original_Mix_Quay_Records-[a1B2c3D4e5F].opus"), {}, {} },
+			{ QStringLiteral("/m/a/Orrin Vale - Paper Moons (Tessa Quill Extended Remix).mp3"), {}, {} },
+			{ QStringLiteral("/m/a/Mira_Holt_Otto_Penn_-_Me_You-[a1B2c3D4e5F].m4a"), {}, {} },
+			{ QStringLiteral("/m/a/Nils Brandt - You Never Said.mp3"), {}, {} },
+			{ QStringLiteral("/m/Brass Lantern/1994 - Harbour/07 - Undertow.flac"), {}, {} },
+			{ QStringLiteral("/m/b/track07.flac"), QStringLiteral("S\u00f8ren \u00c6sk"), QStringLiteral("1998") },
+			{ QStringLiteral("/m/b/The Cover Band - Low Tide.mp3"), {}, {} },
+			{ QStringLiteral("/m/b/Sunshine.mp3"), {}, {} },
+			{ QStringLiteral("/m/b/The Long Way Down To Sea.mp3"), {}, {} },
+			{ QStringLiteral("/m/b/\u0416\u0430\u0440\u0430 - \u041c\u043e\u0440\u0435.mp3"), {}, {} },
+			{ QStringLiteral("/m/b/Kosta - Ayva (Kosta '95 Mix).mp3"), {}, {} },
+			{ QStringLiteral("/m/b/Pale_Kites_Slow_Rain-[a1B2c3D4e5F].opus"), {}, {} },
+			{ QStringLiteral("/m/b/Juno_Reed_-_Ember_House_Music-[a1B2c3D4e5F].opus"), {}, {} },
+		};
+		const snurra_song_matcher among(files);
+		const struct {
+			const char *artist, *title;
+			snurra_song_answer::have_t have;
+			int file;
+		} asked[] = {
+			{ "Velvet Harbour", "Low Tide", snurra_song_answer::held, 0 },
+			{ "Velvet Harbour", "Low Tide (Radio Edit)", snurra_song_answer::held, 0 },
+			{ "The Velvet Harbor", "Low Tide - 2011 Remaster", snurra_song_answer::held, 0 },
+			{ "Velvet Harbour", "Low Tide (Otto Penn Remix)", snurra_song_answer::other_version, 0 },
+			{ "Orrin Vale", "Don't Look Now", snurra_song_answer::held, 1 },
+			{ "Orrin Vale", "Paper Moons", snurra_song_answer::other_version, 2 },
+			{ "Orrin Vale & Tessa Quill", "Paper Moons (Tessa Quill Remix) [Radio Edit]", snurra_song_answer::held, 2 },
+			{ "Mira Holt & Otto Penn", "Me & You (feat. Juno Reed)", snurra_song_answer::held, 3 },
+			{ "Nils Brandt", "You", snurra_song_answer::missing, -1 },
+			{ "Nils Brandt", "Never Said You", snurra_song_answer::missing, -1 },
+			{ "Brass Lantern", "Undertow", snurra_song_answer::held, 5 },
+			{ "S\u00f8ren \u00c6sk", "1998", snurra_song_answer::held, 6 },
+			{ "Soren Aesk", "1999", snurra_song_answer::missing, -1 },
+			{ "Nobody", "Sunshine", snurra_song_answer::missing, -1 },
+			{ "Nobody", "The Long Way Down to Sea", snurra_song_answer::unsure, 9 },
+			{ "\u0416\u0430\u0440\u0430", "\u041c\u043e\u0440\u0435", snurra_song_answer::held, 10 },
+			{ "\u0416\u0430\u0440\u0430", "\u041d\u0435\u0431\u043e", snurra_song_answer::missing, -1 },
+			{ "Kosta", "Ayva", snurra_song_answer::other_version, 11 },
+			{ "Pale Kites", "Slow Rain", snurra_song_answer::held, 12 },
+			{ "Juno Reed", "Ember", snurra_song_answer::unsure, 13 },
+			{ "Velvet Harbour", "", snurra_song_answer::missing, -1 },
+			{ "", "", snurra_song_answer::missing, -1 },
+			{ "((", "- (", snurra_song_answer::missing, -1 },
+		};
+		QStringList wrong;
+		for (const auto &one : asked) {
+			const snurra_song_answer got = among.find({ QString::fromUtf8(one.artist), QString::fromUtf8(one.title) });
+			const QString path = one.file < 0 ? QString() : files.at(one.file).path;
+			if (got.have != one.have || got.path != path)
+				wrong << QStringLiteral("%1 - %2: %3 by %4").arg(QString::fromUtf8(one.artist), QString::fromUtf8(one.title)).arg(int(got.have)).arg(got.path);
+		}
+		QVERIFY2(wrong.isEmpty(), qPrintable(wrong.join(QLatin1Char('\n'))));
+	}
+
+	/* The lists people have (song_match.h): columns in any order, quoted,
+	 * in UTF-16; a playlist's names; lines numbered or timed. */
+	void a_list_of_songs_is_read_however_it_is_written() {
+		QTemporaryDir dir;
+		auto read = [&](const char *name, const QByteArray &bytes, int *passed = nullptr, QString *why = nullptr) {
+			QFile out(dir.filePath(QLatin1String(name)));
+			if (out.open(QIODevice::WriteOnly)) out.write(bytes);
+			out.close();
+			QStringList said;
+			for (const snurra_song &one : snurra_read_songs(out.fileName(), why, passed)) said << one.artist + QLatin1Char('|') + one.title;
+			return said;
+		};
+		const QStringList two{ QStringLiteral("Vale, Orrin|Say \"No\""), QStringLiteral("Kosta|Ayva") };
+		QCOMPARE(read("a.csv", "\xef\xbb\xbfIndex,Title,Artist\r\n1,\"Say \"\"No\"\"\",\"Vale, Orrin\"\r\n\r\n2,Ayva,Kosta\r\n"), two);
+		const QString table = QStringLiteral("#\tTrack Title\tArtist\r\n1\tAyva\tKosta\r\n");
+		QByteArray wide("\xff\xfe", 2);
+		for (const QChar one : table) wide += QByteArray(1, char(one.unicode() & 0xff)) + QByteArray(1, char(one.unicode() >> 8));
+		QCOMPARE(read("b.txt", wide), QStringList({ QStringLiteral("Kosta|Ayva") }));
+		QCOMPARE(read("c.m3u8", "#EXTM3U\n#EXTINF:200,Kosta - Ayva\n/x/1.mp3\n/x/03 Orrin_Vale_-_Dusk.mp3\n"),
+		         QStringList({ QStringLiteral("Kosta|Ayva"), QStringLiteral("03 Orrin Vale|Dusk") }));
+		int passed = 0;
+		QCOMPARE(read("d.txt", "My night\n1. Kosta - Ayva\n21:04:10  0:00  Orrin Vale - Dusk\n[12:30] Mira \xe2\x80\x93 Low - High\n", &passed),
+		         QStringList({ QStringLiteral("Kosta|Ayva"), QStringLiteral("Orrin Vale|Dusk"), QStringLiteral("Mira|Low - High") }));
+		QCOMPARE(passed, 1);
+		QString why;
+		QVERIFY(read("e.csv", "Title,Artist\n", nullptr, &why).isEmpty() && !why.isEmpty());
+		QVERIFY(read("f.csv", "\"never closed", nullptr, &why).isEmpty());
+		QVERIFY(read("g.txt", "", nullptr, &why).isEmpty());
+	}
+
 	void names_go_as_people_look_for_them();
 	void a_names_key_orders_it_as_compare_does();
 	void a_thread_that_ends_takes_its_connection_along();

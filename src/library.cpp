@@ -96,6 +96,8 @@
 #include "snurra/beside.h"
 #include "snurra/store.h"
 #include "snurra/set_file.h"
+#include "snurra/song_list.h"
+#include "snurra/song_match.h"
 #include "snurra/source.h"
 #include "snurra/palette.h"
 #include "snurra/motion.h"
@@ -2271,6 +2273,14 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 					set_status(tr("No folder called %1 could be made in %2").arg(name.trimmed(), QDir::toNativeSeparators(crates_folder())));
 			});
 		});
+		QAction *songs = crates_menu->addAction(tr("From a list of songs..."));
+		songs->setObjectName(QStringLiteral("snurra-songs-from-list"));
+		songs->setToolTip(tr("Which songs of a list you have, by name: Shazam's CSV, a playlist from elsewhere, or a text of \"Artist - Title\" lines -- and a playlist of them"));
+		connect(songs, &QAction::triggered, this, [this] {
+			const QString file = snurra_open_file_name(this, tr("A list of songs"), QStandardPaths::writableLocation(QStandardPaths::DownloadLocation),
+			                                           tr("Lists of songs (*.csv *.txt *.tsv *.m3u *.m3u8);;All files (*)"));
+			if (!file.isEmpty()) look_for_songs(file);
+		});
 		QAction *keep = crates_menu->addAction(tr("Keep this search as a playlist..."));
 		keep->setObjectName(QStringLiteral("snurra-keep-search"));
 		keep->setToolTip(tr("A smart playlist: the words in the search kept by a name, its tunes found again in the library each time it is shown"));
@@ -2514,6 +2524,7 @@ snurra_library::~snurra_library() {
 	stop_finding_tunes();
 #endif
 	stop_identify();
+	stop_lookup();
 	stop_tempos();
 	stop_scan();
 	/* Its widgets go while it is whole: left to QWidget's destructor, they
@@ -3333,6 +3344,80 @@ bool snurra_library::write_tracklist(const QString &name, const QString &file, t
 	}
 	qCInfo(library_log, "the tracklist of %s written to %s as %s: %d tunes, %d with the time they started", qUtf8Printable(name), qUtf8Printable(file),
 	       kind == tracklist_text ? "text" : kind == tracklist_csv ? "CSV" : "an m3u8", number, timed);
+	return true;
+}
+
+void snurra_library::stop_lookup() {
+	m_lookup_stop = true;
+	if (m_lookup.joinable()) m_lookup.join();
+}
+
+bool snurra_library::look_for_songs(const QString &file) {
+	QString why;
+	int passed = 0;
+	const QList<snurra_song> songs = snurra_read_songs(file, &why, &passed);
+	if (songs.isEmpty()) {
+		set_status(tr("No songs in %1: %2").arg(QFileInfo(file).fileName(), why));
+		return false;
+	}
+	/* In the folder, also while a playlist is shown. */
+	const bool in_folder = crate().isEmpty();
+	if (in_folder && m_scanning) {
+		set_status(tr("The library is still being read: ask again in a moment"));
+		return false;
+	}
+	stop_lookup();
+	m_lookup_stop = false;
+	const QString folder = in_folder ? m_folder : m_last_folder;
+	const QStringList listed = m_items.keys();
+	set_status(passed > 0 ? tr("Looking for %1 songs by name ... (%2 lines passed over)").arg(songs.size()).arg(passed) : tr("Looking for %1 songs by name ...").arg(songs.size()));
+	QPointer<snurra_library> self(this);
+	m_lookup = std::thread([this, self, songs, folder, listed, in_folder, file] {
+		snurra_name_thread("snurra songs");
+		QElapsedTimer took;
+		took.start();
+		const auto stop = [this] { return m_lookup_stop.load(std::memory_order_relaxed); };
+		QStringList paths = listed;
+		if (QStringList kept; !in_folder) {
+			QHash<QString, qint64> folders;
+			if (snurra_stored_listing(folder, kept, folders)) paths = kept;
+			else qCInfo(library_log, "%s was never read: the songs are looked for in the playlist shown", qUtf8Printable(folder));
+		}
+		const QHash<QString, snurra_tags> rows = snurra_stored_rows(folder);
+		QList<snurra_song_file> files;
+		for (const QString &path : std::as_const(paths)) {
+			if (stop()) return;
+			if (!QDir::isAbsolutePath(path)) continue;   /* a host's, no file here */
+			snurra_tags tags;
+			if (const auto row = rows.constFind(path); row != rows.constEnd()) tags = row.value();
+			else tags_of(path, tags);
+			files << snurra_song_file{ path, tags.artist, tags.title };
+		}
+		const snurra_song_matcher matcher(files, stop);
+		std::vector<snurra_song_list::row_t> found;
+		int counts[4] = {};
+		for (const snurra_song &song : songs) {
+			if (stop()) return;
+			found.push_back({ song, matcher.find(song) });
+			++counts[found.back().answer.have];
+		}
+		qCInfo(library_log, "%d songs of %s looked for among %d files in %lld ms: %d here, %d in another version, %d not sure", int(songs.size()), qUtf8Printable(file),
+		       int(files.size()), (long long)took.elapsed(), counts[snurra_song_answer::held], counts[snurra_song_answer::other_version], counts[snurra_song_answer::unsure]);
+		QMetaObject::invokeMethod(this, [self, found, file, here = counts[snurra_song_answer::held]] {
+			if (!self) return;
+			self->set_status(tr("%1 of %2 songs are here").arg(here).arg(found.size()));
+			auto *shown = new snurra_song_list(QFileInfo(file).completeBaseName(), found, self);
+			shown->setAttribute(Qt::WA_DeleteOnClose);
+			connect(shown, &snurra_song_list::playlist_wanted, self, [self](const QString &name, const QStringList &files) {
+				/* One of its own, not added to another of that name. */
+				QString own = name;
+				for (int i = 2; QFileInfo::exists(crate_file(own)) || QFileInfo::exists(smart_file(own)); ++i) own = QStringLiteral("%1 %2").arg(name).arg(i);
+				if (self->add_to_crate(own, files)) self->set_folder(crate_file(own), true);
+				else self->set_status(tr("No playlist called %1 could be made in %2").arg(own, QDir::toNativeSeparators(crates_folder())));
+			});
+			snurra_open(shown);
+		});
+	});
 	return true;
 }
 

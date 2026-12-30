@@ -4960,6 +4960,53 @@ shown name. Tested in
 times not carried through a rewriting of the crate, it fails: the next
 tune put in, the first has lost its time).
 
+**Which songs of a list one has (2026-12-30)** {#song-list}
+Status:  settled 2026-12-30
+Decides: song-list
+
+"From a list of songs..." in the Playlists menu: a file of songs read
+(`snurra_read_songs`: CSV by its columns' names, a playlist, or "Artist -
+Title" on a line), each looked for by name in the library's folder, and
+the answers shown with the file behind each, since a name can be wrong;
+those here are ticked, a playlist is made of the ticked, the others are
+copied as text. No sound is compared (`song_match.h`).
+
+**The holder's rule for versions** (2026-12-29): "let's say the shazam had a
+radio or original mix, then I may have opted only for the extended mix, so
+match them like that." So a radio edit, the original, an extended, an
+album's or a remastered one are one song; a named remix is its own,
+whatever its length; and a remix where the original was asked is a third
+answer, "another version", not a no. A fourth, "not sure", is for a rare
+title in a file that names no artist, and for a name that goes on after the
+title with what may be a label or more of a title.
+
+What names took, from a list of 727 songs against 146,000 files:
+- **Compared with the spaces out, and "and" with them**: yt-dlp writes
+  `Don_t`, and "Me & U" as `Me_U`. Letters of every script are kept: folded
+  to ASCII, a Thai title is empty and like any other.
+- **yt-dlp's names also lose their brackets and the "&" between
+  artists**, so in a name with no space a version is looked for in the words
+  after the title, and an artist within the run of names.
+- **Brackets are not always a version** ("(Do You Want It Right Now)"): only
+  with a word that says so (mix, edit, dub, ...).
+- **Artist and title apart, the title's words in their order.** The
+  `same_tune` of #known-tunes, which is for neighbours in a set, counts words
+  of both together: it takes "You" for "You Don't Know Me", and accepted a
+  file for 63 of 470 songs that are not there. Left as it is, for its use.
+- **An artist's name may be a letter wrong** from eight letters on, two from
+  twelve: "Marcos Lys" is Marco Lys.
+
+Measured against answers given by hand, names only, no tags: of 208 songs
+held, 169 held, 6 another version, 13 not sure, 20 missed; of 470 not held,
+2 said to be held, and both were there, missed by the hand. Reading the
+names took 13 s for 146,000 files on the loaded ml350, the 727 looked up in
+0.3. Not caught: another alias of an artist, a word more or fewer in a
+title, "2nd" for "Second", a cover by the artist's own name with a guest.
+The landmarks of #known-tunes could settle the unsure ones; not tried.
+Tested with made-up names in `a_song_is_told_by_its_name_and_its_version`,
+`a_list_of_songs_is_read_however_it_is_written` and
+`a_list_of_songs_becomes_a_playlist_of_those_here`.
+
 **The list's text size (2026-12-25)** {#browser-zoom}
 Status:  settled 2026-12-25
 Decides: browser-zoom

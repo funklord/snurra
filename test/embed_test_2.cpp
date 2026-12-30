@@ -2437,6 +2437,85 @@ void embed_test::a_search_kept_as_a_smart_playlist_finds_its_tunes_again() {
 }
 
 /*
+ * "Do I have these?" (library.h, #song-list): a CSV read, each song looked
+ * for by name in the folder, the answers shown; the playlist made has
+ * those here, in the list's order, and one ticked by hand; the others are
+ * copied as text.
+ */
+void embed_test::a_list_of_songs_becomes_a_playlist_of_those_here() {
+	const QString name = QStringLiteral("found %1").arg(QCoreApplication::applicationPid());
+	auto clean = qScopeGuard([&] {
+		QFile::remove(snurra_library::crate_file(name));
+		QFile::remove(snurra_library::crate_file(name + QStringLiteral(" 2")));
+		QSettings back(QStringLiteral("snurra"), QStringLiteral("snurra"));
+		back.remove(QStringLiteral("library/folder"));
+		back.remove(QStringLiteral("library/before_crate"));
+	});
+	QTemporaryDir dir, lists;
+	for (const char *file : { "Velvet Harbour - Low Tide (Extended Mix).wav", "Orrin Vale - Paper Moons (Tessa Quill Remix).wav", "Brass Lantern - Undertow.wav" }) {
+		QFile out(dir.filePath(QLatin1String(file)));
+		QVERIFY(out.open(QIODevice::WriteOnly));
+		out.write(make_wav(4800));
+	}
+	const QString list = lists.filePath(name + QStringLiteral(".csv"));
+	{
+		QFile out(list);
+		QVERIFY(out.open(QIODevice::WriteOnly));
+		out.write("Index,Title,Artist\n1,Undertow,Brass Lantern\n2,\"Paper Moons\",Orrin Vale\n3,Nowhere Near,Brass Lantern\n4,Low Tide (Radio Edit),Velvet Harbour\n");
+	}
+	snurra_library library(dir.path());
+	library.resize(900, 500);
+	library.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&library));
+	QTRY_VERIFY_WITH_TIMEOUT(!library.loading() && library.shown().size() == 3, 5000);
+	/* A file with no songs is said to have none, and nothing opens. */
+	const QString none = lists.filePath(QStringLiteral("none.txt"));
+	{
+		QFile out(none);
+		QVERIFY(out.open(QIODevice::WriteOnly));
+		out.write("a letter to nobody\n");
+	}
+	QVERIFY(!library.look_for_songs(none));
+
+	auto open_list = [&]() -> snurra_song_list * {
+		if (!library.look_for_songs(list)) return nullptr;
+		for (int i = 0; i < 200; ++i) {
+			for (snurra_song_list *one : library.findChildren<snurra_song_list *>())
+				if (one->isVisible()) return one;
+			QTest::qWait(25);
+		}
+		return nullptr;
+	};
+	QPointer<snurra_song_list> shown = open_list();
+	QVERIFY(shown);
+	if (qEnvironmentVariableIsSet("SNURRA_SHOTS")) shown->grab().save(qEnvironmentVariable("SNURRA_SHOTS") + QStringLiteral("/song-list.png"));
+	const QString tide = dir.filePath(QStringLiteral("Velvet Harbour - Low Tide (Extended Mix).wav")), undertow = dir.filePath(QStringLiteral("Brass Lantern - Undertow.wav"));
+	const QString remix = dir.filePath(QStringLiteral("Orrin Vale - Paper Moons (Tessa Quill Remix).wav"));
+	QCOMPARE(shown->ticked(), QStringList({ undertow, tide }));
+	QCOMPARE(shown->others(), QStringLiteral("Orrin Vale - Paper Moons\nBrass Lantern - Nowhere Near"));
+	/* The remix will do. */
+	QTableWidget *table = shown->findChild<QTableWidget *>();
+	QVERIFY(table);
+	QVERIFY(!(table->item(2, 0)->flags() & Qt::ItemIsUserCheckable));
+	table->item(1, 0)->setCheckState(Qt::Checked);
+	shown->findChild<QPushButton *>(QStringLiteral("snurra-song-list-make"))->click();
+	QTRY_COMPARE(library.crate(), name);
+	QCOMPARE(snurra_playlist(snurra_library::crate_file(name), 100), QStringList({ undertow, remix, tide }));
+	QTRY_VERIFY(!shown);
+
+	/* Asked with a playlist shown: the folder is looked in, not the
+	 * playlist, and the next playlist is one of its own. */
+	QVERIFY(library.remove_from_crate(name, { undertow }));
+	QTRY_VERIFY_WITH_TIMEOUT(!library.loading() && library.shown().size() == 2, 5000);
+	shown = open_list();
+	QVERIFY(shown);
+	QCOMPARE(shown->ticked(), QStringList({ undertow, tide }));
+	shown->findChild<QPushButton *>(QStringLiteral("snurra-song-list-make"))->click();
+	QTRY_COMPARE(library.crate(), name + QStringLiteral(" 2"));
+	QCOMPARE(snurra_playlist(snurra_library::crate_file(name), 100), QStringList({ remix, tide }));
+}
+
+/*
  * Plays, last played and added (library.h, marks.h): a tune counted as
  * played is one more of its plays, a mark by hand is not; the three are
  * columns hidden until asked for, sorted by their numbers -- never played

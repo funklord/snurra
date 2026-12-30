@@ -137,6 +137,8 @@ SOURCES += \
     $$SNURRA_ROOT/src/controls.cpp \
     $$SNURRA_ROOT/src/source.cpp \
     $$SNURRA_ROOT/src/name_order.cpp \
+    $$SNURRA_ROOT/src/song_match.cpp \
+    $$SNURRA_ROOT/src/song_list.cpp \
     $$SNURRA_ROOT/src/sound_ends.cpp \
     $$SNURRA_ROOT/src/store.cpp \
     $$SNURRA_ROOT/src/beside.cpp \
@@ -347,6 +349,8 @@ HEADERS += \
     $$SNURRA_ROOT/include/snurra/controls.h \
     $$SNURRA_ROOT/include/snurra/source.h \
     $$SNURRA_ROOT/include/snurra/name_order.h \
+    $$SNURRA_ROOT/include/snurra/song_match.h \
+    $$SNURRA_ROOT/include/snurra/song_list.h \
     $$SNURRA_ROOT/include/snurra/sound_ends.h \
     $$SNURRA_ROOT/include/snurra/spsc.h \
     $$SNURRA_ROOT/include/snurra/stretch.h \

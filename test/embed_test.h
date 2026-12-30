@@ -169,6 +169,7 @@
 #include "snurra/beats.h"
 #include "snurra/input_panel.h"
 #include "snurra/library.h"
+#include "snurra/song_list.h"
 #include "snurra/source.h"
 #include "snurra/tile.h"
 #include "qtkit/qtkit_theme.h"
@@ -226,6 +227,7 @@ private slots:
 	void the_librarys_words_are_one_for_each_thing();
 	void the_librarys_search_reads_columns_ranges_and_quotes();
 	void a_search_kept_as_a_smart_playlist_finds_its_tunes_again();
+	void a_list_of_songs_becomes_a_playlist_of_those_here();
 	void a_playlist_named_with_an_ampersand_is_shown_as_written();
 	void the_library_counts_plays_and_says_when_played_and_added();
 	void a_tunes_stars_and_colour_are_kept_beside_it_and_searched_by();
