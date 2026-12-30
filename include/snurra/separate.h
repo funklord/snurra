@@ -10,6 +10,16 @@
 #include <memory>
 
 class QProcess;
+
+/*
+ * A program that works for minutes on every core -- Demucs, Whisper --
+ * started behind what plays, at nice 10 as the scanner's threads are,
+ * whatever this process has: it inherited snurra's own priority, and so
+ * wanted the processors as much as the sound did (2026-12-30, forty
+ * threads of it beside a set that stuttered; raised, snurra raised them
+ * with it). To be called before the process is started.
+ */
+void snurra_step_back(QProcess *process);
 class QTemporaryDir;
 struct snurra_stems_keeping;
 

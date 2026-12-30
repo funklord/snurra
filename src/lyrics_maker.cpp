@@ -153,6 +153,7 @@ QProcess *snurra_lyrics_maker::run(const QString &program, const QStringList &ar
 		if (error == QProcess::FailedToStart) fail(tr("%1 did not start: %2").arg(QFileInfo(program).fileName(), m_process->errorString()));
 	});
 	qCDebug(lyrics_maker_log, "Running %s %s", qPrintable(program), qPrintable(arguments.join(QLatin1Char(' '))));
+	snurra_step_back(m_process);
 	m_process->start(program, arguments);
 	return m_process;
 }

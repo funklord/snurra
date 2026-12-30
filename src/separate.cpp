@@ -34,6 +34,7 @@
 #include <mutex>
 #include <vector>
 
+#include <sys/resource.h>
 #include <sys/stat.h>
 
 extern "C" {
@@ -1298,6 +1299,18 @@ void keep_all(snurra_stems_keeping &job) {
 }
 }
 
+void snurra_step_back(QProcess *process) {
+#ifdef Q_OS_UNIX
+	/* In the child, before it is Demucs: only what may be called there. */
+	process->setChildProcessModifier([] {
+		constexpr int BEHIND = 10;
+		if (getpriority(PRIO_PROCESS, 0) < BEHIND) setpriority(PRIO_PROCESS, 0, BEHIND);
+	});
+#else
+	(void)process;
+#endif
+}
+
 bool snurra_separation::start(const QString &path) {
 	m_error.clear();
 	if (running()) {
@@ -1350,6 +1363,7 @@ void snurra_separation::launch(bool on_cpu) {
 	QStringList arguments{ QStringLiteral("-n"), QStringLiteral("htdemucs"), QStringLiteral("--flac"), QStringLiteral("-o"),
 		                   m_work->path(), QStringLiteral("--filename"), QStringLiteral("{stem}.{ext}"), m_path };
 	if (on_cpu) arguments << QStringLiteral("-d") << QStringLiteral("cpu");
+	snurra_step_back(m_process);
 	m_process->start(program(), arguments);
 }
 

@@ -1980,6 +1980,7 @@ bool write_fake_demucs(const QString &to) {
 	             "[ -n \"$out\" ] || exit 3\n"
 	             "mkdir -p \"$out/htdemucs\" || exit 4\n"
 	             "for s in drums bass other vocals; do cp \"$SNURRA_TEST_STEMS/$s.flac\" \"$out/htdemucs/\" || exit 5; done\n"
+	             "nice > \"$SNURRA_TEST_STEMS/nice\"\n"
 	             "echo ran >> \"$SNURRA_TEST_STEMS/runs\"\n");
 	script.close();
 	return script.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
@@ -2056,6 +2057,11 @@ void video_test::stems_are_written_off_the_thread_that_separates() {
 	QVERIFY2(ticks_while_writing >= 10, qPrintable(QStringLiteral("the timer fired %1 times in the write").arg(ticks_while_writing)));
 	QCOMPARE(finished.first().first().toString(), snurra_separation::beside_file(song));
 	QCOMPARE(snurra_stem_names(snurra_separation::beside_file(song)), names);
+	/* Demucs behind what plays, whatever this process is at. */
+	QFile nice(work.filePath(QStringLiteral("made/nice")));
+	QVERIFY(nice.open(QIODevice::ReadOnly));
+	const int behind = nice.readAll().trimmed().toInt();
+	QVERIFY2(behind >= 10, qPrintable(QStringLiteral("Demucs ran at nice %1").arg(behind)));
 
 	/* Stopped while it writes: written all the same, nothing said, and
 	 * the separation gone before the write ends harms nothing. */

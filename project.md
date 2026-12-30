@@ -9890,6 +9890,9 @@ sec 3a's:
   a network besides. A deck that runs dry all the same is counted
   (`ran_dry`) and said at info, which it never was; how deep the output's
   queue is does nothing for it.
+  **And what snurra starts is behind the sound**: Demucs and Whisper ran
+  at snurra's own priority, Demucs with a thread a core, and now run at
+  nice 10 as the scanner's threads do (`snurra_step_back`).
 - **`qt[:<device>]`, Qt Multimedia's QAudioSink** (`src/output_qt.cpp`,
   2026-11-12): the plain fallback sec 3a names, and Android's output
   until AAudio. Pull mode, on a thread of the sink's own; a pull is heard
