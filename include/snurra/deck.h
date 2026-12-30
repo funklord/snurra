@@ -488,6 +488,10 @@ public:
 		       && m_generation.load(std::memory_order_acquire) == m_published_generation.load(std::memory_order_acquire);
 	}
 
+	/* How often it ran dry, playing: a silence heard, the reader late or
+	 * its bytes not here. Not a start or a jump waiting for its first. */
+	int ran_dry() const { return m_ran_dry.load(std::memory_order_relaxed); }
+
 	/* What it was given could not be opened: it plays silence instead. */
 	bool failed() const { return m_failed.load(std::memory_order_acquire); }
 
@@ -507,8 +511,8 @@ public:
 	static constexpr int STEMS = 4;
 	/* How many stems it has, once opened: 0 for none. */
 	int stem_count() const { return m_stem_count.load(std::memory_order_acquire); }
-	/* The stems of a track separated after it was loaded, read from the
-	 * next block on, where the deck has room for them (start_t::
+	/* The stems of a track separated after it was loaded, read also
+	 * into what is already read ahead, where the deck has room for them (start_t::
 	 * stems_room) and none yet; from any thread. False where it has no
 	 * room or has its stems already. */
 	bool attach_stems(const QString &stems);
@@ -552,7 +556,10 @@ public:
 
 private:
 	static constexpr int BLOCK_FRAMES = 1024;
-	static constexpr int BLOCKS = 24;
+	/* Two seconds at 48 kHz, 0.8 MB: how long the reader may be kept -- a
+	 * processor others want, a disk asleep, a network's pause -- before a
+	 * playing deck runs dry. Half of one until 2026-12-30. */
+	static constexpr int BLOCKS = 96;
 	std::shared_ptr<void> m_kept = std::make_shared<char>();
 
 	struct block {
@@ -563,7 +570,9 @@ private:
 		/* The stems' frames beside data's, STEMS of 2 * BLOCK_FRAMES, in
 		 * m_stem_frames; null on a deck with none, which pays nothing. */
 		float *stems = nullptr;
-		int stem_count = 0;   /* of them read for this block: none before the stems came */
+		/* Of them read for this block: none before the stems came, which
+		 * the reader then adds to a block already handed over (add_stems). */
+		std::atomic<int> stem_count{ 0 };
 	};
 
 	struct fade_t {
@@ -608,6 +617,7 @@ private:
 	std::vector<std::unique_ptr<snurra_source>> m_stem_sources;   /* the reader's */
 	std::unique_ptr<float[]> m_stem_frames;
 	void read_stems(block *into);
+	void add_stems(uint64_t generation);
 	void open_stems(const QString &stems, int64_t fallback, const std::function<bool()> &interrupted);
 	std::mutex m_stems_mutex;
 	QString m_stems_asked;                    /* under m_stems_mutex */
@@ -785,6 +795,8 @@ private:
 	bool m_anchored = false;
 	block *m_current = nullptr;
 	int m_offset = 0;
+	std::atomic<int> m_ran_dry{ 0 };
+	uint64_t m_flowed = 0;   /* the callback's: the generation it last had a frame of, and one; 0 since it ran dry */
 	float m_slew = 0;   /* play/pause and level, smoothed so neither clicks */
 	/* Off tempo 1, or key-locked: frames come through the stretch, and
 	 * m_position is where it reads the track, ahead of what is heard. */

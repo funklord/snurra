@@ -44,10 +44,18 @@ void embed_test::an_embedded_tile_plays_its_bytes_and_holds_where_they_stop() {
 	}
 	QVERIFY2(held > 500000 && held < 1100000,
 	         qPrintable(QStringLiteral("held at %1 us, not where a quarter of the bytes ends").arg(held)));
+	/* Counted, as a silence heard; waiting for its first bytes was none. */
+	QVERIFY2(tile->deck()->ran_dry() >= 1, "it ran dry and did not count it");
 
 	/* The rest comes, and it goes on from there. */
 	bytes->arrive(0, bytes->size());
 	QTRY_VERIFY_WITH_TIMEOUT(tile->state().position_now() > held + 500000, 5000);
+
+	/* A jump waits for its first block too, and is no silence of a reader's. */
+	const int dry = tile->deck()->ran_dry();
+	tile->deck()->seek(48000);
+	QTest::qWait(300);
+	QCOMPARE(tile->deck()->ran_dry(), dry);
 }
 
 void embed_test::a_closed_embedded_tile_retires_its_deck() {
@@ -1238,6 +1246,9 @@ void embed_test::a_waveforms_name_and_note_leave_its_fade_handles_in_sight() {
  * the left, the knobs 450 px away).
  */
 void embed_test::the_eq_knobs_stand_by_their_name() {
+	/* Chosen: the line, by default, runs from the name to the filter. */
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).setValue(QStringLiteral("eq/shown"), QStringLiteral("knobs"));
+	const auto restore = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("eq/shown")); });
 	snurra_tile_state state = placed(QStringLiteral("a"), 0, 0);
 	state.controls = true;
 	snurra_node node;
@@ -1246,9 +1257,6 @@ void embed_test::the_eq_knobs_stand_by_their_name() {
 	node.show();
 	QVERIFY(QTest::qWaitForWindowExposed(&node));
 	/* In the panel, the window's under the lanes. */
-	/* Chosen: the line, by default, runs from the name to the filter. */
-	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).setValue(QStringLiteral("eq/shown"), QStringLiteral("knobs"));
-	const auto restore = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("eq/shown")); });
 	QWidget *row = a->drawer_below()->findChild<QWidget *>(QStringLiteral("snurra-row-eq"));
 	QWidget *filter = a->drawer_below()->findChild<QWidget *>(QStringLiteral("snurra-filter"));
 	QVERIFY(row && filter);

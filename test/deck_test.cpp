@@ -2725,8 +2725,9 @@ void deck_test::a_stem_turned_off_leaves_the_track_without_it() {
 	QVERIFY(given.attach_stems(path));
 	QTRY_COMPARE_WITH_TIMEOUT(given.stem_count(), 4, 5000);
 	QVERIFY(!given.attach_stems(path));   /* has them */
-	/* The half second already read ahead, then a tenth without it. */
-	for (int i = 0; i < 8; ++i) given_tones(low, high);
+	/* Read into what was read ahead already, two seconds of it: gone
+	 * within half of one, the moment its reader needs besides. */
+	for (int i = 0; i < 5; ++i) given_tones(low, high);
 	QVERIFY2(low < 0.01, qPrintable(QStringLiteral("440 Hz left at %1 with its stem given and off").arg(low)));
 	QVERIFY2(high > 0.25, qPrintable(QStringLiteral("1 kHz at %1").arg(high)));
 }

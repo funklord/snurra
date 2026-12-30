@@ -2,6 +2,8 @@
 #include "snurra/app_state.h"
 #include "snurra/fx.h"
 
+#include <QLoggingCategory>
+
 #include <algorithm>
 #include <complex>
 #include <chrono>
@@ -10,12 +12,16 @@
 #include "snurra/clock.h"
 #include "snurra/source.h"
 
+Q_LOGGING_CATEGORY(deck_log, "snurra.deck", QtInfoMsg)
+
 snurra_deck::snurra_deck(const start_t &start)
     : m_rate(start.rate), m_blocks(new block[BLOCKS]), m_playing(start.playing), m_level(start.level),
       m_stretch(start.rate, [this](float *frame) { return pull_ahead(frame); }) {
-	/* Room for stems only where there may be some: 786 KB a deck. */
+	/* Room for stems only where there may be some: 3 MB a deck, and not
+	 * cleared, so that it takes no memory until stems are read into it --
+	 * a window of a hundred tunes kept 786 KB for each, for none. */
 	if (!start.stems.isEmpty() || start.stems_room) {
-		m_stem_frames.reset(new float[size_t(BLOCKS) * STEMS * 2 * BLOCK_FRAMES]());
+		m_stem_frames.reset(new float[size_t(BLOCKS) * STEMS * 2 * BLOCK_FRAMES]);
 		for (int i = 0; i < BLOCKS; ++i) m_blocks[i].stems = m_stem_frames.get() + size_t(i) * STEMS * 2 * BLOCK_FRAMES;
 	}
 	for (int i = 0; i < BLOCKS; ++i) m_free.push(&m_blocks[i]);
@@ -489,7 +495,14 @@ void snurra_deck::read_loop() {
 		std::unique_lock<std::mutex> hold(m_reader_lock);
 		m_reader_wake.wait_for(hold, std::chrono::milliseconds(1000), woken);
 	};
+	int dry_said = 0;
 	while (!m_stop.load(std::memory_order_relaxed)) {
+		/* Said here: the callback, which found it so, never logs. */
+		if (const int dry = m_ran_dry.load(std::memory_order_relaxed); dry != dry_said) {
+			qCInfo(deck_log, "a playing deck ran dry at %.1f s, its reader or its bytes late: %d time(s) since it was loaded",
+			       double(m_source->position()) / m_rate, dry);
+			dry_said = dry;
+		}
 		/* A stand-in told its length: on this thread, the source's own. */
 		const int64_t told = m_stand_in_length.exchange(-1, std::memory_order_acq_rel);
 		if (told >= 0 && m_source->stand_in()) {
@@ -517,6 +530,7 @@ void snurra_deck::read_loop() {
 				stems = m_stems_asked;
 			}
 			open_stems(stems, m_length.load(std::memory_order_relaxed), [this] { return m_stop.load(std::memory_order_relaxed); });
+			add_stems(generation);
 		}
 		if (ended) {
 			/* At its end until it is moved: as when full, below. */
@@ -524,7 +538,7 @@ void snurra_deck::read_loop() {
 			continue;
 		}
 		if (!spare && !m_free.pop(spare)) {
-			/* Full: the lead is read, 24 blocks of 21 ms at 48 kHz, and
+			/* Full: the lead is read, 96 blocks of 21 ms at 48 kHz, and
 			 * looked at again in 4 ms: a render, a bounce or a train's next
 			 * deck takes blocks faster than they are heard, and a 20 ms wait
 			 * per refill left a test's render short of its second's budget
@@ -538,12 +552,12 @@ void snurra_deck::read_loop() {
 			wait(4);
 			continue;
 		}
+		spare->stem_count.store(0, std::memory_order_relaxed);
 		spare->generation = generation;
 		spare->start = m_source->position();
 		spare->frames = m_source->read(spare->data, BLOCK_FRAMES);
 		if (spare->frames > 0) {
-			spare->stem_count = int(m_stem_sources.size());
-			if (spare->stem_count > 0) read_stems(spare);
+			if (!m_stem_sources.empty()) read_stems(spare);
 			gave_any = true;
 			m_filled.push(spare);
 			spare = nullptr;
@@ -574,6 +588,27 @@ void snurra_deck::read_stems(block *into) {
 		}
 		std::fill(to + 2 * got, to + 2 * into->frames, 0.0f);
 	}
+	/* Last: the callback may have the block already (add_stems). */
+	into->stem_count.store(int(m_stem_sources.size()), std::memory_order_release);
+}
+
+/* Stems just opened, read into what is read ahead of the mix, in its
+ * order: a tune's stems are found a moment after it is loaded, and were
+ * otherwise first heard past all that the reader had already given. A
+ * block's mix is not touched, nor is a block taken back: only this thread
+ * writes one, and its stems count only once they are there. */
+void snurra_deck::add_stems(uint64_t generation) {
+	if (m_stem_sources.empty()) return;
+	std::vector<block *> given;
+	for (int i = 0; i < BLOCKS; ++i)
+		if (m_blocks[i].generation == generation && m_blocks[i].frames > 0) given.push_back(&m_blocks[i]);
+	std::sort(given.begin(), given.end(), [](const block *one, const block *other) { return one->start < other->start; });
+	for (block *one : given) {
+		/* A jump meanwhile: what was read is for nobody. */
+		if (m_stop.load(std::memory_order_relaxed) || m_generation.load(std::memory_order_acquire) != generation) return;
+		read_stems(one);
+	}
+	qCDebug(deck_log, "%d stems read into the %d blocks read ahead of them", int(m_stem_sources.size()), int(given.size()));
 }
 
 /* ---- the callback ----------------------------------------------------- */
@@ -715,7 +750,7 @@ bool snurra_deck::next_frame(float &left, float &right, float *sent) {
 			left = m_current->data[2 * m_offset];
 			right = m_current->data[2 * m_offset + 1];
 			m_keep_from = -1;   /* reached: what is skipped later was never read for */
-			if (m_current->stem_count > 0) {
+			if (const int count = m_current->stem_count.load(std::memory_order_acquire); count > 0) {
 				/* The stems at their levels, and what Demucs gave to none of
 				 * them -- the mix less their sum, 14 dB under the music in
 				 * an MP3 measured (2026-12-15) -- at their levels' mean:
@@ -726,7 +761,6 @@ bool snurra_deck::next_frame(float &left, float &right, float *sent) {
 				 * remainder playing whole (the holder: "there is still some
 				 * left when switching off all 4"). Each level moves over
 				 * 10 ms, frame by frame. */
-				const int count = m_current->stem_count;
 				const float step = 100.0f / float(m_rate);
 				float mean = 0;   /* the levels' mean */
 				bool whole = true;
@@ -1361,7 +1395,10 @@ void snurra_deck::render_dry(float *out, int frames, int64_t present_us, float *
 		 * track's own tempo a bend is a hand on a platter, varispeed, as
 		 * exact in time as the plain read (sync's nudge, 2026-11-25). */
 		const bool have = m_speed ? m_stretch.next(frame, double(tempo) + bent, key_lock && tempo != 1.0f, pitch) : next_frame(left, right, frame + 2);
-		if (have) m_bend_left -= bent;
+		if (have) {
+			m_bend_left -= bent;
+			m_flowed = m_seen_generation + 1;
+		}
 		if (!have) {
 			if (m_anchored) {
 				/* Not yet in step: the clock moves on regardless, at the
@@ -1378,6 +1415,8 @@ void snurra_deck::render_dry(float *out, int frames, int64_t present_us, float *
 			/* Nothing sounding to slew down from: paused while starved,
 			 * the data that comes later must not play its first 5 ms. */
 			if (!playing) m_slew = 0;
+			else if (!ended && m_flowed == m_seen_generation + 1) m_ran_dry.fetch_add(1, std::memory_order_relaxed);
+			m_flowed = 0;
 			break;   /* starved: hold, and sound nothing until data comes */
 		}
 		bool just_locked = false;

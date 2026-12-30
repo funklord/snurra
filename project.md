@@ -2841,7 +2841,7 @@ four off -- the holder: "there is still some left when switching off
 all 4"; measured, it is 14 dB under the music in an MP3's stems, 24 in
 a FLAC's. The mean, not the loudest stem's level: one stem alone keeps
 a quarter of it, an a cappella mostly clean.) A stem turned down is taken from the frame
-played now, over 10 ms, not from what was read half a second ahead
+played now, over 10 ms, not from what was read two seconds ahead
 (BLOCKS x BLOCK_FRAMES). A row of buttons under the hot cues, named as
 the file names its stems, lit while heard; learned by a controller as
 `stem_N` (a button turns it off and on, a knob is its level); a
@@ -9815,7 +9815,7 @@ how it acts when windows are connected and disconnected"). The shape is
 sec 3a's:
 
 - **A deck per tile** (`src/deck.*`): a reader thread decodes ahead into
-  24 blocks of 1024 frames; the callback takes them through two lock-free
+  96 blocks of 1024 frames; the callback takes them through two lock-free
   queues (`src/spsc.h`) and atomics -- no lock, allocation or I/O in the
   callback. A block not there yet is silence and the position holds.
   Play/pause and level are slewed over 5 ms, so neither clicks.
@@ -9885,6 +9885,11 @@ sec 3a's:
   We allow the user to set this of course but not by default as it is very
   dangerous if flaws exist"): `audio/realtime`, or `$SNURRA_REALTIME=1`,
   for the outputs' and the inputs' threads alike; dj-box is to set it.
+  **A deck's reader is two seconds ahead**, not half of one: the other
+  thread the sound waits for, held up as easily and by a sleeping disk or
+  a network besides. A deck that runs dry all the same is counted
+  (`ran_dry`) and said at info, which it never was; how deep the output's
+  queue is does nothing for it.
 - **`qt[:<device>]`, Qt Multimedia's QAudioSink** (`src/output_qt.cpp`,
   2026-11-12): the plain fallback sec 3a names, and Android's output
   until AAudio. Pull mode, on a thread of the sink's own; a pull is heard
@@ -11132,7 +11137,7 @@ controls; each tile very compact but resizeable).
 - **Tempo and key lock, built 2026-11-12** (the holder: key lock next).
   A deck has a tempo -- track frames a frame out -- and key lock, both
   heard from the next period, since the stretch runs in the callback,
-  not in the reader half a second ahead (`snurra_stretch`, allocation-
+  not in the reader two seconds ahead (`snurra_stretch`, allocation-
   free once built). Without key lock, varispeed: Catmull-Rom between the
   track's frames, so the pitch moves with the tempo. With it, WSOLA,
   SoundTouch's method, which Mixxx uses for its cheaper key lock: 40 ms
