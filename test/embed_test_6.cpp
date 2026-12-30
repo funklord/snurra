@@ -2456,10 +2456,10 @@ void embed_test::the_eq_line_draws_its_slopes_and_splits() {
 	/* Hovered, it says which band and how loud. */
 	QHelpEvent hovered(QEvent::ToolTip, QPoint(x_of(175), h / 2), line->mapToGlobal(QPoint(x_of(175), h / 2)));
 	QCoreApplication::sendEvent(line, &hovered);
-	QVERIFY2(QToolTip::text().startsWith(QStringLiteral("125 Hz to 250 Hz: +6.0 dB")), qPrintable(QToolTip::text()));
+	QVERIFY2(tip_shown().startsWith(QStringLiteral("125 Hz to 250 Hz: +6.0 dB")), qPrintable(tip_shown()));
 	QHelpEvent below(QEvent::ToolTip, QPoint(x_of(45), h / 2), line->mapToGlobal(QPoint(x_of(45), h / 2)));
 	QCoreApplication::sendEvent(line, &below);
-	QVERIFY2(QToolTip::text().startsWith(QStringLiteral("below 125 Hz: killed")), qPrintable(QToolTip::text()));
+	QVERIFY2(tip_shown().startsWith(QStringLiteral("below 125 Hz: killed")), qPrintable(tip_shown()));
 	QToolTip::hideText();
 	/* Joined at 125 Hz: four bands, the joined one killed as the sub was. */
 	QTest::mouseDClick(line, Qt::LeftButton, Qt::NoModifier, QPoint(x_of(125), h / 2));

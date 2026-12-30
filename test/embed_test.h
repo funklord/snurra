@@ -29,6 +29,7 @@
 #include <QInputDialog>
 #include <QMessageBox>
 #include <QTextDocument>
+#include <QTextDocumentFragment>
 #include <QToolTip>
 #include <QTimer>
 #include <QApplication>
@@ -931,6 +932,12 @@ inline Qt::DropAction dropped_as(QWidget *on, const QPoint &at, const QMimeData 
 	QDropEvent drop(QPointF(at), offered, mime, Qt::LeftButton, held);
 	QCoreApplication::sendEvent(on, &drop);
 	return drop.isAccepted() ? drop.dropAction() : Qt::IgnoreAction;
+}
+
+/* What a tooltip shows, its markup taken off: qtkit wraps a long one in
+ * rich text so that Qt breaks its lines (qtkit 40b2b82). */
+inline QString tip_shown() {
+	return QTextDocumentFragment::fromHtml(QToolTip::text()).toPlainText();
 }
 
 /*
