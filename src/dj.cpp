@@ -3359,6 +3359,16 @@ bool snurra_dj::mixing() const {
 	return d->score != nullptr;
 }
 
+bool snurra_dj::at_work() const {
+	if (mixing()) return true;
+	/* The room heard through a microphone, and rated: nothing need play. */
+	if (d->input && d->input->listening()) return true;
+	const snurra_recording *recording = d->engine ? d->engine->recording_made() : nullptr;
+	if (recording && recording->going()) return true;
+	const QList<snurra_tile *> tiles = findChildren<snurra_tile *>();
+	return std::any_of(tiles.begin(), tiles.end(), [](const snurra_tile *tile) { return tile->playing(); });
+}
+
 QStringList snurra_dj::mixed() const {
 	QStringList names;
 	if (d->score)
@@ -3856,7 +3866,7 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 		d->name_targets();
 		pad->hide();
 		d->slot_widgets.insert(QStringLiteral("pad"), pad);
-		d->pad_window = new QDialog(this, Qt::Tool);
+		d->pad_window = new QDialog(this, SNURRA_PANEL_WINDOW);
 		d->pad_window->setObjectName(QStringLiteral("snurra-pad-window"));
 		d->pad_window->setWindowTitle(tr("X-Y effects"));
 		new QVBoxLayout(d->pad_window);
@@ -3870,7 +3880,7 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 		snurra_show_on(d->pad_button);
 		snurra_dj_private::may_narrow(d->pad_button);
 		d->buttons->addWidget(d->pad_button);
-		d->rating_window = new QDialog(this, Qt::Tool);
+		d->rating_window = new QDialog(this, SNURRA_PANEL_WINDOW);
 		d->rating_window->setObjectName(QStringLiteral("snurra-rating-window"));
 		d->rating_window->setWindowTitle(tr("How catchy the set is"));
 		d->rating_view = new snurra_rating_view(d->rating_window);
@@ -3962,7 +3972,7 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 		        this);
 		d->rack->hide();
 		d->slot_widgets.insert(QStringLiteral("followers"), d->rack);
-		d->rack_window = new QDialog(this, Qt::Tool);
+		d->rack_window = new QDialog(this, SNURRA_PANEL_WINDOW);
 		d->rack_window->setObjectName(QStringLiteral("snurra-followers-window"));
 		d->rack_window->setWindowTitle(tr("Followers"));
 		(new QVBoxLayout(d->rack_window))->setContentsMargins(4, 4, 4, 4);
@@ -3985,7 +3995,7 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 #endif
 		/* The sound effects: sirens, horns and their like, played by hand
 		 * over the mix, on the beat of the deck heard most. */
-		d->sounds_window = new QDialog(this, Qt::Tool);
+		d->sounds_window = new QDialog(this, SNURRA_PANEL_WINDOW);
 		d->sounds_window->setObjectName(QStringLiteral("snurra-sounds-window"));
 		d->sounds_window->setWindowTitle(tr("Sounds"));
 		(new QVBoxLayout(d->sounds_window))->setContentsMargins(4, 4, 4, 4);
@@ -4014,7 +4024,7 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 		connect(d->sounds_button, &QToolButton::toggled, this, [this](bool on) { d->show_sounds(on); });
 		connect(d->sounds_window, &QDialog::finished, this, [this] { d->sounds_button->setChecked(false); });
 		/* Sound coming in. */
-		d->input_window = new QDialog(this, Qt::Tool);
+		d->input_window = new QDialog(this, SNURRA_PANEL_WINDOW);
 		d->input_window->setObjectName(QStringLiteral("snurra-input-window"));
 		d->input_window->setWindowTitle(tr("Input"));
 		(new QVBoxLayout(d->input_window))->setContentsMargins(4, 4, 4, 4);

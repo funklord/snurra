@@ -2580,6 +2580,15 @@ void embed_test::the_set_is_rated_as_it_plays() {
 	QVERIFY(button && window && !window->isVisible());
 	button->click();
 	QTRY_VERIFY(window->isVisible());
+	/* None of the panels a tool window, which X11's window managers take
+	 * down while another program is in front (SNURRA_PANEL_WINDOW). */
+	int panels = 0;
+	for (QDialog *one : dj.findChildren<QDialog *>()) {
+		if (!one->isWindow() || !one->objectName().endsWith(QLatin1String("-window"))) continue;
+		QVERIFY2(one->windowType() == Qt::Dialog, qPrintable(one->objectName()));
+		++panels;
+	}
+	QVERIFY2(panels >= 4, qPrintable(QString::number(panels)));
 	window->close();
 	QVERIFY(button->isChecked());
 	button->click();

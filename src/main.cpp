@@ -665,13 +665,8 @@ int main(int argc, char *argv[]) {
 		snurra_keep_in_window(app);
 		/* Out of sight with nothing playing, at rest (app_state.h): Android
 		 * ended it for the processor it took there, the Fold3 twenty times
-		 * from 2026-12-19. Awake while a tile plays, or a set is mixed. */
-		snurra_app_state::shared().keep_awake_while([player = QPointer<snurra_dj>(player)] {
-			if (!player) return false;
-			if (player->mixing()) return true;
-			const QList<snurra_tile *> tiles = player->findChildren<snurra_tile *>();
-			return std::any_of(tiles.begin(), tiles.end(), [](const snurra_tile *tile) { return tile->playing(); });
-		});
+		 * from 2026-12-19. */
+		snurra_app_state::shared().keep_awake_while([player = QPointer<snurra_dj>(player)] { return player && player->at_work(); });
 		snurra_follow_app_state();
 		snurra_listen_on(player);
 		player->set_layout_by_screen(true);

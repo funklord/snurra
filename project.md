@@ -8588,7 +8588,9 @@ from `/proc`, the GUI thread by simpleperf), 0.52 as it was:
 
 **Now behind with nothing playing it rests** (`app_state.h`): five seconds
 after Android says Hidden or Suspended with no tile playing, no set being
-mixed, no microphone listened to and nothing heard going out for two
+mixed, no input listened to, no recording made (`snurra_dj::at_work`; the
+last two said here and not in the code until 2026-12-31, so a phone rating a
+room through its microphone was put to rest) and nothing heard going out for two
 seconds, the windows' repeating timers are stopped (single shots and what is
 not a window's -- the hang watch's beat -- left), the scanner is paused (a
 tune halfway given up and put back first in its lane, its finished steps
@@ -8607,6 +8609,20 @@ played again it woke.
 **A desktop never rests**: only Android's state is followed
 (`snurra_follow_app_state`); a window minimised, or without the focus
 (Inactive, all X11 says), goes on scanning as before.
+
+**The panels' windows stay while another program is in front** (holder,
+2026-12-31: "Why do the windows close when snurra isn't active? ...
+everything that isn't purely visual shouldn't pause in the background. That
+includes the catchiness rating system"). RATE, FOLLOWERS, SOUNDS, INPUT,
+X-Y FX, the drum steps and the player's master were `Qt::Tool` windows,
+which X11 calls utility windows, and TDE's window manager, as KDE's, takes
+those of a program down while another is active
+(`HideUtilityWindowsForInactive`, on by default). They are dialogs now
+(`SNURRA_PANEL_WINDOW`, in_window.h), over their player as before. Seen
+under twin in Xvfb with that setting: of 0.55 all were unmapped at the
+other window's first click, now none. What stops when a panel is not shown
+only draws; the rating, the followers' lead, the sounds' beat and the
+input are told by timers and threads that do not ask what is shown.
 
 Beside it, what was waste in front too: the deck head keeps its icon and the
 sync word read once a second, and empties a label only where it is not

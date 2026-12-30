@@ -242,6 +242,10 @@ public:
 	void add_to_mix(const QList<snurra_part> &parts);
 	/* Whether a player is unfolded here, to step along. */
 	bool mixing() const;
+	/* Something here goes on whether it is seen or not: a tile playing, a
+	 * set mixed, an input listened to -- and rated -- or a recording made.
+	 * What a program behind stays awake for (app_state.h). */
+	bool at_work() const;
 	/* Its tracks, in order, by what each plays; none unfolded, none. */
 	QStringList mixed() const;
 	/* On to the next of its tracks, crossing over from where this one is;

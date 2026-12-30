@@ -164,7 +164,7 @@ snurra_drum_panel::snurra_drum_panel(std::function<snurra_drum_follower *()> fol
 		qCWarning(drum_panel_log, "%s/steps keeps \"%s\", which is no bar of steps; begun empty", qPrintable(word()), qPrintable(steps));
 
 	/* The window the steps are written in: a sheet over a phone's. */
-	m_steps_window = new QDialog(this, Qt::Tool);
+	m_steps_window = new QDialog(this, SNURRA_PANEL_WINDOW);
 	m_steps_window->setObjectName(QStringLiteral("snurra-drum-steps-window"));
 	m_steps_window->setWindowTitle(tr("Drum steps"));
 	auto *column = new QVBoxLayout(m_steps_window);

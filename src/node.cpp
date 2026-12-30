@@ -2703,7 +2703,7 @@ void snurra_node::bar_more_menu() {
 #ifdef CONFIG_SNURRA_FOLLOWERS
 snurra_follower_rack *snurra_node::followers() {
 	if (m_rack) return m_rack;
-	m_rack_window = new QDialog(this, Qt::Tool);
+	m_rack_window = new QDialog(this, SNURRA_PANEL_WINDOW);
 	m_rack_window->setObjectName(QStringLiteral("snurra-followers-window"));
 	m_rack_window->setWindowTitle(tr("Followers"));
 	m_rack = new snurra_follower_rack([this] { return m_engine; }, [this] { return m_tiles; }, m_rack_window);
@@ -5140,7 +5140,7 @@ void snurra_node::place_master() {
 	const bool apart = m_master_open && m_master_apart;
 	if (apart) {
 		if (!m_master_window) {
-			m_master_window = new QWidget(this, Qt::Tool);
+			m_master_window = new QWidget(this, SNURRA_PANEL_WINDOW);
 			m_master_window->setObjectName(QStringLiteral("snurra-master-window"));
 			m_master_window->setWindowTitle(tr("Master"));
 			new QVBoxLayout(m_master_window);

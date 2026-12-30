@@ -741,8 +741,12 @@ void input_test::the_tune_heard_is_shown_in_the_browser() {
 	QVERIFY(!browser->show_tune(QStringLiteral("/nowhere.wav")));
 	browser->set_search(QStringLiteral("another"));
 	QVERIFY(show->isHidden());
+	/* A phone behind stays awake for the room it listens to, nothing
+	 * playing (app_state.h): it rates it. */
+	QVERIFY(!dj.at_work());
 	panel->set_listening(true);
 	QVERIFY(panel->listening());
+	QVERIFY(dj.at_work());
 	QTRY_VERIFY_WITH_TIMEOUT(!show->isHidden(), 60000);
 	/* How many it knows is said, so an input naming nothing on a first start is not taken for broken. */
 	bool told = false;
@@ -755,6 +759,7 @@ void input_test::the_tune_heard_is_shown_in_the_browser() {
 	QCOMPARE(browser->current(), wanted);
 	panel->set_listening(false);
 	QVERIFY(show->isHidden());
+	QVERIFY(!dj.at_work());
 }
 #endif
 #endif

@@ -35,7 +35,13 @@ QWidget *snurra_open_over();
 void snurra_popup_menu(QMenu *menu, QWidget *by, const QPoint &global);
 QAction *snurra_exec_menu(QMenu *menu, QWidget *by, const QPoint &global);
 
-/* `panel` -- a dialog, or a tool window -- shown or put away. Inside the
+/* What a panel's window is made as: over its player's, as a dialog is.
+ * Never Qt::Tool: X11 calls that a utility window, and TDE's and KDE's
+ * window managers take those of a program down while another is in front
+ * (HideUtilityWindowsForInactive, on by default; the holder, 2026-12-31:
+ * "Why do the windows close when snurra isn't active?"). */
+constexpr Qt::WindowFlags SNURRA_PANEL_WINDOW = Qt::Dialog;
+/* `panel` -- a dialog, or a panel's window -- shown or put away. Inside the
  * window it has its title and a button to close it, what is behind it
  * dimmed, and Back closes it; its own signals are as they were. */
 void snurra_show_over(QWidget *panel, bool on);
