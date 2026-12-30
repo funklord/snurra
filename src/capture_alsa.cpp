@@ -92,9 +92,7 @@ public:
 
 private:
 	void run(const came_t &came) {
-		sched_param param{};
-		param.sched_priority = sched_get_priority_min(SCHED_FIFO) + 10;
-		pthread_setschedparam(pthread_self(), SCHED_FIFO, &param);
+		snurra_audio_thread_realtime(name());
 		std::vector<float> block(2 * size_t(m_period));
 		while (m_running) {
 			/* Woken by the device, and to look whether to stop. */

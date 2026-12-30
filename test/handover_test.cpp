@@ -21,10 +21,17 @@
 #include <QImage>
 #include <QGuiApplication>
 #include <QScreen>
+#include <QSettings>
 #include <QStandardPaths>
 
+#include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstring>
+#include <mutex>
+#include <thread>
+#include <vector>
+#include <pthread.h>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -51,6 +58,8 @@ private slots:
 	void a_tile_pulled_out_crosses_over_in_step_without_a_gap();
 	void a_merge_between_two_alsa_outputs_is_heard_in_step();
 	void alsa_keeps_three_of_a_dmixs_periods();
+	void the_queue_deepens_when_late_and_comes_back();
+	void no_thread_is_realtime_unless_asked();
 	void a_tile_dragged_onto_another_window_joins_it();
 	void a_window_let_go_over_the_end_of_a_player_joins_it();
 	void a_tile_opens_at_the_pointer_clamped_to_the_screen();
@@ -2116,6 +2125,53 @@ void handover_test::alsa_keeps_three_of_a_dmixs_periods() {
 		qInfo("by default: %lld frames in periods of %d", (long long)buffer, output->period());
 		QVERIFY2(buffer >= 3 * 1024, qPrintable(QStringLiteral("%1 frames, fewer than three periods").arg(buffer)));
 	}
+	/* Held up, as on a loaded machine: a render 30 ms long leaves less than
+	 * a period of the 64 ms queued, so the queue deepens before it runs
+	 * dry, and the next like it is not even near. The frames go on in one
+	 * line whatever the depth: each period is heard where the last ended. */
+	{
+		std::unique_ptr<snurra_output> output = snurra_open_output_alsa(QStringLiteral("snurra_periods"));
+		QVERIFY2(output, "the test's dmix did not open");
+		const int64_t first = output->latency_us();
+		std::atomic<int> calls{ 0 };
+		std::atomic<bool> late{ false };
+		std::atomic<int64_t> gap_us{ 0 };
+		std::mutex leads_guard;
+		std::vector<int64_t> leads;
+		/* What was really queued as each of the last 20 was asked for, a
+		 * low one of them: the depth is only a number until it is. */
+		auto queued = [&] {
+			std::lock_guard lock(leads_guard);
+			std::vector<int64_t> last(leads.end() - std::min<ptrdiff_t>(20, ptrdiff_t(leads.size())), leads.end());
+			std::sort(last.begin(), last.end());
+			return last.empty() ? int64_t(0) : last[last.size() / 4];
+		};
+		int64_t due = 0;
+		QVERIFY(output->start([&](float *, int frames, int64_t present) {
+			const int call = calls.fetch_add(1) + 1;
+			if (call > 10 && due > 0) gap_us = std::max(gap_us.load(), std::abs(present - due));
+			due = present + frames * int64_t(1000000) / 48000;
+			{
+				std::lock_guard lock(leads_guard);
+				leads.push_back(present - snurra_clock_us());
+			}
+			if (late.exchange(false)) std::this_thread::sleep_for(std::chrono::milliseconds(30));
+		}));
+		QTRY_VERIFY_WITH_TIMEOUT(calls.load() > 30, 10000);
+		const int64_t before = output->latency_us();
+		const int64_t queued_before = queued();
+		late = true;
+		QTRY_VERIFY2_WITH_TIMEOUT(output->latency_us() > before, qPrintable(QStringLiteral("still %1 us").arg(output->latency_us())), 3000);
+		const int from = calls.load();
+		QTRY_VERIFY_WITH_TIMEOUT(calls.load() > from + 30, 10000);
+		const int64_t queued_after = queued();
+		QVERIFY2(queued_after > queued_before + 10000, qPrintable(QStringLiteral("%1 us queued, %2 before").arg(queued_after).arg(queued_before)));
+		output->stop();
+		qInfo("the queue from %lld us to %lld, at the deepest %lld; %d underruns; a period at most %lld us from the end of the last", (long long)first,
+		      (long long)output->latency_us(), (long long)output->deepest_us(), output->underruns(), (long long)gap_us.load());
+		QVERIFY(output->deepest_us() >= before + 21000);
+		if (output->underruns() == 0) QVERIFY2(gap_us.load() < 5000, qPrintable(QString::number(gap_us.load())));
+	}
 	qputenv("SNURRA_LATENCY_MS", "40");
 	{
 		std::unique_ptr<snurra_output> output = snurra_open_output_alsa(QStringLiteral("snurra_periods"));
@@ -2123,6 +2179,69 @@ void handover_test::alsa_keeps_three_of_a_dmixs_periods() {
 		const int64_t buffer = std::llround(double(output->latency_us()) * 48000 / 1e6);
 		QCOMPARE(buffer, int64_t(2048));
 	}
+}
+
+/* How deep the output's queue is kept (output.h, snurra_queue_depth):
+ * three periods while the thread is in time; one more for each time it came
+ * back with less than one left, two where it ran dry, no further than the
+ * most; one less after a minute that would have borne it, and not where the
+ * minute was too near for that. */
+void handover_test::the_queue_deepens_when_late_and_comes_back() {
+	snurra_queue_depth depth;
+	depth.set(1024, 3072, 12000, 48000);
+	QCOMPARE(depth.frames(), 3072);
+	for (int i = 0; i < 100; ++i) QVERIFY(!depth.came_back(2048));
+	QVERIFY(depth.came_back(500));
+	QCOMPARE(depth.frames(), 4096);
+	QVERIFY(depth.came_back(0));
+	QCOMPARE(depth.frames(), 6144);
+	for (int i = 0; i < 20; ++i) depth.came_back(0);
+	QCOMPARE(depth.frames(), 12000);
+	QVERIFY(!depth.came_back(0));   /* no deeper, and not said again */
+	/* A minute is 2813 periods of 1024. One of them near: it stays. */
+	auto minute = [&](int nearest) {
+		int changes = 0;
+		for (int i = 0; i < 2813; ++i) changes += depth.came_back(i == 1000 ? nearest : 9000);
+		return changes;
+	};
+	QCOMPARE(minute(1500), 0);
+	QCOMPARE(depth.frames(), 12000);
+	QCOMPARE(minute(4000), 1);
+	QCOMPARE(depth.frames(), 12000 - 1024);
+	for (int i = 0; i < 20; ++i) minute(4000);
+	QVERIFY(depth.frames() >= 3072 && depth.frames() < 3072 + 1024);   /* and no shallower */
+	/* Held as asked: a least that is the most. */
+	depth.set(128, 256, 256, 48000);
+	QVERIFY(!depth.came_back(0));
+	QCOMPARE(depth.frames(), 256);
+}
+
+/* No thread asks for real time unless the user does (the holder,
+ * 2026-12-30: "it is very dangerous if flaws exist"). */
+void handover_test::no_thread_is_realtime_unless_asked() {
+	const QByteArray before = qgetenv("SNURRA_REALTIME");
+	const auto restore = qScopeGuard([&] {
+		if (before.isNull()) qunsetenv("SNURRA_REALTIME");
+		else qputenv("SNURRA_REALTIME", before);
+		QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("audio/realtime"));
+	});
+	qunsetenv("SNURRA_REALTIME");
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("audio/realtime"));
+	auto asked = [] {
+		bool took = false;
+		int policy = -1;
+		std::thread([&] {
+			took = snurra_audio_thread_realtime(QStringLiteral("test"));
+			sched_param param{};
+			pthread_getschedparam(pthread_self(), &policy, &param);
+		}).join();
+		return std::pair(took, policy);
+	};
+	QCOMPARE(asked(), std::pair(false, int(SCHED_OTHER)));
+	/* Asked for, the answer is the system's: taken, or refused and on. */
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).setValue(QStringLiteral("audio/realtime"), true);
+	const auto [took, policy] = asked();
+	QCOMPARE(policy, took ? int(SCHED_FIFO) : int(SCHED_OTHER));
 }
 
 #include "handover_test.moc"

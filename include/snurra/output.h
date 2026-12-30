@@ -3,9 +3,11 @@
 
 #include <QString>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <limits>
 #include <memory>
 
 /*
@@ -44,6 +46,9 @@ public:
 	/* The longest a render has taken, where the output measures it;
 	 * -1 where it does not. */
 	virtual int64_t worst_render_us() const { return -1; }
+	/* The deepest its queue has been, where it follows the machine
+	 * (snurra_queue_depth); -1 where it does not. */
+	virtual int64_t deepest_us() const { return -1; }
 
 	virtual QString name() const = 0;
 
@@ -136,12 +141,66 @@ struct snurra_period_asked {
 snurra_period_asked snurra_asked_period();
 
 /*
- * The calling thread, an output's, at real-time priority (SCHED_FIFO)
- * where the system allows it; an ordinary thread where it does not
- * (RLIMIT_RTPRIO, said once at info). `who` names the output in what is
- * said. True when taken.
+ * How deep an output keeps its queue (project.md, "The queue's depth"
+ * {#queue-depth}): `least` frames while its thread comes back in time, so
+ * a hand on a fader is heard soon; deeper by a period each time it came
+ * back with less than one left, by two where it ran dry, up to `most`; and
+ * a period shallower again once a minute has passed in which one less would
+ * have held as well. The queue is one line of frames, so a change of its
+ * depth is not heard: the next frame follows the last whatever the depth.
  */
-bool snurra_audio_thread_realtime(const QString &who);
+class snurra_queue_depth {
+public:
+	void set(int period, int least, int most, int rate) {
+		m_period = std::max(1, period);
+		m_least = std::max(m_period, least);
+		m_most = std::max(m_least, most);
+		m_depth = m_least;
+		m_calm = rate > 0 ? int64_t(rate) * 60 : 0;
+		forget();
+	}
+	int frames() const { return m_depth; }
+	/* The thread is ready to write a period with `left` frames still queued
+	 * -- 0, it ran dry. True where the depth changed. */
+	bool came_back(int left) {
+		m_since += m_period;
+		if (left < m_period) return deeper(left <= 0 ? 2 : 1);
+		m_nearest = std::min(m_nearest, left);
+		if (m_calm <= 0 || m_since < m_calm) return false;
+		/* A period less, and still one left at the worst of this minute. */
+		const bool less = m_depth - m_period >= m_least && m_nearest >= 2 * m_period;
+		if (less) m_depth -= m_period;
+		forget();
+		return less;
+	}
+
+private:
+	bool deeper(int periods) {
+		const int was = m_depth;
+		m_depth = std::min(m_most, m_depth + periods * m_period);
+		forget();
+		return m_depth != was;
+	}
+	void forget() {
+		m_since = 0;
+		m_nearest = std::numeric_limits<int>::max();
+	}
+	int m_period = 1, m_least = 1, m_most = 1, m_depth = 1;
+	int64_t m_calm = 0, m_since = 0;
+	int m_nearest = 0;
+};
+
+/*
+ * The calling thread, an output's or an input's, at real-time priority
+ * (SCHED_FIFO, `above` its lowest) where the user has asked for it --
+ * audio/realtime, or $SNURRA_REALTIME=1 -- and the system allows it. Not
+ * by default (the holder, 2026-12-30, by dirigent: "it is very dangerous
+ * if flaws exist", and no way round "issues in design and performance"):
+ * a thread that never sleeps there takes the machine with it. A refusal
+ * (RLIMIT_RTPRIO) is said once. `who` names it in what is said. True when
+ * taken.
+ */
+bool snurra_audio_thread_realtime(const QString &who, int above = 10);
 
 /* Locks `bytes` at `at` into memory, where RLIMIT_MEMLOCK allows; said
  * when refused, and harmless then. */

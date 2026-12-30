@@ -1,5 +1,6 @@
 #include "snurra/output.h"
 
+#include <QCoreApplication>
 #include <QFile>
 #include <QLoggingCategory>
 
@@ -11,6 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -116,9 +118,60 @@ public:
 		}
 		m_period = int(period);
 		m_buffer = int(buffer);
-		qCInfo(snurra_output_log, "%s: %u ms asked; %d frames a period granted, %d buffered (%.1f ms)", qUtf8Printable(name()), latency / 1000,
-		       m_period, m_buffer, double(m_buffer) * 1000 / m_rate);
+		/* Not asked for a latency: room for a queue that follows how late
+		 * this thread comes back (snurra_queue_depth), from that up. */
+		if (wanted.isEmpty() && make_room(period, buffer)) {
+			m_depth.set(m_period, int(buffer), std::min(m_buffer, std::max(int(buffer), int(RATE * DEEPEST_MS / 1000))), RATE);
+			m_follows = m_buffer > int(buffer);
+		}
+		m_queue.store(m_follows ? m_depth.frames() : m_buffer);
+		qCInfo(snurra_output_log, "%s: %u ms asked; %d frames a period granted, %d queued (%.1f ms), room for %d", qUtf8Printable(name()), latency / 1000,
+		       m_period, m_queue.load(), double(m_queue.load()) * 1000 / m_rate, m_buffer);
 		return true;
+	}
+
+	/*
+	 * The same period with room for a deeper queue, written up to `queued`
+	 * at first. Where the device will not, it is opened as it was.
+	 */
+	bool make_room(snd_pcm_uframes_t period, snd_pcm_uframes_t queued) {
+		snd_pcm_uframes_t room = std::max<snd_pcm_uframes_t>(queued, RATE * DEEPEST_MS / 1000 + period);
+		snd_pcm_uframes_t granted = period, holds = 0;
+		int nowhere = 0;
+		snd_pcm_hw_params_t *hw = nullptr;
+		snd_pcm_hw_params_alloca(&hw);
+		snd_pcm_hw_free(m_pcm);
+		int error = snd_pcm_hw_params_any(m_pcm, hw);
+		if (error >= 0) error = snd_pcm_hw_params_set_rate_resample(m_pcm, hw, 1);
+		if (error >= 0) error = snd_pcm_hw_params_set_access(m_pcm, hw, SND_PCM_ACCESS_RW_INTERLEAVED);
+		if (error >= 0) error = snd_pcm_hw_params_set_format(m_pcm, hw, SND_PCM_FORMAT_FLOAT);
+		if (error >= 0) error = snd_pcm_hw_params_set_channels(m_pcm, hw, 2);
+		if (error >= 0) error = snd_pcm_hw_params_set_rate(m_pcm, hw, RATE, 0);
+		if (error >= 0) error = snd_pcm_hw_params_set_period_size_near(m_pcm, hw, &granted, &nowhere);
+		if (error >= 0) error = snd_pcm_hw_params_set_buffer_size_near(m_pcm, hw, &room);
+		if (error >= 0) error = snd_pcm_hw_params(m_pcm, hw);
+		if (error >= 0) error = snd_pcm_get_params(m_pcm, &holds, &granted);
+		snd_pcm_sw_params_t *sw = nullptr;
+		snd_pcm_sw_params_alloca(&sw);
+		/* Started once `queued` are written, and woken when a period
+		 * under them has played; the mark moves with the depth. */
+		if (error >= 0) error = snd_pcm_sw_params_current(m_pcm, sw);
+		if (error >= 0) error = snd_pcm_sw_params_set_start_threshold(m_pcm, sw, queued);
+		if (error >= 0) error = holds > queued ? snd_pcm_sw_params_set_avail_min(m_pcm, sw, holds - queued + granted) : -EINVAL;
+		if (error >= 0) error = snd_pcm_sw_params(m_pcm, sw);
+		if (error >= 0 && granted == period) {
+			m_buffer = int(holds);
+			return true;
+		}
+		qCInfo(snurra_output_log, "%s: no room for a queue deeper than %d frames (%s): its depth stays", qUtf8Printable(name()), int(queued),
+		       error < 0 ? snd_strerror(error) : "its period would change");
+		const unsigned as_before = unsigned((uint64_t(queued) * 1000000 + RATE - 1) / RATE);
+		if (snd_pcm_set_params(m_pcm, SND_PCM_FORMAT_FLOAT, SND_PCM_ACCESS_RW_INTERLEAVED, 2, RATE, 1, as_before) < 0
+		    || snd_pcm_get_params(m_pcm, &holds, &granted) < 0 || granted == 0)
+			return false;
+		m_period = int(granted);
+		m_buffer = int(holds);
+		return false;
 	}
 
 	/*
@@ -172,6 +225,7 @@ public:
 			return refused("reading what was granted", -EINVAL);
 		m_period = int(period);
 		m_buffer = int(buffer);
+		m_queue.store(m_buffer);   /* as asked, whatever the machine does */
 		qCInfo(snurra_output_log, "%s: %d frames a period and %u of them asked; %d and %.2f granted (%.1f ms buffered), %s, %d channels, %u Hz",
 		       qUtf8Printable(name()), asked.frames, count_asked, m_period, double(m_buffer) / m_period, double(m_buffer) * 1000 / m_rate,
 		       snd_pcm_format_name(m_format), m_channels, m_rate);
@@ -194,12 +248,15 @@ public:
 			std::fprintf(stderr, "snurra: %s: %d underrun(s)\n", qPrintable(name()), n);
 			m_underruns_said += n;
 		}
+		if (m_follows)
+			qCDebug(snurra_output_log, "%s: its queue at the deepest %.0f ms, now %.0f", qUtf8Printable(name()), double(deepest_us()) / 1000, double(latency_us()) / 1000);
 		if (m_trace) std::fprintf(stderr, "snurra[%d]: worst timing error taken %.0f us\n", int(getpid()), m_clock.worst_error());
 	}
 
 	int rate() const override { return int(m_rate); }
 	int period() const override { return m_period; }
-	int64_t latency_us() const override { return int64_t(m_buffer) * 1000000 / m_rate; }
+	int64_t latency_us() const override { return int64_t(m_queue.load(std::memory_order_relaxed)) * 1000000 / m_rate; }
+	int64_t deepest_us() const override { return m_follows ? int64_t(m_deepest.load(std::memory_order_relaxed)) * 1000000 / m_rate : -1; }
 	QString name() const override { return QStringLiteral("alsa:") + m_device; }
 	int underruns() const override { return m_underruns.load(std::memory_order_relaxed); }
 
@@ -207,9 +264,7 @@ private:
 	static constexpr unsigned RATE = 48000;
 
 	void run(const render_t &render) {
-		/* Real-time if the system allows it; on as an ordinary thread if
-		 * not, with more risk of an underrun under load. */
-		snurra_audio_thread_realtime(name());
+		snurra_audio_thread_realtime(name());   /* only where asked for */
 
 		std::vector<float> buffer(2 * size_t(m_period));
 		/* The card's own format, where it is not stereo float. */
@@ -218,11 +273,16 @@ private:
 		snurra_audio_lock(buffer.data(), buffer.size() * sizeof(float), name());
 		snurra_audio_lock(raw.data(), raw.size(), name());
 		while (m_running.load(std::memory_order_relaxed)) {
+			if (m_follows && !wait_for_room()) continue;
 			const int64_t present = when_next_is_heard();
 			std::fill(buffer.begin(), buffer.end(), 0.0f);
 			render(buffer.data(), m_period, present);
 			if (converted) convert(buffer.data(), raw.data());
 			const unsigned char *at = converted ? raw.data() : reinterpret_cast<const unsigned char *>(buffer.data());
+			/* What was left as this period is ready, its rendering counted:
+			 * the depth follows that. */
+			if (m_follows && snd_pcm_state(m_pcm) == SND_PCM_STATE_RUNNING)
+				if (const snd_pcm_sframes_t avail = snd_pcm_avail(m_pcm); avail >= 0) follow(std::max(1, m_buffer - int(avail)));
 			snd_pcm_uframes_t left = snd_pcm_uframes_t(m_period);
 			while (left > 0 && m_running.load(std::memory_order_relaxed)) {
 				snd_pcm_sframes_t wrote = snd_pcm_writei(m_pcm, at, left);
@@ -230,6 +290,7 @@ private:
 					/* An underrun or a suspend: recovered, and the rest of
 					 * this period dropped rather than played late. */
 					m_underruns.fetch_add(1, std::memory_order_relaxed);
+					if (m_follows) follow(0);
 					m_clock.restart();   /* the device restarts: measure afresh */
 					if (snd_pcm_recover(m_pcm, int(wrote), 1) < 0) m_running.store(false);
 					break;
@@ -240,6 +301,56 @@ private:
 		}
 		munlock(buffer.data(), buffer.size() * sizeof(float));
 		if (!raw.empty()) munlock(raw.data(), raw.size());
+	}
+
+	/*
+	 * Until the queue has room for a period under its depth; false to look
+	 * again whether to stop.
+	 */
+	bool wait_for_room() {
+		if (snd_pcm_state(m_pcm) != SND_PCM_STATE_RUNNING) return true;   /* filling, or to be recovered by the write */
+		const snd_pcm_sframes_t avail = snd_pcm_avail(m_pcm);
+		if (avail < 0) return true;
+		const int queued = std::max(0, m_buffer - int(avail));
+		if (queued + m_period <= m_queue.load(std::memory_order_relaxed)) {
+			return true;
+		}
+		/* Woken by the device, its mark at this depth (wake_at); where it
+		 * woke too soon, or would not take the mark, by the clock: half a
+		 * period at a time, so a wake is late by no more than that. */
+		if (m_marked && snd_pcm_wait(m_pcm, 100) <= 0) return false;
+		const snd_pcm_sframes_t now = snd_pcm_avail(m_pcm);
+		if (now >= 0 && m_buffer - int(now) + m_period > m_queue.load(std::memory_order_relaxed))
+			std::this_thread::sleep_for(std::chrono::microseconds(int64_t(m_period) * 500000 / m_rate));
+		return false;
+	}
+
+	/* The device to wake this thread once a period has room under `depth`. */
+	bool wake_at(int depth) {
+		snd_pcm_sw_params_t *sw = nullptr;
+		snd_pcm_sw_params_alloca(&sw);
+		return snd_pcm_sw_params_current(m_pcm, sw) >= 0
+		       && snd_pcm_sw_params_set_avail_min(m_pcm, sw, snd_pcm_uframes_t(std::max(m_period, m_buffer - depth + m_period))) >= 0
+		       && snd_pcm_sw_params(m_pcm, sw) >= 0;
+	}
+
+	void follow(int left) {
+		const int was = m_depth.frames();
+		if (!m_depth.came_back(left)) return;
+		const int now = m_depth.frames();
+		m_queue.store(now, std::memory_order_relaxed);
+		m_marked = wake_at(now);
+		m_deepest.store(std::max(m_deepest.load(std::memory_order_relaxed), now), std::memory_order_relaxed);
+		/* Said from the program's own thread: a log written to a disk that
+		 * is behind would hold this one. */
+		if (!QCoreApplication::instance()) return;
+		const double ms = 1000.0 / m_rate;
+		QMetaObject::invokeMethod(QCoreApplication::instance(), [who = name(), was = was * ms, now = now * ms, left = left * ms] {
+			if (now > was)
+				qCInfo(snurra_output_log, "%s: back with %.0f ms left of a queue of %.0f: %.0f ms from now on", qUtf8Printable(who), left, was, now);
+			else
+				qCInfo(snurra_output_log, "%s: a minute in good time: the queue at %.0f ms again, from %.0f", qUtf8Printable(who), now, was);
+		}, Qt::QueuedConnection);
 	}
 
 	/* A period of stereo float into the card's format and channels. */
@@ -301,7 +412,16 @@ private:
 	int m_channels = 2;
 	size_t m_frame_bytes = 2 * sizeof(float);
 	int m_period = 0;
-	int m_buffer = 0;
+	int m_buffer = 0;   /* what the device holds at the most */
+	/* What is kept queued in it, frames: its depth, followed or fixed. */
+	std::atomic<int> m_queue{ 0 };
+	std::atomic<int> m_deepest{ 0 };
+	snurra_queue_depth m_depth;
+	bool m_follows = false;
+	bool m_marked = true;   /* the device wakes this thread at that depth */
+	/* A quarter of a second: past it a fader is felt to lag, and a thread
+	 * that late has the decks' readers late too. */
+	static constexpr unsigned DEEPEST_MS = 250;
 	std::atomic<bool> m_running{ false };
 	std::atomic<int> m_underruns{ 0 };
 	int m_underruns_said = 0;   /* by stop, as it is called more than once */

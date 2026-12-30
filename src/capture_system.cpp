@@ -164,9 +164,7 @@ private:
 	stream_t look() const { return m_only.card >= 0 ? running(m_only.card, m_only.device, m_only.subdevice) : find_running(); }
 
 	void run(const came_t &came) {
-		sched_param param{};
-		param.sched_priority = sched_get_priority_min(SCHED_FIFO) + 5;
-		pthread_setschedparam(pthread_self(), SCHED_FIFO, &param);
+		snurra_audio_thread_realtime(name(), 5);
 		stream_t stream;
 		std::vector<float> block;
 		const std::vector<float> still(2 * size_t(m_rate / 10), 0.0f);

@@ -9371,8 +9371,9 @@ run, or be tested, at 128.
   a period finished more than a period after it was due -- when a card
   buffering two would have run dry -- once a run of such, and its longest
   render (`snurra_output::underruns`, `worst_render_us`).
-- **The audio thread asks SCHED_FIFO** (priority min + 10), as ALSA's
-  did silently before, now for every output and said once at info when
+- **The audio thread asks SCHED_FIFO** (priority min + 10) where
+  `audio/realtime` says so, which it does not by default since 2026-12-30
+  (#queue-depth), for every output, and said once at info when
   `RLIMIT_RTPRIO` refuses it; its buffers are `mlock`ed where
   `RLIMIT_MEMLOCK` allows. Not `mlockall`: the process holds Qt, FFmpeg
   and the library's pictures, and `MCL_FUTURE` makes an allocation fail
@@ -9851,13 +9852,39 @@ sec 3a's:
   10, but only to a process capped by RLIMIT_RTTIME, which kills the
   whole player if the thread ever runs 200 ms without blocking -- a
   player ended mid-set is worse than a stutter -- and three periods
-  already held at load 36 without it. Asked again if underruns come
-  back at three; **null**
+  already held at load 36 without it. They came back at three, and the
+  answer is the queue's depth, below, and no real time by default;
+  **null**
   and **capture:<dir>**, paced by the clock, for no sound card and for the
   tests. `$SNURRA_OUTPUT` chooses; one that will not open falls back to
   null, said (`qWarning`: stderr here, logcat on Android). PortAudio was
   planned first, but its headers (`portaudio19-dev`) are not installed
   here; AAudio waits for its platform.
+- **The queue's depth** {#queue-depth} (2026-12-30; the holder heard
+  snurra stutter with music alone, the ml350 at a load of 150, its busiest
+  threads waiting for a processor 73 to 81% of the time they wanted one).
+  Three periods, 64 ms, asks the thread back within 21 ms, every time; the
+  same dmix holds 384 ms. So the depth **follows how late the thread comes
+  back** (`snurra_queue_depth`): three periods while it is in time, which
+  keeps a fader quick; a period deeper each time less than one was left,
+  before it runs dry, two where it did, up to a quarter of a second; and a
+  period shallower after a minute that would have borne it. Not heard: the
+  frames are one line whatever the depth, and every start and jump is
+  placed by `latency_us()`, which says the depth now. Each change is said
+  at info, with how late the thread was. AAudio goes deeper a burst at a
+  time by its own count of underruns, and comes back only with a new
+  stream. Where a latency or a period is asked
+  (`$SNURRA_LATENCY_MS`, #period), it is held as asked.
+  **Rejected**: a deep queue always (a DJ's fader a quarter of a second
+  late on an idle machine); raising the thread's priority, which the
+  machine's flaws would then be paid for with. Tested in
+  `the_queue_deepens_when_late_and_comes_back` and, through a dmix with a
+  render 30 ms long, `alsa_keeps_three_of_a_dmixs_periods`.
+  **No real time unless asked** (the holder, by dirigent, 2026-12-30: "we
+  don't want to use RT hacks to bypass issues in design and performance.
+  We allow the user to set this of course but not by default as it is very
+  dangerous if flaws exist"): `audio/realtime`, or `$SNURRA_REALTIME=1`,
+  for the outputs' and the inputs' threads alike; dj-box is to set it.
 - **`qt[:<device>]`, Qt Multimedia's QAudioSink** (`src/output_qt.cpp`,
   2026-11-12): the plain fallback sec 3a names, and Android's output
   until AAudio. Pull mode, on a thread of the sink's own; a pull is heard
@@ -10947,7 +10974,11 @@ controls; each tile very compact but resizeable).
   qmake build and the `.mk` one: the gains sum to 1.0000, the taker is
   on the giver's very frame every time, and nothing moves by more than
   0.05 of a frame through the fade. The bar is a quarter frame. Skipped where there is no loopback, arecord or free
-  subdevice. What it took:
+  subdevice -- which the ml350 is since its kernel of 2026-12, so
+  **`make test-loopback`** runs the other three tests that need one in a
+  hull vm that loads snd-aloop into its own kernel (2026-12-30): a real
+  ALSA card, and no sound. This one does not hold there: a frame moved,
+  or the giver was late, by the program as it was too. What it took:
   - **Placing frames by `snd_pcm_delay` put the two 48 to 110 frames
     apart**: read at an arbitrary moment, it is up to a period stale.
     `snd_pcm_htimestamp` gives the queue with the monotonic time it was
@@ -11238,6 +11269,25 @@ controls; each tile very compact but resizeable).
   another is chosen and given the knob back with the default. A
   controller's filter knob drives whichever it is. Not yet heard on a
   speaker; tested in `the_channel_knob_plays_the_colour_chosen`.
+  **The line everywhere** {#eq-line-everywhere} (the holder, 2026-12-30:
+  "The three knob EQ is only really optimal for hw boards. But our
+  innovative splittable drawable EQ line is what stands out, we should try
+  to have that one everywhere instead (configurable back to knobs) It is
+  also what benefits from having the graphics bar display behind it[,] as
+  it helps understand what audio content is on what horizontal freq").
+  Until then the line was a tile's choice and the strips had knobs only.
+  Now the EQ is the line on a tile, on every strip of the decks' mixer and
+  on the master, each with its spectrum behind it on the same axis, the
+  master's being of all that goes out (`snurra_engine::master_scope`, the
+  ring a deck has, after the level and the limiter). On a strip it is four
+  lines high for a hand's travel and five to seven wide as the view has
+  room, the filter's knob
+  and the kill switches under it; the EQ button still opens a wider one on
+  the deck. The knobs are one choice away in the same menu, for all at
+  once ("Knobs only", "Knobs and the line"), and the choice of spectrum is
+  now beside it. **A controller is untouched**: its knobs move the thirds
+  (`ch_N_eq_low` ...) whatever the screen shows, and learning one on the
+  line binds low, mid or high by where it is held.
   **A spectrum behind the EQ** (2026-12-14, the holder: "I said wrong
   about the VU meter I meant a spectrum analyzer behind the EQ, it helps
   when adjusting the EQ"; a level meter built 2026-12-11 from "a VU-meter
@@ -11277,25 +11327,6 @@ controls; each tile very compact but resizeable).
   shading at most), and back at none the line is as it was; with the
   line not told, the highs stay flat and it fails.
   **A finger held for these menus** (2026-12-11): a phone has no right
-  **The line everywhere** {#eq-line-everywhere} (the holder, 2026-12-30:
-  "The three knob EQ is only really optimal for hw boards. But our
-  innovative splittable drawable EQ line is what stands out, we should try
-  to have that one everywhere instead (configurable back to knobs) It is
-  also what benefits from having the graphics bar display behind it[,] as
-  it helps understand what audio content is on what horizontal freq").
-  Until then the line was a tile's choice and the strips had knobs only.
-  Now the EQ is the line on a tile, on every strip of the decks' mixer and
-  on the master, each with its spectrum behind it on the same axis, the
-  master's being of all that goes out (`snurra_engine::master_scope`, the
-  ring a deck has, after the level and the limiter). On a strip it is four
-  lines high for a hand's travel and five to seven wide as the view has
-  room, the filter's knob
-  and the kill switches under it; the EQ button still opens a wider one on
-  the deck. The knobs are one choice away in the same menu, for all at
-  once ("Knobs only", "Knobs and the line"), and the choice of spectrum is
-  now beside it. **A controller is untouched**: its knobs move the thirds
-  (`ch_N_eq_low` ...) whatever the screen shows, and learning one on the
-  line binds low, mid or high by where it is held.
   button, and a finger held on a fader or a knob moves it and on a jump
   repeats it, so each menu is also on a label beside its control that a
   press does nothing else to -- the BPM, the tempo's percentage, the

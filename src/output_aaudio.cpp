@@ -81,11 +81,12 @@ public:
 		if (burst > 0) AAudioStream_setBufferSizeInFrames(m_stream, 2 * burst);
 		m_period = std::max(1, int(burst));
 		m_buffer = int(AAudioStream_getBufferSizeInFrames(m_stream));
+		m_dry = 0;   /* a stream's own count */
 		/* What was granted, said: exclusive asked for may come back shared. */
 		const bool exclusive = AAudioStream_getSharingMode(m_stream) == AAUDIO_SHARING_MODE_EXCLUSIVE;
 		qInfo("snurra: aaudio %s (%s asked), %d Hz, burst %d, buffer %d frames, %s",
 		      exclusive ? "exclusive" : "shared", m_exclusive ? "exclusive" : "shared", m_rate,
-		      int(burst), m_buffer,
+		      int(burst), m_buffer.load(),
 		      AAudioStream_getPerformanceMode(m_stream) == AAUDIO_PERFORMANCE_MODE_LOW_LATENCY ? "low latency"
 		                                                                                       : "not low latency");
 		return true;
@@ -134,6 +135,7 @@ public:
 	int rate() const override { return m_rate; }
 	int period() const override { return m_period; }
 	int64_t latency_us() const override { return snurra_frames_to_us(m_buffer, m_rate); }
+	int underruns() const override { return m_underruns.load(std::memory_order_relaxed); }
 	QString name() const override {
 		return m_exclusive ? QStringLiteral("aaudio:exclusive") : QStringLiteral("aaudio");
 	}
@@ -144,6 +146,17 @@ private:
 		float *out = static_cast<float *>(audio);
 		std::fill(out, out + 2 * frames, 0.0f);
 		if (self->m_dead.load(std::memory_order_relaxed)) return AAUDIO_CALLBACK_RESULT_STOP;
+		/* Run dry since: a burst deeper, up to a quarter of a second --
+		 * the guide's own way, allowed in the callback. */
+		const int32_t dry = AAudioStream_getXRunCount(stream);
+		if (dry > self->m_dry) {
+			self->m_underruns.fetch_add(dry - self->m_dry, std::memory_order_relaxed);
+			if (const int deeper = self->m_buffer + self->m_period; deeper <= self->m_rate / 4) {
+				const int32_t now = AAudioStream_setBufferSizeInFrames(stream, deeper);
+				if (now > 0) self->m_buffer = now;
+			}
+		}
+		self->m_dry = dry;
 		self->m_render(out, frames, self->m_clock.next(self->measure(stream), frames, self->m_rate));
 		return AAUDIO_CALLBACK_RESULT_CONTINUE;
 	}
@@ -211,6 +224,8 @@ private:
 	AAudioStream *m_stream = nullptr;
 	render_t m_render;
 	snurra_heard_clock m_clock;
+	int32_t m_dry = 0;   /* the stream's count of times it ran dry, last seen */
+	std::atomic<int> m_underruns{ 0 };
 	std::atomic<bool> m_dead{ false };
 	std::atomic<aaudio_result_t> m_error{ AAUDIO_OK };
 	std::atomic<bool> m_watching{ false };
@@ -218,7 +233,7 @@ private:
 	std::thread m_watcher;
 	int m_rate = 0;
 	int m_period = 1;
-	int m_buffer = 0;
+	std::atomic<int> m_buffer{ 0 };   /* deeper from the callback, read by any */
 };
 
 }

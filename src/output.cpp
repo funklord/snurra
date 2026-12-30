@@ -191,12 +191,16 @@ snurra_period_asked snurra_asked_period() {
 	return asked;
 }
 
-bool snurra_audio_thread_realtime(const QString &who) {
+bool snurra_audio_thread_realtime(const QString &who, int above) {
+	const QString said_now = qEnvironmentVariable("SNURRA_REALTIME");
+	const bool asked = said_now.isEmpty() ? QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("audio/realtime")).toBool()
+	                                      : said_now != QLatin1String("0");
+	if (!asked) return false;
 	sched_param param{};
-	param.sched_priority = sched_get_priority_min(SCHED_FIFO) + 10;
+	param.sched_priority = sched_get_priority_min(SCHED_FIFO) + above;
 	const int refused = pthread_setschedparam(pthread_self(), SCHED_FIFO, &param);
 	if (!refused) {
-		qCDebug(snurra_output_log, "%s: the audio thread at real-time priority (SCHED_FIFO %d)", qUtf8Printable(who), param.sched_priority);
+		qCInfo(snurra_output_log, "%s: the audio thread, as asked, at real-time priority (SCHED_FIFO %d)", qUtf8Printable(who), param.sched_priority);
 		return true;
 	}
 	/* Said once a process: every output started after says the same. */
@@ -204,7 +208,7 @@ bool snurra_audio_thread_realtime(const QString &who) {
 	if (!said.exchange(true)) {
 		rlimit limit{};
 		getrlimit(RLIMIT_RTPRIO, &limit);
-		qCInfo(snurra_output_log, "%s: real-time priority %d not allowed (%s; RLIMIT_RTPRIO %lld): an ordinary thread, with more risk of an underrun under load",
+		qCInfo(snurra_output_log, "%s: real-time priority %d asked and not allowed (%s; RLIMIT_RTPRIO %lld): an ordinary thread",
 		       qUtf8Printable(who), param.sched_priority, std::strerror(refused), (long long)limit.rlim_cur);
 	}
 	return false;
