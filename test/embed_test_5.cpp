@@ -1729,6 +1729,25 @@ void embed_test::every_control_on_a_phone_is_whole_and_within_reach() {
 		return (one->accessibleName().isEmpty() ? one->objectName().isEmpty() ? QString::fromLatin1(one->metaObject()->className()) : one->objectName() : one->accessibleName())
 		       + (text.isEmpty() ? QString() : QStringLiteral(" \"%1\"").arg(text));
 	};
+	/* Until nothing in it moves: a section's height goes up to the view a
+	 * layout at a time, and a set wait of 150 ms ended before it on a
+	 * loaded machine, one run in four, the effects' rows 32 px of 42. */
+	auto settle = [&dj] {
+		QTest::qWait(150);
+		auto places = [&dj] {
+			QList<QRect> all;
+			for (const QWidget *one : dj.findChildren<QWidget *>())
+				if (one->isVisible()) all << one->geometry();
+			return all;
+		};
+		QList<QRect> before = places();
+		for (int still = 0, i = 0; still < 4 && i < 100; ++i) {
+			QTest::qWait(30);
+			const QList<QRect> now = places();
+			still = now == before ? still + 1 : 0;
+			before = now;
+		}
+	};
 	for (int behind = 0; behind < (decks > 2 ? 2 : 1); ++behind) {
 		/* The other two brought forward, by the left deck's and the right's
 		 * buttons. */
@@ -1744,7 +1763,7 @@ void embed_test::every_control_on_a_phone_is_whole_and_within_reach() {
 		for (QToolButton *section : dj.findChild<QWidget *>(QStringLiteral("snurra-slot-sections"))->findChildren<QToolButton *>()) {
 			const QString in = section->text() + (decks > 2 ? behind ? QStringLiteral(", C and D") : QStringLiteral(", A and B") : QString());
 			section->click();
-			QTest::qWait(150);
+			settle();
 			if (qEnvironmentVariableIsSet("SNURRA_SHOTS")) dj.grab().save(QStringLiteral("%1/all-%2x%3-%4.png").arg(qEnvironmentVariable("SNURRA_SHOTS")).arg(size.width()).arg(size.height()).arg(in));
 			/* Two decks shown side by side, whichever two. */
 			if (decks > 2) {
