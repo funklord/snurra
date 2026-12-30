@@ -9223,7 +9223,7 @@ Decides: accessibility
 snurra is to exceed rekordbox, Serato, Traktor, Engine DJ, VirtualDJ and
 Mixxx in every metric (the holder, 2026-12-24), and accessibility, where
 none of them is strong, is a place to lead. The rules, each held by a
-test in `embed_test.cpp`:
+test of `embed_test`:
 
 - **Every control says what it is.** A button, knob, fader, list, field
   or drawn part a person can reach has an accessible name, in `tr()`
