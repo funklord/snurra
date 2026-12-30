@@ -625,10 +625,15 @@ void video_test::a_4k_frame_is_made_within_its_budget() {
 	snurra_video video(film);
 	video.set_shown_width(2560);
 	QTRY_VERIFY_WITH_TIMEOUT(video.opened() && video.has_video(), 10000);
-	/* Asked along, as a player asks: its frames made ahead as they go. */
+	/* Asked along, as a player asks: its frames made ahead as they go. The
+	 * time asked for waits for them, 20 s at most in all: the budget is of
+	 * processor time, and at a load of 116 the wall's 1.4 s made 8. */
+	QElapsedTimer waited;
+	waited.start();
 	for (int64_t at = 0; at < 2800000 && video.converted() < 40; at += 40000) {
 		video.frame_at(at);
-		QTest::qWait(20);
+		do QTest::qWait(20);
+		while (video.converted() < at / 40000 / 2 && waited.elapsed() < 20000);
 	}
 	QVERIFY2(video.converted() >= 20, qPrintable(QString::number(video.converted())));
 	const double pixels = 2560.0 * 1440.0;
