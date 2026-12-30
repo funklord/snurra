@@ -21,6 +21,7 @@
 #include "snurra/deck.h"
 #include "snurra/eq.h"
 #include "snurra/eq_knobs.h"
+#include "snurra/spectrum.h"
 
 /*
  * The EQ as one line (the holder, 2026-11-18: "a line where segments of it
@@ -260,6 +261,7 @@ protected:
 		/* And how the EQ is shown, everywhere (eq_knobs.h). */
 		menu.addSeparator();
 		snurra_add_eq_menu(&menu);
+		snurra_add_spectrum_menu(&menu);
 		snurra_exec_menu(&menu, this, event->globalPos());
 	}
 

@@ -1246,6 +1246,9 @@ void embed_test::the_eq_knobs_stand_by_their_name() {
 	node.show();
 	QVERIFY(QTest::qWaitForWindowExposed(&node));
 	/* In the panel, the window's under the lanes. */
+	/* Chosen: the line, by default, runs from the name to the filter. */
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).setValue(QStringLiteral("eq/shown"), QStringLiteral("knobs"));
+	const auto restore = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("eq/shown")); });
 	QWidget *row = a->drawer_below()->findChild<QWidget *>(QStringLiteral("snurra-row-eq"));
 	QWidget *filter = a->drawer_below()->findChild<QWidget *>(QStringLiteral("snurra-filter"));
 	QVERIFY(row && filter);

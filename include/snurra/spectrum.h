@@ -26,6 +26,7 @@
  * crossovers are -- bars reaching out from the left.
  */
 class snurra_deck;
+class snurra_engine;
 class snurra_spectrum : public QWidget {
 public:
 	explicit snurra_spectrum(QWidget *parent);
@@ -35,6 +36,8 @@ public:
 	 * 40 dB a second, an analyser's way; else shown as it is. A deck that
 	 * kept nothing new since the last look shows silence. */
 	void show_deck(const snurra_deck *deck, bool smooth);
+	/* The same of all that goes out, behind the master's EQ. */
+	void show_master(const snurra_engine *engine, bool smooth);
 	/* The level shown at a frequency, in dB, for a test. */
 	float level_at(double hz) const;
 	/* Where a frequency is along the axis, 0 at its low end to 1. */
@@ -45,6 +48,9 @@ protected:
 	void paintEvent(QPaintEvent *event) override;
 
 private:
+	static constexpr int FRAMES = 4096;
+	/* `frames` the last FRAMES of `at` ever kept, at `rate`; null, none. */
+	void show(const float *frames, uint32_t at, double rate, bool smooth);
 	bool m_across = false;
 	std::vector<float> m_shown;   /* dB, a bar each, low to high */
 	uint32_t m_last_at = 0;
@@ -59,12 +65,16 @@ QString snurra_spectrum_shown();
  * mixer/spectrum only where it is not the default. */
 QString snurra_spectrum_chosen();
 void snurra_spectrum_choose(const QString &mode);
+/* The choice as a menu's submenu; everything drawn follows it at its
+ * next look. */
+void snurra_add_spectrum_menu(class QMenu *into);
 
 #else
 /* Built without the drawn EQ (Kconfig): no spectrum anywhere. */
 inline QString snurra_spectrum_shown() { return QStringLiteral("off"); }
 inline QString snurra_spectrum_chosen() { return QString(); }
 inline void snurra_spectrum_choose(const QString &) {}
+inline void snurra_add_spectrum_menu(class QMenu *) {}
 #endif
 
 #endif

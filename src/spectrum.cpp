@@ -1,9 +1,12 @@
 #include "snurra/spectrum.h"
 
 #include "snurra/deck.h"
+#include "snurra/engine.h"
 #include "snurra/eq.h"
 
+#include <QAction>
 #include <QDateTime>
+#include <QMenu>
 #include <QPainter>
 #include <QSettings>
 
@@ -74,17 +77,27 @@ double snurra_spectrum::hz_at(double fraction) const {
 }
 
 void snurra_spectrum::show_deck(const snurra_deck *deck, bool smooth) {
+	static_assert(FRAMES == snurra_deck::SCOPE && FRAMES == snurra_engine::SCOPE, "a look is all a scope keeps");
+	static thread_local std::vector<float> frames(FRAMES);
+	const uint32_t at = deck ? deck->scope(frames.data(), FRAMES) : m_last_at;
+	show(deck ? frames.data() : nullptr, at, deck && deck->rate() > 0 ? deck->rate() : 48000, smooth);
+}
+
+void snurra_spectrum::show_master(const snurra_engine *engine, bool smooth) {
+	static thread_local std::vector<float> frames(FRAMES);
+	const uint32_t at = engine ? engine->master_scope(frames.data(), FRAMES) : m_last_at;
+	show(engine ? frames.data() : nullptr, at, engine ? engine->rate() : 48000, smooth);
+}
+
+void snurra_spectrum::show(const float *frames, uint32_t at, double rate, bool smooth) {
 	const int bars = std::max(1, (m_across ? width() : height()) / BAR);
 	std::vector<float> now(size_t(bars), FLOOR_DB);
-	/* What the deck kept since the last look; nothing new is silence. */
-	constexpr int N = snurra_deck::SCOPE;
-	static thread_local std::vector<float> frames(N);
-	const uint32_t at = deck ? deck->scope(frames.data(), N) : m_last_at;
-	if (deck && at != m_last_at) {
+	/* What was kept since the last look; nothing new is silence. */
+	constexpr int N = FRAMES;
+	if (frames && at != m_last_at) {
 		std::vector<std::complex<float>> bins(N);
-		for (int i = 0; i < N; ++i) bins[size_t(i)] = frames[size_t(i)] * float(0.5 - 0.5 * std::cos(2 * M_PI * i / (N - 1)));
+		for (int i = 0; i < N; ++i) bins[size_t(i)] = frames[i] * float(0.5 - 0.5 * std::cos(2 * M_PI * i / (N - 1)));
 		fft(bins);
-		const double rate = deck->rate() > 0 ? deck->rate() : 48000;
 		for (int bar = 0; bar < bars; ++bar) {
 			const double from = hz_at(double(bar) / bars), to = hz_at(double(bar + 1) / bars);
 			/* The loudest bin in its stretch, or the nearest where the
@@ -154,4 +167,20 @@ void snurra_spectrum_choose(const QString &mode) {
 	settings.remove(QStringLiteral("mixer/vu_meter"));
 	if (chosen.isEmpty()) settings.remove(QStringLiteral("mixer/spectrum"));
 	else settings.setValue(QStringLiteral("mixer/spectrum"), chosen);
+}
+
+void snurra_add_spectrum_menu(QMenu *into) {
+	QMenu *menu = into->addMenu(QObject::tr("Spectrum behind the EQ"));
+	menu->setObjectName(QStringLiteral("snurra-spectrum-choices"));
+	const QString chosen = snurra_spectrum_chosen();
+	auto add = [&](const QString &words, const QString &mode) {
+		QAction *one = menu->addAction(words);
+		one->setCheckable(true);
+		one->setChecked(chosen == mode);
+		QObject::connect(one, &QAction::triggered, menu, [mode] { snurra_spectrum_choose(mode); });
+	};
+	add(QObject::tr("Default (full)"), QString());
+	add(QObject::tr("Full"), QStringLiteral("full"));
+	add(QObject::tr("Light, for a slow machine"), QStringLiteral("light"));
+	add(QObject::tr("Off"), QStringLiteral("off"));
 }

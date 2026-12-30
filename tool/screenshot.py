@@ -72,7 +72,7 @@ def main(argv):
 		with open(screen, "w") as f:
 			json.dump({"screens": [{"name": "shot", "x": 0, "y": 0, "width": 1600, "height": 1200,
 			                        "logicalDpiX": 96, "logicalDpiY": 96}]}, f)
-		env = dict(os.environ, QT_QPA_PLATFORM="offscreen:configfile=" + screen, SNURRA_CACHE=os.path.join(scratch, "cache"),
+		env = dict(os.environ, SNURRA_DEMUCS="/nonexistent", SNURRA_WHISPER="/nonexistent", QT_QPA_PLATFORM="offscreen:configfile=" + screen, SNURRA_CACHE=os.path.join(scratch, "cache"),
 		           XDG_CONFIG_HOME=os.path.join(scratch, "config"), XDG_CACHE_HOME=os.path.join(scratch, "cache"),
 		           XDG_DATA_HOME=os.path.join(scratch, "data"),
 		           XDG_RUNTIME_DIR=runtime, SNURRA_RUNTIME_DIR=runtime, HOME=scratch,

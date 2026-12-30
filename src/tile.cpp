@@ -2492,6 +2492,7 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 		connect(asks, &QWidget::customContextMenuRequested, this, [this, asks](const QPoint &at) {
 			QMenu menu(this);
 			snurra_add_eq_menu(&menu);
+			snurra_add_spectrum_menu(&menu);
 			snurra_exec_menu(&menu, this, asks->mapToGlobal(at));
 		});
 	}
@@ -5345,7 +5346,7 @@ void snurra_tile::set_touch(bool touch, bool wide) {
 	 * when its layout turns, the rows above kept two rows' height (87 px
 	 * past a phone on its side) or one row's width (358 of 317). */
 	m_pads->updateGeometry();
-	if (m_eq) m_eq->setFixedHeight(touch ? (wide ? TOUCH * 2 : TOUCH * 5 / 2) : fontMetrics().height() * 3);
+	if (m_eq) m_eq->setFixedHeight(touch ? (wide ? TOUCH * 2 : TOUCH * 9 / 4) : fontMetrics().height() * 3);
 }
 
 void snurra_tile::set_eq_open(bool open) {
@@ -5369,9 +5370,7 @@ void snurra_tile::show_eq() {
 	}
 	if (m_eq_name) m_eq_name->setVisible(line || bands || !m_on_mixer);
 	if (m_eq_knobs) {
-		for (QWidget *one : std::initializer_list<QWidget *>{ m_eq_knobs->high, m_eq_knobs->mid, m_eq_knobs->low, m_eq_knobs->high_name,
-		                                                     m_eq_knobs->mid_name, m_eq_knobs->low_name })
-			one->setVisible(bands);
+		m_eq_knobs->show_bands(bands);
 		/* Its name only beside its fellows: alone beside the line, the
 		 * knob was always the filter, unnamed. */
 		m_eq_knobs->filter_name->setVisible(bands);

@@ -19,8 +19,8 @@ class QProgressBar;
 /*
  * The decks' mixer, between them as Traktor's (project.md sec 3f, step 3,
  * the holder 2026-11-24: "for each channel on the mixer we also have gain,
- * 3ch eq and possible FX inserts"): a strip a deck -- its gain, its three
- * EQ knobs, its fader, its cue -- in the deck's colour. Each control is
+ * 3ch eq and possible FX inserts"): a strip a deck -- its gain, its EQ, drawn
+ * or as three knobs (eq_knobs.h), its fader, its cue -- in the deck's colour. Each control is
  * the deck's tile's own (set_gain_db, set_eq, set_level), read back from
  * it ten times a second, so a change made anywhere else -- the tile's
  * panel, a controller, the automation -- is seen here too.
@@ -75,6 +75,7 @@ public:
 		QLabel *loudness = nullptr;   /* short-term LUFS; the rest its tooltip */
 		class snurra_eq_knobs *knobs = nullptr;
 		class snurra_eq_line *line = nullptr;   /* the master's EQ, drawn */
+		snurra_spectrum *spectrum = nullptr;   /* what goes out, behind it */
 	};
 	const master_strip &master() const { return m_master; }
 
@@ -100,6 +101,7 @@ public:
 		QLabel *high_name = nullptr;
 		snurra_spectrum *spectrum = nullptr;   /* behind the EQ's knobs */
 		class snurra_eq_knobs *knobs = nullptr;   /* HI, MID, LOW, FILTER */
+		class snurra_eq_line *line = nullptr;   /* the EQ drawn, in their place (eq_knobs.h) */
 		QLabel *loudness = nullptr;   /* what it adds: short-term LUFS, the rest its tooltip */
 	};
 	const strip &strip_of(int deck) const { return m_strips.at(size_t(deck)); }
@@ -130,6 +132,8 @@ private:
 	void refresh();
 	void spectrum_menu(QWidget *on, const QPoint &at);
 	void place_spectrum(const strip &one);
+	void show_eq(const strip &one);
+	void spread(int width);
 	void spectrum_tick();
 	QString m_spectrum_chosen;   /* empty: the default */
 	class QTimer *m_spectrum_timer = nullptr;

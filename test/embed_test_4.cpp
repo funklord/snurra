@@ -344,9 +344,9 @@ void embed_test::no_control_shows_twice_on_the_decks() {
 	QTRY_VERIFY_WITH_TIMEOUT(mixer->isHidden(), 2000);
 	QVERIFY(!tile->on_mixer());
 	QVERIFY(shown(QStringLiteral("Level")));
-	/* Its knobs, a channel's EQ by default (2026-12-18). */
+	/* Its line, the EQ by default (2026-12-30). */
 #ifdef CONFIG_SNURRA_EQ_LINE
-	QVERIFY(shown(QStringLiteral("EQ low")) && !shown(QStringLiteral("snurra-eq")));
+	QVERIFY(!shown(QStringLiteral("EQ low")) && shown(QStringLiteral("snurra-eq")));
 #else
 	QVERIFY(shown(QStringLiteral("EQ low")));   /* knobs only */
 #endif
@@ -400,6 +400,25 @@ void embed_test::the_mixer_strips_are_each_decks_own() {
 	const snurra_mixer::strip &a = mixer->strip_of(0);
 	QTRY_VERIFY_WITH_TIMEOUT(a.low->isEnabled(), 2000);
 	QTest::qWait(300);   /* the level match settled */
+#ifdef CONFIG_SNURRA_EQ_LINE
+	/* The EQ drawn, unless knobs are chosen (the holder, 2026-12-30):
+	 * pulled down at its low end the deck's lows go, and an EQ set
+	 * elsewhere is drawn. */
+	QVERIFY(a.line->isVisible() && !a.low->isVisible() && !a.high_name->isVisible() && a.filter->isVisible() && a.knobs->kill[0]->isVisible());
+	QTest::mouseClick(a.line, Qt::LeftButton, Qt::NoModifier, QPoint(3, a.line->height() - 1));
+	QCOMPARE(tile->state().eq.part[0], SNURRA_EQ_KILL);
+	QCOMPARE(tile->state().eq.part[2], 0.0f);
+	tile->set_eq(0, 0, 6);
+	QTRY_COMPARE_WITH_TIMEOUT(a.line->step(2), snurra_eq_line::HIGHEST, 1000);
+	QCOMPARE(a.line->step(0), 0);
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).setValue(QStringLiteral("eq/shown"), QStringLiteral("knobs"));
+	emit snurra_eq_view::changes().changed();
+	auto line_back = qScopeGuard([] {
+		QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("eq/shown"));
+		emit snurra_eq_view::changes().changed();
+	});
+	QTRY_VERIFY_WITH_TIMEOUT(!a.line->isVisible() && a.low->isVisible() && a.high_name->isVisible(), 1000);
+#endif
 	a.low->setValue(snurra_mixer::KILL_STEP);
 	a.mid->setValue(0);
 	a.high->setValue(100);
@@ -466,6 +485,20 @@ void embed_test::a_strips_spectrum_behind_its_eq_shows_the_eq_and_can_be_off() {
 	 * across them as behind a tile's line. */
 	QTRY_VERIFY_WITH_TIMEOUT(a.spectrum->isVisible() && a.spectrum->height() > 0, 2000);
 	auto in_strip = [&a](QWidget *one) { return QRect(one->mapTo(a.box, QPoint()), one->size()); };
+	/* Behind the line, on its axis; and behind the knobs where they are
+	 * chosen. */
+	QTRY_COMPARE_WITH_TIMEOUT(a.spectrum->geometry(), a.line->geometry(), 1000);
+	QVERIFY(a.box->children().indexOf(a.spectrum) < a.box->children().indexOf(static_cast<QObject *>(a.line)));
+	auto choose_eq = [](const QString &mode) {
+		QSettings kept(QStringLiteral("snurra"), QStringLiteral("snurra"));
+		if (mode.isEmpty()) kept.remove(QStringLiteral("eq/shown"));
+		else kept.setValue(QStringLiteral("eq/shown"), mode);
+		kept.sync();
+		emit snurra_eq_view::changes().changed();
+	};
+	auto line_back = qScopeGuard([&] { choose_eq(QString()); });
+	choose_eq(QStringLiteral("knobs"));
+	QTRY_VERIFY_WITH_TIMEOUT(a.spectrum->geometry().contains(in_strip(a.low)) && a.spectrum->width() == a.box->width(), 1000);
 	QVERIFY(a.spectrum->geometry().contains(in_strip(a.high)));
 	QVERIFY(a.spectrum->geometry().contains(in_strip(a.low)));
 	QVERIFY(a.spectrum->geometry().contains(in_strip(a.filter)));
@@ -508,10 +541,20 @@ void embed_test::a_strips_spectrum_behind_its_eq_shows_the_eq_and_can_be_off() {
 	QVERIFY(!QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).contains(QStringLiteral("mixer/spectrum")));
 	QTRY_VERIFY2_WITH_TIMEOUT(a.spectrum->isVisible() && a.spectrum->level_at(100) > -16, qPrintable(said()), 15000);
 
+	/* All that goes out, behind the master's line: with the deck playing,
+	 * its two sines and nothing between. */
+	a.fader->setValue(100);
+	dj.findChild<QToolButton *>(QStringLiteral("snurra-master-toggle"))->click();
+	QVERIFY(mixer->master_open());
+	snurra_spectrum *out = mixer->master().spectrum;
+	QTRY_VERIFY_WITH_TIMEOUT(out->isVisible() && out->geometry() == mixer->master().line->geometry(), 2000);
+	QTRY_VERIFY2_WITH_TIMEOUT(out->level_at(100) > -30 && out->level_at(6000) > -30 && out->level_at(1000) < -40,
+	                          qPrintable(QStringLiteral("out: %1, %2, %3").arg(out->level_at(100)).arg(out->level_at(1000)).arg(out->level_at(6000))), 15000);
+	mixer->set_master_open(false);
+
 	/* A phone: no strips, and the spectrum behind the tile's own knobs,
-	 * the channel's EQ by default (2026-12-18), as on a strip; and behind
-	 * its EQ line, where the line puts each frequency, where that is
-	 * chosen. */
+	 * where those are chosen, as on a strip; and behind its EQ line, where
+	 * the line puts each frequency, by default. */
 	dj.resize(412, 915);
 	QTRY_VERIFY_WITH_TIMEOUT(mixer->isHidden(), 2000);
 	snurra_spectrum *behind = static_cast<snurra_spectrum *>(tile->findChild<QWidget *>(QStringLiteral("snurra-spectrum")));
@@ -519,12 +562,7 @@ void embed_test::a_strips_spectrum_behind_its_eq_shows_the_eq_and_can_be_off() {
 	QWidget *eq_knobs = tile->findChild<snurra_eq_knobs *>();
 	QVERIFY(behind && line && eq_knobs);
 	QTRY_VERIFY_WITH_TIMEOUT(behind->isVisible() && behind->level_at(100) > -16 && behind->level_at(6000) > -16 && behind->geometry() == eq_knobs->geometry(), 15000);
-	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).setValue(QStringLiteral("eq/shown"), QStringLiteral("line"));
-	emit snurra_eq_view::changes().changed();
-	auto line_back = qScopeGuard([] {
-		QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("eq/shown"));
-		emit snurra_eq_view::changes().changed();
-	});
+	choose_eq(QString());
 	QTRY_VERIFY_WITH_TIMEOUT(behind->isVisible() && behind->level_at(100) > -16 && behind->level_at(6000) > -16 && behind->geometry() == line->geometry(), 15000);
 	QCOMPARE(behind->fraction_of(250), snurra_eq_fraction_of(250));
 	QCOMPARE(behind->geometry(), line->geometry());
@@ -2429,9 +2467,9 @@ void embed_test::names_are_shown_as_chosen_everywhere_at_once() {
 /*
  * A tile's EQ as chosen (eq_knobs.h; the holder, 2026-12-14: "The eq
  * should be fully configurable to plain knobs or less features on the
- * line"): by default the knobs since 2026-12-18 (the holder: "as most
- * control boards only have 3 knobs per channel we default to that"), with
- * their kill switches; "the line", with the filter's knob beside it; "Knobs
+ * line"): by default the line, with the filter's knob beside it (2026-12-30:
+ * "we should try to have that one everywhere instead (configurable back to
+ * knobs)"); the kill switches either way; "Knobs
  * only", the knobs and no line, a knob turned reaching the deck and the
  * EQ set elsewhere moving the knobs; both; "the filter drawn on the line"
  * off, the line flat however the filter is turned; the defaults followed
@@ -2455,6 +2493,12 @@ void embed_test::a_tiles_eq_is_shown_as_chosen() {
 	auto *knobs = node.findChild<snurra_eq_knobs *>();
 	QVERIFY(line);
 	QVERIFY(knobs);
+	QTRY_VERIFY_WITH_TIMEOUT(line->isVisible() && !knobs->high->isVisible() && !knobs->low->isVisible() && knobs->filter->isVisible(), 2000);
+	{
+		QMenu first;
+		snurra_add_eq_menu(&first);
+		first.findChild<QAction *>(QStringLiteral("snurra-eq-shown-knobs"))->trigger();
+	}
 	QTRY_VERIFY_WITH_TIMEOUT(knobs->high->isVisible() && knobs->low->isVisible() && knobs->filter->isVisible(), 2000);
 	QVERIFY(!line->isVisible());
 	/* A kill switch: the lows gone, the knob kept, and back. */

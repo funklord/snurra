@@ -106,6 +106,9 @@
 #include "snurra/engine.h"
 #include "snurra/names.h"
 #include "snurra/eq_knobs.h"
+#ifdef CONFIG_SNURRA_EQ_LINE
+#include "snurra/eq_line.h"
+#endif
 #include "snurra/embed.h"
 #include "snurra/separate.h"
 #ifdef CONFIG_SNURRA_LYRICS

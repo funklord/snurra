@@ -36,6 +36,8 @@ public:
 	void show_kills(const bool (&on)[3]);
 
 	/* A knob's side, for a finger or a mouse: the arrangement stays. */
+	/* HI, MID and LOW with their names, or only the filter and the kills. */
+	void show_bands(bool shown);
 	void set_knob_size(int size);
 
 	/* The steps a knob runs in, as dB, and back. */
@@ -60,9 +62,11 @@ signals:
  *   bands   bands past the three on the line (default on);
  *   filter  the filter drawn into the line while turned (default on).
  *
- * The spectrum behind it is the mixer's choice (spectrum.h). A deck on
- * the decks' mixer has the strip's knobs; its line, opened by the
- * strip's EQ, is the line whatever is chosen.
+ * The same on a mixer's strip. The master's line always shows (the
+ * holder, 2026-12-18: "the main EQ is always a drawn EQ"), its knobs
+ * only where knobs are. The spectrum behind it is a choice of its own
+ * (spectrum.h). The strips' wider line, on the deck, is opened by the
+ * strip's EQ whatever is chosen.
  */
 QString snurra_eq_shown();
 bool snurra_eq_line_bands();

@@ -169,6 +169,12 @@ public:
 	snurra_master_settings master_settings() const;
 	/* The loudest sample sent out, and the most the limiter took off (a
 	 * gain, 1 for nothing), since asked last: for a meter. */
+	/* The last frames of all that goes out, for the spectrum behind the
+	 * master's EQ, kept only while one is shown: as a deck's
+	 * (snurra_deck::scope). */
+	static constexpr int SCOPE = 4096;
+	void set_master_metered(bool metered) { m_master_metered.store(metered, std::memory_order_relaxed); }
+	uint32_t master_scope(float *out, int count) const;
 	float take_master_peak() { return m_master_peak.exchange(0.0f, std::memory_order_relaxed); }
 	/* When anything was last heard going out, on snurra_clock_us; any
 	 * thread (scanner.h asks, before it takes the machine for lyrics). */
@@ -252,6 +258,9 @@ private:
 	std::atomic<quint16> m_master_splits{ snurra_eq::THREE };
 	std::atomic<bool> m_limiter{ true };
 	std::atomic<float> m_master_peak{ 0.0f };
+	std::atomic<bool> m_master_metered{ false };
+	std::array<std::atomic<float>, SCOPE> m_master_scope{};
+	std::atomic<uint32_t> m_master_scope_at{ 0 };
 	std::atomic<float> m_master_reduction{ 1.0f };
 	std::atomic<float> m_headroom_peak{ 0.0f };
 	std::atomic<float> m_headroom_reduction{ 1.0f };

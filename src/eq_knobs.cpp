@@ -91,6 +91,17 @@ void snurra_eq_knobs::show_kills(const bool (&on)[3]) {
 	}
 }
 
+void snurra_eq_knobs::show_bands(bool shown) {
+	for (QWidget *one : std::initializer_list<QWidget *>{ high, mid, low, high_name, mid_name, low_name }) one->setVisible(shown);
+	if (!filter) return;
+	/* Beside the low, or alone in the middle. */
+	QGridLayout *grid = static_cast<QGridLayout *>(layout());
+	grid->removeWidget(filter_name);
+	grid->removeWidget(filter);
+	grid->addWidget(filter_name, 2, shown ? 1 : 0, 1, shown ? 1 : 2, Qt::AlignHCenter | Qt::AlignBottom);
+	grid->addWidget(filter, 3, shown ? 1 : 0, 1, shown ? 1 : 2, Qt::AlignHCenter);
+}
+
 void snurra_eq_knobs::set_knob_size(int size) {
 	for (snurra_knob *one : { high, mid, low, filter })
 		if (one) one->setFixedSize(size, size);
@@ -139,11 +150,12 @@ QString snurra_eq_shown() {
 #ifndef CONFIG_SNURRA_EQ_LINE
 	return QStringLiteral("knobs");   /* built without the line */
 #endif
-	/* Knobs unless the line is chosen, for every channel at once (the
-	 * holder, 2026-12-18: "as most control boards only have 3 knobs per
-	 * channel we default to that"). The line until then. */
+	/* The line unless knobs are chosen, for every EQ at once (the holder,
+	 * 2026-12-30: "The three knob EQ is only really optimal for hw boards
+	 * ... we should try to have that one everywhere instead (configurable
+	 * back to knobs)"). Knobs from 2026-12-18 until then. */
 	const QString chosen = eq_settings().value(QStringLiteral("eq/shown")).toString();
-	return chosen == QLatin1String("line") || chosen == QLatin1String("both") ? chosen : QStringLiteral("knobs");
+	return chosen == QLatin1String("knobs") || chosen == QLatin1String("both") ? chosen : QStringLiteral("line");
 }
 
 bool snurra_eq_line_bands() {
@@ -175,7 +187,7 @@ void snurra_add_eq_menu(QMenu *into) {
 		one->setChecked(chosen == mode);
 		QObject::connect(one, &QAction::triggered, menu, [mode] { choose(QStringLiteral("eq/shown"), mode.isEmpty() ? QVariant() : QVariant(mode)); });
 	};
-	shown(QObject::tr("Default (knobs)"), QString(), QStringLiteral("snurra-eq-shown-default"));
+	shown(QObject::tr("Default (the line)"), QString(), QStringLiteral("snurra-eq-shown-default"));
 	shown(QObject::tr("The line, drawn"), QStringLiteral("line"), QStringLiteral("snurra-eq-shown-line"));
 	shown(QObject::tr("Knobs only"), QStringLiteral("knobs"), QStringLiteral("snurra-eq-shown-knobs"));
 	shown(QObject::tr("Knobs and the line"), QStringLiteral("both"), QStringLiteral("snurra-eq-shown-both"));

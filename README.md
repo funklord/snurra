@@ -16,7 +16,7 @@ by side under a ruler of bars, the crossfade between them drawn as a
 curve, and the transport, level, tempo, key and EQ below](doc/screenshot/player.png)
 
 ![The DJ player: two decks with their tempo, key and waveforms, a mixer
-strip of gain and EQ knobs between them, a crossfader, and the music
+strip of gain, a drawn EQ and a filter between them, a crossfader, and the music
 browser listing each tune's BPM, key and catchiness](doc/screenshot/dj.png)
 
 The DJ player's decks can be laid out as snurra lays them out, as

@@ -7,6 +7,9 @@
 #include "snurra/in_window.h"
 #include "snurra/key_map.h"
 #include "snurra/eq_knobs.h"
+#ifdef CONFIG_SNURRA_EQ_LINE
+#include "snurra/eq_line.h"
+#endif
 #include "snurra/scan.h"
 #include "snurra/scan_steps.h"
 #include "snurra/scanner.h"
@@ -1285,6 +1288,9 @@ public:
 		if (!mixer || !mixer->master().box) return;
 		control_widget(mixer->master().level, QStringLiteral("master_level"));
 		control_widget(mixer->master().low, QStringLiteral("master_eq_low"));
+#ifdef CONFIG_SNURRA_EQ_LINE
+		control_widget(mixer->master().line, QStringLiteral("master_eq"));
+#endif
 		control_widget(mixer->master().mid, QStringLiteral("master_eq_mid"));
 		control_widget(mixer->master().high, QStringLiteral("master_eq_high"));
 	}
@@ -5396,6 +5402,9 @@ void snurra_dj_private::name_controls(int deck) {
 		control_widget(strip.high, slot + QStringLiteral("eq_high"));
 		control_widget(strip.mid, slot + QStringLiteral("eq_mid"));
 		control_widget(strip.low, slot + QStringLiteral("eq_low"));
+#ifdef CONFIG_SNURRA_EQ_LINE
+		control_widget(strip.line, slot + QStringLiteral("eq"));   /* its third held: low, mid or high */
+#endif
 		if (strip.knobs)
 			for (int part = 0; part < 3; ++part) control_widget(strip.knobs->kill[part], slot + QLatin1String(part == 0 ? "eq_low_kill" : part == 1 ? "eq_mid_kill" : "eq_high_kill"));
 		control_widget(strip.gain, slot + QStringLiteral("gain"));

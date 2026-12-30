@@ -401,6 +401,13 @@ void snurra_engine::set_master_eq(const snurra_eq &asked) {
 	m_master_splits.store(eq.splits, std::memory_order_relaxed);
 }
 
+uint32_t snurra_engine::master_scope(float *out, int count) const {
+	count = std::clamp(count, 0, SCOPE);
+	const uint32_t at = m_master_scope_at.load(std::memory_order_acquire);
+	for (int i = 0; i < count; ++i) out[i] = m_master_scope[(at - uint32_t(count) + uint32_t(i)) % SCOPE].load(std::memory_order_relaxed);
+	return at;
+}
+
 void snurra_engine::master(float *out, int frames) {
 	float peak = 0, least = 1;
 	/* What each band is heard at, as the GUI thread last set it: a shape
@@ -412,6 +419,11 @@ void snurra_engine::master(float *out, int frames) {
 	for (int fine = 0; fine < SNURRA_EQ_BANDS; ++fine) heard.eq.db[fine] = m_master_band[size_t(fine)].load(std::memory_order_relaxed);
 	m_master_stage.run(out, frames, m_output ? m_output->rate() : 48000, heard, peak, least);
 	m_master_loudness.measure(out, frames, m_output ? m_output->rate() : 48000);
+	if (m_master_metered.load(std::memory_order_relaxed)) {
+		uint32_t at = m_master_scope_at.load(std::memory_order_relaxed);
+		for (int i = 0; i < frames; ++i) m_master_scope[at++ % SCOPE].store(0.5f * (out[2 * i] + out[2 * i + 1]), std::memory_order_relaxed);
+		m_master_scope_at.store(at, std::memory_order_release);
+	}
 	if (peak > m_master_peak.load(std::memory_order_relaxed)) m_master_peak.store(peak, std::memory_order_relaxed);
 	if (peak > 1e-3f) {
 		const int64_t now = snurra_clock_us();

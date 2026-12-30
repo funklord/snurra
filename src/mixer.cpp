@@ -76,6 +76,11 @@ snurra_mixer::snurra_mixer(QWidget *parent) : QWidget(parent) {
 	});
 	if (spectrum_shown() == QLatin1String("full")) m_spectrum_timer->start();
 	snurra_motion::shared().follow(m_spectrum_timer);
+	connect(&snurra_eq_view::changes(), &snurra_eq_view::changed, this, [this] {
+		for (const strip &one : m_strips) show_eq(one);
+		updateGeometry();
+		if (m_room) take_room(m_room->width());
+	});
 	/* The view it was made in: its width says whether there is room,
 	 * wherever a layout puts the mixer inside it (layout.h). */
 	m_room = parent;
@@ -94,7 +99,7 @@ void snurra_mixer::set_deck_count(int count) {
 		one.box = new QWidget(this);
 		one.box->setObjectName(QStringLiteral("snurra-strip-%1").arg(letter.toLower()));
 		QVBoxLayout *column = new QVBoxLayout(one.box);
-		column->setContentsMargins(0, 0, 0, 0);
+		column->setContentsMargins(3, 0, 3, 0);   /* two strips' lines not one */
 		column->setSpacing(0);
 		QLabel *name = new QLabel(letter, one.box);
 		QFont bold = name->font();
@@ -137,7 +142,23 @@ void snurra_mixer::set_deck_count(int count) {
 		one.spectrum->setAccessibleName(tr("Deck %1 spectrum").arg(letter));
 		one.spectrum->set_across(true);
 #endif
-		/* The EQ as knobs, as a tile's and the master's (eq_knobs.h). */
+		/* The EQ drawn, as a tile's (the holder, 2026-12-30: the line
+		 * "everywhere instead (configurable back to knobs)"), its slopes
+		 * and its bands past three; as high as the knobs' two rows were,
+		 * so a hand has the travel. */
+#ifdef CONFIG_SNURRA_EQ_LINE
+		one.line = new snurra_eq_line(one.box);
+		one.line->setObjectName(QStringLiteral("snurra-strip-eq-%1").arg(letter.toLower()));
+		one.line->setAccessibleName(tr("Deck %1 EQ line").arg(letter));
+		one.line->setToolTip(tr("EQ: pull a band up or down, or draw the line across; a double-click puts a band back"));
+		one.line->setFixedHeight(fontMetrics().height() * 4);
+		one.line->changed = [this, deck] {
+			if (snurra_tile *tile = tile_of ? tile_of(deck) : nullptr) tile->set_eq(m_strips[size_t(deck)].line->eq());
+		};
+		column->addWidget(one.line);
+#endif
+		/* And as knobs, as a tile's and the master's (eq_knobs.h): the
+		 * filter's and the kills always. */
 		one.knobs = new snurra_eq_knobs(one.box, tr("Deck %1").arg(letter), true, size);
 		column->addWidget(one.knobs, 0, Qt::AlignHCenter);
 		one.high = one.knobs->high;
@@ -238,10 +259,25 @@ void snurra_mixer::set_deck_count(int count) {
 		});
 		m_row->addWidget(one.box);
 		m_strips.push_back(one);
+		show_eq(one);
 	}
 	set_handle(m_handle, m_handle_first);
 	name_colours();
+	if (m_room) spread(m_room->width());
 	refresh();
+}
+
+/* The lines as wide as the view has room for: five lines of text at the
+ * least, seven at the most, which leaves the decks theirs. */
+void snurra_mixer::spread(int width) {
+#ifdef CONFIG_SNURRA_EQ_LINE
+	const int line = fontMetrics().height();
+	const int wide = std::clamp(width / (2 + 4 * std::max(1, int(m_strips.size()))), line * 5, line * 7);
+	for (const strip &one : m_strips)
+		if (one.line->minimumWidth() != wide) one.line->setMinimumWidth(wide);
+#else
+	(void)width;
+#endif
 }
 
 void snurra_mixer::set_handle(QWidget *handle, bool first) {
@@ -323,7 +359,12 @@ snurra_mixer::master_strip snurra_master_strip(QWidget *parent, snurra_engine *e
 #ifdef CONFIG_SNURRA_EQ_LINE
 	/* The master's EQ is drawn (the holder, 2026-12-18: "the main EQ is
 	 * always a drawn EQ"): every band of it under the knobs, which move
-	 * its parts as a channel's do. */
+	 * its parts as a channel's do; what goes out behind it, made first so
+	 * the line is drawn over it. */
+	m_master.spectrum = new snurra_spectrum(m_master.box);
+	m_master.spectrum->setObjectName(QStringLiteral("snurra-master-spectrum"));
+	m_master.spectrum->setAccessibleName(QObject::tr("Master spectrum"));
+	m_master.spectrum->set_across(true);
 	m_master.line = new snurra_eq_line(m_master.box);
 	m_master.line->setObjectName(QStringLiteral("snurra-master-eq-line"));
 	m_master.line->setAccessibleName(QObject::tr("Master EQ, drawn"));
@@ -332,6 +373,21 @@ snurra_mixer::master_strip snurra_master_strip(QWidget *parent, snurra_engine *e
 		if (engine) engine->set_master_eq(line->eq());
 	};
 	column->addWidget(m_master.line);
+	auto as_chosen = [line = m_master.line, bands] {
+		line->set_more_bands(snurra_eq_line_bands());
+		bands->show_bands(snurra_eq_shown() != QLatin1String("line"));
+	};
+	as_chosen();
+	QObject::connect(&snurra_eq_view::changes(), &snurra_eq_view::changed, m_master.box, as_chosen);
+	/* As a deck's: its own 30 looks a second where full, and at the
+	 * section's refresh where light. */
+	QTimer *look = new QTimer(m_master.box);
+	look->setInterval(33);
+	QObject::connect(look, &QTimer::timeout, m_master.box, [strip = m_master, engine] {
+		if (strip.box->isVisible() && snurra_spectrum_shown() == QLatin1String("full")) strip.spectrum->show_master(engine, true);
+	});
+	look->start();
+	snurra_motion::shared().follow(look);
 #endif
 	m_master.high = bands->high;
 	m_master.mid = bands->mid;
@@ -433,14 +489,17 @@ void snurra_mixer::spectrum_menu(QWidget *on, const QPoint &at) {
 	add(tr("Spectrum full"), QStringLiteral("full"));
 	add(tr("Spectrum light, for a slow machine"), QStringLiteral("light"));
 	add(tr("Spectrum off"), QStringLiteral("off"));
+	menu.addSeparator();
+	snurra_add_eq_menu(&menu);
 	snurra_exec_menu(&menu, this, on->mapToGlobal(at));
 }
 
 #ifdef CONFIG_SNURRA_EQ_LINE
-/* Behind the EQ's knobs, the strip's whole width. */
+/* Behind the line, on its axis; with the knobs only, behind them, the
+ * strip's whole width. */
 void snurra_mixer::place_spectrum(const strip &one) {
 	const QRect knobs = one.knobs->geometry();
-	const QRect area(0, knobs.top(), one.box->width(), knobs.height());
+	const QRect area = one.line->isHidden() ? QRect(0, knobs.top(), one.box->width(), knobs.height()) : one.line->geometry();
 	if (one.spectrum->geometry() != area) one.spectrum->setGeometry(area);
 }
 
@@ -450,7 +509,16 @@ void snurra_mixer::spectrum_tick() {
 		m_strips[deck].spectrum->show_deck(tile ? tile->deck() : nullptr, true);
 	}
 }
+
+/* As chosen (eq_knobs.h, snurra_eq_shown). */
+void snurra_mixer::show_eq(const strip &one) {
+	const QString mode = snurra_eq_shown();
+	one.line->setVisible(mode != QLatin1String("knobs"));
+	one.line->set_more_bands(snurra_eq_line_bands());
+	one.knobs->show_bands(mode != QLatin1String("line"));
+}
 #else
+void snurra_mixer::show_eq(const strip &) {}
 void snurra_mixer::place_spectrum(const strip &) {}
 void snurra_mixer::spectrum_tick() {}
 #endif
@@ -494,6 +562,13 @@ void snurra_master_refresh(const snurra_mixer::master_strip &m_master, snurra_en
 	if (m_master.knobs) m_master.knobs->show_kills(m_engine->master_shape().kill);
 #ifdef CONFIG_SNURRA_EQ_LINE
 	if (m_master.line) m_master.line->show_eq(m_engine->master_shape());
+	if (m_master.spectrum && m_master.line) {
+		const QString shown = snurra_spectrum_shown();
+		m_engine->set_master_metered(shown != QLatin1String("off"));
+		m_master.spectrum->setVisible(shown != QLatin1String("off"));
+		if (m_master.spectrum->geometry() != m_master.line->geometry()) m_master.spectrum->setGeometry(m_master.line->geometry());
+		if (shown == QLatin1String("light")) m_master.spectrum->show_master(m_engine, false);
+	}
 #endif
 	m_master.limit->blockSignals(true);
 	m_master.limit->setChecked(m_engine->limiter());
@@ -537,6 +612,8 @@ int snurra_mixer::place_of(int deck) const {
 
 void snurra_mixer::refresh() {
 	if (master_open()) snurra_master_refresh(m_master, m_engine);
+	/* Chosen in another menu than the mixer's. */
+	if (m_spectrum_chosen != snurra_spectrum_chosen()) set_spectrum_mode(snurra_spectrum_chosen());
 	for (size_t deck = 0; deck < m_strips.size(); ++deck) {
 		const strip &one = m_strips[deck];
 		snurra_tile *tile = tile_of ? tile_of(int(deck)) : nullptr;
@@ -564,6 +641,13 @@ void snurra_mixer::refresh() {
 		if (shown == QLatin1String("light")) one.spectrum->show_deck(tile ? tile->deck() : nullptr, false);
 #endif
 		if (tile) tile->deck()->set_metered(shown != QLatin1String("off"));
+#ifdef CONFIG_SNURRA_EQ_LINE
+		one.line->setEnabled(tile != nullptr);
+		if (!tile) {
+			one.line->show_eq(snurra_eq());
+			one.line->show_filter(0);
+		}
+#endif
 		if (!tile) continue;
 		const snurra_tile_state state = tile->state();
 		show(one.gain, int(std::lround(tile->gain_db())));
@@ -571,6 +655,10 @@ void snurra_mixer::refresh() {
 		show(one.mid, step_of(state.eq.part[1]));
 		show(one.high, step_of(state.eq.part[2]));
 		one.knobs->show_kills(state.eq.kill);
+#ifdef CONFIG_SNURRA_EQ_LINE
+		one.line->show_eq(state.eq);
+		one.line->show_filter(snurra_eq_line_filter() && tile->colour() == snurra_tile::colour_filter ? tile->filter() : 0);
+#endif
 		show(one.filter, int(std::lround(tile->filter() * 100)));
 		show(one.fader, state.level);
 		show_loudness(one.loudness, tile->deck()->loudness());
@@ -587,7 +675,9 @@ bool snurra_mixer::eventFilter(QObject *watched, QEvent *event) {
 }
 
 void snurra_mixer::take_room(int width) {
-	const int needed = int(m_strips.size()) * (fontMetrics().height() * 2 + 4) + 8 + 2 * 300;
+	spread(width);
+	const int strip = snurra_eq_shown() == QLatin1String("knobs") ? fontMetrics().height() * 2 + 4 : fontMetrics().height() * 5 + 8;
+	const int needed = int(m_strips.size()) * strip + 8 + 2 * 300;
 	const bool room = m_wanted && width >= needed;
 	if (room == !isHidden()) return;
 	setVisible(room);

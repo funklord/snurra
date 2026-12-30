@@ -213,7 +213,8 @@ them holds anything else up.
   "We need an EQ per track and a main EQ. The main EQ is always a drawn EQ
   the per channel EQ is settable to drawn EQ (for all simultaneously) but
   as most control boards only have 3 knobs per channel we default to that,
-  they also often have kill switches"): built, see *The EQs* (3f).
+  they also often have kill switches"): built, see *The EQs* (3f). The
+  default is the line since 2026-12-30 (#eq-line-everywhere).
 - *By ear:* the four fills (#fills), and continuous play over a mix cut into
   files; and how the followers play by the parts (#follow-parts): how thin
   in a breakdown, how held back in a verse, and whether PARTS should be on
@@ -792,15 +793,15 @@ nothing more. Not tested: the rows' title and artist (a WAV has no tags).
   The strip's spectrum lies behind the knobs, low to high across them as
   behind a tile's line. **The tile's EQ, as chosen** (the holder: "The
   eq should be fully configurable to plain knobs or less features on the
-  line"), one choice for every tile under "EQ shown" (the EQ's name, the
-  knobs' names and the line's menu; a finger held): the line with the
-  filter's knob beside it (the default, as it was), the knobs only, or
-  both; and on the line, more than three bands (off: three only, drawing
+  line"), one choice for every tile and strip under "EQ shown" (the EQ's
+  name, the knobs' names and the line's menu; a finger held): the line
+  with the filter's knob beside it (the default, #eq-line-everywhere),
+  the knobs only, or both; and on the line, more than three bands (off: three only, drawing
   never splits, the menu offers none) and the filter drawn (off: the line
   is the EQ's alone). Kept only once chosen (`eq/shown`, `eq/line_bands`,
-  `eq/line_filter`), "as by default" forgetting them. The spectrum is the
-  mixer's choice as before. On the decks' mixer the strip has the knobs
-  and a tile shows its line only when the strip's EQ opens it. **The
+  `eq/line_filter`), "as by default" forgetting them. The spectrum is a
+  choice of its own. On the decks' mixer the strip has the EQ, and a tile
+  shows its wider line only when the strip's EQ opens it. **The
   master** (`snurra_master_strip`): its name, its level beside the same
   knobs, then the limiter, a meter across and what the limiter takes --
   the same on the decks' mixer and in a player's drawer, where it had
@@ -3999,8 +4000,9 @@ a track keeps an EQ of its own, and **the master's EQ is drawn**: the line
 of every band under its three knobs, which move its parts as a channel's
 do, applied once to all that goes out (`snurra_engine::set_master_eq`,
 kept in a set as its knobs and its shape, a set of before read as its
-knobs). **A channel's EQ is three knobs by default**, as most controllers
-have, the line for every channel at once where chosen (`eq/shown`), and
+knobs). A channel's EQ was three knobs by default, as most controllers
+have, until 2026-12-30, and is the line since (`eq/shown`,
+#eq-line-everywhere); and
 **each has kill switches**, L, M and H under its knobs: the part gone and
 its knob where it was, as a mixer's kill (`snurra_eq::kill`); a
 controller's kill buttons are the same switches, and a knob all the way
@@ -11275,6 +11277,25 @@ controls; each tile very compact but resizeable).
   shading at most), and back at none the line is as it was; with the
   line not told, the highs stay flat and it fails.
   **A finger held for these menus** (2026-12-11): a phone has no right
+  **The line everywhere** {#eq-line-everywhere} (the holder, 2026-12-30:
+  "The three knob EQ is only really optimal for hw boards. But our
+  innovative splittable drawable EQ line is what stands out, we should try
+  to have that one everywhere instead (configurable back to knobs) It is
+  also what benefits from having the graphics bar display behind it[,] as
+  it helps understand what audio content is on what horizontal freq").
+  Until then the line was a tile's choice and the strips had knobs only.
+  Now the EQ is the line on a tile, on every strip of the decks' mixer and
+  on the master, each with its spectrum behind it on the same axis, the
+  master's being of all that goes out (`snurra_engine::master_scope`, the
+  ring a deck has, after the level and the limiter). On a strip it is four
+  lines high for a hand's travel and five to seven wide as the view has
+  room, the filter's knob
+  and the kill switches under it; the EQ button still opens a wider one on
+  the deck. The knobs are one choice away in the same menu, for all at
+  once ("Knobs only", "Knobs and the line"), and the choice of spectrum is
+  now beside it. **A controller is untouched**: its knobs move the thirds
+  (`ch_N_eq_low` ...) whatever the screen shows, and learning one on the
+  line binds low, mid or high by where it is held.
   button, and a finger held on a fader or a knob moves it and on a jump
   repeats it, so each menu is also on a label beside its control that a
   press does nothing else to -- the BPM, the tempo's percentage, the
