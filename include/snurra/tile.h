@@ -217,6 +217,10 @@ public:
 	 * four times it; else 10 s or 60 s, or 5 % or 20 % from ten minutes
 	 * up -- and a 10 ms nudge of this tile alone. */
 	void jump(int direction, bool large);
+	/* That step, in the track's own time; and a jump by any, a loop going
+	 * along. */
+	qint64 jump_us(bool large) const;
+	void jump_by(qint64 delta_us);
 	void nudge(int direction);
 	QString jump_step(bool large) const;
 	/* The size, 2 to this many beats: 0 to 6, 1 beat to 16 bars, a
@@ -764,9 +768,7 @@ private:
 	float m_knob = 0;
 	QPointer<class QDial> m_filter_knob;
 	int m_colour = colour_filter;
-	void jump_by(qint64 delta_us);
 	void jump_menu(const QPoint &at);
-	qint64 jump_us(bool large) const;
 	void read_video(bool open, std::shared_ptr<snurra_bytes> bytes = nullptr);
 	void read_beats(std::shared_ptr<snurra_bytes> bytes);
 	void build_video_drawer(bool open);

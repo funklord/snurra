@@ -143,6 +143,20 @@ private:
 	std::function<bool(QObject *, QEvent *)> m_hook;
 };
 
+/* A widget the arrows move something in, once the keyboard is in it: a
+ * list its line, a tree its folders, a knob or a slider itself. */
+bool moves_by_arrows(QWidget *widget, const QKeyEvent &key) {
+	if (key.modifiers() & ~Qt::KeypadModifier) return false;
+	if (qobject_cast<QAbstractSlider *>(widget) || qobject_cast<QComboBox *>(widget) || qobject_cast<QTabBar *>(widget) || qobject_cast<QMenu *>(widget)
+	    || widget->inherits("snurra_drum_steps"))
+		return true;
+	QAbstractItemView *view = qobject_cast<QAbstractItemView *>(widget);
+	if (!view) view = qobject_cast<QAbstractItemView *>(widget->parentWidget());
+	if (!view) return false;
+	const bool across = key.key() == Qt::Key_Left || key.key() == Qt::Key_Right;
+	return !across || (qobject_cast<QTreeView *>(view) && view->model() && view->model()->hasChildren(view->currentIndex().siblingAtColumn(0)) && view->currentIndex().isValid());
+}
+
 /* A widget that a key is typed into, whose keys are its own. */
 bool typed_into(QWidget *widget) {
 	if (QComboBox *box = qobject_cast<QComboBox *>(widget)) return box->isEditable();
@@ -530,6 +544,13 @@ public:
 	 */
 	QPointer<snurra_tile> next;
 	QStringList listed;
+	/* What continuous play went through to get here, the last at the end:
+	 * wound back past this one's start, the mix is in those. */
+	struct before_t {
+		QString path;
+		int64_t end = 0, length = 0;   /* where its sound ended, and its length, frames */
+	};
+	std::vector<before_t> before;
 	QString ends_of;
 	qint64 sound_end = 0, sound_length = 0;   /* frames; 0 not known */
 	bool ends_known = false, next_looking = false, next_none = false;
@@ -1145,6 +1166,12 @@ public:
 	QString rates;   /* "", by itself; "output"; "input" */
 	void choose_rated();
 	void stop_preview();
+	/* The arrows: the whole mix wound, every deck that plays by the same
+	 * time, or the set unfolded on them along its timeline. */
+	void wind(int step, bool large, qint64 far_us);
+	bool wind_before(int deck, int64_t short_of);
+	int64_t wound_to = -1;   /* the set's: where the last winding went, and when */
+	qint64 wound_us = 0;
 	/* Space: all that plays paused, and the same again from where it was. */
 	void pause_all();
 	std::vector<QPointer<snurra_tile>> paused;   /* by it, in step */
@@ -1223,6 +1250,9 @@ public:
 	std::unique_ptr<snurra_key_map> keys;
 	QObject *key_filter = nullptr;
 	QMap<int, QString> keys_held;   /* by key: the action its press moved */
+	const QEvent *left_key = nullptr;   /* an arrow left to the list or knob it was pressed in: which press, and in what */
+	quint64 left_at = 0;
+	QPointer<QWidget> left_to;
 	bool take_key(QObject *watched, QEvent *event);
 	void key_action(const QString &control, bool off);
 	void learn_key(const QString &control, const QKeySequence &key);
@@ -2852,6 +2882,7 @@ int64_t snurra_dj_private::frame_of(int track, int64_t time) const {
 /* The player, unfolded, to its time `time`: every deck as place() puts
  * it, playing on from there or held there. */
 void snurra_dj_private::seek_score(int64_t time) {
+	wound_to = -1;   /* sought: the arrows go on from here (wind) */
 	if (!score) return;
 	const qint64 now = snurra_clock_us();
 	if (!score->playing)
@@ -4615,6 +4646,7 @@ bool snurra_dj::load(int deck, const snurra_media &media) {
 	if (!d->engine) d->engine = snurra_shared_engine();
 	d->unload(deck);
 	dj_deck *place = d->decks[deck];
+	place->before.clear();   /* put here by hand: what played before is not this mix's */
 	snurra_tile_state state;
 	state.source = media.bytes ? media.name : media.path;
 	/* The stand-in length until the track says its own, as everywhere:
@@ -5034,9 +5066,132 @@ void snurra_dj_private::take_next(int i) {
 	place->next = nullptr;
 	place->cutting.clear();   /* done: nothing to put back */
 	const QString path = next->state().source;
+	std::vector<dj_deck::before_t> before = std::move(place->before);
+	if (place->tile && place->sound_end > 0) {
+		constexpr size_t MOST = 200;
+		if (before.size() >= MOST) before.erase(before.begin());
+		before.push_back({ place->tile->state().source, place->sound_end, std::max<int64_t>(place->sound_length, place->sound_end) });
+	}
 	unload(i);
 	install(i, next, snurra_title_of(path));
+	place->before = std::move(before);
 	loaded(path);
+}
+
+/*
+ * Wound back past the start of a tune continuous play came to: into the
+ * one before, `short_of` frames from the end of its sound, as this deck is
+ * set and playing if it plays. False where there is none, or it is gone.
+ */
+bool snurra_dj_private::wind_before(int i, int64_t short_of) {
+	dj_deck *place = decks[i];
+	snurra_tile *tile = place->tile;
+	if (!tile || place->before.empty()) return false;
+	std::vector<dj_deck::before_t> before = std::move(place->before);
+	place->before.clear();
+	while (!before.empty()) {
+		const dj_deck::before_t one = before.back();
+		before.pop_back();
+		if (!QFileInfo(one.path).isFile()) {
+			qCInfo(decks_log, "deck %d wound back past %s, no longer there", i + 1, qUtf8Printable(one.path));
+			continue;
+		}
+		if (short_of > one.end && !before.empty()) {
+			short_of -= one.end;
+			continue;
+		}
+		const int rate = engine->rate();
+		snurra_tile_state state;
+		state.source = one.path;
+		state.duration_us = snurra_frames_to_us(one.length, rate);
+		state.position_us = snurra_frames_to_us(std::max<int64_t>(0, one.end - short_of), rate);
+		state.sampled_at_us = snurra_clock_us();
+		state.playing = tile->playing();
+		state.level = tile->state().level;
+		state.tempo = tile->state().tempo;
+		state.key_lock = tile->state().key_lock;
+		state.key_shift = tile->state().key_shift;
+		state.eq = tile->state().eq;
+		snurra_tile *back = snurra_tile::embedded(*engine, state, nullptr, place, nullptr);
+		as_the_deck(*back, *tile, true);
+		qCInfo(decks_log, "deck %d wound back from %s into %s, %.1f s before its end", i + 1, qUtf8Printable(tile->state().source), qUtf8Printable(one.path),
+		       double(short_of) / rate);
+		unload(i);
+		install(i, back, snurra_title_of(one.path));
+		place->before = std::move(before);
+		loaded(one.path);
+		return true;
+	}
+	return false;
+}
+
+/*
+ * The arrows wind the mix and not a deck of it (the holder, 2026-12-30:
+ * "They should behave as if they are controlling the entire automated mix,
+ * not a single channel"). A set unfolded on the decks is sought along its
+ * timeline, its fades and rides with it. Else every deck that plays goes by
+ * the same time heard, so they stay in step -- back no further than the
+ * first of them to come to its start; one playing alone goes back into the
+ * tune continuous play came from. Paused, the decks Space paused; none so,
+ * the one that leads, or the only one.
+ */
+void snurra_dj_private::wind(int step, bool large, qint64 far_us) {
+	if (!engine) return;
+	const int rate = engine->rate();
+	const qint64 now_us = snurra_clock_us();
+	std::vector<int> moved;
+	for (int i = 0; i < decks.size(); ++i)
+		if (decks[i]->tile && decks[i]->tile->playing()) moved.push_back(i);
+	if (moved.empty())
+		for (int i = 0; i < decks.size(); ++i)
+			for (const QPointer<snurra_tile> &one : paused)
+				if (one && decks[i]->tile == one) moved.push_back(i);
+	if (moved.empty() && sync_lead() >= 0) moved.push_back(sync_lead());
+	if (moved.empty()) {
+		for (int i = 0; i < decks.size(); ++i)
+			if (decks[i]->tile) moved.push_back(i);
+		if (moved.size() > 1 && !score) moved.resize(1);
+	}
+	if (moved.empty()) return;
+	/* The step of the deck that leads, in the time it is heard in. */
+	int lead = moved.front();
+	for (int i : moved)
+		if (i == sync_lead() || (!decks[lead]->tile->beats().valid() && decks[i]->tile->beats().valid())) lead = i;
+	const snurra_tile *leads = decks[lead]->tile;
+	const double by = step * (far_us ? double(far_us) : double(leads->jump_us(large)) / std::max(0.05, double(leads->tempo())));
+	if (score) {
+		int64_t now = score_time(now_us), end = 0;
+		/* Not heard yet, the last winding: on from where it goes. */
+		if (score->playing && wound_to >= 0 && now_us - wound_us < 1000000) now = wound_to + snurra_us_to_frames(now_us - wound_us, rate);
+		for (int64_t one : score->end) end = std::max(end, one);
+		const int64_t to = std::clamp<int64_t>(now + std::llround(by * rate / 1e6), 0, end);
+		qCDebug(decks_log, "the set wound from %.3f s to %.3f s", double(now) / rate, double(to) / rate);
+		seek_score(to);
+		wound_to = to;
+		wound_us = now_us;
+		return;
+	}
+	double heard = by;
+	for (int i : moved) {
+		snurra_tile *tile = decks[i]->tile;
+		if (tile->live()) continue;
+		const double tempo = std::max(0.05, double(tile->tempo()));
+		const int64_t at = tile->deck()->aimed_at(now_us);
+		const double back = double(at) / rate * 1e6 / tempo;
+		if (heard < -back) {
+			if (moved.size() == 1 && wind_before(i, std::llround((-heard - back) * tempo * rate / 1e6))) return;
+			heard = -back;
+		}
+		/* Played on, the next tune comes by itself: its last seconds are
+		 * left to it, to be found and joined in. */
+		constexpr double JOIN_US = 4e6;
+		int64_t ends = decks[i]->sound_end > 0 ? decks[i]->sound_end : tile->deck()->length();
+		if (tile->state().end_us > 0) ends = std::min(ends, snurra_us_to_frames(tile->state().end_us, rate));   /* a mix's track: its own */
+		if (moved.size() == 1 && decks[i]->onward->isChecked() && ends > 0)
+			heard = std::min(heard, std::max(0.0, double(ends - at) / rate * 1e6 / tempo - JOIN_US));
+	}
+	qCDebug(decks_log, "the mix wound by %.3f s of %.3f s asked, %d decks", heard / 1e6, by / 1e6, int(moved.size()));
+	for (int i : moved) decks[i]->tile->jump_by(std::llround(heard * double(decks[i]->tile->tempo())));
 }
 
 void snurra_dj_private::install(int deck, snurra_tile *tile, const QString &name) {
@@ -5957,6 +6112,22 @@ bool snurra_dj_private::take_key(QObject *watched, QEvent *event) {
 	if (modifier_only || typed_into(widget) || (widget == waves && waves->takes_key(*key))) return false;
 	const QString control = keys->control_for(key->keyCombination());
 	if (control.isEmpty() || !key_reaches(control)) return false;
+	/* The arrows' own use, of what a keyboard came to: a list is gone up
+	 * and down in, a knob turned. */
+	if (control.startsWith(QLatin1String("mix_"))) {
+		/* Not taken there, at a list's end, the same press comes to each
+		 * widget round it in turn, and is not the mix's then either. */
+		const bool same = left_key == event && left_at == key->timestamp() && left_to && widget->isAncestorOf(left_to);
+		if (same || moves_by_arrows(widget, *key)) {
+			if (!same) {
+				left_key = event;
+				left_at = key->timestamp();
+				left_to = widget;
+			}
+			return false;
+		}
+	}
+	left_key = nullptr;
 	/* Before any shortcut of the view's or the browser's. */
 	if (type == QEvent::ShortcutOverride) {
 		event->accept();
@@ -5987,6 +6158,12 @@ void snurra_dj_private::key_action(const QString &control, bool off) {
 		const QString way = control.mid(11);
 		if (way == QLatin1String("centre")) q->set_crossfader(0);
 		else q->set_crossfader(position + (way.startsWith(QLatin1String("left")) ? -1 : 1) * (way.endsWith(QLatin1String("_small")) ? 0.02 : 0.2));
+		return;
+	}
+	if (control.startsWith(QLatin1String("mix_"))) {
+		if (off) return;
+		const int step = control.startsWith(QLatin1String("mix_back")) ? -1 : 1;
+		wind(step, control.endsWith(QLatin1String("_large")), control.endsWith(QLatin1String("_far")) ? qint64(600) * 1000000 : 0);
 		return;
 	}
 	const QString what = control.section(QLatin1Char('_'), 2);

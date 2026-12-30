@@ -4202,9 +4202,45 @@ void snurra_node::seek_group(snurra_tile *from, qint64 position_us) {
 	seek_timeline(time);
 }
 
+void snurra_node::wind(int step, bool large, qint64 far_us) {
+	/* One track, its own way: a loop goes along with it. */
+	if (m_tiles.size() == 1 && !follows_decks()) {
+		snurra_tile *only = m_tiles.first();
+		if (far_us) only->seek_by(step * far_us);
+		else only->jump(step, large);
+		return;
+	}
+	const int rate = m_engine->rate();
+	const qint64 now_us = snurra_clock_us();
+	int64_t now = ruler_now();
+	if (now < 0) return;
+	const bool playing = std::any_of(m_tiles.cbegin(), m_tiles.cend(), [](const snurra_tile *tile) { return tile->playing(); });
+	/* Playing, the last winding is heard only a lead later: on from where
+	 * it goes, or a key held would never get further than its first. */
+	constexpr qint64 HEARD_BY_US = 1000000;
+	if (playing && m_wound_to >= 0 && now_us - m_wound_us < HEARD_BY_US) now = m_wound_to + snurra_us_to_frames(now_us - m_wound_us, rate);
+	/* The track there, one with beats before one without: a group's tracks
+	 * are all set playing, each for its own moment. */
+	const snurra_tile *heard = nullptr;
+	for (int row : rows()) {
+		int64_t frame = 0;
+		const snurra_tile *there = lane_at(row, now, frame);
+		if (there && (!heard || (!heard->beats().valid() && there->beats().valid()))) heard = there;
+	}
+	if (!heard) heard = m_tiles.last();
+	/* The track's step is in its own time, the set's in what is heard. */
+	const double by_us = far_us ? double(far_us) : double(heard->jump_us(large)) / std::max(0.05, double(heard->tempo()));
+	const int64_t to = std::clamp<int64_t>(now + step * std::llround(by_us * rate / 1e6), 0, set_end());
+	qCDebug(node_log, "the set wound from %.3f s to %.3f s, by %.3f s", double(now) / rate, double(to) / rate, step * by_us / 1e6);
+	seek_timeline(to);
+	m_wound_to = to;
+	m_wound_us = now_us;
+}
+
 /* The group to timeline frame `time`: playing, it plays on from there;
  * paused, each lane is held where the time falls in it. */
 void snurra_node::seek_timeline(int64_t time) {
+	m_wound_to = -1;   /* sought: the keys go on from here (wind) */
 	if (follows_decks()) {
 		snurra_wire::message asked;
 		asked.type = snurra_wire::SEEK;
@@ -7043,9 +7079,10 @@ void snurra_node::mousePressEvent(QMouseEvent *event) {
 
 /*
  * mplayer's keys, since snurra is to replace it (project.md sec 1): space
- * or p plays and pauses, the arrows jump -- left and right the track's
- * small step, down and up its large one (sec 4), Ctrl a nudge -- page up
- * and down ten minutes, 9 and 0 (and / and *) take the level down and up by
+ * or p plays and pauses, the arrows wind the whole set, across its tracks
+ * (wind) -- left and right the small step of the track heard, down and up
+ * its large one (sec 4), Ctrl a nudge of one -- page up and down ten
+ * minutes, 9 and 0 (and / and *) take the level down and up by
  * mplayer's 3, m mutes, ] [ } { and backspace set the tempo as
  * mplayer's speed, f the picture full screen, . a frame on, paused, + and
  * - the sound's delay against the picture, < and > the train's previous
@@ -7107,19 +7144,19 @@ void snurra_node::keyPressEvent(QKeyEvent *event) {
 		if (tile->playing() && m_engine && m_engine->recording_made() && m_engine->recording_made()->going()) m_engine->recording().hold();
 		tile->request_playing(!tile->playing());
 		break;
-	/* mplayer's two levels, at the track's step (sec 4): the arrows left
+	/* Two levels, at the step of the track heard (sec 4): the arrows left
 	 * and right the small, down and up the large; with Ctrl, a nudge. */
 	case Qt::Key_Left:
 	case Qt::Key_Right: {
 		const int direction = event->key() == Qt::Key_Right ? 1 : -1;
 		if (event->modifiers() & Qt::ControlModifier) tile->nudge(direction);
-		else tile->jump(direction, false);
+		else wind(direction, false);
 		break;
 	}
-	case Qt::Key_Down: tile->jump(-1, true); break;
-	case Qt::Key_Up: tile->jump(1, true); break;
-	case Qt::Key_PageDown: tile->seek_by(-600 * SECOND); break;
-	case Qt::Key_PageUp: tile->seek_by(600 * SECOND); break;
+	case Qt::Key_Down: wind(-1, true); break;
+	case Qt::Key_Up: wind(1, true); break;
+	case Qt::Key_PageDown: wind(-1, false, 600 * SECOND); break;
+	case Qt::Key_PageUp: wind(1, false, 600 * SECOND); break;
 	case Qt::Key_9:
 	case Qt::Key_Slash: tile->set_level(tile->level() - 3); break;
 	case Qt::Key_0:

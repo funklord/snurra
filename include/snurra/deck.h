@@ -429,6 +429,11 @@ public:
 	/* Where the deck is going at `us`: a seek's target once asked, before
 	 * its moment too, so a second jump goes on from the first. */
 	int64_t planned_at(int64_t us) const;
+	/* The same as though that seek had been made already, its lead taken
+	 * off: what a further jump adds its step to. From planned_at() each
+	 * jump before the last was heard took the lead again, and a key held
+	 * slid some 60 ms off the beat at every repeat (2026-12-30). */
+	int64_t aimed_at(int64_t us) const;
 
 	/* What the callback last rendered, exactly: `frame` is heard at `us`,
 	 * and `advanced` frames from it went out (0: paused or starved). A

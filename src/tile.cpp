@@ -2859,7 +2859,7 @@ void snurra_tile::jump_by(qint64 delta_us) {
 	 * read back from just after a turn fell before the old loop -- the
 	 * jump then landed before the new one, and was taken for a seek out
 	 * of it (2026-12-11). */
-	const qint64 to = qint64(snurra_frames_to_us(m_deck->planned_at(snurra_clock_us()), m_deck->rate())) + delta_us;
+	const qint64 to = qint64(snurra_frames_to_us(m_deck->aimed_at(snurra_clock_us()), m_deck->rate())) + delta_us;
 	if (m_looping) {
 		const int64_t by = snurra_us_to_frames(std::abs(delta_us), m_deck->rate()) * (delta_us < 0 ? -1 : 1);
 		if (m_loop_from + by >= 0 && (length_frames() <= 0 || m_loop_to + by <= length_frames())) {
@@ -5677,7 +5677,7 @@ QSize snurra_tile::minimumSizeHint() const {
 void snurra_tile::seek_by(qint64 delta_us) {
 	/* From where it is going: a jump asked a moment ago and not yet heard
 	 * is gone on from, not undone. */
-	seek(frames_to_us(m_deck->planned_at(snurra_clock_us()), m_deck->rate()) + delta_us);
+	seek(frames_to_us(m_deck->aimed_at(snurra_clock_us()), m_deck->rate()) + delta_us);
 }
 
 void snurra_tile::set_level(int level) {

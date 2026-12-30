@@ -6078,6 +6078,29 @@ sync, tempo, nudge and loop in and out are the person's to give. A deck
 the view does not have takes no key, which goes on as it would. Hot cues
 5 to 8 are listed without one.
 
+**The arrows wind the mix** {#wind} (the holder, 2026-12-30: "arrow keys do
+not ffwd/rwd[.] They should behave as if they are controlling the entire
+automated mix, not a single channel"). Left and right the step of the track
+that leads (4 bars, or 10 s with no beat), down and up four times it, page
+down and up ten minutes, in the deck view and in a window of tracks alike:
+- **A set** -- unfolded on the decks, or a window's -- goes along its own
+  timeline, over the join from one track into the next, its fades and rides
+  with it. A window's arrows moved the one track last touched before, and
+  stopped at its ends.
+- **Decks played by hand** have no timeline: every deck that plays goes by
+  the same time heard, so they stay in step, and back no further than the
+  first of them to come to its start. Paused, those that Space paused.
+- **Continuous play**: forward, to 4 s before the end, so the next is found
+  and joined as ever; back past the start, into the tune it came from
+  (`dj_deck::before`, forgotten when a tune is put on by hand).
+- In a list up and down are the list's, in a tree also left and right on a
+  folder; a knob, slider or combo with the keyboard in it keeps them all.
+  Six actions of the map (`mix_back` ...), so each can be given another key.
+**A jump asked before the last is heard** starts from where that one goes
+less its lead (`snurra_deck::aimed_at`): from the target itself, a key held
+slid some 60 ms off the beat at each repeat, the jump buttons' too.
+Tested in the four `the_arrows_wind_...`.
+
 **Where a key goes.** An application event filter takes a key pressed
 anywhere in the view before the widget with the focus -- so a list that
 types into its search field (library.cpp) plays deck 1 on D, as Mixxx's

@@ -236,6 +236,10 @@ private slots:
 	void an_idle_window_runs_no_timer_and_draws_nothing();
 	void an_engine_with_nothing_to_sound_holds_its_output();
 	void a_key_typed_into_the_search_is_the_searchs();
+	void the_arrows_wind_every_deck_that_plays();
+	void the_arrows_wind_a_set_unfolded_on_the_decks();
+	void the_arrows_wind_back_into_the_tune_before();
+	void the_arrows_wind_a_windows_set_across_its_tracks();
 	void a_deck_key_chosen_is_written_and_one_left_is_not();
 	void a_deck_key_the_build_moves_reaches_who_left_it();
 	void a_key_pressed_while_learning_is_bound_to_the_control();
@@ -7968,6 +7972,201 @@ void embed_test::the_decks_keys_play_the_deck_they_name() {
 #else
 	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
 #endif
+}
+
+/*
+ * The arrows wind the mix and not a deck of it (project.md #wind): both
+ * decks that play go by the same time, held as often as it repeats, their
+ * places against each other kept; back, no further than the first of them
+ * to come to its start. In a list, up and down are the list's.
+ */
+void embed_test::the_arrows_wind_every_deck_that_plays() {
+#ifdef CONFIG_SNURRA_DJ
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("keys"));
+	QTemporaryDir dir;
+	snurra_dj dj;
+	two_decks_loaded(dj, dir);
+	snurra_tile *a = deck_tile(dj, 0), *b = deck_tile(dj, 1);
+	QTRY_VERIFY_WITH_TIMEOUT(a->length_frames() == 60 * 48000 && b->length_frames() == 60 * 48000, 5000);
+	const double rate = a->deck()->rate();
+	/* Where each is going, in seconds, at one moment. */
+	auto at = [&](snurra_tile *tile, qint64 us) { return double(tile->deck()->aimed_at(us)) / rate; };
+	b->seek_to(4000000);
+	a->set_playing(true);
+	b->set_playing(true);
+	QTRY_VERIFY_WITH_TIMEOUT(a->playing() && b->playing() && at(a, snurra_clock_us()) > 0.3, 5000);
+	qint64 us = snurra_clock_us();
+	const double apart = at(b, us) - at(a, us), was = at(a, us);
+	/* No beat in it: 10 s a press, here three. */
+	hold_key(&dj, Qt::Key_Right, Qt::NoModifier, 2);
+	const qint64 then = snurra_clock_us();
+	const double now = at(a, then);
+	QVERIFY2(std::abs(now - was - 30 - double(then - us) / 1e6) < 0.1, qPrintable(QStringLiteral("from %1 s to %2 s").arg(was).arg(now)));
+	QVERIFY2(std::abs(at(b, then) - now - apart) < 0.005, qPrintable(QStringLiteral("%1 s apart, was %2").arg(at(b, then) - now).arg(apart)));
+	QTest::qWait(400);   /* heard */
+	QVERIFY(a->playing() && b->playing());
+	/* From a button too; and back past a's start, held there, b as far on. */
+	QWidget *button = dj.findChild<QToolButton *>(QStringLiteral("snurra-keys-button"));
+	QVERIFY(button);
+	hold_key(button, Qt::Key_Down, Qt::NoModifier, 0);   /* 60 s */
+	us = snurra_clock_us();
+	QVERIFY2(at(a, us) < 0.5, qPrintable(QStringLiteral("at %1 s").arg(at(a, us))));
+	QVERIFY2(std::abs(at(b, us) - at(a, us) - apart) < 0.005, qPrintable(QStringLiteral("%1 s apart, was %2").arg(at(b, us) - at(a, us)).arg(apart)));
+	/* The browser's list: up and down its lines, left and right the mix. */
+	snurra_library *browser = dj.findChild<snurra_library *>();
+	QTreeView *list = browser->findChild<QTreeView *>();
+	QVERIFY(list);
+	QTest::qWait(400);
+	hold_key(list, Qt::Key_Up, Qt::NoModifier, 0);
+	QVERIFY(at(a, snurra_clock_us()) < 5);
+	hold_key(list, Qt::Key_Right, Qt::NoModifier, 0);
+	QVERIFY(at(a, snurra_clock_us()) > 9);
+	/* Paused by Space, the same decks, and still paused. */
+	QTest::keyClick(&dj, Qt::Key_Space);
+	QTRY_VERIFY(!a->playing() && !b->playing());
+	us = snurra_clock_us();
+	const double held = at(a, us), held_apart = at(b, us) - held;
+	hold_key(&dj, Qt::Key_Right, Qt::NoModifier, 0);
+	QTest::qWait(200);
+	us = snurra_clock_us();
+	QVERIFY(!a->playing() && !b->playing());
+	QVERIFY2(std::abs(at(a, us) - held - 10) < 0.05 && std::abs(at(b, us) - at(a, us) - held_apart) < 0.005,
+	         qPrintable(QStringLiteral("a at %1 s, was %2; b %3 s on, was %4").arg(at(a, us)).arg(held).arg(at(b, us) - at(a, us)).arg(held_apart)));
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
+}
+
+/* A set unfolded on the decks: wound along its own time, into the track
+ * that is on another deck by then, the one gone past silent. */
+void embed_test::the_arrows_wind_a_set_unfolded_on_the_decks() {
+#ifdef CONFIG_SNURRA_DJ
+	QTemporaryDir runtime;
+	qputenv("SNURRA_RUNTIME_DIR", runtime.path().toLocal8Bit());
+	auto no_runtime = qScopeGuard([] { qunsetenv("SNURRA_RUNTIME_DIR"); });
+	snurra_dj dj;
+	dj.resize(900, 600);
+	dj.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&dj));
+	QVERIFY(dj.listen());
+	dj.set_unfold_on_arrival(false);
+	snurra_wire::message offer;
+	offer.type = snurra_wire::OFFER;
+	offer.token = QStringLiteral("wind");
+	offer.deck = 0;
+	for (int i = 0; i < 3; ++i) {
+		snurra_tile_state tone;
+		tone.source = QStringLiteral("tone:%1").arg(220 + 110 * i);
+		tone.duration_us = 26000000;
+		tone.column = i;
+		tone.overlap_us = i > 0 ? 1000000 : -1;
+		tone.playing = i == 0;
+		tone.sampled_at_us = snurra_clock_us();
+		offer.states << tone;
+	}
+	{
+		QLocalSocket giver;
+		giver.connectToServer(dj.socket_path());
+		QVERIFY(giver.waitForConnected(2000));
+		giver.write(snurra_wire::encode(offer));
+		giver.flush();
+		QTest::qWait(100);
+	}
+	QTRY_COMPARE_WITH_TIMEOUT(dj.loaded(0), QStringLiteral("3 tracks"), 3000);
+	QVERIFY(dj.unfold(0));
+	QVERIFY(deck_tile(dj, 0)->playing() && !deck_tile(dj, 1)->playing());
+	/* The second from 25 s: three presses at once are 30, some 5 in it. */
+	hold_key(&dj, Qt::Key_Right, Qt::NoModifier, 2);
+	QTRY_VERIFY_WITH_TIMEOUT(deck_tile(dj, 1) && deck_tile(dj, 1)->playing(), 2000);
+	QTRY_VERIFY_WITH_TIMEOUT(!deck_tile(dj, 0) || !deck_tile(dj, 0)->playing(), 2000);
+	const double in = double(deck_tile(dj, 1)->deck()->aimed_at(snurra_clock_us())) / deck_tile(dj, 1)->deck()->rate();
+	QVERIFY2(in > 4.5 && in < 9, qPrintable(QStringLiteral("%1 s into the second").arg(in)));
+	/* And back over the join, into the first. */
+	QTest::qWait(1100);
+	hold_key(&dj, Qt::Key_Left, Qt::NoModifier, 0);
+	QTRY_VERIFY_WITH_TIMEOUT(deck_tile(dj, 0) && deck_tile(dj, 0)->playing() && !deck_tile(dj, 1)->playing(), 2000);
+	QCOMPARE(dj.loaded(0), QStringLiteral("tone:220"));
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
+}
+
+static int noise_at(int64_t frame);
+static void write_wav(const QString &path, const std::vector<int> &samples);
+
+/* Continuous play come to a second tune: back past its start is the end of
+ * the first, playing; and forward from there it comes to the second again. */
+void embed_test::the_arrows_wind_back_into_the_tune_before() {
+#ifdef CONFIG_SNURRA_DJ
+	QTemporaryDir dir;
+	auto noise = [](int64_t from, int count) {
+		std::vector<int> made;
+		for (int i = 0; i < count; ++i) made.push_back(noise_at(from + i) | 64);
+		return made;
+	};
+	write_wav(dir.filePath(QStringLiteral("1.wav")), noise(0, 40 * 48000));
+	write_wav(dir.filePath(QStringLiteral("2.wav")), noise(9000000, 40 * 48000));
+	snurra_dj dj;
+	dj.resize(1200, 800);
+	dj.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&dj));
+	snurra_media media;
+	media.path = dir.filePath(QStringLiteral("1.wav"));
+	QVERIFY(dj.load(0, media));
+	dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChild<QToolButton *>(QStringLiteral("snurra-deck-continuous"))->click();
+	auto name = [&] { return deck_tile(dj, 0) ? QFileInfo(deck_tile(dj, 0)->state().source).fileName() : QString(); };
+	auto at = [&] { return double(deck_tile(dj, 0)->deck()->aimed_at(snurra_clock_us())) / deck_tile(dj, 0)->deck()->rate(); };
+	QTRY_VERIFY_WITH_TIMEOUT(deck_tile(dj, 0)->length_frames() == 40 * 48000, 5000);
+	deck_tile(dj, 0)->set_playing(true);
+	QTRY_VERIFY_WITH_TIMEOUT(at() > 0.2, 5000);
+	/* Held on past its end: its last seconds, for the next to join. */
+	const double step = double(deck_tile(dj, 0)->jump_us(false)) / 1e6;
+	hold_key(&dj, Qt::Key_Right, Qt::NoModifier, int(60 / step));
+	QVERIFY2(at() > 35 && at() < 38, qPrintable(QStringLiteral("at %1 s").arg(at())));
+	QTRY_COMPARE_WITH_TIMEOUT(name(), QStringLiteral("2.wav"), 15000);
+	QVERIFY(deck_tile(dj, 0)->playing());
+	const double was = at(), back = double(deck_tile(dj, 0)->jump_us(false)) / 1e6;
+	hold_key(&dj, Qt::Key_Left, Qt::NoModifier, 0);
+	QTRY_COMPARE_WITH_TIMEOUT(name(), QStringLiteral("1.wav"), 500);
+	QVERIFY2(std::abs(at() - (40 + was - back)) < 0.5, qPrintable(QStringLiteral("at %1 s, from %2 of the next, back %3").arg(at()).arg(was).arg(back)));
+	QTRY_VERIFY_WITH_TIMEOUT(deck_tile(dj, 0)->playing(), 2000);
+	QTRY_COMPARE_WITH_TIMEOUT(name(), QStringLiteral("2.wav"), 30000);
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
+}
+
+/* A window's set: across the join of two tracks, playing and paused, the
+ * key held or not, and to its ends. */
+void embed_test::the_arrows_wind_a_windows_set_across_its_tracks() {
+	snurra_node node;
+	QList<snurra_tile *> tiles;
+	for (int i = 0; i < 2; ++i) {
+		snurra_tile_state state = placed(QStringLiteral("t%1").arg(i), 0, i);
+		state.source = QStringLiteral("tone:%1").arg(220 + 110 * i);
+		state.duration_us = 20000000;   /* a tone's own */
+		tiles << node.add_tile(state);
+	}
+	node.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&node));
+	const double rate = double(snurra_us_to_frames(1000000, tiles[0]->deck()->rate()));
+	auto at = [&] { return double(node.playhead()) / rate; };
+	hold_key(&node, Qt::Key_Right, Qt::NoModifier, 2);
+	QVERIFY2(std::abs(at() - 30) < 0.05, qPrintable(QStringLiteral("paused, at %1 s").arg(at())));
+	auto on = [&](int i) { return double(tiles[i]->deck()->position_at(snurra_clock_us())) / rate; };
+	/* Where the second begins: before the first ends, by their crossfade. */
+	const double join = at() - on(1);
+	QVERIFY2(join > 10 && join <= 20, qPrintable(QString::number(join)));
+	QTest::keyClick(&node, Qt::Key_Left);
+	QVERIFY2(std::abs(at() - 20) < 0.05, qPrintable(QStringLiteral("back, at %1 s").arg(at())));
+	QTest::keyClick(&node, Qt::Key_Left);
+	QTest::keyClick(&node, Qt::Key_Space);
+	QTRY_VERIFY2_WITH_TIMEOUT(at() > 10.3 && std::abs(on(0) - at()) < 0.3, qPrintable(QStringLiteral("at %1 s, the first at %2").arg(at()).arg(on(0))), 3000);
+	hold_key(&node, Qt::Key_Right, Qt::NoModifier, 1);
+	QTRY_VERIFY2_WITH_TIMEOUT(at() > 30 && at() < 34 && tiles[1]->playing() && std::abs(on(1) - (at() - join)) < 0.3,
+	                          qPrintable(QStringLiteral("held, at %1 s, the second at %2").arg(at()).arg(on(1))), 3000);
+	QTest::keyClick(&node, Qt::Key_Down);
+	QTRY_VERIFY2_WITH_TIMEOUT(at() < 4 && std::abs(on(0) - at()) < 0.3, qPrintable(QStringLiteral("back, at %1 s, the first at %2").arg(at()).arg(on(0))), 3000);
 }
 
 /* A key typed into the browser's search is a letter of the search. */

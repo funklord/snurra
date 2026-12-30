@@ -102,6 +102,14 @@ QList<snurra_key_action> snurra_key_map::built_in(int decks) {
 	add(QStringLiteral("crossfader_left_small"), QKeySequence(QStringLiteral("Shift+G")), true);
 	add(QStringLiteral("crossfader_right_small"), QKeySequence(QStringLiteral("Shift+H")), true);
 	add(QStringLiteral("crossfader_centre"), QKeySequence(QStringLiteral("Ctrl+G")));
+	/* The whole mix wound, as a player's arrows wind its file: every deck
+	 * that plays together, or the set unfolded on them. */
+	add(QStringLiteral("mix_back"), QKeySequence(Qt::Key_Left), true);
+	add(QStringLiteral("mix_forward"), QKeySequence(Qt::Key_Right), true);
+	add(QStringLiteral("mix_back_large"), QKeySequence(Qt::Key_Down), true);
+	add(QStringLiteral("mix_forward_large"), QKeySequence(Qt::Key_Up), true);
+	add(QStringLiteral("mix_back_far"), QKeySequence(Qt::Key_PageDown), true);
+	add(QStringLiteral("mix_forward_far"), QKeySequence(Qt::Key_PageUp), true);
 	return all;
 }
 
@@ -252,6 +260,12 @@ QString snurra_key_map::words_for(const QString &control) {
 	else if (what == QLatin1String("crossfader_left_small")) said = tr("Crossfader a little left");
 	else if (what == QLatin1String("crossfader_right_small")) said = tr("Crossfader a little right");
 	else if (what == QLatin1String("crossfader_centre")) said = tr("Crossfader to the middle");
+	else if (what == QLatin1String("mix_back")) said = tr("The mix back");
+	else if (what == QLatin1String("mix_forward")) said = tr("The mix forward");
+	else if (what == QLatin1String("mix_back_large")) said = tr("The mix back, four times as far");
+	else if (what == QLatin1String("mix_forward_large")) said = tr("The mix forward, four times as far");
+	else if (what == QLatin1String("mix_back_far")) said = tr("The mix back 10 minutes");
+	else if (what == QLatin1String("mix_forward_far")) said = tr("The mix forward 10 minutes");
 	else said = what;
 	return deck.isEmpty() ? said : tr("Deck %1: %2").arg(deck, said);
 }

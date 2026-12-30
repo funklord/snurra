@@ -491,6 +491,12 @@ private:
 	void play_group(snurra_tile *from, bool playing);
 	void seek_group(snurra_tile *from, qint64 position_us);
 	void seek_timeline(int64_t time);
+	/* The keys' winding: the whole set, whatever track is under the
+	 * playhead and across from one into the next. `step` -1 or 1, by the
+	 * step of the track heard now, `large` its large one; or by `far_us`. */
+	void wind(int step, bool large, qint64 far_us = 0);
+	int64_t m_wound_to = -1;   /* where the last winding went, and when: */
+	qint64 m_wound_us = 0;     /* pressed again before it is heard, on from there */
 	/* `moving`: the group is playing, and `time` is its time now. */
 	void start_group_at(int64_t time, bool moving = false);
 	QList<snurra_tile *> lane(int row) const;

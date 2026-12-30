@@ -431,6 +431,14 @@ int64_t snurra_deck::position_at(int64_t us) const {
 	return planned_at(us);
 }
 
+int64_t snurra_deck::aimed_at(int64_t us) const {
+	const int64_t anchor = m_seek_anchor_us.load(std::memory_order_relaxed);
+	const int64_t planned = planned_at(us);
+	if (anchor == INT64_MIN || us >= anchor || m_generation.load(std::memory_order_acquire) == m_published_generation.load(std::memory_order_acquire))
+		return planned;
+	return std::max<int64_t>(0, planned - int64_t(std::llround(double(snurra_us_to_frames(anchor - us, m_rate)) * double(tempo()))));
+}
+
 /* As the callback turns it: from inside the loop and carried past its
  * end, back into it -- a frame published before a turn, carried along;
  * and carried back before its start, to its end -- a period is rendered
