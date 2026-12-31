@@ -103,6 +103,8 @@ private slots:
 	void a_deck_plays_on_into_the_next_folder();
 	void sync_starts_a_deck_on_the_beat_data();
 	void sync_starts_a_deck_on_the_beat();
+	void sync_puts_half_a_tempo_on_the_beat();
+	void a_sync_that_holds_follows_the_lead();
 	void a_file_dropped_on_a_playing_deck_is_cut_to_on_the_beat();
 	void space_pauses_everything_and_plays_it_again();
 	void a_recording_held_leaves_the_pause_out();
@@ -282,6 +284,149 @@ void onward_test::sync_starts_a_deck_on_the_beat() {
 	double apart = a->beat_phase(now) - b->beat_phase(now);
 	apart -= std::round(apart);
 	QVERIFY2(std::abs(apart) < (tempo ? 0.03 : 0.12), qPrintable(QStringLiteral("%1 of a beat apart").arg(apart)));
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
+}
+
+/*
+ * 87.5 BPM and 175 are one tempo, and SYNC takes them so: wherever the two
+ * are as it is pressed, the slower's beats then fall on the faster's, each
+ * second one of them, and the phase meter's way between them says so. Both
+ * ways, playing, and started from standing.
+ */
+void onward_test::sync_puts_half_a_tempo_on_the_beat() {
+#ifdef CONFIG_SNURRA_DJ
+	QTemporaryDir dir;
+	const QString fast = dir.filePath(QStringLiteral("fast.wav")), slow = dir.filePath(QStringLiteral("slow.wav"));
+	write_beat(fast, 175, 0, 60);
+	write_beat(slow, 87, 9000, 60);
+	auto grid = [](const QString &path, double bpm, double first) {
+		snurra_beat_grid of;
+		of.period = 48000 * 60 / bpm;
+		of.first = first;
+		of.confidence = 10;
+		of.rate = 48000;
+		snurra_cache_beats(path, -1, of);
+	};
+	grid(fast, 175, 0);
+	grid(slow, 87, 9000);
+	snurra_dj dj;
+	dj.resize(1200, 800);
+	dj.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&dj));
+	put(dj, 0, fast);
+	put(dj, 1, slow);
+	snurra_tile *a = on(dj, "snurra-deck-a"), *b = on(dj, "snurra-deck-b");
+	QTRY_VERIFY_WITH_TIMEOUT(a->beats().valid() && b->beats().valid(), 30000);
+	/* By where each is, in beats of the slow one's, as the grids above have
+	 * it: how far its beat is from one of the fast one's, in ms. */
+	auto apart = [&] {
+		const qint64 now = snurra_clock_us();
+		const double at_fast = double(a->deck()->position_at(now)) / (48000 * 60 / 175.0), at_slow = (double(b->deck()->position_at(now)) - 9000) / (48000 * 60 / 87.0);
+		const double off = 2 * at_slow - at_fast;
+		return (off - std::round(off)) * 60000 / 175;
+	};
+	a->set_playing(true);
+	QTest::qWait(700);
+	for (int round = 0; round < 6; ++round) {
+		snurra_tile *asking = round % 2 ? a : b;
+		/* From standing, and then twice from wherever it plays. */
+		if (round == 0) b->seek_by(3310000);
+		else asking->deck()->bend(48 * (40 + 37 * round));
+		if (round > 0) QTest::qWait(1900 + 130 * round);
+		asking->request_sync();
+		QTRY_VERIFY_WITH_TIMEOUT(a->playing() && b->playing(), 1000);
+		QVERIFY2(std::abs(a->beats().bpm() * double(a->tempo()) / (b->beats().bpm() * double(b->tempo())) - 2) < 0.0002, qPrintable(QString::number(b->tempo())));
+		if (round == 0) QTRY_VERIFY_WITH_TIMEOUT(b->deck()->position_at(snurra_clock_us()) > 3310 * 48 + 4800, 3000);
+		QTRY_VERIFY2_WITH_TIMEOUT(std::abs(apart()) < 8, qPrintable(QStringLiteral("press %1: %2 ms apart").arg(round).arg(apart())), 4000);
+		QTest::qWait(300);
+		QVERIFY2(std::abs(apart()) < 8, qPrintable(QStringLiteral("press %1, after it: %2 ms apart").arg(round).arg(apart())));
+		QVERIFY2(std::abs(b->beats_apart(a, snurra_clock_us())) < 0.03, qPrintable(QString::number(b->beats_apart(a, snurra_clock_us()))));
+	}
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
+}
+
+/*
+ * A sync that holds (its menu's last): the lead's tempo turned, the other
+ * follows and is on its beat again; the lead, held too, follows nobody.
+ * Pressed again, or its own tempo turned by hand, it is let go of. Not
+ * chosen, it matches once, and is nobody's follower.
+ */
+void onward_test::a_sync_that_holds_follows_the_lead() {
+#ifdef CONFIG_SNURRA_DJ
+	QTemporaryDir dir;
+	const QString first = dir.filePath(QStringLiteral("a.wav")), second = dir.filePath(QStringLiteral("b.wav"));
+	write_beat(first, 125, 0, 90);
+	write_beat(second, 120, 7000, 90);
+	for (const auto &[path, bpm, at] : { std::tuple(first, 125.0, 0.0), std::tuple(second, 120.0, 7000.0) }) {
+		snurra_beat_grid of;
+		of.period = 48000 * 60 / bpm;
+		of.first = at;
+		of.confidence = 10;
+		of.rate = 48000;
+		snurra_cache_beats(path, -1, of);
+	}
+	const auto back = qScopeGuard([] { snurra_tile::set_sync_holds(false); });
+	snurra_dj dj;
+	dj.resize(1200, 800);
+	dj.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&dj));
+	put(dj, 0, first);
+	put(dj, 1, second);
+	snurra_tile *a = on(dj, "snurra-deck-a"), *b = on(dj, "snurra-deck-b");
+	QTRY_VERIFY_WITH_TIMEOUT(a->beats().valid() && b->beats().valid(), 30000);
+	a->set_playing(true);
+	QTRY_COMPARE_WITH_TIMEOUT(dj.sync_lead(), 0, 3000);
+	auto bpm = [](snurra_tile *tile) { return tile->beats().bpm() * double(tile->tempo()); };
+	auto apart_ms = [&] { return b->beats_apart(a, snurra_clock_us()) * 60000 / bpm(a); };
+	/* Once, as before. */
+	QVERIFY(!snurra_tile::sync_holds());
+	b->request_sync();
+	QVERIFY(!b->sync_held());
+	a->set_tempo(1.03f);
+	QTest::qWait(900);
+	QVERIFY2(std::abs(bpm(b) - 125) < 0.02, qPrintable(QString::number(bpm(b))));
+	/* Held. */
+	snurra_tile::set_sync_holds(true);
+	b->request_sync();
+	QVERIFY(b->sync_held() && b->playing());
+	a->request_sync();
+	QVERIFY(a->sync_held());
+	/* A is a sync's lead by being heard first; locked, so that the two as
+	 * loud as each other do not swap. */
+	dj.lock_sync_lead(0);
+	for (const float tempo : { 1.06f, 0.97f }) {
+		a->set_tempo(tempo);
+		QTest::qWait(2500);
+		QVERIFY(a->sync_held() && std::abs(a->tempo() - tempo) < 1e-5f);
+		QVERIFY2(std::abs(bpm(b) - bpm(a)) < 0.02, qPrintable(QStringLiteral("%1 and %2").arg(bpm(a)).arg(bpm(b))));
+		QVERIFY2(std::abs(apart_ms()) < 5, qPrintable(QString::number(apart_ms())));
+	}
+	/* Pushed off the beat, it comes back. */
+	b->deck()->bend(48 * 60);
+	QTRY_VERIFY_WITH_TIMEOUT(std::abs(apart_ms()) > 15, 2000);
+	QTRY_VERIFY2_WITH_TIMEOUT(std::abs(apart_ms()) < 5, qPrintable(QString::number(apart_ms())), 5000);
+	/* Pressed again. */
+	b->request_sync();
+	QVERIFY(!b->sync_held() && b->playing());
+	const float left = b->tempo();
+	a->set_tempo(1);
+	QTest::qWait(700);
+	QCOMPARE(b->tempo(), left);
+	/* And by the hand on its tempo. */
+	b->request_sync();
+	QVERIFY(b->sync_held());
+	QTest::qWait(600);
+	QVERIFY(b->sync_held());
+	b->set_tempo(1.1f);
+	QTRY_VERIFY_WITH_TIMEOUT(!b->sync_held(), 1500);
+	QCOMPARE(b->tempo(), 1.1f);
+	/* A choice kept only where it is made. */
+	snurra_tile::set_sync_holds(false);
+	QVERIFY(!QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).contains(QStringLiteral("decks/sync_holds")));
 #else
 	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
 #endif

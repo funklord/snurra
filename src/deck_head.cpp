@@ -473,14 +473,14 @@ void snurra_deck_head::set_empty_text(const QString &said) {
 void snurra_deck_head::refresh() {
 	snurra_tile *tile = m_tile;
 	if (const QString said = snurra_tile::sync_said(snurra_tile::chosen_sync(), true).toUpper(); said != m_sync->text()) m_sync->setText(said);
+	if (const bool held = tile && tile->sync_held(); held != m_sync_lit) snurra_show_active(m_sync, m_sync_lit = held);
 	/* Against the leader, both playing, each with a grid. */
 	{
 		double apart = std::nan("");
 		snurra_tile *leader = m_leader;
 		if (tile && leader && leader != tile && tile->playing() && leader->playing()) {
 			const qint64 now = snurra_clock_us();
-			apart = tile->beat_phase(now) - leader->beat_phase(now);
-			if (!std::isnan(apart)) apart -= std::floor(apart + 0.5);   /* the nearer way round */
+			apart = tile->beats_apart(leader, now);
 		}
 		m_apart = apart;
 		static_cast<phase_meter *>(m_phase)->show_apart(apart);

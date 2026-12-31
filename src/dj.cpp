@@ -585,6 +585,10 @@ public:
 	QToolButton *load;
 	QLabel *empty;
 	QPointer<snurra_tile> tile;
+	/* The tune and its tempo as its held sync last left them
+	 * (keep_synced): another tempo is a hand's. */
+	QString held_source;
+	float held_tempo = 1;
 	QString name;
 	/* A deck of an unfolded player: "Into a window" gathers the player
 	 * back and hands it over whole (the switch, sec 3f). */
@@ -1180,6 +1184,8 @@ public:
 		snurra_show_over(input_window, on);
 	}
 	void keep_to_input();
+	void keep_synced();
+	void hold_sync(int deck, bool held);
 	/* What the rating listens to: what goes out; or the input, where that
 	 * is on and no deck has been heard for a while. */
 	std::shared_ptr<snurra_live_input> rated_input;
@@ -4091,7 +4097,10 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 #endif
 		QTimer *keeping = new QTimer(this);
 		keeping->setInterval(250);
-		connect(keeping, &QTimer::timeout, this, [this] { d->keep_to_input(); });
+		connect(keeping, &QTimer::timeout, this, [this] {
+			d->keep_to_input();
+			d->keep_synced();
+		});
 		keeping->start();
 		/* Only a deck playing is kept to the input: it moves (motion.h). */
 		snurra_motion::shared().follow(keeping);
@@ -5331,6 +5340,13 @@ void snurra_dj_private::install(int deck, snurra_tile *tile, const QString &name
 	});
 	/* Sync: this deck's beat onto the other's, the phase bent out. */
 	QObject::connect(tile, &snurra_tile::sync_requested, dj, [this, deck](snurra_tile *asking) {
+		if (asking->sync_held()) {
+			hold_sync(deck, false);
+			return;
+		}
+		const auto held = qScopeGuard([this, deck] {
+			if (snurra_tile::sync_holds()) hold_sync(deck, true);
+		});
 		snurra_tile *other = sync_target(deck);
 		qCDebug(decks_log, "deck %d syncs to %s, the lead %d%s", deck + 1, other ? qUtf8Printable(other->title()) : "nothing", sync_lead() + 1, locked_lead >= 0 ? ", locked" : "");
 		/* No other playing: to what comes in, where that has a beat. */
@@ -5571,6 +5587,8 @@ void snurra_dj_private::choose_rated() {
  * gap; what is left under 4 ms is left, as the input's beat is known no
  * nearer. Not while an automatic mix moves the decks: its tempos are its.
  */
+static qint64 a_little_of(qint64 off_us) { return std::abs(off_us) > 12000 ? std::clamp<qint64>(off_us, -22000, 22000) : off_us / 2; }
+
 void snurra_dj_private::keep_to_input() {
 	if (!input || !input->leads_decks() || (score && score->playing)) return;
 	int64_t at_us = 0;
@@ -5581,9 +5599,57 @@ void snurra_dj_private::keep_to_input() {
 		if (!tile || !tile->playing() || !tile->beats().valid()) continue;
 		const qint64 off = tile->match_beat(at_us, seconds);
 		if (std::abs(off) < 4000) continue;
-		const qint64 step = std::abs(off) > 12000 ? std::clamp<qint64>(off, -22000, 22000) : off / 2;
-		tile->deck()->bend(std::llround(double(step) / 1e6 * tile->deck()->rate() * double(tile->tempo())));
+		tile->deck()->bend(std::llround(double(a_little_of(off)) / 1e6 * tile->deck()->rate() * double(tile->tempo())));
 	}
+}
+
+/*
+ * The decks whose sync holds (snurra_tile::sync_holds): on the lead's tempo
+ * and beat for as long as both play, four times a second, however the
+ * lead's tempo is turned or its band drifts, as the other programs' SYNC
+ * does. The lead itself follows nobody, held or not, so two decks held never
+ * chase each other, and as the lead passes over by the faders the one that
+ * led follows. Let go of by a hand on its own tempo, that being what the
+ * hand is for -- the lead's turns them all. Another tune on the deck is held as the one before it was. Not
+ * while an automatic mix moves the decks, nor while the input leads them.
+ */
+void snurra_dj_private::keep_synced() {
+	if ((score && score->playing) || (input && input->leads_decks())) return;
+	const snurra_tile::sync_t kind = snurra_tile::chosen_sync();
+	const bool tempo = kind != snurra_tile::sync_place;
+	for (int i = 0; i < decks.size(); ++i) {
+		dj_deck *deck = decks[i];
+		snurra_tile *tile = deck->tile;
+		if (!tile || !tile->sync_held()) continue;
+		const QString source = tile->state().sound_source();
+		if (tempo && i != sync_lead() && source == deck->held_source && std::abs(tile->tempo() - deck->held_tempo) > 0.0005f) {
+			qCInfo(decks_log, "deck %d's sync let go of: its tempo was turned, %.4f from %.4f", i + 1, double(tile->tempo()), double(deck->held_tempo));
+			tile->set_sync_held(false);
+			continue;
+		}
+		snurra_tile *other = sync_target(i);
+		if (tile->playing() && i != sync_lead() && tile->beats().valid()) {
+			int64_t at_us = 0;
+			double seconds = 0;
+			qint64 off = 0;   /* of the track, not of the clock */
+			if (other && other->playing()) off = tile->match_beat_of(other, tempo);
+			else if (input && input->beat(at_us, seconds)) off = qint64(std::llround(double(tile->match_beat(at_us, seconds, tempo)) * double(tile->tempo())));
+			if (kind != snurra_tile::sync_tempo && std::abs(off) >= 3000 && !tile->deck()->held_by_hand())
+				tile->deck()->bend(snurra_us_to_frames(a_little_of(off), tile->deck()->rate()));
+		}
+		deck->held_source = source;
+		deck->held_tempo = tile->tempo();
+	}
+}
+
+/* Held from now, as it was just synced; or let go. */
+void snurra_dj_private::hold_sync(int i, bool held) {
+	dj_deck *deck = decks[i];
+	if (!deck->tile) return;
+	deck->tile->set_sync_held(held);
+	deck->held_source = deck->tile->state().sound_source();
+	deck->held_tempo = deck->tile->tempo();
+	qCInfo(decks_log, "deck %d's sync %s", i + 1, held ? "held until pressed again" : "let go of");
 }
 
 void snurra_dj_private::show_rating() {
@@ -5640,9 +5706,9 @@ void snurra_dj_private::mark_matches() {
 			if (!tile || tile == leader || !tile->playing() || !tile->beats().valid()) continue;
 			const double weight = tile->deck()->heard_gain() / loudest;
 			if (weight < 0.1) continue;
-			double apart = tile->beat_phase(now) - leader->beat_phase(now);
+			double apart = tile->beats_apart(leader, now);
 			if (std::isnan(apart)) continue;
-			apart = std::abs(apart - std::floor(apart + 0.5));
+			apart = std::abs(apart);
 			const double slack = 0.015 / std::max(0.2, 60 / std::max(1.0, tile->beats().bpm()));
 			rating->note_in_time(1 - std::clamp((apart - slack) / (0.5 - slack), 0.0, 1.0), weight);
 		}
@@ -5723,6 +5789,7 @@ double snurra_dj_private::light_value(const QString &control) const {
 	 * or twice or half as fast, within a twentieth of a per cent: in
 	 * step, as a synced deck's is until the tempo is touched. */
 	if (what == QLatin1String("sync")) {
+		if (tile->sync_held()) return 1;
 		const snurra_tile *other = sync_target(deck);
 		const snurra_beat_grid mine = tile->beats_here(), theirs = other ? other->beats_here() : snurra_beat_grid{};
 		if (!other || mine.period <= 0 || theirs.period <= 0 || mine.rate <= 0 || theirs.rate <= 0) return 0;

@@ -4109,6 +4109,17 @@ double snurra_tile::beat_phase(qint64 now) const {
 	return into - std::floor(into);
 }
 
+double snurra_tile::beats_apart(const snurra_tile *other, qint64 now) const {
+	double mine = beat_phase(now), theirs = other ? other->beat_phase(now) : std::nan("");
+	if (std::isnan(mine) || std::isnan(theirs)) return std::nan("");
+	/* One at twice the other's tempo is on it at each half beat. */
+	const double faster = std::log2(other->beats_here().bpm() * double(other->tempo()) / (beats_here().bpm() * double(tempo())));
+	if (faster > 0.5) mine *= 2;
+	if (faster < -0.5) theirs *= 2;
+	const double apart = mine - theirs;
+	return apart - std::floor(apart + 0.5);
+}
+
 QStringList snurra_tile::row_names() {
 	return { QStringLiteral("bar"),   QStringLiteral("waveform"), QStringLiteral("jump"),
 		 QStringLiteral("position"), QStringLiteral("pads"), QStringLiteral("stems"), QStringLiteral("level"),
@@ -4669,6 +4680,7 @@ namespace {
  * again after a second, for another snurra's choice. */
 struct sync_kept_t {
 	QString value;
+	bool holds = false;
 	QElapsedTimer read;
 };
 sync_kept_t &sync_kept() {
@@ -4680,7 +4692,9 @@ sync_kept_t &sync_kept() {
 snurra_tile::sync_t snurra_tile::chosen_sync() {
 	sync_kept_t &kept = sync_kept();
 	if (!kept.read.isValid() || kept.read.elapsed() > 1000) {
-		kept.value = QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("decks/sync")).toString();
+		const QSettings settings(QStringLiteral("snurra"), QStringLiteral("snurra"));
+		kept.value = settings.value(QStringLiteral("decks/sync")).toString();
+		kept.holds = settings.value(QStringLiteral("decks/sync_holds"), false).toBool();
 		kept.read.start();
 	}
 	return kept.value == QLatin1String("tempo") ? sync_tempo : kept.value == QLatin1String("place") ? sync_place : sync_all;
@@ -4711,7 +4725,33 @@ void snurra_tile::sync_menu(QWidget *over, const QPoint &at) {
 			request_sync();
 		});
 	}
+	/* In a window's lanes a sync moves the lane, for good. */
+	if (!m_grouped) {
+		menu.addSeparator();
+		QAction *hold = menu.addAction(tr("Hold it until pressed again"));
+		hold->setCheckable(true);
+		hold->setChecked(sync_holds());
+		connect(hold, &QAction::triggered, this, [](bool on) { set_sync_holds(on); });
+	}
 	snurra_exec_menu(&menu, over, at);
+}
+
+bool snurra_tile::sync_holds() {
+	chosen_sync();
+	return sync_kept().holds;
+}
+
+void snurra_tile::set_sync_holds(bool holds) {
+	sync_kept().read.invalidate();
+	QSettings settings(QStringLiteral("snurra"), QStringLiteral("snurra"));
+	if (holds) settings.setValue(QStringLiteral("decks/sync_holds"), true);
+	else settings.remove(QStringLiteral("decks/sync_holds"));
+}
+
+void snurra_tile::set_sync_held(bool held) {
+	if (m_sync_held == held) return;
+	m_sync_held = held;
+	if (m_sync) snurra_show_active(m_sync, held);
 }
 
 void snurra_tile::start_on_beat_of(const snurra_tile *leader, qint64 ahead_us) {
@@ -4735,30 +4775,26 @@ void snurra_tile::start_on_beat(int64_t at_us, double seconds, qint64 ahead_us) 
 		set_playing(true);
 		return;
 	}
-	const double into = (double(frame) - mine.first) / mine.period;
-	const double place = double(at_us) / 1e6 + (into - std::floor(into)) * seconds;
+	/* Its next beat on one of theirs, or at twice their tempo between two
+	 * of them: `own` its beat as heard, at half theirs two of them long. */
+	const double beats = (double(frame) - mine.first) / mine.period, into = beats - std::floor(beats);
+	const double own = mine.period / std::max(1, mine.rate) / std::max(0.01, double(tempo()));
+	const double turn = std::min(seconds, beat_meant(seconds, mine));
+	const double place = double(at_us) / 1e6 - (into > 0 ? 1 - into : 0) * own;
 	const double soonest = double(snurra_clock_us() + ahead_us) / 1e6;
-	const double at = place + std::max(0.0, std::ceil((soonest - place) / seconds)) * seconds;
+	const double at = place + std::max(0.0, std::ceil((soonest - place) / turn)) * turn;
 	play_from(frame, qint64(std::llround(at * 1e6)));
 }
 
 qint64 snurra_tile::match_beat_of(const snurra_tile *leader, bool tempo_too) {
-	const snurra_beat_grid mine = beats_here();
-	if (!leader || !mine.valid() || !leader->beats_here().valid()) return 0;
+	if (!leader || !leader->beats_here().valid()) return 0;
 	const snurra_beat_grid theirs = leader->beats_here();
-	const double target = theirs.bpm() * leader->tempo();
-	double tempo = target / mine.bpm();
-	for (double octave : { 2.0, 0.5 })
-		if (std::abs(std::log2(tempo * octave)) < std::abs(std::log2(tempo))) tempo *= octave;
-	if (tempo_too) set_tempo(float(tempo));
-	auto phase = [](const snurra_beat_grid &grid, int64_t frame) {
-		const double beats = (double(frame) - grid.first) / grid.period;
-		return beats - std::floor(beats);
-	};
-	double shift = phase(theirs, leader->frame_now()) - phase(mine, frame_now());
-	if (shift > 0.5) shift -= 1;
-	if (shift < -0.5) shift += 1;
-	return qint64(snurra_frames_to_us(std::llround(shift * mine.period), m_deck->rate()));
+	const int64_t now = snurra_clock_us();
+	const double phase = leader->beat_phase(now), beat = 60 / theirs.bpm() / std::max(0.01, double(leader->tempo()));
+	if (std::isnan(phase)) return 0;
+	/* To the hair: a deck's beat is known so, and three in ten thousand
+	 * off is 18 ms in a minute. */
+	return qint64(std::llround(double(match_beat(now - int64_t(phase * beat * 1e6), beat, tempo_too, 1e-6)) * tempo()));
 }
 
 void snurra_tile::set_playing(bool playing) {
@@ -5182,15 +5218,26 @@ int snurra_tile::key_heard() const {
 	return snurra_key_shifted(key_here(), key_shift());
 }
 
-qint64 snurra_tile::match_beat(int64_t at_us, double seconds, bool tempo_too) {
+/* What this deck's beat goes by, against one `seconds` long: that, or its
+ * double or half, 87.5 and 175 being one tempo. The one its tempo is at
+ * already, else the one nearest the track's own. */
+double snurra_tile::beat_meant(double seconds, const snurra_beat_grid &mine) const {
+	const double own = mine.period / std::max(1, mine.rate);
+	double meant = seconds;
+	for (double octave : { 1.0, 2.0, 0.5 }) {
+		if (std::abs(std::log2(own / (seconds * octave) / double(tempo()))) < 0.03) return seconds * octave;
+		if (std::abs(std::log2(own / (seconds * octave))) < std::abs(std::log2(own / meant))) meant = seconds * octave;
+	}
+	return meant;
+}
+
+qint64 snurra_tile::match_beat(int64_t at_us, double seconds, bool tempo_too, double near) {
 	const snurra_beat_grid mine = beats_here();
 	if (!mine.valid() || !m_deck || seconds <= 0) return 0;
 	const double own = mine.period / std::max(1, mine.rate);
-	double beat = seconds;
-	for (double octave : { 2.0, 0.5 })
-		if (std::abs(std::log2(own / (seconds * octave))) < std::abs(std::log2(own / beat))) beat = seconds * octave;
+	const double beat = beat_meant(seconds, mine);
 	const float wanted = float(own / beat);
-	if (tempo_too && std::abs(wanted / tempo() - 1) > 0.0003f) set_tempo(wanted);
+	if (tempo_too && double(std::abs(wanted / tempo() - 1)) > near) set_tempo(wanted);
 	const int64_t now = snurra_clock_us();
 	const double frame = double(m_deck->position_at(now)) * mine.rate / std::max(1, m_deck->rate());
 	/* Both as beats of this deck's gone by; at half the other's tempo,

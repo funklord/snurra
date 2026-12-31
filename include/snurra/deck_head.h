@@ -151,6 +151,7 @@ private:
 	QToolButton *m_play;
 	QToolButton *m_cue;
 	QToolButton *m_sync;
+	bool m_sync_lit = false;
 };
 
 #endif

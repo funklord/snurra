@@ -6573,9 +6573,31 @@ each measured:
   and SYNC ask for a straight grid laid along the moving beats where it
   stands (`snurra_tile::beats_here`), so each is right there without
   knowing of a map; a steady track's is its grid, to the frame. SYNC
-  matches once, as it did: two decks drift apart again as a band does, and
-  holding them would move the tempo all the time. A window's tiles, which
+  matches once unless it is told to hold (#sync-holds). A window's tiles, which
   are laid out by their grids, keep to them.
+
+**SYNC can hold** (2026-12-31) {#sync-holds}: every other DJ program's SYNC
+stays on until pressed again, and here it matched once: the other deck's
+tempo turned, or a band that drifts, and the two parted. *Hold it until
+pressed again*, last on the sync button's menu, is for every deck and kept
+(`decks/sync_holds`), off unless chosen: how SYNC has worked stays the
+default until the holder says otherwise. A deck held (`keep_synced`, dj.cpp) is
+put on the lead's tempo and bent back onto its beat four times a second, as
+SYNC DECKS does to the input, its button lit, and a controller's light with
+it. The lead follows nobody, held or not, so two held never chase each
+other; where the lead passes over with the faders the one that led follows.
+A hand on a held deck's own tempo lets it go; on the lead's it turns them
+all. Not in an automatic mix, which moves the tempos itself, nor in a
+window's lanes, where a sync moves the lane. Tested in
+`a_sync_that_holds_follows_the_lead`.
+Found on the way: **a deck at half the other's tempo was synced to anywhere**,
+87.5 BPM and 175 counting as one tempo while each one's place in its own
+beat was compared, which go round at different speeds. It is now on the
+faster's beats at every press (`match_beat_of`, by `match_beat`, which had it
+right for the input), started from standing too, and the phase meter and the
+rating's *in time* know it (`beats_apart`; test
+`sync_puts_half_a_tempo_on_the_beat`: 23 ms off, and 162 from standing,
+before).
 
 **The bar's first beat** is told by what sits on a bar's four beats,
 learned from the Ballroom clips' marked bars: 85 in a hundred right on

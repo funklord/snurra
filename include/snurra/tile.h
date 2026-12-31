@@ -176,6 +176,10 @@ public:
 	/* Where it is in its beat at `now` on the clock, 0 to 1 (0 on the
 	 * beat); NaN with no grid. A phase meter's (deck_head.h). */
 	double beat_phase(qint64 now) const;
+	/* How far its beat is from another's then, the nearer way round, -0.5 to
+	 * 0.5 of a beat, positive ahead; of the faster one's beat where one is
+	 * at twice the other's tempo. NaN where either has no grid. */
+	double beats_apart(const snurra_tile *other, qint64 now) const;
 	int level() const { return m_state.level; }
 	void set_level(int level);
 	/* A channel's gain, as a DJ mixer's (the holder, 2026-11-24: "for
@@ -409,6 +413,14 @@ public:
 	static void choose_sync(sync_t sync);
 	void sync_menu(QWidget *over, const QPoint &at);
 	static QString sync_said(sync_t sync, bool button);
+	/* Whether a sync holds until it is pressed again (decks/sync_holds, off
+	 * unless chosen) rather than matching once, and whether this deck's
+	 * does now: the decks' view keeps it (dj.cpp's keep_synced), the
+	 * buttons show it. */
+	static bool sync_holds();
+	static void set_sync_holds(bool holds);
+	bool sync_held() const { return m_sync_held; }
+	void set_sync_held(bool held);
 	/* Paused, played from where it is, on the leader's beat: at the first
 	 * moment its place in the beat is the leader's, `ahead_us` from now at
 	 * the soonest -- the output's latency, and the reader's time to be there. */
@@ -418,8 +430,8 @@ public:
 	/* The same to a beat that is no tile's -- one coming in (live_input.h)
 	 * -- heard at `at_us` and `seconds` long, at the tempo nearest this
 	 * one's own of it, its half and its double. The tempo set only where
-	 * it is not that already. */
-	qint64 match_beat(int64_t at_us, double seconds, bool tempo = true);
+	 * it is off by more than `near`, a share. */
+	qint64 match_beat(int64_t at_us, double seconds, bool tempo = true, double near = 0.0003);
 	bool match_key(int key);
 	/* The sync button offered outside a window's group too (a DJ player's
 	 * decks), wherever this track has a beat. */
@@ -999,6 +1011,8 @@ private:
 	QPointer<snurra_engine> m_owner;
 	std::shared_ptr<void> m_deck_kept;   /* the deck not deleted under this tile */
 	bool m_grouped = false;
+	double beat_meant(double seconds, const snurra_beat_grid &mine) const;
+	bool m_sync_held = false;
 	bool m_sync_available = false;   /* offered outside a group */
 	float m_gain_db = 0;
 	float m_match_trim = 1;   /* the level match's part of the deck's trim */
