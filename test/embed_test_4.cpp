@@ -1127,7 +1127,8 @@ void embed_test::a_decks_long_title_is_cut_with_an_ellipsis() {
 	for (QLabel *one : title->findChildren<QLabel *>())
 		if (one->text().contains(QLatin1String("Orchestra"))) named = one;
 	QVERIFY(named);
-	QTRY_VERIFY_WITH_TIMEOUT(named->isVisible() && named->width() > 20, 3000);
+	QTRY_VERIFY2_WITH_TIMEOUT(named->isVisible() && named->width() > 20,
+	                          qPrintable(QStringLiteral("%1, %2 wide in %3").arg(named->isVisible() ? QStringLiteral("shown") : QStringLiteral("hidden")).arg(named->width()).arg(title->width())), 3000);
 	QVERIFY2(named->fontMetrics().horizontalAdvance(named->text()) > named->contentsRect().width(), "the title is to be wider than its room");
 	QImage drawn(named->size(), QImage::Format_ARGB32);
 	/* What is drawn is the text cut with an ellipsis: a plain label

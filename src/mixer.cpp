@@ -267,12 +267,13 @@ void snurra_mixer::set_deck_count(int count) {
 	refresh();
 }
 
-/* The lines as wide as the view has room for: five lines of text at the
- * least, seven at the most, which leaves the decks theirs. */
+/* The lines as wide as the view has room for: four lines of text at the
+ * least, seven at the most, which leaves the decks theirs. At 1000 px two
+ * decks' lines of 100 px left a deck's title "T...". */
 void snurra_mixer::spread(int width) {
 #ifdef CONFIG_SNURRA_EQ_LINE
 	const int line = fontMetrics().height();
-	const int wide = std::clamp(width / (2 + 4 * std::max(1, int(m_strips.size()))), line * 5, line * 7);
+	const int wide = std::clamp(width / (6 + 4 * std::max(1, int(m_strips.size()))), line * 4, line * 7);
 	for (const strip &one : m_strips)
 		if (one.line->minimumWidth() != wide) one.line->setMinimumWidth(wide);
 #else
