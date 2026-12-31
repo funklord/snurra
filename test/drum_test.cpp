@@ -105,6 +105,7 @@ private slots:
 	void density_is_the_hits_in_a_bar();
 	void space_answers_where_the_tracks_drums_are_quiet();
 	void broken_moves_the_kicks_off_the_beat();
+	void a_groove_varied_comes_back_until_eight_bars_begin();
 	void ghost_notes_are_quiet_snares_between();
 	void a_fill_ends_the_phrase();
 	void memory_keeps_a_pattern_or_renews_it();
@@ -1055,9 +1056,46 @@ int run_drum_tests(int argc, char **argv) {
 
 
 /*
+ * As the bass's riff: a bar's own changes are gone with it, and another
+ * groove begins only where eight bars do. Heard by the ghost notes, which
+ * are the pattern's draws and nothing else.
+ */
+void drum_test::a_groove_varied_comes_back_until_eight_bars_begin() {
+	snurra_drum_params asked;
+	asked.memory = 0.5f;
+	asked.phrase = 1;
+	asked.fill = 0;
+	asked.ghost = 0.6f;
+	int itself = 0, lines = 0, anew = 0;
+	for (uint32_t seed = 1; seed <= 10; ++seed) {
+		snurra_drum_composer composer(seed);
+		std::map<QString, int> line;
+		QString before;
+		for (int64_t bar = 0; bar < 64; ++bar) {
+			snurra_drum_beat beats[4];
+			follower_bars::drums_of(0, beats);
+			QString all;
+			for (const snurra_drum_step &step : composer.compose(beats, asked, bar)) all += QString::number(int(100 * step.velocity[SNURRA_DRUM_SNARE])) + QLatin1Char(' ');
+			++line[all];
+			if (bar % 8 != 7) continue;
+			const auto most = std::max_element(line.begin(), line.end(), [](const auto &a, const auto &b) { return a.second < b.second; });
+			itself += most->second;
+			anew += !before.isEmpty() && most->first != before;
+			before = most->first;
+			++lines;
+			line.clear();
+		}
+	}
+	qInfo("%.1f bars of eight the groove itself, another %d times in %d lines", double(itself) / lines, anew, lines);
+	QVERIFY2(anew > 5, qPrintable(QString::number(anew)));
+	QVERIFY2(itself > 5.8 * lines, qPrintable(QStringLiteral("%1 bars of eight the groove itself").arg(double(itself) / lines)));
+}
+
+/*
  * The bars as the default pattern composes them, held to what it composed
  * before there were patterns to choose from: a person's settings sound as
- * they did. Two asks -- as made, and busy, broken and following -- eight
+ * they did -- both again since a bar's changes are its own
+ * and a groove lasts to an eight-bar line (2026-12-31). Two asks -- as made, and busy, broken and following -- eight
  * bars each from one seed, over a track's drums made by hand.
  */
 void drum_test::the_default_pattern_composes_as_before() {
@@ -1084,7 +1122,7 @@ void drum_test::the_default_pattern_composes_as_before() {
 	busy.phrase = 2;
 	busy.follow = 0.7f;
 	busy.space = 0.3f;
-	QCOMPARE(follower_bars::digest(composed(snurra_drum_params())), QStringLiteral("40d5818cb977323a"));
-	QCOMPARE(follower_bars::digest(composed(busy)), QStringLiteral("80b3271047f65a1c"));
+	QCOMPARE(follower_bars::digest(composed(snurra_drum_params())), QStringLiteral("46402d5fcebe59aa"));
+	QCOMPARE(follower_bars::digest(composed(busy)), QStringLiteral("d5d64cd6ff00d195"));
 }
 #include "drum_test.moc"

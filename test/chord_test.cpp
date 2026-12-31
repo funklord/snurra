@@ -104,6 +104,8 @@ private slots:
 	void the_guitar_picks_an_arpeggio();
 	void the_guitar_rings_and_a_muted_stroke_does_not();
 	void the_guitars_strings_are_in_tune();
+	void a_note_plucked_again_sounds_the_same();
+	void a_picked_chord_rings_under_its_notes();
 	void the_guitar_heard_in_files();
 	void the_guitar_follower_plays_a_files_chords();
 	void the_organ_sounds_its_drawbars_and_the_house_organ_dies();
@@ -456,6 +458,78 @@ void chord_test::the_guitar_rings_and_a_muted_stroke_does_not() {
 }
 
 /*
+ * A note plucked again is the same note: its first three harmonics as loud
+ * each time, within what a hand does. Plucks of noise alone were each of a
+ * sound of its own.
+ */
+void chord_test::a_note_plucked_again_sounds_the_same() {
+	snurra_guitar_params sound;
+	sound.wah = 0;
+	const int note = 52;
+	const double hz = 440 * std::pow(2.0, (note - 69) / 12.0);
+	snurra_guitar_voice voice;
+	double least[3] = { 1e9, 1e9, 1e9 }, most[3] = {};
+	for (int pluck = 0; pluck < 12; ++pluck) {
+		voice.stroke(&note, 1, false, false, 1, RATE);
+		std::vector<float> out(size_t(RATE), 0.0f);
+		voice.render_add(out.data(), RATE / 2, RATE, sound);
+		for (int harmonic = 0; harmonic < 3; ++harmonic) {
+			double real = 0, other = 0;
+			for (int i = 0; i < RATE / 2; ++i) {
+				const double window = 0.5 - 0.5 * std::cos(4 * M_PI * i / RATE), turn = 2 * M_PI * hz * (harmonic + 1) * i / RATE;
+				real += window * double(out[size_t(2 * i)]) * std::cos(turn);
+				other += window * double(out[size_t(2 * i)]) * std::sin(turn);
+			}
+			least[harmonic] = std::min(least[harmonic], std::hypot(real, other));
+			most[harmonic] = std::max(most[harmonic], std::hypot(real, other));
+		}
+	}
+	qInfo("the loudest over the quietest of twelve: %.2f, %.2f, %.2f", most[0] / least[0], most[1] / least[1], most[2] / least[2]);
+	for (int harmonic = 0; harmonic < 3; ++harmonic)
+		QVERIFY2(most[harmonic] < 1.5 * least[harmonic], qPrintable(QStringLiteral("harmonic %1: %2 to %3").arg(harmonic + 1).arg(least[harmonic]).arg(most[harmonic])));
+}
+
+/*
+ * Notes picked one after another ring together, as a held chord's do; one
+ * that is no note of the next chord is let go as that is begun. Each was
+ * played on the lowest string, and stopped the one before.
+ */
+void chord_test::a_picked_chord_rings_under_its_notes() {
+	snurra_guitar_params sound;
+	sound.wah = 0;
+	const int minor[3] = { 57, 60, 64 }, next[3] = { 57, 62, 65 };
+	snurra_guitar_voice voice;
+	std::vector<float> out(size_t(2 * RATE), 0.0f);
+	const auto loud = [&out](int note, int from) {
+		const double hz = 440 * std::pow(2.0, (note - 69) / 12.0);
+		double real = 0, other = 0;
+		for (int i = 0; i < RATE / 4; ++i) {
+			const double window = 0.5 - 0.5 * std::cos(2 * M_PI * i / (RATE / 4)), v = window * double(out[size_t(2 * (from + i))] + out[size_t(2 * (from + i) + 1)]);
+			real += v * std::cos(2 * M_PI * hz * i / RATE);
+			other += v * std::sin(2 * M_PI * hz * i / RATE);
+		}
+		return std::hypot(real, other) / RATE;
+	};
+	constexpr int APART = RATE / 8;
+	int at = 0;
+	for (int i = 0; i < 3; ++i) {
+		voice.stroke(minor, 3, false, false, 1, RATE, i);
+		voice.render_add(out.data() + 2 * at, APART, RATE, sound);
+		at += APART;
+	}
+	voice.render_add(out.data() + 2 * at, 2 * APART, RATE, sound);
+	const double least = loud(59, at);   /* between two of them: none */
+	for (int note : minor) QVERIFY2(loud(note, at) > 5 * least, qPrintable(QStringLiteral("%1: %2, nothing is %3").arg(note).arg(loud(note, at)).arg(least)));
+	at += 2 * APART;
+	/* Another chord with the same A: that rings on, the C and E do not. */
+	voice.stroke(next, 3, false, false, 1, RATE, 1);
+	voice.render_add(out.data() + 2 * at, 3 * APART, RATE, sound);
+	at += APART;
+	QVERIFY2(loud(57, at) > 5 * loud(60, at) && loud(57, at) > 5 * loud(64, at),
+	         qPrintable(QStringLiteral("A %1, C %2, E %3").arg(loud(57, at)).arg(loud(60, at)).arg(loud(64, at))));
+}
+
+/*
  * Each string in tune, all the way up the neck, dark or bright: the note
  * strongest within 2 cents of its own, and nothing standing under it. By
  * whole samples they were up to 18 cents out, each its own way.
@@ -549,8 +623,7 @@ void chord_test::the_guitar_heard_in_files() {
 				render_to(at);
 				if (!step.on) continue;
 				std::vector<int> notes = step.notes();
-				if (step.string >= 0 && step.string < int(notes.size())) notes = { notes[size_t(step.string)] };
-				voice.stroke(notes.data(), int(notes.size()), step.up, step.dead, step.velocity, RATE);
+				voice.stroke(notes.data(), int(notes.size()), step.up, step.dead, step.velocity, RATE, step.string);
 				ring_end = at + size_t(step.steps * SIXTEENTH);
 			}
 		}
@@ -964,7 +1037,7 @@ void chord_test::the_default_patterns_compose_as_before() {
 	QCOMPARE(follower_bars::digest(chords(snurra_chord_params())), QStringLiteral("87dfeea7dcd57cca"));
 	QCOMPARE(follower_bars::digest(chords(stabs)), QStringLiteral("84f7c00592d15604"));
 	QCOMPARE(follower_bars::digest(strokes(snurra_guitar_params())), QStringLiteral("02cbe8d55cb0139e"));
-	QCOMPARE(follower_bars::digest(strokes(picked)), QStringLiteral("b5c813c738168290"));
+	QCOMPARE(follower_bars::digest(strokes(picked)), QStringLiteral("6cc479c928b0d94d"));
 }
 #include "chord_test.moc"
 

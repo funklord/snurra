@@ -216,6 +216,16 @@ float snurra_bass_leaning(int pattern, int step) {
 	return leaning(PATTERNS[pattern].lean[step]);
 }
 
+bool snurra_riff_renewed(std::mt19937 &random, int64_t bar, int phrase, float memory, float each) {
+	constexpr int LINE = 8;
+	phrase = std::max(1, phrase);
+	if (bar % phrase != 0) return false;
+	const bool lines = memory >= 0.5f;
+	if (lines && bar % LINE != 0) return false;
+	std::uniform_real_distribution<float> chance(0.0f, 1.0f);
+	return chance(random) < (lines ? 1 - std::pow(1 - each, float(LINE) / float(phrase)) : each);
+}
+
 /* The riff's rhythm and parts from step `from` on, those before kept: a
  * whole bar, or the second half of an answering one. */
 void snurra_bass_composer::make_rhythm(riff_t &riff, const snurra_bass_beat beats[4], const snurra_bass_params &asked, int from) {
@@ -358,29 +368,31 @@ snurra_bass_bar snurra_bass_composer::compose(const snurra_bass_beat beats[4], i
 	riff_t &first_bar = m_riffs[0];
 	const bool moved = !first_bar.made || std::abs(asked.density - first_bar.density) > 0.04f || std::abs(asked.push - first_bar.push) > 0.1f ||
 	                   std::abs(asked.space - first_bar.space) > 0.1f;
-	/* Renewed whole at a phrase's start when memory lets go, and at once
-	 * when what makes its rhythm has moved. */
-	if (moved || (place == 0 && chance(m_random) < (1 - memory) * (1 - memory)))
+	/* Renewed whole when memory lets go, and at once when what makes its
+	 * rhythm has moved. */
+	if (snurra_riff_renewed(m_random, number, phrase, memory, (1 - memory) * (1 - memory)) || moved)
 		for (riff_t &one : m_riffs) one.made = false;
-	riff_t &riff = m_riffs[size_t(place)];
+	riff_t &kept = m_riffs[size_t(place)];
 	if (!m_riffs[0].made) make_rhythm(m_riffs[0], beats, asked);
 	const bool own = asked.pattern <= SNURRA_BASS_OWN || asked.pattern >= SNURRA_BASS_PATTERNS;
-	if (!riff.made) {
+	if (!kept.made) {
 		/* An answer: the first bar's first half, a second half its own. */
-		riff = m_riffs[0];
-		make_rhythm(riff, beats, asked, 8);
-	} else {
-		bool first = true;
-		for (int s = 0; s < 16; ++s) {
-			if (!riff.on[size_t(s)]) continue;
-			if (!first && chance(m_random) < 0.5f * (1 - memory)) riff.role[size_t(s)] = pick_role(s, asked);
-			first = false;
-		}
-		/* A pattern's draws varied as memory lets them, bar by bar. */
-		if (!own)
-			for (float &die : riff.dice)
-				if (chance(m_random) < 0.3f * (1 - memory)) die = chance(m_random);
+		kept = m_riffs[0];
+		make_rhythm(kept, beats, asked, 8);
 	}
+	/* Varied for this bar alone, and back to it: each change kept, the
+	 * riff wandered off and never came back. */
+	riff_t riff = kept;
+	bool opening = true;
+	for (int s = 0; s < 16; ++s) {
+		if (!riff.on[size_t(s)]) continue;
+		if (!opening && chance(m_random) < 0.5f * (1 - memory)) riff.role[size_t(s)] = pick_role(s, asked);
+		opening = false;
+	}
+	/* A pattern's draws varied as memory lets them, bar by bar. */
+	if (!own)
+		for (float &die : riff.dice)
+			if (chance(m_random) < 0.3f * (1 - memory)) die = chance(m_random);
 	/* The riff onto this bar's chords. */
 	const int lowest = std::clamp(asked.lowest, 28, 45);
 	auto root_note = [lowest](int pc) { return lowest + ((pc - lowest % 12) % 12 + 12) % 12; };

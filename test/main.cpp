@@ -37,6 +37,7 @@ int run_input_tests(int argc, char **argv);
 int run_onward_tests(int argc, char **argv);
 int run_chord_tests(int argc, char **argv);
 int run_voice_tests(int argc, char **argv);
+int run_pattern_tests(int argc, char **argv);
 int run_scan_tests(int argc, char **argv);
 int run_embed_tests(int argc, char **argv);
 int run_video_tests(int argc, char **argv);
@@ -212,6 +213,7 @@ int main(int argc, char **argv) {
 	if (qEnvironmentVariable("SNURRA_TEST_CLASS") == QLatin1String("drum")) return run_drum_tests(argc, argv);
 	if (qEnvironmentVariable("SNURRA_TEST_CLASS") == QLatin1String("chord")) return run_chord_tests(argc, argv);
 	if (qEnvironmentVariable("SNURRA_TEST_CLASS") == QLatin1String("voice")) return run_voice_tests(argc, argv);
+	if (qEnvironmentVariable("SNURRA_TEST_CLASS") == QLatin1String("pattern")) return run_pattern_tests(argc, argv);
 #endif
 #ifdef CONFIG_SNURRA_FX
 	if (qEnvironmentVariable("SNURRA_TEST_CLASS") == QLatin1String("sound_fx")) return run_sound_fx_tests(argc, argv);
@@ -241,13 +243,14 @@ int main(int argc, char **argv) {
 	const int drum = run_drum_tests(argc, argv);
 	const int chord = run_chord_tests(argc, argv);
 	const int voice = run_voice_tests(argc, argv);
+	const int pattern = run_pattern_tests(argc, argv);
 #else
-	const int bass = 0, drum = 0, chord = 0, voice = 0;
+	const int bass = 0, drum = 0, chord = 0, voice = 0, pattern = 0;
 #endif
 #ifdef CONFIG_SNURRA_FX
 	const int sound_fx = run_sound_fx_tests(argc, argv);
 #else
 	const int sound_fx = 0;
 #endif
-	return handover || codec || deck || embed || video || beats || scan || subtitles || estate || bass || drum || chord || sound_fx || headroom || input || onward || voice ? 1 : 0;
+	return handover || codec || deck || embed || video || beats || scan || subtitles || estate || bass || drum || chord || sound_fx || headroom || input || onward || voice || pattern ? 1 : 0;
 }

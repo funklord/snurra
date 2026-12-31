@@ -1,5 +1,6 @@
 #include "snurra/drum_follower.h"
 #include "snurra/arrange.h"
+#include "snurra/bass_follower.h"
 #include "snurra/fill.h"
 #include "snurra/fx.h"
 
@@ -175,20 +176,19 @@ snurra_drum_bar snurra_drum_composer::compose(const snurra_drum_beat beats[4], c
 	const int phrase = asked.phrase >= 4 ? 4 : asked.phrase >= 2 ? 2 : 1;
 	const int at = int(((bar % phrase) + phrase) % phrase);
 	const float memory = std::clamp(asked.memory, 0.0f, 1.0f);
-	/* A pattern kept, renewed at a phrase's start by 1 - memory, each bar
-	 * of it changed a little by the same. */
-	std::uniform_real_distribution<float> any(0.0f, 1.0f);
-	if (at == 0 && (!m_made[0] || any(m_random) >= memory)) {
+	/* A pattern kept, renewed at a phrase's start by 1 - memory; each bar
+	 * changes it a little by the same, for itself alone. */
+	if (at == 0 && (!m_made[0] || snurra_riff_renewed(m_random, bar, phrase, memory, 1 - memory))) {
 		for (int b = 0; b < 4; ++b) {
 			renew(m_leans[size_t(b)], 1);
 			m_made[size_t(b)] = true;
 		}
 	}
-	lean_t &lean = m_leans[size_t(at)];
 	if (!m_made[size_t(at)]) {
-		renew(lean, 1);
+		renew(m_leans[size_t(at)], 1);
 		m_made[size_t(at)] = true;
 	}
+	lean_t lean = m_leans[size_t(at)];
 	renew(lean, (1 - memory) * 0.3f);
 
 	/* What the track's drums do, each part against its own in the bar:

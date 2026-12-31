@@ -129,18 +129,18 @@ void snurra_chord_composer::make_rhythm(const snurra_bass_beat beats[4], const s
 }
 
 snurra_chord_bar snurra_chord_composer::compose(const snurra_bass_beat beats[4], const std::array<float, 4> &harmony, int key,
-                                                const snurra_chord_params &asked, int64_t) {
+                                                const snurra_chord_params &asked, int64_t bar_number) {
 	std::array<float, 12> whole{};
 	for (int b = 0; b < 4; ++b)
 		for (int pc = 0; pc < 12; ++pc) whole[size_t(pc)] += beats[b].chroma[size_t(pc)];
 	for (int b = 0; b < 4; ++b) m_chords[size_t(b)] = snurra_bass_chord_of(beats[b].chroma, key, asked.follow, whole);
-	/* The rhythm: renewed when what makes it has moved, or at a bar's
-	 * start as memory lets go; otherwise kept. */
+	/* The rhythm: renewed when what makes it has moved, or as memory lets
+	 * go; otherwise kept. */
 	const float memory = std::clamp(asked.memory, 0.0f, 1.0f);
 	std::uniform_real_distribution<float> chance(0.0f, 1.0f);
 	const int pattern = asked.pattern > SNURRA_CHORD_OWN && asked.pattern < SNURRA_CHORD_PATTERNS ? asked.pattern : int(SNURRA_CHORD_OWN);
 	const bool renew = m_density < 0 || std::abs(asked.density - m_density) > 0.04f || std::abs(asked.push - m_push) > 0.1f ||
-	                   chance(m_random) < (1 - memory) * (1 - memory);
+	                   snurra_riff_renewed(m_random, bar_number, 1, memory, (1 - memory) * (1 - memory));
 	if (renew) make_rhythm(beats, asked);
 	if (pattern != SNURRA_CHORD_OWN && (renew || !m_diced)) {
 		for (float &die : m_dice) die = chance(m_random);

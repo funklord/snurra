@@ -6207,7 +6207,7 @@ say what the line is to do, not which notes** -- the innovation asked for:
 | push (-1..1) | between the kicks, house's off-beat bass | on them, locked to the kick |
 | motion  | the root only | octaves, fifths, the third, the scale |
 | tension | chord tones | the scale, then approach notes into the next root |
-| memory  | a new phrase each time one ends | one phrase kept, carried through the chords |
+| memory  | a new phrase each time one ends | one phrase kept, carried through the chords (past the middle, let go only where eight bars begin: #patterns-judged) |
 | phrase  | one bar | two or four, each bar after the first answering it |
 | space   | over the track's own bass | only where it is quiet: an answer |
 | length  | short notes | held; past 0.9 tied and glided |
@@ -6708,12 +6708,19 @@ scratch" -- but a chord's first stroke where it moves always rings;
 **pick** at the right plays a note a stroke up and down the chord, an
 arpeggio; **length** chops a ringing stroke short or lets it ring;
 **swing** as the bass's and the drums'. The pattern and its mutes kept
-by **memory**. **The voice**: six Karplus-Strong strings -- a noise
-burst a period long running round a low pass -- strummed 6 ms apart, low
-to high down and the top three high to low up, a muted stroke struck
-and damped within a few periods, a string let go damped over some 30
+by **memory**. **The voice**: six Karplus-Strong strings -- a pluck
+a period long running round a low pass -- strummed 6 ms apart, low
+to high down and the top three high to low up, a note picked leaving the
+chord's others ringing (each was played on the lowest string and stopped
+the one before), a muted stroke struck and damped within a few periods, a string let go damped over some 30
 ms; then a **wah**, a band pass swept up by each stroke and falling back
 over 120 ms; **tone** and **attack** the pluck's brightness and edge.
+A pluck is the pulse a string drawn aside a sixth of the way along gives its
+pickup, with a pick's noise over it; only a muted stroke is noise alone.
+Until 2026-12-31 all were, as the plain Karplus-Strong has it, and the note
+itself was up to 12 times as loud at one pluck as at another; it is within
+1.15 now (`a_note_plucked_again_sounds_the_same`). What the loop holds is
+set to none to one side, the filters' own part counted.
 A string's period is a line of whole samples and an all pass for the rest
 of it: by whole samples alone the strings were up to 18 cents out above
 the middle of the neck, each its own way, and a chord of them sour
@@ -7186,8 +7193,9 @@ The first is always **the follower's own**, composed exactly as before
 there were others: the four composers are held to digests of what they
 composed before (`the_default_pattern_composes_as_before`,
 `the_default_patterns_compose_as_before`: eight bars from one seed over
-bars made by hand, several asks each, recorded from the code before the
-patterns), so a person's settings sound as they did. Every other
+bars made by hand, several asks each), so that no change to a pattern moves
+a person's settings unseen. The bass's and the drums' were recorded again
+when riffs were made to return (#patterns-judged). Every other
 pattern is a line of sixteen leanings in the source -- `X` sure, `x`
 likely, `o` possible, `.` rare, `-` hardly; 1, 0.7, 0.4, 0.15, 0.03 --
 and busy takes the steps leaning at least `0.85 - 0.9 * busy`: the sure
@@ -7276,6 +7284,88 @@ are the person's. Tested by `each_pattern_plays_its_own_places`,
 
 Not done: the voice follower has no patterns (its rhythm is its words');
 a pattern's roll or rest is not drawn differently by the follower view.
+
+### The patterns judged by the meter {#patterns-judged}
+
+Status:  settled 2026-12-31
+Decides: patterns-judged
+
+The holder, 2026-12-31, asked whether more followers were wanted: "We need to
+make the existing ones work better before we add more, possibly by using the
+catchiness evaluator to eliminate poor patterns  (beforehand during
+development or continuously)".
+
+**How they are judged** (`test/pattern_test.cpp`, by hand:
+`SNURRA_TEST_CLASS=pattern`, `SNURRA_PATTERN_FILES` a list of tunes). Each
+pattern plays along with a tune as its follower would, 9 dB under it, and
+the meter (catchiness, with the balance of #balance) rates the tune alone and
+with the part. One verdict says little -- it moves by 5 to 10 points from tune
+to tune -- so a knob is judged by pairs, the same tune and pattern with it and
+without, over 10 to 20 of 40 tunes for each pattern. The figures are means in
+points and their standard error.
+
+| | was | now | the difference |
+|---|---|---|---|
+| drums, ten patterns | -2.9 | -1.7 | +1.2 +-0.5 |
+| their breakbeat | -5.9 | -1.2 | +4.8 +-2.1 |
+| bass, seven patterns | -4.0 | -1.2 | +2.8 +-0.7 |
+| its dub, its reggae one drop | -1.0, -1.9 | +6.6, +2.8 | +7.6 +-2.4, +4.7 +-2.3 |
+| guitar, six patterns | -9.5 | -6.6 | +2.9 +-1.0 |
+| its arpeggio | -10.6 | -3.8 | +6.9 +-4.2 |
+| chords, seven patterns | | +1.5 | only their riff |
+
+**What was wrong was mostly not the patterns**, but what every pattern went
+through:
+
+- **A riff did not return.** Each bar's small change was kept, so a riff
+  wandered off for good, and it was thrown away on any bar at all. Now a
+  bar's changes are that bar's alone, and past the middle of `memory` a new
+  riff begins only where eight bars do (`snurra_riff_renewed`, the bass's,
+  the drums', the chords', the organ's and the guitar's), as likely by then
+  as it was before. Under the middle it is as restless as it was
+  (`a_riff_varied_comes_back_until_eight_bars_begin`,
+  `a_groove_varied_comes_back_until_eight_bars_begin`). The meter's own
+  gain from this alone was small: +0.4 +-0.3 the bass, nothing the drums.
+- **The bass followed too closely**: 0.5 for 0.8 (+2.9 +-0.9 over 0.8, and
+  0.6 only +1.2). A line that takes each beat's chord jumps where the
+  tune's harmony only passes.
+- **The drums followed too little**: 0.6 for 0.4 (+1.2 +-0.5). 0.8 gains
+  more (+2.0 +-0.6), but a pattern chosen is then hardly heard for the
+  tune's own, so it stays at what still sounds like the pattern.
+- **The guitar was a poor instrument, whatever it played**: its strings were
+  out of tune, no two plucks of a note sounded the same (#guitar-follower's
+  voice), and an arpeggio was played on one string, each note stopping the
+  one before. A string plucked to a shape gave +2.9 +-0.7 and took the
+  spectrum's fault from +0.2 dB to nothing; ringing under the notes after
+  it gave the arpeggio +2.7 +-2.0.
+
+These are the defaults only: a knob a person has moved stays where it was.
+
+**None was taken out.** The poorest are dembow (-6.4) and every pattern of the
+guitar's. Dembow loses it on groove, for being more syncopated
+than the meter likes best (0.27), which is what dembow is. **The guitar's
+loss is not a pattern's but that it is struck**: what it still loses is
+groove, 0.1 to 0.2 of it, and the chords, on the same harmony at the same
+level but swelling in, lose none. Its strokes are counted among the drums'.
+
+**What did not help**, so that it is not tried again: holding the
+key's chord throughout for the guitar (+0.3 +-0.6 at follow 0.5) and the
+chords (-0.1 +-0.9); the guitar's wah off (+0.4 +-0.3, not worth its
+sound), its tone darker, its attack softer (-0.2 +-0.1), shorter and more
+muted (0.0 +-0.6); the bass's memory at 0.9 (-0.1 to +0.2).
+Nor is the guitar better played sparser (density 0.15: -0.3 +-0.9; 0.25:
+-0.2 +-0.8) or accented on the beat (-0.1 +-0.1).
+
+**What the meter cannot judge**: a bass played late is rewarded, as
+syncopation, so timing is not to be set by it. It hears a part a semitone off
+(1 to 18 points).
+
+**Not done: choosing while it plays**, as the holder names too. There is
+something to choose: five riffs of the bass's drawn for the same tune lie 3.8
+points apart (their standard deviation, 38 tunes), the guitar's arpeggios 6.4,
+the drums' grooves only 1.1. How much of that is the riff and how much the
+meter is not known; a verdict wants some two minutes of sound, so what
+chooses has to be something quicker that agrees with it.
 
 ## 3h. Lyrics and the screen for the dancefloor {#lyrics-screen}
 

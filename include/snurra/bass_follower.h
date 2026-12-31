@@ -82,9 +82,19 @@ struct snurra_bass_chord {
 snurra_bass_chord snurra_bass_chord_of(const std::array<float, 12> &chroma, int key, float follow,
                                        const std::array<float, 12> &fallback);
 
+/*
+ * Whether a composer lets the riff it keeps go for a new one at `bar`, its
+ * chance `each` where its phrase of `phrase` bars begins. Past the middle
+ * of memory only where eight bars begin, as likely by then as it was bar
+ * by bar: a riff heard twice and dropped in the middle of the tune's own
+ * line never came to be one (project.md #patterns-judged). Under the
+ * middle at any phrase, as restless as it was asked to be.
+ */
+bool snurra_riff_renewed(std::mt19937 &random, int64_t bar, int phrase, float memory, float each);
+
 struct snurra_bass_params {
 	/* 0: the key's root throughout, a drone; 1: each beat's own chord. */
-	float follow = 0.8f;
+	float follow = 0.5f;
 	/* Notes a bar: 0 one, 1 every sixteenth. */
 	float density = 0.4f;
 	/* -1: between the kicks (house's off-beat bass); 0: anywhere; 1: on

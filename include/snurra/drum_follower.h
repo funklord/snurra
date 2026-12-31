@@ -58,7 +58,7 @@ using snurra_drum_bar = std::array<snurra_drum_step, 16>;
 struct snurra_drum_params {
 	/* 0: the follower's own groove; 1: the track's own drums' pattern,
 	 * where it hits, doubled. */
-	float follow = 0.4f;
+	float follow = 0.6f;
 	/* Hits a bar: 0 a kick and a snare; 1 every sixteenth's hat, a busy
 	 * kick and snare. */
 	float density = 0.4f;

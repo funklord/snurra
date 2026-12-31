@@ -145,8 +145,9 @@ private:
 class snurra_guitar_voice {
 public:
 	snurra_guitar_voice();
-	/* A stroke: `notes` low to high, strummed down or up, or `dead`. */
-	void stroke(const int *notes, int count, bool up, bool dead, float velocity, int rate);
+	/* A stroke: `notes` low to high, strummed down or up, or `dead`; or
+	 * the one of them picked, `only`, the chord's others ringing on. */
+	void stroke(const int *notes, int count, bool up, bool dead, float velocity, int rate, int only = -1);
 	void release();
 	void render_add(float *out, int frames, int rate, const snurra_guitar_params &sound);
 	bool sounding() const;

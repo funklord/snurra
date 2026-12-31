@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numeric>
 
 #include "snurra/chord_follower.h"
 
@@ -116,15 +117,14 @@ void snurra_guitar_composer::make_pattern(const snurra_bass_beat beats[4], const
 }
 
 snurra_guitar_bar snurra_guitar_composer::compose(const snurra_bass_beat beats[4], const std::array<float, 4> &harmony, int key,
-                                                  const snurra_guitar_params &asked, int64_t) {
+                                                  const snurra_guitar_params &asked, int64_t bar_number) {
 	std::array<float, 12> whole{};
 	for (int b = 0; b < 4; ++b)
 		for (int pc = 0; pc < 12; ++pc) whole[size_t(pc)] += beats[b].chroma[size_t(pc)];
 	for (int b = 0; b < 4; ++b) m_chords[size_t(b)] = snurra_bass_chord_of(beats[b].chroma, key, asked.follow, whole);
 	const float memory = std::clamp(asked.memory, 0.0f, 1.0f);
-	std::uniform_real_distribution<float> chance(0.0f, 1.0f);
 	if (m_density < 0 || std::abs(asked.density - m_density) > 0.04f || std::abs(asked.push - m_push) > 0.1f ||
-	    chance(m_random) < (1 - memory) * (1 - memory))
+	    snurra_riff_renewed(m_random, bar_number, 1, memory, (1 - memory) * (1 - memory)))
 		make_pattern(beats, asked);
 	const int pattern = asked.pattern > SNURRA_GUITAR_OWN && asked.pattern < SNURRA_GUITAR_PATTERNS ? asked.pattern : int(SNURRA_GUITAR_OWN);
 	std::array<bool, 16> on = m_on;
@@ -216,6 +216,9 @@ snurra_guitar_bar snurra_guitar_composer::compose(const snurra_bass_beat beats[4
 		while (next < 16 && !bar[size_t(next)].on) ++next;
 		const int gap = next - s;
 		bar[size_t(s)].steps = bar[size_t(s)].dead ? 0.25f : std::max(0.25f, float(gap) * std::max(0.1f, length));
+		/* A note picked rings on under the ones after it, the longer the
+		 * further: an arpeggio is a chord, and not a line. */
+		if (bar[size_t(s)].string >= 0) bar[size_t(s)].steps = float(gap) * (1 + 3 * length);
 		/* A skank's chop and a palm-muted power chord are short. */
 		if (pattern == SNURRA_GUITAR_SKANK || pattern == SNURRA_GUITAR_POWER) bar[size_t(s)].steps = std::min(bar[size_t(s)].steps, 0.75f);
 	}
@@ -227,6 +230,8 @@ snurra_guitar_bar snurra_guitar_composer::compose(const snurra_bass_beat beats[4
 namespace {
 constexpr double TAU = 6.283185307179586;
 double midi_hz(double note) { return 440.0 * std::pow(2.0, (note - 69.0) / 12.0); }
+/* How much of the next sample a string's low pass takes, round its loop. */
+float blend_of(float bright) { return 0.5f - 0.15f * (1 - bright); }
 }
 
 snurra_guitar_voice::snurra_guitar_voice() {
@@ -234,38 +239,71 @@ snurra_guitar_voice::snurra_guitar_voice() {
 }
 
 void snurra_guitar_voice::excite(string_t &one, float velocity, bool dead, float bright, float attack) {
-	/* A burst of noise the period long: low passed by tone, smoothed by a
-	 * soft attack -- a pick's edge, or a thumb's. */
-	float smooth = 0, sum = 0;
-	const float keep = 1 - (0.2f + 0.75f * bright);
-	for (int i = 0; i < one.length; ++i) {
+	const auto white = [this] {
 		m_noise = m_noise * 1664525u + 1013904223u;
-		const float white = float(int32_t(m_noise)) / 2147483648.0f;
-		smooth = keep * smooth + (1 - keep) * white;
-		one.line[size_t(i)] = velocity * (attack * white * 0.5f + (1 - attack * 0.5f) * smooth) * (dead ? 0.6f : 1.0f);
-		sum += one.line[size_t(i)];
+		return float(int32_t(m_noise)) / 2147483648.0f;
+	};
+	const float keep = 1 - (0.2f + 0.75f * bright);
+	if (dead) {
+		/* A scratch: noise, low passed by tone, a pick's edge over it. */
+		float smooth = 0;
+		for (int i = 0; i < one.length; ++i) {
+			const float drawn = white();
+			smooth = keep * smooth + (1 - keep) * drawn;
+			one.line[size_t(i)] = 0.6f * velocity * (attack * drawn * 0.5f + (1 - attack * 0.5f) * smooth);
+		}
+	} else {
+		/* A string drawn aside a sixth of the way along and let go, as its
+		 * pickup hears it: a pulse that wide, whose harmonics fall off as a
+		 * string's do and are the same at each pluck but for the hand,
+		 * which is never at quite the same place. Of noise alone each
+		 * pluck of a note had a sound of its own, some with next to
+		 * nothing of the note itself. Then a pick's edge over it. */
+		const float place = 0.17f + 0.02f * white();
+		const int until = std::max(1, int(place * float(one.length)));
+		float smooth = 0, power = 0;
+		for (int round = 0; round < 2; ++round)   /* once for where the low pass stands as it comes round */
+			for (int i = 0; i < one.length; ++i) {
+				smooth = keep * smooth + (1 - keep) * (i < until ? 1 - place : -place);
+				if (round > 0) one.line[size_t(i)] = smooth;
+			}
+		for (int i = 0; i < one.length; ++i) power += one.line[size_t(i)] * one.line[size_t(i)];
+		const float loud = velocity * 0.35f / std::sqrt(power / float(one.length) + 1e-9f);
+		for (int i = 0; i < one.length; ++i) one.line[size_t(i)] = loud * one.line[size_t(i)] + 0.2f * velocity * attack * white();
 	}
-	/* No string stands to one side of where it swings: what the noise has
-	 * of that ran round as long as the note did. */
-	for (int i = 0; i < one.length; ++i) one.line[size_t(i)] -= sum / float(one.length);
+	/* No string stands to one side of where it swings: what the pluck has
+	 * of that would run round as long as the note does. What the loop holds
+	 * is its line and what its low pass and its all pass have in hand. */
 	one.at = 0;
-	one.passed = one.given = 0;
+	one.passed = one.given = one.line[size_t(one.length - 1)];
+	const float held = std::accumulate(one.line.begin(), one.line.begin() + one.length, 0.0f) - blend_of(bright) * one.line[0] +
+	                   (one.given - one.pass * one.passed) / (1 + one.pass);
+	const float aside = held / one.period;
+	for (int i = 0; i < one.length; ++i) one.line[size_t(i)] -= aside;
+	one.passed -= aside;
+	one.given -= aside;
 	one.dead = dead;
 	one.level = velocity;
 }
 
-void snurra_guitar_voice::stroke(const int *notes, int count, bool up, bool dead, float velocity, int rate) {
+void snurra_guitar_voice::stroke(const int *notes, int count, bool up, bool dead, float velocity, int rate, int only) {
 	if (rate <= 0 || count <= 0) return;
+	if (only >= count) only = -1;
 	/* An upstroke catches the top strings: three at most. */
-	const int from = up ? std::max(0, count - 3) : 0;
+	const int from = up && only < 0 ? std::max(0, count - 3) : 0;
 	const int strung = std::min(STRINGS, count - from);
 	/* The strum: a string every 6 ms, low to high down, high to low up. */
 	const int apart = int(0.006 * rate);
 	for (int i = 0; i < strung; ++i) {
 		string_t &one = m_strings[size_t(i)];
-		const int note = notes[from + i];
-		one.period = std::clamp(float(rate / midi_hz(note)), 3.0f, float(LONGEST - 2));
-		one.wait = (up ? strung - 1 - i : i) * apart;
+		const float period = std::clamp(float(rate / midi_hz(notes[from + i])), 3.0f, float(LONGEST - 2));
+		if (only >= 0 && i != only) {
+			/* Not picked: rings on, unless it is a note of the chord before. */
+			if (std::abs(one.period - period) > 0.001f * period) one.loss = 0.9f;
+			continue;
+		}
+		one.period = period;
+		one.wait = only >= 0 ? 0 : (up ? strung - 1 - i : i) * apart;
 		one.pluck = velocity;
 		one.dead = dead;
 	}
@@ -292,7 +330,7 @@ void snurra_guitar_voice::render_add(float *out, int frames, int rate, const snu
 	 * the top of the neck; a muted one gone in a few periods. */
 	const float ring = 0.9965f + 0.002f * bright;
 	const float env_fall = std::exp(-1.0f / (0.12f * float(rate)));
-	const float blend = 0.5f - 0.15f * (1 - bright);
+	const float blend = blend_of(bright);
 	for (int i = 0; i < frames; ++i) {
 		float left = 0, right = 0, mono = 0;
 		for (string_t &one : m_strings) {
@@ -453,12 +491,11 @@ std::array<uint32_t, 16> snurra_guitar_follower::compose(int64_t bar, const lead
 void snurra_guitar_follower::play(uint32_t word, int rate, int transpose, double at) {
 	const snurra_guitar_step got = unpack(word);
 	std::vector<int> notes = got.notes();
-	if (got.string >= 0 && got.string < int(notes.size())) notes = { notes[size_t(got.string)] };
 	int moved[6];
 	int count = 0;
 	for (int n : notes)
 		if (count < 6) moved[count++] = n + transpose;
-	m_voice.stroke(moved, count, got.up, got.dead, got.velocity, rate);
+	m_voice.stroke(moved, count, got.up, got.dead, got.velocity, rate, got.string);
 	m_ring_end = at + got.steps;
 }
 

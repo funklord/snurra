@@ -8,6 +8,7 @@
 #include <QtTest>
 
 #include <cmath>
+#include <map>
 #include <set>
 
 #include "snurra/bass_follower.h"
@@ -89,6 +90,7 @@ private slots:
 	void push_puts_the_notes_between_the_kicks_or_on_them();
 	void memory_keeps_a_riff_and_carries_it_through_the_chords();
 	void a_phrase_of_two_bars_answers_its_first();
+	void a_riff_varied_comes_back_until_eight_bars_begin();
 	void tension_strays_from_the_chord_and_leads_into_the_next();
 	void space_leaves_room_for_the_tracks_own_bass();
 	void length_held_past_ninety_percent_ties_and_glides();
@@ -394,6 +396,49 @@ void bass_test::memory_keeps_a_riff_and_carries_it_through_the_chords() {
 }
 
 /*
+ * What a bar changes of the riff is that bar's alone, and past the middle
+ * of memory another riff begins only where eight bars do: the rhythm
+ * moves on no other bar, and most bars of eight are the riff itself. Each
+ * change was kept once, and the riff wandered off.
+ */
+void bass_test::a_riff_varied_comes_back_until_eight_bars_begin() {
+	const int am[4] = { 57, 57, 57, 57 };
+	const bool minor[4] = { true, true, true, true };
+	snurra_bass_beat beats[4];
+	bar_of(beats, am, minor);
+	snurra_bass_params asked;
+	asked.motion = 0.8f;
+	asked.memory = 0.8f;
+	int moved = 0, lines = 0, itself = 0;
+	for (uint32_t seed = 1; seed <= 10; ++seed) {
+		snurra_bass_composer composer(seed);
+		QString rhythm;
+		std::map<QString, int> line;
+		for (int64_t bar = 0; bar < 64; ++bar) {
+			const snurra_bass_bar notes = composer.compose(beats, -1, asked, bar);
+			QString on, all;
+			for (const snurra_bass_step &step : notes) {
+				on += step.on ? QLatin1Char('x') : QLatin1Char('.');
+				all += step.on ? QString::number(step.pitch) + QLatin1Char(' ') : QStringLiteral(". ");
+			}
+			if (bar > 0 && on != rhythm) {
+				++moved;
+				QVERIFY2(bar % 8 == 0, qPrintable(QStringLiteral("another rhythm at bar %1").arg(bar)));
+			}
+			rhythm = on;
+			++line[all];
+			if (bar % 8 != 7) continue;
+			++lines;
+			itself += std::max_element(line.begin(), line.end(), [](const auto &a, const auto &b) { return a.second < b.second; })->second;
+			line.clear();
+		}
+	}
+	QVERIFY2(moved > 5, qPrintable(QStringLiteral("%1 new riffs in %2 lines").arg(moved).arg(lines)));
+	qInfo("%d new riffs in %d lines of eight, %.1f bars of eight the riff itself", moved, lines, double(itself) / lines);
+	QVERIFY2(itself > 4.5 * lines, qPrintable(QStringLiteral("%1 bars of eight the riff itself").arg(double(itself) / lines)));
+}
+
+/*
  * A phrase of two bars kept wholly: bars 0, 1, 2, 3 play A, B, A, B; B
  * opens as A does and ends its own way -- in some of twenty seeds, at
  * least, a second half that differs.
@@ -442,6 +487,7 @@ void bass_test::tension_strays_from_the_chord_and_leads_into_the_next() {
 	snurra_bass_beat beats[4];
 	bar_of(beats, roots, minor);
 	snurra_bass_params asked;
+	asked.follow = 0.8f;   /* each beat's own chord, which these are counted from */
 	asked.density = 1;
 	asked.motion = 1;
 	asked.memory = 0;
@@ -764,7 +810,8 @@ void bass_test::the_bass_and_the_drums_keep_one_bar_between_them() {
 	bass.follow(lead);
 	bass.set_on(true);
 	QTRY_VERIFY_WITH_TIMEOUT(bass.bar_now() >= 0, 5000);
-	QTest::qWait(500);
+	QTRY_COMPARE_WITH_TIMEOUT(bass.one(), 1, 5000);
+	QTest::qWait(500);   /* and stays */
 	QCOMPARE(bass.one(), 1);
 	QCOMPARE(drums.one(), 1);
 	/* Pressed on the bass a beat on: the drums' too. */
@@ -937,7 +984,8 @@ int run_bass_tests(int argc, char **argv) {
 
 /*
  * The line as the default pattern composes it, bar by bar, held to what it
- * composed before there were patterns to choose from: a person's settings
+ * composed before there were patterns to choose from -- all of them again
+ * since its riff returns and it follows less (2026-12-31): a person's settings
  * sound as they did. Three asks -- as made, funk's touches, a drone --
  * eight bars each from one seed, over a pattern of chords made by hand.
  */
@@ -976,8 +1024,8 @@ void bass_test::the_default_pattern_composes_as_before() {
 	drone.density = 0.1f;
 	drone.push = 0.5f;
 	const QString made = composed(snurra_bass_params()), funky = composed(funk), droned = composed(drone);
-	QCOMPARE(follower_bars::digest(made), QStringLiteral("fb413c82221de882"));
-	QCOMPARE(follower_bars::digest(funky), QStringLiteral("10b4591a6b95aeb9"));
-	QCOMPARE(follower_bars::digest(droned), QStringLiteral("2bac0267b966880e"));
+	QCOMPARE(follower_bars::digest(made), QStringLiteral("3ba50b2c33d3437f"));
+	QCOMPARE(follower_bars::digest(funky), QStringLiteral("c308ef52dc1a7203"));
+	QCOMPARE(follower_bars::digest(droned), QStringLiteral("c0e1909cc1beb6c2"));
 }
 #include "bass_test.moc"
