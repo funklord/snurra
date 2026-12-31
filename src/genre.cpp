@@ -426,11 +426,12 @@ snurra_genre_found snurra_find_genre(const snurra_heard_traits &heard) {
 }
 
 namespace {
-/* GENRE_BANDS, _TEMPO, _STRIKES, _HIDDEN, _SECOND, _CLASSES, _NAMES; _MEAN, _SCALE; _IN,
+/* GENRE_BANDS, _TEMPO, _STRIKES, _SHARP, _HIDDEN, _SECOND, _CLASSES, _NAMES; _MEAN, _SCALE; _IN,
  * _MID, _OUT and each one's _BIAS; _WIDE_FROM, _FAMILY_FROM. */
 #include "genre_weights.inc"
 static_assert(GENRE_BANDS * 5 == int(std::tuple_size<decltype(snurra_bands_heard::raw)>::value), "the genre's network hears what the year's pass gives");
 static_assert(GENRE_STRIKES == int(std::tuple_size<decltype(snurra_strikes_heard::raw)>::value), "and what the strikes' pass gives");
+static_assert(GENRE_SHARP == int(std::tuple_size<decltype(snurra_strikes_heard::sharp)>::value), "all of it");
 
 /* From how much over the next this wide kind is named (genre_train.py). */
 double wide_from(const QString &wide) {
@@ -479,9 +480,9 @@ snurra_genre_found snurra_genre_of_bands(const snurra_bands_heard &bands, double
 	}();
 	/* The bands, then the tempo as genre_train.py gives it: its octave's
 	 * log, and where it falls within one as a turn, which a tempo read at
-	 * half or twice leaves alike; then what is struck on each beat. What is
-	 * not known, as the taught's mean. */
-	constexpr int WIDTH = 5 * GENRE_BANDS + GENRE_TEMPO + GENRE_STRIKES;
+	 * half or twice leaves alike; then what is struck on each beat, and how
+	 * sharply it moves. What is not known, as the taught's mean. */
+	constexpr int WIDTH = 5 * GENRE_BANDS + GENRE_TEMPO + GENRE_STRIKES + GENRE_SHARP;
 	double given[WIDTH];
 	for (int i = 0; i < 5 * GENRE_BANDS; ++i) given[i] = double(bands.raw[size_t(i)]);
 	constexpr int AT = 5 * GENRE_BANDS;
@@ -498,6 +499,10 @@ snurra_genre_found snurra_genre_of_bands(const snurra_bands_heard &bands, double
 		for (int i = 0; i < GENRE_STRIKES; ++i) given[AT + GENRE_TEMPO + i] = double(strikes->raw[size_t(i)]);
 	else
 		qCDebug(genre_log, "what is struck on its beats not known: heard without");
+	if (strikes && strikes->sharp_known)
+		for (int i = 0; i < GENRE_SHARP; ++i) given[AT + GENRE_TEMPO + GENRE_STRIKES + i] = double(strikes->sharp[size_t(i)]);
+	else
+		qCDebug(genre_log, "how sharply it moves not known: heard without");
 	double heard[WIDTH];
 	for (int i = 0; i < WIDTH; ++i) heard[i] = std::clamp((given[i] - double(GENRE_MEAN[i])) / double(GENRE_SCALE[i]), -4.0, 4.0);
 	if (genre_log().isDebugEnabled()) {

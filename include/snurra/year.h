@@ -44,12 +44,15 @@ snurra_bands_heard snurra_hear_bands(snurra_source &source, int rate, const std:
 /* The same of a sound that goes on -- what a set sends out -- put in as
  * it comes, mono: the numbers of its last seconds, and no more kept than
  * asked for. One thread's. */
+constexpr int SNURRA_BAND_HOP = 1024;
 class snurra_band_ear {
 public:
 	snurra_band_ear(int rate, double keep_s);
 	void put(const float *mono, size_t frames);
 	void forget();
 	snurra_bands_heard heard() const;
+	/* Each band's energy, frame by frame, SNURRA_BAND_HOP of sound apart. */
+	const std::vector<std::vector<float>> &frames() const { return m_bands; }
 
 private:
 	int m_rate;

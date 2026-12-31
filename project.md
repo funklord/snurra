@@ -7853,7 +7853,7 @@ a version for each way, raised when it would come out differently.
 | lyrics | lyrics | the file; in full, stems | a file beside it, its tags | Whisper; asked for |
 | catchiness | catchy | repeats, key, voice, lyrics | from those | from those |
 | year | year | the file | the two pieces | all of it |
-| strikes | strikes | the file, beats, year (its parts) | - | all of it, and each part's (#genre) |
+| strikes | strikes | the file; beats and year (its parts) where they are | - | all of it, and each part's (#genre) |
 | genre | genre | year (its bands), beats, strikes | from those | from those, and each part's (#genre) |
 | energy | energy | year (its bands), loudness, beats, repeats | from those | from those, and each part's (#energy) |
 
@@ -8733,7 +8733,7 @@ taught.
 The families were first asked to be right 85 times in 100: 42% of the
 holder's tunes named, 63% as the tag, less certain than before; so 90.
 
-The network is 256 and then 64 hidden now (384 and 64 since the strikes,
+The network is 256 and then 64 hidden now (512 and 64 since the strikes,
 below), taught with a rate that falls to nothing over its ten passes: so
 taught, the wider one is no longer worse on the holder's tunes. Tried and
 not taken, all of it taught, 192 and 64 hidden where not said (a family
@@ -8786,13 +8786,12 @@ third. Over all of it the 28 correlate from 0.61 to 0.96 (most by 0.8 to
 of those tunes against 34, chosen alike from each family; the error 2).
 
 It is **a step of its own** (`strikes`, in full only), after the beats: it
-reads the sound once more, under 4 s a tune on this machine at load 70, and
-nothing kept is thrown away for it. A tune scanned before is named again at
-once by the new network without it, and once more when it comes. One
-recording in three is taught without, so a tune with no beat found (18% of
-the holder's tagged ones), a glance and what comes in live, which have none,
-are heard as well as before. A part of a tune (#sound-parts) has its own
-strikes.
+reads the sound once more, some 2.5 s of one processor for a tune of four
+minutes with what is below, and nothing kept is thrown away for it. A tune
+scanned before is named again at once by the new network without it, and
+once more when it comes. One recording in three is taught without, so a
+glance and what comes in live, which have none, are heard as well as before.
+A part of a tune (#sound-parts) has its own strikes.
 
 Judged on the validation half, the same recordings for all three, errors by
 whole albums drawn again 200 times:
@@ -8827,19 +8826,70 @@ tunes, which the dataset's own disco does not bear out. Named of its own
 accord: a family for 30.1% (26.6), as the tag 70.0% (71.1); a wide kind for
 61.7% (59.5), 87.3% as the tag (87.4).
 
-It is taught on the graphics card since, with PyTorch (the separator's Python has
-it): under ten minutes and 5 GB of it. By numpy on the loaded machine a tenth
-of the recordings took 209 s a pass.
+It is taught on the graphics card since, with PyTorch (the separator's
+Python has it): under ten minutes and 5 GB of it. By numpy on the loaded
+machine a tenth of the recordings took 209 s a pass.
 
 Tried besides: 256 hidden, a family right 68.9% with the strikes; none held
 back while teaching, which cost the holder's tunes 4 points while three in
 four of them lacked them; a number saying whether they are known, nothing.
-**What is next, and measured**: the Bark bands' second difference, its
-spread and each band's highest, with the onset rate, taught beside the
-strikes give another point (a family right 70.0% against 68.9 at 256 hidden,
-the mean 49.3 against 48.1, the wide kind 73.3 against 72.5), and are the
-year pass's to keep. The onset rate alone gave 0.3 on a fifth of the taught,
-too little to scan for.
+
+**And how sharply it moves** (the same day), in the same pass: of each of
+the 27 Bark bands, frame by frame, how much its change from one frame to the
+next turns about, that turning's spread, and its loudest frame, each against
+the band's mean; and how many things begin in a second, as Essentia's
+OnsetRate counts them. 82 numbers (`genre_features.py --sharp`,
+`features/*.sharp`), which need no beat, so the tunes with none found (18%
+of the holder's tagged ones) have these. The year step has the same bands
+and could have kept them, but hearing it anew costs a library hours, and the
+strikes step was in no release yet: a library is read once for all of it.
+Against Essentia's own extractor on 187 of the holder's tunes each of the 82
+correlates by 0.998 or better but for the topmost band's (0.97 to 0.999),
+and the onset rate is the same to a thousandth.
+
+Judged as above, but **each the mean of three networks taught from other
+beginnings**, as one network's rare families move by two points from the
+next's; errors by albums:
+
+| | strikes, 384 hidden | with how sharply, 512 | gain |
+|---|---|---|---|
+| wide kind right when made to answer | 72.7% | 73.6% | 1.0 +-0.05 |
+| the same, the mean over the kinds | 61.9% | 63.3% | 1.5 +-0.1 |
+| wide kinds named at 90% right, one margin for all | 58.8% | 60.9% | 2.1 +-0.2 |
+| family right when made to answer | 69.2% | 70.3% | 1.1 +-0.06 |
+| the same, the mean over the families | 48.5% | 49.7% | 1.2 +-0.15 |
+| families named at 90% right | 54.2% | 56.5% | 2.3 +-0.15 |
+| subgenre, told its family | 69.4% | 70.5% | 1.2 +-0.1 |
+
+World gains 5 (+-0.8), Soundtrack 4 (0.5), Funk 4 (1.5), Ambient 3 (0.6),
+Electronica 3 (0.8), Blues 2 (0.4); House, Techno, Breakbeat, Drum and Bass,
+UK Garage and Dubstep nothing beyond the error, Trance loses 0.6 (0.45) and
+Hardcore 2.7 (+-1.4, 1.5 between beginnings). With neither the strikes nor
+these it is right as often as the network before was without strikes (67.8%
+both); with these and no beat 69.1%.
+
+On the holder's tagged tunes, five such networks against four: the family
+45.4 to 45.7% (+-0.3), the mean over the families 35.9 to 36.8 (0.3), the
+wide kind 74.2 to 74.6 (0.2). Soundtrack gains 8 (3), Disco 6 (2); Rock
+loses 3.5 (1.6), back to where it was without the strikes. These are 21
+families looked at together, so of the smaller moves some are chance. The
+one in use, by itself, is no better there than the one it replaces: the
+family 45.4% for 45.7 (+-0.55), the wide kind 74.5 for 74.0 (0.4); named of
+its own accord, a family for 34.0% (30.1 before), as the tag 71.2% (70.0),
+and a wide kind for 65.2% (61.7), 87.0% as the tag (87.3).
+
+**The strikes did cost Disco there**, and it was no one network's chance:
+24.5% of its 98 tunes told without the strikes, 15.6 with them (-9 +-3),
+22.0 with how sharply it moves too. The dataset's disco moved the other way.
+
+Tried: 384 hidden, 0.25 less of the family and of the mean 0.3, and the
+glance's 0.2 below the network before; 256, 0.6 less; the strikes alone with
+512, 0.2 more than with 384, so it is the numbers and not the width. Without
+the onset rate a family right 0.15 less and, with no beat, 0.3; it stays,
+since the pass is made anyway. Held back from one in five in place of one in
+three, 0.2 more with everything known and 0.4 less with nothing (one network
+each). All of it was chosen on the half it is judged on, by differences
+larger than its errors.
 
 What limits it still is the labels, whose sources agree on a family 65 to 76
 times in 100, and how little electronic music there is among them.

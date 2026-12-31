@@ -7,10 +7,10 @@ its sources say of each recording (project.md #genre).
 
 DATA_DIR holds the dataset's label files (*-train.tsv.bz2 and
 *-validation.tsv.bz2 of discogs, lastfm, tagtraum) and features/*.bin and
-*.bpm and *.strikes from genre_features.py. Each source's labels are put onto snurra's
-taxonomy (src/genre.cpp, read for its names, aliases and wide kinds,
-spellings to letters only: "deephouse" is "deep house"; LABELS below for
-those that mean another thing there).
+*.bpm, *.strikes and *.sharp from genre_features.py. Each source's labels
+are put onto snurra's taxonomy (src/genre.cpp, read for its names, aliases
+and wide kinds, spellings to letters only: "deephouse" is "deep house";
+LABELS below for those that mean another thing there).
 
 The network answers at three levels, each a sum of its outputs: the wide
 kind ("Electronic"), a family of it, an entry of that. Each is taught what
@@ -20,9 +20,10 @@ weight; the entry, within its family, where two sources agree on one or
 one alone names it. A recording known only as "electronic" is taught as
 that and no more.
 
-What is struck on each beat (strikes.h) is held back from one recording in
-three as it is taught, the numbers' mean in its place, which is what a tune
-with no beat found, or not yet heard for it, is asked with.
+What the strikes step hears (strikes.h) is held back from some as it is
+taught, the numbers' mean in its place: all of it from NEITHER of them, as a
+glance and what comes in live are asked, and what is struck on each beat
+from NO_BEAT more, as a tune with no beat found is.
 
 Teaching wants PyTorch, on the GPU where there is one (demucs' own Python
 has it); judging a network only numpy.
@@ -52,7 +53,8 @@ BANDS = 27
 WIDTH = 5 * BANDS
 TEMPO = 3
 STRIKES = 28
-WITHOUT = 1 / 3
+SHARP = 82
+NEITHER, NO_BEAT = 1 / 3, 0.1
 
 
 def letters(text):
@@ -229,29 +231,31 @@ def tempo_numbers(bpm):
 
 
 def features(data, quick):
-	"""Each recording's 135 numbers, its tempo's three and its strikes, and
-	where it is. One without a tempo is left out, rather than taught one; one
-	without strikes has none, not a number each."""
+	"""Each recording's 135 numbers, its tempo's three, its strikes and how
+	sharply it moves, and where it is. One without a tempo is left out, rather
+	than taught one; one without strikes has none, not a number each."""
 	files = sorted(glob.glob(os.path.join(data, "features", "*.bin")))
 	if quick:
 		files = files[:1] + files[-1:]
 	kind = np.dtype([("id", "V16"), ("x", "<f4", (WIDTH,))])
 	of_bpm = np.dtype([("id", "V16"), ("bpm", "<f4")])
-	of_strikes = np.dtype([("id", "V16"), ("x", "<f4", (STRIKES,))])
 	numbers, index = [], {}
+
+	def beside(f, ending, width, ids):
+		of = np.fromfile(f[: -len(".bin")] + ending, dtype=np.dtype([("id", "V16"), ("x", "<f4", (width,))]))
+		row_of = {i.tobytes(): n for n, i in enumerate(of["id"])}
+		at = np.array([row_of.get(i, -1) for i in ids])
+		return np.where(at[:, None] >= 0, of["x"][at], np.nan).astype(np.float32)
+
 	for f in files:
 		every = np.fromfile(f, dtype=kind)
 		bpm_of = {r["id"].tobytes(): float(r["bpm"]) for r in np.fromfile(f[: -len(".bin")] + ".bpm", dtype=of_bpm)}
-		struck = np.fromfile(f[: -len(".bin")] + ".strikes", dtype=of_strikes)
-		row_of = {i.tobytes(): n for n, i in enumerate(struck["id"])}
 		ids = [i.tobytes() for i in every["id"]]
 		keep = np.array([i in bpm_of for i in ids])
-		at = np.array([row_of.get(i, -1) for i in ids if i in bpm_of])
-		strikes = np.where(at[:, None] >= 0, struck["x"][at], np.nan).astype(np.float32)
-		numbers.append(np.concatenate([every["x"][keep], tempo_numbers([bpm_of[i] for i in ids if i in bpm_of]), strikes], axis=1))
+		ids = [i for i in ids if i in bpm_of]
+		numbers.append(np.concatenate([every["x"][keep], tempo_numbers([bpm_of[i] for i in ids]), beside(f, ".strikes", STRIKES, ids), beside(f, ".sharp", SHARP, ids)], axis=1))
 		for i in ids:
-			if i in bpm_of:
-				index[uuid.UUID(bytes=i).hex] = len(index)
+			index[uuid.UUID(bytes=i).hex] = len(index)
 	return np.concatenate(numbers), index
 
 
@@ -332,7 +336,9 @@ def teach(x, told, tax, given):
 		for start in range(0, len(keep), batch):
 			at = order[start:start + batch]
 			z = taught[at]
-			z[torch.rand(len(at), device=on) < WITHOUT, WIDTH + TEMPO:] = 0
+			held = torch.rand(len(at), device=on)
+			z[held < NEITHER + NO_BEAT, WIDTH + TEMPO:WIDTH + TEMPO + STRIKES] = 0
+			z[held < NEITHER, WIDTH + TEMPO + STRIKES:] = 0
 			for k, (w, b) in enumerate(layers):
 				z = z @ w.T + b
 				if k + 1 < len(layers):
@@ -424,8 +430,10 @@ def judge_store(path, net, tax, wide_from, family_from):
 		if len(bands) != WIDTH or (len(found) != 1 and not electronic):
 			continue
 		bpm = kept.get("beats", {}).get("value", {}).get("bpm") or 0
-		struck = kept.get("strikes", {}).get("value", {}).get("strikes", [])
-		numbers.append(np.concatenate([bands, tempo_numbers(bpm) if 30 < bpm < 300 else np.full(TEMPO, np.nan), struck if len(struck) == STRIKES else np.full(STRIKES, np.nan)]))
+		step = kept.get("strikes", {}).get("value", {})
+		beside = [step.get(what, []) for what in ("strikes", "sharp")]
+		beside = [of if len(of) == width else np.full(width, np.nan) for of, width in zip(beside, (STRIKES, SHARP))]
+		numbers.append(np.concatenate([bands, tempo_numbers(bpm) if 30 < bpm < 300 else np.full(TEMPO, np.nan), *beside]))
 		families.append(-1 if electronic else found.pop())
 		wides.append(tax.wides.index("Electronic") if electronic else int(tax.wide_at[tax.families[families[-1]]]))
 	if not numbers:
@@ -439,7 +447,7 @@ def write(target, net, tax, wide_from, family_from):
 	(first, second, last) = net.layers
 	with open(target, "w") as out:
 		out.write("/* The network genre.cpp asks, as taught (project.md #genre): made by\n * tool/genre_train.py, not written. */\n")
-		out.write(f"constexpr int GENRE_BANDS = {BANDS}, GENRE_TEMPO = {TEMPO}, GENRE_STRIKES = {STRIKES}, GENRE_HIDDEN = {len(first[1])}, GENRE_SECOND = {len(second[1])}, GENRE_CLASSES = {len(tax.names)};\n")
+		out.write(f"constexpr int GENRE_BANDS = {BANDS}, GENRE_TEMPO = {TEMPO}, GENRE_STRIKES = {STRIKES}, GENRE_SHARP = {SHARP}, GENRE_HIDDEN = {len(first[1])}, GENRE_SECOND = {len(second[1])}, GENRE_CLASSES = {len(tax.names)};\n")
 		out.write("constexpr const char *GENRE_NAMES[GENRE_CLASSES] = {\n" + ",\n".join(f'\t"{n}"' for n in tax.names) + "\n};\n")
 		out.write("/* From how much over the next each is named; 9 never. */\n")
 		out.write("struct genre_margin {\n\tconst char *name;\n\tdouble from;\n};\n")
@@ -473,7 +481,7 @@ def main():
 	parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 	parser.add_argument("data")
 	parser.add_argument("target")
-	parser.add_argument("--hidden", type=int, default=384)
+	parser.add_argument("--hidden", type=int, default=512)
 	parser.add_argument("--second", type=int, default=64)
 	parser.add_argument("--epochs", type=int, default=10)
 	parser.add_argument("--seed", type=int, default=1)

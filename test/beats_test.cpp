@@ -117,6 +117,7 @@ private slots:
 	void the_loudness_meter_reads_as_ebu_r128_says();
 	void a_genre_is_named_as_far_as_it_is_clear();
 	void what_is_struck_on_each_beat_is_heard();
+	void how_sharply_the_sound_moves_is_heard_with_a_beat_or_none();
 	void the_genre_is_heard_as_it_was_taught();
 	void the_heard_genres_of_files_named();
 	void the_strikes_of_files_named();
@@ -1133,13 +1134,58 @@ void beats_test::what_is_struck_on_each_beat_is_heard() {
 }
 
 /*
+ * How sharply a sound moves (strikes.h): a hum that holds and a hit twice a
+ * second, a minute each. Things begin twice a second of the hits, four times
+ * where they come so, and hardly ever of the hum; the low band of the hits
+ * turns about by more than its mean, its loudest frame is some way over it, by
+ * as much as Essentia finds, and the hum's lies still. Each part has its own; and it is all heard with
+ * no beat to hear strikes on, though not of silence or a few seconds.
+ */
+void beats_test::how_sharply_the_sound_moves_is_heard_with_a_beat_or_none() {
+	constexpr int AT = SNURRA_YEAR_RATE;
+	auto hits = [](int apart, int from, int seconds) {
+		std::vector<float> mono(size_t(AT) * size_t(seconds));
+		for (int i = 0; i < int(mono.size()); ++i) {
+			const double t = double(i % apart) / AT;
+			mono[size_t(i)] = float(i < from ? 0.3 * std::cos(2 * M_PI * 75 * double(i) / AT) : 0.8 * std::cos(2 * M_PI * 75 * t) * std::exp(-t / 0.06));
+		}
+		return mono;
+	};
+	constexpr size_t LOW = 1, TURNING = 0, LOUDEST = 2 * SNURRA_SHARP_BANDS, BEGUN = 3 * SNURRA_SHARP_BANDS;   /* 50 to 100 Hz */
+	memory_source hum(hits(AT / 2, 60 * AT, 60)), two(hits(AT / 2, 0, 60)), four(hits(AT / 4, 0, 60)), both(hits(AT / 2, 60 * AT, 120));
+	const snurra_strikes_heard still = snurra_hear_strikes(hum, AT, 0, 0)[0], struck = snurra_hear_strikes(two, AT, 0, 0)[0], often = snurra_hear_strikes(four, AT, 0, 0)[0];
+	QVERIFY(!still.known && !struck.known && !often.known);
+	QVERIFY(still.sharp_known && struck.sharp_known && often.sharp_known);
+	qInfo("begun a second: hum %.2f, hits %.2f and %.2f; its low band's turning %.2f and %.2f, loudest %.2f and %.2f", double(still.sharp[BEGUN]), double(struck.sharp[BEGUN]), double(often.sharp[BEGUN]),
+	      double(still.sharp[TURNING + LOW]), double(struck.sharp[TURNING + LOW]), double(still.sharp[LOUDEST + LOW]), double(struck.sharp[LOUDEST + LOW]));
+	QVERIFY(still.sharp[BEGUN] < 0.1f && std::abs(struck.sharp[BEGUN] - 2) < 0.1f && std::abs(often.sharp[BEGUN] - 4) < 0.2f);
+	QVERIFY(still.sharp[TURNING + LOW] < -3 && struck.sharp[TURNING + LOW] > 0);
+	QVERIFY(still.sharp[LOUDEST + LOW] < 0.1f);
+	/* As Essentia measures the hits (its BarkBands, 2.1b6), of 50 to 100 Hz
+	 * and of 300 to 400: the turning, its spread, the loudest frame. */
+	const std::pair<size_t, std::array<double, 3>> essentia[] = { { LOW, { 0.226, 1.164, 2.424 } }, { 5, { 1.317, 2.416, 3.513 } } };
+	for (const auto &[band, its] : essentia)
+		for (size_t k = 0; k < 3; ++k)
+			QVERIFY2(std::abs(double(struck.sharp[k * SNURRA_SHARP_BANDS + band]) - its[k]) < 0.03, qPrintable(QStringLiteral("%1 of band %2: %3, not %4").arg(k).arg(band).arg(double(struck.sharp[k * SNURRA_SHARP_BANDS + band])).arg(its[k])));
+	/* The hits from a minute on. */
+	const std::vector<snurra_strikes_heard> parts = snurra_hear_strikes(both, AT, 0.5, 0.5, { 0, 60 });
+	QCOMPARE(int(parts.size()), 3);
+	QVERIFY(parts[1].sharp_known && parts[2].sharp_known && parts[2].known);
+	QVERIFY2(parts[1].sharp[BEGUN] < 0.1f && std::abs(parts[2].sharp[BEGUN] - 2) < 0.1f, qPrintable(QStringLiteral("%1, then %2").arg(double(parts[1].sharp[BEGUN])).arg(double(parts[2].sharp[BEGUN]))));
+	QVERIFY(parts[1].sharp[TURNING + LOW] < -3 && parts[2].sharp[TURNING + LOW] > 0);
+	memory_source silent(std::vector<float>(size_t(AT) * 40, 0.0f)), brief(hits(AT / 2, 0, 5));
+	QVERIFY(!snurra_hear_strikes(silent, AT, 0.5, 0.5)[0].sharp_known);
+	QVERIFY(!snurra_hear_strikes(brief, AT, 0.5, 0.5)[0].sharp_known);
+}
+
+/*
  * The genre's network in snurra gives what it was taught to give
  * (tool/genre_train.py): one recording of the dataset's validation half,
  * never taught on, its 135 Bark-band numbers here as genre_features.py
  * read them, heard as the family Python's reading of genre_weights.inc
  * finds, by as much, with and without a tempo; and another by what is
- * struck on its beats, with and without. Taught again, this is made
- * again with it.
+ * struck on its beats and how sharply it moves, with both, either and
+ * neither. Taught again, this is made again with it.
  */
 void beats_test::the_genre_is_heard_as_it_was_taught() {
 	snurra_bands_heard heard;
@@ -1168,30 +1214,37 @@ void beats_test::the_genre_is_heard_as_it_was_taught() {
 	const snurra_genre_found found = snurra_genre_of_bands(heard), slow = snurra_genre_of_bands(heard, 80);
 	QVERIFY(found.family >= 0 && slow.family == found.family);
 	QCOMPARE(QString::fromLatin1(snurra_genres()[size_t(found.family)].name), QStringLiteral("Classical"));
-	QVERIFY2(std::abs(found.sure - 0.9242) < 0.002, qPrintable(QString::number(found.sure)));
-	QVERIFY2(std::abs(slow.sure - 0.8979) < 0.002, qPrintable(QString::number(slow.sure)));
+	QVERIFY2(std::abs(found.sure - 0.9615) < 0.002, qPrintable(QString::number(found.sure)));
+	QVERIFY2(std::abs(slow.sure - 0.8836) < 0.002, qPrintable(QString::number(slow.sure)));
 	QCOMPARE(found.wide, QStringLiteral("Classical"));
-	QVERIFY2(std::abs(found.wide_sure - 0.9242) < 0.002, qPrintable(QString::number(found.wide_sure)));
+	QVERIFY2(std::abs(found.wide_sure - 0.9615) < 0.002, qPrintable(QString::number(found.wide_sure)));
 	/* Another of them, drum and bass by its labels: with what is struck on
-	 * each of its beats (strikes.h) named so; by its bands and its tempo
-	 * alone, as before they were heard, electronic and no one family. Not
-	 * known is the same as not given. */
+	 * each of its beats and how sharply it moves (strikes.h) named so; by its
+	 * bands and its tempo, with either of the two or none, electronic and no
+	 * one family. Not known is the same as not given. */
 	snurra_bands_heard second;
 	second.known = true;
 	std::copy(std::begin(STRUCK_BANDS), std::end(STRUCK_BANDS), second.raw.begin());
 	snurra_strikes_heard strikes;
 	std::copy(std::begin(STRUCK_STRIKES), std::end(STRUCK_STRIKES), strikes.raw.begin());
-	const snurra_genre_found wide = snurra_genre_of_bands(second, STRUCK_BPM), unknown = snurra_genre_of_bands(second, STRUCK_BPM, &strikes);
-	QCOMPARE(wide.wide, QStringLiteral("Electronic"));
-	QVERIFY2(std::abs(wide.wide_sure - 0.8060) < 0.002, qPrintable(QString::number(wide.wide_sure)));
-	QVERIFY(wide.family == -1 && wide.genre == -1 && wide.likeliest >= 0);
-	QCOMPARE(unknown.wide_sure, wide.wide_sure);
-	strikes.known = true;
+	std::copy(std::begin(STRUCK_SHARP), std::end(STRUCK_SHARP), strikes.sharp.begin());
+	const snurra_genre_found wide = snurra_genre_of_bands(second, STRUCK_BPM);
+	for (int known = 0; known < 3; ++known) {
+		strikes.known = known == 1;
+		strikes.sharp_known = known == 2;
+		const snurra_genre_found found = snurra_genre_of_bands(second, STRUCK_BPM, &strikes);
+		const double sure = known == 0 ? 0.7775 : known == 1 ? 0.9744 : 0.8852;
+		QCOMPARE(found.wide, QStringLiteral("Electronic"));
+		QVERIFY2(std::abs(found.wide_sure - sure) < 0.002, qPrintable(QStringLiteral("%1: %2").arg(known).arg(found.wide_sure)));
+		QVERIFY(found.family == -1 && found.genre == -1 && found.likeliest >= 0);
+		if (known == 0) QCOMPARE(found.wide_sure, wide.wide_sure);
+	}
+	strikes.known = strikes.sharp_known = true;
 	const snurra_genre_found struck = snurra_genre_of_bands(second, STRUCK_BPM, &strikes);
 	QVERIFY(struck.family >= 0);
 	QCOMPARE(QString::fromLatin1(snurra_genres()[size_t(struck.family)].name), QStringLiteral("Drum and Bass"));
-	QVERIFY2(std::abs(struck.sure - 0.8284) < 0.002, qPrintable(QString::number(struck.sure)));
-	QVERIFY2(std::abs(struck.wide_sure - 0.9439) < 0.002, qPrintable(QString::number(struck.wide_sure)));
+	QVERIFY2(std::abs(struck.sure - 0.6618) < 0.002, qPrintable(QString::number(struck.sure)));
+	QVERIFY2(std::abs(struck.wide_sure - 0.9719) < 0.002, qPrintable(QString::number(struck.wide_sure)));
 	/* And nothing heard, nothing said. */
 	QCOMPARE(snurra_genre_of_bands(snurra_bands_heard{}).family, -1);
 	QVERIFY(snurra_genre_of_bands(snurra_bands_heard{}).wide.isEmpty());
@@ -1386,10 +1439,11 @@ void beats_test::the_heard_genres_of_files_named() {
 }
 
 /*
- * What is struck on each beat (strikes.h) of the files $SNURRA_STRIKE_FILES
- * lists, "path<TAB>first beat<TAB>beat" in seconds, written to
- * $SNURRA_STRIKE_DUMP a line each, the path and then the numbers: to judge
- * a network by, and to hold beside Essentia's own. A measurement.
+ * What is struck on each beat and how sharply it moves (strikes.h) of the
+ * files $SNURRA_STRIKE_FILES lists, "path<TAB>first beat<TAB>beat" in
+ * seconds, the beat 0 where there is none, written to $SNURRA_STRIKE_DUMP a
+ * line each, "path<TAB>strikes<TAB>sharp": to judge a network by, and to
+ * hold beside Essentia's own. A measurement.
  */
 void beats_test::the_strikes_of_files_named() {
 	QFile names(qEnvironmentVariable("SNURRA_STRIKE_FILES")), dump(qEnvironmentVariable("SNURRA_STRIKE_DUMP"));
@@ -1402,9 +1456,12 @@ void beats_test::the_strikes_of_files_named() {
 		std::unique_ptr<snurra_source> source = snurra_open_source(line[0], SNURRA_YEAR_RATE, 0);
 		if (!source || source->stand_in()) continue;
 		const snurra_strikes_heard strikes = snurra_hear_strikes(*source, SNURRA_YEAR_RATE, line[1].toDouble(), line[2].toDouble())[0];
-		if (!strikes.known) continue;
+		if (!strikes.sharp_known) continue;
 		QByteArray row = line[0].toUtf8() + '\t';
-		for (float v : strikes.raw) row += QByteArray::number(double(v), 'g', 6) + ' ';
+		if (strikes.known)
+			for (float v : strikes.raw) row += QByteArray::number(double(v), 'g', 6) + ' ';
+		row += '\t';
+		for (float v : strikes.sharp) row += QByteArray::number(double(v), 'g', 6) + ' ';
 		dump.write(row + '\n');
 		dump.flush();
 	}

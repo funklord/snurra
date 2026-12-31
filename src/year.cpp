@@ -18,7 +18,7 @@ Q_LOGGING_CATEGORY(year_log, "snurra.year", QtInfoMsg)
 namespace {
 #include "year_weights.inc"   /* BANDS, HIDDEN, CLASSES; MEAN, SCALE; IN, IN_BIAS; OUT, OUT_BIAS */
 
-constexpr int WINDOW = 2048, HOP = 1024, ALL_BANDS = 27;
+constexpr int WINDOW = 2048, HOP = SNURRA_BAND_HOP, ALL_BANDS = 27;
 /* The Bark bands' edges, Hz, the first two halved as Essentia has them,
  * whose measurements these were taught on. */
 constexpr double EDGE[ALL_BANDS + 1] = { 0, 50, 100, 150, 200, 300, 400, 510, 630, 770, 920, 1080, 1270, 1480, 1720, 2000, 2320, 2700, 3150, 3700, 4400, 5300, 6400, 7700, 9500, 12000, 15500, 20500 };
