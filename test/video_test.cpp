@@ -2137,7 +2137,8 @@ void video_test::stems_beside_are_written_under_a_name_of_their_own() {
 	const QString first = work.filePath(QStringLiteral("music/first.ogg"));
 	QVERIFY(tone(first, 440, QStringLiteral("libvorbis")));
 	qputenv("SNURRA_TEST_STEMS", work.filePath(QStringLiteral("broken")).toLocal8Bit());
-	QVERIFY(separate_now(first).startsWith(QStringLiteral("failed: ")));
+	const QString said = separate_now(first);
+	QVERIFY2(said.startsWith(QStringLiteral("failed: ")), qPrintable(said));
 	QVERIFY(!QFileInfo::exists(work.filePath(QStringLiteral("music/.snurra-stems"))));
 	qputenv("SNURRA_TEST_STEMS", work.filePath(QStringLiteral("made")).toLocal8Bit());
 

@@ -426,7 +426,8 @@ void input_test::a_tune_of_ones_own_is_known_by_ear() {
 	give(device, whole, 12 * 48000, 36 * 48000, snurra_clock_us() - int64_t(36) * 1000000);
 	QTRY_COMPARE_WITH_TIMEOUT(input->heard().tune, paths[2], 20000);
 	QVERIFY2(input->heard().tunes_known >= 1, qPrintable(QString::number(input->heard().tunes_known)));
-	QVERIFY2(std::abs(input->heard().tune_s - 36) < 0.2, qPrintable(QString::number(input->heard().tune_s)));
+	/* Named first from what had come by then, the end once it is all in. */
+	QTRY_VERIFY2_WITH_TIMEOUT(std::abs(input->heard().tune_s - 36) < 0.2, qPrintable(QString::number(input->heard().tune_s)), 10000);
 	give(device, std::vector<float>(48000 * 6, 0.0f), 0, 48000 * 6, snurra_clock_us());
 	QTRY_VERIFY_WITH_TIMEOUT(input->heard().tune.isEmpty(), 20000);
 }

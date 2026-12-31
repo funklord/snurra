@@ -481,6 +481,7 @@ void embed_test::down_from_the_search_goes_into_the_list() {
  * no tunes in its list -- they are the tune's, opened with it.
  */
 void embed_test::stems_kept_beside_the_tunes_are_no_folder_or_tune_of_the_library() {
+#ifdef CONFIG_SNURRA_STEMS
 	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("library/view")); });
 	QTemporaryDir dir;
 	QVERIFY(QDir(dir.path()).mkpath(QStringLiteral("b")));
@@ -511,6 +512,9 @@ void embed_test::stems_kept_beside_the_tunes_are_no_folder_or_tune_of_the_librar
 	seen = library.shown();
 	seen.sort();
 	QCOMPARE(seen, tunes);
+#else
+	QSKIP("built without the stems (CONFIG_SNURRA_STEMS)");
+#endif
 }
 
 /*

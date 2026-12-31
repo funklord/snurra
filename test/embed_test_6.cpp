@@ -1974,7 +1974,9 @@ void embed_test::the_dj_player_loads_two_decks_and_crosses_them() {
 	QCOMPARE(a->deck()->mix(), 1.0f);
 	QVERIFY(b->deck()->mix() < 1e-6f);
 	dj.set_crossfader(0);
-	QVERIFY(qAbs(a->deck()->mix() - float(M_SQRT1_2)) < 1e-4f && qAbs(b->deck()->mix() - float(M_SQRT1_2)) < 1e-4f);
+	/* Each deck as loud in the middle as at its own end (#stretch-sound). */
+	QCOMPARE(a->deck()->mix(), 1.0f);
+	QCOMPARE(b->deck()->mix(), 1.0f);
 	dj.set_crossfader(1);
 	QVERIFY(a->deck()->mix() < 1e-6f);
 	QCOMPARE(b->deck()->mix(), 1.0f);
