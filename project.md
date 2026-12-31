@@ -8867,6 +8867,14 @@ The holder's list of 2026-12-19, as built (`test/onward_test.cpp`):
   is not heard, and then left: a change under the ear is the hand's. How
   loud a tune is stays the loudness match's. On a phone, whose decks have no
   room for the button, it is in the menu of "continuous", held.
+- **A host's list told again touches only what changed** (2026-12-31):
+  the estate and a program embedding snurra tell their whole list as each
+  thing comes (`set_entries`). Every row was taken out and put back, its
+  kept scans read from the disk again on the drawing thread, and the row
+  chosen lost. What is as it was now stands. The phone's browser under a
+  finger with a tune arriving every 120 ms, load 60 to 80: not through in
+  200 s and 72 s of processor time, then whole in 115 s and 19
+  (`a_hosts_list_told_again_touches_only_what_changed`).
 - **A playlist is made in the browser**: "crates" until now, and not found by
   the holder, who asked for one. Named "Playlists", in the order given, a new
   one made empty, tunes dragged to a place in it, Alt+Up and Alt+Down.

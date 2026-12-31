@@ -3163,12 +3163,32 @@ bool snurra_library::remove_from_crate(const QString &name, const QStringList &p
 }
 
 void snurra_library::set_entries(const QString &source, const std::vector<snurra_library_entry> &entries) {
+	/* Told whole each time something comes or goes, and most of it as it
+	 * was: those rows stand, with what is chosen among them. Each taken out
+	 * and put back, its kept scans read from the disk again, cost more
+	 * with every one that came. */
+	QHash<QString, const snurra_library_entry *> wanted;
+	for (const snurra_library_entry &entry : entries) wanted.insert(entry.name, &entry);
+	const std::vector<snurra_library_entry> before = m_entries.value(source);
+	std::vector<snurra_library_entry> come;
+	QSet<QString> stands;
+	int gone = 0;
 	m_folders->hold();
-	for (const snurra_library_entry &old : m_entries.value(source))
+	for (const snurra_library_entry &old : before) {
+		const snurra_library_entry *now = wanted.value(old.name);
+		if (now && now->title == old.title && now->artist == old.artist && now->where == old.where && m_items.contains(old.name)) {
+			stands.insert(old.name);
+			continue;
+		}
 		if (QStandardItem *item = m_items.take(old.name)) m_model->removeRow(item->row());
+		++gone;
+	}
+	for (const snurra_library_entry &entry : entries)
+		if (!stands.contains(entry.name)) come.push_back(entry);
 	m_entries.insert(source, entries);
-	add_entries(entries);
+	if (!come.empty()) add_entries(come);
 	m_folders->release();
+	qCDebug(library_log, "%s told again: %d tunes stand, %d gone or changed, %d put in", qUtf8Printable(source), int(stands.size()), gone, int(come.size()));
 	say();
 }
 

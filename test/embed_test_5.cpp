@@ -1668,9 +1668,13 @@ void embed_test::the_list_stays_where_it_is_as_it_is_filled() {
 		const QModelIndex row = list->indexAt(QPoint(4, 1));
 		return QStringLiteral("%1 at %2 in %3").arg(row.data().toString()).arg(list->visualRect(row).top()).arg(list->rootIndex().data().toString());
 	};
-	QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, list->visualRect(list->indexBelow(list->indexAt(QPoint(4, 1)))).center());
+	/* Clicked as rows come in, on a busy machine it can fall between two:
+	 * again, then. What is held to its place is the one chosen. */
+	QVERIFY(QTest::qWaitFor([&] {
+		QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, list->visualRect(list->indexBelow(list->indexAt(QPoint(4, 1)))).center());
+		return !browser.current().isEmpty();
+	}, 5000));
 	const QString before = seen(), chosen = browser.current();
-	QVERIFY(!chosen.isEmpty());
 	QStringList moved;
 	const auto watch = [&](const char *when, const std::function<bool()> &until) {
 		for (QElapsedTimer took = [] { QElapsedTimer t; t.start(); return t; }(); moved.isEmpty() && !until() && took.elapsed() < 60000;) {

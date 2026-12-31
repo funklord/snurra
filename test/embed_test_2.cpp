@@ -3222,3 +3222,50 @@ void embed_test::the_playlists_tree_shows_a_playlist_and_takes_a_drop() {
 	QVERIFY(library.make_playlist_folder(gigs + QStringLiteral("/2026")));
 	QTRY_VERIFY(find(snurra_library_playlists::folder_kind, gigs + QStringLiteral("/2026")));
 }
+
+/*
+ * A host tells its whole list again as each thing comes (the estate, a
+ * program embedding snurra): the rows of what is as it was stand, with
+ * what is chosen among them; one come is put in, one gone taken out, one
+ * renamed shown as it is now.
+ */
+void embed_test::a_hosts_list_told_again_touches_only_what_changed() {
+	QTemporaryDir dir;
+	snurra_library library(dir.path());
+	library.resize(600, 400);
+	library.show();
+	QTRY_VERIFY(!library.loading());
+	std::vector<snurra_library_entry> all(300);
+	for (size_t i = 0; i < all.size(); ++i) {
+		all[i].name = QStringLiteral("snurra-test:%1").arg(i);
+		all[i].title = QStringLiteral("tune %1").arg(i, 3, 10, QLatin1Char('0'));
+	}
+	library.set_entries(QStringLiteral("host"), all);
+	QCOMPARE(library.shown().size(), 300);
+	QTreeView *list = qobject_cast<QTreeView *>(library.list());
+	QVERIFY(list);
+	auto row_named = [list](const QString &title) {
+		const QAbstractItemModel *rows = list->model();
+		for (int row = 0; row < rows->rowCount(); ++row)
+			if (rows->index(row, 0).data().toString() == title) return QPersistentModelIndex(rows->index(row, 0));
+		return QPersistentModelIndex();
+	};
+	const QPersistentModelIndex chosen = row_named(QStringLiteral("tune 120")), gone = row_named(QStringLiteral("tune 007"));
+	QVERIFY(chosen.isValid() && gone.isValid());
+	list->setCurrentIndex(chosen);
+	/* One come, one gone, one renamed. */
+	all.erase(all.begin() + 7);
+	all[200].title = QStringLiteral("another name");
+	all.push_back({ QStringLiteral("snurra-test:new"), QStringLiteral("a new one"), QString(), QString() });
+	library.set_entries(QStringLiteral("host"), all);
+	QCOMPARE(library.shown().size(), 300);
+	QVERIFY2(chosen.isValid(), "a row as it was, taken out");
+	QCOMPARE(list->currentIndex(), QModelIndex(chosen));
+	QCOMPARE(chosen.data().toString(), QStringLiteral("tune 120"));
+	QVERIFY(!gone.isValid());
+	QVERIFY(row_named(QStringLiteral("a new one")).isValid());
+	QVERIFY(row_named(QStringLiteral("another name")).isValid());
+	QVERIFY(!row_named(QStringLiteral("tune 201")).isValid());
+	library.set_entries(QStringLiteral("host"), {});
+	QCOMPARE(library.shown().size(), 0);
+}
