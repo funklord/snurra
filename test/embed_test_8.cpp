@@ -2706,6 +2706,7 @@ void embed_test::the_words_and_marks_read_on_a_light_and_a_dark_desktop() {
 			snurra_mute(&quiet);
 			need(theme + QStringLiteral(" a muted word"), quiet.palette().color(QPalette::WindowText), quiet.palette().color(QPalette::Window), 4.5);
 		}
+#ifdef CONFIG_SNURRA_DJ
 		/* A deck's head: its quieter words, the artist under the title,
 		 * the beats to the next cue and the tempo's range. */
 		{
@@ -2717,6 +2718,7 @@ void embed_test::the_words_and_marks_read_on_a_light_and_a_dark_desktop() {
 				need(theme + QLatin1Char(' ') + QLatin1String(name), quiet->palette().color(quiet->foregroundRole()), quiet->parentWidget()->palette().color(QPalette::Window), 4.5);
 			}
 		}
+#endif
 		/* A word said in the placeholder's colour where it has to be read:
 		 * a waveform's message. */
 		need(theme + QStringLiteral(" a waveform's message"), snurra_mark_on(palette.color(QPalette::PlaceholderText), palette.color(QPalette::Window), 4.5),
