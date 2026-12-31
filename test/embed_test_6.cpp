@@ -2851,6 +2851,28 @@ void embed_test::a_beat_found_once_is_kept_and_shown() {
 }
 
 /*
+ * A list that stands there learns what a deck finds, with nothing scanned:
+ * a phone scans only when asked, and its list never showed the tempo of the
+ * tune playing under it. And one set by hand on the deck, as it is set.
+ */
+void embed_test::what_a_deck_finds_is_shown_in_the_list_at_once() {
+	QTemporaryDir dir;
+	const QString path = kick_file(dir, QStringLiteral("a kick.wav"), 120, 0.1);
+	snurra_library library(dir.path());
+	QTRY_VERIFY_WITH_TIMEOUT(!library.scanning() && library.findChild<QTreeView *>()->model()->rowCount() == 1, 5000);
+	QAbstractItemModel *model = library.findChild<QTreeView *>()->model();
+	auto shown = [model] { return model->index(0, 2).data().toString(); };
+	QVERIFY(shown().isEmpty());
+	snurra_engine engine(QStringLiteral("null"), nullptr);
+	const snurra_tile_state state = placed(path, 0, 0);
+	snurra_tile tile(state, engine.add(snurra_tile::start_for(state, engine.rate())));
+	QTRY_VERIFY_WITH_TIMEOUT(tile.beats().valid() && tile.beats().complete, 20000);
+	QTRY_COMPARE_WITH_TIMEOUT(shown(), QString::number(tile.beats().bpm(), 'f', 1), 2000);
+	tile.set_grid_by_hand(0.1, 1.0);
+	QTRY_COMPARE_WITH_TIMEOUT(shown(), QStringLiteral("60.0"), 2000);
+}
+
+/*
  * The key (beats.h) in the library: a held C major chord and a bare kick.
  * Asked, the chord gets 8B C and the kick, with no key, none; sorted by
  * Key, the one with none is last whichever way.

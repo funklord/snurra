@@ -2671,6 +2671,9 @@ void snurra_tile::read_beats(std::shared_ptr<snurra_bytes> bytes) {
 	const QString file = bytes ? QString() : m_state.sound_source();
 	auto done = [self, file](const snurra_beat_grid &grid) {
 		snurra_sound_parts sound = file.isEmpty() ? snurra_sound_parts{} : snurra_sound_parts_of(snurra_known_scans(file));
+		/* The library's too: on a phone nothing is scanned unasked, and
+		 * what a deck found is all its list can show. */
+		if (!file.isEmpty() && grid.complete) snurra_scanner::shared().found_elsewhere(file, { QStringLiteral("beats"), QStringLiteral("key") });
 		QMetaObject::invokeMethod(
 		        self, [self, grid, sound = std::move(sound)] {
 			        if (!self) return;
@@ -5275,7 +5278,9 @@ void snurra_tile::keep_beats(snurra_beat_grid grid) {
 	if (grid.first < 0) grid.first += bar;
 	set_beats(grid);
 	const QString source = m_state.sound_source();
-	if (QFileInfo(source).isFile()) snurra_keep_hand_beats(source, m_state.audio_track, grid);
+	if (!QFileInfo(source).isFile()) return;
+	snurra_keep_hand_beats(source, m_state.audio_track, grid);
+	snurra_scanner::shared().found_elsewhere(source, { QStringLiteral("beats") });
 }
 
 void snurra_tile::set_grid_by_hand(double first_seconds, double beat_seconds) {
@@ -5607,7 +5612,8 @@ void snurra_tile::analyse_player_track() {
 		QPointer<snurra_tile> self = this;
 		m_player_beats = std::make_unique<snurra_beats>(
 		        track.sound_source(), rate,
-		        [self, i](const snurra_beat_grid &grid) {
+		        [self, i, file = track.sound_source()](const snurra_beat_grid &grid) {
+			        if (grid.complete) snurra_scanner::shared().found_elsewhere(file, { QStringLiteral("beats"), QStringLiteral("key") });
 			        QMetaObject::invokeMethod(
 			                self,
 			                [self, i, grid] {

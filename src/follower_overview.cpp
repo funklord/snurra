@@ -249,7 +249,7 @@ void snurra_follower_overview::paintEvent(QPaintEvent *) {
 	if (!lead) {
 		painter.setPen(quiet);
 		painter.drawText(QRect(left + 4, 0, width() - left - 8, head), Qt::AlignLeft | Qt::AlignVCenter,
-		                 tr("Turn a follower on by its name, and play a deck with beats: what each will play shows here"));
+		                 tr("Turn a follower on and play a deck: its notes show here"));
 		return;
 	}
 	painter.setClipRect(QRect(left, 0, width() - left, height()));

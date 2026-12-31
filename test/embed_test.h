@@ -482,6 +482,7 @@ private slots:
 	void the_eq_line_draws_its_slopes_and_splits();
 	void decks_share_a_phones_width();
 	void a_beat_found_once_is_kept_and_shown();
+	void what_a_deck_finds_is_shown_in_the_list_at_once();
 	void the_library_finds_tempos_only_when_asked();
 	void what_is_in_sight_fills_in_at_a_glance_and_then_for_good();
 	void the_library_shows_each_tunes_key();

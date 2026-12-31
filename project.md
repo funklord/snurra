@@ -1266,7 +1266,10 @@ a phone could never identify). **Identify**, a button in the
   second time has its grid at once (a test kick: 196 ms found, 1 ms
   kept; the 42 minute set took 27 s), and the library's BPM column shows
   what decks have found -- nothing is analysed for the list
-  (`a_beat_found_once_is_kept_and_shown`). **Waveforms are kept too**
+  (`a_beat_found_once_is_kept_and_shown`) -- at once, as is a grid set by
+  hand (`snurra_scanner::found_elsewhere`, 2026-12-31): until then only a
+  list read anew had it, so a phone, which scans nothing unasked, showed no
+  tempo of the tune playing. **Waveforms are kept too**
   (2026-11-24), each a file of its own under the cache's `peaks/`, one a
   resolution -- the file's stamp and column count, then the floats, 4 KB
   a track for the overview's 1024 -- good

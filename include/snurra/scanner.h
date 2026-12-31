@@ -73,6 +73,10 @@ public:
 	void remake_stems(const QString &path, const QStringList &stale);
 	static bool remake_on();
 	int remakes_left() const;
+	/* `names` of `path` found by another than this: the beats and key by a
+	 * deck it was put on, or set there by hand. Kept already; said on, so
+	 * that a list shows it (made()). From any thread. */
+	void found_elsewhere(const QString &path, const QStringList &names);
 	/* Whether nothing plays now, asked of the program; true if none says. */
 	void set_quiet(std::function<bool()> quiet);
 	/* How many lyrics are still to be heard ahead. */

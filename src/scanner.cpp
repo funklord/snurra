@@ -302,6 +302,11 @@ int snurra_scanner::left() const {
 	return int(m_jobs.size()) + m_busy;
 }
 
+void snurra_scanner::found_elsewhere(const QString &path, const QStringList &names) {
+	qCDebug(scanner_log, "%s: its %s known from a deck", qUtf8Printable(path), qUtf8Printable(names.join(QStringLiteral(", "))));
+	emit made(path, names);
+}
+
 /* Over what is there by now: the other tier's thread may have been at the
  * same tune. */
 void snurra_scanner::keep(const QString &path, const snurra_scans &known, const QStringList &names, const QStringList &anew) {
