@@ -3,6 +3,7 @@
 #include <QCoreApplication>
 #include <QHash>
 #include <QLoggingCategory>
+#include <QSet>
 
 #include <algorithm>
 #include <chrono>
@@ -298,18 +299,22 @@ void snurra_live_input::listen() {
  * five. One that stands out is named at once; one that is only likelier
  * than the rest when the next look finds it again, as much further on in it
  * as time has gone. Named, it stays until three looks have not found it:
- * a break or a voice over it is not another tune. Less often where a look
- * takes long, a large library's on a phone: an eighth of a core at most.
+ * a break or a voice over it is not another tune. Two are named while one
+ * is mixed into the other, and the one that has gone out not for longer
+ * than half of what is looked through; and one not found where another has
+ * come has made way for it, or is a copy of it that a library also has.
+ * Less often where a look takes long, a large library's on a phone: an
+ * eighth of a core at most.
  */
 void snurra_live_input::name_tune() {
 	constexpr double HEARD_S = 20, LEAST_HEARD_S = 5, LOOK_S = 5, GATHER_S = 600;
 	constexpr double APART_S = 0.5;
 	snurra_known_tunes &known = snurra_known_tunes::shared();
-	int64_t looked = 0, gathered = 0;
+	int64_t looked = 0, searched = 0, gathered = 0;
 	double every = LOOK_S;
-	snurra_known_tunes::found_t was;
-	int64_t was_to = 0;
-	int missed = 0;
+	std::vector<snurra_known_tunes::found_t> were;
+	int64_t were_to = 0;
+	QHash<QString, int> missed;   /* of those named, how many looks in a row */
 	while (!m_stop) {
 		std::this_thread::sleep_for(std::chrono::milliseconds(100));
 		const int64_t to = newest();
@@ -319,7 +324,7 @@ void snurra_live_input::name_tune() {
 			m_tunes_known = known.count();
 			if (m_tunes_known == 0) qCInfo(live_input_log, "no tunes are known by ear yet: a full scan learns them");
 		}
-		if (double(to - looked) < every * m_rate || double(to) < LEAST_HEARD_S * m_rate) continue;
+		if (double(to - looked) < LOOK_S * m_rate || double(to) < LEAST_HEARD_S * m_rate) continue;
 		looked = to;
 		if (known.count() == 0) continue;
 		const int64_t from = std::max({ int64_t(0), to - int64_t(HEARD_S * m_rate), m_clean_from.load() });
@@ -330,31 +335,49 @@ void snurra_live_input::name_tune() {
 			const float v = window[size_t(i - from)] = mono(i);
 			if (to - i < 2 * m_rate) late += double(v) * v;
 		}
-		snurra_known_tunes::found_t found;
+		std::vector<snurra_known_tunes::found_t> found;
+		/* That it has stopped is told at once, however long a look takes. */
 		const bool quiet = std::sqrt(late / (2.0 * m_rate)) < double(QUIET);
+		if (!quiet && double(to - searched) < every * m_rate) continue;
+		searched = to;
 		const int64_t began = snurra_clock_us();
-		if (!quiet) found = known.find(snurra_at_landmark_rate(window, m_rate), was.path.isEmpty() ? 1 : was.tempo, [this] { return m_stop.load(std::memory_order_relaxed); });
+		if (!quiet) found = known.find_all(snurra_at_landmark_rate(window, m_rate), were.empty() ? 1 : were.front().tempo, [this] { return m_stop.load(std::memory_order_relaxed); });
 		if (m_stop) return;
 		every = std::max(LOOK_S, 8 * double(snurra_clock_us() - began) / 1e6);
-		const double gone = double(to - was_to) / m_rate * found.tempo;
-		const bool again = !found.path.isEmpty() && found.path == was.path && std::abs(found.at_s - was.at_s - gone) < APART_S;
-		if (found.sure || again) {
-			missed = 0;
+		const double heard_s = double(to - from) / m_rate;
+		const int64_t to_us = snurra_clock_us() - int64_t(double(newest() - to) / m_rate * 1e6);
+		QSet<QString> there;
+		bool come = false;
+		{
 			std::lock_guard<std::mutex> hold(m_lock);
-			if (m_named.tune != found.path)
-				qCInfo(live_input_log, "it is %s, %.1f s into it at %.3f of its tempo (%d of its %d points heard)", qUtf8Printable(found.path), found.at_s, found.tempo, found.hits, found.of);
-			m_named.tune = found.path;
-			m_named.tune_s = found.at_s;
-			m_named.tune_us = snurra_clock_us() - int64_t(double(newest() - to) / m_rate * 1e6);
-			m_named.tune_tempo = found.tempo;
-		} else if (quiet || ++missed >= 3) {
-			std::lock_guard<std::mutex> hold(m_lock);
-			if (!m_named.tune.isEmpty()) qCInfo(live_input_log, "it is %s no more", qUtf8Printable(m_named.tune));
-			m_named = {};
-			missed = 0;
+			for (const snurra_known_tunes::found_t &one : found) {
+				const double gone = double(to - were_to) / m_rate * one.tempo;
+				const bool again = std::any_of(were.begin(), were.end(), [&](const snurra_known_tunes::found_t &was) { return was.path == one.path && std::abs(one.at_s - was.at_s - gone) < APART_S; });
+				if ((!one.sure && !again) || one.to_s < heard_s / 2) continue;
+				there << one.path;
+				const heard_t::tune_t now{ one.path, one.at_s, to_us, one.tempo };
+				const auto named = std::find_if(m_named.begin(), m_named.end(), [&](const heard_t::tune_t &had) { return had.path == one.path; });
+				if (named != m_named.end()) {
+					*named = now;
+					continue;
+				}
+				qCInfo(live_input_log, "it is %s, %.1f s into it at %.3f of its tempo (%d of its %d points heard)%s", qUtf8Printable(one.path), one.at_s, one.tempo, one.hits, one.of,
+				       m_named.empty() ? "" : ", with what is named already");
+				m_named.push_back(now);
+				come = true;
+			}
+			m_named.erase(std::remove_if(m_named.begin(), m_named.end(), [&](const heard_t::tune_t &one) {
+				if (there.contains(one.path)) missed[one.path] = 0;
+				else if (quiet || come || ++missed[one.path] >= 3) {
+					qCInfo(live_input_log, "it is %s no more", qUtf8Printable(one.path));
+					missed.remove(one.path);
+					return true;
+				}
+				return false;
+			}), m_named.end());
 		}
-		was = found;
-		was_to = to;
+		were = std::move(found);
+		were_to = to;
 	}
 }
 #endif
@@ -534,10 +557,7 @@ snurra_live_input::heard_t snurra_live_input::heard() const {
 	told.key = m_key;
 	told.year = m_year;
 	told.genre = m_genre;
-	told.tune = m_named.tune;
-	told.tune_s = m_named.tune_s;
-	told.tune_us = m_named.tune_us;
-	told.tune_tempo = m_named.tune_tempo;
+	told.tunes = m_named;
 	told.tunes_known = m_tunes_known;
 	if (!m_beat || !known) return told;
 	const double into = (frame - m_anchor) / m_beat_now;

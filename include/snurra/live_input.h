@@ -66,10 +66,15 @@ public:
 		int key = -1;            /* as snurra_beat_grid's */
 		int year = 0;            /* it sounds like (year.h), 0 not known */
 		QString genre;           /* and as (genre.h): the most particular that stands out, its wide kind at the least */
-		QString tune;            /* one of the person's own (known_tunes.h): its path, empty for none */
-		double tune_s = 0;       /* where in it, at tune_us */
-		int64_t tune_us = 0;
-		double tune_tempo = 1;   /* how much faster than it is kept */
+		/* Those of the person's own it plays (known_tunes.h), the longest
+		 * there first: two while one is mixed into another. */
+		struct tune_t {
+			QString path;
+			double at_s = 0;     /* where in it, at at_us */
+			int64_t at_us = 0;
+			double tempo = 1;    /* how much faster than it is kept */
+		};
+		std::vector<tune_t> tunes;
 		int tunes_known = -1;    /* how many it could name, -1 not yet looked or not built */
 		double bpm() const { return seconds > 0 ? 60 / seconds : 0; }
 	};
@@ -171,7 +176,7 @@ private:
 	void name_tune();
 	std::thread m_namer;
 #endif
-	heard_t m_named;   /* its tune alone, under m_lock */
+	std::vector<heard_t::tune_t> m_named;   /* under m_lock */
 	std::atomic<int> m_tunes_known{ -1 };
 };
 

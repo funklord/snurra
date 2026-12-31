@@ -9288,7 +9288,9 @@ found, and two at once.
   analysed again: each peak's pitch is known closer than its bin.
 - **When it is told**: at 7 nepers over chance and 0.8 more a second heard, if
   the next look finds it as much further on; at 1.9 times that, at once.
-  INPUT looks from five seconds on.
+  INPUT looks from five seconds on, and names two while one is mixed into
+  the other: one that is not found where another has come goes at once,
+  which is also how a copy of the same recording does not stand beside it.
 - **Learnt as each tune is scanned in full** (`scanner.cpp`), a decoding of
   its own, some 3 s of a processor and 40 KB a tune. No step of the
   pipeline: a value there goes beside the tune and to other machines, and
@@ -9351,7 +9353,7 @@ of a piece is out by 1.7 s in the middle case and not by 10.
 - **Weak still**: noise louder than the tune; the quieter of two, six and more
   dB under; another key and a tempo far off at once, which is not searched
   (one semitone at 4 %: 95 %). No real microphone in a real room has been
-  tried, and INPUT names one tune though two may be playing.
+  tried.
 - **AcoustID's own fingerprint stays at two minutes** (`fingerprint.cpp`):
   its service compares the first 120 s and no more, so a longer one would
   serve nothing. The whole tune's is the points.

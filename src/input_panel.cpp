@@ -415,12 +415,13 @@ void snurra_input_panel::tick() {
 	const snurra_live_input::heard_t now = m_input->heard();
 	const snurra_loudness loud = m_input->loudness();
 	QStringList said;
-	name(now.tune);
-	/* One of the person's own, by its name, and how far into it. */
-	if (!now.tune.isEmpty()) {
-		const int at = std::max(0, int(now.tune_s + double(snurra_clock_us() - now.tune_us) / 1e6 * now.tune_tempo));
-		said << tr("%1, %2:%3 into it").arg(snurra_title_of(now.tune)).arg(at / 60).arg(at % 60, 2, 10, QLatin1Char('0'));
-	} else if (now.tunes_known == 0) {
+	name(now.tunes.empty() ? QString() : now.tunes.front().path);
+	/* Those of the person's own, by name, and how far into them. */
+	for (const snurra_live_input::heard_t::tune_t &one : now.tunes) {
+		const int at = std::max(0, int(one.at_s + double(snurra_clock_us() - one.at_us) / 1e6 * one.tempo));
+		said << tr("%1, %2:%3 into it").arg(snurra_title_of(one.path)).arg(at / 60).arg(at % 60, 2, 10, QLatin1Char('0'));
+	}
+	if (now.tunes.empty() && now.tunes_known == 0) {
 		/* On the first start the library is still being learnt, and an
 		 * input that names nothing would look broken. */
 		said << tr("knows none of your tunes by ear yet");

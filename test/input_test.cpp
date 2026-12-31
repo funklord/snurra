@@ -3,6 +3,7 @@
  * to, its two clocks' drift taken up; its beat and key found, through a
  * room's noise too; rated, and followed, whether heard or not.
  */
+#include <QElapsedTimer>
 #include <QtTest>
 
 #include <array>
@@ -424,13 +425,51 @@ void input_test::a_tune_of_ones_own_is_known_by_ear() {
 	told_capture *device = owned.get();
 	std::shared_ptr<snurra_live_input> input = snurra_live_input::run(std::move(owned));
 	QVERIFY(input);
+	const auto named = [&input] {
+		QStringList paths;
+		for (const auto &one : input->heard().tunes) paths << one.path;
+		paths.sort();
+		return paths.join(QLatin1Char(' '));
+	};
+	const auto place = [&input] {
+		const auto tunes = input->heard().tunes;
+		return tunes.empty() ? -1.0 : tunes.front().at_s;
+	};
 	give(device, whole, 12 * 48000, 36 * 48000, snurra_clock_us() - int64_t(36) * 1000000);
-	QTRY_COMPARE_WITH_TIMEOUT(input->heard().tune, paths[2], 20000);
+	QTRY_COMPARE_WITH_TIMEOUT(named(), paths[2], 20000);
 	QVERIFY2(input->heard().tunes_known >= 1, qPrintable(QString::number(input->heard().tunes_known)));
-	/* Named first from what had come by then, the end once it is all in. */
-	QTRY_VERIFY2_WITH_TIMEOUT(std::abs(input->heard().tune_s - 36) < 0.2, qPrintable(QString::number(input->heard().tune_s)), 10000);
+	/* Named first from what had come by then, and where it is by what comes
+	 * after: far enough on that a slow machine looks again. */
+	give(device, whole, 36 * 48000, 58 * 48000, snurra_clock_us() - int64_t(22) * 1000000);
+	QTRY_VERIFY2_WITH_TIMEOUT(std::abs(place() - 58) < 0.2, qPrintable(QString::number(place())), 30000);
 	give(device, std::vector<float>(48000 * 6, 0.0f), 0, 48000 * 6, snurra_clock_us());
-	QTRY_VERIFY_WITH_TIMEOUT(input->heard().tune.isEmpty(), 20000);
+	QTRY_VERIFY_WITH_TIMEOUT(input->heard().tunes.empty(), 20000);
+	/* Another mixed into it: both, and then the other alone, once three
+	 * looks have not found the first. */
+	const std::vector<float> second = song(12, 120, 48000);
+	const QString longer = wav_of(dir, QStringLiteral("another.wav"), second, 48000);
+	QVERIFY(snurra_known_tunes::shared().learn(longer));
+	owned = std::make_unique<told_capture>(48000);
+	device = owned.get();
+	input = snurra_live_input::run(std::move(owned));
+	std::vector<float> mixed(size_t(130) * 48000);
+	for (size_t i = 0; i < mixed.size(); ++i) mixed[i] = 0.7f * ((i < 30 * 48000 ? whole[i] : 0) + (i >= 10 * 48000 ? second[i - 10 * 48000] : 0));
+	const int64_t origin = snurra_clock_us();
+	give(device, mixed, 0, 28 * 48000, origin);
+	QTRY_COMPARE_WITH_TIMEOUT(named(), longer + QLatin1Char(' ') + paths[2], 60000);
+	/* Named by what had come by then; the one began ten seconds later. */
+	const auto both = input->heard().tunes;
+	QCOMPARE(both.size(), size_t(2));
+	QVERIFY2(std::abs(std::abs(both[0].at_s - both[1].at_s) - 10) < 0.2, qPrintable(QStringLiteral("%1 and %2").arg(both[0].at_s).arg(both[1].at_s)));
+	/* As a sound comes, a little at a time, each looked at or a few at once. */
+	for (int given = 28; given < 124 && named() != longer; given += 6) {
+		give(device, mixed, size_t(given) * 48000, size_t(given + 6) * 48000, origin);
+		const int64_t looked = input->heard().tunes.empty() ? 0 : input->heard().tunes.back().at_us;
+		QElapsedTimer waited;
+		waited.start();
+		while (waited.elapsed() < 3000 && !input->heard().tunes.empty() && input->heard().tunes.back().at_us == looked) QTest::qWait(50);
+	}
+	QCOMPARE(named(), longer);
 }
 
 /* Two tunes of one's own in a set, one of them faster, with a stranger
