@@ -7360,12 +7360,19 @@ Nor is the guitar better played sparser (density 0.15: -0.3 +-0.9; 0.25:
 syncopation, so timing is not to be set by it. It hears a part a semitone off
 (1 to 18 points).
 
-**Not done: choosing while it plays**, as the holder names too. There is
-something to choose: five riffs of the bass's drawn for the same tune lie 3.8
-points apart (their standard deviation, 38 tunes), the guitar's arpeggios 6.4,
-the drums' grooves only 1.1. How much of that is the riff and how much the
-meter is not known; a verdict wants some two minutes of sound, so what
-chooses has to be something quicker that agrees with it.
+**Tried and not kept: choosing while it plays** (2026-12-31), as the holder
+names too. Of the spread between riffs a quarter is the riff: seeds judged on
+two separate minutes of one tune agree by r 0.27 +-0.06 (the bass, 110 tunes)
+and 0.26 +-0.08 (the guitar's arpeggio, 99), where one minute and the same
+less its first 7 s agree by 0.73. So the best of six by the meter itself,
+heard for a minute, gains 1.5 +-0.5 and 1.8 +-0.6 on another minute, which is
+the most a choice could: judged on the minute that chose it, it looks like 5.6.
+How well a bass riff sits in key with what is heard foretold it on tunes not
+used to find it (+2.9 +-0.6 of six), but mostly by choosing riffs that move
+more; held to as many notes off the root, and built into the follower as it
+plays by default, it gained +0.25 +-0.24 over 79 tunes. Nor is the bass better
+for moving more: `motion` 0.5 for 0.3 is -1.0 +-0.4, 0.8 is -1.9 +-0.5. The
+guitar's had no such sign that held on new tunes.
 
 ## 3h. Lyrics and the screen for the dancefloor {#lyrics-screen}
 

@@ -705,7 +705,6 @@ inline snurra_tile *deck_tile(snurra_dj &dj, int deck) {
 }
 #endif
 
-#ifdef CONFIG_SNURRA_DJ
 /* A key pressed, held (as many presses again as `repeats`, the
  * keyboard's own) and let go, where `widget` has the focus. */
 inline void hold_key(QWidget *widget, Qt::Key key, Qt::KeyboardModifiers modifiers, int repeats) {
@@ -720,7 +719,6 @@ inline void hold_key(QWidget *widget, Qt::Key key, Qt::KeyboardModifiers modifie
 	QKeyEvent release(QEvent::KeyRelease, key, modifiers);
 	QApplication::sendEvent(widget, &release);
 }
-#endif
 
 /* What runs and what is drawn while it watches: repeating timers by
  * their interval and parent, paints by the widget's class and name. */

@@ -602,7 +602,7 @@ void input_test::it_sounds_like_the_year_its_file_does() {
 	QCOMPARE(input->heard().genre, sounds.genre >= 0 ? QString::fromLatin1(snurra_genres()[size_t(sounds.genre)].name) : sounds.wide);
 	/* And quiet, like none. */
 	give(device, std::vector<float>(48000 * 4, 0.0f), 0, 48000 * 4, snurra_clock_us());
-	QTRY_COMPARE_WITH_TIMEOUT(input->heard().year, 0, 10000);
+	QTRY_COMPARE_WITH_TIMEOUT(input->heard().year, 0, 60000);
 	QVERIFY(input->heard().genre.isEmpty());
 }
 

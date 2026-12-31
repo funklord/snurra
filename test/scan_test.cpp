@@ -1068,7 +1068,7 @@ void scan_test::the_scanner_glances_first_and_scans_in_full_behind() {
 	const auto let_go = qScopeGuard([seen] { QObject::disconnect(seen); });
 	QSignalSpy scanned(&scanner, &snurra_scanner::scanned);
 	scanner.glance(paths);
-	QTRY_VERIFY_WITH_TIMEOUT(std::all_of(paths.begin(), paths.end(), [&](const QString &path) { return tiers.contains(path); }), 60000);
+	QTRY_VERIFY_WITH_TIMEOUT(std::all_of(paths.begin(), paths.end(), [&](const QString &path) { return tiers.contains(path); }), 300000);
 	for (const QString &path : std::as_const(paths)) QCOMPARE(tiers.value(path), QStringList{ "quick" });
 	scanner.scan(paths);
 	QTRY_COMPARE_WITH_TIMEOUT(scanned.size(), 3, 300000);

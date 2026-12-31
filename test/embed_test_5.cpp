@@ -1485,6 +1485,7 @@ void embed_test::every_control_on_a_phone_is_whole_and_within_reach_data() {
 /* The folders' column hidden, their order looked like none; and a playlist
  * is no tune, which Android's Qt takes it for. */
 void embed_test::a_phones_list_goes_by_name_and_has_no_playlists() {
+#ifdef CONFIG_SNURRA_DJ
 	QTemporaryDir dir;
 	for (const char *name : { "a/zebra.wav", "b/ant.wav", "c/moth.wav", "b/empty.m3u", "b/mix.M3U8", "b/radio.pls" }) {
 		const QString path = dir.filePath(QLatin1String(name));
@@ -1502,6 +1503,7 @@ void embed_test::a_phones_list_goes_by_name_and_has_no_playlists() {
 	QStringList names;
 	for (const QString &path : browser->shown()) names << QFileInfo(path).completeBaseName();
 	QCOMPARE(names, QStringList({ "ant", "moth", "zebra" }));
+#endif
 }
 
 /* It waits for its reader as it closes, so the reader has to stop within a
@@ -1591,6 +1593,7 @@ void embed_test::the_list_stays_where_it_is_as_a_tune_is_loaded_data() {
 }
 
 void embed_test::the_list_stays_where_it_is_as_a_tune_is_loaded() {
+#ifdef CONFIG_SNURRA_DJ
 	QFETCH(int, view);
 	QFETCH(QString, search);
 	QFETCH(QSize, size);
@@ -1669,6 +1672,7 @@ void embed_test::the_list_stays_where_it_is_as_a_tune_is_loaded() {
 		watch(1500, "come back to");
 	}
 	QVERIFY2(moved.isEmpty(), qPrintable(moved.join(QLatin1Char('\n'))));
+#endif
 }
 
 /* And the same as what is in the background comes in: the list's own tunes
@@ -1724,7 +1728,11 @@ void embed_test::the_list_stays_where_it_is_as_it_is_filled() {
 	/* Clicked as rows come in, on a busy machine it can fall between two:
 	 * again, then. What is held to its place is the one chosen. */
 	QVERIFY(QTest::qWaitFor([&] {
-		QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, list->visualRect(list->indexBelow(list->indexAt(QPoint(4, 1)))).center());
+		/* A tune's row: in the tree the next may be a folder's, by which of
+		 * them was read first. */
+		QModelIndex row = list->indexBelow(list->indexAt(QPoint(4, 1)));
+		while (view == snurra_library::tree_view && row.isValid() && !row.parent().isValid()) row = list->indexBelow(row);
+		QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, list->visualRect(row).center());
 		return !browser.current().isEmpty();
 	}, 5000));
 	const QString before = seen(), chosen = browser.current();

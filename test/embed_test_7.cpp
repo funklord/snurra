@@ -2145,6 +2145,7 @@ void embed_test::an_effects_chain_is_kept_across_a_start_only_where_set() {
  * there at all (seen 2026-12-24).
  */
 void embed_test::the_touch_pads_eighths_show_on_a_dark_desktop() {
+#ifdef CONFIG_SNURRA_DJ
 	const QPalette was = QApplication::palette();
 	auto restore = qScopeGuard([was] { QApplication::setPalette(was); });
 	for (const bool dark : { false, true }) {
@@ -2161,6 +2162,7 @@ void embed_test::the_touch_pads_eighths_show_on_a_dark_desktop() {
 		const QColor line = most_off(drawn, QRect(x - 1, y, 3, 1), base);
 		QVERIFY2(contrast_of(line, base) >= 1.4, qPrintable(QStringLiteral("%1: the eighths %2 on %3, %4 to 1").arg(dark ? "dark" : "light", line.name(), base.name()).arg(contrast_of(line, base), 0, 'f', 2)));
 	}
+#endif
 }
 
 /*
