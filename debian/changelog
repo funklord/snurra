@@ -1,3 +1,17 @@
+snurra (0.57) unstable; urgency=medium
+
+  * A window that follows the decks waits for them on a busy machine; it
+    gave them up after half a second and lost its tracks.
+  * A file dropped on a sampler slot is always copied: with Shift held, a
+    file manager could take it as moved and delete it.
+  * A bar of drums is played in on pads: a finger, the keys 1, 2 and 3, or
+    a controller's, recorded onto the nearest sixteenth.
+  * A controller's button opens a follower's own window.
+  * The browser stays quick, and keeps the row chosen, as tunes arrive from
+    the estate or a program that embeds snurra.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Thu, 31 Dec 2026 07:40:39 +0100
+
 snurra (0.56) unstable; urgency=medium
 
   * The sound: tunes are brought to -10 LUFS instead of -14, near what
