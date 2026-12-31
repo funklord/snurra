@@ -31,6 +31,7 @@ int run_codec_tests(int argc, char **argv);
 int run_deck_tests(int argc, char **argv);
 int run_bass_tests(int argc, char **argv);
 int run_drum_tests(int argc, char **argv);
+int run_known_tests(int argc, char **argv);
 int run_sound_fx_tests(int argc, char **argv);
 int run_headroom_tests(int argc, char **argv);
 int run_input_tests(int argc, char **argv);
@@ -218,6 +219,9 @@ int main(int argc, char **argv) {
 #ifdef CONFIG_SNURRA_FX
 	if (qEnvironmentVariable("SNURRA_TEST_CLASS") == QLatin1String("sound_fx")) return run_sound_fx_tests(argc, argv);
 #endif
+#ifdef CONFIG_SNURRA_KNOWN
+	if (qEnvironmentVariable("SNURRA_TEST_CLASS") == QLatin1String("known")) return run_known_tests(argc, argv);
+#endif
 	if (qEnvironmentVariable("SNURRA_TEST_CLASS") == QLatin1String("headroom")) return run_headroom_tests(argc, argv);
 	if (qEnvironmentVariable("SNURRA_TEST_CLASS") == QLatin1String("input")) return run_input_tests(argc, argv);
 	if (qEnvironmentVariable("SNURRA_TEST_CLASS") == QLatin1String("subtitles")) return run_subtitles_tests(argc, argv);
@@ -252,5 +256,10 @@ int main(int argc, char **argv) {
 #else
 	const int sound_fx = 0;
 #endif
-	return handover || codec || deck || embed || video || beats || scan || subtitles || estate || bass || drum || chord || sound_fx || headroom || input || onward || voice || pattern ? 1 : 0;
+#ifdef CONFIG_SNURRA_KNOWN
+	const int known = run_known_tests(argc, argv);
+#else
+	const int known = 0;
+#endif
+	return known || handover || codec || deck || embed || video || beats || scan || subtitles || estate || bass || drum || chord || sound_fx || headroom || input || onward || voice || pattern ? 1 : 0;
 }

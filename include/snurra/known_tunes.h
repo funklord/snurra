@@ -16,29 +16,24 @@ class snurra_source;
 /*
  * The person's own tunes known by ear (project.md #known-tunes): a few
  * seconds of one, out of the middle of it, through a microphone and a
- * room's noise or at a DJ's tempo, and which it is. Nothing is asked of
+ * room's noise, at a DJ's tempo or in another key, alone or with another
+ * mixed over it, and which it is, and where. Nothing is asked of
  * anybody: what is compared with is worked out here, once a tune.
  *
  * A sound's landmarks are the loudest points of its spectrum, a few a
  * second, and each is kept with some that follow it: the two pitches and
  * the time between them, one number, and when it was. Noise takes some
- * away and adds others and leaves the rest as they were, so what is heard
- * is the tune most of whose numbers it has at one distance in time.
- * AcoustID's fingerprint (fingerprint.h) cannot do it: it knows a tune
+ * away and adds others and leaves the rest as they were, so the tunes with
+ * several of those heard at one distance in time are the ones that may be
+ * it. Whether one is, its points say: all of the loudest, from its
+ * beginning to its end, laid on what is heard, and how many of them are
+ * there against how many would be by chance. AcoustID's fingerprint (fingerprint.h) cannot do it: it knows a tune
  * from its beginning, and not through a room.
  */
-struct snurra_landmark {
-	uint32_t what;   /* 24 bits: the first's bin, how far the second is above, the hops between */
-	uint32_t at;     /* in hops of SNURRA_LANDMARK_HOP at SNURRA_LANDMARK_RATE */
-};
 constexpr int SNURRA_LANDMARK_RATE = 11025, SNURRA_LANDMARK_HOP = 256;
 
-/* A tune's, in order of time, to be kept; `stop` had it given up: empty. */
-std::vector<snurra_landmark> snurra_landmarks_of(snurra_source &source, const std::function<bool()> &stop = {});
 /* `mono` at SNURRA_LANDMARK_RATE, with nothing of what is above folded in. */
 std::vector<float> snurra_at_landmark_rate(const std::vector<float> &mono, int rate);
-/* Of a piece heard, at that rate: many more, as the noise has taken some. */
-std::vector<snurra_landmark> snurra_landmarks_heard(const std::vector<float> &mono);
 
 /*
  * Every tune whose landmarks are kept, in the cache: one file for all of
@@ -64,19 +59,25 @@ public:
 	struct found_t {
 		QString path;        /* empty: none of them, or not to be told */
 		double at_s = 0;     /* where in it the end of what was heard is */
-		double tempo = 1;    /* how much faster than it is kept, its pitch too or not */
-		int score = 0;       /* how many moments of it agree */
-		int others = 0;      /* and in what is there by chance */
+		double tempo = 1;    /* how much faster than it is kept */
+		double pitch = 1;    /* and higher: the tempo on a turntable, 1 where it is kept */
+		double from_s = 0, to_s = 0;   /* of what was heard, where it is there */
+		int hits = 0, of = 0;          /* how many of its points there were heard */
+		int score = 0;       /* how much likelier than chance, in nepers */
 		bool sure = false;   /* beyond chance by itself; else only if found again */
 	};
-	/* `mono` at SNURRA_LANDMARK_RATE, ten to thirty seconds. `tempo` is
-	 * tried first beside its own, and the others up to 6 % off where that
+	/* `mono` at SNURRA_LANDMARK_RATE, three to thirty seconds. `tempo` is
+	 * tried first beside its own, and the others up to 12 % off where that
 	 * says nothing. */
 	found_t find(const std::vector<float> &mono, double tempo = 1, const std::function<bool()> &stop = {});
+	/* Every tune there is in it, one after another or mixed, the plainest
+	 * first; of one recording kept in several files, one of them. */
+	std::vector<found_t> find_all(const std::vector<float> &mono, double tempo = 1, const std::function<bool()> &stop = {});
 
 	/*
-	 * The tunes known that are in a DJ set, in the order they come: `path`
-	 * listened to from end to end, twenty seconds at a time and every ten.
+	 * The tunes known that are in a file -- a DJ set, an edit of several, a
+	 * part of one -- in the order they come: `path` listened to from end to
+	 * end, twenty seconds at a time and every ten.
 	 * One counts where two of those agree on where in it they are, or one is
 	 * sure. Not the set itself, nor anything longer than a tune is, which
 	 * would be another set or this one again. On threads of its own, a
@@ -84,7 +85,7 @@ public:
 	 */
 	struct part_t {
 		QString path;
-		double from_s = 0, to_s = 0;   /* of the set, as far as it was heard */
+		double from_s = 0, to_s = 0;   /* of the file, as far as it was heard */
 		double at_s = 0, tempo = 1;    /* where in it, at from_s */
 		int looks = 0, score = 0;      /* how many agreed, and the best of them */
 	};
@@ -98,7 +99,7 @@ private:
 		QString except;
 		double longest_s = 0;   /* 0, however long */
 	};
-	found_t find_in(const index_t &all, const std::vector<float> &mono, double tempo, const among_t &among, const std::function<bool()> &stop) const;
+	std::vector<found_t> find_in(const index_t &all, const std::vector<float> &mono, double tempo_given, const among_t &among, bool several, const std::function<bool()> &stop) const;
 	std::shared_ptr<const index_t> index();
 	QString loose(const QString &path) const;
 	const QString m_folder;

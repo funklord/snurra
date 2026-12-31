@@ -9247,52 +9247,133 @@ player's 133, found at 0.5995 of 0.60 and the beat heard 133.00.
 
 ### Which of one's own tunes comes in {#known-tunes}
 
-Status:  settled 2026-12-21
+Status:  settled 2026-12-31
 Decides: known-tunes
 
 The holder, 2026-12-19: identify over the input, "like Shazam". AcoustID,
 which Identify asks, knows a tune from its beginning and not a piece out of
 the middle; a service that does (AudD, ACRCloud) is paid and is sent the
-sound of the room. **Built: the person's own tunes, here, asking nobody**
-(`known_tunes.h`). A paid service beside it, for tunes one has not got, is
-the holder's to choose (dirigent 33).
+sound of the room. Built 2026-12-21: the person's own tunes, here, asking
+nobody (`known_tunes.h`). Asked whether a paid service should stand beside
+it, the holder, 2026-12-31: "Snurra is supposed to become a world leading
+tool, so it must support full audio fingerprinting, and no it cannot be
+based on partial or incomplete fingerprinting. We need to have whole
+fingerprints and maybe fingerprints of subdivisions to detect snippets or
+partial files mixed with others." **So: no paid service, and every tune is
+kept from its beginning to its end**, so that any three seconds of it can be
+found, and two at once.
 
-**Landmarks**, as Shazam's published method has them: the loudest points of
-the spectrum, four a second, each with the three after it -- two pitches and
-the time between, 24 bits. INPUT's line then says which tune it is and how
-far into it, and SHOW beside it chooses it in the browser.
-- **The moments that agree are counted, no more than there are different
-  pairs of pitches among them**, not the landmarks: a held chord is many at
-  once, and a loop's one stroke comes round with every beat. Counting
-  moments alone, 4 to 6 of 25 tunes not in the index were taken for others;
-  landmarks that differ, up to 3; pairs of pitches, none.
-- **At a DJ's tempo**: where the sound as it is says nothing, it is tried a
-  per cent slower and faster at a time, to six: with its pitch, as a turntable
-  has it, and with the pitch kept, as decks do, where the landmarks are the
-  same and only their times are scaled.
-- **Chance is what the fifth best tune has**, not the second: a library holds
-  one recording several times over, and those are all as good. Twice the
-  chance is told at once; less, when the next look, five seconds on, finds
-  it as much further into the tune.
-- **Learnt as each tune is scanned in full** (`scanner.cpp`), a decoding of its
-  own, some 3 s of a processor and 23 KB a tune. No step of the pipeline: a
-  value there goes beside the tune and to other machines, and this is one
-  index over all of them. `landmarks.idx` in the cache is mapped, not read:
-  a library of 10,700 is some 250 MB of disk and little memory. Tunes learnt
-  since lie one to a file in `landmarks/` until they are run together, at the
-  start of listening, every ten minutes of it and every 500.
+**Two steps: landmarks say where to look, points say whether it is so.**
+- **Landmarks**, as Shazam's published method has them: the loudest points
+  of the spectrum, seven a second, each with the three after it -- two
+  pitches and the time between, 24 bits. What is heard has more of them,
+  closer together: a tune mixed under another has few that are the loudest
+  about. The 32 places most of them agree on are tried, moments counted and
+  not landmarks, since a held chord is many at once.
+- **Points**: the twelve loudest of every second, all through the tune, two
+  bytes each. A tune is laid on what is heard at that place, and each of its
+  points tells for it where it was heard, the more the fewer would be there
+  by chance, and against it where it was not. The stretch over which that
+  comes to most is where in what is heard the tune is: so it is known from
+  when to when it was there, and not only that it was.
+- **Chance goes by the moment and the pitch**: a point on a beat, or at a
+  bass note's pitch, is there often in any tune. Without that, two tunes on
+  one drum machine's pattern were taken for each other.
+- **Several**: what a tune explains is taken out of what is heard, and the
+  rest looked through again, up to four times. Another copy of the same
+  recording explains nothing more, and is no second tune.
+- **At a DJ's tempo, or in another key**: a per cent slower and faster at a
+  time, to twelve, with its pitch as a turntable has it and with the pitch
+  kept, and one and two semitones up and down. What was heard is moved, not
+  analysed again: each peak's pitch is known closer than its bin.
+- **When it is told**: at 7 nepers over chance and 0.8 more a second heard, if
+  the next look finds it as much further on; at 1.9 times that, at once.
+  INPUT looks from five seconds on.
+- **Learnt as each tune is scanned in full** (`scanner.cpp`), a decoding of
+  its own, some 3 s of a processor and 40 KB a tune. No step of the
+  pipeline: a value there goes beside the tune and to other machines, and
+  this is one index over all of them. `landmarks.idx` in the cache is
+  mapped, not read: 8,822 tunes are 356 MB of disk, so some 400 MB for
+  10,000, and little memory. Tunes learnt since lie one to a file in
+  `landmarks/` until they are run together, at the start of listening, every
+  ten minutes of it and every 500.
+- **The form kept has its number**, `snurra-landmarks-3`. What an older snurra
+  learnt is not read, and learnt again as the library is gone through at the
+  next start: some ten hours of one processor for 10,000 tunes, during which
+  INPUT knows those done so far, and says how many.
 - **How many it knows is said**: the line's tooltip has the count, and where it
-  is none the line says so -- on a first start the library is being learnt for
-  an hour or two, and an input naming nothing would look broken.
-- **Measured** (2026-12-21) with 2000 of the holder's tunes learnt, twenty
-  seconds out of 25 of them and of 25 others, one look each: as it is, 25 of
-  25; through a made-up small room, a telephone's band and pink noise 5 dB
-  under, 20; as loud as the tune, 16; that and 3 % faster or 6 % slower, 20
-  and 19. Of the others, none was named. One answer was another album's copy
-  of the same recording. Listening goes on, and what one look
-  misses the next may have. With the pitch kept, 4 % faster and 3 % slower
-  in the 5 dB room, 12 and 13 of 18. Not yet tried: a real microphone in a
-  room.
+  is none the line says so.
+
+**Measured** (2026-12-31, `known_test.cpp`, by hand: the environment names the
+files), on the holder's tunes: pieces from anywhere in a tune, one look each,
+named right (a copy of the recording under another file's name is right).
+The room is made up: echoes, a telephone's band and pink noise so far under.
+"Before" is snurra 0.57 with 10,336 tunes learnt, "now" with 8,822.
+
+| heard | s | before | now |
+|---|---|---|---|
+| as it is | 3 / 5 / 10 / 20 | 0 / 46 / 97 / 99 % | 95 / 99 / 100 / 100 % |
+| room, noise 10 dB under | 5 / 10 / 20 | 2 / 29 / 75 | 77 / 88 / 94 |
+| room, 5 dB under | 5 / 10 / 20 | 2 / 22 / 71 | 73 / 85 / 93 |
+| room, as loud | 5 / 10 / 20 | 1 / 16 / 57 | 66 / 83 / 88 |
+| room, 5 dB louder | 5 / 10 / 20 | 0 / 9 / 40 | 41 / 63 / 74 |
+| MP3 at 32 kbit/s | 5 / 20 | 22 / 99 | 97 / 100 |
+| Opus at 16 kbit/s | 5 / 20 | 17 / 97 | 95 / 100 |
+| turntable, 3 and 6 % either way | 10 / 20 | 90-95 / 98-99 | 100 / 100 |
+| turntable, 8 and 12 % | 10 / 20 | 0-1 / 0-1 | 100 / 99-100 |
+| pitch kept, 3 and 6 % | 10 / 20 | 95-98 / 97-100 | 100 / 100 |
+| pitch kept, 8 % | 10 / 20 | 46-67 / 73-86 | 100 / 100 |
+| pitch kept, 12 % | 10 / 20 | 0 / 0-1 | 100 / 100 |
+| one or two semitones off | 10 / 20 | 0 / 0 | 100 / 100 |
+| turntable 4 % and the 5 dB room | 10 / 20 | 22 / 68 | 84 / 89 |
+| two mixed, as loud: both named | 10 / 20 | 0 / 0 | 65 / 72 |
+| the second 6 dB under | 10 / 20 | 0 / 0 | 54 / 63 |
+| the second 10 dB under | 10 / 20 | 0 / 0 | 39 / 43 |
+| the last three, each at its own tempo | 10 / 20 | 0 / 0 | 31-55 / 39-63 |
+
+237 pieces a row, 150 mixes. Files made of pieces, 40 of each: a minute out of
+one tune, 38 found before and 39 now; three of half a minute faded into each
+other, 98 of 120 pieces and 117; three of 12 s, 33 and 111; and the worst end
+of a piece is out by 1.7 s in the middle case and not by 10.
+
+- **Tunes not learnt**: 130 of them, from two places each, 259 looks a kind and
+  1,813 in all. 52 to 82 of the 259 as they are were named, 48 to 59 of those
+  by a file whose name says it is the same tune. Told at once as a file of
+  another name, 16 of the 1,813: ten are one tune against a "Track 01" that
+  fits it four times better than has to be, so the same recording; four are
+  the neighbour on the same mixed disc; two are wrong. What was only likely,
+  and would need a second look to agree, had another name in up to 21 of 259
+  (at ten seconds).
+- **Time for a look**, on a busy machine: 0.1 s for three seconds heard, 1 s
+  for twenty as they are, 2 to 3 s where every tempo has to be tried;
+  before, 0.2 and 2.6 s.
+
+- **Weak still**: noise louder than the tune; the quieter of two, six and more
+  dB under; another key and a tempo far off at once, which is not searched
+  (one semitone at 4 %: 95 %). No real microphone in a real room has been
+  tried, and INPUT names one tune though two may be playing.
+- **AcoustID's own fingerprint stays at two minutes** (`fingerprint.cpp`):
+  its service compares the first 120 s and no more, so a longer one would
+  serve nothing. The whole tune's is the points.
+
+**Rejected**, each measured or read:
+- *Counting landmarks alone*, as until 0.57: it knew one tune, of ten seconds
+  or more, to 6 %; two at once were never both named, since each was the
+  other's chance.
+- *Four peaks a second kept, not seven*: 25 KB a tune and not 40, and three
+  points of a hundred fewer named over the hard kinds.
+- *Hashes of three or four peaks that do not change with tempo and pitch*:
+  Panako's of three find 83 % at 10 % faster where pairs found 18
+  (https://archives.ismir.net/ismir2021/latebreaking/000039.pdf), and
+  Sonnleitner and Widmer's of four go further, at some 1500 a second asked
+  and down to noise 15 dB under
+  (https://www.cp.jku.at/research/papers/preprint_TASLP2509248.pdf). A piece
+  in a room has not that many of its peaks left; trying the tempos costs
+  time, and only where nothing is found at once. From theirs come the check
+  of each candidate by the tune's own peaks, and more peaks asked than kept.
+- *Chance by its band alone*, or by the larger of moment and pitch: strangers
+  on the same drums came to 58 where the bar was 44.
+- *The sound analysed again at each tempo*: moving its peaks does as well.
 
 ### One's own tunes in a DJ set {#tunes-in-a-set}
 

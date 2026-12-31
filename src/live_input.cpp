@@ -302,7 +302,7 @@ void snurra_live_input::listen() {
  * takes long, a large library's on a phone: an eighth of a core at most.
  */
 void snurra_live_input::name_tune() {
-	constexpr double HEARD_S = 20, LEAST_HEARD_S = 10, LOOK_S = 5, GATHER_S = 600;
+	constexpr double HEARD_S = 20, LEAST_HEARD_S = 5, LOOK_S = 5, GATHER_S = 600;
 	constexpr double APART_S = 0.5;
 	snurra_known_tunes &known = snurra_known_tunes::shared();
 	int64_t looked = 0, gathered = 0;
@@ -342,7 +342,7 @@ void snurra_live_input::name_tune() {
 			missed = 0;
 			std::lock_guard<std::mutex> hold(m_lock);
 			if (m_named.tune != found.path)
-				qCInfo(live_input_log, "it is %s, %.1f s into it at %.2f of its tempo (%d against %d)", qUtf8Printable(found.path), found.at_s, found.tempo, found.score, found.others);
+				qCInfo(live_input_log, "it is %s, %.1f s into it at %.3f of its tempo (%d of its %d points heard)", qUtf8Printable(found.path), found.at_s, found.tempo, found.hits, found.of);
 			m_named.tune = found.path;
 			m_named.tune_s = found.at_s;
 			m_named.tune_us = snurra_clock_us() - int64_t(double(newest() - to) / m_rate * 1e6);

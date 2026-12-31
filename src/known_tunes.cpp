@@ -18,6 +18,7 @@
 #include <cstring>
 #include <deque>
 #include <thread>
+#include <utility>
 
 #include "snurra/beats.h"
 #include "snurra/beside.h"
@@ -32,9 +33,15 @@ constexpr int RATE = SNURRA_LANDMARK_RATE, HOP = SNURRA_LANDMARK_HOP, WINDOW = 1
 /* A peak is the loudest within this many hops and bins about it; below 107
  * Hz and over 5 kHz a small speaker and a phone's microphone say little. */
 constexpr int ROUND_HOPS = 7, ROUND_BINS = 12, LOW = 10, HIGH = 470;
-/* Peaks a second and how many after it each is kept with: of a tune, and
- * of what is heard. The disk is the first two's, 12 numbers a second. */
-constexpr int KEPT_PEAKS = 4, KEPT_WITH = 3, HEARD_PEAKS = 24, HEARD_WITH = 20;
+/* Peaks a second and how many after it each is joined with: of a tune, and
+ * of what is heard. The disk is the first two's, 21 numbers a second, and
+ * the points', two bytes each: more of a tune's peaks, from its beginning
+ * to its end, by which what the numbers propose is tried (fit_t). */
+constexpr int KEPT_PEAKS = 7, KEPT_WITH = 3, KEPT_POINTS = 12;
+constexpr int HEARD_PEAKS = 24, HEARD_WITH = 20, HEARD_POINTS = 40;
+/* What is heard has more of them closer together: a tune mixed under
+ * another, or with noise, has few of its own that are the loudest about. */
+constexpr int HEARD_ROUND_HOPS = 4, HEARD_ROUND_BINS = 8;
 constexpr int NEAR = 3, FAR = 95, APART = 110;   /* hops, hops, bins */
 
 /* When, in the index: half hops from EARLY on, so that what began before the
@@ -42,8 +49,21 @@ constexpr int NEAR = 3, FAR = 95, APART = 110;   /* hops, hops, bins */
  * another segment. */
 constexpr int AT_BITS = 15;
 constexpr uint32_t EARLY = 1024, SEGMENT = (1u << AT_BITS) - 2 * EARLY;
-constexpr char MARK[] = "snurra-landmarks-2";   /* 2: how long each tune is */
+constexpr char MARK[] = "snurra-landmarks-3";   /* 2: how long each tune is; 3: its points */
 constexpr int TABLE = (1 << 16) + 1;
+
+/* How much likelier than chance a tune is to be there before it is told, in
+ * nepers: if it is found again, and at once. A longer piece has more places
+ * to be right by chance, and loops that go on being so (measured:
+ * project.md #known-tunes). */
+constexpr double LIKELY = 7, LIKELY_A_SECOND = 0.8, SURE = 1.9;
+constexpr double LEAST_HEARD_S = 2;
+constexpr int MOST_PER_CENT = 12;
+constexpr size_t MOST_AT_ONCE = 4;
+/* So much of the loudest heard explained, nothing is beside it. */
+constexpr double ALONE = 0.85;
+/* And over so much of what is heard, a tune's tempo is the right one. */
+constexpr double THROUGHOUT = 0.7;
 
 void fft(std::vector<std::complex<float>> &data) {
 	static const std::vector<std::complex<float>> turns = [] {
@@ -70,11 +90,13 @@ void fft(std::vector<std::complex<float>> &data) {
 struct peak_t {
 	int hop, bin;
 	float over;   /* its band's mean, in nepers */
+	int rank;     /* in its second, 0 the loudest */
+	float pitch;  /* the bin, and how far between two of them it is */
 };
 
 /* The peaks of `mono`, whose hop 0 is hop `from` of the whole: those of hops
  * [take, end), the loudest `most` of each second. */
-void peaks_of(const std::vector<float> &mono, int from, int take, int end, int most, std::vector<peak_t> &peaks) {
+void peaks_of(const std::vector<float> &mono, int from, int take, int end, int most, int round_hops, int round_bins, std::vector<peak_t> &peaks) {
 	const int hops = int(mono.size()) < WINDOW ? 0 : int((mono.size() - WINDOW) / HOP) + 1;
 	if (hops == 0) return;
 	static const std::array<float, WINDOW> window = [] {
@@ -108,6 +130,8 @@ void peaks_of(const std::vector<float> &mono, int from, int take, int end, int m
 			std::nth_element(second.begin(), second.begin() + most, second.end(), [](const peak_t &a, const peak_t &b) { return a.over > b.over; });
 			second.resize(size_t(most));
 		}
+		std::sort(second.begin(), second.end(), [](const peak_t &a, const peak_t &b) { return a.over > b.over; });
+		for (size_t i = 0; i < second.size(); ++i) second[i].rank = int(i);
 		std::sort(second.begin(), second.end(), [](const peak_t &a, const peak_t &b) { return a.hop != b.hop ? a.hop < b.hop : a.bin < b.bin; });
 		peaks.insert(peaks.end(), second.begin(), second.end());
 		second.clear();
@@ -121,11 +145,11 @@ void peaks_of(const std::vector<float> &mono, int from, int take, int end, int m
 			const float value = row[bin];
 			if (value < FAINT || value < row[bin - 1] || value < row[bin + 1]) continue;
 			bool highest = true;
-			for (int by = 0; by <= ROUND_HOPS && highest; ++by) {
+			for (int by = 0; by <= round_hops && highest; ++by) {
 				for (const int at : { hop - by, hop + by }) {
 					if (at < 0 || at >= hops) continue;
 					const float *there = loud.data() + size_t(at) * BINS;
-					for (int k = std::max(0, bin - ROUND_BINS); k <= std::min(BINS - 1, bin + ROUND_BINS); ++k)
+					for (int k = std::max(0, bin - round_bins); k <= std::min(BINS - 1, bin + round_bins); ++k)
 						if (there[k] > value) {
 							highest = false;
 							break;
@@ -133,14 +157,24 @@ void peaks_of(const std::vector<float> &mono, int from, int take, int end, int m
 					if (!highest) break;
 				}
 			}
-			if (highest) second.push_back({ from + hop, bin, value - float(mean[size_t(bin)]) });
+			if (!highest) continue;
+			/* The top of the curve through it and the two beside it. */
+			const float bend = row[bin - 1] - 2 * value + row[bin + 1];
+			second.push_back({ from + hop, bin, value - float(mean[size_t(bin)]), 0, float(bin) + (bend < -1e-6f ? std::clamp(0.5f * (row[bin - 1] - row[bin + 1]) / bend, -0.5f, 0.5f) : 0.0f) });
 		}
 	}
 	keep();
 }
 
-std::vector<snurra_landmark> joined(const std::vector<peak_t> &peaks, int with) {
-	std::vector<snurra_landmark> all;
+/* The landmarks of the loudest `most` of each second. */
+struct landmark_t {
+	uint32_t what;   /* 24 bits: the first's bin, how far the second is above, the hops between */
+	uint32_t at;     /* in hops */
+};
+std::vector<landmark_t> joined(const std::vector<peak_t> &every, int most, int with) {
+	std::vector<peak_t> peaks;
+	std::copy_if(every.begin(), every.end(), std::back_inserter(peaks), [&](const peak_t &one) { return one.rank < most; });
+	std::vector<landmark_t> all;
 	all.reserve(peaks.size() * size_t(with));
 	for (size_t i = 0; i < peaks.size(); ++i) {
 		int joined = 0;
@@ -155,25 +189,36 @@ std::vector<snurra_landmark> joined(const std::vector<peak_t> &peaks, int with) 
 	return all;
 }
 
-std::vector<float> faster(const std::vector<float> &mono, double by) {
-	std::vector<float> out(size_t(double(mono.size() - 1) / by));
-	for (size_t i = 0; i < out.size(); ++i) {
-		const double place = double(i) * by;
-		const size_t at = std::min(size_t(place), mono.size() - 2);
-		const float t = float(place - double(at));
-		out[i] = mono[at] + t * (mono[at + 1] - mono[at]);
+/*
+ * A tune's points, two bytes each: the bin above and the hops since the one
+ * before it under. No peak is under LOW, so bin 0 is hops gone by alone.
+ */
+constexpr int GONE_BITS = 7, GONE_MOST = (1 << GONE_BITS) - 1;
+std::vector<quint16> packed(const std::vector<peak_t> &peaks) {
+	std::vector<quint16> all;
+	int at = 0;
+	for (const peak_t &one : peaks) {
+		if (one.rank >= KEPT_POINTS) continue;
+		for (; one.hop - at > GONE_MOST; at += GONE_MOST) all.push_back(GONE_MOST);
+		all.push_back(quint16(one.bin << GONE_BITS | (one.hop - at)));
+		at = one.hop;
 	}
-	return out;
+	return all;
 }
 
-/* One tune learnt, as its own file has it. */
+/* One tune learnt, as its own file has it: its peaks, of which the index is
+ * made when it is put into it. */
 struct learnt_t {
 	QString path, stamp;
 	quint32 seconds = 0;
-	std::vector<snurra_landmark> marks;
+	std::vector<peak_t> peaks;
+};
+struct kept_peak_t {
+	quint32 hop;
+	quint16 bin, rank;
 };
 
-bool read_learnt(const QString &file, learnt_t &learnt, bool marks) {
+bool read_learnt(const QString &file, learnt_t &learnt, bool peaks) {
 	QFile from(file);
 	if (!from.open(QIODevice::ReadOnly)) return false;
 	QDataStream in(&from);
@@ -181,19 +226,24 @@ bool read_learnt(const QString &file, learnt_t &learnt, bool marks) {
 	QByteArray mark, body;
 	in >> mark >> learnt.path >> learnt.stamp >> learnt.seconds;
 	if (in.status() != QDataStream::Ok || mark != MARK) return false;
-	if (!marks) return true;
+	if (!peaks) return true;
 	in >> body;
-	if (in.status() != QDataStream::Ok || body.size() % qsizetype(sizeof(snurra_landmark)) != 0) return false;
-	learnt.marks.resize(size_t(body.size()) / sizeof(snurra_landmark));
-	if (!body.isEmpty()) std::memcpy(learnt.marks.data(), body.constData(), size_t(body.size()));
-	/* What the index has room for, whoever wrote the file. */
-	for (const snurra_landmark &one : learnt.marks)
-		if (one.what >> 24) return false;
+	if (in.status() != QDataStream::Ok || body.size() % qsizetype(sizeof(kept_peak_t)) != 0) return false;
+	std::vector<kept_peak_t> kept(size_t(body.size()) / sizeof(kept_peak_t));
+	if (!body.isEmpty()) std::memcpy(kept.data(), body.constData(), size_t(body.size()));
+	quint32 before = 0;
+	for (const kept_peak_t &one : kept) {
+		/* What the index has room for, whoever wrote the file. */
+		if (one.bin < LOW || one.bin >= HIGH || one.hop < before || one.hop > quint32(INT32_MAX)) return false;
+		before = one.hop;
+		learnt.peaks.push_back({ int(one.hop), one.bin, 0, one.rank, float(one.bin) });
+	}
 	return true;
 }
-}
 
-std::vector<snurra_landmark> snurra_landmarks_of(snurra_source &source, const std::function<bool()> &stop) {
+/* The peaks of all of it, from its beginning to its end; `stop` had it
+ * given up: none. */
+std::vector<peak_t> peaks_of_all(snurra_source &source, const std::function<bool()> &stop) {
 	/* A minute and a half at a time, and what is about its edges twice. */
 	constexpr int PIECE = 4096;
 	std::vector<peak_t> peaks;
@@ -210,14 +260,15 @@ std::vector<snurra_landmark> snurra_landmarks_of(snurra_source &source, const st
 		/* Whole seconds: the loudest of each is of all of it. */
 		int end = INT32_MAX;
 		if (more) end = int(std::ceil(double(int64_t(from + PIECE) * HOP / RATE) * RATE / HOP));
-		peaks_of(mono, from, taken, end, KEPT_PEAKS, peaks);
+		peaks_of(mono, from, taken, end, std::max(KEPT_PEAKS, KEPT_POINTS), ROUND_HOPS, ROUND_BINS, peaks);
 		if (!more) break;
 		taken = end;
 		const int drop = std::max(0, end - ROUND_HOPS - from);
 		mono.erase(mono.begin(), mono.begin() + std::ptrdiff_t(drop) * HOP);
 		from += drop;
 	}
-	return joined(peaks, KEPT_WITH);
+	return peaks;
+}
 }
 
 std::vector<float> snurra_at_landmark_rate(const std::vector<float> &mono, int rate) {
@@ -243,35 +294,45 @@ std::vector<float> snurra_at_landmark_rate(const std::vector<float> &mono, int r
 	return out;
 }
 
-std::vector<snurra_landmark> snurra_landmarks_heard(const std::vector<float> &mono) {
-	std::vector<peak_t> peaks;
-	peaks_of(mono, 0, 0, INT32_MAX, HEARD_PEAKS, peaks);
-	return joined(peaks, HEARD_WITH);
-}
-
 /*
  * The one file, as it lies: a header, `table` -- where in the two lists
  * after it each upper 16 bits of a landmark begin -- the lower 8 bits of
- * each, in order, and where each was, a segment and a time; and the tunes.
+ * each, in order, and where each was, a segment and a time; the points of
+ * each tune, one after another; and the tunes.
  */
 struct snurra_known_tunes::index_t {
 	struct head_t {
 		char mark[24];
-		quint64 marks, tunes_at, tunes_size;
+		quint64 marks, points, tunes_at, tunes_size;
 	};
 	struct tune_t {
 		QString path, stamp;
-		quint32 first = 0, segments = 0, seconds = 0;
+		quint32 first = 0, segments = 0, seconds = 0, points = 0;
+		quint64 points_at = 0;
+		QList<quint32> on_the_way;   /* the hop of every EVERY'th point: a set is hours long */
 	};
+	static constexpr int EVERY = 1024;
 	QFile file;
 	const uchar *bytes = nullptr;
 	const quint32 *table = nullptr, *where = nullptr;
 	const quint8 *low = nullptr;
+	const quint16 *points = nullptr;
 	quint64 marks = 0;
 	std::vector<tune_t> tunes;
 	QHash<QString, int> by_path;
 
+	/* Where each EVERY of them have come to. */
+	static QList<quint32> on_the_way(const std::vector<quint16> &points) {
+		QList<quint32> all;
+		quint32 hop = 0;
+		for (size_t i = 0; i < points.size(); ++i) {
+			hop += points[i] & GONE_MOST;
+			if (i % EVERY == EVERY - 1) all << hop;
+		}
+		return all;
+	}
 	static quint64 where_at(quint64 marks) { return (sizeof(head_t) + TABLE * 4 + marks + 3) / 4 * 4; }
+	static quint64 points_at(quint64 marks) { return where_at(marks) + marks * 4; }
 
 	bool open(const QString &name) {
 		file.setFileName(name);
@@ -282,11 +343,12 @@ struct snurra_known_tunes::index_t {
 		head_t head;
 		std::memcpy(&head, bytes, sizeof head);
 		if (std::strncmp(head.mark, MARK, sizeof head.mark) != 0) return false;
-		if (head.marks > size || head.tunes_at != where_at(head.marks) + head.marks * 4 || head.tunes_at > size || head.tunes_size != size - head.tunes_at) return false;
+		if (head.marks > size || head.points > size || head.tunes_at != points_at(head.marks) + head.points * 2 || head.tunes_at > size || head.tunes_size != size - head.tunes_at) return false;
 		marks = head.marks;
 		table = reinterpret_cast<const quint32 *>(bytes + sizeof head);
 		low = bytes + sizeof head + TABLE * 4;
 		where = reinterpret_cast<const quint32 *>(bytes + where_at(marks));
+		points = reinterpret_cast<const quint16 *>(bytes + points_at(marks));
 		if (table[TABLE - 1] != marks) return false;
 		for (int i = 1; i < TABLE; ++i)
 			if (table[i] < table[i - 1]) return false;
@@ -294,12 +356,16 @@ struct snurra_known_tunes::index_t {
 		QDataStream in(said);
 		in.setVersion(QDataStream::Qt_6_0);
 		quint32 count = 0, segment = 0;
+		quint64 point = 0;
 		in >> count;
 		for (quint32 i = 0; i < count && in.status() == QDataStream::Ok; ++i) {
 			tune_t one;
-			in >> one.path >> one.stamp >> one.segments >> one.seconds;
+			in >> one.path >> one.stamp >> one.segments >> one.seconds >> one.points >> one.on_the_way;
 			one.first = segment;
 			segment += one.segments;
+			one.points_at = point;
+			point += one.points;
+			if (point > head.points || quint32(one.on_the_way.size()) != one.points / EVERY) return false;
 			by_path.insert(one.path, int(tunes.size()));
 			tunes.push_back(one);
 		}
@@ -331,7 +397,7 @@ std::shared_ptr<const snurra_known_tunes::index_t> snurra_known_tunes::index() {
 	if (m_index && stamp == m_index_stamp) return m_index;
 	auto made = std::make_shared<index_t>();
 	if (!stamp.isEmpty() && !made->open(name)) {
-		qCWarning(known_log, "%s is not a whole index of landmarks: the tunes in it are to be learnt again", qUtf8Printable(name));
+		qCWarning(known_log, "%s is not a whole index of landmarks of this form (%s): the tunes in it are to be learnt again", qUtf8Printable(name), MARK);
 		made = std::make_shared<index_t>();
 	}
 	m_index = made;
@@ -358,21 +424,24 @@ bool snurra_known_tunes::learn(const QString &path, const std::function<bool()> 
 		qCInfo(known_log, "%s does not open, and is not learnt", qUtf8Printable(path));
 		return false;
 	}
-	const std::vector<snurra_landmark> marks = snurra_landmarks_of(*source, stop);
+	const std::vector<peak_t> peaks = peaks_of_all(*source, stop);
 	if (stop && stop()) return false;
+	std::vector<kept_peak_t> kept;
+	kept.reserve(peaks.size());
+	for (const peak_t &one : peaks) kept.push_back({ quint32(one.hop), quint16(one.bin), quint16(one.rank) });
 	QDir().mkpath(m_folder + QStringLiteral("/landmarks"));
 	QSaveFile file(loose(path));
 	if (file.open(QIODevice::WriteOnly)) {
 		QDataStream out(&file);
 		out.setVersion(QDataStream::Qt_6_0);
 		out << QByteArray(MARK) << QFileInfo(path).absoluteFilePath() << stamp << quint32(std::max<int64_t>(source->position(), 0) / RATE)
-		    << QByteArray::fromRawData(reinterpret_cast<const char *>(marks.data()), qsizetype(marks.size() * sizeof(snurra_landmark)));
+		    << QByteArray::fromRawData(reinterpret_cast<const char *>(kept.data()), qsizetype(kept.size() * sizeof(kept_peak_t)));
 	}
 	if (!file.commit()) {
 		qCWarning(known_log, "the landmarks of %s could not be kept in %s: %s", qUtf8Printable(path), qUtf8Printable(file.fileName()), qUtf8Printable(file.errorString()));
 		return false;
 	}
-	qCDebug(known_log, "%s learnt by %zu landmarks", qUtf8Printable(path), marks.size());
+	qCDebug(known_log, "%s learnt by %zu peaks over %lld s of it", qUtf8Printable(path), kept.size(), (long long)(std::max<int64_t>(source->position(), 0) / RATE));
 	/* A library's thousands are not left as a file each. */
 	constexpr int MANY = 500;
 	if (m_learnt.fetch_add(1) % MANY == MANY - 1) gather();
@@ -406,7 +475,7 @@ void snurra_known_tunes::gather() {
 			QFile::remove(file);
 			continue;
 		}
-		many += one.marks.size();
+		many += one.peaks.size();
 		files << file;
 		newest.insert(one.path, int(news.size()));
 		news.push_back(std::move(one));
@@ -416,6 +485,8 @@ void snurra_known_tunes::gather() {
 	/* The segments anew: the old tunes' still theirs, then the new ones'. */
 	constexpr quint32 GONE = UINT32_MAX;
 	std::vector<quint32> now_is;
+	std::vector<quint16> new_points;
+	quint64 old_points = 0;
 	QByteArray said;
 	quint32 segment = 0, tunes = 0;
 	{
@@ -426,25 +497,29 @@ void snurra_known_tunes::gather() {
 			const bool replaced = newest.contains(one.path);
 			for (quint32 i = 0; i < one.segments; ++i) now_is.push_back(replaced ? GONE : segment++);
 			if (replaced) continue;
-			out << one.path << one.stamp << one.segments << one.seconds;
+			out << one.path << one.stamp << one.segments << one.seconds << one.points << one.on_the_way;
+			old_points += one.points;
 			++tunes;
 		}
 		std::vector<uint64_t> all;
-		all.reserve(many);
+		all.reserve(many * KEPT_WITH);
 		for (learnt_t &one : news) {
-			const quint32 segments = one.marks.empty() ? 1 : one.marks.back().at / 2 / SEGMENT + 1;
+			const std::vector<landmark_t> found = joined(one.peaks, KEPT_PEAKS, KEPT_WITH);
+			const quint32 segments = found.empty() ? 1 : found.back().at / 2 / SEGMENT + 1;
 			if (segment + segments >= 1u << (32 - AT_BITS)) {
 				qCWarning(known_log, "the index holds %u tunes and no more", tunes);
 				break;
 			}
-			for (const snurra_landmark &mark : one.marks) {
+			for (const landmark_t &mark : found) {
 				const quint32 half = mark.at / 2, in = segment + half / SEGMENT;
 				all.push_back(uint64_t(mark.what) << 32 | in << AT_BITS | (half % SEGMENT + EARLY));
 			}
-			out << one.path << one.stamp << segments << one.seconds;
+			const std::vector<quint16> points = packed(one.peaks);
+			new_points.insert(new_points.end(), points.begin(), points.end());
+			out << one.path << one.stamp << segments << one.seconds << quint32(points.size()) << index_t::on_the_way(points);
 			segment += segments;
 			++tunes;
-			one.marks = {};
+			one.peaks = {};
 		}
 		std::sort(all.begin(), all.end());
 		QDataStream head(&said, QIODevice::WriteOnly);
@@ -487,7 +562,8 @@ void snurra_known_tunes::gather() {
 		index_t::head_t top{};
 		std::strncpy(top.mark, MARK, sizeof top.mark - 1);
 		top.marks = marks;
-		top.tunes_at = index_t::where_at(marks) + marks * 4;
+		top.points = old_points + new_points.size();
+		top.tunes_at = index_t::points_at(marks) + top.points * 2;
 		top.tunes_size = quint64(said.size());
 		file.write(reinterpret_cast<const char *>(&top), sizeof top);
 		file.write(reinterpret_cast<const char *>(table.data()), TABLE * 4);
@@ -508,12 +584,15 @@ void snurra_known_tunes::gather() {
 			block.resize(0);
 		});
 		file.write(block);
+		for (const index_t::tune_t &one : old->tunes)
+			if (!newest.contains(one.path)) file.write(reinterpret_cast<const char *>(old->points + one.points_at), qint64(one.points) * 2);
+		file.write(reinterpret_cast<const char *>(new_points.data()), qint64(new_points.size() * 2));
 		file.write(said);
 		if (!file.commit()) {
 			qCWarning(known_log, "the landmarks were not gathered in %s: %s", qUtf8Printable(file.fileName()), qUtf8Printable(file.errorString()));
 			return;
 		}
-		qCInfo(known_log, "%zu tunes learnt put with the others, %u in all by %llu landmarks, in %lld ms", news.size(), tunes, (unsigned long long)marks,
+		qCInfo(known_log, "%zu tunes learnt put with the others, %u in all by %llu landmarks and %llu points, in %lld ms", news.size(), tunes, (unsigned long long)marks, (unsigned long long)top.points,
 		       (long long)(snurra_clock_us() - began) / 1000);
 	}
 	/* One learnt again meanwhile has another stamp, and stays. */
@@ -525,136 +604,420 @@ void snurra_known_tunes::gather() {
 	if (!folder.entryList(QDir::Files).isEmpty() && many > AT_ONCE) gather();
 }
 
-snurra_known_tunes::found_t snurra_known_tunes::find(const std::vector<float> &mono, double tempo, const std::function<bool()> &stop) {
-	const std::shared_ptr<const index_t> all = index();
-	return find_in(*all, mono, tempo, {}, stop);
+namespace {
+/*
+ * What is heard, as points a tune's can be laid on: which of them are
+ * there, a hop and a bin either way, a bit each, and how likely one of a
+ * tune's would be there by chance.
+ */
+struct heard_t {
+	static constexpr int WORDS = BINS / 64, BAND = 32;
+	std::vector<peak_t> peaks;
+	std::vector<char> gone;   /* explained by a tune found already */
+	int hops = 0;
+	std::vector<uint64_t> there;
+	/* The same, a pitch at a time: the hops of each bin, with room before
+	 * and after for what lies past the ends. */
+	static constexpr int ASIDE = 64;
+	std::vector<uint64_t> along;
+	int long_words = 0;
+	std::array<float, BINS / BAND> chance{};
+	std::array<float, BINS> of_bin{};   /* and at its pitch, two bins either way */
+
+	void lay() {
+		there.assign(size_t(hops) * WORDS, 0);
+		long_words = (hops + 2 * ASIDE) / 64 + 2;
+		along.assign(size_t(long_words) * BINS, 0);
+		for (size_t i = 0; i < peaks.size(); ++i) {
+			if (gone[i]) continue;
+			for (int hop = std::max(0, peaks[i].hop - 1); hop <= std::min(hops - 1, peaks[i].hop + 1); ++hop)
+				for (int bin = peaks[i].bin - 1; bin <= peaks[i].bin + 1; ++bin) {
+					there[size_t(hop) * WORDS + size_t(bin / 64)] |= uint64_t(1) << (bin % 64);
+					along[size_t(bin) * size_t(long_words) + size_t((hop + ASIDE) / 64)] |= uint64_t(1) << ((hop + ASIDE) % 64);
+				}
+		}
+		std::array<int, BINS / BAND> many{};
+		for (int hop = 0; hop < hops; ++hop)
+			for (int band = 0; band < BINS / BAND; ++band) many[size_t(band)] += __builtin_popcount(uint32_t(there[size_t(hop) * WORDS + size_t(band / 2)] >> (band % 2 * 32)));
+		std::array<int, BINS> each{};
+		for (int hop = 0; hop < hops; ++hop)
+			for (int bin = LOW; bin <= HIGH; ++bin) each[size_t(bin)] += at(hop, bin);
+		for (int bin = 2; bin < BINS - 2; ++bin) of_bin[size_t(bin)] = float(each[size_t(bin - 2)] + each[size_t(bin - 1)] + each[size_t(bin)] + each[size_t(bin + 1)] + each[size_t(bin + 2)]) / float(5 * std::max(1, hops));
+		for (size_t band = 0; band < many.size(); ++band) chance[band] = float(many[band]) / float(std::max(1, hops) * BAND);
+	}
+	bool at(int hop, int bin) const { return there[size_t(hop) * WORDS + size_t(bin / 64)] >> (bin % 64) & 1; }
+	/* Whether it is there at eight hops from `hop` on, a byte each, 0 or 1. */
+	uint64_t eight(int hop, int bin) const {
+		static const std::array<uint64_t, 256> apart = [] {
+			std::array<uint64_t, 256> all{};
+			for (size_t i = 0; i < 256; ++i)
+				for (int k = 0; k < 8; ++k) all[i] |= uint64_t(i >> k & 1) << (8 * k);
+			return all;
+		}();
+		if (hop <= -ASIDE || hop >= hops) return 0;
+		const uint64_t *row = along.data() + size_t(bin) * size_t(long_words) + size_t((hop + ASIDE) / 64);
+		const int shift = (hop + ASIDE) % 64;
+		const uint64_t bits = row[0] >> shift | (shift > 56 ? row[1] << (64 - shift) : 0);
+		return apart[size_t(bits & 0xff)];
+	}
+	/* By chance: as many as its band has over all of it, more at a moment
+	 * that has many about it, as a beat has, and more at a pitch that is
+	 * there again and again, as a drum's or a bass note's is. Without those
+	 * two, two tunes on one drum machine's beat were taken for each other. */
+	float by_chance(int hop, int bin) const {
+		const int from = std::clamp(bin - 24, 0, BINS - 49), word = from / 64, shift = from % 64;
+		const uint64_t *row = there.data() + size_t(hop) * WORDS;
+		uint64_t bits = row[word] >> shift;
+		if (shift > 0 && word + 1 < WORDS) bits |= row[word + 1] << (64 - shift);
+		const float about = float(__builtin_popcountll(bits & ((uint64_t(1) << 49) - 1))) / 49;
+		const float band = std::max(0.005f, chance[size_t(bin / BAND)]);
+		return std::clamp(band * std::pow(about / band * (of_bin[size_t(bin)] / band), 0.875f), 0.01f, 0.6f);
+	}
+};
+
+/* In order of their upper halves, eight bits at a time: a library's are a
+ * few hundred thousand at each tempo tried. */
+void sort_votes(std::vector<quint64> &votes, std::vector<quint64> &other) {
+	constexpr int BITS = 8, PASSES = 4;
+	other.resize(votes.size());
+	for (int pass = 0; pass < PASSES; ++pass) {
+		const int shift = 32 + pass * BITS;
+		std::array<size_t, 1 << BITS> from{};
+		for (const quint64 one : votes) ++from[size_t(one >> shift & ((1 << BITS) - 1))];
+		size_t sum = 0;
+		for (size_t &one : from) sum += std::exchange(one, sum);
+		for (const quint64 one : votes) other[from[size_t(one >> shift & ((1 << BITS) - 1))]++] = one;
+		votes.swap(other);
+	}
 }
 
-snurra_known_tunes::found_t snurra_known_tunes::find_in(const index_t &all, const std::vector<float> &mono, double tempo, const among_t &among, const std::function<bool()> &stop) const {
-	if (all.marks == 0 || int(mono.size()) < 4 * RATE) return {};
+/* std::lround's call is most of what laying a tune on costs. */
+int nearest(double value) {
+	constexpr int UP = 1 << 24;   /* above nothing: a cast rounds towards it */
+	return int(value + UP + 0.5) - UP;
+}
+
+/* A tune laid on what is heard: `at` its hop at the middle of it. */
+struct fit_t {
+	int tune = -1;
+	double at = 0, tempo = 1, pitch = 1;
+	double score = 0;        /* in nepers, how much likelier it is there than by chance */
+	int from = 0, to = 0;    /* which of the hops heard */
+	int hits = 0, of = 0;    /* its points there, and how many it has */
+};
+}
+
+snurra_known_tunes::found_t snurra_known_tunes::find(const std::vector<float> &mono, double tempo, const std::function<bool()> &stop) {
+	const std::vector<found_t> all = find_in(*index(), mono, tempo, {}, false, stop);
+	return all.empty() ? found_t{} : all.front();
+}
+
+std::vector<snurra_known_tunes::found_t> snurra_known_tunes::find_all(const std::vector<float> &mono, double tempo, const std::function<bool()> &stop) {
+	return find_in(*index(), mono, tempo, {}, true, stop);
+}
+
+std::vector<snurra_known_tunes::found_t> snurra_known_tunes::find_in(const index_t &all, const std::vector<float> &mono, double tempo_given, const among_t &among, bool several,
+                                                                     const std::function<bool()> &stop) const {
+	if (all.marks == 0 || int(mono.size()) < LEAST_HEARD_S * RATE) return {};
 	const int64_t began = snurra_clock_us();
+	heard_t heard;
+	peaks_of(mono, 0, 0, INT32_MAX, HEARD_POINTS, HEARD_ROUND_HOPS, HEARD_ROUND_BINS, heard.peaks);
+	if (heard.peaks.empty()) return {};
+	heard.hops = int((mono.size() - WINDOW) / HOP) + 1;
+	heard.gone.assign(heard.peaks.size(), 0);
+	heard.lay();
+	const double middle = heard.hops / 2.0, likely = LIKELY + LIKELY_A_SECOND * double(mono.size()) / RATE, sure = SURE * likely;
+
+	/* A tune's points about where it is thought to be. */
+	std::vector<peak_t> near;
+	auto points_near = [&](int tune, double at, double tempo) {
+		near.clear();
+		const index_t::tune_t &one = all.tunes[size_t(tune)];
+		const quint16 *from = all.points + one.points_at, *to = from + one.points;
+		const double first = at - middle * tempo - 40, last = at + middle * tempo + 40;
+		int hop = 0;
+		if (const auto next = std::lower_bound(one.on_the_way.begin(), one.on_the_way.end(), quint32(std::max(0.0, first))); next != one.on_the_way.begin()) {
+			from += (next - one.on_the_way.begin()) * index_t::EVERY;
+			hop = int(*(next - 1));
+		}
+		for (; from != to; ++from) {
+			hop += *from & GONE_MOST;
+			if (hop > last) break;
+			if (const int bin = *from >> GONE_BITS; bin && hop >= first) near.push_back({ hop, bin, 0, 0, float(bin) });
+		}
+	};
+	/*
+	 * How well it fits there. Each of its points tells for it where it was
+	 * heard, the more the fewer would be by chance, and against it where it
+	 * was not; and it is there for the stretch over which that comes to
+	 * most, as it may come in or go out in the middle of what is heard.
+	 */
+	auto weigh = [&](fit_t &fit) {
+		constexpr float HEARD = 0.4f;   /* of its points, through a noise as loud as it */
+		double sum = 0;
+		int start = -1, hits = 0, of = 0;
+		fit.score = 0;
+		for (const peak_t &one : near) {
+			const int hop = int(std::lround((one.hop - fit.at) / fit.tempo + middle)), bin = int(std::lround(one.bin * fit.pitch));
+			if (hop < 0 || hop >= heard.hops || bin >= HIGH || bin < LOW) continue;
+			const float chance = heard.by_chance(hop, bin);
+			const bool hit = heard.at(hop, bin);
+			if (sum <= 0) {
+				sum = 0;
+				start = hop;
+				hits = of = 0;
+			}
+			sum += double(hit ? std::max(0.0f, std::log(HEARD / chance)) : std::min(0.0f, std::log((1 - HEARD) / (1 - chance))));
+			hits += hit;
+			++of;
+			if (sum > fit.score) {
+				fit.score = sum;
+				fit.from = start;
+				fit.to = hop;
+				fit.hits = hits;
+				fit.of = of;
+			}
+		}
+	};
+	/* The landmarks place it within a tenth of a second and a half per cent:
+	 * to where the most of its points are heard. Whether that is at the very
+	 * edge, and more of them may be past it. */
+	auto shift = [&](fit_t &fit, bool pitch_kept) {
+		constexpr int EITHER = 5;   /* hops either way */
+		const double tempo = fit.tempo, at = fit.at, pitch = fit.pitch;
+		int most = -1;
+		bool edge = false;
+		for (int by = -6; by <= 6; ++by) {
+			const double here = tempo * (1 + 0.001 * by);
+			/* Eight hops at once, a byte each. */
+			std::array<int, 16> hits{};
+			uint64_t low = 0, high = 0;
+			int added = 0;
+			auto add = [&] {
+				for (size_t k = 0; k < 8; ++k) {
+					hits[k] += int(low >> (8 * k) & 0xff);
+					hits[k + 8] += int(high >> (8 * k) & 0xff);
+				}
+				low = high = 0;
+				added = 0;
+			};
+			for (const peak_t &one : near) {
+				const int bin = nearest(one.bin * (pitch_kept ? pitch : pitch * here / tempo));
+				if (bin >= HIGH || bin < LOW) continue;
+				const int hop = nearest((one.hop - at) / here + middle);
+				low += heard.eight(hop - EITHER, bin);
+				high += heard.eight(hop - EITHER + 8, bin);
+				if (++added == 255) add();
+			}
+			add();
+			for (int k = 0; k <= 2 * EITHER; ++k) {
+				/* The nearest of those as good. */
+				const int off = EITHER - k, good = hits[size_t(k)] * 64 - std::abs(off) - std::abs(by);
+				if (good <= most) continue;
+				most = good;
+				fit.tempo = here;
+				fit.at = at + off * here;
+				fit.pitch = pitch_kept ? pitch : pitch * here / tempo;
+				edge = std::abs(by) == 6 || std::abs(off) == EITHER;
+			}
+		}
+		return edge;
+	};
+	auto lay_on = [&](fit_t &fit, bool pitch_kept) {
+		points_near(fit.tune, fit.at, fit.tempo);
+		for (int again = 0; again < 4; ++again) {
+			const bool edge = shift(fit, pitch_kept);
+			weigh(fit);
+			/* Most places tried are nothing, and not worth another. */
+			if (!edge || fit.score < likely / 2) break;
+		}
+	};
+
 	struct place_t {
 		int score;
 		quint32 key;
-		double tempo;
 		int tune;
 	};
-	std::vector<place_t> best;
-	std::vector<quint64> votes;   /* a tune and distance, and which landmark heard */
+	std::vector<fit_t> fits, told;
+	std::vector<quint64> votes, votes_too;   /* a tune and distance, and which landmark heard */
 	/* A chord held or a drum's one stroke is many landmarks at once, and
 	 * another tune's may agree with all of them: moments are counted, of a
 	 * third of a second, not landmarks. */
 	constexpr int MOMENT = 16;
 	std::vector<int> moments;
-	std::vector<uint32_t> different;
-	const std::vector<snurra_landmark> as_it_is = snurra_landmarks_heard(mono);
-	/* Played `at` as fast as it is kept: on a turntable, pitch and all; or
-	 * its pitch kept, as decks do, and then the landmarks are the ones it
-	 * has with only their times others. */
-	auto look = [&](double at, bool pitch_kept) {
-		std::vector<snurra_landmark> heard = at == 1 || pitch_kept ? as_it_is : snurra_landmarks_heard(faster(mono, 1 / at));
-		if (pitch_kept)
-			for (snurra_landmark &mark : heard) {
-				const uint32_t after = std::min(127u, uint32_t(std::lround((mark.what & 0x7f) * at)));
-				mark = { (mark.what & ~0x7fu) | after, uint32_t(std::lround(mark.at * at)) };
+	double best = 0;
+	/* Played `tempo` as fast as it is kept, at `pitch` times its pitch: the
+	 * same on a turntable; 1 with its pitch kept, as decks do. */
+	auto look = [&](double tempo, double pitch) {
+		/* What is heard as it is kept: each peak's hop and its pitch, which is
+		 * known closer than its bin, put back. No second look at the sound. */
+		std::vector<peak_t> peaks;
+		for (size_t i = 0; i < heard.peaks.size(); ++i)
+			if (!heard.gone[i]) peaks.push_back(heard.peaks[i]);
+		if (tempo != 1 || pitch != 1) {
+			for (peak_t &one : peaks) {
+				one.hop = int(std::lround(one.hop * tempo));
+				one.bin = int(std::lround(double(one.pitch) / pitch));
 			}
+			peaks.erase(std::remove_if(peaks.begin(), peaks.end(), [](const peak_t &one) { return one.bin < LOW || one.bin >= HIGH; }), peaks.end());
+		}
+		const std::vector<landmark_t> marks = joined(peaks, HEARD_PEAKS, HEARD_WITH);
 		votes.clear();
 		/* What every tune has says nothing. */
 		const quint64 common = 64 + all.marks / 50000;
-		for (size_t which = 0; which < heard.size(); ++which) {
-			const snurra_landmark &mark = heard[which];
+		for (size_t which = 0; which < marks.size(); ++which) {
+			const landmark_t &mark = marks[which];
 			const quint32 upper = mark.what >> 8;
 			const quint8 *from = all.low + all.table[upper], *to = all.low + all.table[upper + 1];
 			const auto same = std::equal_range(from, to, quint8(mark.what & 0xff));
 			if (quint64(same.second - same.first) > common) continue;
 			for (const quint8 *one = same.first; one != same.second; ++one) votes.push_back(quint64(all.where[one - all.low] - mark.at / 2) << 32 | which);
 		}
-		std::sort(votes.begin(), votes.end());
+		sort_votes(votes, votes_too);
 		/* How many within a tenth of a second or so of one distance. */
 		std::vector<place_t> here;
 		constexpr quint32 WIDE = 3;
-		moments.assign(size_t(heard.empty() ? 0 : heard.back().at / MOMENT + 1), 0);
+		constexpr int LEAST = 3;
+		constexpr size_t TRIED = 32;
+		moments.assign(size_t(marks.empty() ? 0 : marks.back().at / MOMENT + 1), 0);
 		int score = 0;
 		for (size_t i = 0, j = 0; i < votes.size(); ++i) {
 			const quint32 key = quint32(votes[i] >> 32);
-			while (j < votes.size() && quint32(votes[j] >> 32) - key < WIDE) score += moments[heard[quint32(votes[j++])].at / MOMENT]++ == 0;
-			if (score >= 4) {
+			while (j < votes.size() && quint32(votes[j] >> 32) - key < WIDE) score += moments[marks[quint32(votes[j++])].at / MOMENT]++ == 0;
+			if (score >= LEAST) {
 				const int tune = all.tune_of(key >> AT_BITS);
-				if (tune >= 0 && !among.except.isEmpty() && (all.tunes[size_t(tune)].path == among.except || (among.longest_s > 0 && all.tunes[size_t(tune)].seconds > among.longest_s))) {
-					score -= --moments[heard[quint32(votes[i])].at / MOMENT] == 0;
-					continue;
+				if (tune >= 0 && (among.except.isEmpty() || (all.tunes[size_t(tune)].path != among.except && (among.longest_s == 0 || all.tunes[size_t(tune)].seconds <= among.longest_s)))) {
+					/* Once for each place in it, but its best. */
+					if (here.empty() || here.back().tune != tune || key - here.back().key > 2 * WIDE) here.push_back({ score, key, tune });
+					else if (score > here.back().score) here.back() = { score, key, tune };
 				}
-				if (here.empty() || here.back().tune != tune) here.push_back({ score, key, at, tune });
-				else if (score > here.back().score) here.back() = { score, key, at, tune };
 			}
-			score -= --moments[heard[quint32(votes[i])].at / MOMENT] == 0;
+			score -= --moments[marks[quint32(votes[i])].at / MOMENT] == 0;
 		}
-		/* A loop's one stroke comes round with every beat, at as many
-		 * moments as there are beats, and is still one landmark: so no more
-		 * than there are different pairs of pitches, and those four bins
-		 * wide, as one that wavers is a few. */
-		std::sort(here.begin(), here.end(), [](const place_t &a, const place_t &b) { return a.score > b.score; });
-		if (here.size() > 16) here.resize(16);
-		for (place_t &one : here) {
-			different.clear();
-			for (auto vote = std::lower_bound(votes.begin(), votes.end(), quint64(one.key) << 32); vote != votes.end() && quint32(*vote >> 32) - one.key < WIDE; ++vote) {
-				const uint32_t what = heard[quint32(*vote)].what, first = what >> 15, second = first + (what >> 7 & 0xff) - 128;
-				different.push_back((first / 4) << 16 | second / 4);
+		if (here.size() > TRIED) {
+			std::nth_element(here.begin(), here.begin() + TRIED, here.end(), [](const place_t &a, const place_t &b) { return a.score > b.score; });
+			here.resize(TRIED);
+		}
+		for (const place_t &one : here) {
+			fit_t fit;
+			fit.tune = one.tune;
+			fit.tempo = tempo;
+			fit.pitch = pitch;
+			const double began_at = (double(one.key & ((1u << AT_BITS) - 1)) - EARLY + double((one.key >> AT_BITS) - all.tunes[size_t(one.tune)].first) * SEGMENT) * 2;
+			fit.at = began_at + 2 + middle * tempo;
+			if (std::any_of(told.begin(), told.end(), [&](const fit_t &had) { return had.tune == fit.tune; })) continue;
+			lay_on(fit, tempo != pitch);
+			if (fit.score < likely) continue;
+			best = std::max(best, fit.score);
+			fits.push_back(fit);
+		}
+	};
+	/* From the likeliest on: its own tempo, those given, a per cent slower
+	 * and faster at a time, and a key or two up and down among them, which is
+	 * as usual as a tempo far off. Until one is sure, and over nearly all of
+	 * what is heard: at 8 % of a tune played 11 % slower a few seconds of it
+	 * fit as surely, and its place in it is wrong; and on while the next step
+	 * finds more. */
+	std::vector<double> known_tempos{ tempo_given };
+	auto search = [&] {
+		look(1, 1);
+		for (const double tempo : known_tempos)
+			if (tempo != 1) {
+				look(tempo, tempo);
+				look(tempo, 1);
 			}
-			std::sort(different.begin(), different.end());
-			one.score = std::min(one.score, int(std::unique(different.begin(), different.end()) - different.begin()));
-			best.push_back(one);
+		auto done = [&] {
+			return best >= sure && std::any_of(fits.begin(), fits.end(), [&](const fit_t &one) { return one.score == best && one.to - one.from > THROUGHOUT * heard.hops; });
+		};
+		double before = best;
+		for (int by = 1; by <= MOST_PER_CENT && !(done() && best <= before); ++by) {
+			before = best;
+			for (const double at : { 1 + 0.01 * by, 1 - 0.01 * by }) {
+				if (stop && stop()) return false;
+				if (std::any_of(known_tempos.begin(), known_tempos.end(), [&](double had) { return std::abs(at - had) < 0.001; })) continue;
+				look(at, at);
+				look(at, 1);
+			}
+			if (by == 4 && !done())
+				for (const int key : { 1, -1, 2, -2 }) look(1, std::pow(2, key / 12.0));
 		}
+		return true;
 	};
-	/* The best first, and one of each tune. */
-	auto settle = [&] {
-		std::sort(best.begin(), best.end(), [](const place_t &a, const place_t &b) { return a.score > b.score; });
-		std::vector<place_t> each;
-		for (const place_t &one : best) {
-			if (each.size() >= 8) break;
-			if (std::none_of(each.begin(), each.end(), [&](const place_t &had) { return had.tune == one.tune; })) each.push_back(one);
+	/* What `one` explains of what is heard is taken out of it, and how much
+	 * of the loudest that was. */
+	auto take_out = [&](const fit_t &one) {
+		points_near(one.tune, one.at, one.tempo);
+		/* Its points, a little wider than they were looked for. */
+		std::vector<uint64_t> its(size_t(heard.hops) * heard_t::WORDS, 0);
+		for (const peak_t &point : near) {
+			const int hop = int(std::lround((point.hop - one.at) / one.tempo + middle)), bin = int(std::lround(point.bin * one.pitch));
+			if (bin >= HIGH || bin < LOW) continue;
+			for (int h = std::max(0, hop - 2); h <= std::min(heard.hops - 1, hop + 2); ++h)
+				for (int b = bin - 2; b <= bin + 2; ++b) its[size_t(h) * heard_t::WORDS + size_t(b / 64)] |= uint64_t(1) << (b % 64);
 		}
-		best = each;
+		int loud = 0, explained = 0;
+		for (size_t i = 0; i < heard.peaks.size(); ++i) {
+			const peak_t &peak = heard.peaks[i];
+			if (peak.hop >= one.from && peak.hop <= one.to && its[size_t(peak.hop) * heard_t::WORDS + size_t(peak.bin / 64)] >> (peak.bin % 64) & 1) heard.gone[i] = 1;
+			loud += peak.rank < KEPT_POINTS / 2;
+			explained += peak.rank < KEPT_POINTS / 2 && heard.gone[i];
+		}
+		heard.lay();
+		return double(explained) / std::max(1, loud);
 	};
-	/* The library may hold one recording a few times over, all as good: chance
-	 * is what the fifth has. */
-	auto said = [&] {
-		found_t found;
-		settle();
-		if (best.empty() || best[0].tune < 0) return found;
-		const int others = best.size() > 4 ? std::max(4, best[4].score) : 4;
-		found.score = best[0].score;
-		found.others = others;
-		found.sure = found.score >= 12 && found.score >= 2 * others;
-		if (found.score < 8 || double(found.score) < 1.4 * others) return found;
-		const index_t::tune_t &tune = all.tunes[size_t(best[0].tune)];
-		found.path = tune.path;
-		found.tempo = best[0].tempo;
-		const double half = double(best[0].key & ((1u << AT_BITS) - 1)) - EARLY + double((best[0].key >> AT_BITS) - tune.first) * SEGMENT;
-		found.at_s = half * 2 * HOP / RATE + double(mono.size()) / RATE * found.tempo;
-		return found;
-	};
-	look(1, false);
-	if (tempo != 1) {
-		look(tempo, false);
-		look(tempo, true);
+	for (;;) {
+		if (best < sure && !search()) return {};
+		const auto first = std::max_element(fits.begin(), fits.end(), [](const fit_t &a, const fit_t &b) { return a.score < b.score; });
+		if (first == fits.end()) break;
+		/* A repeating figure fits nearly as well half a per cent off, for
+		 * most of what is heard: the best of those about it. */
+		fit_t one = *first;
+		for (const int by : { -12, -8, -4, 4, 8, 12 }) {
+			fit_t other = *first;
+			const bool kept = std::abs(one.pitch - one.tempo) > 1e-9;
+			other.tempo *= 1 + 0.001 * by;
+			if (!kept) other.pitch = other.tempo;
+			lay_on(other, kept);
+			if (other.score > one.score) one = other;
+		}
+		told.push_back(one);
+		if (!several || told.size() == MOST_AT_ONCE) break;
+		/* What it leaves: a copy of the same recording explains nothing more,
+		 * and another tune mixed with it, or after it, still does. */
+		const double explained = take_out(told.back());
+		if (explained > ALONE) break;
+		known_tempos.push_back(told.back().tempo);
+		std::vector<fit_t> left;
+		std::swap(left, fits);
+		best = 0;
+		for (fit_t &other : left) {
+			if (std::any_of(told.begin(), told.end(), [&](const fit_t &had) { return had.tune == other.tune; })) continue;
+			points_near(other.tune, other.at, other.tempo);
+			weigh(other);
+			if (other.score < likely) continue;
+			best = std::max(best, other.score);
+			fits.push_back(other);
+		}
 	}
-	found_t found = said();
-	/* Sure at 2 % of a tune played 4 % faster (12 moments, 24 to come), and
-	 * so its place in it wrong: on while the next step finds more. */
-	int score = 0;
-	for (int by = 1; by <= 6 && (!found.sure || (by > 1 && found.score > score)); ++by) {
-		score = found.score;
-		for (const double at : { 1 + 0.01 * by, 1 - 0.01 * by }) {
-			if (stop && stop()) return {};
-			if (std::abs(at - tempo) < 0.001) continue;
-			look(at, false);
-			look(at, true);
-		}
-		found = said();
+	std::vector<found_t> found;
+	for (const fit_t &one : told) {
+		const index_t::tune_t &tune = all.tunes[size_t(one.tune)];
+		found_t is;
+		is.path = tune.path;
+		is.tempo = one.tempo;
+		is.pitch = one.pitch;
+		is.at_s = (one.at + (double(mono.size()) / HOP - middle) * one.tempo) * HOP / RATE;
+		is.from_s = double(one.from) * HOP / RATE;
+		is.to_s = std::min(double(mono.size()), double(one.to) * HOP + WINDOW) / RATE;
+		is.score = int(std::lround(one.score));
+		is.hits = one.hits;
+		is.of = one.of;
+		is.sure = one.score >= sure;
+		found.push_back(is);
+		qCDebug(known_log, "%.0f s heard: %s from %.1f to %.1f s, %d of its %d points there (%d nepers over chance), at %.3f of its tempo and %.3f of its pitch", double(mono.size()) / RATE,
+		        qUtf8Printable(is.path), is.from_s, is.to_s, is.hits, is.of, is.score, is.tempo, is.pitch);
 	}
-	qCDebug(known_log, "%.0f s heard: %s, %d moments against %d, at %.2f of its tempo; in %lld ms", double(mono.size()) / RATE,
-	        found.path.isEmpty() ? "none of the tunes known" : qUtf8Printable(found.path), found.score, found.others, found.tempo, (long long)(snurra_clock_us() - began) / 1000);
+	qCDebug(known_log, "%.0f s heard: %zu of the tunes known in it, of %zu places tried, in %lld ms", double(mono.size()) / RATE, found.size(), fits.size(), (long long)(snurra_clock_us() - began) / 1000);
 	return found;
 }
 
@@ -695,7 +1058,7 @@ std::vector<snurra_known_tunes::part_t> snurra_known_tunes::parts_of(const QStri
 	std::mutex lock;
 	std::condition_variable wake;
 	std::deque<look_t> looks;
-	std::vector<found_t> found;
+	std::vector<std::vector<found_t>> found;
 	bool ended = false;
 	std::atomic<bool> given_up{ false };
 	std::vector<std::thread> threads;
@@ -713,9 +1076,11 @@ std::vector<snurra_known_tunes::part_t> snurra_known_tunes::parts_of(const QStri
 					looks.pop_front();
 				}
 				wake.notify_all();
-				const found_t here = find_in(*all, one.mono, 1, among, [&] { return given_up.load(); });
+				/* Each by itself, so that what is found is the same however the
+				 * threads come to run. */
+				std::vector<found_t> here = find_in(*all, one.mono, 1, among, true, [&] { return given_up.load(); });
 				const std::lock_guard<std::mutex> hold(lock);
-				found[size_t(one.at)] = here;
+				found[size_t(one.at)] = std::move(here);
 			}
 		});
 	}
@@ -730,6 +1095,10 @@ std::vector<snurra_known_tunes::part_t> snurra_known_tunes::parts_of(const QStri
 		const int n = source->read(block.data(), 8192);
 		more = n > 0;
 		for (int i = 0; i < n; ++i) mono.push_back(0.5f * (block[size_t(2 * i)] + block[size_t(2 * i + 1)]));
+		/* The last of it is heard as far as it goes, where that is more than
+		 * was heard already. */
+		const bool last = !more && (count == 0 || int(mono.size()) > HEARD - EVERY);
+		if (last) mono.resize(size_t(HEARD), 0.0f);
 		if (int(mono.size()) < HEARD) continue;
 		{
 			std::unique_lock<std::mutex> hold(lock);
@@ -753,49 +1122,85 @@ std::vector<snurra_known_tunes::part_t> snurra_known_tunes::parts_of(const QStri
 	/* The looks that go on from one another; a break or a voice over it may
 	 * hide some between, and in a mix two tunes take turns. */
 	constexpr double APART_S = 1, HIDDEN_S = 90;
-	constexpr double HEARD_S = double(HEARD) / RATE, EVERY_S = double(EVERY) / RATE;
+	constexpr double EVERY_S = double(EVERY) / RATE, HEARD_S = double(HEARD) / RATE;
 	struct run_t {
 		part_t part;
 		double last_s, last_at;
 		bool sure;
+		std::vector<size_t> looks;
 	};
 	std::vector<run_t> runs;
 	for (size_t i = 0; i < found.size(); ++i) {
-		const found_t &one = found[i];
-		if (one.path.isEmpty()) continue;
-		const double end = double(i) * EVERY_S + HEARD_S;
-		auto run = std::find_if(runs.rbegin(), runs.rend(), [&](const run_t &had) {
-			return had.part.path == one.path && end - had.last_s < HIDDEN_S && std::abs(one.at_s - had.last_at - (end - had.last_s) * one.tempo) < APART_S;
-		});
-		if (run == runs.rend()) {
-			runs.push_back({ { one.path, end - HEARD_S, end, one.at_s - HEARD_S * one.tempo, one.tempo, 1, one.score }, end, one.at_s, one.sure });
-			continue;
+		for (const found_t &one : found[i]) {
+			const double from = double(i) * EVERY_S + one.from_s, to = double(i) * EVERY_S + one.to_s;
+			const double at = one.at_s - (HEARD_S - one.from_s) * one.tempo;
+			auto run = std::find_if(runs.rbegin(), runs.rend(), [&](const run_t &had) {
+				return had.part.path == one.path && from - had.part.to_s < HIDDEN_S && std::abs(at - had.last_at - (from - had.last_s) * one.tempo) < APART_S;
+			});
+			if (run == runs.rend()) {
+				runs.push_back({ { one.path, from, to, at, one.tempo, 1, one.score }, from, at, one.sure, { i } });
+				continue;
+			}
+			run->part.to_s = std::max(run->part.to_s, to);
+			run->last_s = from;
+			run->last_at = at;
+			run->sure = run->sure || one.sure;
+			run->part.score = std::max(run->part.score, one.score);
+			++run->part.looks;
+			run->looks.push_back(i);
 		}
-		run->part.to_s = run->last_s = end;
-		run->last_at = one.at_s;
-		run->sure = run->sure || one.sure;
-		run->part.score = std::max(run->part.score, one.score);
-		++run->part.looks;
 	}
 	/* A library holds a tune in several copies and versions, which take
-	 * turns: what lies mostly under one with more looks is that one. */
+	 * turns: what lies mostly under one with more looks is that one, unless
+	 * both were heard at once, which is one mixed over the other. */
 	std::sort(runs.begin(), runs.end(), [](const run_t &a, const run_t &b) { return a.part.looks != b.part.looks ? a.part.looks > b.part.looks : a.part.score > b.part.score; });
 	std::vector<part_t> parts;
+	std::vector<const run_t *> kept;
 	for (const run_t &run : runs) {
 		if (run.part.looks < 2 && !run.sure) continue;
-		double covered = 0;
-		for (const part_t &had : parts) covered += std::max(0.0, std::min(had.to_s, run.part.to_s) - std::max(had.from_s, run.part.from_s));
-		if (covered < 0.5 * (run.part.to_s - run.part.from_s)) parts.push_back(run.part);
+		double covered = 0, most = 0;
+		size_t beside = 0, by = 0;
+		for (size_t k = 0; k < kept.size(); ++k) {
+			const run_t *had = kept[k];
+			const double both = std::min(had->part.to_s, run.part.to_s) - std::max(had->part.from_s, run.part.from_s);
+			if (both <= 0) continue;
+			covered += both;
+			if (both > most) {
+				most = both;
+				by = k;
+			}
+			beside += size_t(std::count_if(run.looks.begin(), run.looks.end(), [&](size_t i) { return std::find(had->looks.begin(), had->looks.end(), i) != had->looks.end(); }));
+		}
+		if (covered >= 0.5 * (run.part.to_s - run.part.from_s) && 2 * beside < run.looks.size()) {
+			qCDebug(known_log, "%s from %.0f to %.0f s lies under what more was heard of: taken for a copy of it", qUtf8Printable(run.part.path), run.part.from_s, run.part.to_s);
+			/* One recording, then, and it goes on for as long as either was
+			 * heard; but not to before its own beginning. */
+			part_t &had = parts[by];
+			const double sooner = std::min(had.from_s - run.part.from_s, had.at_s / had.tempo);
+			if (sooner > 0) {
+				had.from_s -= sooner;
+				had.at_s -= sooner * had.tempo;
+			}
+			had.to_s = std::max(had.to_s, run.part.to_s);
+			continue;
+		}
+		parts.push_back(run.part);
+		kept.push_back(&run);
 	}
 	std::sort(parts.begin(), parts.end(), [](const part_t &a, const part_t &b) { return a.from_s < b.from_s; });
-	/* Looped, cut back in it, or gone on in another version of it. */
+	/* Looped, cut back in it, or gone on in another version of it; also
+	 * while the next was already mixed in, but not after a piece of that. */
+	constexpr double AT_ONCE_S = 5;
 	std::vector<part_t> whole;
 	for (const part_t &part : parts) {
-		if (whole.empty() || part.from_s - whole.back().to_s > HIDDEN_S || !same_tune(whole.back().path, part.path)) {
+		const auto same = std::find_if(whole.rbegin(), whole.rend(), [&](const part_t &had) {
+			return part.from_s - had.to_s <= (&had == &whole.back() ? HIDDEN_S : AT_ONCE_S) && same_tune(had.path, part.path);
+		});
+		if (same == whole.rend()) {
 			whole.push_back(part);
 			continue;
 		}
-		part_t &had = whole.back();
+		part_t &had = *same;
 		if (part.looks > had.looks) had.path = part.path;
 		had.to_s = std::max(had.to_s, part.to_s);
 		had.looks += part.looks;

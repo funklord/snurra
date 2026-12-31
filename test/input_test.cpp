@@ -371,7 +371,7 @@ void input_test::a_tune_of_ones_own_is_known_by_ear() {
 	const std::vector<float> whole = song(3, 60, 48000);
 	auto piece = [](const std::vector<float> &of, double from, double to) { return std::vector<float>(of.begin() + std::ptrdiff_t(from * 48000), of.begin() + std::ptrdiff_t(to * 48000)); };
 	const snurra_known_tunes::found_t heard = known.find(snurra_at_landmark_rate(through_a_room(piece(whole, 20, 35), 0.1), 48000));
-	qInfo("%s at %.2f s, %d against %d", qUtf8Printable(heard.path), heard.at_s, heard.score, heard.others);
+	qInfo("%s at %.2f s, %d of %d points, %d", qUtf8Printable(heard.path), heard.at_s, heard.hits, heard.of, heard.score);
 	QCOMPARE(heard.path, paths[2]);
 	QVERIFY(heard.sure);
 	QVERIFY2(std::abs(heard.at_s - 35) < 0.15, qPrintable(QString::number(heard.at_s)));
@@ -398,7 +398,7 @@ void input_test::a_tune_of_ones_own_is_known_by_ear() {
 	}
 	for (unsigned seed = 21; seed < 23; ++seed) {
 		const snurra_known_tunes::found_t none = known.find(snurra_at_landmark_rate(piece(song(seed, 40, 48000), 10, 30), 48000));
-		QVERIFY2(!none.sure, qPrintable(QStringLiteral("%1 for a stranger: %2 against %3").arg(none.path).arg(none.score).arg(none.others)));
+		QVERIFY2(!none.sure, qPrintable(QStringLiteral("%1 for a stranger: %2 of %3 points, %4").arg(none.path).arg(none.hits).arg(none.of).arg(none.score)));
 	}
 	QVERIFY(known.find({}).path.isEmpty());
 	/* The same figure in every bar of both is not the same tune: it
@@ -415,7 +415,7 @@ void input_test::a_tune_of_ones_own_is_known_by_ear() {
 	QVERIFY(known.learn(wav_of(dir, QStringLiteral("stroked.wav"), stroked(song(9, 60, 44100), 44100), 44100)));
 	known.gather();
 	const snurra_known_tunes::found_t stroke = known.find(snurra_at_landmark_rate(piece(stroked(song(31, 40, 48000), 48000), 10, 30), 48000));
-	qInfo("a stroke in common: \"%s\", %d against %d", qUtf8Printable(stroke.path), stroke.score, stroke.others);
+	qInfo("a stroke in common: \"%s\", %d of %d points, %d", qUtf8Printable(stroke.path), stroke.hits, stroke.of, stroke.score);
 	QVERIFY(stroke.path.isEmpty());
 
 	/* And as it comes in: named, and gone when it has stopped. */
