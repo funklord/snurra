@@ -657,7 +657,14 @@ void snurra_choice::show_items(int from, int to) {
 		QAction *one = menu->addAction(qtkit_plain_caption(itemText(i).trimmed()));
 		one->setCheckable(true);
 		one->setChecked(i == currentIndex());
-		connect(one, &QAction::triggered, this, [this, i] { setCurrentIndex(i); });
+		/* Said as Qt's own list says it, whatever stood there before: what
+		 * takes a choice listens for activated(), not for a row set from
+		 * the program. */
+		connect(one, &QAction::triggered, this, [this, i] {
+			setCurrentIndex(i);
+			emit textActivated(itemText(i));
+			emit activated(i);
+		});
 	}
 	snurra_popup_menu(menu, opens_at(), opens_at()->mapToGlobal(QPoint(0, opens_at()->height())));
 }

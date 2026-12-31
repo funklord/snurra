@@ -2,6 +2,11 @@
 
 #include <QRandomGenerator>
 
+#include "qtkit/qtkit_plain.h"
+#include "snurra/controls.h"
+#ifdef CONFIG_SNURRA_DJ
+#include "snurra/headphones_dialog.h"
+#endif
 #include "snurra/own_sound.h"
 
 /*
@@ -3562,5 +3567,55 @@ void embed_test::a_decks_eq_mends_a_tunes_balance() {
 	QVERIFY(deck()->state().eq == hand);
 #else
 	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
+}
+
+/*
+ * A list's rows are a menu's for a finger, and what is picked there is said
+ * as Qt's own list says it: activated(), which the headphones, the input's
+ * source and the sound effects' lists wait for, and which was never sent.
+ * The row stood there chosen, and nothing had heard. Then the real one: the
+ * headphones' own window, by its menu.
+ */
+void embed_test::a_list_chosen_from_by_a_finger_says_so() {
+	auto pick = [](snurra_choice *list, int row) {
+		const QString words = list->itemText(row);
+		list->showPopup();
+		QMenu *menu = nullptr;
+		if (!QTest::qWaitFor([&] { return (menu = list->findChild<QMenu *>()) != nullptr; }, 3000)) return false;
+		for (QAction *one : menu->actions())
+			if (one->text() == qtkit_plain_caption(words)) {
+				one->trigger();
+				menu->close();
+				return QTest::qWaitFor([list] { return !list->findChild<QMenu *>(); }, 3000);
+			}
+		return false;
+	};
+	snurra_choice list;
+	list.addItems({ QStringLiteral("one"), QStringLiteral("two"), QStringLiteral("three") });
+	list.set_touch(true);
+	list.show();
+	QSignalSpy said(&list, &QComboBox::activated), words(&list, &QComboBox::textActivated);
+	QVERIFY(pick(&list, 2));
+	QCOMPARE(list.currentIndex(), 2);
+	QCOMPARE(said.size(), 1);
+	QCOMPARE(said.first().first().toInt(), 2);
+	QCOMPARE(words.size(), 1);
+	/* The one that stands there already is a choice as well, as Qt has it. */
+	QVERIFY(pick(&list, 2));
+	QCOMPARE(said.size(), 2);
+	/* Set by the program, it is nobody's. */
+	list.setCurrentIndex(0);
+	QCOMPARE(said.size(), 2);
+#ifdef CONFIG_SNURRA_DJ
+	snurra_dj decks;
+	snurra_headphones_dialog window(&decks, true);
+	window.show();
+	snurra_choice *where = window.findChild<snurra_choice *>(QStringLiteral("snurra-headphones-where"));
+	QVERIFY(where);
+	const int right = where->findData(QStringLiteral("split:right"));
+	QVERIFY(right > 0 && decks.headphones().isEmpty());
+	QVERIFY(pick(where, right));
+	QCOMPARE(decks.headphones(), QStringLiteral("split:right"));
 #endif
 }

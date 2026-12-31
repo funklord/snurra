@@ -296,6 +296,7 @@ private slots:
 	void the_decks_sit_as_the_person_arranged_them();
 	void a_listener_hears_the_deck_its_plug_is_in();
 	void one_output_split_is_the_mix_on_one_side_and_the_headphones_on_the_other();
+	void a_list_chosen_from_by_a_finger_says_so();
 	void a_listener_hears_one_track_of_a_decks_player();
 	void the_decks_waveforms_scroll_stacked_above_them();
 	void the_waveforms_layout_is_kept_as_chosen();
