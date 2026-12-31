@@ -1461,10 +1461,12 @@ void deck_test::a_seconds_audio_is_made_within_its_budget() {
 	play(deck, present, 2000, [](const std::vector<rendered_t> &b) { return advanced_by(b) > RATE / 10; });
 	deck.set_key_lock(true);
 	deck.set_tempo(1.08f);
+#ifdef CONFIG_SNURRA_FX
 	snurra_fx &echo = deck.fx(0);
 	echo.set_kind(snurra_fx::echo);
 	echo.set_amount(0.5f);
 	echo.set_on(true);
+#endif
 	for (int i = 0; i < 20; ++i) render(deck, present);   /* in */
 	int64_t spent = 0, made = 0;
 	for (int block = 0; block < 5 * RATE / PERIOD; ++block) {
