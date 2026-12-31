@@ -585,8 +585,9 @@ public:
 	QToolButton *load;
 	QLabel *empty;
 	QPointer<snurra_tile> tile;
-	/* The tune and its tempo as its held sync last left them
-	 * (keep_synced): another tempo is a hand's. */
+	/* Its sync holds, whichever tune is on it (keep_synced); and the tune
+	 * and its tempo as that last left them: another tempo is a hand's. */
+	bool sync_held = false;
 	QString held_source;
 	float held_tempo = 1;
 	QString name;
@@ -5340,7 +5341,7 @@ void snurra_dj_private::install(int deck, snurra_tile *tile, const QString &name
 	});
 	/* Sync: this deck's beat onto the other's, the phase bent out. */
 	QObject::connect(tile, &snurra_tile::sync_requested, dj, [this, deck](snurra_tile *asking) {
-		if (asking->sync_held()) {
+		if (decks[deck]->sync_held) {
 			hold_sync(deck, false);
 			return;
 		}
@@ -5620,11 +5621,13 @@ void snurra_dj_private::keep_synced() {
 	for (int i = 0; i < decks.size(); ++i) {
 		dj_deck *deck = decks[i];
 		snurra_tile *tile = deck->tile;
-		if (!tile || !tile->sync_held()) continue;
+		if (!tile) continue;
+		tile->set_sync_held(deck->sync_held);   /* one come since shows it too */
+		if (!deck->sync_held) continue;
 		const QString source = tile->state().sound_source();
 		if (tempo && i != sync_lead() && source == deck->held_source && std::abs(tile->tempo() - deck->held_tempo) > 0.0005f) {
 			qCInfo(decks_log, "deck %d's sync let go of: its tempo was turned, %.4f from %.4f", i + 1, double(tile->tempo()), double(deck->held_tempo));
-			tile->set_sync_held(false);
+			hold_sync(i, false);
 			continue;
 		}
 		snurra_tile *other = sync_target(i);
@@ -5646,6 +5649,7 @@ void snurra_dj_private::keep_synced() {
 void snurra_dj_private::hold_sync(int i, bool held) {
 	dj_deck *deck = decks[i];
 	if (!deck->tile) return;
+	deck->sync_held = held;
 	deck->tile->set_sync_held(held);
 	deck->held_source = deck->tile->state().sound_source();
 	deck->held_tempo = deck->tile->tempo();
@@ -5789,7 +5793,7 @@ double snurra_dj_private::light_value(const QString &control) const {
 	 * or twice or half as fast, within a twentieth of a per cent: in
 	 * step, as a synced deck's is until the tempo is touched. */
 	if (what == QLatin1String("sync")) {
-		if (tile->sync_held()) return 1;
+		if (decks[deck]->sync_held) return 1;
 		const snurra_tile *other = sync_target(deck);
 		const snurra_beat_grid mine = tile->beats_here(), theirs = other ? other->beats_here() : snurra_beat_grid{};
 		if (!other || mine.period <= 0 || theirs.period <= 0 || mine.rate <= 0 || theirs.rate <= 0) return 0;

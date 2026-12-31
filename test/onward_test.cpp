@@ -358,10 +358,11 @@ void onward_test::sync_puts_half_a_tempo_on_the_beat() {
 void onward_test::a_sync_that_holds_follows_the_lead() {
 #ifdef CONFIG_SNURRA_DJ
 	QTemporaryDir dir;
-	const QString first = dir.filePath(QStringLiteral("a.wav")), second = dir.filePath(QStringLiteral("b.wav"));
+	const QString first = dir.filePath(QStringLiteral("a.wav")), second = dir.filePath(QStringLiteral("b.wav")), third = dir.filePath(QStringLiteral("c.wav"));
+	write_beat(third, 130, 3000, 60);
 	write_beat(first, 125, 0, 90);
 	write_beat(second, 120, 7000, 90);
-	for (const auto &[path, bpm, at] : { std::tuple(first, 125.0, 0.0), std::tuple(second, 120.0, 7000.0) }) {
+	for (const auto &[path, bpm, at] : { std::tuple(first, 125.0, 0.0), std::tuple(second, 120.0, 7000.0), std::tuple(third, 130.0, 3000.0) }) {
 		snurra_beat_grid of;
 		of.period = 48000 * 60 / bpm;
 		of.first = at;
@@ -424,6 +425,19 @@ void onward_test::a_sync_that_holds_follows_the_lead() {
 	b->set_tempo(1.1f);
 	QTRY_VERIFY_WITH_TIMEOUT(!b->sync_held(), 1500);
 	QCOMPARE(b->tempo(), 1.1f);
+	/* The deck holds, whichever tune is on it: the next is put in time as
+	 * it plays. */
+	b->request_sync();
+	QVERIFY(b->sync_held());
+	QPointer<snurra_tile> before = b;
+	put(dj, 1, third);
+	/* The one before is the deck's child until the event loop deletes it. */
+	QTRY_VERIFY_WITH_TIMEOUT(on(dj, "snurra-deck-b") && on(dj, "snurra-deck-b") != before, 5000);
+	b = on(dj, "snurra-deck-b");
+	QTRY_VERIFY_WITH_TIMEOUT(b->beats().valid() && b->sync_held(), 10000);
+	b->set_playing(true);
+	QTRY_VERIFY2_WITH_TIMEOUT(std::abs(bpm(b) - bpm(a)) < 0.02 && std::abs(apart_ms()) < 5, qPrintable(QStringLiteral("%1, %2 ms").arg(bpm(b)).arg(apart_ms())), 6000);
+	QVERIFY(b->sync_held());
 	/* A choice kept only where it is made. */
 	snurra_tile::set_sync_holds(false);
 	QVERIFY(!QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).contains(QStringLiteral("decks/sync_holds")));

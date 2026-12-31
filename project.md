@@ -6587,7 +6587,8 @@ SYNC DECKS does to the input, its button lit, and a controller's light with
 it. The lead follows nobody, held or not, so two held never chase each
 other; where the lead passes over with the faders the one that led follows.
 A hand on a held deck's own tempo lets it go; on the lead's it turns them
-all. Not in an automatic mix, which moves the tempos itself, nor in a
+all. It is the deck that holds, not the tune: the next one on it is put in
+time as it plays. Not in an automatic mix, which moves the tempos itself, nor in a
 window's lanes, where a sync moves the lane. Tested in
 `a_sync_that_holds_follows_the_lead`.
 Found on the way: **a deck at half the other's tempo was synced to anywhere**,
