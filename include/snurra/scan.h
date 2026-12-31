@@ -39,6 +39,10 @@ struct snurra_scanned {
 	int version = 0;
 	QString from;        /* the stamp of what it was made from; "" of the file alone */
 	QJsonObject value;
+	/* What was here and a person said is wrong (snurra_scanner::refuse):
+	 * the value is without it then, as where nothing was found, and the
+	 * same found again is left out again. */
+	QJsonObject refused;
 	bool known() const { return tier != SNURRA_SCAN_NONE; }
 };
 using snurra_scans = QHash<QString, snurra_scanned>;   /* a tune's, by name */
@@ -48,6 +52,8 @@ struct snurra_scan_input {
 	QString path;
 	const snurra_scans &known;
 	std::function<bool()> stop;
+	/* Asked for again by a person, by name: made, whatever is kept. */
+	QStringList anew;
 	/* The value `name`, empty where it is not there. */
 	QJsonObject value(const QString &name) const { return known.value(name).value; }
 };
@@ -89,16 +95,25 @@ public:
 	/* Whether `made` takes `was`'s place: anything where nothing was; full
 	 * over quick, never the other way; of the same tier, no older version. */
 	static bool better(const snurra_scanned &made, const snurra_scanned &was);
+	/* `value` with what a person said is wrong of it taken out: all, but
+	 * of the year the numbers it was told by, which the genre and the
+	 * energy are made of too. */
+	static QJsonObject without(const QString &name, const QJsonObject &value);
+	/* `made` where `was` was refused: found the same or nothing, it is
+	 * refused still; found otherwise, it stands. True where refused. */
+	static bool refused_still(const QString &name, snurra_scanned &made, const snurra_scanned &was);
 
 	/*
 	 * Brings `known` as far as `tier` goes: each step in order whose values
 	 * are missing, or in full not fresh, and whose needs are met -- the ones
 	 * `wanted`, and all they take from; none named, every step that is not
 	 * asked_only. `told` is called after each that made something. True
-	 * where something was made.
+	 * where something was made. `anew` are made again however good what is
+	 * there, one a person refused too.
 	 */
 	bool run(const QString &path, snurra_scans &known, snurra_scan_tier tier, const QStringList &wanted = {},
-	         const std::function<void(const QStringList &names)> &told = nullptr, const std::function<bool()> &stop = nullptr) const;
+	         const std::function<void(const QStringList &names)> &told = nullptr, const std::function<bool()> &stop = nullptr,
+	         const QStringList &anew = {}) const;
 
 private:
 	QStringList reaching(const QStringList &wanted) const;

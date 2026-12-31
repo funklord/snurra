@@ -771,6 +771,7 @@ private:
 	void jump_menu(const QPoint &at);
 	void read_video(bool open, std::shared_ptr<snurra_bytes> bytes = nullptr);
 	void read_beats(std::shared_ptr<snurra_bytes> bytes);
+	void corrected(const QString &path, const QString &name);
 	void build_video_drawer(bool open);
 	void planes_no_more();
 	void want_planes();

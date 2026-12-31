@@ -121,15 +121,30 @@ void put_hearing(const snurra_beat_grid &grid, QHash<QString, QJsonObject> &made
 		                                         { QStringLiteral("hook_at"), grid.hook_at }, { QStringLiteral("pulse"), double(grid.pulse) }, { QStringLiteral("rate"), grid.rate } });
 }
 
+void without_beats(snurra_beat_grid &grid) { grid.period = grid.first = grid.confidence = 0; }
+
+void without_key(snurra_beat_grid &grid) {
+	grid.key = -1;
+	grid.key_fit = 0;
+	grid.key_parts.clear();
+}
+
 bool hear_full(const snurra_scan_input &input, QHash<QString, QJsonObject> &made) {
 	snurra_beat_grid grid;
-	if (!snurra_cached_beats(input.path, -1, RATE, grid) || !grid.complete) {
+	const QStringList gives{ QStringLiteral("beats"), QStringLiteral("key"), QStringLiteral("loudness"), QStringLiteral("repeats") };
+	const bool again = std::any_of(gives.begin(), gives.end(), [&](const QString &name) { return input.anew.contains(name); });
+	if (again || !snurra_cached_beats(input.path, -1, RATE, grid) || !grid.complete) {
 		const std::unique_ptr<snurra_source> source = opened(input.path, input.stop);
 		if (!source) return false;
 		grid = snurra_find_beats(*source, RATE, input.stop);
 		if (input.stop && input.stop()) return false;
 		grid.rate = RATE;
-		snurra_cache_beats(input.path, -1, grid);
+		if (input.anew.contains(gives[0])) snurra_forget_hand_beats(input.path, -1);
+		/* The decks go by what is kept: without what is refused still. */
+		snurra_beat_grid kept = grid;
+		if (!input.anew.contains(gives[0]) && !input.known.value(gives[0]).refused.isEmpty()) without_beats(kept);
+		if (!input.anew.contains(gives[1]) && !input.known.value(gives[1]).refused.isEmpty()) without_key(kept);
+		snurra_cache_beats(input.path, -1, kept);
 	}
 	put_hearing(grid, made);
 	return true;
@@ -162,7 +177,8 @@ void wait_on(QEventLoop &loop, const std::function<bool()> &stop) {
 /* An outside program's work waited for, on this thread, with a loop of its
  * own for what Qt's process tells. */
 bool separate(const snurra_scan_input &input, QHash<QString, QJsonObject> &made) {
-	QString file = snurra_stem_names(input.path).isEmpty() ? snurra_separation::kept(input.path) : input.path;
+	const bool again = input.anew.contains(QStringLiteral("stems"));
+	QString file = !snurra_stem_names(input.path).isEmpty() ? input.path : again ? QString() : snurra_separation::kept(input.path);
 	if (file.isEmpty()) {
 		snurra_separation separation;
 		QEventLoop loop;
@@ -199,6 +215,7 @@ bool hear_voice(const snurra_scan_input &input, QHash<QString, QJsonObject> &mad
 bool find_sections(const snurra_scan_input &input, QHash<QString, QJsonObject> &made) {
 	snurra_beat_grid grid;
 	if (!snurra_grid_of(input.known, RATE, grid)) return false;
+	if (input.anew.contains(QStringLiteral("sections"))) snurra_forget_structure(input.path, -1);
 	const snurra_structure found = snurra_structure_of(input.path, -1, grid, input.stop);
 	if (input.stop && input.stop()) return false;
 	QJsonArray cues;
@@ -218,9 +235,16 @@ bool put_lyrics(const QString &path, QHash<QString, QJsonObject> &made) {
 
 #ifdef CONFIG_SNURRA_LYRICS
 bool make_lyrics(const snurra_scan_input &input, QHash<QString, QJsonObject> &made) {
+	/* Asked for again: those fetched and said to be wrong are gone, and
+	 * the rest heard anew where Whisper is, else judged anew. */
+	const bool again = input.anew.contains(QStringLiteral("lyrics"));
+	if (again) {
+		if (snurra_lyrics_judged_now(input.path) == SNURRA_LYRICS_REFUSED) snurra_forget_fetched(input.path);
+		snurra_forget_verdict(input.path);
+	}
 	/* What it has judged first, and made where that was not its own. */
 	snurra_judge_lyrics(input.path, input.stop);
-	if (snurra_lyrics_file(input.path).isEmpty()) {
+	if (snurra_lyrics_file(input.path).isEmpty() || (again && !snurra_lyrics_maker::program().isEmpty())) {
 		snurra_lyrics_maker maker;
 		QEventLoop loop;
 		QObject::connect(&maker, &snurra_lyrics_maker::finished, &loop, &QEventLoop::quit);
@@ -539,7 +563,9 @@ snurra_scans snurra_known_scans(const QString &path) {
 	snurra_scans known = snurra_kept_scans(path);
 	const snurra_scan_pipeline &all = snurra_scan_all();
 	auto take = [&](const QString &name, int version, const QJsonObject &value) {
-		if (value.isEmpty() || known.value(name).tier == SNURRA_SCAN_FULL) return;
+		const snurra_scanned was = known.value(name);
+		/* One refused gives way to another, not to the same. */
+		if (value.isEmpty() || (was.tier == SNURRA_SCAN_FULL && (was.refused.isEmpty() || was.refused == value))) return;
 		snurra_scanned one;
 		one.tier = SNURRA_SCAN_FULL;
 		one.version = version;
@@ -562,12 +588,57 @@ snurra_scans snurra_known_scans(const QString &path) {
 		snurra_scanned &beats = known[QStringLiteral("beats")];
 		beats.tier = SNURRA_SCAN_FULL;
 		beats.version = BEATS_FULL;
+		beats.refused = {};
 		beats.value = { { QStringLiteral("period"), hand.period }, { QStringLiteral("first"), hand.first }, { QStringLiteral("rate"), RATE },
 			        { QStringLiteral("bpm"), std::round(hand.bpm() * 1000) / 1000 }, { QStringLiteral("confidence"), 100 }, { QStringLiteral("hand"), true } };
 	}
 #ifdef CONFIG_SNURRA_STEMS
 	const QString stems = snurra_stem_names(path).isEmpty() ? snurra_separation::kept(path) : path;
-	if (!stems.isEmpty()) take(QStringLiteral("stems"), STEMS_FULL, { { QStringLiteral("file"), stems } });
+	/* The same file as refused, given again: another was made over it, as
+	 * kept() gives none that is refused. */
+	if (!stems.isEmpty()) {
+		if (!known.value(QStringLiteral("stems")).refused.isEmpty()) known.remove(QStringLiteral("stems"));
+		take(QStringLiteral("stems"), STEMS_FULL, { { QStringLiteral("file"), stems } });
+	}
 #endif
+	/* Other lyrics came since those refused: looked at again. */
+	if (!known.value(QStringLiteral("lyrics")).refused.isEmpty() && !snurra_lyrics_file(path).isEmpty()) known.remove(QStringLiteral("lyrics"));
 	return known;
+}
+
+bool snurra_refuse_scan(const QString &path, const QString &name, bool wrong, snurra_scans &known) {
+	const auto at = known.find(name);
+	if (at == known.end() || at->refused.isEmpty() != wrong) return false;
+	if (wrong && (at->value.isEmpty() || at->value.value(QLatin1String("hand")).toBool())) return false;
+#ifdef CONFIG_SNURRA_STEMS
+	/* The file is its own stems: there are no others to use instead. */
+	if (name == QLatin1String("stems") && !snurra_stem_names(path).isEmpty()) return false;
+#endif
+	if (wrong) {
+		at->refused = at->value;
+		at->value = snurra_scan_pipeline::without(name, at->value);
+	} else {
+		at->value = at->refused;
+		at->refused = {};
+	}
+	if (name == QLatin1String("beats") || name == QLatin1String("key")) {
+		snurra_beat_grid grid;
+		if (at->tier == SNURRA_SCAN_FULL && snurra_grid_of(known, RATE, grid)) snurra_cache_beats(path, -1, grid);
+	} else if (name == QLatin1String("sections")) {
+		snurra_beat_grid grid;
+		if (!wrong) snurra_forget_structure(path, -1);
+		else if (snurra_grid_of(known, RATE, grid)) snurra_cache_structure(path, -1, grid, {});
+	} else if (name == QLatin1String("lyrics")) {
+		if (wrong) {
+			snurra_keep_verdict(path, SNURRA_LYRICS_REFUSED);
+			snurra_put_lyrics_beside(path);   /* those snurra wrote there go */
+		} else {
+			snurra_forget_verdict(path);
+		}
+	}
+#ifdef CONFIG_SNURRA_STEMS
+	else if (name == QLatin1String("stems")) snurra_separation::refuse(path, wrong);
+#endif
+	qCInfo(steps_log, "%s: its %s %s", qUtf8Printable(path), qUtf8Printable(name), wrong ? "refused by a person" : "taken back, right after all");
+	return true;
 }

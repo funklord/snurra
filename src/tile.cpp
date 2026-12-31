@@ -64,6 +64,7 @@
 #include "snurra/beats.h"
 #include "snurra/deck.h"
 #include "snurra/hot_cues.h"
+#include "snurra/scanner.h"
 #include "snurra/sections.h"
 #ifdef CONFIG_SNURRA_STEMS
 #include "snurra/separate.h"
@@ -2497,6 +2498,7 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 		});
 	}
 	connect(&snurra_eq_view::changes(), &snurra_eq_view::changed, this, [this] { show_eq(); });
+	connect(&snurra_scanner::shared(), &snurra_scanner::corrected, this, &snurra_tile::corrected);
 	filter->setToolTip(m_colour == colour_filter ? tr("Filter: left cuts the highs, right the lows; held and moved up or down; a double-click puts it back")
 	                                             : tr("%1: more of it either way from the middle; a double-click puts it back").arg(colour_name(m_colour)));
 	connect(filter, &QDial::valueChanged, this, [this](int at) { set_filter(float(at) / 100.0f); });
@@ -3729,6 +3731,30 @@ void snurra_tile::took_structure(const snurra_structure &found) {
 	m_structure = std::make_shared<const snurra_structure>(found);
 	qCDebug(tile_beats_log, "%s: %zu parts known, %s", qUtf8Printable(m_state.source), found.parts.size(), qUtf8Printable(found.pattern()));
 	if (cues_wanted()) take_cues(snurra_cues_of(found));
+}
+
+/* What a person said of a scan (snurra_scanner::again, refuse), taken up
+ * by who plays the tune: its beats and key read again, its parts found
+ * again, and the cues snurra set by them; those set by hand stay. */
+void snurra_tile::corrected(const QString &path, const QString &name) {
+	if (path != m_state.sound_source() || !m_state.player.empty()) return;
+	const bool beats = name == QLatin1String("beats"), parts = name == QLatin1String("sections");
+	if (beats || parts) {
+		m_structure.reset();
+		if (m_cues_found && !m_cues_kept) {
+			for (int i = 0; i < HOT_CUES; ++i) {
+				m_hot_cues[i] = -1;
+				m_hot_names[i].clear();
+				m_hot_colours[i] = 0;
+				m_hot_loops[i] = 0;
+			}
+			m_cues_found = false;
+			show_hot_cues();
+		}
+	}
+	qCDebug(tile_beats_log, "%s: its %s corrected by a person, and taken up here", qUtf8Printable(path), qUtf8Printable(name));
+	if (beats || name == QLatin1String("key") || name == QLatin1String("year") || name == QLatin1String("genre")) read_beats(nullptr);
+	else if (parts) look_for_cues();
 }
 
 void snurra_tile::want_parts() {

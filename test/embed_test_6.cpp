@@ -2820,6 +2820,67 @@ void embed_test::the_library_shows_each_tunes_energy_and_a_smart_playlist_keeps_
 }
 
 /*
+ * What was scanned of a tune, a sign each (#scan-badges): pressed, a menu
+ * that says what was found and refuses it, after which its column is empty
+ * and the sign struck through; and taken back.
+ */
+void embed_test::a_badge_pressed_refuses_what_was_scanned_and_takes_it_back() {
+	QTemporaryDir dir;
+	const QString path = dir.filePath(QStringLiteral("a tune.wav"));
+	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("library/folder")); });
+	QFile file(path);
+	QVERIFY(file.open(QIODevice::WriteOnly));
+	file.write(make_wav(4 * 48000));
+	file.close();
+	snurra_scans scans;
+	scans.insert(QStringLiteral("energy"), { SNURRA_SCAN_FULL, SNURRA_ENERGY_VERSION, QString(), { { QStringLiteral("level"), 8 } } });
+	scans.insert(QStringLiteral("lyrics"), { SNURRA_SCAN_QUICK, 2, QString(), {} });
+	snurra_keep_scans(path, scans);
+	snurra_library library(dir.path());
+	library.set_view(snurra_library::list_view);
+	library.resize(1500, 500);
+	library.show();
+	QTRY_VERIFY_WITH_TIMEOUT(!library.loading() && library.shown().size() == 1, 5000);
+	QTreeView *view = qobject_cast<QTreeView *>(library.list());
+	QVERIFY(view);
+	constexpr int ENERGY = 21, SCANNED = 22;
+	QAbstractItemModel *model = view->model();
+	QCOMPARE(model->headerData(SCANNED, Qt::Horizontal).toString(), QStringLiteral("Scanned"));
+	QVERIFY(!view->header()->isSectionHidden(SCANNED));
+	QTRY_COMPARE_WITH_TIMEOUT(model->index(0, ENERGY).data().toString(), QStringLiteral("8"), 5000);
+	auto state = [&](int badge) { return snurra_badge_of(snurra_badges_of(snurra_known_scans(path)), badge); };
+	QCOMPARE(state(SNURRA_BADGE_ENERGY), SNURRA_BADGE_FULL);
+	QCOMPARE(state(SNURRA_BADGE_LYRICS), SNURRA_BADGE_NOTHING);
+	QCOMPARE(state(SNURRA_BADGE_STEMS), SNURRA_BADGE_NONE);
+	/* Pressed where it is drawn, the menu's line chosen. */
+	auto press = [&](const char *line, const QString &says) {
+		const QRect cell = view->visualRect(model->index(0, SCANNED));
+		int x = cell.left();
+		QStyleOptionViewItem option;
+		option.rect = cell;
+		option.fontMetrics = view->fontMetrics();
+		const int size = snurra_badge_delegate::size_in(option);
+		while (x < cell.right() && snurra_badge_at(cell.adjusted(3, 0, 0, 0), size, QPoint(x, cell.center().y())) != SNURRA_BADGE_ENERGY) ++x;
+		if (x >= cell.right()) return false;
+		QTest::mouseClick(view->viewport(), Qt::LeftButton, {}, QPoint(x + size / 2, cell.center().y()));
+		QMenu *menu = nullptr;
+		if (!QTest::qWaitFor([&] { return (menu = view->findChild<QMenu *>(QStringLiteral("snurra-badge-menu"))) != nullptr; }, 3000)) return false;
+		const QAction *about = menu->findChild<QAction *>(QStringLiteral("snurra-badge-about"));
+		QAction *chosen = menu->findChild<QAction *>(QLatin1String(line));
+		if (!about || !about->text().contains(says) || !chosen || !chosen->isEnabled()) return false;
+		chosen->trigger();
+		menu->close();
+		return QTest::qWaitFor([&] { return !view->findChild<QMenu *>(QStringLiteral("snurra-badge-menu")); }, 3000);
+	};
+	QVERIFY(press("snurra-badge-wrong", QStringLiteral("8 of 10")));
+	QCOMPARE(state(SNURRA_BADGE_ENERGY), SNURRA_BADGE_REFUSED);
+	QTRY_COMPARE_WITH_TIMEOUT(model->index(0, ENERGY).data().toString(), QString(), 5000);
+	QVERIFY(press("snurra-badge-wrong", QStringLiteral("wrong")));   /* right after all */
+	QCOMPARE(state(SNURRA_BADGE_ENERGY), SNURRA_BADGE_FULL);
+	QTRY_COMPARE_WITH_TIMEOUT(model->index(0, ENERGY).data().toString(), QStringLiteral("8"), 5000);
+}
+
+/*
  * A track whose key moves (beats.h, key_parts): a deck says the key where
  * it is -- C before ten seconds, E after -- and matches another's by it.
  */

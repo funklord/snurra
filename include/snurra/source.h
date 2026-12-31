@@ -264,6 +264,7 @@ struct snurra_tags {
 	QString sounds_like_parts, genre_heard_parts;
 	int energy = 0;        /* how much energy it has (energy.h), 1 to 10, 0 not known */
 	QString energy_said;   /* with its parts, for a tooltip */
+	int badges = 0;        /* what was scanned of it, and how (scan_badges.h) */
 	enum guess_t { BPM = 1, KEY = 2, CATCHY = 4, LIKE = 8, ENERGY = 16 };
 	int guessed = 0;       /* which of those a glance said, the full scan to come */
 	int video = -1;        /* a picture that moves in it: 1, none: 0, not known: -1 */

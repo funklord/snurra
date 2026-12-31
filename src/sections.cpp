@@ -239,6 +239,10 @@ void snurra_cache_structure(const QString &path, int audio_track, const snurra_b
 	QSettings(snurra_kept_file(), QSettings::IniFormat).setValue(QStringLiteral("sections/") + snurra_kept_key(path, audio_track), kept);
 }
 
+void snurra_forget_structure(const QString &path, int audio_track) {
+	QSettings(snurra_kept_file(), QSettings::IniFormat).remove(QStringLiteral("sections/") + snurra_kept_key(path, audio_track));
+}
+
 snurra_structure snurra_structure_of(const QString &path, int audio_track, const snurra_beat_grid &grid, const std::function<bool()> &stop) {
 	snurra_structure structure;
 	if (snurra_cached_structure(path, audio_track, grid, structure)) return structure;

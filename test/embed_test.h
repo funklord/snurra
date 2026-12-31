@@ -164,6 +164,7 @@
 #include "snurra/output.h"
 #include "snurra/scanner.h"
 #include "snurra/energy.h"
+#include "snurra/scan_badges.h"
 #include "snurra/genre.h"
 #include "snurra/year.h"
 #include "snurra/beats.h"
@@ -480,6 +481,7 @@ private slots:
 	void the_library_shows_each_tunes_key();
 	void the_library_shows_how_catchy_and_a_deck_jumps_to_its_hook();
 	void the_library_shows_each_tunes_energy_and_a_smart_playlist_keeps_by_it();
+	void a_badge_pressed_refuses_what_was_scanned_and_takes_it_back();
 	void a_tile_says_its_beat_and_key_as_heard();
 	void a_tile_says_the_key_of_the_part_it_plays();
 	void a_tile_says_the_year_and_genre_of_the_part_it_plays();

@@ -74,6 +74,9 @@ public:
 	 * asks); a separation's end answers anew at once. */
 	static QString kept(const QString &path);
 	static constexpr int KEPT_CHECKED_MS = 2000;
+	/* `path`'s stems as they are said to be wrong, or right after all:
+	 * kept() gives none then, until they are made again. The files stay. */
+	static void refuse(const QString &path, bool wrong);
 	/* How many times kept() has gone to the files, for tests. */
 	static int looked();
 

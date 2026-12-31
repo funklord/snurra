@@ -92,6 +92,7 @@
 #include "snurra/scan_export.h"
 #include "snurra/scan_steps.h"
 #include "snurra/scanner.h"
+#include "snurra/scan_badges.h"
 #include "snurra/genre.h"
 #include "snurra/beside.h"
 #include "snurra/store.h"
@@ -118,6 +119,7 @@ constexpr int ORDER_ROLE = Qt::UserRole + 9;  /* in a playlist, its place there;
 constexpr int GENRE_FILE_ROLE = Qt::UserRole + 10;   /* on the genre: the file's own tag's */
 constexpr int GENRE_HAND_ROLE = Qt::UserRole + 11;   /* and the one given by hand, beside it */
 constexpr int COLOUR_ROLE = Qt::UserRole + 12;   /* on the colour: its word, kept (beside.h) */
+constexpr int BADGES_ROLE = Qt::UserRole + 13;   /* on the scanned: what of it was, and how (scan_badges.h) */
 constexpr int TITLE_ROLE = Qt::UserRole + 5;  /* a file's own: its tag's title, "" where untagged; none for a host's */
 /* The list's columns. */
 /* The newest last: a list's columns as kept (COLUMNS_KEY) stay where they
@@ -126,13 +128,13 @@ constexpr int TITLE_ROLE = Qt::UserRole + 5;  /* a file's own: its tag's title, 
 #ifdef CONFIG_SNURRA_KNOWN
 constexpr double SHORTEST_SET_S = 12 * 60;
 #endif
-enum { NAME, ARTIST, BPM, KEY, FOLDER, CATCHY, RELEASED, ALBUM, GENRE, LENGTH, LIKE, PLAYS, PLAYED, ADDED, RATING, COLOUR, COMMENT, LABEL, REMIXER, BITRATE, TYPE, ENERGY, COLUMNS };
+enum { NAME, ARTIST, BPM, KEY, FOLDER, CATCHY, RELEASED, ALBUM, GENRE, LENGTH, LIKE, PLAYS, PLAYED, ADDED, RATING, COLOUR, COMMENT, LABEL, REMIXER, BITRATE, TYPE, ENERGY, SCANNED, COLUMNS };
 /* Their names in the settings: library/fields, those chosen, in their
  * order, once the person has chosen. */
-constexpr const char *FIELD[COLUMNS] = { "name", "artist", "bpm", "key", "folder", "catchy", "released", "album", "genre", "length", "like", "plays", "played", "added", "rating", "colour", "comment", "label", "remixer", "bitrate", "type", "energy" };
+constexpr const char *FIELD[COLUMNS] = { "name", "artist", "bpm", "key", "folder", "catchy", "released", "album", "genre", "length", "like", "plays", "played", "added", "rating", "colour", "comment", "label", "remixer", "bitrate", "type", "energy", "scanned" };
 const QString FIELDS_KEY = QStringLiteral("library/fields");
 /* How wide each is made, in the letter M: a key is "12A Dbm". */
-constexpr int LETTERS[COLUMNS] = { 20, 12, 4, 7, 12, 6, 7, 12, 8, 4, 7, 4, 8, 8, 5, 6, 16, 10, 10, 5, 4, 5 };
+constexpr int LETTERS[COLUMNS] = { 20, 12, 4, 7, 12, 6, 7, 12, 8, 4, 7, 4, 8, 8, 5, 6, 16, 10, 10, 5, 4, 5, 14 };
 constexpr int LISTED_MOST = 50000;            /* tunes listed */
 constexpr int LOOK_AGAIN_MS = 15000;
 constexpr int LOOKED_AT_MOST = 200000;        /* files looked at, a disk's worth */
@@ -203,11 +205,12 @@ void catchy_into(snurra_tags &tags, const QString &path, const snurra_beat_grid 
  * at a glance. */
 void scans_into(snurra_tags &tags, const QString &path) {
 	const snurra_scans known = snurra_known_scans(path);
+	tags.badges = snurra_badges_of(known);
 	snurra_beat_grid grid;
 	if (snurra_grid_of(known, 48000, grid)) {
 		tags.bpm = grid.bpm();
 		tags.key = grid.key;
-		catchy_into(tags, path, grid);
+		if (snurra_badge_of(tags.badges, SNURRA_BADGE_CATCHY) != SNURRA_BADGE_REFUSED) catchy_into(tags, path, grid);
 		tags.guessed |= known.value(QStringLiteral("beats")).tier == SNURRA_SCAN_QUICK ? snurra_tags::BPM : 0;
 		tags.guessed |= known.value(QStringLiteral("key")).tier == SNURRA_SCAN_QUICK ? snurra_tags::KEY : 0;
 		tags.guessed |= known.value(QStringLiteral("repeats")).tier == SNURRA_SCAN_QUICK ? snurra_tags::CATCHY : 0;
@@ -647,7 +650,7 @@ protected:
 		if (column == FOLDER && a.ordered && b.ordered) return a.order < b.order;
 		/* Played, last played and added by their numbers: never played,
 		 * none, as a tune with no tempo is. */
-		if (column == PLAYS || column == PLAYED || column == ADDED || column == RATING || column == COLOUR || column == BITRATE) {
+		if (column == PLAYS || column == PLAYED || column == ADDED || column == RATING || column == COLOUR || column == BITRATE || column == SCANNED) {
 			const QVariant x = left.data(KEY_ROLE), y = right.data(KEY_ROLE);
 			const qint64 m = x.toLongLong(), n = y.toLongLong();
 			if ((m > 0) != (n > 0)) return (sortOrder() == Qt::AscendingOrder) == (n <= 0);
@@ -1479,7 +1482,7 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 	QPushButton *choose = new QPushButton(tr("Folder..."), this);
 	m_model = new QStandardItemModel(0, COLUMNS, this);
 	m_model->setHorizontalHeaderLabels({ tr("Name"), tr("Artist"), tr("BPM"), tr("Key"), tr("Folder"), tr("Catchy"), tr("Released"), tr("Album"), tr("Genre"), tr("Length"), tr("Sounds like"), tr("Plays"), tr("Last played"), tr("Added"), tr("Rating"), tr("Colour"),
-	                                    tr("Comment"), tr("Label"), tr("Remixer"), tr("Bitrate"), tr("Type"), tr("Energy") });
+	                                    tr("Comment"), tr("Label"), tr("Remixer"), tr("Bitrate"), tr("Type"), tr("Energy"), tr("Scanned") });
 	/* What has come into the folder meanwhile: looked for while the list is
 	 * in sight, and at once when its window is come back to (event). */
 	QTimer *again = new QTimer(this);
@@ -1576,6 +1579,7 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 	 * shows, and there was no row at the top to ask for. */
 	connect(m_folders, &QAbstractItemModel::modelAboutToBeReset, this, &snurra_library::take_anchor);
 	m_view->setModel(m_folders);
+	m_view->setItemDelegateForColumn(SCANNED, new snurra_badge_delegate(this, BADGES_ROLE, PATH_ROLE));
 	connect(m_view->selectionModel(), &QItemSelectionModel::selectionChanged, this, &snurra_library::reader_chose);
 	connect(m_view->selectionModel(), &QItemSelectionModel::currentChanged, this, [this](const QModelIndex &now) {
 		QTimer::singleShot(0, this, [this, row = QPersistentModelIndex(now.siblingAtColumn(NAME))] { m_current_settled = row; });
@@ -1713,6 +1717,14 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 		QAction *own = genres->addAction(tr("As the file says"));
 		own->setObjectName(QStringLiteral("snurra-genre-as-file"));
 		connect(own, &QAction::triggered, this, [this, paths] { set_genre(paths, QString()); });
+		/* What was scanned of it, as the badges say: here for a finger, and
+		 * where their column has no room. */
+		if (paths.size() == 1 && QFileInfo(paths.first()).isFile()) {
+			QMenu *scanned = menu.addMenu(tr("Scanned"));
+			scanned->setObjectName(QStringLiteral("snurra-scanned"));
+			const snurra_scans known = snurra_known_scans(paths.first());
+			for (int badge = 0; badge < SNURRA_BADGES; ++badge) snurra_fill_badge_menu(scanned->addMenu(qtkit_plain_caption(snurra_badge_said(badge, known))), paths.first(), badge, known);
+		}
 		/* Their stars and colour, the one they all have ticked. */
 		int stars_now = -1, colour_now = -1;
 		for (const QString &path : paths)
@@ -3885,6 +3897,18 @@ void snurra_library::tagged(const std::vector<std::pair<QString, snurra_tags>> &
 			item->setData(guessed ? QVariant(QBrush(palette().color(QPalette::Disabled, QPalette::Text))) : QVariant(), Qt::ForegroundRole);
 			if (item->column() != CATCHY && item->column() != ENERGY) item->setToolTip(guessed ? tr("Heard at a glance; scanned in full, it takes the place of this") : QString());
 		};
+		/* Said to be wrong, it is not shown (scan_badges.h). */
+		for (const auto &[column, badge] : { std::pair(BPM, SNURRA_BADGE_BEATS), std::pair(KEY, SNURRA_BADGE_KEY), std::pair(LIKE, SNURRA_BADGE_YEAR),
+			                             std::pair(CATCHY, SNURRA_BADGE_CATCHY), std::pair(ENERGY, SNURRA_BADGE_ENERGY) })
+			if (QStandardItem *cell = m_model->item(name->row(), column); cell && !cell->text().isEmpty() && snurra_badge_of(tags.badges, badge) == SNURRA_BADGE_REFUSED) {
+				cell->setText(QString());
+				cell->setToolTip(QString());
+				cell->setData(QVariant(), KEY_ROLE);
+			}
+		if (QStandardItem *scanned = m_model->item(name->row(), SCANNED); scanned && scanned->data(BADGES_ROLE) != QVariant(tags.badges)) {
+			scanned->setData(tags.badges, BADGES_ROLE);
+			scanned->setData(snurra_badges_found(tags.badges), KEY_ROLE);
+		}
 		if (QStandardItem *bpm = m_model->item(name->row(), BPM); bpm && tags.bpm > 0) {
 			bpm->setText(QString::number(tags.bpm, 'f', 1));
 			guess(bpm, tags.guessed & snurra_tags::BPM);
@@ -4454,6 +4478,8 @@ void snurra_library::fit_columns() {
 		/* The stars where there is room for them too: the colour is before
 		 * the name already. */
 		header->setSectionHidden(RATING, width - fixed - letter * (LETTERS[RELEASED] + LETTERS[RATING]) < letter * 20);
+		/* And what was scanned, last: the least of them to choose a tune by. */
+		header->setSectionHidden(SCANNED, width - fixed - letter * (LETTERS[RELEASED] + LETTERS[RATING] + LETTERS[SCANNED]) < letter * 20);
 	}
 	if (!m_columns_set) {
 		/* Narrow, Artist is sized at every width, not only on becoming
@@ -4469,6 +4495,7 @@ void snurra_library::fit_columns() {
 			/* Five stars whole: a star is wider than an M in some fonts,
 			 * and the list's showed three and an ellipsis. */
 			if (column == RATING) wide = std::max(wide, m_view->fontMetrics().horizontalAdvance(QString(5, QChar(0x2605))) + letter * 2);
+			if (column == SCANNED) wide = snurra_badges_wide(m_view->fontMetrics().height()) + letter;
 			if (column == ARTIST && narrow) wide = std::max(letter * 4, std::min((width - letter * (4 + 7)) / 4, width / 2 - letter * (4 + 7)));
 			wanted.insert(column, wide);
 			others += wide;

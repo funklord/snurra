@@ -7730,6 +7730,43 @@ network as trained to the year on thirteen of those tunes. The weights are
 `year_weights.inc`, 32 units wide; a better one raises
 `SNURRA_YEAR_VERSION` and every year is worked out again.
 
+### A badge for each thing scanned {#scan-badges}
+
+Status:  settled 2026-12-31
+Decides: scan-badges
+
+The holder, 2026-12-31: "We should have tiny little icons/badges for each
+thing that has been scanned about a track, beats/lyrics/stems/genre etc. Then
+show those somewhere suitable they could also be pressed to do a rescan of
+that type or to object to the result?"
+
+Nine signs (`scan_badges.h`): beats, key, parts, stems, lyrics, the year it
+sounds like, genre, catchiness, energy. Whole where scanned in full, dimmed at
+a glance, faint where not yet, struck through in grey where it was looked for
+and is not there, in red where a person refused it. Loudness and repeats have
+none: a measurement nobody argues with, and a step on the way to another.
+
+- **Where:** a *Scanned* column in the browser, shown unasked where there is
+  room after all the others, and in the row of a deck's buttons, in the space
+  that was empty -- as many as fit, asking no width. Where neither has room, a
+  phone, the tune's menu has *Scanned* with the same lines.
+- **A press opens a menu, and does nothing by itself**: what was found, *Scan
+  it again*, *This is wrong*. Separating is minutes of every core, too much
+  for a press that missed.
+- **Again** goes before all else asked, and is made whatever is kept
+  (`snurra_scan_input::anew`), a grid set by hand among it. Where it fails --
+  no Demucs, no Whisper -- what was there stays. Lyrics fetched and refused
+  are let go of then, or they would be shown again before the new ones.
+- **Wrong** is kept with the value (`snurra_scanned::refused`), so it goes
+  beside the tune to other machines, and the same answer found again, by a
+  newer version too, stays out; another answer stands. Nothing goes by it any
+  more: the decks' grid and key, the parts and the cues set by them, the
+  lyrics, the stems. **No file is deleted**: stems refused stay where they are
+  and are not used until others are made. *Right after all* puts it back.
+- Of the year only the year goes: the numbers it was told by are what the
+  genre and the energy are made of.
+- What a person set by hand cannot be refused, only scanned again.
+
 ## 3k. Sound effects played by hand, a kit for each music {#sound-fx}
 
 Status:  settled 2026-12-18

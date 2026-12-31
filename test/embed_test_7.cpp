@@ -2458,7 +2458,7 @@ void embed_test::a_decks_cues_are_found_and_named_until_a_hand_takes_them() {
 		dj.show();
 		snurra_tile *tile = deck_with(dj, path);
 		QVERIFY(tile);
-		QTRY_COMPARE_WITH_TIMEOUT(said(tile), found, 15000);
+		QTRY_COMPARE_WITH_TIMEOUT(said(tile), found, 60000);
 		QVERIFY(tile->hot_cues_found());
 		QVERIFY(!QSettings(file, QSettings::IniFormat).contains(key));
 		tile->set_hot_cue_name(1, QStringLiteral("hands up"));

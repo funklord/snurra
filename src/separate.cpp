@@ -1,4 +1,5 @@
 #include "snurra/separate.h"
+#include "snurra/beats.h"
 #include "snurra/lyrics.h"
 
 #include "snurra/beside.h"
@@ -19,6 +20,7 @@
 #include <QSet>
 #include <QRegularExpression>
 #include <QSaveFile>
+#include <QSettings>
 #include <QScopeGuard>
 #include <QStandardPaths>
 #include <QTemporaryDir>
@@ -767,6 +769,29 @@ QString look_for_stems(const QString &path) {
 }
 }
 
+namespace {
+QString refused_at(const QString &path) { return QStringLiteral("stems_refused/") + snurra_kept_key(path, -1); }
+/* A stem file as it is now, so that one made over it is another. */
+QString as_it_is(const QString &stems) {
+	const QFileInfo info(stems);
+	return QStringLiteral("%1 %2").arg(info.size()).arg(info.lastModified().toMSecsSinceEpoch());
+}
+}
+
+void snurra_separation::refuse(const QString &path, bool wrong) {
+	QSettings settings(snurra_kept_file(), QSettings::IniFormat);
+	if (wrong) {
+		const QString stems = kept(path);
+		if (stems.isEmpty()) return;
+		settings.setValue(refused_at(path), as_it_is(stems));
+		qCInfo(separate_log, "%s: its stems in %s refused by a person: not used, and kept where they are", qUtf8Printable(path), qUtf8Printable(stems));
+	} else {
+		settings.remove(refused_at(path));
+		qCInfo(separate_log, "%s: its stems, refused before, used again", qUtf8Printable(path));
+	}
+	forget_answer(path);
+}
+
 int snurra_separation::looked() {
 	return looks.load();
 }
@@ -779,7 +804,12 @@ QString snurra_separation::kept(const QString &path) {
 		if (found != answers().constEnd() && now - found->found_ms < KEPT_CHECKED_MS) return found->kept;
 	}
 	const int before = forgotten.load();
-	const QString kept = look_for_stems(path);
+	QString kept = look_for_stems(path);
+	if (!kept.isEmpty())
+		if (const QString refused = QSettings(snurra_kept_file(), QSettings::IniFormat).value(refused_at(path)).toString(); !refused.isEmpty() && refused == as_it_is(kept)) {
+			qCDebug(separate_log, "%s: its stems in %s were refused: none given", qUtf8Printable(path), qUtf8Printable(kept));
+			kept.clear();
+		}
 	std::lock_guard<std::mutex> hold(answers_lock);
 	if (forgotten.load() != before) return kept;
 	if (answers().size() > 4000) answers().clear();

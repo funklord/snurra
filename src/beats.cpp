@@ -1901,6 +1901,11 @@ void snurra_keep_hand_beats(const QString &path, int audio_track, const snurra_b
 	qCInfo(beats_log, "%s: a grid set by hand kept, %.2f BPM", qPrintable(path), grid.bpm());
 }
 
+void snurra_forget_hand_beats(const QString &path, int audio_track) {
+	QSettings(snurra_kept_file(), QSettings::IniFormat).remove(QStringLiteral("hand/") + snurra_kept_key(path, audio_track));
+	qCInfo(beats_log, "%s: the grid set by hand let go of, what is found stands again", qPrintable(path));
+}
+
 bool snurra_hand_over(const QString &path, int audio_track, snurra_beat_grid &grid) {
 	if (grid.rate <= 0) return false;
 	QSettings kept(snurra_kept_file(), QSettings::IniFormat);

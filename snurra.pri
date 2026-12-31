@@ -151,6 +151,7 @@ SOURCES += \
     $$SNURRA_ROOT/src/scan.cpp \
     $$SNURRA_ROOT/src/scan_export.cpp \
     $$SNURRA_ROOT/src/scan_steps.cpp \
+    $$SNURRA_ROOT/src/scan_badges.cpp \
     $$SNURRA_ROOT/src/scanner.cpp \
     $$SNURRA_ROOT/src/app_state.cpp \
     $$SNURRA_ROOT/src/motion.cpp \
@@ -312,6 +313,7 @@ contains(SNURRA_IN, FOLLOWERS) {
 
 HEADERS += \
     $$SNURRA_ROOT/include/snurra/scanner.h \
+    $$SNURRA_ROOT/include/snurra/scan_badges.h \
     $$SNURRA_ROOT/include/snurra/app_state.h \
     $$SNURRA_ROOT/include/snurra/motion.h \
     $$SNURRA_ROOT/include/snurra/beats.h \

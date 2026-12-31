@@ -270,6 +270,8 @@ void snurra_cache_beats(const QString &path, int audio_track, const snurra_beat_
  * Until 2026-12-15 a hand's grid was kept as the analysis's and lost at
  * every change of the analysis. */
 void snurra_keep_hand_beats(const QString &path, int audio_track, const snurra_beat_grid &grid);
+/* It no more: what was found stands again. */
+void snurra_forget_hand_beats(const QString &path, int audio_track);
 /* `grid`'s period and first beat the hand's, where one is kept; true
  * then. At `grid.rate`. */
 bool snurra_hand_over(const QString &path, int audio_track, snurra_beat_grid &grid);

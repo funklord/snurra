@@ -370,8 +370,10 @@ snurra_lyrics_verdict snurra_lyrics_judged_now(const QString &track) {
 	if (!in.open(QIODevice::ReadOnly)) return SNURRA_LYRICS_UNJUDGED;
 	const QList<QByteArray> said = in.read(64).trimmed().split(' ');
 	if (said.size() != 2 || said[0] != judged_on(track)) return SNURRA_LYRICS_UNJUDGED;
-	return snurra_lyrics_verdict(std::clamp(said[1].toInt(), int(SNURRA_LYRICS_UNJUDGED), int(SNURRA_LYRICS_WRONG)));
+	return snurra_lyrics_verdict(std::clamp(said[1].toInt(), int(SNURRA_LYRICS_UNJUDGED), int(SNURRA_LYRICS_REFUSED)));
 }
+
+void snurra_forget_verdict(const QString &track) { QFile::remove(verdict_file(track)); }
 
 bool snurra_keep_verdict(const QString &track, snurra_lyrics_verdict verdict) {
 	const QString file = verdict_file(track);
@@ -416,6 +418,7 @@ QString snurra_lyrics_made_file(const QString &track) {
 
 QString snurra_lyrics_file(const QString &track) {
 	const snurra_lyrics_verdict verdict = snurra_lyrics_judged_now(track);
+	if (verdict == SNURRA_LYRICS_REFUSED) return {};
 	if (const QString mended = snurra_lyrics_mended_file(track); verdict == SNURRA_LYRICS_MENDED && QFileInfo::exists(mended)) return mended;
 	const QStringList beside = snurra_lyrics_beside(track);
 	if (!beside.isEmpty()) return beside.first();
@@ -433,8 +436,10 @@ void snurra_put_lyrics_beside(const QString &track) {
 	const QString to = info.absolutePath() + QLatin1Char('/') + info.completeBaseName() + QStringLiteral(".lrc");
 	if (lyrics.empty()) {
 		/* Words heard by an older version, and now nobody heard to sing. */
-		if (QFileInfo::exists(to) && written_here(to) && !kept_current(to) && !snurra_lyrics_made_file(track).isEmpty() && QFile::remove(to))
-			qCInfo(lyrics_log, "the lyrics written beside %s taken away: nobody sings in it", qUtf8Printable(track));
+		const bool refused = snurra_lyrics_judged_now(track) == SNURRA_LYRICS_REFUSED;
+		const bool outdated = !kept_current(to) && !snurra_lyrics_made_file(track).isEmpty();
+		if (QFileInfo::exists(to) && written_here(to) && (refused || outdated) && QFile::remove(to))
+			qCInfo(lyrics_log, "the lyrics written beside %s taken away: %s", qUtf8Printable(track), refused ? "refused by a person" : "nobody sings in it");
 		return;
 	}
 	const QByteArray bytes = snurra_write_lrc(lyrics);
@@ -449,7 +454,7 @@ void snurra_put_lyrics_beside(const QString &track) {
 
 snurra_lyrics snurra_lyrics_of(const QString &track) {
 	if (const QString file = snurra_lyrics_file(track); !file.isEmpty()) return snurra_read_lyrics(file);
-	if (!QFileInfo(track).isFile() || snurra_lyrics_judged_now(track) == SNURRA_LYRICS_WRONG) return {};
+	if (!QFileInfo(track).isFile() || snurra_lyrics_judged_now(track) >= SNURRA_LYRICS_WRONG) return {};
 	/* Untimed, there is no telling when a line is sung: no lines
 	 * (snurra_words_of). */
 	const QString carried = snurra_read_tags(track).lyrics;
@@ -457,7 +462,7 @@ snurra_lyrics snurra_lyrics_of(const QString &track) {
 }
 
 QStringList snurra_words_of(const QString &track) {
-	if (!QFileInfo(track).isFile()) return {};
+	if (!QFileInfo(track).isFile() || snurra_lyrics_judged_now(track) == SNURRA_LYRICS_REFUSED) return {};
 	QString carried;
 	if (QFile fetched(snurra_lyrics_fetched_file(track, false)); fetched.open(QIODevice::ReadOnly)) carried = text_of(fetched.read(1 << 20));
 	if (carried.isEmpty()) carried = snurra_read_tags(track).lyrics;

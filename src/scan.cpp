@@ -91,6 +91,23 @@ bool snurra_scan_pipeline::better(const snurra_scanned &made, const snurra_scann
 	return made.version >= was.version;
 }
 
+QJsonObject snurra_scan_pipeline::without(const QString &name, const QJsonObject &value) {
+	if (name != QLatin1String("year")) return {};
+	QJsonObject left;
+	for (const char *kept : { "bands", "genre_parts" })
+		if (value.contains(QLatin1String(kept))) left.insert(QLatin1String(kept), value.value(QLatin1String(kept)));
+	return left;
+}
+
+bool snurra_scan_pipeline::refused_still(const QString &name, snurra_scanned &made, const snurra_scanned &was) {
+	if (was.refused.isEmpty()) return false;
+	const QJsonObject left = without(name, made.value);
+	if (made.value != was.refused && made.value != left) return false;
+	made.value = left;
+	made.refused = was.refused;
+	return true;
+}
+
 /* `wanted` and all it takes from, back to the file. */
 QStringList snurra_scan_pipeline::reaching(const QStringList &wanted) const {
 	QStringList all = wanted;
@@ -102,7 +119,8 @@ QStringList snurra_scan_pipeline::reaching(const QStringList &wanted) const {
 }
 
 bool snurra_scan_pipeline::run(const QString &path, snurra_scans &known, snurra_scan_tier tier, const QStringList &wanted,
-                               const std::function<void(const QStringList &)> &told, const std::function<bool()> &stop) const {
+                               const std::function<void(const QStringList &)> &told, const std::function<bool()> &stop,
+                               const QStringList &anew) const {
 	if (tier == SNURRA_SCAN_NONE) return false;
 	const QStringList asked = reaching(wanted);
 	bool any = false;
@@ -121,7 +139,7 @@ bool snurra_scan_pipeline::run(const QString &path, snurra_scans &known, snurra_
 			const snurra_scanned &was = known.value(one.name);
 			const bool good = tier == SNURRA_SCAN_FULL ? fresh(one.name, known)
 			                                           : was.tier == SNURRA_SCAN_FULL || (was.tier == SNURRA_SCAN_QUICK && was.version == one.quick && was.from == from);
-			if (!good) lacking << one.name;
+			if (!good || anew.contains(one.name)) lacking << one.name;
 		}
 		if (lacking.isEmpty()) continue;
 		const QString missing = [&] {
@@ -138,10 +156,15 @@ bool snurra_scan_pipeline::run(const QString &path, snurra_scans &known, snurra_
 			continue;
 		}
 		QHash<QString, QJsonObject> made;
-		const snurra_scan_input input{ path, known, stop };
+		const snurra_scan_input input{ path, known, stop, anew };
 		const bool worked = make(input, made);
 		if (stop && stop()) return any;
 		if (!worked) qCInfo(scan_log, "%s: %s %s found nothing", qUtf8Printable(path), qUtf8Printable(tier_word(tier)), qUtf8Printable(step.name));
+		const auto again = [&](const auto &one) { return anew.contains(one.name); };
+		if (!worked && std::any_of(step.gives.begin(), step.gives.end(), again)) {
+			qCWarning(scan_log, "%s: %s could not be made again: what was there is kept", qUtf8Printable(path), qUtf8Printable(step.name));
+			continue;
+		}
 		QStringList news;
 		for (const auto &one : step.gives) {
 			if (!lacking.contains(one.name)) continue;
@@ -150,7 +173,11 @@ bool snurra_scan_pipeline::run(const QString &path, snurra_scans &known, snurra_
 			now.version = version_of(one, tier);
 			now.from = from;
 			now.value = made.value(one.name);   /* empty, where nothing was: so it is not looked for over and over */
-			if (!better(now, known.value(one.name))) continue;
+			const snurra_scanned &was = known.value(one.name);
+			if (!anew.contains(one.name) && refused_still(one.name, now, was)) {
+				qCDebug(scan_log, "%s: the same %s found that was refused: left out again", qUtf8Printable(path), qUtf8Printable(one.name));
+			}
+			if (!better(now, was) && !again(one)) continue;
 			known.insert(one.name, now);
 			news << one.name;
 		}
@@ -168,6 +195,7 @@ QJsonObject snurra_scans_to_json(const snurra_scans &scans) {
 		if (!it->known()) continue;
 		QJsonObject one{ { QStringLiteral("tier"), tier_word(it->tier) }, { QStringLiteral("version"), it->version }, { QStringLiteral("value"), it->value } };
 		if (!it->from.isEmpty()) one.insert(QStringLiteral("from"), it->from);
+		if (!it->refused.isEmpty()) one.insert(QStringLiteral("refused"), it->refused);
 		all.insert(it.key(), one);
 	}
 	return all;
@@ -183,6 +211,7 @@ snurra_scans snurra_scans_from_json(const QJsonObject &json) {
 		read.version = one.value(QLatin1String("version")).toInt();
 		read.from = one.value(QLatin1String("from")).toString();
 		read.value = one.value(QLatin1String("value")).toObject();
+		read.refused = one.value(QLatin1String("refused")).toObject();
 		if (read.known() && read.version > 0) all.insert(it.key(), read);
 	}
 	return all;

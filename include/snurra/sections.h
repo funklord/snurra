@@ -76,6 +76,8 @@ std::vector<snurra_section> snurra_find_sections(snurra_source &source, int rate
 bool snurra_cached_structure(const QString &path, int audio_track, const snurra_beat_grid &grid, snurra_structure &structure);
 void snurra_cache_structure(const QString &path, int audio_track, const snurra_beat_grid &grid, const snurra_structure &structure);
 /* Kept, or found now and kept: with the track's map and its lyrics. */
+/* What is kept of them, let go of: they are found again when asked. */
+void snurra_forget_structure(const QString &path, int audio_track);
 snurra_structure snurra_structure_of(const QString &path, int audio_track, const snurra_beat_grid &grid, const std::function<bool()> &stop = {});
 
 /* For what plays along and asks many times a second: null until it is known,

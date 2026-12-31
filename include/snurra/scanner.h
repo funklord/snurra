@@ -33,6 +33,18 @@ public:
 	/* In full, after those asked before: every step not asked_only, or
 	 * `wanted` and all they take from (scan.h). */
 	void scan(const QStringList &paths, const QStringList &wanted = {});
+	/*
+	 * `name` of `path` (scan.h) found again at a person's word, before
+	 * all else asked, however good what is there -- a grid set by hand and
+	 * one refused too -- which is kept where it cannot be found again.
+	 * And what was found said to be wrong, or right after all: it is not
+	 * gone by any more, nor found so again (snurra_refuse_scan), and what
+	 * was made of it is made again. False where there is nothing to refuse.
+	 */
+	void again(const QString &path, const QString &name);
+	bool refuse(const QString &path, const QString &name, bool wrong);
+	/* Whether `name` can be found here at all: no stems without Demucs. */
+	static bool can(const QString &name);
 	/* In full before anything else asked: the tunes on the decks. */
 	void first(const QStringList &paths);
 	/*
@@ -78,6 +90,9 @@ public:
 	int left() const;
 
 signals:
+	/* `name` of `path` was found again or refused at a person's word: who
+	 * goes by it looks again. As made(), from any thread. */
+	void corrected(const QString &path, const QString &name);
 	/* `names` of `path` have been made, or made better. From a thread of
 	 * the scanner's: connect as any other, and it comes in your own. */
 	void made(const QString &path, const QStringList &names);
@@ -88,6 +103,7 @@ private:
 	struct job_t {
 		QString path;
 		QStringList wanted;
+		QStringList anew;   /* of those, made whatever is kept */
 	};
 	snurra_scanner();
 	void glancing();
@@ -96,7 +112,7 @@ private:
 	void remaking();
 	void start_full();
 	bool quiet() const;
-	void keep(const QString &path, const snurra_scans &known, const QStringList &names);
+	void keep(const QString &path, const snurra_scans &known, const QStringList &names, const QStringList &anew = {});
 
 	mutable std::mutex m_lock;
 	std::condition_variable m_wake;

@@ -68,4 +68,13 @@ struct snurra_sound_parts {
 };
 snurra_sound_parts snurra_sound_parts_of(const snurra_scans &scans);
 
+/*
+ * What was found of `path` as `name` said by a person to be wrong, or right
+ * after all (snurra_scanner::refuse, which keeps `known`): out of the scans,
+ * and out of what else keeps it -- the decks' beats and key, the parts, the
+ * lyrics, the stems -- so that nothing of snurra goes by it. Nothing is
+ * deleted. False where there is nothing to refuse, or none refused.
+ */
+bool snurra_refuse_scan(const QString &path, const QString &name, bool wrong, snurra_scans &known);
+
 #endif

@@ -111,9 +111,10 @@ QString snurra_lyrics_made_file(const QString &track);
 QString snurra_lyrics_mended_file(const QString &track);
 
 /* What was judged of the lyrics it has now; another file come or gone, not
- * any more. */
-enum snurra_lyrics_verdict { SNURRA_LYRICS_UNJUDGED, SNURRA_LYRICS_KEPT, SNURRA_LYRICS_MENDED, SNURRA_LYRICS_WRONG };
+ * any more. Refused is a person's word: none are shown. */
+enum snurra_lyrics_verdict { SNURRA_LYRICS_UNJUDGED, SNURRA_LYRICS_KEPT, SNURRA_LYRICS_MENDED, SNURRA_LYRICS_WRONG, SNURRA_LYRICS_REFUSED };
 snurra_lyrics_verdict snurra_lyrics_judged_now(const QString &track);
+void snurra_forget_verdict(const QString &track);
 bool snurra_keep_verdict(const QString &track, snurra_lyrics_verdict verdict);
 
 /* Copies LRCLIB had by that name, each with its recording's length, kept

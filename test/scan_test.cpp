@@ -176,6 +176,9 @@ private slots:
 	void what_is_used_and_comes_late_makes_it_again();
 	void a_newer_version_is_made_again_and_an_older_one_never_wins();
 	void a_step_asked_only_waits_to_be_asked_with_all_it_needs();
+	void what_is_refused_is_left_out_until_found_otherwise();
+	void a_scan_asked_for_again_keeps_what_was_there_where_it_fails();
+	void the_beats_refused_leave_the_decks_and_come_back();
 	void what_is_kept_is_read_back_while_the_file_is_the_same();
 	void a_glance_at_a_tune_is_the_full_hearings_beat();
 	void a_grid_set_by_hand_moves_what_was_found_on_the_old_one();
@@ -443,6 +446,116 @@ void scan_test::a_step_asked_only_waits_to_be_asked_with_all_it_needs() {
 	ran.clear();
 	line.run("tune", known, SNURRA_SCAN_FULL);
 	QCOMPARE(ran, QStringList{ "full voice" });   /* the stems there now */
+}
+
+/* A value a person refused: not found again as it was, though its version
+ * goes up; found otherwise, it stands. Asked for again by name, it stands
+ * whatever it is. The mark is kept with the rest. */
+void scan_test::what_is_refused_is_left_out_until_found_otherwise() {
+	int answer = 1;
+	auto line_of = [&](int version) {
+		snurra_scan_step step;
+		step.name = QStringLiteral("key");
+		step.gives = { { QStringLiteral("key"), 0, version } };
+		step.full = [&answer](const snurra_scan_input &, QHash<QString, QJsonObject> &made) {
+			made.insert(QStringLiteral("key"), { { QStringLiteral("key"), answer } });
+			return true;
+		};
+		return snurra_scan_pipeline({ step });
+	};
+	snurra_scans known;
+	line_of(1).run("tune", known, SNURRA_SCAN_FULL);
+	snurra_scanned &key = known[QStringLiteral("key")];
+	key.refused = key.value;
+	key.value = {};
+	known = snurra_scans_from_json(snurra_scans_to_json(known));
+	QCOMPARE(known.value("key").refused.value("key").toInt(), 1);
+	line_of(2).run("tune", known, SNURRA_SCAN_FULL);
+	QCOMPARE(known.value("key").version, 2);
+	QVERIFY(known.value("key").value.isEmpty() && !known.value("key").refused.isEmpty());
+	snurra_scans asked = known;
+	line_of(2).run("tune", asked, SNURRA_SCAN_FULL, { "key" }, {}, {}, { "key" });
+	QCOMPARE(asked.value("key").value.value("key").toInt(), 1);
+	QVERIFY(asked.value("key").refused.isEmpty());
+	answer = 7;
+	line_of(3).run("tune", known, SNURRA_SCAN_FULL);
+	QCOMPARE(known.value("key").value.value("key").toInt(), 7);
+	QVERIFY(known.value("key").refused.isEmpty());
+	/* The year goes, not the numbers the genre is told by. */
+	const QJsonObject year{ { "year", 1994 }, { "spread", 3 }, { "bands", QJsonArray{ 1, 2 } } };
+	QCOMPARE(snurra_scan_pipeline::without("year", year), (QJsonObject{ { "bands", QJsonArray{ 1, 2 } } }));
+	QCOMPARE(snurra_scan_pipeline::without("genre", year), QJsonObject());
+}
+
+void scan_test::a_scan_asked_for_again_keeps_what_was_there_where_it_fails() {
+	bool works = true;
+	int ran = 0;
+	snurra_scan_step step;
+	step.name = QStringLiteral("lyrics");
+	step.gives = { { QStringLiteral("lyrics"), 0, 1 } };
+	step.full = [&](const snurra_scan_input &input, QHash<QString, QJsonObject> &made) {
+		++ran;
+		if (!works) return false;
+		made.insert(QStringLiteral("lyrics"), { { QStringLiteral("again"), input.anew.contains(QStringLiteral("lyrics")) } });
+		return true;
+	};
+	const snurra_scan_pipeline line({ step });
+	snurra_scans known;
+	line.run("tune", known, SNURRA_SCAN_FULL);
+	line.run("tune", known, SNURRA_SCAN_FULL);
+	QCOMPARE(ran, 1);   /* fresh */
+	line.run("tune", known, SNURRA_SCAN_FULL, { "lyrics" }, {}, {}, { "lyrics" });
+	QCOMPARE(ran, 2);
+	QVERIFY(known.value("lyrics").value.value("again").toBool());
+	works = false;
+	line.run("tune", known, SNURRA_SCAN_FULL, { "lyrics" }, {}, {}, { "lyrics" });
+	QCOMPARE(ran, 3);
+	QVERIFY(known.value("lyrics").value.value("again").toBool());
+}
+
+/* The beats of a real file refused: the decks are given none, a full scan
+ * leaves it so, the key stays; taken back, they are as they were; and set
+ * by hand then asked for again, the found ones are back. */
+void scan_test::the_beats_refused_leave_the_decks_and_come_back() {
+	QTemporaryDir dir;
+	const QString path = dir.filePath("beat.wav");
+	{
+		QFile file(path);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav_of(48000 * 30, [](int i) { return i % 24000 < 1500 ? int(15000 * std::sin(i * 0.02)) : 0; }));
+	}
+	snurra_scanner &scanner = snurra_scanner::shared();
+	QSignalSpy corrected(&scanner, &snurra_scanner::corrected);
+	QVERIFY(!scanner.refuse(path, "beats", true));   /* nothing there yet */
+	snurra_scans known = snurra_known_scans(path);
+	snurra_scan_all().run(path, known, SNURRA_SCAN_FULL, { "beats", "loudness" });
+	snurra_keep_scans(path, known);
+	snurra_beat_grid was, now;
+	QVERIFY(snurra_cached_beats(path, -1, 48000, was) && was.valid());
+	QVERIFY(scanner.refuse(path, "beats", true));
+	QVERIFY(!scanner.refuse(path, "beats", true));   /* once */
+	QCOMPARE(corrected.count(), 1);
+	QVERIFY(snurra_cached_beats(path, -1, 48000, now) && now.complete);
+	QVERIFY(!now.valid());
+	QCOMPARE(now.key, was.key);
+	QCOMPARE(now.loudness, was.loudness);
+	known = snurra_known_scans(path);
+	snurra_scan_all().run(path, known, SNURRA_SCAN_FULL, { "beats" });
+	QVERIFY(known.value("beats").value.isEmpty() && !known.value("beats").refused.isEmpty());
+	QVERIFY(scanner.refuse(path, "beats", false));
+	QVERIFY(snurra_cached_beats(path, -1, 48000, now));
+	QCOMPARE(now.period, was.period);
+	QCOMPARE(now.first, was.first);
+	snurra_beat_grid hand = was;
+	hand.first += 5000;
+	snurra_keep_hand_beats(path, -1, hand);
+	QVERIFY(!scanner.refuse(path, "beats", true));   /* a person's own */
+	corrected.clear();
+	scanner.again(path, "beats");
+	QTRY_COMPARE_WITH_TIMEOUT(corrected.count(), 1, 60000);
+	QVERIFY(snurra_cached_beats(path, -1, 48000, now));
+	QCOMPARE(now.first, was.first);
+	QVERIFY(!snurra_known_scans(path).value("beats").value.value("hand").toBool());
 }
 
 void scan_test::what_is_kept_is_read_back_while_the_file_is_the_same() {

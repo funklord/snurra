@@ -1,4 +1,6 @@
 #include "snurra/screen.h"
+
+#include "snurra/scanner.h"
 #include "snurra/in_window.h"
 #ifdef CONFIG_SNURRA_LRCLIB
 #include "snurra/lrclib.h"
@@ -99,6 +101,11 @@ snurra_screen::snurra_screen(std::function<QList<snurra_tile *>()> tiles, QWidge
 	m_fft.resize(HEARD);
 	m_heard.resize(HEARD);
 #ifdef CONFIG_SNURRA_LRCLIB
+	connect(&snurra_scanner::shared(), &snurra_scanner::corrected, this, [this](const QString &path, const QString &name) {
+		if (path != m_source || name != QLatin1String("lyrics")) return;
+		load_lyrics(path);
+		emit lyrics_made(path, snurra_lyrics_file(path));
+	});
 	connect(&snurra_lrclib::shared(), &snurra_lrclib::fetched, this, [this](const QString &track) {
 		if (track == m_source) load_lyrics(track);
 		judge(track, true);

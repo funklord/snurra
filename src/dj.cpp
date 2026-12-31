@@ -13,6 +13,7 @@
 #include "snurra/scan.h"
 #include "snurra/scan_steps.h"
 #include "snurra/scanner.h"
+#include "snurra/scan_badges.h"
 #include <QJsonArray>
 #include <QJsonObject>
 #include "qtkit/qtkit_flow_layout.h"
@@ -285,6 +286,8 @@ public:
 		follow->setInterval(100);
 		QObject::connect(follow, &QTimer::timeout, this, [this] {
 			tempo->setEnabled(tile != nullptr);
+			/* Here, as the next tune comes onto the same tile too. */
+			scanned->set_path(tile && tile->state().player.empty() ? tile->state().sound_source() : QString());
 			if (!tile || tempo->isSliderDown()) return;
 			const int step = int(std::lround((1.0f - tile->tempo()) * 1000));
 			if (step == tempo->value()) return;
@@ -373,7 +376,11 @@ public:
 		tools->addWidget(out);
 		tools->addWidget(fold);
 		tools->addWidget(unfold);
-		tools->addStretch(1);
+		/* What was scanned of its tune, in the room between: as many as
+		 * fit, asking none. */
+		scanned = new snurra_badge_strip(tools_part);
+		scanned->setMinimumWidth(0);
+		tools->addWidget(scanned, 1);
 		/* On the right, and one under another where they do not fit
 		 * beside: on the Fold3's cover screen with large text the row
 		 * asked 160 px of a deck's 158 (2026-12-18). */
@@ -521,6 +528,7 @@ public:
 	std::function<bool()> on_wire;
 	QVBoxLayout *column;   /* the tile part's: the text while empty, the tile */
 	snurra_deck_head *head;
+	snurra_badge_strip *scanned = nullptr;   /* what was scanned of its tune */
 	QHash<QString, QWidget *> parts;
 	QHash<QString, QVBoxLayout *> rows;   /* the tile's rows' parts, by name */
 	snurra_fx_panel *effects = nullptr;

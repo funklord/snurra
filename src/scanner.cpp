@@ -102,12 +102,59 @@ void snurra_scanner::glance(const QStringList &paths) {
 void snurra_scanner::scan(const QStringList &paths, const QStringList &wanted) {
 	{
 		std::lock_guard<std::mutex> hold(m_lock);
-		for (const QString &path : paths) m_jobs.push_back({ path, wanted });
+		for (const QString &path : paths) m_jobs.push_back({ path, wanted, {} });
 		if (m_jobs.empty()) return;
 		start_full();
 		qCInfo(scanner_log, "%d tunes to scan in full (%s)", int(paths.size()), wanted.isEmpty() ? "all but what is asked for by name" : qUtf8Printable(wanted.join(QLatin1Char(' '))));
 	}
 	m_wake.notify_all();
+}
+
+bool snurra_scanner::can(const QString &name) {
+	const snurra_scan_step *step = snurra_scan_all().step_for(name);
+	if (!step) return false;
+#ifdef CONFIG_SNURRA_STEMS
+	if (name == QLatin1String("stems")) return !snurra_separation::program().isEmpty();
+#endif
+	return true;
+}
+
+void snurra_scanner::again(const QString &path, const QString &name) {
+	{
+		std::lock_guard<std::mutex> hold(m_lock);
+		m_jobs.insert(m_jobs.begin(), { path, { name }, { name } });
+		start_full();
+	}
+	qCInfo(scanner_log, "%s: its %s asked for again by a person, before all else", qUtf8Printable(path), qUtf8Printable(name));
+	m_wake.notify_all();
+}
+
+bool snurra_scanner::refuse(const QString &path, const QString &name, bool wrong) {
+	QStringList after;
+	{
+		std::lock_guard<std::mutex> hold(m_keeping);
+		snurra_scans known = snurra_known_scans(path);
+		if (!snurra_refuse_scan(path, name, wrong, known)) {
+			qCInfo(scanner_log, "%s: its %s not %s: nothing there to", qUtf8Printable(path), qUtf8Printable(name), wrong ? "refused" : "taken back");
+			return false;
+		}
+		snurra_keep_scans(path, known);
+		/* What was made of it in full, and all that was made of that. */
+		QStringList moved{ name };
+		for (const snurra_scan_step &step : snurra_scan_all().steps()) {
+			const QStringList takes = step.needs + step.uses;
+			if (std::none_of(takes.begin(), takes.end(), [&](const QString &one) { return moved.contains(one); })) continue;
+			for (const auto &one : step.gives) {
+				if (known.value(one.name).tier != SNURRA_SCAN_FULL || !step.full) continue;
+				moved << one.name;
+				if (!step.asked_only) after << one.name;
+			}
+		}
+	}
+	emit made(path, { name });
+	emit corrected(path, name);
+	if (!after.isEmpty()) scan({ path }, after);
+	return true;
 }
 
 /* Under m_lock. */
@@ -124,7 +171,7 @@ void snurra_scanner::first(const QStringList &paths) {
 	if (paths.isEmpty()) return;
 	{
 		std::lock_guard<std::mutex> hold(m_lock);
-		for (auto it = paths.crbegin(); it != paths.crend(); ++it) m_jobs.insert(m_jobs.begin(), { *it, {} });
+		for (auto it = paths.crbegin(); it != paths.crend(); ++it) m_jobs.insert(m_jobs.begin(), { *it, {}, {} });
 		start_full();
 		qCDebug(scanner_log, "%d tunes in use to scan in full first", int(paths.size()));
 	}
@@ -257,14 +304,19 @@ int snurra_scanner::left() const {
 
 /* Over what is there by now: the other tier's thread may have been at the
  * same tune. */
-void snurra_scanner::keep(const QString &path, const snurra_scans &known, const QStringList &names) {
+void snurra_scanner::keep(const QString &path, const snurra_scans &known, const QStringList &names, const QStringList &anew) {
 	QStringList news;
 	{
 		std::lock_guard<std::mutex> hold(m_keeping);
 		snurra_scans now = snurra_known_scans(path);
 		for (const QString &name : names) {
-			const snurra_scanned &made = known.value(name), &was = now.value(name);
-			if (!snurra_scan_pipeline::better(made, was) || was.value.value(QLatin1String("hand")).toBool()) continue;
+			snurra_scanned made = known.value(name);
+			const snurra_scanned was = now.value(name);
+			if (!anew.contains(name)) {
+				if (!snurra_scan_pipeline::better(made, was) || was.value.value(QLatin1String("hand")).toBool()) continue;
+				/* Refused while it was being found. */
+				snurra_scan_pipeline::refused_still(name, made, was);
+			}
 			now.insert(name, made);
 			news << name;
 		}
@@ -320,7 +372,7 @@ void snurra_scanner::scanning() {
 				++m_busy;
 				batch = m_batch.load();
 			} else {
-				job = { m_ahead.front(), {} };
+				job = { m_ahead.front(), {}, {} };
 				m_ahead.erase(m_ahead.begin());
 				is_ahead = true;
 				++m_ahead_busy;
@@ -329,8 +381,10 @@ void snurra_scanner::scanning() {
 		}
 		const auto given_up = [this, batch, is_ahead] { return m_stop.load() || m_paused.load() || (!is_ahead && m_batch.load() != batch); };
 		snurra_scans known = snurra_known_scans(job.path);
-		snurra_scan_all().run(job.path, known, SNURRA_SCAN_FULL, job.wanted, [&](const QStringList &names) { keep(job.path, known, names); },
-		                      given_up);
+		/* Again, where there is only the quick way here: that. */
+		const snurra_scan_step *asked = job.anew.isEmpty() ? nullptr : snurra_scan_all().step_for(job.anew.first());
+		snurra_scan_all().run(job.path, known, asked && !asked->full ? SNURRA_SCAN_QUICK : SNURRA_SCAN_FULL, job.wanted,
+		                      [&](const QStringList &names) { keep(job.path, known, names, job.anew); }, given_up, job.anew);
 		/* Paused halfway: first in its lane again, once it goes on, the
 		 * steps it finished kept and passed over then. */
 		if (m_paused.load() && !m_stop.load() && (is_ahead || m_batch.load() == batch)) {
@@ -367,6 +421,7 @@ void snurra_scanner::scanning() {
 			m_wake.notify_all();
 			continue;
 		}
+		for (const QString &name : std::as_const(job.anew)) emit corrected(job.path, name);
 		int left = 0;
 		{
 			std::lock_guard<std::mutex> hold(m_lock);
@@ -408,6 +463,10 @@ void snurra_scanner::hearing_lyrics() {
 			m_lyrics.erase(m_lyrics.begin());
 		}
 		if (!snurra_lyrics_file(path).isEmpty() || !snurra_lyrics_made_file(path).isEmpty()) continue;
+		if (snurra_lyrics_judged_now(path) == SNURRA_LYRICS_REFUSED) {
+			qCDebug(scanner_log, "%s: its lyrics refused by a person, and not heard unasked", qUtf8Printable(path));
+			continue;
+		}
 #ifdef CONFIG_SNURRA_LYRICS
 		if (snurra_lyrics_maker::program().isEmpty()) {
 			qCInfo(scanner_log, "no Whisper: the lyrics of %zu tunes are not heard ahead", size_t(lyrics_left()) + 1);
