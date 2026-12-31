@@ -204,9 +204,11 @@ public:
 	/* Given up, what is still to be asked of it. */
 	void stop_identify();
 #ifdef CONFIG_SNURRA_KNOWN
-	/* The person's own tunes in these DJ sets (known_tunes.h), one set
-	 * after another on a thread: each then opens into its tracks, as one
-	 * with a tracklist does. Those that have one of their own are left. */
+	/* The person's own tunes in these files (known_tunes.h), one after
+	 * another on a thread: a set, or an edit made of several, then opens
+	 * into its tracks, as one with a tracklist does; what is a part of one
+	 * has that said in the line below. Those that have a tracklist of
+	 * their own are left. */
 	void find_tunes_in(const QStringList &sets);
 	void stop_finding_tunes();
 	bool finding_tunes() const { return m_hunting > 0; }

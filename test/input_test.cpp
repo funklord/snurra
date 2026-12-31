@@ -463,6 +463,9 @@ void input_test::ones_own_tunes_are_found_in_a_set() {
 	/* Given up at once. */
 	QVERIFY(known.parts_of(path, [] { return true; }).empty());
 
+	/* Half a minute of one, and nothing else. */
+	const QString part = wav_of(dir, QStringLiteral("Piece.wav"), std::vector<float>(other.begin() + 61 * AT / 2, other.begin() + 121 * AT / 2), AT);
+
 	/* In the browser: a row for each, and one for what is not known. */
 	snurra_library library(dir.path());
 	library.resize(900, 600);
@@ -481,6 +484,13 @@ void input_test::ones_own_tunes_are_found_in_a_set() {
 	QVERIFY(view);
 	const QModelIndexList rows = view->model()->match(view->model()->index(0, 0), Qt::DisplayRole, QStringLiteral("Two"), 1, Qt::MatchContains | Qt::MatchRecursive);
 	QVERIFY(!rows.isEmpty() && rows[0].parent().isValid());
+	/* A part of a tune has said of what and where from, and no tracklist. */
+	library.find_tunes_in({ part });
+	QTRY_VERIFY_WITH_TIMEOUT(!library.finding_tunes(), 60000);
+	const QLabel *status = library.findChild<QLabel *>(QStringLiteral("snurra-library-status"));
+	QVERIFY(status);
+	QVERIFY2(status->text().contains(QStringLiteral("it is Two")) && status->text().endsWith(QStringLiteral("from 0:30 on")), qPrintable(status->text()));
+	QVERIFY(snurra_read_chapters(part).empty());
 	/* Its own sheet may be written again; another's is left. */
 	QVERIFY(!snurra_has_own_tracks(path));
 	QCOMPARE(snurra_put_tracks(path, parts), snurra_cue_of(path));

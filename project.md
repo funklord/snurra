@@ -9382,14 +9382,25 @@ Decides: tunes-in-a-set
 
 A set with a tracklist opens into its tracks and is marked on every
 waveform; a downloaded one mostly has none. "Find my tunes in it", in the
-browser's right-click menu on what is longer than twelve minutes, listens
-it through against the tunes known by ear (#known-tunes), twenty seconds
-every ten, on a quarter of the cores (`snurra_known_tunes::parts_of`).
+browser's right-click menu, listens it through against the tunes known by
+ear (#known-tunes), twenty seconds every ten, on a quarter of the cores
+(`snurra_known_tunes::parts_of`).
 
 - **A tune counts where two looks agree on where in it they are**, or one is
   sure: in a mix two take turns while one goes over into the other, so a
   look need not follow the last. Not the set itself, which the library has
   learnt too, nor anything over twenty minutes, which is another set.
+- **Any file can be asked about** (2026-12-31; until then only what is longer
+  than twelve minutes): an edit made of several tunes comes apart into them,
+  each with where in the file it is and where in the tune that is. A look
+  says from where to where in it a tune was heard, so an end is known to a
+  second or two and not to a look's ten, and what is left after the last
+  whole look is heard too. Of a file no longer than a set with one tune in
+  it, that is said below the list -- "from 0:00 to 0:30 it is ..., from 0:30
+  on" -- and no tracklist of one is written.
+- **Mixed over each other, both are named** where both were heard at once in
+  half the looks or more; else what lies under a longer one is taken for a
+  copy of it, and lengthens it.
 - **What is found is the set's cue sheet**, beside it as the holder has what
   is worked out ("Write everything into files next to the files"), or in the
   cache where that is off or cannot be: so all that reads tracklists has it,
@@ -9410,6 +9421,13 @@ every ten, on a quarter of the cores (`snurra_known_tunes::parts_of`).
   to 1.04 of their tempo, in 96 s on a busy machine; one of 100 minutes with
   a host talking over it, found too. Nobody has compared these with what was
   really played.
+- **Measured against what is known to be in it** (2026-12-31): two mixes sold
+  with the tunes they are made of, 8,822 tunes learnt. Of one of 73 minutes
+  all fifteen that were learnt were found, of one of 77 twenty, and in
+  neither any other tune; the neighbours overlap where one is mixed into
+  the next. 178 and 163 s, on six threads of a busy machine. Each tune once:
+  where a DJ goes back in one while the next comes in over it, that is one
+  part still.
 
 ### A deck's waveform opened into its stems {#stem-lanes}
 

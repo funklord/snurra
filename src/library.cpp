@@ -1811,18 +1811,14 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 		connect(write->addAction(tr("rekordbox XML...")), &QAction::triggered, this, [this, paths] { write_scans(paths, true); });
 		connect(write->addAction(tr("JSON, all of it...")), &QAction::triggered, this, [this, paths] { write_scans(paths, false); });
 #ifdef CONFIG_SNURRA_KNOWN
-		/* What is as long as a set, or not known how long. */
+		/* Any: a set, or a part of a tune, an edit, a recording. */
 		QStringList sets;
 		for (const QString &path : paths)
-			if (const QStandardItem *item = m_items.value(path)) {
-				const QStandardItem *length = m_model->item(item->row(), LENGTH);
-				const qint64 s = length ? length->data(KEY_ROLE).toLongLong() : 0;
-				if (s == 0 || double(s) > SHORTEST_SET_S) sets << path;
-			}
+			if (m_items.contains(path)) sets << path;
 		if (!sets.isEmpty() && !finding_tunes()) {
 			QAction *hunt = menu.addAction(tr("Find my tunes in it"));
 			hunt->setObjectName(QStringLiteral("snurra-find-tunes-in"));
-			hunt->setToolTip(tr("A set without a tracklist listened through for the tunes you have scanned; those found become its tracklist"));
+			hunt->setToolTip(tr("Listened through for the other tunes you have scanned, whole or in part: a set, an edit, a recording. Those found become its tracklist, where it has none; a single one is only said below"));
 			connect(hunt, &QAction::triggered, this, [this, sets] { find_tunes_in(sets); });
 		} else if (finding_tunes()) {
 			connect(menu.addAction(tr("Stop looking for my tunes")), &QAction::triggered, this, [this] { stop_finding_tunes(); });
@@ -4278,7 +4274,7 @@ void snurra_library::find_tunes_in(const QStringList &sets) {
 	m_hunting = int(sets.size());
 	m_hunted = 0;
 	show_loading();
-	set_status(tr("Listening through %n set(s) for your tunes ...", nullptr, int(sets.size())));
+	set_status(tr("Listening through %n file(s) for your tunes ...", nullptr, int(sets.size())));
 	QPointer<snurra_library> self(this);
 	m_hunt = std::thread([this, sets, self] {
 		snurra_name_thread("snurra hunt");
@@ -4307,7 +4303,13 @@ void snurra_library::find_tunes_in(const QStringList &sets) {
 				});
 				if (stop()) return;
 				if (parts.empty()) said = tr("None of the %n tune(s) known by ear is in %1", nullptr, known.count()).arg(title);
-				else if (snurra_put_tracks(set, parts).isEmpty()) said = tr("The tunes found in %1 could not be written down").arg(title);
+				else if (parts.size() == 1 && double(snurra_read_tags(set).length_us) / 1e6 <= SHORTEST_SET_S) {
+					/* A part of a tune, or the tune in another file: said, and
+					 * no tracklist of one. */
+					const snurra_known_tunes::part_t &part = parts.front();
+					auto clock = [](double s) { return snurra_tile::clock_text(qint64(std::max(0.0, s) * 1e6)); };
+					said = tr("%1: from %2 to %3 it is %4, from %5 on").arg(title, clock(part.from_s), clock(part.to_s), snurra_title_of(part.path), clock(part.at_s));
+				} else if (snurra_put_tracks(set, parts).isEmpty()) said = tr("The tunes found in %1 could not be written down").arg(title);
 				else {
 					said = tr("%n of your tunes found in %1", nullptr, int(parts.size())).arg(title);
 					tags = snurra_read_tags(set);
