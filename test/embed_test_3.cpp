@@ -1503,7 +1503,6 @@ void embed_test::a_set_rung_out_plays_again_when_sought_back() {
 #endif
 }
 
-#ifdef CONFIG_SNURRA_FX
 /*
  * A unit's chain in a render (project.md #fx-chain): what a unit is set to
  * carries its links, made or not, on or off, and a set rendered through a
@@ -1513,6 +1512,7 @@ void embed_test::a_set_rung_out_plays_again_when_sought_back() {
  * chain heard live was not in the file.
  */
 void embed_test::a_sets_render_plays_a_units_chain() {
+#ifdef CONFIG_SNURRA_FX
 	/* What a live unit is set to, its chain in it. */
 	snurra_fx live(48000);
 	live.set_kind(snurra_fx::high_pass);
@@ -1586,8 +1586,10 @@ void embed_test::a_sets_render_plays_a_units_chain() {
 		qInfo("%s: the chained render at worst %.3g from the high pass's crushed", master ? "master" : "deck", worst);
 		QVERIFY2(worst < 1e-5, qPrintable(QString::number(worst)));
 	}
-}
+#else
+	QSKIP("built without the effects (CONFIG_SNURRA_FX)");
 #endif
+}
 
 /*
  * Sync with a player in a deck (project.md sec 3f: "sync follows the beat
