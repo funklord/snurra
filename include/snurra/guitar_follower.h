@@ -134,7 +134,8 @@ private:
 
 /*
  * The voice: six strings, each a delay line a period long whose sound
- * runs round through a low pass (Karplus-Strong), struck by a burst of
+ * runs round through a low pass (Karplus-Strong) and an all pass that
+ * makes its period what the note's is, struck by a burst of
  * noise -- dark or bright by tone, soft or hard by attack -- one after
  * another across the strum, a few milliseconds apart; a muted stroke
  * struck and damped at once; let go, a string damped over 30 ms. Then a
@@ -156,7 +157,8 @@ private:
 	struct string_t {
 		std::array<float, LONGEST> line{};
 		int length = 0, at = 0;
-		float last = 0;
+		float period = 0;          /* in frames, not whole ones */
+		float pass = 0, passed = 0, given = 0;   /* the all pass that is the rest of it */
 		float loss = 0.996f;       /* how much of a pass is kept */
 		float level = 0;           /* for sounding() */
 		int wait = -1;             /* frames to its pluck; -1 none */

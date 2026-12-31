@@ -103,6 +103,7 @@ private slots:
 	void the_guitar_scratches_disco_sixteenths_over_the_chords();
 	void the_guitar_picks_an_arpeggio();
 	void the_guitar_rings_and_a_muted_stroke_does_not();
+	void the_guitars_strings_are_in_tune();
 	void the_guitar_heard_in_files();
 	void the_guitar_follower_plays_a_files_chords();
 	void the_organ_sounds_its_drawbars_and_the_house_organ_dies();
@@ -452,6 +453,43 @@ void chord_test::the_guitar_rings_and_a_muted_stroke_does_not() {
 	muted.render_add(out.data(), RATE, RATE, sound);
 	QVERIFY2(peak(out, 0, RATE / 50) > 0.01f, "a scratch is heard");
 	QVERIFY2(peak(out, RATE / 10, RATE) < 1e-3f, qPrintable(QString::number(peak(out, RATE / 10, RATE))));
+}
+
+/*
+ * Each string in tune, all the way up the neck, dark or bright: the note
+ * strongest within 2 cents of its own, and nothing standing under it. By
+ * whole samples they were up to 18 cents out, each its own way.
+ */
+void chord_test::the_guitars_strings_are_in_tune() {
+	for (const float tone : { 0.0f, 0.5f, 1.0f }) {
+		snurra_guitar_params sound;
+		sound.wah = 0;
+		sound.tone = tone;
+		for (int note = 40; note <= 84; note += 3) {
+			snurra_guitar_voice voice;
+			voice.stroke(&note, 1, false, false, 1, RATE);
+			std::vector<float> out(size_t(2 * RATE), 0.0f);
+			voice.render_add(out.data(), RATE, RATE, sound);
+			const double hz = 440 * std::pow(2.0, (note - 69) / 12.0);
+			const auto at = [&](double asked) {
+				double real = 0, other = 0;
+				for (int i = 0; i < RATE; ++i) {
+					const double window = 0.5 - 0.5 * std::cos(2 * M_PI * i / RATE);
+					real += window * double(out[size_t(2 * i)]) * std::cos(2 * M_PI * asked * i / RATE);
+					other += window * double(out[size_t(2 * i)]) * std::sin(2 * M_PI * asked * i / RATE);
+				}
+				return std::hypot(real, other);
+			};
+			double best = 0, cents_off = 0;
+			for (double cents = -30; cents <= 30; cents += 0.5)
+				if (const double here = at(hz * std::pow(2.0, cents / 1200)); here > best) {
+					best = here;
+					cents_off = cents;
+				}
+			QVERIFY2(std::abs(cents_off) <= 2, qPrintable(QStringLiteral("note %1 at tone %2 is %3 cents out").arg(note).arg(double(tone)).arg(cents_off)));
+			QVERIFY2(at(0) < 0.05 * best, qPrintable(QStringLiteral("note %1 stands %2 of its own to one side").arg(note).arg(at(0) / best)));
+		}
+	}
 }
 
 /*

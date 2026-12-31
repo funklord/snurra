@@ -236,16 +236,20 @@ snurra_guitar_voice::snurra_guitar_voice() {
 void snurra_guitar_voice::excite(string_t &one, float velocity, bool dead, float bright, float attack) {
 	/* A burst of noise the period long: low passed by tone, smoothed by a
 	 * soft attack -- a pick's edge, or a thumb's. */
-	float smooth = 0;
+	float smooth = 0, sum = 0;
 	const float keep = 1 - (0.2f + 0.75f * bright);
 	for (int i = 0; i < one.length; ++i) {
 		m_noise = m_noise * 1664525u + 1013904223u;
 		const float white = float(int32_t(m_noise)) / 2147483648.0f;
 		smooth = keep * smooth + (1 - keep) * white;
 		one.line[size_t(i)] = velocity * (attack * white * 0.5f + (1 - attack * 0.5f) * smooth) * (dead ? 0.6f : 1.0f);
+		sum += one.line[size_t(i)];
 	}
+	/* No string stands to one side of where it swings: what the noise has
+	 * of that ran round as long as the note did. */
+	for (int i = 0; i < one.length; ++i) one.line[size_t(i)] -= sum / float(one.length);
 	one.at = 0;
-	one.last = 0;
+	one.passed = one.given = 0;
 	one.dead = dead;
 	one.level = velocity;
 }
@@ -260,7 +264,7 @@ void snurra_guitar_voice::stroke(const int *notes, int count, bool up, bool dead
 	for (int i = 0; i < strung; ++i) {
 		string_t &one = m_strings[size_t(i)];
 		const int note = notes[from + i];
-		one.length = std::clamp(int(std::lround(rate / midi_hz(note))), 2, LONGEST - 1);
+		one.period = std::clamp(float(rate / midi_hz(note)), 3.0f, float(LONGEST - 2));
 		one.wait = (up ? strung - 1 - i : i) * apart;
 		one.pluck = velocity;
 		one.dead = dead;
@@ -288,6 +292,7 @@ void snurra_guitar_voice::render_add(float *out, int frames, int rate, const snu
 	 * the top of the neck; a muted one gone in a few periods. */
 	const float ring = 0.9965f + 0.002f * bright;
 	const float env_fall = std::exp(-1.0f / (0.12f * float(rate)));
+	const float blend = 0.5f - 0.15f * (1 - bright);
 	for (int i = 0; i < frames; ++i) {
 		float left = 0, right = 0, mono = 0;
 		for (string_t &one : m_strings) {
@@ -295,6 +300,13 @@ void snurra_guitar_voice::render_add(float *out, int frames, int rate, const snu
 				--one.wait;
 			} else if (one.wait == 0) {
 				one.wait = -1;
+				/* The low pass takes `blend` of a sample off the way round,
+				 * and the rest of the period past whole samples is an all
+				 * pass's: by whole samples alone the strings were up to 18
+				 * cents out, each its own way, the higher the more. */
+				one.length = int(one.period + blend - 0.1f);
+				const float rest = one.period + blend - float(one.length);
+				one.pass = (1 - rest) / (1 + rest);
 				excite(one, one.pluck, one.dead, bright, attack);
 				one.loss = one.dead ? 0.55f : ring;
 			}
@@ -303,8 +315,10 @@ void snurra_guitar_voice::render_add(float *out, int frames, int rate, const snu
 			const float y = one.line[size_t(one.at)];
 			/* The low pass round the loop: brightness by how much of the
 			 * next sample is taken. */
-			const float blend = 0.5f - 0.15f * (1 - bright);
-			one.line[size_t(one.at)] = one.loss * ((1 - blend) * y + blend * one.line[size_t(next)]);
+			const float low = (1 - blend) * y + blend * one.line[size_t(next)];
+			one.passed = one.pass * (low - one.passed) + one.given;
+			one.given = low;
+			one.line[size_t(one.at)] = one.loss * one.passed;
 			one.at = next;
 			one.level = one.level * 0.9999f + 0.0001f * std::abs(y) * 20;
 			left += y * (0.5f - 0.5f * one.pan);

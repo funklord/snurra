@@ -6714,6 +6714,12 @@ to high down and the top three high to low up, a muted stroke struck
 and damped within a few periods, a string let go damped over some 30
 ms; then a **wah**, a band pass swept up by each stroke and falling back
 over 120 ms; **tone** and **attack** the pluck's brightness and edge.
+A string's period is a line of whole samples and an all pass for the rest
+of it: by whole samples alone the strings were up to 18 cents out above
+the middle of the neck, each its own way, and a chord of them sour
+(2026-12-31). What the noise has of one side is taken out of the pluck,
+which ran round as long as the note; the two took the guitar from 0.6 dB
+of the balance's faults (#balance) to 0.15.
 Styles: **disco scratch** (every sixteenth, three in four muted, the
 off-beats ringing, small chords high up), **funk chops**, **house
 stabs**, **arpeggio**. GUITAR on the decks' row (on a phone in "more" --
