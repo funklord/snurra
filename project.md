@@ -1432,8 +1432,8 @@ a phone could never identify). **Identify**, a button in the
   the first and last 1.5 s of blocks a triad fits at 0.6 or more, so a
   drum intro, a silence or a fade is passed over -- each vote, and where
   the relative has more votes than the key found and fits within 0.25
-  of it, it is the key (`mode_by_its_ends`); 0.12 left four of the 24
-  wrong. Within a track a part never moves to its relative
+  of it, it is the key (`key_heard`, by likelihood since #key-net); 0.12
+  left four of the 24 wrong. Within a track a part never moves to its relative
   (`key_parts_of`): a few bars cannot tell the two apart either, and
   without that every bar of Am F C G would have moved back to C. The
   bench's pieces all open on their tonic, which is the cue, so 100 % on
@@ -1508,7 +1508,8 @@ a phone could never identify). **Identify**, a button in the
   Serato and Mixed In Key's 86 % on their own test set (#bench), and the
   fifth is now the miss most often. Not tried: a profile learned from
   these tags (too few, and the same ones would judge it), key-strength
-  templates by chord, a model. `KEY_VERSION` 4, the scans' key full 4
+  templates by chord, a model (since tried and kept, #key-net).
+  `KEY_VERSION` 4, the scans' key full 4
   and quick 2: every key is found again.
   **Tried and not kept, 2026-12-25**, on the same 55 tagged tunes, each
   track's evidence (harmonic notes and bass a block, its grid) dumped
@@ -1540,6 +1541,74 @@ a phone could never identify). **Identify**, a button in the
   which neither the notes summed nor the chords a beat have shown here;
   a larger tagged set first, since these 55 cannot tell 3 tunes from
   chance.
+  **The key by a network, 2026-12-31** {#key-net}: every hand-made rule
+  and table stopped near half of real tunes right (#key-bass), and tables
+  taught on 510 tagged tunes gave +2 +-1. A model that hears the spectrum
+  over time gains where they did not: `snurra_key_ear` (key_net.h),
+  29,000 weights in 105 KB of source, taught by `tool/key_train.py`.
+  **What it hears**: a third of a semitone from E1 up six octaves, an
+  8192-point window on the 12 kHz the key step works at, three frames a
+  second, in dB, nothing further than 60 under its frame's loudest.
+  **Its shape makes the pitch no matter**: two sums over a note and its
+  neighbours, slid along all 72 notes, then the octaves laid together and
+  two sums round the twelve; so a tune taught in one key is known in all,
+  and 511 tunes go a long way. Each 5.5 s is answered by itself and
+  weighed by how much it tells.
+  **Taught** on the holder's 511 tunes that state a key, no other labels:
+  eight networks by the tags, whose answers for 8,839 untagged tunes of
+  the same collection teach four more, with the tags and 960 made pieces
+  (chords the tool renders) among them, and those four the last four. The
+  one kept is the first of them, not the best.
+  **Judged**, exactly right and MIREX's score, against the detector it
+  replaces on the same tunes:
+
+  | | before | after | gained |
+  |---|---|---|---|
+  | 511 tagged, a fifth of the artists and albums held back at a time, two splits: the network alone | 49.1 %, 58.7 | 56.9 %, 66.2 | +7.8 +-2.1, +7.5 +-1.7 |
+  | ... with the rules round it, as built | 49.1 %, 58.7 | 54.2 %, 63.0 | +5.1 +-1.9, +4.3 +-1.4 |
+  | GiantSteps' 604 previews, keyed by ear, none taught on: the network alone | 53.0 %, 63.2 | 65.4 %, 72.6 | +12.4 +-1.7, +9.4 +-1.3 |
+  | ... as built, the program's own code from the files | 53.0 %, 63.2 | 63.4 %, 70.1 | +10.4 +-1.6, +6.9 +-1.2 |
+
+  The errors on the tags are over 293 artists and albums, not tunes; as
+  built is there reckoned from the folds' answers and the program's own
+  readings, the ends' for 464 of the 511. **The tags are a ceiling there**: they are mostly other programs'
+  answers (207 in Open Key, 195 in Camelot), and networks taught on 1,129
+  other previews keyed by musicians agree with them no better, 56 %. The
+  network's shape and the two bars below were chosen on the same tags, so
+  those rows flatter a little; GiantSteps was looked at for every recipe
+  and chose none.
+  **What stays of the old**: the profile says whether there is a key at
+  all (`KEY_FIT`), or the network does where it is 0.6 sure (`KEY_SURE`:
+  a bare kick is A minor to it by 0.4 to 0.5, a drum loop by up to 0.52,
+  noise nothing over 0.07). It costs two points of exactly right and
+  keeps a drum loop from being given a key. The profile also says how tonal a
+  tune is (`key_fit`) and where the key moves within it (`key_parts_of`),
+  its reading of the whole there taken as the network's key under another
+  name. The ends still choose between a key and its relative
+  (#key-relative), where the relative is 0.15 as likely: the bench's
+  i VI III VII is heard as its relative major, its own at 0.19 of that
+  and up. On real tunes that mends fewer than it breaks: 5 and 10, then 5
+  and 7, on the tagged in two splits, 5 and 10 on the previews, so some
+  0.7 points. It is there for such loops, which nothing else tells apart;
+  what would tell when to believe the ends is open.
+  **The cost**: 0.44 s of processor more on the 1.6 the key step takes of
+  five minutes of sound on the ml350, 0.33 the transforms and 0.12 the
+  network. `KEY_VERSION` 5, the scans' key full 5 and quick 3: every key
+  is found again.
+  **Tried and not kept**: the profile's fit added to the network's answer
+  (0.5 to 2.7 points fewer on GiantSteps); a shorter window beside the
+  long one, sums over three frames, half as many and twice as many
+  channels, all within the error; the second round of teaching gave
+  nothing beyond it either. Four or six networks asked together gave a
+  point or less, for their weight in source.
+  **Not shipped, the holder's to decide**: weights taught on others'
+  labels. GiantSteps-MTG's (its repository states no licence, and the
+  audio is Beatport's previews) alone gave 66.6 % on GiantSteps, with the
+  tags 65.2, against 65.4 without: no gain to speak of. GiantSteps+'s
+  labels are CC BY-SA 4.0; Isophonics' page states no terms.
+  **Not measured**: a phone's time; and the followers still put the
+  profile's reading of the bars about them over the track's key
+  (`key_at`), which now differ more often.
 - **Dark where the desktop is** (the holder, 2026-11-13: the players
   are light on a dark TDE desktop that has no light/dark status;
   now qtkit's `qtkit_follow_desktop`, `qtkit/`). Asked in this order, the
@@ -10216,7 +10285,7 @@ cent; the second's figures:
 | ... at a glance | 100 % right (79 % before) | |
 | Tempo, played loosely (±15 ms a hit) | 100 % right (80 % before: 170 read as 85), error 0.01 BPM | five tempos |
 | Tempo drifting 2 % over the track | 100 % within 0.5 % of its mean (80 % before: 170 read as 85.2) | five tempos |
-| Key, 24 keys x 2 progressions x drums or none | 100 % exactly, MIREX 100 % (75 % and 82.5 % before #key-relative: i VI III VII read as its relative major) | 96 one-minute pieces; the same at a glance, which on a minute hears it whole |
+| Key, 24 keys x 2 progressions x drums or none | 100 % exactly, MIREX 100 % (75 % and 82.5 % before #key-relative: i VI III VII read as its relative major) | 96 one-minute pieces; the same at a glance, which on a minute hears it whole; the same by the network, whose teaching had such loops among its made pieces (#key-net) |
 
 **What the figures found.** The tempo is read wrong at 70 (as 140), 150,
 165, 170, 171.5, 174.2 and 175 (as their halves), and 180 (as 120): the
@@ -10303,7 +10372,7 @@ of "Remember" at 126 for 84), and 4 other: "Nocturne" 106.50 for 107, a
 tracker module at 120 for 90, Yotto's "Ghost Signal" 95 for 71.3, and
 Camo & Krooked's remix of "Candy" at 175, its DJ's tempo, for 87. The
 key on the tags is as above: none of what was tried after it did better
-than chance (#key-bass).
+than chance (#key-bass), until a network was taught it (#key-net).
 
 **A player to the system too, 2026-12-11** (a walk of the aims: a phone's
 decks stopped with another app in front, and a keyboard's play key did

@@ -41,6 +41,7 @@
 #include "snurra/meter.h"
 #include "snurra/beat_map.h"
 #include "snurra/beats.h"
+#include "snurra/key_net.h"
 #include "snurra/scan_steps.h"
 #include "snurra/sections.h"
 #include "snurra/deck.h"
@@ -100,6 +101,8 @@ private slots:
 	void the_library_identifies_a_tune_and_keeps_its_id();
 	void a_key_is_found_data();
 	void a_key_is_found();
+	void a_key_no_profile_reads_is_heard();
+	void stretches_heard_apart_are_asked_together();
 	void where_the_year_and_genre_move_within_a_track_are_found();
 	void the_sound_parts_of_files_named();
 	void where_the_key_moves_within_a_track_is_found_and_kept();
@@ -1998,6 +2001,9 @@ void beats_test::a_key_is_found_data() {
 	QTest::newRow("A minor") << 1 << 21;
 	QTest::newRow("Gb major, with drums") << 2 << 6;
 	QTest::newRow("Eb minor") << 3 << 15;
+	/* i VI III VII, its relative major's vi IV I V begun on vi: told by
+	 * where it opens. */
+	QTest::newRow("E minor, G major's chords") << 6 << 16;
 	QTest::newRow("white noise") << 4 << -1;
 	QTest::newRow("drums alone") << 5 << -1;
 }
@@ -2017,10 +2023,65 @@ void beats_test::a_key_is_found() {
 		for (float &v : mono) v = white(noise);
 	}
 	if (kind == 5) mono = beat(124, 0.1, false).mono;
+	if (kind == 6) mono = chords({ { 64, 67, 71 }, { 72, 76, 79 }, { 67, 71, 74 }, { 74, 78, 81 } }, false);
 	memory_source source(mono);
 	const snurra_beat_grid grid = snurra_find_beats(source, RATE);
 	qInfo("found %d (%s), fit %.3f", grid.key, qPrintable(snurra_key_name(grid.key)), grid.key_fit);
 	QCOMPARE(grid.key, key);
+}
+
+/*
+ * Two chords, a minor key's own and the major a step under it, Am G: summed
+ * they lean to G, as which every profile of a key's notes reads them, and
+ * the bars about each place too. The network (key_net.h) hears where they
+ * are at home, at all twelve pitches alike; and bars that read as the whole
+ * does by the profile have not moved (key_parts_of).
+ */
+void beats_test::a_key_no_profile_reads_is_heard() {
+	int read_so = 0;
+	for (int up = 0; up < 12; ++up) {
+		const int a = 57 + up, g = 55 + up;
+		const std::vector<float> mono = chords({ { a, a + 3, a + 7 }, { g, g + 4, g + 7 } }, up % 2 == 1);
+		memory_source source(mono);
+		const snurra_beat_grid grid = snurra_find_beats(source, RATE);
+		const int key = 12 + (9 + up) % 12;
+		QVERIFY2(grid.key == key, qPrintable(QStringLiteral("%1 for %2").arg(snurra_key_name(grid.key), snurra_key_name(key))));
+		QVERIFY2(grid.key_parts.empty(), qPrintable(QStringLiteral("%1 moves to %2").arg(snurra_key_name(key), grid.key_parts.empty() ? QString() : snurra_key_name(grid.key_parts.back().key))));
+		/* What the profile says of the chords' own notes. */
+		double notes[12] = {}, fit = 0;
+		for (int note : { a, a + 3, a + 7, g, g + 4, g + 7 }) notes[note % 12] += 1;
+		for (int root : { a, g }) notes[root % 12] += 1;
+		read_so += snurra_key_of(notes, fit) == key;
+	}
+	/* Or the piece shows nothing of the network's. */
+	QCOMPARE(read_so, 0);
+}
+
+/* A glance hears a tune in two places and asks once: the longer stretch
+ * has the say, whichever was heard first; and nothing heard is no key. */
+void beats_test::stretches_heard_apart_are_asked_together() {
+	snurra_key_ear c(12000), f_sharp(12000), none(12000);
+	const auto give = [](snurra_key_ear &ear, const std::vector<float> &mono, int seconds) {
+		for (size_t i = 0; i < size_t(seconds) * RATE; i += 4) ear.add(mono[i]);
+		ear.finish();
+	};
+	give(c, chords({ { 60, 64, 67 }, { 65, 69, 72 }, { 67, 71, 74 }, { 60, 64, 67 } }, false), 16);
+	give(f_sharp, chords({ { 66, 70, 73 }, { 71, 75, 78 }, { 73, 77, 80 }, { 66, 70, 73 } }, false), 56);
+	std::array<float, 24> keys;
+	const auto best = [&keys] { return int(std::max_element(keys.begin(), keys.end()) - keys.begin()); };
+	QVERIFY(!none.likely(keys));
+	QVERIFY(c.likely(keys));
+	QCOMPARE(best(), 0);
+	QVERIFY(f_sharp.likely(keys));
+	QCOMPARE(best(), 6);
+	snurra_key_ear first = c, last = f_sharp;
+	first.join(f_sharp);
+	QVERIFY(first.likely(keys));
+	QCOMPARE(best(), 6);
+	QVERIFY2(keys[0] > 0.01f, qPrintable(QString::number(double(keys[0]))));   /* and the shorter is still heard */
+	last.join(c);
+	QVERIFY(last.likely(keys));
+	QCOMPARE(best(), 6);
 }
 
 /*

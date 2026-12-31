@@ -34,7 +34,7 @@ constexpr int RATE = 48000;
 /* The versions of each value, as the two ways work them out: raised when
  * that way's value would come out differently. */
 constexpr int BEATS_FULL = 4, BEATS_QUICK = 4;   /* 2: on the beat, not between; 3: half or double by the line between; 4: drum and bass's two-step */
-constexpr int KEY_FULL = 4, KEY_QUICK = 2;   /* full 2: where it moves within the track; 3: or its relative, by its ends; 4 and quick 2: the harmonic part, the bass, Faraldo's profile */
+constexpr int KEY_FULL = 5, KEY_QUICK = 3;   /* full 2: where it moves within the track; 3: or its relative, by its ends; 4 and quick 2: the harmonic part, the bass, Faraldo's profile; 5 and quick 3: a network (key_net.h) */
 constexpr int LOUDNESS_FULL = 1, LOUDNESS_QUICK = 1;
 constexpr int REPEATS_FULL = 1, REPEATS_QUICK = 1;
 constexpr int STEMS_FULL = 1;      /* Demucs' htdemucs */

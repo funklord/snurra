@@ -35,7 +35,7 @@ struct snurra_beat_grid {
 	double confidence = 0;   /* how far the beat stands out of the rest: 1 is none */
 	int rate = 0;
 	/* And the key, found in the same reading (snurra_find_beats): 0 to 11
-	 * C to B major, 12 to 23 C to B minor, -1 none; and how well its
+	 * C to B major, 12 to 23 C to B minor, -1 none; and how well a key's
 	 * profile fits, a correlation. */
 	int key = -1;
 	double key_fit = 0;

@@ -17,10 +17,12 @@
 #include <complex>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <vector>
 
 #include "snurra/source.h"
 #include "snurra/app_state.h"
+#include "snurra/key_net.h"
 
 Q_LOGGING_CATEGORY(beats_log, "snurra.beats", QtInfoMsg)
 
@@ -158,6 +160,7 @@ struct onsets_t {
 	double notes[12] = {};   /* chroma_t's, C first */
 	std::vector<std::array<float, 12>> blocks;   /* and its blocks' */
 	std::vector<std::array<float, 12>> key_blocks;   /* with the bass's */
+	std::optional<snurra_key_ear> key_ear;   /* and what the network is asked by; none where nothing sounds like notes */
 	double loudness = 0;     /* loudness_t's */
 	bool loudness_known = false;
 	double peak = 0;
@@ -275,7 +278,7 @@ public:
 	 * quarter the size for the same bins. Whole, it doubled the time a
 	 * tune's analysis took -- five one-minute signals, 3.0 to 4.0 s without
 	 * the chromagram, 6.3 to 7.0 s with it; so, 5.0 s. */
-	explicit chroma_t(int rate) : m_every(rate >= 32000 ? 4 : rate >= 16000 ? 2 : 1), m_size(KEY_WINDOW / m_every) {
+	explicit chroma_t(int rate) : ear(double(rate) / (rate >= 32000 ? 4 : rate >= 16000 ? 2 : 1)), m_every(rate >= 32000 ? 4 : rate >= 16000 ? 2 : 1), m_size(KEY_WINDOW / m_every) {
 		m_window.resize(size_t(m_size));
 		for (int i = 0; i < m_size; ++i) m_window[size_t(i)] = float(0.5 - 0.5 * std::cos(2 * M_PI * i / m_size));
 		const double kept_rate = double(rate) / m_every;
@@ -330,6 +333,7 @@ public:
 		}
 		m_block_power += double(frame) * frame;
 		harmonic_add(frame);
+		ear.add(frame);
 		if (++m_in_block < m_size) return;
 		m_in_block = 0;
 		/* The block's own notes: its last frame is the block, windowed. */
@@ -365,6 +369,7 @@ public:
 	/* The last blocks' harmonic part, which has had no frames after it:
 	 * heard with nothing after. */
 	void finish() {
+		ear.finish();
 		while (m_next_frame < m_frames) harmonic_frame(m_next_frame++);
 		while (key_blocks.size() < m_pending.size()) {
 			key_block(key_blocks.size(), m_harmonic_sum);
@@ -385,6 +390,8 @@ public:
 	std::vector<std::array<float, 12>> blocks;
 	/* Each block's key evidence, for the key's ends and parts. */
 	std::vector<std::array<float, 12>> key_blocks;
+	/* The spectrum as the network takes it (#key-net). */
+	snurra_key_ear ear;
 
 private:
 	struct bin_t {
@@ -638,6 +645,8 @@ onsets_t onsets(snurra_source &source, int rate, const std::function<bool()> &st
 		qCDebug(beats_log, "the notes heard too faint for a key: %.3f a block, under %.2f", chroma.strength, KEY_STRENGTH);
 		std::fill(chroma.notes, chroma.notes + 12, 0.0);
 		for (std::array<float, 12> &block : chroma.key_blocks) block.fill(0.0f);
+	} else {
+		found.key_ear = std::move(chroma.ear);
 	}
 	std::copy(chroma.notes, chroma.notes + 12, found.notes);
 	found.blocks = std::move(chroma.blocks);
@@ -981,18 +990,14 @@ namespace {
  * So the chord the harmony opens with and the one it closes on, each
  * the triad that best fits its first and last ENDS_SECONDS of blocks
  * with a triad in them, vote; where the relative has more votes than
- * the key, and fits the whole nearly as well (ENDS_MARGIN), it is the
+ * the key, and is at least ENDS_SHARE as likely (#key-net), it is the
  * key. A drum intro, a silence, a fade are passed over: a block counts
- * only where a triad fits it (TRIAD_FIT). The margin as measured: with
- * the bass and Faraldo's profile (#key-bass) the bench's i VI III VII
- * fit their relative major 0.13 to 0.33 better than their own key (0.25,
- * the margin before them, left ten of the 24 wrong), where the minor
- * cadences' i iv v i put the relative 0.40 to 0.59 under and the major
- * ones' I IV V I 0.65 to 0.74; I V vi IV, 0.30 to 0.40, opens on its
- * own key and so is never asked.
+ * only where a triad fits it (TRIAD_FIT). The network hears such a loop
+ * as both, the major the likelier: the minor 0.19 to 2.2 times as likely
+ * over the bench's 24.
  */
 constexpr double ENDS_SECONDS = 1.5;
-constexpr double ENDS_MARGIN = 0.36;
+constexpr double ENDS_SHARE = 0.15;
 constexpr double TRIAD_FIT = 0.6;
 
 /* The triad that best fits `notes`, as a key's number: its root and
@@ -1042,23 +1047,40 @@ int end_triad(const std::vector<std::array<float, 12>> &blocks, int rate, bool l
 int relative_of(int key) { return key < 0 ? -1 : key < 12 ? 12 + (key + 9) % 12 : (key % 12 + 3) % 12; }
 }   // namespace
 
-/* `key`, or its relative where the harmony's ends say so. */
-static int mode_by_its_ends(const std::vector<std::array<float, 12>> &blocks, int rate, const double notes[12], int key, double &fit) {
-	if (key < 0) return key;
-	const int relative = relative_of(key);
-	const int opens = end_triad(blocks, rate, false), closes = end_triad(blocks, rate, true);
+/*
+ * The key of what was heard: the likeliest by the network (#key-net), or
+ * its relative where the harmony opens and closes there. None where the
+ * notes fit no profile, noise or a drum loop, and the network is not sure
+ * either: it was taught tunes, and a bare kick at 55 Hz is A minor to it by
+ * 0.4 to 0.5. `fit` is the best profile's, whose key may be another: how
+ * tonal it is, not how sure the key.
+ */
+constexpr float KEY_SURE = 0.6f;
+
+static int likeliest_key(const onsets_t &found, std::array<float, 24> &keys, double &fit) {
+	const bool fits = key_of(found.notes, fit) >= 0;
+	if (!found.key_ear || !found.key_ear->likely(keys)) return -1;
+	const int key = int(std::max_element(keys.begin(), keys.end()) - keys.begin());
+	if (fits || keys[size_t(key)] >= KEY_SURE) return key;
+	qCDebug(beats_log, "no key: no profile fits by more than %.3f, and %s is likely by %.3f only", fit, qPrintable(snurra_key_name(key)), double(keys[size_t(key)]));
+	return -1;
+}
+
+static int key_heard(const onsets_t &found, int rate, double &fit) {
+	std::array<float, 24> keys;
+	const int key = likeliest_key(found, keys, fit), relative = relative_of(key);
+	if (key < 0) return -1;
+	const int opens = end_triad(found.key_blocks, rate, false), closes = end_triad(found.key_blocks, rate, true);
 	int for_key = 0, for_relative = 0;
 	for (int triad : { opens, closes }) {
 		for_key += triad == key;
 		for_relative += triad == relative;
 	}
-	const double relative_fit = snurra_key_fit(notes, relative);
-	qCDebug(beats_log, "the harmony opens on %s and closes on %s; %s fits %.3f, %s %.3f", qPrintable(snurra_key_name(opens)), qPrintable(snurra_key_name(closes)),
-	        qPrintable(snurra_key_name(key)), fit, qPrintable(snurra_key_name(relative)), relative_fit);
-	if (for_relative > for_key && relative_fit >= fit - ENDS_MARGIN) {
+	qCDebug(beats_log, "the harmony opens on %s and closes on %s; %s is likely by %.3f, %s %.3f; a profile fits by %.3f", qPrintable(snurra_key_name(opens)),
+	        qPrintable(snurra_key_name(closes)), qPrintable(snurra_key_name(key)), double(keys[size_t(key)]), qPrintable(snurra_key_name(relative)), double(keys[size_t(relative)]), fit);
+	if (for_relative > for_key && double(keys[size_t(relative)]) >= ENDS_SHARE * double(keys[size_t(key)])) {
 		qCInfo(beats_log, "the key is %s, not %s: its harmony opens and closes there (%d to %d)", qPrintable(snurra_key_name(relative)), qPrintable(snurra_key_name(key)),
 		       for_relative, for_key);
-		fit = relative_fit;
 		return relative;
 	}
 	return key;
@@ -1252,12 +1274,15 @@ void catchy_of(const std::vector<std::array<float, 12>> &blocks, snurra_beat_gri
  * where another fits those bars KEY_OVER better than the one it is in,
  * four bars running -- a key and its relative minor have the same notes
  * -- and a stretch under eight bars is the one before's. Empty where all
- * of it is the track's key.
+ * of it is the track's key. The bars are held to the profiles, which may
+ * read the whole as another key than the network's (`whole`): that one is
+ * the track's own under another name, and bars in it have not moved.
  */
 constexpr double KEY_OVER = 0.05;
 constexpr int KEY_AROUND = 4, KEY_HELD = 4, KEY_SHORTEST = 8;
 
-std::vector<snurra_key_part> key_parts_of(const std::vector<std::array<float, 12>> &blocks, const snurra_beat_grid &grid, int rate) {
+std::vector<snurra_key_part> key_parts_of(const onsets_t &found, const snurra_beat_grid &grid, int rate) {
+	const std::vector<std::array<float, 12>> &blocks = found.key_blocks;
 	std::vector<snurra_key_part> parts;
 	const double unit = grid.valid() ? 4 * grid.period : 2.0 * rate;
 	const double from = grid.valid() ? std::fmod(grid.first, unit) : 0;
@@ -1278,8 +1303,11 @@ std::vector<snurra_key_part> key_parts_of(const std::vector<std::array<float, 12
 		for (int k = 0; k < 12; ++k) notes[k] = sums[b][size_t(k)] - sums[a][size_t(k)];
 	};
 	/* Each bar's key, the one it is in held over one barely better. */
-	std::vector<int> in(size_t(n), grid.key);
-	int now = grid.key, wanted = -1, wanted_for = 0;
+	std::vector<int> in(size_t(n), -1);
+	int whole = 0;
+	for (int key = 1; key < 24; ++key)
+		if (snurra_key_fit(found.notes, key) > snurra_key_fit(found.notes, whole)) whole = key;
+	int now = grid.key >= 0 ? whole : -1, wanted = -1, wanted_for = 0;
 	for (int u = 0; u < n; ++u) {
 		double notes[12];
 		notes_about(u, notes);
@@ -1288,7 +1316,7 @@ std::vector<snurra_key_part> key_parts_of(const std::vector<std::array<float, 12
 		if (now < 0 && here >= 0) now = here;
 		/* Not to its relative: the same notes, which a few bars cannot
 		 * tell apart, and the whole's mode was chosen by more than its
-		 * notes (mode_by_its_ends). */
+		 * notes (key_heard). */
 		const bool better = here >= 0 && here != now && here != relative_of(now) && fit - snurra_key_fit(notes, now) >= KEY_OVER;
 		if (!better) {
 			wanted_for = 0;
@@ -1305,6 +1333,7 @@ std::vector<snurra_key_part> key_parts_of(const std::vector<std::array<float, 12
 		}
 		in[size_t(u)] = now;
 	}
+	if (grid.key >= 0) std::replace(in.begin(), in.end(), whole, grid.key);
 	/* Runs of one key; one too short is the one before's. */
 	std::vector<std::pair<int, int>> runs;   /* first bar, key */
 	for (int u = 0; u < n; ++u)
@@ -1333,7 +1362,7 @@ void snurra_fft(std::vector<std::complex<float>> &data) { fft(data); }
 snurra_beat_grid snurra_find_beats(snurra_source &source, int rate, const std::function<bool()> &stop) {
 	const onsets_t found = onsets(source, rate, stop);
 	double fit = 0;
-	const int key = mode_by_its_ends(found.key_blocks, rate, found.notes, key_of(found.notes, fit), fit);
+	const int key = key_heard(found, rate, fit);
 	snurra_beat_grid grid = find_grid(found, rate, stop);
 	on_the_beat(found, grid);
 	grid.key = key;
@@ -1342,7 +1371,7 @@ snurra_beat_grid snurra_find_beats(snurra_source &source, int rate, const std::f
 	grid.loudness_known = found.loudness_known;
 	grid.peak = found.peak;
 	if (!(stop && stop())) catchy_of(found.blocks, grid, rate);
-	if (!(stop && stop())) grid.key_parts = key_parts_of(found.key_blocks, grid, rate);
+	if (!(stop && stop())) grid.key_parts = key_parts_of(found, grid, rate);
 	grid.pulse = pulse_of(found, rate, stop);
 	grid.syncopation = syncopation_of(found, grid);
 	return grid;
@@ -1473,7 +1502,10 @@ snurra_beat_grid snurra_glance_beats(snurra_source &source, int rate, const std:
 	together.blocks.insert(together.blocks.end(), heard[1].blocks.begin(), heard[1].blocks.end());
 	snurra_beat_grid grid;
 	grid.rate = rate;
-	grid.key = key_of(together.notes, grid.key_fit);
+	if (together.key_ear && heard[1].key_ear) together.key_ear->join(*heard[1].key_ear);
+	else if (heard[1].key_ear) together.key_ear = heard[1].key_ear;
+	std::array<float, 24> keys;
+	grid.key = likeliest_key(together, keys, grid.key_fit);
 	grid.loudness_known = heard[0].loudness_known || heard[1].loudness_known;
 	const double loud[2] = { heard[0].loudness_known ? std::pow(10, heard[0].loudness / 10) : 0, heard[1].loudness_known ? std::pow(10, heard[1].loudness / 10) : 0 };
 	if (grid.loudness_known) grid.loudness = 10 * std::log10((loud[0] + loud[1]) / 2);
@@ -1714,8 +1746,9 @@ int tempo_version(const QString &path) {
 }
 /* 2: where it moves within the track, its parts after the fit; 3: a key
  * or its relative by where its harmony opens and closes
- * (mode_by_its_ends), and no part moving to its relative. */
-constexpr uint16_t KEY_VERSION = 4;
+ * (key_heard), and no part moving to its relative; 5: by the network
+ * (#key-net). */
+constexpr uint16_t KEY_VERSION = 5;
 constexpr uint16_t LOUDNESS_VERSION = 1;
 constexpr uint16_t CATCHY_VERSION = 1;
 constexpr uint16_t SYNCOPATION_VERSION = 1;
