@@ -393,7 +393,7 @@ void input_test::a_tune_of_ones_own_is_known_by_ear() {
 		while (quick.size() < 18 * 48000 && stretch.next(frame, 1.04, true)) quick.push_back(frame[0]);
 		const snurra_known_tunes::found_t kept = known.find(snurra_at_landmark_rate(through_a_room(quick, 0.05), 48000));
 		QCOMPARE(kept.path, paths[2]);
-		QVERIFY(std::abs(kept.tempo - 1.04) < 0.011);
+		QVERIFY2(std::abs(kept.tempo - 1.04) < 0.011, qPrintable(QString::number(kept.tempo)));
 	}
 	for (unsigned seed = 21; seed < 23; ++seed) {
 		const snurra_known_tunes::found_t none = known.find(snurra_at_landmark_rate(piece(song(seed, 40, 48000), 10, 30), 48000));

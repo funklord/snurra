@@ -640,7 +640,11 @@ snurra_known_tunes::found_t snurra_known_tunes::find_in(const index_t &all, cons
 		look(tempo, true);
 	}
 	found_t found = said();
-	for (int by = 1; by <= 6 && !found.sure; ++by) {
+	/* Sure at 2 % of a tune played 4 % faster (12 moments, 24 to come), and
+	 * so its place in it wrong: on while the next step finds more. */
+	int score = 0;
+	for (int by = 1; by <= 6 && (!found.sure || (by > 1 && found.score > score)); ++by) {
+		score = found.score;
 		for (const double at : { 1 + 0.01 * by, 1 - 0.01 * by }) {
 			if (stop && stop()) return {};
 			if (std::abs(at - tempo) < 0.001) continue;
