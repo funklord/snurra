@@ -2258,11 +2258,17 @@ void handover_test::no_thread_is_realtime_unless_asked() {
 		}).join();
 		return std::pair(took, policy);
 	};
-	QCOMPARE(asked(), std::pair(false, int(SCHED_OTHER)));
+	/* What it runs at otherwise is the machine's: a suite running for
+	 * minutes is put behind the rest from outside (SCHED_IDLE) here. */
+	int stands = -1;
+	sched_param own{};
+	pthread_getschedparam(pthread_self(), &stands, &own);
+	QVERIFY(stands != SCHED_FIFO && stands != SCHED_RR);
+	QCOMPARE(asked(), std::pair(false, stands));
 	/* Asked for, the answer is the system's: taken, or refused and on. */
 	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).setValue(QStringLiteral("audio/realtime"), true);
 	const auto [took, policy] = asked();
-	QCOMPARE(policy, took ? int(SCHED_FIFO) : int(SCHED_OTHER));
+	QCOMPARE(policy, took ? int(SCHED_FIFO) : stands);
 }
 
 #include "handover_test.moc"
