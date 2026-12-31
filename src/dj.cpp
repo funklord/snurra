@@ -379,8 +379,7 @@ public:
 		/* What was scanned of its tune, in the room between: as many as
 		 * fit, asking none. */
 		scanned = new snurra_badge_strip(tools_part);
-		scanned->setMinimumWidth(0);
-		tools->addWidget(scanned, 1);
+		scanned->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
 		/* On the right, and one under another where they do not fit
 		 * beside: on the Fold3's cover screen with large text the row
 		 * asked 160 px of a deck's 158 (2026-12-18). */
@@ -391,7 +390,14 @@ public:
 		flow->addWidget(evened);
 		flow->addWidget(listen);
 		flow->addWidget(side);
-		tools->addWidget(right);
+		/* No gap between, where there is no room for a badge: the 6 px of
+		 * one had pushed the crossfader's side onto a second row, out of
+		 * sight, in a deck 143 px wide. */
+		QHBoxLayout *rest = new QHBoxLayout;
+		rest->setSpacing(0);
+		rest->addWidget(scanned, 1);
+		rest->addWidget(right);
+		tools->addLayout(rest, 1);
 		/* Where its tile goes, and what is said while it has none. */
 		QWidget *tile_part = new QWidget(this);
 		tile_part->setObjectName(QStringLiteral("snurra-deck-tile"));
