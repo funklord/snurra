@@ -633,7 +633,7 @@ void snurra_choice::showPopup() {
 	 * release would be the menu's. */
 	QTimer::singleShot(0, this, [this, groups] {
 		if (groups.isEmpty()) return show_items(0, count());
-		QMenu *menu = new QMenu(this);
+		QMenu *menu = new QMenu(opens_at());
 		menu->setAttribute(Qt::WA_DeleteOnClose);
 		menu->setStyleSheet(finger_rows(int(groups.size())));
 		for (int g = 0; g < groups.size(); ++g) {
@@ -645,12 +645,12 @@ void snurra_choice::showPopup() {
 			one->setChecked(currentIndex() >= from && currentIndex() < to);
 			connect(one, &QAction::triggered, this, [this, from, to] { QTimer::singleShot(0, this, [this, from, to] { show_items(from, to); }); });
 		}
-		snurra_popup_menu(menu, this, mapToGlobal(QPoint(0, height())));
+		snurra_popup_menu(menu, opens_at(), opens_at()->mapToGlobal(QPoint(0, opens_at()->height())));
 	});
 }
 
 void snurra_choice::show_items(int from, int to) {
-	QMenu *menu = new QMenu(this);
+	QMenu *menu = new QMenu(opens_at());
 	menu->setAttribute(Qt::WA_DeleteOnClose);
 	menu->setStyleSheet(finger_rows(to - from));
 	for (int i = from; i < to; ++i) {
@@ -659,7 +659,7 @@ void snurra_choice::show_items(int from, int to) {
 		one->setChecked(i == currentIndex());
 		connect(one, &QAction::triggered, this, [this, i] { setCurrentIndex(i); });
 	}
-	snurra_popup_menu(menu, this, mapToGlobal(QPoint(0, height())));
+	snurra_popup_menu(menu, opens_at(), opens_at()->mapToGlobal(QPoint(0, opens_at()->height())));
 }
 
 /* ---- fingers ------------------------------------------------------------ */

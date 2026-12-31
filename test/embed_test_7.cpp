@@ -1977,9 +1977,50 @@ void embed_test::an_effects_chain_is_two_more_under_its_switch_and_mix() {
 	/* Every control of it named, for a screen reader. */
 	for (QWidget *one : { static_cast<QWidget *>(chain), static_cast<QWidget *>(second), static_cast<QWidget *>(amount), static_cast<QWidget *>(kind) })
 		QVERIFY(!one->accessibleName().isEmpty());
-	/* Not for a finger: its boxes are a phone's two lines more. */
+	/* A finger's: its boxes would be a phone's two lines more, so it is on
+	 * the switch's menu, held -- each effect of it, how much -- and so is
+	 * how the effect ends. A sign on the switch says there is more. */
 	panel.set_touch(true);
 	QVERIFY(!chain->isVisible());
+	QCOMPARE(on->text(), QStringLiteral("FX"));
+	auto choose = [on](const QString &menu, const QString &begins) {
+		QMenu *open = nullptr;
+		if (!QTest::qWaitFor([&] { return (open = on->findChild<QMenu *>(menu)) != nullptr; }, 3000)) return false;
+		for (QAction *one : open->actions()) {
+			if (!one->text().startsWith(begins)) continue;
+			one->trigger();
+			open->close();
+			return QTest::qWaitFor([&] { return on->findChild<QMenu *>(menu) == nullptr; }, 3000);
+		}
+		return false;
+	};
+	const bool sounding = on->isChecked();
+	QTest::mousePress(on, Qt::LeftButton);
+	QTRY_VERIFY_WITH_TIMEOUT(on->findChild<QMenu *>(QStringLiteral("snurra-fx-menu")), 3000);
+	QTest::mouseRelease(on, Qt::LeftButton);
+	if (on->isChecked() != sounding) on->click();
+	QVERIFY(choose(QStringLiteral("snurra-fx-menu"), QStringLiteral("FX 2: none")));
+	QVERIFY(choose(QStringLiteral("snurra-fx-link-menu"), QStringLiteral("FX 2: ")));
+	QVERIFY(panel.chain_shown() && !second->isVisible() && !amount->isVisible());
+	QCOMPARE(on->text(), QStringLiteral("FX+"));
+	QVERIFY(chosen.linked(0)->on() && !chosen.linked(1)->on());
+	emit on->customContextMenuRequested(QPoint());
+	QVERIFY(choose(QStringLiteral("snurra-fx-menu"), QStringLiteral("FX 2: ")));
+	QVERIFY(choose(QStringLiteral("snurra-fx-link-menu"), QStringLiteral("100")));
+	QCOMPARE(chosen.linked(0)->amount(), 0.5f);
+	emit on->customContextMenuRequested(QPoint());
+	QVERIFY(choose(QStringLiteral("snurra-fx-menu"), QStringLiteral("brake")));
+	QCOMPARE(panel.findChild<snurra_choice *>(QStringLiteral("snurra-fx-end"))->currentText(), QStringLiteral("brake"));
+	std::vector<float> frames(2 * 4096, 0.25f);
+	chosen.process(frames.data(), 4096, 24000, -1);
+	on->click();
+	chosen.process(frames.data(), 4096, 24000, -1);
+	QVERIFY(chosen.releasing());
+	emit on->customContextMenuRequested(QPoint());
+	QVERIFY(choose(QStringLiteral("snurra-fx-menu"), QStringLiteral("FX 2: ")));
+	QVERIFY(choose(QStringLiteral("snurra-fx-link-menu"), QStringLiteral("FX 2: ")));
+	QVERIFY(!panel.chain_shown());
+	QCOMPARE(on->text(), QStringLiteral("FX"));
 }
 
 /*

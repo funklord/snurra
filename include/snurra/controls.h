@@ -2,6 +2,7 @@
 #define SNURRA_CONTROLS_H
 
 #include <QComboBox>
+#include <QPointer>
 #include <QFont>
 #include <QDial>
 #include <QSlider>
@@ -250,9 +251,14 @@ public:
 	explicit snurra_choice(QWidget *parent = nullptr);
 	void set_touch(bool touch) { m_touch = touch; }
 	void showPopup() override;
+	/* Its list opened at another widget, for one not shown itself: a menu
+	 * leads to it. */
+	void set_opens_at(QWidget *other) { m_opens_at = other; }
 
 private:
 	void show_items(int from, int to);
+	QWidget *opens_at() { return m_opens_at ? m_opens_at.data() : this; }
+	QPointer<QWidget> m_opens_at;
 	QString finger_rows(int rows) const;
 	bool m_touch = false;
 };

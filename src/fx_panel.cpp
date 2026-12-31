@@ -9,6 +9,7 @@
 
 #include "snurra/tile.h"
 
+#include <QActionGroup>
 #include <QComboBox>
 #include "snurra/file_dialog.h"
 #include <QFileInfo>
@@ -155,7 +156,8 @@ snurra_fx_panel::snurra_fx_panel(QWidget *parent, const QString &title) : QWidge
 	fill(m_kind);
 	m_kind->setCurrentIndex(1);
 	m_on = new QToolButton(this);
-	m_on->setText(title.isEmpty() ? tr("FX") : title);
+	m_on_word = title.isEmpty() ? tr("FX") : title;
+	m_on->setText(m_on_word);
 	m_on->setAccessibleName(tr("Effect on"));
 	m_on->setToolTip(tr("The effect on or off; an echo or a reverb rings on when it is turned off"));
 	m_on->setCheckable(true);
@@ -252,7 +254,9 @@ snurra_fx_panel::snurra_fx_panel(QWidget *parent, const QString &title) : QWidge
 		amount->setFixedSize(line * 2, line * 2);
 		snurra_say_percent(amount);
 		m_link_amount[i] = amount;
+		kind->set_opens_at(m_on);
 	}
+	connect(m_on, &QWidget::customContextMenuRequested, this, &snurra_fx_panel::switch_menu);
 	m_unit_row = { m_on, m_kind, m_end, m_amount, m_param, m_extra, m_beats, m_open, m_chain, m_reset };
 	for (int i = 0; i < snurra_fx::LINKS; ++i) m_unit_row << m_link_on[i] << m_link_kind[i] << m_link_amount[i];
 	m_pads = new QWidget(this);
@@ -545,8 +549,7 @@ void snurra_fx_panel::keep_as(const QString &group) {
 		knob_into(link + QStringLiteral("amount"), m_link_amount[i]);
 		if (kept.value(link + QStringLiteral("on"), false).toBool()) m_link_on[i]->setChecked(true);
 	}
-	/* A phone shows no chain (set_touch): kept for the desk it was set on. */
-	if (kept.value(QStringLiteral("chain"), false).toBool() && !m_touch) show_chain(true);
+	if (kept.value(QStringLiteral("chain"), false).toBool()) show_chain(true);
 	m_reading_kept = false;
 	qCDebug(fx_panel_log, "the effect's settings read from %s: %lld set by a hand", qPrintable(group), (long long)keys.size());
 }
@@ -571,8 +574,7 @@ void snurra_fx_panel::keep() {
 	const int how = m_end->currentData().toInt();
 	pin(QStringLiteral("release"), how != snurra_fx::release_none && how >= 0 && how < int(std::size(RELEASE_WORDS)),
 	    QLatin1String(how >= 0 && how < int(std::size(RELEASE_WORDS)) ? RELEASE_WORDS[how] : RELEASE_WORDS[0]));
-	/* A phone folds the chain away by itself: what the desk chose stands. */
-	if (!m_touch) pin(QStringLiteral("chain"), chain_shown(), true);
+	pin(QStringLiteral("chain"), chain_shown(), true);
 	for (int i = 0; i < snurra_fx::LINKS; ++i) {
 		const QString link = QStringLiteral("link%1/").arg(i + 2);
 		pin(link + QStringLiteral("kind"), kind_of(m_link_kind[i]) != USUAL_LINKS[i], QString::fromUtf8(snurra_fx::word(kind_of(m_link_kind[i]))));
@@ -670,7 +672,7 @@ QList<int> snurra_fx_panel::place_boxes(QVBoxLayout *lines, const QList<QWidget 
 void snurra_fx_panel::flow(bool again) {
 	const int width = std::max(1, this->width() > 1 ? this->width() : sizeHint().width());
 	QList<QWidget *> units{ m_effect_box, m_knob_box, m_tool_box };
-	const bool chained = chain_shown();
+	const bool chained = chain_shown() && !m_touch;
 	for (QWidget *box : m_link_box) {
 		box->setVisible(chained);
 		if (chained) units << box;
@@ -794,14 +796,16 @@ void snurra_fx_panel::arrange() {
 	m_open->setVisible(!m_touch);
 	m_reset->setVisible(!m_touch);
 	/* Nor for the release's choice: beside the effect it put the master's
-	 * section a line over a 360 by 640 phone's height. A phone's effect
-	 * rings out as it does. */
+	 * section a line over a 360 by 640 phone's height. Nor for the chain:
+	 * its two boxes are two lines more of a phone's. Both are on the
+	 * switch's menu, held. */
 	m_end->setVisible(!m_touch);
-	/* Nor for the chain: its two boxes are two lines more of a phone's. */
 	m_chain->setVisible(!m_touch);
-	if (m_touch && m_chain->isChecked()) m_chain->setChecked(false);
+	m_on->setContextMenuPolicy(m_touch ? Qt::CustomContextMenu : Qt::DefaultContextMenu);
+	snurra_menu_on_hold(m_on, m_on, m_touch);
 	/* And so no frame of theirs, empty. */
 	m_tool_box->setVisible(!m_touch);
+	show_word();
 	flow(true);
 }
 
@@ -812,7 +816,81 @@ void snurra_fx_panel::show_chain(bool shown) {
 	}
 	qCDebug(fx_panel_log, "the effect's chain %s", shown ? "shown, its links heard where on" : "folded away, its links off");
 	flow(true);
+	show_word();
 	apply();
+}
+
+/* A chain heard and not seen, a finger's, is told by a sign on the switch. */
+void snurra_fx_panel::show_word() {
+	const bool more = m_touch && chain_shown() && (m_link_on[0]->isChecked() || m_link_on[1]->isChecked());
+	m_on->setText(more ? m_on_word + QLatin1Char('+') : m_on_word);
+	m_on->setAccessibleDescription(more ? tr("Others are chained after it: held, its menu says which") : QString());
+}
+
+void snurra_fx_panel::switch_menu() {
+	QMenu *menu = new QMenu(m_on);
+	menu->setObjectName(QStringLiteral("snurra-fx-menu"));
+	menu->setAttribute(Qt::WA_DeleteOnClose);
+	menu->setStyleSheet(QStringLiteral("QMenu::item { padding: 7px 24px; }"));
+	menu->addAction(tr("When turned off"))->setEnabled(false);
+	QActionGroup *ends = new QActionGroup(menu);
+	for (int i = 0; i < m_end->count(); ++i) {
+		QAction *one = menu->addAction(m_end->itemText(i));
+		one->setCheckable(true);
+		one->setChecked(i == m_end->currentIndex());
+		ends->addAction(one);
+		connect(one, &QAction::triggered, this, [this, i] { m_end->setCurrentIndex(i); });
+	}
+	menu->addAction(tr("After it"))->setEnabled(false);
+	for (int i = 0; i < snurra_fx::LINKS; ++i) {
+		const bool on = chain_shown() && m_link_on[i]->isChecked();
+		QAction *one = menu->addAction(on ? tr("FX %1: %2").arg(i + 2).arg(m_link_kind[i]->currentText().trimmed()) : tr("FX %1: none").arg(i + 2));
+		one->setCheckable(true);
+		one->setChecked(on);
+		connect(one, &QAction::triggered, this, [this, i] { QTimer::singleShot(0, this, [this, i] { link_menu(i); }); });
+	}
+	snurra_popup_menu(menu, m_on, m_on->mapToGlobal(QPoint(0, m_on->height())));
+}
+
+/* The amounts a finger is offered: a quarter to all of it. A knob set
+ * between them on a desk is ticked at none and stays. */
+void snurra_fx_panel::link_menu(int link) {
+	QMenu *menu = new QMenu(m_on);
+	menu->setObjectName(QStringLiteral("snurra-fx-link-menu"));
+	menu->setAttribute(Qt::WA_DeleteOnClose);
+	menu->setStyleSheet(QStringLiteral("QMenu::item { padding: 7px 24px; }"));
+	const bool on = chain_shown() && m_link_on[link]->isChecked();
+	auto turn = [this, link](bool wanted) {
+		m_link_on[link]->setChecked(wanted);
+		show_chain(m_link_on[0]->isChecked() || m_link_on[1]->isChecked());
+		show_word();
+	};
+	/* A link left on under a chain folded away on a desk is not on. */
+	auto alone = [this, link] {
+		if (!chain_shown()) m_link_on[1 - link]->setChecked(false);
+	};
+	QAction *heard = menu->addAction(tr("FX %1: %2").arg(link + 2).arg(m_link_kind[link]->currentText().trimmed()));
+	heard->setCheckable(true);
+	heard->setChecked(on);
+	connect(heard, &QAction::triggered, this, [turn, alone](bool wanted) {
+		alone();
+		turn(wanted);
+	});
+	connect(menu->addAction(tr("Another effect...")), &QAction::triggered, this, [this, link, turn, alone] {
+		alone();
+		turn(true);
+		m_link_kind[link]->showPopup();
+	});
+	menu->addAction(tr("How much of it"))->setEnabled(false);
+	QActionGroup *amounts = new QActionGroup(menu);
+	for (const int amount : { 25, 50, 75, 100 }) {
+		QAction *one = menu->addAction(tr("%1 %").arg(amount));
+		one->setCheckable(true);
+		one->setChecked(m_link_amount[link]->value() == amount);
+		amounts->addAction(one);
+		connect(one, &QAction::triggered, this, [this, link, amount] { m_link_amount[link]->setValue(amount); });
+	}
+	snurra_popup_menu(menu, m_on, m_on->mapToGlobal(QPoint(0, m_on->height())));
 }
 
 bool snurra_fx_panel::chain_shown() const {
@@ -969,7 +1047,7 @@ void snurra_fx_panel::apply() {
  * before its switch goes off, over the effect's beats, a beat at least.
  */
 void snurra_fx_panel::release_effect() {
-	const auto how = m_end->isHidden() ? snurra_fx::release_none : snurra_fx::release_t(m_end->currentData().toInt());
+	const auto how = snurra_fx::release_t(m_end->currentData().toInt());
 	if (how == snurra_fx::release_none || !m_unit || !(m_made && m_made())) return;
 	snurra_fx &fx = m_unit(0);
 	if (!fx.on()) return;

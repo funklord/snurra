@@ -77,8 +77,9 @@ public:
 	/* The chain (snurra_fx::link): two more effects after the unit's, in
 	 * series, each with its own on and knob, the unit's switch and mix
 	 * over them all; shown by "chain", off and out of sight until then.
-	 * A mouse's for now: a phone's section has no room for two more
-	 * boxes (project.md #fx-chain). */
+	 * A finger has no room for two more boxes: its chain is on the menu
+	 * of the effect's switch, held, and so is how the effect ends
+	 * (project.md #fx-chain). */
 	void show_chain(bool shown);
 	bool chain_shown() const;
 	/*
@@ -134,6 +135,12 @@ private:
 	 * (snurra_fx::release). */
 	snurra_choice *m_end;
 	void release_effect();
+	/* A finger's, on the switch held: how it ends and the chain, and one
+	 * of the chain's effects -- which, on or off, how much. */
+	void switch_menu();
+	void link_menu(int link);
+	QString m_on_word;   /* the switch's, a "+" after it with a chain not seen */
+	void show_word();
 	void marks_again();   /* the reset offered where a knob is turned */
 	QWidget *m_pads;
 	QWidget *m_drums;

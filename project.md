@@ -8304,8 +8304,8 @@ with what it would cost:
   its last beat again on each beat, 0.6 of the one before. Asked of a
   unit not heard, nothing. rekordbox's Release FX ends the deck's sound
   or an effect from a pad; here every switch-off can be one, and the
-  pads' brake, spin and echo out still end the deck. On a phone the choice is on
-  the switch's menu, held (#fx-chain): beside the effect it put the
+  pads' brake, spin and echo out still end the deck. On a phone the choice
+  is on the switch's menu, held (#fx-chain): beside the effect it put the
   master's section a line over a 360 by 640 screen. Tested in
   `a_release_plays_the_effect_out_to_the_beat_line` at 90 to 128 BPM and
   one to four beats: its last sound within 6 ms before the beat line and
