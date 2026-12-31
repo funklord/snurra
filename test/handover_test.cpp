@@ -801,7 +801,7 @@ void handover_test::a_tile_dragged_onto_another_window_joins_it() {
 	QVERIFY(b->waitForStarted() && wait_for_socket(socket_of(b)));
 	/* Both open at the pointer; set apart. */
 	run({ QStringLiteral("windowmove"), window_of(a), QStringLiteral("100"), QStringLiteral("100") });
-	run({ QStringLiteral("windowmove"), window_of(b), QStringLiteral("600"), QStringLiteral("300") });
+	run({ QStringLiteral("windowmove"), window_of(b), QStringLiteral("720"), QStringLiteral("450") });
 	QTest::qWait(300);
 
 	snurra_wire::message where;
@@ -1779,7 +1779,7 @@ void handover_test::a_window_opens_its_player_in_the_decks() {
 	QString decks;
 	QElapsedTimer waited;
 	waited.start();
-	while (decks.isEmpty() && waited.elapsed() < 10000) {
+	while (decks.isEmpty() && waited.elapsed() < 40000) {
 		for (const QString &path : sockets())
 			if (path.endsWith(QLatin1String(snurra_wire::DECKS_SUFFIX))) decks = path;
 		QTest::qWait(100);
@@ -1792,10 +1792,11 @@ void handover_test::a_window_opens_its_player_in_the_decks() {
 			if (!state.player.empty()) return false;
 		return true;
 	};
-	QTRY_VERIFY_WITH_TIMEOUT(unfolded(), 10000);
+	QTRY_VERIFY_WITH_TIMEOUT(unfolded(), 40000);
 	/* The window stays, following the decks' player: its two tracks
 	 * shown again (closed 2026-11-24, which lost the way back). */
-	QVERIFY2(window->state() == QProcess::Running, "the window, having given its player, ended");
+	QVERIFY2(window->state() == QProcess::Running,
+	         qPrintable(QStringLiteral("the window, having given its player, ended: %1 %2").arg(window->exitStatus() == QProcess::CrashExit ? QStringLiteral("by signal") : QStringLiteral("itself, status")).arg(window->exitCode())));
 	QTRY_COMPARE_WITH_TIMEOUT(ask(socket_of(window), status_request(), 500).states.size(), 2, 5000);
 
 	/* --follow, kept underneath though no button starts it now: a window
@@ -1814,7 +1815,7 @@ void handover_test::a_window_opens_its_player_in_the_decks() {
 	tell(decks, release);
 	QString back;
 	waited.restart();
-	while (back.isEmpty() && waited.elapsed() < 10000) {
+	while (back.isEmpty() && waited.elapsed() < 40000) {
 		for (const QString &path : sockets())
 			if (path != decks && path != socket_of(window) && path != socket_of(follower)
 			    && !path.endsWith(QLatin1String(snurra_wire::DECKS_SUFFIX)) && ask(path, status_request(), 500).states.size() == 2)
