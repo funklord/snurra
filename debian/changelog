@@ -1,3 +1,25 @@
+snurra (0.58) unstable; urgency=medium
+
+  * Your own tunes are known by ear from three seconds of them: through a
+    room, at any tempo to 12 %, two semitones off, or two mixed together.
+    INPUT names a tune from five seconds on, both while two are mixed, and
+    "Find my tunes in it" takes any file. What was learnt before is learnt
+    once more, as tunes are scanned: some 10 hours of one processor for
+    9000 of them.
+  * The catchiness meter hears a spectrum out of balance -- mud, boom,
+    harshness -- and the EQ can mend it by itself.
+  * The followers sound better: riffs come back until eight bars are over,
+    the bass follows less closely and the drums more, and the guitar is in
+    tune, with every pluck of a note alike.
+  * Genre: the wide kind is named (Electronic, Rock, Hip Hop) wherever no
+    one genre stands out, so most tunes have something said of them.
+  * The phone runs a fuzznet node of its own and joins the estate
+    (Android 9 and later); a tune its node could not fetch is asked for
+    again.
+  * Two quick taps on a folder open it on a slow machine too.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Thu, 31 Dec 2026 14:07:24 +0100
+
 snurra (0.57) unstable; urgency=medium
 
   * A window that follows the decks waits for them on a busy machine; it
