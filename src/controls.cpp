@@ -775,6 +775,10 @@ public:
 			}
 			if (!m_widget) return;
 			qCDebug(hold_log, "held at %d, %d on %s: its menu asked for", m_at.x(), m_at.y(), qUtf8Printable(m_widget->objectName()));
+			/* The press was the menu's: let go, a button is not clicked
+			 * by it. SYNC held for its choices started the deck. */
+			m_asked = true;
+			let_go();
 			emit m_widget->customContextMenuRequested(m_at);
 		});
 	}
@@ -785,6 +789,7 @@ protected:
 		case QEvent::MouseButtonPress: {
 			const QMouseEvent *press = static_cast<QMouseEvent *>(event);
 			if (press->button() != Qt::LeftButton) break;
+			m_asked = false;
 			m_at = press->position().toPoint();
 			m_since.start();
 			/* A finger's press on a list's rows comes from qtkit once
@@ -798,12 +803,16 @@ protected:
 			break;
 		}
 		case QEvent::MouseMove:
+			/* A button takes a move over it for being pressed again. */
+			if (m_asked && button()) return true;
 			/* A finger shakes a little; more is a drag, not a hold. */
 			if ((static_cast<QMouseEvent *>(event)->position().toPoint() - m_at).manhattanLength() > 12) m_timer.stop();
 			break;
 		case QEvent::MouseButtonRelease:
 		case QEvent::Hide:
 			m_timer.stop();
+			if (m_asked) let_go();
+			m_asked = false;
 			break;
 		default: break;
 		}
@@ -811,6 +820,12 @@ protected:
 	}
 
 private:
+	QAbstractButton *button() const { return qobject_cast<QAbstractButton *>(parent()); }
+	void let_go() {
+		if (QAbstractButton *held = button()) held->setDown(false);
+	}
+
+	bool m_asked = false;   /* this press's menu has been */
 	QPointer<QWidget> m_widget;
 	QTimer m_timer;
 	QPoint m_at;

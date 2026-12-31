@@ -3641,3 +3641,33 @@ void embed_test::a_list_chosen_from_by_a_finger_says_so() {
 	QCOMPARE(decks.headphones(), QStringLiteral("split:right"));
 #endif
 }
+
+/*
+ * Held for its menu, a button is not clicked as the finger lifts, wherever
+ * it moved to on the button meanwhile: SYNC held to choose what it syncs
+ * started a deck that stood. A press let go before is a click as ever, and
+ * so is the next.
+ */
+void embed_test::a_button_held_for_its_menu_is_not_clicked() {
+	QToolButton button;
+	button.resize(80, 60);
+	button.setContextMenuPolicy(Qt::CustomContextMenu);
+	snurra_menu_on_hold(&button);
+	button.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&button));
+	QSignalSpy clicked(&button, &QToolButton::clicked), asked(&button, &QWidget::customContextMenuRequested);
+	auto lift = [&button](const QPoint &at) {
+		QMouseEvent move(QEvent::MouseMove, at, button.mapToGlobal(at), Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+		QCoreApplication::sendEvent(&button, &move);
+		QTest::mouseRelease(&button, Qt::LeftButton, {}, at);
+	};
+	QTest::mousePress(&button, Qt::LeftButton, {}, QPoint(40, 30));
+	QTRY_COMPARE_WITH_TIMEOUT(asked.size(), 1, 3000);
+	QVERIFY(!button.isDown());
+	lift(QPoint(44, 33));
+	QCOMPARE(clicked.size(), 0);
+	QTest::mousePress(&button, Qt::LeftButton, {}, QPoint(40, 30));
+	lift(QPoint(42, 30));
+	QCOMPARE(clicked.size(), 1);
+	QCOMPARE(asked.size(), 1);
+}

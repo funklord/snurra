@@ -2007,7 +2007,7 @@ void embed_test::an_effects_chain_is_two_more_under_its_switch_and_mix() {
 	QTest::mousePress(on, Qt::LeftButton);
 	QTRY_VERIFY_WITH_TIMEOUT(on->findChild<QMenu *>(QStringLiteral("snurra-fx-menu")), 3000);
 	QTest::mouseRelease(on, Qt::LeftButton);
-	if (on->isChecked() != sounding) on->click();
+	QCOMPARE(on->isChecked(), sounding);   /* held for its menu, not switched */
 	QVERIFY(choose(QStringLiteral("snurra-fx-menu"), QStringLiteral("FX 2: none")));
 	QVERIFY(choose(QStringLiteral("snurra-fx-link-menu"), QStringLiteral("FX 2: ")));
 	QVERIFY(panel.chain_shown() && !second->isVisible() && !amount->isVisible());

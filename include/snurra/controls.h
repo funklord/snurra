@@ -226,6 +226,8 @@ class QRect;
 class QPalette;
 class QPainter;
 class QToolButton *snurra_help_button(QWidget *parent);
+/* Held, a press asks for the widget's menu; and a button so held is not
+ * clicked as it is let go. */
 void snurra_menu_on_hold(QWidget *widget);
 /* A loading bar drawn along the foot of `in`: `share` of it, 0 to 1, or a
  * piece going to and fro where that is under 0, by the clock, so every one
