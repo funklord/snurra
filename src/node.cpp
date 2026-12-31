@@ -5387,12 +5387,20 @@ void snurra_node::follow(const QString &decks) {
 		m_follow_timer = new QTimer(this);
 		m_follow_timer->setInterval(100);
 		connect(m_follow_timer, &QTimer::timeout, this, [this] {
-			/* Half a second unanswered: the decks are gone, and so is
-			 * what this showed. */
-			if (++m_follow_misses > 5) {
+			/* Half a second unanswered and nobody there: the decks are
+			 * gone, and so is what this showed. Still there, they are
+			 * busy -- a tune opened, a machine with much to do -- and are
+			 * waited for, asked once a second: given up after the half
+			 * second, the window had lost its tracks with the decks
+			 * playing on (2026-12-31). */
+			const bool there = m_follow_socket && m_follow_socket->state() == QLocalSocket::ConnectedState;
+			if (++m_follow_misses > (there ? 200 : 5)) {
+				qCInfo(node_log, "the decks followed %s for %.1f s: followed no more", there ? "have not answered" : "are gone", m_follow_misses * 0.1);
 				stop_following();
 				return;
 			}
+			if (m_follow_misses == 6) qCInfo(node_log, "the decks followed have not answered for half a second, and are there: waited for");
+			if (m_follow_misses > 5 && m_follow_misses % 10 != 0) return;
 			if (!m_follow_socket) {
 				m_follow_socket = new QLocalSocket(this);
 				watch(m_follow_socket);
@@ -5442,9 +5450,10 @@ void snurra_node::followed(const snurra_wire::message &m) {
 		raise();
 		activateWindow();
 	}
-	if (m.states.isEmpty() && m_followed.isEmpty() && ++m_follow_empty <= 50) {
+	if (m.states.isEmpty() && m_followed.isEmpty() && ++m_follow_empty <= 150) {
 		/* Not yet unfolded: the player just given by open_decks() spreads
-		 * across the decks once its crossfade is over. Five seconds. */
+		 * across the decks once its crossfade is over. Fifteen seconds: five were too few
+		 * at a load of 60. */
 		return;
 	}
 	if (m.states.isEmpty()) {

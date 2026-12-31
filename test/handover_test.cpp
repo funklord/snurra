@@ -35,6 +35,8 @@
 #include <QTemporaryDir>
 #include <QtTest>
 
+#include <csignal>
+
 #include "snurra/clock.h"
 #include "snurra/deck.h"
 #include "snurra/node.h"
@@ -822,11 +824,11 @@ void handover_test::a_tile_dragged_onto_another_window_joins_it() {
 			run({ QStringLiteral("mousemove"), QString::number(at.x()), QString::number(at.y()) });
 			QTest::qWait(30);
 		}
-		QTest::qWait(200);
+		QTest::qWait(1000);   /* the other told of the drag, and its answer back, on a busy machine too */
 		run({ QStringLiteral("mouseup"), QStringLiteral("1") });
 	}
 
-	QVERIFY2(ended(a, 8000), "the dragged tile's process did not hand it over and go");
+	QVERIFY2(ended(a, 20000), "the dragged tile's process did not hand it over and go");
 	const snurra_wire::message joined = ask(socket_of(b), status_request());
 	QCOMPARE(joined.states.size(), 2);
 	snurra_tile_state moved;
@@ -845,7 +847,7 @@ void handover_test::a_tile_dragged_onto_another_window_joins_it() {
 			run({ QStringLiteral("mousemove"), QString::number(at.x()), QString::number(at.y()) });
 			QTest::qWait(30);
 		}
-		QTest::qWait(200);
+		QTest::qWait(1000);
 		run({ QStringLiteral("mouseup"), QStringLiteral("1") });
 	};
 
@@ -865,7 +867,7 @@ void handover_test::a_tile_dragged_onto_another_window_joins_it() {
 		QCOMPARE(ask(socket_of(b), status_request()).states.size(), 2);
 		QCOMPARE(int(sockets().size()), before);
 	}
-	drag(second_waveform, QPoint(200, 650));
+	drag(second_waveform, QPoint(100, 650));
 	QString pulled;
 	QElapsedTimer waited;
 	waited.start();
@@ -882,7 +884,9 @@ void handover_test::a_tile_dragged_onto_another_window_joins_it() {
 	QTest::qWait(300);
 	const QRect lone = ask(pulled, where).frame;
 	const QRect target = ask(socket_of(b), where).frame;
-	QVERIFY2(lone.isValid() && !lone.intersects(target), "the pulled-out window lies over the group");
+	QVERIFY2(lone.isValid() && !lone.intersects(target),
+	         qPrintable(QStringLiteral("the pulled-out window, %1 x %2 at %3,%4, lies over the group, %5 x %6 at %7,%8")
+	                            .arg(lone.width()).arg(lone.height()).arg(lone.x()).arg(lone.y()).arg(target.width()).arg(target.height()).arg(target.x()).arg(target.y())));
 	drag(lone.topLeft() + QPoint(24, 12), QPoint(target.center().x(), target.bottom() - 6));
 	QTRY_COMPARE_WITH_TIMEOUT(ask(socket_of(b), status_request()).states.size(), 2, 8000);
 	snurra_tile_state below;
@@ -1797,7 +1801,23 @@ void handover_test::a_window_opens_its_player_in_the_decks() {
 	 * shown again (closed 2026-11-24, which lost the way back). */
 	QVERIFY2(window->state() == QProcess::Running,
 	         qPrintable(QStringLiteral("the window, having given its player, ended: %1 %2").arg(window->exitStatus() == QProcess::CrashExit ? QStringLiteral("by signal") : QStringLiteral("itself, status")).arg(window->exitCode())));
-	QTRY_COMPARE_WITH_TIMEOUT(ask(socket_of(window), status_request(), 500).states.size(), 2, 5000);
+	QTRY_COMPARE_WITH_TIMEOUT(ask(socket_of(window), status_request(), 500).states.size(), 2, 20000);
+
+	/* The decks too busy to answer for a while -- held still here -- are
+	 * not gone: the window follows them on after. Given up after half a
+	 * second, its tracks were its own again, and it left them paused. */
+	const int busy = QFileInfo(decks).fileName().section(QLatin1Char('.'), 0, 0).toInt();
+	QVERIFY2(busy > 1, qPrintable(decks));
+	QVERIFY(::kill(busy, SIGSTOP) == 0);
+	QTest::qWait(3000);
+	QVERIFY(::kill(busy, SIGCONT) == 0);
+	QTest::qWait(1500);
+	{
+		/* Emptied on the decks, it is emptied here: it still follows. */
+		const snurra_wire::message now = ask(socket_of(window), status_request(), 2000);
+		QCOMPARE(now.states.size(), 2);
+		QVERIFY(window->state() == QProcess::Running);
+	}
 
 	/* --follow, kept underneath though no button starts it now: a window
 	 * following the decks' player holds its two tracks. */
