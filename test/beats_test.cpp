@@ -1111,14 +1111,49 @@ void beats_test::the_genre_is_heard_as_it_was_taught() {
 		1.09076f, 2.58554f, 2.04278f, 2.19071f, 2.30881f, 0.935306f, 0.439238f,
 	};
 	/* Its tempo unknown, as the taught's mean; and at 80 BPM, which takes
-	 * something off how sure it is. */
+	 * something off how sure it is. A wide kind of its own, by as much. */
 	const snurra_genre_found found = snurra_genre_of_bands(heard), slow = snurra_genre_of_bands(heard, 80);
 	QVERIFY(found.family >= 0 && slow.family == found.family);
 	QCOMPARE(QString::fromLatin1(snurra_genres()[size_t(found.family)].name), QStringLiteral("Classical"));
-	QVERIFY2(std::abs(found.sure - 0.8147) < 0.002, qPrintable(QString::number(found.sure)));
-	QVERIFY2(std::abs(slow.sure - 0.4857) < 0.002, qPrintable(QString::number(slow.sure)));
+	QVERIFY2(std::abs(found.sure - 0.9211) < 0.002, qPrintable(QString::number(found.sure)));
+	QVERIFY2(std::abs(slow.sure - 0.8670) < 0.002, qPrintable(QString::number(slow.sure)));
+	QCOMPARE(found.wide, QStringLiteral("Classical"));
+	QVERIFY2(std::abs(found.wide_sure - 0.9211) < 0.002, qPrintable(QString::number(found.wide_sure)));
+	/* Another of them, electronic beyond doubt and no one family of it:
+	 * its wide kind said, and no family. */
+	snurra_bands_heard second;
+	second.known = true;
+	second.raw = {
+		-4.41774f, -0.610245f, -1.97297f, -2.09121f, -3.28542f, -3.90693f, -4.26273f, -4.51243f,
+		-4.32798f, -4.36994f, -4.75392f, -4.55349f, -5.00163f, -4.82984f, -5.2107f, -5.34443f,
+		-5.3527f, -5.2638f, -5.75344f, -5.30076f, -5.49301f, -5.91625f, -6.14781f, -6.5859f,
+		-7.05921f, -8.06188f, -10.0839f, 0.296841f, 0.117316f, 0.52326f, 0.607018f, 0.678065f,
+		0.218363f, 0.461711f, 0.527137f, 0.455244f, 0.453933f, 0.373283f, 0.568108f, 0.603227f,
+		1.03618f, 0.33194f, 0.358732f, 0.373643f, 0.303716f, 0.207813f, 0.0285303f, 0.077658f,
+		-0.00892588f, -0.0224301f, -0.0348108f, -0.132644f, 0.574381f, 2.01055f, -0.861006f, -0.802013f,
+		-0.844402f, -0.868658f, -0.844331f, -0.593822f, -0.795167f, -0.920306f, -0.840221f, -0.796505f,
+		-0.789228f, -1.01348f, -0.913028f, -1.27955f, -0.816469f, -0.785401f, -0.874012f, -0.588577f,
+		-0.659358f, -0.383933f, -0.492134f, -0.269694f, -0.313943f, -0.248676f, -0.246753f, -0.509274f,
+		-1.65599f, -0.397445f, -0.570787f, 0.100788f, 0.115675f, 0.158322f, -0.190534f, -0.136802f,
+		-0.0730685f, -0.173906f, -0.133079f, -0.0319399f, 0.111758f, 0.109323f, -0.195886f, 0.0396856f,
+		-0.0630321f, -0.0148973f, -0.29026f, -0.151873f, -0.373139f, -0.345901f, -0.38586f, -0.400778f,
+		-0.603702f, -0.649271f, -0.372513f, -0.121344f, -0.0414608f, -0.33152f, 0.63239f, 0.757137f,
+		0.880901f, 0.101692f, 0.451656f, 0.563114f, 0.336107f, 0.316754f, 0.426979f, 0.656594f,
+		0.761611f, 0.717819f, 0.362681f, 0.349077f, 0.254956f, -0.0697731f, 0.14775f, -0.134551f,
+		-0.048127f, -0.137244f, -0.192298f, -0.363188f, -0.478178f, 0.262796f, 1.81297f,
+	};
+	const snurra_genre_found wide = snurra_genre_of_bands(second);
+	QCOMPARE(wide.wide, QStringLiteral("Electronic"));
+	QVERIFY2(std::abs(wide.wide_sure - 0.9790) < 0.002, qPrintable(QString::number(wide.wide_sure)));
+	QVERIFY(wide.family == -1 && wide.genre == -1 && wide.likeliest >= 0);
 	/* And nothing heard, nothing said. */
 	QCOMPARE(snurra_genre_of_bands(snurra_bands_heard{}).family, -1);
+	QVERIFY(snurra_genre_of_bands(snurra_bands_heard{}).wide.isEmpty());
+	/* A subgenre is of its family's wide kind, one of none its own. */
+	QCOMPARE(snurra_genre_wide(snurra_genre_of_tag(QStringLiteral("Deep House"))), QStringLiteral("Electronic"));
+	QCOMPARE(snurra_genre_wide(snurra_genre_of_tag(QStringLiteral("Motown"))), QStringLiteral("Soul and Funk"));
+	QCOMPARE(snurra_genre_wide(snurra_genre_of_tag(QStringLiteral("Bebop"))), QStringLiteral("Jazz"));
+	QVERIFY(snurra_genre_wide(-1).isEmpty());
 }
 
 /*
@@ -1254,7 +1289,7 @@ void beats_test::the_heard_genres_of_files_named() {
 	const int every = std::max(1, qEnvironmentVariableIntValue("SNURRA_GENRE_EVERY") ? qEnvironmentVariableIntValue("SNURRA_GENRE_EVERY") : 5);
 	const auto &all = snurra_genres();
 	auto family_of = [&all](int i) { return QString::fromLatin1(all[size_t(i)].family); };
-	int line_number = 0, asked = 0, named = 0, family_right = 0, likeliest_right = 0;
+	int line_number = 0, asked = 0, named = 0, family_right = 0, likeliest_right = 0, wide_named = 0, wide_right = 0;
 	QMap<QString, int> wrong;
 	/* With $SNURRA_GENRE_DUMP, each tune's tag and numbers written there,
 	 * for tool/genre_train.py --collection to judge its networks by. */
@@ -1283,6 +1318,10 @@ void beats_test::the_heard_genres_of_files_named() {
 			dump.write(row + '\n');
 		}
 		if (got.likeliest >= 0 && family_of(got.likeliest) == family_of(truth)) ++likeliest_right;
+		if (!got.wide.isEmpty()) {
+			++wide_named;
+			if (got.wide == snurra_genre_wide(truth)) ++wide_right;
+		}
 		if (got.family >= 0) {
 			++named;
 			if (family_of(got.family) == family_of(truth)) ++family_right;
@@ -1291,6 +1330,7 @@ void beats_test::the_heard_genres_of_files_named() {
 		std::printf("%-22s %-50s  %s\n", qPrintable(line[1].left(22)), qPrintable(got.why.left(50)), qPrintable(QFileInfo(line[0]).fileName().left(50)));
 		std::fflush(stdout);
 	}
+	std::printf("%d tunes heard: %d given a wide kind, as the tag says %d (%.0f%%)\n", asked, wide_named, wide_right, wide_named ? 100.0 * wide_right / wide_named : 0);
 	std::printf("%d tunes heard: %d named, the family as the tag says %d (%.0f%%); the likeliest family as the tag says %d (%.0f%%)\n", asked, named,
 	            family_right, named ? 100.0 * family_right / named : 0, likeliest_right, asked ? 100.0 * likeliest_right / asked : 0);
 	QList<QPair<int, QString>> worst;
@@ -1785,10 +1825,9 @@ void beats_test::a_set_whose_phase_moves_has_its_tempo() {
  * A track whose sound moves (year.h, the holder, 2026-12-23): two minutes
  * of chords through a radio's band then two of a bare kick are two parts
  * of the year, a decade apart, the second from within twenty seconds of
- * where it changes; the kick then two minutes of a drum pattern under the
- * chords, through the radio's band, are two parts of the genre, Techno
- * then Electronica, each named over all of its part. Four minutes of the
- * pattern is none of either.
+ * where it changes; and two of the genre, Rock then Techno, each named
+ * over all of its part. Four minutes of a drum pattern under the chords,
+ * through the radio's band, is none of either.
  */
 void beats_test::where_the_year_and_genre_move_within_a_track_are_found() {
 	const auto &all = snurra_genres();
@@ -1826,20 +1865,17 @@ void beats_test::where_the_year_and_genre_move_within_a_track_are_found() {
 	const std::vector<float> old = minutes(radio(c), 2), kick = minutes(beat(124, 0.1, false).mono, 2), drums = minutes(radio(d), 2);
 
 	memory_source aging(joined(old, kick));
-	const snurra_bands_parts years = snurra_hear_band_parts(aging, RATE);
-	qInfo("%s", qPrintable(said(years)));
-	QCOMPARE(int(years.years.size()), 2);
-	QCOMPARE(years.years[0].from, 0.0);
-	QVERIFY2(std::abs(years.years[1].from - 120) <= 20, qPrintable(said(years)));
-	QVERIFY(years.years[0].year.year + 10 <= years.years[1].year.year);
+	const snurra_bands_parts moved = snurra_hear_band_parts(aging, RATE);
+	qInfo("%s", qPrintable(said(moved)));
+	QCOMPARE(int(moved.years.size()), 2);
+	QCOMPARE(moved.years[0].from, 0.0);
+	QVERIFY2(std::abs(moved.years[1].from - 120) <= 20, qPrintable(said(moved)));
+	QVERIFY(moved.years[0].year.year + 10 <= moved.years[1].year.year);
 
-	memory_source changing(joined(kick, drums));
-	const snurra_bands_parts genres = snurra_hear_band_parts(changing, RATE);
-	qInfo("%s", qPrintable(said(genres)));
-	QCOMPARE(int(genres.genres.size()), 2);
-	QVERIFY2(std::abs(genres.genres[1].from - 120) <= 20, qPrintable(said(genres)));
-	QCOMPARE(family(genres.genres[0].bands), QStringLiteral("Techno"));
-	QCOMPARE(family(genres.genres[1].bands), QStringLiteral("Electronica"));
+	QCOMPARE(int(moved.genres.size()), 2);
+	QVERIFY2(std::abs(moved.genres[1].from - 120) <= 20, qPrintable(said(moved)));
+	QCOMPARE(family(moved.genres[0].bands), QStringLiteral("Rock"));
+	QCOMPARE(family(moved.genres[1].bands), QStringLiteral("Techno"));
 
 	memory_source same(joined(drums, drums));
 	const snurra_bands_parts one = snurra_hear_band_parts(same, RATE);

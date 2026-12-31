@@ -44,8 +44,8 @@ bool snurra_grid_of(const snurra_scans &scans, int rate, snurra_beat_grid &grid,
 
 /* What it sounds like where (year.h, genre.h): the year and the genre heard
  * over the whole, and over each part where they move within the track, as
- * the beats' key_parts are. Each part from `from` seconds; a genre "" where
- * none stands out. */
+ * the beats' key_parts are. Each part from `from` seconds; a genre is its
+ * wide kind ("Electronic") where no family stands out, "" where neither. */
 struct snurra_sound_parts {
 	struct year_t {
 		double from = 0;

@@ -286,11 +286,22 @@ bool put_year(const snurra_year &found, QHash<QString, QJsonObject> &made) {
 }
 
 /* The genre heard from the same Bark bands as the year (genre.h): kept
- * where a family stands out, with what was likeliest otherwise too. */
+ * where a family stands out, or only its wide kind, with what was
+ * likeliest otherwise too. */
 QJsonObject genre_said(const snurra_genre_found &found) {
 	const auto &all = snurra_genres();
 	auto name = [&all](int i) { return i >= 0 ? QString::fromLatin1(all[size_t(i)].name) : QString(); };
-	return { { QStringLiteral("genre"), name(found.genre) }, { QStringLiteral("family"), name(found.family) }, { QStringLiteral("likeliest"), name(found.likeliest) }, { QStringLiteral("sure"), found.sure } };
+	return { { QStringLiteral("genre"), name(found.genre) }, { QStringLiteral("family"), name(found.family) }, { QStringLiteral("likeliest"), name(found.likeliest) }, { QStringLiteral("sure"), found.sure },
+	         { QStringLiteral("wide"), found.wide }, { QStringLiteral("wide_sure"), found.wide_sure } };
+}
+
+/* The most particular that was named: the genre, else its wide kind. */
+QString genre_named(const QJsonObject &genre) {
+	const QString named = genre.value(QLatin1String("genre")).toString();
+	return named.isEmpty() ? genre.value(QLatin1String("wide")).toString() : named;
+}
+double genre_named_sure(const QJsonObject &genre) {
+	return genre.value(genre.value(QLatin1String("genre")).toString().isEmpty() ? QLatin1String("wide_sure") : QLatin1String("sure")).toDouble();
 }
 
 snurra_bands_heard bands_of(const QJsonArray &kept) {
@@ -319,14 +330,14 @@ bool hear_genre(const snurra_scan_input &input, QHash<QString, QJsonObject> &mad
 		const snurra_bands_heard its = bands_of(part.value(QLatin1String("bands")).toArray());
 		if (!its.known) continue;
 		QJsonObject said = genre_said(snurra_genre_of_bands(its, bpm));
-		if (!parts.isEmpty() && parts.last().toObject().value(QLatin1String("genre")) == said.value(QLatin1String("genre"))) continue;
+		if (!parts.isEmpty() && genre_named(parts.last().toObject()) == genre_named(said)) continue;
 		said.insert(QStringLiteral("from"), part.value(QLatin1String("from")).toDouble());
 		parts.append(said);
 	}
 	if (parts.size() >= 2) {
 		genre.insert(QStringLiteral("parts"), parts);
 		QStringList told;
-		for (const QJsonValue &one : parts) told << QStringLiteral("%1 from %2 s").arg(one.toObject().value(QLatin1String("genre")).toString().isEmpty() ? QStringLiteral("no one genre") : one.toObject().value(QLatin1String("genre")).toString()).arg(one.toObject().value(QLatin1String("from")).toDouble(), 0, 'f', 0);
+		for (const QJsonValue &one : parts) told << QStringLiteral("%1 from %2 s").arg(genre_named(one.toObject()).isEmpty() ? QStringLiteral("no one genre") : genre_named(one.toObject())).arg(one.toObject().value(QLatin1String("from")).toDouble(), 0, 'f', 0);
 		qCInfo(steps_log, "the genre of %s moves: %s", qUtf8Printable(input.path), qUtf8Printable(told.join(QStringLiteral(", "))));
 	}
 	made.insert(QStringLiteral("genre"), genre);
@@ -551,11 +562,11 @@ snurra_sound_parts snurra_sound_parts_of(const snurra_scans &scans) {
 		const QJsonArray part = one.toArray();
 		if (part.size() == 3 && part.at(1).toInt() > 0) out.years.push_back({ part.at(0).toDouble(), part.at(1).toInt(), part.at(2).toInt() });
 	}
-	out.genre = genre.value(QLatin1String("genre")).toString();
-	out.genre_sure = genre.value(QLatin1String("sure")).toDouble();
+	out.genre = genre_named(genre);
+	out.genre_sure = genre_named_sure(genre);
 	for (const QJsonValue &one : genre.value(QLatin1String("parts")).toArray()) {
 		const QJsonObject part = one.toObject();
-		out.genres.push_back({ part.value(QLatin1String("from")).toDouble(), part.value(QLatin1String("genre")).toString(), part.value(QLatin1String("sure")).toDouble() });
+		out.genres.push_back({ part.value(QLatin1String("from")).toDouble(), genre_named(part), genre_named_sure(part) });
 	}
 	return out;
 }

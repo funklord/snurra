@@ -1499,6 +1499,13 @@ void scan_test::the_genre_is_made_from_the_bands_the_year_kept() {
 	QHash<QString, QJsonObject> made;
 	QVERIFY(genre->full({ QStringLiteral("/nowhere.flac"), known, {} }, made));
 	QCOMPARE(made.value(QStringLiteral("genre")).value(QLatin1String("family")).toString(), QStringLiteral("Classical"));
+	QCOMPARE(made.value(QStringLiteral("genre")).value(QLatin1String("wide")).toString(), QStringLiteral("Classical"));
+	/* Where no family stands out, its wide kind is what a deck and the list
+	 * are told, and how sure of that. */
+	known.insert(QStringLiteral("genre"), { SNURRA_SCAN_FULL, SNURRA_GENRE_VERSION, QString(),
+	                                        { { QStringLiteral("genre"), QString() }, { QStringLiteral("family"), QString() }, { QStringLiteral("likeliest"), QStringLiteral("House") }, { QStringLiteral("sure"), 0 }, { QStringLiteral("wide"), QStringLiteral("Electronic") }, { QStringLiteral("wide_sure"), 0.75 } } });
+	QCOMPARE(snurra_sound_parts_of(known).genre, QStringLiteral("Electronic"));
+	QCOMPARE(snurra_sound_parts_of(known).genre_sure, 0.75);
 	snurra_scans old;
 	old.insert(QStringLiteral("year"), { SNURRA_SCAN_FULL, 1, QString(), { { QStringLiteral("year"), 1990 } } });
 	made.clear();

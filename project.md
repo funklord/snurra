@@ -8314,7 +8314,7 @@ dB back down and snurra's output up as much.
 
 ### A tune's genre, found from what was heard {#genre}
 
-Status:  open 2026-12-19
+Status:  open 2026-12-31
 Decides: genre
 
 The holder, 2026-12-18: "we should try to find the genre very carefully
@@ -8422,12 +8422,113 @@ above the next 22% named and 63% agreeing (17% and 57%). House as Trance,
 the commonest disagreement, is what a tempo tells apart. A wider network
 (256 hidden, 14 passes) learned the dataset closer and the holder's tunes
 worse -- 58% agreeing where it stands 0.4 above, not 63 -- so 128 stays.
-Next to try, before snurra measures any: the dataset's ReplayGain, dynamic
-complexity, onset rate and danceability (`genre_features.py --more`,
-`genre_train.py --more`), judged on the validation half. What is next: the dataset's electronic subgenres taught with more weight, and
-the scan's other properties (beats, syncopation, the voice, the parts) beside
-the Bark bands, which the dataset cannot give and the collection's own tagged
-tunes can.
+The dataset's ReplayGain, dynamic complexity, onset rate and danceability
+(`genre_features.py --more`) gave a point at most and are not measured.
+
+**The top genre first** (the holder, 2026-12-31: "Did you use discogs? We
+should try to be more certain for top genres and then subgenres can be
+slightly weaker. so we get the data and training sets to start heading in
+the right direction."). Discogs was used, as one voice of three. Now the
+network answers at three levels, each weaker than the one above, and is
+taught at each what is known of it (`tool/genre_train.py`):
+
+- **the wide kind**, as Discogs' top genres are: Electronic, Rock, Pop, Hip
+  Hop, Soul and Funk, Folk and World, Jazz, Blues, Reggae, Latin,
+  Classical, Soundtrack, Spoken (`WIDE_KINDS`, `genre.cpp`). Named from
+  where that very kind was right nine times in ten on the validation half;
+- **the family**, by the three sources' votes, one that says two split
+  between them. Named from where families together were right nine times in
+  ten too, but not each of them: rock and hip hop carry it, and House and
+  Techno where named are right some 70 times in 100 (counted at a slightly
+  lower margin);
+- **the subgenre**, within its family, where it holds over half of it.
+
+A recording Discogs calls only "electronic" was left out; now it teaches the
+wide kind and no more. And **some labels had taught another genre**:
+Discogs' "hardcore" under rock is punk, and 20,643 of its recordings were
+said to be gabber's Hardcore; "lo-fi" under rock was hip hop, "dance" was
+Dance Pop (tagtraum's house carries it), "trap" under hip hop was the
+electronic one, "folk, world, & country" was all three (`LABELS`).
+
+Measured on the validation half and on the holder's own kept scans (tunes
+whose tag names a family, or only "electronic", "dance", "club"; weak
+labels, so agreement), the network before and after, both against the mended
+labels:
+
+| | before | after |
+|---|---|---|
+| wide kind right when made to answer | 69.2% | 71.2% |
+| the same, the mean over the kinds | 54.1% | 59.3% |
+| wide kinds named at 90% right, one margin for all | 50.9% | 55.1% |
+| family right when made to answer | 62.3% | 64.3% |
+| the same, the mean over the families | 41.0% | 43.8% |
+| families named at 90% right | 40.5% | 43.7% |
+| family, told that it is electronic | 55.2% | 56.2% |
+| subgenre, told its family | 56.2% | 68.9% |
+| the holder's: wide kind as the tag, made to answer | 70.8% | 73.3% |
+| the holder's: wide kind named, and as the tag | none | 59.5%, 87.4% |
+| the holder's: family as the tag, made to answer | 41.4% | 43.6% |
+| the holder's: family named, and as the tag | 24.2%, 70.1% | 26.6%, 71.1% |
+
+Drawn again by whole albums, 200 times, the gains spread by 0.1 (the wide
+kind and the family) and 0.3 (their means); by whole folders, the holder's by
+0.7: +2.4 the wide kind, +2.2 the family. Not all are better: Breakbeat, UK
+Garage, Electronica and Synth are told less often than before.
+
+**Most of what the holder gets is the wide kind itself, not the teaching**:
+the old network's, had it been asked, agreed with the tag nearly as often.
+A deck and the list now have something to say of 69% of the holder's 10,663
+tunes heard, where it was 22%: "Electronic" where no family stands out.
+
+**The holder's figures above were read wrongly**: `--collection` split
+"Drum & Bass" at its "&" and took it for Bass Music, and "R&B" for nothing.
+Read as snurra reads a tag, the network before agreed for 70% where it stood
+0.4 above the next, not 63. `--store` judges by a copy of the store's kept
+scans, thousands of tunes and no sound read, and `--judge` a network already
+taught.
+
+The families were first asked to be right 85 times in 100: 42% of the
+holder's tunes named, 63% as the tag, less certain than before; so 90.
+
+The network is 256 and then 64 hidden now, taught with a rate that falls to
+nothing over its ten passes: so taught, the wider one is no longer worse on
+the holder's tunes. Tried and not taken, all of it taught, 192 and 64 hidden
+where not said (a family right when made to answer; the mean over families; a
+family of the holder's right):
+
+- Discogs' votes counted double: 64.1, 43.7, 43.7, against 64.0, 43.6, 43.7
+  -- nothing;
+- only what two agree on, with the family and the wide kind taught so:
+  62.5, 46.3, 44.6 -- better to the rare, worse to the rest;
+- the rare weighed up further (power 0.75): 61.9, 45.4, 44.5; with the
+  agreed besides 60.0, 47.6, 43.9;
+- the wide kind taught at three times the weight: 64.2, 43.1, 42.7;
+- twenty passes for ten: 64.5, 44.6, 44.1;
+- the old network taught again on the mended labels alone: 62.3, 41.7, 42.7.
+  So most of the gain is the votes and the second layer (256 and 64), not
+  the labels;
+- a margin of its own for each family: House, Techno and most electronic
+  families are never right nine times in ten among so much rock, and would
+  never be said;
+- the families' odds moved towards what the network hears over the whole
+  collection, no tags used: it raised the old network's agreement on the
+  holder's tunes and lowered this one's (60 to 57% of the half it is surest
+  of, moved a quarter of the way), so it was luck;
+- a family judged against the others of its wide kind only: no better on
+  the holder's tunes at the same number named.
+
+**Calibrated already**: what it says is 65% likely is right 75% of the time,
+95% is 98 -- a little too modest throughout, so no temperature is applied;
+the margins do it.
+
+What limits it is what it hears. Among electronic recordings it tells the
+family 57 times in 100 even when told that they are electronic, and Breakbeat
+and Electronica hardly at all; the sources themselves agree on a family 65 to
+76 times in 100. What is next: how the beat is made (the kick on every beat
+or broken, the backbeat, swing), which tells house from breakbeat and UK
+garage and which the dataset does not give for its bands; the dataset's
+archives hold Essentia's `beats_loudness_band_ratio`, not yet read out, that
+snurra could work out from its own bands at its own beats.
 
 ### Where the year and the genre move within a track {#sound-parts}
 
@@ -8476,6 +8577,8 @@ genre, family, likeliest, sure and `from`; none where it is one
 throughout, and a glance finds none. **`year` full version 3 (quick stays
 2) and `genre` version 3, so every tune is scanned again**, as the holder
 chose for the key ("of course we rescan for any additional benefit").
+The genre's version 4 (#genre) names the parts anew from the numbers kept,
+and finds no new ones: where they begin is the year step's.
 Shown: the list keeps the whole's in its column, and its tooltip says the
 parts ("Within it: 1975 from 0:00, 2005 from 3:12"); a deck's beat label's
 tooltip says the year and the genre where it plays ("Sounds like music of
@@ -8484,9 +8587,8 @@ tooltip says the year and the genre where it plays ("Sounds like music of
 
 Tested on made sound, as the networks hear it: two minutes of chords
 through a radio's band then two of a bare kick are 1998 from 0 s and 2008
-from 120 s, the genre none then Techno from 120 s; the kick then two
-minutes of a drum pattern under those chords are Techno then Electronica
-from 110 s; four minutes of the pattern have none
+from 120 s, the genre Rock then Techno from 120 s (by the network of
+2026-12-31); four minutes of a drum pattern under those chords have none
 (`where_the_year_and_genre_move_within_a_track_are_found`). Made sound
 reads between 1991 and 2009 whatever is done to it, so the year's test
 stands a decade apart and no more. `where_the_year_and_genre_move_the_scan_keeps_their_parts`
@@ -8504,8 +8606,8 @@ and 2004 throughout, every window within a decade -- and the longer one's
 genre is no one family throughout; the other's is Reggae twice for 150 s
 and no one family between, a confusion the whole-track genre already makes
 (Techno as Reggae, above). So the parts are as good as what they are heard
-by: the year's decades and the genre's 0.4 margin, which names a family
-for a fifth of the holder's tunes, find little in a mix of one kind of
+by: the year's decades and the genre's margin, which named a family
+for a fifth of the holder's tunes then, find little in a mix of one kind of
 music. What would find more is a better genre network (#genre's next
 steps), not other windows.
 

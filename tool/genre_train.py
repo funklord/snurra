@@ -1,29 +1,42 @@
 #!/usr/bin/env python3
 """The genre's network, taught on the AcousticBrainz Genre dataset by what
-its sources agree on (project.md #genre).
+its sources say of each recording (project.md #genre).
 
-	genre_train.py DATA_DIR OUT.inc [--hidden 64] [--epochs 6] [--quick]
+	genre_train.py DATA_DIR OUT.inc [--quick] [--store COPY.db]
+	genre_train.py DATA_DIR src/genre_weights.inc --judge|--margins
 
 DATA_DIR holds the dataset's label files (*-train.tsv.bz2 and
-*-validation.tsv.bz2 of discogs, lastfm, tagtraum) and features/*.bin from
-genre_features.py. Each source's labels are put onto snurra's taxonomy
-(src/genre.cpp, read for its names and aliases, spellings to letters only:
-"deephouse" is "deep house"); a recording is taught the most particular
-entry two sources agree on, or, where one source alone speaks, its entry
-at half the weight; where they disagree, it is left out. The network is
-year.cpp's shape -- the 135 numbers, each against its mean and spread,
-one hidden layer -- with an output for every entry: a family is the sum
-of its entries. Judged on the dataset's validation half, never taught on.
-OUT.inc is for genre.cpp to include.
+*-validation.tsv.bz2 of discogs, lastfm, tagtraum) and features/*.bin and
+*.bpm from genre_features.py. Each source's labels are put onto snurra's
+taxonomy (src/genre.cpp, read for its names, aliases and wide kinds,
+spellings to letters only: "deephouse" is "deep house"; LABELS below for
+those that mean another thing there).
+
+The network answers at three levels, each a sum of its outputs: the wide
+kind ("Electronic"), a family of it, an entry of that. Each is taught what
+is known of it: the wide kind and the family by the sources' votes, one
+that says several split between them, one that speaks alone at half the
+weight; the entry, within its family, where two sources agree on one or
+one alone names it. A recording known only as "electronic" is taught as
+that and no more.
+
+Judged on the dataset's validation half, never taught on, against what the
+sources agree on. The margins from which an answer is right as often as
+WIDE_RIGHT and FAMILY_RIGHT ask are found there too, and go into OUT.inc
+for genre.cpp with the weights.
 """
 
+import argparse
 import bz2
 import glob
+import json
 import math
 import os
 import re
+import sqlite3
 import sys
 import time
+import uuid
 
 import numpy as np
 
@@ -36,19 +49,100 @@ def letters(text):
 	return re.sub(r"[^a-z]", "", text.lower())
 
 
-def taxonomy():
-	"""The entries of src/genre.cpp: (family, name, aliases) each."""
-	source = open(os.path.join(HERE, "..", "src", "genre.cpp")).read()
-	entries = re.findall(r'\{ "([^"]+)", "([^"]+)", [^,]+, [^,]+, \w+, \w+, \d+, \d+, "([^"]*)", "(\w+)" \}', source)
-	nodes = [(family, name, [a for a in aliases.split(";") if a]) for family, name, aliases, _ in entries]
-	by = {}
-	for i, (family, name, aliases) in enumerate(nodes):
-		for word in [name] + aliases:
-			by.setdefault(letters(word), i)
-	family_of = []
-	for family, name, _ in nodes:
-		family_of.append(next(i for i, n in enumerate(nodes) if n[1] == family))
-	return nodes, by, family_of
+SOURCES = ("discogs", "lastfm", "tagtraum")
+# How often an answer has to be right to be given: each wide kind of its
+# own accord, the families taken together -- House alone never is, among so
+# much rock, and with a margin of its own would never be said. Asked for
+# 0.85 of the families, a collection of dance music had more of them named
+# and fewer of those right than before (project.md #genre).
+WIDE_RIGHT, FAMILY_RIGHT = 0.9, 0.9
+
+# A source's top genre as snurra's wide kind; one not here says none.
+TOP = {
+	"Electronic": "electronic trance techno drumnbass dubstep dance newage industrial chillout",
+	"Rock": "rock metal postrock posthardcore gothic",
+	"Pop": "pop jpopjrock",
+	"Hip Hop": "hiphop",
+	"Soul and Funk": "soul rnb funk funksoul gospel",
+	"Folk and World": "country folk world celtic neofolk folkworldcountry",
+	"Reggae": "reggae reggaeton",
+	"Jazz": "jazz",
+	"Blues": "blues",
+	"Latin": "latin brazilian",
+	"Classical": "classical",
+	"Soundtrack": "soundtrack",
+	"Spoken": "comedy spoken",
+}
+
+# Labels whose word is another genre's in a file's tag: Discogs' "hardcore"
+# under rock is punk, not gabber, and 20,643 recordings were taught as that.
+# None: it names no entry, only its top genre's wide kind.
+LABELS = {
+	"rock---hardcore": "Punk",
+	"rock---lofi": "Indie Rock",
+	"rock---industrial": "Rock",
+	"rock---acoustic": "Rock",
+	"rock---lounge": "Rock",
+	"hiphop---rnbswing": "R&B",
+	"hiphop---trap": "Trap Rap",
+	"hiphop---bassmusic": "Hip Hop",
+	"electronic---dub": None,
+	"electronic---latin": None,
+	"funksoul---psychedelic": None,
+	"funksoul---rhythmblues": None,
+	"dance": None,
+	"dance---club": None,
+	"dance---ambienttrance": "Trance",
+	"soundtrack---orchestral": "Soundtrack",
+	"anime": None,
+	"anime---animeost": None,
+	"comedy---comedyrock": None,
+}
+
+
+class taxonomy_read:
+	"""The entries of src/genre.cpp, their families and wide kinds."""
+
+	def __init__(self):
+		source = open(os.path.join(HERE, "..", "src", "genre.cpp")).read()
+		entries = re.findall(r'\{ "([^"]+)", "([^"]+)", [^,]+, [^,]+, \w+, \w+, \d+, \d+, "([^"]*)", "\w+" \}', source)
+		self.names = [name for _, name, _ in entries]
+		self.by = {}
+		for i, (_, name, aliases) in enumerate(entries):
+			for word in [name] + [a for a in aliases.split(";") if a]:
+				self.by.setdefault(letters(word), i)
+		self.family_of = np.array([self.names.index(family) for family, _, _ in entries])
+		self.families = sorted(set(self.family_of.tolist()))
+		kinds = source[source.index("WIDE_KINDS[]"):]
+		wide_of = {family: wide for wide, family in re.findall(r'\{ "([^"]+)", "([^"]+)" \}', kinds[:kinds.index("};")])}
+		wide = [wide_of.get(self.names[f], self.names[f]) for f in self.families]
+		self.wides = list(dict.fromkeys(wide))
+		# Each entry's place among the families, and among the wide kinds.
+		self.family_at = np.array([self.families.index(f) for f in self.family_of])
+		self.wide_at = np.array([self.wides.index(wide[k]) for k in self.family_at])
+		self.top = {word: self.wides.index(w) for w, words in TOP.items() for word in words.split()}
+		self.said = {}
+
+	def label(self, text):
+		"""A dataset label's entries, and its top genre's wide kind or -1."""
+		if text not in self.said:
+			key = "---".join(letters(part) for part in text.split("---"))
+			if key in LABELS:
+				found = {self.names.index(LABELS[key])} if LABELS[key] else set()
+			else:
+				found = entries_of(text, self.by)
+				# "Folk, world, & country" alone is no one of them.
+				if len({int(self.family_of[e]) for e in found}) > 1:
+					found = set()
+			self.said[text] = found, self.top.get(key.split("---")[0], -1)
+		return self.said[text]
+
+	def tag(self, text):
+		"""A file's tag's entries, as snurra_genre_of_tag: the whole first
+		("Drum & Bass" is one), then its parts."""
+		if letters(text) in self.by:
+			return {self.by[letters(text)]}
+		return {self.by[letters(part)] for part in re.split(r"[/,;|]", text) if letters(part) in self.by}
 
 
 def entries_of(label, by):
@@ -65,43 +159,55 @@ def entries_of(label, by):
 	return found
 
 
-def labels(data, split, by, family_of):
-	"""recording id -> (entry, weight) by the sources' agreement."""
-	votes = {}
-	for source in ("discogs", "lastfm", "tagtraum"):
-		path = os.path.join(data, f"acousticbrainz-mediaeval-{source}-{split}.tsv.bz2")
-		with bz2.open(path, "rt") as f:
-			next(f)
-			for line in f:
-				parts = line.rstrip("\n").split("\t")
-				said = set()
-				for label in parts[2:]:
-					if label:
-						said |= entries_of(label, by)
-				if said:
-					votes.setdefault(parts[0], []).append(said)
-	out = {}
-	for recording, said in votes.items():
-		count = {}
-		for one in said:
-			# A subgenre speaks for its family too.
-			for e in one | {family_of[e] for e in one}:
-				count[e] = count.get(e, 0) + 1
-		agreed = [e for e, n in count.items() if n >= 2]
-		subs = [e for e in agreed if family_of[e] != e]
-		fams = [e for e in agreed if family_of[e] == e]
-		if len(subs) == 1:
-			out[recording] = subs[0], 1.0
-		elif len(fams) == 1:
-			out[recording] = fams[0], 1.0
-		elif len(said) == 1:
-			subs = [e for e in said[0] if family_of[e] != e]
-			fams = {family_of[e] for e in said[0]}
-			if len(subs) == 1:
-				out[recording] = subs[0], 0.5
-			elif len(fams) == 1:
-				out[recording] = fams.pop(), 0.5
-	return out
+def one_agreed(said):
+	"""What two of these sets share, where it is one thing; else what a
+	lone set says, where that is one; and whether two did."""
+	count = {}
+	for one in said:
+		for e in one:
+			count[e] = count.get(e, 0) + 1
+	agreed = [e for e, n in count.items() if n >= 2]
+	if len(agreed) == 1:
+		return agreed[0], True
+	if len(said) == 1 and len(said[0]) == 1:
+		return next(iter(said[0])), False
+	return -1, False
+
+
+class labelled:
+	"""A split's recordings with numbers: `row` in those, the sources' votes
+	for a family and a wide kind, and what is agreed at each level."""
+
+	def __init__(self, data, split, index, tax):
+		said = {}
+		for source in SOURCES:
+			with bz2.open(os.path.join(data, f"acousticbrainz-mediaeval-{source}-{split}.tsv.bz2"), "rt") as f:
+				next(f)
+				for line in f:
+					parts = line.rstrip("\n").split("\t")
+					row = index.get(parts[0].replace("-", ""))
+					if row is not None:
+						said.setdefault(row, []).append([tax.label(label) for label in parts[2:] if label])
+		n = len(said)
+		self.row = np.fromiter(said, dtype=np.int64, count=n)
+		self.families = np.zeros((n, len(tax.families)), np.float32)
+		self.wides = np.zeros((n, len(tax.wides)), np.float32)
+		self.family_votes, self.wide_votes = np.zeros(n, np.int8), np.zeros(n, np.int8)
+		self.family, self.wide, self.entry = (np.full(n, -1, np.int64) for _ in range(3))
+		self.entry_agreed = np.zeros(n, bool)
+		for i, sources in enumerate(said.values()):
+			entries = [e for e in (set().union(*(found for found, _ in one)) for one in sources) if e]
+			families = [{int(tax.family_at[e]) for e in one} for one in entries]
+			wides = [w for w in ({wide for _, wide in one if wide >= 0} for one in sources) if w]
+			for votes, into in ((families, self.families), (wides, self.wides)):
+				for one in votes:
+					for k in one:
+						into[i, k] += 1 / len(one) / len(votes)
+			self.family_votes[i], self.wide_votes[i] = len(families), len(wides)
+			self.family[i], _ = one_agreed(families)
+			self.wide[i], _ = one_agreed(wides)
+			subs = [one for one in ({e for e in one if tax.family_of[e] != e} for one in entries) if one]
+			self.entry[i], self.entry_agreed[i] = one_agreed(subs)
 
 
 def tempo_numbers(bpm):
@@ -112,207 +218,276 @@ def tempo_numbers(bpm):
 	return np.stack([octave, np.sin(2 * np.pi * octave), np.cos(2 * np.pi * octave)], axis=-1).astype(np.float32)
 
 
-MORE = ("replay gain", "dynamic complexity", "onset rate", "danceability")
-
-
-def features(data, quick, tempo, more=()):
+def features(data, quick):
+	"""Each recording's 135 numbers and its tempo's three, and where it is.
+	One without a tempo is left out, rather than taught one."""
 	files = sorted(glob.glob(os.path.join(data, "features", "*.bin")))
 	if quick:
-		files = files[:1]
-	kind = np.dtype([("id", "u1", (16,)), ("x", "<f4", (WIDTH,))])
-	parts = [np.fromfile(f, dtype=kind) for f in files]
-	every = np.concatenate(parts) if parts else np.zeros(0, dtype=kind)
-	import uuid
-	ids = [uuid.UUID(bytes=r.tobytes()).hex for r in every["id"]]
-	x = every["x"]
-	if tempo:
-		# A recording without a tempo is left out, rather than taught one.
-		bpm_of = {}
-		for f in files:
-			for r in np.fromfile(f[: -len(".bin")] + ".bpm", dtype=np.dtype([("id", "u1", (16,)), ("bpm", "<f4")])):
-				bpm_of[uuid.UUID(bytes=r["id"].tobytes()).hex] = float(r["bpm"])
+		files = files[:1] + files[-1:]
+	kind = np.dtype([("id", "V16"), ("x", "<f4", (WIDTH,))])
+	of_bpm = np.dtype([("id", "V16"), ("bpm", "<f4")])
+	numbers, index = [], {}
+	for f in files:
+		every = np.fromfile(f, dtype=kind)
+		bpm_of = {r["id"].tobytes(): float(r["bpm"]) for r in np.fromfile(f[: -len(".bin")] + ".bpm", dtype=of_bpm)}
+		ids = [i.tobytes() for i in every["id"]]
 		keep = np.array([i in bpm_of for i in ids])
-		x = np.concatenate([x[keep], tempo_numbers([bpm_of[i] for i, k in zip(ids, keep) if k])], axis=1)
-		ids = [i for i, k in zip(ids, keep) if k]
-		print(f"{int(keep.sum())} of {len(keep)} with a tempo", flush=True)
-	if more:
-		# To try before snurra measures them (genre_features.py --more).
-		more_of = {}
-		for f in files:
-			for r in np.fromfile(f[: -len(".bin")] + ".more", dtype=np.dtype([("id", "u1", (16,)), ("v", "<f4", (len(MORE),))])):
-				more_of[uuid.UUID(bytes=r["id"].tobytes()).hex] = r["v"][list(more)]
-		keep = np.array([i in more_of for i in ids])
-		x = np.concatenate([x[keep], np.array([more_of[i] for i, k in zip(ids, keep) if k], dtype=np.float32)], axis=1)
-		ids = [i for i, k in zip(ids, keep) if k]
-		print(f"{int(keep.sum())} of {len(keep)} with the {', '.join(MORE[m] for m in more)}", flush=True)
-	return x, {i: n for n, i in enumerate(ids)}
+		numbers.append(np.concatenate([every["x"][keep], tempo_numbers([bpm_of[i] for i in ids if i in bpm_of])], axis=1))
+		for i in ids:
+			if i in bpm_of:
+				index[uuid.UUID(bytes=i).hex] = len(index)
+	return np.concatenate(numbers), index
 
 
-def main():
-	import argparse
-	parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-	parser.add_argument("data")
-	parser.add_argument("target")
-	parser.add_argument("--hidden", type=int, default=64)
-	parser.add_argument("--epochs", type=int, default=6)
-	parser.add_argument("--quick", action="store_true", help="the first feature file alone, a tenth of it kept back to judge by")
-	parser.add_argument("--rare", type=float, default=0.5, help="each example weighed by one over its entry's count to this power: 0 as they come, 1 all entries alike")
-	parser.add_argument("--tempo", action="store_true", help="the tempo too (features/*.bpm, genre_features.py --bpm)")
-	parser.add_argument("--more", default="", help="numbers of genre_features.py --more to try too, by place: 0 ReplayGain, 1 dynamic complexity, 2 onset rate, 3 danceability")
-	parser.add_argument("--collection", help="a collection's own tunes to judge by too: lines of a tag, a tab and the 135 numbers snurra heard"
-	                                         " (the_heard_genres_of_files_named with $SNURRA_GENRE_DUMP)")
-	given = parser.parse_args()
-	data, target, hidden, epochs, quick = given.data, given.target, given.hidden, given.epochs, given.quick
-	nodes, by, family_of = taxonomy()
-	classes = len(nodes)
-	print(f"{classes} entries in the taxonomy, {len(set(family_of))} families", flush=True)
-	more = tuple(int(m) for m in given.more.split(",") if m)
-	x, index = features(data, quick, given.tempo, more)
-	width = x.shape[1]
-	print(f"{len(index)} recordings' numbers", flush=True)
-	sets = {}
-	for split in ("train", "validation"):
-		told = labels(data, split, by, family_of)
-		rows, ys, ws = [], [], []
-		for recording, (entry, weight) in told.items():
-			i = index.get(recording.replace("-", ""))
-			if i is not None:
-				rows.append(i)
-				ys.append(entry)
-				ws.append(weight)
-		sets[split] = (np.array(rows, dtype=np.int64), np.array(ys, dtype=np.int64), np.array(ws, dtype=np.float32))
-		print(f"{split}: {len(told)} labelled by agreement, {len(rows)} of them with numbers", flush=True)
-	if quick and len(sets["validation"][0]) == 0:
-		# One archive alone: a tenth of its own taught kept back to judge by.
-		rows, ys, ws = sets["train"]
-		cut = len(rows) // 10
-		sets["validation"] = (rows[:cut], ys[:cut], ws[:cut])
-		sets["train"] = (rows[cut:], ys[cut:], ws[cut:])
-	train_rows, train_y, train_w = sets["train"]
-	# The rare weighed up: rock has some thirty times house's examples, and
-	# taught as they come it would answer rock. By one over the square root
-	# of an entry's count, the usual middle way between as they come and
-	# all alike.
-	counts = np.bincount(train_y, minlength=classes).astype(np.float32)
-	train_w = train_w * np.maximum(counts[train_y], 1) ** -given.rare
-	train_w = (train_w / train_w.mean()).astype(np.float32)
-	mean = x[train_rows].mean(axis=0)
-	scale = x[train_rows].std(axis=0) + 1e-6
+def softmax(z):
+	p = np.exp(z - z.max(axis=1, keepdims=True))
+	return p / p.sum(axis=1, keepdims=True)
 
-	def scaled(rows):
-		return np.clip((x[rows] - mean) / scale, -4, 4).astype(np.float32)
 
+class network:
+	"""The numbers against their mean and spread, two hidden layers, an
+	output for each entry."""
+
+	def __init__(self, mean, scale, layers):
+		self.mean, self.scale, self.layers = mean, scale, layers
+
+	def scaled(self, x):
+		return np.clip((x - self.mean) / self.scale, -4, 4).astype(np.float32)
+
+	def through(self, x):
+		"""What each layer takes, and what the last one gives."""
+		taken = [x]
+		for k, (w, b) in enumerate(self.layers):
+			x = x @ w.T + b
+			if k + 1 < len(self.layers):
+				x = np.maximum(x, 0)
+			taken.append(x)
+		return taken
+
+	def says(self, x):
+		return np.concatenate([softmax(self.through(self.scaled(x[i:i + 50000]))[-1]) for i in range(0, len(x), 50000)])
+
+
+def rarer(target, weight, power):
+	"""The weights with the rare weighed up, by one over how much there is
+	of each to this power: rock has some twenty times house's examples."""
+	much = np.maximum((target * weight[:, None]).sum(axis=0), 1)
+	weight = weight * (target @ much ** -power)
+	return (weight / weight[weight > 0].mean()).astype(np.float32)
+
+
+def teach(x, told, tax, given):
 	rng = np.random.default_rng(1)
-	w1 = (rng.standard_normal((hidden, width)) * math.sqrt(2 / width)).astype(np.float32)
-	b1 = np.zeros(hidden, np.float32)
-	w2 = (rng.standard_normal((classes, hidden)) * math.sqrt(1 / hidden)).astype(np.float32)
-	b2 = np.zeros(classes, np.float32)
-	params = [w1, b1, w2, b2]
-	m = [np.zeros_like(p) for p in params]
-	v = [np.zeros_like(p) for p in params]
-	step = 0
-	rate, batch = 1e-3, 1024
-	for epoch in range(epochs):
-		order = rng.permutation(len(train_rows))
+	classes = len(tax.names)
+	in_family = np.zeros((len(tax.families), classes), np.float32)
+	in_family[tax.family_at, np.arange(classes)] = 1
+	in_wide = np.zeros((len(tax.wides), classes), np.float32)
+	in_wide[tax.wide_at, np.arange(classes)] = 1
+	# One that speaks alone at half the weight, and one that cannot make up
+	# its mind by what its first choice has.
+	sure = lambda votes, target: np.where(votes >= 2, 1, 0.5) * (votes > 0) * target.max(axis=1)
+	family_weight = rarer(told.families, sure(told.family_votes, told.families), given.rare)
+	wide_weight = rarer(told.wides, sure(told.wide_votes, told.wides), given.rare)
+	entry_weight = np.where(told.entry >= 0, np.where(told.entry_agreed, 1, 0.5), 0).astype(np.float32)
+	entry_weight /= entry_weight[entry_weight > 0].mean()
+	keep = np.flatnonzero((family_weight > 0) | (wide_weight > 0))
+	some = x[np.sort(rng.permutation(told.row[keep])[:300000])]
+	net = network(some.mean(axis=0), some.std(axis=0) + 1e-6, [])
+	taught = net.scaled(x[told.row[keep]])
+	print(f"{len(keep)} taught", flush=True)
+	sizes = [x.shape[1], given.hidden, given.second, classes]
+	for k in range(3):
+		spread = math.sqrt((2 if k < 2 else 1) / sizes[k])
+		net.layers.append([(rng.standard_normal((sizes[k + 1], sizes[k])) * spread).astype(np.float32), np.zeros(sizes[k + 1], np.float32)])
+	m = [[np.zeros_like(p) for p in layer] for layer in net.layers]
+	v = [[np.zeros_like(p) for p in layer] for layer in net.layers]
+	batch, step = 1024, 0
+	steps = given.epochs * math.ceil(len(keep) / batch)
+	for epoch in range(given.epochs):
+		order = rng.permutation(len(keep))
 		took = time.time()
-		loss_sum = 0.0
 		for start in range(0, len(order), batch):
 			pick = order[start:start + batch]
-			xb, yb, wb = scaled(train_rows[pick]), train_y[pick], train_w[pick]
-			h = xb @ w1.T + b1
-			a = np.maximum(h, 0)
-			z = a @ w2.T + b2
-			z -= z.max(axis=1, keepdims=True)
-			p = np.exp(z)
-			p /= p.sum(axis=1, keepdims=True)
-			loss_sum += float(-(np.log(p[np.arange(len(yb)), yb] + 1e-9) * wb).sum())
-			g = p
-			g[np.arange(len(yb)), yb] -= 1
-			g *= (wb / wb.sum())[:, None]
-			grads = [None] * 4
-			grads[2] = g.T @ a
-			grads[3] = g.sum(axis=0)
-			ga = (g @ w2) * (h > 0)
-			grads[0] = ga.T @ xb
-			grads[1] = ga.sum(axis=0)
+			at = keep[pick]
+			taken = net.through(taught[pick])
+			p = softmax(taken[-1])
+			# At each level: what the outputs under what was said should
+			# have been, each its own share of it, against what they were.
+			family = p @ in_family.T
+			g = (p - p * ((told.families[at] / np.maximum(family, 1e-9)) @ in_family)) * family_weight[at][:, None]
+			wide = p @ in_wide.T
+			g += 0.3 * (p - p * ((told.wides[at] / np.maximum(wide, 1e-9)) @ in_wide)) * wide_weight[at][:, None]
+			j = np.flatnonzero(told.entry[at] >= 0)
+			e = told.entry[at[j]]
+			f = tax.family_at[e]
+			within = p[j] * in_family[f] / np.maximum(family[j, f], 1e-9)[:, None]
+			within[np.arange(len(j)), e] -= 1
+			g[j] += 0.3 * within * entry_weight[at[j]][:, None]
+			g /= len(pick)
 			step += 1
-			for k in range(4):
-				m[k] = 0.9 * m[k] + 0.1 * grads[k]
-				v[k] = 0.999 * v[k] + 0.001 * grads[k] * grads[k]
-				params[k] -= rate * (m[k] / (1 - 0.9 ** step)) / (np.sqrt(v[k] / (1 - 0.999 ** step)) + 1e-8)
-		print(f"epoch {epoch + 1}: loss {loss_sum / max(1, train_w.sum()):.3f}, {time.time() - took:.0f} s", flush=True)
+			rate = 0.5e-3 * (1 + math.cos(math.pi * step / steps))
+			for k in (2, 1, 0):
+				grads = g.T @ taken[k], g.sum(axis=0)
+				if k > 0:
+					g = (g @ net.layers[k][0]) * (taken[k] > 0)
+				for n in (0, 1):
+					m[k][n] += 0.1 * (grads[n] - m[k][n])
+					v[k][n] += 0.001 * (grads[n] * grads[n] - v[k][n])
+					net.layers[k][n] -= rate * (m[k][n] / (1 - 0.9 ** step)) / (np.sqrt(v[k][n] / (1 - 0.999 ** step)) + 1e-8)
+		print(f"pass {epoch + 1}: {time.time() - took:.0f} s", flush=True)
+	return net
 
-	fam = np.array(family_of)
-	families = sorted(set(family_of))
 
-	def judge(what, numbers, ys):
-		"""How often the family is right, and where it is sure."""
-		z = np.maximum(np.clip((numbers - mean) / scale, -4, 4) @ w1.T + b1, 0) @ w2.T + b2
-		z -= z.max(axis=1, keepdims=True)
-		p = np.exp(z)
-		p /= p.sum(axis=1, keepdims=True)
-		fp = np.stack([p[:, fam == f].sum(axis=1) for f in families], axis=1)
-		best = np.array(families)[fp.argmax(axis=1)]
-		right = best == fam[ys]
-		print(f"{what}: {len(ys)} recordings; the family right {100 * right.mean():.1f}%")
-		sure = np.sort(fp, axis=1)
-		margin = sure[:, -1] - sure[:, -2]
-		for least in (0.2, 0.4, 0.6):
-			named = margin >= least
-			if named.any():
-				print(f"  where the family stands {least} above the next: {100 * named.mean():.0f}% named, {100 * right[named].mean():.1f}% right")
-		is_sub = fam[ys] != ys
-		if is_sub.any():
-			sub_right = p[is_sub].argmax(axis=1) == ys[is_sub]
-			print(f"  subgenres given: {is_sub.sum()}, the entry right {100 * sub_right.mean():.1f}%")
+def summed(p, at):
+	"""The entries' probabilities summed to the level `at` places them in."""
+	out = np.zeros((len(p), int(at.max()) + 1), np.float32)
+	for e, k in enumerate(at):
+		out[:, k] += p[:, e]
+	return out
 
-	# Judged on what it was not taught.
-	rows, ys, ws = sets["validation"]
-	judge("validation", x[rows], ys)
-	if given.collection:
-		# A tag names its entry where all it names is of one family; the
-		# tags are weak (project.md #genre), so this is agreement with them.
-		numbers, ys = [], []
-		# Lines of a tag, the tempo snurra's beats found (0 none) and the 135.
-		for line in open(given.collection):
-			fields = line.rstrip("\n").split("\t")
-			if len(fields) != 3:
-				continue
-			found = entries_of(fields[0], by)
-			if not found or len({family_of[e] for e in found}) > 1:
-				continue
-			values = [float(v) for v in fields[2].split()]
-			if len(values) != WIDTH:
-				continue
-			if given.tempo:
-				bpm = float(fields[1])
-				values += list(tempo_numbers(bpm)) if 30 < bpm < 300 else list(mean[WIDTH:WIDTH + 3])
-			values += list(mean[len(values):])   # what the collection has not, as the taught's mean
-			numbers.append(values)
-			ys.append(min(found))
-		if ys:
-			judge("collection", np.array(numbers), np.array(ys))
-	if more:
-		print(f"{target} not written: snurra does not measure the {', '.join(MORE[m] for m in more)} yet")
+
+def answers(p):
+	"""Each one's likeliest, and by how much over the next."""
+	two = np.sort(p, axis=1)[:, -2:]
+	return p.argmax(axis=1), two[:, 1] - two[:, 0]
+
+
+def margin_for(margin, right, least_right, fewest=40):
+	"""The least margin from which `least_right` of the answers are right;
+	9, never, where there is none with `fewest` answers to tell by."""
+	order = np.argsort(-margin)
+	of = np.cumsum(right[order]) / np.arange(1, len(order) + 1)
+	good = np.flatnonzero((of >= least_right) & (np.arange(1, len(order) + 1) >= fewest))
+	return float(margin[order[good[-1]]]) if len(good) else 9.0
+
+
+def margins(p, truth, least_right, each):
+	"""That margin for every answer there is: its own, or one for all."""
+	best, margin = answers(p)
+	right = best == truth
+	if not each:
+		return np.full(p.shape[1], margin_for(margin, right, least_right))
+	return np.array([margin_for(margin[best == k], right[best == k], least_right) for k in range(p.shape[1])])
+
+
+def judge(what, p, truth, given_from=None, names=None):
+	"""How often it is right: made to answer, the mean of each truth's own,
+	and what it names of its own accord from the margins given."""
+	best, margin = answers(p)
+	right = best == truth
+	each = [right[truth == k].mean() for k in range(p.shape[1]) if (truth == k).sum() >= 50]
+	line = f"{what}: {len(truth)}; made to answer {100 * right.mean():.1f}% right, their mean {100 * np.mean(each):.1f}%"
+	at = margin_for(margin, right, 0.9)
+	line += f"; 90% right from {at:.2f} over the next, {100 * (margin >= at).mean():.1f}% of them"
+	if given_from is not None:
+		named = margin >= given_from[best]
+		line += f"; named by its margins {100 * named.mean():.1f}%, {100 * right[named].mean():.1f}% right"
+	print(line, flush=True)
+	if names:
+		for k in range(p.shape[1]):
+			mine = (margin >= given_from[k]) & (best == k)
+			said = f"named {mine.sum()}, {100 * right[mine].mean():.0f}% right" if mine.any() else "never named"
+			print(f"  {names[k]}: {(truth == k).sum()}, {said}")
+
+
+def judge_store(path, net, tax, wide_from, family_from):
+	"""The same on a collection's own tunes, from what its scans kept: the
+	tags are weak (project.md #genre), so this is agreement with them."""
+	store = sqlite3.connect(path)
+	tags = {p: json.loads(d).get("genre", "") for p, d in store.execute("SELECT path, data FROM tags")}
+	numbers, families, wides = [], [], []
+	for p, d in store.execute("SELECT path, data FROM scans"):
+		kept = json.loads(d)
+		bands = kept.get("year", {}).get("value", {}).get("bands", [])
+		tag = tags.get(p, "")
+		found = {int(tax.family_at[e]) for e in tax.tag(tag)}
+		electronic = letters(tag) in ("electronic", "dance", "club", "dancefloor")
+		if len(bands) != WIDTH or (len(found) != 1 and not electronic):
+			continue
+		bpm = kept.get("beats", {}).get("value", {}).get("bpm") or 0
+		numbers.append(np.concatenate([bands, tempo_numbers(bpm) if 30 < bpm < 300 else net.mean[WIDTH:]]))
+		families.append(-1 if electronic else found.pop())
+		wides.append(tax.wides.index("Electronic") if electronic else int(tax.wide_at[tax.families[families[-1]]]))
+	if not numbers:
 		return
+	p, families, wides = net.says(np.array(numbers, np.float32)), np.array(families), np.array(wides)
+	judge("the collection's wide kinds", summed(p, tax.wide_at), wides, wide_from)
+	judge("the collection's families", summed(p, tax.family_at)[families >= 0], families[families >= 0], family_from)
+
+
+def write(target, net, tax, wide_from, family_from):
+	(first, second, last) = net.layers
 	with open(target, "w") as out:
 		out.write("/* The network genre.cpp asks, as taught (project.md #genre): made by\n * tool/genre_train.py, not written. */\n")
-		out.write(f"constexpr int GENRE_BANDS = {BANDS}, GENRE_TEMPO = {int(given.tempo)}, GENRE_HIDDEN = {hidden}, GENRE_CLASSES = {classes};\n")
-		out.write("constexpr const char *GENRE_NAMES[GENRE_CLASSES] = {\n" + ",\n".join(f'\t"{n[1]}"' for n in nodes) + "\n};\n")
+		out.write(f"constexpr int GENRE_BANDS = {BANDS}, GENRE_TEMPO = 1, GENRE_HIDDEN = {len(first[1])}, GENRE_SECOND = {len(second[1])}, GENRE_CLASSES = {len(tax.names)};\n")
+		out.write("constexpr const char *GENRE_NAMES[GENRE_CLASSES] = {\n" + ",\n".join(f'\t"{n}"' for n in tax.names) + "\n};\n")
+		out.write("/* From how much over the next each is named; 9 never. */\n")
+		out.write("struct genre_margin {\n\tconst char *name;\n\tdouble from;\n};\n")
+		out.write("constexpr genre_margin GENRE_WIDE_FROM[] = {\n" + "".join(f'\t{{ "{n}", {m:.3f} }},\n' for n, m in zip(tax.wides, wide_from)) + "};\n")
+		out.write(f"constexpr double GENRE_FAMILY_FROM = {family_from[0]:.3f};\n")
 
 		def array(name, values):
 			out.write(f"constexpr float {name}[{len(values)}] = {{\n")
 			for i in range(0, len(values), 12):
-				out.write("\t" + ", ".join(f"{float(x):.4g}f" for x in values[i:i + 12]) + ",\n")
+				out.write("\t" + ",".join(f"{float(x):.3g}f" if "." in f"{float(x):.3g}" or "e" in f"{float(x):.3g}" else f"{float(x):.3g}.f" for x in values[i:i + 12]) + ",\n")
 			out.write("};\n")
 
-		array("GENRE_MEAN", mean)
-		array("GENRE_SCALE", scale)
-		array("GENRE_IN", w1.ravel())
-		array("GENRE_IN_BIAS", b1)
-		array("GENRE_OUT", w2.ravel())
-		array("GENRE_OUT_BIAS", b2)
+		array("GENRE_MEAN", net.mean)
+		array("GENRE_SCALE", net.scale)
+		for name, (weights, bias) in (("GENRE_IN", first), ("GENRE_MID", second), ("GENRE_OUT", last)):
+			array(name, weights.ravel())
+			array(name + "_BIAS", bias)
 	print(f"written to {target}")
+
+
+def read(target, tax):
+	"""A network as written, to judge it as snurra has it."""
+	text = open(target).read()
+	of = {name: np.array([float(v.rstrip("f")) for v in body.replace("\n", " ").split(",") if v.strip()], np.float32)
+	      for name, body in re.findall(r"constexpr float (\w+)\[\d+\] = \{(.*?)\};", text, re.S)}
+	layers = [[of[n].reshape(len(of[n + "_BIAS"]), -1), of[n + "_BIAS"]] for n in ("GENRE_IN", "GENRE_MID", "GENRE_OUT") if n in of]
+	return network(of["GENRE_MEAN"], of["GENRE_SCALE"], layers)
+
+
+def main():
+	parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+	parser.add_argument("data")
+	parser.add_argument("target")
+	parser.add_argument("--hidden", type=int, default=256)
+	parser.add_argument("--second", type=int, default=64)
+	parser.add_argument("--epochs", type=int, default=10)
+	parser.add_argument("--rare", type=float, default=0.5, help="each example weighed by one over how many there are of its kind to this power: 0 as they come, 1 all alike")
+	parser.add_argument("--quick", action="store_true", help="the first and last feature files alone, to see that it runs")
+	parser.add_argument("--judge", action="store_true", help="teach nothing: judge the network OUT.inc holds")
+	parser.add_argument("--margins", action="store_true", help="as --judge, and the margins found written into OUT.inc")
+	parser.add_argument("--store", help="a collection to judge by too: a COPY of its snurra.db (with its -wal), whose scans keep the numbers heard")
+	given = parser.parse_args()
+	tax = taxonomy_read()
+	print(f"{len(tax.names)} entries in the taxonomy, {len(tax.families)} families, {len(tax.wides)} wide kinds", flush=True)
+	x, index = features(given.data, given.quick)
+	print(f"{len(index)} recordings' numbers", flush=True)
+	held = labelled(given.data, "validation", index, tax)
+	net = read(given.target, tax) if given.judge or given.margins else teach(x, labelled(given.data, "train", index, tax), tax, given)
+	p = net.says(x[held.row])
+	family, wide = summed(p, tax.family_at), summed(p, tax.wide_at)
+	f, w = held.family >= 0, held.wide >= 0
+	# Found on the one half of what is held back and judged on the other,
+	# then on all of it for snurra.
+	half = np.random.default_rng(5).random(len(p)) < 0.5
+	for what, q, known, truth, least_right, each, names in (("wide kind", wide, w, held.wide, WIDE_RIGHT, True, tax.wides), ("family", family, f, held.family, FAMILY_RIGHT, False, [tax.names[i] for i in tax.families])):
+		a, b = known & half, known & ~half
+		judge(what, q[b], truth[b], margins(q[a], truth[a], least_right, each), names)
+	electronic = f & (tax.wide_at[np.array(tax.families)[held.family]] == tax.wides.index("Electronic"))
+	judge("electronic families", family[electronic], held.family[electronic])
+	s = held.entry >= 0
+	e = held.entry[s]
+	inside = np.where(tax.family_at[None, :] == tax.family_at[e][:, None], p[s], 0)
+	print(f"subgenres: {len(e)}; right within their family {100 * (inside.argmax(axis=1) == e).mean():.1f}%")
+	wide_from, family_from = margins(wide[w], held.wide[w], WIDE_RIGHT, True), margins(family[f], held.family[f], FAMILY_RIGHT, False)
+	if given.store:
+		judge_store(given.store, net, tax, wide_from, family_from)
+	if not given.judge:
+		write(given.target, net, tax, wide_from, family_from)
 
 
 if __name__ == "__main__":

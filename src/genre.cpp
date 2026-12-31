@@ -243,6 +243,19 @@ const std::map<QString, QString> KINDS = {
 	{ "free club music", "electronic" }, { "rave", "electronic" },       { "urban", "urban" },                    { "instrumental", "quiet" },
 };
 
+/* The families of a wide kind, as Discogs' top genres have them; one not
+ * here is a kind of its own. tool/genre_train.py reads these too. */
+struct wide_kind {
+	const char *wide, *family;
+};
+constexpr wide_kind WIDE_KINDS[] = {
+	{ "Electronic", "House" },         { "Electronic", "Techno" },     { "Electronic", "Trance" },    { "Electronic", "Breakbeat" },
+	{ "Electronic", "Drum and Bass" }, { "Electronic", "UK Garage" },  { "Electronic", "Dubstep" },   { "Electronic", "Bass Music" },
+	{ "Electronic", "Hardcore" },      { "Electronic", "Downtempo" },  { "Electronic", "Ambient" },   { "Electronic", "Electronica" },
+	{ "Electronic", "Synth" },         { "Soul and Funk", "Disco" },   { "Soul and Funk", "Funk" },   { "Soul and Funk", "Soul" },
+	{ "Soul and Funk", "R&B" },        { "Folk and World", "Folk" },   { "Folk and World", "World" },
+};
+
 QString plain(const QString &tag) {
 	QString said = tag.toLower().trimmed();
 	said.replace(QRegularExpression(QStringLiteral("\\s+")), QStringLiteral(" "));
@@ -291,6 +304,14 @@ int snurra_genre_of_tag(const QString &tag) {
 		if (auto found = all.find(part); found != all.end())
 			if (best < 0 || family_of(best) == best) best = found->second;
 	return best;
+}
+
+QString snurra_genre_wide(int genre) {
+	if (genre < 0 || genre >= int(GENRES.size())) return {};
+	const QLatin1String family(GENRES[size_t(genre)].family);
+	for (const wide_kind &one : WIDE_KINDS)
+		if (family == QLatin1String(one.family)) return QString::fromLatin1(one.wide);
+	return family;
 }
 
 snurra_genre_found snurra_find_genre(const snurra_heard_traits &heard) {
@@ -404,8 +425,42 @@ snurra_genre_found snurra_find_genre(const snurra_heard_traits &heard) {
 }
 
 namespace {
-#include "genre_weights.inc"   /* GENRE_BANDS, _TEMPO, _HIDDEN, _CLASSES, _NAMES; _MEAN, _SCALE; _IN, _IN_BIAS; _OUT, _OUT_BIAS */
+/* GENRE_BANDS, _TEMPO, _HIDDEN, _SECOND, _CLASSES, _NAMES; _MEAN, _SCALE; _IN,
+ * _MID, _OUT and each one's _BIAS; _WIDE_FROM, _FAMILY_FROM. */
+#include "genre_weights.inc"
 static_assert(GENRE_BANDS * 5 == int(std::tuple_size<decltype(snurra_bands_heard::raw)>::value), "the genre's network hears what the year's pass gives");
+
+/* From how much over the next this wide kind is named (genre_train.py). */
+double wide_from(const QString &wide) {
+	for (const genre_margin &one : GENRE_WIDE_FROM)
+		if (wide == QLatin1String(one.name)) return one.from;
+	return 9;
+}
+
+/* A layer of the network: what each of `out` makes of the `in` numbers. */
+template <int out, int in> void through(const float (&weights)[out * in], const float (&bias)[out], const double (&given)[in], double (&made)[out]) {
+	for (int o = 0; o < out; ++o) {
+		double v = double(bias[o]);
+		for (int i = 0; i < in; ++i) v += double(weights[o * in + i]) * given[i];
+		made[o] = v;
+	}
+}
+
+/* The likeliest of some, and by how much over the next. */
+template <typename key> std::pair<key, double> stands_out(const std::map<key, double> &some, const key &none) {
+	key best = none;
+	double first = 0, second = 0;
+	for (const auto &[one, p] : some) {
+		if (p > first) {
+			second = first;
+			first = p;
+			best = one;
+		} else if (p > second) {
+			second = p;
+		}
+	}
+	return { best, first - second };
+}
 }
 
 snurra_genre_found snurra_genre_of_bands(const snurra_bands_heard &bands, double bpm) {
@@ -439,52 +494,54 @@ snurra_genre_found snurra_genre_of_bands(const snurra_bands_heard &bands, double
 			for (int i = at; i < WIDTH; ++i) given[i] = GENRE_MEAN[i];
 		}
 	}
-	float heard[WIDTH];
-	for (int i = 0; i < WIDTH; ++i) heard[i] = float(std::clamp((given[i] - GENRE_MEAN[i]) / GENRE_SCALE[i], -4.0, 4.0));
+	double heard[WIDTH];
+	for (int i = 0; i < WIDTH; ++i) heard[i] = std::clamp((given[i] - double(GENRE_MEAN[i])) / double(GENRE_SCALE[i]), -4.0, 4.0);
 	if (genre_log().isDebugEnabled()) {
 		QString seen;
 		for (int i = 0; i < WIDTH; ++i) seen += QString::number(heard[i], 'f', 1) + QLatin1Char(' ');
 		qCDebug(genre_log, "the numbers heard against the taught: %s", qUtf8Printable(seen));
 	}
-	std::vector<double> said(GENRE_CLASSES, 0.0);
-	for (int h = 0; h < GENRE_HIDDEN; ++h) {
-		double v = GENRE_IN_BIAS[h];
-		for (int i = 0; i < WIDTH; ++i) v += double(GENRE_IN[h * WIDTH + i]) * heard[i];
-		if (v <= 0) continue;
-		for (int c = 0; c < GENRE_CLASSES; ++c) said[size_t(c)] += v * double(GENRE_OUT[c * GENRE_HIDDEN + h]);
-	}
-	double top = -1e300;
-	for (int c = 0; c < GENRE_CLASSES; ++c) top = std::max(top, said[size_t(c)] += GENRE_OUT_BIAS[c]);
+	double hidden[GENRE_HIDDEN], second[GENRE_SECOND], said[GENRE_CLASSES];
+	through<GENRE_HIDDEN, WIDTH>(GENRE_IN, GENRE_IN_BIAS, heard, hidden);
+	for (double &v : hidden) v = std::max(v, 0.0);
+	through<GENRE_SECOND, GENRE_HIDDEN>(GENRE_MID, GENRE_MID_BIAS, hidden, second);
+	for (double &v : second) v = std::max(v, 0.0);
+	through<GENRE_CLASSES, GENRE_SECOND>(GENRE_OUT, GENRE_OUT_BIAS, second, said);
+	const double top = *std::max_element(std::begin(said), std::end(said));
 	double all = 0;
 	for (double &v : said) all += v = std::exp(v - top);
+	/* A family is all of its entries, and a wide kind all of its families. */
 	std::map<int, double> families;
+	std::map<QString, double> wides;
 	for (int c = 0; c < GENRE_CLASSES; ++c) {
-		said[size_t(c)] /= all;
-		if (entry_of[size_t(c)] >= 0) families[family_of(entry_of[size_t(c)])] += said[size_t(c)];
+		said[c] /= all;
+		const int e = entry_of[size_t(c)];
+		if (e < 0) continue;
+		families[family_of(e)] += said[c];
+		wides[snurra_genre_wide(e)] += said[c];
 	}
-	int best = -1;
-	double first = 0, second = 0;
-	for (const auto &[f, p] : families) {
-		if (p > first) {
-			second = first;
-			first = p;
-			best = f;
-		} else if (p > second) {
-			second = p;
-		}
-	}
+	const auto [best, family_over] = stands_out(families, -1);
+	const auto [wide, wide_over] = stands_out(wides, QString());
 	found.likeliest = best;
-	if (best < 0 || first - second < 0.4) {
-		found.why = QStringLiteral("heard as no one family: %1 by %2").arg(best >= 0 ? QLatin1String(GENRES[size_t(best)].name) : QLatin1String("-")).arg(first - second, 0, 'f', 2);
+	const QString named = best >= 0 ? QString::fromLatin1(GENRES[size_t(best)].name) : QStringLiteral("-");
+	const bool family_known = best >= 0 && family_over >= GENRE_FAMILY_FROM && snurra_genre_wide(best) == wide;
+	if (family_known || wide_over >= wide_from(wide)) {
+		found.wide = wide;
+		found.wide_sure = wide_over;
+	}
+	if (!family_known) {
+		found.why = found.wide.isEmpty() ? QStringLiteral("heard as no one family: %1 by %2, nor one wide kind: %3 by %4").arg(named).arg(family_over, 0, 'f', 2).arg(wide).arg(wide_over, 0, 'f', 2)
+		                                 : QStringLiteral("heard as %1, %2 over the next, but no one family of it: %3 by %4").arg(wide).arg(wide_over, 0, 'f', 2).arg(named).arg(family_over, 0, 'f', 2);
+		qCDebug(genre_log, "%s", qUtf8Printable(found.why));
 		return found;
 	}
 	found.family = found.genre = best;
-	found.sure = first - second;
+	found.sure = family_over;
 	for (int c = 0; c < GENRE_CLASSES; ++c) {
 		const int e = entry_of[size_t(c)];
-		if (e >= 0 && e != best && family_of(e) == best && said[size_t(c)] > 0.5 * first) found.genre = e;
+		if (e >= 0 && e != best && family_of(e) == best && said[c] > 0.5 * families[best]) found.genre = e;
 	}
-	found.why = QStringLiteral("heard as %1, %2 of it, %3 over the next").arg(QLatin1String(GENRES[size_t(found.genre)].name)).arg(first, 0, 'f', 2).arg(first - second, 0, 'f', 2);
+	found.why = QStringLiteral("heard as %1, %2 of it, %3 over the next; %4 by %5").arg(QLatin1String(GENRES[size_t(found.genre)].name)).arg(families[best], 0, 'f', 2).arg(family_over, 0, 'f', 2).arg(wide).arg(wide_over, 0, 'f', 2);
 	qCDebug(genre_log, "%s", qUtf8Printable(found.why));
 	return found;
 }

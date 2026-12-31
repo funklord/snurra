@@ -63,6 +63,11 @@ struct snurra_genre_found {
 	int family = -1;       /* its family's own entry */
 	int likeliest = -1;    /* the family that fits best, named or not: "perhaps" */
 	double sure = 0;       /* by how much over the next, in nats: 1 is some three to one */
+	/* The network's alone: the wide kind heard ("Electronic"), "" where none
+	 * stands out, and by how much over the next. Named wherever a family is,
+	 * and often where none is: the surest there is to say. */
+	QString wide;
+	double wide_sure = 0;
 	QString why;           /* what decided it, for a tooltip */
 };
 snurra_genre_found snurra_find_genre(const snurra_heard_traits &heard);
@@ -70,12 +75,20 @@ snurra_genre_found snurra_find_genre(const snurra_heard_traits &heard);
 /*
  * The genre heard, as the year is (year.h, project.md #genre): the Bark
  * bands put through a network taught on the AcousticBrainz Genre dataset
- * by what its sources -- Discogs, Last.fm, tagtraum -- agree on. A family
- * named where its probability stands 0.4 above the next family's (on the
- * dataset's own recordings, right some nine times in ten); a subgenre of
- * it where it holds over half the family's. `sure` is that margin.
+ * by what its sources -- Discogs, Last.fm, tagtraum -- say of it. Three
+ * answers, each weaker than the one before (the holder, 2026-12-31: "We
+ * should try to be more certain for top genres and then subgenres can be
+ * slightly weaker"): the wide kind, as Discogs' top genres are; a family
+ * of it; a subgenre of that where it holds over half the family's. Each
+ * of the first two is named where its probability stands so far above the
+ * next one's that the dataset's own recordings were right as often as
+ * tool/genre_train.py was asked for; `sure` and `wide_sure` are those
+ * margins.
  */
-constexpr int SNURRA_GENRE_VERSION = 3;   /* 3: where it moves within a track, its parts (year.h) */
+constexpr int SNURRA_GENRE_VERSION = 4;   /* 4: the wide kind, and the network taught again */
+/* The wide kind a genre is of: "Electronic" for House and all its
+ * subgenres, a family's own name where it is a kind of its own. */
+QString snurra_genre_wide(int genre);
 struct snurra_bands_heard;
 /* `bpm` the beats' tempo, where the network was taught one; 0 unknown. */
 snurra_genre_found snurra_genre_of_bands(const snurra_bands_heard &heard, double bpm = 0);
