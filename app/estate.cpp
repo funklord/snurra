@@ -5,6 +5,7 @@
 #include <QTemporaryFile>
 #include <QElapsedTimer>
 #include <QHash>
+#include <QLoggingCategory>
 #include <QPointer>
 #include <QTimer>
 
@@ -14,6 +15,8 @@
 
 #include "snurra/fingerprint.h"
 #include "snurra/library.h"
+
+Q_LOGGING_CATEGORY(estate_log, "snurra.estate", QtInfoMsg)
 
 QByteArray snurra_estate_socket() {
 	const QByteArray set = qgetenv("SNURRA_FUZZNET_SOCKET");
@@ -114,6 +117,7 @@ int64_t snurra_estate_bytes::read(int64_t offset, uint8_t *out, int64_t n) {
 	const uint16_t want = uint16_t(std::min<int64_t>(n, FZN_RPC_LIBRARY_PLAY_MAX_SLICE));
 	if (fzn_rpc_library_play(&m_call, m_root, uint64_t(offset), want, m_reply.get()) != FZN_RPC_OK) {
 		m_error = QString::fromUtf8(m_call.error);
+		if (m_refused && m_asked.elapsed() > 1000) fetch_wanted();
 		return 0;
 	}
 	m_error.clear();
@@ -137,7 +141,20 @@ void snurra_estate_bytes::want(int64_t offset) {
 	std::lock_guard<std::mutex> hold(m_lock);
 	if (offset == m_wanted) return;
 	m_wanted = offset;
-	if (fzn_rpc_blob_fetch_at(&m_call, m_root, uint64_t(offset)) == FZN_RPC_OK) m_wants++;
+	fetch_wanted();
+}
+
+/* The fetch told to begin at m_wanted; under m_lock. Refused, it is asked
+ * again as the reader comes back (read), which itself says what it wants
+ * only once: a host just joined knows a tune's name a round, a minute,
+ * before where its bytes are, and refuses until then. */
+void snurra_estate_bytes::fetch_wanted() {
+	m_asked.start();
+	const bool had = m_refused;
+	m_refused = fzn_rpc_blob_fetch_at(&m_call, m_root, uint64_t(m_wanted)) != FZN_RPC_OK;
+	if (!m_refused) m_wants++;
+	if (m_refused && !had) qCInfo(estate_log, "a tune cannot be fetched yet, and is asked for again: %s", m_call.error);
+	else if (had && !m_refused) qCInfo(estate_log, "a tune asked for again is fetched");
 }
 
 QString snurra_estate_title(const QString &name) {

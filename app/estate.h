@@ -2,6 +2,7 @@
 #define SNURRA_ESTATE_H
 
 #include <QByteArray>
+#include <QElapsedTimer>
 #include <QString>
 
 #include <atomic>
@@ -96,12 +97,15 @@ private:
 	std::atomic<int64_t> m_playable{ 0 };
 	std::atomic<bool> m_complete{ false };
 	int64_t m_wanted = -1;
+	bool m_refused = false;    /* the node would not fetch from there, yet */
+	QElapsedTimer m_asked;     /* since it was told to */
 	QString m_error;
 	bool m_begun = false;
 	std::atomic<int> m_wants{ 0 };
 	std::atomic<int> m_told{ 0 };
 	std::atomic<int> m_missing{ 0 };   /* told where bytes were not here */
 	void took(const fzn_rpc_library_play_resp_t &reply);
+	void fetch_wanted();
 };
 
 /* A "fuzznet:ROOT"'s catalogued name, asked of the node once; empty for
