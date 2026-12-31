@@ -1697,7 +1697,7 @@ void embed_test::a_follower_reads_the_track_a_players_deck_sounds() {
  * heard 3 dB over it, and a quiet one is passed over.
  */
 void embed_test::the_followers_keep_to_their_deck_as_another_comes_level() {
-#ifdef CONFIG_SNURRA_DJ
+#if defined(CONFIG_SNURRA_DJ) && defined(CONFIG_SNURRA_FOLLOWERS)
 	QTemporaryDir dir;
 	snurra_node node;
 	snurra_tile *tiles[2] = {};

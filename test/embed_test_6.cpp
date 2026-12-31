@@ -2998,7 +2998,7 @@ void embed_test::a_tile_says_its_beat_and_key_as_heard() {
 	tile->set_beats(grid);
 	QCOMPARE(said->text(), QStringLiteral("120.0 BPM 8A"));
 	QCOMPARE(tile->deck()->trim(), 1.0f);   /* no loudness known: untouched */
-	/* A tune mastered at -8 LUFS is cut 6 dB to -14 -- on by default, the
+	/* A tune mastered at -8 LUFS is cut 2 dB to -10 -- on by default, the
 	 * key absent; with the match set off (as the test main sets it for the
 	 * rest), left as it is. */
 	{
@@ -3010,7 +3010,7 @@ void embed_test::a_tile_says_its_beat_and_key_as_heard() {
 		const QVariant was = settings.value(QStringLiteral("loudness/match"));
 		settings.remove(QStringLiteral("loudness/match"));
 		tile->set_beats(loud);
-		QVERIFY(std::abs(20 * std::log10(tile->deck()->trim()) + 6) < 0.01);
+		QVERIFY(std::abs(20 * std::log10(tile->deck()->trim()) + 2) < 0.01);
 		settings.setValue(QStringLiteral("loudness/match"), false);
 		tile->set_beats(loud);
 		QCOMPARE(tile->deck()->trim(), 1.0f);

@@ -780,6 +780,7 @@ void embed_test::the_screen_mixes_the_films_as_they_are_heard() {
  * larger, to measure (3840x2160); small, the suite's.
  */
 void embed_test::four_decks_films_keep_their_pace() {
+#ifdef CONFIG_SNURRA_LYRICS
 	const QString ffmpeg = QStandardPaths::findExecutable(QStringLiteral("ffmpeg"));
 	if (ffmpeg.isEmpty()) QSKIP("no ffmpeg");
 	const QString size = qEnvironmentVariableIsSet("SNURRA_FOUR_DECKS_SIZE") ? qEnvironmentVariable("SNURRA_FOUR_DECKS_SIZE") : QStringLiteral("640x360");
@@ -865,6 +866,9 @@ void embed_test::four_decks_films_keep_their_pace() {
 	      (used_s() - began_s) / (double(clock.elapsed()) / 1000.0));
 	QVERIFY2(smooth, qPrintable(said));
 	for (snurra_tile *deck : decks) deck->set_playing(false);
+#else
+	QSKIP("built without the screen for the room (CONFIG_SNURRA_LYRICS)");
+#endif
 }
 
 /*

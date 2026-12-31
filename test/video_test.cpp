@@ -1319,9 +1319,14 @@ void video_test::an_hls_stream_plays_and_seeks() {
 		for (int n; (n = source->read(block.data(), 4096)) > 0;)
 			for (int i = 0; i < n; ++i) left.push_back(block[size_t(2 * i)]);
 	}));
+	/* Counted from well under to well over: in the near silence the encoder
+	 * begins with, what rounding leaves crosses nothing over and over. */
 	int crossings = 0;
-	for (size_t i = 1; i < left.size(); ++i)
-		if (left[i - 1] < 0 && left[i] >= 0) ++crossings;
+	bool under = false;
+	for (float one : left) {
+		if (under && one > 0.01f) ++crossings;
+		under = one < -0.01f || (under && one <= 0.01f);
+	}
 	const double hz = left.empty() ? 0 : crossings * double(RATE) / double(left.size());
 	qInfo("%s: read %zu frames, %.1f Hz, %d requests served", qPrintable(format), left.size(), hz, server.served());
 	QVERIFY2(std::abs(double(left.size()) - 6 * RATE) < RATE / 5, qPrintable(QString::number(left.size())));

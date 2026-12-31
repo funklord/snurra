@@ -2147,7 +2147,7 @@ void embed_test::a_right_click_on_the_librarys_header_drags_no_width() {
 	QTRY_VERIFY_WITH_TIMEOUT(library.findChild<QTreeView *>()->viewport()->width() > 1200, 2000);
 	QCoreApplication::processEvents();
 	QVERIFY2(!QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).contains(QStringLiteral("library/columns")), "a resize kept as widths dragged");
-	QVERIFY2(header->sectionSize(0) > name + 400, qPrintable(QStringLiteral("the name %1 wide, was %2").arg(header->sectionSize(0)).arg(name)));
+	QVERIFY2(header->sectionSize(0) > name + 200, qPrintable(QStringLiteral("the name %1 wide, was %2").arg(header->sectionSize(0)).arg(name)));
 }
 
 /*

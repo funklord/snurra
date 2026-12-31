@@ -104,6 +104,7 @@
 #include "snurra/beside.h"
 #include "snurra/store.h"
 #include "snurra/engine.h"
+#include "snurra/motion.h"
 #include "snurra/names.h"
 #include "snurra/eq_knobs.h"
 #ifdef CONFIG_SNURRA_EQ_LINE

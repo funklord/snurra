@@ -210,7 +210,7 @@ void codec_test::every_codec_keeps_time_data() {
 		{ "opus-youtube", "webm", { "-c:a", "libopus", "-b:a", "128k", "-bsf:a", "setts=ts=if(eq(N\\,0)\\,0\\,TS+360)" }, true },
 		{ "aac-mka", "mka", { "-c:a", "aac", "-b:a", "192k" }, false },   /* its priming stays */
 		{ "mp3-mka", "mka", { "-c:a", "libmp3lame", "-b:a", "192k" }, false },
-		{ "mp2", "mp2", { "-c:a", "mp2", "-b:a", "256k" }, false, 2.0 / 32768 },   /* raw: no word of either */
+		{ "mp2", "mp2", { "-c:a", "mp2", "-b:a", "256k" }, false, 3.0 / 32768 },   /* raw: no word of either; rounded in 16 bits, and that spread by the resampler */
 		{ "ac3", "ac3", { "-c:a", "ac3", "-b:a", "256k" }, false, 2.0 / 32768 },
 	};
 	for (const codec_t &codec : codecs) {

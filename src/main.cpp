@@ -26,6 +26,7 @@
 #include <QScreen>
 #include <QSocketNotifier>
 #include <QTimer>
+#include <QWindow>
 
 #include <condition_variable>
 #include <cerrno>
@@ -66,7 +67,6 @@
 #include "snurra/wire.h"
 #ifdef CONFIG_SNURRA_LYRICS
 #include <QEventLoop>
-#include <QWindow>
 #include "snurra/lyrics.h"
 #include "snurra/lyrics_maker.h"
 #endif

@@ -17,6 +17,11 @@
 #include <vector>
 
 #include <sys/resource.h>
+#ifdef __GLIBC__
+#include <csignal>
+#include <execinfo.h>
+#include <unistd.h>
+#endif
 
 #include "snurra/scanner.h"
 #include "snurra/store.h"
@@ -146,6 +151,25 @@ int main(int argc, char **argv) {
 	 * ended it -- the cap held, and the handler was what wrote. Given to
 	 * every class, as QtTest takes it, unless it was given already.
 	 */
+#ifdef __GLIBC__
+	/* But where it was: a crash on the NAS, once in nine runs, left not a
+	 * word (2026-12-31). Once, the signal then ending it as it would have;
+	 * the addresses are for addr2line. */
+	{
+		void *warm[1];
+		backtrace(warm, 1);   /* its library loaded here, not in the handler */
+		struct sigaction where = {};
+		where.sa_flags = SA_RESETHAND | SA_NODEFER;
+		where.sa_handler = [](int number) {
+			void *calls[60];
+			const int count = backtrace(calls, 60);
+			static const char said[] = "snurra-tests: crashed, called from:\n";
+			if (write(STDERR_FILENO, said, sizeof said - 1) > 0) backtrace_symbols_fd(calls, count, STDERR_FILENO);
+			raise(number);
+		};
+		for (int number : { SIGSEGV, SIGBUS, SIGFPE, SIGILL, SIGABRT }) sigaction(number, &where, nullptr);
+	}
+#endif
 	std::vector<char *> given(argv, argv + argc);
 	static char no_handler[] = "-nocrashhandler";
 	if (std::none_of(given.begin(), given.end(), [](const char *a) { return std::strcmp(a, no_handler) == 0; }))
