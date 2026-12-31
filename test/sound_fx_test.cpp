@@ -532,7 +532,7 @@ void sound_fx_test::a_synced_slot_plays_to_the_beat_of_what_plays() {
 /*
  * A slot synced with its key kept (snurra_sound::key_lock, project.md
  * #sampler): a loop of four beats at 120 a minute over 126 plays at the
- * deck's tempo through the decks' WSOLA, its 441 Hz within a few cents of
+ * deck's tempo through the decks' vocoder, its 441 Hz within a few cents of
  * itself -- by its speed it is 5 % high, 84 cents -- and each beat of it,
  * a louder start, falls on the deck's beat.
  */

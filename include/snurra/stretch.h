@@ -31,7 +31,8 @@ void snurra_read_between(const float *stereo, size_t count, double place, double
  * phase it was last given. Where the treble rises at once, an attack, its
  * phase is taken from the track again, so the attack stays sharp. The two
  * sides are turned alike, so the picture between them holds. The pitch
- * stays; the tempo moves, heard 43 to 64 ms after it is asked. Written
+ * stays; the tempo moves, heard 43 to 64 ms after it is asked, and what
+ * that came to is made up over the hops after. Written
  * here, no library. It took the place of segments cut and crossfaded
  * (WSOLA), 2026-12-31: they were matched within 15 ms, less than one wave
  * of a 40 Hz bass, and of chords only one note could match
@@ -109,6 +110,7 @@ private:
 	std::vector<float> m_made;
 	int m_made_at = 0;
 	double m_centre[3] = {};
+	double m_asked = 0;        /* the track frame the next out would be from, had each tempo asked been heard at once */
 	bool m_begun = false;
 	bool m_fresh = false;      /* its phases still to be taken from the track, there */
 	int64_t m_fresh_centre = 0;

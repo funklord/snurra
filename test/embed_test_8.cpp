@@ -1341,7 +1341,7 @@ void embed_test::sync_matches_a_beat_to_another() {
 	if (apart < -beat_ms / 2) apart += beat_ms;
 	qInfo("sync: tempo %.5f, beats %.2f ms apart", follower->tempo(), apart);
 	/* Within 2 ms: the follower is off tempo 1 with key lock on (the
-	 * default since 2026-11-25), so it is read through WSOLA, which moves
+	 * default since 2026-11-25), so it is read through the vocoder, which moves
 	 * in its own grains -- 1.2 ms measured where varispeed gave under 1.
 	 * Two beats are heard as a flam from about 5 ms. */
 	QVERIFY2(std::abs(apart) < 2, qPrintable(QStringLiteral("the beats %1 ms apart").arg(apart)));
@@ -1538,7 +1538,7 @@ int run_embed_tests(int argc, char **argv) {
  * Where the drum follower's kicks land against the deck's own beats, in
  * what goes out: a deck of 4 kHz clicks on its grid's beats and a kick
  * on each, their onsets within a few milliseconds -- at the deck's own
- * tempo, and 8 % faster with the key locked, read through WSOLA. Two
+ * tempo, and 8 % faster with the key locked, read through the vocoder. Two
  * beats are heard as a flam from about 5 ms (the holder, 2026-12-23:
  * "the beat detection isn't perfect").
  */

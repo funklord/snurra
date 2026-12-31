@@ -9368,8 +9368,11 @@ Each had causes that could be measured, and all of them were snurra's:
   The attacks' share is from the treble alone (over 1.5 kHz) being given
   the track's own phase where it rises by half: over the whole spectrum it
   kept 0.85 and cost 3 dB of agreement. A tempo asked is heard 43 to 64 ms
-  after, the segments' up to 32. A deck costs about 3% of an ml350 core,
-  as before.
+  after, the segments' up to 32; what the tempos asked came to meanwhile
+  is made up over the next tenths of a second, a sixteenth of a hop in
+  each, so the track is where they put it. Without that a bend went on past
+  its end, and a sync left two kicks 5 to 7 ms apart. A deck costs about 3%
+  of an ml350 core, as before.
 - **Without key lock** the frames between the track's were read by a cubic,
   which left folded tones 29 dB under one at 10 kHz and 16 under one at 15,
   and took 1.2 dB off that: now a sinc of 32 frames, -104 dB.

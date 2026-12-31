@@ -69,7 +69,7 @@ struct snurra_sound {
 	double first = 0;
 	bool sync = false;
 	/* Synced, its key kept (project.md #sampler): its tempo moved by the
-	 * decks' key lock (stretch.h, WSOLA) rather than by its speed, so a
+	 * decks' key lock (stretch.h) rather than by its speed, so a
 	 * loop of 120 over 126 a minute is in its own key still. */
 	bool key_lock = false;
 };

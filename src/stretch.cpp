@@ -11,6 +11,10 @@ typedef float four_t __attribute__((vector_size(16)));
 constexpr int MADE = C + 1;       /* a frame made: its channels and its share */
 constexpr int CAPACITY = 32768;   /* track frames held */
 constexpr int SHIFTS = 1024;      /* frames held for a pitch of its own */
+/* What a hop makes up at most of the way the tempo asked went before the
+ * vocoder followed it, a share of the hop: heard as a tempo 6 % off for some
+ * tenths of a second, in pitch. */
+constexpr double MADE_UP = 1.0 / 16;
 constexpr float ATTACK = 0.5f;    /* the treble's rise from one spectrum to the next, against what it was */
 
 /*
@@ -134,6 +138,7 @@ void snurra_stretch::go_on(int64_t frame, const snurra_stretch &before, double o
 	m_made = before.m_made;
 	m_made_at = before.m_made_at;
 	for (int i = 0; i < 3; ++i) m_centre[i] = before.m_centre[i] + moved;
+	m_asked = before.m_asked + moved;
 	m_begun = true;
 	m_out = before.m_out;
 	m_fresh = before.m_fresh;
@@ -406,7 +411,14 @@ void snurra_stretch::put_back(std::vector<float> &from) {
 /* The next spectrum begun: the track in for it, and its steps counted.
  * False while the track is not in. */
 bool snurra_stretch::begin_work(double tempo) {
-	const double centre = m_centre[2] + tempo * m_hop;
+	/* Its middle is three hops into what is made, two of them made before
+	 * a tempo asked since. Without what those came to being made up, a
+	 * bend's last tenths of a second went on past its end, and a sync left
+	 * the beats 5 to 7 ms apart. */
+	double owed = m_asked + tempo * (3 * m_hop - m_made_at) - (m_centre[2] + tempo * m_hop);
+	if (std::abs(owed) < 1e-6) owed = 0;
+	const double most = m_hop * std::min(MADE_UP, std::abs(tempo) / 2);
+	const double centre = m_centre[2] + tempo * m_hop + std::clamp(owed, -most, most);
 	const int64_t whole = std::llround(centre);
 	if (!have(whole + m_size / 2)) return false;
 	m_next_centre = centre;
@@ -477,6 +489,7 @@ bool snurra_stretch::vocode(float *frame, double tempo, double &from) {
 	if (!m_begun) {
 		if (!have(std::llround(m_place) + m_size)) return false;
 		begin(m_place);
+		m_asked = m_place;
 		for (int i = 0; i < 3; ++i) m_centre[i] = m_place + i * tempo * m_hop;
 	}
 	if (m_made_at >= m_hop) {
@@ -495,6 +508,7 @@ bool snurra_stretch::vocode(float *frame, double tempo, double &from) {
 	std::copy_n(m_made.data() + size_t(MADE * m_made_at), C, frame);
 	from = vocoder_place();
 	++m_made_at;
+	m_asked += tempo;
 	/* The next spectrum's work, done by three quarters of this hop. */
 	if (m_step < 0) begin_work(tempo);
 	if (m_step >= 0) {

@@ -176,6 +176,7 @@ private slots:
 	void a_tempo_without_key_lock_reads_between_the_frames();
 	void key_lock_keeps_the_pitch_as_the_tempo_moves();
 	void a_stretch_changing_its_way_holds_no_frame();
+	void a_tempo_asked_is_where_the_track_comes_to();
 	void a_tempo_moved_keeps_what_the_track_holds();
 	void the_limiter_bends_no_wave();
 	void a_file_at_44100_keeps_its_top();
@@ -1257,6 +1258,32 @@ void deck_test::a_stretch_changing_its_way_holds_no_frame() {
 	QVERIFY2(most_held < 3, qPrintable(QStringLiteral("%1 frames held").arg(most_held)));
 }
 
+/*
+ * With key lock a tempo asked is heard two to three hops late, and what
+ * those came to is made up after: a bend of a tenth for half a second, a
+ * tempo moved, a pitch of its own, and the track is where the tempos asked
+ * put it. Where it was not, a sync left the beats 5 to 7 ms apart.
+ */
+void deck_test::a_tempo_asked_is_where_the_track_comes_to() {
+	for (double pitch : { 1.0, 1.0595 }) {
+		snurra_stretch stretch(RATE, [](float *frame) {
+			std::fill(frame, frame + snurra_stretch::CHANNELS, 0.1f);
+			return true;
+		});
+		float frame[snurra_stretch::CHANNELS];
+		double asked = 0, most = 0;
+		for (int i = 0; i < 3 * RATE; ++i) {
+			const double tempo = i < RATE / 3 ? 0.952 : i < RATE / 3 + RATE / 2 ? 1.052 : i < 2 * RATE ? 0.952 : 1.08;
+			QVERIFY(stretch.next(frame, tempo, true, pitch));
+			asked += tempo;
+			if (i > RATE + RATE / 5 && i < 2 * RATE) most = std::max(most, std::abs(stretch.position() - asked));
+		}
+		qInfo("pitch %.3f: after the bend %.2f frames apart at most, at the end %.2f", pitch, most, stretch.position() - asked);
+		QVERIFY2(most < 5, qPrintable(QStringLiteral("%1 frames from where the tempos asked put it").arg(most)));
+		QVERIFY(std::abs(stretch.position() - asked) < 5);
+	}
+}
+
 /* What of `sound` is none of the tones at `hz`, in dB against it all: each
  * tone's best fit taken away, over the whole. */
 static double rest_db(const std::vector<float> &sound, const std::vector<double> &hz) {
@@ -1422,7 +1449,7 @@ void deck_test::a_file_at_44100_keeps_its_top() {
 /*
  * What a deck's second of sound costs, held to a budget whatever else the
  * machine runs (the holder, 2026-12-22): its render, as the output thread
- * asks it, at 1.08 with the key kept -- the stretch's WSOLA, the dearest
+ * asks it, at 1.08 with the key kept -- the vocoder, the dearest
  * way -- and an echo on, counted in this thread's own processor time and
  * against a yardstick timed here, a multiply and an add a sample, as many.
  */
