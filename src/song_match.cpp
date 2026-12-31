@@ -477,7 +477,7 @@ int column_named(const QStringList &names, std::initializer_list<const char *> w
 /* "Artist - Title", with a number or a time before it or none. */
 bool song_of(const QString &line, snurra_song &song) {
 	static const QRegularExpression before(QStringLiteral(
-		"^\\s*(?:[\\[(]?\\d{1,2}:\\d{2}(?::\\d{2})?[\\])]?\\s+)*(?:#?\\d{1,4}[.)]\\s+)?(?:[\\[(]?\\d{1,2}:\\d{2}(?::\\d{2})?[\\])]?\\s+)*"));
+	"^\\s*(?:[\\[(]?\\d{1,2}:\\d{2}(?::\\d{2})?[\\])]?\\s+)*(?:#?\\d{1,4}[.)]\\s+)?(?:[\\[(]?\\d{1,2}:\\d{2}(?::\\d{2})?[\\])]?\\s+)*"));
 	QString text = line;
 	text.remove(before);
 	text.replace(QLatin1Char('\t'), QLatin1Char(' '));

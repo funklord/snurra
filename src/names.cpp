@@ -71,7 +71,7 @@ QString snurra_shown_name(const QString &name, const snurra_name_rules &rules) {
 		 * "20261002T140010Z", or the extended one or a date alone, then a
 		 * separator. */
 		static const QRegularExpression stamp(QStringLiteral(
-			"^(?:\\d{8}T\\d{4,6}Z?|\\d{8}[_-]\\d{4,6}|\\d{4}-\\d{2}-\\d{2}(?:[ _T]\\d{2}[.:-]?\\d{2}(?:[.:-]?\\d{2})?Z?)?|\\d{8})[ _.-]+"));
+		"^(?:\\d{8}T\\d{4,6}Z?|\\d{8}[_-]\\d{4,6}|\\d{4}-\\d{2}-\\d{2}(?:[ _T]\\d{2}[.:-]?\\d{2}(?:[.:-]?\\d{2})?Z?)?|\\d{8})[ _.-]+"));
 		shown.remove(stamp);
 	}
 	if (!rules.id) {
