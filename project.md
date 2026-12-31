@@ -5364,8 +5364,8 @@ said it would need); and a build-up, as an RMX-1000's scene effect: a
 high pass climbing from 20 Hz to 2 kHz and noise swelling over four times
 its beats, held there until let go for the drop. Tested beside the rest
 (a click once and not again; a tone an octave up and down by its
-crossings; a bass gone under the noise after four beats). Not built:
-effects kept with a set. **In a player window
+crossings; a bass gone under the noise after four beats). Not kept
+with a set, a performance's (#set-files). **In a player window
 too, the same day:** its master section has the same panel over its own
 engine's master units, on the beat of the track heard most, a release
 effect stopping the player as its pause does -- the holder, 2026-11-25:
@@ -7792,8 +7792,14 @@ the estate as one more host, called "snurra on" and the phone's model.
   and used 8 MB. A WAV played as it came ran dry there again and again,
   on a machine at load 100, where the same 8.6 MB took 4 s between two
   nodes outside it. Not tried on a real phone.
-- Not built: leaving the estate from the phone (its other hosts can take it
-  out); reading a code with the camera; joining by itself to fuzzypickles
+- **Left from its page**, *Leave my other hosts...*, pressed twice as
+  fuzznet's page unlinks a host, the first press saying what it does: the
+  node is stopped, its store erased with its keys and what it fetched, and
+  another begun that is in no estate. fuzznet refuses a host's unlinking
+  itself, so the others name the old one until one of them unlinks it,
+  which the page says. Not turned off by it: the choice to show their music
+  is the person's, and joining again is what comes next.
+- Not built: reading a code with the camera; joining by itself to fuzzypickles
   on the same phone, as fuzzypickles' apps join each other, which needs a
   newer fuzznet than the one here and each app to know the other's
   certificate.

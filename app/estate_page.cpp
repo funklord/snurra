@@ -98,9 +98,13 @@ snurra_estate_page::snurra_estate_page(snurra_estate_node *node, const QString &
 	m_said->setObjectName(QStringLiteral("snurra-estate-said"));
 	m_said->setTextFormat(Qt::PlainText);
 	column->addWidget(m_joining);
+	m_leave = new QPushButton(tr("Leave my other hosts..."), this);
+	m_leave->setObjectName(QStringLiteral("snurra-estate-leave"));
+	m_leave->hide();
+	column->addWidget(m_leave);
 	column->addWidget(m_said);
 	column->addStretch(1);
-	for (QPushButton *one : { m_look, m_ask, m_paste, m_join }) {
+	for (QPushButton *one : { m_look, m_ask, m_paste, m_join, m_leave }) {
 		one->setMinimumHeight(FINGER);
 		one->setAutoDefault(false);
 	}
@@ -123,6 +127,21 @@ snurra_estate_page::snurra_estate_page(snurra_estate_node *node, const QString &
 		if (did) m_code->clear();
 		say(did ? tr("This device is one of your hosts now. The music on the others comes in a minute or two.") : why);
 		show_state();
+	});
+	/* The first press says what it does, the second does it, as fuzznet's
+	 * page unlinks a host. */
+	connect(m_leave, &QPushButton::clicked, this, [this] {
+		if (!m_leave_told) {
+			say(tr("Leaving stops their music being listed here, and erases this phone's keys and what it fetched from them. The music on this phone stays. To come back it joins again. Press again to leave."));
+			m_leave_told = true;
+			return;
+		}
+		say(tr("Leaving..."));
+		m_node->leave();
+		show_state();
+	});
+	connect(m_node, &snurra_estate_node::left, this, [this](bool did, const QString &why) {
+		say(did ? tr("This phone has left your other hosts. They still name it, until you choose \"Unlink this host\" on one of them.") : why);
 	});
 	connect(m_look, &QPushButton::clicked, this, [this] {
 		m_found->hide();
@@ -162,6 +181,7 @@ snurra_estate_page::snurra_estate_page(snurra_estate_node *node, const QString &
 
 void snurra_estate_page::say(const QString &words) {
 	m_said->setText(words);
+	m_leave_told = false;   /* other words are there now */
 }
 
 void snurra_estate_page::join(const QString &code) {
@@ -190,6 +210,8 @@ void snurra_estate_page::show_state() {
 	/* Once joined too: one taken out of the estate joins again. */
 	m_joining->setVisible(m_node->wanted());
 	const bool can = up && !m_node->joining();
+	m_leave->setVisible(m_node->wanted() && !m_node->hosts().isEmpty());
+	m_leave->setEnabled(can && !m_node->leaving());
 	for (QWidget *one : std::initializer_list<QWidget *>{ m_look, m_found, m_ask, m_code, m_paste, m_join }) one->setEnabled(can);
 }
 

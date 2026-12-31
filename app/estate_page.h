@@ -44,6 +44,8 @@ private:
 	QLineEdit *m_code;
 	QPushButton *m_paste;
 	QPushButton *m_join;
+	QPushButton *m_leave;
+	bool m_leave_told = false;   /* pressed once: what it does is said */
 	QLabel *m_said;
 	QStringList m_codes;       /* a found host's each */
 };

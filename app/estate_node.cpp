@@ -3,6 +3,7 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QLoggingCategory>
 #include <QPointer>
 #include <QProcess>
@@ -142,7 +143,7 @@ void snurra_estate_node::set_held(bool held) {
 }
 
 void snurra_estate_node::settle() {
-	const bool should = m_wanted && !m_held;
+	const bool should = m_wanted && !m_held && !m_leaving;
 	if (should && !m_process) start();
 	else if (!should) stop();
 	/* Stopping, and wanted again: started once the last has gone (went),
@@ -214,6 +215,7 @@ void snurra_estate_node::went(int code) {
 	++m_run;
 	if (asked) {
 		qCInfo(estate_node_log, "the node has stopped");
+		if (m_leaving) erase();
 		return settle();
 	}
 	/* Its last line, which is why: a port, a folder, a setting it would
@@ -225,6 +227,31 @@ void snurra_estate_node::went(int code) {
 	m_wait_ms = std::min(2 * m_wait_ms, AGAIN_MOST_MS);
 	set_state(ended);
 	if (was_joining) emit joined(false, tr("It stopped before it had joined. Make a new code and try again."));
+}
+
+void snurra_estate_node::leave() {
+	if (m_leaving) return;
+	qCInfo(estate_node_log, "leaving the estate: the node is stopped and what it kept is erased");
+	m_leaving = true;
+	settle();
+	/* Not running already: nothing to wait for. */
+	if (!m_process) {
+		erase();
+		settle();
+	}
+}
+
+/* Its store alone, by the name start() makes it under; the node is not
+ * running, so nothing is written there meanwhile. */
+void snurra_estate_node::erase() {
+	m_leaving = false;
+	const QString store = m_setup.folder + QStringLiteral("/fuzznet");
+	const bool did = !m_setup.folder.isEmpty() && QDir::isAbsolutePath(store) && (!QFileInfo::exists(store) || QDir(store).removeRecursively());
+	if (did) qCInfo(estate_node_log, "left the estate: its keys and all it kept are erased");
+	else qCWarning(estate_node_log, "not all the node kept in %s could be erased", qPrintable(store));
+	m_hosts.clear();
+	emit left(did, did ? QString() : tr("Not all of it could be erased. Try again."));
+	emit changed();
 }
 
 void snurra_estate_node::ask_whether_up() {

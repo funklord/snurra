@@ -753,6 +753,44 @@ void estate_test::a_node_of_its_own_joins_by_a_code_and_plays_the_others_tunes()
 	qInfo("played %zu frames of it, %.1f Hz, %lld ms after it was asked for", left.size(), hz, (long long)waited.elapsed());
 	QVERIFY2(std::abs(hz - 440) < 2, qPrintable(QString::number(hz)));
 
+	/* And it leaves by the page's button: the first press only says what
+	 * it does. Its keys and the tune are gone, it is another host after,
+	 * in no estate, and joins again. */
+	{
+		const QString own = snurra_estate_node::socket_in(folder);
+		const QByteArray before = told(own, "get", "identity");
+		QVERIFY(!before.isEmpty());
+		snurra_estate_page page(&node, QString());
+		page.resize(360, 640);
+		page.show();
+		QPushButton *leave = page.findChild<QPushButton *>(QStringLiteral("snurra-estate-leave"));
+		QLabel *said = page.findChild<QLabel *>(QStringLiteral("snurra-estate-said"));
+		QVERIFY(leave && said && leave->isVisible() && leave->height() >= 48);
+		QTRY_VERIFY_WITH_TIMEOUT(leave->isEnabled(), 5000);
+		QSignalSpy left_it(&node, &snurra_estate_node::left);
+		leave->click();
+		QVERIFY2(said->text().contains(QLatin1String("Press again")), qPrintable(said->text()));
+		QTest::qWait(300);
+		QVERIFY(left_it.isEmpty() && node.state() == snurra_estate_node::up && !node.hosts().isEmpty());
+		leave->click();
+		QTRY_COMPARE_WITH_TIMEOUT(left_it.size(), 1, 10000);
+		QVERIFY2(left_it[0][0].toBool(), qPrintable(left_it[0][1].toString()));
+		QVERIFY(!node.leaving() && node.hosts().isEmpty() && !leave->isVisible());
+		QVERIFY2(said->text().contains(QLatin1String("has left")), qPrintable(said->text()));
+		QTRY_COMPARE_WITH_TIMEOUT(node.state(), snurra_estate_node::up, 20000);
+		QVERIFY(told(own, "get", "identity") != before);
+		QVERIFY2(!listed(), "the other host's tune is listed by one that left");
+		QTest::qWait(1500);
+		QVERIFY(node.hosts().isEmpty());
+		code = QByteArray(512, '\0');
+		QVERIFY2(fzn_rpc_device_invite(call.get(), code.data(), size_t(code.size())) == FZN_RPC_OK, call->error);
+		code.truncate(qsizetype(qstrlen(code.constData())));
+		joined.clear();
+		QVERIFY(node.join(QString::fromLatin1(code)));
+		QTRY_COMPARE_WITH_TIMEOUT(joined.size(), 1, 60000);
+		QVERIFY2(joined[0][0].toBool(), qPrintable(joined[0][1].toString()));
+	}
+
 	QMutexLocker hold(&heard_log_lock);
 	QVERIFY(heard_log.contains("joined the estate"));
 	QVERIFY2(!heard_log.contains("FZI1:") && !heard_log.contains(code.mid(5, 40)), "the code was logged");
