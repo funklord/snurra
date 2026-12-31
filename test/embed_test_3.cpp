@@ -2183,11 +2183,17 @@ void embed_test::a_dj_box_surface_is_asked_for_its_positions() {
 	auto close_surface = qScopeGuard([surface] { snd_seq_close(surface); });
 	QVERIFY(open("snurra test other controller", &other, &other_port));
 	auto close_other = qScopeGuard([other] { snd_seq_close(other); });
+	/* This process's asking alone: a snurra somebody has running finds the
+	 * port too, and asks it as it should. */
 	auto asked = [](snd_seq_t *seq) {
 		int found = 0;
 		snd_seq_event_t *event = nullptr;
-		while (snd_seq_event_input(seq, &event) >= 0 && event)
-			if (event->type == SND_SEQ_EVENT_CONTROLLER && event->data.control.channel == 2 && event->data.control.param == 127) ++found;
+		snd_seq_client_info_t *from;
+		snd_seq_client_info_alloca(&from);
+		while (snd_seq_event_input(seq, &event) >= 0 && event) {
+			if (event->type != SND_SEQ_EVENT_CONTROLLER || event->data.control.channel != 2 || event->data.control.param != 127) continue;
+			if (snd_seq_get_any_client_info(seq, event->source.client, from) >= 0 && snd_seq_client_info_get_pid(from) == getpid()) ++found;
+		}
 		return found;
 	};
 	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("controllers"));
