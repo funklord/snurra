@@ -7117,7 +7117,8 @@ bool snurra_dj::set_headphones(const QString &spec, QString *why) {
 			one->spec = spec;
 			d->listeners.push_back(std::move(one));
 			d->chosen_listener = int(d->listeners.size()) - 1;
-			if (!split) settings.setValue(KEPT, spec);
+			/* Android's ids are another's once it is unplugged. */
+			if (!split && !spec.startsWith(QLatin1String("aaudio:"))) settings.setValue(KEPT, spec);
 			qCInfo(decks_log, "headphones on %s", qUtf8Printable(spec));
 			d->begin_following();
 		} else {

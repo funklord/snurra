@@ -4,6 +4,9 @@
 
 #include "snurra/output.h"
 
+#include <QCoreApplication>
+#include <QJniEnvironment>
+#include <QJniObject>
 #include <QtGlobal>
 
 #include <aaudio/AAudio.h>
@@ -46,7 +49,7 @@ namespace {
  */
 class aaudio_output : public snurra_output {
 public:
-	aaudio_output(bool exclusive, int drop_ms) : m_exclusive(exclusive), m_drop_ms(drop_ms) {}
+	aaudio_output(bool exclusive, int drop_ms, int device) : m_exclusive(exclusive), m_drop_ms(drop_ms), m_device(device) {}
 	~aaudio_output() override {
 		stop();
 		if (m_stream) AAudioStream_close(m_stream);
@@ -56,6 +59,7 @@ public:
 		AAudioStreamBuilder *builder = nullptr;
 		if (AAudio_createStreamBuilder(&builder) != AAUDIO_OK) return false;
 		AAudioStreamBuilder_setDirection(builder, AAUDIO_DIRECTION_OUTPUT);
+		if (m_device > 0) AAudioStreamBuilder_setDeviceId(builder, m_device);
 		AAudioStreamBuilder_setFormat(builder, AAUDIO_FORMAT_PCM_FLOAT);
 		AAudioStreamBuilder_setChannelCount(builder, 2);
 		AAudioStreamBuilder_setSampleRate(builder, 48000);
@@ -67,6 +71,15 @@ public:
 		const aaudio_result_t opened = AAudioStreamBuilder_openStream(builder, &m_stream);
 		AAudioStreamBuilder_delete(builder);
 		if (opened != AAUDIO_OK || !m_stream) {
+			m_stream = nullptr;
+			return false;
+		}
+		/* Headphones unplugged, and Android gives its default instead: what
+		 * they were to hear alone is not for the room. Refused, and asked
+		 * for again by the watcher until they are back. */
+		if (m_device > 0 && AAudioStream_getDeviceId(m_stream) != m_device) {
+			qWarning("snurra: aaudio gave device %d where %d was asked for: not used", int(AAudioStream_getDeviceId(m_stream)), m_device);
+			AAudioStream_close(m_stream);
 			m_stream = nullptr;
 			return false;
 		}
@@ -137,6 +150,7 @@ public:
 	int64_t latency_us() const override { return snurra_frames_to_us(m_buffer, m_rate); }
 	int underruns() const override { return m_underruns.load(std::memory_order_relaxed); }
 	QString name() const override {
+		if (m_device > 0) return QStringLiteral("aaudio:device=%1").arg(m_device);
 		return m_exclusive ? QStringLiteral("aaudio:exclusive") : QStringLiteral("aaudio");
 	}
 
@@ -221,6 +235,7 @@ private:
 
 	bool m_exclusive;
 	int m_drop_ms;
+	int m_device;   /* AudioDeviceInfo's id; 0 wherever Android routes to */
 	AAudioStream *m_stream = nullptr;
 	render_t m_render;
 	snurra_heard_clock m_clock;
@@ -238,8 +253,41 @@ private:
 
 }
 
-std::unique_ptr<snurra_output> snurra_open_output_aaudio(bool exclusive, int drop_ms) {
-	auto output = std::make_unique<aaudio_output>(exclusive, drop_ms);
+std::unique_ptr<snurra_output> snurra_open_output_aaudio(bool exclusive, int drop_ms, int device) {
+	auto output = std::make_unique<aaudio_output>(exclusive, drop_ms, device);
 	if (!output->open()) return nullptr;
 	return output;
+}
+
+/* What AudioManager lists as outputs, by Android's id, which holds until it
+ * is unplugged; a call's earpiece and its kind left out. */
+QList<snurra_output_device> snurra_output_devices_aaudio() {
+	QList<snurra_output_device> all;
+	const QJniObject context = QNativeInterface::QAndroidApplication::context();
+	const QJniObject manager = context.callObjectMethod("getSystemService", "(Ljava/lang/String;)Ljava/lang/Object;", QJniObject::fromString(QStringLiteral("audio")).object());
+	if (!manager.isValid()) return all;
+	constexpr jint OUTPUTS = 2;   /* AudioManager.GET_DEVICES_OUTPUTS */
+	const QJniObject devices = manager.callObjectMethod("getDevices", "(I)[Landroid/media/AudioDeviceInfo;", OUTPUTS);
+	if (!devices.isValid()) return all;
+	QJniEnvironment env;
+	const jobjectArray list = devices.object<jobjectArray>();
+	for (jsize i = 0; i < env->GetArrayLength(list); ++i) {
+		const QJniObject one = QJniObject::fromLocalRef(env->GetObjectArrayElement(list, i));
+		const int id = one.callMethod<jint>("getId");
+		QString kind;
+		bool named = true;
+		switch (one.callMethod<jint>("getType")) {   /* AudioDeviceInfo.TYPE_... */
+		case 2: kind = QCoreApplication::translate("snurra_output", "Phone's speaker"); named = false; break;
+		case 3: case 4: kind = QCoreApplication::translate("snurra_output", "Headphones"); named = false; break;
+		case 5: case 6: kind = QCoreApplication::translate("snurra_output", "Line out"); break;
+		case 8: case 26: case 27: kind = QCoreApplication::translate("snurra_output", "Bluetooth"); break;
+		case 9: case 10: kind = QCoreApplication::translate("snurra_output", "HDMI"); break;
+		case 11: case 12: case 22: kind = QCoreApplication::translate("snurra_output", "USB"); break;
+		default: continue;
+		}
+		/* A phone's own bear the phone's name, which says nothing. */
+		const QString product = named ? one.callObjectMethod("getProductName", "()Ljava/lang/CharSequence;").toString() : QString();
+		all << snurra_output_device{ QStringLiteral("aaudio:device=%1").arg(id), product.isEmpty() ? kind : QStringLiteral("%1 (%2)").arg(kind, product) };
+	}
+	return all;
 }

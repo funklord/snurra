@@ -67,6 +67,7 @@ public:
  *                     or alsa:hw:0,0 (the card alone, lowest latency)
  *   aaudio[:exclusive] Android's AAudio, low latency, shared unless asked;
  *                     the default there (SNURRA_AAUDIO)
+ *   aaudio:device=<id> the same on one device, by Android's id of it
  *   qt[:<device>]     Qt Multimedia's QAudioSink, by its description or
  *                     the default: the plain fallback, and Android's
  *                     output; built where Qt Multimedia is (SNURRA_QT_AUDIO)
@@ -209,19 +210,20 @@ void snurra_audio_lock(const void *at, size_t bytes, const QString &who);
 
 std::unique_ptr<snurra_output> snurra_open_output(const QString &spec);
 /* The devices sound can go to, by spec and name, for a second output to be
- * chosen from (headphones_dialog.h): the ALSA cards'; none on a phone. */
+ * chosen from (headphones_dialog.h): the ALSA cards', or a phone's. */
 struct snurra_output_device {
 	QString spec;
 	QString name;
 };
 QList<snurra_output_device> snurra_output_devices();
 QList<snurra_output_device> snurra_output_devices_alsa();
+QList<snurra_output_device> snurra_output_devices_aaudio();
 std::unique_ptr<snurra_output> snurra_open_output_alsa(const QString &device);
 std::unique_ptr<snurra_output> snurra_open_output_qt(const QString &device);
 /* `drop_ms` > 0: a test's disconnect, that long after the start, taken
  * down the error callback's own path -- a route change cannot be made on
  * an emulator, whose legacy path restores itself even when the audio
  * server dies. */
-std::unique_ptr<snurra_output> snurra_open_output_aaudio(bool exclusive, int drop_ms = 0);
+std::unique_ptr<snurra_output> snurra_open_output_aaudio(bool exclusive, int drop_ms = 0, int device = 0);
 
 #endif

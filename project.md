@@ -6110,13 +6110,19 @@ turn.
     recording, the meters and the input's own echo removal have the mix whole
     and in stereo. *What this computer plays*, as an input, does hear the
     headphones' side, and cannot take it out.
+  - On a phone its other outputs are listed as well (`aaudio:device=`):
+    headphones on the wire while the room is a Bluetooth speaker. Which of
+    them the mix goes to is Android's choice, the one connected last as a
+    rule. Unplugged, Android would give the default instead: refused, so the
+    cue is never heard by the room, and asked for again. Not kept, the ids
+    being another device's after.
   - Another output chosen is kept (`decks/headphones`) and taken at the next
     start, `--listen` aside; gone, it stays the choice. A split is not kept:
     its cable is not always there, and without it each ear has half.
   - On a phone "listen" takes "continuous"'s place, whose choice is on its
     menu, held: with all of them the crossfader's side was out of sight on
     phones 360 px wide and less.
-  Not tried: a real splitter cable, or a phone. Tested in
+  Not tried: a real splitter cable, or a real phone with two outputs. Tested in
   `one_output_split_is_the_mix_on_one_side_and_the_headphones_on_the_other`.
 
 **The headphones hear the room as well, by choice** (cue-mix). Every DJ
