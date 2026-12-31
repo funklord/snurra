@@ -269,7 +269,8 @@ void snurra_live_input::listen() {
 			std::lock_guard<std::mutex> hold(m_lock);
 			if (m_beat || m_key >= 0) qCDebug(live_input_log, "quiet: its beat is let go of");
 			m_beat = false;
-			m_key = m_genre = -1;
+			m_key = -1;
+			m_genre.clear();
 			m_year = 0;
 			dated = to;   /* another tune may come: from here on */
 			m_apart = m_missed = 0;
@@ -379,7 +380,8 @@ void snurra_live_input::hear_year(int64_t to, double bpm) {
 	qCDebug(live_input_log, "it sounds like %d (+-%d); %s", year.year, year.spread, qUtf8Printable(genre.why));
 	std::lock_guard<std::mutex> hold(m_lock);
 	m_year = year.year;
-	m_genre = genre.genre;
+	/* As a file's scan names it: the genre, else its wide kind. */
+	m_genre = genre.genre >= 0 ? QString::fromLatin1(snurra_genres()[size_t(genre.genre)].name) : genre.wide;
 }
 
 /* What was found, taken into what is followed. `first`: one of its beats,

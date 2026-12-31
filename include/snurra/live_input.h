@@ -65,7 +65,7 @@ public:
 		int64_t at_us = 0;       /* a beat was captured then, on the shared clock */
 		int key = -1;            /* as snurra_beat_grid's */
 		int year = 0;            /* it sounds like (year.h), 0 not known */
-		int genre = -1;          /* and as (genre.h), where one stands out */
+		QString genre;           /* and as (genre.h): the most particular that stands out, its wide kind at the least */
 		QString tune;            /* one of the person's own (known_tunes.h): its path, empty for none */
 		double tune_s = 0;       /* where in it, at tune_us */
 		int64_t tune_us = 0;
@@ -145,7 +145,8 @@ private:
 	mutable std::mutex m_lock;
 	bool m_beat = false;
 	double m_anchor = 0, m_beat_now = 0, m_beat_named = 0;
-	int m_key = -1, m_year = 0, m_genre = -1;
+	int m_key = -1, m_year = 0;
+	QString m_genre;
 	void hear_year(int64_t to, double bpm);
 	QString m_name;
 	int m_apart = 0, m_missed = 0;   /* the ear's: told otherwise, or nothing, in a row */

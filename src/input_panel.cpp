@@ -26,7 +26,6 @@
 #include "snurra/own_sound.h"
 #include "snurra/controls.h"
 #include "snurra/eq_knobs.h"
-#include "snurra/genre.h"
 #include "snurra/source.h"
 #ifdef CONFIG_SNURRA_FX
 #include "snurra/fx.h"
@@ -430,7 +429,7 @@ void snurra_input_panel::tick() {
 	if (now.key >= 0) said << snurra_key_name(now.key);
 	if (now.year > 0) said << tr("like %1").arg(now.year);
 	QStringList tip;
-	if (now.genre >= 0) tip << tr("Sounds like %1 (a guess, still being taught)").arg(QString::fromLatin1(snurra_genres()[size_t(now.genre)].name));
+	if (!now.genre.isEmpty()) tip << tr("Sounds like %1 (a guess, still being taught)").arg(now.genre);
 	if (now.tunes_known >= 0) tip << tr("Knows %n of your tunes by ear: each is learnt when it is scanned in full", nullptr, now.tunes_known);
 	m_said->setToolTip(tip.join(QLatin1Char('\n')));
 	if (loud.short_term > -70) said << tr("%1 LUFS").arg(double(loud.short_term), 0, 'f', 0);

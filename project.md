@@ -8485,6 +8485,8 @@ Garage, Electronica and Synth are told less often than before.
 the old network's, had it been asked, agreed with the tag nearly as often.
 A deck and the list now have something to say of 69% of the holder's 10,663
 tunes heard, where it was 22%: "Electronic" where no family stands out.
+What comes in live (live_input.h) is named the same way: a family or a
+genre of it, else its wide kind.
 
 **The holder's figures above were read wrongly**: `--collection` split
 "Drum & Bass" at its "&" and took it for Bass Music, and "R&B" for nothing.

@@ -21,6 +21,7 @@
 #include "snurra/own_sound.h"
 #include "snurra/source.h"
 #include "snurra/stretch.h"
+#include "snurra/genre.h"
 #include "snurra/year.h"
 #ifdef CONFIG_SNURRA_DJ
 #include "snurra/rating.h"
@@ -544,9 +545,16 @@ void input_test::it_sounds_like_the_year_its_file_does() {
 	QTRY_VERIFY_WITH_TIMEOUT(input->heard().year > 0, 20000);
 	qInfo("the file like %d (+-%d), coming in like %d", wanted.year, wanted.spread, input->heard().year);
 	QVERIFY(std::abs(input->heard().year - wanted.year) <= 2);
+	/* The genre as well, by its wide kind where no more stands out. */
+	file->seek(0);
+	const snurra_genre_found sounds = snurra_genre_of_bands(snurra_hear_bands(*file, SNURRA_YEAR_RATE), 124);
+	QVERIFY(!sounds.wide.isEmpty());
+	qInfo("the file like %s, coming in like %s", qUtf8Printable(sounds.why), qUtf8Printable(input->heard().genre));
+	QCOMPARE(input->heard().genre, sounds.genre >= 0 ? QString::fromLatin1(snurra_genres()[size_t(sounds.genre)].name) : sounds.wide);
 	/* And quiet, like none. */
 	give(device, std::vector<float>(48000 * 4, 0.0f), 0, 48000 * 4, snurra_clock_us());
 	QTRY_COMPARE_WITH_TIMEOUT(input->heard().year, 0, 10000);
+	QVERIFY(input->heard().genre.isEmpty());
 }
 
 #ifdef CONFIG_SNURRA_DJ
