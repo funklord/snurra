@@ -8122,12 +8122,15 @@ fed what the one before it made, its release included.
   chosen, its knobs, beats, parts, release and chain, each only where a
   hand set it away from the usual and forgotten when set back, as the
   sampler's slots are; untouched, nothing is written. Not its switch: a
-  set begins with nothing sounding that nobody turned on. A phone shows no
-  chain, so it neither reads nor writes the chain's being shown, and
-  what the desk chose stands.
-- **Not yet on a phone**: *chain* is hidden for a finger (two boxes more
-  are two lines more of a 360 by 640 screen, as the release's choice
-  was).
+  set begins with nothing sounding that nobody turned on. A phone keeps
+  and plays the chain as a desk does.
+- **On a phone** (2026-12-31): two boxes more are two lines more of a 360
+  by 640 screen, as the release's choice was, so both are on the menu of
+  the effect's own switch, held: how it ends when turned off, and *FX 2*
+  and *FX 3*, each on or off, which effect, and a quarter, half, three
+  quarters or all of it. The switch says "FX+" while one is on, since a
+  finger sees no box of it. Rejected: a page of the section of their own,
+  one more tap for the two that are set once and left.
 
 Tested in `a_units_chain_plays_its_links_after_it_in_a_row` (a high
 pass chained to a crush and a low pass sounds bit for bit as the three
@@ -8235,7 +8238,7 @@ with what it would cost:
    the headphones, its key kept where *Key* says so.
 2. ~~More than one effect a unit, chained~~ -- built 2026-12-25
    (*fx-chain*, above): three in a row, the unit's switch and mix over
-   them. A mouse's for now: the phone's room is still the hard part.
+   them; on a phone on the switch's menu since 2026-12-31.
 3. ~~A step editor for a drum pattern~~ -- built 2026-12-25
    (*drum-steps*, above): sixteen steps a part on the drum follower,
    played as written, or played in on its pads.
@@ -8301,9 +8304,9 @@ with what it would cost:
   its last beat again on each beat, 0.6 of the one before. Asked of a
   unit not heard, nothing. rekordbox's Release FX ends the deck's sound
   or an effect from a pad; here every switch-off can be one, and the
-  pads' brake, spin and echo out still end the deck. Not on a phone
-  yet: the choice beside the effect put the master's section a line over
-  a 360 by 640 screen, so a phone's effect rings out as before. Tested in
+  pads' brake, spin and echo out still end the deck. On a phone the choice is on
+  the switch's menu, held (#fx-chain): beside the effect it put the
+  master's section a line over a 360 by 640 screen. Tested in
   `a_release_plays_the_effect_out_to_the_beat_line` at 90 to 128 BPM and
   one to four beats: its last sound within 6 ms before the beat line and
   none after, the sound untouched from there, a brake's pitch falling, an
@@ -9291,6 +9294,13 @@ found, and two at once.
   INPUT looks from five seconds on, and names two while one is mixed into
   the other: one that is not found where another has come goes at once,
   which is also how a copy of the same recording does not stand beside it.
+- **What was heard is kept** {#heard-list}: a tune named for ten seconds on
+  end is put in the night's playlist "Heard 2026-12-31", dated as the history
+  is (#history-export) and with the time it was first named, so it can be
+  written as a tracklist too. Each once a night, and not one a deck here is
+  playing, which a microphone hears back and the history has. A list of what
+  one heard is what such a program is used for: the name on the panel was
+  gone with the tune. Tested in `the_tune_heard_is_shown_in_the_browser`.
 - **Learnt as each tune is scanned in full** (`scanner.cpp`), a decoding of
   its own, some 3 s of a processor and 40 KB a tune. No step of the
   pipeline: a value there goes beside the tune and to other machines, and

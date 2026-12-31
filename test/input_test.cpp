@@ -794,6 +794,11 @@ void input_test::the_tune_heard_is_shown_in_the_browser() {
 	auto *browser = dj.findChild<snurra_library *>();
 	auto *show = dj.findChild<QToolButton *>(QStringLiteral("snurra-input-show"));
 	QVERIFY(panel && browser && show);
+	const QString list = snurra_library::crate_file(snurra_library::heard_crate(QDateTime::currentDateTime()));
+	QVERIFY2(!QFileInfo::exists(list), qPrintable(list));   /* the tests' own room, and none has listened in it */
+	auto gone = qScopeGuard([&list] { QFile::remove(list); });
+	QSignalSpy kept(panel, &snurra_input_panel::tune_heard);
+	const QDateTime began = QDateTime::currentDateTime();
 	browser->set_view(snurra_library::folder_view);
 	QTRY_VERIFY_WITH_TIMEOUT(!browser->loading(), 20000);
 	QVERIFY(!browser->show_tune(QStringLiteral("/nowhere.wav")));
@@ -815,6 +820,23 @@ void input_test::the_tune_heard_is_shown_in_the_browser() {
 	browser->set_view(snurra_library::list_view);
 	QVERIFY(browser->show_tune(wanted));
 	QCOMPARE(browser->current(), wanted);
+	/* And it is in the night's list, once, with when it came. */
+	QTRY_COMPARE_WITH_TIMEOUT(snurra_playlist(list, 10), QStringList{ wanted }, 20000);
+	const QDateTime at = snurra_library::started_times(snurra_library::heard_crate(began)).value(wanted);
+	QVERIFY2(at.isValid() && at >= began.addSecs(-1) && at.secsTo(QDateTime::currentDateTime()) >= 9, qPrintable(at.toString(Qt::ISODate)));
+	QTest::qWait(1500);
+	QCOMPARE(kept.size(), 1);
+	/* What a deck here plays is none: the history has it. */
+	snurra_media media;
+	media.path = wanted;
+	QVERIFY(dj.load(0, media));
+	dj.findChild<snurra_tile *>()->set_playing(true);
+	QVERIFY(QFile::remove(list));
+	emit panel->tune_heard(wanted, began);
+	QVERIFY(!QFileInfo::exists(list));
+	dj.findChild<snurra_tile *>()->set_playing(false);
+	emit panel->tune_heard(wanted, began);
+	QCOMPARE(snurra_playlist(list, 10), QStringList{ wanted });
 	panel->set_listening(false);
 	QVERIFY(show->isHidden());
 	QVERIFY(!dj.at_work());

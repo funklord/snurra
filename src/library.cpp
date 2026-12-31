@@ -3063,13 +3063,26 @@ bool snurra_library::add_to_crate(const QString &name, const QStringList &paths)
 	return true;
 }
 
+namespace {
+/* A night is the evening's it began on: past midnight still that one. */
+QString evening_of(const QDateTime &at) { return at.addSecs(-6 * 3600).date().toString(Qt::ISODate); }
+}
+
 QString snurra_library::history_crate(const QDateTime &at) {
-	return QStringLiteral("History ") + at.addSecs(-6 * 3600).date().toString(Qt::ISODate);
+	return QStringLiteral("History ") + evening_of(at);
 }
 
 bool snurra_library::add_to_history(const QString &path, const QDateTime &started) {
 	const QDateTime at = started.isValid() ? started : QDateTime::currentDateTime();
 	return QFileInfo(path).isFile() && append_to_crate(history_crate(QDateTime::currentDateTime()), { path }, at);
+}
+
+QString snurra_library::heard_crate(const QDateTime &at) {
+	return QStringLiteral("Heard ") + evening_of(at);
+}
+
+bool snurra_library::add_to_heard(const QString &path, const QDateTime &started) {
+	return QFileInfo(path).isFile() && append_to_crate(heard_crate(started), { path }, started);
 }
 
 QHash<QString, QDateTime> snurra_library::started_times(const QString &name) {

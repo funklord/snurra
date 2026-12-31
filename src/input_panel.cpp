@@ -308,6 +308,7 @@ void snurra_input_panel::close() {
 	leave(m_phones, m_cue);
 	m_meter->setValue(0);
 	name(QString());
+	m_named.clear();
 	if (!m_input) return;
 	m_input.reset();
 	emit changed();
@@ -375,6 +376,22 @@ void snurra_input_panel::name(const QString &tune) {
 	m_show->setVisible(!tune.isEmpty());
 }
 
+/* Ten seconds on end before a tune is said to have been heard: the time
+ * between two looks and as much again, so that one named by a look and gone
+ * at the next is not put in anybody's list. */
+void snurra_input_panel::note(const std::vector<snurra_live_input::heard_t::tune_t> &tunes) {
+	constexpr int ENOUGH_S = 10;
+	const QDateTime now = QDateTime::currentDateTime();
+	QHash<QString, named_t> still;
+	for (const auto &one : tunes) still.insert(one.path, m_named.value(one.path, { now, false }));
+	m_named = still;
+	for (auto it = m_named.begin(); it != m_named.end(); ++it) {
+		if (it->told || it->since.secsTo(now) < ENOUGH_S) continue;
+		it->told = true;
+		emit tune_heard(it.key(), it->since);
+	}
+}
+
 void snurra_input_panel::say(const QString &text) {
 	m_said->setText(text.isEmpty() ? tr("LISTEN opens the input; nothing is heard of it until HEAR") : text);
 }
@@ -416,6 +433,7 @@ void snurra_input_panel::tick() {
 	const snurra_loudness loud = m_input->loudness();
 	QStringList said;
 	name(now.tunes.empty() ? QString() : now.tunes.front().path);
+	note(now.tunes);
 	/* Those of the person's own, by name, and how far into them. */
 	for (const snurra_live_input::heard_t::tune_t &one : now.tunes) {
 		const int at = std::max(0, int(one.at_s + double(snurra_clock_us() - one.at_us) / 1e6 * one.tempo));

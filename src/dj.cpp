@@ -4075,6 +4075,17 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 		connect(d->input, &snurra_input_panel::tune_asked, this, [this](const QString &path) {
 			if (d->browser) d->browser->show_tune(path);
 		});
+		connect(d->input, &snurra_input_panel::tune_heard, this, [this](const QString &path, const QDateTime &since) {
+			/* A deck's own, come back by the microphone, is in the
+			 * history already. */
+			for (const dj_deck *deck : d->decks) {
+				if (!deck->tile || !deck->tile->state().playing || deck->tile->state().source != path) continue;
+				qCInfo(decks_log, "heard over the input and playing on a deck here, so not put in the list of what was heard: %s", qUtf8Printable(path));
+				return;
+			}
+			const bool kept = snurra_library::add_to_heard(path, since);
+			qCInfo(decks_log, "heard over the input since %s: %s, %s", qUtf8Printable(since.toString(Qt::ISODate)), qUtf8Printable(path), kept ? "in the list of what was heard that night" : "not to be put in a list");
+		});
 #ifdef CONFIG_SNURRA_FOLLOWERS
 		d->rack->other_lead = [this](snurra_live_input::lead_t &lead) { return d->input->lead(lead); };
 #endif

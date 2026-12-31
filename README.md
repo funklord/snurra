@@ -65,8 +65,9 @@ listened to without being heard, unless you press HEAR: its beat and key
 are found, it can be rated, the followers play along with it, and SYNC
 DECKS keeps every deck that plays on its beat. A tune of your own that you
 have scanned is named as it comes in, and how far into it, through a room's
-noise or at a DJ's tempo; nothing is asked of anybody. Heard, it has its level,
-EQ, echo and a talkover that takes the music down while you speak.
+noise or at a DJ's tempo; nothing is asked of anybody, and the night's are
+kept as a playlist, "Heard" and the date, with their times. Heard, it has its
+level, EQ, echo and a talkover that takes the music down while you speak.
 
 The browser fills in tempo and key at a glance for what you are looking
 at, and "Scan" hears a whole list in full -- beats, key, cues, how catchy

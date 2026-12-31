@@ -157,6 +157,10 @@ public:
 	/* `started`, when it came into the mix, kept with it (#history-export);
 	 * invalid, now. */
 	static bool add_to_history(const QString &path, const QDateTime &started = QDateTime());
+	/* What INPUT named that night (#heard-list), "Heard 2026-12-12",
+	 * dated and timed as the history is. */
+	static QString heard_crate(const QDateTime &at);
+	static bool add_to_heard(const QString &path, const QDateTime &started);
 	/*
 	 * A playlist written for others (#history-export; Serato's and
 	 * rekordbox's history export): a tracklist to post, each tune's time

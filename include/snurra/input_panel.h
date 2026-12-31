@@ -1,6 +1,8 @@
 #ifndef SNURRA_INPUT_PANEL_H
 #define SNURRA_INPUT_PANEL_H
 
+#include <QDateTime>
+#include <QHash>
 #include <QWidget>
 
 #include <functional>
@@ -60,6 +62,9 @@ signals:
 	void changed();
 	/* SHOW: the tune it was found to be, a file's path. */
 	void tune_asked(const QString &path);
+	/* A tune named for ten seconds on end, once each time it comes, and
+	 * when it was first named: for a list of what was heard. */
+	void tune_heard(const QString &path, const QDateTime &since);
 
 protected:
 	void resizeEvent(QResizeEvent *event) override;
@@ -97,6 +102,12 @@ private:
 	QToolButton *m_show = nullptr;   /* there while a tune is named */
 	QString m_tune;
 	void name(const QString &tune);
+	struct named_t {
+		QDateTime since;
+		bool told = false;
+	};
+	QHash<QString, named_t> m_named;   /* what is named now, by its path */
+	void note(const std::vector<snurra_live_input::heard_t::tune_t> &tunes);
 	QGridLayout *m_knob_grid = nullptr;
 	std::vector<knob_t> m_knobs;
 	QTimer *m_timer = nullptr;
