@@ -1286,7 +1286,7 @@ public:
 		connect(this, &QAbstractItemView::doubleClicked, this, [this] { m_doubled = true; });
 	}
 	/* For a finger: a folder's row pressed and let go. */
-	std::function<void(const QModelIndex &folder)> on_tap;
+	std::function<void(const QModelIndex &folder, quint64 at_ms)> on_tap;
 
 protected:
 	/* Into a playlist shown, at the row it is let go on: its own tunes, to
@@ -1358,7 +1358,7 @@ protected:
 		const bool same = !name.isEmpty() && name == m_pressed;
 		if (event->button() == Qt::LeftButton && on_tap && same) {
 			const QModelIndex at = indexAt(event->position().toPoint());
-			if (library_folders_model::is_folder(at)) on_tap(at);
+			if (library_folders_model::is_folder(at)) on_tap(at, event->timestamp());
 		}
 	}
 	/* A row by what it is of, the same however often the list is remade. */
@@ -5274,7 +5274,7 @@ void snurra_library::reader_chose(const QItemSelection &on, const QItemSelection
 		qCDebug(library_log, "chosen by a screen reader: %s", qPrintable(row.data().toString()));
 		m_view->selectionModel()->setCurrentIndex(row, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
 		library_view *view = static_cast<library_view *>(m_view);
-		if (folder && view->on_tap) view->on_tap(row);
+		if (folder && view->on_tap) view->on_tap(row, 0);   /* no finger's: each is one */
 	});
 }
 
@@ -5356,9 +5356,15 @@ void snurra_library::set_touch(bool touch) {
 	library_view *view = static_cast<library_view *>(m_view);
 	view->on_tap = nullptr;
 	if (touch) {
-		view->on_tap = [this](const QModelIndex &folder) {
-			if (m_tapped.isValid() && m_tapped.elapsed() < QApplication::doubleClickInterval()) return;
-			m_tapped.start();
+		/* By when the finger lifted, not when it is heard of here: the
+		 * second of two quick taps waits while a large folder opens, and
+		 * closed it again. */
+		view->on_tap = [this](const QModelIndex &folder, quint64 at_ms) {
+			if (m_tapped_ms > 0 && at_ms >= m_tapped_ms && at_ms - m_tapped_ms < quint64(QApplication::doubleClickInterval())) {
+				qCDebug(library_log, "a second tap %d ms after the one that opened a folder: not one more", int(at_ms - m_tapped_ms));
+				return;
+			}
+			if (at_ms > 0) m_tapped_ms = at_ms;
 			const QModelIndex name = folder.siblingAtColumn(NAME);
 			if (m_view_mode == folder_view) enter_folder(library_folders_model::folder_key(name));
 			else m_view->setExpanded(name, !m_view->isExpanded(name));

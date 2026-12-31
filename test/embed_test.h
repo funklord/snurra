@@ -340,6 +340,7 @@ private slots:
 	void a_hosts_list_told_again_touches_only_what_changed();
 	void a_decks_eq_mends_a_tunes_balance();
 	void a_phones_browser_opens_every_folder_by_a_finger();
+	void a_second_tap_heard_late_closes_no_folder();
 	void a_decks_numbers_are_shown_whole_or_not_at_all();
 	void two_fingers_play_two_things_at_once();
 	void a_recording_is_what_was_sent_out();

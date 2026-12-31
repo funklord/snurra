@@ -1103,10 +1103,19 @@ void embed_test::a_phones_browser_opens_every_folder_by_a_finger() {
 		const QPoint on(std::min(at.left() + 60, list->viewport()->width() - 4), at.center().y());
 		/* One tap opens it; who taps twice gets the same, not the folder
 		 * or tune that came under the finger. */
-		tap(list->viewport(), on);
-		if (++tapped % 2) {
+		const bool twice = ++tapped % 2;
+		QElapsedTimer apart;
+		for (;;) {
+			apart.start();   /* before it: a tap ends by doing what waits */
+			tap(list->viewport(), on);
+			if (!twice) break;
 			QTest::qWait(90);
 			tap(list->viewport(), on);
+			/* A machine held up made two taps of them: in the tree, open
+			 * and closed. Again, then, from closed. */
+			if (apart.elapsed() < QApplication::doubleClickInterval() || view == snurra_library::folder_view) break;
+			list->collapse(row());
+			QTest::qWait(QApplication::doubleClickInterval() + 50);
 		}
 		const auto here = [&] { return list->rootIndex().data().toString(); };
 		const auto opened = [&] { return view == snurra_library::folder_view ? list->rootIndex().isValid() && here() == name : list->isExpanded(row()); };
@@ -1140,14 +1149,58 @@ void embed_test::a_phones_browser_opens_every_folder_by_a_finger() {
 		do {
 			QTest::qWait(QApplication::doubleClickInterval() + 50);
 			const QPoint on(60, list->visualRect(QModelIndex(tune)).center().y());
-			tap(list->viewport(), on);
 			apart.start();
+			tap(list->viewport(), on);
 			QTest::qWait(60);
 			tap(list->viewport(), on);
-		} while (apart.elapsed() > QApplication::doubleClickInterval() / 2 && dj.loaded(0).isEmpty() && dj.loaded(1).isEmpty());
-		QTRY_VERIFY_WITH_TIMEOUT(dj.loaded(0).startsWith("tune") || dj.loaded(1).startsWith("tune"), 2000);
+		} while (apart.elapsed() >= QApplication::doubleClickInterval() && dj.loaded(0).isEmpty() && dj.loaded(1).isEmpty());
+		const QString under = list->indexAt(QPoint(60, list->visualRect(QModelIndex(tune)).center().y())).data().toString();
+		QTRY_VERIFY2_WITH_TIMEOUT(dj.loaded(0).startsWith("tune") || dj.loaded(1).startsWith("tune"),
+		                          qPrintable(QStringLiteral("\"%1\", \"%2\" loaded; \"%3\" at %4 of %5 rows, scrolled %6; taps %7 ms apart").arg(dj.loaded(0), dj.loaded(1), under).arg(QModelIndex(tune).row())
+		                                             .arg(rows->rowCount()).arg(list->verticalScrollBar()->value()).arg(apart.elapsed())), 5000);
 	}
 	QVERIFY2(failed.isEmpty(), qPrintable(failed.join(QStringLiteral("; "))));
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
+}
+
+/*
+ * Two quick taps on a folder open it once, however long after the window
+ * hears of the second: a phone busy opening a large one took it 450 ms
+ * after the first, as one more, and closed the folder again.
+ */
+void embed_test::a_second_tap_heard_late_closes_no_folder() {
+#ifdef CONFIG_SNURRA_DJ
+	QTemporaryDir dir;
+	QVERIFY(QDir(dir.path()).mkpath(QStringLiteral("folder")));
+	QFile file(dir.filePath(QStringLiteral("folder/tune.wav")));
+	QVERIFY(file.open(QIODevice::WriteOnly) && file.write(make_wav(4800)) > 0);
+	file.close();
+	snurra_dj dj;
+	snurra_library *browser = phone_browser(dj, dir.path(), QSize(412, 683));
+	QVERIFY(browser);
+	browser->set_view(snurra_library::tree_view);
+	QTreeView *list = qobject_cast<QTreeView *>(browser->list());
+	QTRY_COMPARE_WITH_TIMEOUT(list->model()->rowCount(), 1, 10000);
+	const QModelIndex folder = list->model()->index(0, 0);
+	const auto tap_at = [&](quint64 ms) {
+		const QPointF on = list->visualRect(folder).center(), there = list->viewport()->mapToGlobal(on);
+		for (const QEvent::Type type : { QEvent::MouseButtonPress, QEvent::MouseButtonRelease }) {
+			QMouseEvent event(type, on, there, Qt::LeftButton, type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton, Qt::NoModifier);
+			event.setTimestamp(ms);
+			QApplication::sendEvent(list->viewport(), &event);
+		}
+	};
+	const quint64 between = quint64(QApplication::doubleClickInterval());
+	tap_at(100000);
+	QVERIFY(list->isExpanded(folder));
+	QThread::msleep(between + 50);   /* the window busy */
+	tap_at(100000 + between / 4);
+	QVERIFY(list->isExpanded(folder));
+	/* One made later is one more, however soon it is heard. */
+	tap_at(100000 + 2 * between);
+	QVERIFY(!list->isExpanded(folder));
 #else
 	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
 #endif
