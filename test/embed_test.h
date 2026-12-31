@@ -300,6 +300,7 @@ private slots:
 	void a_button_held_for_its_menu_is_not_clicked();
 	void a_phones_deck_shows_its_key_before_the_tempo_moved();
 	void an_empty_list_says_what_fills_it();
+	void a_deck_loaded_again_leaves_qts_own_connections();
 	void a_listener_hears_one_track_of_a_decks_player();
 	void the_decks_waveforms_scroll_stacked_above_them();
 	void the_waveforms_layout_is_kept_as_chosen();

@@ -3753,3 +3753,32 @@ void embed_test::an_empty_list_says_what_fills_it() {
 		QVERIFY2(!said.contains(QLatin1String("drop")) && status->fontMetrics().horizontalAdvance(said) <= 340, qPrintable(said));
 	}
 }
+
+/*
+ * A deck's tile let go of had every connection cut, Qt's own among them,
+ * by which its styles are forgotten as it goes; Qt warned at each load.
+ */
+void embed_test::a_deck_loaded_again_leaves_qts_own_connections() {
+#ifdef CONFIG_SNURRA_DJ
+	QTemporaryDir dir;
+	snurra_media media;
+	media.path = dir.filePath(QStringLiteral("tune.wav"));
+	{
+		QFile file(media.path);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav(48000 * 4));
+	}
+	snurra_dj dj;
+	QPointer<snurra_tile> first;
+	QVERIFY(dj.load(0, media));
+	first = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChild<snurra_tile *>();
+	QVERIFY(first);
+	int gone = 0;
+	connect(first, &QObject::destroyed, first, [&gone] { ++gone; });
+	QVERIFY(dj.load(0, media));
+	QTRY_VERIFY(!first);
+	QCOMPARE(gone, 1);
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
+}

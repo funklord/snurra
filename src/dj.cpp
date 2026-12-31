@@ -2085,7 +2085,9 @@ public:
 		deck->head->set_tile(nullptr);
 		deck->effects->bind(nullptr);
 		deck->name.clear();
-		tile->disconnect();
+		/* The window's alone: all of them would take Qt's own of a widget
+		 * going, its styles' with them. */
+		tile->disconnect(q);
 		tile->deck()->stop_reading();
 		/* An echo or a reverb over it rings on as the deck takes its next
 		 * track, as a mixer's does: the deck let go of only then. */
@@ -3387,7 +3389,7 @@ void snurra_dj_private::detach(int deck) {
 	place->head->set_tile(nullptr);
 	place->effects->bind(nullptr);
 	place->name.clear();
-	tile->disconnect();
+	tile->disconnect(q);
 	for (const QString &name : snurra_tile::row_names()) tile->take_row_back(name);
 	tile->hide();
 	tile->deleteLater();
