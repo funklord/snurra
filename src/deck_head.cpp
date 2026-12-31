@@ -60,6 +60,24 @@ protected:
 };
 
 /*
+ * The key and the tempo moved, the key first: where there is no room for
+ * both the key has all of it. Shared, each was short of its text and
+ * neither was drawn: on a phone "10A Bm" went the moment the tempo moved
+ * three per cent, which the fader under it says as well.
+ */
+class key_first : public QHBoxLayout {
+public:
+	void setGeometry(const QRect &room) override {
+		QHBoxLayout::setGeometry(room);
+		if (count() != 2) return;
+		QLayoutItem *key = itemAt(0), *moved = itemAt(1);
+		if (key->geometry().width() >= key->sizeHint().width() && moved->geometry().width() >= moved->sizeHint().width()) return;
+		key->setGeometry(room);
+		moved->setGeometry(QRect(room.right() + 1, room.top(), 0, room.height()));
+	}
+};
+
+/*
  * A row that never holds its part wider, and for a finger asks no width
  * at all: it has what the part's other rows make room for, and what does
  * not fit there is not drawn (whole_label). Elsewhere it asks what its
@@ -310,7 +328,7 @@ snurra_deck_head::snurra_deck_head(int deck, QWidget *parent) : QObject(parent),
 		QVBoxLayout *rows = new QVBoxLayout(key_part);
 		rows->setContentsMargins(0, 0, 0, 0);
 		rows->setSpacing(0);
-		QHBoxLayout *top = new QHBoxLayout;
+		QHBoxLayout *top = new key_first;
 		/* Its own gap: in a column of none it had none, "6B Bb0.0%". */
 		top->setSpacing(6);
 		top->addWidget(m_key);

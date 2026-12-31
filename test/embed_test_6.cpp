@@ -3671,3 +3671,50 @@ void embed_test::a_button_held_for_its_menu_is_not_clicked() {
 	QCOMPARE(clicked.size(), 1);
 	QCOMPARE(asked.size(), 1);
 }
+
+/*
+ * A phone's deck has no room for the key and the tempo moved: the key is
+ * shown whole, not neither of them, as it was from three per cent on.
+ */
+void embed_test::a_phones_deck_shows_its_key_before_the_tempo_moved() {
+#ifdef CONFIG_SNURRA_DJ
+	QTemporaryDir dir;
+	const QString path = dir.filePath(QStringLiteral("tune.wav"));
+	{
+		QFile file(path);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav(48000 * 90));
+	}
+	snurra_beat_grid grid{ 22500, 0, 10, 48000 };
+	grid.key = 23;   /* 10A Bm, among the widest */
+	snurra_cache_beats(path, -1, grid);
+	snurra_dj dj;
+	snurra_library *browser = phone_browser(dj, dir.path(), QSize(360, 760));
+	QVERIFY(browser);
+	snurra_media media;
+	media.path = path;
+	QVERIFY(dj.load(0, media));
+	snurra_tile *tile = nullptr;
+	QTRY_VERIFY_WITH_TIMEOUT((tile = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChild<snurra_tile *>()) != nullptr, 3000);
+	QVERIFY(tile);
+	QWidget *place = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"));
+	QLabel *key = nullptr, *moved = nullptr;
+	for (QLabel *one : place->findChildren<QLabel *>()) {
+		if (one->accessibleName() == QLatin1String("Key as heard")) key = one;
+		if (one->accessibleName() == QLatin1String("Tempo moved")) moved = one;
+	}
+	QVERIFY(key && moved);
+	auto whole = [](const QLabel *one) { return one->fontMetrics().horizontalAdvance(one->text()) <= one->contentsRect().width(); };
+	QTRY_COMPARE_WITH_TIMEOUT(key->text(), snurra_key_name(23), 5000);
+	tile->set_tempo(0.969f);
+	QTRY_COMPARE_WITH_TIMEOUT(moved->text(), QStringLiteral("-3.1%"), 3000);
+	QTest::qWait(300);
+	const QByteArray widths = QStringLiteral("key %1 of %2, moved %3 of %4").arg(key->width()).arg(key->sizeHint().width()).arg(moved->width()).arg(moved->sizeHint().width()).toUtf8();
+	QVERIFY2(whole(key), widths.constData());
+	/* On the desk there is room for both. */
+	dj.resize(1400, 900);
+	QTRY_VERIFY_WITH_TIMEOUT(whole(key) && whole(moved), 3000);
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
+}
