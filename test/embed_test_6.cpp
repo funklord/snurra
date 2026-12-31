@@ -3718,3 +3718,38 @@ void embed_test::a_phones_deck_shows_its_key_before_the_tempo_moved() {
 	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
 #endif
 }
+
+/*
+ * A new playlist told a phone to choose another folder or to drop files,
+ * in words cut off at its edge. An empty list says what fills it, and for
+ * a finger what a finger can do, within a phone's width.
+ */
+void embed_test::an_empty_list_says_what_fills_it() {
+	QTemporaryDir dir;
+	const QString name = QStringLiteral("snurra test empty");
+	const QString file = snurra_library::crate_file(name);
+	auto clean = qScopeGuard([&] { QFile::remove(file); });
+	QDir().mkpath(QFileInfo(file).path());
+	{
+		QFile empty(file);
+		QVERIFY(empty.open(QIODevice::WriteOnly));
+		empty.write("#EXTM3U\n");
+	}
+	snurra_library library;
+	const QLabel *status = library.findChild<QLabel *>(QStringLiteral("snurra-library-status"));
+	QVERIFY(status);
+	library.set_folder(dir.path());
+	QTRY_VERIFY(!library.scanning());
+	QVERIFY2(status->text().contains(QLatin1String("drop files")), qPrintable(status->text()));
+	library.set_folder(file);
+	QTRY_VERIFY(!library.scanning());
+	QVERIFY2(status->text().contains(QLatin1String("Add to playlist")) && !status->text().contains(QLatin1String("folder")), qPrintable(status->text()));
+	library.set_touch(true);
+	for (const QString &where : { file, dir.path() }) {
+		library.set_folder(where);
+		QTRY_VERIFY(!library.scanning());
+		const QString said = status->text();
+		QVERIFY2(said.contains(where == file ? QLatin1String("Add to playlist") : QLatin1String("under More")), qPrintable(said));
+		QVERIFY2(!said.contains(QLatin1String("drop")) && status->fontMetrics().horizontalAdvance(said) <= 340, qPrintable(said));
+	}
+}

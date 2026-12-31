@@ -4897,7 +4897,11 @@ void snurra_library::say() {
 	if (m_scanning) {
 		set_status(tr("Looking in %1 ... %2 so far").arg(where).arg(m_model->rowCount()));
 	} else if (m_model->rowCount() == 0) {
-		set_status(tr("No music in %1 -- choose another folder, or drop files on a snurra.").arg(where));
+		/* What would fill it: a playlist's tunes come from its menu, and
+		 * a phone has nothing to drop, its folder chosen under More. */
+		if (!m_smart.isEmpty()) set_status(tr("No tune found for %1").arg(where));
+		else if (!crate().isEmpty()) set_status(m_touch ? tr("Empty: hold a tune in the list, Add to playlist") : tr("No music in %1 -- right-click tunes, Add to playlist").arg(where));
+		else set_status(m_touch ? tr("No music here: choose a folder under More") : tr("No music in %1 -- choose another folder, or drop files on a snurra.").arg(where));
 	} else {
 		/* For a finger there is no dragging out (set_touch). */
 		const QString word = m_touch ? (m_double_click_loads ? tr("%1 of %2 in %3 -- double-tap to load onto a deck") : tr("%1 of %2 in %3 -- double-tap to play"))
