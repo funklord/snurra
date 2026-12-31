@@ -53,6 +53,11 @@ bool snurra_render_set(const std::vector<snurra_tile_state> &states, const QStri
 		stage.run(silence.data(), int(silence.size() / 2), rate, master, peak, least);
 	}
 	std::vector<float> sound(size_t(2 * block));
+	/* The stage gives each frame a little later than it takes it: what
+	 * comes first is the silence before, and the set's last frames are
+	 * asked out of it after. */
+	const int late = snurra_master_stage::held_back(rate);
+	int before = late;
 	int64_t read = 0;
 	for (;;) {
 		const int n = source->read(sound.data(), block);
@@ -62,10 +67,16 @@ bool snurra_render_set(const std::vector<snurra_tile_state> &states, const QStri
 		}
 		float peak = 0, least = 1;
 		stage.run(sound.data(), n, rate, master, peak, least);
-		if (!file.write(sound.data(), n)) return fail(file.error());
+		const int skip = std::min(before, n);
+		before -= skip;
+		if (n > skip && !file.write(sound.data() + 2 * skip, n - skip)) return fail(file.error());
 		read += n;
 		if (progress && !progress(std::min(1.0, double(read) / double(length)))) return fail(QStringLiteral("stopped"));
 	}
+	std::vector<float> last(size_t(2 * late), 0.0f);
+	float peak = 0, least = 1;
+	stage.run(last.data(), late, rate, master, peak, least);
+	if (!file.write(last.data() + 2 * before, late - before)) return fail(file.error());
 	if (!file.finish()) return fail(file.error());
 	source.reset();
 	if (std::rename(QFile::encodeName(part).constData(), QFile::encodeName(path).constData()) != 0)

@@ -2221,7 +2221,7 @@ void embed_test::dynamics_takes_a_follower_down_with_the_music() {
 		}
 		return out.back();
 	};
-	const float usual = 0.047f;
+	const float usual = 0.117f;
 	QCOMPARE(heard(0, usual), 0.5f);
 	QCOMPARE(heard(0, 0), 0.5f);
 	QVERIFY2(std::abs(heard(1, usual) - 0.5f) < 0.01f, qPrintable(QString::number(heard(1, usual))));

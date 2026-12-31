@@ -8,6 +8,7 @@
  * not here waits there and asks for it; and what began before any bytes
  * starts at the beginning, not where the clock had got to.
  */
+#include <QDataStream>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QProcess>
@@ -25,6 +26,7 @@
 #include "snurra/beats.h"
 #include "snurra/clock.h"
 #include "snurra/deck.h"
+#include "snurra/engine.h"
 #include "snurra/fx.h"
 #include "snurra/peaks.h"
 #include "snurra/source.h"
@@ -174,6 +176,9 @@ private slots:
 	void a_tempo_without_key_lock_reads_between_the_frames();
 	void key_lock_keeps_the_pitch_as_the_tempo_moves();
 	void a_stretch_changing_its_way_holds_no_frame();
+	void a_tempo_moved_keeps_what_the_track_holds();
+	void the_limiter_bends_no_wave();
+	void a_file_at_44100_keeps_its_top();
 	void a_seconds_audio_is_made_within_its_budget();
 	void the_eq_cuts_its_band_and_leaves_the_rest();
 	void the_filter_sweeps_low_or_high_and_leaves_the_middle_exact();
@@ -1250,6 +1255,168 @@ void deck_test::a_stretch_changing_its_way_holds_no_frame() {
 		before = frame[0];
 	}
 	QVERIFY2(most_held < 3, qPrintable(QStringLiteral("%1 frames held").arg(most_held)));
+}
+
+/* What of `sound` is none of the tones at `hz`, in dB against it all: each
+ * tone's best fit taken away, over the whole. */
+static double rest_db(const std::vector<float> &sound, const std::vector<double> &hz) {
+	const size_t waves = 2 * hz.size();
+	std::vector<double> sums(waves * (waves + 1), 0.0), at(waves);
+	double all = 0;
+	auto waves_at = [&](size_t i) {
+		for (size_t k = 0; k < hz.size(); ++k) {
+			at[2 * k] = std::sin(2 * M_PI * hz[k] * double(i) / RATE);
+			at[2 * k + 1] = std::cos(2 * M_PI * hz[k] * double(i) / RATE);
+		}
+	};
+	for (size_t i = 0; i < sound.size(); ++i) {
+		waves_at(i);
+		all += double(sound[i]) * double(sound[i]);
+		for (size_t r = 0; r < waves; ++r) {
+			for (size_t c = 0; c < waves; ++c) sums[r * (waves + 1) + c] += at[r] * at[c];
+			sums[r * (waves + 1) + waves] += at[r] * double(sound[i]);
+		}
+	}
+	for (size_t p = 0; p < waves; ++p)
+		for (size_t r = 0; r < waves; ++r) {
+			if (r == p) continue;
+			const double by = sums[r * (waves + 1) + p] / sums[p * (waves + 1) + p];
+			for (size_t c = p; c <= waves; ++c) sums[r * (waves + 1) + c] -= by * sums[p * (waves + 1) + c];
+		}
+	double rest = 0;
+	for (size_t i = 0; i < sound.size(); ++i) {
+		waves_at(i);
+		double left = double(sound[i]);
+		for (size_t k = 0; k < waves; ++k) left -= at[k] * sums[k * (waves + 1) + waves] / sums[k * (waves + 1) + k];
+		rest += left * left;
+	}
+	return 10 * std::log10(std::max(rest, 1e-30) / std::max(all, 1e-30));
+}
+
+/*
+ * A deck off its tune's tempo sounds as the tune does (the holder,
+ * 2026-12-31: "the sound quality in snurra is somehow worse than other
+ * players now"). With key lock a 40 Hz bass and a chord come out as
+ * themselves -- cut into segments matched within 15 ms, less than a wave
+ * of that bass, what was not the bass was as loud as it -- and without, a
+ * 10 kHz tone has nothing beside it, where a cubic left it 29 dB down.
+ */
+void deck_test::a_tempo_moved_keeps_what_the_track_holds() {
+	auto through = [](const std::vector<double> &hz, double tempo, bool key_lock) {
+		snurra_stretch stretch(RATE, [&hz, at = int64_t(0)](float *frame) mutable {
+			double sum = 0;
+			for (size_t k = 0; k < hz.size(); ++k) sum += 0.3 * std::sin(2 * M_PI * hz[k] * double(at) / RATE + double(k));
+			++at;
+			frame[0] = frame[1] = float(sum);
+			frame[2] = frame[3] = 0;
+			return true;
+		});
+		std::vector<float> out;
+		float frame[snurra_stretch::CHANNELS];
+		for (int i = 0; i < 2 * RATE; ++i) {
+			if (!stretch.next(frame, tempo, key_lock)) break;
+			if (i >= RATE / 2) out.push_back(frame[0]);
+		}
+		return out;
+	};
+	/* And a pad's file at a rate of its own. */
+	std::vector<float> file, read;
+	for (int i = 0; i < RATE; ++i) file.insert(file.end(), 2, float(0.5 * std::sin(2 * M_PI * 10000 * i / 44100.0)));
+	for (int i = 100; i < RATE / 2; ++i) {
+		float one[2];
+		snurra_read_between(file.data(), file.size() / 2, i * 44100.0 / RATE, 44100.0 / RATE, one);
+		read.push_back(one[1]);
+	}
+	const double pad = rest_db(read, { 10000 });
+	QVERIFY2(pad < -90, qPrintable(QStringLiteral("a pad's file with %1 dB beside it").arg(pad)));
+	const double bass = rest_db(through({ 40 }, 1.05, true), { 40 });
+	const double chord = rest_db(through({ 220, 277.2, 329.6 }, 1.05, true), { 220, 277.2, 329.6 });
+	const double high = rest_db(through({ 10000 }, 1.02, false), { 10200 });
+	qInfo("beside a 40 Hz bass with key lock %.0f dB, beside a chord %.0f dB; beside 10 kHz without %.0f dB", bass, chord, high);
+	QVERIFY2(bass < -35, qPrintable(QStringLiteral("a bass's rest at %1 dB").arg(bass)));
+	QVERIFY2(chord < -40, qPrintable(QStringLiteral("a chord's rest at %1 dB").arg(chord)));
+	QVERIFY2(high < -90, qPrintable(QStringLiteral("a high tone's rest at %1 dB").arg(high)));
+}
+
+/*
+ * The limiter: what is under full scale comes out as it went in, to the
+ * bit, a millisecond later; a bass 3 dB over it comes out at full scale
+ * and a bass still, where a gain that jumped at each peak and let go
+ * between turned its waves.
+ */
+void deck_test::the_limiter_bends_no_wave() {
+	const int late = snurra_master_stage::held_back(RATE);
+	auto through = [](double level) {
+		snurra_master_stage stage;
+		snurra_master_settings asked;
+		asked.limiter = true;
+		std::vector<float> out;
+		for (int block = 0; block < 3 * RATE / PERIOD; ++block) {
+			std::vector<float> one(size_t(2 * PERIOD));
+			for (int i = 0; i < PERIOD; ++i)
+				one[size_t(2 * i)] = one[size_t(2 * i + 1)] = float(level * std::sin(2 * M_PI * 50 * (block * PERIOD + i) / RATE));
+			float peak = 0, least = 1;
+			stage.run(one.data(), PERIOD, RATE, asked, peak, least);
+			for (int i = 0; i < PERIOD; ++i) out.push_back(one[size_t(2 * i)]);
+		}
+		return out;
+	};
+	const std::vector<float> under = through(0.99);
+	for (size_t i = size_t(late); i < under.size(); ++i)
+		QCOMPARE(under[i], float(0.99 * std::sin(2 * M_PI * 50 * double(int(i) - late) / RATE)));
+	std::vector<float> over = through(1.41);
+	float peak = 0;
+	for (float one : over) peak = std::max(peak, std::abs(one));
+	over.erase(over.begin(), over.begin() + RATE);
+	const double rest = rest_db(over, { 50 });
+	qInfo("a bass 3 dB over full scale, limited: peak %.4f, %.0f dB beside it", double(peak), rest);
+	QVERIFY(peak <= 1.0f && peak > 0.95f);
+	QVERIFY2(rest < -30, qPrintable(QStringLiteral("%1 dB beside the bass").arg(rest)));
+}
+
+/* A file at 44100 Hz read at 48000 keeps what it holds up to 20 kHz, with
+ * nothing folded back beside it: FFmpeg's own filter left that 25 dB
+ * down. */
+void deck_test::a_file_at_44100_keeps_its_top() {
+	QTemporaryDir dir;
+	const QString path = dir.filePath(QStringLiteral("top.wav"));
+	{
+		constexpr int FILE_RATE = 44100;
+		QByteArray data;
+		QDataStream to(&data, QIODevice::WriteOnly);
+		to.setByteOrder(QDataStream::LittleEndian);
+		to.setFloatingPointPrecision(QDataStream::SinglePrecision);
+		const quint32 bytes = 2 * FILE_RATE * 4;
+		to.writeRawData("RIFF", 4);
+		to << quint32(36 + bytes);
+		to.writeRawData("WAVEfmt ", 8);
+		to << quint32(16) << quint16(3) << quint16(1) << quint32(FILE_RATE) << quint32(FILE_RATE * 4) << quint16(4) << quint16(32);
+		to.writeRawData("data", 4);
+		to << bytes;
+		for (int i = 0; i < 2 * FILE_RATE; ++i) to << float(0.5 * std::sin(2 * M_PI * 20000 * i / FILE_RATE));
+		QFile file(path);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		QCOMPARE(file.write(data), qint64(data.size()));
+	}
+	const std::unique_ptr<snurra_source> source = snurra_open_source(path, RATE, 0, {});
+	QVERIFY(source);
+	std::vector<float> read(size_t(4 * RATE)), left;
+	int had = 0;
+	while (had < 2 * RATE) {
+		const int n = source->read(read.data() + 2 * had, 2 * RATE - had);
+		if (n <= 0) break;
+		had += n;
+	}
+	QVERIFY2(had > RATE, qPrintable(QString::number(had)));
+	double sum = 0;
+	for (int i = RATE / 4; i < RATE; ++i) {
+		left.push_back(read[size_t(2 * i)]);
+		sum += double(left.back()) * double(left.back());
+	}
+	const double rest = rest_db(left, { 20000 }), level = 10 * std::log10(sum / double(left.size()) / 0.125);
+	qInfo("20 kHz from 44100 Hz: %.0f dB beside it, its level %.2f dB", rest, level);
+	QVERIFY2(rest < -80, qPrintable(QStringLiteral("%1 dB beside it").arg(rest)));
+	QVERIFY2(std::abs(level) < 0.1 || std::abs(level + 3.01) < 0.1, qPrintable(QStringLiteral("its level at %1 dB").arg(level)));
 }
 
 /*

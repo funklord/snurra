@@ -2683,16 +2683,6 @@ void snurra_tile::read_beats(std::shared_ptr<snurra_bytes> bytes) {
 	else m_beats = std::make_unique<snurra_beats>(m_state.sound_source(), m_deck->rate(), done, m_state.audio_track);
 }
 
-/*
- * Whether tunes are brought to one loudness (snurra_loudness_gain): the
- * setting loudness/match, on unless set false -- as Mixxx's ReplayGain is
- * on from the start, so a mix's next tune comes in at the level of the
- * one playing rather than at whatever level it was mastered to.
- */
-static bool loudness_matched() {
-	return QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("loudness/match"), true).toBool();
-}
-
 bool snurra_tile::player_track_at(int track, int64_t frame, double &track_frame, double &tempo) const {
 	if (!m_player_timeline || track < 0 || track >= int(m_player_timeline->tracks.size())) return false;
 	const snurra_timeline_track &one = m_player_timeline->tracks[size_t(track)];
@@ -2759,7 +2749,7 @@ void snurra_tile::set_beats(const snurra_beat_grid &grid) {
 	} else {
 		m_deck->set_beat_grid(0, 0);
 	}
-	if (!m_match_kept) m_match_trim = loudness_matched() ? snurra_loudness_gain(grid, SNURRA_LOUDNESS_REFERENCE) : 1.0f;
+	if (!m_match_kept) m_match_trim = snurra_loudness_trim(grid);
 	m_deck->set_trim(m_match_trim * std::pow(10.0f, m_gain_db / 20));
 	show_beat();
 	show_loop();

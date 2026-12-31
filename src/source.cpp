@@ -42,6 +42,7 @@ extern "C" {
 #include <libavformat/avformat.h>
 #include <libavutil/channel_layout.h>
 #include <libavutil/intreadwrite.h>
+#include <libavutil/opt.h>
 #include <libswresample/swresample.h>
 }
 
@@ -494,6 +495,12 @@ private:
 		AVChannelLayout stereo = AV_CHANNEL_LAYOUT_STEREO;
 		if (swr_alloc_set_opts2(&m_swr, &stereo, AV_SAMPLE_FMT_FLT, m_rate, layout, AVSampleFormat(format), rate, 0, nullptr) < 0)
 			return false;
+		/* Its filter longer than FFmpeg's own 32 frames, and open to 0.985
+		 * of the way up: at 44.1 to 48 kHz that kept a tone of 20 kHz 25 dB
+		 * over what it folded back to and took half a decibel off it, and
+		 * so keeps 98 dB and all of it (project.md {#stretch-sound}). */
+		av_opt_set_int(m_swr, "filter_size", 128, 0);
+		av_opt_set_double(m_swr, "cutoff", 0.985, 0);
 		return swr_init(m_swr) >= 0;
 	}
 

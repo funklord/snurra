@@ -144,7 +144,7 @@ public:
 	void music(float power, int frames, int rate) override;
 	/* How far it is as loud as the music: 0, always as loud as its level
 	 * says; 1, as far under or over that as what the decks sound together
-	 * is under or over -14 LUFS -- gone with it in a break or under a
+	 * is under or over -10 LUFS -- gone with it in a break or under a
 	 * fader, back with it. */
 	void set_dynamics(float dynamics) { m_dynamics.store(dynamics, std::memory_order_relaxed); }
 	float dynamics() const { return m_dynamics.load(std::memory_order_relaxed); }

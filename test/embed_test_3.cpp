@@ -1403,8 +1403,10 @@ void embed_test::a_controller_learned_by_holding_moves_the_deck() {
 /*
  * The level match inside a player (project.md sec 3f): a track whose
  * analysis is kept, with the match on, plays nested at the gain its deck
- * would give it -- here a tune kept as -20 LUFS, so +6 dB toward -14 --
- * and as it is with the match off.
+ * would give it -- here a tune kept as -20 LUFS, so +10 dB toward -10 --
+ * and as it is with the match off. A tune mastered at the usual level is
+ * left as it is, so that the total is not lowered (the holder, 2026-12-31),
+ * and another level is the person's to set (loudness/to).
  */
 void embed_test::a_nested_track_is_brought_to_the_level_its_deck_would_give() {
 	QTemporaryDir dir;
@@ -1439,7 +1441,15 @@ void embed_test::a_nested_track_is_brought_to_the_level_its_deck_would_give() {
 	const std::vector<float> plain = rendered();
 	settings.setValue(QStringLiteral("loudness/match"), true);
 	const std::vector<float> matched = rendered();
+	snurra_beat_grid usual = kept;
+	usual.loudness = -10;
+	usual.peak = 1.2;
+	QVERIFY2(std::abs(snurra_loudness_trim(usual) - 1) < 1e-6f, qPrintable(QString::number(double(snurra_loudness_trim(usual)))));
+	settings.setValue(QStringLiteral("loudness/to"), -16);
+	QVERIFY(std::abs(snurra_loudness_trim(usual) - std::pow(10.0f, -6 / 20.0f)) < 1e-6f);
+	settings.remove(QStringLiteral("loudness/to"));
 	settings.setValue(QStringLiteral("loudness/match"), false);   /* as the suite keeps it */
+	QCOMPARE(snurra_loudness_trim(usual), 1.0f);
 	int compared = 0;
 	for (size_t i = 0; i < plain.size(); ++i) {
 		if (std::abs(plain[i]) < 1e-3f) continue;
@@ -2971,10 +2981,16 @@ void embed_test::the_crossfaders_curve_is_chosen_and_kept() {
 		}
 		QVERIFY(dj.crossfader_curve().isEmpty());
 		dj.set_crossfader(0);
+		/* The default: a deck alone as loud in the middle as at its end. */
+		QVERIFY(near(mix_of(dj, 0), 1) && near(mix_of(dj, 1), 1));
+		dj.set_crossfader(0.5);
+		QVERIFY(near(mix_of(dj, 0), 0.5) && near(mix_of(dj, 1), 1));
+		QVERIFY(!QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).contains(QStringLiteral("mixer/crossfader_curve")));
+		dj.set_crossfader_curve(QStringLiteral("smooth"));
+		QVERIFY(near(mix_of(dj, 0), std::cos(0.375 * M_PI)) && near(mix_of(dj, 1), std::cos(0.125 * M_PI)));
+		dj.set_crossfader(0);
 		QVERIFY(near(mix_of(dj, 0), std::sqrt(0.5)) && near(mix_of(dj, 1), std::sqrt(0.5)));
 		dj.set_crossfader(0.5);
-		QVERIFY(near(mix_of(dj, 0), std::cos(0.375 * M_PI)) && near(mix_of(dj, 1), std::cos(0.125 * M_PI)));
-		QVERIFY(!QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).contains(QStringLiteral("mixer/crossfader_curve")));
 		dj.set_crossfader_curve(QStringLiteral("constant"));
 		QVERIFY(near(mix_of(dj, 0), 0.5) && near(mix_of(dj, 1), 1));
 		dj.set_crossfader(0);

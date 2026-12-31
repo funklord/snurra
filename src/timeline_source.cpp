@@ -204,7 +204,7 @@ public:
 	    : m_timeline(rate), m_rate(rate), m_interrupted(std::move(interrupted)) {
 		const std::vector<const snurra_tile_state *> order = in_order(states);
 		m_timeline = timeline_of(order, rate);
-		const bool matched = QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("loudness/match"), true).toBool();
+		const bool matched = snurra_loudness_matched();
 		/* The lanes' strips, as the window's decks take them: each lane's
 		 * first track says its lane's (snurra_lane_gain). */
 		bool any_solo = false;
@@ -233,7 +233,7 @@ public:
 			if (matched && state.player.empty()) {
 				snurra_beat_grid grid;
 				if (snurra_cached_beats(made.name, state.audio_track, rate, grid))
-					made.trim = snurra_loudness_gain(grid, SNURRA_LOUDNESS_REFERENCE);
+					made.trim = snurra_loudness_trim(grid);
 			}
 			made.eq_asked = state.eq;
 			made.eq = !state.eq.flat();

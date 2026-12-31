@@ -527,7 +527,9 @@ void beats_test::a_player_sounds_as_its_tiles() {
 	QCOMPARE(int64_t(source->read(heard.data(), int(source->length()))), source->length());
 	QVERIFY(source->at_end());
 	const double frame = 1.0 / SNURRA_RAMP_SCALE;
-	for (int64_t t = 0; t < source->length(); t += 97) {
+	/* Not the last 32 frames: the ramp is cut there at its full height, and
+	 * the frames read between it and the silence after are the sinc's. */
+	for (int64_t t = 0; t < source->length() - 32; t += 97) {
 		double left = 0, right = 0;
 		if (t < second_starts + RATE / 2) {   /* the first, fading out over its last 0.5 s */
 			const double out = t < second_starts ? 1 : std::cos(double(t - second_starts) / (RATE / 2) * M_PI_2);

@@ -1,9 +1,18 @@
 #ifndef SNURRA_STRETCH_H
 #define SNURRA_STRETCH_H
 
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <vector>
+
+/*
+ * The frame at `place` among `count` stereo frames, by a windowed sinc 32
+ * frames long, for a reading that moves on by `rate` a frame: above 1 it is
+ * widened, so that what would fold back under the top of hearing is left
+ * out. On a whole frame at 1 or under it is the frame. No allocation.
+ */
+void snurra_read_between(const float *stereo, size_t count, double place, double rate, float out[2]);
 
 /*
  * A deck's tempo (project.md sec 4, key lock): track frames in, frames out
@@ -12,28 +21,35 @@
  * reader decodes ahead -- and so it allocates nothing after construction.
  *
  * Without key lock, varispeed, as a turntable: each frame out read between
- * the track's frames by a cubic, so the pitch moves with the tempo. At
- * tempo 1 on a whole frame that cubic is the frame itself, exactly.
+ * the track's frames by a windowed sinc 32 frames long, so the pitch moves
+ * with the tempo. At tempo 1 on a whole frame that is the frame itself,
+ * exactly.
  *
- * With key lock, WSOLA -- SoundTouch's method, which Mixxx uses for its
- * cheaper key lock: segments of 40 ms are taken from the track a step of
- * `tempo` times the step out apart, each placed, within 15 ms, where its
- * first 8 ms best match the end of the last, and the two crossfaded there.
- * The pitch stays; the tempo moves. Written here, no library.
+ * With key lock, a phase vocoder: the track's spectrum over 85 ms taken
+ * every 21 ms out, a step of `tempo` times that apart in the track, and
+ * each peak of it, with the bins about it, turned to follow on from the
+ * phase it was last given. Where the treble rises at once, an attack, its
+ * phase is taken from the track again, so the attack stays sharp. The two
+ * sides are turned alike, so the picture between them holds. The pitch
+ * stays; the tempo moves, heard 43 to 64 ms after it is asked. Written
+ * here, no library. It took the place of segments cut and crossfaded
+ * (WSOLA), 2026-12-31: they were matched within 15 ms, less than one wave
+ * of a 40 Hz bass, and of chords only one note could match
+ * (project.md {#stretch-sound} has what each measured).
  *
- * A pitch of its own (`pitch`, a ratio; a DJ's key shift): WSOLA at the
- * tempo over the pitch heard, which keeps the pitch, then its frames read
- * by the same cubic at the pitch heard a frame, which raises it and gives
- * the tempo back. The pitch heard is `pitch` with key lock, the tempo
- * times it without. Where it comes to 1 the two ways above are taken, as
- * they were.
+ * A pitch of its own (`pitch`, a ratio; a DJ's key shift): the vocoder at
+ * the tempo over the pitch heard, which keeps the pitch, then its frames
+ * read by the same sinc at the pitch heard a frame, which raises it and
+ * gives the tempo back. The pitch heard is `pitch` with key lock, the
+ * tempo times it without. Where it comes to 1 the two ways above are
+ * taken, as they were.
  */
 class snurra_stretch {
 public:
 	/* A frame: the track's left and right, then a part of it carried
-	 * beside it through the same segments -- a deck's stems sent to its
-	 * effects (deck.h, set_stem_fx), 0 where there is none. The search
-	 * reads the first two alone, so the part changes nothing chosen. */
+	 * beside it through the same spectra -- a deck's stems sent to its
+	 * effects (deck.h, set_stem_fx), 0 where there is none. It is turned
+	 * as the first two are, and changes nothing in them. */
 	static constexpr int CHANNELS = 4;
 
 	/* `pull` gives the track's next frame, false when there is none yet. */
@@ -44,9 +60,9 @@ public:
 	/*
 	 * From track frame `frame` as another track's sound goes on where
 	 * `before` is now, at its tempo and key (continuous play, deck.h): the
-	 * next frame out `over` of a frame further, and with key lock the first
-	 * segment placed where it best meets what `before` was about to play,
-	 * and crossed into from it, as `before`'s own next would have been.
+	 * next frame out `over` of a frame further. All `before` holds is
+	 * taken over -- what it has made, the phases it had come to and the
+	 * frames before this one -- so the sound goes on as its own would.
 	 */
 	void go_on(int64_t frame, const snurra_stretch &before, double over);
 
@@ -59,51 +75,73 @@ public:
 private:
 	bool have(int64_t until);   /* the track in, up to frame `until` (exclusive) */
 	float at(int64_t frame, int channel) const;
-	bool step(double tempo);    /* one WSOLA segment into the queue out */
 	void drop_before(int64_t frame);
+	void sinc(const float *in, int count, double place, double rate, float *frame) const;
 
-	int m_seq;
-	int m_overlap;
-	int m_seek;
+	const int m_size;      /* the spectrum's frames, a power of two */
+	const int m_hop;       /* a quarter of them: how often one is taken */
+	const int m_treble;    /* the first bin an attack is looked for in */
 	std::function<bool(float *)> m_pull;
 
 	std::vector<float> m_in;   /* track frames of CHANNELS from m_in_start, m_in_len of them */
 	int64_t m_in_start = 0;
 	int m_in_len = 0;
 
+	enum mode_t { VARISPEED, VOCODER, SHIFTED };
+	mode_t m_mode = VARISPEED;
 	double m_place = 0;        /* varispeed: the track frame of the next frame out */
 
-	double m_nominal = 0;      /* WSOLA: where the next segment is taken from, before its search */
-	double m_nominal_out = 0;  /* and the track frame of the next frame out of the queue */
-	std::vector<float> m_middle;   /* the last segment's last overlap, CHANNELS a frame */
-	bool m_have_middle = false;
-	std::vector<float> m_out;      /* frames out of the last segment, CHANNELS a frame */
-	std::vector<float> m_theirs;   /* the search window, its channels summed */
-	std::vector<float> m_mine;     /* the last segment's end, its channels summed */
-	int m_out_at = 0;
-	int m_out_len = 0;
-	double m_out_tempo = 1;
+	/*
+	 * The vocoder. m_made is what it has made, CHANNELS and the share of
+	 * the whole made so far (1 where a frame is finished) a frame, m_size
+	 * frames and a hop; the first m_hop are finished, and m_made_at is the next out.
+	 * m_centre are the track frames at its start, a hop on and two on.
+	 */
+	void begin(double place);
+	bool vocode(float *frame, double tempo, double &from);
+	bool begin_work(double tempo);
+	void work();
+	void fill(std::vector<float> &to, int64_t centre, int side);
+	void pass(std::vector<float> &data, int which) const;
+	void turn();
+	void put_back(std::vector<float> &from);
+	double vocoder_place() const;
+	std::vector<float> m_made;
+	int m_made_at = 0;
+	double m_centre[3] = {};
+	bool m_begun = false;
+	bool m_fresh = false;      /* its phases still to be taken from the track, there */
+	int64_t m_fresh_centre = 0;
+	/* The next spectrum's making, a step at a time over the hop before it
+	 * is due: all at once, four decks at one tempo fall due in the same
+	 * period, which at dj-box's 128 frames is 2.67 ms (project.md
+	 * {#period}). */
+	int m_step = -1;           /* the step to do next; -1, none begun */
+	int m_steps = 0;
+	double m_next_centre = 0;
+	bool m_carried = false;    /* a part beside it in this window */
+	int m_since_attack = 0;
+	std::vector<float> m_window;
+	std::vector<float> m_wave;     /* the transform's cosines and sines */
+	std::vector<int> m_reversed;   /* and its order in */
+	std::vector<float> m_now, m_was, m_out, m_beside, m_scratch;   /* spectra, both sides in one: left + i right */
+	std::vector<float> m_power;
+	std::vector<float> m_turn;     /* how far each bin is turned, a unit complex */
+	std::vector<int> m_peaks;
 
-	/* The pitch of its own: the last four frames out of WSOLA,
-	 * with the track frame each is from; the next frame out lies at
-	 * m_shift_at between the second and the third. */
-	enum mode_t { VARISPEED, WSOLA, SHIFTED };
-	mode_t m_mode = VARISPEED;
-	float m_shift[4][CHANNELS] = {};
-	double m_shift_from[4] = {};
+	/* What the vocoder had made as another way took over, falling away as
+	 * that rises: CHANNELS and the share, as m_made. */
+	std::vector<float> m_tail;
+	int m_tail_at = 0;
+	int m_tail_len = 0;
+
+	/* The pitch of its own: frames out of the vocoder, with the track
+	 * frame each is from; the next out lies at m_shift_at among them. */
+	std::vector<float> m_shift;
+	std::vector<double> m_shift_from;
+	int m_shift_len = 0;
 	double m_shift_at = 0;
 	bool m_shift_primed = false;
-	bool wsola(float *frame, double tempo, double &from);
-
-	/* The next segment's search, begun and spread over the frames out
-	 * before it (search, stretch.cpp): from m_search_base, the offset to
-	 * score next, and the best so far. */
-	bool search(int count);
-	bool m_searching = false;
-	int64_t m_search_base = 0;
-	int m_search_next = 0;
-	int m_search_best = 0;
-	double m_search_score = 0;
 };
 
 #endif

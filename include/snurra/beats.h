@@ -194,9 +194,19 @@ std::vector<std::pair<int64_t, int64_t>> snurra_glanced(int64_t length, int rate
  * is not known.
  */
 float snurra_loudness_gain(const snurra_beat_grid &grid, double reference);
-/* Where tunes are brought to: -14 LUFS, as YouTube and Spotify bring theirs,
- * so most of what is played moves by little. */
-constexpr double SNURRA_LOUDNESS_REFERENCE = -14;
+/*
+ * Where tunes are brought to unless the setting loudness/to says another:
+ * -10 LUFS, near the middle of what music is mastered to, so that a set
+ * comes out as loud as another player has it. It was -14 until 2026-12-31
+ * and took 3 dB off a set, and 7 off a loud tune (project.md
+ * {#stretch-sound}).
+ */
+constexpr double SNURRA_LOUDNESS_REFERENCE = -10;
+/* The gain a tune is played at by the settings: 1 with loudness/match
+ * false, else to loudness/to. Every deck, preview and render asks here. */
+float snurra_loudness_trim(const snurra_beat_grid &grid);
+/* Whether they are matched at all, before a grid is looked up for it. */
+bool snurra_loudness_matched();
 
 /*
  * A key as a DJ reads it: the Camelot wheel's number and letter, where

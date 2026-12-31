@@ -2533,15 +2533,15 @@ Mixxx's reckoning; -7.63 here). So a tag is not read: the measurement is
 the one a tag would have to agree with. A tile
 
 that learns its tune's loudness sets a trim on its deck,
-`snurra_loudness_gain`: to **-14 LUFS**, where YouTube and Spotify bring
-theirs -- most of what is played here moves by little -- cut as far as
-it takes, boosted only as far as the highest sample has room and 12 dB
+`snurra_loudness_gain`: to **-10 LUFS** since 2026-12-31 (sec 3n,
+{#stretch-sound}; -14 before), near the middle of what music is mastered
+to -- most of what is played here moves by little -- cut as far as it takes, boosted only as far as the highest sample has room and 12 dB
 at most. The trim is under the level slider and moves at one unit of gain
 a second, so one that arrives mid-play (a tune not yet analysed) is a
 half-second fade, never a step; before the first sound it is there at
-once. **On unless the setting `loudness/match` is false**, and at -14
-LUFS: settled by the holder 2026-11-18 ("keep loudness matching on, -14
-is fine"), though it plays a loud master quieter than mplayer did.
+once. **On unless the setting `loudness/match` is false** (the holder,
+2026-11-18: "keep loudness matching on"); to another level where
+`loudness/to` says one, in LUFS.
 
 **The licence question this raises:** snurra has none yet, which is
 right; but linking qm-dsp or Rubber Band makes the whole program
@@ -3315,7 +3315,7 @@ untouched deck stays exact to the frame -- the handover, train and stack
 tests, which count frames, said so when it did not (a taker jumping
 frame 39540 to 39542). A bend at tempo 1 -- sync's nudge -- is varispeed,
 a hand on a platter. Off tempo 1 a key-locked deck is read through WSOLA,
-whose grains make sync land within about 1.2 ms where varispeed landed
+whose grains made sync land within about 1.2 ms where varispeed landed
 under 1 (`sync_matches_a_beat_to_another` now asks 2 ms; a flam is heard
 from about 5). Tests about varispeed itself turn key lock off by name.
 Tested in `a_tempo_change_keeps_the_pitch_by_default` (on in a new state
@@ -5500,7 +5500,7 @@ alike.
    dB (`a_nested_tracks_eq_is_the_decks`; with the isolator left out it
    fails). **And its level match, 2026-11-20:** a nested track whose
    analysis is kept takes the trim its deck would (`snurra_loudness_gain`
-   toward -14 LUFS) while `loudness/match` is on; one not yet analysed
+   toward -10 LUFS) while `loudness/match` is on; one not yet analysed
    plays as it is, as a deck's does until its analysis comes -- nested
    tracks are not analysed of themselves yet. Tested by a tune kept as
    -20 LUFS: nested, every sample at the deck's gain with the match on,
@@ -7082,7 +7082,7 @@ top or below."
   place of a knob; its name for settings and a controller stays `level`.
 - **Under it "dynamics"** (`WORD/dynamics`, 0 until turned: as it was):
   0, always as loud as its level; 1, as far under or over that as the
-  music is under or over its usual -14 LUFS. **The music is what the
+  music is under or over its usual -10 LUFS. **The music is what the
   decks sound together**, measured in the engine's own block before the
   first follower is added (`snurra_power`), not the file's loudness: so
   a fader pulled, a band killed or a stem taken off takes the followers
@@ -9280,6 +9280,85 @@ as a line, and closed, the rating goes on.
 Tested in `the_set_is_rated_as_it_plays`: a loop 100, notes never the
 same 17, silence nothing.
 
+## 3n. How loud and how clean what goes out is {#stretch-sound}
+
+Status:  settled 2026-12-31
+Decides: output-sound
+
+**The holder, 2026-12-31:** "the crossfader is weird and raises the total
+volume at the ends and there is an issue with the total output being too
+low, headroom should be handled by the user or the headroom feature. And
+the sound quality in snurra is somehow worse than other players now."
+Each had causes that could be measured, and all of them were snurra's:
+
+- **The crossfader** stood on equal power, each side 3 dB down in the
+  middle: a deck playing alone was 3 dB low where the crossfader rests and
+  rose as it was moved to its end. The default is now *constant*, a deck
+  whole from its own end to past the middle; *smooth* is still there to
+  choose, and a choice made is kept.
+- **The level** tunes are matched to. At -14 LUFS the match
+  took 2.9 dB off the holder's 10,683 measured tunes on average and more
+  than 3 dB off 54% of them, 6 to 7 off a loud one. Their median is -10.7
+  LUFS as mastered, a quarter over -9.1. What it would do at each level:
+
+  | to, LUFS | average gain | cut by over 3 dB | spread left (as mastered 3.4 dB) |
+  |---|---|---|---|
+  | -14 | -2.9 dB | 54% | 0.9 dB |
+  | -12 | -1.4 dB | 23% | 1.6 dB |
+  | **-10** | **-0.3 dB** | **4%** | **2.2 dB** |
+  | -9 | +0.1 dB | 2% | 2.5 dB |
+
+  So -10: a set comes out as loud as another player has it, and the match
+  still takes a third off the spread. It does less than it did, since a
+  tune under it whose peaks are at full scale is not raised: raising it
+  into the limiter would be headroom spent for the person. `loudness/to`
+  sets another level, `loudness/match` turns it off.
+- **Key lock.** Its segments were matched within 15 ms, which is less than
+  one wave of a 40 Hz bass (25 ms), and in a chord they can match one note
+  only. What came out beside a 40 Hz tone at tempo 1.05 was as loud as the
+  tone. It is a phase vocoder now (`stretch.h`). Nine of the holder's
+  tunes, 20 s each, against the track itself read at the tempo -- how far
+  the spectra agree, and how much of each attack is kept:
+
+  | at 1.05 | agree | attacks | beside 40 Hz | beside a chord |
+  |---|---|---|---|---|
+  | segments (WSOLA), before | 15.6 dB | 0.62 | 0 dB | 0 dB |
+  | Rubber Band (R2, crisp) | 12.6 dB | 0.76 | - | - |
+  | vocoder, 2048 frames | 18.9 dB | 0.90 | -47 dB | -2 dB |
+  | **vocoder, 4096, attacks afresh** | **20.9 dB** | **0.81** | **-45 dB** | **-52 dB** |
+  | vocoder, 8192 frames | 18.6 dB | 0.60 | - | - |
+
+  The attacks' share is from the treble alone (over 1.5 kHz) being given
+  the track's own phase where it rises by half: over the whole spectrum it
+  kept 0.85 and cost 3 dB of agreement. A tempo asked is heard 43 to 64 ms
+  after, the segments' up to 32. A deck costs about 3% of an ml350 core,
+  as before.
+- **Without key lock** the frames between the track's were read by a cubic,
+  which left folded tones 29 dB under one at 10 kHz and 16 under one at 15,
+  and took 1.2 dB off that: now a sinc of 32 frames, -104 dB.
+  A pad's file was read by a straight line between two frames; by the
+  same sinc now (`snurra_read_between`).
+- **A file at 44100 Hz** went to 48000 through FFmpeg's filter as it comes,
+  32 frames long: at 20 kHz what folds back 25 dB under, at 19 kHz 45. At
+  128 frames 98 and 106.
+- **The limiter** jumped at each peak and let go in 100 ms at the most, 16
+  for a peak 1.5 dB over, so it turned a bass's every wave; and 75% of the
+  holder's tunes have peaks over full scale once decoded, 1.5 dB and more
+  in a quarter. It looks a millisecond ahead now and lets go over 150 ms:
+  a bass 3 dB over full scale comes out with everything else 46 dB under
+  it. Under full scale it changes no bit. What the engine makes is made
+  for that millisecond later, so nothing moves on the clock.
+
+What was looked at and is right: at the track's own tempo a deck with its
+stems all on plays the track, not the stems' sum; a flat EQ is passed by;
+the default output is written as float. A card opened by itself at 16 bits
+(`SNURRA_OUTPUT=alsa:hw:...`) is rounded without dither, not changed.
+
+Tested in `a_tempo_moved_keeps_what_the_track_holds`,
+`the_limiter_bends_no_wave`, `a_file_at_44100_keeps_its_top`,
+`the_crossfaders_curve_is_chosen_and_kept` and
+`a_nested_track_is_brought_to_the_level_its_deck_would_give`.
+
 ## 3m. Accessibility: a screen reader, the keyboard, contrast, text size {#accessibility}
 
 Status:  settled 2026-12-24 (the pass; what dj.cpp needs is open below)
@@ -9454,8 +9533,10 @@ run, or be tested, at 128.
   theirs in the same period. At 480 that
   fitted (worst render 3.8 ms of 10); at 128 it did not: 3.6 ms in a
   2.67 ms period, 631 underruns a minute. The search is now spread over
-  the frames out of the segment before (`snurra_stretch::search`), the
-  same sums in the same order, so the same segment is chosen. Nothing
+  the frames out of the segment before, the same sums in the same order.
+  The phase vocoder in its place (2026-12-31, {#stretch-sound}) makes each
+  of its spectra so too: some sixty steps over the hop before it is due
+  (`snurra_stretch::work`). Nothing
   else in the engine, the decks, the effects, the followers or the
   sampler allocates or sizes by the period; the engine's per-deck copy
   holds 8192 frames, above the 4096 a period may be. At 128: `deck` 51
@@ -11201,6 +11282,9 @@ controls; each tile very compact but resizeable).
   picture filling half its drawer, and the position slider squeezed to
   nothing.
 - **Tempo and key lock, built 2026-11-12** (the holder: key lock next).
+  Both ways of reading were replaced 2026-12-31, the cubic by a sinc and
+  WSOLA by a phase vocoder: sec 3n, {#stretch-sound}. What follows is how
+  they came to be, and what is measured of a deck holds for the new.
   A deck has a tempo -- track frames a frame out -- and key lock, both
   heard from the next period, since the stretch runs in the callback,
   not in the reader two seconds ahead (`snurra_stretch`, allocation-
@@ -11315,9 +11399,9 @@ controls; each tile very compact but resizeable).
     deck's 0.25 to 4), +-16 % by default; a right-click on the slider or
     its percentage, a finger held on the percentage, every deck at once, kept as `decks/tempo_range`. A tempo past a
     narrower range stays, the slider at its end.
-  - **The crossfader's curve**: smooth (equal power, as before, the
-    default), constant (each side full to the middle, falling over the
-    far half) or sharp (full until the last tenth, a scratch's cut); a
+  - **The crossfader's curve**: constant (each side full to the middle,
+    falling over the far half; the default since 2026-12-31, sec 3n),
+    smooth (equal power, the default before) or sharp (full until the last tenth, a scratch's cut); a
     right-click on it or on a side's letter beside it, or a finger held
     on the letter (held on the fader, it moves), kept as
     `mixer/crossfader_curve`.

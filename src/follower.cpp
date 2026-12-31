@@ -585,9 +585,9 @@ void snurra_follower::music(float power, int frames, int rate) {
 
 void snurra_follower::render_add(float *out, int frames, int rate, int64_t present_us) {
 	const float dynamics = std::clamp(m_dynamics.load(std::memory_order_relaxed), 0.0f, 1.0f);
-	/* -14 LUFS, where the decks bring every tune to, the weighting left
+	/* -10 LUFS, where the decks bring every tune to, the weighting left
 	 * out; 6 dB over it at the most. */
-	constexpr float USUAL = 0.047f;
+	constexpr float USUAL = 0.117f;
 	const float wanted = dynamics <= 0 ? 1.0f : std::pow(std::min(2.0f, std::sqrt(m_power / USUAL)), dynamics);
 	if (dynamics <= 0 && m_follow_gain == 1.0f) {
 		play(out, frames, rate, present_us);

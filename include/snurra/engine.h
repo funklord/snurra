@@ -39,13 +39,24 @@ public:
 	/* `out` stereo, interleaved, in place; `peak` the loudest sent, and
 	 * `least` the most the limiter took off (a gain), for a meter. */
 	void run(float *out, int frames, int rate, const snurra_master_settings &asked, float &peak, float &least);
+	/* How much later than it goes in a frame comes out, limiter or not: a
+	 * millisecond, so that the limiter is down before a peak is there. */
+	static int held_back(int rate) { return std::max(1, rate / 1000); }
 
 private:
 	snurra_isolator m_eq;
 	quint16 m_layout = 0;   /* the splits m_eq was made for */
 	float m_gain[SNURRA_EQ_BANDS] = {};
 	float m_now = 1.0f;          /* the level, eased */
-	float m_limit_gain = 1.0f;   /* the limiter's, now */
+	/* The limiter's: the sound held back a millisecond (held_back), what
+	 * each frame in it needs to stay under full scale, and the gain on its
+	 * way there. */
+	std::vector<float> m_held;    /* 2 a frame */
+	std::vector<float> m_need;
+	std::vector<float> m_eased;
+	size_t m_held_at = 0;
+	float m_limit_gain = 1.0f;
+	int m_quiet = 0;              /* frames since one needed it, and it had let go */
 	bool m_made = false;
 };
 
@@ -87,7 +98,7 @@ public:
 };
 
 /* The sum of both channels' mean squares, EBU R128's measure but for its
- * weighting: -14 LUFS is some 0.047. */
+ * weighting: -10 LUFS is some 0.117. */
 float snurra_power(const float *stereo, int frames);
 
 class snurra_engine : public QObject {

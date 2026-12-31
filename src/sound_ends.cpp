@@ -150,9 +150,9 @@ snurra_sound_ends::next_t snurra_sound_ends::next_after(const QString &now, cons
 			next.path = path;
 			next.length = file->length();
 			file->seek(next.first);
-			next.begins.assign(size_t(2 * (rate / 10)), 0.0f);
+			next.begins.assign(size_t(2 * (rate / 5)), 0.0f);
 			for (int had = 0; had < rate / 10;) {
-				const int n = file->read(next.begins.data() + 2 * had, rate / 10 - had);
+				const int n = file->read(next.begins.data() + 2 * had, rate / 5 - had);
 				if (n <= 0) break;
 				had += n;
 			}

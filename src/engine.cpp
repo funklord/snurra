@@ -176,7 +176,7 @@ int snurra_engine::period() const {
 }
 
 int64_t snurra_engine::latency_us() const {
-	return m_output->latency_us();
+	return m_output->latency_us() + snurra_frames_to_us(snurra_master_stage::held_back(rate()), rate());
 }
 
 int snurra_engine::underruns() const {
@@ -273,6 +273,10 @@ float snurra_power(const float *stereo, int frames) {
 
 void snurra_engine::render(float *out, int frames, int64_t present_us) {
 	const int made_at = m_output ? m_output->rate() : 48000;
+	/* What is made now leaves the master a little later than it goes in
+	 * (snurra_master_stage::held_back): it is made for when it is heard. */
+	const int64_t heard_us = present_us;
+	present_us += snurra_frames_to_us(snurra_master_stage::held_back(made_at), made_at);
 	auto add = [this, made_at](snurra_deck *deck, float *to, int count, int64_t at_us) {
 		/* What this deck adds, told from what was there before: how loud
 		 * it is, and its hits heard where asked. */
@@ -329,9 +333,9 @@ void snurra_engine::render(float *out, int frames, int64_t present_us) {
 #endif
 	master(out, frames);
 	if (snurra_recording *recorder = m_recorder.load(std::memory_order_acquire)) recorder->put(out, frames);
-	if (m_hits_heard.load(std::memory_order_relaxed)) m_hits.hear(out, frames, made_at, present_us);
+	if (m_hits_heard.load(std::memory_order_relaxed)) m_hits.hear(out, frames, made_at, heard_us);
 	if (snurra_tap *tap = m_tapped.load(std::memory_order_acquire)) tap->put(out, frames);
-	if (snurra_own_sound *own = m_own_kept.load(std::memory_order_acquire)) own->put(out, frames, made_at, present_us);
+	if (snurra_own_sound *own = m_own_kept.load(std::memory_order_acquire)) own->put(out, frames, made_at, heard_us);
 	m_cycles.fetch_add(1, std::memory_order_release);
 }
 
@@ -357,19 +361,60 @@ void snurra_master_stage::run(float *out, int frames, int rate, const snurra_mas
 			out[2 * i + 1] *= m_now;
 		}
 	}
-	const float release = 1.0f / (0.1f * float(rate));
+	/*
+	 * The limiter looks a millisecond ahead (2026-12-31). A frame over full
+	 * scale is known of before it is due, and the gain goes down to it over
+	 * that millisecond: the least any frame there needs, let go again over
+	 * 150 ms, averaged over as many frames, which is at what the loudest
+	 * needs just as it comes out. Until then the gain jumped at the sample
+	 * itself and was back 100 ms at the latest after, 16 ms for 1.5 dB: a
+	 * bass's every wave turned, heard as grit, and three quarters of the
+	 * holder's tunes have peaks over full scale once decoded.
+	 */
+	const size_t ahead = size_t(held_back(rate)), window = ahead + 1;
+	if (m_need.size() != window) {
+		m_held.assign(2 * window, 0.0f);
+		m_need.assign(window, 1.0f);
+		m_eased.assign(window, 1.0f);
+		m_held_at = 0;
+		m_limit_gain = 1.0f;
+		m_quiet = int(window);
+	}
+	const float release = 1 - std::exp(-1.0f / (0.15f * float(rate)));
 	peak = 0;
 	least = 1;
 	for (int i = 0; i < frames; ++i) {
+		const size_t at = m_held_at;
+		m_held_at = at + 1 == window ? 0 : at + 1;
+		m_held[2 * at] = out[2 * i];
+		m_held[2 * at + 1] = out[2 * i + 1];
 		const float loudest = std::max(std::abs(out[2 * i]), std::abs(out[2 * i + 1]));
-		if (asked.limiter) {
-			m_limit_gain = std::min(1.0f, m_limit_gain + release);
-			if (loudest * m_limit_gain > 1.0f) m_limit_gain = 1.0f / loudest;
-			out[2 * i] *= m_limit_gain;
-			out[2 * i + 1] *= m_limit_gain;
-			least = std::min(least, m_limit_gain);
+		m_need[at] = asked.limiter && loudest > 1.0f ? 1.0f / loudest : 1.0f;
+		if (m_need[at] < 1.0f) m_quiet = 0;
+		float gain = 1.0f;
+		if (!asked.limiter) {
+			m_limit_gain = 1.0f;
+			m_eased[at] = 1.0f;
+		} else if (m_quiet >= int(window)) {
+			m_eased[at] = 1.0f;
+		} else {
+			float held = 1.0f, sum = 0.0f;
+			for (const float one : m_need) held = std::min(held, one);
+			m_limit_gain = held < m_limit_gain ? held : m_limit_gain + (held - m_limit_gain) * release;
+			if (m_limit_gain > 0.9999f) m_limit_gain = 1.0f;
+			m_eased[at] = m_limit_gain;
+			for (const float one : m_eased) sum += one;
+			gain = std::min(1.0f, sum / float(window));
+			m_quiet = m_limit_gain < 1.0f ? 0 : m_quiet + 1;
 		}
-		peak = std::max(peak, loudest * (asked.limiter ? m_limit_gain : 1.0f));
+		/* The oldest held: the next to be written over. */
+		for (size_t side = 0; side < 2; ++side) {
+			float v = m_held[2 * m_held_at + side] * gain;
+			if (asked.limiter) v = std::clamp(v, -1.0f, 1.0f);   /* the rounding's last bit */
+			out[size_t(2 * i) + side] = v;
+			peak = std::max(peak, std::abs(v));
+		}
+		least = std::min(least, gain);
 	}
 }
 

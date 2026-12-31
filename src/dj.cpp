@@ -1720,11 +1720,14 @@ public:
 	 * falling in a straight line over the far half, for mixing in without
 	 * a dip; sharp, each at full until the last tenth, a scratch's cut.
 	 * Kept as chosen (mixer/crossfader_curve) only where chosen: none
-	 * follows the default, which is smooth.
+	 * follows the default, which is constant (the holder, 2026-12-31: "the
+	 * crossfader is weird and raises the total volume at the ends"): under
+	 * smooth a deck playing alone is 3 dB down in the middle, where the
+	 * crossfader stands, and comes up as it goes to its end.
 	 */
 	enum curve_t { SMOOTH, CONSTANT, SHARP };
 	static constexpr const char *CURVE_KEY = "mixer/crossfader_curve";
-	static constexpr curve_t CURVE_DEFAULT = SMOOTH;
+	static constexpr curve_t CURVE_DEFAULT = CONSTANT;
 	QString chosen_curve;   /* empty: the default */
 	curve_t curve() const {
 		if (chosen_curve == QLatin1String("smooth")) return SMOOTH;
@@ -6508,9 +6511,9 @@ void snurra_dj_private::mirror(listener_t &one) {
 		 * player's envelope and the deck's fader. */
 		const snurra_tile_state &state = tile->player_track(one.track);
 		snurra_beat_grid grid;
-		one.trim = QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("loudness/match"), true).toBool()
+		one.trim = snurra_loudness_matched()
 		                   && snurra_cached_beats(state.sound_source(), state.audio_track, one.engine->rate(), grid)
-		           ? snurra_loudness_gain(grid, SNURRA_LOUDNESS_REFERENCE)
+		           ? snurra_loudness_trim(grid)
 		           : 1.0f;
 	}
 	anchor(one);
@@ -6594,9 +6597,9 @@ void snurra_dj_private::follow_remote(listener_t &one, const snurra_tile_state &
 		one.tempo = -1;
 		one.trim = 1;
 		snurra_beat_grid grid;
-		if (QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("loudness/match"), true).toBool()
+		if (snurra_loudness_matched()
 		    && snurra_cached_beats(state.sound_source(), state.audio_track, rate, grid))
-			one.trim = snurra_loudness_gain(grid, SNURRA_LOUDNESS_REFERENCE);
+			one.trim = snurra_loudness_trim(grid);
 	}
 	one.mirror->set_trim(one.trim);
 	one.mirror->set_eq(state.eq);
@@ -6835,7 +6838,7 @@ bool snurra_dj::preview(const QString &path) {
 	d->preview = engine->add(start);
 	d->preview_engine = engine;
 	d->previewing = path;
-	if (matched) d->preview->set_trim(snurra_loudness_gain(grid, SNURRA_LOUDNESS_REFERENCE));
+	if (matched) d->preview->set_trim(snurra_loudness_trim(grid));
 	if (d->preview_seen) d->preview_seen->show_for(d->preview, path);
 	/* A third in once its length is known: asked every 20 ms, a second at
 	 * most, then from where it is. */

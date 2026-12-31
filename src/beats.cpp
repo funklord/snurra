@@ -1726,6 +1726,21 @@ float snurra_loudness_gain(const snurra_beat_grid &grid, double reference) {
 	return float(std::pow(10.0, db / 20));
 }
 
+/* On unless set false -- as Mixxx's ReplayGain is on from the start, so a
+ * mix's next tune comes in at the level of the one playing rather than at
+ * whatever level it was mastered to. */
+bool snurra_loudness_matched() {
+	return QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("loudness/match"), true).toBool();
+}
+
+float snurra_loudness_trim(const snurra_beat_grid &grid) {
+	if (!snurra_loudness_matched()) return 1;
+	const QVariant asked = QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("loudness/to"));
+	bool number = false;
+	const double to = asked.toDouble(&number);
+	return snurra_loudness_gain(grid, number && std::isfinite(to) ? std::clamp(to, -30.0, -5.0) : SNURRA_LOUDNESS_REFERENCE);
+}
+
 int snurra_key_shifted(int key, int semitones) {
 	if (key < 0 || key > 23) return -1;
 	return (key / 12) * 12 + ((key % 12 + semitones) % 12 + 12) % 12;

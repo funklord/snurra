@@ -509,10 +509,9 @@ void snurra_sound_fx::render_add(float *out, int frames, int rate, int64_t prese
 						continue;
 					}
 				}
-				const size_t a = size_t(v.at);
-				const size_t count = sample.frames.size() / 2;
-				const size_t b = std::min(count - 1, a + 1);
-				const float w = float(v.at - double(a));
+				const double step = sample_step(v.sound, rate, beat, beat_known);
+				float read[2];
+				snurra_read_between(sample.frames.data(), sample.frames.size() / 2, v.at, step, read);
 				double env = std::min(1.0, v.t / 0.002);
 				if (v.released) {
 					env *= std::max(0.0, 1 - v.released_t / SAMPLE_FADE);
@@ -521,8 +520,8 @@ void snurra_sound_fx::render_add(float *out, int frames, int rate, int64_t prese
 				}
 				const double gain = env * v.sound.level;
 				for (int side = 0; side < 2; ++side)
-					files[side] += gain * (sample.frames[2 * a + size_t(side)] * (1 - w) + sample.frames[2 * b + size_t(side)] * w);
-				v.at += sample_step(v.sound, rate, beat, beat_known);
+					files[side] += gain * read[side];
+				v.at += step;
 				v.t += dt;
 				continue;
 			}
