@@ -121,7 +121,6 @@ SOURCES += \
     $$SNURRA_ROOT/src/key_net.cpp \
     $$SNURRA_ROOT/src/energy.cpp \
     $$SNURRA_ROOT/src/headroom_dialog.cpp \
-    $$SNURRA_ROOT/src/headphones_dialog.cpp \
     $$SNURRA_ROOT/src/fingerprint.cpp \
     $$SNURRA_ROOT/src/names.cpp \
     $$SNURRA_ROOT/src/library.cpp \
@@ -179,6 +178,7 @@ contains(SNURRA_IN, DJ) {
     SOURCES += \
         $$SNURRA_ROOT/src/dj.cpp \
         $$SNURRA_ROOT/src/deck_head.cpp \
+        $$SNURRA_ROOT/src/headphones_dialog.cpp \
         $$SNURRA_ROOT/src/layout.cpp \
         $$SNURRA_ROOT/src/input_panel.cpp \
         $$SNURRA_ROOT/src/rating.cpp \
@@ -188,6 +188,7 @@ contains(SNURRA_IN, DJ) {
     HEADERS += \
         $$SNURRA_ROOT/include/snurra/traktor_s4.h \
         $$SNURRA_ROOT/include/snurra/deck_head.h \
+        $$SNURRA_ROOT/include/snurra/headphones_dialog.h \
         $$SNURRA_ROOT/include/snurra/layout.h \
         $$SNURRA_ROOT/include/snurra/input_panel.h \
         $$SNURRA_ROOT/include/snurra/rating.h \
@@ -340,7 +341,6 @@ HEADERS += \
     $$SNURRA_ROOT/include/snurra/key_net.h \
     $$SNURRA_ROOT/include/snurra/energy.h \
     $$SNURRA_ROOT/include/snurra/headroom_dialog.h \
-    $$SNURRA_ROOT/include/snurra/headphones_dialog.h \
     $$SNURRA_ROOT/include/snurra/library.h \
     $$SNURRA_ROOT/include/snurra/marker.h \
     $$SNURRA_ROOT/include/snurra/marks.h \

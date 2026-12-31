@@ -1851,6 +1851,7 @@ void embed_test::a_knobs_caption_reads_on_its_face_and_fits_it() {
  * then, puts every one back.
  */
 void embed_test::an_effects_knobs_say_their_values_and_reset() {
+#ifdef CONFIG_SNURRA_FX
 	snurra_fx_panel panel;
 	panel.resize(600, 200);
 	panel.show();
@@ -1885,6 +1886,9 @@ void embed_test::an_effects_knobs_say_their_values_and_reset() {
 	QCOMPARE(amount->shown(), QStringLiteral("mix"));
 	QVERIFY(!reset->isEnabled());
 	QVERIFY(!panel.reset());
+#else
+	QSKIP("built without the effects (CONFIG_SNURRA_FX)");
+#endif
 }
 
 /*
@@ -1893,6 +1897,7 @@ void embed_test::an_effects_knobs_say_their_values_and_reset() {
  * out by the unit -- and not at all where it was not on.
  */
 void embed_test::an_effect_turned_off_is_released_as_chosen() {
+#ifdef CONFIG_SNURRA_FX
 	snurra_fx chosen(48000), pads(48000);
 	snurra_fx_panel panel;
 	panel.bind([&chosen, &pads](int unit) -> snurra_fx & { return unit == 0 ? chosen : pads; }, [] { return true; });
@@ -1916,6 +1921,9 @@ void embed_test::an_effect_turned_off_is_released_as_chosen() {
 		play();
 		QCOMPARE(chosen.releasing(), brake);
 	}
+#else
+	QSKIP("built without the effects (CONFIG_SNURRA_FX)");
+#endif
 }
 
 /*
@@ -1925,6 +1933,7 @@ void embed_test::an_effect_turned_off_is_released_as_chosen() {
  * turned on.
  */
 void embed_test::an_effects_chain_is_two_more_under_its_switch_and_mix() {
+#ifdef CONFIG_SNURRA_FX
 	snurra_fx chosen(48000), pads(48000);
 	snurra_fx_panel panel;
 	panel.bind([&chosen, &pads](int unit) -> snurra_fx & { return unit == 0 ? chosen : pads; }, [] { return true; });
@@ -2021,6 +2030,9 @@ void embed_test::an_effects_chain_is_two_more_under_its_switch_and_mix() {
 	QVERIFY(choose(QStringLiteral("snurra-fx-link-menu"), QStringLiteral("FX 2: ")));
 	QVERIFY(!panel.chain_shown());
 	QCOMPARE(on->text(), QStringLiteral("FX"));
+#else
+	QSKIP("built without the effects (CONFIG_SNURRA_FX)");
+#endif
 }
 
 /*
@@ -2031,6 +2043,7 @@ void embed_test::an_effects_chain_is_two_more_under_its_switch_and_mix() {
  * kept. And the decks' and the master's panels each keep their own.
  */
 void embed_test::an_effects_chain_is_kept_across_a_start_only_where_set() {
+#ifdef CONFIG_SNURRA_FX
 	const QString group = QStringLiteral("effects/test_deck");
 	auto kept_keys = [&group] {
 		QSettings kept(QStringLiteral("snurra"), QStringLiteral("snurra"));
@@ -2136,6 +2149,9 @@ void embed_test::an_effects_chain_is_kept_across_a_start_only_where_set() {
 		snurra_fx_panel *a = static_cast<snurra_fx_panel *>(dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChild<snurra_fx_panel *>());
 		QCOMPARE(snurra_fx::kind_t(find(*a).kind->currentData().toInt()), snurra_fx::echo);
 	}
+#endif
+#else
+	QSKIP("built without the effects (CONFIG_SNURRA_FX)");
 #endif
 }
 

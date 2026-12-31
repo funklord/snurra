@@ -1459,7 +1459,6 @@ void embed_test::a_nested_track_is_brought_to_the_level_its_deck_would_give() {
 	QVERIFY(compared > 1000);
 }
 
-#ifdef CONFIG_SNURRA_FX
 /*
  * A set through an effect plays on past its end until it has rung out,
  * its tracks closed by then. Sought back into it -- a click on its
@@ -1467,6 +1466,7 @@ void embed_test::a_nested_track_is_brought_to_the_level_its_deck_would_give() {
  * the effect again, where it read past the end of the closed ones.
  */
 void embed_test::a_set_rung_out_plays_again_when_sought_back() {
+#ifdef CONFIG_SNURRA_FX
 	QTemporaryDir dir;
 	const QString path = dir.filePath(QStringLiteral("short.wav"));
 	{
@@ -1498,8 +1498,10 @@ void embed_test::a_set_rung_out_plays_again_when_sought_back() {
 		again += n;
 	}
 	QVERIFY2(loudest > 0.05f, qPrintable(QString::number(loudest)));
-}
+#else
+	QSKIP("built without the effects (CONFIG_SNURRA_FX)");
 #endif
+}
 
 #ifdef CONFIG_SNURRA_FX
 /*
