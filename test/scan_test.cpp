@@ -18,6 +18,7 @@
 
 #include <atomic>
 #include <cmath>
+#include <random>
 
 #include <sys/resource.h>
 #include <sys/stat.h>
@@ -30,7 +31,10 @@
 #include "snurra/scan.h"
 #include "snurra/scan_export.h"
 #include "snurra/scan_steps.h"
+#include "snurra/balance.h"
+#include "snurra/beats.h"
 #include "snurra/beside.h"
+#include "snurra/deck.h"
 #include "snurra/lyrics.h"
 #include "snurra/scanner.h"
 #include "snurra/motion.h"
@@ -187,6 +191,9 @@ private slots:
 	void where_the_year_and_genre_move_the_scan_keeps_their_parts();
 	void a_quiet_pad_has_little_energy_and_a_full_beat_much();
 	void where_the_energy_moves_the_scan_keeps_its_parts();
+	void a_spectrum_out_of_balance_is_heard_and_mended();
+	void the_ear_hears_what_goes_on_as_the_file();
+	void the_balance_of_files_named();
 	void the_energy_of_files_named();
 	void the_scanner_glances_first_and_scans_in_full_behind();
 	void a_library_is_scanned_ahead_and_its_lyrics_heard_last();
@@ -797,6 +804,208 @@ void scan_test::where_the_energy_moves_the_scan_keeps_its_parts() {
 	QVERIFY(parts[0].toArray().at(1).toInt() < parts[1].toArray().at(1).toInt());
 	QCOMPARE(parts[1].toArray().at(1).toInt(), builds.value(QLatin1String("level")).toInt());
 	QVERIFY(!flat.isEmpty() && !flat.contains(QLatin1String("parts")));
+}
+
+namespace {
+/* A recording like many: the middle of 60,000 released ones' Bark-band
+ * numbers (AcousticBrainz, as the network was taught). */
+snurra_bands_heard typical_bands() {
+	snurra_bands_heard bands;
+	bands.raw = {
+		-5.19f, -1.68f, -2.37f, -2.86f, -2.31f, -2.79f, -3.08f, -3.28f, -3.18f,
+		-3.51f, -3.85f, -3.88f, -4.06f, -4.17f, -4.28f, -4.47f, -4.52f, -4.76f,
+		-4.84f, -5.12f, -5.43f, -5.65f, -5.88f, -6.07f, -6.50f, -7.34f, -9.09f,
+		0.71f, 0.54f, 0.61f, 0.62f, 0.46f, 0.55f, 0.72f, 0.85f, 0.84f,
+		0.91f, 0.97f, 0.92f, 0.91f, 0.88f, 0.83f, 0.80f, 0.71f, 0.68f,
+		0.66f, 0.68f, 0.72f, 0.80f, 0.87f, 0.93f, 0.93f, 0.94f, 1.02f,
+		-1.38f, -1.01f, -1.04f, -1.04f, -0.76f, -0.90f, -1.13f, -1.35f, -1.37f,
+		-1.44f, -1.51f, -1.41f, -1.40f, -1.38f, -1.29f, -1.24f, -1.16f, -1.13f,
+		-1.12f, -1.15f, -1.20f, -1.31f, -1.39f, -1.43f, -1.48f, -1.63f, -1.83f,
+		-0.24f, -0.50f, -0.40f, -0.36f, -0.54f, -0.61f, -0.55f, -0.52f, -0.58f,
+		-0.56f, -0.51f, -0.53f, -0.52f, -0.52f, -0.54f, -0.56f, -0.61f, -0.62f,
+		-0.65f, -0.63f, -0.60f, -0.56f, -0.53f, -0.53f, -0.48f, -0.39f, -0.26f,
+		0.49f, 0.23f, 0.38f, 0.38f, 0.15f, 0.11f, 0.30f, 0.43f, 0.37f,
+		0.44f, 0.53f, 0.50f, 0.51f, 0.50f, 0.45f, 0.42f, 0.30f, 0.28f,
+		0.25f, 0.28f, 0.36f, 0.46f, 0.54f, 0.60f, 0.64f, 0.71f, 0.87f,
+	};
+	bands.known = true;
+	return bands;
+}
+
+/* An octave-wide bell's worth more of it around `hz`. */
+void bend(snurra_bands_heard &bands, double hz, double db) {
+	static const double edge[28] = { 0, 50, 100, 150, 200, 300, 400, 510, 630, 770, 920, 1080, 1270, 1480, 1720, 2000, 2320, 2700, 3150, 3700, 4400, 5300, 6400, 7700, 9500, 12000, 15500, 20500 };
+	for (size_t b = 0; b < 27; ++b) {
+		const double octaves = std::log2(std::sqrt(std::max(25.0, edge[b]) * edge[b + 1]) / hz);
+		bands.raw[b] += float(db / 4.342944819 * std::exp(-0.5 * octaves * octaves));
+	}
+}
+}
+
+/*
+ * The meter hears a spectrum spoiled by an EQ (project.md #balance; the
+ * holder, 2026-12-31: it "isn't good enough to detect frequency problems in
+ * music"), says it in an engineer's words, and mends it as one would: cuts
+ * where there is too much, no more than 3 dB, and leaves alone what is
+ * whole.
+ */
+void scan_test::a_spectrum_out_of_balance_is_heard_and_mended() {
+	const snurra_balance whole = snurra_balance_of(typical_bands());
+	QVERIFY(whole.known);
+	QVERIFY2(whole.fault < SNURRA_BALANCE_LEAST, qPrintable(QString::number(double(whole.fault))));
+	QCOMPARE(snurra_balance_part(whole), 1.0);
+	QVERIFY(snurra_balance_said(whole).isEmpty());
+	snurra_eq eq;
+	eq.set_part(0, -3);
+	QVERIFY(!snurra_balance_mend(whole, eq) && eq.flat());
+
+	const struct {
+		double hz, db;
+		const char *said;
+	} faults[] = { { 100, 9, "boomy" }, { 300, 9, "muddy" }, { 900, 9, "boxy" }, { 3000, 9, "harsh" }, { 9000, -12, "dull" }, { 90, -12, "thin" } };
+	for (const auto &one : faults) {
+		snurra_bands_heard bent = typical_bands();
+		bend(bent, one.hz, one.db);
+		const snurra_balance heard = snurra_balance_of(bent);
+		const QString said = snurra_balance_said(heard);
+		const QByteArray told = QStringLiteral("%1 dB at %2 Hz: %3 dB off, \"%4\"").arg(one.db).arg(one.hz).arg(double(heard.fault), 0, 'f', 1).arg(said).toUtf8();
+		qInfo("%s", told.constData());
+		QVERIFY2(heard.fault > SNURRA_BALANCE_LEAST && snurra_balance_part(heard) < 0.9, told);
+		QVERIFY2(said.contains(QLatin1String(one.said)), told);
+		QVERIFY2(snurra_balance_mend(heard, eq), told);
+		/* The other way there, and never past an engineer's hand. */
+		const int at = snurra_eq::fine_at(one.hz);
+		float most = -100, least = 100;
+		for (int fine = 0; fine < SNURRA_EQ_BANDS; ++fine) {
+			most = std::max(most, eq.level(fine));
+			least = std::min(least, eq.level(fine));
+		}
+		QVERIFY2(most <= SNURRA_MEND_RAISE && least >= -SNURRA_MEND_CUT, told);
+		if (one.db > 0) QVERIFY2(eq.level(at) <= least + 0.5f && eq.level(at) <= -1.5f, told);
+		else QVERIFY2(eq.level(at) >= most - 0.5f && most > least + 1, told);
+		/* Mended, it reads nearer whole. */
+		snurra_bands_heard after = bent;
+		static const double middle[25] = { 35, 71, 122, 173, 245, 346, 452, 567, 696, 842, 997, 1171, 1371, 1595, 1855, 2154, 2503, 2916, 3414, 4035, 4829, 5824, 7020, 8553, 10677 };
+		for (size_t b = 0; b < 25; ++b) after.raw[b] += eq.level(snurra_eq::fine_at(middle[b])) / 4.342944819f;
+		QVERIFY2(snurra_balance_of(after).fault < heard.fault, told);
+	}
+	/* How loud it is says nothing; a tone, or nothing at all, is no mix. */
+	snurra_bands_heard tone = typical_bands();
+	tone.raw[20] = -20;
+	QVERIFY(!snurra_balance_of(tone).known);
+	QCOMPARE(snurra_balance_part(snurra_balance_of(snurra_bands_heard())), -1.0);
+	QVERIFY(snurra_balance_said(snurra_balance()).isEmpty());
+
+	/* And the meter's number falls by it, by two fifths at the most. */
+	snurra_beat_grid grid;
+	grid.repeat = 0.8f;
+	grid.hook = 0.6f;
+	grid.key_fit = 0.8;
+	snurra_catchy_parts parts;
+	const int unknown = snurra_catchiness(grid);
+	QCOMPARE(snurra_catchiness(grid, -1, &parts, -1, -1, -1, 1.0), unknown);
+	QCOMPARE(parts.balance, 1.0f);
+	QVERIFY(std::abs(snurra_catchiness(grid, -1, nullptr, -1, -1, -1, 0.0) - unknown * 0.6) <= 1);
+}
+
+/* Put in as it comes, in blocks of any size, the numbers are the file's. */
+void scan_test::the_ear_hears_what_goes_on_as_the_file() {
+	QTemporaryDir dir;
+	const int rate = 44100, frames = 20 * rate;
+	std::mt19937 random(3);
+	std::normal_distribution<float> noise(0, 0.1f);
+	std::vector<float> mono(size_t(frames), 0.0f);
+	float low = 0;
+	for (float &one : mono) one = low = 0.95f * low + noise(random);
+	class held : public snurra_source {
+	public:
+		explicit held(const std::vector<float> &mono) : m_mono(mono) {}
+		int read(float *out, int frames) override {
+			const int n = int(std::min<int64_t>(frames, int64_t(m_mono.size()) - m_at));
+			for (int i = 0; i < n; ++i) out[2 * i] = out[2 * i + 1] = m_mono[size_t(m_at + i)];
+			m_at += n;
+			return n;
+		}
+		bool at_end() const override { return m_at >= int64_t(m_mono.size()); }
+		void seek(int64_t frame) override { m_at = frame; }
+		int64_t position() const override { return m_at; }
+		int64_t length() const override { return int64_t(m_mono.size()); }
+
+	private:
+		const std::vector<float> &m_mono;
+		int64_t m_at = 0;
+	} file(mono);
+	const snurra_bands_heard whole = snurra_hear_bands(file, rate);
+	snurra_band_ear ear(rate, 30);
+	for (size_t at = 0; at < mono.size();) {
+		const size_t n = std::min(mono.size() - at, size_t(1 + random() % 9000));
+		ear.put(mono.data() + at, n);
+		at += n;
+	}
+	const snurra_bands_heard heard = ear.heard();
+	QVERIFY(whole.known && heard.known);
+	for (size_t i = 0; i < whole.raw.size(); ++i) QVERIFY2(std::abs(whole.raw[i] - heard.raw[i]) < 1e-3f, qPrintable(QString::number(i)));
+	ear.forget();
+	QVERIFY(!ear.heard().known);
+}
+
+/*
+ * By hand: files named in SNURRA_BALANCE_FILES (one a line), each read
+ * whole and through a deck's own EQ spoiled by 6 and 9 dB in the bass, the
+ * middle and the treble: how far off each is read, and what the meter makes
+ * of it.
+ */
+void scan_test::the_balance_of_files_named() {
+	QFile list(qEnvironmentVariable("SNURRA_BALANCE_FILES"));
+	if (list.fileName().isEmpty() || !list.open(QIODevice::ReadOnly)) QSKIP("SNURRA_BALANCE_FILES names no list of files");
+	class spoiled : public snurra_source {
+	public:
+		spoiled(std::unique_ptr<snurra_source> file, int rate, int part, float db) : m_file(std::move(file)) {
+			m_band.make(rate);
+			for (float &one : m_gain) one = 1;
+			if (part >= 0) m_gain[part] = std::pow(10.0f, db / 20);
+		}
+		int read(float *out, int frames) override {
+			const int n = m_file->read(out, int(std::min<int64_t>(frames, 120 * 44100 - m_read)));
+			for (int i = 0; i < 2 * std::max(0, n); ++i) out[i] = m_band.run(out[i], i & 1, m_gain);
+			m_read += std::max(0, n);
+			return n;
+		}
+		bool at_end() const override { return m_file->at_end(); }
+		void seek(int64_t) override {
+			m_file->seek(m_file->length() / 4);
+			m_read = 0;
+		}
+		int64_t position() const override { return m_read; }
+		int64_t length() const override { return m_file->length(); }
+
+	private:
+		std::unique_ptr<snurra_source> m_file;
+		snurra_isolator m_band;
+		float m_gain[SNURRA_EQ_BANDS] = {};
+		int64_t m_read = 0;
+	};
+	int worse = 0, spoilt = 0;
+	for (const QByteArray &line : list.readAll().split('\n')) {
+		const QString path = QString::fromUtf8(line);
+		if (path.isEmpty()) continue;
+		QString said;
+		double whole = 0;
+		for (const auto &[part, db] : std::initializer_list<std::pair<int, float>>{ { -1, 0.0f }, { 0, 6.0f }, { 0, 9.0f }, { 0, -9.0f }, { 1, 6.0f }, { 1, 9.0f }, { 1, -9.0f }, { 2, 6.0f }, { 2, 9.0f }, { 2, -9.0f } }) {
+			std::unique_ptr<snurra_source> file = snurra_open_source(path, SNURRA_YEAR_RATE, 0);
+			if (!file || file->stand_in()) break;
+			spoiled one(std::move(file), SNURRA_YEAR_RATE, part, db);
+			const snurra_balance heard = snurra_balance_of(snurra_hear_bands(one, SNURRA_YEAR_RATE));
+			if (part < 0) whole = double(heard.fault);
+			else {
+				++spoilt;
+				worse += double(heard.fault) > whole;
+			}
+			said += QStringLiteral(" %1%2:%3/%4").arg(part < 0 ? QStringLiteral("whole") : QStringLiteral("BMT").mid(part, 1)).arg(double(db)).arg(double(heard.fault), 0, 'f', 1).arg(snurra_balance_part(heard), 0, 'f', 2);
+		}
+		qInfo("%s |%s", qUtf8Printable(QFileInfo(path).fileName().left(40)), qUtf8Printable(said));
+	}
+	qInfo("read worse than whole: %d of %d", worse, spoilt);
 }
 
 /*

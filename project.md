@@ -9339,29 +9339,100 @@ as a line, and closed, the rating goes on.
 Tested in `the_set_is_rated_as_it_plays`: a loop 100, notes never the
 same 17, silence nothing.
 
-### Setting the EQ by the meter {#catchy-eq}
+### A spectrum out of balance, heard and mended {#balance}
 
-Status:  open
+Status:  settled 2026-12-31
 Decides: catchy-eq
 
-The holder, 2026-12-22, wants the meter eventually to set the EQ by itself.
-**The number as it is cannot say which EQ is better.** Measured 2026-12-31:
-150 s of 24 tunes of the collection, the bass (under 250 Hz), the middle
-(three octaves round 800) and the treble (over 2.5 kHz) each moved by -6,
--3, 3 and 6 dB, read as the meter reads a tune. A band moved by 6 dB moves
-the number by a median of 0 to 3 points, none of them to one side (means
--0.4 to 1.1); starting to listen 0.4 or 1.1 s later, with no EQ at all,
-moves it by 2 and as much as 14. That follows from what it is made of:
-what comes back comes back at any balance, and a key is a key. A search
-over the EQ by this number would follow its noise.
+**The holder**, 2026-12-22, wants the meter eventually to set the EQ by
+itself. Asked whether that meant bringing a voice forward, 2026-12-31: "I
+have no idea why this would be an alternative, when the problem is that
+snurras catchiness algorithm isn't good enough to detect frequency problems
+in music." And: "You should apply mastering theory to this. Lots of
+literature available."
 
-What an EQ does change is how much a voice stands out, the heaviest part,
-and that is known only where the stems are, and then set better by the
-vocals' own level than by a band the guitars share. Two tunes together
-have a second case: both sung at once, the quieter one's voice could give
-way. **The holder's to say** whether that is what was meant; the best
-guess is yes, for two tunes with stems, off until asked for. The balance
-of a tune beside another's is already "tone" (sec 3f).
+**It could not hear them.** 150 s of 24 tunes with the bass, the middle or
+the treble moved by 3 and 6 dB read a median of 0 to 3 points different,
+to neither side more than the other; listening from 0.4 s later moved it
+by 2. What comes back comes back at any balance, and a key is a key.
+
+**What mastering knows of it.** A released record's spectrum has a shape
+the others share: over 772 number ones it falls some 5 dB an octave from
+100 Hz to 4 kHz, steeper above, with differences between genres and decades
+([Pestana, Ma, Reiss, Barbosa, Black, AES 135, 2013](https://joshreiss.github.io/documents/2013/Pestana%20Ma%20Reiss%20-%20AES135.pdf)).
+The holder's 10,663 tunes, measured here: 4.8. One curve for all would call
+a sparse recording faulty, though; most of what differs between genres goes
+with how prominent the percussion is
+([Elowsson and Friberg, AES 142, 2017](https://aes2.org/publications/elibrary-page/?id=18638)).
+And the practice: seldom over 1.5 dB, wide, cut rather than raise
+([Waves](https://www.waves.com/10-tips-effective-eq-mastering)); a tune
+wanting over 3 dB has its fault in the mix
+([Splice](https://splice.com/blog/mastering-101-eq-basics/)); mud at 150 to
+350 or 250 to 500 Hz, boom at 100 to 150, harshness at 3 to 8 kHz.
+
+**So a tune is held against what is usual for its kind, and its kind is
+heard in what an EQ leaves alone.** The year's step keeps 27 Bark bands of
+each tune, and for each its level, and how far it swings and moves against
+that level. An EQ moves the levels only. A small network
+(`tool/balance_train.py`; 125 numbers in, two rows of 48, 25 out) is shown
+released recordings' numbers with a bell of up to 12 dB laid over them, or
+none, and asked what was done. It is taught on AcousticBrainz's public
+numbers alone, so nothing in it comes from the holder's files. What it says
+is `snurra_balance` (balance.h): how many dB too much each band has, and
+`fault`, their size together. It needs no new listening: 10,663 tunes had
+their verdict from what was kept.
+
+Taught on 362,028 recordings and asked about 4,000 kept from it:
+
+| one fault of | told from another, whole tune | told from itself, whole | of the fault left once what it says is taken off |
+|---|---|---|---|
+| 3 dB | .58 | .67 | .92 |
+| 6 dB | .76 | .80 | .70 |
+| 9 dB | .87 | .88 | .59 |
+| 12 dB | .94 | .94 | .52 |
+
+(.5 is chance.) On the holder's 10,663, none of which it had seen: half
+read under 0.58 dB, nine in ten under 1.4, one in a hundred over 2.5; the
+same tune kept twice, in two encodings, gets one verdict. Taught on those
+tunes as well it was no better to speak of (9 dB at .90).
+
+Without the numbers an EQ leaves alone it is clearly worse (9 dB heard at
+.84), and a straight line fitted in the network's place gives .85.
+
+**What it does**, wherever the meter is:
+- `balance` is a part of the catchiness: all of it to a fault of 1.0 dB,
+  none at 3.5, and a tune with none keeps 0.6 of its number. The browser's
+  tooltip and the rating window say it in the desk's words: "muddy (+4 dB
+  around 350 Hz)". The catchy step's version is 2: worked out again from
+  what is kept.
+- The live rating hears it in what goes out (`snurra_band_ear`, the same
+  bands at the output's rate over its 90 s).
+- *Mend the balance* in a deck's EQ menu draws the EQ that puts it right:
+  cuts of up to 3 dB, raised by up to 1.5, nothing for a fault under 1 dB.
+  Of tunes spoiled by 6, 9 and 12 dB that it touches it brings 91, 98 and
+  99% nearer to what they were, taking away a third of the fault; at 3 dB
+  49%, chance, so a small fault's mend is no better than leaving it.
+- *Mend each tune*, off until chosen (`decks/mend`), does so as a tune is
+  loaded or its scan is done: while the deck is not heard, and never over
+  an EQ set by hand. The mend is that tune's: the next one on the deck has
+  its own, where an EQ set by hand carries on; one recording cut into files
+  keeps it across the cut. It was first looked for by a display's timer,
+  which stops when nothing has moved for 1.5 s (#front-still): a tune left
+  paused was mended or not as its ticks fell, 4 times in 10 not.
+
+**Not taken.** Bolder limits (6 and 3 dB) overshoot the small faults. The
+whole EQ taken down so that nothing is raised past 1.5 dB mended no better
+and cost up to 3 dB of loudness. One curve for each genre needs the genre
+first, which is surer of its family than of itself (#genre).
+
+**What it does not know**: it accuses homemade demos, cassette rips and
+MIDI renderings, which are out of balance, and some old library records,
+which were meant so; it cannot tell the two apart. Tones and test signals
+have no balance (a band 70 dB down), and it says so rather than guess.
+How crushed a master is weighs more on how good it is thought to sound
+than its spectrum does
+([Wilson and Fazenda, JAES 2016](https://salford-repository.worktribe.com/output/1407562/)):
+not heard yet.
 
 ## 3n. How loud and how clean what goes out is {#stretch-sound}
 

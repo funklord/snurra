@@ -109,15 +109,18 @@ struct snurra_beat_grid {
  * track is not heard yet. `in_time`, 0 to 1 where it is known (a mix:
  * rating.h), how much of what was heard together kept to one beat: off
  * it, the number falls to as little as 60 of itself. How clear the beat
- * is, and the words alone, are told in `parts` and not counted. It
+ * is, and the words alone, are told in `parts` and not counted.
+ * `balance`, 0 to 1 where known, how whole its spectrum is beside finished
+ * music of its kind (balance.h): boomy, muddy, harsh or dull, the number
+ * falls to as little as 60 of itself. It
  * compares a song's sections; songs against each other, its authors
  * say, marketing and radio decide more than the sound. `parts`, where
  * given, has each 0 to 1. */
 struct snurra_catchy_parts {
-	float repeat = -1, hook = -1, pulse = -1, tonal = -1, words = -1, voice = -1, in_time = -1, groove = -1, sung = -1;
+	float repeat = -1, hook = -1, pulse = -1, tonal = -1, words = -1, voice = -1, in_time = -1, groove = -1, sung = -1, balance = -1;
 };
 int snurra_catchiness(const snurra_beat_grid &grid, double lyrics_repeat = -1, snurra_catchy_parts *parts = nullptr, double voice = -1, double in_time = -1,
-                      double sung = -1);
+                      double sung = -1, double balance = -1);
 
 /* The voice's part (the research's strongest: a voice that stands out),
  * where a track has stems: the stem named "vocals"'s share of the stems'

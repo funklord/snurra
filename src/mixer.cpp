@@ -155,6 +155,9 @@ void snurra_mixer::set_deck_count(int count) {
 		one.line->changed = [this, deck] {
 			if (snurra_tile *tile = tile_of ? tile_of(deck) : nullptr) tile->set_eq(m_strips[size_t(deck)].line->eq());
 		};
+		one.line->more = [this, deck](QMenu &menu) {
+			if (snurra_tile *tile = tile_of ? tile_of(deck) : nullptr) tile->add_mend_menu(menu);
+		};
 		column->addWidget(one.line);
 #endif
 		/* And as knobs, as a tile's and the master's (eq_knobs.h): the

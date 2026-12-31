@@ -53,6 +53,8 @@ public:
 	static constexpr int LOWEST = -12;   /* the kill */
 	static constexpr int HIGHEST = 12;   /* +6 dB */
 	std::function<void()> changed;
+	/* What else its menu offers, first in it: what the line's owner can do. */
+	std::function<void(QMenu &)> more;
 
 	explicit snurra_eq_line(QWidget *parent) : QWidget(parent) {
 		const int line = fontMetrics().height();
@@ -249,6 +251,7 @@ protected:
 	}
 	void contextMenuEvent(QContextMenuEvent *event) override {
 		QMenu menu(this);
+		if (more) more(menu);
 		const std::pair<int, quint16> layouts[] = { { 3, snurra_eq::THREE }, { 5, snurra_eq::FIVE }, { 7, snurra_eq::SEVEN }, { 12, snurra_eq::TWELVE } };
 		for (const auto &[count, splits] : layouts) {
 			if (!m_more_bands && splits != snurra_eq::THREE) continue;

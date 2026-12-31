@@ -3262,3 +3262,115 @@ void embed_test::a_beat_loop_plays_its_bars_again_seamlessly() {
 	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
 #endif
 }
+
+/*
+ * A tune's balance mended by a deck's EQ (#balance): from the EQ's menu at
+ * a press; or each tune as it is loaded, where chosen -- the next one
+ * finding its own, one that is whole left flat, and an EQ set by hand
+ * never written over.
+ */
+void embed_test::a_decks_eq_mends_a_tunes_balance() {
+#ifdef CONFIG_SNURRA_DJ
+	QTemporaryDir dir;
+	auto clean = qScopeGuard([] { snurra_tile::set_mends_each(false); });
+	/* Falling as finished music does, so many dB more round 300 Hz. */
+	auto make = [&](const QString &name, double mud, bool own_start) {
+		const QString path = dir.filePath(name);
+		QFile file(path);
+		QByteArray sound = make_wav(8 * 48000);
+		if (own_start) std::fill_n(sound.begin() + 44, 96000, '\0');   /* a tune, not the last one's recording going on */
+		if (!file.open(QIODevice::WriteOnly) || file.write(sound) <= 0) return QString();
+		file.close();
+		static const double middle[27] = { 35, 71, 122, 173, 245, 346, 452, 567, 696, 842, 997, 1171, 1371, 1595, 1855, 2154, 2503, 2916, 3414, 4035, 4829, 5824, 7020, 8553, 10677, 13638, 17826 };
+		static const double level[27] = { 1.6, 15.6, 10.4, 7.5, 8.5, 5.4, 3.7, 2.6, 2.8, 1.5, 0.4, 0.3, -0.4, -0.8, -1.2, -1.9, -2.2, -2.7, -2.7, -2.8, -3, -3, -3.1, -3.4, -4.6, -8.4, -20 };
+		QJsonArray bands;
+		for (int b = 0; b < 27; ++b) {
+			const double octaves = std::log2(middle[b] / 300);
+			bands.append((level[b] - 24 + mud * std::exp(-0.5 * octaves * octaves)) / 4.342944819);
+		}
+		/* How each band moves, as in most recordings. */
+		for (const double ratio : { -0.1, -0.5, -0.4, -0.4 })
+			for (int b = 0; b < 27; ++b) bands.append(ratio);
+		snurra_scans scans;
+		scans.insert(QStringLiteral("year"), { SNURRA_SCAN_FULL, SNURRA_YEAR_VERSION, QString(), { { QStringLiteral("year"), 1998 }, { QStringLiteral("bands"), bands } } });
+		snurra_keep_scans(path, scans);
+		return path;
+	};
+	const QString muddy = make(QStringLiteral("muddy.wav"), 12, true), rest = make(QStringLiteral("rest of it.wav"), 0, false),
+	              whole = make(QStringLiteral("whole.wav"), 0, true);
+	QVERIFY(!muddy.isEmpty() && !rest.isEmpty() && !whole.isEmpty());
+	snurra_dj dj;
+	dj.resize(1200, 800);
+	dj.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&dj));
+	auto deck = [&] { return dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChild<snurra_tile *>(); };
+	/* Loaded, and the one before gone: deck() finds that one till then. */
+	auto load = [&](const QString &path) {
+		const QPointer<snurra_tile> before = deck();
+		snurra_media media;
+		media.path = path;
+		return dj.load(0, media) && QTest::qWaitFor([&] { return !before; }, 5000);
+	};
+	QVERIFY(load(muddy));
+	QTRY_VERIFY(deck() && deck()->state().sound_source() == muddy);
+	QTest::qWait(1500);
+	QVERIFY2(deck()->state().eq.flat(), "mended unasked");
+
+	/* From the menu, which says what is wrong. */
+	QMenu menu;
+	deck()->add_mend_menu(menu);
+	QAction *mend = menu.findChild<QAction *>(QStringLiteral("snurra-mend")), *each = menu.findChild<QAction *>(QStringLiteral("snurra-mend-each"));
+	QVERIFY(mend && each && !each->isChecked());
+	QVERIFY2(mend->isEnabled() && mend->text().contains(QLatin1String("muddy")), qPrintable(mend->text()));
+	mend->trigger();
+	const snurra_eq mended = deck()->state().eq;
+	QVERIFY2(mended.level(snurra_eq::fine_at(300)) <= -1.5f, qPrintable(QString::number(double(mended.level(4)))));
+
+	/* Each as it is loaded: the EQ there was set by hand, and stays. */
+	each->trigger();
+	QVERIFY(snurra_tile::mends_each());
+	QTest::qWait(1500);
+	QVERIFY(deck()->state().eq == mended);
+	deck()->set_eq(snurra_eq());
+	/* At once as it is loaded, and with nothing on the screen moving: it
+	 * hung on a display's timer, which is stopped then (motion.h), and a
+	 * deck left paused was mended or not as its ticks fell. */
+	QVERIFY(load(whole));
+	QVERIFY(deck()->state().sound_source() == whole && deck()->state().eq.flat() && !deck()->eq_by_itself());
+	QVERIFY(load(muddy));
+	QVERIFY(deck()->state().sound_source() == muddy && deck()->eq_by_itself());
+	QVERIFY(deck()->state().eq == mended);
+	QVERIFY(load(muddy));   /* the same again */
+	QVERIFY(deck()->state().eq == mended);
+
+	/* Played on: into the rest of one recording cut in two, mended as it
+	 * was; into the next tune, the mend stays behind with its own. */
+	QToolButton *onward = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"))->findChild<QToolButton *>(QStringLiteral("snurra-deck-continuous"));
+	QVERIFY(onward);
+	if (!onward->isChecked()) onward->click();
+	const auto into = [&](const QString &next) {
+		deck()->seek_to(6000000);
+		deck()->set_playing(true);
+		return QTest::qWaitFor([&] { return deck() && deck()->state().sound_source() == next; }, 15000);
+	};
+	QVERIFY(into(rest));
+	QVERIFY(deck()->state().eq == mended);
+	QVERIFY(into(whole));
+	QVERIFY(deck()->state().eq.flat());
+
+	/* One set by hand is the deck's: kept, and carried on as ever. */
+	snurra_eq hand;
+	hand.set_part(2, -6);
+	QVERIFY(load(muddy));
+	deck()->set_eq(hand);
+	QVERIFY(!deck()->eq_by_itself());
+	QTest::qWait(2500);
+	QVERIFY(deck()->state().eq == hand);
+	QVERIFY(into(rest));
+	QVERIFY(deck()->state().eq == hand);
+	QVERIFY(into(whole));
+	QVERIFY(deck()->state().eq == hand);
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
+}

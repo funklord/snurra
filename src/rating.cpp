@@ -9,6 +9,7 @@
 #include <chrono>
 #include <cmath>
 
+#include "snurra/balance.h"
 #include "snurra/clock.h"
 #include "snurra/controls.h"
 #include "snurra/source.h"
@@ -89,6 +90,9 @@ void snurra_rating::work() {
 	 * onsets, is all under 12 kHz, and it is half the reading. */
 	int by = m_rate >= 44100 ? 2 : 1, rate = m_rate / by;
 	std::vector<float> come, window;
+	/* How it is balanced is heard at the full rate: the treble's half of
+	 * it is above what the halved sound holds. */
+	auto ear = std::make_unique<snurra_band_ear>(m_rate, WINDOW_S);
 	double heard_s = 0, rated_at = 0, quiet_s = 0;
 	while (!m_stop) {
 		std::this_thread::sleep_for(std::chrono::milliseconds(200));
@@ -110,6 +114,7 @@ void snurra_rating::work() {
 			rate = m_rate / by;
 			come.clear();
 			window.clear();
+			ear = std::make_unique<snurra_band_ear>(m_rate, WINDOW_S);
 			rated_at = heard_s;
 			quiet_s = 0;
 			if (!m_silent.exchange(true)) emit changed();
@@ -123,6 +128,7 @@ void snurra_rating::work() {
 			window.push_back(v);
 			peak = std::max(peak, std::abs(v));
 		}
+		if (m_rate >= 32000) ear->put(come.data(), whole * size_t(by));
 		come.erase(come.begin(), come.begin() + std::ptrdiff_t(whole * size_t(by)));
 		const double seconds = double(whole) / rate;
 		quiet_s = peak > SILENT ? 0 : quiet_s + seconds;
@@ -130,6 +136,7 @@ void snurra_rating::work() {
 		 * no part of what comes after. Silence is not rated. */
 		if (quiet_s > 3) {
 			window.clear();
+			ear->forget();
 			rated_at = heard_s;
 			if (!m_silent.exchange(true)) emit changed();
 			continue;
@@ -151,11 +158,14 @@ void snurra_rating::work() {
 		}
 		rated_t one;
 		one.at_s = heard_s;
+		const snurra_balance balance = snurra_balance_of(ear->heard());
 		const double voice = m_voice.load(std::memory_order_relaxed);
 		const double in_time = in_time_now(snurra_clock_us());
-		one.score = snurra_catchiness(grid, -1, &one.parts, voice, in_time, m_sung.load(std::memory_order_relaxed));
+		one.score = snurra_catchiness(grid, -1, &one.parts, voice, in_time, m_sung.load(std::memory_order_relaxed), snurra_balance_part(balance));
+		one.amiss = snurra_balance_said(balance);
 		one.sure = voice >= 0;
-		qCDebug(rating_log, "%d of 100 at %.0f s, from %.0f s of sound, worked out in %lld ms", one.score, heard_s, double(window.size()) / rate, (long long)took.elapsed());
+		qCDebug(rating_log, "%d of 100 at %.0f s, from %.0f s of sound, worked out in %lld ms; its spectrum %.1f dB off (%s)", one.score, heard_s, double(window.size()) / rate, (long long)took.elapsed(),
+		        double(balance.fault), qUtf8Printable(one.amiss));
 		if (one.score < 0) continue;
 		/* In no key and with no beat it is no music: an empty room through
 		 * a microphone, an applause. Not a bad tune, 0 of 100; nothing. A
@@ -253,7 +263,7 @@ void snurra_rating_view::paintEvent(QPaintEvent *) {
 	/* What it is made of, a bar each. */
 	int top = big.height() + line / 3;
 	const snurra_catchy_parts parts = m_rated.empty() ? snurra_catchy_parts() : m_rated.back().parts;
-	const std::pair<QString, float> each[] = { { tr("comes back"), parts.repeat }, { tr("hook"), parts.hook }, { tr("in a key"), parts.tonal }, { tr("voice"), parts.voice }, { tr("in time"), parts.in_time }, { tr("groove"), parts.groove } };
+	const std::pair<QString, float> each[] = { { tr("comes back"), parts.repeat }, { tr("hook"), parts.hook }, { tr("in a key"), parts.tonal }, { tr("voice"), parts.voice }, { tr("in time"), parts.in_time }, { tr("groove"), parts.groove }, { tr("balance"), parts.balance } };
 	const int count = int(std::size(each)), wide = (width() - line) / count;
 	QFont small = font();
 	snurra_scale_font(small, 0.8);
@@ -269,6 +279,13 @@ void snurra_rating_view::paintEvent(QPaintEvent *) {
 		painter.drawRect(bar);
 		painter.setBrush(accent);
 		if (each[i].second >= 0) painter.drawRect(QRectF(bar.left(), bar.top(), bar.width() * std::clamp(each[i].second, 0.0f, 1.0f), bar.height()));
+	}
+	/* What is amiss with the spectrum, in words, where something is. */
+	if (!m_rated.empty() && !m_rated.back().amiss.isEmpty()) {
+		painter.setPen(ink);
+		painter.drawText(QRectF(line / 2.0, top + 1.5 * line, width() - line, line), Qt::AlignLeft | Qt::AlignVCenter,
+		                 QFontMetrics(small).elidedText(m_rated.back().amiss, Qt::ElideRight, width() - line));
+		top += line;
 	}
 	/* The set, 0 to 100 up, its mean across it. */
 	const QRectF chart(line / 2, top + 2 * line, width() - line, height() - top - 2.5 * line);

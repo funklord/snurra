@@ -40,6 +40,23 @@ struct snurra_bands_heard {
 	bool known = false;
 };
 snurra_bands_heard snurra_hear_bands(snurra_source &source, int rate, const std::function<bool()> &stop = {});
+
+/* The same of a sound that goes on -- what a set sends out -- put in as
+ * it comes, mono: the numbers of its last seconds, and no more kept than
+ * asked for. One thread's. */
+class snurra_band_ear {
+public:
+	snurra_band_ear(int rate, double keep_s);
+	void put(const float *mono, size_t frames);
+	void forget();
+	snurra_bands_heard heard() const;
+
+private:
+	int m_rate;
+	size_t m_keep;                            /* frames of the transform */
+	std::vector<float> m_window, m_rest;
+	std::vector<std::vector<float>> m_bands;   /* each band's energy, frame by frame */
+};
 snurra_year snurra_year_of(const snurra_bands_heard &heard);
 
 /*

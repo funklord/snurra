@@ -61,6 +61,7 @@
 #include <complex>
 
 #include "snurra/beat_map.h"
+#include "snurra/balance.h"
 #include "snurra/beats.h"
 #include "snurra/deck.h"
 #include "snurra/hot_cues.h"
@@ -2465,6 +2466,7 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 	m_eq->installEventFilter(this);
 	eq_drawn = m_eq;
 	m_eq->changed = [this] { set_eq(m_eq->eq()); };
+	m_eq->more = [this](QMenu &menu) { add_mend_menu(menu); };
 #endif
 	/* The channel's filter, or the colour chosen on a deck view's mixer
 	 * (set_filter), beside the EQ and shown with it: off a mixer -- a
@@ -2494,6 +2496,7 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 		snurra_menu_on_hold(asks);
 		connect(asks, &QWidget::customContextMenuRequested, this, [this, asks](const QPoint &at) {
 			QMenu menu(this);
+			add_mend_menu(menu);
 			snurra_add_eq_menu(&menu);
 			snurra_add_spectrum_menu(&menu);
 			snurra_exec_menu(&menu, this, asks->mapToGlobal(at));
@@ -3589,6 +3592,87 @@ void snurra_tile::set_kill(int part, bool on) {
 	snurra_eq eq = m_state.eq;
 	eq.set_kill(part, on);
 	set_eq(eq);
+}
+
+bool snurra_tile::mend_balance() {
+	snurra_eq eq;
+	if (!snurra_balance_mend(snurra_balance_known(snurra_known_scans(m_state.sound_source())), eq)) return false;
+	set_eq(eq);
+	return true;
+}
+
+bool snurra_tile::eq_by_itself() const { return !m_state.eq.flat() && m_state.eq == m_mended; }
+
+void snurra_tile::keep_mend(const snurra_tile &before) {
+	if (!before.eq_by_itself()) return;
+	m_mend_looked = true;
+	set_eq(before.state().eq);
+	m_mended = m_state.eq;
+}
+
+void snurra_tile::mend_itself() {
+	/* Asked many times a second as the next tune's deck is set: not known
+	 * yet, it is asked of the scan again only after a while. */
+	constexpr int AGAIN_MS = 2000;
+	if (m_mend_looked || (m_mend_asked.isValid() && m_mend_asked.elapsed() < AGAIN_MS)) return;
+	m_mend_asked.start();
+	const QString source = m_state.sound_source();
+	if (source.isEmpty()) return;
+	if (!m_state.eq.flat()) {
+		qCInfo(tile_log, "%s keeps the EQ set by hand: not mended", qUtf8Printable(source));
+		m_mend_looked = true;
+		return;
+	}
+	const snurra_balance balance = snurra_balance_known(snurra_known_scans(source));
+	if (!balance.known) {
+		qCDebug(tile_log, "%s has no balance known: not mended until its scan has it", qUtf8Printable(source));
+		return;
+	}
+	m_mend_looked = true;
+	snurra_eq eq;
+	if (!snurra_balance_mend(balance, eq)) return;
+	set_eq(eq);
+	m_mended = m_state.eq;
+}
+
+namespace {
+const QString MEND_KEY = QStringLiteral("decks/mend");
+/* Read once: asked at every look at a deck. The GUI thread's. */
+bool &each_mended() {
+	static bool each = QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(MEND_KEY, false).toBool();
+	return each;
+}
+}
+
+bool snurra_tile::mends_each() {
+	return each_mended();
+}
+
+/* Off is the default, and kept as nothing. */
+void snurra_tile::set_mends_each(bool on) {
+	each_mended() = on;
+	QSettings settings(QStringLiteral("snurra"), QStringLiteral("snurra"));
+	if (on) settings.setValue(MEND_KEY, true);
+	else settings.remove(MEND_KEY);
+}
+
+void snurra_tile::add_mend_menu(QMenu &menu) {
+	const snurra_balance balance = snurra_balance_known(snurra_known_scans(m_state.sound_source()));
+	const QString amiss = snurra_balance_said(balance);
+	QAction *mend = menu.addAction(!balance.known ? tr("Mend the balance: not known until the tune is scanned")
+	                               : amiss.isEmpty() ? tr("Mend the balance: nothing to mend")
+	                                                 : tr("Mend the balance: %1").arg(amiss));
+	mend->setObjectName(QStringLiteral("snurra-mend"));
+	mend->setEnabled(!amiss.isEmpty());
+	connect(mend, &QAction::triggered, this, [this] { mend_balance(); });
+	if (on_mixer()) {
+		QAction *each = menu.addAction(tr("Mend each tune as it is loaded"));
+		each->setObjectName(QStringLiteral("snurra-mend-each"));
+		each->setCheckable(true);
+		each->setChecked(mends_each());
+		connect(each, &QAction::triggered, this, [](bool on) { set_mends_each(on); });
+	}
+	menu.addSeparator();
 }
 
 void snurra_tile::cue() {

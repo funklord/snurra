@@ -64,41 +64,57 @@ double variance_of(const std::vector<float> &values, double mean) {
 }
 
 namespace {
-/* Each band's energy, frame by frame: two frames a transform, one in each
- * half of the complex numbers. Empty where stopped. */
-std::vector<std::vector<float>> band_frames(snurra_source &source, int rate, const std::function<bool()> &stop) {
+std::array<int, ALL_BANDS + 1> edges_at(int rate) {
 	std::array<int, ALL_BANDS + 1> edge{};
 	for (int b = 0; b <= ALL_BANDS; ++b) edge[size_t(b)] = std::min(WINDOW / 2 + 1, int(std::lround(EDGE[b] * WINDOW / rate)));
+	return edge;
+}
+
+std::vector<float> window_of() {
 	std::vector<float> window(WINDOW);
 	for (int i = 0; i < WINDOW; ++i) {
 		const double t = double(i) / (WINDOW - 1);
 		window[size_t(i)] = float(0.44959 - 0.49364 * std::cos(2 * M_PI * t) + 0.05677 * std::cos(4 * M_PI * t));
 	}
+	return window;
+}
+
+/* What of `mono` makes whole frames, two a transform, one in each half of
+ * the complex numbers: each band's energy added to `bands`, and the sound
+ * no later frame reaches back to taken off. */
+void hear_frames(std::vector<float> &mono, const std::vector<float> &window, const std::array<int, ALL_BANDS + 1> &edge, std::vector<std::vector<float>> &bands) {
+	std::vector<std::complex<float>> both(WINDOW);
+	size_t at = 0;
+	for (; mono.size() - at >= size_t(WINDOW + HOP); at += 2 * HOP) {
+		for (size_t i = 0; i < size_t(WINDOW); ++i) both[i] = { mono[at + i] * window[i], mono[at + HOP + i] * window[i] };
+		fft(both);
+		for (int b = 0; b < BANDS; ++b) {
+			float first = 0, second = 0;
+			for (int k = edge[size_t(b)]; k < edge[size_t(b) + 1]; ++k) {
+				const std::complex<float> p = both[size_t(k)], q = std::conj(both[size_t((WINDOW - k) % WINDOW)]);
+				first += 0.25f * std::norm(p + q);
+				second += 0.25f * std::norm(p - q);
+			}
+			bands[size_t(b)].push_back(first);
+			bands[size_t(b)].push_back(second);
+		}
+	}
+	mono.erase(mono.begin(), mono.begin() + std::ptrdiff_t(at));
+}
+
+/* Each band's energy, frame by frame. Empty where stopped. */
+std::vector<std::vector<float>> band_frames(snurra_source &source, int rate, const std::function<bool()> &stop) {
+	const std::array<int, ALL_BANDS + 1> edge = edges_at(rate);
+	const std::vector<float> window = window_of();
 	std::vector<std::vector<float>> bands(BANDS);
 	std::vector<float> block(2 * 4096), mono;
-	std::vector<std::complex<float>> both(WINDOW);
 	source.seek(0);
 	for (;;) {
 		if (stop && stop()) return {};
 		const int n = source.read(block.data(), 4096);
 		if (n <= 0) break;
 		for (int i = 0; i < n; ++i) mono.push_back(0.5f * (block[size_t(2 * i)] + block[size_t(2 * i + 1)]));
-		size_t at = 0;
-		for (; mono.size() - at >= size_t(WINDOW + HOP); at += 2 * HOP) {
-			for (size_t i = 0; i < size_t(WINDOW); ++i) both[i] = { mono[at + i] * window[i], mono[at + HOP + i] * window[i] };
-			fft(both);
-			for (int b = 0; b < BANDS; ++b) {
-				float first = 0, second = 0;
-				for (int k = edge[size_t(b)]; k < edge[size_t(b) + 1]; ++k) {
-					const std::complex<float> p = both[size_t(k)], q = std::conj(both[size_t((WINDOW - k) % WINDOW)]);
-					first += 0.25f * std::norm(p + q);
-					second += 0.25f * std::norm(p - q);
-				}
-				bands[size_t(b)].push_back(first);
-				bands[size_t(b)].push_back(second);
-			}
-		}
-		mono.erase(mono.begin(), mono.begin() + std::ptrdiff_t(at));
+		hear_frames(mono, window, edge, bands);
 	}
 	return bands;
 }
@@ -249,6 +265,27 @@ std::vector<int> parts_of(const std::vector<value_t> &steps, const value_t &whol
 	}
 	return firsts;
 }
+}
+
+snurra_band_ear::snurra_band_ear(int rate, double keep_s)
+: m_rate(std::max(8000, rate)), m_keep(size_t(std::max(1.0, keep_s) * m_rate / HOP)), m_window(window_of()), m_bands(BANDS) {}
+
+void snurra_band_ear::put(const float *mono, size_t frames) {
+	m_rest.insert(m_rest.end(), mono, mono + frames);
+	hear_frames(m_rest, m_window, edges_at(m_rate), m_bands);
+	/* Cut back a tenth at a time, not at every block. */
+	if (m_bands[0].size() > m_keep + m_keep / 10)
+		for (std::vector<float> &band : m_bands) band.erase(band.begin(), band.end() - std::ptrdiff_t(m_keep));
+}
+
+void snurra_band_ear::forget() {
+	m_rest.clear();
+	for (std::vector<float> &band : m_bands) band.clear();
+}
+
+snurra_bands_heard snurra_band_ear::heard() const {
+	const size_t n = m_bands[0].size();
+	return heard_of(m_bands, n > m_keep ? n - m_keep : 0, n);
 }
 
 snurra_bands_heard snurra_hear_bands(snurra_source &source, int rate, const std::function<bool()> &stop) {

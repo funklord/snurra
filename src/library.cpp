@@ -1,5 +1,6 @@
 #include "snurra/library.h"
 #include "snurra/app_state.h"
+#include "snurra/balance.h"
 #include "qtkit/qtkit_list.h"
 #include "qtkit/qtkit_finger.h"
 #include "qtkit/qtkit_picked.h"
@@ -183,9 +184,10 @@ constexpr double RELATED_TEMPO = 0.06;
 
 /* The catchiness meter's number for a tune (beats.h), its words' part
  * where it has lyrics, and its parts said for the tooltip. */
-void catchy_into(snurra_tags &tags, const QString &path, const snurra_beat_grid &grid) {
+void catchy_into(snurra_tags &tags, const QString &path, const snurra_beat_grid &grid, const snurra_scans &known) {
 	snurra_catchy_parts parts;
-	tags.catchy = snurra_catchiness(grid, snurra_lyrics_repeat_of(path), &parts, snurra_cached_voice(path), -1, snurra_cached_sung(path));
+	const snurra_balance balance = snurra_balance_known(known);
+	tags.catchy = snurra_catchiness(grid, snurra_lyrics_repeat_of(path), &parts, snurra_cached_voice(path), -1, snurra_cached_sung(path), snurra_balance_part(balance));
 	if (tags.catchy < 0) return;
 	tags.catchy_sure = parts.voice >= 0;
 	auto part = [](float value) { return value < 0 ? QStringLiteral("-") : QString::number(qRound(value * 100)); };
@@ -195,6 +197,9 @@ void catchy_into(snurra_tags &tags, const QString &path, const snurra_beat_grid 
 	                                part(parts.sung));
 	if (!tags.catchy_sure)
 		tags.catchy_said += QCoreApplication::translate("snurra_library", " -- a voice, where it has one, raises it: known once it is separated into stems");
+	/* What an engineer would say of its spectrum, where it takes some off. */
+	if (const QString amiss = snurra_balance_said(balance); !amiss.isEmpty())
+		tags.catchy_said += QCoreApplication::translate("snurra_library", "; its balance %1: %2").arg(part(parts.balance), amiss);
 	if (grid.hook_at >= 0 && grid.rate > 0) {
 		const int seconds = int(grid.hook_at / grid.rate);
 		tags.catchy_said += QCoreApplication::translate("snurra_library", "; the hook first at %1:%2").arg(seconds / 60).arg(seconds % 60, 2, 10, QLatin1Char('0'));
@@ -210,7 +215,7 @@ void scans_into(snurra_tags &tags, const QString &path) {
 	if (snurra_grid_of(known, 48000, grid)) {
 		tags.bpm = grid.bpm();
 		tags.key = grid.key;
-		if (snurra_badge_of(tags.badges, SNURRA_BADGE_CATCHY) != SNURRA_BADGE_REFUSED) catchy_into(tags, path, grid);
+		if (snurra_badge_of(tags.badges, SNURRA_BADGE_CATCHY) != SNURRA_BADGE_REFUSED) catchy_into(tags, path, grid, known);
 		tags.guessed |= known.value(QStringLiteral("beats")).tier == SNURRA_SCAN_QUICK ? snurra_tags::BPM : 0;
 		tags.guessed |= known.value(QStringLiteral("key")).tier == SNURRA_SCAN_QUICK ? snurra_tags::KEY : 0;
 		tags.guessed |= known.value(QStringLiteral("repeats")).tier == SNURRA_SCAN_QUICK ? snurra_tags::CATCHY : 0;

@@ -36,6 +36,7 @@ public:
 		int score = -1;
 		bool sure = false;   /* its voice known */
 		snurra_catchy_parts parts;
+		QString amiss;       /* with its spectrum, in words (balance.h) */
 	};
 
 	/* Takes from `tap`, which is to outlive it, sound at `rate`. */

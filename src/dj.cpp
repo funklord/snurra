@@ -114,6 +114,7 @@
 #include "snurra/mixer.h"
 #include "snurra/rating.h"
 #include "snurra/sound_ends.h"
+#include "snurra/balance.h"
 #include "snurra/tone.h"
 #include "snurra/tap.h"
 #include "snurra/controls.h"
@@ -1029,6 +1030,8 @@ public:
 	/* Each deck's tune heard for its balance, and one that asks for it
 	 * brought to the other's: twice a second. */
 	void even_tones();
+	void mend_each();
+	int mend_count = 0;
 	int even_count = 0;
 	/* Something put on a deck that plays, switched to at the best moment. */
 	void cut_to(int deck, const snurra_media &media);
@@ -4113,6 +4116,7 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 	 * beyond the tiles, which say so themselves: a set mixed, a tune
 	 * previewed, the input listened to, stems being made. */
 	snurra_motion::shared().follow(match);
+	connect(&snurra_scanner::shared(), &snurra_scanner::scanned, this, [this] { d->mend_each(); });
 	snurra_motion::shared().follow(going);
 	snurra_motion::shared().moves_while(this, [this] {
 		if (mixing() || !d->previewing.isEmpty()) return true;
@@ -4748,7 +4752,13 @@ static void as_the_deck(snurra_tile &next, const snurra_tile &tile, bool tempo) 
 	if (then.level != state.level) next.set_level(state.level);
 	if (next.gain_db() != tile.gain_db()) next.set_gain_db(tile.gain_db());
 	if (next.filter() != tile.filter()) next.set_filter(tile.filter());
-	if (!(then.eq == state.eq)) next.set_eq(state.eq);
+	/* A mend was the one tune's: the next has its own. */
+	const bool each = snurra_tile::mends_each();
+	if (tile.eq_by_itself() || (each && state.eq.flat())) {
+		if (each) next.mend_itself();
+	} else if (!(then.eq == state.eq)) {
+		next.set_eq(state.eq);
+	}
 	if (tempo && then.tempo != state.tempo) next.set_tempo(state.tempo);
 	if (then.key_lock != state.key_lock) next.set_key_lock(state.key_lock);
 	if (tempo && then.key_shift != state.key_shift) next.set_key_shift(state.key_shift);
@@ -4769,6 +4779,22 @@ void snurra_dj_private::run_onward() {
 		});
 	}
 	onward->start();
+}
+
+/*
+ * Each deck's tune mended (snurra_tile::mend_itself) where the person has
+ * chosen that: as it is loaded, as its scan is done, and looked at now and
+ * then for the rest -- never while it is heard, a change under the ear
+ * being the hand's.
+ */
+void snurra_dj_private::mend_each() {
+	if (!snurra_tile::mends_each()) return;
+	for (dj_deck *place : decks) {
+		snurra_tile *tile = place->tile;
+		if (!tile || !tile->state().player.empty() || tile->live()) continue;
+		if (tile->playing() && tile->deck()->heard_gain() > 0.02f) continue;
+		tile->mend_itself();
+	}
 }
 
 void snurra_dj_private::even_tones() {
@@ -4909,7 +4935,7 @@ void snurra_dj_private::set_cut(int i, const snurra_media &media, int64_t first,
 	next.level = state.level;
 	next.tempo = float(matching_tempo(mine.valid() ? mine.bpm() * tempo : 0, grid.valid() ? grid.bpm() : 0));
 	next.key_lock = state.key_lock;
-	next.eq = state.eq;
+	if (!tile->eq_by_itself()) next.eq = state.eq;   /* a mend is that tune's alone */
 	if (media.to_us > media.from_us) next.end_us = media.to_us;
 	place->next = snurra_tile::embedded(*engine, next, nullptr, nullptr, nullptr, false, tile->deck());
 	place->next->hide();
@@ -5076,7 +5102,7 @@ void snurra_dj_private::set_next(int i, const QString &path, int64_t first, int6
 	next.tempo = state.tempo;
 	next.key_lock = state.key_lock;
 	next.key_shift = state.key_shift;
-	next.eq = state.eq;
+	if (!tile->eq_by_itself()) next.eq = state.eq;   /* a mend is that tune's alone */
 	place->next = snurra_tile::embedded(*engine, next, nullptr, nullptr, nullptr, false, tile->deck());
 	place->next->hide();
 	tile->deck()->set_beyond(begins);
@@ -5085,7 +5111,10 @@ void snurra_dj_private::set_next(int i, const QString &path, int64_t first, int6
 	const int64_t little = rate / 10;
 	const bool cut = QFileInfo(path).path() == QFileInfo(state.source).path() && first < little && place->sound_end > 0
 	                 && place->sound_length - place->sound_end < little;
-	if (cut) place->next->keep_match_trim(tile->match_trim());
+	if (cut) {
+		place->next->keep_match_trim(tile->match_trim());
+		place->next->keep_mend(*tile);
+	}
 	qCInfo(continuous_log, "deck %d goes on from %s to %s, from its frame %lld%s", i + 1, qUtf8Printable(state.source), qUtf8Printable(path),
 	       qlonglong(first), cut ? ", at the same level as one recording cut in two" : "");
 	play_on(i);   /* as the deck is set now, before it can be heard */
@@ -5144,7 +5173,7 @@ bool snurra_dj_private::wind_before(int i, int64_t short_of) {
 		state.tempo = tile->state().tempo;
 		state.key_lock = tile->state().key_lock;
 		state.key_shift = tile->state().key_shift;
-		state.eq = tile->state().eq;
+		if (!tile->eq_by_itself()) state.eq = tile->state().eq;
 		snurra_tile *back = snurra_tile::embedded(*engine, state, nullptr, place, nullptr);
 		as_the_deck(*back, *tile, true);
 		qCInfo(decks_log, "deck %d wound back from %s into %s, %.1f s before its end", i + 1, qUtf8Printable(tile->state().source), qUtf8Printable(one.path),
@@ -5238,6 +5267,7 @@ void snurra_dj_private::install(int deck, snurra_tile *tile, const QString &name
 	place->tile = tile;
 	place->head->set_tile(tile);
 	place->tone_of.clear();   /* a deck of its own: heard, and evened, anew */
+	mend_each();
 	/* Its effects onto the deck's sound; a release effect's end stops
 	 * this tile, and a beat is its grid's at its tempo. */
 	place->effects->bind(tile->deck());
@@ -5561,6 +5591,7 @@ void snurra_dj_private::rate_voice_of(snurra_tile *leader) {
 }
 
 void snurra_dj_private::mark_matches() {
+	if (mend_count++ % 4 == 0) mend_each();
 	int key = -1;
 	double bpm = 0;
 	QString name;

@@ -1509,7 +1509,7 @@ snurra_beat_grid snurra_glance_beats(snurra_source &source, int rate, const std:
 	return grid;
 }
 
-int snurra_catchiness(const snurra_beat_grid &grid, double lyrics_repeat, snurra_catchy_parts *parts, double voice, double in_time, double sung) {
+int snurra_catchiness(const snurra_beat_grid &grid, double lyrics_repeat, snurra_catchy_parts *parts, double voice, double in_time, double sung, double balance) {
 	snurra_catchy_parts got;
 	got.repeat = grid.repeat;
 	got.hook = grid.hook;
@@ -1559,6 +1559,13 @@ int snurra_catchiness(const snurra_beat_grid &grid, double lyrics_repeat, snurra
 	if (got.groove > 0) score += 0.25 * double(got.groove) * (100 - score);
 	/* Off each other's beat, as much as 40 of it gone. */
 	if (got.in_time >= 0) score *= 0.6 + 0.4 * double(got.in_time);
+	/* A spectrum out of balance, the same (the holder, 2026-12-31: the
+	 * meter "isn't good enough to detect frequency problems in music"):
+	 * the study compares sections of finished records, so it has no
+	 * effect for it. */
+	got.balance = balance >= 0 ? float(std::clamp(balance, 0.0, 1.0)) : -1.0f;
+	if (got.balance >= 0) score *= 0.6 + 0.4 * double(got.balance);
+	if (parts) parts->balance = got.balance;
 	return int(std::lround(score));
 }
 

@@ -1,3 +1,4 @@
+#include "snurra/balance.h"
 #include "snurra/scan_steps.h"
 
 #include <QEventLoop>
@@ -40,7 +41,7 @@ constexpr int VOICE_FULL = 2;   /* 2: how well it is sung */
 constexpr int SECTIONS_FULL = 2;
 constexpr int LYRICS_FULL = 3;     /* Whisper, on the vocals; 2: judged by the voice; 3: only what is sung */
 constexpr int LYRICS_QUICK = 2;    /* a file beside it, or its tags */
-constexpr int CATCHY_FULL = 1, CATCHY_QUICK = 1;
+constexpr int CATCHY_FULL = 2, CATCHY_QUICK = 2;   /* 2: how its spectrum is balanced */
 
 /* Pieces of a track end to end, as a track of their own: what the quick
  * way hears. */
@@ -270,11 +271,11 @@ bool rate_catchy(const snurra_scan_input &input, QHash<QString, QJsonObject> &ma
 	const QJsonObject voice = input.value(QStringLiteral("voice")), lyrics = input.value(QStringLiteral("lyrics"));
 	snurra_catchy_parts parts;
 	const int score = snurra_catchiness(grid, lyrics.value(QLatin1String("repeat")).toDouble(-1), &parts, voice.value(QLatin1String("share")).toDouble(-1), -1,
-	                                    voice.value(QLatin1String("sung")).toDouble(-1));
+	                                    voice.value(QLatin1String("sung")).toDouble(-1), snurra_balance_part(snurra_balance_known(input.known)));
 	if (score < 0) return false;
 	made.insert(QStringLiteral("catchy"),
 	            { { QStringLiteral("score"), score }, { QStringLiteral("repeat"), double(parts.repeat) }, { QStringLiteral("hook"), double(parts.hook) }, { QStringLiteral("pulse"), double(parts.pulse) },
-	              { QStringLiteral("tonal"), double(parts.tonal) }, { QStringLiteral("words"), double(parts.words) }, { QStringLiteral("voice"), double(parts.voice) } });
+	              { QStringLiteral("tonal"), double(parts.tonal) }, { QStringLiteral("words"), double(parts.words) }, { QStringLiteral("voice"), double(parts.voice) }, { QStringLiteral("balance"), double(parts.balance) } });
 	return true;
 }
 
@@ -459,7 +460,7 @@ const snurra_scan_pipeline &snurra_scan_all() {
 			catchy.name = QStringLiteral("catchiness");
 			catchy.gives = { { QStringLiteral("catchy"), CATCHY_QUICK, CATCHY_FULL } };
 			catchy.needs = QStringList{ QStringLiteral("repeats") };
-			catchy.uses = QStringList{ QStringLiteral("beats"), QStringLiteral("key"), QStringLiteral("voice"), QStringLiteral("lyrics") };
+			catchy.uses = QStringList{ QStringLiteral("beats"), QStringLiteral("key"), QStringLiteral("voice"), QStringLiteral("lyrics"), QStringLiteral("year") };
 			catchy.quick = catchy.full = rate_catchy;
 			steps.push_back(catchy);
 		}

@@ -338,6 +338,7 @@ private slots:
 	void the_list_stays_where_it_is_as_a_tune_is_loaded();
 	void a_phones_browser_opens_every_folder_by_a_finger_data();
 	void a_hosts_list_told_again_touches_only_what_changed();
+	void a_decks_eq_mends_a_tunes_balance();
 	void a_phones_browser_opens_every_folder_by_a_finger();
 	void a_decks_numbers_are_shown_whole_or_not_at_all();
 	void two_fingers_play_two_things_at_once();

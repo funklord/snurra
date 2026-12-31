@@ -98,7 +98,9 @@ opens a window for the dancefloor's projector: the film of the deck
 heard most, or a picture moving with its sound, and over it the line
 being sung. The browser lists each tune's tempo, key and how catchy it
 measures -- by what a listening study found makes a song's hook
-recognised -- and a deck jumps to the hook.
+recognised, and by whether its bass, middle or treble is out of balance --
+and a deck jumps to the hook. A muddy, boomy or harsh tune's EQ can be set
+to mend it, once or for each tune as it is loaded (the EQ's menu).
 
 It is also a library. Programs that need to play something -- a terminal
 showing a file on an SSH host, a file-sharing tool playing what is still

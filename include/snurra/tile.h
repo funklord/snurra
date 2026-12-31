@@ -548,6 +548,21 @@ public:
 	void set_eq(const snurra_eq &eq);
 	/* A kill switch, low, mid or high: the part gone, its knob kept. */
 	void set_kill(int part, bool on);
+	/* The EQ set to mend how the tune's spectrum is balanced (balance.h),
+	 * by what the scan kept of it; false, and nothing touched, where it is
+	 * not known or best left alone. */
+	bool mend_balance();
+	/* That, and on a deck the choice to do it to each tune as it is loaded
+	 * (mends_each), in an EQ's menu. */
+	void add_mend_menu(QMenu &menu);
+	static bool mends_each();
+	/* That, for this one: once, as soon as its scan knows its balance, and
+	 * not over an EQ set by hand. And whether the EQ it has is that. */
+	void mend_itself();
+	bool eq_by_itself() const;
+	/* As `before` was mended: the same recording, cut into files. */
+	void keep_mend(const snurra_tile &before);
+	static void set_mends_each(bool on);
 	qint64 cue_us() const { return m_state.cue_us; }
 
 	/* The envelope, as in snurra_tile_state: shown on the waveform, heard
@@ -897,6 +912,9 @@ private:
 	 * mix -- toward marking it played (marks.h), and whether it is. */
 	qint64 m_heard_ms = 0;
 	QElapsedTimer m_heard_since;
+	snurra_eq m_mended;           /* as mend_itself set it */
+	bool m_mend_looked = false;
+	QElapsedTimer m_mend_asked;
 	bool m_marked_played = false;
 	void notice_played();
 	QPointer<QWidget> m_pads;
