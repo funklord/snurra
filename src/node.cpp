@@ -3652,16 +3652,6 @@ void snurra_node::rename_marker(int index, const QString &name) {
 	edited("a marker renamed");
 }
 
-void snurra_node::move_marker(int index, qint64 at_us) {
-	if (index < 0 || index >= m_markers.size()) return;
-	m_pressed = arrangement();
-	m_markers[index].at_us = std::max<qint64>(0, at_us);
-	sort_markers();
-	qCInfo(node_log, "the marker \"%s\" moved to %.3f s", qPrintable(m_markers.at(index).name), double(at_us) / 1e6);
-	if (m_ruler) m_ruler->update();
-	edited("a marker moved");
-}
-
 void snurra_node::remove_marker(int index) {
 	if (index < 0 || index >= m_markers.size()) return;
 	m_pressed = arrangement();

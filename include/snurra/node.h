@@ -236,7 +236,6 @@ public:
 	/* Added at `at_us`, named `name` or "Marker n": its place in order. */
 	int add_marker(qint64 at_us, const QString &name = QString());
 	void rename_marker(int index, const QString &name);
-	void move_marker(int index, qint64 at_us);
 	void remove_marker(int index);
 	/* The group to it, playing or not. */
 	void go_to_marker(int index);
