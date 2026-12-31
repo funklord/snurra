@@ -7,6 +7,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <vector>
@@ -152,8 +153,9 @@ void snurra_estate_install(snurra_bytes_resolver other = nullptr);
 /* The catalogue as rows of `library` (its set_entries, source "estate"):
  * listed off the UI thread now and each minute after, a file's name as
  * catalogued, where it is held in the Folder column. No node, no rows --
- * a player with no fuzznet looks as it did. */
+ * a player with no fuzznet looks as it did. What it returns lists them
+ * again at once, for whoever knows there is more. */
 class snurra_library;
-void snurra_estate_offer(snurra_library *library);
+std::function<void()> snurra_estate_offer(snurra_library *library);
 
 #endif

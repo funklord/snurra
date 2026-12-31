@@ -697,18 +697,8 @@ nothing more. Not tested: the rows' title and artist (a WAV has no tags).
       purpose: by 31 ms, 0.72 to 0.78; by 45 ms, 0.41 to 0.57, the first
       time's 0.56. It has 100 ms now (`COMMIT_MARGIN_US`), and 90 ms late
       sums to 1.0004 at worst.
-    - **Android: not built, and why.** On a phone the node runs inside
-      fuzzypickles' own app, and Android keeps apps' local sockets apart
-      (SELinux puts each app in its own category; that it refuses one
-      app connecting to another's socket is expected, not measured
-      here). So snurra's phone app reaching the estate would need a
-      node of its own, joined to the estate as one more host -- fuzznet
-      linked into the APK and a pairing in the app -- where
-      fuzzypickles' phone app already embeds snurra and is the estate's
-      player there today. The estate is built for the desktop player;
-      on the phone the build compiles the client and finds no node,
-      so it lists nothing. Whether a phone should have both is the
-      holder's.
+    - **On a phone snurra has a node of its own**: #estate-on-a-phone,
+      below.
 
 - ~~Open, the holder's (2026-11-20): an About window, and where.~~
   **Settled by the holder 2026-11-23: in the right-click menu**, as
@@ -7508,6 +7498,60 @@ several hundred. **LRCLIB is still asked only at a person's press**
 
 Tested in `lyrics_are_judged_and_mended_by_the_voice`; `SNURRA_FIT_FILES`
 prints how files named fit.
+
+### The estate on a phone {#estate-on-a-phone}
+
+Status:  settled 2026-12-31
+Decides: estate-on-a-phone
+
+The holder, 2026-12-31: "Android apps cannot share data dirs, so they
+necessarily each have their own servers". Nor sockets: SELinux keeps one
+app's from another. So the phone app carries fuzznet's daemon and joins
+the estate as one more host, called "snurra on" and the phone's model.
+
+- **Off until asked for**: "More", *Your other hosts...*, *Show the music
+  on my other hosts* (`estate/on`, written only when chosen). Before that
+  there is no process, no folder and no traffic. It is stopped with the
+  app, and while the app is at rest (`snurra_app_state::resting_changed`,
+  behind something else with nothing playing for five seconds): Android
+  refuses an app at rest the network anyway.
+- **A program of its own, not a library in the player** (`app/estate_node`,
+  fuzzypickles' choice): a join has fuzznetd start itself again in place
+  with `exec`, which would take the player with it. Android runs only what
+  it unpacked at install from `lib*.so`, hence the name `libfuzznetd.so`
+  and `-PlegacyPackaging=true`: every library is then compressed in the APK
+  and unpacked on the phone, so the download is smaller and the room taken
+  larger.
+- **The page's words are fuzznet's** (its `gui/devices_view.cpp`), as the
+  other hosts show them; the page is ours, since fuzznet's would bring its
+  whole client. Joined by looking for a host on this network, or by a code
+  made there. The phone's camera app reads the code's picture as text to
+  paste; reading it here is not built.
+- **Keys stay in the app's own files**, in `estate/`, for this user alone
+  (0700). Android's backup and its move to a new phone leave that folder
+  out by name (`android/res/xml/`), the rest of the settings still going:
+  fuzzypickles forbids backup altogether, whose store is all it has. A
+  copied folder would make two phones one host. No code, key or address is
+  logged; what the node says as it ends has them taken out.
+- **Any free port of fuzznet's span**: fuzzypickles' node on the same phone
+  has the usual one.
+- **Android 9 and later**, where `getrandom` begins; before, the page says
+  so. The app itself still runs from 8.
+- **A tune's name comes a round, a minute, before where its bytes are.**
+  One opened between them was asked for once, refused, and waited for ever,
+  on a desktop too: now asked again until the node takes it
+  (`snurra_estate_bytes::fetch_wanted`).
+- Measured 2026-12-31, the APKs of 0.57 for arm64 and x86_64: 87.5 and
+  91.0 MB before, 40.5 and 41.8 after, the node 1.0 MB of it; unpacked on
+  the phone about 100 MB more. On the emulator (API 34) it joined in 3 s
+  and used 8 MB. A WAV played as it came ran dry there again and again,
+  on a machine at load 100, where the same 8.6 MB took 4 s between two
+  nodes outside it. Not tried on a real phone.
+- Not built: leaving the estate from the phone (its other hosts can take it
+  out); reading a code with the camera; joining by itself to fuzzypickles
+  on the same phone, as fuzzypickles' apps join each other, which needs a
+  newer fuzznet than the one here and each app to know the other's
+  certificate.
 
 ### The Android app updates itself {#self-update}
 

@@ -16,6 +16,8 @@
 #include <sys/prctl.h>
 
 #include "estate.h"
+#include "estate_node.h"
+#include "estate_page.h"
 #include "snurra/beats.h"
 #include "snurra/library.h"
 #include "snurra/node.h"
@@ -23,6 +25,12 @@
 #include "snurra/source.h"
 
 #include <QAbstractItemModel>
+#include <QCheckBox>
+#include <QLabel>
+#include <QLineEdit>
+#include <QMenu>
+#include <QPushButton>
+#include <QSettings>
 #include <QSignalSpy>
 #include <QTreeView>
 
@@ -65,6 +73,9 @@ private slots:
 	void a_file_on_another_host_plays_as_it_arrives();
 	void a_tunes_grid_comes_from_what_its_host_heard();
 	void a_sets_tracklist_comes_from_the_estate();
+	void a_node_of_its_own_runs_while_wanted_and_not_at_rest();
+	void a_node_of_its_own_joins_by_a_code_and_plays_the_others_tunes();
+	void the_page_keeps_the_choice_and_says_what_is_no_code();
 
 private:
 	/* A WAV stored on the node and catalogued as `title`: its root. */
@@ -72,6 +83,7 @@ private:
 	QTemporaryDir m_dir{ QStringLiteral("/tmp/snurra-estate.XXXXXX") };   /* short: a socket path is */
 	QProcess m_node;
 	QString m_socket;
+	quint16 m_port = 0;
 };
 
 void estate_test::initTestCase() {
@@ -110,7 +122,7 @@ void estate_test::initTestCase() {
 		{
 			QUdpSocket free;
 			QVERIFY(free.bind(QHostAddress::AnyIPv4, 0));
-			port = free.localPort();
+			port = m_port = free.localPort();
 		}
 		m_node.start(daemon, QStringList{ QStringLiteral("--socket=") + m_socket, QStringLiteral("--fuzznet-dir=") + store,
 		                                  QStringLiteral("--log-dir=") + m_dir.filePath(QStringLiteral("log")),
@@ -576,6 +588,212 @@ void estate_test::a_sets_tracklist_comes_from_the_estate() {
 	QCOMPARE(int(inside.size()), 2);
 	QVERIFY(qAbs(inside[1].start_us - 3000000) < 30000);
 	QCOMPARE(inside[1].title, QStringLiteral("Two"));
+}
+
+namespace {
+/* What is logged while this is there, beside where it goes. */
+QByteArray heard_log;
+QMutex heard_log_lock;
+QtMessageHandler log_before;
+struct log_kept {
+	log_kept() {
+		heard_log.clear();
+		log_before = qInstallMessageHandler([](QtMsgType type, const QMessageLogContext &where, const QString &text) {
+			{
+				QMutexLocker hold(&heard_log_lock);
+				heard_log += text.toUtf8() + '\n';
+			}
+			log_before(type, where, text);
+		});
+	}
+	~log_kept() { qInstallMessageHandler(log_before); }
+};
+
+/* What `socket`'s node answers to a line of its own language. */
+QByteArray told(const QString &socket, const char *verb, const QByteArray &words) {
+	auto call = std::make_unique<fzn_rpc_t>();
+	fzn_rpc_init(call.get());
+	const char *rest = nullptr;
+	size_t len = 0;
+	if (fzn_rpc_set_node_socket(call.get(), socket.toLocal8Bit().constData()) != 0
+	    || fzn_rpc_node(call.get(), verb, words.constData(), size_t(words.size()), &rest, &len) != FZN_RPC_OK)
+		return QByteArray("not answered: ") + call->error;
+	return QByteArray(rest, qsizetype(len)).trimmed();
+}
+}   // namespace
+
+/*
+ * The phone's node (app/estate_node.h), run here: none until it is wanted;
+ * then up, in a folder nobody else may read, called what it was told to
+ * be; stopped at rest and back after it; started again where it was
+ * killed; and gone once not wanted.
+ */
+void estate_test::a_node_of_its_own_runs_while_wanted_and_not_at_rest() {
+	if (m_port == 0) QSKIP("the two hosts' run has nodes of its own");
+	const QString folder = m_dir.filePath(QStringLiteral("own"));
+	snurra_estate_node node({ qEnvironmentVariable("SNURRA_FUZZNETD"), folder, QStringLiteral("snurra on Test 1") });
+	QTest::qWait(300);
+	QCOMPARE(node.state(), snurra_estate_node::off);
+	QCOMPARE(node.process(), 0);
+	QVERIFY2(!QFileInfo::exists(folder), "a folder made for one who never asked");
+
+	node.set_wanted(true);
+	QTRY_COMPARE_WITH_TIMEOUT(node.state(), snurra_estate_node::up, 20000);
+	for (const QString &one : { folder, folder + QStringLiteral("/fuzznet") })
+		QVERIFY2(!(QFile::permissions(one) & (QFile::ReadGroup | QFile::WriteGroup | QFile::ExeGroup | QFile::ReadOther | QFile::WriteOther | QFile::ExeOther)), qPrintable(one));
+	const QString socket = snurra_estate_node::socket_in(folder);
+	QTRY_VERIFY_WITH_TIMEOUT(told(socket, "get", "setting host host/name").contains("Test"), 5000);
+	qInfo("its name: %s", told(socket, "get", "setting host host/name").constData());
+
+	const qint64 first = node.process();
+	QVERIFY(first > 0 && ::kill(pid_t(first), 0) == 0);
+	node.set_held(true);
+	QTRY_COMPARE_WITH_TIMEOUT(node.process(), 0, 8000);
+	QVERIFY(::kill(pid_t(first), 0) != 0);
+	/* Held and not, before the last has gone: one, and up. */
+	node.set_held(false);
+	QTRY_COMPARE_WITH_TIMEOUT(node.state(), snurra_estate_node::up, 20000);
+	node.set_held(true);
+	node.set_held(false);
+	QTRY_COMPARE_WITH_TIMEOUT(node.state(), snurra_estate_node::up, 20000);
+
+	const qint64 killed = node.process();
+	QVERIFY(killed > 0 && killed != first);
+	QCOMPARE(::kill(pid_t(killed), SIGKILL), 0);
+	QTRY_COMPARE_WITH_TIMEOUT(node.state(), snurra_estate_node::ended, 5000);
+	QTRY_COMPARE_WITH_TIMEOUT(node.state(), snurra_estate_node::up, 20000);
+
+	node.set_wanted(false);
+	QCOMPARE(node.state(), snurra_estate_node::off);
+	QTRY_COMPARE_WITH_TIMEOUT(node.process(), 0, 8000);
+}
+
+/*
+ * That node joined to the estate of the first by a code made there, as a
+ * phone is: it says it has, names the other host, lists that host's tune
+ * and plays it, 440 Hz, fetched as it is read. The code is in no log.
+ */
+void estate_test::a_node_of_its_own_joins_by_a_code_and_plays_the_others_tunes() {
+	if (m_port == 0) QSKIP("the two hosts' run has nodes of its own");
+	const QByteArray root = catalogue(QStringLiteral("Tone J"), wav_of(2 * RATE, [](int i) { return int(12000 * std::sin(2 * M_PI * 440 * i / double(RATE))) + i % 3; }));
+	QCOMPARE(root.size(), 32);
+	told(m_socket, "set", "setting host net/address 127.0.0.1 " + QByteArray::number(m_port));
+	auto call = std::make_unique<fzn_rpc_t>();
+	fzn_rpc_init(call.get());
+	QCOMPARE(fzn_rpc_set_node_socket(call.get(), m_socket.toLocal8Bit().constData()), 0);
+	QByteArray code(512, '\0');
+	QVERIFY2(fzn_rpc_device_invite(call.get(), code.data(), size_t(code.size())) == FZN_RPC_OK, call->error);
+	code.truncate(qsizetype(qstrlen(code.constData())));
+	QVERIFY(code.startsWith("FZI1:"));
+
+	log_kept log;
+	const QString folder = m_dir.filePath(QStringLiteral("own-joins"));
+	snurra_estate_node node({ qEnvironmentVariable("SNURRA_FUZZNETD"), folder, QStringLiteral("snurra on Test 2") });
+	QSignalSpy joined(&node, &snurra_estate_node::joined);
+	QVERIFY(!node.join(QString::fromLatin1(code)));   /* not up */
+	node.set_wanted(true);
+	QTRY_COMPARE_WITH_TIMEOUT(node.state(), snurra_estate_node::up, 20000);
+	QVERIFY(!node.join(QStringLiteral("a tune")));
+	/* A code that is no good is said to be, in seconds. */
+	QVERIFY(node.join(QString::fromLatin1(code.left(code.size() - 24) + "AAAAAAAAAAAAAAAAAAAAAAAA")));
+	QTRY_COMPARE_WITH_TIMEOUT(joined.size(), 1, 60000);
+	QVERIFY(!joined[0][0].toBool() && !joined[0][1].toString().isEmpty() && !node.joining());
+	qInfo("refused: %s", qPrintable(joined[0][1].toString()));
+	joined.clear();
+	/* And one asking as it is stopped says so, rather than wait on. */
+	QVERIFY(node.join(QString::fromLatin1(code)));
+	node.set_held(true);
+	QCOMPARE(joined.size(), 1);
+	QVERIFY(!joined[0][0].toBool() && !node.joining());
+	joined.clear();
+	node.set_held(false);
+	QTRY_COMPARE_WITH_TIMEOUT(node.state(), snurra_estate_node::up, 20000);
+	code = QByteArray(512, '\0');
+	QVERIFY2(fzn_rpc_device_invite(call.get(), code.data(), size_t(code.size())) == FZN_RPC_OK, call->error);
+	code.truncate(qsizetype(qstrlen(code.constData())));
+	/* As a message app hands it over: broken in two, a line's end after. */
+	QVERIFY(node.join(QString::fromLatin1(code.left(60) + "\n" + code.mid(60) + "\n")));
+	QVERIFY(node.joining());
+	QTRY_COMPARE_WITH_TIMEOUT(joined.size(), 1, 60000);
+	QVERIFY2(joined[0][0].toBool(), qPrintable(joined[0][1].toString()));
+	QVERIFY(!node.joining());
+	QTRY_VERIFY_WITH_TIMEOUT((node.refresh(), QTest::qWait(500), !node.hosts().isEmpty()), 90000);
+	qInfo("the other hosts: %s", qPrintable(node.hosts().join(QStringLiteral(", "))));
+
+	const QByteArray kept = qgetenv("SNURRA_FUZZNET_SOCKET");
+	const auto back = qScopeGuard([&] { qputenv("SNURRA_FUZZNET_SOCKET", kept); });
+	qputenv("SNURRA_FUZZNET_SOCKET", snurra_estate_node::socket_in(folder).toLocal8Bit());
+	QElapsedTimer waited;
+	waited.start();
+	auto listed = [&] {
+		for (const snurra_estate_file &file : snurra_estate_list(nullptr))
+			if (file.root == root) return true;
+		return false;
+	};
+	QTRY_VERIFY_WITH_TIMEOUT((QTest::qWait(500), listed()), 150000);
+	qInfo("the other host's tune is listed %lld ms after joining", (long long)waited.elapsed());
+	snurra_estate_install();
+	std::vector<float> left;
+	std::vector<float> block(2 * 4096);
+	waited.restart();
+	/* At once: its name is here a round before where its bytes are, and the
+	 * tune begins when that has come. */
+	const auto late = [&waited] { return waited.elapsed() > 130000; };
+	while (left.empty() && !late()) {
+		std::unique_ptr<snurra_source> source = snurra_open_source(snurra_estate_name(reinterpret_cast<const uint8_t *>(root.constData())), RATE, RATE, late);
+		if (source && !source->stand_in() && source->length() > 0)
+			while (left.size() < size_t(2 * RATE - 100) && !late()) {
+				const int n = source->read(block.data(), 4096);
+				for (int i = 0; i < n; ++i) left.push_back(block[size_t(2 * i)]);
+				if (n <= 0) QTest::qWait(50);
+			}
+		else QTest::qWait(500);
+	}
+	const double hz = frequency(left);
+	qInfo("played %zu frames of it, %.1f Hz, %lld ms after it was asked for", left.size(), hz, (long long)waited.elapsed());
+	QVERIFY2(std::abs(hz - 440) < 2, qPrintable(QString::number(hz)));
+
+	QMutexLocker hold(&heard_log_lock);
+	QVERIFY(heard_log.contains("joined the estate"));
+	QVERIFY2(!heard_log.contains("FZI1:") && !heard_log.contains(code.mid(5, 40)), "the code was logged");
+}
+
+/* The page: off until chosen, and the choice kept; what is no code said so
+ * in place of being asked; and where there can be no node, only why. */
+void estate_test::the_page_keeps_the_choice_and_says_what_is_no_code() {
+	if (m_port == 0) QSKIP("the two hosts' run has nodes of its own");
+	QVERIFY2(!snurra_estate_wanted(), "wanted by one who never asked");
+	const auto forget = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("estate/on")); });
+	snurra_estate_node node({ qEnvironmentVariable("SNURRA_FUZZNETD"), m_dir.filePath(QStringLiteral("own-page")), QStringLiteral("snurra on Test 3") });
+	snurra_estate_page page(&node, QString());
+	page.resize(360, 640);
+	page.show();
+	QCheckBox *on = page.findChild<QCheckBox *>(QStringLiteral("snurra-estate-on"));
+	QWidget *joining = page.findChild<QWidget *>(QStringLiteral("snurra-estate-joining"));
+	QPushButton *join = page.findChild<QPushButton *>(QStringLiteral("snurra-estate-join"));
+	QLabel *state = page.findChild<QLabel *>(QStringLiteral("snurra-estate-state"));
+	QLabel *said = page.findChild<QLabel *>(QStringLiteral("snurra-estate-said"));
+	QVERIFY(on && joining && join && state && said);
+	QVERIFY(!on->isChecked() && !joining->isVisible());
+	QVERIFY2(!QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).contains(QStringLiteral("estate/on")), "a choice kept that nobody made");
+	on->click();
+	QVERIFY(snurra_estate_wanted() && node.wanted() && joining->isVisible());
+	QTRY_VERIFY_WITH_TIMEOUT(join->isEnabled(), 20000);
+	QVERIFY2(state->text().contains(QLatin1String("snurra on Test 3")), qPrintable(state->text()));
+	page.findChild<QLineEdit *>(QStringLiteral("snurra-estate-code"))->setText(QStringLiteral("hello"));
+	join->click();
+	QVERIFY2(said->text().contains(QLatin1String("not a join code")), qPrintable(said->text()));
+	QVERIFY(!node.joining());
+	for (const QPushButton *one : page.findChildren<QPushButton *>())
+		QVERIFY2(one->isHidden() || one->height() >= 48, qPrintable(one->text()));
+	QVERIFY2(page.width() <= 360, "wider than a phone");
+	on->click();
+	QVERIFY(!snurra_estate_wanted() && !node.wanted() && !joining->isVisible());
+
+	snurra_estate_page none(nullptr, QStringLiteral("This needs Android 9 or later."));
+	none.show();
+	QVERIFY(!none.findChild<QCheckBox *>(QStringLiteral("snurra-estate-on"))->isEnabled());
+	QVERIFY(!none.findChild<QWidget *>(QStringLiteral("snurra-estate-joining"))->isVisible());
 }
 
 #include "estate_test.moc"

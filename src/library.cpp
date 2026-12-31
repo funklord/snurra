@@ -2027,6 +2027,10 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 		more->addSeparator();
 		add_related_menu(more);
 		add_zoom_menu(more);
+		if (on_more) {
+			more->addSeparator();
+			on_more(*more);
+		}
 	});
 	snurra_attach_menu(m_more, more);
 	top->addWidget(m_more);

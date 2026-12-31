@@ -318,6 +318,9 @@ public:
 	/* The host's own entries in the right-click menu on the chosen tunes,
 	 * after the list's: given the menu and the tunes. */
 	std::function<void(class QMenu &menu, const QStringList &paths)> on_menu;
+	/* And at the end of "More", which is there under a finger and where
+	 * the window is too narrow for the buttons: asked each time it opens. */
+	std::function<void(class QMenu &menu)> on_more;
 
 signals:
 	void play_requested(const QString &path);

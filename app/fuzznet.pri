@@ -25,9 +25,16 @@ SOURCES += $$files($$FUZZNET_DIR/local/*.c) \
            $$FUZZNET_DIR/wire/status_message.c \
            $$FUZZNET_DIR/wire/generated/situ.c \
            $$FUZZNET_DIR/wire/generated/files_local.c \
+           $$FUZZNET_DIR/wire/generated/members_local.c \
            $$FUZZNET_DIR/wire/generated/status.c
 SOURCES += $$PWD/estate.cpp $$PWD/now_playing.cpp $$PWD/step_back.cpp
 HEADERS += $$PWD/estate.h $$PWD/now_playing.h $$PWD/step_back.h
+# A node of its own, and the page to join it to the others (project.md
+# #estate-on-a-phone): the phone's, and the tests', which run it here.
+android|contains(TARGET, snurra-tests) {
+	SOURCES += $$PWD/estate_node.cpp $$PWD/estate_page.cpp
+	HEADERS += $$PWD/estate_node.h $$PWD/estate_page.h
+}
 android {
 	SOURCES += $$PWD/opened.cpp $$PWD/storage_access.cpp $$PWD/listening.cpp $$PWD/hang_watch.cpp
 	HEADERS += $$PWD/opened.h $$PWD/storage_access.h $$PWD/listening.h $$PWD/hang_watch.h

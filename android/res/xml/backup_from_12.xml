@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What Android leaves out of a backup and of a move to a new phone, from
+     Android 12: the estate's node (app/estate_page.h), whose keys are this
+     phone's alone. Carried along, two phones would be one host. -->
+<data-extraction-rules>
+	<cloud-backup>
+		<exclude domain="file" path="estate" />
+	</cloud-backup>
+	<device-transfer>
+		<exclude domain="file" path="estate" />
+	</device-transfer>
+</data-extraction-rules>

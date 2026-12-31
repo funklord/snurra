@@ -547,6 +547,28 @@ android-staged-fresh:
 	@case "$(ANDROID_BUILD_DIR)" in ""|/*|*..*) echo "android: unsafe ANDROID_BUILD_DIR '$(ANDROID_BUILD_DIR)'" >&2; exit 1;; esac
 	@if [ -d "$(ANDROID_STAGED_LIBS)" ]; then find "$(ANDROID_STAGED_LIBS)" -type f \( -name '*.so' -o -name '*.jar' \) -print -delete; fi
 
+# The phone's own fuzznet node (project.md #estate-on-a-phone): fuzznet's
+# daemon from the vendored fuzznet, as the tests' is, packaged as
+# libfuzznetd.so, since Android unpacks and lets run only what is called
+# lib*.so. At API 28, where getrandom() begins; the player, at 26, offers no
+# node before that. No tune is analysed there (FZN_MEDIA_DECODE), the host
+# that holds one having done it, and it keeps no log files to pack. The flags
+# are in CC because fuzznet's link of it reads no LDFLAGS: pages of 16 KB,
+# which newer phones have.
+ANDROID_NODE_API = 28
+ANDROID_TRIPLE_arm64-v8a   = aarch64-linux-android
+ANDROID_TRIPLE_x86_64      = x86_64-linux-android
+ANDROID_TRIPLE_armeabi-v7a = armv7a-linux-androideabi
+ANDROID_TRIPLE_x86         = i686-linux-android
+ANDROID_NDK_BIN = $(ANDROID_NDK_ROOT)/toolchains/llvm/prebuilt/linux-x86_64/bin
+ANDROID_NODE_CC = $(ANDROID_NDK_BIN)/$(ANDROID_TRIPLE_$(ANDROID_ABI))$(ANDROID_NODE_API)-clang
+ANDROID_NODE    = $(abspath $(ANDROID_BUILD_DIR)/node/fuzznetd)
+android-node: $(MONOCYPHER_PROBE) android-check | $(FUZZNET_PROBE)
+	@test -x "$(ANDROID_NODE_CC)" || { echo "android: no compiler for the node at $(ANDROID_NODE_CC)" >&2; exit 1; }
+	$(MAKE) -C $(FUZZNET_DIR) --no-print-directory $(FUZZNET_DEPS) FZN_MEDIA_DECODE=0 FZN_LOG_PACK=0 \
+	        CC="$(ANDROID_NODE_CC) -Qunused-arguments -Wl,-z,max-page-size=16384" AR=$(ANDROID_NDK_BIN)/llvm-ar \
+	        BUILD_DIR=$(patsubst %/fuzznetd,%,$(ANDROID_NODE)) $(ANDROID_NODE)
+
 # The updater's parts, into a copy of android/.
 android-update-source:
 	@test -r "$(ANDROID_PUBLISH_PUBLIC)" || { \
@@ -558,14 +580,18 @@ android-update-source:
 	@mkdir -p $(ANDROID_BUILD_DIR)
 	python3 tool/update_source.py android update $(ANDROID_PACKAGE_SOURCE) "$(ANDROID_UPDATE_URL)" $(ANDROID_PUBLISH_PUBLIC)
 
-android: android-fresh android-staged-fresh android-ffmpeg-fresh $(if $(ANDROID_UPDATE_URL),android-update-source) $(ANDROID_BUILD_DIR)/Makefile
+android: android-fresh android-staged-fresh android-ffmpeg-fresh $(if $(ANDROID_UPDATE_URL),android-update-source) $(ANDROID_BUILD_DIR)/Makefile android-node
 	$(MAKE) -C $(ANDROID_BUILD_DIR) apk_install_target
 	$(ANDROID_DEPLOY_QT) \
 	        --input $(ANDROID_BUILD_DIR)/android-$(TARGET)-deployment-settings.json \
 	        --output $(ANDROID_BUILD_DIR)/android-build \
 	        --android-platform $(ANDROID_PLATFORM) \
 	        --apk $(ANDROID_BUILD_DIR)/android-build/$(TARGET).apk
-	cd $(ANDROID_BUILD_DIR)/android-build && ./gradlew $(if $(ANDROID_KEYSTORE),assembleRelease,assembleDebug)
+	@# Beside the libraries once androiddeployqt has put them there: named to
+	@# it, it would have the app load it. And unpacked as the app is
+	@# installed (legacyPackaging), a program having to be a file to be run.
+	cp $(ANDROID_NODE) $(ANDROID_STAGED_LIBS)/$(ANDROID_ABI)/libfuzznetd.so
+	cd $(ANDROID_BUILD_DIR)/android-build && ./gradlew -PlegacyPackaging=true $(if $(ANDROID_KEYSTORE),assembleRelease,assembleDebug)
 	@src=$$(find $(ANDROID_BUILD_DIR)/android-build/build/outputs/apk/$(if $(ANDROID_KEYSTORE),release,debug) -name '*.apk' -print -quit); \
 	if [ -z "$$src" ]; then echo "android: no .apk was produced" >&2; exit 1; fi; \
 	if [ -z "$(ANDROID_KEYSTORE)" ]; then \
@@ -577,6 +603,7 @@ android: android-fresh android-staged-fresh android-ffmpeg-fresh $(if $(ANDROID_
 			--ks-pass file:$(ANDROID_KEYSTORE_PASS_FILE) --v4-signing-enabled false \
 			--out $(ANDROID_ARTIFACT) $(ANDROID_BUILD_DIR)/aligned.apk || exit 1; \
 	fi; \
+	unzip -Z1 $(ANDROID_ARTIFACT) | grep -qx "lib/$(ANDROID_ABI)/libfuzznetd.so" || { echo "android: the node is not in $(ANDROID_ARTIFACT)" >&2; exit 1; }; \
 	echo "android: $(ANDROID_ARTIFACT)"
 	$(call android_verify_signature,$(ANDROID_ARTIFACT))
 
@@ -635,7 +662,7 @@ $(MK_BUILD_DIR)/moc_%.cpp: $(SNURRA_INCLUDE)/snurra/%.h
 # f1a6bbd (2026-11-18) and not this one, and nothing built from this list
 # linked until 2026-11-20: keep the two together.
 MK_FZN_SRCS := $(wildcard $(FUZZNET_DIR)/local/*.c) $(addprefix $(FUZZNET_DIR)/,hex/hex.c constant_time/constant_time.c \
-               wire/status_message.c wire/generated/situ.c wire/generated/files_local.c wire/generated/status.c)
+               wire/status_message.c wire/generated/situ.c wire/generated/files_local.c wire/generated/members_local.c wire/generated/status.c)
 MK_FZN_OBJS := $(patsubst $(FUZZNET_DIR)/%.c,$(MK_BUILD_DIR)/fzn/%.o,$(MK_FZN_SRCS))
 $(MK_BUILD_DIR)/fzn/%.o: $(FUZZNET_DIR)/%.c | $(FUZZNET_PROBE)
 	@mkdir -p $(@D)
@@ -716,5 +743,5 @@ hooks:
 help:
 	@sed -n '/^# TARGETS/,/^#$$/p' $(firstword $(MAKEFILE_LIST)) | sed 's/^# \{0,1\}//'
 
-.PHONY: all screenshots deb deb-clean version-check man-check tests-build test test-estate-loss test-loopback bench fuzznetd fuzznetd-faults check-mk check-parts install uninstall android android-staged-fresh android-ffmpeg-fresh android-update android-update-source android-update-sign android-release-key android-publish-key style style-tool hooks help FORCE
+.PHONY: all screenshots deb deb-clean version-check man-check tests-build test test-estate-loss test-loopback bench fuzznetd fuzznetd-faults check-mk check-parts install uninstall android android-node android-staged-fresh android-ffmpeg-fresh android-update android-update-source android-update-sign android-release-key android-publish-key style style-tool hooks help FORCE
 FORCE:

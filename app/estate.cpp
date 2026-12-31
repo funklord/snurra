@@ -398,7 +398,7 @@ void snurra_estate_install(snurra_bytes_resolver other) {
 	snurra_set_chapters_resolver(snurra_estate_tracklist);
 }
 
-void snurra_estate_offer(snurra_library *library) {
+std::function<void()> snurra_estate_offer(snurra_library *library) {
 	QPointer<snurra_library> to(library);
 	auto list = [to] {
 		/* Its own thread: a node that is busy answers late, and the window
@@ -438,4 +438,5 @@ void snurra_estate_offer(snurra_library *library) {
 	again->setInterval(60000);
 	QObject::connect(again, &QTimer::timeout, library, list);
 	again->start();
+	return list;
 }

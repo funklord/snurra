@@ -80,6 +80,8 @@
 #include "listening.h"
 #include "hang_watch.h"
 #include "opened.h"
+#include "estate_node.h"
+#include "estate_page.h"
 #endif
 
 extern "C" {
@@ -621,7 +623,16 @@ int main(int argc, char *argv[]) {
 		snurra_dj *player = new snurra_dj;
 		player->setAttribute(Qt::WA_DeleteOnClose);
 		/* The estate's music in its browser, where a node answers. */
-		if (snurra_library *browser = player->findChild<snurra_library *>()) snurra_estate_offer(browser);
+		if (snurra_library *browser = player->findChild<snurra_library *>()) {
+#ifdef Q_OS_ANDROID
+			/* Its own, since no app reaches another's (estate_page.h):
+			 * named before it is first asked, there or not. */
+			qputenv("SNURRA_FUZZNET_SOCKET", QFile::encodeName(snurra_estate_node::socket_in(snurra_estate_folder())));
+			snurra_estate_of_its_own(browser, snurra_estate_offer(browser));
+#else
+			snurra_estate_offer(browser);
+#endif
+		}
 #ifdef CONFIG_SNURRA_STEMS
 		/* The stems kept up to date, once a day, unasked (stems_upkeep.h). */
 		snurra_stems_upkeep::shared().start([browser = QPointer<snurra_library>(player->findChild<snurra_library *>())] {
