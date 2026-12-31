@@ -5142,8 +5142,12 @@ QTreeWidgetItem *snurra_library_playlists::taking_drop(const QPointF &at) const 
 
 void snurra_library_playlists::dragEnterEvent(QDragEnterEvent *event) {
 	const QMimeData *mime = event->mimeData();
-	if (mime && (mime->hasFormat(QLatin1String(SNURRA_FILES_MIME)) || mime->hasUrls())) event->acceptProposedAction();
-	else event->ignore();
+	if (mime && (mime->hasFormat(QLatin1String(SNURRA_FILES_MIME)) || mime->hasUrls())) {
+		event->setDropAction(Qt::CopyAction);
+		event->accept();
+	} else {
+		event->ignore();
+	}
 }
 
 void snurra_library_playlists::dragMoveEvent(QDragMoveEvent *event) {

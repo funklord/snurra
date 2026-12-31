@@ -1033,7 +1033,10 @@ bool snurra_sound_fx_panel::eventFilter(QObject *watched, QEvent *event) {
 	switch (event->type()) {
 	case QEvent::DragEnter: {
 		auto *enter = static_cast<QDragEnterEvent *>(event);
-		if (snurra_drop_offers(enter->mimeData())) enter->acceptProposedAction();
+		if (snurra_drop_offers(enter->mimeData())) {
+			enter->setDropAction(Qt::CopyAction);
+			enter->accept();
+		}
 		return true;
 	}
 	case QEvent::Drop: {
@@ -1043,7 +1046,11 @@ bool snurra_sound_fx_panel::eventFilter(QObject *watched, QEvent *event) {
 			qCInfo(sound_fx_panel_log, "a drop on sampler slot %d brought no file of sound", slot + 1);
 			return true;
 		}
-		drop->acceptProposedAction();
+		/* Copied, whatever the giver offers: a file manager told "moved"
+		 * may delete what it gave (XDND's move). */
+		if (drop->proposedAction() == Qt::MoveAction) qCInfo(sound_fx_panel_log, "%s dropped on sampler slot %d as a move, taken as a copy", qUtf8Printable(files.first()), slot + 1);
+		drop->setDropAction(Qt::CopyAction);
+		drop->accept();
 		load_slot(slot, files.first());
 		choose_slot(slot);
 		return true;

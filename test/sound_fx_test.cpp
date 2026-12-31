@@ -662,12 +662,17 @@ void sound_fx_test::the_sampler_takes_a_dropped_file_plays_it_and_keeps_only_wha
 		QMimeData mime;
 		mime.setUrls({ QUrl::fromLocalFile(file) });
 		QVERIFY(QTest::qWaitForWindowExposed(&panel));
-		QDragEnterEvent enter(QPoint(5, 5), Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+		/* With Shift held a file manager proposes a move, and may delete
+		 * the file where it is answered with one: a copy is taken. */
+		const Qt::DropActions either = Qt::MoveAction | Qt::CopyAction;
+		QDragEnterEvent enter(QPoint(5, 5), either, &mime, Qt::LeftButton, Qt::ShiftModifier);
+		QCOMPARE(enter.proposedAction(), Qt::MoveAction);
 		QCoreApplication::sendEvent(panel.slot_button(0), &enter);
 		QVERIFY(enter.isAccepted());
-		QDropEvent drop(QPointF(5, 5), Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+		QDropEvent drop(QPointF(5, 5), either, &mime, Qt::LeftButton, Qt::ShiftModifier);
 		QCoreApplication::sendEvent(panel.slot_button(0), &drop);
 		QVERIFY(drop.isAccepted());
+		QCOMPARE(drop.dropAction(), Qt::CopyAction);
 		QCOMPARE(panel.slot_path(0), file);
 		QTRY_VERIFY(panel.slot_ready(0));
 		QCOMPARE(panel.chosen_slot(), 0);

@@ -8868,9 +8868,10 @@ The holder's list of 2026-12-19, as built (`test/onward_test.cpp`):
   with Shift. Both took the proposed action, and a drag offering copy or
   move came back a move in Xvfb
   (`a_file_dropped_on_a_deck_or_playlist_is_copied_not_moved`). A tile's
-  drag stays a move, as a window's drag of it asks. Not yet so in the
-  player window and its tiles (`node.cpp`, `tile.cpp`), which still take
-  the proposed action: theirs to change.
+  drag stays a move, as a window's drag of it asks. The
+  player window and its tiles since the same day
+  (`a_file_dropped_on_a_player_window_is_copied_not_moved`), the sampler's
+  slots since 2026-12-31: every place that takes files answers "copied".
 - **A loading bar** along the foot of what is still being made ready:
   the list's over its first pixels, a deck's under its waveforms
   (`snurra_tile::loading`: opening, stems made, waveform, beats; a stem's
@@ -9316,6 +9317,30 @@ as a line, and closed, the rating goes on.
 
 Tested in `the_set_is_rated_as_it_plays`: a loop 100, notes never the
 same 17, silence nothing.
+
+### Setting the EQ by the meter {#catchy-eq}
+
+Status:  open
+Decides: catchy-eq
+
+The holder, 2026-12-22, wants the meter eventually to set the EQ by itself.
+**The number as it is cannot say which EQ is better.** Measured 2026-12-31:
+150 s of 24 tunes of the collection, the bass (under 250 Hz), the middle
+(three octaves round 800) and the treble (over 2.5 kHz) each moved by -6,
+-3, 3 and 6 dB, read as the meter reads a tune. A band moved by 6 dB moves
+the number by a median of 0 to 3 points, none of them to one side (means
+-0.4 to 1.1); starting to listen 0.4 or 1.1 s later, with no EQ at all,
+moves it by 2 and as much as 14. That follows from what it is made of:
+what comes back comes back at any balance, and a key is a key. A search
+over the EQ by this number would follow its noise.
+
+What an EQ does change is how much a voice stands out, the heaviest part,
+and that is known only where the stems are, and then set better by the
+vocals' own level than by a band the guitars share. Two tunes together
+have a second case: both sung at once, the quieter one's voice could give
+way. **The holder's to say** whether that is what was meant; the best
+guess is yes, for two tunes with stems, off until asked for. The balance
+of a tune beside another's is already "tone" (sec 3f).
 
 ## 3n. How loud and how clean what goes out is {#stretch-sound}
 
