@@ -123,6 +123,7 @@ private slots:
 	void a_preset_chooses_the_pattern_and_keeps_only_choices();
 	void a_bar_written_by_hand_plays_as_written_in_time();
 	void the_steps_are_written_by_a_click_a_drag_and_the_keys_and_kept();
+	void what_is_struck_on_the_pads_is_heard_and_written_on_its_step();
 };
 
 /* A kick on the first beat's first sixteenth, a hat on its third, and a
@@ -949,6 +950,102 @@ void drum_test::the_steps_are_written_by_a_click_a_drag_and_the_keys_and_kept() 
 		snurra_drum_bar read;
 		QVERIFY(!snurra_drum_steps_read(QStringLiteral("1,2|3"), read));
 	}
+}
+
+/*
+ * The pads under the steps, at a quarter of 120 a minute, half a second a
+ * sixteenth: struck, the kit is heard at once; recorded, a strike just
+ * after a step is written on it at once, one just before a step on that
+ * step, but not until it has gone by, or the drums would play it again on
+ * the heels of the hand. Nothing while the drums are off; and a
+ * controller presses all of it by name.
+ */
+void drum_test::what_is_struck_on_the_pads_is_heard_and_written_on_its_step() {
+	auto forget = [] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("drum")); };
+	forget();
+	const auto after = qScopeGuard(forget);
+	QTemporaryDir dir;
+	const QString path = dir.filePath(QStringLiteral("quiet.wav"));
+	{
+		QFile file(path);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav_of(RATE * 60, [](int) { return 0; }));
+	}
+	snurra_drum_follower follower;
+	snurra_drum_panel panel([&follower] { return &follower; });
+	panel.show();
+	/* Off: no pad to press, and one a controller presses strikes nothing. */
+	QVERIFY(!panel.pad(SNURRA_DRUM_KICK)->isEnabled() && !panel.record_button()->isEnabled());
+	QVERIFY(panel.take(QStringLiteral("drum_strike_kick"), 1, 0, false, false));
+	std::vector<float> out(2 * 2048);
+	auto loudest = [&] {
+		std::fill(out.begin(), out.end(), 0.0f);
+		follower.render_add(out.data(), int(out.size() / 2), RATE, snurra_clock_us());
+		float most = 0;
+		for (float one : out) most = std::max(most, std::abs(one));
+		return most;
+	};
+	QCOMPARE(loudest(), 0.0f);
+	snurra_follower::lead_t lead;
+	lead.source = path;
+	lead.grid = snurra_beat_grid{ double(BEAT), 0, 10, RATE };
+	lead.at_us = snurra_clock_us();
+	lead.frame = 0;
+	lead.rate = RATE;
+	lead.tempo = 0.25;
+	lead.playing = true;
+	follower.follow(lead);
+	panel.set_on(true);
+	/* A controller's button opens the steps, and turns the recording on. */
+	QVERIFY(panel.take(QStringLiteral("drum_steps"), 1, 0, false, false));
+	QVERIFY(panel.take(QStringLiteral("drum_steps"), 0, 0, false, true));
+	QVERIFY(panel.steps_window()->isVisible());
+	QVERIFY(panel.pad(SNURRA_DRUM_KICK)->isEnabled());
+	double beat = 0;
+	QTRY_VERIFY_WITH_TIMEOUT(follower.heard_now(beat, snurra_clock_us()), 5000);
+	/* Where in the bar's sixteenths it is now. */
+	auto at = [&] {
+		double now = 0;
+		return follower.heard_now(now, snurra_clock_us()) ? std::fmod(now, 4.0) * 4 : -1.0;
+	};
+	/* Not recording, a strike is heard and nothing written. */
+	QTest::mousePress(panel.pad(SNURRA_DRUM_KICK), Qt::LeftButton);
+	QTest::mouseRelease(panel.pad(SNURRA_DRUM_KICK), Qt::LeftButton);
+	QVERIFY(loudest() > 0.05f);
+	QCOMPARE(snurra_drum_steps_text(panel.params().steps), snurra_drum_steps_text(snurra_drum_bar{}));
+	QVERIFY(panel.take(QStringLiteral("drum_record"), 1, 0, false, false));
+	QVERIFY(panel.record_button()->isChecked());
+	QVERIFY(panel.params().written);
+	/* Just after a step: on it, at once. */
+	auto wait_for = [&](double from, double to) {
+		for (int i = 0; i < 4000; ++i) {
+			const double part = at() - std::floor(at());
+			if (part >= from && part < to) return true;
+			QThread::msleep(1);
+		}
+		return false;
+	};
+	QVERIFY(QTest::qWaitForWindowActive(panel.steps_window()));
+	QVERIFY(wait_for(0.02, 0.1));
+	int step = int(at());
+	QTest::keyClick(panel.steps_window(), Qt::Key_1);
+	QVERIFY2(at() < step + 0.45, "the machine stood still between the step and the strike");
+	QCOMPARE(panel.params().steps[size_t(step)].velocity[SNURRA_DRUM_KICK], 0.8f);
+	/* Just before one: on that, once it has gone by. */
+	QVERIFY(wait_for(0.6, 0.7));
+	step = (int(at()) + 1) % 16;
+	QVERIFY(panel.take(QStringLiteral("drum_strike_hat"), 1, 0, false, false));
+	QCOMPARE(panel.params().steps[size_t(step)].velocity[SNURRA_DRUM_HAT], 0.0f);
+	QTRY_COMPARE_WITH_TIMEOUT(panel.params().steps[size_t(step)].velocity[SNURRA_DRUM_HAT], 0.8f, 3000);
+	QVERIFY2(int(at()) == step, "written before its step, or long after");
+	/* Closed, or the drums off, it records no more. */
+	panel.steps_button()->click();
+	QVERIFY(!panel.record_button()->isChecked());
+	panel.steps_button()->click();
+	panel.record_button()->click();
+	panel.set_on(false);
+	QTRY_VERIFY(!panel.record_button()->isChecked());
+	QVERIFY(!panel.pad(SNURRA_DRUM_HAT)->isEnabled());
 }
 
 int run_drum_tests(int argc, char **argv) {

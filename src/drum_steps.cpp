@@ -107,6 +107,11 @@ void snurra_drum_steps::set_velocity(int part, int step, float velocity) {
 	emit edited();
 }
 
+void snurra_drum_steps::write(int part, int step, float velocity) {
+	if (part < 0 || part >= SNURRA_DRUM_PARTS || step < 0 || step >= 16) return;
+	set_velocity(part, step, velocity);
+}
+
 void snurra_drum_steps::focus_on(int part, int step) {
 	m_part = std::clamp(part, 0, SNURRA_DRUM_PARTS - 1);
 	m_step = (step % 16 + 16) % 16;

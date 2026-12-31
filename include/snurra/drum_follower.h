@@ -216,6 +216,10 @@ public:
 	void set_sample(snurra_drum_part part, const std::shared_ptr<const snurra_sample> &sample);
 	const snurra_sample *sample(snurra_drum_part part) const { return m_samples[size_t(part)].load(std::memory_order_relaxed); }
 
+	/* A part struck by a hand now, in the kit, over what it plays: heard
+	 * with the callback's next piece. */
+	void strike(snurra_drum_part part, float velocity);
+
 protected:
 	void take_asked() override;
 	void forget() override;
@@ -251,6 +255,7 @@ private:
 	void hit_all(uint32_t word);
 	std::array<std::atomic<const snurra_sample *>, SNURRA_DRUM_PARTS> m_samples{};
 	std::vector<std::shared_ptr<const snurra_sample>> m_samples_kept;
+	std::array<std::atomic<float>, SNURRA_DRUM_PARTS> m_struck{};   /* a hand's, how hard; 0 none */
 	uint32_t m_pending = 0;
 	double m_due = 0;
 	/* A roll's hats still to strike: how many, the next one's time and

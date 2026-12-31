@@ -45,7 +45,8 @@ add to, as many of each as you like, each playing a line of its own. You
 set what each should do rather than its notes: how closely it follows
 the chords, how busy it is, whether it sits on the beat or between, how
 much of a pattern it keeps, whether it plays over the track or answers
-where it is quiet. Each has its instruments or styles to start from: an
+where it is quiet. The drums also play a bar you write, step by step or by
+striking their pads in time. Each has its instruments or styles to start from: an
 808 or a slap bass, a boom bap kit, disco's muted guitar scratch, house's
 organ stabs. And a **voice**: write some words, and it says or sings them in
 time and to the chords, as a robot, a vocoder, a giant, a whisper, a man, a

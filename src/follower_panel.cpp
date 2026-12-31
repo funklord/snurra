@@ -274,6 +274,10 @@ void snurra_follower_panel::add_row(QWidget *row, const QList<QPair<QByteArray, 
 	updateGeometry();
 }
 
+void snurra_follower_panel::add_controls(const QList<QPair<QByteArray, QToolButton *>> &buttons) {
+	m_row_buttons += buttons;
+}
+
 /* The person's choice kept; back at the default, nothing. */
 void snurra_follower_panel::keep_changes(const char *name, QAbstractSlider *slider, int home) {
 	connect(slider, &QAbstractSlider::valueChanged, this, [this, name, slider, home](int value) {
@@ -592,7 +596,11 @@ bool snurra_follower_panel::take(const QString &control, double at, int step, bo
 	}
 	for (const auto &one : m_row_buttons) {
 		if (control != QStringLiteral("%1_%2").arg(m_word, QLatin1String(one.first))) continue;
-		if (!off) {
+		if (off) return true;
+		/* One that stays in is turned; the others struck, as a finger does. */
+		if (one.second->isCheckable()) {
+			one.second->toggle();
+		} else {
 			emit one.second->pressed();
 			emit one.second->released();
 		}

@@ -1,6 +1,7 @@
 #ifndef SNURRA_DRUM_PANEL_H
 #define SNURRA_DRUM_PANEL_H
 
+#include <array>
 #include <functional>
 
 #include "snurra/drum_follower.h"
@@ -22,6 +23,8 @@ class snurra_drum_steps;
  * empty, played as written while "as written" is on. The bar is the
  * person's, kept once a hand has written it (drum/steps), and played as
  * written only while that is on (drum/written; off keeps nothing).
+ * Three pads under it strike the kit, and while "record" is on each
+ * strike is written on the sixteenth nearest to where it was heard.
  */
 class snurra_drum_panel : public snurra_follower_panel {
 	Q_OBJECT
@@ -34,6 +37,11 @@ public:
 	snurra_drum_steps *steps_editor() const { return m_editor; }
 	QToolButton *steps_button() const { return m_steps_button; }
 	QToolButton *written_button() const { return m_written; }
+	QToolButton *record_button() const { return m_record; }
+	QToolButton *pad(int part) const { return m_pads[size_t(part)]; }
+	/* `part` struck: sounded, and written while recording. Nothing while
+	 * the drums are off. */
+	void strike(int part);
 	/* The bar the follower plays now taken into the steps. */
 	void take_playing();
 
@@ -48,7 +56,10 @@ private:
 	QDialog *m_steps_window = nullptr;
 	snurra_drum_steps *m_editor = nullptr;
 	QToolButton *m_written = nullptr;
+	QToolButton *m_record = nullptr;
+	std::array<QToolButton *, SNURRA_DRUM_PARTS> m_pads{};
 	QTimer *m_playing = nullptr;
+	void show_playable();
 };
 
 /* The drum pads' sounds of one's own (drum_sounds.h) given to `drums`,

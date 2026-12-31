@@ -665,7 +665,15 @@ double snurra_drum_follower::act(double at, int) {
 	return m_roll_left > 0 ? m_roll_due : NEVER;
 }
 
+void snurra_drum_follower::strike(snurra_drum_part part, float velocity) {
+	if (part < 0 || part >= SNURRA_DRUM_PARTS) return;
+	m_struck[size_t(part)].store(std::clamp(velocity, 0.0f, 1.0f), std::memory_order_relaxed);
+}
+
 void snurra_drum_follower::sound(float *out, int frames, int rate) {
+	for (int part = 0; part < SNURRA_DRUM_PARTS; ++part)
+		if (m_struck[size_t(part)].load(std::memory_order_relaxed) > 0)
+			m_voice.hit(snurra_drum_part(part), m_struck[size_t(part)].exchange(0, std::memory_order_relaxed), m_samples[size_t(part)].load(std::memory_order_acquire));
 	snurra_drum_params sound;
 	sound.tone = m_tone.load(std::memory_order_relaxed);
 	sound.clap = m_clap.load(std::memory_order_relaxed);

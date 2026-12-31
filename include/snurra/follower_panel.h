@@ -137,6 +137,9 @@ protected:
 	 * voice's words -- and its buttons, beside "one", that a controller may
 	 * press, each by a name. */
 	void add_row(QWidget *row, const QList<QPair<QByteArray, QToolButton *>> &buttons);
+	/* Buttons elsewhere -- a window of the panel's -- a controller may
+	 * press by a name too. After add_row. */
+	void add_controls(const QList<QPair<QByteArray, QToolButton *>> &buttons);
 	/* What is not a knob has changed. */
 	void told_again() { changed(); }
 	/* The knobs as they stand, told to the follower. */

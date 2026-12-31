@@ -8030,6 +8030,21 @@ lit.
   the composer and the pattern it keeps are left as they were, for when
   it is let go. *from what plays* takes the bar playing now into the
   grid, to be written on from there; *clear* empties it.
+- **Played in, on pads** (2026-12-31; rekordbox's recording of pad
+  presses): under the grid three pads strike the follower's own kit at
+  once (`snurra_drum_follower::strike`), by a finger, the keys 1, 2 and
+  3, or a controller's pads (`drum_strike_kick`, `drum_strike_snare`,
+  `drum_strike_hat`, `drum_record`). While *record* is on each strike is
+  written at 0.8 on the sixteenth nearest to where the deck was *heard*
+  as it was struck, an off one late by the swing, over what is there, and
+  the bar is played as written, so it builds up as it goes round. Struck
+  a little early it is written 30 ms after its step has gone by: the bar
+  playing is composed again at every change, and at once the drums would
+  play it again on the hand's heels. Off with the drums, whose clock it
+  needs, and with the window closed, where nobody would see it on.
+  A controller's button on a panel's own switch ("steps") turns it since
+  then too: it was pressed and let go, which a switch does not hear.
+  Tested in `what_is_struck_on_the_pads_is_heard_and_written_on_its_step`.
 - **Kept as the person's**: the bar once a hand has written it
   (`drum/steps`, each part's sixteen velocities in hundredths), and
   `drum/written` only while it is played so -- off keeps nothing, and
@@ -8077,15 +8092,13 @@ with what it would cost:
 
 1. ~~A sampler of one's own files~~ -- built 2026-12-25 (*sampler*,
    above): 64 slots, once, gated or looped, synced, to the master or
-   the headphones. Keyed to the deck is not there yet: synced by speed,
-   its key moves with its tempo.
+   the headphones, its key kept where *Key* says so.
 2. ~~More than one effect a unit, chained~~ -- built 2026-12-25
    (*fx-chain*, above): three in a row, the unit's switch and mix over
    them. A mouse's for now: the phone's room is still the hard part.
 3. ~~A step editor for a drum pattern~~ -- built 2026-12-25
    (*drum-steps*, above): sixteen steps a part on the drum follower,
-   played as written. rekordbox's recording of pad presses into it is
-   not there yet.
+   played as written, or played in on its pads.
 4. ~~A one-knob colour effect a channel beside the filter~~ -- there
    since 2026-12-11 (sec 3f, *The channel's knob*: space, dub echo,
    noise, crush), which this list had missed; **sweep** and **pitch**

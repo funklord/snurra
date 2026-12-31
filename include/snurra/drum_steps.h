@@ -25,6 +25,8 @@ public:
 
 	void set_bar(const snurra_drum_bar &bar);
 	const snurra_drum_bar &bar() const { return m_bar; }
+	/* A step struck on a pad: written as a hand's click would, that hard. */
+	void write(int part, int step, float velocity);
 	/* The sixteenth playing now, 0 to 15; -1 none. Asked as it is drawn. */
 	std::function<int()> playing;
 

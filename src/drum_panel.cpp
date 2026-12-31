@@ -8,6 +8,7 @@
 #include <QHBoxLayout>
 #include <QLoggingCategory>
 #include <QSettings>
+#include <QShortcut>
 #include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -202,9 +203,47 @@ snurra_drum_panel::snurra_drum_panel(std::function<snurra_drum_follower *()> fol
 		return int(std::fmod(beat, 4.0) * 4) % 16;
 	};
 	column->addWidget(m_editor, 1);
+	/* The kit under a finger, and what it plays written down. */
+	auto *under = new QHBoxLayout;
+	m_record = new QToolButton(m_steps_window);
+	m_record->setObjectName(QStringLiteral("snurra-drum-record"));
+	m_record->setText(tr("record"));
+	m_record->setAccessibleName(tr("Record the drum pads"));
+	m_record->setToolTip(tr("On: what you strike on the pads is written into the steps, each on the nearest sixteenth, and played as written from then on. The drums have to be on, and a deck playing"));
+	m_record->setCheckable(true);
+	snurra_show_on(m_record);
+	under->addWidget(m_record);
+	const struct {
+		int part;
+		QString text, says;
+		Qt::Key key;
+	} pads[] = { { SNURRA_DRUM_KICK, tr("kick"), tr("Strike the kick (1)"), Qt::Key_1 },
+		     { SNURRA_DRUM_SNARE, tr("snare"), tr("Strike the snare (2)"), Qt::Key_2 },
+		     { SNURRA_DRUM_HAT, tr("hat"), tr("Strike the hat (3)"), Qt::Key_3 } };
+	for (const auto &one : pads) {
+		auto *pad = new QToolButton(m_steps_window);
+		pad->setObjectName(QStringLiteral("snurra-drum-pad-%1").arg(one.part));
+		pad->setText(one.text);
+		pad->setAccessibleName(one.says);
+		pad->setToolTip(one.says);
+		pad->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+		pad->setMinimumHeight(2 * fontMetrics().height() + 8);
+		under->addWidget(pad, 1);
+		m_pads[size_t(one.part)] = pad;
+		connect(pad, &QToolButton::pressed, this, [this, part = one.part] { strike(part); });
+		auto *key = new QShortcut(QKeySequence(one.key), m_steps_window);
+		key->setAutoRepeat(false);
+		connect(key, &QShortcut::activated, this, [this, part = one.part] { strike(part); });
+	}
+	column->addLayout(under);
 	m_playing = new QTimer(this);
 	m_playing->setInterval(40);
 	connect(m_playing, &QTimer::timeout, m_editor, qOverload<>(&QWidget::update));
+	connect(m_playing, &QTimer::timeout, this, &snurra_drum_panel::show_playable);
+	connect(m_record, &QToolButton::toggled, this, [this](bool on) {
+		qCInfo(drum_panel_log, "%s: the pads are %s", qPrintable(word()), on ? "recorded into the steps, played as written" : "recorded no more");
+		if (on) m_written->setChecked(true);
+	});
 
 	m_steps_button = new QToolButton(this);
 	m_steps_button->setObjectName(QStringLiteral("snurra-drum-steps-toggle"));
@@ -214,9 +253,20 @@ snurra_drum_panel::snurra_drum_panel(std::function<snurra_drum_follower *()> fol
 	m_steps_button->setCheckable(true);
 	snurra_show_on(m_steps_button);
 	add_row(new QWidget(this), { { "steps", m_steps_button } });
+	add_controls({ { "record", m_record },
+	               { "strike_kick", m_pads[SNURRA_DRUM_KICK] },
+	               { "strike_snare", m_pads[SNURRA_DRUM_SNARE] },
+	               { "strike_hat", m_pads[SNURRA_DRUM_HAT] } });
+	show_playable();
 	connect(m_steps_button, &QToolButton::toggled, this, [this](bool shown) {
-		if (shown) m_playing->start();
-		else m_playing->stop();
+		if (shown) {
+			show_playable();
+			m_playing->start();
+		} else {
+			m_playing->stop();
+			/* Not left on where nobody sees it. */
+			m_record->setChecked(false);
+		}
 		snurra_show_over(m_steps_window, shown);
 	});
 	connect(m_steps_window, &QDialog::finished, this, [this] { m_steps_button->setChecked(false); });
@@ -238,6 +288,49 @@ snurra_drum_panel::snurra_drum_panel(std::function<snurra_drum_follower *()> fol
 		qCInfo(drum_panel_log, "%s plays %s from the next bar", qPrintable(word()), on ? "the steps as written" : "its own again");
 		told_again();
 	});
+}
+
+void snurra_drum_panel::show_playable() {
+	const bool can = on();
+	if (!can && m_record->isChecked()) m_record->setChecked(false);
+	if (m_record->isEnabled() == can) return;
+	m_record->setEnabled(can);
+	for (QToolButton *pad : m_pads) pad->setEnabled(can);
+}
+
+void snurra_drum_panel::strike(int part) {
+	constexpr float HARD = 0.8f;   /* a click's in the steps */
+	if (part < 0 || part >= SNURRA_DRUM_PARTS) return;
+	snurra_drum_follower *drums = on() && m_drums ? m_drums() : nullptr;
+	if (!drums) {
+		qCInfo(drum_panel_log, "%s struck while it is off: not sounded", qPrintable(word()));
+		return;
+	}
+	drums->strike(snurra_drum_part(part), HARD);
+	if (!m_record->isChecked()) return;
+	const int64_t now = snurra_clock_us();
+	double beat = 0, later = 0;
+	if (!drums->heard_now(beat, now) || !drums->heard_now(later, now + 1000000) || beat < 0 || later <= beat) {
+		qCInfo(drum_panel_log, "%s struck while recording, with no deck's beat to place it by: not written", qPrintable(word()));
+		return;
+	}
+	/* The nearest step as it is heard: an off sixteenth is late by the swing. */
+	const double at = std::fmod(beat, 4.0) * 4, swing = std::clamp(double(params().swing), 0.0, 1.0) / 3;
+	const int from = int(std::floor(at));
+	int nearest = from;
+	double away = 1e9;
+	for (int step = std::max(0, from - 1); step <= from + 1; ++step)
+		if (const double off = step + ((step & 1) ? swing : 0) - at; std::abs(off) < std::abs(away)) {
+			away = off;
+			nearest = step;
+		}
+	/* Struck a little early, it is written once its step has gone by: at
+	 * once, the drums would play it again right after the hand. */
+	const double step_ms = 1000 / (4 * (later - beat));
+	const int wait_ms = away > 0 ? int(std::ceil(away * step_ms)) + 30 : 0;
+	qCDebug(drum_panel_log, "%s: part %d struck %.0f ms from step %d, written there in %d ms", qPrintable(word()), part, -away * step_ms, nearest % 16 + 1, wait_ms);
+	if (wait_ms == 0) m_editor->write(part, nearest % 16, HARD);
+	else QTimer::singleShot(wait_ms, m_editor, [this, part, step = nearest % 16] { m_editor->write(part, step, HARD); });
 }
 
 void snurra_drum_panel::take_playing() {
