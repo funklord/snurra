@@ -20,6 +20,7 @@
 #include "snurra/ear.h"
 #include "snurra/lyrics.h"
 #include "snurra/source.h"
+#include "snurra/app_state.h"
 
 Q_LOGGING_CATEGORY(sections_log, "snurra.sections", QtInfoMsg)
 
@@ -324,6 +325,7 @@ std::shared_ptr<const snurra_structure> snurra_structure_known(const QString &pa
 
 snurra_sections::snurra_sections(const QString &source, int audio_track, const snurra_beat_grid &grid, std::function<void(const snurra_structure &)> done) {
 	m_thread = std::thread([this, source, audio_track, grid, done = std::move(done)] {
+		snurra_name_thread("snurra parts");
 		const auto stopped = [this] { return m_stop.load(std::memory_order_relaxed); };
 		const snurra_structure structure = snurra_structure_of(source, audio_track, grid, stopped);
 		if (!stopped()) done(structure);

@@ -11,6 +11,7 @@
 
 #include "snurra/clock.h"
 #include "snurra/source.h"
+#include "snurra/app_state.h"
 
 Q_LOGGING_CATEGORY(capture_log, "snurra.capture", QtInfoMsg)
 
@@ -28,7 +29,7 @@ public:
 	bool start(came_t came) override {
 		if (!ready() || m_thread.joinable()) return false;
 		m_running = true;
-		m_thread = std::thread([this, came = std::move(came)] { run(came); });
+		m_thread = std::thread([this, came = std::move(came)] { snurra_name_thread("snurra input"); run(came); });
 		return true;
 	}
 

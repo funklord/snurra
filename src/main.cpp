@@ -111,6 +111,7 @@ class stdin_bytes : public snurra_bytes {
 public:
 	stdin_bytes() : m_shared(std::make_shared<shared>()) {
 		std::thread([held = m_shared] {
+			snurra_name_thread("snurra stdin");
 			std::vector<uint8_t> chunk(1 << 16);
 			for (;;) {
 				const ssize_t got = ::read(STDIN_FILENO, chunk.data(), chunk.size());

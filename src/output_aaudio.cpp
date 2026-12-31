@@ -97,7 +97,7 @@ public:
 		m_render = std::move(render);
 		if (AAudioStream_requestStart(m_stream) != AAUDIO_OK) return false;
 		m_watching.store(true);
-		m_watcher = std::thread([this] { watch(); });
+		m_watcher = std::thread([this] { snurra_name_thread("snurra aawatch"); watch(); });
 		return true;
 	}
 

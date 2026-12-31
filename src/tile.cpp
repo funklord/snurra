@@ -78,6 +78,7 @@
 #include "snurra/video.h"
 #include "snurra/marks.h"
 #include "snurra/motion.h"
+#include "snurra/app_state.h"
 
 Q_LOGGING_CATEGORY(tile_beats_log, "snurra.tile.beats", QtInfoMsg)
 Q_LOGGING_CATEGORY(tile_log, "snurra.tile", QtInfoMsg)
@@ -2037,6 +2038,7 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 		 * own, as the waveform's is, and shown when they come. */
 		const QString name = state.source;
 		m_chapters_reader = std::thread([this, name] {
+			snurra_name_thread("snurra chapters");
 			std::vector<snurra_chapter> found = snurra_chapters_of_name(name, [this] { return m_chapters_stop.load(); });
 			if (found.empty() || m_chapters_stop.load()) return;
 			QMetaObject::invokeMethod(

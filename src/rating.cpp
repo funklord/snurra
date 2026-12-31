@@ -13,6 +13,7 @@
 #include "snurra/controls.h"
 #include "snurra/source.h"
 #include "snurra/tap.h"
+#include "snurra/app_state.h"
 
 Q_LOGGING_CATEGORY(rating_log, "snurra.rating", QtInfoMsg)
 
@@ -43,7 +44,7 @@ constexpr float SILENT = 1e-4f;   /* -80 dB */
 snurra_rating::snurra_rating(snurra_tap *tap, int rate, QObject *parent) : QObject(parent), m_tap(tap), m_rate(std::max(8000, rate)) {
 	m_tap->skip();
 	m_tap->set_on(true);
-	m_thread = std::thread([this] { work(); });
+	m_thread = std::thread([this] { snurra_name_thread("snurra rating"); work(); });
 }
 
 snurra_rating::~snurra_rating() {

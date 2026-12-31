@@ -20,6 +20,7 @@
 #endif
 #include "snurra/source.h"
 #include "snurra/year.h"
+#include "snurra/app_state.h"
 
 Q_LOGGING_CATEGORY(live_input_log, "snurra.input", QtInfoMsg)
 
@@ -133,9 +134,9 @@ std::shared_ptr<snurra_live_input> snurra_live_input::run(std::unique_ptr<snurra
 		if (why) *why = QCoreApplication::translate("snurra_capture", "It opened, and would not start");
 		return nullptr;
 	}
-	input->m_ear = std::thread([self] { self->listen(); });
+	input->m_ear = std::thread([self] { snurra_name_thread("snurra ear"); self->listen(); });
 #ifdef CONFIG_SNURRA_KNOWN
-	input->m_namer = std::thread([self] { self->name_tune(); });
+	input->m_namer = std::thread([self] { snurra_name_thread("snurra tunes"); self->name_tune(); });
 #endif
 	return input;
 }

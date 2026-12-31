@@ -4206,6 +4206,7 @@ void snurra_library::identify(const QStringList &paths) {
 	set_status(tr("Identifying %n tune(s) through AcoustID ...", nullptr, int(paths.size())));
 	QPointer<snurra_library> self(this);
 	m_prints = std::thread([this, paths, self, run] {
+		snurra_name_thread("snurra names");
 		for (const QString &path : paths) {
 			if (m_prints_stop.load()) return;
 			const snurra_fingerprint print = snurra_fingerprint_of(path, 120, [this] { return m_prints_stop.load(); });
@@ -4251,6 +4252,7 @@ void snurra_library::find_tunes_in(const QStringList &sets) {
 	set_status(tr("Listening through %n set(s) for your tunes ...", nullptr, int(sets.size())));
 	QPointer<snurra_library> self(this);
 	m_hunt = std::thread([this, sets, self] {
+		snurra_name_thread("snurra hunt");
 		const auto stop = [this] { return m_hunt_stop.load(); };
 		snurra_known_tunes &known = snurra_known_tunes::shared();
 		for (int i = 0; i < sets.size(); ++i) {

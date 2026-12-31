@@ -1,4 +1,5 @@
 #include "snurra/beside.h"
+#include "snurra/app_state.h"
 
 #include <QDir>
 #include <QFile>
@@ -96,7 +97,7 @@ public:
 		QJsonObject one = folder.value(QFileInfo(path).fileName()).toObject();
 		for (auto it = fields.constBegin(); it != fields.constEnd(); ++it) one.insert(it.key(), it.value());
 		folder.insert(QFileInfo(path).fileName(), one);
-		if (!m_thread.joinable()) m_thread = std::thread([this] { run(); });
+		if (!m_thread.joinable()) m_thread = std::thread([this] { snurra_name_thread("snurra beside"); run(); });
 	}
 	void flush() {
 		/* One at a time: the writer's thread and a write asked for now

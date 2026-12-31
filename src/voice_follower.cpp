@@ -8,6 +8,7 @@
 #include <random>
 
 #include "snurra/fill.h"
+#include "snurra/app_state.h"
 
 Q_LOGGING_CATEGORY(voice_log, "snurra.follower.voice", QtInfoMsg)
 
@@ -294,6 +295,7 @@ void snurra_voice_follower::want_take_now() {
 	m_person_state.store(1, std::memory_order_relaxed);
 	qCDebug(voice_log, "the words to be said by %s", wanted.constData());
 	m_making = std::thread([this, one = *voice, lines = m_composer.lines(), t] {
+		snurra_name_thread("snurra voices");
 		auto take = std::make_unique<snurra_person_take>();
 		QString why;
 		const bool made = snurra_person_say(one, lines, *take, why, &m_making_stop);

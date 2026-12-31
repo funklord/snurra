@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "snurra/clock.h"
+#include "snurra/app_state.h"
 
 Q_DECLARE_LOGGING_CATEGORY(snurra_output_log)
 
@@ -235,7 +236,7 @@ public:
 	bool start(render_t render) override {
 		if (!m_pcm) return false;
 		m_running.store(true);
-		m_thread = std::thread([this, render] { run(render); });
+		m_thread = std::thread([this, render] { snurra_name_thread("snurra sound"); run(render); });
 		return true;
 	}
 

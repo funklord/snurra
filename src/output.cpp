@@ -24,6 +24,7 @@
 #include <vector>
 
 #include "snurra/clock.h"
+#include "snurra/app_state.h"
 
 Q_LOGGING_CATEGORY(snurra_output_log, "snurra.output", QtInfoMsg)
 
@@ -55,7 +56,7 @@ public:
 			if (!m_file) return false;
 		}
 		m_running.store(true);
-		m_thread = std::thread([this, render] { run(render); });
+		m_thread = std::thread([this, render] { snurra_name_thread("snurra sound"); run(render); });
 		return true;
 	}
 

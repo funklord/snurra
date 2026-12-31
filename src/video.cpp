@@ -4,6 +4,7 @@
 
 #include "snurra/bytes_input.h"
 #include "snurra/subtitles.h"
+#include "snurra/app_state.h"
 
 #include <QFile>
 #ifdef Q_OS_ANDROID
@@ -706,11 +707,11 @@ QImage subtitle_image(const AVSubtitleRect *rect) {
 }
 
 snurra_video::snurra_video(const QString &path) {
-	m_thread = std::thread([this, path] { run(path, nullptr); });
+	m_thread = std::thread([this, path] { snurra_name_thread("snurra video"); run(path, nullptr); });
 }
 
 snurra_video::snurra_video(std::shared_ptr<snurra_bytes> bytes, const QString &name) {
-	m_thread = std::thread([this, bytes, name] { run(name, bytes); });
+	m_thread = std::thread([this, bytes, name] { snurra_name_thread("snurra video"); run(name, bytes); });
 }
 
 snurra_video::~snurra_video() {

@@ -7,6 +7,7 @@
 
 #include "snurra/source.h"
 #include "snurra/beats.h"
+#include "snurra/app_state.h"
 
 #include <QScopeGuard>
 #include <QDir>
@@ -181,6 +182,7 @@ void keep_peaks(const QString &source, int audio_track, const std::vector<snurra
 
 snurra_peaks::snurra_peaks(const QString &source, int rate, int columns, snurra_peaks_piece piece, int audio_track) {
 	m_thread = std::thread([this, source, rate, columns, piece, audio_track] {
+		snurra_name_thread("snurra waveform");
 		const auto through = qScopeGuard([this] { m_done.store(true, std::memory_order_release); });
 		std::vector<snurra_peak> kept;
 		/* A fixed count is known before the file is opened. */
@@ -213,6 +215,7 @@ snurra_peaks::snurra_peaks(const QString &source, int rate, int columns, snurra_
 
 snurra_peaks::snurra_peaks(std::shared_ptr<snurra_bytes> bytes, const QString &name, int rate, int columns, snurra_peaks_piece piece) {
 	m_thread = std::thread([this, bytes, name, rate, columns, piece] {
+		snurra_name_thread("snurra waveform");
 		const auto through = qScopeGuard([this] { m_done.store(true, std::memory_order_release); });
 		auto stopped = [this] { return m_stop.load(std::memory_order_relaxed); };
 		std::unique_ptr<snurra_source> reader = snurra_open_source(bytes, name, rate, stopped);
@@ -231,6 +234,7 @@ snurra_peaks::snurra_peaks(std::shared_ptr<snurra_bytes> bytes, const QString &n
 snurra_peaks::snurra_peaks(std::function<std::unique_ptr<snurra_source>(std::function<bool()> stopped)> open, int columns,
                            snurra_peaks_piece piece, int rate) {
 	m_thread = std::thread([this, open, columns, piece, rate] {
+		snurra_name_thread("snurra waveform");
 		const auto through = qScopeGuard([this] { m_done.store(true, std::memory_order_release); });
 		auto stopped = [this] { return m_stop.load(std::memory_order_relaxed); };
 		std::unique_ptr<snurra_source> reader = open(stopped);

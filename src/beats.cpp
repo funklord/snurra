@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "snurra/source.h"
+#include "snurra/app_state.h"
 
 Q_LOGGING_CATEGORY(beats_log, "snurra.beats", QtInfoMsg)
 
@@ -1952,6 +1953,7 @@ void snurra_cache_beats(const QString &path, int audio_track, const snurra_beat_
 snurra_beats::snurra_beats(const QString &source, int rate, std::function<void(const snurra_beat_grid &)> done,
                            int audio_track) {
 	m_thread = std::thread([this, source, rate, done, audio_track] {
+		snurra_name_thread("snurra beats");
 		const auto through = qScopeGuard([this] { m_done.store(true, std::memory_order_release); });
 		/* Kept from before: at once, where a set took 27 s to find. */
 		snurra_beat_grid kept;
@@ -1979,6 +1981,7 @@ snurra_beats::snurra_beats(const QString &source, int rate, std::function<void(c
 snurra_beats::snurra_beats(std::shared_ptr<snurra_bytes> bytes, const QString &name, int rate,
                            std::function<void(const snurra_beat_grid &)> done) {
 	m_thread = std::thread([this, bytes, name, rate, done] {
+		snurra_name_thread("snurra beats");
 		const auto through = qScopeGuard([this] { m_done.store(true, std::memory_order_release); });
 		auto stopped = [this] { return m_stop.load(std::memory_order_relaxed); };
 		std::unique_ptr<snurra_source> reader = snurra_open_source(bytes, name, rate, stopped);

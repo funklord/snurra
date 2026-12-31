@@ -1,4 +1,5 @@
 #include "snurra/recording.h"
+#include "snurra/app_state.h"
 
 #include <algorithm>
 #include <chrono>
@@ -35,7 +36,7 @@ bool snurra_recording::start(const QString &path) {
 	m_end.store(false);
 	m_held.store(false);
 	m_going.store(true, std::memory_order_release);
-	m_writer = std::thread([this] { write_on(); });
+	m_writer = std::thread([this] { snurra_name_thread("snurra record"); write_on(); });
 	m_open.store(true, std::memory_order_release);
 	return true;
 }

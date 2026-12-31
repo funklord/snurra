@@ -25,6 +25,7 @@
 #include "snurra/flac_file.h"
 #include "snurra/source.h"
 #include "snurra/timeline.h"
+#include "snurra/app_state.h"
 
 bool snurra_render_set(const std::vector<snurra_tile_state> &states, const QString &path, const snurra_master_settings &master,
                        int rate, const std::function<bool(double done)> &progress, QString *error, const snurra_desk &desk) {
@@ -109,6 +110,7 @@ void snurra_render_asked(QWidget *parent, const std::vector<snurra_tile_state> &
 	dialog->setMinimumDuration(0);
 	if (snurra_in_window()) snurra_open(dialog);   /* else it shows itself */
 	std::thread([run, states, path, master, rate, desk] {
+		snurra_name_thread("snurra render");
 		run->made = snurra_render_set(states, path, master, rate, [run](double done) {
 			run->permille.store(int(done * 1000));
 			return !run->stop.load();

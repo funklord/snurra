@@ -23,6 +23,7 @@
 #include "snurra/beside.h"
 #include "snurra/clock.h"
 #include "snurra/source.h"
+#include "snurra/app_state.h"
 
 Q_LOGGING_CATEGORY(known_log, "snurra.known", QtInfoMsg)
 
@@ -697,6 +698,7 @@ std::vector<snurra_known_tunes::part_t> snurra_known_tunes::parts_of(const QStri
 	const int many = std::clamp(int(std::thread::hardware_concurrency()) / 4, 1, 6);
 	for (int i = 0; i < many; ++i) {
 		threads.emplace_back([&] {
+			snurra_name_thread("snurra matches");
 			for (;;) {
 				look_t one;
 				{
