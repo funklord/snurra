@@ -85,12 +85,15 @@ snurra_genre_found snurra_find_genre(const snurra_heard_traits &heard);
  * tool/genre_train.py was asked for; `sure` and `wide_sure` are those
  * margins.
  */
-constexpr int SNURRA_GENRE_VERSION = 4;   /* 4: the wide kind, and the network taught again */
+constexpr int SNURRA_GENRE_VERSION = 5;   /* 4: the wide kind, and the network taught again; 5: what is struck on each beat */
 /* The wide kind a genre is of: "Electronic" for House and all its
  * subgenres, a family's own name where it is a kind of its own. */
 QString snurra_genre_wide(int genre);
 struct snurra_bands_heard;
-/* `bpm` the beats' tempo, where the network was taught one; 0 unknown. */
-snurra_genre_found snurra_genre_of_bands(const snurra_bands_heard &heard, double bpm = 0);
+struct snurra_strikes_heard;
+/* `bpm` the beats' tempo, 0 unknown, and what is struck on each beat
+ * (strikes.h), null or not known where not heard: what tells House from
+ * Breakbeat. It was taught to do without them too. */
+snurra_genre_found snurra_genre_of_bands(const snurra_bands_heard &heard, double bpm = 0, const snurra_strikes_heard *strikes = nullptr);
 
 #endif

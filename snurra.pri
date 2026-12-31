@@ -157,6 +157,7 @@ SOURCES += \
     $$SNURRA_ROOT/src/app_state.cpp \
     $$SNURRA_ROOT/src/motion.cpp \
     $$SNURRA_ROOT/src/year.cpp \
+    $$SNURRA_ROOT/src/strikes.cpp \
     $$SNURRA_ROOT/src/midi.cpp \
     $$SNURRA_ROOT/src/key_map.cpp \
     $$SNURRA_ROOT/src/palette.cpp \

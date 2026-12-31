@@ -7720,6 +7720,8 @@ a version for each way, raised when it would come out differently.
 | lyrics | lyrics | the file; in full, stems | a file beside it, its tags | Whisper; asked for |
 | catchiness | catchy | repeats, key, voice, lyrics | from those | from those |
 | year | year | the file | the two pieces | all of it |
+| strikes | strikes | the file, beats, year (its parts) | - | all of it, and each part's (#genre) |
+| genre | genre | year (its bands), beats, strikes | from those | from those, and each part's (#genre) |
 | energy | energy | year (its bands), loudness, beats, repeats | from those | from those, and each part's (#energy) |
 
 **What makes a better input count**: a value is kept with a stamp of what it
@@ -8598,11 +8600,12 @@ taught.
 The families were first asked to be right 85 times in 100: 42% of the
 holder's tunes named, 63% as the tag, less certain than before; so 90.
 
-The network is 256 and then 64 hidden now, taught with a rate that falls to
-nothing over its ten passes: so taught, the wider one is no longer worse on
-the holder's tunes. Tried and not taken, all of it taught, 192 and 64 hidden
-where not said (a family right when made to answer; the mean over families; a
-family of the holder's right):
+The network is 256 and then 64 hidden now (384 and 64 since the strikes,
+below), taught with a rate that falls to nothing over its ten passes: so
+taught, the wider one is no longer worse on the holder's tunes. Tried and
+not taken, all of it taught, 192 and 64 hidden where not said (a family
+right when made to answer; the mean over families; a family of the holder's
+right):
 
 - Discogs' votes counted double: 64.1, 43.7, 43.7, against 64.0, 43.6, 43.7
   -- nothing;
@@ -8629,14 +8632,84 @@ family of the holder's right):
 95% is 98 -- a little too modest throughout, so no temperature is applied;
 the margins do it.
 
-What limits it is what it hears. Among electronic recordings it tells the
-family 57 times in 100 even when told that they are electronic, and Breakbeat
-and Electronica hardly at all; the sources themselves agree on a family 65 to
-76 times in 100. What is next: how the beat is made (the kick on every beat
-or broken, the backbeat, swing), which tells house from breakbeat and UK
-garage and which the dataset does not give for its bands; the dataset's
-archives hold Essentia's `beats_loudness_band_ratio`, not yet read out, that
-snurra could work out from its own bands at its own beats.
+**How its beat is made** (2026-12-31). Until now it heard the bands and a
+tempo, and a tempo does not say whether the kick is on every beat or a snare
+on every other one. Essentia measured that for the dataset
+(`beats_loudness_band_ratio`, `beats_loudness`): at each beat the twentieth
+of a second from its loudest sample on, looked for a twentieth either side,
+and how its energy lies over six bands. Taken from it, 28 numbers
+(`genre_features.py --strikes`, `features/*.strikes` beside the rest on the
+NAS): each band's share of a beat, its spread, how much it changes from one
+beat to the next and how much that change turns about (twice it, where two
+strikes take turns), and the same four of how strong the beats are.
+
+**snurra measures the same** (`strikes.h`), at its own beats. Against
+Essentia run on 404 of the holder's tunes: at one and the same beats each of
+the 28 correlates by 0.998 or better (129 of them). The beats are what
+differ: the two have one tempo for 87% of tunes and half or twice for 9, and
+where the tempo is one, Essentia's stand on the hats, half a beat out, for a
+third. Over all of it the 28 correlate from 0.61 to 0.96 (most by 0.8 to
+0.9), and the genre comes out as well by snurra's as by Essentia's own (33%
+of those tunes against 34, chosen alike from each family; the error 2).
+
+It is **a step of its own** (`strikes`, in full only), after the beats: it
+reads the sound once more, under 4 s a tune on this machine at load 70, and
+nothing kept is thrown away for it. A tune scanned before is named again at
+once by the new network without it, and once more when it comes. One
+recording in three is taught without, so a tune with no beat found (18% of
+the holder's tagged ones), a glance and what comes in live, which have none,
+are heard as well as before. A part of a tune (#sound-parts) has its own
+strikes.
+
+Judged on the validation half, the same recordings for all three, errors by
+whole albums drawn again 200 times:
+
+| | before | 384 hidden, no strikes | with them | without, by the same network |
+|---|---|---|---|---|
+| wide kind right when made to answer | 71.2% | 71.5% | 72.8% | 71.5% |
+| the same, the mean over the kinds | 59.3% | 59.7% | 61.9% | 59.3% |
+| wide kinds named at 90% right, one margin for all | 55.1% | 55.9% | 59.0% | 55.9% |
+| family right when made to answer | 67.6% | 67.9% | 69.3% | 68.0% |
+| the same, the mean over the families | 45.6% | 46.0% | 48.5% | 45.6% |
+| families named at 90% right | 51.1% | 51.7% | 54.4% | 52.0% |
+| subgenre, told its family | 68.1% | 68.4% | 69.4% | 68.6% |
+
+The errors of the gains are 0.1, of the means 0.2. By family, before and
+now: Breakbeat 5 to 15 (+-2), Drum and Bass 72 to 78 (1), House 57 to 61
+(1), Trance 77 to 81 (1), Dubstep 53 to 57 (2), Electronica 22 to 27 (2),
+Synth 36 to 37 (0.6), Soul 41 to 46 (1), Latin 28 to 34 (1), Reggae 67 to 71
+(0.5). None is lost beyond its error; **UK Garage has not gained** (8 to 5,
++-3, of 120 recordings).
+
+(The table under *The top genre first* has the family at 64.3% for what is
+67.6 here: the tool as committed says 67.4 of that same network, on half of
+them. What the earlier figures left out is not known; the holder's agree.)
+
+**On the holder's own tunes the gain is smaller**: by their tags, made to
+answer, the family 43.6 to 45.7% (+2.1, by whole folders +-0.5) and the wide
+kind 73.3 to 74.0. Some 1.3 of it is the strikes: taught again twice without
+them the family is 44.5 and 43.8, with them 45.2, 45.4 and 45.7. Breakbeat 7
+to 18 of 72 tunes, House 68 to 72, UK Garage 22 to 21; Disco 23 to 13, of 98
+tunes, which the dataset's own disco does not bear out. Named of its own
+accord: a family for 30.1% (26.6), as the tag 70.0% (71.1); a wide kind for
+61.7% (59.5), 87.3% as the tag (87.4).
+
+It is taught on the graphics card since, with PyTorch (the separator's Python has
+it): under ten minutes and 5 GB of it. By numpy on the loaded machine a tenth
+of the recordings took 209 s a pass.
+
+Tried besides: 256 hidden, a family right 68.9% with the strikes; none held
+back while teaching, which cost the holder's tunes 4 points while three in
+four of them lacked them; a number saying whether they are known, nothing.
+**What is next, and measured**: the Bark bands' second difference, its
+spread and each band's highest, with the onset rate, taught beside the
+strikes give another point (a family right 70.0% against 68.9 at 256 hidden,
+the mean 49.3 against 48.1, the wide kind 73.3 against 72.5), and are the
+year pass's to keep. The onset rate alone gave 0.3 on a fifth of the taught,
+too little to scan for.
+
+What limits it still is the labels, whose sources agree on a family 65 to 76
+times in 100, and how little electronic music there is among them.
 
 ### Where the year and the genre move within a track {#sound-parts}
 
@@ -8677,7 +8750,8 @@ year step's one pass, as `key_parts_of` does the key:
   windows'.
 
 The genre's parts are named by the genre step, from the numbers the year
-step keeps for each (`year.genre_parts`) and the beats' tempo, which is the
+step keeps for each (`year.genre_parts`), what is struck on the beats of
+each (`strikes.parts`, #genre) and the beats' tempo, which is the
 whole track's -- a mix's parts have their own, which the grid does not
 know; a part named as the one before it is that one's. Kept in the scan:
 `year.parts`, each `[from s, year, spread]`, and `genre.parts`, each its
@@ -8685,8 +8759,8 @@ genre, family, likeliest, sure and `from`; none where it is one
 throughout, and a glance finds none. **`year` full version 3 (quick stays
 2) and `genre` version 3, so every tune is scanned again**, as the holder
 chose for the key ("of course we rescan for any additional benefit").
-The genre's version 4 (#genre) names the parts anew from the numbers kept,
-and finds no new ones: where they begin is the year step's.
+The genre's versions 4 and 5 (#genre) name the parts anew from the numbers
+kept, and find no new ones: where they begin is the year step's.
 Shown: the list keeps the whole's in its column, and its tooltip says the
 parts ("Within it: 1975 from 0:00, 2005 from 3:12"); a deck's beat label's
 tooltip says the year and the genre where it plays ("Sounds like music of

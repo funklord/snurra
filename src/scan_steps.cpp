@@ -18,6 +18,7 @@
 #include "snurra/source.h"
 #include "snurra/year.h"
 #include "snurra/genre.h"
+#include "snurra/strikes.h"
 #include "snurra/energy.h"
 #ifdef CONFIG_SNURRA_STEMS
 #include "snurra/separate.h"
@@ -312,24 +313,71 @@ snurra_bands_heard bands_of(const QJsonArray &kept) {
 	return bands;
 }
 
-/* The genre from the bands the year step kept and the beats' tempo: no
- * sound read, so a network taught again is only this again. And where the
- * year step found the genre moving, each part named so too (year.h): from
- * its first second on, its genre, family and how sure; one named as the
- * one before it is that one's, and none where all of it is one. */
+/* What is struck on each beat (strikes.h), of all of it and of each part
+ * the year step found the genre moving to: read for the genre step. No
+ * beat, nothing to hear. */
+bool hear_strikes(const snurra_scan_input &input, QHash<QString, QJsonObject> &made) {
+	snurra_beat_grid grid;
+	if (!snurra_grid_of(input.known, SNURRA_YEAR_RATE, grid) || !grid.valid()) {
+		qCDebug(steps_log, "%s has no beat to hear strikes on", qUtf8Printable(input.path));
+		return false;
+	}
+	const std::unique_ptr<snurra_source> source = snurra_open_source(input.path, SNURRA_YEAR_RATE, 0, input.stop);
+	if (!source || source->stand_in() || source->length() <= 0) return false;
+	std::vector<double> from;
+	for (const QJsonValue &one : input.value(QStringLiteral("year")).value(QLatin1String("genre_parts")).toArray()) from.push_back(one.toObject().value(QLatin1String("from")).toDouble());
+	const std::vector<snurra_strikes_heard> heard = snurra_hear_strikes(*source, SNURRA_YEAR_RATE, grid.first / SNURRA_YEAR_RATE, grid.period / SNURRA_YEAR_RATE, from, input.stop);
+	if ((input.stop && input.stop()) || !heard[0].known) return false;
+	auto numbers = [](const snurra_strikes_heard &one) {
+		QJsonArray kept;
+		if (one.known)
+			for (float v : one.raw) kept.append(double(v));
+		return kept;
+	};
+	QJsonObject strikes{ { QStringLiteral("strikes"), numbers(heard[0]) } };
+	if (!from.empty()) {
+		QJsonArray parts;
+		for (size_t i = 0; i < from.size(); ++i) parts.append(QJsonObject{ { QStringLiteral("from"), from[i] }, { QStringLiteral("strikes"), numbers(heard[1 + i]) } });
+		strikes.insert(QStringLiteral("parts"), parts);
+	}
+	made.insert(QStringLiteral("strikes"), strikes);
+	return true;
+}
+
+snurra_strikes_heard strikes_of(const QJsonArray &kept) {
+	snurra_strikes_heard strikes;
+	if (kept.size() != int(strikes.raw.size())) return strikes;
+	for (int i = 0; i < kept.size(); ++i) strikes.raw[size_t(i)] = float(kept[i].toDouble());
+	strikes.known = true;
+	return strikes;
+}
+
+/* The genre from the bands the year step kept, the beats' tempo and what is
+ * struck on them, the last two where they are there: no sound read, so a
+ * network taught again is only this again. And where the year step found
+ * the genre moving, each part named so too (year.h): from its first second
+ * on, its genre, family and how sure; one named as the one before it is that
+ * one's, and none where all of it is one. */
 bool hear_genre(const snurra_scan_input &input, QHash<QString, QJsonObject> &made) {
 	const QJsonObject year = input.value(QStringLiteral("year"));
 	const snurra_bands_heard bands = bands_of(year.value(QLatin1String("bands")).toArray());
 	if (!bands.known) return false;
 	snurra_beat_grid grid;
 	const double bpm = snurra_grid_of(input.known, RATE, grid) && grid.valid() ? grid.bpm() : 0;
-	QJsonObject genre = genre_said(snurra_genre_of_bands(bands, bpm));
+	const QJsonObject struck = input.value(QStringLiteral("strikes"));
+	const snurra_strikes_heard strikes = strikes_of(struck.value(QLatin1String("strikes")).toArray());
+	QJsonObject genre = genre_said(snurra_genre_of_bands(bands, bpm, &strikes));
 	QJsonArray parts;
 	for (const QJsonValue &one : year.value(QLatin1String("genre_parts")).toArray()) {
 		const QJsonObject part = one.toObject();
 		const snurra_bands_heard its = bands_of(part.value(QLatin1String("bands")).toArray());
 		if (!its.known) continue;
-		QJsonObject said = genre_said(snurra_genre_of_bands(its, bpm));
+		/* Its own strikes, found by where it begins: the two steps' parts
+		 * are of one year, or a new one's strikes are still to come. */
+		snurra_strikes_heard its_strikes;
+		for (const QJsonValue &other : struck.value(QLatin1String("parts")).toArray())
+			if (other.toObject().value(QLatin1String("from")).toDouble() == part.value(QLatin1String("from")).toDouble()) its_strikes = strikes_of(other.toObject().value(QLatin1String("strikes")).toArray());
+		QJsonObject said = genre_said(snurra_genre_of_bands(its, bpm, &its_strikes));
 		if (!parts.isEmpty() && genre_named(parts.last().toObject()) == genre_named(said)) continue;
 		said.insert(QStringLiteral("from"), part.value(QLatin1String("from")).toDouble());
 		parts.append(said);
@@ -484,10 +532,19 @@ const snurra_scan_pipeline &snurra_scan_all() {
 			steps.push_back(year);
 		}
 		{
+			snurra_scan_step strikes;
+			strikes.name = QStringLiteral("strikes");
+			strikes.gives = { { QStringLiteral("strikes"), 0, SNURRA_STRIKES_VERSION } };
+			strikes.needs = QStringList{ QStringLiteral("beats") };
+			strikes.uses = QStringList{ QStringLiteral("year") };
+			strikes.full = hear_strikes;
+			steps.push_back(strikes);
+		}
+		{
 			snurra_scan_step genre;
 			genre.name = QStringLiteral("genre");
 			genre.gives = { { QStringLiteral("genre"), SNURRA_GENRE_VERSION, SNURRA_GENRE_VERSION } };
-			genre.uses = QStringList{ QStringLiteral("year"), QStringLiteral("beats") };
+			genre.uses = QStringList{ QStringLiteral("year"), QStringLiteral("beats"), QStringLiteral("strikes") };
 			genre.quick = genre.full = hear_genre;
 			steps.push_back(genre);
 		}

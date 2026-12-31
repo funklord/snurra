@@ -11,6 +11,7 @@
 #include <map>
 #include <tuple>
 
+#include "snurra/strikes.h"
 #include "snurra/year.h"
 
 Q_LOGGING_CATEGORY(genre_log, "snurra.genre")
@@ -425,10 +426,11 @@ snurra_genre_found snurra_find_genre(const snurra_heard_traits &heard) {
 }
 
 namespace {
-/* GENRE_BANDS, _TEMPO, _HIDDEN, _SECOND, _CLASSES, _NAMES; _MEAN, _SCALE; _IN,
+/* GENRE_BANDS, _TEMPO, _STRIKES, _HIDDEN, _SECOND, _CLASSES, _NAMES; _MEAN, _SCALE; _IN,
  * _MID, _OUT and each one's _BIAS; _WIDE_FROM, _FAMILY_FROM. */
 #include "genre_weights.inc"
 static_assert(GENRE_BANDS * 5 == int(std::tuple_size<decltype(snurra_bands_heard::raw)>::value), "the genre's network hears what the year's pass gives");
+static_assert(GENRE_STRIKES == int(std::tuple_size<decltype(snurra_strikes_heard::raw)>::value), "and what the strikes' pass gives");
 
 /* From how much over the next this wide kind is named (genre_train.py). */
 double wide_from(const QString &wide) {
@@ -463,7 +465,7 @@ template <typename key> std::pair<key, double> stands_out(const std::map<key, do
 }
 }
 
-snurra_genre_found snurra_genre_of_bands(const snurra_bands_heard &bands, double bpm) {
+snurra_genre_found snurra_genre_of_bands(const snurra_bands_heard &bands, double bpm, const snurra_strikes_heard *strikes) {
 	snurra_genre_found found;
 	if (!bands.known) return found;
 	/* Its outputs by name to the taxonomy's entries: an entry added or
@@ -475,25 +477,27 @@ snurra_genre_found snurra_genre_of_bands(const snurra_bands_heard &bands, double
 				if (QLatin1String(GENRES[size_t(i)].name) == QLatin1String(GENRE_NAMES[c])) made[size_t(c)] = i;
 		return made;
 	}();
-	/* The bands, then where taught the tempo as genre_train.py gives it:
-	 * its octave's log, and where it falls within one as a turn, which a
-	 * tempo read at half or twice leaves alike. Unknown, as the taught's
-	 * mean. */
-	constexpr int WIDTH = 5 * GENRE_BANDS + (GENRE_TEMPO ? 3 : 0);
+	/* The bands, then the tempo as genre_train.py gives it: its octave's
+	 * log, and where it falls within one as a turn, which a tempo read at
+	 * half or twice leaves alike; then what is struck on each beat. What is
+	 * not known, as the taught's mean. */
+	constexpr int WIDTH = 5 * GENRE_BANDS + GENRE_TEMPO + GENRE_STRIKES;
 	double given[WIDTH];
 	for (int i = 0; i < 5 * GENRE_BANDS; ++i) given[i] = double(bands.raw[size_t(i)]);
-	if (GENRE_TEMPO) {
-		const int at = 5 * GENRE_BANDS;
-		if (bpm > 30 && bpm < 300) {
-			const double octave = std::log2(bpm / 120);
-			given[at] = octave;
-			given[at + 1] = std::sin(2 * M_PI * octave);
-			given[at + 2] = std::cos(2 * M_PI * octave);
-		} else {
-			qCDebug(genre_log, "no tempo (%.1f): heard by the bands alone", bpm);
-			for (int i = at; i < WIDTH; ++i) given[i] = GENRE_MEAN[i];
-		}
+	constexpr int AT = 5 * GENRE_BANDS;
+	for (int i = AT; i < WIDTH; ++i) given[i] = double(GENRE_MEAN[i]);
+	if (bpm > 30 && bpm < 300) {
+		const double octave = std::log2(bpm / 120);
+		given[AT] = octave;
+		given[AT + 1] = std::sin(2 * M_PI * octave);
+		given[AT + 2] = std::cos(2 * M_PI * octave);
+	} else {
+		qCDebug(genre_log, "no tempo (%.1f): heard without", bpm);
 	}
+	if (strikes && strikes->known)
+		for (int i = 0; i < GENRE_STRIKES; ++i) given[AT + GENRE_TEMPO + i] = double(strikes->raw[size_t(i)]);
+	else
+		qCDebug(genre_log, "what is struck on its beats not known: heard without");
 	double heard[WIDTH];
 	for (int i = 0; i < WIDTH; ++i) heard[i] = std::clamp((given[i] - double(GENRE_MEAN[i])) / double(GENRE_SCALE[i]), -4.0, 4.0);
 	if (genre_log().isDebugEnabled()) {

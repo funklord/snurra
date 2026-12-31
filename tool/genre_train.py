@@ -7,7 +7,7 @@ its sources say of each recording (project.md #genre).
 
 DATA_DIR holds the dataset's label files (*-train.tsv.bz2 and
 *-validation.tsv.bz2 of discogs, lastfm, tagtraum) and features/*.bin and
-*.bpm from genre_features.py. Each source's labels are put onto snurra's
+*.bpm and *.strikes from genre_features.py. Each source's labels are put onto snurra's
 taxonomy (src/genre.cpp, read for its names, aliases and wide kinds,
 spellings to letters only: "deephouse" is "deep house"; LABELS below for
 those that mean another thing there).
@@ -19,6 +19,13 @@ that says several split between them, one that speaks alone at half the
 weight; the entry, within its family, where two sources agree on one or
 one alone names it. A recording known only as "electronic" is taught as
 that and no more.
+
+What is struck on each beat (strikes.h) is held back from one recording in
+three as it is taught, the numbers' mean in its place, which is what a tune
+with no beat found, or not yet heard for it, is asked with.
+
+Teaching wants PyTorch, on the GPU where there is one (demucs' own Python
+has it); judging a network only numpy.
 
 Judged on the dataset's validation half, never taught on, against what the
 sources agree on. The margins from which an answer is right as often as
@@ -43,6 +50,9 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 BANDS = 27
 WIDTH = 5 * BANDS
+TEMPO = 3
+STRIKES = 28
+WITHOUT = 1 / 3
 
 
 def letters(text):
@@ -219,20 +229,26 @@ def tempo_numbers(bpm):
 
 
 def features(data, quick):
-	"""Each recording's 135 numbers and its tempo's three, and where it is.
-	One without a tempo is left out, rather than taught one."""
+	"""Each recording's 135 numbers, its tempo's three and its strikes, and
+	where it is. One without a tempo is left out, rather than taught one; one
+	without strikes has none, not a number each."""
 	files = sorted(glob.glob(os.path.join(data, "features", "*.bin")))
 	if quick:
 		files = files[:1] + files[-1:]
 	kind = np.dtype([("id", "V16"), ("x", "<f4", (WIDTH,))])
 	of_bpm = np.dtype([("id", "V16"), ("bpm", "<f4")])
+	of_strikes = np.dtype([("id", "V16"), ("x", "<f4", (STRIKES,))])
 	numbers, index = [], {}
 	for f in files:
 		every = np.fromfile(f, dtype=kind)
 		bpm_of = {r["id"].tobytes(): float(r["bpm"]) for r in np.fromfile(f[: -len(".bin")] + ".bpm", dtype=of_bpm)}
+		struck = np.fromfile(f[: -len(".bin")] + ".strikes", dtype=of_strikes)
+		row_of = {i.tobytes(): n for n, i in enumerate(struck["id"])}
 		ids = [i.tobytes() for i in every["id"]]
 		keep = np.array([i in bpm_of for i in ids])
-		numbers.append(np.concatenate([every["x"][keep], tempo_numbers([bpm_of[i] for i in ids if i in bpm_of])], axis=1))
+		at = np.array([row_of.get(i, -1) for i in ids if i in bpm_of])
+		strikes = np.where(at[:, None] >= 0, struck["x"][at], np.nan).astype(np.float32)
+		numbers.append(np.concatenate([every["x"][keep], tempo_numbers([bpm_of[i] for i in ids if i in bpm_of]), strikes], axis=1))
 		for i in ids:
 			if i in bpm_of:
 				index[uuid.UUID(bytes=i).hex] = len(index)
@@ -252,7 +268,8 @@ class network:
 		self.mean, self.scale, self.layers = mean, scale, layers
 
 	def scaled(self, x):
-		return np.clip((x - self.mean) / self.scale, -4, 4).astype(np.float32)
+		"""Against the taught's; a number not known as its mean."""
+		return np.nan_to_num(np.clip((x - self.mean) / self.scale, -4, 4)).astype(np.float32)
 
 	def through(self, x):
 		"""What each layer takes, and what the last one gives."""
@@ -277,7 +294,10 @@ def rarer(target, weight, power):
 
 
 def teach(x, told, tax, given):
-	rng = np.random.default_rng(1)
+	import torch
+	on = "cuda" if torch.cuda.is_available() else "cpu"
+	torch.manual_seed(given.seed)
+	rng = np.random.default_rng(given.seed)
 	classes = len(tax.names)
 	in_family = np.zeros((len(tax.families), classes), np.float32)
 	in_family[tax.family_at, np.arange(classes)] = 1
@@ -292,49 +312,48 @@ def teach(x, told, tax, given):
 	entry_weight /= entry_weight[entry_weight > 0].mean()
 	keep = np.flatnonzero((family_weight > 0) | (wide_weight > 0))
 	some = x[np.sort(rng.permutation(told.row[keep])[:300000])]
-	net = network(some.mean(axis=0), some.std(axis=0) + 1e-6, [])
-	taught = net.scaled(x[told.row[keep]])
-	print(f"{len(keep)} taught", flush=True)
+	net = network(np.nanmean(some, axis=0), np.nanstd(some, axis=0) + 1e-6, [])
+	put = lambda values: torch.from_numpy(np.ascontiguousarray(values)).to(on)
+	taught = put(net.scaled(x[told.row[keep]]))
+	families, family_weight, wides, wide_weight, entries, entry_weight = (put(v[keep]) for v in (told.families, family_weight, told.wides, wide_weight, told.entry, entry_weight))
+	in_family, in_wide, family_at = put(in_family), put(in_wide), put(tax.family_at)
+	print(f"{len(keep)} taught, on {on}", flush=True)
 	sizes = [x.shape[1], given.hidden, given.second, classes]
+	layers = []
 	for k in range(3):
 		spread = math.sqrt((2 if k < 2 else 1) / sizes[k])
-		net.layers.append([(rng.standard_normal((sizes[k + 1], sizes[k])) * spread).astype(np.float32), np.zeros(sizes[k + 1], np.float32)])
-	m = [[np.zeros_like(p) for p in layer] for layer in net.layers]
-	v = [[np.zeros_like(p) for p in layer] for layer in net.layers]
+		layers.append([(torch.randn(sizes[k + 1], sizes[k], device=on) * spread).requires_grad_(), torch.zeros(sizes[k + 1], device=on, requires_grad=True)])
 	batch, step = 1024, 0
 	steps = given.epochs * math.ceil(len(keep) / batch)
+	taker = torch.optim.Adam([p for layer in layers for p in layer])
 	for epoch in range(given.epochs):
-		order = rng.permutation(len(keep))
+		order = torch.randperm(len(keep), device=on)
 		took = time.time()
-		for start in range(0, len(order), batch):
-			pick = order[start:start + batch]
-			at = keep[pick]
-			taken = net.through(taught[pick])
-			p = softmax(taken[-1])
-			# At each level: what the outputs under what was said should
-			# have been, each its own share of it, against what they were.
-			family = p @ in_family.T
-			g = (p - p * ((told.families[at] / np.maximum(family, 1e-9)) @ in_family)) * family_weight[at][:, None]
-			wide = p @ in_wide.T
-			g += 0.3 * (p - p * ((told.wides[at] / np.maximum(wide, 1e-9)) @ in_wide)) * wide_weight[at][:, None]
-			j = np.flatnonzero(told.entry[at] >= 0)
-			e = told.entry[at[j]]
-			f = tax.family_at[e]
-			within = p[j] * in_family[f] / np.maximum(family[j, f], 1e-9)[:, None]
-			within[np.arange(len(j)), e] -= 1
-			g[j] += 0.3 * within * entry_weight[at[j]][:, None]
-			g /= len(pick)
+		for start in range(0, len(keep), batch):
+			at = order[start:start + batch]
+			z = taught[at]
+			z[torch.rand(len(at), device=on) < WITHOUT, WIDTH + TEMPO:] = 0
+			for k, (w, b) in enumerate(layers):
+				z = z @ w.T + b
+				if k + 1 < len(layers):
+					z = torch.relu(z)
+			log_p = torch.log_softmax(z, 1)
+			p = log_p.exp()
+			family = (p @ in_family.T).clamp_min(1e-9).log()
+			wide = (p @ in_wide.T).clamp_min(1e-9).log()
+			# How unlikely what was said is at each level: the family and the
+			# wide kind by all their outputs, the entry within its family.
+			loss = -(families[at] * family).sum(1) * family_weight[at] - 0.3 * (wides[at] * wide).sum(1) * wide_weight[at]
+			e = entries[at].clamp_min(0)
+			loss = loss - 0.3 * (log_p.gather(1, e[:, None]) - family.gather(1, family_at[e][:, None]))[:, 0] * entry_weight[at]
 			step += 1
-			rate = 0.5e-3 * (1 + math.cos(math.pi * step / steps))
-			for k in (2, 1, 0):
-				grads = g.T @ taken[k], g.sum(axis=0)
-				if k > 0:
-					g = (g @ net.layers[k][0]) * (taken[k] > 0)
-				for n in (0, 1):
-					m[k][n] += 0.1 * (grads[n] - m[k][n])
-					v[k][n] += 0.001 * (grads[n] * grads[n] - v[k][n])
-					net.layers[k][n] -= rate * (m[k][n] / (1 - 0.9 ** step)) / (np.sqrt(v[k][n] / (1 - 0.999 ** step)) + 1e-8)
+			for group in taker.param_groups:
+				group["lr"] = 0.5e-3 * (1 + math.cos(math.pi * step / steps))
+			taker.zero_grad()
+			loss.mean().backward()
+			taker.step()
 		print(f"pass {epoch + 1}: {time.time() - took:.0f} s", flush=True)
+	net.layers = [[p.detach().cpu().numpy() for p in layer] for layer in layers]
 	return net
 
 
@@ -405,7 +424,8 @@ def judge_store(path, net, tax, wide_from, family_from):
 		if len(bands) != WIDTH or (len(found) != 1 and not electronic):
 			continue
 		bpm = kept.get("beats", {}).get("value", {}).get("bpm") or 0
-		numbers.append(np.concatenate([bands, tempo_numbers(bpm) if 30 < bpm < 300 else net.mean[WIDTH:]]))
+		struck = kept.get("strikes", {}).get("value", {}).get("strikes", [])
+		numbers.append(np.concatenate([bands, tempo_numbers(bpm) if 30 < bpm < 300 else np.full(TEMPO, np.nan), struck if len(struck) == STRIKES else np.full(STRIKES, np.nan)]))
 		families.append(-1 if electronic else found.pop())
 		wides.append(tax.wides.index("Electronic") if electronic else int(tax.wide_at[tax.families[families[-1]]]))
 	if not numbers:
@@ -419,7 +439,7 @@ def write(target, net, tax, wide_from, family_from):
 	(first, second, last) = net.layers
 	with open(target, "w") as out:
 		out.write("/* The network genre.cpp asks, as taught (project.md #genre): made by\n * tool/genre_train.py, not written. */\n")
-		out.write(f"constexpr int GENRE_BANDS = {BANDS}, GENRE_TEMPO = 1, GENRE_HIDDEN = {len(first[1])}, GENRE_SECOND = {len(second[1])}, GENRE_CLASSES = {len(tax.names)};\n")
+		out.write(f"constexpr int GENRE_BANDS = {BANDS}, GENRE_TEMPO = {TEMPO}, GENRE_STRIKES = {STRIKES}, GENRE_HIDDEN = {len(first[1])}, GENRE_SECOND = {len(second[1])}, GENRE_CLASSES = {len(tax.names)};\n")
 		out.write("constexpr const char *GENRE_NAMES[GENRE_CLASSES] = {\n" + ",\n".join(f'\t"{n}"' for n in tax.names) + "\n};\n")
 		out.write("/* From how much over the next each is named; 9 never. */\n")
 		out.write("struct genre_margin {\n\tconst char *name;\n\tdouble from;\n};\n")
@@ -453,9 +473,10 @@ def main():
 	parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 	parser.add_argument("data")
 	parser.add_argument("target")
-	parser.add_argument("--hidden", type=int, default=256)
+	parser.add_argument("--hidden", type=int, default=384)
 	parser.add_argument("--second", type=int, default=64)
 	parser.add_argument("--epochs", type=int, default=10)
+	parser.add_argument("--seed", type=int, default=1)
 	parser.add_argument("--rare", type=float, default=0.5, help="each example weighed by one over how many there are of its kind to this power: 0 as they come, 1 all alike")
 	parser.add_argument("--quick", action="store_true", help="the first and last feature files alone, to see that it runs")
 	parser.add_argument("--judge", action="store_true", help="teach nothing: judge the network OUT.inc holds")
