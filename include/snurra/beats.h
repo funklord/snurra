@@ -39,6 +39,10 @@ struct snurra_beat_grid {
 	 * profile fits, a correlation. */
 	int key = -1;
 	double key_fit = 0;
+	/* What the best profile calls the same notes, where that is known,
+	 * else -1: the key is the network's (project.md #key-net), and a
+	 * stretch held to profiles that reads so is in `key`, not gone from it. */
+	int key_profile = -1;
 	/* And how loud it is, in the same reading: the integrated loudness of
 	 * EBU R128 / ITU-R BS.1770-4 in LUFS -- K-weighted, over 400 ms blocks
 	 * a tenth of a second apart, gated at -70 LUFS and then 10 LU under

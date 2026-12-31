@@ -270,7 +270,7 @@ void snurra_live_input::listen() {
 			std::lock_guard<std::mutex> hold(m_lock);
 			if (m_beat || m_key >= 0) qCDebug(live_input_log, "quiet: its beat is let go of");
 			m_beat = false;
-			m_key = -1;
+			m_key = m_key_profile = -1;
 			m_genre.clear();
 			m_year = 0;
 			dated = to;   /* another tune may come: from here on */
@@ -412,7 +412,10 @@ void snurra_live_input::hear_year(int64_t to, double bpm) {
  * a second time, as a break's odd window is not another tune. */
 void snurra_live_input::follow_beat(const snurra_beat_grid &found, double first, double end) {
 	std::lock_guard<std::mutex> hold(m_lock);
-	if (found.key >= 0 && found.key_fit > 0.5) m_key = found.key;
+	if (found.key >= 0 && found.key_fit > 0.5) {
+		m_key = found.key;
+		m_key_profile = found.key_profile;
+	}
 	if (!found.valid()) {
 		/* Three times nothing, some six seconds: it has none. */
 		if (m_beat && ++m_missed >= 3) {
@@ -580,6 +583,7 @@ bool snurra_live_input::lead(lead_t &lead) const {
 	lead.grid.rate = m_rate;
 	lead.grid.confidence = 6;
 	lead.grid.key = m_key;
+	lead.grid.key_profile = m_key_profile;
 	lead.frame = std::llround((frame - m_anchor) / m_beat_now * m_beat_named);
 	lead.tempo = m_beat_named / m_beat_now;
 	return true;

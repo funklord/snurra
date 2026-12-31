@@ -201,6 +201,18 @@ void bass_test::its_home_is_the_key_the_bars_are_in() {
 	/* The file wrong, A minor, and the bars plainly C major: C major. */
 	lead.grid.key = 9 + 12;
 	QCOMPARE(probe.key_at(7, lead), 0);
+	/* But where that is what the profile says of the whole file as well,
+	 * these bars are in the file's key by another name: A minor, as the
+	 * network has it. The bars gone up to E are in E still. */
+	lead.grid.key_profile = 0;
+	QCOMPARE(probe.key_at(7, lead), 9 + 12);
+	QCOMPARE(probe.key_at(15, lead), 4);
+	/* A part the scan has in E, where the bars are the file's again. */
+	lead.grid.key_parts = { { 0, 4 } };
+	QCOMPARE(probe.key_at(7, lead), 9 + 12);
+	QCOMPARE(probe.key_at(15, lead), 4);
+	lead.grid.key_parts.clear();
+	lead.grid.key_profile = -1;
 	/* A C E G held, Am7 or C6, as much the one as the other: whichever
 	 * the file says, bar by bar. */
 	bass_probe both;

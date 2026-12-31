@@ -431,9 +431,10 @@ void input_test::a_tune_of_ones_own_is_known_by_ear() {
 		paths.sort();
 		return paths.join(QLatin1Char(' '));
 	};
-	const auto place = [&input] {
+	/* Where in it at `when`, by a look at more than the first `from_s`. */
+	const auto place = [&input](int64_t when, double from_s) {
 		const auto tunes = input->heard().tunes;
-		return tunes.empty() ? -1.0 : tunes.front().at_s;
+		return tunes.empty() || tunes.front().at_s < from_s ? -1.0 : tunes.front().at_s + double(when - tunes.front().at_us) / 1e6 * tunes.front().tempo;
 	};
 	give(device, whole, 12 * 48000, 36 * 48000, snurra_clock_us() - int64_t(36) * 1000000);
 	QTRY_COMPARE_WITH_TIMEOUT(named(), paths[2], 20000);
@@ -441,7 +442,12 @@ void input_test::a_tune_of_ones_own_is_known_by_ear() {
 	/* Named first from what had come by then, and where it is by what comes
 	 * after: far enough on that a slow machine looks again. */
 	give(device, whole, 36 * 48000, 58 * 48000, snurra_clock_us() - int64_t(22) * 1000000);
-	QTRY_VERIFY2_WITH_TIMEOUT(std::abs(place() - 58) < 0.2, qPrintable(QString::number(place())), 30000);
+	const int64_t ends = snurra_clock_us();
+	/* All 22 s came at once, and a slow machine looks part way through
+	 * them and long after: as they end it is 58 s into it less what the
+	 * look took, and by now that or more. */
+	QTRY_VERIFY2_WITH_TIMEOUT(place(ends, 40) > 0 && place(ends, 40) < 58.2 && place(snurra_clock_us(), 40) > 57.8,
+	                          qPrintable(QStringLiteral("%1 then, %2 now").arg(place(ends, 40)).arg(place(snurra_clock_us(), 40))), 30000);
 	give(device, std::vector<float>(48000 * 6, 0.0f), 0, 48000 * 6, snurra_clock_us());
 	QTRY_VERIFY_WITH_TIMEOUT(input->heard().tunes.empty(), 20000);
 	/* Another mixed into it: both, and then the other alone, once three

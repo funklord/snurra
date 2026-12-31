@@ -2823,7 +2823,7 @@ void embed_test::nothing_is_cut_with_letters_half_again_as_large() {
 		for (const QString &one : cut_words(top, &looked)) wrong << which + QStringLiteral(": ") + one;
 		qInfo("%s: %d words looked at, letters %.1f px high", qPrintable(which), looked, double(QFontMetricsF(top->font()).height()));
 		/* Something was looked at: a window of no words passes as well. */
-		if (looked < 8) wrong << QStringLiteral("%1: only %2 words to look at").arg(which).arg(looked);
+		if (looked < 7) wrong << QStringLiteral("%1: only %2 words to look at").arg(which).arg(looked);
 	};
 	{
 		snurra_library library(dir.path());

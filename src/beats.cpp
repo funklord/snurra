@@ -1066,6 +1066,14 @@ static int likeliest_key(const onsets_t &found, std::array<float, 24> &keys, dou
 	return -1;
 }
 
+/* The key whose profile the notes fit best, however badly. */
+static int nearest_profile(const double notes[12]) {
+	int best = 0;
+	for (int key = 1; key < 24; ++key)
+		if (snurra_key_fit(notes, key) > snurra_key_fit(notes, best)) best = key;
+	return best;
+}
+
 static int key_heard(const onsets_t &found, int rate, double &fit) {
 	std::array<float, 24> keys;
 	const int key = likeliest_key(found, keys, fit), relative = relative_of(key);
@@ -1304,9 +1312,7 @@ std::vector<snurra_key_part> key_parts_of(const onsets_t &found, const snurra_be
 	};
 	/* Each bar's key, the one it is in held over one barely better. */
 	std::vector<int> in(size_t(n), -1);
-	int whole = 0;
-	for (int key = 1; key < 24; ++key)
-		if (snurra_key_fit(found.notes, key) > snurra_key_fit(found.notes, whole)) whole = key;
+	const int whole = grid.key_profile;
 	int now = grid.key >= 0 ? whole : -1, wanted = -1, wanted_for = 0;
 	for (int u = 0; u < n; ++u) {
 		double notes[12];
@@ -1367,6 +1373,7 @@ snurra_beat_grid snurra_find_beats(snurra_source &source, int rate, const std::f
 	on_the_beat(found, grid);
 	grid.key = key;
 	grid.key_fit = fit;
+	if (key >= 0) grid.key_profile = nearest_profile(found.notes);
 	grid.loudness = found.loudness;
 	grid.loudness_known = found.loudness_known;
 	grid.peak = found.peak;
@@ -1506,6 +1513,7 @@ snurra_beat_grid snurra_glance_beats(snurra_source &source, int rate, const std:
 	else if (heard[1].key_ear) together.key_ear = heard[1].key_ear;
 	std::array<float, 24> keys;
 	grid.key = likeliest_key(together, keys, grid.key_fit);
+	if (grid.key >= 0) grid.key_profile = nearest_profile(together.notes);
 	grid.loudness_known = heard[0].loudness_known || heard[1].loudness_known;
 	const double loud[2] = { heard[0].loudness_known ? std::pow(10, heard[0].loudness / 10) : 0, heard[1].loudness_known ? std::pow(10, heard[1].loudness / 10) : 0 };
 	if (grid.loudness_known) grid.loudness = 10 * std::log10((loud[0] + loud[1]) / 2);
@@ -1871,13 +1879,15 @@ bool kept_beats(const QString &path, int audio_track, int rate, snurra_beat_grid
 	grid.confidence = tempo.at(2).toDouble();
 	grid.rate = rate;
 	grid.complete = true;
-	/* key fit, then how many parts and each one's frame and key */
+	/* key fit, the profile's key, then how many parts and each one's
+	 * frame and key */
 	const QStringList key = groups.value(QLatin1Char('k'));
-	if (versions.value(QLatin1Char('k')) == KEY_VERSION && key.size() >= 3 && key.size() == 3 + 2 * key.at(2).toInt()) {
+	if (versions.value(QLatin1Char('k')) == KEY_VERSION && key.size() >= 4 && key.size() == 4 + 2 * key.at(3).toInt()) {
 		grid.key = std::clamp(key.at(0).toInt(), -1, 23);
 		grid.key_fit = key.at(1).toDouble();
-		for (int i = 0; i < key.at(2).toInt(); ++i)
-			grid.key_parts.push_back({ key.at(3 + 2 * i).toDouble() * scale, std::clamp(key.at(4 + 2 * i).toInt(), -1, 23) });
+		grid.key_profile = std::clamp(key.at(2).toInt(), -1, 23);
+		for (int i = 0; i < key.at(3).toInt(); ++i)
+			grid.key_parts.push_back({ key.at(4 + 2 * i).toDouble() * scale, std::clamp(key.at(5 + 2 * i).toInt(), -1, 23) });
 	} else if (versions.value(QLatin1Char('k')) == 1 && key.size() == 2) {
 		/* The whole's key, from before its parts were looked for: still
 		 * right as the whole's, and shown until it is found again. */
@@ -1963,7 +1973,7 @@ bool snurra_hand_over(const QString &path, int audio_track, snurra_beat_grid &gr
 
 void snurra_cache_beats(const QString &path, int audio_track, const snurra_beat_grid &grid) {
 	if ((!QFileInfo(path).isFile() && !snurra_name_lasts(path)) || grid.rate <= 0) return;
-	QStringList parts{ QString::number(grid.key_parts.size()) };
+	QStringList parts{ QString::number(grid.key_profile), QString::number(grid.key_parts.size()) };
 	for (const snurra_key_part &part : grid.key_parts) parts << QString::number(part.from, 'f', 0) << QString::number(part.key);
 	QSettings kept(snurra_kept_file(), QSettings::IniFormat);
 	kept.setValue(snurra_kept_key(path, audio_track),

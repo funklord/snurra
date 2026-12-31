@@ -554,11 +554,17 @@ int snurra_follower::key_at(int64_t bar, const lead_t &lead) const {
 		for (int k = 0; k < 12; ++k) notes[k] += it->second[size_t(k)] / std::sqrt(size);
 	}
 	if (beats < 16) return whole;
+	/* These bars are held to the profiles, which may call the whole track
+	 * another key than the network that found it: their name for it is the
+	 * track's own, or a better key would be played over by a worse one
+	 * wherever the two differ. */
+	const int own = lead.grid.key, own_named = own >= 0 && lead.grid.key_profile >= 0 ? lead.grid.key_profile : own;
+	const int whole_named = whole == own ? own_named : whole;
 	double fit = 0;
 	const int here = snurra_key_of(notes, fit);
-	if (here < 0 || here == whole) return whole;
-	if (whole >= 0 && fit - snurra_key_fit(notes, whole) < KEY_OVER) return whole;
-	return here;
+	if (here < 0 || here == whole || here == whole_named) return whole;
+	if (whole >= 0 && fit - snurra_key_fit(notes, whole_named) < KEY_OVER) return whole;
+	return here == own_named ? own : here;
 }
 
 /* What began before `step` and would sound still, begun again: the

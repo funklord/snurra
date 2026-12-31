@@ -106,7 +106,7 @@ void put_hearing(const snurra_beat_grid &grid, QHash<QString, QJsonObject> &made
 		made.insert(QStringLiteral("beats"), { { QStringLiteral("period"), grid.period }, { QStringLiteral("first"), grid.first }, { QStringLiteral("rate"), grid.rate },
 		                                       { QStringLiteral("bpm"), std::round(grid.bpm() * 1000) / 1000 }, { QStringLiteral("confidence"), grid.confidence } });
 	if (grid.key >= 0 || !grid.key_parts.empty()) {
-		QJsonObject key{ { QStringLiteral("key"), grid.key }, { QStringLiteral("name"), snurra_key_name(grid.key) }, { QStringLiteral("fit"), grid.key_fit } };
+		QJsonObject key{ { QStringLiteral("key"), grid.key }, { QStringLiteral("name"), snurra_key_name(grid.key) }, { QStringLiteral("fit"), grid.key_fit }, { QStringLiteral("profile"), grid.key_profile } };
 		if (!grid.key_parts.empty()) {
 			QJsonArray parts;
 			for (const snurra_key_part &part : grid.key_parts) parts.append(QJsonArray{ part.from, part.key });
@@ -128,6 +128,7 @@ void without_beats(snurra_beat_grid &grid) { grid.period = grid.first = grid.con
 void without_key(snurra_beat_grid &grid) {
 	grid.key = -1;
 	grid.key_fit = 0;
+	grid.key_profile = -1;
 	grid.key_parts.clear();
 }
 
@@ -573,6 +574,7 @@ bool snurra_grid_of(const snurra_scans &scans, int rate, snurra_beat_grid &grid,
 	grid.confidence = beats.value.value(QLatin1String("confidence")).toDouble();
 	grid.key = key.value.value(QLatin1String("key")).toInt(-1);
 	grid.key_fit = key.value.value(QLatin1String("fit")).toDouble();
+	grid.key_profile = std::clamp(key.value.value(QLatin1String("profile")).toInt(-1), -1, 23);
 	const double key_rate = key.value.value(QLatin1String("rate")).toDouble();
 	for (const QJsonValue &one : key.value.value(QLatin1String("parts")).toArray()) {
 		const QJsonArray part = one.toArray();

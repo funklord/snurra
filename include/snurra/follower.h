@@ -187,10 +187,12 @@ protected:
 	 * moves -- a mix of many tunes, a song's last chorus a step up, a key
 	 * read for the whole as its relative -- and a bass at `follow` under
 	 * a half is held to that root. The track's is its part's where the
-	 * scan found the key moving (snurra_beat_grid::key_parts). The track's stays where the bars'
-	 * own is less than KEY_OVER better on these notes: a major key and
-	 * its relative minor have the same notes, and the one cannot turn
-	 * into the other bar by bar.
+	 * scan found the key moving (snurra_beat_grid::key_parts). The track's
+	 * stays where the bars' own is less than KEY_OVER better on these
+	 * notes: a major key and its relative minor have the same notes, and
+	 * the one cannot turn into the other bar by bar. And where the bars
+	 * are in what the profile calls the whole track
+	 * (snurra_beat_grid::key_profile).
 	 */
 	static constexpr double KEY_OVER = 0.05;
 	static constexpr int KEY_BARS = 8;

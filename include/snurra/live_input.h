@@ -150,7 +150,7 @@ private:
 	mutable std::mutex m_lock;
 	bool m_beat = false;
 	double m_anchor = 0, m_beat_now = 0, m_beat_named = 0;
-	int m_key = -1, m_year = 0;
+	int m_key = -1, m_key_profile = -1, m_year = 0;
 	QString m_genre;
 	void hear_year(int64_t to, double bpm);
 	QString m_name;

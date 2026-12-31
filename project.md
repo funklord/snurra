@@ -1606,9 +1606,13 @@ a phone could never identify). **Identify**, a button in the
   audio is Beatport's previews) alone gave 66.6 % on GiantSteps, with the
   tags 65.2, against 65.4 without: no gain to speak of. GiantSteps+'s
   labels are CC BY-SA 4.0; Isophonics' page states no terms.
-  **Not measured**: a phone's time; and the followers still put the
-  profile's reading of the bars about them over the track's key
-  (`key_at`), which now differ more often.
+  **And the followers keep to it** (the same day): a follower holds the
+  bars about it to the profiles (`key_at`), and where the profile calls the
+  whole track another key than the network it would have played over the
+  better key throughout. So the profile's name for the whole is kept beside
+  the key (`key_profile`, in the scan's `profile` too), and bars in it are in
+  the track's own.
+  **Not measured**: a phone's time.
 - **Dark where the desktop is** (the holder, 2026-11-13: the players
   are light on a dark TDE desktop that has no light/dark status;
   now qtkit's `qtkit_follow_desktop`, `qtkit/`). Asked in this order, the
@@ -2531,7 +2535,8 @@ to measure: on the NAS (two reserved cores), twice each, the tempo and
 key in full 101.1 and 101.7x real time against 101.0 and 101.6 before,
 the full scan 52.8 against 51.5 and 52.4. `TEMPO_VERSION` 4 (5 for
 Matroska and WebM) and the scans' beats version 4.
-Not yet: a grid that follows the set's phase from track to track. **Tried and not
+A set's beat that moves is followed since 2026-12-17, beat by beat
+(`beat_map.h`, below). **A grid whose phase steps at each join, tried and not
 kept, 2026-11-23**, on a real set (a three hour festival livestream,
 25 minutes of it from 30:00, which folds clear as a whole at 132.97 BPM,
 confidence 6.9). Measured independently -- spectral flux at 11 kHz,
@@ -2569,8 +2574,8 @@ beat within 3.1 ms. **Set aside by the holder the same day** ("for now we should
 just use the same method used by mixxx, this is sidequest"): this is
 Mixxx's shape -- a detection function, a tempo, one constant grid fitted
 to the whole track, Mixxx's default -- so it stays, and measuring it on
-real music with published annotations waits. Not done: downbeats (a bar
-is counted from any beat), tempo that changes.
+real music with published annotations waits. A tempo that
+changes and the bar's first beat came later (`beat_map.h`).
 
 **Loudness is snurra's own too** (2026-11-14, a gap: Mixxx brings every
 tune to one level with ReplayGain, on from the start, and snurra played
@@ -7439,9 +7444,16 @@ the most a choice could: judged on the minute that chose it, it looks like 5.6.
 How well a bass riff sits in key with what is heard foretold it on tunes not
 used to find it (+2.9 +-0.6 of six), but mostly by choosing riffs that move
 more; held to as many notes off the root, and built into the follower as it
-plays by default, it gained +0.25 +-0.24 over 79 tunes. Nor is the bass better
-for moving more: `motion` 0.5 for 0.3 is -1.0 +-0.4, 0.8 is -1.9 +-0.5. The
+plays by default, it gained +0.25 +-0.24 over 79 tunes. The
 guitar's had no such sign that held on new tunes.
+
+**Nor is the bass's `motion` to be set by the meter** (2026-12-31): it likes
+the bass better the less it moves, down to the root alone (0 for 0.3: +1.9
++-0.3, 0.15: +0.8 +-0.2, 80 tunes; 0.5: -1.0 +-0.4, 0.8: -1.9 +-0.5, some 57
+others). At 0.3 it leaves the root for 28 notes in 100 and one bar in ten is
+all root, at 0.15 for 16 and one in three, at 0 every one is. It hears what a
+part disturbs, not that it bores, so the default stays 0.3 until somebody
+says otherwise by ear.
 
 ## 3h. Lyrics and the screen for the dancefloor {#lyrics-screen}
 
