@@ -306,8 +306,8 @@ void snurra_mixer::name_colours() {
 		if (one.filter_name) one.filter_name->setText(snurra_tile::colour_name(colour).toUpper());
 		if (one.filter)
 			one.filter->setToolTip(colour == snurra_tile::colour_filter
-			                               ? tr("Filter: left cuts the highs, right the lows; a double-click puts it back; a right-click for another effect")
-			                               : tr("%1: more of it either way from the middle; a double-click puts it back; a right-click for another effect")
+			                               ? tr("Filter: left cuts the highs, right the lows; a double-click puts it back; a right-click, or a finger held, for another effect")
+			                               : tr("%1: more of it either way from the middle; a double-click puts it back; a right-click, or a finger held, for another effect")
 			                                         .arg(snurra_tile::colour_name(colour)));
 	}
 }

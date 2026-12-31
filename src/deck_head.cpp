@@ -362,7 +362,7 @@ snurra_deck_head::snurra_deck_head(int deck, QWidget *parent) : QObject(parent),
 	m_cue = button(tr("CUE"), tr("Cue: set it paused, back to it playing"));
 	const QFontMetrics big_letters(big);
 	m_play->setIconSize(QSize(big_letters.height() * 5 / 4, big_letters.height() * 5 / 4));   /* the one most pressed (2026-12-19) */
-	m_sync = button(snurra_tile::sync_said(snurra_tile::chosen_sync(), true).toUpper(), tr("Sync: this deck's beat to the other's, and play it; a right-click chooses the tempo or the beat alone"));
+	m_sync = button(snurra_tile::sync_said(snurra_tile::chosen_sync(), true).toUpper(), tr("Sync: this deck's beat to the other's, and play it; a right-click, or a finger held, chooses the tempo or the beat alone, and whether it holds"));
 	m_sync->setContextMenuPolicy(Qt::CustomContextMenu);
 	snurra_menu_on_hold(m_sync);
 	connect(m_sync, &QWidget::customContextMenuRequested, this, [this](const QPoint &at) {

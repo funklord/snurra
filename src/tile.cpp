@@ -2436,7 +2436,7 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 	m_sync->setAutoRaise(true);
 	m_sync->setText(sync_said(chosen_sync(), true));
 	m_sync->setAccessibleName(tr("Sync"));
-	m_sync->setToolTip(tr("Match this tile's beat to another playing tile's, and play it: its tempo, then its phase; a right-click chooses one of them"));
+	m_sync->setToolTip(tr("Match this tile's beat to another playing tile's, and play it: its tempo, then its phase; a right-click, or a finger held, chooses one of them, and whether it holds"));
 	m_sync->setEnabled(false);
 	keys->addWidget(m_sync);
 	keys->addStretch(1);
