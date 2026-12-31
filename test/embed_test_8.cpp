@@ -2815,6 +2815,9 @@ void embed_test::nothing_is_cut_with_letters_half_again_as_large() {
 		if (least.width() > top->width() || least.height() > top->height())
 			wrong << QStringLiteral("%1: asks %2 x %3 of %4 x %5").arg(which).arg(least.width()).arg(least.height()).arg(top->width()).arg(top->height());
 		int looked = 0;
+		/* A key just found is laid out a moment after it is written: what
+		 * is still cut then is. */
+		if (!cut_words(top).isEmpty()) QTest::qWait(400);
 		for (const QString &one : cut_words(top, &looked)) wrong << which + QStringLiteral(": ") + one;
 		qInfo("%s: %d words looked at, letters %.1f px high", qPrintable(which), looked, double(QFontMetricsF(top->font()).height()));
 		/* Something was looked at: a window of no words passes as well. */
