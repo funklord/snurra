@@ -110,6 +110,7 @@ public:
 	/* Opens `output` in its place: a second engine on an output of its own
 	 * -- a listener's headphones (project.md sec 3f). */
 	snurra_engine(const QString &output, QObject *parent);
+	snurra_engine(std::unique_ptr<snurra_output> output, QObject *parent);
 	~snurra_engine() override;
 
 	snurra_deck *add(snurra_deck::start_t start);
@@ -222,6 +223,18 @@ public:
 	}
 	const snurra_recording *recording_made() const { return m_recording.get(); }
 
+	/*
+	 * This engine's output split, for a second engine to play on: all that
+	 * goes out here in mono on one side, the other engine's in mono on the
+	 * other -- headphones beside the room where there is one stereo output
+	 * and a splitter cable (project.md #split-cue). The other is rendered
+	 * in this one's callback, block for block, so the two are heard at one
+	 * moment; after everything that listens to what goes out here, so a
+	 * recording is whole and stereo. One at a time, null while one is; it
+	 * must not outlive this engine.
+	 */
+	std::unique_ptr<snurra_output> split(bool other_on_left);
+
 	int rate() const;
 	int period() const;
 	int64_t latency_us() const;
@@ -251,7 +264,10 @@ private:
 		bool out;   /* of the mix, since `cycle` */
 	};
 
+	friend class split_output;
+	void begin();
 	void render(float *out, int frames, int64_t present_us);
+	void add_other_side(float *out, int frames, int64_t present_us);
 	void sweep();
 	void hold_if_empty();
 	void hold(bool held);
@@ -296,6 +312,14 @@ private:
 	std::atomic<class snurra_tap *> m_tapped{ nullptr };
 	std::unique_ptr<class snurra_own_sound> m_own_sound;
 	std::atomic<class snurra_own_sound *> m_own_kept{ nullptr };
+	/* The other side of a split: whose it is, held while the callback is
+	 * in it, so that it is let go of with no lock; and how far the output
+	 * has gone over to being split, the callback's, 0 to 1. */
+	std::atomic<class split_output *> m_other_side{ nullptr };
+	std::atomic<bool> m_other_side_held{ false }, m_other_on_left{ false }, m_other_side_rests{ false };
+	bool m_split_out = false;   /* one is given out */
+	float m_split_now = 0;
+	std::array<float, 2 * 1024> m_other_block{};
 	std::unique_ptr<snurra_output> m_output;
 	bool m_running = false;
 	QList<snurra_deck *> m_unplaced;   /* no slot was free: silent, but a deck */

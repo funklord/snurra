@@ -269,3 +269,11 @@ std::unique_ptr<snurra_output> snurra_open_output(const QString &spec) {
 #endif
 	return nullptr;
 }
+
+QList<snurra_output_device> snurra_output_devices() {
+#if SNURRA_ALSA
+	return snurra_output_devices_alsa();
+#else
+	return {};
+#endif
+}

@@ -648,7 +648,11 @@ int main(int argc, char *argv[]) {
 		 * control learns one (project.md sec 3f). */
 		player->take_controllers();
 		new now_playing(player, [player](int direction) { player->step(direction); }, nullptr, [player] { return player->mixing(); });
-		for (const QString &spec : parser.values(listen)) player->add_listener(spec);
+		if (parser.isSet(listen)) {
+			for (const QString &spec : parser.values(listen)) player->add_listener(spec);
+		} else {
+			player->take_headphones();
+		}
 		/* Opened from a window's "Open in the decks": its player, asked for. */
 		if (parser.isSet(adopt)) player->adopt(parser.value(adopt), parser.value(token));
 		/* A folder given is the music under the decks, for this start only;

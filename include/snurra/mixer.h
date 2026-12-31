@@ -38,8 +38,9 @@ public:
 
 	/* The tile on a deck, or none. */
 	std::function<snurra_tile *(int deck)> tile_of;
-	/* A strip's cue: the headphones onto that deck, or off it; and
-	 * whether they are on it now, and whether there are any. */
+	/* A strip's cue: the headphones onto that deck, or off it -- where there
+	 * are none, on_cue asks for them -- and whether they are on it now, and
+	 * whether there are any. */
 	std::function<void(int deck, bool on)> on_cue;
 	std::function<bool(int deck)> cued;
 	std::function<bool()> has_headphones;

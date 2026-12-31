@@ -1,6 +1,7 @@
 #ifndef SNURRA_OUTPUT_H
 #define SNURRA_OUTPUT_H
 
+#include <QList>
 #include <QString>
 
 #include <algorithm>
@@ -207,6 +208,14 @@ bool snurra_audio_thread_realtime(const QString &who, int above = 10);
 void snurra_audio_lock(const void *at, size_t bytes, const QString &who);
 
 std::unique_ptr<snurra_output> snurra_open_output(const QString &spec);
+/* The devices sound can go to, by spec and name, for a second output to be
+ * chosen from (headphones_dialog.h): the ALSA cards'; none on a phone. */
+struct snurra_output_device {
+	QString spec;
+	QString name;
+};
+QList<snurra_output_device> snurra_output_devices();
+QList<snurra_output_device> snurra_output_devices_alsa();
 std::unique_ptr<snurra_output> snurra_open_output_alsa(const QString &device);
 std::unique_ptr<snurra_output> snurra_open_output_qt(const QString &device);
 /* `drop_ms` > 0: a test's disconnect, that long after the start, taken

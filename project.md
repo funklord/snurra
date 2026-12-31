@@ -6090,6 +6090,35 @@ an imported mapping's and what was learned stay, so the two files go
 together -- and is the person's choice as a learn is, written as such;
 what is no line is said, a line each (`import_lines`).
 
+**One stereo output is enough** (2026-12-31) {#split-cue}. Headphones were
+only to be had with `--listen` and a second output, so on a phone, which has
+one, a deck could not be heard before the room heard it, and on a desktop
+nothing on screen said that it could. Now **PHONES**, among the decks'
+buttons, and a strip's CUE where there are none, open a dialog
+(`headphones_dialog.h`): none, *this output's right side* or *left side* with
+the mix on the other, each in mono, for a splitter cable, as the phones' DJ
+programs have it, or another ALSA device; and the level and the mix of cue-mix, which only a controller could
+turn.
+  - The split is an output of the room's engine (`snurra_engine::split`): the
+    headphones' engine is rendered in the room's own callback, block for
+    block. So the two never drift, and they are heard at one moment: by noise
+    on both sides, the deck listened to is 0 frames from the room, and the
+    room in the headphones 48, the master's look ahead. (Read from the ring,
+    as for another output, the room is kept 50 ms behind to be safe: beside
+    the room itself, an echo.)
+  - It is laid over the output after everything that listens to it, so a
+    recording, the meters and the input's own echo removal have the mix whole
+    and in stereo. *What this computer plays*, as an input, does hear the
+    headphones' side, and cannot take it out.
+  - Another output chosen is kept (`decks/headphones`) and taken at the next
+    start, `--listen` aside; gone, it stays the choice. A split is not kept:
+    its cable is not always there, and without it each ear has half.
+  - On a phone "listen" takes "continuous"'s place, whose choice is on its
+    menu, held: with all of them the crossfader's side was out of sight on
+    phones 360 px wide and less.
+  Not tried: a real splitter cable, or a phone. Tested in
+  `one_output_split_is_the_mix_on_one_side_and_the_headphones_on_the_other`.
+
 **The headphones hear the room as well, by choice** (cue-mix). Every DJ
 mixer and program has a cue mix and a cue level -- Mixxx's `headMix`
 and `headVolume`, rekordbox's, Serato's, Traktor's, a DJM's knobs -- and

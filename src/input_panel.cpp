@@ -314,6 +314,8 @@ void snurra_input_panel::close() {
 	emit changed();
 }
 
+void snurra_input_panel::leave_phones() { leave(m_phones, m_cue); }
+
 bool snurra_input_panel::heard() const { return m_input && m_hear->isChecked() && !plays_itself(); }
 bool snurra_input_panel::leads_decks() const { return m_input && m_lock->isChecked(); }
 

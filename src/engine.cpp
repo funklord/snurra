@@ -4,7 +4,9 @@
 #include "snurra/fx.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <thread>
 
 #include <QLoggingCategory>
 #include <QTimer>
@@ -41,6 +43,18 @@ snurra_engine::snurra_engine(const QString &output, QObject *parent) : QObject(p
 		qWarning("snurra: no output from %s; playing to none", qPrintable(spec));
 		m_output = snurra_open_output(QStringLiteral("null"));
 	}
+	begin();
+}
+
+snurra_engine::snurra_engine(std::unique_ptr<snurra_output> output, QObject *parent) : QObject(parent), m_output(std::move(output)) {
+	if (!m_output) {
+		qCWarning(engine_log, "an engine was given no output; playing to none");
+		m_output = snurra_open_output(QStringLiteral("null"));
+	}
+	begin();
+}
+
+void snurra_engine::begin() {
 	m_running = m_output->start(
 	        [this](float *out, int frames, int64_t present_us) { render(out, frames, present_us); });
 	if (!m_running) {
@@ -80,7 +94,8 @@ bool snurra_engine::empty() const {
 	for (const std::atomic<snurra_deck *> &slot : m_slots)
 		if (slot.load(std::memory_order_acquire)) return false;
 	return m_unplaced.isEmpty() && m_retiring.isEmpty() && m_graveyard.isEmpty() && m_leaving.isEmpty() && m_generators_owned.empty()
-	       && !(m_recording && m_recording->going()) && !m_tap && !m_own_sound;
+	       && !(m_recording && m_recording->going()) && !m_tap && !m_own_sound
+	       && (!m_other_side.load(std::memory_order_acquire) || m_other_side_rests.load(std::memory_order_relaxed));
 }
 
 void snurra_engine::hold_if_empty() {
@@ -165,6 +180,87 @@ void snurra_engine::sweep_generators(int64_t now, uint64_t cycle) {
 		                                        [gone](const std::unique_ptr<snurra_generator> &held) { return held.get() == gone; }),
 		                         m_generators_owned.end());
 	}
+}
+
+/*
+ * The other side of an engine's output (snurra_engine::split), as an output
+ * for the engine that plays there: called by the first's callback, at its
+ * rate, period and latency.
+ */
+class split_output : public snurra_output {
+public:
+	explicit split_output(snurra_engine *whole) : m_whole(whole) {}
+	~split_output() override {
+		stop();
+		m_whole->m_split_out = false;
+	}
+	bool start(render_t render) override {
+		m_render = std::move(render);
+		m_whole->m_other_side_rests.store(false, std::memory_order_relaxed);
+		m_whole->m_other_side.store(this);
+		m_whole->hold(false);
+		return true;
+	}
+	void stop() override {
+		split_output *self = this;
+		if (!m_whole->m_other_side.compare_exchange_strong(self, nullptr)) return;
+		/* A callback that took it before may be in it yet: a block's time. */
+		while (m_whole->m_other_side_held.load()) std::this_thread::sleep_for(std::chrono::microseconds(100));
+		m_whole->hold_if_empty();
+	}
+	int rate() const override { return m_whole->m_output->rate(); }
+	int period() const override { return m_whole->m_output->period(); }
+	int64_t latency_us() const override { return m_whole->m_output->latency_us(); }
+	int underruns() const override { return m_whole->m_output->underruns(); }
+	int64_t worst_render_us() const override { return m_whole->m_output->worst_render_us(); }
+	QString name() const override { return QStringLiteral("a side of %1").arg(m_whole->m_output->name()); }
+	void rest(bool resting) override {
+		m_whole->m_other_side_rests.store(resting, std::memory_order_relaxed);
+		if (resting) m_whole->hold_if_empty();
+		else m_whole->hold(false);
+	}
+	void render(float *out, int frames, int64_t present_us) { m_render(out, frames, present_us); }
+
+private:
+	snurra_engine *m_whole;
+	render_t m_render;
+};
+
+std::unique_ptr<snurra_output> snurra_engine::split(bool other_on_left) {
+	if (m_split_out) {
+		qCWarning(engine_log, "%s is split already: no second engine on its other side", qPrintable(output_name()));
+		return nullptr;
+	}
+	m_split_out = true;
+	m_other_on_left.store(other_on_left, std::memory_order_relaxed);
+	qCInfo(engine_log, "%s split: its own sound on the %s in mono, another engine's on the %s", qPrintable(output_name()), other_on_left ? "right" : "left",
+	       other_on_left ? "left" : "right");
+	return std::make_unique<split_output>(this);
+}
+
+/* On the callback, last. Gone over to and back in 10 ms, so that neither
+ * is a click; while it goes back, the other side is silent. */
+void snurra_engine::add_other_side(float *out, int frames, int64_t present_us) {
+	m_other_side_held.store(true);
+	split_output *side = m_other_side.load();
+	if (side || m_split_now > 0) {
+		const bool left = m_other_on_left.load(std::memory_order_relaxed);
+		const int rate = m_output ? m_output->rate() : 48000, most = int(m_other_block.size() / 2);
+		const float step = 1 / (0.01f * float(rate));
+		for (int from = 0; from < frames; from += most) {
+			const int count = std::min(most, frames - from);
+			std::fill_n(m_other_block.begin(), 2 * count, 0.0f);
+			if (side && !m_other_side_rests.load(std::memory_order_relaxed)) side->render(m_other_block.data(), count, present_us + int64_t(from) * 1000000 / rate);
+			for (int i = 0; i < count; ++i) {
+				float *frame = out + 2 * (from + i);
+				m_split_now = std::clamp(m_split_now + (side ? step : -step), 0.0f, 1.0f);
+				const float own = 0.5f * (frame[0] + frame[1]), other = 0.5f * (m_other_block[size_t(2 * i)] + m_other_block[size_t(2 * i + 1)]);
+				frame[0] += m_split_now * ((left ? other : own) - frame[0]);
+				frame[1] += m_split_now * ((left ? own : other) - frame[1]);
+			}
+		}
+	}
+	m_other_side_held.store(false);
 }
 
 int snurra_engine::rate() const {
@@ -336,6 +432,7 @@ void snurra_engine::render(float *out, int frames, int64_t present_us) {
 	if (m_hits_heard.load(std::memory_order_relaxed)) m_hits.hear(out, frames, made_at, heard_us);
 	if (snurra_tap *tap = m_tapped.load(std::memory_order_acquire)) tap->put(out, frames);
 	if (snurra_own_sound *own = m_own_kept.load(std::memory_order_acquire)) own->put(out, frames, made_at, heard_us);
+	add_other_side(out, frames, heard_us);
 	m_cycles.fetch_add(1, std::memory_order_release);
 }
 

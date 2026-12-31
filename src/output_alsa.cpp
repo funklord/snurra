@@ -436,3 +436,29 @@ std::unique_ptr<snurra_output> snurra_open_output_alsa(const QString &device) {
 	if (!output->open()) return nullptr;
 	return output;
 }
+
+/* As the inputs are listed (snurra_capture_devices_alsa): by the card's id,
+ * which stays when the cards' order does not. Nothing is opened to play. */
+QList<snurra_output_device> snurra_output_devices_alsa() {
+	QList<snurra_output_device> all;
+	snd_ctl_card_info_t *card_info = nullptr;
+	snd_pcm_info_t *pcm_info = nullptr;
+	snd_ctl_card_info_alloca(&card_info);
+	snd_pcm_info_alloca(&pcm_info);
+	for (int card = -1; snd_card_next(&card) == 0 && card >= 0;) {
+		snd_ctl_t *control = nullptr;
+		if (snd_ctl_open(&control, QByteArray("hw:" + QByteArray::number(card)).constData(), 0) < 0) continue;
+		if (snd_ctl_card_info(control, card_info) == 0)
+			for (int device = -1; snd_ctl_pcm_next_device(control, &device) == 0 && device >= 0;) {
+				snd_pcm_info_set_device(pcm_info, unsigned(device));
+				snd_pcm_info_set_subdevice(pcm_info, 0);
+				snd_pcm_info_set_stream(pcm_info, SND_PCM_STREAM_PLAYBACK);
+				if (snd_ctl_pcm_info(control, pcm_info) < 0) continue;
+				all << snurra_output_device{ QStringLiteral("alsa:plughw:CARD=%1,DEV=%2").arg(QString::fromUtf8(snd_ctl_card_info_get_id(card_info))).arg(device),
+					                     QStringLiteral("%1: %2").arg(QString::fromUtf8(snd_ctl_card_info_get_name(card_info)),
+					                                                 QString::fromUtf8(snd_pcm_info_get_name(pcm_info))) };
+			}
+		snd_ctl_close(control);
+	}
+	return all;
+}

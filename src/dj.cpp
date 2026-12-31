@@ -98,6 +98,8 @@
 #include "snurra/deck.h"
 #include "snurra/engine.h"
 #include "snurra/own_sound.h"
+#include "snurra/headphones_dialog.h"
+#include "snurra/output.h"
 #include "snurra/library.h"
 #include "snurra/midi.h"
 #include "snurra/palette.h"
@@ -180,7 +182,11 @@ bool typed_into(QWidget *widget) {
  */
 class room_in_phones : public snurra_generator {
 public:
-	explicit room_in_phones(std::shared_ptr<snurra_engine> room) : m_room(std::move(room)), m_own(&m_room->own_sound()) { m_own->set_on(true); }
+	/* `in_step`: rendered in the room's own callback (snurra_engine::split),
+	 * so what the room has just made is what it hears now. */
+	room_in_phones(std::shared_ptr<snurra_engine> room, bool in_step) : m_room(std::move(room)), m_own(&m_room->own_sound()), m_in_step(in_step) {
+		m_own->set_on(true);
+	}
 	~room_in_phones() override { m_own->set_on(false); }
 	std::atomic<float> plug_share{ 1 }, room_share{ 0 };
 	void render_add(float *out, int frames, int rate, int64_t present_us) override {
@@ -205,7 +211,7 @@ public:
 		 * read twice. */
 		const double step = double(from_rate) / rate;
 		const int64_t newest = m_own->newest();
-		const double target = std::min(frame, double(newest) - frames * step - from_rate * 0.05);
+		const double target = std::min(frame, double(newest) - frames * step - (m_in_step ? 0 : from_rate * 0.05));
 		double first = m_next >= 0 && std::abs(m_next - target) < from_rate * 0.1 ? m_next : target;
 		const double oldest = double(newest - snurra_own_sound::FRAMES) + 1;
 		if (first < oldest) first = oldest;
@@ -222,6 +228,7 @@ public:
 private:
 	std::shared_ptr<snurra_engine> m_room;
 	snurra_own_sound *m_own;
+	bool m_in_step;
 	double m_next = -1;   /* the room's frame the next block begins on; -1 none yet */
 };
 
@@ -346,16 +353,24 @@ public:
 		evened->setAccessibleName(QObject::tr("Tone matching"));
 		evened->setToolTip(QObject::tr("This deck's bass, middle and treble brought to the balance of the tune playing on the other, set while this one is not heard"));
 		evened->setCheckable(true);
-		onward->setContextMenuPolicy(Qt::CustomContextMenu);
-		snurra_menu_on_hold(onward);
-		QObject::connect(onward, &QWidget::customContextMenuRequested, this, [this](const QPoint &at) {
-			QMenu menu(this);
-			QAction *tone = menu.addAction(QObject::tr("Tone matching"));
-			tone->setCheckable(true);
-			tone->setChecked(evened->isChecked());
-			QObject::connect(tone, &QAction::triggered, evened, &QAbstractButton::setChecked);
-			snurra_exec_menu(&menu, this, onward->mapToGlobal(at));
-		});
+		/* On either's menu what a phone has no room to show beside it
+		 * (show_tools): tone matching on both, continuous play on "listen". */
+		for (QToolButton *held : { onward, listen }) {
+			held->setContextMenuPolicy(Qt::CustomContextMenu);
+			snurra_menu_on_hold(held);
+			QObject::connect(held, &QWidget::customContextMenuRequested, this, [this, held](const QPoint &at) {
+				QMenu menu(this);
+				auto choice = [&menu](const QString &said, QToolButton *button) {
+					QAction *one = menu.addAction(said);
+					one->setCheckable(true);
+					one->setChecked(button->isChecked());
+					QObject::connect(one, &QAction::triggered, button, &QAbstractButton::setChecked);
+				};
+				if (held == listen) choice(QObject::tr("Continuous play"), onward);
+				choice(QObject::tr("Tone matching"), evened);
+				snurra_exec_menu(&menu, this, held->mapToGlobal(at));
+			});
+		}
 		/* A deck in a player unfolded: gather it back into one deck. */
 		fold = new QToolButton(this);
 		fold->setText(QObject::tr("Fold back into one deck"));
@@ -545,6 +560,15 @@ public:
 	bool tempo_wanted = true;
 	snurra_fader *tempo;
 	QToolButton *side;
+	/* "listen" where there are headphones. A phone's deck has room for two
+	 * of the four beside each other: held, the one shown has the others'
+	 * choices. With all three the crossfader's side went onto a line out of
+	 * sight, on phones 360 px wide and less (2026-12-31). */
+	void show_tools(bool headphones) {
+		listen->setVisible(headphones);
+		onward->setVisible(!touched || !headphones);
+		evened->setVisible(!touched);
+	}
 	QToolButton *layer;   /* on a phone with four, the deck behind it brought forward */
 	QToolButton *listen;
 	QToolButton *onward;
@@ -1104,7 +1128,11 @@ public:
 	 * -- and a plug in one deck at a time, heard there as a mirror of that
 	 * deck, before its fader and the crossfader. */
 	struct listener_t {
+		/* The engine whose other side this one plays on, where it does:
+		 * before it, so that it goes after it. */
+		std::shared_ptr<snurra_engine> split_of;
 		std::unique_ptr<snurra_engine> engine;
+		QString spec;        /* as chosen on screen; empty for add_listener's */
 		snurra_deck *mirror = nullptr;
 		int deck = -1;
 		/* Or one track of the player that deck plays (sec 3f, "a nested
@@ -1131,6 +1159,16 @@ public:
 	};
 	std::vector<std::unique_ptr<listener_t>> listeners;
 	void hear_room(listener_t &one);
+	listener_t *phones() const {
+		return chosen_listener >= 0 && size_t(chosen_listener) < listeners.size() ? listeners[size_t(chosen_listener)].get() : nullptr;
+	}
+	void drop_listener(size_t which);
+	/* The headphones' dialog, for deck `deck`'s cue: plugged in there once
+	 * there are some; -1 for none. */
+	void ask_headphones(int deck);
+	int phones_for = -1;
+	void begin_following();
+	QToolButton *phones_button = nullptr;
 	/* The browser's preview: its deck on a listener's engine. */
 	snurra_deck *preview = nullptr;
 	snurra_engine *preview_engine = nullptr;
@@ -1665,8 +1703,7 @@ public:
 		/* Elsewhere it gives way as the buttons above do, not holding the
 		 * view wider than it was. */
 		deck->onward->setMinimumWidth(touch ? 0 : 1);
-		/* A phone's deck has no room for one more: held, "continuous" has it. */
-		deck->evened->setVisible(!touch);
+		deck->show_tools(!listeners.empty());
 		deck->evened->setMinimumWidth(1);
 		deck->onward->setSizePolicy(touch ? QSizePolicy::Fixed : QSizePolicy::Preferred, QSizePolicy::Fixed);
 		const bool wide = layout_now == QLatin1String("phone-wide");
@@ -3638,7 +3675,13 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 	 * tile's own gain, EQ and fader, its cue the chosen headphones. */
 	d->mixer = new snurra_mixer(this);
 	d->mixer->tile_of = [this](int deck) -> snurra_tile * { return deck < d->decks.size() ? d->decks[deck]->tile.data() : nullptr; };
-	d->mixer->on_cue = [this](int deck, bool on) { d->plug(d->chosen_listener, on ? deck : -1); };
+	d->mixer->on_cue = [this](int deck, bool on) {
+		if (d->listeners.empty()) {
+			d->ask_headphones(deck);
+			return;
+		}
+		d->plug(d->chosen_listener, on ? deck : -1);
+	};
 	d->mixer->cued = [this](int deck) {
 		return d->chosen_listener < int(d->listeners.size()) && d->listeners[size_t(d->chosen_listener)]->deck == deck;
 	};
@@ -4078,6 +4121,14 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 		d->buttons->addWidget(d->input_button);
 		connect(d->input_button, &QToolButton::toggled, this, [this](bool on) { d->show_input(on); });
 		connect(d->input_window, &QDialog::finished, this, [this] { d->input_button->setChecked(false); });
+		d->phones_button = new QToolButton(this);
+		d->phones_button->setObjectName(QStringLiteral("snurra-headphones-button"));
+		d->phones_button->setText(tr("PHONES"));
+		d->phones_button->setAccessibleName(tr("Headphones"));
+		d->phones_button->setToolTip(tr("Headphones to hear a deck in before the room does: on another output, or on one side of this one"));
+		snurra_dj_private::may_narrow(d->phones_button);
+		d->buttons->addWidget(d->phones_button);
+		connect(d->phones_button, &QToolButton::clicked, this, [this] { d->ask_headphones(-1); });
 		connect(d->input, &snurra_input_panel::changed, this, [this] { d->choose_rated(); });
 		connect(d->input, &snurra_input_panel::tune_asked, this, [this](const QString &path) {
 			if (d->browser) d->browser->show_tune(path);
@@ -6676,7 +6727,7 @@ void snurra_dj_private::hear_room(listener_t &one) {
 	const float plug = std::min(1.0f, 2 * (1 - one.room_mix));
 	if (!one.room && (room > 0 || plug < 1)) {
 		if (!engine) engine = snurra_shared_engine();
-		one.room = static_cast<room_in_phones *>(one.engine->add_generator(std::make_unique<room_in_phones>(engine)));
+		one.room = static_cast<room_in_phones *>(one.engine->add_generator(std::make_unique<room_in_phones>(engine, one.split_of == engine)));
 		if (!one.room) {
 			qCWarning(decks_log, "the room not heard in the headphones: their engine has no room for another sound");
 			return;
@@ -6868,8 +6919,9 @@ void snurra_dj_private::show_plugs() {
 		headphones->setVisible(listeners.size() > 1);
 		headphones->blockSignals(false);
 	}
+	if (phones_button) snurra_show_active(phones_button, !listeners.empty());
 	for (int i = 0; i < decks.size(); ++i) {
-		decks[i]->listen->setVisible(!listeners.empty());
+		decks[i]->show_tools(!listeners.empty());
 		const bool here = chosen_listener < int(listeners.size()) && listeners[size_t(chosen_listener)]->deck == i;
 		decks[i]->listen->blockSignals(true);
 		decks[i]->listen->setChecked(here);
@@ -7010,18 +7062,118 @@ QString snurra_dj::previewing() const {
 	return d->previewing;
 }
 
+/* Out of everything that plays in it, then gone, its engine with it. */
+void snurra_dj_private::drop_listener(size_t which) {
+	listener_t &one = *listeners[which];
+	unmirror(one);
+	if (preview_engine == one.engine.get()) stop_preview();
+	if (input) input->leave_phones();
+	listeners.erase(listeners.begin() + std::ptrdiff_t(which));
+	if (chosen_listener > int(which) || chosen_listener >= int(listeners.size())) chosen_listener = std::max(0, chosen_listener - 1);
+}
+
+void snurra_dj_private::ask_headphones(int deck) {
+	phones_for = deck;
+	auto *dialog = new snurra_headphones_dialog(q, layout.touch(), q);
+	dialog->setAttribute(Qt::WA_DeleteOnClose);
+	QObject::connect(dialog, &QDialog::finished, q, [this] { phones_for = -1; });
+	snurra_show_over(dialog, true);
+}
+
+QString snurra_dj::headphones() const {
+	for (const auto &one : d->listeners)
+		if (!one->spec.isEmpty()) return one->spec;
+	return QString();
+}
+
+bool snurra_dj::set_headphones(const QString &spec, QString *why) {
+	static const QString KEPT = QStringLiteral("decks/headphones");
+	if (spec == headphones()) return true;
+	int plugged_in = -1;
+	for (size_t i = 0; i < d->listeners.size(); ++i)
+		if (!d->listeners[i]->spec.isEmpty()) {
+			plugged_in = d->listeners[i]->deck;
+			qCInfo(decks_log, "the headphones on %s taken off", qUtf8Printable(d->listeners[i]->spec));
+			d->drop_listener(i);
+			break;
+		}
+	const bool split = spec.startsWith(QLatin1String("split:"));
+	QSettings settings(QStringLiteral("snurra"), QStringLiteral("snurra"));
+	settings.remove(KEPT);
+	bool taken = true;
+	if (!spec.isEmpty()) {
+		auto one = std::make_unique<snurra_dj_private::listener_t>();
+		std::unique_ptr<snurra_output> output;
+		if (split) {
+			if (!d->engine) d->engine = snurra_shared_engine();
+			one->split_of = d->engine;
+			output = d->engine->split(spec.endsWith(QLatin1String("left")));
+		} else {
+			output = snurra_open_output(spec);
+		}
+		taken = output != nullptr;
+		if (taken) {
+			one->engine = std::make_unique<snurra_engine>(std::move(output), nullptr);
+			one->spec = spec;
+			d->listeners.push_back(std::move(one));
+			d->chosen_listener = int(d->listeners.size()) - 1;
+			if (!split) settings.setValue(KEPT, spec);
+			qCInfo(decks_log, "headphones on %s", qUtf8Printable(spec));
+			d->begin_following();
+		} else {
+			qCWarning(decks_log, "no headphones on %s: the output does not open", qUtf8Printable(spec));
+			if (why) *why = tr("That output does not open: another program may have it, or it is the one the mix goes to.");
+		}
+	}
+	d->show_plugs();
+	const int deck = d->phones_for >= 0 ? d->phones_for : plugged_in;
+	if (taken && !spec.isEmpty() && deck >= 0) d->plug(d->chosen_listener, deck);
+	return taken;
+}
+
+void snurra_dj::take_headphones() {
+	const QString kept = QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("decks/headphones")).toString();
+	if (kept.isEmpty() || set_headphones(kept)) return;
+	/* Unplugged for now: still the one chosen. */
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).setValue(QStringLiteral("decks/headphones"), kept);
+}
+
+float snurra_dj::headphones_level() const {
+	const snurra_dj_private::listener_t *one = d->phones();
+	return one ? one->engine->master_level() : -1;
+}
+
+void snurra_dj::set_headphones_level(float level) {
+	if (snurra_dj_private::listener_t *one = d->phones()) one->engine->set_master_level(std::clamp(level, 0.0f, 1.0f));
+}
+
+float snurra_dj::headphones_mix() const {
+	const snurra_dj_private::listener_t *one = d->phones();
+	return one ? one->room_mix : -1;
+}
+
+void snurra_dj::set_headphones_mix(float mix) {
+	snurra_dj_private::listener_t *one = d->phones();
+	if (!one) return;
+	one->room_mix = std::clamp(mix, 0.0f, 1.0f);
+	d->hear_room(*one);
+}
+
 int snurra_dj::add_listener(const QString &output) {
 	auto one = std::make_unique<snurra_dj_private::listener_t>();
 	one->engine = std::make_unique<snurra_engine>(output, nullptr);
 	d->listeners.push_back(std::move(one));
-	if (!d->follow) {
-		d->follow = new QTimer(this);
-		d->follow->setInterval(50);
-		connect(d->follow, &QTimer::timeout, this, [this] { d->follow_taps(); });
-		d->follow->start();
-	}
+	d->begin_following();
 	d->show_plugs();
 	return int(d->listeners.size()) - 1;
+}
+
+void snurra_dj_private::begin_following() {
+	if (follow) return;
+	follow = new QTimer(q);
+	follow->setInterval(50);
+	QObject::connect(follow, &QTimer::timeout, q, [this] { follow_taps(); });
+	follow->start();
 }
 
 void snurra_dj::plug(int listener, int deck) {

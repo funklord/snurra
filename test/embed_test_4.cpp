@@ -434,7 +434,14 @@ void embed_test::the_mixer_strips_are_each_decks_own() {
 	tile->set_eq(-6, 0, 0);
 	QTRY_VERIFY_WITH_TIMEOUT(a.low->value() < 0 && a.low->value() > snurra_mixer::KILL_STEP, 1000);
 	QCOMPARE(a.high->value(), 0);
-	QVERIFY(!a.cue->isEnabled());
+	/* With no headphones the cue asks for some, and is plugged in nowhere. */
+	QVERIFY(a.cue->isEnabled());
+	a.cue->click();
+	QPointer<QWidget> asked = dj.findChild<QWidget *>(QStringLiteral("snurra-headphones"));
+	QVERIFY(asked && asked->isVisible());
+	QTRY_VERIFY(!a.cue->isChecked());
+	QCOMPARE(dj.headphones(), QString());
+	asked->close();
 	QVERIFY(!mixer->strip_of(3).fader->isEnabled());
 #else
 	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");

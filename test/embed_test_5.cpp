@@ -1474,12 +1474,17 @@ void embed_test::a_screen_reader_opens_a_folder_on_a_phone() {
 void embed_test::every_control_on_a_phone_is_whole_and_within_reach_data() {
 	QTest::addColumn<QSize>("size");
 	QTest::addColumn<int>("decks");
+	QTest::addColumn<bool>("phones");
 	for (const QSize &size : { QSize(412, 683), QSize(360, 640), QSize(317, 790), QSize(860, 364), QSize(780, 360) })
-		QTest::newRow(qPrintable(QStringLiteral("%1 x %2").arg(size.width()).arg(size.height()))) << size << 2;
+		QTest::newRow(qPrintable(QStringLiteral("%1 x %2").arg(size.width()).arg(size.height()))) << size << 2 << false;
 	/* Four, two at a time (project.md #decks-against-market): four at
 	 * once had left the cues' pads a few pixels high. */
 	for (const QSize &size : { QSize(412, 683), QSize(360, 640), QSize(860, 364) })
-		QTest::newRow(qPrintable(QStringLiteral("%1 x %2, four decks").arg(size.width()).arg(size.height()))) << size << 4;
+		QTest::newRow(qPrintable(QStringLiteral("%1 x %2, four decks").arg(size.width()).arg(size.height()))) << size << 4 << false;
+	/* And with headphones, a deck's "listen" one control more. */
+	for (const QSize &size : { QSize(360, 640), QSize(317, 790), QSize(780, 360) })
+		QTest::newRow(qPrintable(QStringLiteral("%1 x %2, headphones").arg(size.width()).arg(size.height()))) << size << 2 << true;
+	QTest::newRow("360 x 640, four decks, headphones") << QSize(360, 640) << 4 << true;
 }
 
 /* The folders' column hidden, their order looked like none; and a playlist
@@ -1759,6 +1764,7 @@ void embed_test::every_control_on_a_phone_is_whole_and_within_reach() {
 #ifdef CONFIG_SNURRA_DJ
 	QFETCH(QSize, size);
 	QFETCH(int, decks);
+	QFETCH(bool, phones);
 	QTemporaryDir dir;
 	for (const char *name : { "A long name of a tune by somebody", "b", "c" }) {
 		QDir().mkpath(dir.filePath(QLatin1String("folder")));
@@ -1780,6 +1786,8 @@ void embed_test::every_control_on_a_phone_is_whole_and_within_reach() {
 	QVERIFY(browser);
 	browser->set_view(snurra_library::folder_view);
 	QTRY_VERIFY(!browser->scanning() && browser->shown().size() == 3);
+	/* With headphones a deck has one control more. */
+	if (phones) QVERIFY(dj.set_headphones(QStringLiteral("split:right")));
 	dj.set_deck_count(decks);
 	for (int deck = 0; deck < decks; ++deck) {
 		snurra_media media;
@@ -1787,6 +1795,26 @@ void embed_test::every_control_on_a_phone_is_whole_and_within_reach() {
 		QVERIFY(dj.load(deck, media));
 	}
 	QTest::qWait(600);
+	if (phones) {
+		/* What "listen" took the place of is on its menu, held. */
+		QWidget *place = dj.findChild<QWidget *>(QStringLiteral("snurra-deck-a"));
+		QToolButton *onward = place->findChild<QToolButton *>(QStringLiteral("snurra-deck-continuous")), *listen = nullptr;
+		for (QToolButton *one : place->findChild<QWidget *>(QStringLiteral("snurra-deck-tools"))->findChildren<QToolButton *>())
+			if (one->accessibleName() == QLatin1String("Listen here")) listen = one;
+		QVERIFY(onward && listen && listen->isVisibleTo(listen->parentWidget()) && !onward->isVisibleTo(onward->parentWidget()) && !onward->isChecked());
+		QTimer::singleShot(300, &dj, [] {
+			QMenu *menu = nullptr;
+			for (QWidget *one : QApplication::allWidgets())
+				if (QMenu *open = qobject_cast<QMenu *>(one); open && open->isVisible()) menu = open;
+			if (!menu) return;
+			for (QAction *one : menu->actions())
+				if (one->text() == QLatin1String("Continuous play")) one->trigger();
+			menu->close();
+		});
+		emit listen->customContextMenuRequested(QPoint(2, 2));
+		QTRY_VERIFY_WITH_TIMEOUT(onward->isChecked(), 3000);
+		onward->setChecked(false);
+	}
 	constexpr int FINGER = 32;   /* the least either way; TOUCH, 42, is what the main ones have */
 	QStringList wrong;
 	auto name_of = [](const QWidget *one) {

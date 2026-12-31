@@ -121,6 +121,7 @@ SOURCES += \
     $$SNURRA_ROOT/src/key_net.cpp \
     $$SNURRA_ROOT/src/energy.cpp \
     $$SNURRA_ROOT/src/headroom_dialog.cpp \
+    $$SNURRA_ROOT/src/headphones_dialog.cpp \
     $$SNURRA_ROOT/src/fingerprint.cpp \
     $$SNURRA_ROOT/src/names.cpp \
     $$SNURRA_ROOT/src/library.cpp \
@@ -339,6 +340,7 @@ HEADERS += \
     $$SNURRA_ROOT/include/snurra/key_net.h \
     $$SNURRA_ROOT/include/snurra/energy.h \
     $$SNURRA_ROOT/include/snurra/headroom_dialog.h \
+    $$SNURRA_ROOT/include/snurra/headphones_dialog.h \
     $$SNURRA_ROOT/include/snurra/library.h \
     $$SNURRA_ROOT/include/snurra/marker.h \
     $$SNURRA_ROOT/include/snurra/marks.h \

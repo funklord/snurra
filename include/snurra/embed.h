@@ -333,6 +333,21 @@ public:
 	/* Which listener a deck's "listen" moves -- chosen on screen by the
 	 * crossfader where there are two or more. */
 	void choose_listener(int listener);
+	/* The headphones chosen on screen (headphones_dialog.h, PHONES among
+	 * the buttons), a listener like any: none (empty), "split:right" or
+	 * "split:left" -- that side of this output, the mix in mono on the
+	 * other -- or another output's spec, which is kept for
+	 * take_headphones() at the next start; a split is not, as its cable is
+	 * not always there. False where the output will not open, `why` said. */
+	bool set_headphones(const QString &spec, QString *why = nullptr);
+	QString headphones() const;
+	void take_headphones();
+	/* The chosen listener's level, and how much of the room's mix it hears
+	 * beside its deck, each 0 to 1; -1 with no listener. */
+	float headphones_level() const;
+	void set_headphones_level(float level);
+	float headphones_mix() const;
+	void set_headphones_mix(float mix);
 	/* The browser's preview (rekordbox's, Serato's): a tune heard in the
 	 * chosen listener's headphones, from a third of the way in -- past an
 	 * intro -- without a deck; the same tune again stops it, as loading

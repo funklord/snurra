@@ -1,5 +1,9 @@
 #include "embed_test.h"
 
+#include <QRandomGenerator>
+
+#include "snurra/own_sound.h"
+
 /*
  * A player unfolded onto the decks while it plays: the deck that held it
  * hands over to the decks on one frame, the same samples from either, so
@@ -936,6 +940,192 @@ void embed_test::a_listener_hears_one_track_of_a_decks_player() {
 	QTest::qWait(int(std::max<qint64>(0, 3300 - since.elapsed())));
 	QVERIFY(heard(hz, rms));
 	QVERIFY2(rms > 0.1 && qAbs(hz - 880) < 40, qPrintable(QStringLiteral("the second track, in: %1 Hz at %2").arg(hz).arg(rms)));
+#else
+	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
+#endif
+}
+
+/*
+ * One stereo output and a splitter cable (project.md #split-cue): chosen
+ * under PHONES, the room's mix is on the left and the deck listened to on
+ * the right, each in mono, and what listens to the room -- a recording --
+ * has no headphones in it. The two are heard at one moment, by noise played
+ * on both; so is the room in the headphones, at the mix's right end. Taken
+ * off, both sides are the mix again, and nothing of a split is kept.
+ */
+void embed_test::one_output_split_is_the_mix_on_one_side_and_the_headphones_on_the_other() {
+#ifdef CONFIG_SNURRA_DJ
+	QTemporaryDir captures, dir;
+	qputenv("SNURRA_OUTPUT", "capture:" + captures.path().toLocal8Bit());
+	auto quiet = qScopeGuard([] { qputenv("SNURRA_OUTPUT", "null"); });
+	const QString noise = dir.filePath(QStringLiteral("noise.wav"));
+	{
+		QFile file(noise);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav_of(48000 * 60, [](int) { return QRandomGenerator::global()->bounded(16000) - 8000; }));
+	}
+	snurra_dj dj;
+	dj.resize(1200, 800);
+	dj.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&dj));
+	auto put = [&dj](int deck, const QString &path) {
+		snurra_media media;
+		media.path = path;
+		return dj.load(deck, media);
+	};
+	auto tile_of = [&dj](int deck) {
+		QWidget *place = dj.findChild<QWidget *>(deck == 0 ? QStringLiteral("snurra-deck-a") : QStringLiteral("snurra-deck-b"));
+		return place ? place->findChild<snurra_tile *>() : nullptr;
+	};
+	QVERIFY(put(0, QStringLiteral("tone:440")) && put(1, QStringLiteral("tone:1320")));
+	tile_of(0)->set_level(0);
+	dj.set_crossfader(1);
+	tile_of(0)->set_playing(true);
+	tile_of(1)->set_playing(true);
+	/* The last of what went out, a side at a time. */
+	const QString capture = QDir(captures.path()).filePath(QStringLiteral("%1.capture").arg(QCoreApplication::applicationPid()));
+	auto last = [&capture](size_t span, std::vector<float> &left, std::vector<float> &right) {
+		QFile file(capture);
+		left.clear();
+		right.clear();
+		if (!file.open(QIODevice::ReadOnly)) return false;
+		const QByteArray all = file.readAll();
+		for (qsizetype at = 0; at + 12 <= all.size();) {
+			int32_t frames = 0;
+			std::memcpy(&frames, all.constData() + at + 8, 4);
+			const qsizetype size = 12 + qsizetype(frames) * 8;
+			if (at + size > all.size()) break;
+			for (int i = 0; i < frames; ++i) {
+				float both[2];
+				std::memcpy(both, all.constData() + at + 12 + 8 * qsizetype(i), 8);
+				left.push_back(both[0]);
+				right.push_back(both[1]);
+			}
+			at += size;
+		}
+		if (left.size() < span) return false;
+		left.erase(left.begin(), left.end() - std::ptrdiff_t(span));
+		right.erase(right.begin(), right.end() - std::ptrdiff_t(span));
+		return true;
+	};
+	auto power_at = [](const std::vector<float> &sound, double hz) {
+		double re = 0, im = 0;
+		for (size_t i = 0; i < sound.size(); ++i) {
+			re += double(sound[i]) * std::cos(2 * M_PI * hz * double(i) / 48000);
+			im += double(sound[i]) * std::sin(2 * M_PI * hz * double(i) / 48000);
+		}
+		return 2 * std::hypot(re, im) / double(sound.size());
+	};
+	std::vector<float> left, right;
+	/* Whether each side has the deck's 440 Hz and the room's 1320. */
+	auto heard = [&](bool left_440, bool left_1320, bool right_440, bool right_1320) {
+		const bool so = QTest::qWaitFor(
+		        [&] {
+			        QTest::qWait(300);
+			        if (!last(12000, left, right)) return false;
+			        auto is = [&](const std::vector<float> &side, double hz, bool wanted) { return wanted ? power_at(side, hz) > 0.1 : power_at(side, hz) < 0.005; };
+			        return is(left, 440, left_440) && is(left, 1320, left_1320) && is(right, 440, right_440) && is(right, 1320, right_1320);
+		        },
+		        6000);
+		if (!left.empty())
+			qInfo("left 440 at %.3f, 1320 at %.3f; right 440 at %.3f, 1320 at %.3f", power_at(left, 440), power_at(left, 1320), power_at(right, 440), power_at(right, 1320));
+		return so;
+	};
+	QVERIFY(heard(false, true, false, true));
+
+	/* Chosen under PHONES. */
+	QToolButton *button = dj.findChild<QToolButton *>(QStringLiteral("snurra-headphones-button"));
+	QVERIFY(button);
+	button->click();
+	QPointer<QWidget> dialog = dj.findChild<QWidget *>(QStringLiteral("snurra-headphones"));
+	QVERIFY(dialog && dialog->isVisible());
+	QComboBox *where = dialog->findChild<QComboBox *>(QStringLiteral("snurra-headphones-where"));
+	QSlider *level = dialog->findChild<QSlider *>(QStringLiteral("snurra-headphones-level")), *mix = dialog->findChild<QSlider *>(QStringLiteral("snurra-headphones-mix"));
+	QVERIFY(where && level && mix && !level->isEnabled());
+	auto choose = [where](const QString &spec) {
+		where->setCurrentIndex(where->findData(spec));
+		emit where->activated(where->currentIndex());
+	};
+	choose(QStringLiteral("split:right"));
+
+	QCOMPARE(dj.headphones(), QStringLiteral("split:right"));
+	QVERIFY(level->isEnabled() && mix->isEnabled());
+	snurra_own_sound &room = snurra_shared_engine()->own_sound();
+	room.set_on(true);
+	auto room_off = qScopeGuard([&room] { room.set_on(false); });
+	QVERIFY(heard(false, true, false, false));   /* nothing listened to yet */
+	dj.plug(0, 0);
+	QVERIFY(heard(false, true, true, false));
+	{
+		std::vector<float> kept;
+		for (int64_t at = room.newest() - 12000; at < room.newest(); ++at) kept.push_back(room.sample(at, 1));
+		QVERIFY2(power_at(kept, 440) < 0.005 && power_at(kept, 1320) > 0.1, "the headphones are in what a recording takes");
+	}
+	level->setValue(0);
+	QVERIFY(heard(false, true, false, false));
+	level->setValue(100);
+	mix->setValue(50);
+	QVERIFY(heard(false, true, true, true));
+	mix->setValue(0);
+	choose(QStringLiteral("split:left"));
+	QCOMPARE(dj.plugged(0), 0);   /* still where it was */
+	QVERIFY(heard(true, false, false, true));
+
+	/* At one moment: the same noise in the room and in the headphones, by
+	 * how far one side has to be moved to be the other. */
+	auto apart = [&]() -> int {
+		if (!last(24000, left, right)) return 99999;
+		int best = 99999;
+		double most = 0;
+		for (int lag = -4000; lag <= 4000; ++lag) {
+			double sum = 0, a = 0, b = 0;
+			for (int i = 4000; i < 20000; i += 3) {
+				sum += double(left[size_t(i + lag)]) * double(right[size_t(i)]);
+				a += double(left[size_t(i + lag)]) * double(left[size_t(i + lag)]);
+				b += double(right[size_t(i)]) * double(right[size_t(i)]);
+			}
+			const double alike = sum / std::sqrt(a * b + 1e-12);
+			if (alike > most) {
+				most = alike;
+				best = lag;
+			}
+		}
+		return most > 0.8 ? best : 99999;
+	};
+	/* The tile before is there until the event loop deletes it. */
+	auto play = [&](const QString &path) {
+		return put(1, path) && QTest::qWaitFor([&] { return tile_of(1) && tile_of(1)->state().source == path; }, 5000) && (tile_of(1)->set_playing(true), true);
+	};
+	QVERIFY(play(noise));
+	dj.plug(0, 1);
+	int frames = 99999;
+	QTRY_VERIFY2_WITH_TIMEOUT(std::abs(frames = apart()) <= 96, qPrintable(QStringLiteral("the deck %1 frames apart").arg(frames)), 10000);
+	const int deck_apart = frames;
+	dj.plug(0, 0);
+	mix->setValue(100);
+	QTest::qWait(700);
+	QTRY_VERIFY2_WITH_TIMEOUT(std::abs(frames = apart()) <= 96, qPrintable(QStringLiteral("the room %1 frames apart").arg(frames)), 10000);
+	qInfo("in the headphones the deck is %d frames from the room, the room itself %d", deck_apart, frames);
+
+	/* Off again. */
+	QVERIFY(play(QStringLiteral("tone:1320")));
+	choose(QString());
+	QVERIFY(dj.headphones().isEmpty() && !level->isEnabled());
+	QVERIFY(heard(false, true, false, true));
+	QVERIFY(!QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).contains(QStringLiteral("decks/headphones")));
+	/* Another output is kept, for the next start; one that does not open is
+	 * said, and none is there. */
+	QString why;
+	QVERIFY(!dj.set_headphones(QStringLiteral("nowhere"), &why) && !why.isEmpty() && dj.headphones().isEmpty());
+	QVERIFY(dj.set_headphones(QStringLiteral("null")));
+	QCOMPARE(QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("decks/headphones")).toString(), QStringLiteral("null"));
+	{
+		snurra_dj next;
+		next.take_headphones();
+		QCOMPARE(next.headphones(), QStringLiteral("null"));
+	}
+	QVERIFY(dj.set_headphones(QString()));
+	QVERIFY(!QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).contains(QStringLiteral("decks/headphones")));
 #else
 	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
 #endif

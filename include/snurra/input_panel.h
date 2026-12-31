@@ -33,6 +33,8 @@ class snurra_input_panel : public QWidget {
 public:
 	/* `engine`: the one it is heard in, asked for when it first is.
 	 * `phones`: a listener's headphones, null for none. */
+	/* Out of the headphones it is heard in, which are about to go. */
+	void leave_phones();
 	snurra_input_panel(std::function<std::shared_ptr<snurra_engine>()> engine, std::function<snurra_engine *()> phones, QWidget *parent = nullptr);
 	~snurra_input_panel() override;
 

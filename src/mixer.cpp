@@ -624,7 +624,7 @@ void snurra_mixer::refresh() {
 		for (QWidget *control : { static_cast<QWidget *>(one.gain), static_cast<QWidget *>(one.high), static_cast<QWidget *>(one.mid),
 		                          static_cast<QWidget *>(one.low), static_cast<QWidget *>(one.filter), static_cast<QWidget *>(one.fader) })
 			control->setEnabled(tile != nullptr);
-		one.cue->setEnabled(tile != nullptr && has_headphones && has_headphones());
+		one.cue->setEnabled(tile != nullptr && has_headphones);
 		auto show = [](QAbstractSlider *control, int value) {
 			if (control->isSliderDown() || control->value() == value) return;
 			control->blockSignals(true);
