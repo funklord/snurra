@@ -1137,7 +1137,14 @@ private:
 		emit layoutAboutToBeChanged();
 		m_kept = persistentIndexList();
 		m_kept_source.clear();
-		for (const QModelIndex &one : std::as_const(m_kept)) m_kept_source << QPersistentModelIndex(is_folder(one) ? QModelIndex() : mapToSource(one));
+		/* A folder by its path of names: where the tree is made anew, the
+		 * folder its index points to is gone. */
+		m_kept_folder.clear();
+		for (const QModelIndex &one : std::as_const(m_kept)) {
+			const bool folder = is_folder(one);
+			m_kept_source << QPersistentModelIndex(folder ? QModelIndex() : mapToSource(one));
+			m_kept_folder << (folder ? folder_key(one) : QString());
+		}
 		m_rows_before.clear();
 		if (!m_flat && sourceModel()) {
 			const int rows = sourceModel()->rowCount();
@@ -1165,10 +1172,15 @@ private:
 			m_rows_before.clear();
 		}
 		QModelIndexList now;
-		for (int i = 0; i < m_kept.size(); ++i) now << (m_kept_source.value(i).isValid() || !is_folder(m_kept[i]) ? mapFromSource(m_kept_source.value(i)) : m_kept[i]);
+		for (int i = 0; i < m_kept.size(); ++i) {
+			const QString &folder = m_kept_folder[i];
+			const QModelIndex at = folder.isEmpty() ? mapFromSource(m_kept_source[i]) : folder_index(folder);
+			now << (at.isValid() && !folder.isEmpty() ? at.siblingAtColumn(m_kept[i].column()) : at);
+		}
 		changePersistentIndexList(m_kept, now);
 		m_kept.clear();
 		m_kept_source.clear();
+		m_kept_folder.clear();
 		emit layoutChanged();
 	}
 	/* Each folder's tunes at their rows after a sort, in its order. */
@@ -1273,6 +1285,7 @@ private:
 	bool m_held = false;
 	QModelIndexList m_kept;                       /* across a sort */
 	QList<QPersistentModelIndex> m_kept_source;
+	QStringList m_kept_folder;                    /* the folders' of them, by folder_key() */
 	QList<QPersistentModelIndex> m_rows_before;   /* each tune, under folders, as a sort begins */
 	bool m_relaying = false;
 	snurra_name_order m_counting;

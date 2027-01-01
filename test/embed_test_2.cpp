@@ -1,5 +1,9 @@
 #include "embed_test.h"
 
+#include <QAbstractProxyModel>
+#include <QLineEdit>
+#include <QSortFilterProxyModel>
+
 /*
  * A lane's M, S and level for a finger where there is one (the evaluation
  * of 2026-12-24: some 16 px, less than half a fingertip): whole, in the
@@ -1798,6 +1802,55 @@ void embed_test::tags_coming_in_move_tunes_within_their_folders() {
 	QCOMPARE(reset.size(), 0);
 	QVERIFY(view->isExpanded(model->index(0, 0)));
 	QCOMPARE(view->currentIndex().data().toString(), QStringLiteral("zulu"));
+}
+
+/*
+ * A search's rows made afresh outside a hold, with a tune gone from them,
+ * comes to the folders as a sort that lost a tune: the folder open and the
+ * one chosen are found again in the tree made anew, and not looked for in
+ * the one taken down (read by the address of a folder no longer there).
+ */
+void embed_test::a_sort_that_loses_a_tune_keeps_the_folder_open() {
+	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("library/view")); });
+	QTemporaryDir dir;
+	for (const QString &name : { QStringLiteral("a/hit one.wav"), QStringLiteral("b/c/hit two.wav"), QStringLiteral("b/c/hit three.wav"), QStringLiteral("b/hit four.wav") }) {
+		QVERIFY(QDir(dir.path()).mkpath(QFileInfo(name).path()));
+		QFile file(dir.filePath(name));
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav(4800));
+	}
+	snurra_library library(dir.path());
+	library.resize(900, 500);
+	library.set_view(snurra_library::tree_view);
+	library.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&library));
+	QTreeView *view = library.findChild<QTreeView *>();
+	QAbstractItemModel *model = view->model();
+	QTRY_VERIFY_WITH_TIMEOUT(!library.scanning() && model->rowCount() == 2, 5000);
+	QLineEdit *search = library.findChild<QLineEdit *>();
+	QVERIFY(search);
+	search->setText(QStringLiteral("hit"));
+	QTRY_COMPARE_WITH_TIMEOUT(library.shown().size(), 4, 5000);
+	view->expand(model->index(1, 0));
+	view->expand(model->index(0, 0, model->index(1, 0)));
+	view->setCurrentIndex(model->index(0, 0, model->index(1, 0)));
+	QCOMPARE(view->currentIndex().data().toString(), QStringLiteral("c"));
+	const QPersistentModelIndex chosen = view->currentIndex();
+	/* "a" left with nothing the search finds, and every row after it moved. */
+	QSortFilterProxyModel *rows = qobject_cast<QSortFilterProxyModel *>(static_cast<QAbstractProxyModel *>(model)->sourceModel());
+	QVERIFY(rows);
+	QAbstractItemModel *tunes = rows->sourceModel();
+	for (int row = 0; row < tunes->rowCount(); ++row)
+		if (tunes->index(row, 0).data().toString().contains(QLatin1String("one"))) QVERIFY(tunes->setData(tunes->index(row, 0), QStringLiteral("gone")));
+	rows->invalidate();
+	QCOMPARE(library.shown().size(), 3);
+	QCOMPARE(model->rowCount(), 1);
+	QCOMPARE(model->index(0, 0).data().toString(), QStringLiteral("b"));
+	QVERIFY(chosen.isValid());
+	QCOMPARE(chosen.data().toString(), QStringLiteral("c"));
+	QCOMPARE(chosen.parent().data().toString(), QStringLiteral("b"));
+	QCOMPARE(view->currentIndex(), QModelIndex(chosen));
+	QVERIFY(view->isExpanded(model->index(0, 0)));
 }
 
 /*

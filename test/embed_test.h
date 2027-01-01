@@ -224,6 +224,7 @@ private slots:
 	void a_search_cleared_leaves_the_list_in_its_order();
 	void the_library_shows_its_folders_entered_or_as_a_tree();
 	void tags_coming_in_move_tunes_within_their_folders();
+	void a_sort_that_loses_a_tune_keeps_the_folder_open();
 	void a_folder_opened_again_is_shown_as_kept_and_holds_still();
 	void a_genre_given_by_hand_is_kept_beside_and_shown_over_the_files();
 	void discogs_genre_is_shown_over_the_files_and_under_the_persons();
