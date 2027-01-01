@@ -11170,6 +11170,16 @@ What building it found and fixed:
   so a time nearly right names its packet. Vorbis's are of two lengths and
   keep their times, +-0.5 ms. A grid kept from such a file is found again
   (`tempo_version`); one carried over to the .opus by hand is 6.5 ms late.
+  **Each sound of a file by its own packets** (2027-01-01): the length was
+  learnt at the opening, of the first sound, and a stem chosen after it was
+  placed by its mix's -- FLAC's 4608 samples by AAC's 1024 -- so after
+  every cue or jump a deck's stems were up to 2 ms from their mix, since
+  stems came (2026-12-12). FLAC's length is read from its own header, as
+  FFmpeg gives none for it in Matroska.
+  **An MP4 made of what was an FLV or a Matroska** keeps their whole
+  milliseconds in its finer times: 1024 samples said to be 1014 or 1058,
+  and after a jump it was up to 18 samples out. Its index tells
+  (`uneven_times()`), with nothing read.
 - **Why other players trouble over .webm** is the ending: Android and many
   players take it for a film and leave it out of the music, though they
   decode the Opus in it; .opus (Ogg) is listed as music. Repacking with

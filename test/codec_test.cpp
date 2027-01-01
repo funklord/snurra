@@ -170,6 +170,7 @@ private slots:
 	void initTestCase();
 	void every_codec_keeps_time_data();
 	void every_codec_keeps_time();
+	void every_sound_of_a_file_seeks_as_it_plays();
 	void a_damaged_frame_is_passed_over_data();
 	void a_damaged_frame_is_passed_over();
 	void what_an_encoder_adds_is_left_out_data();
@@ -209,6 +210,8 @@ void codec_test::every_codec_keeps_time_data() {
 		{ "opus-webm", "webm", { "-c:a", "libopus", "-b:a", "128k" }, true },
 		{ "opus-youtube", "webm", { "-c:a", "libopus", "-b:a", "128k", "-bsf:a", "setts=ts=if(eq(N\\,0)\\,0\\,TS+360)" }, true },
 		{ "aac-mka", "mka", { "-c:a", "aac", "-b:a", "192k" }, false },   /* its priming stays */
+		/* An MP4 made of what was an FLV: whole milliseconds in finer times. */
+		{ "aac-remuxed", "m4a", { "-c:a", "aac", "-b:a", "192k", "-bsf:a", "setts=ts=round(round(TS*1000/SR)*SR/1000)" }, false },
 		{ "mp3-mka", "mka", { "-c:a", "libmp3lame", "-b:a", "192k" }, false },
 		{ "mp2", "mp2", { "-c:a", "mp2", "-b:a", "256k" }, false, 3.0 / 32768 },   /* raw: no word of either; rounded in 16 bits, and that spread by the resampler */
 		{ "ac3", "ac3", { "-c:a", "ac3", "-b:a", "256k" }, false, 2.0 / 32768 },
@@ -297,6 +300,39 @@ void codec_test::every_codec_keeps_time() {
 	if (timed)
 		QVERIFY2(qAbs(int64_t(through.size()) - int64_t(expected_length)) <= 1,
 		         qPrintable(QStringLiteral("%1 frames play of %2 written").arg(through.size()).arg(expected_length)));
+}
+
+/*
+ * A stem file's sounds, chosen one after another, as a deck reads them: in
+ * step with each other after a seek as played through. Matroska's times
+ * are whole milliseconds, so each is placed by its packets' own length --
+ * the mix's and not the stem's until 2027-01-01, and every stem was up to
+ * 2 ms from its mix after a cue.
+ */
+void codec_test::every_sound_of_a_file_seeks_as_it_plays() {
+	const QString stems = m_dir.filePath(QStringLiteral("sounds.stem.mka"));
+	QProcess ffmpeg;
+	ffmpeg.setProcessChannelMode(QProcess::ForwardedErrorChannel);
+	ffmpeg.start(m_ffmpeg, { "-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-i", m_dir.filePath(QStringLiteral("reference-44100.wav")),
+	                         "-map", "0", "-map", "0", "-map", "0", "-c:a", "flac", "-sample_fmt", "s16", "-c:a:0", "aac", "-sample_fmt:0", "fltp", stems });
+	QVERIFY(ffmpeg.waitForFinished(30000));
+	QCOMPARE(ffmpeg.exitCode(), 0);
+	for (int rate : { 44100, RATE }) {
+		std::unique_ptr<snurra_source> source = snurra_open_source(stems, rate, 0);
+		QCOMPARE(source->audio_tracks().size(), 3);
+		for (int track : { 1, 2, 0, 1 }) {
+			QVERIFY(source->choose_audio_track(track));
+			const std::vector<float> through = decode(*source, 0, int64_t(SECONDS * rate));
+			QVERIFY(through.size() > size_t(5 * rate));
+			for (double at : { 1.013, 2.4567, 3.30001, 4.77 }) {
+				const int64_t from = int64_t(at * rate);
+				const std::vector<float> after = decode(*source, from, rate / 4);
+				double worst = 0;
+				for (size_t i = 0; i < after.size(); ++i) worst = std::max(worst, double(std::abs(after[i] - through[size_t(from) + i])));
+				QVERIFY2(worst == 0, qPrintable(QStringLiteral("sound %1 at %2 Hz, from %3 s: %4 from played through").arg(track).arg(rate).arg(at).arg(worst)));
+			}
+		}
+	}
 }
 
 /*

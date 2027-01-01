@@ -202,6 +202,11 @@ public:
 		if (!codec) return false;
 		m_stream = index;
 		const AVStream *stream = m_format->streams[m_stream];
+		/* A stem kept down so that the loudest of them fits (stem_sum.h):
+		 * the mix, its first sound, is as it was. */
+		const AVDictionaryEntry *level = !m_audio_streams.empty() && m_audio_streams[0] != index ? av_dict_get(m_format->metadata, "SNURRA_STEMS_LEVEL", nullptr, 0) : nullptr;
+		m_level = level ? QByteArray(level->value).toFloat() : 1.0f;
+		if (!(m_level > 0 && m_level < 16)) m_level = 1.0f;
 		m_codec = avcodec_alloc_context3(codec);
 
 		if (!m_codec || avcodec_parameters_to_context(m_codec, stream->codecpar) < 0) return false;
@@ -243,9 +248,16 @@ public:
 	bool choose_audio_track(int track) override {
 		if (track < 0 || track >= int(m_audio_streams.size()) || m_audio_streams[size_t(track)] == m_stream) return false;
 		const int was = m_stream;
-		if (open_codec(m_audio_streams[size_t(track)])) return true;
-		open_codec(was);
-		return false;
+		const bool opened = open_codec(m_audio_streams[size_t(track)]);
+		if (!opened) open_codec(was);
+		/* Its packets are of another length than those of the sound before:
+		 * a stem's FLAC placed by its mix's AAC was up to 2 ms out of step
+		 * after every seek. Learnt from the front, as at the opening. */
+		m_packet_frames = 0;
+		/* From before nought, where a codec's priming is. */
+		const AVRational base = m_format->streams[m_stream]->time_base;
+		if (may_learn() && av_seek_frame(m_format, m_stream, -av_rescale_q(1, AVRational{ 1, 1 }, base), AVSEEK_FLAG_BACKWARD) >= 0) learn_packets();
+		return opened;
 	}
 
 	bool open_streams(bool find_info) {
@@ -287,7 +299,7 @@ public:
 			m_length = av_rescale_q(stream->duration, stream->time_base, AVRational{ 1, m_rate });
 		else if (m_format->duration > 0)
 			m_length = av_rescale(m_format->duration, m_rate, AV_TIME_BASE);
-		if (!m_input.bytes() || m_input.bytes()->has(0, std::min<int64_t>(m_input.bytes()->size(), 262144))) learn_packets();
+		if (may_learn()) learn_packets();
 		/* Only from bytes all here: read for its end, a file still
 		 * arriving would wait for its last bytes before playing its first.
 		 * All of them, not its last 256 KiB: an .m4a's index at its end is
@@ -310,6 +322,8 @@ public:
 		/* Not past the end the packets say: a codec's padding is not audio. */
 		if (m_exact_length) n = int(std::max<int64_t>(0, std::min<int64_t>(n, m_length - m_position)));
 		std::copy(m_pending.begin() + 2 * m_pending_from, m_pending.begin() + 2 * (m_pending_from + n), out);
+		if (m_level != 1.0f)
+			for (int i = 0; i < 2 * n; ++i) out[i] *= m_level;
 		m_pending_from += n;
 		m_position += n;
 		if (m_pending_from > 65536) {
@@ -355,6 +369,9 @@ public:
 	int64_t length() const override { return m_length; }
 
 private:
+	/* Its first packets here, so that reading them waits for nothing. */
+	bool may_learn() const { return !m_input.bytes() || m_input.bytes()->has(0, std::min<int64_t>(m_input.bytes()->size(), 262144)); }
+
 	/*
 	 * Matroska, WebM and FLV write times in whole milliseconds, 48 samples
 	 * at 48 kHz, so a packet's time says only about where it is; and a
@@ -368,17 +385,41 @@ private:
 	 * far the written times are from the places. Where they do not agree --
 	 * Vorbis, whose blocks are of two lengths -- the times stand as they are.
 	 */
+	/* Times fine enough to say each sample, and still whole milliseconds:
+	 * an MP4 made of what was an FLV or a Matroska keeps their rounding, its
+	 * 1024 samples said to be 1014 or 1058, and a seek in it was up to 18
+	 * samples out. Its index says so, with nothing read. */
+	bool uneven_times() {
+		AVStream *const stream = m_format->streams[m_stream];
+		const int64_t frames = stream->codecpar->frame_size;
+		const int count = std::min(avformat_index_get_entries_count(stream), 64);
+		if (frames <= 0 || count < 16) return false;
+		const AVRational samples{ 1, m_codec->sample_rate };
+		/* From the second: the first's time is often cut to nought. */
+		const int64_t first = avformat_index_get_entry(stream, 1)->timestamp;
+		for (int i = 2; i < count; ++i)
+			if (std::llabs(av_rescale_q(avformat_index_get_entry(stream, i)->timestamp - first, stream->time_base, samples) - (i - 1) * frames) > 1) return true;
+		return false;
+	}
+
 	void learn_packets() {
 		const AVStream *stream = m_format->streams[m_stream];
 		const AVCodecParameters *parameters = stream->codecpar;
 		const int rate = m_codec->sample_rate;
 		m_packet_frames = 0;
 		if (rate <= 0 || !m_format->pb || !(m_format->pb->seekable & AVIO_SEEKABLE_NORMAL)
-		    || int64_t(stream->time_base.num) * rate <= stream->time_base.den)
+		    || (int64_t(stream->time_base.num) * rate <= stream->time_base.den && !uneven_times()))
 			return;
 		const bool opus = parameters->codec_id == AV_CODEC_ID_OPUS;
 		const int64_t dropped = opus ? parameters->initial_padding : 0;
 		int64_t frames = opus ? 0 : parameters->frame_size;
+		/* FLAC says its own in its header: the least and the most samples
+		 * a block has, one number where all are alike. */
+		if (parameters->codec_id == AV_CODEC_ID_FLAC && parameters->extradata_size >= 4) {
+			const uint8_t *const header = parameters->extradata;
+			const int least = header[0] << 8 | header[1], most = header[2] << 8 | header[3];
+			frames = least == most ? most : 0;
+		}
 		std::vector<int64_t> times;
 		for (int packets = 0; packets < 400 && times.size() < 9 && av_read_frame(m_format, m_packet) >= 0; ++packets) {
 			if (m_packet->stream_index == m_stream) {
@@ -396,13 +437,14 @@ private:
 		std::vector<int64_t> off;
 		for (size_t i = 1; i < times.size(); ++i) off.push_back(times[i] - (int64_t(i) * frames - dropped));
 		std::sort(off.begin(), off.end());
-		const int64_t tick = av_rescale_q(1, stream->time_base, AVRational{ 1, rate });
+		const int64_t tick = std::max<int64_t>(av_rescale_q(1, stream->time_base, AVRational{ 1, rate }), rate / 1000 + 1);
 		if (off.back() - off.front() > 2 * tick) {
 			qCDebug(source_log, "%s: packets not of one length (%lld apart); placed by their times",
 			        m_format->url, static_cast<long long>(off.back() - off.front()));
 			return;
 		}
 		m_packet_frames = frames;
+		m_packet_tick = tick;
 		m_packet_dropped = dropped;
 		m_packet_off = off[off.size() / 2];
 		qCDebug(source_log, "%s: packets of %lld samples, times %lld late, %lld dropped at the front", m_format->url,
@@ -417,7 +459,7 @@ private:
 		const AVRational samples{ 1, m_codec->sample_rate };
 		const int64_t said = av_rescale_q(pts, stream->time_base, samples) - m_packet_off + m_packet_dropped;
 		const int64_t whole = std::llround(double(said) / double(m_packet_frames)) * m_packet_frames;
-		const bool near = std::llabs(whole - said) <= 2 * av_rescale_q(1, stream->time_base, samples);
+		const bool near = std::llabs(whole - said) <= 2 * m_packet_tick;
 		/* The first packet's own time may be further out than that. */
 		return (near || said < m_packet_frames / 2 ? std::max<int64_t>(0, whole) : said) - m_packet_dropped;
 	}
@@ -718,6 +760,7 @@ private:
 	AVPacket *m_packet = nullptr;
 	AVFrame *m_frame = nullptr;
 	std::vector<int> m_audio_streams;   /* the sound tracks, by stream index */
+	float m_level = 1;   /* what is read is turned up by */
 	QStringList m_audio_names;
 	int m_stream = -1;
 	int64_t m_length = 0;
@@ -735,6 +778,7 @@ private:
 	/* For times too coarse to place by (learn_packets): how long each packet
 	 * is, 0 where that is not so, the pre-skip and how late the times are. */
 	int64_t m_packet_frames = 0;
+	int64_t m_packet_tick = 0;   /* how far its time may be from its place, in samples */
 	int64_t m_packet_dropped = 0;
 	int64_t m_packet_off = 0;
 	int64_t m_preroll = 0;   /* frames decoded and dropped before a seek's target */
