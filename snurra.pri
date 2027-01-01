@@ -116,6 +116,7 @@ SOURCES += \
     $$SNURRA_ROOT/src/live_input.cpp \
     $$SNURRA_ROOT/src/headroom.cpp \
     $$SNURRA_ROOT/src/meter.cpp \
+    $$SNURRA_ROOT/src/discogs.cpp \
     $$SNURRA_ROOT/src/genre.cpp \
     $$SNURRA_ROOT/src/balance.cpp \
     $$SNURRA_ROOT/src/key_net.cpp \
@@ -336,6 +337,7 @@ HEADERS += \
     $$SNURRA_ROOT/include/snurra/live_input.h \
     $$SNURRA_ROOT/include/snurra/headroom.h \
     $$SNURRA_ROOT/include/snurra/meter.h \
+    $$SNURRA_ROOT/include/snurra/discogs.h \
     $$SNURRA_ROOT/include/snurra/genre.h \
     $$SNURRA_ROOT/include/snurra/balance.h \
     $$SNURRA_ROOT/include/snurra/key_net.h \

@@ -1916,6 +1916,69 @@ void embed_test::a_genre_given_by_hand_is_kept_beside_and_shown_over_the_files()
 	QCOMPARE(file.readAll(), before);
 }
 
+/*
+ * What Discogs says of the tunes (discogs.h), taken in from a file: shown
+ * over the file's own tag where found on its artist's release, and only
+ * told where on a compilation; for one with no tags at all, and one moved
+ * since; under a genre given by hand. A file that is not one is refused,
+ * and what was there stays.
+ */
+void embed_test::discogs_genre_is_shown_over_the_files_and_under_the_persons() {
+	const QString ffmpeg = QStandardPaths::findExecutable(QStringLiteral("ffmpeg"));
+	if (ffmpeg.isEmpty()) QSKIP("no ffmpeg");
+	QTemporaryDir dir;
+	const QString kept = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/discogs.jsonl");
+	QSettings settings(QStringLiteral("snurra"), QStringLiteral("snurra"));
+	const QVariant beside = settings.value(QStringLiteral("scan/beside"));
+	settings.setValue(QStringLiteral("scan/beside"), true);   /* a genre by hand is kept there */
+	auto clean = qScopeGuard([kept, beside] {
+		QFile::remove(kept);
+		QSettings back(QStringLiteral("snurra"), QStringLiteral("snurra"));
+		if (beside.isValid()) back.setValue(QStringLiteral("scan/beside"), beside);
+		else back.remove(QStringLiteral("scan/beside"));
+		back.remove(QStringLiteral("library/view"));
+	});
+	auto tune = [&](const char *name, const QStringList &tags) {
+		const QString path = dir.filePath(QLatin1String(name));
+		return QProcess::execute(ffmpeg, QStringList{ "-v", "error", "-y", "-f", "lavfi", "-i", "sine=440:d=0.3" } + tags + QStringList{ path }) == 0 ? path : QString();
+	};
+	const QString own = tune("a own.mp3", { "-metadata", "genre=Pop" }), bare = tune("b bare.wav", {}), mixed = tune("c mixed.mp3", { "-metadata", "genre=Pop" }), moved = tune("d moved.wav", {});
+	QVERIFY(!own.isEmpty() && !bare.isEmpty() && !mixed.isEmpty() && !moved.isEmpty());
+	auto line = [](const QString &path, const char *by, const char *genre) {
+		return QStringLiteral("{\"path\": \"%1\", \"by\": \"%2\", \"genre\": \"%3\", \"year\": 1997, \"styles\": {\"Electronic---%3\": 0.75, \"Electronic---Dub\": 0.25}}\n").arg(path, QLatin1String(by), QLatin1String(genre)).toUtf8();
+	};
+	auto written = [&dir](const QByteArray &what) {
+		QFile file(dir.filePath(QStringLiteral("labels.jsonl")));
+		return file.open(QIODevice::WriteOnly) && file.write(what) == what.size() ? file.fileName() : QString();
+	};
+	QString why;
+	QCOMPARE(snurra_import_discogs(written(line(own, "own", "UK Garage") + line(bare, "own", "Ambient") + line(mixed, "compiled", "Trance") + line(QStringLiteral("/gone/d moved.wav"), "own", "Electro")), why), 4);
+	QCOMPARE(snurra_import_discogs(written(line(own, "own", "Jazz") + "nothing of the kind\n"), why), -1);
+	QVERIFY2(why.contains(QLatin1String("line 2")), qPrintable(why));
+	QCOMPARE(snurra_import_discogs(written(QByteArray()), why), -1);
+
+	snurra_library library(dir.path());
+	library.set_view(snurra_library::list_view);
+	library.show();
+	auto cell = [&library](const QString &path, int role) {
+		const QAbstractItemModel *model = library.findChild<QTreeView *>()->model();
+		for (int row = 0; row < model->rowCount(); ++row)
+			if (model->index(row, 0).data().toString().contains(QFileInfo(path).completeBaseName())) return model->index(row, 8).data(role).toString();
+		return QStringLiteral("no row");
+	};
+	QTRY_COMPARE_WITH_TIMEOUT(cell(own, Qt::DisplayRole), QStringLiteral("UK Garage"), 10000);
+	QTRY_COMPARE_WITH_TIMEOUT(cell(bare, Qt::DisplayRole), QStringLiteral("Ambient"), 10000);
+	QTRY_COMPARE_WITH_TIMEOUT(cell(moved, Qt::DisplayRole), QStringLiteral("Electro"), 10000);
+	QTRY_COMPARE_WITH_TIMEOUT(cell(mixed, Qt::DisplayRole), QStringLiteral("Pop"), 10000);
+	const QString told = cell(own, Qt::ToolTipRole);
+	QVERIFY2(told.contains(QLatin1String("UK Garage 75 %, Dub 25 %")) && told.contains(QLatin1String("1997")), qPrintable(told));
+	QVERIFY2(cell(mixed, Qt::ToolTipRole).contains(QLatin1String("Trance 75 %")), qPrintable(cell(mixed, Qt::ToolTipRole)));
+	library.set_genre({ own }, QStringLiteral("Deep House"));
+	QCOMPARE(cell(own, Qt::DisplayRole), QStringLiteral("Deep House"));
+	library.set_genre({ own }, QString());
+	QCOMPARE(cell(own, Qt::DisplayRole), QStringLiteral("UK Garage"));
+}
+
 void embed_test::the_library_shows_its_folders_entered_or_as_a_tree() {
 	QSettings settings(QStringLiteral("snurra"), QStringLiteral("snurra"));
 	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("library/view")); });

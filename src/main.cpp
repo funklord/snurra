@@ -42,6 +42,7 @@
 #include <QtCore/private/qandroidextras_p.h>
 #endif
 
+#include "snurra/discogs.h"
 #include "snurra/scanner.h"
 #include "snurra/scan_steps.h"
 #include "snurra/scan_export.h"
@@ -278,7 +279,7 @@ qint64 parse_time_us(const QString &text) {
 static void need_no_display(int argc, char *argv[]) {
 #if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
 	if (qEnvironmentVariableIsSet("DISPLAY") || qEnvironmentVariableIsSet("WAYLAND_DISPLAY") || qEnvironmentVariableIsSet("QT_QPA_PLATFORM")) return;
-	static const QStringList QUIET{ QStringLiteral("version"), QStringLiteral("help"), QStringLiteral("scan"), QStringLiteral("export-scans"), QStringLiteral("import-mapping"), QStringLiteral("import-bindings") };
+	static const QStringList QUIET{ QStringLiteral("version"), QStringLiteral("help"), QStringLiteral("scan"), QStringLiteral("export-scans"), QStringLiteral("import-mapping"), QStringLiteral("import-bindings"), QStringLiteral("import-genres") };
 	for (int i = 1; i < argc && qstrcmp(argv[i], "--") != 0; ++i) {
 		const QString said = QString::fromLocal8Bit(argv[i]);
 		if (said != QLatin1String("-h") && !(said.startsWith(QLatin1String("--")) && QUIET.contains(said.mid(2).section(QLatin1Char('='), 0, 0)))) continue;
@@ -421,6 +422,9 @@ int main(int argc, char *argv[]) {
 	                                         QStringLiteral("Bind a controller by a file of snurra's own binding lines (\"*/ch1/note127 -> ch_1_jog_touch (button)\"), "
 	                                                        "on top of what is bound; a line \"ch_1_play -> ch1/note29 127 0 0.5 1\" is a light."),
 	                                         QStringLiteral("file"));
+	const QCommandLineOption import_genres(QStringLiteral("import-genres"),
+	                                       QStringLiteral("Show the genres Discogs says of your tunes, from a file tool/genre_discogs.py found them into; then end."),
+	                                       QStringLiteral("file"));
 	const QCommandLineOption make_lyrics(QStringLiteral("make-lyrics"),
 	                                     QStringLiteral("Make the lyrics of the files given, with Demucs and Whisper, for the decks' screen; then end."));
 	const QCommandLineOption scan(QStringLiteral("scan"),
@@ -458,13 +462,20 @@ int main(int argc, char *argv[]) {
 #endif
 	parser.addOptions({ scan, export_scans });
 	parser.addOptions({ follow, adopt, token, index, at, paused, output, layout, version, start_at, full_screen, subtitles, volume, speed,
-	                    playlist, loop, shuffle, audio_file, chapters_file, dj, decks, listen, player_name, import_mapping, import_bindings });
+	                    playlist, loop, shuffle, audio_file, chapters_file, dj, decks, listen, player_name, import_mapping, import_bindings, import_genres });
 	parser.process(app);
 	/* The first line keeps its shape for whatever reads it; the copyright
 	 * holder on a line of their own. */
 	if (parser.isSet(version)) {
 		std::printf("snurra %s\nCopyright (C) 2026 Nabeel Sowan <nabeel@vibes.se>\n", SNURRA_VERSION_TEXT);
 		return 0;
+	}
+	if (parser.isSet(import_genres)) {
+		QString why;
+		const int tunes = snurra_import_discogs(parser.value(import_genres), why);
+		if (tunes < 0) std::fprintf(stderr, "snurra: %s was not taken in: %s\n", qPrintable(parser.value(import_genres)), qPrintable(why));
+		else std::printf("the genres of %d tunes taken in\n", tunes);
+		return tunes < 0;
 	}
 	/* A Mixxx mapping's plain bindings into the settings, where a running
 	 * deck view reads them within a second; its scripts are not run (the

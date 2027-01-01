@@ -102,6 +102,7 @@
 #include "snurra/set_file.h"
 #include "snurra/clock.h"
 #include "snurra/beside.h"
+#include "snurra/discogs.h"
 #include "snurra/store.h"
 #include "snurra/engine.h"
 #include "snurra/motion.h"
@@ -221,6 +222,7 @@ private slots:
 	void tags_coming_in_move_tunes_within_their_folders();
 	void a_folder_opened_again_is_shown_as_kept_and_holds_still();
 	void a_genre_given_by_hand_is_kept_beside_and_shown_over_the_files();
+	void discogs_genre_is_shown_over_the_files_and_under_the_persons();
 	void a_fingers_library_scrolls_rather_than_drags();
 	void a_finger_drawn_a_little_on_the_library_scrolls_and_chooses_nothing();
 	void the_librarys_columns_keep_the_widths_dragged();

@@ -8621,7 +8621,7 @@ browser, not filled in or manually filled in. But I want our detector to
 eventually be good enough to replace manual inputs, as many of them are
 simply wrong"; "My collections metadata is pretty much useless for these
 purposes"). The list's right-click menu has *Genre*: the families and
-their subgenres, *Other...*, and *As the file says*; given, it is kept
+their subgenres, *Other...*, and *Not by hand*; given, it is kept
 beside the tune (`.snurra.json`, no stamp, as the cues are), shown over
 the file's own tag with a tooltip saying so, and the file is not written.
 So a file's tag is a weak sign, not the truth, and an evaluation against
@@ -8949,6 +8949,47 @@ year step's one pass, as `key_parts_of` does the key:
   next -- other than its part's. A window naming no family is no sign
   either way.
 - **Where a part begins is looked for again.** A window reaching across a
+### What Discogs says of a tune {#genre-said}
+
+Status:  settled 2027-01-01
+Decides: genre-said
+
+The holder, 2027-01-01: "existing tags on tracks are completely unreliable";
+the source they name is Discogs. Its monthly dump of every release (CC0,
+12 GB packed, 19.7 million of them) is read here, so that no name of a tune
+leaves the host; asking its server tune by tune would tell it the
+collection, and at 60 a minute. `tool/genre_discogs.py read` keeps of each
+release what matching needs, and `match` finds each tune of the collection:
+
+- **by its artist, its title and its version**, from the file's name, its
+  tags' artist and title, and its folder; a remix is another tune than what
+  it was made from, and says so by who made it;
+- **best on the artist's own release** ("own"): that very version, its
+  length within 15 s where Discogs has one. Another version on the artist's
+  own ("other"), and a compilation ("compiled"), whose genres are those of
+  the whole record, are told apart and not shown;
+- **each pressing once**: pressings of one record are counted as the one
+  (its master), or a hit's forty pressings would outvote its first;
+- **its genre is the style most of those releases have**, among equals the
+  one its artist is mostly called; its wide kind where no style leads.
+  "Hardcore" under rock is Hardcore Punk. The first year of that version is
+  kept too (#sounds-like).
+
+Of 10,714 tunes 5,616 are found on their artist's own release, 856 in
+another version and 675 on compilations. Two faults of the first match:
+a folder that bears the title stood in for an artist and found a band of
+that name, and a version of another length passed as the same.
+
+`snurra --import-genres FILE` takes what was found into the data folder
+(`discogs.jsonl`; `discogs.h`), by path, and by the file's name where only
+one tune has it. The Genre column shows, in this order: what a person gave
+by hand, Discogs' word, the file's tag; its tooltip says whose word it is,
+what else the releases are called, and when it was first released. Nothing
+is written into a file.
+
+Rejected: showing "compiled" ones, a guess at a whole record's; the
+network's own word in the column, which is wrong too often still (#genre).
+
   change hears both sides blended, and a blend is not the average: a chord
   pad then a kick is heard as IDM between, and a pattern louder than what
   went before is heard from its first ten seconds in. So each change is

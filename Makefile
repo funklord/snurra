@@ -749,6 +749,7 @@ style: style-tool
 
 style-tool:
 	python3 tool/test_style_gate.py
+	python3 tool/test_genre_discogs.py
 
 hooks:
 	@dir=$$(git rev-parse --git-common-dir 2>/dev/null); \

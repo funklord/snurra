@@ -1,0 +1,30 @@
+#ifndef SNURRA_DISCOGS_H
+#define SNURRA_DISCOGS_H
+
+#include <QString>
+
+/*
+ * What Discogs says of the collection's own tunes (project.md #genre-said):
+ * found by tool/genre_discogs.py in Discogs' monthly dump, here on the
+ * person's machine, and taken in with --import-genres. Files' own genre
+ * tags are not to be gone by (the holder, 2027-01-01: "completely
+ * unreliable"), and Discogs is the source they named.
+ */
+struct snurra_discogs_said {
+	/* Whose release it was found on: its artist's, with this very version
+	 * on it; with another version; or only a compilation, whose styles are
+	 * those of all that is on it. */
+	enum by_t { NONE, OWN, OTHER, COMPILED } by = NONE;
+	QString genre;    /* as Discogs calls it: a style, or the wide genre where no style leads; may be empty */
+	QString shares;   /* the styles said of it and how often, for a tooltip */
+	int year = 0;     /* the first release this version was found on, 0 unknown */
+};
+
+/* What is said of this file, by its path; one moved since, by its name
+ * where only one tune has that. */
+snurra_discogs_said snurra_discogs_of(const QString &path);
+/* A file genre_discogs.py wrote taken in, in place of the one before: how
+ * many tunes it tells of, or -1 with why not. */
+int snurra_import_discogs(const QString &file, QString &why);
+
+#endif

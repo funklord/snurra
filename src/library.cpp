@@ -94,6 +94,7 @@
 #include "snurra/scan_steps.h"
 #include "snurra/scanner.h"
 #include "snurra/scan_badges.h"
+#include "snurra/discogs.h"
 #include "snurra/genre.h"
 #include "snurra/beside.h"
 #include "snurra/store.h"
@@ -1719,7 +1720,7 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 				if (!name.trimmed().isEmpty()) set_genre(paths, name.trimmed());
 			});
 		});
-		QAction *own = genres->addAction(tr("As the file says"));
+		QAction *own = genres->addAction(tr("Not by hand"));
 		own->setObjectName(QStringLiteral("snurra-genre-as-file"));
 		connect(own, &QAction::triggered, this, [this, paths] { set_genre(paths, QString()); });
 		/* What was scanned of it, as the badges say: here for a finger, and
@@ -3325,7 +3326,7 @@ bool tags_of(const QString &path, snurra_tags &tags) {
 	const QDateTime born = file.birthTime().isValid() ? file.birthTime() : file.lastModified();
 	tags.added_ms = born.isValid() ? born.toMSecsSinceEpoch() : 0;
 	const bool told_kind = tags.video >= 0 && (tags.video == 1) != snurra_video_by_name(path);
-	return told_kind || !tags.title.isEmpty() || !tags.artist.isEmpty() || !tags.released.isEmpty() || !tags.album.isEmpty() || !tags.genre.isEmpty() || !tags.comment.isEmpty() || !tags.label.isEmpty() || !tags.remixer.isEmpty() || tags.bitrate_kbps > 0 || tags.length_us > 0 || tags.chapters.size() > 1 || tags.bpm > 0 || tags.key >= 0 || tags.sounds_like > 0;
+	return told_kind || !tags.title.isEmpty() || !tags.artist.isEmpty() || !tags.released.isEmpty() || !tags.album.isEmpty() || !tags.genre.isEmpty() || !tags.comment.isEmpty() || !tags.label.isEmpty() || !tags.remixer.isEmpty() || tags.bitrate_kbps > 0 || tags.length_us > 0 || tags.chapters.size() > 1 || tags.bpm > 0 || tags.key >= 0 || tags.sounds_like > 0 || snurra_discogs_of(path).by != snurra_discogs_said::NONE;
 }
 
 qint64 changed_at(const QString &path) {
@@ -3884,17 +3885,27 @@ void snurra_library::tagged(const std::vector<std::pair<QString, snurra_tags>> &
 			rate->setData(tags.bitrate_kbps, KEY_ROLE);
 			rate->setToolTip(tr("%1 kbit/s").arg(tags.bitrate_kbps));
 		}
-		/* Given by hand over the file's own tag, which may well be wrong. The
+		/* Given by hand, else what Discogs says of it where it was found on
+		 * its artist's own release (discogs.h), else the file's own tag,
+		 * which may well be wrong: its tooltip says whose word it is. The
 		 * genre heard is only told, in the tooltip: on the holder's tunes it
 		 * named 47 of 255 and agreed with the tag for 33, and its mistakes
 		 * were plain ones (project.md #genre) -- not shown as an answer until
 		 * it is good. */
-		if (QStandardItem *genre = m_model->item(name->row(), GENRE); genre && (!tags.genre.isEmpty() || !tags.genre_by_hand.isEmpty() || !tags.genre_heard.isEmpty() || !tags.genre_heard_parts.isEmpty() || !genre->text().isEmpty())) {
-			genre->setText(tags.genre_by_hand.isEmpty() ? tags.genre : tags.genre_by_hand);
+		const snurra_discogs_said discogs = snurra_discogs_of(path);
+		if (QStandardItem *genre = m_model->item(name->row(), GENRE); genre && (discogs.by != snurra_discogs_said::NONE || !tags.genre.isEmpty() || !tags.genre_by_hand.isEmpty() || !tags.genre_heard.isEmpty() || !tags.genre_heard_parts.isEmpty() || !genre->text().isEmpty())) {
+			const bool known = discogs.by == snurra_discogs_said::OWN && !discogs.genre.isEmpty();
+			genre->setText(!tags.genre_by_hand.isEmpty() ? tags.genre_by_hand : known ? discogs.genre : tags.genre);
 			genre->setData(tags.genre, GENRE_FILE_ROLE);
 			genre->setData(tags.genre_by_hand, GENRE_HAND_ROLE);
 			QStringList said;
 			if (!tags.genre_by_hand.isEmpty()) said << (tags.genre.isEmpty() ? tr("Given by hand") : tr("Given by hand; the file says %1").arg(tags.genre));
+			else if (!known && !tags.genre.isEmpty()) said << tr("The file's own tag");
+			if (discogs.by != snurra_discogs_said::NONE) {
+				const QString shares = discogs.shares.isEmpty() ? discogs.genre : discogs.shares;
+				said << (discogs.by == snurra_discogs_said::OWN ? tr("Discogs, on its artist's releases: %1") : discogs.by == snurra_discogs_said::OTHER ? tr("Discogs, of another version: %1") : tr("Discogs, of compilations it is on: %1")).arg(shares);
+				if (discogs.year > 0) said << tr("First released %1").arg(discogs.year);
+			}
 			if (!tags.genre_heard.isEmpty())
 				said << tr("Sounds like %1 (%2 over the next; a guess, still being taught)").arg(tags.genre_heard).arg(tags.genre_heard_sure, 0, 'f', 2);
 			if (!tags.genre_heard_parts.isEmpty()) said << tr("Within it: %1").arg(tags.genre_heard_parts);
