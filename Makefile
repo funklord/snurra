@@ -704,8 +704,19 @@ $(MK_BUILD_DIR)/qrc_layout.cpp: $(SNURRA_QRC) $(SNURRA_QRC_DEPS)
 	@mkdir -p $(@D)
 	$(RCC) --name snurra_layout $< -o $@
 
-$(MK_BUILD_DIR)/snurra: $(SNURRA_SRCS) src/main.cpp app/estate.cpp app/estate.h app/now_playing.cpp app/now_playing.h $(MK_MOCS) $(SNURRA_HDRS) $(MK_FZN_OBJS) $(MK_QTKIT_SRCS) $(MK_QTKIT_HDRS) $(MK_QTKIT_MOCS) $(MK_BUILD_DIR)/qrc_icon.cpp $(MK_LAYOUT) VERSION
-	$(CXX) $(MK_FLAGS) -Iapp -I$(FUZZNET_DIR) -I$(QTKIT_DIR)/include -I$(QTKIT_DIR)/src -DQTKIT_HAVE_DBUS -DSNURRA_VERSION_TEXT='"$(VERSION)"' $(SNURRA_SRCS) src/main.cpp app/estate.cpp app/now_playing.cpp $(MK_MOCS) $(MK_FZN_OBJS) $(MK_QTKIT_SRCS) $(MK_QTKIT_MOCS) $(MK_BUILD_DIR)/qrc_icon.cpp $(MK_LAYOUT) -Wl,--gc-sections -o $@ $(MK_LIBS)
+# A file at a time, so that every core has one: all in one command took over
+# half an hour on a busy machine (2027-01-01). The flags are asked of
+# pkg-config once, at the first object, and not by every other target.
+MK_CXX_SRCS = $(SNURRA_SRCS) src/main.cpp app/estate.cpp app/now_playing.cpp $(MK_MOCS) $(MK_QTKIT_SRCS) $(MK_QTKIT_MOCS) $(MK_BUILD_DIR)/qrc_icon.cpp $(MK_LAYOUT)
+MK_CXX_OBJS = $(patsubst %.cpp,$(MK_BUILD_DIR)/obj/%.o,$(MK_CXX_SRCS))
+MK_CXXFLAGS = $(eval MK_CXXFLAGS := $(MK_FLAGS) -ffunction-sections -fdata-sections -Iapp -I$(FUZZNET_DIR) -I$(QTKIT_DIR)/include -I$(QTKIT_DIR)/src -DQTKIT_HAVE_DBUS -DSNURRA_VERSION_TEXT='"$(VERSION)"')$(MK_CXXFLAGS)
+$(MK_BUILD_DIR)/obj/%.o: %.cpp VERSION | $(FUZZNET_PROBE) $(QTKIT_PROBE)
+	@mkdir -p $(@D)
+	$(CXX) $(MK_CXXFLAGS) -MMD -MP -c $< -o $@
+-include $(MK_CXX_OBJS:.o=.d)
+
+$(MK_BUILD_DIR)/snurra: $(MK_CXX_OBJS) $(MK_FZN_OBJS)
+	$(CXX) $^ -Wl,--gc-sections -o $@ $(MK_LIBS)
 
 check-mk: $(MK_BUILD_DIR)/snurra tests-build fuzznetd
 	SNURRA_BIN=$(abspath $(MK_BUILD_DIR)/snurra) SNURRA_FUZZNETD=$(FUZZNETD) timeout -k 10 $(TEST_TIMEOUT) ./$(TEST_BIN)
