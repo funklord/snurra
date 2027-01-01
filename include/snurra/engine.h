@@ -73,6 +73,7 @@ private:
  */
 class snurra_fx;
 class snurra_recording;
+class snurra_broadcast;
 struct snurra_fx_settings;
 
 /*
@@ -222,6 +223,12 @@ public:
 		return m_hits;
 	}
 	const snurra_recording *recording_made() const { return m_recording.get(); }
+#ifdef CONFIG_SNURRA_BROADCAST
+	/* The same sent to a server as it is played (broadcast.h), and made,
+	 * kept and ended the same way. */
+	class snurra_broadcast &broadcast();
+	const snurra_broadcast *broadcast_made() const { return m_broadcast.get(); }
+#endif
 
 	/*
 	 * This engine's output split, for a second engine to play on: all that
@@ -305,6 +312,10 @@ private:
 	void master(float *out, int frames);
 	std::unique_ptr<snurra_recording> m_recording;
 	std::atomic<snurra_recording *> m_recorder{ nullptr };   /* the same, the callback's */
+#ifdef CONFIG_SNURRA_BROADCAST
+	std::unique_ptr<snurra_broadcast> m_broadcast;
+	std::atomic<snurra_broadcast *> m_on_air{ nullptr };     /* the same, the callback's */
+#endif
 	snurra_hits m_hits;
 	std::atomic<bool> m_hits_heard{ false };
 	std::array<float, 2 * 8192> m_before{};   /* the mix before a deck, the callback's */

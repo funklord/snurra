@@ -909,11 +909,10 @@ before building on it.
   recording, broadcasting. snurra takes the engine's shape and none of
   the suite; each of those is a decision of its own, not a default.
   **Open, the holder's (2026-12-27, dirigent snurra/58):** of what the
-  leading DJ programs have and snurra has not -- broadcasting the mix to
-  an Icecast server, Ableton Link, timecode vinyl, export to CDJ USB
-  sticks, streaming services, Mixxx's controller scripts -- which are
-  built, and in what order. A guess: broadcast and Link first, the
-  cheapest and the most used.
+  leading DJ programs have and snurra has not -- Ableton Link, timecode
+  vinyl, export to CDJ USB sticks, streaming services, Mixxx's controller
+  scripts -- which are built, and in what order. Broadcasting was on the
+  list, guessed as its first, and is built (#broadcast). Next guess: Link.
 
 So the backend question in sec 3 leans further: Mixxx decodes with
 FFmpeg among others (`SoundSourceFFmpeg`) into its own engine, which is
@@ -10382,6 +10381,51 @@ run, or be tested, at 128.
   the card's nearest to 48 kHz and the engine runs at it.
 - **The null and capture outputs render at the period asked**, so the
   engine, its tests and the bench run at 128; each counts an underrun as
+## 3o. On air: the mix to an Icecast server {#broadcast}
+
+Status:  settled 2027-01-01
+Decides: broadcast
+
+Every leading DJ program broadcasts, and the holder's word is that snurra
+should exceed them in every metric (#fx-against-market). The decks' **air**
+button sends what goes out to an Icecast server, as they play it
+(`broadcast.h`, CONFIG_SNURRA_BROADCAST). Pressed with no server set it asks
+which, as its menu does (a right-click, a finger held): the address as a
+station gives it, the password, the format, the quality, the station's name
+and genre. Nothing is sent anywhere until a server is named and the button
+pressed. Red with the time while on air, amber while nobody hears it.
+
+- **Fed as the recording is**: the callback copies the samples it sends out
+  into a ring of ten seconds, a thread encodes and sends them, so a slow
+  network is never heard in the room. Silence is sent too, and the output
+  kept going for it: Icecast lets go of a source silent for ten seconds.
+- **Refused or not reached at the start, it says so and ends; lost later,
+  it is come back to** by itself, after 1, 2, 4 ... 30 s, until stopped.
+  Somebody is at the settings the first time and playing a set the next.
+  What was played meanwhile is not sent late.
+- **MP3, Opus, AAC or FLAC**, those this FFmpeg can make, MP3 first as
+  every listener's player takes it. Ogg's pages are a quarter of a second:
+  as they come by default, two seconds of it wait to be sent.
+- **The tune heard most is told** to Icecast's own page for it, beside MP3
+  and AAC; Icecast takes none for Ogg. It can be turned off. The request
+  follows no redirect, as the password is in it.
+- **FFmpeg's `http`, not its `icecast`**: both make the same PUT, but
+  `icecast` opens the connection without the caller's interrupt, and a
+  server that takes the connection and says nothing could not be let go of:
+  the button hung for as long as it pleased.
+- **The password is in snurra's settings as written**, and the file is made
+  the person's alone to read before it goes in: Qt leaves it to the umask,
+  which here let every user of the machine read it.
+
+Tested against a server made in the test (`broadcast_test.cpp`): each format
+decoded again is the tone that was played, at 44.1 and 96 kHz; and against
+Icecast 2.4.4 in a hull machine with a listener, 2027-01-01, which took all
+four, showed the tune's name to MP3's and AAC's, and refused a wrong
+password (`SNURRA_BROADCAST_TO=... a_real_server_takes_it`).
+
+Not done: https against a real server -- it is FFmpeg's, with the
+certificate checked -- and nothing of it tried on a phone.
+
   a period finished more than a period after it was due -- when a card
   buffering two would have run dry -- once a run of such, and its longest
   render (`snurra_output::underruns`, `worst_render_us`).

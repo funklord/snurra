@@ -16,6 +16,9 @@
 #include "snurra/app_state.h"
 #include "snurra/clock.h"
 #include "snurra/output.h"
+#ifdef CONFIG_SNURRA_BROADCAST
+#include "snurra/broadcast.h"
+#endif
 #include "snurra/recording.h"
 #include "snurra/tap.h"
 
@@ -91,6 +94,10 @@ constexpr int64_t HOLD_AFTER_US = 2000000;
 }
 
 bool snurra_engine::empty() const {
+#ifdef CONFIG_SNURRA_BROADCAST
+	/* Silence is sent too: a server lets go of a source that sends nothing. */
+	if (m_broadcast && m_broadcast->going()) return false;
+#endif
 	for (const std::atomic<snurra_deck *> &slot : m_slots)
 		if (slot.load(std::memory_order_acquire)) return false;
 	return m_unplaced.isEmpty() && m_retiring.isEmpty() && m_graveyard.isEmpty() && m_leaving.isEmpty() && m_generators_owned.empty()
@@ -133,6 +140,9 @@ snurra_engine::~snurra_engine() {
 	qDeleteAll(findChildren<snurra_headroom *>(Qt::FindDirectChildrenOnly));
 	if (m_output) m_output->stop();
 	m_recording.reset();
+#ifdef CONFIG_SNURRA_BROADCAST
+	m_broadcast.reset();
+#endif
 	for (std::atomic<snurra_generator *> &slot : m_generators) slot.store(nullptr);
 	for (std::atomic<snurra_deck *> &slot : m_slots) delete slot.exchange(nullptr);
 	for (snurra_deck *deck : m_unplaced) delete deck;
@@ -334,6 +344,17 @@ snurra_recording &snurra_engine::recording() {
 	return *m_recording;
 }
 
+#ifdef CONFIG_SNURRA_BROADCAST
+snurra_broadcast &snurra_engine::broadcast() {
+	hold(false);
+	if (!m_broadcast) {
+		m_broadcast = std::make_unique<snurra_broadcast>(rate());
+		m_on_air.store(m_broadcast.get(), std::memory_order_release);
+	}
+	return *m_broadcast;
+}
+#endif
+
 snurra_tap &snurra_engine::tap() {
 	hold(false);
 	if (!m_tap) {
@@ -429,6 +450,9 @@ void snurra_engine::render(float *out, int frames, int64_t present_us) {
 #endif
 	master(out, frames);
 	if (snurra_recording *recorder = m_recorder.load(std::memory_order_acquire)) recorder->put(out, frames);
+#ifdef CONFIG_SNURRA_BROADCAST
+	if (snurra_broadcast *on_air = m_on_air.load(std::memory_order_acquire)) on_air->put(out, frames);
+#endif
 	if (m_hits_heard.load(std::memory_order_relaxed)) m_hits.hear(out, frames, made_at, heard_us);
 	if (snurra_tap *tap = m_tapped.load(std::memory_order_acquire)) tap->put(out, frames);
 	if (snurra_own_sound *own = m_own_kept.load(std::memory_order_acquire)) own->put(out, frames, made_at, heard_us);

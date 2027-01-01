@@ -102,6 +102,15 @@ config SNURRA_KNOWN
 	  KB of the cache a tune, and nothing is asked of anybody. Off,
 	  nothing is learnt or named, and known_tunes.cpp is not compiled.
 
+config SNURRA_BROADCAST
+	bool "The main output broadcast to an Icecast server"
+	default y
+	depends on SNURRA_DJ
+	help
+	  The decks' "air" button: what goes out, encoded and sent to the
+	  server the person names (broadcast.h), nothing anywhere until they
+	  do. Off, neither the button nor broadcast.cpp is compiled.
+
 config SNURRA_VIDEO_GL
 	bool "Films drawn on the graphics card"
 	default y

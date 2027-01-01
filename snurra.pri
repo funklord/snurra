@@ -22,7 +22,7 @@ SNURRA_ROOT = $$PWD
 # CONFIG_SNURRA_X=1 to the code and its files to the build; one out
 # compiles none of them, and a part that needs another refuses to be in
 # without it. Read here, so a consumer needs nothing but qmake.
-SNURRA_PARTS = FOLLOWERS DJ FX STEMS EQ_LINE LYRICS LRCLIB KNOWN VIDEO_GL VIDEO_HWDEC SWSCALE
+SNURRA_PARTS = FOLLOWERS DJ FX STEMS EQ_LINE LYRICS LRCLIB KNOWN VIDEO_GL VIDEO_HWDEC SWSCALE BROADCAST
 SNURRA_CONFIG_LINES =
 !isEmpty(SNURRA_CONFIG) {
     !exists($$SNURRA_CONFIG): error("snurra: no configuration at $$SNURRA_CONFIG")
@@ -215,6 +215,15 @@ contains(SNURRA_IN, LRCLIB):!contains(SNURRA_IN, LYRICS) {
 contains(SNURRA_IN, KNOWN):!contains(SNURRA_IN, DJ) {
     SNURRA_IN -= KNOWN
     DEFINES -= CONFIG_SNURRA_KNOWN=1
+}
+contains(SNURRA_IN, BROADCAST):!contains(SNURRA_IN, DJ) {
+    SNURRA_IN -= BROADCAST
+    DEFINES -= CONFIG_SNURRA_BROADCAST=1
+}
+# The main output sent to an Icecast server.
+contains(SNURRA_IN, BROADCAST) {
+    SOURCES += $$SNURRA_ROOT/src/broadcast.cpp $$SNURRA_ROOT/src/broadcast_button.cpp
+    HEADERS += $$SNURRA_ROOT/include/snurra/broadcast.h $$SNURRA_ROOT/include/snurra/broadcast_button.h
 }
 # The person's own tunes known by ear.
 contains(SNURRA_IN, KNOWN) {

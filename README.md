@@ -37,7 +37,8 @@ the other's balance. **PHONES** lets you hear a deck in headphones before the
 room does: on a second output, or with a splitter cable on one side of the only
 one a phone has, the mix on the other. Space pauses all of it and plays it again. Behind each channel's
 EQ a spectrum shows what the EQ is doing. One button records all it sends
-out as you play it; a set laid out in a window is saved as a file that
+out as you play it, another sends it to an Icecast server for others to hear;
+a set laid out in a window is saved as a file that
 opens as it was, or rendered to a file
 faster than it plays.
 

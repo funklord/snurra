@@ -21,6 +21,7 @@ HEADERS += embed_test.h test_bytes.h follower_bars.h made_music.h
 # A part's own tests only where it is built (Kconfig, snurra.pri).
 contains(SNURRA_IN, FOLLOWERS): SOURCES += bass_test.cpp drum_test.cpp chord_test.cpp voice_test.cpp pattern_test.cpp
 contains(SNURRA_IN, KNOWN): SOURCES += known_test.cpp
+contains(SNURRA_IN, BROADCAST): SOURCES += broadcast_test.cpp
 contains(SNURRA_IN, FX): SOURCES += sound_fx_test.cpp
 isEmpty(SNURRA_BIN): SNURRA_BIN = $$OUT_PWD/../build/snurra
 DEFINES += SNURRA_BIN=\\\"$$SNURRA_BIN\\\"

@@ -86,6 +86,10 @@
 #include "snurra/beats.h"
 #include "snurra/clock.h"
 #include "snurra/record_button.h"
+#ifdef CONFIG_SNURRA_BROADCAST
+#include "snurra/broadcast.h"
+#include "snurra/broadcast_button.h"
+#endif
 #include "snurra/recording.h"
 #include "snurra/render.h"
 #include "snurra/set_file.h"
@@ -1494,7 +1498,7 @@ public:
 		if (name == QLatin1String("master")) {
 			if (master_fx && (master_fx->effect_going() || master_fx->drums_going())) return true;
 			if (!engine) return false;
-			return !engine->master_shape().flat() || (engine->recording_made() && engine->recording_made()->going());
+			return !engine->master_shape().flat() || on_air() || (engine->recording_made() && engine->recording_made()->going());
 		}
 #ifdef CONFIG_SNURRA_FOLLOWERS
 		if (name == QLatin1String("followers") && rack) {
@@ -1649,6 +1653,9 @@ public:
 		name_sides();
 		for (const char *name : { "buttons", "sections" })
 			for (QToolButton *one : slot_widgets.value(QLatin1String(name))->findChildren<QToolButton *>()) one->setMinimumHeight(high);
+#ifdef CONFIG_SNURRA_BROADCAST
+		if (air) air->set_touch(touch);
+#endif
 		slot_widgets.value(QStringLiteral("crossfader"))->setMaximumHeight(touch ? snurra_tile::TOUCH : QWIDGETSIZE_MAX);
 		crossfader->setMinimumHeight(touch ? 1 : 0);
 		snurra_take_fingers(crossfader, touch);
@@ -1757,6 +1764,19 @@ public:
 	QHBoxLayout *buttons = nullptr;
 	button_row *button_place = nullptr;
 	snurra_record_button *record = nullptr;
+#ifdef CONFIG_SNURRA_BROADCAST
+	snurra_broadcast_button *air = nullptr;
+#endif
+	/* The main output sent to a server (broadcast.h). */
+	bool on_air() const {
+#ifdef CONFIG_SNURRA_BROADCAST
+		return engine && engine->broadcast_made() && engine->broadcast_made()->going();
+#else
+		return false;
+#endif
+	}
+	/* What plays, for somebody who cannot see it: the deck heard most. */
+	QString title_heard() const;
 	snurra_library *browser = nullptr;
 	double position = 0;
 #ifdef CONFIG_SNURRA_STEMS
@@ -3430,7 +3450,7 @@ bool snurra_dj::at_work() const {
 	/* The room heard through a microphone, and rated: nothing need play. */
 	if (d->input && d->input->listening()) return true;
 	const snurra_recording *recording = d->engine ? d->engine->recording_made() : nullptr;
-	if (recording && recording->going()) return true;
+	if ((recording && recording->going()) || d->on_air()) return true;
 	const QList<snurra_tile *> tiles = findChildren<snurra_tile *>();
 	return std::any_of(tiles.begin(), tiles.end(), [](const snurra_tile *tile) { return tile->playing(); });
 }
@@ -3711,7 +3731,7 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 		d->button_place = new button_row(place);
 		whole->addWidget(d->button_place);
 		d->buttons = d->button_place->row;
-		d->button_place->keep = [this](QToolButton *one) { return one == static_cast<QToolButton *>(d->record) && one->isChecked(); };
+		d->button_place->keep = [this](QToolButton *one) { return one->isChecked() && (one == static_cast<QToolButton *>(d->record) || one->objectName() == QLatin1String("snurra-broadcast")); };
 	}
 	/* Its buttons' own width: a layout giving the slot a whole row spread
 	 * them across it. */
@@ -4441,6 +4461,14 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 	});
 	snurra_attach_menu(layout, layouts);
 	d->buttons->addWidget(layout);
+#ifdef CONFIG_SNURRA_BROADCAST
+	d->air = new snurra_broadcast_button([this](bool make) {
+		if (!d->engine && make) d->engine = snurra_shared_engine();
+		return d->engine.get();
+	}, [this] { return d->title_heard(); }, this);
+	d->buttons->addWidget(d->air);
+	snurra_dj_private::may_narrow(d->air);
+#endif
 	d->buttons->addWidget(snurra_help_button(this));
 	for (QToolButton *one : { player, master, render, static_cast<QToolButton *>(d->record), layout }) snurra_dj_private::may_narrow(one);
 	const QString kept = QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).value(QStringLiteral("decks/layout")).toString();
@@ -7441,6 +7469,13 @@ void snurra_dj_private::fill_wave(int i, snurra_deck_waves::deck &where) {
 		where.loop_from = double(tile->loop_from()) / rate;
 		where.loop_to = double(tile->loop_to()) / rate;
 	}
+}
+
+QString snurra_dj_private::title_heard() const {
+	const snurra_tile *most = nullptr;
+	for (const dj_deck *deck : decks)
+		if (deck->tile && deck->tile->playing() && (!most || deck->tile->deck()->heard_gain() > most->deck()->heard_gain())) most = deck->tile;
+	return most ? most->title() : QString();
 }
 
 /* All that goes out: its kicks as they are heard, against the beat of the
