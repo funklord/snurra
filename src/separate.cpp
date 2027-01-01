@@ -5,6 +5,7 @@
 #include "snurra/beside.h"
 #include "snurra/bytes_input.h"
 
+#include <QByteArrayList>
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
@@ -199,7 +200,11 @@ bool lengths_agree(double one, double other) {
  * muxer, cutting with -c copy, leaves STREAMINFO saying the whole. Read
  * from SOUND_BYTES before the file's end by bytes where the format can
  * seek so, else from 3 s before the end said; below 0 where neither
- * reaches the end within a few times SOUND_BYTES. */
+ * reaches the end within a few times SOUND_BYTES. An MP3 come to by bytes
+ * does not know its time, and FFmpeg counts on from what was read before:
+ * every whole one ended at some 11 s, 256 KB from its start, and did not
+ * match its own stems (2027-01-01). Such a format is come to by time; one
+ * cut with its old header left in it is then taken for whole. */
 double real_length(AVFormatContext *format, int stream, double said) {
 	AVPacket *packet = av_packet_alloc();
 	if (!packet) return -1;
@@ -220,7 +225,8 @@ double real_length(AVFormatContext *format, int stream, double said) {
 		return reached;
 	};
 	const int64_t size = format->pb ? avio_size(format->pb) : -1;
-	if (size > 0 && !(format->iformat->flags & AVFMT_NO_BYTE_SEEK)
+	static const QByteArrayList timeless{ "mp3", "aac", "ac3", "eac3", "dts" };   /* their packets say no time */
+	if (size > 0 && !(format->iformat->flags & AVFMT_NO_BYTE_SEEK) && !timeless.contains(format->iformat->name)
 	    && av_seek_frame(format, stream, std::max<int64_t>(0, size - SOUND_BYTES), AVSEEK_FLAG_BYTE) >= 0)
 		end = read_to_end();
 	if (end < 0 && said > 0) {
@@ -564,6 +570,17 @@ QString by_sound(const QString &path) {
 	std::lock_guard<std::mutex> hold(index_lock);
 	for (entry_t &entry : index().entries) {
 		if (entry.sound != sound.key) continue;
+		if (!lengths_agree(entry.length, sound.length)) {
+			/* Written down by a snurra that took an MP3's end for 11 s
+			 * (real_length): the stems themselves asked, before they are
+			 * refused. */
+			const double theirs = sound_of(entry.file).length;
+			if (theirs > 0 && lengths_agree(theirs, sound.length)) {
+				qCInfo(separate_log, "%s: said to be %.1f s long and is %.1f s: written down anew", qUtf8Printable(entry.file), entry.length, theirs);
+				entry.length = theirs;
+				write_of(entry.file, entry.source, entry.sound, entry.length);
+			}
+		}
 		if (!lengths_agree(entry.length, sound.length)) {
 			qCInfo(separate_log, "%s: stems of the same start as %s but %.1f s long, where it is %.1f s: not taken", qUtf8Printable(entry.file),
 			       qUtf8Printable(path), entry.length, sound.length);

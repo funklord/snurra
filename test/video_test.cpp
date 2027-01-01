@@ -2313,6 +2313,25 @@ void video_test::stems_in_the_cache_are_found_again_by_their_sound() {
 	QCOMPARE(snurra_separation::kept(retagged), cached);
 	QCOMPARE(bench.runs(), 1);
 
+	/* Its length written down wrong, as an MP3's was: the stems themselves
+	 * are asked before they are refused, and it is put right. */
+	QFile of(cached + QStringLiteral(".of"));
+	QVERIFY(of.open(QIODevice::ReadOnly));
+	QList<QByteArray> lines = of.readAll().split('\n');
+	of.close();
+	QVERIFY(lines.size() >= 4);
+	lines[3] = "300.000";
+	QVERIFY(of.open(QIODevice::WriteOnly) && of.write(lines.join('\n')) > 0);
+	of.close();
+	QDir root = QFileInfo(cached).dir();
+	QVERIFY(root.cdUp() && root.mkdir(QStringLiteral("looked at anew")));
+	const QString again = work.filePath(QStringLiteral("elsewhere/again.ogg"));
+	QVERIFY(QFile::rename(retagged, again));
+	QCOMPARE(snurra_separation::kept(again), cached);
+	QVERIFY(of.open(QIODevice::ReadOnly));
+	QVERIFY(std::abs(of.readAll().split('\n').value(3).toDouble() - 2) < 0.5);
+	QCOMPARE(bench.runs(), 1);
+
 	/* Another tune: none. */
 	const QString other = work.filePath(QStringLiteral("music/other.ogg"));
 	QVERIFY(bench.tone(other, 550, 2, QStringLiteral("libvorbis")));
