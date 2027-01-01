@@ -144,6 +144,7 @@ SOURCES += \
     $$SNURRA_ROOT/src/song_list.cpp \
     $$SNURRA_ROOT/src/sound_ends.cpp \
     $$SNURRA_ROOT/src/store.cpp \
+    $$SNURRA_ROOT/src/moved.cpp \
     $$SNURRA_ROOT/src/beside.cpp \
     $$SNURRA_ROOT/src/stretch.cpp \
     $$SNURRA_ROOT/src/subtitles.cpp \

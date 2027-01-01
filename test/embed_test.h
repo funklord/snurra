@@ -106,6 +106,8 @@
 #include "snurra/store.h"
 #include "snurra/engine.h"
 #include "snurra/motion.h"
+#include "snurra/moved.h"
+#include "snurra/hot_cues.h"
 #include "snurra/names.h"
 #include "snurra/eq_knobs.h"
 #ifdef CONFIG_SNURRA_EQ_LINE
@@ -145,6 +147,8 @@
 #include "snurra/fill.h"
 #include "snurra/follower_rack.h"
 #include "snurra/motion.h"
+#include "snurra/moved.h"
+#include "snurra/hot_cues.h"
 #endif
 #include "snurra/beats.h"
 #include "snurra/midi.h"
@@ -223,6 +227,7 @@ private slots:
 	void a_folder_opened_again_is_shown_as_kept_and_holds_still();
 	void a_genre_given_by_hand_is_kept_beside_and_shown_over_the_files();
 	void discogs_genre_is_shown_over_the_files_and_under_the_persons();
+	void a_tune_moved_and_renamed_keeps_what_is_known_of_it();
 	void a_fingers_library_scrolls_rather_than_drags();
 	void a_finger_drawn_a_little_on_the_library_scrolls_and_chooses_nothing();
 	void the_librarys_columns_keep_the_widths_dragged();
@@ -1021,13 +1026,11 @@ inline int64_t parts_at(const std::vector<float> &heard, const std::vector<int> 
 }
 #endif
 
-#ifdef CONFIG_SNURRA_DJ
 inline void write_wav(const QString &path, const std::vector<int> &samples) {
 	QFile file(path);
 	QVERIFY(file.open(QIODevice::WriteOnly));
 	file.write(make_wav_of(int(samples.size()), [&](int i) { return samples[size_t(i)]; }));
 }
-#endif
 
 /*
  * What a screen reader hears of `top`: every control a person can use in

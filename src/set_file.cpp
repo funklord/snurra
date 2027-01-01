@@ -7,6 +7,7 @@
 #include <QDir>
 #include <QFile>
 #include "snurra/file_dialog.h"
+#include "snurra/moved.h"
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -121,6 +122,7 @@ QString found(const QString &source, const QString &near, const QDir &beside, QS
 	if (!is_path(source) || QFileInfo::exists(source)) return source;
 	if (!near.isEmpty())
 		if (const QString moved = QDir::cleanPath(beside.absoluteFilePath(near)); QFileInfo::exists(moved)) return moved;
+	if (const QString now = snurra_moved_to(source); now != source) return now;
 	if (missing) *missing << source;
 	return source;
 }

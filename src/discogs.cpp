@@ -1,4 +1,5 @@
 #include "snurra/discogs.h"
+#include "snurra/moved.h"
 
 #include <QDateTime>
 #include <QDir>
@@ -94,6 +95,8 @@ snurra_discogs_said snurra_discogs_of(const QString &path) {
 	const QMutexLocker lock(&all.mutex);
 	all.look();
 	if (const auto found = all.by_path.constFind(path); found != all.by_path.constEnd()) return *found;
+	if (const QString was = snurra_moved_from(path); !was.isEmpty())
+		if (const auto found = all.by_path.constFind(was); found != all.by_path.constEnd()) return *found;
 	return all.by_path.value(all.by_name.value(path.section(QLatin1Char('/'), -1)));
 }
 

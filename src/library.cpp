@@ -104,6 +104,7 @@
 #include "snurra/source.h"
 #include "snurra/palette.h"
 #include "snurra/motion.h"
+#include "snurra/moved.h"
 
 namespace {
 
@@ -3009,7 +3010,7 @@ QHash<QString, QDateTime> crate_times(const QString &file) {
 		const QByteArray line = raw.trimmed();
 		if (line.startsWith(STARTED_TAG)) at = QDateTime::fromString(QString::fromUtf8(line.mid(STARTED_TAG.size())), Qt::ISODateWithMs);
 		else if (!line.isEmpty() && !line.startsWith('#')) {
-			if (at.isValid()) times.insert(QDir::cleanPath(beside.absoluteFilePath(QString::fromUtf8(line))), at);
+			if (at.isValid()) times.insert(snurra_moved_to(QDir::cleanPath(beside.absoluteFilePath(QString::fromUtf8(line)))), at);
 			at = QDateTime();
 		}
 	}
@@ -3543,6 +3544,9 @@ void snurra_library::scan() {
 				snurra_store_rows(told);
 				told.clear();
 			};
+			/* Gone and come back between two looks, it is in the listing and
+			 * yet one the store has lost to where it was meanwhile. */
+			snurra_find_moved(piece);
 			int changed = 0, read = 0;
 			for (const QString &path : std::as_const(piece)) {
 				if (m_stop.load(std::memory_order_relaxed)) {
@@ -3612,6 +3616,7 @@ void snurra_library::scan() {
 		});
 		/* Then each file's own tags, as they are read: the list is there at
 		 * once, the names and artists come after it. */
+		snurra_find_moved(all);
 		std::vector<std::pair<QString, snurra_tags>> told;
 		int read = 0;
 		for (const QString &path : all) {
@@ -3776,6 +3781,7 @@ void snurra_library::look_again() {
 			}
 		}
 		hand_over();
+		if (!come.isEmpty()) snurra_find_moved(come);
 		std::vector<std::pair<QString, snurra_tags>> told;
 		for (const QString &path : std::as_const(come)) {
 			if (m_look_stop) return;

@@ -79,6 +79,7 @@ it is and the year it sounds like -- which can be written out as
 rekordbox's XML for other programs. A DJ set without a tracklist can be
 listened through for the tunes you have scanned (a right-click, "Find my
 tunes in it"): those found become its tracklist, and it opens into them.
+A tune moved or renamed keeps its cues, marks and places in playlists.
 "From a list of songs" (under Playlists) reads what Shazam exports, a
 playlist from elsewhere or a text of "Artist - Title" lines, shows which
 of them you have, by name, and makes a playlist of those. The line being sung is shown over the

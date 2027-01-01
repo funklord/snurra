@@ -1981,6 +1981,110 @@ void embed_test::discogs_genre_is_shown_over_the_files_and_under_the_persons() {
 	QCOMPARE(cell(own, Qt::DisplayRole), QStringLiteral("UK Garage"));
 }
 
+/*
+ * A tune moved and renamed outside snurra, as a library is sorted (moved.h):
+ * listed where it is now, its cues, its marks, the bar set by hand, its
+ * genre and stars and its place in a playlist are there, the playlist's
+ * file as it was; moved back with other cues since, those. One of two as
+ * large and as old as each other is not guessed at, unless by its name; and
+ * one copied, its first still there, is another tune.
+ */
+void embed_test::a_tune_moved_and_renamed_keeps_what_is_known_of_it() {
+	QTemporaryDir dir;
+	const QDir root(dir.path());
+	QVERIFY(root.mkpath("unsorted") && root.mkpath("sorted/deep"));
+	QSettings settings(QStringLiteral("snurra"), QStringLiteral("snurra"));
+	const QVariant beside = settings.value(QStringLiteral("scan/beside"));
+	settings.setValue(QStringLiteral("scan/beside"), true);
+	const QString list = QStringLiteral("moved test");
+	auto clean = qScopeGuard([beside, list] {
+		QSettings back(QStringLiteral("snurra"), QStringLiteral("snurra"));
+		if (beside.isValid()) back.setValue(QStringLiteral("scan/beside"), beside);
+		else back.remove(QStringLiteral("scan/beside"));
+		back.remove(QStringLiteral("library/view"));
+		QFile::remove(snurra_library::crates_folder() + QLatin1Char('/') + list + QStringLiteral(".m3u8"));
+	});
+	const QDateTime old = QDateTime::currentDateTime().addDays(-3);
+	auto tune = [&](const char *name, double seconds) {
+		const QString path = root.filePath(QLatin1String(name));
+		write_wav(path, std::vector<int>(size_t(48000 * seconds), 1000));
+		QFile file(path);
+		return file.open(QIODevice::ReadWrite) && file.setFileTime(old, QFileDevice::FileModificationTime) ? path : QString();
+	};
+	const QString was = tune("unsorted/track 1.wav", 1), other = tune("unsorted/other.wav", 1.5), twin_a = tune("unsorted/twin a.wav", 2), twin_b = tune("unsorted/twin b.wav", 2);
+	QVERIFY(!was.isEmpty() && !other.isEmpty() && !twin_a.isEmpty() && !twin_b.isEmpty());
+	auto listed = [&root](const char *folder, int tunes) {
+		snurra_library library(root.filePath(QLatin1String(folder)));
+		library.set_view(snurra_library::list_view);
+		library.show();
+		if (!QTest::qWaitFor([&] { return library.shown().size() == tunes; }, 10000)) return false;
+		/* Its tags read, which comes after the list. */
+		return QTest::qWaitFor([&] {
+			const QHash<QString, QString> known = snurra_stored_stamps();
+			for (const QString &path : library.shown())
+				if (!known.contains(path)) return false;
+			return true;
+		}, 10000);
+	};
+	QVERIFY(listed("unsorted", 4));
+	snurra_hot_cues cues;
+	cues[0].at_us = 250000;
+	cues[0].name = QStringLiteral("drop");
+	snurra_keep_hot_cues(was, -1, cues);
+	snurra_mark_played(was);
+	snurra_keep_one(was, -1, 0.125);
+	snurra_put_genre_beside(was, QStringLiteral("Dub"));
+	snurra_put_rating_beside(was, 4);
+	snurra_write_beside_now();
+	{
+		snurra_library library(root.filePath("unsorted"));
+		QVERIFY(library.add_to_crate(list, { other, was }));
+	}
+	const QString file = snurra_library::crates_folder() + QLatin1Char('/') + list + QStringLiteral(".m3u8");
+
+	const QString now = root.filePath("sorted/deep/A - Name.wav");
+	QVERIFY(QFile::rename(was, now));
+	QCOMPARE(snurra_playlist(file), (QStringList{ other, was }));   /* nobody has seen it yet */
+	QVERIFY(listed("sorted", 1));
+	QCOMPARE(snurra_kept_hot_cues(now, -1)[0].at_us, qint64(250000));
+	QCOMPARE(snurra_kept_hot_cues(now, -1)[0].name, QStringLiteral("drop"));
+	QCOMPARE(snurra_plays_of(snurra_marks_of(now)), 1);
+	QVERIFY(snurra_played_at(now).isValid());
+	QCOMPARE(snurra_kept_one(now, -1), 0.125);
+	QCOMPARE(snurra_read_genre_beside(now), QStringLiteral("Dub"));
+	QCOMPARE(snurra_read_rating_beside(now), 4);
+	QCOMPARE(snurra_playlist(file), (QStringList{ other, now }));
+	QCOMPARE(snurra_moved_from(now), was);
+
+	/* Back where it was, with a cue moved meanwhile. */
+	cues[0].at_us = 500000;
+	snurra_keep_hot_cues(now, -1, cues);
+	QVERIFY(QFile::rename(now, was));
+	QVERIFY(listed("unsorted", 4));
+	QCOMPARE(snurra_kept_hot_cues(was, -1)[0].at_us, qint64(500000));
+	QCOMPARE(snurra_playlist(file), (QStringList{ other, was }));
+
+	/* Twins: renamed, either; by its name, that one. */
+	cues[0].at_us = 750000;
+	snurra_keep_hot_cues(twin_b, -1, cues);
+	const QString renamed = root.filePath("sorted/renamed.wav"), named = root.filePath("sorted/twin b.wav");
+	QVERIFY(QFile::rename(twin_a, renamed) && QFile::rename(twin_b, named));
+	QVERIFY(listed("sorted", 2));
+	QCOMPARE(snurra_kept_hot_cues(named, -1)[0].at_us, qint64(750000));
+	QCOMPARE(snurra_moved_from(named), twin_b);
+
+	/* A copy, the first still there. */
+	const QString copy = root.filePath("sorted/copy.wav");
+	QVERIFY(QFile::copy(was, copy));
+	QFile copied(copy);
+	QVERIFY(copied.open(QIODevice::ReadWrite) && copied.setFileTime(old, QFileDevice::FileModificationTime));
+	copied.close();
+	QVERIFY(listed("sorted", 3));
+	QCOMPARE(snurra_kept_hot_cues(copy, -1)[0].at_us, qint64(-1));
+	QCOMPARE(snurra_moved_from(copy), QString());
+	QCOMPARE(snurra_playlist(file), (QStringList{ other, was }));
+}
+
 void embed_test::the_library_shows_its_folders_entered_or_as_a_tree() {
 	QSettings settings(QStringLiteral("snurra"), QStringLiteral("snurra"));
 	auto clean = qScopeGuard([] { QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("library/view")); });

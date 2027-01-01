@@ -27,6 +27,13 @@ void snurra_store_tags(const QString &path, const snurra_tags &tags);
  * false where none is kept. */
 bool snurra_stored_scans(const QString &path, QString &stamp, QByteArray &json);
 void snurra_store_scans(const QString &path, const QString &stamp, const QByteArray &json);
+/* Every tune's stamp as its tags were last read, by its path; and where
+ * those that have moved are now, by where each was (moved.h). */
+QHash<QString, QString> snurra_stored_stamps();
+QHash<QString, QString> snurra_stored_moves();
+/* Moved, each from the first to the second: its tags, what was found of it
+ * and how it is shown with it. */
+void snurra_store_moves(const std::vector<std::pair<QString, QString>> &moves);
 /* A file's stamp now, as the store compares them. */
 QString snurra_store_stamp(const QString &path);
 /* A folder's listing as last read: its tunes, and each folder under it

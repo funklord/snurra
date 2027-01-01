@@ -4947,6 +4947,37 @@ dragged are the person's and kept as before. Tested in
 `the_name_keeps_its_room_beside_many_columns` (without the share, it
 fails: 809 px of columns in 630).
 
+**A tune moved or renamed is known again (2027-01-01)** {#moved-tunes}
+
+rekordbox, Serato and Traktor each have a "relocate lost files", asked for
+and answered by hand. Here what is kept of a tune is kept by its path, so a
+library sorted into folders lost every hot cue, mark, bar set by hand, grid
+and lyric, and its playlists named files that were gone, with nothing said.
+Now it is by itself (`moved.h`): a tune the store has never seen, as large
+and as last changed at the same millisecond as one gone from where it was,
+is that one. Both go with a file moved, renamed, or copied with its times.
+
+- **Looked for as a folder is listed**, before the tunes' tags are read, in
+  one pass over all that came: 10,000 under a renamed folder in 7.4 s, 16 ms
+  where nothing has moved, neither on the window's thread.
+- **Copied to the new path, nothing taken from the old**, so that a disk
+  that comes back has its own: cues, marks, bars, beats, parts, lyrics, the
+  scans, and the genre, stars and colour beside it. What the new path has of
+  its own stands; on a path the tune has been at before it is older, and
+  gives way.
+- **No playlist or set is rewritten**: a name not there is looked up as the
+  list is read, along every move since. Written again, by a change to it, it
+  has the new one.
+- **Several as large and as old as each other** -- one tune in two places --
+  are told apart by their names, or not at all, which the log says.
+- Landmarks learnt (#known-tunes) and what Discogs says (#genre-said) are
+  found by the old path; stems by their sound, as before.
+
+Not found: a tune whose tags were written as well as it was moved, or one put
+on a disk that keeps times more coarsely (a FAT stick), which is
+another size or time. Tested in
+`a_tune_moved_and_renamed_keeps_what_is_known_of_it`.
+
 **Folders of playlists (2026-12-25)** {#playlist-folders}
 Status:  settled 2026-12-25
 Decides: playlist-folders
@@ -8635,13 +8666,11 @@ tag is the strongest sign, and is never written over.
 spellings; 1,354 have both a tag it knows and a kept grid. From the grid
 alone -- a tempo and the beat's clarity; syncopation comes as the scan
 reads each again -- it named 2: **a tempo cannot tell house from techno,
-disco or dance pop**, and its "likeliest" was a coin toss. So it waits for
-more heard, in two steps, **not yet built**: the full scan's properties
-(the bass's share, brightness, the hats' busyness, the kick on the beat,
-the dynamics, besides syncopation and the voice), and the collection's own
-tagged tunes as examples -- a tune weighed against its nearest tagged
-neighbours in those, the taxonomy giving the names and the subgenres. Not
-shown in the browser until it says something.
+disco or dance pop**, and its "likeliest" was a coin toss. So the grid
+alone names nothing in the browser: what is heard is named by what was
+taught (below), and what is said of a tune by Discogs (#genre-said). Its
+own tagged tunes as examples, the other way thought of, were not used:
+their tags are not to be gone by.
 
 **By hand meanwhile** (the holder, 2026-12-18: "Genre can stay in the
 browser, not filled in or manually filled in. But I want our detector to

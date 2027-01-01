@@ -174,7 +174,8 @@ QSqlDatabase connection() {
 	                          "CREATE TABLE IF NOT EXISTS tags (path TEXT PRIMARY KEY, stamp TEXT NOT NULL, version INTEGER NOT NULL, data TEXT NOT NULL)",
 	                          "CREATE TABLE IF NOT EXISTS scans (path TEXT PRIMARY KEY, stamp TEXT NOT NULL, data TEXT NOT NULL)",
 	                          "CREATE TABLE IF NOT EXISTS shown (path TEXT PRIMARY KEY, version INTEGER NOT NULL, data TEXT NOT NULL)",
-	                          "CREATE TABLE IF NOT EXISTS listings (folder TEXT PRIMARY KEY, data TEXT NOT NULL)" })
+	                          "CREATE TABLE IF NOT EXISTS listings (folder TEXT PRIMARY KEY, data TEXT NOT NULL)",
+	                          "CREATE TABLE IF NOT EXISTS moved (path TEXT PRIMARY KEY, now TEXT NOT NULL)" })
 		if (!query.exec(QLatin1String(said))) qCWarning(store_log, "%s: %s", said, qUtf8Printable(query.lastError().text()));
 	return made;
 }
@@ -288,6 +289,70 @@ void snurra_store_tags(const QString &path, const snurra_tags &tags) {
 #else
 	(void)path;
 	(void)tags;
+#endif
+}
+
+QHash<QString, QString> snurra_stored_stamps() {
+	QHash<QString, QString> stamps;
+#ifdef SNURRA_STORE
+	QSqlDatabase db = connection();
+	if (!db.isOpen()) return stamps;
+	QSqlQuery query(db);
+	query.setForwardOnly(true);
+	if (!query.exec(QStringLiteral("SELECT path, stamp FROM tags"))) {
+		qCWarning(store_log, "the tunes seen before could not be read: %s", qUtf8Printable(query.lastError().text()));
+		return stamps;
+	}
+	while (query.next()) stamps.insert(query.value(0).toString(), query.value(1).toString());
+#endif
+	return stamps;
+}
+
+QHash<QString, QString> snurra_stored_moves() {
+	QHash<QString, QString> moves;
+#ifdef SNURRA_STORE
+	/* A program that reads a playlist and keeps nothing gets no store for it. */
+	if (!QFileInfo::exists(store_folder() + QStringLiteral("/snurra.db"))) return moves;
+	QSqlDatabase db = connection();
+	if (!db.isOpen()) return moves;
+	QSqlQuery query(db);
+	query.setForwardOnly(true);
+	if (!query.exec(QStringLiteral("SELECT path, now FROM moved"))) {
+		qCWarning(store_log, "the tunes that have moved could not be read: %s", qUtf8Printable(query.lastError().text()));
+		return moves;
+	}
+	while (query.next()) moves.insert(query.value(0).toString(), query.value(1).toString());
+#endif
+	return moves;
+}
+
+void snurra_store_moves(const std::vector<std::pair<QString, QString>> &moves) {
+#ifdef SNURRA_STORE
+	QSqlDatabase db = connection();
+	if (moves.empty() || !db.isOpen()) return;
+	const bool together = db.transaction();
+	/* Its tags go with it, as by them it is seen that one has gone; what
+	 * was found and shown of it is copied, for one that comes back. */
+	struct step_t {
+		const char *said;
+		bool was, now;
+	};
+	for (const auto &[was, now] : moves) {
+		for (const step_t &step : { step_t{ "UPDATE OR REPLACE tags SET path = :now WHERE path = :was", true, true },
+		                            step_t{ "INSERT OR REPLACE INTO scans (path, stamp, data) SELECT :now, stamp, data FROM scans WHERE path = :was", true, true },
+		                            step_t{ "INSERT OR REPLACE INTO shown (path, version, data) SELECT :now, version, data FROM shown WHERE path = :was", true, true },
+		                            step_t{ "DELETE FROM moved WHERE path = :now", false, true },
+		                            step_t{ "INSERT OR REPLACE INTO moved (path, now) VALUES (:was, :now)", true, true } }) {
+			QSqlQuery query(db);
+			query.prepare(QLatin1String(step.said));
+			if (step.was) query.bindValue(QStringLiteral(":was"), was);
+			if (step.now) query.bindValue(QStringLiteral(":now"), now);
+			if (!query.exec()) qCWarning(store_log, "that %s is now %s was not kept: %s", qUtf8Printable(was), qUtf8Printable(now), qUtf8Printable(query.lastError().text()));
+		}
+	}
+	if (together && !db.commit()) qCWarning(store_log, "where %zu tunes have moved was not kept: %s", moves.size(), qUtf8Printable(db.lastError().text()));
+#else
+	(void)moves;
 #endif
 }
 

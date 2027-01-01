@@ -2,6 +2,7 @@
 #include "snurra/beats.h"
 #include "snurra/name_order.h"
 #include "snurra/live_input.h"
+#include "snurra/moved.h"
 #include "snurra/names.h"
 #include "snurra/set_file.h"
 
@@ -1079,8 +1080,8 @@ QStringList snurra_playlist(const QString &path, int most) {
 	for (const QString &entry : numbered) {
 		if (int(entries.size()) >= most) break;
 		QString name = entry;
-		if (name.startsWith(QLatin1String("file://"), Qt::CaseInsensitive)) name = QUrl(name).toLocalFile();
-		else if (!snurra_is_url(name)) name = QDir::cleanPath(beside.absoluteFilePath(name));
+		if (name.startsWith(QLatin1String("file://"), Qt::CaseInsensitive)) name = snurra_moved_to(QUrl(name).toLocalFile());
+		else if (!snurra_is_url(name)) name = snurra_moved_to(QDir::cleanPath(beside.absoluteFilePath(name)));
 		if (!snurra_is_url(name) && snurra_is_playlist(name)) continue;
 		/* The same file again straight after itself is one entry: hydra
 		 * writes a saved mix's tracklist as the mix once a track, each

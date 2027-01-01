@@ -23,6 +23,7 @@
 #include "snurra/beats.h"
 #include "snurra/beside.h"
 #include "snurra/clock.h"
+#include "snurra/moved.h"
 #include "snurra/source.h"
 #include "snurra/app_state.h"
 
@@ -412,6 +413,9 @@ bool snurra_known_tunes::knows(const QString &path) {
 	const std::shared_ptr<const index_t> all = index();
 	const auto it = all->by_path.constFind(QFileInfo(path).absoluteFilePath());
 	if (it != all->by_path.constEnd() && all->tunes[size_t(*it)].stamp == stamp) return true;
+	/* Learnt where it was before it moved (moved.h): found as it is now. */
+	if (const QString was = snurra_moved_from(QFileInfo(path).absoluteFilePath()); !was.isEmpty())
+		if (const auto there = all->by_path.constFind(was); there != all->by_path.constEnd() && all->tunes[size_t(*there)].stamp == stamp) return true;
 	learnt_t learnt;
 	return read_learnt(loose(path), learnt, false) && learnt.stamp == stamp;
 }
@@ -1003,7 +1007,7 @@ std::vector<snurra_known_tunes::found_t> snurra_known_tunes::find_in(const index
 	for (const fit_t &one : told) {
 		const index_t::tune_t &tune = all.tunes[size_t(one.tune)];
 		found_t is;
-		is.path = tune.path;
+		is.path = snurra_moved_to(tune.path);
 		is.tempo = one.tempo;
 		is.pitch = one.pitch;
 		is.at_s = (one.at + (double(mono.size()) / HOP - middle) * one.tempo) * HOP / RATE;
