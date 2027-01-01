@@ -1,3 +1,19 @@
+snurra (0.61) unstable; urgency=medium
+
+  * The mix is broadcast to an Icecast server, by the decks' "air" button:
+    in MP3, Opus, AAC or FLAC, with the tune that plays told to the
+    listeners. One that is lost is come back to by itself.
+  * Genres: what Discogs says of a tune is shown over its file's tag, once
+    it has been looked up (--import-genres); and the genre heard is named
+    for a third more tunes, as often right, taught by Discogs.
+  * The year a tune sounds like is nearer: half are within five years of
+    when it came out, where it was seven. Old tunes were heard far too new.
+  * A phone can leave the hosts it joined, and tells them so; and it can
+    join by another app on it that has joined already.
+  * The tips of SYNC and the filter say what a finger does, too.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Fri, 01 Jan 2027 12:08:23 +0100
+
 snurra (0.60) unstable; urgency=medium
 
   * A button held for its menu is not pressed as well: SYNC held to choose

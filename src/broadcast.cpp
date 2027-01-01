@@ -3,12 +3,16 @@
  */
 #include "snurra/broadcast.h"
 
+#include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QLoggingCategory>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QSaveFile>
 #include <QSettings>
+#include <QStandardPaths>
 #include <QStringList>
 #include <QUrl>
 #include <QUrlQuery>
@@ -64,6 +68,35 @@ QString said_by_ffmpeg(int code) {
 	av_strerror(code, text, sizeof text);
 	return QString::fromUtf8(text);
 }
+
+#ifdef Q_OS_ANDROID
+/* Whom the phone trusts, as the one file FFmpeg's OpenSSL wants: it knows
+ * no place of its own to look on Android, and refused every server. Made
+ * once a run, so that an update of the phone's is followed. */
+QByteArray phones_authorities() {
+	static const QByteArray made = [] {
+		const QString path = QDir(QStandardPaths::writableLocation(QStandardPaths::CacheLocation)).filePath(QStringLiteral("authorities.pem"));
+		QSaveFile file(path);
+		int count = 0;
+		if (!QDir().mkpath(QFileInfo(path).path()) || !file.open(QIODevice::WriteOnly)) return QByteArray();
+		/* Updated apart from the system since Android 14, and there first. */
+		for (const char *where : { "/apex/com.android.conscrypt/cacerts", "/system/etc/security/cacerts" }) {
+			if (count) break;
+			for (const QFileInfo &one : QDir(QLatin1String(where)).entryInfoList(QDir::Files)) {
+				QFile certificate(one.filePath());
+				if (!certificate.open(QIODevice::ReadOnly)) continue;
+				file.write(certificate.readAll() + "\n");
+				++count;
+			}
+		}
+		const bool whole = count && file.commit();
+		if (whole) qCInfo(broadcast_log, "%d authorities of the phone's for https", count);
+		else qCWarning(broadcast_log, "the phone's authorities cannot be read: no https server will be trusted");
+		return whole ? QFile::encodeName(path) : QByteArray();
+	}();
+	return made;
+}
+#endif
 
 const QString GROUP = QStringLiteral("broadcast/");
 
@@ -244,7 +277,12 @@ struct snurra_broadcast::sender {
 		av_dict_set(&options, "content_type", as->type, 0);
 		av_dict_set(&options, "headers", headers.constData(), 0);
 		av_dict_set(&options, "user_agent", "snurra", 0);
-		if (to.tls) av_dict_set(&options, "tls_verify", "1", 0);
+		if (to.tls) {
+			av_dict_set(&options, "tls_verify", "1", 0);
+#ifdef Q_OS_ANDROID
+			av_dict_set(&options, "ca_file", phones_authorities().constData(), 0);
+#endif
+		}
 		code = avio_open2(&format->pb, url.constData(), AVIO_FLAG_WRITE, &format->interrupt_callback, &options);
 		av_dict_free(&options);
 		if (code < 0) return fail("the server", code);
