@@ -44,6 +44,11 @@ public:
 	void set_behind(behind_t behind);
 	bool words_shown() const { return m_words; }
 	void set_words_shown(bool shown);
+	/* Each word thrown on the screen as it is sung, a syllable at a time,
+	 * as large and as tilted as it is sung hard, every voice at once
+	 * (project.md #lyric-hits); or a line at a time, its words lit. */
+	bool words_hit() const { return m_hits; }
+	void set_words_hit(bool on);
 
 	/* Lyrics made for `paths`, one after another; `quietly`, a failure is
 	 * only logged (a track loaded) rather than said in a box. */
@@ -96,12 +101,13 @@ private:
 	void hear_sound();
 	void paint_moving(QPainter &painter);
 	void paint_words(QPainter &painter, bool over_video);
+	void paint_hits(QPainter &painter, bool over_video);
 	void full_screen_on(int screen);
 
 	std::function<QList<snurra_tile *>()> m_tiles;
 	QTimer *m_timer = nullptr;
 	behind_t m_behind = video_else_moving;
-	bool m_words = true;
+	bool m_words = true, m_hits = true;
 	/* What is followed now. */
 	QPointer<snurra_tile> m_tile;
 	QString m_source;

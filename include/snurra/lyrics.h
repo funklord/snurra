@@ -22,10 +22,19 @@
  * read too, its cues as lines.
  */
 
+/* One push of the voice within a word (lyric_hits.h): when, how hard from
+ * 0 to 1, and the letter it begins at -- a syllable's first. */
+struct snurra_lyric_hit {
+	int64_t at_us = 0;
+	float strength = 0;
+	int letter = 0;
+};
+
 struct snurra_lyric_word {
 	int64_t start_us = 0;
 	int64_t end_us = 0;
 	QString text;
+	std::vector<snurra_lyric_hit> hits = {};
 };
 
 struct snurra_lyric_line {
@@ -33,21 +42,25 @@ struct snurra_lyric_line {
 	int64_t end_us = 0;   /* until the next line where nothing says */
 	std::vector<snurra_lyric_word> words;   /* none: the line is untimed within */
 	QString text;
+	int voice = 0;   /* who sings it, by its place in snurra_lyrics::voices */
 };
 
 struct snurra_lyrics {
-	std::vector<snurra_lyric_line> lines;
+	std::vector<snurra_lyric_line> lines;   /* of every voice, by their starts */
+	/* Their names, "lead" first; none, one voice alone. Each sings its own
+	 * lines, at the same time as the others. */
+	QStringList voices = {};
 	bool empty() const { return lines.empty(); }
 	/* The line sung at `us`: from its start to its end, and on through a
-	 * gap of under two seconds to the next; -1 between lines. */
-	int line_at(int64_t us) const;
+	 * gap of under two seconds to the next; -1 between lines. One voice's. */
+	int line_at(int64_t us, int voice = 0) const;
 	/* The line coming next after `us`, -1 for none. */
-	int line_after(int64_t us) const;
+	int line_after(int64_t us, int voice = 0) const;
 };
 
 /* An LRC file's lines: [mm:ss.xx] before a line (several before one line
- * mean it is sung at each), <mm:ss.xx> before a word, [offset:ms] moving
- * them all; an empty timed line ends the one before. Tags of other kinds
+ * mean it is sung at each), <mm:ss.xx> before a word, [bg:...] the words of
+ * the voices behind, [offset:ms] moving them all; an empty timed line ends the one before. Tags of other kinds
  * ([ar:], [ti:]) skipped. UTF-8, else Windows-1252. */
 snurra_lyrics snurra_read_lrc(const QByteArray &data);
 /* As enhanced LRC, each word timed and a line's end given as a time after

@@ -224,6 +224,7 @@ snurra_lyrics snurra_moved(snurra_lyrics lyrics, double by_s) {
 		for (snurra_lyric_word &word : line.words) {
 			move(word.start_us);
 			move(word.end_us);
+			for (snurra_lyric_hit &hit : word.hits) move(hit.at_us);
 		}
 	}
 	return lyrics;

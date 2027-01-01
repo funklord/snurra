@@ -666,10 +666,11 @@ void embed_test::the_screen_shows_the_line_sung_by_the_deck_heard_most() {
 	{
 		QFile file(path);
 		QVERIFY(file.open(QIODevice::WriteOnly));
-		file.write(make_wav_of(48000 * 12, [](int i) { return int(8000 * std::sin(2 * M_PI * 110 * i / 48000.0)); }));
+		file.write(make_wav_of(48000 * 30, [](int i) { return int(8000 * std::sin(2 * M_PI * 110 * i / 48000.0)); }));
 		QFile lyrics(dir.filePath(QStringLiteral("song.lrc")));
 		QVERIFY(lyrics.open(QIODevice::WriteOnly));
-		lyrics.write("[ti:A test]\n[00:00.00]<00:00.00>one <00:00.80>two <00:01.60>three <00:02.40>\n[00:03.50]second line\n");
+		lyrics.write("[ti:A test]\n[00:00.00]<00:00.00>one <00:00.80>two <00:01.60>three <00:02.40>\n[00:03.50]second line\n"
+		             "[00:05.50]<00:05.50>hold <00:05.90>everybody <00:28.00>\n[bg:<00:05.70>ooh <00:06.10>yeah <00:28.00>]\n");
 	}
 	auto clean = qScopeGuard(forget_screens_looks);
 	snurra_dj dj;
@@ -693,6 +694,28 @@ void embed_test::the_screen_shows_the_line_sung_by_the_deck_heard_most() {
 	QTRY_COMPARE_WITH_TIMEOUT(screen->line_shown(), QStringLiteral("one two three"), 5000);
 	QTRY_COMPARE_WITH_TIMEOUT(screen->words_lit(), 3, 5000);
 	QTRY_COMPARE_WITH_TIMEOUT(screen->line_shown(), QStringLiteral("second line"), 8000);
+	/* The voices behind sing while the lead does (lyric_hits.h): both are
+	 * there at once, the lead in the middle and they above it. */
+	screen->set_behind(snurra_screen::black);
+	QVERIFY(screen->words_hit());
+	QImage seen;
+	auto lit_between = [&](double from, double to) {
+		int lit = 0;
+		for (int y = int(from * seen.height()); y < int(to * seen.height()); y += 2)
+			for (int x = 0; x < seen.width(); x += 2) lit += qGray(seen.pixel(x, y)) > 150;
+		return lit;
+	};
+	if (const QString to = qEnvironmentVariable("SNURRA_TEST_PICTURES"); !to.isEmpty()) {
+		QTRY_COMPARE_WITH_TIMEOUT(screen->line_shown(), QStringLiteral("hold everybody"), 5000);
+		for (int i = 0; i < 30; ++i) {
+			screen->look();
+			QVERIFY(screen->grab().save(QStringLiteral("%1/hit-%2.png").arg(to).arg(i, 2, 10, QLatin1Char('0'))));
+			QTest::qWait(40);
+		}
+	}
+	QTRY_VERIFY_WITH_TIMEOUT((screen->look(), seen = screen->grab().toImage(), lit_between(0.1, 0.3) > 20 && lit_between(0.4, 0.6) > 100), 10000);
+	QCOMPARE(screen->line_shown(), QStringLiteral("hold everybody"));
+
 	/* Drawn over each background without fault. */
 	for (snurra_screen::behind_t behind : { snurra_screen::moving, snurra_screen::black, snurra_screen::video_else_moving }) {
 		screen->set_behind(behind);
@@ -944,9 +967,10 @@ void embed_test::lyrics_are_made_from_the_vocals_whisper_hears() {
 	const QString track = dir.filePath(QStringLiteral("sung.flac"));
 	QVERIFY(encode({ "-f", "lavfi", "-i", "sine=f=440:d=6", "-c:a", "flac", track }));
 	QVERIFY(QDir(dir.path()).mkpath(QStringLiteral("made")));
-	/* The vocals alone a different length, so the one taken out is known. */
-	for (const char *name : { "drums", "bass", "other", "vocals" })
-		QVERIFY(encode({ "-f", "lavfi", "-i", QStringLiteral("sine=f=440:d=%1").arg(qstrcmp(name, "vocals") == 0 ? 3 : 6), "-c:a", "flac",
+	/* The vocals alone a different length, so the one taken out is known;
+	 * the drums the rest of the tune, which the four have to add up to. */
+	for (const auto &[name, part] : { std::pair("drums", "if(lt(t,3),0.48,0.98)"), std::pair("bass", "0.01"), std::pair("other", "0.01"), std::pair("vocals", "0.5") })
+		QVERIFY(encode({ "-f", "lavfi", "-i", QStringLiteral("sine=f=440:d=%1,aeval=exprs=val(0)*%2").arg(qstrcmp(name, "vocals") == 0 ? 3 : 6).arg(QString::fromLatin1(part).replace(QLatin1Char(','), QLatin1String("\\,"))), "-c:a", "flac",
 		                 dir.filePath(QStringLiteral("made/%1.flac").arg(QLatin1String(name))) }));
 	auto script = [&](const QString &name, const QString &body) {
 		const QString at = dir.filePath(name);
@@ -1028,10 +1052,10 @@ void embed_test::lyrics_are_made_from_the_vocals_whisper_hears() {
 		QCOMPARE(lrc.readLine().trimmed(), QByteArray("[re:snurra lyrics 2]"));
 	}
 	/* The catchiness meter's voice, heard in the stems made: the vocals
-	 * three seconds of the same tone where the others are six, so 3 of
-	 * 21 parts of the energy. */
+	 * half the tone for three seconds, the drums 0.48 of it then and 0.98
+	 * for three more: 0.75 of 4.32 parts of the energy. */
 	QTRY_VERIFY_WITH_TIMEOUT(snurra_cached_voice(track) >= 0, 10000);
-	QVERIFY2(std::abs(snurra_cached_voice(track) - 3.0 / 21) < 0.02, qPrintable(QString::number(snurra_cached_voice(track))));
+	QVERIFY2(std::abs(snurra_cached_voice(track) - 0.75 / 4.32) < 0.02, qPrintable(QString::number(snurra_cached_voice(track))));
 	snurra_beat_grid read{ 24000, 0, 12, 48000 };
 	read.repeat = 0.5f;
 	read.hook = 0.5f;

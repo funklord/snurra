@@ -7642,6 +7642,35 @@ size and time). An empty timed line ends the one before; a line is held
 through a gap of under two seconds, so the screen does not blink between
 lines.
 
+**Words that hit, and voices at once** {#lyric-hits} (`lyric_hits.h`; the
+holder, 2027-01-01: "We want multiple lyrics to be active simultanously
+(like front singer and simultaneious chorus/backing) and their sub word
+hits and intensity to be encoded alongside the words. We should be able to
+present them as impacful scaled/rotated hits on the screen, not just plain
+karaoke"). A line is of a voice, and each voice sings its own; a word has
+hits: when, how hard (0 to 1), and the letter it begins at. In the form the
+notes hold, a word is `("music" 12.3 13 (0 12.3 0.9) (2 12.6 0.4))`; in an
+`.lrc`, the voices behind are `[bg:<12.90>ooh <13.40>]`, as others write them.
+- **The voices**: what stands in round brackets in lyrics is sung by others,
+  and is the voice "backing", at the same time as the lead. Two singers in
+  one stem, neither in brackets, are still one: telling them apart by sound
+  is not done.
+- **The hits** are heard in the vocals stem: where its level rises 5 dB
+  within 60 ms, at least 90 ms apart and within 26 dB of its loud; as hard
+  as it gets, against how loud its hardest get. Each falls to a syllable
+  of the word sung then, by its vowels, and those left over to its last --
+  a note held and pushed again. A line with no times within has its words
+  spread by syllables, each drawn to a hit near it. With no stems they are
+  spread so and as hard as spoken.
+- Heard when a tune's lyrics are first judged or shown, in a few seconds,
+  kept as `.hits` beside the lyrics in the cache and in its notes.
+- **On the screen** a word is not there until it is sung; it comes down from
+  nearly twice its size and off level, by how hard it is sung, and settles
+  in a fifth of a second; the next syllable comes with its own hit. Hard
+  words stand larger. The voices behind are smaller, tilted, above and
+  below, in their own colours. "Each word thrown in as it is sung" in its
+  menu (`screen/words_as`) turns back to lines with their words lit.
+
 **Making them** (`lyrics_maker.h`, part LYRICS): the vocals alone --
 the stem Demucs makes, the track separated first where it has no stems,
 and kept as stems are -- taken out by ffmpeg as 16 kHz mono (Whisper

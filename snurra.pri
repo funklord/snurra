@@ -158,6 +158,7 @@ SOURCES += \
     $$SNURRA_ROOT/src/subtitles.cpp \
     $$SNURRA_ROOT/src/lyrics.cpp \
     $$SNURRA_ROOT/src/lyric_fit.cpp \
+    $$SNURRA_ROOT/src/lyric_hits.cpp \
     $$SNURRA_ROOT/src/hot_cues.cpp \
     $$SNURRA_ROOT/src/in_window.cpp \
     $$SNURRA_ROOT/src/scan.cpp \

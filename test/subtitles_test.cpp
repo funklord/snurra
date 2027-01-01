@@ -17,7 +17,9 @@
 #include "snurra/deck.h"
 #include "snurra/embed.h"
 #include "snurra/lyric_fit.h"
+#include "snurra/lyric_hits.h"
 #include "snurra/lyrics.h"
+#include "snurra/source.h"
 #include "snurra/node.h"
 #include "snurra/subtitles.h"
 #include "snurra/wire.h"
@@ -73,6 +75,8 @@ private slots:
 	void a_hosts_subtitle_file_comes_first_for_its_bytes();
 	void lrc_lines_and_words_read_as_people_write_them();
 	void lyrics_written_read_back_the_same();
+	void voices_sing_at_once_and_words_have_their_hits();
+	void hits_are_heard_where_a_voice_pushes();
 	void whispers_lines_are_lyrics_and_its_doubts_are_not();
 	void only_what_is_sung_is_kept_of_what_whisper_heard();
 	void lyrics_beside_a_track_come_before_those_made();
@@ -589,6 +593,132 @@ void subtitles_test::lyrics_written_read_back_the_same() {
 			QCOMPARE(read.lines[i].words[w].end_us, made.lines[i].words[w].end_us);
 		}
 	}
+}
+
+/*
+ * More than one voice at a time, and each word with the hits it is sung
+ * with (lyric_hits.h; the holder, 2027-01-01: "front singer and
+ * simultaneous chorus/backing ... sub word hits and intensity"): what
+ * stands in brackets is a voice of its own, sung meanwhile; a syllable
+ * begins at each hit; and all of it is the same once written and read.
+ */
+void subtitles_test::voices_sing_at_once_and_words_have_their_hits() {
+	QCOMPARE(snurra_syllables_of(QStringLiteral("stand")), (std::vector<int>{ 0 }));
+	QCOMPARE(snurra_syllables_of(QStringLiteral("love")), (std::vector<int>{ 0 }));
+	QCOMPARE(snurra_syllables_of(QStringLiteral("music")), (std::vector<int>{ 0, 2 }));
+	QCOMPARE(snurra_syllables_of(QStringLiteral("everybody")).size(), size_t(5));
+	QCOMPARE(snurra_syllables_of(QStringLiteral("tsk")), (std::vector<int>{ 0 }));
+	QCOMPARE(snurra_syllables_of(QString()), (std::vector<int>{ 0 }));
+
+	const snurra_lyrics whole = snurra_read_lrc("[00:10.00]<00:10.00>feel <00:10.50>the <00:10.80>music <00:11.60>(ooh <00:12.00>yeah) <00:13.00>\n"
+	                                            "[00:14.00](all night)\n[00:16.00]no brackets here\n");
+	snurra_lyrics split = snurra_split_voices(whole);
+	QCOMPARE(split.voices, (QStringList{ QStringLiteral("lead"), QStringLiteral("backing") }));
+	QCOMPARE(split.lines.size(), size_t(4));
+	QCOMPARE(split.lines[0].text, QStringLiteral("feel the music"));
+	QCOMPARE(split.lines[1].text, QStringLiteral("ooh yeah"));
+	QCOMPARE(split.lines[1].voice, 1);
+	QCOMPARE(split.lines[1].start_us, int64_t(11600000));
+	QCOMPARE(split.lines[2].text, QStringLiteral("all night"));
+	QCOMPARE(split.lines[2].voice, 1);
+
+	const std::vector<snurra_attack> attacks{ { 10020000, 0.9f }, { 10800000, 1.0f }, { 11200000, 0.5f }, { 11610000, 0.3f }, { 12010000, 0.4f }, { 12500000, 0.6f } };
+	snurra_place_hits(split, attacks);
+	const snurra_lyric_word &music = split.lines[0].words[2];
+	QCOMPARE(music.hits.size(), size_t(2));
+	QCOMPARE(music.hits[0].letter, 0);
+	QCOMPARE(music.hits[1].letter, 2);
+	QCOMPARE(music.hits[1].at_us, int64_t(11200000));
+	QCOMPARE(music.hits[1].strength, 0.5f);
+	/* Held and pushed again: one syllable, two hits. */
+	QCOMPARE(split.lines[1].words[1].hits.size(), size_t(2));
+	QCOMPARE(split.lines[1].words[1].hits[1].letter, 0);
+	/* A word nobody pushes still begins, softly. */
+	QCOMPARE(split.lines[0].words[1].hits.size(), size_t(1));
+	QCOMPARE(split.lines[0].words[1].hits[0].at_us, int64_t(10500000));
+	/* A line with no words' times has them now, in order and within it. */
+	const snurra_lyric_line &last = split.lines[3];
+	QCOMPARE(last.words.size(), size_t(3));
+	for (size_t i = 0; i < last.words.size(); ++i) {
+		QVERIFY(!last.words[i].hits.empty());
+		QVERIFY(last.words[i].start_us >= last.start_us && last.words[i].start_us < last.end_us);
+		if (i) QVERIFY(last.words[i].start_us > last.words[i - 1].start_us);
+	}
+
+	/* With none heard, no slower than spoken, however long it is held. */
+	snurra_lyrics held;
+	held.lines.push_back({ 1000000, 21000000, { { 1000000, 21000000, QStringLiteral("music"), {} } }, QStringLiteral("music") });
+	snurra_place_hits(held, {});
+	QCOMPARE(held.lines[0].words[0].hits.size(), size_t(2));
+	QVERIFY(held.lines[0].words[0].hits[1].at_us <= 1300000);
+
+	/* The others sing while the lead does. */
+	snurra_lyrics both;
+	both.voices = { QStringLiteral("lead"), QStringLiteral("backing") };
+	both.lines.push_back({ 1000000, 5000000, { { 1000000, 5000000, QStringLiteral("hold"), { { 1000000, 1, 0 } } } }, QStringLiteral("hold") });
+	both.lines.push_back({ 2000000, 3000000, { { 2000000, 3000000, QStringLiteral("ooh"), { { 2000000, 0.25f, 0 } } } }, QStringLiteral("ooh"), 1 });
+	both.lines.push_back({ 6000000, 7000000, { { 6000000, 7000000, QStringLiteral("on"), {} } }, QStringLiteral("on") });
+	QCOMPARE(both.line_at(2500000), 0);
+	QCOMPARE(both.line_at(2500000, 1), 1);
+	QCOMPARE(both.line_after(1500000), 2);
+	QCOMPARE(both.line_at(4900000), 0);
+	/* As an .lrc others can read: the voice behind in its own form. */
+	const snurra_lyrics shared = snurra_read_lrc(snurra_write_lrc(both));
+	QCOMPARE(shared.lines.size(), size_t(3));
+	QCOMPARE(shared.lines[1].voice, 1);
+	QCOMPARE(shared.lines[1].text, QStringLiteral("ooh"));
+	QCOMPARE(shared.lines[1].start_us, int64_t(2000000));
+	QCOMPARE(shared.lines[0].end_us, int64_t(5000000));
+
+	for (const snurra_lyrics &one : { split, both }) {
+		const QByteArray written = snurra_write_form(snurra_lyrics_form(one, QStringLiteral("mark")));
+		snurra_form form;
+		QString why, of;
+		snurra_lyrics read;
+		QVERIFY2(snurra_read_form(written, form, why), qPrintable(why));
+		QVERIFY(snurra_lyrics_of_form(form, read, &of));
+		QCOMPARE(of, QStringLiteral("mark"));
+		QCOMPARE(read.voices, one.voices);
+		QCOMPARE(snurra_write_form(snurra_lyrics_form(read, of)), written);
+		QCOMPARE(read.lines.size(), one.lines.size());
+		for (size_t i = 0; i < read.lines.size(); ++i) QCOMPARE(read.lines[i].text, one.lines[i].text);
+	}
+	/* From a file anybody may have made. */
+	snurra_form odd;
+	QString why;
+	snurra_lyrics none;
+	QVERIFY(snurra_read_form("(lyrics (voice \"lead\" (line 1 2 (\"\" 1 2) (\"a\" -5 1e99 (99 nan 7))) (line) (line 3)) (voice))", odd, why));
+	QVERIFY(snurra_lyrics_of_form(odd, none));
+	QCOMPARE(none.lines.size(), size_t(1));
+	QCOMPARE(none.lines[0].words[0].hits[0].letter, 0);
+	QCOMPARE(none.lines[0].words[0].hits[0].strength, 1.0f);
+}
+
+/* Heard in the voice itself: bursts of a tone as a voice pushes, of three
+ * strengths, over what leaks into a vocals stem between them. */
+void subtitles_test::hits_are_heard_where_a_voice_pushes() {
+	QTemporaryDir dir;
+	const QString path = dir.filePath(QStringLiteral("voice.wav"));
+	const double at[] = { 1.0, 1.5, 2.25, 4.0, 4.3 }, loud[] = { 1, 0.5, 0.25, 1, 0.5 };
+	{
+		QFile file(path);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav_of(48000 * 6, [&](int i) {
+			const double t = i / 48000.0;
+			double level = 0.001;
+			for (int k = 0; k < 5; ++k)
+				if (const double ago = t - at[k]; ago >= 0) level = std::max(level, loud[k] * std::min(1.0, ago / 0.015) * std::exp(-ago / 0.08));
+			return int(20000 * level * std::sin(2 * M_PI * 220 * t));
+		}));
+	}
+	const std::unique_ptr<snurra_source> source = snurra_open_source(path, 22050, 0);
+	QVERIFY(source);
+	const std::vector<snurra_attack> attacks = snurra_voice_attacks(*source, 22050);
+	QCOMPARE(attacks.size(), size_t(5));
+	for (size_t k = 0; k < 5; ++k)
+		QVERIFY2(std::abs(double(attacks[k].at_us) / 1e6 - at[k]) < 0.025, qPrintable(QStringLiteral("%1 for %2").arg(double(attacks[k].at_us) / 1e6).arg(at[k])));
+	QVERIFY(attacks[0].strength > attacks[1].strength && attacks[1].strength > attacks[2].strength);
+	QVERIFY(attacks[3].strength > 0.9f);
 }
 
 /* Whisper's JSON, as it wrote it for "Get Up, Stand Up" (2026-12-15),

@@ -22,6 +22,7 @@
 #include "snurra/known_tunes.h"
 #endif
 #include "snurra/lyric_fit.h"
+#include "snurra/lyric_hits.h"
 #include "snurra/lyrics.h"
 #include "snurra/scan_steps.h"
 #ifdef CONFIG_SNURRA_STEMS
@@ -514,6 +515,7 @@ void snurra_scanner::hearing_lyrics() {
 		/* Judged where there is something else to judge by its vocals; and
 		 * written beside it, Whisper's own carrying the voice's own times. */
 		snurra_judge_lyrics(path, [this] { return m_stop.load(); });
+		snurra_hear_hits(path, [this] { return m_stop.load(); });
 		snurra_put_lyrics_beside(path);
 		snurra_scans known = snurra_known_scans(path);
 		snurra_scan_all().run(path, known, SNURRA_SCAN_QUICK, { QStringLiteral("lyrics") }, [&](const QStringList &names) { keep(path, known, names); }, [this] { return m_stop.load(); });

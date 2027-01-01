@@ -13,6 +13,7 @@
 #include <memory>
 
 #include "snurra/lyric_fit.h"
+#include "snurra/lyric_hits.h"
 #include "snurra/lyrics.h"
 #include "snurra/sections.h"
 #include "snurra/source.h"
@@ -263,6 +264,8 @@ bool make_lyrics(const snurra_scan_input &input, QHash<QString, QJsonObject> &ma
 		if (input.stop && input.stop()) return false;
 		snurra_judge_lyrics(input.path, input.stop);
 	}
+	/* Where each word is pushed, in the stems there are (lyric_hits.h). */
+	snurra_hear_hits(input.path, input.stop);
 	return put_lyrics(input.path, made);
 }
 #endif

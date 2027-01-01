@@ -31,6 +31,7 @@
 #include "snurra/clock.h"
 #include "snurra/deck.h"
 #include "snurra/lyric_fit.h"
+#include "snurra/lyric_hits.h"
 #include "snurra/lyrics_maker.h"
 #include "snurra/separate.h"
 #include "snurra/tile.h"
@@ -97,6 +98,7 @@ snurra_screen::snurra_screen(std::function<QList<snurra_tile *>()> tiles, QWidge
 	for (int i = 1; i < 4; ++i)
 		if (behind == QLatin1String(BEHIND_WORDS[i])) m_behind = behind_t(i);
 	m_words = settings().value(QStringLiteral("screen/words")).toString() != QLatin1String("off");
+	m_hits = settings().value(QStringLiteral("screen/words_as")).toString() != QLatin1String("lines");
 	m_bands.assign(BANDS, 0.0f);
 	m_fft.resize(HEARD);
 	m_heard.resize(HEARD);
@@ -160,6 +162,14 @@ void snurra_screen::set_words_shown(bool shown) {
 	QSettings kept = settings();
 	if (shown) kept.remove(QStringLiteral("screen/words"));
 	else kept.setValue(QStringLiteral("screen/words"), QStringLiteral("off"));
+	update();
+}
+
+void snurra_screen::set_words_hit(bool on) {
+	m_hits = on;
+	QSettings kept = settings();
+	if (on) kept.remove(QStringLiteral("screen/words_as"));
+	else kept.setValue(QStringLiteral("screen/words_as"), QStringLiteral("lines"));
 	update();
 }
 
@@ -313,7 +323,9 @@ void snurra_screen::load_lyrics(const QString &source) {
 	m_source = source;
 	m_lyrics = {};
 	if (source.isEmpty()) return;
-	m_lyrics = snurra_lyrics_of(source);
+	m_lyrics = snurra_lyrics_performed(source);
+	/* A hit is a thirtieth of a second late by the usual pictures. */
+	m_timer->setInterval(m_lyrics.empty() ? 33 : 16);
 	qCInfo(screen_log, "%zu lines of lyrics for %s", m_lyrics.lines.size(), qPrintable(source));
 }
 
@@ -385,7 +397,114 @@ void snurra_screen::paint_moving(QPainter &painter) {
 		}
 }
 
+/*
+ * The words as they hit. Each has its place in its line from the start, as
+ * large as it is sung hard, and is not there until it is sung: then it
+ * comes down from nearly twice its size and off level, by how hard, and
+ * settles in a fifth of a second; its later syllables appear with their
+ * own hits, and a note held is pushed again. The lead in the middle, the
+ * voices behind it smaller, tilted, above and below, each in its colour.
+ */
+void snurra_screen::paint_hits(QPainter &painter, bool over_video) {
+	if (!m_words || m_lyrics.empty() || m_at_us < 0) return;
+	const double high = height(), wide = width();
+	const int voices = std::max(1, int(m_lyrics.voices.size()));
+	static const QColor FRESH[] = { QColor(255, 214, 64), QColor(64, 224, 255), QColor(255, 96, 176), QColor(140, 255, 120) };
+	struct placed_t {
+		const snurra_lyric_word *word = nullptr;
+		double size = 1, across = 0;   /* of the line's letters, and in pixels at that */
+		int row = 0;
+	};
+	/* The voices behind first, the lead over them. */
+	for (int v = voices - 1; v >= 0; --v) {
+		const int at = m_lyrics.line_at(m_at_us, v);
+		if (at < 0) continue;
+		const snurra_lyric_line &line = m_lyrics.lines[size_t(at)];
+		QFont font = this->font();
+		font.setBold(true);
+		double pixels = high / (v == 0 ? 6.5 : 13);
+		const double room = wide * (v == 0 ? 0.88 : 0.6);
+		std::vector<placed_t> words;
+		std::vector<double> rows;
+		auto place = [&] {
+			words.clear();
+			rows.assign(1, 0.0);
+			for (const snurra_lyric_word &word : line.words) {
+				if (word.text.isEmpty() || word.hits.empty()) continue;
+				placed_t one{ &word, 1, 0, 0 };
+				float hardest = 0;
+				for (const snurra_lyric_hit &hit : word.hits) hardest = std::max(hardest, hit.strength);
+				one.size = 0.7 + 0.7 * double(hardest);
+				QFont its = font;
+				its.setPixelSize(std::max(6, int(pixels * one.size)));
+				one.across = QFontMetricsF(its).horizontalAdvance(word.text) + 0.3 * pixels;
+				if (rows.back() > 0 && rows.back() + one.across > room) rows.push_back(0);
+				one.row = int(rows.size()) - 1;
+				rows.back() += one.across;
+				words.push_back(one);
+			}
+		};
+		place();
+		for (int tries = 0; tries < 12 && pixels > high / 40 && (rows.size() > 3 || *std::max_element(rows.begin(), rows.end()) > room); ++tries) {
+			pixels *= 0.9;
+			place();
+		}
+		const double row_high = pixels * 1.25, tall = row_high * double(rows.size());
+		/* Over a film low, where subtitles are; else in the middle. */
+		double top = over_video ? high * 0.93 - tall : (high - tall) / 2;
+		double lean = 0;
+		if (v > 0) {
+			const bool above = v % 2 == 1;
+			lean = above ? -5 : 4;
+			top = over_video ? high * 0.5 - tall : above ? high * 0.2 - tall / 2 : high * 0.8 - tall / 2;
+		}
+		painter.save();
+		painter.translate(wide / 2, top + tall / 2);
+		painter.rotate(lean);
+		int row = -1, number = 0;
+		double x = 0;
+		for (const placed_t &one : words) {
+			if (one.row != row) {
+				row = one.row;
+				x = -rows[size_t(row)] / 2;
+			}
+			const double centre = x + one.across / 2;
+			x += one.across;
+			const double side = ++number % 2 ? -1 : 1;
+			const snurra_lyric_word &word = *one.word;
+			if (m_at_us < word.hits.front().at_us) continue;
+			double push = 0, turn = 0, since = 1e9;
+			qsizetype letters = word.text.size();
+			for (const snurra_lyric_hit &hit : word.hits) {
+				if (hit.at_us > m_at_us) {
+					if (hit.letter > 0) letters = std::min<qsizetype>(letters, hit.letter);
+					break;
+				}
+				const double ago = double(m_at_us - hit.at_us) / 1e6;
+				push += double(hit.strength) * std::exp(-ago / 0.09);
+				turn += double(hit.strength) * std::exp(-ago / 0.16);
+				since = std::min(since, ago);
+			}
+			push = std::min(push, 1.2);
+			font.setPixelSize(std::max(6, int(pixels * one.size)));
+			const QFontMetricsF metrics(font);
+			const double scale = 1 + 0.85 * push, glow = std::exp(-since / 0.35);
+			const QColor fresh = FRESH[v % 4], calm(255, 255, 255, v == 0 ? 235 : 190);
+			const auto between = [glow](int a, int b) { return int(a + (b - a) * glow); };
+			const QColor fill(between(calm.red(), fresh.red()), between(calm.green(), fresh.green()), between(calm.blue(), fresh.blue()), between(calm.alpha(), 255));
+			painter.save();
+			painter.translate(centre, (row + 0.5) * row_high - tall / 2 - 0.12 * pixels * push);
+			painter.rotate(side * (2.5 * (one.size - 0.7) + 13 * std::min(turn, 1.2)));
+			painter.scale(scale, scale);
+			outlined(painter, QPointF(-metrics.horizontalAdvance(word.text) / 2, (metrics.ascent() - metrics.descent()) / 2), font, word.text.left(letters), fill);
+			painter.restore();
+		}
+		painter.restore();
+	}
+}
+
 void snurra_screen::paint_words(QPainter &painter, bool over_video) {
+	if (m_hits) return paint_hits(painter, over_video);
 	if (!m_words || m_line < 0) return;
 	const snurra_lyric_line &line = m_lyrics.lines[size_t(m_line)];
 	const double high = height(), wide = width() * 0.9;
@@ -507,6 +626,11 @@ void snurra_screen::contextMenuEvent(QContextMenuEvent *event) {
 	words->setCheckable(true);
 	words->setChecked(m_words);
 	connect(words, &QAction::toggled, this, [this](bool on) { set_words_shown(on); });
+	QAction *hits = menu.addAction(tr("Each word thrown in as it is sung"));
+	hits->setCheckable(true);
+	hits->setChecked(m_hits);
+	hits->setEnabled(m_words);
+	connect(hits, &QAction::toggled, this, [this](bool on) { set_words_hit(on); });
 	menu.addSeparator();
 	QAction *full = !isWindow() ? nullptr : menu.addAction(isFullScreen() ? tr("Back into a window") : tr("Full screen"));
 	if (full) connect(full, &QAction::triggered, this, [this] { mouseDoubleClickEvent(nullptr); });
@@ -546,7 +670,8 @@ void snurra_screen::set_make_on_load(bool on) {
 void snurra_screen::judge(const QString &path, bool then_make) {
 	QPointer<snurra_screen> self(this);
 	QThreadPool::globalInstance()->start([self, path, then_make] {
-		const bool changed = snurra_lyrics_unjudged(path) && snurra_judge_lyrics(path);
+		const bool judged = snurra_lyrics_unjudged(path) && snurra_judge_lyrics(path);
+		const bool changed = snurra_hear_hits(path) || judged;
 		QMetaObject::invokeMethod(QCoreApplication::instance(), [self, path, then_make, changed] {
 			if (!self || !changed) return;
 			if (path == self->m_source) self->load_lyrics(path);
