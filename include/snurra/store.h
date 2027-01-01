@@ -36,6 +36,30 @@ QHash<QString, QString> snurra_stored_moves();
 void snurra_store_moves(const std::vector<std::pair<QString, QString>> &moves);
 /* A file's stamp now, as the store compares them. */
 QString snurra_store_stamp(const QString &path);
+/*
+ * What the tunes' own files say of them (notes.h), kept so that no file is
+ * opened for it twice: as it was in the file of `stamp`; and laid over it
+ * what has come since and is still to be written there, from `due` on.
+ * Kept here it survives snurra ending before it is written.
+ */
+struct snurra_stored_note {
+	QString stamp;
+	QByteArray data, news;   /* JSON; no news, all is in the file */
+	qint64 due = 0;          /* ms since 1970 */
+};
+bool snurra_read_stored_note(const QString &path, snurra_stored_note &note);
+void snurra_store_note(const QString &path, const snurra_stored_note &note);
+/* Those with something to be written by now, the longest waiting first. */
+QStringList snurra_stored_notes_due(qint64 now_ms);
+/*
+ * A file whose notes snurra wrote has another size and time, and is the
+ * same tune: all that is kept of it goes by `was`, "size time" before the
+ * first of them, as long as the file is as snurra left it.
+ */
+void snurra_store_rewritten(const QString &path, const QString &was);
+QString snurra_stamp_before(const QString &path, qint64 size, qint64 time_ms);
+/* Moved, as snurra left it: known at `to` as it was at `from`. */
+void snurra_rewritten_moved(const QString &from, const QString &to);
 /* A folder's listing as last read: its tunes, and each folder under it
  * with the time it was last changed then -- one whose time is the same
  * has the same entries, and need not be read again. */

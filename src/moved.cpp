@@ -167,6 +167,7 @@ int snurra_find_moved(const QStringList &paths) {
 				continue;
 			}
 			const QString was = gone.first();
+			snurra_rewritten_moved(was, path);   /* before its stamp is asked for */
 			taken.insert(was);
 			placed.insert(path);
 			found.push_back({ was, path, before.contains(path) });

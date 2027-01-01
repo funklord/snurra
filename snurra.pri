@@ -91,6 +91,12 @@ android {
         PKGCONFIG += libswscale
         DEFINES += SNURRA_SWSCALE=1
     }
+    # What is known of a tune written in its own tags (notes.h): TagLib,
+    # where the system has it (Debian's libtag-dev); else never offered.
+    packagesExist(taglib) {
+        PKGCONFIG += taglib
+        DEFINES += SNURRA_TAGLIB=1
+    }
 }
 # A film drawn on the graphics card (video_gl.h, CONFIG_SNURRA_VIDEO_GL),
 # where Qt has OpenGL widgets: its planes uploaded, the colour, the
@@ -146,6 +152,8 @@ SOURCES += \
     $$SNURRA_ROOT/src/store.cpp \
     $$SNURRA_ROOT/src/moved.cpp \
     $$SNURRA_ROOT/src/beside.cpp \
+    $$SNURRA_ROOT/src/notes.cpp \
+    $$SNURRA_ROOT/src/sexpr.cpp \
     $$SNURRA_ROOT/src/stretch.cpp \
     $$SNURRA_ROOT/src/subtitles.cpp \
     $$SNURRA_ROOT/src/lyrics.cpp \

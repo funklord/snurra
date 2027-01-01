@@ -1,9 +1,11 @@
 #include "snurra/beat_map.h"
+#include "snurra/beside.h"
 
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonObject>
 #include <QHash>
 #include <QLoggingCategory>
 #include <QMutex>
@@ -361,12 +363,57 @@ QString map_file(const QString &path, int audio_track) {
 	return QFileInfo(snurra_kept_file()).absolutePath() + QStringLiteral("/beat-maps/") + snurra_kept_key(path, audio_track) + QStringLiteral(".txt");
 }
 
+/* As the tune's own file has it: each beat from the one before, in tenths
+ * of a millisecond, and how many times over, "4615*480". */
+QJsonObject json_of(const snurra_beat_map &map, const snurra_beat_grid &grid) {
+	QStringList steps;
+	qint64 before = 0, last = -1;
+	int times = 0;
+	auto say = [&] {
+		if (times > 0) steps << (times > 1 ? QStringLiteral("%1*%2").arg(last).arg(times) : QString::number(last));
+	};
+	for (const double at : map.at) {
+		const qint64 now = std::llround(at * 1e4), step = now - before;
+		before = now;
+		if (step != last) {
+			say();
+			times = 0;
+			last = step;
+		}
+		++times;
+	}
+	say();
+	return { { "version", MAP_VERSION }, { "grid", grid_said(grid) }, { "steady", map.steady }, { "first", map.one }, { "sure", std::round(map.sure * 100) / 100 }, { "steps", steps.join(QLatin1Char(' ')) } };
+}
+
+bool map_of(const QJsonObject &json, const snurra_beat_grid &grid, snurra_beat_map &map) {
+	if (json.value(QLatin1String("version")).toInt() != MAP_VERSION || json.value(QLatin1String("grid")).toString() != grid_said(grid)) return false;
+	map = {};
+	map.steady = json.value(QLatin1String("steady")).toBool();
+	map.one = std::clamp(json.value(QLatin1String("first")).toInt(), 0, 3);
+	map.sure = json.value(QLatin1String("sure")).toDouble();
+	constexpr size_t MOST = 200000;   /* a day's */
+	qint64 at = 0;
+	for (const QString &one : json.value(QLatin1String("steps")).toString().split(QLatin1Char(' '), Qt::SkipEmptyParts)) {
+		const qint64 step = one.section(QLatin1Char('*'), 0, 0).toLongLong();
+		const int times = one.contains(QLatin1Char('*')) ? one.section(QLatin1Char('*'), 1).toInt() : 1;
+		if (times < 1 || map.at.size() + size_t(times) > MOST || (step <= 0 && (times > 1 || !map.at.empty()))) return false;
+		for (int i = 0; i < times; ++i) map.at.push_back(double(at += step) / 1e4);
+	}
+	return !map.at.empty();
+}
+
 QString ones_file() { return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/snurra/bars.ini"); }
 }
 
 bool snurra_cached_beat_map(const QString &path, int audio_track, const snurra_beat_grid &grid, snurra_beat_map &map) {
 	QFile file(map_file(path, audio_track));
-	if (!file.open(QIODevice::ReadOnly)) return false;
+	if (!file.open(QIODevice::ReadOnly)) {
+		/* None made here: the one its own file has, where it has one. */
+		if (audio_track >= 0 || !map_of(snurra_read_beat_map_beside(path), grid, map)) return false;
+		snurra_cache_beat_map(path, audio_track, grid, map);
+		return true;
+	}
 	const QList<QByteArray> lines = file.read(4 << 20).split('\n');
 	if (lines.size() < 4 || lines[0] != "v" + QByteArray::number(MAP_VERSION) + ' ' + grid_said(grid).toLatin1() || lines[1] != snurra_kept_stamp(path).toUtf8()) return false;
 	const QList<QByteArray> head = lines[2].split(' ');
@@ -400,10 +447,12 @@ void snurra_cache_beat_map(const QString &path, int audio_track, const snurra_be
 	out += '\n';
 	QSaveFile file(name);
 	if (!file.open(QIODevice::WriteOnly) || file.write(out) != out.size() || !file.commit()) qCWarning(beat_map_log, "the beats of %s could not be kept: %s", qUtf8Printable(path), qUtf8Printable(file.errorString()));
+	if (audio_track < 0) snurra_put_beat_map_beside(path, json_of(map, grid));
 }
 
 double snurra_kept_one(const QString &path, int audio_track) {
 	if (path.startsWith(QLatin1String("snurra-live:"))) return -1;   /* sound coming in: no track to keep it with */
+	if (const double said = audio_track < 0 ? snurra_read_bar_beside(path) : -1; said >= 0) return said;
 	bool number = false;
 	const double at = QSettings(ones_file(), QSettings::IniFormat).value(snurra_kept_key(path, audio_track)).toDouble(&number);
 	return number ? at : -1;
@@ -411,6 +460,7 @@ double snurra_kept_one(const QString &path, int audio_track) {
 
 void snurra_keep_one(const QString &path, int audio_track, double seconds) {
 	if (path.startsWith(QLatin1String("snurra-live:"))) return;
+	if (audio_track < 0) snurra_put_bar_beside(path, seconds < 0 ? -1 : std::round(seconds * 1e4) / 1e4);
 	QSettings kept(ones_file(), QSettings::IniFormat);
 	if (seconds < 0) kept.remove(snurra_kept_key(path, audio_track));
 	else kept.setValue(snurra_kept_key(path, audio_track), QString::number(seconds, 'f', 4));

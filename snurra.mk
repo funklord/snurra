@@ -36,6 +36,11 @@ ifneq ($(shell pkg-config --exists Qt6Sql && echo yes),)
 SNURRA_PKGS     += Qt6Sql
 SNURRA_DEFINES  += -DSNURRA_STORE=1
 endif
+# What is known of a tune written in its own tags (notes.h).
+ifneq ($(shell pkg-config --exists taglib && echo yes),)
+SNURRA_PKGS     += taglib
+SNURRA_DEFINES  += -DSNURRA_TAGLIB=1
+endif
 ifeq ($(SNURRA_QT_AUDIO),1)
 SNURRA_SRCS     += $(SNURRA_DIR)/src/output_qt.cpp
 SNURRA_PKGS     += Qt6Multimedia

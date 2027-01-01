@@ -7549,6 +7549,77 @@ all root, at 0.15 for 16 and one in three, at 0 every one is. It hears what a
 part disturbs, not that it bores, so the default stays 0.3 until somebody
 says otherwise by ear.
 
+### What is known of a tune, in its own file {#notes}
+
+Status:  settled 2027-01-01
+Decides: notes-in-files
+
+The holder, 2027-01-01: "Why are we storing metadata in directories? that
+doesn't follow individual files. and it will tend to mount up as files are
+added and removed", "the main authority of metadata should be around the
+files themselves and read asynchronously", "why are we storing them as
+json? why not s-expr?", and of beat and key maps: "They should also be
+stored next to the file. We index only things that are needed during scans
+and searches." `notes.h`, `sexpr.h`; `beside.h` is the way in, as before.
+
+One field, `snurra`, in the file's own tags, holding a form:
+
+    (snurra 1
+      (genre "Speed Garage" (by hand))
+      (genre "UK Garage" (by discogs) (release own) (unsure "House"))
+      (rating 4)
+      (cue 2 (at 62.5) (name "drop"))
+      (added "2024-05-01T12:00:00.000Z")
+      (bar 1.0101)
+      (beat-map (version 3) (grid "500000/1000") (steps "100 5000*480") ...)
+      (lyrics (voice "lead" (line 12.3 14.1 ("music" 12.3 13 (0 12.3 0.9)))))
+      (sound "1f0c...")
+      (scans (beats ...) (key ...)))
+
+A format TagLib writes no tags in -- Matroska, WebM, FLV, MPEG-PS, modules
+-- has `song.vob.snurra` beside it, the whole name and `.snurra`. One for a
+file, never one for a folder.
+
+- **The file wins.** The store (`notes` in snurra.db) has each tune's notes
+  as they were at the file's size and time, so nothing is opened twice; a
+  file changed since is read again, off the GUI's thread with its tags.
+- **What is new is read at once and written later**: laid over the file's
+  in the store, where it outlives snurra ending, and written by the
+  writer's thread -- a person's after 15 s, what was scanned after ten
+  minutes with no more of it, since each writing writes the whole file.
+  Written by another meanwhile, ours is laid over theirs, field by field.
+- **The sound is not touched.** The write is into a copy in the same folder;
+  every packet with its time, the chapters and all other tags are held
+  against the file's before it is renamed over it, so a deck playing it
+  plays on, and a write cut short leaves it as it was, its copy removed a
+  day later. The copy is on the disk before it takes the tune's place. A link is followed.
+- **It is the same tune afterwards**: its size and time are others, and
+  everything kept goes by the ones before (`snurra_stamp_before`), moved
+  files included. Its time is made its old one and a second: lists by date
+  stay, and a copy elsewhere is still seen to be older. Its birth is lost
+  with the copy, so `added` says when it came.
+- **What was scanned is of a sound** (`sound`, a hash of its first 256 KB of
+  packets, as the stems' key): a file converted takes its tags along, and
+  its cues and a person's words hold, but its beats are some ms elsewhere.
+- The key map, where a tune changes key, is the key scan's `parts`, and is
+  in the notes with it. The index takes the one key, which searches want.
+- A tune with no notes yet has what its folder's `.snurra.json` says, and
+  takes it along at its first writing. Those files are left where they are.
+- An MP3 with only the older tags after its sound gets them copied into the
+  new ones, which would hide them. Notes of a later format are left alone.
+
+**Off until the holder has seen it on copies** (`scan/notes_in_files`), and
+only where snurra was built with TagLib (Debian's libtag-dev): without it
+every tune would have a file beside it. Android has none yet. Tried on 79
+copies of 11 formats: no packet, time, chapter or other tag changed.
+
+Rejected: FFmpeg writing the tags (it remuxes, and an MP4 or an Ogg comes
+out another file); one file beside every tune (ten thousand more files); a
+database as the authority (it does not follow a file to another machine).
+
+Open: play counts, which stay in the store; `.cue` tracklists; Matroska's
+own tags, which TagLib 2.1 writes.
+
 ## 3h. Lyrics and the screen for the dancefloor {#lyrics-screen}
 
 Status:  settled 2026-12-15

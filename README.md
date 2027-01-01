@@ -146,7 +146,8 @@ How it differs from its neighbours:
 
 Needs Qt 6 (Widgets, Network), FFmpeg's libraries and, on Linux, ALSA --
 on Debian `qt6-base-dev libavformat-dev libavcodec-dev libswresample-dev
-libasound2-dev libxcb1-dev`.
+libasound2-dev libxcb1-dev`. With TagLib (`libtag-dev`) what snurra knows
+of a tune can be kept in the tune's own tags.
 
     make            # the player, in build/
     fmake

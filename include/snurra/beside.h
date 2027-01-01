@@ -60,8 +60,31 @@ struct snurra_colour {
 const snurra_colour *snurra_colours(int &count);
 /* Its place among them from 1, 0 for none or a word not among them. */
 int snurra_colour_place(const QString &word);
-/* All that waits, written now. */
+/* All that waits, written now, so that it is read so next; what goes into
+ * the tunes' own files is read so at once, and is written when it is due. */
 void snurra_write_beside_now();
 bool snurra_beside_on();
+
+/*
+ * Into the tunes' own files rather than one for a folder (notes.h,
+ * project.md #notes; the holder, 2027-01-01): every function above then
+ * reads and writes there, the folder's file read for a tune that has no
+ * notes of its own yet. scan/notes_in_files, off unless turned on.
+ */
+bool snurra_notes_in_files();
+/* All of it into the files now, however lately it came. */
+void snurra_write_notes_now();
+/* Only there, as a folder's file would be megabytes: its beats one by one
+ * (beat_map.h), as they are of the sound it has now; the bar's first beat
+ * as set by hand, in seconds, below 0 none; and when it came to the
+ * library, ms since 1970, 0 where its file's own birth is that. */
+void snurra_put_beat_map_beside(const QString &path, const QJsonObject &map);
+QJsonObject snurra_read_beat_map_beside(const QString &path);
+void snurra_put_bar_beside(const QString &path, double seconds);
+double snurra_read_bar_beside(const QString &path);
+qint64 snurra_read_added_beside(const QString &path);
+/* Its words as sung (lyric_hits.h), a form as written. */
+void snurra_put_lyrics_beside(const QString &path, const QByteArray &form);
+QByteArray snurra_read_lyrics_beside(const QString &path);
 
 #endif

@@ -3340,6 +3340,7 @@ bool tags_of(const QString &path, snurra_tags &tags) {
 	const QFileInfo file(path);
 	const QDateTime born = file.birthTime().isValid() ? file.birthTime() : file.lastModified();
 	tags.added_ms = born.isValid() ? born.toMSecsSinceEpoch() : 0;
+	if (const qint64 came = snurra_read_added_beside(path); came > 0) tags.added_ms = came;
 	const bool told_kind = tags.video >= 0 && (tags.video == 1) != snurra_video_by_name(path);
 	return told_kind || !tags.title.isEmpty() || !tags.artist.isEmpty() || !tags.released.isEmpty() || !tags.album.isEmpty() || !tags.genre.isEmpty() || !tags.comment.isEmpty() || !tags.label.isEmpty() || !tags.remixer.isEmpty() || tags.bitrate_kbps > 0 || tags.length_us > 0 || tags.chapters.size() > 1 || tags.bpm > 0 || tags.key >= 0 || tags.sounds_like > 0 || discogs.by != snurra_discogs_said::NONE;
 }

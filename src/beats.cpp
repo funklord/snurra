@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "snurra/source.h"
+#include "snurra/store.h"
 #include "snurra/app_state.h"
 #include "snurra/key_net.h"
 
@@ -1726,7 +1727,7 @@ QString snurra_kept_stamp(const QString &path) {
 	/* A lasting name's content is its name: nothing to compare. */
 	if (snurra_name_lasts(path)) return QStringLiteral("0 0");
 	const QFileInfo info(path);
-	return QStringLiteral("%1 %2").arg(info.size()).arg(info.lastModified().toMSecsSinceEpoch());
+	return snurra_stamp_before(path, info.size(), info.lastModified().toMSecsSinceEpoch());
 }
 
 namespace {

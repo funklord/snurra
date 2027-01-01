@@ -27,6 +27,9 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "snurra/sexpr.h"
+#include "snurra/notes.h"
+#include "snurra/beat_map.h"
 #include "snurra/app_state.h"
 #include "snurra/file_dialog.h"
 #include "snurra/hot_cues.h"
@@ -207,6 +210,9 @@ private slots:
 	void behind_with_nothing_playing_it_rests();
 	void a_program_left_while_it_scans_ends();
 	void what_is_found_is_written_beside_and_read_from_there();
+	void what_is_known_of_a_tune_is_kept_in_its_own_file_data();
+	void what_is_known_of_a_tune_is_kept_in_its_own_file();
+	void a_form_reads_back_as_written_and_a_broken_one_not_at_all();
 	void what_is_found_is_written_for_other_programs();
 };
 
@@ -1418,6 +1424,193 @@ void scan_test::a_program_left_while_it_scans_ends() {
 #else
 	QSKIP("built without the stems");
 #endif
+}
+
+/*
+ * What is known of a tune in its own file (notes.h, project.md #notes; the
+ * holder, 2027-01-01: "the main authority of metadata should be around the
+ * files themselves"): read back at once, written once it is due with the
+ * sound as it was, and there for a snurra that has never seen it -- in the
+ * tags where its format has any, else in one file beside it. The tune is
+ * then not another one: what the store kept of it stays its.
+ */
+void scan_test::what_is_known_of_a_tune_is_kept_in_its_own_file_data() {
+	QTest::addColumn<QStringList>("arguments");
+	QTest::addColumn<QString>("ending");
+	QTest::addColumn<bool>("in_tags");
+	QTest::newRow("mp3") << QStringList{ "-c:a", "libmp3lame" } << "mp3" << true;
+	QTest::newRow("mp3, its tags of the old kind") << QStringList{ "-c:a", "libmp3lame", "-write_id3v2", "0", "-write_id3v1", "1" } << "mp3" << true;
+	QTest::newRow("flac") << QStringList{ "-c:a", "flac" } << "flac" << true;
+	QTest::newRow("ogg") << QStringList{ "-c:a", "libvorbis" } << "ogg" << true;
+	QTest::newRow("opus") << QStringList{ "-c:a", "libopus" } << "opus" << true;
+	QTest::newRow("m4a") << QStringList{ "-c:a", "aac" } << "m4a" << true;
+	QTest::newRow("wav") << QStringList{ "-c:a", "pcm_s16le" } << "wav" << true;
+	QTest::newRow("webm") << QStringList{ "-c:a", "libopus" } << "webm" << false;
+}
+
+void scan_test::what_is_known_of_a_tune_is_kept_in_its_own_file() {
+	QFETCH(QStringList, arguments);
+	QFETCH(QString, ending);
+	QFETCH(bool, in_tags);
+	const QString ffmpeg = QStandardPaths::findExecutable(QStringLiteral("ffmpeg"));
+	if (ffmpeg.isEmpty()) QSKIP("no ffmpeg program to encode the tunes with");
+	if (!snurra_notes_can_tag()) QSKIP("built without TagLib (libtag-dev)");
+	QSettings settings(QStringLiteral("snurra"), QStringLiteral("snurra"));
+	settings.setValue(QStringLiteral("scan/beside"), true);
+	settings.setValue(QStringLiteral("scan/notes_in_files"), true);
+	settings.sync();
+	QTemporaryDir dir, other_cache;
+	const QByteArray was_cache = qgetenv("SNURRA_CACHE");
+	auto off = qScopeGuard([was_cache] {
+		if (was_cache.isEmpty()) qunsetenv("SNURRA_CACHE");
+		else qputenv("SNURRA_CACHE", was_cache);
+		QSettings back(QStringLiteral("snurra"), QStringLiteral("snurra"));
+		back.setValue(QStringLiteral("scan/beside"), false);
+		back.remove(QStringLiteral("scan/notes_in_files"));
+	});
+	const QString wav = dir.filePath(QStringLiteral("made.wav")), path = dir.filePath(QStringLiteral("tune.") + ending);
+	{
+		QFile file(wav);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(make_wav_of(48000 * 12, [](int i) { return i % 24000 < 1500 ? int(15000 * std::sin(i * 0.02)) : 0; }));
+	}
+	auto run = [&](const QStringList &asked) {
+		QProcess process;
+		process.start(ffmpeg, QStringList{ "-nostdin", "-hide_banner", "-loglevel", "error", "-y" } + asked);
+		return process.waitForFinished(60000) && process.exitCode() == 0 ? process.readAllStandardOutput() : QByteArray("failed: ") + process.readAllStandardError();
+	};
+	QCOMPARE(run(QStringList{ "-i", wav, "-map_metadata", "-1", "-metadata", "title=Sm\u00f6rg\u00e5s", "-metadata", "artist=Someone" } + arguments + QStringList{ path }), QByteArray());
+	/* Each packet of its sound, with its time; not what FFmpeg hands on
+	 * beside an Ogg's first, which is its tags. */
+	auto packets = [&] {
+		QList<QByteArray> lines = run({ "-i", path, "-map", "0:a", "-c", "copy", "-f", "framemd5", "-" }).split('\n');
+		for (QByteArray &line : lines)
+			if (const qsizetype beside = line.indexOf(", S="); beside >= 0) line.truncate(beside);
+		return lines.join('\n');
+	};
+	const QByteArray sound = packets(), bytes = [&] { QFile file(path); return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray(); }();
+	QVERIFY(sound.size() > 1000);
+
+	snurra_scans known;
+	snurra_scanned beats;
+	beats.tier = SNURRA_SCAN_FULL;
+	beats.version = 3;
+	beats.from = QStringLiteral("the mix");
+	beats.value = QJsonObject{ { "bpm", 120.0 }, { "parts", QJsonArray{ 1.5, 2.25 } } };
+	known.insert(QStringLiteral("beats"), beats);
+	snurra_keep_scans(path, known);
+	snurra_hot_cues cues;
+	cues[3].at_us = 2500000;
+	cues[3].name = QStringLiteral("the \"drop\" (one)");
+	snurra_keep_hot_cues(path, -1, cues);
+	snurra_put_genre_beside(path, QStringLiteral("Speed Garage"));
+	snurra_put_source_genre_beside(path, QStringLiteral("discogs"), QJsonObject{ { "genre", "UK Garage" }, { "by", "own" } });
+	snurra_put_rating_beside(path, 4);
+	snurra_put_colour_beside(path, QStringLiteral("blue"));
+	snurra_beat_grid grid;
+	grid.period = 24000;
+	grid.first = 480;
+	grid.rate = 48000;
+	snurra_beat_map map, read_map;
+	map.one = 2;
+	map.sure = 3.5;
+	for (int i = 0; i < 24; ++i) map.at.push_back(0.01 + 0.5 * i + (i == 7 ? 0.0123 : 0));
+	snurra_cache_beat_map(path, -1, grid, map);
+	snurra_keep_one(path, -1, 1.0101);
+
+	/* Read so from now on, and nothing written yet: the file is as it was. */
+	QCOMPARE(snurra_read_rating_beside(path), 4);
+	QCOMPARE(snurra_read_genre_beside(path), QStringLiteral("Speed Garage"));
+	QFile now(path);
+	QVERIFY(now.open(QIODevice::ReadOnly));
+	QVERIFY(now.readAll() == bytes);
+	now.close();
+	const QString stamp = snurra_kept_stamp(path), key = snurra_track_key(path);
+	const QDateTime time = QFileInfo(path).lastModified();
+	snurra_write_notes_now();
+	QCOMPARE(QFileInfo::exists(snurra_notes_file(path)), !in_tags);
+	QVERIFY(!QFileInfo::exists(dir.filePath(QLatin1String(SNURRA_BESIDE_NAME))));
+	QCOMPARE(packets(), sound);
+
+	const snurra_tags tags = snurra_read_tags(path);
+	QCOMPARE(tags.title, QStringLiteral("Sm\u00f6rg\u00e5s"));
+	QCOMPARE(tags.artist, QStringLiteral("Someone"));
+	/* Its size is another, and it is the same tune. */
+	QCOMPARE(QFileInfo(path).lastModified(), in_tags ? time.addSecs(1) : time);
+	QCOMPARE(snurra_kept_stamp(path), stamp);
+	QCOMPARE(snurra_track_key(path), key);
+	QCOMPARE(snurra_kept_scans(path).value(QStringLiteral("beats")).value, beats.value);
+
+	/* Another machine's snurra: all of it from the file. */
+	auto all_there = [&](const QString &file, bool same_sound) {
+		QCOMPARE(snurra_read_rating_beside(file), 4);
+		QCOMPARE(snurra_read_colour_beside(file), QStringLiteral("blue"));
+		QCOMPARE(snurra_read_genre_beside(file), QStringLiteral("Speed Garage"));
+		QCOMPARE(snurra_read_source_genre_beside(file, QStringLiteral("discogs")).value(QLatin1String("by")).toString(), QStringLiteral("own"));
+		QCOMPARE(snurra_kept_hot_cues(file, -1)[3].name, cues[3].name);
+		QCOMPARE(snurra_kept_hot_cues(file, -1)[3].at_us, qint64(2500000));
+		QCOMPARE(snurra_kept_one(file, -1), 1.0101);
+		QCOMPARE(snurra_kept_scans(file).contains(QStringLiteral("beats")), same_sound);
+		QCOMPARE(snurra_cached_beat_map(file, -1, grid, read_map), same_sound);
+		if (!same_sound) return;
+		QCOMPARE(snurra_kept_scans(file).value(QStringLiteral("beats")).value, beats.value);
+		QCOMPARE(read_map.one, 2);
+		QCOMPARE(read_map.at.size(), map.at.size());
+		for (size_t i = 0; i < map.at.size(); ++i) QVERIFY(std::abs(read_map.at[i] - map.at[i]) < 0.0001);
+	};
+	qputenv("SNURRA_CACHE", other_cache.path().toUtf8());
+	const QString copy = dir.filePath(QStringLiteral("copy.") + ending);
+	QVERIFY(QFile::copy(path, copy));
+	if (!in_tags) QVERIFY(QFile::copy(snurra_notes_file(path), snurra_notes_file(copy)));
+	all_there(copy, true);
+	if (QTest::currentTestFailed()) return;
+
+	/* Converted, its tags go along and its beats are not those: the cues
+	 * and a person's words stay, what was scanned does not. */
+	if (ending == QLatin1String("flac")) {
+		const QString other = dir.filePath(QStringLiteral("converted.mp3"));
+		QCOMPARE(run({ "-i", path, "-c:a", "libmp3lame", other }), QByteArray());
+		all_there(other, false);
+		if (QTest::currentTestFailed()) return;
+	}
+
+	/* Written by another meanwhile: what waits here is laid over that. */
+	snurra_put_rating_beside(copy, 2);
+	QJsonObject theirs = snurra_entry_of(snurra_read_notes(copy));
+	theirs.insert(QStringLiteral("genre"), QStringLiteral("House"));
+	QString why;
+	QVERIFY2(snurra_write_notes(copy, snurra_notes_of(theirs), why), qPrintable(why));
+	QCOMPARE(snurra_read_genre_beside(copy), QStringLiteral("House"));
+	QCOMPARE(snurra_read_rating_beside(copy), 2);
+	snurra_write_notes_now();
+	theirs = snurra_entry_of(snurra_read_notes(copy));
+	QCOMPARE(theirs.value(QLatin1String("genre")).toString(), QStringLiteral("House"));
+	QCOMPARE(theirs.value(QLatin1String("rating")).toInt(), 2);
+
+	/* A later snurra's are not written over. */
+	snurra_form later;
+	QVERIFY(snurra_read_form("(snurra 2 (rating (stars 5)))", later, why));
+	QVERIFY2(snurra_write_notes(copy, later, why), qPrintable(why));
+	snurra_put_rating_beside(copy, 1);
+	snurra_write_notes_now();
+	QCOMPARE(snurra_write_form(snurra_read_notes(copy)), QByteArray("(snurra 2 (rating (stars 5)))"));
+}
+
+/* The notes' form (sexpr.h): what was written is read the same, whatever
+ * the text, and what is cut short or is no form is nothing at all. */
+void scan_test::a_form_reads_back_as_written_and_a_broken_one_not_at_all() {
+	const QJsonObject entry{ { "genre", QStringLiteral("a \"b\" \\ (c) ; \u00f6\n\t") }, { "rating", 3 }, { "odd name", QJsonArray{ 1, "1", true, QJsonValue(), QJsonObject{ { "x", -0.000001 } } } } };
+	const QByteArray written = snurra_write_form(snurra_notes_of(entry));
+	snurra_form read;
+	QString why;
+	QVERIFY2(snurra_read_form(written, read, why), qPrintable(why));
+	QCOMPARE(snurra_entry_of(read), entry);
+	for (int cut = 0; cut < written.size(); ++cut) {
+		snurra_form none;
+		QVERIFY2(!snurra_read_form(written.left(cut), none, why), qPrintable(QStringLiteral("cut at %1 it was read").arg(cut)));
+	}
+	for (const QByteArray &broken : { QByteArray("(snurra 1))"), QByteArray("(snurra 1) (snurra 1)"), QByteArray(")"), QByteArray(100000, '('), QByteArray("(a \"\\") })
+		QVERIFY2(!snurra_read_form(broken, read, why), broken.left(20).constData());
 }
 
 /*

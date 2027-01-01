@@ -7,6 +7,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLoggingCategory>
+#include <QMutex>
 #include <QStandardPaths>
 #include <QCoreApplication>
 
@@ -33,7 +34,7 @@ constexpr int TAGS_VERSION = 2;   /* 2: comment, label, remixer, bitrate */
 QString stamp_of(const QString &path) {
 	const QFileInfo file(path);
 	if (!file.isFile()) return {};
-	QString said = QStringLiteral("%1 %2").arg(file.size()).arg(file.lastModified().toMSecsSinceEpoch());
+	QString said = snurra_stamp_before(path, file.size(), file.lastModified().toMSecsSinceEpoch());
 	const QFileInfo sheet(file.absolutePath() + QLatin1Char('/') + file.completeBaseName() + QStringLiteral(".cue"));
 	if (sheet.exists()) said += QStringLiteral(" %1").arg(sheet.lastModified().toMSecsSinceEpoch());
 	return said;
@@ -175,7 +176,10 @@ QSqlDatabase connection() {
 	                          "CREATE TABLE IF NOT EXISTS scans (path TEXT PRIMARY KEY, stamp TEXT NOT NULL, data TEXT NOT NULL)",
 	                          "CREATE TABLE IF NOT EXISTS shown (path TEXT PRIMARY KEY, version INTEGER NOT NULL, data TEXT NOT NULL)",
 	                          "CREATE TABLE IF NOT EXISTS listings (folder TEXT PRIMARY KEY, data TEXT NOT NULL)",
-	                          "CREATE TABLE IF NOT EXISTS moved (path TEXT PRIMARY KEY, now TEXT NOT NULL)" })
+	                          "CREATE TABLE IF NOT EXISTS moved (path TEXT PRIMARY KEY, now TEXT NOT NULL)",
+	                          "CREATE TABLE IF NOT EXISTS notes (path TEXT PRIMARY KEY, stamp TEXT NOT NULL, data TEXT NOT NULL, news TEXT NOT NULL, due INTEGER NOT NULL)",
+	                          "CREATE INDEX IF NOT EXISTS notes_due ON notes (due) WHERE news <> ''",
+	                          "CREATE TABLE IF NOT EXISTS rewritten (path TEXT PRIMARY KEY, now TEXT NOT NULL, was TEXT NOT NULL)" })
 		if (!query.exec(QLatin1String(said))) qCWarning(store_log, "%s: %s", said, qUtf8Printable(query.lastError().text()));
 	return made;
 }
@@ -225,6 +229,133 @@ bool snurra_stored_tags(const QString &path, snurra_tags &tags) {
 
 QString snurra_store_stamp(const QString &path) {
 	return stamp_of(path);
+}
+
+bool snurra_read_stored_note(const QString &path, snurra_stored_note &note) {
+#ifdef SNURRA_STORE
+	QSqlDatabase db = connection();
+	if (!db.isOpen()) return false;
+	QSqlQuery query(db);
+	query.prepare(QStringLiteral("SELECT stamp, data, news, due FROM notes WHERE path = ?"));
+	query.addBindValue(path);
+	if (!query.exec() || !query.next()) return false;
+	note = { query.value(0).toString(), query.value(1).toByteArray(), query.value(2).toByteArray(), query.value(3).toLongLong() };
+	return true;
+#else
+	(void)path;
+	(void)note;
+	return false;
+#endif
+}
+
+void snurra_store_note(const QString &path, const snurra_stored_note &note) {
+#ifdef SNURRA_STORE
+	QSqlDatabase db = connection();
+	if (!db.isOpen()) return;
+	/* Empty and not null, which the table refuses. */
+	auto text = [](const QByteArray &bytes) { return bytes.isEmpty() ? QStringLiteral("") : QString::fromUtf8(bytes); };
+	QSqlQuery query(db);
+	query.prepare(QStringLiteral("INSERT OR REPLACE INTO notes (path, stamp, data, news, due) VALUES (?, ?, ?, ?, ?)"));
+	query.addBindValue(path);
+	query.addBindValue(note.stamp.isEmpty() ? QStringLiteral("") : note.stamp);
+	query.addBindValue(text(note.data));
+	query.addBindValue(text(note.news));
+	query.addBindValue(note.due);
+	if (!query.exec()) qCWarning(store_log, "the notes of %s were not kept: %s", qUtf8Printable(path), qUtf8Printable(query.lastError().text()));
+#else
+	(void)path;
+	(void)note;
+#endif
+}
+
+QStringList snurra_stored_notes_due(qint64 now_ms) {
+	QStringList paths;
+#ifdef SNURRA_STORE
+	QSqlDatabase db = connection();
+	if (!db.isOpen()) return paths;
+	QSqlQuery query(db);
+	query.setForwardOnly(true);
+	query.prepare(QStringLiteral("SELECT path FROM notes WHERE news <> '' AND due <= ? ORDER BY due"));
+	query.addBindValue(now_ms);
+	if (!query.exec()) qCWarning(store_log, "the notes to be written could not be read: %s", qUtf8Printable(query.lastError().text()));
+	while (query.next()) paths << query.value(0).toString();
+#else
+	(void)now_ms;
+#endif
+	return paths;
+}
+
+namespace {
+/* What snurra_store_rewritten was told, all of it read once: asked for
+ * each tune of a library several times over. */
+struct rewritten_t {
+	QMutex mutex;
+	QString of;   /* the store it was read from */
+	QHash<QString, std::pair<QString, QString>> files;   /* now, was */
+};
+rewritten_t &rewritten() {
+	static rewritten_t one;
+	return one;
+}
+/* Its mutex held. */
+void read_rewritten(rewritten_t &all) {
+	const QString file = store_folder() + QStringLiteral("/snurra.db");
+	if (all.of == file) return;
+	all.files.clear();
+#ifdef SNURRA_STORE
+	/* No store made for the asking; looked for again the next time. */
+	if (!QFileInfo::exists(file)) return;
+	QSqlDatabase db = connection();
+	QSqlQuery query(db);
+	query.setForwardOnly(true);
+	if (!db.isOpen() || !query.exec(QStringLiteral("SELECT path, now, was FROM rewritten"))) return;
+	while (query.next()) all.files.insert(query.value(0).toString(), { query.value(1).toString(), query.value(2).toString() });
+#endif
+	all.of = file;
+}
+void keep_rewritten(const QString &path, const std::pair<QString, QString> &stamps) {
+	rewritten_t &all = rewritten();
+	const QMutexLocker lock(&all.mutex);
+	read_rewritten(all);
+	all.files.insert(path, stamps);
+#ifdef SNURRA_STORE
+	QSqlDatabase db = connection();
+	if (!db.isOpen()) return;
+	QSqlQuery query(db);
+	query.prepare(QStringLiteral("INSERT OR REPLACE INTO rewritten (path, now, was) VALUES (?, ?, ?)"));
+	query.addBindValue(path);
+	query.addBindValue(stamps.first);
+	query.addBindValue(stamps.second);
+	if (!query.exec()) qCWarning(store_log, "that %s was written here was not kept, and it is scanned again: %s", qUtf8Printable(path), qUtf8Printable(query.lastError().text()));
+#endif
+}
+}
+
+void snurra_store_rewritten(const QString &path, const QString &was) {
+	const QFileInfo file(path);
+	keep_rewritten(path, { QStringLiteral("%1 %2").arg(file.size()).arg(file.lastModified().toMSecsSinceEpoch()), was });
+}
+
+QString snurra_stamp_before(const QString &path, qint64 size, qint64 time_ms) {
+	const QString now = QStringLiteral("%1 %2").arg(size).arg(time_ms);
+	rewritten_t &all = rewritten();
+	const QMutexLocker lock(&all.mutex);
+	read_rewritten(all);
+	const auto found = all.files.constFind(path);
+	return found != all.files.constEnd() && found->first == now ? found->second : now;
+}
+
+void snurra_rewritten_moved(const QString &from, const QString &to) {
+	std::pair<QString, QString> stamps;
+	{
+		rewritten_t &all = rewritten();
+		const QMutexLocker lock(&all.mutex);
+		read_rewritten(all);
+		const auto found = all.files.constFind(from);
+		if (found == all.files.constEnd()) return;
+		stamps = *found;
+	}
+	keep_rewritten(to, stamps);
 }
 
 bool snurra_stored_listing(const QString &folder, QStringList &paths, QHash<QString, qint64> &folders) {
@@ -304,6 +435,13 @@ QHash<QString, QString> snurra_stored_stamps() {
 		return stamps;
 	}
 	while (query.next()) stamps.insert(query.value(0).toString(), query.value(1).toString());
+	/* As the files are, for one gone to be known by where it went. */
+	rewritten_t &all = rewritten();
+	const QMutexLocker lock(&all.mutex);
+	read_rewritten(all);
+	for (auto one = all.files.constBegin(); one != all.files.constEnd(); ++one)
+		if (const auto kept = stamps.find(one.key()); kept != stamps.end() && kept->section(QLatin1Char(' '), 0, 1) == one->second)
+			*kept = one->first + kept->mid(one->second.size());
 #endif
 	return stamps;
 }
@@ -341,6 +479,8 @@ void snurra_store_moves(const std::vector<std::pair<QString, QString>> &moves) {
 		for (const step_t &step : { step_t{ "UPDATE OR REPLACE tags SET path = :now WHERE path = :was", true, true },
 		                            step_t{ "INSERT OR REPLACE INTO scans (path, stamp, data) SELECT :now, stamp, data FROM scans WHERE path = :was", true, true },
 		                            step_t{ "INSERT OR REPLACE INTO shown (path, version, data) SELECT :now, version, data FROM shown WHERE path = :was", true, true },
+		                            step_t{ "INSERT OR REPLACE INTO notes (path, stamp, data, news, due) SELECT :now, stamp, data, news, due FROM notes WHERE path = :was", true, true },
+		                            step_t{ "UPDATE notes SET news = '' WHERE path = :was", true, false },
 		                            step_t{ "DELETE FROM moved WHERE path = :now", false, true },
 		                            step_t{ "INSERT OR REPLACE INTO moved (path, now) VALUES (:was, :now)", true, true } }) {
 			QSqlQuery query(db);

@@ -19,8 +19,9 @@ snurra_hot_cues snurra_kept_hot_cues(const QString &path, int audio_track, bool 
 	const QStringList values = QSettings(hot_cue_file(), QSettings::IniFormat).value(snurra_kept_key(path, audio_track)).toStringList();
 	if (kept) *kept = values.size() >= SNURRA_HOT_CUES;
 	snurra_hot_cues cues;
-	/* None kept here: those written beside it, another machine's maybe. */
-	if (values.isEmpty() && audio_track < 0) {
+	/* None kept here: those written beside it, another machine's maybe.
+	 * In its own file, they are the tune's, and these here a copy. */
+	if ((values.isEmpty() || snurra_notes_in_files()) && audio_track < 0) {
 		const QJsonArray beside = snurra_read_cues_beside(path);
 		if (beside.size() == SNURRA_HOT_CUES) {
 			for (int i = 0; i < SNURRA_HOT_CUES; ++i) {
