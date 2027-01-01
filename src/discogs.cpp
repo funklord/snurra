@@ -130,6 +130,12 @@ int snurra_import_discogs(const QString &file, QString &why) {
 		why = QStringLiteral("%1: %2").arg(to, out.errorString());
 		return -1;
 	}
+	{
+		/* Read at the next asking, however lately the old was looked at. */
+		kept_t &all = kept();
+		const QMutexLocker lock(&all.mutex);
+		all.looked.invalidate();
+	}
 	qCInfo(discogs_log, "what Discogs says of %d tunes taken in from %s, kept in %s", tunes, qUtf8Printable(file), qUtf8Printable(to));
 	return tunes;
 }

@@ -1952,6 +1952,8 @@ void embed_test::discogs_genre_is_shown_over_the_files_and_under_the_persons() {
 		return file.open(QIODevice::WriteOnly) && file.write(what) == what.size() ? file.fileName() : QString();
 	};
 	QString why;
+	/* Asked just before, when nothing was known: what comes in is read. */
+	QCOMPARE(int(snurra_discogs_of(own).by), int(snurra_discogs_said::NONE));
 	QCOMPARE(snurra_import_discogs(written(line(own, "own", "UK Garage") + line(bare, "own", "Ambient") + line(mixed, "compiled", "Trance") + line(QStringLiteral("/gone/d moved.wav"), "own", "Electro")), why), 4);
 	QCOMPARE(snurra_import_discogs(written(line(own, "own", "Jazz") + "nothing of the kind\n"), why), -1);
 	QVERIFY2(why.contains(QLatin1String("line 2")), qPrintable(why));

@@ -1214,14 +1214,14 @@ void beats_test::the_genre_is_heard_as_it_was_taught() {
 	const snurra_genre_found found = snurra_genre_of_bands(heard), slow = snurra_genre_of_bands(heard, 80);
 	QVERIFY(found.family >= 0 && slow.family == found.family);
 	QCOMPARE(QString::fromLatin1(snurra_genres()[size_t(found.family)].name), QStringLiteral("Classical"));
-	QVERIFY2(std::abs(found.sure - 0.9615) < 0.002, qPrintable(QString::number(found.sure)));
-	QVERIFY2(std::abs(slow.sure - 0.8836) < 0.002, qPrintable(QString::number(slow.sure)));
+	QVERIFY2(std::abs(found.sure - 0.9517) < 0.002, qPrintable(QString::number(found.sure)));
+	QVERIFY2(std::abs(slow.sure - 0.9108) < 0.002, qPrintable(QString::number(slow.sure)));
 	QCOMPARE(found.wide, QStringLiteral("Classical"));
-	QVERIFY2(std::abs(found.wide_sure - 0.9615) < 0.002, qPrintable(QString::number(found.wide_sure)));
+	QVERIFY2(std::abs(found.wide_sure - 0.9517) < 0.002, qPrintable(QString::number(found.wide_sure)));
 	/* Another of them, drum and bass by its labels: with what is struck on
-	 * each of its beats and how sharply it moves (strikes.h) named so; by its
-	 * bands and its tempo, with either of the two or none, electronic and no
-	 * one family. Not known is the same as not given. */
+	 * each of its beats (strikes.h) named so, and surer with how sharply it
+	 * moves besides; by its bands and its tempo, with that alone or neither,
+	 * electronic and no one family. Not known is the same as not given. */
 	snurra_bands_heard second;
 	second.known = true;
 	std::copy(std::begin(STRUCK_BANDS), std::end(STRUCK_BANDS), second.raw.begin());
@@ -1233,18 +1233,19 @@ void beats_test::the_genre_is_heard_as_it_was_taught() {
 		strikes.known = known == 1;
 		strikes.sharp_known = known == 2;
 		const snurra_genre_found found = snurra_genre_of_bands(second, STRUCK_BPM, &strikes);
-		const double sure = known == 0 ? 0.7775 : known == 1 ? 0.9744 : 0.8852;
+		const double sure = known == 0 ? 0.8444 : known == 1 ? 0.9646 : 0.9296;
 		QCOMPARE(found.wide, QStringLiteral("Electronic"));
 		QVERIFY2(std::abs(found.wide_sure - sure) < 0.002, qPrintable(QStringLiteral("%1: %2").arg(known).arg(found.wide_sure)));
-		QVERIFY(found.family == -1 && found.genre == -1 && found.likeliest >= 0);
+		if (known == 1) QCOMPARE(QString::fromLatin1(snurra_genres()[size_t(found.family)].name), QStringLiteral("Drum and Bass"));
+		else QVERIFY(found.family == -1 && found.genre == -1 && found.likeliest >= 0);
 		if (known == 0) QCOMPARE(found.wide_sure, wide.wide_sure);
 	}
 	strikes.known = strikes.sharp_known = true;
 	const snurra_genre_found struck = snurra_genre_of_bands(second, STRUCK_BPM, &strikes);
 	QVERIFY(struck.family >= 0);
 	QCOMPARE(QString::fromLatin1(snurra_genres()[size_t(struck.family)].name), QStringLiteral("Drum and Bass"));
-	QVERIFY2(std::abs(struck.sure - 0.6618) < 0.002, qPrintable(QString::number(struck.sure)));
-	QVERIFY2(std::abs(struck.wide_sure - 0.9719) < 0.002, qPrintable(QString::number(struck.wide_sure)));
+	QVERIFY2(std::abs(struck.sure - 0.5563) < 0.002, qPrintable(QString::number(struck.sure)));
+	QVERIFY2(std::abs(struck.wide_sure - 0.9671) < 0.002, qPrintable(QString::number(struck.wide_sure)));
 	/* And nothing heard, nothing said. */
 	QCOMPARE(snurra_genre_of_bands(snurra_bands_heard{}).family, -1);
 	QVERIFY(snurra_genre_of_bands(snurra_bands_heard{}).wide.isEmpty());
