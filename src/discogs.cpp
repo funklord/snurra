@@ -8,6 +8,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QHash>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLoggingCategory>
@@ -39,6 +40,9 @@ bool said_of_json(const QJsonObject &one, snurra_discogs_said &said) {
 	if (said.by == snurra_discogs_said::NONE) return false;
 	said.genre = one.value(QLatin1String("genre")).toString();
 	said.year = one.value(QLatin1String("year")).toInt();
+	said.family = one.value(QLatin1String("family")).toString();
+	said.unsure.clear();
+	for (const QJsonValue &other : one.value(QLatin1String("unsure")).toArray()) said.unsure << other.toString();
 	std::vector<std::pair<double, QString>> styles;
 	const QJsonObject shares = said.styles = one.value(QLatin1String("styles")).toObject();
 	for (auto it = shares.begin(); it != shares.end(); ++it) styles.emplace_back(-it.value().toDouble(), it.key().section(QLatin1String("---"), -1));
@@ -63,7 +67,7 @@ const QString SOURCE = QStringLiteral("discogs");
 
 QJsonObject json_of(const snurra_discogs_said &said) {
 	if (said.by == snurra_discogs_said::NONE) return {};
-	return QJsonObject{ { "genre", said.genre }, { "by", said.by == snurra_discogs_said::OWN ? "own" : said.by == snurra_discogs_said::OTHER ? "other" : "compiled" },
+	return QJsonObject{ { "genre", said.genre }, { "family", said.family }, { "unsure", QJsonArray::fromStringList(said.unsure) }, { "by", said.by == snurra_discogs_said::OWN ? "own" : said.by == snurra_discogs_said::OTHER ? "other" : "compiled" },
 		                { "year", said.year }, { "styles", said.styles } };
 }
 

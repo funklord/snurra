@@ -2007,6 +2007,16 @@ void embed_test::discogs_genre_is_shown_over_the_files_and_under_the_persons() {
 	QCOMPARE(field(own).value(QLatin1String("year")).toInt(), 1997);
 	QCOMPARE(field(own).value(QLatin1String("styles")).toObject().value(QLatin1String("Electronic---Dub")).toDouble(), 0.25);
 	QCOMPARE(field(mixed).value(QLatin1String("by")).toString(), QStringLiteral("compiled"));
+	/* Which family, and what else it may be, where that was said. */
+	QByteArray doubted = line(bare, "own", "Speed Garage");
+	doubted.replace("\"year\"", "\"family\": \"UK Garage\", \"unsure\": [\"House\"], \"year\"");
+	QCOMPARE(snurra_import_discogs(written(line(own, "own", "UK Garage") + doubted), why), 2);
+	library.set_rating({ bare }, 3);   /* its row told again */
+	QCOMPARE(cell(bare, Qt::DisplayRole, FIELD), QStringLiteral("Speed Garage, or House"));
+	QCOMPARE(cell(bare, Qt::DisplayRole), QStringLiteral("Speed Garage"));
+	snurra_write_beside_now();
+	QCOMPARE(field(bare).value(QLatin1String("family")).toString(), QStringLiteral("UK Garage"));
+	QCOMPARE(field(bare).value(QLatin1String("unsure")).toArray(), (QJsonArray{ QStringLiteral("House") }));
 	/* Taken in anew without one of them: its field goes. */
 	QCOMPARE(snurra_import_discogs(written(line(own, "own", "UK Garage")), why), 1);
 	QVERIFY(field(bare).isEmpty() && !field(own).isEmpty());

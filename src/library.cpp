@@ -3923,7 +3923,10 @@ void snurra_library::tagged(const std::vector<std::pair<QString, snurra_tags>> &
 		 * not of the artist's own release says so. */
 		if (QStandardItem *field = m_model->item(name->row(), DISCOGS); field && (discogs.by != snurra_discogs_said::NONE || !field->text().isEmpty())) {
 			const QString as = discogs.by == snurra_discogs_said::OTHER ? tr("%1 (another version)") : discogs.by == snurra_discogs_said::COMPILED ? tr("%1 (compilation)") : QStringLiteral("%1");
-			field->setText(discogs.genre.isEmpty() ? QString() : as.arg(discogs.genre));
+			/* And what else it may as well be: speed garage and house are
+			 * one record's label apart. */
+			const QString genre = discogs.unsure.isEmpty() ? discogs.genre : tr("%1, or %2").arg(discogs.genre, discogs.unsure.join(QStringLiteral(", ")));
+			field->setText(discogs.genre.isEmpty() ? QString() : as.arg(genre));
 			field->setToolTip(discogs.year > 0 ? tr("%1\nFirst released %2").arg(discogs.shares).arg(discogs.year) : discogs.shares);
 		}
 		/* The person's: stars filled and not, and the colour as a swatch,

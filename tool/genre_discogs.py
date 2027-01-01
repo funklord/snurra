@@ -3,6 +3,7 @@
 
 	genre_discogs.py read RELEASES.xml.gz OUT_DIR [--workers N]
 	genre_discogs.py match OUT_DIR COPY.db LABELS.jsonl
+	genre_discogs.py name LABELS.jsonl NEW.jsonl
 
 Discogs gives its whole database away each month (CC0,
 https://data.discogs.com/), so a collection is looked up here and no name
@@ -25,6 +26,9 @@ count once, by its master, and the best there is of these is taken:
 "own", the version in question on a release of its artist's; "other",
 another version of it on one; "compiled", on a compilation, whose genres
 are those of all that is on it.
+
+`name` says again which genre those of an earlier `match` are, by the rules
+as they are now, without the dump.
 """
 
 import argparse
@@ -158,6 +162,23 @@ SEVERAL = re.compile(r"\s*(?:,|;|/|&|\+|\b(?:and|feat|ft|featuring|vs|versus|wit
 SAME_LENGTH = 15
 # The share of its releases' styles one has to have to be its genre.
 STYLE_LEADS = 0.25
+# Styles of one family, settled before which of them it is: a tune called
+# House, Deep House and Tech House once each, and Techno once, is house. Any
+# other style is a family by itself.
+FAMILIES = {
+	"House": ("House", "Acid House", "Afro House", "Ambient House", "Bass House", "Deep House", "Electro House", "Euro House", "French House", "Funky House", "Future House", "Garage House", "Ghetto House", "Hard House", "Hip-House", "Italo House", "Progressive House", "Tech House", "Tribal House", "Tropical House"),
+	"Techno": ("Techno", "Deep Techno", "Dub Techno", "Hard Techno", "Minimal Techno", "Schranz"),
+	"UK Garage": ("UK Garage", "Speed Garage", "Bassline"),
+	"Drum n Bass": ("Drum n Bass", "Jungle", "Halftime"),
+	"Trance": ("Trance", "Goa Trance", "Hard Trance", "Progressive Trance", "Psy-Trance", "Tech Trance"),
+}
+FAMILY_OF = {style: family for family, styles in FAMILIES.items() for style in styles}
+# A family that is called house by who does not know it, even where it is
+# plain (the holder, 2027-01-01): said at all, somebody knew, and this
+# much of it is enough whatever house has. House alone is no word against it.
+TAKEN_FOR_HOUSE, KNOWN_FROM = "UK Garage", 0.2
+# Another family with this much of it leaves it unsure.
+UNSURE_FROM = 0.2
 NOBODY = frozenset(("", "various", "various artists", "va", "unknown", "unknown artist", "artist"))
 
 
@@ -305,7 +326,9 @@ def name_them(lines):
 	"""The one genre to show of each: the style most of its releases have.
 	A release has several and says not which is this track's, so between two
 	said as often goes what its artist is called over all their tunes here.
-	Where no style leads, the wide genre most of them have, else none."""
+	Where no style leads, the wide genre most of them have, else none. The
+	family first, then the style within it; and "unsure", the other families
+	it may as well be."""
 	mostly = collections.defaultdict(collections.Counter)
 	shares = []
 	for one in lines:
@@ -317,8 +340,18 @@ def name_them(lines):
 	for one, styles in zip(lines, shares):
 		its = mostly[one["artist"]]
 		whole = sum(its.values()) or 1
-		name = max(styles, key=lambda s: (styles[s] + 0.1 * its[s] / whole, s), default=None)
-		if name is None or styles[name] < STYLE_LEADS:
+		families = collections.Counter()
+		leaning = collections.Counter()
+		for style, share in styles.items():
+			families[FAMILY_OF.get(style, style)] += share
+			leaning[FAMILY_OF.get(style, style)] += share + 0.1 * its[style] / whole
+		family = max(leaning, key=lambda f: (leaning[f], f), default=None)
+		if family == "House" and families[TAKEN_FOR_HOUSE] >= KNOWN_FROM:
+			family = TAKEN_FOR_HOUSE
+		one["family"] = family if family in FAMILIES else ""
+		one["unsure"] = sorted(f for f in FAMILIES if f != family and families[f] >= UNSURE_FROM) if one["family"] else []
+		name = max((s for s in styles if FAMILY_OF.get(s, s) == family), key=lambda s: (styles[s] + 0.1 * its[s] / whole, s), default=None)
+		if name is None or families[family] < STYLE_LEADS and not (family == TAKEN_FOR_HOUSE and families[family] >= KNOWN_FROM):
 			name = max(one["genres"], key=one["genres"].get, default="")
 			if one["genres"].get(name, 0) < 0.5:
 				name = ""
@@ -377,6 +410,16 @@ def match(given):
 	print(f"{len(tunes.paths)} tunes, {sum(tiers.values())} found: {dict(tiers)}; {seen} releases in {time.time() - began:.0f} s")
 
 
+def name(given):
+	with open(given.labels) as f:
+		lines = [json.loads(line) for line in f]
+	before = [one["genre"] for one in lines]
+	name_them(lines)
+	with open(given.new, "w") as out:
+		out.writelines(json.dumps(one, ensure_ascii=False) + "\n" for one in lines)
+	print(f"{len(lines)} tunes, {sum(was != one['genre'] for was, one in zip(before, lines))} of them another genre than before, {sum(bool(one['unsure']) for one in lines)} unsure between families")
+
+
 def main():
 	parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 	does = parser.add_subparsers(required=True)
@@ -391,6 +434,10 @@ def main():
 	one.add_argument("labels")
 	one.add_argument("--workers", type=int, default=8)
 	one.set_defaults(does=match)
+	one = does.add_parser("name")
+	one.add_argument("labels")
+	one.add_argument("new")
+	one.set_defaults(does=name)
 	given = parser.parse_args()
 	given.does(given)
 

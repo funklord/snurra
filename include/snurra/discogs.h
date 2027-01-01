@@ -3,6 +3,7 @@
 
 #include <QJsonObject>
 #include <QString>
+#include <QStringList>
 
 /*
  * What Discogs says of the collection's own tunes (project.md #genre-said):
@@ -17,6 +18,8 @@ struct snurra_discogs_said {
 	 * those of all that is on it. */
 	enum by_t { NONE, OWN, OTHER, COMPILED } by = NONE;
 	QString genre;    /* as Discogs calls it: a style, or the wide genre where no style leads; may be empty */
+	QString family;   /* House, Techno, UK Garage, Drum n Bass or Trance, settled before the genre within it; else empty */
+	QStringList unsure;   /* which others of those it may as well be */
 	QJsonObject styles;   /* each style said of it, "Electronic---House", and how often, 0 to 1 */
 	QString shares;   /* the most of those, for a tooltip */
 	int year = 0;     /* the first release this version was found on, 0 unknown */

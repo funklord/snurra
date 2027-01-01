@@ -9022,7 +9022,8 @@ the source they name is Discogs. Its monthly dump of every release (CC0,
 12 GB packed, 19.7 million of them) is read here, so that no name of a tune
 leaves the host; asking its server tune by tune would tell it the
 collection, and at 60 a minute. `tool/genre_discogs.py read` keeps of each
-release what matching needs, and `match` finds each tune of the collection:
+release what matching needs, and `match` finds each tune of the collection (`name` says again
+which genre each is, after a change of the rules, without the dump):
 
 - **by its artist, its title and its version**, from the file's name, its
   tags' artist and title, and its folder; a remix is another tune than what
@@ -9035,8 +9036,23 @@ release what matching needs, and `match` finds each tune of the collection:
   (its master), or a hit's forty pressings would outvote its first;
 - **its genre is the style most of those releases have**, among equals the
   one its artist is mostly called; its wide kind where no style leads.
-  "Hardcore" under rock is Hardcore Punk. The first year of that version is
-  kept too (#sounds-like).
+  "Hardcore" under rock is Hardcore Punk. **The family first** -- House,
+  Techno, UK Garage, Drum n Bass, Trance -- then the style within it: House,
+  Deep House and Tech House, said once each, lost to one Techno (47 tunes
+  named clearly against most of their own styles, as many again at a tie);
+- **garage is not outvoted by house.** The holder, 2027-01-01: garage is
+  "notoriously similar to house at the speedgarage end, practically
+  inseparable", and "many people don't know the genre and will have
+  erroneously labeled it as house even when its clear". So UK garage said by
+  a fifth is enough, and House alone is no evidence that it is not garage:
+  nothing is to be judged or taught as if it were;
+- **another family with a fifth of it leaves it "unsure"**, and is named in
+  the field.
+  Held against the tempo of the grids, which had no part in it: of those
+  called drum and bass 156 of 180 run as it does (155 to 185, or half), and
+  of the unsure ones 11 of 27. Between garage and house the tempo says
+  nothing;
+- **the first year of that version is kept too** (#sounds-like).
 
 Of 10,714 tunes 5,616 are found on their artist's own release, 856 in
 another version and 675 on compilations. Two faults of the first match:
@@ -9055,7 +9071,7 @@ special field called discogs-genre when we use auth sources, tag them as
 such so we can compare with other sources later"). `discogs-genre` in the
 `.snurra.json` beside each tune holds all it said -- the genre, every style
 and its share, the first year, and whose release it was found on (`by`:
-own, other, compiled) -- never mixed with `genre`, which is the person's.
+own, other, compiled), the `family` and what it is `unsure` of -- never mixed with `genre`, which is the person's.
 Another source is another field of that form, its name before `-genre`. It
 is written as the tunes are listed, goes where an import no longer tells of
 the tune, and is read where nothing was imported, so the folder carries it

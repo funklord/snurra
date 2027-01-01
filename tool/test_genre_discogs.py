@@ -94,6 +94,22 @@ class genre_discogs_test(unittest.TestCase):
 		self.assertEqual([one["genre"] for one in lines], ["House", "House", "Electronic", "Electronic"])
 		self.assertEqual(self.said["/m/b/Blend.mp3"]["genre"], "Hardcore Punk")
 
+	def test_the_family_is_settled_before_the_style(self):
+		def one(path, **styles):
+			return {"path": path, "artist": path, "genres": {"Electronic": 1}, "styles": {f"Electronic---{k.replace('_', ' ')}": v for k, v in styles.items()}}
+		lines = [
+			one("split", House=0.24, Deep_House=0.2, Tech_House=0.16, Techno=0.4),
+			one("known", House=0.75, UK_Garage=0.25), one("hardly", House=0.9, UK_Garage=0.1), one("plain", House=1),
+			one("breaks", Breakbeat=0.6, House=0.4),
+		]
+		genre_discogs.name_them(lines)
+		self.assertEqual([(one["genre"], one["family"], one["unsure"]) for one in lines], [
+			("House", "House", ["Techno"]),
+			# House is what those who do not know garage call it.
+			("UK Garage", "UK Garage", ["House"]), ("House", "House", []), ("House", "House", []),
+			("Breakbeat", "", []),
+		])
+
 	def test_a_folder_called_as_the_title_names_no_artist(self):
 		self.assertNotIn("/m/Forever/02. Stan - Forever.flac", self.said)
 
