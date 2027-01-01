@@ -51,7 +51,7 @@ SNURRA_MOC_HDRS := $(shell grep -l '\bQ_OBJECT\b' $(SNURRA_HDRS) /dev/null)
 # leaves its files out of the lists above; one in is -DCONFIG_SNURRA_X=1.
 # Each part's files are named here as in snurra.pri: a part added to
 # Kconfig is added to both.
-SNURRA_PARTS := FOLLOWERS DJ FX STEMS EQ_LINE LYRICS LRCLIB KNOWN VIDEO_GL VIDEO_HWDEC SWSCALE
+SNURRA_PARTS := FOLLOWERS DJ FX STEMS EQ_LINE LYRICS LRCLIB KNOWN VIDEO_GL VIDEO_HWDEC SWSCALE BROADCAST
 SNURRA_PART_FILES_FOLLOWERS := bass_follower drum_follower chord_follower guitar_follower organ_follower follower arrange fill bass_panel drum_panel chord_panel guitar_panel organ_panel follower_panel follower_view follower_rack follower_drawer
 SNURRA_PART_FILES_DJ        := dj deck_head layout touch_pad tone rating traktor_s4
 SNURRA_PART_FILES_FX        := fx drum_sounds fx_panel sound_fx sound_fx_panel
@@ -61,6 +61,7 @@ SNURRA_PART_FILES_LYRICS    := lyrics_maker lyric_strip screen
 SNURRA_PART_FILES_LRCLIB    := lrclib
 SNURRA_PART_FILES_KNOWN     := known_tunes
 SNURRA_PART_FILES_VIDEO_GL  := video_gl
+SNURRA_PART_FILES_BROADCAST := broadcast broadcast_button
 ifneq ($(SNURRA_CONFIG),)
 ifeq ($(wildcard $(SNURRA_CONFIG)),)
 $(error snurra: no configuration at $(SNURRA_CONFIG))
@@ -91,6 +92,8 @@ endif
 ifeq ($(filter DJ,$(SNURRA_IN)),)
 SNURRA_OFF      += KNOWN
 SNURRA_IN       := $(filter-out KNOWN,$(SNURRA_IN))
+SNURRA_OFF      += BROADCAST
+SNURRA_IN       := $(filter-out BROADCAST,$(SNURRA_IN))
 endif
 # Drawing on the graphics card needs Qt's OpenGL widgets, and is left out
 # where Qt has none; libswscale is linked where the system has it.

@@ -129,6 +129,9 @@ and everything above it knows nothing of SFTP or fuzznet.
   `snurra.pri` and `snurra.mk`, beside its `Kconfig` entry; `make
   check-parts` builds the player and the suite with each part off in
   turn and runs the suite, which is what keeps every gate compiling.
+  `make parts-check`, in `make test`, compares the two lists with
+  Kconfig's: BROADCAST was first named in `snurra.pri` alone, so that a
+  consumer by makefile had no button and nothing said so.
   **Parts so far:** FOLLOWERS (sec 3g); DJ, the decks view --
   `snurra_dj` moved out of `embed.cpp` into `dj.cpp` with its heads,
   layouts (and `layout.qrc`) and touch pad -- not the rides, which a
