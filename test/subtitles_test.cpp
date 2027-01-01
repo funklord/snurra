@@ -386,7 +386,8 @@ void subtitles_test::a_blu_ray_picture_subtitle_is_shown_where_it_was_placed() {
 	}
 	QTRY_VERIFY_WITH_TIMEOUT(!tracks[0]->at(1500000).empty(), 3000);
 	QVERIFY(tracks[0]->at(900000).empty());
-	QVERIFY(tracks[0]->at(2100000).empty());
+	/* Its end is a packet of its own, read after the picture. */
+	QTRY_VERIFY_WITH_TIMEOUT(tracks[0]->at(2100000).empty(), 3000);
 	const snurra_cue cue = tracks[0]->at(1500000).front();
 	QVERIFY(cue.lines.empty());
 	QCOMPARE(cue.image.size(), QSize(48, 10));
