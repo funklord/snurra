@@ -24,8 +24,10 @@ struct snurra_year {
 };
 /* Raised when the network or what it hears changes: the full scan's, and a
  * glance's, which finds no parts. */
-constexpr int SNURRA_YEAR_VERSION = 3;   /* 2: the bands kept beside it, for the genre; 3: its parts */
-constexpr int SNURRA_YEAR_QUICK_VERSION = 2;
+constexpr int SNURRA_YEAR_VERSION = 4;   /* 2: the bands kept beside it, for the genre; 3: its parts; 4: the network taught on */
+/* The one before, whose bands are the same: a year is made from those. */
+constexpr int SNURRA_YEAR_SAME_BANDS = 3;
+constexpr int SNURRA_YEAR_QUICK_VERSION = 3;
 /* Read at this rate, the one it was taught at. */
 constexpr int SNURRA_YEAR_RATE = 44100;
 snurra_year snurra_sounds_like(snurra_source &source, int rate, const std::function<bool()> &stop = {});

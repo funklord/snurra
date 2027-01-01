@@ -8036,11 +8036,36 @@ What was measured before it was built, on 100,000 tracks of AcousticBrainz
   guess 1982, then 1988, 1991, 1999, 2003, 2005), the error evened over the
   decades 11 years where one guess for all has 18.
 
-So it tells an old sound from a new one and not a year from the next, pulls
-towards the middle, and is shown with its spread. `year.cpp` agrees with the
-network as trained to the year on thirteen of those tunes. The weights are
-`year_weights.inc`, 32 units wide; a better one raises
-`SNURRA_YEAR_VERSION` and every year is worked out again.
+So it told an old sound from a new one and not a year from the next, and
+pulled towards the middle; it is shown with its spread.
+
+**Taught on, 2027-01-01**, by Discogs' dates of the holder's own tunes
+(#genre-said): the first release each very version is on, for 5,601 of them
+found on their artist's own. Judged by those, the network above was better
+than its 696 tags had said, and as squeezed as it looked; going on from it
+(`tool/year_train.py`), each tune judged by a network taught without its
+artist:
+
+| | before | taught on |
+|---|---|---|
+| correlation | 0.71 | 0.78 |
+| half are within | 6.8 years | 4.7 |
+| within five years | 38% | 52% |
+| half the 1960s' within | 18 | 11 |
+| 1970s | 13 | 7 |
+| 1980s | 6 | 3 |
+| 1990s | 6 | 5 |
+| 2000s | 3 | 4 |
+| 2010s | 10 | 5 |
+| 2020s | 18 | 15 |
+
+How hard it is held to where it began, how long it is taught and how much is
+left out moved none of this by more than half a year. Taught on one
+person's collection, it is that music it knows best. The bands it reads are
+the same, so a year kept by version 3 is made again from them, the file not
+read, but for a tune whose year moves within it. Of 60 tunes one had parts
+of the year by it: the squeeze undone finds no crowd of them. A better one
+raises `SNURRA_YEAR_VERSION` again.
 
 ### A badge for each thing scanned {#scan-badges}
 
@@ -8924,31 +8949,6 @@ larger than its errors.
 What limits it still is the labels, whose sources agree on a family 65 to 76
 times in 100, and how little electronic music there is among them.
 
-### Where the year and the genre move within a track {#sound-parts}
-
-Status:  settled 2026-12-24
-Decides: sound-parts
-
-The holder, 2026-12-23, after the key's parts (#bass-follower's *And the
-scan finds where the key moves*): "we need the genre and sounds as year
-also". A mix of many tunes, a track that changes character, has no one
-year or genre. `snurra_hear_band_parts` (`year.cpp`) finds them in the
-year step's one pass, as `key_parts_of` does the key:
-
-- **A step of ten seconds, a window of seventy** (the three steps either
-  side). Both networks were taught on whole tracks' numbers, so a window
-  must hear a song and not one sound of it -- its break, its chorus; the
-  live input, which can wait for nothing, hears its last thirty
-  (#direct-input). Seventy is some 36 bars at 124 BPM, and the numbers over it are
-  still those of a track: means, spreads, medians and changes, now of that
-  stretch.
-- **A part changes only where another is clearly else three steps
-  running**: a year a decade from its part's mean so far (the network tells
-  an old sound from a new one and not a year from the next; a steady made
-  sound's windows stay within two or three), a family named -- 0.4 over the
-  next -- other than its part's. A window naming no family is no sign
-  either way.
-- **Where a part begins is looked for again.** A window reaching across a
 ### What Discogs says of a tune {#genre-said}
 
 Status:  settled 2027-01-01
@@ -8990,6 +8990,31 @@ is written into a file.
 Rejected: showing "compiled" ones, a guess at a whole record's; the
 network's own word in the column, which is wrong too often still (#genre).
 
+### Where the year and the genre move within a track {#sound-parts}
+
+Status:  settled 2026-12-24
+Decides: sound-parts
+
+The holder, 2026-12-23, after the key's parts (#bass-follower's *And the
+scan finds where the key moves*): "we need the genre and sounds as year
+also". A mix of many tunes, a track that changes character, has no one
+year or genre. `snurra_hear_band_parts` (`year.cpp`) finds them in the
+year step's one pass, as `key_parts_of` does the key:
+
+- **A step of ten seconds, a window of seventy** (the three steps either
+  side). Both networks were taught on whole tracks' numbers, so a window
+  must hear a song and not one sound of it -- its break, its chorus; the
+  live input, which can wait for nothing, hears its last thirty
+  (#direct-input). Seventy is some 36 bars at 124 BPM, and the numbers over it are
+  still those of a track: means, spreads, medians and changes, now of that
+  stretch.
+- **A part changes only where another is clearly else three steps
+  running**: a year a decade from its part's mean so far (the network tells
+  an old sound from a new one and not a year from the next; a steady made
+  sound's windows stay within two or three), a family named -- 0.4 over the
+  next -- other than its part's. A window naming no family is no sign
+  either way.
+- **Where a part begins is looked for again.** A window reaching across a
   change hears both sides blended, and a blend is not the average: a chord
   pad then a kick is heard as IDM between, and a pattern louder than what
   went before is heard from its first ten seconds in. So each change is
@@ -9021,13 +9046,13 @@ tooltip says the year and the genre where it plays ("Sounds like music of
 2005 here"), changed as it crosses into another part
 (`snurra_sound_parts`, read with the grid).
 
-Tested on made sound, as the networks hear it: two minutes of chords
-through a radio's band then two of a bare kick are 1998 from 0 s and 2008
-from 120 s, the genre Rock then Techno from 120 s (by the network of
-2026-12-31); four minutes of a drum pattern under those chords have none
-(`where_the_year_and_genre_move_within_a_track_are_found`). Made sound
-reads between 1991 and 2009 whatever is done to it, so the year's test
-stands a decade apart and no more. `where_the_year_and_genre_move_the_scan_keeps_their_parts`
+Tested on made sound, as the networks hear it: two minutes of a muffled
+swish then two of a bare kick, 1987 and 2012 by the year's network of
+2027-01-01, have two parts from about 120 s, the genre Techno from there;
+four minutes of a drum pattern under chords have none
+(`where_the_year_and_genre_move_within_a_track_are_found`). Chords through
+a radio's band, the old sound until then, are 2007 to that network: made
+sound says little, and real tunes are what it is judged by. `where_the_year_and_genre_move_the_scan_keeps_their_parts`
 holds the scan to what is heard and the genre step's naming;
 `a_tile_says_the_year_and_genre_of_the_part_it_plays` the deck. On real
 tunes and mixes, `the_sound_parts_of_files_named` with

@@ -1514,6 +1514,25 @@ void scan_test::the_genre_is_made_from_the_bands_the_year_kept() {
 	made.clear();
 	QVERIFY(!genre->full({ QStringLiteral("/nowhere.flac"), old, {} }, made));
 	QVERIFY(made.isEmpty());
+
+	/* The year itself, where only its network has changed since: from those
+	 * bands, the file not read -- there is none -- and all beside it kept;
+	 * but heard where its parts moved, and where a person asks. */
+	const auto year = std::find_if(steps.begin(), steps.end(), [](const snurra_scan_step &step) { return step.name == QLatin1String("year"); });
+	QVERIFY(year != steps.end());
+	QJsonObject before{ { QStringLiteral("year"), 1900 }, { QStringLiteral("bands"), bands }, { QStringLiteral("genre_parts"), QJsonArray{ 7 } } };
+	known.insert(QStringLiteral("year"), { SNURRA_SCAN_FULL, SNURRA_YEAR_SAME_BANDS, QString(), before });
+	QVERIFY(year->full({ QStringLiteral("/nowhere.flac"), known, {} }, made));
+	const QJsonObject again = made.value(QStringLiteral("year"));
+	QVERIFY(again.value(QLatin1String("year")).toInt() > 1950);
+	QCOMPARE(again.value(QLatin1String("bands")).toArray(), bands);
+	QCOMPARE(again.value(QLatin1String("genre_parts")).toArray(), (QJsonArray{ 7 }));
+	made.clear();
+	QVERIFY(!year->full({ QStringLiteral("/nowhere.flac"), known, {}, { QStringLiteral("year") } }, made));
+	before.insert(QStringLiteral("parts"), QJsonArray{ QJsonArray{ 0, 1980, 5 }, QJsonArray{ 60, 2000, 5 } });
+	known.insert(QStringLiteral("year"), { SNURRA_SCAN_FULL, SNURRA_YEAR_SAME_BANDS, QString(), before });
+	QVERIFY(!year->full({ QStringLiteral("/nowhere.flac"), known, {} }, made));
+	QVERIFY(made.isEmpty());
 }
 
 /*

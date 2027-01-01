@@ -1951,7 +1951,7 @@ void beats_test::a_set_whose_phase_moves_has_its_tempo() {
 
 /*
  * A track whose sound moves (year.h, the holder, 2026-12-23): two minutes
- * of chords through a radio's band then two of a bare kick are two parts
+ * of a muffled swish then two of a bare kick are two parts
  * of the year, a decade apart, the second from within twenty seconds of
  * where it changes; and two of the genre, the second Techno and the first
  * not, each named over all of its part. What the first is called is not
@@ -1971,7 +1971,6 @@ void beats_test::where_the_year_and_genre_move_within_a_track_are_found() {
 		for (const snurra_bands_part &part : parts.genres) genres << QStringLiteral("%1 from %2 s").arg(family(part.bands)).arg(part.from, 0, 'f', 0);
 		return QStringLiteral("whole %1, %2; years: %3; genres: %4").arg(snurra_year_of(parts.whole).year).arg(family(parts.whole), years.join(QStringLiteral(", ")), genres.join(QStringLiteral(", ")));
 	};
-	const std::vector<float> c = chords({ { 60, 64, 67 }, { 65, 69, 72 }, { 67, 71, 74 }, { 60, 64, 67 } }, false);
 	const std::vector<float> d = chords({ { 60, 64, 67 }, { 65, 69, 72 }, { 67, 71, 74 }, { 60, 64, 67 } }, true);
 	/* Through a radio's band: a little over 200 Hz to some 2.5 kHz. */
 	auto radio = [](std::vector<float> v) {
@@ -1992,7 +1991,22 @@ void beats_test::where_the_year_and_genre_move_within_a_track_are_found() {
 		a.insert(a.end(), b.begin(), b.end());
 		return a;
 	};
-	const std::vector<float> old = minutes(radio(c), 2), kick = minutes(beat(124, 0.1, false).mono, 2), drums = minutes(radio(d), 2);
+	/* A muffled swish twice a second: of the made sounds tried on the
+	 * network of 2027-01-01 the oldest, 1987, where the kick is 2012. */
+	auto swishes = [] {
+		std::vector<float> v(size_t(RATE) * 60);
+		double wide = 0, low = 0;
+		uint32_t seed = 1;
+		for (size_t i = 0; i < v.size(); ++i) {
+			seed = seed * 1664525u + 1013904223u;
+			const double t = double(i) / RATE;
+			wide += (double(int32_t(seed)) / 2147483648.0 - wide) * 0.1;
+			low += (wide - low) * 0.02;
+			v[i] = float(0.5 * (wide - low) * (std::fmod(t, 0.5) < 0.25 ? 1 : 0.05) * (1 + 0.3 * std::sin(t * 9)));
+		}
+		return v;
+	};
+	const std::vector<float> old = minutes(swishes(), 2), kick = minutes(beat(124, 0.1, false).mono, 2), drums = minutes(radio(d), 2);
 
 	memory_source aging(joined(old, kick));
 	const snurra_bands_parts moved = snurra_hear_band_parts(aging, RATE);

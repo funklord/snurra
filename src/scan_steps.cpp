@@ -440,7 +440,25 @@ bool rate_energy(const snurra_scan_input &input, QHash<QString, QJsonObject> &ma
  * parts: the year's, each from its first second, year and spread; and the
  * genre's, each from its first second with its own numbers, named by the
  * genre step. A glance finds none. */
+/* The year again from the numbers the version before kept beside it, which
+ * only the network changed since: 1 to 3 s of each file's reading saved over
+ * a whole library. Not where the year moved within the tune, whose parts
+ * are found in the sound, nor where a person asked for it to be heard. */
+bool year_from_kept(const snurra_scan_input &input, QHash<QString, QJsonObject> &made) {
+	const snurra_scanned kept = input.known.value(QStringLiteral("year"));
+	if (kept.tier != SNURRA_SCAN_FULL || kept.version != SNURRA_YEAR_SAME_BANDS || input.anew.contains(QStringLiteral("year")) || kept.value.contains(QLatin1String("parts"))) return false;
+	const snurra_bands_heard bands = bands_of(kept.value.value(QLatin1String("bands")).toArray());
+	if (!bands.known || !put_year(snurra_year_of(bands), made)) return false;
+	QJsonObject year = kept.value;
+	const QJsonObject now = made.value(QStringLiteral("year"));
+	for (auto it = now.begin(); it != now.end(); ++it) year.insert(it.key(), it.value());
+	made.insert(QStringLiteral("year"), year);
+	qCDebug(steps_log, "the year of %s made from the bands kept by version %d: %d", qUtf8Printable(input.path), kept.version, now.value(QLatin1String("year")).toInt());
+	return true;
+}
+
 bool hear_year(const snurra_scan_input &input, bool quick, QHash<QString, QJsonObject> &made) {
+	if (!quick && year_from_kept(input, made)) return true;
 	const std::unique_ptr<snurra_source> source = snurra_open_source(input.path, SNURRA_YEAR_RATE, 0, input.stop);
 	if (!source || source->stand_in() || source->length() <= 0) return false;
 	snurra_bands_parts heard;
