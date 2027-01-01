@@ -5,6 +5,7 @@
 #include <QElapsedTimer>
 #include <QFileInfo>
 
+#include "crash_trace.h"
 #include "qtkit/qtkit_finger.h"
 #include "qtkit/qtkit_plain.h"
 #include <QSettings>
@@ -49,6 +50,14 @@ int run_estate_tests(int argc, char **argv);
 int run_bench_tests(int argc, char **argv);
 
 int main(int argc, char **argv) {
+	/* This binary as a program that crashes, started by
+	 * scan_test::a_crash_says_where_it_stood: a write to nowhere, or by abort(). */
+	if (const QByteArray how = qgetenv("SNURRA_TEST_CRASH"); !how.isEmpty()) {
+		snurra_trace_crashes("under test");
+		if (how == "abort") abort();
+		volatile int *volatile nowhere = nullptr;
+		*nowhere = 1;
+	}
 	/*
 	 * No debugger on a crash, set here rather than in the Makefile so it
 	 * holds for whoever runs the binary directly -- which is who chases a

@@ -5,7 +5,10 @@
  * taking its place -- then snurra's own on tunes made here.
  */
 #include <QFileDialog>
+#include <csignal>
 #include <QProcess>
+#include <QProcessEnvironment>
+#include <QRegularExpression>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QElapsedTimer>
@@ -175,6 +178,7 @@ private slots:
 	void a_names_key_orders_it_as_compare_does();
 	void a_thread_that_ends_takes_its_connection_along();
 	void the_store_keeps_its_locks_while_its_folder_is_looked_into();
+	void a_crash_says_where_it_stood();
 	void steps_run_after_what_they_take_from();
 	void a_ring_of_steps_is_left_out_and_said();
 	void quick_fills_in_and_full_takes_its_place();
@@ -312,6 +316,34 @@ int another_sees(const QString &path) {
  * whose writing went into a file no longer there: "file is not a database"
  * from then on (2026-12-25, found by the suite's full run).
  */
+void scan_test::a_crash_says_where_it_stood() {
+#if !defined(__GLIBC__) || defined(__SANITIZE_ADDRESS__)
+	QSKIP("a crash's trace is glibc's");
+#endif
+	for (const auto &[how, number] : { std::pair{ QStringLiteral("write"), SIGSEGV }, std::pair{ QStringLiteral("abort"), SIGABRT } }) {
+		QProcess crashes;
+		QProcessEnvironment with = QProcessEnvironment::systemEnvironment();
+		with.insert(QStringLiteral("SNURRA_TEST_CRASH"), how);
+		crashes.setProcessEnvironment(with);
+		/* No core beside the tests of a crash that is meant. */
+		crashes.setChildProcessModifier([] {
+			const rlimit none{ 0, 0 };
+			setrlimit(RLIMIT_CORE, &none);
+		});
+		crashes.start(QCoreApplication::applicationFilePath(), {});
+		QVERIFY(crashes.waitForFinished(20000));
+		/* Ended by the signal still, as it would have been. */
+		QCOMPARE(crashes.exitStatus(), QProcess::CrashExit);
+		QCOMPARE(crashes.exitCode(), number);
+		const QString said = QString::fromUtf8(crashes.readAllStandardError());
+		QVERIFY2(said.contains(QStringLiteral("snurra.crash: snurra under test ")) && said.contains(QStringLiteral("ended by signal %1 in its thread").arg(number)), qPrintable(said));
+		/* Its own frames, as the file and an offset addr2line takes. */
+		static const QRegularExpression own(QStringLiteral("snurra-tests\\([^)]*\\+0x[0-9a-f]+\\)"));
+		QVERIFY2(own.match(said).hasMatch(), qPrintable(said));
+		QVERIFY2(said.contains(QStringLiteral("snurra.crash: that was all")), qPrintable(said));
+	}
+}
+
 void scan_test::the_store_keeps_its_locks_while_its_folder_is_looked_into() {
 	if (!snurra_store_ready()) QSKIP("no SQLite in this Qt");
 	const QString cache = qEnvironmentVariable("SNURRA_CACHE"), db = cache + QStringLiteral("/snurra.db");

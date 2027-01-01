@@ -74,6 +74,7 @@
 
 #include "estate.h"   /* the player's, app/: the estate's music through fuzznet's node */
 #include "now_playing.h"
+#include "crash_trace.h"
 #ifdef Q_OS_ANDROID
 #include "step_back.h"
 #include "qtkit/qtkit_back_key.h"
@@ -299,6 +300,7 @@ static void need_no_display(int argc, char *argv[]) {
  * snurra is letting go, and shows nothing until that tile arrives.
  */
 int main(int argc, char *argv[]) {
+	snurra_trace_crashes(SNURRA_VERSION_TEXT);
 	need_no_display(argc, argv);
 	QApplication app(argc, argv);
 	say_first_shown(app);

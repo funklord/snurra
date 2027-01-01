@@ -9270,6 +9270,41 @@ break reads as little change. Loudness is a third of the number, as in
 the research; whether to take the mastering era out of it is the
 holder's to say.
 
+### Where a desktop's crashed, written down {#crash-trace}
+
+Status:  settled 2027-01-01
+
+The holder, 2027-01-01, of 0.62: "snurra crashes when file browsing now".
+The kernel's line was all there was -- a general protection fault in
+libc's `strcmp`, on the main thread, 18 s after the decks were opened from a
+playing film -- as no core is dumped on a desktop and the program said
+nothing. So `app/crash_trace.cpp` writes the signal, version, thread and
+frames to stderr, which a desktop keeps in `~/.xsession-errors`, and lets the
+program end as it would have. An offset there becomes a line by
+
+    addr2line -Cfipe .../.build-id/XX/YYYY.debug 0xOFFSET
+
+with the `.debug` of `snurra-dbgsym_VERSION`.
+
+**The cause of that crash is not found.** Made to browse under folders at
+random on the holder's own list and settings (copies), with the film on the
+decks and a virtual screen: 0.62 in 81 starts of 25 s, and a build that
+checks its memory through 608 acts, without it. What that did not have was
+the NVIDIA driver's OpenGL. Found beside it:
+
+- **A sort that lost a tune read folders no longer there**
+  (`library_folders_model::relayout()`), and crashed; fixed, by the path of
+  names. No way to it from the window was found, as every filtering holds
+  the list, so it is not claimed to be theirs.
+- **Open: the X server gone** (a logout), Qt calls `exit()` with the film's
+  reader and the scanner still running, and they crash in what the exit has
+  taken down. Nothing is lost by it, but a trace is written of it.
+- **A whole MP3 told "its sound ends at 10.9 s where its header says
+  198.7 s"**: its end was come to by bytes, where an MP3 does not know its
+  time and FFmpeg counts on from the start. So retagged it did not match the
+  stems beside it. Fixed: come to by time (`real_length()`), and a length
+  written down wrong before is put right from the stems themselves.
+
 ### What a phone's app was doing, written down {#hang-watch}
 
 Status:  settled 2026-12-19

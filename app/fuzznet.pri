@@ -29,8 +29,8 @@ SOURCES += $$files($$FUZZNET_DIR/local/*.c) \
            $$FUZZNET_DIR/wire/generated/notes_local.c \
            $$FUZZNET_DIR/wire/generated/identity_local.c \
            $$FUZZNET_DIR/wire/generated/status.c
-SOURCES += $$PWD/estate.cpp $$PWD/now_playing.cpp $$PWD/step_back.cpp
-HEADERS += $$PWD/estate.h $$PWD/now_playing.h $$PWD/step_back.h
+SOURCES += $$PWD/estate.cpp $$PWD/now_playing.cpp $$PWD/crash_trace.cpp $$PWD/step_back.cpp
+HEADERS += $$PWD/estate.h $$PWD/now_playing.h $$PWD/crash_trace.h $$PWD/step_back.h
 # The estate as a tree's rows, which no call here asks for and whose object
 # would be this directory's estate.o.
 SOURCES -= $$FUZZNET_DIR/local/estate.c
