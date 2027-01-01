@@ -85,7 +85,7 @@ snurra_genre_found snurra_find_genre(const snurra_heard_traits &heard);
  * tool/genre_train.py was asked for; `sure` and `wide_sure` are those
  * margins.
  */
-constexpr int SNURRA_GENRE_VERSION = 5;   /* 4: the wide kind, and the network taught again; 5: what is struck on each beat */
+constexpr int SNURRA_GENRE_VERSION = 6;   /* 4: the wide kind, and the network taught again; 5: what is struck on each beat; 6: taught the collection's own tunes too */
 /* The wide kind a genre is of: "Electronic" for House and all its
  * subgenres, a family's own name where it is a kind of its own. */
 QString snurra_genre_wide(int genre);

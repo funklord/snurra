@@ -8948,6 +8948,38 @@ larger than its errors.
 What limits it still is the labels, whose sources agree on a family 65 to 76
 times in 100, and how little electronic music there is among them.
 
+**Judged, and taught, by Discogs' word on the holder's own tunes**
+(2027-01-01). The holder: "existing tags on tracks are completely
+unreliable". So agreement with them, every "the holder's" figure above, is
+no measure, and is not one again: what is is the genre Discogs gives the
+tunes it has on their artists' own releases (#genre-said), 4,838 of them
+with their bands and strikes kept. Judged so, and by groups of artists left
+out of the teaching, since a network that has heard an artist knows more
+than its genres:
+
+| artists left out | | before | taught on |
+|---|---|---|---|
+| a fifth, 828 tunes | family right, made to answer | 44.9% | 47.0% |
+| | named | 27.9% | 35.9% |
+| | right where named | 71.9% | 73.7% |
+| another, 841 | family right, made to answer | 60.8% | 68.7% |
+| | named | 42.6% | 55.9% |
+| | right where named | 88.8% | 88.7% |
+
+"Before" is the same teaching with the tunes left out of it, not the network
+that was in use. How far apart the two fifths are is the artists' doing:
+a few with many tunes sway a fifth of the collection.
+
+Each tune counts as 40 of the dataset's recordings in the teaching
+(`genre_train.py --store COPY.db --labels FOUND.jsonl --own 40`, and `--fold
+K/5` to judge). At 10 and 150, on the first fifth, 33.0 and 33.3% were named,
+74.0 and 75.7% of them right: it matters little within that. It costs the
+dataset's own validation half 1.2 points of the family (70.1 to 68.9%
+right): that half is mostly rock, and the collection mostly is not. The wide
+kind hardly moves (74.0 to 75.1, 88.5 to 87.5% right).
+
+A genre kept is made again from the numbers kept beside it, no file read.
+
 ### What Discogs says of a tune {#genre-said}
 
 Status:  settled 2027-01-01
@@ -10349,38 +10381,6 @@ blue for its words (#3876ad), and it stood 2.93 to 1 on the window as a
 mark; `snurra_readable()` moves it by the least that holds both, 3 to 1
 there and 4.5 under its words (#3978b0, 3.02 and 4.67).
 
-## 4. State
-
-### The period, for dj-box {#period}
-
-**Asked 2026-12-25** (dirigent snurra/52, from dj-box): dj-box, the
-standalone deck snurra will run in, holds 10 ms from a hand on a platter
-to sound -- periods of 128 frames at 48 kHz, two buffered, on its own
-USB audio interface opened as `hw:` (no dmix), a control acted on within
-one period. Until then snurra asked ALSA only a latency
-(`$SNURRA_LATENCY_MS`, 40 ms) and let the device choose the period, and
-the null and capture outputs were fixed at 480 frames, so nothing could
-run, or be tested, at 128.
-
-- **The period is asked** (`snurra_asked_period`, output.h):
-  `$SNURRA_PERIOD_FRAMES` and `$SNURRA_PERIODS`, else the settings
-  `audio/period_frames` and `audio/periods`, which are written only
-  where somebody pins them -- absent, each output keeps its own default,
-  so a later change of default reaches everybody who never chose. Frames
-  16 to 4096, two to sixteen periods; a value outside is taken to the
-  nearest and said. Nothing asked, ALSA opens by latency as before, with
-  its floor of three periods (sec 4, *Audio*).
-- **ALSA by period** (`output_alsa.cpp`): `snd_pcm_hw_params` asks the
-  size and the count -- three unless asked, so dj-box sets
-  `SNURRA_PERIODS=2` -- starts at a full buffer, wakes at a free period,
-  and says at info (`snurra.output`) what was asked and what was granted.
-  A card opened as `hw:` has no plug to convert for it, so the nearest of
-  float, 32-bit, 24-bit in three bytes and 16-bit is taken and the mix
-  converted in the audio thread into a buffer made before it runs;
-  channels past two are silent (a DJ interface's second pair); the rate is
-  the card's nearest to 48 kHz and the engine runs at it.
-- **The null and capture outputs render at the period asked**, so the
-  engine, its tests and the bench run at 128; each counts an underrun as
 ## 3o. On air: the mix to an Icecast server {#broadcast}
 
 Status:  settled 2027-01-01
@@ -10426,6 +10426,38 @@ password (`SNURRA_BROADCAST_TO=... a_real_server_takes_it`).
 Not done: https against a real server -- it is FFmpeg's, with the
 certificate checked -- and nothing of it tried on a phone.
 
+## 4. State
+
+### The period, for dj-box {#period}
+
+**Asked 2026-12-25** (dirigent snurra/52, from dj-box): dj-box, the
+standalone deck snurra will run in, holds 10 ms from a hand on a platter
+to sound -- periods of 128 frames at 48 kHz, two buffered, on its own
+USB audio interface opened as `hw:` (no dmix), a control acted on within
+one period. Until then snurra asked ALSA only a latency
+(`$SNURRA_LATENCY_MS`, 40 ms) and let the device choose the period, and
+the null and capture outputs were fixed at 480 frames, so nothing could
+run, or be tested, at 128.
+
+- **The period is asked** (`snurra_asked_period`, output.h):
+  `$SNURRA_PERIOD_FRAMES` and `$SNURRA_PERIODS`, else the settings
+  `audio/period_frames` and `audio/periods`, which are written only
+  where somebody pins them -- absent, each output keeps its own default,
+  so a later change of default reaches everybody who never chose. Frames
+  16 to 4096, two to sixteen periods; a value outside is taken to the
+  nearest and said. Nothing asked, ALSA opens by latency as before, with
+  its floor of three periods (sec 4, *Audio*).
+- **ALSA by period** (`output_alsa.cpp`): `snd_pcm_hw_params` asks the
+  size and the count -- three unless asked, so dj-box sets
+  `SNURRA_PERIODS=2` -- starts at a full buffer, wakes at a free period,
+  and says at info (`snurra.output`) what was asked and what was granted.
+  A card opened as `hw:` has no plug to convert for it, so the nearest of
+  float, 32-bit, 24-bit in three bytes and 16-bit is taken and the mix
+  converted in the audio thread into a buffer made before it runs;
+  channels past two are silent (a DJ interface's second pair); the rate is
+  the card's nearest to 48 kHz and the engine runs at it.
+- **The null and capture outputs render at the period asked**, so the
+  engine, its tests and the bench run at 128; each counts an underrun as
   a period finished more than a period after it was due -- when a card
   buffering two would have run dry -- once a run of such, and its longest
   render (`snurra_output::underruns`, `worst_render_us`).

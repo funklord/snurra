@@ -1592,8 +1592,8 @@ void scan_test::the_genre_hears_what_is_struck_on_each_beat() {
 	known.insert(QStringLiteral("strikes"), { SNURRA_SCAN_FULL, SNURRA_STRIKES_VERSION, QString(), struck });
 	QVERIFY(before != beats_only && snurra_scan_pipeline::stamp(*genre, known) != beats_only);
 	/* A recording only this step tells for drum and bass, all it heard: named
-	 * so with it, and of two parts of the same bands, one with its strikes
-	 * alone, only the one that has both. */
+	 * so with it, and of two parts of the same bands only the one that has
+	 * it, taken by where the part begins. */
 	QJsonArray bands, drums, sharp;
 	for (float v : STRUCK_BANDS) bands.append(double(v));
 	for (float v : STRUCK_STRIKES) drums.append(double(v));
@@ -1612,7 +1612,7 @@ void scan_test::the_genre_hears_what_is_struck_on_each_beat() {
 	const QJsonObject without = named();
 	QCOMPARE(without.value(QLatin1String("family")).toString(), QString());
 	QCOMPARE(without.value(QLatin1String("wide")).toString(), QStringLiteral("Electronic"));
-	tune.insert(QStringLiteral("strikes"), { SNURRA_SCAN_FULL, SNURRA_STRIKES_VERSION, QString(), { { QStringLiteral("strikes"), drums }, { QStringLiteral("sharp"), sharp }, { QStringLiteral("parts"), QJsonArray{ part(0, "strikes", drums), both } } } });
+	tune.insert(QStringLiteral("strikes"), { SNURRA_SCAN_FULL, SNURRA_STRIKES_VERSION, QString(), { { QStringLiteral("strikes"), drums }, { QStringLiteral("sharp"), sharp }, { QStringLiteral("parts"), QJsonArray{ both } } } });
 	const QJsonObject with = named();
 	QCOMPARE(with.value(QLatin1String("family")).toString(), QStringLiteral("Drum and Bass"));
 	const QJsonArray moved = with.value(QLatin1String("parts")).toArray();

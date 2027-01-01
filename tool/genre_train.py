@@ -2,7 +2,7 @@
 """The genre's network, taught on the AcousticBrainz Genre dataset by what
 its sources say of each recording (project.md #genre).
 
-	genre_train.py DATA_DIR OUT.inc [--quick] [--store COPY.db]
+	genre_train.py DATA_DIR OUT.inc [--quick] [--store COPY.db --labels LABELS.jsonl]
 	genre_train.py DATA_DIR src/genre_weights.inc --judge|--margins
 
 DATA_DIR holds the dataset's label files (*-train.tsv.bz2 and
@@ -36,6 +36,8 @@ for genre.cpp with the weights.
 
 import argparse
 import bz2
+import collections
+import copy
 import glob
 import json
 import math
@@ -45,6 +47,7 @@ import sqlite3
 import sys
 import time
 import uuid
+import zlib
 
 import numpy as np
 
@@ -314,6 +317,8 @@ def teach(x, told, tax, given):
 	wide_weight = rarer(told.wides, sure(told.wide_votes, told.wides), given.rare)
 	entry_weight = np.where(told.entry >= 0, np.where(told.entry_agreed, 1, 0.5), 0).astype(np.float32)
 	entry_weight /= entry_weight[entry_weight > 0].mean()
+	if (times := getattr(told, "times", None)) is not None:
+		family_weight, wide_weight, entry_weight = family_weight * times, wide_weight * times, entry_weight * times
 	keep = np.flatnonzero((family_weight > 0) | (wide_weight > 0))
 	some = x[np.sort(rng.permutation(told.row[keep])[:300000])]
 	net = network(np.nanmean(some, axis=0), np.nanstd(some, axis=0) + 1e-6, [])
@@ -415,32 +420,83 @@ def judge(what, p, truth, given_from=None, names=None):
 			print(f"  {names[k]}: {(truth == k).sum()}, {said}")
 
 
-def judge_store(path, net, tax, wide_from, family_from):
-	"""The same on a collection's own tunes, from what its scans kept: the
-	tags are weak (project.md #genre), so this is agreement with them."""
-	store = sqlite3.connect(path)
-	tags = {p: json.loads(d).get("genre", "") for p, d in store.execute("SELECT path, data FROM tags")}
-	numbers, families, wides = [], [], []
-	for p, d in store.execute("SELECT path, data FROM scans"):
-		kept = json.loads(d)
-		bands = kept.get("year", {}).get("value", {}).get("bands", [])
-		tag = tags.get(p, "")
-		found = {int(tax.family_at[e]) for e in tax.tag(tag)}
-		electronic = letters(tag) in ("electronic", "dance", "club", "dancefloor")
-		if len(bands) != WIDTH or (len(found) != 1 and not electronic):
-			continue
-		bpm = kept.get("beats", {}).get("value", {}).get("bpm") or 0
-		step = kept.get("strikes", {}).get("value", {})
-		beside = [step.get(what, []) for what in ("strikes", "sharp")]
-		beside = [of if len(of) == width else np.full(width, np.nan) for of, width in zip(beside, (STRIKES, SHARP))]
-		numbers.append(np.concatenate([bands, tempo_numbers(bpm) if 30 < bpm < 300 else np.full(TEMPO, np.nan), *beside]))
-		families.append(-1 if electronic else found.pop())
-		wides.append(tax.wides.index("Electronic") if electronic else int(tax.wide_at[tax.families[families[-1]]]))
-	if not numbers:
-		return
-	p, families, wides = net.says(np.array(numbers, np.float32)), np.array(families), np.array(wides)
-	judge("the collection's wide kinds", summed(p, tax.wide_at), wides, wide_from)
-	judge("the collection's families", summed(p, tax.family_at)[families >= 0], families[families >= 0], family_from)
+def most(shares):
+	"""The one that has over half of what is said, or -1."""
+	return int(shares.argmax()) if shares.sum() > 0 and shares.max() > shares.sum() / 2 else -1
+
+
+class collection:
+	"""A collection's own tunes: their numbers from what its scans kept, and
+	what Discogs says of them (genre_discogs.py), by a part found. Never the
+	files' tags: the holder's are no measure of anything (project.md
+	#genre). As `labelled` has the dataset's, one source alone."""
+
+	def __init__(self, store, labels, tax):
+		said = {}
+		with open(labels) as f:
+			for line in f:
+				one = json.loads(line)
+				said[one["path"]] = one
+		self.x, self.path, rows = [], [], []
+		for path, data in sqlite3.connect(store).execute("SELECT path, data FROM scans ORDER BY path"):
+			kept = json.loads(data)
+			bands = kept.get("year", {}).get("value", {}).get("bands", [])
+			if len(bands) != WIDTH or path not in said:
+				continue
+			bpm = kept.get("beats", {}).get("value", {}).get("bpm") or 0
+			step = kept.get("strikes", {}).get("value", {})
+			beside = [step.get(what, []) for what in ("strikes", "sharp")]
+			beside = [of if len(of) == width else np.full(width, np.nan) for of, width in zip(beside, (STRIKES, SHARP))]
+			self.x.append(np.concatenate([bands, tempo_numbers(bpm) if 30 < bpm < 300 else np.full(TEMPO, np.nan), *beside]))
+			self.path.append(path)
+			rows.append(said[path])
+		if not rows:
+			sys.exit(f"no tune of {labels} has its numbers in {store}")
+		self.x = np.array(self.x, np.float32)
+		n = len(rows)
+		self.by = np.array([one["by"] for one in rows])
+		# One artist's tunes are all taught or all judged by.
+		self.part = np.array([zlib.crc32(one["artist"].encode()) for one in rows])
+		self.families, self.wides = np.zeros((n, len(tax.families)), np.float32), np.zeros((n, len(tax.wides)), np.float32)
+		self.entry = np.full(n, -1, np.int64)
+		for i, one in enumerate(rows):
+			entries = collections.Counter()
+			for label, share in one["styles"].items():
+				found = tax.label(label)[0]
+				for e in found:
+					entries[e] += share / len(found)
+					self.families[i, tax.family_at[e]] += share / len(found)
+			for genre, share in one["genres"].items():
+				if (wide := tax.label(genre)[1]) >= 0:
+					self.wides[i, wide] += share
+			subs = {e: share for e, share in entries.items() if tax.family_of[e] != e}
+			if subs and max(subs.values()) > sum(entries.values()) / 2:
+				self.entry[i] = max(subs, key=subs.get)
+		self.family, self.wide = (np.array([most(one) for one in of]) for of in (self.families, self.wides))
+		for of in (self.families, self.wides):
+			of /= np.maximum(of.sum(axis=1, keepdims=True), 1e-9)
+
+	def judge(self, p, tax, wide_from, family_from, names=True):
+		for by in ("own", "other", "compiled"):
+			w, f = (self.by == by) & (self.wide >= 0), (self.by == by) & (self.family >= 0)
+			if w.sum() >= 50:
+				judge(f"the collection's wide kinds ({by})", summed(p, tax.wide_at)[w], self.wide[w], wide_from)
+			if f.sum() >= 50:
+				judge(f"the collection's families ({by})", summed(p, tax.family_at)[f], self.family[f], family_from, [tax.names[i] for i in tax.families] if by == "own" and names else None)
+
+
+def with_collection(x, told, own, which, weight):
+	"""The dataset's with those of the collection's tunes behind it, each
+	counted `weight` times as one that a source alone speaks of is."""
+	both = copy.copy(told)
+	n = len(which)
+	both.row = np.concatenate([told.row, len(x) + np.arange(n)])
+	both.families, both.wides = np.concatenate([told.families, own.families[which]]), np.concatenate([told.wides, own.wides[which]])
+	both.family_votes = np.concatenate([told.family_votes, (own.families[which].sum(axis=1) > 0).astype(np.int8)])
+	both.wide_votes = np.concatenate([told.wide_votes, (own.wides[which].sum(axis=1) > 0).astype(np.int8)])
+	both.entry, both.entry_agreed = np.concatenate([told.entry, own.entry[which]]), np.concatenate([told.entry_agreed, np.zeros(n, bool)])
+	both.times = np.concatenate([np.ones(len(told.row), np.float32), np.full(n, weight, np.float32)])
+	return np.concatenate([x, own.x[which]]), both
 
 
 def write(target, net, tax, wide_from, family_from):
@@ -490,13 +546,28 @@ def main():
 	parser.add_argument("--judge", action="store_true", help="teach nothing: judge the network OUT.inc holds")
 	parser.add_argument("--margins", action="store_true", help="as --judge, and the margins found written into OUT.inc")
 	parser.add_argument("--store", help="a collection to judge by too: a COPY of its snurra.db (with its -wal), whose scans keep the numbers heard")
+	parser.add_argument("--labels", help="what genre_discogs.py found of that collection: what --store is judged by")
+	parser.add_argument("--own", type=float, default=0, help="teach on that collection's tunes too, those found on their artist's own releases, each counted so many times")
+	parser.add_argument("--fold", type=lambda text: tuple(int(k) for k in text.split("/")), help="K/N: leave every Nth artist of the collection out, and judge by those alone")
 	given = parser.parse_args()
+	if given.store and not given.labels:
+		parser.error("--store is judged by --labels")
 	tax = taxonomy_read()
 	print(f"{len(tax.names)} entries in the taxonomy, {len(tax.families)} families, {len(tax.wides)} wide kinds", flush=True)
 	x, index = features(given.data, given.quick)
 	print(f"{len(index)} recordings' numbers", flush=True)
 	held = labelled(given.data, "validation", index, tax)
-	net = read(given.target, tax) if given.judge or given.margins else teach(x, labelled(given.data, "train", index, tax), tax, given)
+	own = collection(given.store, given.labels, tax) if given.store else None
+	if given.judge or given.margins:
+		net = read(given.target, tax)
+	else:
+		told = labelled(given.data, "train", index, tax)
+		usable = np.flatnonzero(own.by == "own") if own and given.own else np.array([], int)
+		if given.fold:
+			at, of = given.fold
+			usable = usable[own.part[usable] % of != at]
+		print(f"{len(usable)} of the collection's tunes taught", flush=True)
+		net = teach(*(with_collection(x, told, own, usable, given.own) if len(usable) else (x, told)), tax, given)
 	p = net.says(x[held.row])
 	family, wide = summed(p, tax.family_at), summed(p, tax.wide_at)
 	f, w = held.family >= 0, held.wide >= 0
@@ -513,8 +584,13 @@ def main():
 	inside = np.where(tax.family_at[None, :] == tax.family_at[e][:, None], p[s], 0)
 	print(f"subgenres: {len(e)}; right within their family {100 * (inside.argmax(axis=1) == e).mean():.1f}%")
 	wide_from, family_from = margins(wide[w], held.wide[w], WIDE_RIGHT, True), margins(family[f], held.family[f], FAMILY_RIGHT, False)
-	if given.store:
-		judge_store(given.store, net, tax, wide_from, family_from)
+	if own:
+		p = net.says(own.x)
+		if given.fold:
+			apart = own.part % given.fold[1] == given.fold[0]
+			own.by = np.where(apart, own.by, "taught")
+			np.savez(given.target + ".fold.npz", path=np.array(own.path)[apart], p=p[apart], family=own.family[apart], wide=own.wide[apart], entry=own.entry[apart], by=own.by[apart])
+		own.judge(p, tax, wide_from, family_from)
 	if not given.judge:
 		write(given.target, net, tax, wide_from, family_from)
 
