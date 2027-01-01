@@ -1,3 +1,12 @@
+snurra (0.62) unstable; urgency=medium
+
+  * A tune moved to another folder or given another name, outside snurra,
+    keeps its hot cues, play marks, beat grid, bars set by hand, lyrics,
+    stars and its places in playlists and sets. It is known again by its
+    size and time as its folder is listed.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Fri, 01 Jan 2027 14:46:50 +0100
+
 snurra (0.61-001) unstable; urgency=medium
 
   * On a phone the mix is broadcast to https servers too. In 0.61 every one
