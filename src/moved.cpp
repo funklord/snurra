@@ -94,6 +94,8 @@ void carry_file(const QString &from, const QString &to, bool over) {
 void carry_beside(const move_t &one) {
 	if (const QJsonArray cues = snurra_read_cues_beside(one.from); !cues.isEmpty() && (one.back || snurra_read_cues_beside(one.to).isEmpty())) snurra_put_cues_beside(one.to, cues);
 	if (const QString genre = snurra_read_genre_beside(one.from); !genre.isEmpty() && (one.back || snurra_read_genre_beside(one.to).isEmpty())) snurra_put_genre_beside(one.to, genre);
+	if (const QJsonObject said = snurra_read_source_genre_beside(one.from, QStringLiteral("discogs")); !said.isEmpty() && (one.back || snurra_read_source_genre_beside(one.to, QStringLiteral("discogs")).isEmpty()))
+		snurra_put_source_genre_beside(one.to, QStringLiteral("discogs"), said);
 	if (const int stars = snurra_read_rating_beside(one.from); stars > 0 && (one.back || snurra_read_rating_beside(one.to) == 0)) snurra_put_rating_beside(one.to, stars);
 	if (const QString colour = snurra_read_colour_beside(one.from); !colour.isEmpty() && (one.back || snurra_read_colour_beside(one.to).isEmpty())) snurra_put_colour_beside(one.to, colour);
 }

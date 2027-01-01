@@ -9050,7 +9050,21 @@ by hand, Discogs' word, the file's tag; its tooltip says whose word it is,
 what else the releases are called, and when it was first released. Nothing
 is written into a file.
 
-Rejected: showing "compiled" ones, a guess at a whole record's; the
+**A source's word has a field of its own** (the holder, 2027-01-01: "Make a
+special field called discogs-genre when we use auth sources, tag them as
+such so we can compare with other sources later"). `discogs-genre` in the
+`.snurra.json` beside each tune holds all it said -- the genre, every style
+and its share, the first year, and whose release it was found on (`by`:
+own, other, compiled) -- never mixed with `genre`, which is the person's.
+Another source is another field of that form, its name before `-genre`. It
+is written as the tunes are listed, goes where an import no longer tells of
+the tune, and is read where nothing was imported, so the folder carries it
+to another machine. In the browser it is a column, "Discogs genre", not
+among the usual ones, and a search, `discogs-genre:house`; there the other
+version's and the compilation's are shown too, and say so. The music files
+are not written.
+
+Rejected: showing "compiled" ones as the genre, a guess at a whole record's; the
 network's own word in the column, which is wrong too often still (#genre).
 
 ### Where the year and the genre move within a track {#sound-parts}

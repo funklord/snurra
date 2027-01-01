@@ -36,6 +36,13 @@ QJsonArray snurra_read_cues_beside(const QString &path);
  * The file itself is not written. */
 void snurra_put_genre_beside(const QString &path, const QString &genre);
 QString snurra_read_genre_beside(const QString &path);
+/* A genre a named source gives it, in a field that says whose it is, so
+ * that one source can be held against another (the holder, 2027-01-01: "a
+ * special field called discogs-genre when we use auth sources"): `source`
+ * and "-genre", all that the source said in it. Never mixed with the
+ * person's or the file's own. Empty, none. */
+void snurra_put_source_genre_beside(const QString &path, const QString &source, const QJsonObject &said);
+QJsonObject snurra_read_source_genre_beside(const QString &path, const QString &source);
 /* A person's stars for it, 1 to 5, 0 none; and a colour tag, by its word
  * (snurra_colours: "red", "blue", ...), empty none -- rekordbox's,
  * Serato's, Traktor's, Engine's: beside it with no stamp, as the genre

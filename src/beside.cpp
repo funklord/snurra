@@ -23,6 +23,8 @@ Q_LOGGING_CATEGORY(beside_log, "snurra.beside", QtInfoMsg)
 namespace {
 
 constexpr int FORMAT = 1;
+/* After a source's name, its field: "discogs-genre". */
+constexpr const char *SOURCE_GENRE = "-genre";
 constexpr auto EVERY = std::chrono::seconds(20);
 /* A file a folder's tunes in it; past this it is no list of a folder. */
 constexpr qint64 LARGEST = 64 << 20;
@@ -143,6 +145,11 @@ private:
 					if (one.value(QLatin1String(field)).toString().isEmpty()) entry.remove(QLatin1String(field));
 					else entry.insert(QLatin1String(field), one.value(QLatin1String(field)));
 				}
+			for (auto field = one.constBegin(); field != one.constEnd(); ++field)
+				if (field.key().endsWith(QLatin1String(SOURCE_GENRE))) {
+					if (field.value().toObject().isEmpty()) entry.remove(field.key());
+					else entry.insert(field.key(), field.value());
+				}
 			if (one.contains(QLatin1String("rating"))) {
 				if (one.value(QLatin1String("rating")).toInt() <= 0) entry.remove(QStringLiteral("rating"));
 				else entry.insert(QStringLiteral("rating"), one.value(QLatin1String("rating")));
@@ -210,6 +217,15 @@ void snurra_put_genre_beside(const QString &path, const QString &genre) {
 
 QString snurra_read_genre_beside(const QString &path) {
 	return read_file(file_of(path)).value(QFileInfo(path).fileName()).toObject().value(QLatin1String("genre")).toString();
+}
+
+void snurra_put_source_genre_beside(const QString &path, const QString &source, const QJsonObject &said) {
+	if (!QFileInfo(path).isFile() || !snurra_beside_on()) return;
+	writer::shared().put(path, QJsonObject{ { source + QLatin1String(SOURCE_GENRE), said } });
+}
+
+QJsonObject snurra_read_source_genre_beside(const QString &path, const QString &source) {
+	return read_file(file_of(path)).value(QFileInfo(path).fileName()).toObject().value(source + QLatin1String(SOURCE_GENRE)).toObject();
 }
 
 void snurra_put_rating_beside(const QString &path, int stars) {

@@ -1,4 +1,5 @@
 #include "snurra/discogs.h"
+#include "snurra/beside.h"
 #include "snurra/moved.h"
 
 #include <QDateTime>
@@ -12,6 +13,7 @@
 #include <QLoggingCategory>
 #include <QMutex>
 #include <QSaveFile>
+#include <QSet>
 #include <QStandardPaths>
 #include <QStringList>
 
@@ -30,17 +32,15 @@ QString kept_file() {
 	return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/discogs.jsonl");
 }
 
-/* One line of it; false where it is none. */
-bool said_of_line(const QByteArray &line, QString &path, snurra_discogs_said &said) {
-	const QJsonObject one = QJsonDocument::fromJson(line).object();
-	path = one.value(QLatin1String("path")).toString();
+/* As genre_discogs.py writes it, and as the field beside a tune has it. */
+bool said_of_json(const QJsonObject &one, snurra_discogs_said &said) {
 	const QString by = one.value(QLatin1String("by")).toString();
 	said.by = by == QLatin1String("own") ? snurra_discogs_said::OWN : by == QLatin1String("other") ? snurra_discogs_said::OTHER : by == QLatin1String("compiled") ? snurra_discogs_said::COMPILED : snurra_discogs_said::NONE;
-	if (path.isEmpty() || said.by == snurra_discogs_said::NONE) return false;
+	if (said.by == snurra_discogs_said::NONE) return false;
 	said.genre = one.value(QLatin1String("genre")).toString();
 	said.year = one.value(QLatin1String("year")).toInt();
 	std::vector<std::pair<double, QString>> styles;
-	const QJsonObject shares = one.value(QLatin1String("styles")).toObject();
+	const QJsonObject shares = said.styles = one.value(QLatin1String("styles")).toObject();
 	for (auto it = shares.begin(); it != shares.end(); ++it) styles.emplace_back(-it.value().toDouble(), it.key().section(QLatin1String("---"), -1));
 	std::sort(styles.begin(), styles.end());
 	QStringList words;
@@ -50,6 +50,21 @@ bool said_of_line(const QByteArray &line, QString &path, snurra_discogs_said &sa
 	}
 	said.shares = words.join(QStringLiteral(", "));
 	return true;
+}
+
+/* One line of it; false where it is none. */
+bool said_of_line(const QByteArray &line, QString &path, snurra_discogs_said &said) {
+	const QJsonObject one = QJsonDocument::fromJson(line).object();
+	path = one.value(QLatin1String("path")).toString();
+	return !path.isEmpty() && said_of_json(one, said);
+}
+
+const QString SOURCE = QStringLiteral("discogs");
+
+QJsonObject json_of(const snurra_discogs_said &said) {
+	if (said.by == snurra_discogs_said::NONE) return {};
+	return QJsonObject{ { "genre", said.genre }, { "by", said.by == snurra_discogs_said::OWN ? "own" : said.by == snurra_discogs_said::OTHER ? "other" : "compiled" },
+		                { "year", said.year }, { "styles", said.styles } };
 }
 
 struct kept_t {
@@ -90,7 +105,9 @@ kept_t &kept() {
 }
 }
 
-snurra_discogs_said snurra_discogs_of(const QString &path) {
+namespace {
+/* What was taken in says, and nothing else. */
+snurra_discogs_said taken_in(const QString &path) {
 	kept_t &all = kept();
 	const QMutexLocker lock(&all.mutex);
 	all.look();
@@ -98,6 +115,28 @@ snurra_discogs_said snurra_discogs_of(const QString &path) {
 	if (const QString was = snurra_moved_from(path); !was.isEmpty())
 		if (const auto found = all.by_path.constFind(was); found != all.by_path.constEnd()) return *found;
 	return all.by_path.value(all.by_name.value(path.section(QLatin1Char('/'), -1)));
+}
+
+snurra_discogs_said said_beside(const QString &path) {
+	snurra_discogs_said said;
+	if (!said_of_json(snurra_read_source_genre_beside(path, SOURCE), said)) return {};
+	return said;
+}
+}
+
+snurra_discogs_said snurra_discogs_of(const QString &path) {
+	const snurra_discogs_said said = taken_in(path);
+	return said.by != snurra_discogs_said::NONE ? said : said_beside(path);
+}
+
+snurra_discogs_said snurra_discogs_beside(const QString &path) {
+	const snurra_discogs_said said = taken_in(path);
+	if (said.by == snurra_discogs_said::NONE) return said_beside(path);
+	if (const QJsonObject now = json_of(said); now != snurra_read_source_genre_beside(path, SOURCE)) {
+		qCDebug(discogs_log, "%s: \"%s\" of Discogs written beside it", qUtf8Printable(path), qUtf8Printable(said.genre));
+		snurra_put_source_genre_beside(path, SOURCE, now);
+	}
+	return said;
 }
 
 int snurra_import_discogs(const QString &file, QString &why) {
@@ -112,6 +151,16 @@ int snurra_import_discogs(const QString &file, QString &why) {
 		why = QStringLiteral("%1: %2").arg(to, out.errorString());
 		return -1;
 	}
+	/* Those it no longer tells of lose their field. */
+	QStringList dropped;
+	{
+		kept_t &all = kept();
+		const QMutexLocker lock(&all.mutex);
+		all.looked.invalidate();
+		all.look();
+		dropped = all.by_path.keys();
+	}
+	QSet<QString> told;
 	int tunes = 0;
 	while (!in.atEnd()) {
 		const QByteArray line = in.readLine();
@@ -123,6 +172,7 @@ int snurra_import_discogs(const QString &file, QString &why) {
 			return -1;
 		}
 		out.write(line);
+		told.insert(path);
 		++tunes;
 	}
 	if (tunes == 0) {
@@ -138,6 +188,16 @@ int snurra_import_discogs(const QString &file, QString &why) {
 		kept_t &all = kept();
 		const QMutexLocker lock(&all.mutex);
 		all.looked.invalidate();
+	}
+	int fields = 0;
+	for (const QString &path : std::as_const(dropped)) {
+		if (told.contains(path) || snurra_read_source_genre_beside(path, SOURCE).isEmpty()) continue;
+		snurra_put_source_genre_beside(path, SOURCE, {});
+		++fields;
+	}
+	if (fields > 0) {
+		snurra_write_beside_now();
+		qCInfo(discogs_log, "%d tunes it no longer tells of lose what Discogs said, beside them too", fields);
 	}
 	qCInfo(discogs_log, "what Discogs says of %d tunes taken in from %s, kept in %s", tunes, qUtf8Printable(file), qUtf8Printable(to));
 	return tunes;

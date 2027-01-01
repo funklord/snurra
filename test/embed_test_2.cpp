@@ -1962,10 +1962,10 @@ void embed_test::discogs_genre_is_shown_over_the_files_and_under_the_persons() {
 	snurra_library library(dir.path());
 	library.set_view(snurra_library::list_view);
 	library.show();
-	auto cell = [&library](const QString &path, int role) {
+	auto cell = [&library](const QString &path, int role, int column = 8) {
 		const QAbstractItemModel *model = library.findChild<QTreeView *>()->model();
 		for (int row = 0; row < model->rowCount(); ++row)
-			if (model->index(row, 0).data().toString().contains(QFileInfo(path).completeBaseName())) return model->index(row, 8).data(role).toString();
+			if (model->index(row, 0).data().toString().contains(QFileInfo(path).completeBaseName())) return model->index(row, column).data(role).toString();
 		return QStringLiteral("no row");
 	};
 	QTRY_COMPARE_WITH_TIMEOUT(cell(own, Qt::DisplayRole), QStringLiteral("UK Garage"), 10000);
@@ -1979,6 +1979,42 @@ void embed_test::discogs_genre_is_shown_over_the_files_and_under_the_persons() {
 	QCOMPARE(cell(own, Qt::DisplayRole), QStringLiteral("Deep House"));
 	library.set_genre({ own }, QString());
 	QCOMPARE(cell(own, Qt::DisplayRole), QStringLiteral("UK Garage"));
+
+	/* Its own field too, whoever else has said what; one of a compilation
+	 * says so. Searched by its name. */
+	constexpr int FIELD = 23;
+	library.set_genre({ own }, QStringLiteral("Deep House"));
+	QCOMPARE(cell(own, Qt::DisplayRole, FIELD), QStringLiteral("UK Garage"));
+	QCOMPARE(cell(mixed, Qt::DisplayRole, FIELD), QStringLiteral("Trance (compilation)"));
+	QLineEdit *search = library.findChild<QLineEdit *>();
+	QVERIFY(search);
+	search->setText(QStringLiteral("discogs-genre:garage"));
+	QTRY_COMPARE(library.shown(), QStringList{ own });
+	search->clear();
+	library.set_genre({ own }, QString());
+
+	/* Beside the tunes, all of what it said, under its source's name and
+	 * apart from the person's. */
+	snurra_write_beside_now();
+	auto field = [&dir](const QString &path) {
+		QFile file(dir.filePath(QLatin1String(SNURRA_BESIDE_NAME)));
+		if (!file.open(QIODevice::ReadOnly)) return QJsonObject();
+		const QJsonObject tune = QJsonDocument::fromJson(file.readAll()).object().value(QLatin1String("tunes")).toObject().value(QFileInfo(path).fileName()).toObject();
+		return tune.contains(QLatin1String("genre")) ? QJsonObject() : tune.value(QLatin1String("discogs-genre")).toObject();
+	};
+	QCOMPARE(field(own).value(QLatin1String("genre")).toString(), QStringLiteral("UK Garage"));
+	QCOMPARE(field(own).value(QLatin1String("by")).toString(), QStringLiteral("own"));
+	QCOMPARE(field(own).value(QLatin1String("year")).toInt(), 1997);
+	QCOMPARE(field(own).value(QLatin1String("styles")).toObject().value(QLatin1String("Electronic---Dub")).toDouble(), 0.25);
+	QCOMPARE(field(mixed).value(QLatin1String("by")).toString(), QStringLiteral("compiled"));
+	/* Taken in anew without one of them: its field goes. */
+	QCOMPARE(snurra_import_discogs(written(line(own, "own", "UK Garage")), why), 1);
+	QVERIFY(field(bare).isEmpty() && !field(own).isEmpty());
+	/* Another machine, where nothing was taken in, reads the folder's. */
+	QVERIFY(QFile::remove(kept));
+	QTRY_COMPARE_WITH_TIMEOUT(int(snurra_discogs_of(bare).by), int(snurra_discogs_said::NONE), 10000);
+	QCOMPARE(snurra_discogs_of(own).genre, QStringLiteral("UK Garage"));
+	QVERIFY(snurra_discogs_of(own).shares.contains(QLatin1String("Dub 25 %")));
 }
 
 /*

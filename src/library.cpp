@@ -131,13 +131,13 @@ constexpr int TITLE_ROLE = Qt::UserRole + 5;  /* a file's own: its tag's title, 
 #ifdef CONFIG_SNURRA_KNOWN
 constexpr double SHORTEST_SET_S = 12 * 60;
 #endif
-enum { NAME, ARTIST, BPM, KEY, FOLDER, CATCHY, RELEASED, ALBUM, GENRE, LENGTH, LIKE, PLAYS, PLAYED, ADDED, RATING, COLOUR, COMMENT, LABEL, REMIXER, BITRATE, TYPE, ENERGY, SCANNED, COLUMNS };
+enum { NAME, ARTIST, BPM, KEY, FOLDER, CATCHY, RELEASED, ALBUM, GENRE, LENGTH, LIKE, PLAYS, PLAYED, ADDED, RATING, COLOUR, COMMENT, LABEL, REMIXER, BITRATE, TYPE, ENERGY, SCANNED, DISCOGS, COLUMNS };
 /* Their names in the settings: library/fields, those chosen, in their
  * order, once the person has chosen. */
-constexpr const char *FIELD[COLUMNS] = { "name", "artist", "bpm", "key", "folder", "catchy", "released", "album", "genre", "length", "like", "plays", "played", "added", "rating", "colour", "comment", "label", "remixer", "bitrate", "type", "energy", "scanned" };
+constexpr const char *FIELD[COLUMNS] = { "name", "artist", "bpm", "key", "folder", "catchy", "released", "album", "genre", "length", "like", "plays", "played", "added", "rating", "colour", "comment", "label", "remixer", "bitrate", "type", "energy", "scanned", "discogs-genre" };
 const QString FIELDS_KEY = QStringLiteral("library/fields");
 /* How wide each is made, in the letter M: a key is "12A Dbm". */
-constexpr int LETTERS[COLUMNS] = { 20, 12, 4, 7, 12, 6, 7, 12, 8, 4, 7, 4, 8, 8, 5, 6, 16, 10, 10, 5, 4, 5, 14 };
+constexpr int LETTERS[COLUMNS] = { 20, 12, 4, 7, 12, 6, 7, 12, 8, 4, 7, 4, 8, 8, 5, 6, 16, 10, 10, 5, 4, 5, 14, 12 };
 constexpr int LISTED_MOST = 50000;            /* tunes listed */
 constexpr int LOOK_AGAIN_MS = 15000;
 constexpr int LOOKED_AT_MOST = 200000;        /* files looked at, a disk's worth */
@@ -676,7 +676,7 @@ protected:
 			const int p = snurra_key_order(left.data(KEY_ROLE).isValid() ? left.data(KEY_ROLE).toInt() : -1);
 			const int q = snurra_key_order(right.data(KEY_ROLE).isValid() ? right.data(KEY_ROLE).toInt() : -1);
 			if (column == KEY && p != q) return p < q;
-		} else if (column == NAME || column == ARTIST || column == ALBUM || column == GENRE || column == COMMENT || column == LABEL || column == REMIXER || column == TYPE) {
+		} else if (column == NAME || column == ARTIST || column == ALBUM || column == GENRE || column == COMMENT || column == LABEL || column == REMIXER || column == TYPE || column == DISCOGS) {
 			const int words = column_key(a, left.row(), column).compare(column_key(b, right.row(), column));
 			if (words != 0) return words < 0;
 		}
@@ -1484,12 +1484,12 @@ snurra_library::snurra_library(const QString &folder, QWidget *parent) : QWidget
 	m_search->setAccessibleName(tr("Search the music"));
 	m_search->setToolTip(tr("Every word found in a tune's name, artist, folder, album, genre or year. \"Two words\" in quotes as they stand, "
 	                        "-word without it, and in one column: artist:name, key:8A, key:~8A for what mixes with it, bpm:124, bpm:120-128, bpm:>120, released:1990-1999, catchy:>=60, "
-	                        "plays:>3, played:<30d (within 30 days), -played:<1y, added:<2w, added:2026-12, rating:>=4, colour:red, comment:word, label:name, remixer:name, bitrate:>256, type:flac, energy:>=7, energy:5-8"));
+	                        "plays:>3, played:<30d (within 30 days), -played:<1y, added:<2w, added:2026-12, rating:>=4, colour:red, comment:word, label:name, remixer:name, bitrate:>256, type:flac, energy:>=7, energy:5-8, discogs-genre:house"));
 	m_search->setClearButtonEnabled(true);
 	QPushButton *choose = new QPushButton(tr("Folder..."), this);
 	m_model = new QStandardItemModel(0, COLUMNS, this);
 	m_model->setHorizontalHeaderLabels({ tr("Name"), tr("Artist"), tr("BPM"), tr("Key"), tr("Folder"), tr("Catchy"), tr("Released"), tr("Album"), tr("Genre"), tr("Length"), tr("Sounds like"), tr("Plays"), tr("Last played"), tr("Added"), tr("Rating"), tr("Colour"),
-	                                    tr("Comment"), tr("Label"), tr("Remixer"), tr("Bitrate"), tr("Type"), tr("Energy"), tr("Scanned") });
+	                                    tr("Comment"), tr("Label"), tr("Remixer"), tr("Bitrate"), tr("Type"), tr("Energy"), tr("Scanned"), tr("Discogs genre") });
 	/* What has come into the folder meanwhile: looked for while the list is
 	 * in sight, and at once when its window is come back to (event). */
 	QTimer *again = new QTimer(this);
@@ -3318,6 +3318,7 @@ bool tags_of(const QString &path, snurra_tags &tags) {
 		tags.artist = known.artist;
 	}
 	tags.genre_by_hand = snurra_read_genre_beside(path);
+	const snurra_discogs_said discogs = snurra_discogs_beside(path);
 	tags.rating = snurra_read_rating_beside(path);
 	tags.colour = snurra_read_colour_beside(path);
 	/* When it came into the folder: its birth where the file system keeps
@@ -3327,7 +3328,7 @@ bool tags_of(const QString &path, snurra_tags &tags) {
 	const QDateTime born = file.birthTime().isValid() ? file.birthTime() : file.lastModified();
 	tags.added_ms = born.isValid() ? born.toMSecsSinceEpoch() : 0;
 	const bool told_kind = tags.video >= 0 && (tags.video == 1) != snurra_video_by_name(path);
-	return told_kind || !tags.title.isEmpty() || !tags.artist.isEmpty() || !tags.released.isEmpty() || !tags.album.isEmpty() || !tags.genre.isEmpty() || !tags.comment.isEmpty() || !tags.label.isEmpty() || !tags.remixer.isEmpty() || tags.bitrate_kbps > 0 || tags.length_us > 0 || tags.chapters.size() > 1 || tags.bpm > 0 || tags.key >= 0 || tags.sounds_like > 0 || snurra_discogs_of(path).by != snurra_discogs_said::NONE;
+	return told_kind || !tags.title.isEmpty() || !tags.artist.isEmpty() || !tags.released.isEmpty() || !tags.album.isEmpty() || !tags.genre.isEmpty() || !tags.comment.isEmpty() || !tags.label.isEmpty() || !tags.remixer.isEmpty() || tags.bitrate_kbps > 0 || tags.length_us > 0 || tags.chapters.size() > 1 || tags.bpm > 0 || tags.key >= 0 || tags.sounds_like > 0 || discogs.by != snurra_discogs_said::NONE;
 }
 
 qint64 changed_at(const QString &path) {
@@ -3916,6 +3917,14 @@ void snurra_library::tagged(const std::vector<std::pair<QString, snurra_tags>> &
 				said << tr("Sounds like %1 (%2 over the next; a guess, still being taught)").arg(tags.genre_heard).arg(tags.genre_heard_sure, 0, 'f', 2);
 			if (!tags.genre_heard_parts.isEmpty()) said << tr("Within it: %1").arg(tags.genre_heard_parts);
 			genre->setToolTip(said.join(QLatin1Char('\n')));
+		}
+		/* What Discogs says and nothing else, whoever else has said what: to
+		 * be held against the Genre column, and against another source. One
+		 * not of the artist's own release says so. */
+		if (QStandardItem *field = m_model->item(name->row(), DISCOGS); field && (discogs.by != snurra_discogs_said::NONE || !field->text().isEmpty())) {
+			const QString as = discogs.by == snurra_discogs_said::OTHER ? tr("%1 (another version)") : discogs.by == snurra_discogs_said::COMPILED ? tr("%1 (compilation)") : QStringLiteral("%1");
+			field->setText(discogs.genre.isEmpty() ? QString() : as.arg(discogs.genre));
+			field->setToolTip(discogs.year > 0 ? tr("%1\nFirst released %2").arg(discogs.shares).arg(discogs.year) : discogs.shares);
 		}
 		/* The person's: stars filled and not, and the colour as a swatch,
 		 * its word beside it, before the name too (show_marks_of). */
@@ -4535,7 +4544,7 @@ void snurra_library::fit_columns() {
 		/* In a playlist that sort is its own order, kept however narrow. */
 		if (narrow && header->sortIndicatorSection() == FOLDER && crate().isEmpty()) m_view->sortByColumn(NAME, Qt::AscendingOrder);
 		header->setSectionHidden(CATCHY, narrow);
-		for (int column : { ALBUM, GENRE, LENGTH, LIKE, PLAYS, PLAYED, ADDED, COLOUR, COMMENT, LABEL, REMIXER, BITRATE, TYPE, ENERGY })
+		for (int column : { ALBUM, GENRE, LENGTH, LIKE, PLAYS, PLAYED, ADDED, COLOUR, COMMENT, LABEL, REMIXER, BITRATE, TYPE, ENERGY, DISCOGS })
 			header->setSectionHidden(column, true);   /* once asked for */
 		header->setSectionHidden(RELEASED, width - fixed - letter * LETTERS[RELEASED] < letter * 20);
 		/* The stars where there is room for them too: the colour is before
