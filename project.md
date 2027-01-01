@@ -2653,7 +2653,7 @@ plain `.mp4` is never opened to look.
 
 **Step 2 built 2026-12-12** (`separate.h`). "Separate into stems" on a
 track's own right-click menu in the player runs Demucs (`$SNURRA_DEMUCS`,
-else `demucs` on the path or in `~/.local/bin`) as `-n htdemucs --flac
+else `demucs` on the path or in `~/.local/bin`) as `-n htdemucs --float32
 --filename {stem}.{ext}` into a working folder in the cache, a progress
 with Stop meanwhile, and keeps what it makes as **one file**,
 `<cache>/stems/<key>/<track>.stem.mka`: the track's own sound copied as it
@@ -2670,6 +2670,55 @@ four loose FLAC files as four tiles (nothing ties them into one track
 for a deck, the beats cache or a handover); NI's format with an AAC mix
 (a re-encode, and its manifest written by hand). Without Demucs the menu
 entry says "(needs Demucs)" and is greyed.
+
+### Stems that add up to their tune {#stem-sum}
+
+Status:  settled 2027-01-01
+Decides: stem-levels
+
+The holder, 2027-01-01: "levels for stems so the waveforms become almost
+inseparable after mixing, this should be made into the verification test
+after a successful stem separation". `stem_sum.h`.
+
+**What was wrong.** Demucs keeps a stem from clipping by turning that one
+down by 1.01 times its own peak (`--clip-mode rescale`, its default), and
+says nothing of it. In 21 of 25 stem files the drums were too quiet, by a
+median 1.17 and up to 1.36, so the four did not make the tune: what was
+left over was 17.7 dB under it (median; 12.3 at worst). A deck plays the
+mix less what a stem is turned down by, so a part of the drums stayed when
+they were switched off. An MP3's stems also began 1105 samples late, its
+encoder's delay, which Demucs' reader keeps and snurra's drops.
+
+**Now** Demucs is asked for floats (`--float32`), and still turns down what
+would clip: told not to (`--clip-mode none`), 4.1 cuts the peaks off at full
+scale instead, floats too, which a drum hit of 1.15 shows; of one tune that
+left 34.9 dB under it, and turned down and up again 35.4. Then, on the
+writer's thread, before anything is kept:
+- the tune and the stems are read as a deck reads them, and how late the
+  stems are is found by trying 2400 frames each way over the loudest of
+  four places;
+- a stem whose peak is 32442 of 32768, what 1/1.01 becomes as Demucs writes
+  16 bits (by 32767, cut off), was turned down, and is turned up by what
+  fits the tune best. **No other stem is given a level of
+  its own**: a fit of all four gave near-silent vocals levels of -1.5 and
+  3.2, since they say nothing. All of them together may be given one, where
+  it leaves 6 dB less: a tune of one channel, which FFmpeg plays 3 dB lower
+  in two than Demucs writes it;
+- they are written as FLAC of 16 bits, all turned down by one level where
+  the loudest would not fit, and read again. `SNURRA_STEMS_LEVEL` in the
+  file is what the source turns them up by, and says they were weighed;
+- **what is left over is 25 dB under the tune, or they are not kept**, and
+  the separation fails saying so. Kept stems put right leave 31 to 35
+  (measured on copies); what stays is Demucs' own error. The figure is logged for each
+  (`snurra.stems.sum`).
+
+`snurra --check-stems FILE...` says how kept stems add up, writing nothing.
+`snurra --mend-stems FILE...` puts right those kept before this, without
+Demucs: written over the old ones only once they add up. The stems' version
+is not raised for it, which would have had Demucs make every one again.
+
+Rejected: float stems kept as they come (four times the size); each stem
+its own level in the file (four levels to read for what one does).
 
 **Stems kept beside the music, 2026-12-24** (the holder: "keep stems
 beside the music, cache as fallback"). dj-box often plays off a

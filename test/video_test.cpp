@@ -57,6 +57,7 @@
 #include "snurra/embed.h"
 #include "snurra/library.h"
 #include "snurra/separate.h"
+#include "snurra/stem_sum.h"
 #include "snurra/stems_cache.h"
 #include "snurra/stems_upkeep.h"
 #include "snurra/app_state.h"
@@ -126,6 +127,7 @@ private slots:
 	void stems_in_the_cache_are_found_again_by_their_sound();
 	void stems_in_the_cache_are_removed_only_at_a_press();
 	void stems_are_removed_by_the_upkeep_only_once_replaced();
+	void stems_add_up_to_their_tune_or_are_not_kept();
 	void stems_upkeep_runs_once_a_day_and_only_while_quiet();
 	void stems_out_of_date_are_made_again_and_then_replaced();
 	void a_files_waveform_is_kept_until_it_changes();
@@ -1845,20 +1847,24 @@ void video_test::a_plain_track_is_separated_into_its_stems_once() {
 	if (m_ffmpeg.isEmpty()) QSKIP("no ffmpeg");
 	QDir work(m_dir.filePath(QStringLiteral("separating")));
 	QVERIFY(work.mkpath(QStringLiteral("made")));
-	/* Each loud from its own time: the mix from 0, stem k from 0.4 (k + 1). */
-	auto tone = [&](const QString &to, double from, const QString &codec) {
+	/* Each loud from its own time, stem k from 0.4 (k + 1) and faint until
+	 * then; the mix, which is their sum, from 0. */
+	auto tone = [&](const QString &to, const QString &level, const QString &codec) {
 		QProcess ffmpeg;
 		ffmpeg.start(m_ffmpeg, { QStringLiteral("-v"), QStringLiteral("error"), QStringLiteral("-y"), QStringLiteral("-f"),
 		                         QStringLiteral("lavfi"), QStringLiteral("-i"),
-		                         QStringLiteral("aevalsrc='if(gte(t,%1),0.5*sin(2*PI*440*t),0)|if(gte(t,%1),0.5*sin(2*PI*440*t),0)':d=2:s=44100")
-		                                 .arg(from),
+		                         QStringLiteral("aevalsrc='(%1)*sin(2*PI*440*t)|(%1)*sin(2*PI*440*t)':d=2:s=44100").arg(level),
 		                         QStringLiteral("-c:a"), codec, to });
 		return ffmpeg.waitForFinished(60000) && ffmpeg.exitCode() == 0;
 	};
-	const QString song = work.filePath(QStringLiteral("song.ogg"));
-	QVERIFY(tone(song, 0, QStringLiteral("libvorbis")));
 	const QStringList stems{ QStringLiteral("drums"), QStringLiteral("bass"), QStringLiteral("other"), QStringLiteral("vocals") };
-	for (int k = 0; k < 4; ++k) QVERIFY(tone(work.filePath(QStringLiteral("made/%1.flac").arg(stems[k])), 0.4 * (k + 1), QStringLiteral("flac")));
+	QStringList levels;
+	for (int k = 0; k < 4; ++k) {
+		levels << QStringLiteral("if(gte(t,%1),0.2,0.07)").arg(0.4 * (k + 1));
+		QVERIFY(tone(work.filePath(QStringLiteral("made/%1.flac").arg(stems[k])), levels[k], QStringLiteral("flac")));
+	}
+	const QString song = work.filePath(QStringLiteral("song.ogg"));
+	QVERIFY(tone(song, levels.join(QLatin1Char('+')), QStringLiteral("libvorbis")));
 	/* Demucs' layout: OUT/MODEL/<--filename>, here {stem}.{ext}. */
 	const QString demucs = work.filePath(QStringLiteral("demucs"));
 	{
@@ -1958,7 +1964,7 @@ void video_test::a_plain_track_is_separated_into_its_stems_once() {
 	const QString other = work.filePath(QStringLiteral("other.ogg"));
 	/* A sound of its own: a copy of the song would take the song's stems
 	 * by its sound (stems_in_the_cache_are_found_again_by_their_sound). */
-	QVERIFY(tone(other, 0.2, QStringLiteral("libvorbis")));
+	QVERIFY(tone(other, QStringLiteral("0.3"), QStringLiteral("libvorbis")));
 	snurra_separation separation;
 	QSignalSpy failed(&separation, &snurra_separation::failed);
 	QVERIFY(separation.start(other));
@@ -1979,17 +1985,23 @@ void video_test::a_plain_track_is_separated_into_its_stems_once() {
 
 namespace {
 #ifdef CONFIG_SNURRA_STEMS
-/* A stand-in Demucs, in its layout: OUT/MODEL/{stem}.{ext}, copied from
- * $SNURRA_TEST_STEMS. */
+/* A stand-in Demucs, in its layout: OUT/MODEL/{stem}.{ext}, the tune's
+ * own sound in four parts; or, where $SNURRA_TEST_STEMS has one, its
+ * files as they are. */
 bool write_fake_demucs(const QString &to) {
 	QFile script(to);
 	if (!script.open(QIODevice::WriteOnly)) return false;
 	script.write("#!/bin/sh\n"
-	             "out=\n"
-	             "while [ $# -gt 0 ]; do case \"$1\" in -o) out=$2; shift ;; esac; shift; done\n"
+	             "out=; tune=\n"
+	             "while [ $# -gt 0 ]; do case \"$1\" in -o) out=$2; shift ;; -n|-d|--filename|--clip-mode) shift ;; -*) ;; *) tune=$1 ;; esac; shift; done\n"
 	             "[ -n \"$out\" ] || exit 3\n"
 	             "mkdir -p \"$out/htdemucs\" || exit 4\n"
-	             "for s in drums bass other vocals; do cp \"$SNURRA_TEST_STEMS/$s.flac\" \"$out/htdemucs/\" || exit 5; done\n"
+	             "if [ -f \"$SNURRA_TEST_STEMS/drums.flac\" ]; then cp \"$SNURRA_TEST_STEMS\"/*.flac \"$out/htdemucs/\" || exit 5\n"
+	             "else\n"
+	             "	cd \"$out/htdemucs\" || exit 6\n"
+	             "	ffmpeg -nostdin -v error -i \"$tune\" -af volume=0.25 -map a -c:a flac drums.flac || exit 7\n"
+	             "	for s in bass other vocals; do cp drums.flac $s.flac || exit 8; done\n"
+	             "fi\n"
 	             "nice > \"$SNURRA_TEST_STEMS/nice\"\n"
 	             "echo ran >> \"$SNURRA_TEST_STEMS/runs\"\n");
 	script.close();
@@ -2026,7 +2038,6 @@ void video_test::stems_are_written_off_the_thread_that_separates() {
 		return ffmpeg.waitForFinished(60000) && ffmpeg.exitCode() == 0;
 	};
 	const QStringList names{ QStringLiteral("drums"), QStringLiteral("bass"), QStringLiteral("other"), QStringLiteral("vocals") };
-	for (int k = 0; k < 4; ++k) QVERIFY(tone(work.filePath(QStringLiteral("made/%1.flac").arg(names[k])), 220 * (k + 1), QStringLiteral("flac")));
 	const QString song = work.filePath(QStringLiteral("music/song.ogg"));
 	QVERIFY(tone(song, 440, QStringLiteral("libvorbis")));
 	QVERIFY(write_fake_demucs(work.filePath(QStringLiteral("demucs"))));
@@ -2112,10 +2123,7 @@ void video_test::stems_beside_are_written_under_a_name_of_their_own() {
 		return ffmpeg.waitForFinished(60000) && ffmpeg.exitCode() == 0;
 	};
 	const QStringList names{ QStringLiteral("drums"), QStringLiteral("bass"), QStringLiteral("other"), QStringLiteral("vocals") };
-	for (int k = 0; k < 4; ++k) {
-		QVERIFY(tone(work.filePath(QStringLiteral("made/%1.flac").arg(names[k])), 220 * (k + 1), QStringLiteral("flac")));
-		QVERIFY(QFile::copy(work.filePath(QStringLiteral("made/%1.flac").arg(names[k])), work.filePath(QStringLiteral("broken/%1.flac").arg(names[k]))));
-	}
+	for (int k = 0; k < 4; ++k) QVERIFY(tone(work.filePath(QStringLiteral("broken/%1.flac").arg(names[k])), 220 * (k + 1), QStringLiteral("flac")));
 	{
 		/* Not FLAC at all: FFmpeg's own error, not the folder's. */
 		QFile drums(work.filePath(QStringLiteral("broken/drums.flac")));
@@ -2254,8 +2262,6 @@ struct stems_bench {
 		if (!work.mkpath(QStringLiteral("made")) || !work.mkpath(QStringLiteral("music")) || !work.mkpath(QStringLiteral("elsewhere"))
 		    || !work.mkpath(QStringLiteral("cache")))
 			return false;
-		for (int k = 0; k < 4; ++k)
-			if (!tone(work.filePath(QStringLiteral("made/%1.flac").arg(names[k])), 220 * (k + 1), 2, QStringLiteral("flac"))) return false;
 		if (!write_fake_demucs(work.filePath(QStringLiteral("demucs")))) return false;
 		qputenv("SNURRA_DEMUCS", work.filePath(QStringLiteral("demucs")).toLocal8Bit());
 		qputenv("SNURRA_TEST_STEMS", work.filePath(QStringLiteral("made")).toLocal8Bit());
@@ -2268,6 +2274,185 @@ struct stems_bench {
 		return file.open(QIODevice::ReadOnly) ? int(file.readAll().count('\n')) : 0;
 	}
 };
+#endif
+}
+
+#ifdef CONFIG_SNURRA_STEMS
+namespace {
+/* Four sounds of their own, half as loud as one another, both channels;
+ * the drums with a peak past full scale. */
+constexpr int SUM_FRAMES = 6 * 44100;
+std::vector<std::vector<float>> four_sounds() {
+	std::vector<std::vector<float>> sounds(4, std::vector<float>(size_t(2 * SUM_FRAMES)));
+	uint32_t dice = 12345;
+	double low = 0;
+	for (int i = 0; i < SUM_FRAMES; ++i) {
+		const double t = i / 44100.0;
+		dice = dice * 1664525u + 1013904223u;
+		const double noise = double(dice) / 4294967296.0 - 0.5;
+		low += 0.02 * (noise - low);
+		const double beat = std::exp(-std::fmod(t, 0.47) * 9);
+		/* Silent for the last of it: Matroska's whole milliseconds cut a
+		 * WAV's end by up to one. */
+		if (i >= SUM_FRAMES - 441) break;
+		sounds[0][size_t(2 * i)] = sounds[0][size_t(2 * i + 1)] = float(1.35 * beat * std::sin(2 * M_PI * 130 * t * (1 + 0.3 * beat)));
+		sounds[1][size_t(2 * i)] = sounds[1][size_t(2 * i + 1)] = float(0.2 * std::sin(2 * M_PI * (55 + 11 * int(t)) * t));
+		sounds[2][size_t(2 * i)] = float(2 * low);
+		sounds[2][size_t(2 * i + 1)] = float(0.2 * noise);
+		sounds[3][size_t(2 * i)] = sounds[3][size_t(2 * i + 1)] = float(0.15 * std::sin(2 * M_PI * 700 * t + 5 * std::sin(2 * M_PI * 3.1 * t)));
+	}
+	return sounds;
+}
+
+/* A WAV of floats, as Demucs writes one when asked for no clipping. */
+bool write_floats(const QString &to, const std::vector<float> &sound, int channels = 2) {
+	QFile file(to);
+	if (!file.open(QIODevice::WriteOnly)) return false;
+	QByteArray head;
+	QDataStream out(&head, QIODevice::WriteOnly);
+	out.setByteOrder(QDataStream::LittleEndian);
+	const quint32 bytes = quint32(sound.size() * sizeof(float));
+	out.writeRawData("RIFF", 4);
+	out << quint32(36 + bytes);
+	out.writeRawData("WAVEfmt ", 8);
+	out << quint32(16) << quint16(3) << quint16(channels) << quint32(44100) << quint32(44100 * 4 * channels) << quint16(4 * channels) << quint16(32);
+	out.writeRawData("data", 4);
+	out << bytes;
+	file.write(head);
+	return file.write(reinterpret_cast<const char *>(sound.data()), bytes) == bytes;
+}
+
+std::vector<snurra_stem_sound> kept_sounds(const QString &stems) {
+	std::vector<snurra_stem_sound> sounds;
+	for (int k = 1; k <= 4; ++k) sounds.push_back({ stems, k, 1 });
+	return sounds;
+}
+}
+#endif
+
+/*
+ * Stems that do not add up to their tune are put right or not kept
+ * (stem_sum.h, project.md #stem-sum; the holder, 2027-01-01: "levels for
+ * stems so the waveforms become almost inseparable after mixing, this
+ * should be made into the verification test after a successful stem
+ * separation"). A stand-in Demucs that leaves them be; an older one, that
+ * knows no such thing and turns the loud drums down by their peak; one
+ * whose stems begin an encoder's delay late; a tune of one channel; and
+ * one that hands over another tune's.
+ */
+void video_test::stems_add_up_to_their_tune_or_are_not_kept() {
+#ifdef CONFIG_SNURRA_STEMS
+	if (m_ffmpeg.isEmpty()) QSKIP("no ffmpeg");
+	stems_bench bench(m_ffmpeg, m_dir.filePath(QStringLiteral("adding-up")));
+	QVERIFY(bench.ready(false));
+	QDir &work = bench.work;
+	const std::vector<std::vector<float>> sounds = four_sounds();
+	std::vector<float> sum(sounds[0].size());
+	float peak = 0;
+	for (size_t i = 0; i < sum.size(); ++i) {
+		for (const std::vector<float> &one : sounds) sum[i] += one[i];
+		peak = std::max(peak, std::abs(sounds[0][i]));
+	}
+	QVERIFY(peak > 1.1f);
+	auto made = [&](int k) { return work.filePath(QStringLiteral("made/%1.wav").arg(bench.names[k])); };
+	const QString demucs = work.filePath(QStringLiteral("demucs"));
+	auto stand_in = [&] {
+		QFile script(demucs);
+		if (!script.open(QIODevice::WriteOnly | QIODevice::Truncate)) return false;
+		script.write("#!/bin/sh\n"
+		             "out=\n");
+		script.write("while [ $# -gt 0 ]; do case \"$1\" in -o) out=$2; shift ;; esac; shift; done\n"
+		             "mkdir -p \"$out/htdemucs\" && cp \"$SNURRA_TEST_STEMS\"/*.wav \"$out/htdemucs/\"\n");
+		script.close();
+		return script.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+	};
+	/* How far the kept stems are from the tune as a deck reads them, and
+	 * how loud the drums are. */
+	auto kept_as = [&](const QString &tune, double &left, double &drums) {
+		const QString said = separate_now(tune);
+		if (said != snurra_separation::kept_file(tune)) return said;
+		const snurra_stem_sum now = snurra_weigh_stems(tune, kept_sounds(said));
+		left = now.left_db;
+		drums = now.peaks.empty() ? 0 : now.peaks[0];
+		return now.why;
+	};
+	double left = 0, drums = 0;
+
+	const QString tune = work.filePath(QStringLiteral("music/whole.wav"));
+	QVERIFY(write_floats(tune, sum));
+	for (int k = 0; k < 4; ++k) QVERIFY(write_floats(made(k), sounds[size_t(k)]));
+	QVERIFY(stand_in());
+	QCOMPARE(kept_as(tune, left, drums), QString());
+	QVERIFY2(left < -60, qPrintable(QString::number(left)));
+	QVERIFY2(std::abs(drums - peak) < 0.001, qPrintable(QStringLiteral("drums to %1 of %2").arg(drums).arg(peak)));
+
+	/* Turned down by its peak, as Demucs does unasked. */
+	std::vector<float> down = sounds[0];
+	/* And in 16 bits, by 32767 and cut off: its peak 32442 of 32768. */
+	for (float &v : down) v = std::trunc(v / (1.01f * peak) * 32767) / 32768;
+	QVERIFY(write_floats(made(0), down));
+	std::vector<snurra_stem_sound> as_made;
+	for (int k = 0; k < 4; ++k) as_made.push_back({ made(k), 0, 1 });
+	const snurra_stem_sum wrong = snurra_weigh_stems(tune, as_made);
+	QVERIFY2(wrong.read && wrong.left_db > -15 && wrong.left_db < -3, qPrintable(QString::number(wrong.left_db)));
+	QVERIFY2(std::abs(wrong.levels[0] - 1.01 * peak) < 0.002, qPrintable(QString::number(wrong.levels[0])));
+	for (size_t k = 1; k < 4; ++k) QCOMPARE(wrong.levels[k], 1.0);
+	const QString older = work.filePath(QStringLiteral("music/older.wav"));
+	QVERIFY(write_floats(older, sum));
+	/* Not the stems of the one before, which has the same sound. */
+	QVERIFY(QFile::remove(tune) && QDir(work.filePath(QStringLiteral("cache/stems"))).removeRecursively());
+	QCOMPARE(kept_as(older, left, drums), QString());
+	QVERIFY2(left < -60, qPrintable(QString::number(left)));
+	QVERIFY2(std::abs(drums - peak) < 0.002, qPrintable(QStringLiteral("drums to %1 of %2").arg(drums).arg(peak)));
+	/* Stems made before they were weighed: mended where they are. */
+	const QString old = snurra_separation::kept_file(older);
+	QStringList files;
+	for (int k = 0; k < 4; ++k) {
+		files << work.filePath(QStringLiteral("made/%1.flac").arg(bench.names[k]));
+		QVERIFY(bench.run({ QStringLiteral("-i"), made(k), QStringLiteral("-sample_fmt"), QStringLiteral("s16"), files.last() }));
+	}
+	QString why;
+	QVERIFY(QFile::remove(old) && snurra_mux_stems(older, files, bench.names, old, &why));
+	for (const QString &file : std::as_const(files)) QVERIFY(QFile::remove(file));
+	QVERIFY(snurra_weigh_stems(older, kept_sounds(old)).left_db > -15);
+	QVERIFY2(snurra_separation::mend_kept(older, why), qPrintable(why));
+	QCOMPARE(snurra_stem_names(old), bench.names);
+	QVERIFY(snurra_weigh_stems(older, kept_sounds(old)).left_db < -60);
+	const QDateTime mended = QFileInfo(old).lastModified();
+	QVERIFY(snurra_separation::mend_kept(older, why));
+	QCOMPARE(QFileInfo(old).lastModified(), mended);   /* once */
+
+	/* Late by an MP3 encoder's delay. */
+	constexpr int LATE = 1105;
+	for (int k = 0; k < 4; ++k) {
+		std::vector<float> late(size_t(2 * LATE), 0.0f);
+		late.insert(late.end(), sounds[size_t(k)].begin(), sounds[size_t(k)].end());
+		QVERIFY(write_floats(made(k), late));
+	}
+	QVERIFY(QDir(work.filePath(QStringLiteral("cache/stems"))).removeRecursively());
+	const QString behind = work.filePath(QStringLiteral("music/behind.wav"));
+	QVERIFY(QFile::rename(older, behind));
+	QCOMPARE(kept_as(behind, left, drums), QString());
+	QVERIFY2(left < -60, qPrintable(QString::number(left)));
+
+	/* One channel: in two, 3 dB lower than Demucs writes it. */
+	const QString single = work.filePath(QStringLiteral("music/single.wav"));
+	std::vector<float> one(sum.size() / 2);
+	for (size_t i = 0; i < one.size(); ++i) one[i] = sum[2 * i] - sounds[2][2 * i];
+	QVERIFY(write_floats(single, one, 1));
+	for (int k = 0; k < 4; ++k) QVERIFY(write_floats(made(k), k == 2 ? std::vector<float>(sum.size(), 0.0f) : sounds[size_t(k)]));
+	QCOMPARE(kept_as(single, left, drums), QString());
+	QVERIFY2(left < -60, qPrintable(QString::number(left)));
+
+	/* Another's: said, and nothing kept. */
+	const QString other = work.filePath(QStringLiteral("music/other.wav"));
+	std::vector<float> backwards(sum.rbegin(), sum.rend());
+	QVERIFY(write_floats(other, backwards));
+	const QString said = separate_now(other);
+	QVERIFY2(said.startsWith(QStringLiteral("failed: ")) && said.contains(QStringLiteral("do not add up")), qPrintable(said));
+	QVERIFY(snurra_separation::kept(other).isEmpty());
+#else
+	QSKIP("built without stems (CONFIG_SNURRA_STEMS)");
 #endif
 }
 
@@ -2363,6 +2548,20 @@ void video_test::stems_in_the_cache_are_found_again_by_their_sound() {
 	QVERIFY(QFileInfo(near).size() != near_size);
 	QTRY_COMPARE_WITH_TIMEOUT(snurra_separation::kept(near), beside, snurra_separation::KEPT_CHECKED_MS + 3000);
 	QCOMPARE(bench.runs(), 3);
+	/* An MP3, whose packets say no time: its end was taken to be at some
+	 * 11 s, and retagged it did not match the stems beside it. */
+	const QString mp3 = work.filePath(QStringLiteral("music/long.mp3"));
+	QVERIFY(bench.run({ QStringLiteral("-f"), QStringLiteral("lavfi"), QStringLiteral("-i"), QStringLiteral("anoisesrc=d=45:a=0.3:r=44100:seed=3"), QStringLiteral("-ac"), QStringLiteral("2"),
+	                    QStringLiteral("-c:a"), QStringLiteral("libmp3lame"), QStringLiteral("-b:a"), QStringLiteral("320k"), mp3 }));
+	QVERIFY(QFileInfo(mp3).size() > 4 * 256 * 1024);
+	const QString long_beside = snurra_separation::beside_file(mp3);
+	QCOMPARE(separate_now(mp3), long_beside);
+	QCOMPARE(bench.runs(), 4);
+	const QString mp3_tagged = work.filePath(QStringLiteral("music/long-tagged.mp3"));
+	QVERIFY(bench.retag(mp3, mp3_tagged));
+	QVERIFY(QFile::remove(mp3) && QFile::rename(mp3_tagged, mp3));
+	QTRY_COMPARE_WITH_TIMEOUT(snurra_separation::kept(mp3), long_beside, snurra_separation::KEPT_CHECKED_MS + 3000);
+	QCOMPARE(bench.runs(), 4);
 	/* Its sound changed, though: made again, as before. */
 	QVERIFY(bench.tone(near, 770, 2, QStringLiteral("libvorbis")));
 	QTRY_VERIFY_WITH_TIMEOUT(snurra_separation::kept(near).isEmpty(), snurra_separation::KEPT_CHECKED_MS + 3000);
@@ -2876,21 +3075,9 @@ void video_test::stems_are_kept_beside_the_track_and_go_with_its_folder() {
 		return ffmpeg.waitForFinished(60000) && ffmpeg.exitCode() == 0;
 	};
 	const QStringList names{ QStringLiteral("drums"), QStringLiteral("bass"), QStringLiteral("other"), QStringLiteral("vocals") };
-	for (int k = 0; k < 4; ++k) QVERIFY(tone(work.filePath(QStringLiteral("made/%1.flac").arg(names[k])), 220 * (k + 1), QStringLiteral("flac")));
 	const QString demucs = work.filePath(QStringLiteral("demucs"));
-	{
-		QFile script(demucs);
-		QVERIFY(script.open(QIODevice::WriteOnly));
-		script.write("#!/bin/sh\n"
-		             "out=\n"
-		             "while [ $# -gt 0 ]; do case \"$1\" in -o) out=$2; shift ;; esac; shift; done\n"
-		             "[ -n \"$out\" ] || exit 3\n"
-		             "mkdir -p \"$out/htdemucs\" || exit 4\n"
-		             "for s in drums bass other vocals; do cp \"$SNURRA_TEST_STEMS/$s.flac\" \"$out/htdemucs/\" || exit 5; done\n"
-		             "echo ran >> \"$SNURRA_TEST_STEMS/runs\"\n");
-		script.close();
-		QVERIFY(script.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
-	}
+	QVERIFY(write_fake_demucs(demucs));
+
 	qputenv("SNURRA_DEMUCS", demucs.toLocal8Bit());
 	qputenv("SNURRA_TEST_STEMS", work.filePath(QStringLiteral("made")).toLocal8Bit());
 	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).setValue(QStringLiteral("scan/beside"), true);

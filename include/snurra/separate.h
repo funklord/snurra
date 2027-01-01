@@ -77,6 +77,16 @@ public:
 	/* `path`'s stems as they are said to be wrong, or right after all:
 	 * kept() gives none then, until they are made again. The files stay. */
 	static void refuse(const QString &path, bool wrong);
+	/*
+	 * How `tune`'s kept stems add up to it (stem_sum.h, project.md
+	 * #stem-sum): read only. And those made before that was looked at put
+	 * right where they are, without Demucs: turned up and moved as the
+	 * tune says, written over the old only once they add up. What was
+	 * done or found, for a person; false where they do not add up, or
+	 * there are none.
+	 */
+	static bool weigh_kept(const QString &tune, QString &said);
+	static bool mend_kept(const QString &tune, QString &said);
 	/* How many times kept() has gone to the files, for tests. */
 	static int looked();
 

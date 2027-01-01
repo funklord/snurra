@@ -21,6 +21,7 @@ struct snurra_flac_encoding {
 	AVPacket *packet = nullptr;
 	bool opened = false;
 	int block = 0;
+	double step = 8388608.0;   /* full scale, in the steps of its bits */
 	int64_t sent = 0;
 	/* The encoder takes whole frames of `block` but the last: what is
 	 * written waits here until one is full. */
@@ -60,7 +61,7 @@ bool snurra_flac_file::failed(const QString &what, int code) {
 	return false;
 }
 
-bool snurra_flac_file::open(const QString &path, int rate, bool as_it_comes) {
+bool snurra_flac_file::open(const QString &path, int rate, bool as_it_comes, int bits) {
 	m_out = std::make_unique<snurra_flac_encoding>();
 	m_frames = 0;
 	m_error.clear();
@@ -72,9 +73,10 @@ bool snurra_flac_file::open(const QString &path, int rate, bool as_it_comes) {
 	if (!flac) return failed(QStringLiteral("this FFmpeg has no FLAC encoder"), AVERROR_ENCODER_NOT_FOUND);
 	out.codec = avcodec_alloc_context3(flac);
 	/* 24 bits, as a master is kept: FFmpeg's FLAC takes them as the top 24
-	 * of 32. */
-	out.codec->sample_fmt = AV_SAMPLE_FMT_S32;
-	out.codec->bits_per_raw_sample = 24;
+	 * of 32; 16 as they are. */
+	out.codec->sample_fmt = bits == 16 ? AV_SAMPLE_FMT_S16 : AV_SAMPLE_FMT_S32;
+	out.codec->bits_per_raw_sample = bits;
+	out.step = bits == 16 ? 32768.0 : 8388608.0;
 	out.codec->sample_rate = rate;
 	av_channel_layout_default(&out.codec->ch_layout, 2);
 	out.codec->time_base = AVRational{ 1, rate };
@@ -105,7 +107,12 @@ bool snurra_flac_file::send(int frames) {
 	snurra_flac_encoding &out = *m_out;
 	int code = av_frame_make_writable(out.frame);
 	if (code < 0) return failed(QStringLiteral("encoding"), code);
-	std::copy(out.waiting.begin(), out.waiting.begin() + 2 * frames, reinterpret_cast<int32_t *>(out.frame->data[0]));
+	if (out.codec->sample_fmt == AV_SAMPLE_FMT_S16) {
+		int16_t *const into = reinterpret_cast<int16_t *>(out.frame->data[0]);
+		for (int i = 0; i < 2 * frames; ++i) into[i] = int16_t(out.waiting[size_t(i)]);
+	} else {
+		std::copy(out.waiting.begin(), out.waiting.begin() + 2 * frames, reinterpret_cast<int32_t *>(out.frame->data[0]));
+	}
 	out.waiting.erase(out.waiting.begin(), out.waiting.begin() + 2 * frames);
 	out.frame->nb_samples = frames;
 	out.frame->pts = out.sent;
@@ -116,10 +123,12 @@ bool snurra_flac_file::send(int frames) {
 
 bool snurra_flac_file::write(const float *sound, int frames) {
 	if (!m_out) return false;
+	const double step = m_out->step;
+	const int32_t top = m_out->codec->sample_fmt == AV_SAMPLE_FMT_S16 ? 1 : 256;
 	for (int i = 0; i < 2 * frames; ++i) {
-		/* Rounded to the 24 bits kept, the top of 32. */
-		const double v = std::clamp(double(sound[i]), -1.0, 1.0 - 1.0 / 8388608.0);
-		m_out->waiting.push_back(int32_t(std::lround(v * 8388608.0)) * 256);
+		/* Rounded to the bits kept, 24 as the top of 32. */
+		const double v = std::clamp(double(sound[i]), -1.0, 1.0 - 1.0 / step);
+		m_out->waiting.push_back(int32_t(std::lround(v * step)) * top);
 	}
 	m_frames += frames;
 	while (int(m_out->waiting.size()) >= 2 * m_out->block)

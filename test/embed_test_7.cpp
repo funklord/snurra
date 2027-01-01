@@ -89,7 +89,7 @@ void embed_test::a_track_is_separated_on_its_load_when_asked() {
 	for (const QString &file : { left_alone, separated }) QVERIFY(encode({ "-f", "lavfi", "-i", "sine=f=440:d=20", "-c:a", "flac", file }));
 	QVERIFY(QDir(dir.path()).mkpath(QStringLiteral("made")));
 	for (const char *name : { "drums", "bass", "other", "vocals" })
-		QVERIFY(encode({ "-f", "lavfi", "-i", "sine=f=440:d=20", "-c:a", "flac", dir.filePath(QStringLiteral("made/%1.flac").arg(QLatin1String(name))) }));
+		QVERIFY(encode({ "-f", "lavfi", "-i", "sine=f=440:d=20,volume=0.25", "-c:a", "flac", dir.filePath(QStringLiteral("made/%1.flac").arg(QLatin1String(name))) }));
 	const QString demucs = dir.filePath(QStringLiteral("demucs"));
 	{
 		QFile script(demucs);
@@ -168,7 +168,7 @@ void embed_test::a_deck_playing_a_track_has_its_stems_once_it_is_separated() {
 	QVERIFY(QDir().mkpath(dir.filePath(QStringLiteral("made"))));
 	const QStringList names{ "drums", "bass", "other", "vocals" };
 	for (const QString &name : names)
-		QVERIFY(encode({ "-f", "lavfi", "-i", "sine=f=440:d=20", "-c:a", "flac", dir.filePath(QStringLiteral("made/%1.flac").arg(name)) }));
+		QVERIFY(encode({ "-f", "lavfi", "-i", "sine=f=440:d=20,volume=0.25", "-c:a", "flac", dir.filePath(QStringLiteral("made/%1.flac").arg(name)) }));
 	const QString demucs = dir.filePath(QStringLiteral("demucs"));
 	{
 		QFile script(demucs);

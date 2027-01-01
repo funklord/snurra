@@ -42,6 +42,9 @@
 #include <QtCore/private/qandroidextras_p.h>
 #endif
 
+#ifdef CONFIG_SNURRA_STEMS
+#include "snurra/separate.h"
+#endif
 #include "snurra/discogs.h"
 #include "snurra/scanner.h"
 #include "snurra/scan_steps.h"
@@ -280,7 +283,7 @@ qint64 parse_time_us(const QString &text) {
 static void need_no_display(int argc, char *argv[]) {
 #if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
 	if (qEnvironmentVariableIsSet("DISPLAY") || qEnvironmentVariableIsSet("WAYLAND_DISPLAY") || qEnvironmentVariableIsSet("QT_QPA_PLATFORM")) return;
-	static const QStringList QUIET{ QStringLiteral("version"), QStringLiteral("help"), QStringLiteral("scan"), QStringLiteral("export-scans"), QStringLiteral("import-mapping"), QStringLiteral("import-bindings"), QStringLiteral("import-genres") };
+	static const QStringList QUIET{ QStringLiteral("version"), QStringLiteral("help"), QStringLiteral("scan"), QStringLiteral("export-scans"), QStringLiteral("import-mapping"), QStringLiteral("import-bindings"), QStringLiteral("import-genres"), QStringLiteral("check-stems"), QStringLiteral("mend-stems") };
 	for (int i = 1; i < argc && qstrcmp(argv[i], "--") != 0; ++i) {
 		const QString said = QString::fromLocal8Bit(argv[i]);
 		if (said != QLatin1String("-h") && !(said.startsWith(QLatin1String("--")) && QUIET.contains(said.mid(2).section(QLatin1Char('='), 0, 0)))) continue;
@@ -427,6 +430,9 @@ int main(int argc, char *argv[]) {
 	const QCommandLineOption import_genres(QStringLiteral("import-genres"),
 	                                       QStringLiteral("Show the genres Discogs says of your tunes, from a file tool/genre_discogs.py found them into; then end."),
 	                                       QStringLiteral("file"));
+	const QCommandLineOption check_stems(QStringLiteral("check-stems"), QStringLiteral("Say how the stems kept of the files given add up to them; then end."));
+	const QCommandLineOption mend_stems(QStringLiteral("mend-stems"),
+	                                    QStringLiteral("Put right the levels of stems kept of the files given before 0.63, which do not add up to them; then end."));
 	const QCommandLineOption make_lyrics(QStringLiteral("make-lyrics"),
 	                                     QStringLiteral("Make the lyrics of the files given, with Demucs and Whisper, for the decks' screen; then end."));
 	const QCommandLineOption scan(QStringLiteral("scan"),
@@ -463,6 +469,9 @@ int main(int argc, char *argv[]) {
 	parser.addOption(make_lyrics);
 #endif
 	parser.addOptions({ scan, export_scans });
+#ifdef CONFIG_SNURRA_STEMS
+	parser.addOptions({ check_stems, mend_stems });
+#endif
 	parser.addOptions({ follow, adopt, token, index, at, paused, output, layout, version, start_at, full_screen, subtitles, volume, speed,
 	                    playlist, loop, shuffle, audio_file, chapters_file, dj, decks, listen, player_name, import_mapping, import_bindings, import_genres });
 	parser.process(app);
@@ -472,6 +481,20 @@ int main(int argc, char *argv[]) {
 		std::printf("snurra %s\nCopyright (C) 2026 Nabeel Sowan <nabeel@vibes.se>\n", SNURRA_VERSION_TEXT);
 		return 0;
 	}
+#ifdef CONFIG_SNURRA_STEMS
+	if (parser.isSet(check_stems) || parser.isSet(mend_stems)) {
+		int wrong = 0;
+		for (const QString &name : parser.positionalArguments()) {
+			const QString tune = QFileInfo(name).absoluteFilePath();
+			QString said;
+			const bool right = parser.isSet(mend_stems) ? snurra_separation::mend_kept(tune, said) : snurra_separation::weigh_kept(tune, said);
+			wrong += !right;
+			std::printf("%s %s: %s\n", right ? "ok " : "NO ", qPrintable(name), qPrintable(said));
+			std::fflush(stdout);
+		}
+		return wrong > 0;
+	}
+#endif
 	if (parser.isSet(import_genres)) {
 		QString why;
 		const int tunes = snurra_import_discogs(parser.value(import_genres), why);

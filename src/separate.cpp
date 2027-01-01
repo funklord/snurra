@@ -1,5 +1,7 @@
 #include "snurra/separate.h"
+#include "snurra/notes.h"
 #include "snurra/beats.h"
+#include "snurra/stem_sum.h"
 #include "snurra/lyrics.h"
 
 #include "snurra/beside.h"
@@ -148,6 +150,10 @@ constexpr int STEMS_VERSION = 1;
 const char *const TAG_VERSION = "SNURRA_STEMS_VERSION";
 /* "<size> <time in ms> <mark>" of the track the stems were made of. */
 const char *const TAG_OF = "SNURRA_STEMS_OF";
+/* What the stems are to be turned up by as they are read, having been kept
+ * down together so that the loudest fits (source.cpp); there, if only as
+ * 1, in every file whose stems were seen to add up to their track. */
+const char *const TAG_LEVEL = "SNURRA_STEMS_LEVEL";
 
 QString version_file(const QString &stems) { return stems + QStringLiteral(".version"); }
 
@@ -170,10 +176,7 @@ QString stamp_of(const QString &path) {
 	return QStringLiteral("%1 %2 %3").arg(info.size()).arg(info.lastModified().toMSecsSinceEpoch()).arg(content_mark(path));
 }
 
-/* How much of a sound's packets its key is of: some 8 s of a 256 kbit/s
- * MP3, 1.5 s of a CD's FLAC -- read in a few milliseconds, and the same in
- * two files only where they hold the same encode of the same recording. */
-constexpr qint64 SOUND_BYTES = 256 * 1024;
+constexpr qint64 SOUND_BYTES = SNURRA_SOUND_KEY_BYTES;
 
 struct sound_t {
 	QString key;
@@ -259,27 +262,11 @@ sound_t read_sound(const QString &file) {
 		qCDebug(separate_log, "%s: no sound in it to key", qUtf8Printable(file));
 		return made;
 	}
-	const AVCodecParameters *said = format->streams[stream]->codecpar;
-	QCryptographicHash hash(QCryptographicHash::Sha1);
-	hash.addData(QStringLiteral("sound 1 %1 %2 %3").arg(int(said->codec_id)).arg(said->sample_rate).arg(said->ch_layout.nb_channels).toLatin1());
-	/* The bytes, not the packets: a muxer may cut them otherwise. */
-	qint64 taken = 0;
-	AVPacket *packet = av_packet_alloc();
-	if (!packet) return made;
-	while (taken < SOUND_BYTES && av_read_frame(format, packet) >= 0) {
-		if (packet->stream_index == stream && packet->size > 0) {
-			const qint64 some = std::min<qint64>(packet->size, SOUND_BYTES - taken);
-			hash.addData(QByteArrayView(reinterpret_cast<const char *>(packet->data), some));
-			taken += some;
-		}
-		av_packet_unref(packet);
-	}
-	av_packet_free(&packet);
-	if (taken == 0) {
+	made.key = snurra_sound_key(format, stream);
+	if (made.key.isEmpty()) {
 		qCDebug(separate_log, "%s: no packets of its sound read to key", qUtf8Printable(file));
 		return made;
 	}
-	made.key = QString::fromLatin1(hash.result().toHex().left(16));
 	const double said_length = format->duration != AV_NOPTS_VALUE ? double(format->duration) / AV_TIME_BASE : -1;
 	made.length = real_length(format, stream, said_length);
 	if (made.length < 0) {
@@ -1285,11 +1272,60 @@ QThreadPool &keepers() {
 	return pool;
 }
 
+/* Stems put right and seen to add up to `tune` (stem_sum.h): the files to
+ * be kept, in `folder` where they had to be written anew, and the level
+ * they were kept down by in `tags`. Empty with why where they do not. */
+QStringList put_right(const QString &tune, const std::vector<snurra_stem_sound> &stems, const QStringList &names, const QString &folder,
+                      QMap<QString, QString> &tags, QString &why) {
+	const snurra_stem_sum sum = snurra_weigh_stems(tune, stems);
+	if (!sum.read) {
+		why = sum.why;
+		return {};
+	}
+	/* As Demucs wrote them, where that is right and in the form kept. */
+	const bool as_made = sum.as_it_is() && std::all_of(stems.begin(), stems.end(), [](const snurra_stem_sound &one) { return one.track == 0 && one.level == 1 && one.file.endsWith(QLatin1String(".flac")); });
+	QStringList files;
+	double left = sum.left_db, kept_at = 1;
+	if (as_made) {
+		for (const snurra_stem_sound &one : stems) files << one.file;
+	} else {
+		files = snurra_right_stems(stems, sum, names, folder, kept_at, why);
+		if (files.isEmpty()) return {};
+		std::vector<snurra_stem_sound> written;
+		for (const QString &file : std::as_const(files)) written.push_back({ file, 0, 1 / kept_at });
+		const snurra_stem_sum again = snurra_weigh_stems(tune, written);
+		if (!again.read) {
+			why = again.why;
+			return {};
+		}
+		left = again.left_db;
+	}
+	if (left > SNURRA_STEMS_APART_DB) {
+		why = snurra_separation::tr("the stems do not add up to the tune: %1 dB of it is left over").arg(left, 0, 'f', 1);
+		return {};
+	}
+	tags.insert(QString::fromLatin1(TAG_LEVEL), QString::number(1 / kept_at, 'f', 6));
+	qCInfo(separate_log, "%s: its stems add up to it but for %.1f dB, kept down by %.3f", qUtf8Printable(tune), left, kept_at);
+	return files;
+}
+
 /* On a writer's thread: beside the track first, where its folder takes
  * them; the cache where it does not, or where nothing is to be written
  * beside. */
 void keep_all(snurra_stems_keeping &job) {
 	if (snurra_stems_keeping_hook) snurra_stems_keeping_hook();
+	{
+		std::vector<snurra_stem_sound> made;
+		for (const QString &file : std::as_const(job.stems)) made.push_back({ file, 0, 1 });
+		QString wrong;
+		job.stems = put_right(job.path, made, job.names, job.work->path(), job.tags, wrong);
+		if (job.stems.isEmpty()) {
+			qCWarning(separate_log, "%s: its stems are not kept: %s", qUtf8Printable(job.path), qUtf8Printable(wrong));
+			job.why = snurra_separation::tr("The stems were not kept: %1").arg(wrong);
+			job.work.reset();
+			return;
+		}
+	}
 	const QString folder = QFileInfo(job.path).absolutePath();
 	const QString beside = snurra_separation::beside_file(job.path);
 	QString why;
@@ -1407,7 +1443,10 @@ void snurra_separation::launch(bool on_cpu) {
 	connect(m_process, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
 		if (error == QProcess::FailedToStart) fail(tr("Demucs did not start: %1").arg(m_process->errorString()));
 	});
-	QStringList arguments{ QStringLiteral("-n"), QStringLiteral("htdemucs"), QStringLiteral("--flac"), QStringLiteral("-o"),
+	/* In floats; each stem that would clip turned down by its own peak, as
+	 * it does unasked, and turned up again by the tune (stem_sum.h). Told
+	 * not to (--clip-mode none) it cuts the peaks off, floats too. */
+	QStringList arguments{ QStringLiteral("-n"), QStringLiteral("htdemucs"), QStringLiteral("--float32"), QStringLiteral("-o"),
 		                   m_work->path(), QStringLiteral("--filename"), QStringLiteral("{stem}.{ext}"), m_path };
 	if (on_cpu) arguments << QStringLiteral("-d") << QStringLiteral("cpu");
 	snurra_step_back(m_process);
@@ -1460,8 +1499,8 @@ void snurra_separation::ended() {
 	}
 	auto job = std::make_shared<snurra_stems_keeping>();
 	for (const char *stem : STEMS) {
-		const QString name = QString::fromLatin1(stem) + QStringLiteral(".flac");
-		QDirIterator found(m_work->path(), { name }, QDir::Files, QDirIterator::Subdirectories);
+		const QString name = QString::fromLatin1(stem);
+		QDirIterator found(m_work->path(), { name + QStringLiteral(".wav"), name + QStringLiteral(".flac") }, QDir::Files, QDirIterator::Subdirectories);
 		if (!found.hasNext()) {
 			fail(tr("Demucs made no %1").arg(name));
 			return;
@@ -1615,5 +1654,70 @@ bool snurra_mux_stems(const QString &path, const QStringList &stems, const QStri
 		if ((code = avio_closep(&output->pb)) < 0) return failed(QStringLiteral("close"), code);
 	}
 	close();
+	return true;
+}
+
+namespace {
+std::vector<snurra_stem_sound> sounds_in(const QString &stems) {
+	std::vector<snurra_stem_sound> sounds;
+	for (int k = 0; k < int(snurra_stem_names(stems).size()); ++k) sounds.push_back({ stems, k + 1, 1 });
+	return sounds;
+}
+
+bool weighed(const QString &stems) {
+	AVFormatContext *format = nullptr;
+	if (snurra_avformat_open(&format, stems) < 0) return false;
+	const bool is = av_dict_get(format->metadata, TAG_LEVEL, nullptr, 0);
+	avformat_close_input(&format);
+	return is;
+}
+}
+
+bool snurra_separation::weigh_kept(const QString &tune, QString &said) {
+	const QString stems = kept(tune);
+	if (stems.isEmpty()) {
+		said = tr("no stems kept");
+		return false;
+	}
+	const snurra_stem_sum sum = snurra_weigh_stems(tune, sounds_in(stems));
+	if (!sum.read) {
+		said = sum.why;
+		return false;
+	}
+	QStringList levels;
+	for (const double level : sum.levels) levels << QString::number(level, 'f', 2);
+	said = tr("%1 dB left over; put right, %2 dB (levels %3, %4 frames late)").arg(sum.left_db, 0, 'f', 1).arg(sum.right_db, 0, 'f', 1).arg(levels.join(QLatin1Char(' '))).arg(sum.late);
+	return sum.left_db <= SNURRA_STEMS_APART_DB;
+}
+
+bool snurra_separation::mend_kept(const QString &tune, QString &said) {
+	const QString stems = kept(tune);
+	if (stems.isEmpty()) {
+		said = tr("no stems kept");
+		return false;
+	}
+	if (weighed(stems)) {
+		said = tr("right already");
+		return true;
+	}
+	/* Beside the cache's own work and not in the music folder. */
+	QDir().mkpath(cache_dir());
+	const QTemporaryDir work(cache_dir() + QStringLiteral("/work-XXXXXX"));
+	QMap<QString, QString> tags{ { QString::fromLatin1(TAG_VERSION), QString::number(STEMS_VERSION) }, { QString::fromLatin1(TAG_OF), stamp_of(tune) } };
+	const QStringList names = snurra_stem_names(stems);
+	QString why;
+	if (!work.isValid()) {
+		said = tr("No room to work in %1").arg(cache_dir());
+		return false;
+	}
+	const QStringList files = put_right(tune, sounds_in(stems), names, work.path(), tags, why);
+	int error = 0;
+	if (files.isEmpty() || !keep_stems(tune, files, names, stems, tags, in_beside(stems), &why, &error)) {
+		said = why;
+		qCWarning(separate_log, "%s: its stems were not mended, and are as they were: %s", qUtf8Printable(tune), qUtf8Printable(why));
+		return false;
+	}
+	forget_answer(tune);
+	said = tr("mended, turned up by %1").arg(tags.value(QString::fromLatin1(TAG_LEVEL)));
 	return true;
 }
