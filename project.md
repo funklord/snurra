@@ -10426,8 +10426,18 @@ Icecast 2.4.4 in a hull machine with a listener, 2027-01-01, which took all
 four, showed the tune's name to MP3's and AAC's, and refused a wrong
 password (`SNURRA_BROADCAST_TO=... a_real_server_takes_it`).
 
-Not done: https against a real server -- it is FFmpeg's, with the
-certificate checked -- and nothing of it tried on a phone.
+**On a phone https is the phone's own** (`snurra_tls.java`, as the lyrics'
+is `snurra_web.java`): the kit's FFmpeg calls Qt's stand-ins for OpenSSL,
+which find none in the app, and its every https connection fails with "I/O
+error" before a byte is sent. A port on 127.0.0.1 takes FFmpeg's plain
+request and hands it on over Android's TLS, certificate and name checked;
+it is gone to on a thread of its own, so that stopping never waits for the
+server, and why it was not reached is said. a5b6d4c gave FFmpeg the phone's
+authorities, which was not the fault, and is taken out again. Carrying an
+OpenSSL was refused here as for the lyrics: 8 MB for each ABI, and a library
+to keep current.
+
+Not done: https against a real Icecast.
 
 ## 4. State
 

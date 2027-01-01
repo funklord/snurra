@@ -1,3 +1,10 @@
+snurra (0.61-001) unstable; urgency=medium
+
+  * On a phone the mix is broadcast to https servers too. In 0.61 every one
+    of them failed there, with "I/O error".
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Fri, 01 Jan 2027 13:22:01 +0100
+
 snurra (0.61) unstable; urgency=medium
 
   * The mix is broadcast to an Icecast server, by the decks' "air" button:

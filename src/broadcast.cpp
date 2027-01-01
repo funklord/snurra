@@ -3,19 +3,21 @@
  */
 #include "snurra/broadcast.h"
 
-#include <QDir>
 #include <QFile>
-#include <QFileInfo>
 #include <QLoggingCategory>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
-#include <QSaveFile>
 #include <QSettings>
-#include <QStandardPaths>
 #include <QStringList>
 #include <QUrl>
 #include <QUrlQuery>
+
+#ifdef Q_OS_ANDROID
+#include <QJniEnvironment>
+#include <QJniObject>
+#include <QThreadPool>
+#endif
 
 #include <algorithm>
 #include <chrono>
@@ -68,35 +70,6 @@ QString said_by_ffmpeg(int code) {
 	av_strerror(code, text, sizeof text);
 	return QString::fromUtf8(text);
 }
-
-#ifdef Q_OS_ANDROID
-/* Whom the phone trusts, as the one file FFmpeg's OpenSSL wants: it knows
- * no place of its own to look on Android, and refused every server. Made
- * once a run, so that an update of the phone's is followed. */
-QByteArray phones_authorities() {
-	static const QByteArray made = [] {
-		const QString path = QDir(QStandardPaths::writableLocation(QStandardPaths::CacheLocation)).filePath(QStringLiteral("authorities.pem"));
-		QSaveFile file(path);
-		int count = 0;
-		if (!QDir().mkpath(QFileInfo(path).path()) || !file.open(QIODevice::WriteOnly)) return QByteArray();
-		/* Updated apart from the system since Android 14, and there first. */
-		for (const char *where : { "/apex/com.android.conscrypt/cacerts", "/system/etc/security/cacerts" }) {
-			if (count) break;
-			for (const QFileInfo &one : QDir(QLatin1String(where)).entryInfoList(QDir::Files)) {
-				QFile certificate(one.filePath());
-				if (!certificate.open(QIODevice::ReadOnly)) continue;
-				file.write(certificate.readAll() + "\n");
-				++count;
-			}
-		}
-		const bool whole = count && file.commit();
-		if (whole) qCInfo(broadcast_log, "%d authorities of the phone's for https", count);
-		else qCWarning(broadcast_log, "the phone's authorities cannot be read: no https server will be trusted");
-		return whole ? QFile::encodeName(path) : QByteArray();
-	}();
-	return made;
-}
-#endif
 
 const QString GROUP = QStringLiteral("broadcast/");
 
@@ -203,6 +176,9 @@ struct snurra_broadcast::sender {
 	int block = 0;
 	int64_t made = 0;
 	QString why;   /* what was being done as it failed */
+#ifdef Q_OS_ANDROID
+	QJniObject tls;   /* the phone's way to an https server (snurra_tls.java) */
+#endif
 
 	~sender() {
 		av_audio_fifo_free(waiting);
@@ -214,6 +190,9 @@ struct snurra_broadcast::sender {
 			avio_closep(&format->pb);
 			avformat_free_context(format);
 		}
+#ifdef Q_OS_ANDROID
+		if (tls.isValid()) tls.callMethod<void>("close");
+#endif
 	}
 
 	int fail(const char *what, int code) {
@@ -263,12 +242,25 @@ struct snurra_broadcast::sender {
 		 * icecast: that one is the same request, and hands the connection no
 		 * word of the interrupt, so a server saying nothing could not be let
 		 * go of. The name and the word are unpacked there, percent and all. */
-		const QByteArray url = (to.tls ? QByteArray("https://") : QByteArray("http://")) + QUrl::toPercentEncoding(to.user) + ":" + QUrl::toPercentEncoding(to.password) + "@"
-		                       + (to.host.contains(QLatin1Char(':')) ? "[" + to.host.toUtf8() + "]" : to.host.toUtf8()) + ":" + QByteArray::number(to.port)
-		                       + QUrl::toPercentEncoding(to.mount, "/");
+		QByteArray scheme = to.tls ? "https://" : "http://";
+		QByteArray server = (to.host.contains(QLatin1Char(':')) ? "[" + to.host.toUtf8() + "]" : to.host.toUtf8()) + ":" + QByteArray::number(to.port);
+		QByteArray named;
+#ifdef Q_OS_ANDROID
+		/* The kit's FFmpeg has no OpenSSL, and fails at every https server:
+		 * over the phone's own TLS, from a port of this phone's. */
+		if (to.tls) {
+			tls = QJniObject("se/vibes/snurra/snurra_tls", "(Ljava/lang/String;II)V", QJniObject::fromString(to.host).object<jstring>(), jint(to.port), jint(NETWORK_US / 1000));
+			if (QJniEnvironment().checkAndClearExceptions() || !tls.isValid()) return fail("the phone's own TLS", AVERROR(EIO));
+			named = "Host: " + server + "\r\n";
+			scheme = "http://";
+			server = "127.0.0.1:" + QByteArray::number(tls.callMethod<jint>("port"));
+			qCInfo(broadcast_log, "https over the phone's own TLS, by %s", server.constData());
+		}
+#endif
+		const QByteArray url = scheme + QUrl::toPercentEncoding(to.user) + ":" + QUrl::toPercentEncoding(to.password) + "@" + server + QUrl::toPercentEncoding(to.mount, "/");
 		/* One line each, whatever was written. */
 		auto header = [](const char *name, const QString &value) { return value.isEmpty() ? QByteArray() : QByteArray(name) + ": " + value.simplified().toUtf8() + "\r\n"; };
-		const QByteArray headers = header("Ice-Name", to.name) + header("Ice-Genre", to.genre) + "Ice-Public: 0\r\n";
+		const QByteArray headers = named + header("Ice-Name", to.name) + header("Ice-Genre", to.genre) + "Ice-Public: 0\r\n";
 		AVDictionary *options = nullptr;
 		av_dict_set(&options, "method", "PUT", 0);
 		av_dict_set(&options, "auth_type", "basic", 0);   /* told at once, not once asked */
@@ -277,15 +269,17 @@ struct snurra_broadcast::sender {
 		av_dict_set(&options, "content_type", as->type, 0);
 		av_dict_set(&options, "headers", headers.constData(), 0);
 		av_dict_set(&options, "user_agent", "snurra", 0);
-		if (to.tls) {
-			av_dict_set(&options, "tls_verify", "1", 0);
-#ifdef Q_OS_ANDROID
-			av_dict_set(&options, "ca_file", phones_authorities().constData(), 0);
-#endif
-		}
+		if (to.tls) av_dict_set(&options, "tls_verify", "1", 0);
 		code = avio_open2(&format->pb, url.constData(), AVIO_FLAG_WRITE, &format->interrupt_callback, &options);
 		av_dict_free(&options);
-		if (code < 0) return fail("the server", code);
+		if (code < 0) {
+			fail("the server", code);
+#ifdef Q_OS_ANDROID
+			/* The certificate refused, or nobody there: said by the phone. */
+			if (const QString said = tls.isValid() ? tls.callMethod<QString>("why") : QString(); !said.isEmpty()) why += QStringLiteral(": ") + said;
+#endif
+			return code;
+		}
 		/* No frame at the head to be filled in at the end: there is no going back. */
 		if (!std::strcmp(as->muxer, "mp3")) {
 			av_dict_set(&options, "write_xing", "0", 0);
@@ -475,9 +469,32 @@ void snurra_broadcast::tell_title(const QString &title) {
 	add("charset", QStringLiteral("UTF-8"));
 	add("song", title);
 	url.setQuery(query);
+	const QByteArray word = "Basic " + QStringLiteral("%1:%2").arg(m_to.user, m_to.password).toUtf8().toBase64();
+#ifdef Q_OS_ANDROID
+	/* Qt's https wants the OpenSSL that FFmpeg's does: the phone's own
+	 * (snurra_web.java), which waits, so on a thread of the pool. */
+	if (m_to.tls) {
+		QThreadPool::globalInstance()->start([address = QString::fromLatin1(url.toEncoded()), word] {
+			QJniEnvironment env;
+			const QJniObject answer = QJniObject::callStaticMethod<jobjectArray>(
+			        "se/vibes/snurra/snurra_web", "get", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;II)[Ljava/lang/String;",
+			        QJniObject::fromString(address).object<jstring>(), QJniObject::fromString(QStringLiteral("snurra")).object<jstring>(),
+			        QJniObject::fromString(QString::fromLatin1(word)).object<jstring>(), jint(NETWORK_US / 1000), jint(65536));
+			QStringList parts;
+			if (answer.isValid()) {
+				const jobjectArray array = answer.object<jobjectArray>();
+				for (jsize i = 0; i < env->GetArrayLength(array); ++i) parts << QJniObject::fromLocalRef(env->GetObjectArrayElement(array, i)).toString();
+			}
+			env.checkAndClearExceptions();
+			if (parts.value(0) != QLatin1String("200")) qCWarning(broadcast_log, "the server was not told what plays: %s %s", qUtf8Printable(parts.value(0)), qUtf8Printable(parts.value(3)));
+			else qCDebug(broadcast_log, "the server told what plays");
+		});
+		return;
+	}
+#endif
 	QNetworkRequest request(url);
 	request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("snurra"));
-	request.setRawHeader("Authorization", "Basic " + QStringLiteral("%1:%2").arg(m_to.user, m_to.password).toUtf8().toBase64());
+	request.setRawHeader("Authorization", word);
 	/* The word goes to the server named, and not where that one points. */
 	request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
 	request.setTransferTimeout(10000);
