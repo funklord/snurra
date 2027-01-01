@@ -38,6 +38,12 @@ constexpr int FOUND_AFTER_MS = 1500;
 constexpr int AGAIN_FIRST_MS = 2000;
 constexpr int AGAIN_MOST_MS = 60000;
 constexpr int STOP_MS = 5000;
+/* To be taken out of the estate by another host: looked at so often, given
+ * up on where none is reached in so long, or where the one asked has not
+ * done it in so long (it may wait for others in charge). */
+constexpr int OUT_POLL_MS = 400;
+constexpr int OUT_REACH_MS = 30000;
+constexpr int OUT_MOST_MS = 90000;
 /* What a node says as it goes, kept for one line in the log. */
 constexpr int LAST_WORDS = 2048;
 
@@ -79,6 +85,7 @@ snurra_estate_node::snurra_estate_node(const setup_t &setup, QObject *parent)
 	m_poll = new QTimer(this);
 	connect(m_poll, &QTimer::timeout, this, [this] {
 		if (m_state == starting) ask_whether_up();
+		else if (m_out != not_asked) ask_to_be_out();
 		else if (m_looks > 0) ask_whether_joined();
 		else m_poll->stop();
 	});
@@ -143,7 +150,7 @@ void snurra_estate_node::set_held(bool held) {
 }
 
 void snurra_estate_node::settle() {
-	const bool should = m_wanted && !m_held && !m_leaving;
+	const bool should = m_wanted && !m_held && (!m_leaving || m_out != not_asked);
 	if (should && !m_process) start();
 	else if (!should) stop();
 	/* Stopping, and wanted again: started once the last has gone (went),
@@ -218,6 +225,7 @@ void snurra_estate_node::went(int code) {
 		if (m_leaving) erase();
 		return settle();
 	}
+	if (m_leaving) return out(m_told);   /* taken out, it stops by itself */
 	/* Its last line, which is why: a port, a folder, a setting it would
 	 * not take. */
 	qCWarning(estate_node_log, "the node ended by itself with %d%s%s, saying \"%s\": started again in %d s", code, why.isEmpty() ? "" : ", ",
@@ -231,8 +239,65 @@ void snurra_estate_node::went(int code) {
 
 void snurra_estate_node::leave() {
 	if (m_leaving) return;
-	qCInfo(estate_node_log, "leaving the estate: the node is stopped and what it kept is erased");
 	m_leaving = true;
+	m_told = false;
+	if (m_state == up && !m_hosts.isEmpty() && !joining()) {
+		qCInfo(estate_node_log, "leaving the estate: another of its hosts is asked to take this one out");
+		m_out = to_ask;
+		m_out_since.start();
+		m_poll->start(OUT_POLL_MS);
+		return;
+	}
+	out(false);
+}
+
+/* A step of it at a time; what fuzznet's node says comes back in words for
+ * the log alone, as they are its own. */
+void snurra_estate_node::ask_to_be_out() {
+	if (m_out_since.elapsed() > (m_out == asked_out ? OUT_MOST_MS : OUT_REACH_MS)) {
+		qCInfo(estate_node_log, "no other host has taken this one out in %lld s", (long long)(m_out_since.elapsed() / 1000));
+		return out(false);
+	}
+	if (m_asking) return;
+	apart([this, socket = socket(), at = m_out]() -> std::function<void()> {
+		const caller call = call_to(socket);
+		if (!call) return {};
+		if (at == to_ask) {
+			if (fzn_rpc_apart_ask(call.get(), nullptr) == FZN_RPC_OK) return [this] { m_out = asked_all; };
+			const QByteArray why = call->error;
+			return [this, why] {
+				qCInfo(estate_node_log, "the node cannot ask to be taken out: %s", why.constData());
+				out(false);
+			};
+		}
+		auto stands = std::make_unique<fzn_rpc_apart_t>();
+		if (fzn_rpc_apart(call.get(), stands.get()) != FZN_RPC_OK) return {};
+		const int state = stands->state;
+		if (state == FZN_RPC_APART_OUT) return [this] { out(true); };
+		/* What only this one has goes with it: it was told so before, and
+		 * the music on the phone is none of the node's. */
+		if (at == asked_all && (state == FZN_RPC_APART_ALL || state == FZN_RPC_APART_LACKING)) {
+			const bool did = fzn_rpc_apart_out(call.get(), state == FZN_RPC_APART_LACKING) == FZN_RPC_OK;
+			return [this, did, lacks = qulonglong(stands->lacking)] {
+				qCInfo(estate_node_log, "another host is reached, and lacks %llu things this one holds", lacks);
+				if (!did) return out(false);
+				m_out = asked_out;
+				m_out_since.restart();
+			};
+		}
+		if (state == FZN_RPC_APART_ASKING) return {};
+		return [this, why = QByteArray(stands->why)] {
+			qCInfo(estate_node_log, "this host was not taken out: %s", why.constData());
+			out(false);
+		};
+	});
+}
+
+/* The asking is over, and the rest is done here. */
+void snurra_estate_node::out(bool told) {
+	qCInfo(estate_node_log, "leaving the estate, %s: the node is stopped and what it kept is erased", told ? "taken out at the others" : "the others not told");
+	m_out = not_asked;
+	m_told = told;
 	settle();
 	/* Not running already: nothing to wait for. */
 	if (!m_process) {
@@ -245,12 +310,13 @@ void snurra_estate_node::leave() {
  * running, so nothing is written there meanwhile. */
 void snurra_estate_node::erase() {
 	m_leaving = false;
+	m_out = not_asked;
 	const QString store = m_setup.folder + QStringLiteral("/fuzznet");
 	const bool did = !m_setup.folder.isEmpty() && QDir::isAbsolutePath(store) && (!QFileInfo::exists(store) || QDir(store).removeRecursively());
 	if (did) qCInfo(estate_node_log, "left the estate: its keys and all it kept are erased");
 	else qCWarning(estate_node_log, "not all the node kept in %s could be erased", qPrintable(store));
 	m_hosts.clear();
-	emit left(did, did ? QString() : tr("Not all of it could be erased. Try again."));
+	emit left(did, m_told, did ? QString() : tr("Not all of it could be erased. Try again."));
 	emit changed();
 }
 
@@ -290,7 +356,9 @@ void snurra_estate_node::ask_about_itself() {
 			return {};
 		}
 		QStringList hosts;
-		for (size_t i = 0; i < listed->count; ++i) hosts << QString::fromUtf8(listed->entries[i].name, qsizetype(listed->entries[i].name_len));
+		/* One taken out is listed still, and is none of them. */
+		for (size_t i = 0; i < listed->count; ++i)
+			if (!listed->entries[i].out && !listed->entries[i].unlinked) hosts << QString::fromUtf8(listed->entries[i].name, qsizetype(listed->entries[i].name_len));
 		return [this, hosts] {
 			if (hosts == m_hosts) return;
 			qCInfo(estate_node_log, "%d other hosts", int(hosts.size()));

@@ -12,6 +12,7 @@
 #include <QtTest>
 
 #include <cmath>
+#include <atomic>
 #include <csignal>
 #include <sys/prctl.h>
 
@@ -773,8 +774,20 @@ void estate_test::a_node_of_its_own_joins_by_a_code_and_plays_the_others_tunes()
 		QTest::qWait(300);
 		QVERIFY(left_it.isEmpty() && node.state() == snurra_estate_node::up && !node.hosts().isEmpty());
 		leave->click();
-		QTRY_COMPARE_WITH_TIMEOUT(left_it.size(), 1, 10000);
-		QVERIFY2(left_it[0][0].toBool(), qPrintable(left_it[0][1].toString()));
+		QTRY_COMPARE_WITH_TIMEOUT(left_it.size(), 1, 130000);
+		QVERIFY2(left_it[0][0].toBool(), qPrintable(left_it[0][2].toString()));
+		QVERIFY2(left_it[0][1].toBool(), "the other host was not told");
+		/* Which that host bears out: it names it no more. */
+		auto others = std::make_unique<fzn_rpc_sibling_list_resp_t>();
+		const auto named = [&] {
+			if (fzn_rpc_sibling_list(call.get(), others.get()) != FZN_RPC_OK) return true;
+			for (size_t i = 0; i < others->count; ++i) {
+				const fzn_rpc_sibling_entry_t &one = others->entries[i];
+				if (!one.out && !one.unlinked && QByteArray(one.name, qsizetype(one.name_len)) == "snurra on Test 2") return true;
+			}
+			return false;
+		};
+		QTRY_VERIFY2_WITH_TIMEOUT((QTest::qWait(200), !named()), "the other host names it still", 20000);
 		QVERIFY(!node.leaving() && node.hosts().isEmpty() && !leave->isVisible());
 		QVERIFY2(said->text().contains(QLatin1String("has left")), qPrintable(said->text()));
 		QTRY_COMPARE_WITH_TIMEOUT(node.state(), snurra_estate_node::up, 20000);
@@ -782,13 +795,44 @@ void estate_test::a_node_of_its_own_joins_by_a_code_and_plays_the_others_tunes()
 		QVERIFY2(!listed(), "the other host's tune is listed by one that left");
 		QTest::qWait(1500);
 		QVERIFY(node.hosts().isEmpty());
+		/* By another app's node on the phone, at a press: one that gives no
+		 * code is said to, and one that does is joined. */
 		code = QByteArray(512, '\0');
 		QVERIFY2(fzn_rpc_device_invite(call.get(), code.data(), size_t(code.size())) == FZN_RPC_OK, call->error);
 		code.truncate(qsizetype(qstrlen(code.constData())));
 		joined.clear();
-		QVERIFY(node.join(QString::fromLatin1(code)));
+		std::atomic<int> asks{ 0 };
+		snurra_estate_page other(&node, QString(), nullptr, { QStringLiteral("fuzzypickles"), [&] { return ++asks == 1 ? QString() : QString::fromLatin1(code); } });
+		other.resize(360, 640);
+		other.show();
+		QPushButton *beside = other.findChild<QPushButton *>(QStringLiteral("snurra-estate-beside"));
+		QVERIFY(beside && beside->isVisible() && beside->height() >= 48 && beside->text().contains(QLatin1String("fuzzypickles")));
+		QVERIFY2(!page.findChild<QPushButton *>(QStringLiteral("snurra-estate-beside"))->isVisible(), "offered with no such app");
+		QTRY_VERIFY_WITH_TIMEOUT(beside->isEnabled(), 5000);
+		beside->click();
+		QVERIFY(!beside->isEnabled());
+		QTRY_VERIFY(beside->isEnabled());
+		QVERIFY(other.findChild<QLabel *>(QStringLiteral("snurra-estate-said"))->text().contains(QLatin1String("did not let")));
+		QVERIFY(!node.joining());
+		beside->click();
 		QTRY_COMPARE_WITH_TIMEOUT(joined.size(), 1, 60000);
 		QVERIFY2(joined[0][0].toBool(), qPrintable(joined[0][1].toString()));
+
+		/* With none of them to be reached it leaves all the same, and says
+		 * that they do not know. */
+		QTRY_VERIFY_WITH_TIMEOUT((node.refresh(), QTest::qWait(500), !node.hosts().isEmpty()), 90000);
+		QTRY_VERIFY2(!beside->isVisible(), "offered still, once joined");
+		const pid_t theirs = pid_t(m_node.processId());
+		QVERIFY(theirs > 1 && ::kill(theirs, SIGSTOP) == 0);
+		const auto wake = qScopeGuard([theirs] { ::kill(theirs, SIGCONT); });
+		left_it.clear();
+		leave->click();
+		leave->click();
+		QTRY_COMPARE_WITH_TIMEOUT(left_it.size(), 1, 60000);
+		QVERIFY2(left_it[0][0].toBool(), qPrintable(left_it[0][2].toString()));
+		QVERIFY2(!left_it[0][1].toBool(), "the others know, who were not there");
+		QVERIFY2(said->text().contains(QLatin1String("None of them could be told")), qPrintable(said->text()));
+		QVERIFY(node.hosts().isEmpty());
 	}
 
 	QMutexLocker hold(&heard_log_lock);

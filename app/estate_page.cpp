@@ -18,6 +18,7 @@
 #include <QListWidget>
 #include <QLoggingCategory>
 #include <QMenu>
+#include <QPointer>
 #include <QPushButton>
 #include <QSettings>
 #include <QStandardPaths>
@@ -25,6 +26,7 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <thread>
 #ifdef Q_OS_ANDROID
 #include <QJniObject>
 #endif
@@ -45,7 +47,7 @@ bool snurra_estate_wanted() {
 	return settings().value(QLatin1String(WANTED), false).toBool();
 }
 
-snurra_estate_page::snurra_estate_page(snurra_estate_node *node, const QString &cannot, QWidget *parent) : QDialog(parent), m_node(node) {
+snurra_estate_page::snurra_estate_page(snurra_estate_node *node, const QString &cannot, QWidget *parent, const snurra_estate_beside &beside) : QDialog(parent), m_node(node) {
 	setObjectName(QStringLiteral("snurra.estate.page"));
 	setWindowTitle(tr("Your other hosts"));
 	QVBoxLayout *column = new QVBoxLayout(this);
@@ -64,6 +66,10 @@ snurra_estate_page::snurra_estate_page(snurra_estate_node *node, const QString &
 	m_joining->setObjectName(QStringLiteral("snurra-estate-joining"));
 	QVBoxLayout *joining = new QVBoxLayout(m_joining);
 	joining->setContentsMargins(0, 0, 0, 0);
+	m_beside = new QPushButton(tr("Join the hosts %1 has on this phone").arg(beside.app), m_joining);
+	m_beside->setObjectName(QStringLiteral("snurra-estate-beside"));
+	m_has_beside = !beside.app.isEmpty();
+	joining->addWidget(m_beside);
 	m_look = new QPushButton(tr("Look for my hosts on this network"), m_joining);
 	m_look->setObjectName(QStringLiteral("snurra-estate-look"));
 	joining->addWidget(m_look);
@@ -104,7 +110,7 @@ snurra_estate_page::snurra_estate_page(snurra_estate_node *node, const QString &
 	column->addWidget(m_leave);
 	column->addWidget(m_said);
 	column->addStretch(1);
-	for (QPushButton *one : { m_look, m_ask, m_paste, m_join, m_leave }) {
+	for (QPushButton *one : { m_beside, m_look, m_ask, m_paste, m_join, m_leave }) {
 		one->setMinimumHeight(FINGER);
 		one->setAutoDefault(false);
 	}
@@ -136,12 +142,32 @@ snurra_estate_page::snurra_estate_page(snurra_estate_node *node, const QString &
 			m_leave_told = true;
 			return;
 		}
-		say(tr("Leaving..."));
+		say(tr("Leaving: telling your other hosts..."));
 		m_node->leave();
 		show_state();
 	});
-	connect(m_node, &snurra_estate_node::left, this, [this](bool did, const QString &why) {
-		say(did ? tr("This phone has left your other hosts. They still name it, until you choose \"Unlink this host\" on one of them.") : why);
+	connect(m_node, &snurra_estate_node::left, this, [this](bool did, bool told, const QString &why) {
+		say(!did   ? why
+		    : told ? tr("This phone has left your other hosts, and they know.")
+		           : tr("This phone has left your other hosts. None of them could be told, so they still name it until you choose \"Unlink this host\" on one of them."));
+	});
+	connect(m_beside, &QPushButton::clicked, this, [this, beside] {
+		m_asking_beside = true;
+		say(tr("Asking %1...").arg(beside.app));
+		show_state();
+		std::thread([to = QPointer<snurra_estate_page>(this), beside] {
+			const QString code = beside.code();
+			QCoreApplication *app = QCoreApplication::instance();
+			if (!app) return;
+			QMetaObject::invokeMethod(app, [to, beside, code] {
+				if (!to) return;
+				to->m_asking_beside = false;
+				qCInfo(estate_page_log, "%s %s", qPrintable(beside.app), code.isEmpty() ? "gave no code to join by" : "gave a code to join by");
+				if (code.isEmpty()) to->say(tr("%1 did not let this phone's snurra join. Open it once, then try again, or use a code from another host.").arg(beside.app));
+				else to->join(code);
+				to->show_state();
+			});
+		}).detach();
 	});
 	connect(m_look, &QPushButton::clicked, this, [this] {
 		m_found->hide();
@@ -209,10 +235,11 @@ void snurra_estate_page::show_state() {
 	m_state->setVisible(!m_state->text().isEmpty());
 	/* Once joined too: one taken out of the estate joins again. */
 	m_joining->setVisible(m_node->wanted());
+	m_beside->setVisible(m_has_beside && m_node->hosts().isEmpty());
 	const bool can = up && !m_node->joining();
 	m_leave->setVisible(m_node->wanted() && !m_node->hosts().isEmpty());
 	m_leave->setEnabled(can && !m_node->leaving());
-	for (QWidget *one : std::initializer_list<QWidget *>{ m_look, m_found, m_ask, m_code, m_paste, m_join }) one->setEnabled(can);
+	for (QWidget *one : std::initializer_list<QWidget *>{ m_beside, m_look, m_found, m_ask, m_code, m_paste, m_join }) one->setEnabled(can && !m_asking_beside);
 }
 
 namespace {
@@ -224,6 +251,32 @@ QString own_name() {
 #endif
 	machine = machine.simplified();
 	return machine.isEmpty() ? QStringLiteral("snurra") : QStringLiteral("snurra on %1").arg(machine);
+}
+
+/* Another app of the person's with a node, on this phone. */
+snurra_estate_beside beside_here() {
+	snurra_estate_beside found;
+#ifdef Q_OS_ANDROID
+	const auto asked = [](const char *what) {
+		const QJniObject context = QNativeInterface::QAndroidApplication::context();
+		return QJniObject::callStaticObjectMethod("se/vibes/fuzznet/snurra_beside", what, "(Landroid/content/Context;)Ljava/lang/String;", context.object<jobject>()).toString();
+	};
+	if (QNativeInterface::QAndroidApplication::sdkVersion() < 28) return found;
+	found.app = asked("app");
+	found.code = [asked] { return asked("code"); };
+	qCInfo(estate_page_log, "another app with a node on this phone: %s", found.app.isEmpty() ? "none" : qPrintable(found.app));
+#endif
+	return found;
+}
+
+/* That one is kept awake while this is used, so that the nodes can speak. */
+void hold_beside(bool wanted) {
+#ifdef Q_OS_ANDROID
+	const QJniObject context = QNativeInterface::QAndroidApplication::context();
+	QJniObject::callStaticMethod<void>("se/vibes/fuzznet/snurra_beside", "hold", "(Landroid/content/Context;Z)V", context.object<jobject>(), jboolean(wanted));
+#else
+	Q_UNUSED(wanted);
+#endif
 }
 
 /* Why there can be no node here; empty where there can. */
@@ -259,6 +312,9 @@ void snurra_estate_of_its_own(snurra_library *browser, std::function<void()> lis
 		snurra_app_state &app = snurra_app_state::shared();
 		node->set_held(app.resting());
 		QObject::connect(&app, &snurra_app_state::resting_changed, node, &snurra_estate_node::set_held);
+		const auto hold = [node, &app] { hold_beside(node->wanted() && !app.resting()); };
+		QObject::connect(&app, &snurra_app_state::resting_changed, node, hold);
+		QObject::connect(node, &snurra_estate_node::changed, node, hold);
 		QObject::connect(node, &snurra_estate_node::changed, browser, [node, list] {
 			if (node->state() == snurra_estate_node::up || !node->wanted()) list();
 		});
@@ -278,7 +334,7 @@ void snurra_estate_of_its_own(snurra_library *browser, std::function<void()> lis
 		QAction *line = menu.addAction(QCoreApplication::translate("snurra_estate_page", "Your other hosts..."));
 		line->setObjectName(QStringLiteral("snurra-estate-line"));
 		QObject::connect(line, &QAction::triggered, browser, [browser, node, cannot] {
-			auto *page = new snurra_estate_page(node, cannot, browser->window());
+			auto *page = new snurra_estate_page(node, cannot, browser->window(), cannot.isEmpty() ? beside_here() : snurra_estate_beside());
 			page->setAttribute(Qt::WA_DeleteOnClose);
 			snurra_open(page);
 		});

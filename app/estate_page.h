@@ -24,11 +24,17 @@ class snurra_library;
  * #estate-on-a-phone).
  *
  * `cannot`: why there can be no node here, said in place of the rest.
+ * `beside`: another app of the person's on this phone with a node of its
+ * own, whose hosts are joined at a press.
  */
+struct snurra_estate_beside {
+	QString app;                     /* its name; empty for none */
+	std::function<QString()> code;   /* a code of its node's, empty for none: waits, so never on the window's thread */
+};
 class snurra_estate_page : public QDialog {
 	Q_OBJECT
 public:
-	snurra_estate_page(snurra_estate_node *node, const QString &cannot, QWidget *parent = nullptr);
+	snurra_estate_page(snurra_estate_node *node, const QString &cannot, QWidget *parent = nullptr, const snurra_estate_beside &beside = {});
 
 private:
 	void show_state();
@@ -38,6 +44,9 @@ private:
 	snurra_estate_node *m_node;
 	QLabel *m_state;
 	QWidget *m_joining;        /* all that joins, usable while the node is up */
+	QPushButton *m_beside;
+	bool m_has_beside;         /* offered until this phone has joined */
+	bool m_asking_beside = false;
 	QPushButton *m_look;
 	QListWidget *m_found;
 	QPushButton *m_ask;

@@ -580,7 +580,13 @@ android-update-source:
 	@mkdir -p $(ANDROID_BUILD_DIR)
 	python3 tool/update_source.py android update $(ANDROID_PACKAGE_SOURCE) "$(ANDROID_UPDATE_URL)" $(ANDROID_PUBLISH_PUBLIC)
 
-android: android-fresh android-staged-fresh android-ffmpeg-fresh $(if $(ANDROID_UPDATE_URL),android-update-source) $(ANDROID_BUILD_DIR)/Makefile android-node
+# fuzznet's own word on which apps are one person's, copied as it says to:
+# the same file, or the phone would go by an older one than the node.
+ANDROID_HERE = android/src/se/vibes/fuzznet/FuzznetHere.java
+android-here: | $(FUZZNET_PROBE)
+	@cmp $(FUZZNET_DIR)/android/FuzznetHere.java $(ANDROID_HERE) || { echo "android: copy $(FUZZNET_DIR)/android/FuzznetHere.java to $(ANDROID_HERE)" >&2; exit 1; }
+
+android: android-here android-fresh android-staged-fresh android-ffmpeg-fresh $(if $(ANDROID_UPDATE_URL),android-update-source) $(ANDROID_BUILD_DIR)/Makefile android-node
 	$(MAKE) -C $(ANDROID_BUILD_DIR) apk_install_target
 	$(ANDROID_DEPLOY_QT) \
 	        --input $(ANDROID_BUILD_DIR)/android-$(TARGET)-deployment-settings.json \
@@ -661,8 +667,9 @@ $(MK_BUILD_DIR)/moc_%.cpp: $(SNURRA_INCLUDE)/snurra/%.h
 # app/fuzznet.pri names. The wire code joined that list with the pin at
 # f1a6bbd (2026-11-18) and not this one, and nothing built from this list
 # linked until 2026-11-20: keep the two together.
-MK_FZN_SRCS := $(wildcard $(FUZZNET_DIR)/local/*.c) $(addprefix $(FUZZNET_DIR)/,hex/hex.c constant_time/constant_time.c \
-               wire/status_message.c wire/generated/situ.c wire/generated/files_local.c wire/generated/members_local.c wire/generated/status.c)
+MK_FZN_SRCS := $(filter-out $(FUZZNET_DIR)/local/estate.c,$(wildcard $(FUZZNET_DIR)/local/*.c)) $(addprefix $(FUZZNET_DIR)/,hex/hex.c constant_time/constant_time.c \
+               wire/status_message.c wire/generated/situ.c wire/generated/files_local.c wire/generated/members_local.c \
+               wire/generated/notes_local.c wire/generated/identity_local.c wire/generated/status.c)
 MK_FZN_OBJS := $(patsubst $(FUZZNET_DIR)/%.c,$(MK_BUILD_DIR)/fzn/%.o,$(MK_FZN_SRCS))
 $(MK_BUILD_DIR)/fzn/%.o: $(FUZZNET_DIR)/%.c | $(FUZZNET_PROBE)
 	@mkdir -p $(@D)

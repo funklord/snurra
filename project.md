@@ -7793,16 +7793,31 @@ the estate as one more host, called "snurra on" and the phone's model.
   on a machine at load 100, where the same 8.6 MB took 4 s between two
   nodes outside it. Not tried on a real phone.
 - **Left from its page**, *Leave my other hosts...*, pressed twice as
-  fuzznet's page unlinks a host, the first press saying what it does: the
-  node is stopped, its store erased with its keys and what it fetched, and
-  another begun that is in no estate. fuzznet refuses a host's unlinking
-  itself, so the others name the old one until one of them unlinks it,
-  which the page says. Not turned off by it: the choice to show their music
-  is the person's, and joining again is what comes next.
-- Not built: reading a code with the camera; joining by itself to fuzzypickles
-  on the same phone, as fuzzypickles' apps join each other, which needs a
-  newer fuzznet than the one here and each app to know the other's
-  certificate.
+  fuzznet's page unlinks a host, the first press saying what it does.
+  Another of the hosts is asked to take this one out (fuzznet's sec 2256,
+  pinned at 5d6e179f for it), which took seconds between two nodes here;
+  then the node is stopped, its store erased with its keys and what it
+  fetched, and another begun that is in no estate. Where no host answers in
+  half a minute it leaves all the same, and the page says that they name it
+  until one of them unlinks it. What only the phone's node holds goes with
+  it: that is its own name and what it fetched, the phone's music being none
+  of the node's. Not turned off by it: the choice to show their music is the
+  person's, and joining again is what comes next. A host taken out stays on
+  fuzznet's list, marked, and is not named among the others.
+- **Joined by another app on the same phone** {#app-beside}: where one of the
+  person's apps with a node is there, fuzzypickles today, the page has *Join
+  the hosts fuzzypickles has on this phone*. That app's node gives a code,
+  asked through fuzznet's own `FuzznetHere` (`android/src/se/vibes/fuzznet/`,
+  a copy `make android` holds to the pin's), and it is joined as any. Whose
+  app it is goes by its signing certificate, named in the manifest: a
+  stranger's that offers the same is passed over. At a press and not by
+  itself, since joining makes this phone's snurra one of the person's hosts.
+  While snurra is in front the other app is kept awake, or Android freezes it
+  and the two nodes cannot speak. Both sides judge each other, so
+  fuzzypickles has to name snurra's certificate too, asked of it 2027-01-01;
+  until it does the page says that it did not let snurra join. snurra offers
+  the same to nobody: it holds nothing another app would join it for.
+- Not built: reading a code with the camera.
 
 ### The Android app updates itself {#self-update}
 

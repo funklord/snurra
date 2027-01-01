@@ -2,6 +2,7 @@
 #define SNURRA_ESTATE_NODE_H
 
 #include <QByteArray>
+#include <QElapsedTimer>
 #include <QObject>
 #include <QString>
 #include <QStringList>
@@ -67,10 +68,11 @@ public:
 	 * told nothing, where it is no code or the node is not up. */
 	bool join(const QString &code);
 	bool joining() const { return m_looks > 0; }
-	/* Leaves it: the node stopped, all it kept erased, its keys too, and
-	 * one begun anew that is in no estate; left() says so. The others name
-	 * the old one until it is unlinked there: fuzznet lets no host unlink
-	 * itself. */
+	/* Leaves it: another of the hosts is asked to take this one out, for
+	 * as long as half a minute where none is reached; then the node is
+	 * stopped, all it kept erased, its keys too, and one begun anew that is
+	 * in no estate. left() says so, `told` where the others know: else they
+	 * name the old one until it is unlinked there. */
 	void leave();
 	bool leaving() const { return m_leaving; }
 	/* Asks the network for hosts that let devices find them; `found` is
@@ -83,7 +85,7 @@ signals:
 	/* A join's end: `why` empty where it did, else in words. */
 	void joined(bool did, const QString &why);
 	/* A leaving's end, as joined(). */
-	void left(bool did, const QString &why);
+	void left(bool did, bool told, const QString &why);
 	void found(const std::vector<snurra_estate_node::found_t> &hosts, const QString &why);
 
 private:
@@ -95,6 +97,8 @@ private:
 	void ask_whether_up();
 	void ask_about_itself();
 	void ask_whether_joined();
+	void ask_to_be_out();
+	void out(bool told);
 	void set_state(state_t state);
 	/* `work` on a thread, and what it returns on this one, if this is
 	 * still here and still about the same process. */
@@ -106,6 +110,9 @@ private:
 	bool m_held = false;
 	bool m_stopping = false;
 	bool m_leaving = false;
+	bool m_told = false;       /* the others, that this one has left */
+	enum { not_asked, to_ask, asked_all, asked_out } m_out = not_asked;   /* how far the asking to be taken out is */
+	QElapsedTimer m_out_since;
 	bool m_asking = false;
 	state_t m_state = off;
 	QProcess *m_process = nullptr;

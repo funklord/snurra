@@ -23,6 +23,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <!-- Another of the person's apps with a fuzznet node, whose hosts are
+         joined at a press (snurra_beside.java). -->
+    <queries><intent><action android:name="se.vibes.fuzznet.HERE"/></intent></queries>
     <!-- %%INSERT_PERMISSIONS -->
     <!-- %%INSERT_FEATURES -->
     <supports-screens
@@ -40,6 +43,10 @@
         android:fullBackupOnly="false"
         android:dataExtractionRules="@xml/backup_from_12"
         android:fullBackupContent="@xml/backup_to_11">
+        <!-- Whose apps those are: fuzzypickles' signing certificate. -->
+        <meta-data
+            android:name="se.vibes.fuzznet.SIGNERS"
+            android:value="5A:A8:69:50:11:7C:00:ED:30:F7:E7:53:9F:BC:8E:39:2A:CA:65:DA:D5:46:01:2E:14:95:76:32:05:28:B7:DC" />
         <activity
             android:name="org.qtproject.qt.android.bindings.QtActivity"
             android:configChanges="orientation|uiMode|screenLayout|screenSize|smallestScreenSize|layoutDirection|locale|fontScale|keyboard|keyboardHidden|navigation|mcc|mnc|density|touchscreen|colorMode|grammaticalGender|fontWeightAdjustment|assetsPaths|resourcesUnused"
