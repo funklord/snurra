@@ -5,7 +5,10 @@
 #include "opened.h"
 
 #include <QCoreApplication>
+#include <QDir>
 #include <QFile>
+#include <QFileInfo>
+#include <QStandardPaths>
 #include <QJniArray>
 #include <QJniObject>
 #include <QtCore/private/qandroidextras_p.h>
@@ -60,6 +63,21 @@ void give(const QJniObject &intent, const std::function<void(const snurra_media 
 			        if (!bytes->good()) return;
 			        media.bytes = bytes;
 			        media.name = name.isEmpty() ? QStringLiteral("opened") : name;
+			        /* A list given as its words, not its place: kept as a file to
+			         * be read as one, where its addresses are found, if not the
+			         * files beside it. */
+			        if (snurra_is_playlist(media.name)) {
+				        const QDir kept(QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/opened"));
+				        QFile from(where), to(kept.filePath(QFileInfo(media.name).fileName()));
+				        constexpr qint64 MOST_BYTES = 1 << 20;
+				        if (!kept.mkpath(QStringLiteral(".")) || !from.open(QIODevice::ReadOnly) || !to.open(QIODevice::WriteOnly)) {
+					        qWarning("snurra: the playlist %s could not be kept to be read: %s", qUtf8Printable(media.name), qUtf8Printable(to.errorString()));
+					        return;
+				        }
+				        to.write(from.read(MOST_BYTES));
+				        media = {};
+				        media.path = to.fileName();
+			        }
 		        } else {
 			        media.path = where;
 		        }

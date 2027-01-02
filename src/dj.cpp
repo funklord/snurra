@@ -4801,6 +4801,21 @@ snurra_dj::~snurra_dj() {
 }
 
 int snurra_dj::open(const snurra_media &media) {
+	if (!media.bytes && snurra_is_playlist(media.path)) {
+		const QStringList files = snurra_playlist(media.path);
+		if (files.isEmpty()) {
+			qCWarning(decks_log, "%s names nothing that plays: not opened", qUtf8Printable(media.path));
+			return -1;
+		}
+		/* Its tunes stand in the browser, for the next deck; an address is
+		 * not listed there. */
+		const bool listed = std::any_of(files.begin(), files.end(), [](const QString &file) { return QFileInfo(file).isFile(); });
+		if (listed) set_browser_folder(media.path);
+		qCInfo(decks_log, "%s opened by the first of its %d%s", qUtf8Printable(media.path), int(files.size()), listed ? ", the browser on it" : "");
+		snurra_media first;
+		first.path = files.first();
+		return open(first);
+	}
 	const int deck = d->idle_deck();
 	if (d->decks[deck]->tile && d->decks[deck]->tile->playing()) return -1;
 	if (!load(deck, media)) return -1;
@@ -7872,4 +7887,8 @@ void snurra_dj::set_browser_visible(bool visible) {
 
 void snurra_dj::set_browser_folder(const QString &folder) {
 	d->browser->set_folder(folder);
+}
+
+QString snurra_dj::browser_folder() const {
+	return d->browser->folder();
 }

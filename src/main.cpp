@@ -729,19 +729,23 @@ int main(int argc, char *argv[]) {
 		snurra_take_opened([player = QPointer<snurra_dj>(player)](const snurra_media &media) {
 			if (player) player->open(media);
 		});
+		/* But where a playlist was opened, which stands in the browser. */
+		const auto show_all = [player] {
+			if (!snurra_is_playlist(player->browser_folder())) player->set_browser_folder(QStringLiteral("/storage/emulated/0"));
+		};
 		/* The music is the phone's shared storage, readable once asked:
 		 * looked through when the answer comes, not before. */
 		/* One at a time: the kit exports the single form only. Audio and
 		 * video from Android 13, all storage before it. */
 		QtAndroidPrivate::requestPermission(QStringLiteral("android.permission.READ_MEDIA_AUDIO"))
-		        .then(player, [player](QtAndroidPrivate::PermissionResult) {
+		        .then(player, [player, show_all](QtAndroidPrivate::PermissionResult) {
 			        QtAndroidPrivate::requestPermission(QStringLiteral("android.permission.READ_MEDIA_VIDEO"))
-			                .then(player, [player](QtAndroidPrivate::PermissionResult) {
+			                .then(player, [player, show_all](QtAndroidPrivate::PermissionResult) {
 				                QtAndroidPrivate::requestPermission(QStringLiteral("android.permission.READ_EXTERNAL_STORAGE"))
-				                        .then(player, [player](QtAndroidPrivate::PermissionResult) {
-					                        player->set_browser_folder(QStringLiteral("/storage/emulated/0"));
-					                        snurra_ask_all_files(player, [player] {
-						                        player->set_browser_folder(QStringLiteral("/storage/emulated/0"));
+				                        .then(player, [player, show_all](QtAndroidPrivate::PermissionResult) {
+					                        show_all();
+					                        snurra_ask_all_files(player, [show_all] {
+						                        show_all();
 					                        });
 				                        });
 			                });

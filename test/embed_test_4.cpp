@@ -3110,6 +3110,25 @@ void embed_test::a_file_opened_from_elsewhere_waits_beside_one_playing() {
 	QCOMPARE(dj.open(media), 0);
 	QTest::qWait(50);   /* the tile it replaced gone */
 	QCOMPARE(tile("snurra-deck-a")->state().source, QStringLiteral("tone:660"));
+	/* A playlist is its first, and its files stand in the browser. */
+	tile("snurra-deck-b")->set_playing(false);
+	QTemporaryDir lists;
+	const QString list = lists.filePath(QStringLiteral("two.m3u")), nothing = lists.filePath(QStringLiteral("none.m3u"));
+	for (const QString &name : { QStringLiteral("one.wav"), QStringLiteral("other.wav") }) write_wav(lists.filePath(name), std::vector<int>(48000 * 2, 3000));
+	QFile file(list), empty(nothing);
+	QVERIFY(file.open(QIODevice::WriteOnly) && empty.open(QIODevice::WriteOnly));
+	file.write("#EXTM3U\nother.wav\none.wav\n");
+	empty.write("#EXTM3U\n");
+	file.close();
+	empty.close();
+	media.path = nothing;
+	QCOMPARE(dj.open(media), -1);
+	media.path = list;
+	const int on = dj.open(media);
+	QVERIFY(on >= 0);
+	QTest::qWait(50);
+	QCOMPARE(tile(on == 0 ? "snurra-deck-a" : "snurra-deck-b")->state().source, lists.filePath(QStringLiteral("other.wav")));
+	QCOMPARE(dj.browser_folder(), list);
 #else
 	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
 #endif

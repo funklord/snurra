@@ -173,7 +173,8 @@ public:
 	/* A file opened from elsewhere, a file manager say, while the decks
 	 * may be in a mix: on a deck that does not play, and played where none
 	 * does -- beside one that plays it waits, as a second snurra opened on
-	 * a desktop. Which deck, or -1 with them all playing. */
+	 * a desktop. A playlist is the first of its files, and the rest stand
+	 * in the browser. Which deck, or -1 with them all playing. */
 	int open(const snurra_media &media);
 	/* What each deck has, empty where nothing. */
 	QString loaded(int deck) const;
@@ -399,6 +400,7 @@ public:
 	 * music folder or one chosen in it. */
 	void set_browser_visible(bool visible);
 	void set_browser_folder(const QString &folder);
+	QString browser_folder() const;
 
 signals:
 	/* `name` cannot be played, and why, in words for the person. */
