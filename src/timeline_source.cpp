@@ -6,6 +6,7 @@
 #include "snurra/sections.h"
 #include "snurra/timeline.h"
 
+#include <QFileInfo>
 #include <QList>
 #include <QLoggingCategory>
 #include <QObject>
@@ -13,6 +14,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 
 #include "snurra/beats.h"
 #include "snurra/clock.h"
@@ -24,6 +26,7 @@
 #include "snurra/stretch.h"
 #include "snurra/tile.h"
 #include "snurra/tile_state.h"
+#include "snurra/tone.h"
 
 Q_LOGGING_CATEGORY(timeline_log, "snurra.timeline", QtInfoMsg)
 
@@ -145,6 +148,7 @@ struct part {
 	float trim = 1;               /* the level match's, as its deck's would be */
 	bool eq = false;              /* any band moved: the isolator heard */
 	snurra_eq eq_asked;           /* its bands, as its deck would have them */
+	float tone[3] = {};           /* under them, the tone match's: bass, middle, treble in dB (tone.h) */
 	double corner = 0;            /* its deck's filter: Hz, 0 none; and which way */
 	bool high_pass = false;
 	float filter = 0;             /* its deck's filter knob, under its automation */
@@ -254,6 +258,7 @@ public:
 				made.corner = snurra_deck::filter_corner(made.filter);
 				made.high_pass = made.filter > 0;
 				made.channel = size_t(std::max(0, on.channel));
+				std::copy(std::begin(on.tone), std::end(on.tone), made.tone);
 			}
 #ifdef CONFIG_SNURRA_FX
 			made.coloured = m_colour > 0 && (made.knob != 0 || !made.automation[SNURRA_AUTO_COLOUR].empty());
@@ -284,6 +289,8 @@ public:
 			m_out.push_back(after >= 0 && !order[size_t(after)]->hand_faded ? m_timeline.overlap(int(i)) : 0);
 			m_length = std::max(m_length, m_ends.back());
 		}
+		even_tones(desk);
+		for (part &one : m_parts) one.eq = one.eq || one.tone[0] != 0 || one.tone[1] != 0 || one.tone[2] != 0;
 		m_effects_asked = desk.effects;
 		m_master_asked = desk.master;
 #ifdef CONFIG_SNURRA_FOLLOWERS
@@ -639,6 +646,52 @@ private:
 		heard.next_time = to;
 	}
 
+	/* Its bands with the tone match under them and `add` a part's from its
+	 * curves, as a deck has them (snurra_deck::render): a kill stays one. */
+	static snurra_eq eq_of(const part &one, const float (&add)[3]) {
+		snurra_eq asked;
+		asked.splits = one.eq_asked.splits;
+		for (int fine = 0; fine < SNURRA_EQ_BANDS; ++fine) {
+			const int of = snurra_deck::part_of_band(fine);
+			float db = one.eq_asked.level(fine);
+			if (db > SNURRA_EQ_KILL) db += one.tone[of];
+			asked.db[fine] = one.automated ? snurra_deck::automated_band(db, add[of]) : db;
+		}
+		return asked;
+	}
+
+	/* The tone match of each track not yet played on a deck that has it:
+	 * to the one it comes in over, as that sounds. Each file is heard once,
+	 * in sixteen places; a player in a track, or nothing before it, is left
+	 * as it is, as on the decks. */
+	void even_tones(const snurra_desk &desk) {
+		std::map<QString, snurra_tone> heard;
+		auto tone_of = [&](const part &one) {
+			auto found = heard.find(one.name);
+			if (found == heard.end()) {
+				snurra_tone tone;
+				if (one.player.empty() && QFileInfo(one.name).isFile())
+					if (const std::unique_ptr<snurra_source> file = snurra_open_source(one.name, m_rate, one.fallback, m_interrupted); file && !file->stand_in())
+						tone = snurra_tone_of(*file, m_rate, m_interrupted);
+				found = heard.emplace(one.name, tone).first;
+			}
+			return found->second;
+		};
+		for (size_t i = 0; i < m_parts.size() && i < desk.tracks.size(); ++i) {
+			if (!desk.tracks[i].even) continue;
+			int over = m_timeline.tracks[i].follows;
+			for (size_t k = 0; k < m_parts.size() && over < 0; ++k)
+				if (k != i && m_starts[k] < m_starts[i] && m_ends[k] > m_starts[i]) over = int(k);
+			if (over < 0) continue;
+			const snurra_tone mine = tone_of(m_parts[i]);
+			snurra_tone theirs = tone_of(m_parts[size_t(over)]);
+			for (int band = 0; band < 3; ++band) theirs.db[band] += double(m_parts[size_t(over)].tone[band]);
+			snurra_tone_match(mine, theirs, m_parts[i].tone);
+			qCDebug(timeline_log, "%s's tone to %s's: bass %+.1f, middle %+.1f, treble %+.1f dB", qUtf8Printable(QFileInfo(m_parts[i].name).fileName()),
+			        qUtf8Printable(QFileInfo(m_parts[size_t(over)].name).fileName()), double(m_parts[i].tone[0]), double(m_parts[i].tone[1]), double(m_parts[i].tone[2]));
+		}
+	}
+
 	/*
 	 * Its automation at track frame `frame`, `along` frames into this
 	 * stretch, as its deck hears it (snurra_deck::set_automation): the
@@ -653,11 +706,7 @@ private:
 			for (int part = 0; part < 3; ++part)
 				if (!one.automation[SNURRA_AUTO_LOW + part].empty())
 					add[part] = snurra_deck::line_at(one.automation[SNURRA_AUTO_LOW + part], heard.automation_segment[SNURRA_AUTO_LOW + part], frame);
-			snurra_eq asked;
-			asked.splits = one.eq_asked.splits;
-			for (int fine = 0; fine < SNURRA_EQ_BANDS; ++fine)
-				asked.db[fine] = snurra_deck::automated_band(one.eq_asked.level(fine), add[snurra_deck::part_of_band(fine)]);
-			heard.isolator.gains(asked, heard.eq_target);
+			heard.isolator.gains(eq_of(one, add), heard.eq_target);
 			if (!one.automation[SNURRA_AUTO_FILTER].empty()) {
 				const float position = snurra_deck::automated_filter(
 				        one.filter, snurra_deck::line_at(one.automation[SNURRA_AUTO_FILTER], heard.automation_segment[SNURRA_AUTO_FILTER], frame));
@@ -692,7 +741,7 @@ private:
 				heard.source = std::make_unique<stems_source>(std::move(heard.source), one.stems, one.stem_levels, m_rate, one.fallback, m_interrupted);
 			heard.chunk.assign(2 * 1024, 0.0f);
 			heard.isolator.make(m_rate, one.eq_asked.splits);
-			heard.isolator.gains(one.eq_asked, heard.eq_gain);
+			heard.isolator.gains(eq_of(one, { 0, 0, 0 }), heard.eq_gain);
 			if (one.corner > 0) snurra_deck::make_filter(heard.filter, one.corner, one.high_pass, m_rate);
 			voice *self = &heard;
 			heard.pull = [self](float &left, float &right) {

@@ -25,7 +25,9 @@
 #include "snurra/source.h"
 #include "snurra/tile.h"
 #ifdef CONFIG_SNURRA_DJ
+#include "snurra/timeline.h"
 #include "snurra/tone.h"
+#include <QProgressDialog>
 #endif
 
 #include <QFileSystemModel>
@@ -594,6 +596,65 @@ void onward_test::a_dull_tune_is_brought_to_the_others_balance() {
 	QCOMPARE(on(dj, "snurra-deck-a")->deck()->tone(2), 0.0f);
 	even->click();
 	QCOMPARE(b->tone(2), 0.0f);
+	/* And in a render of the two, one after the other (a render sounds as
+	 * the decks do): the dull one not yet played, found as its deck would;
+	 * left alone where no deck asks; and as it was given, where it was. */
+	std::vector<snurra_tile_state> set(2);
+	for (int i = 0; i < 2; ++i) {
+		set[size_t(i)].source = dir.filePath(QLatin1String(names[i]));
+		set[size_t(i)].duration_us = 30000000;
+		set[size_t(i)].column = i;
+	}
+	set[1].overlap_us = 1000000;
+	snurra_desk desk;
+	desk.tracks.resize(2);
+	auto treble = [&] {
+		const std::unique_ptr<snurra_source> whole = snurra_open_timeline(set, RATE, desk);
+		std::vector<float> sound(size_t(2 * RATE) * 20);
+		whole->seek(34 * int64_t(RATE));
+		int had = 0;
+		while (had < 20 * RATE) {
+			const int n = whole->read(sound.data() + 2 * had, 20 * RATE - had);
+			if (n <= 0) break;
+			had += n;
+		}
+		const QString cut = dir.filePath(QStringLiteral("cut.wav"));
+		write_wav(cut, had, [&](int i) { return int(std::lround(double(sound[size_t(2 * i)]) * 32767)); });
+		return snurra_tone_of(*snurra_open_source(cut, RATE, 0), RATE).db[2];
+	};
+	const double alone = treble();
+	desk.tracks[1].even = true;
+	const double evened = treble();
+	desk.tracks[1].even = false;
+	desk.tracks[1].tone[2] = 3;
+	const double given = treble();
+	qInfo("the dull one's treble in a render: %.1f dB alone, %.1f evened, %.1f given 3; the bright one's %.1f", alone, evened, given, tones[0].db[2]);
+	QVERIFY(std::abs(alone - tones[1].db[2]) < 0.5);
+	QVERIFY(evened > alone + 3 && given > alone + 1 && given < evened);
+	/* The decks give it so: the same two unfolded on them by Auto DJ. */
+	even->click();
+	on(dj, "snurra-deck-a")->set_playing(false);
+	dj.mix_list(QStringList{ set[0].source, set[1].source });
+	QTRY_COMPARE_WITH_TIMEOUT(dj.mixed().size(), 2, 10000);
+	const QString made = dir.filePath(QStringLiteral("evened.flac"));
+	QTest::qWait(300);
+	QVERIFY(dj.render_set(made));
+	QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(made) && !dj.findChild<QProgressDialog *>(), 60000);
+	const std::unique_ptr<snurra_source> file = snurra_open_source(made, RATE, 0);
+	QVERIFY(file && file->length() > 50 * int64_t(RATE));
+	std::vector<float> end(size_t(2 * RATE) * 20);
+	file->seek(file->length() - 22 * int64_t(RATE));
+	int had = 0;
+	while (had < 20 * RATE) {
+		const int n = file->read(end.data() + 2 * had, 20 * RATE - had);
+		if (n <= 0) break;
+		had += n;
+	}
+	const QString cut = dir.filePath(QStringLiteral("end.wav"));
+	write_wav(cut, had, [&](int i) { return int(std::lround(double(end[size_t(2 * i)]) * 32767)); });
+	const double heard = snurra_tone_of(*snurra_open_source(cut, RATE, 0), RATE).db[2];
+	qInfo("and in the decks' own render: %.1f", heard);
+	QVERIFY(heard > alone + 3);
 #else
 	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
 #endif

@@ -136,6 +136,11 @@ struct snurra_desk {
 		float gain = 1;      /* its gain knob's, and its side of the crossfader */
 		snurra_ride crossfader;   /* or that side as it was moved while the track played */
 		float filter = 0;    /* its knob's: the filter's, or `colour`'s (snurra_tile::filter) */
+		/* Tone matching (tone.h): what it was given, in dB; or `even`, not
+		 * yet played on a deck that matches, so found as the deck would --
+		 * from the track it comes in over, its own tone counted in. */
+		bool even = false;
+		float tone[3] = {};
 	};
 	std::vector<track_t> tracks;               /* in timeline order; none, all as they are */
 	std::vector<snurra_fx_settings> effects;   /* by channel, after its fader */

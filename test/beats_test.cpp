@@ -505,6 +505,30 @@ void beats_test::a_set_renders_to_flac_as_it_plays() {
 	std::unique_ptr<snurra_source> by_menu = snurra_open_source(chosen, RATE, 0);
 	QVERIFY(by_menu);
 	QCOMPARE(by_menu->length(), length);
+	/* Each tile's knob with it, as the window plays it: the second's a
+	 * high pass all the way up, the first as it was. */
+	auto loud = [](const QString &file, double from) {
+		std::unique_ptr<snurra_source> read = snurra_open_source(file, RATE, 0);
+		if (!read) return -1.0;
+		read->seek(int64_t(from * RATE));
+		std::vector<float> sound(size_t(2 * (RATE / 5)), 0.0f);
+		read->read(sound.data(), RATE / 5);
+		double sum = 0;
+		for (float v : sound) sum += double(v) * double(v);
+		return std::sqrt(sum / double(sound.size()));
+	};
+	snurra_tile *second = nullptr;
+	for (snurra_tile *tile : node.findChildren<snurra_tile *>())
+		if (tile->state().column == 1) second = tile;
+	QVERIFY(second);
+	second->set_filter(1);
+	const QString turned = dir.filePath(QStringLiteral("turned.flac"));
+	node.render_set(turned);
+	QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(turned) && !node.findChild<QProgressDialog *>(), 20000);
+	const double late = double(length) / RATE - 0.25;
+	qInfo("a window's knob rendered: the first track %.4f then %.4f, the second %.4f then %.4f", loud(chosen, 0.2), loud(turned, 0.2), loud(chosen, late), loud(turned, late));
+	QVERIFY(loud(chosen, late) > 0.01 && loud(turned, late) < 0.1 * loud(chosen, late));
+	QVERIFY(std::abs(loud(turned, 0.2) - loud(chosen, 0.2)) < 0.01 * loud(chosen, 0.2));
 }
 
 /*

@@ -1123,6 +1123,8 @@ public:
 		/* And the crossfader over it, which is the hand's alone and no
 		 * track's: for a render (desk_now). */
 		std::vector<snurra_ride> crossed;
+		/* By track: the tone its deck gave it (even_tones), for a render. */
+		QHash<int, std::array<float, 3>> toned;
 		QTimer *timer = nullptr;
 	};
 	std::unique_ptr<score_t> score;
@@ -2689,6 +2691,10 @@ snurra_desk snurra_dj_private::desk_now() const {
 				on.gain *= std::pow(10.0f, held->gain_db() / 20);
 				on.filter = held->filter();
 			}
+		/* As its deck brought its tone to another's; one not played yet on a
+		 * deck that does so, as it will be. */
+		if (const auto toned = score->toned.constFind(int(i)); toned != score->toned.cend()) std::copy(toned->begin(), toned->end(), on.tone);
+		else on.even = !score->started[i] && on.channel < decks.size() && decks[on.channel]->evened->isChecked();
 		desk.tracks.push_back(on);
 	}
 	return desk;
@@ -5031,6 +5037,7 @@ void snurra_dj_private::even_tones() {
 		place->tone_set = true;
 		if (same) continue;
 		tile->deck()->set_tone(add);
+		if (score && i < int(score->on_deck.size()) && score->on_deck[size_t(i)] >= 0) score->toned.insert(score->on_deck[size_t(i)], { add[0], add[1], add[2] });
 		place->evened->setToolTip(QObject::tr("Brought to the balance of %1: bass %2 dB, middle %3 dB, treble %4 dB").arg(lead->title())
 		                                  .arg(double(add[0]), 0, 'f', 1).arg(double(add[1]), 0, 'f', 1).arg(double(add[2]), 0, 'f', 1));
 		qCInfo(decks_log, "deck %d's tone to %s's: bass %+.1f, middle %+.1f, treble %+.1f dB", i + 1, qUtf8Printable(lead->title()), double(add[0]), double(add[1]), double(add[2]));
@@ -7646,6 +7653,7 @@ void snurra_dj::set_deck_count(int count) {
 				if (!on && place->tile) {
 					const float none[3] = {};
 					place->tile->deck()->set_tone(none);
+					if (d->score && i < int(d->score->on_deck.size())) d->score->toned.remove(d->score->on_deck[size_t(i)]);
 				}
 				d->even_tones();
 			});

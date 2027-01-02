@@ -5287,6 +5287,17 @@ void snurra_node::render_set(const QString &to) {
 #ifdef CONFIG_SNURRA_FOLLOWERS
 	if (m_rack) desk.followers = m_rack->for_render();
 #endif
+	/* Each tile's knob, which its state does not keep: the filter's, or
+	 * the colour's. In the timeline's order, its rows' from the left. */
+	QList<const snurra_tile *> order(m_tiles.cbegin(), m_tiles.cend());
+	std::stable_sort(order.begin(), order.end(), [](const snurra_tile *a, const snurra_tile *b) {
+		return a->state().row != b->state().row ? a->state().row < b->state().row : a->state().column < b->state().column;
+	});
+	for (const snurra_tile *tile : order) {
+		snurra_desk::track_t on;
+		on.filter = tile->filter();
+		desk.tracks.push_back(on);
+	}
 	snurra_render_asked(this, states, m_engine->master_settings(), m_engine->rate(),
 	                    QFileInfo(m_tiles.first()->title()).completeBaseName(), desk, to);
 }

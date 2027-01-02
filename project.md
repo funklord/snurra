@@ -373,6 +373,17 @@ them holds anything else up.
   so a render lost the level match; a state names a track now only where
   the file has several. And the first 10 ms eased in a level and an
   effect that had long been there.
+
+  **Two more found 2027-01-02**, by asking what else a deck is told that
+  a tile's state does not keep. A window's tiles each have the filter's
+  knob (or the colour's), and its render had them all at the middle. And
+  the decks' tone matching was in no render: a track brought to the other's
+  balance is rendered with what it was given, and one still to come, on a
+  deck that matches, is matched in the render as its deck will, each file
+  heard once for it. Tested in `a_set_renders_to_flac_as_it_plays` and
+  `a_dull_tune_is_brought_to_the_others_balance`. Still not in one, and
+  meant: a stem sent to the effects, scratches, loops and pads -- a
+  performance's, which recording the set keeps.
   **From the decks**, what each deck does to its track besides
   (`snurra_desk`, timeline.h): its effect, for every track of that
   channel; its side of the crossfader, as it moved while a track played
