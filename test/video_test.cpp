@@ -2552,6 +2552,35 @@ void video_test::stems_add_up_to_their_tune_or_are_not_kept() {
 	QVERIFY2(left < -60, qPrintable(QString::number(left)));
 	QVERIFY2(std::abs(drums - peak) < 0.001, qPrintable(QStringLiteral("drums to %1 of %2").arg(drums).arg(peak)));
 
+	/* AAC that holds its noise as a level alone: what its decoder makes up
+	 * for it is another noise each time one source goes back to the start,
+	 * and the stems are the tune for all that. */
+	std::vector<float> hissing = sum;
+	uint32_t dice = 777;
+	for (size_t i = 0; i < hissing.size() - 882; ++i) hissing[i] += 0.1f * (float(dice = dice * 1664525u + 1013904223u) / 4294967296.0f - 0.5f);
+	const QString hiss = work.filePath(QStringLiteral("made/hiss.raw")), noisy = work.filePath(QStringLiteral("music/noisy.m4a"));
+	QVERIFY(write_floats(hiss, hissing));
+	QVERIFY(bench.run({ QStringLiteral("-i"), hiss, QStringLiteral("-c:a"), QStringLiteral("aac"), QStringLiteral("-b:a"), QStringLiteral("96k"), noisy }));
+	QVERIFY(QFile::remove(hiss));
+	const std::unique_ptr<snurra_source> read = snurra_open_source(noisy, 44100, 0);
+	std::vector<float> once(sum.size()), twice(sum.size());
+	for (std::vector<float> *into : { &once, &twice }) {
+		read->seek(0);
+		for (int got = 0, n; got < int(sum.size() / 2) && (n = read->read(into->data() + 2 * got, int(sum.size() / 2) - got)) > 0;) got += n;
+	}
+	double apart = 0, whole = 0;
+	for (size_t i = 0; i < once.size(); ++i) {
+		apart += std::pow(double(once[i]) - twice[i], 2);
+		whole += double(once[i]) * once[i];
+	}
+	QVERIFY2(apart > whole * 1e-5, "this encoder holds no noise as a level");
+	/* What Demucs would make of it as it read it: nobody's own error. */
+	std::vector<float> others = once;
+	for (size_t i = 0; i < others.size(); ++i) others[i] -= sounds[0][i] + sounds[1][i] + sounds[3][i];
+	QVERIFY(write_floats(made(2), others));
+	QCOMPARE(kept_as(noisy, left, drums), QString());
+	QVERIFY2(left < -60, qPrintable(QString::number(left)));
+
 	/* Another's: said, and nothing kept. */
 	const QString other = work.filePath(QStringLiteral("music/other.wav"));
 	std::vector<float> backwards(sum.rbegin(), sum.rend());

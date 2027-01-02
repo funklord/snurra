@@ -2742,6 +2742,10 @@ writer's thread, before anything is kept:
   0.63 refused: the last of these nearly all a rumble under 60 Hz, which it
   puts in no stem. *Other* is where such a remainder is looked for anyway,
   and a deck with one stem down plays the tune less that stem either way;
+- **each time the tune is gone through it is opened anew.** AAC may hold a
+  noise as its level alone, which the decoder makes up by a chance that a
+  seek does not set back: an hour's set read twice by one source was 23 dB
+  under itself apart, so its stems could not be seen to add up;
 - **stems that leave more than 12 dB under the tune before that are
   another's, and not kept**, the separation failing saying so, as it does
   where the written ones, read again, leave more than 60. Both figures are
@@ -9193,8 +9197,6 @@ K/5` to judge). At 10 and 150, on the first fifth, 33.0 and 33.3% were named,
 dataset's own validation half 1.2 points of the family (70.1 to 68.9%
 right): that half is mostly rock, and the collection mostly is not. The wide
 kind hardly moves (74.0 to 75.1, 88.5 to 87.5% right).
-
-A genre kept is made again from the numbers kept beside it, no file read.
 
 ### What Discogs says of a tune {#genre-said}
 

@@ -27,6 +27,10 @@ constexpr double NOTHING_DB = -200;
 
 double db_of(double left, double whole) { return left <= 0 || whole <= 0 ? NOTHING_DB : std::max(NOTHING_DB, 10 * std::log10(left / whole)); }
 
+/* Read from its start by one pass and then let go of: AAC may hold a noise
+ * as its level alone, which the decoder makes up by a chance that goes on
+ * through a seek, so that a tune read again by the same source was 23 dB
+ * under itself apart. Opened anew it is the same each time. */
 std::unique_ptr<snurra_source> opened(const snurra_stem_sound &one) {
 	std::unique_ptr<snurra_source> source = snurra_open_source(one.file, SNURRA_STEM_RATE, 0);
 	if (!source || source->stand_in()) return nullptr;
@@ -150,10 +154,15 @@ snurra_stem_sum snurra_weigh_stems(const QString &tune, const std::vector<snurra
 	const size_t count = stems.size();
 	sum.levels.assign(count, 1.0);
 	sum.peaks.assign(count, 0.0);
-	const std::unique_ptr<snurra_source> whole = opened({ tune, 0, 1 });
+	std::unique_ptr<snurra_source> whole;
 	std::vector<std::unique_ptr<snurra_source>> parts;
-	for (const snurra_stem_sound &one : stems) parts.push_back(opened(one));
-	if (!whole || std::any_of(parts.begin(), parts.end(), [](const auto &part) { return !part; })) {
+	auto open_all = [&] {
+		whole = opened({ tune, 0, 1 });
+		parts.clear();
+		for (const snurra_stem_sound &one : stems) parts.push_back(opened(one));
+		return whole && std::all_of(parts.begin(), parts.end(), [](const auto &part) { return bool(part); });
+	};
+	if (!open_all()) {
 		sum.why = QStringLiteral("%1 could not be read").arg(whole ? QStringLiteral("a stem of it") : tune);
 		return sum;
 	}
@@ -164,8 +173,10 @@ snurra_stem_sum snurra_weigh_stems(const QString &tune, const std::vector<snurra
 		own.assign(count, std::vector<double>(count, 0.0));
 		cross.assign(count, 0.0);
 		power = 0;
-		whole->seek(std::max(0, -late));
-		for (auto &part : parts) part->seek(std::max(0, late));
+		if (!open_all()) return false;
+		if (late < 0) whole->seek(-late);
+		if (late > 0)
+			for (auto &part : parts) part->seek(late);
 		std::vector<float> mix;
 		std::vector<std::vector<float>> piece(count);
 		for (;;) {
@@ -194,6 +205,7 @@ snurra_stem_sum snurra_weigh_stems(const QString &tune, const std::vector<snurra
 				}
 			}
 		}
+		return true;
 	};
 	auto left = [&](const std::vector<std::vector<double>> &own, const std::vector<double> &cross, double power, const std::vector<double> &levels) {
 		double rest = power;
@@ -208,9 +220,13 @@ snurra_stem_sum snurra_weigh_stems(const QString &tune, const std::vector<snurra
 	std::vector<std::vector<double>> own;
 	std::vector<double> cross;
 	double power = 0;
-	weigh(0, own, cross, power);
+	bool again = weigh(0, own, cross, power);
 	sum.left_db = left(own, cross, power, asked);
-	if (sum.late != 0) weigh(sum.late, own, cross, power);
+	if (sum.late != 0) again = again && weigh(sum.late, own, cross, power);
+	if (!again) {
+		sum.why = QStringLiteral("%1 could not be read a second time").arg(tune);
+		return sum;
+	}
 	/* Those turned down, by what of the tune the rest leave to them; and
 	 * the rest all by one level, where that leaves far less: a tune of one
 	 * channel is played 3 dB lower in two than Demucs writes it. */
@@ -272,27 +288,29 @@ snurra_stem_sum snurra_weigh_stems(const QString &tune, const std::vector<snurra
 QStringList snurra_right_stems(const QString &tune, const std::vector<snurra_stem_sound> &stems, const snurra_stem_sum &sum, const QStringList &names,
                                const QString &folder, double &kept_at, QString &why) {
 	const size_t count = stems.size();
-	std::vector<std::unique_ptr<snurra_source>> parts;
-	for (const snurra_stem_sound &one : stems) {
-		parts.push_back(opened(one));
-		if (parts.back()) continue;
-		why = QStringLiteral("%1 could not be read").arg(one.file);
-		return {};
-	}
 	const size_t takes = size_t(names.indexOf(QLatin1String(SNURRA_STEM_TAKES_REST)));
-	const std::unique_ptr<snurra_source> whole = takes < count && !tune.isEmpty() ? opened({ tune, 0, 1 }) : nullptr;
-	if (!whole) qCInfo(stem_sum_log, "%s: what its stems leave over stays so, there being no %s", qUtf8Printable(tune), takes < count ? "tune to read" : "stem to take it");
+	const bool rest_taken = takes < count && !tune.isEmpty();
+	if (!rest_taken) qCInfo(stem_sum_log, "%s: what its stems leave over stays so, there being no %s", qUtf8Printable(tune), takes < count ? "tune given" : "stem to take it");
+	std::unique_ptr<snurra_source> whole;
+	std::vector<std::unique_ptr<snurra_source>> parts;
 
 	/* A block of all of them in step with the tune, turned down by `at`,
 	 * each but the one that takes the rest as 16 bits hold it: that one is
 	 * the tune less those. */
 	std::vector<std::vector<float>> piece(count);
 	std::vector<float> mix;
-	auto begin = [&] {
-		for (auto &part : parts) part->seek(std::max(0, sum.late));
-		if (whole) whole->seek(0);
-	};
 	int early = 0;
+	auto begin = [&] {
+		early = std::max(0, -sum.late);
+		parts.clear();
+		for (const snurra_stem_sound &one : stems) {
+			parts.push_back(opened(one));
+			if (!parts.back()) why = QStringLiteral("%1 could not be read").arg(one.file);
+			else if (sum.late > 0) parts.back()->seek(sum.late);
+		}
+		if (rest_taken && !(whole = opened({ tune, 0, 1 }))) why = QStringLiteral("%1 could not be read").arg(tune);
+		return why.isEmpty();
+	};
 	auto next = [&](double at) {
 		/* Begun too early, silence before them. */
 		const int silent = std::min(early, BLOCK);
@@ -306,7 +324,7 @@ QStringList snurra_right_stems(const QString &tune, const std::vector<snurra_ste
 			const double level = stems[k].level * sum.levels[k] * at;
 			for (float &v : one) v = float(std::nearbyint(v * level / PEAK_STEP) * PEAK_STEP);
 		}
-		if (!whole) return any;
+		if (!rest_taken) return any;
 		any = fill(*whole, mix, BLOCK) || any;
 		std::vector<float> &rest = piece[takes];
 		for (size_t i = 0; i < rest.size(); ++i) {
@@ -319,8 +337,9 @@ QStringList snurra_right_stems(const QString &tune, const std::vector<snurra_ste
 	};
 
 	double loudest = 0;
-	begin();
-	for (early = std::max(0, -sum.late); next(1);)
+	why.clear();
+	if (!begin()) return {};
+	while (next(1))
 		for (const std::vector<float> &one : piece)
 			for (const float v : one) loudest = std::max(loudest, double(std::abs(v)));
 	/* A step of room: the rounding of the others, which is not the same
@@ -336,8 +355,8 @@ QStringList snurra_right_stems(const QString &tune, const std::vector<snurra_ste
 		why = files.back()->error();
 		return {};
 	}
-	begin();
-	for (early = std::max(0, -sum.late); next(kept_at);)
+	if (!begin()) return {};
+	while (next(kept_at))
 		for (size_t k = 0; k < count; ++k)
 			if (!files[k]->write(piece[k].data(), BLOCK)) {
 				why = files[k]->error();
