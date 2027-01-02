@@ -202,6 +202,11 @@ and everything above it knows nothing of SFTP or fuzznet.
   themselves; an invalidated one is replaced once the better is kept
   (sec 3e, *Kept up to date by itself*).
 
+- *The 83 stem files mended by 0.63* (asked 2027-01-02): each leaves 25 to
+  37 dB under its tune; what is left over goes into "other" since 7226cfd,
+  which leaves nothing. Mended once more with the next release? Best guess:
+  yes.
+
 **Asked 2026-12-17, the holder's to say** {#asked-2026-12-17}: none of
 them holds anything else up.
 
@@ -5260,7 +5265,7 @@ first, with a cost:**
    **done 2026-12-25** (#library-tag-columns), searched by each.
 7. Playlist folders (subcrates: Serato, rekordbox, Traktor) -- **done
    2026-12-25** (#playlist-folders), directories under the playlists'
-   folder, nested in the menus; the Traktor tree's half is open.
+   folder, nested in the menus and in the Traktor tree.
 8. Energy level (Mixed In Key, Engine DJ's) -- **done 2026-12-25**
    (#energy), a scan step of what the full scan heard already, 1 to 10
    as Mixed In Key's, per part where the sound moves; an Energy column,
@@ -5280,7 +5285,7 @@ in every metric"):
 (#related-pane); then 5, 6, 7, 9 and 10, done 2026-12-25 (#prepare-list,
 #library-tag-columns, #playlist-folders, #history-export,
 #browser-zoom). 8, an energy level, done the same day (#energy); of the
-ten, what is left is 7's Traktor tree.
+ten, none is left: 7's Traktor tree is built too (#playlist-folders).
 
 **The browser's folders, a slot of the view (the same day):** `folders`
 is the file system's folders as a tree (`snurra_library_folders`),
@@ -9751,11 +9756,15 @@ marks another process makes are watched by the system (QFileSystemWatcher,
 the file and its folder, QSettings writing a new one) where they were
 looked at every two seconds.
 
-**Open, not this change's**: with decks loaded and paused, each deck's
-reader still looks for room every 4 ms (#behind, d655c1c) and the output
-renders their silence; resting the reader in front needs the callback,
-which frees a seek's stale blocks while paused and may wake no one, to
-wake it, or a seek then play would wait up to a second for its blocks.
+**A stopped deck's reader looks ten times a second**, 2027-01-02, where
+each looked every 4 ms (#behind, d655c1c), 230 wakes a second a deck on the
+desktop. The callback, which frees a seek's stale blocks and gives what a
+hand on a stopped deck scratches through, may wake no one; so it looks
+quickly for 50 looks after a block read or a seek, and only then a tenth of
+a second at a time, woken at once by a seek, playing or stems. Two seconds
+are read ahead, more than a hand takes in a tenth. Tested in
+`a_stopped_decks_reader_rests_and_misses_nothing` (202 looks a second with
+the rest taken out). Still: the output renders the stopped decks' silence.
 
 Tested by `an_idle_window_runs_no_timer_and_draws_nothing` (a still
 window of decks, offscreen: no repeating timer and nothing drawn for 2 s;

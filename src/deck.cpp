@@ -481,19 +481,27 @@ void snurra_deck::read_loop() {
 	bool gave_any = false;   /* a frame, ever: a source ending without one could not be read */
 	/* Nothing can take its blocks: the output is held, it does not play. */
 	const auto resting = [this] { return snurra_app_at_rest() && !m_playing.load(std::memory_order_acquire); };
-	/* What it must see at once, waiting at rest (wake_reader). */
-	const auto woken = [this, &generation, &resting] {
+	/* Looks in a row with nothing to do, the deck not playing. */
+	int idle = 0;
+	/* What it must see at once, waiting long (wake_reader). */
+	const auto woken = [this, &generation] {
 		return m_stop.load(std::memory_order_relaxed) || m_generation.load(std::memory_order_acquire) != generation
-		       || m_stems_waiting.load(std::memory_order_acquire) || m_stand_in_length.load(std::memory_order_acquire) >= 0 || !resting();
+		       || m_stems_waiting.load(std::memory_order_acquire) || m_stand_in_length.load(std::memory_order_acquire) >= 0 || m_playing.load(std::memory_order_acquire);
 	};
-	/* At rest a second at a time, until woken; else the old short look. */
-	const auto wait = [this, &resting, &woken](int ms) {
-		if (!resting()) {
+	/* At rest a second at a time, until woken. Stopped and with nothing to
+	 * do for 50 looks, a tenth: a hand scratching a stopped deck takes
+	 * blocks and wakes no one, and the two seconds read ahead last far
+	 * longer than that. Else the old short look. */
+	const auto wait = [this, &resting, &woken, &idle](int ms) {
+		idle = m_playing.load(std::memory_order_acquire) ? 0 : std::min(idle + 1, 50);
+		m_reader_looks.fetch_add(1, std::memory_order_relaxed);
+		const bool rest = resting();
+		if (!rest && idle < 50) {
 			std::this_thread::sleep_for(std::chrono::milliseconds(ms));
 			return;
 		}
 		std::unique_lock<std::mutex> hold(m_reader_lock);
-		m_reader_wake.wait_for(hold, std::chrono::milliseconds(1000), woken);
+		m_reader_wake.wait_for(hold, std::chrono::milliseconds(rest ? 1000 : 100), woken);
 	};
 	int dry_said = 0;
 	while (!m_stop.load(std::memory_order_relaxed)) {
@@ -513,6 +521,7 @@ void snurra_deck::read_loop() {
 		const uint64_t now = m_generation.load(std::memory_order_acquire);
 		if (now != generation) {
 			generation = now;
+			idle = 0;   /* the callback gives back the blocks of before in a moment */
 			m_reader_generation = now;
 			const int wanted = m_audio_wanted.load(std::memory_order_acquire);
 			if (wanted >= 0 && wanted != m_audio_track.load(std::memory_order_relaxed) && m_source->choose_audio_track(wanted))
@@ -548,10 +557,12 @@ void snurra_deck::read_loop() {
 			 * output held and the deck not playing, nothing can be taken: it
 			 * waits then, a second at a time, for a seek, playing, stems or
 			 * its end -- a paused deck behind woke 250 times a second for
-			 * nothing, 2.8 % of a core on the emulator. */
+			 * nothing, 2.8 % of a core on the emulator. In front, stopped,
+			 * it did so still: a tenth of a second at a time there. */
 			wait(4);
 			continue;
 		}
+		idle = 0;
 		spare->stem_count.store(0, std::memory_order_relaxed);
 		spare->generation = generation;
 		spare->start = m_source->position();

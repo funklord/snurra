@@ -491,6 +491,8 @@ public:
 	/* How often it ran dry, playing: a silence heard, the reader late or
 	 * its bytes not here. Not a start or a jump waiting for its first. */
 	int ran_dry() const { return m_ran_dry.load(std::memory_order_relaxed); }
+	/* How often its reader has looked for something to do and found nothing. */
+	int reader_looks() const { return m_reader_looks.load(std::memory_order_relaxed); }
 
 	/* What it was given could not be opened: it plays silence instead. */
 	bool failed() const { return m_failed.load(std::memory_order_acquire); }
@@ -639,6 +641,7 @@ private:
 	 * it must see at once: a seek, playing, stems, its stopping. */
 	std::mutex m_reader_lock;
 	std::condition_variable m_reader_wake;
+	std::atomic<int> m_reader_looks{ 0 };
 	void wake_reader();
 	std::atomic<bool> m_stop{ false };
 

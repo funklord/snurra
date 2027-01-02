@@ -171,6 +171,7 @@ private slots:
 	void a_deck_started_at_a_time_sounds_its_frame_then();
 	void a_deck_keeps_what_it_played_to_read_back();
 	void a_hand_on_the_platter_scratches_and_lets_go();
+	void a_stopped_decks_reader_rests_and_misses_nothing();
 	void a_deck_keeps_a_loop_to_the_frame();
 	void a_seek_just_after_a_pause_is_heard_as_nothing();
 	void a_tempo_without_key_lock_reads_between_the_frames();
@@ -446,6 +447,49 @@ void deck_test::a_deck_keeps_what_it_played_to_read_back() {
  * the deck plays on from where the hand left it, frame after frame, no
  * jump. Still under the hand, it is silent.
  */
+/* Stopped and read ahead, a deck's reader looks ten times a second, where
+ * it looked every 4 ms; and what comes then is met as before: a seek, play,
+ * and a hand turning the stopped deck on past the two seconds read ahead. */
+void deck_test::a_stopped_decks_reader_rests_and_misses_nothing() {
+	snurra_deck::start_t start = start_for(nullptr, QStringLiteral("snurra-test:ramp"));
+	start.fallback_length = RATE * 60;
+	start.playing = false;
+	start.history_seconds = 2;
+	snurra_deck deck(start);
+	int64_t present = snurra_clock_us();
+	const auto some = [](size_t n) { return [n](const std::vector<rendered_t> &b) { return b.size() >= n; }; };
+	play(deck, present, 400, some(size_t(blocks_of(50))));
+	QTest::qWait(600);
+	const int before = deck.reader_looks();
+	QTest::qWait(1000);
+	const int looks = deck.reader_looks() - before;
+	QVERIFY2(looks >= 1 && looks <= 20, qPrintable(QStringLiteral("%1 looks in a second").arg(looks)));
+
+	const auto value = [](const rendered_t &block) { return double(block.samples[2 * size_t(PERIOD) - 2]) / block.samples[2 * size_t(PERIOD) - 1] * SNURRA_RAMP_SCALE; };
+	deck.seek(RATE * 20);
+	QElapsedTimer since;
+	since.start();
+	while (deck.reader_looks() == before + looks && since.elapsed() < 90) QTest::qWait(1);
+	deck.set_playing(true);
+	const std::vector<rendered_t> on = play(deck, present, 400, [](const std::vector<rendered_t> &b) { return advanced_by(b) >= RATE / 10; });
+	QVERIFY2(advanced_by(on) >= RATE / 10, "nothing played after the seek");
+	QVERIFY2(qAbs(value(on.back()) - RATE * 20) < RATE, qPrintable(QString::number(value(on.back()))));
+
+	deck.set_playing(false);
+	play(deck, present, 400, some(size_t(blocks_of(50))));
+	QTest::qWait(600);
+	const double at = double(deck.history_end());
+	deck.hold(true);
+	double furthest = 0;
+	for (int step = 1; step <= 60; ++step) {   /* three seconds on, in about one */
+		deck.set_hand(at + step * RATE / 20.0);
+		for (const rendered_t &block : play(deck, present, 400, some(2)))
+			if (block.samples[2 * size_t(PERIOD) - 1] > 1e-3f) furthest = std::max(furthest, value(block));
+		QTest::qWait(15);
+	}
+	QVERIFY2(furthest > at + 2.8 * RATE, qPrintable(QStringLiteral("turned to %1 s past where it stopped").arg((furthest - at) / RATE)));
+}
+
 void deck_test::a_hand_on_the_platter_scratches_and_lets_go() {
 	snurra_deck::start_t start = start_for(nullptr, QStringLiteral("snurra-test:ramp"));
 	start.fallback_length = RATE * 10;
