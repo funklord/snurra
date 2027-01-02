@@ -269,46 +269,84 @@ snurra_stem_sum snurra_weigh_stems(const QString &tune, const std::vector<snurra
 	return sum;
 }
 
-QStringList snurra_right_stems(const std::vector<snurra_stem_sound> &stems, const snurra_stem_sum &sum, const QStringList &names,
+QStringList snurra_right_stems(const QString &tune, const std::vector<snurra_stem_sound> &stems, const snurra_stem_sum &sum, const QStringList &names,
                                const QString &folder, double &kept_at, QString &why) {
-	double loudest = 0;
-	for (size_t k = 0; k < stems.size(); ++k) loudest = std::max(loudest, sum.peaks[k] * stems[k].level * sum.levels[k]);
-	kept_at = loudest > 1 - PEAK_STEP ? (1 - PEAK_STEP) / loudest : 1;
-	QStringList made;
-	std::vector<float> piece;
-	for (size_t k = 0; k < stems.size(); ++k) {
-		const std::unique_ptr<snurra_source> source = opened(stems[k]);
-		const QString to = folder + QLatin1Char('/') + names.at(int(k)) + QStringLiteral(".right.flac");
-		snurra_flac_file file;
-		if (!source || !file.open(to, SNURRA_STEM_RATE, false, 16)) {
-			why = source ? file.error() : QStringLiteral("%1 could not be read").arg(stems[k].file);
-			return {};
-		}
-		const float level = float(stems[k].level * sum.levels[k] * kept_at);
-		/* Begun too early, silence before them. */
-		if (sum.late < 0) {
-			piece.assign(size_t(-2 * sum.late), 0.0f);
-			if (!file.write(piece.data(), -sum.late)) {
-				why = file.error();
-				return {};
-			}
-		}
-		source->seek(std::max(0, sum.late));
-		piece.resize(size_t(2 * BLOCK));
-		for (;;) {
-			const int n = source->read(piece.data(), BLOCK);
-			if (n <= 0) break;
-			for (int i = 0; i < 2 * n; ++i) piece[size_t(i)] *= level;
-			if (!file.write(piece.data(), n)) {
-				why = file.error();
-				return {};
-			}
-		}
-		if (!file.finish()) {
-			why = file.error();
-			return {};
-		}
-		made << to;
+	const size_t count = stems.size();
+	std::vector<std::unique_ptr<snurra_source>> parts;
+	for (const snurra_stem_sound &one : stems) {
+		parts.push_back(opened(one));
+		if (parts.back()) continue;
+		why = QStringLiteral("%1 could not be read").arg(one.file);
+		return {};
 	}
+	const size_t takes = size_t(names.indexOf(QLatin1String(SNURRA_STEM_TAKES_REST)));
+	const std::unique_ptr<snurra_source> whole = takes < count && !tune.isEmpty() ? opened({ tune, 0, 1 }) : nullptr;
+	if (!whole) qCInfo(stem_sum_log, "%s: what its stems leave over stays so, there being no %s", qUtf8Printable(tune), takes < count ? "tune to read" : "stem to take it");
+
+	/* A block of all of them in step with the tune, turned down by `at`,
+	 * each but the one that takes the rest as 16 bits hold it: that one is
+	 * the tune less those. */
+	std::vector<std::vector<float>> piece(count);
+	std::vector<float> mix;
+	auto begin = [&] {
+		for (auto &part : parts) part->seek(std::max(0, sum.late));
+		if (whole) whole->seek(0);
+	};
+	int early = 0;
+	auto next = [&](double at) {
+		/* Begun too early, silence before them. */
+		const int silent = std::min(early, BLOCK);
+		early -= silent;
+		bool any = silent > 0;
+		for (size_t k = 0; k < count; ++k) {
+			std::vector<float> &one = piece[k];
+			if (silent < BLOCK) any = fill(*parts[k], one, BLOCK - silent) || any;
+			else one.clear();
+			one.insert(one.begin(), size_t(2 * silent), 0.0f);
+			const double level = stems[k].level * sum.levels[k] * at;
+			for (float &v : one) v = float(std::nearbyint(v * level / PEAK_STEP) * PEAK_STEP);
+		}
+		if (!whole) return any;
+		any = fill(*whole, mix, BLOCK) || any;
+		std::vector<float> &rest = piece[takes];
+		for (size_t i = 0; i < rest.size(); ++i) {
+			double other = 0;
+			for (size_t k = 0; k < count; ++k)
+				if (k != takes) other += piece[k][i];
+			rest[i] = float(mix[i] * at - other);
+		}
+		return any;
+	};
+
+	double loudest = 0;
+	begin();
+	for (early = std::max(0, -sum.late); next(1);)
+		for (const std::vector<float> &one : piece)
+			for (const float v : one) loudest = std::max(loudest, double(std::abs(v)));
+	/* A step of room: the rounding of the others, which is not the same
+	 * turned down, is in the one that takes the rest. */
+	kept_at = loudest > 1 - PEAK_STEP ? (1 - 4 * PEAK_STEP) / loudest : 1;
+
+	std::vector<std::unique_ptr<snurra_flac_file>> files;
+	QStringList made;
+	for (size_t k = 0; k < count; ++k) {
+		made << folder + QLatin1Char('/') + names.at(int(k)) + QStringLiteral(".right.flac");
+		files.push_back(std::make_unique<snurra_flac_file>());
+		if (files.back()->open(made.last(), SNURRA_STEM_RATE, false, 16)) continue;
+		why = files.back()->error();
+		return {};
+	}
+	begin();
+	for (early = std::max(0, -sum.late); next(kept_at);)
+		for (size_t k = 0; k < count; ++k)
+			if (!files[k]->write(piece[k].data(), BLOCK)) {
+				why = files[k]->error();
+				return {};
+			}
+	for (const auto &file : files)
+		if (!file->finish()) {
+			why = file->error();
+			return {};
+		}
 	return made;
 }

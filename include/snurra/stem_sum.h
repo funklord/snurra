@@ -17,8 +17,15 @@
 
 /* What Demucs works at, and the stems are kept at. */
 constexpr int SNURRA_STEM_RATE = 44100;
-/* Left over past this, in dB of the tune, and they are not its stems. */
-constexpr double SNURRA_STEMS_APART_DB = -25;
+/* Left over past this, in dB of the tune, with their levels put right, and
+ * they are not its stems: Demucs' own error is 19 to 37 dB under it, and
+ * another tune's are over it. */
+constexpr double SNURRA_STEMS_APART_DB = -12;
+/* And past this once what was left over is given to one of them: 16 bits'
+ * own rounding is some 80 dB under. */
+constexpr double SNURRA_STEMS_WHOLE_DB = -60;
+/* Kept ones are called right from here: their levels are, whatever the rest. */
+constexpr double SNURRA_STEMS_RIGHT_DB = -25;
 
 /* One stem: a sound track of a file, turned up by `level`. */
 struct snurra_stem_sound {
@@ -44,8 +51,14 @@ snurra_stem_sum snurra_weigh_stems(const QString &tune, const std::vector<snurra
  * turned up and moved as `sum` says, and all of them down by one level,
  * `kept_at`, where the loudest would not fit -- to be turned up by 1 over
  * it as they are read, which a file's SNURRA_STEMS_LEVEL tells the source
- * (source.h). Their files, empty with the reason in `why`. */
-QStringList snurra_right_stems(const std::vector<snurra_stem_sound> &stems, const snurra_stem_sum &sum, const QStringList &names,
+ * (source.h). Their files, empty with the reason in `why`.
+ *
+ * What they leave over of `tune` goes into the one named
+ * SNURRA_STEM_TAKES_REST, so that all of them together are the tune: the
+ * rumble Demucs leaves out of every stem, and its own error. None so
+ * named, or no tune given, and it stays left over. */
+constexpr char SNURRA_STEM_TAKES_REST[] = "other";
+QStringList snurra_right_stems(const QString &tune, const std::vector<snurra_stem_sound> &stems, const snurra_stem_sum &sum, const QStringList &names,
                                const QString &folder, double &kept_at, QString &why);
 
 #endif

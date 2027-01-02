@@ -1282,14 +1282,19 @@ QStringList put_right(const QString &tune, const std::vector<snurra_stem_sound> 
 		why = sum.why;
 		return {};
 	}
+	if (sum.right_db > SNURRA_STEMS_APART_DB) {
+		why = snurra_separation::tr("the stems do not add up to the tune: %1 dB of it is left over").arg(sum.right_db, 0, 'f', 1);
+		return {};
+	}
+	const bool whole = names.contains(QLatin1String(SNURRA_STEM_TAKES_REST));
 	/* As Demucs wrote them, where that is right and in the form kept. */
-	const bool as_made = sum.as_it_is() && std::all_of(stems.begin(), stems.end(), [](const snurra_stem_sound &one) { return one.track == 0 && one.level == 1 && one.file.endsWith(QLatin1String(".flac")); });
+	const bool as_made = sum.as_it_is() && (!whole || sum.left_db <= SNURRA_STEMS_WHOLE_DB) && std::all_of(stems.begin(), stems.end(), [](const snurra_stem_sound &one) { return one.track == 0 && one.level == 1 && one.file.endsWith(QLatin1String(".flac")); });
 	QStringList files;
 	double left = sum.left_db, kept_at = 1;
 	if (as_made) {
 		for (const snurra_stem_sound &one : stems) files << one.file;
 	} else {
-		files = snurra_right_stems(stems, sum, names, folder, kept_at, why);
+		files = snurra_right_stems(tune, stems, sum, names, folder, kept_at, why);
 		if (files.isEmpty()) return {};
 		std::vector<snurra_stem_sound> written;
 		for (const QString &file : std::as_const(files)) written.push_back({ file, 0, 1 / kept_at });
@@ -1300,12 +1305,12 @@ QStringList put_right(const QString &tune, const std::vector<snurra_stem_sound> 
 		}
 		left = again.left_db;
 	}
-	if (left > SNURRA_STEMS_APART_DB) {
+	if (left > (whole ? SNURRA_STEMS_WHOLE_DB : SNURRA_STEMS_APART_DB)) {
 		why = snurra_separation::tr("the stems do not add up to the tune: %1 dB of it is left over").arg(left, 0, 'f', 1);
 		return {};
 	}
 	tags.insert(QString::fromLatin1(TAG_LEVEL), QString::number(1 / kept_at, 'f', 6));
-	qCInfo(separate_log, "%s: its stems add up to it but for %.1f dB, kept down by %.3f", qUtf8Printable(tune), left, kept_at);
+	qCInfo(separate_log, "%s: its stems add up to it but for %.1f dB, %.1f as Demucs made them, kept down by %.3f", qUtf8Printable(tune), left, sum.right_db, kept_at);
 	return files;
 }
 
@@ -1687,7 +1692,7 @@ bool snurra_separation::weigh_kept(const QString &tune, QString &said) {
 	QStringList levels;
 	for (const double level : sum.levels) levels << QString::number(level, 'f', 2);
 	said = tr("%1 dB left over; put right, %2 dB (levels %3, %4 frames late)").arg(sum.left_db, 0, 'f', 1).arg(sum.right_db, 0, 'f', 1).arg(levels.join(QLatin1Char(' '))).arg(sum.late);
-	return sum.left_db <= SNURRA_STEMS_APART_DB;
+	return sum.left_db <= SNURRA_STEMS_RIGHT_DB;
 }
 
 bool snurra_separation::mend_kept(const QString &tune, QString &said) {
@@ -1696,7 +1701,8 @@ bool snurra_separation::mend_kept(const QString &tune, QString &said) {
 		said = tr("no stems kept");
 		return false;
 	}
-	if (weighed(stems)) {
+	/* Those of 0.63 had their levels put right, and not what was left over. */
+	if (weighed(stems) && snurra_weigh_stems(tune, sounds_in(stems)).left_db <= SNURRA_STEMS_WHOLE_DB) {
 		said = tr("right already");
 		return true;
 	}

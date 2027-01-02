@@ -2534,6 +2534,24 @@ void video_test::stems_add_up_to_their_tune_or_are_not_kept() {
 	QCOMPARE(kept_as(single, left, drums), QString());
 	QVERIFY2(left < -60, qPrintable(QString::number(left)));
 
+	/* What Demucs puts in no stem -- a rumble, and its own error, 20 dB
+	 * under the tune here -- goes into the one that takes the rest, and the
+	 * others are as they were made. */
+	const QString rumbling = work.filePath(QStringLiteral("music/rumbling.wav"));
+	std::vector<float> more = sum;
+	for (size_t i = 0; i < more.size() - 882; ++i) more[i] += float(0.02 * std::sin(2 * M_PI * 12 * double(i / 2) / 44100) + 0.03 * std::sin(double(i * i % 9973)));
+	QVERIFY(write_floats(rumbling, more));
+	as_made.clear();
+	for (int k = 0; k < 4; ++k) {
+		QVERIFY(write_floats(made(k), sounds[size_t(k)]));
+		as_made.push_back({ made(k), 0, 1 });
+	}
+	const double without = snurra_weigh_stems(rumbling, as_made).left_db;
+	QVERIFY2(without > -25 && without < -14, qPrintable(QString::number(without)));
+	QCOMPARE(kept_as(rumbling, left, drums), QString());
+	QVERIFY2(left < -60, qPrintable(QString::number(left)));
+	QVERIFY2(std::abs(drums - peak) < 0.001, qPrintable(QStringLiteral("drums to %1 of %2").arg(drums).arg(peak)));
+
 	/* Another's: said, and nothing kept. */
 	const QString other = work.filePath(QStringLiteral("music/other.wav"));
 	std::vector<float> backwards(sum.rbegin(), sum.rend());

@@ -2735,10 +2735,17 @@ writer's thread, before anything is kept:
 - they are written as FLAC of 16 bits, all turned down by one level where
   the loudest would not fit, and read again. `SNURRA_STEMS_LEVEL` in the
   file is what the source turns them up by, and says they were weighed;
-- **what is left over is 25 dB under the tune, or they are not kept**, and
-  the separation fails saying so. Kept stems put right leave 31 to 35
-  (measured on copies); what stays is Demucs' own error. The figure is logged for each
-  (`snurra.stems.sum`).
+- **what is left over goes into the stem *other***, so that the four are the
+  tune but for 16 bits' rounding (2027-01-02; the holder had asked: "4 flac
+  files that mix into 100% the same result as the original?"). Of 86 tunes
+  Demucs left 25 to 37 dB under 83, and 19, 22 and 24 under three, which
+  0.63 refused: the last of these nearly all a rumble under 60 Hz, which it
+  puts in no stem. *Other* is where such a remainder is looked for anyway,
+  and a deck with one stem down plays the tune less that stem either way;
+- **stems that leave more than 12 dB under the tune before that are
+  another's, and not kept**, the separation failing saying so, as it does
+  where the written ones, read again, leave more than 60. Both figures are
+  logged for each (`snurra.stems.sum`).
 
 `snurra --check-stems FILE...` says how kept stems add up, writing nothing.
 `snurra --mend-stems FILE...` puts right those kept before this, without
