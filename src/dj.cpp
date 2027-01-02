@@ -4801,7 +4801,8 @@ snurra_dj::~snurra_dj() {
 }
 
 int snurra_dj::open(const snurra_media &media) {
-	if (!media.bytes && snurra_is_playlist(media.path)) {
+	/* A file: an address ending .m3u8 is a stream in pieces, FFmpeg's. */
+	if (!media.bytes && !snurra_is_url(media.path) && snurra_is_playlist(media.path)) {
 		const QStringList files = snurra_playlist(media.path);
 		if (files.isEmpty()) {
 			qCWarning(decks_log, "%s names nothing that plays: not opened", qUtf8Printable(media.path));

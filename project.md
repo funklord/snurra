@@ -10762,7 +10762,10 @@ server points on to is told back as the address to be asked for here. A
 request must carry a word made at the start, and is refused without: a port
 of 127.0.0.1 is every app's on the phone. The word goes no further than the
 proxy. Any system whose FFmpeg has no TLS can be given such a way
-(`snurra_set_https_way`), and the test gives one.
+(`snurra_set_https_way`), and the test gives one. On the emulator,
+2027-01-02: an HLS stream on a public server played, sound and film, opened
+by an .m3u handed over as a file manager does (`snurra_dj::open`); an
+expired certificate and a server that is not there were refused.
 
 Not done: https against a real Icecast.
 

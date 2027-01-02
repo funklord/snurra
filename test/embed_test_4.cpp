@@ -3129,6 +3129,19 @@ void embed_test::a_file_opened_from_elsewhere_waits_beside_one_playing() {
 	QTest::qWait(50);
 	QCOMPARE(tile(on == 0 ? "snurra-deck-a" : "snurra-deck-b")->state().source, lists.filePath(QStringLiteral("other.wav")));
 	QCOMPARE(dj.browser_folder(), list);
+	/* One of an address alone plays that, a stream in pieces as it is by its
+	 * name; the browser stays where it was. */
+	const QString stream = QStringLiteral("http://127.0.0.1:9/live.m3u8");
+	QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+	file.write(stream.toUtf8() + '\n');
+	file.close();
+	dj.set_browser_folder(lists.path());
+	for (const char *deck : { "snurra-deck-a", "snurra-deck-b" }) tile(deck)->set_playing(false);
+	const int streams = dj.open(media);
+	QVERIFY(streams >= 0);
+	QTest::qWait(50);
+	QCOMPARE(tile(streams == 0 ? "snurra-deck-a" : "snurra-deck-b")->state().source, stream);
+	QCOMPARE(dj.browser_folder(), lists.path());
 #else
 	QSKIP("built without the decks view (CONFIG_SNURRA_DJ)");
 #endif
