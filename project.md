@@ -2403,17 +2403,19 @@ a phone could never identify). **Identify**, a button in the
     curve is the knob's), and while it has points the deck plays the
     colour each period for where the period ends, as a hand's turn of the
     knob would, the tile's own playing of the knob held off so the two do
-    not fight. Not in a render, which plays no colour effect for a knob
-    either. Drawn, undone and kept as the EQ's, by a mouse and a finger
+    not fight. **Rendered as heard since 2027-01-02** (`snurra_desk::colour`),
+    each track's knob and curve through a unit of its own before its
+    channel's effect, ringing on past the track's end as a deck's does, and
+    in a player held on a deck. Until then a deck's knob under a colour was
+    rendered as the filter, which it was not. Drawn, undone and kept as the EQ's, by a mouse and a finger
     (`a_lanes_strip_and_colour_are_drawn_kept_and_undone`; with the new
     curves' names not written, the set's file has no `mute`).
   **Open, ranked (the comparison's gaps in this window, each with its
   cost in the dirigent sizes; 2026-12-28, the three of 12-27 taken, the
   strip's automation, the snap and the pencil, the deck view's):**
-  (1) the colour's curve heard in a render, which plays no knob colour
-  at all yet (2); (2) shapes for the pencil -- a ramp, a sine, a square
+  (1) shapes for the pencil -- a ramp, a sine, a square
   across a range, Ableton's and Bitwig's -- where it draws only what the
-  hand does (2); (3) the snap, the pencil and undo on the deck view,
+  hand does (2); (2) the snap, the pencil and undo on the deck view,
   where a curve is drawn point by point and cannot be taken back (3).
 
 **"Tiny" kept honest by building in steps**, each usable before the

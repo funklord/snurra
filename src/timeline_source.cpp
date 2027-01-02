@@ -152,6 +152,8 @@ struct part {
 	bool automated = false;
 	snurra_ride crossfader;       /* as it was moved under the track */
 	size_t channel = 0;           /* whose effect it goes through */
+	bool coloured = false;        /* the knob plays a colour effect on it, not the filter */
+	float knob = 0;               /* and where that knob stands, under its curve */
 	QString stems;                /* its stems' file, if it has one, their names and levels */
 	QStringList stem_names;
 	std::vector<float> stem_levels;
@@ -200,8 +202,8 @@ float envelope_gain(const std::vector<std::pair<int64_t, float>> &points, int &s
 class timeline_source : public snurra_source {
 public:
 	timeline_source(const std::vector<snurra_tile_state> &states, int rate, std::function<bool()> interrupted,
-	                const snurra_desk &desk = {})
-	    : m_timeline(rate), m_rate(rate), m_interrupted(std::move(interrupted)) {
+	                const snurra_desk &desk, bool held = false)
+	    : m_timeline(rate), m_rate(rate), m_colour(desk.colour), m_interrupted(std::move(interrupted)), m_held(held) {
 		const std::vector<const snurra_tile_state *> order = in_order(states);
 		m_timeline = timeline_of(order, rate);
 		const bool matched = snurra_loudness_matched();
@@ -248,11 +250,14 @@ public:
 				const snurra_desk::track_t &on = desk.tracks[i];
 				made.level *= on.gain;
 				made.crossfader = on.crossfader;
-				made.corner = snurra_deck::filter_corner(on.filter);
-				made.high_pass = on.filter > 0;
-				made.filter = on.filter;
+				(m_colour > 0 ? made.knob : made.filter) = on.filter;
+				made.corner = snurra_deck::filter_corner(made.filter);
+				made.high_pass = made.filter > 0;
 				made.channel = size_t(std::max(0, on.channel));
 			}
+#ifdef CONFIG_SNURRA_FX
+			made.coloured = m_colour > 0 && (made.knob != 0 || !made.automation[SNURRA_AUTO_COLOUR].empty());
+#endif
 			/* A stem file's mix is its sound track 0, which a tile's state
 			 * says once it is open (snurra_follower_lead). */
 			snurra_tile_state plain = state;
@@ -288,7 +293,7 @@ public:
 	}
 
 	int read(float *out, int frames) override {
-		const int n = int(std::max<int64_t>(0, std::min<int64_t>(m_ringing ? std::min(frames, STEP) : frames, m_length - m_position)));
+		const int n = int(std::max<int64_t>(0, std::min<int64_t>(m_ringing || m_coloured ? std::min(frames, STEP) : frames, m_length - m_position)));
 		if (n == 0) return m_ringing && frames > 0 ? ring_on(out, std::min(frames, STEP)) : 0;
 		std::fill(out, out + 2 * n, 0.0f);
 		for (size_t i = 0; i < m_parts.size(); ++i) {
@@ -296,6 +301,7 @@ public:
 			const int64_t to = std::min(m_position + n, m_ends[i]);
 			if (from >= to) {
 				if (m_position + n >= m_ends[i]) m_voices[i] = voice();   /* done with: closed */
+				if (m_position >= m_ends[i]) colour(i, nullptr, out, n);
 				continue;
 			}
 			/* Through its channel's effect, where it has one: gathered
@@ -303,6 +309,12 @@ public:
 			const size_t channel = m_parts[i].channel;
 			effect *through = channel < m_channels.size() && m_channels[channel].unit ? &m_channels[channel] : nullptr;
 			if (through) keep_to(*through, i);
+			if (m_parts[i].coloured) {
+				m_plain.assign(size_t(2 * n), 0.0f);
+				render(i, from, to, m_plain.data() + 2 * (from - m_position));
+				colour(i, m_plain.data(), out, n);
+				continue;
+			}
 			render(i, from, to, (through ? through->gathered.data() : out) + 2 * (from - m_position));
 		}
 		if (m_ringing) through_effects(out, n);
@@ -354,7 +366,59 @@ private:
 		m_master = effect_of(m_master_asked);
 		m_ringing = m_master.unit != nullptr || follows();
 		for (const effect &one : m_channels) m_ringing = m_ringing || one.unit;
+		m_colours.clear();
+		m_colours.resize(m_parts.size());
+		m_coloured = std::any_of(m_parts.begin(), m_parts.end(), [](const part &one) { return one.coloured; });
+		m_ringing = m_ringing || (m_coloured && !m_held);
 	}
+
+	/*
+	 * Part `i`'s `plain`, `frames` from m_position on, through its knob's
+	 * colour and on to its channel's effect, or to `out`: the knob and its
+	 * curve together, played for where the stretch ends, as its deck does
+	 * (snurra_deck::render_dry). Null past the part's end, where what
+	 * rings on of it is heard out.
+	 */
+	void colour(size_t i, float *plain, float *out, int frames) {
+#ifdef CONFIG_SNURRA_FX
+		const part &one = m_parts[i];
+		if (!one.coloured) return;
+		effect &own = m_colours[i];
+		if (!plain) {
+			if (!own.unit) return;
+			own.unit->set_on(false);
+			if (!own.unit->active()) {
+				own.unit.reset();
+				return;
+			}
+			m_plain.assign(size_t(2 * frames), 0.0f);
+			plain = m_plain.data();
+		} else {
+			keep_to(own, i);
+			const snurra_timeline_track &track = m_timeline.tracks[i];
+			const double frame = double(m_position + frames - m_starts[i]) * track.tempo + double(track.offset);
+			const snurra_deck::envelope_t &curve = one.automation[SNURRA_AUTO_COLOUR];
+			int segment = 0;
+			const float add = curve.empty() ? 0.0f : snurra_deck::line_at(curve, segment, frame);
+			const float knob = std::clamp(one.knob + add, -1.0f, 1.0f);
+			const bool first = !own.unit;
+			if (first) own.unit = std::make_unique<snurra_fx>(m_rate);
+			own.unit->play_colour(snurra_fx::colour_t(m_colour), knob);
+			if (first) {
+				/* Turned before the track began: its coming in is over. */
+				std::vector<float> silence(size_t(2 * (m_rate / 50)), 0.0f);
+				own.unit->process(silence.data(), int(silence.size() / 2), 0, -1);
+			}
+		}
+		run(own, plain, frames);
+		const bool through = one.channel < m_channels.size() && m_channels[one.channel].unit;
+		float *to = through ? m_channels[one.channel].gathered.data() : out;
+		for (int at = 0; at < 2 * frames; ++at) to[at] += plain[at];
+#else
+		(void)i, (void)plain, (void)out, (void)frames;
+#endif
+	}
+	std::vector<float> m_plain;   /* a part's own frames, before its colour */
 
 	effect effect_of(const snurra_fx_settings &asked) const {
 		effect made;
@@ -485,11 +549,13 @@ private:
 		}
 #endif
 		m_voices.clear();
+		for (size_t i = 0; i < m_parts.size(); ++i) colour(i, nullptr, out, frames);
 		through_effects(out, frames);
 		m_rung += frames;
 #ifdef CONFIG_SNURRA_FX
 		m_ringing = m_master.unit && m_master.unit->active();
 		for (const effect &one : m_channels) m_ringing = m_ringing || (one.unit && one.unit->active());
+		for (const effect &one : m_colours) m_ringing = m_ringing || one.unit;
 #else
 		m_ringing = false;
 #endif
@@ -670,12 +736,16 @@ private:
 
 	snurra_timeline m_timeline;
 	int m_rate;
+	int m_colour;             /* what the decks' knob plays (snurra_desk::colour) */
 	std::function<bool()> m_interrupted;
 	std::vector<part> m_parts;
 	std::vector<voice> m_voices;
 	std::vector<int64_t> m_starts, m_ends, m_in, m_out;
 	std::vector<effect> m_channels;   /* a desk's: no unit, none */
+	std::vector<effect> m_colours;    /* by part: its knob's colour, where it has one */
 	effect m_master;
+	bool m_coloured = false;
+	bool m_held = false;      /* a deck's or a tile's own player: ends where its tracks do */
 	bool m_ringing = false;   /* a desk's effects go on past the set's end */
 	int64_t m_rung = 0;
 	std::vector<snurra_fx_settings> m_effects_asked;
@@ -748,7 +818,11 @@ snurra_tile_state snurra_player_state(const std::vector<snurra_tile_state> &stat
 
 std::unique_ptr<snurra_source> snurra_open_timeline(const std::vector<snurra_tile_state> &states, int rate,
                                                     std::function<bool()> interrupted) {
-	return std::make_unique<timeline_source>(states, rate, std::move(interrupted));
+	/* A player held: its tracks' curves of the knob's colour play what the
+	 * decks' knobs do. */
+	snurra_desk desk;
+	desk.colour = std::max(0, snurra_tile::chosen_colour());
+	return std::make_unique<timeline_source>(states, rate, std::move(interrupted), desk, true);
 }
 
 std::unique_ptr<snurra_source> snurra_open_timeline(const std::vector<snurra_tile_state> &states, int rate, const snurra_desk &desk) {

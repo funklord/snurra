@@ -5259,6 +5259,7 @@ void snurra_node::render_set(const QString &to) {
 	if (states.empty()) return;
 	snurra_desk desk;
 	desk.master = m_engine->master_effect();
+	desk.colour = std::max(0, snurra_tile::chosen_colour());
 #ifdef CONFIG_SNURRA_FOLLOWERS
 	if (m_rack) desk.followers = m_rack->for_render();
 #endif

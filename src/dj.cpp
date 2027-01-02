@@ -2653,6 +2653,7 @@ snurra_desk snurra_dj_private::desk_now() const {
 #ifdef CONFIG_SNURRA_FOLLOWERS
 	if (rack) desk.followers = rack->for_render();
 #endif
+	desk.colour = std::max(0, snurra_tile::chosen_colour());
 	if (!score) return desk;
 	for (int deck = 0; deck < decks.size(); ++deck)
 		desk.effects.push_back(decks[deck]->tile ? decks[deck]->tile->deck()->effect() : snurra_fx_settings{});

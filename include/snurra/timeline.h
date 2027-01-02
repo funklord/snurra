@@ -135,11 +135,12 @@ struct snurra_desk {
 		int channel = 0;     /* the deck it plays on */
 		float gain = 1;      /* its gain knob's, and its side of the crossfader */
 		snurra_ride crossfader;   /* or that side as it was moved while the track played */
-		float filter = 0;    /* snurra_deck::set_filter */
+		float filter = 0;    /* its knob's: the filter's, or `colour`'s (snurra_tile::filter) */
 	};
 	std::vector<track_t> tracks;               /* in timeline order; none, all as they are */
 	std::vector<snurra_fx_settings> effects;   /* by channel, after its fader */
 	snurra_fx_settings master;                 /* over the whole mix */
+	int colour = 0;      /* what the knob plays (snurra_fx::colour_t), and its curve: the filter */
 	/* What plays along with the track heard most (follower_rack.h), added
 	 * before the master's effect; one render's own, since it plays them. */
 	std::vector<std::shared_ptr<snurra_follower>> followers;

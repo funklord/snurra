@@ -1150,6 +1150,53 @@ void deck_test::automation_moves_the_lanes_strip_and_colour_along_the_track() {
 		QVERIFY(unit.on());
 		QCOMPARE(unit.kind(), snurra_fx::reverb_up);
 	}
+	{
+		/* Rendered: pitch, its curve rising to the knob's end at 1 s, a
+		 * 440 Hz tone an octave up from there; the sound as it was before.
+		 * And a knob standing there is the colour, not the filter, which
+		 * took a 60 Hz tone away. */
+		auto crossings = [](const std::vector<float> &heard, double s) {
+			int n = 0;
+			for (size_t i = size_t(s * RATE); i < size_t((s + 0.5) * RATE); ++i) n += heard[2 * i] <= 0 && heard[2 * i + 2] > 0;
+			return 2.0 * n;
+		};
+		snurra_tile_state state;
+		state.source = QStringLiteral("tone:440");
+		state.duration_us = 3000000;
+		state.automation[SNURRA_AUTO_COLOUR] = { { 1000000, 0.0f }, { 1100000, 1.0f } };
+		auto read = [](const snurra_tile_state &of, const snurra_desk &desk) {
+			std::unique_ptr<snurra_source> timeline = snurra_open_timeline({ of }, RATE, desk);
+			std::vector<float> heard(size_t(2 * RATE * 3)), some(2 * 4096);
+			for (size_t at = 0; at < heard.size();) {
+				const int n = timeline->read(some.data(), int(std::min<size_t>(4096, (heard.size() - at) / 2)));
+				if (n <= 0) break;
+				std::copy(some.begin(), some.begin() + 2 * n, heard.begin() + long(at));
+				at += size_t(2 * n);
+			}
+			return heard;
+		};
+		snurra_desk desk;
+		desk.colour = snurra_fx::colour_pitch;
+		const std::vector<float> curved = read(state, desk);
+		qInfo("a colour's curve rendered: %.0f Hz at 0.3 s, %.0f at 2 s", crossings(curved, 0.3), crossings(curved, 2));
+		QVERIFY(std::abs(crossings(curved, 0.3) - 440) < 5);
+		QVERIFY(std::abs(crossings(curved, 2) - 880) < 20);
+		const std::vector<float> filtered = read(state, {});
+		QVERIFY(std::abs(crossings(filtered, 2) - 440) < 5);
+		snurra_tile_state low;
+		low.source = QStringLiteral("tone:60");
+		low.duration_us = 3000000;
+		snurra_desk turned;
+		turned.colour = snurra_fx::colour_space;
+		turned.tracks.resize(1);
+		turned.tracks[0].filter = 0.5f;
+		const std::vector<float> roomy = read(low, turned);
+		double sum = 0;
+		for (size_t i = 2 * RATE; i < 4 * RATE; i += 2) sum += double(roomy[i]) * roomy[i];
+		const double db = 10 * std::log10(std::max(1e-12, sum / RATE / (0.2 * 0.2 / 2)));
+		qInfo("a knob at a half under space, rendered: %.1f dB of 60 Hz", db);
+		QVERIFY(std::abs(db) < 6);
+	}
 #endif
 }
 
