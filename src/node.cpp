@@ -1619,7 +1619,14 @@ snurra_tile *snurra_node::add_tile(const snurra_tile_state &state, bool held) {
 	/* A curve's points onto the snap's grid, and the pencil as the
 	 * window has it. */
 	tile->set_point_snap([this, held = QPointer<snurra_tile>(tile)](qint64 track_us) { return held ? snapped_track_us(held, track_us) : track_us; });
+	/* A step of that grid in the track's own time, for the pencil's shapes. */
+	tile->set_point_step([this, held = QPointer<snurra_tile>(tile)]() -> qint64 {
+		double first = 0, period = 0;
+		if (!m_snap || !held || !ruler_grid(first, period)) return 0;
+		return snurra_frames_to_us(std::llround(period * snap_beats() * std::max(0.01, double(held->deck()->tempo()))), m_engine->rate());
+	});
 	tile->set_pencil(m_pencil);
+	tile->set_pencil_shape(m_pencil_shape);
 	connect(tile, &snurra_tile::automation_edited, this, [this](snurra_tile *edited_on, int curve) {
 		qCInfo(node_log, "%s: its automation's curve %d drawn, %lld points", qPrintable(QFileInfo(edited_on->state().source).fileName()), curve,
 		       (long long)edited_on->automation(curve).size());
@@ -2049,6 +2056,7 @@ void snurra_node::update_strips() {
 			if (index < order.size()) show_lane_curve(order.at(index), which);
 		};
 		strip->on_pencil = [this](bool on) { set_pencil(on); };
+		snurra_tile::add_pencil_shapes(strip->curve->menu(), [this] { return m_pencil_shape; }, [this](int shape) { set_pencil_shape(shape); });
 		m_strips << strip;
 	}
 	const QList<int> order = rows();
@@ -3122,8 +3130,16 @@ snurra_node::snap_grid snurra_node::snap_grid_kept() {
 	return snap_grid::follow;
 }
 
+double snurra_node::kept_snap_beats() {
+	return snap_kept() ? beats_of(snap_grid_kept()) : 0;
+}
+
 double snurra_node::snap_beats() const {
-	switch (m_snap_grid) {
+	return beats_of(m_snap_grid);
+}
+
+double snurra_node::beats_of(snap_grid grid) {
+	switch (grid) {
 	case snap_grid::bar: return 4;
 	case snap_grid::half: return 0.5;
 	case snap_grid::sixteenth: return 0.25;
@@ -3814,11 +3830,14 @@ void snurra_node::fold_lane(int row, bool folded) {
 	edited(folded ? "a lane folded" : "a lane unfolded");
 }
 
-/*
- * A lane's curve shown and edited on its waveforms (sec 3b, "Automation"):
- * none, the level's envelope, or a curve of its automation -- every track
- * of the lane, as its look is. A view, not an edit: no step to undo.
- */
+void snurra_node::set_pencil_shape(int shape) {
+	m_pencil_shape = std::clamp(shape, 0, int(snurra_tile::PENCIL_SHAPES) - 1);
+	for (snurra_tile *tile : m_tiles) tile->set_pencil_shape(m_pencil_shape);
+	qCInfo(node_log, "the pencil draws shape %d: 0 the hand's way, 1 a ramp, 2 a saw, 3 a sine, 4 a square", m_pencil_shape);
+	set_pencil(true);
+	update_strips();
+}
+
 void snurra_node::set_pencil(bool on) {
 	if (on == m_pencil) return;
 	m_pencil = on;
@@ -3844,6 +3863,11 @@ qint64 snurra_node::snapped_track_us(snurra_tile *tile, qint64 track_us) const {
 	return kept;
 }
 
+/*
+ * A lane's curve shown and edited on its waveforms (sec 3b, "Automation"):
+ * none, the level's envelope, or a curve of its automation -- every track
+ * of the lane, as its look is. A view, not an edit: no step to undo.
+ */
 void snurra_node::show_lane_curve(int row, int which) {
 	const QList<snurra_tile *> tiles = lane(row);
 	if (tiles.isEmpty()) return;
@@ -5612,8 +5636,6 @@ void snurra_node::contextMenuEvent(QContextMenuEvent *event) {
 				if (over && m_tiles.size() > 1) release(int(m_tiles.indexOf(over)), can_place_windows() ? beside : QPoint());
 			});
 		}
-#ifdef CONFIG_SNURRA_STEMS
-		/* A plain track's own file into its stems (sec 3e, step 2). */
 		/* Its lane's curve shown and edited: where a lone track has no
 		 * strip to choose it on. */
 		QMenu *curves = menu.addMenu(tr("Show and edit", "a lane's curve"));
@@ -5635,6 +5657,9 @@ void snurra_node::contextMenuEvent(QContextMenuEvent *event) {
 		pencil->setShortcut(QKeySequence(Qt::Key_B));
 		pencil->setShortcutContext(Qt::WidgetShortcut);   /* the window's key (keyPressEvent); shown here */
 		connect(pencil, &QAction::triggered, this, [this](bool on) { set_pencil(on); });
+		snurra_tile::add_pencil_shapes(curves, [this] { return m_pencil_shape; }, [this](int shape) { set_pencil_shape(shape); });
+#ifdef CONFIG_SNURRA_STEMS
+		/* A plain track's own file into its stems (sec 3e, step 2). */
 		if (QFileInfo(over->state().source).isFile() && snurra_stem_names(over->state().source).isEmpty()) {
 			const bool kept = !snurra_separation::kept(over->state().source).isEmpty();
 			const bool can = kept || !snurra_separation::program().isEmpty();

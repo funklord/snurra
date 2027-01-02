@@ -22,6 +22,7 @@
 #include "snurra/tile_state.h"
 #include "snurra/video.h"
 
+class QMenu;
 class QGridLayout;
 class QHBoxLayout;
 class QLabel;
@@ -602,6 +603,17 @@ public:
 	void set_point_snap(std::function<qint64(qint64 track_us)> snap) { m_point_snap = std::move(snap); }
 	void set_pencil(bool on);
 	bool pencil() const;
+	/* What the pencil draws: the hand's own way, or a shape from where it
+	 * is pressed to where it is let go -- a ramp once; a saw, a sine or a
+	 * square a cycle to each step of the snap's grid (set_point_step, in
+	 * microseconds of the track; 0, none: one cycle over the whole). */
+	enum pencil_shape_t { PENCIL_HAND, PENCIL_RAMP, PENCIL_SAW, PENCIL_SINE, PENCIL_SQUARE, PENCIL_SHAPES };
+	void set_pencil_shape(int shape);
+	int pencil_shape() const;
+	void set_point_step(std::function<qint64()> step) { m_point_step = std::move(step); }
+	/* The shapes as a menu in `menu`: `now` says the one that is ticked as
+	 * it opens, `chosen` is told of another. */
+	static QMenu *add_pencil_shapes(QMenu *menu, std::function<int()> now, std::function<void(int)> chosen);
 	/* A curve's value as a height on the waveform, 0 to 1, and back: an
 	 * EQ part's -24 to +6 dB over all but its foot, which is a kill; the
 	 * filter's -1 to 1 over the whole. */
@@ -789,6 +801,7 @@ private:
 	void show_automation();
 	int m_curve_shown = CURVE_NONE;
 	std::function<qint64(qint64)> m_point_snap;
+	std::function<qint64()> m_point_step;
 	void show_start();
 	void show_jumps();
 	int m_jump_size = 4;

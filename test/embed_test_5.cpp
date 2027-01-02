@@ -953,6 +953,49 @@ void embed_test::the_decks_show_and_edit_the_players_automation() {
 	finger_along(wave, { QPoint(wave->width() / 2, wave->height() / 3) });
 	QTRY_COMPARE_WITH_TIMEOUT(first->automation(SNURRA_AUTO_LOW).size(), 3, 2000);
 	QCOMPARE(kept_low(3), 3);
+	/* Taken back one at a time, and drawn again: the player's too. */
+	qtkit_set_finger(0);
+	QTest::qWait(50);
+	QTest::keyClick(&dj, Qt::Key_Z, Qt::ControlModifier);
+	QTRY_COMPARE_WITH_TIMEOUT(first->automation(SNURRA_AUTO_LOW).size(), 2, 2000);
+	QCOMPARE(kept_low(2), 2);
+	QVERIFY(dj.undo_curve());
+	QCOMPARE(first->automation(SNURRA_AUTO_LOW), low);
+	QVERIFY(!dj.undo_curve());
+	QTest::keyClick(&dj, Qt::Key_Z, Qt::ControlModifier | Qt::ShiftModifier);
+	QTRY_COMPARE_WITH_TIMEOUT(first->automation(SNURRA_AUTO_LOW).size(), 2, 2000);
+	QVERIFY(dj.undo_curve(false));
+	QVERIFY(!dj.undo_curve(false));
+	QCOMPARE(kept_low(3), 3);
+	/* On the track's beats, where it has them: a beat of half a second,
+	 * and the pencil's square a cycle to each. Shift: freely. */
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("player/snap"));
+	QSettings(QStringLiteral("snurra"), QStringLiteral("snurra")).remove(QStringLiteral("player/snap_grid"));
+	snurra_beat_grid grid;
+	grid.rate = 48000;
+	grid.period = 24000;
+	grid.first = 0;
+	first->set_beats(grid);
+	dj.show_curve(SNURRA_AUTO_HIGH);
+	auto x_at = [wave](double s) { return int(std::lround(s / 8 * wave->width())); };
+	QTest::mouseClick(wave, Qt::LeftButton, {}, QPoint(x_at(3.15), wave->height() / 2));
+	QTRY_COMPARE_WITH_TIMEOUT(first->automation(SNURRA_AUTO_HIGH).size(), 1, 2000);
+	QVERIFY2(std::abs(double(first->automation(SNURRA_AUTO_HIGH).first().first) / 1e6 - 3) < 0.001,
+	         qPrintable(QString::number(first->automation(SNURRA_AUTO_HIGH).first().first)));
+	QVERIFY(dj.undo_curve());
+	QTest::mouseClick(wave, Qt::LeftButton, Qt::ShiftModifier, QPoint(x_at(3.2), wave->height() / 2));
+	QTRY_COMPARE_WITH_TIMEOUT(first->automation(SNURRA_AUTO_HIGH).size(), 1, 2000);
+	QVERIFY(std::abs(double(first->automation(SNURRA_AUTO_HIGH).first().first) / 1e6 - 3.2) < 0.05);
+	QVERIFY(dj.undo_curve());
+	dj.set_pencil(true, snurra_tile::PENCIL_SQUARE);
+	QVERIFY(first->pencil());
+	QTest::mousePress(wave, Qt::LeftButton, {}, QPoint(x_at(2.05), wave->height() - 2));
+	QTest::mouseMove(wave, QPoint(x_at(3), wave->height() / 2));
+	QTest::mouseMove(wave, QPoint(x_at(3.95), 1));
+	QTest::mouseRelease(wave, Qt::LeftButton, {}, QPoint(x_at(3.95), 1));
+	QTRY_COMPARE_WITH_TIMEOUT(first->automation(SNURRA_AUTO_HIGH).size(), 16, 2000);
+	dj.set_pencil(false);
+	QVERIFY(!first->pencil());
 	/* None: no curve on it. */
 	dj.show_curve(snurra_tile::CURVE_NONE);
 	QCOMPARE(first->curve_shown(), int(snurra_tile::CURVE_NONE));

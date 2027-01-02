@@ -2492,6 +2492,72 @@ void embed_test::a_lanes_points_snap_and_a_pencil_draws_through_many() {
 			const double s = double(point.first) / 1e6;
 			QVERIFY2(std::abs(s / 2 - std::round(s / 2)) < 0.01, qPrintable(QString::number(s)));
 		}
+		/* The pencil's shapes, from the chooser's menu: a square from 1 s
+		 * to 7 s, a cycle to each bar of 2 s, on the grid at both ends. */
+		QMenu *shapes = lane_strips(&node).first()->findChild<QMenu *>(QStringLiteral("snurra-pencil-shapes"));
+		QVERIFY(shapes && shapes->actions().size() == snurra_tile::PENCIL_SHAPES);
+		auto shape = [&](int which) {
+			node.set_pencil(false);
+			shapes->actions().at(which)->trigger();
+			QVERIFY(node.pencil());   /* one chosen takes the pencil */
+			QCOMPARE(node.pencil_shape(), which);
+			a->set_automation(SNURRA_AUTO_LANE_LEVEL, {});
+		};
+		node.show_lane_curve(0, SNURRA_AUTO_LANE_LEVEL);
+		auto pull = [&](double from_s, int from_y, double to_s, int to_y) {
+			/* As wide as it is now: the strips have been laid out since. */
+			auto x_now = [&](double s) { return int(std::lround(s / 8 * wave->width())); };
+			draw({ QPoint(x_now(from_s), from_y), QPoint(x_now((from_s + to_s) / 2), (from_y + to_y) / 2), QPoint(x_now(to_s), to_y) });
+			return a->automation(SNURRA_AUTO_LANE_LEVEL);
+		};
+		auto at = [&](double s) {
+			const QList<QPair<qint64, float>> points = a->automation(SNURRA_AUTO_LANE_LEVEL);
+			const double us = s * 1e6;
+			for (int i = 1; i < points.size(); ++i) {
+				const double left = double(points.at(i - 1).first), right = double(points.at(i).first);
+				if (us < left || us > right || right <= left) continue;
+				return points.at(i - 1).second + (us - left) / (right - left) * (points.at(i).second - points.at(i - 1).second);
+			}
+			return points.isEmpty() ? -1.0 : double(us < double(points.first().first) ? points.first().second : points.last().second);
+		};
+		shape(snurra_tile::PENCIL_SQUARE);
+		level = pull(0.2, h - 1, 6.1, 0);
+		qInfo("a square over three bars: %lld points", (long long)level.size());
+		QCOMPARE(level.size(), 12);
+		for (int bar = 0; bar < 3; ++bar) {
+			QVERIFY2(at(bar * 2 + 0.5) < 0.03, qPrintable(QString::number(at(bar * 2 + 0.5))));
+			QVERIFY2(at(bar * 2 + 1.5) > 0.97, qPrintable(QString::number(at(bar * 2 + 1.5))));
+		}
+		/* No edge within one sample, which would click: 5 ms each. */
+		for (int i = 1; i < level.size(); ++i)
+			QVERIFY2(level.at(i).second == level.at(i - 1).second || std::abs(level.at(i).first - level.at(i - 1).first - 5000) <= 2,
+			         qPrintable(QStringLiteral("%1 us after %2").arg(level.at(i).first - level.at(i - 1).first).arg(level.at(i - 1).first)));
+		shape(snurra_tile::PENCIL_SAW);
+		level = pull(0.2, h - 1, 6.1, 0);
+		QCOMPARE(level.size(), 6);
+		for (int bar = 0; bar < 3; ++bar) QVERIFY2(std::abs(at(bar * 2 + 1) - 0.5) < 0.03, qPrintable(QString::number(at(bar * 2 + 1))));
+		QVERIFY(at(1.95) > 0.9 && at(2.05) < 0.1);
+		shape(snurra_tile::PENCIL_SINE);
+		level = pull(0.2, h - 1, 6.1, 0);
+		QCOMPARE(level.size(), 25);
+		for (int i = 0; i <= 60; ++i) {
+			const double s = i / 10.0, wanted = (1 - std::cos(M_PI * s)) / 2;
+			QVERIFY2(std::abs(at(s) - wanted) < 0.07, qPrintable(QStringLiteral("%1 s: %2, a sine has %3").arg(s).arg(at(s)).arg(wanted)));
+		}
+		/* A ramp drawn leftwards is the same ramp: two points. */
+		shape(snurra_tile::PENCIL_RAMP);
+		level = pull(6.1, 0, 2.2, h - 1);
+		QCOMPARE(level.size(), 2);
+		QVERIFY(std::abs(seconds(level, 0) - 2) < 0.01 && std::abs(seconds(level, 1) - 6) < 0.01);
+		QVERIFY(level.first().second < 0.03f && level.last().second > 0.97f);
+		/* A sixteenth's step over the whole track would be 256 points:
+		 * its cycles longer, no more than a curve holds. */
+		node.set_snap_grid(snurra_node::snap_grid::sixteenth);
+		shape(snurra_tile::PENCIL_SQUARE);
+		level = pull(0, h - 1, 7.9, 0);
+		qInfo("a square of sixteenths over 8 s: %lld points", (long long)level.size());
+		QVERIFY2(level.size() > 20 && level.size() <= 64, qPrintable(QString::number(level.size())));
+		shape(snurra_tile::PENCIL_HAND);
 		node.set_pencil(false);
 		QVERIFY(!pencil->isChecked() || !node.pencil());
 	}

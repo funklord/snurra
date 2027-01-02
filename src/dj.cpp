@@ -23,6 +23,7 @@
 #include <QAbstractButton>
 #include <QApplication>
 #include <QShortcut>
+#include "snurra/node.h"
 #include <QAbstractSpinBox>
 #include <QKeyEvent>
 #include <QKeySequenceEdit>
@@ -1041,6 +1042,20 @@ public:
 	void install(int deck, snurra_tile *tile, const QString &name);
 	/* The curve the decks of an unfolded player show and edit (show_curve). */
 	int curve_shown = snurra_tile::CURVE_NONE;
+	bool pencil = false;
+	int pencil_shape = snurra_tile::PENCIL_HAND;
+	/* Curves drawn on the decks, to take back: whose, which, and as it was
+	 * before and after. Forgotten with the player, and where a window
+	 * following it draws the same. */
+	struct curve_step {
+		int track, curve;
+		QList<QPair<qint64, float>> before, after;
+	};
+	QList<curve_step> drawn, undrawn;
+	void forget_drawn(const char *why);
+	bool step_drawn(bool back);
+	QShortcut *undo_key = nullptr, *redo_key = nullptr;
+	void show_drawn();
 	void watch(QLocalSocket *socket);
 	void send(QLocalSocket *socket, const snurra_wire::message &m);
 	void handle(QLocalSocket *socket, const snurra_wire::message &m);
@@ -2524,6 +2539,7 @@ bool snurra_dj_private::unfold_player(const snurra_tile_state &outer, int deck, 
 	} else if (deck >= 0) {
 		unload(deck);
 	}
+	forget_drawn("another player on the decks");
 	score = std::move(made);
 	player_to_window = false;
 	score->playing = outer.playing;
@@ -2952,6 +2968,7 @@ void snurra_dj_private::end_score() {
 	for (int i = 0; i < decks.size(); ++i)
 		if (decks[i]->tile && i < int(score->on_deck.size()) && score->on_deck[size_t(i)] >= 0) decks[i]->tile->set_grouped(false);
 	score.reset();
+	forget_drawn("the player is off the decks");
 	/* No lane's strip on any deck now: each its crossfader side alone. */
 	apply_crossfader();
 }
@@ -3075,9 +3092,35 @@ void snurra_dj_private::load_track(int track, int64_t frame) {
 		/* The player's automation shown on its waveform, and an edit
 		 * there the player's (sec 3b, "Automation"). */
 		tile->show_curve(curve_shown);
+		tile->set_pencil(pencil);
+		tile->set_pencil_shape(pencil_shape);
+		/* On the track's own beats, by the snap a window has; Shift
+		 * places a point freely, as there. */
+		tile->set_point_snap([held = QPointer<snurra_tile>(tile)](qint64 track_us) {
+			const double beats = snurra_node::kept_snap_beats();
+			if (!held || beats <= 0) return track_us;
+			const int rate = held->deck()->rate();
+			const snurra_beat_grid grid = held->beats_at(snurra_us_to_frames(track_us, rate));
+			if (!grid.valid() || grid.rate <= 0) return track_us;
+			const double at = double(track_us) / 1e6 * grid.rate, unit = grid.period * beats;
+			const double snapped = grid.first + std::round((at - grid.first) / unit) * unit;
+			return std::clamp<qint64>(std::llround(snapped / grid.rate * 1e6), 0, std::max<qint64>(0, held->state().duration_us));
+		});
+		tile->set_point_step([held = QPointer<snurra_tile>(tile)]() -> qint64 {
+			const double beats = snurra_node::kept_snap_beats();
+			if (!held || beats <= 0 || !held->beats().valid() || held->beats().rate <= 0) return 0;
+			return std::llround(held->beats().period * beats / held->beats().rate * 1e6);
+		});
 		QObject::connect(tile, &snurra_tile::automation_edited, q, [this, track](snurra_tile *edited_on, int curve) {
 			if (!score || track < 0 || size_t(track) >= score->states.size() || curve < 0 || curve >= SNURRA_AUTOMATIONS) return;
-			score->states[size_t(track)].automation[curve] = edited_on->automation(curve);
+			QList<QPair<qint64, float>> &kept = score->states[size_t(track)].automation[curve];
+			if (kept == edited_on->automation(curve)) return;
+			drawn << curve_step{ track, curve, kept, edited_on->automation(curve) };
+			constexpr int MOST = 100;
+			while (drawn.size() > MOST) drawn.removeFirst();
+			undrawn.clear();
+			show_drawn();
+			kept = edited_on->automation(curve);
 			qCInfo(decks_log, "track %d of the player (%s): its curve %s drawn on its deck, %lld points, the player's now", track,
 			       qPrintable(snurra_title_of(score->states[size_t(track)].source)), qPrintable(snurra_tile::curve_name(curve)),
 			       (long long)edited_on->automation(curve).size());
@@ -3085,6 +3128,41 @@ void snurra_dj_private::load_track(int track, int64_t frame) {
 	} else {
 		tile->hold_at(frame);
 	}
+}
+
+void snurra_dj_private::show_drawn() {
+	if (undo_key) undo_key->setEnabled(!drawn.isEmpty());
+	if (redo_key) redo_key->setEnabled(!undrawn.isEmpty());
+}
+
+void snurra_dj_private::forget_drawn(const char *why) {
+	if (drawn.isEmpty() && undrawn.isEmpty()) return;
+	qCDebug(decks_log, "%s: %lld curves drawn to undo and %lld to redo forgotten", why, (long long)drawn.size(), (long long)undrawn.size());
+	drawn.clear();
+	undrawn.clear();
+	show_drawn();
+}
+
+/* The last curve drawn on a deck taken back, or drawn again: the player's
+ * track's, heard at once where a deck holds it, and shown, so that what
+ * changed is seen. */
+bool snurra_dj_private::step_drawn(bool back) {
+	QList<curve_step> &from = back ? drawn : undrawn;
+	if (!score || from.isEmpty() || size_t(from.last().track) >= score->states.size()) {
+		qCDebug(decks_log, "no curve drawn to %s", back ? "undo" : "redo");
+		return false;
+	}
+	const curve_step step = from.takeLast();
+	(back ? undrawn : drawn) << step;
+	const QList<QPair<qint64, float>> &points = back ? step.before : step.after;
+	score->states[size_t(step.track)].automation[step.curve] = points;
+	for (int deck = 0; deck < decks.size() && deck < int(score->on_deck.size()); ++deck)
+		if (score->on_deck[size_t(deck)] == step.track && decks[deck]->tile) decks[deck]->tile->set_automation(step.curve, points);
+	if (curve_shown != step.curve) q->show_curve(step.curve);
+	show_drawn();
+	qCInfo(decks_log, "track %d of the player: its curve %s %s, %lld points", step.track, qPrintable(snurra_tile::curve_name(step.curve)),
+	       back ? "undone" : "redone", (long long)points.size());
+	return true;
 }
 
 /* The unfolded player played or paused, as a deck's play button or a
@@ -3143,6 +3221,7 @@ void snurra_dj_private::take_change(const QList<snurra_tile_state> &states) {
 		for (int curve = 0; curve < SNURRA_AUTOMATIONS; ++curve)
 			if (now.automation[curve] != was.automation[curve]) {
 				kept.automation[curve] = now.automation[curve];
+				forget_drawn("a curve drawn in the player's window");
 				if (live) live->set_automation(curve, now.automation[curve]);
 			}
 		if (now.key_lock != was.key_lock) {
@@ -3597,6 +3676,13 @@ snurra_dj::snurra_dj(QWidget *parent) : QWidget(parent), d(std::make_unique<snur
 		if (button && button->focusPolicy() == Qt::TabFocus) button->click();
 		else d->pause_all();
 	});
+	/* A curve drawn on a deck taken back: only while there is one, so the
+	 * keys are a field's own otherwise. */
+	d->undo_key = new QShortcut(QKeySequence(Qt::CTRL | Qt::Key_Z), this, nullptr, nullptr, Qt::WidgetWithChildrenShortcut);
+	d->redo_key = new QShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Z), this, nullptr, nullptr, Qt::WidgetWithChildrenShortcut);
+	connect(d->undo_key, &QShortcut::activated, this, [this] { d->step_drawn(true); });
+	connect(d->redo_key, &QShortcut::activated, this, [this] { d->step_drawn(false); });
+	d->show_drawn();
 	/* Decks are scratched: six seconds of each kept to scratch back
 	 * through (some 2.3 MB a deck at 48 kHz). */
 	snurra_tile::set_scratch_seconds(6);
@@ -7647,6 +7733,28 @@ void snurra_dj::set_deck_count(int count) {
 					one->setChecked(d->curve_shown == which);
 					connect(one, &QAction::triggered, this, [this, which] { show_curve(which); });
 				}
+				/* The window's tools for them: no key for the pencil here,
+				 * where a letter finds a tune in the browser. */
+				curves->addSeparator();
+				QAction *pencil = curves->addAction(tr("Pencil: a drag draws through many points"));
+				pencil->setObjectName(QStringLiteral("snurra-decks-pencil"));
+				pencil->setCheckable(true);
+				pencil->setChecked(d->pencil);
+				connect(pencil, &QAction::triggered, this, [this](bool on) { set_pencil(on, d->pencil_shape); });
+				snurra_tile::add_pencil_shapes(curves, [this] { return d->pencil_shape; }, [this](int shape) { set_pencil(true, shape); });
+				curves->addSeparator();
+				QAction *undo = curves->addAction(tr("Undo the curve drawn"));
+				undo->setObjectName(QStringLiteral("snurra-decks-curve-undo"));
+				undo->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_Z));
+				undo->setShortcutContext(Qt::WidgetShortcut);   /* the view's key; shown here */
+				undo->setEnabled(!d->drawn.isEmpty());
+				connect(undo, &QAction::triggered, this, [this] { d->step_drawn(true); });
+				QAction *redo = curves->addAction(tr("Redo it"));
+				redo->setObjectName(QStringLiteral("snurra-decks-curve-redo"));
+				redo->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Z));
+				redo->setShortcutContext(Qt::WidgetShortcut);
+				redo->setEnabled(!d->undrawn.isEmpty());
+				connect(redo, &QAction::triggered, this, [this] { d->step_drawn(false); });
 			}
 			snurra_exec_menu(&menu, deck, deck->mapToGlobal(at));
 		});
@@ -7703,6 +7811,21 @@ void snurra_dj::show_curve(int which) {
 
 int snurra_dj::curve_shown() const {
 	return d->curve_shown;
+}
+
+void snurra_dj::set_pencil(bool on, int shape) {
+	d->pencil = on;
+	d->pencil_shape = shape;
+	for (dj_deck *deck : d->decks)
+		if (deck->unfolded && deck->tile) {
+			deck->tile->set_pencil(on);
+			deck->tile->set_pencil_shape(shape);
+		}
+	qCInfo(decks_log, "the decks' pencil %s, shape %d", on ? "taken" : "put down", shape);
+}
+
+bool snurra_dj::undo_curve(bool back) {
+	return d->step_drawn(back);
 }
 
 void snurra_dj::lock_sync_lead(int deck) {

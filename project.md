@@ -2337,8 +2337,7 @@ a phone could never identify). **Identify**, a button in the
     envelope's -- lands on the grid chosen of the ruler's bars, through
     its lane's time (from the lane's begin, past the track's start and
     nudge, at its tempo: `snurra_node::snapped_track_us`), as a lane's
-    move does; Shift held places it freely, as it does a lane. Not on a
-    deck view, which has no grid of its own.
+    move does; Shift held places it freely, as it does a lane.
     **The pencil** (2026-12-28, the register's (1); Ableton's draw mode,
     and its key, B; also on the chooser and the "Show and edit" menu,
     the key shown beside it): a press and a drag over a lane's curve
@@ -2357,6 +2356,20 @@ a phone could never identify). **Identify**, a button in the
     and a finger; with the points not snapped, a point put at 2.6 s stays
     there; with the way not thinned, a straight line of 41 points keeps
     all 41.)
+    **The pencil's shapes** (2027-01-02): beside the hand's own way, a
+    ramp, a saw, a sine and a square, chosen under "The pencil draws" in
+    the same menus; one chosen takes the pencil. Drawn from the press to
+    the release, whose heights are the shape's two: the ramp once, the
+    others a cycle to each step of the snap's grid -- so the grid chosen
+    is the shape's rate, as Ableton's is by its grid -- and one cycle over
+    the whole drag with snapping off. The ends land on the grid as a
+    point does. A shape is kept as the points it needs and is not
+    thinned: two for a ramp, four a cycle for a square, eight for a sine
+    (within a twentieth of one). An upright edge takes 5 ms, as the
+    mute's does: within one sample it would click. A drag with more cycles than the 64
+    points hold has them twice as long, and so on, rather than stopping
+    short or losing the track's other points. Not kept over a restart,
+    as the pencil is not.
     **On the deck view too** (2026-12-28, the register's (1); the decks
     played the automation and showed none of it): the decks a player is
     unfolded onto show the curve chosen on each deck's waveform -- the
@@ -2370,9 +2383,18 @@ a phone could never identify). **Identify**, a button in the
     with the edit not taken into the player, the set kept has the
     curve's one point). The level's envelope is not offered there: on
     the decks it is the fader's automation, which a hand's rides write
-    (sec 3f, step 5), and a drawn point would fight them. Not there yet:
-    the snap and the pencil, which are the window's, and undo, which the
-    decks have none of.
+    (sec 3f, step 5), and a drawn point would fight them. **The snap, the
+    pencil and undo there** (2027-01-02): a point lands on the deck's own
+    track's beats by the snap a window keeps (`player/snap`,
+    `player/snap_grid`; Shift freely, a track without beats too), the
+    decks having no ruler; the pencil and its shapes are in the "Show and
+    edit" menu and have no key, a letter there finding a tune in the
+    browser; Ctrl+Z and Ctrl+Shift+Z, and the menu, take back and redraw
+    the curves drawn on the decks, a hundred of them, and show the curve
+    concerned. That undo is the curves' alone, not the decks' -- a play
+    or a fader is not taken back in a set that sounds -- and it forgets
+    when the player leaves the decks or a window following it draws a
+    curve, whose own undo then has it.
     **The strip and the knob's colour too** (2026-12-28, the register's
     (1), Ableton's any-parameter automation): four curves more beside the
     EQ's, the chooser's "Lane level", "Pan", "Mute" and "Colour FX",
@@ -2410,13 +2432,6 @@ a phone could never identify). **Identify**, a button in the
     rendered as the filter, which it was not. Drawn, undone and kept as the EQ's, by a mouse and a finger
     (`a_lanes_strip_and_colour_are_drawn_kept_and_undone`; with the new
     curves' names not written, the set's file has no `mute`).
-  **Open, ranked (the comparison's gaps in this window, each with its
-  cost in the dirigent sizes; 2026-12-28, the three of 12-27 taken, the
-  strip's automation, the snap and the pencil, the deck view's):**
-  (1) shapes for the pencil -- a ramp, a sine, a square
-  across a range, Ableton's and Bitwig's -- where it draws only what the
-  hand does (2); (2) the snap, the pencil and undo on the deck view,
-  where a curve is drawn point by point and cannot be taken back (3).
 
 **"Tiny" kept honest by building in steps**, each usable before the
 next: (1) the tile -- one file, play/pause/seek, opened at the pointer,

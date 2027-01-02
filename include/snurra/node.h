@@ -197,6 +197,9 @@ public:
 	void set_snap(bool on, bool keep = false);
 	bool snaps() const { return m_snap; }
 	static bool snap_kept();
+	/* The snap as kept, in beats of its step; 0 where it is off. For the
+	 * deck view, which has no ruler of its own. */
+	static double kept_snap_beats();
 	/* The snap's grid (sec 3b): a bar, a beat, half a beat or a sixteenth
 	 * of the lanes under what is moved; `follow`, the default -- a beat
 	 * today. Kept as chosen: following, no key; pinned, `player/snap_grid`
@@ -246,6 +249,7 @@ public:
 	snap_grid snap_grid_chosen() const { return m_snap_grid; }
 	/* The grid in beats: 4 a bar, 0.25 a sixteenth. */
 	double snap_beats() const;
+	static double beats_of(snap_grid grid);
 	static snap_grid snap_grid_kept();
 
 protected:
@@ -652,12 +656,16 @@ public:
 	 * Its key is B, Ableton's draw mode's. */
 	void set_pencil(bool on);
 	bool pencil() const { return m_pencil; }
+	/* What it draws (snurra_tile::pencil_shape_t); one chosen takes it. */
+	void set_pencil_shape(int shape);
+	int pencil_shape() const { return m_pencil_shape; }
 	/* `track_us` of `tile`'s track onto the snap's grid of the ruler's
 	 * bars, through the lane's time, where snapping is on and the set has
 	 * beats; as it is otherwise. */
 	qint64 snapped_track_us(snurra_tile *tile, qint64 track_us) const;
 private:
 	bool m_pencil = false;
+	int m_pencil_shape = 0;
 	/* The range (set_range), and how it is shown over the lanes. */
 	int64_t m_range_from = -1, m_range_to = -1;
 	int64_t m_range_anchor = -1;          /* where a drag drawing one began */

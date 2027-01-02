@@ -224,6 +224,12 @@ public:
 	 * deck's right-click menu chooses it too. */
 	void show_curve(int which);
 	int curve_shown() const;
+	/* The pencil over those curves and what it draws, as a window's
+	 * (snurra_tile::pencil_shape_t). */
+	void set_pencil(bool on, int shape = 0);
+	/* The last curve drawn on a deck taken back, or with false drawn
+	 * again (Ctrl+Z, Ctrl+Shift+Z): false where there is none. */
+	bool undo_curve(bool back = true);
 	/* Auto DJ: `paths` played one after another and mixed, as a window's
 	 * train is -- unfolded over the decks, so a hand can take any of it --
 	 * after the tune a deck is playing, where one is. Crossing on the bars

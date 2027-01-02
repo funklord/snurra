@@ -518,6 +518,13 @@ public:
 		if (!on && m_drawing) m_drawing = false;
 	}
 	bool pencil() const { return m_pencil; }
+	void set_pencil_shape(int shape) { m_pencil_shape = shape; }
+	int pencil_shape() const { return m_pencil_shape; }
+	/* The snap's step as a fraction of the track; 0, none. */
+	std::function<double()> grid_step;
+	/* How long a shape's upright edge takes, as a fraction of the track:
+	 * within one sample it would click. */
+	std::function<double()> shape_edge;
 	/* How near a press takes a point: a finger's half press for a finger. */
 	static double grab() { return qtkit_finger() ? snurra_tile::TOUCH / 2.0 : GRAB; }
 
@@ -1121,7 +1128,8 @@ protected:
 			m_drawing = true;
 			m_draw_base = points;
 			m_drawn.clear();
-			add_drawn(snapped(from_widget(at), event->modifiers()));
+			m_shape_from = snapped(from_widget(at), event->modifiers());
+			add_drawn(m_shape_from);
 			draw_through();
 			return;
 		}
@@ -1196,7 +1204,9 @@ protected:
 			return;
 		}
 		if (m_drawing) {
-			add_drawn(snapped(from_widget(event->position()), event->modifiers()));
+			const QPointF point = snapped(from_widget(event->position()), event->modifiers());
+			if (m_pencil_shape == snurra_tile::PENCIL_HAND) add_drawn(point);
+			else m_drawn = shaped(m_shape_from, point);
 			draw_through();
 			return;
 		}
@@ -1277,7 +1287,10 @@ protected:
 		if (m_drawing) {
 			m_drawing = false;
 			const int drawn = int(m_drawn.size());
-			edited() = through(m_draw_base, m_drawn);
+			/* A shape is the points it needs already; a switch's, where it
+			 * changes, as the hand's. */
+			if (m_pencil_shape == snurra_tile::PENCIL_HAND || (m_curve_steps && m_curve_kind >= 0)) edited() = through(m_draw_base, m_drawn);
+			else edited() = merged(m_draw_base, m_drawn).mid(0, MOST_POINTS);
 			qCDebug(tile_log, "the pencil drew %d points, %lld kept of the %s", drawn, (long long)edited().size(),
 			        m_curve_kind >= 0 ? "curve" : "envelope");
 			update();
@@ -1318,6 +1331,47 @@ private:
 		while (at < m_drawn.size() && m_drawn.at(at).x() < point.x()) ++at;
 		m_drawn.insert(at, point);
 		m_last_drawn = point.x();
+	}
+	/* The pencil's shape from `from`, where it was pressed, to `to`: the
+	 * one's height at the left of each cycle and the other's as far as it
+	 * goes. Cycles twice as long where the track's other points leave no
+	 * room for so many. */
+	QList<QPointF> shaped(const QPointF &from, const QPointF &to) const {
+		const double left = std::min(from.x(), to.x()), right = std::max(from.x(), to.x()), wide = right - left;
+		if (wide <= 0) return { to };
+		if (m_pencil_shape == snurra_tile::PENCIL_RAMP) return from.x() <= to.x() ? QList<QPointF>{ from, to } : QList<QPointF>{ to, from };
+		const int each = m_pencil_shape == snurra_tile::PENCIL_SINE ? SINE_POINTS : m_pencil_shape == snurra_tile::PENCIL_SQUARE ? 4 : 2;
+		int others = 0;
+		for (const QPointF &one : m_draw_base) others += one.x() < left || one.x() > right;
+		const double step = grid_step ? grid_step() : 0;
+		double cycle = step > 0 ? std::min(step, wide) : wide;
+		while (cycle < wide && others + each * std::ceil(wide / cycle - SLIVER) + 1 > MOST_POINTS) cycle *= 2;
+		const double low = from.y(), high = to.y(), sliver = cycle * SLIVER;
+		const double edge = shape_edge ? std::min(shape_edge(), cycle / 8) : 0;
+		QList<QPointF> made;
+		auto put = [&](double x, double y) {
+			if (x <= right + sliver) made << QPointF(std::min(x, right), y);
+		};
+		for (double at = left; at < right - sliver; at += cycle) {
+			if (m_pencil_shape == snurra_tile::PENCIL_SINE) {
+				for (int i = 0; i < SINE_POINTS; ++i) put(at + cycle * i / SINE_POINTS, low + (high - low) * (1 - std::cos(2 * M_PI * i / SINE_POINTS)) / 2);
+			} else if (m_pencil_shape == snurra_tile::PENCIL_SQUARE) {
+				put(made.isEmpty() ? at : at + edge, low);
+				put(at + cycle / 2, low);
+				put(at + cycle / 2 + edge, high);
+				put(at + cycle, high);
+			} else {
+				put(made.isEmpty() ? at : at + edge, low);
+				/* Cut off where the drag ends: as high as it had come. */
+				const double end = std::min(at + cycle, right);
+				put(end, low + (high - low) * (end - at) / cycle);
+			}
+		}
+		if (m_pencil_shape == snurra_tile::PENCIL_SINE) {
+			const double over = std::fmod(wide, cycle) / cycle;
+			made << QPointF(right, low + (high - low) * (1 - std::cos(2 * M_PI * over)) / 2);
+		}
+		return made;
 	}
 	/* What is shown while drawing: the points under the way replaced. */
 	void draw_through() {
@@ -1391,7 +1445,11 @@ private:
 		thin(drawn, at, last, tolerance, keep);
 	}
 	static constexpr int MOST_POINTS = 64;   /* a deck's ENVELOPE_POINTS */
+	static constexpr double SLIVER = 0.01;  /* of a cycle: whole microseconds' rounding is no cycle more */
+	static constexpr int SINE_POINTS = 8;    /* a sine's cycle: lines within a twentieth of it */
 	bool m_pencil = false;
+	int m_pencil_shape = snurra_tile::PENCIL_HAND;
+	QPointF m_shape_from;
 	bool m_drawing = false;
 	QList<QPointF> m_drawn, m_draw_base;
 	double m_last_drawn = 0;
@@ -2542,6 +2600,8 @@ snurra_tile::snurra_tile(const snurra_tile_state &state, snurra_deck *deck, QWid
 		const qint64 at = qint64(fraction * double(m_state.duration_us));
 		return double(m_point_snap(at)) / double(m_state.duration_us);
 	};
+	m_waveform->grid_step = [this] { return m_point_step && m_state.duration_us > 0 ? double(m_point_step()) / double(m_state.duration_us) : 0.0; };
+	m_waveform->shape_edge = [this] { return m_state.duration_us > 0 ? 5000.0 / double(m_state.duration_us) : 0.0; };   /* as the mute's, 5 ms */
 	m_waveform->on_curve = [this](int kind, const QList<QPointF> &points) {
 		QList<QPair<qint64, float>> curve;
 		for (const QPointF &point : points)
@@ -4912,6 +4972,33 @@ void snurra_tile::set_pencil(bool on) {
 
 bool snurra_tile::pencil() const {
 	return m_waveform->pencil();
+}
+
+void snurra_tile::set_pencil_shape(int shape) {
+	m_waveform->set_pencil_shape(shape >= 0 && shape < PENCIL_SHAPES ? shape : int(PENCIL_HAND));
+}
+
+int snurra_tile::pencil_shape() const {
+	return m_waveform->pencil_shape();
+}
+
+QMenu *snurra_tile::add_pencil_shapes(QMenu *menu, std::function<int()> now, std::function<void(int)> chosen) {
+	QMenu *shapes = menu->addMenu(tr("The pencil draws"));
+	shapes->setObjectName(QStringLiteral("snurra-pencil-shapes"));
+	const QString said[PENCIL_SHAPES] = { tr("What the hand draws"), tr("A ramp, from the press to the release"), tr("A saw, one to each step of the snap"),
+		                                  tr("A sine, one to each step of the snap"), tr("A square, one to each step of the snap") };
+	for (int shape = 0; shape < PENCIL_SHAPES; ++shape) {
+		QAction *one = shapes->addAction(said[shape]);
+		one->setObjectName(QStringLiteral("snurra-pencil-shape-%1").arg(shape));
+		one->setCheckable(true);
+		connect(one, &QAction::triggered, shapes, [chosen, shape] { chosen(shape); });
+	}
+	connect(shapes, &QMenu::aboutToShow, shapes, [shapes, now] {
+		const int ticked = now();
+		const QList<QAction *> all = shapes->actions();
+		for (int shape = 0; shape < all.size(); ++shape) all.at(shape)->setChecked(shape == ticked);
+	});
+	return shapes;
 }
 
 QString snurra_tile::curve_name(int which) {
