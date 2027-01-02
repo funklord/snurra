@@ -1,3 +1,22 @@
+snurra (0.64) unstable; urgency=medium
+
+  * Separated stems are their tune: what Demucs leaves over goes into
+    "other", so that all of them together sound as the file does.
+    "snurra --mend-stems FILE..." does it for those made before.
+  * A render has the knob's colour effect, a window's knobs and the decks'
+    tone matching in it, as they are heard.
+  * The pencil draws a ramp, a sine and a square too, and snap, pencil and
+    undo work on the curves in the decks.
+  * UK garage is found more often, and a tune between the two is said to be
+    "House / UK Garage". Genres are found again without reading a file.
+  * On a phone an https address in a playlist plays, and a playlist opened
+    from another app is read as one.
+  * A stopped deck wakes the machine ten times a second, not 230.
+  * A broadcast that gets no secure connection says what it may be.
+  * No crash as the screen's server goes away.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Sat, 02 Jan 2027 14:44:14 +0100
+
 snurra (0.63) unstable; urgency=medium
 
   * Stems add up to their tune. Demucs had turned down those that would

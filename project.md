@@ -207,6 +207,15 @@ and everything above it knows nothing of SFTP or fuzznet.
   which leaves nothing. Mended once more with the next release? Best guess:
   yes.
 
+- *The crash of 0.62 while browsing* (asked 2027-01-01): which film played
+  before it, and what was being done. Its cause is not found (#crash-trace).
+- *Notes in the files* (asked 2027-01-02): turned on (`scan/notes_in_files`)
+  once a sample is looked at? Needs libtag-dev installed. And `.lrc` and
+  `.cue` into them? Best guess: on; `.lrc` yes, `.cue` no, which other
+  programs read.
+- *The newer Discogs match*, family of genres first and the unsure marked
+  (asked 2027-01-01): imported over the first? Best guess: yes.
+
 **Asked 2026-12-17, the holder's to say** {#asked-2026-12-17}: none of
 them holds anything else up.
 
