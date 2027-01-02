@@ -1,3 +1,11 @@
+snurra (0.64-001) unstable; urgency=medium
+
+  * The scans no longer fill the desktop's log (~/.xsession-errors) with
+    the numbers behind each genre and energy.
+  * On a phone an app frozen behind another is not written down as hung.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Sat, 02 Jan 2027 15:05:12 +0100
+
 snurra (0.64) unstable; urgency=medium
 
   * Separated stems are their tune: what Demucs leaves over goes into
