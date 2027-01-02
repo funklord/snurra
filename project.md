@@ -10767,7 +10767,12 @@ proxy. Any system whose FFmpeg has no TLS can be given such a way
 by an .m3u handed over as a file manager does (`snurra_dj::open`); an
 expired certificate and a server that is not there were refused.
 
-Not done: https against a real Icecast.
+**Over https against a real Icecast**, 2.4.4 in a hull machine with an
+authority of its own, 2027-01-02: all four formats taken, the tune's name
+shown, heard by a listener over https; a certificate not trusted, one for
+another name and a wrong password refused. FFmpeg calls every TLS that fails
+"Input/output error", so the button now says what it may be: the certificate,
+its name, or no https on that port.
 
 ## 4. State
 

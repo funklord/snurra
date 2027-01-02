@@ -245,6 +245,13 @@ void broadcast_test::a_server_that_refuses_is_said_and_not_asked_again() {
 	QTest::qWait(1500);
 	QCOMPARE(server.sources, asked);
 
+	/* No https there: said so, not as an "Input/output error". */
+	snurra_broadcast_to plain = server.address();
+	plain.tls = true;
+	broadcast.start(plain);
+	QTRY_COMPARE_WITH_TIMEOUT(broadcast.state(), snurra_broadcast::FAILED, 10000);
+	QVERIFY2(broadcast.error().contains(QStringLiteral("no secure connection")), qPrintable(broadcast.error()));
+
 	snurra_broadcast_to nobody = server.address();
 	server.close();
 	broadcast.start(nobody);

@@ -3,6 +3,7 @@
  */
 #include "snurra/broadcast.h"
 
+#include <QCoreApplication>
 #include <QFile>
 #include <QLoggingCategory>
 #include <QNetworkAccessManager>
@@ -277,6 +278,10 @@ struct snurra_broadcast::sender {
 #ifdef Q_OS_ANDROID
 			/* The certificate refused, or nobody there: said by the phone. */
 			if (const QString said = tls.isValid() ? tls.callMethod<QString>("why") : QString(); !said.isEmpty()) why += QStringLiteral(": ") + said;
+#else
+			/* FFmpeg says one thing for every TLS that fails, and why to its log alone. */
+			if (to.tls && (code == AVERROR(EIO) || code == AVERROR_UNKNOWN))
+				why = QCoreApplication::translate("snurra_broadcast", "no secure connection: the server's certificate is not trusted here or is for another name, or there is no https on port %1").arg(to.port);
 #endif
 			return code;
 		}
