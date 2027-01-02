@@ -17,7 +17,7 @@
 #include <alsa/asoundlib.h>
 #endif
 
-Q_LOGGING_CATEGORY(headroom_log, "snurra.headroom")
+Q_LOGGING_CATEGORY(headroom_log, "snurra.headroom", QtInfoMsg)
 
 namespace {
 QSettings settings() {

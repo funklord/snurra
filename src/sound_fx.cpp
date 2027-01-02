@@ -12,7 +12,7 @@
 #include <algorithm>
 #include <cmath>
 
-Q_LOGGING_CATEGORY(sound_fx_log, "snurra.sound_fx")
+Q_LOGGING_CATEGORY(sound_fx_log, "snurra.sound_fx", QtInfoMsg)
 
 namespace {
 constexpr double TWO_PI = 2 * M_PI;

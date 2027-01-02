@@ -24,7 +24,7 @@
 #include "qtkit/qtkit_wheel.h"
 #include "qtkit/qtkit_wrapping_label.h"
 
-Q_LOGGING_CATEGORY(headroom_dialog_log, "snurra.headroom.dialog")
+Q_LOGGING_CATEGORY(headroom_dialog_log, "snurra.headroom.dialog", QtInfoMsg)
 
 namespace {
 QSettings settings() {

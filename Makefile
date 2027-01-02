@@ -210,7 +210,7 @@ fuzznetd-faults: $(MONOCYPHER_PROBE) FORCE | $(FUZZNET_PROBE)
 test-estate-loss: tests-build fuzznetd-faults
 	timeout -k 10 1000 python3 test/estate_two_hosts.py $(FUZZNETD_FAULTS) ./$(TEST_BIN) --loss 20
 
-test: $(BIN) tests-build fuzznetd man-check parts-check
+test: $(BIN) tests-build fuzznetd man-check parts-check log-check
 	@[ -x $(TEST_BIN) ] || { echo "test: no test binary at $(TEST_BIN)" >&2; exit 1; }
 	@[ -x $(FUZZNETD) ] || { echo "test: no fuzznetd at $(FUZZNETD)" >&2; exit 1; }
 	SNURRA_FUZZNETD=$(FUZZNETD) timeout -k 10 $(TEST_TIMEOUT) ./$(TEST_BIN)
@@ -376,6 +376,17 @@ man-check: $(BIN)
 
 # Kconfig's parts are those of snurra.pri and of snurra.mk: one in two of
 # them only was a button the makefile's consumers never got (broadcast).
+# Qt shows a category's debug entries unless it is given a level: seven
+# without one filled 150 MB of ~/.xsession-errors.
+.PHONY: log-check
+log-check:
+	@all=$$(grep -rhE '^Q_LOGGING_CATEGORY' src app | wc -l); \
+	[ "$$all" -gt 0 ] || { echo "log-check: no log categories found" >&2; exit 1; }; \
+	if grep -rnE '^Q_LOGGING_CATEGORY' src app | grep -vE ', Qt(Info|Warning)Msg\)'; then \
+		echo "log-check: a category without a level shows its debug entries to everybody: give it QtInfoMsg" >&2; exit 1; \
+	fi; \
+	echo "log-check: $$all log categories, each with a level"
+
 .PHONY: parts-check
 parts-check:
 	@kconfig=$$(sed -n 's/^config SNURRA_//p' Kconfig | sort); \

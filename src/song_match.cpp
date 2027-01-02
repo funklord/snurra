@@ -14,7 +14,7 @@
 
 #include "snurra/names.h"
 
-Q_LOGGING_CATEGORY(song_log, "snurra.songs")
+Q_LOGGING_CATEGORY(song_log, "snurra.songs", QtInfoMsg)
 
 namespace {
 

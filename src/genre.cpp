@@ -14,7 +14,7 @@
 #include "snurra/strikes.h"
 #include "snurra/year.h"
 
-Q_LOGGING_CATEGORY(genre_log, "snurra.genre")
+Q_LOGGING_CATEGORY(genre_log, "snurra.genre", QtInfoMsg)
 
 namespace {
 constexpr snurra_beat_feel F4 = SNURRA_FEEL_FOUR, BR = SNURRA_FEEL_BROKEN, HF = SNURRA_FEEL_HALF, SW = SNURRA_FEEL_SWING, NB = SNURRA_FEEL_NONE,

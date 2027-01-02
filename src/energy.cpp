@@ -8,7 +8,7 @@
 #include <algorithm>
 #include <cmath>
 
-Q_LOGGING_CATEGORY(energy_log, "snurra.energy")
+Q_LOGGING_CATEGORY(energy_log, "snurra.energy", QtInfoMsg)
 
 namespace {
 constexpr int BANDS = 27;

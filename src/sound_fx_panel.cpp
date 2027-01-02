@@ -43,7 +43,7 @@
 #include "qtkit/qtkit_plain.h"
 #include "qtkit/qtkit_picked.h"
 
-Q_LOGGING_CATEGORY(sound_fx_panel_log, "snurra.sound_fx.panel")
+Q_LOGGING_CATEGORY(sound_fx_panel_log, "snurra.sound_fx.panel", QtInfoMsg)
 
 namespace {
 QSettings settings() {
