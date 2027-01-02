@@ -102,9 +102,18 @@ void write_down(const QByteArray &text) {
 
 void watch(pid_t thread) {
 	int64_t hung_since = 0;
+	int64_t looked = now_ms();
 	for (;;) {
 		std::this_thread::sleep_for(std::chrono::milliseconds(BEAT_MS));
-		const int64_t last = came_round.load(), now = now_ms();
+		const int64_t now = now_ms();
+		/* This thread has not run either: Android froze the app behind
+		 * another, and nothing in it hangs. Counted from here again. */
+		if (now - looked >= HUNG_MS) {
+			qCInfo(hang_log, "the app was not run for %lld ms, frozen behind another or starved: not a hang", (long long)(now - looked));
+			came_round.store(now);
+		}
+		looked = now;
+		const int64_t last = came_round.load();
 		if (now - last < HUNG_MS) {
 			if (hung_since != 0) write_down("went on after " + QByteArray::number(double(last - hung_since) / 1000, 'f', 1) + " s\n\n");
 			hung_since = 0;

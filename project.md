@@ -9550,6 +9550,9 @@ writes into Download/, which can be fetched:
 - `snurra-hangs.txt` (`app/hang_watch.cpp`): the event loop not come round
   for four seconds, the frames its thread stands in, as library and offset,
   and the last 60 lines logged; again at 20 and 60 s; and when it went on.
+  Not where the watch's own thread did not run either: the Fold3 had seven
+  "hangs" from 2026-12-30 to 2027-01-01, up to 55 minutes, each the idle
+  event loop of an app Android had frozen behind another.
 - `snurra-exits.txt` and a `.trace` each (`app/hang_watch.cpp`, by qtkit's
   `qtkit_ends_since()` since qtkit 8d2bed8): how the app ended before, as
   Android 11 and later keep it and tell the app alone, with a hang's trace
