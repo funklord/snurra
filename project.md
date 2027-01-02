@@ -9445,9 +9445,12 @@ the NVIDIA driver's OpenGL. Found beside it:
   (`library_folders_model::relayout()`), and crashed; fixed, by the path of
   names. No way to it from the window was found, as every filtering holds
   the list, so it is not claimed to be theirs.
-- **Open: the X server gone** (a logout), Qt calls `exit()` with the film's
-  reader and the scanner still running, and they crash in what the exit has
-  taken down. Nothing is lost by it, but a trace is written of it.
+- **The X server gone** (a logout), Qt calls `exit()` with the film's
+  reader and the scanner still running, and they crashed in what the exit
+  had taken down. Now ended at once, and said (2027-01-02,
+  `snurra_end_at_once_on_exit()`): an object of the main thread's own,
+  which `exit()` destroys before any static one, whichever library called
+  it. Rejected: knowing Qt's message for it, as Xlib has another.
 - **A whole MP3 told "its sound ends at 10.9 s where its header says
   198.7 s"**: its end was come to by bytes, where an MP3 does not know its
   time and FFmpeg counts on from the start. So retagged it did not match the

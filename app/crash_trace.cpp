@@ -1,6 +1,10 @@
 #include "crash_trace.h"
 
+#include <QCoreApplication>
 #include <QLoggingCategory>
+#include <QMetaObject>
+#include <cstdio>
+#include <cstdlib>
 
 /* glibc's, and only there; a program built to have its memory checked has a
  * handler of its own, which says more. Android keeps its crashes itself
@@ -93,4 +97,27 @@ void snurra_trace_crashes(const char *version) {
 	(void)version;
 	qCDebug(crash_log, "built without a trace of its crashes");
 #endif
+}
+
+namespace {
+/* A thread's own objects go before any static one, and exit() begins with
+ * those of the thread that calls it: the one place that comes before all
+ * that it takes down. */
+struct exit_guard {
+	bool running = false;
+	~exit_guard() {
+		if (!running) return;
+		qCWarning(crash_log, "ended by a library that called exit(), as where the display is gone: ended at once, with what was playing and scanned left as it is");
+		std::fflush(nullptr);
+		std::_Exit(EXIT_FAILURE);
+	}
+};
+thread_local exit_guard guard;
+}
+
+void snurra_end_at_once_on_exit() {
+	/* Between its first event and its last: before and after it, main's own
+	 * return ends the program, with the threads stopped. */
+	QMetaObject::invokeMethod(qApp, [] { guard.running = true; }, Qt::QueuedConnection);
+	QObject::connect(qApp, &QCoreApplication::aboutToQuit, qApp, [] { guard.running = false; });
 }

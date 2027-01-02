@@ -11,4 +11,14 @@
  */
 void snurra_trace_crashes(const char *version);
 
+/*
+ * A library that calls exit() while the program runs -- Qt and Xlib do,
+ * once the X server or the compositor is gone, as at a logout -- ends it
+ * at once, and says so: what exit() would take down, static objects, is
+ * still in use by the threads that decode, draw and scan, and the program
+ * crashed in them. Called once the QCoreApplication is there, from its
+ * thread; a program that quits by itself ends as it did.
+ */
+void snurra_end_at_once_on_exit();
+
 #endif

@@ -306,6 +306,7 @@ int main(int argc, char *argv[]) {
 	snurra_trace_crashes(SNURRA_VERSION_TEXT);
 	need_no_display(argc, argv);
 	QApplication app(argc, argv);
+	snurra_end_at_once_on_exit();
 	say_first_shown(app);
 	/* Dark where the desktop is, and following it when it changes
 	 * (project.md sec 3b): qtkit's, as every GUI here; $SNURRA_THEME says

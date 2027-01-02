@@ -65,6 +65,7 @@ private slots:
 	void a_tile_dragged_onto_another_window_joins_it();
 	void a_window_let_go_over_the_end_of_a_player_joins_it();
 	void a_tile_opens_at_the_pointer_clamped_to_the_screen();
+	void a_display_that_goes_ends_a_film_and_a_scan_without_a_crash();
 	void mplayers_keys_drive_the_tile();
 	void mplayers_options_say_where_and_how_it_plays();
 	void a_playlist_is_a_train_of_what_it_names();
@@ -89,7 +90,7 @@ private:
 	QString start_x_server();
 	static QString xdotool(const QString &display, const QStringList &args);
 	QProcess *start(const QStringList &args = {}, const QString &output = QStringLiteral("null"),
-	                const QProcessEnvironment &extra = {});
+	                const QProcessEnvironment &extra = {}, QProcess::ProcessChannelMode said = QProcess::ForwardedErrorChannel);
 	QString capture_dir() const { return m_dir->filePath(QStringLiteral("capture")); }
 	void check_crossover(qint64 giver, qint64 taker, const snurra_wire::message &status);
 	QString socket_of(QProcess *process) const;
@@ -140,7 +141,7 @@ void handover_test::cleanup() {
 	m_dir = nullptr;
 }
 
-QProcess *handover_test::start(const QStringList &args, const QString &output, const QProcessEnvironment &extra) {
+QProcess *handover_test::start(const QStringList &args, const QString &output, const QProcessEnvironment &extra, QProcess::ProcessChannelMode said) {
 	QProcess *process = new QProcess;
 	QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
 	env.insert(QStringLiteral("SNURRA_RUNTIME_DIR"), m_dir->path());
@@ -149,7 +150,7 @@ QProcess *handover_test::start(const QStringList &args, const QString &output, c
 	env.insert(QStringLiteral("SNURRA_OUTPUT"), output);
 	for (const QString &key : extra.keys()) env.insert(key, extra.value(key));
 	process->setProcessEnvironment(env);
-	process->setProcessChannelMode(QProcess::ForwardedErrorChannel);
+	process->setProcessChannelMode(said);
 	/* $SNURRA_BIN runs these against another build of the player:
 	 * `make check-mk`'s, from snurra.mk alone. */
 	process->start(qEnvironmentVariable("SNURRA_BIN", QStringLiteral(SNURRA_BIN)), args);
@@ -1245,6 +1246,41 @@ QString handover_test::xdotool(const QString &display, const QStringList &args) 
 	tool.start(QStringLiteral("xdotool"), args);
 	tool.waitForFinished(5000);
 	return QString::fromLocal8Bit(tool.readAllStandardOutput()).trimmed();
+}
+
+/*
+ * A logout takes the X server away with a film playing and the library
+ * being scanned: Qt calls exit() and the threads went on in what it had
+ * taken down -- a crash, and a trace of it. Ended at once, and said.
+ */
+void handover_test::a_display_that_goes_ends_a_film_and_a_scan_without_a_crash() {
+	const QString ffmpeg = QStandardPaths::findExecutable(QStringLiteral("ffmpeg"));
+	if (ffmpeg.isEmpty()) QSKIP("no ffmpeg");
+	QProcess make;
+	make.start(ffmpeg, { QStringLiteral("-nostdin"), QStringLiteral("-v"), QStringLiteral("error"), QStringLiteral("-f"), QStringLiteral("lavfi"), QStringLiteral("-i"),
+	                     QStringLiteral("testsrc=s=320x240:r=25:d=20"), QStringLiteral("-f"), QStringLiteral("lavfi"), QStringLiteral("-i"), QStringLiteral("anoisesrc=d=20:a=0.2"),
+	                     QStringLiteral("-c:v"), QStringLiteral("mpeg4"), QStringLiteral("-c:a"), QStringLiteral("flac"), m_dir->filePath(QStringLiteral("film.mkv")) });
+	QVERIFY(make.waitForFinished(60000));
+	QCOMPARE(make.exitCode(), 0);
+	for (int round = 0; round < 3; ++round) {
+		const QString name = start_x_server();
+		if (name.isEmpty()) QSKIP("no Xvfb, no xdotool, or no free display number");
+		QProcess *server = m_processes.last();
+		QProcessEnvironment x11;
+		x11.insert(QStringLiteral("DISPLAY"), name);
+		x11.insert(QStringLiteral("QT_QPA_PLATFORM"), QStringLiteral("xcb"));
+		QProcess *film = start({ m_dir->filePath(QStringLiteral("film.mkv")) }, QStringLiteral("null"), x11, QProcess::SeparateChannels);
+		QVERIFY(film->waitForStarted() && wait_for_socket(socket_of(film)));
+		QTest::qWait(1500);
+		QCOMPARE(film->state(), QProcess::Running);
+		server->terminate();
+		QTRY_COMPARE_WITH_TIMEOUT(film->state(), QProcess::NotRunning, 15000);
+		const QByteArray said = film->readAllStandardError();
+		QVERIFY2(film->exitStatus() == QProcess::NormalExit, said.right(3000).constData());
+		QCOMPARE(film->exitCode(), EXIT_FAILURE);
+		QVERIFY2(said.contains("a library that called exit()"), said.right(3000).constData());
+		QVERIFY2(!said.contains("snurra.crash: snurra"), said.right(3000).constData());
+	}
 }
 
 /*
