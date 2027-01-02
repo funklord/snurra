@@ -179,6 +179,7 @@ SOURCES += \
     $$SNURRA_ROOT/src/record_button.cpp \
     $$SNURRA_ROOT/src/file_dialog.cpp \
     $$SNURRA_ROOT/src/timeline_source.cpp \
+    $$SNURRA_ROOT/src/tone.cpp \
     $$SNURRA_ROOT/src/tile.cpp \
     $$SNURRA_ROOT/src/video.cpp \
     $$SNURRA_ROOT/src/wire.cpp
@@ -193,7 +194,6 @@ contains(SNURRA_IN, DJ) {
         $$SNURRA_ROOT/src/layout.cpp \
         $$SNURRA_ROOT/src/input_panel.cpp \
         $$SNURRA_ROOT/src/rating.cpp \
-        $$SNURRA_ROOT/src/tone.cpp \
         $$SNURRA_ROOT/src/touch_pad.cpp \
         $$SNURRA_ROOT/src/traktor_s4.cpp
     HEADERS += \
@@ -203,7 +203,6 @@ contains(SNURRA_IN, DJ) {
         $$SNURRA_ROOT/include/snurra/layout.h \
         $$SNURRA_ROOT/include/snurra/input_panel.h \
         $$SNURRA_ROOT/include/snurra/rating.h \
-        $$SNURRA_ROOT/include/snurra/tone.h \
         $$SNURRA_ROOT/include/snurra/touch_pad.h
     RESOURCES += $$SNURRA_ROOT/layout/layout.qrc
 }
@@ -394,6 +393,7 @@ HEADERS += \
     $$SNURRA_ROOT/include/snurra/record_button.h \
     $$SNURRA_ROOT/include/snurra/file_dialog.h \
     $$SNURRA_ROOT/include/snurra/timeline.h \
+    $$SNURRA_ROOT/include/snurra/tone.h \
     $$SNURRA_ROOT/include/snurra/tile.h \
     $$SNURRA_ROOT/include/snurra/tile_state.h \
     $$SNURRA_ROOT/include/snurra/video.h \
