@@ -9,7 +9,6 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
-import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.HashSet;
@@ -102,15 +101,22 @@ public final class snurra_proxy {
 				refuse(answer, "403 Not for you");
 				return;
 			}
-			final URI to = URI.create(first[1]);
-			final int port = to.getPort() > 0 ? to.getPort() : 80;
-			final boolean safe = secure.contains((to.getHost() + ":" + port).toLowerCase());
+			/* Split here, and not by URI: that refuses a "|" in an address, and
+			 * says no host where there is a "_" in it. Both are met. */
+			final String rest = first[1].replaceFirst("^(?i)http://", "");
+			final int slash = rest.replace('?', '/').indexOf('/');
+			final String authority = (slash < 0 ? rest : rest.substring(0, slash)).replaceFirst("^.*@", "");
+			final String after = slash < 0 ? "/" : rest.substring(slash);
+			final int colon = authority.indexOf(':', authority.lastIndexOf(']') + 1);
+			final String host = colon < 0 ? authority : authority.substring(0, colon);
+			final int port = colon < 0 ? 80 : Integer.parseInt(authority.substring(colon + 1));
+			final boolean safe = secure.contains((host + ":" + port).toLowerCase());
 			try {
 				far = new Socket();
-				far.connect(new InetSocketAddress(to.getHost().replaceAll("^\\[|\\]$", ""), port), timeout_ms);
-				if (safe) far = snurra_tls.safe(far, to.getHost(), port, timeout_ms);
+				far.connect(new InetSocketAddress(host.replaceAll("^\\[|\\]$", ""), port), timeout_ms);
+				if (safe) far = snurra_tls.safe(far, host, port, timeout_ms);
 			} catch (IOException | RuntimeException why) {
-				android_log(to.getHost() + ": " + why);
+				android_log(host + ": " + why);
 				refuse(answer, "502 Not reached");
 				return;
 			}
@@ -118,14 +124,14 @@ public final class snurra_proxy {
 
 			/* Its path alone, one answer to a connection, and the server's own
 			 * name without the port a browser would not say. */
-			final String path = (to.getRawPath() == null || to.getRawPath().isEmpty() ? "/" : to.getRawPath()) + (to.getRawQuery() == null ? "" : "?" + to.getRawQuery());
+			final String path = after.startsWith("/") ? after : "/" + after;
 			final StringBuilder request = new StringBuilder(first[0] + " " + path + " HTTP/1.1\r\n");
 			for (int i = 1; i < lines.length; ++i) {
 				final String name = lines[i].toLowerCase();
 				if (name.startsWith(WORD_HEADER) || name.startsWith("connection:") || name.startsWith("proxy-") || name.startsWith("host:") || lines[i].isEmpty()) continue;
 				request.append(lines[i]).append("\r\n");
 			}
-			request.append("Host: ").append(to.getHost()).append(port == (safe ? 443 : 80) ? "" : ":" + port).append("\r\nConnection: close\r\n\r\n");
+			request.append("Host: ").append(host).append(port == (safe ? 443 : 80) ? "" : ":" + port).append("\r\nConnection: close\r\n\r\n");
 			final OutputStream out = far.getOutputStream();
 			out.write(request.toString().getBytes(StandardCharsets.ISO_8859_1));
 			out.flush();
