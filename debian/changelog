@@ -1,3 +1,24 @@
+snurra (0.63) unstable; urgency=medium
+
+  * Stems add up to their tune. Demucs had turned down those that would
+    have clipped, mostly the drums, so a part of them stayed when they were
+    switched off. Each separation is checked against its tune before it is
+    kept, and "snurra --mend-stems FILE..." puts right those made before;
+    --check-stems only says how they are.
+  * A deck's stems stay with their mix after a cue or a jump, where they
+    were up to 2 ms off; and a jump lands right in an MP4 made of what was
+    an FLV or a Matroska.
+  * Lyrics may have several voices at once, and the dance screen shows each
+    word as it is hit: larger, turned, and the harder the larger.
+  * What Discogs says of a tune has a field and a column of its own, and
+    is marked where its family of genres is unsure.
+  * A retagged MP3 keeps the stems beside it.
+  * A sort in the folders that lost a tune on the way could crash. And a
+    crash now says where it stood, in the desktop's own log
+    (~/.xsession-errors), as "snurra.crash".
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Sat, 02 Jan 2027 03:32:45 +0100
+
 snurra (0.62) unstable; urgency=medium
 
   * A tune moved to another folder or given another name, outside snurra,
