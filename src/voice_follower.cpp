@@ -540,5 +540,5 @@ void snurra_voice_follower::sound(float *out, int frames, int rate) {
 	float *const all[8] = { &s.robot, &s.size, &s.breath, &s.vibrato, &s.bright, &s.glide, &s.width, &s.level };
 	for (size_t i = 0; i < 8; ++i) *all[i] = m_sound[i].load(std::memory_order_relaxed);
 	m_voice.render_add(out, frames, rate, s);
-	m_person.render_add(out, frames, rate, s.level);
+	m_person.render_add(out, frames, rate, { s.robot, s.size, s.breath, s.bright, s.glide, s.width, s.level });
 }

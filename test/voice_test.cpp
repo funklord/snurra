@@ -161,6 +161,7 @@ private slots:
 	void the_panel_keeps_its_words_and_tells_them();
 	void a_person_says_its_vowels_on_the_beat();
 	void a_person_sings_on_the_note_and_holds_it();
+	void a_persons_voice_answers_every_knob();
 	void words_are_read_by_espeak_where_it_is_there();
 };
 
@@ -642,8 +643,9 @@ void voice_test::a_person_sings_on_the_note_and_holds_it() {
 			const size_t from = at + RATE * 5 / 100, to = at + RATE * 35 / 100;
 			for (size_t i = from; i < to; ++i) {
 				const double w = 2 * M_PI * hz * double(i) / RATE, hann = 0.5 - 0.5 * std::cos(2 * M_PI * double(i - from) / double(to - from));
-				re += hann * out[2 * i] * std::cos(w);
-				im += hann * out[2 * i] * std::sin(w);
+				/* Both sides: WIDTH sets the part to the right. */
+				re += hann * double(out[2 * i] + out[2 * i + 1]) * std::cos(w);
+				im += hann * double(out[2 * i] + out[2 * i + 1]) * std::sin(w);
 			}
 			return std::sqrt(re * re + im * im);
 		};
@@ -702,6 +704,167 @@ void voice_test::a_person_sings_on_the_note_and_holds_it() {
 	}
 	qunsetenv("SNURRA_PIPER_PYTHON");
 	qunsetenv("SNURRA_PIPER_VOICES");
+}
+
+/* A vowel made for it: pulses at `from` Hz, rising to `to`, in a mouth with
+ * one resonance at 1000 Hz, a second long. */
+static snurra_person_take vowel_take(double from, double to) {
+	snurra_person_take take;
+	take.rate = 22050;
+	take.audio.assign(size_t(take.rate), 0.0f);
+	const double r = std::exp(-M_PI * 150 / take.rate), b = 2 * r * std::cos(2 * M_PI * 1000 / take.rate);
+	double y1 = 0, y2 = 0, turn = 0;
+	for (size_t i = 0; i < take.audio.size(); ++i) {
+		turn += (from + (to - from) * double(i) / double(take.audio.size())) / take.rate;
+		const double pulse = turn >= 1 ? 1 : 0;
+		if (turn >= 1) turn -= 1;
+		const double y = pulse + b * y1 - r * r * y2;
+		y2 = y1;
+		y1 = y;
+		take.audio[i] = float(0.3 * y);
+	}
+	take.places.push_back({ 0, take.rate / 20, int64_t(take.audio.size()) });
+	snurra_person_mark(take);
+	return take;
+}
+
+/* Each of the sound's knobs on a person's voice, measured alone: where the
+ * mouth's resonance is, the pitch, what lies between the harmonics, the
+ * highs, left against right, and the way from one note to the next. */
+void voice_test::a_persons_voice_answers_every_knob() {
+	const snurra_person_take take = vowel_take(150, 150);
+	QVERIFY2(std::abs(take.own_hz - 150) < 2, qPrintable(QString::number(double(take.own_hz))));
+	const double hz = double(take.own_hz);
+	auto note_of = [](double at) { return float(69 + 12 * std::log2(at / 440)); };
+	auto said = [&](const snurra_person_take &of, const snurra_person_sound &sound, float note, float vibrato = 0, const float *up = nullptr) {
+		snurra_person_player player;
+		player.say(&of, 0, 0, 0.9, 1, note, vibrato, up);
+		std::vector<float> out(size_t(2 * RATE), 0.0f);
+		for (int at = 0; at < RATE; at += 441) player.render_add(out.data() + 2 * at, 441, RATE, sound);
+		return out;
+	};
+	/* How loud at one frequency, over a while of it. */
+	auto power = [](const std::vector<float> &out, double at, double from, double to, size_t channel = 0) {
+		double re = 0, im = 0;
+		const size_t first = size_t(from * RATE), last = size_t(to * RATE);
+		for (size_t i = first; i < last; ++i) {
+			const double hann = 0.5 - 0.5 * std::cos(2 * M_PI * double(i - first) / double(last - first)), w = 2 * M_PI * at * double(i) / RATE;
+			re += hann * double(out[2 * i + channel]) * std::cos(w);
+			im += hann * double(out[2 * i + channel]) * std::sin(w);
+		}
+		return std::sqrt(re * re + im * im) / double(last - first);
+	};
+	/* The middle of what the harmonics hold, 300 to 2500 Hz. */
+	auto mouth = [&](const std::vector<float> &out) {
+		double all = 0, sum = 0;
+		for (int k = 2; k * hz < 2500; ++k) {
+			const double p = std::pow(power(out, k * hz, 0.2, 0.7), 2);
+			all += p;
+			sum += p * k * hz;
+		}
+		return sum / all;
+	};
+	/* The pitch: the shortest time it is most like itself after. */
+	auto pitch = [](const std::vector<float> &out, double from, double to) {
+		const size_t first = size_t(from * RATE), last = size_t(to * RATE);
+		std::vector<double> like;
+		for (size_t lag = RATE / 400; lag < RATE / 80; ++lag) {
+			double sum = 0, here = 0, there = 0;
+			for (size_t i = first; i + lag < last; ++i) {
+				const double a = double(out[2 * i]), b = double(out[2 * (i + lag)]);
+				sum += a * b;
+				here += a * a;
+				there += b * b;
+			}
+			like.push_back(sum / std::sqrt(here * there + 1e-12));
+		}
+		const double most = *std::max_element(like.begin(), like.end());
+		for (size_t i = 1; i + 1 < like.size(); ++i)
+			if (like[i] > 0.93 * most && like[i] >= like[i - 1] && like[i] >= like[i + 1]) return double(RATE) / double(i + RATE / 400);
+		return 0.0;
+	};
+	auto between = [&](const std::vector<float> &out) {
+		double on = 0, off = 0;
+		for (int k = 4; k < 10; ++k) {
+			on += std::pow(power(out, k * hz, 0.2, 0.7), 2);
+			off += std::pow(power(out, (k + 0.5) * hz, 0.2, 0.7), 2);
+		}
+		return off / on;
+	};
+	auto highs = [&](const std::vector<float> &out) { return power(out, 24 * hz, 0.2, 0.7) / power(out, 3 * hz, 0.2, 0.7); };
+	const float own = note_of(hz);
+	const std::vector<float> plain = said(take, {}, own);
+
+	snurra_person_sound sound;
+	sound.size = 1;
+	const std::vector<float> small = said(take, sound, own);
+	sound.size = -1;
+	const std::vector<float> large = said(take, sound, own);
+	qInfo("the mouth at %.0f Hz, smaller %.0f, larger %.0f; the pitch %.0f, %.0f, %.0f", mouth(plain), mouth(small), mouth(large), pitch(plain, 0.2, 0.7),
+	      pitch(small, 0.2, 0.7), pitch(large, 0.2, 0.7));
+	QVERIFY(mouth(small) > 1.15 * mouth(plain));
+	QVERIFY(mouth(large) < 0.87 * mouth(plain));
+	QVERIFY(std::abs(pitch(small, 0.2, 0.7) - hz) < 3 && std::abs(pitch(large, 0.2, 0.7) - hz) < 3);
+
+	sound = {};
+	sound.breath = 1;
+	const std::vector<float> breathy = said(take, sound, own);
+	qInfo("between its harmonics %.5f of them, breathy %.5f; loud %.3f and %.3f", between(plain), between(breathy), rms(plain, RATE / 5, RATE / 2),
+	      rms(breathy, RATE / 5, RATE / 2));
+	QVERIFY(between(breathy) > 20 * between(plain) && between(breathy) > 0.01);
+
+	sound = {};
+	sound.bright = 1;
+	const double bright = highs(said(take, sound, own));
+	sound.bright = 0;
+	const double dark = highs(said(take, sound, own));
+	qInfo("its highs %.4f, bright %.4f, dark %.4f", highs(plain), bright, dark);
+	QVERIFY(bright > 2 * highs(plain) && dark < 0.5 * highs(plain));
+
+	/* Width: a part over it goes to one side, the note stays in the middle. */
+	const float up[2] = { 7, 0 };
+	sound = {};
+	const std::vector<float> narrow = said(take, sound, own, 0, up);
+	sound.width = 1;
+	const std::vector<float> wide = said(take, sound, own, 0, up);
+	/* Its second harmonic falls on the note's third: the first is its own. */
+	const double fifth = hz * std::pow(2.0, 7.0 / 12);
+	qInfo("the part, left and right: %.4f %.4f, wide %.4f %.4f; the note wide %.4f %.4f", power(narrow, fifth, 0.2, 0.7, 0), power(narrow, fifth, 0.2, 0.7, 1),
+	      power(wide, fifth, 0.2, 0.7, 0), power(wide, fifth, 0.2, 0.7, 1), power(wide, hz, 0.2, 0.7, 0), power(wide, hz, 0.2, 0.7, 1));
+	QVERIFY(std::abs(power(narrow, fifth, 0.2, 0.7, 0) / power(narrow, fifth, 0.2, 0.7, 1) - 1) < 0.01);
+	QVERIFY(power(wide, fifth, 0.2, 0.7, 0) < 0.1 * power(wide, fifth, 0.2, 0.7, 1));
+	QVERIFY(std::abs(power(wide, hz, 0.2, 0.7, 0) / power(wide, hz, 0.2, 0.7, 1) - 1) < 0.1);
+
+	/* Glide: a fifth up, a tenth of a second on. */
+	double came[2] = {};
+	for (const int slow : { 0, 1 }) {
+		sound = {};
+		sound.glide = float(slow);
+		snurra_person_player player;
+		std::vector<float> out(size_t(2 * RATE), 0.0f);
+		const double low = hz * std::pow(2.0, -5.0 / 12), top = hz * std::pow(2.0, 5.0 / 12);
+		player.say(&take, 0, 0, 0.9, 1, note_of(low));
+		player.render_add(out.data(), RATE / 2, RATE, sound);
+		std::fill(out.begin(), out.end(), 0.0f);
+		player.say(&take, 0, 0, 0.9, 1, note_of(top));
+		player.render_add(out.data(), RATE / 2, RATE, sound);
+		came[slow] = pitch(out, 0.03, 0.13) / top;
+	}
+	qInfo("30 to 130 ms into a note ten semitones up: at %.2f of it, gliding %.2f", came[0], came[1]);
+	QVERIFY(std::abs(came[0] - 1) < 0.03 && came[1] < 0.9);
+
+	/* A robot: a voice whose pitch rises as it talks, on one pitch. */
+	const snurra_person_take rising = vowel_take(125, 175);
+	sound = {};
+	const std::vector<float> talks = said(rising, sound, -1);
+	sound.robot = 1;
+	const std::vector<float> robot = said(rising, sound, -1);
+	qInfo("talking from %.0f to %.0f Hz, a robot from %.0f to %.0f", pitch(talks, 0.1, 0.25), pitch(talks, 0.65, 0.8), pitch(robot, 0.1, 0.25),
+	      pitch(robot, 0.65, 0.8));
+	QVERIFY(pitch(talks, 0.65, 0.8) > 1.15 * pitch(talks, 0.1, 0.25));
+	QVERIFY(std::abs(pitch(robot, 0.65, 0.8) / pitch(robot, 0.1, 0.25) - 1) < 0.03);
+	for (const auto &one : { plain, small, large, breathy, wide, robot })
+		for (const float x : one) QVERIFY(std::isfinite(x) && std::abs(x) < 4);
 }
 
 /* Where espeak is there, the words are read by it -- the few written out

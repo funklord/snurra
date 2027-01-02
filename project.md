@@ -7144,8 +7144,19 @@ LibriTTS-R, a model of 904 speakers, of whom eight are offered.
   at its own rate, a little softer -- a singer doubled, as a harmonizer
   does it. Measured with 300 ms of a held vowel: the note and the part a
   third to a fourth over it both heard, between them a hundredth.
-- **Not yet**: the sound's knobs other than level and vibrato do nothing
-  with a person.
+- **The sound's knobs answer a person too** (2027-01-02; until then only
+  level and vibrato did), at their defaults as it was said but that a part
+  goes to its side by WIDTH. SIZE: each period read up to 1.35 times faster
+  or slower and laid down as often, so the mouth moves (974 Hz to 1291 and
+  722) and the pitch does not; the hiss of an "s" stays. BREATH: half
+  periods of what is being said laid at random times, as often turned over
+  as not, a hiss in the mouth's own shape. ROBOT: one pitch, and the period
+  taken from held up to 22 ms. BRIGHT: what is over 1 kHz up to five times
+  up or down, and as loud as before (real voices came out twice as loud
+  first). GLIDE and WIDTH as the formant voice's. Five real voices, every
+  knob at its end, talking and sung, 80 takes: Whisper read all the words
+  of each. At most some 2% of a processor.
+  `a_persons_voice_answers_every_knob`.
 - First, grains were laid where the playhead was and a period later than
   their marks: vowels 10 ms late. Then from the playhead's own sample:
   every grain read what plain playback read, and the pitch did not move

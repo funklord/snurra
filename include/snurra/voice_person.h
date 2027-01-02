@@ -69,6 +69,18 @@ void snurra_person_mark(snurra_person_take &take);
 bool snurra_person_say(const snurra_person_voice &voice, const std::vector<std::vector<snurra_syllable>> &lines, snurra_person_take &take,
                        QString &why, const std::atomic<bool> *stop = nullptr);
 
+/* The sound's knobs over a person's voice, as snurra_voice_sound's and
+ * with its defaults: as it was said. */
+struct snurra_person_sound {
+	float robot = 0;     /* 1: one pitch a note and the mouth in steps of 22 ms */
+	float size = 0;      /* -1 larger, deeper in the throat; 1 smaller: the pitch stays */
+	float breath = 0;    /* its own periods laid at random among the voice's */
+	float bright = 0.5f;
+	float glide = 0;     /* from note to note: 0 at once, 1 a fifth of a second */
+	float width = 0;     /* its parts apart, left to right */
+	float level = 0.6f;
+};
+
 /*
  * A take's syllables played, in the audio callback: one begun puts its
  * vowel `lead` seconds on, and ends where it is told to, faded; the one
@@ -87,15 +99,15 @@ public:
 	         const float *up = nullptr);
 	void hush();
 	bool sounding() const;
-	void render_add(float *out, int frames, int rate, float level);
+	void render_add(float *out, int frames, int rate, const snurra_person_sound &sound);
 
 private:
 	struct grain_t {
 		double centre = 0, off = 0;   /* its mark, and how far from it now */
-		float half = 0, gain = 0;     /* a period, in the take's samples */
+		float half = 0, gain = 0;     /* a period, in the take's samples; the larger the throat, the slower it is read */
 		bool on = false;
 	};
-	static constexpr int GRAINS = 8;
+	static constexpr int GRAINS = 12;
 	struct one_t {
 		const snurra_person_take *take = nullptr;
 		double at = 0;        /* in the take's samples; under the start, silence */
@@ -113,10 +125,18 @@ private:
 		std::array<float, PARTS> over{};                  /* as a ratio; 0 not sung */
 		std::array<double, PARTS> till{};                 /* the next grain, in the take's samples */
 		std::array<std::array<grain_t, GRAINS>, PARTS> grains{};
+		/* The breath's, half as wide, and when its next is due. */
+		std::array<grain_t, GRAINS> wind{};
+		double wind_till = 0;
+		/* The mouth held, for a robot: the mark taken from, how long yet. */
+		double held_mark = -1, held_period = 0, held_for = 0;
+		std::array<float, 2> low{};                       /* under the brightness' corner, left and right */
 	};
 	static constexpr int AT_ONCE = 4;
 	std::array<one_t, AT_ONCE> m_ones{};
 	int m_next = 0;
+	double m_hz = 0;      /* the note sung now, on its way to the next; 0 none yet */
+	uint32_t m_random = 0x9e3779b9u;
 };
 
 #endif

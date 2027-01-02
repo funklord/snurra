@@ -417,6 +417,7 @@ void snurra_person_player::say(const snurra_person_take *take, size_t syllable, 
 }
 
 void snurra_person_player::hush() {
+	m_hz = 0;
 	for (one_t &one : m_ones)
 		if (one.take) one.fading = true;
 }
@@ -425,8 +426,23 @@ bool snurra_person_player::sounding() const {
 	return std::any_of(m_ones.begin(), m_ones.end(), [](const one_t &one) { return one.take != nullptr; });
 }
 
-void snurra_person_player::render_add(float *out, int frames, int rate, float level) {
+void snurra_person_player::render_add(float *out, int frames, int rate, const snurra_person_sound &sound) {
 	if (rate <= 0) return;
+	const float robot = std::clamp(sound.robot, 0.0f, 1.0f), breath = std::clamp(sound.breath, 0.0f, 1.0f);
+	/* A throat's size moves its resonances and not its pitch: each period
+	 * read faster or slower, and laid down as often as before. */
+	const double size = std::pow(1.35, double(std::clamp(sound.size, -1.0f, 1.0f)));
+	const float high = std::pow(5.0f, std::clamp(sound.bright, 0.0f, 1.0f) * 2 - 1);
+	/* Brighter and no louder: real voices came out twice as loud without. */
+	const float calm = high > 1 ? 1 / std::sqrt(high) : 1;
+	const float under = 1 - std::exp(-2 * float(M_PI) * 1000 / float(rate));
+	const double glide_s = double((1 - robot) * sound.glide * sound.glide) * 0.2 + 0.002;
+	const double slide = 1 - std::exp(-1.0 / (glide_s * rate));
+	const float width = std::clamp(sound.width, 0.0f, 1.0f);
+	auto random = [this] {
+		m_random = m_random * 1664525u + 1013904223u;
+		return float(m_random >> 8) / float(1 << 24);
+	};
 	for (one_t &one : m_ones) {
 		if (!one.take) continue;
 		const std::vector<float> &audio = one.take->audio;
@@ -435,9 +451,10 @@ void snurra_person_player::render_add(float *out, int frames, int rate, float le
 		const double step = own / rate;
 		const double fade_in = 0.004 * own, fade_out = 0.015 * own;
 		const double let_go = 1.0 / (0.012 * rate);
-		const float gain = 0.8f * level * one.gain;
+		const float gain = 0.8f * sound.level * one.gain;
 		const float ease = 1 - std::exp(-1.0f / (0.003f * float(rate)));
-		const bool moved = one.hz > 0 || one.slower < 1;
+		const bool moved = one.hz > 0 || one.slower < 1 || robot > 0 || breath > 0 || std::abs(size - 1) > 1e-3;
+		const int together = int(std::count_if(one.over.begin(), one.over.end(), [](float over) { return over > 0; }));
 		auto read = [&audio](double at) {
 			if (at < 0 || at >= double(audio.size() - 1)) return 0.0f;
 			const size_t k = size_t(at);
@@ -470,18 +487,33 @@ void snurra_person_player::render_add(float *out, int frames, int rate, float le
 			const bool here = moved && around(one.at, period, mark);
 			const bool voiced = moved && around(one.at + (here ? period : own / 120), period, mark);
 			one.periods += ((voiced ? 1.0f : 0.0f) - one.periods) * ease;
-			float v = read(one.at) * (1 - one.periods);
+			float left = read(one.at) * (1 - one.periods), right = left;
 			if (moved) {
-				double hz = one.hz;
-				if (hz > 0 && one.vibrato > 0) {
-					const double deep = one.vibrato * std::clamp((one.since - 0.15) / 0.2, 0.0, 1.0);
+				/* From the note before to this one, as the formant voice. */
+				if (one.hz > 0 && !one.fading) m_hz = m_hz > 0 ? m_hz * std::pow(one.hz / m_hz, slide) : one.hz;
+				double hz = one.hz > 0 ? (one.fading ? one.hz : m_hz) : 0;
+				/* Talking, a robot's pitch is drawn to one. */
+				if (hz <= 0 && robot > 0 && voiced && one.take->own_hz > 0) hz = own / period * std::pow(one.take->own_hz * period / own, robot);
+				if (robot > 0 && voiced) {
+					one.held_for -= 1.0 / rate;
+					if (one.held_mark < 0 || one.held_for <= 0) {
+						one.held_mark = mark;
+						one.held_period = period;
+						one.held_for = 0.022 * robot;
+					}
+					mark = one.held_mark;
+					period = one.held_period;
+				} else one.held_mark = -1;
+				if (one.hz > 0 && one.vibrato > 0) {
+					const double deep = one.vibrato * (1 - robot) * std::clamp((one.since - 0.15) / 0.2, 0.0, 1.0);
 					hz *= std::pow(2.0, deep * std::sin(2 * M_PI * 5.5 * one.since) / 12);
 				}
-				float sum = 0;
-				int parts = 0;
+				/* As loud with its parts as without. */
+				const float even = one.periods / std::sqrt(1 + 0.49f * float(std::max(0, together - 1)));
+				int nth = 0;
 				for (size_t part = 0; part < size_t(one_t::PARTS); ++part) {
 					if (one.over[part] <= 0) continue;
-					++parts;
+					float sum = 0;
 					double &till = one.till[part];
 					till -= step;
 					if (voiced && till <= 0) {
@@ -491,26 +523,65 @@ void snurra_person_player::render_add(float *out, int frames, int rate, float le
 						 * then. */
 						for (grain_t &grain : one.grains[part])
 							if (!grain.on) {
-								grain = { mark, -period, float(period), float(laid / period), true };
+								grain = { mark, -period / size, float(period), float(laid / period * size), true };
 								break;
 							}
 						till += laid;
 					} else if (!voiced) till = std::max(0.0, till);
 					for (grain_t &grain : one.grains[part]) {
 						if (!grain.on) continue;
-						const float window = 0.5f + 0.5f * std::cos(float(M_PI) * float(grain.off) / grain.half);
-						sum += grain.gain * window * read(grain.centre + grain.off) * (part ? 0.7f : 1.0f);
+						const double far = grain.off * size;
+						if (far >= double(grain.half)) {
+							grain.on = false;
+							continue;
+						}
+						const float window = far <= -double(grain.half) ? 0.0f : 0.5f + 0.5f * std::cos(float(M_PI) * float(far) / grain.half);
+						sum += grain.gain * window * read(grain.centre + far) * (part ? 0.7f : 1.0f);
 						grain.off += step;
-						if (grain.off >= grain.half) grain.on = false;
 					}
+					/* The note in the middle, its parts beside it. */
+					const float pan = part && together > 1 ? (float(nth) / float(together - 1) * 2 - 1) * width : 0;
+					++nth;
+					sum *= even * (1 - 0.5f * breath);
+					left += sum * std::min(1.0f, 1 - pan);
+					right += sum * std::min(1.0f, 1 + pan);
 				}
-				/* As loud with its parts as without. */
-				v += sum * one.periods / std::sqrt(1 + 0.49f * float(std::max(0, parts - 1)));
+				/* Breath: half periods of what is being said, four to a
+				 * period at random, as often turned over as not -- a hiss
+				 * in the shape of the mouth, with no note in it. */
+				if (breath > 0) {
+					one.wind_till -= step;
+					if (voiced && one.wind_till <= 0) {
+						for (grain_t &grain : one.wind)
+							if (!grain.on) {
+								grain = { mark + (random() - 0.5) * period, -period / 2 / size, float(period / 2), random() < 0.5f ? -0.8f : 0.8f, true };
+								break;
+							}
+						one.wind_till = period * 0.5 * double(random());
+					}
+					float sum = 0;
+					for (grain_t &grain : one.wind) {
+						if (!grain.on) continue;
+						const double far = grain.off * size;
+						if (far >= double(grain.half)) {
+							grain.on = false;
+							continue;
+						}
+						sum += grain.gain * (0.5f + 0.5f * std::cos(float(M_PI) * float(far) / grain.half)) * read(grain.centre + far);
+						grain.off += step;
+					}
+					left += sum * one.periods * breath;
+					right += sum * one.periods * breath;
+				}
 			}
-			const double in = (one.at - double(one.start)) / fade_in, left = (double(one.end) - one.at) / fade_out;
-			v *= float(std::min({ 1.0, in, left, 1 - one.gone })) * gain;
-			out[2 * i] += v;
-			out[2 * i + 1] += v;
+			one.low[0] += (left - one.low[0]) * under;
+			one.low[1] += (right - one.low[1]) * under;
+			left = (one.low[0] + (left - one.low[0]) * high) * calm;
+			right = (one.low[1] + (right - one.low[1]) * high) * calm;
+			const double in = (one.at - double(one.start)) / fade_in, until = (double(one.end) - one.at) / fade_out;
+			const float loud = float(std::min({ 1.0, in, until, 1 - one.gone })) * gain;
+			out[2 * i] += left * loud;
+			out[2 * i + 1] += right * loud;
 			if (one.at >= double(one.vowel)) one.since += 1.0 / rate;
 			one.at += step * (here && one.at >= double(one.vowel) ? one.slower : 1);
 		}
