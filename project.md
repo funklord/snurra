@@ -10711,6 +10711,20 @@ authorities, which was not the fault, and is taken out again. Carrying an
 OpenSSL was refused here as for the lyrics: 8 MB for each ABI, and a library
 to keep current.
 
+**And so is an https address that is played**, a playlist's or a radio's,
+2027-01-02: `snurra_proxy.java` is an http proxy on 127.0.0.1 that FFmpeg
+reads through (its own `http_proxy`), asked for `http://host:443/path` and
+going there over Android's TLS. The seeking, the playlists within playlists
+and the redirects stay FFmpeg's, where a reader of our own by
+HttpURLConnection would have needed each written again. Given in
+`snurra_avformat_open` by the format's `io_open`, which HLS and DASH open
+their pieces by too, so a piece on another server goes the same way; what a
+server points on to is told back as the address to be asked for here. A
+request must carry a word made at the start, and is refused without: a port
+of 127.0.0.1 is every app's on the phone. The word goes no further than the
+proxy. Any system whose FFmpeg has no TLS can be given such a way
+(`snurra_set_https_way`), and the test gives one.
+
 Not done: https against a real Icecast.
 
 ## 4. State

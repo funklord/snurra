@@ -1,6 +1,7 @@
 #ifndef SNURRA_BYTES_INPUT_H
 #define SNURRA_BYTES_INPUT_H
 
+#include <QByteArray>
 #include <QString>
 
 #include <cstdint>
@@ -21,6 +22,27 @@ struct AVIOContext;
  * once a crash in the suite). A local file opens as before, unserialised.
  */
 int snurra_avformat_open(AVFormatContext **format, const QString &name);
+
+/*
+ * The way to an https address where FFmpeg has no TLS of its own, as a
+ * phone's kit has not: an http proxy on this machine (snurra_proxy.java)
+ * that goes there over the system's. Every address FFmpeg opens for a name
+ * goes by it, a playlist's pieces too. `secure` tells it which servers are
+ * reached so, `word` is what it knows its own by. No port: none, and
+ * FFmpeg's own TLS is used.
+ */
+struct snurra_https_way {
+	int port = -1;
+	QByteArray word;
+	std::function<void(const QByteArray &authority)> secure;
+};
+/* Asked at each https address; null, the system's own: Android's, none
+ * elsewhere. */
+void snurra_set_https_way(std::function<snurra_https_way()> way);
+/* `address` as it is asked of the proxy -- "https://host/path" as
+ * "http://host:443/path", one wrapped in "crypto+" too -- and the server
+ * it names, "host:443"; empty where it is no https one. */
+QByteArray snurra_by_proxy(const QByteArray &address, QByteArray *authority);
 
 /*
  * FFmpeg reading a snurra_bytes (source.h): the input a sound's reader and a

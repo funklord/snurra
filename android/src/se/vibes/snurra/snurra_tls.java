@@ -42,6 +42,17 @@ public final class snurra_tls implements Closeable {
 		return failed;
 	}
 
+	/* TLS over `plain`, connected, its certificate and name checked. */
+	static SSLSocket safe(Socket plain, String host, int port, int timeout_ms) throws IOException {
+		final SSLSocket safe = (SSLSocket) ((SSLSocketFactory) SSLSocketFactory.getDefault()).createSocket(plain, host, port, true);
+		final SSLParameters checked = safe.getSSLParameters();
+		checked.setEndpointIdentificationAlgorithm("HTTPS");   /* the name too, which a bare socket takes as it comes */
+		safe.setSSLParameters(checked);
+		safe.setSoTimeout(timeout_ms);
+		safe.startHandshake();
+		return safe;
+	}
+
 	private void go(String host, int port, int timeout_ms) {
 		try {
 			near = door.accept();
@@ -50,13 +61,8 @@ public final class snurra_tls implements Closeable {
 			far = plain;
 			if (closed) throw new IOException("let go of");
 			plain.connect(new InetSocketAddress(host, port), timeout_ms);
-			final SSLSocket safe = (SSLSocket) ((SSLSocketFactory) SSLSocketFactory.getDefault()).createSocket(plain, host, port, true);
-			final SSLParameters checked = safe.getSSLParameters();
-			checked.setEndpointIdentificationAlgorithm("HTTPS");   /* the name too, which a bare socket takes as it comes */
-			safe.setSSLParameters(checked);
+			final SSLSocket safe = safe(plain, host, port, timeout_ms);
 			far = safe;
-			safe.setSoTimeout(timeout_ms);
-			safe.startHandshake();
 			safe.setSoTimeout(0);
 			final Thread back = new Thread(() -> pass(safe, near), "snurra tls back");
 			back.start();

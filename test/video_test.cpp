@@ -32,6 +32,7 @@
 #include <QToolButton>
 #include <QMenu>
 #include <QMessageBox>
+#include <QMutex>
 #include <QPushButton>
 #include <QProcess>
 #include <QScopeGuard>
@@ -65,6 +66,7 @@
 #include "snurra/node.h"
 #include "snurra/peaks.h"
 #include "snurra/beats.h"
+#include "snurra/bytes_input.h"
 #include "snurra/source.h"
 
 extern "C" {
@@ -107,6 +109,7 @@ private slots:
 	void less_and_greater_step_along_the_train();
 	void the_full_screen_picture_takes_the_players_keys();
 	void a_url_plays_with_its_picture();
+	void an_https_address_goes_by_the_way_given();
 	void a_live_stream_counts_up_and_does_not_seek();
 	void a_films_sound_can_come_from_a_file_of_its_own();
 	void a_film_holds_the_portals_inhibit_while_it_plays();
@@ -1231,7 +1234,14 @@ public:
 					m_request[socket] += socket->readAll();
 					if (!m_request[socket].contains("\r\n\r\n")) return;
 					const QByteArray line = m_request[socket].left(m_request[socket].indexOf("\r\n"));
-					const QString path = QString::fromLatin1(line.split(' ').value(1)).section(QLatin1Char('?'), 0, 0).mid(1);
+					QString path = QString::fromLatin1(line.split(' ').value(1)).section(QLatin1Char('?'), 0, 0).mid(1);
+					/* Asked as a proxy is: the whole address, and the word of
+					 * those it is for. */
+					if (path.startsWith(QLatin1String("ttp://"))) {
+						m_asked << path.mid(6);
+						if (!m_request[socket].contains("X-Snurra-Word: the word\r\n")) path = QStringLiteral("none");
+						path = path.section(QLatin1Char('/'), 3);
+					}
 					QFile file(QDir(m_folder).filePath(path));
 					if (path.contains(QLatin1String("..")) || !file.open(QIODevice::ReadOnly)) {
 						socket->write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
@@ -1249,13 +1259,93 @@ public:
 	}
 	QString url(const QString &name) const { return QStringLiteral("http://127.0.0.1:%1/%2").arg(serverPort()).arg(name); }
 	int served() const { return m_served; }
+	QStringList asked() const { return m_asked; }   /* by whole addresses, without their scheme */
 
 private:
 	QString m_folder;
+	QStringList m_asked;
 	int m_served = 0;
 	QList<QTcpSocket *> m_held;
 	QHash<QTcpSocket *, QByteArray> m_request;
 };
+
+/*
+ * An https address where FFmpeg has no TLS of its own, as on a phone: by
+ * the proxy given it (snurra_proxy.java there, a server here), a playlist
+ * as its pieces -- one beside it, one on another https server, one on a
+ * port of its own -- each asked with the word. And what an address becomes.
+ */
+void video_test::an_https_address_goes_by_the_way_given() {
+	const struct {
+		const char *address, *asked, *server;
+	} each[] = {
+		{ "https://a.b/c?d=https://e", "http://a.b:443/c?d=https://e", "a.b:443" },
+		{ "HTTPS://A.b", "http://A.b:443", "a.b:443" },
+		{ "https://a.b?q", "http://a.b:443/?q", "a.b:443" },
+		{ "https://me:word@a.b:8443/c", "http://me:word@a.b:8443/c", "a.b:8443" },
+		{ "https://[::1]/c", "http://[::1]:443/c", "[::1]:443" },
+		{ "https://[::1]:99/c", "http://[::1]:99/c", "[::1]:99" },
+		{ "crypto+https://a.b/c", "crypto+http://a.b:443/c", "a.b:443" },
+		{ "http://a.b/c", "", "" },
+		{ "https:///c", "", "" },
+		{ "/a/https://b", "", "" },
+	};
+	for (const auto &one : each) {
+		QByteArray server;
+		QCOMPARE(snurra_by_proxy(one.address, &server), QByteArray(one.asked));
+		QCOMPARE(server, QByteArray(one.server));
+	}
+	if (m_ffmpeg.isEmpty()) QSKIP("no ffmpeg");
+	const QString folder = m_dir.filePath(QStringLiteral("by_proxy"));
+	QVERIFY(QDir().mkpath(folder));
+	QProcess ffmpeg;
+	ffmpeg.start(m_ffmpeg, { QStringLiteral("-v"), QStringLiteral("error"), QStringLiteral("-y"), QStringLiteral("-f"), QStringLiteral("lavfi"), QStringLiteral("-i"),
+	                         QStringLiteral("sine=f=440:d=6"), QStringLiteral("-c:a"), QStringLiteral("aac"), QStringLiteral("-f"), QStringLiteral("hls"),
+	                         QStringLiteral("-hls_time"), QStringLiteral("2"), QStringLiteral("-hls_playlist_type"), QStringLiteral("vod"),
+	                         QDir(folder).filePath(QStringLiteral("index.m3u8")) });
+	QVERIFY(ffmpeg.waitForFinished(60000) && ffmpeg.exitCode() == 0);
+	QFile list(QDir(folder).filePath(QStringLiteral("index.m3u8")));
+	QVERIFY(list.open(QIODevice::ReadWrite));
+	QByteArray said = list.readAll();
+	said.replace("index1.ts", "https://pieces.invalid/index1.ts").replace("index2.ts", "https://odd.invalid:8443/index2.ts");
+	list.resize(0);
+	list.seek(0);
+	list.write(said);
+	list.close();
+	folder_server server(folder);
+	QVERIFY(server.listen(QHostAddress::LocalHost));
+	QMutex lock;
+	QList<QByteArray> secured;
+	snurra_set_https_way([&, port = int(server.serverPort())] {
+		snurra_https_way way;
+		way.port = port;
+		way.word = "the word";
+		way.secure = [&](const QByteArray &authority) {
+			const QMutexLocker hold(&lock);
+			secured << authority;
+		};
+		return way;
+	});
+	const auto as_it_was = qScopeGuard([] { snurra_set_https_way(nullptr); });
+	std::atomic<bool> done{ false };
+	int64_t frames = 0;
+	double loudest = 0;
+	std::thread reader([&] {
+		const std::unique_ptr<snurra_source> source = snurra_open_source(QStringLiteral("https://list.invalid/index.m3u8"), 48000, 0);
+		std::vector<float> sound(2 * 4800);
+		for (int n; source && !source->stand_in() && (n = source->read(sound.data(), 4800)) > 0; frames += n)
+			for (int i = 0; i < 2 * n; ++i) loudest = std::max(loudest, std::abs(double(sound[size_t(i)])));
+		done = true;
+	});
+	const auto joined = qScopeGuard([&reader] { reader.join(); });
+	QTRY_VERIFY_WITH_TIMEOUT(done, 20000);
+	qInfo("read by the proxy: %.2f s, asked %s", double(frames) / 48000, qPrintable(server.asked().join(QLatin1Char(' '))));
+	QVERIFY(std::abs(double(frames) / 48000 - 6) < 0.2 && loudest > 0.05);
+	for (const char *one : { "list.invalid:443/index.m3u8", "list.invalid:443/index0.ts", "pieces.invalid:443/index1.ts", "odd.invalid:8443/index2.ts" })
+		QVERIFY2(server.asked().contains(QLatin1String(one)), one);
+	const QMutexLocker hold(&lock);
+	QVERIFY(secured.contains("list.invalid:443") && secured.contains("pieces.invalid:443") && secured.contains("odd.invalid:8443"));
+}
 
 /*
  * An HLS stream, and a DASH one (hydra hands snurra such URLs; project.md
