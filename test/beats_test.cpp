@@ -1238,10 +1238,10 @@ void beats_test::the_genre_is_heard_as_it_was_taught() {
 	const snurra_genre_found found = snurra_genre_of_bands(heard), slow = snurra_genre_of_bands(heard, 80);
 	QVERIFY(found.family >= 0 && slow.family == found.family);
 	QCOMPARE(QString::fromLatin1(snurra_genres()[size_t(found.family)].name), QStringLiteral("Classical"));
-	QVERIFY2(std::abs(found.sure - 0.9517) < 0.002, qPrintable(QString::number(found.sure)));
-	QVERIFY2(std::abs(slow.sure - 0.9108) < 0.002, qPrintable(QString::number(slow.sure)));
+	QVERIFY2(std::abs(found.sure - 0.9509) < 0.002, qPrintable(QString::number(found.sure)));
+	QVERIFY2(std::abs(slow.sure - 0.8812) < 0.002, qPrintable(QString::number(slow.sure)));
 	QCOMPARE(found.wide, QStringLiteral("Classical"));
-	QVERIFY2(std::abs(found.wide_sure - 0.9517) < 0.002, qPrintable(QString::number(found.wide_sure)));
+	QVERIFY2(std::abs(found.wide_sure - 0.9484) < 0.002, qPrintable(QString::number(found.wide_sure)));
 	/* Another of them, drum and bass by its labels: with what is struck on
 	 * each of its beats (strikes.h) named so, and surer with how sharply it
 	 * moves besides; by its bands and its tempo, with that alone or neither,
@@ -1257,7 +1257,7 @@ void beats_test::the_genre_is_heard_as_it_was_taught() {
 		strikes.known = known == 1;
 		strikes.sharp_known = known == 2;
 		const snurra_genre_found found = snurra_genre_of_bands(second, STRUCK_BPM, &strikes);
-		const double sure = known == 0 ? 0.8444 : known == 1 ? 0.9646 : 0.9296;
+		const double sure = known == 0 ? 0.7914 : known == 1 ? 0.9794 : 0.9503;
 		QCOMPARE(found.wide, QStringLiteral("Electronic"));
 		QVERIFY2(std::abs(found.wide_sure - sure) < 0.002, qPrintable(QStringLiteral("%1: %2").arg(known).arg(found.wide_sure)));
 		if (known == 1) QCOMPARE(QString::fromLatin1(snurra_genres()[size_t(found.family)].name), QStringLiteral("Drum and Bass"));
@@ -1268,8 +1268,40 @@ void beats_test::the_genre_is_heard_as_it_was_taught() {
 	const snurra_genre_found struck = snurra_genre_of_bands(second, STRUCK_BPM, &strikes);
 	QVERIFY(struck.family >= 0);
 	QCOMPARE(QString::fromLatin1(snurra_genres()[size_t(struck.family)].name), QStringLiteral("Drum and Bass"));
-	QVERIFY2(std::abs(struck.sure - 0.5563) < 0.002, qPrintable(QString::number(struck.sure)));
-	QVERIFY2(std::abs(struck.wide_sure - 0.9671) < 0.002, qPrintable(QString::number(struck.wide_sure)));
+	QVERIFY2(std::abs(struck.sure - 0.7586) < 0.002, qPrintable(QString::number(struck.sure)));
+	QVERIFY2(std::abs(struck.wide_sure - 0.9904) < 0.002, qPrintable(QString::number(struck.wide_sure)));
+	/* A third, house to one of its sources: house and garage stand out
+	 * together and neither over the other, so one of the two is said and no
+	 * family settled. The one before is no such thing. */
+	snurra_bands_heard third;
+	third.known = true;
+	third.raw = {
+		-3.28584f, -0.488663f, -2.33024f, -3.10519f, -3.4159f, -3.7362f, -4.38499f, -4.85465f,
+		-5.57524f, -5.48608f, -5.05149f, -4.81409f, -4.27104f, -4.77681f, -4.62433f, -5.86022f,
+		-6.45699f, -5.90532f, -6.06342f, -5.09612f, -4.48637f, -4.14132f, -3.9754f, -4.78121f,
+		-5.45781f, -6.78823f, -8.7546f, 0.350832f, 0.314284f, 1.23671f, 1.19213f, 0.94957f,
+		0.840332f, 0.861347f, 1.06647f, 1.10584f, 0.938933f, 0.885814f, 0.629545f, 0.779421f,
+		0.696195f, 1.206f, 0.870061f, 0.671806f, 0.630804f, 0.734445f, 0.857222f, 0.849185f,
+		0.899384f, 0.937217f, 0.859949f, 0.910054f, 0.986121f, 0.992503f, -1.62866f, -1.98409f,
+		-4.2436f, -3.43984f, -2.90253f, -1.96403f, -1.50194f, -2.50609f, -2.15416f, -1.69011f,
+		-1.78153f, -1.85329f, -2.69084f, -1.56648f, -2.48857f, -1.41198f, -1.29031f, -1.72347f,
+		-1.79826f, -2.9347f, -3.19144f, -3.38263f, -3.27764f, -2.61527f, -2.98203f, -4.35436f,
+		-4.47188f, -0.963968f, -0.937338f, 0.197521f, 0.248156f, 0.0734044f, -0.504791f, -0.188862f,
+		-0.256106f, -0.0349574f, -0.205558f, -0.132466f, -0.127098f, -0.0884187f, -0.211749f, 0.204958f,
+		-0.12466f, -0.162318f, -0.0810563f, 0.00116845f, 0.222842f, 0.0874273f, 0.11273f, 0.00193362f,
+		0.138049f, 0.210008f, 0.233478f, 0.413013f, -0.593604f, -0.290165f, 1.29475f, 1.42733f,
+		1.08894f, 0.470198f, 0.899648f, 0.829585f, 1.14097f, 0.638641f, 0.654277f, 0.567926f,
+		0.732007f, 0.629726f, 1.38672f, 0.755983f, 0.528899f, 0.523849f, 0.735062f, 0.904656f,
+		0.765404f, 0.893389f, 0.797722f, 0.823676f, 0.947067f, 1.05393f, 1.17398f,
+	};
+	const snurra_genre_found two = snurra_genre_of_bands(third);
+	QVERIFY(two.either >= 0 && two.or_else >= 0 && two.family == -1 && two.genre == -1);
+	QCOMPARE(QString::fromLatin1(snurra_genres()[size_t(two.either)].name), QStringLiteral("House"));
+	QCOMPARE(QString::fromLatin1(snurra_genres()[size_t(two.or_else)].name), QStringLiteral("UK Garage"));
+	QCOMPARE(two.likeliest, two.either);
+	QVERIFY2(std::abs(two.sure - 0.6510) < 0.002, qPrintable(QString::number(two.sure)));
+	QCOMPARE(two.wide, QStringLiteral("Electronic"));
+	QVERIFY(struck.either == -1 && struck.or_else == -1 && wide.either == -1);
 	/* And nothing heard, nothing said. */
 	QCOMPARE(snurra_genre_of_bands(snurra_bands_heard{}).family, -1);
 	QVERIFY(snurra_genre_of_bands(snurra_bands_heard{}).wide.isEmpty());

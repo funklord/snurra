@@ -62,6 +62,12 @@ struct snurra_genre_found {
 	int genre = -1;        /* an entry of snurra_genres(): a subgenre, or a family's own; -1 none */
 	int family = -1;       /* its family's own entry */
 	int likeliest = -1;    /* the family that fits best, named or not: "perhaps" */
+	/* House or UK garage and not which: these two, the likelier first,
+	 * where together they stand out and neither does over the other. Many
+	 * who do not know garage call it house, so what is taught cannot part
+	 * them everywhere (project.md #genre); `sure` is the two's together,
+	 * and `genre` and `family` are -1. */
+	int either = -1, or_else = -1;
 	double sure = 0;       /* by how much over the next, in nats: 1 is some three to one */
 	/* The network's alone: the wide kind heard ("Electronic"), "" where none
 	 * stands out, and by how much over the next. Named wherever a family is,
@@ -85,7 +91,7 @@ snurra_genre_found snurra_find_genre(const snurra_heard_traits &heard);
  * tool/genre_train.py was asked for; `sure` and `wide_sure` are those
  * margins.
  */
-constexpr int SNURRA_GENRE_VERSION = 6;   /* 4: the wide kind, and the network taught again; 5: what is struck on each beat; 6: taught the collection's own tunes too */
+constexpr int SNURRA_GENRE_VERSION = 7;   /* 4: the wide kind, and the network taught again; 5: what is struck on each beat; 6: taught the collection's own tunes too; 7: garage not taught against by "house", and "one of the two" */
 /* The wide kind a genre is of: "Electronic" for House and all its
  * subgenres, a family's own name where it is a kind of its own. */
 QString snurra_genre_wide(int genre);

@@ -404,7 +404,8 @@ void snurra_live_input::hear_year(int64_t to, double bpm) {
 	std::lock_guard<std::mutex> hold(m_lock);
 	m_year = year.year;
 	/* As a file's scan names it: the genre, else its wide kind. */
-	m_genre = genre.genre >= 0 ? QString::fromLatin1(snurra_genres()[size_t(genre.genre)].name) : genre.wide;
+	auto name = [](int i) { return QString::fromLatin1(snurra_genres()[size_t(i)].name); };
+	m_genre = genre.genre >= 0 ? name(genre.genre) : genre.either >= 0 ? name(genre.either) + QStringLiteral(" / ") + name(genre.or_else) : genre.wide;
 }
 
 /* What was found, taken into what is followed. `first`: one of its beats,

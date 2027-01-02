@@ -9198,6 +9198,36 @@ dataset's own validation half 1.2 points of the family (70.1 to 68.9%
 right): that half is mostly rock, and the collection mostly is not. The wide
 kind hardly moves (74.0 to 75.1, 88.5 to 87.5% right).
 
+**"House" is taken as weak evidence against garage, 2027-01-02.** The
+holder: "many people don't know the genre and will have erroneously labeled
+it as house even when its clear". The dataset says how often: of 1,145
+recordings one of its sources calls UK garage, another calls 391 house. So
+where a recording is said to be house and garage is what the network hears,
+the lesson is believed by that much less (`genre_train.py --mistaken 0.34`):
+what it gives garage counts, by 0.34, as an answer of house. Taught both
+ways, each judged by a fifth of the artists it was not taught (three
+fifths of the collection, 179 tunes Discogs calls garage and 1,029 it calls
+house):
+
+| | at its word | 0.34 |
+|---|---|---|
+| garage named garage | 52 | 65 |
+| garage named house | 35 | 23 |
+| garage named one of the two | 32 | 28 |
+| called house, named garage | 11 | 25 |
+
+Of every family, as many are right as before (within 1%), and some 1.5%
+more of them named. The last line is a fault only where "house" is the
+truth, which is the question; nothing here can part the two.
+
+**And "House / UK Garage" is an answer.** Where the two together stand out
+by the margin a family needs and neither does over the other, both are said,
+the likelier first, in the place of "Electronic" or nothing: 75 to 90% of
+those are one of the two by Discogs. A search for either finds it, and no
+family is kept for it, as none was settled.
+
+A genre kept is made again from the numbers kept beside it, no file read.
+
 ### What Discogs says of a tune {#genre-said}
 
 Status:  settled 2027-01-01

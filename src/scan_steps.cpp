@@ -296,7 +296,10 @@ bool put_year(const snurra_year &found, QHash<QString, QJsonObject> &made) {
 QJsonObject genre_said(const snurra_genre_found &found) {
 	const auto &all = snurra_genres();
 	auto name = [&all](int i) { return i >= 0 ? QString::fromLatin1(all[size_t(i)].name) : QString(); };
-	return { { QStringLiteral("genre"), name(found.genre) }, { QStringLiteral("family"), name(found.family) }, { QStringLiteral("likeliest"), name(found.likeliest) }, { QStringLiteral("sure"), found.sure },
+	/* One of two: said as that, "House / UK Garage", which a search for
+	 * either finds; no family, since none was settled. */
+	const QString genre = found.either >= 0 ? name(found.either) + QStringLiteral(" / ") + name(found.or_else) : name(found.genre);
+	return { { QStringLiteral("genre"), genre }, { QStringLiteral("family"), name(found.family) }, { QStringLiteral("likeliest"), name(found.likeliest) }, { QStringLiteral("sure"), found.sure },
 	         { QStringLiteral("wide"), found.wide }, { QStringLiteral("wide_sure"), found.wide_sure } };
 }
 

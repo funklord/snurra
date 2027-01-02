@@ -534,9 +534,27 @@ snurra_genre_found snurra_genre_of_bands(const snurra_bands_heard &bands, double
 	found.likeliest = best;
 	const QString named = best >= 0 ? QString::fromLatin1(GENRES[size_t(best)].name) : QStringLiteral("-");
 	const bool family_known = best >= 0 && family_over >= GENRE_FAMILY_FROM && snurra_genre_wide(best) == wide;
-	if (family_known || wide_over >= wide_from(wide)) {
+	/* Or one of the two that go by each other's name: judged as one family
+	 * of both, by the same margin. */
+	static const int house = snurra_genre_of_tag(QStringLiteral("House")), garage = snurra_genre_of_tag(QStringLiteral("UK Garage"));
+	if (!family_known && (best == house || best == garage)) {
+		std::map<int, double> together = families;
+		together[house] += together[garage];
+		together.erase(garage);
+		if (const auto [both, both_over] = stands_out(together, -1); both == house && both_over >= GENRE_FAMILY_FROM && snurra_genre_wide(house) == wide) {
+			found.either = best;
+			found.or_else = best == house ? garage : house;
+			found.sure = both_over;
+		}
+	}
+	if (family_known || found.either >= 0 || wide_over >= wide_from(wide)) {
 		found.wide = wide;
 		found.wide_sure = wide_over;
+	}
+	if (found.either >= 0) {
+		found.why = QStringLiteral("heard as %1 or %2, the two %3 over the next, the one %4 over the other; %5 by %6").arg(named, QLatin1String(GENRES[size_t(found.or_else)].name)).arg(found.sure, 0, 'f', 2).arg(family_over, 0, 'f', 2).arg(wide).arg(wide_over, 0, 'f', 2);
+		qCDebug(genre_log, "%s", qUtf8Printable(found.why));
+		return found;
 	}
 	if (!family_known) {
 		found.why = found.wide.isEmpty() ? QStringLiteral("heard as no one family: %1 by %2, nor one wide kind: %3 by %4").arg(named).arg(family_over, 0, 'f', 2).arg(wide).arg(wide_over, 0, 'f', 2)

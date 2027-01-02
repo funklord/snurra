@@ -58,6 +58,10 @@ TEMPO = 3
 STRIKES = 28
 SHARP = 82
 NEITHER, NO_BEAT = 1 / 3, 0.1
+# One said to be the first is often the second, by those who do not know it:
+# where one of the dataset's sources says UK garage, another says house in
+# 391 of 1145 (project.md #genre).
+TAKEN_FOR, REALLY, MISTAKEN = "House", "UK Garage", 0.34
 
 
 def letters(text):
@@ -322,6 +326,7 @@ def teach(x, told, tax, given):
 	keep = np.flatnonzero((family_weight > 0) | (wide_weight > 0))
 	some = x[np.sort(rng.permutation(told.row[keep])[:300000])]
 	net = network(np.nanmean(some, axis=0), np.nanstd(some, axis=0) + 1e-6, [])
+	taken_for, really = (tax.families.index(tax.names.index(name)) for name in (TAKEN_FOR, REALLY))
 	put = lambda values: torch.from_numpy(np.ascontiguousarray(values)).to(on)
 	taught = put(net.scaled(x[told.row[keep]]))
 	families, family_weight, wides, wide_weight, entries, entry_weight = (put(v[keep]) for v in (told.families, family_weight, told.wides, wide_weight, told.entry, entry_weight))
@@ -350,11 +355,17 @@ def teach(x, told, tax, given):
 					z = torch.relu(z)
 			log_p = torch.log_softmax(z, 1)
 			p = log_p.exp()
-			family = (p @ in_family.T).clamp_min(1e-9).log()
+			family = p @ in_family.T
+			# What a source would say of it, which is not what it is: a tune
+			# that is garage is called house so often, so that "house" is
+			# little evidence against garage, and "garage" all there is for it.
+			said = family.clone()
+			said[:, taken_for] += given.mistaken * family[:, really]
+			said, family = said.clamp_min(1e-9).log(), family.clamp_min(1e-9).log()
 			wide = (p @ in_wide.T).clamp_min(1e-9).log()
 			# How unlikely what was said is at each level: the family and the
 			# wide kind by all their outputs, the entry within its family.
-			loss = -(families[at] * family).sum(1) * family_weight[at] - 0.3 * (wides[at] * wide).sum(1) * wide_weight[at]
+			loss = -(families[at] * said).sum(1) * family_weight[at] - 0.3 * (wides[at] * wide).sum(1) * wide_weight[at]
 			e = entries[at].clamp_min(0)
 			loss = loss - 0.3 * (log_p.gather(1, e[:, None]) - family.gather(1, family_at[e][:, None]))[:, 0] * entry_weight[at]
 			step += 1
@@ -466,6 +477,12 @@ class collection:
 				for e in found:
 					entries[e] += share / len(found)
 					self.families[i, tax.family_at[e]] += share / len(found)
+			# Garage where a fifth says so, as genre_discogs.py has it: the
+			# house beside it is not half of what it is.
+			if one.get("family") == REALLY:
+				house, garage = (tax.families.index(tax.names.index(name)) for name in (TAKEN_FOR, REALLY))
+				self.families[i, garage] += self.families[i, house]
+				self.families[i, house] = 0
 			for genre, share in one["genres"].items():
 				if (wide := tax.label(genre)[1]) >= 0:
 					self.wides[i, wide] += share
@@ -475,6 +492,27 @@ class collection:
 		self.family, self.wide = (np.array([most(one) for one in of]) for of in (self.families, self.wides))
 		for of in (self.families, self.wides):
 			of /= np.maximum(of.sum(axis=1, keepdims=True), 1e-9)
+
+	def judge_pair(self, p, tax, family_from):
+		"""House and garage, which house's own word does not tell apart: how
+		much of the garage is found, and how much called house is named it."""
+		family = summed(p, tax.family_at)
+		house, garage = (tax.families.index(tax.names.index(name)) for name in (TAKEN_FOR, REALLY))
+		best, margin = answers(family)
+		named = margin >= family_from[0]
+		either = family.copy()
+		either[:, house] += either[:, garage]
+		either[:, garage] = 0
+		both, apart = answers(either)
+		pair = ~named & (both == house) & (apart >= family_from[0])
+		for name, k in ((TAKEN_FOR, house), (REALLY, garage)):
+			of = (self.by == "own") & (self.family == k)
+			if of.sum():
+				print(f"  said to be {name}: {of.sum()}; made to answer {(best[of] == garage).sum()} garage, {(best[of] == house).sum()} house;"
+				      f" named garage {(named & (best == garage))[of].sum()}, house {(named & (best == house))[of].sum()}, one of the two {pair[of].sum()}")
+		of = pair & (self.by == "own") & (self.family >= 0)
+		if of.sum():
+			print(f"  named one of the two: {of.sum()}, {100 * np.isin(self.family[of], (house, garage)).mean():.0f}% right")
 
 	def judge(self, p, tax, wide_from, family_from, names=True):
 		for by in ("own", "other", "compiled"):
@@ -549,6 +587,7 @@ def main():
 	parser.add_argument("--labels", help="what genre_discogs.py found of that collection: what --store is judged by")
 	parser.add_argument("--own", type=float, default=0, help="teach on that collection's tunes too, those found on their artist's own releases, each counted so many times")
 	parser.add_argument("--fold", type=lambda text: tuple(int(k) for k in text.split("/")), help="K/N: leave every Nth artist of the collection out, and judge by those alone")
+	parser.add_argument("--mistaken", type=float, default=MISTAKEN, help="how often what is garage is called house: 0 takes \"house\" at its word")
 	given = parser.parse_args()
 	if given.store and not given.labels:
 		parser.error("--store is judged by --labels")
@@ -591,6 +630,7 @@ def main():
 			own.by = np.where(apart, own.by, "taught")
 			np.savez(given.target + ".fold.npz", path=np.array(own.path)[apart], p=p[apart], family=own.family[apart], wide=own.wide[apart], entry=own.entry[apart], by=own.by[apart])
 		own.judge(p, tax, wide_from, family_from)
+		own.judge_pair(p, tax, family_from)
 	if not given.judge:
 		write(given.target, net, tax, wide_from, family_from)
 
